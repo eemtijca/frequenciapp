@@ -7,6 +7,8 @@ import { ErroHttp } from "@/infra/erros";
 import { assinarAba, colunasDoIntervalo } from "@/domain/planilha";
 import { mesValido, type AbaMensalPlanilha } from "@/domain/planilha-mensal";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { controleTravaPlanilhaFrequencia } from "../trava-planilha-frequencia";
+import { controleTravaPlanilhaMovimentacoes } from "../trava-planilha-movimentacoes";
 import { aguardarLimiteDeLeituraGoogle, emFilaDeLeituraGoogle } from "./planilhas-limites";
 
 const BASE = "https://sheets.googleapis.com/v4/spreadsheets";
@@ -233,6 +235,7 @@ export class ErroLeituraGoogle extends ErroHttp {
   ) {
     super(mensagem, status, codigo);
     this.name = "ErroLeituraGoogle";
+    this.semEfeitoExterno = true;
   }
 }
 
@@ -249,6 +252,10 @@ export async function motivoDoGoogle(resposta: Response): Promise<string> {
 }
 
 async function requisitar(url: URL, acesso: string, corpo?: unknown): Promise<unknown> {
+  const controle = controleTravaPlanilhaFrequencia() ?? controleTravaPlanilhaMovimentacoes();
+  const sinal = controle
+    ? AbortSignal.any([controle.signal, AbortSignal.timeout(30_000)])
+    : AbortSignal.timeout(30_000);
   let resposta: Response;
   try {
     do {
@@ -261,7 +268,7 @@ async function requisitar(url: URL, acesso: string, corpo?: unknown): Promise<un
           },
           ...(corpo === undefined ? {} : { body: JSON.stringify(corpo) }),
           cache: "no-store",
-          signal: AbortSignal.timeout(30_000),
+          signal: sinal,
         }),
       );
       // Este cliente só lê; o POST acima busca metadados e não altera a planilha.

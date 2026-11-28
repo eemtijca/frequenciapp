@@ -12,6 +12,7 @@ export async function comTravaPlanilha<T>(
   chave: { namespace: number; recurso: number },
   mensagemOcupada: string,
   tarefa: (controle: ControleTravaPlanilha) => Promise<T>,
+  opcoes: { sinal?: AbortSignal } = {},
 ): Promise<T> {
   const { ambiente } = await import("./ambiente");
   // A conexão é separada do pool Prisma: o runtime pode ter apenas uma conexão no pool.
@@ -26,6 +27,9 @@ export async function comTravaPlanilha<T>(
   let encerrando = false;
   let tarefaIniciada = false;
   let perdeuConexao = false;
+  const abortarPorSinal = () => interrupcao.abort();
+  if (opcoes.sinal?.aborted) abortarPorSinal();
+  else opcoes.sinal?.addEventListener("abort", abortarPorSinal, { once: true });
   const perderConexao = () => {
     if (encerrando) return;
     perdeuConexao = true;
@@ -39,6 +43,11 @@ export async function comTravaPlanilha<T>(
         "Não foi possível confirmar a proteção do envio. Confira a planilha antes de repetir.",
         502,
       );
+    if (opcoes.sinal?.aborted)
+      throw new ErroHttp(
+        "O tempo máximo do preparo foi excedido. Confira a planilha antes de resolver.",
+        409,
+      );
   };
   try {
     await cliente.connect();
@@ -51,7 +60,8 @@ export async function comTravaPlanilha<T>(
       [chave.namespace, chave.recurso],
     );
     conferir();
-    if (resultado.rows[0]?.obtida !== true) throw new ErroHttp(mensagemOcupada, 409);
+    if (resultado.rows[0]?.obtida !== true)
+      throw new ErroHttp(mensagemOcupada, 409, "trava_ocupada");
     tarefaIniciada = true;
     const retorno = await tarefa({ signal: interrupcao.signal, conferir });
     conferir();
@@ -62,6 +72,7 @@ export async function comTravaPlanilha<T>(
     throw new ErroHttp("Não foi possível preparar a proteção do envio. Tente novamente.", 503);
   } finally {
     encerrando = true;
+    opcoes.sinal?.removeEventListener("abort", abortarPorSinal);
     if (conectada && !perdeuConexao) {
       try {
         await cliente.query("ROLLBACK");

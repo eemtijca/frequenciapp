@@ -20,7 +20,7 @@ import {
   type DocumentoGoogle,
 } from "./planilhas-api";
 import { pedidosDeApresentacao } from "./planilhas-apresentacao";
-import { enviarLoteAtomicoGoogle, ErroGoogle } from "./planilhas-escrita";
+import { enviarLoteAtomicoGoogle, ehErroGoogle } from "./planilhas-escrita";
 import { planejarOrdemDiasGoogle } from "./planilhas-ordem-dias";
 import { planejarOrdemMensalGoogle } from "./planilhas-ordem-mensal";
 
@@ -67,7 +67,11 @@ function abasDoDocumento(doc: DocumentoGoogle): AbaMensalPlanilha[] {
   for (const aba of abas) {
     const identidade = `${aba.turmaOriginalId}:${aba.mes}`;
     if (destinos.has(identidade))
-      throw new ErroHttp("Há mais de uma aba para a mesma turma e mês. Confira a planilha.", 409);
+      throw new ErroHttp(
+        "Há mais de uma aba para a mesma turma e mês. Confira a planilha.",
+        409,
+        "google_recusou_antes_do_lote",
+      );
     destinos.add(identidade);
   }
   return abas;
@@ -202,6 +206,7 @@ function nomeDisponivel(doc: DocumentoGoogle, entrada: PreparacaoMensal, sheetId
   throw new ErroHttp(
     "Já existe uma aba que impede a preparação deste mês. Confira a planilha.",
     409,
+    "google_recusou_antes_do_lote",
   );
 }
 
@@ -209,6 +214,7 @@ function estruturaMensalInesperada(): never {
   throw new ErroHttp(
     "Confira o cabeçalho e as colunas da aba mensal antes de preparar novamente.",
     409,
+    "google_recusou_antes_do_lote",
   );
 }
 
@@ -312,7 +318,11 @@ async function planejarAtualizacaoColunas(
   if (conferirConteudo.length > 0) {
     const linhas = aba.properties.gridProperties?.rowCount;
     if (!linhas || !Number.isInteger(linhas) || linhas < 1 || linhas > 20_000)
-      throw new ErroHttp("Não foi possível conferir as colunas de feriados. Confira a aba.", 409);
+      throw new ErroHttp(
+        "Não foi possível conferir as colunas de feriados. Confira a aba.",
+        409,
+        "google_recusou_antes_do_lote",
+      );
     const colunasPorLeitura = Math.floor(20_000 / linhas);
     for (let inicio = 0; inicio < conferirConteudo.length; inicio += colunasPorLeitura) {
       const colunas = conferirConteudo.slice(inicio, inicio + colunasPorLeitura);
@@ -332,6 +342,7 @@ async function planejarAtualizacaoColunas(
         throw new ErroHttp(
           "Há registros na coluna de um feriado. Confira a planilha antes de preparar o mês.",
           409,
+          "google_recusou_antes_do_lote",
         );
     }
   }
@@ -395,7 +406,7 @@ async function atualizarAbaExistente(
   try {
     await enviarLoteAtomicoGoogle(id, acesso, pedidos);
   } catch (erro) {
-    if (!(erro instanceof ErroGoogle)) throw erro;
+    if (!ehErroGoogle(erro)) throw erro;
     // A existência da aba antiga não confirma uma atualização cuja resposta foi perdida.
     try {
       const conferido = await lerDocumentoGoogle(id, acesso);
@@ -460,6 +471,7 @@ export async function prepararAbaMensalGoogle(
     throw new ErroHttp(
       "Já existe uma aba que impede a preparação deste mês. Confira a planilha.",
       409,
+      "google_recusou_antes_do_lote",
     );
   // Recriar a aba pode reutilizar o identificador; a geração distingue os novos registros.
   const geracao = randomUUID();
@@ -470,7 +482,7 @@ export async function prepararAbaMensalGoogle(
       ...planejarOrdemMensalGoogle(doc, { sheetId, mes }).pedidos,
     ]);
   } catch (erro) {
-    if (!(erro instanceof ErroGoogle)) throw erro;
+    if (!ehErroGoogle(erro)) throw erro;
     // Após resposta perdida ou criação concorrente, somente a leitura pode confirmar o lote.
     try {
       const documentoConferido = await lerDocumentoGoogle(id, acesso);

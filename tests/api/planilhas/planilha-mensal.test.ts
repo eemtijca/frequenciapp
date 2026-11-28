@@ -71,8 +71,9 @@ async function dados<T>(resposta: Response, status = 200): Promise<T> {
 }
 
 async function limpar() {
+  await banco.query("delete from trabalhos where tipo = 'PLANILHA_MENSAL_PREPARAR'");
   await banco.query(
-    "delete from tentativas_entrada where chave = 'planilha:indice:' || (select id::text from usuarios where email = $1)",
+    "delete from tentativas_entrada where chave like 'planilha:%' || (select id::text from usuarios where email = $1)",
     [EMAIL_ADMIN],
   );
   await banco.query("delete from indices_chamada where planilha_id = 'planilha-sintetica'");
@@ -377,7 +378,11 @@ describe("frequência organizada por turma e mês", () => {
   it("reutiliza o destino preparado e não duplica abas ou alunos", async () => {
     const antes = google.abas();
     const repetida = await dados<Mensal>(await preparar("2026-09"));
-    expect(repetida).toEqual({ ...mensais["2026-09"], criada: false });
+    expect(repetida).toMatchObject({
+      ...mensais["2026-09"],
+      criada: false,
+      trabalhoId: expect.any(String),
+    });
     expect(google.abas()).toEqual(antes);
     expect(google.vinculos(repetida.aba)).toEqual([{ linha: 2, alunoId: alunos.A }]);
   });
@@ -576,7 +581,12 @@ describe("frequência organizada por turma e mês", () => {
     google.definirValor(antiga, 2, cabecalho(antiga).indexOf("03/10/2026") + 1, "FJ");
     const atualizada = await dados<Mensal>(await preparar("2026-10"));
     mensais["2026-10"] = atualizada;
-    expect(atualizada).toEqual({ ...outubro, criada: false, atualizada: true });
+    expect(atualizada).toMatchObject({
+      ...outubro,
+      criada: false,
+      atualizada: true,
+      trabalhoId: expect.any(String),
+    });
     expect(google.abas()).not.toContain(antiga);
     expect(marca(atualizada.aba, "01/10/2026")).toBe("P");
     expect(marca(atualizada.aba, "02/10/2026")).toBe("F");
@@ -592,9 +602,10 @@ describe("frequência organizada por turma e mês", () => {
     const periodo = { de: "2026-10-01", ate: "2026-10-02" };
     expect((await simular(periodo)).planos.every((plano) => plano.semEnvio)).toBe(true);
     const escritas = google.chamadas().filter((acao) => acao === "gravar").length;
-    expect(await dados<Mensal>(await preparar("2026-10"))).toEqual({
+    expect(await dados<Mensal>(await preparar("2026-10"))).toMatchObject({
       ...atualizada,
       atualizada: false,
+      trabalhoId: expect.any(String),
     });
     expect(google.chamadas().filter((acao) => acao === "gravar")).toHaveLength(escritas);
   });

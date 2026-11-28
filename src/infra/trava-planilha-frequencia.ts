@@ -9,11 +9,15 @@ export function controleTravaPlanilhaFrequencia(): ControleTravaPlanilha | undef
   return contexto.getStore();
 }
 
-export function comTravaPlanilhaFrequencia<T>(tarefa: () => Promise<T>): Promise<T> {
+export function comTravaPlanilhaFrequencia<T>(
+  tarefa: () => Promise<T>,
+  sinal?: AbortSignal,
+): Promise<T> {
   if (contexto.getStore()) return tarefa();
   return comTravaPlanilha(
     CHAVE_TRAVA_FREQUENCIA,
     "Outra atualização da planilha está em andamento. Aguarde e tente novamente.",
     (controle) => contexto.run(controle, tarefa),
+    { sinal },
   );
 }

@@ -8,7 +8,7 @@ import { ErroHttp } from "@/infra/erros";
 import { limiteDeTentativas } from "@/infra/auth/limite";
 import { ambiente } from "@/infra/ambiente";
 import { mensagemParaRegistro } from "@/infra/google/planilha-erros";
-import { ErroGoogle } from "@/infra/google/planilhas-escrita";
+import { ehErroGoogle } from "@/infra/google/planilhas-escrita";
 import { listarTodosAlunos } from "@/application/alunos";
 import { listarSaidas } from "@/application/saidas";
 import { listarJustificativas } from "@/application/justificativas";
@@ -592,7 +592,7 @@ async function aplicarEnvioSaidasProtegido(usuario: { id: string }, entrada: unk
     const mensagem = erro instanceof ErroHttp ? erro.message : "Falha ao enviar para a planilha.";
     const registro = `Saídas: ${mensagemParaRegistro(erro, mensagem)}`;
     // Falha de rede pode ter aplicado parte do plano; recusa explícita, não.
-    const parcial = !(erro instanceof ErroGoogle && erro.recusado);
+    const parcial = !(ehErroGoogle(erro) && erro.recusado);
     await concluirEnvioMovimentacao(registroId, resultadoDeFalha(!parcial), {}, registro);
     return { resultado: parcial ? ("parcial" as const) : ("falha" as const), erro: mensagem };
   }
