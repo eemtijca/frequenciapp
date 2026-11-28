@@ -233,6 +233,7 @@ export class ErroLeituraGoogle extends ErroHttp {
   ) {
     super(mensagem, status, codigo);
     this.name = "ErroLeituraGoogle";
+    this.semEfeitoExterno = true;
   }
 }
 

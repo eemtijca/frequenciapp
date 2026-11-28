@@ -12,6 +12,8 @@ import {
 export class ErroHttp extends Error {
   status: number;
   codigo?: string;
+  /** Verdadeiro quando a falha ocorreu antes de qualquer efeito externo. */
+  semEfeitoExterno = false;
 
   constructor(mensagem: string, status: number, codigo?: string) {
     super(mensagem);

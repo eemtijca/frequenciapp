@@ -11,7 +11,12 @@ import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { ContagensDeTrabalhos, TrabalhoResumo } from "@/application/fila-trabalhos";
-import type { EstadoTrabalho, TipoTrabalho } from "@/domain/trabalho";
+import {
+  evidenciaConclusivaDeNaoAplicado,
+  type EstadoTrabalho,
+  type ResultadoConferencia,
+  type TipoTrabalho,
+} from "@/domain/trabalho";
 import { corpoJson, pedir } from "@/lib/api-cliente";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { useAcoesPorChave } from "@/lib/use-acao-unica";
@@ -19,7 +24,10 @@ import { Acordeao } from "@/components/ui/mui/acordeao";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { Botao } from "@/components/ui/mui/botao";
 import { CaixasDeInfo } from "@/components/ui/mui/caixas-de-info";
+import { Campo } from "@/components/ui/mui/campo";
+import { CampoTexto } from "@/components/ui/mui/text-field";
 import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
+import { GrupoOpcoes } from "@/components/ui/mui/grupo-opcoes";
 import { Selo, type TomSelo } from "@/components/ui/mui/selo";
 
 const ATUALIZAR_A_CADA_MS = 15_000;
@@ -70,16 +78,15 @@ interface Resposta {
   contagens: ContagensDeTrabalhos;
 }
 
-type DecisaoDeConferencia = "concluido" | "falhou";
-
 export default function SecaoFilaTrabalhos() {
-  const { avisarErro, avisarSucesso } = useAvisosDaSessao();
+  const { avisarErro, avisarInfo, avisarSucesso } = useAvisosDaSessao();
   const [aberto, setAberto] = useState(false);
   const [dados, setDados] = useState<Resposta | null>(null);
   const [erro, setErro] = useState("");
   const [resolucao, setResolucao] = useState<{
     item: TrabalhoResumo;
-    decisao: DecisaoDeConferencia;
+    resultado: ResultadoConferencia;
+    evidencia: string;
   } | null>(null);
   const { chaveAtiva, executar } = useAcoesPorChave();
   const [recarga, setRecarga] = useState(0);
@@ -136,14 +143,21 @@ export default function SecaoFilaTrabalhos() {
     });
   }
 
-  function resolver(item: TrabalhoResumo, decisao: DecisaoDeConferencia) {
+  function resolver(item: TrabalhoResumo, resultado: ResultadoConferencia, evidencia: string) {
     void executar(`resolver:${item.id}`, async () => {
       try {
-        await pedir(`/api/trabalhos/${item.id}/resolver`, corpoJson({ decisao }));
-        setResolucao(null);
-        avisarSucesso(
-          decisao === "concluido" ? "Conferência concluída." : "Conferência encerrada com falha.",
+        const resposta = await pedir<{ estado: EstadoTrabalho }>(
+          `/api/trabalhos/${item.id}/resolver`,
+          corpoJson({ resultado, evidencia: evidencia.trim() || undefined }),
         );
+        setResolucao(null);
+        if (resposta.estado === "CONCLUIDO") avisarSucesso("Conferência concluída.");
+        else if (resposta.estado === "FALHOU") avisarSucesso("Conferência encerrada com falha.");
+        else
+          avisarInfo(
+            "Conferência mantida.",
+            "O preparo continua bloqueado até uma evidência conclusiva.",
+          );
         carregar();
       } catch (excecao) {
         avisarErro(excecao, { contexto: "Não foi possível resolver a conferência." });
@@ -277,26 +291,17 @@ export default function SecaoFilaTrabalhos() {
                   </Stack>
                   <Stack direction="row" spacing={1} sx={{ flexShrink: 0, alignItems: "center" }}>
                     {item.estado === "CONFERENCIA" ? (
-                      <>
-                        <Botao
-                          type="button"
-                          variante="contorno"
-                          icone={<CheckCircleOutlineRoundedIcon />}
-                          disabled={chaveAtiva === `resolver:${item.id}`}
-                          onClick={() => setResolucao({ item, decisao: "concluido" })}
-                        >
-                          Concluir
-                        </Botao>
-                        <Botao
-                          type="button"
-                          variante="texto"
-                          icone={<StopCircleOutlinedIcon />}
-                          disabled={chaveAtiva === `resolver:${item.id}`}
-                          onClick={() => setResolucao({ item, decisao: "falhou" })}
-                        >
-                          Marcar falha
-                        </Botao>
-                      </>
+                      <Botao
+                        type="button"
+                        variante="contorno"
+                        icone={<CheckCircleOutlineRoundedIcon />}
+                        disabled={chaveAtiva === `resolver:${item.id}`}
+                        onClick={() =>
+                          setResolucao({ item, resultado: "indeterminado", evidencia: "" })
+                        }
+                      >
+                        Resolver
+                      </Botao>
                     ) : null}
                     {item.estado === "FALHOU" || item.estado === "CANCELADO" ? (
                       <Botao
@@ -333,21 +338,50 @@ export default function SecaoFilaTrabalhos() {
       </Acordeao>
       <DialogoConfirmacao
         aberto={resolucao !== null}
-        titulo={
-          resolucao?.decisao === "concluido"
-            ? "Concluir a conferência"
-            : "Encerrar a conferência com falha"
-        }
+        titulo="Resolver conferência"
         descricao={
-          resolucao?.decisao === "concluido"
-            ? "Confirme apenas depois de verificar o destino. O trabalho não será reenviado."
-            : "O trabalho será encerrado sem nova tentativa e a chave voltará a aceitar um pedido novo."
+          <Stack spacing={2}>
+            <Typography variant="body2">
+              Registre o resultado verificado na planilha. Indeterminado mantém o preparo bloqueado.
+              Não aplicado só é liberado quando a tentativa anterior não pode mais concluir.
+            </Typography>
+            <GrupoOpcoes<ResultadoConferencia>
+              rotulo="Resultado da conferência"
+              valor={resolucao?.resultado ?? "indeterminado"}
+              opcoes={[
+                { valor: "aplicado", rotulo: "Aplicado" },
+                { valor: "indeterminado", rotulo: "Indeterminado" },
+                {
+                  valor: "nao_aplicado",
+                  rotulo: "Não aplicado",
+                  disabled:
+                    !resolucao || !evidenciaConclusivaDeNaoAplicado(resolucao.item.erroCodigo),
+                },
+              ]}
+              onValor={(resultado) =>
+                setResolucao((atual) => (atual ? { ...atual, resultado } : atual))
+              }
+            />
+            <Campo
+              id="conferencia-evidencia"
+              rotulo="Evidência"
+              descricao="Opcional, sem nome de aluno. Exemplo: aba conferida na planilha."
+            >
+              <CampoTexto
+                valor={resolucao?.evidencia ?? ""}
+                onValor={(evidencia) =>
+                  setResolucao((atual) => (atual ? { ...atual, evidencia } : atual))
+                }
+                maxLength={300}
+              />
+            </Campo>
+          </Stack>
         }
-        rotuloConfirmar={resolucao?.decisao === "concluido" ? "Concluir" : "Marcar falha"}
-        destrutivo={resolucao?.decisao === "falhou"}
+        rotuloConfirmar="Registrar resultado"
+        destrutivo={resolucao?.resultado === "nao_aplicado"}
         operacaoEmAndamento={resolucao !== null && chaveAtiva === `resolver:${resolucao.item.id}`}
         onConfirmar={() => {
-          if (resolucao) resolver(resolucao.item, resolucao.decisao);
+          if (resolucao) resolver(resolucao.item, resolucao.resultado, resolucao.evidencia);
         }}
         onCancelar={() => setResolucao(null)}
       />

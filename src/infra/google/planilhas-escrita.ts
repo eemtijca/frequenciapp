@@ -91,8 +91,9 @@ export class ErroGoogle extends ErroHttp {
     mensagem: string,
     public readonly recusado: boolean,
     detalhe: string | null = null,
+    codigo?: string,
   ) {
-    super(mensagem, recusado ? 409 : 502);
+    super(mensagem, recusado ? 409 : 502, codigo);
     this.name = "ErroGoogle";
     this.detalhe = detalhe;
   }
@@ -770,6 +771,7 @@ async function enviarPedidosGoogle(
       const detalhe = `${posicao}: ${await motivoDoGoogle(resposta)}`;
       console.error(`Sheets API batchUpdate: ${detalhe}`);
       const limite = resposta.status === 429;
+      const antesDoPrimeiroLote = indice === 0;
       throw new ErroGoogle(
         limite
           ? indice === 0
@@ -778,8 +780,9 @@ async function enviarPedidosGoogle(
           : resposta.status === 403
             ? "A conta Google não pode alterar a planilha escolhida."
             : "O Google recusou a alteração da planilha.",
-        indice === 0,
+        antesDoPrimeiroLote,
         detalhe,
+        antesDoPrimeiroLote ? "google_recusou_antes_do_lote" : undefined,
       );
     }
     invalidarDocumentoGoogle(id);

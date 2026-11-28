@@ -21,7 +21,10 @@ describe("resultado de erro dos trabalhos", () => {
     });
     expect(resultado.erroResumo).not.toContain("select");
     expect(resultado.erroResumo).not.toContain("QA");
-    expect(ruido).toHaveBeenCalled();
+    const registrado = ruido.mock.calls.flat().join(" ");
+    expect(registrado).not.toContain("select");
+    expect(registrado).not.toContain("QA");
+    expect(registrado).toContain("Error");
   });
 
   it("traduz validação, incerteza e falha temporária em frases curtas", () => {
@@ -45,5 +48,31 @@ describe("resultado de erro dos trabalhos", () => {
         resultado: "indicadores_falharam",
       }),
     ).toMatchObject({ situacao: "retentavel", erroCodigo: "falha_temporaria" });
+  });
+
+  it("encerra a recusa conclusiva antes da escrita sem pedir conferência", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const mensagem =
+      "Há registros na coluna de um feriado. Confira a planilha antes de preparar o mês.";
+    expect(
+      resultadoDeErro(new ErroHttp(mensagem, 409, "google_recusou_antes_do_lote"), {
+        incerto: true,
+        resultado: "preparacao_falhou",
+      }),
+    ).toMatchObject({
+      situacao: "falhou",
+      erroCodigo: "google_recusou_antes_do_lote",
+      erroResumo: mensagem,
+    });
+  });
+
+  it("não pede conferência para falha de leitura anterior à escrita", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const erro = new ErroHttp("O Google não respondeu à leitura.", 502, "GOOGLE_TEMPORARIO");
+    erro.semEfeitoExterno = true;
+    expect(resultadoDeErro(erro, { incerto: true, resultado: "preparacao_falhou" })).toMatchObject({
+      situacao: "falhou",
+      erroCodigo: "GOOGLE_TEMPORARIO",
+    });
   });
 });

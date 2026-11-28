@@ -13,7 +13,12 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const entrada = z.object({ decisao: z.enum(["concluido", "falhou"]) }).strict();
+const entrada = z
+  .object({
+    resultado: z.enum(["aplicado", "indeterminado", "nao_aplicado"]),
+    evidencia: z.string().trim().max(300).optional(),
+  })
+  .strict();
 
 interface Contexto {
   params: Promise<{ id: string }>;
@@ -27,8 +32,8 @@ export async function POST(requisicao: Request, contexto: Contexto): Promise<Res
     const { id } = await contexto.params;
     if (!ehUuid(id)) return erroApi("Trabalho inválido.", 400);
     const dados = entrada.safeParse(await corpoJson(requisicao));
-    if (!dados.success) return erroApi("Informe a decisão da conferência.", 400);
-    await resolverTrabalho(id, sessao.usuario.id, dados.data.decisao);
-    return json({ ok: true });
+    if (!dados.success) return erroApi("Informe o resultado da conferência.", 400);
+    const resolvido = await resolverTrabalho(id, sessao.usuario.id, dados.data);
+    return json({ ok: true, estado: resolvido.estado });
   });
 }

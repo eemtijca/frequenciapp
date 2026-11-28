@@ -74,7 +74,7 @@ describe("GET /api/trabalhos", () => {
         await fetch(`${APP_URL}/api/trabalhos/00000000-0000-0000-0000-000000000000/resolver`, {
           method: "POST",
           headers: { Origin: APP_URL, "Content-Type": "application/json" },
-          body: JSON.stringify({ decisao: "concluido" }),
+          body: JSON.stringify({ resultado: "indeterminado" }),
         })
       ).status,
     ).toBe(401);
@@ -85,7 +85,7 @@ describe("GET /api/trabalhos", () => {
           "/api/trabalhos/00000000-0000-0000-0000-000000000000/resolver",
           "POST",
           coordenacao,
-          { decisao: "concluido" },
+          { resultado: "indeterminado" },
         )
       ).status,
     ).toBe(403);
@@ -93,7 +93,7 @@ describe("GET /api/trabalhos", () => {
     expect(
       (
         await chamar("/api/trabalhos/nao-e-uuid/resolver", "POST", admin, {
-          decisao: "concluido",
+          resultado: "indeterminado",
         })
       ).status,
     ).toBe(400);
@@ -104,7 +104,7 @@ describe("GET /api/trabalhos", () => {
           "POST",
           admin,
           {
-            decisao: "concluido",
+            resultado: "indeterminado",
           },
         )
       ).status,
