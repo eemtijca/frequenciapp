@@ -11,4 +11,6 @@ data:
   FILA_DRIVER: {{ .Values.config.FILA_DRIVER | quote }}
   FILA_PLANILHA_TRANSPORTE: {{ .Values.config.FILA_PLANILHA_TRANSPORTE | quote }}
   FILA_TRABALHOS_HABILITADA: {{ .Values.config.FILA_TRABALHOS_HABILITADA | quote }}
+  FILA_TIPOS_HABILITADOS: {{ .Values.config.FILA_TIPOS_HABILITADOS | quote }}
+  AGENDA_INDICADORES: {{ .Values.agenda.indicators | quote }}
   TMPDIR: /tmp

@@ -30,7 +30,7 @@ export async function POST(requisicao: Request): Promise<Response> {
       !ambiente.fila.tiposHabilitados.includes("PLANILHA_MENSAL_PREPARAR")
     )
       return erroApi("A preparação mensal não está liberada na fila.", 409);
-    const trabalhoId = await comTransacao((tx) =>
+    const resultado = await comTransacao((tx) =>
       enfileirarTrabalho(tx, {
         tipo: "PLANILHA_MENSAL_PREPARAR",
         payload: {
@@ -42,9 +42,18 @@ export async function POST(requisicao: Request): Promise<Response> {
         autorId: sessao.usuario.id,
       }),
     );
-    await despacharTrabalhosPendentes(publicarTrabalho).catch(() =>
-      console.error("O trabalho aguarda nova tentativa de despacho."),
+    if (!resultado.existente) {
+      await despacharTrabalhosPendentes(publicarTrabalho, {
+        tiposHabilitados: ambiente.fila.tiposHabilitados,
+      }).catch(() => console.error("O trabalho aguarda nova tentativa de despacho."));
+    }
+    return json(
+      {
+        trabalhoId: resultado.id,
+        existente: resultado.existente,
+        estado: resultado.estado,
+      },
+      202,
     );
-    return json({ trabalhoId }, 202);
   });
 }

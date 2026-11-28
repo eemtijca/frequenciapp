@@ -24,7 +24,13 @@ import {
 import { processarFila } from "@/application/fila-planilha";
 import { despacharIntencoesEscolares } from "@/application/outbox-escolar";
 import { diaLocal } from "@/domain/frequencia";
-import { filasAtivas, janelaDeCincoMinutos, type TipoTrabalho } from "@/domain/trabalho";
+import {
+  filasAtivas,
+  janelaDeCincoMinutos,
+  ocorrenciaDoJobId,
+  tipoHabilitado,
+  type TipoTrabalho,
+} from "@/domain/trabalho";
 import { comTransacao } from "@/infra/transacoes";
 
 const WORKER_ID = identificadorDoWorker();
@@ -32,6 +38,10 @@ const INTERVALO_RECONCILIACAO_MS = 60_000;
 const INTERVALO_INDICADORES_MS = 300_000;
 
 const ATIVAS = filasAtivas(ambiente.fila);
+const TIPOS_HABILITADOS = ambiente.fila.tiposHabilitados;
+const INDICADORES_ATIVOS =
+  ambiente.agenda.indicadores && tipoHabilitado("INDICADORES_ATUALIZAR", TIPOS_HABILITADOS);
+const EXPURGO_ATIVO = tipoHabilitado("EXPURGO_TRABALHOS", TIPOS_HABILITADOS);
 
 async function reconciliar(): Promise<void> {
   if (ATIVAS.trabalhos) {
@@ -41,7 +51,9 @@ async function reconciliar(): Promise<void> {
         erro instanceof Error ? erro.name : "erro",
       );
     });
-    await despacharTrabalhosPendentes(publicarTrabalho).catch((erro) => {
+    await despacharTrabalhosPendentes(publicarTrabalho, {
+      tiposHabilitados: TIPOS_HABILITADOS,
+    }).catch((erro) => {
       console.error(
         "[worker] falha ao despachar trabalhos",
         erro instanceof Error ? erro.name : "erro",
@@ -69,13 +81,39 @@ async function executarAgendado(
   payload: unknown,
   manipuladores: RegistroDeManipuladores,
 ): Promise<void> {
-  await comTransacao((tx) => enfileirarTrabalho(tx, { tipo, payload, origem: "agenda" }));
-  await despacharTrabalhosPendentes(publicarTrabalho);
+  await comTransacao((tx) =>
+    enfileirarTrabalho(tx, {
+      tipo,
+      payload,
+      origem: "agenda",
+    }),
+  );
+  await despacharTrabalhosPendentes(publicarTrabalho, {
+    tiposHabilitados: TIPOS_HABILITADOS,
+  });
   await executarTrabalhos(manipuladores, {
     limite: 1,
     workerId: WORKER_ID,
     timeoutMs: ambiente.fila.workerTimeout * 1_000,
+    tiposHabilitados: TIPOS_HABILITADOS,
   });
+}
+
+async function limparAgendasDesabilitadas(): Promise<void> {
+  if (ambiente.fila.driver !== "redis") return;
+  if (!ATIVAS.trabalhos) {
+    const fila = filaDeTrabalhos();
+    await Promise.allSettled([
+      fila.removeJobScheduler("reconciliar-fila"),
+      fila.removeJobScheduler("indicadores-fila"),
+      fila.removeJobScheduler("expurgo-diario"),
+    ]);
+  }
+  if (!ATIVAS.planilha) {
+    await filaDePlanilhas()
+      .removeJobScheduler("reconciliar-fila")
+      .catch(() => undefined);
+  }
 }
 
 export interface Workers {
@@ -104,30 +142,28 @@ export async function iniciarWorkers(manipuladores: RegistroDeManipuladores): Pr
               limite: 5,
               workerId: WORKER_ID,
               timeoutMs: ambiente.fila.workerTimeout * 1_000,
+              tiposHabilitados: TIPOS_HABILITADOS,
             });
             await reconciliar();
             return { reconciliado: true };
           }
           if (job.name === "indicadores") {
-            await executarAgendado(
-              "INDICADORES_ATUALIZAR",
-              { janela: janelaDeCincoMinutos(new Date()) },
-              manipuladores,
-            );
+            if (!INDICADORES_ATIVOS) return { agendado: false };
+            const janela = janelaDeCincoMinutos(ocorrenciaDoJobId(job.id));
+            await executarAgendado("INDICADORES_ATUALIZAR", { janela }, manipuladores);
             return { agendado: true };
           }
           if (job.name === "expurgo") {
-            await executarAgendado(
-              "EXPURGO_TRABALHOS",
-              { dia: diaLocal(new Date(), ambiente.fuso) },
-              manipuladores,
-            );
+            if (!EXPURGO_ATIVO) return { agendado: false };
+            const dia = diaLocal(ocorrenciaDoJobId(job.id), ambiente.fuso);
+            await executarAgendado("EXPURGO_TRABALHOS", { dia }, manipuladores);
             return { agendado: true };
           }
           await executarTrabalhos(manipuladores, {
             limite: 1,
             workerId: WORKER_ID,
             timeoutMs: ambiente.fila.workerTimeout * 1_000,
+            tiposHabilitados: TIPOS_HABILITADOS,
           });
           await reconciliar();
           return { processado: true };
@@ -170,6 +206,8 @@ export async function iniciarWorkers(manipuladores: RegistroDeManipuladores): Pr
     });
   }
 
+  await limparAgendasDesabilitadas();
+
   if (ATIVAS.trabalhos) {
     await filaDeTrabalhos().upsertJobScheduler(
       "reconciliar-fila",
@@ -180,24 +218,32 @@ export async function iniciarWorkers(manipuladores: RegistroDeManipuladores): Pr
         opts: { removeOnComplete: true, removeOnFail: true },
       },
     );
-    await filaDeTrabalhos().upsertJobScheduler(
-      "indicadores-fila",
-      { every: INTERVALO_INDICADORES_MS },
-      {
-        name: "indicadores",
-        data: {},
-        opts: { removeOnComplete: true, removeOnFail: true },
-      },
-    );
-    await filaDeTrabalhos().upsertJobScheduler(
-      "expurgo-diario",
-      { pattern: "0 3 * * *", tz: ambiente.fuso },
-      {
-        name: "expurgo",
-        data: {},
-        opts: { removeOnComplete: true, removeOnFail: true },
-      },
-    );
+    if (INDICADORES_ATIVOS) {
+      await filaDeTrabalhos().upsertJobScheduler(
+        "indicadores-fila",
+        { every: INTERVALO_INDICADORES_MS },
+        {
+          name: "indicadores",
+          data: {},
+          opts: { removeOnComplete: true, removeOnFail: true },
+        },
+      );
+    } else {
+      await filaDeTrabalhos().removeJobScheduler("indicadores-fila");
+    }
+    if (EXPURGO_ATIVO) {
+      await filaDeTrabalhos().upsertJobScheduler(
+        "expurgo-diario",
+        { pattern: "0 3 * * *", tz: ambiente.fuso },
+        {
+          name: "expurgo",
+          data: {},
+          opts: { removeOnComplete: true, removeOnFail: true },
+        },
+      );
+    } else {
+      await filaDeTrabalhos().removeJobScheduler("expurgo-diario");
+    }
   } else if (ATIVAS.planilha) {
     await filaDePlanilhas().upsertJobScheduler(
       "reconciliar-fila",

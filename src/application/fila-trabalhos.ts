@@ -5,20 +5,25 @@ import { Prisma, type Trabalho } from "../../generated/prisma/client";
 import { auditar } from "@/infra/auditoria";
 import { banco, objetoDoBanco } from "@/infra/banco";
 import { comTransacao } from "@/infra/transacoes";
+import { comTravaPlanilhaFrequencia } from "@/infra/trava-planilha-frequencia";
+import { conciliarVinculoMensal } from "@/application/planilha-mensal";
 import { ErroHttp } from "@/infra/erros";
 import { registrarTrabalhoProcessado } from "@/infra/metricas";
 import {
+  MAXIMO_TENTATIVAS_POR_TIPO,
   MAXIMO_TENTATIVAS_TRABALHO,
   PRAZO_HEARTBEAT_TRABALHO_MS,
   PRAZO_RESERVA_TRABALHO_MS,
   TIPOS_TRABALHO,
   desfechoDoTrabalho,
   destinoDaReservaVencida,
+  evidenciaConclusivaDeNaoAplicado,
   podeCancelar,
   podeReenfileirar,
   podeResolver,
   serializarEscopo,
   type EstadoTrabalho,
+  type ResultadoConferencia,
   type ResultadoDoTrabalho,
   type TipoTrabalho,
 } from "@/domain/trabalho";
@@ -40,6 +45,12 @@ export interface PedidoDeTrabalho {
   maxTentativas?: number;
   origem: "sistema" | "agenda" | "admin";
   autorId?: string | null;
+}
+
+export interface ResultadoDoEnfileiramento {
+  id: string;
+  existente: boolean;
+  estado: EstadoTrabalho;
 }
 
 export type PublicadorDeTrabalho = (trabalho: Trabalho) => Promise<void>;
@@ -121,28 +132,75 @@ function tipoValido(tipo: string): tipo is TipoTrabalho {
   return (TIPOS_TRABALHO as readonly string[]).includes(tipo);
 }
 
+function destinoMensal(payload: unknown): { turmaOriginalId: string; mes: string } | null {
+  if (!payload || typeof payload !== "object") return null;
+  const dados = payload as Record<string, unknown>;
+  if (typeof dados.turmaOriginalId !== "string" || typeof dados.mes !== "string") return null;
+  return { turmaOriginalId: dados.turmaOriginalId, mes: dados.mes };
+}
+
+function mesmoDestinoMensal(a: unknown, b: unknown): boolean {
+  const primeiro = destinoMensal(a);
+  const segundo = destinoMensal(b);
+  return (
+    primeiro !== null &&
+    segundo !== null &&
+    primeiro.turmaOriginalId === segundo.turmaOriginalId &&
+    primeiro.mes === segundo.mes
+  );
+}
+
 /**
- * Grava a intenção na mesma transação do chamador. Se já existe um trabalho
- * aberto com a mesma chave, devolve o existente sem criar outro.
+ * Grava a intenção na mesma transação do chamador. A agenda deduplica pela
+ * janela durável; o preparo mensal tem bloqueio global porque reordena abas
+ * da mesma planilha compartilhada.
  */
 export async function enfileirarTrabalho(
   tx: Prisma.TransactionClient,
   pedido: PedidoDeTrabalho,
-): Promise<string> {
+): Promise<ResultadoDoEnfileiramento> {
   if (!tipoValido(pedido.tipo)) throw new ErroHttp("Tipo de trabalho inválido.", 400);
   const payload = payloadNormalizado(pedido.payload ?? {});
   const chaveIdempotencia = chaveDeTrabalho(pedido.tipo, payload);
-  // Serializa apenas a mesma chave, sem abrir uma transação adicional.
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${chaveIdempotencia}, 0))`;
-  const existente = await tx.trabalho.findFirst({
-    where: {
-      tipo: pedido.tipo,
-      chaveIdempotencia,
-      estado: { in: ESTADOS_ABERTOS },
-    },
-    select: { id: true },
-  });
-  if (existente) return existente.id;
+  const mensal = pedido.tipo === "PLANILHA_MENSAL_PREPARAR";
+  const agenda = pedido.origem === "agenda";
+  const chaveDaTrava = mensal ? "planilha-mensal:global" : chaveIdempotencia;
+  // Serializa a mesma chave ou o bloqueio mensal global, sem abrir outra transação.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${chaveDaTrava}, 0))`;
+
+  if (mensal) {
+    const aberto = await tx.trabalho.findFirst({
+      where: { tipo: pedido.tipo, estado: { in: ESTADOS_ABERTOS } },
+      orderBy: { criadoEm: "asc" },
+      select: { id: true, estado: true, payload: true },
+    });
+    if (aberto) {
+      if (mesmoDestinoMensal(aberto.payload, payload)) {
+        return { id: aberto.id, existente: true, estado: aberto.estado };
+      }
+      throw new ErroHttp(
+        "Já existe um preparo mensal em andamento. Aguarde a conclusão ou resolva a conferência.",
+        409,
+      );
+    }
+  } else if (agenda) {
+    const existente = await tx.trabalho.findFirst({
+      where: { tipo: pedido.tipo, chaveIdempotencia, origem: "agenda" },
+      select: { id: true, estado: true },
+    });
+    if (existente) return { id: existente.id, existente: true, estado: existente.estado };
+  } else {
+    const existente = await tx.trabalho.findFirst({
+      where: {
+        tipo: pedido.tipo,
+        chaveIdempotencia,
+        estado: { in: ESTADOS_ABERTOS },
+      },
+      select: { id: true, estado: true },
+    });
+    if (existente) return { id: existente.id, existente: true, estado: existente.estado };
+  }
+
   const criado = await tx.trabalho.create({
     data: {
       tipo: pedido.tipo,
@@ -150,11 +208,14 @@ export async function enfileirarTrabalho(
       payload,
       prioridade: pedido.prioridade ?? 100,
       disponivelEm: pedido.disponivelEm ?? new Date(),
-      maxTentativas: pedido.maxTentativas ?? MAXIMO_TENTATIVAS_TRABALHO,
+      maxTentativas:
+        pedido.maxTentativas ??
+        MAXIMO_TENTATIVAS_POR_TIPO[pedido.tipo] ??
+        MAXIMO_TENTATIVAS_TRABALHO,
       origem: pedido.origem,
       autorId: pedido.autorId ?? null,
     },
-    select: { id: true },
+    select: { id: true, estado: true },
   });
   await tx.trabalhoEvento.create({
     data: {
@@ -164,7 +225,7 @@ export async function enfileirarTrabalho(
       resultado: "criado",
     },
   });
-  return criado.id;
+  return { id: criado.id, existente: false, estado: criado.estado };
 }
 
 /**
@@ -175,11 +236,14 @@ export async function enfileirarTrabalho(
  */
 export async function despacharTrabalhosPendentes(
   publicar: PublicadorDeTrabalho,
-  limite = 20,
+  opcoes: { limite?: number; tiposHabilitados?: readonly string[] } = {},
 ): Promise<number> {
   const agora = new Date();
+  const tipos = opcoes.tiposHabilitados ?? [];
+  const limite = opcoes.limite ?? 20;
   const pendentes = await banco().trabalho.findMany({
     where: {
+      ...(tipos.length > 0 ? { tipo: { in: [...tipos] } } : {}),
       OR: [
         {
           estado: "PENDENTE",
@@ -190,6 +254,9 @@ export async function despacharTrabalhosPendentes(
           disponivelEm: { lte: agora },
           OR: [{ proximoDespachoEm: null }, { proximoDespachoEm: { lte: agora } }],
         },
+        // Republica DISPONIVEL sem job no Redis. O jobId determinístico
+        // deduplica quando o job ainda existe.
+        { estado: "DISPONIVEL" },
       ],
     },
     orderBy: [{ prioridade: "asc" }, { criadoEm: "asc" }],
@@ -197,6 +264,7 @@ export async function despacharTrabalhosPendentes(
   });
   let publicados = 0;
   for (const trabalho of pendentes) {
+    const jaPublicado = trabalho.estado === "DISPONIVEL";
     try {
       await publicar(trabalho);
       await comTransacao(async (tx) => {
@@ -204,13 +272,13 @@ export async function despacharTrabalhosPendentes(
           where: { id: trabalho.id, estado: trabalho.estado },
           data: {
             estado: "DISPONIVEL",
-            despachadoEm: new Date(),
+            ...(jaPublicado ? {} : { despachadoEm: new Date() }),
             tentativasDespacho: 0,
             erroDespacho: null,
             proximoDespachoEm: null,
           },
         });
-        if (atualizado.count === 1) {
+        if (atualizado.count === 1 && !jaPublicado) {
           await tx.trabalhoEvento.create({
             data: {
               trabalhoId: trabalho.id,
@@ -274,9 +342,16 @@ export async function recuperarTrabalhosVencidos(limite = 50): Promise<number> {
   });
   let recuperados = 0;
   for (const trabalho of vencidos) {
-    const destino = destinoDaReservaVencida(trabalho.tipo);
+    const tipoSeguro =
+      trabalho.tipo === "INDICADORES_ATUALIZAR" || trabalho.tipo === "EXPURGO_TRABALHOS";
+    const esgotado = tipoSeguro && trabalho.tentativas >= trabalho.maxTentativas;
+    const destino = destinoDaReservaVencida(trabalho.tipo, {
+      tentativas: trabalho.tentativas,
+      maxTentativas: trabalho.maxTentativas,
+    });
     const seguro = destino === "AGUARDANDO";
     const conferencia = destino === "CONFERENCIA";
+    const codigo = esgotado ? "tentativas_esgotadas" : "reserva_vencida";
     const recuperado = await comTransacao(async (tx) => {
       const atualizado = await tx.trabalho.updateMany({
         where: {
@@ -287,13 +362,15 @@ export async function recuperarTrabalhosVencidos(limite = 50): Promise<number> {
         },
         data: {
           estado: destino,
-          resultado: "reserva_vencida",
-          erroCodigo: "reserva_vencida",
-          erroResumo: seguro
-            ? "A reserva venceu; o trabalho voltou para a fila."
-            : conferencia
-              ? "A reserva venceu. Confira o destino antes de resolver."
-              : "A reserva venceu e o tipo de trabalho não está registrado.",
+          resultado: codigo,
+          erroCodigo: codigo,
+          erroResumo: esgotado
+            ? "As tentativas se esgotaram antes da conclusão."
+            : seguro
+              ? "A reserva venceu; o trabalho voltou para a fila."
+              : conferencia
+                ? "A reserva venceu. Confira o destino antes de resolver."
+                : "A reserva venceu e o tipo de trabalho não está registrado.",
           ...(seguro ? { disponivelEm: agora } : {}),
           proximoDespachoEm: null,
           erroDespacho: null,
@@ -310,7 +387,7 @@ export async function recuperarTrabalhosVencidos(limite = 50): Promise<number> {
           deEstado: "EM_EXECUCAO",
           paraEstado: destino,
           tentativa: trabalho.tentativas,
-          resultado: "reserva_vencida",
+          resultado: codigo,
         },
       });
       return true;
@@ -321,12 +398,18 @@ export async function recuperarTrabalhosVencidos(limite = 50): Promise<number> {
 }
 
 /** Reserva atômica do próximo trabalho disponível, sem dois consumidores. */
-export async function reservarProximoTrabalho(workerId: string): Promise<Trabalho | null> {
+export async function reservarProximoTrabalho(
+  workerId: string,
+  tiposHabilitados: readonly string[] = [],
+): Promise<Trabalho | null> {
+  const tipos = [...tiposHabilitados];
   const linhas = await banco().$queryRaw<{ id: string }[]>(Prisma.sql`
     WITH proximo AS (
       SELECT id
       FROM ${objetoDoBanco("trabalhos")}
-      WHERE estado = 'DISPONIVEL' AND disponivel_em <= now()
+      WHERE estado = 'DISPONIVEL'
+        AND disponivel_em <= now()
+        AND (${tipos.length}::int = 0 OR tipo = ANY(${tipos}::text[]))
       ORDER BY prioridade ASC, criado_em ASC
       FOR UPDATE SKIP LOCKED
       LIMIT 1
@@ -345,6 +428,27 @@ export async function reservarProximoTrabalho(workerId: string): Promise<Trabalh
   const id = linhas[0]?.id;
   if (!id) return null;
   return banco().trabalho.findUnique({ where: { id } });
+}
+
+/** Reserva um trabalho específico, usado pelo preparo direto da Gestão. */
+export async function reservarTrabalhoPorId(
+  id: string,
+  workerId: string,
+): Promise<Trabalho | null> {
+  const linhas = await banco().$queryRaw<{ id: string }[]>(Prisma.sql`
+    UPDATE ${objetoDoBanco("trabalhos")} AS t
+    SET estado = 'EM_EXECUCAO',
+        reservado_por = ${workerId},
+        reserva_id = gen_random_uuid(),
+        reservado_ate = now() + (${PRAZO_RESERVA_TRABALHO_MS} * interval '1 millisecond'),
+        tentativas = t.tentativas + 1,
+        atualizado_em = now()
+    WHERE t.id = ${id} AND t.estado = 'PENDENTE'
+    RETURNING t.id
+  `);
+  const reservadoId = linhas[0]?.id;
+  if (!reservadoId) return null;
+  return banco().trabalho.findUnique({ where: { id: reservadoId } });
 }
 
 /** Estende a reserva sem permitir que um worker vencido recupere o direito. */
@@ -409,13 +513,126 @@ async function finalizarTrabalho(
   });
 }
 
+export interface ExecucaoDeTrabalho {
+  resultado: ResultadoDoTrabalho;
+  desfecho: ReturnType<typeof desfechoDoTrabalho>;
+  finalizado: boolean;
+}
+
+/**
+ * Executa e finaliza um trabalho já reservado. O heartbeat mantém a reserva
+ * viva enquanto o manipulador roda; a finalização usa o mesmo fencing.
+ */
+export async function executarTrabalhoReservado(
+  trabalho: Trabalho,
+  manipuladores: RegistroDeManipuladores,
+  opcoes: { workerId: string; timeoutMs?: number; semRetentativa?: boolean },
+): Promise<ExecucaoDeTrabalho> {
+  const controlador = new AbortController();
+  const marcadorDeTimeout = Symbol("timeout");
+  let temporizador: ReturnType<typeof setTimeout> | undefined;
+  const estouro = new Promise<typeof marcadorDeTimeout>((resolver) => {
+    temporizador = setTimeout(
+      () => {
+        controlador.abort();
+        resolver(marcadorDeTimeout);
+      },
+      Math.max(1_000, opcoes.timeoutMs ?? 240_000),
+    );
+  });
+  const heartbeat = setInterval(() => {
+    void estenderReservaDoTrabalho(trabalho, opcoes.workerId).catch(() => undefined);
+  }, PRAZO_HEARTBEAT_TRABALHO_MS);
+  let resultado: ResultadoDoTrabalho;
+  try {
+    if (!tipoValido(trabalho.tipo)) {
+      resultado = {
+        situacao: "falhou",
+        resultado: "tipo_desconhecido",
+        erroCodigo: "tipo_desconhecido",
+        erroResumo: "O tipo de trabalho não está registrado.",
+      };
+    } else {
+      const manipulador = manipuladores[trabalho.tipo];
+      if (!manipulador) {
+        resultado = {
+          situacao: "falhou",
+          resultado: "tipo_desconhecido",
+          erroCodigo: "tipo_desconhecido",
+          erroResumo: "O tipo de trabalho não está registrado.",
+        };
+      } else {
+        const execucao = manipulador({ trabalho, sinal: controlador.signal });
+        // O manipulador pode terminar depois do timeout; a rejeição tardia
+        // não pode derrubar o processo nem alterar o desfecho já registrado.
+        void execucao.catch(() => undefined);
+        const vencedor = await Promise.race([execucao, estouro]);
+        resultado =
+          vencedor === marcadorDeTimeout
+            ? {
+                situacao: "conferencia",
+                resultado: "timeout",
+                erroCodigo: "timeout",
+                erroResumo:
+                  "O trabalho excedeu o tempo máximo. Confira o destino antes de resolver.",
+              }
+            : vencedor;
+      }
+    }
+  } catch (erro) {
+    console.error(
+      "[worker] falha inesperada ao executar trabalho",
+      erro instanceof Error ? erro.name : "erro",
+    );
+    resultado = {
+      situacao: "falhou",
+      resultado: "falhou",
+      erroCodigo: "excecao",
+      erroResumo: "O trabalho terminou com erro inesperado.",
+    };
+  } finally {
+    clearTimeout(temporizador);
+    clearInterval(heartbeat);
+  }
+
+  const resultadoFinal =
+    opcoes.semRetentativa && resultado.situacao === "retentavel"
+      ? { ...resultado, situacao: "falhou" as const }
+      : resultado;
+  const desfecho = desfechoDoTrabalho(resultadoFinal, {
+    tentativasFeitas: trabalho.tentativas,
+    maxTentativas: trabalho.maxTentativas,
+    agora: new Date(),
+  });
+  const finalizado = await finalizarTrabalho(trabalho, desfecho);
+  if (!finalizado) {
+    console.warn(`Trabalho ${trabalho.id} perdeu a reserva antes de finalizar.`);
+  } else {
+    registrarTrabalhoProcessado(
+      desfecho.estado === "CONCLUIDO"
+        ? "concluido"
+        : desfecho.estado === "AGUARDANDO"
+          ? "reagendado"
+          : desfecho.estado === "CONFERENCIA"
+            ? "conferencia"
+            : "falhou",
+    );
+  }
+  return { resultado, desfecho, finalizado };
+}
+
 /**
  * Executa até o limite de trabalhos disponíveis. O heartbeat mantém a reserva
  * viva enquanto o manipulador roda; a finalização usa o mesmo fencing.
  */
 export async function executarTrabalhos(
   manipuladores: RegistroDeManipuladores,
-  opcoes: { limite: number; workerId: string; timeoutMs?: number },
+  opcoes: {
+    limite: number;
+    workerId: string;
+    timeoutMs?: number;
+    tiposHabilitados?: readonly string[];
+  },
 ): Promise<ResumoDoProcessamento> {
   const resumo: ResumoDoProcessamento = {
     reivindicados: 0,
@@ -427,95 +644,15 @@ export async function executarTrabalhos(
     proximoEm: null,
   };
   for (let indice = 0; indice < Math.max(1, opcoes.limite); indice += 1) {
-    const trabalho = await reservarProximoTrabalho(opcoes.workerId);
+    const trabalho = await reservarProximoTrabalho(opcoes.workerId, opcoes.tiposHabilitados ?? []);
     if (!trabalho) break;
     resumo.reivindicados += 1;
-    const controlador = new AbortController();
-    const marcadorDeTimeout = Symbol("timeout");
-    let temporizador: ReturnType<typeof setTimeout> | undefined;
-    const estouro = new Promise<typeof marcadorDeTimeout>((resolver) => {
-      temporizador = setTimeout(
-        () => {
-          controlador.abort();
-          resolver(marcadorDeTimeout);
-        },
-        Math.max(1_000, opcoes.timeoutMs ?? 240_000),
-      );
-    });
-    const heartbeat = setInterval(() => {
-      void estenderReservaDoTrabalho(trabalho, opcoes.workerId).catch(() => undefined);
-    }, PRAZO_HEARTBEAT_TRABALHO_MS);
-    let resultado: ResultadoDoTrabalho;
-    try {
-      if (!tipoValido(trabalho.tipo)) {
-        resultado = {
-          situacao: "falhou",
-          resultado: "tipo_desconhecido",
-          erroCodigo: "tipo_desconhecido",
-          erroResumo: "O tipo de trabalho não está registrado.",
-        };
-      } else {
-        const manipulador = manipuladores[trabalho.tipo];
-        if (!manipulador) {
-          resultado = {
-            situacao: "falhou",
-            resultado: "tipo_desconhecido",
-            erroCodigo: "tipo_desconhecido",
-            erroResumo: "O tipo de trabalho não está registrado.",
-          };
-        } else {
-          const execucao = manipulador({ trabalho, sinal: controlador.signal });
-          // O manipulador pode terminar depois do timeout; a rejeição tardia
-          // não pode derrubar o processo nem alterar o desfecho já registrado.
-          void execucao.catch(() => undefined);
-          const vencedor = await Promise.race([execucao, estouro]);
-          resultado =
-            vencedor === marcadorDeTimeout
-              ? {
-                  situacao: "conferencia",
-                  resultado: "timeout",
-                  erroCodigo: "timeout",
-                  erroResumo:
-                    "O trabalho excedeu o tempo máximo. Confira o destino antes de resolver.",
-                }
-              : vencedor;
-        }
-      }
-    } catch (erro) {
-      console.error(
-        "[worker] falha inesperada ao executar trabalho",
-        erro instanceof Error ? erro.name : "erro",
-      );
-      resultado = {
-        situacao: "falhou",
-        resultado: "falhou",
-        erroCodigo: "excecao",
-        erroResumo: "O trabalho terminou com erro inesperado.",
-      };
-    } finally {
-      clearTimeout(temporizador);
-      clearInterval(heartbeat);
-    }
-
-    const desfecho = desfechoDoTrabalho(resultado, {
-      tentativasFeitas: trabalho.tentativas,
-      maxTentativas: trabalho.maxTentativas,
-      agora: new Date(),
-    });
-    const finalizado = await finalizarTrabalho(trabalho, desfecho);
-    if (!finalizado) {
-      console.warn(`Trabalho ${trabalho.id} perdeu a reserva antes de finalizar.`);
-      break;
-    }
-    registrarTrabalhoProcessado(
-      desfecho.estado === "CONCLUIDO"
-        ? "concluido"
-        : desfecho.estado === "AGUARDANDO"
-          ? "reagendado"
-          : desfecho.estado === "CONFERENCIA"
-            ? "conferencia"
-            : "falhou",
+    const { desfecho, finalizado } = await executarTrabalhoReservado(
+      trabalho,
+      manipuladores,
+      opcoes,
     );
+    if (!finalizado) break;
     if (desfecho.estado === "CONCLUIDO") resumo.concluidos += 1;
     else if (desfecho.estado === "AGUARDANDO") resumo.reagendados += 1;
     else if (desfecho.estado === "CONFERENCIA") resumo.conferencia += 1;
@@ -689,52 +826,121 @@ export async function reenfileirarTrabalho(id: string, autorId: string | null): 
   });
 }
 
-export type DecisaoDeResolucao = "concluido" | "falhou";
+export interface EntradaDeResolucao {
+  resultado: ResultadoConferencia;
+  evidencia?: string | null;
+}
 
 /**
  * Encerra uma conferência por decisão explícita da administração. Não repete
- * o efeito externo: apenas registra o resultado e libera a chave de idempotência.
+ * o efeito externo. Em `aplicado`, reconcilia o vínculo local antes de concluir.
  */
 export async function resolverTrabalho(
   id: string,
   autorId: string | null,
-  decisao: DecisaoDeResolucao,
-): Promise<void> {
-  await comTransacao(async (tx) => {
-    const trabalho = await tx.trabalho.findUnique({
+  entrada: EntradaDeResolucao,
+): Promise<{ estado: EstadoTrabalho }> {
+  return comTravaPlanilhaFrequencia(async () => {
+    const trabalho = await banco().trabalho.findUnique({
       where: { id },
-      select: { id: true, tipo: true, estado: true },
+      select: {
+        id: true,
+        tipo: true,
+        estado: true,
+        payload: true,
+        detalhes: true,
+        erroCodigo: true,
+        tentativas: true,
+      },
     });
     if (!trabalho) throw new ErroHttp("Trabalho não encontrado.", 404);
     if (!podeResolver(trabalho.estado))
       throw new ErroHttp("Este trabalho não está em conferência.", 409);
-    const concluido = decisao === "concluido";
-    const atualizado = await tx.trabalho.updateMany({
-      where: { id, estado: "CONFERENCIA" },
-      data: {
-        estado: concluido ? "CONCLUIDO" : "FALHOU",
-        resultado: concluido ? "resolvido" : "resolvido_sem_sucesso",
-        erroCodigo: concluido ? null : "resolvido_sem_sucesso",
-        erroResumo: concluido ? null : "A conferência foi encerrada sem sucesso.",
-        disponivelEm: new Date(),
-        reservadoAte: null,
-        reservadoPor: null,
-        reservaId: null,
-        concluidoEm: new Date(),
-      },
+
+    if (entrada.resultado === "indeterminado") {
+      await comTransacao(async (tx) => {
+        await tx.trabalhoEvento.create({
+          data: {
+            trabalhoId: id,
+            deEstado: "CONFERENCIA",
+            paraEstado: "CONFERENCIA",
+            tentativa: trabalho.tentativas,
+            resultado: "indeterminado",
+            detalhe: { evidencia: entrada.evidencia ?? null },
+          },
+        });
+        await auditar(tx, autorId, "trabalho.resolver", `${trabalho.tipo}:indeterminado`);
+      });
+      return { estado: "CONFERENCIA" };
+    }
+
+    if (
+      entrada.resultado === "nao_aplicado" &&
+      !evidenciaConclusivaDeNaoAplicado(trabalho.erroCodigo)
+    )
+      throw new ErroHttp(
+        "O resultado anterior ainda pode concluir. Registre indeterminado e mantenha a conferência.",
+        409,
+      );
+
+    if (entrada.resultado === "aplicado" && trabalho.tipo === "PLANILHA_MENSAL_PREPARAR") {
+      const payload = trabalho.payload as {
+        turmaOriginalId?: unknown;
+        mes?: unknown;
+      };
+      if (typeof payload.turmaOriginalId !== "string" || typeof payload.mes !== "string")
+        throw new ErroHttp("O trabalho não tem destino suficiente para conciliar.", 409);
+      await conciliarVinculoMensal(autorId ? { id: autorId } : null, {
+        turmaOriginalId: payload.turmaOriginalId,
+        mes: payload.mes,
+      });
+    }
+
+    const concluido = entrada.resultado === "aplicado";
+    const estadoFinal: EstadoTrabalho = concluido ? "CONCLUIDO" : "FALHOU";
+    const detalhesAnteriores =
+      trabalho.detalhes && typeof trabalho.detalhes === "object"
+        ? (trabalho.detalhes as Record<string, unknown>)
+        : {};
+    await comTransacao(async (tx) => {
+      const atualizado = await tx.trabalho.updateMany({
+        where: { id, estado: "CONFERENCIA" },
+        data: {
+          estado: estadoFinal,
+          resultado: concluido ? "conferencia_aplicada" : "conferencia_nao_aplicada",
+          erroCodigo: concluido ? null : "conferencia_nao_aplicada",
+          erroResumo: concluido ? null : "A conferência encerrou o trabalho sem aplicação.",
+          detalhes: {
+            ...detalhesAnteriores,
+            conferencia: {
+              resultado: entrada.resultado,
+              evidencia: entrada.evidencia ?? null,
+              em: new Date().toISOString(),
+              por: autorId,
+            },
+          },
+          disponivelEm: new Date(),
+          reservadoAte: null,
+          reservadoPor: null,
+          reservaId: null,
+          concluidoEm: new Date(),
+        },
+      });
+      if (atualizado.count !== 1)
+        throw new ErroHttp("A conferência mudou. Recarregue a fila antes de resolver.", 409);
+      await tx.trabalhoEvento.create({
+        data: {
+          trabalhoId: id,
+          deEstado: "CONFERENCIA",
+          paraEstado: estadoFinal,
+          tentativa: trabalho.tentativas,
+          resultado: entrada.resultado,
+          detalhe: { evidencia: entrada.evidencia ?? null },
+        },
+      });
+      await auditar(tx, autorId, "trabalho.resolver", `${trabalho.tipo}:${entrada.resultado}`);
     });
-    if (atualizado.count !== 1)
-      throw new ErroHttp("A conferência mudou. Recarregue a fila antes de resolver.", 409);
-    await tx.trabalhoEvento.create({
-      data: {
-        trabalhoId: id,
-        deEstado: "CONFERENCIA",
-        paraEstado: concluido ? "CONCLUIDO" : "FALHOU",
-        tentativa: 0,
-        resultado: decisao,
-      },
-    });
-    await auditar(tx, autorId, "trabalho.resolver", `${trabalho.tipo}:${decisao}`);
+    return { estado: estadoFinal };
   });
 }
 

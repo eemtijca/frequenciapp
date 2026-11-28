@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { booleanoDeAmbiente, cookiesSegurosDe } from "@/infra/booleano";
 import { configuracaoPushDe } from "@/infra/configuracao-push";
+import { TIPOS_TRABALHO } from "@/domain/trabalho";
 
 const ausenteSeVazio = (valor: unknown) => (valor === "" ? undefined : valor);
 
@@ -138,6 +139,15 @@ const esquema = z.object({
     .optional()
     .transform((valor) => booleanoDeAmbiente(valor, false)),
   FILA_TIPOS_HABILITADOS: z.preprocess(ausenteSeVazio, z.string().optional()),
+  AGENDA_INDICADORES: z.preprocess(
+    (valor) =>
+      valor === undefined || valor === "" || valor === "true"
+        ? true
+        : valor === "false"
+          ? false
+          : valor,
+    z.boolean().default(true),
+  ),
   REDIS_URL: z.preprocess(
     ausenteSeVazio,
     z
@@ -226,6 +236,18 @@ if (
 if (resultado.data.FILA_TRABALHOS_HABILITADA && resultado.data.FILA_DRIVER !== "redis") {
   throw new Error("FILA_TRABALHOS_HABILITADA=true exige FILA_DRIVER=redis.");
 }
+const tiposHabilitados = (resultado.data.FILA_TIPOS_HABILITADOS ?? "")
+  .split(",")
+  .map((tipo) => tipo.trim())
+  .filter(Boolean);
+const tiposInvalidos = tiposHabilitados.filter(
+  (tipo) => !(TIPOS_TRABALHO as readonly string[]).includes(tipo),
+);
+if (tiposInvalidos.length > 0) {
+  throw new Error(
+    `FILA_TIPOS_HABILITADOS contém tipos desconhecidos: ${tiposInvalidos.join(", ")}.`,
+  );
+}
 
 const ehProducao = resultado.data.NODE_ENV === "production";
 // O valor do .env.example é público: em produção, quem o conhece decifra o
@@ -279,10 +301,7 @@ export const ambiente = {
     driver: resultado.data.FILA_DRIVER,
     planilhaTransporte: resultado.data.FILA_PLANILHA_TRANSPORTE,
     trabalhosHabilitada: resultado.data.FILA_TRABALHOS_HABILITADA,
-    tiposHabilitados: (resultado.data.FILA_TIPOS_HABILITADOS ?? "")
-      .split(",")
-      .map((tipo) => tipo.trim())
-      .filter(Boolean),
+    tiposHabilitados,
     redisUrl: resultado.data.REDIS_URL,
     prefixo: resultado.data.BULLMQ_PREFIX,
     workerPorta: resultado.data.WORKER_PORTA,
@@ -290,6 +309,9 @@ export const ambiente = {
     workerPlanilhaConcorrencia: resultado.data.WORKER_PLANILHA_CONCORRENCIA,
     workerTimeout: resultado.data.WORKER_TIMEOUT,
     workerShutdownTimeout: resultado.data.WORKER_SHUTDOWN_TIMEOUT,
+  },
+  agenda: {
+    indicadores: resultado.data.AGENDA_INDICADORES,
   },
   fuso: resultado.data.TZ_APP,
   ehProducao,

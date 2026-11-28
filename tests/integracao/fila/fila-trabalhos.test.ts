@@ -53,8 +53,8 @@ afterAll(async () => {
 describe("fila genérica no PostgreSQL", () => {
   it("grava a intenção, funde duplicatas e conclui com reserva", async () => {
     const dados = pedido("conclusao");
-    const id = await comTransacao((tx) => enfileirarTrabalho(tx, dados));
-    const repetido = await comTransacao((tx) => enfileirarTrabalho(tx, dados));
+    const id = (await comTransacao((tx) => enfileirarTrabalho(tx, dados))).id;
+    const repetido = (await comTransacao((tx) => enfileirarTrabalho(tx, dados))).id;
     expect(repetido).toBe(id);
 
     expect(
@@ -77,9 +77,49 @@ describe("fila genérica no PostgreSQL", () => {
     expect(estado?.resultado).toBe("expurgado");
   });
 
+  it("resolve a conferência por resultado e exige evidência para não aplicado", async () => {
+    const criarConferencia = async (marcador: string, erroCodigo: string) => {
+      const dados = pedido(marcador);
+      const id = (await comTransacao((tx) => enfileirarTrabalho(tx, dados))).id;
+      await despacharTrabalhosPendentes(async () => undefined);
+      await executarTrabalhos(
+        {
+          EXPURGO_TRABALHOS: async () => ({
+            situacao: "conferencia",
+            resultado: "sem_confirmacao",
+            erroCodigo,
+          }),
+        },
+        { limite: 1, workerId: "worker-teste" },
+      );
+      return id;
+    };
+
+    const aplicado = await criarConferencia("conferencia-aplicada", "timeout");
+    expect(await resolverTrabalho(aplicado, null, { resultado: "aplicado" })).toEqual({
+      estado: "CONCLUIDO",
+    });
+
+    const incerto = await criarConferencia("conferencia-incerta", "timeout");
+    await expect(
+      resolverTrabalho(incerto, null, { resultado: "nao_aplicado" }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect((await banco().trabalho.findUnique({ where: { id: incerto } }))?.estado).toBe(
+      "CONFERENCIA",
+    );
+
+    const concluido = await criarConferencia("conferencia-conclusiva", "validacao");
+    expect(
+      await resolverTrabalho(concluido, null, {
+        resultado: "nao_aplicado",
+        evidencia: "Validação recusada antes do envio.",
+      }),
+    ).toEqual({ estado: "FALHOU" });
+  });
+
   it("reserva um trabalho disponível com prazo e worker", async () => {
     const dados = pedido("reserva");
-    const id = await comTransacao((tx) => enfileirarTrabalho(tx, dados));
+    const id = (await comTransacao((tx) => enfileirarTrabalho(tx, dados))).id;
     await despacharTrabalhosPendentes(async () => undefined);
     const reservado = await reservarProximoTrabalho("worker-reserva");
     expect(reservado?.id).toBe(id);
@@ -90,7 +130,7 @@ describe("fila genérica no PostgreSQL", () => {
 
   it("reagenda falha segura e esgota as tentativas", async () => {
     const dados = pedido("retentativa");
-    const id = await comTransacao((tx) => enfileirarTrabalho(tx, dados));
+    const id = (await comTransacao((tx) => enfileirarTrabalho(tx, dados))).id;
     await despacharTrabalhosPendentes(async () => undefined);
 
     const primeiro = await executarTrabalhos(
@@ -130,7 +170,7 @@ describe("fila genérica no PostgreSQL", () => {
 
   it("não repete uma conferência", async () => {
     const dados = pedido("conferencia");
-    const id = await comTransacao((tx) => enfileirarTrabalho(tx, dados));
+    const id = (await comTransacao((tx) => enfileirarTrabalho(tx, dados))).id;
     await despacharTrabalhosPendentes(async () => undefined);
     await executarTrabalhos(
       {
@@ -150,7 +190,7 @@ describe("fila genérica no PostgreSQL", () => {
 
   it("recupera reserva vencida de tipo seguro", async () => {
     const dados = pedido("reserva-vencida-segura");
-    const id = await comTransacao((tx) => enfileirarTrabalho(tx, dados));
+    const id = (await comTransacao((tx) => enfileirarTrabalho(tx, dados))).id;
     await despacharTrabalhosPendentes(async () => undefined);
     expect((await reservarProximoTrabalho("worker-antigo"))?.id).toBe(id);
     await banco().trabalho.update({
@@ -172,13 +212,15 @@ describe("fila genérica no PostgreSQL", () => {
       autorId: randomUUID(),
     };
     chaves.add(chaveDeTrabalho("PLANILHA_MENSAL_PREPARAR", payload));
-    const id = await comTransacao((tx) =>
-      enfileirarTrabalho(tx, {
-        tipo: "PLANILHA_MENSAL_PREPARAR",
-        payload,
-        origem: "admin",
-      }),
-    );
+    const id = (
+      await comTransacao((tx) =>
+        enfileirarTrabalho(tx, {
+          tipo: "PLANILHA_MENSAL_PREPARAR",
+          payload,
+          origem: "admin",
+        }),
+      )
+    ).id;
     await despacharTrabalhosPendentes(async () => undefined);
     expect((await reservarProximoTrabalho("worker-incerto"))?.id).toBe(id);
     await banco().trabalho.update({
@@ -191,15 +233,14 @@ describe("fila genérica no PostgreSQL", () => {
     expect(conferencia?.estado).toBe("CONFERENCIA");
     expect(conferencia?.erroCodigo).toBe("reserva_vencida");
 
-    await resolverTrabalho(id, null, "concluido");
+    await resolverTrabalho(id, null, { resultado: "indeterminado" });
     const resolvido = await banco().trabalho.findUnique({ where: { id } });
-    expect(resolvido?.estado).toBe("CONCLUIDO");
-    expect(resolvido?.resultado).toBe("resolvido");
+    expect(resolvido?.estado).toBe("CONFERENCIA");
   });
 
   it("encerra em conferência quando o manipulador estoura o timeout", async () => {
     const dados = pedido("timeout");
-    const id = await comTransacao((tx) => enfileirarTrabalho(tx, dados));
+    const id = (await comTransacao((tx) => enfileirarTrabalho(tx, dados))).id;
     await despacharTrabalhosPendentes(async () => undefined);
     const inicio = Date.now();
     const resumo = await executarTrabalhos(
@@ -218,14 +259,16 @@ describe("fila genérica no PostgreSQL", () => {
 
   it("recusa resolver um trabalho que não está em conferência", async () => {
     const dados = pedido("resolver-invalido");
-    const id = await comTransacao((tx) => enfileirarTrabalho(tx, dados));
-    await expect(resolverTrabalho(id, null, "concluido")).rejects.toMatchObject({ status: 409 });
+    const id = (await comTransacao((tx) => enfileirarTrabalho(tx, dados))).id;
+    await expect(resolverTrabalho(id, null, { resultado: "indeterminado" })).rejects.toMatchObject({
+      status: 409,
+    });
     expect((await banco().trabalho.findUnique({ where: { id } }))?.estado).toBe("PENDENTE");
   });
 
   it("não sobrescreve uma reserva renovada por outro worker", async () => {
     const dados = pedido("reserva-renovada");
-    const id = await comTransacao((tx) => enfileirarTrabalho(tx, dados));
+    const id = (await comTransacao((tx) => enfileirarTrabalho(tx, dados))).id;
     await despacharTrabalhosPendentes(async () => undefined);
     const reservado = await reservarProximoTrabalho("worker-renovado");
     expect(reservado?.id).toBe(id);
@@ -242,7 +285,7 @@ describe("fila genérica no PostgreSQL", () => {
 
   it("mantém o trabalho pendente quando o Redis está fora", async () => {
     const dados = pedido("despacho-resiliente");
-    const id = await comTransacao((tx) => enfileirarTrabalho(tx, dados));
+    const id = (await comTransacao((tx) => enfileirarTrabalho(tx, dados))).id;
     for (let tentativa = 0; tentativa < 6; tentativa += 1) {
       await despacharTrabalhosPendentes(async () => {
         throw new Error("Redis indisponível");
@@ -273,7 +316,7 @@ describe("fila genérica no PostgreSQL", () => {
 
   it("cancela e reenfileira com auditoria", async () => {
     const dados = pedido("cancelamento");
-    const id = await comTransacao((tx) => enfileirarTrabalho(tx, dados));
+    const id = (await comTransacao((tx) => enfileirarTrabalho(tx, dados))).id;
     await cancelarTrabalho(id, null);
     expect((await banco().trabalho.findUnique({ where: { id } }))?.estado).toBe("CANCELADO");
     await reenfileirarTrabalho(id, null);

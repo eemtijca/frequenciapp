@@ -2,6 +2,12 @@
 // Não conhece Prisma, Redis nem BullMQ.
 
 export const MAXIMO_TENTATIVAS_TRABALHO = 5;
+/** Orçamento de tentativas por tipo, conforme o catálogo da fila. */
+export const MAXIMO_TENTATIVAS_POR_TIPO = {
+  INDICADORES_ATUALIZAR: 5,
+  PLANILHA_MENSAL_PREPARAR: 5,
+  EXPURGO_TRABALHOS: 3,
+} as const;
 /** Esperas depois da 1ª, 2ª, 3ª e 4ª falhas; a última vale para as seguintes. */
 export const ESPERAS_TRABALHO_MS = [30_000, 120_000, 600_000, 1_800_000] as const;
 /** Prazo inicial da reserva de um trabalho em execução. */
@@ -165,18 +171,64 @@ export type DestinoDaReservaVencida = "AGUARDANDO" | "CONFERENCIA" | "FALHOU";
 
 /**
  * Decide o destino de um trabalho cuja reserva venceu sem finalização.
- * Indicadores e expurgo são seguros para repetir; a preparação mensal pode
- * ter escrito no Google; um tipo desconhecido não tem manipulador seguro.
+ * Indicadores e expurgo são seguros para repetir enquanto houver orçamento.
+ * A preparação mensal pode ter escrito no Google e sempre exige conferência.
  */
-export function destinoDaReservaVencida(tipo: string): DestinoDaReservaVencida {
-  if (tipo === "INDICADORES_ATUALIZAR" || tipo === "EXPURGO_TRABALHOS") return "AGUARDANDO";
+export function destinoDaReservaVencida(
+  tipo: string,
+  contexto: { tentativas: number; maxTentativas: number },
+): DestinoDaReservaVencida {
   if (tipo === "PLANILHA_MENSAL_PREPARAR") return "CONFERENCIA";
+  if (tipo === "INDICADORES_ATUALIZAR" || tipo === "EXPURGO_TRABALHOS") {
+    return contexto.tentativas >= contexto.maxTentativas ? "FALHOU" : "AGUARDANDO";
+  }
   return "FALHOU";
 }
 
 /** Identificador estável da janela de cinco minutos usada pela agenda. */
 export function janelaDeCincoMinutos(agora: Date): string {
   return new Date(Math.floor(agora.getTime() / 300_000) * 300_000).toISOString();
+}
+
+/**
+ * Ocorrência agendada de um job de Job Scheduler. O id tem o formato
+ * `repeat:<schedulerId>:<millis>` e é a fonte correta mesmo quando o BullMQ
+ * mantém `prevMillis` defasado nas opções.
+ */
+export function ocorrenciaDoJobId(id: string | null | undefined): Date {
+  const partes = (id ?? "").split(":");
+  if (partes[0] !== "repeat" || partes.length < 3) {
+    throw new Error("Job de agenda sem ocorrência no id.");
+  }
+  const millis = Number(partes.at(-1));
+  if (!Number.isFinite(millis) || millis <= 0) {
+    throw new Error("Job de agenda com ocorrência inválida.");
+  }
+  return new Date(millis);
+}
+
+/** Lista vazia libera todos os tipos; lista preenchida restringe ao canário. */
+export function tipoHabilitado(tipo: TipoTrabalho, tipos: readonly string[]): boolean {
+  return tipos.length === 0 || tipos.includes(tipo);
+}
+
+export const RESULTADOS_CONFERENCIA = ["aplicado", "indeterminado", "nao_aplicado"] as const;
+export type ResultadoConferencia = (typeof RESULTADOS_CONFERENCIA)[number];
+
+/** Códigos que provam que a escrita externa não começou. */
+export const CODIGOS_NAO_APLICADO_CONCLUSIVOS = [
+  "payload_invalido",
+  "validacao",
+  "turma_nao_encontrada",
+  "trava_ocupada",
+  "conexao_google_ausente",
+  "google_recusou_antes_do_lote",
+] as const;
+
+export function evidenciaConclusivaDeNaoAplicado(codigo: string | null): boolean {
+  return (
+    codigo !== null && (CODIGOS_NAO_APLICADO_CONCLUSIVOS as readonly string[]).includes(codigo)
+  );
 }
 
 export interface FilasAtivas {

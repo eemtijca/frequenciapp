@@ -200,14 +200,46 @@ describe("ações por estado", () => {
 });
 
 describe("recuperação de reserva vencida", () => {
-  it("repete apenas os tipos com efeito idempotente", () => {
-    expect(destinoDaReservaVencida("INDICADORES_ATUALIZAR")).toBe("AGUARDANDO");
-    expect(destinoDaReservaVencida("EXPURGO_TRABALHOS")).toBe("AGUARDANDO");
+  it("repete apenas os tipos com efeito idempotente e orçamento restante", () => {
+    expect(
+      destinoDaReservaVencida("INDICADORES_ATUALIZAR", {
+        tentativas: 1,
+        maxTentativas: 5,
+      }),
+    ).toBe("AGUARDANDO");
+    expect(
+      destinoDaReservaVencida("EXPURGO_TRABALHOS", {
+        tentativas: 2,
+        maxTentativas: 3,
+      }),
+    ).toBe("AGUARDANDO");
+  });
+
+  it("falha quando o orçamento idempotente acabou", () => {
+    expect(
+      destinoDaReservaVencida("INDICADORES_ATUALIZAR", {
+        tentativas: 5,
+        maxTentativas: 5,
+      }),
+    ).toBe("FALHOU");
+    expect(
+      destinoDaReservaVencida("EXPURGO_TRABALHOS", {
+        tentativas: 3,
+        maxTentativas: 3,
+      }),
+    ).toBe("FALHOU");
   });
 
   it("leva escrita incerta para conferência e tipo desconhecido para falha", () => {
-    expect(destinoDaReservaVencida("PLANILHA_MENSAL_PREPARAR")).toBe("CONFERENCIA");
-    expect(destinoDaReservaVencida("TIPO_NOVO")).toBe("FALHOU");
+    expect(
+      destinoDaReservaVencida("PLANILHA_MENSAL_PREPARAR", {
+        tentativas: 5,
+        maxTentativas: 5,
+      }),
+    ).toBe("CONFERENCIA");
+    expect(destinoDaReservaVencida("TIPO_NOVO", { tentativas: 1, maxTentativas: 5 })).toBe(
+      "FALHOU",
+    );
   });
 });
 

@@ -19,7 +19,7 @@ export async function POST(requisicao: Request): Promise<Response> {
       !ambiente.fila.tiposHabilitados.includes("INDICADORES_ATUALIZAR")
     )
       return erroApi("A atualização de indicadores não está liberada na fila.", 409);
-    const trabalhoId = await comTransacao((tx) =>
+    const resultado = await comTransacao((tx) =>
       enfileirarTrabalho(tx, {
         tipo: "INDICADORES_ATUALIZAR",
         payload: {},
@@ -27,9 +27,9 @@ export async function POST(requisicao: Request): Promise<Response> {
         autorId: sessao.usuario.id,
       }),
     );
-    await despacharTrabalhosPendentes(publicarTrabalho).catch(() =>
-      console.error("O trabalho aguarda nova tentativa de despacho."),
-    );
-    return json({ trabalhoId }, 202);
+    await despacharTrabalhosPendentes(publicarTrabalho, {
+      tiposHabilitados: ambiente.fila.tiposHabilitados,
+    }).catch(() => console.error("O trabalho aguarda nova tentativa de despacho."));
+    return json({ trabalhoId: resultado.id, existente: resultado.existente }, 202);
   });
 }
