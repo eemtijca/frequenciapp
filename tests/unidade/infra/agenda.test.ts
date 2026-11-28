@@ -66,7 +66,12 @@ it("seleciona as oito combinações, autentica, falha isolada e aplica timeout r
         return {ok:true};
       }, {log(){}, error(){}});
       assert.equal(status,0);
-      assert.deepEqual(chamadas, esperadas.map(r=>'http://sintetico'+r));
+      assert.deepEqual(chamadas.map((url)=>url.split('?')[0]), esperadas.map(r=>'http://sintetico'+r));
+      for (const url of chamadas) {
+        if (url.includes('/api/indicadores/agenda')) {
+          assert.match(url, /[?&]janela=\\d{4}-\\d{2}-\\d{2}T\\d{2}%3A\\d{2}%3A00\\.000Z/);
+        }
+      }
       assert.equal(new Set(sinais).size, sinais.length);
     }
     for (const nome of nomes) for (const invalido of ['','TRUE','1','sim',null,true]) {
@@ -111,14 +116,14 @@ it("seleciona as oito combinações, autentica, falha isolada e aplica timeout r
       const esperadas = rotas.filter((_,i)=>mascara & (1<<i));
       const status = await executarAgenda({...ambiente, AGENDA_URL:base, CRON_SECRET:'sintetico'}, undefined, {log(){}, error(){}});
       assert.equal(status,0);
-      assert.deepEqual(recebidas.map((r)=>r.url), esperadas);
+      assert.deepEqual(recebidas.map((r)=>r.url.split('?')[0]), esperadas);
       assert.ok(recebidas.every((r)=>r.auth === 'Bearer sintetico'));
       assert.equal(new Set(sinais).size, sinais.length);
     }
     modo = 'falha';
     recebidas.length = 0;
     assert.equal(await executarAgenda({CRON_SECRET:'sintetico', AGENDA_URL:base}, undefined, {log(){}, error(){}}),1);
-    assert.deepEqual(recebidas.map((r)=>r.url), rotas);
+    assert.deepEqual(recebidas.map((r)=>r.url.split('?')[0]), rotas);
     modo = 'lento';
     recebidas.length = 0;
     const logs = [];
@@ -128,7 +133,7 @@ it("seleciona as oito combinações, autentica, falha isolada e aplica timeout r
       {log(mensagem){logs.push(mensagem);}, error(mensagem){logs.push(mensagem);}},
     );
     assert.equal(statusLento,1);
-    assert.deepEqual(recebidas.map((r)=>r.url), rotas);
+    assert.deepEqual(recebidas.map((r)=>r.url.split('?')[0]), rotas);
     assert.ok(logs.some((linha)=>linha.includes('falha de rede ou timeout')));
     globalThis.fetch = fetchNativo;
     servidor.closeAllConnections();

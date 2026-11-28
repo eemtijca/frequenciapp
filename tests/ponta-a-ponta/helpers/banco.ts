@@ -173,6 +173,7 @@ export async function limparMassaE2E(): Promise<void> {
     );
     await cliente.query("delete from alunos where nome like 'E2E %'");
     await cliente.query("delete from liberadores where codigo like 'E2E%'");
+    await cliente.query("delete from trabalhos where tipo = 'PLANILHA_MENSAL_PREPARAR'");
     // Contas de diretor da massa saem antes das turmas, que o vínculo protege.
     await cliente.query("delete from usuarios where email like 'e2e-%'");
     await cliente.query(

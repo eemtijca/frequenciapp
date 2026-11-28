@@ -113,6 +113,11 @@ jobs:
           shellcheck -x -P scripts/servidor scripts/servidor/*.sh
           shellcheck -x -P tests/servidor tests/servidor/*.sh
 
+      - name: Ensaio de rollback da fila
+        run: |
+          node --test tests/servidor/rollback-fila.test.mjs
+          bash tests/servidor/rollback-fila.sh
+
       - name: Ensaio de atualização com dublês
         run: bash tests/servidor/atualizacao.sh
 

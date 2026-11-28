@@ -19,7 +19,7 @@ import { ErroHttp } from "@/infra/erros";
 import { banco } from "@/infra/banco";
 import { auditar } from "@/infra/auditoria";
 import { limiteDeTentativas } from "@/infra/auth/limite";
-import { ErroGoogle } from "@/infra/google/planilhas-escrita";
+import { ehErroGoogle } from "@/infra/google/planilhas-escrita";
 import {
   comTravaPlanilhaMovimentacoes,
   controleTravaPlanilhaMovimentacoes,
@@ -172,10 +172,7 @@ async function enviarEntradasProtegido(usuario: { id: string }, entrada: unknown
     await auditar(banco(), usuario.id, "planilha.entradas.sucesso", `plano:${plano.planoHash}`);
     return { resultado: "sucesso", linhasCriadas: contagens.linhasCriadas ?? 0 };
   } catch (erro) {
-    if (
-      (erro instanceof ErroGoogle && erro.recusado) ||
-      (erro instanceof ErroHttp && erro.status < 500)
-    ) {
+    if ((ehErroGoogle(erro) && erro.recusado) || (erro instanceof ErroHttp && erro.status < 500)) {
       await concluirEnvioMovimentacao(registroId, "FALHA", {}, erro.message);
       await auditar(banco(), usuario.id, "planilha.entradas.falha", `plano:${plano.planoHash}`);
       throw erro;

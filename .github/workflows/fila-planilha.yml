@@ -52,7 +52,8 @@ jobs:
         shell: bash
         run: |
           [[ "$APP_URL" == https://* ]] || { echo "A agenda exige um endereço HTTPS."; exit 1; }
+          janela=$(date -u +%Y-%m-%dT%H:%M:00.000Z)
           curl --fail-with-body --silent --show-error \
             --connect-timeout 15 --max-time 300 --retry 2 --retry-delay 10 \
             --header "Authorization: Bearer $CRON_SECRET" \
-            --url "${APP_URL%/}/api/indicadores/agenda"
+            --url "${APP_URL%/}/api/indicadores/agenda?janela=${janela}"

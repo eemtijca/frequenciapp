@@ -1,11 +1,17 @@
 // Seleciona e executa as funções independentes da agenda periódica.
 import { pathToFileURL } from "node:url";
 
+const ROTA_INDICADORES = "/api/indicadores/agenda";
 const funcoes = [
   ["AGENDA_NOTIFICACOES", "/api/notificacoes/agenda"],
   ["AGENDA_PLANILHAS", "/api/planilha/fila/agenda"],
-  ["AGENDA_INDICADORES", "/api/indicadores/agenda"],
+  ["AGENDA_INDICADORES", ROTA_INDICADORES],
 ];
+
+/** Janela UTC canônica calculada uma vez por execução. */
+export function janelaDaAgenda(agora = new Date()) {
+  return new Date(Math.floor(agora.getTime() / 300_000) * 300_000).toISOString();
+}
 
 export function selecionarRotas(ambiente = process.env) {
   return funcoes.flatMap(([nome, rota]) => {
@@ -48,10 +54,15 @@ export async function executarAgenda(ambiente = process.env, transporte = fetch,
   if (!segredo) throw new Error("CRON_SECRET não configurado.");
   const timeout = lerTimeout(ambiente.AGENDA_TIMEOUT ?? "300");
   const base = normalizarBase(ambiente.AGENDA_URL ?? "http://127.0.0.1:3000");
+  const janela = janelaDaAgenda();
   let falhas = 0;
   for (const rota of rotas) {
+    const url =
+      rota === ROTA_INDICADORES
+        ? `${base}${rota}?janela=${encodeURIComponent(janela)}`
+        : `${base}${rota}`;
     try {
-      const resposta = await transporte(`${base}${rota}`, {
+      const resposta = await transporte(url, {
         headers: { Authorization: `Bearer ${segredo}` },
         signal: AbortSignal.timeout(timeout * 1000),
       });

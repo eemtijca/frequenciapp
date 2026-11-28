@@ -140,6 +140,10 @@
     {
       "name": "backup",
       "description": "Cópia de segurança."
+    },
+    {
+      "name": "fila",
+      "description": "Trabalhos assíncronos, transporte BullMQ e worker dedicado."
     }
   ],
   "security": [
@@ -7069,7 +7073,7 @@
             "$ref": "#/components/responses/Erro404"
           },
           "409": {
-            "description": "Aba manual com o mesmo nome, estrutura inesperada ou outra atualização em andamento.",
+            "description": "Aba manual com o mesmo nome, estrutura inesperada, preparo mensal aberto ou outra atualização em andamento.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7079,7 +7083,7 @@
                   "Exemplo": {
                     "summary": "Exemplo",
                     "value": {
-                      "error": "Já existe uma aba com este nome e estrutura inesperada."
+                      "error": "Já existe um preparo mensal em andamento. Aguarde a conclusão ou resolva a conferência."
                     }
                   }
                 }
@@ -8292,7 +8296,7 @@
       "post": {
         "operationId": "processarFila",
         "summary": "Processar a fila de envios agora",
-        "description": "Apenas administração e origem confiável. Despacha as intenções escolares ainda pendentes, processa até 20 itens e devolve o resumo, com aguardandoAte quando há espera.",
+        "description": "Apenas administração e origem confiável. Despacha as intenções escolares ainda pendentes. No transporte BullMQ, publica a cabeça e devolve modo bullmq com despachado verdadeiro quando o job foi aceito e falso quando não havia cabeça. No caminho direto, processa até 20 itens e devolve modo direto com processados; falha de publicação responde 503.",
         "tags": ["planilhas"],
         "responses": {
           "200": {
@@ -8303,14 +8307,28 @@
                   "$ref": "#/components/schemas/FilaResumo"
                 },
                 "examples": {
-                  "Exemplo": {
-                    "summary": "Exemplo",
+                  "Direto": {
+                    "summary": "Processamento direto",
                     "value": {
+                      "modo": "direto",
                       "processados": 5,
                       "concluidos": 4,
                       "falhas": 1,
                       "abertos": 0,
-                      "aguardandoAte": null
+                      "aguardandoAte": null,
+                      "despachado": false
+                    }
+                  },
+                  "BullMQ": {
+                    "summary": "Publicação para o worker",
+                    "value": {
+                      "modo": "bullmq",
+                      "processados": 0,
+                      "concluidos": 0,
+                      "falhas": 0,
+                      "abertos": 2,
+                      "aguardandoAte": null,
+                      "despachado": true
                     }
                   }
                 }
@@ -8528,7 +8546,7 @@
       "get": {
         "operationId": "obterAgendaFila",
         "summary": "Processar a fila pela agenda",
-        "description": "Autenticada pelo segredo do agendador; cookie, mesmo de administrador, não autoriza. Processa até 50 itens.",
+        "description": "Autenticada pelo segredo do agendador; cookie, mesmo de administrador, não autoriza. No caminho direto, processa até 50 itens; no transporte BullMQ, publica a cabeça para o worker.",
         "tags": ["planilhas"],
         "security": [
           {
@@ -8551,7 +8569,8 @@
                       "concluidos": 12,
                       "falhas": 0,
                       "abertos": 0,
-                      "aguardandoAte": null
+                      "aguardandoAte": null,
+                      "despachado": false
                     }
                   }
                 }
@@ -10997,11 +11016,23 @@
       "get": {
         "operationId": "obterAgendaIndicadores",
         "summary": "Atualizar os indicadores pela agenda",
-        "description": "Autenticada pelo segredo do agendador. Atualiza as fontes ativas sem criar arquivo; sem novidade devolve atualizado falso.",
+        "description": "Autenticada pelo segredo do agendador. Com a fila habilitada, grava a intenção com a janela UTC e devolve 202, ou 200 quando a agenda ou o tipo estão desligados. Sem a fila, atualiza as fontes ativas sem criar arquivo e devolve atualizado falso quando não há novidade.",
         "tags": ["indicadores"],
         "security": [
           {
             "segredoAgendador": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "janela",
+            "in": "query",
+            "required": false,
+            "description": "Janela UTC original do disparo, por exemplo 2026-11-28T12:05:00.000Z. Retentativas devem reutilizar o mesmo valor.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
           }
         ],
         "responses": {
@@ -11022,7 +11053,37 @@
                         "ultimoEnvioEm": "2026-10-13T17:30:00.000Z"
                       }
                     }
+                  },
+                  "Desligada": {
+                    "summary": "Agenda ou tipo desligado",
+                    "value": {
+                      "atualizado": false,
+                      "motivo": "agenda_desligada"
+                    }
                   }
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Trabalho enfileirado para o worker.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "trabalhoId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "existente": {
+                      "type": "boolean"
+                    },
+                    "despachado": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["trabalhoId", "despachado"]
                 }
               }
             }
@@ -13423,6 +13484,449 @@
           },
           "403": {
             "$ref": "#/components/responses/Erro403"
+          },
+          "503": {
+            "$ref": "#/components/responses/Erro503"
+          }
+        }
+      }
+    },
+    "/api/trabalhos": {
+      "get": {
+        "operationId": "listarTrabalhos",
+        "summary": "Listar trabalhos da fila",
+        "description": "Apenas administração. Lista até 100 trabalhos recentes, com total e contagens por estado. Não devolve payload nem dado de aluno.",
+        "tags": ["fila"],
+        "parameters": [
+          {
+            "name": "tipo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": ["INDICADORES_ATUALIZAR", "PLANILHA_MENSAL_PREPARAR", "EXPURGO_TRABALHOS"]
+            }
+          },
+          {
+            "name": "estado",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDENTE",
+                "DISPONIVEL",
+                "EM_EXECUCAO",
+                "AGUARDANDO",
+                "CONCLUIDO",
+                "FALHOU",
+                "CONFERENCIA",
+                "CANCELADO"
+              ]
+            }
+          },
+          {
+            "name": "pagina",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "limite",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trabalhos e contagens.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "itens": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/TrabalhoResumo"
+                      }
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "contagens": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer"
+                      }
+                    }
+                  },
+                  "required": ["itens", "total", "contagens"]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Erro400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erro401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erro403"
+          },
+          "503": {
+            "$ref": "#/components/responses/Erro503"
+          }
+        }
+      }
+    },
+    "/api/trabalhos/{id}": {
+      "get": {
+        "operationId": "obterTrabalho",
+        "summary": "Consultar um trabalho",
+        "description": "Apenas administração. Devolve o trabalho, o payload mínimo e a trilha de eventos, sem nome de aluno.",
+        "tags": ["fila"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Detalhe do trabalho.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "trabalho": {
+                      "$ref": "#/components/schemas/TrabalhoDetalhe"
+                    }
+                  },
+                  "required": ["trabalho"]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Erro400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erro401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erro403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Erro404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Erro503"
+          }
+        }
+      }
+    },
+    "/api/trabalhos/{id}/cancelar": {
+      "post": {
+        "operationId": "cancelarTrabalho",
+        "summary": "Cancelar um trabalho",
+        "description": "Apenas administração e origem confiável. Cancela um trabalho que ainda não começou; outro estado responde 409.",
+        "tags": ["fila"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ação concluída.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["ok"]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Erro400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erro401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erro403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Erro409"
+          },
+          "503": {
+            "$ref": "#/components/responses/Erro503"
+          }
+        }
+      }
+    },
+    "/api/trabalhos/{id}/reenfileirar": {
+      "post": {
+        "operationId": "reenfileirarTrabalho",
+        "summary": "Reenfileirar um trabalho",
+        "description": "Apenas administração e origem confiável. Reenfileira um trabalho com falha ou cancelado; outro estado responde 409.",
+        "tags": ["fila"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ação concluída.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["ok"]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Erro400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erro401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erro403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Erro409"
+          },
+          "503": {
+            "$ref": "#/components/responses/Erro503"
+          }
+        }
+      }
+    },
+    "/api/trabalhos/{id}/resolver": {
+      "post": {
+        "operationId": "resolverTrabalhoConferencia",
+        "summary": "Resolver uma conferência de trabalho",
+        "description": "Apenas administração e origem confiável. Registra o resultado da conferência sem repetir o efeito externo. Aplicado reconcilia o vínculo local antes de concluir. Indeterminado mantém a conferência e o bloqueio. Não aplicado exige evidência conclusiva anterior à escrita. Outro estado responde 409.",
+        "tags": ["fila"],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "resultado": {
+                    "type": "string",
+                    "enum": ["aplicado", "indeterminado", "nao_aplicado"]
+                  },
+                  "evidencia": {
+                    "type": "string",
+                    "maxLength": 300,
+                    "description": "Evidência curta, sem dado de aluno."
+                  }
+                },
+                "required": ["resultado"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resultado registrado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "estado": {
+                      "type": "string",
+                      "enum": ["CONCLUIDO", "FALHOU", "CONFERENCIA"]
+                    }
+                  },
+                  "required": ["ok", "estado"]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Erro400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erro401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erro403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Erro404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Erro409"
+          },
+          "503": {
+            "$ref": "#/components/responses/Erro503"
+          }
+        }
+      }
+    },
+    "/api/trabalhos/indicadores": {
+      "post": {
+        "operationId": "enfileirarIndicadores",
+        "summary": "Enfileirar a atualização dos indicadores",
+        "description": "Apenas administração e origem confiável. Grava a intenção no PostgreSQL e devolve o identificador do trabalho para acompanhamento.",
+        "tags": ["fila"],
+        "responses": {
+          "202": {
+            "description": "Trabalho enfileirado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "trabalhoId": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  },
+                  "required": ["trabalhoId"]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Erro401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erro403"
+          },
+          "503": {
+            "$ref": "#/components/responses/Erro503"
+          }
+        }
+      }
+    },
+    "/api/trabalhos/planilha-mensal": {
+      "post": {
+        "operationId": "enfileirarPlanilhaMensal",
+        "summary": "Enfileirar a preparação mensal",
+        "description": "Apenas administração e origem confiável. Recebe a turma de origem e o mês civil válido. O mesmo destino devolve o trabalho existente sem criar nem executar outro. Destino diferente recebe 409 porque o preparo reordena a planilha compartilhada.",
+        "tags": ["fila"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "turmaOriginalId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "mes": {
+                    "type": "string",
+                    "pattern": "^(20\\d{2}|2100)-(0[1-9]|1[0-2])$",
+                    "example": "2026-11"
+                  }
+                },
+                "required": ["turmaOriginalId", "mes"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Trabalho enfileirado ou destino já existente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "trabalhoId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "existente": {
+                      "type": "boolean"
+                    },
+                    "estado": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["trabalhoId", "existente", "estado"]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Erro400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erro401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erro403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Erro409"
           },
           "503": {
             "$ref": "#/components/responses/Erro503"
@@ -16514,10 +17018,22 @@
             "type": "object",
             "required": ["alunos", "faltas", "justificadas", "parciais"],
             "properties": {
-              "alunos": { "type": "integer", "example": 40 },
-              "faltas": { "type": "integer", "example": 12 },
-              "justificadas": { "type": "integer", "example": 4 },
-              "parciais": { "type": "integer", "example": 8 }
+              "alunos": {
+                "type": "integer",
+                "example": 40
+              },
+              "faltas": {
+                "type": "integer",
+                "example": 12
+              },
+              "justificadas": {
+                "type": "integer",
+                "example": 4
+              },
+              "parciais": {
+                "type": "integer",
+                "example": 8
+              }
             }
           }
         }
@@ -16538,15 +17054,42 @@
           "ocorrencias"
         ],
         "properties": {
-          "alunoId": { "type": "string", "format": "uuid" },
-          "nome": { "type": "string", "example": "Aluno Exemplo" },
-          "turmaAtual": { "type": "string", "example": "1º ano B" },
-          "desistente": { "type": "boolean", "example": false },
-          "faltas": { "type": "integer", "example": 2 },
-          "justificadas": { "type": "integer", "example": 1 },
-          "parciais": { "type": "integer", "example": 3 },
-          "diasComRegistro": { "type": "integer", "example": 20 },
-          "totalHistorico": { "type": "integer", "example": 12 },
+          "alunoId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nome": {
+            "type": "string",
+            "example": "Aluno Exemplo"
+          },
+          "turmaAtual": {
+            "type": "string",
+            "example": "1º ano B"
+          },
+          "desistente": {
+            "type": "boolean",
+            "example": false
+          },
+          "faltas": {
+            "type": "integer",
+            "example": 2
+          },
+          "justificadas": {
+            "type": "integer",
+            "example": 1
+          },
+          "parciais": {
+            "type": "integer",
+            "example": 3
+          },
+          "diasComRegistro": {
+            "type": "integer",
+            "example": 20
+          },
+          "totalHistorico": {
+            "type": "integer",
+            "example": 12
+          },
           "ocorrencias": {
             "type": "array",
             "items": {
@@ -16568,21 +17111,42 @@
           "referenciaAulas"
         ],
         "properties": {
-          "dia": { "type": "string", "format": "date", "example": "2026-11-05" },
-          "marca": { "type": "string", "enum": ["F", "FJ", "S"] },
+          "dia": {
+            "type": "string",
+            "format": "date",
+            "example": "2026-11-05"
+          },
+          "marca": {
+            "type": "string",
+            "enum": ["F", "FJ", "S"]
+          },
           "aulasPrevistas": {
-            "oneOf": [{ "type": "integer" }, { "type": "null" }],
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "example": 5
           },
-          "aulasFaltadas": { "type": "integer", "example": 2 },
+          "aulasFaltadas": {
+            "type": "integer",
+            "example": 2
+          },
           "aulasFaltadasRotulos": {
             "type": "array",
-            "items": { "type": "string" },
+            "items": {
+              "type": "string"
+            },
             "example": ["2ª aula · 07:50 às 08:40"]
           },
           "justificativas": {
             "type": "array",
-            "items": { "type": "string" },
+            "items": {
+              "type": "string"
+            },
             "example": ["Doente"]
           },
           "referenciaAulas": {
@@ -17590,6 +18154,11 @@
         "title": "Aba mensal preparada",
         "description": "Resultado do preparo de uma turma para o mês.",
         "properties": {
+          "trabalhoId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Linha durável que registrou e executou o preparo."
+          },
           "aba": {
             "type": "string",
             "example": "1º A - Outubro"
@@ -18330,8 +18899,14 @@
       "FilaResumo": {
         "type": "object",
         "title": "Resumo do processamento",
-        "description": "Contagens de uma rodada da fila e o próximo instante em que ela volta a andar.",
+        "description": "Contagens de uma rodada da fila e o próximo instante em que ela volta a andar. No modo BullMQ, despachado indica que o job foi aceito e as contagens ficam zeradas. No modo direto, processados indica o trabalho síncrono.",
         "properties": {
+          "modo": {
+            "type": "string",
+            "enum": ["bullmq", "direto"],
+            "description": "Transporte usado nesta chamada.",
+            "example": "direto"
+          },
           "processados": {
             "type": "integer",
             "example": 5
@@ -18359,6 +18934,11 @@
               }
             ],
             "example": null
+          },
+          "despachado": {
+            "type": "boolean",
+            "description": "No modo BullMQ, verdadeiro quando o job foi aceito e falso quando não havia cabeça. No modo direto é falso e processados indica se houve trabalho síncrono.",
+            "example": false
           }
         }
       },
@@ -18914,6 +19494,10 @@
           "atualizado": {
             "type": "boolean",
             "example": true
+          },
+          "motivo": {
+            "type": "string",
+            "description": "Motivo de a agenda não ter executado, como agenda_desligada ou tipo_desabilitado."
           },
           "estado": {
             "$ref": "#/components/schemas/IndicadoresEstado"
@@ -21952,6 +22536,145 @@
             }
           }
         }
+      },
+      "TrabalhoResumo": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tipo": {
+            "type": "string",
+            "enum": ["INDICADORES_ATUALIZAR", "PLANILHA_MENSAL_PREPARAR", "EXPURGO_TRABALHOS"]
+          },
+          "estado": {
+            "type": "string",
+            "enum": [
+              "PENDENTE",
+              "DISPONIVEL",
+              "EM_EXECUCAO",
+              "AGUARDANDO",
+              "CONCLUIDO",
+              "FALHOU",
+              "CONFERENCIA",
+              "CANCELADO"
+            ]
+          },
+          "prioridade": {
+            "type": "integer"
+          },
+          "tentativas": {
+            "type": "integer"
+          },
+          "maxTentativas": {
+            "type": "integer"
+          },
+          "resultado": {
+            "type": ["string", "null"]
+          },
+          "erroCodigo": {
+            "type": ["string", "null"]
+          },
+          "erroResumo": {
+            "type": ["string", "null"]
+          },
+          "erroDespacho": {
+            "type": ["string", "null"]
+          },
+          "criadoEm": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "atualizadoEm": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "disponivelEm": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "concluidoEm": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "tipo",
+          "estado",
+          "prioridade",
+          "tentativas",
+          "maxTentativas",
+          "criadoEm",
+          "atualizadoEm",
+          "disponivelEm"
+        ]
+      },
+      "TrabalhoDetalhe": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TrabalhoResumo"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "payload": {
+                "type": ["object", "null"]
+              },
+              "detalhes": {
+                "type": ["object", "null"]
+              },
+              "eventos": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "deEstado": {
+                      "type": ["string", "null"],
+                      "enum": [
+                        "PENDENTE",
+                        "DISPONIVEL",
+                        "EM_EXECUCAO",
+                        "AGUARDANDO",
+                        "CONCLUIDO",
+                        "FALHOU",
+                        "CONFERENCIA",
+                        "CANCELADO",
+                        null
+                      ]
+                    },
+                    "paraEstado": {
+                      "type": "string",
+                      "enum": [
+                        "PENDENTE",
+                        "DISPONIVEL",
+                        "EM_EXECUCAO",
+                        "AGUARDANDO",
+                        "CONCLUIDO",
+                        "FALHOU",
+                        "CONFERENCIA",
+                        "CANCELADO"
+                      ]
+                    },
+                    "tentativa": {
+                      "type": "integer"
+                    },
+                    "resultado": {
+                      "type": ["string", "null"]
+                    },
+                    "criadoEm": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": ["paraEstado", "tentativa", "criadoEm"]
+                }
+              }
+            },
+            "required": ["eventos"]
+          }
+        ]
       }
     }
   }
