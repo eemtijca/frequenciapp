@@ -1048,7 +1048,7 @@ A classe separa os desfechos:
 - `conferencia`: `sem_confirmacao`. Houve escrita possível sem confirmação; a fila não repete o envio sozinha.
 - `falha`: `falhou` ou `limite`, com nova tentativa automática até o limite.
 
-O resumo do processamento traz `processados`, `concluidos`, `falhas`, `abertos` e `aguardandoAte` (próximo instante em que a fila volta a andar, quando há espera ou reserva). Descartar, reenfileirar e resolver entram na auditoria. Identificador que não é UUID responde 400, e item inexistente, 404.
+O resumo do processamento traz `modo`, `processados`, `concluidos`, `falhas`, `abertos`, `aguardandoAte` (próximo instante em que a fila volta a andar, quando há espera ou reserva) e `despachado`. No modo BullMQ, `despachado` confirma a publicação e falha de publicação responde 503. No modo direto, `processados` conta a execução síncrona. Descartar, reenfileirar e resolver entram na auditoria. Identificador que não é UUID responde 400, e item inexistente, 404.
 
 ### Resolução de conferência
 
@@ -1063,6 +1063,21 @@ Recorte antigo, incompleto ou com destino desconhecido não permite provar o esc
 ### Agenda e retenção
 
 `GET /api/planilha/fila/agenda` usa o mesmo segredo das notificações e processa até 50 itens. Itens concluídos sem pendência são apagados depois de sete dias; falhos e descartados, depois de trinta. Pendências de conferência não entram no expurgo comum até serem resolvidas.
+
+## Fila genérica de trabalhos
+
+A fila `trabalhos` usa o PostgreSQL como fonte da verdade e o Redis apenas como transporte. As rotas exigem administração e origem confiável.
+
+| Método e rota                         | Efeito                                                                                             |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `GET /api/trabalhos`                  | Lista resumos e contagens por estado, sem payload e sem dado de aluno.                             |
+| `POST /api/trabalhos/indicadores`     | Cria ou reutiliza a intenção de atualizar indicadores e devolve `trabalhoId` e `existente`.        |
+| `POST /api/trabalhos/planilha-mensal` | Cria ou reutiliza o preparo mensal do mesmo destino. Destino diferente responde 409.               |
+| `POST /api/trabalhos/{id}/resolver`   | Registra `aplicado`, `indeterminado` ou `nao_aplicado` com evidência curta e sem repetir o efeito. |
+
+O preparo mensal tem bloqueio global. Enquanto houver um trabalho aberto, nenhum outro destino pode começar e um job já enfileirado não chama o Google. A rota direta `POST /api/planilha/mensal` usa a mesma linha durável, executa inline e devolve o resultado esperado pelo diálogo.
+
+`aplicado` reconcilia o vínculo local e conclui. `indeterminado` mantém a conferência e o bloqueio, inclusive após timeout ou resposta perdida. `nao_aplicado` só é aceito quando o trabalho guarda um código conclusivo anterior à escrita. O resultado, o autor, o instante e a evidência ficam na auditoria.
 
 ## Planilha de chamada parcial
 
@@ -1174,14 +1189,14 @@ Apenas administração e origem válida. `{}` retorna `{ previa: { copias: strin
 
 ## Indicadores externos (administração)
 
-| Método e caminho                | Efeito                                                                                                                                                        |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET /api/indicadores            | Estado seguro do painel, sem token Google                                                                                                                     |
-| PATCH /api/indicadores          | Opções ativa, ano (2000 a 2100 ou null) e urlRelatorio (HTTPS do Looker Studio ou null)                                                                       |
-| POST /api/indicadores/preparar  | Cria um arquivo exclusivo se ainda não existir, e atualiza as fontes                                                                                          |
-| POST /api/indicadores/atualizar | Substitui as quatro fontes agregadas                                                                                                                          |
-| POST /api/indicadores/recuperar | Recupera criação pendente com endereco de arquivo marcado desta instalação                                                                                    |
-| GET /api/indicadores/agenda     | Com a fila habilitada, enfileira a atualização e responde 202; sem a fila, atualiza as fontes ativas com Authorization: Bearer CRON_SECRET, sem criar arquivo |
+| Método e caminho                | Efeito                                                                                                                                                                                                                            |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET /api/indicadores            | Estado seguro do painel, sem token Google                                                                                                                                                                                         |
+| PATCH /api/indicadores          | Opções ativa, ano (2000 a 2100 ou null) e urlRelatorio (HTTPS do Looker Studio ou null)                                                                                                                                           |
+| POST /api/indicadores/preparar  | Cria um arquivo exclusivo se ainda não existir, e atualiza as fontes                                                                                                                                                              |
+| POST /api/indicadores/atualizar | Substitui as quatro fontes agregadas                                                                                                                                                                                              |
+| POST /api/indicadores/recuperar | Recupera criação pendente com endereco de arquivo marcado desta instalação                                                                                                                                                        |
+| GET /api/indicadores/agenda     | Com a fila habilitada, enfileira a atualização com a janela UTC e responde 202, ou 200 quando a agenda ou o tipo estão desligados; sem a fila, atualiza as fontes ativas com Authorization: Bearer CRON_SECRET, sem criar arquivo |
 
 As rotas administrativas exigem capacidade administrar; mutações verificam origem. Criação incerta bloqueia nova criação até recuperação. Operações concorrentes recebem 409. Erros não expõem dados pessoais ou credenciais. O último sucesso só avança após confirmação. Detalhes de fontes, atualização, compartilhamento e limites em [looker-studio.md](looker-studio.md).
 

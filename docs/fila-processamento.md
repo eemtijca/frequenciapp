@@ -59,9 +59,31 @@ Quando a reserva de um trabalho vence sem finalização, o reconciliador aplica 
 | `PLANILHA_MENSAL_PREPARAR` | `CONFERENCIA` |
 | Tipo desconhecido          | `FALHOU`      |
 
-A atualização usa fencing por estado, reserva e prazo. Um heartbeat ou uma reserva renovada por outro worker nunca é sobrescrito. A conferência resultante é encerrada em `POST /api/trabalhos/{id}/resolver`, com decisão `concluido` ou `falhou`, e o encerramento fica na auditoria.
+A recuperação respeita o orçamento de tentativas por tipo. Quando ele se esgota, o resultado registra `tentativas_esgotadas` e o trabalho não volta a executar. O expurgo usa três tentativas; indicadores e preparação mensal usam cinco.
+
+A atualização usa fencing por estado, reserva e prazo. A reserva é conferida com `SELECT FOR UPDATE` na linha de `trabalhos`, e o vínculo local só é gravado se ela continuar válida. Um heartbeat ou uma reserva renovada por outro worker nunca é sobrescrito.
+
+A conferência resultante é encerrada em `POST /api/trabalhos/{id}/resolver` com `resultado` e `evidencia` opcional:
+
+- `aplicado` reconcilia o vínculo local com a aba encontrada e conclui o trabalho;
+- `indeterminado` registra a tentativa, mantém `CONFERENCIA` e mantém o bloqueio;
+- `nao_aplicado` só é aceito com um código conclusivo anterior à escrita, como `payload_invalido`, `validacao`, `turma_nao_encontrada`, `trava_ocupada`, `conexao_google_ausente` ou `google_recusou_antes_do_lote`.
+
+Timeout, `sem_confirmacao`, erro temporário do Google e queda de rede depois do primeiro lote permanecem `indeterminado`. Nenhum prazo de calendário transforma esses casos em `nao_aplicado`. O resultado, o autor, o instante e a evidência ficam no trabalho e na auditoria.
 
 Falha de publicação no Redis não encerra o trabalho. A intenção permanece `PENDENTE` ou `AGUARDANDO`, com `tentativasDespacho`, `erroDespacho` e um novo `proximoDespachoEm` limitado a cinco minutos. A interface mostra o selo Aguardando publicação. Quando o Redis volta, o mesmo trabalho é publicado sem passar por `FALHOU`.
+
+O dispatcher republica também `DISPONIVEL` sem job no Redis. O `jobId` determinístico deduplica quando o job ainda existe, e a publicação confirmada não cria um segundo evento de estado.
+
+## Bloqueio global do preparo mensal
+
+O preparo mensal reordena abas da mesma planilha compartilhada. Por isso, existe um único trabalho `PLANILHA_MENSAL_PREPARAR` aberto por vez, em qualquer estado entre `PENDENTE` e `CONFERENCIA`. O índice único `trabalhos_mensal_aberto_uk` protege a corrida mesmo entre instâncias.
+
+- A rota de fila `POST /api/trabalhos/planilha-mensal` devolve o mesmo `trabalhoId` com `existente: true` quando o destino aberto é igual. Destino diferente responde 409.
+- A rota direta `POST /api/planilha/mensal` grava a mesma linha durável, reserva e executa inline, sem publicar no BullMQ. Qualquer preparo aberto responde 409 antes da escrita.
+- O manipulador confere outro trabalho anterior antes de chamar o Google. Um job já enfileirado não inicia uma segunda escrita.
+- Timeout ou resposta perdida levam o trabalho para `CONFERENCIA` e mantêm o bloqueio até uma resolução explícita.
+- Evidência conclusiva de que a escrita não começou encerra o trabalho como `FALHOU` e libera o próximo preparo.
 
 ## Fila de planilhas
 
@@ -79,6 +101,8 @@ Falha de publicação no Redis não encerra o trabalho. A intenção permanece `
 FILA_DRIVER=redis
 FILA_PLANILHA_TRANSPORTE=bullmq
 FILA_TRABALHOS_HABILITADA=true
+FILA_TIPOS_HABILITADOS=
+AGENDA_INDICADORES=true
 REDIS_URL=redis://:senha@redis:6379/0
 WORKER_PORTA=3001
 WORKER_CONCORRENCIA=2
@@ -86,6 +110,8 @@ WORKER_PLANILHA_CONCORRENCIA=1
 WORKER_TIMEOUT=240
 WORKER_SHUTDOWN_TIMEOUT=30
 ```
+
+`FILA_TIPOS_HABILITADOS` vazio libera todos os tipos. Uma lista separada por vírgulas restringe o worker de trabalhos ao canário e impede que os demais tipos sejam reservados, despachados ou executados. `AGENDA_INDICADORES=false` desliga somente o scheduler de indicadores; a rota externa responde 200 sem criar trabalho.
 
 O caminho simples usa:
 
@@ -131,7 +157,8 @@ No servidor auto-hospedado, definir `FILA_HABILITADA=true` no `ops.env` e `REDIS
 - `SIGTERM` e `SIGINT`: para de buscar, aguarda os jobs ativos e fecha as conexões.
 - O worker não aplica migrações e não serve páginas.
 - O build usa `pnpm run build:worker`, que gera `dist/worker.mjs`.
-- `WORKER_TIMEOUT` encerra a espera pelo manipulador e leva o trabalho para `CONFERENCIA` com código `timeout`. O sinal de cancelamento é entregue ao manipulador, mas só interrompe de fato quem observa o `AbortSignal`; a propagação para as chamadas Google é uma evolução separada.
+- `WORKER_TIMEOUT` encerra a espera pelo manipulador e leva o trabalho para `CONFERENCIA` com código `timeout`. O sinal de cancelamento chega ao manipulador e às chamadas Google que observam o `AbortSignal`. A conferência não repete o efeito externo e mantém o bloqueio do tipo até a resolução.
+- A agenda e o worker registram apenas nome, código e status nos logs. A mensagem técnica de `Error` não entra no banco nem na resposta administrativa.
 
 ## Agendas
 
@@ -143,7 +170,11 @@ Com a fila de trabalhos habilitada, o worker registra três Job Schedulers:
 | `indicadores-fila` | 5 minutos   | grava `INDICADORES_ATUALIZAR` com janela de cinco minutos         |
 | `expurgo-diario`   | 03:00 local | grava `EXPURGO_TRABALHOS` com chave por dia                       |
 
-A janela e o dia entram no payload apenas como chave de idempotência; não são dado pessoal. A rota `/api/indicadores/agenda` também grava o trabalho, em vez de atualizar os indicadores no processo web. Quando a fila de trabalhos está desligada, a rota mantém o caminho direto e a agenda externa continua funcionando.
+A ocorrência do scheduler vem do último segmento de `job.id`, no formato `repeat:<schedulerId>:<millis>`. `job.timestamp` e `prevMillis` não são a fonte da janela. A janela é normalizada em UTC e entra no payload da agenda como chave de idempotência; ela não contém dado pessoal.
+
+Dois produtores de agenda convivem com a mesma deduplicação durável por tipo e janela: o scheduler do worker e a rota externa `/api/indicadores/agenda`. O cron externo calcula a janela uma vez e reutiliza o mesmo valor em `?janela=...` nas retentativas. Um segundo disparo da mesma janela devolve o trabalho existente, sem criar outro nem executar de novo.
+
+Com `FILA_TIPOS_HABILITADOS` restrito, o scheduler de indicadores só é criado quando o tipo está no canário. Os schedulers desabilitados são removidos do Redis. `AGENDA_INDICADORES=false` desliga o scheduler e faz a rota externa responder 200 sem gravar trabalho; o mesmo vale quando o tipo está fora do canário. Quando a fila de trabalhos está desligada, a rota mantém o caminho direto e a agenda externa continua funcionando.
 
 ## Operação
 
@@ -170,32 +201,41 @@ Problemas comuns:
 - **Worker não processa**: conferir Redis, logs e `/saude`; rodar Processar agora.
 - **Redis fora**: a API continua; os itens ficam no PostgreSQL, marcados como Aguardando publicação; subir o Redis e aguardar a reconciliação. Nenhum trabalho vira `FALHOU` só porque o transporte caiu.
 - **Item preso**: conferir `reservado_ate` e o heartbeat; o reconciliador recupera a reserva vencida. Não editar a reserva à mão.
-- **Conferência**: abrir a Gestão, conferir a planilha e usar Concluir ou Marcar falha. Não reenviar sem confirmação.
+- **Conferência**: abrir a Gestão, conferir a planilha e usar Resolver para registrar aplicado, indeterminado ou não aplicado. Não reenviar sem confirmação.
 - **Duplicata**: conferir `jobId`, `chave_idempotencia` e os logs; registrar issue sem dados de aluno.
 
-Processar agora responde diferente conforme o transporte:
+Processar agora distingue o transporte no campo `modo`:
 
-- Com BullMQ, devolve `despachado: true` e contagens zeradas; a interface informa que a fila foi publicada e o worker continua em segundo plano.
-- No caminho direto, processa até 20 itens e devolve o resumo com `despachado: false`. A agenda continua com limite de 50.
+- `modo: bullmq`: devolve `despachado: true` quando o job foi aceito e `despachado: false` quando não havia cabeça. As contagens ficam zeradas e o worker continua em segundo plano. Falha de publicação responde 503.
+- `modo: direto`: processa até 20 itens e devolve `processados` com o resumo. `despachado` é falso e a agenda continua com limite de 50.
 
 ## Rollback
 
-O rollback principal remove o overlay da topologia. No `ops.env`, definir `FILA_HABILITADA=false` e subir sem `compose.fila.yml`; o app volta ao caminho PostgreSQL mais cron e o worker e o Redis deixam de existir. Não apagar o Redis nem a tabela. A migração é aditiva e não precisa ser revertida.
+O script `scripts/servidor/rollback-fila.sh` automatiza os dois modos. O worker para antes de o app assumir o modo direto, para que o processo antigo não continue consumindo durante a troca. Volumes e trabalhos pendentes são preservados; o script não usa `down -v` nem `--remove-orphans` por padrão.
 
-O rollback parcial mantém o overlay, altera as flags no ambiente e recria o app:
+Rollback parcial, com o Redis ainda de pé:
 
-```text
-FILA_PLANILHA_TRANSPORTE=direto
-FILA_TRABALHOS_HABILITADA=false
+```bash
+scripts/servidor/rollback-fila.sh parcial
 ```
 
-Com essas flags, o worker não consome nenhuma fila. A agenda e o botão Processar agora assumem. Para encerrar o worker de vez no rollback parcial, usar `docker compose stop worker`. As duas formas precisam passar por `docker compose config` antes da subida.
+A ordem é: confirmar o overlay ativo, parar o worker, aguardar a execução terminar, definir `FILA_PLANILHA_TRANSPORTE=direto` e `FILA_TRABALHOS_HABILITADA=false`, recriar o app e confirmar que o worker continua parado. A fila de planilhas passa a ser processada pelo caminho direto; `trabalhos` pendentes ficam preservados e sem execução.
+
+Rollback principal, desligando também o Redis:
+
+```bash
+scripts/servidor/rollback-fila.sh total
+```
+
+A ordem é: com o overlay ativo, parar o worker e o Redis, definir `FILA_HABILITADA=false`, subir o app sem `compose.fila.yml` e confirmar que worker e Redis estão parados. Os volumes são preservados. A migração é aditiva e não precisa ser revertida.
+
+As duas formas precisam passar por `docker compose config` antes da subida. O validador de servidor confere o script, as flags e a ausência de remoção de volumes.
 
 ## Testes
 
 ```bash
 pnpm run test:unit
-pnpm exec vitest run --config vitest.fila.config.ts
+bash tests/integracao/fila/executar.sh
 pnpm run test:api
 pnpm run test:e2e:docker
 pnpm run format:check
@@ -203,4 +243,4 @@ pnpm run lint
 pnpm run tsc
 ```
 
-O ensaio de integração exige PostgreSQL migrado e Redis. O CI usa um banco descartável e o prefixo `{frequenciapp-teste}`; a limpeza recusa qualquer prefixo que não contenha `teste`. Nenhum teste usa dados reais.
+O ensaio de integração usa um ambiente exclusivo por rodada. O provisionador cria o banco `fila_qa_<run>`, aplica as migrações e grava marcadores no PostgreSQL e no Redis. O prefixo Redis é `{frequenciapp-teste-<run>}`. O `globalSetup` apenas lê e confere os dois marcadores; se algum estiver ausente ou divergente, a suíte aborta antes da primeira escrita ou limpeza. A limpeza recusa qualquer banco ou prefixo que não siga o identificador da rodada. Nenhum teste usa dados reais.

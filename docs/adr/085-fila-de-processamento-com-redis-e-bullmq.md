@@ -51,6 +51,21 @@ A revisão do primeiro release confirmou quatro correções de operação e resi
 
 O `jobId` da reserva de planilhas usa três partes, porque o BullMQ recusa identificadores personalizados com mais de três partes. O timeout do worker encerra a espera e leva o trabalho para conferência; o `AbortSignal` só interrompe manipuladores que o observam.
 
+## Adendo da segunda revisão
+
+A segunda revisão fechou os casos de deduplicação, canário, bloqueio mensal, timeout e rollback:
+
+- A ocorrência do scheduler vem do último segmento de `job.id`, no formato `repeat:<schedulerId>:<millis>`. `job.timestamp` e `prevMillis` não são a fonte. O cron externo calcula a janela UTC uma vez e reutiliza o mesmo valor em `?janela=...` nas retentativas.
+- A deduplicação da agenda é durável por tipo e janela. Dois produtores, o scheduler e a rota externa, convivem com a mesma chave no PostgreSQL, e a chave sobrevive à conclusão do trabalho.
+- O preparo mensal tem bloqueio global. Um único trabalho aberto impede outro destino, inclusive um job já enfileirado. O mesmo destino na rota de fila devolve o identificador existente; a rota direta executa a mesma linha inline e responde 409 quando há preparo aberto.
+- A reserva é conferida com `SELECT FOR UPDATE` na linha de `trabalhos`, e o vínculo local só é gravado com a reserva válida. `aplicado` reconcilia o vínculo, `indeterminado` mantém a conferência e o bloqueio, e `nao_aplicado` exige código conclusivo anterior à escrita. Timeout nunca prova ausência de escrita.
+- O canário usa `FILA_TIPOS_HABILITADOS` e `AGENDA_INDICADORES`. Um scheduler desabilitado é removido, e a rota externa responde 200 sem criar trabalho. A republicação de `DISPONIVEL` ocorre mesmo sem job no Redis, sem gastar tentativa quando o canário não executa.
+- Processar agora devolve `modo` e distingue `despachado` de `processados`. Falha de publicação responde 503.
+- O expurgo usa três tentativas; indicadores e preparação mensal usam cinco.
+- O rollback para o worker antes de o app assumir o modo direto. O modo parcial preserva Redis, volumes e trabalhos pendentes; o modo total para worker e Redis antes de subir o app sem o overlay. Nenhum modo usa `down -v` ou `--remove-orphans` por padrão.
+- A integração usa um ambiente exclusivo por rodada, com banco `fila_qa_<run>`, prefixo Redis próprio e marcadores. O `globalSetup` apenas lê os marcadores.
+- Os logs registram somente nome, código e status, sem `Error.message`.
+
 ## Referências
 
 - [ADR-036](036-implantacao-multinuvem.md)
