@@ -3,13 +3,13 @@
 import { banco } from "@/infra/banco";
 import { publicarPlanilha } from "./bullmq";
 
-export async function publicarCabecaDaFila(): Promise<void> {
+export async function publicarCabecaDaFila(): Promise<boolean> {
   const agora = new Date();
   const frente = await banco().filaPlanilha.findFirst({
     where: { estado: { in: ["AGUARDANDO", "EM_ANDAMENTO"] } },
     orderBy: { sequencia: "asc" },
   });
-  if (!frente) return;
+  if (!frente) return false;
 
   if (frente.estado === "EM_ANDAMENTO" && frente.reservadoAte && frente.reservadoAte > agora) {
     await publicarPlanilha(
@@ -17,7 +17,7 @@ export async function publicarCabecaDaFila(): Promise<void> {
       `r${frente.reservadoAte.getTime()}`,
       frente.reservadoAte.getTime() - agora.getTime() + 1_000,
     );
-    return;
+    return true;
   }
 
   const delay =
@@ -25,4 +25,5 @@ export async function publicarCabecaDaFila(): Promise<void> {
       ? frente.proximaTentativaEm.getTime() - agora.getTime()
       : 0;
   await publicarPlanilha(frente.id, String(frente.tentativas), delay);
+  return true;
 }

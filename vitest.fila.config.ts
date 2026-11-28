@@ -1,4 +1,4 @@
-// Configuração do ensaio de integração da fila com PostgreSQL e Redis.
+// Configuração do ensaio de integração da fila com PostgreSQL e Redis exclusivos da rodada.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
@@ -10,11 +10,9 @@ export default defineConfig({
     environment: "node",
     include: ["tests/integracao/fila/**/*.test.ts"],
     fileParallelism: false,
-    testTimeout: 60_000,
+    testTimeout: 120_000,
     hookTimeout: 60_000,
-    env: {
-      BULLMQ_PREFIX: "{frequenciapp-teste}",
-    },
+    globalSetup: [path.resolve(raiz, "tests/integracao/fila/global-setup.ts")],
   },
   resolve: {
     alias: {

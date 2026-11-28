@@ -126,11 +126,11 @@ export default function SecaoFilaPlanilha() {
           "/api/planilha/fila/processar",
           corpoJson({}),
         );
-        if (resumo.despachado) {
-          if (resumo.abertos === 0) avisarInfo("Nada a processar agora.");
+        if (resumo.modo === "bullmq") {
+          if (!resumo.despachado) avisarInfo("Nada a processar agora.");
           else
             avisarInfo(
-              "Fila publicada para o worker.",
+              "Despacho aceito pelo worker.",
               "O processamento continua em segundo plano; acompanhe as contagens.",
             );
         } else if (resumo.processados === 0) avisarInfo("Nada a processar agora.");

@@ -149,6 +149,16 @@ process.stdin.on("end", () => {
 });
 '
 
+rollback_fila="$REPO/scripts/servidor/rollback-fila.sh"
+grep -Fq 'stop worker' "$rollback_fila" || {
+  echo "O rollback da fila precisa parar o worker antes do app." >&2
+  exit 1
+}
+if grep -Eq -- '(^|[[:space:]])(down[[:space:]]+-v|--remove-orphans)($|[[:space:]])' "$rollback_fila"; then
+  echo "O rollback da fila não pode remover volumes nem órfãos por padrão." >&2
+  exit 1
+fi
+
 docker compose \
   -f "$REPO/compose.yml" \
   -f "$REPO/compose.servidor.yml" \

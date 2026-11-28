@@ -5,12 +5,16 @@ Os ensaios de `tests/servidor/` exercitam as rotinas de auto-hospedagem sem toca
 ## Comandos
 
 ```bash
+node --test tests/servidor/rollback-fila.test.mjs
+bash tests/servidor/rollback-fila.sh
 bash tests/servidor/atualizacao.sh
 bash tests/servidor/backup-restauracao.sh
 bash tests/servidor/restauracao-url.sh
 bash tests/servidor/atualizacao-integracao.sh
 bash tests/servidor/executar.sh
 ```
+
+`rollback-fila.test.mjs` usa dublês de Docker e Compose, sem serviços reais. O ensaio descartável com worker ativo fica em `rollback-fila.sh`, executado no fluxo `Servidor`.
 
 `atualizacao.sh` usa dublês explícitos de Docker e não precisa de PostgreSQL. Os demais ensaios exigem Docker e são executados no fluxo `Servidor` do GitHub Actions. O ensaio de URL também exige `pg_restore` 17 e `psql` no host.
 

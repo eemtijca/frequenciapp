@@ -169,14 +169,17 @@ export function desfechoDoItem(
   };
 }
 
+export type ModoDoProcessamento = "bullmq" | "direto";
+
 export interface ResumoDoProcessamento {
+  modo?: ModoDoProcessamento;
   processados: number;
   concluidos: number;
   falhas: number;
   /** Itens ainda abertos (aguardando ou em andamento) ao terminar. */
   abertos: number;
   aguardandoAte: string | null;
-  /** Verdadeiro quando a chamada apenas publicou a cabeça para o worker. */
+  /** Verdadeiro quando o BullMQ aceitou a publicação da cabeça. */
   despachado?: boolean;
 }
 

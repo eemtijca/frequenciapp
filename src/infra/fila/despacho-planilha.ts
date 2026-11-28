@@ -4,6 +4,7 @@ import { banco } from "@/infra/banco";
 import { processarFilaDaAgenda } from "@/application/fila-planilha";
 import type { ResumoDoProcessamento } from "@/domain/fila-planilha";
 import { despacharIntencoesEscolares } from "@/application/outbox-escolar";
+import { ErroHttp } from "@/infra/erros";
 import { publicarCabecaDaFila } from "./planilha";
 
 /** Publica a cabeça no BullMQ ou processa direto, conforme o transporte. */
@@ -14,7 +15,18 @@ export async function despacharFilaPlanilha(
     await despacharIntencoesEscolares().catch(() =>
       console.error("Intenções escolares aguardam nova tentativa."),
     );
-    await publicarCabecaDaFila();
+    let despachado: boolean;
+    try {
+      despachado = await publicarCabecaDaFila();
+    } catch (erro) {
+      if (erro instanceof ErroHttp) throw erro;
+      console.error("[fila] falha ao publicar cabeça", erro instanceof Error ? erro.name : "erro");
+      throw new ErroHttp(
+        "A fila de processamento está indisponível. Tente novamente em instantes.",
+        503,
+        "FILA_INDISPONIVEL",
+      );
+    }
     const [abertos, proximo] = await Promise.all([
       banco().filaPlanilha.count({
         where: { estado: { in: ["AGUARDANDO", "EM_ANDAMENTO"] } },
@@ -26,14 +38,15 @@ export async function despacharFilaPlanilha(
       }),
     ]);
     return {
+      modo: "bullmq",
       processados: 0,
       concluidos: 0,
       falhas: 0,
       abertos,
       aguardandoAte: proximo?.proximaTentativaEm?.toISOString() ?? null,
-      despachado: true,
+      despachado,
     };
   }
   const resultado = await processarFilaDaAgenda(opcoes);
-  return { ...resultado.resumo, despachado: false };
+  return { modo: "direto", ...resultado.resumo, despachado: false };
 }
