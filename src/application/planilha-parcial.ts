@@ -15,7 +15,7 @@ import { hashTexto, type AbaBruta, type LeituraAba } from "@/domain/planilha";
 import { banco } from "@/infra/banco";
 import { auditar } from "@/infra/auditoria";
 import { ErroHttp } from "@/infra/erros";
-import { ErroGoogle } from "@/infra/google/planilhas-escrita";
+import { ehErroGoogle } from "@/infra/google/planilhas-escrita";
 import { aplicarParciaisGoogle } from "@/infra/google/planilhas-parcial";
 import { renovarAcesso } from "@/infra/google/oauth";
 import { comTravaPlanilhaParcial } from "@/infra/trava-planilha-parcial";
@@ -233,7 +233,7 @@ export function enviarParciais(usuario: { id: string }, entrada: unknown) {
         return { resultado: "sucesso", ...contagens };
       } catch (erro) {
         if (
-          (erro instanceof ErroGoogle && erro.recusado) ||
+          (ehErroGoogle(erro) && erro.recusado) ||
           (erro instanceof ErroHttp && erro.status < 500)
         ) {
           await auditar(banco(), usuario.id, "planilha.parcial.falha", `plano:${plano.planoHash}`);

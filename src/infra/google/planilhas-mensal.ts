@@ -20,7 +20,7 @@ import {
   type DocumentoGoogle,
 } from "./planilhas-api";
 import { pedidosDeApresentacao } from "./planilhas-apresentacao";
-import { enviarLoteAtomicoGoogle, ErroGoogle } from "./planilhas-escrita";
+import { enviarLoteAtomicoGoogle, ehErroGoogle } from "./planilhas-escrita";
 import { planejarOrdemDiasGoogle } from "./planilhas-ordem-dias";
 import { planejarOrdemMensalGoogle } from "./planilhas-ordem-mensal";
 
@@ -406,7 +406,7 @@ async function atualizarAbaExistente(
   try {
     await enviarLoteAtomicoGoogle(id, acesso, pedidos);
   } catch (erro) {
-    if (!(erro instanceof ErroGoogle)) throw erro;
+    if (!ehErroGoogle(erro)) throw erro;
     // A existência da aba antiga não confirma uma atualização cuja resposta foi perdida.
     try {
       const conferido = await lerDocumentoGoogle(id, acesso);
@@ -482,7 +482,7 @@ export async function prepararAbaMensalGoogle(
       ...planejarOrdemMensalGoogle(doc, { sheetId, mes }).pedidos,
     ]);
   } catch (erro) {
-    if (!(erro instanceof ErroGoogle)) throw erro;
+    if (!ehErroGoogle(erro)) throw erro;
     // Após resposta perdida ou criação concorrente, somente a leitura pode confirmar o lote.
     try {
       const documentoConferido = await lerDocumentoGoogle(id, acesso);

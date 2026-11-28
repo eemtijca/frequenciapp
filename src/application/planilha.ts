@@ -9,7 +9,7 @@ import { ErroHttp } from "@/infra/erros";
 import { limiteDeTentativas } from "@/infra/auth/limite";
 import { ambiente } from "@/infra/ambiente";
 import { mensagemParaRegistro } from "@/infra/google/planilha-erros";
-import { ErroGoogle } from "@/infra/google/planilhas-escrita";
+import { ehErroGoogle } from "@/infra/google/planilhas-escrita";
 import { ErroLeituraGoogle, comCacheDeDocumentoGoogle } from "@/infra/google/planilhas-api";
 import { listarTodosAlunos } from "@/application/alunos";
 import { listarTodasTurmas } from "@/application/turmas";
@@ -1496,7 +1496,7 @@ async function aplicarSimulacao(
       resultados.push({ ...base, resultado: "sucesso", contagens, ...(aviso ? { aviso } : {}) });
     } catch (erro) {
       // Só a recusa do próprio transporte prova ausência de efeito.
-      const recusado = !transporteConcluido && erro instanceof ErroGoogle && erro.recusado;
+      const recusado = !transporteConcluido && ehErroGoogle(erro) && erro.recusado;
       if (recusado) certeza.efeitoPossivel = efeitoAnterior;
       const mensagem = recusado ? erro.message : ERRO_SEM_CONFIRMACAO;
       try {
