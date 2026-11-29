@@ -8,6 +8,10 @@ O job usa `ubuntu-24.04` x64 (VM do GitHub), `actions/checkout` sem persistênci
 bash tests/servidor/manutencao-go/ensaiar.sh
 ```
 
+A admissão exige runner hospedado do GitHub Actions, Linux x64, imagem Ubuntu 24.04 e `RUNNER_TEMP` canônico e pertencente ao usuário não root. A [imagem oficial](https://github.com/actions/runner-images/blob/ubuntu24/20261122.23/images/ubuntu/Ubuntu2404-Readme.md) atende Azure e AWS. O lançador exige confirmação de VM pelo `systemd-detect-virt` (`microsoft` ou `amazon`) e recusa contêineres, runners self-hosted, instâncias EC2 sem modelo que confirme virtualização e sondagens inconclusivas. A detecção local é uma barreira adicional e não substitui a seleção do runner hospedado no workflow.
+
+`bash tests/servidor/manutencao-go/ensaiar.sh --verificar-ambiente` executa só a admissão, sem instalar ferramentas, baixar insumos ou criar a área do ensaio. A recusa retorna código 2 com o motivo, sem imprimir os metadados do ambiente. Os quatro modos de ensaio repetem a mesma admissão antes do preparo e mantêm as verificações de namespaces antes de iniciar o Engine privado.
+
 O workflow reserva VMs separadas para o [preparo do socket e a transição SQL](PREPARO-DDL.md). `--preparo-ddl` verifica o vínculo com o ator sem privilégios; `--transicao-ddl` aplica as quatro migrações no banco descartável via Go. `--troca-ddl` acrescenta a troca do app sintético e exige leitura SQL na sua saúde antes do DDL, depois do DDL e após a troca. Nenhum desses casos emite prova de qualificação composta.
 
 O preparo confere o SHA-256 do Compose `5.5.1`, do `psql` 17 e da biblioteca `libpq` distribuídos nos pacotes fixados. O `skopeo` baixa PostgreSQL 17 por digest sem usar o Docker padrão e prepara uma cópia OCI para Linux amd64. Depois do gate do runner, `sudo -n` é usado somente em namespaces descartáveis. O cliente e sua biblioteca ficam numa montagem privada de `/usr/lib`, sem instalação no sistema da VM.

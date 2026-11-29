@@ -29,6 +29,7 @@ type engineQA struct {
 	pin             observador.SocketEsperado
 	pid             int32
 	id, raiz, dados string
+	diagnostico     *diagnosticoEngineQA
 }
 
 func iniciarEngineQA(t *testing.T, ctx context.Context, raiz string) *engineQA {
@@ -47,14 +48,14 @@ func iniciarEngineQA(t *testing.T, ctx context.Context, raiz string) *engineQA {
 	if err := os.Symlink(ferramentasQA+"/docker-compose", raiz+"/docker/cli-plugins/docker-compose"); err != nil {
 		t.Fatal("plugin da fixture")
 	}
-	cmd := exec.Command("/usr/bin/dockerd", "--config-file="+raiz+"/config.json", "--host=unix://"+socket,
-		"--data-root="+dados, "--exec-root="+raiz+"/exec", "--pidfile="+raiz+"/pid", "--bridge=none", "--storage-driver=vfs",
-		"--exec-opt=native.cgroupdriver=cgroupfs", "--userland-proxy=false")
-	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/nonexistent"}
+	cmd := comandoDaemonQA(raiz, dados, socket)
+	diagnostico := &diagnosticoEngineQA{}
+	cmd.Stdout, cmd.Stderr = diagnostico, diagnostico
+	cmd.WaitDelay = 2 * time.Second
 	if cmd.Start() != nil {
 		t.Fatal("dockerd privado não iniciado")
 	}
-	e := &engineQA{pid: int32(cmd.Process.Pid), raiz: raiz, dados: dados}
+	e := &engineQA{pid: int32(cmd.Process.Pid), raiz: raiz, dados: dados, diagnostico: diagnostico}
 	fim := make(chan error, 1)
 	go func() { fim <- cmd.Wait() }()
 	t.Cleanup(func() {
@@ -76,16 +77,16 @@ func iniciarEngineQA(t *testing.T, ctx context.Context, raiz string) *engineQA {
 		var st syscall.Stat_t
 		if syscall.Lstat(socket, &st) == nil && st.Mode&syscall.S_IFMT == syscall.S_IFSOCK && st.Uid == 0 {
 			e.pin = observador.SocketEsperado{Caminho: socket, UID: 0, Dispositivo: uint64(st.Dev), Inode: st.Ino}
-			b, err := e.docker(pronto, nil, "info", "--format", "{{.ID}} {{.DockerRootDir}} {{.OSType}}")
+			b, err := e.docker(pronto, nil, "info", "--format", "{{.ID}} {{.DockerRootDir}} {{.OSType}} {{.Driver}}")
 			partes := strings.Fields(string(b))
-			if err == nil && len(partes) == 3 && partes[0] != "" && partes[1] == dados && partes[2] == "linux" {
+			if err == nil && len(partes) == 4 && partes[0] != "" && partes[1] == dados && partes[2] == "linux" && partes[3] == "overlay2" {
 				e.id = partes[0]
 				break
 			}
 		}
 		select {
 		case <-pronto.Done():
-			t.Fatal("Engine privado não comprovado")
+			t.Fatalf("Engine privado não comprovado (daemon: %s)", diagnostico.categoria())
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
@@ -93,11 +94,35 @@ func iniciarEngineQA(t *testing.T, ctx context.Context, raiz string) *engineQA {
 	return e
 }
 
+func comandoDaemonQA(raiz, dados, socket string) *exec.Cmd {
+	// VFS copia toda a camada pai a cada etapa e não cabe nos tmpfs da fixture.
+	c := exec.Command("/usr/bin/dockerd", "--config-file="+raiz+"/config.json", "--host=unix://"+socket,
+		"--data-root="+dados, "--exec-root="+raiz+"/exec", "--pidfile="+raiz+"/pid", "--bridge=none", "--storage-driver=overlay2",
+		"--exec-opt=native.cgroupdriver=cgroupfs", "--userland-proxy=false")
+	c.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/nonexistent"}
+	return c
+}
+
+func TestDaemonPrivadoNaoCopiaCamadasPai(t *testing.T) {
+	for _, raiz := range []string{adocaoQA, referenciaQA} {
+		c := comandoDaemonQA(raiz, raiz+"/dados", raiz+"/engine.sock")
+		for _, argumento := range []string{"--storage-driver=overlay2", "--data-root=" + raiz + "/dados", "--host=unix://" + raiz + "/engine.sock"} {
+			if !slices.Contains(c.Args, argumento) {
+				t.Fatalf("Engine privado não fixa %s", argumento)
+			}
+		}
+	}
+}
+
 func (e *engineQA) docker(ctx context.Context, entrada io.Reader, args ...string) ([]byte, error) {
 	return e.dockerLimitado(ctx, entrada, 2<<20, args...)
 }
 
 func (e *engineQA) dockerLimitado(ctx context.Context, entrada io.Reader, limite int, args ...string) ([]byte, error) {
+	return e.dockerComStderrQA(ctx, entrada, limite, nil, args...)
+}
+
+func (e *engineQA) dockerComStderrQA(ctx context.Context, entrada io.Reader, limite int, stderr io.Writer, args ...string) ([]byte, error) {
 	s, err := e.pin.Fixar(ctx, e.pid)
 	if err != nil {
 		return nil, errEngineQA
@@ -107,6 +132,7 @@ func (e *engineQA) dockerLimitado(ctx context.Context, entrada io.Reader, limite
 	c.Dir, c.Stdin, c.WaitDelay = "/", entrada, 2*time.Second
 	var saida bytes.Buffer
 	c.Stdout = limiteComMaxQA{&saida, limite}
+	c.Stderr = stderr
 	if c.Run() != nil || ctx.Err() != nil || e.pin.Conferir() != nil {
 		return nil, errEngineQA
 	}

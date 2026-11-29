@@ -72,7 +72,7 @@ func (e *engineQA) importarQA(t *testing.T, ctx context.Context, r registroQA, i
 	go func() { _ = s.Serve(l) }()
 	defer s.Close()
 	for _, img := range imagens {
-		e.txt(t, ctx, "pull", img.Identidade.Referencia)
+		e.puxarImagemQA(t, ctx, img)
 		if e.txt(t, ctx, "image", "inspect", "--format", "{{.Id}}", img.Identidade.Referencia) != img.Identidade.ID {
 			t.Fatal("ID da imagem importada diverge do config OCI")
 		}

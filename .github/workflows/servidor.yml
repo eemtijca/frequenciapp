@@ -96,7 +96,7 @@ jobs:
       - name: Instalar ferramentas do ensaio no runner descartável
         shell: bash
         run: |
-          test "$RUNNER_ENVIRONMENT" = github-hosted
+          bash tests/servidor/manutencao-go/ensaiar.sh --verificar-ambiente
           sudo -n apt-get update
           sudo -n apt-get install --no-install-recommends -y bubblewrap skopeo
 

@@ -3,19 +3,44 @@
 set -euo pipefail
 umask 077
 
-recusar() { printf '%s\n' 'Ensaio recusado: exige runner hospedado Linux x64 e diretório temporário próprio.' >&2; exit 2; }
-[[ $# -le 1 && $(id -u) != 0 ]] || recusar
+recusar() { printf 'Ensaio recusado: %s.\n' "$1" >&2; exit 2; }
+[[ $# -le 1 ]] || recusar 'argumentos inválidos'
 case "${1---troca}" in
+  --verificar-ambiente) teste= ;;
   --troca) teste=TestTrocaSeladaEngineDescartavel ;;
   --preparo-ddl) teste=TestPostgresDoComposeParaAtorDDL ;;
   --transicao-ddl) teste=TestTransicaoDDLDoCompose ;;
   --troca-ddl) teste=TestTrocaComDDLDoCompose ;;
-  *) recusar ;;
+  *) recusar 'argumento inválido' ;;
 esac
-[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ${RUNNER_OS:-} == Linux && ${RUNNER_ARCH:-} == X64 ]] || recusar
-[[ ${ImageOS:-} == ubuntu24 && -n ${ImageVersion:-} && ${RUNNER_TEMP:-} == /* && -d /opt/hostedtoolcache ]] || recusar
-[[ $(< /sys/class/dmi/id/sys_vendor) == 'Microsoft Corporation' && $(< /sys/class/dmi/id/product_name) == 'Virtual Machine' ]] || recusar
-[[ $(realpath -e -- "$RUNNER_TEMP") == "$RUNNER_TEMP" && $(stat -c %u -- "$RUNNER_TEMP") == "$(id -u)" ]] || recusar
+[[ $EUID != 0 ]] || recusar 'o lançador requer usuário sem privilégios de root'
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ${RUNNER_OS:-} == Linux && ${RUNNER_ARCH:-} == X64 ]] ||
+  recusar 'exige runner hospedado do GitHub Actions em Linux x64'
+[[ ${ImageOS:-} == ubuntu24 && -n ${ImageVersion:-} && -d /opt/hostedtoolcache ]] ||
+  recusar 'imagem hospedada Ubuntu 24.04 não confirmada'
+
+# A imagem Ubuntu 24.04 é usada na Azure e na AWS. Uma VM externa não descarta um contêiner interno.
+[[ -x /usr/bin/systemd-detect-virt ]] || recusar 'detector de virtualização indisponível'
+codigo=0
+container=$(/usr/bin/systemd-detect-virt --container 2>/dev/null) || codigo=$?
+[[ $codigo == 1 && $container == none ]] || recusar 'contêiner detectado ou sondagem de contêiner inconclusiva'
+vm=$(/usr/bin/systemd-detect-virt --vm 2>/dev/null) || recusar 'virtualização da VM não confirmada'
+case "$vm" in
+  microsoft) ;;
+  amazon)
+    # O systemd 255 pode assumir VM na EC2 se não conseguir ler o modelo.
+    IFS= read -r produto 2>/dev/null </sys/class/dmi/id/product_name || recusar 'modelo da instância EC2 não confirmado'
+    [[ -n $produto && $produto != *.metal && $produto != *.metal-* ]] || recusar 'modelo da instância EC2 não confirma uma VM'
+    ;;
+  *) recusar 'virtualização da VM não reconhecida para a imagem hospedada' ;;
+esac
+
+[[ ${RUNNER_TEMP:-} == /* && -d $RUNNER_TEMP && $(/usr/bin/realpath -e -- "$RUNNER_TEMP" 2>/dev/null) == "$RUNNER_TEMP" &&
+   $(/usr/bin/stat -c %u -- "$RUNNER_TEMP" 2>/dev/null) == "$EUID" ]] || recusar 'diretório temporário do runner não é canônico e próprio'
+if [[ -z $teste ]]; then
+  printf 'Ambiente hospedado admitido (%s).\n' "$vm"
+  exit 0
+fi
 repo=$(cd -- "$(dirname -- "$0")/../../.." && pwd -P)
 [[ $(go version) == 'go version go1.26.11 linux/amd64' && -x /usr/bin/bwrap && -x /usr/bin/skopeo && -x /usr/bin/dockerd && -x /usr/bin/docker ]]
 work=$(mktemp -d "$RUNNER_TEMP/fa-go-qa.XXXXXXXX")
