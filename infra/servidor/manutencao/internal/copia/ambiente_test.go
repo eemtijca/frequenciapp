@@ -71,7 +71,11 @@ func TestCopiaRecusaAmbienteInvalidoSemPublicar(t *testing.T) {
 			case "fifo":
 				err = syscall.Mkfifo(ambiente, 0600)
 			case "permissivo":
-				err = os.WriteFile(ambiente, []byte("APP_QA=sim\n"), 0644)
+				if err := os.WriteFile(ambiente, []byte("APP_QA=sim\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				// A máscara do processo não pode transformar o controle em um arquivo privado.
+				err = os.Chmod(ambiente, 0644)
 			case "vazio":
 				err = os.WriteFile(ambiente, nil, 0600)
 			case "excede limite":
