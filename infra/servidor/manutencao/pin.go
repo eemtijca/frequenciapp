@@ -1,0 +1,69 @@
+// Confere a integridade e a composição de um pin legado em um retrato exportado.
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path"
+	"strings"
+)
+
+func conferirPin(fs *os.Root, operacao, alvo string) error {
+	dir := path.Join("dados/pins", operacao)
+	pin, _, err := registro(fs, path.Join(dir, "pin.json"))
+	if err != nil || pin["versao"] != json.Number("1") || pin["alvo"] != alvo || pin["operacao"] != operacao {
+		return errEntrada
+	}
+	lista, ok := pin["arquivos"].([]any)
+	if !ok || (len(lista) != 4 && len(lista) != 6) {
+		return errEntrada
+	}
+	arquivos := make(map[string]string, len(lista))
+	for _, v := range lista {
+		a, ok := v.(map[string]any)
+		if !ok {
+			return errEntrada
+		}
+		nome, _ := a["nome"].(string)
+		hash, _ := a["sha256"].(string)
+		if nome == "" || nome == "." || nome == ".." || nome != path.Base(nome) || !hashValido(hash) || arquivos[nome] != "" {
+			return errEntrada
+		}
+		arquivos[nome] = hash
+	}
+	ponteiro, bytes, err := registro(fs, path.Join(dir, "ponteiro.json"))
+	if err != nil || arquivos["ponteiro.json"] != shaHex(bytes) {
+		return errEntrada
+	}
+	nomeRecibo, _ := ponteiro["recibo"].(string)
+	if !padraoRecibo.MatchString(nomeRecibo) {
+		return errEntrada
+	}
+	r, bytes, err := registro(fs, path.Join(dir, nomeRecibo))
+	if err != nil || arquivos[nomeRecibo] != shaHex(bytes) {
+		return errEntrada
+	}
+	escopo, ok := r["escopo"].(map[string]any)
+	if !ok || escopo["tipo"] != "schema" || escopo["alvo"] != alvo {
+		return errEntrada
+	}
+	artefatos, err := artefatosRecibo(r, strings.TrimSuffix(nomeRecibo, sufixoRecibo))
+	if err != nil || len(artefatos.hashes)+2 != len(arquivos) || ponteiro["arquivo"] != artefatos.dump || ponteiro["sha256"] != artefatos.hashes[artefatos.dump] {
+		return errEntrada
+	}
+	for _, nome := range []string{artefatos.dump, artefatos.ambiente} {
+		hash, existe := artefatos.hashes[nome]
+		if !existe {
+			continue
+		}
+		sidecar := nome + ".sha256"
+		bytes, err := ler(fs.OpenFile, path.Join(dir, sidecar), 1024)
+		if err != nil || string(bytes) != hash+"  "+nome+"\n" || shaHex(bytes) != artefatos.hashes[sidecar] || arquivos[sidecar] != artefatos.hashes[sidecar] || arquivos[nome] != hash {
+			return errEntrada
+		}
+		if err = verificarArtefato(fs, path.Join(dir, nome), hash); err != nil {
+			return errEntrada
+		}
+	}
+	return nil
+}

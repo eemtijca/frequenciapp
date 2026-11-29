@@ -1,0 +1,260 @@
+// Provisiona e encerra o Engine privado e oferece somente operações da fixture.
+package runtimecompose
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+)
+
+const ferramentasQA = "/mnt/fa-go-qa"
+const apiQA = "1.47"
+
+var errEngineQA = errors.New("comando ou inspeção do Engine de ensaio recusado")
+
+type engineQA struct {
+	pin             observador.SocketEsperado
+	pid             int32
+	id, raiz, dados string
+}
+
+func iniciarEngineQA(t *testing.T, ctx context.Context, raiz string) *engineQA {
+	t.Helper()
+	if os.Mkdir(raiz, 0700) != nil {
+		t.Fatal("raiz privada indisponível")
+	}
+	dados, socket := raiz+"/dados", raiz+"/engine.sock"
+	// O image store clássico distingue o ID local (config) e o manifesto OCI.
+	if os.WriteFile(raiz+"/config.json", []byte(`{"features":{"containerd-snapshotter":false}}`), 0600) != nil || os.Mkdir(raiz+"/docker", 0700) != nil {
+		t.Fatal("preparo do Engine privado")
+	}
+	if err := os.Mkdir(raiz+"/docker/cli-plugins", 0700); err != nil {
+		t.Fatal("diretório dos plugins")
+	}
+	if err := os.Symlink(ferramentasQA+"/docker-compose", raiz+"/docker/cli-plugins/docker-compose"); err != nil {
+		t.Fatal("plugin da fixture")
+	}
+	cmd := exec.Command("/usr/bin/dockerd", "--config-file="+raiz+"/config.json", "--host=unix://"+socket,
+		"--data-root="+dados, "--exec-root="+raiz+"/exec", "--pidfile="+raiz+"/pid", "--bridge=none", "--storage-driver=vfs",
+		"--exec-opt=native.cgroupdriver=cgroupfs", "--userland-proxy=false")
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/nonexistent"}
+	if cmd.Start() != nil {
+		t.Fatal("dockerd privado não iniciado")
+	}
+	e := &engineQA{pid: int32(cmd.Process.Pid), raiz: raiz, dados: dados}
+	fim := make(chan error, 1)
+	go func() { fim <- cmd.Wait() }()
+	t.Cleanup(func() {
+		_ = cmd.Process.Signal(syscall.SIGTERM)
+		select {
+		case err := <-fim:
+			if err != nil {
+				t.Error("Engine privado não encerrou normalmente")
+			}
+		case <-time.After(20 * time.Second):
+			_ = cmd.Process.Kill()
+			<-fim
+			t.Error("Engine privado excedeu o prazo de encerramento")
+		}
+	})
+	pronto, cancelar := context.WithTimeout(ctx, 45*time.Second)
+	defer cancelar()
+	for {
+		var st syscall.Stat_t
+		if syscall.Lstat(socket, &st) == nil && st.Mode&syscall.S_IFMT == syscall.S_IFSOCK && st.Uid == 0 {
+			e.pin = observador.SocketEsperado{Caminho: socket, UID: 0, Dispositivo: uint64(st.Dev), Inode: st.Ino}
+			b, err := e.docker(pronto, nil, "info", "--format", "{{.ID}} {{.DockerRootDir}} {{.OSType}}")
+			partes := strings.Fields(string(b))
+			if err == nil && len(partes) == 3 && partes[0] != "" && partes[1] == dados && partes[2] == "linux" {
+				e.id = partes[0]
+				break
+			}
+		}
+		select {
+		case <-pronto.Done():
+			t.Fatal("Engine privado não comprovado")
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	e.exigirVazio(t, ctx)
+	return e
+}
+
+func (e *engineQA) docker(ctx context.Context, entrada io.Reader, args ...string) ([]byte, error) {
+	return e.dockerLimitado(ctx, entrada, 2<<20, args...)
+}
+
+func (e *engineQA) dockerLimitado(ctx context.Context, entrada io.Reader, limite int, args ...string) ([]byte, error) {
+	s, err := e.pin.Fixar(ctx, e.pid)
+	if err != nil {
+		return nil, errEngineQA
+	}
+	defer s.Close()
+	c := e.comandoDockerQA(ctx, args...)
+	c.Dir, c.Stdin, c.WaitDelay = "/", entrada, 2*time.Second
+	var saida bytes.Buffer
+	c.Stdout = limiteComMaxQA{&saida, limite}
+	if c.Run() != nil || ctx.Err() != nil || e.pin.Conferir() != nil {
+		return nil, errEngineQA
+	}
+	return saida.Bytes(), nil
+}
+
+func (e *engineQA) comandoDockerQA(ctx context.Context, args ...string) *exec.Cmd {
+	args = append([]string{"--host", "unix://" + e.pin.Caminho}, args...)
+	c := exec.CommandContext(ctx, "/usr/bin/docker", args...)
+	c.Env = []string{"PATH=/usr/bin:/bin", "HOME=/nonexistent", "DOCKER_CONFIG=" + e.raiz + "/docker", "DOCKER_API_VERSION=" + apiQA, "COMPOSE_IGNORE_ORPHANS=true"}
+	return c
+}
+
+func TestComandoDockerUsaConfiguracaoDoProprioEngine(t *testing.T) {
+	t.Setenv("DOCKER_CONFIG", "/config-herdada")
+	t.Setenv("DOCKER_HOST", "unix:///socket-herdado")
+	for _, raiz := range []string{adocaoQA, referenciaQA} {
+		e := engineQA{raiz: raiz, pin: observador.SocketEsperado{Caminho: raiz + "/engine.sock"}}
+		c := e.comandoDockerQA(t.Context(), "compose", "version", "--short")
+		if !slices.Contains(c.Env, "DOCKER_CONFIG="+raiz+"/docker") || slices.Contains(c.Env, "DOCKER_HOST=unix:///socket-herdado") ||
+			!slices.Equal(c.Args, []string{"/usr/bin/docker", "--host", "unix://" + raiz + "/engine.sock", "compose", "version", "--short"}) {
+			t.Fatalf("configuração do plugin ou socket não vinculado ao Engine %s", raiz)
+		}
+	}
+}
+
+type limiteQA struct{ b *bytes.Buffer }
+
+func (l limiteQA) Write(p []byte) (int, error) {
+	return limiteComMaxQA{l.b, 2 << 20}.Write(p)
+}
+
+type limiteComMaxQA struct {
+	b   *bytes.Buffer
+	max int
+}
+
+func (l limiteComMaxQA) Write(p []byte) (int, error) {
+	if len(p) > l.max-l.b.Len() {
+		return 0, errEngineQA
+	}
+	return l.b.Write(p)
+}
+
+func (e *engineQA) txt(t *testing.T, ctx context.Context, args ...string) string {
+	t.Helper()
+	b, err := e.docker(ctx, nil, args...)
+	if err != nil {
+		t.Fatalf("Engine privado: %s não confirmado", args[0])
+	}
+	return strings.TrimSpace(string(b))
+}
+
+func (e *engineQA) compose(t *testing.T, ctx context.Context, modelo []byte, args ...string) []byte {
+	t.Helper()
+	acao := args[0]
+	args = append([]string{"compose", "--project-directory", "/", "--env-file", "/dev/null", "--project-name", projetoQA, "--file", "-"}, args...)
+	b, err := e.docker(ctx, bytes.NewReader(modelo), args...)
+	if err != nil {
+		t.Fatalf("Compose da fixture recusou %s", acao)
+	}
+	return b
+}
+
+func (e *engineQA) renderizar(t *testing.T, ctx context.Context, modelo []byte) string {
+	t.Helper()
+	v := strings.TrimPrefix(e.txt(t, ctx, "compose", "version", "--short"), "v")
+	b := e.compose(t, ctx, modelo, "config", "--format", "json")
+	s, err := implantacao.DecodificarConfigCompose(v, b)
+	if err != nil {
+		t.Fatal("renderer da fixture não qualificado")
+	}
+	return s
+}
+
+func (e *engineQA) idServico(t *testing.T, ctx context.Context, servico string) string {
+	t.Helper()
+	id := e.txt(t, ctx, "ps", "-aq", "--no-trunc", "--filter", "label=com.docker.compose.project="+projetoQA, "--filter", "label=com.docker.compose.service="+servico)
+	if !hashValido.MatchString(id) {
+		t.Fatal("inventário de contêiner não é unitário")
+	}
+	return id
+}
+
+func (e *engineQA) exigirVazio(t *testing.T, ctx context.Context) {
+	t.Helper()
+	if e.txt(t, ctx, "ps", "-aq", "--no-trunc") != "" || e.txt(t, ctx, "network", "ls", "-q", "--filter", "type=custom") != "" || e.txt(t, ctx, "volume", "ls", "-q") != "" {
+		t.Fatal("Engine não começa ou não termina vazio de recursos da fixture")
+	}
+}
+
+func (e *engineQA) remover(t *testing.T, ctx context.Context, app, db, rede, rotulo string) {
+	t.Helper()
+	ids := strings.Fields(e.txt(t, ctx, "ps", "-aq", "--no-trunc"))
+	if len(ids) != 2 || app == db || !slices.Contains(ids, app) || !slices.Contains(ids, db) || !hashValido.MatchString(rede) ||
+		e.txt(t, ctx, "network", "inspect", "--format", "{{.Id}} {{.Name}} {{index .Labels \"org.frequenciapp.qa\"}}", rede) != rede+" "+redeQA+" "+rotulo ||
+		e.txt(t, ctx, "volume", "inspect", "--format", "{{.Name}} {{.Mountpoint}} {{index .Labels \"org.frequenciapp.qa\"}}", volumeQA) != volumeQA+" "+e.dados+"/volumes/"+volumeQA+"/_data "+rotulo {
+		t.Fatal("limpeza recusada: inventário da rodada divergente")
+	}
+	e.txt(t, ctx, "stop", app, db)
+	e.txt(t, ctx, "rm", app, db)
+	e.txt(t, ctx, "network", "rm", rede)
+	e.txt(t, ctx, "volume", "rm", volumeQA)
+	e.exigirVazio(t, ctx)
+}
+
+func (e *engineQA) consultarBanco(ctx context.Context, id string) ([]byte, error) {
+	if !hashValido.MatchString(id) {
+		return nil, errEngineQA
+	}
+	return e.docker(ctx, strings.NewReader(`BEGIN READ ONLY;
+ SELECT json_build_array(current_database(),current_setting('server_version_num')::int/10000,(SELECT system_identifier::text FROM pg_control_system()),
+   (SELECT oid FROM pg_database WHERE datname=current_database()),pg_postmaster_start_time(),(SELECT array_agg(valor ORDER BY valor) FROM testemunho));
+ SELECT coalesce(json_agg(json_build_object('Nome',migration_name,'SHA256',checksum,'Completa',finished_at IS NOT NULL AND rolled_back_at IS NULL AND applied_steps_count=1) ORDER BY migration_name),'[]') FROM _prisma_migrations;
+ ROLLBACK;`), "exec", "-i", id, "psql", "-XwqAt", "-h", pgDadosQA, "-U", "postgres", "-d", "qa", "-v", "ON_ERROR_STOP=1", "-f", "-")
+}
+
+func (e *engineQA) estadoBanco(t *testing.T, ctx context.Context, id string) []byte {
+	t.Helper()
+	b, err := e.consultarBanco(ctx, id)
+	linha, _, encontrado := bytes.Cut(b, []byte{'\n'})
+	var i []json.RawMessage
+	if err != nil || !encontrado || json.Unmarshal(linha, &i) != nil || len(i) != 6 || string(i[0]) != `"qa"` || string(i[1]) != "17" || string(i[5]) != `["preservar"]` {
+		t.Fatal("origem PostgreSQL 17 não conferida")
+	}
+	return linha
+}
+
+func (e *engineQA) sql(t *testing.T, ctx context.Context, id, sql string) {
+	t.Helper()
+	if _, err := e.docker(ctx, strings.NewReader(sql), "exec", "-i", id, "psql", "-XwqAt", "-h", pgDadosQA, "-U", "postgres", "-d", "qa", "-v", "ON_ERROR_STOP=1", "-f", "-"); err != nil {
+		t.Fatal("fixture do banco não criada")
+	}
+}
+
+func (e *engineQA) ambiente(t *testing.T) AmbienteCompose {
+	t.Helper()
+	fixar := func(nome string) ArtefatoCompose {
+		p, err := filepath.EvalSymlinks(nome)
+		if err != nil {
+			t.Fatal("artefato do executor ausente")
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal("artefato do executor indisponível")
+		}
+		return ArtefatoCompose{Caminho: p, SHA256: shaQA(b)}
+	}
+	return AmbienteCompose{Socket: e.pin, PIDPeer: e.pid, Docker: fixar("/usr/bin/docker"), Plugin: fixar(ferramentasQA + "/docker-compose"),
+		LoaderAMD64: fixar("/lib64/ld-linux-x86-64.so.2"), LibcAMD64: fixar("/lib/x86_64-linux-gnu/libc.so.6")}
+}

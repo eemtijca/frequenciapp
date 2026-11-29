@@ -1,0 +1,254 @@
+// Liga a entrada one-shot de backup à autoridade e ao motor de manutenção.
+package rotina
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
+)
+
+type Modo string
+
+const (
+	Manual   Modo = "manual"
+	Agendado Modo = "agendado"
+)
+
+var ErrAutoridade = errors.New("autoridade da rotina não confirmada")
+
+// Adocao é fornecida pelo lançador protegido, não pelos argumentos do operador.
+// Uma adoção Dropbox não vazia exige a segunda cópia, sem fallback local.
+// ArquivoAmbiente não vazio exige cifrar o arquivo privado junto com o dump.
+type Adocao struct {
+	Alvo, RevisaoSHA256                              string
+	RaizTrava, RaizJournal, AncoraQualificacaoSHA256 string
+	Pausada                                          bool
+	Janela                                           agenda.Politica
+	Banco                                            copia.Banco
+	Schema, DiretorioCopia, DiretorioPostgres        string
+	BinarioGPG, ChaveiroGPG, DestinatarioGPG         string
+	ArquivoAmbiente                                  string `json:",omitempty"`
+	Dropbox                                          espelho.AdocaoDropbox
+}
+
+// ConferirAdocao é obrigatório, somente leitura e executado sob a trava comum.
+// O adaptador independente deve revalidar a revisão vigente, as identidades
+// físicas e o escopo, confirmar continuidade do journal e exclusão de todo
+// escritor legado (inclusive marcadores e operações anteriores). Se houver
+// ArquivoAmbiente, deve conferir também a origem adotada desse arquivo. Os
+// recursos e a autoridade não podem ser substituídos enquanto a operação detém a trava.
+type ConferirAdocao func(context.Context, Adocao) error
+
+type Resultado struct {
+	Decisao  agenda.Decisao
+	Conjunto copia.Conjunto
+	// Quando Dropbox for obrigatório, guardar o catálogo fora dos dois destinos.
+	CatalogoDropbox *CatalogoDropbox    `json:",omitempty"`
+	RetencaoLocal   *execucao.Evidencia `json:",omitempty"`
+}
+
+var errSemPartida = errors.New("política não permite iniciar o backup")
+
+// Executar avalia uma única partida e só devolve o conjunto depois de reler
+// seus artefatos e confirmar o desfecho no journal comum. Uma decisão de não
+// executar não grava intenção. Não retoma nem repete operações incertas.
+func Executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao) (Resultado, error) {
+	return executar(ctx, modo, a, conferir, nil, nil)
+}
+
+// ExecutarComDropbox exige a adoção protegida do mesmo adaptador e confirma
+// as duas cópias na mesma tentativa. Não habilita o transporte no lançador.
+func ExecutarComDropbox(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao, d *espelho.Dropbox) (Resultado, error) {
+	if d == nil {
+		return Resultado{}, ErrAutoridade
+	}
+	return executar(ctx, modo, a, conferir, d, nil)
+}
+
+func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao, d *espelho.Dropbox, consultar ConsultarRetencaoLocal) (Resultado, error) {
+	if conferir == nil || !hashValido(a.RevisaoSHA256) {
+		return Resultado{}, ErrAutoridade
+	}
+	if (d == nil && a.Dropbox != (espelho.AdocaoDropbox{})) || (d != nil && !d.ConfereAdocao(a.Dropbox)) {
+		return Resultado{}, ErrAutoridade
+	}
+	if ctx == nil || (modo != Manual && modo != Agendado) || !destinoDistinto(a) {
+		return Resultado{}, execucao.ErrConfiguracao
+	}
+	validar := func(ctx context.Context) error {
+		if err := conferir(ctx, a); err != nil {
+			return ErrAutoridade
+		}
+		return ctx.Err()
+	}
+	motor, err := abrirMotor(a, validar)
+	if err != nil {
+		return Resultado{}, err
+	}
+	var r Resultado
+	var conjunto copia.Conjunto
+	var catalogo *CatalogoDropbox
+	copiador := copia.Motor{DiretorioPostgres: a.DiretorioPostgres, BinarioGPG: a.BinarioGPG, ChaveiroGPG: a.ChaveiroGPG}
+	provaBackup, err := motor.ExecutarPreparado(ctx, a.Alvo, func(ctx context.Context) (execucao.OperacaoPreparada, error) {
+		agora := time.Now()
+		r.Decisao = decidir(a, modo, agora)
+		if r.Decisao != agenda.Executar {
+			return execucao.OperacaoPreparada{}, errSemPartida
+		}
+		if modo == Agendado {
+			jaTentou, err := tentouHoje(ctx, a.RaizJournal, agora)
+			if err != nil {
+				return execucao.OperacaoPreparada{}, err
+			}
+			if jaTentou {
+				r.Decisao = agenda.Encerrada
+				return execucao.OperacaoPreparada{}, errSemPartida
+			}
+			ultimo := time.Now()
+			r.Decisao = decidir(a, modo, ultimo)
+			if r.Decisao != agenda.Executar || dia(agora) != dia(ultimo) || ultimo.Before(agora) {
+				if r.Decisao == agenda.Executar {
+					r.Decisao = agenda.HistoricoInvalido
+				}
+				return execucao.OperacaoPreparada{}, errSemPartida
+			}
+		}
+		return execucao.OperacaoPreparada{
+			Pedido: execucao.Pedido{Acao: execucao.BackupBanco, PlanoSHA256: hashPlano(a, modo)},
+			Aplicar: func(ctx context.Context, t execucao.Tentativa) error {
+				if err := validar(ctx); err != nil {
+					return err
+				}
+				// A janela pode fechar enquanto o motor sincroniza a intenção.
+				// Depois da intenção, uma recusa não apaga a pendência.
+				inicio := time.Now()
+				if modo == Agendado && (dia(agora) != dia(inicio) || inicio.Before(agora) || decidir(a, modo, inicio) != agenda.Executar) {
+					return errSemPartida
+				}
+				var err error
+				if a.ArquivoAmbiente == "" {
+					conjunto, err = copiador.Gerar(ctx, a.Banco, a.Schema, a.DiretorioCopia, a.DestinatarioGPG)
+				} else {
+					conjunto, err = copiador.GerarComAmbiente(ctx, a.Banco, a.Schema, a.DiretorioCopia, a.DestinatarioGPG, a.ArquivoAmbiente)
+				}
+				if err != nil || d == nil {
+					return err
+				}
+				m, err := copiador.ConferirManifesto(a.Banco, a.Schema, a.DiretorioCopia, conjunto, a.DestinatarioGPG, a.Dropbox.Destino())
+				if err != nil {
+					return err
+				}
+				if err := validar(ctx); err != nil {
+					return err
+				}
+				catalogo = &CatalogoDropbox{Conjunto: conjunto, Manifesto: m}
+				return d.PublicarAutorizado(ctx, filepath.Join(a.DiretorioCopia, conjunto.Base), m, t.IntencaoSHA256, validar)
+			},
+			Observar: func(ctx context.Context, t execucao.Tentativa) (execucao.Evidencia, error) {
+				if d != nil {
+					if err := validar(ctx); err != nil {
+						return execucao.Evidencia{}, err
+					}
+					if err := d.Verificar(ctx, catalogo.Manifesto); err != nil {
+						return execucao.Evidencia{}, err
+					}
+				}
+				if err := copiador.Conferir(a.Banco, a.Schema, a.DiretorioCopia, conjunto, a.DestinatarioGPG); err != nil {
+					return execucao.Evidencia{}, err
+				}
+				prova := conjunto.ReciboSHA256
+				if d != nil {
+					if err := validar(ctx); err != nil {
+						return execucao.Evidencia{}, err
+					}
+					prova = catalogo.SHA256(a)
+				}
+				return evidencia(t, prova), nil
+			},
+		}, nil
+	})
+	if errors.Is(err, errSemPartida) {
+		return r, nil
+	}
+	if err != nil {
+		return Resultado{}, err
+	}
+	r.Conjunto = conjunto
+	r.CatalogoDropbox = catalogo
+	if consultar != nil {
+		e, err := reterAposBackup(ctx, motor, a, validar, consultar, BackupConfirmado{Conjunto: conjunto, Evidencia: provaBackup})
+		if err != nil {
+			return r, errors.Join(ErrRetencaoLocal, err)
+		}
+		if e != (execucao.Evidencia{}) {
+			r.RetencaoLocal = &e
+		}
+	}
+	return r, nil
+}
+
+func abrirMotor(a Adocao, validar func(context.Context) error) (*execucao.Motor, error) {
+	return execucao.Abrir(execucao.Configuracao{
+		Alvo: a.Alvo, RaizTrava: a.RaizTrava, RaizJournal: a.RaizJournal, AncoraQualificacaoSHA256: a.AncoraQualificacaoSHA256,
+		ConferirLegado: func(ctx context.Context) (string, error) { return a.Alvo, validar(ctx) },
+	})
+}
+
+func evidencia(t execucao.Tentativa, prova string) execucao.Evidencia {
+	return execucao.Evidencia{IntencaoSHA256: t.IntencaoSHA256, Desfecho: execucao.Aplicado, ProvaSHA256: prova}
+}
+
+func decidir(a Adocao, modo Modo, agora time.Time) agenda.Decisao {
+	d := agenda.Decidir(a.Janela, agora, agenda.Historico{Completo: true, Pausada: a.Pausada})
+	if modo == Manual && d == agenda.ForaDaJanela {
+		return agenda.Executar
+	}
+	return d
+}
+
+func hashValido(s string) bool { return len(s) == 64 && strings.Trim(s, "abcdef0123456789") == "" }
+
+func destinoDistinto(a Adocao) bool {
+	return diretorioDistinto(a.DiretorioCopia, a.RaizTrava, a.RaizJournal, a.ChaveiroGPG, a.Banco.Socket)
+}
+
+func diretorioDistinto(destino string, protegidos ...string) bool {
+	if destino == "/" || !filepath.IsAbs(destino) || filepath.Clean(destino) != destino {
+		return false
+	}
+	for _, raiz := range protegidos {
+		if !caminhosDisjuntos(destino, raiz) {
+			return false
+		}
+	}
+	return true
+}
+
+func caminhosDisjuntos(a, b string) bool {
+	return !strings.HasPrefix(a+"/", b+"/") && !strings.HasPrefix(b+"/", a+"/")
+}
+
+func hashPlano(a Adocao, modo Modo) string {
+	a.Banco.Senha = ""
+	return hashJSON(struct {
+		Acao   execucao.Acao
+		Modo   Modo
+		Adocao Adocao
+	}{execucao.BackupBanco, modo, a})
+}
+
+func hashJSON(v any) string {
+	b, _ := json.Marshal(v)
+	soma := sha256.Sum256(b)
+	return hex.EncodeToString(soma[:])
+}

@@ -1,0 +1,136 @@
+// Exercita as recusas da entrada pública antes de qualquer efeito de backup.
+package rotina_test
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
+)
+
+func hash(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
+
+func instalacao(t *testing.T, raiz string) rotina.Adocao {
+	t.Helper()
+	if err := os.Chmod(raiz, 0700); err != nil {
+		t.Fatal(err)
+	}
+	p := func(n string) string {
+		d := filepath.Join(raiz, n)
+		if err := os.Mkdir(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	a := rotina.Adocao{
+		Alvo: hash("alvo sintético"), RevisaoSHA256: hash("adoção sintética"),
+		RaizTrava: p("trava"), RaizJournal: p("journal"), DiretorioCopia: p("backup"),
+		Janela: agenda.Politica{InicioMinuto: 0, FimMinuto: 1440, Tentativas: 1, Intervalo: time.Minute},
+		Banco:  copia.Banco{Socket: p("socket"), Porta: 55431, Cluster: "17", Usuario: "ensaio", Nome: "qa"},
+		Schema: "public", DiretorioPostgres: "/usr/lib/postgresql/17/bin", BinarioGPG: "/usr/bin/gpg",
+		ChaveiroGPG: p("publico"), DestinatarioGPG: "1234567890ABCDEF01234567890ABCDEF0123456",
+	}
+	if err := os.WriteFile(caminhoTrava(a), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func caminhoTrava(a rotina.Adocao) string {
+	return filepath.Join(a.RaizTrava, "operacoes-"+a.Alvo+".lock")
+}
+
+func TestRevogacaoDepoisDaIntencaoBloqueiaTambemAAgenda(t *testing.T) {
+	a := instalacao(t, t.TempDir())
+	chamadas := 0
+	if _, err := rotina.Executar(t.Context(), rotina.Manual, a, func(context.Context, rotina.Adocao) error {
+		chamadas++
+		if chamadas == 2 {
+			return errors.New("revisão revogada após a intenção")
+		}
+		return nil
+	}); !errors.Is(err, execucao.ErrIncerta) || chamadas != 2 {
+		t.Fatalf("Mudança antes do efeito não bloqueada: %v (%d leituras)", err, chamadas)
+	}
+	r, err := execucao.InspecionarRetrato(a.RaizJournal, a.Alvo, "")
+	if err != nil || r.Pendente == "" || r.Encerradas != 0 {
+		t.Fatalf("A intenção deveria permanecer sem desfecho: %v, %v", r, err)
+	}
+	confirmar := func(context.Context, rotina.Adocao) error { return nil }
+	for _, modo := range []rotina.Modo{rotina.Agendado, rotina.Manual} {
+		if _, err := rotina.Executar(t.Context(), modo, a, confirmar); !errors.Is(err, execucao.ErrPendente) {
+			t.Fatalf("Pendência não bloqueou o modo %s: %v", modo, err)
+		}
+	}
+	vazio(t, a.DiretorioCopia)
+}
+
+func vazio(t *testing.T, caminhos ...string) {
+	t.Helper()
+	for _, d := range caminhos {
+		if entradas, err := os.ReadDir(d); err != nil || len(entradas) != 0 {
+			t.Fatalf("Efeito inesperado em %s: %v", filepath.Base(d), err)
+		}
+	}
+}
+
+func TestAgendaConfereAutoridadeSobOMesmoFlockAntesDaJanela(t *testing.T) {
+	a := instalacao(t, t.TempDir())
+	fuso, err := time.LoadLocation("America/Fortaleza")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agora := time.Now().In(fuso)
+	a.Janela.InicioMinuto = (agora.Hour()*60 + agora.Minute() + 720) % 1440
+	a.Janela.FimMinuto = a.Janela.InicioMinuto + 1
+	f, err := os.Open(caminhoTrava(a))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	chamadas := 0
+	confirmar := func(_ context.Context, obtida rotina.Adocao) error {
+		chamadas++
+		if obtida != a || !errors.Is(syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB), syscall.EWOULDBLOCK) {
+			t.Fatal("Autoridade não conferida sob a trava física adotada.")
+		}
+		return nil
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rotina.Executar(t.Context(), rotina.Agendado, a, confirmar); !errors.Is(err, execucao.ErrOcupado) || chamadas != 0 {
+		t.Fatalf("Trava ocupada: autoridade chamada %d vez(es), erro %v", chamadas, err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	r, err := rotina.Executar(t.Context(), rotina.Agendado, a, confirmar)
+	if err != nil || r.Decisao != agenda.ForaDaJanela || chamadas != 1 {
+		t.Fatalf("Agenda fora da janela: %v, autoridade chamada %d vez(es), erro %v", r.Decisao, chamadas, err)
+	}
+	vazio(t, a.RaizJournal, a.DiretorioCopia)
+}
+
+func TestRecusaSemAutoridadeOuComAdocaoRevogada(t *testing.T) {
+	a := instalacao(t, t.TempDir())
+	if _, err := rotina.Executar(t.Context(), rotina.Manual, a, nil); !errors.Is(err, rotina.ErrAutoridade) {
+		t.Fatalf("Ausência de autoridade não recusada: %v", err)
+	}
+	if _, err := rotina.Executar(t.Context(), rotina.Manual, a, func(context.Context, rotina.Adocao) error {
+		return errors.New("revogada")
+	}); !errors.Is(err, execucao.ErrLegado) {
+		t.Fatalf("Autoridade revogada não recusada: %v", err)
+	}
+	vazio(t, a.RaizJournal, a.DiretorioCopia)
+}

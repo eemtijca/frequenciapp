@@ -1,0 +1,131 @@
+// Inspeciona o journal de um retrato exportado; nunca autoriza uma operação.
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path"
+	"regexp"
+	"sort"
+	"syscall"
+)
+
+const maxOperacoes = 10000
+
+var padraoOperacao = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
+
+type pendencia struct {
+	Operacao string `json:"operacao,omitempty"`
+	Motivo   string `json:"motivo"`
+}
+type diagnosticoEstado struct {
+	Versao          int         `json:"versao"`
+	Resultado       string      `json:"resultado"`
+	AutorizaMutacao bool        `json:"autoriza_mutacao"`
+	Encerradas      int         `json:"encerradas_no_recorte"`
+	Pendencias      []pendencia `json:"pendencias"`
+}
+
+func status(diretorio, alvo string) (diagnosticoEstado, int) {
+	r := diagnosticoEstado{Versao: 1, Resultado: "entrada_invalida", Pendencias: []pendencia{}}
+	fs, e := os.OpenRoot(diretorio)
+	if e != nil {
+		return r, invalido
+	}
+	defer fs.Close()
+	p, _, e := registro(fs, "perfil.json")
+	if e != nil || p["alvo"] != alvo || (p["versao"] != json.Number("1") && p["versao"] != json.Number("2")) {
+		return r, invalido
+	}
+	for _, k := range []string{"estado-legado/atualizacao-em-andamento.json", "estado-legado/atualizacao-manual-pendente.json", "dados/estado/atualizacao-em-andamento.json", "dados/estado/atualizacao-manual-pendente.json"} {
+		if existe(fs, k) {
+			r.Pendencias = append(r.Pendencias, pendencia{Motivo: "marcador_presente_ou_ilegivel"})
+		}
+	}
+	if existe(fs, "estado-legado/falha.json") {
+		falha, _, erro := registro(fs, "estado-legado/falha.json")
+		ref, _ := falha["ref"].(string)
+		commit, _ := falha["commit"].(string)
+		if erro != nil || falha["migracoesPossivelmenteAplicadas"] != false || ref == "" || commit == "" {
+			r.Pendencias = append(r.Pendencias, pendencia{Motivo: "falha_legada_indeterminada"})
+		}
+	}
+	const dir = "dados/journal"
+	f, e := fs.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	if e != nil {
+		return r, invalido
+	}
+	defer f.Close()
+	entradas, e := f.ReadDir(maxOperacoes + 1)
+	if (e != nil && !errors.Is(e, io.EOF)) || len(entradas) > maxOperacoes {
+		return r, invalido
+	}
+	sort.Slice(entradas, func(i, j int) bool { return entradas[i].Name() < entradas[j].Name() })
+	for _, entrada := range entradas {
+		n := entrada.Name()
+		if !padraoOperacao.MatchString(n) || !entrada.IsDir() {
+			r.Pendencias = append(r.Pendencias, pendencia{Motivo: "entrada_desconhecida"})
+			continue
+		}
+		if motivo := inspecionarOperacao(fs, path.Join(dir, n), n, alvo); motivo != "" {
+			r.Pendencias = append(r.Pendencias, pendencia{Operacao: n, Motivo: motivo})
+		} else {
+			r.Encerradas++
+		}
+	}
+	if len(r.Pendencias) > 0 {
+		r.Resultado = "incerto"
+		return r, divergente
+	}
+	r.Resultado = "sem_pendencia_no_recorte"
+	return r, 0
+}
+
+func registro(fs *os.Root, nome string) (map[string]any, []byte, error) {
+	b, e := ler(fs.OpenFile, nome, limiteRegistro)
+	if e != nil {
+		return nil, nil, e
+	}
+	m, e := decodificar(b)
+	return m, b, e
+}
+func existe(fs *os.Root, nome string) bool {
+	_, err := fs.Lstat(nome)
+	return !os.IsNotExist(err)
+}
+
+func inspecionarOperacao(fs *os.Root, pasta, n, alvo string) string {
+	i, b, e := registro(fs, path.Join(pasta, "intencao.json"))
+	if e != nil || i["versao"] != json.Number("1") || i["alvo"] != alvo || i["operacao"] != n {
+		return "intencao_invalida"
+	}
+	if existe(fs, path.Join(pasta, "incerta.json")) {
+		return "incerteza_registrada"
+	}
+	if existe(fs, path.Join(pasta, "abortada.json")) || existe(fs, path.Join(pasta, "recusa-migracoes-auto.json")) {
+		return "encerramento_especial_nao_verificado"
+	}
+	c, _, e := registro(fs, path.Join(pasta, "concluida.json"))
+	if os.IsNotExist(e) {
+		return "conclusao_ausente"
+	}
+	if e != nil || c["versao"] != json.Number("1") || c["status"] != json.Number("0") || c["alvo"] != alvo || c["operacao"] != n || c["intencaoSha256"] != shaHex(b) {
+		return "conclusao_divergente"
+	}
+	if _, temAprovacao := c["migracoesAutoSha256"]; temAprovacao || i["migracoesAuto"] == true || existe(fs, path.Join(pasta, "migracoes-auto.json")) {
+		return "aprovacao_de_migracao_nao_verificada"
+	}
+	switch i["acao"] {
+	case "backup-banco", "registrar-atualizacao", "retencao", "restaurar", "agenda", "renovar-certificado", "backup-planilhas":
+		return ""
+	case "atualizar":
+		if conferirPin(fs, n, alvo) != nil {
+			return "pin_nao_verificado"
+		}
+		return ""
+	default:
+		return "acao_nao_verificada"
+	}
+}
