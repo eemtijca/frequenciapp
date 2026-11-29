@@ -1,0 +1,18 @@
+# Liga somente o aplicativo à rede geográfica; não faz parte do Compose padrão.
+services:
+  app:
+    environment:
+      OSRM_URL: https://${GEO_HOST:?informe o nome constante no certificado}:8443/osrm
+      NOMINATIM_URL: https://${GEO_HOST:?informe o nome constante no certificado}:8443/nominatim
+      NODE_EXTRA_CA_CERTS: /run/geografia/ca.pem
+    volumes:
+      - type: bind
+        source: ${GEO_CA:?informe o arquivo de CA confiável}
+        target: /run/geografia/ca.pem
+        read_only: true
+        bind: { create_host_path: false }
+    networks: [geografia]
+networks:
+  geografia:
+    name: ${GEO_REDE:?informe a rede dedicada já criada}
+    external: true

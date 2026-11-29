@@ -1,0 +1,98 @@
+# Serviços geográficos opcionais, sem portas publicadas no host.
+x-imagens: &imagens
+  GEO_IMAGEM_OSRM: &imagem-osrm ghcr.io/project-osrm/osrm-backend:v6.0.0@sha256:729461bcc9ae9e6aafa92c0f93db9b060a32e85d5e72092c01ae4a4a9f1eb564
+  GEO_IMAGEM_NOMINATIM: &imagem-nominatim mediagis/nominatim:5.3.3@sha256:168c30e20fbba0c2e8199fca7a8aa2640e8cc1a62f8b05b1958897796fdb38f1
+
+services:
+  osrm:
+    image: *imagem-osrm
+    environment: *imagens
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        sh /receita/conferir-manifesto.sh /geracao/manifesto.txt /dados/geografia-geracao "$$GEO_IMAGEM_OSRM" "$$GEO_IMAGEM_NOMINATIM"
+        exec osrm-routed --algorithm mld --threads 2 /dados/mapa.osrm
+    user: "65532:65532"
+    read_only: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: { driver: "none" }
+    volumes:
+      - type: bind
+        source: ${GEO_DADOS:?informe a geração preparada}/osrm
+        target: /dados
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${GEO_DADOS:?informe a geração preparada}/manifesto.txt
+        target: /geracao/manifesto.txt
+        read_only: true
+        bind: { create_host_path: false }
+      - ./conferir-manifesto.sh:/receita/conferir-manifesto.sh:ro
+    networks: [motores]
+
+  nominatim:
+    image: *imagem-nominatim
+    environment: *imagens
+    entrypoint: [/bin/bash, /receita/nominatim.sh, servir]
+    command: []
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 45s
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp, /run/postgresql]
+    logging: { driver: "none" }
+    volumes:
+      - type: bind
+        source: ${GEO_DADOS:?informe a geração preparada}/nominatim
+        target: /var/lib/postgresql/16/main
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${GEO_DADOS:?informe a geração preparada}/manifesto.txt
+        target: /geracao/manifesto.txt
+        read_only: true
+        bind: { create_host_path: false }
+      - ./nominatim.sh:/receita/nominatim.sh:ro
+      - ./conferir-manifesto.sh:/receita/conferir-manifesto.sh:ro
+    networks: [motores]
+
+  proxy:
+    image: caddy:2.11-alpine@sha256:78bd35025c7ba85961dd149ae670315129954e77abe2383ac47c89106b35ade9
+    entrypoint: [caddy, run, --config, /etc/caddy/Caddyfile, --adapter, caddyfile]
+    command: []
+    user: "65532:65532"
+    read_only: true
+    tmpfs: [/config, /data]
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: { driver: "none" }
+    environment:
+      GEO_HOST: ${GEO_HOST:?informe o nome constante no certificado}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - type: bind
+        source: ${GEO_CERTIFICADO:?informe o certificado com cadeia}
+        target: /tls/certificado.pem
+        read_only: true
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${GEO_CHAVE:?informe o arquivo de chave privada}
+        target: /tls/chave.pem
+        read_only: true
+        bind: { create_host_path: false }
+    networks:
+      motores:
+      geografia:
+        aliases: ["${GEO_HOST:?informe o nome constante no certificado}"]
+
+networks:
+  motores:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  geografia:
+    name: ${GEO_REDE:?informe a rede dedicada já criada}
+    external: true

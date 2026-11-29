@@ -40,6 +40,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -143,3 +145,34 @@ jobs:
         if: always()
         run: |
           docker ps -aq --filter "name=frequenciapp-" | xargs -r docker rm -f
+
+  geografia:
+    name: Ensaio geográfico com motores reais e API autenticada
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.13.1
+
+      - name: Ensaiar os motores e a API autenticada em rede privada
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          umask 077
+          home_ci=$(mktemp -d "$RUNNER_TEMP/geografia-home.XXXXXXXX")
+          trap 'rm -rf -- "$home_ci"' EXIT
+          trabalho=$(mktemp -d "$RUNNER_TEMP/geografia.XXXXXXXX")
+          env -i PATH="$PATH" HOME="$home_ci" DOCKER_HOST=unix:///var/run/docker.sock \
+            node --test tests/servidor/geografia-compose.test.mjs
+          env -i PATH="$PATH" HOME="$home_ci" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
+            RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" RUNNER_TEMP="$RUNNER_TEMP" \
+            GEO_QA_SOCKET=/var/run/docker.sock GEO_QA_DADOS_DAEMON=/var/lib/docker \
+            GEO_QA_TRABALHO="$trabalho" \
+            bash tests/servidor/geografia-integracao.sh --github-hosted
+          rmdir -- "$trabalho"

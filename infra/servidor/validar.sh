@@ -43,7 +43,11 @@ docker run --rm \
   -v "$REPO:/mnt" \
   -w /mnt \
   koalaman/shellcheck:stable@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d \
-  -x -P scripts/servidor -P scripts/servidor/controlador scripts/servidor/*.sh scripts/servidor/controlador/*.sh
+  -x -P scripts/servidor -P scripts/servidor/controlador scripts/servidor/*.sh scripts/servidor/controlador/*.sh \
+  scripts/servidor/geografia/*.sh infra/servidor/geografia/*.sh tests/servidor/geografia-integracao.sh \
+  tests/servidor/geografia/*.sh
+
+node --test "$REPO/tests/servidor/geografia-compose.test.mjs"
 
 docker run --rm \
   -v "$REPO:/mnt" \

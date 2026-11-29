@@ -10,6 +10,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Adicionado
 
+- Pacote Compose opcional para OSRM e Nominatim privados, com importação de extrato local e configuração explícita no FrequenciApp.
+
 - A fila de processamento ganha Redis com BullMQ, um worker dedicado, a tabela `trabalhos` e o overlay `compose.fila.yml`. A fila FIFO de planilhas mantém a tabela, a ordem, a reserva e a conferência; o PostgreSQL continua sendo a fonte da verdade. A Vercel e os previews permanecem no caminho PostgreSQL mais cron.
 
 ### Alterado
@@ -146,6 +148,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 - A Chamada mostra somente o nome da justificativa, sem sigla ou repetição. Após salvar, a linha exibe o nome; ao desbloquear, o seletor e a observação voltam a ficar disponíveis.
 
 ### Corrigido
+
+- A Chamada em telas estreitas preserva o espaço para a primeira linha de alunos sem reduzir o alvo de toque de Iniciar.
 
 - A fila de processamento corrige a topologia do worker, a recuperação de reservas vencidas, a indisponibilidade do Redis, o rollback por flags, o contrato de Processar agora, o identificador de reserva no BullMQ, as agendas de indicadores e expurgo, o timeout, as mensagens públicas de erro, a validação de mês e o isolamento do prefixo Redis nos testes.
 - A segunda revisão da fila consolida a deduplicação durável por tipo e janela, a ocorrência lida do `job.id`, o canário por tipo, o bloqueio global do preparo mensal, o preparo direto pela mesma linha durável, o fencing com `SELECT FOR UPDATE`, os resultados `aplicado`, `indeterminado` e `nao_aplicado` com evidência, o rollback com o worker parado antes do modo direto e o ambiente de teste exclusivo por rodada.

@@ -390,6 +390,10 @@ scripts/servidor/compose.sh --profile alertas up -d alertmanager
 
 O Prometheus já envia alertas para `alertmanager:9093`. Sem o perfil, os alertas aparecem apenas no painel. O detalhamento dos receptores, do teste com `amtool` e do desligamento está em [observabilidade.md](observabilidade.md#alertas).
 
+## Serviços geográficos opcionais
+
+O [guia de geografia auto-hospedada](geografia-auto-hospedada.md) descreve a pilha privada de OSRM e Nominatim. A instalação padrão não carrega essa pilha.
+
 ## Fila de processamento
 
 A fila é opt-in. No `ops.env`, definir `FILA_HABILITADA=true`; no `app.env`, definir `REDIS_PASSWORD` com um valor longo. O `compose.fila.yml` entra automaticamente na lista efetiva quando a flag está ligada. Com `COMPOSE_ARQUIVOS` explícita, incluir o overlay na lista.

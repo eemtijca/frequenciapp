@@ -62,6 +62,11 @@ for (const [nome, largura, altura] of [
     const aluno = lista.getByRole("button", { name: /^E2E Aluno Um\b/ });
     const salvar = chamada.getByRole("button", { name: "Salvar", exact: true });
     await expect(salvar).toBeEnabled();
+    const iniciar = chamada
+      .getByRole("region", { name: "Situação da chamada", exact: true })
+      .getByRole("button", { name: "Iniciar", exact: true });
+    await expect(iniciar).toBeEnabled();
+    expect((await iniciar.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(48);
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     await chamada.evaluate((elemento) => elemento.closest('section[role="group"]')?.scrollTo(0, 0));
     const barra = chamada.locator('footer[aria-label="Barra de salvamento"]');

@@ -5,7 +5,8 @@
     "deploymentEnabled": {
       "main": false,
       "fix/instalador-preserva-rotinas": false,
-      "chore/atualizacoes-consolidadas": false
+      "chore/atualizacoes-consolidadas": false,
+      "feat/geografia-auto-hospedada": false
     }
   },
   "buildCommand": "pnpm run vercel-build",

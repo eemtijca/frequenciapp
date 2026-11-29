@@ -3,7 +3,7 @@
 import { abrirConfiguracoesDaGestao } from "../../helpers/categorias-configuracoes";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { diaDaSemanaIso, diaSeguinte, rotuloData, rotuloDataCurta } from "@/domain/frequencia";
-import { diaDeChamada } from "../helpers/dia";
+import { diaDeChamada, hojeEDomingo } from "../helpers/dia";
 import { comBanco } from "../helpers/banco";
 import { definirOrigem, lerOrigem, type ConfiguracaoOrigem } from "../helpers/configuracoes";
 import {
@@ -457,13 +457,28 @@ for (const falha of ["QuotaExceededError", "SecurityError"]) {
 test("Chamada: carregamento e falha de leitura mostram estado neutro até a recuperação", async ({
   page,
 }) => {
+  await page.goto("/");
+  await aguardarHidratacao(page);
+  const domingo = hojeEDomingo();
+  const secao = page.getByRole("region", { name: "Fazer chamada", exact: true });
+  const conteudo = page.locator('main#conteudo[data-visao="chamada"]');
+  const pager = conteudo.locator('[data-pager="principal"]');
+  const turmas = secao.getByRole("button", { name: "Turmas", exact: true });
+  if (domingo) {
+    await trocarVisao(page, "Chamada", "chamada", { manterResumo: true });
+    await expect(
+      secao.getByRole("region", { name: "Resumo da semana", exact: true }),
+    ).toBeVisible();
+  }
+
   let liberarLeitura: (() => void) | undefined;
   const leituraPendente = new Promise<void>((resolver) => {
     liberarLeitura = resolver;
   });
   let falhar = true;
   let consultas = 0;
-  await page.route("**/api/frequencias?dia=**", async (rota) => {
+  const caminho = `**/api/frequencias?dia=${diaDeChamada()}`;
+  await page.route(caminho, async (rota) => {
     consultas += 1;
     await leituraPendente;
     await rota.fulfill(
@@ -473,29 +488,43 @@ test("Chamada: carregamento e falha de leitura mostram estado neutro até a recu
     );
   });
   try {
-    const secao = await abrirChamada(page);
-    const serie = secao
-      .getByRole("group", { name: "Turma atual", exact: true })
-      .getByRole("button", { name: "Turmas", exact: true });
-    const conteudo = page.locator('main#conteudo[data-visao="chamada"]');
-    const pager = conteudo.locator('[data-pager="principal"]');
+    if (domingo) {
+      // A visão já abriu no resumo. Ir ao sábado carrega a lista, não a tela inteira.
+      await secao.getByRole("button", { name: /^Dia anterior/ }).click();
+    } else {
+      await trocarVisao(page, "Chamada", "chamada");
+    }
     await expect.poll(() => consultas).toBeGreaterThan(0);
-    await expect(pager).toHaveAttribute("aria-busy", "true");
-    await expect(pager).toHaveAttribute("inert", "");
-    await conferirEsqueletoDaVisao(conteudo);
-    await expect(serie).toHaveCount(0);
+    if (domingo) {
+      await expect(pager).not.toHaveAttribute("inert");
+      const espera = secao.getByRole("status").filter({ hasText: "Carregando chamada..." });
+      await expect(espera).toBeVisible();
+      await expect(espera.getByText("Carregando chamada...", { exact: true })).toHaveCSS(
+        "clip-path",
+        "inset(50%)",
+      );
+      await expect(secao.getByRole("list", { name: "Alunos da chamada" })).toHaveCount(0);
+      await expect(secao.getByRole("button", { name: "Salvar", exact: true })).toBeDisabled();
+    } else {
+      await expect(pager).toHaveAttribute("aria-busy", "true");
+      await expect(pager).toHaveAttribute("inert", "");
+      await conferirEsqueletoDaVisao(conteudo);
+      await expect(turmas).toHaveCount(0);
+    }
     const botaoNaEspera = pager.locator(
       '[role="group"][aria-label="Turma atual"] button[aria-label="Turmas"]',
     );
     await expect(botaoNaEspera).toHaveAttribute("data-situacao", "carregando");
     await expect(botaoNaEspera.locator("[data-progresso]")).toHaveCount(0);
     liberarLeitura?.();
-    await expect(serie).toHaveAttribute("data-situacao", "indisponivel");
-    await expect(serie.locator("[data-progresso]")).toHaveCount(0);
+    await expect(turmas).toHaveAttribute("data-situacao", "indisponivel");
+    await expect(turmas.locator("[data-progresso]")).toHaveCount(0);
+    const consultasAntesDaTentativa = consultas;
     falhar = false;
     await secao.getByRole("button", { name: "Tentar novamente", exact: true }).click();
-    await expect(serie).toHaveAttribute("data-situacao", "pendente");
-    await expect(serie.getByText("0%", { exact: true })).toBeVisible();
+    await expect(turmas).toHaveAttribute("data-situacao", "pendente");
+    await expect(turmas.getByText("0%", { exact: true })).toBeVisible();
+    expect(consultas).toBeGreaterThan(consultasAntesDaTentativa);
   } finally {
     liberarLeitura?.();
   }
