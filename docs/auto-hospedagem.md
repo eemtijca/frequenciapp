@@ -19,6 +19,7 @@ A aplicação exige apenas:
 | Proxy     | HTTPS à frente, com `X-Forwarded-For`, `X-Forwarded-Proto` e `X-Forwarded-Host` |
 | Migrações | `node ./docker/app/migrar.mjs` ou `prisma migrate deploy`                       |
 | Agenda    | Endpoints autenticados com `CRON_SECRET`                                        |
+| Fila      | Opcional: Redis compatível, worker e `FILA_DRIVER=redis`                        |
 | Backup    | `pg_dump` formato custom e `pg_restore`                                         |
 
 Caddy, Nginx, cron, rclone, GPG e age são escolhas de referência. Outra infraestrutura pode usar o mesmo contrato sem os arquivos de `infra/servidor`.
@@ -389,6 +390,18 @@ scripts/servidor/compose.sh --profile alertas up -d alertmanager
 
 O Prometheus já envia alertas para `alertmanager:9093`. Sem o perfil, os alertas aparecem apenas no painel. O detalhamento dos receptores, do teste com `amtool` e do desligamento está em [observabilidade.md](observabilidade.md#alertas).
 
+## Fila de processamento
+
+A fila é opt-in. No `ops.env`, definir `FILA_HABILITADA=true`; no `app.env`, definir `REDIS_PASSWORD` com um valor longo. O `compose.fila.yml` entra automaticamente na lista efetiva quando a flag está ligada. Com `COMPOSE_ARQUIVOS` explícita, incluir o overlay na lista.
+
+O overlay sobe `redis` e `worker`, sem portas publicadas. O Redis fica apenas na rede interna; o worker entra também na rede pública porque precisa alcançar o OAuth e a Sheets API. O worker usa a mesma imagem da aplicação, executa `node dist/worker.mjs` e encerra em até 60 segundos. O Redis usa AOF, `maxmemory-policy noeviction` e senha.
+
+A fila não substitui o backup do banco. O PostgreSQL continua sendo a fonte da verdade. Se o volume do Redis for perdido, recriar o volume e reiniciar o worker; o pump e o reconciliador reconstroem a fila. O guia completo está em [fila-processamento.md](fila-processamento.md).
+
+Para desligar a fila, definir `FILA_HABILITADA=false` no `ops.env` e subir sem o overlay. Como rollback parcial, manter o overlay e usar `FILA_PLANILHA_TRANSPORTE=direto` com `FILA_TRABALHOS_HABILITADA=false`; o worker fica ocioso e a agenda volta a processar. As duas formas precisam passar por `scripts/servidor/compose.sh config` antes da subida.
+
+No perfil controlador, a inclusão de `redis` e `worker` altera a topologia e exige readoção revisada. A agenda de cinco minutos continua como fallback da fila de planilhas e dos indicadores.
+
 ## Agenda
 
 A agenda do servidor substitui os workflows de cinco minutos do GitHub Actions:
@@ -560,6 +573,8 @@ Quando o healthcheck usa HTTPS com CA interna, defina `ATUALIZAR_SAUDE_CA` e `RE
 No perfil simples, a atualização manual com o migrador na partida confere a revisão servida, a identidade física das conexões do aplicativo e o histórico da base, mesmo sem diferenças em `prisma/migrations`. Histórico incompleto, ilegível ou divergente impede a troca; a ausência de diferenças no Git não comprova que o banco esteja atualizado. `--permitir-migracoes` autoriza novos SQLs que preservem as migrações da base, mas não dispensa a conferência da imagem nem ativa a política agendada. A partida aplica apenas o serviço do aplicativo, sem recriar dependências.
 
 A imagem alvo precisa incluir esse protocolo, mesmo que a instalação atual seja mais antiga. Na partida, o próprio migrador confere o histórico, a conexão e os SQLs autorizados antes de gravar. O reinício automático só volta depois da revogação da autorização de escrita. O mesmo contêiner pode reiniciar com o lote completo, sem reaplicar SQL; se o banco voltar à base após uma restauração, o contêiner não pode reaplicar o lote sem nova autorização. Com o migrador ativo, o modo manual protegido recusa `--forcar` para a mesma revisão antes de gerar backup ou trocar o contêiner.
+
+A montagem de partida permanece no contêiner após a revogação. A atualização manual concluída registra no estado privado a operação, a imagem, o contêiner e a origem da montagem. Para conferir a identidade operacional, o verificador aceita apenas a montagem em leitura com origem e revisão comprovadas e diretório de entrada vazio. A guarda não substitui a identidade do banco nem aceita outra montagem extra. Durante outra troca manual, a conferência da base exige a trava herdada, o descritor privado da execução e os IDs do contêiner e da imagem já conferidos. A revisão é conferida na imagem, não em rótulos que o Compose pode sobrepor no contêiner. Um marcador pendente sozinho não permite a conferência; as mutações independentes continuam bloqueadas. `--registrar` só descarta uma prova anterior se observar outro contêiner em execução, com a imagem da revisão do checkout e sem a montagem de partida. Uma instalação que partiu antes desse registro não é reconhecida automaticamente.
 
 Depois de reconciliar uma tentativa anterior, o aplicativo recuperado pode continuar com `MIGRAR_NA_PARTIDA=false` enquanto a configuração Compose mantém o migrador habilitado para o alvo. Na atualização manual do perfil simples, a opção `--base-sem-migrador`, em conjunto com `--permitir-migracoes`, declara essa condição e exige que ela seja confirmada na imagem em execução da revisão registrada, antes da troca. A opção não comprova nem executa a reconciliação anterior. A identidade do banco, as conexões da aplicação e o histórico precisam conferir. A exceção não libera um marcador pendente, não vale no agendamento e não altera a configuração ou a autorização da nova partida.
 
