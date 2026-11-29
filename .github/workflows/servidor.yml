@@ -165,10 +165,12 @@ jobs:
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
           umask 077
+          home_ci=$(mktemp -d "$RUNNER_TEMP/geografia-home.XXXXXXXX")
+          trap 'rm -rf -- "$home_ci"' EXIT
           trabalho=$(mktemp -d "$RUNNER_TEMP/geografia.XXXXXXXX")
-          env -i PATH="$PATH" HOME="$trabalho" DOCKER_HOST=unix:///var/run/docker.sock \
+          env -i PATH="$PATH" HOME="$home_ci" DOCKER_HOST=unix:///var/run/docker.sock \
             node --test tests/servidor/geografia-compose.test.mjs
-          env -i PATH="$PATH" HOME="$trabalho" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
+          env -i PATH="$PATH" HOME="$home_ci" GITHUB_ACTIONS="$GITHUB_ACTIONS" \
             RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" RUNNER_TEMP="$RUNNER_TEMP" \
             GEO_QA_SOCKET=/var/run/docker.sock GEO_QA_DADOS_DAEMON=/var/lib/docker \
             GEO_QA_TRABALHO="$trabalho" \
