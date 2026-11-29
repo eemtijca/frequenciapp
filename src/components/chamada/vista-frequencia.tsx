@@ -53,6 +53,7 @@ import { useAnimacoesDaInterface } from "@/theme/animacoes-da-interface";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { estadoDeErro } from "@/lib/estado-http";
 import { chaveRascunho } from "@/lib/rascunho-chamada";
+import { estilosMarca } from "@/components/chamada/estilos-marca";
 import { useReferenciaDaSessao } from "@/components/entrada/transicao-sessao";
 import { ouvirBeneficiosMudaram } from "@/lib/eventos-beneficios";
 import type {
@@ -170,37 +171,6 @@ const VISUALMENTE_OCULTO = {
   whiteSpace: "nowrap",
   border: 0,
 } as const;
-
-function estilosMarca(theme: Theme, estado: "P" | "F" | "FJ" | "D") {
-  const palette = theme.vars.palette;
-  const base = {
-    display: "flex",
-    minHeight: 32,
-    minWidth: 56,
-    flexShrink: 0,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 0.5,
-    borderRadius: 2,
-    paddingX: 1,
-    fontSize: "0.875rem",
-    fontWeight: 600,
-    pointerEvents: "none" as const,
-  };
-
-  if (estado === "F" || estado === "FJ") {
-    const cor = estado === "F" ? palette.falta : palette.justificada;
-    return {
-      ...base,
-      backgroundColor: cor.main,
-      color: cor.contrastText,
-    };
-  }
-  if (estado === "D") {
-    return { ...base, backgroundColor: palette.action.hover, color: palette.text.secondary };
-  }
-  return { ...base, color: palette.text.secondary };
-}
 
 function BarraSalvamento({ children, ref }: { children: ReactNode; ref: Ref<HTMLElement> }) {
   return (

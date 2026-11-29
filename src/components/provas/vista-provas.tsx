@@ -11,8 +11,6 @@ import FactCheckRoundedIcon from "@mui/icons-material/FactCheckRounded";
 import GroupAddRoundedIcon from "@mui/icons-material/GroupAddRounded";
 import PlaceRoundedIcon from "@mui/icons-material/PlaceRounded";
 import Box from "@mui/material/Box";
-import Checkbox from "@mui/material/Checkbox";
-import FormControlLabel from "@mui/material/FormControlLabel";
 import Link from "@mui/material/Link";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
@@ -58,6 +56,7 @@ import { DialogoAlunosProva } from "@/components/provas/dialogo-alunos-prova";
 import { DialogoColarLocais } from "@/components/provas/dialogo-colar-locais";
 import { DialogoLocalDoAluno } from "@/components/provas/dialogo-local-aluno";
 import { DialogoProva } from "@/components/provas/dialogo-prova";
+import { ListaAlunosDaProva } from "@/components/provas/lista-alunos-prova";
 import { VistaRota } from "@/components/provas/vista-rota";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 
@@ -109,141 +108,6 @@ function ResumoDaProva({
         <Selo tom="atencao" rotulo={`${pendentes} sem registro`} />
       ) : null}
     </Stack>
-  );
-}
-
-interface LinhaProps {
-  participante: ParticipanteDaProva;
-  prova: Pick<ProvaEspecifica, "local" | "latitude" | "longitude">;
-  turma: string;
-  ocupado: boolean;
-  selecionado: boolean;
-  onSelecionar: (alunoId: string, marcado: boolean) => void;
-  onMarcar: (alunoId: string, marca: MarcaDaProva) => void;
-  onEditarLocal: (alunoId: string) => void;
-  somenteLeitura?: boolean;
-}
-
-function textoDoLocal(resolvido: ReturnType<typeof resolverLocalDoAluno>): string {
-  if (resolvido.local) {
-    return resolvido.proprio ? resolvido.local : `${resolvido.local} (local da prova)`;
-  }
-  if (resolvido.latitude !== null && resolvido.longitude !== null) {
-    return resolvido.proprio ? "Ponto no mapa" : "Ponto no mapa (local da prova)";
-  }
-  return "Sem local";
-}
-
-function LinhaDoParticipante({
-  participante,
-  prova,
-  turma,
-  ocupado,
-  selecionado,
-  onSelecionar,
-  onMarcar,
-  onEditarLocal,
-  somenteLeitura = false,
-}: LinhaProps) {
-  const { alunoId, nome, presente } = participante;
-  const resolvido = resolverLocalDoAluno(participante, prova);
-  const temPonto = resolvido.latitude !== null && resolvido.longitude !== null;
-  function estilo(ativa: boolean, cor: "success" | "error") {
-    return {
-      minHeight: TOKENS_LAYOUT.alvoToque,
-      minWidth: 96,
-      ...(ativa && {
-        bgcolor: `${cor}.main`,
-        color: `${cor}.contrastText`,
-        borderColor: `${cor}.main`,
-        "&:hover": { bgcolor: `${cor}.dark` },
-      }),
-    };
-  }
-  return (
-    <ListItem
-      divider
-      sx={{ gap: 1, py: 1, flexWrap: "wrap", "&:last-of-type": { borderBottom: 0 } }}
-    >
-      {somenteLeitura ? null : (
-        <Checkbox
-          checked={selecionado}
-          disabled={ocupado}
-          onChange={(evento) => onSelecionar(alunoId, evento.target.checked)}
-          slotProps={{ input: { "aria-label": `Selecionar ${nome}` } }}
-          sx={{
-            flexShrink: 0,
-            minWidth: TOKENS_LAYOUT.alvoToque,
-            minHeight: TOKENS_LAYOUT.alvoToque,
-          }}
-        />
-      )}
-      <Box sx={{ minWidth: 0, flex: "1 1 200px", overflowWrap: "anywhere" }}>
-        <Typography sx={{ fontWeight: 500 }}>{nome}</Typography>
-        <Typography variant="caption" sx={{ color: "text.secondary", display: "block" }}>
-          {turma}
-          {" · "}
-          {textoDoLocal(resolvido)}
-        </Typography>
-        {temPonto && resolvido.latitude !== null && resolvido.longitude !== null ? (
-          <Link
-            href={enderecoNoOpenStreetMap(resolvido.latitude, resolvido.longitude)}
-            target="_blank"
-            rel="noopener noreferrer"
-            variant="caption"
-            sx={ESTILO_ALVO_TOQUE}
-          >
-            Abrir local no OpenStreetMap
-            <Box component="span" sx={ESTILO_TEXTO_OCULTO}>
-              {" "}
-              (abre em nova aba)
-            </Box>
-          </Link>
-        ) : null}
-        {somenteLeitura ? null : (
-          <Botao
-            variante="texto"
-            disabled={ocupado}
-            onClick={() => onEditarLocal(alunoId)}
-            sx={{ minHeight: TOKENS_LAYOUT.alvoToque, px: 0 }}
-          >
-            Alterar local
-          </Botao>
-        )}
-      </Box>
-      {somenteLeitura ? (
-        <Typography variant="body2" sx={{ color: "text.secondary" }}>
-          {presente === true ? "Presente" : presente === false ? "Ausente" : "Sem registro"}
-        </Typography>
-      ) : (
-        <Stack
-          role="group"
-          aria-label={`Frequência de ${nome}`}
-          direction="row"
-          spacing={1}
-          sx={{ flexShrink: 0 }}
-        >
-          <Botao
-            variante="contorno"
-            aria-pressed={presente === true}
-            disabled={ocupado}
-            onClick={() => onMarcar(alunoId, presente === true ? null : true)}
-            sx={estilo(presente === true, "success")}
-          >
-            Presente
-          </Botao>
-          <Botao
-            variante="contorno"
-            aria-pressed={presente === false}
-            disabled={ocupado}
-            onClick={() => onMarcar(alunoId, presente === false ? null : false)}
-            sx={estilo(presente === false, "error")}
-          >
-            Ausente
-          </Botao>
-        </Stack>
-      )}
-    </ListItem>
   );
 }
 
@@ -503,8 +367,6 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
     });
   }, [detalhe, busca, filtroAtivo]);
 
-  const idsVisiveis = participantesFiltrados.map((item) => item.alunoId);
-  const visiveisMarcados = idsVisiveis.filter((id) => selecionados.includes(id)).length;
   const alunoEmEdicao =
     detalhe?.participantes.find((item) => item.alunoId === alunoDoLocal) ?? null;
 
@@ -807,47 +669,23 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
                 Nenhum aluno encontrado.
               </Typography>
             ) : null}
-            {painel === "frequencia" && participantesFiltrados.length > 0 ? (
-              <Paper variant="outlined" sx={{ overflow: "hidden", boxShadow: "none" }}>
-                {gravar && idsVisiveis.length > 0 ? (
-                  <FormControlLabel
-                    sx={{ minHeight: TOKENS_LAYOUT.alvoToque, mx: 0.5, my: 0.5 }}
-                    control={
-                      <Checkbox
-                        checked={visiveisMarcados === idsVisiveis.length}
-                        indeterminate={
-                          visiveisMarcados > 0 && visiveisMarcados < idsVisiveis.length
-                        }
-                        disabled={chaveAtiva !== null}
-                        onChange={(evento) =>
-                          selecionarVisiveis(idsVisiveis, evento.target.checked)
-                        }
-                        slotProps={{ input: { "aria-label": "Selecionar os alunos visíveis" } }}
-                      />
-                    }
-                    label="Selecionar os alunos visíveis"
-                  />
-                ) : null}
-                <List disablePadding aria-label="Alunos da prova">
-                  {participantesFiltrados.map((participante) => (
-                    <LinhaDoParticipante
-                      key={participante.alunoId}
-                      participante={participante}
-                      prova={prova}
-                      turma={rotuloDe.get(participante.turmaId) ?? "Turma"}
-                      ocupado={chaveAtiva !== null}
-                      selecionado={selecionados.includes(participante.alunoId)}
-                      somenteLeitura={!gravar}
-                      onSelecionar={alternarSelecao}
-                      onMarcar={(alunoId, marca) => void marcar(alunoId, marca)}
-                      onEditarLocal={(alunoId) => {
-                        setAlunoDoLocal(alunoId);
-                        abrirDialogo("local");
-                      }}
-                    />
-                  ))}
-                </List>
-              </Paper>
+            {painel === "frequencia" && detalhe && participantesFiltrados.length > 0 ? (
+              <ListaAlunosDaProva
+                participantes={participantesFiltrados}
+                ordemCompleta={detalhe.participantes.map((item) => item.alunoId)}
+                prova={prova}
+                rotuloTurma={(turmaId) => rotuloDe.get(turmaId) ?? "Turma"}
+                gravar={gravar}
+                ocupado={chaveAtiva !== null}
+                selecionados={selecionados}
+                onSelecionar={alternarSelecao}
+                onSelecionarVisiveis={selecionarVisiveis}
+                onMarcar={(alunoId, marca) => void marcar(alunoId, marca)}
+                onEditarLocal={(alunoId) => {
+                  setAlunoDoLocal(alunoId);
+                  abrirDialogo("local");
+                }}
+              />
             ) : null}
           </>
         ) : (
