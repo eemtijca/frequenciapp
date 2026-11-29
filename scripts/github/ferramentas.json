@@ -155,6 +155,41 @@
   "pendencias": [],
   "usos": [
     {
+      "arquivo": "tests/servidor/geografia/compose.qa.yml",
+      "trecho": "postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994",
+      "estado": "pinado"
+    },
+    {
+      "arquivo": "tests/servidor/geografia-integracao.sh",
+      "trecho": "node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1",
+      "estado": "pinado"
+    },
+    {
+      "arquivo": "infra/servidor/geografia/compose.preparo.yml",
+      "trecho": "mediagis/nominatim:5.3.3@sha256:168c30e20fbba0c2e8199fca7a8aa2640e8cc1a62f8b05b1958897796fdb38f1",
+      "estado": "pinado"
+    },
+    {
+      "arquivo": "infra/servidor/geografia/compose.preparo.yml",
+      "trecho": "ghcr.io/project-osrm/osrm-backend:v6.0.0@sha256:729461bcc9ae9e6aafa92c0f93db9b060a32e85d5e72092c01ae4a4a9f1eb564",
+      "estado": "pinado"
+    },
+    {
+      "arquivo": "infra/servidor/geografia/compose.yml",
+      "trecho": "caddy:2.11-alpine@sha256:78bd35025c7ba85961dd149ae670315129954e77abe2383ac47c89106b35ade9",
+      "estado": "pinado"
+    },
+    {
+      "arquivo": "infra/servidor/geografia/compose.yml",
+      "trecho": "mediagis/nominatim:5.3.3@sha256:168c30e20fbba0c2e8199fca7a8aa2640e8cc1a62f8b05b1958897796fdb38f1",
+      "estado": "pinado"
+    },
+    {
+      "arquivo": "infra/servidor/geografia/compose.yml",
+      "trecho": "ghcr.io/project-osrm/osrm-backend:v6.0.0@sha256:729461bcc9ae9e6aafa92c0f93db9b060a32e85d5e72092c01ae4a4a9f1eb564",
+      "estado": "pinado"
+    },
+    {
       "arquivo": "Dockerfile",
       "trecho": "FROM node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 AS base",
       "estado": "pinado"

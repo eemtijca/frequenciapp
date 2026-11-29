@@ -52,6 +52,8 @@ A ordem por ruas e a busca de endereço só acontecem quando a variável corresp
 | OSRM_URL      | não         |        | Base do OSRM, com ou sem caminho. HTTPS, ou HTTP só em localhost e 127.0.0.1. Sem usuário nem consulta. |
 | NOMINATIM_URL | não         |        | Base do Nominatim, com ou sem caminho. Mesma regra de URL. A busca é um botão, no mínimo 3 caracteres.  |
 
+Para executar os dois serviços em rede privada e sem depender de endpoints públicos, consulte o [guia de geografia auto-hospedada](geografia-auto-hospedada.md).
+
 O servidor envia as coordenadas dos pontos da rota ao OSRM e o texto digitado ao Nominatim. Não envia nome de aluno nem a posição contínua de quem acompanha o ônibus. A decisão está na [ADR-090](adr/090-rota-da-prova.md).
 
 ## Notificações opcionais

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Rede viária e local inteiramente sintéticos para testar os dois índices. -->
+<osm version="0.6" generator="FrequenciApp">
+  <bounds minlat="0.9" minlon="0.9" maxlat="1.1" maxlon="1.1"/>
+  <node id="1" version="1" lat="1.000" lon="1.000"/>
+  <node id="2" version="1" lat="1.004" lon="1.000"/>
+  <node id="3" version="1" lat="1.004" lon="1.004"/>
+  <node id="4" version="1" lat="1.008" lon="1.004"/>
+  <node id="5" version="1" lat="1.004" lon="1.002">
+    <tag k="amenity" v="library"/>
+    <tag k="name" v="Biblioteca Arquipelago Sintetico"/>
+    <tag k="addr:street" v="Rua do Ensaio"/>
+    <tag k="addr:housenumber" v="10"/>
+  </node>
+  <way id="20" version="1">
+    <nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Rua do Ensaio"/>
+  </way>
+</osm>

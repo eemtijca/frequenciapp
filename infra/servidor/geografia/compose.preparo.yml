@@ -1,0 +1,59 @@
+# Importa somente em geração nova e sem conexão a uma rede de contêineres.
+services:
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0@sha256:729461bcc9ae9e6aafa92c0f93db9b060a32e85d5e72092c01ae4a4a9f1eb564
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        exec timeout -k 15 "$$GEO_PRAZO" /bin/sh -ec '
+          osrm-extract --threads 2 -p /opt/car.lua /osrm/mapa.osm.pbf
+          osrm-partition --threads 2 /osrm/mapa.osrm
+          osrm-customize --threads 2 /osrm/mapa.osrm
+        '
+    user: "${GEO_UID:?informe o UID do preparador}:${GEO_GID:?informe o GID do preparador}"
+    environment:
+      GEO_PRAZO: ${GEO_PRAZO:?informe o prazo da importação}
+    working_dir: /osrm
+    network_mode: none
+    mem_limit: ${GEO_MEMORIA:?informe o limite de memória}
+    cpus: 2.0
+    pids_limit: 256
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - type: bind
+        source: ${GEO_DADOS:?informe a nova geração}/osrm
+        target: /osrm
+        bind: { create_host_path: false }
+
+  nominatim:
+    image: mediagis/nominatim:5.3.3@sha256:168c30e20fbba0c2e8199fca7a8aa2640e8cc1a62f8b05b1958897796fdb38f1
+    entrypoint:
+      [
+        "/usr/bin/timeout",
+        "--kill-after=30s",
+        "${GEO_PRAZO:?informe o prazo da importação}",
+        "/bin/bash",
+        "/receita/nominatim.sh",
+        "importar",
+      ]
+    command: []
+    environment:
+      GEO_GERACAO: ${GEO_GERACAO:?informe a identidade da geração}
+    init: true
+    network_mode: none
+    mem_limit: ${GEO_MEMORIA:?informe o limite de memória}
+    cpus: 2.0
+    pids_limit: 256
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - type: bind
+        source: ${GEO_DADOS:?informe a nova geração}/nominatim
+        target: /var/lib/postgresql/16/main
+        bind: { create_host_path: false }
+      - type: bind
+        source: ${GEO_DADOS:?informe a nova geração}/osrm/mapa.osm.pbf
+        target: /entrada/mapa.osm.pbf
+        read_only: true
+        bind: { create_host_path: false }
+      - ./nominatim.sh:/receita/nominatim.sh:ro

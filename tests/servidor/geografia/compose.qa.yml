@@ -1,0 +1,12 @@
+# Mantém o app e seu banco sintético sem portas publicadas ou saída à Internet.
+services:
+  app:
+    ports: !reset []
+  db:
+    image: postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994
+    ports: !reset []
+networks:
+  interna:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated

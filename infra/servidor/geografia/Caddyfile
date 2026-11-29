@@ -1,0 +1,53 @@
+# Limita o HTTPS privado às consultas usadas pelos clientes geográficos.
+{
+	admin off
+	auto_https off
+	log default {
+		output discard
+	}
+	servers {
+		protocols h1 h2
+		timeouts {
+			read_header 2s
+			read_body 2s
+			write 7s
+			idle 10s
+		}
+		max_header_size 16KB
+	}
+}
+
+https://{$GEO_HOST}:8443 {
+	tls /tls/certificado.pem /tls/chave.pem
+
+	@osrm {
+		method GET
+		path_regexp ^/osrm/(table|route)/v1/driving/[0-9;.,-]+$
+	}
+	@busca {
+		method GET
+		path /nominatim/search
+	}
+
+	route {
+		handle @osrm {
+			uri strip_prefix /osrm
+			reverse_proxy osrm:5000 {
+				transport http {
+					dial_timeout 1s
+					response_header_timeout 6s
+				}
+			}
+		}
+		handle @busca {
+			uri strip_prefix /nominatim
+			reverse_proxy nominatim:8080 {
+				transport http {
+					dial_timeout 1s
+					response_header_timeout 6s
+				}
+			}
+		}
+		respond 404
+	}
+}
