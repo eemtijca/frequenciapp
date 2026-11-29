@@ -230,9 +230,10 @@ func executarAtorSocketQA(t *testing.T, ctx context.Context, origem string, i en
 	}
 	// Só setpriv recebe as capacidades para trocar a identidade e zerar o
 	// limite. As dependências do cliente vêm da projeção Noble pinada do runner.
+	// Só o tmpfs privado de /tmp permite ao ator criar a raiz 0700 e o alias do migrador.
 	args := []string{"--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
 		"--clearenv", "--die-with-parent", "--new-session", "--cap-drop", "ALL", "--cap-add", "CAP_SETUID", "--cap-add", "CAP_SETGID", "--cap-add", "CAP_SETPCAP",
-		"--proc", "/proc", "--dev", "/dev", "--size", "8388608", "--tmpfs", "/tmp",
+		"--proc", "/proc", "--dev", "/dev", "--size", "8388608", "--perms", "01777", "--tmpfs", "/tmp",
 		"--ro-bind", "/usr/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu", "--ro-bind", "/usr/lib64", "/usr/lib64",
 		"--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
 		"--ro-bind", clientePGQA, clientePGQA, "--ro-bind", "/usr/bin/setpriv", "/setpriv",
