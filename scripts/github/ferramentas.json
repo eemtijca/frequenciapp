@@ -104,6 +104,10 @@
       "versao": "v7.0.0"
     },
     {
+      "referencia": "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5",
+      "versao": "v7.1.0"
+    },
+    {
       "referencia": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
       "versao": "v7.1.0"
     },
