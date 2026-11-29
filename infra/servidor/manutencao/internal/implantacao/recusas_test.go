@@ -51,6 +51,51 @@ func TestRecusaModeloForaDaTrocaExclusiva(t *testing.T) {
 	}
 }
 
+func TestEntrypointNuloDoComposePreservaPlano(t *testing.T) {
+	const comNulo = `"entrypoint":null,"command":`
+	semNulo, err := implantacao.Preparar(configuracao())
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseEsperada, alvoEsperado := semNulo.Modelos()
+	for _, caso := range []struct {
+		nome       string
+		base, alvo bool
+	}{{"nos dois modelos", true, true}, {"só na base", true, false}, {"só no alvo", false, true}} {
+		t.Run(caso.nome, func(t *testing.T) {
+			c := configuracao()
+			if caso.base {
+				c.BaseJSON = strings.Replace(c.BaseJSON, `"command":`, comNulo, 1)
+			}
+			if caso.alvo {
+				c.AlvoJSON = strings.Replace(c.AlvoJSON, `"command":`, comNulo, 1)
+			}
+			p, err := implantacao.Preparar(c)
+			if err != nil {
+				t.Fatalf("modelo com entrypoint nulo recusado: %v", err)
+			}
+			base, alvo := p.Modelos()
+			if p.Dados() != semNulo.Dados() || base != baseEsperada || alvo != alvoEsperado {
+				t.Fatal("o entrypoint nulo mudou o vínculo ou a projeção da troca")
+			}
+		})
+	}
+}
+
+func TestRecusaEntrypointExplicitoMesmoSemDeriva(t *testing.T) {
+	for _, valor := range []string{`[]`, `["/bin/true"]`, `""`, `"/bin/true"`, `false`} {
+		t.Run(valor, func(t *testing.T) {
+			c := configuracao()
+			override := `"entrypoint":` + valor + `,"command":`
+			c.BaseJSON = strings.Replace(c.BaseJSON, `"command":`, override, 1)
+			c.AlvoJSON = strings.Replace(c.AlvoJSON, `"command":`, override, 1)
+			if p, err := implantacao.Preparar(c); err == nil || p.Dados() != (implantacao.Vinculo{}) {
+				t.Fatal("modelo com entrypoint explícito aceito")
+			}
+		})
+	}
+}
+
 func TestOpcionaisVaziosNaoHerdamDefaultsDaImagem(t *testing.T) {
 	c := configuracao()
 	c.BaseJSON = strings.Replace(c.BaseJSON, `"DATABASE_URL":`, `"FILA_TIPOS_HABILITADOS":"","NOMINATIM_URL":"","OSRM_URL":"","DATABASE_URL":`, 1)

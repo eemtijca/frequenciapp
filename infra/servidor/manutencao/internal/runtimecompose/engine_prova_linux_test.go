@@ -214,7 +214,7 @@ func pedidoQA(t *testing.T, cfg implantacao.Configuracao, base retratoapp.Espera
 	t.Helper()
 	plano, err := implantacao.Preparar(cfg)
 	if err != nil {
-		t.Fatal("modelos do ensaio recusados")
+		t.Fatal("modelos do ensaio recusados:", err)
 	}
 	v, e := plano.Dados(), base.Engine
 	app, db := e.Servicos["app"], e.Servicos["db"]

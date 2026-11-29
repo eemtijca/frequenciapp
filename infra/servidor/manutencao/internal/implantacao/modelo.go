@@ -128,6 +128,11 @@ func lerModelo(texto, projeto, revisao string) (map[string]any, map[string]any, 
 	if image == "" {
 		return nil, nil, "", errModelo
 	}
+	// Compose 5.5.1 renderiza o entrypoint omitido como null. Ambos
+	// preservam o da imagem; valores explícitos continuam fora da lista.
+	if app["entrypoint"] == nil {
+		delete(app, "entrypoint")
+	}
 	for campo := range app {
 		switch campo {
 		case "image", "build", "command", "environment", "depends_on", "networks", "healthcheck", "restart", "cap_drop", "security_opt", "logging", "stop_grace_period", "platform":
