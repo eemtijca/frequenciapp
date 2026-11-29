@@ -87,33 +87,34 @@ test("cadastra a prova, inscreve os alunos, marca a frequência e remove a prova
   await cadastro.getByRole("spinbutton", { name: "Mês" }).fill("11");
   await cadastro.getByRole("spinbutton", { name: "Ano" }).fill("2026");
   await cadastro.getByRole("button", { name: "Cadastrar prova" }).click();
-  await expect(page.getByRole("heading", { name: prova })).toBeVisible();
-  await expect(page.getByText(/Domingo, 08\/11\/2026/)).toBeVisible();
-  await expect(page.getByText("Nenhum aluno nesta prova")).toBeVisible();
+  const detalhe = page.getByRole("region", { name: "Prova", exact: true });
+  await expect(detalhe.getByRole("heading", { name: prova })).toBeVisible();
+  await expect(detalhe.getByText(/Domingo, 08\/11\/2026/)).toBeVisible();
+  await expect(detalhe.getByText("Nenhum aluno nesta prova")).toBeVisible();
 
-  await page.getByRole("button", { name: "Adicionar alunos" }).click();
+  await detalhe.getByRole("button", { name: "Adicionar alunos" }).click();
   const escolha = page.getByRole("dialog", { name: "Alunos da prova" });
   await escolha.getByRole("searchbox").fill("E2E Prova");
   for (const nome of alunos) await escolha.getByRole("checkbox", { name: nome }).check();
   await expect(escolha.getByText("3 alunos escolhidos")).toBeVisible();
   await escolha.getByRole("button", { name: "Salvar alunos" }).click();
   await expect(escolha).toBeHidden();
-  await expect(page.getByText("3 alunos", { exact: true })).toBeVisible();
-  await expect(page.getByText("0 presentes")).toBeVisible();
-  await expect(page.getByText("0 ausentes")).toBeVisible();
-  await expect(page.getByText("3 sem registro")).toBeVisible();
+  await expect(detalhe.getByText("3 alunos", { exact: true })).toBeVisible();
+  await expect(detalhe.getByText("0 presentes", { exact: true })).toBeVisible();
+  await expect(detalhe.getByText("0 ausentes", { exact: true })).toBeVisible();
+  await expect(detalhe.getByText("3 sem registro", { exact: true })).toBeVisible();
 
-  const ana = page.getByRole("group", { name: "Frequência de E2E Prova Ana" });
-  const bruno = page.getByRole("group", { name: "Frequência de E2E Prova Bruno" });
+  const ana = detalhe.getByRole("group", { name: "Frequência de E2E Prova Ana" });
+  const bruno = detalhe.getByRole("group", { name: "Frequência de E2E Prova Bruno" });
   await ana.getByRole("button", { name: "Presente" }).click();
   await bruno.getByRole("button", { name: "Ausente" }).click();
   await expect(ana.getByRole("button", { name: "Presente" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
-  await expect(page.getByText("1 presente")).toBeVisible();
-  await expect(page.getByText("1 ausente")).toBeVisible();
-  await expect(page.getByText("1 sem registro")).toBeVisible();
+  await expect(detalhe.getByText("1 presente", { exact: true })).toBeVisible();
+  await expect(detalhe.getByText("1 ausente", { exact: true })).toBeVisible();
+  await expect(detalhe.getByText("1 sem registro", { exact: true })).toBeVisible();
 
   // Tocar de novo no botão marcado limpa o registro.
   await bruno.getByRole("button", { name: "Ausente" }).click();
@@ -121,19 +122,18 @@ test("cadastra a prova, inscreve os alunos, marca a frequência e remove a prova
     "aria-pressed",
     "false",
   );
-  await expect(page.getByText("2 sem registro")).toBeVisible();
+  await expect(detalhe.getByText("2 sem registro", { exact: true })).toBeVisible();
 
   await page.reload();
   await aguardarHidratacao(page);
   await trocarVisao(page, "Provas", "provas");
   await page.getByText(prova).first().click();
-  await expect(
-    page
-      .getByRole("group", { name: "Frequência de E2E Prova Ana" })
-      .getByRole("button", { name: "Presente" }),
-  ).toHaveAttribute("aria-pressed", "true");
+  await expect(ana.getByRole("button", { name: "Presente" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 
-  await page.getByRole("button", { name: "Remover" }).click();
+  await detalhe.getByRole("button", { name: "Remover", exact: true }).click();
   await page
     .getByRole("alertdialog", { name: "Remover a prova?" })
     .getByRole("button", { name: "Remover prova" })

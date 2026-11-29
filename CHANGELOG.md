@@ -149,6 +149,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Corrigido
 
+- A Chamada em telas estreitas preserva o espaço para a primeira linha de alunos sem reduzir o alvo de toque de Iniciar.
+
 - A fila de processamento corrige a topologia do worker, a recuperação de reservas vencidas, a indisponibilidade do Redis, o rollback por flags, o contrato de Processar agora, o identificador de reserva no BullMQ, as agendas de indicadores e expurgo, o timeout, as mensagens públicas de erro, a validação de mês e o isolamento do prefixo Redis nos testes.
 - A segunda revisão da fila consolida a deduplicação durável por tipo e janela, a ocorrência lida do `job.id`, o canário por tipo, o bloqueio global do preparo mensal, o preparo direto pela mesma linha durável, o fencing com `SELECT FOR UPDATE`, os resultados `aplicado`, `indeterminado` e `nao_aplicado` com evidência, o rollback com o worker parado antes do modo direto e o ambiente de teste exclusivo por rodada.
 - A atualização protegida confere a estrutura do histórico antes de trocar o aplicativo e aceita a segurança por linha (RLS) legada sem desativá-la.

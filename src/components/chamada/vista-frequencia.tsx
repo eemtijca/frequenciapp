@@ -1996,13 +1996,18 @@ export default function VistaFrequencia({
                         borderColor: "divider",
                         px: 2,
                         py: 0.5,
+                        ...(chamadaNaoIniciada && { "@media (width < 360px)": { px: 1 } }),
                       }}
                     >
                       {chamadaNaoIniciada ? (
                         <AssignmentRoundedIcon
                           fontSize="small"
                           aria-hidden="true"
-                          sx={{ color: "text.secondary", flexShrink: 0 }}
+                          sx={{
+                            color: "text.secondary",
+                            flexShrink: 0,
+                            "@media (width < 360px)": { display: "none" },
+                          }}
                         />
                       ) : sujo ? (
                         <EditRoundedIcon
