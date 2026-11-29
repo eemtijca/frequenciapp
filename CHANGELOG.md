@@ -28,6 +28,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Alterado
 
+- A lista de alunos da prova usa o desenho da Chamada: cartão com cabeçalho, linhas numeradas na ordem completa, nome em caixa alta, P discreto para presente e F vermelho para ausência. A busca e o filtro de local conservam o número da lista completa.
+
 - A área de Provas fica oculta na navegação até a administração ligar Provas na navegação em Gestão, Configurações, Escola, Geral, Recursos da escola. As provas, os locais, a frequência, a rota e as permissões permanecem. A decisão está na [ADR-106](docs/adr/106-provas-na-navegacao.md).
 
 - Painel, Chamada, Chamada Parcial, Entrada, Configurações e menus da conta usam a mesma escala visual nos dois temas. A navegação móvel permanece disponível abaixo de 1024 px.
@@ -211,6 +213,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 - O caminho versionado de implantação e migração Vercel sai do repositório: workflows, orquestrador, `vercel.json` e testes exclusivos. A produção fica no VPS. A publicação de imagens, os checks obrigatórios, os ensaios com PostgreSQL descartável e as agendas externas opcionais permanecem. A decisão está na [ADR-098](docs/adr/098-retirada-do-caminho-vercel.md).
 
 ### Corrigido
+
+- Na lista da prova, o presente marcado deixa de sumir no tema escuro. A marca usa os tokens do tema, nos dois esquemas.
 
 - Os menus de ações da Chamada Parcial e de Horários deixam de cobrir a barra inferior e o trilho, e o estado da Chamada no cabeçalho móvel deixa de abreviar a marca.
 - Abrir menus e diálogos por toque deixa de exibir o anel de foco no WebKit; o contorno continua restrito à navegação por teclado. Os diálogos de horário usam o nome do campo como rótulo acessível, em vez do título genérico do seletor.
