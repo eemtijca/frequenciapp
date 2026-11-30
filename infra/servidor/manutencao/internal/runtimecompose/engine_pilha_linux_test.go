@@ -154,6 +154,14 @@ func (e *engineQA) subirPilhaComSocketQA(t *testing.T, ctx context.Context, imgs
 	}
 	origem := e.dados + "/volumes/" + volumeQA + "/_data"
 	if dirSocket != "" {
+		// O Engine copia o modo e o dono da imagem ao criar o db com o volume vazio.
+		e.compose(t, ctx, []byte(cfg.BaseJSON), "create", "--no-build", "--pull", "never", "db")
+		const formato = `{{.Name}} {{.Mountpoint}} {{index .Labels "org.frequenciapp.qa"}}`
+		var st syscall.Stat_t
+		if e.txt(t, ctx, "volume", "inspect", "--format", formato, volumeQA) != volumeQA+" "+origem+" troca" ||
+			syscall.Lstat(origem, &st) != nil || st.Mode != syscall.S_IFDIR|01777 || st.Uid != 999 || st.Gid != 999 {
+			t.Fatal("identidade ou permissões do volume PostgreSQL descartável divergentes")
+		}
 		criarDiretorioSocketQA(t, origem+"/"+dirSocket)
 	}
 	banco := imgs.Banco.Identidade
