@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclomanutencao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
 )
@@ -31,6 +33,12 @@ func TestSondaAtivaRecusadaNaoDespacha(t *testing.T) {
 	chave, err := os.ReadFile(filepath.Join(raiz, "publica-qa"))
 	precisa(t, err)
 	f := fonte{d, uint32(os.Geteuid())}
+	c, err := f.carregar()
+	precisa(t, err)
+	ciclo := &cicloProtegido{pedido: ciclomanutencao.PedidoElegivel{Recuperacao: rotina.AdocaoRecuperacao{Origem: c.adocao()}}, autoridade: ciclomanutencao.AutoridadeElegivel{
+		Conferir:            func(context.Context, ciclomanutencao.VinculoElegivel) error { return rotina.ErrAutoridade },
+		ObservarRecuperacao: func(context.Context, copia.Banco, string) (string, error) { return "", rotina.ErrAutoridade },
+	}}
 	for _, caso := range []struct {
 		nome, resultado string
 		cancelar        bool
@@ -38,29 +46,31 @@ func TestSondaAtivaRecusadaNaoDespacha(t *testing.T) {
 		{"trava citada pela sonda", "geracao_nao_verificada", false},
 		{"cancelamento durante a sonda", "cancelado", true},
 	} {
-		t.Run(caso.nome, func(t *testing.T) {
-			ctx, cancelar := context.WithCancel(t.Context())
-			defer cancelar()
-			sondas := 0
-			s, err := geracoes.Abrir(raiz, geracoes.Politica{Alvo: alvoSelecaoQA, Contrato: 1, Chave: chave},
-				func(context.Context, *geracoes.Manifesto, *geracoes.Manifesto, io.Reader) error {
-					sondas++
-					if caso.cancelar {
-						cancelar()
-					}
-					return geracoes.ErrOcupado
-				})
-			precisa(t, err)
-			defer s.Fechar()
-			prova := &autoridade{selecao: s, conferir: func(context.Context, geracoes.Manifesto, operacao, rotina.Adocao) error {
-				t.Fatal("Diagnóstico recusado chegou à autoridade operacional.")
-				return nil
-			}}
-			var out bytes.Buffer
-			if rc := executar(ctx, []string{"backup", "manual"}, &out, f, prova); rc != 3 || formatoJSON(t, out.Bytes()).Resultado != caso.resultado || sondas != 1 {
-				t.Fatalf("Esperava 3/%s e uma sonda; recebido %d/%s, sondas: %d", caso.resultado, rc, &out, sondas)
-			}
-		})
+		for _, comando := range []string{"backup", "atualizar"} {
+			t.Run(caso.nome+"/"+comando, func(t *testing.T) {
+				ctx, cancelar := context.WithCancel(t.Context())
+				defer cancelar()
+				sondas := 0
+				s, err := geracoes.Abrir(raiz, geracoes.Politica{Alvo: alvoSelecaoQA, Contrato: 1, Chave: chave},
+					func(context.Context, *geracoes.Manifesto, *geracoes.Manifesto, io.Reader) error {
+						sondas++
+						if caso.cancelar {
+							cancelar()
+						}
+						return geracoes.ErrOcupado
+					})
+				precisa(t, err)
+				defer s.Fechar()
+				prova := &autoridade{selecao: s, conferir: func(context.Context, geracoes.Manifesto, operacao, rotina.Adocao) error {
+					t.Fatal("Diagnóstico recusado chegou à autoridade operacional.")
+					return nil
+				}, ciclo: ciclo}
+				var out bytes.Buffer
+				if rc := executar(ctx, []string{comando, "manual"}, &out, f, prova); rc != 3 || formatoJSON(t, out.Bytes()).Resultado != caso.resultado || sondas != 1 {
+					t.Fatalf("Esperava 3/%s e uma sonda; recebido %d/%s, sondas: %d", caso.resultado, rc, &out, sondas)
+				}
+			})
+		}
 	}
 }
 
