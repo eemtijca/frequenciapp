@@ -300,6 +300,8 @@ export interface SaidaAntecipada {
 export interface Configuracoes {
   frequenciaPorAula: boolean;
   saidaAntecipada: boolean;
+  /** Mostra a área de provas específicas na navegação. O padrão é ocultar. */
+  provasNaNavegacao: boolean;
   origemNaChamada: boolean;
   origemNaChamadaSerieIds: string[];
   origemNaChamadaTurmaIds: string[];
@@ -316,6 +318,7 @@ export interface Configuracoes {
 export const CONFIGURACOES_PADRAO: Configuracoes = {
   frequenciaPorAula: false,
   saidaAntecipada: true,
+  provasNaNavegacao: false,
   origemNaChamada: false,
   origemNaChamadaSerieIds: [],
   origemNaChamadaTurmaIds: [],

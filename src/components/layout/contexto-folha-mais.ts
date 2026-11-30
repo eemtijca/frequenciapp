@@ -97,6 +97,7 @@ export interface EntradaContextoFolhaMais {
   destinoConfiguracoesAtual: DestinoConfiguracoes;
   destinoRelatoriosAtual: DestinoRelatorios;
   saidaAntecipada: boolean;
+  provasNaNavegacao: boolean;
   feriados: readonly Feriado[];
   turmas: readonly Turma[];
   alunos: readonly Aluno[];
@@ -176,7 +177,7 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
       pendente: entrada.pendenteHorarios || undefined,
     });
   }
-  if (podeOperar || somenteConsulta) {
+  if ((podeOperar || somenteConsulta) && entrada.provasNaNavegacao) {
     academico.push({
       rotulo: "Provas",
       icone: "fact_check",

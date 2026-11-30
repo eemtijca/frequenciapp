@@ -23,6 +23,7 @@ function entrada(base: Partial<EntradaContextoFolhaMais> = {}): EntradaContextoF
     destinoConfiguracoesAtual: "geral",
     destinoRelatoriosAtual: "resumo",
     saidaAntecipada: false,
+    provasNaNavegacao: false,
     feriados: [],
     turmas: [
       { id: "t1", serieId: "s1", nome: "A", rotulo: "1A", serieNome: "1", horarios: [] },
@@ -59,7 +60,6 @@ describe("construirContextoFolhaMais", () => {
     const contexto = construirContextoFolhaMais(entrada());
     expect(rotulos(contexto)).toEqual([
       "Horários",
-      "Provas",
       "Alunos",
       "Resumo",
       "Histórico",
@@ -69,6 +69,32 @@ describe("construirContextoFolhaMais", () => {
       "FrequenciBI",
     ]);
     expect(contexto.grupos.map((grupo) => grupo.titulo)).toEqual(["Acadêmico", "Análise"]);
+  });
+
+  it("mostra Provas no grupo Acadêmico quando a administração liga a área", () => {
+    const contexto = construirContextoFolhaMais(entrada({ provasNaNavegacao: true }));
+    expect(rotulos(contexto)).toContain("Provas");
+    const academico = contexto.grupos.find((grupo) => grupo.titulo === "Acadêmico");
+    expect(academico?.itens.map((item) => item.rotulo)).toEqual(["Horários", "Provas", "Alunos"]);
+  });
+
+  it("mostra Provas para a consulta somente quando a área está ligada", () => {
+    const secretaria = {
+      id: "u3",
+      nome: "Secretaria",
+      email: "s@escola.exemplo",
+      papel: "SECRETARIA" as const,
+      ativo: true,
+    };
+    expect(rotulos(construirContextoFolhaMais(entrada({ usuario: secretaria })))).toEqual([
+      "Grade",
+      "Por aluno",
+    ]);
+    expect(
+      rotulos(
+        construirContextoFolhaMais(entrada({ usuario: secretaria, provasNaNavegacao: true })),
+      ),
+    ).toEqual(["Provas", "Grade", "Por aluno"]);
   });
 
   it("inclui Saídas no Diário e Gestão/Configurações para administração", () => {
@@ -108,7 +134,7 @@ describe("construirContextoFolhaMais", () => {
         saidaAntecipada: true,
       }),
     );
-    expect(rotulos(contexto)).toEqual(["Provas", "Grade", "Por aluno"]);
+    expect(rotulos(contexto)).toEqual(["Grade", "Por aluno"]);
   });
 
   it("prioriza rascunho pendente no cartão de contexto", () => {

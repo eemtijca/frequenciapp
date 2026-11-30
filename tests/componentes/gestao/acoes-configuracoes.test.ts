@@ -16,11 +16,11 @@ import {
   abrirFolhaMais,
   acaoSalvarConfiguracoes,
   conferirCategoriaConfiguracoes,
-  voltarAoMenuPrincipal,
   exporConfiguracoes,
   exporNavegacao,
   menuMovel,
   selecionarCategoriaConfiguracoes,
+  voltarAoMenuPrincipal,
 } from "../../helpers/categorias-configuracoes";
 import { selecionarRelatorio } from "../../ponta-a-ponta/helpers/pagina";
 
@@ -44,6 +44,7 @@ const completo = {
   configuracoes: {
     frequenciaPorAula: false,
     saidaAntecipada: true,
+    provasNaNavegacao: false,
     origemNaChamada: false,
     origemNaChamadaSerieIds: [],
     origemNaChamadaTurmaIds: [],
@@ -2265,6 +2266,86 @@ it.each([320, 390])(
     }
   },
 );
+
+it("oculta Provas na navegação e mostra a área depois de ligar o recurso", async () => {
+  const page = await novaPagina(1280, 800);
+  try {
+    await page.route("**/api/**", async (rota) => {
+      const { pathname } = new URL(rota.request().url());
+      const metodo = rota.request().method();
+      if (pathname === "/api/configuracoes/completo" && metodo === "GET") {
+        return rota.fulfill({ json: completo });
+      }
+      if (pathname === "/api/configuracoes/lote" && metodo === "POST") {
+        const desejado = rota.request().postDataJSON().desejado;
+        expect(desejado.configuracoes.provasNaNavegacao).toBe(true);
+        return rota.fulfill({
+          json: {
+            completo: {
+              ...completo,
+              configuracoes: { ...completo.configuracoes, provasNaNavegacao: true },
+            },
+            segredosBi: [],
+          },
+        });
+      }
+      return rota.fulfill({ status: 503, json: { error: "Indisponível no teste" } });
+    });
+    await page.goto(`${url}?visao=painel`);
+    const nav = page.getByRole("navigation", { name: "Seções do aplicativo", exact: true });
+    await verificarTela(nav.getByRole("button", { name: "Relatórios", exact: true })).toBeVisible();
+    await verificarTela(nav.getByRole("button", { name: "Provas", exact: true })).toHaveCount(0);
+
+    await selecionarCategoriaConfiguracoes(page, "Escola", "Geral");
+    const interruptor = page.getByRole("switch", { name: "Provas na navegação", exact: true });
+    await verificarTela(interruptor).not.toBeChecked();
+    await verificarTela(interruptor).toHaveAccessibleDescription("Área oculta");
+    await interruptor.click();
+    await verificarTela(interruptor).toBeChecked();
+    await verificarTela(interruptor).toHaveAccessibleDescription("Área disponível");
+
+    const rodape = page.getByRole("region", { name: "Rascunho de configurações", exact: true });
+    await acaoSalvarConfiguracoes(page).click();
+    const revisao = page.getByRole("alertdialog", { name: "Salvar configurações?", exact: true });
+    await verificarTela(revisao).toContainText("provas ligadas");
+    await revisao.getByRole("button", { name: "Salvar configurações", exact: true }).click();
+    await verificarTela(rodape).toBeHidden();
+
+    await voltarAoMenuPrincipal(nav);
+    const provas = nav.getByRole("button", { name: "Provas", exact: true });
+    await verificarTela(provas).toBeVisible();
+    const secoes = await nav.getByRole("button").allTextContents();
+    expect(secoes.indexOf("Provas")).toBeGreaterThan(secoes.indexOf("Horários"));
+    expect(secoes.indexOf("Provas")).toBeLessThan(secoes.indexOf("Relatórios"));
+  } finally {
+    await page.close();
+  }
+});
+
+it("a consulta só mostra Provas na folha Mais quando o recurso está ligado", async () => {
+  const page = await novaPagina(390, 844);
+  try {
+    await page.route("**/api/**", (rota) =>
+      rota.fulfill({ status: 503, json: { error: "Indisponível no teste" } }),
+    );
+    await page.goto(`${url}?consulta`);
+    const barra = await exporNavegacao(page);
+    await verificarTela(barra.getByRole("button", { name: "Painel", exact: true })).toBeVisible();
+    await verificarTela(
+      barra.getByRole("button", { name: "Relatórios", exact: true }),
+    ).toBeVisible();
+    let folha = await abrirFolhaMais(page);
+    await verificarTela(folha.getByRole("button", { name: "Grade", exact: true })).toBeVisible();
+    await verificarTela(folha.getByRole("button", { name: "Provas", exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await verificarTela(menuMovel(page)).toBeHidden();
+    await page.goto(`${url}?consulta&provas`);
+    folha = await abrirFolhaMais(page);
+    await verificarTela(folha.getByRole("button", { name: "Provas", exact: true })).toBeVisible();
+  } finally {
+    await page.close();
+  }
+});
 
 async function abrirAlmoco(page: Page) {
   await selecionarCategoriaConfiguracoes(page, "Horários", "Almoço");

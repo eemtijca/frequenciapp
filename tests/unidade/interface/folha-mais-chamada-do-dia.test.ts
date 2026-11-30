@@ -33,6 +33,7 @@ function cartao(frequencias: EntradaContextoFolhaMais["frequencias"]) {
     destinoConfiguracoesAtual: "geral",
     destinoRelatoriosAtual: "resumo",
     saidaAntecipada: false,
+    provasNaNavegacao: false,
     feriados: [],
     turmas: [
       { id: turmaId, serieId: "s1", nome: "A", rotulo: "1A", serieNome: "1", horarios: [] },

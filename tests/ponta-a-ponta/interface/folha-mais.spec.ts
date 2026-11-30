@@ -1,6 +1,7 @@
 // Folha "Mais" do celular: foco, teclado, gesto de fechar, conta e rascunho da Chamada.
 import { expect, test, type Locator } from "@playwright/test";
 import { ADMIN_E2E, COORD_E2E, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
+import { definirProvasNaNavegacao } from "../helpers/configuracoes";
 import { entrarAdmin } from "../helpers/auth";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import {
@@ -238,18 +239,17 @@ test.describe("folha Mais", () => {
   test("usa as seções do desktop e fecha ao ampliar a tela para 1024 px", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");
+    await definirProvasNaNavegacao(false);
     let navegacao = await abrirNavegacao(page);
     const secoes = await navegacao.getByRole("button").allTextContents();
-    expect(secoes.some((texto) => texto.includes("Provas"))).toBe(true);
-    expect(secoes.findIndex((texto) => texto.includes("Provas"))).toBeLessThan(
-      secoes.findIndex((texto) => texto.includes("Gestão")),
-    );
+    expect(secoes).not.toContain("Provas");
+    expect(secoes.indexOf("Relatórios")).toBeLessThan(secoes.indexOf("Gestão"));
     await expect(navegacao.getByRole("button", { name: "Gestão", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Abrir menu" })).toBeHidden();
 
     await page.setViewportSize({ width: 1023, height: 800 });
     const folha = await abrirFolhaMais(page);
-    await expect(folha.getByRole("button", { name: "Provas", exact: true })).toBeVisible();
+    await expect(folha.getByRole("button", { name: "Provas", exact: true })).toHaveCount(0);
     await expect(folha.getByRole("button", { name: "Séries", exact: true })).toBeVisible();
     await page.setViewportSize({ width: 1024, height: 800 });
     await expect(page.getByRole("dialog", { name: "Mais" })).toBeHidden();
@@ -361,16 +361,15 @@ test.describe("folha da coordenação", () => {
   test("mostra as seções permitidas e as ações da conta sem Gestão", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
+    await definirProvasNaNavegacao(false);
     const barra = await abrirNavegacao(page);
     await expect(barra.getByRole("button", { name: "Chamada", exact: true })).toBeVisible();
     await expect(barra.getByRole("button", { name: "Chamada Parcial" })).toBeVisible();
     const folha = await abrirFolhaMais(page);
     await expect(folha.getByRole("button", { name: "Séries", exact: true })).toHaveCount(0);
     const botoes = await folha.getByRole("button").allTextContents();
-    const indiceProvas = botoes.findIndex((texto) => texto.includes("Provas"));
-    const indiceAlunos = botoes.findIndex((texto) => texto.includes("Alunos"));
-    expect(indiceProvas).toBeGreaterThanOrEqual(0);
-    expect(indiceAlunos).toBeGreaterThan(indiceProvas);
+    expect(botoes.some((texto) => texto.includes("Provas"))).toBe(false);
+    expect(botoes.some((texto) => texto.includes("Alunos"))).toBe(true);
     const menu = page.getByRole("dialog", { name: "Mais", exact: true });
     await expect(menu.getByText(COORD_E2E.email, { exact: true })).toBeVisible();
     await expect(menu.getByText(`${COORD_E2E.nome} / Coordenação`, { exact: true })).toBeVisible();

@@ -28,6 +28,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Alterado
 
+- A área de Provas fica oculta na navegação até a administração ligar Provas na navegação em Gestão, Configurações, Escola, Geral, Recursos da escola. As provas, os locais, a frequência, a rota e as permissões permanecem. A decisão está na [ADR-106](docs/adr/106-provas-na-navegacao.md).
+
 - Painel, Chamada, Chamada Parcial, Entrada, Configurações e menus da conta usam a mesma escala visual nos dois temas. A navegação móvel permanece disponível abaixo de 1024 px.
 - Nos diálogos de Notificações e de download, a falha aparece só no alerta dentro do próprio diálogo, sem repetir o mesmo erro num aviso flutuante.
 - Diálogos modais usam a camada nativa do navegador. Seletores e avisos acompanham o diálogo ativo sem prender a rolagem da página nem remontar a fila de toasts.
