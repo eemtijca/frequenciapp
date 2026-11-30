@@ -43,6 +43,7 @@ type operacao struct {
 	modo        rotina.Modo
 	atualizar   bool
 	restauracao pedidoRestauracao
+	reterLegado bool
 }
 
 // A seleção é provisionada pelo supervisor confiável, fora da release e da
@@ -52,11 +53,12 @@ type operacao struct {
 // Diagnóstico da geração e provedores de restauração e retenção não substituem
 // essa prova independente, somente leitura.
 type autoridade struct {
-	selecao     *geracoes.Supervisor
-	conferir    func(context.Context, geracoes.Manifesto, operacao, rotina.Adocao) error
-	restauracao origemRestauracao
-	retencao    consultarRetencao
-	ciclo       *cicloProtegido
+	selecao       *geracoes.Supervisor
+	conferir      func(context.Context, geracoes.Manifesto, operacao, rotina.Adocao) error
+	restauracao   origemRestauracao
+	retencao      consultarRetencao
+	ciclo         *cicloProtegido
+	expurgoLegado *retencaoLegadaProtegida
 }
 
 func executar(ctx context.Context, args []string, saida io.Writer, f fonte, prova *autoridade) int {
@@ -83,6 +85,11 @@ func decidir(ctx context.Context, args []string, f fonte, prova *autoridade) (re
 	if !status && op.restauracao.formato == "" && op.modo != rotina.Manual && op.modo != rotina.Agendado {
 		return resposta{Resultado: "comando_invalido"}, 2
 	}
+	return decidirOperacao(ctx, f, prova, status, op)
+}
+
+// Entrada tipada do supervisor. A CLI não constrói o pedido de expurgo plano.
+func decidirOperacao(ctx context.Context, f fonte, prova *autoridade, status bool, op operacao) (resposta, int) {
 	if ctx.Err() != nil {
 		return resposta{Resultado: "cancelado"}, 3
 	}
@@ -114,6 +121,9 @@ func decidir(ctx context.Context, args []string, f fonte, prova *autoridade) (re
 	if prova == nil || prova.conferir == nil || os.Getenv("ZONEINFO") != "" {
 		// A base IANA é carregada antes de main. Uma seleção de dados do
 		// chamador nunca pode definir a janela de escrita.
+		return resposta{Resultado: "autoridade_nao_comprovada"}, 3
+	}
+	if op.reterLegado && (a.Pausada || prova.expurgoLegado == nil) {
 		return resposta{Resultado: "autoridade_nao_comprovada"}, 3
 	}
 	if op.atualizar {
@@ -150,6 +160,9 @@ func falhaSelecao(ctx context.Context, err error) (resposta, int) {
 
 func despachar(ctx context.Context, f fonte, c configuracao, prova *autoridade, m geracoes.Manifesto, op operacao) (resposta, int) {
 	a, pedido := c.adocao(), op.restauracao
+	if op.reterLegado {
+		return despacharRetencaoLegada(ctx, f, c, prova, m, op)
+	}
 	conferir := func(ctx context.Context, observada rotina.Adocao) error {
 		if observada != a || ctx.Err() != nil || !f.revalidar(c, pedido.formato != "") {
 			return rotina.ErrAutoridade

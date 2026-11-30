@@ -19,7 +19,7 @@ func TestSupervisorRecusaFlagsEAmbienteDoOperador(t *testing.T) {
 	base := "frequenciapp-20261129T040000Z-01234567"
 	for _, args := range [][]string{
 		{"backup", "manual", "--forcar"}, {"backup", "--config=privado"}, {"status", "privado"},
-		{"backup", "manual", "--reter"}, {"retencao", "local"},
+		{"backup", "manual", "--reter"}, {"retencao", "local"}, {"retencao"}, {"retencao", "legado"},
 		{"atualizar"}, {"atualizar", "privado"}, {"atualizar", "manual", "--prova=privado"},
 		{"atualizar", "agendado", "--revisao=privado"}, {"atualizar", "manual", "--socket=privado"},
 		{"restaurar", "local", "/privado/" + base, sha}, {"restaurar", "local", base, "privado"},
