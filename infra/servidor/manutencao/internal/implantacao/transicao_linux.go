@@ -143,23 +143,34 @@ func registros(ms []migrador.Migracao) []lote.Registro {
 
 func arquivosTransicao(p Pedido, base []lote.Registro, a migrador.Aprovacao) ([]migrador.Arquivo, error) {
 	d := lote.Classificar(p.MigracoesBase, p.MigracoesAlvo, base)
-	mesmaMigracao := func(p migrador.Migracao, g lote.Migracao) bool { return p.Nome == g.Nome && p.SHA256 == g.SHA256 }
 	// A política genérica pode recusar o primeiro pai ou o subconjunto de
 	// SQL. A única exceção é o par pinado em migrador.ValidarTransicao.
-	if (d.Classe != lote.RequerEnsaio && d.Classe != lote.ForaDaPolitica) || d.Base != a.Base || d.Alvo != a.Alvo ||
+	if d.Classe != lote.RequerEnsaio && d.Classe != lote.ForaDaPolitica {
+		return nil, recusa("historico_ou_migracoes_divergentes")
+	}
+	arqs, err := arquivosConferidos(p.MigracoesAlvo, d, a)
+	if err != nil {
+		return nil, err
+	}
+	if err := migrador.ValidarTransicao(migrador.Pedido{Base: d.Base, Alvo: d.Alvo, Aprovacao: a, Arquivos: arqs}); err != nil {
+		return nil, recusa("lote_fora_da_transicao_qualificada")
+	}
+	return arqs, nil
+}
+
+func arquivosConferidos(alvo lote.Inventario, d lote.Diagnostico, a migrador.Aprovacao) ([]migrador.Arquivo, error) {
+	mesmaMigracao := func(p migrador.Migracao, g lote.Migracao) bool { return p.Nome == g.Nome && p.SHA256 == g.SHA256 }
+	if d.Base != a.Base || d.Alvo != a.Alvo ||
 		!slices.EqualFunc(a.Anteriores, d.Anteriores, mesmaMigracao) || !slices.EqualFunc(a.Novas, d.Novas, mesmaMigracao) {
 		return nil, recusa("historico_ou_migracoes_divergentes")
 	}
-	conteudo := make(map[string]string, len(p.MigracoesAlvo.Entradas))
-	for _, e := range p.MigracoesAlvo.Entradas {
+	conteudo := make(map[string]string, len(alvo.Entradas))
+	for _, e := range alvo.Entradas {
 		conteudo[e.Caminho] = e.Conteudo
 	}
 	arqs := make([]migrador.Arquivo, 0, len(d.Anteriores)+len(d.Novas))
 	for _, m := range slices.Concat(d.Anteriores, d.Novas) {
 		arqs = append(arqs, migrador.Arquivo{Nome: m.Nome, SQL: conteudo[m.Caminho]})
-	}
-	if err := migrador.ValidarTransicao(migrador.Pedido{Base: d.Base, Alvo: d.Alvo, Aprovacao: a, Arquivos: arqs}); err != nil {
-		return nil, recusa("lote_fora_da_transicao_qualificada")
 	}
 	return arqs, nil
 }
