@@ -8,7 +8,7 @@
 2. O retrato SQL independente vem de `docker exec` por ID no mesmo contêiner: identificador de cluster, OIDs de banco e schema, partida, porta e diretório de dados. Nenhuma credencial do bootstrap é passada ao ator.
 3. O ator recebe só o subdiretório do socket por bind somente leitura, as ferramentas de leitura e o pin por stdin. Confere namespaces de rede, montagem e PID distintos, UID/GID 1000, ausência de grupos suplementares, `NoNewPrivs=1`, capacidades zeradas e recusa de escrita com `EROFS`. Não recebe o daemon, o restante do volume ou o diretório de configuração. O login `ensaio` usa `peer` em sessão de leitura; a tentativa administrativa sem credencial é recusada. O teste reconfere o pin e o hash do ambiente depois da sessão e compara a identidade SQL do ator com o retrato independente, sem montar a origem de backup.
 
-O `/tmp` do ator é um tmpfs privado de 8 MiB com modo `01777`, para que o UID 1000 possa criar a raiz vazia `0700` exigida pela guarda e o alias temporário usado pelo migrador. O socket e o marcador de DDL, quando presente, continuam em montagens somente leitura separadas.
+O `/tmp` do ator é um tmpfs privado de 8 MiB com modo `01777`, para que o UID 1000 possa criar a raiz vazia `0700` exigida pela guarda e o alias temporário usado pelo migrador. Apenas os diretórios que dão acesso ao `psql`, às suas bibliotecas e ao marcador recebem modo `0755`, para permitir a travessia sem conceder escrita ao ator. O socket e o marcador de DDL, quando presente, continuam em montagens somente leitura separadas. A sonda distingue falha na partida do cliente, conexão, autenticação, consulta e divergência de identidade, sem imprimir a saída bruta do processo.
 
 ## Seleção no runner hospedado
 

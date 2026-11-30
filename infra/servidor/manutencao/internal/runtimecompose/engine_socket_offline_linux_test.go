@@ -118,11 +118,14 @@ func testarSocketSemEngine(t *testing.T, ddl bool) {
 	}
 	outro := i
 	outro.Identidade.Inicio = "1"
-	if _, err := outro.sondar(ctx, auth); err == nil {
-		t.Fatal("ator aceitou outro instante de partida com o mesmo inode")
+	if _, err := outro.sondar(ctx, auth); err == nil || err.Error() != "sessão Unix não corresponde ao postmaster fixado" {
+		t.Fatal("a sonda não identificou outro instante de partida com o mesmo inode:", err)
 	}
-	if _, err := clienteSocketPGQA(ctx, socket, "postgres", bancoSocketQA, "", "-c", "SELECT 1").Output(); err == nil {
-		t.Fatal("sessão administrativa sem credencial foi aceita")
+	if _, err := consultarSocketPGQA(ctx, socket, "postgres", "", ""); err == nil || err.Error() != "sessão psql recusada na autenticação" {
+		t.Fatal("a sonda não identificou recusa de autenticação administrativa:", err)
+	}
+	if _, err := consultarSocketPGQA(ctx, auth, "ensaio", "", ""); err == nil || err.Error() != "cliente psql não alcançou o socket Unix" {
+		t.Fatal("a sonda não identificou a ausência do socket:", err)
 	}
 	if ddl {
 		sql := func(banco, texto string) string {

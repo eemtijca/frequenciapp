@@ -86,8 +86,11 @@ func (i entradaAtorSocketQA) sondar(ctx context.Context, raiz string) (string, e
 	if i.DDL != nil && i.Identidade.Rede == ipBancoTrocaQA {
 		escuta = ipBancoTrocaQA // Só a troca com DDL projeta essa escuta privativa.
 	}
-	if i.Pin.UID != uidAtorSocketQA || i.Pin.Conferir() != nil || !i.Identidade.valida("postgres", escuta) {
-		return "", errors.New("pin ou identidade administrativa divergente")
+	if i.Pin.UID != uidAtorSocketQA || i.Pin.Conferir() != nil {
+		return "", errors.New("pin inicial do socket divergente")
+	}
+	if !i.Identidade.valida("postgres", escuta) {
+		return "", errors.New("identidade administrativa inválida")
 	}
 	e := migracaooperacional.Ensaio{Destino: migrador.Destino{PSQL: clientePGQA, Socket: filepath.Dir(i.Pin.Caminho),
 		Porta: 5432, Banco: bancoSocketQA, Usuario: "ensaio", SocketEsperado: i.Pin}, RaizAutorizacao: raiz, RedeDoHost: i.RedePai}
@@ -102,10 +105,19 @@ func (i entradaAtorSocketQA) sondar(ctx context.Context, raiz string) (string, e
 		return "", errors.New("guarda do ambiente composto recusou o ator")
 	}
 	got, err := consultarSocketPGQA(ctx, e.Destino.Socket, "ensaio", "", escuta)
+	if err != nil {
+		return "", err
+	}
 	want := i.Identidade
 	want.Usuario, want.Admin = "ensaio", false
-	if err != nil || got != want || i.Pin.Conferir() != nil || e.AmbienteCompostoSHA256() != ambiente {
+	if got != want {
 		return "", errors.New("sessão Unix não corresponde ao postmaster fixado")
+	}
+	if i.Pin.Conferir() != nil {
+		return "", errors.New("pin do socket divergiu após a consulta")
+	}
+	if e.AmbienteCompostoSHA256() != ambiente {
+		return "", errors.New("hash do ambiente composto divergiu após a consulta")
 	}
 	return ambiente, nil
 }
@@ -113,11 +125,48 @@ func (i entradaAtorSocketQA) sondar(ctx context.Context, raiz string) (string, e
 func consultarSocketPGQA(ctx context.Context, dir, usuario, senha, escuta string) (identidadeSocketQA, error) {
 	c := clienteSocketPGQA(ctx, dir, usuario, bancoSocketQA, senha, "-c", sqlIdentidadeSocketQA)
 	out, err := c.Output()
+	if err != nil {
+		return identidadeSocketQA{}, erroClienteSocketQA(ctx, err)
+	}
 	var i identidadeSocketQA
-	if err != nil || json.Unmarshal(out, &i) != nil || !i.valida(usuario, escuta) {
-		return identidadeSocketQA{}, errors.New("identidade SQL do PostgreSQL não confirmada")
+	if json.Unmarshal(out, &i) != nil {
+		return identidadeSocketQA{}, errors.New("resposta da consulta de identidade não é JSON válido")
+	}
+	if !i.valida(usuario, escuta) {
+		return identidadeSocketQA{}, errors.New("identidade SQL não atende ao perfil da sessão Unix")
 	}
 	return i, nil
+}
+
+// Não propaga stderr, SQL, caminhos nem credenciais da sessão.
+func erroClienteSocketQA(ctx context.Context, err error) error {
+	var saida *exec.ExitError
+	switch {
+	case ctx.Err() != nil:
+		return errors.New("sonda psql cancelada ou fora do prazo")
+	case errors.Is(err, syscall.EACCES):
+		return errors.New("execução do psql recusada por permissão (EACCES)")
+	case errors.Is(err, syscall.ENOENT):
+		return errors.New("executável do psql ou interpretador ELF indisponível (ENOENT)")
+	case !errors.As(err, &saida):
+		return errors.New("falha ao iniciar ou aguardar o psql")
+	}
+	msg := saida.Stderr
+	switch {
+	case bytes.Contains(msg, []byte("error while loading shared libraries")), bytes.Contains(msg, []byte("symbol lookup error")), bytes.Contains(msg, []byte("version lookup error")),
+		bytes.Contains(msg, []byte("version `")) && bytes.Contains(msg, []byte("' not found (required by ")):
+		return errors.New("carregador não resolveu as bibliotecas do psql")
+	case saida.ExitCode() == 3, bytes.HasPrefix(msg, []byte("ERROR:")):
+		return errors.New("consulta psql de identidade recusada pelo PostgreSQL")
+	case bytes.Contains(msg, []byte("Permission denied")):
+		return errors.New("cliente psql sem permissão de acesso")
+	case bytes.Contains(msg, []byte("authentication")), bytes.Contains(msg, []byte("no password supplied")), bytes.Contains(msg, []byte("no pg_hba.conf entry")):
+		return errors.New("sessão psql recusada na autenticação")
+	case bytes.Contains(msg, []byte("Connection refused")), bytes.Contains(msg, []byte("No such file or directory")):
+		return errors.New("cliente psql não alcançou o socket Unix")
+	default:
+		return errors.New("cliente psql terminou sem confirmar a sessão")
+	}
 }
 
 func clienteSocketPGQA(ctx context.Context, dir, usuario, banco, senha string, args ...string) *exec.Cmd {
@@ -233,11 +282,18 @@ func executarAtorSocketQA(t *testing.T, ctx context.Context, origem string, i en
 	// Só o tmpfs privado de /tmp permite ao ator criar a raiz 0700 e o alias do migrador.
 	args := []string{"--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
 		"--clearenv", "--die-with-parent", "--new-session", "--cap-drop", "ALL", "--cap-add", "CAP_SETUID", "--cap-add", "CAP_SETGID", "--cap-add", "CAP_SETPCAP",
-		"--proc", "/proc", "--dev", "/dev", "--size", "8388608", "--perms", "01777", "--tmpfs", "/tmp",
+		"--proc", "/proc", "--dev", "/dev", "--size", "8388608", "--perms", "01777", "--tmpfs", "/tmp"}
+	// O Bubblewrap cria os pais implícitos com 0700. O setpriv ainda
+	// carrega como root, mas o ator UID 1000 precisa atravessar esses pais
+	// para executar o psql e seu carregador. Nada é gravável pelo ator aqui.
+	for _, dir := range []string{"/usr", "/usr/lib", "/usr/lib/postgresql", "/usr/lib/postgresql/17", "/usr/lib/postgresql/17/bin"} {
+		args = append(args, "--perms", "0755", "--dir", dir)
+	}
+	args = append(args,
 		"--ro-bind", "/usr/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu", "--ro-bind", "/usr/lib64", "/usr/lib64",
 		"--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
 		"--ro-bind", clientePGQA, clientePGQA, "--ro-bind", "/usr/bin/setpriv", "/setpriv",
-		"--ro-bind", exe, "/ator", "--ro-bind", origem, dirAtorSocketQA}
+		"--ro-bind", exe, "/ator", "--ro-bind", origem, dirAtorSocketQA)
 	if i.DDL != nil {
 		marcador := marcadorSupervisorDDLQA
 		if err := os.WriteFile(marcador, []byte(i.DDL.Marcador()), 0444); err != nil || os.Chmod(marcador, 0444) != nil {
@@ -248,7 +304,7 @@ func executarAtorSocketQA(t *testing.T, ctx context.Context, origem string, i en
 				t.Error("marcador descartável não retirado")
 			}
 		}()
-		args = append(args, "--ro-bind", marcador, dirMarcadorDDLQA+"/autorizar")
+		args = append(args, "--perms", "0755", "--dir", dirMarcadorDDLQA, "--ro-bind", marcador, dirMarcadorDDLQA+"/autorizar")
 	}
 	args = append(args, "--setenv", "FA_QA_ATOR_SOCKET", "1", "--chdir", "/",
 		"/setpriv", "--reuid=1000", "--regid=1000", "--clear-groups", "--bounding-set=-all", "--inh-caps=-all", "--ambient-caps=-all", "--no-new-privs",
