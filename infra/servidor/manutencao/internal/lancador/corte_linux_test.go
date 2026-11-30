@@ -16,6 +16,7 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
 )
 
@@ -75,7 +76,26 @@ func TestSupervisorCorteQA(t *testing.T) {
 	if len(os.Args) < 4 || os.Args[2] != "--" {
 		t.Fatal("Entrada one-shot do ensaio inválida.")
 	}
-	os.Exit(executar(t.Context(), os.Args[3:], os.Stdout, fonte{"/perfil", uint32(os.Geteuid())}, &autoridade{conferir: provarCorteQA}))
+	os.Exit(executarSupervisorCorteQA(t, os.Args[3:]))
+}
+
+func executarSupervisorCorteQA(t *testing.T, args []string) int {
+	t.Helper()
+	// O manifesto é vinculado localmente na fixture; o broker não o autentica.
+	base, err := os.MkdirTemp("/tmp", "corte-selecao-qa-")
+	precisa(t, err)
+	defer func() { precisa(t, os.RemoveAll(base)) }()
+	raiz := filepath.Join(base, "geracoes")
+	_, primeira := selecaoQA(t, raiz)
+	s := abrirSelecaoQA(t, raiz)
+	defer func() { precisa(t, s.Fechar()) }()
+	prova := &autoridade{selecao: s, conferir: func(ctx context.Context, m geracoes.Manifesto, op operacao, a rotina.Adocao) error {
+		if op != (operacao{modo: rotina.Manual}) || !bytes.Equal(serializar(t, m), primeira.Manifesto) {
+			return rotina.ErrAutoridade
+		}
+		return provarCorteQA(ctx, a)
+	}}
+	return executar(t.Context(), args, os.Stdout, fonte{"/perfil", uint32(os.Geteuid())}, prova)
 }
 
 func provarCorteQA(ctx context.Context, a rotina.Adocao) error {

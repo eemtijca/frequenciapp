@@ -8,8 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"syscall"
@@ -26,6 +29,16 @@ import (
 
 func TestTrocaEmDoisCiclosQualificadosSemReusarSequencia(t *testing.T) {
 	e, a := prepararPilha(t)
+	trava, err := os.Stat(e.trava)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identidade := e.estado.Identidade
+	identidade.Redes = maps.Clone(identidade.Redes)
+	identidade.Preservados = maps.Clone(identidade.Preservados)
+	historico := slices.Clone(e.estado.Historico)
+	registros := e.registrosDoJournal()
+	idAnterior := e.estado.App.ID
 	for _, ciclo := range []struct {
 		base, alvo string
 		seq        uint64
@@ -38,16 +51,42 @@ func TestTrocaEmDoisCiclosQualificadosSemReusarSequencia(t *testing.T) {
 			invalido.Troca.Qualificacao.Pacote.Assinatura = nil
 			exigir(t, e.tentar(invalido, a, time.Now), implantacao.Deferido, "qualificacao_nao_confirmada")
 			e.journal(0, false)
+		} else {
+			// A base já é b, mas a sequência usada em a -> b não pode autorizar b -> c.
+			exigir(t, e.tentar(e.pedido(ciclo.base, ciclo.alvo, 1), a, time.Now), implantacao.Deferido, "qualificacao_ja_consumida")
+		}
+		if !maps.Equal(registros, e.registrosDoJournal()) {
+			t.Fatal("recusa alterou os registros existentes ou reservou outra intenção")
 		}
 		exigir(t, e.tentar(p, a, time.Now), implantacao.Confirmado, "app_atualizado")
 		e.journal(int(ciclo.seq), false)
-		if e.partidas != int(ciclo.seq) || e.estado.App.Revisao != p.Modelos.Alvo || e.estado.App.ImagemID != digest(ciclo.alvo) {
+		app := e.estado.App
+		if e.partidas != int(ciclo.seq) || app.ID == idAnterior || !app.Saudavel ||
+			app.Revisao != p.Modelos.Alvo || app.RevisaoSaude != p.Modelos.Alvo || app.ImagemID != digest(ciclo.alvo) {
 			t.Fatal("a troca não serviu a revisão e a imagem qualificadas")
 		}
+		if atual, err := os.Stat(e.trava); err != nil || !os.SameFile(trava, atual) {
+			t.Fatal("a troca substituiu a trava provisionada")
+		}
+		if !reflect.DeepEqual(identidade, e.estado.Identidade) || !slices.Equal(historico, e.estado.Historico) {
+			t.Fatal("a troca exclusiva alterou a identidade preservada ou o histórico do banco sintético")
+		}
+		depois := e.registrosDoJournal()
+		if len(depois) != len(registros)+2 {
+			t.Fatal("o ciclo não acrescentou exatamente uma intenção e um desfecho")
+		}
+		for nome, conteudo := range registros {
+			if depois[nome] != conteudo {
+				t.Fatal("o ciclo reescreveu registros anteriores do journal")
+			}
+		}
+		registros, idAnterior = depois, app.ID
 	}
-	exigir(t, e.tentar(e.pedido("c", "d", 2), a, time.Now), implantacao.Deferido, "qualificacao_ja_consumida")
+	repetido := e.pedido("c", "d", 2)
+	appAntesDaRecusa := e.estado.App
+	exigir(t, e.tentar(repetido, a, time.Now), implantacao.Deferido, "qualificacao_ja_consumida")
 	e.journal(2, false)
-	if e.partidas != 2 || e.estado.App.Revisao != strings.Repeat("c", 40) {
+	if !maps.Equal(registros, e.registrosDoJournal()) || e.partidas != 2 || e.estado.App != appAntesDaRecusa {
 		t.Fatal("repetir a sequência mudou a instalação sintética")
 	}
 }
@@ -95,16 +134,94 @@ func TestJanelaFechaEntreIntencaoEEntregaAoExecutor(t *testing.T) {
 	}
 }
 
+func TestDesfechoDaTrocaConfereAutoridadeDepoisDoRetratoFinal(t *testing.T) {
+	for _, caso := range []struct {
+		nome         string
+		fecharJanela bool
+		revogar      bool
+	}{
+		{nome: "revogação com janela aberta", revogar: true},
+		{nome: "revogação com janela fechada", fecharJanela: true, revogar: true},
+		{nome: "janela fechada com autoridade vigente", fecharJanela: true},
+	} {
+		t.Run(caso.nome, func(t *testing.T) {
+			e, a := prepararPilha(t)
+			p := e.pedido("a", "b", 1)
+			a.Janela = agenda.Politica{InicioMinuto: 240, FimMinuto: 285, Tentativas: 1, Intervalo: time.Minute}
+			agora := time.Date(2026, 11, 29, 7, 30, 0, 0, time.UTC)
+			relogio := func() time.Time { return agora }
+			var pendente map[string]string
+			conferiuDepois := false
+			a.Motor.ConferirLegado = func(context.Context) (string, error) {
+				e.exigirTrava()
+				if pendente != nil {
+					conferiuDepois = true
+					if caso.revogar {
+						return "", execucao.ErrLegado
+					}
+				}
+				return a.Motor.Alvo, nil
+			}
+			e.aoColherRetratoAlvo = func() {
+				e.journal(0, true)
+				pendente = e.registrosDoJournal()
+				if caso.fecharJanela {
+					agora = agora.Add(15 * time.Minute)
+				}
+			}
+			r := e.tentar(p, a, relogio)
+			if pendente == nil || e.partidas != 1 || !e.estado.App.Saudavel || e.estado.App.Revisao != p.Modelos.Alvo {
+				t.Fatal("a tentativa não produziu um retrato positivo do app alvo após uma partida")
+			}
+			if !caso.revogar {
+				exigir(t, r, implantacao.Confirmado, "app_atualizado")
+				e.journal(1, false)
+			} else {
+				exigir(t, r, implantacao.Inconclusivo, "confirmacao_incerta")
+				e.journal(0, true)
+				if !maps.Equal(pendente, e.registrosDoJournal()) {
+					t.Fatal("a revogação alterou a intenção ou acrescentou desfecho")
+				}
+
+				// Com janela aberta e autoridade restabelecida, a pendência é a única barreira.
+				a.Motor.ConferirLegado = e.cfg.ConferirLegado
+				agora = time.Date(2026, 11, 29, 7, 30, 0, 0, time.UTC)
+				for _, candidata := range []Pedido{p, e.pedido("b", "c", 2)} {
+					exigir(t, e.tentar(candidata, a, relogio), implantacao.Inconclusivo, "intencao_pendente")
+				}
+				e.journal(0, true)
+				if e.partidas != 1 || !maps.Equal(pendente, e.registrosDoJournal()) {
+					t.Fatal("um novo disparo repetiu a partida ou alterou a pendência")
+				}
+			}
+			if !conferiuDepois {
+				t.Fatal("a publicação não voltou a conferir a autoridade depois do retrato final")
+			}
+		})
+	}
+}
+
 func TestSaudeDivergenteConservaPendenciaSemRepetirTroca(t *testing.T) {
 	e, a := prepararPilha(t)
-	p := e.pedido("a", "b", 1)
+	exigir(t, e.tentar(e.pedido("a", "b", 1), a, time.Now), implantacao.Confirmado, "app_atualizado")
+	e.journal(1, false)
+	p := e.pedido("b", "c", 2)
 	e.falhaSaude = true
 	exigir(t, e.tentar(p, a, time.Now), implantacao.Inconclusivo, "estado_final_nao_confirmado")
-	e.journal(0, true)
-	exigir(t, e.tentar(p, a, time.Now), implantacao.Inconclusivo, "intencao_pendente")
-	if e.partidas != 1 {
-		t.Fatal("partida sem confirmação foi repetida")
+	e.journal(1, true)
+	pendente := e.registrosDoJournal()
+	// Mesmo com saúde recuperada e uma candidata nova, não se reaplica nem avança.
+	e.estado.App.Saudavel = true
+	bloquear := func(pedido Pedido) {
+		t.Helper()
+		exigir(t, e.tentar(pedido, a, time.Now), implantacao.Inconclusivo, "intencao_pendente")
+		e.journal(1, true)
+		if e.partidas != 2 || !maps.Equal(pendente, e.registrosDoJournal()) {
+			t.Fatal("pendência não bloqueou uma nova partida ou foi reescrita")
+		}
 	}
+	bloquear(p)
+	bloquear(e.pedido("c", "d", 3))
 }
 
 func exigir(t *testing.T, r implantacao.Resultado, estado implantacao.Estado, motivo string) {
@@ -117,15 +234,16 @@ func exigir(t *testing.T, r implantacao.Resultado, estado implantacao.Estado, mo
 // O estado só muda ao receber a projeção selada. O motor e a verificação do
 // recibo são reais. A fixture não abre socket, saúde HTTP nem PostgreSQL.
 type pilha struct {
-	t             *testing.T
-	cfg           execucao.Configuracao
-	trava         string
-	estado        implantacao.Observacao
-	alvo          string
-	partidas      int
-	falhaSaude    bool
-	antesDePartir func()
-	transporte    runtimecompose.Executor
+	t                   *testing.T
+	cfg                 execucao.Configuracao
+	trava               string
+	estado              implantacao.Observacao
+	alvo                string
+	partidas            int
+	falhaSaude          bool
+	antesDePartir       func()
+	aoColherRetratoAlvo func()
+	transporte          runtimecompose.Executor
 }
 
 func prepararPilha(t *testing.T) (*pilha, Adocao) {
@@ -207,7 +325,11 @@ func (e *pilha) tentar(p Pedido, a Adocao, agora func() time.Time) implantacao.R
 
 func (e *pilha) Observar(context.Context, implantacao.Plano) (implantacao.Observacao, error) {
 	e.exigirTrava()
-	return e.estado, nil
+	retrato := e.estado
+	if e.aoColherRetratoAlvo != nil && retrato.App.Revisao == e.alvo {
+		e.aoColherRetratoAlvo()
+	}
+	return retrato, nil
 }
 
 func (e *pilha) AplicarApp(ctx context.Context, p implantacao.Partida) error {
@@ -259,4 +381,25 @@ func (e *pilha) journal(n int, pendente bool) {
 	if err != nil || j.Encerradas != n || (j.Pendente != "") != pendente {
 		e.t.Fatalf("journal: encerradas=%d, pendente=%t, erro=%v", j.Encerradas, j.Pendente != "", err)
 	}
+}
+
+// Compara os bytes observáveis, sem reimplementar o leitor do journal.
+func (e *pilha) registrosDoJournal() map[string]string {
+	e.t.Helper()
+	registros := make(map[string]string)
+	raiz := os.DirFS(e.cfg.RaizJournal)
+	err := fs.WalkDir(raiz, ".", func(nome string, entrada fs.DirEntry, err error) error {
+		if err != nil || entrada.IsDir() {
+			return err
+		}
+		b, err := fs.ReadFile(raiz, nome)
+		if err == nil {
+			registros[nome] = string(b)
+		}
+		return err
+	})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return registros
 }

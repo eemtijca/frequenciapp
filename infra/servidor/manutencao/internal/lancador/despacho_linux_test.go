@@ -15,6 +15,7 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retencao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
 )
@@ -36,8 +37,18 @@ func TestDespachoProtegidoQA(t *testing.T) {
 		}
 		return errors.Is(err, syscall.EWOULDBLOCK)
 	}
-	prova := &autoridade{conferir: func(_ context.Context, atual rotina.Adocao) error {
-		if atual != a || !trancada() {
+	raizSelecao := filepath.Join(q.raiz, "geracoes")
+	_, primeira := selecaoQA(t, raizSelecao)
+	s := abrirSelecaoQA(t, raizSelecao)
+	defer s.Fechar()
+	pedidoEsperado := operacao{modo: rotina.Agendado}
+	var pedidoRecusado operacao
+	prova := &autoridade{selecao: s, conferir: func(_ context.Context, m geracoes.Manifesto, pedido operacao, atual rotina.Adocao) error {
+		if atual != a || !bytes.Equal(serializar(t, m), primeira.Manifesto) || !trancada() || !travaOcupadaQA(filepath.Join(raizSelecao, "trava")) {
+			t.Fatal("Verificador recebeu adoção ou manifesto divergente, ou executou sem as duas travas.")
+		}
+		if pedido != pedidoEsperado {
+			pedidoRecusado = pedido
 			return rotina.ErrAutoridade
 		}
 		return nil
@@ -65,6 +76,7 @@ func TestDespachoProtegidoQA(t *testing.T) {
 	prova.retencao = func(_ context.Context, atual rotina.Adocao, b rotina.BackupConfirmado) (estadoRetencao, error) {
 		j, err := execucao.InspecionarRetrato(a.RaizJournal, a.Alvo, "")
 		if err != nil || (consultas == 0 && (j.Encerradas != 1 || j.Pendente != "")) || atual != a || !trancada() ||
+			!travaOcupadaQA(filepath.Join(raizSelecao, "trava")) ||
 			b.Evidencia.Desfecho != execucao.Aplicado || b.Evidencia.ProvaSHA256 != b.Conjunto.ReciboSHA256 {
 			t.Fatal("Retenção consultada sem a trava ou sem confirmação durável de backup.")
 		}
@@ -98,6 +110,7 @@ func TestDespachoProtegidoQA(t *testing.T) {
 
 	b := destinoDespacho(t, q, a.Banco)
 	plano := planoRestauracao{conjunto: *r.Conjunto, banco: b, chaveiro: q.privado}
+	pedidoEsperado = operacao{restauracao: pedidoRestauracao{formato: "local", conjunto: *r.Conjunto}}
 	pins := []recurso{{b.Socket, diretorioPrivado}, {filepath.Join(b.Socket, fmt.Sprintf(".s.PGSQL.%d", b.Porta)), socketPrivado}, {q.privado, diretorioPrivado}}
 	ids := make([]pino, len(pins))
 	for i, p := range pins {
@@ -126,6 +139,12 @@ func TestDespachoProtegidoQA(t *testing.T) {
 		},
 	}
 	args := []string{"restaurar", "local", r.Conjunto.Base, r.Conjunto.ReciboSHA256}
+	travaSelecao, err := os.Open(filepath.Join(raizSelecao, "trava"))
+	precisa(t, err)
+	defer travaSelecao.Close()
+	precisa(t, syscall.Flock(int(travaSelecao.Fd()), syscall.LOCK_EX|syscall.LOCK_NB))
+	chamar(3, "selecao_ocupada", args...)
+	precisa(t, syscall.Flock(int(travaSelecao.Fd()), syscall.LOCK_UN))
 	chamar(3, "autoridade_nao_comprovada", "restaurar", "local", r.Conjunto.Base, strings.Repeat("3", 64))
 	chamar(3, "autoridade_nao_comprovada", "restaurar", "legado", r.Conjunto.Base, r.Conjunto.ReciboSHA256)
 	precisa(t, syscall.Flock(int(q.trava.Fd()), syscall.LOCK_EX|syscall.LOCK_NB))
@@ -141,6 +160,7 @@ func TestDespachoProtegidoQA(t *testing.T) {
 	prova.retencao = func(_ context.Context, _ rotina.Adocao, _ rotina.BackupConfirmado) (estadoRetencao, error) {
 		return estadoRetencao{}, rotina.ErrAutoridade
 	}
+	pedidoEsperado = operacao{modo: rotina.Manual}
 	parcial := chamar(3, "backup_confirmado_retencao_nao_confirmada", "backup", "manual")
 	if parcial.Conjunto == nil || parcial.RetencaoLocal == "" {
 		t.Fatal("Recusa da retenção ocultou o backup já confirmado.")
@@ -152,6 +172,21 @@ func TestDespachoProtegidoQA(t *testing.T) {
 	// confundir a guarda com a anterior presença da tabela no destino.
 	q.consultarDespacho(b, "postgres", "CREATE DATABASE revogacao TEMPLATE template0")
 	b.Nome, plano.banco.Nome = "revogacao", "revogacao"
+	pedidoEsperado = operacao{restauracao: pedidoRestauracao{formato: "local", conjunto: *r.Conjunto}}
+	// O segundo backup é um conjunto real, aceito pelo catálogo, mas não é
+	// o pedido autorizado. A recusa deve passar pelo verificador sob as travas.
+	plano.conjunto = *parcial.Conjunto
+	chamar(3, "autoridade_nao_comprovada", "restaurar", "local", plano.conjunto.Base, plano.conjunto.ReciboSHA256)
+	if pedidoRecusado != (operacao{restauracao: pedidoRestauracao{formato: "local", conjunto: plano.conjunto}}) {
+		t.Fatal("O conjunto alternativo não chegou ao verificador independente como pedido de restauração.")
+	}
+	if j := chamar(0, "retrato_sem_autoridade", "status").Journal; j == nil || j.Encerradas != 4 || j.Pendente {
+		t.Fatal("A recusa do pedido divergente alterou o journal.")
+	}
+	if q.consultarDespacho(b, b.Nome, "SELECT to_regclass('public.medidas') IS NULL") != "t" {
+		t.Fatal("A recusa do pedido divergente alterou o destino.")
+	}
+	plano.conjunto = *r.Conjunto
 	revogar = true
 	chamar(3, "operacao_incerta", args...)
 	if q.consultarDespacho(b, b.Nome, "SELECT to_regclass('public.medidas') IS NULL") != "t" {

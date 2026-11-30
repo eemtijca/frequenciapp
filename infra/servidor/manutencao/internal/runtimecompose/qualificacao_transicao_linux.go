@@ -19,6 +19,15 @@ func conferirReciboTransicao(p implantacao.Pedido, plano migracaooperacional.Pla
 	if err != nil {
 		return false
 	}
+	verificador, err := autoridade.Preparar(p.Qualificacao.Politica, autoridade.Esperado{Vinculo: v, Lote: loteTransicao(plano.Aprovacao)})
+	if err != nil {
+		return false
+	}
+	_, err = verificador.Verificar(p.Qualificacao.Pacote, time.Now())
+	return err == nil
+}
+
+func loteTransicao(a migrador.Aprovacao) autoridade.Lote {
 	migracoes := func(ms []migrador.Migracao) []autoridade.Migracao {
 		r := make([]autoridade.Migracao, len(ms))
 		for i, m := range ms {
@@ -26,12 +35,5 @@ func conferirReciboTransicao(p implantacao.Pedido, plano migracaooperacional.Pla
 		}
 		return r
 	}
-	a := plano.Aprovacao
-	l := autoridade.Lote{Anteriores: migracoes(a.Anteriores), Novas: migracoes(a.Novas)}
-	verificador, err := autoridade.Preparar(p.Qualificacao.Politica, autoridade.Esperado{Vinculo: v, Lote: l})
-	if err != nil {
-		return false
-	}
-	_, err = verificador.Verificar(p.Qualificacao.Pacote, time.Now())
-	return err == nil
+	return autoridade.Lote{Anteriores: migracoes(a.Anteriores), Novas: migracoes(a.Novas)}
 }

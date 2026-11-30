@@ -32,7 +32,8 @@ func TestTransicaoRecusaLoteNaoQualificadoAntesDaTrava(t *testing.T) {
 	e.exigirJournal(t, 0, false)
 }
 
-func TestAdmissaoDoParAssinadoDaTransicao(t *testing.T) {
+func inventariosTransicaoQA(t *testing.T) (lote.Inventario, lote.Inventario, []migrador.Migracao, []migrador.Migracao) {
+	t.Helper()
 	const raiz = "prisma/migrations"
 	dir := filepath.Join("../../../../..", raiz)
 	entradas, err := os.ReadDir(dir)
@@ -66,6 +67,12 @@ func TestAdmissaoDoParAssinadoDaTransicao(t *testing.T) {
 			novas = append(novas, m)
 		}
 	}
+	return baseGit, alvoGit, antigas, novas
+}
+
+func TestAdmissaoDoParAssinadoDaTransicao(t *testing.T) {
+	baseGit, alvoGit, antigas, novas := inventariosTransicaoQA(t)
+	base, alvo := baseGit.Revisao, alvoGit.Revisao
 	for _, caso := range []string{"par válido", "canal de custódia ausente", "configuração adulterada", "chaves iguais", "recibo ausente", "recibo adulterado", "recibo expirado", "recibo de migração isolada", "sem declaração de ensaio migrador", "outra prova administrativa", "outro backup", "outro testemunho", "outro lote no recibo", "blobs alterados"} {
 		t.Run(caso, func(t *testing.T) {
 			e := prepararEnsaio(t)

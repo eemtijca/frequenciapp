@@ -1,5 +1,5 @@
 #!/bin/bash
-# Prova a recuperação local Go e, sob opção explícita, a do formato plano legado.
+# Prova o backup e a recuperação local Go, incluindo a recuperação legada opcional.
 set -euo pipefail
 umask 077
 if [[ ( $# != 3 && ( $# != 4 || ${4:-} != --legado ) ) || $EUID == 0 || $UID != "$EUID" ]]; then
@@ -24,7 +24,7 @@ for bin in /usr/lib/postgresql/17/bin/{postgres,initdb,pg_ctl,psql,pg_dump,pg_re
   fi
 done
 legado=()
-filtro='^TestRestauracaoLocalPostgres17$'
+filtro='^Test(EntradaAgendadaProduzBackup|RestauracaoLocal)Postgres17$'
 if [[ ${4:-} == --legado ]]; then
   produtor="$modulo/../../../scripts/servidor/recibos.mjs"
   if ! node=$(/usr/bin/realpath -e -- "$root/runtime/node") ||
@@ -33,7 +33,7 @@ if [[ ${4:-} == --legado ]]; then
     exit 2
   fi
   legado=(--ro-bind "$node" /runtime/node --ro-bind "$produtor" /runtime/recibos.mjs --setenv FREQUENCIAPP_RESTAURACAO_LEGADA_QA 1)
-  filtro='^TestRestauracao(Local|Legada)Postgres17$'
+  filtro='^Test(EntradaAgendadaProduzBackup|RestauracaoLocal|RestauracaoLegada)Postgres17$'
 fi
 rodada=$(mktemp -d "$scratch/restauracao-local.XXXXXXXX")
 if [[ ${4:-} == --legado ]]; then
@@ -53,7 +53,7 @@ if [[ $rc != 0 ]]; then cat "$rodada/build.log"; exit "$rc"; fi
 /usr/bin/timeout -k 5s 120s "${base[@]}" --ro-bind "$root" / --ro-bind "$rodada" /runtime "${legado[@]}" --proc /proc --dev /dev \
   --size 67108864 --tmpfs /dev/shm --size 268435456 --tmpfs /tmp --size 1048576 --tmpfs /run \
   --setenv HOME /tmp --setenv TMPDIR /tmp --setenv LC_ALL C --setenv TZ UTC --setenv PATH /usr/bin:/bin \
-  --setenv FREQUENCIAPP_RESTAURACAO_LOCAL_QA 1 --chdir / \
+  --setenv FREQUENCIAPP_ROTINA_QA 1 --setenv FREQUENCIAPP_RESTAURACAO_LOCAL_QA 1 --chdir / \
   /runtime/rotina.test -test.v -test.run "$filtro" -test.timeout=110s \
   > "$rodada/ensaio.log" 2>&1 || rc=$?
 printf '%s\n' "$rc" > "$rodada/ensaio.exit"

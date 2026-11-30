@@ -1,0 +1,298 @@
+//go:build fa_qa_ciclo
+
+// Consome as provas reais pelo coordenador, uma chamada por salto da adoção.
+package runtimecompose_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/atualizacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclomanutencao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/runtimecompose"
+)
+
+func TestTrocasSucessivasEngineDescartavel(t *testing.T) {
+	var c *cicloHospedadoQA
+	runtimecompose.EnsaiarTrocasSucessivasQA(t, func(ctx context.Context, s runtimecompose.SaltoQA) implantacao.Resultado {
+		if c == nil {
+			c = novoCicloHospedadoQA(t, ctx, s)
+		}
+		return c.disparar(t, ctx, s)
+	})
+}
+
+type cicloHospedadoQA struct {
+	geracoes               geracoesCicloQA
+	sondas                 int
+	adocao                 rotina.Adocao
+	chaveiro, travaSelecao string
+	travaOriginal          os.FileInfo
+	dropbox                *espelho.Dropbox
+	contarEnvios           func() (int, int)
+	anterior               mapaJournalQA
+	backupAnterior         copia.Conjunto
+}
+
+func novoCicloHospedadoQA(t *testing.T, ctx context.Context, s runtimecompose.SaltoQA) *cicloHospedadoQA {
+	t.Helper()
+	c := &cicloHospedadoQA{}
+	copiaDir := diretorioCicloQA(t, s.Raiz, "copias")
+	pubGPG, privGPG, destinatario := chavesGPGCicloQA(t, ctx, s.Raiz)
+	c.chaveiro = privGPG
+	var err error
+	c.travaOriginal, err = os.Stat(filepath.Join(s.Trava, "operacoes-"+s.Alvo+".lock"))
+	semErroCicloQA(t, err)
+	pub, chave, err := ed25519.GenerateKey(nil)
+	semErroCicloQA(t, err)
+	c.geracoes = novaSelecaoCicloQA(t, s.Raiz, pub, func(ctx context.Context, a, m *geracoes.Manifesto, r io.Reader) error {
+		c.sondas++
+		return provarGeracaoCicloQA(ctx, a, m, r)
+	})
+	c.travaSelecao = filepath.Join(c.geracoes.selecao, "trava")
+	// O publicador prepara o catálogo uma vez e não participa dos disparos.
+	c.geracoes.catalogo = selarCatalogoGeracoesQA(t, s.Raiz, map[uint64]geracoes.Pacote{
+		1: pacoteGeracaoCicloQA(t, chave, 1), 2: pacoteGeracaoCicloQA(t, chave, 2),
+	})
+	var externa espelho.AdocaoDropbox
+	c.dropbox, externa, _, _, c.contarEnvios = espelho.CenarioTLS(t)
+	c.adocao = rotina.Adocao{Alvo: s.Alvo, RevisaoSHA256: digestCicloQA([]byte("adoção descartável dos dois saltos")),
+		RaizTrava: s.Trava, RaizJournal: s.Journal, AncoraQualificacaoSHA256: s.Ancora,
+		Janela: agenda.Politica{FimMinuto: 1440, Tentativas: 1, Intervalo: time.Minute}, Banco: s.Origem, Schema: "public",
+		DiretorioCopia: copiaDir, DiretorioPostgres: "/usr/lib/postgresql/17/bin", BinarioGPG: "/usr/bin/gpg",
+		ChaveiroGPG: pubGPG, DestinatarioGPG: destinatario, Dropbox: externa}
+	c.anterior = lerJournalCicloQA(t, c.adocao)
+	return c
+}
+
+func (c *cicloHospedadoQA) disparar(t *testing.T, ctx context.Context, s runtimecompose.SaltoQA) implantacao.Resultado {
+	t.Helper()
+	a := c.adocao
+	if s.Alvo != a.Alvo || s.Origem != a.Banco || s.Journal != a.RaizJournal || s.Trava != a.RaizTrava || s.Ancora != a.AncoraQualificacaoSHA256 {
+		t.Fatal("a adoção foi substituída entre saltos")
+	}
+	sondas := c.sondas
+	m, err := c.geracoes.preparar(ctx)
+	semErroCicloQA(t, err)
+	sequencia := uint64(s.Indice + 1)
+	if m.Versao != sequencia || c.sondas != sondas+1 {
+		t.Fatal("a descoberta não selecionou e ensaiou a próxima geração")
+	}
+	supervisor, err := c.geracoes.abrirDisparo(m)
+	semErroCicloQA(t, err)
+	defer func() { semErroCicloQA(t, supervisor.Fechar()) }()
+	modo := rotina.Agendado
+	if s.Indice != 0 {
+		// A prova é emitida em outro processo com relógio real. Mantém o
+		// segundo disparo manual para não forjar data nem desativar antirreplay.
+		modo = rotina.Manual
+	}
+	plano, err := implantacao.Preparar(s.Modelos)
+	semErroCicloQA(t, err)
+	p := ciclomanutencao.PedidoElegivel{Modo: modo, HistoricoAgenda: agenda.Historico{Completo: true}, Dropbox: c.dropbox,
+		Recuperacao: rotina.AdocaoRecuperacao{Origem: a, Banco: s.Receptor, ChaveiroRecuperacao: c.chaveiro,
+			DiretorioEstagio: diretorioCicloQA(t, s.Raiz, fmt.Sprintf("estagio-%d", sequencia))},
+		Atualizacao: atualizacao.Pedido{Modelos: s.Modelos, Troca: s.Troca, HistoricoBanco: s.Historico}, Compose: s.Compose}
+	travaOp := filepath.Join(s.Trava, "operacoes-"+s.Alvo+".lock")
+	copiador := copia.Motor{DiretorioPostgres: a.DiretorioPostgres, BinarioGPG: a.BinarioGPG, ChaveiroGPG: a.ChaveiroGPG}
+	conferir := func(ctx context.Context, v ciclomanutencao.VinculoElegivel) error {
+		info, err := os.Stat(travaOp)
+		if err != nil || !os.SameFile(info, c.travaOriginal) || !flocksCicloQA(c.travaSelecao, travaOp) || s.ConferirBancos(ctx) != nil ||
+			v.Geracao != m || v.Modo != modo || v.Recuperacao != p.Recuperacao || v.Troca != plano.Dados() || v.BancoSHA256 != s.Troca.Identidade.Banco {
+			return rotina.ErrAutoridade
+		}
+		j := lerJournalCicloQA(t, a)
+		if !j.preserva(c.anterior) {
+			return rotina.ErrAutoridade
+		}
+		if v.Etapa == ciclomanutencao.VerificarBackup {
+			if v.BaseCopia != "" || v.ReciboSHA256 != "" || v.CatalogoSHA256 != "" || v.Recuperada != (execucao.Evidencia{}) {
+				return rotina.ErrAutoridade
+			}
+			return nil
+		}
+		conjunto := copia.Conjunto{Base: v.BaseCopia, ReciboSHA256: v.ReciboSHA256}
+		man, err := copiador.ConferirManifesto(a.Banco, a.Schema, a.DiretorioCopia, conjunto, a.DestinatarioGPG, a.Dropbox.Destino())
+		cat := rotina.CatalogoDropbox{Conjunto: conjunto, Manifesto: man}
+		if err != nil || cat.SHA256(a) != v.CatalogoSHA256 || j.confirmadoDepoisDe(c.anterior, execucao.BackupBanco, v.CatalogoSHA256) == (desfechoCicloQA{}) {
+			return rotina.ErrAutoridade
+		}
+		switch v.Etapa {
+		case ciclomanutencao.VerificarRecuperacao:
+			if v.Recuperada == (execucao.Evidencia{}) {
+				return nil
+			}
+		case ciclomanutencao.VerificarAtualizacao:
+			rec := j.confirmadoDepoisDe(c.anterior, execucao.Restaurar, v.Recuperada.ProvaSHA256)
+			if rec.Evidencia != (execucao.Evidencia{}) && rec.Evidencia == v.Recuperada {
+				return nil
+			}
+		}
+		return rotina.ErrAutoridade
+	}
+	_, envios := c.contarEnvios()
+	r, err := ciclomanutencao.ExecutarElegivel(ctx, supervisor, p, ciclomanutencao.AutoridadeElegivel{
+		Conferir: conferir, ObservarRecuperacao: s.ObservarRecuperacao})
+	semErroCicloQA(t, err)
+	if r.Atualizacao.Estado != implantacao.Confirmado {
+		return r.Atualizacao
+	}
+	_, totalEnvios := c.contarEnvios()
+	if r.Geracao != m || c.sondas != sondas+2 || r.Backup.Decisao != agenda.Executar || r.Backup.CatalogoDropbox == nil ||
+		r.Backup.Conjunto.Base == "" || r.Backup.Conjunto.Base == c.backupAnterior.Base ||
+		r.Backup.Conjunto.ReciboSHA256 == c.backupAnterior.ReciboSHA256 || totalEnvios-envios != len(r.Backup.CatalogoDropbox.Manifesto.Membros) {
+		t.Fatal("o salto não confirmou uma nova geração, agenda e cópia externa")
+	}
+	j := lerJournalCicloQA(t, a)
+	bkp := j.confirmadoDepoisDe(c.anterior, execucao.BackupBanco, r.Backup.CatalogoDropbox.SHA256(a))
+	rec := j.confirmadoDepoisDe(c.anterior, execucao.Restaurar, r.Recuperacao.ProvaSHA256)
+	troca := j.confirmadoDepoisDe(c.anterior, execucao.Atualizar, "")
+	if !j.preserva(c.anterior) || !bkp.Em.Before(rec.Em) || !rec.Em.Before(troca.Em) || rec.Evidencia != r.Recuperacao ||
+		troca.Qualificacao.Epoca != 1 || troca.Qualificacao.Sequencia != sequencia || r.Recuperacao.Desfecho != execucao.Aplicado {
+		t.Fatal("journal não confirma backup, recuperação e consumo da prova do mesmo salto, nessa ordem")
+	}
+	c.anterior, c.backupAnterior = j, r.Backup.Conjunto
+	return r.Atualizacao
+}
+
+func flocksCicloQA(caminhos ...string) bool {
+	for _, caminho := range caminhos {
+		f, err := os.Open(caminho)
+		if err != nil {
+			return false
+		}
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if f.Close() != nil || !errors.Is(err, syscall.EWOULDBLOCK) {
+			return false
+		}
+	}
+	return true
+}
+
+type mapaJournalQA map[string]string
+
+type desfechoCicloQA struct {
+	Evidencia    execucao.Evidencia
+	Em           time.Time
+	Qualificacao execucao.ConsumoQualificacao
+}
+
+func lerJournalCicloQA(t *testing.T, a rotina.Adocao) mapaJournalQA {
+	t.Helper()
+	_, err := execucao.InspecionarRetrato(a.RaizJournal, a.Alvo, a.AncoraQualificacaoSHA256)
+	semErroCicloQA(t, err)
+	m := mapaJournalQA{}
+	semErroCicloQA(t, filepath.WalkDir(a.RaizJournal, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err == nil {
+			m[p] = string(b)
+		}
+		return err
+	}))
+	return m
+}
+
+func (m mapaJournalQA) preserva(anterior mapaJournalQA) bool {
+	for p, b := range anterior {
+		if m[p] != b {
+			return false
+		}
+	}
+	return true
+}
+
+func (m mapaJournalQA) confirmadoDepoisDe(anterior mapaJournalQA, acao execucao.Acao, prova string) desfechoCicloQA {
+	var achado desfechoCicloQA
+	for p, b := range m {
+		if filepath.Base(p) != "desfecho.json" || anterior[p] != "" {
+			continue
+		}
+		i := m[filepath.Join(filepath.Dir(p), "intencao.json")]
+		var intencao struct {
+			Pedido       execucao.Pedido
+			Qualificacao execucao.ConsumoQualificacao
+		}
+		var d desfechoCicloQA
+		if json.Unmarshal([]byte(i), &intencao) != nil || intencao.Pedido.Acao != acao || json.Unmarshal([]byte(b), &d) != nil ||
+			d.Evidencia.IntencaoSHA256 != digestCicloQA([]byte(i)) || d.Evidencia.Desfecho != execucao.Aplicado || (prova != "" && d.Evidencia.ProvaSHA256 != prova) {
+			continue
+		}
+		if achado != (desfechoCicloQA{}) {
+			return desfechoCicloQA{}
+		}
+		d.Qualificacao = intencao.Qualificacao
+		achado = d
+	}
+	return achado
+}
+
+func diretorioCicloQA(t *testing.T, raiz, nome string) string {
+	t.Helper()
+	p := filepath.Join(raiz, nome)
+	semErroCicloQA(t, os.Mkdir(p, 0700))
+	return p
+}
+
+func chavesGPGCicloQA(t *testing.T, ctx context.Context, raiz string) (string, string, string) {
+	t.Helper()
+	pub, priv := diretorioCicloQA(t, raiz, "gpg-pub"), diretorioCicloQA(t, raiz, "gpg-priv")
+	gpg := func(home string, stdin []byte, args ...string) []byte {
+		cmd := exec.CommandContext(ctx, "/usr/bin/gpg", append([]string{"--no-options", "--batch", "--no-tty", "--homedir", home,
+			"--disable-dirmngr", "--pinentry-mode", "loopback", "--passphrase", ""}, args...)...)
+		cmd.Env = []string{"HOME=/nonexistent", "PATH=/usr/bin:/bin", "LC_ALL=C"}
+		cmd.Stdin = bytes.NewReader(stdin)
+		b, err := cmd.Output()
+		semErroCicloQA(t, err)
+		return b
+	}
+	t.Cleanup(func() {
+		ctx, cancelar := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancelar()
+		for _, home := range []string{priv, pub} {
+			cmd := exec.CommandContext(ctx, "/usr/bin/gpgconf", "--homedir", home, "--kill", "gpg-agent")
+			cmd.Env = []string{"HOME=/nonexistent", "PATH=/usr/bin:/bin", "LC_ALL=C"}
+			if cmd.Run() != nil {
+				t.Error("agente GPG descartável não encerrou")
+			}
+		}
+	})
+	fingerprint := func(tipo string) string {
+		var anterior string
+		for _, l := range strings.Split(string(gpg(priv, nil, "--with-colons", "--list-keys")), "\n") {
+			campos := strings.Split(l, ":")
+			if len(campos) > 9 && campos[0] == "fpr" && anterior == tipo {
+				return campos[9]
+			}
+			anterior = campos[0]
+		}
+		t.Fatal("fingerprint GPG da fixture não encontrado")
+		return ""
+	}
+	gpg(priv, nil, "--quick-generate-key", "Ciclo hospedado QA <ciclo@example.invalid>", "ed25519", "cert", "0")
+	id := fingerprint("pub")
+	gpg(priv, nil, "--quick-add-key", id, "cv25519", "encr", "0")
+	gpg(pub, gpg(priv, nil, "--export", id), "--import")
+	return pub, priv, fingerprint("sub")
+}
