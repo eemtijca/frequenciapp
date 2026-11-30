@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 # Orquestra o corte sintético; todo ator com efeitos roda em namespace próprio.
 import hashlib
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,20 @@ import time
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+@contextmanager
+def ao_sair(acao):
+    try:
+        yield
+    finally:
+        original = sys.exception()
+        try:
+            acao()
+        except Exception as erro:
+            if original is None:
+                raise
+            original.add_note(f'Falha na limpeza da fixture: {erro!r}')
 
 
 class Rodada:
@@ -165,6 +180,9 @@ class Rodada:
         assert not proc.stdout.read(), 'saída inesperada após a última confirmação'
         proc.stdin.close()
         proc.stdout.close()
+        if getattr(proc, 'pidfd', None) is not None:
+            os.close(proc.pidfd)
+            proc.pidfd = None
 
     def verificar(self, esperado, papel, *args, alvo=None):
         resp = subprocess.run(self.comando(papel, *args, alvo=alvo), stdin=subprocess.DEVNULL,
@@ -176,13 +194,35 @@ class Rodada:
         assert saida == esperado, (papel, args, esperado, saida)
 
     def fechar(self):
+        original = sys.exception()
+        erros = []
         for p in reversed(self.atores):
-            assert p.stdin is not None and p.stdout is not None
-            if p.poll() is None:
-                p.kill()
+            try:
+                if p.poll() is None:
+                    p.kill()
+            except Exception as erro:
+                erros.append(erro)
+            try:
                 p.wait(timeout=3)
-            p.stdin.close()
-            p.stdout.close()
+            except Exception as erro:
+                erros.append(erro)
+            for fluxo in (p.stdin, p.stdout):
+                if fluxo is not None:
+                    try:
+                        fluxo.close()
+                    except Exception as erro:
+                        erros.append(erro)
+            if getattr(p, 'pidfd', None) is not None:
+                try:
+                    os.close(p.pidfd)
+                except OSError as erro:
+                    erros.append(erro)
+                p.pidfd = None
+        if erros:
+            if original is not None:
+                original.add_note(f'Falhas durante a coleta de atores: {erros!r}')
+            else:
+                raise ExceptionGroup('Falhas durante a coleta de atores', erros)
 
     def ensaiar(self):
         origem = None

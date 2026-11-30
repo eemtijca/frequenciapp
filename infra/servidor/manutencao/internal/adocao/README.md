@@ -12,16 +12,31 @@ Na rodada com PostgreSQL, o provisionador cadastra a revisão, o plano e o escop
 
 ## Repetir
 
-Com Go 1.26, Bubblewrap e Python 3 no Linux, sem root, a partir do módulo:
+Com Go 1.26, Bubblewrap e Python 3.11 ou superior no Linux, sem root, a partir do módulo:
 
 ```bash
 bash internal/adocao/ensaiar.sh DIRETORIO_SDK SCRATCH_PRIVADO
 bash internal/adocao/ensaiar.sh DIRETORIO_SDK SCRATCH_PRIVADO ROOTFS_QA
+bash internal/adocao/ensaiar.sh DIRETORIO_SDK SCRATCH_PRIVADO --expurgo
 ```
 
 A terceira opção posicional usa uma projeção mínima de PostgreSQL 17 e GPG, pertencente ao mesmo scratch privado. A origem escuta apenas em socket Unix. O supervisor não recebe a chave privada; o provisionador decifra o dump depois e confere a linha testemunha. Os controles recusam backup com legado ativo, trava ocupada, sessão ainda não drenada, marcador pendente, autoridade ausente ou revisão não cadastrada, sem criar intenção nem conjunto.
 
 A compilação não usa rede. Os logs e códigos de saída ficam em uma pasta nova no scratch. A mesma rodada compila também o binário estável de produção sem a fixture e testa sua recusa de backup manual e agendado mesmo com um perfil protegido sintético válido. O teste dessa recusa roda com UID zero somente no namespace, em `/etc` e `/tmp` descartáveis.
+
+## Prova do guardião de expurgo
+
+A opção `--expurgo` usa o corte sintético acima sem PostgreSQL. O legado demonstrou uma escrita antes do corte. O processo Go é recusado com a trava ocupada, com o filho legado ainda conectado mesmo após a liberação da trava e com o marcador ainda pendente após a drenagem. A rodada também recusa o expurgo sem o guardião e sem o registro de adoção, além de um prefixo válido do journal Go recomposto no mesmo inode abaixo do piso protegido.
+
+O guardião só lê o backup e o journal. O executor não vê o registro protegido nem os canais administrativos e não pode alterar as referências. O provisionador cadastra o alvo, o inventário, o conjunto esperado e suas identidades físicas; lê o identificador da montagem do executor em `mountinfo`, antes de liberar a primeira consulta. O guardião calcula o digest esperado sem receber o plano e lê a intenção exata no journal.
+
+Somente `--expurgo` exige `pidfs` e `SO_PEERPIDFD`. Provisionador e broker verificam `PID_FS_MAGIC` por `fstatfs` antes de aceitar a identidade do descritor. O guardião compara dispositivo e inode do pidfd vivo do par Unix com os do processo cadastrado. A presença da opção de socket, por si só, não basta. A descrição de arquivo recebida por `SCM_RIGHTS` também precisa corresponder à trava adotada e apresentar `flock` exclusivo no `fdinfo` do kernel. O guardião não adquire a trava e fecha a cópia antes de responder. Na mesma decisão confere a manutenção, o corte do outro escritor e a permissão de expurgo. A etapa e o membro vêm da sequência cadastrada, confrontada com o estado observado antes de cada escrita.
+
+O observador e o broker abrem diretórios por descritor, sem seguir links. A leitura do journal Go fixa a raiz adotada e cada registro regular, limita a enumeração e os bytes e confere a estabilidade das entradas lidas. O validador canônico examina uma cópia temporária na área privada do broker; piso, intenção e desfecho vêm dos mesmos bytes capturados, sem reabrir a origem por nome. Os controles usam só canários descartáveis para testar a recusa de symlinks e FIFO. O guardião recusa entradas extras nos recibos, pins e journal legado.
+
+No sucesso, só o conjunto escolhido de cinco membros é removido. O piso, o pin, o backup vigente, outro candidato e o arquivo alheio preservam bytes e inodes. Os controles recusam plano, escopo, etapa, membro e intenção divergentes. A suspensão antes da intenção não deixa registro; após a primeira exclusão preserva a quarentena parcial. A suspensão antes do desfecho mantém a intenção pendente mesmo com os membros ausentes, e uma nova chamada não repete o expurgo.
+
+O cadastro é de uma única tentativa por processo; não há retomada, selagem automática do novo piso ou integração à CLI ou ao timer. Os artefatos são bytes sintéticos, não backups recuperáveis. A prova depende dos atores fixos: o executor não delega seu socket nem compartilha a descrição do flock com outros solicitantes. A separação de processos não protege contra um administrador do host e não demonstra atomicidade entre a resposta e a escrita.
 
 ## Limites
 
