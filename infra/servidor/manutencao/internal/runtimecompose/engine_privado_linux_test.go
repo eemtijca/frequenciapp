@@ -123,9 +123,17 @@ func (e *engineQA) dockerLimitado(ctx context.Context, entrada io.Reader, limite
 }
 
 func (e *engineQA) dockerComStderrQA(ctx context.Context, entrada io.Reader, limite int, stderr io.Writer, args ...string) ([]byte, error) {
+	b, falha := e.dockerComEstadoQA(ctx, entrada, limite, stderr, args...)
+	if falha.fase != "" {
+		return nil, errEngineQA
+	}
+	return b, nil
+}
+
+func (e *engineQA) dockerComEstadoQA(ctx context.Context, entrada io.Reader, limite int, stderr io.Writer, args ...string) ([]byte, falhaComandoQA) {
 	s, err := e.pin.Fixar(ctx, e.pid)
 	if err != nil {
-		return nil, errEngineQA
+		return nil, falhaComandoQA{"socket_antes", -1}
 	}
 	defer s.Close()
 	c := e.comandoDockerQA(ctx, args...)
@@ -133,10 +141,16 @@ func (e *engineQA) dockerComStderrQA(ctx context.Context, entrada io.Reader, lim
 	var saida bytes.Buffer
 	c.Stdout = limiteComMaxQA{&saida, limite}
 	c.Stderr = stderr
-	if c.Run() != nil || ctx.Err() != nil || e.pin.Conferir() != nil {
-		return nil, errEngineQA
+	if err := c.Run(); err != nil {
+		return nil, classificarFalhaComandoQA(err)
 	}
-	return saida.Bytes(), nil
+	if ctx.Err() != nil {
+		return nil, falhaComandoQA{"contexto", -1}
+	}
+	if e.pin.Conferir() != nil {
+		return nil, falhaComandoQA{"socket_depois", -1}
+	}
+	return saida.Bytes(), falhaComandoQA{}
 }
 
 func (e *engineQA) comandoDockerQA(ctx context.Context, args ...string) *exec.Cmd {
@@ -190,6 +204,16 @@ func (e *engineQA) compose(t *testing.T, ctx context.Context, modelo []byte, arg
 	t.Helper()
 	acao := args[0]
 	args = append([]string{"compose", "--project-directory", "/", "--env-file", "/dev/null", "--project-name", projetoQA, "--file", "-"}, args...)
+	if acao == "up" {
+		e.diagnostico.reiniciar()
+		cli := &diagnosticoEngineQA{}
+		b, falha := e.dockerComEstadoQA(ctx, bytes.NewReader(modelo), 2<<20, cli, args...)
+		if falha.fase != "" {
+			e.diagnosticarUpQA(t, ctx, cli, falha)
+			t.Fatal("Compose da fixture recusou up")
+		}
+		return b
+	}
 	b, err := e.docker(ctx, bytes.NewReader(modelo), args...)
 	if err != nil {
 		t.Fatalf("Compose da fixture recusou %s", acao)
