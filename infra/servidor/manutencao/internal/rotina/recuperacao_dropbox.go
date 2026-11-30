@@ -54,6 +54,22 @@ type ObservarRecuperacao func(context.Context, copia.Banco, string) (string, err
 // remota ou do catálogo recebido. Não repete escrita com desfecho incerto.
 func RestaurarDropbox(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbox, provaCatalogo string,
 	d *espelho.Dropbox, conferir ConferirRecuperacao, observar ObservarRecuperacao) (execucao.Evidencia, error) {
+	return restaurarDropbox(ctx, a, c, provaCatalogo, d, conferir, observar, nil)
+}
+
+// RestaurarDropboxAutorizado exige também a guarda de partida do coordenador.
+// O download inicia a fase que inclui a restauração SQL. A autoridade continua
+// obrigatória antes da escrita SQL e da conclusão, sem nova guarda de partida.
+func RestaurarDropboxAutorizado(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbox, provaCatalogo string,
+	d *espelho.Dropbox, conferir ConferirRecuperacao, observar ObservarRecuperacao, partida GuardaPartida) (execucao.Evidencia, error) {
+	if partida == nil {
+		return execucao.Evidencia{}, ErrAutoridade
+	}
+	return restaurarDropbox(ctx, a, c, provaCatalogo, d, conferir, observar, partida)
+}
+
+func restaurarDropbox(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbox, provaCatalogo string,
+	d *espelho.Dropbox, conferir ConferirRecuperacao, observar ObservarRecuperacao, partida GuardaPartida) (execucao.Evidencia, error) {
 	origem := a.Origem
 	if a.Age != (CifraRecuperacaoAge{}) || conferir == nil || observar == nil || !hashValido(origem.RevisaoSHA256) || !hashValido(provaCatalogo) || !d.ConfereAdocao(origem.Dropbox) {
 		return execucao.Evidencia{}, ErrAutoridade
@@ -77,36 +93,51 @@ func RestaurarDropbox(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbo
 		return execucao.Evidencia{}, err
 	}
 	copiador := copia.Motor{DiretorioPostgres: origem.DiretorioPostgres, BinarioGPG: origem.BinarioGPG, ChaveiroGPG: a.ChaveiroRecuperacao}
-	return motor.Executar(ctx, execucao.Pedido{Acao: execucao.Restaurar, PlanoSHA256: hashPlanoRecuperacao(a, provaCatalogo)},
-		func(ctx context.Context, _ execucao.Tentativa) error {
-			if err := validar(ctx); err != nil {
+	aplicar := func(ctx context.Context, _ execucao.Tentativa) error {
+		if err := validar(ctx); err != nil {
+			return err
+		}
+		if partida != nil {
+			if err := partida(ctx); err != nil {
 				return err
 			}
-			estagio, err := d.Baixar(ctx, a.DiretorioEstagio, c.Manifesto)
-			if err != nil {
-				return err
+		}
+		estagio, err := d.Baixar(ctx, a.DiretorioEstagio, c.Manifesto)
+		if err != nil {
+			return err
+		}
+		// A adoção reserva esta raiz exclusivamente ao estágio. Remove somente
+		// o diretório aleatório desta tentativa, nunca o armazenamento de cópias.
+		defer os.RemoveAll(estagio)
+		if err := validar(ctx); err != nil {
+			return err
+		}
+		return copiador.RestaurarAutorizado(ctx, origem.Banco, a.Banco, origem.Schema, estagio, c.Conjunto, origem.DestinatarioGPG, validar)
+	}
+	observarEfeito := func(ctx context.Context, t execucao.Tentativa) (execucao.Evidencia, error) {
+		if err := validar(ctx); err != nil {
+			return execucao.Evidencia{}, err
+		}
+		observada, err := observar(ctx, a.Banco, origem.Schema)
+		if err != nil || !hashValido(observada) {
+			return execucao.Evidencia{}, execucao.ErrIncerta
+		}
+		if err := validar(ctx); err != nil {
+			return execucao.Evidencia{}, err
+		}
+		return evidencia(t, hashJSON(struct{ Catalogo, Observacao string }{provaCatalogo, observada})), nil
+	}
+	return motor.ExecutarPreparado(ctx, origem.Alvo, func(ctx context.Context) (execucao.OperacaoPreparada, error) {
+		if partida != nil {
+			if err := partida(ctx); err != nil {
+				return execucao.OperacaoPreparada{}, err
 			}
-			// A adoção reserva esta raiz exclusivamente ao estágio. Remove somente
-			// o diretório aleatório desta tentativa, nunca o armazenamento de cópias.
-			defer os.RemoveAll(estagio)
-			if err := validar(ctx); err != nil {
-				return err
-			}
-			return copiador.RestaurarAutorizado(ctx, origem.Banco, a.Banco, origem.Schema, estagio, c.Conjunto, origem.DestinatarioGPG, validar)
-		},
-		func(ctx context.Context, t execucao.Tentativa) (execucao.Evidencia, error) {
-			if err := validar(ctx); err != nil {
-				return execucao.Evidencia{}, err
-			}
-			observada, err := observar(ctx, a.Banco, origem.Schema)
-			if err != nil || !hashValido(observada) {
-				return execucao.Evidencia{}, execucao.ErrIncerta
-			}
-			if err := validar(ctx); err != nil {
-				return execucao.Evidencia{}, err
-			}
-			return evidencia(t, hashJSON(struct{ Catalogo, Observacao string }{provaCatalogo, observada})), nil
-		})
+		}
+		return execucao.OperacaoPreparada{
+			Pedido:  execucao.Pedido{Acao: execucao.Restaurar, PlanoSHA256: hashPlanoRecuperacao(a, provaCatalogo)},
+			Aplicar: aplicar, Observar: observarEfeito,
+		}, nil
+	})
 }
 
 func hashPlanoRecuperacao(a AdocaoRecuperacao, prova string) string {

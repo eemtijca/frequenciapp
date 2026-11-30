@@ -25,7 +25,7 @@ import (
 )
 
 func TestTrocaSeladaRecusaPerimetroNaoAutorizado(t *testing.T) {
-	for _, nome := range []string{"TestTrocaSeladaEngineDescartavel", "TestEmitirNoEngineDeReferencia", "TestTrocaComDDLDoCompose"} {
+	for _, nome := range []string{"TestTrocaSeladaEngineDescartavel", "TestEmitirNoEngineDeReferencia", "TestTrocasSucessivasEngineDescartavel", "TestEmitirTrocasSucessivasNaReferencia", "TestTrocaComDDLDoCompose"} {
 		t.Run(nome, func(t *testing.T) {
 			ctx, cancelar := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancelar()
@@ -110,14 +110,6 @@ type insumosReferenciaQA struct {
 
 func emitirEmOutroNamespaceQA(t *testing.T, ctx context.Context, i insumosReferenciaQA) Emissao {
 	t.Helper()
-	var pais []string
-	for _, classe := range []string{"mnt", "net", "pid"} {
-		p, err := os.Readlink("/proc/self/ns/" + classe)
-		if err != nil {
-			t.Fatal("namespace da adoção não comprovado")
-		}
-		pais = append(pais, p)
-	}
 	arq, err := os.CreateTemp(raizQA, "emissao-")
 	if err != nil {
 		t.Fatal("transporte privado indisponível")
@@ -126,18 +118,8 @@ func emitirEmOutroNamespaceQA(t *testing.T, ctx context.Context, i insumosRefere
 	if os.Remove(arq.Name()) != nil {
 		t.Fatal("transporte privado não isolado")
 	}
-	cmd := exec.CommandContext(ctx, "/usr/bin/unshare", "--mount", "--net", "--pid", "--fork", "--kill-child", "--mount-proc", "--propagation", "private", "/usr/bin/bash", "-euc", `
-  test "$$" = 1
-  test "$(readlink /proc/self/ns/mnt)" != "$1"
-  test "$(readlink /proc/self/ns/net)" != "$2"
-  test "$(readlink /proc/self/ns/pid)" != "$3"
-  umask 077
-  mount -t tmpfs -o size=2g,mode=0700 tmpfs "$4"
-  ip link set dev lo up
-  FA_QA_ENGINE=1 /mnt/fa-go-qa/ensaio -test.run="^TestEmitirNoEngineDeReferencia$" -test.timeout=5m
- `, "bash", pais[0], pais[1], pais[2], raizQA)
-	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
-	cmd.Dir, cmd.Stdin, cmd.ExtraFiles = "/", bytes.NewReader(jsonQA(t, i)), []*os.File{arq}
+	cmd := comandoReferenciaQA(t, ctx, "TestEmitirNoEngineDeReferencia", "5m")
+	cmd.Stdin, cmd.ExtraFiles = bytes.NewReader(jsonQA(t, i)), []*os.File{arq}
 	var saida bytes.Buffer
 	cmd.Stdout, cmd.WaitDelay = limiteQA{&saida}, 2*time.Second
 	if err := cmd.Run(); err != nil {
@@ -152,6 +134,31 @@ func emitirEmOutroNamespaceQA(t *testing.T, ctx context.Context, i insumosRefere
 		t.Fatal("provas da referência indisponíveis")
 	}
 	return prova
+}
+
+func comandoReferenciaQA(t *testing.T, ctx context.Context, teste, prazo string) *exec.Cmd {
+	t.Helper()
+	var pais []string
+	for _, classe := range []string{"mnt", "net", "pid"} {
+		p, err := os.Readlink("/proc/self/ns/" + classe)
+		if err != nil {
+			t.Fatal("namespace da adoção não comprovado")
+		}
+		pais = append(pais, p)
+	}
+	cmd := exec.CommandContext(ctx, "/usr/bin/unshare", "--mount", "--net", "--pid", "--fork", "--kill-child", "--mount-proc", "--propagation", "private", "/usr/bin/bash", "-euc", `
+  test "$$" = 1
+  test "$(readlink /proc/self/ns/mnt)" != "$1"
+  test "$(readlink /proc/self/ns/net)" != "$2"
+  test "$(readlink /proc/self/ns/pid)" != "$3"
+  umask 077
+  mount -t tmpfs -o size=2g,mode=0700 tmpfs "$4"
+  ip link set dev lo up
+  FA_QA_ENGINE=1 /mnt/fa-go-qa/ensaio -test.run="^$5$" -test.timeout="$6"
+ `, "bash", pais[0], pais[1], pais[2], raizQA, teste, prazo)
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
+	cmd.Dir = "/"
+	return cmd
 }
 
 func TestEmitirNoEngineDeReferencia(t *testing.T) {
@@ -216,10 +223,15 @@ func pedidoQA(t *testing.T, cfg implantacao.Configuracao, base retratoapp.Espera
 	if err != nil {
 		t.Fatal("modelos do ensaio recusados:", err)
 	}
+	entradas := []lote.Entrada{{Caminho: "prisma/migrations", Modo: "040000"}, {Caminho: "prisma/migrations/" + sqlHistoricoQA, Modo: "040000"}, {Caminho: "prisma/migrations/" + sqlHistoricoQA + "/migration.sql", Modo: "100644", Conteudo: sqlTabelaQA}}
+	return pedidoInventariosQA(t, plano, base, alvo, lote.Inventario{Revisao: cfg.Base, Entradas: entradas}, lote.Inventario{Revisao: cfg.Alvo, PrimeiroPai: cfg.Base, Entradas: entradas})
+}
+
+func pedidoInventariosQA(t *testing.T, plano implantacao.Plano, base retratoapp.Esperado, alvo string, anterior, candidata lote.Inventario) implantacao.Pedido {
+	t.Helper()
 	v, e := plano.Dados(), base.Engine
 	app, db := e.Servicos["app"], e.Servicos["db"]
-	entradas := []lote.Entrada{{Caminho: "prisma/migrations", Modo: "040000"}, {Caminho: "prisma/migrations/" + sqlHistoricoQA, Modo: "040000"}, {Caminho: "prisma/migrations/" + sqlHistoricoQA + "/migration.sql", Modo: "100644", Conteudo: sqlTabelaQA}}
-	return implantacao.Pedido{AlvoOperacional: alvo, Plano: plano, Identidade: implantacao.Identidade{Daemon: e.Daemon, Projeto: projetoQA, Banco: assinaturaBancoQA(t, base.Banco), Redes: e.Redes, Preservados: map[string]implantacao.Instancia{"db": {ID: db.ID, Inicio: db.Inicio}}}, AppBase: implantacao.App{Instancia: implantacao.Instancia{ID: app.ID, Inicio: app.Inicio}, ImagemID: e.ImagemAppID, Revisao: v.Base, RevisaoSaude: v.Base, SHA256Modelo: v.SHA256ModeloBase, Saudavel: true}, MigracoesBase: lote.Inventario{Revisao: v.Base, Entradas: entradas}, MigracoesAlvo: lote.Inventario{Revisao: v.Alvo, PrimeiroPai: v.Base, Entradas: entradas}}
+	return implantacao.Pedido{AlvoOperacional: alvo, Plano: plano, Identidade: implantacao.Identidade{Daemon: e.Daemon, Projeto: projetoQA, Banco: assinaturaBancoQA(t, base.Banco), Redes: e.Redes, Preservados: map[string]implantacao.Instancia{"db": {ID: db.ID, Inicio: db.Inicio}}}, AppBase: implantacao.App{Instancia: implantacao.Instancia{ID: app.ID, Inicio: app.Inicio}, ImagemID: e.ImagemAppID, Revisao: v.Base, RevisaoSaude: v.Base, SHA256Modelo: v.SHA256ModeloBase, Saudavel: true}, MigracoesBase: anterior, MigracoesAlvo: candidata}
 }
 
 func exigirResultadoQA(t *testing.T, r implantacao.Resultado, estado implantacao.Estado, motivo string) {

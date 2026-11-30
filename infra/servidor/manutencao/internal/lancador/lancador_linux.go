@@ -12,6 +12,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
 )
 
@@ -37,13 +38,20 @@ func Executar(ctx context.Context, args []string, saida io.Writer) int {
 	return executar(ctx, args, saida, fonte{raizAdministrativa, 0}, nil)
 }
 
-// O verificador independente, somente leitura, deve vincular a revisão à
-// instalação efetiva, à continuidade do journal e à revogação persistente
-// dos escritores legados, incluindo filhos ativos e marcadores pendentes.
-// As capacidades adicionais também exigem fontes independentes. Nenhum
-// argumento, variável, recibo ou perfil é um verificador.
+type operacao struct {
+	modo        rotina.Modo
+	restauracao pedidoRestauracao
+}
+
+// A seleção é provisionada pelo supervisor confiável, fora da release e da
+// configuração do operador. Sob as duas travas, conferir deve vincular o
+// manifesto exato, a operação e a adoção efetiva, incluindo continuidade do
+// journal e revogação persistente dos escritores legados e seus processos.
+// Diagnóstico da geração e provedores de restauração e retenção não substituem
+// essa prova independente, somente leitura.
 type autoridade struct {
-	conferir    rotina.ConferirAdocao
+	selecao     *geracoes.Supervisor
+	conferir    func(context.Context, geracoes.Manifesto, operacao, rotina.Adocao) error
 	restauracao origemRestauracao
 	retencao    consultarRetencao
 }
@@ -61,15 +69,14 @@ var nomeConjunto = regexp.MustCompile(`^frequenciapp-[0-9]{8}T[0-9]{6}Z-[0-9a-f]
 
 func decidir(ctx context.Context, args []string, f fonte, prova *autoridade) (resposta, int) {
 	status := len(args) == 1 && args[0] == "status"
-	var modo rotina.Modo
-	var pedido pedidoRestauracao
+	var op operacao
 	if len(args) == 2 && args[0] == "backup" {
-		modo = rotina.Modo(args[1])
+		op.modo = rotina.Modo(args[1])
 	}
 	if len(args) == 4 && args[0] == "restaurar" && (args[1] == "local" || args[1] == "legado") && nomeConjunto.MatchString(args[2]) && hexSHA256.MatchString(args[3]) {
-		pedido = pedidoRestauracao{args[1], copia.Conjunto{Base: args[2], ReciboSHA256: args[3]}}
+		op.restauracao = pedidoRestauracao{args[1], copia.Conjunto{Base: args[2], ReciboSHA256: args[3]}}
 	}
-	if !status && pedido.formato == "" && modo != rotina.Manual && modo != rotina.Agendado {
+	if !status && op.restauracao.formato == "" && op.modo != rotina.Manual && op.modo != rotina.Agendado {
 		return resposta{Resultado: "comando_invalido"}, 2
 	}
 	if ctx.Err() != nil {
@@ -105,11 +112,36 @@ func decidir(ctx context.Context, args []string, f fonte, prova *autoridade) (re
 		// chamador nunca pode definir a janela de escrita.
 		return resposta{Resultado: "autoridade_nao_comprovada"}, 3
 	}
+	var r resposta
+	var codigo int
+	// A trava de seleção envolve todo o despacho, inclusive a retenção após
+	// readquirir a trava operacional. A release nunca recebe a operação.
+	err = prova.selecao.SobAtivaDiagnosticada(ctx, func(ctx context.Context, m geracoes.Manifesto) error {
+		r, codigo = despachar(ctx, f, c, prova, m, op)
+		return nil
+	})
+	switch {
+	case err == nil:
+		return r, codigo
+	case ctx.Err() != nil:
+		return resposta{Resultado: "cancelado"}, 3
+	case errors.Is(err, geracoes.ErrProva):
+		// A sonda pode citar ErrOcupado sem que o flock da seleção esteja ocupado.
+		return resposta{Resultado: "geracao_nao_verificada"}, 3
+	case errors.Is(err, geracoes.ErrOcupado):
+		return resposta{Resultado: "selecao_ocupada"}, 3
+	default:
+		return resposta{Resultado: "geracao_nao_verificada"}, 3
+	}
+}
+
+func despachar(ctx context.Context, f fonte, c configuracao, prova *autoridade, m geracoes.Manifesto, op operacao) (resposta, int) {
+	a, pedido := c.adocao(), op.restauracao
 	conferir := func(ctx context.Context, observada rotina.Adocao) error {
 		if observada != a || ctx.Err() != nil || !f.revalidar(c, pedido.formato != "") {
 			return rotina.ErrAutoridade
 		}
-		if err := prova.conferir(ctx, a); err != nil || !f.revalidar(c, pedido.formato != "") {
+		if err := prova.conferir(ctx, m, op, a); err != nil || !f.revalidar(c, pedido.formato != "") {
 			return rotina.ErrAutoridade
 		}
 		return ctx.Err()
@@ -120,7 +152,7 @@ func decidir(ctx context.Context, args []string, f fonte, prova *autoridade) (re
 		}
 		return resposta{Resultado: "restauracao_confirmada"}, 0
 	}
-	r, err := executarBackup(ctx, modo, a, conferir, c.pinos.Recursos["copia"], prova.retencao)
+	r, err := executarBackup(ctx, op.modo, a, conferir, c.pinos.Recursos["copia"], prova.retencao)
 	if errors.Is(err, rotina.ErrRetencaoLocal) {
 		return resposta{Resultado: "backup_confirmado_retencao_nao_confirmada", Conjunto: &r.Conjunto, RetencaoLocal: respostaDaFalha(err).Resultado}, 3
 	}

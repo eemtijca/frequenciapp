@@ -43,25 +43,23 @@ func (i identidadeSocketQA) identidadeDDL() migrador.Identidade {
 	return migrador.Identidade{Cluster: i.Cluster, Banco: i.Banco, BancoOID: i.BancoOID, Schema: "public", SchemaOID: i.SchemaOID, Usuario: "ensaio"}
 }
 
-// A referência vive em outro banco da mesma instância descartável. Só recebe
-// o SQL direto depois de fixar o retrato da base, nunca no banco do ator.
-func prepararDDLQA(t *testing.T, pasta string, identidade identidadeSocketQA, escuta string, sql func(banco, texto string) string, dump func() []byte) migrador.Pedido {
-	t.Helper()
+// Lê exclusivamente os blobs fixados, sem executar SQL.
+func carregarDDLQA(pasta string) (migrador.Pedido, error) {
 	entradas, err := os.ReadDir(pasta)
-	if err != nil || len(entradas) != anterioresDDLQA+4 || !identidade.valida("postgres", escuta) {
-		t.Fatal("inventário ou identidade da base do DDL indisponível")
+	if err != nil || len(entradas) != anterioresDDLQA+4 {
+		return migrador.Pedido{}, migrador.ErrLote
 	}
 	p := migrador.Pedido{Base: baseDDLQA, Alvo: alvoDDLQA, Aprovacao: migrador.Aprovacao{
-		Base: baseDDLQA, Alvo: alvoDDLQA, Identidade: identidade.identidadeDDL(),
+		Base: baseDDLQA, Alvo: alvoDDLQA,
 	}}
 	var inventario strings.Builder
 	for n, entrada := range entradas {
 		if !entrada.Type().IsRegular() || !nomeSQLDDLQA.MatchString(entrada.Name()) {
-			t.Fatal("arquivo inesperado no lote descartável")
+			return migrador.Pedido{}, migrador.ErrLote
 		}
 		b, err := os.ReadFile(filepath.Join(pasta, entrada.Name()))
 		if err != nil || len(b) == 0 || len(b) > 128<<10 {
-			t.Fatal("SQL descartável ilegível ou fora do limite")
+			return migrador.Pedido{}, migrador.ErrLote
 		}
 		nome := strings.TrimSuffix(entrada.Name(), ".sql")
 		m := migrador.Migracao{Nome: nome, SHA256: shaQA(b)}
@@ -74,8 +72,20 @@ func prepararDDLQA(t *testing.T, pasta string, identidade identidadeSocketQA, es
 		}
 	}
 	if shaQA([]byte(inventario.String())) != inventarioDDLQA {
-		t.Fatal("bytes do lote divergem da revisão fixada antes de preparar a massa")
+		return migrador.Pedido{}, migrador.ErrLote
 	}
+	return p, nil
+}
+
+// A referência vive em outro banco da mesma instância descartável. Só recebe
+// o SQL direto depois de fixar o retrato da base, nunca no banco do ator.
+func prepararDDLQA(t *testing.T, pasta string, identidade identidadeSocketQA, escuta string, sql func(banco, texto string) string, dump func() []byte) migrador.Pedido {
+	t.Helper()
+	p, err := carregarDDLQA(pasta)
+	if err != nil || !identidade.valida("postgres", escuta) {
+		t.Fatal("inventário ou identidade da base do DDL indisponível")
+	}
+	p.Aprovacao.Identidade = identidade.identidadeDDL()
 	sql(bancoSocketQA, permissoesDDLQA+` SET ROLE ensaio;
 CREATE TABLE public._prisma_migrations (
  id varchar(36) PRIMARY KEY, checksum varchar(64) NOT NULL, finished_at timestamptz,

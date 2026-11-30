@@ -432,7 +432,11 @@ func (m *Motor) Retomar(ctx context.Context, observar Observar) (Evidencia, erro
 }
 
 func (m *Motor) concluir(ctx context.Context, j journal, t Tentativa, observar Observar) (Evidencia, error) {
-	return m.publicarDesfecho(ctx, j, t, observar, nil)
+	var conferir func() error
+	if t.Pedido.Acao == Atualizar && t.Qualificacao != (ConsumoQualificacao{}) {
+		conferir = func() error { return m.conferirAutoridade(ctx, j, t) }
+	}
+	return m.publicarDesfecho(ctx, j, t, observar, conferir)
 }
 
 func (m *Motor) concluirComposto(ctx context.Context, j journal, t Tentativa, observar Observar, conferirPin func() error) (Evidencia, error) {

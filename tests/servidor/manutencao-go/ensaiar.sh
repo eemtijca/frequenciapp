@@ -8,6 +8,7 @@ recusar() { printf 'Ensaio recusado: %s.\n' "$1" >&2; exit 2; }
 case "${1---troca}" in
   --verificar-ambiente) teste= ;;
   --troca) teste=TestTrocaSeladaEngineDescartavel ;;
+  --trocas-sucessivas) teste=TestTrocasSucessivasEngineDescartavel ;;
   --preparo-ddl) teste=TestPostgresDoComposeParaAtorDDL ;;
   --transicao-ddl) teste=TestTransicaoDDLDoCompose ;;
   --troca-ddl) teste=TestTrocaComDDLDoCompose ;;
@@ -88,11 +89,22 @@ pacote() {
 pacote 'postgresql-17/postgresql-client-17_17.9-1.pgdg24.04+1_amd64.deb' 646c30a7160394da7d95a96e9efabc56ae57387907fd62b676f487cea02f5fc8
 pacote 'postgresql-18/libpq5_18.7-1.pgdg24.04+2_amd64.deb' c982d16d81c3dacba5b85797af37c5e6b34a73e20ddbbf41a61098276db53a3d
 app="$repo/tests/servidor/manutencao-go/app/main.go"
-app_sql=
-if [[ $teste == TestTrocaComDDLDoCompose ]]; then app_sql='-X main.postgres=1'; fi
-go build -trimpath -buildvcs=false -ldflags "-X main.revisao=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa $app_sql" -o "$work/app-base" "$app"
-go build -trimpath -buildvcs=false -ldflags "-X main.revisao=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb $app_sql" -o "$work/app-alvo" "$app"
-( cd -- "$repo/infra/servidor/manutencao" && go test -c -trimpath -buildvcs=false -o "$work/ensaio" ./internal/runtimecompose )
+if [[ $teste == TestTrocasSucessivasEngineDescartavel ]]; then
+  genealogia=$(bash "$repo/tests/servidor/manutencao-go/projetar-genealogia.sh" "$repo" "$work")
+  read -r base intermediaria final <<< "$genealogia"
+  [[ $base =~ ^[0-9a-f]{40}$ && $intermediaria =~ ^[0-9a-f]{40}$ && $final =~ ^[0-9a-f]{40}$ ]]
+  for rev in "$base" "$intermediaria" "$final"; do
+    go build -trimpath -buildvcs=false -ldflags "-X main.revisao=$rev" -o "$work/app-$rev" "$work/app-genealogia.go"
+  done
+  # A projeção só existe até compilar o teste, nunca entra no binário estável.
+  bash "$repo/tests/servidor/manutencao-go/compilar-ciclo.sh" "$repo/infra/servidor/manutencao" "$work"
+else
+  app_sql=
+  if [[ $teste == TestTrocaComDDLDoCompose ]]; then app_sql='-X main.postgres=1'; fi
+  go build -trimpath -buildvcs=false -ldflags "-X main.revisao=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa $app_sql" -o "$work/app-base" "$app"
+  go build -trimpath -buildvcs=false -ldflags "-X main.revisao=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb $app_sql" -o "$work/app-alvo" "$app"
+  ( cd -- "$repo/infra/servidor/manutencao" && go test -c -trimpath -buildvcs=false -o "$work/ensaio" ./internal/runtimecompose )
+fi
 
 # Nunca usa o daemon padrão, nem muda o /run ou as interfaces de rede da VM.
 # O PID 1 da rodada encerra todos os filhos se o teste falhar ou for interrompido.
@@ -124,6 +136,15 @@ sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
     install -m 0555 "$cliente/postgresql/17/bin/psql" "$psql"
     install -m 0444 "$cliente/x86_64-linux-gnu/libpq.so.5" "$libpq"
     test "$("$psql" --version)" = "psql (PostgreSQL) 17.9 (Ubuntu 17.9-1.pgdg24.04+1)"
+    if [[ $5 == TestTrocasSucessivasEngineDescartavel ]]; then
+      for utilitario in pg_dump pg_restore; do
+        destino="${psql%/*}/$utilitario"
+        rm -f -- "$destino"
+        install -m 0555 "$cliente/postgresql/17/bin/$utilitario" "$destino"
+        test "$("$destino" --version)" = "$utilitario (PostgreSQL) 17.9 (Ubuntu 17.9-1.pgdg24.04+1)"
+      done
+      test -x /usr/bin/gpg && test -x /usr/bin/gpgconf && test -x /usr/bin/gpg-connect-agent
+    fi
     ip link set dev lo up
     cd /
     FA_QA_ENGINE=1 /mnt/fa-go-qa/ensaio -test.run="^$5$" -test.v -test.timeout=10m

@@ -63,9 +63,12 @@ func (r *runtime) ConferirDestinoMigracao(ctx context.Context, d migrador.Destin
 func conferirDestinoMigracao(ctx context.Context, b retratoapp.BancoEsperado, d migrador.Destino, i migrador.Identidade) error {
 	if ctx == nil || ctx.Err() != nil || d.Socket != filepath.Dir(b.Socket.Caminho) || d.Porta != int(b.Porta) ||
 		filepath.Base(b.Socket.Caminho) != ".s.PGSQL."+strconv.Itoa(d.Porta) ||
-		d.Banco != b.Nome || i.Banco != b.Nome || i.Schema != b.Schema || i.Cluster != b.Cluster ||
-		i.BancoOID != b.BancoOID || i.SchemaOID != b.SchemaOID || d.Usuario != i.Usuario || b.Socket.Conferir() != nil {
+		d.Banco != b.Nome || !identidadeConfere(b, i) || d.Usuario != i.Usuario || b.Socket.Conferir() != nil {
 		return errRetrato
 	}
 	return nil
+}
+
+func identidadeConfere(b retratoapp.BancoEsperado, i migrador.Identidade) bool {
+	return i.Banco == b.Nome && i.Schema == b.Schema && i.Cluster == b.Cluster && i.BancoOID == b.BancoOID && i.SchemaOID == b.SchemaOID
 }
