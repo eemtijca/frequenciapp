@@ -310,7 +310,10 @@ function ConteudoConfiguracoes({
   const atual = rascunhoCarregado;
   const anterior = baseCarregada;
 
-  function alternar(chave: "frequenciaPorAula" | "saidaAntecipada", valor: boolean) {
+  function alternar(
+    chave: "frequenciaPorAula" | "saidaAntecipada" | "provasNaNavegacao",
+    valor: boolean,
+  ) {
     mutarConfiguracoes({ [chave]: valor });
   }
 
@@ -529,6 +532,11 @@ function ConteudoConfiguracoes({
       if (configuracoesBase.saidaAntecipada !== configuracoesAtuais.saidaAntecipada) {
         mudancas.push(configuracoesAtuais.saidaAntecipada ? "saídas ligadas" : "saídas desligadas");
       }
+      if (configuracoesBase.provasNaNavegacao !== configuracoesAtuais.provasNaNavegacao) {
+        mudancas.push(
+          configuracoesAtuais.provasNaNavegacao ? "provas ligadas" : "provas desligadas",
+        );
+      }
       if (configuracoesBase.origemNaChamada !== configuracoesAtuais.origemNaChamada) {
         mudancas.push(configuracoesAtuais.origemNaChamada ? "origem ligada" : "origem desligada");
       }
@@ -655,7 +663,7 @@ function ConteudoConfiguracoes({
     <Stack data-secao="config-recursos" spacing={2}>
       <Acordeao
         titulo="Recursos da escola"
-        resumo={<Selo>Chamada, saídas e origem</Selo>}
+        resumo={<Selo>Chamada, saídas, provas e origem</Selo>}
         aberto={abertoRecursos}
         onChange={setAbertoRecursos}
       >
@@ -697,6 +705,24 @@ function ConteudoConfiguracoes({
               checked={atual.configuracoes.saidaAntecipada}
               disabled={salvando}
               onChange={(valor) => alternar("saidaAntecipada", valor)}
+            />
+          </Box>
+
+          <Box
+            sx={{
+              padding: 2,
+              border: 1,
+              borderColor: "divider",
+              borderRadius: 2,
+            }}
+          >
+            <Interruptor
+              id="config-provas-navegacao"
+              rotulo="Provas na navegação"
+              descricao={atual.configuracoes.provasNaNavegacao ? "Área disponível" : "Área oculta"}
+              checked={atual.configuracoes.provasNaNavegacao}
+              disabled={salvando}
+              onChange={(valor) => alternar("provasNaNavegacao", valor)}
             />
           </Box>
 

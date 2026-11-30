@@ -167,6 +167,7 @@ async function lerRevisoes(): Promise<Record<SecaoConfiguracao, string>> {
         atualizadoEm: true,
         frequenciaPorAula: true,
         saidaAntecipada: true,
+        provasNaNavegacao: true,
         origemNaChamada: true,
         infrequenciaAtencaoPercentual: true,
         infrequenciaCriticaPercentual: true,
@@ -222,6 +223,7 @@ async function lerRevisoes(): Promise<Record<SecaoConfiguracao, string>> {
     configuracao: hash({
       frequenciaPorAula: configuracao?.frequenciaPorAula ?? null,
       saidaAntecipada: configuracao?.saidaAntecipada ?? null,
+      provasNaNavegacao: configuracao?.provasNaNavegacao ?? null,
       origemNaChamada: configuracao?.origemNaChamada ?? null,
       series: configuracao?.origemSeries.map((item) => item.serieId) ?? [],
       turmas: configuracao?.origemTurmas.map((item) => item.turmaId) ?? [],

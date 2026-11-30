@@ -572,6 +572,7 @@ model Configuracao {
   id                            String                    @id @default("principal")
   frequenciaPorAula             Boolean                   @default(false) @map("frequencia_por_aula")
   saidaAntecipada               Boolean                   @default(true) @map("saida_antecipada")
+  provasNaNavegacao             Boolean                   @default(false) @map("provas_na_navegacao")
   origemNaChamada               Boolean                   @default(false) @map("origem_na_chamada")
   infrequenciaAtencaoPercentual Int                       @default(10) @map("infrequencia_atencao_percentual")
   infrequenciaCriticaPercentual Int                       @default(20) @map("infrequencia_critica_percentual")

@@ -16,6 +16,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Alterado
 
+- A área de Provas fica oculta na navegação até a administração ligar Provas na navegação em Gestão, Configurações, Escola, Geral, Recursos da escola. As provas, os locais, a frequência, a rota e as permissões permanecem. A decisão está na [ADR-092](docs/adr/092-provas-na-navegacao.md).
+
 - A gaveta da administração deixa de mostrar Alunos, que já existe como cadastro dentro de Gestão; a coordenação mantém a consulta. Um link antigo com `visao=alunos` aberto pela administração leva ao cadastro de Alunos na Gestão.
 
 - Abrir Gestão, Relatórios ou Configurações e voltar de nível atualiza apenas a gaveta. Ao escolher outro destino, a gaveta móvel fecha sem esperar, a de desktop continua operável e o esqueleto aparece imediatamente no conteúdo enquanto a nova visão é preparada.

@@ -1,6 +1,7 @@
 // Menu lateral do celular: foco, redimensionamento, conta e rascunho da Chamada.
 import { expect, test, type Locator } from "@playwright/test";
 import { ADMIN_E2E, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
+import { definirProvasNaNavegacao } from "../helpers/configuracoes";
 import { entrarAdmin } from "../helpers/auth";
 import {
   abrirMenuConta,
@@ -210,10 +211,11 @@ test.describe("menu lateral", () => {
   test("usa as seções do desktop e fecha ao ampliar a tela para 905 px", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");
+    await definirProvasNaNavegacao(false);
     let navegacao = await abrirNavegacao(page);
     const secoes = await navegacao.getByRole("button").allTextContents();
-    expect(secoes).toContain("Provas");
-    expect(secoes.indexOf("Provas")).toBeLessThan(secoes.indexOf("Gestão"));
+    expect(secoes).not.toContain("Provas");
+    expect(secoes.indexOf("Relatórios")).toBeLessThan(secoes.indexOf("Gestão"));
     await expect(navegacao.getByRole("button", { name: "Gestão", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Abrir menu" })).toBeHidden();
 
@@ -329,13 +331,14 @@ test.describe("menu da coordenação", () => {
   test("mostra as seções permitidas e as ações da conta sem Gestão", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
+    await definirProvasNaNavegacao(false);
     const navegacao = await abrirNavegacao(page);
     await expect(navegacao.getByRole("button", { name: "Chamada", exact: true })).toBeVisible();
     await expect(navegacao.getByRole("button", { name: "Gestão", exact: true })).toHaveCount(0);
     await expect(navegacao.getByRole("button", { name: "Chamada Parcial" })).toBeVisible();
     const secoes = await navegacao.getByRole("button").allTextContents();
-    expect(secoes).toContain("Provas");
-    expect(secoes.indexOf("Provas")).toBeLessThan(secoes.indexOf("Alunos"));
+    expect(secoes).not.toContain("Provas");
+    expect(secoes.indexOf("Relatórios")).toBeLessThan(secoes.indexOf("Alunos"));
     const menu = page.getByRole("dialog", { name: "Menu do aplicativo", exact: true });
     await expect(menu.getByText("Demo", { exact: true })).toBeVisible();
     const conta = await abrirMenuConta(page, menu);

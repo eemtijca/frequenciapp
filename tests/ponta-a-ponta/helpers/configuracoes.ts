@@ -30,6 +30,16 @@ export async function lerOrigem(): Promise<ConfiguracaoOrigem> {
   });
 }
 
+/** Liga ou oculta a área de provas específicas na navegação, sem apagar as provas. */
+export async function definirProvasNaNavegacao(ligada: boolean): Promise<void> {
+  await comBanco(async (cliente) => {
+    await cliente.query(
+      "update configuracoes set provas_na_navegacao = $1 where id = 'principal'",
+      [ligada],
+    );
+  });
+}
+
 export async function definirOrigem(configuracao: ConfiguracaoOrigem): Promise<void> {
   await comBanco(async (cliente) => {
     await cliente.query("begin");

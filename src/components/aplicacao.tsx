@@ -616,8 +616,9 @@ export default function Aplicacao({
   const referenciaSessao = useReferenciaDaSessao();
   const ehAdmin = temCapacidade(usuario.papel, "administrar");
   const podeOperar = temCapacidade(usuario.papel, "operar");
-  // Papel que só consulta (Secretaria): Painel, Relatórios e Provas em leitura. O servidor
-  // recusa o resto pelas capacidades; aqui a interface apenas não oferece o que não abriria.
+  // Papel que só consulta (Secretaria): Painel e Relatórios, e Provas em leitura quando a
+  // área está ligada. O servidor recusa o resto pelas capacidades; aqui a interface apenas
+  // não oferece o que não abriria.
   const somenteConsulta = ehSomenteConsulta(usuario.papel);
   const destinosDoPapel = somenteConsulta ? DESTINOS_DA_CONSULTA : undefined;
   const podeReceberAvisos = temCapacidade(usuario.papel, "receberNotificacoes");
@@ -630,7 +631,8 @@ export default function Aplicacao({
     (!somenteConsulta || pedida === "painel" || pedida === "relatorios" || pedida === "provas") &&
     (pedida !== "gestao" || ehAdmin) &&
     (pedida !== "chamada-parcial" || podeOperar) &&
-    (pedida !== "provas" || podeOperar || somenteConsulta) &&
+    (pedida !== "provas" ||
+      ((podeOperar || somenteConsulta) && configuracoesIniciais.provasNaNavegacao)) &&
     (pedida !== "saidas" || configuracoesIniciais.saidaAntecipada)
       ? pedida
       : "painel";
@@ -752,16 +754,26 @@ export default function Aplicacao({
   }
 
   const itens = useMemo<ItemNav[]>(() => {
-    if (somenteConsulta) return [ITEM_PAINEL, ITEM_RELATORIOS, ITEM_PROVAS];
+    if (somenteConsulta) {
+      return configuracoes.provasNaNavegacao
+        ? [ITEM_PAINEL, ITEM_RELATORIOS, ITEM_PROVAS]
+        : [ITEM_PAINEL, ITEM_RELATORIOS];
+    }
     const lista = [...ITENS_INICIAIS];
     if (podeOperar) lista.splice(2, 0, ITEM_CHAMADA_PARCIAL);
     if (configuracoes.saidaAntecipada) lista.push(ITEM_SAIDAS);
     lista.push(ITEM_RELATORIOS);
-    if (podeOperar) lista.push(ITEM_PROVAS);
+    if (podeOperar && configuracoes.provasNaNavegacao) lista.push(ITEM_PROVAS);
     // A administração cadastra e consulta alunos dentro da Gestão; a consulta avulsa é da coordenação.
     lista.push(ehAdmin ? ITEM_GESTAO : ITEM_ALUNOS);
     return lista;
-  }, [configuracoes.saidaAntecipada, ehAdmin, podeOperar, somenteConsulta]);
+  }, [
+    configuracoes.provasNaNavegacao,
+    configuracoes.saidaAntecipada,
+    ehAdmin,
+    podeOperar,
+    somenteConsulta,
+  ]);
   const indiceAtivo = itens.findIndex((item) => item.visao === visao);
   const tituloAtual = itens.find((item) => item.visao === visao)?.rotulo ?? "FrequenciApp";
 
@@ -1172,15 +1184,17 @@ export default function Aplicacao({
             onRecarregar={recarregarFrequencias}
           />
         )}
-        {alvoVisao === "provas" && (podeOperar || somenteConsulta) && (
-          <VistaProvas
-            alunos={alunos}
-            turmas={turmas}
-            diaCorrente={diaCorrente}
-            fuso={fuso}
-            modo={somenteConsulta ? "consultar" : "operar"}
-          />
-        )}
+        {alvoVisao === "provas" &&
+          configuracoes.provasNaNavegacao &&
+          (podeOperar || somenteConsulta) && (
+            <VistaProvas
+              alunos={alunos}
+              turmas={turmas}
+              diaCorrente={diaCorrente}
+              fuso={fuso}
+              modo={somenteConsulta ? "consultar" : "operar"}
+            />
+          )}
         {alvoVisao === "alunos" && !ehAdmin && (
           <VistaAlunos
             alunos={alunos}

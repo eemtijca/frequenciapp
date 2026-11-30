@@ -3,6 +3,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { comBanco } from "../helpers/banco";
 import { aguardarHidratacao, trocarVisao } from "../helpers/pagina";
+import { definirProvasNaNavegacao } from "../helpers/configuracoes";
 import { abrirNovaProva, abrirProvas } from "./helpers-provas";
 
 test.use({
@@ -50,7 +51,10 @@ test.beforeAll(async () => {
   });
 });
 
-test.afterAll(limpar);
+test.afterAll(async () => {
+  await limpar();
+  await definirProvasNaNavegacao(false);
+});
 
 async function idDoAluno(nome: string): Promise<string> {
   const id = await comBanco(async (banco) => {

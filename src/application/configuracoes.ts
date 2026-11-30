@@ -15,6 +15,7 @@ export const esquemaAtualizarConfiguracoes = z
   .object({
     frequenciaPorAula: z.boolean().optional(),
     saidaAntecipada: z.boolean().optional(),
+    provasNaNavegacao: z.boolean().optional(),
     origemNaChamada: z.boolean("Informe se a indicação de origem está ligada.").optional(),
     origemNaChamadaSerieIds: z
       .array(z.uuid("Série inválida."), "Selecione as séries em uma lista.")
@@ -47,6 +48,7 @@ export const esquemaAtualizarConfiguracoes = z
 interface LinhaConfiguracao {
   frequenciaPorAula: boolean;
   saidaAntecipada: boolean;
+  provasNaNavegacao: boolean;
   origemNaChamada: boolean;
   infrequenciaAtencaoPercentual: number;
   infrequenciaCriticaPercentual: number;
@@ -58,6 +60,7 @@ interface LinhaConfiguracao {
 const SELECAO = {
   frequenciaPorAula: true,
   saidaAntecipada: true,
+  provasNaNavegacao: true,
   origemNaChamada: true,
   infrequenciaAtencaoPercentual: true,
   infrequenciaCriticaPercentual: true,
@@ -70,6 +73,7 @@ function paraConfiguracoes(linha: LinhaConfiguracao, feriados: Feriado[]): Confi
   return {
     frequenciaPorAula: linha.frequenciaPorAula,
     saidaAntecipada: linha.saidaAntecipada,
+    provasNaNavegacao: linha.provasNaNavegacao,
     origemNaChamada: linha.origemNaChamada,
     origemNaChamadaSerieIds: linha.origemSeries.map((item) => item.serieId),
     origemNaChamadaTurmaIds: linha.origemTurmas.map((item) => item.turmaId),
@@ -160,6 +164,9 @@ export async function atualizarConfiguracoes(
         ...(dados.data.saidaAntecipada !== undefined
           ? { saidaAntecipada: dados.data.saidaAntecipada }
           : {}),
+        ...(dados.data.provasNaNavegacao !== undefined
+          ? { provasNaNavegacao: dados.data.provasNaNavegacao }
+          : {}),
         ...(dados.data.origemNaChamada !== undefined
           ? { origemNaChamada: dados.data.origemNaChamada }
           : {}),
@@ -181,6 +188,7 @@ export async function atualizarConfiguracoes(
         id: ID,
         frequenciaPorAula: dados.data.frequenciaPorAula ?? CONFIGURACOES_PADRAO.frequenciaPorAula,
         saidaAntecipada: dados.data.saidaAntecipada ?? CONFIGURACOES_PADRAO.saidaAntecipada,
+        provasNaNavegacao: dados.data.provasNaNavegacao ?? CONFIGURACOES_PADRAO.provasNaNavegacao,
         origemNaChamada: dados.data.origemNaChamada ?? CONFIGURACOES_PADRAO.origemNaChamada,
         infrequenciaAtencaoPercentual:
           dados.data.infrequenciaAtencaoPercentual ??

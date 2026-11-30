@@ -4711,6 +4711,7 @@
                       "configuracoes": {
                         "frequenciaPorAula": true,
                         "saidaAntecipada": true,
+                        "provasNaNavegacao": false,
                         "origemNaChamada": false,
                         "origemNaChamadaSerieIds": [],
                         "origemNaChamadaTurmaIds": [],
@@ -4776,6 +4777,7 @@
                       "configuracoes": {
                         "frequenciaPorAula": true,
                         "saidaAntecipada": true,
+                        "provasNaNavegacao": false,
                         "origemNaChamada": true,
                         "origemNaChamadaSerieIds": ["5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b"],
                         "origemNaChamadaTurmaIds": [],
@@ -11637,6 +11639,7 @@
                     "configuracoes": {
                       "frequenciaPorAula": true,
                       "saidaAntecipada": true,
+                      "provasNaNavegacao": false,
                       "origemNaChamada": false,
                       "origemNaChamadaSerieIds": [],
                       "origemNaChamadaTurmaIds": [],
@@ -11757,6 +11760,7 @@
                       "configuracoes": {
                         "frequenciaPorAula": true,
                         "saidaAntecipada": true,
+                        "provasNaNavegacao": false,
                         "origemNaChamada": false,
                         "origemNaChamadaSerieIds": [],
                         "origemNaChamadaTurmaIds": [],
@@ -12151,6 +12155,7 @@
                       "configuracoes": {
                         "frequenciaPorAula": false,
                         "saidaAntecipada": true,
+                        "provasNaNavegacao": false,
                         "origemNaChamada": false,
                         "origemNaChamadaSerieIds": [],
                         "origemNaChamadaTurmaIds": [],
@@ -12314,6 +12319,7 @@
                         "configuracoes": {
                           "frequenciaPorAula": false,
                           "saidaAntecipada": true,
+                          "provasNaNavegacao": false,
                           "origemNaChamada": false,
                           "origemNaChamadaSerieIds": [],
                           "origemNaChamadaTurmaIds": [],
@@ -17546,6 +17552,7 @@
         "required": [
           "frequenciaPorAula",
           "saidaAntecipada",
+          "provasNaNavegacao",
           "origemNaChamada",
           "feriados",
           "atualizadoEm",
@@ -17560,6 +17567,11 @@
           "saidaAntecipada": {
             "type": "boolean",
             "example": true
+          },
+          "provasNaNavegacao": {
+            "type": "boolean",
+            "description": "Mostra a área de provas específicas na navegação. O padrão é ocultar.",
+            "example": false
           },
           "origemNaChamada": {
             "type": "boolean",
@@ -17621,6 +17633,11 @@
           "saidaAntecipada": {
             "type": "boolean",
             "example": true
+          },
+          "provasNaNavegacao": {
+            "type": "boolean",
+            "description": "Liga ou oculta a área de provas específicas na navegação.",
+            "example": false
           },
           "origemNaChamada": {
             "type": "boolean",

@@ -38,11 +38,19 @@ interface Props {
   contexto: ContextoDiretor;
   fuso: string;
   diaCorrente: string;
+  /** A mesma chave da navegação da equipe. Sem ela, a tela fica só nas turmas. */
+  mostrarProvas?: boolean;
 }
 
 const ALVO_ACAO = { width: TOKENS_LAYOUT.alvoToque, height: TOKENS_LAYOUT.alvoToque } as const;
 
-export default function AplicacaoDiretor({ usuario, contexto, fuso, diaCorrente }: Props) {
+export default function AplicacaoDiretor({
+  usuario,
+  contexto,
+  fuso,
+  diaCorrente,
+  mostrarProvas = false,
+}: Props) {
   const router = useRouter();
   const [painel, setPainel] = useState<"turmas" | "provas">("turmas");
   const [trocaAberta, setTrocaAberta] = useState(false);
@@ -173,25 +181,27 @@ export default function AplicacaoDiretor({ usuario, contexto, fuso, diaCorrente 
               />
             ) : (
               <Stack spacing={2}>
-                <Stack role="group" aria-label="Painel do diretor" direction="row" spacing={1}>
-                  <Botao
-                    variante={painel === "turmas" ? "principal" : "contorno"}
-                    aria-pressed={painel === "turmas"}
-                    onClick={() => setPainel("turmas")}
-                    sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
-                  >
-                    Turmas
-                  </Botao>
-                  <Botao
-                    variante={painel === "provas" ? "principal" : "contorno"}
-                    aria-pressed={painel === "provas"}
-                    onClick={() => setPainel("provas")}
-                    sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
-                  >
-                    Provas
-                  </Botao>
-                </Stack>
-                {painel === "turmas" ? (
+                {mostrarProvas ? (
+                  <Stack role="group" aria-label="Painel do diretor" direction="row" spacing={1}>
+                    <Botao
+                      variante={painel === "turmas" ? "principal" : "contorno"}
+                      aria-pressed={painel === "turmas"}
+                      onClick={() => setPainel("turmas")}
+                      sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
+                    >
+                      Turmas
+                    </Botao>
+                    <Botao
+                      variante={painel === "provas" ? "principal" : "contorno"}
+                      aria-pressed={painel === "provas"}
+                      onClick={() => setPainel("provas")}
+                      sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
+                    >
+                      Provas
+                    </Botao>
+                  </Stack>
+                ) : null}
+                {painel === "turmas" || !mostrarProvas ? (
                   <VistaMinhasTurmas
                     contexto={contexto}
                     atualizacao={atualizacao}
