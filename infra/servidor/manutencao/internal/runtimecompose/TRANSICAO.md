@@ -1,4 +1,4 @@
-<!-- Descreve a admissão da prova composta e o que ainda falta para emiti-la. -->
+<!-- Descreve a admissão e a emissão independente da prova composta. -->
 
 # Qualificação da transição com migração
 
@@ -6,4 +6,10 @@ A entrada interna `ImplantarComMigracao` exige duas assinaturas de chaves admini
 
 A admissão ocorre antes de acionar o motor. Não abre o banco nem o Engine, não examina o backup e não consome uma sequência. O motor ainda reconfere o backup e o testemunho de recuperação, relê a base viva e verifica e consome a qualificação sob a trava, na intenção única que precede a escrita. Um recibo de migração isolada ou uma prova administrativa da troca sem DDL não serve.
 
-O teste de admissão usa assinaturas sintéticas e os blobs das migrações da transição fixada, em projeção somente leitura. O caso válido para na sentinela do motor, antes de qualquer sonda, e os inválidos não chegam ao motor. Isso não constitui emissão independente. `EmitirEmReferencia` continua reservado à troca sem DDL. A emissão composta depende de um ensaio descartável que observe o catálogo, os dados sintéticos e o histórico antes e depois dos quatro SQLs, confirme a revogação e a partida do app no mesmo banco e meça os pins efetivos antes de assinar. A referência não pode acessar a instalação adotada, seu backup ou suas credenciais. O digest do backup esperado no destino não pode vir do backup da referência.
+`EmitirEmReferencia` continua reservado à troca sem DDL. `EmitirTransicaoEmReferencia` exige insumos separados para a adoção e a referência. O plano protegido da adoção fornece os pins do backup cifrado, do testemunho de recuperação, do ambiente e da custódia. O emissor não abre esse backup nem usa o digest do backup da referência no recibo.
+
+Antes de chamar o ator SQL, o emissor confere o lote fixado, o catálogo, a massa testemunha e o app base. Antes da partida selada, observa o commit em sessão separada, exige a ausência da autorização temporária e confirma que o app base e o banco continuam nas mesmas instâncias. Depois da partida, exige o histórico completo, o mesmo banco e a mesma massa, a nova instância saudável e os pins efetivos de configuração. Só então retorna as duas assinaturas. Uma recusa não retorna envelopes parciais nem tenta reaplicar ou desfazer efeitos.
+
+O supervisor fornece explicitamente um `LeitorCatalogoReferencia` distinto do aplicador e é responsável pelo perímetro, pela exclusão de escritores e pela leitura da massa sintética. Não há leitor local padrão, nem uso do estado declarado pelo aplicador. A observação deve sair de um processo confiável com o UID do socket, pin de dispositivo e inode preservado, `psql` fixado e sessão Unix somente leitura. Ausência, interrupção ou divergência impede os efeitos seguintes e não publica nenhum envelope.
+
+A [fixture de PostgreSQL](../../../../../tests/servidor/manutencao-go/PREPARO-DDL.md) utiliza o leitor em processo separado. O controle sem Engine verifica o catálogo e o histórico reais antes do DDL e após a revogação do marcador. O ensaio hospedado acrescenta a troca de UID do supervisor para o leitor, a projeção somente leitura em namespaces distintos e, no modo `--troca-ddl`, a leitura após a troca do app. Nenhuma dessas fixtures emite qualificação. O teste de admissão usa dublês de PostgreSQL e Engine e assinaturas de teste; chega até a sentinela anterior às sondas do motor. Ainda falta emitir a qualificação composta no provisionador e consumir o par com Compose real em outro Engine descartável.

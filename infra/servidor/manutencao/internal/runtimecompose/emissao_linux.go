@@ -60,7 +60,15 @@ func EmitirEmReferencia(ctx context.Context, p implantacao.Pedido, i EntradaEmis
 	if executor == nil || executor.socket != i.Referencia.Engine.Socket || executor.socket == i.Adocao.Engine.Socket {
 		return Emissao{}, errEmissao
 	}
-	conf, qual, err := emitirReferencia(ctx, p, i, chaveConfig, chaveQualificacao, time.Now, func(ctx context.Context, pin observador.SocketEsperado, p implantacao.Plano) error {
+	conf, qual, err := emitirReferencia(ctx, p, i, chaveConfig, chaveQualificacao, time.Now, partidaReferencia(executor), observador.MedirPinsReferencia, retratoapp.Observar)
+	if err != nil {
+		return Emissao{}, err
+	}
+	return Emissao{Prova: conf.Prova, Assinatura: conf.Assinatura, Recibo: qual.Pacote}, nil
+}
+
+func partidaReferencia(executor *ExecutorLinux) trocaReferencia {
+	return func(ctx context.Context, pin observador.SocketEsperado, p implantacao.Plano) error {
 		ctx, cancelar := context.WithTimeout(ctx, 110*time.Second)
 		defer cancelar()
 		cmd, err := p.ComandoReferencia(ctx)
@@ -68,11 +76,7 @@ func EmitirEmReferencia(ctx context.Context, p implantacao.Pedido, i EntradaEmis
 			return errReferencia
 		}
 		return executor.executarPartida(ctx, pin, cmd)
-	}, observador.MedirPinsReferencia, retratoapp.Observar)
-	if err != nil {
-		return Emissao{}, err
 	}
-	return Emissao{Prova: conf.Prova, Assinatura: conf.Assinatura, Recibo: qual.Pacote}, nil
 }
 
 func emitirReferencia(ctx context.Context, p implantacao.Pedido, i EntradaEmissao, chaveConfig, chaveQualificacao ed25519.PrivateKey,
@@ -81,7 +85,7 @@ func emitirReferencia(ctx context.Context, p implantacao.Pedido, i EntradaEmissa
 		return Configuracao{}, implantacao.Qualificacao{}, errEmissao
 	}
 	hostnameDB, ok := i.validar(p)
-	if !ok {
+	if !ok || p.MigracoesAlvo.PrimeiroPai != p.Plano.Dados().Base {
 		return Configuracao{}, implantacao.Qualificacao{}, errEmissao
 	}
 	v := p.Plano.Dados()
@@ -131,7 +135,7 @@ func (i EntradaEmissao) validar(p implantacao.Pedido) (string, bool) {
 		i.Adocao.Banco.Cluster == "" || i.Referencia.Banco.Cluster == "" || i.Adocao.Banco.Cluster == i.Referencia.Banco.Cluster ||
 		base.VolumeBanco.Origem == ref.VolumeBanco.Origem || base.Qualificacao == nil || ref.Qualificacao == nil ||
 		ref.Projeto != base.Projeto || base.RevisaoApp != v.Base || ref.RevisaoApp != v.Base || p.MigracoesBase.Revisao != v.Base ||
-		p.MigracoesAlvo.Revisao != v.Alvo || p.MigracoesAlvo.PrimeiroPai != v.Base ||
+		p.MigracoesAlvo.Revisao != v.Alvo ||
 		base.ImagemAppID != img.Base.Identidade.ID || ref.ImagemAppID != base.ImagemAppID ||
 		base.ImagemCandidataID != img.Alvo.Identidade.ID || ref.ImagemCandidataID != base.ImagemCandidataID ||
 		base.Qualificacao.ImagemDB != img.Banco.Identidade.ID || ref.Qualificacao.ImagemDB != base.Qualificacao.ImagemDB ||
@@ -204,31 +208,50 @@ func (i EntradaEmissao) assinar(ctx context.Context, prova ProvaConfiguracao, hi
 	for _, m := range historico {
 		l.Anteriores = append(l.Anteriores, autoridade.Migracao{Nome: m.Nome, SHA256: m.SHA256})
 	}
-	ver, err := autoridade.Preparar(q.Politica, autoridade.Esperado{Vinculo: vinculo, Lote: l})
-	if err != nil || agora.Unix() <= 0 || ctx.Err() != nil {
+	var err error
+	q.Pacote, err = i.assinarRecibo(ctx, vinculo, l, autoridade.Ensaios{App: true}, agora, chaveQualificacao)
+	if err != nil {
 		return Configuracao{}, implantacao.Qualificacao{}, errEmissao
+	}
+	c, err := assinarProva(ctx, prova, ContextoAssinatura, chaveConfig)
+	if err != nil {
+		return Configuracao{}, implantacao.Qualificacao{}, err
+	}
+	return c, q, nil
+}
+
+func (i EntradaEmissao) assinarRecibo(ctx context.Context, vinculo autoridade.Vinculo, l autoridade.Lote, ensaios autoridade.Ensaios,
+	agora time.Time, chave ed25519.PrivateKey) (autoridade.Pacote, error) {
+	politica := autoridade.Politica{ChavePublica: chave.Public().(ed25519.PublicKey), Epoca: i.Epoca, ValidadeMaxima: i.Validade}
+	ver, err := autoridade.Preparar(politica, autoridade.Esperado{Vinculo: vinculo, Lote: l})
+	if err != nil || agora.Unix() <= 0 || ctx.Err() != nil {
+		return autoridade.Pacote{}, errEmissao
 	}
 	manifesto := autoridade.Manifesto{Formato: autoridade.Formato, Papel: autoridade.Papel, Aplicativo: autoridade.Aplicativo,
-		Epoca: i.Epoca, Sequencia: i.Sequencia, EmitidaEm: agora.Unix(), ExpiraEm: agora.Add(i.Validade).Unix(), Vinculo: vinculo, Lote: l, Ensaios: autoridade.Ensaios{App: true}}
+		Epoca: i.Epoca, Sequencia: i.Sequencia, EmitidaEm: agora.Unix(), ExpiraEm: agora.Add(i.Validade).Unix(), Vinculo: vinculo, Lote: l, Ensaios: ensaios}
 	m, err := json.Marshal(manifesto)
 	if err != nil {
-		return Configuracao{}, implantacao.Qualificacao{}, errEmissao
+		return autoridade.Pacote{}, errEmissao
 	}
-	sigRecibo, err := chaveQualificacao.Sign(nil, m, &ed25519.Options{Context: autoridade.ContextoAssinatura})
+	sigRecibo, err := chave.Sign(nil, m, &ed25519.Options{Context: autoridade.ContextoAssinatura})
 	if err != nil {
-		return Configuracao{}, implantacao.Qualificacao{}, errEmissao
+		return autoridade.Pacote{}, errEmissao
 	}
-	q.Pacote = autoridade.Pacote{Manifesto: m, Assinatura: sigRecibo}
-	if _, err := ver.Verificar(q.Pacote, agora); err != nil {
-		return Configuracao{}, implantacao.Qualificacao{}, errEmissao
+	pacote := autoridade.Pacote{Manifesto: m, Assinatura: sigRecibo}
+	if _, err := ver.Verificar(pacote, agora); err != nil || ctx.Err() != nil {
+		return autoridade.Pacote{}, errEmissao
 	}
+	return pacote, nil
+}
+
+func assinarProva(ctx context.Context, prova ProvaConfiguracao, contexto string, chave ed25519.PrivateKey) (Configuracao, error) {
 	b, err := json.Marshal(prova)
 	if err != nil || len(b) > limiteProva || ctx.Err() != nil {
-		return Configuracao{}, implantacao.Qualificacao{}, errEmissao
+		return Configuracao{}, errEmissao
 	}
-	sigConfig, err := chaveConfig.Sign(nil, b, &ed25519.Options{Context: ContextoAssinatura})
+	sigConfig, err := chave.Sign(nil, b, &ed25519.Options{Context: contexto})
 	if err != nil || ctx.Err() != nil {
-		return Configuracao{}, implantacao.Qualificacao{}, errEmissao
+		return Configuracao{}, errEmissao
 	}
-	return Configuracao{Prova: b, Assinatura: sigConfig, Chave: chaveConfig.Public().(ed25519.PublicKey)}, q, nil
+	return Configuracao{Prova: b, Assinatura: sigConfig, Chave: chave.Public().(ed25519.PublicKey)}, nil
 }

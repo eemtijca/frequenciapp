@@ -81,11 +81,16 @@ func motorQA(t *testing.T) (*execucao.Motor, string, string, string) {
 	if os.WriteFile(filepath.Join(trava, "operacoes-"+local+".lock"), nil, 0600) != nil || os.WriteFile(filepath.Join(dir, "ancora-qualificacao"), ancora[:], 0600) != nil {
 		t.Fatal("estado privado não criado")
 	}
-	m, err := execucao.Abrir(execucao.Configuracao{Alvo: local, RaizTrava: trava, RaizJournal: dir, AncoraQualificacaoSHA256: hash, ConferirLegado: func(context.Context) (string, error) { return local, nil }})
+	return abrirMotorQA(t, dir, local, hash), local, dir, hash
+}
+
+func abrirMotorQA(t *testing.T, dir, local, hash string) *execucao.Motor {
+	t.Helper()
+	m, err := execucao.Abrir(execucao.Configuracao{Alvo: local, RaizTrava: adocaoQA + "/trava", RaizJournal: dir, AncoraQualificacaoSHA256: hash, ConferirLegado: func(context.Context) (string, error) { return local, nil }})
 	if err != nil {
 		t.Fatal("motor não abriu o estado privado")
 	}
-	return m, local, dir, hash
+	return m
 }
 
 func exigirJournalQA(t *testing.T, dir, alvo, ancora string, encerradas int) {
