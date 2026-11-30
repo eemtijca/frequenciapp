@@ -30,14 +30,22 @@ const tela = (
       id: "teste",
       nome: "Admin teste",
       email: "teste@example.test",
-      papel: parametros.has("coordenacao") ? "COORDENACAO" : "ADMIN",
+      papel: parametros.has("consulta")
+        ? "SECRETARIA"
+        : parametros.has("coordenacao")
+          ? "COORDENACAO"
+          : "ADMIN",
       ativo: true,
     }}
     carregadoEm="2026-03-10T12:00:00.000Z"
     diaCorrente="2026-03-10"
     fuso="America/Sao_Paulo"
     visaoInicial={parametros.get("visao") ?? "gestao"}
-    configuracoesIniciais={{ ...CONFIGURACOES_PADRAO, saidaAntecipada: true }}
+    configuracoesIniciais={{
+      ...CONFIGURACOES_PADRAO,
+      saidaAntecipada: true,
+      ...(parametros.has("provas") ? { provasNaNavegacao: true } : {}),
+    }}
     justificativasIniciais={[]}
     liberadoresIniciais={[]}
     seriesIniciais={[{ id: "serie-1", nome: "1º ano", ordem: 1 }]}

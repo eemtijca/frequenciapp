@@ -695,11 +695,11 @@ O hash é SHA-256 do modelo, sem o instante do retrato, e serve como recibo na a
 
 ### GET /api/configuracoes
 
-- 200 `{"configuracoes": {"frequenciaPorAula": boolean, "saidaAntecipada": boolean, "origemNaChamada": boolean, "origemNaChamadaSerieIds": string[], "origemNaChamadaTurmaIds": string[], "infrequenciaAtencaoPercentual": number, "infrequenciaCriticaPercentual": number, "feriados": Feriado[], "atualizadoEm": string}}`. Capacidade consultar. O calendário traz todos os anos, em ordem de data. Os limites de infrequência são inteiros de 0 a 100, com atenção menor que crítica, e começam em 10 e 20. `atualizadoEm` é a versão da última gravação.
+- 200 `{"configuracoes": {"frequenciaPorAula": boolean, "saidaAntecipada": boolean, "provasNaNavegacao": boolean, "origemNaChamada": boolean, "origemNaChamadaSerieIds": string[], "origemNaChamadaTurmaIds": string[], "infrequenciaAtencaoPercentual": number, "infrequenciaCriticaPercentual": number, "feriados": Feriado[], "atualizadoEm": string}}`. Capacidade consultar. O calendário traz todos os anos, em ordem de data. Os limites de infrequência são inteiros de 0 a 100, com atenção menor que crítica, e começam em 10 e 20. `provasNaNavegacao` começa falso e só controla a exibição da área de provas específicas. `atualizadoEm` é a versão da última gravação.
 
 ### PATCH /api/configuracoes
 
-Corpo parcial: `{ frequenciaPorAula?, saidaAntecipada?, origemNaChamada?, origemNaChamadaSerieIds?, origemNaChamadaTurmaIds?, infrequenciaAtencaoPercentual?, infrequenciaCriticaPercentual?, atualizadoEm? }`. Apenas administração, com auditoria. Os limites devem ser inteiros de 0 a 100 e a atenção deve ficar abaixo da crítica; quando só um deles é enviado, a API compara com o valor vigente e recusa a dupla inválida.
+Corpo parcial: `{ frequenciaPorAula?, saidaAntecipada?, provasNaNavegacao?, origemNaChamada?, origemNaChamadaSerieIds?, origemNaChamadaTurmaIds?, infrequenciaAtencaoPercentual?, infrequenciaCriticaPercentual?, atualizadoEm? }`. Apenas administração, com auditoria. Os limites devem ser inteiros de 0 a 100 e a atenção deve ficar abaixo da crítica; quando só um deles é enviado, a API compara com o valor vigente e recusa a dupla inválida.
 
 As listas aceitam até 500 UUIDs existentes cada, sem duplicatas na resposta. A seleção é a união das séries completas com as turmas avulsas. Lista vazia não habilita nenhuma turma; alterar somente `origemNaChamada` preserva as seleções. Desligar controla apenas a exibição, sem modificar alunos, chamadas ou planilhas. Seleção inexistente responde 400 e não altera a configuração. Ao enviar `atualizadoEm`, a gravação só acontece se a versão ainda for a vigente; caso contrário responde 409 com a mensagem para revisar antes de salvar.
 

@@ -15,7 +15,7 @@ A escola leva alunos a provas externas, como o Enem e vestibulares, que não sã
 - A administração e a coordenação usam a mesma capacidade de operação. As escritas exigem origem confiável e auditoria só com identificador e contagens.
 - `PUT /api/provas/{id}/participantes` recebe a lista completa. Quem continua mantém a marca, quem sai perde a inscrição, e só entra aluno ativo e sem desistência.
 - `PUT /api/provas/{id}/frequencia` grava marcas por aluno inscrito, em uma transação. Marcar de novo o mesmo valor limpa o registro na interface.
-- A visão Provas fica na gaveta entre Relatórios e Alunos ou Gestão. Lista as provas com as contagens, abre o detalhe com a frequência por aluno e escolhe os alunos por turma, com busca.
+- A visão Provas fica na gaveta entre Relatórios e Alunos ou Gestão quando a administração liga a área ([ADR-092](092-provas-na-navegacao.md)). Lista as provas com as contagens, abre o detalhe com a frequência por aluno e escolhe os alunos por turma, com busca.
 
 ## Alternativas
 

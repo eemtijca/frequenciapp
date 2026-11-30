@@ -109,3 +109,4 @@ A organização do histórico mensal e a retirada conferida de abas antigas est�
 - [ADR-089](adr/089-local-por-aluno-na-prova.md): local e ponto opcionais por aluno na prova específica, com herança do local geral.
 - [ADR-090](adr/090-rota-da-prova.md): rota da prova a partir de uma origem livre, com ordem exata até 12 paradas e serviços opcionais de ruas e endereço.
 - [ADR-091](adr/091-geografia-auto-hospedada.md): pilha privada opcional, identidade de rede, HTTPS e substituição de índices.
+- [ADR-092](adr/092-provas-na-navegacao.md): a área de provas específicas começa oculta na navegação e a administração liga o recurso em Configurações.
