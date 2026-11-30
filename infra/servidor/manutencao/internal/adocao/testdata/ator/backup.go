@@ -50,16 +50,16 @@ func (b registroBackup) confere() bool {
 	return es == nil && ed == nil && socket == b.Socket && destino == b.Destino
 }
 
-func (a *autoridade) provarBackup(p pedido, r resposta, j execucao.Retrato, atual map[string]string) resposta {
+func (a *autoridade) provarBackup(p pedido, r resposta, j execucao.Retrato, captura capturaJournal) resposta {
 	s := a.s
 	if p.Revisao != s.Backup.Revisao || !s.Backup.confere() {
 		return r
 	}
 	if j.Pendente == "" {
-		if !maps.Equal(s.Piso, atual) {
+		if !maps.Equal(s.Piso, captura.piso()) {
 			return r
 		}
-	} else if !a.estendePiso(atual, j.Pendente, false) {
+	} else if !a.estendePiso(captura, j.Pendente, false) {
 		return r
 	}
 	r.Estado, r.Alvo, r.Revisao = "autorizado", a.Alvo, s.Backup.Revisao
@@ -68,8 +68,8 @@ func (a *autoridade) provarBackup(p pedido, r resposta, j execucao.Retrato, atua
 
 // Aceita apenas a intenção exata que prolonga o piso, nunca um prefixo
 // reconstruído pelo chamador. O retrato do motor já verificou o formato.
-func (a *autoridade) estendePiso(atual map[string]string, operacao string, concluida bool) bool {
-	piso := maps.Clone(atual)
+func (a *autoridade) estendePiso(captura capturaJournal, operacao string, concluida bool) bool {
+	piso := captura.piso()
 	p := operacao + "/intencao.json"
 	if piso[p] == "" {
 		return false
@@ -82,8 +82,7 @@ func (a *autoridade) estendePiso(atual map[string]string, operacao string, concl
 		return false
 	}
 	var i struct{ Pedido execucao.Pedido }
-	b, err := os.ReadFile(filepath.Join(journal, p))
-	return err == nil && hash(b) == atual[p] && json.Unmarshal(b, &i) == nil &&
+	return json.Unmarshal(captura[p], &i) == nil &&
 		i.Pedido == (execucao.Pedido{Acao: execucao.BackupBanco, PlanoSHA256: a.s.Backup.Plano})
 }
 
@@ -99,21 +98,21 @@ func (a *autoridade) selarBackup(r resposta) resposta {
 	defer f.Close()
 	lock, el := identidadeDe(a.caminhoTrava(), 0600)
 	dir, ed := identidadeDe(journal, os.ModeDir|0700)
-	j, atual, err := a.lerJournal()
+	j, captura, err := a.lerJournal()
 	if err != nil || el != nil || ed != nil || lock != s.Trava || dir != s.Journal || j.Pendente != "" || j.Encerradas != 2 {
 		return r
 	}
-	for p, h := range atual {
+	atual := captura.piso()
+	for p := range atual {
 		if s.Piso[p] != "" || !strings.HasSuffix(p, "/desfecho.json") {
 			continue
 		}
 		op := filepath.Dir(p)
-		if !a.estendePiso(atual, op, true) {
+		if !a.estendePiso(captura, op, true) {
 			return r
 		}
 		var d struct{ Evidencia execucao.Evidencia }
-		b, err := os.ReadFile(filepath.Join(journal, p))
-		if err != nil || hash(b) != h || json.Unmarshal(b, &d) != nil || d.Evidencia.Desfecho != execucao.Aplicado ||
+		if json.Unmarshal(captura[p], &d) != nil || d.Evidencia.Desfecho != execucao.Aplicado ||
 			d.Evidencia.IntencaoSHA256 != atual[op+"/intencao.json"] || !s.Backup.confereConjunto(d.Evidencia.ProvaSHA256) {
 			return r
 		}
