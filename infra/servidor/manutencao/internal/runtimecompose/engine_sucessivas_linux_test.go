@@ -27,6 +27,7 @@ import (
 type SaltoQA struct {
 	Indice                             int
 	Alvo, Journal, Ancora, Raiz, Trava string
+	ManifestoQualificacaoSHA256        string
 	Modelos                            implantacao.Configuracao
 	Troca                              implantacao.Pedido
 	Compose                            Configuracao
@@ -54,8 +55,9 @@ func EnsaiarTrocasSucessivasQA(t *testing.T, disparar func(context.Context, Salt
 	trava := adocaoQA + "/trava"
 	// O espelho e seus sockets de teste ficam no tmpfs privado, nunca no /tmp da VM.
 	t.Setenv("TMPDIR", adocaoQA)
-	origem, pinOrigem := prepararSocketCopiaQA(t, ctx, e, pilha.esperado.Engine.Servicos["db"].ID,
+	bancoTestemunha, pinVolume := prepararSocketCopiaQA(t, ctx, e, pilha.esperado.Engine.Servicos["db"].ID,
 		pilha.esperado.Engine.VolumeBanco.Origem+"/copia", pilha.esperado.Banco.Cluster)
+	origem, pinOrigem, desmontar := projetarSocketCopiaQA(t, bancoTestemunha, pinVolume)
 	pubConfig, privConfig, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal("chave efêmera de configuração indisponível")
@@ -77,8 +79,10 @@ func EnsaiarTrocasSucessivasQA(t *testing.T, disparar func(context.Context, Salt
 			t.Fatal("receptor não é um novo cluster descartável")
 		}
 		clusters = append(clusters, receptor.Cluster)
-		retrato := retratoCopiaQA(t, ctx, origem, pilha.historico)
+		retrato := retratoCopiaQA(t, ctx, bancoTestemunha, pilha.historico)
 		prova := canal(insumosReferenciaQA{pilha.esperado, alvo, privConfig, privRecibo})
+		// Fixa os bytes assinados recebidos da referência, sem recodificar o manifesto.
+		manifestoSHA256 := shaQA(prova.Recibo.Manifesto)
 		var recibo autoridade.Manifesto
 		if json.Unmarshal(prova.Recibo.Manifesto, &recibo) != nil || recibo.Epoca != i.Epoca || recibo.Sequencia != uint64(n+1) {
 			t.Fatal("sequência inesperada na emissão de referência")
@@ -96,7 +100,7 @@ func EnsaiarTrocasSucessivasQA(t *testing.T, disparar func(context.Context, Salt
 		pilha.exigirEstado(t, ctx, imgs[n].Base, cfg.Base)
 		exigirJournalQA(t, journal, alvo, ancora, 3*n)
 		conferirBancos := func(context.Context) error {
-			for _, pin := range []observador.SocketEsperado{pinOrigem, pinReceptor, pilha.esperado.Banco.Socket} {
+			for _, pin := range []observador.SocketEsperado{pinOrigem, pinVolume, pinReceptor, pilha.esperado.Banco.Socket} {
 				if err := pin.Conferir(); err != nil {
 					return err
 				}
@@ -107,7 +111,7 @@ func EnsaiarTrocasSucessivasQA(t *testing.T, disparar func(context.Context, Salt
 			return observarCopiaQA(ctx, b, schema, receptor, retrato, conferirBancos)
 		}
 		r := disparar(ctx, SaltoQA{Indice: n, Alvo: alvo, Journal: journal, Ancora: ancora, Raiz: adocaoQA, Trava: trava,
-			Modelos: cfg, Troca: p, Compose: c, Historico: g.historico, Origem: origem, Receptor: receptor,
+			ManifestoQualificacaoSHA256: manifestoSHA256, Modelos: cfg, Troca: p, Compose: c, Historico: g.historico, Origem: origem, Receptor: receptor,
 			ConferirBancos: conferirBancos, ObservarRecuperacao: observar})
 		exigirResultadoQA(t, r, implantacao.Confirmado, "app_atualizado")
 		exigirJournalQA(t, journal, alvo, ancora, 3*(n+1))
@@ -118,6 +122,7 @@ func EnsaiarTrocasSucessivasQA(t *testing.T, disparar func(context.Context, Salt
 		}
 	}
 	encerrar()
+	desmontar()
 	pilha.remover(t, ctx, pilha.esperado.Engine.Servicos["app"].ID)
 }
 

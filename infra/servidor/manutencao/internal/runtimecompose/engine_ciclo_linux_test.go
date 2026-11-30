@@ -1,6 +1,6 @@
 //go:build fa_qa_ciclo
 
-// Consome as provas reais pelo coordenador, uma chamada por salto da adoção.
+// Consome as provas reais pela entrada protegida, um disparo por salto da adoção.
 package runtimecompose_test
 
 import (
@@ -27,6 +27,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lancador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/runtimecompose"
 )
@@ -45,6 +46,7 @@ type cicloHospedadoQA struct {
 	geracoes               geracoesCicloQA
 	sondas                 int
 	adocao                 rotina.Adocao
+	fonte                  *lancador.FonteCicloQA
 	chaveiro, travaSelecao string
 	travaOriginal          os.FileInfo
 	dropbox                *espelho.Dropbox
@@ -75,11 +77,14 @@ func novoCicloHospedadoQA(t *testing.T, ctx context.Context, s runtimecompose.Sa
 	})
 	var externa espelho.AdocaoDropbox
 	c.dropbox, externa, _, _, c.contarEnvios = espelho.CenarioTLS(t)
-	c.adocao = rotina.Adocao{Alvo: s.Alvo, RevisaoSHA256: digestCicloQA([]byte("adoção descartável dos dois saltos")),
+	c.adocao = rotina.Adocao{Alvo: s.Alvo,
 		RaizTrava: s.Trava, RaizJournal: s.Journal, AncoraQualificacaoSHA256: s.Ancora,
 		Janela: agenda.Politica{FimMinuto: 1440, Tentativas: 1, Intervalo: time.Minute}, Banco: s.Origem, Schema: "public",
 		DiretorioCopia: copiaDir, DiretorioPostgres: "/usr/lib/postgresql/17/bin", BinarioGPG: "/usr/bin/gpg",
 		ChaveiroGPG: pubGPG, DestinatarioGPG: destinatario, Dropbox: externa}
+	c.fonte, err = lancador.PrepararFonteCicloQA(filepath.Join(s.Raiz, "admin"), c.adocao)
+	semErroCicloQA(t, err)
+	c.adocao.RevisaoSHA256 = c.fonte.RevisaoPerfil()
 	c.anterior = lerJournalCicloQA(t, c.adocao)
 	return c
 }
@@ -113,17 +118,23 @@ func (c *cicloHospedadoQA) disparar(t *testing.T, ctx context.Context, s runtime
 			DiretorioEstagio: diretorioCicloQA(t, s.Raiz, fmt.Sprintf("estagio-%d", sequencia))},
 		Atualizacao: atualizacao.Pedido{Modelos: s.Modelos, Troca: s.Troca, HistoricoBanco: s.Historico}, Compose: s.Compose}
 	travaOp := filepath.Join(s.Trava, "operacoes-"+s.Alvo+".lock")
+	adotada := a
+	adotada.Dropbox = espelho.AdocaoDropbox{}
+	conferirInstalacao := func(ctx context.Context, ativa geracoes.Manifesto, disparo string, efetiva rotina.Adocao) error {
+		info, err := os.Stat(travaOp)
+		if err != nil || !os.SameFile(info, c.travaOriginal) || !flocksCicloQA(c.travaSelecao, travaOp) ||
+			ativa != m || disparo != string(modo) || efetiva != adotada || s.ConferirBancos(ctx) != nil ||
+			!lerJournalCicloQA(t, a).preserva(c.anterior) {
+			return rotina.ErrAutoridade
+		}
+		return nil
+	}
 	copiador := copia.Motor{DiretorioPostgres: a.DiretorioPostgres, BinarioGPG: a.BinarioGPG, ChaveiroGPG: a.ChaveiroGPG}
 	conferir := func(ctx context.Context, v ciclomanutencao.VinculoElegivel) error {
-		info, err := os.Stat(travaOp)
-		if err != nil || !os.SameFile(info, c.travaOriginal) || !flocksCicloQA(c.travaSelecao, travaOp) || s.ConferirBancos(ctx) != nil ||
-			v.Geracao != m || v.Modo != modo || v.Recuperacao != p.Recuperacao || v.Troca != plano.Dados() || v.BancoSHA256 != s.Troca.Identidade.Banco {
+		if v.Geracao != m || v.Modo != modo || v.Recuperacao != p.Recuperacao || v.Troca != plano.Dados() || v.BancoSHA256 != s.Troca.Identidade.Banco {
 			return rotina.ErrAutoridade
 		}
 		j := lerJournalCicloQA(t, a)
-		if !j.preserva(c.anterior) {
-			return rotina.ErrAutoridade
-		}
 		if v.Etapa == ciclomanutencao.VerificarBackup {
 			if v.BaseCopia != "" || v.ReciboSHA256 != "" || v.CatalogoSHA256 != "" || v.Recuperada != (execucao.Evidencia{}) {
 				return rotina.ErrAutoridade
@@ -149,29 +160,89 @@ func (c *cicloHospedadoQA) disparar(t *testing.T, ctx context.Context, s runtime
 		}
 		return rotina.ErrAutoridade
 	}
-	_, envios := c.contarEnvios()
-	r, err := ciclomanutencao.ExecutarElegivel(ctx, supervisor, p, ciclomanutencao.AutoridadeElegivel{
-		Conferir: conferir, ObservarRecuperacao: s.ObservarRecuperacao})
-	semErroCicloQA(t, err)
-	if r.Atualizacao.Estado != implantacao.Confirmado {
-		return r.Atualizacao
+	var retratoRecuperado string
+	autoridade := ciclomanutencao.AutoridadeElegivel{Conferir: conferir, ObservarRecuperacao: func(ctx context.Context, b copia.Banco, schema string) (string, error) {
+		retrato, err := s.ObservarRecuperacao(ctx, b, schema)
+		if err == nil {
+			retratoRecuperado = retrato
+		}
+		return retrato, err
+	}}
+	args := []string{"atualizar", string(modo)}
+	disparar := func(selecao *geracoes.Supervisor) (int, respostaCicloQA) {
+		var out bytes.Buffer
+		codigo := c.fonte.Executar(ctx, args, &out, selecao, p, autoridade, conferirInstalacao)
+		var r respostaCicloQA
+		semErroCicloQA(t, json.Unmarshal(out.Bytes(), &r))
+		if r.Versao != 1 || strings.Contains(out.String(), s.Raiz) {
+			t.Fatal("resposta do supervisor fora do contrato")
+		}
+		return codigo, r
 	}
+	pedidos, envios := c.contarEnvios()
+	if s.Indice == 0 {
+		if codigo, r := disparar(nil); codigo != 3 || r.Resultado != "autoridade_nao_comprovada" || r.Conjunto != nil {
+			t.Fatal("o perfil sozinho autorizou atualizar")
+		}
+		bloquear := func(caminho, esperado string) {
+			t.Helper()
+			f, err := os.Open(caminho)
+			semErroCicloQA(t, err)
+			defer f.Close()
+			semErroCicloQA(t, syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB))
+			if codigo, r := disparar(supervisor); codigo != 3 || r.Resultado != esperado || r.Conjunto != nil {
+				t.Fatalf("o supervisor não recusou a trava ocupada: %s", r.Resultado)
+			}
+		}
+		bloquear(c.travaSelecao, "selecao_ocupada")
+		bloquear(travaOp, "trava_ocupada")
+		if j := lerJournalCicloQA(t, a); len(j) != len(c.anterior) || !j.preserva(c.anterior) {
+			t.Fatal("recusa deixou efeito no journal")
+		}
+		if pedidosAtuais, enviosAtuais := c.contarEnvios(); pedidosAtuais != pedidos || enviosAtuais != envios {
+			t.Fatal("recusa chegou ao transporte externo")
+		}
+	}
+	sondasAntes := c.sondas
+	codigo, r := disparar(supervisor)
+	if codigo != 0 || r.Resultado != "atualizacao_confirmada" || r.Atualizacao == nil || !r.Atualizacao.RecuperacaoConfirmada ||
+		r.Atualizacao.Estado != implantacao.Confirmado || r.Conjunto == nil {
+		t.Fatalf("despacho %s não confirmou atualização e recuperação: código %d, resultado %s", modo, codigo, r.Resultado)
+	}
+	man, err := copiador.ConferirManifesto(a.Banco, a.Schema, a.DiretorioCopia, *r.Conjunto, a.DestinatarioGPG, a.Dropbox.Destino())
+	semErroCicloQA(t, err)
+	cat := rotina.CatalogoDropbox{Conjunto: *r.Conjunto, Manifesto: man}
 	_, totalEnvios := c.contarEnvios()
-	if r.Geracao != m || c.sondas != sondas+2 || r.Backup.Decisao != agenda.Executar || r.Backup.CatalogoDropbox == nil ||
-		r.Backup.Conjunto.Base == "" || r.Backup.Conjunto.Base == c.backupAnterior.Base ||
-		r.Backup.Conjunto.ReciboSHA256 == c.backupAnterior.ReciboSHA256 || totalEnvios-envios != len(r.Backup.CatalogoDropbox.Manifesto.Membros) {
+	if c.sondas != sondasAntes+1 || r.Conjunto.Base == "" || r.Conjunto.Base == c.backupAnterior.Base ||
+		r.Conjunto.ReciboSHA256 == c.backupAnterior.ReciboSHA256 || totalEnvios-envios != len(man.Membros) {
 		t.Fatal("o salto não confirmou uma nova geração, agenda e cópia externa")
 	}
 	j := lerJournalCicloQA(t, a)
-	bkp := j.confirmadoDepoisDe(c.anterior, execucao.BackupBanco, r.Backup.CatalogoDropbox.SHA256(a))
-	rec := j.confirmadoDepoisDe(c.anterior, execucao.Restaurar, r.Recuperacao.ProvaSHA256)
+	bkp := j.confirmadoDepoisDe(c.anterior, execucao.BackupBanco, cat.SHA256(a))
+	rec := j.confirmadoDepoisDe(c.anterior, execucao.Restaurar, "")
 	troca := j.confirmadoDepoisDe(c.anterior, execucao.Atualizar, "")
-	if !j.preserva(c.anterior) || !bkp.Em.Before(rec.Em) || !rec.Em.Before(troca.Em) || rec.Evidencia != r.Recuperacao ||
-		troca.Qualificacao.Epoca != 1 || troca.Qualificacao.Sequencia != sequencia || r.Recuperacao.Desfecho != execucao.Aplicado {
-		t.Fatal("journal não confirma backup, recuperação e consumo da prova do mesmo salto, nessa ordem")
+	provaRecuperacao, err := json.Marshal(struct{ Catalogo, Observacao string }{cat.SHA256(a), retratoRecuperado})
+	semErroCicloQA(t, err)
+	if !j.preserva(c.anterior) || bkp.Em.IsZero() || !bkp.Em.Before(rec.Em) || !rec.Em.Before(troca.Em) || retratoRecuperado == "" ||
+		rec.Evidencia.ProvaSHA256 != digestCicloQA(provaRecuperacao) {
+		t.Fatal("journal não confirma backup, recuperação e troca do mesmo salto, nessa ordem")
 	}
-	c.anterior, c.backupAnterior = j, r.Backup.Conjunto
-	return r.Atualizacao
+	if !troca.consumiuQualificacao(sequencia, s.ManifestoQualificacaoSHA256) {
+		t.Fatalf("journal não confirma o consumo do manifesto de qualificação do salto %d", sequencia)
+	}
+	c.anterior, c.backupAnterior = j, *r.Conjunto
+	return implantacao.Resultado{Estado: r.Atualizacao.Estado, Motivo: r.Atualizacao.Motivo}
+}
+
+type respostaCicloQA struct {
+	Versao      int
+	Resultado   string
+	Conjunto    *copia.Conjunto
+	Atualizacao *struct {
+		Estado                implantacao.Estado
+		Motivo                string
+		RecuperacaoConfirmada bool
+	}
 }
 
 func flocksCicloQA(caminhos ...string) bool {
@@ -194,6 +265,36 @@ type desfechoCicloQA struct {
 	Evidencia    execucao.Evidencia
 	Em           time.Time
 	Qualificacao execucao.ConsumoQualificacao
+}
+
+func (d desfechoCicloQA) consumiuQualificacao(sequencia uint64, manifestoSHA256 string) bool {
+	return d.Qualificacao.Epoca == 1 && d.Qualificacao.Sequencia == sequencia &&
+		manifestoSHA256 != "" && d.Qualificacao.ManifestoSHA256 == manifestoSHA256
+}
+
+func TestVinculoDoManifestoDeQualificacaoNoJournal(t *testing.T) {
+	const primeiro = "31f4425ba74b1a94994bbe8006a1fa633a64b69b3222edf6778aaf655b762718"
+	const segundo = "a58f8dad9f34f001059a125091571c26ff7387bc824ddf33557d7d903d27060a"
+	for _, caso := range []struct {
+		sequencia       uint64
+		correto, alheio string
+	}{
+		{1, primeiro, segundo},
+		{2, segundo, primeiro},
+	} {
+		t.Run(fmt.Sprintf("salto_%d", caso.sequencia), func(t *testing.T) {
+			d := desfechoCicloQA{Qualificacao: execucao.ConsumoQualificacao{
+				Epoca: 1, Sequencia: caso.sequencia, ManifestoSHA256: caso.correto,
+			}}
+			if !d.consumiuQualificacao(caso.sequencia, caso.correto) {
+				t.Fatal("o manifesto do próprio salto foi recusado")
+			}
+			d.Qualificacao.ManifestoSHA256 = caso.alheio
+			if d.consumiuQualificacao(caso.sequencia, caso.correto) {
+				t.Fatal("o manifesto de outro salto foi aceito com época e sequência corretas")
+			}
+		})
+	}
 }
 
 func lerJournalCicloQA(t *testing.T, a rotina.Adocao) mapaJournalQA {
