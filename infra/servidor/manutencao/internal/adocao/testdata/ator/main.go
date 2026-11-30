@@ -49,6 +49,14 @@ func main() {
 			}
 		}
 	}
+	if os.Args[1] != "autoridade" && os.Args[1] != "expurgo" {
+		for _, path := range []string{"/banco", "/dados", "/referencias", "/registro-expurgo", "/expurgo-canal"} {
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				fmt.Fprintln(os.Stderr, "armazenamento do expurgo visível a outro papel")
+				os.Exit(2)
+			}
+		}
+	}
 	switch os.Args[1] {
 	case "autoridade":
 		err = i.servir()
@@ -69,6 +77,11 @@ func main() {
 		if err == nil {
 			fmt.Printf("%d %t\n", r.Encerradas, r.Pendente != "")
 		}
+	case "expurgo":
+		if len(args) != 1 {
+			os.Exit(2)
+		}
+		err = i.executarExpurgo(args[0])
 	case "novo":
 		if len(args) != 1 {
 			os.Exit(2)
@@ -171,6 +184,10 @@ func (i instalacao) legado(papel string) error {
 	}
 	defer f.Close()
 	if papel == "sondar" {
+		if len(os.Args) == 5 && os.Args[4] == "reter-expurgo" {
+			fmt.Println("trava_retida")
+			return aguardarExpurgo()
+		}
 		fmt.Println("trava_livre")
 		return nil
 	}
