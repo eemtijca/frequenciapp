@@ -29,6 +29,7 @@ type fotoLegada struct {
 	entradas int
 	dirs     []*pastaLegada
 	ids      map[[2]uint64]bool
+	prova    []byte
 }
 
 type pastaLegada struct {
@@ -153,13 +154,16 @@ func (p *pastaLegada) ler(ctx context.Context, nome string, destino io.Writer, l
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func (f *fotoLegada) conferir() error {
+func (f *fotoLegada) conferir() error { return f.conferirComMudancas(nil) }
+
+// Mudanças previstas são restritas aos nomes escritos pela própria tentativa.
+func (f *fotoLegada) conferirComMudancas(mudancas map[string]mudancaLegada) error {
 	for _, p := range f.dirs {
 		d, err := abrirPastaLegada(p.caminho)
 		if err != nil {
 			return err
 		}
-		err = p.conferir(f.ctx, d)
+		err = p.conferir(f.ctx, d, mudancas[p.caminho])
 		d.fechar()
 		if err != nil {
 			return err
@@ -168,31 +172,61 @@ func (f *fotoLegada) conferir() error {
 	return f.ctx.Err()
 }
 
-func (p *pastaLegada) conferir(ctx context.Context, d *diretorioLocal) error {
+type mudancaLegada struct {
+	incluir string
+	remover map[string]bool
+}
+
+func (p *pastaLegada) conferir(ctx context.Context, d *diretorioLocal, m mudancaLegada) error {
 	i, err := d.f.Stat()
-	if err != nil || d.id != p.id || !mesmaEntradaLegada(p.info, i) {
+	if err != nil || d.id != p.id || i.Mode() != p.info.Mode() || donoLegado(i).Gid != donoLegado(p.info).Gid {
 		return ErrRetratoLegado
 	}
-	atuais, err := inventarioLegado(ctx, d, len(p.entradas))
-	if err != nil || len(atuais) != len(p.entradas) {
+	total := len(p.entradas) - len(m.remover)
+	if m.incluir != "" {
+		total++
+	} else if len(m.remover) == 0 && !mesmaEntradaLegada(p.info, i) {
+		return ErrRetratoLegado
+	}
+	atuais, err := inventarioLegado(ctx, d, total)
+	if err != nil || len(atuais) != total || (m.incluir != "" && atuais[m.incluir] == nil) {
 		return ErrRetratoLegado
 	}
 	for nome, antes := range p.entradas {
-		if !mesmaEntradaLegada(antes, atuais[nome]) {
+		if m.remover[nome] {
+			if atuais[nome] != nil {
+				return ErrRetratoLegado
+			}
+		} else if !mesmaEntradaLegada(antes, atuais[nome]) {
 			return ErrRetratoLegado
 		}
 	}
 	for nome, id := range p.lidos {
-		f, err := d.r.OpenFile(nome, abrirSomenteInode|syscall.O_NOFOLLOW, 0)
-		if err != nil {
-			return ErrRetratoLegado
-		}
-		i, statErr := f.Stat()
-		m, mntErr := montagem(f)
-		f.Close()
-		if statErr != nil || mntErr != nil || m != id.Montagem || !mesmaEntradaLegada(p.entradas[nome], i) {
+		if !m.remover[nome] && !d.mesmoMembroLegado(nome, id, p.entradas[nome], false) {
 			return ErrRetratoLegado
 		}
 	}
 	return nil
+}
+
+func donoLegado(i os.FileInfo) *syscall.Stat_t { return i.Sys().(*syscall.Stat_t) }
+
+func (d *diretorioLocal) mesmoMembroLegado(nome string, id identidadeLocal, antes os.FileInfo, movido bool) bool {
+	f, err := d.r.OpenFile(nome, abrirSomenteInode|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	i, err := f.Stat()
+	if err != nil || !privado(i, 0600) || donoLegado(i).Nlink != 1 || antes == nil {
+		return false
+	}
+	atual, err := identidade(f, i)
+	if err != nil || atual != id || atual.Montagem != d.id.Montagem {
+		return false
+	}
+	if movido { // rename pode modificar o ctime, mas não o tamanho, mtime ou dono do membro.
+		return i.Size() == antes.Size() && donoLegado(i).Mtim == donoLegado(antes).Mtim && donoLegado(i).Gid == donoLegado(antes).Gid
+	}
+	return mesmaEntradaLegada(antes, i)
 }

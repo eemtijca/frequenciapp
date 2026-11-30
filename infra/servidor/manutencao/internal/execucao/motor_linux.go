@@ -174,11 +174,21 @@ func (m *Motor) conferirContinuidade(ctx context.Context) error {
 }
 
 func (m *Motor) trancado(ctx context.Context, op func(journal, estadoJournal) (Evidencia, error)) (Evidencia, error) {
+	return m.trancadoComAdocao(ctx, nil, op)
+}
+
+func (m *Motor) trancadoComAdocao(ctx context.Context, adotada *IdentidadeArquivo, op func(journal, estadoJournal) (Evidencia, error)) (Evidencia, error) {
 	f, err := m.trava.adquirir(ctx)
 	if err != nil {
 		return Evidencia{}, err
 	}
 	defer f.Close()
+	if adotada != nil {
+		i, err := f.Stat()
+		if err != nil || identidade(i) != *adotada || !arquivoPrivado(i) {
+			return Evidencia{}, ErrTrava
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return Evidencia{}, err
 	}
@@ -197,6 +207,9 @@ func (m *Motor) trancado(ctx context.Context, op func(journal, estadoJournal) (E
 	}
 	defer r.Close()
 	j := journal{raiz: r, alvo: m.cfg.Alvo, ancora: m.cfg.AncoraQualificacaoSHA256}
+	if adotada != nil {
+		j.contextoRetrato = ctx // Limita a leitura operacional sem dispensar o fsync.
+	}
 	estado, err := j.lerEstado()
 	if err != nil {
 		return Evidencia{}, err

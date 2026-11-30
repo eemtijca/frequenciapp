@@ -194,7 +194,7 @@ func (j journal) publicarIntencao(t Tentativa, b []byte) error {
 func (j journal) lerTentativa(dir *os.Root, id string) (Tentativa, bool, error) {
 	entradas, err := j.listar(dir, 2)
 	if err != nil {
-		return Tentativa{}, false, ErrJournal
+		return Tentativa{}, false, errors.Join(ErrJournal, err)
 	}
 	final := false
 	for _, entrada := range entradas {
@@ -229,8 +229,11 @@ func (j journal) lerTentativa(dir *os.Root, id string) (Tentativa, bool, error) 
 }
 
 func (j journal) listar(r *os.Root, limite int) ([]os.DirEntry, error) {
-	if !j.retrato {
+	if !j.retrato && j.contextoRetrato == nil {
 		return fs.ReadDir(r.FS(), ".")
+	}
+	if err := j.erroContextoRetrato(); err != nil {
+		return nil, err
 	}
 	f, err := r.Open(".")
 	if err != nil {
@@ -238,6 +241,9 @@ func (j journal) listar(r *os.Root, limite int) ([]os.DirEntry, error) {
 	}
 	defer f.Close()
 	entradas, err := f.ReadDir(limite + 1)
+	if cancelado := j.erroContextoRetrato(); cancelado != nil {
+		return nil, cancelado
+	}
 	if (err != nil && !errors.Is(err, io.EOF)) || len(entradas) > limite {
 		return nil, ErrJournal
 	}
@@ -272,7 +278,10 @@ func (j journal) lerEstado() (estadoJournal, error) {
 		limite++ // A âncora autenticada não ocupa uma vaga.
 	}
 	entradas, err := j.listar(j.raiz, limite)
-	if err != nil || j.conferirAncora() != nil {
+	if err != nil {
+		return estadoJournal{}, errors.Join(ErrJournal, err)
+	}
+	if j.conferirAncora() != nil {
 		return estadoJournal{}, ErrJournal
 	}
 	var estado estadoJournal
@@ -309,10 +318,16 @@ func (j journal) lerEstado() (estadoJournal, error) {
 		}
 	}
 	estado.ultimo, err = j.ultimoConsumo(elos)
-	if err != nil || (!j.retrato && sincronizar(j.raiz) != nil) {
+	if err != nil {
+		return estadoJournal{}, errors.Join(ErrJournal, err)
+	}
+	if err := j.erroContextoRetrato(); err != nil {
+		return estadoJournal{}, err
+	}
+	if !j.retrato && sincronizar(j.raiz) != nil {
 		return estadoJournal{}, ErrJournal
 	}
-	return estado, nil
+	return estado, j.erroContextoRetrato()
 }
 
 func (j journal) erroContextoRetrato() error {

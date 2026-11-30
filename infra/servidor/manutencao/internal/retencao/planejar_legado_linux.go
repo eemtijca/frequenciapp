@@ -65,7 +65,7 @@ func PlanejarLegadoLocal(ctx context.Context, origem OrigemLegada, politica Poli
 	var plano Plano
 	err := execucao.ComTravaLeitura(ctx, origem.Travas, politica.Escopo.Alvo, origem.Trava, func() error {
 		var err error
-		plano, err = coletarLegado(ctx, origem, politica, fonte)
+		plano, err = coletarLegado(ctx, origem, politica, fonte, &fotoLegada{})
 		if expirou := ctx.Err(); expirou != nil {
 			return expirou
 		}
@@ -86,9 +86,9 @@ func (o OrigemLegada) valida() bool {
 	return o.AncoraGo == "" || padraoHash.MatchString(o.AncoraGo)
 }
 
-func coletarLegado(ctx context.Context, origem OrigemLegada, p Politica, fonte ConferirFonteLegada) (Plano, error) {
+func coletarLegado(ctx context.Context, origem OrigemLegada, p Politica, fonte ConferirFonteLegada, foto *fotoLegada) (Plano, error) {
 	em := time.Now().UTC()
-	foto := fotoLegada{ctx: ctx, ids: make(map[[2]uint64]bool)}
+	*foto = fotoLegada{ctx: ctx, ids: make(map[[2]uint64]bool)}
 	caminhos := []string{origem.Estado, origem.Banco, filepath.Join(origem.Dados, "pins"), filepath.Join(origem.Dados, "journal"), origem.JournalGo}
 	pastas := make([]*pastaLegada, 0, len(caminhos))
 	for _, caminho := range caminhos {
@@ -143,6 +143,7 @@ func coletarLegado(ctx context.Context, origem OrigemLegada, p Politica, fonte C
 	if err != nil || !bytes.Equal(provaInicial, releitura) {
 		return Plano{}, ErrRetratoLegado
 	}
+	foto.prova = provaInicial
 	if err := foto.conferir(); err != nil {
 		return Plano{}, err
 	}
