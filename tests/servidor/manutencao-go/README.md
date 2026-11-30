@@ -28,9 +28,22 @@ A limpeza confere o inventário e remove contêineres e rede por ID e o volume p
 
 No mesmo runner admitido, use `bash tests/servidor/manutencao-go/ensaiar.sh --trocas-sucessivas`. A matriz `Servidor` usa esse comando em um job separado, sem substituir os casos de troca ou de DDL. Um repositório descartável recebe o `HEAD` por transporte Git local e cria dois commits filhos em sequência. Os três commits mantêm a mesma árvore; a revisão embutida no app sintético muda, produzindo três imagens OCI distintas. O teste lê os primeiros pais nos objetos de commit e os modos, nomes e bytes da árvore de migrações. Os 57 checksums históricos são gravados apenas como testemunho sintético no PostgreSQL. Os SQLs históricos não são executados.
 
-Cada Engine sobe uma única vez. Em cada salto, a referência emite o par de provas e uma única chamada a `ciclomanutencao.ExecutarElegivel` na adoção seleciona a geração assinada, cifra o backup com GPG, confirma a segunda cópia em Dropbox TLS sintético, baixa e restaura o conjunto em um cluster PostgreSQL 17 descartável e só então consome as provas para trocar o app com Compose real. O receptor usa rede `none`; a origem é o mesmo PostgreSQL do app adotado. Os receptores são distintos entre si e da origem. O primeiro disparo é agendado e o segundo manual na mesma janela, sem simular um segundo dia ou contornar a proteção da agenda.
+Cada Engine sobe uma única vez. Em cada salto, a referência emite o par de provas fora do namespace da adoção. A fixture chama a mesma entrada `executar` usada pela CLI do supervisor, em processo, por uma ponte compilada apenas na projeção de QA. O primeiro disparo passa `atualizar agendado` e o segundo `atualizar manual` na mesma janela. O supervisor lê e reconfere o perfil, seus pinos físicos e a autoridade sintética sob as travas. O ensaio exige recusa sem autoridade e com cada trava ocupada, sem tráfego de backup ou mudança no journal.
 
-O segundo salto parte do app instalado pelo primeiro, com ID e instante de partida observados no Engine, sem recriar a base. A mesma trava física, o journal e a âncora são reutilizados. O teste exige dois conjuntos diferentes e três desfechos aplicados por salto, em ordem: backup, recuperação e troca. As sequências assinadas 1 e 2 são registradas na mesma época; a prova do primeiro salto não autentica o segundo. Em ambos os Engines, as observações verificam saúde HTTP, app, rede, volume e preservação do PostgreSQL, da linha testemunha e do histórico.
+O despacho autorizado carrega a geração assinada, cifra o backup com GPG, confirma e relê a cópia no Dropbox TLS sintético, restaura em PostgreSQL 17 separado e só então consome as provas para trocar o app com Compose real. O receptor usa rede `none`; cada receptor é distinto da origem e do outro receptor. O supervisor acessa o socket de cópia da origem por um bind somente leitura do mesmo inode, sob ancestrais administrativos. A consulta testemunha lê a origem antes do disparo pelo caminho original; a recuperação consulta o receptor e compara com esse retrato, não com o recibo do supervisor.
+
+O segundo salto parte do app instalado pelo primeiro, com ID e instante de partida observados no Engine, sem recriar a base. A mesma trava física, o journal e a âncora são reutilizados. O teste exige dois conjuntos diferentes e três desfechos aplicados por salto, em ordem: backup, recuperação e troca. As sequências assinadas 1 e 2 são registradas na mesma época. Em cada salto, o SHA-256 dos bytes assinados do manifesto de qualificação recebido da referência deve coincidir com o hash registrado na intenção de troca confirmada pelo journal. A prova do primeiro salto não autentica o segundo. Em ambos os Engines, as observações verificam saúde HTTP, app, rede, volume e preservação do PostgreSQL, da linha testemunha e do histórico.
+
+Para rodar apenas a contraprova do hash, sem Engine, PostgreSQL ou rede, compile a projeção de QA na raiz do checkout:
+
+```sh
+work=$(mktemp -d)
+GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local \
+  bash tests/servidor/manutencao-go/compilar-ciclo.sh "$PWD/infra/servidor/manutencao" "$work"
+"$work/ensaio" -test.run '^TestVinculoDoManifestoDeQualificacaoNoJournal$' -test.v
+```
+
+A contraprova aceita o hash de cada salto e recusa o do outro sem mudar a época ou a sequência consumida.
 
 Para verificar apenas os objetos Git, sem Engine nem PostgreSQL, execute na raiz do checkout:
 
@@ -41,4 +54,4 @@ FA_QA_GIT_REPO="$repo" GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local \
   go test -count=1 -run '^TestGenealogiaGitDaTrocaSucessiva$' -v ./internal/runtimecompose
 ```
 
-As gerações, seu diagnóstico e a autoridade de exclusão do legado são sintéticos. O ensaio não demonstra dois dias agendados, Dropbox real, retenção, corte dos escritores legados, troca com DDL nem autorização de produção.
+As gerações, seu diagnóstico e a autoridade de exclusão do legado são sintéticos. A fixture não executa o binário instalado nem instala o timer. O binário estável continua sem provedor de escrita. O ensaio não demonstra dois dias agendados, Dropbox real, retenção, corte dos escritores legados, troca com DDL nem autorização de produção.

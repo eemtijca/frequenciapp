@@ -144,6 +144,11 @@ sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
         test "$("$destino" --version)" = "$utilitario (PostgreSQL) 17.9 (Ubuntu 17.9-1.pgdg24.04+1)"
       done
       test -x /usr/bin/gpg && test -x /usr/bin/gpgconf && test -x /usr/bin/gpg-connect-agent
+      # Garante inode com um só link sem alterar o GPG da VM ou sua localização efetiva.
+      test ! -L /usr/bin/gpg
+      install -m 0555 /usr/bin/gpg /run/gpg-qa
+      mount --bind /run/gpg-qa /usr/bin/gpg
+      mount -o remount,bind,ro /usr/bin/gpg
     fi
     ip link set dev lo up
     cd /

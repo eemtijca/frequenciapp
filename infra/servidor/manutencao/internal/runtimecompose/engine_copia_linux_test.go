@@ -65,6 +65,34 @@ func prepararSocketCopiaQA(t *testing.T, ctx context.Context, e *engineQA, id, d
 	return b, pin
 }
 
+// Expõe o mesmo socket por ancestrais administrativos. O volume do Engine
+// continua pertencendo ao PostgreSQL; a montagem não muda seu dono ou modo.
+func projetarSocketCopiaQA(t *testing.T, b copia.Banco, pin observador.SocketEsperado) (copia.Banco, observador.SocketEsperado, func()) {
+	t.Helper()
+	alias := adocaoQA + "/socket-copia"
+	if pin.Conferir() != nil || os.Mkdir(alias, 0700) != nil || syscall.Mount(b.Socket, alias, "", syscall.MS_BIND, "") != nil {
+		t.Fatal("não foi possível projetar o socket de cópia na raiz administrativa")
+	}
+	montado := true
+	desmontar := func() {
+		if montado {
+			if syscall.Unmount(alias, 0) != nil {
+				t.Fatal("a projeção do socket de cópia não foi desmontada")
+			}
+			montado = false
+		}
+	}
+	t.Cleanup(desmontar)
+	if syscall.Mount("", alias, "", syscall.MS_BIND|syscall.MS_REMOUNT|syscall.MS_RDONLY, "") != nil {
+		t.Fatal("a projeção do socket de cópia não ficou somente leitura")
+	}
+	b.Socket, pin.Caminho = alias, alias+"/.s.PGSQL.5432"
+	if pin.Conferir() != nil {
+		t.Fatal("a projeção não expõe o inode já conferido do socket de cópia")
+	}
+	return b, pin, desmontar
+}
+
 func prepararReceptorQA(t *testing.T, ctx context.Context, e *engineQA, img ImagemSelada, n int) (copia.Banco, observador.SocketEsperado, func()) {
 	t.Helper()
 	dir := e.raiz + "/receptor-" + strconv.Itoa(n+1)
