@@ -82,23 +82,7 @@ func arquivoPrivado(info os.FileInfo) bool {
 }
 
 func abrirArquivoPrivado(r *os.Root, nome string) (*os.File, os.FileInfo, error) {
-	antes, err := r.Lstat(nome)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !arquivoPrivado(antes) {
-		return nil, nil, os.ErrPermission
-	}
-	f, err := r.OpenFile(nome, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, nil, err
-	}
-	info, err := f.Stat()
-	if err != nil || !os.SameFile(antes, info) || !arquivoPrivado(info) {
-		f.Close()
-		return nil, nil, os.ErrInvalid
-	}
-	return f, info, nil
+	return AbrirArquivoLeitura(r, nome, nil)
 }
 
 func conhecerTrava(caminho, alvo string) (trava, error) {

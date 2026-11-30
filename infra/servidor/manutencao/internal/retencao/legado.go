@@ -31,12 +31,7 @@ func PlanejarLegado(p Politica, c Catalogo, o Observacao, e EstadoLegado) (Plano
 	if p.Copia != Local || !e.SemPendencias || e.Escopo != p.Escopo || !e.Pins.Completos || !c.Completo {
 		return Plano{}, errors.New("Estado administrativo, pins ou catálogo plano não comprovados.")
 	}
-	membros, err := validarObservacao(p, o)
-	if err != nil {
-		return Plano{}, err
-	}
 	registros := make(map[string]registro, len(c.Recibos))
-	var confirmados []registro
 	for _, recibo := range c.Recibos {
 		r, err := lerReciboNoFormato(recibo, true)
 		if err != nil {
@@ -46,6 +41,18 @@ func PlanejarLegado(p Politica, c Catalogo, o Observacao, e EstadoLegado) (Plano
 			return Plano{}, errors.New("Catálogo plano contém base repetida.")
 		}
 		registros[r.Base] = r
+	}
+	return planejarRegistrosLegados(p, registros, o, e)
+}
+
+// Decide sobre o catálogo já validado, indexado pela base canônica de cada recibo.
+func planejarRegistrosLegados(p Politica, registros map[string]registro, o Observacao, e EstadoLegado) (Plano, error) {
+	membros, err := validarObservacao(p, o)
+	if err != nil {
+		return Plano{}, err
+	}
+	var confirmados []registro
+	for _, r := range registros {
 		if r.escopo == p.Escopo && !r.em.After(o.Em) && r.disponivel(membros) {
 			confirmados = append(confirmados, r)
 		}

@@ -3,6 +3,7 @@ package execucao
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -44,10 +45,11 @@ type conclusao struct {
 }
 
 type journal struct {
-	raiz    *os.Root
-	alvo    string
-	ancora  string
-	retrato bool
+	raiz            *os.Root
+	alvo            string
+	ancora          string
+	retrato         bool
+	contextoRetrato context.Context
 }
 
 func novaOperacao() string {
@@ -262,6 +264,9 @@ func (e estadoJournal) exigirVaga() error {
 // Uma única tentativa pode estar pendente. Consumos de tentativas pendentes ou
 // concluídas, inclusive sem efeito, participam do piso da mesma maneira.
 func (j journal) lerEstado() (estadoJournal, error) {
+	if err := j.erroContextoRetrato(); err != nil {
+		return estadoJournal{}, err
+	}
 	limite := limiteTentativasJournal
 	if j.ancora != "" {
 		limite++ // A âncora autenticada não ocupa uma vaga.
@@ -273,6 +278,9 @@ func (j journal) lerEstado() (estadoJournal, error) {
 	var estado estadoJournal
 	elos := make(map[string]Tentativa)
 	for _, entrada := range entradas {
+		if err := j.erroContextoRetrato(); err != nil {
+			return estadoJournal{}, err
+		}
 		if entrada.Name() == nomeAncoraQualificacao {
 			continue
 		}
@@ -305,6 +313,13 @@ func (j journal) lerEstado() (estadoJournal, error) {
 		return estadoJournal{}, ErrJournal
 	}
 	return estado, nil
+}
+
+func (j journal) erroContextoRetrato() error {
+	if j.contextoRetrato == nil {
+		return nil
+	}
+	return j.contextoRetrato.Err()
 }
 
 func (j journal) concluir(t Tentativa, e Evidencia, conferir func() error) error {

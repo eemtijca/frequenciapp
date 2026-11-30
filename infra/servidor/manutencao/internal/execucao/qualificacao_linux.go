@@ -123,6 +123,9 @@ func (j journal) ultimoConsumo(elos map[string]Tentativa) (Tentativa, error) {
 	var ultimo Tentativa
 	anterior := j.ancora
 	for range len(elos) {
+		if err := j.erroContextoRetrato(); err != nil {
+			return Tentativa{}, err
+		}
 		atual, existe := elos[anterior]
 		if !existe || !atual.Qualificacao.sucede(ultimo.Qualificacao) {
 			return Tentativa{}, ErrJournal
