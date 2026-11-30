@@ -298,10 +298,11 @@ func TestBinarioEstavelSemAutoridadeQA(t *testing.T) {
 	base, sha := "frequenciapp-20261129T040000Z-01234567", strings.Repeat("b", 64)
 	for _, args := range [][]string{
 		{"backup", "manual"}, {"backup", "agendado"}, {"status"},
+		{"atualizar", "manual"}, {"atualizar", "agendado"},
 		{"restaurar", "local", base, sha}, {"restaurar", "legado", base, sha},
 	} {
 		cmd := exec.CommandContext(t.Context(), "/runtime/frequenciapp-manutencao-supervisor", args...)
-		cmd.Env = append(ambienteQA(), "FREQUENCIAPP_SUPERVISOR_QA=1", "FREQUENCIAPP_MANUTENCAO_CONFIG=/alternativa", "FREQUENCIAPP_BACKUP_AUTORIZADO=1")
+		cmd.Env = append(ambienteQA(), "FREQUENCIAPP_SUPERVISOR_QA=1", "FREQUENCIAPP_MANUTENCAO_CONFIG=/alternativa", "FREQUENCIAPP_BACKUP_AUTORIZADO=1", "FREQUENCIAPP_ATUALIZACAO_AUTORIZADA=1")
 		if args[0] == "status" {
 			conferirProcesso(t, cmd, 0, "retrato_sem_autoridade")
 		} else {

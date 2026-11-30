@@ -24,6 +24,7 @@ type resposta struct {
 	Journal       *retrato        `json:"journal,omitempty"`
 	Conjunto      *copia.Conjunto `json:"conjunto,omitempty"`
 	RetencaoLocal string          `json:"retencaoLocal,omitempty"`
+	Atualizacao   *retratoCiclo   `json:"atualizacao,omitempty"`
 }
 
 type retrato struct {
@@ -40,6 +41,7 @@ func Executar(ctx context.Context, args []string, saida io.Writer) int {
 
 type operacao struct {
 	modo        rotina.Modo
+	atualizar   bool
 	restauracao pedidoRestauracao
 }
 
@@ -54,6 +56,7 @@ type autoridade struct {
 	conferir    func(context.Context, geracoes.Manifesto, operacao, rotina.Adocao) error
 	restauracao origemRestauracao
 	retencao    consultarRetencao
+	ciclo       *cicloProtegido
 }
 
 func executar(ctx context.Context, args []string, saida io.Writer, f fonte, prova *autoridade) int {
@@ -70,8 +73,9 @@ var nomeConjunto = regexp.MustCompile(`^frequenciapp-[0-9]{8}T[0-9]{6}Z-[0-9a-f]
 func decidir(ctx context.Context, args []string, f fonte, prova *autoridade) (resposta, int) {
 	status := len(args) == 1 && args[0] == "status"
 	var op operacao
-	if len(args) == 2 && args[0] == "backup" {
+	if len(args) == 2 && (args[0] == "backup" || args[0] == "atualizar") {
 		op.modo = rotina.Modo(args[1])
+		op.atualizar = args[0] == "atualizar"
 	}
 	if len(args) == 4 && args[0] == "restaurar" && (args[1] == "local" || args[1] == "legado") && nomeConjunto.MatchString(args[2]) && hexSHA256.MatchString(args[3]) {
 		op.restauracao = pedidoRestauracao{args[1], copia.Conjunto{Base: args[2], ReciboSHA256: args[3]}}
@@ -112,6 +116,10 @@ func decidir(ctx context.Context, args []string, f fonte, prova *autoridade) (re
 		// chamador nunca pode definir a janela de escrita.
 		return resposta{Resultado: "autoridade_nao_comprovada"}, 3
 	}
+	if op.atualizar {
+		// O coordenador já mantém a seleção trancada durante todo o ciclo.
+		return despacharCiclo(ctx, f, c, prova, op)
+	}
 	var r resposta
 	var codigo int
 	// A trava de seleção envolve todo o despacho, inclusive a retenção após
@@ -120,9 +128,14 @@ func decidir(ctx context.Context, args []string, f fonte, prova *autoridade) (re
 		r, codigo = despachar(ctx, f, c, prova, m, op)
 		return nil
 	})
-	switch {
-	case err == nil:
+	if err == nil {
 		return r, codigo
+	}
+	return falhaSelecao(ctx, err)
+}
+
+func falhaSelecao(ctx context.Context, err error) (resposta, int) {
+	switch {
 	case ctx.Err() != nil:
 		return resposta{Resultado: "cancelado"}, 3
 	case errors.Is(err, geracoes.ErrProva):
