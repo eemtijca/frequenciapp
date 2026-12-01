@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/adocao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
 )
@@ -33,16 +32,8 @@ func (p *autoridade) conferirDespacho(ctx context.Context, m geracoes.Manifesto,
 
 func vinculoBackupAgendado(m geracoes.Manifesto, c configuracao, a rotina.Adocao) adocao.VinculoBackup {
 	manifesto, _ := json.Marshal(m)
-	// Mesmo contrato da intenção do motor local. O guardião confere o digest
-	// no registro observado sob a trava, não aceita o digest só por vir daqui.
-	a.Banco.Senha = ""
-	plano, _ := json.Marshal(struct {
-		Acao   execucao.Acao
-		Modo   rotina.Modo
-		Adocao rotina.Adocao
-	}{execucao.BackupBanco, rotina.Agendado, a})
 	return adocao.VinculoBackup{
 		Alvo: a.Alvo, ManifestoSHA256: hashBytes(manifesto), PerfilSHA256: c.identidades[1].SHA256,
-		PinosSHA256: c.identidades[2].SHA256, PlanoSHA256: hashBytes(plano),
+		PinosSHA256: c.identidades[2].SHA256, PlanoSHA256: rotina.DigestPlanoBackup(a, rotina.Agendado),
 	}
 }
