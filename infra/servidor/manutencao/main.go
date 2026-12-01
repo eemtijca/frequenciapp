@@ -20,6 +20,12 @@ func executar(args []string, saida, erros io.Writer) int {
 		var valor any
 		var codigo int
 		switch args[0] {
+		case "estado":
+			p := fs.String("prefixo", "/opt/frequenciapp-controlador", "prefixo administrativo do controlador Compose")
+			a := fs.String("alvo", "", "identidade esperada do alvo adotado")
+			if fs.Parse(args[1:]) == nil && fs.NArg() == 0 && *p != "" && hashValido(*a) {
+				valor, codigo = estadoControlador(*p, *a)
+			}
 		case "status":
 			d := fs.String("diretorio", "", "diretório de um retrato exportado")
 			a := fs.String("alvo", "", "identidade esperada do alvo")
@@ -65,7 +71,7 @@ func executar(args []string, saida, erros io.Writer) int {
 			return invalido
 		}
 	}
-	fmt.Fprintln(erros, "Uso: frequenciapp-manutencao <status|status-go|comparar-compose|planejar-atualizacao|verificar-backup> com os argumentos documentados.")
+	fmt.Fprintln(erros, "Uso: frequenciapp-manutencao <estado|status|status-go|comparar-compose|planejar-atualizacao|verificar-backup> com os argumentos documentados.")
 	return invalido
 }
 
