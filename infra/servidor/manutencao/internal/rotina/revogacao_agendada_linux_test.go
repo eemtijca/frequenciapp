@@ -1,0 +1,104 @@
+// Exercita a revogação entre o preparo do backup agendado e sua intenção.
+package rotina
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"syscall"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
+)
+
+func TestAgendaRecusaRevogacaoDurantePreparoSemGravarIntencao(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		raiz := t.TempDir()
+		dir := func(nome string) string {
+			p := filepath.Join(raiz, nome)
+			if err := os.Mkdir(p, 0700); err != nil {
+				t.Fatal(err)
+			}
+			return p
+		}
+		a := Adocao{
+			Alvo: hashJSON("alvo do ensaio"), RevisaoSHA256: hashJSON("revisão do ensaio"),
+			RaizTrava: dir("trava"), RaizJournal: dir("journal"), DiretorioCopia: dir("backup"),
+			Janela: agenda.Politica{InicioMinuto: 0, FimMinuto: 1440, Tentativas: 1, Intervalo: time.Minute},
+		}
+		a.Banco.Socket, a.ChaveiroGPG = dir("socket"), dir("chaveiro")
+		caminho := filepath.Join(a.RaizTrava, "operacoes-"+a.Alvo+".lock")
+		if err := os.WriteFile(caminho, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		concorrente, err := os.Open(caminho)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer concorrente.Close()
+		conferirTrava := func() {
+			t.Helper()
+			if err := syscall.Flock(int(concorrente.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); !errors.Is(err, syscall.EWOULDBLOCK) {
+				t.Fatalf("Consulta sem a trava operacional adotada: %v", err)
+			}
+		}
+		lerJournal := func() execucao.Retrato {
+			t.Helper()
+			r, err := execucao.InspecionarRetrato(a.RaizJournal, a.Alvo, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return r
+		}
+		antes := lerJournal()
+		revogada, preparou := false, false
+		var naRecusa execucao.Retrato
+		conferir := func(_ context.Context, atual Adocao) error {
+			conferirTrava()
+			if atual != a {
+				t.Fatal("Consulta para outra adoção.")
+			}
+			if revogada {
+				naRecusa = lerJournal()
+				return ErrAutoridade
+			}
+			return nil
+		}
+		partida := func(context.Context) error {
+			conferirTrava()
+			if preparou || lerJournal() != antes {
+				t.Fatal("A revogação deve ocorrer no preparo, antes da intenção.")
+			}
+			preparou, revogada = true, true
+			return nil
+		}
+		r, err := executar(t.Context(), Agendado, a, conferir, nil, nil, partida)
+		depois := lerJournal()
+		entradas, erroCopia := os.ReadDir(a.DiretorioCopia)
+		if !preparou || !errors.Is(err, execucao.ErrLegado) || r != (Resultado{}) || naRecusa != antes || depois != antes || erroCopia != nil || len(entradas) != 0 {
+			t.Fatalf("Revogação pré-intenção: preparou=%t, pendente na recusa=%t, pendente ao sair=%t, cópias=%d, erro=%v", preparou, naRecusa.Pendente != "", depois.Pendente != "", len(entradas), err)
+		}
+
+		// Sem mudar o dia nem o journal, a autoridade volta a permitir a
+		// partida. Revogá-la agora só após a intenção deve manter a pendência.
+		revogada = false
+		conferirAposIntencao := func(ctx context.Context, atual Adocao) error {
+			if lerJournal().Pendente != "" {
+				revogada = true
+			}
+			return conferir(ctx, atual)
+		}
+		if _, err := Executar(t.Context(), Agendado, a, conferirAposIntencao); !errors.Is(err, execucao.ErrIncerta) {
+			t.Fatalf("Disparo no mesmo dia não alcançou a fronteira pós-intenção: %v", err)
+		}
+		depois = lerJournal()
+		entradas, erroCopia = os.ReadDir(a.DiretorioCopia)
+		if !revogada || depois.Pendente == "" || depois != naRecusa || depois.Encerradas != antes.Encerradas || erroCopia != nil || len(entradas) != 0 {
+			t.Fatal("A recusa pós-intenção deve preservar a pendência sem produzir cópia.")
+		}
+	})
+}

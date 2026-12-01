@@ -118,24 +118,37 @@ func TestEntradaAgendadaProduzBackupPostgres17(t *testing.T) {
 	a.DestinatarioGPG = fingerprint("sub")
 	gpg(a.ChaveiroGPG, gpg(privado, nil, "--export", primaria), "--import")
 	pinos := a // A autoridade deste ensaio não vem do recibo do próprio backup.
-	confirmacoes := 0
+	viuIntencaoAntesDoEfeito := false
 	confirmar := func(_ context.Context, atual rotina.Adocao) error {
-		confirmacoes++
 		if atual != pinos || consulta("qa", "SELECT system_identifier::text FROM pg_control_system()") != pinos.Banco.Cluster {
 			return fmt.Errorf("identidade sintética divergente")
 		}
-		if confirmacoes == 2 {
-			// A intenção deve estar visível antes de qualquer artefato.
-			r, err := execucao.InspecionarRetrato(pinos.RaizJournal, pinos.Alvo, "")
-			if err != nil || r.Pendente == "" || r.Encerradas != 0 {
-				t.Fatalf("Intenção anterior ao efeito não comprovada: %v, %v", r, err)
-			}
-			vazio(t, pinos.DiretorioCopia)
+		r, err := execucao.InspecionarRetrato(pinos.RaizJournal, pinos.Alvo, "")
+		entradas, erroCopia := os.ReadDir(pinos.DiretorioCopia)
+		if err != nil || erroCopia != nil {
+			t.Fatalf("Não foi possível observar journal e cópias: %v, %v", err, erroCopia)
 		}
+		viuIntencaoAntesDoEfeito = viuIntencaoAntesDoEfeito || (r.Pendente != "" && len(entradas) == 0)
 		return nil
 	}
+	revogada := false
+	if _, err := rotina.Executar(ctx, rotina.Agendado, a, func(ctx context.Context, atual rotina.Adocao) error {
+		if revogada {
+			return rotina.ErrAutoridade
+		}
+		if err := confirmar(ctx, atual); err != nil {
+			return err
+		}
+		// A primeira decisão ainda é válida; a próxima consulta já vê a revogação.
+		revogada = true
+		return nil
+	}); !revogada || !errors.Is(err, execucao.ErrLegado) {
+		t.Fatalf("Revogação não recusada antes da intenção: %v", err)
+	}
+	vazio(t, a.RaizJournal, a.DiretorioCopia)
+	// A mesma instalação permanece elegível após restabelecer a autoridade.
 	r, err := rotina.Executar(ctx, rotina.Agendado, a, confirmar)
-	if err != nil || r.Decisao != agenda.Executar || r.Conjunto.Base == "" || confirmacoes != 3 {
+	if err != nil || r.Decisao != agenda.Executar || r.Conjunto.Base == "" || !viuIntencaoAntesDoEfeito {
 		t.Fatalf("A entrada agendada não publicou o conjunto: %v, %v", r.Decisao, err)
 	}
 	journal, err := execucao.InspecionarRetrato(a.RaizJournal, a.Alvo, "")
@@ -162,7 +175,7 @@ func TestEntradaAgendadaProduzBackupPostgres17(t *testing.T) {
 	}
 	conferirDump(a.DiretorioCopia, r.Conjunto.Base)
 	deNovo, err := rotina.Executar(ctx, rotina.Agendado, a, confirmar)
-	if err != nil || deNovo.Decisao != agenda.Encerrada || deNovo.Conjunto.Base != "" || confirmacoes != 4 {
+	if err != nil || deNovo.Decisao != agenda.Encerrada || deNovo.Conjunto.Base != "" {
 		t.Fatalf("Segundo disparo não foi recusado pelo journal: %v, %v", deNovo.Decisao, err)
 	}
 	if depois, err := execucao.InspecionarRetrato(a.RaizJournal, a.Alvo, ""); err != nil || depois != journal {
