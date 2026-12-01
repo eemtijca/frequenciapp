@@ -526,6 +526,7 @@ helm template frequenciapp "$CHART" \
   --namespace frequenciapp \
   --set existingSecret=frequenciapp-segredos \
   --show-only templates/cronjob-agenda.yaml >"$TMP/agenda-padrao.yaml"
+exigir_texto 'command: \["node", "scripts/servidor/agenda\.mjs"\]$' "$TMP/agenda-padrao.yaml"
 [ "$(valor_env AGENDA_TIMEOUT "$TMP/agenda-padrao.yaml")" = "300" ] ||
   falhar 'AGENDA_TIMEOUT padrão deve ser 300.'
 [ "$(valor_env AGENDA_URL "$TMP/agenda-padrao.yaml")" = "http://frequenciapp:3000" ] ||

@@ -18,6 +18,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Alterado
 
+- A imagem passa a executar a agenda periódica em Go. Compose e Helm mantêm a entrada anterior para aceitar imagens das duas versões durante a atualização e o retorno. Na imagem nova, essa entrada só delega ao binário Go, sem fallback.
+
 - O instalador systemd provisiona um notificador Go para falhas das rotinas, sem chamar Bash ou `curl` na unidade gerada. Instalações anteriores migram ao reaplicar a etapa do agendador.
 
 - O diagnóstico administrativo do controlador Compose passa a ler o perfil e o journal diretamente em Go, sem executar o controlador legado. As rotinas agendadas e a autorização de escrita não mudam.
