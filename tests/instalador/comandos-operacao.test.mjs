@@ -342,6 +342,421 @@ describe("backup", () => {
 });
 
 describe("atualizar", () => {
+  const comandoUpgrade = [
+    "atualizar",
+    "--json",
+    "--modo-teste",
+    "--sim",
+    "--canal",
+    "release",
+    "--tag",
+    "v1.2.3",
+  ];
+
+  function instalacaoLegada({
+    compilarFalha = false,
+    recargaFalha = false,
+    alterarObservacao = (campos) => campos,
+    alterarComando = (comando) => [comando],
+    barramentoIndisponivel = false,
+    estadoObjeto = "residente",
+    personalizarFragmento = (texto) => texto,
+    identidadeIndisponivel = false,
+    uidObservado = 1201,
+    gidObservado = 1202,
+    usuario = "frequenciapp",
+    grupo = usuario,
+  } = {}) {
+    const raiz = prepararRaiz();
+    const unidade = path.join(raiz, "etc/systemd/system/frequenciapp-falha@.service");
+    const app = path.join(raiz, "opt/frequenciapp");
+    const config = path.join(raiz, "etc/frequenciapp");
+    const estado = path.join(raiz, "var/lib/frequenciapp");
+    const log = path.join(raiz, "var/log/frequenciapp");
+    const script = path.join(app, "scripts/servidor/notificar-falha.sh");
+    const legado = personalizarFragmento(`[Unit]
+Description=Notifica a falha da unidade %i do FrequenciApp
+
+[Service]
+Type=oneshot
+User=${usuario}
+Group=${grupo}
+WorkingDirectory=${app}
+Environment=APP_DIR=${app}
+Environment=APP_ENV_FILE=${config}/app.env
+Environment=OPS_ENV_FILE=${config}/ops.env
+EnvironmentFile=-${config}/ops.env
+Environment=ESTADO_DIR=${estado}
+Environment=LOG_DIR=${log}
+Environment=SERVIDOR_LOCK_DIR=${raiz}/var/lock/frequenciapp
+ExecStart=/bin/bash ${script} %i
+TimeoutStartSec=2min
+UMask=0077
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+NoNewPrivileges=true
+ReadWritePaths=${estado} ${log}
+`);
+    const timer = path.join(raiz, "etc/systemd/system/frequenciapp-atualizar.timer");
+    const binario = path.join(raiz, "usr/local/libexec/frequenciapp/notificar-falha");
+    const bytes = Buffer.from([0x7f, 0x45, 0x4c, 0x46, 1]);
+    escrever(unidade, legado);
+    escrever(script, "# Notificador legado sintético.\n");
+    escrever(timer, "# Timer instalado; não deve ser reconfigurado.\n");
+    let carregado = legado;
+    let recarregado = false;
+    let travado = false;
+    let descarregada = false;
+    const { deps, chamadas } = criarDeps({ raiz });
+    deps.adquirirTrava = () => {
+      assert.equal(travado, false);
+      travado = true;
+      return {
+        liberar() {
+          assert.equal(travado, true);
+          travado = false;
+        },
+      };
+    };
+    const executarBase = deps.executar;
+    deps.executar = (comando, argumentos, opcoes) => {
+      const resultado = executarBase(comando, argumentos, opcoes);
+      if (["go", "systemctl", "busctl", "getent"].includes(comando)) {
+        assert.equal(travado, true, comando);
+      }
+      if (comando === "busctl") {
+        if (barramentoIndisponivel) return falha("barramento indisponível");
+        assert.deepEqual(argumentos.slice(0, 3), ["--system", "--auto-start=no", "--json=short"]);
+        const metodo = argumentos[3];
+        const prefixo = "/org/freedesktop/systemd1/unit/";
+        if (metodo === "call") {
+          assert.ok(["GetUnit", "LoadUnit"].includes(argumentos[7]));
+          if (descarregada) {
+            if (argumentos[7] === "GetUnit" || estadoObjeto === "ausente") {
+              return falha("org.freedesktop.systemd1.NoSuchUnit");
+            }
+            descarregada = estadoObjeto === "descartado após carregar";
+          }
+          const instancia = argumentos[9].slice("frequenciapp-falha@".length, -".service".length);
+          return ok(
+            JSON.stringify({ type: "o", data: [prefixo + instancia.replaceAll("-", "_")] }),
+          );
+        }
+        assert.equal(metodo, "get-property");
+        assert.equal(argumentos.at(-1), "ExecStartEx");
+        if (descarregada) return falha("org.freedesktop.DBus.Error.UnknownObject");
+        const instancia = argumentos[5].slice(prefixo.length).replaceAll("_", "-");
+        const argv = recarregado ? [binario, instancia] : ["/bin/bash", script, instancia];
+        const data = alterarComando([argv[0], argv, [], 0, 0, 0, 0, 0, 0, 0], {
+          recarregado,
+          instancia,
+        });
+        return ok(JSON.stringify({ type: "a(sasasttttuii)", data }));
+      }
+      if (comando === "getent") {
+        if (identidadeIndisponivel) return falha("identidade ausente");
+        const [base, nome] = argumentos;
+        if (base === "passwd")
+          return ok(`${nome}:x:${uidObservado}:${gidObservado}::/:/bin/false\n`);
+        assert.equal(base, "group");
+        return ok(`${nome}:x:${gidObservado}:\n`);
+      }
+      if (comando === "go") {
+        if (argumentos[0] === "version") return ok("go version go1.26.11 linux/amd64\n");
+        if (compilarFalha) return falha("compilação simulada falhou");
+        assert.ok(argumentos[1].endsWith("infra/servidor/manutencao"));
+        assert.ok(!argumentos[1].startsWith(path.join(raiz, "opt")));
+        escrever(argumentos[argumentos.indexOf("-o") + 1], bytes, 0o755);
+      }
+      if (comando === "systemctl" && argumentos[0] === "daemon-reload") {
+        assert.deepEqual(fs.readFileSync(binario), bytes);
+        assert.equal(fs.statSync(binario).mode & 0o777, 0o755);
+        if (recargaFalha) return falha("recarga simulada falhou");
+        carregado = fs.readFileSync(unidade, "utf8");
+        recarregado = true;
+      }
+      if (comando === "systemctl" && argumentos[0] === "show") {
+        if (argumentos.includes("--property=UnitPath")) return ok(`${path.dirname(unidade)}\n`);
+        const nome = argumentos.at(-1);
+        const instancia = nome.slice("frequenciapp-falha@".length, -".service".length);
+        descarregada = estadoObjeto !== "residente" && instancia === "frequenciapp-atualizar";
+        const campos = alterarObservacao(
+          {
+            User: /^User=(.*)$/m.exec(carregado)[1],
+            Group: /^Group=(.*)$/m.exec(carregado)[1],
+            DynamicUser: "no",
+            Id: nome,
+            LoadState: "loaded",
+            FragmentPath: unidade,
+            DropInPaths: "",
+            NeedDaemonReload: fs.readFileSync(unidade, "utf8") === carregado ? "no" : "yes",
+          },
+          { recarregado, instancia },
+        );
+        const filtro = argumentos.find((arg) => arg.startsWith("--property="));
+        const propriedades = filtro.split("=")[1].split(",");
+        return ok(
+          Object.entries(campos)
+            .filter(([chave]) => propriedades.includes(chave))
+            .map(([chave, valor]) => `${chave}=${valor}\n`)
+            .join(""),
+        );
+      }
+      return resultado;
+    };
+    return {
+      deps,
+      chamadas,
+      unidade,
+      legado,
+      script,
+      timer,
+      binario,
+      travado: () => travado,
+      carregado: () => carregado,
+      restaurarRecarga: () => {
+        recargaFalha = false;
+      },
+    };
+  }
+
+  it("mantém a conta e o grupo da instalação antiga, mesmo com outra conta no instalador", () => {
+    const cenario = instalacaoLegada({ usuario: "conta-antiga", grupo: "grupo-antigo" });
+    cenario.deps.usuarioServico = "conta-do-instalador";
+    const resultado = executar(comandoUpgrade, cenario.deps);
+    assert.equal(resultado.codigo, 0, resultado.stdout);
+    assert.match(cenario.carregado(), /^User=conta-antiga$/m);
+    assert.match(cenario.carregado(), /^Group=grupo-antigo$/m);
+    assert.ok(chamadaPorScript(cenario.chamadas, "atualizar.sh"));
+  });
+
+  it("recusa um fragmento legado personalizado e conserva os mesmos bytes e inode", () => {
+    const cenario = instalacaoLegada({
+      personalizarFragmento: (texto) =>
+        texto.replace(
+          "TimeoutStartSec=2min",
+          "EnvironmentFile=-/etc/frequenciapp/extra.env\nTimeoutStartSec=2min",
+        ),
+    });
+    const inode = fs.statSync(cenario.unidade).ino;
+    const resultado = executar(comandoUpgrade, cenario.deps);
+    assert.equal(resultado.json.erros[0].codigo, "E_VALIDACAO");
+    assert.match(resultado.json.erros[0].mensagem, /fragmento.*preservado/);
+    assert.equal(fs.readFileSync(cenario.unidade, "utf8"), cenario.legado);
+    assert.equal(fs.statSync(cenario.unidade).ino, inode);
+    assert.equal(fs.existsSync(cenario.binario), false);
+    assert.ok(
+      !cenario.chamadas.some(
+        ({ comando, argumentos }) => comando === "go" || argumentos[0] === "daemon-reload",
+      ),
+    );
+    assert.equal(chamadaPorScript(cenario.chamadas, "atualizar.sh"), undefined);
+  });
+
+  it("migra instalação antiga e comprova o ExecStart carregado antes de delegar a troca", () => {
+    const cenario = instalacaoLegada();
+    const resultado = executar(comandoUpgrade, cenario.deps);
+    assert.equal(resultado.codigo, 0, resultado.stdout);
+    assert.match(
+      cenario.carregado(),
+      /^ExecStart="[^"\n]*\/usr\/local\/libexec\/frequenciapp\/notificar-falha" %i$/m,
+    );
+    assert.doesNotMatch(
+      cenario.carregado(),
+      /\/scripts\/servidor\/notificar-falha\.sh|\/bin\/bash/,
+    );
+    assert.ok(fs.existsSync(cenario.script), "a ponte não apaga o script legado");
+    assert.equal(
+      fs.readFileSync(cenario.timer, "utf8"),
+      "# Timer instalado; não deve ser reconfigurado.\n",
+    );
+    const delegacao = cenario.chamadas.indexOf(chamadaPorScript(cenario.chamadas, "atualizar.sh"));
+    const comandos = cenario.chamadas.filter((chamada) => chamada.comando === "systemctl");
+    const recarga = comandos.findIndex(({ argumentos }) => argumentos[0] === "daemon-reload");
+    const observacoes = (lista) =>
+      lista.filter(({ argumentos }) => argumentos.at(-1).startsWith("frequenciapp-falha@"));
+    const antes = observacoes(comandos.slice(0, recarga));
+    const depois = observacoes(comandos.slice(recarga + 1));
+    assert.equal(antes.length, 5);
+    assert.equal(depois.length, 5);
+    assert.deepEqual(
+      antes.map(({ argumentos }) => argumentos.at(-1)),
+      [
+        "frequenciapp-falha@frequenciapp-agenda.service",
+        "frequenciapp-falha@frequenciapp-backup-banco.service",
+        "frequenciapp-falha@frequenciapp-backup-planilhas.service",
+        "frequenciapp-falha@frequenciapp-atualizar.service",
+        "frequenciapp-falha@frequenciapp-certificado.service",
+      ],
+    );
+    assert.ok(
+      cenario.chamadas.indexOf(antes.at(-1)) <
+        cenario.chamadas.findIndex(({ comando }) => comando === "go"),
+    );
+    assert.ok(cenario.chamadas.indexOf(depois.at(-1)) < delegacao);
+    assert.equal(cenario.travado(), false);
+
+    cenario.chamadas.length = 0;
+    assert.equal(executar(comandoUpgrade, cenario.deps).codigo, 0);
+    assert.ok(
+      !cenario.chamadas.some(
+        ({ comando, argumentos }) => comando === "systemctl" && argumentos[0] === "daemon-reload",
+      ),
+    );
+  });
+
+  it("retoma a recarga falha sem trocar a identidade nem regravar a unidade", () => {
+    const cenario = instalacaoLegada({
+      usuario: "conta-antiga",
+      grupo: "grupo-antigo",
+      recargaFalha: true,
+    });
+    const resultado = executar(comandoUpgrade, cenario.deps);
+    assert.equal(resultado.json.erros[0].codigo, "E_VALIDACAO");
+    assert.equal(chamadaPorScript(cenario.chamadas, "atualizar.sh"), undefined);
+    assert.equal(cenario.carregado(), cenario.legado);
+    assert.equal(cenario.travado(), false);
+    const jaGravado = fs.readFileSync(cenario.unidade, "utf8");
+    const inode = fs.statSync(cenario.unidade).ino;
+    assert.match(jaGravado, /^User=conta-antiga\nGroup=grupo-antigo$/m);
+    cenario.restaurarRecarga();
+
+    const sobreposicao = path.join(
+      path.dirname(cenario.unidade),
+      "frequenciapp-.service.d/conta.conf",
+    );
+    escrever(sobreposicao, "[Service]\nUser=root\n");
+    cenario.chamadas.length = 0;
+    assert.equal(executar(comandoUpgrade, cenario.deps).json.erros[0].codigo, "E_VALIDACAO");
+    assert.ok(!cenario.chamadas.some(({ comando }) => comando === "go"));
+    assert.equal(chamadaPorScript(cenario.chamadas, "atualizar.sh"), undefined);
+    assert.equal(cenario.carregado(), cenario.legado);
+    fs.unlinkSync(sobreposicao);
+
+    assert.equal(executar(comandoUpgrade, cenario.deps).codigo, 0);
+    assert.equal(cenario.carregado(), jaGravado);
+    assert.equal(fs.statSync(cenario.unidade).ino, inode);
+    assert.ok(chamadaPorScript(cenario.chamadas, "atualizar.sh"));
+  });
+
+  it("comprova o comando quando uma instância inativa é descarregada após o show", () => {
+    const cenario = instalacaoLegada({ estadoObjeto: "descarregado após show" });
+    const resultado = executar(comandoUpgrade, cenario.deps);
+    assert.equal(resultado.codigo, 0, resultado.stdout);
+    assert.ok(chamadaPorScript(cenario.chamadas, "atualizar.sh"));
+  });
+
+  it("recusa conta ou configuração não comprovada antes de compilar, gravar ou delegar", () => {
+    for (const [rotulo, opcoes] of [
+      ["sem usuário", { usuario: "" }],
+      ["root explícito", { usuario: "root" }],
+      ["sem grupo", { grupo: "" }],
+      ["grupo numérico", { grupo: "1202" }],
+      ["alias de UID zero", { uidObservado: 0 }],
+      ["alias de GID zero", { gidObservado: 0 }],
+      ["sem conta no NSS", { identidadeIndisponivel: true }],
+      ["DropInPaths", { alterarObservacao: (c) => ({ ...c, DropInPaths: "/run/conta.conf" }) }],
+      ["DynamicUser", { alterarObservacao: (c) => ({ ...c, DynamicUser: "yes" }) }],
+      ["propriedade ausente", { alterarObservacao: ({ Group: _grupo, ...c }) => c }],
+      ["barramento ausente", { barramentoIndisponivel: true }],
+      ["instância ausente", { estadoObjeto: "ausente" }],
+      [
+        "objeto descartado antes da leitura do comando",
+        { estadoObjeto: "descartado após carregar" },
+      ],
+      ["nenhum comando", { alterarComando: () => [] }],
+      ["dois comandos", { alterarComando: (comando) => [comando, comando] }],
+      [
+        "um argumento que seria indistinguível em texto",
+        {
+          alterarComando: ([executavel, argv, ...campos]) => {
+            const vetor = [argv[0], argv.slice(1).join(" ")];
+            assert.equal(vetor.join(" "), argv.join(" "));
+            return [[executavel, vetor, ...campos]];
+          },
+        },
+      ],
+      [
+        "comando privilegiado",
+        {
+          alterarComando: ([executavel, argv, _flags, ...campos]) => [
+            [executavel, argv, ["fully-privileged"], ...campos],
+          ],
+        },
+      ],
+      [
+        "grupo divergente por instância",
+        {
+          alterarObservacao: (c, { instancia }) =>
+            instancia.endsWith("certificado") ? { ...c, Group: "outro-grupo" } : c,
+        },
+      ],
+      [
+        "recarga pendente de conteúdo desconhecido",
+        { alterarObservacao: (c) => ({ ...c, NeedDaemonReload: "yes" }) },
+      ],
+    ]) {
+      const cenario = instalacaoLegada(opcoes);
+      const resultado = executar(comandoUpgrade, cenario.deps);
+      assert.equal(resultado.json.erros[0].codigo, "E_VALIDACAO", rotulo);
+      assert.equal(chamadaPorScript(cenario.chamadas, "atualizar.sh"), undefined, rotulo);
+      assert.ok(!cenario.chamadas.some(({ comando }) => comando === "go"), rotulo);
+      assert.ok(
+        !cenario.chamadas.some(({ argumentos }) => argumentos[0] === "daemon-reload"),
+        rotulo,
+      );
+      assert.equal(fs.readFileSync(cenario.unidade, "utf8"), cenario.legado, rotulo);
+      assert.equal(fs.existsSync(cenario.binario), false, rotulo);
+      assert.equal(cenario.travado(), false);
+    }
+  });
+
+  it("não delega com divergência observada depois de uma recarga bem-sucedida", () => {
+    for (const campo of ["User", "Group", "ExecStartEx"]) {
+      const cenario = instalacaoLegada({
+        alterarObservacao: (campos, { recarregado }) => {
+          if (!recarregado || campo === "ExecStartEx") return campos;
+          return { ...campos, [campo]: "outra-conta" };
+        },
+        alterarComando: (comando, { recarregado }) => {
+          if (campo !== "ExecStartEx" || !recarregado) return [comando];
+          const [executavel, argv, _flags, ...campos] = comando;
+          return [[executavel, argv, ["no-setuid"], ...campos]];
+        },
+      });
+      const resultado = executar(comandoUpgrade, cenario.deps);
+      assert.notEqual(resultado.codigo, 0, resultado.stdout);
+      assert.equal(resultado.json.erros[0].codigo, "E_VALIDACAO");
+      assert.equal(chamadaPorScript(cenario.chamadas, "atualizar.sh"), undefined);
+      assert.ok(fs.existsSync(cenario.script));
+      assert.ok(cenario.chamadas.some(({ argumentos }) => argumentos[0] === "daemon-reload"));
+      assert.equal(cenario.travado(), false);
+    }
+  });
+
+  it("preserva a unidade antiga se o ELF não for preparado e não migra na simulação ou no cron", () => {
+    for (const modo of ["falha", "simular", "cron"]) {
+      const cenario = instalacaoLegada({ compilarFalha: true });
+      const argumentos = modo === "simular" ? [...comandoUpgrade, "--simular"] : comandoUpgrade;
+      if (modo === "cron") {
+        cenario.deps.detectarBasico = () => ({ ...deteccaoFalsa(), iniciador: "openrc" });
+      }
+      const resultado = executar(argumentos, cenario.deps);
+      assert.equal(resultado.json.ok, modo !== "falha", resultado.stdout);
+      assert.ok(Boolean(chamadaPorScript(cenario.chamadas, "atualizar.sh")) === (modo !== "falha"));
+      assert.equal(fs.readFileSync(cenario.unidade, "utf8"), cenario.legado);
+      assert.equal(fs.existsSync(cenario.binario), false);
+      assert.ok(!cenario.chamadas.some(({ argumentos }) => argumentos[0] === "daemon-reload"));
+      if (modo !== "falha")
+        assert.ok(!cenario.chamadas.some(({ comando }) => comando === "systemctl"));
+      assert.equal(
+        cenario.chamadas.some(({ comando }) => comando === "go"),
+        modo === "falha",
+      );
+    }
+  });
+
   it("delega o canal release com a tag e as variáveis de atualização", () => {
     const raiz = prepararRaiz();
     const { deps, chamadas } = criarDeps({ raiz });

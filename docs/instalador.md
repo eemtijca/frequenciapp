@@ -180,7 +180,7 @@ Antes de aplicar com systemd, disponibilize o SDK oficial Go **1.26.11** para Li
 
 Quando a aplicação ou a retomada inclui a etapa `agendador`, o preflight resolve o agendador. Se a escolha for systemd, confere o SDK e compila o notificador da própria revisão do instalador em um diretório temporário. Go ausente, incompatível ou falha de compilação interrompe o preflight antes de gravar estado ou log, instalar pacotes, subir serviços ou executar backups. Na etapa `agendador`, o instalador grava o binário já preparado em `/usr/local/libexec/frequenciapp/notificar-falha` antes de gravar as unidades. A unidade chama apenas o binário, que não depende do SDK, do checkout operacional, do shell ou de `curl`. Não há consulta ao Go quando cron é selecionado, inclusive pela opção `auto`, nem nos perfis com controlador.
 
-Uma atualização que só troca o checkout ou a imagem não reescreve uma unidade já instalada. Para migrar um systemd anterior, reaplique a etapa `agendador` com o instalador desta revisão, em janela autorizada, e confira que o `ExecStart` efetivo chama o binário provisionado. Revise também sobreposições locais da unidade. Até essa migração, a unidade antiga ainda depende de `scripts/servidor/notificar-falha.sh`; o arquivo permanece para essas instalações, não como fallback do novo notificador.
+Para migrar um systemd anterior, use `atualizar` com um instalador que inclua a transição descrita abaixo ou reaplique a etapa `agendador` em janela autorizada. Trocar apenas o checkout ou a imagem não altera a unidade instalada. Até a migração, unidades antigas ainda dependem de `scripts/servidor/notificar-falha.sh`. Esse arquivo é uma ponte para instalações antigas, não um fallback do notificador Go.
 
 O fuso do host é conferido com `timedatectl`. Uma divergência em relação a `--fuso` é recusada, salvo confirmação explícita com `INSTALADOR_PERMITIR_FUSO_DIVERGENTE=1` ou, no cron, com `CRON_TZ`.
 
@@ -246,6 +246,14 @@ O `atualizar` aceita apenas os canais `release` e `main`. O canal `auto` do `atu
 7. preserva a imagem anterior apenas para rollback de imagem, sem desfazer migração.
 
 O backup é obrigatório no caminho simples e no controlador. A atualização automática por timer fica desabilitada por padrão e só é instalada com `--habilitar-atualizacoes`. Em modo não interativo, a aplicação exige `--sim`. O canal `release` exige `--tag` com uma tag `vX.Y.Z`; o canal `main` exige `--permitir-instavel`. A tag escolhida é repassada ao `atualizar.sh` e prevalece sobre a referência gravada no `ops.env`.
+
+Em uma execução real com a unidade `frequenciapp-falha@.service` instalada no systemd, `atualizar` exige o SDK Go indicado em [Agendador](#agendador) e acesso ao D-Bus de sistema com `busctl --json=short`. Sob a trava do instalador, ele consulta as instâncias carregadas das rotinas gerenciadas. Todas precisam ter o mesmo `User` e `Group` explícitos, estáticos e resolvidos em UID e GID diferentes de zero. A migração preserva os dois nomes, mesmo quando diferem entre si ou da conta do instalador.
+
+Use uma cópia verificada do instalador de transição, sem trocar antes o checkout em uso. A transição aceita somente os bytes exatos do fragmento legado gerenciado ou do novo modelo renderizado com a identidade observada. Um fragmento personalizado ou com sobreposições é preservado e a atualização é interrompida antes de instalar o binário, regravar a unidade ou delegar a troca.
+
+O instalador compila e grava o executável da própria revisão fora do checkout e troca apenas o fragmento de falha. Se necessário, recarrega o systemd sem iniciar serviços ou alterar timers. Antes e depois da recarga, lê o `ExecStartEx` pelo D-Bus e verifica o caminho, cada argumento e a ausência de flags. A consulta usa `LoadUnit` para que o gerenciador possa carregar novamente uma instância inativa descartada entre leituras, sem iniciá-la. Só delega com o comando Go e a mesma identidade confirmados para todas as instâncias. Se a recarga anterior falhou, a repetição aceita os mesmos bytes novos em disco mesmo com o comando legado ainda carregado. Se a configuração não puder ser comprovada, interrompe a atualização. `--simular`, cron e instalações sem essa unidade não fazem a transição.
+
+O timer antigo, `atualizar.sh` chamado diretamente e `canal definir --aplicar` não executam essa migração. Um salto direto por esses caminhos ainda pode deixar uma unidade carregada que chama o script antigo. Enquanto esse salto for suportado, mantenha o script no checkout alvo. A retirada exige comprovar a adoção da ponte ou impedir saltos que a contornem; a verificação em uma instalação de ensaio não comprova adoção em instalações existentes.
 
 ### backup
 
