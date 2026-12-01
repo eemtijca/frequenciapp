@@ -25,7 +25,7 @@ func (r RegistroDropbox) ObservacaoSHA256() string      { return r.observacao }
 func ConferirRegistrosDropbox(ctx context.Context, a AdocaoRecuperacao, modo Modo, catalogo string, backup, restauracao RegistroDropbox) error {
 	origem := a.Origem
 	if !hashValido(catalogo) || !hashValido(restauracao.observacao) ||
-		!backup.corresponde(origem.Alvo, execucao.BackupBanco, hashPlano(origem, modo), catalogo) ||
+		!backup.corresponde(origem.Alvo, execucao.BackupBanco, DigestPlanoBackup(origem, modo), catalogo) ||
 		!restauracao.corresponde(origem.Alvo, execucao.Restaurar, hashPlanoRecuperacao(a, catalogo), provaRecuperacaoDropbox(catalogo, restauracao.observacao)) ||
 		backup.tentativa.Operacao == restauracao.tentativa.Operacao {
 		return ErrAutoridade
