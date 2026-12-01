@@ -8,10 +8,98 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 )
+
+func TestDDLPrimeiroPaiMotivoAdmissao(t *testing.T) {
+	if os.Geteuid() == 0 && os.Getegid() == 0 && os.Getpid() != 1 {
+		t.Skip("sonda da recusa de identidade fora da VM")
+	}
+	canal, err := admitirRodadaPrimeiroPaiQA()
+	if canal != nil {
+		_ = canal.Close()
+		t.Fatal("identidade local admitida")
+	}
+	if !errors.Is(err, errCgroupQA) || !strings.Contains(err.Error(), "identidade do provisionador") {
+		t.Fatalf("recusa sem identificação da etapa: %v", err)
+	}
+}
+
+func TestDDLPrimeiroPaiMontagensSemAdmissao(t *testing.T) {
+	// O processo pode sair antes de apresentar seu tmpfs. Uma nova captura
+	// do observador externo não depende do testemunho interno nessa etapa.
+	semMontagens, err := fixarMontagensAntesAdmissaoQA()
+	if err != nil || !semMontagens(nil) {
+		t.Fatalf("não foi possível confirmar o retrato externo anterior à admissão: %v", err)
+	}
+	var semRodada testemunhoMontagensEngineQA
+	if semMontagens(&semRodada) {
+		t.Fatal("retrato sem testemunho interno aceito depois da autorização")
+	}
+}
+
+func TestDDLPrimeiroPaiEncerraRecusaAntesDeA(t *testing.T) {
+	for _, caso := range []struct {
+		nome                        string
+		bloqueado, drenada, recolhe bool
+	}{
+		{"sem_filho_e_vazia", false, true, true},
+		{"sem_prova_de_drenagem", false, false, false},
+		{"filho_não_recolhido", true, true, false},
+	} {
+		t.Run(caso.nome, func(t *testing.T) {
+			var esperarFilho func() bool
+			if caso.bloqueado {
+				liberar := make(chan struct{})
+				defer close(liberar)
+				esperarFilho = func() bool { <-liberar; return true }
+			}
+			fim := make(chan error, 1)
+			recolheu := make(chan struct{}, 1)
+			go func() {
+				fim <- encerrarRecusaCgroupQA(25*time.Millisecond, esperarFilho,
+					func() bool { return caso.drenada }, func() error { recolheu <- struct{}{}; return nil })
+			}()
+			select {
+			case err := <-fim:
+				if (err == nil) != caso.recolhe || (len(recolheu) == 1) != caso.recolhe {
+					t.Fatalf("decisão de recolhimento incorreta: %v", err)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("recusa ficou esperando o filho após esgotar o prazo")
+			}
+		})
+	}
+}
+
+func TestDDLPrimeiroPaiComprovaSaidaAntesDeRecolher(t *testing.T) {
+	for _, caso := range []struct {
+		nome, comando string
+		iniciar       bool
+	}{
+		{"saída_não_zero", "exit 17", true},
+		{"saída_por_sinal", "kill -TERM $$", true},
+		{"espera_sem_estado", "exit 0", false},
+	} {
+		t.Run(caso.nome, func(t *testing.T) {
+			cmd := exec.Command("/bin/sh", "-c", caso.comando)
+			if caso.iniciar {
+				if err := cmd.Start(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			recolheu := false
+			err := encerrarRecusaCgroupQA(time.Second, func() bool { return confirmarSaidaPreAdmissaoQA(cmd) },
+				func() bool { return true }, func() error { recolheu = true; return nil })
+			if recolheu != caso.iniciar || (err == nil) != caso.iniciar {
+				t.Fatalf("recolhimento sem confirmação de saída ou recusa indevida: recolheu=%t, %v", recolheu, err)
+			}
+		})
+	}
+}
 
 func TestDDLPrimeiroPaiTestemunhoCgroup(t *testing.T) {
 	const base = "42 30 0:31 / /sys/fs/cgroup rw,nosuid,nodev,noexec - cgroup2 cgroup2 rw\n"

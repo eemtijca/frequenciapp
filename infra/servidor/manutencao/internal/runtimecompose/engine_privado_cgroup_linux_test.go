@@ -180,17 +180,20 @@ func montagemUnicaCgroupQA(info string) bool {
 func visaoCgroupPrimeiroPaiQA() (*cgroupQA, error) {
 	b, err := os.ReadFile("/proc/self/mountinfo")
 	p, perr := lerProcCgroupQA(os.Getpid())
-	if err != nil || perr != nil || p != "/"+controleCgroupQA || !montagemUnicaCgroupQA(string(b)) {
-		return nil, errCgroupQA
+	if perr != nil || p != "/"+controleCgroupQA {
+		return nil, recusaCgroupQA("filiação do provisionador em /controle")
+	}
+	if err != nil || !montagemUnicaCgroupQA(string(b)) {
+		return nil, recusaCgroupQA("montagem privada e única de cgroup v2")
 	}
 	c, err := abrirCgroupQA(montagemCgroupQA)
 	if err != nil {
-		return nil, err
+		return nil, recusaCgroupQA("abertura da raiz de cgroup v2")
 	}
 	tipo, err := lerCgroupQA(c.raiz, "cgroup.type")
 	if err != nil || tipo != "domain\n" {
 		c.fechar()
-		return nil, errCgroupQA
+		return nil, recusaCgroupQA("tipo domain da raiz de cgroup v2")
 	}
 	return c, nil
 }
