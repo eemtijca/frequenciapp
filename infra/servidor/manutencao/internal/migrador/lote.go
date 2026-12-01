@@ -35,11 +35,22 @@ func preparar(p Pedido) ([]string, error) {
 // ValidarExpectativaAditiva confere as somas e o léxico restrito com o pin
 // do backup presente. Não prepara uma sessão nem admite a exceção histórica.
 func ValidarExpectativaAditiva(a Aprovacao, arquivos []Arquivo) error {
-	if !hashRE.MatchString(a.BackupSHA256) || (a.Base == baseTransicao && a.Alvo == alvoTransicao) {
-		return ErrLote
-	}
-	_, err := validarLote(Pedido{Base: a.Base, Alvo: a.Alvo, Aprovacao: a, Arquivos: arquivos}, false)
+	return ValidarAditiva(Pedido{Base: a.Base, Alvo: a.Alvo, Aprovacao: a, Arquivos: arquivos})
+}
+
+// ValidarAditiva confere somente o pedido SQL, sem I/O. O vínculo de primeiro
+// pai e a observação independente do histórico cabem ao coordenador.
+func ValidarAditiva(p Pedido) error {
+	_, err := prepararAditiva(p)
 	return err
+}
+
+func prepararAditiva(p Pedido) ([]string, error) {
+	a := p.Aprovacao
+	if !hashRE.MatchString(a.BackupSHA256) || (a.Base == baseTransicao && a.Alvo == alvoTransicao) {
+		return nil, ErrLote
+	}
+	return validarLote(p, false)
 }
 
 func validarLote(p Pedido, transicao bool) ([]string, error) {

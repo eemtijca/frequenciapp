@@ -13,11 +13,13 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/atualizacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/runtimecompose"
@@ -37,14 +39,17 @@ type PedidoElegivel struct {
 type Etapa string
 
 const (
-	VerificarBackup      Etapa = "backup"
-	VerificarRecuperacao Etapa = "recuperacao"
-	VerificarAtualizacao Etapa = "atualizacao"
+	VerificarBackup          Etapa = "backup"
+	VerificarRecuperacao     Etapa = "recuperacao"
+	VerificarAtualizacao     Etapa = "atualizacao"
+	VerificarEmissaoComposta Etapa = "emissao_composta"
 )
 
 // VinculoElegivel identifica o pedido inteiro e, após o backup, o conjunto
 // exato confirmado. Os hashes são expectativas para conferência, não uma
-// declaração de autoridade. A evidência da recuperação só aparece na troca.
+// declaração de autoridade. A evidência da recuperação só aparece na troca ou
+// no preparo da emissão. OrigemComposta e RetratoOrigemSHA256, quando presentes,
+// devem vir de observação protegida, independente do backup e do receptor.
 type VinculoElegivel struct {
 	Etapa                                   Etapa
 	Geracao                                 geracoes.Manifesto
@@ -54,6 +59,11 @@ type VinculoElegivel struct {
 	BancoSHA256                             string
 	BaseCopia, ReciboSHA256, CatalogoSHA256 string
 	Recuperada                              execucao.Evidencia
+	OrigemComposta                          migrador.Identidade
+	RetratoOrigemSHA256                     string
+	BackupConfirmado                        execucao.Evidencia
+	PlanoComposto                           autoridade.Vinculo
+	ReciboQualificacaoSHA256                string
 }
 
 // AutoridadeElegivel pertence ao provisionador confiável. Conferir é somente
@@ -62,7 +72,12 @@ type VinculoElegivel struct {
 // escritores. Deve confirmar os hashes esperados no journal e no catálogo
 // protegido, conferir a recuperação exata na troca e preservar os pins e
 // recursos físicos inclusive entre as três aquisições e até o desfecho final.
-// ObservarRecuperacao compara o banco descartável com uma referência independente.
+// Na emissão composta, deve confirmar a identidade completa da origem, o
+// retrato de referência e a vigência do mesmo pedido e dos desfechos exatos.
+// No ciclo composto, a conferência precisa revalidar a seleção e seu inode,
+// além dos pins do plano e, no consumo, o digest recebido pelo canal privado.
+// ObservarRecuperacao compara esquema, histórico e dados do receptor com uma
+// referência independente na mesma projeção versionada do retrato de origem.
 type AutoridadeElegivel struct {
 	Conferir            func(context.Context, VinculoElegivel) error
 	ObservarRecuperacao rotina.ObservarRecuperacao
@@ -119,41 +134,73 @@ var errPartidaAdiada = errors.New("agenda não permite a partida da fase")
 
 func executarElegivel(ctx context.Context, p PedidoElegivel, a AutoridadeElegivel, v implantacao.Vinculo, r *ResultadoElegivel) error {
 	origem := p.Recuperacao.Origem
-	destino := p.Recuperacao.Banco
 	troca := p.Atualizacao.Troca
 	q := troca.Qualificacao
-	if (p.Modo != rotina.Agendado && p.Modo != rotina.Manual) ||
-		!digestElegivel.MatchString(origem.Alvo) || troca.AlvoOperacional != origem.Alvo ||
-		!digestElegivel.MatchString(origem.AncoraQualificacaoSHA256) || !digestElegivel.MatchString(troca.Identidade.Banco) ||
+	if !digestElegivel.MatchString(troca.Identidade.Banco) || troca.AlvoOperacional != origem.Alvo ||
 		p.Compose.Executor == nil || len(p.Compose.Prova) == 0 || len(p.Compose.Assinatura) != ed25519.SignatureSize || len(p.Compose.Chave) != ed25519.PublicKeySize ||
-		len(q.Pacote.Manifesto) == 0 || len(q.Pacote.Assinatura) != ed25519.SignatureSize || len(q.Politica.ChavePublica) != ed25519.PublicKeySize ||
-		!p.Dropbox.ConfereAdocao(origem.Dropbox) ||
-		destino.Cluster == "" || destino.Cluster == origem.Banco.Cluster || destino.Socket == origem.Banco.Socket ||
-		p.Recuperacao.DiretorioEstagio == "" || p.Recuperacao.ChaveiroRecuperacao == "" ||
-		p.Recuperacao.Age != (rotina.CifraRecuperacaoAge{}) {
+		len(q.Pacote.Manifesto) == 0 || len(q.Pacote.Assinatura) != ed25519.SignatureSize || len(q.Politica.ChavePublica) != ed25519.PublicKeySize {
 		return rotina.ErrAutoridade
 	}
 	h := p.HistoricoAgenda
 	h.Pausada = h.Pausada || origem.Pausada
-	decidir := func() agenda.Decisao { return agenda.Decidir(origem.Janela, time.Now(), h) }
 	deferir := func(d agenda.Decisao) {
 		r.Atualizacao = implantacao.Resultado{Estado: implantacao.Deferido, Motivo: string(d)}
 	}
-	if d := decidir(); d != agenda.Executar {
-		deferir(d)
-		return nil
-	}
-	pins, err := fixarRecursos(origem)
-	if err != nil {
+	c := cicloCopia{dropbox: p.Dropbox, historico: h, autoridade: a, vinculo: VinculoElegivel{
+		Etapa: VerificarBackup, Geracao: r.Geracao, Modo: p.Modo, Recuperacao: p.Recuperacao, Troca: v, BancoSHA256: troca.Identidade.Banco,
+	}}
+	defer func() { c.pins.fechar() }() // Os motores adquirem a trava em sequência.
+	conclusao, err := c.executar(ctx, deferir)
+	r.Backup, r.Recuperacao = conclusao.backup, conclusao.restauracao.Evidencia()
+	if err != nil || r.Recuperacao.Desfecho != execucao.Aplicado {
 		return err
 	}
-	defer pins.fechar()
-	vinculo := VinculoElegivel{Etapa: VerificarBackup, Geracao: r.Geracao, Modo: p.Modo, Recuperacao: p.Recuperacao, Troca: v, BancoSHA256: troca.Identidade.Banco}
-	conferir := func(ctx context.Context) error {
-		if ctx.Err() != nil || !pins.conferem() || a.Conferir(ctx, vinculo) != nil || !pins.conferem() {
-			return rotina.ErrAutoridade
-		}
-		return ctx.Err()
+	c.vinculo.Etapa = VerificarAtualizacao
+	p.Compose.Executor = executorConferido{Executor: p.Compose.Executor, conferir: c.conferir}
+	r.Atualizacao = atualizacao.Executar(ctx, p.Atualizacao, atualizacao.Adocao{Janela: origem.Janela, HistoricoAgenda: h, Motor: execucao.Configuracao{
+		Alvo: origem.Alvo, RaizTrava: origem.RaizTrava, RaizJournal: origem.RaizJournal, AncoraQualificacaoSHA256: origem.AncoraQualificacaoSHA256,
+		ConferirLegado: func(ctx context.Context) (string, error) { return origem.Alvo, c.conferir(ctx) },
+	}}, p.Compose)
+	return nil
+}
+
+type cicloCopia struct {
+	dropbox    *espelho.Dropbox
+	historico  agenda.Historico
+	autoridade AutoridadeElegivel
+	vinculo    VinculoElegivel
+	pins       recursos
+}
+
+type conclusaoCopia struct {
+	backup      rotina.Resultado
+	restauracao rotina.RegistroDropbox
+}
+
+func (c *cicloCopia) conferir(ctx context.Context) error {
+	if ctx.Err() != nil || !c.pins.conferem() || c.autoridade.Conferir(ctx, c.vinculo) != nil || !c.pins.conferem() {
+		return rotina.ErrAutoridade
+	}
+	return ctx.Err()
+}
+
+func (c *cicloCopia) executar(ctx context.Context, deferir func(agenda.Decisao)) (r conclusaoCopia, err error) {
+	a := c.vinculo.Recuperacao
+	origem, destino, modo := a.Origem, a.Banco, c.vinculo.Modo
+	if (modo != rotina.Agendado && modo != rotina.Manual) || !digestElegivel.MatchString(origem.Alvo) ||
+		!digestElegivel.MatchString(origem.AncoraQualificacaoSHA256) || !c.dropbox.ConfereAdocao(origem.Dropbox) ||
+		destino.Cluster == "" || destino.Cluster == origem.Banco.Cluster || destino.Socket == origem.Banco.Socket ||
+		a.DiretorioEstagio == "" || a.ChaveiroRecuperacao == "" || a.Age != (rotina.CifraRecuperacaoAge{}) {
+		return r, rotina.ErrAutoridade
+	}
+	decidir := func() agenda.Decisao { return agenda.Decidir(origem.Janela, time.Now(), c.historico) }
+	if d := decidir(); d != agenda.Executar {
+		deferir(d)
+		return r, nil
+	}
+	c.pins, err = fixarRecursos(origem)
+	if err != nil {
+		return r, err
 	}
 	var bloqueio agenda.Decisao
 	partida := func(ctx context.Context) error {
@@ -174,45 +221,41 @@ func executarElegivel(ctx context.Context, p PedidoElegivel, a AutoridadeElegive
 		}
 		return err
 	}
-	r.Backup, err = rotina.ExecutarComDropboxAutorizado(ctx, p.Modo, origem, func(ctx context.Context, observada rotina.Adocao) error {
+	r.backup, err = rotina.ExecutarComDropboxAutorizado(ctx, modo, origem, func(ctx context.Context, observada rotina.Adocao) error {
 		if observada != origem {
 			return rotina.ErrAutoridade
 		}
-		return conferir(ctx)
-	}, p.Dropbox, partida)
+		return c.conferir(ctx)
+	}, c.dropbox, partida)
 	if err != nil {
-		return erroFase(err)
+		return r, erroFase(err)
 	}
-	if r.Backup.Decisao != agenda.Executar {
-		deferir(r.Backup.Decisao)
-		return nil
+	if r.backup.Decisao != agenda.Executar {
+		deferir(r.backup.Decisao)
+		return r, nil
 	}
-	c := r.Backup.CatalogoDropbox
-	if c == nil || c.Conjunto != r.Backup.Conjunto || c.Conjunto.Base == "" || !digestElegivel.MatchString(c.Conjunto.ReciboSHA256) {
-		return rotina.ErrAutoridade
+	cat := r.backup.CatalogoDropbox
+	if cat == nil || cat.Conjunto != r.backup.Conjunto || cat.Conjunto.Base == "" || !digestElegivel.MatchString(cat.Conjunto.ReciboSHA256) {
+		return r, rotina.ErrAutoridade
 	}
-	vinculo.Etapa = VerificarRecuperacao
-	vinculo.BaseCopia, vinculo.ReciboSHA256, vinculo.CatalogoSHA256 = c.Conjunto.Base, c.Conjunto.ReciboSHA256, c.SHA256(origem)
-	r.Recuperacao, err = rotina.RestaurarDropboxAutorizado(ctx, p.Recuperacao, *c, vinculo.CatalogoSHA256, p.Dropbox,
+	c.vinculo.Etapa = VerificarRecuperacao
+	c.vinculo.BaseCopia, c.vinculo.ReciboSHA256, c.vinculo.CatalogoSHA256 = cat.Conjunto.Base, cat.Conjunto.ReciboSHA256, cat.SHA256(origem)
+	r.restauracao, err = rotina.RestaurarDropboxConfirmado(ctx, a, *cat, c.vinculo.CatalogoSHA256, c.dropbox,
 		func(ctx context.Context, observada rotina.AdocaoRecuperacao, catalogo string) error {
-			if observada != p.Recuperacao || catalogo != vinculo.CatalogoSHA256 {
+			if observada != a || catalogo != c.vinculo.CatalogoSHA256 {
 				return rotina.ErrAutoridade
 			}
-			return conferir(ctx)
-		}, a.ObservarRecuperacao, partida)
+			return c.conferir(ctx)
+		}, c.autoridade.ObservarRecuperacao, partida)
 	if err != nil {
-		return erroFase(err)
+		return r, erroFase(err)
 	}
-	if r.Recuperacao.Desfecho != execucao.Aplicado || !digestElegivel.MatchString(r.Recuperacao.IntencaoSHA256) || !digestElegivel.MatchString(r.Recuperacao.ProvaSHA256) {
-		return execucao.ErrIncerta
+	e := r.restauracao.Evidencia()
+	if e.Desfecho != execucao.Aplicado || !digestElegivel.MatchString(e.IntencaoSHA256) || !digestElegivel.MatchString(e.ProvaSHA256) {
+		return conclusaoCopia{backup: r.backup}, execucao.ErrIncerta
 	}
-	vinculo.Etapa, vinculo.Recuperada = VerificarAtualizacao, r.Recuperacao
-	p.Compose.Executor = executorConferido{Executor: p.Compose.Executor, conferir: conferir}
-	r.Atualizacao = atualizacao.Executar(ctx, p.Atualizacao, atualizacao.Adocao{Janela: origem.Janela, HistoricoAgenda: h, Motor: execucao.Configuracao{
-		Alvo: origem.Alvo, RaizTrava: origem.RaizTrava, RaizJournal: origem.RaizJournal, AncoraQualificacaoSHA256: origem.AncoraQualificacaoSHA256,
-		ConferirLegado: func(ctx context.Context) (string, error) { return origem.Alvo, conferir(ctx) },
-	}}, p.Compose)
-	return nil
+	c.vinculo.Recuperada = e
+	return r, nil
 }
 
 type executorConferido struct {

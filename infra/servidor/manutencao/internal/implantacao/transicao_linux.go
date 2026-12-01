@@ -61,6 +61,25 @@ func vincularTroca(p Pedido, antes Observacao, m migracaooperacional.Plano, prov
 // ImplantarComMigracao é uma entrada interna para o recorte descartável. A
 // prova de configuração autenticada é distinta da qualificação do plano todo.
 func ImplantarComMigracao(ctx context.Context, p Pedido, r RuntimeTransicao, m *execucao.Motor, tr Transicao, provaConfiguracaoSHA256 string) Resultado {
+	return implantarComMigracao(ctx, p, r, m, tr, provaConfiguracaoSHA256, nil)
+}
+
+// ImplantarComMigracaoAditiva é a entrada explícita de ensaio para primeiro
+// pai. Recebe a prova de configuração já autenticada, objetos Git e histórico
+// independente; o runtime reconfere a mesma base viva sob a trava do motor.
+func ImplantarComMigracaoAditiva(ctx context.Context, p Pedido, r RuntimeTransicao, m *execucao.Motor, tr Transicao,
+	provaConfiguracaoSHA256 string, historico []lote.Registro) Resultado {
+	p.MigracoesBase.Entradas = slices.Clone(p.MigracoesBase.Entradas)
+	p.MigracoesAlvo.Entradas = slices.Clone(p.MigracoesAlvo.Entradas)
+	p.Identidade = p.Identidade.retrato()
+	tr.Plano.Aprovacao.Anteriores = slices.Clone(tr.Plano.Aprovacao.Anteriores)
+	tr.Plano.Aprovacao.Novas = slices.Clone(tr.Plano.Aprovacao.Novas)
+	i := primeiroPaiAditivo(p, slices.Clone(historico))
+	return implantarComMigracao(ctx, p, r, m, tr, provaConfiguracaoSHA256, &i)
+}
+
+func implantarComMigracao(ctx context.Context, p Pedido, r RuntimeTransicao, m *execucao.Motor, tr Transicao,
+	provaConfiguracaoSHA256 string, aditiva *migracaooperacional.PrimeiroPaiAditivo) Resultado {
 	if ctx == nil || ctx.Err() != nil || r == nil || m == nil || p.Plano.modelo == "" ||
 		!hashValido.MatchString(p.AlvoOperacional) || !hashValido.MatchString(provaConfiguracaoSHA256) ||
 		tr.Plano.Vinculo.AlvoOperacional != p.AlvoOperacional {
@@ -69,7 +88,14 @@ func ImplantarComMigracao(ctx context.Context, p Pedido, r RuntimeTransicao, m *
 	a := tr.Plano.Aprovacao
 	base := registros(a.Anteriores)
 	alvo := slices.Concat(base, registros(a.Novas))
-	arquivos, err := arquivosTransicao(p, base, a)
+	var arquivos []migrador.Arquivo
+	var esperado ExpectativaAditiva
+	var err error
+	if aditiva == nil {
+		arquivos, err = arquivosTransicao(p, base, a)
+	} else {
+		esperado, err = CalcularExpectativaAditiva(p, aditiva.Historico, tr.Plano, provaConfiguracaoSHA256)
+	}
 	if err != nil {
 		return resultado(err, "", "")
 	}
@@ -88,7 +114,7 @@ func ImplantarComMigracao(ctx context.Context, p Pedido, r RuntimeTransicao, m *
 	}
 	motivo := "migracao_nao_confirmada"
 	q := p.Qualificacao
-	_, err = migracaooperacional.Atualizar(ctx, m, tr.Ensaio, tr.Plano, arquivos, q.Politica, q.Pacote, func(ctx context.Context) (migracaooperacional.TrocaPreparada, error) {
+	preparar := func(ctx context.Context) (migracaooperacional.TrocaPreparada, error) {
 		antes, err := conferir(ctx, base)
 		if err != nil {
 			return migracaooperacional.TrocaPreparada{}, err
@@ -96,6 +122,9 @@ func ImplantarComMigracao(ctx context.Context, p Pedido, r RuntimeTransicao, m *
 		sha, err := vincularTroca(p, antes, tr.Plano, provaConfiguracaoSHA256)
 		if err != nil {
 			return migracaooperacional.TrocaPreparada{}, err
+		}
+		if aditiva != nil && tr.Plano.VinculoAtualizacao(sha) != esperado.Vinculo {
+			return migracaooperacional.TrocaPreparada{}, execucao.ErrQualificacao
 		}
 		return migracaooperacional.TrocaPreparada{
 			VinculoSHA256: sha,
@@ -129,7 +158,12 @@ func ImplantarComMigracao(ctx context.Context, p Pedido, r RuntimeTransicao, m *
 				return hashRegistros(execucao.AtualizarComMigracao, depois)
 			},
 		}, nil
-	})
+	}
+	if aditiva == nil {
+		_, err = migracaooperacional.Atualizar(ctx, m, tr.Ensaio, tr.Plano, arquivos, q.Politica, q.Pacote, preparar)
+	} else {
+		_, err = migracaooperacional.AtualizarAditiva(ctx, m, tr.Ensaio, tr.Plano, *aditiva, q.Politica, q.Pacote, preparar)
+	}
 	return resultado(err, motivo, "migracao_e_app_confirmados")
 }
 
@@ -148,29 +182,12 @@ func arquivosTransicao(p Pedido, base []lote.Registro, a migrador.Aprovacao) ([]
 	if d.Classe != lote.RequerEnsaio && d.Classe != lote.ForaDaPolitica {
 		return nil, recusa("historico_ou_migracoes_divergentes")
 	}
-	arqs, err := arquivosConferidos(p.MigracoesAlvo, d, a)
+	arqs, err := migracaooperacional.ConferirArquivos(p.MigracoesAlvo, d, a)
 	if err != nil {
-		return nil, err
+		return nil, recusa("historico_ou_migracoes_divergentes")
 	}
 	if err := migrador.ValidarTransicao(migrador.Pedido{Base: d.Base, Alvo: d.Alvo, Aprovacao: a, Arquivos: arqs}); err != nil {
 		return nil, recusa("lote_fora_da_transicao_qualificada")
-	}
-	return arqs, nil
-}
-
-func arquivosConferidos(alvo lote.Inventario, d lote.Diagnostico, a migrador.Aprovacao) ([]migrador.Arquivo, error) {
-	mesmaMigracao := func(p migrador.Migracao, g lote.Migracao) bool { return p.Nome == g.Nome && p.SHA256 == g.SHA256 }
-	if d.Base != a.Base || d.Alvo != a.Alvo ||
-		!slices.EqualFunc(a.Anteriores, d.Anteriores, mesmaMigracao) || !slices.EqualFunc(a.Novas, d.Novas, mesmaMigracao) {
-		return nil, recusa("historico_ou_migracoes_divergentes")
-	}
-	conteudo := make(map[string]string, len(alvo.Entradas))
-	for _, e := range alvo.Entradas {
-		conteudo[e.Caminho] = e.Conteudo
-	}
-	arqs := make([]migrador.Arquivo, 0, len(d.Anteriores)+len(d.Novas))
-	for _, m := range slices.Concat(d.Anteriores, d.Novas) {
-		arqs = append(arqs, migrador.Arquivo{Nome: m.Nome, SQL: conteudo[m.Caminho]})
 	}
 	return arqs, nil
 }

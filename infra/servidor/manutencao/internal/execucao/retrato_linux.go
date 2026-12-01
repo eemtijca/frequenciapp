@@ -20,6 +20,48 @@ func InspecionarRetrato(diretorio, alvo, ancora string) (Retrato, error) {
 // InspecionarRetratoContexto limita cooperativamente a leitura do retrato, sem
 // sincronizar os registros. Um I/O em andamento pode atrasar o retorno.
 func InspecionarRetratoContexto(ctx context.Context, diretorio, alvo, ancora string) (Retrato, error) {
+	return inspecionarRetrato(ctx, diretorio, alvo, ancora, nil)
+}
+
+// DesfechoEsperado vincula a tentativa exata à evidência conhecida pelo chamador.
+type DesfechoEsperado struct {
+	Tentativa Tentativa
+	Evidencia Evidencia
+}
+
+// ConferirDesfechos compara os registros na própria leitura canônica, sem
+// reabrir arquivos pelo nome. O chamador mantém o flock operacional; a função
+// não prova a durabilidade dos registros nem consulta a autoridade.
+func ConferirDesfechos(ctx context.Context, diretorio, alvo, ancora string, esperados ...DesfechoEsperado) error {
+	if len(esperados) == 0 || len(esperados) > limiteTentativasJournal {
+		return ErrConfiguracao
+	}
+	faltam := make(map[string]DesfechoEsperado, len(esperados))
+	for _, e := range esperados {
+		id := e.Tentativa.Operacao
+		if _, repetido := faltam[id]; repetido || !operacaoValida.MatchString(id) || e.Tentativa.Alvo != alvo || !e.Evidencia.confirma(e.Tentativa) {
+			return ErrConfiguracao
+		}
+		faltam[id] = e
+	}
+	r, err := inspecionarRetrato(ctx, diretorio, alvo, ancora, func(t Tentativa, e Evidencia) {
+		if esperado, ok := faltam[t.Operacao]; ok && esperado == (DesfechoEsperado{Tentativa: t, Evidencia: e}) {
+			delete(faltam, t.Operacao)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	if r.Pendente != "" {
+		return ErrPendente
+	}
+	if len(faltam) != 0 {
+		return ErrJournal
+	}
+	return nil
+}
+
+func inspecionarRetrato(ctx context.Context, diretorio, alvo, ancora string, observarDesfecho func(Tentativa, Evidencia)) (Retrato, error) {
 	if ctx == nil || !caminhoCanonico(diretorio) || !hashValido(alvo) || (ancora != "" && !hashValido(ancora)) {
 		return Retrato{}, ErrConfiguracao
 	}
@@ -32,7 +74,7 @@ func InspecionarRetratoContexto(ctx context.Context, diretorio, alvo, ancora str
 	}
 	defer r.Close()
 	j := journal{raiz: r, alvo: alvo, ancora: ancora, retrato: true, contextoRetrato: ctx}
-	e, err := j.lerEstado()
+	e, err := j.lerEstado(observarDesfecho)
 	if ctx.Err() != nil {
 		return Retrato{}, ctx.Err()
 	}

@@ -24,16 +24,22 @@ on:
       - "docs/kubernetes.md"
       - ".github/workflows/servidor.yml"
   workflow_dispatch:
+    inputs:
+      primeiro-pai-ddl:
+        description: "Executar somente o ciclo descartável com DDL de primeiro pai"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: servidor-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: servidor-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs['primeiro-pai-ddl'] && 'ddl' || 'comum' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' || !inputs['primeiro-pai-ddl'] }}
 
 jobs:
   manutencao-go:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs['primeiro-pai-ddl'] }}
     name: Diagnóstico e testes da manutenção em Go
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -92,14 +98,14 @@ jobs:
           fi
 
   manutencao-go-compose:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs['primeiro-pai-ddl'] }}
     name: Compose descartável (${{ matrix.ensaio }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        ensaio:
-          [troca, preparo-ddl, transicao-ddl, troca-ddl, trocas-sucessivas]
+        ensaio: [troca, preparo-ddl, transicao-ddl, troca-ddl, trocas-sucessivas]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -125,7 +131,36 @@ jobs:
           ENSAIO: ${{ matrix.ensaio }}
         run: bash tests/servidor/manutencao-go/ensaiar.sh "--$ENSAIO"
 
+  manutencao-go-primeiro-pai-ddl:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs['primeiro-pai-ddl'] }}
+    name: Ciclo com DDL de primeiro pai em Compose descartável
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Preparar Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.11"
+          cache: false
+
+      - name: Instalar ferramentas do ensaio no runner descartável
+        shell: bash
+        run: |
+          bash tests/servidor/manutencao-go/ensaiar.sh --verificar-ambiente
+          sudo -n apt-get update
+          sudo -n apt-get install --no-install-recommends -y bubblewrap skopeo
+
+      - name: Executar o ensaio no Engine privado
+        shell: bash
+        run: bash tests/servidor/manutencao-go/ensaiar.sh --primeiro-pai-ddl
+
   validar:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs['primeiro-pai-ddl'] }}
     name: Compose, proxies, scripts e workflows
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -239,6 +274,7 @@ jobs:
           docker ps -aq --filter "name=frequenciapp-" | xargs -r docker rm -f
 
   geografia:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs['primeiro-pai-ddl'] }}
     name: Ensaio geográfico com motores reais e API autenticada
     runs-on: ubuntu-latest
     timeout-minutes: 45

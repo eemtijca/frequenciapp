@@ -62,6 +62,7 @@ type Configuracao struct {
 	Chave             ed25519.PublicKey
 	Prova, Assinatura []byte
 	Executor          Executor
+	ObservadorAditivo ObservadorAditivo
 }
 
 type observarRetrato func(context.Context, retratoapp.Esperado) (retratoapp.Retrato, error)
@@ -160,6 +161,8 @@ type runtime struct {
 	prova                   ProvaConfiguracao
 	executor                Executor
 	observar                observarRetrato
+	observarAditiva         ObservadorAditivo
+	provaAditivaSHA256      string
 	baseOK, tentou, aplicou bool
 }
 
@@ -175,15 +178,32 @@ func (r *runtime) Observar(ctx context.Context, p implantacao.Plano) (implantaca
 	} else {
 		r.baseOK = false
 	}
-	if e.Engine.Socket.Conferir() != nil || r.executor.ConferirSocket(ctx, e.Engine.Socket) != nil || ctx.Err() != nil {
+	if r.conferirSocket(ctx, e.Engine.Socket) != nil {
 		return implantacao.Observacao{}, errRetrato
 	}
-	atual, err := observarFase(ctx, r.observar, e, r.prova.ImpressaoBanco, modelo)
+	var atual implantacao.Observacao
+	var err error
+	if r.observarAditiva != nil {
+		fase := ObservarAppBase
+		if r.aplicou {
+			fase = ObservarAppAlvo
+		}
+		atual, err = r.retratoAditivo(ctx, fase, modelo)
+	} else {
+		atual, err = observarFase(ctx, r.observar, e, r.prova.ImpressaoBanco, modelo)
+	}
 	if err != nil || (r.aplicou && atual.App.ID == r.prova.Base.Engine.Servicos["app"].ID) {
 		return implantacao.Observacao{}, errRetrato
 	}
 	r.baseOK = !r.aplicou
 	return atual, nil
+}
+
+func (r *runtime) conferirSocket(ctx context.Context, pin observador.SocketEsperado) error {
+	if ctx.Err() != nil || (r.observarAditiva == nil && pin.Conferir() != nil) || r.executor.ConferirSocket(ctx, pin) != nil || ctx.Err() != nil {
+		return errRetrato
+	}
+	return nil
 }
 
 func observarFase(ctx context.Context, observar observarRetrato, e retratoapp.Esperado, banco, modelo string) (implantacao.Observacao, error) {
@@ -213,7 +233,7 @@ func (r *runtime) AplicarApp(ctx context.Context, partida implantacao.Partida) e
 	}
 	r.tentou = true
 	pin := r.prova.Base.Engine.Socket
-	if pin.Conferir() != nil || r.executor.ConferirSocket(ctx, pin) != nil || ctx.Err() != nil {
+	if r.conferirSocket(ctx, pin) != nil {
 		return errPartida
 	}
 	if err := r.executor.ExecutarCompose(ctx, pin, partida); err != nil {
@@ -223,7 +243,8 @@ func (r *runtime) AplicarApp(ctx context.Context, partida implantacao.Partida) e
 		}
 		return errPartida
 	}
-	if ctx.Err() != nil || pin.Conferir() != nil {
+	if ctx.Err() != nil || (r.observarAditiva == nil && pin.Conferir() != nil) ||
+		(r.observarAditiva != nil && r.conferirSocket(ctx, pin) != nil) {
 		return errPartida
 	}
 	r.aplicou = true

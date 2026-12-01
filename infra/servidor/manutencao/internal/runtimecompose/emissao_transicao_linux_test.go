@@ -26,7 +26,12 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
 )
 
-func TestEmissaoIndependenteDaTransicao(t *testing.T) {
+func TestEmissaoIndependenteDaTransicao(t *testing.T) { ensaiarEmissaoComposta(t, false) }
+
+func TestEmissaoIndependenteAditiva(t *testing.T) { ensaiarEmissaoComposta(t, true) }
+
+func ensaiarEmissaoComposta(t *testing.T, aditiva bool) {
+	t.Helper()
 	for _, c := range []struct {
 		nome    string
 		efeitos string
@@ -40,7 +45,18 @@ func TestEmissaoIndependenteDaTransicao(t *testing.T) {
 		{"leitor interrompido no alvo", "ddl troca"},
 	} {
 		t.Run(c.nome, func(t *testing.T) {
-			e, i := prepararEmissaoTransicaoQA(t)
+			inventarios := inventariosTransicaoQA
+			if aditiva {
+				inventarios = inventariosAditivosTeste
+			}
+			e, i := prepararEmissaoComInventariosQA(t, inventarios)
+			var pp *primeiroPaiReferencia
+			if aditiva {
+				pp = &primeiroPaiReferencia{}
+				for _, m := range i.PlanoAdotado.Aprovacao.Anteriores {
+					pp.historico = append(pp.historico, lote.Registro{Nome: m.Nome, SHA256: m.SHA256, Completa: true})
+				}
+			}
 			a := i.PlanoAdotado.Aprovacao
 			cfg, recibo := chaveEmissao("configuração composta QA"), chaveEmissao("qualificação composta QA")
 			switch c.nome {
@@ -178,7 +194,7 @@ func TestEmissaoIndependenteDaTransicao(t *testing.T) {
 				}
 				return nil
 			}
-			got, err := emitirTransicaoReferencia(t.Context(), e.p, i, cfg, recibo, ator, trocar, medir, observar, observarDDL)
+			got, err := emitirTransicao(t.Context(), e.p, i, cfg, recibo, ator, trocar, medir, observar, observarDDL, pp)
 			if strings.Join(efeitos, " ") != c.efeitos {
 				t.Fatalf("efeitos: %v, esperado %q; emissão: %v", efeitos, c.efeitos, err)
 			}
@@ -191,7 +207,11 @@ func TestEmissaoIndependenteDaTransicao(t *testing.T) {
 			if err != nil || !slices.Equal(catalogos, []migrador.Estado{migrador.SemCommit, migrador.JaAplicado, migrador.JaAplicado}) {
 				t.Fatalf("emissão: %v, catálogos: %v", err, catalogos)
 			}
-			conferirEmissaoTransicaoQA(t, e, i, got, cfg.Public().(ed25519.PublicKey), recibo.Public().(ed25519.PublicKey))
+			if pp == nil {
+				conferirEmissaoTransicaoQA(t, e, i, got, cfg.Public().(ed25519.PublicKey), recibo.Public().(ed25519.PublicKey))
+			} else {
+				conferirEmissaoAditivaTeste(t, e, i, pp.historico, got, cfg.Public().(ed25519.PublicKey), recibo.Public().(ed25519.PublicKey))
+			}
 		})
 	}
 }
@@ -205,8 +225,13 @@ func gravarMarcadorQA(t *testing.T, caminho string) {
 
 func prepararEmissaoTransicaoQA(t *testing.T) (*ensaio, EntradaEmissaoTransicao) {
 	t.Helper()
+	return prepararEmissaoComInventariosQA(t, inventariosTransicaoQA)
+}
+
+func prepararEmissaoComInventariosQA(t *testing.T, inventarios func(*testing.T) (lote.Inventario, lote.Inventario, []migrador.Migracao, []migrador.Migracao)) (*ensaio, EntradaEmissaoTransicao) {
+	t.Helper()
 	e := prepararEnsaio(t)
-	baseGit, alvoGit, antigas, novas := inventariosTransicaoQA(t)
+	baseGit, alvoGit, antigas, novas := inventarios(t)
 	imgs := ImagensSeladas{imagemEmissao(t, "base"), variarImagemEmissao(t, imagemEmissao(t, "alvo"), "/app-alvo"), variarImagemEmissao(t, imagemEmissao(t, "db"), "/app-db")}
 	base, alvo := baseGit.Revisao, alvoGit.Revisao
 	modelo := func(imagem, revisao string) string {
