@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -360,13 +361,23 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 		cancelar()
 	}
 	errBroker := <-fim
-	if manifesto == "" || !bytes.Contains(out.Bytes(), []byte("--- PASS: "+testeAtorRodadaPrimeiroPaiQA+" (")) {
-		err = errAtorPrimeiroPaiQA
-	}
-	if final.recolher(ctx, vinculo.IntencaoSHA256, err, errBroker) != nil {
-		t.Fatal("rodada recusada ou efeito incerto; sem reaplicação ou limpeza alternativa")
+	if err := concluirRodadaPrimeiroPaiQA(ctx, final, vinculo.IntencaoSHA256, manifesto, out.Bytes(), err, errBroker); err != nil {
+		t.Fatal(err)
 	}
 	t.Log("partida observada, instância recolhida, terminal confirmado e armazenamento descartado sem resíduo")
+}
+
+func concluirRodadaPrimeiroPaiQA(ctx context.Context, final finalizarAdocaoPrimeiroPaiQA, intencao, manifesto string, saida []byte, ator, broker error) error {
+	esperaOK, manifestoPresente := ator == nil, manifesto != ""
+	marcadorPass := bytes.Contains(saida, []byte("--- PASS: "+testeAtorRodadaPrimeiroPaiQA+" ("))
+	if !manifestoPresente || !marcadorPass {
+		ator = errAtorPrimeiroPaiQA
+	}
+	if err := final.recolher(ctx, intencao, ator, broker); err != nil {
+		return fmt.Errorf("rodada recusada ou efeito incerto; sem reaplicação ou limpeza alternativa: espera_ator_ok=%t broker_ok=%t manifesto_presente=%t marcador_pass=%t %w",
+			esperaOK, broker == nil, manifestoPresente, marcadorPass, err)
+	}
+	return nil
 }
 
 func gravarEstadoRodadaQA(t *testing.T, p string, b []byte) {
