@@ -16,6 +16,7 @@ func TestDDLPrimeiroPaiTestemunhoMontagens(t *testing.T) {
 		valido      bool
 	}{
 		{"sem_residuo", "", true},
+		{"run_empilhado", "3 2 0:41 / /run rw - tmpfs tmpfs rw\n", false},
 		{"bind_relativo_em_alias", "3 1 0:29 /fa-go/adocao/dados /alias rw - tmpfs tmpfs rw\n", false},
 		{"bind_relativo_referencia", "3 1 0:29 /fa-go/referencia/dados /alias rw - tmpfs tmpfs rw\n", false},
 		{"bind_ancestral", "3 1 0:29 /fa-go /alias rw - tmpfs tmpfs rw\n", false},
@@ -55,9 +56,40 @@ func TestDDLPrimeiroPaiPinMontagensProc(t *testing.T) {
 	if os.Getenv("FA_QA_PIN_MONTAGENS") != "1" {
 		t.Skip("exige /run em tmpfs privado com /run/fa-go")
 	}
+	proc, err := abrirProcMontagensQA(os.Getpid())
+	if err != nil {
+		t.Fatal("procfs indisponível")
+	}
+	defer proc.Close()
+	run, origem, err := pinoRunMontagensQA(proc)
+	if err != nil {
+		t.Fatal("pin físico de /run não confirmado")
+	}
+	defer run.Close()
+	ns, err := os.Stat(caminhoProcMontagensQA(proc, "ns/mnt"))
+	if err != nil {
+		t.Fatal("identidade do namespace de montagem não confirmada")
+	}
+	tabela, err := capturarTabelaMontagensQA(proc, ns)
+	if err != nil {
+		t.Fatal("captura procfs não confirmada")
+	}
+	fixada := tabela[origem.idRun]
+	if fixada.dispositivo != origem.dispositivo || fixada.raiz != "/" || fixada.alvo != "/run" || fixada.tipo != "tmpfs" {
+		t.Fatal("pin de /run não corresponde à montagem canônica")
+	}
+	t.Logf("pin de /run confirmado: ID %d", origem.idRun)
+	for id, m := range tabela {
+		if id != origem.idRun && m.alvo == "/run" {
+			t.Logf("outra montagem no alvo /run: ID %d", id)
+		}
+	}
+	if !origem.semMontagens(tabela, true) {
+		t.Fatal("semMontagens recusou o retrato da rodada")
+	}
 	var prova testemunhoMontagensEngineQA
 	if !prova.observar(os.Getpid(), true) {
-		t.Fatal("pin físico ou captura procfs não confirmados")
+		t.Fatal("observador não admitiu as montagens da rodada")
 	}
 	defer prova.run.Close()
 	if !prova.observar(os.Getpid(), true) || prova.observar(os.Getpid(), false) || prova.observar(0, true) {

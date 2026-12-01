@@ -51,6 +51,18 @@ preparar_namespace='
     umask 077
     # O migrador usa um alias de socket sob /tmp, mesmo com TMPDIR definido.
     mount -t tmpfs -o size=64m,mode=1777,nosuid,nodev tmpfs /tmp
+    case "$5" in
+      TestPreflightCgroupPrimeiroPai|TestRodadaDDLPrimeiroPaiEngineDescartavel)
+        # O unshare já fixou propagação privada. Sobrepor /run deixaria a
+        # montagem herdada visível em mountinfo, apesar do pin do topo.
+        test -d /run && test ! -L /run || exit 1
+        if mountpoint -q -- /run; then
+          umount --internal-only --recursive --no-mtab -- /run
+        else
+          test "$?" -eq 32 # Não é um ponto de montagem, e não um erro de leitura.
+        fi
+        ;;
+    esac
     mount -t tmpfs -o size=3g,mode=0755 tmpfs /run
     mkdir -m 0700 /run/fa-go
     mount -t tmpfs -o size=1m,mode=0755 tmpfs /mnt
