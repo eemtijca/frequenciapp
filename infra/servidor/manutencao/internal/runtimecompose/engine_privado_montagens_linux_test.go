@@ -137,6 +137,40 @@ type testemunhoMontagensEngineQA struct {
 
 var testemunhoEngineCgroupQA testemunhoMontagensEngineQA
 
+// Registra o namespace externo antes de lançar a rodada, mesmo se o filho
+// não chegar a apresentar seu tmpfs. Não substitui a prova após tentar A.
+func fixarMontagensAntesAdmissaoQA() (func(*testemunhoMontagensEngineQA) bool, error) {
+	proc, err := abrirProcMontagensQA(os.Getpid())
+	if err != nil {
+		return nil, recusaCgroupQA("procfs do guardião antes da admissão")
+	}
+	ns, err := os.Stat(caminhoProcMontagensQA(proc, "ns/mnt"))
+	if err != nil {
+		_ = proc.Close()
+		return nil, recusaCgroupQA("namespace de montagem do guardião")
+	}
+	base, err := capturarTabelaMontagensQA(proc, ns)
+	_ = proc.Close()
+	if err != nil {
+		return nil, recusaCgroupQA("montagens do guardião antes da admissão")
+	}
+	return func(rodada *testemunhoMontagensEngineQA) bool {
+		atual, err := abrirProcMontagensQA(os.Getpid())
+		if err != nil {
+			return false
+		}
+		defer atual.Close()
+		tabela, err := capturarTabelaMontagensQA(atual, ns)
+		return err == nil && maps.Equal(base, tabela) && (rodada == nil || rodada.confereExternoQA(ns, tabela))
+	}, nil
+}
+
+func (v *testemunhoMontagensEngineQA) confereExternoQA(ns os.FileInfo, tabela tabelaMontagensEngineQA) bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.interno != nil && !os.SameFile(ns, v.nsInterno) && v.origem.semMontagens(tabela, false)
+}
+
 func abrirProcMontagensQA(pid int) (*os.File, error) {
 	if pid <= 0 {
 		return nil, errCgroupQA

@@ -10,6 +10,7 @@ case "${1---troca}" in
   --troca) teste=TestTrocaSeladaEngineDescartavel ;;
   --trocas-sucessivas) teste=TestTrocasSucessivasEngineDescartavel ;;
   --primeiro-pai-ddl) teste=TestRodadaDDLPrimeiroPaiEngineDescartavel ;;
+  --preflight-primeiro-pai-ddl) teste=TestPreflightCgroupPrimeiroPai ;;
   --preparo-ddl) teste=TestPostgresDoComposeParaAtorDDL ;;
   --transicao-ddl) teste=TestTransicaoDDLDoCompose ;;
   --troca-ddl) teste=TestTrocaComDDLDoCompose ;;
@@ -24,7 +25,6 @@ export CGO_ENABLED=0 GOENV=off GOFLAGS= GOPROXY=off GOSUMDB=off GOTOOLCHAIN=loca
 ( cd -- "$repo/infra/servidor/manutencao" &&
   go test ./internal/runtimecompose -count=1 -run '^TestAdmissaoVMHospedadaQA$' -v -args -- verificar-vm )
 [[ -n $teste ]] || exit 0
-[[ -x /usr/bin/bwrap && -x /usr/bin/skopeo && -x /usr/bin/dockerd && -x /usr/bin/docker ]]
 work=$(mktemp -d "$RUNNER_TEMP/fa-go-qa.XXXXXXXX")
 inode=$(stat -c '%d:%i' -- "$work")
 limpar() {
@@ -37,6 +37,80 @@ limpar() {
   exit "$rc"
 }
 trap limpar EXIT
+
+# Nunca usa o daemon padrão, nem muda o /run ou as interfaces de rede da VM.
+# O PID 1 da rodada encerra todos os filhos se o teste falhar ou for interrompido.
+pai_mount=$(readlink /proc/self/ns/mnt)
+pai_rede=$(readlink /proc/self/ns/net)
+pai_pid=$(readlink /proc/self/ns/pid)
+preparar_namespace='
+    test "$$" = 1
+    test "$(readlink /proc/self/ns/mnt)" != "$2"
+    test "$(readlink /proc/self/ns/net)" != "$3"
+    test "$(readlink /proc/self/ns/pid)" != "$4"
+    umask 077
+    # O migrador usa um alias de socket sob /tmp, mesmo com TMPDIR definido.
+    mount -t tmpfs -o size=64m,mode=1777,nosuid,nodev tmpfs /tmp
+    mount -t tmpfs -o size=3g,mode=0755 tmpfs /run
+    mkdir -m 0700 /run/fa-go
+    mount -t tmpfs -o size=1m,mode=0755 tmpfs /mnt
+    mkdir /mnt/fa-go-qa
+    mount --bind -- "$1" /mnt/fa-go-qa
+    mount -o remount,bind,ro /mnt/fa-go-qa
+    if [[ $5 == TestPreflightCgroupPrimeiroPai ]]; then
+      cd /
+      if FA_QA_ENGINE=1 /mnt/fa-go-qa/ensaio -test.run="^$5$" -test.v -test.timeout=1m; then exit 0; fi
+      exit 1
+    fi
+    # Torna o cliente visível no caminho fixo do retrato sem alterar /usr da VM.
+    mkdir -m 0700 /run/pg-upper /run/pg-work
+    mount -t overlay -o lowerdir=/usr/lib,upperdir=/run/pg-upper,workdir=/run/pg-work overlay /usr/lib
+    cliente=/mnt/fa-go-qa/cliente/usr/lib
+    psql=/usr/lib/postgresql/17/bin/psql
+    libpq=/usr/lib/x86_64-linux-gnu/libpq.so.5
+    mkdir -p "${psql%/*}"
+    rm -f -- "$psql" "$libpq"
+    install -m 0555 "$cliente/postgresql/17/bin/psql" "$psql"
+    install -m 0444 "$cliente/x86_64-linux-gnu/libpq.so.5" "$libpq"
+    test "$("$psql" --version)" = "psql (PostgreSQL) 17.9 (Ubuntu 17.9-1.pgdg24.04+1)"
+    if [[ $5 == TestTrocasSucessivasEngineDescartavel || $5 == TestRodadaDDLPrimeiroPaiEngineDescartavel ]]; then
+      for utilitario in pg_dump pg_restore; do
+        destino="${psql%/*}/$utilitario"
+        rm -f -- "$destino"
+        install -m 0555 "$cliente/postgresql/17/bin/$utilitario" "$destino"
+        test "$("$destino" --version)" = "$utilitario (PostgreSQL) 17.9 (Ubuntu 17.9-1.pgdg24.04+1)"
+      done
+      test -x /usr/bin/gpg && test -x /usr/bin/gpgconf && test -x /usr/bin/gpg-connect-agent
+      # Garante inode com um só link sem alterar o GPG da VM ou sua localização efetiva.
+      test ! -L /usr/bin/gpg
+      install -m 0555 /usr/bin/gpg /run/gpg-qa
+      mount --bind /run/gpg-qa /usr/bin/gpg
+      mount -o remount,bind,ro /usr/bin/gpg
+    fi
+    ip link set dev lo up
+    cd /
+    codigo=0
+    FA_QA_ENGINE=1 /mnt/fa-go-qa/ensaio -test.run="^$5$" -test.v -test.timeout=10m || codigo=$?
+    exit "$codigo"
+  '
+
+lancar_primeiro_pai() {
+  # O guardião entra fora da hierarquia da rodada e autentica o provisionador.
+  # O prazo do job limita a vida da VM; o guardião não deve cair por prazo Go.
+  sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+    GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+    RUNNER_OS="$RUNNER_OS" RUNNER_ARCH="$RUNNER_ARCH" ImageOS="$ImageOS" ImageVersion="$ImageVersion" \
+    "$work/ensaio" -test.run='^TestGuardiaoCgroupPrimeiroPai$' -test.v -test.timeout=0 -- \
+    primeiro-pai-ddl "$preparar_namespace" "$work" "$pai_mount" "$pai_rede" "$teste"
+}
+if [[ $teste == TestPreflightCgroupPrimeiroPai ]]; then
+  ( cd -- "$repo/infra/servidor/manutencao" && go test -c -trimpath -buildvcs=false -o "$work/ensaio" ./internal/runtimecompose )
+  lancar_primeiro_pai
+  exit 0
+fi
+
+[[ -x /usr/bin/bwrap && -x /usr/bin/skopeo && -x /usr/bin/dockerd && -x /usr/bin/docker ]]
+
 if [[ $teste == TestTransicaoDDLDoCompose || $teste == TestTrocaComDDLDoCompose ]]; then
   bash "$repo/tests/servidor/manutencao-go/projetar-sql.sh" "$work"
 fi
@@ -96,64 +170,8 @@ else
   ( cd -- "$repo/infra/servidor/manutencao" && go test -c -trimpath -buildvcs=false -o "$work/ensaio" ./internal/runtimecompose )
 fi
 
-# Nunca usa o daemon padrão, nem muda o /run ou as interfaces de rede da VM.
-# O PID 1 da rodada encerra todos os filhos se o teste falhar ou for interrompido.
-pai_mount=$(readlink /proc/self/ns/mnt)
-pai_rede=$(readlink /proc/self/ns/net)
-pai_pid=$(readlink /proc/self/ns/pid)
-preparar_namespace='
-    test "$$" = 1
-    test "$(readlink /proc/self/ns/mnt)" != "$2"
-    test "$(readlink /proc/self/ns/net)" != "$3"
-    test "$(readlink /proc/self/ns/pid)" != "$4"
-    umask 077
-    # O migrador usa um alias de socket sob /tmp, mesmo com TMPDIR definido.
-    mount -t tmpfs -o size=64m,mode=1777,nosuid,nodev tmpfs /tmp
-    mount -t tmpfs -o size=3g,mode=0755 tmpfs /run
-    mkdir -m 0700 /run/fa-go
-    mount -t tmpfs -o size=1m,mode=0755 tmpfs /mnt
-    mkdir /mnt/fa-go-qa
-    mount --bind -- "$1" /mnt/fa-go-qa
-    mount -o remount,bind,ro /mnt/fa-go-qa
-    # Torna o cliente visível no caminho fixo do retrato sem alterar /usr da VM.
-    mkdir -m 0700 /run/pg-upper /run/pg-work
-    mount -t overlay -o lowerdir=/usr/lib,upperdir=/run/pg-upper,workdir=/run/pg-work overlay /usr/lib
-    cliente=/mnt/fa-go-qa/cliente/usr/lib
-    psql=/usr/lib/postgresql/17/bin/psql
-    libpq=/usr/lib/x86_64-linux-gnu/libpq.so.5
-    mkdir -p "${psql%/*}"
-    rm -f -- "$psql" "$libpq"
-    install -m 0555 "$cliente/postgresql/17/bin/psql" "$psql"
-    install -m 0444 "$cliente/x86_64-linux-gnu/libpq.so.5" "$libpq"
-    test "$("$psql" --version)" = "psql (PostgreSQL) 17.9 (Ubuntu 17.9-1.pgdg24.04+1)"
-    if [[ $5 == TestTrocasSucessivasEngineDescartavel || $5 == TestRodadaDDLPrimeiroPaiEngineDescartavel ]]; then
-      for utilitario in pg_dump pg_restore; do
-        destino="${psql%/*}/$utilitario"
-        rm -f -- "$destino"
-        install -m 0555 "$cliente/postgresql/17/bin/$utilitario" "$destino"
-        test "$("$destino" --version)" = "$utilitario (PostgreSQL) 17.9 (Ubuntu 17.9-1.pgdg24.04+1)"
-      done
-      test -x /usr/bin/gpg && test -x /usr/bin/gpgconf && test -x /usr/bin/gpg-connect-agent
-      # Garante inode com um só link sem alterar o GPG da VM ou sua localização efetiva.
-      test ! -L /usr/bin/gpg
-      install -m 0555 /usr/bin/gpg /run/gpg-qa
-      mount --bind /run/gpg-qa /usr/bin/gpg
-      mount -o remount,bind,ro /usr/bin/gpg
-    fi
-    ip link set dev lo up
-    cd /
-    codigo=0
-    FA_QA_ENGINE=1 /mnt/fa-go-qa/ensaio -test.run="^$5$" -test.v -test.timeout=10m || codigo=$?
-    exit "$codigo"
-  '
 if [[ $teste == TestRodadaDDLPrimeiroPaiEngineDescartavel ]]; then
-  # O guardião entra fora da hierarquia da rodada e autentica o provisionador.
-  # O prazo do job limita a vida da VM; o guardião não deve cair por prazo Go.
-  sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
-    GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
-    RUNNER_OS="$RUNNER_OS" RUNNER_ARCH="$RUNNER_ARCH" ImageOS="$ImageOS" ImageVersion="$ImageVersion" \
-    "$work/ensaio" -test.run='^TestGuardiaoCgroupPrimeiroPai$' -test.v -test.timeout=0 -- \
-    primeiro-pai-ddl "$preparar_namespace" "$work" "$pai_mount" "$pai_rede" "$teste"
+  lancar_primeiro_pai
   exit 0
 fi
 sudo -n /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \

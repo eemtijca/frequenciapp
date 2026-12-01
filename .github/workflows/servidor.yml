@@ -148,6 +148,10 @@ jobs:
           go-version: "1.26.11"
           cache: false
 
+      - name: Conferir a admissão cgroup v2 sem Engine
+        shell: bash
+        run: bash tests/servidor/manutencao-go/ensaiar.sh --preflight-primeiro-pai-ddl
+
       - name: Instalar ferramentas do ensaio no runner descartável
         shell: bash
         run: |

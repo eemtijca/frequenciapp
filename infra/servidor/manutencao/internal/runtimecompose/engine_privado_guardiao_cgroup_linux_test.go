@@ -14,6 +14,8 @@ import (
 )
 
 const testeGuardiaoCgroupQA = "TestGuardiaoCgroupPrimeiroPai"
+const testeRodadaCgroupQA = "TestRodadaDDLPrimeiroPaiEngineDescartavel"
+const testePreflightCgroupQA = "TestPreflightCgroupPrimeiroPai"
 const prefixoCgroupQA = "fa-ddl-qa."
 
 // A única hierarquia existente que se abre é a montagem global canônica.
@@ -169,16 +171,12 @@ func (g *rodadaCgroupQA) controleExato(pids ...int) bool {
 	return err == nil && semDescendentesExtrasCgroupQA(b, 0)
 }
 
-func semMontagensEngineCgroupQA(pid int) bool {
-	return testemunhoEngineCgroupQA.observar(pid, pid != os.Getpid())
+func (g *rodadaCgroupQA) drenada(semMontagens func() bool) bool {
+	return g.semCargas() && g.grupos["."].vazio(uint64(len(dirsRodadaCgroupQA)-1)) && semMontagens()
 }
 
-func (g *rodadaCgroupQA) drenada() bool {
-	return g.semCargas() && g.grupos["."].vazio(uint64(len(dirsRodadaCgroupQA)-1)) && semMontagensEngineCgroupQA(os.Getpid())
-}
-
-func (g *rodadaCgroupQA) recolherVazia() error {
-	if !g.drenada() {
+func (g *rodadaCgroupQA) recolherVazia(semMontagens func() bool) error {
+	if !g.drenada(semMontagens) {
 		return errCgroupQA
 	}
 	for i := len(dirsRodadaCgroupQA) - 1; i >= 0; i-- {
@@ -215,6 +213,20 @@ const bootstrapCgroupQA = `
   exec "$@"
 `
 
+// O preflight usa a admissão real, mas não tem caminho para iniciar um Engine.
+func TestPreflightCgroupPrimeiroPai(t *testing.T) {
+	if os.Getenv("FA_QA_ENGINE") == "" {
+		t.Skip("exige o lançador do runner hospedado")
+	}
+	canal, err := admitirRodadaPrimeiroPaiQA()
+	if err != nil {
+		// admitirRodadaPrimeiroPaiQA só devolve etapas sanitizadas.
+		t.Fatalf("admissão no preflight: %v", err)
+	}
+	defer canal.Close()
+	t.Log("admissão cgroup v2 confirmada sem Engine")
+}
+
 func TestGuardiaoCgroupPrimeiroPai(t *testing.T) {
 	// O papel é selecionado pelo lançador opt-in, não é prova de admissão.
 	args := os.Args
@@ -223,7 +235,11 @@ func TestGuardiaoCgroupPrimeiroPai(t *testing.T) {
 		t.Skip("guardião exclusivo do lançador hospedado")
 	}
 	args = args[indice+1:]
-	if len(args) != 6 || args[0] != "primeiro-pai-ddl" || os.Geteuid() != 0 || os.Getegid() != 0 || os.Getpid() == 1 || args[5] != "TestRodadaDDLPrimeiroPaiEngineDescartavel" {
+	if len(args) != 6 || args[0] != "primeiro-pai-ddl" || os.Geteuid() != 0 || os.Getegid() != 0 || os.Getpid() == 1 {
+		t.Fatal(errCgroupQA)
+	}
+	preflight := args[5] == testePreflightCgroupQA
+	if !preflight && args[5] != testeRodadaCgroupQA {
 		t.Fatal(errCgroupQA)
 	}
 	_, err := vmHospedadaCgroupQA()
@@ -234,14 +250,32 @@ func TestGuardiaoCgroupPrimeiroPai(t *testing.T) {
 	}
 	ctx, pararVigia := vigiarSinaisRetencaoCgroupQA()
 	defer pararVigia()
+	semMontagensAntes, err := fixarMontagensAntesAdmissaoQA()
+	exigirEtapaPrimeiroPaiQA(t, "retrato externo anterior ao lançamento", err)
 	g, err := provisionarRodadaCgroupQA()
 	exigirEtapaPrimeiroPaiQA(t, "hierarquia cgroup v2 exclusiva", err)
 	defer g.fechar()
+	semMontagensAntesDeA := func() bool { return semMontagensAntes(nil) }
+	semMontagensDaRodada := func() bool { return semMontagensAntes(&testemunhoEngineCgroupQA) }
+	recusarAntesDeA := func(motivo error, esperarFilho func() bool) {
+		t.Helper()
+		err := encerrarRecusaCgroupQA(5*time.Second, esperarFilho,
+			func() bool { return g.drenada(semMontagensAntesDeA) },
+			func() error { return g.recolherVazia(semMontagensAntesDeA) })
+		if err != nil {
+			t.Fatalf("%v; %v", motivo, err)
+		}
+		t.Fatalf("%v; perímetro recolhido antes de autorizar efeitos", motivo)
+	}
 	retencao, filho, err := parRetencaoPrimeiroPaiQA()
-	exigirEtapaPrimeiroPaiQA(t, "canal para guardião externo", err)
+	if err != nil {
+		recusarAntesDeA(recusaCgroupQA("canal para guardião externo"), nil)
+	}
 	defer retencao.Close()
 	defer filho.Close()
-	exigirEtapaPrimeiroPaiQA(t, "credenciais do canal externo", credenciaisRetencaoQA(retencao, true))
+	if credenciaisRetencaoQA(retencao, true) != nil {
+		recusarAntesDeA(recusaCgroupQA("credenciais do canal externo"), nil)
+	}
 	f := func(d string) string {
 		st := g.grupos[d].info.Sys().(*syscall.Stat_t)
 		return fmt.Sprintf("%d:%d", st.Dev, st.Ino)
@@ -251,13 +285,17 @@ func TestGuardiaoCgroupPrimeiroPai(t *testing.T) {
 	// args[2] é a raiz montada; os namespaces externos vêm do próprio guardião.
 	comando = append(comando, args[2:5]...)
 	pidNS, err := os.Readlink("/proc/self/ns/pid")
-	exigirEtapaPrimeiroPaiQA(t, "namespace externo de PID", err)
+	if err != nil {
+		recusarAntesDeA(recusaCgroupQA("namespace externo de PID"), nil)
+	}
 	comando = append(comando, pidNS, args[5])
 	cmd := exec.Command("/usr/bin/unshare", comando...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{UseCgroupFD: true, CgroupFD: int(g.grupos["."].ancora.Fd())}
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
 	cmd.Dir, cmd.Stdout, cmd.Stderr, cmd.ExtraFiles = "/", os.Stdout, os.Stderr, []*os.File{filho}
-	exigirEtapaPrimeiroPaiQA(t, "entrada atômica do lançador", cmd.Start())
+	if cmd.Start() != nil {
+		recusarAntesDeA(recusaCgroupQA("entrada atômica do lançador"), nil)
+	}
 	_ = filho.Close()
 	var admissao, retErr error
 	quiescente := make(chan struct{})
@@ -274,41 +312,112 @@ func TestGuardiaoCgroupPrimeiroPai(t *testing.T) {
 			processoControleCgroupQA(g, pid) && processoControleCgroupQA(g, shell) && processoControleCgroupQA(g, cmd.Process.Pid)
 	}
 	controleExato := func() bool { return g.controleExato(pid, shell, cmd.Process.Pid) }
-	if err != nil || ctx.Err() != nil || !mesmoProvisionador() || !controleExato() || !semMontagensEngineCgroupQA(pid) || !semMontagensEngineCgroupQA(os.Getpid()) ||
-		!g.semCargas() || g.delegar() != nil || ctx.Err() != nil {
-		admissao = errCgroupQA
-		_ = retencao.Close()
-	} else if _, err = retencao.Write([]byte{'A'}); err != nil {
+	switch {
+	case err != nil:
 		admissao = err
+	case ctx.Err() != nil:
+		admissao = recusaCgroupQA("cancelamento anterior à admissão")
+	case !mesmoProvisionador():
+		admissao = recusaCgroupQA("ancestralidade, namespace e filiação do provisionador")
+	case !controleExato():
+		admissao = recusaCgroupQA("composição exata do cgroup de controle")
+	case !testemunhoEngineCgroupQA.observar(pid, true):
+		admissao = recusaCgroupQA("montagens da rodada antes da admissão")
+	case !semMontagensDaRodada():
+		admissao = recusaCgroupQA("montagens externas antes da admissão")
+	case !g.semCargas():
+		admissao = recusaCgroupQA("hierarquia sem cargas antes da admissão")
+	case g.delegar() != nil:
+		admissao = recusaCgroupQA("delegação dos controladores cpu, memory e pids")
+	case ctx.Err() != nil:
+		admissao = recusaCgroupQA("cancelamento após a delegação")
+	}
+	// Só este processo envia A. Antes mesmo de tentar o envio, não houve
+	// autorização para o Engine ou transferência da posse da trava.
+	tentouAutorizar := admissao == nil
+	if tentouAutorizar {
+		if n, err := retencao.Write([]byte{'A'}); err != nil || n != 1 {
+			admissao = recusaCgroupQA("envio da confirmação A")
+		}
+	}
+	if admissao != nil {
+		t.Logf("Admissão recusada: %v", admissao)
 		_ = retencao.Close()
 	} else {
 		_ = retencao.SetDeadline(time.Time{})
 		t.Log("cgroup v2 fixado: dispositivo:inode " + f("."))
-		go func() {
-			terminal := func() bool {
-				return esperarCgroupQA(3*time.Second, func() bool { return ctx.Err() == nil && controleExato() && g.semCargas() })
-			}
-			retFim <- guardarRetencaoCgroupQA(ctx, retencao, syscall.Ucred{Pid: int32(pid), Uid: 0, Gid: 0}, mesmoProvisionador, terminal, quiescente)
-		}()
+		if !preflight {
+			go func() {
+				terminal := func() bool {
+					return esperarCgroupQA(3*time.Second, func() bool { return ctx.Err() == nil && controleExato() && g.semCargas() })
+				}
+				retFim <- guardarRetencaoCgroupQA(ctx, retencao, syscall.Ucred{Pid: int32(pid), Uid: 0, Gid: 0}, mesmoProvisionador, terminal, quiescente)
+			}()
+		}
+	}
+	if !tentouAutorizar {
+		recusarAntesDeA(admissao, func() bool { return confirmarSaidaPreAdmissaoQA(cmd) })
 	}
 	efeito := cmd.Wait()
-	// Wait não prova drenagem. Em caso incerto, mantém a descrição externa até
-	// observação positiva ou o descarte integral da VM. Não usa cgroup.kill.
-	if !esperarCgroupQA(5*time.Second, g.drenada) {
+	drenada := func() bool { return g.drenada(semMontagensDaRodada) }
+	// Depois de tentar A, Wait não prova drenagem. A descrição externa
+	// permanece até prova positiva ou descarte integral da VM.
+	if !esperarCgroupQA(5*time.Second, drenada) {
 		t.Log("drenagem cgroup inconclusiva; aguardando sem descartar nem liberar pela saída do lançador")
-		for !g.drenada() {
+		for !drenada() {
 			time.Sleep(time.Second)
 		}
 	}
 	close(quiescente)
-	if admissao == nil {
+	if admissao == nil && !preflight {
 		retErr = <-retFim
 	}
 	if admissao != nil || efeito != nil || retErr != nil || ctx.Err() != nil {
 		t.Fatal("rodada recusada ou incerta; perímetro drenado sem descarte seletivo")
 	}
-	exigirEtapaPrimeiroPaiQA(t, "recolhimento da mesma hierarquia sem resíduos", g.recolherVazia())
+	exigirEtapaPrimeiroPaiQA(t, "recolhimento da mesma hierarquia sem resíduos", g.recolherVazia(semMontagensDaRodada))
 	t.Log("cgroup v2 recolhido: dispositivo:inode " + f("."))
+}
+
+// Uma saída não zero ainda comprova encerramento. Falha de espera não comprova.
+func confirmarSaidaPreAdmissaoQA(cmd *exec.Cmd) bool {
+	switch cmd.Wait().(type) {
+	case nil, *exec.ExitError:
+	default:
+		return false
+	}
+	if cmd.ProcessState == nil {
+		return false
+	}
+	st, ok := cmd.ProcessState.Sys().(syscall.WaitStatus)
+	return ok && (st.Exited() || st.Signaled())
+}
+
+// Antes de A não há posse de flock, mas só se recolhe a árvore com prova de vazio.
+func encerrarRecusaCgroupQA(prazo time.Duration, esperarFilho func() bool, drenada func() bool, recolher func() error) error {
+	limite := time.Now().Add(prazo)
+	if esperarFilho != nil {
+		// Um Wait que retorna sem estado terminal não autoriza recolhimento.
+		saiu := make(chan bool, 1)
+		go func() { saiu <- esperarFilho() }()
+		prazoSaida := time.NewTimer(time.Until(limite))
+		defer prazoSaida.Stop()
+		select {
+		case confirmado := <-saiu:
+			if !confirmado {
+				return recusaCgroupQA("saída do lançador não confirmada, sem recolhimento da subárvore")
+			}
+		case <-prazoSaida.C:
+			return recusaCgroupQA("lançador não recolhido antes de A, sem recolhimento da subárvore")
+		}
+	}
+	if !esperarCgroupQA(time.Until(limite), drenada) {
+		return recusaCgroupQA("drenagem pré-admissão inconclusiva, sem recolhimento")
+	}
+	if recolher() != nil {
+		return recusaCgroupQA("recolhimento da subárvore pinada pré-admissão inconclusivo")
+	}
+	return nil
 }
 
 func esperarCgroupQA(prazo time.Duration, conferir func() bool) bool {
