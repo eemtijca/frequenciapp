@@ -24,6 +24,7 @@ export const limiteSegundos = 600;
 
 const PREFIXO = "frequenciapp";
 const DIRETORIO_UNIDADES = "/etc/systemd/system";
+const UNIDADE_FALHA = `${PREFIXO}-falha@.service`;
 const DIRETORIO_CRON = "/etc/cron.d/frequenciapp";
 const RAIZ_MODELOS = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 
@@ -248,7 +249,7 @@ function lerModelo(diretorio, nome) {
   }
 }
 
-function lerArquivoRegular(caminho) {
+function lerArquivoRegular(caminho, codificacao = "utf8") {
   let informacao;
   try {
     informacao = fs.lstatSync(caminho);
@@ -264,7 +265,7 @@ function lerArquivoRegular(caminho) {
       documentacao: "docs/instalador.md#agendador",
     });
   }
-  return fs.readFileSync(caminho, "utf8");
+  return fs.readFileSync(caminho, codificacao);
 }
 
 function gravarUnidade(ctx, caminho, conteudo) {
@@ -323,14 +324,336 @@ function removerPar(ctx, nome) {
   return removeu;
 }
 
+function renderizarUnidadeFalha(ctx, modelos, identidade = {}) {
+  return renderizar(lerModelo(modelos, UNIDADE_FALHA), {
+    ...valoresComuns(ctx),
+    "@USUARIO@": identidade.usuario ?? ctx.usuarioServico,
+    "@GRUPO@": identidade.grupo ?? ctx.usuarioServico,
+    "@NOTIFICADOR@": sobRaiz(ctx.raiz, CAMINHO_NOTIFICADOR),
+  });
+}
+
+function caminhoUnidadeFalha(ctx) {
+  return sobRaiz(ctx.raiz, `${DIRETORIO_UNIDADES}/${UNIDADE_FALHA}`);
+}
+
+export function temUnidadeFalhaInstalada(ctx) {
+  return (
+    ctx.deteccao?.iniciador === "systemd" &&
+    Boolean(fs.lstatSync(caminhoUnidadeFalha(ctx), { throwIfNoEntry: false }))
+  );
+}
+
+const CAMPOS_FALHA = [
+  "Id",
+  "LoadState",
+  "FragmentPath",
+  "DropInPaths",
+  "NeedDaemonReload",
+  "User",
+  "Group",
+  "DynamicUser",
+];
+
+// Modelo de a73981d, com marcador próprio para o grupo efetivo observado.
+const FRAGMENTO_FALHA_LEGADO = `[Unit]
+Description=Notifica a falha da unidade %i do FrequenciApp
+
+[Service]
+Type=oneshot
+User=@USUARIO@
+Group=@GRUPO@
+WorkingDirectory=@APP_DIR@
+Environment=APP_DIR=@APP_DIR@
+Environment=APP_ENV_FILE=@CONFIG_DIR@/app.env
+Environment=OPS_ENV_FILE=@CONFIG_DIR@/ops.env
+EnvironmentFile=-@CONFIG_DIR@/ops.env
+Environment=ESTADO_DIR=@ESTADO_DIR@
+Environment=LOG_DIR=@LOG_DIR@
+Environment=SERVIDOR_LOCK_DIR=@LOCK_DIR@
+ExecStart=/bin/bash @APP_DIR@/scripts/servidor/notificar-falha.sh %i
+TimeoutStartSec=2min
+UMask=0077
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+NoNewPrivileges=true
+ReadWritePaths=@ESTADO_DIR@ @LOG_DIR@
+`;
+const DESTINO_SYSTEMD = "org.freedesktop.systemd1";
+const OBJETO_SYSTEMD = "/org/freedesktop/systemd1";
+
+function erroMigracaoFalha(mensagem) {
+  return falha("E_VALIDACAO", mensagem, {
+    dica: "Confira a conta, a unidade e as sobreposições locais antes de repetir a atualização.",
+    documentacao: "docs/instalador.md#atualizar",
+  });
+}
+
+function lerDadosSystemd(ctx, tipo, argumentos) {
+  const resultado = executarEtapa(
+    ctx,
+    "busctl",
+    ["--system", "--auto-start=no", "--json=short", ...argumentos],
+    { timeout: 15000 },
+  );
+  if (resultado.status === 0) {
+    try {
+      const resposta = JSON.parse(resultado.stdout);
+      if (resposta?.type === tipo && Array.isArray(resposta.data)) return resposta.data;
+    } catch {
+      // Sem resposta estruturada, não é possível demonstrar o ExecStart.
+    }
+  }
+  throw erroMigracaoFalha("Não foi possível comprovar o ExecStart do notificador pelo D-Bus.");
+}
+
+function lerComandoFalha(ctx, nome) {
+  // Entre o show e esta consulta, o systemd pode descartar uma instância inativa.
+  // LoadUnit volta a ler a unidade se necessário, sem iniciar o serviço.
+  const objetos = lerDadosSystemd(ctx, "o", [
+    "call",
+    DESTINO_SYSTEMD,
+    OBJETO_SYSTEMD,
+    `${DESTINO_SYSTEMD}.Manager`,
+    "LoadUnit",
+    "s",
+    nome,
+  ]);
+  if (
+    objetos.length !== 1 ||
+    typeof objetos[0] !== "string" ||
+    !/^\/org\/freedesktop\/systemd1\/unit\/[A-Za-z0-9_]+$/.test(objetos[0])
+  ) {
+    throw erroMigracaoFalha("Não foi possível identificar pelo D-Bus a unidade do notificador.");
+  }
+  // ExecStartEx: caminho, vetor de argumentos, vetor de flags e metadados de cada comando.
+  const comandos = lerDadosSystemd(ctx, "a(sasasttttuii)", [
+    "get-property",
+    DESTINO_SYSTEMD,
+    objetos[0],
+    `${DESTINO_SYSTEMD}.Service`,
+    "ExecStartEx",
+  ]);
+  const comando = comandos[0];
+  if (
+    comandos.length !== 1 ||
+    !Array.isArray(comando) ||
+    comando.length !== 10 ||
+    !Array.isArray(comando[1]) ||
+    !Array.isArray(comando[2]) ||
+    comando[2].length !== 0
+  ) {
+    throw erroMigracaoFalha("O ExecStart efetivo do notificador não é reconhecido.");
+  }
+  return comando;
+}
+
+function lerInstanciaFalha(ctx, instancia) {
+  const nome = `${PREFIXO}-falha@${instancia}.service`;
+  const { stdout } = systemctl(
+    ctx,
+    ["show", "--all", `--property=${CAMPOS_FALHA.join(",")}`, nome],
+    { rotulo: "consultar a instância de notificação do systemd" },
+  );
+  const campos = new Map();
+  for (const linha of stdout.trimEnd().split("\n")) {
+    const posicao = linha.indexOf("=");
+    const chave = linha.slice(0, posicao);
+    if (posicao <= 0 || campos.has(chave) || !CAMPOS_FALHA.includes(chave)) {
+      throw erroMigracaoFalha("A configuração efetiva do notificador não é demonstrável.");
+    }
+    campos.set(chave, linha.slice(posicao + 1));
+  }
+  const recarga = campos.get("NeedDaemonReload");
+  if (
+    campos.size !== CAMPOS_FALHA.length ||
+    campos.get("Id") !== nome ||
+    campos.get("LoadState") !== "loaded" ||
+    campos.get("FragmentPath") !== caminhoUnidadeFalha(ctx) ||
+    campos.get("DropInPaths") !== "" ||
+    campos.get("DynamicUser") !== "no" ||
+    !["yes", "no"].includes(recarga)
+  ) {
+    throw erroMigracaoFalha(
+      "A unidade carregada do notificador não corresponde ao modelo gerenciado.",
+    );
+  }
+  const [executavel, argv] = lerComandoFalha(ctx, nome);
+  const binario = sobRaiz(ctx.raiz, CAMINHO_NOTIFICADOR);
+  const script = path.join(ctx.caminhos.appDir, "scripts/servidor/notificar-falha.sh");
+  const novo =
+    executavel === binario && argv.length === 2 && argv[0] === binario && argv[1] === instancia;
+  const legado =
+    executavel === "/bin/bash" &&
+    argv.length === 3 &&
+    argv[0] === "/bin/bash" &&
+    argv[1] === script &&
+    argv[2] === instancia;
+  if (!novo && !legado) {
+    throw erroMigracaoFalha("O ExecStart efetivo do notificador não é reconhecido.");
+  }
+  return {
+    nome,
+    usuario: campos.get("User"),
+    grupo: campos.get("Group"),
+    recarga: recarga === "yes",
+    novo,
+  };
+}
+
+function lerIdentidadeFalha(ctx, base, nome, tamanho) {
+  if (!/^[A-Za-z_][A-Za-z0-9_.-]*\$?$/.test(nome) || nome === "root") {
+    throw erroMigracaoFalha(
+      "O notificador precisa de usuário e grupo explícitos, estáticos e sem root.",
+    );
+  }
+  const resultado = executarEtapa(ctx, "getent", [base, nome], { timeout: 15000 });
+  const linha = resultado.stdout.trimEnd();
+  const campos = linha.split(":");
+  const numero = campos[2];
+  if (
+    resultado.status !== 0 ||
+    /[\r\n]/.test(linha) ||
+    campos.length !== tamanho ||
+    campos[0] !== nome ||
+    !/^[1-9][0-9]{0,9}$/.test(numero) ||
+    Number(numero) >= 4294967295
+  ) {
+    throw erroMigracaoFalha(
+      "Não foi possível comprovar uma identidade não privilegiada para o notificador.",
+    );
+  }
+  return numero;
+}
+
+function observarUnidadeFalha(ctx) {
+  const instancias = SERVICOS.map(({ id }) => lerInstanciaFalha(ctx, `${PREFIXO}-${id}`));
+  const { usuario, grupo } = instancias[0];
+  if (instancias.some((instancia) => instancia.usuario !== usuario || instancia.grupo !== grupo)) {
+    throw erroMigracaoFalha("As instâncias de falha têm usuários ou grupos divergentes.");
+  }
+  return {
+    usuario,
+    grupo,
+    uid: lerIdentidadeFalha(ctx, "passwd", usuario, 7),
+    gid: lerIdentidadeFalha(ctx, "group", grupo, 4),
+    instancias,
+  };
+}
+
+function conferirFontesEmDisco(ctx, instancias) {
+  const { stdout } = systemctl(ctx, ["show", "--property=UnitPath", "--value"], {
+    rotulo: "consultar os caminhos de unidade do systemd",
+  });
+  const caminhos = stdout.trimEnd().split(" ");
+  const diretorio = sobRaiz(ctx.raiz, DIRETORIO_UNIDADES);
+  if (!caminhos.includes(diretorio) || caminhos.some((caminho) => !/^\/[^\s]*$/.test(caminho))) {
+    throw erroMigracaoFalha("Os caminhos de unidade do systemd não são demonstráveis.");
+  }
+  const nomes = [UNIDADE_FALHA, ...instancias.map(({ nome }) => nome)];
+  const sobreposicoes = new Set(["service.d"]);
+  for (const nome of nomes) {
+    sobreposicoes.add(`${nome}.d`);
+    for (const parte of nome.matchAll(/-/g)) {
+      sobreposicoes.add(`${nome.slice(0, parte.index + 1)}.service.d`);
+    }
+  }
+  for (const caminho of caminhos) {
+    if (
+      caminho !== diretorio &&
+      caminhos.indexOf(caminho) < caminhos.indexOf(diretorio) &&
+      fs.lstatSync(path.join(caminho, UNIDADE_FALHA), { throwIfNoEntry: false })
+    ) {
+      throw erroMigracaoFalha("Existe outra fonte em disco para a unidade de falha.");
+    }
+    if (
+      nomes
+        .slice(1)
+        .some((nome) => fs.lstatSync(path.join(caminho, nome), { throwIfNoEntry: false })) ||
+      [...sobreposicoes].some((nome) => {
+        const pasta = path.join(caminho, nome);
+        const info = fs.lstatSync(pasta, { throwIfNoEntry: false });
+        return (
+          info &&
+          (!info.isDirectory() ||
+            fs.readdirSync(pasta).some((arquivo) => arquivo.endsWith(".conf")))
+        );
+      })
+    ) {
+      throw erroMigracaoFalha("Existe uma sobreposição em disco para a unidade de falha.");
+    }
+  }
+}
+
+// Migra só a unidade já instalada, a partir do próprio instalador, não do checkout alvo.
+export function migrarUnidadeFalha(contexto) {
+  // As duas consultas e a recarga usam o gerenciador local, sem endereço herdado.
+  const ctx = { ...contexto, ambienteBase: { PATH: contexto.ambienteBase.PATH, LC_ALL: "C" } };
+  const unidade = caminhoUnidadeFalha(ctx);
+  const anterior = lerArquivoRegular(unidade, null);
+  if (anterior === null) {
+    throw erroMigracaoFalha("A unidade de falha deixou de existir antes da migração.");
+  }
+  const modelo = path.join(RAIZ_MODELOS, "infra", "servidor", "systemd");
+  const identidade = observarUnidadeFalha(ctx);
+  const texto = renderizarUnidadeFalha(ctx, modelo, identidade);
+  const textoLegado = renderizar(FRAGMENTO_FALHA_LEGADO, {
+    ...valoresComuns(ctx),
+    "@USUARIO@": identidade.usuario,
+    "@GRUPO@": identidade.grupo,
+  });
+  const fragmentoNovo = anterior.equals(Buffer.from(texto));
+  if (!fragmentoNovo && !anterior.equals(Buffer.from(textoLegado))) {
+    throw erroMigracaoFalha(
+      "O fragmento do notificador diverge dos modelos gerenciados e foi preservado.",
+    );
+  }
+  const recargaPendente = identidade.instancias.some(({ recarga }) => recarga);
+  if (!fragmentoNovo && (recargaPendente || identidade.instancias.some(({ novo }) => novo))) {
+    throw erroMigracaoFalha(
+      "A unidade de falha tem alterações em disco que o systemd não carregou.",
+    );
+  }
+  conferirFontesEmDisco(ctx, identidade.instancias);
+  const binario = compilarNotificador(ctx, RAIZ_MODELOS);
+  if (!lerArquivoRegular(unidade, null)?.equals(anterior)) {
+    throw erroMigracaoFalha(
+      "O fragmento do notificador mudou durante a compilação e foi preservado.",
+    );
+  }
+  const provisionado = provisionarNotificador(ctx, binario);
+  const gravado = gravarUnidade(ctx, unidade, texto);
+  const acoes = [];
+  if (provisionado) acoes.push(acao("Instala o notificador Go do systemd", null, true));
+  if (gravado || recargaPendente || identidade.instancias.some(({ novo }) => !novo)) {
+    // Uma recarga anterior pode ter falhado mesmo com os arquivos novos em disco.
+    systemctl(ctx, ["daemon-reload"], { rotulo: "recarregar o systemd para atualizar" });
+    acoes.push(
+      acao("Recarrega a unidade de notificação do systemd", "systemctl daemon-reload", true),
+    );
+  }
+  const efetiva = observarUnidadeFalha(ctx);
+  if (
+    efetiva.usuario !== identidade.usuario ||
+    efetiva.grupo !== identidade.grupo ||
+    efetiva.uid !== identidade.uid ||
+    efetiva.gid !== identidade.gid ||
+    efetiva.instancias.some(({ novo, recarga }) => !novo || recarga)
+  ) {
+    throw erroMigracaoFalha(
+      "O systemd não confirmou a conta e o ExecStart esperados do notificador Go.",
+    );
+  }
+  acoes.push(acao("Confere a conta e o ExecStart efetivos do notificador Go", null, false));
+  return acoes;
+}
+
 function instalarSystemd(ctx, fuso, avisos, notificador) {
   const modelos = diretorioModelos(ctx);
   const diretorio = sobRaiz(ctx.raiz, DIRETORIO_UNIDADES);
   validarCalendarios(ctx, avisos);
-  const falhaTexto = renderizar(lerModelo(modelos, `${PREFIXO}-falha@.service`), {
-    ...valoresComuns(ctx),
-    "@NOTIFICADOR@": sobRaiz(ctx.raiz, CAMINHO_NOTIFICADOR),
-  });
+  const falhaTexto = renderizarUnidadeFalha(ctx, modelos);
   const alterouNotificador = provisionarNotificador(ctx, notificador);
   garantirDiretorio(diretorio, 0o755);
 
@@ -372,10 +695,10 @@ function instalarSystemd(ctx, fuso, avisos, notificador) {
     timers.push({ nome: nomeTimer, alterado: alterouTimer });
   }
 
-  if (gravarUnidade(ctx, path.join(diretorio, `${PREFIXO}-falha@.service`), falhaTexto)) {
+  if (gravarUnidade(ctx, caminhoUnidadeFalha(ctx), falhaTexto)) {
     alterouArquivos = true;
   }
-  arquivos.push(`${PREFIXO}-falha@.service`);
+  arquivos.push(UNIDADE_FALHA);
 
   // Os arquivos de uma tentativa anterior podem estar no disco sem terem sido carregados.
   const recarregar = alterouArquivos || ctx.agendamentoPreparado.recargaIncerta;
