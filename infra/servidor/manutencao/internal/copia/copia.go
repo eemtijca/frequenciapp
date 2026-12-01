@@ -39,6 +39,7 @@ type Conjunto struct {
 }
 
 const limiteCifraLegado = 8 << 30
+const limiteLista = 64 << 20
 const prazo = 5 * time.Minute
 
 func (m Motor) limiteDump() int64 {
@@ -61,6 +62,8 @@ var (
 	padraoHash   = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	padraoChave  = regexp.MustCompile(`^(?:[A-F0-9]{40}|[A-F0-9]{64})$`)
 	padraoSchema = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
+	// O catálogo pg_namespace tem OID 2615. O dono é o último campo e pode ter espaços.
+	entradaPublic = regexp.MustCompile(`(?m)^[1-9][0-9]*; 2615 [1-9][0-9]* SCHEMA - public `)
 )
 
 type escritaLimitada struct {
@@ -381,12 +384,28 @@ func (m Motor) restaurarDump(ctx context.Context, destino Banco, schema, chave s
 	}
 	lista := comando(ctx, filepath.Join(m.DiretorioPostgres, "pg_restore"), "--list")
 	lista.Stdin = claro
+	var toc bytes.Buffer
+	if schema == "public" {
+		lista.Stdout = &escritaLimitada{w: &toc, restante: limiteLista}
+	}
 	if lista.Run() != nil {
 		return errors.New("O dump decifrado não passou na listagem PostgreSQL.")
 	}
 	antes, socket, err := m.observar(ctx, destino, schema, true)
 	if err != nil || !antes.Vazio {
 		return errors.New("Banco descartável distinto e vazio não comprovado.")
+	}
+	var selecao []byte
+	if schema == "public" && antes.Schema {
+		entradas := entradaPublic.FindAllIndex(toc.Bytes(), 2)
+		if len(entradas) > 1 {
+			return errors.New("Listagem do schema public ambígua; restauração não iniciada.")
+		}
+		if len(entradas) == 1 {
+			// Comenta só a entrada do contêiner, não as dos objetos do schema.
+			selecao = toc.Bytes()
+			selecao[entradas[0][0]] = ';'
+		}
 	}
 	if autorizar != nil {
 		if err := autorizar(ctx); err != nil {
@@ -403,7 +422,7 @@ func (m Motor) restaurarDump(ctx context.Context, destino Banco, schema, chave s
 	aplicar := m.postgres(ctx, destino, "pg_restore", "--no-password", "--dbname="+destino.Nome, "--clean", "--if-exists",
 		"--single-transaction", "--exit-on-error", "--no-owner", "--no-acl")
 	aplicar.Stdin = claro
-	if aplicar.Run() != nil {
+	if executarRestore(aplicar, selecao) != nil {
 		return errors.New("A restauração iniciou sem confirmação de sucesso; verificar o destino antes de repetir.")
 	}
 	depois, final, err := m.observar(ctx, destino, schema, false)
@@ -416,6 +435,29 @@ func (m Motor) restaurarDump(ctx context.Context, destino Banco, schema, chave s
 func seekInicio(f *os.File) error {
 	_, err := f.Seek(0, io.SeekStart)
 	return err
+}
+
+func executarRestore(cmd *exec.Cmd, selecao []byte) error {
+	if len(selecao) == 0 {
+		return cmd.Run()
+	}
+	leitura, escrita, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer leitura.Close()
+	cmd.Args = append(cmd.Args, "--use-list=/proc/self/fd/3")
+	cmd.ExtraFiles = []*os.File{leitura}
+	pronto := make(chan error, 1)
+	go func() {
+		_, err := escrita.Write(selecao)
+		pronto <- errors.Join(err, escrita.Close())
+	}()
+	err = cmd.Run()
+	// O filho lê até EOF antes de aplicar. Fechar no pai após Run também
+	// libera a escrita se a partida falhar ou o prazo cancelar o comando.
+	_ = escrita.Close()
+	return errors.Join(err, <-pronto)
 }
 
 func (m Motor) decifrar(ctx context.Context, chave string, entrada io.Reader, saida io.Writer) error {
