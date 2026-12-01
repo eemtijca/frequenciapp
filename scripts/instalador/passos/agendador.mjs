@@ -382,6 +382,123 @@ ReadWritePaths=@ESTADO_DIR@ @LOG_DIR@
 `;
 const DESTINO_SYSTEMD = "org.freedesktop.systemd1";
 const OBJETO_SYSTEMD = "/org/freedesktop/systemd1";
+// Caminhos padrão de unidades de sistema (systemd.unit(5)), incluindo /lib sem usrmerge.
+const CAMINHOS_UNIDADES_SISTEMA = [
+  "/etc/systemd/system.control",
+  "/run/systemd/system.control",
+  "/run/systemd/transient",
+  "/run/systemd/generator.early",
+  DIRETORIO_UNIDADES,
+  "/etc/systemd/system.attached",
+  "/run/systemd/system",
+  "/run/systemd/system.attached",
+  "/run/systemd/generator",
+  "/usr/local/lib/systemd/system",
+  "/usr/lib/systemd/system",
+  "/lib/systemd/system",
+  "/run/systemd/generator.late",
+];
+
+function openrcSemSystemd(raiz) {
+  try {
+    for (const caminho of ["/run/systemd/system", "/run/systemd/private"]) {
+      if (fs.lstatSync(sobRaiz(raiz, caminho), { throwIfNoEntry: false })) return false;
+    }
+    const nome = fs.readFileSync(sobRaiz(raiz, "/proc/1/comm"), "utf8").trim();
+    return (
+      nome === "openrc-init" ||
+      (nome === "init" &&
+        path.basename(fs.readlinkSync(sobRaiz(raiz, "/proc/1/exe"))) === "busybox")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function listarEntradasSemSeguirLinks(raiz, diretorio) {
+  let caminho = sobRaiz(raiz, "/");
+  try {
+    for (const componente of diretorio.slice(1).split("/")) {
+      caminho = path.join(caminho, componente);
+      const info = fs.lstatSync(caminho, { throwIfNoEntry: false });
+      if (!info) return [];
+      if (!info.isDirectory()) return null;
+    }
+    return fs.readdirSync(caminho);
+  } catch {
+    return null;
+  }
+}
+
+function conferirAusenciaFalhaEmDisco(raiz) {
+  for (const diretorio of CAMINHOS_UNIDADES_SISTEMA) {
+    const entradas = listarEntradasSemSeguirLinks(raiz, diretorio);
+    if (entradas === null) {
+      throw erroMigracaoFalha("Não foi possível comprovar a ausência do notificador em disco.");
+    }
+    if (
+      entradas.some((nome) => nome.startsWith(`${PREFIXO}-falha@`) && nome.endsWith(".service"))
+    ) {
+      throw erroMigracaoFalha("Foi encontrado um notificador sem fragmento no caminho gerenciado.");
+    }
+  }
+}
+
+function consultarUnidadesFalha(ctx, metodo, tipo) {
+  const resultado = executarEtapa(
+    ctx,
+    "busctl",
+    [
+      "--system",
+      "--auto-start=no",
+      "--json=short",
+      "call",
+      DESTINO_SYSTEMD,
+      OBJETO_SYSTEMD,
+      `${DESTINO_SYSTEMD}.Manager`,
+      metodo,
+      "asas",
+      "0",
+      "1",
+      `${PREFIXO}-falha@*.service`,
+    ],
+    { timeout: 15000, ambienteExclusivo: true, env: { PATH: ctx.ambienteBase.PATH, LC_ALL: "C" } },
+  );
+  if (
+    resultado.status !== 0 &&
+    (!resultado.erro || resultado.erro === "ENOENT") &&
+    metodo === "ListUnitsByPatterns" &&
+    openrcSemSystemd(ctx.raiz)
+  ) {
+    return null;
+  }
+  if (resultado.status === 0 && !resultado.erro) {
+    try {
+      const { type, data } = JSON.parse(resultado.stdout);
+      if (type === tipo && Array.isArray(data) && data.length === 1 && Array.isArray(data[0])) {
+        return data[0];
+      }
+    } catch {
+      // Uma resposta inválida não demonstra ausência.
+    }
+  }
+  throw erroMigracaoFalha("Não foi possível comprovar a ausência da unidade do notificador.");
+}
+
+// A troca de canal não pode inferir ausência pela distribuição ou pelo fragmento padrão.
+export function descobrirUnidadeFalhaNaTroca(ctx) {
+  if (fs.lstatSync(caminhoUnidadeFalha(ctx), { throwIfNoEntry: false })) return true;
+  const carregadas = consultarUnidadesFalha(ctx, "ListUnitsByPatterns", "a(ssssssouso)");
+  if (carregadas === null) {
+    conferirAusenciaFalhaEmDisco(ctx.raiz);
+    return false;
+  }
+  // A unidade pode residir no gerenciador sem arquivo ou estar em outro caminho sem ser residente.
+  if (carregadas.length || consultarUnidadesFalha(ctx, "ListUnitFilesByPatterns", "a(ss)").length) {
+    throw erroMigracaoFalha("Foi encontrado um notificador sem fragmento no caminho gerenciado.");
+  }
+  return false;
+}
 
 function erroMigracaoFalha(mensagem) {
   return falha("E_VALIDACAO", mensagem, {
