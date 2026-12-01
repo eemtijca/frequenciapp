@@ -120,24 +120,53 @@ type estadoCgroupQA struct {
 }
 
 func (e estadoCgroupQA) vazio(descendentes uint64) bool {
-	ev, e1 := contadoresCgroupQA(e.eventos)
-	ps, e2 := membrosCgroupQA(e.procs)
-	p, pOK := ev["populated"]
-	return e1 == nil && e2 == nil && pOK && p == 0 && len(ps) == 0 && semDescendentesExtrasCgroupQA(e.stat, descendentes)
+	return e.faltaVazio(descendentes) == ""
+}
+
+func (e estadoCgroupQA) faltaVazio(descendentes uint64) string {
+	ev, err := contadoresCgroupQA(e.eventos)
+	if p, ok := ev["populated"]; err != nil || !ok || p != 0 {
+		return "populacao"
+	}
+	if ps, err := membrosCgroupQA(e.procs); err != nil || len(ps) != 0 {
+		return "processos_diretos"
+	}
+	return faltaDescendentesCgroupQA(e.stat, descendentes)
 }
 
 func semDescendentesExtrasCgroupQA(stat string, descendentes uint64) bool {
+	return faltaDescendentesCgroupQA(stat, descendentes) == ""
+}
+
+func faltaDescendentesCgroupQA(stat string, descendentes uint64) string {
 	st, err := contadoresCgroupQA(stat)
-	n, nOK := st["nr_descendants"]
-	m, mOK := st["nr_dying_descendants"]
-	return err == nil && nOK && n == descendentes && mOK && m == 0
+	if n, ok := st["nr_descendants"]; err != nil || !ok || n != descendentes {
+		return "descendentes"
+	}
+	if m, ok := st["nr_dying_descendants"]; !ok || m != 0 {
+		return "descendentes_em_remocao"
+	}
+	return ""
 }
 
 func (c *cgroupQA) vazio(descendentes uint64) bool {
+	return c.faltaVazio(descendentes) == ""
+}
+
+func (c *cgroupQA) faltaVazio(descendentes uint64) string {
 	a, e1 := lerCgroupQA(c.raiz, "cgroup.events")
 	b, e2 := lerCgroupQA(c.raiz, "cgroup.stat")
 	d, e3 := lerCgroupQA(c.raiz, "cgroup.procs")
-	return e1 == nil && e2 == nil && e3 == nil && (estadoCgroupQA{a, b, d}).vazio(descendentes)
+	switch {
+	case e1 != nil:
+		return "leitura_eventos"
+	case e2 != nil:
+		return "leitura_estatisticas"
+	case e3 != nil:
+		return "leitura_processos"
+	default:
+		return (estadoCgroupQA{a, b, d}).faltaVazio(descendentes)
+	}
 }
 
 func lerProcCgroupQA(pid int) (string, error) {
@@ -181,19 +210,19 @@ func visaoCgroupPrimeiroPaiQA() (*cgroupQA, error) {
 	b, err := os.ReadFile("/proc/self/mountinfo")
 	p, perr := lerProcCgroupQA(os.Getpid())
 	if perr != nil || p != "/"+controleCgroupQA {
-		return nil, recusaCgroupQA("filiação do provisionador em /controle")
+		return nil, recusaCgroupQA("filiacao_controle")
 	}
 	if err != nil || !montagemUnicaCgroupQA(string(b)) {
-		return nil, recusaCgroupQA("montagem privada e única de cgroup v2")
+		return nil, recusaCgroupQA("montagem_privada_unica")
 	}
 	c, err := abrirCgroupQA(montagemCgroupQA)
 	if err != nil {
-		return nil, recusaCgroupQA("abertura da raiz de cgroup v2")
+		return nil, recusaCgroupQA("abertura_raiz")
 	}
 	tipo, err := lerCgroupQA(c.raiz, "cgroup.type")
 	if err != nil || tipo != "domain\n" {
 		c.fechar()
-		return nil, recusaCgroupQA("tipo domain da raiz de cgroup v2")
+		return nil, recusaCgroupQA("tipo_raiz")
 	}
 	return c, nil
 }

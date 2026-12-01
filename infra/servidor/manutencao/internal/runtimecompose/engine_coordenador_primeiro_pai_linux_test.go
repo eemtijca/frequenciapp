@@ -92,8 +92,10 @@ func executarCoordenadorPrimeiroPaiQA(t *testing.T, i runtimecompose.EntradaRoda
 		case ciclomanutencao.VerificarAtualizacao:
 			if pin == "" || v.ReciboQualificacaoSHA256 != pin || v.BaseCopia != preparo.BaseCopia || v.ReciboSHA256 != preparo.ReciboSHA256 ||
 				v.CatalogoSHA256 != preparo.CatalogoSHA256 || v.BackupConfirmado != preparo.BackupConfirmado || v.Recuperada != preparo.Recuperada {
+				runtimecompose.RegistrarMarcoAtorRodadaQA("vinculo-atualizacao-recusado")
 				return rotina.ErrAutoridade
 			}
+			runtimecompose.RegistrarMarcoAtorRodadaQA("vinculo-atualizacao-conferido")
 		default:
 			return rotina.ErrAutoridade
 		}
@@ -115,6 +117,27 @@ func executarCoordenadorPrimeiroPaiQA(t *testing.T, i runtimecompose.EntradaRoda
 		}
 		return prova, sha, err
 	})
+	if err != nil {
+		runtimecompose.RegistrarMarcoAtorRodadaQA("coordenador-retornou-erro")
+	}
+	switch {
+	case feito.Atualizacao.Estado == implantacao.Confirmado:
+		runtimecompose.RegistrarMarcoAtorRodadaQA("atualizacao-confirmada")
+	case feito.Atualizacao.Motivo == "entrada_indisponivel":
+		runtimecompose.RegistrarMarcoAtorRodadaQA("atualizacao-entrada-indisponivel")
+	case feito.Atualizacao.Motivo == "qualificacao_nao_confirmada":
+		runtimecompose.RegistrarMarcoAtorRodadaQA("atualizacao-qualificacao-nao-confirmada")
+	case feito.Atualizacao.Motivo == "prova_da_transicao_nao_confirmada":
+		runtimecompose.RegistrarMarcoAtorRodadaQA("atualizacao-prova-da-transicao-nao-confirmada")
+	case feito.Atualizacao.Motivo == "destino_da_migracao_divergente":
+		runtimecompose.RegistrarMarcoAtorRodadaQA("atualizacao-destino-da-migracao-divergente")
+	case feito.Atualizacao.Motivo == "legado_nao_confirmado":
+		runtimecompose.RegistrarMarcoAtorRodadaQA("atualizacao-legado-nao-confirmado")
+	case feito.Atualizacao.Motivo == "intencao_pendente":
+		runtimecompose.RegistrarMarcoAtorRodadaQA("atualizacao-intencao-pendente")
+	default:
+		runtimecompose.RegistrarMarcoAtorRodadaQA("atualizacao-nao-confirmada")
+	}
 	if err != nil || pin == "" || feito.ReciboSHA256 != pin || feito.Preparo.Material == nil || feito.Preparo.Recuperacao != preparo.Recuperada ||
 		feito.Atualizacao.Estado != implantacao.Confirmado {
 		t.Fatalf("coordenador não confirmou a rodada: %s/%s", feito.Atualizacao.Estado, feito.Atualizacao.Motivo)

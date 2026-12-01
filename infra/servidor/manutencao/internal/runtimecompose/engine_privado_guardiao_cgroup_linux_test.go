@@ -128,13 +128,31 @@ func (g *rodadaCgroupQA) delegar() error {
 }
 
 func (g *rodadaCgroupQA) semCargas() bool {
-	if !g.conferirPins() || !g.grupos[cargasCgroupQA].vazio(uint64(len(dirsRodadaCgroupQA)-3)) {
-		return false
+	return g.faltaCargas() == ""
+}
+
+func (g *rodadaCgroupQA) faltaCargas() string {
+	if !g.conferirPins() {
+		return "pins"
+	}
+	if falta := g.grupos[cargasCgroupQA].faltaVazio(uint64(len(dirsRodadaCgroupQA) - 3)); falta != "" {
+		return "cargas_" + falta
 	}
 	r := g.grupos["."].raiz
 	p, e1 := lerCgroupQA(r, "cgroup.procs")
 	s, e2 := lerCgroupQA(r, "cgroup.stat")
-	return e1 == nil && e2 == nil && p == "" && semDescendentesExtrasCgroupQA(s, uint64(len(dirsRodadaCgroupQA)-1))
+	switch {
+	case e1 != nil:
+		return "raiz_leitura_processos"
+	case e2 != nil:
+		return "raiz_leitura_estatisticas"
+	case p != "":
+		return "raiz_processos_diretos"
+	}
+	if falta := faltaDescendentesCgroupQA(s, uint64(len(dirsRodadaCgroupQA)-1)); falta != "" {
+		return "raiz_" + falta
+	}
+	return ""
 }
 
 func processoControleCgroupQA(g *rodadaCgroupQA, pid int) bool {
@@ -172,13 +190,22 @@ func (g *rodadaCgroupQA) controleExato(pids ...int) bool {
 	return err == nil && semDescendentesExtrasCgroupQA(b, 0)
 }
 
-func (g *rodadaCgroupQA) drenada(semMontagens func() bool) bool {
-	return g.semCargas() && g.grupos["."].vazio(uint64(len(dirsRodadaCgroupQA)-1)) && semMontagens()
+func (g *rodadaCgroupQA) faltaDrenagem(semMontagens func() bool) string {
+	if falta := g.faltaCargas(); falta != "" {
+		return falta
+	}
+	if falta := g.grupos["."].faltaVazio(uint64(len(dirsRodadaCgroupQA) - 1)); falta != "" {
+		return "raiz_" + falta
+	}
+	if !semMontagens() {
+		return "montagens_externas"
+	}
+	return ""
 }
 
 func (g *rodadaCgroupQA) recolherVazia(semMontagens func() bool) error {
-	if !g.drenada(semMontagens) {
-		return errCgroupQA
+	if falta := g.faltaDrenagem(semMontagens); falta != "" {
+		return recusaCgroupQA(falta)
 	}
 	for i := len(dirsRodadaCgroupQA) - 1; i >= 0; i-- {
 		d := dirsRodadaCgroupQA[i]
@@ -219,13 +246,14 @@ func TestPreflightCgroupPrimeiroPai(t *testing.T) {
 	if os.Getenv("FA_QA_ENGINE") == "" {
 		t.Skip("exige o lançador do runner hospedado")
 	}
+	t.Log("cgroup etapa=admissao modo=preflight estado=iniciada")
 	canal, err := admitirRodadaPrimeiroPaiQA()
 	if err != nil {
 		// admitirRodadaPrimeiroPaiQA só devolve etapas sanitizadas.
-		t.Fatalf("admissão no preflight: %v", err)
+		t.Fatalf("cgroup etapa=admissao modo=preflight estado=recusada %v", err)
 	}
 	defer canal.Close()
-	t.Log("admissão cgroup v2 confirmada sem Engine")
+	t.Log("cgroup etapa=autorizacao quadro=A estado=validado modo=preflight")
 }
 
 func TestGuardiaoCgroupPrimeiroPai(t *testing.T) {
@@ -243,6 +271,7 @@ func TestGuardiaoCgroupPrimeiroPai(t *testing.T) {
 	if !semRetencao && args[5] != testeRodadaCgroupQA {
 		t.Fatal(errCgroupQA)
 	}
+	t.Logf("cgroup etapa=admissao estado=iniciada modo=%s", args[5])
 	_, err := vmHospedadaCgroupQA()
 	exigirEtapaPrimeiroPaiQA(t, "admissão da VM hospedada", err)
 
@@ -260,8 +289,9 @@ func TestGuardiaoCgroupPrimeiroPai(t *testing.T) {
 	semMontagensDaRodada := func() bool { return semMontagensAntes(&testemunhoEngineCgroupQA) }
 	recusarAntesDeA := func(motivo error, esperarFilho func() bool) {
 		t.Helper()
+		t.Logf("cgroup etapa=admissao estado=recusada tentou_a=false %v", motivo)
 		err := encerrarRecusaCgroupQA(5*time.Second, esperarFilho,
-			func() bool { return g.drenada(semMontagensAntesDeA) },
+			func() string { return g.faltaDrenagem(semMontagensAntesDeA) },
 			func() error { return g.recolherVazia(semMontagensAntesDeA) })
 		if err != nil {
 			t.Fatalf("%v; %v", motivo, err)
@@ -270,12 +300,12 @@ func TestGuardiaoCgroupPrimeiroPai(t *testing.T) {
 	}
 	retencao, filho, err := parRetencaoPrimeiroPaiQA()
 	if err != nil {
-		recusarAntesDeA(recusaCgroupQA("canal para guardião externo"), nil)
+		recusarAntesDeA(recusaCgroupQA("canal_guardiao"), nil)
 	}
 	defer retencao.Close()
 	defer filho.Close()
 	if credenciaisRetencaoQA(retencao, true) != nil {
-		recusarAntesDeA(recusaCgroupQA("credenciais do canal externo"), nil)
+		recusarAntesDeA(recusaCgroupQA("credenciais_canal"), nil)
 	}
 	f := func(d string) string {
 		st := g.grupos[d].info.Sys().(*syscall.Stat_t)
@@ -287,7 +317,7 @@ func TestGuardiaoCgroupPrimeiroPai(t *testing.T) {
 	comando = append(comando, args[2:5]...)
 	pidNS, err := os.Readlink("/proc/self/ns/pid")
 	if err != nil {
-		recusarAntesDeA(recusaCgroupQA("namespace externo de PID"), nil)
+		recusarAntesDeA(recusaCgroupQA("namespace_pid_externo"), nil)
 	}
 	comando = append(comando, pidNS, args[5])
 	cmd := exec.Command("/usr/bin/unshare", comando...)
@@ -295,13 +325,17 @@ func TestGuardiaoCgroupPrimeiroPai(t *testing.T) {
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
 	cmd.Dir, cmd.Stdout, cmd.Stderr, cmd.ExtraFiles = "/", os.Stdout, os.Stderr, []*os.File{filho}
 	if cmd.Start() != nil {
-		recusarAntesDeA(recusaCgroupQA("entrada atômica do lançador"), nil)
+		recusarAntesDeA(recusaCgroupQA("entrada_atomica_lancador"), nil)
 	}
 	_ = filho.Close()
 	var admissao, retErr error
 	quiescente := make(chan struct{})
 	retFim := make(chan error, 1)
+	t.Log("cgroup etapa=admissao quadro=A estado=aguardando_pedido")
 	pid, err := receberAdmissaoCgroupQA(retencao, g.grupos["."].info)
+	if err == nil {
+		t.Log("cgroup etapa=admissao quadro=A estado=pedido_autenticado")
+	}
 	shell := ppidCgroupQA(pid)
 	nsExterno, e1 := os.Stat("/proc/self/ns/cgroup")
 	nsRodada := fmt.Sprintf("/proc/%d/ns/cgroup", pid)
@@ -317,58 +351,66 @@ func TestGuardiaoCgroupPrimeiroPai(t *testing.T) {
 	case err != nil:
 		admissao = err
 	case ctx.Err() != nil:
-		admissao = recusaCgroupQA("cancelamento anterior à admissão")
+		admissao = recusaCgroupQA("cancelamento_pre_admissao")
 	case !mesmoProvisionador():
-		admissao = recusaCgroupQA("ancestralidade, namespace e filiação do provisionador")
+		admissao = recusaCgroupQA("identidade_ancestralidade_filiacao")
 	case !controleExato():
-		admissao = recusaCgroupQA("composição exata do cgroup de controle")
+		admissao = recusaCgroupQA("controle_exato")
 	case !testemunhoEngineCgroupQA.observar(pid, true):
-		admissao = recusaCgroupQA("montagens da rodada antes da admissão")
+		admissao = recusaCgroupQA("montagens_rodada")
 	case !semMontagensDaRodada():
-		admissao = recusaCgroupQA("montagens externas antes da admissão")
+		admissao = recusaCgroupQA("montagens_externas")
 	case !g.semCargas():
-		admissao = recusaCgroupQA("hierarquia sem cargas antes da admissão")
+		admissao = recusaCgroupQA("cargas_sem_prova_de_vazio")
 	case g.delegar() != nil:
-		admissao = recusaCgroupQA("delegação dos controladores cpu, memory e pids")
+		admissao = recusaCgroupQA("delegacao_controladores")
 	case ctx.Err() != nil:
-		admissao = recusaCgroupQA("cancelamento após a delegação")
+		admissao = recusaCgroupQA("cancelamento_pos_delegacao")
 	}
 	// Só este processo envia A. Antes mesmo de tentar o envio, não houve
 	// autorização para o Engine ou transferência da posse da trava.
 	tentouAutorizar := admissao == nil
 	if tentouAutorizar {
-		if n, err := retencao.Write([]byte{'A'}); err != nil || n != 1 {
-			admissao = recusaCgroupQA("envio da confirmação A")
-		}
+		t.Log("cgroup etapa=admissao estado=provada")
+		admissao = enviarAutorizacaoCgroupQA(retencao, t.Logf)
 	}
 	if admissao != nil {
-		t.Logf("Admissão recusada: %v", admissao)
 		_ = retencao.Close()
 	} else {
 		_ = retencao.SetDeadline(time.Time{})
-		t.Log("cgroup v2 fixado: dispositivo:inode " + f("."))
 		if !semRetencao {
 			go func() {
 				terminal := func() bool {
-					return esperarCgroupQA(3*time.Second, func() bool { return ctx.Err() == nil && controleExato() && g.semCargas() })
+					falta := esperarProvaCgroupQA(3*time.Second, func() string {
+						switch {
+						case ctx.Err() != nil:
+							return "cancelamento"
+						case !controleExato():
+							return "controle_exato"
+						default:
+							return g.faltaCargas()
+						}
+					})
+					if falta != "" {
+						t.Logf("cgroup etapa=terminal estado=prova_inconclusiva primeira_condicao=%s", falta)
+					}
+					return falta == ""
 				}
-				retFim <- guardarRetencaoCgroupQA(ctx, retencao, syscall.Ucred{Pid: int32(pid), Uid: 0, Gid: 0}, mesmoProvisionador, terminal, quiescente)
+				retFim <- guardarRetencaoCgroupQA(ctx, retencao, syscall.Ucred{Pid: int32(pid), Uid: 0, Gid: 0}, mesmoProvisionador, terminal, quiescente, t.Logf)
 			}()
+		} else {
+			t.Log("cgroup etapa=terminal estado=nao_aplicavel")
 		}
 	}
 	if !tentouAutorizar {
 		recusarAntesDeA(admissao, func() bool { return confirmarSaidaPreAdmissaoQA(cmd) })
 	}
+	t.Log("cgroup etapa=lancador estado=aguardando_saida")
 	efeito := cmd.Wait()
-	drenada := func() bool { return g.drenada(semMontagensDaRodada) }
+	t.Logf("cgroup etapa=lancador estado=%s", estadoSaidaCgroupQA(cmd.ProcessState))
 	// Depois de tentar A, Wait não prova drenagem. A descrição externa
 	// permanece até prova positiva ou descarte integral da VM.
-	if !esperarCgroupQA(5*time.Second, drenada) {
-		t.Log("drenagem cgroup inconclusiva; aguardando sem descartar nem liberar pela saída do lançador")
-		for !drenada() {
-			time.Sleep(time.Second)
-		}
-	}
+	aguardarDrenagemCgroupQA(5*time.Second, func() string { return g.faltaDrenagem(semMontagensDaRodada) }, t.Logf)
 	close(quiescente)
 	if admissao == nil && !semRetencao {
 		retErr = <-retFim
@@ -377,7 +419,7 @@ func TestGuardiaoCgroupPrimeiroPai(t *testing.T) {
 		t.Fatal("rodada recusada ou incerta; perímetro drenado sem descarte seletivo")
 	}
 	exigirEtapaPrimeiroPaiQA(t, "recolhimento da mesma hierarquia sem resíduos", g.recolherVazia(semMontagensDaRodada))
-	t.Log("cgroup v2 recolhido: dispositivo:inode " + f("."))
+	t.Log("cgroup etapa=recolhimento estado=provado")
 }
 
 // Uma saída não zero ainda comprova encerramento. Falha de espera não comprova.
@@ -387,15 +429,27 @@ func confirmarSaidaPreAdmissaoQA(cmd *exec.Cmd) bool {
 	default:
 		return false
 	}
-	if cmd.ProcessState == nil {
-		return false
+	return estadoSaidaCgroupQA(cmd.ProcessState) != "saida_nao_provada"
+}
+
+func estadoSaidaCgroupQA(estado *os.ProcessState) string {
+	if estado != nil {
+		if st, ok := estado.Sys().(syscall.WaitStatus); ok {
+			switch {
+			case st.Signaled():
+				return "saida_por_sinal"
+			case st.Exited() && st.ExitStatus() == 0:
+				return "saida_zero"
+			case st.Exited():
+				return "saida_nao_zero"
+			}
+		}
 	}
-	st, ok := cmd.ProcessState.Sys().(syscall.WaitStatus)
-	return ok && (st.Exited() || st.Signaled())
+	return "saida_nao_provada"
 }
 
 // Antes de A não há posse de flock, mas só se recolhe a árvore com prova de vazio.
-func encerrarRecusaCgroupQA(prazo time.Duration, esperarFilho func() bool, drenada func() bool, recolher func() error) error {
+func encerrarRecusaCgroupQA(prazo time.Duration, esperarFilho func() bool, conferir func() string, recolher func() error) error {
 	limite := time.Now().Add(prazo)
 	if esperarFilho != nil {
 		// Um Wait que retorna sem estado terminal não autoriza recolhimento.
@@ -406,17 +460,17 @@ func encerrarRecusaCgroupQA(prazo time.Duration, esperarFilho func() bool, drena
 		select {
 		case confirmado := <-saiu:
 			if !confirmado {
-				return recusaCgroupQA("saída do lançador não confirmada, sem recolhimento da subárvore")
+				return recusaCgroupQA("saida_nao_provada")
 			}
 		case <-prazoSaida.C:
-			return recusaCgroupQA("lançador não recolhido antes de A, sem recolhimento da subárvore")
+			return recusaCgroupQA("prazo_saida_esgotado")
 		}
 	}
-	if !esperarCgroupQA(time.Until(limite), drenada) {
-		return recusaCgroupQA("drenagem pré-admissão inconclusiva, sem recolhimento")
+	if falta := esperarProvaCgroupQA(time.Until(limite), conferir); falta != "" {
+		return recusaCgroupQA("drenagem_inconclusiva primeira_condicao=" + falta)
 	}
 	if recolher() != nil {
-		return recusaCgroupQA("recolhimento da subárvore pinada pré-admissão inconclusivo")
+		return recusaCgroupQA("recolhimento_nao_provado")
 	}
 	return nil
 }
@@ -430,4 +484,24 @@ func esperarCgroupQA(prazo time.Duration, conferir func() bool) bool {
 		time.Sleep(50 * time.Millisecond)
 	}
 	return true
+}
+
+// Retorna a primeira condição não provada na última observação do prazo.
+func esperarProvaCgroupQA(prazo time.Duration, conferir func() string) string {
+	var falta string
+	esperarCgroupQA(prazo, func() bool {
+		falta = conferir()
+		return falta == ""
+	})
+	return falta
+}
+
+func aguardarDrenagemCgroupQA(prazo time.Duration, conferir func() string, logf func(string, ...any)) {
+	if falta := esperarProvaCgroupQA(prazo, conferir); falta != "" {
+		logf("cgroup etapa=drenagem estado=prazo_esgotado primeira_condicao=%s acao=manter_perimetro", falta)
+		for conferir() != "" {
+			time.Sleep(time.Second)
+		}
+	}
+	logf("cgroup etapa=drenagem estado=provada")
 }

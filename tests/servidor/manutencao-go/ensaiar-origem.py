@@ -63,13 +63,13 @@ def massa():
     return {nome: cifra, nome + ".sha256": sidecar, BASE + ".confirmado.json": recibo}, sha(recibo)
 
 
-def rodar(exe, modo, args, ambiente, seletor=TESTE, fds=(), sucesso=True, motivo=""):
+def rodar(exe, modo, args, ambiente, seletor=TESTE, fds=(), sucesso=True, motivo="", entrada=""):
     env = dict(ambiente, FA_QA_ORIGEM_RODADA_OFFLINE=modo)
     cmd = BWRAP + ["--ro-bind", str(exe), "/ator"] + args
     for nome, valor in env.items():
         cmd += ["--setenv", nome, valor]
     cmd += ["--remount-ro", "/", "/ator", "-test.v", f"-test.run=^{seletor}$", "-test.timeout=10s"]
-    p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=20,
+    p = subprocess.run(cmd, input=entrada, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=20,
                        env={}, pass_fds=fds)
     print(p.stdout, end="")
     print(f"status {modo}/{seletor}={p.returncode}", flush=True)
@@ -132,6 +132,53 @@ def retrato(pasta):
     return itens
 
 
+def ensaiar_fixacao(exe, raiz, origem, arquivos, recibo_sha):
+    seletor = "TestCustodianteRodadaPrimeiroPai"
+    ambiente = {"FA_QA_CUSTODIA_PRIMEIRO_PAI": "1"}
+    intencao = sha(b"intencao sintetica da origem QA")
+    destino = "ns:123/frequenciapp/banco"
+    membros = [dict(Nome=nome, SHA256=sha(dados), Bytes=len(dados)) for nome, dados in arquivos.items()]
+    vinculo = dict(Alvo=sha(b"alvo sintetico"), IntencaoSHA256=intencao, ReciboSHA256=recibo_sha,
+                   Manifesto=dict(Base=BASE, Destino=destino, Membros=membros))
+    antes = retrato(origem)
+    for fase, base, leitura, motivo in (
+        ("fixar", BASE, True, ""),
+        ("fixar-base-invalida", "../" + BASE, True, "vínculo da origem da fixação"),
+        ("fixar-origem-gravavel", BASE, False, "origem somente leitura da fixação"),
+    ):
+        cofre = raiz / fase
+        cofre.mkdir(0o700)
+        # O protocolo aceita somente o JSON exato produzido pelo marshaler Go.
+        identidade = dict(Dev=0, Ino=0)
+        pedido = dict(Acao="fixar", Vinculo=dict(vinculo, Manifesto=dict(vinculo["Manifesto"], Base=base)),
+                      Origem=dict(Socket="", Porta=0, Usuario="", Nome="", Cluster="", Senha=""),
+                      Conjunto=dict(base="", reciboSha256=""), Alvo="", Destinatario="", Destino="", Catalogo="",
+                      Fonte=dict(Alvo="", RaizTrava="", RaizJournal="", AncoraSHA256="", Journal=identidade, Trava=identidade),
+                      Operacao="", Plano="", Intencao="")
+        args = ["--perms", "0700", "--tmpfs", "/origem", "--perms", "0700", "--dir", "/origem/" + BASE,
+                "--bind", str(cofre), "/cofre"]
+        with ExitStack() as abertos:
+            fds = []
+            for nome in arquivos:
+                fd = abertos.enter_context((origem / BASE / nome).open("rb")).fileno()
+                args += ["--perms", "0600", "--file", str(fd), "/origem/" + BASE + "/" + nome]
+                fds.append(fd)
+            if leitura:
+                args += ["--remount-ro", "/origem"]
+            rodar(exe, fase, args, ambiente, fds=fds, seletor=seletor, sucesso=not motivo, motivo=motivo,
+                  entrada=json.dumps(pedido, separators=(",", ":")))
+        exigir(retrato(origem) == antes, "fixação alterou a origem")
+        if motivo:
+            exigir(not list(cofre.iterdir()), "fixação recusada escreveu no cofre")
+            continue
+        pasta = cofre / intencao
+        exigir(set(p.name for p in pasta.iterdir()) == {*arquivos, "fixacao.json"}, "pin ou membros da fixação ausentes")
+        registro = json.loads((pasta / "fixacao.json").read_bytes())
+        exigir(registro == dict(Versao=1, Vinculo=vinculo), "registro de fixação não corresponde ao vínculo")
+        for nome, dados in arquivos.items():
+            exigir((pasta / nome).read_bytes() == dados, "membro fixado não é uma cópia íntegra")
+
+
 def ensaiar(exe, raiz):
     for nome in ("estado", "estado/trava", "estado/copias", "autorizacao"):
         (raiz / nome).mkdir(0o700)
@@ -167,6 +214,7 @@ def ensaiar(exe, raiz):
     rodar(exe, "custodiante", ["--ro-bind", str(origem), "/origem"], ambiente, seletor=CUSTODIANTE)
     exigir(retrato(origem) == depois, "custodiante alterou a origem")
     print("custodiante: origem intacta", flush=True)
+    ensaiar_fixacao(exe, raiz, origem, arquivos, recibo_sha)
 
 
 def main():

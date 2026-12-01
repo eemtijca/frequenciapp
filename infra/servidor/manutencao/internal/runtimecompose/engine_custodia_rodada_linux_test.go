@@ -33,8 +33,10 @@ func conferirMaterialRodadaQA(ctx context.Context, journal *os.Root, i EntradaRo
 	p := m.Plano
 	v := recuperacao.Vinculo{Base: m.Base, ReciboSHA256: m.Recibo, DumpSHA256: p.Aprovacao.BackupSHA256, TestemunhoSHA256: p.TestemunhoSHA256}
 	if !v.Valido() || !hashValido.MatchString(m.Catalogo) || !copiaFingerprintRodadaQA(m.Destinatario) || m.Destino != "ns:123/frequenciapp/banco" {
+		registrarCadeiaQA("material.vinculo", false)
 		return zero, errAtorPrimeiroPaiQA
 	}
+	registrarCadeiaQA("material.vinculo", true)
 	// A ferramenta oficial relê recibo, checksum e cifra; o broker nunca assina
 	// bytes que só foram relatados pelo ator.
 	conjunto := copia.Conjunto{Base: v.Base, ReciboSHA256: v.ReciboSHA256}
@@ -42,16 +44,28 @@ func conferirMaterialRodadaQA(ctx context.Context, journal *os.Root, i EntradaRo
 	var saida materialCifraRodadaQA
 	err := executarCustodiaRodadaQA(ctx, filepath.Dir(journal.Name()), cofre, tipo, &saida)
 	manifest, dump := saida.Manifesto, saida.Dump
-	if err != nil || dump != v.DumpSHA256 {
+	if err != nil {
+		registrarCadeiaQA("material.releitura_custodiante", false)
 		return zero, errAtorPrimeiroPaiQA
 	}
+	if dump != v.DumpSHA256 {
+		registrarCadeiaQA("material.digest_dump", false)
+		return zero, errAtorPrimeiroPaiQA
+	}
+	registrarCadeiaQA("material.digest_dump", true)
 	// Reproduz a identidade administrativa do testemunho usando o resultado do
 	// leitor independente, antes de delegar os pins à referência.
 	esperado := recuperacao.Testemunho{Versao: 1, AlvoOperacional: i.Alvo, RevisaoBase: i.Modelos.Base, Origem: p.Aprovacao.Identidade,
 		Conjunto: recuperacao.Conjunto(conjunto), DumpSHA256: dump, ClusterRestaurado: i.Receptor.Cluster, RetratoOrigemSHA256: i.RetratoOrigem, RetratoRestauradoSHA256: i.RetratoOrigem}
 	b, err := json.Marshal(esperado)
 	var st syscall.Stat_t
-	if err != nil || shaQA(b) != v.TestemunhoSHA256 || syscall.Lstat(cofre, &st) != nil || st.Uid != uidAtorSocketQA || st.Mode != syscall.S_IFDIR|0700 {
+	if err != nil || shaQA(b) != v.TestemunhoSHA256 {
+		registrarCadeiaQA("material.testemunho_restaurado", false)
+		return zero, errAtorPrimeiroPaiQA
+	}
+	registrarCadeiaQA("material.testemunho_restaurado", true)
+	if syscall.Lstat(cofre, &st) != nil || st.Uid != uidAtorSocketQA || st.Mode != syscall.S_IFDIR|0700 {
+		registrarCadeiaQA("material.raiz_cofre", false)
 		return zero, errAtorPrimeiroPaiQA
 	}
 	b, err = json.Marshal(struct {
@@ -60,13 +74,24 @@ func conferirMaterialRodadaQA(ctx context.Context, journal *os.Root, i EntradaRo
 		Manifesto espelho.Manifesto
 	}{cofreAdocaoPrimeiroPaiQA, uint64(st.Dev), st.Ino, manifest})
 	if err != nil || shaQA(b) != p.CustodiaSHA256 {
+		registrarCadeiaQA("material.vinculo_custodia", false)
 		return zero, errAtorPrimeiroPaiQA
 	}
+	registrarCadeiaQA("material.vinculo_custodia", true)
 	rb, err := json.Marshal(struct{ Catalogo, Observacao string }{m.Catalogo, i.RetratoOrigem})
-	if err != nil || m.Recuperacao.ProvaSHA256 != shaQA(rb) || m.Backup.ProvaSHA256 != m.Catalogo ||
-		!desfechosRodadaQA(ctx, journal, m.Backup, m.Recuperacao) {
+	if err != nil || m.Recuperacao.ProvaSHA256 != shaQA(rb) {
+		registrarCadeiaQA("material.prova_recuperacao", false)
 		return zero, errAtorPrimeiroPaiQA
 	}
+	if m.Backup.ProvaSHA256 != m.Catalogo {
+		registrarCadeiaQA("material.prova_backup", false)
+		return zero, errAtorPrimeiroPaiQA
+	}
+	if !desfechosRodadaQA(ctx, journal, m.Backup, m.Recuperacao) {
+		registrarCadeiaQA("material.desfechos_ordenados", false)
+		return zero, errAtorPrimeiroPaiQA
+	}
+	registrarCadeiaQA("material.desfechos_ordenados", true)
 	return materialConferidoRodadaQA{v, manifest}, nil
 }
 
@@ -230,7 +255,11 @@ func executarCustodiaRodadaQA(ctx context.Context, raiz, cofre string, p custodi
 	c.WaitDelay = time.Second
 	var out bytes.Buffer
 	c.Stdout = limiteComMaxQA{&out, limiteAtorPrimeiroPaiQA}
+	c.Stderr = novaTrilhaFilhoCadeiaQA(os.Stderr, etapasCustodiaRodadaQA(p.Acao))
 	if err := c.Run(); err != nil {
+		if p.Acao == "material" {
+			registrarCadeiaQA("material.processo_custodiante", false)
+		}
 		return err
 	}
 	if saida == nil {
@@ -238,7 +267,13 @@ func executarCustodiaRodadaQA(ctx context.Context, raiz, cofre string, p custodi
 	}
 	b, ok := bytes.CutSuffix(out.Bytes(), []byte("\nPASS\n"))
 	if !ok || json.Unmarshal(b, saida) != nil {
+		if p.Acao == "material" {
+			registrarCadeiaQA("material.resposta_custodiante", false)
+		}
 		return errAtorPrimeiroPaiQA
+	}
+	if p.Acao == "material" {
+		registrarCadeiaQA("material.resposta_custodiante", true)
 	}
 	return nil
 }
@@ -248,39 +283,66 @@ func TestCustodianteRodadaPrimeiroPai(t *testing.T) {
 		t.Skip("auxiliar do cofre da rodada hospedada")
 	}
 	if os.Geteuid() != uidAtorSocketQA || !semMarcadorPrimeiroPaiQA("/run") || !semMarcadorPrimeiroPaiQA("/mnt") {
+		registrarCadeiaQA("custodiante.perimetro", false)
 		t.Fatal(errAtorPrimeiroPaiQA)
 	}
 	p, err := lerQuadroPrimeiroPaiQA[custodiaPedidoRodadaQA](os.Stdin, limiteAtorPrimeiroPaiQA)
+	if err != nil {
+		registrarCadeiaQA("custodiante.quadro", false)
+	}
 	exigirEtapaPrimeiroPaiQA(t, "pedido do custodiante", err)
 	if p.Acao == "material" {
+		registrarCadeiaQA("custodiante_material.quadro", true)
 		if !somenteLeituraAtorQA("/origem") || !somenteLeituraAtorQA("/cofre") {
+			registrarCadeiaQA("custodiante_material.montagens_leitura", false)
 			t.Fatal(errAtorPrimeiroPaiQA)
 		}
+		registrarCadeiaQA("custodiante_material.montagens_leitura", true)
 		ma, d, err := (copia.Motor{}).ConferirManifestoComDigestDoDump(p.Origem, schemaPrimeiroPaiQA, "/origem", p.Conjunto, p.Destinatario, p.Destino)
+		registrarCadeiaQA("custodiante_material.cifra", err == nil)
 		exigirEtapaPrimeiroPaiQA(t, "material cifrado relido", err)
 		catalogo := rotina.CatalogoDropbox{Conjunto: p.Conjunto, Manifesto: ma}
 		autoridade := rotina.Adocao{Alvo: p.Alvo, Banco: p.Origem, Schema: schemaPrimeiroPaiQA, DestinatarioGPG: p.Destinatario,
 			Dropbox: espelho.AdocaoDropbox{Conta: "dbid:conta_sintetica", Aplicativo: "app-sintetico", PastaID: "id:pasta_sintetica"}}
 		if catalogo.SHA256(autoridade) != p.Catalogo {
+			registrarCadeiaQA("custodiante_material.catalogo", false)
 			t.Fatal(errAtorPrimeiroPaiQA)
 		}
-		if json.NewEncoder(os.Stdout).Encode(materialCifraRodadaQA{ma, d}) != nil {
+		registrarCadeiaQA("custodiante_material.catalogo", true)
+		err = json.NewEncoder(os.Stdout).Encode(materialCifraRodadaQA{ma, d})
+		registrarCadeiaQA("custodiante_material.resposta", err == nil)
+		if err != nil {
 			t.Fatal(errAtorPrimeiroPaiQA)
 		}
 		return
 	}
 	c, err := custodiadigital.Abrir("/cofre")
+	registrarCadeiaQA("custodiante.cofre", err == nil)
 	exigirEtapaPrimeiroPaiQA(t, "cofre gravável exclusivo", err)
 	defer c.Close()
 	switch p.Acao {
 	case "fixar":
-		exigirEtapaPrimeiroPaiQA(t, "fixação da cópia", c.Fixar("/origem", p.Vinculo))
+		if !p.Vinculo.Valido() {
+			registrarCadeiaQA("custodiante_fixacao.vinculo", false)
+			t.Fatal("vínculo da origem da fixação inválido")
+		}
+		// O bind contém a raiz de cópias; Fixar espera o diretório do conjunto.
+		origem := "/origem/" + p.Vinculo.Manifesto.Base
+		if !somenteLeituraAtorQA("/origem") || !somenteLeituraAtorQA(origem) {
+			registrarCadeiaQA("custodiante_fixacao.origem", false)
+			t.Fatal("origem somente leitura da fixação não confirmada")
+		}
+		err := c.Fixar(origem, p.Vinculo)
+		registrarCadeiaQA("custodiante_fixacao.copia", err == nil)
+		exigirEtapaPrimeiroPaiQA(t, "fixação da cópia", err)
 	case "terminal":
 		p.Fonte.RaizJournal, p.Fonte.RaizTrava = "/journal", "/trava"
 		if p.Fonte.Alvo != p.Vinculo.Alvo || p.Vinculo.IntencaoSHA256 != "" || confirmarTerminalRetidoQA == nil {
+			registrarCadeiaQA("custodiante_terminal.pedido", false)
 			t.Fatal(errAtorPrimeiroPaiQA)
 		}
 		l, err := execucao.AbrirLeitorTerminal(p.Fonte)
+		registrarCadeiaQA("custodiante_terminal.fonte", err == nil)
 		exigirEtapaPrimeiroPaiQA(t, "fonte pinada do terminal", err)
 		trava := os.NewFile(3, "descrição autenticada da trava")
 		defer trava.Close()
@@ -288,14 +350,20 @@ func TestCustodianteRodadaPrimeiroPai(t *testing.T) {
 		r, err := confirmarTerminalRetidoQA(c, t.Context(), l, p.Vinculo, p.Operacao, p.Plano, trava)
 		switch {
 		case errors.Is(err, execucao.ErrTrava):
+			registrarCadeiaQA("custodiante_terminal.trava", false)
 			t.Fatal("descritor operacional recusado")
 		case errors.Is(err, execucao.ErrJournal):
+			registrarCadeiaQA("custodiante_terminal.journal", false)
 			t.Fatal("journal do terminal recusado")
 		}
+		registrarCadeiaQA("custodiante_terminal.confirmacao", err == nil)
 		exigirEtapaPrimeiroPaiQA(t, "terminal durável", err)
-		exigirEtapaPrimeiroPaiQA(t, "recibo do terminal", json.NewEncoder(os.Stdout).Encode(r))
+		err = json.NewEncoder(os.Stdout).Encode(r)
+		registrarCadeiaQA("custodiante_terminal.recibo", err == nil)
+		exigirEtapaPrimeiroPaiQA(t, "recibo do terminal", err)
 	case "conferir":
 		e, err := c.Consultar(p.Vinculo)
+		registrarCadeiaQA("custodiante_consulta.pin", err == nil && e.Desfecho == nil)
 		if err != nil || e.Desfecho != nil {
 			t.Fatal(errAtorPrimeiroPaiQA)
 		}
