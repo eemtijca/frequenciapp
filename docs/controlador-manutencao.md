@@ -301,6 +301,8 @@ O prefixo existente não é sobrescrito. A readoção usa um novo prefixo, por e
 6. Executar uma simulação de atualização e uma leitura de `compose.sh`.
 7. Manter o prefixo antigo arquivado até a nova instalação passar por uma atualização real e por uma restauração ensaiada.
 
+Na transição para a agenda em Go, o comando usado pelos snapshots não muda. A imagem nova mantém a entrada histórica apenas para delegar ao executável Go; não é necessário readotar o controlador só para trocar essa imagem. A troca de imagem e a reconfiguração de seletores não alteram os bytes dos wrappers já fixados. A retirada posterior da entrada depende da verificação dos snapshots ativos e elegíveis para retorno, conforme a [ADR-071](adr/071-agendas-independentes-e-timeout.md#transição-da-imagem).
+
 Não copiar `perfil.json` entre prefixos. Não editar `migradorSha256` para forçar a atualização. O guard de migração existe para impedir que uma imagem ou um fonte diferente do adotado seja aplicada.
 
 ## Estado incerto

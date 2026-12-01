@@ -136,8 +136,15 @@ export function conferirFerramentas(arquivos, inventario) {
   if (!imagens.includes(ferramentas.node.imagem)) {
     throw new Error("Dockerfile não usa a imagem exata do Node.");
   }
+  const imagensPinadas = new Set([ferramentas.node.imagem]);
+  for (const uso of usos) {
+    if (uso.arquivo !== "Dockerfile" || uso.estado !== "pinado") continue;
+    for (const imagem of imagensDoDockerfile(uso.trecho)) {
+      if (IMAGEM_COM_DIGEST.test(imagem)) imagensPinadas.add(imagem);
+    }
+  }
   for (const imagem of imagens) {
-    if (imagem !== ferramentas.node.imagem) {
+    if (!imagensPinadas.has(imagem)) {
       throw new Error(`Imagem móvel ou fora do inventário no Dockerfile: ${imagem}.`);
     }
   }

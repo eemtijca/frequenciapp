@@ -146,13 +146,15 @@ Recomendações:
 
 ## Agenda
 
-O CronJob de agenda chama:
+O CronJob mantém `node scripts/servidor/agenda.mjs`, o mesmo comando do Compose. Na imagem nova, essa entrada apenas inicia a agenda em Go, que chama:
 
 - `/api/notificacoes/agenda`;
 - `/api/planilha/fila/agenda`;
 - `/api/indicadores/agenda`.
 
-A URL interna padrão é `http://<release>:3000`. O segredo vem de `CRON_SECRET`.
+A URL interna padrão é `http://<release>:3000`. A URL aceita um caminho base, mas não credenciais, consulta ou fragmento. O segredo vem de `CRON_SECRET`. A janela UTC de cinco minutos é fixada no início da execução e enviada somente aos indicadores.
+
+O comando funciona com a imagem anterior e com a imagem da transição. Na imagem nova, o binário Go é obrigatório; sem ele, a agenda falha sem execução alternativa. Antes da retirada futura da entrada histórica, conferir as imagens elegíveis para retorno e os comandos dos CronJobs e Jobs existentes: um Job já criado conserva o comando original.
 
 ```yaml
 agenda:
