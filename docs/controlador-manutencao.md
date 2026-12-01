@@ -307,10 +307,18 @@ Não copiar `perfil.json` entre prefixos. Não editar `migradorSha256` para for�
 
 Um estado incerto aparece quando existe `incerta.json`, uma intenção sem `concluida.json`, uma conclusão com hash divergente, um pin ausente ou inválido, ou uma falha de observação. A mensagem `Operação incerta bloqueia mutações. Revisão administrativa obrigatória` confirma o bloqueio. A partir daí, o controlador recusa atualização, backup, restauração, retenção, instalação de rotinas e até a leitura de `estado`, porque a autorização valida o journal antes de qualquer ação.
 
+Para a primeira leitura, use o [diagnóstico em Go](../infra/servidor/manutencao/README.md), inclusive enquanto a trava de operações estiver ocupada. Após provisionar o binário estático revisado em caminho administrativo fora do checkout, execute diretamente:
+
+```bash
+sudo /usr/local/libexec/frequenciapp/frequenciapp-manutencao estado --alvo "$ALVO_ADOTADO"
+```
+
+`ALVO_ADOTADO` é o hash registrado na adoção, obtido de uma fonte confiável separada do perfil examinado. Use `--prefixo` se o controlador não estiver em `/opt/frequenciapp-controlador`. O diagnóstico não executa Bash, Node ou Docker e informa pendências sem obter a trava ou sincronizar conclusões. A leitura não é atômica. Código `0` significa somente que não encontrou pendência no recorte. Código `3` indica estado incerto, inclusive conclusões com aprovação automática de migração que este leitor ainda não qualifica. Código `2` indica entrada inválida ou journal ilegível. A saída não libera uma operação: `executar estado` ainda é necessário onde o procedimento pede a conferência operacional do perfil, da identidade e do journal sob a trava.
+
 O procedimento de diagnóstico é:
 
 1. Não iniciar outra atualização e não apagar o journal.
-2. Listar `dados/journal/*/` e identificar `intencao.json`, `concluida.json` e `incerta.json`.
+2. Consultar `frequenciapp-manutencao estado` e localizar as intenções e conclusões sinalizadas em `dados/journal/*/`.
 3. Conferir `dados/estado/estado.json`, `falha.json`, `ultimo-backup.json` e o marcador.
 4. Conferir o estado dos containers e do banco. A leitura por `compose.sh` também passa pela autorização e pode estar bloqueada pelo journal; nesse caso, a inspeção direta com Docker é diagnóstico fora da garantia do controlador.
 5. Identificar se há processo filho remanescente e se a trava continua presa.
@@ -415,7 +423,7 @@ O controlador também não é um sistema de alta disponibilidade. A trava é loc
 
 ### Diagnóstico
 
-- [ ] `executar estado` foi executado e o código de saída foi registrado.
+- [ ] `frequenciapp-manutencao estado` foi executado diretamente e o código de saída foi registrado.
 - [ ] As entradas de `dados/journal/*/` foram listadas, com `intencao.json`, `concluida.json` e `incerta.json`.
 - [ ] O marcador `atualizacao-em-andamento.json` foi localizado no estado efetivo e no estado legado.
 - [ ] `compose.sh ps`, a saúde, os logs e o estado do banco foram conferidos.
