@@ -1,4 +1,4 @@
-// Etapa do agendador: instala timers do systemd ou o fallback cron com notificação de falha.
+// Instala timers do systemd com o notificador Go ou configura cron.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,12 @@ import {
   lerEnv,
   sobRaiz,
 } from "./contexto.mjs";
+
+import {
+  CAMINHO_NOTIFICADOR,
+  compilarNotificador,
+  provisionarNotificador,
+} from "./notificador.mjs";
 
 export const id = "agendador";
 export const titulo = "Instala systemd timers ou cron";
@@ -60,7 +66,9 @@ function deveInstalar(servico, ctx) {
 }
 
 function resolverAgendador(ctx) {
+  if (["controlador", "completo"].includes(ctx.configuracao.perfil)) return "controlador";
   const escolhido = ctx.configuracao.agendador ?? "auto";
+  if (escolhido === "cron") return "cron";
   const systemdDisponivel =
     ctx.deteccao?.iniciador === "systemd" &&
     typeof ctx.comandoExiste === "function" &&
@@ -74,9 +82,19 @@ function resolverAgendador(ctx) {
     }
     return "systemd";
   }
-  if (escolhido === "cron") return validarCron(ctx);
-  if (systemdDisponivel) return "systemd";
-  return validarCron(ctx);
+  return systemdDisponivel ? "systemd" : "cron";
+}
+
+// Fixa a escolha para esta aplicação e guarda em memória os bytes compilados no preflight.
+export function preparar(ctx) {
+  const tipo = resolverAgendador(ctx);
+  // Leia antes de o executor substituir o registro anterior por uma nova tentativa.
+  const anterior = ctx.estado?.etapas?.find((etapa) => etapa.id === id);
+  return {
+    tipo,
+    notificador: tipo === "systemd" ? compilarNotificador(ctx, RAIZ_MODELOS) : null,
+    recargaIncerta: tipo === "systemd" && ["executando", "falhou"].includes(anterior?.estado),
+  };
 }
 
 function validarCron(ctx) {
@@ -90,7 +108,6 @@ function validarCron(ctx) {
       documentacao: "docs/instalador.md#agendador",
     });
   }
-  return "cron";
 }
 
 function validarAtualizacoes(ctx) {
@@ -306,15 +323,21 @@ function removerPar(ctx, nome) {
   return removeu;
 }
 
-function instalarSystemd(ctx, fuso, avisos) {
+function instalarSystemd(ctx, fuso, avisos, notificador) {
   const modelos = diretorioModelos(ctx);
   const diretorio = sobRaiz(ctx.raiz, DIRETORIO_UNIDADES);
-  garantirDiretorio(diretorio, 0o755);
   validarCalendarios(ctx, avisos);
+  const falhaTexto = renderizar(lerModelo(modelos, `${PREFIXO}-falha@.service`), {
+    ...valoresComuns(ctx),
+    "@NOTIFICADOR@": sobRaiz(ctx.raiz, CAMINHO_NOTIFICADOR),
+  });
+  const alterouNotificador = provisionarNotificador(ctx, notificador);
+  garantirDiretorio(diretorio, 0o755);
 
   const acoes = [];
   const arquivos = [];
   const timers = [];
+  if (alterouNotificador) acoes.push(acao("Instala o notificador Go do systemd", null, true));
   let alterouArquivos = false;
 
   for (const servico of SERVICOS) {
@@ -349,16 +372,14 @@ function instalarSystemd(ctx, fuso, avisos) {
     timers.push({ nome: nomeTimer, alterado: alterouTimer });
   }
 
-  const falhaTexto = renderizar(
-    lerModelo(modelos, `${PREFIXO}-falha@.service`),
-    valoresComuns(ctx),
-  );
   if (gravarUnidade(ctx, path.join(diretorio, `${PREFIXO}-falha@.service`), falhaTexto)) {
     alterouArquivos = true;
   }
   arquivos.push(`${PREFIXO}-falha@.service`);
 
-  if (alterouArquivos) {
+  // Os arquivos de uma tentativa anterior podem estar no disco sem terem sido carregados.
+  const recarregar = alterouArquivos || ctx.agendamentoPreparado.recargaIncerta;
+  if (recarregar) {
     systemctl(ctx, ["daemon-reload"], { rotulo: "recarregar o systemd" });
     acoes.push(acao("Recarrega as unidades do systemd", "systemctl daemon-reload", true));
   }
@@ -381,7 +402,7 @@ function instalarSystemd(ctx, fuso, avisos) {
     }
   }
 
-  const semMudancas = !alterouArquivos && !alterouTimer;
+  const semMudancas = !recarregar && !alterouTimer && !alterouNotificador;
   if (semMudancas) {
     acoes.push(acao("Os timers do FrequenciApp já estão ativos", null, false));
   }
@@ -413,6 +434,7 @@ function limparSystemd(ctx) {
   }
   for (const nome of entradas) {
     if (
+      nome !== `${PREFIXO}-falha@.service` &&
       !new RegExp(
         `^${PREFIXO}-(agenda|backup-banco|backup-planilhas|atualizar|certificado)\\.(service|timer)$`,
       ).test(nome)
@@ -573,7 +595,8 @@ function instalarCron(ctx, fuso, avisos) {
 }
 
 export function executar(ctx) {
-  if (["controlador", "completo"].includes(ctx.configuracao.perfil)) {
+  const { tipo, notificador } = ctx.agendamentoPreparado;
+  if (tipo === "controlador") {
     return {
       estado: "pulada",
       acoes: [acao("As rotinas do controlador são instaladas na etapa controlador", null, false)],
@@ -587,10 +610,10 @@ export function executar(ctx) {
       detalhes: { semMudancas: true, agendador: "controlador" },
     };
   }
-  const agendador = resolverAgendador(ctx);
+  if (tipo === "cron") validarCron(ctx);
   validarAtualizacoes(ctx);
-  const fuso = conferirFuso(ctx, agendador);
+  const fuso = conferirFuso(ctx, tipo);
   const avisos = [...fuso.avisos];
-  if (agendador === "systemd") return instalarSystemd(ctx, fuso, avisos);
+  if (tipo === "systemd") return instalarSystemd(ctx, fuso, avisos, notificador);
   return instalarCron(ctx, fuso, avisos);
 }

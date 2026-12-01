@@ -761,6 +761,9 @@ export function executarAplicacao(opcoes, deps, dados) {
     try {
       fonte.resolverCommitAbreviado(ctx);
       const resultado = preflight.executar(ctx);
+      if (inicio <= ctx.ordemEtapas.indexOf(agendador.id)) {
+        ctx.agendamentoPreparado = agendador.preparar(ctx);
+      }
       etapaPreflight.estado = resultado.estado ?? "concluida";
       etapaPreflight.fim = ctx.agora();
       etapaPreflight.codigo = null;
