@@ -91,6 +91,11 @@ func (l *LeitorTerminal) ComTerminal(ctx context.Context, operacao, plano, inten
 		return err
 	}
 	defer f.Close()
+	return l.comTerminalTravado(ctx, operacao, plano, intencaoSHA256, f, l.trava.conferir, receber)
+}
+
+func (l *LeitorTerminal) comTerminalTravado(ctx context.Context, operacao, plano, intencaoSHA256 string, f *os.File,
+	conferir func() error, receber func(Terminal) error) error {
 	if !somenteLeitura(f) {
 		return ErrTrava
 	}
@@ -100,7 +105,7 @@ func (l *LeitorTerminal) ComTerminal(ctx context.Context, operacao, plano, inten
 	}
 	defer r.Close()
 	j := journal{raiz: r, alvo: l.fonte.Alvo, ancora: l.fonte.AncoraSHA256, retrato: true}
-	if _, err := j.lerEstado(); err != nil {
+	if _, err := j.lerEstado(nil); err != nil {
 		return err
 	}
 	pasta, err := j.abrirTentativa(operacao)
@@ -108,8 +113,8 @@ func (l *LeitorTerminal) ComTerminal(ctx context.Context, operacao, plano, inten
 		return err
 	}
 	defer pasta.Close()
-	t, final, err := j.lerTentativa(pasta, operacao)
-	if err != nil || !final || t.IntencaoSHA256 != intencaoSHA256 || t.Pedido != (Pedido{Acao: AtualizarComMigracao, PlanoSHA256: plano}) {
+	t, desfecho, err := j.lerTentativa(pasta, operacao)
+	if err != nil || desfecho == (Evidencia{}) || t.IntencaoSHA256 != intencaoSHA256 || t.Pedido != (Pedido{Acao: AtualizarComMigracao, PlanoSHA256: plano}) {
 		return ErrJournal
 	}
 	// Um desfecho completo pode estar visível antes do fsync do escritor. Use
@@ -122,7 +127,7 @@ func (l *LeitorTerminal) ComTerminal(ctx context.Context, operacao, plano, inten
 		sincronizar(pasta) != nil || sincronizar(r) != nil {
 		return ErrJournal
 	}
-	if err := l.trava.conferir(); err != nil {
+	if err := conferir(); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {

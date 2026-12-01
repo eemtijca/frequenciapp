@@ -27,26 +27,16 @@ func CalcularExpectativaAditiva(p Pedido, historico []lote.Registro, m migracaoo
 	if err := conferirPinsBase(p); err != nil {
 		return ExpectativaAditiva{}, err
 	}
-	d := lote.Classificar(p.MigracoesBase, p.MigracoesAlvo, historico)
-	if d.Classe != lote.RequerEnsaio {
-		if d.Motivo != "" {
-			return ExpectativaAditiva{}, recusa(d.Motivo)
-		}
-		return ExpectativaAditiva{}, recusa(string(d.Classe))
-	}
-	arquivos, err := arquivosConferidos(p.MigracoesAlvo, d, m.Aprovacao)
-	if err != nil {
-		return ExpectativaAditiva{}, err
-	}
-	if err := migrador.ValidarExpectativaAditiva(m.Aprovacao, arquivos); err != nil {
-		return ExpectativaAditiva{}, recusa("lote_fora_da_politica_aditiva")
+	i := primeiroPaiAditivo(p, historico)
+	if _, err := migracaooperacional.ConferirLoteAditivo(i, m.Aprovacao); err != nil {
+		return ExpectativaAditiva{}, recusa(err.Error())
 	}
 	antes := Observacao{Identidade: p.Identidade, App: p.AppBase, ImagemCandidataID: p.Evidencia.ImagemAlvoID, Historico: historico}
 	sha, err := vincularTroca(p, antes, m, provaConfiguracaoSHA256)
 	if err != nil {
 		return ExpectativaAditiva{}, err
 	}
-	projetar := func(ms []lote.Migracao) []autoridade.Migracao {
+	projetar := func(ms []migrador.Migracao) []autoridade.Migracao {
 		out := make([]autoridade.Migracao, len(ms))
 		for i, mig := range ms {
 			out[i] = autoridade.Migracao{Nome: mig.Nome, SHA256: mig.SHA256}
@@ -55,6 +45,10 @@ func CalcularExpectativaAditiva(p Pedido, historico []lote.Registro, m migracaoo
 	}
 	return ExpectativaAditiva{
 		Vinculo: m.VinculoAtualizacao(sha),
-		Lote:    autoridade.Lote{Anteriores: projetar(d.Anteriores), Novas: projetar(d.Novas)},
+		Lote:    autoridade.Lote{Anteriores: projetar(m.Aprovacao.Anteriores), Novas: projetar(m.Aprovacao.Novas)},
 	}, nil
+}
+
+func primeiroPaiAditivo(p Pedido, historico []lote.Registro) migracaooperacional.PrimeiroPaiAditivo {
+	return migracaooperacional.PrimeiroPaiAditivo{Base: p.MigracoesBase, Alvo: p.MigracoesAlvo, Historico: historico}
 }

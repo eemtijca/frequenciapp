@@ -37,6 +37,7 @@ type Adocao struct {
 }
 
 type implantarApp func(context.Context, implantacao.Pedido, runtimecompose.Configuracao, *execucao.Motor) implantacao.Resultado
+type implantarTransicao func(context.Context, implantacao.Pedido, runtimecompose.Configuracao, *execucao.Motor, implantacao.Transicao) implantacao.Resultado
 
 // Executar avalia um único candidato e seleciona uma única entrada autenticada
 // do runtime Compose. DDL só segue pela entrada composta. Nenhum chamador de
@@ -45,7 +46,20 @@ func Executar(ctx context.Context, p Pedido, a Adocao, c runtimecompose.Configur
 	return executar(ctx, p, a, c, time.Now, runtimecompose.Implantar)
 }
 
+// ExecutarAditiva admite exclusivamente o DDL de primeiro pai. A prova e o
+// digest esperado já foram recebidos de canais protegidos pelo supervisor.
+func ExecutarAditiva(ctx context.Context, p Pedido, a Adocao, c runtimecompose.Configuracao, sequencia uint64, reciboSHA256 string) implantacao.Resultado {
+	adm := runtimecompose.AdmissaoAditiva{Historico: p.HistoricoBanco, Sequencia: sequencia, ReciboSHA256: reciboSHA256}
+	return executarVia(ctx, p, a, c, time.Now, nil, func(ctx context.Context, p implantacao.Pedido, c runtimecompose.Configuracao, m *execucao.Motor, tr implantacao.Transicao) implantacao.Resultado {
+		return runtimecompose.ImplantarComMigracaoAditiva(ctx, p, c, m, tr, adm)
+	})
+}
+
 func executar(ctx context.Context, p Pedido, a Adocao, c runtimecompose.Configuracao, agora func() time.Time, implantar implantarApp) implantacao.Resultado {
+	return executarVia(ctx, p, a, c, agora, implantar, runtimecompose.ImplantarComMigracao)
+}
+
+func executarVia(ctx context.Context, p Pedido, a Adocao, c runtimecompose.Configuracao, agora func() time.Time, implantar implantarApp, transicao implantarTransicao) implantacao.Resultado {
 	if ctx == nil || ctx.Err() != nil {
 		return deferir("entrada_indisponivel")
 	}
@@ -73,6 +87,9 @@ func executar(ctx context.Context, p Pedido, a Adocao, c runtimecompose.Configur
 		}
 		return deferir(string(d.Classe))
 	case lote.SemMigracoesNovas:
+		if implantar == nil {
+			return deferir("transicao_sem_migracoes")
+		}
 		// O emissor de referência só prova a passagem do primeiro pai.
 		if troca.MigracoesAlvo.PrimeiroPai != v.Base {
 			return deferir("primeiro_pai_divergente")
@@ -99,7 +116,7 @@ func executar(ctx context.Context, p Pedido, a Adocao, c runtimecompose.Configur
 	c.Executor = guardas
 	var r implantacao.Resultado
 	if p.Transicao != nil {
-		r = runtimecompose.ImplantarComMigracao(ctx, troca, c, motor, *p.Transicao)
+		r = transicao(ctx, troca, c, motor, *p.Transicao)
 	} else {
 		r = implantar(ctx, troca, c, motor)
 	}

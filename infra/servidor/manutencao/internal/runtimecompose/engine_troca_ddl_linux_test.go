@@ -202,7 +202,7 @@ func (q trocaDDLQA) conferirApp(t *testing.T, ctx context.Context, app, db strin
 			Migracoes                                                  int
 		}
 	}
-	if json.Unmarshal(lerSaudeQA(t, ctx, ip, http.StatusOK), &dados) != nil || !dados.OK || dados.Commit != revisao || dados.Versao != "sintetica" ||
+	if json.Unmarshal(lerRespostaAppQA(t, ctx, ip, "/api/qa/postgres", http.StatusOK), &dados) != nil || !dados.OK || dados.Commit != revisao || dados.Versao != "sintetica" ||
 		dados.Postgres.Banco != bancoSocketQA || dados.Postgres.Usuario != "qa_app" || dados.Postgres.Servidor != ipBancoTrocaQA || dados.Postgres.Cliente != ip.String() ||
 		dados.Postgres.OID != q.identidade.BancoOID || dados.Postgres.Inicio != q.identidade.Inicio || dados.Postgres.Testemunha != q.testemunha || dados.Postgres.Migracoes != migracoes {
 		t.Fatal("a revisão não comprovou leitura do PostgreSQL e da linha testemunha esperados")

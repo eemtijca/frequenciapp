@@ -207,10 +207,8 @@ func (m *Motor) trancadoComAdocao(ctx context.Context, adotada *IdentidadeArquiv
 	}
 	defer r.Close()
 	j := journal{raiz: r, alvo: m.cfg.Alvo, ancora: m.cfg.AncoraQualificacaoSHA256}
-	if adotada != nil {
-		j.contextoRetrato = ctx // Limita a leitura operacional sem dispensar o fsync.
-	}
-	estado, err := j.lerEstado()
+	j.contextoRetrato = ctx // Limita a leitura operacional sem dispensar o fsync.
+	estado, err := j.lerEstado(nil)
 	if err != nil {
 		return Evidencia{}, err
 	}
@@ -354,7 +352,8 @@ func (m *Motor) conferirAutoridadeAberto(ctx context.Context, j journal, t Tenta
 	}
 	// Releitura somente de observação, sem sincronizar nem concluir a intenção.
 	j.retrato = true
-	estado, err := j.lerEstado()
+	j.contextoRetrato = ctx
+	estado, err := j.lerEstado(nil)
 	// A tentativa qualificada precisa ser também o último elo de consumo.
 	// Uma ação simples sem qualificação só precisa ser a pendência corrente.
 	if err != nil || estado.pendente != t || (t.Qualificacao != (ConsumoQualificacao{}) && estado.ultimo != t) {

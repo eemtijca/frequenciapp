@@ -2,7 +2,7 @@
 
 # Migração Go com recuperação comprovada
 
-Este pacote interno só aceita o lote fixado de quatro SQLs da transição em `internal/migrador`. Não há chamada pelo Compose, entrypoint, CLI, agendador ou legado. A entrada exige a receita de ensaio: UID sem privilégios, namespace de rede privado, socket Unix PostgreSQL em tmpfs, banco `qa_` e raízes privadas. O supervisor é responsável por custodiar binários, ancestrais e processos. O pin do ambiente no plano inclui o namespace e a identidade física das raízes de autorização e de backup e do socket. Não é possível retomar em outra raiz ou após trocar o socket com o mesmo plano.
+A migração isolada e a entrada composta histórica deste pacote só aceitam o lote fixado de quatro SQLs da transição em `internal/migrador`. `AtualizarAditiva` é uma entrada composta explícita e separada. Não há chamada da via aditiva pelo Compose, entrypoint, CLI, agendador ou legado. A entrada exige a receita de ensaio: UID sem privilégios, namespace de rede privado, socket Unix PostgreSQL em tmpfs, banco `qa_` e raízes privadas. O supervisor é responsável por custodiar binários, ancestrais e processos. O pin do ambiente no plano inclui o namespace e a identidade física das raízes de autorização e de backup e do socket. Não é possível retomar em outra raiz ou após trocar o socket com o mesmo plano.
 
 Sob a trava operacional e sem pendência anterior, o motor valida o lote, o testemunho de recuperação do mesmo dump em outro cluster e a qualificação assinada. A migração isolada mantém o contrato de revalidar o conjunto original. A atualização composta usa outro contrato:
 
@@ -18,6 +18,10 @@ A retomada só observa: reautentica o testemunho e exige o mesmo pin e ambiente.
 O conciliador reconfere o backup vinculado, a ausência da autorização SQL e a identidade e o estado final exato do banco e do app. Só registra `aplicado` na intenção original, sem renovar qualificação nem devolver a sequência. Falta de testemunho, app legado ou indisponível, commit parcial, divergência ou possível escrita ainda em curso preservam o bloqueio. A chamada não remove nenhum resíduo e não fecha como `sem-efeito`.
 
 Na execução e na conciliação, a trava compartilhada do cofre permanece adquirida até sincronizar o arquivo de desfecho e seu diretório. Gravar a conclusão no journal não fecha o pin nem libera retenção. Em um ensaio separado, o [custodiante](../custodiadigital/README.md) relê a projeção protegida do journal e confirma a mesma evidência de forma idempotente, sem reaplicar efeitos. O lançador estável ainda não integra esse canal. Não há uma transação única entre o journal e o cofre.
+
+## Execução composta aditiva
+
+`AtualizarAditiva` recebe `PrimeiroPaiAditivo` com o primeiro pai do commit alvo, os dois inventários completos de blobs Git e o histórico observado fora dos recibos. Reclassifica o lote como `requer_ensaio`, confere os SQLs e mantém as mesmas fases de qualificação, recuperação e custódia do motor composto. Exige o pin físico do socket e o vínculo ao digest da cópia recuperada antes da intenção. O aplicador e os leitores desta via usam a mesma política aditiva, sem fallback para a exceção histórica. Havendo falha após a intenção, não há repetição, rollback automático nem conciliação aditiva neste recorte.
 
 ## Ensaio
 

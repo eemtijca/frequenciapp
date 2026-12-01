@@ -66,8 +66,12 @@ func (c *preparoComposto) fechar() {
 	}
 }
 
-func prepararComposto(e Ensaio, p Plano, a migrador.Pedido) (preparoComposto, error) {
-	if err := migrador.ValidarTransicao(a); err != nil {
+func prepararComposto(e Ensaio, p Plano, a migrador.Pedido, via viaMigracao) (preparoComposto, error) {
+	validar := migrador.ValidarTransicao
+	if via == viaAditiva {
+		validar = migrador.ValidarAditiva
+	}
+	if err := validar(a); err != nil {
 		return preparoComposto{}, err
 	}
 	if p.Vinculo.PlanoSHA256 != "" || p.Vinculo.BackupSHA256 != "" || p.TestemunhoSHA256 != e.Backup.TestemunhoSHA256 ||
@@ -77,6 +81,11 @@ func prepararComposto(e Ensaio, p Plano, a migrador.Pedido) (preparoComposto, er
 	if p.AmbienteSHA256 == "" || e.AmbienteCompostoSHA256() != p.AmbienteSHA256 ||
 		e.Destino.Banco != a.Aprovacao.Identidade.Banco || e.Destino.Usuario != a.Aprovacao.Identidade.Usuario {
 		return preparoComposto{}, migrador.ErrDestino
+	}
+	if via == viaAditiva {
+		if err := migrador.ConferirDestinoAditivo(e.Destino, a.Aprovacao.Identidade); err != nil {
+			return preparoComposto{}, err
+		}
 	}
 	for _, outra := range []string{e.RaizAutorizacao, e.Backup.Diretorio, e.Destino.Socket} {
 		if strings.HasPrefix(outra+"/", e.Custodia.Raiz+"/") || strings.HasPrefix(e.Custodia.Raiz+"/", outra+"/") {
@@ -105,11 +114,11 @@ func insumosCompostos(e Ensaio) Ensaio {
 	return e
 }
 
-func (c preparoComposto) observar(e Ensaio, p Plano, a migrador.Pedido, t execucao.Tentativa,
+func (c preparoComposto) observar(e Ensaio, p Plano, a migrador.Pedido, t execucao.Tentativa, via viaMigracao,
 	uso func(execucao.Observar, func() error) error) error {
 	return c.leitura.ComPinAberto(e.Custodia.vinculo(t), func(conferir func() error) error {
 		obs := observarLote(c.raiz, e, a, true, func() bool { return e.AmbienteCompostoSHA256() == p.AmbienteSHA256 },
-			func(context.Context, execucao.Tentativa) error { return conferir() })
+			func(context.Context, execucao.Tentativa) error { return conferir() }, via)
 		return uso(obs, conferir)
 	})
 }

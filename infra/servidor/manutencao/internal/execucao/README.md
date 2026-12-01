@@ -20,6 +20,8 @@ O coordenador confiável fornece `ConferirLegado`: sob a trava, ele precisa reva
 
 Journal incompleto ou ilegível, conclusão adulterada detectável e mais de uma intenção em aberto bloqueiam ambas as entradas. Uma escrita interrompida que deixe apenas uma intenção íntegra é reconciliável; um arquivo parcial ou diretório sem intenção íntegra exige revisão administrativa. Não apagar nem editar o histórico para liberar o bloqueio.
 
+O teto é de 10.000 tentativas por journal, excluída a âncora. Intenção e desfecho compartilham uma vaga; a última pode ser concluída ou retomada sem abrir outra. Cada fase do ciclo confere o teto sob o flock, antes do preparo da própria tentativa. Não há reserva entre aquisições: se o backup ou a recuperação ocupar a última vaga, o próximo escritor é recusado sem invalidar os desfechos existentes. `ConferirDesfechos` compara as tentativas e evidências esperadas durante a leitura canônica, sob a trava mantida pelo chamador, sem segunda leitura por nome.
+
 ## Qualificação de app sem migração
 
 `ExecutarQualificado` usa o mesmo `flock` e exige adoção explícita. A autoridade administrativa provisiona `ancora-qualificacao` na raiz do journal: arquivo regular privado `0600`, sem links, com 32 bytes aleatórios exclusivos da instalação. Somente após comprovar o estado inicial, a adoção sincroniza o arquivo e o diretório e fixa o SHA-256 em `Configuracao.AncoraQualificacaoSHA256`, fora da candidata. O motor nunca cria a âncora, nem presume um journal novo para reparar seu desaparecimento ou divergência. Uma configuração sem o pin não pode operar um journal que já contenha a âncora.
@@ -29,6 +31,8 @@ Sob a trava, o motor relê a cadeia de intenções qualificadas, bloqueia se hou
 Registros v1 sem qualificação continuam legíveis e não alimentam o piso. As entradas genéricas continuam disponíveis para as outras ações; numa instalação com âncora não podem iniciar `Atualizar` sem qualificação. A raiz protegida deve preservar a cadeia inteira: não expurgue essas intenções nem restaure uma cópia antiga. A âncora e o encadeamento detectam ausência da âncora, lacunas internas e bifurcações, não a reversão de todo o journal para um prefixo válido por um administrador ou pelo armazenamento. Após perda de estado ou restauração, mantenha as mutações desabilitadas até estabelecer continuidade por evidência administrativa independente. O contrato legado de `status` não muda.
 
 Para confirmar `Atualizar` com qualificação, o motor reconfirma a intenção, a continuidade física e a autoridade para o alvo sob a mesma trava, após observar o resultado e antes de gravar o desfecho. Se essa conferência falhar, a intenção permanece pendente e a qualificação continua consumida. A retomada continua observacional e o motor não consulta a agenda.
+
+Tanto `Atualizar` qualificado quanto `AtualizarComMigracao` reconfirmam a autoridade sob o mesmo flock após preparar os bytes e antes de publicá-los. A consulta herda o prazo da qualificação e deve incluir a janela da operação quando aplicável; o motor volta a verificar continuidade, contexto e vigência antes da escrita. Recusa nessa fronteira não consome o recibo nem chama o aplicador. Revogação detectada depois da publicação conserva a intenção e bloqueia a repetição. A reconfirmação não é atômica com a escrita nem substitui as guardas posteriores do fluxo composto.
 
 ## Integração pendente
 

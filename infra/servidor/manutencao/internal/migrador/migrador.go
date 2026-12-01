@@ -97,7 +97,7 @@ func Executar(ctx context.Context, destino Destino, pedido Pedido) (Resultado, e
 	if pedido.IntencaoSHA256 != "" {
 		return Resultado{Estado: SemCommit}, ErrAutorizacao
 	}
-	return executar(ctx, destino, pedido, nil)
+	return executar(ctx, destino, pedido, nil, false)
 }
 
 // ExecutarVinculado exige a guarda síncrona da intenção, depois do último
@@ -106,21 +106,53 @@ func ExecutarVinculado(ctx context.Context, destino Destino, pedido Pedido, conf
 	if pedido.IntencaoSHA256 == "" || conferir == nil {
 		return Resultado{Estado: SemCommit}, ErrAutorizacao
 	}
-	return executar(ctx, destino, pedido, conferir)
+	return executar(ctx, destino, pedido, conferir, false)
 }
 
-func executar(ctx context.Context, destino Destino, pedido Pedido, conferir func(context.Context) error) (Resultado, error) {
+// ExecutarAditivaVinculada executa a via aditiva somente com pin do backup,
+// socket pinado, intenção, marcador efêmero e guarda síncrona. O supervisor
+// comprova esses insumos fora do candidato, inclusive no ensaio de referência.
+func ExecutarAditivaVinculada(ctx context.Context, destino Destino, pedido Pedido, conferir func(context.Context) error) (Resultado, error) {
+	if !hashRE.MatchString(pedido.IntencaoSHA256) || conferir == nil {
+		return Resultado{Estado: SemCommit}, ErrAutorizacao
+	}
+	if ctx == nil || ctx.Err() != nil {
+		return Resultado{Estado: SemCommit}, ErrSessao
+	}
+	return executar(ctx, destino, pedido, conferir, true)
+}
+
+func copiarPedido(p Pedido) Pedido {
+	// Fixar as strings validadas para não reabrir arquivos ou consultar os
+	// slices do chamador depois de começar a operação.
+	p.Arquivos = slices.Clone(p.Arquivos)
+	p.Aprovacao.Anteriores = slices.Clone(p.Aprovacao.Anteriores)
+	p.Aprovacao.Novas = slices.Clone(p.Aprovacao.Novas)
+	return p
+}
+
+func executar(ctx context.Context, destino Destino, pedido Pedido, conferir func(context.Context) error, aditiva bool) (Resultado, error) {
 	semCommit := Resultado{Estado: SemCommit}
-	// Fixar as strings validadas para enviar exatamente a leitura conferida,
-	// sem reabrir arquivos nem consultar novamente os slices do chamador.
-	pedido.Arquivos = slices.Clone(pedido.Arquivos)
-	pedido.Aprovacao.Anteriores = slices.Clone(pedido.Aprovacao.Anteriores)
-	pedido.Aprovacao.Novas = slices.Clone(pedido.Aprovacao.Novas)
-	tabelas, e := preparar(pedido)
+	pedido = copiarPedido(pedido)
+	a := pedido.Aprovacao
+	var tabelas []string
+	var e error
+	if aditiva {
+		tabelas, e = prepararAditiva(pedido)
+	} else {
+		tabelas, e = preparar(pedido)
+	}
 	if e != nil {
 		return semCommit, e
 	}
-	a := pedido.Aprovacao
+	if aditiva {
+		if e := destinoAditivo(destino, a.Identidade); e != nil {
+			return semCommit, e
+		}
+		if e := conferirMarcador(pedido); e != nil {
+			return semCommit, e
+		}
+	}
 	if destino.Banco != a.Identidade.Banco || destino.Usuario != a.Identidade.Usuario {
 		return semCommit, ErrDestino
 	}
@@ -150,7 +182,7 @@ func executar(ctx context.Context, destino Destino, pedido Pedido, conferir func
 	if travarTabelas(tabelas) != nil {
 		return semCommit, ErrImpressao
 	}
-	transicao := a.pedeTransicao()
+	transicao := !aditiva && a.pedeTransicao()
 	if transicao && s.confirmar(`LOCK TABLE pg_catalog.pg_class, pg_catalog.pg_type IN SHARE MODE;`) != nil {
 		return semCommit, ErrImpressao
 	}
@@ -180,10 +212,7 @@ func executar(ctx context.Context, destino Destino, pedido Pedido, conferir func
 		}
 	}
 	imprimir := func(concluida bool) (string, error) {
-		if transicao {
-			return imprimirTransicao(s, schema, concluida)
-		}
-		return imprimirTabelas(s, schema, tabelas)
+		return imprimirLote(s, schema, tabelas, transicao, concluida)
 	}
 	impressao, e := imprimir(concluido)
 	if e != nil || impressao != esperada {
@@ -197,6 +226,17 @@ func executar(ctx context.Context, destino Destino, pedido Pedido, conferir func
 	}
 	if e = s.selecionarSchema(schema, tabelas); e != nil {
 		return semCommit, e
+	}
+	if aditiva {
+		if e = conferir(ctx); e != nil {
+			return semCommit, e
+		}
+		if !s.socketAtual(destino) {
+			return semCommit, ErrDestino
+		}
+		if e = ctx.Err(); e != nil {
+			return semCommit, e
+		}
 	}
 	if e = conferirMarcador(pedido); e != nil {
 		return semCommit, e

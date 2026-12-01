@@ -60,6 +60,7 @@ type Resultado struct {
 	// Quando Dropbox for obrigatório, guardar o catálogo fora dos dois destinos.
 	CatalogoDropbox *CatalogoDropbox    `json:",omitempty"`
 	RetencaoLocal   *execucao.Evidencia `json:",omitempty"`
+	registroDropbox RegistroDropbox
 }
 
 var errSemPartida = errors.New("política não permite iniciar o backup")
@@ -112,6 +113,7 @@ func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao,
 	var r Resultado
 	var conjunto copia.Conjunto
 	var catalogo *CatalogoDropbox
+	var tentativa execucao.Tentativa
 	copiador := copia.Motor{DiretorioPostgres: a.DiretorioPostgres, BinarioGPG: a.BinarioGPG, ChaveiroGPG: a.ChaveiroGPG}
 	provaBackup, err := motor.ExecutarPreparado(ctx, a.Alvo, func(ctx context.Context) (execucao.OperacaoPreparada, error) {
 		agora := time.Now()
@@ -187,6 +189,7 @@ func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao,
 					return err
 				}
 				catalogo = &CatalogoDropbox{Conjunto: conjunto, Manifesto: m}
+				tentativa = t
 				return d.PublicarAutorizado(ctx, filepath.Join(a.DiretorioCopia, conjunto.Base), m, t.IntencaoSHA256, validar)
 			},
 			Observar: func(ctx context.Context, t execucao.Tentativa) (execucao.Evidencia, error) {
@@ -221,6 +224,9 @@ func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao,
 	}
 	r.Conjunto = conjunto
 	r.CatalogoDropbox = catalogo
+	if catalogo != nil {
+		r.registroDropbox = RegistroDropbox{tentativa: tentativa, evidencia: provaBackup}
+	}
 	if consultar != nil {
 		e, err := reterAposBackup(ctx, motor, a, validar, consultar, BackupConfirmado{Conjunto: conjunto, Evidencia: provaBackup})
 		if err != nil {
