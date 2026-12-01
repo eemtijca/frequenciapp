@@ -2,6 +2,7 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,14 +20,14 @@ import (
 )
 
 type pedido struct {
-	Acao, Alvo, Intencao, Revisao string
-	Expurgo                       *pedidoExpurgo `json:",omitempty"`
+	Acao, Alvo, Intencao string
+	Expurgo              *pedidoExpurgo `json:",omitempty"`
 }
 type resposta struct {
-	Estado, Alvo, Revisao string
-	Motivo                string `json:",omitempty"`
-	Evidencia             execucao.Evidencia
-	Expurgo               *respostaExpurgo `json:",omitempty"`
+	Estado, Alvo string
+	Motivo       string `json:",omitempty"`
+	Evidencia    execucao.Evidencia
+	Expurgo      *respostaExpurgo `json:",omitempty"`
 }
 type identidade struct{ Dispositivo, Inode uint64 }
 type estado struct {
@@ -44,9 +45,10 @@ type estado struct {
 }
 type autoridade struct {
 	instalacao
-	mu      sync.Mutex
-	s       estado
-	expurgo *guardiaoExpurgo
+	mu          sync.Mutex
+	s           estado
+	expurgo     *guardiaoExpurgo
+	chaveBackup ed25519.PrivateKey
 }
 
 const arquivoEstado = "/estado/autoridade.json"
@@ -155,7 +157,10 @@ func (i instalacao) servir() error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	if backup.Revisao != "" {
+	if backup.Vinculo.Alvo != "" {
+		if backup.Vinculo.Alvo != i.Alvo || a.carregarChaveBackup() != nil {
+			return errors.New("chave ou alvo do guardião de backup inválido")
+		}
 		papeis = append(papeis, "backup-canal")
 	}
 	for _, papel := range papeis {
@@ -165,7 +170,7 @@ func (i instalacao) servir() error {
 			return err
 		}
 		rede := "unix"
-		if papel == "expurgo-canal" {
+		if papel == "expurgo-canal" || papel == "backup-canal" {
 			rede = "unixpacket"
 		}
 		l, err := net.Listen(rede, p)
@@ -188,6 +193,8 @@ func (a *autoridade) aceitar(l net.Listener, papel string) {
 		}
 		if papel == "expurgo-canal" {
 			go a.atenderExpurgo(c.(*net.UnixConn))
+		} else if papel == "backup-canal" {
+			go a.atenderBackup(c.(*net.UnixConn))
 		} else {
 			go a.atender(c, papel)
 		}
@@ -279,10 +286,8 @@ func (a *autoridade) decidir(papel string, p pedido, sessao *bool) resposta {
 		case "registrar-expurgo", "suspender-manutencao", "suspender-expurgo":
 			return a.administrarExpurgo(p.Acao, r)
 		}
-	case "novo", "backup-canal":
-		if (papel == "backup-canal") == (p.Acao == "provar-backup") {
-			return a.conferirNovo(p, r)
-		}
+	case "novo":
+		return a.conferirNovo(p, r)
 	}
 	return r
 }
@@ -298,8 +303,7 @@ func (a *autoridade) conferirNovo(p pedido, r resposta) resposta {
 	}
 	atual := captura.piso()
 	switch p.Acao {
-	case "provar-backup":
-		return a.provarBackup(p, r, j, captura)
+
 	case "provar":
 		if maps.Equal(s.Piso, atual) {
 			r.Estado, r.Alvo = "autorizado", a.Alvo

@@ -236,7 +236,8 @@ func (i instalacao) novo(modo string) error {
 	if modo == "retomar" || modo == "retomar-divergente" {
 		_, err = m.Retomar(ctx, observar)
 	} else if modo == "aplicar" || modo == "interromper" {
-		p := execucao.Pedido{Acao: execucao.BackupBanco, PlanoSHA256: hash([]byte("efeito local sintético"))}
+		// O efeito sintético não produz dump nem consome a agenda de backup.
+		p := execucao.Pedido{Acao: execucao.Restaurar, PlanoSHA256: hash([]byte("efeito local sintético"))}
 		_, err = m.Executar(ctx, p, func(_ context.Context, t execucao.Tentativa) error {
 			r, err := chamar("aplicar", t.IntencaoSHA256)
 			if err != nil || r.Estado != "aplicado" {

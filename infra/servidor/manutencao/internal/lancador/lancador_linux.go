@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/adocao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
@@ -53,12 +54,13 @@ type operacao struct {
 // Diagnóstico da geração e provedores de restauração e retenção não substituem
 // essa prova independente, somente leitura.
 type autoridade struct {
-	selecao       *geracoes.Supervisor
-	conferir      func(context.Context, geracoes.Manifesto, operacao, rotina.Adocao) error
-	restauracao   origemRestauracao
-	retencao      consultarRetencao
-	ciclo         *cicloProtegido
-	expurgoLegado *retencaoLegadaProtegida
+	selecao        *geracoes.Supervisor
+	conferir       func(context.Context, geracoes.Manifesto, operacao, rotina.Adocao) error
+	backupAgendado *adocao.VerificadorBackup
+	restauracao    origemRestauracao
+	retencao       consultarRetencao
+	ciclo          *cicloProtegido
+	expurgoLegado  *retencaoLegadaProtegida
 }
 
 func executar(ctx context.Context, args []string, saida io.Writer, f fonte, prova *autoridade) int {
@@ -118,7 +120,7 @@ func decidirOperacao(ctx context.Context, f fonte, prova *autoridade, status boo
 		}
 		return r, 0
 	}
-	if prova == nil || prova.conferir == nil || os.Getenv("ZONEINFO") != "" {
+	if !prova.admite(op) || os.Getenv("ZONEINFO") != "" {
 		// A base IANA é carregada antes de main. Uma seleção de dados do
 		// chamador nunca pode definir a janela de escrita.
 		return resposta{Resultado: "autoridade_nao_comprovada"}, 3
@@ -167,7 +169,7 @@ func despachar(ctx context.Context, f fonte, c configuracao, prova *autoridade, 
 		if observada != a || ctx.Err() != nil || !f.revalidar(c, pedido.formato != "") {
 			return rotina.ErrAutoridade
 		}
-		if err := prova.conferir(ctx, m, op, a); err != nil || !f.revalidar(c, pedido.formato != "") {
+		if err := prova.conferirDespacho(ctx, m, op, c, a); err != nil || !f.revalidar(c, pedido.formato != "") {
 			return rotina.ErrAutoridade
 		}
 		return ctx.Err()
@@ -178,7 +180,11 @@ func despachar(ctx context.Context, f fonte, c configuracao, prova *autoridade, 
 		}
 		return resposta{Resultado: "restauracao_confirmada"}, 0
 	}
-	r, err := executarBackup(ctx, op.modo, a, conferir, c.pinos.Recursos["copia"], prova.retencao)
+	retencao := prova.retencao
+	if prova.backupAgendado != nil {
+		retencao = nil // A decisão de corte só cobre o backup agendado, nunca o expurgo.
+	}
+	r, err := executarBackup(ctx, op.modo, a, conferir, c.pinos.Recursos["copia"], retencao)
 	if errors.Is(err, rotina.ErrRetencaoLocal) {
 		return resposta{Resultado: "backup_confirmado_retencao_nao_confirmada", Conjunto: &r.Conjunto, RetencaoLocal: respostaDaFalha(err).Resultado}, 3
 	}
@@ -189,7 +195,7 @@ func despachar(ctx context.Context, f fonte, c configuracao, prova *autoridade, 
 		s := resposta{Resultado: "backup_confirmado", Conjunto: &r.Conjunto}
 		if r.RetencaoLocal != nil {
 			s.RetencaoLocal = "confirmada"
-		} else if prova.retencao != nil {
+		} else if retencao != nil {
 			s.RetencaoLocal = "sem_candidato"
 		}
 		return s, 0
