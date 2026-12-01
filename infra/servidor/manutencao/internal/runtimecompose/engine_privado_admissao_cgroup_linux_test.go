@@ -3,12 +3,17 @@ package runtimecompose
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"os"
 	"strconv"
 	"syscall"
 	"time"
 )
+
+func recusaCgroupQA(etapa string) error {
+	return fmt.Errorf("%w: %s", errCgroupQA, etapa)
+}
 
 func credenciaisRetencaoQA(c *net.UnixConn, receber bool) error {
 	r, err := c.SyscallConn()
@@ -39,12 +44,18 @@ func confereDescritorCgroupQA(fd int, esperado os.FileInfo) bool {
 
 func receberProvaCgroupQA(c *net.UnixConn, uid, gid uint32, conferir func(int) bool) (int, error) {
 	if c.SetReadDeadline(time.Now().Add(45*time.Second)) != nil {
-		return 0, errCgroupQA
+		return 0, recusaCgroupQA("prazo do pedido A")
 	}
 	acao, cred, fds, err := lerQuadroRetencaoCgroupQA(c)
 	defer fecharDireitosRetencaoQA(fds)
-	if err != nil || acao != 'A' || len(fds) != 1 || cred.Uid != uid || cred.Gid != gid || cred.Pid <= 1 || !conferir(fds[0]) {
-		return 0, errCgroupQA
+	if err != nil || acao != 'A' || len(fds) != 1 {
+		return 0, recusaCgroupQA("quadro A do provisionador")
+	}
+	if cred.Uid != uid || cred.Gid != gid || cred.Pid <= 1 {
+		return 0, recusaCgroupQA("credencial do pedido A")
+	}
+	if !conferir(fds[0]) {
+		return 0, recusaCgroupQA("descritor da raiz de cgroup v2")
 	}
 	return int(cred.Pid), nil
 }
@@ -86,34 +97,41 @@ func lerQuadroRetencaoCgroupQA(c *net.UnixConn) (byte, syscall.Ucred, []int, err
 // Este modo nunca admite só por argumento, ambiente ou presença de cgroupfs.
 // O guardião, em outro processo, lê a árvore global e precisa confirmar A.
 func admitirRodadaPrimeiroPaiQA() (*canalRetencaoCgroupQA, error) {
-
 	if os.Geteuid() != 0 || os.Getegid() != 0 || os.Getpid() == 1 {
-		return nil, errCgroupQA
+		return nil, recusaCgroupQA("identidade do provisionador")
 	}
 	visao, err := visaoCgroupPrimeiroPaiQA()
 	if err != nil {
-		return nil, errCgroupQA
+		return nil, err
 	}
 	defer visao.fechar()
 	// Só o lançador fornece este endpoint, criado com SOCK_SEQPACKET.
 	var st syscall.Stat_t
 	if syscall.Fstat(3, &st) != nil || st.Mode&syscall.S_IFMT != syscall.S_IFSOCK {
-		return nil, errCgroupQA
+		return nil, recusaCgroupQA("descritor herdado do canal")
 	}
 	f := os.NewFile(3, "admissão da rodada")
 	syscall.CloseOnExec(3)
 	c, err := abrirCanalAtorQA(f)
 	_ = f.Close()
 	if err != nil {
-		return nil, errCgroupQA
+		return nil, recusaCgroupQA("abertura do canal seqpacket")
 	}
 	guardiao, err := criadorCanalCgroupQA(c)
 	// A credencial do guardião externo é traduzida para PID 0 no filho.
 	canal := &canalRetencaoCgroupQA{c, guardiao}
-	if err != nil || guardiao != (syscall.Ucred{Uid: 0, Gid: 0, Pid: 0}) || credenciaisRetencaoQA(c, true) != nil ||
-		canal.transmitir(context.Background(), 'A', syscall.UnixRights(int(visao.ancora.Fd()))) != nil {
+	var fase string
+	switch {
+	case err != nil || guardiao != (syscall.Ucred{Uid: 0, Gid: 0, Pid: 0}):
+		fase = "identidade do guardião externo"
+	case credenciaisRetencaoQA(c, true) != nil:
+		fase = "recepção de credenciais no provisionador"
+	case canal.transmitir(context.Background(), 'A', syscall.UnixRights(int(visao.ancora.Fd()))) != nil:
+		fase = "confirmação A do guardião"
+	}
+	if fase != "" {
 		_ = c.Close()
-		return nil, errCgroupQA
+		return nil, recusaCgroupQA(fase)
 	}
 	return canal, nil
 }
