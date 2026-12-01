@@ -42,6 +42,21 @@ O guardião autentica a admissão (`A`) e cadastra o provisionador pelo PID, UID
 
 No workflow `Servidor`, a entrada manual `primeiro-pai-contato=true` seleciona apenas o job de contato. Se as duas entradas forem verdadeiras, somente o contato roda. O lançador `ensaiar.sh --contato-primeiro-pai-ddl` compila a suíte Go comum e executa `TestContatoCgroupPrimeiroPai` pelo mesmo guardião. O job instala somente Bubblewrap se estiver ausente, sem preparar Docker, Compose ou PostgreSQL. Após a admissão `A`, a sonda verifica a partida do ator e o primeiro ACK autenticado, sem transferir a trava. O job exige o `PASS` nominal da sonda e a saída bem-sucedida do guardião após provar a drenagem e recolher a subárvore pinada. Uma recusa não autoriza limpeza alternativa nem qualifica o ciclo DDL.
 
+## Sonda offline da origem da cópia
+
+Da raiz do checkout, em Linux com UID/GID 1000, Python 3.11 ou superior, Bash, `/usr/bin/bwrap` com `--disable-userns` e namespaces de usuário disponíveis sem `sudo`, execute com o SDK Go 1.26.11 local verificado e um diretório de trabalho privado, absoluto, sem links e com modo `0700`:
+
+```sh
+python3 -I tests/servidor/manutencao-go/ensaiar-origem.py "$SDK_GO" "$SCRATCH_PRIVADO"
+```
+
+O lançador compila pela receita `compilar-ciclo.sh`, offline, e cria e recolhe a própria massa em um subdiretório temporário. Não usa dados da instalação, credenciais, Engine, Compose ou PostgreSQL. Exige código zero e `PASS` nominal de cada sonda positiva; um teste pulado ou ausente não conta. São recortes distintos:
+
+- Em tmpfs privado, a guarda composta e `AmbienteSHA256` aceitam a origem do coordenador e o leitor real confere recibo, sidecar e cifra sintética. A guarda recusa o prefixo antigo, o modo não privado e um arquivo regular no lugar do socket.
+- Em scratch descartável, os binds da fixture expõem o mesmo inode ao ator e ao custodiante. Só a origem nova permite criar o canário. Os outros acessos devolvem `EROFS`. Antes da escrita, o filho confere os namespaces, a raiz somente leitura, a ausência de capacidades, UID/GID, dispositivo, inode, modo e marca da origem. O lançador exige recusa nominal para pin divergente e para a tentativa de recriar o canário e compara o retrato da origem antes e depois.
+
+Os recortes não demonstram a topologia tmpfs completa do runner hospedado nem uma troca de UID em execução.
+
 ## Rodada hospedada opt-in
 
 **O ciclo é opt-in.** No workflow `Servidor`, a entrada manual `primeiro-pai-ddl=true` seleciona apenas o job `Ciclo com DDL de primeiro pai em Compose descartável` quando `primeiro-pai-contato` está desativado. A matriz comum e os demais jobs conservam os gatilhos usuais. Antes de preparar os insumos, o job chama `ensaiar.sh --preflight-primeiro-pai-ddl`. A sonda usa o mesmo lançador e as mesmas verificações de admissão e recolhimento, sem Docker, Compose ou PostgreSQL. Somente se a sonda passar o job prepara os insumos e chama `ensaiar.sh --primeiro-pai-ddl`. A pré-checagem do Bash e o guardião privilegiado usam a mesma admissão Go: metadados do runner Ubuntu 24.04 Linux x64, sondagem conclusiva de ausência de contêiner, hipervisor reconhecido e fabricante e modelo compatíveis. Um modelo EC2 genérico, ausente ou bare metal não serve. Essa checagem de ambiente não é uma atestação remota da VM.

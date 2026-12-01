@@ -28,6 +28,9 @@ import (
 
 const estadoRodadaPrimeiroPaiQA = "/rodada-qa"
 
+// DiretorioCopiasRodadaPrimeiroPaiQA é a origem local vista pelo coordenador.
+const DiretorioCopiasRodadaPrimeiroPaiQA = "/tmp/copias-rodada"
+
 // Entradas públicas da fixture de teste. Não incluem as chaves da referência.
 type EntradaRodadaPrimeiroPaiQA struct {
 	Alvo, Ancora, RetratoOrigem  string
@@ -59,16 +62,26 @@ func (p projecaoRodadaPrimeiroPaiQA) projetar(t *testing.T, ctx context.Context,
 	alias := p.entrada + "-socket"
 	criarDirPrimeiroPaiQA(t, alias, uidAtorSocketQA, 0700)
 	exigirEtapaPrimeiroPaiQA(t, "ponto do socket de recuperação", os.WriteFile(alias+"/"+nomeSocketQA, nil, 0400))
-	args = append(args, "--ro-bind", alias, "/tmp/pg-receptor", "--ro-bind-fd", "5", pinoReceptorPrimeiroPaiQA(p.receptor).Caminho,
-		"--bind", p.estado, estadoRodadaPrimeiroPaiQA, "--bind", p.autorizacao, autorizarAdocaoPrimeiroPaiQA,
-		"--ro-bind", p.estado+"/trava", estadoRodadaPrimeiroPaiQA+"/trava",
-		"--ro-bind", p.entrada, "/entrada-rodada", "--setenv", "FA_QA_RODADA_PRIMEIRO_PAI", "1", "--setenv", "TMPDIR", estadoRodadaPrimeiroPaiQA,
+	args = append(args, "--ro-bind", alias, "/tmp/pg-receptor", "--ro-bind-fd", "5", pinoReceptorPrimeiroPaiQA(p.receptor).Caminho)
+	args = p.projetarEstado(args)
+	args = append(args, "--ro-bind", p.entrada, "/entrada-rodada", "--setenv", "FA_QA_RODADA_PRIMEIRO_PAI", "1", "--setenv", "TMPDIR", estadoRodadaPrimeiroPaiQA,
 		"--perms", "0755", "--dir", "/usr/bin", "--symlink", "usr/bin", "/bin")
 	for _, nome := range []string{"/usr/bin/gpg", "/usr/bin/gpg-agent", "/usr/bin/gpgconf", "/usr/bin/gpg-connect-agent",
 		"/usr/lib/postgresql/17/bin/pg_dump", "/usr/lib/postgresql/17/bin/pg_restore"} {
 		args = append(args, "--ro-bind", nome, nome)
 	}
 	return args, append(fds, socket)
+}
+
+func (p projecaoRodadaPrimeiroPaiQA) projetarEstado(args []string) []string {
+	// O custodiante conserva acesso RO a estado/copias. No ator, somente o
+	// bind sob /tmp é gravável, sem consumir espaço do tmpfs privado de /tmp.
+	copias := p.estado + "/copias"
+	return append(args, "--bind", p.estado, estadoRodadaPrimeiroPaiQA,
+		"--bind", p.autorizacao, autorizarAdocaoPrimeiroPaiQA,
+		"--ro-bind", p.estado+"/trava", estadoRodadaPrimeiroPaiQA+"/trava",
+		"--ro-bind", copias, estadoRodadaPrimeiroPaiQA+"/copias",
+		"--bind", copias, DiretorioCopiasRodadaPrimeiroPaiQA)
 }
 
 // ExecutarAtorRodadaPrimeiroPaiQA expõe o handoff ao teste externo que importa
@@ -154,6 +167,7 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 	journal, trava := estado+"/journal", estado+"/trava"
 	criarDirPrimeiroPaiQA(t, journal, uidAtorSocketQA, 0700)
 	criarDirPrimeiroPaiQA(t, trava, uidAtorSocketQA, 0700)
+	criarDirPrimeiroPaiQA(t, estado+"/copias", uidAtorSocketQA, 0700)
 	ancora := sha256.Sum256([]byte("âncora:" + alvo))
 	ancorab := ancora[:]
 	gravarEstadoRodadaQA(t, journal+"/ancora-qualificacao", ancorab)

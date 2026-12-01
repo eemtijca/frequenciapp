@@ -44,7 +44,7 @@ func executarCoordenadorPrimeiroPaiQA(t *testing.T, i runtimecompose.EntradaRoda
 	if plano.Dados() != i.Evidencia.Vinculo || e.Destino.SocketEsperado.Conferir() != nil || i.PinReceptor.Conferir() != nil {
 		t.Fatal("plano selado ou sockets do ator divergentes")
 	}
-	local := diretorioCicloQA(t, raiz, "copias")
+	local := runtimecompose.DiretorioCopiasRodadaPrimeiroPaiQA
 	estagio := diretorioCicloQA(t, raiz, "estagio")
 	chavesPub, chavesPriv, destinatario := chavesGPGCicloQA(t, ctx, raiz)
 	d, externa, _, _, contarEnvios := espelho.CenarioTLS(t)
