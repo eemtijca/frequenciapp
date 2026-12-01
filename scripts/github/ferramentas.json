@@ -364,6 +364,21 @@
       "estado": "pinado"
     },
     {
+      "arquivo": "tests/kubernetes/agenda-imagem.py",
+      "trecho": "https://get.helm.sh/helm-v3.19.0-linux-amd64.tar.gz\n  a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496",
+      "estado": "pinado"
+    },
+    {
+      "arquivo": "tests/kubernetes/agenda-imagem.py",
+      "trecho": "https://nodejs.org/dist/v26.13.1/node-v26.13.1-linux-x64.tar.xz\n  5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864",
+      "estado": "pinado"
+    },
+    {
+      "arquivo": "tests/kubernetes/agenda-imagem.py",
+      "trecho": "https://go.dev/dl/go1.26.11.linux-amd64.tar.gz\n  9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec",
+      "estado": "pinado"
+    },
+    {
       "arquivo": "tests/servidor/contexto-docker.test.mjs",
       "trecho": "node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1",
       "estado": "pinado"
