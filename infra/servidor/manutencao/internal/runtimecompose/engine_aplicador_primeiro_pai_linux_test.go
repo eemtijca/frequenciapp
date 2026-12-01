@@ -181,24 +181,41 @@ func pastaMarcadorReferenciaQA(t *testing.T, referencia string) string {
 
 func emitirPrimeiroPaiProvisionadoQA(t *testing.T, ctx context.Context, p pedidoReferenciaPrimeiroPaiQA, g genealogiaPrimeiroPaiQA) (Emissao, error) {
 	t.Helper()
+	// Estes preparadores usam Fatal; publica a fase mesmo se não retornarem.
+	preparo := "referencia.engine"
+	defer func() {
+		if preparo != "" && t.Failed() {
+			registrarCadeiaQA(preparo, false)
+		}
+	}()
 	e := iniciarEngineEmQA(t, ctx, referenciaQA, engineReferenciaPrimeiroPaiQA)
+	registrarCadeiaQA(preparo, true)
+	preparo = "referencia.pilha"
 	pilha := e.subirPrimeiroPai(t, ctx, g)
+	registrarCadeiaQA(preparo, true)
+	preparo = ""
 	if p.Adocao.Engine.Redes[redeQA] == pilha.esperado.Engine.Redes[redeQA] || p.Adocao.Engine.Socket.Dispositivo == e.pin.Dispositivo ||
 		p.Adocao.Banco.Socket.Dispositivo == pilha.banco.Banco.Socket.Dispositivo {
+		registrarCadeiaQA("referencia.separacao", false)
 		return Emissao{}, errReferenciaPrimeiroPaiQA
 	}
+	registrarCadeiaQA("referencia.separacao", true)
 	plano, err := implantacao.Preparar(pilha.cfg)
+	registrarCadeiaQA("referencia.plano", err == nil)
 	if err != nil {
 		return Emissao{}, err
 	}
 	troca := pedidoInventariosQA(t, plano, p.Adocao, p.Plano.Vinculo.AlvoOperacional, g.base, g.alvo)
+	preparo = "referencia.marcador"
 	marcador := pastaMarcadorReferenciaQA(t, referenciaQA)
+	preparo = ""
 	a := g.aprovacaoPrimeiroPai(pilha.banco.Banco)
 	// Gera o pin a partir de uma cifra própria do banco de referência.
 	recibo := backupReferenciaPrimeiroPaiQA(t, ctx, e, pilha.banco)
 	a.BackupSHA256 = recibo.SHA256
 	d := migrador.Destino{PSQL: clientePGQA, Socket: filepath.Dir(pilha.banco.Banco.Socket.Caminho), Porta: 5432, Banco: a.Identidade.Banco, Usuario: a.Identidade.Usuario, SocketEsperado: pilha.banco.Banco.Socket}
 	dados, err := e.medirLinhaPrimeiroPai(ctx, pilha.banco)
+	registrarCadeiaQA("referencia.testemunha", err == nil)
 	if err != nil {
 		return Emissao{}, err
 	}
@@ -220,39 +237,66 @@ func emitirPrimeiroPaiProvisionadoQA(t *testing.T, ctx context.Context, p pedido
 		return e.medirLinhaPrimeiroPai(ctx, pilha.banco)
 	}, Aplicar: func(ctx context.Context, destino migrador.Destino, p migrador.Pedido, m string) error {
 		if m != marcador || destino != d || intencao != nil || ctx.Err() != nil || pilha.banco.conferir(ctx) != nil {
+			registrarCadeiaQA("referencia.ddl_precondicoes", false)
 			return errReferenciaPrimeiroPaiQA
 		}
 		var err error
 		intencao, err = registrarIntencaoDDLReferenciaQA(m, plano.Dados(), p, d.SocketEsperado, dados, recibo)
+		registrarCadeiaQA("referencia.ddl_intencao", err == nil)
 		if err != nil {
 			return errReferenciaPrimeiroPaiQA
 		}
 		r, err := executarProcessoSQLPrimeiroPaiQA(t, ctx, pilha.banco, p, intencao)
-		if err != nil || r != migrador.Aplicado {
+		ok := err == nil && r == migrador.Aplicado
+		registrarCadeiaQA("referencia.ddl_aplicacao", ok)
+		if !ok {
 			return errReferenciaPrimeiroPaiQA
 		}
 		return nil
 	}}
 	ler := func(ctx context.Context, destino migrador.Destino, p migrador.Pedido) (migrador.Estado, error) {
 		if destino != d || !semMarcadorPrimeiroPaiQA(marcador) || (intencao != nil && !intencao.conferir()) {
+			registrarCadeiaQA("referencia.catalogo_guarda", false)
 			return migrador.Incerto, errReferenciaPrimeiroPaiQA
 		}
-		return operarSQLPrimeiroPaiQA(t, ctx, pilha.banco, p, "")
+		estado, err := operarSQLPrimeiroPaiQA(t, ctx, pilha.banco, p, "")
+		if err != nil {
+			registrarCadeiaQA("referencia.catalogo_leitura", false)
+		}
+		return estado, err
 	}
 	// As duas bases foram observadas por seus supervisores antes da cópia.
 	historico := append([]lote.Registro(nil), p.Historico...)
 	emissao, err := EmitirAditivaEmReferencia(ctx, troca, i, historico, p.Config, p.Qualificar, e.executorQA(t), ator, ler)
+	registrarCadeiaQA("referencia.emissao", err == nil)
 	if err != nil {
 		return Emissao{}, err
 	}
-	if intencao == nil || !intencao.conferir() || !semMarcadorPrimeiroPaiQA(marcador) {
+	if intencao == nil || !intencao.conferir() {
+		registrarCadeiaQA("referencia.pos_ddl_intencao", false)
 		return Emissao{}, errReferenciaPrimeiroPaiQA
 	}
+	if !semMarcadorPrimeiroPaiQA(marcador) {
+		registrarCadeiaQA("referencia.pos_ddl_marcador", false)
+		return Emissao{}, errReferenciaPrimeiroPaiQA
+	}
+	registrarCadeiaQA("referencia.pos_ddl_marcador", true)
+	preparo = "referencia.pos_troca_app"
 	appAlvo := e.idServico(t, ctx, "app")
-	if appAlvo == pilha.esperado.Engine.Servicos["app"].ID || e.conferirContainerCgroupQA(ctx, appAlvo, 0, "") != nil ||
-		e.conferirContainerCgroupQA(ctx, pilha.banco.id, pilha.banco.pid, pilha.banco.inicio) != nil {
+	preparo = ""
+	if appAlvo == pilha.esperado.Engine.Servicos["app"].ID {
+		registrarCadeiaQA("referencia.pos_troca_app", false)
 		return Emissao{}, errReferenciaPrimeiroPaiQA
 	}
+	if e.conferirContainerCgroupQA(ctx, appAlvo, 0, "") != nil {
+		registrarCadeiaQA("referencia.pos_troca_cgroup_app", false)
+		return Emissao{}, errReferenciaPrimeiroPaiQA
+	}
+	if e.conferirContainerCgroupQA(ctx, pilha.banco.id, pilha.banco.pid, pilha.banco.inicio) != nil {
+		registrarCadeiaQA("referencia.pos_troca_cgroup_banco", false)
+		return Emissao{}, errReferenciaPrimeiroPaiQA
+	}
+	registrarCadeiaQA("referencia.pos_troca_cgroup_banco", true)
 	return emissao, nil
 }
 
@@ -262,37 +306,44 @@ func backupReferenciaPrimeiroPaiQA(t *testing.T, ctx context.Context, e *engineQ
 	// descartada após medir seus bytes; não é o backup recuperado da adoção.
 	chave := make([]byte, 32)
 	_, err := rand.Read(chave)
-	exigirEtapaPrimeiroPaiQA(t, "chave da referência", err)
+	exigirCadeiaQA(t, "referencia.backup_chave", err)
 	chaveHex := hex.EncodeToString(chave)
 	home := referenciaQA + "/gpg"
-	criarDirPrimeiroPaiQA(t, home, 0, 0700)
+	func() {
+		defer func() { registrarCadeiaQA("referencia.backup_chaveiro", !t.Failed()) }()
+		criarDirPrimeiroPaiQA(t, home, 0, 0700)
+	}()
 	const dump = `export PGPASSWORD="$POSTGRES_PASSWORD"; exec pg_dump -w --format=custom -h "$PGHOST" -p 5432 -U postgres -d "$POSTGRES_DB" --schema=public`
-	exigirEtapaPrimeiroPaiQA(t, "pin da referência", b.conferir(ctx))
+	exigirCadeiaQA(t, "referencia.backup_pin", b.conferir(ctx))
 	dados, err := e.dockerLimitado(ctx, nil, 1<<20, "exec", b.id, "sh", "-ec", dump)
-	exigirEtapaPrimeiroPaiQA(t, "dump da referência", err)
+	exigirCadeiaQA(t, "referencia.backup_dump", err)
 	cmd := exec.CommandContext(ctx, "/usr/bin/gpg", "--no-options", "--homedir", home, "--batch", "--pinentry-mode", "loopback", "--passphrase-fd", "3", "--symmetric", "--output", "-")
 	r, w, err := os.Pipe()
-	exigirEtapaPrimeiroPaiQA(t, "canal da chave de referência", err)
+	exigirCadeiaQA(t, "referencia.backup_canal_chave", err)
 	defer r.Close()
 	_, err = w.WriteString(chaveHex + "\n")
-	exigirEtapaPrimeiroPaiQA(t, "chave da referência", errors.Join(err, w.Close()))
+	exigirCadeiaQA(t, "referencia.backup_escrever_chave", errors.Join(err, w.Close()))
 	cmd.ExtraFiles = []*os.File{r}
 	cmd.Stdin = bytes.NewReader(dados)
 	cmd.Env = []string{"HOME=/nonexistent", "PATH=/usr/bin:/bin", "LC_ALL=C"}
 	var out bytes.Buffer
 	cmd.Stdout, cmd.WaitDelay = limiteComMaxQA{&out, 2 << 20}, time.Second
-	exigirEtapaPrimeiroPaiQA(t, "cifra da referência", cmd.Run())
+	exigirCadeiaQA(t, "referencia.backup_cifra", cmd.Run())
 	t.Cleanup(func() {
 		vida, parar := context.WithTimeout(context.Background(), 5*time.Second)
 		defer parar()
 		c := exec.CommandContext(vida, "/usr/bin/gpgconf", "--homedir", home, "--kill", "gpg-agent")
 		c.Env = cmd.Env
-		if c.Run() != nil {
+		err := c.Run()
+		registrarCadeiaQA("referencia.backup_agente", err == nil)
+		if err != nil {
 			t.Error("agente da referência não recolhido")
 		}
 	})
-	if out.Len() == 0 || b.conferir(ctx) != nil {
+	if out.Len() == 0 {
+		registrarCadeiaQA("referencia.backup_saida", false)
 		t.Fatal("cifra da referência não confirmada")
 	}
+	exigirCadeiaQA(t, "referencia.backup_pin_final", b.conferir(ctx))
 	return reciboCifraReferenciaQA{SHA256: shaQA(out.Bytes()), Bytes: out.Len()}
 }

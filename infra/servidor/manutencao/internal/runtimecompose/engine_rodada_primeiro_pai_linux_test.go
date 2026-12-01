@@ -102,6 +102,7 @@ func ExecutarAtorRodadaPrimeiroPaiQA(t *testing.T, executar func(EntradaRodadaPr
 			i.Receptor.Socket != filepath.Dir(i.PinReceptor.Caminho) || i.Receptor.Cluster == i.Origem.Cluster || !hashValido.MatchString(i.RetratoOrigem) {
 			t.Fatal(errAtorPrimeiroPaiQA)
 		}
+		a.marcar = RegistrarMarcoAtorRodadaQA
 		executar(i, e, a.composeAditivo, a.pedirEmissao, a.relerReceptor)
 	})
 }
@@ -208,9 +209,12 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 	var manifesto string
 	var vinculo vinculoFinalizacaoPrimeiroPaiQA
 	var final finalizarAdocaoPrimeiroPaiQA
+	marcar := func(m string) { t.Logf("supervisor: %s", m) }
 	supervisor := supervisorPartidaPrimeiroPaiQA{engine: engine.pin, modelo: v.SHA256ModeloAlvo, conferirSocket: exec.ConferirSocket,
+		marcar: marcar,
 		recuperacao: func(ctx context.Context) (string, error) {
 			if receptor.conferir(ctx) != nil {
+				marcar("pin-receptor-recusado")
 				return "", errObservacaoPrimeiroPaiQA
 			}
 			return observarReceptor(ctx, destinoHost, schemaPrimeiroPaiQA)
@@ -223,6 +227,7 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 		},
 		observar: func(ctx context.Context, f FaseAditiva) (RetratoAditivo, error) {
 			if efeitos.observar == nil {
+				marcar("observador-adocao-ausente")
 				return RetratoAditivo{}, errAtorPrimeiroPaiQA
 			}
 			r, err := efeitos.observar(ctx, f)
@@ -232,18 +237,22 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 			app := r.Estado.App.ID
 			if vinculo.Operacao == "" || app == p.AppBase.ID || r.Estado.App.Revisao != v.Alvo ||
 				r.Estado.Preservados["db"].ID != pilha.banco.id || r.Estado.Redes[redeQA] != descarte.rede {
+				marcar("app-alvo-ou-identidades-divergentes")
 				return RetratoAditivo{}, errObservacaoPrimeiroPaiQA
 			}
 			if engine.conferirContainerCgroupQA(ctx, app, 0, "") != nil ||
 				engine.conferirContainerCgroupQA(ctx, pilha.banco.id, pilha.banco.pid, pilha.banco.inicio) != nil ||
 				engine.conferirContainerCgroupQA(ctx, receptor.id, receptor.pid, receptor.inicio) != nil {
+				marcar("app-alvo-ou-bancos-fora-do-perimetro")
 				return RetratoAditivo{}, errObservacaoPrimeiroPaiQA
 			}
 			ids, err := descarte.ler(ctx, app)
 			if err != nil || (vinculo.Inventario.valido() && vinculo.Inventario != ids) {
+				marcar("inventario-app-alvo-nao-confirmado")
 				return RetratoAditivo{}, errObservacaoPrimeiroPaiQA
 			}
 			vinculo.Inventario = ids
+			marcar("app-alvo-e-inventario-observados")
 			return r, nil
 		},
 		conferirPartida: func(ctx context.Context, pid int32, intencao, recibo string) error {
@@ -263,29 +272,54 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 		},
 	}
 	supervisor.emitir = func(ctx context.Context, pid int32, mater MaterialCanalPrimeiroPaiQA) (Emissao, error) {
-		if manifesto != "" || !flockAtorQA(travaFD, pid) || receptor.conferir(ctx) != nil || pilha.banco.conferir(ctx) != nil || !conferePlanoRodadaQA(m, mater.Plano) {
+		switch {
+		case manifesto != "":
+			marcar("emissao-repetida")
+			return Emissao{}, errAtorPrimeiroPaiQA
+		case !flockAtorQA(travaFD, pid):
+			marcar("trava-ator-nao-confirmada-pre-emissao")
+			return Emissao{}, errAtorPrimeiroPaiQA
+		case receptor.conferir(ctx) != nil:
+			marcar("pin-receptor-divergente-pre-emissao")
+			return Emissao{}, errAtorPrimeiroPaiQA
+		case pilha.banco.conferir(ctx) != nil:
+			marcar("pin-origem-divergente-pre-emissao")
+			return Emissao{}, errAtorPrimeiroPaiQA
+		case !conferePlanoRodadaQA(m, mater.Plano):
+			marcar("plano-adocao-divergente-pre-emissao")
 			return Emissao{}, errAtorPrimeiroPaiQA
 		}
 		observado, err := supervisor.recuperacao(ctx)
 		if err != nil || observado != retrato {
+			marcar("releitura-recuperacao-nao-confirmada")
 			return Emissao{}, errObservacaoPrimeiroPaiQA
 		}
+		marcar("releitura-recuperacao-confirmada")
 		mat, err := conferirMaterialRodadaQA(ctx, raiz, i, cofre, mater)
 		if err != nil {
+			marcar("material-cifrado-nao-confirmado")
 			return Emissao{}, err
 		}
+		marcar("material-cifrado-confirmado")
 		// Nenhum segredo, socket, cifra, caminho gravável ou journal da adoção é projetado na referência.
 		prova, sha, err := emitirEmReferenciaPrimeiroPaiQA(t, ctx, pedidoReferenciaPrimeiroPaiQA{Adocao: adotada, Historico: pilha.retrato.Historico, Plano: mater.Plano,
 			Epoca: entrada.Epoca, Sequencia: entrada.Sequencia, Config: privConfig, Qualificar: privQual}, pilha.banco.Banco.Socket, pilha.banco.pid)
-		if err != nil || !flockAtorQA(travaFD, pid) {
+		if err != nil {
+			marcar("emissao-da-referencia-nao-confirmada")
+			return Emissao{}, errAtorPrimeiroPaiQA
+		}
+		if !flockAtorQA(travaFD, pid) {
+			marcar("trava-ator-nao-confirmada-pos-emissao")
 			return Emissao{}, errAtorPrimeiroPaiQA
 		}
 		observador, err := observadorAdocaoPrimeiroPaiQA(p, Configuracao{Chave: pubConfig, Prova: prova.Prova, Assinatura: prova.Assinatura}, adotada, pilha.banco.Banco.Socket, pilha.banco.pid)
 		if err != nil {
+			marcar("observador-adocao-nao-preparado")
 			return Emissao{}, err
 		}
 		esperado, err := implantacao.CalcularExpectativaAditiva(p, i.Historico, mater.Plano, shaQA(prova.Prova))
 		if err != nil {
+			marcar("expectativa-aditiva-nao-confirmada")
 			return Emissao{}, err
 		}
 		guarda := guardaPartidaAdocaoQA{journal: raiz, trava: travaFD, alvo: alvo, plano: esperado.Vinculo.PlanoSHA256, backup: mat.vinculo,
@@ -296,30 +330,49 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 			// antes do ACK da fixação, portanto antes de autorizar o DDL.
 			copia := partidaRetidaQA{trava: travaFD}
 			if err := copia.fixar(pid); err != nil {
+				marcar("copia-da-trava-nao-fixada")
 				return err
 			}
 			defer copia.fechar()
 			if err := retencao.transmitir(ctx, 'P', syscall.UnixRights(copia.descritor)); err != nil {
+				marcar("retencao-da-trava-nao-confirmada")
 				return err
 			}
-			return custodiaRodadaQA(ctx, estado, cofre, custodiaPedidoRodadaQA{Acao: "fixar", Vinculo: v})
+			if err := custodiaRodadaQA(ctx, estado, cofre, custodiaPedidoRodadaQA{Acao: "fixar", Vinculo: v}); err != nil {
+				marcar("fixacao-custodia-nao-confirmada")
+				return err
+			}
+			marcar("fixacao-custodia-confirmada")
+			return nil
 		}
 		conferir := func(ctx context.Context, v custodiadigital.Vinculo) error {
-			if !semMarcadorRodadaQA(autorizacao, raiz, v.IntencaoSHA256) || custodiaRodadaQA(ctx, estado, cofre, custodiaPedidoRodadaQA{Acao: "conferir", Vinculo: v}) != nil {
+			if !semMarcadorRodadaQA(autorizacao, raiz, v.IntencaoSHA256) {
+				marcar("revogacao-da-autorizacao-ddl-nao-confirmada")
+				return errAtorPrimeiroPaiQA
+			}
+			if custodiaRodadaQA(ctx, estado, cofre, custodiaPedidoRodadaQA{Acao: "conferir", Vinculo: v}) != nil {
+				marcar("releitura-custodia-recusada")
 				return errAtorPrimeiroPaiQA
 			}
 			d := migrador.Pedido{Base: g.base.Revisao, Alvo: g.alvo.Revisao, Arquivos: g.arquivos, Aprovacao: mater.Plano.Aprovacao}
 			estado, err := operarSQLPrimeiroPaiQA(t, ctx, pilha.banco, d, "")
 			if err != nil || estado != migrador.JaAplicado {
+				marcar("ddl-adocao-nao-confirmado-por-leitura-independente")
 				return errObservacaoPrimeiroPaiQA
 			}
 			_, err = engine.medirLinhaPrimeiroPai(ctx, pilha.banco)
+			if err != nil {
+				marcar("testemunha-pos-ddl-divergente")
+				return err
+			}
+			marcar("ddl-adocao-e-testemunha-confirmados")
 			return err
 		}
 		registrar := func(op, digest string) { vinculo.Operacao, vinculo.IntencaoSHA256 = op, digest }
 		efeitos = supervisorAdocaoPrimeiroPaiQA(exec, plano, guarda, vCustodia, partida, registrar, aplicar, conferir, observador)
 		final = finalizacaoPartidaPrimeiroPaiQA{
 			partida: partida, perimetro: perimetro, plano: esperado.Vinculo.PlanoSHA256,
+			marcar: marcar,
 			admitirTerminal: func(ctx context.Context) error {
 				return retencao.transmitir(ctx, 'C', nil)
 			},
@@ -343,6 +396,7 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 			descartar: descarte.descartar, residuos: descarte.residuos,
 		}.finalizador()
 		if efeitos.partir == nil {
+			marcar("supervisor-adocao-nao-preparado")
 			return Emissao{}, errAtorPrimeiroPaiQA
 		}
 		manifesto = sha
@@ -356,8 +410,9 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 	defer fechar()
 	exigirEtapaPrimeiroPaiQA(t, "inventário físico antes do ator", descarte.selarRaiz())
 	var out bytes.Buffer
-	cmd.Stdout = limiteComMaxQA{&out, 4096}
+	cmd.Stdout, cmd.Stderr = canalSaidaAtorRodadaQA(&out, os.Stderr)
 	exigirEtapaPrimeiroPaiQA(t, "partida do ator", cmd.Start())
+	marcar("processo-ator-iniciado")
 	_ = filho.Close()
 	fim := make(chan error, 1)
 	go func() {

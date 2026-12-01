@@ -132,8 +132,13 @@ type massaPrimeiroPaiQA struct {
 
 func consultarRecuperacaoPrimeiroPaiQA(ctx context.Context, b copia.Banco, pin observador.SocketEsperado, cliente, sha string) (string, error) {
 	// O nome da fixture é literal. Uma string de conexão em -d poderia substituir -h.
-	if ctx == nil || ctx.Err() != nil || b.Porta != portaPrimeiroPaiQA || b.Senha != "" || b.Nome != nomeBancoPrimeiroPaiQA || b.Usuario != leitorPrimeiroPaiQA ||
+	if ctx == nil || ctx.Err() != nil {
+		registrarCadeiaQA("retrato_sql.contexto_inicial", false)
+		return "", errObservacaoPrimeiroPaiQA
+	}
+	if b.Porta != portaPrimeiroPaiQA || b.Senha != "" || b.Nome != nomeBancoPrimeiroPaiQA || b.Usuario != leitorPrimeiroPaiQA ||
 		pin.Caminho != filepath.Join(b.Socket, nomeSocketQA) {
+		registrarCadeiaQA("retrato_sql.destino_leitura", false)
 		return "", errObservacaoPrimeiroPaiQA
 	}
 	ctx, cancelar := context.WithTimeout(ctx, 8*time.Second)
@@ -142,6 +147,7 @@ func consultarRecuperacaoPrimeiroPaiQA(ctx context.Context, b copia.Banco, pin o
 		"-XwqAt", "-v", "ON_ERROR_STOP=1", "-h", retratoapp.DiretorioSocketLocal, "-p", "5432", "-U", b.Usuario, "-d", b.Nome,
 		"-c", "BEGIN READ ONLY;", "-c", sqlRecuperacaoPrimeiroPaiQA, "-c", "ROLLBACK;")
 	if err != nil {
+		registrarCadeiaQA("retrato_sql.cliente_e_socket_pinados", false)
 		return "", errObservacaoPrimeiroPaiQA
 	}
 	defer fechar()
@@ -150,7 +156,16 @@ func consultarRecuperacaoPrimeiroPaiQA(ctx context.Context, b copia.Banco, pin o
 	cmd.WaitDelay = time.Second
 	var saida bytes.Buffer
 	cmd.Stdout = limiteQA{&saida}
-	if cmd.Run() != nil || ctx.Err() != nil || pin.Conferir() != nil {
+	if cmd.Run() != nil {
+		registrarCadeiaQA("retrato_sql.consulta", false)
+		return "", errObservacaoPrimeiroPaiQA
+	}
+	if ctx.Err() != nil {
+		registrarCadeiaQA("retrato_sql.contexto_final", false)
+		return "", errObservacaoPrimeiroPaiQA
+	}
+	if pin.Conferir() != nil {
+		registrarCadeiaQA("retrato_sql.pin_final", false)
 		return "", errObservacaoPrimeiroPaiQA
 	}
 	return strings.TrimSpace(saida.String()), nil
@@ -160,6 +175,7 @@ func consultarRecuperacaoPrimeiroPaiQA(ctx context.Context, b copia.Banco, pin o
 // sem copiar conteúdo do recibo. Só o hash da massa cruza a fronteira do teste.
 func medirMassaRecuperacaoPrimeiroPaiQA(ctx context.Context, b retratoapp.BancoEsperado, historico []lote.Registro, cliente string) (string, error) {
 	if !caminhoPrivadoPrimeiroPaiQA(b.Socket.Caminho) || b.Schema != schemaPrimeiroPaiQA || !identidadePositivaPrimeiroPaiQA(b) {
+		registrarCadeiaQA("retrato_sql.pin_esperado", false)
 		return "", errObservacaoPrimeiroPaiQA
 	}
 	v, err := consultarRecuperacaoPrimeiroPaiQA(ctx, copia.Banco{Socket: filepath.Dir(b.Socket.Caminho), Porta: int(b.Porta), Nome: b.Nome, Usuario: b.UsuarioLeitura, Cluster: b.Cluster}, b.Socket, cliente, b.SHA256Psql)
@@ -170,9 +186,24 @@ func medirMassaRecuperacaoPrimeiroPaiQA(ctx context.Context, b retratoapp.BancoE
 		Porta                                          uint16
 		massaPrimeiroPaiQA
 	}
-	if err != nil || json.Unmarshal([]byte(v), &r) != nil || r.Cluster != b.Cluster || r.Banco != b.Nome || r.Usuario != b.UsuarioLeitura || r.Schema != b.Schema ||
-		r.BancoOID != b.BancoOID || r.SchemaOID != b.SchemaOID || r.Inicio != b.InicioMicros || r.Dados != b.DiretorioDados || r.Porta != b.Porta ||
-		len(historico) != 1 || !slices.Equal(r.Historico, historico) || len(r.Series) != 1 || len(r.Series[0]) != 3 || r.AditivaExiste == nil || *r.AditivaExiste {
+	if err != nil {
+		return "", errObservacaoPrimeiroPaiQA
+	}
+	if json.Unmarshal([]byte(v), &r) != nil {
+		registrarCadeiaQA("retrato_sql.decodificacao", false)
+		return "", errObservacaoPrimeiroPaiQA
+	}
+	if r.Cluster != b.Cluster || r.Banco != b.Nome || r.Usuario != b.UsuarioLeitura || r.Schema != b.Schema ||
+		r.BancoOID != b.BancoOID || r.SchemaOID != b.SchemaOID || r.Inicio != b.InicioMicros || r.Dados != b.DiretorioDados || r.Porta != b.Porta {
+		registrarCadeiaQA("retrato_sql.identidade", false)
+		return "", errObservacaoPrimeiroPaiQA
+	}
+	if len(historico) != 1 || !slices.Equal(r.Historico, historico) {
+		registrarCadeiaQA("retrato_sql.historico", false)
+		return "", errObservacaoPrimeiroPaiQA
+	}
+	if len(r.Series) != 1 || len(r.Series[0]) != 3 || r.AditivaExiste == nil || *r.AditivaExiste {
+		registrarCadeiaQA("retrato_sql.massa_base", false)
 		return "", errObservacaoPrimeiroPaiQA
 	}
 	var id, nome string
@@ -180,9 +211,11 @@ func medirMassaRecuperacaoPrimeiroPaiQA(ctx context.Context, b retratoapp.BancoE
 	linha := r.Series[0]
 	if json.Unmarshal(linha[0], &id) != nil || id == "" || json.Unmarshal(linha[1], &nome) != nil || nome != nomeTestemunhaPrimeiroPaiQA ||
 		json.Unmarshal(linha[2], &ordem) != nil || ordem != 1 {
+		registrarCadeiaQA("retrato_sql.linha_testemunha", false)
 		return "", errObservacaoPrimeiroPaiQA
 	}
 	massa, err := json.Marshal(r.massaPrimeiroPaiQA)
+	registrarCadeiaQA("retrato_sql.retrato_base", err == nil)
 	if err != nil {
 		return "", errObservacaoPrimeiroPaiQA
 	}
@@ -194,10 +227,18 @@ func vincularLeitorRecuperacaoPrimeiroPaiQA(receptor copia.Banco, identidade ret
 	return func(ctx context.Context, b copia.Banco, schema string) (string, error) {
 		if b != receptor || b.Nome != identidade.Nome || b.Cluster != identidade.Cluster || b.Socket != filepath.Dir(identidade.Socket.Caminho) ||
 			b.Porta != int(identidade.Porta) || schema != schemaPrimeiroPaiQA || !hashValido.MatchString(testemunho) {
+			registrarCadeiaQA("recuperacao.vinculo_receptor", false)
 			return "", errObservacaoPrimeiroPaiQA
 		}
+		registrarCadeiaQA("recuperacao.vinculo_receptor", true)
 		h, err := medirMassaRecuperacaoPrimeiroPaiQA(ctx, identidade, historico, cliente)
-		if err != nil || h != testemunho {
+		if err != nil {
+			registrarCadeiaQA("recuperacao.reler_massa", false)
+			return "", errObservacaoPrimeiroPaiQA
+		}
+		confere := h == testemunho
+		registrarCadeiaQA("recuperacao.testemunha_confere", confere)
+		if !confere {
 			return "", errObservacaoPrimeiroPaiQA
 		}
 		return h, nil

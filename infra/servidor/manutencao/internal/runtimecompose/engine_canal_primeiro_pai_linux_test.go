@@ -28,18 +28,23 @@ type MaterialCanalPrimeiroPaiQA struct {
 func (s supervisorPartidaPrimeiroPaiQA) responderPreparo(ctx context.Context, c *net.UnixConn, pid int32, q quadroAtorPrimeiroPaiQA) error {
 	var resp any
 	if s.conferirSocket(ctx, s.engine) != nil {
+		s.marco("pin-do-preparo-recusado")
 		return errAtorPrimeiroPaiQA
 	}
 	switch q.Acao {
 	case "emitir":
+		s.marco("pedido-emissao-recebido")
 		if q.Material == nil || s.emitir == nil || q != (quadroAtorPrimeiroPaiQA{Acao: q.Acao, Material: q.Material}) {
+			s.marco("pedido-emissao-invalido")
 			return errAtorPrimeiroPaiQA
 		}
 		p, err := s.emitir(ctx, pid, *q.Material)
 		if err != nil || !emissaoCompletaPrimeiroPaiQA(p) {
+			s.marco("emissao-sem-envelopes-validos")
 			return errAtorPrimeiroPaiQA
 		}
 		resp = p
+		s.marco("emissao-preparada")
 	case "recuperacao":
 		if s.recuperacao == nil || q != (quadroAtorPrimeiroPaiQA{Acao: q.Acao}) {
 			return errAtorPrimeiroPaiQA
@@ -53,14 +58,27 @@ func (s supervisorPartidaPrimeiroPaiQA) responderPreparo(ctx context.Context, c 
 		return errAtorPrimeiroPaiQA
 	}
 	dados, err := json.Marshal(resp)
+	emissao := q.Acao == "emitir"
 	if err != nil || len(dados) > limiteRetratoAtorQA || ctx.Err() != nil {
+		if emissao {
+			s.marco("resposta-emissao-nao-admitida")
+		}
 		return errAtorPrimeiroPaiQA
 	}
 	if c.SetWriteDeadline(time.Now().Add(3*time.Second)) != nil {
+		if emissao {
+			s.marco("prazo-de-envio-nao-fixado")
+		}
 		return errAtorPrimeiroPaiQA
 	}
 	if n, err := c.Write(dados); err != nil || n != len(dados) {
+		if emissao {
+			s.marco("envio-emissao-nao-confirmado")
+		}
 		return errAtorPrimeiroPaiQA
+	}
+	if emissao {
+		s.marco("resposta-emissao-enviada")
 	}
 	return c.SetWriteDeadline(time.Time{})
 }
@@ -75,8 +93,10 @@ func (a *executorAtorPrimeiroPaiQA) pedirEmissao(ctx context.Context, m Material
 	}
 	prova, err := lerQuadroPrimeiroPaiQA[Emissao](bytes.NewReader(b[:n]), limiteRetratoAtorQA)
 	if err != nil || !emissaoCompletaPrimeiroPaiQA(prova) {
+		a.marco("envelope-emissao-recusado")
 		return Emissao{}, "", errAtorPrimeiroPaiQA
 	}
+	a.marco("envelope-emissao-decodificado")
 	return prova, shaQA(prova.Recibo.Manifesto), nil
 }
 

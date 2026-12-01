@@ -38,6 +38,13 @@ type executorAtorPrimeiroPaiQA struct {
 	manifesto string
 	intencao  string
 	mu        sync.Mutex
+	marcar    func(string)
+}
+
+func (a *executorAtorPrimeiroPaiQA) marco(m string) {
+	if a.marcar != nil {
+		a.marcar(m)
+	}
 }
 
 var _ Executor = (*executorAtorPrimeiroPaiQA)(nil)
@@ -61,6 +68,7 @@ func (a *executorAtorPrimeiroPaiQA) solicitar(ctx context.Context, v custodiadig
 		return err
 	}
 	a.intencao = v.IntencaoSHA256
+	a.marco("fixacao-confirmada")
 	return nil
 }
 
@@ -95,6 +103,10 @@ func (a *executorAtorPrimeiroPaiQA) trocar(ctx context.Context, q quadroAtorPrim
 }
 
 func (a *executorAtorPrimeiroPaiQA) trocarComPrazo(ctx context.Context, q quadroAtorPrimeiroPaiQA, resposta []byte, duracao time.Duration) (int, error) {
+	emissao := q.Acao == "emitir"
+	if emissao {
+		a.marco("pedido-emissao-iniciado")
+	}
 	if ctx == nil || ctx.Err() != nil || a.canal == nil {
 		return 0, errAtorPrimeiroPaiQA
 	}
@@ -112,12 +124,24 @@ func (a *executorAtorPrimeiroPaiQA) trocarComPrazo(ctx context.Context, q quadro
 		return 0, errAtorPrimeiroPaiQA
 	}
 	if n, err := a.canal.Write(b); err != nil || n != len(b) {
+		if emissao {
+			a.marco("pedido-emissao-recusado")
+		}
 		return 0, errAtorPrimeiroPaiQA
+	}
+	if emissao {
+		a.marco("pedido-emissao-enviado")
 	}
 	n, _, flags, _, err := a.canal.ReadMsgUnix(resposta, nil)
 	if err != nil || n == 0 || flags&(syscall.MSG_TRUNC|syscall.MSG_CTRUNC) != 0 || ctx.Err() != nil {
+		if emissao {
+			a.marco("resposta-emissao-recusada")
+		}
 		_ = a.canal.Close()
 		return 0, errAtorPrimeiroPaiQA
+	}
+	if emissao {
+		a.marco("resposta-emissao-lida")
 	}
 	return n, nil
 }
@@ -203,6 +227,13 @@ type supervisorPartidaPrimeiroPaiQA struct {
 	conferirPartida func(context.Context, int32, string, string) error
 	partir          func(context.Context) error
 	observar        ObservadorAditivo
+	marcar          func(string)
+}
+
+func (s supervisorPartidaPrimeiroPaiQA) marco(m string) {
+	if s.marcar != nil {
+		s.marcar(m)
+	}
 }
 
 func (s supervisorPartidaPrimeiroPaiQA) conferirVinculoAtor(ctx context.Context, q quadroAtorPrimeiroPaiQA) bool {
@@ -234,6 +265,13 @@ func (s supervisorPartidaPrimeiroPaiQA) servir(ctx context.Context, canal *net.U
 			return nil
 		}
 		if err != nil || ctx.Err() != nil || (pid != 0 && pid != peer) {
+			if ctx.Err() != nil {
+				s.marco("contexto-cancelado-na-leitura")
+			} else if errors.Is(err, io.EOF) {
+				s.marco("canal-fechou-antes-da-partida")
+			} else {
+				s.marco("quadro-ou-credencial-recusados")
+			}
 			return errAtorPrimeiroPaiQA
 		}
 		pid = peer
@@ -244,14 +282,18 @@ func (s supervisorPartidaPrimeiroPaiQA) servir(ctx context.Context, canal *net.U
 			continue
 		}
 		if q.Acao == "observar" {
+			s.marco("observacao-solicitada")
 			if q != (quadroAtorPrimeiroPaiQA{Acao: "observar", Fase: q.Fase}) ||
 				(!partiu && q.Fase != ObservarAppBase) || (partiu && q.Fase != ObservarAppAlvo) ||
 				s.responderObservacao(ctx, canal, q.Fase) != nil {
+				s.marco("observacao-recusada")
 				return errAtorPrimeiroPaiQA
 			}
+			s.marco("observacao-enviada")
 			continue
 		}
 		if !s.conferirVinculoAtor(ctx, q) {
+			s.marco("vinculo-do-quadro-recusado")
 			return errAtorPrimeiroPaiQA
 		}
 		switch q.Acao {
@@ -260,24 +302,31 @@ func (s supervisorPartidaPrimeiroPaiQA) servir(ctx context.Context, canal *net.U
 				return errAtorPrimeiroPaiQA
 			}
 		case "fixar":
+			s.marco("fixacao-solicitada")
 			if intencao != "" || q.ModeloSHA256 != "" || !hashValido.MatchString(q.IntencaoSHA256) || !hashValido.MatchString(q.ReciboSHA256) ||
 				s.fixar(ctx, pid, q.IntencaoSHA256, q.ReciboSHA256) != nil {
+				s.marco("fixacao-recusada")
 				return errAtorPrimeiroPaiQA
 			}
 			intencao, recibo = q.IntencaoSHA256, q.ReciboSHA256
+			s.marco("fixacao-verificada")
 		case "partir":
+			s.marco("partida-solicitada")
 			if partiu || intencao == "" || q.IntencaoSHA256 != intencao || q.ModeloSHA256 != s.modelo || q.ReciboSHA256 != "" ||
 				s.conferirPartida(ctx, pid, intencao, recibo) != nil || ctx.Err() != nil {
+				s.marco("partida-recusada")
 				return errAtorPrimeiroPaiQA
 			}
 			partiu = true
 			if err := s.partir(ctx); err != nil {
+				s.marco("partida-sem-confirmacao")
 				return errAtorPrimeiroPaiQA
 			}
 		default:
 			return errAtorPrimeiroPaiQA
 		}
 		if !confirmarQuadroAtorQA(ctx, canal) {
+			s.marco("ack-sem-confirmacao")
 			return errAtorPrimeiroPaiQA
 		}
 	}
