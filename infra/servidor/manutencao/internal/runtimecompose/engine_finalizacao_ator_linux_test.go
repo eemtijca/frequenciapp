@@ -104,12 +104,12 @@ func (f finalizacaoPartidaPrimeiroPaiQA) confirmar(ctx context.Context, intencao
 	}
 	// O custodiante usa a própria descrição retida. O ACK não libera a trava.
 	if ctx.Err() != nil || !f.partida.travada() || f.admitirTerminal(ctx) != nil || ctx.Err() != nil || !f.partida.travada() {
-		return zero, errAtorPrimeiroPaiQA
+		return zero, errTerminalPrimeiroPaiQA
 	}
 	r, err := f.terminal(ctx, v.Operacao, intencao)
 	if err != nil || ctx.Err() != nil || !f.partida.travada() || r.Operacao != v.Operacao || r.PlanoSHA256 != f.plano || !hashValido.MatchString(r.RegistroSHA256) ||
 		r.Desfecho.IntencaoSHA256 != intencao || r.Desfecho.Situacao != "aplicado" || !hashValido.MatchString(r.Desfecho.ProvaSHA256) {
-		return zero, errAtorPrimeiroPaiQA
+		return zero, errTerminalPrimeiroPaiQA
 	}
 	return atual, nil
 }

@@ -38,13 +38,34 @@ type finalizarAdocaoPrimeiroPaiQA struct {
 	limpar   func(context.Context) error
 }
 
+// Os motivos de recolhimento são locais; não propagam erros de processos ou callbacks.
+type etapaRecolhimentoPrimeiroPaiQA string
+
+func (e etapaRecolhimentoPrimeiroPaiQA) Error() string { return "etapa=" + string(e) }
+func (e etapaRecolhimentoPrimeiroPaiQA) Unwrap() error { return errAtorPrimeiroPaiQA }
+
+const errTerminalPrimeiroPaiQA = etapaRecolhimentoPrimeiroPaiQA("terminal")
+
 func (f finalizarAdocaoPrimeiroPaiQA) recolher(ctx context.Context, intencao string, ator, broker error) error {
-	if ctx.Err() != nil || ator != nil || broker != nil || !hashValido.MatchString(intencao) ||
-		f.conferir == nil || f.limpar == nil || f.conferir(ctx, intencao) != nil || ctx.Err() != nil {
-		return errAtorPrimeiroPaiQA
+	switch {
+	case ctx.Err() != nil:
+		return etapaRecolhimentoPrimeiroPaiQA("contexto")
+	case ator != nil:
+		return etapaRecolhimentoPrimeiroPaiQA("ator")
+	case broker != nil:
+		return etapaRecolhimentoPrimeiroPaiQA("broker")
+	case !hashValido.MatchString(intencao):
+		return etapaRecolhimentoPrimeiroPaiQA("intencao")
+	case f.conferir == nil || f.limpar == nil:
+		return etapaRecolhimentoPrimeiroPaiQA("finalizador")
+	}
+	if err := f.conferir(ctx, intencao); err == errTerminalPrimeiroPaiQA {
+		return errTerminalPrimeiroPaiQA
+	} else if err != nil || ctx.Err() != nil {
+		return etapaRecolhimentoPrimeiroPaiQA("confirmacao")
 	}
 	if err := f.limpar(ctx); err != nil || ctx.Err() != nil {
-		return errAtorPrimeiroPaiQA
+		return etapaRecolhimentoPrimeiroPaiQA("descarte")
 	}
 	return nil
 }
