@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -90,6 +91,7 @@ func TestDDLPrimeiroPaiSemDevolucaoAntecipada(t *testing.T) {
 				}
 			}()
 			fim := make(chan error, 1)
+			var sinais []string // Lidos somente depois de receber fim.
 			pRecebido := make(chan struct{})
 			tentarACK := make(chan struct{})
 			go func() {
@@ -104,7 +106,9 @@ func TestDDLPrimeiroPaiSemDevolucaoAntecipada(t *testing.T) {
 						}
 					}
 					return true
-				}, func() bool { return caso != "cargas_vivas" }, drenada)
+				}, func() bool { return caso != "cargas_vivas" }, drenada, func(f string, a ...any) {
+					sinais = append(sinais, fmt.Sprintf(f, a...))
+				})
 			}()
 			if err := c.transmitir(ctx, 'T', syscall.UnixRights(int(pin.Fd()))); err != nil {
 				t.Fatal(err)
@@ -169,6 +173,37 @@ func TestDDLPrimeiroPaiSemDevolucaoAntecipada(t *testing.T) {
 					t.Fatal("o guardião retornou antes da drenagem")
 				default:
 				}
+				if caso == "cargas_vivas" {
+					vazio := estadoCgroupQA{"populated 1\n", "nr_descendants 6\nnr_dying_descendants 0\n", ""}
+					avisos := 0
+					aguardarDrenagemCgroupQA(-time.Second, func() string {
+						if falta := vazio.faltaVazio(6); falta != "" {
+							return "cargas_" + falta
+						}
+						return ""
+					}, func(f string, a ...any) {
+						t.Logf(f, a...)
+						sinal := fmt.Sprintf(f, a...)
+						switch avisos {
+						case 0:
+							if sinal != "cgroup etapa=drenagem estado=prazo_esgotado primeira_condicao=cargas_populacao acao=manter_perimetro" {
+								t.Fatalf("aviso de drenagem incorreto: %s", sinal)
+							}
+							vazio.eventos = "populated 0\n"
+						case 1:
+							if sinal != "cgroup etapa=drenagem estado=provada" {
+								t.Fatalf("prova de drenagem ausente: %s", sinal)
+							}
+						default:
+							t.Fatal("repetição de sinal da drenagem")
+						}
+						testarPosseCustodiaSinteticaQA(t, outro, true)
+						avisos++
+					})
+					if avisos != 2 {
+						t.Fatal("drenagem sem recibo completo")
+					}
+				}
 				close(drenada)
 			}
 			select {
@@ -178,6 +213,26 @@ func TestDDLPrimeiroPaiSemDevolucaoAntecipada(t *testing.T) {
 				}
 			case <-ctx.Done():
 				t.Fatal("o guardião não encerrou após a prova ou a recusa inicial")
+			}
+			for _, sinal := range sinais {
+				t.Log(sinal)
+			}
+			const pedido = "cgroup etapa=terminal quadro=C estado=pedido_autenticado"
+			const ack = "cgroup etapa=terminal quadro=C estado=gravado_no_canal"
+			trilha := strings.Join(sinais, "\n")
+			switch caso {
+			case "nominal":
+				if !strings.HasSuffix(trilha, pedido+"\n"+ack) {
+					t.Fatal("C confirmado sem trilha de autenticação e gravação")
+				}
+			case "cargas_vivas":
+				if !strings.HasSuffix(trilha, pedido+"\ncgroup etapa=terminal quadro=C estado=recusado motivo=prova_terminal") {
+					t.Fatal("recusa de C sem identificação da prova terminal")
+				}
+			default:
+				if strings.Contains(trilha, ack) {
+					t.Fatal("C confirmado em cenário de recusa")
+				}
 			}
 			testarPosseCustodiaSinteticaQA(t, outro, false)
 		})
@@ -237,7 +292,7 @@ func TestAuxiliarCustodiaCgroupQA(t *testing.T) {
 				close(drenada)
 			}
 		}()
-		if err := guardarRetencaoCgroupQA(ctx, c, credCustodiaSinteticaQA(pid), func() bool { return true }, func() bool { return true }, drenada); err == nil || ctx.Err() == nil {
+		if err := guardarRetencaoCgroupQA(ctx, c, credCustodiaSinteticaQA(pid), func() bool { return true }, func() bool { return true }, drenada, t.Logf); err == nil || ctx.Err() == nil {
 			t.Fatal("sinal convertido em sucesso")
 		}
 	default:

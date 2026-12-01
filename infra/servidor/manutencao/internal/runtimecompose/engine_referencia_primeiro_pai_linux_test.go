@@ -76,44 +76,88 @@ const testeReferenciaPrimeiroPaiQA = "TestEmitirDDLPrimeiroPaiNaReferencia"
 
 func emitirEmReferenciaPrimeiroPaiQA(t *testing.T, ctx context.Context, p pedidoReferenciaPrimeiroPaiQA, fonte observador.SocketEsperado, pidPG int32) (Emissao, string, error) {
 	t.Helper()
-	if ctx == nil || ctx.Err() != nil || !p.confere() || !perimetroOrigemPrimeiroPaiQA(p.Adocao) {
+	if ctx == nil || ctx.Err() != nil {
+		registrarCadeiaQA("referencia_pai.contexto_inicial", false)
+		return Emissao{}, "", errReferenciaPrimeiroPaiQA
+	}
+	if !p.confere() {
+		registrarCadeiaQA("referencia_pai.pedido", false)
+		return Emissao{}, "", errReferenciaPrimeiroPaiQA
+	}
+	if !perimetroOrigemPrimeiroPaiQA(p.Adocao) {
+		registrarCadeiaQA("referencia_pai.perimetro_origem", false)
 		return Emissao{}, "", errReferenciaPrimeiroPaiQA
 	}
 	ctx, cancelar := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancelar()
 	pg, err := projetarPinPGAdoQA(ctx, p.Adocao, fonte, pidPG)
+	registrarCadeiaQA("referencia_pai.pin_origem", err == nil)
 	if err != nil {
 		return Emissao{}, "", errReferenciaPrimeiroPaiQA
 	}
 	defer pg.Close()
 	b, err := json.Marshal(p)
 	if err != nil || len(b) > limitePedidoPrimeiroPaiQA {
+		registrarCadeiaQA("referencia_pai.serializacao_pedido", false)
 		return Emissao{}, "", errReferenciaPrimeiroPaiQA
 	}
 	canal, err := os.CreateTemp(raizQA, "primeiro-pai-")
 	if err != nil {
+		registrarCadeiaQA("referencia_pai.criar_descritor", false)
 		return Emissao{}, "", errReferenciaPrimeiroPaiQA
 	}
 	defer canal.Close()
 	if os.Remove(canal.Name()) != nil {
+		registrarCadeiaQA("referencia_pai.desvincular_descritor", false)
 		return Emissao{}, "", errReferenciaPrimeiroPaiQA
 	}
+	registrarCadeiaQA("referencia_pai.descritor_privado", true)
+	// O construtor pode recusar a captura dos namespaces com Fatal.
+	preparado := false
+	defer func() {
+		if !preparado && t.Failed() {
+			registrarCadeiaQA("referencia_pai.namespaces", false)
+		}
+	}()
 	cmd := comandoReferenciaQA(t, ctx, testeReferenciaPrimeiroPaiQA, "4m30s")
+	preparado = true
 	cmd.Stdin, cmd.ExtraFiles = bytes.NewReader(b), []*os.File{canal}
 	cmd.WaitDelay = 2 * time.Second
-	// Não propaga diagnósticos que possam conter detalhes do perímetro.
-	if cmd.Run() != nil || ctx.Err() != nil {
+	cmd.Stderr = novaTrilhaFilhoCadeiaQA(os.Stderr, etapasReferenciaCadeiaQA)
+	err = cmd.Start()
+	registrarCadeiaQA("referencia_pai.iniciar", err == nil)
+	if err != nil {
 		return Emissao{}, "", errReferenciaPrimeiroPaiQA
 	}
+	err = cmd.Wait()
+	registrarCadeiaQA("referencia_pai.saida", err == nil)
+	if ctx.Err() != nil {
+		registrarCadeiaQA("referencia_pai.contexto_final", false)
+	}
+	if err != nil || ctx.Err() != nil {
+		return Emissao{}, "", errReferenciaPrimeiroPaiQA
+	}
+	return relerEmissaoCadeiaQA(canal)
+}
+
+func relerEmissaoCadeiaQA(canal io.ReadSeeker) (Emissao, string, error) {
 	if _, err := canal.Seek(0, io.SeekStart); err != nil {
+		registrarCadeiaQA("manifesto.rebobinar", false)
 		return Emissao{}, "", errReferenciaPrimeiroPaiQA
 	}
 	emissao, err := lerQuadroPrimeiroPaiQA[Emissao](canal, limiteRespostaPrimeiroPaiQA)
-	if err != nil || !emissaoCompletaPrimeiroPaiQA(emissao) {
+	registrarCadeiaQA("manifesto.quadro_canonico", err == nil)
+	if err != nil {
 		return Emissao{}, "", errReferenciaPrimeiroPaiQA
 	}
-	t.Log("referência recolhida; envelopes recebidos pelo canal privado após a limpeza")
-	return emissao, somaProva(emissao.Recibo.Manifesto), nil
+	completa := emissaoCompletaPrimeiroPaiQA(emissao)
+	registrarCadeiaQA("manifesto.envelopes_completos", completa)
+	if !completa {
+		return Emissao{}, "", errReferenciaPrimeiroPaiQA
+	}
+	sha := somaProva(emissao.Recibo.Manifesto)
+	registrarCadeiaQA("manifesto.digest_fixado", true)
+	return emissao, sha, nil
 }
 
 // O gate inicial exige uma raiz vazia. Aqui a adoção já está provisionada,
@@ -148,10 +192,12 @@ func prepararEmissaoPrimeiroPaiQA(p pedidoReferenciaPrimeiroPaiQA, g genealogiaP
 	if !p.confere() || g.base.Revisao != m.Vinculo.Base || g.alvo.Revisao != m.Vinculo.Alvo ||
 		troca.AlvoOperacional != m.Vinculo.AlvoOperacional || len(entrada.PedidoDDL.Arquivos) != 0 ||
 		entrada.PlanoAdotado.Vinculo != (migracaooperacional.Plano{}).Vinculo || entrada.PedidoDDL.Autorizacao != nil || entrada.PedidoDDL.IntencaoSHA256 != "" {
+		registrarCadeiaQA("referencia.vinculo_entrada", false)
 		return implantacao.Pedido{}, EntradaEmissaoTransicao{}, errReferenciaPrimeiroPaiQA
 	}
 	arquivos, err := migracaooperacional.ConferirLoteAditivo(migracaooperacional.PrimeiroPaiAditivo{Base: g.base, Alvo: g.alvo, Historico: g.historico}, m.Aprovacao)
 	if err != nil || !slices.Equal(arquivos, g.arquivos) {
+		registrarCadeiaQA("referencia.lote_aditivo", false)
 		return implantacao.Pedido{}, EntradaEmissaoTransicao{}, errReferenciaPrimeiroPaiQA
 	}
 	troca.MigracoesBase, troca.MigracoesAlvo = g.base, g.alvo
@@ -161,9 +207,15 @@ func prepararEmissaoPrimeiroPaiQA(p pedidoReferenciaPrimeiroPaiQA, g genealogiaP
 	ddl.Base, ddl.Alvo, ddl.Arquivos = g.base.Revisao, g.alvo.Revisao, arquivos
 	ddl.Aprovacao.Base, ddl.Aprovacao.Alvo = ddl.Base, ddl.Alvo
 	ddl.Aprovacao.Anteriores, ddl.Aprovacao.Novas = slices.Clone(m.Aprovacao.Anteriores), slices.Clone(m.Aprovacao.Novas)
-	if ddl.Aprovacao.BackupSHA256 == m.Aprovacao.BackupSHA256 || migrador.ValidarAditiva(*ddl) != nil {
+	if ddl.Aprovacao.BackupSHA256 == m.Aprovacao.BackupSHA256 {
+		registrarCadeiaQA("referencia.ddl_backup_independente", false)
 		return implantacao.Pedido{}, EntradaEmissaoTransicao{}, errReferenciaPrimeiroPaiQA
 	}
+	if migrador.ValidarAditiva(*ddl) != nil {
+		registrarCadeiaQA("referencia.ddl_pedido", false)
+		return implantacao.Pedido{}, EntradaEmissaoTransicao{}, errReferenciaPrimeiroPaiQA
+	}
+	registrarCadeiaQA("referencia.ddl_pedido", true)
 	return troca, entrada, nil
 }
 
@@ -173,58 +225,108 @@ func TestEmitirDDLPrimeiroPaiNaReferencia(t *testing.T) {
 
 func servirReferenciaPrimeiroPaiQA(t *testing.T, emitir emissorPrimeiroPaiQA) {
 	t.Helper()
+	if os.Getenv("FA_QA_ENGINE") != "" {
+		defer func() {
+			if t.Failed() {
+				// As recusas das etapas posteriores já foram publicadas.
+			}
+		}()
+	}
+	etapaFatal := "referencia.perimetro"
+	defer func() {
+		if etapaFatal != "" && t.Failed() {
+			registrarCadeiaQA(etapaFatal, false)
+		}
+	}()
 	exigirPerimetroQA(t, true)
+	registrarCadeiaQA(etapaFatal, true)
+	etapaFatal = ""
 	if emitir == nil {
+		registrarCadeiaQA("referencia.emissor", false)
 		t.Fatal("adaptadores do ensaio DDL de primeiro pai não instalados")
 	}
 	syscall.CloseOnExec(3)
 	saida := os.NewFile(3, "emissao-primeiro-pai")
 	if saida == nil {
+		registrarCadeiaQA("referencia.descritor", false)
 		t.Fatal(errReferenciaPrimeiroPaiQA)
 	}
 	var st syscall.Stat_t
 	if syscall.Fstat(3, &st) != nil || st.Mode != syscall.S_IFREG|0600 || st.Nlink != 0 || st.Uid != uint32(os.Geteuid()) || st.Size != 0 {
 		_ = saida.Close()
+		registrarCadeiaQA("referencia.descritor", false)
 		t.Fatal(errReferenciaPrimeiroPaiQA)
 	}
+	registrarCadeiaQA("referencia.descritor", true)
 	var b []byte
+	var pronta bool
 	// Registra a saída antes do provisionamento: as limpezas do emissor são
 	// recolhidas em ordem inversa. A falha da limpeza não publica envelopes.
 	t.Cleanup(func() {
 		defer saida.Close()
-		if !t.Failed() && len(b) != 0 {
-			if n, err := saida.Write(b); err != nil || n != len(b) {
+		if !pronta || len(b) == 0 {
+			return
+		}
+		registrarCadeiaQA("referencia.limpeza", !t.Failed())
+		if !t.Failed() {
+			n, err := saida.Write(b)
+			ok := err == nil && n == len(b)
+			registrarCadeiaQA("referencia.publicacao", ok)
+			if !ok {
 				t.Error(errReferenciaPrimeiroPaiQA)
 			}
 		}
 	})
 	p, err := lerQuadroPrimeiroPaiQA[pedidoReferenciaPrimeiroPaiQA](os.Stdin, limitePedidoPrimeiroPaiQA)
-	if err != nil || !p.confere() {
+	registrarCadeiaQA("referencia.quadro", err == nil)
+	if err != nil {
 		t.Fatal(errReferenciaPrimeiroPaiQA)
 	}
-	exigirAdocaoOcultaPrimeiroPaiQA(t)
+	confere := p.confere()
+	registrarCadeiaQA("referencia.pedido", confere)
+	if !confere {
+		t.Fatal(errReferenciaPrimeiroPaiQA)
+	}
+	exigirAdocaoOcultaPrimeiroPaiQA(t, "referencia.adocao_oculta")
 	ctx, cancelar := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancelar()
+	etapaFatal = "referencia.ler_genealogia"
 	g := lerGenealogiaPrimeiroPaiQA(t, ctx, ferramentasQA+"/primeiro-pai.git")
+	etapaFatal = ""
 	if p.Plano.Vinculo.Base != g.base.Revisao || p.Plano.Vinculo.Alvo != g.alvo.Revisao || !slices.Equal(p.Historico, g.historico) {
+		registrarCadeiaQA("referencia.genealogia", false)
 		t.Fatal("pedido não corresponde à genealogia da referência")
 	}
+	registrarCadeiaQA("referencia.genealogia", true)
 	e, err := emitir(t, ctx, p, g)
-	if err != nil || !emissaoCompletaPrimeiroPaiQA(e) || ctx.Err() != nil {
+	if err != nil {
 		t.Fatal(errReferenciaPrimeiroPaiQA)
 	}
-	exigirAdocaoOcultaPrimeiroPaiQA(t)
+	completa := emissaoCompletaPrimeiroPaiQA(e)
+	registrarCadeiaQA("referencia.envelopes", completa)
+	if !completa {
+		t.Fatal(errReferenciaPrimeiroPaiQA)
+	}
+	if ctx.Err() != nil {
+		registrarCadeiaQA("referencia.contexto_emissao", false)
+		t.Fatal(errReferenciaPrimeiroPaiQA)
+	}
+	exigirAdocaoOcultaPrimeiroPaiQA(t, "referencia.adocao_oculta_final")
 	b, err = json.Marshal(e)
-	if err != nil || len(b) > limiteRespostaPrimeiroPaiQA {
+	pronta = err == nil && len(b) <= limiteRespostaPrimeiroPaiQA
+	registrarCadeiaQA("referencia.serializacao", pronta)
+	if !pronta {
 		t.Fatal(errReferenciaPrimeiroPaiQA)
 	}
 }
 
-func exigirAdocaoOcultaPrimeiroPaiQA(t *testing.T) {
+func exigirAdocaoOcultaPrimeiroPaiQA(t *testing.T, etapa string) {
 	t.Helper()
 	for _, nome := range []string{adocaoQA, socketAdocaoPrimeiroPaiQA, cofreAdocaoPrimeiroPaiQA} {
 		if _, err := os.Lstat(nome); !errors.Is(err, os.ErrNotExist) {
+			registrarCadeiaQA(etapa, false)
 			t.Fatal("projeção da adoção visível na referência")
 		}
 	}
+	registrarCadeiaQA(etapa, true)
 }

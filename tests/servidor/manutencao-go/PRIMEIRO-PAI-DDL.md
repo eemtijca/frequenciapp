@@ -54,6 +54,7 @@ O lançador compila pela receita `compilar-ciclo.sh`, offline, e cria e recolhe 
 
 - Em tmpfs privado, a guarda composta e `AmbienteSHA256` aceitam a origem do coordenador e o leitor real confere recibo, sidecar e cifra sintética. A guarda recusa o prefixo antigo, o modo não privado e um arquivo regular no lugar do socket.
 - Em scratch descartável, os binds da fixture expõem o mesmo inode ao ator e ao custodiante. Só a origem nova permite criar o canário. Os outros acessos devolvem `EROFS`. Antes da escrita, o filho confere os namespaces, a raiz somente leitura, a ausência de capacidades, UID/GID, dispositivo, inode, modo e marca da origem. O lançador exige recusa nominal para pin divergente e para a tentativa de recriar o canário e compara o retrato da origem antes e depois.
+- Em tmpfs privado, a ação `fixar` do custodiante recebe a raiz de cópias somente leitura, seleciona o conjunto vinculado e publica seu pin com os três membros íntegros. Com base inválida ou origem gravável, a ação deve recusar sem escrever no cofre.
 
 Os recortes não demonstram a topologia tmpfs completa do runner hospedado nem uma troca de UID em execução.
 

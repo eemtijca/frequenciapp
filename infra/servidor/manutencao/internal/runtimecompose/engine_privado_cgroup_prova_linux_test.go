@@ -4,6 +4,7 @@ package runtimecompose
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,7 +24,7 @@ func TestDDLPrimeiroPaiMotivoAdmissao(t *testing.T) {
 		_ = canal.Close()
 		t.Fatal("identidade local admitida")
 	}
-	if !errors.Is(err, errCgroupQA) || !strings.Contains(err.Error(), "identidade do provisionador") {
+	if !errors.Is(err, errCgroupQA) || !strings.Contains(err.Error(), "identidade_provisionador") {
 		t.Fatalf("recusa sem identificação da etapa: %v", err)
 	}
 }
@@ -61,7 +62,12 @@ func TestDDLPrimeiroPaiEncerraRecusaAntesDeA(t *testing.T) {
 			recolheu := make(chan struct{}, 1)
 			go func() {
 				fim <- encerrarRecusaCgroupQA(25*time.Millisecond, esperarFilho,
-					func() bool { return caso.drenada }, func() error { recolheu <- struct{}{}; return nil })
+					func() string {
+						if !caso.drenada {
+							return "pins"
+						}
+						return ""
+					}, func() error { recolheu <- struct{}{}; return nil })
 			}()
 			select {
 			case err := <-fim:
@@ -93,7 +99,7 @@ func TestDDLPrimeiroPaiComprovaSaidaAntesDeRecolher(t *testing.T) {
 			}
 			recolheu := false
 			err := encerrarRecusaCgroupQA(time.Second, func() bool { return confirmarSaidaPreAdmissaoQA(cmd) },
-				func() bool { return true }, func() error { recolheu = true; return nil })
+				func() string { return "" }, func() error { recolheu = true; return nil })
 			if recolheu != caso.iniciar || (err == nil) != caso.iniciar {
 				t.Fatalf("recolhimento sem confirmação de saída ou recusa indevida: recolheu=%t, %v", recolheu, err)
 			}
@@ -112,19 +118,20 @@ func TestDDLPrimeiroPaiTestemunhoCgroup(t *testing.T) {
 		t.Fatal("estrutura fixa vazia recusada")
 	}
 	for _, caso := range []struct {
-		nome string
-		e    estadoCgroupQA
+		nome, falta string
+		e           estadoCgroupQA
 	}{
-		{"descendente_vivo", estadoCgroupQA{"populated 1\n", g.stat, ""}},
-		{"processo_direto", estadoCgroupQA{g.eventos, g.stat, "42\n"}},
-		{"descendente_extra", estadoCgroupQA{g.eventos, "nr_descendants 7\nnr_dying_descendants 0\n", ""}},
-		{"descendente_em_recolhimento", estadoCgroupQA{g.eventos, "nr_descendants 6\nnr_dying_descendants 1\n", ""}},
-		{"evento_ambiguo", estadoCgroupQA{"populated 1\npopulated 0\n", g.stat, ""}},
-		{"contador_ausente", estadoCgroupQA{g.eventos, "nr_descendants 6\n", ""}},
+		{"descendente_vivo", "populacao", estadoCgroupQA{"populated 1\n", g.stat, ""}},
+		{"processo_direto", "processos_diretos", estadoCgroupQA{g.eventos, g.stat, "42\n"}},
+		{"descendente_extra", "descendentes", estadoCgroupQA{g.eventos, "nr_descendants 7\nnr_dying_descendants 0\n", ""}},
+		{"descendente_em_recolhimento", "descendentes_em_remocao", estadoCgroupQA{g.eventos, "nr_descendants 6\nnr_dying_descendants 1\n", ""}},
+		{"evento_ambiguo", "populacao", estadoCgroupQA{"populated 1\npopulated 0\n", g.stat, ""}},
+		{"contador_ausente", "descendentes_em_remocao", estadoCgroupQA{g.eventos, "nr_descendants 6\n", ""}},
+		{"varias_condicoes", "populacao", estadoCgroupQA{"populated 1\n", "nr_descendants 7\n", "42\n"}},
 	} {
 		t.Run(caso.nome, func(t *testing.T) {
-			if caso.e.vazio(6) {
-				t.Fatal("testemunho inseguro aceito")
+			if falta := caso.e.faltaVazio(6); falta != caso.falta || caso.e.vazio(6) {
+				t.Fatalf("primeira condição não provada: obtida %q, esperada %q", falta, caso.falta)
 			}
 		})
 	}
@@ -176,14 +183,35 @@ func TestDDLPrimeiroPaiAdmissaoCgroup(t *testing.T) {
 				if err != nil || pid != cmd.Process.Pid {
 					t.Fatalf("processo ou pin divergente: %d %v", pid, err)
 				}
-				if _, err := c.Write([]byte{'A'}); err != nil {
+				var sinais []string
+				if err := enviarAutorizacaoCgroupQA(c, func(f string, a ...any) {
+					sinais = append(sinais, fmt.Sprintf(f, a...))
+					t.Logf(f, a...)
+				}); err != nil {
 					t.Fatal(err)
+				}
+				if strings.Join(sinais, "\n") != "cgroup etapa=autorizacao quadro=A estado=envio_iniciado\ncgroup etapa=autorizacao quadro=A estado=gravado_no_canal" {
+					t.Fatal("a entrega de A não distinguiu tentativa de gravação")
 				}
 				if err := cmd.Wait(); err != nil {
 					t.Fatal(err)
 				}
-			} else if !errors.Is(err, errCgroupQA) || pid != 0 {
-				t.Fatal("prova inválida admitida")
+			} else {
+				if !errors.Is(err, errCgroupQA) || pid != 0 {
+					t.Fatal("prova inválida admitida")
+				}
+				motivo := "descritor_raiz"
+				if caso == "sem_descritor" {
+					motivo = "recepcao_a_quadro_inesperado"
+				}
+				if !strings.HasSuffix(err.Error(), "motivo="+motivo) {
+					t.Fatal("a recusa não identificou a prova ausente")
+				}
+				t.Logf("cgroup etapa=admissao estado=recusada tentou_a=false motivo=%s", motivo)
+				_ = c.Close()
+				if err := cmd.Wait(); err != nil {
+					t.Fatal(err)
+				}
 			}
 		})
 	}
@@ -210,9 +238,14 @@ func TestAuxiliarCgroupPrimeiroPai(t *testing.T) {
 	if os.Getenv("FA_QA_CASO_CGROUP") != "sem_descritor" {
 		direitos = syscall.UnixRights(int(arq.Fd()))
 	}
-	err = transmitirRetencaoPrimeiroPaiQA(context.Background(), c, 'A', direitos)
-	if os.Getenv("FA_QA_CASO_CGROUP") == "correspondente" && err != nil {
-		t.Fatal(err)
+	guardiao, err := criadorCanalCgroupQA(c)
+	if err != nil || credenciaisRetencaoQA(c, true) != nil {
+		t.Fatal("canal de admissão sem prova da credencial")
+	}
+	canal := &canalRetencaoCgroupQA{c, guardiao}
+	err = canal.transmitir(context.Background(), 'A', direitos)
+	if (os.Getenv("FA_QA_CASO_CGROUP") == "correspondente") != (err == nil) {
+		t.Fatal("ACK de admissão não corresponde à decisão esperada")
 	}
 }
 
@@ -293,6 +326,53 @@ func TestDDLPrimeiroPaiLiberacaoCgroup(t *testing.T) {
 			if lock() != nil {
 				t.Fatal("trava não devolvida após testemunho")
 			}
+		})
+	}
+}
+
+func TestDDLPrimeiroPaiEntregaAIncerta(t *testing.T) {
+	c, filho, err := parRetencaoPrimeiroPaiQA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer filho.Close()
+	// O guardião conserva a prova integral após qualquer tentativa de A.
+	_ = c.Close()
+	var sinais []string
+	err = enviarAutorizacaoCgroupQA(c, func(f string, a ...any) {
+		sinais = append(sinais, fmt.Sprintf(f, a...))
+		t.Logf(f, a...)
+	})
+	if !errors.Is(err, errCgroupQA) || strings.Join(sinais, "\n") != "cgroup etapa=autorizacao quadro=A estado=envio_iniciado\ncgroup etapa=autorizacao quadro=A estado=entrega_incerta" {
+		t.Fatal("erro no envio produziu confirmação ou não registrou a incerteza")
+	}
+}
+
+func TestDDLPrimeiroPaiMotivoCanalA(t *testing.T) {
+	for _, motivo := range []string{"fim_do_canal", "canal_fechado", "prazo_esgotado"} {
+		t.Run(motivo, func(t *testing.T) {
+			c, filho, err := parRetencaoPrimeiroPaiQA()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			defer filho.Close()
+			switch motivo {
+			case "fim_do_canal":
+				_ = filho.Close()
+			case "canal_fechado":
+				_ = c.Close()
+			case "prazo_esgotado":
+				if err := c.SetReadDeadline(time.Now().Add(-time.Second)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, _, fds, err := lerQuadroRetencaoCgroupQA(c)
+			defer fecharDireitosRetencaoQA(fds)
+			if err == nil || motivoCanalCgroupQA(err) != motivo {
+				t.Fatalf("motivo de canal obtido: %s", motivoCanalCgroupQA(err))
+			}
+			t.Logf("cgroup etapa=canal quadro=A estado=recusado motivo=%s", motivo)
 		})
 	}
 }

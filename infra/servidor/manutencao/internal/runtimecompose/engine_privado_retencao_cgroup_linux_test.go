@@ -62,7 +62,7 @@ func (c *canalRetencaoCgroupQA) transmitir(ctx context.Context, acao byte, direi
 	return nil
 }
 
-func guardarRetencaoCgroupQA(ctx context.Context, canal *net.UnixConn, provisionador syscall.Ucred, vivo, terminal func() bool, drenada <-chan struct{}) error {
+func guardarRetencaoCgroupQA(ctx context.Context, canal *net.UnixConn, provisionador syscall.Ucred, vivo, terminal func() bool, drenada <-chan struct{}, logf func(string, ...any)) error {
 	defer canal.Close()
 	fim := make(chan struct{})
 	defer close(fim)
@@ -75,12 +75,27 @@ func guardarRetencaoCgroupQA(ctx context.Context, canal *net.UnixConn, provision
 	}()
 	receber := func(acao byte, quantidade int) ([]int, error) {
 		recebida, cred, fds, err := lerQuadroRetencaoCgroupQA(canal)
-		if err != nil || recebida != acao || cred != provisionador || len(fds) != quantidade {
+		var motivo string
+		switch {
+		case err != nil:
+			motivo = motivoCanalCgroupQA(err)
+		case cred != provisionador:
+			motivo = "credencial"
+		case recebida != acao || len(fds) != quantidade:
+			motivo = "quadro_inesperado"
+		}
+		if motivo != "" {
 			fecharDireitosRetencaoQA(fds)
+			etapa := "retencao"
+			if acao == 'C' {
+				etapa = "terminal"
+			}
+			logf("cgroup etapa=%s quadro=%c estado=recusado motivo=%s", etapa, acao, motivo)
 			return nil, errCgroupQA
 		}
 		return fds, nil
 	}
+	logf("cgroup etapa=retencao quadro=T estado=aguardando_pedido")
 	// O supervisor abre o inode antes de iniciar o ator. Fixamos essa
 	// abertura, que não tem flock, para impedir troca ou reciclagem do inode.
 	pins, err := receber('T', 1)
@@ -90,11 +105,14 @@ func guardarRetencaoCgroupQA(ctx context.Context, canal *net.UnixConn, provision
 	defer fecharDireitosRetencaoQA(pins)
 	pin, err := os.Stat(fmt.Sprintf("/proc/self/fd/%d", pins[0]))
 	if err != nil || !regularAtorQA(pin) || ctx.Err() != nil || !vivo() {
+		logf("cgroup etapa=retencao quadro=T estado=recusado motivo=prova_do_pin_ou_provisionador")
 		return errCgroupQA
 	}
 	if n, err := canal.Write([]byte{'T'}); err != nil || n != 1 {
+		logf("cgroup etapa=retencao quadro=T estado=entrega_incerta")
 		return errCgroupQA
 	}
+	logf("cgroup etapa=retencao quadro=T estado=pin_confirmado")
 	fds, err := receber('P', 1)
 	if err != nil {
 		return err
@@ -103,19 +121,44 @@ func guardarRetencaoCgroupQA(ctx context.Context, canal *net.UnixConn, provision
 	fd := fds[0]
 	info, err := os.Stat(fmt.Sprintf("/proc/self/fd/%d", fd))
 	if err != nil || !regularAtorQA(info) || !os.SameFile(pin, info) || !fdinfoFlockAtorQA(fmt.Sprintf("/proc/self/fdinfo/%d", fd), info, 0) {
+		logf("cgroup etapa=retencao quadro=P estado=recusado motivo=descricao_da_trava")
 		return errCgroupQA
 	}
+	logf("cgroup etapa=retencao quadro=P estado=trava_retida")
 	// A responsabilidade já foi assumida. Nem perder o ACK nem receber um
 	// sinal permite fechar esta descrição antes da prova positiva completa.
 	desfecho := errCgroupQA
-	if vivo() && ctx.Err() == nil {
-		if n, err := canal.Write([]byte{'P'}); err == nil && n == 1 {
-			if _, err := receber('C', 0); err == nil && vivo() && ctx.Err() == nil && terminal() &&
-				ctx.Err() == nil && fdinfoFlockAtorQA(fmt.Sprintf("/proc/self/fdinfo/%d", fd), info, 0) {
+	if !vivo() || ctx.Err() != nil {
+		logf("cgroup etapa=retencao quadro=P estado=recusado motivo=provisionador_ou_cancelamento")
+	} else if n, err := canal.Write([]byte{'P'}); err != nil || n != 1 {
+		logf("cgroup etapa=retencao quadro=P estado=entrega_incerta")
+	} else {
+		logf("cgroup etapa=terminal quadro=C estado=aguardando_pedido")
+		if _, err := receber('C', 0); err == nil {
+			logf("cgroup etapa=terminal quadro=C estado=pedido_autenticado")
+			var motivo string
+			switch {
+			case !vivo():
+				motivo = "provisionador"
+			case ctx.Err() != nil:
+				motivo = "cancelamento"
+			case !terminal():
+				motivo = "prova_terminal"
+			case ctx.Err() != nil:
+				motivo = "cancelamento_apos_prova"
+			case !fdinfoFlockAtorQA(fmt.Sprintf("/proc/self/fdinfo/%d", fd), info, 0):
+				motivo = "descricao_da_trava"
+			}
+			if motivo != "" {
+				logf("cgroup etapa=terminal quadro=C estado=recusado motivo=%s", motivo)
+			} else {
 				// Este ACK autoriza só a fase terminal. A descrição externa
 				// permanece aberta até a drenagem posterior do controle.
 				if n, err := canal.Write([]byte{'C'}); err == nil && n == 1 {
+					logf("cgroup etapa=terminal quadro=C estado=gravado_no_canal")
 					desfecho = nil
+				} else {
+					logf("cgroup etapa=terminal quadro=C estado=entrega_incerta")
 				}
 			}
 		}
