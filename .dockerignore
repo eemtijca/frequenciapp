@@ -14,6 +14,8 @@ docs/*
 !docs/api.md
 !docs/openapi.json
 tests
+# O wrapper do host não pertence à imagem; a entrada interna agenda.mjs pertence.
+scripts/servidor/agenda.sh
 coverage
 dev.log
 server.log

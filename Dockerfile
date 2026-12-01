@@ -1,7 +1,17 @@
 # FrequenciApp. Imagem da aplicação (Next.js standalone).
 # Multi-estágio para manter a imagem final pequena.
 
-# Base comum: habilita o pnpm via Corepack em todos os estágios.
+# Compila só a agenda, sem instalar um SDK na imagem da aplicação.
+FROM --platform=$BUILDPLATFORM golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 AS compilacao-agenda
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /agenda
+COPY infra/servidor/manutencao/go.mod ./
+COPY infra/servidor/manutencao/cmd/frequenciapp-agenda/main.go ./
+RUN --network=none CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" \
+    GOENV=off GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off go build -trimpath -buildvcs=false -o /frequenciapp-agenda .
+
+# Base comum: habilita o pnpm via Corepack nos estágios Node.
 FROM node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 AS base
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN npm install --global corepack@0.36.0 && corepack enable
@@ -67,6 +77,7 @@ COPY --from=compilacao /app/prisma ./prisma
 COPY --from=compilacao /app/generated ./generated
 COPY --from=compilacao /app/docker ./docker
 COPY --from=compilacao /app/scripts ./scripts
+COPY --from=compilacao-agenda --chmod=0555 /frequenciapp-agenda ./bin/frequenciapp-agenda
 COPY --from=compilacao /app/src/infra/schema-postgres.mjs ./src/infra/schema-postgres.mjs
 # A atualização pode construir de uma worktree com umask 077. Ajusta apenas
 # os artefatos copiados da fonte, sem seguir links ou dar escrita a node.
@@ -75,7 +86,8 @@ RUN chmod u=rwx,go=rx ./docker ./scripts ./scripts/backup ./scripts/servidor ./d
   && find -P ./docker/app ./scripts/administracao ./prisma ./public ./docs ./dist \
     -type d -exec chmod u=rwx,go=rx {} + \
   && find -P ./docker/app ./scripts/administracao ./prisma ./public ./docs ./dist \
-    ./scripts/servidor/agenda.mjs ./scripts/servidor/backup-planilhas-interno.sh \
+    ./scripts/servidor/agenda.mjs \
+    ./scripts/servidor/backup-planilhas-interno.sh \
     ./scripts/backup/backup-externo.mjs ./scripts/backup/pacote-backup.mjs \
     ./src/infra/schema-postgres.mjs -type f -exec chmod a+rX,go-w {} + \
   && chmod a+x ./docker/app/entrypoint.sh
@@ -84,12 +96,15 @@ USER node
 RUN --network=none set -eu; \
   test -x ./docker/app/entrypoint.sh \
     || { printf '%s\n' 'Não executável por node: ./docker/app/entrypoint.sh' >&2; exit 1; }; \
+  test ! -e ./scripts/servidor/agenda.sh; \
+  AGENDA_NOTIFICACOES=false AGENDA_PLANILHAS=false AGENDA_INDICADORES=false \
+    node scripts/servidor/agenda.mjs; \
   exigir_leitura() { \
     test -r "$1" || { printf 'Ilegível para node: %s\n' "$1" >&2; exit 1; }; \
   }; \
   for caminho in ./docker/app/entrypoint.sh ./docker/app/migrar.mjs \
     ./scripts/administracao/criar-admin.mjs ./scripts/administracao/*.mjs \
-    ./scripts/servidor/agenda.mjs ./scripts/servidor/backup-planilhas-interno.sh \
+    ./scripts/servidor/backup-planilhas-interno.sh \
     ./scripts/backup/backup-externo.mjs ./scripts/backup/pacote-backup.mjs ./src/infra/schema-postgres.mjs \
     ./prisma/migrations ./prisma/migrations/migration_lock.toml \
     ./public/manifest.webmanifest ./docs/api.md ./server.js ./dist/worker.mjs; do \
