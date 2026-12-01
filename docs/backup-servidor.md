@@ -337,6 +337,19 @@ O helper lê `ultimo-backup.json`, recusa destino divergente do estado, baixa o 
 
 Sem `--destino`, o estágio é mantido após o sucesso e o caminho é impresso. Em falha, o estágio é removido para não ser confundido com um backup válido. O download exige `BACKUP_REMOTO`, `BACKUP_RCLONE_CONFIG` e o estado local; o procedimento completo está em [dropbox-retencao.md](dropbox-retencao.md).
 
+### Conferência independente de um conjunto local
+
+Para verificar um conjunto plano já disponível localmente, use diretamente o [binário de diagnóstico Go](../infra/servidor/manutencao/README.md). Ele confere todos os membros do recibo e os checksums sem conectar ao banco, decifrar ou restaurar:
+
+```bash
+/usr/local/libexec/frequenciapp/frequenciapp-manutencao verificar-backup \
+  --diretorio "$DIRETORIO_DO_CONJUNTO" --recibo "$RECIBO" \
+  --sha256 "$RECIBO_SHA256_CONFIAVEL" --alvo "$ALVO_ADOTADO" \
+  --banco "$BANCO_ESPERADO" --schema "$SCHEMA_ESPERADO"
+```
+
+Obtenha o hash esperado do recibo no catálogo protegido da origem ou num registro independente. Não o calcule sobre o recibo do conjunto em verificação. O resultado local não comprova disponibilidade no destino remoto ou recuperação, nem substitui a conferência vinculada à atualização.
+
 ### Compose
 
 ```bash
