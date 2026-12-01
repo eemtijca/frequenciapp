@@ -110,3 +110,4 @@ A organização do histórico mensal e a retirada conferida de abas antigas est�
 - [ADR-090](adr/090-rota-da-prova.md): rota da prova a partir de uma origem livre, com ordem exata até 12 paradas e serviços opcionais de ruas e endereço.
 - [ADR-091](adr/091-geografia-auto-hospedada.md): pilha privada opcional, identidade de rede, HTTPS e substituição de índices.
 - [ADR-092](adr/092-manutencao-protegida-em-go.md): manutenção em Go com seleção assinada, journal, cópia e DDL ensaiados, inativa até a adoção comprovada.
+- [ADR-093](adr/093-leitura-separada-da-custodia.md): leitura da custódia no supervisor sem dependência do publicador.

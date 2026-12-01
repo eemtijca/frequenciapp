@@ -1,5 +1,5 @@
 // Confere o contrato de limites da custódia pelo nome literal dos membros.
-package custodiadigital
+package custodiapin
 
 import (
 	"strings"
@@ -41,19 +41,19 @@ func TestVinculoRecusaDestinoForaDoContrato(t *testing.T) {
 }
 
 func TestVinculoAceitaDumpNoTetoDoProdutor(t *testing.T) {
-	if v := vinculoTeste(limites.Cifra, limites.AmbienteCifrado, limites.Recibo, true); !v.valido() {
+	if v := vinculoTeste(limites.Cifra, limites.AmbienteCifrado, limites.Recibo, true); !v.Valido() {
 		t.Fatal("conjunto no teto do produtor foi recusado")
 	}
-	if v := vinculoTeste(limites.Cifra+1, limites.AmbienteCifrado, limites.Recibo, true); v.valido() {
+	if v := vinculoTeste(limites.Cifra+1, limites.AmbienteCifrado, limites.Recibo, true); v.Valido() {
 		t.Fatal("dump acima do teto do produtor foi aceito")
 	}
-	if v := vinculoTeste(limites.Cifra, limites.AmbienteCifrado+1, limites.Recibo, true); v.valido() {
+	if v := vinculoTeste(limites.Cifra, limites.AmbienteCifrado+1, limites.Recibo, true); v.Valido() {
 		t.Fatal("ambiente acima do próprio teto foi aceito")
 	}
-	if v := vinculoTeste(limites.Cifra, limites.AmbienteCifrado, limites.Recibo+1, true); v.valido() {
+	if v := vinculoTeste(limites.Cifra, limites.AmbienteCifrado, limites.Recibo+1, true); v.Valido() {
 		t.Fatal("recibo acima do próprio teto foi aceito")
 	}
-	if v := vinculoTeste(limites.Cifra, 0, limites.Recibo, false); !v.valido() {
+	if v := vinculoTeste(limites.Cifra, 0, limites.Recibo, false); !v.Valido() {
 		t.Fatal("conjunto sem ambiente foi recusado")
 	}
 }
