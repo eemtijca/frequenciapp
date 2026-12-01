@@ -134,6 +134,16 @@ function simular(contexto, comando, argumentos, opcoes) {
   const { raiz, cenario, chamadas } = contexto;
   chamadas.push({ comando, argumentos, opcoes });
   const nome = path.basename(String(comando));
+  if (nome === "go") {
+    if (cenario.goReal) return spawnSync(comando, argumentos, { ...opcoes, encoding: "utf8" });
+    if (cenario.goIndisponivel) return falha("Go indisponível");
+    if (argumentos[0] === "version") return ok("go version go1.26.11 linux/amd64\n");
+    if (cenario.falhaBuild) return falha("Falha na compilação");
+    fs.writeFileSync(argumentos[argumentos.indexOf("-o") + 1], "binário sintético", {
+      mode: 0o755,
+    });
+    return ok("");
+  }
   if (nome === "timedatectl") {
     if (!cenario.temTimedatectl) return falha("timedatectl ausente");
     return ok(`Timezone=${cenario.fusoHost}\n`);
@@ -210,12 +220,16 @@ after(() => {
   for (const diretorio of DIRETORIOS) fs.rmSync(diretorio, { recursive: true, force: true });
 });
 
+function executarAgendador(ctx) {
+  return agendador.executar({ ...ctx, agendamentoPreparado: agendador.preparar(ctx) });
+}
+
 describe("agendador systemd", () => {
   it("grava units e timers com persistência, notificação e caminhos restritos", () => {
     const { raiz } = prepararRaiz();
     const cenario = criarCenario();
     const { ctx, chamadas } = criarCtx(raiz, cenario);
-    const resultado = agendador.executar(ctx);
+    const resultado = executarAgendador(ctx);
     assert.equal(resultado.estado, "concluida");
     assert.equal(resultado.detalhes.agendador, "systemd");
     assert.equal(resultado.detalhes.semMudancas, false);
@@ -237,6 +251,12 @@ describe("agendador systemd", () => {
     ]) {
       assert.ok(fs.existsSync(unidade(raiz, nome)), nome);
     }
+    const notificacao = ler(unidade(raiz, "frequenciapp-falha@.service"));
+    const binario = path.join(raiz, "usr/local/libexec/frequenciapp/notificar-falha");
+    assert.ok(notificacao.includes(`ExecStart="${binario}" %i\n`), notificacao);
+    assert.equal(fs.statSync(binario).mode & 0o777, 0o755);
+    assert.match(notificacao, /^EnvironmentFile=-.*\/etc\/frequenciapp\/ops\.env$/m);
+    assert.doesNotMatch(notificacao, /bash|curl|notificar-falha\.sh/);
     assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-atualizar.timer")), false);
     assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-certificado.timer")), false);
 
@@ -267,14 +287,82 @@ describe("agendador systemd", () => {
     assert.equal(contemSegredo(resultado), false);
   });
 
+  it("troca o ExecStart do template instalado sem reiniciar os timers existentes", () => {
+    const { raiz } = prepararRaiz();
+    const cenario = criarCenario();
+    const { ctx, chamadas } = criarCtx(raiz, cenario);
+    executarAgendador(ctx);
+    const caminho = unidade(raiz, "frequenciapp-falha@.service");
+    escrever(
+      caminho,
+      "[Service]\nExecStart=/bin/bash /opt/frequenciapp/scripts/servidor/notificar-falha.sh %i\n",
+      0o644,
+    );
+    chamadas.length = 0;
+    executarAgendador(ctx);
+    assert.match(ler(caminho), /^ExecStart="[^"\n]+\/libexec\/frequenciapp\/notificar-falha" %i$/m);
+    assert.deepEqual(
+      chamadas
+        .filter((item) => item.comando === "systemctl")
+        .map((item) => item.argumentos[0])
+        .filter((acao) => !acao.startsWith("is-")),
+      ["daemon-reload"],
+    );
+  });
+
+  for (const extras of [{ goIndisponivel: true }, { falhaBuild: true }]) {
+    it(`recusa ${Object.keys(extras)[0]} antes de escrever ou acionar um agendador`, () => {
+      const { raiz } = prepararRaiz();
+      const { ctx, chamadas } = criarCtx(raiz, criarCenario(extras));
+      const caminho = unidade(raiz, "frequenciapp-falha@.service");
+      escrever(caminho, "template anterior\n", 0o644);
+      assert.throws(
+        () => executarAgendador(ctx),
+        (erro) => erro.codigo === "E_VALIDACAO",
+      );
+      assert.deepEqual(fs.readdirSync(path.dirname(caminho)), [path.basename(caminho)]);
+      assert.equal(ler(caminho), "template anterior\n");
+      assert.equal(
+        fs.existsSync(path.join(raiz, "usr/local/libexec/frequenciapp/notificar-falha")),
+        false,
+      );
+      assert.equal(
+        chamadas.some(({ comando }) => ["systemctl", "bash"].includes(comando)),
+        false,
+      );
+    });
+  }
+
+  it(
+    "instala e executa o binário real sem chamar systemd ou webhook",
+    {
+      skip: process.env.FA_TESTE_NOTIFICADOR_GO_REAL !== "1",
+    },
+    () => {
+      const { raiz, caminhos } = prepararRaiz();
+      escrever(caminhos.opsEnv, "# Sem webhook neste ensaio.\n");
+      const { ctx } = criarCtx(raiz, criarCenario({ goReal: true }));
+      executarAgendador(ctx);
+      const modelo = ler(unidade(raiz, "frequenciapp-falha@.service"));
+      const binario = /^ExecStart="([^"\n]+)" %i$/m.exec(modelo)[1];
+      const retorno = spawnSync(binario, ["frequenciapp-agenda.service"], {
+        encoding: "utf8",
+        env: { OPS_ENV_FILE: caminhos.opsEnv },
+        timeout: 15000,
+      });
+      assert.equal(retorno.status, 0, retorno.error?.message);
+      assert.equal(retorno.stderr, "<3>Falha em frequenciapp-agenda.service: falha na execucao.\n");
+    },
+  );
+
   it("não reinstala nem reinicia um timer saudável na segunda execução", () => {
     const { raiz } = prepararRaiz();
     const cenario = criarCenario();
     const primeiro = criarCtx(raiz, cenario);
-    agendador.executar(primeiro.ctx);
+    executarAgendador(primeiro.ctx);
     const antes = ler(unidade(raiz, "frequenciapp-agenda.timer"));
     const segundo = criarCtx(raiz, cenario);
-    const resultado = agendador.executar(segundo.ctx);
+    const resultado = executarAgendador(segundo.ctx);
     assert.equal(resultado.detalhes.semMudancas, true);
     assert.equal(ler(unidade(raiz, "frequenciapp-agenda.timer")), antes);
     for (const acao of ["daemon-reload", "enable", "start", "restart"]) {
@@ -293,13 +381,13 @@ describe("agendador systemd", () => {
     const cenario = criarCenario({ fusoHost: "UTC" });
     const { ctx } = criarCtx(raiz, cenario);
     assert.throws(
-      () => agendador.executar(ctx),
+      () => executarAgendador(ctx),
       (erro) => erro instanceof ErroInstalador && erro.codigo === "E_VALIDACAO",
     );
     assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-agenda.timer")), false);
 
     const confirmado = criarCtx(raiz, { ...cenario, permitirFusoDivergente: true });
-    const resultado = agendador.executar(confirmado.ctx);
+    const resultado = executarAgendador(confirmado.ctx);
     assert.equal(resultado.estado, "concluida");
     assert.ok(resultado.avisos.some((item) => item.codigo === "A_FUSO_DIVERGENTE_CONFIRMADO"));
   });
@@ -309,7 +397,7 @@ describe("agendador systemd", () => {
     const cenario = criarCenario({ calendarioInvalido: true });
     const { ctx } = criarCtx(raiz, cenario);
     assert.throws(
-      () => agendador.executar(ctx),
+      () => executarAgendador(ctx),
       (erro) => erro instanceof ErroInstalador && erro.codigo === "E_VALIDACAO",
     );
     assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-agenda.timer")), false);
@@ -318,7 +406,7 @@ describe("agendador systemd", () => {
   it("mantém a atualização desabilitada por padrão", () => {
     const { raiz } = prepararRaiz();
     const { ctx } = criarCtx(raiz, criarCenario());
-    const resultado = agendador.executar(ctx);
+    const resultado = executarAgendador(ctx);
     assert.equal(resultado.detalhes.atualizacoes, false);
     assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-atualizar.service")), false);
     assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-atualizar.timer")), false);
@@ -330,7 +418,7 @@ describe("agendador systemd", () => {
       configuracao: { habilitarAtualizacoes: true },
     });
     const { ctx } = criarCtx(raiz, cenario);
-    const resultado = agendador.executar(ctx);
+    const resultado = executarAgendador(ctx);
     assert.equal(resultado.detalhes.atualizacoes, true);
     assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-atualizar.timer")));
     const servico = ler(unidade(raiz, "frequenciapp-atualizar.service"));
@@ -344,14 +432,14 @@ describe("agendador systemd", () => {
     });
     const { ctx } = criarCtx(raiz, cenario);
     assert.throws(
-      () => agendador.executar(ctx),
+      () => executarAgendador(ctx),
       (erro) => erro instanceof ErroInstalador && erro.codigo === "E_CANAL",
     );
     const permitido = criarCtx(raiz, {
       ...cenario,
       permitirInstavel: true,
     });
-    const resultado = agendador.executar(permitido.ctx);
+    const resultado = executarAgendador(permitido.ctx);
     assert.equal(resultado.estado, "concluida");
     const servico = ler(unidade(raiz, "frequenciapp-atualizar.service"));
     assert.match(servico, /^ExecStart=.*atualizar\.sh --modo main$/m);
@@ -363,7 +451,7 @@ describe("agendador systemd", () => {
     const cenario = criarCenario({ falhaTimer: true });
     const { ctx } = criarCtx(raiz, cenario);
     assert.throws(
-      () => agendador.executar(ctx),
+      () => executarAgendador(ctx),
       (erro) => erro instanceof ErroInstalador && erro.codigo === "E_VALIDACAO",
     );
   });
@@ -371,15 +459,12 @@ describe("agendador systemd", () => {
   it("não expõe o endereço de notificação nos detalhes, nas units ou nas chamadas", () => {
     const { raiz } = prepararRaiz();
     const { ctx, chamadas } = criarCtx(raiz, criarCenario());
-    const resultado = agendador.executar(ctx);
+    const resultado = executarAgendador(ctx);
     assert.equal(contemSegredo(resultado), false);
     assert.equal(contemSegredo(chamadas), false);
     for (const nome of resultado.detalhes.arquivos) {
       assert.equal(ler(unidade(raiz, nome)).includes(SEGREDO), false, nome);
     }
-    const script = ler(path.join(RAIZ, "scripts", "servidor", "notificar-falha.sh"));
-    assert.match(script, /curl [^\n]*-K -/);
-    assert.doesNotMatch(script, /curl[^\n]*\$\{?NOTIFICAR_URL/);
   });
 });
 
@@ -398,7 +483,14 @@ describe("agendador cron", () => {
       },
     });
     const primeiro = criarCtx(raiz, cenario);
-    const resultado = agendador.executar(primeiro.ctx);
+    const template = unidade(raiz, "frequenciapp-falha@.service");
+    escrever(template, "template anterior\n", 0o644);
+    const resultado = executarAgendador(primeiro.ctx);
+    assert.equal(fs.existsSync(template), false);
+    assert.equal(
+      primeiro.chamadas.some(({ comando }) => comando === "go"),
+      false,
+    );
     assert.equal(resultado.detalhes.agendador, "cron");
     assert.equal(resultado.detalhes.atualizacoes, true);
     const chamada = primeiro.chamadas.find(
@@ -414,7 +506,7 @@ describe("agendador cron", () => {
     assert.match(texto, /atualizar\.sh" --modo main/);
 
     const segundo = criarCtx(raiz, cenario);
-    const repetido = agendador.executar(segundo.ctx);
+    const repetido = executarAgendador(segundo.ctx);
     assert.equal(repetido.detalhes.semMudancas, true);
     const textoFinal = ler(caminhoCron);
     assert.equal(
@@ -431,46 +523,4 @@ describe("ordem do executor", () => {
     assert.equal(ORDEM_ETAPAS.indexOf("agendador"), ORDEM_ETAPAS.indexOf("backup-inicial") + 1);
     assert.equal(ORDEM_ETAPAS.indexOf("agendador"), ORDEM_ETAPAS.indexOf("firewall") - 1);
   });
-});
-
-describe("notificar-falha.sh", () => {
-  it(
-    "envia a URL por entrada padrão e não a expõe em argv ou no journal",
-    { skip: process.platform === "win32" },
-    () => {
-      const raiz = temporario();
-      const bin = path.join(raiz, "bin");
-      fs.mkdirSync(bin, { recursive: true });
-      const argv = path.join(raiz, "curl-argv");
-      const stdin = path.join(raiz, "curl-stdin");
-      escrever(
-        path.join(bin, "curl"),
-        `#!/usr/bin/env bash\nprintf '%s\\n' "$@" >"${argv}"\ncat >"${stdin}"\nexit 0\n`,
-        0o755,
-      );
-      escrever(path.join(bin, "logger"), "#!/usr/bin/env bash\nexit 0\n", 0o755);
-      const url = `https://monitor.exemplo.invalido/hook/${SEGREDO}`;
-      const envFile = path.join(raiz, "ops.env");
-      escrever(envFile, `NOTIFICAR_URL=${url}\n${"# linha seguinte\n".repeat(50)}`);
-      const resultado = spawnSync(
-        "bash",
-        [
-          path.join(RAIZ, "scripts", "servidor", "notificar-falha.sh"),
-          "frequenciapp-agenda.service",
-        ],
-        {
-          encoding: "utf8",
-          env: {
-            PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
-            OPS_ENV_FILE: envFile,
-          },
-        },
-      );
-      assert.equal(resultado.status, 0, resultado.stderr);
-      assert.match(resultado.stderr, /Falha em frequenciapp-agenda/);
-      assert.equal(ler(argv).includes(SEGREDO), false);
-      assert.equal(ler(stdin).includes(SEGREDO), true);
-      assert.equal(`${resultado.stdout}\n${resultado.stderr}`.includes(SEGREDO), false);
-    },
-  );
 });

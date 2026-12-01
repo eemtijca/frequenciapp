@@ -1,3 +1,4 @@
+# Registra falhas da rotina com o notificador Go provisionado pelo instalador.
 [Unit]
 Description=Notifica a falha da unidade %i do FrequenciApp
 
@@ -5,19 +6,14 @@ Description=Notifica a falha da unidade %i do FrequenciApp
 Type=oneshot
 User=@USUARIO@
 Group=@USUARIO@
-WorkingDirectory=@APP_DIR@
-Environment=APP_DIR=@APP_DIR@
-Environment=APP_ENV_FILE=@CONFIG_DIR@/app.env
-Environment=OPS_ENV_FILE=@CONFIG_DIR@/ops.env
+Environment="OPS_ENV_FILE=@CONFIG_DIR@/ops.env"
 EnvironmentFile=-@CONFIG_DIR@/ops.env
-Environment=ESTADO_DIR=@ESTADO_DIR@
-Environment=LOG_DIR=@LOG_DIR@
-Environment=SERVIDOR_LOCK_DIR=@LOCK_DIR@
-ExecStart=/bin/bash @APP_DIR@/scripts/servidor/notificar-falha.sh %i
+ExecStart="@NOTIFICADOR@" %i
+SyslogIdentifier=frequenciapp-notificar
+StandardError=journal
 TimeoutStartSec=2min
 UMask=0077
 ProtectSystem=strict
 ProtectHome=read-only
 PrivateTmp=true
 NoNewPrivileges=true
-ReadWritePaths=@ESTADO_DIR@ @LOG_DIR@

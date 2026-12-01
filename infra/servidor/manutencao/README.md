@@ -24,6 +24,14 @@ GOTOOLCHAIN=local go build -o frequenciapp-manutencao-supervisor ./cmd/frequenci
 
 Os comandos escrevem um diagnóstico JSON versionado. Código `0` significa que a verificação indicada passou dentro do recorte; `2` indica entrada inválida; `3` indica diferença, falha de integridade ou estado que o recorte não verificou. Nunca há autorização de mutação.
 
+## Notificador de falhas do systemd
+
+O executável `cmd/frequenciapp-notificar-falha` registra a unidade e o motivo no journal pelo stderr, com prioridade de erro. Com `NOTIFICAR_URL` definido, envia JSON com `status`, `unidade`, `mensagem` e `host`; sem URL, registra apenas localmente. Quando a variável está vazia, o executável lê a primeira atribuição literal dessa chave no `OPS_ENV_FILE` (padrão `/etc/frequenciapp/ops.env`), sem executar o arquivo. A [etapa do agendador](../../../docs/instalador.md#agendador) compila e instala o notificador antes de gravar a unidade. O teste Go usa somente HTTP em loopback. Para confirmar também o provisionamento e o executável referenciado pela unidade, sem subir serviços, use a partir da raiz do repositório:
+
+```bash
+FA_TESTE_NOTIFICADOR_GO_REAL=1 node --test tests/instalador/agendador.test.mjs
+```
+
 ## Ensaio de recuperação
 
 `internal/copia` gera um dump custom cifrado com GPG ou age e recibo de integridade. Os ensaios reais em PostgreSQL 17 geram chaves sintéticas, cifram com os destinatários públicos, enviam ao espelho local pelo rclone, baixam para estágio privado e restauram em outro cluster vazio, comparando ao retrato da origem. As operações compartilham a trava física e são registradas no journal. O alvo não pode ser a origem nem conter dados anteriores. A receita opt-in está em [Cópia cifrada do banco](internal/copia/README.md); o teste de unidade normal não cria PostgreSQL.
