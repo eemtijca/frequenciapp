@@ -5,7 +5,7 @@ Description=Notifica a falha da unidade %i do FrequenciApp
 [Service]
 Type=oneshot
 User=@USUARIO@
-Group=@USUARIO@
+Group=@GRUPO@
 Environment="OPS_ENV_FILE=@CONFIG_DIR@/ops.env"
 EnvironmentFile=-@CONFIG_DIR@/ops.env
 ExecStart="@NOTIFICADOR@" %i
