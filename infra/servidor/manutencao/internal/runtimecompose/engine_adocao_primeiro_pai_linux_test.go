@@ -177,19 +177,26 @@ func comandoAtorAdocaoQA(t *testing.T, ctx context.Context, a retratoapp.Esperad
 	}
 	t.Cleanup(func() { _ = vault.Close() })
 	i := entradaAdocaoQA{PG: a.Banco.Socket, Engine: a.Engine.Socket, Cofre: pinCofre, Banco: a.Banco.Nome, ModeloSHA256: plano.Dados().SHA256ModeloAlvo}
+	return projetarComandoAtorAdocaoQA(t, ctx, i, pg, vault, canal, rodada, adocaoQA, ferramentasQA+"/ensaio", false)
+}
+
+func projetarComandoAtorAdocaoQA(t *testing.T, ctx context.Context, i entradaAdocaoQA, pg, vault, canal *os.File,
+	rodada *projecaoRodadaPrimeiroPaiQA, raiz, binario string, contato bool) (*exec.Cmd, func()) {
+	t.Helper()
 	for classe, p := range map[string]*string{"net": &i.RedePai, "mnt": &i.MountPai, "pid": &i.PIDPai} {
-		*p, err = os.Readlink("/proc/self/ns/" + classe)
-		if err != nil || *p == "" {
+		ns, err := os.Readlink("/proc/self/ns/" + classe)
+		if err != nil || ns == "" {
 			t.Fatal(errAtorPrimeiroPaiQA)
 		}
+		*p = ns
 	}
-	pasta, err := os.MkdirTemp(adocaoQA, "ator-")
+	pasta, err := os.MkdirTemp(raiz, "ator-")
 	if err != nil {
 		t.Fatal(errAtorPrimeiroPaiQA)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(pasta) })
 	exe, entrada, alias := pasta+"/ator", pasta+"/entrada", pasta+"/alias"
-	b, err := os.ReadFile(ferramentasQA + "/ensaio")
+	b, err := os.ReadFile(binario)
 	if err != nil || os.WriteFile(exe, b, 0555) != nil || os.Chmod(exe, 0555) != nil ||
 		os.WriteFile(entrada, jsonQA(t, i), 0444) != nil || os.Chmod(entrada, 0444) != nil || os.Mkdir(alias, 0700) != nil ||
 		os.WriteFile(filepath.Join(alias, nomeSocketQA), nil, 0400) != nil || os.Chown(alias, uidAtorSocketQA, uidAtorSocketQA) != nil {
@@ -197,7 +204,15 @@ func comandoAtorAdocaoQA(t *testing.T, ctx context.Context, a retratoapp.Esperad
 	}
 	// argsSandboxSocketQA monta o alias como bind somente leitura. O ponto
 	// já existe, de modo que bwrap não cria arquivo no bind nem na origem PG.
-	args := argsSandboxSocketQA(exe, alias)
+	cliente := clientePGQA
+	if contato {
+		// Mantém o alvo do bind, sem projetar programa SQL nem permitir sua execução.
+		cliente = pasta + "/cliente-inerte"
+		if os.WriteFile(cliente, nil, 0400) != nil {
+			t.Fatal(errAtorPrimeiroPaiQA)
+		}
+	}
+	args := argsSandboxSocketComClienteQA(exe, alias, cliente)
 
 	args = append(args, "--ro-bind-fd", "3", socketAdocaoPrimeiroPaiQA, "--ro-bind-fd", "4", cofreAdocaoPrimeiroPaiQA,
 		"--ro-bind", entrada, entradaAdocaoPrimeiroPaiQA, "--setenv", "FA_QA_ATOR_ADOCAO", "1")
@@ -207,9 +222,15 @@ func comandoAtorAdocaoQA(t *testing.T, ctx context.Context, a retratoapp.Esperad
 		args, fds = rodada.projetar(t, ctx, args, fds)
 		teste = "TestAtorRodadaPrimeiroPaiFilho"
 	}
+	prazo := "8m45s"
+	if contato {
+		args = append(args, "--setenv", "FA_QA_CONTATO_CGROUP_FILHO", "1")
+		teste = "TestContatoCgroupPrimeiroPaiFilho"
+		prazo = "12s"
+	}
 	args = append(args, "--chdir", "/", "--remount-ro", "/")
 	args = append(args, argsUIDSocketQA()...)
-	args = append(args, "/ator", "-test.run=^"+teste+"$", "-test.v", "-test.timeout=8m45s")
+	args = append(args, "/ator", "-test.run=^"+teste+"$", "-test.v", "-test.timeout="+prazo)
 	cmd := exec.CommandContext(ctx, "/usr/bin/bwrap", args...)
 	cmd.Env, cmd.Stdin, cmd.ExtraFiles, cmd.WaitDelay = []string{}, canal, fds, 2*time.Second
 	return cmd, func() {
@@ -219,22 +240,26 @@ func comandoAtorAdocaoQA(t *testing.T, ctx context.Context, a retratoapp.Esperad
 	}
 }
 
-func (i entradaAdocaoQA) abrir(ctx context.Context, c *net.UnixConn) (migracaooperacional.Ensaio, *executorAtorPrimeiroPaiQA, error) {
+func (i entradaAdocaoQA) abrir(ctx context.Context, c *net.UnixConn, registrar func(string)) (migracaooperacional.Ensaio, *executorAtorPrimeiroPaiQA, error) {
 	var zero migracaooperacional.Ensaio
+	registrar("perimetro-pin-montagens")
 	if !perimetroAtorSocketQA(i.RedePai) || i.PG.Caminho != socketAdocaoPrimeiroPaiQA || i.PG.UID != uidAtorSocketQA ||
 		i.PG.Conferir() != nil || !hashValido.MatchString(i.ModeloSHA256) || !somenteLeituraAtorQA(dirAtorSocketQA) || !somenteLeituraAtorQA(cofreAdocaoPrimeiroPaiQA) {
 		return zero, nil, errAtorPrimeiroPaiQA
 	}
+	registrar("namespaces")
 	for classe, pai := range map[string]string{"mnt": i.MountPai, "pid": i.PIDPai} {
 		if ns, err := os.Readlink("/proc/self/ns/" + classe); err != nil || pai == "" || ns == pai {
 			return zero, nil, errAtorPrimeiroPaiQA
 		}
 	}
+	registrar("credencial-supervisor")
 	g, err := os.Getgroups()
 	status, stErr := os.ReadFile("/proc/self/status")
 	if err != nil || len(g) != 0 || stErr != nil || !bytes.Contains(status, []byte("\nCapBnd:\t0000000000000000\n")) || !supervisorDoAtorQA(c) {
 		return zero, nil, errAtorPrimeiroPaiQA
 	}
+	registrar("cofre-autorizacao")
 	leitura, err := custodiadigital.AbrirLeitura(cofreAdocaoPrimeiroPaiQA)
 	if err != nil {
 		return zero, nil, errAtorPrimeiroPaiQA
@@ -250,7 +275,12 @@ func (i entradaAdocaoQA) abrir(ctx context.Context, c *net.UnixConn) (migracaoop
 		Custodia: migracaooperacional.CustodiaComposta{Raiz: cofreAdocaoPrimeiroPaiQA, Solicitar: a.solicitar}}
 	// Valor de conferência antes de o coordenador fornecer a origem efetiva.
 	e.Backup.Diretorio = "/tmp/backup-nao-projetado"
-	if e.AmbienteCompostoSHA256() == "" || a.ConferirSocket(ctx, i.Engine) != nil {
+	registrar("ambiente-composto")
+	if e.AmbienteCompostoSHA256() == "" {
+		return zero, nil, errAtorPrimeiroPaiQA
+	}
+	registrar("primeiro-conferir")
+	if a.ConferirSocket(ctx, i.Engine) != nil {
 		return zero, nil, errAtorPrimeiroPaiQA
 	}
 	e.Backup.Diretorio = ""
@@ -305,13 +335,20 @@ func TestAtorAdocaoPrimeiroPaiFilho(t *testing.T) {
 
 func servirAtorAdocaoPrimeiroPaiQA(t *testing.T, executar func(migracaooperacional.Ensaio, *executorAtorPrimeiroPaiQA)) {
 	t.Helper()
+	servirAtorAdocaoComEtapasQA(t, executar, func(string) {})
+}
+
+func servirAtorAdocaoComEtapasQA(t *testing.T, executar func(migracaooperacional.Ensaio, *executorAtorPrimeiroPaiQA), registrar func(string)) {
+	t.Helper()
 	if os.Getenv("FA_QA_ATOR_ADOCAO") != "1" {
 		t.Skip("filho da adoção hospedada de primeiro pai")
 	}
 	// Não iniciar clientes antes da separação dos papéis.
+	registrar("uid-gid")
 	if os.Geteuid() != uidAtorSocketQA || os.Getegid() != uidAtorSocketQA {
 		t.Fatal("UID ou GID do ator recusado antes da autenticação")
 	}
+	registrar("entrada")
 	f, err := os.Open(entradaAdocaoPrimeiroPaiQA)
 	if err != nil {
 		t.Fatal(errAtorPrimeiroPaiQA)
@@ -321,6 +358,7 @@ func servirAtorAdocaoPrimeiroPaiQA(t *testing.T, executar func(migracaooperacion
 	if err != nil {
 		t.Fatal(errAtorPrimeiroPaiQA)
 	}
+	registrar("stdin-unixpacket")
 	syscall.CloseOnExec(0)
 	c, err := abrirCanalAtorQA(os.Stdin)
 	_ = os.Stdin.Close()
@@ -328,10 +366,11 @@ func servirAtorAdocaoPrimeiroPaiQA(t *testing.T, executar func(migracaooperacion
 		t.Fatal(errAtorPrimeiroPaiQA)
 	}
 	defer c.Close()
-	ensaio, ator, err := i.abrir(t.Context(), c)
+	ensaio, ator, err := i.abrir(t.Context(), c, registrar)
 	if err != nil {
 		t.Fatal(err)
 	}
+	registrar("ack-recebido")
 	for _, p := range []string{dirAtorSocketQA, cofreAdocaoPrimeiroPaiQA} {
 		if err := os.WriteFile(p+"/sonda-inerte", nil, 0600); !errors.Is(err, syscall.EROFS) {
 			t.Fatal("escrita na projeção não foi recusada pelo kernel")
