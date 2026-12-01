@@ -156,7 +156,7 @@ func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao,
 			}
 		}
 		return execucao.OperacaoPreparada{
-			Pedido:                  execucao.Pedido{Acao: execucao.BackupBanco, PlanoSHA256: hashPlano(a, modo)},
+			Pedido:                  execucao.Pedido{Acao: execucao.BackupBanco, PlanoSHA256: DigestPlanoBackup(a, modo)},
 			ConferirAntesDaIntencao: conferirAntesDaIntencao,
 			Aplicar: func(ctx context.Context, t execucao.Tentativa) error {
 				if err := validar(ctx); err != nil {
@@ -280,7 +280,9 @@ func caminhosDisjuntos(a, b string) bool {
 	return !strings.HasPrefix(a+"/", b+"/") && !strings.HasPrefix(b+"/", a+"/")
 }
 
-func hashPlano(a Adocao, modo Modo) string {
+// DigestPlanoBackup vincula a decisão de autoridade à intenção do backup.
+// Preserva o JSON histórico do plano, incluindo o campo Senha sempre vazio.
+func DigestPlanoBackup(a Adocao, modo Modo) string {
 	a.Banco.Senha = ""
 	return hashJSON(struct {
 		Acao   execucao.Acao
