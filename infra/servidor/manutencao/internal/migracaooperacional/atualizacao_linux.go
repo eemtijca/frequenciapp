@@ -39,16 +39,37 @@ type TrocaPreparada struct {
 // Nenhuma falha posterior ao registro permite reaplicar ou reverter etapas.
 func Atualizar(ctx context.Context, m *execucao.Motor, e Ensaio, p Plano, arquivos []migrador.Arquivo, politica autoridade.Politica, pacote autoridade.Pacote,
 	prepararTroca func(context.Context) (TrocaPreparada, error)) (execucao.Evidencia, error) {
+	return atualizar(ctx, m, e, p, pedido(p, arquivos), politica, pacote, prepararTroca, viaHistorica)
+}
+
+// AtualizarAditiva exige o primeiro pai, blobs e histórico de fontes protegidas
+// e a mesma autoridade, recuperação e custódia do motor composto histórico.
+// Não recebe SQL já separado nem aceita fallback entre políticas.
+func AtualizarAditiva(ctx context.Context, m *execucao.Motor, e Ensaio, p Plano, i PrimeiroPaiAditivo, politica autoridade.Politica, pacote autoridade.Pacote,
+	prepararTroca func(context.Context) (TrocaPreparada, error)) (execucao.Evidencia, error) {
+	a := pedido(p, nil)
+	if a.Base != a.Aprovacao.Base || a.Alvo != a.Aprovacao.Alvo {
+		return execucao.Evidencia{}, migrador.ErrLote
+	}
+	arquivos, err := ConferirLoteAditivo(i, a.Aprovacao)
+	if err != nil {
+		return execucao.Evidencia{}, err
+	}
+	a.Arquivos = arquivos
+	return atualizar(ctx, m, e, p, a, politica, pacote, prepararTroca, viaAditiva)
+}
+
+func atualizar(ctx context.Context, m *execucao.Motor, e Ensaio, p Plano, a migrador.Pedido, politica autoridade.Politica, pacote autoridade.Pacote,
+	prepararTroca func(context.Context) (TrocaPreparada, error), via viaMigracao) (execucao.Evidencia, error) {
 	if prepararTroca == nil || e.Custodia.Solicitar == nil {
 		return execucao.Evidencia{}, execucao.ErrConfiguracao
 	}
-	a := pedido(p, arquivos)
 	p.Aprovacao = a.Aprovacao
 	e = insumosCompostos(e)
 	var escrita preparoComposto
 	defer escrita.fechar()
 	return m.ExecutarAtualizacaoComMigracao(ctx, p.Vinculo.AlvoOperacional, politica, pacote, func(ctx context.Context) (op execucao.OperacaoPreparada, esperado execucao.ExpectativaQualificacao, b recuperacao.Comprovada, err error) {
-		escrita, err = prepararComposto(e, p, a)
+		escrita, err = prepararComposto(e, p, a, via)
 		if err != nil {
 			return op, esperado, b, err
 		}
@@ -58,6 +79,9 @@ func Atualizar(ctx context.Context, m *execucao.Motor, e Ensaio, p Plano, arquiv
 		b, err = conferirManifesto(ctx, p.Vinculo.AlvoOperacional, a, e.Backup, e.Custodia.Manifesto.Destino, &e.Custodia.Manifesto)
 		if err != nil {
 			return op, esperado, b, err
+		}
+		if via == viaAditiva && b.Vinculo(p.Vinculo.AlvoOperacional, a.Base).DumpSHA256 != a.Aprovacao.BackupSHA256 {
+			return op, esperado, b, recuperacao.ErrBackup
 		}
 		troca, err := prepararTroca(ctx)
 		if err != nil {
@@ -71,10 +95,10 @@ func Atualizar(ctx context.Context, m *execucao.Motor, e Ensaio, p Plano, arquiv
 		ambienteValido := func() bool { return e.AmbienteCompostoSHA256() == p.AmbienteSHA256 }
 		op.AplicarComAutoridade = func(ctx context.Context, t execucao.Tentativa, guardas execucao.GuardasCompostas) error {
 			conferir := func(ctx context.Context, _ execucao.Tentativa) error { return guardas.ConferirEscrita(ctx) }
-			if err := aplicarLote(ctx, escrita.raiz, e.RaizAutorizacao, e.Destino, a, t, ambienteValido, conferir); err != nil {
+			if err := aplicarLote(ctx, escrita.raiz, e.RaizAutorizacao, e.Destino, a, t, ambienteValido, conferir, via); err != nil {
 				return err
 			}
-			if _, err := observarLote(escrita.raiz, e, a, true, ambienteValido, conferir)(ctx, t); err != nil {
+			if _, err := observarLote(escrita.raiz, e, a, true, ambienteValido, conferir, via)(ctx, t); err != nil {
 				return err
 			}
 			return troca.Aplicar(ctx, guardas.Partir)
@@ -91,7 +115,7 @@ func Atualizar(ctx context.Context, m *execucao.Motor, e Ensaio, p Plano, arquiv
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			return escrita.observar(e, p, a, t, func(observarBanco execucao.Observar, conferirPin func() error) error {
+			return escrita.observar(e, p, a, t, via, func(observarBanco execucao.Observar, conferirPin func() error) error {
 				return usar(func(ctx context.Context, t execucao.Tentativa) (execucao.Evidencia, error) {
 					app, err := troca.Observar(ctx)
 					if err != nil || !hashValido(app) {

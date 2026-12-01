@@ -80,7 +80,11 @@ func fixture(t *testing.T, caso string) (Esperado, *atomic.Int32, string, string
 set -eu
 [ "$PGREQUIREAUTH" = none ] && [ "$PGPASSFILE" = /dev/null ] && [ "$PGOPTIONS" != "${PGOPTIONS#*default_transaction_read_only=on}" ]
 [ "${PGPASSWORD-unset}" = unset ] && [ "${PGSERVICE-unset}" = unset ] && [ "${HTTP_PROXY-unset}" = unset ]
-[ "$PGHOST" = "` + filepath.Dir(b.Caminho) + `" ] && [ "$PGUSER" = leitor ] && [ "$PGDATABASE" = escola ]
+[ "$PGHOST" = /proc/self/fd/3 ]
+[ "$PGUSER" = leitor ] && [ "$PGDATABASE" = escola ]
+[ -S "$PGHOST/.s.PGSQL.$PGPORT" ]
+[ "$PGHOST/.s.PGSQL.$PGPORT" -ef /proc/self/fd/4 ]
+[ -f /proc/self/fd/5 ]
 [ "$1" = -XwqAt ]
 entrada=$(/bin/cat)
 case "$entrada" in *'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;'*'FROM ONLY :"schema"._prisma_migrations ORDER BY started_at,id COLLATE "C" LIMIT :limite'*'ROLLBACK;'*) ;; *) exit 2;; esac

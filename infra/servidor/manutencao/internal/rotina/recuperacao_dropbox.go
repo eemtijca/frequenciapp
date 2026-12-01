@@ -54,7 +54,8 @@ type ObservarRecuperacao func(context.Context, copia.Banco, string) (string, err
 // remota ou do catálogo recebido. Não repete escrita com desfecho incerto.
 func RestaurarDropbox(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbox, provaCatalogo string,
 	d *espelho.Dropbox, conferir ConferirRecuperacao, observar ObservarRecuperacao) (execucao.Evidencia, error) {
-	return restaurarDropbox(ctx, a, c, provaCatalogo, d, conferir, observar, nil)
+	r, err := restaurarDropbox(ctx, a, c, provaCatalogo, d, conferir, observar, nil)
+	return r.Evidencia(), err
 }
 
 // RestaurarDropboxAutorizado exige também a guarda de partida do coordenador.
@@ -62,25 +63,33 @@ func RestaurarDropbox(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbo
 // obrigatória antes da escrita SQL e da conclusão, sem nova guarda de partida.
 func RestaurarDropboxAutorizado(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbox, provaCatalogo string,
 	d *espelho.Dropbox, conferir ConferirRecuperacao, observar ObservarRecuperacao, partida GuardaPartida) (execucao.Evidencia, error) {
+	r, err := RestaurarDropboxConfirmado(ctx, a, c, provaCatalogo, d, conferir, observar, partida)
+	return r.Evidencia(), err
+}
+
+// RestaurarDropboxConfirmado devolve o registro exato somente após o desfecho
+// durável. Preserva as mesmas guardas de RestaurarDropboxAutorizado.
+func RestaurarDropboxConfirmado(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbox, provaCatalogo string,
+	d *espelho.Dropbox, conferir ConferirRecuperacao, observar ObservarRecuperacao, partida GuardaPartida) (RegistroDropbox, error) {
 	if partida == nil {
-		return execucao.Evidencia{}, ErrAutoridade
+		return RegistroDropbox{}, ErrAutoridade
 	}
 	return restaurarDropbox(ctx, a, c, provaCatalogo, d, conferir, observar, partida)
 }
 
 func restaurarDropbox(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbox, provaCatalogo string,
-	d *espelho.Dropbox, conferir ConferirRecuperacao, observar ObservarRecuperacao, partida GuardaPartida) (execucao.Evidencia, error) {
+	d *espelho.Dropbox, conferir ConferirRecuperacao, observar ObservarRecuperacao, partida GuardaPartida) (RegistroDropbox, error) {
 	origem := a.Origem
 	if a.Age != (CifraRecuperacaoAge{}) || conferir == nil || observar == nil || !hashValido(origem.RevisaoSHA256) || !hashValido(provaCatalogo) || !d.ConfereAdocao(origem.Dropbox) {
-		return execucao.Evidencia{}, ErrAutoridade
+		return RegistroDropbox{}, ErrAutoridade
 	}
 	c.Manifesto.Membros = slices.Clone(c.Manifesto.Membros)
 	if c.SHA256(origem) != provaCatalogo || c.Conjunto.Base != c.Manifesto.Base || c.Manifesto.Destino != origem.Dropbox.Destino() {
-		return execucao.Evidencia{}, ErrAutoridade
+		return RegistroDropbox{}, ErrAutoridade
 	}
 	if ctx == nil || !destinoDistinto(origem) || !estagioDistinto(a) || a.Banco.Cluster == "" || a.Banco.Cluster == origem.Banco.Cluster ||
 		(a.Banco.Socket == origem.Banco.Socket && a.Banco.Porta == origem.Banco.Porta) {
-		return execucao.Evidencia{}, execucao.ErrConfiguracao
+		return RegistroDropbox{}, execucao.ErrConfiguracao
 	}
 	validar := func(ctx context.Context) error {
 		if err := conferir(ctx, a, provaCatalogo); err != nil {
@@ -90,8 +99,10 @@ func restaurarDropbox(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbo
 	}
 	motor, err := abrirMotor(origem, validar)
 	if err != nil {
-		return execucao.Evidencia{}, err
+		return RegistroDropbox{}, err
 	}
+	var tentativa execucao.Tentativa
+	var observacao string
 	copiador := copia.Motor{DiretorioPostgres: origem.DiretorioPostgres, BinarioGPG: origem.BinarioGPG, ChaveiroGPG: a.ChaveiroRecuperacao}
 	aplicar := func(ctx context.Context, _ execucao.Tentativa) error {
 		if err := validar(ctx); err != nil {
@@ -125,9 +136,10 @@ func restaurarDropbox(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbo
 		if err := validar(ctx); err != nil {
 			return execucao.Evidencia{}, err
 		}
-		return evidencia(t, hashJSON(struct{ Catalogo, Observacao string }{provaCatalogo, observada})), nil
+		tentativa, observacao = t, observada
+		return evidencia(t, provaRecuperacaoDropbox(provaCatalogo, observada)), nil
 	}
-	return motor.ExecutarPreparado(ctx, origem.Alvo, func(ctx context.Context) (execucao.OperacaoPreparada, error) {
+	fim, err := motor.ExecutarPreparado(ctx, origem.Alvo, func(ctx context.Context) (execucao.OperacaoPreparada, error) {
 		if partida != nil {
 			if err := partida(ctx); err != nil {
 				return execucao.OperacaoPreparada{}, err
@@ -138,6 +150,14 @@ func restaurarDropbox(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbo
 			Aplicar: aplicar, Observar: observarEfeito,
 		}, nil
 	})
+	if err != nil {
+		return RegistroDropbox{}, err
+	}
+	return RegistroDropbox{tentativa: tentativa, evidencia: fim, observacao: observacao}, nil
+}
+
+func provaRecuperacaoDropbox(catalogo, observacao string) string {
+	return hashJSON(struct{ Catalogo, Observacao string }{catalogo, observacao})
 }
 
 func hashPlanoRecuperacao(a AdocaoRecuperacao, prova string) string {

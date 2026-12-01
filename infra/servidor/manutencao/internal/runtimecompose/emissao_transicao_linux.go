@@ -66,15 +66,38 @@ func EmitirTransicaoEmReferencia(ctx context.Context, p implantacao.Pedido, i En
 		partidaReferencia(executor), observador.MedirPinsReferencia, retratoapp.Observar, lerCatalogo)
 }
 
+// EmitirAditivaEmReferencia usa a política de primeiro pai explicitamente. O
+// histórico é o observado na adoção antes da cópia, não o declarado no recibo.
+func EmitirAditivaEmReferencia(ctx context.Context, p implantacao.Pedido, i EntradaEmissaoTransicao, historico []lote.Registro,
+	chaveConfig, chaveQualificacao ed25519.PrivateKey, executor *ExecutorLinux, ator AtorDDLReferencia, lerCatalogo LeitorCatalogoReferencia) (Emissao, error) {
+	if executor == nil || executor.socket != i.Referencia.Engine.Socket || executor.socket == i.Adocao.Engine.Socket {
+		return Emissao{}, errEmissao
+	}
+	return emitirTransicao(ctx, p, i, chaveConfig, chaveQualificacao, ator, partidaReferencia(executor),
+		observador.MedirPinsReferencia, retratoapp.Observar, lerCatalogo, &primeiroPaiReferencia{historico: slices.Clone(historico)})
+}
+
+type primeiroPaiReferencia struct{ historico []lote.Registro }
+
 func emitirTransicaoReferencia(ctx context.Context, p implantacao.Pedido, i EntradaEmissaoTransicao,
 	chaveConfig, chaveQualificacao ed25519.PrivateKey, ator AtorDDLReferencia,
 	trocar trocaReferencia, medir medirReferencia, observar observarRetrato, lerCatalogo LeitorCatalogoReferencia) (Emissao, error) {
+	return emitirTransicao(ctx, p, i, chaveConfig, chaveQualificacao, ator, trocar, medir, observar, lerCatalogo, nil)
+}
+
+func emitirTransicao(ctx context.Context, p implantacao.Pedido, i EntradaEmissaoTransicao,
+	chaveConfig, chaveQualificacao ed25519.PrivateKey, ator AtorDDLReferencia,
+	trocar trocaReferencia, medir medirReferencia, observar observarRetrato, lerCatalogo LeitorCatalogoReferencia, aditiva *primeiroPaiReferencia) (Emissao, error) {
 	if ctx == nil || ctx.Err() != nil || ator.Aplicar == nil || ator.MedirDados == nil || trocar == nil || lerCatalogo == nil ||
 		!chaveValida(chaveConfig) || !chaveValida(chaveQualificacao) || bytes.Equal(chaveConfig, chaveQualificacao) {
 		return Emissao{}, errEmissao
 	}
 	hostnameDB, ok := i.validar(p)
-	if !ok || !i.vinculosDDL() || conferirDestinoMigracao(ctx, i.Referencia.Banco, i.DestinoDDL, i.PedidoDDL.Aprovacao.Identidade) != nil {
+	validarDDL := migrador.ValidarTransicao
+	if aditiva != nil {
+		validarDDL = migrador.ValidarAditiva
+	}
+	if !ok || !i.vinculosDDL(validarDDL) || conferirDestinoMigracao(ctx, i.Referencia.Banco, i.DestinoDDL, i.PedidoDDL.Aprovacao.Identidade) != nil {
 		return Emissao{}, errEmissao
 	}
 	v, imgs := p.Plano.Dados(), i.Imagens
@@ -87,9 +110,24 @@ func emitirTransicaoReferencia(ctx context.Context, p implantacao.Pedido, i Entr
 	p.Qualificacao = implantacao.Qualificacao{ImagemAlvo: imgs.Alvo.Identidade, PerfilSHA256: i.PerfilSHA256}
 	a := i.PlanoAdotado.Aprovacao
 	l := loteTransicao(a)
+	calcularVinculo := func(sha string) (autoridade.Vinculo, error) {
+		if aditiva == nil {
+			return implantacao.VinculoTransicao(p, i.PlanoAdotado, sha)
+		}
+		e, err := implantacao.CalcularExpectativaAditiva(p, aditiva.historico, i.PlanoAdotado, sha)
+		return e.Vinculo, err
+	}
+	if aditiva != nil {
+		arquivos, err := migracaooperacional.ConferirLoteAditivo(migracaooperacional.PrimeiroPaiAditivo{
+			Base: p.MigracoesBase, Alvo: p.MigracoesAlvo, Historico: aditiva.historico,
+		}, a)
+		if err != nil || !slices.Equal(arquivos, i.PedidoDDL.Arquivos) {
+			return Emissao{}, errEmissao
+		}
+	}
 	// Valida os vínculos e o inventário da adoção antes de qualquer efeito.
 	// O digest real substitui este valor somente depois das observações.
-	vinculo, err := implantacao.VinculoTransicao(p, i.PlanoAdotado, somaProva(nil))
+	vinculo, err := calcularVinculo(somaProva(nil))
 	if err != nil {
 		return Emissao{}, errEmissao
 	}
@@ -162,7 +200,7 @@ func emitirTransicaoReferencia(ctx context.Context, p implantacao.Pedido, i Entr
 	if err != nil {
 		return Emissao{}, err
 	}
-	vinculo, err = implantacao.VinculoTransicao(p, i.PlanoAdotado, somaProva(conf.Prova))
+	vinculo, err = calcularVinculo(somaProva(conf.Prova))
 	if err != nil {
 		return Emissao{}, errEmissao
 	}
@@ -173,7 +211,7 @@ func emitirTransicaoReferencia(ctx context.Context, p implantacao.Pedido, i Entr
 	return Emissao{Prova: conf.Prova, Assinatura: conf.Assinatura, Recibo: recibo}, nil
 }
 
-func (i EntradaEmissaoTransicao) vinculosDDL() bool {
+func (i EntradaEmissaoTransicao) vinculosDDL(validar func(migrador.Pedido) error) bool {
 	a, r := i.PlanoAdotado.Aprovacao, i.PedidoDDL.Aprovacao
 	adocao, ref, d := i.Adocao.Banco, i.Referencia.Banco, i.DestinoDDL
 	return i.PlanoSHA256 == "" && i.BackupSHA256 == "" && hashValido.MatchString(i.PlanoAdotado.TestemunhoSHA256) &&
@@ -185,7 +223,7 @@ func (i EntradaEmissaoTransicao) vinculosDDL() bool {
 		socketsSeparados(i.Referencia.Engine.Socket, ref.Socket) && a.Base == r.Base && a.Alvo == r.Alvo &&
 		a.ImpressaoBase == r.ImpressaoBase && a.ImpressaoAlvo == r.ImpressaoAlvo &&
 		slices.Equal(a.Anteriores, r.Anteriores) && slices.Equal(a.Novas, r.Novas) &&
-		i.PedidoDDL.Autorizacao == nil && i.PedidoDDL.IntencaoSHA256 == "" && migrador.ValidarTransicao(i.PedidoDDL) == nil
+		i.PedidoDDL.Autorizacao == nil && i.PedidoDDL.IntencaoSHA256 == "" && validar(i.PedidoDDL) == nil
 }
 
 func preservadaReferencia(antes, atual retratoapp.Retrato) bool {

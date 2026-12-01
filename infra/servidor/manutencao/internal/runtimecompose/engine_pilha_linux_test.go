@@ -272,23 +272,28 @@ func exigirSaudeQA(t *testing.T, ctx context.Context, ip netip.Addr, rev string)
 
 func lerSaudeQA(t *testing.T, ctx context.Context, ip netip.Addr, codigo int) []byte {
 	t.Helper()
+	return lerRespostaAppQA(t, ctx, ip, "/api/saude", codigo)
+}
+
+func lerRespostaAppQA(t *testing.T, ctx context.Context, ip netip.Addr, rota string, codigo int) []byte {
+	t.Helper()
 	ctx, cancelar := context.WithTimeout(ctx, 4*time.Second)
 	defer cancelar()
-	u := "http://" + netip.AddrPortFrom(ip, 3000).String() + "/api/saude"
+	u := "http://" + netip.AddrPortFrom(ip, 3000).String() + rota
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		t.Fatal("endereço da saúde sintética inválido")
+		t.Fatal("endereço do app sintético inválido")
 	}
 	tr := http.Transport{DisableKeepAlives: true, DisableCompression: true, MaxResponseHeaderBytes: 8192}
 	defer tr.CloseIdleConnections()
 	r, err := tr.RoundTrip(req)
 	if err != nil {
-		t.Fatal("saúde HTTP indisponível")
+		t.Fatal("resposta HTTP do app sintético indisponível")
 	}
 	defer r.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(r.Body, 4097))
 	if err != nil || len(b) > 4096 || r.StatusCode != codigo {
-		t.Fatalf("saúde HTTP: código obtido %d, esperado %d", r.StatusCode, codigo)
+		t.Fatalf("app sintético: código HTTP obtido %d, esperado %d", r.StatusCode, codigo)
 	}
 	return b
 }

@@ -56,13 +56,8 @@ func (m *Motor) ExecutarRetencaoAdotada(ctx context.Context, alvo string, origem
 		return Evidencia{}, ErrTrava
 	}
 	return m.trancadoComAdocao(ctx, &origem.Trava, func(j journal, estado estadoJournal) (Evidencia, error) {
-		if estado.pendente.Operacao != "" {
-			return Evidencia{}, errors.Join(ErrIncerta, ErrPendente)
-		}
-		// A trava já está adquirida e não será solta antes do desfecho.
-		// Uma vaga comporta intenção e desfecho no mesmo diretório.
-		if estado.encerradas >= limiteTentativasJournal {
-			return Evidencia{}, ErrJournal
+		if err := estado.exigirVaga(); err != nil {
+			return Evidencia{}, err
 		}
 		op, err := preparar(ctx)
 		if err != nil {
@@ -151,8 +146,8 @@ func observarIntencaoRetencao(j journal, t Tentativa) (os.FileInfo, os.FileInfo,
 	}
 	defer dir.Close()
 	j.retrato = true // A intenção já foi sincronizada; esta guarda só observa.
-	atual, final, err := j.lerTentativa(dir, t.Operacao)
-	if err != nil || final || atual != t {
+	atual, desfecho, err := j.lerTentativa(dir, t.Operacao)
+	if err != nil || desfecho != (Evidencia{}) || atual != t {
 		return nil, nil, ErrJournal
 	}
 	pasta, err := dir.Stat(".")

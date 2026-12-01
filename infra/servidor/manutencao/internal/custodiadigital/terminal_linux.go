@@ -19,11 +19,16 @@ import (
 // A ordem é trava operacional, raiz do cofre e slot exclusivo. A mesma
 // confirmação retorna o mesmo recibo, sem substituir arquivo ou liberar pin.
 func (c *Custodia) ConfirmarTerminal(ctx context.Context, leitor *execucao.LeitorTerminal, v Vinculo, operacao, planoSHA256 string) (ReciboTerminal, error) {
+	return c.confirmarTerminal(ctx, v, operacao, planoSHA256, leitor.ComTerminal)
+}
+
+func (c *Custodia) confirmarTerminal(ctx context.Context, v Vinculo, operacao, planoSHA256 string,
+	ler func(context.Context, string, string, string, func(execucao.Terminal) error) error) (ReciboTerminal, error) {
 	if c == nil || c.raiz == nil || !v.Valido() {
 		return ReciboTerminal{}, custodiapin.ErrVinculo
 	}
 	var recibo ReciboTerminal
-	err := leitor.ComTerminal(ctx, operacao, planoSHA256, v.IntencaoSHA256, func(fim execucao.Terminal) error {
+	err := ler(ctx, operacao, planoSHA256, v.IntencaoSHA256, func(fim execucao.Terminal) error {
 		t := fim.Tentativa
 		if t.Alvo != v.Alvo || t.Backup.Base != v.Manifesto.Base || t.Backup.ReciboSHA256 != v.ReciboSHA256 ||
 			t.Backup.DumpSHA256 != v.Manifesto.Membros[0].SHA256 {
