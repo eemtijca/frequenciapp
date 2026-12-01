@@ -263,6 +263,11 @@ function criarDeps({ raiz, chamadas = [], digest = DIGEST_NOVO, falharDigest = f
     usuarioServico: "frequenciapp",
     executar: (comando, argumentos = [], opcoes = {}) => {
       chamadas.push({ comando, argumentos, opcoes });
+      if (comando === "busctl") {
+        const tipos = { ListUnitsByPatterns: "a(ssssssouso)", ListUnitFilesByPatterns: "a(ss)" };
+        assert.ok(Object.hasOwn(tipos, argumentos[7]), "Consulta inesperada ao systemd sintético");
+        return { status: 0, stdout: JSON.stringify({ type: tipos[argumentos[7]], data: [[]] }) };
+      }
       return executarPadrao(comando, argumentos, opcoes);
     },
   };
