@@ -305,6 +305,10 @@ func executarAtorSocketQA(t *testing.T, ctx context.Context, origem string, i en
 }
 
 func argsSandboxSocketQA(exe, origem string) []string {
+	return argsSandboxSocketComClienteQA(exe, origem, clientePGQA)
+}
+
+func argsSandboxSocketComClienteQA(exe, origem, cliente string) []string {
 	// Só setpriv recebe as capacidades para trocar a identidade e zerar o
 	// limite. O tmpfs privado é necessário para o alias do migrador.
 	args := []string{"--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
@@ -317,7 +321,7 @@ func argsSandboxSocketQA(exe, origem string) []string {
 	return append(args,
 		"--ro-bind", "/usr/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu", "--ro-bind", "/usr/lib64", "/usr/lib64",
 		"--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
-		"--ro-bind", clientePGQA, clientePGQA, "--ro-bind", "/usr/bin/setpriv", "/setpriv",
+		"--ro-bind", cliente, clientePGQA, "--ro-bind", "/usr/bin/setpriv", "/setpriv",
 		"--ro-bind", exe, "/ator", "--ro-bind", origem, dirAtorSocketQA)
 }
 

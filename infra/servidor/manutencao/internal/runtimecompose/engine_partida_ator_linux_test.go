@@ -162,11 +162,14 @@ func receberAtorQA(c *net.UnixConn, uid uint32) (quadroAtorPrimeiroPaiQA, int32,
 	// A folga permite detectar e fechar direitos enviados fora do contrato.
 	var controle [256]byte
 	n, oob, flags, _, err := c.ReadMsgUnix(b[:], controle[:])
-	if err != nil {
+	truncado := flags&(syscall.MSG_TRUNC|syscall.MSG_CTRUNC) != 0
+	// Com SO_PASSCRED, um quadro vazio pode retornar EOF e ainda trazer
+	// credenciais. Inspeciona o controle e fecha direitos antes de recusá-lo.
+	if err != nil && oob == 0 && !truncado {
 		return quadroAtorPrimeiroPaiQA{}, 0, err
 	}
-	m, err := syscall.ParseSocketControlMessage(controle[:oob])
-	if err != nil {
+	m, errControle := syscall.ParseSocketControlMessage(controle[:oob])
+	if errControle != nil {
 		return quadroAtorPrimeiroPaiQA{}, 0, errAtorPrimeiroPaiQA
 	}
 	for _, msg := range m {
@@ -177,7 +180,7 @@ func receberAtorQA(c *net.UnixConn, uid uint32) (quadroAtorPrimeiroPaiQA, int32,
 			}
 		}
 	}
-	if flags&(syscall.MSG_TRUNC|syscall.MSG_CTRUNC) != 0 || len(m) != 1 {
+	if err != nil || n == 0 || truncado || len(m) != 1 {
 		return quadroAtorPrimeiroPaiQA{}, 0, errAtorPrimeiroPaiQA
 	}
 	cred, err := syscall.ParseUnixCredentials(&m[0])
@@ -200,6 +203,19 @@ type supervisorPartidaPrimeiroPaiQA struct {
 	conferirPartida func(context.Context, int32, string, string) error
 	partir          func(context.Context) error
 	observar        ObservadorAditivo
+}
+
+func (s supervisorPartidaPrimeiroPaiQA) conferirVinculoAtor(ctx context.Context, q quadroAtorPrimeiroPaiQA) bool {
+	return q.Material == nil && q.Fase == 0 && q.Engine == s.engine && s.conferirSocket(ctx, s.engine) == nil
+}
+
+func quadroConferenciaAtorQA(pin observador.SocketEsperado) quadroAtorPrimeiroPaiQA {
+	return quadroAtorPrimeiroPaiQA{Acao: "conferir", Engine: pin}
+}
+
+func confirmarQuadroAtorQA(ctx context.Context, canal *net.UnixConn) bool {
+	n, err := canal.Write([]byte{1})
+	return err == nil && n == 1 && ctx.Err() == nil
 }
 
 func (s supervisorPartidaPrimeiroPaiQA) servir(ctx context.Context, canal *net.UnixConn) error {
@@ -235,12 +251,12 @@ func (s supervisorPartidaPrimeiroPaiQA) servir(ctx context.Context, canal *net.U
 			}
 			continue
 		}
-		if q.Material != nil || q.Fase != 0 || q.Engine != s.engine || s.conferirSocket(ctx, s.engine) != nil {
+		if !s.conferirVinculoAtor(ctx, q) {
 			return errAtorPrimeiroPaiQA
 		}
 		switch q.Acao {
 		case "conferir":
-			if q != (quadroAtorPrimeiroPaiQA{Acao: "conferir", Engine: s.engine}) {
+			if q != quadroConferenciaAtorQA(s.engine) {
 				return errAtorPrimeiroPaiQA
 			}
 		case "fixar":
@@ -261,7 +277,7 @@ func (s supervisorPartidaPrimeiroPaiQA) servir(ctx context.Context, canal *net.U
 		default:
 			return errAtorPrimeiroPaiQA
 		}
-		if n, err := canal.Write([]byte{1}); err != nil || n != 1 || ctx.Err() != nil {
+		if !confirmarQuadroAtorQA(ctx, canal) {
 			return errAtorPrimeiroPaiQA
 		}
 	}

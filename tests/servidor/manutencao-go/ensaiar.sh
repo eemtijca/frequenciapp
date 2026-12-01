@@ -11,6 +11,7 @@ case "${1---troca}" in
   --trocas-sucessivas) teste=TestTrocasSucessivasEngineDescartavel ;;
   --primeiro-pai-ddl) teste=TestRodadaDDLPrimeiroPaiEngineDescartavel ;;
   --preflight-primeiro-pai-ddl) teste=TestPreflightCgroupPrimeiroPai ;;
+  --contato-primeiro-pai-ddl) teste=TestContatoCgroupPrimeiroPai ;;
   --preparo-ddl) teste=TestPostgresDoComposeParaAtorDDL ;;
   --transicao-ddl) teste=TestTransicaoDDLDoCompose ;;
   --troca-ddl) teste=TestTrocaComDDLDoCompose ;;
@@ -52,7 +53,7 @@ preparar_namespace='
     # O migrador usa um alias de socket sob /tmp, mesmo com TMPDIR definido.
     mount -t tmpfs -o size=64m,mode=1777,nosuid,nodev tmpfs /tmp
     case "$5" in
-      TestPreflightCgroupPrimeiroPai|TestRodadaDDLPrimeiroPaiEngineDescartavel)
+      TestPreflightCgroupPrimeiroPai|TestContatoCgroupPrimeiroPai|TestRodadaDDLPrimeiroPaiEngineDescartavel)
         # O unshare já fixou propagação privada. Sobrepor /run deixaria a
         # montagem herdada visível em mountinfo, apesar do pin do topo.
         test -d /run && test ! -L /run || exit 1
@@ -69,6 +70,11 @@ preparar_namespace='
     mkdir /mnt/fa-go-qa
     mount --bind -- "$1" /mnt/fa-go-qa
     mount -o remount,bind,ro /mnt/fa-go-qa
+    if [[ $5 == TestContatoCgroupPrimeiroPai ]]; then
+      cd /
+      FA_QA_CONTATO_CGROUP=1 /mnt/fa-go-qa/ensaio -test.run="^$5$" -test.v -test.timeout=1m
+      exit 0
+    fi
     if [[ $5 == TestPreflightCgroupPrimeiroPai ]]; then
       cd /
       if FA_QA_ENGINE=1 /mnt/fa-go-qa/ensaio -test.run="^$5$" -test.v -test.timeout=1m; then exit 0; fi
@@ -115,9 +121,21 @@ lancar_primeiro_pai() {
     "$work/ensaio" -test.run='^TestGuardiaoCgroupPrimeiroPai$' -test.v -test.timeout=0 -- \
     primeiro-pai-ddl "$preparar_namespace" "$work" "$pai_mount" "$pai_rede" "$teste"
 }
-if [[ $teste == TestPreflightCgroupPrimeiroPai ]]; then
+if [[ $teste == TestContatoCgroupPrimeiroPai ]]; then
+  [[ -x /usr/bin/bwrap ]] || recusar 'Bubblewrap indisponível para a sonda de contato'
+fi
+if [[ $teste == TestPreflightCgroupPrimeiroPai || $teste == TestContatoCgroupPrimeiroPai ]]; then
   ( cd -- "$repo/infra/servidor/manutencao" && go test -c -trimpath -buildvcs=false -o "$work/ensaio" ./internal/runtimecompose )
-  lancar_primeiro_pai
+  if [[ $teste == TestContatoCgroupPrimeiroPai ]]; then
+    # pipefail exige também o sucesso do guardião, após o recolhimento.
+    lancar_primeiro_pai 2>&1 | awk '
+      { print; fflush() }
+      /^--- PASS: TestContatoCgroupPrimeiroPai \([0-9]+\.[0-9]+s\)$/ { passou = 1 }
+      END { if (!passou) { print "Contato não confirmou PASS nominal." > "/dev/stderr"; exit 1 } }
+    '
+  else
+    lancar_primeiro_pai
+  fi
   exit 0
 fi
 

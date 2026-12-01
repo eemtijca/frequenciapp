@@ -16,6 +16,7 @@ import (
 const testeGuardiaoCgroupQA = "TestGuardiaoCgroupPrimeiroPai"
 const testeRodadaCgroupQA = "TestRodadaDDLPrimeiroPaiEngineDescartavel"
 const testePreflightCgroupQA = "TestPreflightCgroupPrimeiroPai"
+const testeContatoCgroupQA = "TestContatoCgroupPrimeiroPai"
 const prefixoCgroupQA = "fa-ddl-qa."
 
 // A única hierarquia existente que se abre é a montagem global canônica.
@@ -238,8 +239,8 @@ func TestGuardiaoCgroupPrimeiroPai(t *testing.T) {
 	if len(args) != 6 || args[0] != "primeiro-pai-ddl" || os.Geteuid() != 0 || os.Getegid() != 0 || os.Getpid() == 1 {
 		t.Fatal(errCgroupQA)
 	}
-	preflight := args[5] == testePreflightCgroupQA
-	if !preflight && args[5] != testeRodadaCgroupQA {
+	semRetencao := args[5] == testePreflightCgroupQA || args[5] == testeContatoCgroupQA
+	if !semRetencao && args[5] != testeRodadaCgroupQA {
 		t.Fatal(errCgroupQA)
 	}
 	_, err := vmHospedadaCgroupQA()
@@ -346,7 +347,7 @@ func TestGuardiaoCgroupPrimeiroPai(t *testing.T) {
 	} else {
 		_ = retencao.SetDeadline(time.Time{})
 		t.Log("cgroup v2 fixado: dispositivo:inode " + f("."))
-		if !preflight {
+		if !semRetencao {
 			go func() {
 				terminal := func() bool {
 					return esperarCgroupQA(3*time.Second, func() bool { return ctx.Err() == nil && controleExato() && g.semCargas() })
@@ -369,7 +370,7 @@ func TestGuardiaoCgroupPrimeiroPai(t *testing.T) {
 		}
 	}
 	close(quiescente)
-	if admissao == nil && !preflight {
+	if admissao == nil && !semRetencao {
 		retErr = <-retFim
 	}
 	if admissao != nil || efeito != nil || retErr != nil || ctx.Err() != nil {
