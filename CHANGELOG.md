@@ -18,6 +18,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Alterado
 
+- O instalador systemd provisiona um notificador Go para falhas das rotinas, sem chamar Bash ou `curl` na unidade gerada. Instalações anteriores migram ao reaplicar a etapa do agendador.
+
 - O diagnóstico administrativo do controlador Compose passa a ler o perfil e o journal diretamente em Go, sem executar o controlador legado. As rotinas agendadas e a autorização de escrita não mudam.
 
 - A gaveta da administração deixa de mostrar Alunos, que já existe como cadastro dentro de Gestão; a coordenação mantém a consulta. Um link antigo com `visao=alunos` aberto pela administração leva ao cadastro de Alunos na Gestão.
