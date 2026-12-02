@@ -231,8 +231,11 @@ func (g *rodadaCgroupQA) somenteMemoriaEmRemocao() bool {
 			continue
 		}
 		st, err := lerCgroupQA(p.raiz, "cgroup.stat")
-		if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
 			continue // grupo já removido
+		}
+		if err != nil {
+			return false
 		}
 		c, err := contadoresCgroupQA(st)
 		if err != nil {
