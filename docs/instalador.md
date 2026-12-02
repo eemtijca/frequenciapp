@@ -180,6 +180,10 @@ Antes de aplicar com systemd, disponibilize o SDK oficial Go **1.26.11 ou mais n
 
 Quando a aplicação ou a retomada inclui a etapa `agendador`, o preflight resolve o agendador. Se a escolha for systemd, confere o SDK e compila o notificador da própria revisão do instalador em um diretório temporário. Go ausente, incompatível ou falha de compilação interrompe o preflight antes de gravar estado ou log, instalar pacotes, subir serviços ou executar backups. Na etapa `agendador`, o instalador grava o binário já preparado em `/usr/local/libexec/frequenciapp/notificar-falha` antes de gravar as unidades. A unidade chama apenas o binário, que não depende do SDK, do checkout operacional, do shell ou de `curl`. Não há consulta ao Go quando cron é selecionado, inclusive pela opção `auto`, nem nos perfis com controlador.
 
+**Compatibilidade:** esta é uma quebra para instalações systemd anteriores que não tinham o SDK. Instale Go 1.26.11+ antes de atualizar ou use `--agendador cron`; cron, OpenRC e perfis sem systemd não exigem Go para o notificador.
+
+Os binários Go da agenda e do notificador não usam proxy implícito. Para uma CA privada, defina `NODE_EXTRA_CA_CERTS` no ambiente do serviço; a CA do sistema continua valendo. O proxy reverso do aplicativo não é um proxy de saída.
+
 Para migrar um systemd anterior, use `atualizar` ou uma troca efetiva com `canal definir --aplicar --sim`, com um instalador que inclua a transição descrita abaixo, ou reaplique a etapa `agendador` em janela autorizada. Trocar apenas o checkout ou a imagem não altera a unidade instalada. Até a migração, unidades antigas ainda dependem de `scripts/servidor/notificar-falha.sh`. Esse arquivo é uma ponte para instalações antigas, não um fallback do notificador Go.
 
 O fuso do host é conferido com `timedatectl`. Uma divergência em relação a `--fuso` é recusada, salvo confirmação explícita com `INSTALADOR_PERMITIR_FUSO_DIVERGENTE=1` ou, no cron, com `CRON_TZ`.
