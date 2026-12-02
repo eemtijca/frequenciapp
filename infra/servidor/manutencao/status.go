@@ -52,6 +52,11 @@ func status(diretorio, alvo string) (diagnosticoEstado, int) {
 			r.Pendencias = append(r.Pendencias, pendencia{Motivo: "falha_legada_indeterminada"})
 		}
 	}
+	dados, e := abrirPasta(fs, "dados")
+	if e != nil {
+		return r, invalido
+	}
+	defer dados.Close()
 	const dir = "dados/journal"
 	f, e := fs.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
 	if e != nil {
@@ -69,7 +74,7 @@ func status(diretorio, alvo string) (diagnosticoEstado, int) {
 			r.Pendencias = append(r.Pendencias, pendencia{Motivo: "entrada_desconhecida"})
 			continue
 		}
-		if motivo := inspecionarOperacao(fs, path.Join(dir, n), n, alvo); motivo != "" {
+		if motivo := inspecionarOperacao(fs, dados, path.Join(dir, n), n, alvo); motivo != "" {
 			r.Pendencias = append(r.Pendencias, pendencia{Operacao: n, Motivo: motivo})
 		} else {
 			r.Encerradas++
@@ -96,7 +101,24 @@ func existe(fs *os.Root, nome string) bool {
 	return !os.IsNotExist(err)
 }
 
-func inspecionarOperacao(fs *os.Root, pasta, n, alvo string) string {
+func abrirPasta(pai *os.Root, nome string) (*os.Root, error) {
+	antes, err := pai.Lstat(nome)
+	if err != nil || !antes.IsDir() {
+		return nil, errEntrada
+	}
+	pasta, err := pai.OpenRoot(nome)
+	if err != nil {
+		return nil, err
+	}
+	depois, err := pasta.Stat(".")
+	if err != nil || !os.SameFile(antes, depois) {
+		pasta.Close()
+		return nil, errEntrada
+	}
+	return pasta, nil
+}
+
+func inspecionarOperacao(fs, dados *os.Root, pasta, n, alvo string) string {
 	i, b, e := registro(fs, path.Join(pasta, "intencao.json"))
 	if e != nil || i["versao"] != json.Number("1") || i["alvo"] != alvo || i["operacao"] != n {
 		return "intencao_invalida"
@@ -119,12 +141,12 @@ func inspecionarOperacao(fs *os.Root, pasta, n, alvo string) string {
 	}
 	switch i["acao"] {
 	case "backup-banco", "registrar-atualizacao", "retencao", "restaurar", "agenda", "renovar-certificado", "backup-planilhas":
-		if conferirPinSePresente(fs, n, alvo) != nil {
+		if conferirPinSePresente(dados, n, alvo) != nil {
 			return "pin_nao_verificado"
 		}
 		return ""
 	case "atualizar":
-		if conferirPin(fs, n, alvo) != nil {
+		if conferirPin(dados, n, alvo) != nil {
 			return "pin_nao_verificado"
 		}
 		return ""

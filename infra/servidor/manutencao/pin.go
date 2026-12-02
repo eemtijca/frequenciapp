@@ -10,18 +10,33 @@ import (
 
 // ConferirPinSePresente valida o pin quando a ação o possui. Ações sem pin
 // continuam aceitas; a atualização exige o pin no chamador.
-func conferirPinSePresente(fs *os.Root, operacao, alvo string) error {
-	if _, err := fs.Lstat(path.Join("dados/pins", operacao)); os.IsNotExist(err) {
+func conferirPinSePresente(dados *os.Root, operacao, alvo string) error {
+	if !existe(dados, "pins") {
 		return nil
-	} else if err != nil {
+	}
+	pins, err := abrirPasta(dados, "pins")
+	if err != nil {
 		return err
 	}
-	return conferirPin(fs, operacao, alvo)
+	defer pins.Close()
+	if !existe(pins, operacao) {
+		return nil
+	}
+	return conferirPin(dados, operacao, alvo)
 }
 
-func conferirPin(fs *os.Root, operacao, alvo string) error {
-	dir := path.Join("dados/pins", operacao)
-	pin, _, err := registro(fs, path.Join(dir, "pin.json"))
+func conferirPin(dados *os.Root, operacao, alvo string) error {
+	pins, err := abrirPasta(dados, "pins")
+	if err != nil {
+		return err
+	}
+	defer pins.Close()
+	fs, err := abrirPasta(pins, operacao)
+	if err != nil {
+		return err
+	}
+	defer fs.Close()
+	pin, _, err := registro(fs, "pin.json")
 	if err != nil || pin["versao"] != json.Number("1") || pin["alvo"] != alvo || pin["operacao"] != operacao {
 		return errEntrada
 	}
@@ -42,7 +57,7 @@ func conferirPin(fs *os.Root, operacao, alvo string) error {
 		}
 		arquivos[nome] = hash
 	}
-	ponteiro, bytes, err := registro(fs, path.Join(dir, "ponteiro.json"))
+	ponteiro, bytes, err := registro(fs, "ponteiro.json")
 	if err != nil || arquivos["ponteiro.json"] != shaHex(bytes) {
 		return errEntrada
 	}
@@ -50,7 +65,7 @@ func conferirPin(fs *os.Root, operacao, alvo string) error {
 	if !padraoRecibo.MatchString(nomeRecibo) {
 		return errEntrada
 	}
-	r, bytes, err := registro(fs, path.Join(dir, nomeRecibo))
+	r, bytes, err := registro(fs, nomeRecibo)
 	if err != nil || arquivos[nomeRecibo] != shaHex(bytes) {
 		return errEntrada
 	}
@@ -68,11 +83,11 @@ func conferirPin(fs *os.Root, operacao, alvo string) error {
 			continue
 		}
 		sidecar := nome + ".sha256"
-		bytes, err := ler(fs.OpenFile, path.Join(dir, sidecar), 1024)
+		bytes, err := ler(fs.OpenFile, sidecar, 1024)
 		if err != nil || string(bytes) != hash+"  "+nome+"\n" || shaHex(bytes) != artefatos.hashes[sidecar] || arquivos[sidecar] != artefatos.hashes[sidecar] || arquivos[nome] != hash {
 			return errEntrada
 		}
-		if err = verificarArtefato(fs, path.Join(dir, nome), hash); err != nil {
+		if err = verificarArtefato(fs, nome, hash); err != nil {
 			return errEntrada
 		}
 	}
