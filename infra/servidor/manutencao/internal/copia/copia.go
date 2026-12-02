@@ -360,7 +360,7 @@ func (m Motor) restaurarDump(ctx context.Context, destino Banco, schema, chave s
 	lista.Stdin = bytes.NewReader(claro.Bytes())
 	var toc bytes.Buffer
 	if schema == "public" {
-		lista.Stdout = &escritaLimitada{w: &toc, restante: limiteDump}
+		lista.Stdout = &escritaLimitada{w: &toc, restante: m.limiteDump()}
 	}
 	if lista.Run() != nil {
 		return errors.New("O dump decifrado não passou na listagem PostgreSQL.")
