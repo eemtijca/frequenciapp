@@ -20,12 +20,24 @@ function verificarCaminho(ctx, destino) {
   const partes = CAMINHO_NOTIFICADOR.split("/").filter(Boolean).slice(0, -1);
   let diretorio = sobRaiz(ctx.raiz, "/");
   try {
-    for (const parte of partes) {
+    for (const [indice, parte] of partes.entries()) {
       diretorio = path.join(diretorio, parte);
-      garantirDiretorio(diretorio, 0o755);
-      const info = fs.lstatSync(diretorio);
-      if (!info.isDirectory() || info.uid !== uid || (info.mode & 0o777) !== 0o755) {
+      const info = fs.lstatSync(diretorio, { throwIfNoEntry: false });
+      if (!info) {
+        garantirDiretorio(diretorio, 0o755);
+        continue;
+      }
+      if (!info.isDirectory() || info.isSymbolicLink() || info.uid !== uid) {
         throw erroNotificador("O caminho de instalação do notificador não é protegido.");
+      }
+      // Ancestrais compartilhados não são reparados: alterar /usr/local pode
+      // afetar outros programas. Só o diretório dedicado do notificador pode
+      // ser corrigido de 0700/0750 para 0755.
+      if ((info.mode & 0o777) !== 0o755) {
+        if (indice !== partes.length - 1) {
+          throw erroNotificador("O caminho de instalação do notificador não é protegido.");
+        }
+        garantirDiretorio(diretorio, 0o755);
       }
     }
     const existente = fs.lstatSync(destino, { throwIfNoEntry: false });

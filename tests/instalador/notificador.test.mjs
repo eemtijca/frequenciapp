@@ -42,13 +42,36 @@ test("cria o caminho do notificador com travessia para o serviço", () => {
   });
 });
 
-test("repara diretório 0700 de uma execução anterior", () => {
+test("repara apenas o diretório dedicado 0700 de uma execução anterior", () => {
   comRaiz((raiz) => {
+    const usr = path.join(raiz, "usr");
+    const local = path.join(usr, "local");
+    const libexec = path.join(local, "libexec");
     const pasta = path.dirname(path.join(raiz, CAMINHO_NOTIFICADOR));
+    for (const diretorio of [usr, local, libexec]) {
+      fs.mkdirSync(diretorio, { recursive: true, mode: 0o755 });
+      fs.chmodSync(diretorio, 0o755);
+    }
     fs.mkdirSync(pasta, { recursive: true, mode: 0o700 });
     fs.chmodSync(pasta, 0o700);
     provisionarNotificador(contexto(raiz), Buffer.from("ELF\n"));
     assert.equal(fs.statSync(pasta).mode & 0o777, 0o755);
+  });
+});
+
+test("não altera ancestral compartilhado 0750", () => {
+  comRaiz((raiz) => {
+    const usr = path.join(raiz, "usr");
+    const local = path.join(usr, "local");
+    fs.mkdirSync(usr, { recursive: true, mode: 0o755 });
+    fs.chmodSync(usr, 0o755);
+    fs.mkdirSync(local, { recursive: true, mode: 0o750 });
+    fs.chmodSync(local, 0o750);
+    assert.throws(
+      () => provisionarNotificador(contexto(raiz), Buffer.from("ELF\n")),
+      (erro) => erro?.codigo === "E_VALIDACAO",
+    );
+    assert.equal(fs.statSync(local).mode & 0o777, 0o750);
   });
 });
 
