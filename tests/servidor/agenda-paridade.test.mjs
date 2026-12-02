@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmod, copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
@@ -119,6 +119,26 @@ test("o comando histórico aceita as duas imagens; a ponte nunca volta à agenda
   await rm(executavel);
   await verificarRecusa(env);
   await verificarRecusa(desabilitar);
+});
+
+test("o wrapper usa spawn quando process.execve não existe", async (t) => {
+  const raiz = await mkdtemp(join(tmpdir(), "agenda-fallback-"));
+  t.after(() => rm(raiz, { force: true, recursive: true }));
+  const entrada = join(raiz, "scripts", "servidor", "agenda.mjs");
+  await mkdir(dirname(entrada), { recursive: true });
+  await copyFile(new URL("../../scripts/servidor/agenda.mjs", import.meta.url), entrada);
+  const executavel = join(raiz, "bin", "frequenciapp-agenda");
+  await mkdir(dirname(executavel), { recursive: true });
+  await writeFile(executavel, "#!/bin/sh\nexit 23\n", { mode: 0o755 });
+  await chmod(executavel, 0o755);
+
+  const resultado = await executar(
+    process.execPath,
+    ["--input-type=module", "-e", `process.execve = undefined; await import(${JSON.stringify(entrada)});`],
+    {},
+    raiz,
+  );
+  assert.equal(resultado.status, 23, resultado.erro);
 });
 
 test("a CLI Go preserva o prefixo HTTP enviado pela agenda legada", async (t) => {
