@@ -84,7 +84,7 @@ func TestTrilhaCgroupDistingueQuadroVazioDeEOF(t *testing.T) {
 
 func TestTrilhaEmissaoRodadaPrimeiroPai(t *testing.T) {
 	if os.Geteuid() != uidAtorSocketQA || os.Getegid() != uidAtorSocketQA {
-		t.Skip("canal de teste exige UID e GID 1000")
+		t.Skip("canal de teste exige UID e GID do sandbox")
 	}
 	for _, c := range []struct {
 		nome, finalBroker, finalAtor string

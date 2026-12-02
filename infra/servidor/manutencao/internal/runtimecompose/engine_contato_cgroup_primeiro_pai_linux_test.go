@@ -101,7 +101,7 @@ func TestContatoCgroupPrimeiroPai(t *testing.T) {
 	}
 	exigirSondagemSemDadosContatoQA(t, pg)
 	exigirSondagemSemDadosContatoQA(t, engine)
-	t.Log("contato: UID/GID 1000, ACK único e saída confirmados; listeners sem dados")
+	t.Log("contato: UID/GID do sandbox, ACK único e saída confirmados; listeners sem dados")
 	sondarDrenagemContatoQA(t)
 }
 
