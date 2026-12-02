@@ -40,4 +40,14 @@ func TestStatusConferePinDeAtualizacaoSemMigracao(t *testing.T) {
 	if c, s := rodarTeste(args...); c != 3 || !strings.Contains(s, `"motivo":"pin_nao_verificado"`) {
 		t.Fatalf("pin adulterado aceito: %d %s", c, s)
 	}
+	iBackup := definir(map[string]any{"versao": 1, "acao": "backup-banco", "alvo": alvoTeste, "operacao": operacaoTeste})
+	gravarTeste(t, d, journal+"intencao.json", iBackup)
+	gravarTeste(t, d, journal+"concluida.json", definir(map[string]any{"versao": 1, "status": 0, "alvo": alvoTeste, "operacao": operacaoTeste, "intencaoSha256": shaHex([]byte(iBackup))}))
+	if c, s := rodarTeste(args...); c != 3 || !strings.Contains(s, `"motivo":"pin_nao_verificado"`) {
+		t.Fatalf("pin adulterado de backup aceito: %d %s", c, s)
+	}
+	gravarTeste(t, d, pasta+dump, cifrado)
+	if c, s := rodarTeste(args...); c != 0 || !strings.Contains(s, `"encerradas_no_recorte":1`) {
+		t.Fatalf("pin íntegro de backup rejeitado: %d %s", c, s)
+	}
 }

@@ -119,6 +119,9 @@ func inspecionarOperacao(fs *os.Root, pasta, n, alvo string) string {
 	}
 	switch i["acao"] {
 	case "backup-banco", "registrar-atualizacao", "retencao", "restaurar", "agenda", "renovar-certificado", "backup-planilhas":
+		if conferirPinSePresente(fs, n, alvo) != nil {
+			return "pin_nao_verificado"
+		}
 		return ""
 	case "atualizar":
 		if conferirPin(fs, n, alvo) != nil {

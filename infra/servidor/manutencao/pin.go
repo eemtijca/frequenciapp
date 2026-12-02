@@ -8,6 +8,17 @@ import (
 	"strings"
 )
 
+// ConferirPinSePresente valida o pin quando a ação o possui. Ações sem pin
+// continuam aceitas; a atualização exige o pin no chamador.
+func conferirPinSePresente(fs *os.Root, operacao, alvo string) error {
+	if _, err := fs.Lstat(path.Join("dados/pins", operacao)); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return conferirPin(fs, operacao, alvo)
+}
+
 func conferirPin(fs *os.Root, operacao, alvo string) error {
 	dir := path.Join("dados/pins", operacao)
 	pin, _, err := registro(fs, path.Join(dir, "pin.json"))
