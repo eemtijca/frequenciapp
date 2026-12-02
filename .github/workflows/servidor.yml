@@ -62,11 +62,6 @@ jobs:
           go-version: "1.26.11"
           cache: false
 
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26.13.1
-
       - name: Conferir formatação, testes e compilação
         shell: bash
         env:
@@ -89,8 +84,33 @@ jobs:
           go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-manutencao-supervisor" ./cmd/frequenciapp-manutencao-supervisor
           go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-agenda" ./cmd/frequenciapp-agenda
 
+  agenda-paridade:
+    if: ${{ github.event_name != 'workflow_dispatch' || !(inputs['primeiro-pai-contato'] || inputs['primeiro-pai-ddl']) }}
+    name: Paridade e transição da agenda
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Preparar Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.11"
+          cache: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.13.1
+
+      - name: Compilar a agenda
+        working-directory: infra/servidor/manutencao
+        run: go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-agenda" ./cmd/frequenciapp-agenda
+
       - name: Testar paridade e transição da agenda no loopback
-        working-directory: .
         run: AGENDA_BIN="$RUNNER_TEMP/frequenciapp-agenda" node --test tests/servidor/agenda-paridade.test.mjs
 
       - name: Confirmar o caso de pin ilegível
