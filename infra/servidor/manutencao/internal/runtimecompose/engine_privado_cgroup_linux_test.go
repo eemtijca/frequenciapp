@@ -143,6 +143,16 @@ func somenteMemoriaEmRemocaoCgroupQA(stat string) bool {
 	if err != nil || st["nr_dying_descendants"] == 0 || st["nr_dying_subsys_memory"] == 0 {
 		return false
 	}
+	// A ausência do contador não pode ser interpretada como zero: kernels que
+	// não expõem cpu/pids não qualificam a exceção.
+	for _, chave := range []string{"nr_dying_subsys_cpu", "nr_dying_subsys_memory", "nr_dying_subsys_pids"} {
+		if _, presente := st[chave]; !presente {
+			return false
+		}
+	}
+	if st["nr_dying_subsys_cpu"] != 0 || st["nr_dying_subsys_pids"] != 0 {
+		return false
+	}
 	for k, v := range st {
 		if !strings.HasPrefix(k, "nr_dying_") || k == "nr_dying_descendants" || k == "nr_dying_subsys_memory" {
 			continue
