@@ -134,7 +134,7 @@ func Executar(ctx context.Context, m *execucao.Motor, e Ensaio, p Plano, arquivo
 		}
 		op.Pedido = execucao.Pedido{Acao: execucao.Migrar, PlanoSHA256: v.PlanoSHA256}
 		op.Aplicar = func(ctx context.Context, t execucao.Tentativa) error {
-			return aplicar(ctx, escrita, e, p.AmbienteSHA256, a, t)
+			return aplicar(ctx, m, escrita, e, p.AmbienteSHA256, a, t)
 		}
 		op.Observar = observador(escrita.raiz, e, p.AmbienteSHA256, a, true)
 		esperado = execucao.ExpectativaQualificacao{Vinculo: v, Lote: autoridade.Lote{Anteriores: lote(a.Aprovacao.Anteriores), Novas: lote(a.Aprovacao.Novas)}}
@@ -166,8 +166,11 @@ func Retomar(ctx context.Context, m *execucao.Motor, e Ensaio, p Plano, arquivos
 
 type conferirCopia func(context.Context, execucao.Tentativa) error
 
-func aplicar(ctx context.Context, escrita preparoCustodiado, e Ensaio, ambiente string, a migrador.Pedido, t execucao.Tentativa) error {
+func aplicar(ctx context.Context, m *execucao.Motor, escrita preparoCustodiado, e Ensaio, ambiente string, a migrador.Pedido, t execucao.Tentativa) error {
 	conferir := func(ctx context.Context, t execucao.Tentativa) error {
+		if err := m.ConferirAutoridade(ctx, t); err != nil {
+			return err
+		}
 		if err := escrita.backup.Conferir(); err != nil {
 			return err
 		}

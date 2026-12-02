@@ -308,19 +308,44 @@ func (m *Motor) executar(ctx context.Context, alvo string, prova *provaQualifica
 }
 
 func (m *Motor) conferirAutoridade(ctx context.Context, j journal, t Tentativa) error {
+	return m.conferirAutoridadeAberto(ctx, j, t)
+}
+
+func (m *Motor) conferirAutoridadeAberto(ctx context.Context, j journal, t Tentativa) error {
 	if err := m.conferirContinuidade(ctx); err != nil {
 		return err
 	}
 	// Releitura somente de observação, sem sincronizar nem concluir a intenção.
 	j.retrato = true
 	estado, err := j.lerEstado()
-	if err != nil || estado.pendente != t || estado.ultimo != t {
+	// A tentativa qualificada precisa ser também o último elo de consumo.
+	// Uma ação simples sem qualificação só precisa ser a pendência corrente.
+	if err != nil || estado.pendente != t || (t.Qualificacao != (ConsumoQualificacao{}) && estado.ultimo != t) {
 		return ErrJournal
 	}
 	if alvo, err := m.cfg.ConferirLegado(ctx); err != nil || alvo != t.Alvo {
 		return ErrLegado
 	}
 	return m.conferirContinuidade(ctx)
+}
+
+// ConferirAutoridade revalida a tentativa e a autoridade legada sob a trava já
+// adquirida. É próprio para Aplicar e para a guarda anterior ao COMMIT; não
+// readquire a trava.
+func (m *Motor) ConferirAutoridade(ctx context.Context, t Tentativa) error {
+	if m == nil || ctx == nil || ctx.Err() != nil || t.Alvo != m.cfg.Alvo {
+		return ErrConfiguracao
+	}
+	if err := m.trava.conferir(); err != nil {
+		return err
+	}
+	r, err := m.abrirJournal()
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	j := journal{raiz: r, alvo: m.cfg.Alvo, ancora: m.cfg.AncoraQualificacaoSHA256}
+	return m.conferirAutoridadeAberto(ctx, j, t)
 }
 
 func (m *Motor) aplicarComAutoridade(ctx context.Context, j journal, t Tentativa, validade vigencia, op OperacaoPreparada, conferirPin func() error) error {
