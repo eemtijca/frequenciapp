@@ -62,7 +62,7 @@ func (c *canalRetencaoCgroupQA) transmitir(ctx context.Context, acao byte, direi
 	return nil
 }
 
-func guardarRetencaoCgroupQA(ctx context.Context, canal *net.UnixConn, provisionador syscall.Ucred, vivo, terminal func() bool, drenada <-chan struct{}, logf func(string, ...any)) error {
+func guardarRetencaoCgroupQA(ctx context.Context, canal *net.UnixConn, provisionador syscall.Ucred, uidAtor uint32, vivo, terminal func() bool, drenada <-chan struct{}, logf func(string, ...any)) error {
 	defer canal.Close()
 	fim := make(chan struct{})
 	defer close(fim)
@@ -104,7 +104,7 @@ func guardarRetencaoCgroupQA(ctx context.Context, canal *net.UnixConn, provision
 	}
 	defer fecharDireitosRetencaoQA(pins)
 	pin, err := os.Stat(fmt.Sprintf("/proc/self/fd/%d", pins[0]))
-	if err != nil || !regularAtorQA(pin) || ctx.Err() != nil || !vivo() {
+	if err != nil || !regularAtorComUIDQA(pin, uidAtor) || ctx.Err() != nil || !vivo() {
 		logf("cgroup etapa=retencao quadro=T estado=recusado motivo=prova_do_pin_ou_provisionador")
 		return errCgroupQA
 	}
@@ -120,7 +120,7 @@ func guardarRetencaoCgroupQA(ctx context.Context, canal *net.UnixConn, provision
 	defer fecharDireitosRetencaoQA(fds)
 	fd := fds[0]
 	info, err := os.Stat(fmt.Sprintf("/proc/self/fd/%d", fd))
-	if err != nil || !regularAtorQA(info) || !os.SameFile(pin, info) || !fdinfoFlockAtorQA(fmt.Sprintf("/proc/self/fdinfo/%d", fd), info, 0) {
+	if err != nil || !regularAtorComUIDQA(info, uidAtor) || !os.SameFile(pin, info) || !fdinfoFlockAtorQA(fmt.Sprintf("/proc/self/fdinfo/%d", fd), info, 0) {
 		logf("cgroup etapa=retencao quadro=P estado=recusado motivo=descricao_da_trava")
 		return errCgroupQA
 	}

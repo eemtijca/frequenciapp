@@ -96,7 +96,7 @@ func TestDDLPrimeiroPaiSemDevolucaoAntecipada(t *testing.T) {
 			tentarACK := make(chan struct{})
 			go func() {
 				consultas := 0
-				fim <- guardarRetencaoCgroupQA(ctx, guardiao, credCustodiaSinteticaQA(os.Getpid()), func() bool {
+				fim <- guardarRetencaoCgroupQA(ctx, guardiao, credCustodiaSinteticaQA(os.Getpid()), uint32(os.Geteuid()), func() bool {
 					consultas++
 					if consultas == 2 && caso == "ACK_perdido" {
 						close(pRecebido) // O guardião possui a descrição, mas ainda não escreveu P.
@@ -292,7 +292,7 @@ func TestAuxiliarCustodiaCgroupQA(t *testing.T) {
 				close(drenada)
 			}
 		}()
-		if err := guardarRetencaoCgroupQA(ctx, c, credCustodiaSinteticaQA(pid), func() bool { return true }, func() bool { return true }, drenada, t.Logf); err == nil || ctx.Err() == nil {
+		if err := guardarRetencaoCgroupQA(ctx, c, credCustodiaSinteticaQA(pid), uint32(os.Geteuid()), func() bool { return true }, func() bool { return true }, drenada, t.Logf); err == nil || ctx.Err() == nil {
 			t.Fatal("sinal convertido em sucesso")
 		}
 	default:

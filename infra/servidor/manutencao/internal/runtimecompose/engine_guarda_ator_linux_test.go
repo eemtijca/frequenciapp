@@ -43,7 +43,7 @@ func (g guardaPartidaAdocaoQA) operacao(pid int32, digest, recibo string) (strin
 	}
 	atual, err := os.Lstat(g.trava.Name())
 	antes, statErr := g.trava.Stat()
-	if err != nil || statErr != nil || !os.SameFile(atual, antes) || !regularAtorQA(atual) {
+	if err != nil || statErr != nil || !os.SameFile(atual, antes) || !regularAtorComUIDQA(atual, uint32(uidAtorSocketQA)) {
 		return "", errAtorPrimeiroPaiQA
 	}
 	jr, err := g.journal.Open(".")
@@ -89,8 +89,14 @@ func (g guardaPartidaAdocaoQA) operacao(pid int32, digest, recibo string) (strin
 }
 
 func regularAtorQA(i os.FileInfo) bool {
+	return regularAtorComUIDQA(i, uint32(os.Geteuid()))
+}
+
+// O guardião pode rodar como root enquanto o ator roda com outro UID. Nesse
+// caso, o chamador informa o UID do ator em vez do UID efetivo do guardião.
+func regularAtorComUIDQA(i os.FileInfo, uid uint32) bool {
 	st := i.Sys().(*syscall.Stat_t)
-	return i.Mode() == 0600 && st.Uid == uint32(os.Geteuid()) && st.Nlink == 1
+	return i.Mode() == 0600 && st.Uid == uid && st.Nlink == 1
 }
 
 func (g guardaPartidaAdocaoQA) conferirIntencao(nome, digest string) bool {
@@ -100,7 +106,7 @@ func (g guardaPartidaAdocaoQA) conferirIntencao(nome, digest string) bool {
 	}
 	defer f.Close()
 	i, err := f.Stat()
-	if err != nil || !regularAtorQA(i) || i.Size() < 1 || i.Size() > limiteAtorPrimeiroPaiQA {
+	if err != nil || !regularAtorComUIDQA(i, uint32(uidAtorSocketQA)) || i.Size() < 1 || i.Size() > limiteAtorPrimeiroPaiQA {
 		return false
 	}
 	b, err := io.ReadAll(io.LimitReader(f, limiteAtorPrimeiroPaiQA+1))
