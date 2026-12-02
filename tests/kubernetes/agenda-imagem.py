@@ -187,6 +187,7 @@ def ensaiar(historico, temp):
     compilacao.mkdir()
     shutil.copyfile(MODULO / "go.mod", compilacao / "go.mod")
     shutil.copyfile(MODULO / "cmd/frequenciapp-agenda/main.go", compilacao / "main.go")
+    shutil.copytree(MODULO / "internal/httpcliente", compilacao / "internal/httpcliente")
     for arch in ("amd64", "arm64"):
         binario = temp / f"agenda-{arch}"
         subprocess.run(
