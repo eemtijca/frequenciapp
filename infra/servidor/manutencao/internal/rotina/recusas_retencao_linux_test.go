@@ -151,7 +151,7 @@ type sondaRetencao struct {
 func (s sondaRetencao) Err() error { s.sondar(); return s.Context.Err() }
 
 func TestRotinaPreservaPendenciaDaRetencaoSemRepetirBackup(t *testing.T) {
-	for _, caso := range []string{"revogação antes da quarentena", "interrupção depois do primeiro unlink"} {
+	for _, caso := range []string{"revogação antes da quarentena", "revogação depois da quarentena", "interrupção depois do primeiro unlink"} {
 		t.Run(caso, func(t *testing.T) {
 			a := copiarSintetico(t)
 			e := prepararProjecao(t, a, baseExpurgo, baseOutra)
@@ -189,6 +189,19 @@ func TestRotinaPreservaPendenciaDaRetencaoSemRepetirBackup(t *testing.T) {
 					revogou = true
 					return errors.New("revisão sintética revogada")
 				}
+				if caso == "revogação depois da quarentena" {
+					entradas, err := os.ReadDir(a.DiretorioCopia)
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, d := range entradas {
+						if strings.HasPrefix(d.Name(), ".retencao-") {
+							quarentena = d.Name()
+							revogou = true
+							return errors.New("revisão sintética revogada")
+						}
+					}
+				}
 				return nil
 			}
 			consultas := 0
@@ -215,7 +228,18 @@ func TestRotinaPreservaPendenciaDaRetencaoSemRepetirBackup(t *testing.T) {
 					t.Fatalf("Revogação depois da intenção não protegeu o conjunto: %v", err)
 				}
 			} else if quarentena != ".retencao-"+j.Pendente {
-				t.Fatal("Interrupção parcial não confirmada na quarentena da intenção.")
+				t.Fatal("Operação parcial não confirmada na quarentena da intenção.")
+			}
+			if caso == "revogação depois da quarentena" {
+				if !revogou {
+					t.Fatal("Revogação depois da quarentena não foi observada.")
+				}
+				if _, err := e.Armazenamento.Lstat(filepath.Join(quarentena, baseExpurgo, baseExpurgo+".dump.gpg")); err != nil {
+					t.Fatalf("Revogação na quarentena não preservou o conjunto: %v", err)
+				}
+				if _, err := e.Armazenamento.Lstat(baseExpurgo); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("Conjunto revogado na quarentena permaneceu na raiz.")
+				}
 			}
 			if _, err := rotina.ExecutarComRetencaoLocal(t.Context(), rotina.Manual, a, confirmarAdocao, nil, consultar); !errors.Is(err, execucao.ErrPendente) || consultas != 1 {
 				t.Fatalf("Pendência não impediu nova partida: %v (%d consultas)", err, consultas)

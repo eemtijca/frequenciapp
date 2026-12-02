@@ -153,7 +153,7 @@ func ExecutarLocal(ctx context.Context, motor *execucao.Motor, alvo string, cons
 			if err := vigente(ctx); err != nil {
 				return err
 			}
-			return raiz.expurgar(ctx, t.Operacao, candidato)
+			return raiz.expurgar(ctx, t.Operacao, candidato, vigente)
 		}
 		op.Observar = func(ctx context.Context, t execucao.Tentativa) (execucao.Evidencia, error) {
 			if !raiz.vigente() || !ausente(raiz.r, candidato.Conjunto.Base) || !ausente(raiz.r, prefixoQuarentena+t.Operacao) {
@@ -183,7 +183,7 @@ func ExecutarLocal(ctx context.Context, motor *execucao.Motor, alvo string, cons
 	return e, err
 }
 
-func (d *diretorioLocal) expurgar(ctx context.Context, operacao string, c conjuntoLocal) error {
+func (d *diretorioLocal) expurgar(ctx context.Context, operacao string, c conjuntoLocal, vigente func(context.Context) error) error {
 	nome := prefixoQuarentena + operacao
 	if err := ctx.Err(); err != nil {
 		return err
@@ -222,6 +222,11 @@ func (d *diretorioLocal) expurgar(ctx context.Context, operacao string, c conjun
 		if atual, err := s.conferirMembro(ctx, a, true); err != nil || atual != c.Membros[i] {
 			return errArmazenamento
 		}
+	}
+	// A autorização ainda pode ser revogada entre a intenção e a quarentena.
+	// Revalida depois da releitura e antes de qualquer remoção.
+	if err := vigente(ctx); err != nil {
+		return err
 	}
 	for i, a := range c.Conjunto.Membros {
 		if err := ctx.Err(); err != nil {
