@@ -203,6 +203,25 @@ func (g *rodadaCgroupQA) faltaDrenagem(semMontagens func() bool) string {
 	return ""
 }
 
+func (g *rodadaCgroupQA) relatarEstado(logf func(string, ...any)) {
+	for _, d := range dirsRodadaCgroupQA {
+		p := g.grupos[d]
+		if p == nil {
+			continue
+		}
+		ev, _ := lerCgroupQA(p.raiz, "cgroup.events")
+		st, _ := lerCgroupQA(p.raiz, "cgroup.stat")
+		pr, _ := lerCgroupQA(p.raiz, "cgroup.procs")
+		logf("cgroup estado grupo=%s eventos=%q stat=%q procs=%q", d, strings.TrimSpace(ev), strings.TrimSpace(st), strings.TrimSpace(pr))
+		if dir, err := p.raiz.Open("."); err == nil {
+			if nomes, err := dir.Readdirnames(-1); err == nil && len(nomes) > 0 {
+				logf("cgroup filhos grupo=%s %v", d, nomes)
+			}
+			_ = dir.Close()
+		}
+	}
+}
+
 func (g *rodadaCgroupQA) recolherVazia(semMontagens func() bool) error {
 	if falta := g.faltaDrenagem(semMontagens); falta != "" {
 		return recusaCgroupQA(falta)
@@ -382,22 +401,36 @@ func TestGuardiaoCgroupPrimeiroPai(t *testing.T) {
 			go func() {
 				terminal := func() bool {
 					// A parada do Engine pode deixar subgrupos de contêineres em
-					// remoção por mais que alguns segundos. A prova continua
-					// obrigatória; só o prazo de observação é maior.
-					falta := esperarProvaCgroupQA(2*time.Minute, func() string {
-						switch {
-						case ctx.Err() != nil:
-							return "cancelamento"
-						case !controleExato():
-							return "controle_exato"
-						default:
-							return g.faltaCargas()
+					// remoção. A prova continua obrigatória; só o prazo de
+					// observação é maior, com amostras periódicas do estado.
+					prazo := time.Now().Add(5 * time.Minute)
+					var ultimaAmostra time.Time
+					for {
+						falta := func() string {
+							switch {
+							case ctx.Err() != nil:
+								return "cancelamento"
+							case !controleExato():
+								return "controle_exato"
+							default:
+								return g.faltaCargas()
+							}
+						}()
+						if falta == "" {
+							return true
 						}
-					})
-					if falta != "" {
-						t.Logf("cgroup etapa=terminal estado=prova_inconclusiva primeira_condicao=%s", falta)
+						if time.Since(ultimaAmostra) >= 30*time.Second {
+							g.relatarEstado(t.Logf)
+							t.Logf("cgroup etapa=terminal estado=aguardando_drenagem primeira_condicao=%s", falta)
+							ultimaAmostra = time.Now()
+						}
+						if ctx.Err() != nil || time.Now().After(prazo) {
+							g.relatarEstado(t.Logf)
+							t.Logf("cgroup etapa=terminal estado=prova_inconclusiva primeira_condicao=%s", falta)
+							return false
+						}
+						time.Sleep(100 * time.Millisecond)
 					}
-					return falta == ""
 				}
 				retFim <- guardarRetencaoCgroupQA(ctx, retencao, syscall.Ucred{Pid: int32(pid), Uid: 0, Gid: 0}, uint32(uidAtorSocketQA), mesmoProvisionador, terminal, quiescente, t.Logf)
 			}()

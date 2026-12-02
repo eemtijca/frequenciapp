@@ -36,6 +36,30 @@ func traduzirPIDEngineQA(ns *os.File, interno int32) (int32, error) {
 	return int32(externo), nil
 }
 
+// Recolhe tarefas que o daemon possa ter deixado em namespaces PID
+// descendentes. Não toca no PID 1 nem no processo que faz a coleta.
+func recolherTarefasDescendentesQA(proprio int) {
+	for {
+		entradas, err := os.ReadDir("/proc")
+		if err != nil {
+			return
+		}
+		restantes := 0
+		for _, e := range entradas {
+			pid, err := strconv.Atoi(e.Name())
+			if err != nil || pid <= 1 || pid == proprio {
+				continue
+			}
+			restantes++
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+		if restantes == 0 {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 func iniciarInstanciaEnginePrimeiroPaiQA(t *testing.T, ctx context.Context, log *diagnosticoEngineQA) (*instanciaEnginePrimeiroPaiQA, int32) {
 	t.Helper()
 	pedido, enviar, err := os.Pipe()
@@ -171,6 +195,7 @@ func TestInitEnginePrimeiroPaiQA(t *testing.T) {
 	if c.Process.Signal(syscall.SIGTERM) != nil || c.Wait() != nil {
 		t.Fatal("daemon dedicado não encerrou normalmente")
 	}
-	// Ao sair o PID 1, o kernel recolhe workers e tarefas em todos os seus
-	// namespaces PID descendentes, inclusive os desanexados do dockerd.
+	// O daemon pode devolver antes de uma tarefa em namespace PID filho.
+	// Como PID 1, o init recolhe o que restar antes de sair.
+	recolherTarefasDescendentesQA(1)
 }
