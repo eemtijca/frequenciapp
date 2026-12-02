@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/httpcliente"
 )
 
 const rotaIndicadores = "/api/indicadores/agenda"
@@ -70,10 +72,11 @@ func executar(ambiente func(string) (string, bool), agora func() time.Time, said
 	prefixo := base.String() + caminho
 	janela := agora().UTC().Truncate(5 * time.Minute).Format("2006-01-02T15:04:05.000Z")
 
-	transporte := http.DefaultTransport.(*http.Transport).Clone()
+	transporte, err := httpcliente.Novo(true)
+	if err != nil {
+		return falhar("NODE_EXTRA_CA_CERTS inválida ou ilegível.")
+	}
 	// Não usar proxy implícito nem repetir um GET de agenda numa conexão reaproveitada.
-	transporte.Proxy = nil
-	transporte.DisableKeepAlives = true
 	defer transporte.CloseIdleConnections()
 	cliente := http.Client{
 		Transport:     transporte,
