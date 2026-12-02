@@ -22,6 +22,7 @@ const relatorio: RelatorioGrade = {
       parciais: 1,
       diasComRegistro: 2,
       totalHistorico: 4,
+      marcas: ["F", "FJ"],
       ocorrencias: [
         {
           dia: "2026-09-01",
@@ -62,6 +63,7 @@ const relatorio: RelatorioGrade = {
       parciais: 0,
       diasComRegistro: 2,
       totalHistorico: 0,
+      marcas: ["P", "P"],
       ocorrencias: [],
     },
   ],
@@ -87,5 +89,11 @@ describe("gerarRelatorioGradePdf", () => {
     expect(texto).toContain("2 de 3");
     expect(texto).toContain(retrato.hash);
     expect(texto).toContain("FrequenciApp");
+    expect(texto).toContain("Relatório de frequência");
+    const caixa = texto.match(/\/MediaBox\s*\[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\]/);
+    expect(caixa).not.toBeNull();
+    const largura = Number(caixa?.[3]);
+    const altura = Number(caixa?.[4]);
+    expect(altura).toBeGreaterThan(largura);
   });
 });

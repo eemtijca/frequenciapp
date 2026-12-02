@@ -11,7 +11,9 @@ import {
 import {
   montarOcorrenciasDoAluno,
   montarRelatorioGrade,
+  nomeArquivoFolhaPdf,
   nomeArquivoRelatorioPdf,
+  rotulosDaFolha,
 } from "@/domain/relatorio-grade";
 
 function aluno(parcial: Partial<Aluno> = {}): Aluno {
@@ -172,11 +174,15 @@ describe("montarRelatorioGrade", () => {
       },
     ]);
 
+    expect(a?.marcas).toEqual(["FJ", "S"]);
+
     const b = relatorio.alunos.find((item) => item.alunoId === "aluno-b");
     expect(b).toMatchObject({ faltas: 1, justificadas: 0, parciais: 0, totalHistorico: 0 });
+    expect(b?.marcas).toEqual(["F", "P"]);
 
     const c = relatorio.alunos.find((item) => item.alunoId === "aluno-c");
     expect(c).toMatchObject({ desistente: true, faltas: 0, parciais: 0 });
+    expect(c?.marcas).toEqual(["P", ""]);
   });
 
   it("trata aluno sem faltas e retrato sem referência", () => {
@@ -194,6 +200,7 @@ describe("montarRelatorioGrade", () => {
       justificativas,
     });
     expect(relatorio.alunos[0]?.ocorrencias).toEqual([]);
+    expect(relatorio.alunos[0]?.marcas).toEqual(["", ""]);
     expect(relatorio.alunos[0]?.totalHistorico).toBe(0);
   });
 
@@ -237,5 +244,29 @@ describe("nomeArquivoRelatorioPdf", () => {
     expect(nomeArquivoRelatorioPdf("", [])).toBe(
       "frequenciapp-relatorio-turma-periodo-a-periodo.pdf",
     );
+  });
+});
+
+describe("folha de frequência", () => {
+  it("nomeia o arquivo e descreve o período", () => {
+    expect(nomeArquivoFolhaPdf("1º ano B", dias)).toBe(
+      "frequenciapp-folha-1o-ano-b-2026-09-10-a-2026-09-11.pdf",
+    );
+    expect(rotulosDaFolha("2026-11-01", "2026-11-30")).toEqual({
+      titulo: "Folha de Frequência Mensal",
+      periodo: "Novembro/2026",
+    });
+    expect(rotulosDaFolha("2026-11-03", "2026-11-03")).toEqual({
+      titulo: "Folha de Frequência",
+      periodo: "03/11/2026",
+    });
+    expect(rotulosDaFolha("2026-10-01", "2026-11-30")).toEqual({
+      titulo: "Folha de Frequência",
+      periodo: "01/10/2026 a 30/11/2026",
+    });
+    expect(rotulosDaFolha("", "")).toEqual({
+      titulo: "Folha de Frequência",
+      periodo: "Período não informado",
+    });
   });
 });

@@ -101,6 +101,7 @@ A organização do histórico mensal e a retirada conferida de abas antigas est�
 - [ADR-082](adr/082-navegacao-lateral-gestao.md): destinos de Gestão e Configurações na gaveta, com foco e preferência de movimento independentes do conteúdo.
 - [ADR-083](adr/083-confirmacao-historica-da-chamada.md): consulta antes da gravação, motivo opcional e preservação da auditoria da chamada histórica.
 - [ADR-084](adr/084-relatorio-pdf-da-grade.md): retrato consistente da Grade e relatório em PDF no navegador.
+- [ADR-092](adr/092-folha-de-frequencia-paisagem.md): folha de frequência em A4 paisagem, no mesmo retrato do relatório detalhado.
 - [ADR-085](adr/085-fila-de-processamento-com-redis-e-bullmq.md): fila de processamento com Redis, BullMQ e worker dedicado, mantendo o PostgreSQL como fonte da verdade.
 - [ADR-085](adr/085-provas-especificas.md): provas externas como Enem e vestibulares, com alunos inscritos e frequência própria, fora da Chamada.
 - [ADR-086](adr/086-mapa-openstreetmap-para-locais-de-prova.md): mapa do OpenStreetMap com GPS opcional para o local da prova, coordenadas no banco e cabeçalhos de segurança ajustados.

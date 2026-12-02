@@ -1,5 +1,5 @@
-// Relatório da Grade: modelo puro com totais do período e ocorrências
-// detalhadas por aluno, compartilhado pelo servidor e pelos testes.
+// Relatório da Grade: modelo puro com totais, ocorrências e marcas diárias
+// da folha, compartilhado pelo servidor e pelos testes.
 import {
   type Aluno,
   type Frequencia,
@@ -11,10 +11,15 @@ import {
   type ResumoAcumulado,
   type Turma,
   classificarDiaDoAluno,
+  nomeDoMes,
   normalizar,
   rotuloAula,
+  rotuloData,
   rotuloJustificativa,
 } from "@/domain/frequencia";
+
+/** Marca de um dia na folha. Vazio quando a turma não tem frequência. */
+export type MarcaDaFolha = Marca | "";
 
 /** Uma falta ou presença parcial de um aluno em um dia. */
 export interface OcorrenciaGrade {
@@ -39,6 +44,8 @@ export interface AlunoRelatorioGrade {
   diasComRegistro: number;
   totalHistorico: number;
   ocorrencias: OcorrenciaGrade[];
+  /** Marca de cada dia do período, na mesma ordem de `dias`. */
+  marcas: MarcaDaFolha[];
 }
 
 /** Modelo imutável usado para desenhar o PDF. */
@@ -180,6 +187,7 @@ export function montarRelatorioGrade(entrada: EntradaRelatorioGrade): RelatorioG
       entrada.justificativas,
       entrada.justificativasPorAlunoDia,
     ),
+    marcas: entrada.dias.map((dia) => linha.marcas[dia] ?? ""),
   }));
   return {
     versao: 1,
@@ -198,12 +206,48 @@ export function montarRelatorioGrade(entrada: EntradaRelatorioGrade): RelatorioG
   };
 }
 
-/** Nome estável do PDF, sem acento nem espaço. */
-export function nomeArquivoRelatorioPdf(turmaOriginal: string, dias: string[]): string {
+function periodoDoArquivo(dias: string[]): string {
+  const primeiro = dias[0] ?? "periodo";
+  const ultimo = dias[dias.length - 1] ?? primeiro;
+  return `${primeiro}-a-${ultimo}`;
+}
+
+function turmaDoArquivo(turmaOriginal: string): string {
   const turmaSegura = normalizar(turmaOriginal)
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
-  const primeiro = dias[0] ?? "periodo";
-  const ultimo = dias[dias.length - 1] ?? primeiro;
-  return `frequenciapp-relatorio-${turmaSegura || "turma"}-${primeiro}-a-${ultimo}.pdf`;
+  return turmaSegura || "turma";
+}
+
+/** Nome estável do PDF detalhado, sem acento nem espaço. */
+export function nomeArquivoRelatorioPdf(turmaOriginal: string, dias: string[]): string {
+  return `frequenciapp-relatorio-${turmaDoArquivo(turmaOriginal)}-${periodoDoArquivo(dias)}.pdf`;
+}
+
+/** Nome estável da folha de frequência, sem acento nem espaço. */
+export function nomeArquivoFolhaPdf(turmaOriginal: string, dias: string[]): string {
+  return `frequenciapp-folha-${turmaDoArquivo(turmaOriginal)}-${periodoDoArquivo(dias)}.pdf`;
+}
+
+/** Título e período exibidos no cabeçalho da folha de frequência. */
+export function rotulosDaFolha(de: string, ate: string): { titulo: string; periodo: string } {
+  if (!de || !ate) {
+    return { titulo: "Folha de Frequência", periodo: "Período não informado" };
+  }
+  if (de === ate) {
+    return { titulo: "Folha de Frequência", periodo: rotuloData(de) };
+  }
+  const mes = de.slice(0, 7);
+  if (mes === ate.slice(0, 7)) {
+    const nome = nomeDoMes(mes);
+    const ano = mes.slice(0, 4);
+    return {
+      titulo: "Folha de Frequência Mensal",
+      periodo: nome ? `${nome}/${ano}` : rotuloData(de),
+    };
+  }
+  return {
+    titulo: "Folha de Frequência",
+    periodo: `${rotuloData(de)} a ${rotuloData(ate)}`,
+  };
 }

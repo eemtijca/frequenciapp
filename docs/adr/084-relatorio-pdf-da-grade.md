@@ -42,6 +42,7 @@ O PDF poderia ser montado no navegador a partir das frequências do mês e do re
 - Não há nome da escola no cadastro; o cabeçalho usa FrequenciApp, a turma e o período.
 - O hash é um recibo do retrato, não uma assinatura digital. A verificação posterior exigiria guardar o modelo ou assinar o arquivo.
 - A linha expandida da tela usa o modelo colapsado de `FaltaAluno`; códigos múltiplos de justificativa no mesmo dia aparecem no PDF pelo mapa do servidor e podem não aparecer na tela.
+- A folha de frequência em A4 paisagem é uma segunda saída do mesmo retrato e está na [ADR-092](092-folha-de-frequencia-paisagem.md). O desenho deste relatório detalhado não muda.
 
 ## Referências
 
