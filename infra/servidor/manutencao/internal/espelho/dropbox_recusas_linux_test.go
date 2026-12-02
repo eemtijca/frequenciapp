@@ -43,7 +43,7 @@ func TestDropboxRecusaAutoridadeTLS(t *testing.T) {
 			case "destino":
 				m.Destino += "-outro"
 			}
-			if err := d.Publicar(t.Context(), origem, m); err == nil {
+			if err := d.publicarConjunto(t.Context(), origem, m, "", nil); err == nil {
 				t.Fatal("publicação indevida")
 			}
 			p.mu.Lock()
@@ -89,7 +89,7 @@ func TestDropboxPreservaIntencaoTLS(t *testing.T) {
 	for _, modo := range []string{"colisao", "resposta-perdida", "resposta-recibo", "revisao", "revisao-atual", "bytes", "excesso", "limite-tempo"} {
 		t.Run(modo, func(t *testing.T) {
 			d, p, origem, m := cenarioDropbox(t, modo)
-			if err := d.Publicar(t.Context(), origem, m); err == nil {
+			if err := d.publicarConjunto(t.Context(), origem, m, "", nil); err == nil {
 				t.Fatal("publicação indevida")
 			}
 			b, err := os.ReadFile(d.adocao.Trava + ".upload.json")
@@ -103,7 +103,7 @@ func TestDropboxPreservaIntencaoTLS(t *testing.T) {
 				t.Error("estado do recibo não corresponde à etapa da falha")
 			}
 			p.mu.Unlock()
-			if err := d.Publicar(t.Context(), origem, m); err == nil {
+			if err := d.publicarConjunto(t.Context(), origem, m, "", nil); err == nil {
 				t.Fatal("repetiu publicação incerta")
 			}
 			p.mu.Lock()

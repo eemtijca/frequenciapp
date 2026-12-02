@@ -244,13 +244,6 @@ func (d *Dropbox) Verificar(ctx context.Context, m Manifesto) error {
 	})
 }
 
-// Publicar recebe o diretório privado que contém os bytes já cifrados e seu
-// recibo autenticado pelo chamador. Nunca altera a origem, o catálogo ou um
-// nome remoto existente. Em erro após a intenção, não repete nem apaga objetos.
-func (d *Dropbox) Publicar(ctx context.Context, diretorioOrigem string, m Manifesto) error {
-	return d.publicarConjunto(ctx, diretorioOrigem, m, "", nil)
-}
-
 // PublicarAutorizado vincula o marcador à intenção durável externa e revalida
 // a autoridade na sessão antes do primeiro efeito e de cada envio.
 func (d *Dropbox) PublicarAutorizado(ctx context.Context, origem string, m Manifesto, intencaoSHA256 string, autorizar func(context.Context) error) error {

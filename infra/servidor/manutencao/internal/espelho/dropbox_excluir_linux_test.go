@@ -43,7 +43,7 @@ func TestDropboxExclusaoCondicionalTLS(t *testing.T) {
 	} {
 		t.Run(caso.nome, func(t *testing.T) {
 			d, p, origem, manifesto := cenarioDropbox(t, "simples")
-			if err := d.Publicar(t.Context(), origem, manifesto); err != nil {
+			if err := d.publicarConjunto(t.Context(), origem, manifesto, "", nil); err != nil {
 				t.Fatal(err)
 			}
 			membros, _ := manifesto.ordenar()

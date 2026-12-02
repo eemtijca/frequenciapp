@@ -376,7 +376,7 @@ func TestDropboxSegundaCopiaTLS(t *testing.T) {
 			t.Setenv("HTTPS_PROXY", "http://proxy-nao-autorizado.invalid:1234")
 			t.Setenv("SSL_CERT_FILE", "/ca-nao-autorizada.pem")
 			d, p, origem, m := cenarioDropbox(t, modo)
-			if err := d.Publicar(t.Context(), origem, m); err != nil {
+			if err := d.publicarConjunto(t.Context(), origem, m, "", nil); err != nil {
 				p.mu.Lock()
 				defer p.mu.Unlock()
 				t.Fatalf("publicação: %v; etapas: %v", err, p.chamadas)
@@ -387,7 +387,7 @@ func TestDropboxSegundaCopiaTLS(t *testing.T) {
 			if _, err := os.Lstat(p.marcador); !os.IsNotExist(err) {
 				t.Fatal("intenção não encerrada após confirmação")
 			}
-			if err := d.Publicar(t.Context(), origem, m); err != nil {
+			if err := d.publicarConjunto(t.Context(), origem, m, "", nil); err != nil {
 				t.Fatal(err)
 			}
 			p.mu.Lock()

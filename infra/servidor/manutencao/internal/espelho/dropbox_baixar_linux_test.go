@@ -13,7 +13,7 @@ func TestDropboxBaixaSoConjuntoIntegroTLS(t *testing.T) {
 	for _, modo := range []string{"integro", "ausente", "bytes", "excesso", "revisao-atual"} {
 		t.Run(modo, func(t *testing.T) {
 			d, p, origem, m := cenarioDropbox(t, "simples")
-			if err := d.Publicar(t.Context(), origem, m); err != nil {
+			if err := d.publicarConjunto(t.Context(), origem, m, "", nil); err != nil {
 				t.Fatal(err)
 			}
 			p.mu.Lock()
@@ -34,7 +34,7 @@ func TestDropboxBaixaSoConjuntoIntegroTLS(t *testing.T) {
 				if err == nil || caminho != "" || ler != nil || len(itens) != 1 || itens[0].Name() != m.Base {
 					t.Fatal("Download inválido entregou caminho ou deixou etapa parcial.")
 				}
-				if modo == "ausente" && d.Publicar(t.Context(), origem, m) == nil {
+				if modo == "ausente" && d.publicarConjunto(t.Context(), origem, m, "", nil) == nil {
 					t.Fatal("Conjunto remoto incompleto foi reparado.")
 				}
 				return
