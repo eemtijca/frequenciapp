@@ -373,6 +373,9 @@ describe("atualizar", () => {
     grupo = usuario,
   } = {}) {
     const raiz = prepararRaiz();
+    const lockDir = process.env.INSTALADOR_LOCK_DIR
+      ? path.resolve(process.env.INSTALADOR_LOCK_DIR)
+      : path.join(raiz, "var", "lock", "frequenciapp");
     const unidade = path.join(raiz, "etc/systemd/system/frequenciapp-falha@.service");
     const app = path.join(raiz, "opt/frequenciapp");
     const config = path.join(raiz, "etc/frequenciapp");
@@ -393,7 +396,7 @@ Environment=OPS_ENV_FILE=${config}/ops.env
 EnvironmentFile=-${config}/ops.env
 Environment=ESTADO_DIR=${estado}
 Environment=LOG_DIR=${log}
-Environment=SERVIDOR_LOCK_DIR=${raiz}/var/lock/frequenciapp
+Environment=SERVIDOR_LOCK_DIR=${lockDir}
 ExecStart=/bin/bash ${script} %i
 TimeoutStartSec=2min
 UMask=0077
