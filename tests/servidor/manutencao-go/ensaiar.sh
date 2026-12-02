@@ -22,7 +22,9 @@ esac
    $(/usr/bin/stat -c %u -- "$RUNNER_TEMP" 2>/dev/null) == "$EUID" ]] || recusar 'diretório temporário do runner não é canônico e próprio'
 repo=$(cd -- "$(dirname -- "$0")/../../.." && pwd -P)
 export CGO_ENABLED=0 GOENV=off GOFLAGS= GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOWORK=off
-[[ $(go version) == 'go version go1.26.11 linux/amd64' ]] || recusar 'SDK Go fixado indisponível'
+versao_go=$(go version)
+[[ $versao_go =~ ^go\ version\ go1\.26\.([0-9]+)\ linux/amd64$ ]] && (( BASH_REMATCH[1] >= 11 )) \
+  || recusar 'SDK Go 1.26.11 ou mais novo indisponível'
 ( cd -- "$repo/infra/servidor/manutencao" &&
   go test ./internal/runtimecompose -count=1 -run '^TestAdmissaoVMHospedadaQA$' -v -args -- verificar-vm )
 [[ -n $teste ]] || exit 0
