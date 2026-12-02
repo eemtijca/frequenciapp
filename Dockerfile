@@ -8,6 +8,7 @@ ARG TARGETARCH
 WORKDIR /agenda
 COPY infra/servidor/manutencao/go.mod ./
 COPY infra/servidor/manutencao/cmd/frequenciapp-agenda/main.go ./
+COPY infra/servidor/manutencao/internal/httpcliente ./internal/httpcliente
 RUN --network=none CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" \
     GOENV=off GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off go build -trimpath -buildvcs=false -o /frequenciapp-agenda .
 
