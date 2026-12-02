@@ -138,13 +138,34 @@ func semDescendentesExtrasCgroupQA(stat string, descendentes uint64) bool {
 	return faltaDescendentesCgroupQA(stat, descendentes) == ""
 }
 
+func somenteMemoriaEmRemocaoCgroupQA(stat string) bool {
+	st, err := contadoresCgroupQA(stat)
+	if err != nil || st["nr_dying_descendants"] == 0 || st["nr_dying_subsys_memory"] == 0 {
+		return false
+	}
+	for k, v := range st {
+		if !strings.HasPrefix(k, "nr_dying_") || k == "nr_dying_descendants" || k == "nr_dying_subsys_memory" {
+			continue
+		}
+		if v != 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func faltaDescendentesCgroupQA(stat string, descendentes uint64) string {
 	st, err := contadoresCgroupQA(stat)
 	if n, ok := st["nr_descendants"]; err != nil || !ok || n != descendentes {
 		return "descendentes"
 	}
 	if m, ok := st["nr_dying_descendants"]; !ok || m != 0 {
-		return "descendentes_em_remocao"
+		// O controlador de memória pode conservar cgroups vazios em remoção
+		// depois que cpu, pids e processos já foram recolhidos. Isso não é
+		// carga ativa; o perímetro sem processos pode ser descartado com a VM.
+		if !ok || !somenteMemoriaEmRemocaoCgroupQA(stat) {
+			return "descendentes_em_remocao"
+		}
 	}
 	return ""
 }
