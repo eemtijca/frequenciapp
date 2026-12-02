@@ -228,8 +228,8 @@ func (m *Motor) executar(ctx context.Context, alvo string, prova *provaQualifica
 		return Evidencia{}, ErrConfiguracao
 	}
 	return m.trancado(ctx, func(j journal, estado estadoJournal) (Evidencia, error) {
-		if estado.pendente.Operacao != "" {
-			return Evidencia{}, errors.Join(ErrIncerta, ErrPendente)
+		if err := estado.exigirVaga(); err != nil {
+			return Evidencia{}, err
 		}
 		if prova != nil && j.ancora == "" {
 			return Evidencia{}, ErrQualificacao

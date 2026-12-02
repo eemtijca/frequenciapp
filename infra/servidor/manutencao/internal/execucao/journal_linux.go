@@ -18,10 +18,11 @@ import (
 )
 
 const (
-	versaoJournal  = 1
-	nomeIntencao   = "intencao.json"
-	nomeDesfecho   = "desfecho.json"
-	limiteRegistro = 4096
+	versaoJournal           = 1
+	nomeIntencao            = "intencao.json"
+	nomeDesfecho            = "desfecho.json"
+	limiteRegistro          = 4096
+	limiteTentativasJournal = 10000
 )
 
 var operacaoValida = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
@@ -231,10 +232,26 @@ type estadoJournal struct {
 	encerradas       int
 }
 
+// Chamado antes de preparar uma nova tentativa, com a trava mantida até o
+// desfecho. Intenção e desfecho ocupam o mesmo diretório; retomar não usa vaga.
+func (e estadoJournal) exigirVaga() error {
+	if e.pendente.Operacao != "" {
+		return errors.Join(ErrIncerta, ErrPendente)
+	}
+	if e.encerradas >= limiteTentativasJournal {
+		return ErrJournal
+	}
+	return nil
+}
+
 // Uma única tentativa pode estar pendente. Consumos de tentativas pendentes ou
 // concluídas, inclusive sem efeito, participam do piso da mesma maneira.
 func (j journal) lerEstado() (estadoJournal, error) {
-	entradas, err := j.listar(j.raiz, 10001) // 10.000 tentativas e a âncora.
+	limite := limiteTentativasJournal
+	if j.ancora != "" {
+		limite++ // A âncora autenticada não ocupa uma vaga.
+	}
+	entradas, err := j.listar(j.raiz, limite)
 	if err != nil || j.conferirAncora() != nil {
 		return estadoJournal{}, ErrJournal
 	}
