@@ -155,23 +155,38 @@ func (j journal) abrirTentativa(id string) (*os.Root, error) {
 }
 
 func (j journal) iniciar(p Pedido, q *ConsumoQualificacao, bkp *recuperacao.Vinculo) (Tentativa, error) {
-	i := intencao{Versao: versaoJournal, Operacao: novaOperacao(), Alvo: j.alvo, Pedido: p, Em: time.Now().UTC(), Qualificacao: q, Backup: bkp}
-	b, err := codificar(i)
-	if err != nil {
-		return Tentativa{}, ErrJournal
-	}
-	if err := j.raiz.Mkdir(i.Operacao, 0700); err != nil {
-		return Tentativa{}, ErrJournal
-	}
-	dir, err := j.abrirTentativa(i.Operacao)
+	t, b, err := j.prepararIntencao(p, q, bkp)
 	if err != nil {
 		return Tentativa{}, err
 	}
+	if err := j.publicarIntencao(t, b); err != nil {
+		return Tentativa{}, err
+	}
+	return t, nil
+}
+
+func (j journal) prepararIntencao(p Pedido, q *ConsumoQualificacao, bkp *recuperacao.Vinculo) (Tentativa, []byte, error) {
+	i := intencao{Versao: versaoJournal, Operacao: novaOperacao(), Alvo: j.alvo, Pedido: p, Em: time.Now().UTC(), Qualificacao: q, Backup: bkp}
+	b, err := codificar(i)
+	if err != nil {
+		return Tentativa{}, nil, ErrJournal
+	}
+	return tentativa(i, b), b, nil
+}
+
+func (j journal) publicarIntencao(t Tentativa, b []byte) error {
+	if err := j.raiz.Mkdir(t.Operacao, 0700); err != nil {
+		return ErrJournal
+	}
+	dir, err := j.abrirTentativa(t.Operacao)
+	if err != nil {
+		return err
+	}
 	defer dir.Close()
 	if gravarExclusivo(dir, nomeIntencao, b) != nil || sincronizar(dir) != nil || sincronizar(j.raiz) != nil {
-		return Tentativa{}, ErrJournal
+		return ErrJournal
 	}
-	return tentativa(i, b), nil
+	return nil
 }
 
 func (j journal) lerTentativa(dir *os.Root, id string) (Tentativa, bool, error) {

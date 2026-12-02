@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
@@ -55,11 +56,11 @@ func TestRevogacaoDepoisDaIntencaoBloqueiaTambemAAgenda(t *testing.T) {
 	chamadas := 0
 	if _, err := rotina.Executar(t.Context(), rotina.Manual, a, func(context.Context, rotina.Adocao) error {
 		chamadas++
-		if chamadas == 2 {
+		if chamadas == 3 {
 			return errors.New("revisão revogada após a intenção")
 		}
 		return nil
-	}); !errors.Is(err, execucao.ErrIncerta) || chamadas != 2 {
+	}); !errors.Is(err, execucao.ErrIncerta) || chamadas != 3 {
 		t.Fatalf("Mudança antes do efeito não bloqueada: %v (%d leituras)", err, chamadas)
 	}
 	r, err := execucao.InspecionarRetrato(a.RaizJournal, a.Alvo, "")
@@ -73,6 +74,81 @@ func TestRevogacaoDepoisDaIntencaoBloqueiaTambemAAgenda(t *testing.T) {
 		}
 	}
 	vazio(t, a.DiretorioCopia)
+}
+
+func TestRevogacaoAntesDaIntencaoNaoAbreTentativa(t *testing.T) {
+	a := instalacao(t, t.TempDir())
+	chamadas := 0
+	if _, err := rotina.Executar(t.Context(), rotina.Manual, a, func(context.Context, rotina.Adocao) error {
+		chamadas++
+		if chamadas == 2 {
+			return errors.New("revisão revogada antes da intenção")
+		}
+		return nil
+	}); !errors.Is(err, execucao.ErrLegado) || chamadas != 2 {
+		t.Fatalf("Revogação anterior à intenção não recusada: %v (%d leituras)", err, chamadas)
+	}
+	r, err := execucao.InspecionarRetrato(a.RaizJournal, a.Alvo, "")
+	if err != nil || r.Pendente != "" || r.Encerradas != 0 {
+		t.Fatalf("Revogação anterior à intenção abriu tentativa: %v, %v", r, err)
+	}
+	vazio(t, a.DiretorioCopia)
+}
+
+func TestAgendaRecusaRevogacaoAntesDaIntencaoSemGravarIntencao(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := instalacao(t, t.TempDir())
+		ler := func() execucao.Retrato {
+			t.Helper()
+			r, err := execucao.InspecionarRetrato(a.RaizJournal, a.Alvo, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return r
+		}
+		antes := ler()
+		var naRecusa execucao.Retrato
+		revogada := false
+		chamadas := 0
+		conferir := func(_ context.Context, atual rotina.Adocao) error {
+			if atual != a {
+				t.Fatal("Consulta para outra adoção.")
+			}
+			chamadas++
+			if chamadas == 2 {
+				revogada = true
+				naRecusa = ler()
+				return rotina.ErrAutoridade
+			}
+			return nil
+		}
+		r, err := rotina.Executar(t.Context(), rotina.Agendado, a, conferir)
+		depois := ler()
+		if !revogada || !errors.Is(err, execucao.ErrLegado) || r != (rotina.Resultado{}) || naRecusa != antes || depois != antes {
+			t.Fatalf("Revogação pré-intenção: revogada=%t, antes=%+v, naRecusa=%+v, depois=%+v, resultado=%+v, erro=%v", revogada, antes, naRecusa, depois, r, err)
+		}
+
+		revogada = false
+		conferirAposIntencao := func(ctx context.Context, atual rotina.Adocao) error {
+			if atual != a {
+				t.Fatal("Consulta para outra adoção.")
+			}
+			if ler().Pendente != "" {
+				revogada = true
+				naRecusa = ler()
+				return rotina.ErrAutoridade
+			}
+			return nil
+		}
+		if _, err := rotina.Executar(t.Context(), rotina.Agendado, a, conferirAposIntencao); !errors.Is(err, execucao.ErrIncerta) {
+			t.Fatalf("Revogação pós-intenção não deixou a tentativa incerta: %v", err)
+		}
+		depois = ler()
+		if !revogada || depois.Pendente == "" || depois != naRecusa || depois.Encerradas != antes.Encerradas {
+			t.Fatalf("Revogação pós-intenção não preservou a pendência: %+v", depois)
+		}
+		vazio(t, a.DiretorioCopia)
+	})
 }
 
 func vazio(t *testing.T, caminhos ...string) {

@@ -105,6 +105,15 @@ func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao,
 		if r.Decisao != agenda.Executar {
 			return execucao.OperacaoPreparada{}, errSemPartida
 		}
+		conferirHorario := func() agenda.Decisao {
+			atual := time.Now()
+			decisao := decidir(a, modo, atual)
+			if decisao == agenda.Executar && (dia(agora) != dia(atual) || atual.Before(agora)) {
+				return agenda.HistoricoInvalido
+			}
+			return decisao
+		}
+		var conferirAntesDaIntencao func() error
 		if modo == Agendado {
 			jaTentou, err := tentouHoje(ctx, a.RaizJournal, agora)
 			if err != nil {
@@ -114,25 +123,27 @@ func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao,
 				r.Decisao = agenda.Encerrada
 				return execucao.OperacaoPreparada{}, errSemPartida
 			}
-			ultimo := time.Now()
-			r.Decisao = decidir(a, modo, ultimo)
-			if r.Decisao != agenda.Executar || dia(agora) != dia(ultimo) || ultimo.Before(agora) {
-				if r.Decisao == agenda.Executar {
-					r.Decisao = agenda.HistoricoInvalido
+			conferirAntesDaIntencao = func() error {
+				r.Decisao = conferirHorario()
+				if r.Decisao != agenda.Executar {
+					return errSemPartida
 				}
-				return execucao.OperacaoPreparada{}, errSemPartida
+				return nil
+			}
+			if err := conferirAntesDaIntencao(); err != nil {
+				return execucao.OperacaoPreparada{}, err
 			}
 		}
 		return execucao.OperacaoPreparada{
-			Pedido: execucao.Pedido{Acao: execucao.BackupBanco, PlanoSHA256: hashPlano(a, modo)},
+			Pedido:                  execucao.Pedido{Acao: execucao.BackupBanco, PlanoSHA256: hashPlano(a, modo)},
+			ConferirAntesDaIntencao: conferirAntesDaIntencao,
 			Aplicar: func(ctx context.Context, t execucao.Tentativa) error {
 				if err := validar(ctx); err != nil {
 					return err
 				}
 				// A janela pode fechar enquanto o motor sincroniza a intenção.
 				// Depois da intenção, uma recusa não apaga a pendência.
-				inicio := time.Now()
-				if modo == Agendado && (dia(agora) != dia(inicio) || inicio.Before(agora) || decidir(a, modo, inicio) != agenda.Executar) {
+				if modo == Agendado && conferirHorario() != agenda.Executar {
 					return errSemPartida
 				}
 				var err error

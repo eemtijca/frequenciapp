@@ -89,6 +89,9 @@ type OperacaoPreparada struct {
 	AplicarComAutoridade func(context.Context, Tentativa, GuardasCompostas) error
 	Observar             Observar
 	ComCustodia          ComCustodia
+	// ConferirAntesDaIntencao pode recusar a publicação sem deixar pendência.
+	// É somente leitura e roda sob a trava, após reconferir a autoridade.
+	ConferirAntesDaIntencao func() error
 }
 
 type Configuracao struct {
@@ -279,8 +282,30 @@ func (m *Motor) executar(ctx context.Context, alvo string, prova *provaQualifica
 		} else if op.Pedido.Acao.requerBackup() || (j.ancora != "" && op.Pedido.Acao == Atualizar) {
 			return Evidencia{}, ErrQualificacao
 		}
-		t, err := j.iniciar(op.Pedido, consumo, backup)
+		t, bytesIntencao, err := j.prepararIntencao(op.Pedido, consumo, backup)
 		if err != nil {
+			return Evidencia{}, err
+		}
+		reconferirQualificacao := prova != nil && (prova.acao == Atualizar || composta)
+		if m.cfg.ConferirLegado != nil {
+			// O preparo pode demorar. Revogação antes da intenção não deixa
+			// pendência em nenhum modo, inclusive no backup manual.
+			if observado, err := m.cfg.ConferirLegado(aplicacao); err != nil || observado != alvo {
+				return Evidencia{}, ErrLegado
+			}
+			if err := m.conferirContinuidade(ctx); err != nil {
+				return Evidencia{}, err
+			}
+		}
+		if reconferirQualificacao && (aplicacao.Err() != nil || !validade.ativa()) {
+			return Evidencia{}, ErrQualificacao
+		}
+		if op.ConferirAntesDaIntencao != nil {
+			if err := op.ConferirAntesDaIntencao(); err != nil {
+				return Evidencia{}, err
+			}
+		}
+		if err := j.publicarIntencao(t, bytesIntencao); err != nil {
 			return Evidencia{}, errors.Join(ErrIncerta, err)
 		}
 		if err := m.conferirContinuidade(aplicacao); err != nil {

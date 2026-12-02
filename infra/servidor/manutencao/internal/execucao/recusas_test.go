@@ -78,6 +78,42 @@ func TestRecusaTravaInvalidaSemCriarSubstituta(t *testing.T) {
 	}
 }
 
+func TestExecutarPreparadoReconfereAntesDaIntencaoSemQualificacao(t *testing.T) {
+	cfg, _ := fixture(t)
+	cfg.ConferirLegado = func(context.Context) (string, error) {
+		return "", errors.New("autoridade revogada")
+	}
+	m := abrir(t, cfg)
+	_, err := m.ExecutarPreparado(t.Context(), cfg.Alvo, func(context.Context) (motor.OperacaoPreparada, error) {
+		return motor.OperacaoPreparada{
+			Pedido:  motor.Pedido{Acao: motor.BackupBanco, PlanoSHA256: strings.Repeat("b", 64)},
+			Aplicar: semEfeitos,
+		}, nil
+	})
+	if !errors.Is(err, motor.ErrLegado) {
+		t.Fatalf("esperava recusa de autoridade antes da intenção: %v", err)
+	}
+	vazio(t, cfg.RaizJournal)
+}
+
+func TestExecutarPreparadoRecusaConferenciaAntesDaIntencao(t *testing.T) {
+	cfg, _ := fixture(t)
+	m := abrir(t, cfg)
+	erro := errors.New("janela encerrada")
+	_, err := m.ExecutarPreparado(t.Context(), cfg.Alvo, func(context.Context) (motor.OperacaoPreparada, error) {
+		return motor.OperacaoPreparada{
+			Pedido:                  motor.Pedido{Acao: motor.BackupBanco, PlanoSHA256: strings.Repeat("b", 64)},
+			Aplicar:                 semEfeitos,
+			Observar:                observar,
+			ConferirAntesDaIntencao: func() error { return erro },
+		}, nil
+	})
+	if !errors.Is(err, erro) {
+		t.Fatalf("esperava a recusa da conferência antes da intenção: %v", err)
+	}
+	vazio(t, cfg.RaizJournal)
+}
+
 func TestRevalidaAlvoEArquivoSobTravaAntesDaIntencao(t *testing.T) {
 	for _, modo := range []string{"alvo divergente", "estado legado incerto", "inode substituído"} {
 		t.Run(modo, func(t *testing.T) {
