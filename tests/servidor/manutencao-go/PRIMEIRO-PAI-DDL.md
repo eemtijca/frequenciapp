@@ -2,7 +2,7 @@
 
 # Fixture de DDL aditivo por primeiro pai
 
-Este preparo não inicia Engine, Compose, PostgreSQL ou CI. Executar em sandbox sem rede, sem socket Docker nem configuração operacional, com Git e o SDK Go 1.26.11 já verificado no `PATH`:
+Este preparo não inicia Engine, Compose, PostgreSQL ou CI. Executar em sandbox sem rede, sem socket Docker nem configuração operacional, com Git e o SDK Go 1.26.11 ou mais novo dentro de 1.26 já verificado no `PATH`:
 
 ```sh
 work=$(mktemp -d)
@@ -50,7 +50,7 @@ O caso `TestContatoDrenagemContadores`, executável com `go test ./internal/runt
 
 ## Sonda offline da origem da cópia
 
-Da raiz do checkout, em Linux com UID/GID 1000, Python 3.11 ou superior, Bash, `/usr/bin/bwrap` com `--disable-userns` e namespaces de usuário disponíveis sem `sudo`, execute com o SDK Go 1.26.11 local verificado e um diretório de trabalho privado, absoluto, sem links e com modo `0700`:
+Da raiz do checkout, em Linux com o UID/GID do runner, Python 3.11 ou superior, Bash, `/usr/bin/bwrap` com `--disable-userns` e namespaces de usuário disponíveis sem `sudo`, execute com o SDK Go 1.26.11 ou mais novo dentro de 1.26 local verificado e um diretório de trabalho privado, absoluto, sem links e com modo `0700`:
 
 ```sh
 python3 -I tests/servidor/manutencao-go/ensaiar-origem.py "$SDK_GO" "$SCRATCH_PRIVADO"
