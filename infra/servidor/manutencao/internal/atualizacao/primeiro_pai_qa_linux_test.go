@@ -224,7 +224,7 @@ func exigirSandboxDDLQA(t *testing.T) {
 	host := os.Getenv("FA_DDL_QA_REDE_HOST")
 	var fs syscall.Statfs_t
 	if err != nil || host == "" || host == rede || errInterfaces != nil || len(interfaces) != 1 || interfaces[0].Flags&net.FlagLoopback == 0 ||
-		errRotas != nil || strings.Count(string(rotas), "\n") != 1 || errStatus != nil || os.Getuid() != 1000 || os.Geteuid() != 1000 ||
+		errRotas != nil || strings.Count(string(rotas), "\n") != 1 || errStatus != nil || os.Getuid() != os.Geteuid() || os.Geteuid() == 0 ||
 		!strings.Contains(string(status), "\nCapEff:\t0000000000000000\n") || !strings.Contains(string(status), "\nNoNewPrivs:\t1\n") ||
 		os.TempDir() != "/tmp" || syscall.Statfs("/tmp", &fs) != nil || fs.Type != 0x01021994 {
 		t.Fatal("namespace privado sem privilégios e tmpfs não comprovados")
