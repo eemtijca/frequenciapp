@@ -134,7 +134,11 @@ test("o wrapper usa spawn quando process.execve não existe", async (t) => {
 
   const resultado = await executar(
     process.execPath,
-    ["--input-type=module", "-e", `process.execve = undefined; await import(${JSON.stringify(entrada)});`],
+    [
+      "--input-type=module",
+      "-e",
+      `process.execve = undefined; await import(${JSON.stringify(entrada)});`,
+    ],
     {},
     raiz,
   );
