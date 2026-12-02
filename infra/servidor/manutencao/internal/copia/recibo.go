@@ -126,7 +126,7 @@ func (m Motor) ConferirManifestoComDigestDoDump(origem Banco, schema, diretorio 
 	if err != nil {
 		return zero, "", err
 	}
-	n, err := conferirCifra(raiz, c.Base, a, limiteCifra)
+	n, err := conferirCifra(raiz, c.Base, a, m.limiteCifra())
 	if err != nil {
 		return zero, "", err
 	}
@@ -154,7 +154,7 @@ func abrirArtefato(raiz *os.Root, nome string) (*os.File, error) {
 		return nil, erro
 	}
 	i, err := f.Stat()
-	if err != nil || !i.Mode().IsRegular() || i.Mode().Perm() != 0600 || !donoAtual(i) || i.Size() <= 0 || i.Size() > limiteCifra {
+	if err != nil || !i.Mode().IsRegular() || i.Mode().Perm() != 0600 || !donoAtual(i) || i.Size() <= 0 || i.Size() > limiteArtefato {
 		_ = f.Close()
 		return nil, erro
 	}

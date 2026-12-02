@@ -146,8 +146,8 @@ func abrirConjuntoLegado(ctx context.Context, diretorio string, p PinosLegado) (
 			return nil, "", errMembroLegado
 		}
 		soma := sha256.New()
-		n, err := io.Copy(soma, io.LimitReader(f, limiteCifra+1))
-		if err != nil || ctx.Err() != nil || n == 0 || n > limiteCifra || fmt.Sprintf("%x", soma.Sum(nil)) != a.SHA256 {
+		n, err := io.Copy(soma, io.LimitReader(f, limiteCifraLegado+1))
+		if err != nil || ctx.Err() != nil || n == 0 || n > limiteCifraLegado || fmt.Sprintf("%x", soma.Sum(nil)) != a.SHA256 {
 			_ = f.Close()
 			return nil, "", errMembroLegado
 		}

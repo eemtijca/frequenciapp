@@ -26,6 +26,8 @@ import (
 type Motor struct {
 	DiretorioPostgres, BinarioGPG, ChaveiroGPG string
 	Age                                        *ConfiguracaoAge
+	// LimiteDump é o teto do dump claro. Zero usa o padrão de 4 GiB.
+	LimiteDump int64
 }
 
 // Conjunto identifica um recibo cujo hash deve ser guardado fora do armazenamento.
@@ -34,9 +36,22 @@ type Conjunto struct {
 	ReciboSHA256 string `json:"reciboSha256"`
 }
 
-const limiteDump = 64 << 20
-const limiteCifra = limiteDump + (1 << 20)
+const limiteDumpPadrao = 4 << 30
+const limiteCifraMargem = 1 << 20
+const limiteCifraLegado = 8 << 30
+const limiteArtefato = 8 << 30
 const prazo = 5 * time.Minute
+
+func (m Motor) limiteDump() int64 {
+	if m.LimiteDump <= 0 {
+		return limiteDumpPadrao
+	}
+	return m.LimiteDump
+}
+
+func (m Motor) limiteCifra() int64 {
+	return m.limiteDump() + limiteCifraMargem
+}
 
 var (
 	padraoBase   = regexp.MustCompile(`^frequenciapp-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$`)
@@ -244,8 +259,9 @@ func (m Motor) gerarFluxo(ctx context.Context, origem Banco, schema, destinatari
 	defer wl.Close()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	limiteDumpBytes, limiteCifraBytes := m.limiteDump(), m.limiteCifra()
 	cifra := m.cifrador(ctx, destinatario)
-	limitada := &escritaLimitada{w: destino, restante: limiteCifra}
+	limitada := &escritaLimitada{w: destino, restante: limiteCifraBytes}
 	cifra.Stdin, cifra.Stdout = rc, limitada
 	lista := comando(ctx, filepath.Join(m.DiretorioPostgres, "pg_restore"), "--list")
 	lista.Stdin = rl
@@ -270,7 +286,7 @@ func (m Motor) gerarFluxo(ctx context.Context, origem Banco, schema, destinatari
 	}()
 	dump := m.postgres(ctx, origem, "pg_dump", "--no-password", "--format=custom", "--no-publications", "--no-subscriptions",
 		"--strict-names", "--lock-wait-timeout=30s", "--schema="+schema)
-	dump.Stdout = &escritaLimitada{w: io.MultiWriter(wc, wl), restante: limiteDump}
+	dump.Stdout = &escritaLimitada{w: io.MultiWriter(wc, wl), restante: limiteDumpBytes}
 	produziu := dump.Run()
 	_ = wc.Close()
 	_ = wl.Close()
@@ -278,7 +294,7 @@ func (m Motor) gerarFluxo(ctx context.Context, origem Banco, schema, destinatari
 		cancel()
 	}
 	a, b := <-cifrou, <-listou
-	if produziu != nil || a != nil || b != nil || limitada.restante == limiteCifra || ctx.Err() != nil {
+	if produziu != nil || a != nil || b != nil || limitada.restante == limiteCifraBytes || ctx.Err() != nil {
 		return falha
 	}
 	return nil
@@ -330,9 +346,9 @@ func (m Motor) restaurarDump(ctx context.Context, destino Banco, schema, chave s
 	// Nada do texto claro sai para pg_restore até a decifra terminar e o hash dos
 	// mesmos bytes consumidos conferir. Um decrypt que falha tarde não escreve no banco.
 	h := sha256.New()
-	entrada := &io.LimitedReader{R: io.TeeReader(cifra, h), N: limiteCifra + 1}
+	entrada := &io.LimitedReader{R: io.TeeReader(cifra, h), N: m.limiteCifra() + 1}
 	var claro bytes.Buffer
-	saida := &escritaLimitada{w: &claro, restante: limiteDump}
+	saida := &escritaLimitada{w: &claro, restante: m.limiteDump()}
 	if err := m.decifrar(ctx, chave, entrada, saida); err != nil {
 		return err
 	}

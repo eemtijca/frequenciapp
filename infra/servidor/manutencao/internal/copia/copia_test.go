@@ -3,6 +3,7 @@ package copia
 
 import (
 	"context"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -12,6 +13,31 @@ import (
 )
 
 const chaveTeste = "0123456789ABCDEF0123456789ABCDEF01234567"
+
+type leitorZero struct{}
+
+func (leitorZero) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = 0
+	}
+	return len(p), nil
+}
+
+func TestLimiteDumpConfiguravelAceitaMaisDe64MiB(t *testing.T) {
+	motor := Motor{}
+	if motor.limiteDump() != limiteDumpPadrao || motor.limiteCifra() != limiteDumpPadrao+limiteCifraMargem {
+		t.Fatal("limite padrão divergente")
+	}
+	motor.LimiteDump = 65 << 20
+	if motor.limiteDump() != 65<<20 || motor.limiteCifra() != 65<<20+limiteCifraMargem {
+		t.Fatal("limite configurado não foi aplicado")
+	}
+	limite := int64(64<<20 + 1)
+	saida := &escritaLimitada{w: io.Discard, restante: motor.limiteDump()}
+	if _, err := io.CopyN(saida, io.LimitReader(leitorZero{}, limite), limite); err != nil {
+		t.Fatalf("dump acima de 64 MiB recusado: %v", err)
+	}
+}
 
 func preparar(t *testing.T) (Motor, Banco, Banco, string, string) {
 	t.Helper()
