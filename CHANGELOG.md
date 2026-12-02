@@ -10,6 +10,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Adicionado
 
+- A Grade passa a oferecer a folha de frequência em A4 paisagem, com o brasão da escola, uma marca por dia e o mesmo retrato do relatório detalhado. O relatório em A4 retrato permanece. A decisão está na [ADR-092](docs/adr/092-folha-de-frequencia-paisagem.md).
+
 - Pacote Compose opcional para OSRM e Nominatim privados, com importação de extrato local e configuração explícita no FrequenciApp.
 
 - A fila de processamento ganha Redis com BullMQ, um worker dedicado, a tabela `trabalhos` e o overlay `compose.fila.yml`. A fila FIFO de planilhas mantém a tabela, a ordem, a reserva e a conferência; o PostgreSQL continua sendo a fonte da verdade. A Vercel e os previews permanecem no caminho PostgreSQL mais cron.

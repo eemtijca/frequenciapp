@@ -4,7 +4,7 @@ As exportações contêm dados escolares pessoais. O aplicativo oferece ZIP prot
 
 ## Uso
 
-1. Acionar Baixar planilha, Emitir relatório, Exportar relação ou Baixar cópia.
+1. Acionar Baixar planilha, Relatório detalhado, Folha de frequência, Exportar relação ou Baixar cópia.
 2. Manter ZIP protegido por senha selecionado, definir uma senha entre 12 e 128 caracteres e confirmar a mesma senha. Preferir frase longa e exclusiva, diferente da senha de acesso.
 3. Acionar Baixar ZIP protegido. O arquivo só é preparado após essa confirmação; cancelar não solicita a cópia de segurança nem gera download.
 4. Guardar a senha separada do arquivo. Ao compartilhar, encaminhar a senha por outro canal e somente a pessoas autorizadas.
@@ -14,7 +14,7 @@ A opção Arquivo original sem senha mantém o CSV, PDF ou JSON existente. A int
 
 A cópia completa exige também a senha atual da administração, tanto no formato original quanto no ZIP. Essa senha de acesso é conferida pelo servidor, com até cinco tentativas incorretas em 15 minutos; a senha do ZIP continua somente no navegador. CSV de grade, PDF da Grade e relação registram preparação na auditoria com conta, tipo, formato e, no relatório, o hash do retrato, sem nome de aluno, conteúdo ou senha. O evento não comprova que o navegador salvou o arquivo. A cópia mantém o registro `backup.exportar`.
 
-O relatório da Grade cobre o período exibido até hoje. A leitura vem de um retrato consistente do banco e o PDF é desenhado no navegador, com o código curto no cabeçalho e o hash completo no rodapé.
+O relatório detalhado e a folha de frequência cobrem o período exibido até hoje. A leitura vem de um retrato consistente do banco e os dois PDFs são desenhados no navegador, com o código curto no cabeçalho e o hash completo no rodapé. Os dois registram a preparação como `relatorio`, com o mesmo hash.
 
 ## Conteúdo e permissões
 
@@ -22,10 +22,11 @@ O relatório da Grade cobre o período exibido até hoje. A leitura vem de um re
 | ------------------- | ------------------------------------------------------------------------------------------- | ---------------------------- |
 | Grade de frequência | `grade.csv`, com o mesmo período e alunos ativos da turma de origem da exportação original. | Administração e coordenação. |
 | Relatório da Grade  | `relatorio.pdf`, com resumo e detalhamento das faltas da turma de origem até hoje.          | Administração e coordenação. |
+| Folha de frequência | `folha.pdf`, com uma marca por dia da turma de origem até hoje, em A4 paisagem.             | Administração e coordenação. |
 | Relação de alunos   | `relacao-alunos.csv`, no schema de importação, com alunos ativos.                           | Administração.               |
 | Cópia de segurança  | `copia.json`, com os mesmos dados escolares da cópia original.                              | Administração.               |
 
-Os arquivos externos são `frequenciapp-grade.zip`, `frequenciapp-relatorio.zip`, `frequenciapp-relacao-alunos.zip` e `frequenciapp-copia.zip`. Os nomes são genéricos porque o diretório de um ZIP, incluindo nomes internos, fica visível mesmo quando o conteúdo está criptografado. A proteção não amplia acesso nem altera os dados exportados. A cópia continua sem contas, senhas de acesso, tokens ou configurações de notificações.
+Os arquivos externos são `frequenciapp-grade.zip`, `frequenciapp-relatorio.zip`, `frequenciapp-folha.zip`, `frequenciapp-relacao-alunos.zip` e `frequenciapp-copia.zip`. Os nomes são genéricos porque o diretório de um ZIP, incluindo nomes internos, fica visível mesmo quando o conteúdo está criptografado. A proteção não amplia acesso nem altera os dados exportados. A cópia continua sem contas, senhas de acesso, tokens ou configurações de notificações.
 
 ## Tratamento da senha
 
