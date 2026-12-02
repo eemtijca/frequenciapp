@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { executarEtapa, falha, sobRaiz } from "./contexto.mjs";
+import { executarEtapa, falha, garantirDiretorio, sobRaiz } from "./contexto.mjs";
 
 export const CAMINHO_NOTIFICADOR = "/usr/local/libexec/frequenciapp/notificar-falha";
 
@@ -10,24 +10,38 @@ function erroNotificador(mensagem, dica) {
   return falha("E_VALIDACAO", mensagem, { dica, documentacao: "docs/instalador.md#agendador" });
 }
 
+export function versaoGoCompativel(valor) {
+  const versao = /^go version go1\.26\.(\d+) linux\/(amd64|arm64)$/.exec(String(valor).trim());
+  return Boolean(versao && Number(versao[1]) >= 11);
+}
+
 function verificarCaminho(ctx, destino) {
   const uid = process.geteuid();
   const partes = CAMINHO_NOTIFICADOR.split("/").filter(Boolean).slice(0, -1);
   let diretorio = sobRaiz(ctx.raiz, "/");
-  for (const parte of partes) {
-    diretorio = path.join(diretorio, parte);
-    if (!fs.lstatSync(diretorio, { throwIfNoEntry: false }))
-      fs.mkdirSync(diretorio, { mode: 0o755 });
-    const info = fs.lstatSync(diretorio);
-    if (!info.isDirectory() || info.uid !== uid || (info.mode & 0o022) !== 0) {
-      throw erroNotificador("O caminho de instalação do notificador não é protegido.");
+  try {
+    for (const parte of partes) {
+      diretorio = path.join(diretorio, parte);
+      garantirDiretorio(diretorio, 0o755);
+      const info = fs.lstatSync(diretorio);
+      if (!info.isDirectory() || info.uid !== uid || (info.mode & 0o777) !== 0o755) {
+        throw erroNotificador("O caminho de instalação do notificador não é protegido.");
+      }
     }
+    const existente = fs.lstatSync(destino, { throwIfNoEntry: false });
+    if (existente && (!existente.isFile() || existente.uid !== uid || existente.nlink !== 1)) {
+      throw erroNotificador(
+        "O binário existente do notificador não é um arquivo regular protegido.",
+      );
+    }
+    return existente;
+  } catch (erro) {
+    if (erro?.codigo === "E_VALIDACAO") throw erro;
+    throw erroNotificador(
+      "Não foi possível preparar o caminho do notificador.",
+      "Confira permissões, links simbólicos e o espaço em disco.",
+    );
   }
-  const existente = fs.lstatSync(destino, { throwIfNoEntry: false });
-  if (existente && (!existente.isFile() || existente.uid !== uid || existente.nlink !== 1)) {
-    throw erroNotificador("O binário existente do notificador não é um arquivo regular protegido.");
-  }
-  return existente;
 }
 
 export function compilarNotificador(ctx, raizInstalador) {
@@ -49,12 +63,9 @@ export function compilarNotificador(ctx, raizInstalador) {
       },
     };
     const versao = executarEtapa(ctx, "go", ["version"], { ...opcoes, timeout: 15000 });
-    if (
-      versao.status !== 0 ||
-      !/^go version go1\.26\.11 linux\/(amd64|arm64)$/.test(versao.stdout.trim())
-    ) {
+    if (versao.status !== 0 || !versaoGoCompativel(versao.stdout)) {
       throw erroNotificador(
-        "O agendador systemd exige o SDK Go 1.26.11 para Linux no PATH do instalador.",
+        "O agendador systemd exige o SDK Go 1.26.11 ou mais novo dentro de 1.26.",
         "Disponibilize o SDK compatível ou escolha --agendador cron.",
       );
     }
@@ -86,6 +97,12 @@ export function compilarNotificador(ctx, raizInstalador) {
       );
     }
     return fs.readFileSync(saida);
+  } catch (erro) {
+    if (erro?.codigo === "E_VALIDACAO") throw erro;
+    throw erroNotificador(
+      "Não foi possível preparar o notificador.",
+      "Confira o SDK, as permissões e o espaço em disco.",
+    );
   } finally {
     fs.rmSync(temporario, { recursive: true, force: true });
   }
@@ -93,14 +110,22 @@ export function compilarNotificador(ctx, raizInstalador) {
 
 export function provisionarNotificador(ctx, conteudo) {
   const destino = sobRaiz(ctx.raiz, CAMINHO_NOTIFICADOR);
-  const existente = verificarCaminho(ctx, destino);
-  if (
-    existente &&
-    (existente.mode & 0o7777) === 0o755 &&
-    fs.readFileSync(destino).equals(conteudo)
-  ) {
-    return false;
+  try {
+    const existente = verificarCaminho(ctx, destino);
+    if (
+      existente &&
+      (existente.mode & 0o7777) === 0o755 &&
+      fs.readFileSync(destino).equals(conteudo)
+    ) {
+      return false;
+    }
+    ctx.gravarArquivoAtomico(destino, conteudo, { modo: 0o755 });
+    return true;
+  } catch (erro) {
+    if (erro?.codigo === "E_VALIDACAO") throw erro;
+    throw erroNotificador(
+      "Não foi possível gravar o notificador.",
+      "Confira as permissões e o espaço em disco.",
+    );
   }
-  ctx.gravarArquivoAtomico(destino, conteudo, { modo: 0o755 });
-  return true;
 }
