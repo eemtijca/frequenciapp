@@ -136,15 +136,10 @@ export function conferirFerramentas(arquivos, inventario) {
   if (!imagens.includes(ferramentas.node.imagem)) {
     throw new Error("Dockerfile não usa a imagem exata do Node.");
   }
-  const imagensPinadas = new Set([ferramentas.node.imagem]);
-  for (const uso of usos) {
-    if (uso.arquivo !== "Dockerfile" || uso.estado !== "pinado") continue;
-    for (const imagem of imagensDoDockerfile(uso.trecho)) {
-      if (IMAGEM_COM_DIGEST.test(imagem)) imagensPinadas.add(imagem);
-    }
-  }
+  const imagensPermitidas = new Set([ferramentas.node.imagem]);
+  if (ferramentas.golang?.imagem) imagensPermitidas.add(ferramentas.golang.imagem);
   for (const imagem of imagens) {
-    if (!imagensPinadas.has(imagem)) {
+    if (!imagensPermitidas.has(imagem)) {
       throw new Error(`Imagem móvel ou fora do inventário no Dockerfile: ${imagem}.`);
     }
   }
