@@ -134,7 +134,7 @@ func (m Motor) ConferirManifestoComDigestDoDump(origem Banco, schema, diretorio 
 }
 
 func conferirCifra(raiz *os.Root, base string, a artefato, limite int64) (int64, error) {
-	f, err := abrirArtefato(raiz, filepath.Join(base, a.Nome))
+	f, err := abrirArtefato(raiz, filepath.Join(base, a.Nome), limite)
 	if err != nil {
 		return 0, err
 	}
@@ -147,14 +147,17 @@ func conferirCifra(raiz *os.Root, base string, a artefato, limite int64) (int64,
 	return n, nil
 }
 
-func abrirArtefato(raiz *os.Root, nome string) (*os.File, error) {
+func abrirArtefato(raiz *os.Root, nome string, limite int64) (*os.File, error) {
 	erro := errors.New("Artefato privado regular não comprovado.")
+	if limite <= 0 {
+		return nil, erro
+	}
 	f, err := raiz.OpenFile(nome, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, erro
 	}
 	i, err := f.Stat()
-	if err != nil || !i.Mode().IsRegular() || i.Mode().Perm() != 0600 || !donoAtual(i) || i.Size() <= 0 || i.Size() > limiteArtefato {
+	if err != nil || !i.Mode().IsRegular() || i.Mode().Perm() != 0600 || !donoAtual(i) || i.Size() <= 0 || i.Size() > limite {
 		_ = f.Close()
 		return nil, erro
 	}
@@ -162,7 +165,7 @@ func abrirArtefato(raiz *os.Root, nome string) (*os.File, error) {
 }
 
 func lerArtefato(raiz *os.Root, nome string, limite int64) ([]byte, error) {
-	f, err := abrirArtefato(raiz, nome)
+	f, err := abrirArtefato(raiz, nome, limite)
 	if err != nil {
 		return nil, err
 	}

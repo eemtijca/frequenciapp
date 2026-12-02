@@ -141,7 +141,7 @@ func abrirConjuntoLegado(ctx context.Context, diretorio string, p PinosLegado) (
 	}
 	// O ambiente precede o dump, que permanece aberto para a etapa de decifra.
 	for i, a := range membros {
-		f, err := abrirArtefato(raiz, a.Nome)
+		f, err := abrirArtefato(raiz, a.Nome, limiteCifraLegado)
 		if err != nil {
 			return nil, "", errMembroLegado
 		}

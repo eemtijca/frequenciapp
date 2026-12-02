@@ -39,7 +39,6 @@ type Conjunto struct {
 const limiteDumpPadrao = 4 << 30
 const limiteCifraMargem = 1 << 20
 const limiteCifraLegado = 8 << 30
-const limiteArtefato = 8 << 30
 const prazo = 5 * time.Minute
 
 func (m Motor) limiteDump() int64 {
@@ -334,7 +333,7 @@ func (m Motor) restaurar(ctx context.Context, origem, destino Banco, schema, dir
 	if err != nil {
 		return err
 	}
-	cifra, err := abrirArtefato(raiz, filepath.Join(c.Base, li.Nome))
+	cifra, err := abrirArtefato(raiz, filepath.Join(c.Base, li.Nome), m.limiteCifra())
 	if err != nil {
 		return err
 	}

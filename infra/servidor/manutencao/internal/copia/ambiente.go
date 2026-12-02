@@ -41,7 +41,7 @@ func abrirAmbiente(caminho string) (*os.File, error) {
 	if i, err := raiz.Stat("."); err != nil || i.Mode().Perm() != 0700 || !donoAtual(i) {
 		return nil, errAmbiente
 	}
-	f, err := abrirArtefato(raiz, filepath.Base(caminho))
+	f, err := abrirArtefato(raiz, filepath.Base(caminho), limiteAmbienteCifrado)
 	if err != nil {
 		return nil, errAmbiente
 	}
