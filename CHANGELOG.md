@@ -10,6 +10,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Adicionado
 
+- A Grade passa a oferecer a folha de frequência em A4 paisagem, com o brasão da escola, uma marca por dia e o mesmo retrato do relatório detalhado. O relatório em A4 retrato permanece. A decisão está na [ADR-105](docs/adr/105-folha-de-frequencia-paisagem.md).
+
 - O servidor oferece `PROXY_MODO=sistema` para Caddy ou Nginx gerenciado pelo host. A camada Compose publica apenas o app em loopback, não publica o banco e preserva o modo `container` como padrão. A sonda HTTPS e a coleta de métricas distinguem os dois modos.
 - O perfil `simples` pode iniciar com cron final explícito: publica o primeiro par Go, confere o conjunto gerado e só então publica a agenda. `executor` e `agendador` também aceitam um alvo de adoção explícito, com caminhos por projeto, sem reinstalar a pilha. A montagem de backup dedicada pode ser vinculada a um UUID e conferida a cada produção. Sem adoção explícita, os perfis e o cron de transição são mantidos.
 

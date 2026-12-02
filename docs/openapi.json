@@ -4666,7 +4666,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Retrato imutável para o relatório em PDF, sem cache.",
+            "description": "Retrato imutável para o relatório detalhado e a folha de frequência, sem cache.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17297,7 +17297,8 @@
           "parciais",
           "diasComRegistro",
           "totalHistorico",
-          "ocorrencias"
+          "ocorrencias",
+          "marcas"
         ],
         "properties": {
           "alunoId": {
@@ -17340,6 +17341,14 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OcorrenciaGrade"
+            }
+          },
+          "marcas": {
+            "type": "array",
+            "description": "Marca de cada dia do período, na mesma ordem de dias. Vazio quando não há frequência.",
+            "items": {
+              "type": "string",
+              "enum": ["", "P", "F", "FJ", "S"]
             }
           }
         }
