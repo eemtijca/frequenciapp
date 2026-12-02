@@ -106,7 +106,7 @@ func lerRegistroRodadaQA(r *os.Root, nome string) ([]byte, error) {
 	}
 	defer f.Close()
 	st, err := f.Stat()
-	if err != nil || !regularAtorQA(st) || st.Size() < 1 || st.Size() > limiteAtorPrimeiroPaiQA {
+	if err != nil || !regularAtorComUIDQA(st, uint32(uidAtorSocketQA)) || st.Size() < 1 || st.Size() > limiteAtorPrimeiroPaiQA {
 		return nil, errAtorPrimeiroPaiQA
 	}
 	b, err := io.ReadAll(io.LimitReader(f, limiteAtorPrimeiroPaiQA+1))

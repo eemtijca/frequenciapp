@@ -396,7 +396,7 @@ func TestGuardiaoCgroupPrimeiroPai(t *testing.T) {
 					}
 					return falta == ""
 				}
-				retFim <- guardarRetencaoCgroupQA(ctx, retencao, syscall.Ucred{Pid: int32(pid), Uid: 0, Gid: 0}, mesmoProvisionador, terminal, quiescente, t.Logf)
+				retFim <- guardarRetencaoCgroupQA(ctx, retencao, syscall.Ucred{Pid: int32(pid), Uid: 0, Gid: 0}, uint32(uidAtorSocketQA), mesmoProvisionador, terminal, quiescente, t.Logf)
 			}()
 		} else {
 			t.Log("cgroup etapa=terminal estado=nao_aplicavel")
