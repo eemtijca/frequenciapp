@@ -39,7 +39,6 @@ type Conjunto struct {
 }
 
 const limiteCifraLegado = 8 << 30
-const limiteLista = 64 << 20
 const prazo = 5 * time.Minute
 
 func (m Motor) limiteDump() int64 {
@@ -386,7 +385,7 @@ func (m Motor) restaurarDump(ctx context.Context, destino Banco, schema, chave s
 	lista.Stdin = claro
 	var toc bytes.Buffer
 	if schema == "public" {
-		lista.Stdout = &escritaLimitada{w: &toc, restante: limiteLista}
+		lista.Stdout = &escritaLimitada{w: &toc, restante: m.limiteDump()}
 	}
 	if lista.Run() != nil {
 		return errors.New("O dump decifrado não passou na listagem PostgreSQL.")
