@@ -44,7 +44,7 @@ func (p *partidaRetidaQA) fixar(pid int32) error {
 		return errAtorPrimeiroPaiQA
 	}
 	pin, err := p.trava.Stat()
-	if err != nil || !regularAtorQA(pin) {
+	if err != nil || !regularAtorComUIDQA(pin, uint32(uidAtorSocketQA)) {
 		return errAtorPrimeiroPaiQA
 	}
 	for _, nome := range nomes {
