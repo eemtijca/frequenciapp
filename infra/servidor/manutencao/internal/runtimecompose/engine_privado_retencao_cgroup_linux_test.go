@@ -44,7 +44,7 @@ func (c *canalRetencaoCgroupQA) transmitir(ctx context.Context, acao byte, direi
 	if ctx.Err() != nil {
 		return errCgroupQA
 	}
-	prazo := time.Now().Add(3 * time.Minute)
+	prazo := time.Now().Add(8 * time.Minute)
 	if d, ok := ctx.Deadline(); ok && d.Before(prazo) {
 		prazo = d
 	}

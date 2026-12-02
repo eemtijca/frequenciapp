@@ -147,6 +147,11 @@ func (e *engineQA) iniciarDaemonQA(t *testing.T, socket string) {
 			<-fim
 			t.Error("Engine privado excedeu o prazo de encerramento")
 		}
+		if e.papel == engineReferenciaPrimeiroPaiQA {
+			// O namespace PID privado da referência não deixa tarefas de
+			// contêiner sobreviverem ao daemon.
+			recolherTarefasDescendentesQA(os.Getpid())
+		}
 	})
 	if e.papel == engineReferenciaPrimeiroPaiQA && !conferirMembroEngineCgroupQA(int(e.pid), e.papel) {
 		t.Fatal(errCgroupQA)
