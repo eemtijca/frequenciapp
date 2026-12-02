@@ -90,7 +90,7 @@ func (g guardaPartidaAdocaoQA) operacao(pid int32, digest, recibo string) (strin
 
 func regularAtorQA(i os.FileInfo) bool {
 	st := i.Sys().(*syscall.Stat_t)
-	return i.Mode() == 0600 && st.Uid == uidAtorSocketQA && st.Nlink == 1
+	return i.Mode() == 0600 && st.Uid == uint32(os.Geteuid()) && st.Nlink == 1
 }
 
 func (g guardaPartidaAdocaoQA) conferirIntencao(nome, digest string) bool {

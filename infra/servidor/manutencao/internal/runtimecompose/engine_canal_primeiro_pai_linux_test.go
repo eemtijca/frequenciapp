@@ -117,7 +117,7 @@ func (a *executorAtorPrimeiroPaiQA) relerReceptor(ctx context.Context) (string, 
 
 func TestDDLPrimeiroPaiCanalDoPreparo(t *testing.T) {
 	if os.Geteuid() != uidAtorSocketQA || os.Getegid() != uidAtorSocketQA {
-		t.Skip("canal de teste exige UID e GID 1000")
+		t.Skip("canal de teste exige UID e GID do sandbox")
 	}
 	ctx, cancelar := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancelar()
