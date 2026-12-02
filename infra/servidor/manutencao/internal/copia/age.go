@@ -29,7 +29,7 @@ var (
 )
 
 func lerMaterialAge(caminho string, privado bool) ([]byte, error) {
-	falha := errors.New("Arquivo de chave age ausente ou sem proteção comprovada.")
+	falha := errors.New("arquivo de chave age ausente ou sem proteção comprovada")
 	if !caminhoAbsoluto(caminho) || (privado && !diretorioPrivado(filepath.Dir(caminho))) {
 		return nil, falha
 	}
@@ -75,7 +75,7 @@ func (a ConfiguracaoAge) destinatario(pin string) (string, error) {
 	}
 	defer clear(b)
 	if hash(b) != pin {
-		return "", errors.New("Arquivo de destinatário age diverge do SHA-256 independente.")
+		return "", errors.New("arquivo de destinatário age diverge do hash independente")
 	}
 	chave := unicaChaveAge(b, padraoDestinatarioAge)
 	if chave == nil {
