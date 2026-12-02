@@ -12,6 +12,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/httpcliente"
 )
 
 func sanitizar(valor string) string {
@@ -92,8 +94,11 @@ func executar(args []string, ambiente func(string) string, hostname func() (stri
 	pedido, err := http.NewRequest(http.MethodPost, alvo.String(), bytes.NewReader(corpo))
 	if err == nil {
 		pedido.Header.Set("Content-Type", "application/json")
-		transporte := http.DefaultTransport.(*http.Transport).Clone()
-		transporte.Proxy = nil
+		transporte, err := httpcliente.Novo(false)
+		if err != nil {
+			fmt.Fprintln(journal, "<3>NODE_EXTRA_CA_CERTS invalida; notificacao HTTP nao enviada.")
+			return
+		}
 		defer transporte.CloseIdleConnections()
 		cliente := http.Client{
 			Transport: transporte,
