@@ -46,6 +46,12 @@
       "sha256": "020468de7539ce70ef1bceaf7cde2e8c4f2ca6c3afb84642aabc5c97d9fc2a0d",
       "destino": "/usr/local/bin/jq",
       "estado": "pinado"
+    },
+    "golang": {
+      "versao": "1.26.11",
+      "imagem": "golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52",
+      "estado": "pinado",
+      "fontes": ["https://hub.docker.com/_/golang", "https://github.com/docker-library/golang"]
     }
   },
   "builds": {
