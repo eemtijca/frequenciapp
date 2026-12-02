@@ -2,6 +2,7 @@
 package runtimecompose
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -39,7 +40,17 @@ func traduzirPIDEngineQA(ns *os.File, interno int32) (int32, error) {
 // Recolhe tarefas que o daemon possa ter deixado em namespaces PID
 // descendentes. Não toca no PID 1 nem no processo que faz a coleta.
 func recolherTarefasDescendentesQA(proprio int) {
+	prazo := time.Now().Add(10 * time.Second)
 	for {
+		// O PID 1 do namespace precisa ceifar os órfãos; sem isso, um zumbi
+		// permanece visível e a coleta nunca termina.
+		for {
+			var estado syscall.WaitStatus
+			pid, err := syscall.Wait4(-1, &estado, syscall.WNOHANG, nil)
+			if pid <= 0 || err != nil {
+				break
+			}
+		}
 		entradas, err := os.ReadDir("/proc")
 		if err != nil {
 			return
@@ -50,10 +61,16 @@ func recolherTarefasDescendentesQA(proprio int) {
 			if err != nil || pid <= 1 || pid == proprio {
 				continue
 			}
+			b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+			if err == nil {
+				if i := bytes.LastIndexByte(b, ')'); i >= 0 && len(b) > i+2 && b[i+2] == 'Z' {
+					continue
+				}
+			}
 			restantes++
 			_ = syscall.Kill(pid, syscall.SIGKILL)
 		}
-		if restantes == 0 {
+		if restantes == 0 || time.Now().After(prazo) {
 			return
 		}
 		time.Sleep(50 * time.Millisecond)
