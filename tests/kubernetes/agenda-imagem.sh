@@ -34,6 +34,7 @@ env -i PATH=/usr/bin:/bin LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/
         --ro-bind "$raiz/$entrada" "/fonte/$entrada" \
         --ro-bind "$raiz/$modulo/go.mod" "/fonte/$modulo/go.mod" \
         --ro-bind "$raiz/$modulo/cmd/frequenciapp-agenda/main.go" "/fonte/$modulo/cmd/frequenciapp-agenda/main.go" \
+        --ro-bind "$raiz/$modulo/internal/httpcliente" "/fonte/$modulo/internal/httpcliente" \
         --ro-bind "$raiz/tests/kubernetes/agenda-imagem.py" /matriz.py \
         --perms 0700 --size 750000000 --tmpfs /tmp --remount-ro / \
         --setenv HOME /tmp --setenv TMPDIR /tmp --setenv LC_ALL C.UTF-8 \
