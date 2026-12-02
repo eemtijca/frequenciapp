@@ -381,7 +381,10 @@ func TestGuardiaoCgroupPrimeiroPai(t *testing.T) {
 		if !semRetencao {
 			go func() {
 				terminal := func() bool {
-					falta := esperarProvaCgroupQA(3*time.Second, func() string {
+					// A parada do Engine pode deixar subgrupos de contêineres em
+					// remoção por mais que alguns segundos. A prova continua
+					// obrigatória; só o prazo de observação é maior.
+					falta := esperarProvaCgroupQA(2*time.Minute, func() string {
 						switch {
 						case ctx.Err() != nil:
 							return "cancelamento"
