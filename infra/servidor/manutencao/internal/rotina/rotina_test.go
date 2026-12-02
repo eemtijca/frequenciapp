@@ -160,6 +160,25 @@ func vazio(t *testing.T, caminhos ...string) {
 	}
 }
 
+func TestRevogacaoAntesDaIntencaoNaoAbreTentativa(t *testing.T) {
+	a := instalacao(t, t.TempDir())
+	chamadas := 0
+	if _, err := rotina.Executar(t.Context(), rotina.Manual, a, func(context.Context, rotina.Adocao) error {
+		chamadas++
+		if chamadas == 2 {
+			return errors.New("revisão revogada antes da intenção")
+		}
+		return nil
+	}); !errors.Is(err, execucao.ErrLegado) || chamadas != 2 {
+		t.Fatalf("Revogação anterior à intenção não recusada: %v (%d leituras)", err, chamadas)
+	}
+	r, err := execucao.InspecionarRetrato(a.RaizJournal, a.Alvo, "")
+	if err != nil || r.Pendente != "" || r.Encerradas != 0 {
+		t.Fatalf("Revogação anterior à intenção abriu tentativa: %v, %v", r, err)
+	}
+	vazio(t, a.DiretorioCopia)
+}
+
 func TestAgendaConfereAutoridadeSobOMesmoFlockAntesDaJanela(t *testing.T) {
 	a := instalacao(t, t.TempDir())
 	fuso, err := time.LoadLocation("America/Fortaleza")
