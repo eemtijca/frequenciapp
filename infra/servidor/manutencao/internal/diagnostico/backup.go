@@ -1,5 +1,5 @@
 // Confere o recibo e os artefatos locais sem restaurar, descifrar ou expurgar.
-package main
+package diagnostico
 
 import (
 	"crypto/sha256"
@@ -17,9 +17,14 @@ const sufixoRecibo = ".confirmado.json"
 
 var padraoRecibo = regexp.MustCompile(`^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.confirmado\.json$`)
 
-type escopoBackup struct{ alvo, banco, schema string }
+// ReciboValido informa se o nome segue o formato de recibo aceito.
+func ReciboValido(nome string) bool { return padraoRecibo.MatchString(nome) }
 
-type diagnosticoBackup struct {
+// EscopoBackup identifica o alvo, o banco e o schema esperados.
+type EscopoBackup struct{ Alvo, Banco, Schema string }
+
+// Backup é o resultado da conferência local de um conjunto.
+type Backup struct {
 	Versao          int    `json:"versao"`
 	Resultado       string `json:"resultado"`
 	Artefatos       int    `json:"artefatos_conferidos"`
@@ -31,30 +36,31 @@ func shaHex(b []byte) string {
 	return hex.EncodeToString(s[:])
 }
 
-func verificarBackup(diretorio, nome, esperado string, escopo escopoBackup) (diagnosticoBackup, int) {
-	r := diagnosticoBackup{Versao: 1, Resultado: "entrada_invalida"}
+// VerificarBackup confere o recibo e os artefatos locais de um conjunto.
+func VerificarBackup(diretorio, nome, esperado string, escopo EscopoBackup) (Backup, int) {
+	r := Backup{Versao: 1, Resultado: "entrada_invalida"}
 	fs, err := os.OpenRoot(diretorio)
 	if err != nil {
-		return r, invalido
+		return r, CodigoInvalido
 	}
 	defer fs.Close()
 	r.Resultado = "recibo_divergente"
 	b, err := ler(fs.OpenFile, nome, limiteRegistro)
 	if err != nil || shaHex(b) != esperado {
-		return r, divergente
+		return r, CodigoDivergente
 	}
 	m, err := decodificar(b)
 	if err != nil {
-		return r, divergente
+		return r, CodigoDivergente
 	}
 	a, err := artefatosRecibo(m, strings.TrimSuffix(nome, sufixoRecibo))
 	if err != nil {
-		return r, divergente
+		return r, CodigoDivergente
 	}
 	e, ok := m["escopo"].(map[string]any)
-	if !ok || e["tipo"] != "schema" || e["alvo"] != escopo.alvo || e["banco"] != escopo.banco || e["schema"] != escopo.schema {
+	if !ok || e["tipo"] != "schema" || e["alvo"] != escopo.Alvo || e["banco"] != escopo.Banco || e["schema"] != escopo.Schema {
 		r.Resultado = "escopo_divergente"
-		return r, divergente
+		return r, CodigoDivergente
 	}
 	r.Resultado = "artefato_divergente"
 	for _, nome := range []string{a.dump, a.ambiente} {
@@ -63,12 +69,12 @@ func verificarBackup(diretorio, nome, esperado string, escopo escopoBackup) (dia
 			continue
 		}
 		if err := verificarArtefato(fs, nome, h); err != nil {
-			return r, divergente
+			return r, CodigoDivergente
 		}
 		r.Artefatos++
 		b, err := ler(fs.OpenFile, nome+".sha256", 1024)
 		if err != nil || string(b) != h+"  "+nome+"\n" || shaHex(b) != a.hashes[nome+".sha256"] {
-			return r, divergente
+			return r, CodigoDivergente
 		}
 		r.Artefatos++
 	}
@@ -113,7 +119,7 @@ func artefatosRecibo(m map[string]any, base string) (artefatosBackup, error) {
 		}
 		n, _ := m["nome"].(string)
 		h, _ := m["sha256"].(string)
-		if (n != a.dump && n != a.dump+".sha256" && n != a.ambiente && n != a.ambiente+".sha256") || !hashValido(h) || a.hashes[n] != "" {
+		if (n != a.dump && n != a.dump+".sha256" && n != a.ambiente && n != a.ambiente+".sha256") || !HashValido(h) || a.hashes[n] != "" {
 			return a, errEntrada
 		}
 		a.hashes[n] = h
