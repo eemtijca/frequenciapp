@@ -80,18 +80,26 @@ func TestRecusaTravaInvalidaSemCriarSubstituta(t *testing.T) {
 
 func TestExecutarPreparadoReconfereAntesDaIntencaoSemQualificacao(t *testing.T) {
 	cfg, _ := fixture(t)
+	revogada := false
 	cfg.ConferirLegado = func(context.Context) (string, error) {
-		return "", errors.New("autoridade revogada")
+		if revogada {
+			return "", errors.New("autoridade revogada")
+		}
+		return cfg.Alvo, nil
 	}
 	m := abrir(t, cfg)
+	preparou := false
 	_, err := m.ExecutarPreparado(t.Context(), cfg.Alvo, func(context.Context) (motor.OperacaoPreparada, error) {
+		preparou = true
+		revogada = true
 		return motor.OperacaoPreparada{
-			Pedido:  motor.Pedido{Acao: motor.BackupBanco, PlanoSHA256: strings.Repeat("b", 64)},
-			Aplicar: semEfeitos,
+			Pedido:   motor.Pedido{Acao: motor.BackupBanco, PlanoSHA256: strings.Repeat("b", 64)},
+			Aplicar:  semEfeitos,
+			Observar: observar,
 		}, nil
 	})
-	if !errors.Is(err, motor.ErrLegado) {
-		t.Fatalf("esperava recusa de autoridade antes da intenção: %v", err)
+	if !errors.Is(err, motor.ErrLegado) || !preparou {
+		t.Fatalf("esperava recusa da reconfirmação depois do preparo: preparou=%t, erro=%v", preparou, err)
 	}
 	vazio(t, cfg.RaizJournal)
 }
