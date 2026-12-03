@@ -21,4 +21,4 @@ if [[ ${FA_QA_COMPILAR_CADEIA_OFFLINE:-} == 1 ]]; then
   cp -- "$modulo/internal/ciclomanutencao/testdata/preparo_composto_linux_test.go" "$espelho/"
   ( cd -- "$fonte" && go test -c -trimpath -buildvcs=false -o "$work/cadeia-offline" ./internal/espelho )
 fi
-( cd -- "$fonte" && go test -tags fa_qa_ciclo -c -trimpath -buildvcs=false -o "$work/ensaio" ./internal/runtimecompose )
+( cd -- "$fonte" && go test -tags fa_qa_ciclo -c -trimpath -buildvcs=false -o "$work/ensaio" ./internal/compose )

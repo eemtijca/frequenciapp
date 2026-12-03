@@ -6,11 +6,11 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/runtimecompose"
 )
 
 // Pedido reúne os insumos protegidos de uma transição, nunca extraídos do
@@ -36,30 +36,30 @@ type Adocao struct {
 	HistoricoAgenda agenda.Historico
 }
 
-type implantarApp func(context.Context, implantacao.Pedido, runtimecompose.Configuracao, *execucao.Motor) implantacao.Resultado
-type implantarTransicao func(context.Context, implantacao.Pedido, runtimecompose.Configuracao, *execucao.Motor, implantacao.Transicao) implantacao.Resultado
+type implantarApp func(context.Context, implantacao.Pedido, compose.Configuracao, *execucao.Motor) implantacao.Resultado
+type implantarTransicao func(context.Context, implantacao.Pedido, compose.Configuracao, *execucao.Motor, implantacao.Transicao) implantacao.Resultado
 
 // Executar avalia um único candidato e seleciona uma única entrada autenticada
 // do runtime Compose. DDL só segue pela entrada composta. Nenhum chamador de
 // produção é ligado aqui. Os insumos permanecem imutáveis na chamada.
-func Executar(ctx context.Context, p Pedido, a Adocao, c runtimecompose.Configuracao) implantacao.Resultado {
-	return executar(ctx, p, a, c, time.Now, runtimecompose.Implantar)
+func Executar(ctx context.Context, p Pedido, a Adocao, c compose.Configuracao) implantacao.Resultado {
+	return executar(ctx, p, a, c, time.Now, compose.Implantar)
 }
 
 // ExecutarAditiva admite exclusivamente o DDL de primeiro pai. A prova e o
 // digest esperado já foram recebidos de canais protegidos pelo supervisor.
-func ExecutarAditiva(ctx context.Context, p Pedido, a Adocao, c runtimecompose.Configuracao, sequencia uint64, reciboSHA256 string) implantacao.Resultado {
-	adm := runtimecompose.AdmissaoAditiva{Historico: p.HistoricoBanco, Sequencia: sequencia, ReciboSHA256: reciboSHA256}
-	return executarVia(ctx, p, a, c, time.Now, nil, func(ctx context.Context, p implantacao.Pedido, c runtimecompose.Configuracao, m *execucao.Motor, tr implantacao.Transicao) implantacao.Resultado {
-		return runtimecompose.ImplantarComMigracaoAditiva(ctx, p, c, m, tr, adm)
+func ExecutarAditiva(ctx context.Context, p Pedido, a Adocao, c compose.Configuracao, sequencia uint64, reciboSHA256 string) implantacao.Resultado {
+	adm := compose.AdmissaoAditiva{Historico: p.HistoricoBanco, Sequencia: sequencia, ReciboSHA256: reciboSHA256}
+	return executarVia(ctx, p, a, c, time.Now, nil, func(ctx context.Context, p implantacao.Pedido, c compose.Configuracao, m *execucao.Motor, tr implantacao.Transicao) implantacao.Resultado {
+		return compose.ImplantarComMigracaoAditiva(ctx, p, c, m, tr, adm)
 	})
 }
 
-func executar(ctx context.Context, p Pedido, a Adocao, c runtimecompose.Configuracao, agora func() time.Time, implantar implantarApp) implantacao.Resultado {
-	return executarVia(ctx, p, a, c, agora, implantar, runtimecompose.ImplantarComMigracao)
+func executar(ctx context.Context, p Pedido, a Adocao, c compose.Configuracao, agora func() time.Time, implantar implantarApp) implantacao.Resultado {
+	return executarVia(ctx, p, a, c, agora, implantar, compose.ImplantarComMigracao)
 }
 
-func executarVia(ctx context.Context, p Pedido, a Adocao, c runtimecompose.Configuracao, agora func() time.Time, implantar implantarApp, transicao implantarTransicao) implantacao.Resultado {
+func executarVia(ctx context.Context, p Pedido, a Adocao, c compose.Configuracao, agora func() time.Time, implantar implantarApp, transicao implantarTransicao) implantacao.Resultado {
 	if ctx == nil || ctx.Err() != nil {
 		return deferir("entrada_indisponivel")
 	}
@@ -136,7 +136,7 @@ func deferir(motivo string) implantacao.Resultado {
 // síncrona, o desfecho dispensa a janela, mas não a observação, a autoridade
 // nem a custódia exigida pela operação composta.
 type partidaConferida struct {
-	runtimecompose.Executor
+	compose.Executor
 	decidir          func() agenda.Decisao
 	conferirLegado   func(context.Context) (string, error)
 	alvo             string

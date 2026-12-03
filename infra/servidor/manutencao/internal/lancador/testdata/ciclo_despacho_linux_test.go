@@ -18,6 +18,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/atualizacao"
 	qualificacao "github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclomanutencao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
@@ -27,7 +28,6 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/runtimecompose"
 )
 
 func TestDespachoCicloQA(t *testing.T) {
@@ -315,16 +315,16 @@ func pedidoCicloQA(t *testing.T, q *fixtureQA, a rotina.Adocao, receptor copia.B
 		Pacote: qualificacao.Pacote{Manifesto: dadosApp, Assinatura: assinaturaApp}, ImagemAlvo: imagem}
 	pub, chave, err = ed25519.GenerateKey(nil)
 	precisa(t, err)
-	prova := runtimecompose.ProvaConfiguracao{Formato: runtimecompose.FormatoProva, Papel: runtimecompose.PapelProva, AlvoOperacional: a.Alvo, Evidencia: evid, ImpressaoBanco: banco,
+	prova := compose.ProvaConfiguracao{Formato: compose.FormatoProva, Papel: compose.PapelProva, AlvoOperacional: a.Alvo, Evidencia: evid, ImpressaoBanco: banco,
 		Base: retratoapp.Esperado{Engine: observador.Esperado{Socket: pin, Daemon: "engine-qa", Projeto: "qa", RevisaoApp: base, ImagemAppID: evid.ImagemBaseID, ReferenciaCandidata: ref, ImagemCandidataID: evid.ImagemAlvoID,
 			Servicos: map[string]observador.ServicoEsperado{"app": {ID: appID, Inicio: inicio}, "db": {ID: dbID, Inicio: inicio}}, Redes: redes,
-			Qualificacao: &observador.ContratoQualificacao{ConfigApp: banco, HostConfigApp: banco, ConfigDB: banco, HostConfigDB: banco}}}, Alvo: runtimecompose.PinsApp{Config: banco, HostConfig: banco}}
+			Qualificacao: &observador.ContratoQualificacao{ConfigApp: banco, HostConfigApp: banco, ConfigDB: banco, HostConfigDB: banco}}}, Alvo: compose.PinsApp{Config: banco, HostConfig: banco}}
 	dados := serializar(t, prova)
-	sig, err := chave.Sign(nil, dados, &ed25519.Options{Context: runtimecompose.ContextoAssinatura})
+	sig, err := chave.Sign(nil, dados, &ed25519.Options{Context: compose.ContextoAssinatura})
 	precisa(t, err)
 	transporte := &transporteCicloQA{}
 	return ciclomanutencao.PedidoElegivel{Modo: rotina.Manual, HistoricoAgenda: agenda.Historico{Completo: true},
 		Recuperacao: rotina.AdocaoRecuperacao{Origem: a, Banco: receptor, DiretorioEstagio: estagio, ChaveiroRecuperacao: q.privado}, Dropbox: d,
 		Atualizacao: atualizacao.Pedido{Modelos: c, Troca: p, HistoricoBanco: historico},
-		Compose:     runtimecompose.Configuracao{Chave: pub, Prova: dados, Assinatura: sig, Executor: transporte}}, transporte
+		Compose:     compose.Configuracao{Chave: pub, Prova: dados, Assinatura: sig, Executor: transporte}}, transporte
 }
