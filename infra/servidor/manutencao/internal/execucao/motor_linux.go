@@ -286,7 +286,6 @@ func (m *Motor) executar(ctx context.Context, alvo string, prova *provaQualifica
 		if err != nil {
 			return Evidencia{}, err
 		}
-		reconferirQualificacao := prova != nil && (prova.acao == Atualizar || composta)
 		if m.cfg.ConferirLegado != nil {
 			// O preparo pode demorar. Revogação antes da intenção não deixa
 			// pendência em nenhum modo, inclusive no backup manual.
@@ -297,13 +296,13 @@ func (m *Motor) executar(ctx context.Context, alvo string, prova *provaQualifica
 				return Evidencia{}, err
 			}
 		}
-		if reconferirQualificacao && (aplicacao.Err() != nil || !validade.ativa()) {
-			return Evidencia{}, ErrQualificacao
-		}
 		if op.ConferirAntesDaIntencao != nil {
 			if err := op.ConferirAntesDaIntencao(); err != nil {
 				return Evidencia{}, err
 			}
+		}
+		if prova != nil && (aplicacao.Err() != nil || !validade.ativa()) {
+			return Evidencia{}, ErrQualificacao
 		}
 		if err := j.publicarIntencao(t, bytesIntencao); err != nil {
 			return Evidencia{}, errors.Join(ErrIncerta, err)
