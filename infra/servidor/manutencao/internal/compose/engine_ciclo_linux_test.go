@@ -220,14 +220,14 @@ func (c *cicloHospedadoQA) disparar(t *testing.T, ctx context.Context, s compose
 	j := lerJournalCicloQA(t, a)
 	bkp := j.confirmadoDepoisDe(c.anterior, execucao.BackupBanco, cat.SHA256(a))
 	rec := j.confirmadoDepoisDe(c.anterior, execucao.Restaurar, "")
-	troca := j.confirmadoDepoisDe(c.anterior, execucao.Atualizar, "")
+	ultimaTroca := j.confirmadoDepoisDe(c.anterior, execucao.Atualizar, "")
 	provaRecuperacao, err := json.Marshal(struct{ Catalogo, Observacao string }{cat.SHA256(a), retratoRecuperado})
 	semErroCicloQA(t, err)
-	if !j.preserva(c.anterior) || bkp.Em.IsZero() || !bkp.Em.Before(rec.Em) || !rec.Em.Before(troca.Em) || retratoRecuperado == "" ||
+	if !j.preserva(c.anterior) || bkp.Em.IsZero() || !bkp.Em.Before(rec.Em) || !rec.Em.Before(ultimaTroca.Em) || retratoRecuperado == "" ||
 		rec.Evidencia.ProvaSHA256 != digestCicloQA(provaRecuperacao) {
 		t.Fatal("journal não confirma backup, recuperação e troca do mesmo salto, nessa ordem")
 	}
-	if !troca.consumiuQualificacao(sequencia, s.ManifestoQualificacaoSHA256) {
+	if !ultimaTroca.consumiuQualificacao(sequencia, s.ManifestoQualificacaoSHA256) {
 		t.Fatalf("journal não confirma o consumo do manifesto de qualificação do salto %d", sequencia)
 	}
 	c.anterior, c.backupAnterior = j, *r.Conjunto
