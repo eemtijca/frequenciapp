@@ -29,13 +29,13 @@ func TestRodadaDDLPrimeiroPaiEngineDescartavel(t *testing.T) {
 
 func TestAtorRodadaPrimeiroPaiFilho(t *testing.T) {
 	compose.ExecutarAtorRodadaPrimeiroPaiQA(t, func(i compose.EntradaRodadaPrimeiroPaiQA, e migracaooperacional.Ensaio,
-		compose func(ed25519.PublicKey) compose.Configuracao, emitir func(context.Context, compose.MaterialCanalPrimeiroPaiQA) (compose.Emissao, string, error), reler func(context.Context) (string, error)) {
-		executarCoordenadorPrimeiroPaiQA(t, i, e, compose, emitir, reler)
+		configurar func(ed25519.PublicKey) compose.Configuracao, emitir func(context.Context, compose.MaterialCanalPrimeiroPaiQA) (compose.Emissao, string, error), reler func(context.Context) (string, error)) {
+		executarCoordenadorPrimeiroPaiQA(t, i, e, configurar, emitir, reler)
 	})
 }
 
 func executarCoordenadorPrimeiroPaiQA(t *testing.T, i compose.EntradaRodadaPrimeiroPaiQA, e migracaooperacional.Ensaio,
-	compose func(ed25519.PublicKey) compose.Configuracao, emitir func(context.Context, compose.MaterialCanalPrimeiroPaiQA) (compose.Emissao, string, error), reler func(context.Context) (string, error)) {
+	configurar func(ed25519.PublicKey) compose.Configuracao, emitir func(context.Context, compose.MaterialCanalPrimeiroPaiQA) (compose.Emissao, string, error), reler func(context.Context) (string, error)) {
 	t.Helper()
 	ctx := t.Context()
 	const raiz = "/rodada-qa"
@@ -70,7 +70,7 @@ func executarCoordenadorPrimeiroPaiQA(t *testing.T, i compose.EntradaRodadaPrime
 		Atualizacao: atualizacao.Pedido{Modelos: i.Modelos, HistoricoBanco: i.Historico, Troca: implantacao.Pedido{AlvoOperacional: i.Alvo, Plano: plano, Identidade: i.Identidade, AppBase: i.AppBase,
 			Evidencia: i.Evidencia, MigracoesBase: i.MigracoesBase, MigracoesAlvo: i.MigracoesAlvo,
 			Qualificacao: implantacao.Qualificacao{Politica: i.QualificacaoPolitica, ImagemAlvo: i.Plano.Vinculo.ImagemAlvo, PerfilSHA256: i.Plano.Vinculo.PerfilSHA256}}},
-		Plano: i.Plano, Ensaio: e, Compose: compose(i.ConfiguracaoPublica), Sequencia: 1, Geracao: ativa,
+		Plano: i.Plano, Ensaio: e, Compose: configurar(i.ConfiguracaoPublica), Sequencia: 1, Geracao: ativa,
 	}
 	op := filepath.Join(a.RaizTrava, "operacoes-"+a.Alvo+".lock")
 	sel := filepath.Join(selecao.selecao, "trava")
