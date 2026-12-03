@@ -74,7 +74,7 @@ func (p *provedorTLS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/oauth2/token":
 		if p.modo == "redireciona" {
-			http.Redirect(w, r, "https://redirecionamento.invalid/", 307)
+			http.Redirect(w, r, "https://redirecionamento.invalid/", http.StatusTemporaryRedirect)
 			return
 		}
 		if r.ParseForm() != nil || r.Form.Get("client_id") != "app-sintetico" || r.Form.Get("grant_type") != "refresh_token" || r.Form.Get("client_secret") != "segredo-sintetico" || r.Form.Get("refresh_token") != "renovacao-sintetica" || raiz != "" {
@@ -185,7 +185,7 @@ func (p *provedorTLS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		o := objetoTLS{Nome: nome, Caminho: pastaTLS + "/" + strings.ToLower(nome), ID: fmt.Sprintf("id:arquivo%d", len(p.uploads)), Revisao: fmt.Sprintf("%012x", len(p.uploads)), Tamanho: len(dados), Dados: dados}
 		p.objetos[nome] = o
 		if p.modo == "resposta-perdida" || (p.modo == "resposta-recibo" && nome == baseTLS+".confirmado.json") {
-			http.Error(w, "fixture", 503)
+			http.Error(w, "fixture", http.StatusServiceUnavailable)
 			return
 		}
 		responder(o)

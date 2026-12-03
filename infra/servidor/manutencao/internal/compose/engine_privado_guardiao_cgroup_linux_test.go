@@ -14,6 +14,7 @@ import (
 	"time"
 )
 
+//lint:ignore U1000 mantido para o ensaio de cgroup com build tag de integração.
 const testeGuardiaoCgroupQA = "TestGuardiaoCgroupPrimeiroPai"
 const testeRodadaCgroupQA = "TestRodadaDDLPrimeiroPaiEngineDescartavel"
 const testePreflightCgroupQA = "TestPreflightCgroupPrimeiroPai"

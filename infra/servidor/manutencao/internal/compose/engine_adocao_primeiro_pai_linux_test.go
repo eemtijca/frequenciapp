@@ -72,6 +72,8 @@ func (f finalizarAdocaoPrimeiroPaiQA) recolher(ctx context.Context, intencao str
 
 // A rodada só devolve sucesso depois de recolher o ator e o canal. Não tenta
 // reexecutar uma partida cujo resultado se perdeu.
+//
+//lint:ignore U1000 helper mantido para ensaio com build tag de integração.
 func executarAtorAdocaoQA(t *testing.T, ctx context.Context, a retrato.Esperado, fonte observacao.SocketEsperado,
 	pidPG int32, cofre string, plano troca.Plano, broker supervisorPartidaPrimeiroPaiQA, final finalizarAdocaoPrimeiroPaiQA) error {
 	t.Helper()
