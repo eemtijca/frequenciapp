@@ -17,10 +17,10 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 func chaveEmissao(nome string) ed25519.PrivateKey {
@@ -50,9 +50,9 @@ func TestEmissaoIndependenteConsumoERecusas(t *testing.T) {
 			modelo := func(ref, rev string) string {
 				return `{"name":"qa","services":{"app":{"image":"` + ref + `","command":["./docker/app/entrypoint.sh"],"environment":{"COMMIT_SHA":"` + rev + `","MIGRAR_NA_PARTIDA":"false","MIGRACAO_AUTOMATICA":"false"},"healthcheck":{"test":["CMD","sonda"]},"cap_drop":["ALL"],"security_opt":["no-new-privileges:true"],"networks":{"interna":null}},"db":{"image":"` + db.Identidade.Referencia + `","hostname":"db-qa"},"caddy":{}},"networks":{"interna":{"name":"qa_interna"}}}`
 			}
-			cfg := implantacao.Configuracao{Projeto: v.Projeto, Base: v.Base, Alvo: v.Alvo, BaseJSON: modelo(base.Identidade.Referencia, v.Base), AlvoJSON: modelo(alvo.Identidade.Referencia, v.Alvo)}
+			cfg := troca.Configuracao{Projeto: v.Projeto, Base: v.Base, Alvo: v.Alvo, BaseJSON: modelo(base.Identidade.Referencia, v.Base), AlvoJSON: modelo(alvo.Identidade.Referencia, v.Alvo)}
 			var err error
-			e.p.Plano, err = implantacao.Preparar(cfg)
+			e.p.Plano, err = troca.Preparar(cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -111,7 +111,7 @@ func TestEmissaoIndependenteConsumoERecusas(t *testing.T) {
 					ImagemAppID: imagem, ImagemCandidataID: alvo.Identidade.ID, Redes: ref.Engine.Redes,
 					Preservados: map[string]observacao.Instancia{"db": {ID: id("b"), Inicio: inicio}}}, RevisaoSaude: revisao, ImpressaoBanco: id("1"), Historico: historico}, nil
 			}
-			executar := func(_ context.Context, pin observacao.SocketEsperado, p implantacao.Plano) error {
+			executar := func(_ context.Context, pin observacao.SocketEsperado, p troca.Plano) error {
 				if pin != ref.Engine.Socket || p.Dados() != v {
 					t.Fatal("projeção ou socket incorreto na troca de referência")
 				}
@@ -189,11 +189,11 @@ func conferirConsumoEmissao(t *testing.T, e *ensaio, c Configuracao, p ProvaConf
 		return retrato.Retrato{Fisico: observacao.Retrato{Daemon: fis.Daemon, Projeto: fis.Projeto, App: observacao.Instancia{ID: app.ID, Inicio: app.Inicio}, ImagemAppID: fis.ImagemAppID, ImagemCandidataID: fis.ImagemCandidataID, RevisaoApp: fis.RevisaoApp, Redes: fis.Redes, Preservados: preservados}, ImpressaoBanco: p.ImpressaoBanco, RevisaoSaude: fis.RevisaoApp, Historico: historico}, nil
 	})
 	if deriva {
-		if r.Estado != implantacao.Deferido || r.Motivo != "base_divergente" || e.partidas != 0 {
+		if r.Estado != troca.Deferido || r.Motivo != "base_divergente" || e.partidas != 0 {
 			t.Fatal(r)
 		}
 		e.exigirJournal(t, 0, false)
-	} else if r.Estado != implantacao.Confirmado || e.partidas != 1 {
+	} else if r.Estado != troca.Confirmado || e.partidas != 1 {
 		t.Fatal(r)
 	} else {
 		e.exigirJournal(t, 1, true)

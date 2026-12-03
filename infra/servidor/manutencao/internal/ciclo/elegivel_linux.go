@@ -18,11 +18,11 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 // PedidoElegivel reúne insumos imutáveis do provisionador, não da release.
@@ -55,7 +55,7 @@ type VinculoElegivel struct {
 	Geracao                                 geracoes.Manifesto
 	Modo                                    rotina.Modo
 	Recuperacao                             rotina.AdocaoRecuperacao
-	Troca                                   implantacao.Vinculo
+	Troca                                   troca.Vinculo
 	BancoSHA256                             string
 	BaseCopia, ReciboSHA256, CatalogoSHA256 string
 	Recuperada                              execucao.Evidencia
@@ -87,7 +87,7 @@ type ResultadoElegivel struct {
 	Geracao     geracoes.Manifesto
 	Backup      rotina.Resultado
 	Recuperacao execucao.Evidencia
-	Atualizacao implantacao.Resultado
+	Atualizacao troca.Resultado
 }
 
 // ExecutarElegivel não concilia, retenta ou faz fallback. Uma recusa de
@@ -101,7 +101,7 @@ func ExecutarElegivel(ctx context.Context, s *geracoes.Supervisor, p PedidoElegi
 		r.Geracao = m
 		v, motivo := elegibilidade(p)
 		if motivo != "" {
-			r.Atualizacao = implantacao.Resultado{Estado: implantacao.Deferido, Motivo: motivo}
+			r.Atualizacao = troca.Resultado{Estado: troca.Deferido, Motivo: motivo}
 			return nil
 		}
 		return executarElegivel(ctx, p, a, v, &r)
@@ -109,22 +109,22 @@ func ExecutarElegivel(ctx context.Context, s *geracoes.Supervisor, p PedidoElegi
 	return r, err
 }
 
-func elegibilidade(p PedidoElegivel) (implantacao.Vinculo, string) {
+func elegibilidade(p PedidoElegivel) (troca.Vinculo, string) {
 	at := p.Atualizacao
 	if at.Transicao != nil {
-		return implantacao.Vinculo{}, "ddl_fora_do_ciclo"
+		return troca.Vinculo{}, "ddl_fora_do_ciclo"
 	}
-	plano, err := implantacao.Preparar(at.Modelos)
+	plano, err := troca.Preparar(at.Modelos)
 	if err != nil {
-		return implantacao.Vinculo{}, "compose_fora_da_troca_exclusiva"
+		return troca.Vinculo{}, "compose_fora_da_troca_exclusiva"
 	}
 	v := plano.Dados()
 	t := at.Troca
 	if t.MigracoesBase.Revisao != v.Base || t.MigracoesAlvo.Revisao != v.Alvo || t.MigracoesAlvo.PrimeiroPai != v.Base {
-		return implantacao.Vinculo{}, "inventario_fora_do_plano"
+		return troca.Vinculo{}, "inventario_fora_do_plano"
 	}
 	if d := lote.Classificar(t.MigracoesBase, t.MigracoesAlvo, at.HistoricoBanco); d.Classe != lote.SemMigracoesNovas {
-		return implantacao.Vinculo{}, string(d.Classe)
+		return troca.Vinculo{}, string(d.Classe)
 	}
 	return v, ""
 }
@@ -132,11 +132,11 @@ func elegibilidade(p PedidoElegivel) (implantacao.Vinculo, string) {
 var digestElegivel = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var errPartidaAdiada = errors.New("agenda não permite a partida da fase")
 
-func executarElegivel(ctx context.Context, p PedidoElegivel, a AutoridadeElegivel, v implantacao.Vinculo, r *ResultadoElegivel) error {
+func executarElegivel(ctx context.Context, p PedidoElegivel, a AutoridadeElegivel, v troca.Vinculo, r *ResultadoElegivel) error {
 	origem := p.Recuperacao.Origem
-	troca := p.Atualizacao.Troca
-	q := troca.Qualificacao
-	if !digestElegivel.MatchString(troca.Identidade.Banco) || troca.AlvoOperacional != origem.Alvo ||
+	pedidoTroca := p.Atualizacao.Troca
+	q := pedidoTroca.Qualificacao
+	if !digestElegivel.MatchString(pedidoTroca.Identidade.Banco) || pedidoTroca.AlvoOperacional != origem.Alvo ||
 		p.Compose.Executor == nil || len(p.Compose.Prova) == 0 || len(p.Compose.Assinatura) != ed25519.SignatureSize || len(p.Compose.Chave) != ed25519.PublicKeySize ||
 		len(q.Pacote.Manifesto) == 0 || len(q.Pacote.Assinatura) != ed25519.SignatureSize || len(q.Politica.ChavePublica) != ed25519.PublicKeySize {
 		return rotina.ErrAutoridade
@@ -144,10 +144,10 @@ func executarElegivel(ctx context.Context, p PedidoElegivel, a AutoridadeElegive
 	h := p.HistoricoAgenda
 	h.Pausada = h.Pausada || origem.Pausada
 	deferir := func(d agenda.Decisao) {
-		r.Atualizacao = implantacao.Resultado{Estado: implantacao.Deferido, Motivo: string(d)}
+		r.Atualizacao = troca.Resultado{Estado: troca.Deferido, Motivo: string(d)}
 	}
 	c := cicloCopia{dropbox: p.Dropbox, historico: h, autoridade: a, vinculo: VinculoElegivel{
-		Etapa: VerificarBackup, Geracao: r.Geracao, Modo: p.Modo, Recuperacao: p.Recuperacao, Troca: v, BancoSHA256: troca.Identidade.Banco,
+		Etapa: VerificarBackup, Geracao: r.Geracao, Modo: p.Modo, Recuperacao: p.Recuperacao, Troca: v, BancoSHA256: pedidoTroca.Identidade.Banco,
 	}}
 	defer func() { c.pins.fechar() }() // Os motores adquirem a trava em sequência.
 	conclusao, err := c.executar(ctx, deferir)

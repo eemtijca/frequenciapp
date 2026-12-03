@@ -18,9 +18,9 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 func TestRodadaDDLPrimeiroPaiEngineDescartavel(t *testing.T) {
@@ -39,7 +39,7 @@ func executarCoordenadorPrimeiroPaiQA(t *testing.T, i compose.EntradaRodadaPrime
 	t.Helper()
 	ctx := t.Context()
 	const raiz = "/rodada-qa"
-	plano, err := implantacao.Preparar(i.Modelos)
+	plano, err := troca.Preparar(i.Modelos)
 	semErroCicloQA(t, err)
 	if plano.Dados() != i.Evidencia.Vinculo || e.Destino.SocketEsperado.Conferir() != nil || i.PinReceptor.Conferir() != nil {
 		t.Fatal("plano selado ou sockets do ator divergentes")
@@ -67,9 +67,9 @@ func executarCoordenadorPrimeiroPaiQA(t *testing.T, i compose.EntradaRodadaPrime
 	p := ciclo.PedidoComposto{
 		Preparo: ciclo.PedidoPreparoComposto{Modo: rotina.Manual, Recuperacao: r, Dropbox: d, Plano: plano, BancoSHA256: i.Identidade.Banco, Origem: i.Plano.Aprovacao.Identidade,
 			RetratoOrigemSHA256: i.RetratoOrigem, HistoricoAgenda: agenda.Historico{Completo: true}},
-		Atualizacao: atualizacao.Pedido{Modelos: i.Modelos, HistoricoBanco: i.Historico, Troca: implantacao.Pedido{AlvoOperacional: i.Alvo, Plano: plano, Identidade: i.Identidade, AppBase: i.AppBase,
+		Atualizacao: atualizacao.Pedido{Modelos: i.Modelos, HistoricoBanco: i.Historico, Troca: troca.Pedido{AlvoOperacional: i.Alvo, Plano: plano, Identidade: i.Identidade, AppBase: i.AppBase,
 			Evidencia: i.Evidencia, MigracoesBase: i.MigracoesBase, MigracoesAlvo: i.MigracoesAlvo,
-			Qualificacao: implantacao.Qualificacao{Politica: i.QualificacaoPolitica, ImagemAlvo: i.Plano.Vinculo.ImagemAlvo, PerfilSHA256: i.Plano.Vinculo.PerfilSHA256}}},
+			Qualificacao: troca.Qualificacao{Politica: i.QualificacaoPolitica, ImagemAlvo: i.Plano.Vinculo.ImagemAlvo, PerfilSHA256: i.Plano.Vinculo.PerfilSHA256}}},
 		Plano: i.Plano, Ensaio: e, Compose: configurar(i.ConfiguracaoPublica), Sequencia: 1, Geracao: ativa,
 	}
 	op := filepath.Join(a.RaizTrava, "operacoes-"+a.Alvo+".lock")
@@ -121,7 +121,7 @@ func executarCoordenadorPrimeiroPaiQA(t *testing.T, i compose.EntradaRodadaPrime
 		compose.RegistrarMarcoAtorRodadaQA("coordenador-retornou-erro")
 	}
 	switch {
-	case feito.Atualizacao.Estado == implantacao.Confirmado:
+	case feito.Atualizacao.Estado == troca.Confirmado:
 		compose.RegistrarMarcoAtorRodadaQA("atualizacao-confirmada")
 	case feito.Atualizacao.Motivo == "entrada_indisponivel":
 		compose.RegistrarMarcoAtorRodadaQA("atualizacao-entrada-indisponivel")
@@ -139,7 +139,7 @@ func executarCoordenadorPrimeiroPaiQA(t *testing.T, i compose.EntradaRodadaPrime
 		compose.RegistrarMarcoAtorRodadaQA("atualizacao-nao-confirmada")
 	}
 	if err != nil || pin == "" || feito.ReciboSHA256 != pin || feito.Preparo.Material == nil || feito.Preparo.Recuperacao != preparo.Recuperada ||
-		feito.Atualizacao.Estado != implantacao.Confirmado {
+		feito.Atualizacao.Estado != troca.Confirmado {
 		t.Fatalf("coordenador não confirmou a rodada: %s/%s", feito.Atualizacao.Estado, feito.Atualizacao.Motivo)
 	}
 	j, err := execucao.InspecionarRetrato(a.RaizJournal, a.Alvo, a.AncoraQualificacaoSHA256)

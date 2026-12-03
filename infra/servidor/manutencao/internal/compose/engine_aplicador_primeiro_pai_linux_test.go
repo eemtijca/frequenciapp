@@ -14,11 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 const modoSQLPrimeiroPaiQA = "FA_QA_SQL_PRIMEIRO_PAI"
@@ -200,7 +200,7 @@ func emitirPrimeiroPaiProvisionadoQA(t *testing.T, ctx context.Context, p pedido
 		return Emissao{}, errReferenciaPrimeiroPaiQA
 	}
 	registrarCadeiaQA("referencia.separacao", true)
-	plano, err := implantacao.Preparar(pilha.cfg)
+	plano, err := troca.Preparar(pilha.cfg)
 	registrarCadeiaQA("referencia.plano", err == nil)
 	if err != nil {
 		return Emissao{}, err

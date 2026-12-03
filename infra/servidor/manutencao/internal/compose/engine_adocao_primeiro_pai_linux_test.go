@@ -16,11 +16,11 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 const (
@@ -73,7 +73,7 @@ func (f finalizarAdocaoPrimeiroPaiQA) recolher(ctx context.Context, intencao str
 // A rodada só devolve sucesso depois de recolher o ator e o canal. Não tenta
 // reexecutar uma partida cujo resultado se perdeu.
 func executarAtorAdocaoQA(t *testing.T, ctx context.Context, a retrato.Esperado, fonte observacao.SocketEsperado,
-	pidPG int32, cofre string, plano implantacao.Plano, broker supervisorPartidaPrimeiroPaiQA, final finalizarAdocaoPrimeiroPaiQA) error {
+	pidPG int32, cofre string, plano troca.Plano, broker supervisorPartidaPrimeiroPaiQA, final finalizarAdocaoPrimeiroPaiQA) error {
 	t.Helper()
 	if ctx == nil || ctx.Err() != nil || broker.engine != a.Engine.Socket || broker.modelo != plano.Dados().SHA256ModeloAlvo ||
 		broker.conferirPartida == nil || broker.observar == nil || final.conferir == nil || final.limpar == nil {
@@ -160,7 +160,7 @@ func abrirDirAtorQA(nome string, uid uint32) (*os.File, pinoAtorPrimeiroPaiQA, e
 // diretórios do provisionador, Docker, PGDATA ou o socket padrão. O diretório
 // do alias é vazio, exceto pelo ponto de montagem do socket autenticado.
 func comandoAtorAdocaoQA(t *testing.T, ctx context.Context, a retrato.Esperado, fonte observacao.SocketEsperado,
-	pidPG int32, cofre string, plano implantacao.Plano, canal *os.File, rodada *projecaoRodadaPrimeiroPaiQA) (*exec.Cmd, func()) {
+	pidPG int32, cofre string, plano troca.Plano, canal *os.File, rodada *projecaoRodadaPrimeiroPaiQA) (*exec.Cmd, func()) {
 	t.Helper()
 	if !perimetroOrigemPrimeiroPaiQA(a) || cofre != adocaoQA+"/custodia" || plano.Dados().Base != a.Engine.RevisaoApp ||
 		!hashValido.MatchString(plano.Dados().SHA256ModeloAlvo) || canal == nil {

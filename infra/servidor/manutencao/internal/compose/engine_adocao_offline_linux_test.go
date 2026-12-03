@@ -13,10 +13,10 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao/recuperacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 type partidaComCanalQA struct {
@@ -25,7 +25,7 @@ type partidaComCanalQA struct {
 	confirmar func()
 }
 
-func (a partidaComCanalQA) ExecutarCompose(ctx context.Context, pin observacao.SocketEsperado, p implantacao.Partida) error {
+func (a partidaComCanalQA) ExecutarCompose(ctx context.Context, pin observacao.SocketEsperado, p troca.Partida) error {
 	if err := a.antes(ctx); err != nil {
 		return err
 	}
@@ -138,9 +138,9 @@ func TestDDLPrimeiroPaiCanalRecebePartidaReal(t *testing.T) {
 	// exatamente o transporte usado no runtime composto, sem aplicar DDL.
 	rt := &runtime{prova: e.prova, executor: executor, observarAditiva: cfg.ObservadorAditivo, provaAditivaSHA256: sha}
 	e.p.Evidencia = e.prova.Evidencia
-	r := implantacao.Implantar(ctx, e.p, rt, e.motor)
+	r := troca.Implantar(ctx, e.p, rt, e.motor)
 	_ = c.Close()
-	if err := <-fim; err != nil || r.Estado != implantacao.Confirmado || e.partidas != 1 || e.observacoes != 2 {
+	if err := <-fim; err != nil || r.Estado != troca.Confirmado || e.partidas != 1 || e.observacoes != 2 {
 		t.Fatalf("partida real não passou pelo canal: %v, %v", r, err)
 	}
 	e.exigirJournal(t, 1, true)
@@ -283,7 +283,7 @@ func TestDDLPrimeiroPaiPartidaDoAtor(t *testing.T) {
 				err = a.solicitar(ctx, custodia.Vinculo{IntencaoSHA256: digest, ReciboSHA256: g.backup.ReciboSHA256})
 				if err == nil {
 					// O adaptador legítimo não envia uma Partida de valor zero.
-					if err := a.ExecutarCompose(ctx, pin, implantacao.Partida{}); err == nil {
+					if err := a.ExecutarCompose(ctx, pin, troca.Partida{}); err == nil {
 						t.Fatal("valor zero aceito")
 					}
 					switch caso.nome {

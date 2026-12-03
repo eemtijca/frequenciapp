@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 const (
@@ -32,7 +32,7 @@ func TestTrocaComDDLDoCompose(t *testing.T) {
 type trocaDDLQA struct {
 	engine     *engineQA
 	rede, base string
-	plano      implantacao.Plano
+	plano      troca.Plano
 	identidade identidadeSocketQA
 	testemunha string
 }
@@ -73,7 +73,7 @@ func (q *trocaDDLQA) prepararApps(t *testing.T, ctx context.Context, registro re
 	base := renderizar(imgs.Base, revisaoBaseQA)
 	alvo := renderizar(imgs.Alvo, revisaoAlvoQA)
 	delete(servicos, "app")
-	plano, err := implantacao.Preparar(implantacao.Configuracao{Projeto: projetoQA, Base: revisaoBaseQA, Alvo: revisaoAlvoQA, BaseJSON: base, AlvoJSON: alvo})
+	plano, err := troca.Preparar(troca.Configuracao{Projeto: projetoQA, Base: revisaoBaseQA, Alvo: revisaoAlvoQA, BaseJSON: base, AlvoJSON: alvo})
 	if err != nil {
 		t.Fatal("plano selado da troca com DDL recusado:", err)
 	}

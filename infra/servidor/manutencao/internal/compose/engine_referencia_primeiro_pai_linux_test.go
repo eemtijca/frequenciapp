@@ -14,12 +14,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 const limitePedidoPrimeiroPaiQA = 64 << 10
@@ -187,20 +187,20 @@ type emissorPrimeiroPaiQA func(*testing.T, context.Context, pedidoReferenciaPrim
 // pelo quadro privado. Destino, catálogo, digest da cifra e massa da referência
 // são fornecidos pelo provisionador local, não pelo lado da adoção.
 func prepararEmissaoPrimeiroPaiQA(p pedidoReferenciaPrimeiroPaiQA, g genealogiaPrimeiroPaiQA,
-	troca implantacao.Pedido, entrada EntradaEmissaoTransicao) (implantacao.Pedido, EntradaEmissaoTransicao, error) {
+	pedidoTroca troca.Pedido, entrada EntradaEmissaoTransicao) (troca.Pedido, EntradaEmissaoTransicao, error) {
 	m := p.Plano
 	if !p.confere() || g.base.Revisao != m.Vinculo.Base || g.alvo.Revisao != m.Vinculo.Alvo ||
-		troca.AlvoOperacional != m.Vinculo.AlvoOperacional || len(entrada.PedidoDDL.Arquivos) != 0 ||
+		pedidoTroca.AlvoOperacional != m.Vinculo.AlvoOperacional || len(entrada.PedidoDDL.Arquivos) != 0 ||
 		entrada.PlanoAdotado.Vinculo != (migracao.Plano{}).Vinculo || entrada.PedidoDDL.Autorizacao != nil || entrada.PedidoDDL.IntencaoSHA256 != "" {
 		registrarCadeiaQA("referencia.vinculo_entrada", false)
-		return implantacao.Pedido{}, EntradaEmissaoTransicao{}, errReferenciaPrimeiroPaiQA
+		return troca.Pedido{}, EntradaEmissaoTransicao{}, errReferenciaPrimeiroPaiQA
 	}
 	arquivos, err := migracao.ConferirLoteAditivo(migracao.PrimeiroPaiAditivo{Base: g.base, Alvo: g.alvo, Historico: g.historico}, m.Aprovacao)
 	if err != nil || !slices.Equal(arquivos, g.arquivos) {
 		registrarCadeiaQA("referencia.lote_aditivo", false)
-		return implantacao.Pedido{}, EntradaEmissaoTransicao{}, errReferenciaPrimeiroPaiQA
+		return troca.Pedido{}, EntradaEmissaoTransicao{}, errReferenciaPrimeiroPaiQA
 	}
-	troca.MigracoesBase, troca.MigracoesAlvo = g.base, g.alvo
+	pedidoTroca.MigracoesBase, pedidoTroca.MigracoesAlvo = g.base, g.alvo
 	entrada.Adocao, entrada.PlanoAdotado = p.Adocao, m
 	entrada.Epoca, entrada.Sequencia = p.Epoca, p.Sequencia
 	ddl := &entrada.PedidoDDL
@@ -209,14 +209,14 @@ func prepararEmissaoPrimeiroPaiQA(p pedidoReferenciaPrimeiroPaiQA, g genealogiaP
 	ddl.Aprovacao.Anteriores, ddl.Aprovacao.Novas = slices.Clone(m.Aprovacao.Anteriores), slices.Clone(m.Aprovacao.Novas)
 	if ddl.Aprovacao.BackupSHA256 == m.Aprovacao.BackupSHA256 {
 		registrarCadeiaQA("referencia.ddl_backup_independente", false)
-		return implantacao.Pedido{}, EntradaEmissaoTransicao{}, errReferenciaPrimeiroPaiQA
+		return troca.Pedido{}, EntradaEmissaoTransicao{}, errReferenciaPrimeiroPaiQA
 	}
 	if migrador.ValidarAditiva(*ddl) != nil {
 		registrarCadeiaQA("referencia.ddl_pedido", false)
-		return implantacao.Pedido{}, EntradaEmissaoTransicao{}, errReferenciaPrimeiroPaiQA
+		return troca.Pedido{}, EntradaEmissaoTransicao{}, errReferenciaPrimeiroPaiQA
 	}
 	registrarCadeiaQA("referencia.ddl_pedido", true)
-	return troca, entrada, nil
+	return pedidoTroca, entrada, nil
 }
 
 func TestEmitirDDLPrimeiroPaiNaReferencia(t *testing.T) {

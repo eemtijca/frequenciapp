@@ -18,12 +18,12 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 const estadoRodadaPrimeiroPaiQA = "/rodada-qa"
@@ -34,10 +34,10 @@ const DiretorioCopiasRodadaPrimeiroPaiQA = "/tmp/copias-rodada"
 // Entradas públicas da fixture de teste. Não incluem as chaves da referência.
 type EntradaRodadaPrimeiroPaiQA struct {
 	Alvo, Ancora, RetratoOrigem  string
-	Modelos                      implantacao.Configuracao
-	Identidade                   implantacao.Identidade
-	AppBase                      implantacao.App
-	Evidencia                    implantacao.EvidenciaAtestada
+	Modelos                      troca.Configuracao
+	Identidade                   troca.Identidade
+	AppBase                      troca.App
+	Evidencia                    troca.EvidenciaAtestada
 	MigracoesBase, MigracoesAlvo lote.Inventario
 	Historico                    []lote.Registro
 	Plano                        migracao.Plano
@@ -141,7 +141,7 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 	descarte, err := prepararDescarteEnginePrimeiroPaiQA(engine, pilha.banco, receptor, pilha.esperado.Engine.Redes[redeQA])
 	exigirEtapaPrimeiroPaiQA(t, "pins físicos do armazenamento da adoção", err)
 	defer descarte.raiz.Close()
-	plano, err := implantacao.Preparar(pilha.cfg)
+	plano, err := troca.Preparar(pilha.cfg)
 	exigirEtapaPrimeiroPaiQA(t, "plano selado", err)
 	pin := pilha.banco.Banco.Socket
 	pin.Caminho = socketAdocaoPrimeiroPaiQA
@@ -193,12 +193,12 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 	if p.Identidade.Banco != pilha.retrato.ImpressaoBanco {
 		t.Fatal("pin de banco diverge da origem observada")
 	}
-	p.Evidencia = implantacao.EvidenciaAtestada{Vinculo: plano.Dados(), ImagemBaseID: adotada.Engine.ImagemAppID, ImagemAlvoID: adotada.Engine.ImagemCandidataID}
+	p.Evidencia = troca.EvidenciaAtestada{Vinculo: plano.Dados(), ImagemBaseID: adotada.Engine.ImagemAppID, ImagemAlvoID: adotada.Engine.ImagemCandidataID}
 	v := plano.Dados()
 	m := migracao.Plano{Vinculo: autoridade.Vinculo{AlvoOperacional: alvo, Base: v.Base, Alvo: v.Alvo, ImagemBaseID: p.Evidencia.ImagemBaseID, ImagemAlvo: pilha.imagens.Alvo.Identidade,
 		ModeloBaseSHA256: v.SHA256ModeloBase, ModeloAlvoSHA256: v.SHA256ModeloAlvo, PerfilSHA256: entrada.PerfilSHA256}, Aprovacao: g.aprovacaoPrimeiroPai(pilha.banco.Banco)}
 	politica := autoridade.Politica{ChavePublica: pubQual, Epoca: entrada.Epoca, ValidadeMaxima: entrada.Validade}
-	p.Qualificacao = implantacao.Qualificacao{Politica: politica, ImagemAlvo: m.Vinculo.ImagemAlvo, PerfilSHA256: m.Vinculo.PerfilSHA256}
+	p.Qualificacao = troca.Qualificacao{Politica: politica, ImagemAlvo: m.Vinculo.ImagemAlvo, PerfilSHA256: m.Vinculo.PerfilSHA256}
 	arqEntrada := adocaoQA + "/entrada-rodada"
 	i := EntradaRodadaPrimeiroPaiQA{Alvo: alvo, Ancora: shaQA(ancorab), RetratoOrigem: retratoAnterior, Modelos: pilha.cfg, Identidade: p.Identidade, AppBase: p.AppBase, Evidencia: p.Evidencia,
 		MigracoesBase: g.base, MigracoesAlvo: g.alvo, Historico: pilha.retrato.Historico, Plano: m, QualificacaoPolitica: politica, ConfiguracaoPublica: pubConfig, Origem: origem, Receptor: destinoAtor, PinReceptor: pinReceptor}
@@ -317,7 +317,7 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 			marcar("observacao-adocao-nao-preparado")
 			return Emissao{}, err
 		}
-		esperado, err := implantacao.CalcularExpectativaAditiva(p, i.Historico, mater.Plano, shaQA(prova.Prova))
+		esperado, err := troca.CalcularExpectativaAditiva(p, i.Historico, mater.Plano, shaQA(prova.Prova))
 		if err != nil {
 			marcar("expectativa-aditiva-nao-confirmada")
 			return Emissao{}, err

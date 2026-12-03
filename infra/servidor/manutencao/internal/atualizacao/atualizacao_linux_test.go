@@ -10,8 +10,8 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 const (
@@ -35,9 +35,9 @@ func pedidoSintetico(b, a string) Pedido {
 	base, alvo := strings.Repeat(b, 40), strings.Repeat(a, 40)
 	arvore := append([]lote.Entrada{{Caminho: "prisma/migrations", Modo: "040000"}}, entradas(mig, sql)...)
 	return Pedido{
-		Modelos: implantacao.Configuracao{Projeto: "qa", Base: base, Alvo: alvo,
+		Modelos: troca.Configuracao{Projeto: "qa", Base: base, Alvo: alvo,
 			BaseJSON: fmt.Sprintf(modelo, imagemRef(b), base), AlvoJSON: fmt.Sprintf(modelo, imagemRef(a), alvo)},
-		Troca: implantacao.Pedido{AlvoOperacional: hex64("9"),
+		Troca: troca.Pedido{AlvoOperacional: hex64("9"),
 			MigracoesBase: lote.Inventario{Revisao: base, Entradas: arvore},
 			MigracoesAlvo: lote.Inventario{Revisao: alvo, PrimeiroPai: base, Entradas: arvore}},
 		HistoricoBanco: []lote.Registro{{Nome: mig, SHA256: soma(sql), Completa: true}},
@@ -51,7 +51,7 @@ func agendaAberta() Adocao {
 func TestLoteNovoNaoCaiNaTrocaSoDoApp(t *testing.T) {
 	p := pedidoSintetico("a", "b")
 	p.Troca.MigracoesAlvo.Entradas = append(p.Troca.MigracoesAlvo.Entradas, entradas("20261102000000_nova", "ALTER TABLE ensaio ADD COLUMN nota integer;")...)
-	if r := Executar(t.Context(), p, agendaAberta(), compose.Configuracao{}); r.Estado != implantacao.Deferido || r.Motivo != "migracao_sem_troca_integrada" {
+	if r := Executar(t.Context(), p, agendaAberta(), compose.Configuracao{}); r.Estado != troca.Deferido || r.Motivo != "migracao_sem_troca_integrada" {
 		t.Fatalf("lote novo não foi explicitamente bloqueado: %+v", r)
 	}
 }

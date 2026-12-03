@@ -14,11 +14,11 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 const (
@@ -34,8 +34,8 @@ func somaProva(b []byte) string {
 // ImplantarComMigracao exige a prova administrativa de um ensaio combinado. A
 // prova exclusiva do app não serve. Não há emissão implícita, adaptação da
 // prova sem DDL ou autorização na instalação real.
-func ImplantarComMigracao(ctx context.Context, p implantacao.Pedido, c Configuracao, m *execucao.Motor, tr implantacao.Transicao) implantacao.Resultado {
-	return implantarTransicao(ctx, p, c, m, tr, false, conferirReciboTransicao, implantacao.ImplantarComMigracao)
+func ImplantarComMigracao(ctx context.Context, p troca.Pedido, c Configuracao, m *execucao.Motor, tr troca.Transicao) troca.Resultado {
+	return implantarTransicao(ctx, p, c, m, tr, false, conferirReciboTransicao, troca.ImplantarComMigracao)
 }
 
 // AdmissaoAditiva fixa a evidência esperada da referência, antes de recebê-la
@@ -48,43 +48,43 @@ type AdmissaoAditiva struct {
 
 // ImplantarComMigracaoAditiva autentica as duas assinaturas e o vínculo com a
 // referência antes de chamar o motor; não tenta a exceção histórica.
-func ImplantarComMigracaoAditiva(ctx context.Context, p implantacao.Pedido, c Configuracao, m *execucao.Motor, tr implantacao.Transicao, adm AdmissaoAditiva) implantacao.Resultado {
+func ImplantarComMigracaoAditiva(ctx context.Context, p troca.Pedido, c Configuracao, m *execucao.Motor, tr troca.Transicao, adm AdmissaoAditiva) troca.Resultado {
 	adm.Historico = slices.Clone(adm.Historico)
 	p.Qualificacao.Pacote.Manifesto = bytes.Clone(p.Qualificacao.Pacote.Manifesto)
 	p.Qualificacao.Pacote.Assinatura = bytes.Clone(p.Qualificacao.Pacote.Assinatura)
 	return implantarTransicao(ctx, p, c, m, tr, true,
-		func(p implantacao.Pedido, plano migracao.Plano, sha string) bool {
+		func(p troca.Pedido, plano migracao.Plano, sha string) bool {
 			return conferirReciboAditivo(p, plano, sha, adm)
 		},
-		func(ctx context.Context, p implantacao.Pedido, r implantacao.RuntimeTransicao, m *execucao.Motor, tr implantacao.Transicao, sha string) implantacao.Resultado {
-			return implantacao.ImplantarComMigracaoAditiva(ctx, p, r, m, tr, sha, adm.Historico)
+		func(ctx context.Context, p troca.Pedido, r troca.RuntimeTransicao, m *execucao.Motor, tr troca.Transicao, sha string) troca.Resultado {
+			return troca.ImplantarComMigracaoAditiva(ctx, p, r, m, tr, sha, adm.Historico)
 		})
 }
 
-func implantarTransicao(ctx context.Context, p implantacao.Pedido, c Configuracao, m *execucao.Motor, tr implantacao.Transicao,
-	pinObrigatorio bool, conferirRecibo func(implantacao.Pedido, migracao.Plano, string) bool,
-	implantar func(context.Context, implantacao.Pedido, implantacao.RuntimeTransicao, *execucao.Motor, implantacao.Transicao, string) implantacao.Resultado) implantacao.Resultado {
+func implantarTransicao(ctx context.Context, p troca.Pedido, c Configuracao, m *execucao.Motor, tr troca.Transicao,
+	pinObrigatorio bool, conferirRecibo func(troca.Pedido, migracao.Plano, string) bool,
+	implantar func(context.Context, troca.Pedido, troca.RuntimeTransicao, *execucao.Motor, troca.Transicao, string) troca.Resultado) troca.Resultado {
 	if ctx == nil || ctx.Err() != nil || m == nil || c.Executor == nil {
-		return implantacao.Resultado{Estado: implantacao.Deferido, Motivo: "runtime_indisponivel"}
+		return troca.Resultado{Estado: troca.Deferido, Motivo: "runtime_indisponivel"}
 	}
 	if len(c.Chave) == ed25519.PublicKeySize && bytes.Equal(c.Chave, p.Qualificacao.Politica.ChavePublica) {
-		return implantacao.Resultado{Estado: implantacao.Deferido, Motivo: "qualificacao_nao_confirmada"}
+		return troca.Resultado{Estado: troca.Deferido, Motivo: "qualificacao_nao_confirmada"}
 	}
 	prova, sha, ok := autenticarPapel(c, p, PapelProvaTransicao, ContextoAssinaturaTransicao)
 	if !ok {
-		return implantacao.Resultado{Estado: implantacao.Deferido, Motivo: "prova_da_transicao_nao_confirmada"}
+		return troca.Resultado{Estado: troca.Deferido, Motivo: "prova_da_transicao_nao_confirmada"}
 	}
 	p.Evidencia = prova.Evidencia
 	if tr.Plano.Vinculo.AlvoOperacional != p.AlvoOperacional {
-		return implantacao.Resultado{Estado: implantacao.Deferido, Motivo: "entrada_indisponivel"}
+		return troca.Resultado{Estado: troca.Deferido, Motivo: "entrada_indisponivel"}
 	}
 	if !conferirRecibo(p, tr.Plano, sha) {
-		return implantacao.Resultado{Estado: implantacao.Deferido, Motivo: "qualificacao_nao_confirmada"}
+		return troca.Resultado{Estado: troca.Deferido, Motivo: "qualificacao_nao_confirmada"}
 	}
 	r := &runtime{prova: prova, executor: c.Executor}
 	if pinObrigatorio {
 		if c.ObservadorAditivo == nil {
-			return implantacao.Resultado{Estado: implantacao.Deferido, Motivo: "observador_aditivo_indisponivel"}
+			return troca.Resultado{Estado: troca.Deferido, Motivo: "observador_aditivo_indisponivel"}
 		}
 		r.observarAditiva, r.provaAditivaSHA256 = c.ObservadorAditivo, sha
 	} else {
@@ -93,17 +93,17 @@ func implantarTransicao(ctx context.Context, p implantacao.Pedido, c Configuraca
 	// A conferência do caminho por si só não autoriza a próxima conexão.
 	// Ambos os usos de Destino recebem o pin da prova já autenticada.
 	if pinObrigatorio && tr.Ensaio.Destino.SocketEsperado != prova.Base.Banco.Socket {
-		return implantacao.Resultado{Estado: implantacao.Deferido, Motivo: "destino_da_migracao_divergente"}
+		return troca.Resultado{Estado: troca.Deferido, Motivo: "destino_da_migracao_divergente"}
 	}
 	tr.Ensaio.Destino.SocketEsperado = prova.Base.Banco.Socket
 	return implantar(ctx, p, r, m, tr, sha)
 }
 
-func conferirReciboAditivo(p implantacao.Pedido, plano migracao.Plano, sha string, adm AdmissaoAditiva) bool {
+func conferirReciboAditivo(p troca.Pedido, plano migracao.Plano, sha string, adm AdmissaoAditiva) bool {
 	if adm.Sequencia == 0 || !hashValido.MatchString(adm.ReciboSHA256) || somaProva(p.Qualificacao.Pacote.Manifesto) != adm.ReciboSHA256 {
 		return false
 	}
-	e, err := implantacao.CalcularExpectativaAditiva(p, adm.Historico, plano, sha)
+	e, err := troca.CalcularExpectativaAditiva(p, adm.Historico, plano, sha)
 	if err != nil {
 		return false
 	}
@@ -116,7 +116,7 @@ func conferirReciboAditivo(p implantacao.Pedido, plano migracao.Plano, sha strin
 	return err == nil && manifesto.Sequencia == adm.Sequencia && digest == adm.ReciboSHA256
 }
 
-var _ implantacao.RuntimeTransicao = (*runtime)(nil)
+var _ troca.RuntimeTransicao = (*runtime)(nil)
 
 func (r *runtime) ConferirDestinoMigracao(ctx context.Context, d migrador.Destino, i migrador.Identidade) error {
 	return conferirDestinoMigracao(ctx, r.prova.Base.Banco, d, i)

@@ -23,11 +23,11 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 func TestDespachoCicloQA(t *testing.T) {
@@ -91,7 +91,7 @@ func TestDespachoCicloQA(t *testing.T) {
 	}, ciclo: &cicloProtegido{pedido: p, autoridade: ciclo.AutoridadeElegivel{
 		Conferir: func(_ context.Context, v ciclo.VinculoElegivel) error {
 			conferirTravas()
-			plano, err := implantacao.Preparar(p.Atualizacao.Modelos)
+			plano, err := troca.Preparar(p.Atualizacao.Modelos)
 			precisa(t, err)
 			if !bytes.Equal(serializar(t, v.Geracao), primeira.Manifesto) || v.Modo != modo || v.Recuperacao != p.Recuperacao ||
 				v.Troca != plano.Dados() || v.BancoSHA256 != hashBytes([]byte(a.Banco.Cluster)) {
@@ -159,7 +159,7 @@ func TestDespachoCicloQA(t *testing.T) {
 	chamar(3, "autoridade_nao_comprovada", agenda...)
 	prova.ciclo.pedido = p
 	chamar(3, "autoridade_nao_comprovada", "atualizar", "manual")
-	prova.ciclo.pedido.Atualizacao.Transicao = &implantacao.Transicao{}
+	prova.ciclo.pedido.Atualizacao.Transicao = &troca.Transicao{}
 	r := chamar(3, "atualizacao_deferida", agenda...)
 	if r.Atualizacao == nil || r.Atualizacao.Motivo != "ddl_fora_do_ciclo" {
 		t.Fatal("O pedido com DDL não foi barrado pelo ciclo.")
@@ -265,7 +265,7 @@ func (e *transporteCicloQA) ConferirSocket(context.Context, observacao.SocketEsp
 	return rotina.ErrAutoridade
 }
 
-func (*transporteCicloQA) ExecutarCompose(context.Context, observacao.SocketEsperado, implantacao.Partida) error {
+func (*transporteCicloQA) ExecutarCompose(context.Context, observacao.SocketEsperado, troca.Partida) error {
 	panic("o ensaio não pode iniciar um app")
 }
 
@@ -276,8 +276,8 @@ func pedidoCicloQA(t *testing.T, q *fixtureQA, a rotina.Adocao, receptor copia.B
 	base, alvo := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	ref := "registry.example.invalid/qa/app@sha256:" + strings.Repeat("f", 64)
 	modelo := `{"name":"qa","services":{"app":{"image":"%s","command":["./docker/app/entrypoint.sh"],"environment":{"MIGRAR_NA_PARTIDA":"false","MIGRACAO_AUTOMATICA":"false","COMMIT_SHA":"%s","AUTH_SECRET":"segredo-sintetico"},"healthcheck":{"test":["CMD","sonda"]},"cap_drop":["ALL"],"security_opt":["no-new-privileges:true"],"networks":{"interna":null}},"db":{}},"networks":{"interna":{"name":"qa_interna"}}}`
-	c := implantacao.Configuracao{Projeto: "qa", Base: base, Alvo: alvo, BaseJSON: fmt.Sprintf(modelo, "qa/app:base", base), AlvoJSON: fmt.Sprintf(modelo, ref, alvo)}
-	plano, err := implantacao.Preparar(c)
+	c := troca.Configuracao{Projeto: "qa", Base: base, Alvo: alvo, BaseJSON: fmt.Sprintf(modelo, "qa/app:base", base), AlvoJSON: fmt.Sprintf(modelo, ref, alvo)}
+	plano, err := troca.Preparar(c)
 	precisa(t, err)
 	caminho := filepath.Join(q.raiz, "engine.sock")
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: caminho, Net: "unix"})
@@ -286,7 +286,7 @@ func pedidoCicloQA(t *testing.T, q *fixtureQA, a rotina.Adocao, receptor copia.B
 	var st syscall.Stat_t
 	precisa(t, syscall.Lstat(caminho, &st))
 	pin := observacao.SocketEsperado{Caminho: caminho, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}
-	evid := implantacao.EvidenciaAtestada{Vinculo: plano.Dados(), ImagemBaseID: "sha256:" + hashBytes([]byte("base")), ImagemAlvoID: "sha256:" + hashBytes([]byte("alvo"))}
+	evid := troca.EvidenciaAtestada{Vinculo: plano.Dados(), ImagemBaseID: "sha256:" + hashBytes([]byte("base")), ImagemAlvoID: "sha256:" + hashBytes([]byte("alvo"))}
 	const inicio = "2026-11-29T07:00:00Z"
 	appID, dbID := hashBytes([]byte("app")), hashBytes([]byte("db"))
 	banco := hashBytes([]byte(a.Banco.Cluster))
@@ -294,9 +294,9 @@ func pedidoCicloQA(t *testing.T, q *fixtureQA, a rotina.Adocao, receptor copia.B
 	inventario := []lote.Entrada{{Caminho: "prisma/migrations", Modo: "040000"}, {Caminho: "prisma/migrations/" + migracaoDespacho, Modo: "040000"},
 		{Caminho: "prisma/migrations/" + migracaoDespacho + "/migration.sql", Modo: "100644", Conteudo: sqlDespacho}}
 	historico := []lote.Registro{{Nome: migracaoDespacho, SHA256: hashBytes([]byte(sqlDespacho)), Completa: true}}
-	p := implantacao.Pedido{AlvoOperacional: a.Alvo, Plano: plano,
-		Identidade:    implantacao.Identidade{Daemon: "engine-qa", Projeto: "qa", Banco: banco, Redes: redes, Preservados: map[string]implantacao.Instancia{"db": {ID: dbID, Inicio: inicio}}},
-		AppBase:       implantacao.App{Instancia: implantacao.Instancia{ID: appID, Inicio: inicio}, ImagemID: evid.ImagemBaseID, Revisao: base, RevisaoSaude: base, SHA256Modelo: plano.Dados().SHA256ModeloBase, Saudavel: true},
+	p := troca.Pedido{AlvoOperacional: a.Alvo, Plano: plano,
+		Identidade:    troca.Identidade{Daemon: "engine-qa", Projeto: "qa", Banco: banco, Redes: redes, Preservados: map[string]troca.Instancia{"db": {ID: dbID, Inicio: inicio}}},
+		AppBase:       troca.App{Instancia: troca.Instancia{ID: appID, Inicio: inicio}, ImagemID: evid.ImagemBaseID, Revisao: base, RevisaoSaude: base, SHA256Modelo: plano.Dados().SHA256ModeloBase, Saudavel: true},
 		MigracoesBase: lote.Inventario{Revisao: base, Entradas: inventario}, MigracoesAlvo: lote.Inventario{Revisao: alvo, PrimeiroPai: base, Entradas: inventario}}
 	pub, chave, err := ed25519.GenerateKey(nil)
 	precisa(t, err)
@@ -311,7 +311,7 @@ func pedidoCicloQA(t *testing.T, q *fixtureQA, a rotina.Adocao, receptor copia.B
 	dadosApp := serializar(t, qApp)
 	assinaturaApp, err := chave.Sign(nil, dadosApp, &ed25519.Options{Context: qualificacao.ContextoAssinatura})
 	precisa(t, err)
-	p.Qualificacao = implantacao.Qualificacao{Politica: qualificacao.Politica{ChavePublica: pub, Epoca: 1, ValidadeMaxima: 3 * time.Minute},
+	p.Qualificacao = troca.Qualificacao{Politica: qualificacao.Politica{ChavePublica: pub, Epoca: 1, ValidadeMaxima: 3 * time.Minute},
 		Pacote: qualificacao.Pacote{Manifesto: dadosApp, Assinatura: assinaturaApp}, ImagemAlvo: imagem}
 	pub, chave, err = ed25519.GenerateKey(nil)
 	precisa(t, err)

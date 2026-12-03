@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 const ferramentasQA = "/mnt/fa-go-qa"
@@ -301,7 +301,7 @@ func (e *engineQA) renderizar(t *testing.T, ctx context.Context, modelo []byte) 
 	t.Helper()
 	v := strings.TrimPrefix(e.txt(t, ctx, "compose", "version", "--short"), "v")
 	b := e.compose(t, ctx, modelo, "config", "--format", "json")
-	s, err := implantacao.DecodificarConfigCompose(v, b)
+	s, err := troca.DecodificarConfigCompose(v, b)
 	if err != nil {
 		t.Fatal("renderer da fixture não qualificado")
 	}

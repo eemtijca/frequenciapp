@@ -18,8 +18,8 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 func (e *ensaio) qualificar(t *testing.T, epoca, seq uint64, mudar func(*autoridade.Manifesto)) {
@@ -48,7 +48,7 @@ func (e *ensaio) qualificar(t *testing.T, epoca, seq uint64, mudar func(*autorid
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.p.Qualificacao = implantacao.Qualificacao{
+	e.p.Qualificacao = troca.Qualificacao{
 		Politica: autoridade.Politica{ChavePublica: chave.Public().(ed25519.PublicKey), Epoca: epoca, ValidadeMaxima: 5 * time.Minute},
 		Pacote:   autoridade.Pacote{Manifesto: b, Assinatura: s}, ImagemAlvo: imagem, PerfilSHA256: id("f"), PlanoSHA256: id("e"), BackupSHA256: id("d"),
 	}
@@ -79,7 +79,7 @@ func TestQualificacaoDivergenteNaoCriaIntencao(t *testing.T) {
 			e := prepararEnsaio(t)
 			e.qualificar(t, 2, 7, mudar)
 			r := implantar(t.Context(), e.p, e.c, e.motor, e.observar(t, nil))
-			if r != (implantacao.Resultado{Estado: implantacao.Deferido, Motivo: "qualificacao_nao_confirmada"}) || e.partidas != 0 {
+			if r != (troca.Resultado{Estado: troca.Deferido, Motivo: "qualificacao_nao_confirmada"}) || e.partidas != 0 {
 				t.Fatalf("recibo divergente alcançou a partida: %+v", r)
 			}
 			e.exigirJournal(t, 0, false)
@@ -166,7 +166,7 @@ func TestConsumoPersisteAposComposeERetomadaSemEfeito(t *testing.T) {
 			r := implantar(t.Context(), e.p, e.c, e.motor, e.observar(t, nil))
 			e.reabrir(t)
 			if incerta {
-				if r.Estado != implantacao.Inconclusivo || e.partidas != 1 {
+				if r.Estado != troca.Inconclusivo || e.partidas != 1 {
 					t.Fatalf("a falha perdeu a tentativa: %+v", r)
 				}
 				if r = implantar(t.Context(), e.p, e.c, e.motor, e.observar(t, nil)); r.Motivo != "intencao_pendente" || e.partidas != 1 || e.observacoes != 1 {
@@ -182,7 +182,7 @@ func TestConsumoPersisteAposComposeERetomadaSemEfeito(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-			} else if r.Estado != implantacao.Confirmado || e.partidas != 1 {
+			} else if r.Estado != troca.Confirmado || e.partidas != 1 {
 				t.Fatalf("controle não confirmou: %+v", r)
 			}
 			e.exigirJournal(t, 1, true)
@@ -200,7 +200,7 @@ func TestConsumoPersisteAposComposeERetomadaSemEfeito(t *testing.T) {
 					e.qualificar(t, tentativa.epoca, tentativa.sequencia, nil)
 				}
 				r = implantar(t.Context(), e.p, e.c, e.motor, e.observar(t, nil))
-				if r.Estado != implantacao.Deferido || e.partidas != 0 || r.Motivo != tentativa.motivo {
+				if r.Estado != troca.Deferido || e.partidas != 0 || r.Motivo != tentativa.motivo {
 					t.Fatalf("piso não sobreviveu à reabertura: %+v, partidas %d", r, e.partidas)
 				}
 			}
@@ -221,14 +221,14 @@ func TestRotacaoPreservaCadeiaENaoReiniciaEpocaAnterior(t *testing.T) {
 		e.reabrir(t)
 		e.partidas = 0
 		e.qualificar(t, recibo.epoca, recibo.sequencia, nil)
-		if r := implantar(t.Context(), e.p, e.c, e.motor, e.observar(t, nil)); r.Estado != implantacao.Confirmado {
+		if r := implantar(t.Context(), e.p, e.c, e.motor, e.observar(t, nil)); r.Estado != troca.Confirmado {
 			t.Fatalf("sequência crescente recusada: %+v", r)
 		}
 	}
 	e.reabrir(t)
 	e.partidas = 0
 	e.qualificar(t, 2, 11, nil)
-	if r := implantar(t.Context(), e.p, e.c, e.motor, e.observar(t, nil)); r.Estado != implantacao.Deferido || partidas != 3 {
+	if r := implantar(t.Context(), e.p, e.c, e.motor, e.observar(t, nil)); r.Estado != troca.Deferido || partidas != 3 {
 		t.Fatalf("época anterior voltou a autorizar Compose: %+v", r)
 	}
 	// Oculta o primeiro elo. O restante não pode ser tratado como um journal novo.

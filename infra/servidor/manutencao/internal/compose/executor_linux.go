@@ -17,8 +17,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 const sandboxCompose = "/usr/bin/bwrap"
@@ -130,7 +130,7 @@ func (e *ExecutorLinux) ConferirSocket(ctx context.Context, pin observacao.Socke
 // ExecutarCompose usa somente a Partida emitida pela implantação. O caminho
 // literal de Docker é montado do descritor conferido, sem reabrir o nome no host.
 // Nem saída nem argumentos do sandbox são incluídos em mensagens de erro.
-func (e *ExecutorLinux) ExecutarCompose(ctx context.Context, pin observacao.SocketEsperado, partida implantacao.Partida) error {
+func (e *ExecutorLinux) ExecutarCompose(ctx context.Context, pin observacao.SocketEsperado, partida troca.Partida) error {
 	if ctx == nil || ctx.Err() != nil {
 		return errExecutor
 	}

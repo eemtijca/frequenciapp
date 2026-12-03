@@ -16,19 +16,19 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 func TestTransicaoRecusaLoteNaoQualificadoAntesDaTrava(t *testing.T) {
 	e := prepararEnsaio(t)
 	e.prova.Papel = PapelProvaTransicao
 	e.assinarComContexto(t, ContextoAssinaturaTransicao)
-	tr := implantacao.Transicao{}
+	tr := troca.Transicao{}
 	tr.Plano.Vinculo.AlvoOperacional = e.p.AlvoOperacional
 	motor := motorSentinelaTransicao(t, e, false)
-	exigirResultadoQA(t, ImplantarComMigracao(t.Context(), e.p, e.c, motor, tr), implantacao.Deferido, "qualificacao_nao_confirmada")
+	exigirResultadoQA(t, ImplantarComMigracao(t.Context(), e.p, e.c, motor, tr), troca.Deferido, "qualificacao_nao_confirmada")
 	e.exigirJournal(t, 0, false)
 }
 
@@ -80,7 +80,7 @@ func TestAdmissaoDoParAssinadoDaTransicao(t *testing.T) {
 				return fmt.Sprintf(`{"name":"qa","services":{"app":{"image":%q,"command":["./docker/app/entrypoint.sh"],"environment":{"COMMIT_SHA":%q,"MIGRAR_NA_PARTIDA":"false","MIGRACAO_AUTOMATICA":"false"},"healthcheck":{"test":["CMD","sonda"]},"cap_drop":["ALL"],"security_opt":["no-new-privileges:true"],"networks":{"interna":null}},"db":{},"caddy":{}},"networks":{"interna":{"name":"qa_interna"}}}`, ref, rev)
 			}
 			ref := e.prova.Base.Engine.ReferenciaCandidata
-			plano, err := implantacao.Preparar(implantacao.Configuracao{Projeto: "qa", Base: base, Alvo: alvo, BaseJSON: modelo("qa/app:base", base), AlvoJSON: modelo(ref, alvo)})
+			plano, err := troca.Preparar(troca.Configuracao{Projeto: "qa", Base: base, Alvo: alvo, BaseJSON: modelo("qa/app:base", base), AlvoJSON: modelo(ref, alvo)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -91,8 +91,8 @@ func TestAdmissaoDoParAssinadoDaTransicao(t *testing.T) {
 			e.assinarComContexto(t, ContextoAssinaturaTransicao)
 			chave := chaveEmissao("qualificador independente da transição sintética")
 			imagem := autoridade.Imagem{Referencia: ref, Manifesto: "sha256:" + id("8"), Config: e.prova.Evidencia.ImagemAlvoID, ID: e.prova.Evidencia.ImagemAlvoID}
-			e.p.Qualificacao = implantacao.Qualificacao{Politica: autoridade.Politica{ChavePublica: chave.Public().(ed25519.PublicKey), Epoca: 1, ValidadeMaxima: time.Minute}, ImagemAlvo: imagem, PerfilSHA256: id("1")}
-			tr := implantacao.Transicao{}
+			e.p.Qualificacao = troca.Qualificacao{Politica: autoridade.Politica{ChavePublica: chave.Public().(ed25519.PublicKey), Epoca: 1, ValidadeMaxima: time.Minute}, ImagemAlvo: imagem, PerfilSHA256: id("1")}
+			tr := troca.Transicao{}
 			tr.Ensaio.Custodia.Solicitar = func(context.Context, custodia.Vinculo) error {
 				t.Fatal("A admissão não deve solicitar custódia antes do motor.")
 				return execucao.ErrConfiguracao
@@ -102,7 +102,7 @@ func TestAdmissaoDoParAssinadoDaTransicao(t *testing.T) {
 			tr.Plano.Aprovacao = migrador.Aprovacao{Base: base, Alvo: alvo, Identidade: migrador.Identidade{Cluster: "100", Banco: "qa", BancoOID: "200", Schema: "public", SchemaOID: "300", Usuario: "ensaio"},
 				ImpressaoBase: id("2"), ImpressaoAlvo: id("3"), BackupSHA256: id("4"), Anteriores: antigas, Novas: novas}
 			tr.Plano.TestemunhoSHA256, tr.Plano.AmbienteSHA256 = id("5"), id("6")
-			v, err := implantacao.VinculoTransicao(e.p, tr.Plano, somaProva(e.c.Prova))
+			v, err := troca.VinculoTransicao(e.p, tr.Plano, somaProva(e.c.Prova))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -163,7 +163,7 @@ func TestAdmissaoDoParAssinadoDaTransicao(t *testing.T) {
 				ultimo.Conteudo = strings.TrimSpace(ultimo.Conteudo) + "\n-- alterado\n"
 			}
 			motor := motorSentinelaTransicao(t, e, caso == "par válido")
-			exigirResultadoQA(t, ImplantarComMigracao(t.Context(), e.p, e.c, motor, tr), implantacao.Deferido, motivo)
+			exigirResultadoQA(t, ImplantarComMigracao(t.Context(), e.p, e.c, motor, tr), troca.Deferido, motivo)
 			e.exigirJournal(t, 0, false)
 		})
 	}

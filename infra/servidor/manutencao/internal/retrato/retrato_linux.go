@@ -36,7 +36,7 @@ var (
 )
 
 // Observar usa somente o Engine físico, uma sessão PostgreSQL de leitura e o
-// GET de saúde por IP. Não implementa implantacao.Runtime nem pode iniciar a troca.
+// GET de saúde por IP. Não implementa troca.Runtime nem pode iniciar a troca.
 func Observar(ctx context.Context, e Esperado) (Retrato, error) {
 	return observar(ctx, e, e.Banco.ler, sondarSaude)
 }
