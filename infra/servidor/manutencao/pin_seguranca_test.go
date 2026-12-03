@@ -2,7 +2,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,6 +65,25 @@ func TestStatusRecusaOperacaoDePinComoArquivo(t *testing.T) {
 	}
 	if err := os.WriteFile(filepath.Join(pins, operacaoTeste), []byte("não é diretório"), 0600); err != nil {
 		t.Fatal(err)
+	}
+	conferirStatusPin(t, d, 3, `"motivo":"pin_nao_verificado"`)
+}
+
+func TestStatusRecusaPinsIlegivel(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("o caso exige usuário não privilegiado; o CI roda como runner")
+	}
+	d := instalacaoStatus(t, "backup-banco")
+	pins := filepath.Join(d, "dados", "pins")
+	if err := os.MkdirAll(pins, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(pins, 0000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(pins, 0700) })
+	if _, err := os.ReadDir(pins); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("a restrição de permissão não produziu EACCES real: %v", err)
 	}
 	conferirStatusPin(t, d, 3, `"motivo":"pin_nao_verificado"`)
 }
