@@ -1,4 +1,4 @@
-// Coordena uma decisão one-shot de troca do app, sem autorizar migração.
+// Coordena a decisão one-shot de atualização com ou sem migração qualificada.
 package atualizacao
 
 import (
@@ -21,6 +21,9 @@ type Pedido struct {
 	Modelos        implantacao.Configuracao
 	Troca          implantacao.Pedido
 	HistoricoBanco []lote.Registro
+	// Transicao é opcional e vem da configuração protegida do supervisor,
+	// não do recibo ou de argumentos do operador.
+	Transicao *implantacao.Transicao
 }
 
 // Adocao é do supervisor confiável. HistoricoAgenda é a projeção já conferida
@@ -34,16 +37,29 @@ type Adocao struct {
 }
 
 type implantarApp func(context.Context, implantacao.Pedido, runtimecompose.Configuracao, *execucao.Motor) implantacao.Resultado
+type implantarTransicao func(context.Context, implantacao.Pedido, runtimecompose.Configuracao, *execucao.Motor, implantacao.Transicao) implantacao.Resultado
 
-// Executar avalia um único candidato e só encaminha a troca exclusiva do app
-// ao runtime Compose autenticado. Nenhum chamador de produção é ligado aqui.
-// Mudanças com DDL não têm fallback: migração isolada mais troca não constitui
-// uma operação atômica de atualização. Os insumos permanecem imutáveis na chamada.
+// Executar avalia um único candidato e seleciona uma única entrada autenticada
+// do runtime Compose. DDL só segue pela entrada composta. Nenhum chamador de
+// produção é ligado aqui. Os insumos permanecem imutáveis na chamada.
 func Executar(ctx context.Context, p Pedido, a Adocao, c runtimecompose.Configuracao) implantacao.Resultado {
 	return executar(ctx, p, a, c, time.Now, runtimecompose.Implantar)
 }
 
+// ExecutarAditiva admite exclusivamente o DDL de primeiro pai. A prova e o
+// digest esperado já foram recebidos de canais protegidos pelo supervisor.
+func ExecutarAditiva(ctx context.Context, p Pedido, a Adocao, c runtimecompose.Configuracao, sequencia uint64, reciboSHA256 string) implantacao.Resultado {
+	adm := runtimecompose.AdmissaoAditiva{Historico: p.HistoricoBanco, Sequencia: sequencia, ReciboSHA256: reciboSHA256}
+	return executarVia(ctx, p, a, c, time.Now, nil, func(ctx context.Context, p implantacao.Pedido, c runtimecompose.Configuracao, m *execucao.Motor, tr implantacao.Transicao) implantacao.Resultado {
+		return runtimecompose.ImplantarComMigracaoAditiva(ctx, p, c, m, tr, adm)
+	})
+}
+
 func executar(ctx context.Context, p Pedido, a Adocao, c runtimecompose.Configuracao, agora func() time.Time, implantar implantarApp) implantacao.Resultado {
+	return executarVia(ctx, p, a, c, agora, implantar, runtimecompose.ImplantarComMigracao)
+}
+
+func executarVia(ctx context.Context, p Pedido, a Adocao, c runtimecompose.Configuracao, agora func() time.Time, implantar implantarApp, transicao implantarTransicao) implantacao.Resultado {
 	if ctx == nil || ctx.Err() != nil {
 		return deferir("entrada_indisponivel")
 	}
@@ -62,11 +78,24 @@ func executar(ctx context.Context, p Pedido, a Adocao, c runtimecompose.Configur
 	}
 	switch d := lote.Classificar(troca.MigracoesBase, troca.MigracoesAlvo, p.HistoricoBanco); d.Classe {
 	case lote.RequerEnsaio:
-		return deferir("migracao_sem_troca_integrada")
+		if p.Transicao == nil {
+			return deferir("migracao_sem_troca_integrada")
+		}
+	case lote.ForaDaPolitica:
+		if p.Transicao != nil && d.Motivo == "primeiro_pai_divergente" {
+			return deferir(d.Motivo)
+		}
+		return deferir(string(d.Classe))
 	case lote.SemMigracoesNovas:
+		if implantar == nil {
+			return deferir("transicao_sem_migracoes")
+		}
 		// O emissor de referência só prova a passagem do primeiro pai.
 		if troca.MigracoesAlvo.PrimeiroPai != v.Base {
 			return deferir("primeiro_pai_divergente")
+		}
+		if p.Transicao != nil {
+			return deferir("transicao_sem_migracoes")
 		}
 	default:
 		return deferir(string(d.Classe))
@@ -76,36 +105,25 @@ func executar(ctx context.Context, p Pedido, a Adocao, c runtimecompose.Configur
 	}
 	troca.Plano = plano
 	cfg := a.Motor
-	var bloqueio agenda.Decisao
-	conferir := func(ctx context.Context) (string, error) {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		if d := decidir(); d != agenda.Executar {
-			bloqueio = d
-			return "", execucao.ErrLegado
-		}
-		alvo, err := a.Motor.ConferirLegado(ctx)
-		if err != nil || alvo != troca.AlvoOperacional {
-			return "", execucao.ErrLegado
-		}
-		if d := decidir(); d != agenda.Executar {
-			bloqueio = d
-			return "", execucao.ErrLegado
-		}
-		return alvo, ctx.Err()
+	guardas := &partidaConferida{
+		Executor: c.Executor, decidir: decidir, conferirLegado: cfg.ConferirLegado, alvo: troca.AlvoOperacional,
 	}
-	cfg.ConferirLegado = conferir
+	cfg.ConferirLegado = guardas.conferir
 	motor, err := execucao.Abrir(cfg)
 	if err != nil {
 		return deferir("motor_indisponivel")
 	}
-	c.Executor = partidaConferida{c.Executor, conferir}
-	r := implantar(ctx, troca, c, motor)
-	if bloqueio != "" {
+	c.Executor = guardas
+	var r implantacao.Resultado
+	if p.Transicao != nil {
+		r = transicao(ctx, troca, c, motor, *p.Transicao)
+	} else {
+		r = implantar(ctx, troca, c, motor)
+	}
+	if guardas.bloqueio != "" {
 		// Se já houve intenção, o resultado permanece incerto e bloqueia
 		// novas operações. O motivo da agenda não apaga o journal.
-		r.Motivo = string(bloqueio)
+		r.Motivo = string(guardas.bloqueio)
 	}
 	return r
 }
@@ -114,16 +132,56 @@ func deferir(motivo string) implantacao.Resultado {
 	return implantacao.Resultado{Estado: implantacao.Deferido, Motivo: motivo}
 }
 
-// A reconferência ocorre antes de entregar a partida ao executor selado,
-// depois da intenção durável. O observador final pode concluir fora da janela.
+// A janela limita os efeitos, inclusive o DDL quando houver. Após a partida
+// síncrona, o desfecho dispensa a janela, mas não a observação, a autoridade
+// nem a custódia exigida pela operação composta.
 type partidaConferida struct {
 	runtimecompose.Executor
-	conferir func(context.Context) (string, error)
+	decidir          func() agenda.Decisao
+	conferirLegado   func(context.Context) (string, error)
+	alvo             string
+	partidaConcluida bool
+	bloqueio         agenda.Decisao
 }
 
-func (p partidaConferida) ExecutarCompose(ctx context.Context, socket observador.SocketEsperado, partida implantacao.Partida) error {
+func (p *partidaConferida) conferir(ctx context.Context) (string, error) {
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if !p.conferirJanela() {
+		return "", execucao.ErrLegado
+	}
+	alvo, err := p.conferirLegado(ctx)
+	if err != nil || alvo != p.alvo {
+		return "", execucao.ErrLegado
+	}
+	if !p.conferirJanela() {
+		return "", execucao.ErrLegado
+	}
+	return alvo, ctx.Err()
+}
+
+func (p *partidaConferida) conferirJanela() bool {
+	if p.partidaConcluida {
+		return true
+	}
+	if d := p.decidir(); d != agenda.Executar {
+		p.bloqueio = d
+		return false
+	}
+	return true
+}
+
+func (p *partidaConferida) ExecutarCompose(ctx context.Context, socket observador.SocketEsperado, partida implantacao.Partida) error {
+	if p.partidaConcluida {
+		return execucao.ErrIncerta
+	}
 	if _, err := p.conferir(ctx); err != nil {
 		return err
 	}
-	return p.Executor.ExecutarCompose(ctx, socket, partida)
+	if err := p.Executor.ExecutarCompose(ctx, socket, partida); err != nil {
+		return err
+	}
+	p.partidaConcluida = ctx.Err() == nil
+	return nil
 }

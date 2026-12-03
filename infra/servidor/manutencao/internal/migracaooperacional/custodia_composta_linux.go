@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiadigital"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiapin"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional/recuperacao"
@@ -22,11 +22,11 @@ type CustodiaComposta struct {
 	// Solicitar entrega o vínculo ao custodiante por um canal do supervisor.
 	// Seu retorno não autoriza nada: só a releitura da projeção autoriza o SQL.
 	// Não é usado na conciliação e não recebe acesso gravável ao cofre.
-	Solicitar func(context.Context, custodiadigital.Vinculo) error
+	Solicitar func(context.Context, custodiapin.Vinculo) error
 }
 
-func (c CustodiaComposta) abrir() (*custodiadigital.Leitura, string) {
-	l, err := custodiadigital.AbrirLeitura(c.Raiz)
+func (c CustodiaComposta) abrir() (*custodiapin.Leitura, string) {
+	l, err := custodiapin.AbrirLeitura(c.Raiz)
 	if err != nil {
 		return nil, ""
 	}
@@ -47,14 +47,14 @@ func (c CustodiaComposta) SHA256() string {
 	return pin
 }
 
-func (c CustodiaComposta) vinculo(t execucao.Tentativa) custodiadigital.Vinculo {
-	return custodiadigital.Vinculo{Alvo: t.Alvo, IntencaoSHA256: t.IntencaoSHA256,
+func (c CustodiaComposta) vinculo(t execucao.Tentativa) custodiapin.Vinculo {
+	return custodiapin.Vinculo{Alvo: t.Alvo, IntencaoSHA256: t.IntencaoSHA256,
 		ReciboSHA256: t.Backup.ReciboSHA256, Manifesto: c.Manifesto}
 }
 
 type preparoComposto struct {
 	raiz    *os.Root
-	leitura *custodiadigital.Leitura
+	leitura *custodiapin.Leitura
 }
 
 func (c *preparoComposto) fechar() {
@@ -66,8 +66,12 @@ func (c *preparoComposto) fechar() {
 	}
 }
 
-func prepararComposto(e Ensaio, p Plano, a migrador.Pedido) (preparoComposto, error) {
-	if err := migrador.ValidarTransicao(a); err != nil {
+func prepararComposto(e Ensaio, p Plano, a migrador.Pedido, via viaMigracao) (preparoComposto, error) {
+	validar := migrador.ValidarTransicao
+	if via == viaAditiva {
+		validar = migrador.ValidarAditiva
+	}
+	if err := validar(a); err != nil {
 		return preparoComposto{}, err
 	}
 	if p.Vinculo.PlanoSHA256 != "" || p.Vinculo.BackupSHA256 != "" || p.TestemunhoSHA256 != e.Backup.TestemunhoSHA256 ||
@@ -77,6 +81,11 @@ func prepararComposto(e Ensaio, p Plano, a migrador.Pedido) (preparoComposto, er
 	if p.AmbienteSHA256 == "" || e.AmbienteCompostoSHA256() != p.AmbienteSHA256 ||
 		e.Destino.Banco != a.Aprovacao.Identidade.Banco || e.Destino.Usuario != a.Aprovacao.Identidade.Usuario {
 		return preparoComposto{}, migrador.ErrDestino
+	}
+	if via == viaAditiva {
+		if err := migrador.ConferirDestinoAditivo(e.Destino, a.Aprovacao.Identidade); err != nil {
+			return preparoComposto{}, err
+		}
 	}
 	for _, outra := range []string{e.RaizAutorizacao, e.Backup.Diretorio, e.Destino.Socket} {
 		if strings.HasPrefix(outra+"/", e.Custodia.Raiz+"/") || strings.HasPrefix(e.Custodia.Raiz+"/", outra+"/") {
@@ -105,11 +114,11 @@ func insumosCompostos(e Ensaio) Ensaio {
 	return e
 }
 
-func (c preparoComposto) observar(e Ensaio, p Plano, a migrador.Pedido, t execucao.Tentativa,
+func (c preparoComposto) observar(e Ensaio, p Plano, a migrador.Pedido, t execucao.Tentativa, via viaMigracao,
 	uso func(execucao.Observar, func() error) error) error {
 	return c.leitura.ComPinAberto(e.Custodia.vinculo(t), func(conferir func() error) error {
 		obs := observarLote(c.raiz, e, a, true, func() bool { return e.AmbienteCompostoSHA256() == p.AmbienteSHA256 },
-			func(context.Context, execucao.Tentativa) error { return conferir() })
+			func(context.Context, execucao.Tentativa) error { return conferir() }, via)
 		return uso(obs, conferir)
 	})
 }

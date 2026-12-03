@@ -2,14 +2,20 @@
 package main
 
 import (
+	"bytes"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/adocao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 )
@@ -17,9 +23,10 @@ import (
 const destinoBackup = "/backup"
 
 type registroBackup struct {
-	Revisao, Plano, Schema, Destinatario string
-	Banco                                copia.Banco
-	Socket, Destino                      identidade
+	Vinculo              adocao.VinculoBackup
+	Schema, Destinatario string
+	Banco                copia.Banco
+	Socket, Destino      identidade
 }
 
 func conhecerBackup() (registroBackup, error) {
@@ -28,7 +35,7 @@ func conhecerBackup() (registroBackup, error) {
 	if os.IsNotExist(err) {
 		return b, nil // rodadas somente do efeito sintético
 	}
-	if err != nil || json.Unmarshal(dados, &b) != nil || len(b.Revisao) != 64 || len(b.Plano) != 64 || b.Banco.Socket != "/db-socket" {
+	if err != nil || json.Unmarshal(dados, &b) != nil || !(adocao.ConsultaBackup{Vinculo: b.Vinculo, Desafio: [32]byte{1}}).Valida() || b.Banco.Socket != "/db-socket" {
 		return registroBackup{}, errors.New("registro de backup da fixture não confirmado")
 	}
 	b.Socket, err = identidadeDe(b.socket(), os.ModeSocket|0777)
@@ -42,7 +49,7 @@ func (b registroBackup) socket() string {
 }
 
 func (b registroBackup) confere() bool {
-	if b.Revisao == "" {
+	if b.Vinculo.Alvo == "" {
 		return false
 	}
 	socket, es := identidadeDe(b.socket(), os.ModeSocket|0777)
@@ -50,26 +57,56 @@ func (b registroBackup) confere() bool {
 	return es == nil && ed == nil && socket == b.Socket && destino == b.Destino
 }
 
-func (a *autoridade) provarBackup(p pedido, r resposta, j execucao.Retrato, atual map[string]string) resposta {
+func (a *autoridade) carregarChaveBackup() error {
+	seed, err := os.ReadFile("/assinatura/corte.key")
+	if err != nil || len(seed) != ed25519.SeedSize {
+		return errors.New("chave de consulta do ensaio ausente")
+	}
+	a.chaveBackup = ed25519.NewKeyFromSeed(seed)
+	return nil
+}
+
+func (a *autoridade) atenderBackup(c *net.UnixConn) {
+	defer c.Close()
+	if c.SetDeadline(time.Now().Add(time.Second)) != nil {
+		return
+	}
+	var q adocao.ConsultaBackup
+	var b [adocao.LimiteConsultaBackup]byte
+	n, _, flags, _, err := c.ReadMsgUnix(b[:], nil)
+	if err != nil || flags&(syscall.MSG_TRUNC|syscall.MSG_CTRUNC) != 0 || json.Unmarshal(b[:n], &q) != nil || !q.Valida() {
+		return
+	}
+	canonico, _ := json.Marshal(q)
+	if !bytes.Equal(b[:n], canonico) {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.provarBackup(q.Vinculo) {
+		_, _ = c.Write(ed25519.Sign(a.chaveBackup, q.Mensagem()))
+	}
+}
+
+func (a *autoridade) provarBackup(v adocao.VinculoBackup) bool {
 	s := a.s
-	if p.Revisao != s.Backup.Revisao || !s.Backup.confere() {
-		return r
+	if v != s.Backup.Vinculo || !s.Backup.confere() || !a.corteVigente() {
+		return false
+	}
+	j, captura, err := a.lerJournal()
+	if err != nil {
+		return false
 	}
 	if j.Pendente == "" {
-		if !maps.Equal(s.Piso, atual) {
-			return r
-		}
-	} else if !a.estendePiso(atual, j.Pendente, false) {
-		return r
+		return maps.Equal(s.Piso, captura.piso())
 	}
-	r.Estado, r.Alvo, r.Revisao = "autorizado", a.Alvo, s.Backup.Revisao
-	return r
+	return a.estendePiso(captura, j.Pendente, false)
 }
 
 // Aceita apenas a intenção exata que prolonga o piso, nunca um prefixo
 // reconstruído pelo chamador. O retrato do motor já verificou o formato.
-func (a *autoridade) estendePiso(atual map[string]string, operacao string, concluida bool) bool {
-	piso := maps.Clone(atual)
+func (a *autoridade) estendePiso(captura capturaJournal, operacao string, concluida bool) bool {
+	piso := captura.piso()
 	p := operacao + "/intencao.json"
 	if piso[p] == "" {
 		return false
@@ -82,9 +119,8 @@ func (a *autoridade) estendePiso(atual map[string]string, operacao string, concl
 		return false
 	}
 	var i struct{ Pedido execucao.Pedido }
-	b, err := os.ReadFile(filepath.Join(journal, p))
-	return err == nil && hash(b) == atual[p] && json.Unmarshal(b, &i) == nil &&
-		i.Pedido == (execucao.Pedido{Acao: execucao.BackupBanco, PlanoSHA256: a.s.Backup.Plano})
+	return json.Unmarshal(captura[p], &i) == nil &&
+		i.Pedido == (execucao.Pedido{Acao: execucao.BackupBanco, PlanoSHA256: a.s.Backup.Vinculo.PlanoSHA256})
 }
 
 func (a *autoridade) selarBackup(r resposta) resposta {
@@ -99,21 +135,21 @@ func (a *autoridade) selarBackup(r resposta) resposta {
 	defer f.Close()
 	lock, el := identidadeDe(a.caminhoTrava(), 0600)
 	dir, ed := identidadeDe(journal, os.ModeDir|0700)
-	j, atual, err := a.lerJournal()
+	j, captura, err := a.lerJournal()
 	if err != nil || el != nil || ed != nil || lock != s.Trava || dir != s.Journal || j.Pendente != "" || j.Encerradas != 2 {
 		return r
 	}
-	for p, h := range atual {
+	atual := captura.piso()
+	for p := range atual {
 		if s.Piso[p] != "" || !strings.HasSuffix(p, "/desfecho.json") {
 			continue
 		}
 		op := filepath.Dir(p)
-		if !a.estendePiso(atual, op, true) {
+		if !a.estendePiso(captura, op, true) {
 			return r
 		}
 		var d struct{ Evidencia execucao.Evidencia }
-		b, err := os.ReadFile(filepath.Join(journal, p))
-		if err != nil || hash(b) != h || json.Unmarshal(b, &d) != nil || d.Evidencia.Desfecho != execucao.Aplicado ||
+		if json.Unmarshal(captura[p], &d) != nil || d.Evidencia.Desfecho != execucao.Aplicado ||
 			d.Evidencia.IntencaoSHA256 != atual[op+"/intencao.json"] || !s.Backup.confereConjunto(d.Evidencia.ProvaSHA256) {
 			return r
 		}

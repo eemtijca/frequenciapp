@@ -24,16 +24,26 @@ on:
       - "docs/kubernetes.md"
       - ".github/workflows/servidor.yml"
   workflow_dispatch:
+    inputs:
+      primeiro-pai-contato:
+        description: "Executar somente a sonda isolada de contato cgroup v2"
+        type: boolean
+        default: false
+      primeiro-pai-ddl:
+        description: "Executar somente o ciclo descartável com DDL de primeiro pai"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: servidor-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: servidor-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && (inputs['primeiro-pai-contato'] && 'contato' || inputs['primeiro-pai-ddl'] && 'ddl') || 'comum' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' || !(inputs['primeiro-pai-contato'] || inputs['primeiro-pai-ddl']) }}
 
 jobs:
   manutencao-go:
+    if: ${{ github.event_name != 'workflow_dispatch' || !(inputs['primeiro-pai-contato'] || inputs['primeiro-pai-ddl']) }}
     name: Diagnóstico e testes da manutenção em Go
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -72,6 +82,7 @@ jobs:
           go vet ./...
           go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-manutencao" .
           go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-manutencao-supervisor" ./cmd/frequenciapp-manutencao-supervisor
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-agenda" ./cmd/frequenciapp-agenda
 
       - name: Confirmar o caso de pin ilegível
         shell: bash
@@ -91,14 +102,44 @@ jobs:
             exit 1
           fi
 
+  agenda-paridade:
+    if: ${{ github.event_name != 'workflow_dispatch' || !(inputs['primeiro-pai-contato'] || inputs['primeiro-pai-ddl']) }}
+    name: Paridade e transição da agenda
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Preparar Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.11"
+          cache: false
+
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.13.1
+
+      - name: Compilar a agenda
+        working-directory: infra/servidor/manutencao
+        run: go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-agenda" ./cmd/frequenciapp-agenda
+
+      - name: Testar paridade e transição da agenda no loopback
+        run: AGENDA_BIN="$RUNNER_TEMP/frequenciapp-agenda" node --test tests/servidor/agenda-paridade.test.mjs
+
   manutencao-go-compose:
+    if: ${{ github.event_name != 'workflow_dispatch' || !(inputs['primeiro-pai-contato'] || inputs['primeiro-pai-ddl']) }}
     name: Compose descartável (${{ matrix.ensaio }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        ensaio: [troca, preparo-ddl, transicao-ddl, troca-ddl]
+        ensaio: [troca, preparo-ddl, transicao-ddl, troca-ddl, trocas-sucessivas]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -124,7 +165,70 @@ jobs:
           ENSAIO: ${{ matrix.ensaio }}
         run: bash tests/servidor/manutencao-go/ensaiar.sh "--$ENSAIO"
 
+  manutencao-go-primeiro-pai-contato:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs['primeiro-pai-contato'] }}
+    name: Contato cgroup v2 de primeiro pai sem Engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Preparar Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.11"
+          cache: false
+
+      - name: Preparar Bubblewrap se não estiver na imagem
+        shell: bash
+        run: |
+          if [[ ! -x /usr/bin/bwrap ]]; then
+            bash tests/servidor/manutencao-go/ensaiar.sh --verificar-ambiente
+            sudo -n apt-get update
+            sudo -n apt-get install --no-install-recommends -y bubblewrap
+          fi
+
+      - name: Sondar somente o contato e o recolhimento
+        shell: bash
+        run: bash tests/servidor/manutencao-go/ensaiar.sh --contato-primeiro-pai-ddl
+
+  manutencao-go-primeiro-pai-ddl:
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs['primeiro-pai-contato'] && inputs['primeiro-pai-ddl'] }}
+    name: Ciclo com DDL de primeiro pai em Compose descartável
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Preparar Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.11"
+          cache: false
+
+      - name: Conferir a admissão cgroup v2 sem Engine
+        shell: bash
+        run: bash tests/servidor/manutencao-go/ensaiar.sh --preflight-primeiro-pai-ddl
+
+      - name: Instalar ferramentas do ensaio no runner descartável
+        shell: bash
+        run: |
+          bash tests/servidor/manutencao-go/ensaiar.sh --verificar-ambiente
+          sudo -n apt-get update
+          sudo -n apt-get install --no-install-recommends -y bubblewrap skopeo
+
+      - name: Executar o ensaio no Engine privado
+        shell: bash
+        run: bash tests/servidor/manutencao-go/ensaiar.sh --primeiro-pai-ddl
+
   validar:
+    if: ${{ github.event_name != 'workflow_dispatch' || !(inputs['primeiro-pai-contato'] || inputs['primeiro-pai-ddl']) }}
     name: Compose, proxies, scripts e workflows
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -238,6 +342,7 @@ jobs:
           docker ps -aq --filter "name=frequenciapp-" | xargs -r docker rm -f
 
   geografia:
+    if: ${{ github.event_name != 'workflow_dispatch' || !(inputs['primeiro-pai-contato'] || inputs['primeiro-pai-ddl']) }}
     name: Ensaio geográfico com motores reais e API autenticada
     runs-on: ubuntu-latest
     timeout-minutes: 45

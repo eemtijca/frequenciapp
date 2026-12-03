@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 )
 
 const pgSocketContainerQA = pgDadosQA + "/socket"
@@ -208,11 +210,29 @@ func testarPostgresDoComposeQA(t *testing.T, modo modoSocketQA) {
 		medirDDLQA(t, sql, baseMedidaDDLQA, inventarioBaseDDLQA)
 	}
 	conferirBanco()
+	var lerCatalogo LeitorCatalogoReferencia
+	if i.DDL != nil {
+		lerCatalogo = leitorCatalogoQA(i, true)
+		// O mesmo destino físico é recusado no UID do supervisor; a leitura
+		// precisa ocorrer no processo separado, antes de montar a autorização.
+		d := i.destinoDDL()
+		if uint32(os.Geteuid()) == d.SocketEsperado.UID {
+			t.Fatal("supervisor não tem UID distinto do leitor")
+		}
+		if estado, err := migrador.ObservarTransicao(ctx, d, *i.DDL); estado != migrador.Incerto || err != migrador.ErrDestino {
+			t.Fatalf("controle de UID do supervisor: %v, %v", estado, err)
+		}
+		conferirCatalogoQA(t, ctx, lerCatalogo, i, *i.DDL, migrador.SemCommit)
+	}
 	inicioDDL := time.Now()
 	executarAtorSocketQA(t, ctx, socket, i)
 	duracaoDDL := time.Since(inicioDDL)
 	conferirBanco()
 	if modo != preparoSocketQA {
+		if _, err := os.Lstat(marcadorSupervisorDDLQA); !os.IsNotExist(err) {
+			t.Fatal("autorização temporária ainda presente após o ator")
+		}
+		conferirCatalogoQA(t, ctx, lerCatalogo, i, *i.DDL, migrador.JaAplicado)
 		medirDDLQA(t, sql, alvoMedidoDDLQA, inventarioDDLQA)
 	}
 	if modo == trocaSocketQA {
@@ -228,6 +248,7 @@ func testarPostgresDoComposeQA(t *testing.T, modo modoSocketQA) {
 		appAlvo := troca.aplicar(t, ctx, appBase, id, imagens.Alvo)
 		duracaoTroca := time.Since(inicioTroca)
 		conferirBanco()
+		conferirCatalogoQA(t, ctx, lerCatalogo, i, *i.DDL, migrador.JaAplicado)
 		medirDDLQA(t, sql, alvoMedidoDDLQA, inventarioDDLQA)
 		conferirTestemunha()
 		e.remover(t, ctx, appAlvo, id, troca.rede, rotuloSocketQA)

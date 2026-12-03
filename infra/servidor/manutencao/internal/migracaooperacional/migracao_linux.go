@@ -166,6 +166,27 @@ func Retomar(ctx context.Context, m *execucao.Motor, e Ensaio, p Plano, arquivos
 
 type conferirCopia func(context.Context, execucao.Tentativa) error
 
+type viaMigracao uint8
+
+const (
+	viaHistorica viaMigracao = iota
+	viaAditiva
+)
+
+func (via viaMigracao) observar(ctx context.Context, d migrador.Destino, a migrador.Pedido) (migrador.Estado, error) {
+	if via == viaAditiva {
+		return migrador.ObservarAditiva(ctx, d, a)
+	}
+	return migrador.ObservarTransicao(ctx, d, a)
+}
+
+func (via viaMigracao) executar(ctx context.Context, d migrador.Destino, a migrador.Pedido, conferir func(context.Context) error) (migrador.Resultado, error) {
+	if via == viaAditiva {
+		return migrador.ExecutarAditivaVinculada(ctx, d, a, conferir)
+	}
+	return migrador.ExecutarVinculado(ctx, d, a, conferir)
+}
+
 func aplicar(ctx context.Context, m *execucao.Motor, escrita preparoCustodiado, e Ensaio, ambiente string, a migrador.Pedido, t execucao.Tentativa) error {
 	conferir := func(ctx context.Context, t execucao.Tentativa) error {
 		if err := m.ConferirAutoridade(ctx, t); err != nil {
@@ -182,17 +203,17 @@ func aplicar(ctx context.Context, m *execucao.Motor, escrita preparoCustodiado, 
 	}
 	return aplicarLote(ctx, escrita.raiz, e.RaizAutorizacao, e.Destino, a, t, func() bool {
 		return e.AmbienteSHA256() == ambiente
-	}, conferir)
+	}, conferir, viaHistorica)
 }
 
 func aplicarLote(ctx context.Context, raiz *os.Root, caminhoAutorizacao string, destino migrador.Destino, a migrador.Pedido, t execucao.Tentativa,
-	ambienteValido func() bool, conferir conferirCopia) (err error) {
+	ambienteValido func() bool, conferir conferirCopia, via viaMigracao) (err error) {
 	if ctx.Err() != nil || !ambienteValido() || !mesmaRaiz(raiz, caminhoAutorizacao) {
 		return migrador.ErrDestino
 	}
 	// A sessão de conferência não envia SQL mutante. Só uma base exata e
 	// quiescente pode receber uma autorização nova.
-	estado, err := migrador.ObservarTransicao(ctx, destino, a)
+	estado, err := via.observar(ctx, destino, a)
 	if err != nil || estado != migrador.SemCommit {
 		return errors.Join(migrador.ErrAutorizacao, err)
 	}
@@ -231,7 +252,7 @@ func aplicarLote(ctx context.Context, raiz *os.Root, caminhoAutorizacao string, 
 	if err := conferir(ctx, t); err != nil {
 		return err
 	}
-	r, err := migrador.ExecutarVinculado(ctx, destino, a, func(ctx context.Context) error {
+	r, err := via.executar(ctx, destino, a, func(ctx context.Context) error {
 		if !ambienteValido() || !mesmaRaiz(raiz, caminhoAutorizacao) ||
 			!mesmaRaiz(pasta, filepath.Join(caminhoAutorizacao, t.Operacao)) {
 			return migrador.ErrDestino
@@ -260,10 +281,10 @@ func observador(raiz *os.Root, e Ensaio, ambiente string, a migrador.Pedido, apl
 				return recuperacao.ErrBackup
 			}
 			return nil
-		})
+		}, viaHistorica)
 }
 
-func observarLote(raiz *os.Root, e Ensaio, a migrador.Pedido, aplicado bool, ambienteValido func() bool, conferir conferirCopia) execucao.Observar {
+func observarLote(raiz *os.Root, e Ensaio, a migrador.Pedido, aplicado bool, ambienteValido func() bool, conferir conferirCopia, via viaMigracao) execucao.Observar {
 	return func(ctx context.Context, t execucao.Tentativa) (execucao.Evidencia, error) {
 		var zero execucao.Evidencia
 		if !ambienteValido() || !mesmaRaiz(raiz, e.RaizAutorizacao) {
@@ -275,7 +296,7 @@ func observarLote(raiz *os.Root, e Ensaio, a migrador.Pedido, aplicado bool, amb
 		if err := conferir(ctx, t); err != nil {
 			return zero, err
 		}
-		estado, err := migrador.ObservarTransicao(ctx, e.Destino, a)
+		estado, err := via.observar(ctx, e.Destino, a)
 		if err != nil {
 			return zero, err
 		}

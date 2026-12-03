@@ -1,9 +1,13 @@
 // Comandos de operação do instalador: atualizar, backup, restaurar e desinstalar.
 import fs from "node:fs";
 import path from "node:path";
+import { adquirirTravaPadrao } from "./executor.mjs";
 import { ErroInstalador, aviso, erroObjeto, erroUso, erroValidacao } from "./json.mjs";
+import { migrarUnidadeFalha, temUnidadeFalhaInstalada } from "./passos/agendador.mjs";
 import { DOCUMENTACAO, agoraPadrao, deduplicarAvisos, montarDocumento } from "./plano.mjs";
+import { gravarArquivoAtomico } from "./estado.mjs";
 import {
+  USUARIO_PADRAO,
   acao,
   ambienteBackup,
   caminhosOperacao,
@@ -89,7 +93,7 @@ function prepararContexto(deps, configuracao, estadoResultado, deteccao, opcoes,
     BACKUP_DIR: caminhos.backupDir,
     BACKUP_BANCO_DIR: caminhos.backupBancoDir,
     SERVIDOR_LOCK_DIR: caminhos.lockDir,
-    SERVIDOR_USUARIO: deps.usuarioServico ?? "frequenciapp",
+    SERVIDOR_USUARIO: deps.usuarioServico ?? USUARIO_PADRAO,
     COMPOSE_PROJECT_NAME: caminhos.projetoCompose,
     SERVIDOR_IDENTIDADE_ARQUIVO: caminhos.identidade,
   };
@@ -101,6 +105,8 @@ function prepararContexto(deps, configuracao, estadoResultado, deteccao, opcoes,
     estadoResultado,
     estado,
     caminhos,
+    usuarioServico: ambienteBase.SERVIDOR_USUARIO,
+    gravarArquivoAtomico: deps.gravarArquivoAtomico ?? gravarArquivoAtomico,
     opcoes,
     modoTeste,
     sim: Boolean(opcoes.booleanos.get("--sim")),
@@ -404,15 +410,28 @@ function executarAtualizacao(ctx, avisosBase) {
   if (permitirMigracoes) argumentos.push("--permitir-migracoes");
   if (ctx.forcar) argumentos.push("--forcar");
   const inicio = ctx.agora();
-  const resultado = executarComando(ctx, "bash", argumentos, {
-    timeout: limiteMilissegundos(ctx.configuracao.tempoLimite, 7200000),
-    env: {
-      ATUALIZAR_MODO: canal,
-      ATUALIZAR_REF: refAlvo,
-      ATUALIZAR_PERMITIR_MIGRACOES: permitirMigracoes ? "true" : "false",
-      ATUALIZAR_BACKUP_ANTES: "true",
-    },
-  });
+  const acoes = [];
+  let trava;
+  let resultado;
+  try {
+    if (!ctx.simular && temUnidadeFalhaInstalada(ctx)) {
+      trava = ctx.deps.adquirirTrava
+        ? ctx.deps.adquirirTrava(ctx.caminhos.lockDir)
+        : adquirirTravaPadrao(path.join(ctx.caminhos.lockDir, "instalador.lock"));
+      acoes.push(...migrarUnidadeFalha(ctx));
+    }
+    resultado = executarComando(ctx, "bash", argumentos, {
+      timeout: limiteMilissegundos(ctx.configuracao.tempoLimite, 7200000),
+      env: {
+        ATUALIZAR_MODO: canal,
+        ATUALIZAR_REF: refAlvo,
+        ATUALIZAR_PERMITIR_MIGRACOES: permitirMigracoes ? "true" : "false",
+        ATUALIZAR_BACKUP_ANTES: "true",
+      },
+    });
+  } finally {
+    trava?.liberar();
+  }
   if (resultado.status !== 0) throw falhaAtualizacao(resultado);
   const fim = ctx.agora();
   const detalhes = {
@@ -440,6 +459,7 @@ function executarAtualizacao(ctx, avisosBase) {
         fim,
         null,
         [
+          ...acoes,
           acao(
             "Delega a atualização ao atualizar.sh no modo do canal",
             "scripts/servidor/atualizar.sh",

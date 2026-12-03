@@ -244,6 +244,11 @@ function preparar(t, ajustes = {}) {
     executar(comando, args = [], opcoes = {}) {
       chamadas.push({ comando, args, env: opcoes.env });
       if (comando === "git" || comando === "node") return real(comando, args, opcoes);
+      if (comando === "go") {
+        if (args[0] === "version") return ok("go version go1.26.11 linux/amd64\n");
+        fs.writeFileSync(args[args.indexOf("-o") + 1], "binário sintético", { mode: 0o755 });
+        return ok("");
+      }
       if (comando === "id") return ok(args[0] === "-nG" ? `${usuarioServico} docker` : "1000");
       if (comando === "timedatectl") return ok("Timezone=America/Fortaleza");
       if (comando === "systemctl") return ok("active");

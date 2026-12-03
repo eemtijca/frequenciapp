@@ -1,20 +1,23 @@
-// Exercita a entrada agendada com PostgreSQL 17, GPG e o journal reais.
+// Exercita o backup local com PostgreSQL 17, GPG e o journal reais.
 package rotina_test
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
 )
@@ -115,24 +118,37 @@ func TestEntradaAgendadaProduzBackupPostgres17(t *testing.T) {
 	a.DestinatarioGPG = fingerprint("sub")
 	gpg(a.ChaveiroGPG, gpg(privado, nil, "--export", primaria), "--import")
 	pinos := a // A autoridade deste ensaio não vem do recibo do próprio backup.
-	confirmacoes := 0
+	viuIntencaoAntesDoEfeito := false
 	confirmar := func(_ context.Context, atual rotina.Adocao) error {
-		confirmacoes++
 		if atual != pinos || consulta("qa", "SELECT system_identifier::text FROM pg_control_system()") != pinos.Banco.Cluster {
 			return fmt.Errorf("identidade sintética divergente")
 		}
-		if confirmacoes == 2 {
-			// A intenção deve estar visível antes de qualquer artefato.
-			r, err := execucao.InspecionarRetrato(pinos.RaizJournal, pinos.Alvo, "")
-			if err != nil || r.Pendente == "" || r.Encerradas != 0 {
-				t.Fatalf("Intenção anterior ao efeito não comprovada: %v, %v", r, err)
-			}
-			vazio(t, pinos.DiretorioCopia)
+		r, err := execucao.InspecionarRetrato(pinos.RaizJournal, pinos.Alvo, "")
+		entradas, erroCopia := os.ReadDir(pinos.DiretorioCopia)
+		if err != nil || erroCopia != nil {
+			t.Fatalf("Não foi possível observar journal e cópias: %v, %v", err, erroCopia)
 		}
+		viuIntencaoAntesDoEfeito = viuIntencaoAntesDoEfeito || (r.Pendente != "" && len(entradas) == 0)
 		return nil
 	}
+	revogada := false
+	if _, err := rotina.Executar(ctx, rotina.Agendado, a, func(ctx context.Context, atual rotina.Adocao) error {
+		if revogada {
+			return rotina.ErrAutoridade
+		}
+		if err := confirmar(ctx, atual); err != nil {
+			return err
+		}
+		// A primeira decisão ainda é válida; a próxima consulta já vê a revogação.
+		revogada = true
+		return nil
+	}); !revogada || !errors.Is(err, execucao.ErrLegado) {
+		t.Fatalf("Revogação não recusada antes da intenção: %v", err)
+	}
+	vazio(t, a.RaizJournal, a.DiretorioCopia)
+	// A mesma instalação permanece elegível após restabelecer a autoridade.
 	r, err := rotina.Executar(ctx, rotina.Agendado, a, confirmar)
-	if err != nil || r.Decisao != agenda.Executar || r.Conjunto.Base == "" || confirmacoes != 2 {
+	if err != nil || r.Decisao != agenda.Executar || r.Conjunto.Base == "" || !viuIntencaoAntesDoEfeito {
 		t.Fatalf("A entrada agendada não publicou o conjunto: %v, %v", r.Decisao, err)
 	}
 	journal, err := execucao.InspecionarRetrato(a.RaizJournal, a.Alvo, "")
@@ -149,18 +165,86 @@ func TestEntradaAgendadaProduzBackupPostgres17(t *testing.T) {
 		t.Fatal("Desfecho sem vínculo com o recibo da cópia.")
 	}
 	// Um consumidor independente abre a cifra e confere a testemunha do dump.
-	dump := filepath.Join(a.DiretorioCopia, r.Conjunto.Base, r.Conjunto.Base+".dump.gpg")
-	claro := gpg(privado, nil, "--decrypt", dump)
-	dml := rodar(ctx, pg("pg_restore"), claro, "--data-only", "--schema=public", "--table=medidas", "--file=-")
-	if !bytes.Contains(dml, []byte("17\ttestemunha-rotina-qa\n")) {
-		t.Fatal("O dump cifrado não continha a linha sintética esperada.")
+	conferirDump := func(dir, base string) {
+		dump := filepath.Join(dir, base, base+".dump.gpg")
+		claro := gpg(privado, nil, "--decrypt", dump)
+		dml := rodar(ctx, pg("pg_restore"), claro, "--data-only", "--schema=public", "--table=medidas", "--file=-")
+		if !bytes.Contains(dml, []byte("17	testemunha-rotina-qa\n")) {
+			t.Fatal("O dump cifrado não continha a linha sintética esperada.")
+		}
 	}
+	conferirDump(a.DiretorioCopia, r.Conjunto.Base)
 	deNovo, err := rotina.Executar(ctx, rotina.Agendado, a, confirmar)
-	if err != nil || deNovo.Decisao != agenda.Encerrada || deNovo.Conjunto.Base != "" || confirmacoes != 3 {
+	if err != nil || deNovo.Decisao != agenda.Encerrada || deNovo.Conjunto.Base != "" {
 		t.Fatalf("Segundo disparo não foi recusado pelo journal: %v, %v", deNovo.Decisao, err)
 	}
 	if depois, err := execucao.InspecionarRetrato(a.RaizJournal, a.Alvo, ""); err != nil || depois != journal {
 		t.Fatal("Segundo disparo modificou o journal.")
 	}
 	t.Log("Dump PostgreSQL 17 cifrado e relido, desfecho ligado ao recibo, segundo disparo recusado sem nova intenção.")
+
+	outra := instalacao(t, t.TempDir())
+	revogavel := a
+	revogavel.RaizTrava, revogavel.RaizJournal, revogavel.DiretorioCopia = outra.RaizTrava, outra.RaizJournal, outra.DiretorioCopia
+	f, err := os.Open(caminhoTrava(revogavel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var conjunto copia.Conjunto
+	var intencao string
+	consultas := 0
+	consultar := func(context.Context, rotina.Adocao, rotina.BackupConfirmado) (rotina.EstadoRetencaoLocal, error) {
+		consultas++
+		return rotina.EstadoRetencaoLocal{}, errors.New("catálogo não deve ser consultado")
+	}
+	validar := func(_ context.Context, atual rotina.Adocao) error {
+		if atual != revogavel || !errors.Is(syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB), syscall.EWOULDBLOCK) {
+			t.Fatal("Autoridade consultada fora da adoção ou da trava física.")
+		}
+		entradas, err := os.ReadDir(atual.DiretorioCopia)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entradas) == 0 {
+			return nil
+		}
+		if len(entradas) != 2 || entradas[0].Name() != ".copia.lock" || !entradas[1].IsDir() {
+			t.Fatal("A revogação exige um conjunto completo já publicado.")
+		}
+		base := entradas[1].Name()
+		recibo, err := os.ReadFile(filepath.Join(atual.DiretorioCopia, base, base+".confirmado.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		conjunto = copia.Conjunto{Base: base, ReciboSHA256: hash(string(recibo))}
+		if err := (copia.Motor{}).Conferir(atual.Banco, atual.Schema, atual.DiretorioCopia, conjunto, atual.DestinatarioGPG); err != nil {
+			t.Fatal(err)
+		}
+		conferirDump(atual.DiretorioCopia, base)
+		j, err := execucao.InspecionarRetrato(atual.RaizJournal, atual.Alvo, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		intencao = j.Pendente
+		return errors.New("autoridade revogada após comprovar o conjunto cifrado")
+	}
+	r, err = rotina.ExecutarComRetencaoLocal(ctx, rotina.Manual, revogavel, validar, nil, consultar)
+	pendente, erroJournal := execucao.InspecionarRetrato(revogavel.RaizJournal, revogavel.Alvo, "")
+	if erroJournal != nil || intencao == "" || pendente.Pendente != intencao || pendente.Encerradas != 0 ||
+		!errors.Is(err, execucao.ErrIncerta) || errors.Is(err, rotina.ErrRetencaoLocal) || r != (rotina.Resultado{}) || consultas != 0 {
+		t.Fatalf("Conjunto íntegro sem autoridade não pode ser confirmado: %v, conjunto retornado=%t, desfechos=%d, pendente=%t, consultas=%d", err, r.Conjunto.Base != "", pendente.Encerradas, pendente.Pendente != "", consultas)
+	}
+	for _, modo := range []rotina.Modo{rotina.Manual, rotina.Agendado} {
+		if _, err := rotina.ExecutarComRetencaoLocal(ctx, modo, revogavel, confirmarAdocao, nil, consultar); !errors.Is(err, execucao.ErrPendente) {
+			t.Fatalf("A mesma pendência deve impedir nova partida no modo %s: %v", modo, err)
+		}
+	}
+	depois, err := execucao.InspecionarRetrato(revogavel.RaizJournal, revogavel.Alvo, "")
+	entradas, erroCopia := os.ReadDir(revogavel.DiretorioCopia)
+	if err != nil || depois != pendente || consultas != 0 || erroCopia != nil || len(entradas) != 2 || entradas[1].Name() != conjunto.Base ||
+		(copia.Motor{}).Conferir(revogavel.Banco, revogavel.Schema, revogavel.DiretorioCopia, conjunto, revogavel.DestinatarioGPG) != nil {
+		t.Fatal("A pendência deve preservar o mesmo conjunto íntegro, sem desfecho, repetição ou retenção.")
+	}
+	t.Log("Autoridade revogada sob a trava após PostgreSQL 17/GPG: conjunto íntegro não confirmado, mesma intenção pendente, sem novas tentativas ou retenção.")
 }

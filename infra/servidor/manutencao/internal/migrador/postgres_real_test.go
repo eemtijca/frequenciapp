@@ -42,7 +42,7 @@ func exigirIsolamento(t *testing.T) {
 	t.Helper()
 	rede, e := os.Readlink("/proc/self/ns/net")
 	host := os.Getenv("FA_MIGRADOR_REDE_HOST")
-	if e != nil || host == "" || host == rede || os.Getuid() != 1000 || os.Geteuid() != 1000 {
+	if e != nil || host == "" || host == rede || os.Getuid() != os.Geteuid() || os.Geteuid() == 0 {
 		t.Fatal("Namespace e UID de ensaio não comprovados.")
 	}
 	status := ler(t, "/proc/self/status")

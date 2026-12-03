@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import select
+import socket
 import subprocess
 import sys
 
@@ -20,8 +21,9 @@ def json_bytes(objeto):
 
 
 class Rodada:
-    def __init__(self, raiz):
+    def __init__(self, raiz, ensaio_retido=None):
         self.raiz = raiz
+        self.ensaio_retido = ensaio_retido
         self.cofre = raiz / 'cofre'
         self.origem = raiz / 'origem'
         self.journal = raiz / 'journal'
@@ -83,6 +85,70 @@ class Rodada:
     def inventario(pasta):
         return {p.name: (p.stat().st_dev, p.stat().st_ino, sha(p.read_bytes()))
                 for p in pasta.iterdir()}
+
+    def descritor_projetado(self, trava, travar):
+        codigo = """
+import fcntl, os, socket, sys
+f = os.open('/trava/' + sys.argv[2], os.O_RDONLY)
+if sys.argv[3] == '1':
+    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+with socket.socket(fileno=int(sys.argv[1])) as c:
+    socket.send_fds(c, [b'T'], [f])
+"""
+        pai, filho = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        with pai, filho:
+            subprocess.run(['/usr/bin/bwrap', '--unshare-all', '--clearenv', '--die-with-parent',
+                            '--cap-drop', 'ALL', '--ro-bind', '/usr', '/usr', '--symlink', 'usr/lib', '/lib',
+                            '--symlink', 'usr/lib64', '/lib64', '--ro-bind', str(self.trava), '/trava',
+                            '/usr/bin/python3', '-I', '-c', codigo, str(filho.fileno()), trava.name, str(int(travar))],
+                           pass_fds=(filho.fileno(),), check=True, timeout=6, env={})
+            pai.settimeout(2)
+            mensagem, fds, flags, _ = socket.recv_fds(pai, 1, 1, socket.MSG_CMSG_CLOEXEC)
+            assert mensagem == b'T' and len(fds) == 1 and not flags & socket.MSG_CTRUNC
+            return fds[0]
+
+    def confirmar_retido(self, fd, fonte, p):
+        v = dict(p['Vinculo'], IntencaoSHA256='')
+        quadro = dict(Acao='terminal', Vinculo=v, Origem=dict(Socket='', Porta=0, Usuario='', Nome='', Cluster='', Senha=''),
+                      Conjunto=dict(base='', reciboSha256=''), Alvo='', Destinatario='', Destino='', Catalogo='',
+                      Fonte=dict(Alvo=fonte['Alvo'], RaizTrava='', RaizJournal='', AncoraSHA256=fonte['AncoraSHA256'],
+                                 Journal=fonte['Journal'], Trava=fonte['Trava']),
+                      Operacao=p['Operacao'], Plano=p['Plano'], Intencao=p['Vinculo']['IntencaoSHA256'])
+        cmd = self.comando('custodiante', 'confirmar')[:-2]
+        cmd += ['--ro-bind', str(self.ensaio_retido), '/ensaio', '--ro-bind', '/usr', '/usr',
+                '--symlink', 'usr/lib', '/lib', '--symlink', 'usr/lib64', '/lib64',
+                '--setenv', 'FA_QA_CUSTODIA_PRIMEIRO_PAI', '1', '--remount-ro', '/',
+                '/usr/bin/bash', '-ec', 'exec 3<&"$1"; exec /ensaio -test.run=^TestCustodianteRodadaPrimeiroPai$',
+                'bash', str(fd)]
+        return subprocess.run(cmd, input=json.dumps(quadro, separators=(',', ':')).encode(), pass_fds=(fd,), capture_output=True, timeout=6, env={})
+
+    def provar_recibo_retido(self, trava, fonte, p, slot, esperado):
+        f = self.descritor_projetado(trava, True)
+        outro = self.descritor_projetado(trava, False)
+        try:
+            antes = self.inventario(slot)
+            self.chamar('custodiante', 'confirmar', p, None)  # Outra abertura disputa e perde.
+            r = self.confirmar_retido(outro, fonte, p)
+            assert r.returncode == 1 and b'descritor operacional recusado' in r.stdout, (r.returncode, r.stdout, r.stderr)
+            divergente = dict(p, Plano=sha(b'plano divergente'))
+            r = self.confirmar_retido(f, fonte, divergente)
+            assert r.returncode == 1 and b'journal do terminal recusado' in r.stdout, (r.returncode, r.stdout, r.stderr)
+            assert self.inventario(slot) == antes
+            r = self.confirmar_retido(f, fonte, p)
+            corpo, separador, fim = r.stdout.partition(b'\nPASS\n')
+            assert (r.returncode, separador, fim, r.stderr) == (0, b'\nPASS\n', b'', b''), (r.returncode, r.stdout, r.stderr)
+            assert json.loads(corpo) == esperado
+            final = self.inventario(slot)
+            assert set(final) == {*antes, 'conclusao.json'} and all(final[n] == antes[n] for n in antes)
+            self.chamar('custodiante', 'confirmar', p, None)  # O recibo não libera o flock.
+            r2 = self.confirmar_retido(f, fonte, p)
+            assert (r2.returncode, r2.stdout, r2.stderr) == (0, r.stdout, b'')
+            assert self.inventario(slot) == final
+        finally:
+            os.close(outro)
+            os.close(f)
+        self.chamar('custodiante', 'confirmar', p, json.dumps(esperado, separators=(',', ':')))
+        print('recibo sob flock retido: descrição exata aceita, outra abertura e plano divergente recusados', flush=True)
 
     def confirmar_terminal(self, vinculo, fonte_original):
         self.trava.mkdir(mode=0o700)
@@ -173,7 +239,11 @@ class Rodada:
         journal = self.inventario(pasta)
         outro = dict(p, Desfecho=dict(d, ProvaSHA256=sha(b'campo nao confiavel entregue pelo executor')),
                      Fonte={'AncoraSHA256': sha(b'outro campo nao confiavel')})
-        self.interromper('custodiante', 'confirmar-interromper', outro, 'confirmado')
+        if self.ensaio_retido is not None:
+            self.provar_recibo_retido(trava, fonte, p, slot, dict(Operacao=operacao, PlanoSHA256=plano,
+                                                                RegistroSHA256=sha(fim.read_bytes()), Desfecho=d))
+        else:
+            self.interromper('custodiante', 'confirmar-interromper', outro, 'confirmado')
         final = self.inventario(slot)
         assert set(final) == {*fixado, 'conclusao.json'} and all(final[n] == fixado[n] for n in fixado)
         recibo = json.loads((slot / 'conclusao.json').read_bytes())
@@ -186,7 +256,7 @@ class Rodada:
         fim.write_bytes(canonico(conclusao))
         self.chamar('custodiante', 'confirmar', p, None)
         assert self.inventario(slot) == final
-        print('recibo terminal: perda do processo, repetição sem escrita, fonte protegida e backup preservado', flush=True)
+        print('recibo terminal: repetição sem escrita, fonte protegida e backup preservado', flush=True)
 
     def ensaiar(self):
         base = 'frequenciapp-20260101T030000Z-a102beef'
@@ -293,4 +363,6 @@ if __name__ == '__main__':
     raiz = Path(sys.argv[1]).resolve(strict=True)
     assert os.getuid() == os.geteuid() != 0 and raiz.stat().st_uid == os.geteuid()
     assert (raiz.stat().st_mode & 0o777) == 0o700
-    Rodada(raiz).ensaiar()
+    assert len(sys.argv) in (2, 3)
+    ensaio = Path(sys.argv[2]).resolve(strict=True) if len(sys.argv) == 3 else None
+    Rodada(raiz, ensaio).ensaiar()

@@ -19,7 +19,9 @@ func TestSupervisorRecusaFlagsEAmbienteDoOperador(t *testing.T) {
 	base := "frequenciapp-20261129T040000Z-01234567"
 	for _, args := range [][]string{
 		{"backup", "manual", "--forcar"}, {"backup", "--config=privado"}, {"status", "privado"},
-		{"backup", "manual", "--reter"}, {"retencao", "local"},
+		{"backup", "manual", "--reter"}, {"retencao", "local"}, {"retencao"}, {"retencao", "legado"},
+		{"atualizar"}, {"atualizar", "privado"}, {"atualizar", "manual", "--prova=privado"},
+		{"atualizar", "agendado", "--revisao=privado"}, {"atualizar", "manual", "--socket=privado"},
 		{"restaurar", "local", "/privado/" + base, sha}, {"restaurar", "local", base, "privado"},
 		{"restaurar", "dropbox", base, sha}, {"restaurar", "legado", base, sha, "--destino=privado"},
 	} {
@@ -90,10 +92,12 @@ func TestPerfilValidoNaoConcedeAutoridade(t *testing.T) {
 	b := serializar(t, p)
 	gravar(t, filepath.Join(d, "perfil.json"), b)
 	gravar(t, filepath.Join(d, "pinos.json"), serializar(t, pinosSinteticos(p, hashBytes(b))))
-	for _, modo := range []string{"manual", "agendado"} {
-		var out bytes.Buffer
-		if rc := executar(t.Context(), []string{"backup", modo}, &out, fonte{d, uint32(os.Geteuid())}, nil); rc != 3 || formatoJSON(t, out.Bytes()).Resultado != "autoridade_nao_comprovada" {
-			t.Fatalf("Perfil foi tratado como autoridade ou houve acesso aos recursos: %d %s", rc, &out)
+	for _, cmd := range []string{"backup", "atualizar"} {
+		for _, modo := range []string{"manual", "agendado"} {
+			var out bytes.Buffer
+			if rc := executar(t.Context(), []string{cmd, modo}, &out, fonte{d, uint32(os.Geteuid())}, nil); rc != 3 || formatoJSON(t, out.Bytes()).Resultado != "autoridade_nao_comprovada" {
+				t.Fatalf("Esperava recusa de autoridade para %s %s com perfil válido: %d %s", cmd, modo, rc, &out)
+			}
 		}
 	}
 }

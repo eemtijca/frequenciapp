@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 )
 
 func TestSocketPostgres17SemEngine(t *testing.T) {
@@ -150,6 +152,26 @@ func testarSocketSemEngine(t *testing.T, ddl bool) {
 			}
 			return b
 		})
+		ler := leitorCatalogoQA(i, false)
+		conferirCatalogoQA(t, ctx, ler, i, p, migrador.SemCommit)
+		for _, alterar := range []func(*migrador.Destino){
+			func(d *migrador.Destino) { d.SocketEsperado.UID = 0 },
+			func(d *migrador.Destino) { d.SocketEsperado.Inode ^= 1 },
+		} {
+			d := i.destinoDDL()
+			alterar(&d)
+			if estado, err := ler(ctx, d, p); estado != migrador.Incerto || err == nil {
+				t.Fatal("leitor aceitou UID ou inode divergente")
+			}
+		}
+		// O pin continua válido, mas o banco real não tem o OID solicitado.
+		outro, plano := i, p
+		outro.Identidade.BancoOID = "1"
+		plano.Aprovacao.Identidade = outro.Identidade.identidadeDDL()
+		if estado, err := leitorCatalogoQA(outro, false)(ctx, outro.destinoDDL(), plano); estado != migrador.Incerto || err == nil {
+			t.Fatal("leitor aceitou identidade SQL divergente")
+		}
+		medirDDLQA(t, sql, baseMedidaDDLQA, inventarioBaseDDLQA)
 		dirMarcador := t.TempDir()
 		marcador := filepath.Join(dirMarcador, "autorizar")
 		if err := os.WriteFile(marcador, []byte(p.Marcador()), 0400); err != nil {
@@ -159,6 +181,7 @@ func testarSocketSemEngine(t *testing.T, ddl bool) {
 		if err := os.Remove(marcador); err != nil {
 			t.Fatal(err)
 		}
+		conferirCatalogoQA(t, ctx, ler, i, p, migrador.JaAplicado)
 		medirDDLQA(t, sql, alvoMedidoDDLQA, inventarioDDLQA)
 	}
 	t.Log("PostgreSQL 17 real: PID, inode, sessão Unix e guarda composta confirmados sem Engine")

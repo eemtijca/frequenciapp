@@ -15,6 +15,7 @@ import (
 )
 
 const sufixoRecibo = ".confirmado.json"
+const formatoEmLegado = "2006-01-02T15:04:05.000Z"
 
 var (
 	padraoBase     = regexp.MustCompile(`^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}$`)
@@ -48,6 +49,10 @@ func hash(b []byte) string {
 }
 
 func lerRecibo(r Recibo) (registro, error) {
+	return lerReciboNoFormato(r, false)
+}
+
+func lerReciboNoFormato(r Recibo, legadoPlano bool) (registro, error) {
 	var reg registro
 	if !padraoHash.MatchString(r.SHA256) || len(r.Bytes) == 0 || len(r.Bytes) > 1<<20 ||
 		!utf8.Valid(r.Bytes) || hash(r.Bytes) != r.SHA256 {
@@ -75,7 +80,9 @@ func lerRecibo(r Recibo) (registro, error) {
 		return reg, erroRecibo
 	}
 	reg.em, err = time.Parse(time.RFC3339Nano, em)
-	if err != nil || !instanteValido(reg.em) {
+	// Só a forma canônica do produtor torna a ordenação textual do Node
+	// equivalente à ordenação por instante, inclusive no piso.
+	if err != nil || !instanteValido(reg.em) || (legadoPlano && em != reg.em.UTC().Format(formatoEmLegado)) {
 		return reg, erroRecibo
 	}
 	e, _ := m["escopo"].(map[string]any)
@@ -94,7 +101,7 @@ func lerRecibo(r Recibo) (registro, error) {
 		return reg, erroRecibo
 	}
 
-	membros, err := membrosDoRecibo(m["artefatos"], base, cifra)
+	membros, err := membrosDoRecibo(m["artefatos"], base, cifra, legadoPlano)
 	if err != nil {
 		return reg, err
 	}
@@ -104,12 +111,13 @@ func lerRecibo(r Recibo) (registro, error) {
 	return reg, nil
 }
 
-func membrosDoRecibo(v any, base, cifra string) ([]Artefato, error) {
+func membrosDoRecibo(v any, base, cifra string, ordemDeclarada bool) ([]Artefato, error) {
 	lista, _ := v.([]any)
 	if len(lista) != 2 && len(lista) != 4 {
 		return nil, erroRecibo
 	}
 	hashes := make(map[string]string, len(lista))
+	membros := make([]Artefato, 0, len(lista)+1)
 	for _, item := range lista {
 		a, _ := item.(map[string]any)
 		nome, _ := a["nome"].(string)
@@ -118,19 +126,23 @@ func membrosDoRecibo(v any, base, cifra string) ([]Artefato, error) {
 			return nil, erroRecibo
 		}
 		hashes[nome] = sha
+		if ordemDeclarada {
+			membros = append(membros, Artefato{Nome: nome, SHA256: sha})
+		}
 	}
 	nomes := []string{base + ".dump." + cifra}
 	if len(lista) == 4 {
 		nomes = append(nomes, base+"-ambiente.env."+cifra)
 	}
-	membros := make([]Artefato, 0, len(lista)+1)
 	for _, nome := range nomes {
 		sidecar := nome + ".sha256"
 		sha := hashes[nome]
 		if sha == "" || hashes[sidecar] != hash([]byte(sha+"  "+nome+"\n")) {
 			return nil, erroRecibo
 		}
-		membros = append(membros, Artefato{Nome: nome, SHA256: sha}, Artefato{Nome: sidecar, SHA256: hashes[sidecar]})
+		if !ordemDeclarada {
+			membros = append(membros, Artefato{Nome: nome, SHA256: sha}, Artefato{Nome: sidecar, SHA256: hashes[sidecar]})
+		}
 	}
 	return membros, nil
 }

@@ -25,7 +25,7 @@ compilar=("${base[@]}" --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/
   --proc /proc --dev /dev --tmpfs /tmp --dir /run --ro-bind "$sdk" /sdk --ro-bind "$modulo" /src --bind "$rodada" /out
   --setenv PATH /sdk/bin:/usr/bin:/bin --setenv HOME /tmp --setenv GOCACHE /tmp/cache --setenv GOPATH /tmp/gopath
   --setenv GOTOOLCHAIN local --setenv GOENV off --setenv GOPROXY off --setenv GOSUMDB off --setenv GOWORK off
-  --setenv CGO_ENABLED 0 --setenv GOMAXPROCS 2 --chdir /src)
+  --setenv CGO_ENABLED 0 --setenv GOMAXPROCS 2)
 registrar() {
   local nome=$1 rc=0
   shift
@@ -34,13 +34,21 @@ registrar() {
   cat "$rodada/$nome.log"
   return "$rc"
 }
-registrar build-qa "${compilar[@]}" /sdk/bin/go test -c -o /out/lancador.test ./internal/lancador
-registrar build-estavel "${compilar[@]}" /sdk/bin/go build -o /out/frequenciapp-manutencao-supervisor ./cmd/frequenciapp-manutencao-supervisor
+registrar build-estavel "${compilar[@]}" --chdir /src /sdk/bin/go build -o /out/frequenciapp-manutencao-supervisor ./cmd/frequenciapp-manutencao-supervisor
+projecao=$(mktemp -d "$scratch/supervisor-fonte.XXXXXXXX")
+trap '/usr/bin/rm -rf -- "$projecao"' EXIT
+# Só o binário de teste recebe o transporte TLS sintético de outro pacote.
+cp -a -- "$modulo/go.mod" "$modulo/internal" "$projecao/"
+espelho=$projecao/internal/espelho
+mv -- "$espelho/dropbox_tls_linux_test.go" "$espelho/dropbox_tls_fixture_linux.go"
+cp -- "$modulo/internal/lancador/testdata/ciclo_despacho_linux_test.go" "$projecao/internal/lancador/"
+registrar build-qa "${compilar[@]}" --ro-bind "$projecao" /projecao --chdir /projecao \
+  /sdk/bin/go test -c -o /out/lancador.test ./internal/lancador
 execucao=(--ro-bind "$root" / --ro-bind "$rodada" /runtime --proc /proc --dev /dev
   --size 67108864 --tmpfs /dev/shm --size 268435456 --tmpfs /tmp --size 1048576 --tmpfs /run
   --setenv HOME /tmp --setenv TMPDIR /tmp --setenv LC_ALL C --setenv TZ UTC --setenv PATH /usr/bin:/bin --chdir /)
 registrar ensaio-qa /usr/bin/timeout -k 5s 85s "${base[@]}" "${execucao[@]}" --setenv FREQUENCIAPP_SUPERVISOR_QA 1 \
-  /runtime/lancador.test -test.v -test.run '^Test(ProcessoSupervisor|DespachoProtegido)QA$' -test.timeout=75s
+  /runtime/lancador.test -test.v -test.run '^Test(ProcessoSupervisor|DespachoProtegido|DespachoCiclo)QA$' -test.timeout=75s
 # UID zero apenas no namespace descartável, sem capacidades. Tanto /etc
 # como /tmp são tmpfs, nunca bind de configuração ou journal do host.
 registrar ensaio-estavel /usr/bin/timeout -k 5s 20s "${base[@]}" --uid 0 --gid 0 "${execucao[@]}" --tmpfs /etc \

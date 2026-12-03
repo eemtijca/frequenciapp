@@ -31,12 +31,12 @@ func ConciliarAtualizacao(ctx context.Context, m *execucao.Motor, e Ensaio, p Pl
 			if err != nil || b != t.Backup || b.DumpSHA256 != a.Aprovacao.BackupSHA256 {
 				return b, nil, recuperacao.ErrBackup
 			}
-			c, err = prepararComposto(e, p, a)
+			c, err = prepararComposto(e, p, a, viaHistorica)
 			if err != nil {
 				return b, nil, err
 			}
 			return b, func(ctx context.Context, t execucao.Tentativa, usar func(execucao.Observar, func() error) error) error {
-				return c.observar(e, p, a, t, func(observarBanco execucao.Observar, conferirPin func() error) error {
+				return c.observar(e, p, a, t, viaHistorica, func(observarBanco execucao.Observar, conferirPin func() error) error {
 					pasta, err := c.raiz.OpenRoot(t.Operacao)
 					if err != nil {
 						return migrador.ErrAutorizacao

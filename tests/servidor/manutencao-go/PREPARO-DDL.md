@@ -26,9 +26,11 @@ O supervisor confere os 57 SQLs do intervalo `39eec61` a `c9ec456`, prepara as 5
 
 Antes e depois, o supervisor lê o banco por `docker exec` no ID fixado. Exige histórico ordenado com nomes e checksums exatos, de 53 a 57 registros, criação de `trabalhos`, criação do índice `trabalhos_mensal_aberto_uk`, adição de `latitude` e `rota_ordem` e preservação da linha testemunha. A instância, o socket e a montagem devem permanecer os mesmos.
 
+Um leitor confiável, em processo distinto do aplicador e do supervisor, mede `sem_commit` antes do DDL e `ja_aplicado` após a retirada do marcador. A chamada direta no supervisor deve ser recusada pelo UID divergente. No leitor, dispositivo e inode permanecem os do socket fixado; o caminho muda apenas para a projeção. O processo opera sob UID 1000, sem chave, Engine, instalação adotada ou marcador, com namespaces de rede, montagem e PID próprios. A entrada limitada não transporta SQL: o leitor relê os 57 blobs fixados somente para validar o inventário e usa as consultas fixas de `migrador.ObservarTransicao`. O supervisor só aceita os dois estados previstos após saída zero do processo e reconferência do pin.
+
 O SHA-256 exigido pelo migrador vem de um dump real em memória. O dump não é exportado nem restaurado; o banco de referência vem de `CREATE DATABASE ... TEMPLATE`. Não há troca de app, journal, custódia ou emissão de prova administrativa. O ensaio não autoriza produção.
 
-O controle `TestTransicaoDDLSemEngine` usa a mesma função de aplicação e medição em PostgreSQL 17 real, sem Engine. Além da projeção descrita acima, execute `bash tests/servidor/manutencao-go/projetar-sql.sh DIRETORIO_PRIVADO` e monte o conteúdo resultante em `/runtime` somente para leitura, junto ao binário. Selecione `-test.run='^TestTransicaoDDLSemEngine$' -test.v -test.timeout=60s`. Esse controle não substitui a execução hospedada.
+O controle `TestTransicaoDDLSemEngine` usa o mesmo leitor, a aplicação e a medição em PostgreSQL 17 real, sem Engine. Além da projeção descrita acima, execute `bash tests/servidor/manutencao-go/projetar-sql.sh DIRETORIO_PRIVADO` e monte o conteúdo resultante em `/runtime` somente para leitura, junto ao binário. Selecione `-test.run='^TestTransicaoDDLSemEngine$' -test.v -test.timeout=60s`. No controle offline o leitor é um processo filho sob o UID do socket, no mesmo perímetro descartável do supervisor; não demonstra a troca de UID e o bind entre namespaces da execução hospedada.
 
 ## Ensaio combinado: troca do app e DDL
 

@@ -172,7 +172,10 @@ function criarDeps({ raiz, cenario, chamadas }) {
     lerEstado,
     gravarEstado,
     gravarArquivoAtomico,
-    comandoExiste: (nome) => ["ss", "ufw", "systemctl", "timedatectl"].includes(nome),
+    comandoExiste: (nome) =>
+      nome === "systemctl"
+        ? !cenario.semSystemctl
+        : ["ss", "ufw", "timedatectl", "crontab", "cron"].includes(nome),
     adquirirTrava: () => {
       if (cenario.travaOcupada) {
         throw new ErroInstalador("E_VALIDACAO", "A trava do instalador está ocupada.", {
@@ -191,6 +194,17 @@ function simular(contexto, comando, argumentos, opcoes) {
   const { raiz, cenario, chamadas } = contexto;
   chamadas.push({ comando, argumentos, opcoes });
   const nome = path.basename(String(comando));
+  if (nome === "go") {
+    if (argumentos[0] === "version") {
+      if (cenario.semGo) return { ...falha(), erro: { code: "ENOENT" } };
+      return ok(`go version go${cenario.versaoGo ?? "1.26.11"} linux/amd64\n`);
+    }
+    if (cenario.falhaBuildGo) return falha("falha sintética na compilação");
+    fs.writeFileSync(argumentos[argumentos.indexOf("-o") + 1], "binário sintético", {
+      mode: 0o755,
+    });
+    return ok("");
+  }
   if (nome === "id") {
     if (argumentos[0] === "-u") return ok("1000");
     if (argumentos[0] === "-nG") return ok("frequenciapp docker");
@@ -264,7 +278,16 @@ function simular(contexto, comando, argumentos, opcoes) {
   if (nome === "useradd" || nome === "usermod" || nome === "chown" || nome === "chmod") {
     return ok("");
   }
-  if (nome === "systemctl") return ok("active");
+  if (nome === "systemctl") {
+    if (argumentos[0] === "daemon-reload" && cenario.recargaSystemd) {
+      if (cenario.recargaSystemd.falha) return falha("recarga simulada indisponível");
+      cenario.recargaSystemd.unidadeCarregada = fs.readFileSync(
+        path.join(raiz, "etc/systemd/system/frequenciapp-falha@.service"),
+        "utf8",
+      );
+    }
+    return ok("active");
+  }
   if (nome === "ufw") {
     if (argumentos[0] === "status") return ok("Status: active\n22/tcp ALLOW Anywhere\n");
     return ok("");
@@ -1733,6 +1756,156 @@ describe("aplicar do perfil simples", () => {
     assert.equal(pulado.json.ok, true);
     assert.equal(pulado.json.etapas.find((item) => item.id === "saude").estado, "pulada");
     assert.equal(cenarioPulado.backups, 1);
+  });
+
+  for (const [caso, agendador, ajuste, mensagem, comandosGo] of [
+    ["Go ausente", "systemd", { semGo: true }, /Go 1\.26\.11/, ["version"]],
+    ["Go incompatível", "auto", { versaoGo: "1.26.10" }, /Go 1\.26\.11/, ["version"]],
+    ["build falho", "auto", { falhaBuildGo: true }, /compilar o notificador Go/, ["version", "-C"]],
+  ]) {
+    it(`recusa ${caso} no preflight antes de qualquer efeito funcional`, () => {
+      const { raiz, senhaAdmin } = prepararRaiz();
+      const antes = fs.readdirSync(raiz, { recursive: true }).sort();
+      const cenario = { ...cenarioPadrao(), ...ajuste };
+      const chamadas = [];
+      const resultado = executar(
+        argumentos(raiz, senhaAdmin, ["--agendador", agendador]),
+        criarDeps({ raiz, cenario, chamadas }),
+      );
+      assert.equal(resultado.codigo, 7);
+      assert.equal(resultado.json.codigo, "E_VALIDACAO");
+      assert.match(resultado.json.erros[0].mensagem, mensagem);
+      assert.equal(fs.existsSync(estadoDaRaiz(raiz)), false, "não grava estado");
+      assert.deepEqual(fs.readdirSync(raiz, { recursive: true }).sort(), antes);
+      assert.deepEqual(
+        resultado.json.etapas.map(({ id, estado }) => [id, estado]),
+        [["preflight", "falhou"]],
+      );
+      assert.deepEqual(
+        chamadas.map(({ comando, argumentos: [primeiro] }) => [comando, primeiro]),
+        [["ss", "-ltn"], ...comandosGo.map((argumento) => ["go", argumento])],
+      );
+    });
+  }
+
+  for (const agendador of ["cron", "auto"]) {
+    it(`instala cron com --agendador ${agendador} sem consultar Go`, () => {
+      const { raiz, senhaAdmin } = prepararRaiz();
+      const cenario = { ...cenarioPadrao(), semGo: true, semSystemctl: agendador === "auto" };
+      const chamadas = [];
+      const resultado = executar(
+        argumentos(raiz, senhaAdmin, ["--agendador", agendador]),
+        criarDeps({ raiz, cenario, chamadas }),
+      );
+      assert.equal(resultado.codigo, 0, JSON.stringify(resultado.json?.erros));
+      assert.equal(
+        resultado.json.etapas.find(({ id }) => id === "agendador").detalhes.agendador,
+        "cron",
+      );
+      assert.ok(
+        chamadas.some(({ argumentos: [script] }) => script?.endsWith("instalar-rotinas.sh")),
+      );
+      assert.equal(
+        chamadas.some(({ comando }) => comando === "go"),
+        false,
+      );
+    });
+  }
+
+  it("valida Go em --retomar com agendador pendente sem revalidar etapas anteriores", () => {
+    const { raiz, senhaAdmin } = prepararRaiz();
+    const caminho = estadoDaRaiz(raiz);
+    const cenario = cenarioPadrao();
+    const args = argumentos(raiz, senhaAdmin);
+    assert.equal(executar(args, criarDeps({ raiz, cenario, chamadas: [] })).codigo, 0);
+    const estado = lerEstado({ caminho }).estado;
+    estado.etapas = estado.etapas.filter(({ id }) => !["agendador", "firewall"].includes(id));
+    gravarEstado(estado, { caminho });
+    const antes = fs.readFileSync(caminho);
+    const log = path.join(raiz, "var/log/frequenciapp/instalador.log");
+    const logAntes = fs.readFileSync(log);
+    const chamadas = [];
+    const resultado = executar(
+      [...args, "--retomar"],
+      criarDeps({ raiz, cenario: { ...cenario, semGo: true }, chamadas }),
+    );
+    assert.equal(resultado.codigo, 7);
+    assert.match(resultado.json.erros[0].mensagem, /Go 1\.26\.11/);
+    assert.ok(fs.readFileSync(caminho).equals(antes), "preserva os bytes do estado");
+    assert.ok(fs.readFileSync(log).equals(logAntes), "preserva os bytes do log");
+    assert.deepEqual(
+      chamadas.map(({ comando }) => comando),
+      ["ss", "go"],
+    );
+  });
+
+  it("instala o binário preparado no preflight sem recompilar e retoma depois sem Go", () => {
+    const { raiz, senhaAdmin } = prepararRaiz();
+    const cenario = cenarioPadrao();
+    const chamadas = [];
+    const args = argumentos(raiz, senhaAdmin);
+    const resultado = executar(args, criarDeps({ raiz, cenario, chamadas }));
+    assert.equal(resultado.codigo, 0, JSON.stringify(resultado.json?.erros));
+    assert.deepEqual(
+      chamadas
+        .filter(({ comando }) => comando === "go")
+        .map(({ argumentos: [primeiro] }) => primeiro),
+      ["version", "-C"],
+    );
+    assert.ok(
+      chamadas.findIndex(
+        ({ comando, argumentos }) => comando === "go" && argumentos.includes("build"),
+      ) < chamadas.findIndex(({ comando }) => comando === "apt-get"),
+    );
+    const binario = path.join(raiz, "usr/local/libexec/frequenciapp/notificar-falha");
+    assert.equal(fs.readFileSync(binario, "utf8"), "binário sintético");
+    assert.equal(fs.statSync(binario).mode & 0o777, 0o755);
+
+    chamadas.length = 0;
+    const retomada = executar(
+      [...args, "--desde-etapa", "firewall"],
+      criarDeps({ raiz, cenario: { ...cenario, semGo: true }, chamadas }),
+    );
+    assert.equal(retomada.codigo, 0, JSON.stringify(retomada.json?.erros));
+    assert.equal(
+      chamadas.some(({ comando }) => comando === "go"),
+      false,
+    );
+  });
+
+  it("retoma a recarga do systemd quando a unidade já foi gravada", () => {
+    const { raiz, senhaAdmin } = prepararRaiz();
+    const legado = "ExecStart=/opt/frequenciapp/scripts/servidor/notificar-falha.sh\n";
+    const recargaSystemd = { falha: true, unidadeCarregada: legado };
+    const cenario = { ...cenarioPadrao(), recargaSystemd };
+    const chamadas = [];
+    const args = argumentos(raiz, senhaAdmin);
+    const deps = criarDeps({ raiz, cenario, chamadas });
+
+    const primeiro = executar(args, deps);
+    assert.equal(primeiro.codigo, 7);
+    assert.match(primeiro.json.erros[0].mensagem, /recarregar o systemd/);
+    assert.equal(cenario.recargaSystemd.unidadeCarregada, legado);
+    const unidade = path.join(raiz, "etc/systemd/system/frequenciapp-falha@.service");
+    const novo = fs.readFileSync(unidade, "utf8");
+    assert.match(novo, /^ExecStart=.*libexec\/frequenciapp\/notificar-falha\b/m);
+
+    chamadas.length = 0;
+    recargaSystemd.falha = false;
+    const retomada = executar([...args, "--retomar"], deps);
+    assert.equal(retomada.codigo, 0, JSON.stringify(retomada.json?.erros));
+    assert.equal(fs.readFileSync(unidade, "utf8"), novo);
+    assert.equal(recargaSystemd.unidadeCarregada, novo, "o systemd ainda carrega a unidade antiga");
+    assert.equal(
+      chamadas.filter(
+        ({ comando, argumentos }) => comando === "systemctl" && argumentos[0] === "daemon-reload",
+      ).length,
+      1,
+    );
+    assert.equal(
+      retomada.json.etapas.find(({ id }) => id === "agendador").detalhes.semMudancas,
+      false,
+    );
   });
 
   it("recusa porta ocupada antes de criar estado", () => {

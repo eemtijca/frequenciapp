@@ -49,12 +49,18 @@ type Adocao struct {
 // recursos e a autoridade não podem ser substituídos enquanto a operação detém a trava.
 type ConferirAdocao func(context.Context, Adocao) error
 
+// GuardaPartida é somente leitura. A rotina a chama sob a trava comum, após
+// conferir a autoridade, tanto no preparo quanto entre a intenção e o primeiro
+// efeito. Ela não participa das verificações depois que a fase parte.
+type GuardaPartida func(context.Context) error
+
 type Resultado struct {
 	Decisao  agenda.Decisao
 	Conjunto copia.Conjunto
 	// Quando Dropbox for obrigatório, guardar o catálogo fora dos dois destinos.
 	CatalogoDropbox *CatalogoDropbox    `json:",omitempty"`
 	RetencaoLocal   *execucao.Evidencia `json:",omitempty"`
+	registroDropbox RegistroDropbox
 }
 
 var errSemPartida = errors.New("política não permite iniciar o backup")
@@ -63,7 +69,7 @@ var errSemPartida = errors.New("política não permite iniciar o backup")
 // seus artefatos e confirmar o desfecho no journal comum. Uma decisão de não
 // executar não grava intenção. Não retoma nem repete operações incertas.
 func Executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao) (Resultado, error) {
-	return executar(ctx, modo, a, conferir, nil, nil)
+	return executar(ctx, modo, a, conferir, nil, nil, nil)
 }
 
 // ExecutarComDropbox exige a adoção protegida do mesmo adaptador e confirma
@@ -72,10 +78,19 @@ func ExecutarComDropbox(ctx context.Context, modo Modo, a Adocao, conferir Confe
 	if d == nil {
 		return Resultado{}, ErrAutoridade
 	}
-	return executar(ctx, modo, a, conferir, d, nil)
+	return executar(ctx, modo, a, conferir, d, nil, nil)
 }
 
-func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao, d *espelho.Dropbox, consultar ConsultarRetencaoLocal) (Resultado, error) {
+// ExecutarComDropboxAutorizado exige também uma guarda de partida fornecida
+// pelo coordenador. A guarda vale para os dois modos, sem substituir a adoção.
+func ExecutarComDropboxAutorizado(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao, d *espelho.Dropbox, partida GuardaPartida) (Resultado, error) {
+	if d == nil || partida == nil {
+		return Resultado{}, ErrAutoridade
+	}
+	return executar(ctx, modo, a, conferir, d, nil, partida)
+}
+
+func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao, d *espelho.Dropbox, consultar ConsultarRetencaoLocal, partida GuardaPartida) (Resultado, error) {
 	if conferir == nil || !hashValido(a.RevisaoSHA256) {
 		return Resultado{}, ErrAutoridade
 	}
@@ -98,6 +113,7 @@ func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao,
 	var r Resultado
 	var conjunto copia.Conjunto
 	var catalogo *CatalogoDropbox
+	var tentativa execucao.Tentativa
 	copiador := copia.Motor{DiretorioPostgres: a.DiretorioPostgres, BinarioGPG: a.BinarioGPG, ChaveiroGPG: a.ChaveiroGPG}
 	provaBackup, err := motor.ExecutarPreparado(ctx, a.Alvo, func(ctx context.Context) (execucao.OperacaoPreparada, error) {
 		agora := time.Now()
@@ -134,8 +150,13 @@ func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao,
 				return execucao.OperacaoPreparada{}, err
 			}
 		}
+		if partida != nil {
+			if err := partida(ctx); err != nil {
+				return execucao.OperacaoPreparada{}, err
+			}
+		}
 		return execucao.OperacaoPreparada{
-			Pedido:                  execucao.Pedido{Acao: execucao.BackupBanco, PlanoSHA256: hashPlano(a, modo)},
+			Pedido:                  execucao.Pedido{Acao: execucao.BackupBanco, PlanoSHA256: DigestPlanoBackup(a, modo)},
 			ConferirAntesDaIntencao: conferirAntesDaIntencao,
 			Aplicar: func(ctx context.Context, t execucao.Tentativa) error {
 				if err := validar(ctx); err != nil {
@@ -145,6 +166,11 @@ func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao,
 				// Depois da intenção, uma recusa não apaga a pendência.
 				if modo == Agendado && conferirHorario() != agenda.Executar {
 					return errSemPartida
+				}
+				if partida != nil {
+					if err := partida(ctx); err != nil {
+						return err
+					}
 				}
 				var err error
 				if a.ArquivoAmbiente == "" {
@@ -163,6 +189,7 @@ func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao,
 					return err
 				}
 				catalogo = &CatalogoDropbox{Conjunto: conjunto, Manifesto: m}
+				tentativa = t
 				return d.PublicarAutorizado(ctx, filepath.Join(a.DiretorioCopia, conjunto.Base), m, t.IntencaoSHA256, validar)
 			},
 			Observar: func(ctx context.Context, t execucao.Tentativa) (execucao.Evidencia, error) {
@@ -179,10 +206,11 @@ func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao,
 				}
 				prova := conjunto.ReciboSHA256
 				if d != nil {
-					if err := validar(ctx); err != nil {
-						return execucao.Evidencia{}, err
-					}
 					prova = catalogo.SHA256(a)
+				}
+				// Integridade dos artefatos não confirma a vigência da adoção.
+				if err := validar(ctx); err != nil {
+					return execucao.Evidencia{}, err
 				}
 				return evidencia(t, prova), nil
 			},
@@ -196,6 +224,9 @@ func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao,
 	}
 	r.Conjunto = conjunto
 	r.CatalogoDropbox = catalogo
+	if catalogo != nil {
+		r.registroDropbox = RegistroDropbox{tentativa: tentativa, evidencia: provaBackup}
+	}
 	if consultar != nil {
 		e, err := reterAposBackup(ctx, motor, a, validar, consultar, BackupConfirmado{Conjunto: conjunto, Evidencia: provaBackup})
 		if err != nil {
@@ -249,7 +280,9 @@ func caminhosDisjuntos(a, b string) bool {
 	return !strings.HasPrefix(a+"/", b+"/") && !strings.HasPrefix(b+"/", a+"/")
 }
 
-func hashPlano(a Adocao, modo Modo) string {
+// DigestPlanoBackup vincula a decisão de autoridade à intenção do backup.
+// Preserva o JSON histórico do plano, incluindo o campo Senha sempre vazio.
+func DigestPlanoBackup(a Adocao, modo Modo) string {
 	a.Banco.Senha = ""
 	return hashJSON(struct {
 		Acao   execucao.Acao
