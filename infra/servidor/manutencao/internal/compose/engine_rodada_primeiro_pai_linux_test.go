@@ -16,7 +16,7 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiadigital"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
@@ -324,8 +324,8 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 		}
 		guarda := guardaPartidaAdocaoQA{journal: raiz, trava: travaFD, alvo: alvo, plano: esperado.Vinculo.PlanoSHA256, backup: mat.vinculo,
 			consumo: execucao.ConsumoQualificacao{Epoca: entrada.Epoca, Sequencia: entrada.Sequencia, ManifestoSHA256: sha, AnteriorSHA256: i.Ancora}}
-		vCustodia := custodiadigital.Vinculo{Alvo: alvo, ReciboSHA256: mater.Recibo, Manifesto: mat.manifesto}
-		aplicar := func(ctx context.Context, v custodiadigital.Vinculo) error {
+		vCustodia := custodia.Vinculo{Alvo: alvo, ReciboSHA256: mater.Recibo, Manifesto: mat.manifesto}
+		aplicar := func(ctx context.Context, v custodia.Vinculo) error {
 			// A guarda já conferiu a intenção e o flock. Entrega uma cópia
 			// antes do ACK da fixação, portanto antes de autorizar o DDL.
 			copia := partidaRetidaQA{trava: travaFD}
@@ -345,7 +345,7 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 			marcar("fixacao-custodia-confirmada")
 			return nil
 		}
-		conferir := func(ctx context.Context, v custodiadigital.Vinculo) error {
+		conferir := func(ctx context.Context, v custodia.Vinculo) error {
 			if !semMarcadorRodadaQA(autorizacao, raiz, v.IntencaoSHA256) {
 				marcar("revogacao-da-autorizacao-ddl-nao-confirmada")
 				return errAtorPrimeiroPaiQA
@@ -380,8 +380,8 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 			inventario: func(ctx context.Context) (inventarioPartidaPrimeiroPaiQA, error) {
 				return descarte.ler(ctx, vinculo.Inventario.App)
 			},
-			terminal: func(ctx context.Context, op, digest string) (custodiadigital.ReciboTerminal, error) {
-				var r custodiadigital.ReciboTerminal
+			terminal: func(ctx context.Context, op, digest string) (custodia.ReciboTerminal, error) {
+				var r custodia.ReciboTerminal
 				fd, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(partida.descritor), syscall.F_DUPFD_CLOEXEC, 0)
 				if errno != 0 {
 					return r, errno

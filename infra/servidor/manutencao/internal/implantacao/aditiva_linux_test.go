@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiadigital"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
@@ -104,7 +104,7 @@ func pedidoCompostoAditivoQA(t *testing.T) (implantacao.Pedido, runtimeAditivoQA
 	plano := migracaooperacional.Plano{Vinculo: vinculo, Aprovacao: a, AmbienteSHA256: id("8"), CustodiaSHA256: id("9")}
 	e := migracaooperacional.Ensaio{Custodia: migracaooperacional.CustodiaComposta{
 		Manifesto: espelho.Manifesto{Destino: "sintetico", Membros: make([]espelho.Membro, 3)},
-		Solicitar: func(context.Context, custodiadigital.Vinculo) error {
+		Solicitar: func(context.Context, custodia.Vinculo) error {
 			t.Fatal("Fixação solicitada sem destino protegido.")
 			return nil
 		},

@@ -28,9 +28,9 @@ registrar build /usr/bin/setpriv --no-new-privs /usr/bin/bwrap --unshare-all --u
   --setenv GOTOOLCHAIN local --setenv GOENV off --setenv GOPROXY off --setenv GOSUMDB off --setenv GOWORK off \
   --setenv CGO_ENABLED 0 --setenv GOMAXPROCS 2 --chdir /src /bin/bash -ec '
     test ! -e /run/docker.sock && test ! -e /home/ubuntu && test "$(wc -l </proc/net/route)" = 1
-    go build -buildvcs=false -o /out/ator ./internal/custodiadigital/testdata/ator
-    dependencias=$(go list -deps ./cmd/frequenciapp-manutencao-supervisor)
-    [[ $dependencias != *custodiadigital* ]]
+    go build -buildvcs=false -o /out/ator ./internal/custodia/testdata/ator
+    go build -buildvcs=false -o /out/supervisor ./cmd/frequenciapp-manutencao-supervisor
+    ! go tool nm /out/supervisor | grep -Eq "internal/custodia\.\(\*Custodia\)\.(Fixar|ConfirmarTerminal)"
   '
 registrar processos env -i /usr/bin/setpriv --no-new-privs /usr/bin/timeout -k 3s 40s \
-  /usr/bin/python3 -I "$modulo/internal/custodiadigital/ensaiar.py" "$rodada"
+  /usr/bin/python3 -I "$modulo/internal/custodia/ensaiar.py" "$rodada"

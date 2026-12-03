@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiadigital"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
@@ -260,7 +260,7 @@ func (i entradaAdocaoQA) abrir(ctx context.Context, c *net.UnixConn, registrar f
 		return zero, nil, errAtorPrimeiroPaiQA
 	}
 	registrar("cofre-autorizacao")
-	leitura, err := custodiadigital.AbrirLeitura(cofreAdocaoPrimeiroPaiQA)
+	leitura, err := custodia.AbrirLeitura(cofreAdocaoPrimeiroPaiQA)
 	if err != nil {
 		return zero, nil, errAtorPrimeiroPaiQA
 	}
