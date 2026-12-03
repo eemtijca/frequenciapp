@@ -75,7 +75,7 @@ func (m *Motor) ExecutarAtualizacaoComMigracao(ctx context.Context, alvo string,
 
 func (a Acao) requerBackup() bool { return a == Migrar || a == AtualizarComMigracao }
 
-// RetomarMigracao só admite o observador depois de recomprovar o backup e o
+// RetomarMigracao só admite o observacao depois de recomprovar o backup e o
 // plano da pendência. Não recebe aplicador nem revalida vigência para escrever.
 func (m *Motor) RetomarMigracao(ctx context.Context, alvo, base, plano string,
 	preparar func(context.Context) (recuperacao.Comprovada, Observar, error)) (Evidencia, error) {

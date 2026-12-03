@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 const limiteRetratoAtorQA = 64 << 10
@@ -71,8 +71,8 @@ func (s supervisorPartidaPrimeiroPaiQA) responderObservacao(ctx context.Context,
 // assinada sai diretamente da referência; o quadro do ator não alimenta o leitor.
 // O supervisor comprova o peer físico. O retrato abre a primeira conexão pelo
 // descritor do mesmo inode, com alias local ao cliente PostgreSQL.
-func observadorAdocaoPrimeiroPaiQA(p implantacao.Pedido, c Configuracao, adotada retratoapp.Esperado,
-	fonte observador.SocketEsperado, pidPG int32) (ObservadorAditivo, error) {
+func observacaoAdocaoPrimeiroPaiQA(p implantacao.Pedido, c Configuracao, adotada retrato.Esperado,
+	fonte observacao.SocketEsperado, pidPG int32) (ObservadorAditivo, error) {
 	if !perimetroOrigemPrimeiroPaiQA(adotada) || adotada.Engine.Qualificacao == nil {
 		return nil, errObservacaoPrimeiroPaiQA
 	}
@@ -81,7 +81,7 @@ func observadorAdocaoPrimeiroPaiQA(p implantacao.Pedido, c Configuracao, adotada
 		return nil, errObservacaoPrimeiroPaiQA
 	}
 	q := prova.Base.Engine.Qualificacao
-	pins := observador.PinsReferencia{ConfigApp: q.ConfigApp, HostConfigApp: q.HostConfigApp, ConfigDB: q.ConfigDB, HostConfigDB: q.HostConfigDB}
+	pins := observacao.PinsReferencia{ConfigApp: q.ConfigApp, HostConfigApp: q.HostConfigApp, ConfigDB: q.ConfigDB, HostConfigDB: q.HostConfigDB}
 	if !reflect.DeepEqual(comPins(adotada, pins), prova.Base) {
 		return nil, errObservacaoPrimeiroPaiQA
 	}
@@ -89,7 +89,7 @@ func observadorAdocaoPrimeiroPaiQA(p implantacao.Pedido, c Configuracao, adotada
 		if ctx == nil || ctx.Err() != nil {
 			return RetratoAditivo{}, errObservacaoPrimeiroPaiQA
 		}
-		var e retratoapp.Esperado
+		var e retrato.Esperado
 		var modelo string
 		switch fase {
 		case ObservarAppBase:
@@ -105,7 +105,7 @@ func observadorAdocaoPrimeiroPaiQA(p implantacao.Pedido, c Configuracao, adotada
 		}
 		defer pg.Close()
 		e.Banco.Socket = fonte
-		r, err := observarFase(ctx, retratoapp.Observar, e, prova.ImpressaoBanco, modelo)
+		r, err := observarFase(ctx, retrato.Observar, e, prova.ImpressaoBanco, modelo)
 		if err != nil || ctx.Err() != nil {
 			return RetratoAditivo{}, errObservacaoPrimeiroPaiQA
 		}

@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 func TestDDLPrimeiroPaiRecuperacaoSocketFixado(t *testing.T) {
@@ -41,7 +41,7 @@ func TestDDLPrimeiroPaiRecuperacaoSocketFixado(t *testing.T) {
 	if err := syscall.Lstat(caminho, &st); err != nil {
 		t.Fatal(err)
 	}
-	pin := observador.SocketEsperado{Caminho: caminho, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: uint64(st.Ino)}
+	pin := observacao.SocketEsperado{Caminho: caminho, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: uint64(st.Ino)}
 
 	t.Run("primeira conexão pelo descritor", func(t *testing.T) {
 		s, err := consultarRecuperacaoPrimeiroPaiQA(t.Context(), b, pin, cliente, sha)
@@ -90,17 +90,17 @@ func TestDDLPrimeiroPaiRecuperacaoSocketFixado(t *testing.T) {
 	}
 	for _, caso := range []struct {
 		nome  string
-		mudar func(*copia.Banco, *observador.SocketEsperado)
+		mudar func(*copia.Banco, *observacao.SocketEsperado)
 	}{
-		{"inode", func(_ *copia.Banco, p *observador.SocketEsperado) { p.Inode++ }},
-		{"proprietário", func(_ *copia.Banco, p *observador.SocketEsperado) { p.UID++ }},
-		{"dispositivo", func(_ *copia.Banco, p *observador.SocketEsperado) { p.Dispositivo++ }},
-		{"caminho", func(_ *copia.Banco, p *observador.SocketEsperado) { p.Caminho += ".outro" }},
-		{"nome do banco", func(b *copia.Banco, _ *observador.SocketEsperado) { b.Nome = "outro" }},
-		{"banco legado", func(b *copia.Banco, _ *observador.SocketEsperado) { b.Nome = "qa" }},
-		{"papel administrativo", func(b *copia.Banco, _ *observador.SocketEsperado) { b.Usuario = "postgres" }},
-		{"papel do aplicador", func(b *copia.Banco, _ *observador.SocketEsperado) { b.Usuario = "ensaio" }},
-		{"credencial", func(b *copia.Banco, _ *observador.SocketEsperado) { b.Senha = "nao-herdar" }},
+		{"inode", func(_ *copia.Banco, p *observacao.SocketEsperado) { p.Inode++ }},
+		{"proprietário", func(_ *copia.Banco, p *observacao.SocketEsperado) { p.UID++ }},
+		{"dispositivo", func(_ *copia.Banco, p *observacao.SocketEsperado) { p.Dispositivo++ }},
+		{"caminho", func(_ *copia.Banco, p *observacao.SocketEsperado) { p.Caminho += ".outro" }},
+		{"nome do banco", func(b *copia.Banco, _ *observacao.SocketEsperado) { b.Nome = "outro" }},
+		{"banco legado", func(b *copia.Banco, _ *observacao.SocketEsperado) { b.Nome = "qa" }},
+		{"papel administrativo", func(b *copia.Banco, _ *observacao.SocketEsperado) { b.Usuario = "postgres" }},
+		{"papel do aplicador", func(b *copia.Banco, _ *observacao.SocketEsperado) { b.Usuario = "ensaio" }},
+		{"credencial", func(b *copia.Banco, _ *observacao.SocketEsperado) { b.Senha = "nao-herdar" }},
 	} {
 		t.Run("recusa destino divergente/"+caso.nome, func(t *testing.T) {
 			banco, p := b, pin

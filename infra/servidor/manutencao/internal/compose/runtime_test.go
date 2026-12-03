@@ -23,8 +23,8 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 func id(c string) string { return strings.Repeat(c, 64) }
@@ -35,7 +35,7 @@ const (
 	sqlSintetico      = "SELECT 1;"
 )
 
-func abrirSocketPrivado(t *testing.T, p string) (observador.SocketEsperado, *net.UnixListener) {
+func abrirSocketPrivado(t *testing.T, p string) (observacao.SocketEsperado, *net.UnixListener) {
 	t.Helper()
 	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: p, Net: "unix"})
 	if err != nil {
@@ -46,7 +46,7 @@ func abrirSocketPrivado(t *testing.T, p string) (observador.SocketEsperado, *net
 	if err := syscall.Lstat(p, &st); err != nil {
 		t.Fatal(err)
 	}
-	return observador.SocketEsperado{Caminho: p, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}, l
+	return observacao.SocketEsperado{Caminho: p, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}, l
 }
 
 const modoClientePrivado = "cliente-compose-sintetico"
@@ -75,12 +75,12 @@ func TestMain(m *testing.M) {
 }
 
 type executorPrivado struct {
-	pin      observador.SocketEsperado
+	pin      observacao.SocketEsperado
 	apelido  string
 	executar func(context.Context, *exec.Cmd) error
 }
 
-func (e *executorPrivado) ConferirSocket(_ context.Context, pin observador.SocketEsperado) error {
+func (e *executorPrivado) ConferirSocket(_ context.Context, pin observacao.SocketEsperado) error {
 	var st syscall.Stat_t
 	if pin != e.pin || syscall.Stat(e.apelido, &st) != nil || st.Mode&syscall.S_IFMT != syscall.S_IFSOCK ||
 		st.Uid != pin.UID || uint64(st.Dev) != pin.Dispositivo || st.Ino != pin.Inode {
@@ -89,7 +89,7 @@ func (e *executorPrivado) ConferirSocket(_ context.Context, pin observador.Socke
 	return nil
 }
 
-func (e *executorPrivado) ExecutarCompose(ctx context.Context, pin observador.SocketEsperado, partida implantacao.Partida) error {
+func (e *executorPrivado) ExecutarCompose(ctx context.Context, pin observacao.SocketEsperado, partida implantacao.Partida) error {
 	if err := e.ConferirSocket(ctx, pin); err != nil {
 		return err
 	}
@@ -176,7 +176,7 @@ func prepararEnsaio(t *testing.T) *ensaio {
 		t.Fatal(err)
 	}
 	evid := implantacao.EvidenciaAtestada{Vinculo: plano.Dados(), ImagemBaseID: "sha256:" + id("4"), ImagemAlvoID: "sha256:" + id("5")}
-	instancias := map[string]observador.ServicoEsperado{
+	instancias := map[string]observacao.ServicoEsperado{
 		"app":   {ID: id("1"), Inicio: inicio, Redes: []string{"qa_interna"}},
 		"db":    {ID: id("2"), Inicio: inicio, Redes: []string{"qa_interna"}},
 		"caddy": {ID: id("3"), Inicio: inicio, Redes: []string{"qa_interna"}},
@@ -194,11 +194,11 @@ func prepararEnsaio(t *testing.T) *ensaio {
 			Revisao: base, RevisaoSaude: base, SHA256Modelo: plano.Dados().SHA256ModeloBase, Saudavel: true},
 		MigracoesBase: lote.Inventario{Revisao: base, Entradas: inventario}, MigracoesAlvo: lote.Inventario{Revisao: alvo, PrimeiroPai: base, Entradas: inventario}}
 	prova := ProvaConfiguracao{Formato: 1, Papel: "configuracao-troca-app", AlvoOperacional: local, Evidencia: evid, ImpressaoBanco: banco,
-		Base: retratoapp.Esperado{Engine: observador.Esperado{Socket: pin, Daemon: "engine-qa", Raiz: "/dados-sinteticos", Projeto: "qa",
+		Base: retrato.Esperado{Engine: observacao.Esperado{Socket: pin, Daemon: "engine-qa", Raiz: "/dados-sinteticos", Projeto: "qa",
 			RevisaoApp: base, ImagemAppID: evid.ImagemBaseID, ReferenciaCandidata: ref, ImagemCandidataID: evid.ImagemAlvoID,
-			Servicos: instancias, Redes: redes, RedeBanco: "qa_interna", VolumeBanco: observador.VolumeBanco{Nome: "qa_db", Origem: "/dados/qa", Destino: "/pgdata"},
-			Qualificacao: &observador.ContratoQualificacao{ConfigApp: id("a"), HostConfigApp: id("b"), ConfigDB: id("c"), HostConfigDB: id("d"), ImagemDB: "sha256:" + id("e"), Banco: "qa", UsuarioApp: "app", Schema: "public", PortaDB: 5432}},
-			Banco: retratoapp.BancoEsperado{Nome: "qa", Schema: "public", UsuarioLeitura: "leitor", DiretorioDados: "/pgdata", Porta: 5432}},
+			Servicos: instancias, Redes: redes, RedeBanco: "qa_interna", VolumeBanco: observacao.VolumeBanco{Nome: "qa_db", Origem: "/dados/qa", Destino: "/pgdata"},
+			Qualificacao: &observacao.ContratoQualificacao{ConfigApp: id("a"), HostConfigApp: id("b"), ConfigDB: id("c"), HostConfigDB: id("d"), ImagemDB: "sha256:" + id("e"), Banco: "qa", UsuarioApp: "app", Schema: "public", PortaDB: 5432}},
+			Banco: retrato.BancoEsperado{Nome: "qa", Schema: "public", UsuarioLeitura: "leitor", DiretorioDados: "/pgdata", Porta: 5432}},
 		Alvo: PinsApp{Config: id("f"), HostConfig: id("0")}}
 	e := &ensaio{p: p, prova: prova, motor: m, cfgMotor: cfgMotor, journal: journal, trava: trava, alias: alias, listener: listener}
 	e.c.Executor = &executorPrivado{pin: pin, apelido: alias, executar: func(ctx context.Context, cmd *exec.Cmd) error {
@@ -273,8 +273,8 @@ func (e *ensaio) exigirJournal(t *testing.T, n int, concluido bool) {
 	}
 }
 
-func (e *ensaio) observar(t *testing.T, conferir func(retratoapp.Esperado) error) func(context.Context, retratoapp.Esperado) (retratoapp.Retrato, error) {
-	return func(_ context.Context, entrada retratoapp.Esperado) (retratoapp.Retrato, error) {
+func (e *ensaio) observar(t *testing.T, conferir func(retrato.Esperado) error) func(context.Context, retrato.Esperado) (retrato.Retrato, error) {
+	return func(_ context.Context, entrada retrato.Esperado) (retrato.Retrato, error) {
 		e.observacoes++
 		arq, err := os.Open(e.trava)
 		if err != nil {
@@ -287,10 +287,10 @@ func (e *ensaio) observar(t *testing.T, conferir func(retratoapp.Esperado) error
 		esperado := e.prova.Base.Engine
 		q := *esperado.Qualificacao
 		esperado.Qualificacao = &q
-		app := observador.Instancia{ID: id("1"), Inicio: inicio}
+		app := observacao.Instancia{ID: id("1"), Inicio: inicio}
 		if e.partidas != 0 {
 			esperado.RevisaoApp, esperado.ImagemAppID = e.prova.Evidencia.Alvo, e.prova.Evidencia.ImagemAlvoID
-			esperado.Servicos = map[string]observador.ServicoEsperado{"app": {Redes: []string{"qa_interna"}}, "db": esperado.Servicos["db"], "caddy": esperado.Servicos["caddy"]}
+			esperado.Servicos = map[string]observacao.ServicoEsperado{"app": {Redes: []string{"qa_interna"}}, "db": esperado.Servicos["db"], "caddy": esperado.Servicos["caddy"]}
 			q.ConfigApp, q.HostConfigApp = e.prova.Alvo.Config, e.prova.Alvo.HostConfig
 			app.ID = id("a")
 		}
@@ -299,12 +299,12 @@ func (e *ensaio) observar(t *testing.T, conferir func(retratoapp.Esperado) error
 		}
 		if conferir != nil {
 			if err := conferir(entrada); err != nil {
-				return retratoapp.Retrato{}, err
+				return retrato.Retrato{}, err
 			}
 		}
-		return retratoapp.Retrato{Fisico: observador.Retrato{Daemon: "engine-qa", Projeto: "qa", App: app, RevisaoApp: esperado.RevisaoApp,
+		return retrato.Retrato{Fisico: observacao.Retrato{Daemon: "engine-qa", Projeto: "qa", App: app, RevisaoApp: esperado.RevisaoApp,
 			ImagemAppID: esperado.ImagemAppID, ImagemCandidataID: esperado.ImagemCandidataID, Redes: esperado.Redes,
-			Preservados: map[string]observador.Instancia{"db": {ID: id("2"), Inicio: inicio}, "caddy": {ID: id("3"), Inicio: inicio}}},
+			Preservados: map[string]observacao.Instancia{"db": {ID: id("2"), Inicio: inicio}, "caddy": {ID: id("3"), Inicio: inicio}}},
 			ImpressaoBanco: e.p.Identidade.Banco, RevisaoSaude: esperado.RevisaoApp, Historico: []lote.Registro{
 				{Nome: migracaoSintetica, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(sqlSintetico))), Completa: true},
 			}}, nil
@@ -362,7 +362,7 @@ func TestTrocaRevogaAutoridadeDuranteRetrato(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			observar := e.observar(t, func(retratoapp.Esperado) error {
+			observar := e.observar(t, func(retrato.Esperado) error {
 				if !revogou && caso.final == (e.partidas != 0) {
 					e.exigirJournal(t, e.partidas, false)
 					if err := os.Remove(marcador); err != nil {
@@ -480,7 +480,7 @@ func TestTrocaInconclusivaPreservaIntencaoSemRepetir(t *testing.T) {
 					return errors.New("saída privada do cliente")
 				}
 			}
-			observar := e.observar(t, func(retratoapp.Esperado) error {
+			observar := e.observar(t, func(retrato.Esperado) error {
 				if caso.nome == "socket trocado entre retrato e partida" {
 					trocarApelido(t, e)
 				}

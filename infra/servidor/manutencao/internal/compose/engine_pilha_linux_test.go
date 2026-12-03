@@ -19,13 +19,13 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 type pilhaQA struct {
 	engine     *engineQA
-	esperado   retratoapp.Esperado
+	esperado   retrato.Esperado
 	testemunho []byte
 	historico  []lote.Registro
 }
@@ -166,10 +166,10 @@ func (e *engineQA) subirPilhaComSocketQA(t *testing.T, ctx context.Context, imgs
 	}
 	banco := imgs.Banco.Identidade
 	e.compose(t, ctx, []byte(cfg.BaseJSON), "up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "90")
-	servicos := map[string]observador.ServicoEsperado{}
+	servicos := map[string]observacao.ServicoEsperado{}
 	for _, nome := range []string{"app", "db"} {
 		id := e.idServico(t, ctx, nome)
-		servicos[nome] = observador.ServicoEsperado{ID: id, Inicio: e.txt(t, ctx, "inspect", "--format", "{{.State.StartedAt}}", id), Redes: []string{redeQA}}
+		servicos[nome] = observacao.ServicoEsperado{ID: id, Inicio: e.txt(t, ctx, "inspect", "--format", "{{.State.StartedAt}}", id), Redes: []string{redeQA}}
 	}
 	idBanco := servicos["db"].ID
 	// Materializa apenas o histórico sintético, nunca executa os SQLs históricos.
@@ -179,16 +179,16 @@ func (e *engineQA) subirPilhaComSocketQA(t *testing.T, ctx context.Context, imgs
  INSERT INTO public._prisma_migrations (id, checksum, migration_name, started_at, finished_at, applied_steps_count)
  SELECT 'qa-'||n, "SHA256", "Nome", '2026-01-01T00:00:00Z'::timestamptz+n*interval '1 second',
  '2026-01-01T00:00:01Z'::timestamptz+n*interval '1 second', 1 FROM linhas;`)
-	esperado := retratoapp.Esperado{Engine: observador.Esperado{Socket: e.pin, Daemon: e.id, Raiz: e.dados, Projeto: projetoQA,
+	esperado := retrato.Esperado{Engine: observacao.Esperado{Socket: e.pin, Daemon: e.id, Raiz: e.dados, Projeto: projetoQA,
 		RevisaoApp: cfg.Base, ImagemAppID: imgs.Base.Identidade.ID, ReferenciaCandidata: imgs.Alvo.Identidade.Referencia, ImagemCandidataID: imgs.Alvo.Identidade.ID,
-		Servicos: servicos, Redes: map[string]string{redeQA: rede}, RedeBanco: redeQA, VolumeBanco: observador.VolumeBanco{Nome: volumeQA, Origem: origem, Destino: pgDadosQA},
-		Qualificacao: &observador.ContratoQualificacao{ImagemDB: banco.ID, Banco: "qa", UsuarioApp: "qa_app", Schema: "public", PortaDB: 5432}}, Banco: e.pinarBancoQA(t, ctx, idBanco, origem)}
+		Servicos: servicos, Redes: map[string]string{redeQA: rede}, RedeBanco: redeQA, VolumeBanco: observacao.VolumeBanco{Nome: volumeQA, Origem: origem, Destino: pgDadosQA},
+		Qualificacao: &observacao.ContratoQualificacao{ImagemDB: banco.ID, Banco: "qa", UsuarioApp: "qa_app", Schema: "public", PortaDB: 5432}}, Banco: e.pinarBancoQA(t, ctx, idBanco, origem)}
 	p := pilhaQA{e, esperado, e.estadoBanco(t, ctx, idBanco), historico}
 	p.exigirEstado(t, ctx, imgs.Base, cfg.Base)
 	return p
 }
 
-func (e *engineQA) pinarBancoQA(t *testing.T, ctx context.Context, id, origem string) retratoapp.BancoEsperado {
+func (e *engineQA) pinarBancoQA(t *testing.T, ctx context.Context, id, origem string) retrato.BancoEsperado {
 	t.Helper()
 	caminho := origem + "/.s.PGSQL.5432"
 	var st syscall.Stat_t
@@ -199,7 +199,7 @@ func (e *engineQA) pinarBancoQA(t *testing.T, ctx context.Context, id, origem st
  'BancoOID',(SELECT oid::text FROM pg_database WHERE datname=current_database()),'SchemaOID','public'::regnamespace::oid::text,
  'InicioMicros',(extract(epoch FROM pg_postmaster_start_time())*1000000)::bigint::text);`
 	b, err := e.docker(ctx, nil, "exec", id, "psql", "-XwqAt", "-h", pgDadosQA, "-U", "postgres", "-d", "qa", "-v", "ON_ERROR_STOP=1", "-c", sql)
-	var p retratoapp.BancoEsperado
+	var p retrato.BancoEsperado
 	if err != nil || json.Unmarshal(b, &p) != nil || p.Cluster == "" || p.BancoOID == "" || p.SchemaOID == "" || p.InicioMicros == "" {
 		t.Fatal("identidade local do PostgreSQL não confirmada")
 	}
@@ -207,13 +207,13 @@ func (e *engineQA) pinarBancoQA(t *testing.T, ctx context.Context, id, origem st
 	if err != nil || len(cliente) == 0 || len(cliente) > 16<<20 {
 		t.Fatal("cliente PostgreSQL 17 indisponível")
 	}
-	p.Socket = observador.SocketEsperado{Caminho: caminho, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}
+	p.Socket = observacao.SocketEsperado{Caminho: caminho, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}
 	p.SHA256Psql, p.Porta, p.Nome, p.Schema, p.UsuarioLeitura, p.DiretorioDados = shaQA(cliente), 5432, "qa", "public", "qa_leitura", pgDadosQA+"/pgdata"
 	return p
 }
 
 // Projeta a identidade coletada na criação, sem medir pins de Config no alvo.
-func assinaturaBancoQA(t *testing.T, b retratoapp.BancoEsperado) string {
+func assinaturaBancoQA(t *testing.T, b retrato.BancoEsperado) string {
 	t.Helper()
 	return shaQA(jsonQA(t, struct {
 		Cluster, Nome, BancoOID, Schema, SchemaOID, InicioMicros, DiretorioDados string
@@ -226,7 +226,7 @@ func (p pilhaQA) exigirEstado(t *testing.T, ctx context.Context, img ImagemSelad
 	return p.observarEstadoQA(t, ctx, img, rev).ID
 }
 
-func (p pilhaQA) observarEstadoQA(t *testing.T, ctx context.Context, img ImagemSelada, rev string) observador.ServicoEsperado {
+func (p pilhaQA) observarEstadoQA(t *testing.T, ctx context.Context, img ImagemSelada, rev string) observacao.ServicoEsperado {
 	t.Helper()
 	e := p.esperado.Engine
 	e.Qualificacao = nil // A verificação independente não mede pins no adotante.
@@ -238,7 +238,7 @@ func (p pilhaQA) observarEstadoQA(t *testing.T, ctx context.Context, img ImagemS
 		app.ID, app.Inicio = "", ""
 		e.Servicos["app"] = app
 	}
-	f, err := observador.Observar(ctx, e)
+	f, err := observacao.Observar(ctx, e)
 	if err != nil {
 		t.Fatal("inventário físico da fase não confirmado:", err)
 	}
@@ -256,7 +256,7 @@ func (p pilhaQA) observarEstadoQA(t *testing.T, ctx context.Context, img ImagemS
 	if err != nil || !ok || json.Unmarshal(historico, &registros) != nil || !reflect.DeepEqual(registros, p.historico) {
 		t.Fatal("histórico do banco mudou")
 	}
-	return observador.ServicoEsperado{ID: f.App.ID, Inicio: f.App.Inicio, Redes: e.Servicos["app"].Redes}
+	return observacao.ServicoEsperado{ID: f.App.ID, Inicio: f.App.Inicio, Redes: e.Servicos["app"].Redes}
 }
 
 func exigirSaudeQA(t *testing.T, ctx context.Context, ip netip.Addr, rev string) {

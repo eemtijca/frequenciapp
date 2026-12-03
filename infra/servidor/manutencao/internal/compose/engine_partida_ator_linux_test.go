@@ -15,7 +15,7 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 const limiteAtorPrimeiroPaiQA = 4096
@@ -27,14 +27,14 @@ type quadroAtorPrimeiroPaiQA struct {
 	ModeloSHA256   string                      `json:",omitempty"`
 	IntencaoSHA256 string                      `json:",omitempty"`
 	ReciboSHA256   string                      `json:",omitempty"`
-	Engine         observador.SocketEsperado   `json:",omitzero"`
+	Engine         observacao.SocketEsperado   `json:",omitzero"`
 	Fase           FaseAditiva                 `json:",omitempty"`
 	Material       *MaterialCanalPrimeiroPaiQA `json:",omitempty"`
 }
 
 type executorAtorPrimeiroPaiQA struct {
 	canal     *net.UnixConn
-	engine    observador.SocketEsperado
+	engine    observacao.SocketEsperado
 	manifesto string
 	intencao  string
 	mu        sync.Mutex
@@ -49,7 +49,7 @@ func (a *executorAtorPrimeiroPaiQA) marco(m string) {
 
 var _ Executor = (*executorAtorPrimeiroPaiQA)(nil)
 
-func (a *executorAtorPrimeiroPaiQA) ConferirSocket(ctx context.Context, s observador.SocketEsperado) error {
+func (a *executorAtorPrimeiroPaiQA) ConferirSocket(ctx context.Context, s observacao.SocketEsperado) error {
 	if s != a.engine {
 		return errAtorPrimeiroPaiQA
 	}
@@ -72,7 +72,7 @@ func (a *executorAtorPrimeiroPaiQA) solicitar(ctx context.Context, v custodia.Vi
 	return nil
 }
 
-func (a *executorAtorPrimeiroPaiQA) ExecutarCompose(ctx context.Context, s observador.SocketEsperado, p implantacao.Partida) error {
+func (a *executorAtorPrimeiroPaiQA) ExecutarCompose(ctx context.Context, s observacao.SocketEsperado, p implantacao.Partida) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if ctx == nil || ctx.Err() != nil || s != a.engine || a.intencao == "" {
@@ -220,9 +220,9 @@ func receberAtorQA(c *net.UnixConn, uid uint32) (quadroAtorPrimeiroPaiQA, int32,
 type supervisorPartidaPrimeiroPaiQA struct {
 	emitir          func(context.Context, int32, MaterialCanalPrimeiroPaiQA) (Emissao, error)
 	recuperacao     func(context.Context) (string, error)
-	engine          observador.SocketEsperado
+	engine          observacao.SocketEsperado
 	modelo          string
-	conferirSocket  func(context.Context, observador.SocketEsperado) error
+	conferirSocket  func(context.Context, observacao.SocketEsperado) error
 	fixar           func(context.Context, int32, string, string) error
 	conferirPartida func(context.Context, int32, string, string) error
 	partir          func(context.Context) error
@@ -240,7 +240,7 @@ func (s supervisorPartidaPrimeiroPaiQA) conferirVinculoAtor(ctx context.Context,
 	return q.Material == nil && q.Fase == 0 && q.Engine == s.engine && s.conferirSocket(ctx, s.engine) == nil
 }
 
-func quadroConferenciaAtorQA(pin observador.SocketEsperado) quadroAtorPrimeiroPaiQA {
+func quadroConferenciaAtorQA(pin observacao.SocketEsperado) quadroAtorPrimeiroPaiQA {
 	return quadroAtorPrimeiroPaiQA{Acao: "conferir", Engine: pin}
 }
 

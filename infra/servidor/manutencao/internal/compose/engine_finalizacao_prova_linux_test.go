@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 func TestDDLPrimeiroPaiFinalizacao(t *testing.T) {
@@ -199,7 +199,7 @@ func prepararTravaFinalizacaoQA(t *testing.T, raiz string) (*partidaRetidaQA, fu
 	}
 }
 
-func iniciarSondaFinalizacaoQA(t *testing.T, ctx context.Context, raiz string) (observador.SocketEsperado, int32, int32, func() error) {
+func iniciarSondaFinalizacaoQA(t *testing.T, ctx context.Context, raiz string) (observacao.SocketEsperado, int32, int32, func() error) {
 	t.Helper()
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -286,7 +286,7 @@ func iniciarSondaFinalizacaoQA(t *testing.T, ctx context.Context, raiz string) (
 		peer == nil || peer.Pid != pid {
 		t.Fatal("o peer não é um filho distinto do init")
 	}
-	return observador.SocketEsperado{Caminho: nome, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}, pid, dados.PID, parar
+	return observacao.SocketEsperado{Caminho: nome, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}, pid, dados.PID, parar
 }
 
 func TestAuxiliarFinalizacaoPrimeiroPai(t *testing.T) {

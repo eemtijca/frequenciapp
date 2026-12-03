@@ -24,7 +24,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 func TestTrocaEmDoisCiclosQualificadosSemReusarSequencia(t *testing.T) {
@@ -336,14 +336,14 @@ func (e *pilha) AplicarApp(ctx context.Context, p implantacao.Partida) error {
 	if e.antesDePartir != nil {
 		e.antesDePartir()
 	}
-	return e.transporte.ExecutarCompose(ctx, observador.SocketEsperado{}, p)
+	return e.transporte.ExecutarCompose(ctx, observacao.SocketEsperado{}, p)
 }
 
-func (*pilha) ConferirSocket(context.Context, observador.SocketEsperado) error {
+func (*pilha) ConferirSocket(context.Context, observacao.SocketEsperado) error {
 	return errors.New("a fixture não tem socket Docker")
 }
 
-func (e *pilha) ExecutarCompose(ctx context.Context, _ observador.SocketEsperado, p implantacao.Partida) error {
+func (e *pilha) ExecutarCompose(ctx context.Context, _ observacao.SocketEsperado, p implantacao.Partida) error {
 	e.exigirTrava()
 	e.journal(e.partidas, true)
 	cmd, err := p.ComandoCompose(ctx)

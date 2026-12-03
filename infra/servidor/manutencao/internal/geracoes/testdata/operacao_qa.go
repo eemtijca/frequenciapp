@@ -56,10 +56,10 @@ func operacaoQA(comando string) int {
 	conferir := func(context.Context) (string, error) {
 		if comando == "ensaio-disparo" {
 			var fs syscall.Statfs_t
-			if syscall.Statfs("/observador", &fs) != nil || fs.Flags&1 == 0 { // ST_RDONLY
-				return "", errors.New("observador independente não está em montagem somente leitura")
+			if syscall.Statfs("/observacao", &fs) != nil || fs.Flags&1 == 0 { // ST_RDONLY
+				return "", errors.New("observacao independente não está em montagem somente leitura")
 			}
-			if b, err := os.ReadFile("/observador/autoridade"); err != nil || string(b) != alvo+"\n" {
+			if b, err := os.ReadFile("/observacao/autoridade"); err != nil || string(b) != alvo+"\n" {
 				return "", errors.New("autoridade sintética ausente")
 			}
 		}
@@ -134,7 +134,7 @@ func aplicarQA(tentativa execucao.Tentativa, sinal byte) error {
 }
 
 func observarQA(tentativa execucao.Tentativa, versao string) (execucao.Evidencia, error) {
-	b, err := os.ReadFile("/observador/testemunho")
+	b, err := os.ReadFile("/observacao/testemunho")
 	if err != nil || string(b) != fmt.Sprintf("%s %s %s\n", versao, tentativa.Operacao, tentativa.IntencaoSHA256) {
 		return execucao.Evidencia{}, errors.New("efeito sintético não vinculado à intenção")
 	}

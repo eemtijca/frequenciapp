@@ -34,7 +34,7 @@ func TestDDLPrimeiroPaiTestemunhoMontagens(t *testing.T) {
 		t.Run(caso.nome, func(t *testing.T) {
 			m, err := lerTabelaMontagensEngineQA(base + caso.extra)
 			if (err == nil && o.semMontagens(m, true)) != caso.valido {
-				t.Fatal("veredito incorreto sobre as montagens do observador")
+				t.Fatal("veredito incorreto sobre as montagens do observacao")
 			}
 		})
 	}
@@ -89,11 +89,11 @@ func TestDDLPrimeiroPaiPinMontagensProc(t *testing.T) {
 	}
 	var prova testemunhoMontagensEngineQA
 	if !prova.observar(os.Getpid(), true) {
-		t.Fatal("observador não admitiu as montagens da rodada")
+		t.Fatal("observacao não admitiu as montagens da rodada")
 	}
 	defer prova.run.Close()
 	if !prova.observar(os.Getpid(), true) || prova.observar(os.Getpid(), false) || prova.observar(0, true) {
-		t.Fatal("identidade do observador não foi preservada")
+		t.Fatal("identidade do observacao não foi preservada")
 	}
 }
 

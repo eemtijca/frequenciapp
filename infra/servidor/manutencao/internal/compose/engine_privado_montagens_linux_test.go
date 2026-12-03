@@ -124,7 +124,7 @@ func (o origemMontagensEngineQA) semMontagens(tabela tabelaMontagensEngineQA, ro
 }
 
 // Mantém o tmpfs fixado mesmo após a saída da rodada. Além da comparação
-// física, nenhuma montagem pode aparecer ou mudar nos dois observadores
+// física, nenhuma montagem pode aparecer ou mudar nos dois observacaoes
 // após a admissão (inclusive aliases do tmpfs posterior da referência).
 type testemunhoMontagensEngineQA struct {
 	mu                   sync.Mutex

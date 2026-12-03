@@ -136,7 +136,7 @@ func Executar(ctx context.Context, m *execucao.Motor, e Ensaio, p Plano, arquivo
 		op.Aplicar = func(ctx context.Context, t execucao.Tentativa) error {
 			return aplicar(ctx, m, escrita, e, p.AmbienteSHA256, a, t)
 		}
-		op.Observar = observador(escrita.raiz, e, p.AmbienteSHA256, a, true)
+		op.Observar = observacao(escrita.raiz, e, p.AmbienteSHA256, a, true)
 		esperado = execucao.ExpectativaQualificacao{Vinculo: v, Lote: autoridade.Lote{Anteriores: lote(a.Aprovacao.Anteriores), Novas: lote(a.Aprovacao.Novas)}}
 		return op, esperado, b, nil
 	})
@@ -158,7 +158,7 @@ func Retomar(ctx context.Context, m *execucao.Motor, e Ensaio, p Plano, arquivos
 	return m.RetomarMigracao(ctx, v.AlvoOperacional, a.Base, v.PlanoSHA256, func(ctx context.Context) (b recuperacao.Comprovada, obs execucao.Observar, err error) {
 		raiz, b, err = preparar(ctx, e, p, a)
 		if err == nil {
-			obs = observador(raiz, e, p.AmbienteSHA256, a, false)
+			obs = observacao(raiz, e, p.AmbienteSHA256, a, false)
 		}
 		return b, obs, err
 	})
@@ -293,7 +293,7 @@ func sincronizar(r *os.Root) error {
 	return errors.Join(f.Sync(), f.Close())
 }
 
-func observador(raiz *os.Root, e Ensaio, ambiente string, a migrador.Pedido, aplicado bool) execucao.Observar {
+func observacao(raiz *os.Root, e Ensaio, ambiente string, a migrador.Pedido, aplicado bool) execucao.Observar {
 	return observarLote(raiz, e, a, aplicado, func() bool { return e.AmbienteSHA256() == ambiente },
 		func(ctx context.Context, t execucao.Tentativa) error {
 			b, err := conferirBackup(ctx, t.Alvo, a, e.Backup)

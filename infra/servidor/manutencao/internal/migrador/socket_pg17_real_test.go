@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 func TestDestinoPinadoPostgres17(t *testing.T) {
@@ -70,14 +70,14 @@ func TestDestinoPinadoPostgres17(t *testing.T) {
 	if err := migrador.ValidarTransicao(p); err != nil {
 		t.Fatal(err)
 	}
-	pin := func(dir string) observador.SocketEsperado {
+	pin := func(dir string) observacao.SocketEsperado {
 		t.Helper()
 		nome := filepath.Join(dir, fmt.Sprintf(".s.PGSQL.%d", porta))
 		var st syscall.Stat_t
 		if err := syscall.Lstat(nome, &st); err != nil || st.Mode&syscall.S_IFMT != syscall.S_IFSOCK {
 			t.Fatalf("Socket de ensaio indisponível: %v", err)
 		}
-		return observador.SocketEsperado{Caminho: nome, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: uint64(st.Ino)}
+		return observacao.SocketEsperado{Caminho: nome, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: uint64(st.Ino)}
 	}
 	d := migrador.Destino{PSQL: ferramentas + "psql", Socket: a, Porta: porta, Banco: "qa", Usuario: "ensaio", SocketEsperado: pin(a)}
 	conexoes := func() int {

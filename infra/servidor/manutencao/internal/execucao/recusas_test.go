@@ -1,4 +1,4 @@
-// Verifica recusas antes que o aplicador ou o observador sejam chamados.
+// Verifica recusas antes que o aplicador ou o observacao sejam chamados.
 package execucao_test
 
 import (
@@ -25,7 +25,7 @@ func TestEntradaGenericaNaoIniciaMigracao(t *testing.T) {
 		t.Fatal("Entrada genérica chamou o aplicador de migração.")
 		return nil
 	}, func(context.Context, motor.Tentativa) (motor.Evidencia, error) {
-		t.Fatal("Entrada genérica chamou o observador de migração.")
+		t.Fatal("Entrada genérica chamou o observacao de migração.")
 		return motor.Evidencia{}, nil
 	})
 	if !errors.Is(err, motor.ErrQualificacao) {
@@ -195,7 +195,7 @@ func TestJournalIncompletoOuAdulteradoBloqueiaAsDuasEntradas(t *testing.T) {
 				return nil
 			}
 			naoObservar := func(context.Context, motor.Tentativa) (motor.Evidencia, error) {
-				t.Fatal("observador alcançado com journal inválido")
+				t.Fatal("observacao alcançado com journal inválido")
 				return motor.Evidencia{}, nil
 			}
 			if _, err := m.Executar(t.Context(), pedido, naoAplicar, naoObservar); !errors.Is(err, motor.ErrJournal) {

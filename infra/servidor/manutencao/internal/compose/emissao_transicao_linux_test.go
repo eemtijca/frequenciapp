@@ -22,8 +22,8 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 func TestEmissaoIndependenteDaTransicao(t *testing.T) { ensaiarEmissaoComposta(t, false) }
@@ -103,7 +103,7 @@ func ensaiarEmissaoComposta(t *testing.T, aditiva bool) {
 					}
 					return nil
 				},
-				MedirDados: func(_ context.Context, b retratoapp.BancoEsperado) (string, error) {
+				MedirDados: func(_ context.Context, b retrato.BancoEsperado) (string, error) {
 					if b != i.Referencia.Banco {
 						t.Fatal("leitura da massa fora da referência")
 					}
@@ -134,7 +134,7 @@ func ensaiarEmissaoComposta(t *testing.T, aditiva bool) {
 			if c.nome == "leitor ausente" {
 				observarDDL = nil
 			}
-			medir := func(_ context.Context, f observador.Esperado, refApp, refDB, hostname string) (observador.PinsReferencia, error) {
+			medir := func(_ context.Context, f observacao.Esperado, refApp, refDB, hostname string) (observacao.PinsReferencia, error) {
 				if c.nome == "leitor ausente" {
 					t.Fatal("emissor sem leitor tentou sondar a referência")
 				}
@@ -145,7 +145,7 @@ func ensaiarEmissaoComposta(t *testing.T, aditiva bool) {
 				if f.Socket != i.Referencia.Engine.Socket || img != refApp || refDB != i.Imagens.Banco.Identidade.Referencia || hostname != "db-qa" {
 					t.Fatal("medição desviada do modelo de referência")
 				}
-				pins := observador.PinsReferencia{ConfigApp: id("a"), HostConfigApp: id("b"), ConfigDB: id("c"), HostConfigDB: id("d")}
+				pins := observacao.PinsReferencia{ConfigApp: id("a"), HostConfigApp: id("b"), ConfigDB: id("c"), HostConfigDB: id("d")}
 				if trocou {
 					pins.ConfigApp = id("f")
 					if c.nome == "pins do banco divergentes" {
@@ -154,7 +154,7 @@ func ensaiarEmissaoComposta(t *testing.T, aditiva bool) {
 				}
 				return pins, nil
 			}
-			observar := func(_ context.Context, b retratoapp.Esperado) (retratoapp.Retrato, error) {
+			observar := func(_ context.Context, b retrato.Esperado) (retrato.Retrato, error) {
 				f := b.Engine
 				if b.Banco != i.Referencia.Banco || f.Socket != i.Referencia.Engine.Socket {
 					t.Fatal("retrato fora da referência")
@@ -179,11 +179,11 @@ func ensaiarEmissaoComposta(t *testing.T, aditiva bool) {
 				if trocou && c.nome == "saúde final divergente" {
 					saude = a.Base
 				}
-				return retratoapp.Retrato{Fisico: observador.Retrato{Daemon: f.Daemon, Projeto: f.Projeto, App: observador.Instancia{ID: app, Inicio: inicio},
+				return retrato.Retrato{Fisico: observacao.Retrato{Daemon: f.Daemon, Projeto: f.Projeto, App: observacao.Instancia{ID: app, Inicio: inicio},
 					RevisaoApp: f.RevisaoApp, ImagemAppID: f.ImagemAppID, ImagemCandidataID: f.ImagemCandidataID, Redes: f.Redes,
-					Preservados: map[string]observador.Instancia{"db": {ID: id("b"), Inicio: inicio}}}, RevisaoSaude: saude, ImpressaoBanco: id("1"), Historico: h}, nil
+					Preservados: map[string]observacao.Instancia{"db": {ID: id("b"), Inicio: inicio}}}, RevisaoSaude: saude, ImpressaoBanco: id("1"), Historico: h}, nil
 			}
-			trocar := func(_ context.Context, pin observador.SocketEsperado, p implantacao.Plano) error {
+			trocar := func(_ context.Context, pin observacao.SocketEsperado, p implantacao.Plano) error {
 				if pin != i.Referencia.Engine.Socket || p.Dados() != e.p.Plano.Dados() || !slices.Equal(catalogos, []migrador.Estado{migrador.SemCommit, migrador.JaAplicado}) {
 					t.Fatal("partida sem a confirmação independente do commit na referência")
 				}
@@ -251,7 +251,7 @@ func prepararEmissaoComInventariosQA(t *testing.T, inventarios func(*testing.T) 
 	adocao.Engine.Qualificacao.ImagemDB, adocao.Engine.Qualificacao.Banco = imgs.Banco.Identidade.ID, "qa_ddl"
 	adocao.Banco.Nome, adocao.Banco.Cluster, adocao.Banco.BancoOID, adocao.Banco.SchemaOID = "qa_ddl", "100", "200", "300"
 	dir := filepath.Dir(e.alias)
-	adocao.Banco.Socket = observador.SocketEsperado{Caminho: filepath.Join(dir, "não-projetado", ".s.PGSQL.5432"), Inode: 1}
+	adocao.Banco.Socket = observacao.SocketEsperado{Caminho: filepath.Join(dir, "não-projetado", ".s.PGSQL.5432"), Inode: 1}
 	ref := adocao
 	ref.Engine.Raiz, ref.Engine.Daemon, ref.Engine.VolumeBanco.Origem = "/só-referência", "engine-referência", "/só-referência/db"
 	ref.Engine.Servicos = maps.Clone(adocao.Engine.Servicos)

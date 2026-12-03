@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 const sandboxCompose = "/usr/bin/bwrap"
@@ -34,7 +34,7 @@ type ArtefatoCompose struct{ Caminho, SHA256 string }
 // LoaderAMD64 e LibcAMD64 são necessários juntos para o cliente glibc amd64;
 // não se montam /usr, /etc ou bibliotecas descobertas no host.
 type AmbienteCompose struct {
-	Socket                 observador.SocketEsperado
+	Socket                 observacao.SocketEsperado
 	PIDPeer                int32
 	Docker, Plugin         ArtefatoCompose
 	LoaderAMD64, LibcAMD64 ArtefatoCompose
@@ -42,7 +42,7 @@ type AmbienteCompose struct {
 
 // ExecutorLinux é o supervisor do cliente Compose. O valor zero recusa.
 type ExecutorLinux struct {
-	socket    observador.SocketEsperado
+	socket    observacao.SocketEsperado
 	pid       int32
 	artefatos []artefatoIsolado
 }
@@ -110,7 +110,7 @@ func lerArtefato(p ArtefatoCompose) ([]byte, error) {
 	return b, nil
 }
 
-func (e *ExecutorLinux) fixar(ctx context.Context, pin observador.SocketEsperado) (*os.File, error) {
+func (e *ExecutorLinux) fixar(ctx context.Context, pin observacao.SocketEsperado) (*os.File, error) {
 	if e == nil || pin != e.socket || len(e.artefatos) < 2 {
 		return nil, errExecutor
 	}
@@ -119,7 +119,7 @@ func (e *ExecutorLinux) fixar(ctx context.Context, pin observador.SocketEsperado
 
 // ConferirSocket valida a origem que será projetada por descritor no cliente.
 // A montagem é obrigatória e sua falha impede o Bubblewrap de lançar o CLI.
-func (e *ExecutorLinux) ConferirSocket(ctx context.Context, pin observador.SocketEsperado) error {
+func (e *ExecutorLinux) ConferirSocket(ctx context.Context, pin observacao.SocketEsperado) error {
 	fd, err := e.fixar(ctx, pin)
 	if err != nil {
 		return err
@@ -130,7 +130,7 @@ func (e *ExecutorLinux) ConferirSocket(ctx context.Context, pin observador.Socke
 // ExecutarCompose usa somente a Partida emitida pela implantação. O caminho
 // literal de Docker é montado do descritor conferido, sem reabrir o nome no host.
 // Nem saída nem argumentos do sandbox são incluídos em mensagens de erro.
-func (e *ExecutorLinux) ExecutarCompose(ctx context.Context, pin observador.SocketEsperado, partida implantacao.Partida) error {
+func (e *ExecutorLinux) ExecutarCompose(ctx context.Context, pin observacao.SocketEsperado, partida implantacao.Partida) error {
 	if ctx == nil || ctx.Err() != nil {
 		return errExecutor
 	}
@@ -143,7 +143,7 @@ func (e *ExecutorLinux) ExecutarCompose(ctx context.Context, pin observador.Sock
 	return e.executarPartida(ctx, pin, compose)
 }
 
-func (e *ExecutorLinux) executarPartida(ctx context.Context, pin observador.SocketEsperado, compose *exec.Cmd) error {
+func (e *ExecutorLinux) executarPartida(ctx context.Context, pin observacao.SocketEsperado, compose *exec.Cmd) error {
 	fd, err := e.fixar(ctx, pin)
 	if err != nil {
 		return err

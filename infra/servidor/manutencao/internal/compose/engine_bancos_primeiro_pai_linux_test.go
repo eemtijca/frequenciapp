@@ -20,8 +20,8 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 const (
@@ -102,7 +102,7 @@ func (e *engineQA) subirBancoPrimeiroPai(t *testing.T, ctx context.Context, g ge
 		exigirEtapaPrimeiroPaiQA(t, "configuração privada", os.WriteFile(p, []byte(dados), 0444))
 		exigirEtapaPrimeiroPaiQA(t, "modo da configuração", os.Chmod(p, 0444))
 	}
-	// O contrato do observador admite somente um volume, sem binds ou tmpfs.
+	// O contrato do observacao admite somente um volume, sem binds ou tmpfs.
 	// Prepara o passwd e o socket de bootstrap na camada gravável do contêiner
 	// parado, sem mudar os bytes da imagem nem o modelo a ser comparado.
 	modeloJSON := jsonQA(t, modelo)
@@ -175,8 +175,8 @@ type pilhaPrimeiroPaiQA struct {
 	banco    instanciaPrimeiroPaiQA
 	imagens  ImagensSeladas
 	cfg      implantacao.Configuracao
-	esperado retratoapp.Esperado
-	retrato  retratoapp.Retrato
+	esperado retrato.Esperado
+	retrato  retrato.Retrato
 }
 
 func (e *engineQA) subirPrimeiroPai(t *testing.T, ctx context.Context, g genealogiaPrimeiroPaiQA) pilhaPrimeiroPaiQA {
@@ -206,12 +206,12 @@ func (e *engineQA) subirPrimeiroPai(t *testing.T, ctx context.Context, g genealo
 	app := e.idServico(t, ctx, "app")
 	q.conferirRede(t, ctx, db.id, app)
 	exigirEtapaPrimeiroPaiQA(t, "filiação do app base", e.conferirContainerCgroupQA(ctx, app, 0, ""))
-	esperado := retratoapp.Esperado{Engine: observador.Esperado{Socket: e.pin, Daemon: e.id, Raiz: e.dados, Projeto: projetoQA,
+	esperado := retrato.Esperado{Engine: observacao.Esperado{Socket: e.pin, Daemon: e.id, Raiz: e.dados, Projeto: projetoQA,
 		RevisaoApp: g.base.Revisao, ImagemAppID: imgs.Base.Identidade.ID, ReferenciaCandidata: imgs.Alvo.Identidade.Referencia, ImagemCandidataID: imgs.Alvo.Identidade.ID,
-		Servicos: map[string]observador.ServicoEsperado{"app": {ID: app, Inicio: e.txt(t, ctx, "inspect", "--format", "{{.State.StartedAt}}", app), Redes: []string{redeQA}}, "db": {ID: db.id, Inicio: db.inicio, Redes: []string{redeQA}}},
-		Redes:    map[string]string{redeQA: rede}, RedeBanco: redeQA, VolumeBanco: observador.VolumeBanco{Nome: volumeQA, Origem: db.Volume, Destino: pgDadosQA},
+		Servicos: map[string]observacao.ServicoEsperado{"app": {ID: app, Inicio: e.txt(t, ctx, "inspect", "--format", "{{.State.StartedAt}}", app), Redes: []string{redeQA}}, "db": {ID: db.id, Inicio: db.inicio, Redes: []string{redeQA}}},
+		Redes:    map[string]string{redeQA: rede}, RedeBanco: redeQA, VolumeBanco: observacao.VolumeBanco{Nome: volumeQA, Origem: db.Volume, Destino: pgDadosQA},
 		Qualificacao: qualificacaoAppPrimeiroPaiQA(img.Identidade.ID)}, Banco: db.Banco}
-	_, retrato, err := observarReferencia(ctx, esperado, imgs.Base.Identidade.Referencia, img.Identidade.Referencia, hostnameDBQA, observador.MedirPinsReferencia, retratoapp.Observar)
+	_, retrato, err := observarReferencia(ctx, esperado, imgs.Base.Identidade.Referencia, img.Identidade.Referencia, hostnameDBQA, observacao.MedirPinsReferencia, retrato.Observar)
 	if err != nil || !slices.Equal(retrato.Historico, g.historico) {
 		t.Fatal("a base da rodada não foi observada")
 	}
@@ -232,7 +232,7 @@ func exigirEtapaPrimeiroPaiQA(t *testing.T, etapa string, err error) {
 	}
 }
 
-func (g genealogiaPrimeiroPaiQA) aprovacaoPrimeiroPai(b retratoapp.BancoEsperado) migrador.Aprovacao {
+func (g genealogiaPrimeiroPaiQA) aprovacaoPrimeiroPai(b retrato.BancoEsperado) migrador.Aprovacao {
 	// Pins esperados da receita, não derivados do resultado da execução.
 	const colunas = `["id", "text", true, "", "", null], ["nome", "text", true, "", "", null], ["ordem", "integer", true, "", "", null]`
 	return migrador.Aprovacao{Base: g.base.Revisao, Alvo: g.alvo.Revisao,
@@ -243,13 +243,13 @@ func (g genealogiaPrimeiroPaiQA) aprovacaoPrimeiroPai(b retratoapp.BancoEsperado
 		Novas:         []migrador.Migracao{{Nome: g.arquivos[1].Nome, SHA256: shaQA([]byte(g.arquivos[1].SQL))}}}
 }
 
-func pinoReceptorPrimeiroPaiQA(b instanciaPrimeiroPaiQA) observador.SocketEsperado {
+func pinoReceptorPrimeiroPaiQA(b instanciaPrimeiroPaiQA) observacao.SocketEsperado {
 	p := b.Banco.Socket
 	p.Caminho = "/tmp/pg-receptor/" + nomeSocketQA
 	return p
 }
 
-func receptorCopiaPrimeiroPaiQA(b instanciaPrimeiroPaiQA, pin observador.SocketEsperado) copia.Banco {
+func receptorCopiaPrimeiroPaiQA(b instanciaPrimeiroPaiQA, pin observacao.SocketEsperado) copia.Banco {
 	return copia.Banco{Socket: filepath.Dir(pin.Caminho), Porta: 5432, Nome: b.Banco.Nome, Usuario: adminPrimeiroPaiQA, Senha: senhaBootstrapPrimeiroPaiQA, Cluster: b.Banco.Cluster}
 }
 

@@ -15,22 +15,22 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 var errObservacaoPrimeiroPaiQA = errors.New("observação independente da fixture não confirmada")
 
 type fasePrimeiroPaiQA struct {
-	Banco          retratoapp.BancoEsperado
-	Volume         observador.VolumeBanco
-	Retrato        retratoapp.Retrato
+	Banco          retrato.BancoEsperado
+	Volume         observacao.VolumeBanco
+	Retrato        retrato.Retrato
 	TestemunhaHash string
 }
 
 // Chamado pelo supervisor, não pelo ator DDL. O medidor de massa faz uma leitura
 // separada e vinculada à identidade observada, depois da retirada do marcador.
-func observarFasePrimeiroPaiQA(ctx context.Context, e retratoapp.Esperado, marcador string, medir func(context.Context, retratoapp.BancoEsperado) (string, error)) (fasePrimeiroPaiQA, error) {
+func observarFasePrimeiroPaiQA(ctx context.Context, e retrato.Esperado, marcador string, medir func(context.Context, retrato.BancoEsperado) (string, error)) (fasePrimeiroPaiQA, error) {
 	semMarcador := func() bool {
 		_, err := os.Lstat(marcador)
 		return errors.Is(err, os.ErrNotExist)
@@ -38,7 +38,7 @@ func observarFasePrimeiroPaiQA(ctx context.Context, e retratoapp.Esperado, marca
 	if ctx == nil || ctx.Err() != nil || medir == nil || !filepath.IsAbs(marcador) || filepath.Clean(marcador) != marcador || !semMarcador() {
 		return fasePrimeiroPaiQA{}, errObservacaoPrimeiroPaiQA
 	}
-	r, err := retratoapp.Observar(ctx, e)
+	r, err := retrato.Observar(ctx, e)
 	if err != nil {
 		return fasePrimeiroPaiQA{}, errObservacaoPrimeiroPaiQA
 	}
@@ -82,7 +82,7 @@ func imagemIDAceitaPrimeiroPaiQA(id string) bool {
 // provisionador, não um nome lógico que possa se repetir entre os Engines.
 type depositoPrimeiroPaiQA struct {
 	Cluster, Volume string
-	Socket          observador.SocketEsperado
+	Socket          observacao.SocketEsperado
 }
 
 func bancosSeparadosPrimeiroPaiQA(referencia, origem, receptor depositoPrimeiroPaiQA) bool {
@@ -130,7 +130,7 @@ type massaPrimeiroPaiQA struct {
 	AditivaExiste *bool `json:"aditiva_existe"`
 }
 
-func consultarRecuperacaoPrimeiroPaiQA(ctx context.Context, b copia.Banco, pin observador.SocketEsperado, cliente, sha string) (string, error) {
+func consultarRecuperacaoPrimeiroPaiQA(ctx context.Context, b copia.Banco, pin observacao.SocketEsperado, cliente, sha string) (string, error) {
 	// O nome da fixture é literal. Uma string de conexão em -d poderia substituir -h.
 	if ctx == nil || ctx.Err() != nil {
 		registrarCadeiaQA("retrato_sql.contexto_inicial", false)
@@ -143,8 +143,8 @@ func consultarRecuperacaoPrimeiroPaiQA(ctx context.Context, b copia.Banco, pin o
 	}
 	ctx, cancelar := context.WithTimeout(ctx, 8*time.Second)
 	defer cancelar()
-	cmd, fechar, err := retratoapp.PrepararClienteLocal(ctx, pin, uint16(b.Porta), cliente, sha,
-		"-XwqAt", "-v", "ON_ERROR_STOP=1", "-h", retratoapp.DiretorioSocketLocal, "-p", "5432", "-U", b.Usuario, "-d", b.Nome,
+	cmd, fechar, err := retrato.PrepararClienteLocal(ctx, pin, uint16(b.Porta), cliente, sha,
+		"-XwqAt", "-v", "ON_ERROR_STOP=1", "-h", retrato.DiretorioSocketLocal, "-p", "5432", "-U", b.Usuario, "-d", b.Nome,
 		"-c", "BEGIN READ ONLY;", "-c", sqlRecuperacaoPrimeiroPaiQA, "-c", "ROLLBACK;")
 	if err != nil {
 		registrarCadeiaQA("retrato_sql.cliente_e_socket_pinados", false)
@@ -173,7 +173,7 @@ func consultarRecuperacaoPrimeiroPaiQA(ctx context.Context, b copia.Banco, pin o
 
 // Mede a origem antes de restaurar; o receptor precisa provar o mesmo retrato
 // sem copiar conteúdo do recibo. Só o hash da massa cruza a fronteira do teste.
-func medirMassaRecuperacaoPrimeiroPaiQA(ctx context.Context, b retratoapp.BancoEsperado, historico []lote.Registro, cliente string) (string, error) {
+func medirMassaRecuperacaoPrimeiroPaiQA(ctx context.Context, b retrato.BancoEsperado, historico []lote.Registro, cliente string) (string, error) {
 	if !caminhoPrivadoPrimeiroPaiQA(b.Socket.Caminho) || b.Schema != schemaPrimeiroPaiQA || !identidadePositivaPrimeiroPaiQA(b) {
 		registrarCadeiaQA("retrato_sql.pin_esperado", false)
 		return "", errObservacaoPrimeiroPaiQA
@@ -222,7 +222,7 @@ func medirMassaRecuperacaoPrimeiroPaiQA(ctx context.Context, b retratoapp.BancoE
 	return shaQA(massa), nil
 }
 
-func vincularLeitorRecuperacaoPrimeiroPaiQA(receptor copia.Banco, identidade retratoapp.BancoEsperado, testemunho string, historico []lote.Registro, cliente string) func(context.Context, copia.Banco, string) (string, error) {
+func vincularLeitorRecuperacaoPrimeiroPaiQA(receptor copia.Banco, identidade retrato.BancoEsperado, testemunho string, historico []lote.Registro, cliente string) func(context.Context, copia.Banco, string) (string, error) {
 	historico = slices.Clone(historico)
 	return func(ctx context.Context, b copia.Banco, schema string) (string, error) {
 		if b != receptor || b.Nome != identidade.Nome || b.Cluster != identidade.Cluster || b.Socket != filepath.Dir(identidade.Socket.Caminho) ||

@@ -17,7 +17,7 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 func aprovacaoIntencaoSinteticaQA() migrador.Aprovacao {
@@ -30,7 +30,7 @@ func aprovacaoIntencaoSinteticaQA() migrador.Aprovacao {
 	}
 }
 
-func socketIntencaoSinteticoQA(t *testing.T) (string, observador.SocketEsperado) {
+func socketIntencaoSinteticoQA(t *testing.T) (string, observacao.SocketEsperado) {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "pin-")
 	if err != nil {
@@ -47,7 +47,7 @@ func socketIntencaoSinteticoQA(t *testing.T) (string, observador.SocketEsperado)
 	if err := syscall.Lstat(nome, &st); err != nil {
 		t.Fatal(err)
 	}
-	return dir, observador.SocketEsperado{Caminho: nome, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}
+	return dir, observacao.SocketEsperado{Caminho: nome, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}
 }
 
 func TestDDLPrimeiroPaiRegistroIntencao(t *testing.T) {

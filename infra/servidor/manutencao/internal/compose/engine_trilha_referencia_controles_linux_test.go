@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 func TestTrilhaCadeiaMaterialInvalido(t *testing.T) {
@@ -41,7 +41,7 @@ func TestTrilhaCadeiaMaterialInvalido(t *testing.T) {
 
 func TestTrilhaCadeiaRecuperacaoRecusaVinculo(t *testing.T) {
 	if os.Getenv("FA_QA_TESTE_TRILHA_RECEPTOR") == "1" {
-		ler := vincularLeitorRecuperacaoPrimeiroPaiQA(copia.Banco{}, retratoapp.BancoEsperado{}, "", nil, "")
+		ler := vincularLeitorRecuperacaoPrimeiroPaiQA(copia.Banco{}, retrato.BancoEsperado{}, "", nil, "")
 		if h, err := ler(t.Context(), copia.Banco{Senha: "canario-nao-publicavel"}, schemaPrimeiroPaiQA); h != "" || !errors.Is(err, errObservacaoPrimeiroPaiQA) {
 			t.Fatal("a divergência não bloqueou a leitura")
 		}

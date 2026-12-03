@@ -2,7 +2,7 @@
 
 # Runtime administrativo da troca de imagem
 
-`compose.Implantar` usa `implantacao.Implantar` com o `execucao.Motor` do alvo e `retratoapp.Observar`. Não há entrada de CLI, executor padrão, descoberta de daemon, download, rollback ou retentativa.
+`compose.Implantar` usa `implantacao.Implantar` com o `execucao.Motor` do alvo e `retrato.Observar`. Não há entrada de CLI, executor padrão, descoberta de daemon, download, rollback ou retentativa.
 
 ## Prova independente
 

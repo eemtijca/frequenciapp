@@ -19,8 +19,8 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 // SaltoQA entrega somente os insumos da adoção já fixada e as provas da referência.
@@ -73,7 +73,7 @@ func EnsaiarTrocasSucessivasQA(t *testing.T, disparar func(context.Context, Salt
 	exigirJournalQA(t, journal, alvo, ancora, 0)
 	for n, cfg := range configs {
 		p := g.pedidoQA(t, n, cfg, pilha.esperado, alvo)
-		i := entradaQA(pilha.esperado, retratoapp.Esperado{}, cfg, imgs[n])
+		i := entradaQA(pilha.esperado, retrato.Esperado{}, cfg, imgs[n])
 		receptor, pinReceptor, remover := prepararReceptorQA(t, ctx, e, imgs[n].Banco, n)
 		if slices.Contains(clusters, receptor.Cluster) {
 			t.Fatal("receptor não é um novo cluster descartável")
@@ -100,7 +100,7 @@ func EnsaiarTrocasSucessivasQA(t *testing.T, disparar func(context.Context, Salt
 		pilha.exigirEstado(t, ctx, imgs[n].Base, cfg.Base)
 		exigirJournalQA(t, journal, alvo, ancora, 3*n)
 		conferirBancos := func(context.Context) error {
-			for _, pin := range []observador.SocketEsperado{pinOrigem, pinVolume, pinReceptor, pilha.esperado.Banco.Socket} {
+			for _, pin := range []observacao.SocketEsperado{pinOrigem, pinVolume, pinReceptor, pilha.esperado.Banco.Socket} {
 				if err := pin.Conferir(); err != nil {
 					return err
 				}
@@ -244,7 +244,7 @@ func lerQuadroQA(t *testing.T, r *bufio.Reader, destino any) {
 	}
 }
 
-func (g genealogiaQA) pedidoQA(t *testing.T, n int, cfg implantacao.Configuracao, base retratoapp.Esperado, alvo string) implantacao.Pedido {
+func (g genealogiaQA) pedidoQA(t *testing.T, n int, cfg implantacao.Configuracao, base retrato.Esperado, alvo string) implantacao.Pedido {
 	t.Helper()
 	plano, err := implantacao.Preparar(cfg)
 	if err != nil {
