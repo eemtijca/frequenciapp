@@ -51,7 +51,7 @@ Para verificar apenas os objetos Git, sem Engine nem PostgreSQL, execute na raiz
 repo=$(pwd -P)
 cd infra/servidor/manutencao
 FA_QA_GIT_REPO="$repo" GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local \
-  go test -count=1 -run '^TestGenealogiaGitDaTrocaSucessiva$' -v ./internal/compose
+  go test -tags=integration -count=1 -run '^TestGenealogiaGitDaTrocaSucessiva$' -v ./internal/compose
 ```
 
 As gerações, seu diagnóstico e a autoridade de exclusão do legado são sintéticos. A fixture não executa o binário instalado nem instala o timer. O binário estável continua sem provedor de escrita. O ensaio não demonstra dois dias agendados, Dropbox real, retenção, corte dos escritores legados, troca com DDL nem autorização de produção.
