@@ -1,3 +1,5 @@
+//go:build integration
+
 // Exercita a admissão do par de provas composto sem conectar ao Engine ou PostgreSQL.
 package compose
 

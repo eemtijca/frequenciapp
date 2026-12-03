@@ -1,3 +1,5 @@
+//go:build integration
+
 // Projeta a adoção descartável num ator sem autoridade sobre o Engine ou o cofre.
 package compose
 

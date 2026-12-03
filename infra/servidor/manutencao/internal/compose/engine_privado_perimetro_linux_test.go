@@ -1,3 +1,5 @@
+//go:build integration
+
 // Supervisiona o dockerd da adoção em um namespace PID dedicado à rodada.
 package compose
 

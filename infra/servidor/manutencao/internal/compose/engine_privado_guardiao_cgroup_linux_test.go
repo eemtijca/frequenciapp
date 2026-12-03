@@ -1,3 +1,5 @@
+//go:build integration
+
 // Provisiona e observa a rodada a partir de fora da hierarquia descartável.
 package compose
 

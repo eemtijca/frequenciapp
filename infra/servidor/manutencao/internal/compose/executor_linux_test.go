@@ -1,3 +1,5 @@
+//go:build integration
+
 // Prova o executor no socket Unix privado, inclusive a substituição do nome.
 package compose
 

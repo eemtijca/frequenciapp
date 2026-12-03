@@ -96,7 +96,7 @@ jobs:
           GOWORK: "off"
         run: |
           go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
-          "$GOBIN/staticcheck" ./...
+          "$GOBIN/staticcheck" -tags=integration ./...
 
       - name: Confirmar o caso de pin ilegível
         shell: bash
@@ -115,6 +115,37 @@ jobs:
             printf 'O caso de pin ilegível foi pulado; o CI precisa rodar como não-root.\n' >&2
             exit 1
           fi
+
+  manutencao-go-integracao:
+    if: ${{ github.event_name != 'workflow_dispatch' || !(inputs['primeiro-pai-contato'] || inputs['primeiro-pai-ddl']) }}
+    name: Integração da manutenção em Go
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra/servidor/manutencao
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Preparar Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.11"
+          cache: false
+
+      - name: Executar ensaios de Compose
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+          GOENV: "off"
+          GOPROXY: "off"
+          GOSUMDB: "off"
+          GOTOOLCHAIN: local
+          GOWORK: "off"
+        run: go test -count=1 -tags=integration -timeout=5m ./internal/compose
 
   agenda-paridade:
     if: ${{ github.event_name != 'workflow_dispatch' || !(inputs['primeiro-pai-contato'] || inputs['primeiro-pai-ddl']) }}

@@ -1,3 +1,5 @@
+//go:build integration
+
 // Exercita o vínculo entre quadro, marcador e migrador sem cliente ou servidor SQL.
 package compose
 

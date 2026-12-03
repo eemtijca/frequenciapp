@@ -1,3 +1,5 @@
+//go:build integration
+
 // Confere que o par aditivo é aceito só com seus pins, sem abrir clientes.
 package compose
 

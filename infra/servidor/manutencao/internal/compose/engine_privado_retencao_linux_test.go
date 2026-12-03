@@ -1,3 +1,5 @@
+//go:build integration
+
 // Conserva fora do provisionador a descrição de flock da partida descartável.
 package compose
 

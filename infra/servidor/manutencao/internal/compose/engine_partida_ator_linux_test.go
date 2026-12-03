@@ -1,3 +1,5 @@
+//go:build integration
+
 // Entrega ao supervisor apenas o vínculo da partida Compose selada do ator.
 package compose
 

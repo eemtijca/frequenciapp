@@ -1,3 +1,5 @@
+//go:build integration
+
 // Define a mesma admissão de VM para a pré-checagem e a entrada privilegiada.
 package compose
 

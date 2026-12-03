@@ -1,3 +1,5 @@
+//go:build integration
+
 // Executa o aplicador e o leitor da referência em processos distintos, sem chaves ou Engine.
 package compose
 

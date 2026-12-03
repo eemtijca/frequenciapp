@@ -1,3 +1,5 @@
+//go:build integration
+
 // Exercita os testemunhos de montagem e filiação com registros sintéticos e procfs isolado.
 package compose
 

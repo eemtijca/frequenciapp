@@ -1,3 +1,5 @@
+//go:build integration
+
 // Verifica a primeira conexão da consulta de recuperação com um cliente Unix sintético.
 package compose
 

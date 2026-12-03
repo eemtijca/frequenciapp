@@ -1,3 +1,5 @@
+//go:build integration
+
 // Executa a emissão na referência e a implantação real na adoção descartável.
 package compose
 

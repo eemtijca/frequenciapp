@@ -1,3 +1,5 @@
+//go:build integration
+
 // Prepara o PostgreSQL do Compose e comprova seu socket no runner hospedado.
 package compose
 

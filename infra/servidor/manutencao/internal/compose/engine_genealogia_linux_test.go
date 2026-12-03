@@ -1,3 +1,5 @@
+//go:build integration
+
 // Lê a genealogia e os blobs de migração diretamente dos objetos Git da fixture.
 package compose
 

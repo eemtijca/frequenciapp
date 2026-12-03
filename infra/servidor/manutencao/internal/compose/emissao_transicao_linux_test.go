@@ -1,3 +1,5 @@
+//go:build integration
+
 // Testa a emissão composta com dublês de SQL, Engine e saúde, sem serviços reais.
 package compose
 

@@ -1,3 +1,5 @@
+//go:build integration
+
 // Publica somente marcos conhecidos da saída do ator da rodada de DDL.
 package compose
 

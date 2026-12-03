@@ -1,3 +1,5 @@
+//go:build integration
+
 // Exercita a emissão independente e a aceitação das duas assinaturas pelo Runtime.
 package compose
 

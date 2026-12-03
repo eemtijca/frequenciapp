@@ -1,3 +1,5 @@
+//go:build integration
+
 // Verifica a posse externa da descrição de flock com seqpacket e processos benignos.
 package compose
 

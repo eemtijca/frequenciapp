@@ -1,3 +1,5 @@
+//go:build integration
+
 // Exercita a prova física e o ambiente do ator com PostgreSQL 17 em tmpfs, sem Engine.
 package compose
 
