@@ -1,3 +1,5 @@
+//go:build integration
+
 // Registra e reconfere a intenção de escrita no supervisor da referência descartável.
 package compose
 

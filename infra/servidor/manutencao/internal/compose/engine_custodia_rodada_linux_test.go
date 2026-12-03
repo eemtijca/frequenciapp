@@ -1,3 +1,5 @@
+//go:build integration
+
 // Reconfere o material recuperado e projeta o cofre gravável somente no custodiante.
 package compose
 

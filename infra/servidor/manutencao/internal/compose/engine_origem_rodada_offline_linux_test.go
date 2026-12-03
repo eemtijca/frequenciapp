@@ -1,3 +1,5 @@
+//go:build integration
+
 // Exercita a origem da rodada sob a guarda ambiental real, sem banco ou Engine.
 package compose
 

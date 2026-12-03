@@ -1,3 +1,5 @@
+//go:build integration
+
 // Mede a troca selada do app após o lote Go na mesma pilha descartável.
 package compose
 

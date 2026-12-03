@@ -1,3 +1,5 @@
+//go:build integration
+
 // Retém a descrição de flock com pares autenticados até a prova cgroup externa.
 package compose
 

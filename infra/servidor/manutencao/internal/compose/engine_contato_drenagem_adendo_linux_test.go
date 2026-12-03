@@ -1,3 +1,5 @@
+//go:build integration
+
 // Confere a limpeza condicionada e o resumo das amostras offline.
 package compose
 

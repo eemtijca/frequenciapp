@@ -1,3 +1,5 @@
+//go:build integration
+
 // Vincula a admissão do lançador ao descritor de cgroup observado pelo guardião.
 package compose
 

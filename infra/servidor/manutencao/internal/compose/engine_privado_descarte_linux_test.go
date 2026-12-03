@@ -1,3 +1,5 @@
+//go:build integration
+
 // Confere o inventário do Engine dedicado e descarta apenas seus caminhos pinados.
 package compose
 

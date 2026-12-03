@@ -1,3 +1,5 @@
+//go:build integration
+
 // Cruza a identidade do contêiner no Engine privado com a filiação do PID no procfs.
 package compose
 

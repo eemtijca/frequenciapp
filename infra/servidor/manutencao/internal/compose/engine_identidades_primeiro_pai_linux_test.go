@@ -1,3 +1,5 @@
+//go:build integration
+
 // Fixa o banco, os papéis SQL e os vínculos de recuperação da fixture de primeiro pai.
 package compose
 

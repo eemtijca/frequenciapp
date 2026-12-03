@@ -1,3 +1,5 @@
+//go:build integration
+
 // Empacota dois apps sem base externa e serve seus bytes por digest no ensaio.
 package compose
 

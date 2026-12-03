@@ -1,3 +1,5 @@
+//go:build integration
+
 // Confere a exceção de memória sem aceitar contadores ausentes.
 package compose
 

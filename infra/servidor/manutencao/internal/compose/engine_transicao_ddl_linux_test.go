@@ -1,3 +1,5 @@
+//go:build integration
+
 // Mede o lote fixado no PostgreSQL descartável sem produzir qualificação.
 package compose
 

@@ -1,3 +1,5 @@
+//go:build integration
+
 // Exige a saída do PID 1 do perímetro do Engine, não a saída de seu cliente.
 package compose
 

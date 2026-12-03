@@ -1,3 +1,5 @@
+//go:build integration
+
 // Fixa no supervisor a mesma descrição de flock que protege a partida do ator.
 package compose
 

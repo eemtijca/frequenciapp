@@ -1,3 +1,5 @@
+//go:build integration
+
 // Exercita a política de admissão com observações sintéticas da VM e do kernel.
 package compose
 

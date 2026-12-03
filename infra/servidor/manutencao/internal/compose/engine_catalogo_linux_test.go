@@ -1,3 +1,5 @@
+//go:build integration
+
 // Executa a leitura do catálogo fixado em um processo descartável sem autorização SQL.
 package compose
 

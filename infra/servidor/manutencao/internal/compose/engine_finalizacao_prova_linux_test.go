@@ -1,3 +1,5 @@
+//go:build integration
+
 // Exercita o descarte com PID 1, flock e recursos sintéticos, sem Engine ou SQL.
 package compose
 

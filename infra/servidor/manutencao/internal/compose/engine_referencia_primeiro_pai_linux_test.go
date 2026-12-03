@@ -1,3 +1,5 @@
+//go:build integration
+
 // Delimita os insumos e o canal privado da futura emissão de primeiro pai.
 package compose
 

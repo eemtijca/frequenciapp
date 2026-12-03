@@ -1,3 +1,5 @@
+//go:build integration
+
 // Ensaios de descoberta em catálogo selado e vinculação da geração ao disparo.
 package compose_test
 
