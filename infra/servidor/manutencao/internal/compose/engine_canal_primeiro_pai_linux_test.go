@@ -15,7 +15,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 // MaterialCanalPrimeiroPaiQA leva apenas os vínculos do preparo validado.
@@ -144,8 +144,8 @@ func TestDDLPrimeiroPaiCanalDoPreparo(t *testing.T) {
 	assinatura := bytes.Repeat([]byte{1}, 64)
 	prova := Emissao{Prova: []byte("configuração sintética"), Assinatura: assinatura,
 		Recibo: autoridade.Pacote{Manifesto: []byte("manifesto sintético"), Assinatura: assinatura}}
-	s := supervisorPartidaPrimeiroPaiQA{engine: observador.SocketEsperado{Caminho: "/engine-ausente", Inode: 1}, modelo: id("b"),
-		conferirSocket: func(context.Context, observador.SocketEsperado) error { return nil },
+	s := supervisorPartidaPrimeiroPaiQA{engine: observacao.SocketEsperado{Caminho: "/engine-ausente", Inode: 1}, modelo: id("b"),
+		conferirSocket: func(context.Context, observacao.SocketEsperado) error { return nil },
 		recuperacao:    func(context.Context) (string, error) { return id("c"), nil },
 		emitir: func(_ context.Context, pid int32, recebido MaterialCanalPrimeiroPaiQA) (Emissao, error) {
 			if pid != int32(os.Getpid()) || !reflect.DeepEqual(esperado, recebido) {

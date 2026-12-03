@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 const ferramentasQA = "/mnt/fa-go-qa"
@@ -53,7 +53,7 @@ func (p papelEngineQA) aceitaRaiz(raiz string) bool {
 
 type engineQA struct {
 	papel           papelEngineQA
-	pin             observador.SocketEsperado
+	pin             observacao.SocketEsperado
 	pid             int32
 	id, raiz, dados string
 	diagnostico     *diagnosticoEngineQA
@@ -95,7 +95,7 @@ func iniciarEngineEmQA(t *testing.T, ctx context.Context, raiz string, papel pap
 	for {
 		var st syscall.Stat_t
 		if syscall.Lstat(socket, &st) == nil && st.Mode&syscall.S_IFMT == syscall.S_IFSOCK && st.Uid == 0 {
-			e.pin = observador.SocketEsperado{Caminho: socket, UID: 0, Dispositivo: uint64(st.Dev), Inode: st.Ino}
+			e.pin = observacao.SocketEsperado{Caminho: socket, UID: 0, Dispositivo: uint64(st.Dev), Inode: st.Ino}
 			b, err := e.docker(pronto, nil, "info", "--format", "{{.ID}} {{.DockerRootDir}} {{.OSType}} {{.Driver}}")
 			partes := strings.Fields(string(b))
 			if err == nil && len(partes) == 4 && partes[0] != "" && partes[1] == dados && partes[2] == "linux" && partes[3] == "overlay2" {
@@ -240,7 +240,7 @@ func TestComandoDockerUsaConfiguracaoDoProprioEngine(t *testing.T) {
 	t.Setenv("DOCKER_CONFIG", "/config-herdada")
 	t.Setenv("DOCKER_HOST", "unix:///socket-herdado")
 	for _, raiz := range []string{adocaoQA, referenciaQA} {
-		e := engineQA{raiz: raiz, pin: observador.SocketEsperado{Caminho: raiz + "/engine.sock"}}
+		e := engineQA{raiz: raiz, pin: observacao.SocketEsperado{Caminho: raiz + "/engine.sock"}}
 		c := e.comandoDockerQA(t.Context(), "compose", "version", "--short")
 		if !slices.Contains(c.Env, "DOCKER_CONFIG="+raiz+"/docker") || slices.Contains(c.Env, "DOCKER_HOST=unix:///socket-herdado") ||
 			!slices.Equal(c.Args, []string{"/usr/bin/docker", "--host", "unix://" + raiz + "/engine.sock", "compose", "version", "--short"}) {

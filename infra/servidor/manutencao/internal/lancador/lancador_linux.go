@@ -22,13 +22,13 @@ const raizAdministrativa = "/etc/frequenciapp/manutencao-go"
 type resposta struct {
 	Versao        int             `json:"versao"`
 	Resultado     string          `json:"resultado"`
-	Journal       *retrato        `json:"journal,omitempty"`
+	Journal       *retratoJournal `json:"journal,omitempty"`
 	Conjunto      *copia.Conjunto `json:"conjunto,omitempty"`
 	RetencaoLocal string          `json:"retencaoLocal,omitempty"`
 	Atualizacao   *retratoCiclo   `json:"atualizacao,omitempty"`
 }
 
-type retrato struct {
+type retratoJournal struct {
 	Encerradas int  `json:"encerradas"`
 	Pendente   bool `json:"pendente"`
 }
@@ -113,7 +113,7 @@ func decidirOperacao(ctx context.Context, f fonte, prova *autoridade, status boo
 		if err != nil || !c.confereRecurso("journal", f.uid) {
 			return resposta{Resultado: "journal_nao_verificado"}, 3
 		}
-		r := resposta{Resultado: "retrato_sem_autoridade", Journal: &retrato{j.Encerradas, j.Pendente != ""}}
+		r := resposta{Resultado: "retrato_sem_autoridade", Journal: &retratoJournal{j.Encerradas, j.Pendente != ""}}
 		if j.Pendente != "" {
 			r.Resultado = "pendencia_sem_autoridade"
 			return r, 3

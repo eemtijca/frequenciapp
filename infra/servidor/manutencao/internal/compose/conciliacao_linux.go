@@ -9,7 +9,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 // ConfiguracaoConciliacao recebe os pins administrativos originais e o atestado
@@ -22,7 +22,7 @@ type ConfiguracaoConciliacao struct {
 }
 
 // ConciliarComMigracao autentica a prova original de configuração e usa apenas
-// os observadores da fase alvo. Não recebe executor nem exige recibo vigente.
+// os observacaoes da fase alvo. Não recebe executor nem exige recibo vigente.
 func ConciliarComMigracao(ctx context.Context, p implantacao.Pedido, c ConfiguracaoConciliacao, m *execucao.Motor, tr implantacao.Transicao) implantacao.Resultado {
 	if ctx == nil || ctx.Err() != nil || m == nil {
 		return implantacao.Resultado{Estado: implantacao.Deferido, Motivo: "runtime_indisponivel"}
@@ -38,18 +38,18 @@ func ConciliarComMigracao(ctx context.Context, p implantacao.Pedido, c Configura
 	}
 	p.Evidencia = prova.Evidencia
 	tr.Ensaio.Destino.SocketEsperado = prova.Base.Banco.Socket
-	return implantacao.ConciliarComMigracao(ctx, p, observadorTransicao{prova}, m, tr, sha, c.Encerramento)
+	return implantacao.ConciliarComMigracao(ctx, p, observacaoTransicao{prova}, m, tr, sha, c.Encerramento)
 }
 
-type observadorTransicao struct{ prova ProvaConfiguracao }
+type observacaoTransicao struct{ prova ProvaConfiguracao }
 
-func (o observadorTransicao) ObservarAlvo(ctx context.Context, p implantacao.Plano) (implantacao.Observacao, error) {
+func (o observacaoTransicao) ObservarAlvo(ctx context.Context, p implantacao.Plano) (implantacao.Observacao, error) {
 	if ctx == nil || ctx.Err() != nil || p.Dados() != o.prova.Evidencia.Vinculo {
 		return implantacao.Observacao{}, errRetrato
 	}
-	return observarFase(ctx, retratoapp.Observar, o.prova.faseAlvo(), o.prova.ImpressaoBanco, o.prova.Evidencia.SHA256ModeloAlvo)
+	return observarFase(ctx, retrato.Observar, o.prova.faseAlvo(), o.prova.ImpressaoBanco, o.prova.Evidencia.SHA256ModeloAlvo)
 }
 
-func (o observadorTransicao) ConferirDestinoMigracao(ctx context.Context, d migrador.Destino, i migrador.Identidade) error {
+func (o observacaoTransicao) ConferirDestinoMigracao(ctx context.Context, d migrador.Destino, i migrador.Identidade) error {
 	return conferirDestinoMigracao(ctx, o.prova.Base.Banco, d, i)
 }

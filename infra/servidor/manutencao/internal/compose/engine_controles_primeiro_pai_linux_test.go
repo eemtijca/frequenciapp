@@ -21,8 +21,8 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 func TestDDLPrimeiroPaiRecusaPerimetro(t *testing.T) {
@@ -45,9 +45,9 @@ func TestDDLPrimeiroPaiCanalPrivado(t *testing.T) {
 	// O plano inclui hashes do backup, mas não seu conteúdo nem suas credenciais.
 	var p pedidoReferenciaPrimeiroPaiQA
 	a, v := &p.Adocao, &p.Plano.Vinculo
-	a.Engine.Raiz, a.Engine.Socket = adocaoQA+"/dados", observador.SocketEsperado{Caminho: adocaoQA + "/engine.sock", Inode: 8}
+	a.Engine.Raiz, a.Engine.Socket = adocaoQA+"/dados", observacao.SocketEsperado{Caminho: adocaoQA + "/engine.sock", Inode: 8}
 	a.Engine.VolumeBanco.Origem = a.Engine.Raiz + "/volumes/" + volumeQA + "/_data"
-	a.Banco = retratoapp.BancoEsperado{Socket: observador.SocketEsperado{Caminho: socketAdocaoPrimeiroPaiQA, UID: uidAtorSocketQA, Inode: 9}, Porta: 5432,
+	a.Banco = retrato.BancoEsperado{Socket: observacao.SocketEsperado{Caminho: socketAdocaoPrimeiroPaiQA, UID: uidAtorSocketQA, Inode: 9}, Porta: 5432,
 		Cluster: "100", Nome: "qa", Schema: "public", BancoOID: "1", SchemaOID: "2"}
 	v.Base, v.Alvo = strings.Repeat("1", 40), strings.Repeat("2", 40)
 	a.Engine.RevisaoApp = v.Base
@@ -99,7 +99,7 @@ func TestDDLPrimeiroPaiCanalPrivado(t *testing.T) {
 			}
 		})
 	}
-	if e, digest, err := emitirEmReferenciaPrimeiroPaiQA(t, t.Context(), quadro, observador.SocketEsperado{}, 0); err == nil || digest != "" || len(e.Prova) != 0 || len(e.Recibo.Manifesto) != 0 {
+	if e, digest, err := emitirEmReferenciaPrimeiroPaiQA(t, t.Context(), quadro, observacao.SocketEsperado{}, 0); err == nil || digest != "" || len(e.Prova) != 0 || len(e.Recibo.Manifesto) != 0 {
 		t.Fatal("canal saiu da adoção sem perímetro comprovado")
 	}
 }
@@ -110,17 +110,17 @@ func TestDDLPrimeiroPaiObservacoes(t *testing.T) {
 	g := genealogiaPrimeiroPaiQA{base: lote.Inventario{Revisao: base}, alvo: lote.Inventario{Revisao: alvo}, historico: h,
 		arquivos: []migrador.Arquivo{{Nome: historicaPrimeiroPaiQA}, {Nome: aditivaPrimeiroPaiQA, SQL: sqlNovoPrimeiroPaiQA}}}
 	testemunha := strings.Repeat("d", 64)
-	a := fasePrimeiroPaiQA{Banco: retratoapp.BancoEsperado{Cluster: "100", Socket: observador.SocketEsperado{Inode: 7}},
-		Volume: observador.VolumeBanco{Origem: "/volume-fixture"}, TestemunhaHash: testemunha,
-		Retrato: retratoapp.Retrato{ImpressaoBanco: "impressao", RevisaoSaude: base, Historico: h,
-			Fisico: observador.Retrato{RevisaoApp: base, Daemon: "daemon", Projeto: "projeto", ImagemAppID: "sha256:" + strings.Repeat("e", 64), ImagemCandidataID: "sha256:" + strings.Repeat("f", 64),
-				App: observador.Instancia{ID: "app-base", Inicio: "inicio"}, Preservados: map[string]observador.Instancia{"db": {ID: "db-base", Inicio: "inicio-db"}}, Redes: map[string]string{"interna": "rede-base"}}}}
+	a := fasePrimeiroPaiQA{Banco: retrato.BancoEsperado{Cluster: "100", Socket: observacao.SocketEsperado{Inode: 7}},
+		Volume: observacao.VolumeBanco{Origem: "/volume-fixture"}, TestemunhaHash: testemunha,
+		Retrato: retrato.Retrato{ImpressaoBanco: "impressao", RevisaoSaude: base, Historico: h,
+			Fisico: observacao.Retrato{RevisaoApp: base, Daemon: "daemon", Projeto: "projeto", ImagemAppID: "sha256:" + strings.Repeat("e", 64), ImagemCandidataID: "sha256:" + strings.Repeat("f", 64),
+				App: observacao.Instancia{ID: "app-base", Inicio: "inicio"}, Preservados: map[string]observacao.Instancia{"db": {ID: "db-base", Inicio: "inicio-db"}}, Redes: map[string]string{"interna": "rede-base"}}}}
 	b := a
 	b.Retrato.Historico = []lote.Registro{h[0], {Nome: aditivaPrimeiroPaiQA, SHA256: shaQA([]byte(sqlNovoPrimeiroPaiQA)), Completa: true}}
 	c := b
 	c.Retrato.RevisaoSaude, c.Retrato.Fisico.RevisaoApp = alvo, alvo
 	c.Retrato.Fisico.ImagemAppID = a.Retrato.Fisico.ImagemCandidataID
-	c.Retrato.Fisico.App = observador.Instancia{ID: "app-alvo", Inicio: "inicio-alvo"}
+	c.Retrato.Fisico.App = observacao.Instancia{ID: "app-alvo", Inicio: "inicio-alvo"}
 	if !g.confereFases(a, b, c, testemunha) {
 		t.Fatal("ordem base, DDL, troca deveria ser aceita")
 	}
@@ -135,7 +135,7 @@ func TestDDLPrimeiroPaiObservacoes(t *testing.T) {
 		{"socket diferente", func(f *fasePrimeiroPaiQA) { f.Banco.Socket.Inode++ }},
 		{"db reiniciado", func(f *fasePrimeiroPaiQA) {
 			f.Retrato.Fisico.Preservados = maps.Clone(f.Retrato.Fisico.Preservados)
-			f.Retrato.Fisico.Preservados["db"] = observador.Instancia{ID: "db-base", Inicio: "outro"}
+			f.Retrato.Fisico.Preservados["db"] = observacao.Instancia{ID: "db-base", Inicio: "outro"}
 		}},
 		{"migração não registrada", func(f *fasePrimeiroPaiQA) { f.Retrato.Historico = h }},
 		{"volume diferente", func(f *fasePrimeiroPaiQA) { f.Volume.Origem += "-outro" }},
@@ -151,9 +151,9 @@ func TestDDLPrimeiroPaiObservacoes(t *testing.T) {
 }
 
 func TestDDLPrimeiroPaiIsolamentoDaRecuperacao(t *testing.T) {
-	ref := depositoPrimeiroPaiQA{"100", referenciaQA + "/volume", observador.SocketEsperado{Caminho: referenciaQA + "/pg/.s.PGSQL.5432", Inode: 7, Dispositivo: 1}}
-	origem := depositoPrimeiroPaiQA{"200", adocaoQA + "/volume", observador.SocketEsperado{Caminho: adocaoQA + "/pg/.s.PGSQL.5432", Inode: 7, Dispositivo: 2}}
-	receptor := depositoPrimeiroPaiQA{"300", adocaoQA + "/volume-receptor", observador.SocketEsperado{Caminho: adocaoQA + "/receptor/.s.PGSQL.5432", Inode: 8, Dispositivo: 2}}
+	ref := depositoPrimeiroPaiQA{"100", referenciaQA + "/volume", observacao.SocketEsperado{Caminho: referenciaQA + "/pg/.s.PGSQL.5432", Inode: 7, Dispositivo: 1}}
+	origem := depositoPrimeiroPaiQA{"200", adocaoQA + "/volume", observacao.SocketEsperado{Caminho: adocaoQA + "/pg/.s.PGSQL.5432", Inode: 7, Dispositivo: 2}}
+	receptor := depositoPrimeiroPaiQA{"300", adocaoQA + "/volume-receptor", observacao.SocketEsperado{Caminho: adocaoQA + "/receptor/.s.PGSQL.5432", Inode: 8, Dispositivo: 2}}
 	if !bancosSeparadosPrimeiroPaiQA(ref, origem, receptor) {
 		t.Fatal("três bancos descartáveis independentes deveriam ser admitidos")
 	}
@@ -210,7 +210,7 @@ func TestDDLPrimeiroPaiPapeis(t *testing.T) {
 	if syscall.Lstat(socket, &st) != nil || int(st.Uid) != uid {
 		t.Fatal("identidade física da sonda não confirmada")
 	}
-	d := migrador.Destino{PSQL: clientePGQA, Banco: "qa_primeiro_pai", Usuario: "ensaio", Socket: banco, Porta: 5432, SocketEsperado: observador.SocketEsperado{Caminho: socket, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}}
+	d := migrador.Destino{PSQL: clientePGQA, Banco: "qa_primeiro_pai", Usuario: "ensaio", Socket: banco, Porta: 5432, SocketEsperado: observacao.SocketEsperado{Caminho: socket, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}}
 	e := migracao.Ensaio{Destino: d, RedeDoHost: redePai, RaizAutorizacao: autorizar}
 	e.Backup.Diretorio = filepath.Join(pasta, "copia")
 	if err := migrador.ConferirDestinoAditivo(d, migrador.Identidade{Banco: d.Banco, Usuario: d.Usuario}); err != nil {
@@ -239,9 +239,9 @@ func TestDDLPrimeiroPaiMontarEmissao(t *testing.T) {
 	})
 	frame := pedidoReferenciaPrimeiroPaiQA{Adocao: i.Adocao, Plano: i.PlanoAdotado, Epoca: 2, Sequencia: 3, Config: chaveEmissao("config QA"), Qualificar: chaveEmissao("qualificar QA")}
 	a := &frame.Adocao
-	a.Engine.Raiz, a.Engine.Socket = adocaoQA+"/dados", observador.SocketEsperado{Caminho: adocaoQA + "/engine.sock", Inode: 1}
+	a.Engine.Raiz, a.Engine.Socket = adocaoQA+"/dados", observacao.SocketEsperado{Caminho: adocaoQA + "/engine.sock", Inode: 1}
 	a.Engine.VolumeBanco.Origem = a.Engine.Raiz + "/volumes/" + volumeQA + "/_data"
-	a.Banco.Socket = observador.SocketEsperado{Caminho: socketAdocaoPrimeiroPaiQA, Inode: 2, UID: 1000}
+	a.Banco.Socket = observacao.SocketEsperado{Caminho: socketAdocaoPrimeiroPaiQA, Inode: 2, UID: 1000}
 	i.PlanoAdotado = migracao.Plano{}
 	i.PedidoDDL.Arquivos = nil
 	troca, entrada, err := prepararEmissaoPrimeiroPaiQA(frame, g, e.p, i)

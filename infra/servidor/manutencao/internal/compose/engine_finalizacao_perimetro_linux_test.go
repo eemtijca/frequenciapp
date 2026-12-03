@@ -10,7 +10,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 // O provisionador detém o ciclo de vida exclusivo. Daemon, trabalhadores e
@@ -20,13 +20,13 @@ import (
 // Parar solicita a saída do sandbox/VM da fixture e recolhe o respectivo
 // processo supervisor. Nem o retorno de parar nem o Wait do cliente bastam.
 type perimetroPartidaPrimeiroPaiQA struct {
-	engine observador.SocketEsperado
+	engine observacao.SocketEsperado
 	pid    int32
 	init   *os.File // pidfd: permanece na instância original mesmo se o PID for reutilizado.
 	parar  func(context.Context) error
 }
 
-func fixarPerimetroPartidaPrimeiroPaiQA(ctx context.Context, socket observador.SocketEsperado, pidEngine, pidInit int32,
+func fixarPerimetroPartidaPrimeiroPaiQA(ctx context.Context, socket observacao.SocketEsperado, pidEngine, pidInit int32,
 	parar func(context.Context) error) (*perimetroPartidaPrimeiroPaiQA, error) {
 	if ctx == nil || ctx.Err() != nil || goruntime.GOARCH != "amd64" || pidEngine <= 1 || pidInit <= 1 || parar == nil {
 		return nil, errAtorPrimeiroPaiQA

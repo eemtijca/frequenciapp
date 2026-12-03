@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 func TestDDLPrimeiroPaiDrenarPartida(t *testing.T) {
@@ -88,7 +88,7 @@ func testarDrenagemPrimeiroPaiQA(t *testing.T, caso string) {
 		}
 	}()
 	s := supervisorPartidaPrimeiroPaiQA{engine: pin, modelo: id("b"),
-		conferirSocket: func(_ context.Context, s observador.SocketEsperado) error { return s.Conferir() },
+		conferirSocket: func(_ context.Context, s observacao.SocketEsperado) error { return s.Conferir() },
 		fixar: func(_ context.Context, pid int32, _, _ string) error {
 			if int(pid) != cmd.Process.Pid || !flockAtorQA(trava, pid) {
 				return errAtorPrimeiroPaiQA
@@ -180,7 +180,7 @@ func TestAuxiliarDrenagemAtorPrimeiroPai(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer outro.Close()
-	pin, err := lerQuadroPrimeiroPaiQA[observador.SocketEsperado](strings.NewReader(os.Getenv("FA_QA_DRENAGEM_ENGINE")), limiteAtorPrimeiroPaiQA)
+	pin, err := lerQuadroPrimeiroPaiQA[observacao.SocketEsperado](strings.NewReader(os.Getenv("FA_QA_DRENAGEM_ENGINE")), limiteAtorPrimeiroPaiQA)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,7 +11,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 func TestDecisaoCompostaNaoCaiNaTrocaDoApp(t *testing.T) {
@@ -90,7 +90,7 @@ func TestJanelaCompostaLimitaEfeitosSemImpedirDesfechoObservado(t *testing.T) {
 			if _, err := g.conferir(ctx); (err != nil) != caso.fechadaAntes {
 				t.Fatalf("conferência antes dos efeitos: %v", err)
 			}
-			partir := func() error { return g.ExecutarCompose(ctx, observador.SocketEsperado{}, implantacao.Partida{}) }
+			partir := func() error { return g.ExecutarCompose(ctx, observacao.SocketEsperado{}, implantacao.Partida{}) }
 			if err := partir(); (err != nil) != (caso.fechadaAntes || caso.falhaPartida) || partidas != caso.partidas {
 				t.Fatalf("entrega ao executor: partidas=%d, erro=%v", partidas, err)
 			}
@@ -115,6 +115,6 @@ type partidaSintetica struct {
 	aplicar func() error
 }
 
-func (p partidaSintetica) ExecutarCompose(context.Context, observador.SocketEsperado, implantacao.Partida) error {
+func (p partidaSintetica) ExecutarCompose(context.Context, observacao.SocketEsperado, implantacao.Partida) error {
 	return p.aplicar()
 }

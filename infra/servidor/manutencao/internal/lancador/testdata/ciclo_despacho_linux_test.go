@@ -17,7 +17,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/atualizacao"
 	qualificacao "github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclomanutencao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclo"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
@@ -25,8 +25,8 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
 )
 
@@ -72,7 +72,7 @@ func TestDespachoCicloQA(t *testing.T) {
 			t.Fatal("Conferência executada sem as duas travas.")
 		}
 	}
-	var etapas []ciclomanutencao.Etapa
+	var etapas []ciclo.Etapa
 	var conjunto copia.Conjunto
 	modo := rotina.Agendado
 	observacoes := 0
@@ -88,8 +88,8 @@ func TestDespachoCicloQA(t *testing.T) {
 			aoConferirInstalacao()
 		}
 		return nil
-	}, ciclo: &cicloProtegido{pedido: p, autoridade: ciclomanutencao.AutoridadeElegivel{
-		Conferir: func(_ context.Context, v ciclomanutencao.VinculoElegivel) error {
+	}, ciclo: &cicloProtegido{pedido: p, autoridade: ciclo.AutoridadeElegivel{
+		Conferir: func(_ context.Context, v ciclo.VinculoElegivel) error {
 			conferirTravas()
 			plano, err := implantacao.Preparar(p.Atualizacao.Modelos)
 			precisa(t, err)
@@ -108,7 +108,7 @@ func TestDespachoCicloQA(t *testing.T) {
 			if revogar && lerJournal().Pendente != "" {
 				return rotina.ErrAutoridade
 			}
-			if v.Etapa == ciclomanutencao.VerificarBackup {
+			if v.Etapa == ciclo.VerificarBackup {
 				if v.BaseCopia != "" || v.ReciboSHA256 != "" || v.CatalogoSHA256 != "" || v.Recuperada != (execucao.Evidencia{}) {
 					t.Fatal("A primeira etapa recebeu evidência de outro ciclo.")
 				}
@@ -121,7 +121,7 @@ func TestDespachoCicloQA(t *testing.T) {
 			if (rotina.CatalogoDropbox{Conjunto: conjunto, Manifesto: manifesto}).SHA256(origem) != v.CatalogoSHA256 || lerJournal().Encerradas < 1 {
 				t.Fatal("Não recebeu o catálogo do backup confirmado.")
 			}
-			if v.Etapa == ciclomanutencao.VerificarAtualizacao && (v.Recuperada.Desfecho != execucao.Aplicado || lerJournal().Encerradas != 2) {
+			if v.Etapa == ciclo.VerificarAtualizacao && (v.Recuperada.Desfecho != execucao.Aplicado || lerJournal().Encerradas != 2) {
 				t.Fatal("A troca foi admitida antes da recuperação durável.")
 			}
 			return nil
@@ -260,16 +260,16 @@ const (
 
 type transporteCicloQA struct{ conferencias int }
 
-func (e *transporteCicloQA) ConferirSocket(context.Context, observador.SocketEsperado) error {
+func (e *transporteCicloQA) ConferirSocket(context.Context, observacao.SocketEsperado) error {
 	e.conferencias++
 	return rotina.ErrAutoridade
 }
 
-func (*transporteCicloQA) ExecutarCompose(context.Context, observador.SocketEsperado, implantacao.Partida) error {
+func (*transporteCicloQA) ExecutarCompose(context.Context, observacao.SocketEsperado, implantacao.Partida) error {
 	panic("o ensaio não pode iniciar um app")
 }
 
-func pedidoCicloQA(t *testing.T, q *fixtureQA, a rotina.Adocao, receptor copia.Banco, d *espelho.Dropbox) (ciclomanutencao.PedidoElegivel, *transporteCicloQA) {
+func pedidoCicloQA(t *testing.T, q *fixtureQA, a rotina.Adocao, receptor copia.Banco, d *espelho.Dropbox) (ciclo.PedidoElegivel, *transporteCicloQA) {
 	t.Helper()
 	estagio := filepath.Join(q.raiz, "estagio")
 	precisa(t, os.Mkdir(estagio, 0700))
@@ -285,7 +285,7 @@ func pedidoCicloQA(t *testing.T, q *fixtureQA, a rotina.Adocao, receptor copia.B
 	t.Cleanup(func() { precisa(t, listener.Close()) })
 	var st syscall.Stat_t
 	precisa(t, syscall.Lstat(caminho, &st))
-	pin := observador.SocketEsperado{Caminho: caminho, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}
+	pin := observacao.SocketEsperado{Caminho: caminho, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}
 	evid := implantacao.EvidenciaAtestada{Vinculo: plano.Dados(), ImagemBaseID: "sha256:" + hashBytes([]byte("base")), ImagemAlvoID: "sha256:" + hashBytes([]byte("alvo"))}
 	const inicio = "2026-11-29T07:00:00Z"
 	appID, dbID := hashBytes([]byte("app")), hashBytes([]byte("db"))
@@ -316,14 +316,14 @@ func pedidoCicloQA(t *testing.T, q *fixtureQA, a rotina.Adocao, receptor copia.B
 	pub, chave, err = ed25519.GenerateKey(nil)
 	precisa(t, err)
 	prova := compose.ProvaConfiguracao{Formato: compose.FormatoProva, Papel: compose.PapelProva, AlvoOperacional: a.Alvo, Evidencia: evid, ImpressaoBanco: banco,
-		Base: retratoapp.Esperado{Engine: observador.Esperado{Socket: pin, Daemon: "engine-qa", Projeto: "qa", RevisaoApp: base, ImagemAppID: evid.ImagemBaseID, ReferenciaCandidata: ref, ImagemCandidataID: evid.ImagemAlvoID,
-			Servicos: map[string]observador.ServicoEsperado{"app": {ID: appID, Inicio: inicio}, "db": {ID: dbID, Inicio: inicio}}, Redes: redes,
-			Qualificacao: &observador.ContratoQualificacao{ConfigApp: banco, HostConfigApp: banco, ConfigDB: banco, HostConfigDB: banco}}}, Alvo: compose.PinsApp{Config: banco, HostConfig: banco}}
+		Base: retrato.Esperado{Engine: observacao.Esperado{Socket: pin, Daemon: "engine-qa", Projeto: "qa", RevisaoApp: base, ImagemAppID: evid.ImagemBaseID, ReferenciaCandidata: ref, ImagemCandidataID: evid.ImagemAlvoID,
+			Servicos: map[string]observacao.ServicoEsperado{"app": {ID: appID, Inicio: inicio}, "db": {ID: dbID, Inicio: inicio}}, Redes: redes,
+			Qualificacao: &observacao.ContratoQualificacao{ConfigApp: banco, HostConfigApp: banco, ConfigDB: banco, HostConfigDB: banco}}}, Alvo: compose.PinsApp{Config: banco, HostConfig: banco}}
 	dados := serializar(t, prova)
 	sig, err := chave.Sign(nil, dados, &ed25519.Options{Context: compose.ContextoAssinatura})
 	precisa(t, err)
 	transporte := &transporteCicloQA{}
-	return ciclomanutencao.PedidoElegivel{Modo: rotina.Manual, HistoricoAgenda: agenda.Historico{Completo: true},
+	return ciclo.PedidoElegivel{Modo: rotina.Manual, HistoricoAgenda: agenda.Historico{Completo: true},
 		Recuperacao: rotina.AdocaoRecuperacao{Origem: a, Banco: receptor, DiretorioEstagio: estagio, ChaveiroRecuperacao: q.privado}, Dropbox: d,
 		Atualizacao: atualizacao.Pedido{Modelos: c, Troca: p, HistoricoBanco: historico},
 		Compose:     compose.Configuracao{Chave: pub, Prova: dados, Assinatura: sig, Executor: transporte}}, transporte

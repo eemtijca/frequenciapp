@@ -21,7 +21,7 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/atualizacao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclomanutencao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclo"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
@@ -113,7 +113,7 @@ func (c *cicloHospedadoQA) disparar(t *testing.T, ctx context.Context, s compose
 	}
 	plano, err := implantacao.Preparar(s.Modelos)
 	semErroCicloQA(t, err)
-	p := ciclomanutencao.PedidoElegivel{Modo: modo, HistoricoAgenda: agenda.Historico{Completo: true}, Dropbox: c.dropbox,
+	p := ciclo.PedidoElegivel{Modo: modo, HistoricoAgenda: agenda.Historico{Completo: true}, Dropbox: c.dropbox,
 		Recuperacao: rotina.AdocaoRecuperacao{Origem: a, Banco: s.Receptor, ChaveiroRecuperacao: c.chaveiro,
 			DiretorioEstagio: diretorioCicloQA(t, s.Raiz, fmt.Sprintf("estagio-%d", sequencia))},
 		Atualizacao: atualizacao.Pedido{Modelos: s.Modelos, Troca: s.Troca, HistoricoBanco: s.Historico}, Compose: s.Compose}
@@ -130,12 +130,12 @@ func (c *cicloHospedadoQA) disparar(t *testing.T, ctx context.Context, s compose
 		return nil
 	}
 	copiador := copia.Motor{DiretorioPostgres: a.DiretorioPostgres, BinarioGPG: a.BinarioGPG, ChaveiroGPG: a.ChaveiroGPG}
-	conferir := func(ctx context.Context, v ciclomanutencao.VinculoElegivel) error {
+	conferir := func(ctx context.Context, v ciclo.VinculoElegivel) error {
 		if v.Geracao != m || v.Modo != modo || v.Recuperacao != p.Recuperacao || v.Troca != plano.Dados() || v.BancoSHA256 != s.Troca.Identidade.Banco {
 			return rotina.ErrAutoridade
 		}
 		j := lerJournalCicloQA(t, a)
-		if v.Etapa == ciclomanutencao.VerificarBackup {
+		if v.Etapa == ciclo.VerificarBackup {
 			if v.BaseCopia != "" || v.ReciboSHA256 != "" || v.CatalogoSHA256 != "" || v.Recuperada != (execucao.Evidencia{}) {
 				return rotina.ErrAutoridade
 			}
@@ -148,11 +148,11 @@ func (c *cicloHospedadoQA) disparar(t *testing.T, ctx context.Context, s compose
 			return rotina.ErrAutoridade
 		}
 		switch v.Etapa {
-		case ciclomanutencao.VerificarRecuperacao:
+		case ciclo.VerificarRecuperacao:
 			if v.Recuperada == (execucao.Evidencia{}) {
 				return nil
 			}
-		case ciclomanutencao.VerificarAtualizacao:
+		case ciclo.VerificarAtualizacao:
 			rec := j.confirmadoDepoisDe(c.anterior, execucao.Restaurar, v.Recuperada.ProvaSHA256)
 			if rec.Evidencia != (execucao.Evidencia{}) && rec.Evidencia == v.Recuperada {
 				return nil
@@ -161,7 +161,7 @@ func (c *cicloHospedadoQA) disparar(t *testing.T, ctx context.Context, s compose
 		return rotina.ErrAutoridade
 	}
 	var retratoRecuperado string
-	autoridade := ciclomanutencao.AutoridadeElegivel{Conferir: conferir, ObservarRecuperacao: func(ctx context.Context, b copia.Banco, schema string) (string, error) {
+	autoridade := ciclo.AutoridadeElegivel{Conferir: conferir, ObservarRecuperacao: func(ctx context.Context, b copia.Banco, schema string) (string, error) {
 		retrato, err := s.ObservarRecuperacao(ctx, b, schema)
 		if err == nil {
 			retratoRecuperado = retrato

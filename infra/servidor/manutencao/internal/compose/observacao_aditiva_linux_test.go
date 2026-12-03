@@ -11,7 +11,7 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 func TestDDLPrimeiroPaiObservacaoRestrita(t *testing.T) {
@@ -33,7 +33,7 @@ func TestDDLPrimeiroPaiObservacaoRestrita(t *testing.T) {
 			aditivo := lote.Registro{Nome: aditivaPrimeiroPaiQA, SHA256: id("2"), Completa: true}
 			historicos := [][]lote.Registro{base, slices.Concat(base, []lote.Registro{aditivo})}
 			s := supervisorPartidaPrimeiroPaiQA{engine: pin, modelo: d.SHA256ModeloAlvo,
-				conferirSocket:  func(_ context.Context, p observador.SocketEsperado) error { return p.Conferir() },
+				conferirSocket:  func(_ context.Context, p observacao.SocketEsperado) error { return p.Conferir() },
 				fixar:           func(context.Context, int32, string, string) error { efeitos++; return errAtorPrimeiroPaiQA },
 				conferirPartida: func(context.Context, int32, string, string) error { efeitos++; return errAtorPrimeiroPaiQA },
 				partir:          func(context.Context) error { efeitos++; return errAtorPrimeiroPaiQA },

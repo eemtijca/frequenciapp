@@ -12,8 +12,8 @@ import time
 
 corte = runpy.run_path(str(Path(__file__).with_name('ensaiar.py')))
 Rodada, sha, ao_sair = (corte[nome] for nome in ('Rodada', 'sha', 'ao_sair'))
-observador = runpy.run_path(str(Path(__file__).with_name('observador-expurgo.py')))
-foto, ler, diretorio = (observador[nome] for nome in ('foto', 'ler', 'diretorio'))
+observacao = runpy.run_path(str(Path(__file__).with_name('observacao-expurgo.py')))
+foto, ler, diretorio = (observacao[nome] for nome in ('foto', 'ler', 'diretorio'))
 OPERACAO = '00000000-0000-4000-8000-000000000001'
 PID_FS_MAGIC = 0x50494446
 
@@ -38,8 +38,8 @@ def gravar(rodada, destino, valor):
     return sha(dados)
 
 
-def conferir_observador(raiz):
-    pasta = tempfile.TemporaryDirectory(prefix='observador-', dir=raiz)
+def conferir_observacao(raiz):
+    pasta = tempfile.TemporaryDirectory(prefix='observacao-', dir=raiz)
     with ao_sair(pasta.cleanup):
         limite = Path(pasta.name)
         fora, alvo = limite / 'fora', limite / 'observada'
@@ -58,7 +58,7 @@ def conferir_observador(raiz):
                 except OSError:
                     assert canario.stat().st_atime_ns == 1, 'leitura do canário fora do perímetro'
                 else:
-                    raise AssertionError('observador aceitou vínculo')
+                    raise AssertionError('observacao aceitou vínculo')
 
         os.mkfifo(vinculo, 0o600)
         try:
@@ -66,12 +66,12 @@ def conferir_observador(raiz):
         except OSError:
             pass
         else:
-            raise AssertionError('observador aceitou FIFO')
-        print('controle verificado: observador recusou links e FIFO sem leitura externa', flush=True)
+            raise AssertionError('observacao aceitou FIFO')
+        print('controle verificado: observacao recusou links e FIFO sem leitura externa', flush=True)
 
 
 class Expurgo(Rodada):
-    identidade = staticmethod(observador['identidade'])
+    identidade = staticmethod(observacao['identidade'])
 
     def __init__(self, raiz, binario):
         raiz.mkdir(mode=0o700)
@@ -399,7 +399,7 @@ if __name__ == '__main__':
     fd = os.pidfd_open(os.getpid())
     with ao_sair(lambda: os.close(fd)):
         identidade_pidfd(fd)
-    conferir_observador(raiz)
+    conferir_observacao(raiz)
     for modo in ('normal', 'plano', 'etapa', 'membro', 'intencao', 'escopo', 'pausa-intencao', 'pausa-parcial',
                  'pausa-desfecho', 'extra-recibo', 'extra-pin', 'extra-journal'):
         rodada = Expurgo(raiz / modo, raiz / 'ator')

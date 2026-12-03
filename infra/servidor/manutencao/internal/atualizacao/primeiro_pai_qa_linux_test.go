@@ -28,8 +28,8 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 const (
@@ -205,12 +205,12 @@ func exigirRecusaAditivaQA(t *testing.T, p Pedido, c compose.Configuracao, motiv
 // Nem a simples conferência do socket de um Engine é permitida neste ensaio.
 type semTransporteDDLQA struct{ t *testing.T }
 
-func (s semTransporteDDLQA) ConferirSocket(context.Context, observador.SocketEsperado) error {
+func (s semTransporteDDLQA) ConferirSocket(context.Context, observacao.SocketEsperado) error {
 	s.t.Fatal("admissão chamou o transporte Compose")
 	return execucao.ErrIncerta
 }
 
-func (s semTransporteDDLQA) ExecutarCompose(context.Context, observador.SocketEsperado, implantacao.Partida) error {
+func (s semTransporteDDLQA) ExecutarCompose(context.Context, observacao.SocketEsperado, implantacao.Partida) error {
 	s.t.Fatal("admissão tentou iniciar o app")
 	return execucao.ErrIncerta
 }
@@ -342,11 +342,11 @@ func prepararAdmissaoDDLQA(t *testing.T, base, alvo lote.Inventario) (Pedido, co
 	m.TestemunhoSHA256, m.AmbienteSHA256, m.CustodiaSHA256 = hex64("3"), hex64("4"), hex64("5")
 	prova := compose.ProvaConfiguracao{Formato: compose.FormatoProva, Papel: compose.PapelProvaTransicao,
 		AlvoOperacional: e.AlvoOperacional, ImpressaoBanco: e.Identidade.Banco, Evidencia: e.Evidencia,
-		Base: retratoapp.Esperado{Engine: observador.Esperado{Daemon: e.Identidade.Daemon, Projeto: v.Projeto,
+		Base: retrato.Esperado{Engine: observacao.Esperado{Daemon: e.Identidade.Daemon, Projeto: v.Projeto,
 			RevisaoApp: v.Base, ImagemAppID: e.AppBase.ImagemID, ReferenciaCandidata: v.Referencia, ImagemCandidataID: imagem.ID,
-			Redes: e.Identidade.Redes, Servicos: map[string]observador.ServicoEsperado{
+			Redes: e.Identidade.Redes, Servicos: map[string]observacao.ServicoEsperado{
 				"app": {ID: e.AppBase.ID, Inicio: e.AppBase.Inicio}, "db": {ID: e.Identidade.Preservados["db"].ID, Inicio: e.Identidade.Preservados["db"].Inicio},
-			}, Qualificacao: &observador.ContratoQualificacao{ConfigApp: hex64("a"), HostConfigApp: hex64("b"), ConfigDB: hex64("c"), HostConfigDB: hex64("d")}}},
+			}, Qualificacao: &observacao.ContratoQualificacao{ConfigApp: hex64("a"), HostConfigApp: hex64("b"), ConfigDB: hex64("c"), HostConfigDB: hex64("d")}}},
 		Alvo: compose.PinsApp{Config: hex64("e"), HostConfig: hex64("f")}}
 	chave := novaChaveDDLQA(t)
 	b, sig := assinarDDLQA(t, chave, prova, compose.ContextoAssinaturaTransicao)

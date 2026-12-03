@@ -37,7 +37,7 @@ type Plano struct {
 // Dados retorna apenas os identificadores necessários à prova independente.
 func (p Plano) Dados() Vinculo { return p.vinculo }
 
-// Modelos entrega ao observador os modelos de comparação. Podem conter
+// Modelos entrega ao observacao os modelos de comparação. Podem conter
 // segredos: mantenha os bytes na autoridade administrativa e fora dos logs.
 // Alvo é o stdin exato do Compose, com a interpolação de dólares escapada.
 func (p Plano) Modelos() (base, alvo string) { return p.base, p.modelo }
