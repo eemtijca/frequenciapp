@@ -1,5 +1,5 @@
 // Exercita o diagnóstico combinado de configuração e histórico de migrações.
-package main
+package diagnostico
 
 import (
 	"encoding/json"
@@ -35,12 +35,16 @@ func TestPlanejarAtualizacaoDistingueLoteDeMudancaDeTopologia(t *testing.T) {
 	gravarTeste(t, d, "inventario.json", string(b))
 	gravarTeste(t, d, "base.json", `{"name":"qa","services":{"app":{"image":"app:1"},"db":{}}}`)
 	gravarTeste(t, d, "alvo.json", `{"name":"qa","services":{"app":{"image":"app:2"},"db":{}}}`)
-	args := []string{"planejar-atualizacao", "--compose-base", filepath.Join(d, "base.json"), "--compose-alvo", filepath.Join(d, "alvo.json"), "--inventario", filepath.Join(d, "inventario.json")}
-	if c, s := rodarTeste(args...); c != 3 || !strings.Contains(s, `"migracoes":"requer_ensaio"`) || !strings.Contains(s, `"autoriza_mutacao":false`) || strings.Contains(s, "CREATE TABLE") {
+	conferir := func() (int, string) {
+		t.Helper()
+		resultado, c := PlanejarAtualizacao(filepath.Join(d, "base.json"), filepath.Join(d, "alvo.json"), filepath.Join(d, "inventario.json"))
+		return c, jsonTeste(t, resultado)
+	}
+	if c, s := conferir(); c != 3 || !strings.Contains(s, `"migracoes":"requer_ensaio"`) || !strings.Contains(s, `"autoriza_mutacao":false`) || strings.Contains(s, "CREATE TABLE") {
 		t.Fatalf("inventário: %d %s", c, s)
 	}
 	gravarTeste(t, d, "alvo.json", `{"name":"qa","services":{"app":{"image":"app:2"},"db":{},"caddy":{}}}`)
-	if c, s := rodarTeste(args...); c != 3 || !strings.Contains(s, `"resultado":"configuracao_diferente"`) {
+	if c, s := conferir(); c != 3 || !strings.Contains(s, `"resultado":"configuracao_diferente"`) {
 		t.Fatalf("topologia: %d %s", c, s)
 	}
 }
