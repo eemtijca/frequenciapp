@@ -1,5 +1,5 @@
 // Produz recibos sintéticos para os testes públicos da troca sem migração.
-package implantacao_test
+package troca_test
 
 import (
 	"crypto/ed25519"
@@ -10,11 +10,11 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
-func qualificarPedido(t *testing.T, p *implantacao.Pedido, historico []lote.Registro) {
+func qualificarPedido(t *testing.T, p *troca.Pedido, historico []lote.Registro) {
 	t.Helper()
 	v := p.Plano.Dados()
 	_, digest, _ := strings.Cut(v.Referencia, "@")
@@ -38,7 +38,7 @@ func qualificarPedido(t *testing.T, p *implantacao.Pedido, historico []lote.Regi
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Qualificacao = implantacao.Qualificacao{
+	p.Qualificacao = troca.Qualificacao{
 		Politica: autoridade.Politica{ChavePublica: chave.Public().(ed25519.PublicKey), Epoca: 1, ValidadeMaxima: 5 * time.Minute},
 		Pacote:   autoridade.Pacote{Manifesto: b, Assinatura: s}, ImagemAlvo: imagem, PerfilSHA256: id("b"),
 	}

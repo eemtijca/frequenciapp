@@ -1,5 +1,5 @@
 // Liga a projeção selada do app ao lote fixado e ao PostgreSQL conferido.
-package implantacao
+package troca
 
 import (
 	"context"

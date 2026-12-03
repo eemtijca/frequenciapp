@@ -19,11 +19,11 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 func TestEmissaoIndependenteDaTransicao(t *testing.T) { ensaiarEmissaoComposta(t, false) }
@@ -183,7 +183,7 @@ func ensaiarEmissaoComposta(t *testing.T, aditiva bool) {
 					RevisaoApp: f.RevisaoApp, ImagemAppID: f.ImagemAppID, ImagemCandidataID: f.ImagemCandidataID, Redes: f.Redes,
 					Preservados: map[string]observacao.Instancia{"db": {ID: id("b"), Inicio: inicio}}}, RevisaoSaude: saude, ImpressaoBanco: id("1"), Historico: h}, nil
 			}
-			trocar := func(_ context.Context, pin observacao.SocketEsperado, p implantacao.Plano) error {
+			trocar := func(_ context.Context, pin observacao.SocketEsperado, p troca.Plano) error {
 				if pin != i.Referencia.Engine.Socket || p.Dados() != e.p.Plano.Dados() || !slices.Equal(catalogos, []migrador.Estado{migrador.SemCommit, migrador.JaAplicado}) {
 					t.Fatal("partida sem a confirmação independente do commit na referência")
 				}
@@ -237,8 +237,8 @@ func prepararEmissaoComInventariosQA(t *testing.T, inventarios func(*testing.T) 
 	modelo := func(imagem, revisao string) string {
 		return fmt.Sprintf(`{"name":"qa","services":{"app":{"image":%q,"command":["./docker/app/entrypoint.sh"],"environment":{"COMMIT_SHA":%q,"MIGRAR_NA_PARTIDA":"false","MIGRACAO_AUTOMATICA":"false"},"healthcheck":{"test":["CMD","sonda"]},"cap_drop":["ALL"],"security_opt":["no-new-privileges:true"],"networks":{"interna":null}},"db":{"image":%q,"hostname":"db-qa"},"caddy":{}},"networks":{"interna":{"name":"qa_interna"}}}`, imagem, revisao, imgs.Banco.Identidade.Referencia)
 	}
-	modelos := implantacao.Configuracao{Projeto: "qa", Base: base, Alvo: alvo, BaseJSON: modelo(imgs.Base.Identidade.Referencia, base), AlvoJSON: modelo(imgs.Alvo.Identidade.Referencia, alvo)}
-	p, err := implantacao.Preparar(modelos)
+	modelos := troca.Configuracao{Projeto: "qa", Base: base, Alvo: alvo, BaseJSON: modelo(imgs.Base.Identidade.Referencia, base), AlvoJSON: modelo(imgs.Alvo.Identidade.Referencia, alvo)}
+	p, err := troca.Preparar(modelos)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,14 +299,14 @@ func conferirEmissaoTransicaoQA(t *testing.T, e *ensaio, i EntradaEmissaoTransic
 	if _, ok := autenticar(c, e.p); ok {
 		t.Fatal("o papel de troca exclusiva aceitou a prova composta")
 	}
-	e.p.Qualificacao = implantacao.Qualificacao{Politica: autoridade.Politica{ChavePublica: recibo, Epoca: 1, ValidadeMaxima: time.Minute},
+	e.p.Qualificacao = troca.Qualificacao{Politica: autoridade.Politica{ChavePublica: recibo, Epoca: 1, ValidadeMaxima: time.Minute},
 		Pacote: got.Recibo, ImagemAlvo: i.Imagens.Alvo.Identidade, PerfilSHA256: id("6")}
-	tr := implantacao.Transicao{Plano: i.PlanoAdotado}
+	tr := troca.Transicao{Plano: i.PlanoAdotado}
 	tr.Ensaio.Custodia.Solicitar = func(context.Context, custodia.Vinculo) error { t.Fatal("custódia antes do motor"); return nil }
 	motor := motorSentinelaTransicao(t, e, true)
-	exigirResultadoQA(t, ImplantarComMigracao(t.Context(), e.p, c, motor, tr), implantacao.Deferido, "legado_nao_confirmado")
+	exigirResultadoQA(t, ImplantarComMigracao(t.Context(), e.p, c, motor, tr), troca.Deferido, "legado_nao_confirmado")
 	tr.Plano.TestemunhoSHA256 = id("0")
 	motor = motorSentinelaTransicao(t, e, false)
-	exigirResultadoQA(t, ImplantarComMigracao(t.Context(), e.p, c, motor, tr), implantacao.Deferido, "qualificacao_nao_confirmada")
+	exigirResultadoQA(t, ImplantarComMigracao(t.Context(), e.p, c, motor, tr), troca.Deferido, "qualificacao_nao_confirmada")
 	e.exigirJournal(t, 0, false)
 }

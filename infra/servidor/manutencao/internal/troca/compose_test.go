@@ -1,5 +1,5 @@
 // Exercita a interface fechada de Compose sem iniciar processos.
-package implantacao_test
+package troca_test
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 var (
@@ -32,8 +32,8 @@ func compose(revisao, imagem string) string {
 		"volumes":{"pgdata":{"name":"prova-fa_pgdata"}}}`
 }
 
-func configuracao() implantacao.Configuracao {
-	return implantacao.Configuracao{Projeto: "prova-fa", Base: base, Alvo: alvo,
+func configuracao() troca.Configuracao {
+	return troca.Configuracao{Projeto: "prova-fa", Base: base, Alvo: alvo,
 		BaseJSON: compose(base, "qa.invalid/frequenciapp:base"), AlvoJSON: compose(alvo, ref)}
 }
 
@@ -42,12 +42,12 @@ func TestComposeRecebeSomenteAppEResolveComRedesExistentes(t *testing.T) {
 	t.Setenv("COMPOSE_FILE", "/nao-utilizar.yml")
 	p, d := pedido(t)
 	var cmd *exec.Cmd
-	d.partida = func(ctx context.Context, a implantacao.Partida) error {
+	d.partida = func(ctx context.Context, a troca.Partida) error {
 		var err error
 		cmd, err = a.ComandoCompose(ctx)
 		return err
 	}
-	if r := implantacao.Implantar(context.Background(), p, d, prepararMotor(t).abrir(t)); r.Estado != implantacao.Confirmado || cmd == nil {
+	if r := troca.Implantar(context.Background(), p, d, prepararMotor(t).abrir(t)); r.Estado != troca.Confirmado || cmd == nil {
 		t.Fatalf("composição da partida não confirmada: %+v", r)
 	}
 	quero := []string{"/usr/bin/docker", "--host", "unix:///var/run/docker.sock", "compose", "--project-directory", "/", "--env-file", "/dev/null", "--project-name", "prova-fa", "--file", "-", "up", "-d", "--no-deps", "--no-build", "--pull", "never", "--force-recreate", "--wait", "--wait-timeout", "90", "app"}

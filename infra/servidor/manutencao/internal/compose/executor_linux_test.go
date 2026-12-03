@@ -19,8 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 const caminhoPlugin = "/usr/libexec/docker/cli-plugins/docker-compose"
@@ -102,7 +102,7 @@ func TestExecutorRecusaPartidaSemIntencaoAntesDeConectar(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := executor.ExecutarCompose(t.Context(), pin, implantacao.Partida{}); err == nil {
+	if err := executor.ExecutarCompose(t.Context(), pin, troca.Partida{}); err == nil {
 		t.Fatal("partida vazia foi aceita")
 	}
 	exigirNenhumaConexao(t, listener)
@@ -135,7 +135,7 @@ func TestExecutorRecusaPinsAntesDoPrimeiroPedido(t *testing.T) {
 				}
 				e.c.Executor = executor
 				r := implantar(t.Context(), e.p, e.c, e.motor, e.observar(t, nil))
-				if r.Estado != implantacao.Deferido || r.Motivo != "base_divergente" || e.observacoes != 0 {
+				if r.Estado != troca.Deferido || r.Motivo != "base_divergente" || e.observacoes != 0 {
 					t.Fatalf("recusa antes do retrato não confirmada: %+v", r)
 				}
 			} else if err == nil || executor != nil {

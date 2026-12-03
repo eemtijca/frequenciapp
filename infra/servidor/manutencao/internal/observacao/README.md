@@ -2,7 +2,7 @@
 
 # Observação física do Docker Engine
 
-`Observar(ctx, Esperado)` é somente leitura e não implementa `implantacao.Runtime`. Recebe a identidade esperada de uma autoridade administrativa independente, nunca dos próprios `inspect` que vai conferir. Retorna um retrato mínimo ou erro com retrato zero. Não executa Docker CLI, não recebe comandos ou URLs, não usa variáveis de ambiente do cliente Docker e não entrega corpos brutos, variáveis do app ou credenciais.
+`Observar(ctx, Esperado)` é somente leitura e não implementa `troca.Runtime`. Recebe a identidade esperada de uma autoridade administrativa independente, nunca dos próprios `inspect` que vai conferir. Retorna um retrato mínimo ou erro com retrato zero. Não executa Docker CLI, não recebe comandos ou URLs, não usa variáveis de ambiente do cliente Docker e não entrega corpos brutos, variáveis do app ou credenciais.
 
 - O socket explícito deve ter caminho canônico sem symlinks. Cada conexão confere tipo, UID, dispositivo e inode; usa o descritor fixado e exige o mesmo UID do peer antes de enviar HTTP. O caminho é conferido também no fechamento. Não há socket padrão; não use o alias `/var/run` quando ele for um symlink. O chamador deve obter e proteger a pinagem e controlar os escritores concorrentes. Os GETs não formam um snapshot atômico.
 - Usa as rotas GET de `/v1.47` para `info`, lista filtrada por projeto com `all=1`, inspeção de contêineres, imagens e redes. O cabeçalho `API-Version` é o máximo anunciado pelo servidor e pode ser superior à versão da rota. Não segue redirects, não usa proxy e impõe prazo total, prazo de cabeçalho e limites de cabeçalho, corpo e inventário. Respostas incompletas, ambíguas ou malformadas não produzem retrato.

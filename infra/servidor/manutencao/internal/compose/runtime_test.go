@@ -21,10 +21,10 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 func id(c string) string { return strings.Repeat(c, 64) }
@@ -89,7 +89,7 @@ func (e *executorPrivado) ConferirSocket(_ context.Context, pin observacao.Socke
 	return nil
 }
 
-func (e *executorPrivado) ExecutarCompose(ctx context.Context, pin observacao.SocketEsperado, partida implantacao.Partida) error {
+func (e *executorPrivado) ExecutarCompose(ctx context.Context, pin observacao.SocketEsperado, partida troca.Partida) error {
 	if err := e.ConferirSocket(ctx, pin); err != nil {
 		return err
 	}
@@ -102,7 +102,7 @@ func (e *executorPrivado) ExecutarCompose(ctx context.Context, pin observacao.So
 }
 
 type ensaio struct {
-	p                     implantacao.Pedido
+	p                     troca.Pedido
 	c                     Configuracao
 	prova                 ProvaConfiguracao
 	motor                 *execucao.Motor
@@ -170,12 +170,12 @@ func prepararEnsaio(t *testing.T) *ensaio {
 	base, alvo := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	ref := "registry.example.net/qa/app@sha256:" + id("8")
 	modelo := `{"name":"qa","services":{"app":{"image":"%s","command":["./docker/app/entrypoint.sh"],"environment":{"MIGRAR_NA_PARTIDA":"false","MIGRACAO_AUTOMATICA":"false","COMMIT_SHA":"%s","AUTH_SECRET":"segredo-sintetico$X"},"healthcheck":{"test":["CMD","sonda"]},"cap_drop":["ALL"],"security_opt":["no-new-privileges:true"],"networks":{"interna":null}},"db":{},"caddy":{}},"networks":{"interna":{"name":"qa_interna"}}}`
-	plano, err := implantacao.Preparar(implantacao.Configuracao{Projeto: "qa", Base: base, Alvo: alvo,
+	plano, err := troca.Preparar(troca.Configuracao{Projeto: "qa", Base: base, Alvo: alvo,
 		BaseJSON: fmt.Sprintf(modelo, "qa/app:base", base), AlvoJSON: fmt.Sprintf(modelo, ref, alvo)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	evid := implantacao.EvidenciaAtestada{Vinculo: plano.Dados(), ImagemBaseID: "sha256:" + id("4"), ImagemAlvoID: "sha256:" + id("5")}
+	evid := troca.EvidenciaAtestada{Vinculo: plano.Dados(), ImagemBaseID: "sha256:" + id("4"), ImagemAlvoID: "sha256:" + id("5")}
 	instancias := map[string]observacao.ServicoEsperado{
 		"app":   {ID: id("1"), Inicio: inicio, Redes: []string{"qa_interna"}},
 		"db":    {ID: id("2"), Inicio: inicio, Redes: []string{"qa_interna"}},
@@ -186,11 +186,11 @@ func prepararEnsaio(t *testing.T) *ensaio {
 	inventario := []lote.Entrada{{Caminho: "prisma/migrations", Modo: "040000"},
 		{Caminho: "prisma/migrations/" + migracaoSintetica, Modo: "040000"},
 		{Caminho: "prisma/migrations/" + migracaoSintetica + "/migration.sql", Modo: "100644", Conteudo: sqlSintetico}}
-	p := implantacao.Pedido{AlvoOperacional: local, Plano: plano,
-		Identidade: implantacao.Identidade{Daemon: "engine-qa", Projeto: "qa", Banco: banco, Redes: redes, Preservados: map[string]implantacao.Instancia{
+	p := troca.Pedido{AlvoOperacional: local, Plano: plano,
+		Identidade: troca.Identidade{Daemon: "engine-qa", Projeto: "qa", Banco: banco, Redes: redes, Preservados: map[string]troca.Instancia{
 			"db": {ID: id("2"), Inicio: inicio}, "caddy": {ID: id("3"), Inicio: inicio},
 		}},
-		AppBase: implantacao.App{Instancia: implantacao.Instancia{ID: id("1"), Inicio: inicio}, ImagemID: evid.ImagemBaseID,
+		AppBase: troca.App{Instancia: troca.Instancia{ID: id("1"), Inicio: inicio}, ImagemID: evid.ImagemBaseID,
 			Revisao: base, RevisaoSaude: base, SHA256Modelo: plano.Dados().SHA256ModeloBase, Saudavel: true},
 		MigracoesBase: lote.Inventario{Revisao: base, Entradas: inventario}, MigracoesAlvo: lote.Inventario{Revisao: alvo, PrimeiroPai: base, Entradas: inventario}}
 	prova := ProvaConfiguracao{Formato: 1, Papel: "configuracao-troca-app", AlvoOperacional: local, Evidencia: evid, ImpressaoBanco: banco,
@@ -314,7 +314,7 @@ func (e *ensaio) observar(t *testing.T, conferir func(retrato.Esperado) error) f
 func TestTrocaVinculaFasesAssinadasAoRetratoEDiario(t *testing.T) {
 	e := prepararEnsaio(t)
 	r := implantar(t.Context(), e.p, e.c, e.motor, e.observar(t, nil))
-	if r.Estado != implantacao.Confirmado || e.observacoes != 2 || e.partidas != 1 {
+	if r.Estado != troca.Confirmado || e.observacoes != 2 || e.partidas != 1 {
 		t.Fatalf("resultado %v, observações %d, partidas %d", r, e.observacoes, e.partidas)
 	}
 	e.exigirJournal(t, 1, true)
@@ -374,7 +374,7 @@ func TestTrocaRevogaAutoridadeDuranteRetrato(t *testing.T) {
 			})
 			r := implantar(t.Context(), e.p, e.c, m, observar)
 			if caso.final {
-				if !revogou || !leuRevogacao || r.Estado != implantacao.Inconclusivo || e.partidas != 1 || e.observacoes != 2 {
+				if !revogou || !leuRevogacao || r.Estado != troca.Inconclusivo || e.partidas != 1 || e.observacoes != 2 {
 					t.Fatalf("Deveria preservar a pendência após efeito: %+v, partidas %d.", r, e.partidas)
 				}
 				e.exigirJournal(t, 1, false)
@@ -385,7 +385,7 @@ func TestTrocaRevogaAutoridadeDuranteRetrato(t *testing.T) {
 				e.exigirJournal(t, 1, false)
 				return
 			}
-			if !revogou || !leuRevogacao || r != (implantacao.Resultado{Estado: implantacao.Deferido, Motivo: "legado_nao_confirmado"}) || e.partidas != 0 || e.observacoes != 1 {
+			if !revogou || !leuRevogacao || r != (troca.Resultado{Estado: troca.Deferido, Motivo: "legado_nao_confirmado"}) || e.partidas != 0 || e.observacoes != 1 {
 				t.Errorf("Deveria recusar antes da intenção após revogação no retrato base: %+v, partidas %d, observações %d.", r, e.partidas, e.observacoes)
 			}
 			e.exigirJournal(t, 0, false)
@@ -393,7 +393,7 @@ func TestTrocaRevogaAutoridadeDuranteRetrato(t *testing.T) {
 				t.Fatal("A recusa mudou a âncora do piso de qualificação.")
 			}
 			conceder()
-			if r := implantar(t.Context(), e.p, e.c, m, observar); r.Estado != implantacao.Confirmado || e.partidas != 1 || e.observacoes != 3 {
+			if r := implantar(t.Context(), e.p, e.c, m, observar); r.Estado != troca.Confirmado || e.partidas != 1 || e.observacoes != 3 {
 				t.Fatalf("A mesma prova não pôde ser consumida após restabelecer a autoridade: %+v.", r)
 			}
 			e.exigirJournal(t, 1, true)
@@ -405,7 +405,7 @@ func TestProvaDeConfiguracaoSozinhaNaoAutorizaCompose(t *testing.T) {
 	e := prepararEnsaio(t)
 	e.p.Qualificacao.Pacote = autoridade.Pacote{}
 	r := implantar(t.Context(), e.p, e.c, e.motor, e.observar(t, nil))
-	if r.Estado != implantacao.Deferido || r.Motivo != "qualificacao_nao_confirmada" || e.partidas != 0 {
+	if r.Estado != troca.Deferido || r.Motivo != "qualificacao_nao_confirmada" || e.partidas != 0 {
 		t.Fatalf("a prova de configuração sozinha não pode liberar Compose: %+v, partidas %d", r, e.partidas)
 	}
 	e.exigirJournal(t, 0, false)
@@ -433,7 +433,7 @@ func TestProvaRecusadaNaoAlcancaRetratoNemPartida(t *testing.T) {
 			e := prepararEnsaio(t)
 			caso.mudar(t, e)
 			r := implantar(t.Context(), e.p, e.c, e.motor, e.observar(t, nil))
-			if r.Estado != implantacao.Deferido || r.Motivo != caso.motivo || e.observacoes != 0 || e.partidas != 0 {
+			if r.Estado != troca.Deferido || r.Motivo != caso.motivo || e.observacoes != 0 || e.partidas != 0 {
 				t.Fatalf("recusa sem efeito não confirmada: %+v", r)
 			}
 			e.exigirJournal(t, 0, false)
@@ -445,7 +445,7 @@ func TestSocketDivergenteDoExecutorNaoChegaAoRetrato(t *testing.T) {
 	e := prepararEnsaio(t)
 	trocarApelido(t, e)
 	r := implantar(t.Context(), e.p, e.c, e.motor, e.observar(t, nil))
-	if r.Estado != implantacao.Deferido || r.Motivo != "base_divergente" || e.observacoes != 0 || e.partidas != 0 {
+	if r.Estado != troca.Deferido || r.Motivo != "base_divergente" || e.observacoes != 0 || e.partidas != 0 {
 		t.Fatalf("socket diferente não conteve o runtime: %+v", r)
 	}
 	e.exigirJournal(t, 0, false)
@@ -489,11 +489,11 @@ func TestTrocaInconclusivaPreservaIntencaoSemRepetir(t *testing.T) {
 				}
 				return nil
 			})
-			if r := implantar(t.Context(), e.p, e.c, e.motor, observar); r.Estado != implantacao.Inconclusivo || r.Motivo != caso.motivo {
+			if r := implantar(t.Context(), e.p, e.c, e.motor, observar); r.Estado != troca.Inconclusivo || r.Motivo != caso.motivo {
 				t.Fatalf("tentativa mal classificada: %+v", r)
 			}
 			e.exigirJournal(t, 1, false)
-			if r := implantar(t.Context(), e.p, e.c, e.motor, observar); r.Estado != implantacao.Inconclusivo || r.Motivo != "intencao_pendente" ||
+			if r := implantar(t.Context(), e.p, e.c, e.motor, observar); r.Estado != troca.Inconclusivo || r.Motivo != "intencao_pendente" ||
 				e.observacoes != caso.observacoes || e.partidas != caso.partidas {
 				t.Fatalf("retomada indevida: %+v, observações %d, partidas %d", r, e.observacoes, e.partidas)
 			}

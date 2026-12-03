@@ -14,12 +14,12 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 // EntradaEmissaoTransicao separa os pins do destino dos insumos usados para
@@ -57,7 +57,7 @@ type LeitorCatalogoReferencia func(context.Context, migrador.Destino, migrador.P
 // supervisor mantém a exclusão de escritores e protege o marcador, os clientes
 // e os sockets em namespaces descartáveis, sem projetar a instalação adotada.
 // Falha retorna envelopes vazios; não repete, compensa nem concilia efeitos.
-func EmitirTransicaoEmReferencia(ctx context.Context, p implantacao.Pedido, i EntradaEmissaoTransicao,
+func EmitirTransicaoEmReferencia(ctx context.Context, p troca.Pedido, i EntradaEmissaoTransicao,
 	chaveConfig, chaveQualificacao ed25519.PrivateKey, executor *ExecutorLinux, ator AtorDDLReferencia, lerCatalogo LeitorCatalogoReferencia) (Emissao, error) {
 	if executor == nil || executor.socket != i.Referencia.Engine.Socket || executor.socket == i.Adocao.Engine.Socket {
 		return Emissao{}, errEmissao
@@ -68,7 +68,7 @@ func EmitirTransicaoEmReferencia(ctx context.Context, p implantacao.Pedido, i En
 
 // EmitirAditivaEmReferencia usa a política de primeiro pai explicitamente. O
 // histórico é o observado na adoção antes da cópia, não o declarado no recibo.
-func EmitirAditivaEmReferencia(ctx context.Context, p implantacao.Pedido, i EntradaEmissaoTransicao, historico []lote.Registro,
+func EmitirAditivaEmReferencia(ctx context.Context, p troca.Pedido, i EntradaEmissaoTransicao, historico []lote.Registro,
 	chaveConfig, chaveQualificacao ed25519.PrivateKey, executor *ExecutorLinux, ator AtorDDLReferencia, lerCatalogo LeitorCatalogoReferencia) (Emissao, error) {
 	if executor == nil || executor.socket != i.Referencia.Engine.Socket || executor.socket == i.Adocao.Engine.Socket {
 		return Emissao{}, errEmissao
@@ -79,13 +79,13 @@ func EmitirAditivaEmReferencia(ctx context.Context, p implantacao.Pedido, i Entr
 
 type primeiroPaiReferencia struct{ historico []lote.Registro }
 
-func emitirTransicaoReferencia(ctx context.Context, p implantacao.Pedido, i EntradaEmissaoTransicao,
+func emitirTransicaoReferencia(ctx context.Context, p troca.Pedido, i EntradaEmissaoTransicao,
 	chaveConfig, chaveQualificacao ed25519.PrivateKey, ator AtorDDLReferencia,
 	trocar trocaReferencia, medir medirReferencia, observar observarRetrato, lerCatalogo LeitorCatalogoReferencia) (Emissao, error) {
 	return emitirTransicao(ctx, p, i, chaveConfig, chaveQualificacao, ator, trocar, medir, observar, lerCatalogo, nil)
 }
 
-func emitirTransicao(ctx context.Context, p implantacao.Pedido, i EntradaEmissaoTransicao,
+func emitirTransicao(ctx context.Context, p troca.Pedido, i EntradaEmissaoTransicao,
 	chaveConfig, chaveQualificacao ed25519.PrivateKey, ator AtorDDLReferencia,
 	trocar trocaReferencia, medir medirReferencia, observar observarRetrato, lerCatalogo LeitorCatalogoReferencia, aditiva *primeiroPaiReferencia) (Emissao, error) {
 	if ctx == nil || ctx.Err() != nil || ator.Aplicar == nil || ator.MedirDados == nil || trocar == nil || lerCatalogo == nil ||
@@ -102,19 +102,19 @@ func emitirTransicao(ctx context.Context, p implantacao.Pedido, i EntradaEmissao
 	}
 	v, imgs := p.Plano.Dados(), i.Imagens
 	prova := ProvaConfiguracao{Formato: FormatoProva, Papel: PapelProvaTransicao, AlvoOperacional: p.AlvoOperacional, ImpressaoBanco: p.Identidade.Banco,
-		Evidencia: implantacao.EvidenciaAtestada{Vinculo: v, ImagemBaseID: imgs.Base.Identidade.ID, ImagemAlvoID: imgs.Alvo.Identidade.ID}}
-	if p.Evidencia != (implantacao.EvidenciaAtestada{}) && p.Evidencia != prova.Evidencia {
+		Evidencia: troca.EvidenciaAtestada{Vinculo: v, ImagemBaseID: imgs.Base.Identidade.ID, ImagemAlvoID: imgs.Alvo.Identidade.ID}}
+	if p.Evidencia != (troca.EvidenciaAtestada{}) && p.Evidencia != prova.Evidencia {
 		return Emissao{}, errEmissao
 	}
 	p.Evidencia = prova.Evidencia
-	p.Qualificacao = implantacao.Qualificacao{ImagemAlvo: imgs.Alvo.Identidade, PerfilSHA256: i.PerfilSHA256}
+	p.Qualificacao = troca.Qualificacao{ImagemAlvo: imgs.Alvo.Identidade, PerfilSHA256: i.PerfilSHA256}
 	a := i.PlanoAdotado.Aprovacao
 	l := loteTransicao(a)
 	calcularVinculo := func(sha string) (autoridade.Vinculo, error) {
 		if aditiva == nil {
-			return implantacao.VinculoTransicao(p, i.PlanoAdotado, sha)
+			return troca.VinculoTransicao(p, i.PlanoAdotado, sha)
 		}
-		e, err := implantacao.CalcularExpectativaAditiva(p, aditiva.historico, i.PlanoAdotado, sha)
+		e, err := troca.CalcularExpectativaAditiva(p, aditiva.historico, i.PlanoAdotado, sha)
 		return e.Vinculo, err
 	}
 	if aditiva != nil {

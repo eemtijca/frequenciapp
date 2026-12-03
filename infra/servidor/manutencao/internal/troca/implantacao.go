@@ -1,5 +1,5 @@
 // Coordena a troca exclusiva da imagem e não apaga uma intenção incerta.
-package implantacao
+package troca
 
 import (
 	"context"

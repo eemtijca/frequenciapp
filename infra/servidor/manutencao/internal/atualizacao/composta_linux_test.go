@@ -10,8 +10,8 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 func TestDecisaoCompostaNaoCaiNaTrocaDoApp(t *testing.T) {
@@ -35,14 +35,14 @@ func TestDecisaoCompostaNaoCaiNaTrocaDoApp(t *testing.T) {
 				p.Troca.MigracoesAlvo.PrimeiroPai = p.Modelos.Alvo
 			}
 			if caso.transicao {
-				p.Transicao = &implantacao.Transicao{}
+				p.Transicao = &troca.Transicao{}
 				p.Transicao.Plano.Vinculo.AlvoOperacional = p.Troca.AlvoOperacional
 			}
 			a.Motor.ConferirLegado = func(context.Context) (string, error) {
 				t.Fatal("recusa de admissão alcançou a autoridade operacional")
 				return "", nil
 			}
-			exigir(t, Executar(t.Context(), p, a, compose.Configuracao{Executor: e}), implantacao.Deferido, caso.motivo)
+			exigir(t, Executar(t.Context(), p, a, compose.Configuracao{Executor: e}), troca.Deferido, caso.motivo)
 			e.journal(0, false)
 			if e.partidas != 0 || e.estado.App.Revisao != p.Modelos.Base {
 				t.Fatal("recusa da transição alterou o app")
@@ -90,7 +90,7 @@ func TestJanelaCompostaLimitaEfeitosSemImpedirDesfechoObservado(t *testing.T) {
 			if _, err := g.conferir(ctx); (err != nil) != caso.fechadaAntes {
 				t.Fatalf("conferência antes dos efeitos: %v", err)
 			}
-			partir := func() error { return g.ExecutarCompose(ctx, observacao.SocketEsperado{}, implantacao.Partida{}) }
+			partir := func() error { return g.ExecutarCompose(ctx, observacao.SocketEsperado{}, troca.Partida{}) }
 			if err := partir(); (err != nil) != (caso.fechadaAntes || caso.falhaPartida) || partidas != caso.partidas {
 				t.Fatalf("entrega ao executor: partidas=%d, erro=%v", partidas, err)
 			}
@@ -115,6 +115,6 @@ type partidaSintetica struct {
 	aplicar func() error
 }
 
-func (p partidaSintetica) ExecutarCompose(context.Context, observacao.SocketEsperado, implantacao.Partida) error {
+func (p partidaSintetica) ExecutarCompose(context.Context, observacao.SocketEsperado, troca.Partida) error {
 	return p.aplicar()
 }

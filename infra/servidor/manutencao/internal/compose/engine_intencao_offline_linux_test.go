@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 func aprovacaoIntencaoSinteticaQA() migrador.Aprovacao {
@@ -57,7 +57,7 @@ func TestDDLPrimeiroPaiRegistroIntencao(t *testing.T) {
 	_, pin := socketIntencaoSinteticoQA(t)
 	a := aprovacaoIntencaoSinteticaQA()
 	p := migrador.Pedido{Base: a.Base, Alvo: a.Alvo, Aprovacao: a, Arquivos: []migrador.Arquivo{{Nome: historicaPrimeiroPaiQA, SQL: sqlBasePrimeiroPaiQA}, {Nome: aditivaPrimeiroPaiQA, SQL: sqlNovoPrimeiroPaiQA}}}
-	plano := implantacao.Vinculo{Base: a.Base, Alvo: a.Alvo, Projeto: projetoQA,
+	plano := troca.Vinculo{Base: a.Base, Alvo: a.Alvo, Projeto: projetoQA,
 		Referencia: "imagem@sha256:" + id("a"), SHA256ModeloBase: id("b"), SHA256ModeloAlvo: id("c")}
 	marcador := pastaMarcadorReferenciaQA(t, t.TempDir())
 	registro := filepath.Join(filepath.Dir(marcador), nomeIntencaoDDLReferenciaQA)

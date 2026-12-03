@@ -1,5 +1,5 @@
 // Qualifica a leitura do stdin selado com o Compose real, sem daemon.
-package implantacao_test
+package troca_test
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 func TestComposeRealInterpretaProjecaoSelada(t *testing.T) {
@@ -35,7 +35,7 @@ func TestComposeRealInterpretaProjecaoSelada(t *testing.T) {
 	ctx, cancelar := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancelar()
 	p, d := pedido(t)
-	d.partida = func(ctx context.Context, a implantacao.Partida) error {
+	d.partida = func(ctx context.Context, a troca.Partida) error {
 		comando, e := a.ComandoCompose(ctx)
 		if e != nil {
 			return e
@@ -62,7 +62,7 @@ func TestComposeRealInterpretaProjecaoSelada(t *testing.T) {
 		if e != nil {
 			t.Fatal("Versão do Compose não observada.")
 		}
-		config, e := implantacao.DecodificarConfigCompose(strings.TrimPrefix(strings.TrimSpace(string(identidade)), "v"), b)
+		config, e := troca.DecodificarConfigCompose(strings.TrimPrefix(strings.TrimSpace(string(identidade)), "v"), b)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -95,7 +95,7 @@ func TestComposeRealInterpretaProjecaoSelada(t *testing.T) {
 		}
 		return nil
 	}
-	if r := implantacao.Implantar(ctx, p, d, prepararMotor(t).abrir(t)); r.Estado != implantacao.Confirmado {
+	if r := troca.Implantar(ctx, p, d, prepararMotor(t).abrir(t)); r.Estado != troca.Confirmado {
 		t.Fatalf("Projeção não chegou ao Compose: %s", r.Motivo)
 	}
 	t.Log("Compose real aceitou o stdin protegido e preservou o $ literal, com somente o app e a rede externa. Nenhum up executado.")

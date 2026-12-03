@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 type pilhaQA struct {
@@ -119,7 +119,7 @@ const prepararBancoQA = sqlTabelaQA + `
  GRANT pg_read_all_settings TO qa_leitura;
 `
 
-func (e *engineQA) provisionarQA(t *testing.T, ctx context.Context) (ImagensSeladas, implantacao.Configuracao, pilhaQA) {
+func (e *engineQA) provisionarQA(t *testing.T, ctx context.Context) (ImagensSeladas, troca.Configuracao, pilhaQA) {
 	t.Helper()
 	imgs := e.importarImagens(t, ctx)
 	cfg := e.modelosTrocaQA(t, ctx, imgs, revisaoBaseQA, revisaoAlvoQA)
@@ -127,25 +127,25 @@ func (e *engineQA) provisionarQA(t *testing.T, ctx context.Context) (ImagensSela
 	return imgs, cfg, e.subirPilhaQA(t, ctx, imgs, cfg, historico)
 }
 
-func (e *engineQA) modelosTrocaQA(t *testing.T, ctx context.Context, imgs ImagensSeladas, base, alvo string) implantacao.Configuracao {
+func (e *engineQA) modelosTrocaQA(t *testing.T, ctx context.Context, imgs ImagensSeladas, base, alvo string) troca.Configuracao {
 	t.Helper()
 	return e.modelosComSocketQA(t, ctx, imgs, base, alvo, "")
 }
 
-func (e *engineQA) modelosComSocketQA(t *testing.T, ctx context.Context, imgs ImagensSeladas, base, alvo, sufixoSocket string) implantacao.Configuracao {
+func (e *engineQA) modelosComSocketQA(t *testing.T, ctx context.Context, imgs ImagensSeladas, base, alvo, sufixoSocket string) troca.Configuracao {
 	t.Helper()
 	banco := imgs.Banco.Identidade.Referencia
-	return implantacao.Configuracao{Projeto: projetoQA, Base: base, Alvo: alvo,
+	return troca.Configuracao{Projeto: projetoQA, Base: base, Alvo: alvo,
 		BaseJSON: e.renderizar(t, ctx, modeloQA(t, imgs.Base.Identidade.Referencia, banco, base, sufixoSocket)),
 		AlvoJSON: e.renderizar(t, ctx, modeloQA(t, imgs.Alvo.Identidade.Referencia, banco, alvo, sufixoSocket))}
 }
 
-func (e *engineQA) subirPilhaQA(t *testing.T, ctx context.Context, imgs ImagensSeladas, cfg implantacao.Configuracao, historico []lote.Registro) pilhaQA {
+func (e *engineQA) subirPilhaQA(t *testing.T, ctx context.Context, imgs ImagensSeladas, cfg troca.Configuracao, historico []lote.Registro) pilhaQA {
 	t.Helper()
 	return e.subirPilhaComSocketQA(t, ctx, imgs, cfg, historico, "")
 }
 
-func (e *engineQA) subirPilhaComSocketQA(t *testing.T, ctx context.Context, imgs ImagensSeladas, cfg implantacao.Configuracao, historico []lote.Registro, dirSocket string) pilhaQA {
+func (e *engineQA) subirPilhaComSocketQA(t *testing.T, ctx context.Context, imgs ImagensSeladas, cfg troca.Configuracao, historico []lote.Registro, dirSocket string) pilhaQA {
 	t.Helper()
 	e.exigirVazio(t, ctx)
 	rede := e.txt(t, ctx, "network", "create", "--internal", "--label", "org.frequenciapp.qa=troca", redeQA)

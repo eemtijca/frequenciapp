@@ -5,17 +5,17 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 // A expectativa vem do plano local e dos bytes da prova administrativa já
 // autenticada. Nenhuma expectativa, inclusive a chave, vem do recibo recebido.
 // A admissão não substitui a recuperação, a observação da base viva nem o
 // consumo antirreplay sob a trava operacional.
-func conferirReciboTransicao(p implantacao.Pedido, plano migracao.Plano, provaSHA256 string) bool {
-	v, err := implantacao.VinculoTransicao(p, plano, provaSHA256)
+func conferirReciboTransicao(p troca.Pedido, plano migracao.Plano, provaSHA256 string) bool {
+	v, err := troca.VinculoTransicao(p, plano, provaSHA256)
 	if err != nil {
 		return false
 	}

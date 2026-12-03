@@ -9,8 +9,8 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclo"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 // O supervisor confiável fornece um único pedido imutável durante a chamada.
@@ -22,9 +22,9 @@ type cicloProtegido struct {
 }
 
 type retratoCiclo struct {
-	RecuperacaoConfirmada bool               `json:"recuperacaoConfirmada"`
-	Estado                implantacao.Estado `json:"estado,omitempty"`
-	Motivo                string             `json:"motivo,omitempty"`
+	RecuperacaoConfirmada bool         `json:"recuperacaoConfirmada"`
+	Estado                troca.Estado `json:"estado,omitempty"`
+	Motivo                string       `json:"motivo,omitempty"`
 }
 
 func despacharCiclo(ctx context.Context, f fonte, c configuracao, prova *autoridade, op operacao) (resposta, int) {
@@ -77,12 +77,12 @@ func respostaDoCiclo(r ciclo.ResultadoElegivel, err error) (resposta, int) {
 		return s, 3
 	}
 	switch r.Atualizacao.Estado {
-	case implantacao.Confirmado:
+	case troca.Confirmado:
 		s.Resultado = "atualizacao_confirmada"
 		return s, 0
-	case implantacao.Inconclusivo:
+	case troca.Inconclusivo:
 		s.Resultado = "operacao_incerta"
-	case implantacao.Deferido:
+	case troca.Deferido:
 		s.Resultado = "atualizacao_deferida"
 		if s.Conjunto == nil {
 			switch agenda.Decisao(r.Atualizacao.Motivo) {

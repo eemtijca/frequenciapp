@@ -1,5 +1,5 @@
 // Verifica a troca já ocorrida sem receber a capacidade de iniciar o app.
-package implantacao
+package troca
 
 import (
 	"context"

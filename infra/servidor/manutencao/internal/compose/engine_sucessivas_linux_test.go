@@ -17,10 +17,10 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 // SaltoQA entrega somente os insumos da adoção já fixada e as provas da referência.
@@ -28,8 +28,8 @@ type SaltoQA struct {
 	Indice                             int
 	Alvo, Journal, Ancora, Raiz, Trava string
 	ManifestoQualificacaoSHA256        string
-	Modelos                            implantacao.Configuracao
-	Troca                              implantacao.Pedido
+	Modelos                            troca.Configuracao
+	Troca                              troca.Pedido
 	Compose                            Configuracao
 	Historico                          []lote.Registro
 	Origem, Receptor                   copia.Banco
@@ -38,7 +38,7 @@ type SaltoQA struct {
 }
 
 // EnsaiarTrocasSucessivasQA reutiliza dois Engines e delega um disparo ao teste externo por salto.
-func EnsaiarTrocasSucessivasQA(t *testing.T, disparar func(context.Context, SaltoQA) implantacao.Resultado) {
+func EnsaiarTrocasSucessivasQA(t *testing.T, disparar func(context.Context, SaltoQA) troca.Resultado) {
 	exigirPerimetroQA(t, false)
 	ctx, cancelar := context.WithTimeout(t.Context(), 9*time.Minute)
 	defer cancelar()
@@ -87,7 +87,7 @@ func EnsaiarTrocasSucessivasQA(t *testing.T, disparar func(context.Context, Salt
 		if json.Unmarshal(prova.Recibo.Manifesto, &recibo) != nil || recibo.Epoca != i.Epoca || recibo.Sequencia != uint64(n+1) {
 			t.Fatal("sequência inesperada na emissão de referência")
 		}
-		p.Qualificacao = implantacao.Qualificacao{Politica: autoridade.Politica{ChavePublica: pubRecibo, Epoca: i.Epoca, ValidadeMaxima: i.Validade}, Pacote: prova.Recibo, ImagemAlvo: imgs[n].Alvo.Identidade, PerfilSHA256: i.PerfilSHA256}
+		p.Qualificacao = troca.Qualificacao{Politica: autoridade.Politica{ChavePublica: pubRecibo, Epoca: i.Epoca, ValidadeMaxima: i.Validade}, Pacote: prova.Recibo, ImagemAlvo: imgs[n].Alvo.Identidade, PerfilSHA256: i.PerfilSHA256}
 		c := Configuracao{Chave: pubConfig, Prova: prova.Prova, Assinatura: prova.Assinatura, Executor: executor}
 		if n == 0 {
 			primeira = prova
@@ -113,7 +113,7 @@ func EnsaiarTrocasSucessivasQA(t *testing.T, disparar func(context.Context, Salt
 		r := disparar(ctx, SaltoQA{Indice: n, Alvo: alvo, Journal: journal, Ancora: ancora, Raiz: adocaoQA, Trava: trava,
 			ManifestoQualificacaoSHA256: manifestoSHA256, Modelos: cfg, Troca: p, Compose: c, Historico: g.historico, Origem: origem, Receptor: receptor,
 			ConferirBancos: conferirBancos, ObservarRecuperacao: observar})
-		exigirResultadoQA(t, r, implantacao.Confirmado, "app_atualizado")
+		exigirResultadoQA(t, r, troca.Confirmado, "app_atualizado")
 		exigirJournalQA(t, journal, alvo, ancora, 3*(n+1))
 		pilha.avancarAppQA(t, ctx, imgs[n], cfg.Alvo)
 		remover()
@@ -244,16 +244,16 @@ func lerQuadroQA(t *testing.T, r *bufio.Reader, destino any) {
 	}
 }
 
-func (g genealogiaQA) pedidoQA(t *testing.T, n int, cfg implantacao.Configuracao, base retrato.Esperado, alvo string) implantacao.Pedido {
+func (g genealogiaQA) pedidoQA(t *testing.T, n int, cfg troca.Configuracao, base retrato.Esperado, alvo string) troca.Pedido {
 	t.Helper()
-	plano, err := implantacao.Preparar(cfg)
+	plano, err := troca.Preparar(cfg)
 	if err != nil {
 		t.Fatal("modelos da troca sucessiva recusados:", err)
 	}
 	return pedidoInventariosQA(t, plano, base, alvo, g.inventarios[n], g.inventarios[n+1])
 }
 
-func (e *engineQA) provisionarSucessivasQA(t *testing.T, ctx context.Context, g genealogiaQA) ([2]ImagensSeladas, [2]implantacao.Configuracao, pilhaQA) {
+func (e *engineQA) provisionarSucessivasQA(t *testing.T, ctx context.Context, g genealogiaQA) ([2]ImagensSeladas, [2]troca.Configuracao, pilhaQA) {
 	t.Helper()
 	r := registroQA{}
 	banco := r.carregarPostgres(t, ferramentasQA+"/postgres")
@@ -268,7 +268,7 @@ func (e *engineQA) provisionarSucessivasQA(t *testing.T, ctx context.Context, g 
 	}
 	e.importarQA(t, ctx, r, apps[0], apps[1], apps[2], banco)
 	var imagens [2]ImagensSeladas
-	var configs [2]implantacao.Configuracao
+	var configs [2]troca.Configuracao
 	for n := range imagens {
 		imagens[n] = ImagensSeladas{Base: apps[n], Alvo: apps[n+1], Banco: banco}
 		configs[n] = e.modelosComSocketQA(t, ctx, imagens[n], g.inventarios[n].Revisao, g.inventarios[n+1].Revisao, ","+pgDadosQA+"/copia")

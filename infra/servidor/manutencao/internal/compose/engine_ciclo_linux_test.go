@@ -27,14 +27,14 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lancador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 func TestTrocasSucessivasEngineDescartavel(t *testing.T) {
 	var c *cicloHospedadoQA
-	compose.EnsaiarTrocasSucessivasQA(t, func(ctx context.Context, s compose.SaltoQA) implantacao.Resultado {
+	compose.EnsaiarTrocasSucessivasQA(t, func(ctx context.Context, s compose.SaltoQA) troca.Resultado {
 		if c == nil {
 			c = novoCicloHospedadoQA(t, ctx, s)
 		}
@@ -89,7 +89,7 @@ func novoCicloHospedadoQA(t *testing.T, ctx context.Context, s compose.SaltoQA) 
 	return c
 }
 
-func (c *cicloHospedadoQA) disparar(t *testing.T, ctx context.Context, s compose.SaltoQA) implantacao.Resultado {
+func (c *cicloHospedadoQA) disparar(t *testing.T, ctx context.Context, s compose.SaltoQA) troca.Resultado {
 	t.Helper()
 	a := c.adocao
 	if s.Alvo != a.Alvo || s.Origem != a.Banco || s.Journal != a.RaizJournal || s.Trava != a.RaizTrava || s.Ancora != a.AncoraQualificacaoSHA256 {
@@ -111,7 +111,7 @@ func (c *cicloHospedadoQA) disparar(t *testing.T, ctx context.Context, s compose
 		// segundo disparo manual para não forjar data nem desativar antirreplay.
 		modo = rotina.Manual
 	}
-	plano, err := implantacao.Preparar(s.Modelos)
+	plano, err := troca.Preparar(s.Modelos)
 	semErroCicloQA(t, err)
 	p := ciclo.PedidoElegivel{Modo: modo, HistoricoAgenda: agenda.Historico{Completo: true}, Dropbox: c.dropbox,
 		Recuperacao: rotina.AdocaoRecuperacao{Origem: a, Banco: s.Receptor, ChaveiroRecuperacao: c.chaveiro,
@@ -206,7 +206,7 @@ func (c *cicloHospedadoQA) disparar(t *testing.T, ctx context.Context, s compose
 	sondasAntes := c.sondas
 	codigo, r := disparar(supervisor)
 	if codigo != 0 || r.Resultado != "atualizacao_confirmada" || r.Atualizacao == nil || !r.Atualizacao.RecuperacaoConfirmada ||
-		r.Atualizacao.Estado != implantacao.Confirmado || r.Conjunto == nil {
+		r.Atualizacao.Estado != troca.Confirmado || r.Conjunto == nil {
 		t.Fatalf("despacho %s não confirmou atualização e recuperação: código %d, resultado %s", modo, codigo, r.Resultado)
 	}
 	man, err := copiador.ConferirManifesto(a.Banco, a.Schema, a.DiretorioCopia, *r.Conjunto, a.DestinatarioGPG, a.Dropbox.Destino())
@@ -231,7 +231,7 @@ func (c *cicloHospedadoQA) disparar(t *testing.T, ctx context.Context, s compose
 		t.Fatalf("journal não confirma o consumo do manifesto de qualificação do salto %d", sequencia)
 	}
 	c.anterior, c.backupAnterior = j, *r.Conjunto
-	return implantacao.Resultado{Estado: r.Atualizacao.Estado, Motivo: r.Atualizacao.Motivo}
+	return troca.Resultado{Estado: r.Atualizacao.Estado, Motivo: r.Atualizacao.Motivo}
 }
 
 type respostaCicloQA struct {
@@ -239,7 +239,7 @@ type respostaCicloQA struct {
 	Resultado   string
 	Conjunto    *copia.Conjunto
 	Atualizacao *struct {
-		Estado                implantacao.Estado
+		Estado                troca.Estado
 		Motivo                string
 		RecuperacaoConfirmada bool
 	}
