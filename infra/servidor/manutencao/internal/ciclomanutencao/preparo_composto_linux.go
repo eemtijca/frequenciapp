@@ -16,7 +16,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional/recuperacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao/recuperacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
 )

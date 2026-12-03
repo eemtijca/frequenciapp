@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional/recuperacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao/recuperacao"
 )
 
 func TestCapacidadeJournalNasFasesDoCiclo(t *testing.T) {

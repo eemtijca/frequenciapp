@@ -6,7 +6,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional/recuperacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao/recuperacao"
 )
 
 // ContextoEncerramentoComposto separa o atestado de qualquer autorização de escrita.

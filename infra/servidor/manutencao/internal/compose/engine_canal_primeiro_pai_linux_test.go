@@ -14,13 +14,13 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
 )
 
 // MaterialCanalPrimeiroPaiQA leva apenas os vínculos do preparo validado.
 type MaterialCanalPrimeiroPaiQA struct {
-	Plano                                         migracaooperacional.Plano
+	Plano                                         migracao.Plano
 	Base, Recibo, Catalogo, Destinatario, Destino string
 	Backup, Recuperacao                           execucao.Evidencia
 }
@@ -133,7 +133,7 @@ func TestDDLPrimeiroPaiCanalDoPreparo(t *testing.T) {
 	}
 	defer canal.Close()
 	esperado := MaterialCanalPrimeiroPaiQA{
-		Plano: migracaooperacional.Plano{Vinculo: autoridade.Vinculo{AlvoOperacional: id("1")}, TestemunhoSHA256: id("2"), AmbienteSHA256: id("3"), CustodiaSHA256: id("4")},
+		Plano: migracao.Plano{Vinculo: autoridade.Vinculo{AlvoOperacional: id("1")}, TestemunhoSHA256: id("2"), AmbienteSHA256: id("3"), CustodiaSHA256: id("4")},
 		Base:  "frequenciapp-20260101T000000Z-01234567", Recibo: id("5"), Catalogo: id("6"), Destinatario: "chave-sintetica", Destino: "espelho-sintetico",
 		Backup:      execucao.Evidencia{IntencaoSHA256: id("7"), Desfecho: execucao.Aplicado, ProvaSHA256: id("8")},
 		Recuperacao: execucao.Evidencia{IntencaoSHA256: id("9"), Desfecho: execucao.Aplicado, ProvaSHA256: id("a")},

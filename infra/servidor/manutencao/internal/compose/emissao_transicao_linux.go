@@ -16,7 +16,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
@@ -28,7 +28,7 @@ import (
 // Os digests opcionais de EntradaEmissao devem ficar vazios neste caminho.
 type EntradaEmissaoTransicao struct {
 	EntradaEmissao
-	PlanoAdotado migracaooperacional.Plano
+	PlanoAdotado migracao.Plano
 	PedidoDDL    migrador.Pedido
 	DestinoDDL   migrador.Destino
 	Marcador     string // Nome absoluto da autorização no supervisor da referência.
@@ -118,7 +118,7 @@ func emitirTransicao(ctx context.Context, p implantacao.Pedido, i EntradaEmissao
 		return e.Vinculo, err
 	}
 	if aditiva != nil {
-		arquivos, err := migracaooperacional.ConferirLoteAditivo(migracaooperacional.PrimeiroPaiAditivo{
+		arquivos, err := migracao.ConferirLoteAditivo(migracao.PrimeiroPaiAditivo{
 			Base: p.MigracoesBase, Alvo: p.MigracoesAlvo, Historico: aditiva.historico,
 		}, a)
 		if err != nil || !slices.Equal(arquivos, i.PedidoDDL.Arquivos) {

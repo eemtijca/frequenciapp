@@ -7,7 +7,7 @@ import (
 	"slices"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 )
 
@@ -42,7 +42,7 @@ func ConciliarComMigracao(ctx context.Context, p Pedido, r ObservadorTransicao, 
 	if err != nil {
 		return resultado(err, "", "")
 	}
-	_, err = migracaooperacional.ConciliarAtualizacao(ctx, m, tr.Ensaio, tr.Plano, arquivos, sha, fim, func(ctx context.Context) (string, error) {
+	_, err = migracao.ConciliarAtualizacao(ctx, m, tr.Ensaio, tr.Plano, arquivos, sha, fim, func(ctx context.Context) (string, error) {
 		if err := r.ConferirDestinoMigracao(ctx, tr.Ensaio.Destino, a.Identidade); err != nil {
 			return "", err
 		}

@@ -16,7 +16,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 )
 
@@ -101,8 +101,8 @@ func pedidoCompostoAditivoQA(t *testing.T) (implantacao.Pedido, runtimeAditivoQA
 		Anteriores: []migrador.Migracao{{Nome: d.anterior.Historico[0].Nome, SHA256: d.anterior.Historico[0].SHA256}},
 		Novas:      []migrador.Migracao{{Nome: nome, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(sql)))}},
 	}
-	plano := migracaooperacional.Plano{Vinculo: vinculo, Aprovacao: a, AmbienteSHA256: id("8"), CustodiaSHA256: id("9")}
-	e := migracaooperacional.Ensaio{Custodia: migracaooperacional.CustodiaComposta{
+	plano := migracao.Plano{Vinculo: vinculo, Aprovacao: a, AmbienteSHA256: id("8"), CustodiaSHA256: id("9")}
+	e := migracao.Ensaio{Custodia: migracao.CustodiaComposta{
 		Manifesto: espelho.Manifesto{Destino: "sintetico", Membros: make([]espelho.Membro, 3)},
 		Solicitar: func(context.Context, custodia.Vinculo) error {
 			t.Fatal("Fixação solicitada sem destino protegido.")

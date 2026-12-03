@@ -16,7 +16,7 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
@@ -33,7 +33,7 @@ var errReferenciaPrimeiroPaiQA = errors.New("canal privado de referência não c
 type pedidoReferenciaPrimeiroPaiQA struct {
 	Adocao             retratoapp.Esperado
 	Historico          []lote.Registro `json:",omitempty"`
-	Plano              migracaooperacional.Plano
+	Plano              migracao.Plano
 	Epoca, Sequencia   uint64
 	Config, Qualificar ed25519.PrivateKey
 }
@@ -191,11 +191,11 @@ func prepararEmissaoPrimeiroPaiQA(p pedidoReferenciaPrimeiroPaiQA, g genealogiaP
 	m := p.Plano
 	if !p.confere() || g.base.Revisao != m.Vinculo.Base || g.alvo.Revisao != m.Vinculo.Alvo ||
 		troca.AlvoOperacional != m.Vinculo.AlvoOperacional || len(entrada.PedidoDDL.Arquivos) != 0 ||
-		entrada.PlanoAdotado.Vinculo != (migracaooperacional.Plano{}).Vinculo || entrada.PedidoDDL.Autorizacao != nil || entrada.PedidoDDL.IntencaoSHA256 != "" {
+		entrada.PlanoAdotado.Vinculo != (migracao.Plano{}).Vinculo || entrada.PedidoDDL.Autorizacao != nil || entrada.PedidoDDL.IntencaoSHA256 != "" {
 		registrarCadeiaQA("referencia.vinculo_entrada", false)
 		return implantacao.Pedido{}, EntradaEmissaoTransicao{}, errReferenciaPrimeiroPaiQA
 	}
-	arquivos, err := migracaooperacional.ConferirLoteAditivo(migracaooperacional.PrimeiroPaiAditivo{Base: g.base, Alvo: g.alvo, Historico: g.historico}, m.Aprovacao)
+	arquivos, err := migracao.ConferirLoteAditivo(migracao.PrimeiroPaiAditivo{Base: g.base, Alvo: g.alvo, Historico: g.historico}, m.Aprovacao)
 	if err != nil || !slices.Equal(arquivos, g.arquivos) {
 		registrarCadeiaQA("referencia.lote_aditivo", false)
 		return implantacao.Pedido{}, EntradaEmissaoTransicao{}, errReferenciaPrimeiroPaiQA
