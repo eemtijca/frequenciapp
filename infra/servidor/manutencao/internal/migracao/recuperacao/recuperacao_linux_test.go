@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional/recuperacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao/recuperacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 )
 

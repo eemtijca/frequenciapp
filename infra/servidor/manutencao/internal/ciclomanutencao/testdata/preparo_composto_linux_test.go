@@ -29,8 +29,8 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional/recuperacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao/recuperacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
@@ -161,7 +161,7 @@ func TestDropboxPreparoComposto(t *testing.T) {
 			var feito ciclomanutencao.ResultadoComposto
 			if strings.HasPrefix(caso, "cadeia_") {
 				entrada := pedidoCadeiaTeste(t, pedido, g, dir("autorizar"))
-				feito, err = ciclomanutencao.ExecutarComposto(t.Context(), sup, entrada, ciclo, func(ctx context.Context, m migracaooperacional.Plano) (compose.Emissao, string, error) {
+				feito, err = ciclomanutencao.ExecutarComposto(t.Context(), sup, entrada, ciclo, func(ctx context.Context, m migracao.Plano) (compose.Emissao, string, error) {
 					if emitido {
 						t.Fatal("emissão repetida")
 					}
@@ -267,7 +267,7 @@ func TestDropboxPreparoComposto(t *testing.T) {
 	}
 }
 
-func observacaoPinosCadeia(m migracaooperacional.Plano) bool {
+func observacaoPinosCadeia(m migracao.Plano) bool {
 	return len(m.TestemunhoSHA256) == 64 && len(m.AmbienteSHA256) == 64 && len(m.CustodiaSHA256) == 64
 }
 
@@ -302,10 +302,10 @@ func pedidoCadeiaTeste(t *testing.T, p ciclomanutencao.PedidoPreparoComposto, g 
 		Evidencia: implantacao.EvidenciaAtestada{Vinculo: v, ImagemBaseID: baseImg, ImagemAlvoID: alvoImg}, MigracoesBase: b, MigracoesAlvo: a,
 		Qualificacao: implantacao.Qualificacao{Politica: autoridade.Politica{ChavePublica: pub, Epoca: 1, ValidadeMaxima: time.Minute}, ImagemAlvo: imagem, PerfilSHA256: perfil}}
 	return ciclomanutencao.PedidoComposto{Preparo: p, Geracao: g, Sequencia: 1, Atualizacao: atualizacao.Pedido{Modelos: modelo, Troca: troca, HistoricoBanco: h},
-		Plano: migracaooperacional.Plano{Vinculo: autoridade.Vinculo{AlvoOperacional: origem.Alvo, Base: v.Base, Alvo: v.Alvo, ImagemBaseID: baseImg, ImagemAlvo: imagem, ModeloBaseSHA256: v.SHA256ModeloBase, ModeloAlvoSHA256: v.SHA256ModeloAlvo, PerfilSHA256: perfil},
+		Plano: migracao.Plano{Vinculo: autoridade.Vinculo{AlvoOperacional: origem.Alvo, Base: v.Base, Alvo: v.Alvo, ImagemBaseID: baseImg, ImagemAlvo: imagem, ModeloBaseSHA256: v.SHA256ModeloBase, ModeloAlvoSHA256: v.SHA256ModeloAlvo, PerfilSHA256: perfil},
 			Aprovacao: migrador.Aprovacao{Base: v.Base, Alvo: v.Alvo, Identidade: p.Origem, ImpressaoBase: compostoHash("catálogo base"), ImpressaoAlvo: compostoHash("catálogo alvo"), Anteriores: []migrador.Migracao{antiga}, Novas: []migrador.Migracao{nova}}},
-		Ensaio: migracaooperacional.Ensaio{RaizAutorizacao: autorizacao, RedeDoHost: os.Getenv("FA_PREPARO_REDE_HOST"), Destino: migrador.Destino{PSQL: "/usr/lib/postgresql/17/bin/psql", Banco: origem.Banco.Nome, Usuario: origem.Banco.Usuario, Socket: origem.Banco.Socket, Porta: 5432, SocketEsperado: observador.SocketEsperado{Caminho: socket, Dispositivo: uint64(st.Dev), Inode: st.Ino, UID: st.Uid}},
-			Custodia: migracaooperacional.CustodiaComposta{Raiz: "/custodia", Solicitar: func(context.Context, custodia.Vinculo) error {
+		Ensaio: migracao.Ensaio{RaizAutorizacao: autorizacao, RedeDoHost: os.Getenv("FA_PREPARO_REDE_HOST"), Destino: migrador.Destino{PSQL: "/usr/lib/postgresql/17/bin/psql", Banco: origem.Banco.Nome, Usuario: origem.Banco.Usuario, Socket: origem.Banco.Socket, Porta: 5432, SocketEsperado: observador.SocketEsperado{Caminho: socket, Dispositivo: uint64(st.Dev), Inode: st.Ino, UID: st.Uid}},
+			Custodia: migracao.CustodiaComposta{Raiz: "/custodia", Solicitar: func(context.Context, custodia.Vinculo) error {
 				t.Fatal("custódia sem recibo válido")
 				return nil
 			}}},

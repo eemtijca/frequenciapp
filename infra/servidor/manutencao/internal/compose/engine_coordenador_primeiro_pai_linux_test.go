@@ -19,7 +19,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
 )
 
@@ -28,13 +28,13 @@ func TestRodadaDDLPrimeiroPaiEngineDescartavel(t *testing.T) {
 }
 
 func TestAtorRodadaPrimeiroPaiFilho(t *testing.T) {
-	compose.ExecutarAtorRodadaPrimeiroPaiQA(t, func(i compose.EntradaRodadaPrimeiroPaiQA, e migracaooperacional.Ensaio,
+	compose.ExecutarAtorRodadaPrimeiroPaiQA(t, func(i compose.EntradaRodadaPrimeiroPaiQA, e migracao.Ensaio,
 		configurar func(ed25519.PublicKey) compose.Configuracao, emitir func(context.Context, compose.MaterialCanalPrimeiroPaiQA) (compose.Emissao, string, error), reler func(context.Context) (string, error)) {
 		executarCoordenadorPrimeiroPaiQA(t, i, e, configurar, emitir, reler)
 	})
 }
 
-func executarCoordenadorPrimeiroPaiQA(t *testing.T, i compose.EntradaRodadaPrimeiroPaiQA, e migracaooperacional.Ensaio,
+func executarCoordenadorPrimeiroPaiQA(t *testing.T, i compose.EntradaRodadaPrimeiroPaiQA, e migracao.Ensaio,
 	configurar func(ed25519.PublicKey) compose.Configuracao, emitir func(context.Context, compose.MaterialCanalPrimeiroPaiQA) (compose.Emissao, string, error), reler func(context.Context) (string, error)) {
 	t.Helper()
 	ctx := t.Context()
@@ -106,7 +106,7 @@ func executarCoordenadorPrimeiroPaiQA(t *testing.T, i compose.EntradaRodadaPrime
 		}
 		return reler(ctx)
 	}}
-	feito, err := ciclomanutencao.ExecutarComposto(ctx, s, p, autoridade, func(ctx context.Context, m migracaooperacional.Plano) (compose.Emissao, string, error) {
+	feito, err := ciclomanutencao.ExecutarComposto(ctx, s, p, autoridade, func(ctx context.Context, m migracao.Plano) (compose.Emissao, string, error) {
 		if pin != "" || preparo.PlanoComposto != m.VinculoQualificacao() || preparo.ReciboSHA256 == "" || !flocksCicloQA(sel, op) {
 			return compose.Emissao{}, "", rotina.ErrAutoridade
 		}

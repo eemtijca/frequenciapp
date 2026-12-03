@@ -15,8 +15,8 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional/recuperacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao/recuperacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
 )
@@ -27,8 +27,8 @@ import (
 type PedidoComposto struct {
 	Preparo     PedidoPreparoComposto
 	Atualizacao atualizacao.Pedido
-	Plano       migracaooperacional.Plano
-	Ensaio      migracaooperacional.Ensaio
+	Plano       migracao.Plano
+	Ensaio      migracao.Ensaio
 	Compose     compose.Configuracao
 	Sequencia   uint64
 	Geracao     geracoes.Manifesto
@@ -38,7 +38,7 @@ type PedidoComposto struct {
 // adaptador confiável deve recolhê-la antes de retornar e fixar o SHA-256 dos
 // bytes do manifesto no canal privado antes da entrega ao consumidor.
 // Não recebe monitor, journal, credenciais, testemunho nem backup adotados.
-type EmitirComposto func(context.Context, migracaooperacional.Plano) (compose.Emissao, string, error)
+type EmitirComposto func(context.Context, migracao.Plano) (compose.Emissao, string, error)
 
 type ResultadoComposto struct {
 	Preparo      ResultadoPreparoComposto

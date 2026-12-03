@@ -20,7 +20,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
@@ -40,7 +40,7 @@ type EntradaRodadaPrimeiroPaiQA struct {
 	Evidencia                    implantacao.EvidenciaAtestada
 	MigracoesBase, MigracoesAlvo lote.Inventario
 	Historico                    []lote.Registro
-	Plano                        migracaooperacional.Plano
+	Plano                        migracao.Plano
 	QualificacaoPolitica         autoridade.Politica
 	ConfiguracaoPublica          ed25519.PublicKey
 	Origem, Receptor             copia.Banco
@@ -86,10 +86,10 @@ func (p projecaoRodadaPrimeiroPaiQA) projetarEstado(args []string) []string {
 
 // ExecutarAtorRodadaPrimeiroPaiQA expõe o handoff ao teste externo que importa
 // o coordenador. A confirmação não faz limpeza nem afirma quiescência do Engine.
-func ExecutarAtorRodadaPrimeiroPaiQA(t *testing.T, executar func(EntradaRodadaPrimeiroPaiQA, migracaooperacional.Ensaio, func(ed25519.PublicKey) Configuracao,
+func ExecutarAtorRodadaPrimeiroPaiQA(t *testing.T, executar func(EntradaRodadaPrimeiroPaiQA, migracao.Ensaio, func(ed25519.PublicKey) Configuracao,
 	func(context.Context, MaterialCanalPrimeiroPaiQA) (Emissao, string, error), func(context.Context) (string, error))) {
 	t.Helper()
-	servirAtorAdocaoPrimeiroPaiQA(t, func(e migracaooperacional.Ensaio, a *executorAtorPrimeiroPaiQA) {
+	servirAtorAdocaoPrimeiroPaiQA(t, func(e migracao.Ensaio, a *executorAtorPrimeiroPaiQA) {
 		if os.Getenv("FA_QA_RODADA_PRIMEIRO_PAI") != "1" || executar == nil {
 			t.Fatal(errAtorPrimeiroPaiQA)
 		}
@@ -195,7 +195,7 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 	}
 	p.Evidencia = implantacao.EvidenciaAtestada{Vinculo: plano.Dados(), ImagemBaseID: adotada.Engine.ImagemAppID, ImagemAlvoID: adotada.Engine.ImagemCandidataID}
 	v := plano.Dados()
-	m := migracaooperacional.Plano{Vinculo: autoridade.Vinculo{AlvoOperacional: alvo, Base: v.Base, Alvo: v.Alvo, ImagemBaseID: p.Evidencia.ImagemBaseID, ImagemAlvo: pilha.imagens.Alvo.Identidade,
+	m := migracao.Plano{Vinculo: autoridade.Vinculo{AlvoOperacional: alvo, Base: v.Base, Alvo: v.Alvo, ImagemBaseID: p.Evidencia.ImagemBaseID, ImagemAlvo: pilha.imagens.Alvo.Identidade,
 		ModeloBaseSHA256: v.SHA256ModeloBase, ModeloAlvoSHA256: v.SHA256ModeloAlvo, PerfilSHA256: entrada.PerfilSHA256}, Aprovacao: g.aprovacaoPrimeiroPai(pilha.banco.Banco)}
 	politica := autoridade.Politica{ChavePublica: pubQual, Epoca: entrada.Epoca, ValidadeMaxima: entrada.Validade}
 	p.Qualificacao = implantacao.Qualificacao{Politica: politica, ImagemAlvo: m.Vinculo.ImagemAlvo, PerfilSHA256: m.Vinculo.PerfilSHA256}
@@ -455,7 +455,7 @@ func gravarEstadoRodadaQA(t *testing.T, p string, b []byte) {
 	exigirEtapaPrimeiroPaiQA(t, "proprietário do registro inicial", os.Chown(p, uidAtorSocketQA, uidAtorSocketQA))
 }
 
-func conferePlanoRodadaQA(esperado, recebido migracaooperacional.Plano) bool {
+func conferePlanoRodadaQA(esperado, recebido migracao.Plano) bool {
 	if !hashValido.MatchString(recebido.Aprovacao.BackupSHA256) || !hashValido.MatchString(recebido.AmbienteSHA256) || !hashValido.MatchString(recebido.CustodiaSHA256) || !hashValido.MatchString(recebido.TestemunhoSHA256) {
 		return false
 	}

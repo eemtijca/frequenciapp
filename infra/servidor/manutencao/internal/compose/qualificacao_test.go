@@ -35,7 +35,7 @@ func (e *ensaio) qualificar(t *testing.T, epoca, seq uint64, mudar func(*autorid
 		Vinculo: autoridade.Vinculo{AlvoOperacional: p.AlvoOperacional, Base: v.Base, Alvo: v.Alvo, ImagemBaseID: p.AppBase.ImagemID,
 			ImagemAlvo: imagem, ModeloBaseSHA256: v.SHA256ModeloBase, ModeloAlvoSHA256: v.SHA256ModeloAlvo,
 			PerfilSHA256: id("f"), PlanoSHA256: id("e"), BackupSHA256: id("d")},
-		Lote: autoridade.Lote{Anteriores: []autoridade.Migracao{{Nome: migracao, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(sqlSintetico)))}},
+		Lote: autoridade.Lote{Anteriores: []autoridade.Migracao{{Nome: migracaoSintetica, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(sqlSintetico)))}},
 			Novas: []autoridade.Migracao{}}, Ensaios: autoridade.Ensaios{App: true}}
 	if mudar != nil {
 		mudar(&m)

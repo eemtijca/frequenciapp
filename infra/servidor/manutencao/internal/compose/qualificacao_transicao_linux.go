@@ -6,7 +6,7 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 )
 
@@ -14,7 +14,7 @@ import (
 // autenticada. Nenhuma expectativa, inclusive a chave, vem do recibo recebido.
 // A admissão não substitui a recuperação, a observação da base viva nem o
 // consumo antirreplay sob a trava operacional.
-func conferirReciboTransicao(p implantacao.Pedido, plano migracaooperacional.Plano, provaSHA256 string) bool {
+func conferirReciboTransicao(p implantacao.Pedido, plano migracao.Plano, provaSHA256 string) bool {
 	v, err := implantacao.VinculoTransicao(p, plano, provaSHA256)
 	if err != nil {
 		return false

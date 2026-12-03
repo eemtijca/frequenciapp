@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
@@ -211,7 +211,7 @@ func TestDDLPrimeiroPaiPapeis(t *testing.T) {
 		t.Fatal("identidade física da sonda não confirmada")
 	}
 	d := migrador.Destino{PSQL: clientePGQA, Banco: "qa_primeiro_pai", Usuario: "ensaio", Socket: banco, Porta: 5432, SocketEsperado: observador.SocketEsperado{Caminho: socket, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}}
-	e := migracaooperacional.Ensaio{Destino: d, RedeDoHost: redePai, RaizAutorizacao: autorizar}
+	e := migracao.Ensaio{Destino: d, RedeDoHost: redePai, RaizAutorizacao: autorizar}
 	e.Backup.Diretorio = filepath.Join(pasta, "copia")
 	if err := migrador.ConferirDestinoAditivo(d, migrador.Identidade{Banco: d.Banco, Usuario: d.Usuario}); err != nil {
 		t.Fatal("o socket sintético não passou pelo pin físico")
@@ -242,7 +242,7 @@ func TestDDLPrimeiroPaiMontarEmissao(t *testing.T) {
 	a.Engine.Raiz, a.Engine.Socket = adocaoQA+"/dados", observador.SocketEsperado{Caminho: adocaoQA + "/engine.sock", Inode: 1}
 	a.Engine.VolumeBanco.Origem = a.Engine.Raiz + "/volumes/" + volumeQA + "/_data"
 	a.Banco.Socket = observador.SocketEsperado{Caminho: socketAdocaoPrimeiroPaiQA, Inode: 2, UID: 1000}
-	i.PlanoAdotado = migracaooperacional.Plano{}
+	i.PlanoAdotado = migracao.Plano{}
 	i.PedidoDDL.Arquivos = nil
 	troca, entrada, err := prepararEmissaoPrimeiroPaiQA(frame, g, e.p, i)
 	if err != nil || troca.MigracoesAlvo.PrimeiroPai != g.base.Revisao || !slices.Equal(entrada.PedidoDDL.Arquivos, g.arquivos) || entrada.Epoca != frame.Epoca || entrada.Sequencia != frame.Sequencia || entrada.PlanoAdotado.Aprovacao.BackupSHA256 != frame.Plano.Aprovacao.BackupSHA256 {

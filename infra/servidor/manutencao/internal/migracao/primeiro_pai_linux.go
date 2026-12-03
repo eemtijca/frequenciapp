@@ -1,5 +1,5 @@
 // Confere os objetos Git e o histórico independente usados no plano aditivo.
-package migracaooperacional
+package migracao
 
 import (
 	"slices"

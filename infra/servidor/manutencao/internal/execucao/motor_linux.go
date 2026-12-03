@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional/recuperacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao/recuperacao"
 )
 
 var (

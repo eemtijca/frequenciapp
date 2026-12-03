@@ -83,7 +83,7 @@ func TestEmissaoIndependenteConsumoERecusas(t *testing.T) {
 				i.Referencia.Engine.Socket = i.Adocao.Engine.Socket
 			}
 			trocou, partidas := false, 0
-			historico := []lote.Registro{{Nome: migracao, SHA256: shaQA([]byte(sqlSintetico)), Completa: true}}
+			historico := []lote.Registro{{Nome: migracaoSintetica, SHA256: shaQA([]byte(sqlSintetico)), Completa: true}}
 			pinsBase := observador.PinsReferencia{ConfigApp: id("a"), HostConfigApp: id("b"), ConfigDB: id("c"), HostConfigDB: id("d")}
 			pinsAlvo := pinsBase
 			pinsAlvo.ConfigApp = id("f")

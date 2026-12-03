@@ -16,7 +16,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
 )
@@ -53,7 +53,7 @@ func ImplantarComMigracaoAditiva(ctx context.Context, p implantacao.Pedido, c Co
 	p.Qualificacao.Pacote.Manifesto = bytes.Clone(p.Qualificacao.Pacote.Manifesto)
 	p.Qualificacao.Pacote.Assinatura = bytes.Clone(p.Qualificacao.Pacote.Assinatura)
 	return implantarTransicao(ctx, p, c, m, tr, true,
-		func(p implantacao.Pedido, plano migracaooperacional.Plano, sha string) bool {
+		func(p implantacao.Pedido, plano migracao.Plano, sha string) bool {
 			return conferirReciboAditivo(p, plano, sha, adm)
 		},
 		func(ctx context.Context, p implantacao.Pedido, r implantacao.RuntimeTransicao, m *execucao.Motor, tr implantacao.Transicao, sha string) implantacao.Resultado {
@@ -62,7 +62,7 @@ func ImplantarComMigracaoAditiva(ctx context.Context, p implantacao.Pedido, c Co
 }
 
 func implantarTransicao(ctx context.Context, p implantacao.Pedido, c Configuracao, m *execucao.Motor, tr implantacao.Transicao,
-	pinObrigatorio bool, conferirRecibo func(implantacao.Pedido, migracaooperacional.Plano, string) bool,
+	pinObrigatorio bool, conferirRecibo func(implantacao.Pedido, migracao.Plano, string) bool,
 	implantar func(context.Context, implantacao.Pedido, implantacao.RuntimeTransicao, *execucao.Motor, implantacao.Transicao, string) implantacao.Resultado) implantacao.Resultado {
 	if ctx == nil || ctx.Err() != nil || m == nil || c.Executor == nil {
 		return implantacao.Resultado{Estado: implantacao.Deferido, Motivo: "runtime_indisponivel"}
@@ -99,7 +99,7 @@ func implantarTransicao(ctx context.Context, p implantacao.Pedido, c Configuraca
 	return implantar(ctx, p, r, m, tr, sha)
 }
 
-func conferirReciboAditivo(p implantacao.Pedido, plano migracaooperacional.Plano, sha string, adm AdmissaoAditiva) bool {
+func conferirReciboAditivo(p implantacao.Pedido, plano migracao.Plano, sha string, adm AdmissaoAditiva) bool {
 	if adm.Sequencia == 0 || !hashValido.MatchString(adm.ReciboSHA256) || somaProva(p.Qualificacao.Pacote.Manifesto) != adm.ReciboSHA256 {
 		return false
 	}

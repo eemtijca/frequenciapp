@@ -30,9 +30,9 @@ import (
 func id(c string) string { return strings.Repeat(c, 64) }
 
 const (
-	inicio       = "2026-09-12T09:42:37.123456789Z"
-	migracao     = "20260912000000_sintetica"
-	sqlSintetico = "SELECT 1;"
+	inicio            = "2026-09-12T09:42:37.123456789Z"
+	migracaoSintetica = "20260912000000_sintetica"
+	sqlSintetico      = "SELECT 1;"
 )
 
 func abrirSocketPrivado(t *testing.T, p string) (observador.SocketEsperado, *net.UnixListener) {
@@ -184,8 +184,8 @@ func prepararEnsaio(t *testing.T) *ensaio {
 	redes := map[string]string{"qa_interna": id("6")}
 	banco := id("7")
 	inventario := []lote.Entrada{{Caminho: "prisma/migrations", Modo: "040000"},
-		{Caminho: "prisma/migrations/" + migracao, Modo: "040000"},
-		{Caminho: "prisma/migrations/" + migracao + "/migration.sql", Modo: "100644", Conteudo: sqlSintetico}}
+		{Caminho: "prisma/migrations/" + migracaoSintetica, Modo: "040000"},
+		{Caminho: "prisma/migrations/" + migracaoSintetica + "/migration.sql", Modo: "100644", Conteudo: sqlSintetico}}
 	p := implantacao.Pedido{AlvoOperacional: local, Plano: plano,
 		Identidade: implantacao.Identidade{Daemon: "engine-qa", Projeto: "qa", Banco: banco, Redes: redes, Preservados: map[string]implantacao.Instancia{
 			"db": {ID: id("2"), Inicio: inicio}, "caddy": {ID: id("3"), Inicio: inicio},
@@ -306,7 +306,7 @@ func (e *ensaio) observar(t *testing.T, conferir func(retratoapp.Esperado) error
 			ImagemAppID: esperado.ImagemAppID, ImagemCandidataID: esperado.ImagemCandidataID, Redes: esperado.Redes,
 			Preservados: map[string]observador.Instancia{"db": {ID: id("2"), Inicio: inicio}, "caddy": {ID: id("3"), Inicio: inicio}}},
 			ImpressaoBanco: e.p.Identidade.Banco, RevisaoSaude: esperado.RevisaoApp, Historico: []lote.Registro{
-				{Nome: migracao, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(sqlSintetico))), Completa: true},
+				{Nome: migracaoSintetica, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(sqlSintetico))), Completa: true},
 			}}, nil
 	}
 }
