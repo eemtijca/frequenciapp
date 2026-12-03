@@ -78,11 +78,25 @@ jobs:
             printf 'Arquivos fora de formato:\n%s\n' "$diffs" >&2
             exit 1
           fi
-          go test -count=1 -timeout=2m ./...
+          go test -count=1 -shuffle=on -timeout=2m ./...
           go vet ./...
           go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-manutencao" ./cmd/frequenciapp-manutencao
           go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-manutencao-supervisor" ./cmd/frequenciapp-manutencao-supervisor
           go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-agenda" ./cmd/frequenciapp-agenda
+
+      - name: Staticcheck
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+          GOENV: "off"
+          GOBIN: ${{ runner.temp }}/bin
+          GOPROXY: https://proxy.golang.org
+          GOSUMDB: sum.golang.org
+          GOTOOLCHAIN: local
+          GOWORK: "off"
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          "$GOBIN/staticcheck" ./...
 
       - name: Confirmar o caso de pin ilegível
         shell: bash

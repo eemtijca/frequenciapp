@@ -30,6 +30,8 @@ type fasePrimeiroPaiQA struct {
 
 // Chamado pelo supervisor, não pelo ator DDL. O medidor de massa faz uma leitura
 // separada e vinculada à identidade observada, depois da retirada do marcador.
+//
+//lint:ignore U1000 helper mantido para ensaio com build tag de integração.
 func observarFasePrimeiroPaiQA(ctx context.Context, e retrato.Esperado, marcador string, medir func(context.Context, retrato.BancoEsperado) (string, error)) (fasePrimeiroPaiQA, error) {
 	semMarcador := func() bool {
 		_, err := os.Lstat(marcador)
