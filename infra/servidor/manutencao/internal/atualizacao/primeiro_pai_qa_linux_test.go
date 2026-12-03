@@ -23,13 +23,13 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/runtimecompose"
 )
 
 const (
@@ -194,7 +194,7 @@ func TestPrimeiroPaiDDLQA(t *testing.T) {
 	}
 }
 
-func exigirRecusaAditivaQA(t *testing.T, p Pedido, c runtimecompose.Configuracao, motivo string) {
+func exigirRecusaAditivaQA(t *testing.T, p Pedido, c compose.Configuracao, motivo string) {
 	t.Helper()
 	e, err := implantacao.CalcularExpectativaAditiva(p.Troca, p.HistoricoBanco, p.Transicao.Plano, soma(string(c.Prova)))
 	if err == nil || err.Error() != motivo || e.Vinculo != (autoridade.Vinculo{}) || e.Lote.Anteriores != nil || e.Lote.Novas != nil {
@@ -307,7 +307,7 @@ func criarGenealogiaDDLQA(t *testing.T) genealogiaDDLQA {
 	return genealogiaDDLQA{inventario(base), inventario(alvo), inventario(salto), inventario(outro), inventario(naoAditivo)}
 }
 
-func prepararAdmissaoDDLQA(t *testing.T, base, alvo lote.Inventario) (Pedido, runtimecompose.Configuracao) {
+func prepararAdmissaoDDLQA(t *testing.T, base, alvo lote.Inventario) (Pedido, compose.Configuracao) {
 	t.Helper()
 	p := pedidoSintetico("a", "b")
 	p.Modelos.Base, p.Modelos.Alvo = base.Revisao, alvo.Revisao
@@ -340,17 +340,17 @@ func prepararAdmissaoDDLQA(t *testing.T, base, alvo lote.Inventario) (Pedido, ru
 		Anteriores: []migrador.Migracao{{Nome: d.Anteriores[0].Nome, SHA256: d.Anteriores[0].SHA256}},
 		Novas:      []migrador.Migracao{{Nome: d.Novas[0].Nome, SHA256: d.Novas[0].SHA256}}}
 	m.TestemunhoSHA256, m.AmbienteSHA256, m.CustodiaSHA256 = hex64("3"), hex64("4"), hex64("5")
-	prova := runtimecompose.ProvaConfiguracao{Formato: runtimecompose.FormatoProva, Papel: runtimecompose.PapelProvaTransicao,
+	prova := compose.ProvaConfiguracao{Formato: compose.FormatoProva, Papel: compose.PapelProvaTransicao,
 		AlvoOperacional: e.AlvoOperacional, ImpressaoBanco: e.Identidade.Banco, Evidencia: e.Evidencia,
 		Base: retratoapp.Esperado{Engine: observador.Esperado{Daemon: e.Identidade.Daemon, Projeto: v.Projeto,
 			RevisaoApp: v.Base, ImagemAppID: e.AppBase.ImagemID, ReferenciaCandidata: v.Referencia, ImagemCandidataID: imagem.ID,
 			Redes: e.Identidade.Redes, Servicos: map[string]observador.ServicoEsperado{
 				"app": {ID: e.AppBase.ID, Inicio: e.AppBase.Inicio}, "db": {ID: e.Identidade.Preservados["db"].ID, Inicio: e.Identidade.Preservados["db"].Inicio},
 			}, Qualificacao: &observador.ContratoQualificacao{ConfigApp: hex64("a"), HostConfigApp: hex64("b"), ConfigDB: hex64("c"), HostConfigDB: hex64("d")}}},
-		Alvo: runtimecompose.PinsApp{Config: hex64("e"), HostConfig: hex64("f")}}
+		Alvo: compose.PinsApp{Config: hex64("e"), HostConfig: hex64("f")}}
 	chave := novaChaveDDLQA(t)
-	b, sig := assinarDDLQA(t, chave, prova, runtimecompose.ContextoAssinaturaTransicao)
-	return p, runtimecompose.Configuracao{Chave: chave.Public().(ed25519.PublicKey), Prova: b, Assinatura: sig}
+	b, sig := assinarDDLQA(t, chave, prova, compose.ContextoAssinaturaTransicao)
+	return p, compose.Configuracao{Chave: chave.Public().(ed25519.PublicKey), Prova: b, Assinatura: sig}
 }
 
 func novaChaveDDLQA(t *testing.T) ed25519.PrivateKey {

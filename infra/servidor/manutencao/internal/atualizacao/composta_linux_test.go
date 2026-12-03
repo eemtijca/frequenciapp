@@ -8,10 +8,10 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/runtimecompose"
 )
 
 func TestDecisaoCompostaNaoCaiNaTrocaDoApp(t *testing.T) {
@@ -42,7 +42,7 @@ func TestDecisaoCompostaNaoCaiNaTrocaDoApp(t *testing.T) {
 				t.Fatal("recusa de admissão alcançou a autoridade operacional")
 				return "", nil
 			}
-			exigir(t, Executar(t.Context(), p, a, runtimecompose.Configuracao{Executor: e}), implantacao.Deferido, caso.motivo)
+			exigir(t, Executar(t.Context(), p, a, compose.Configuracao{Executor: e}), implantacao.Deferido, caso.motivo)
 			e.journal(0, false)
 			if e.partidas != 0 || e.estado.App.Revisao != p.Modelos.Base {
 				t.Fatal("recusa da transição alterou o app")
@@ -111,7 +111,7 @@ func TestJanelaCompostaLimitaEfeitosSemImpedirDesfechoObservado(t *testing.T) {
 }
 
 type partidaSintetica struct {
-	runtimecompose.Executor
+	compose.Executor
 	aplicar func() error
 }
 
