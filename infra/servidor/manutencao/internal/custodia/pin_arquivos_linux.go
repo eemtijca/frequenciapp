@@ -1,5 +1,5 @@
 // Abre e confere arquivos do cofre sob as mesmas travas que o custodiante usa.
-package custodiapin
+package custodia
 
 import (
 	"bytes"

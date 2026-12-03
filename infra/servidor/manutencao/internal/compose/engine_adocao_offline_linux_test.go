@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiadigital"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional/recuperacao"
@@ -125,7 +125,7 @@ func TestDDLPrimeiroPaiCanalRecebePartidaReal(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return a.solicitar(ctx, custodiadigital.Vinculo{IntencaoSHA256: shaQA(b), ReciboSHA256: id("c")})
+		return a.solicitar(ctx, custodia.Vinculo{IntencaoSHA256: shaQA(b), ReciboSHA256: id("c")})
 	}, func() {
 		select {
 		case <-efeitos:
@@ -280,7 +280,7 @@ func TestDDLPrimeiroPaiPartidaDoAtor(t *testing.T) {
 			if caso.nome == "sem fixação" {
 				err = a.enviar(ctx, q)
 			} else {
-				err = a.solicitar(ctx, custodiadigital.Vinculo{IntencaoSHA256: digest, ReciboSHA256: g.backup.ReciboSHA256})
+				err = a.solicitar(ctx, custodia.Vinculo{IntencaoSHA256: digest, ReciboSHA256: g.backup.ReciboSHA256})
 				if err == nil {
 					// O adaptador legítimo não envia uma Partida de valor zero.
 					if err := a.ExecutarCompose(ctx, pin, implantacao.Partida{}); err == nil {
@@ -389,12 +389,12 @@ func TestDDLPrimeiroPaiCofreProjetado(t *testing.T) {
 	if !perimetroAtorSocketQA(os.Getenv("FA_DDL_QA_REDE_HOST")) || !somenteLeituraAtorQA(cofreAdocaoPrimeiroPaiQA) || somenteLeituraAtorQA("/tmp/cofre-gravavel") {
 		t.Fatal("cofre ou controle gravável não isolado")
 	}
-	l, err := custodiadigital.AbrirLeitura(cofreAdocaoPrimeiroPaiQA)
+	l, err := custodia.AbrirLeitura(cofreAdocaoPrimeiroPaiQA)
 	if err != nil {
 		t.Fatal("leitor de custódia recusou a montagem RO")
 	}
 	defer l.Close()
-	if outro, err := custodiadigital.AbrirLeitura("/tmp/cofre-gravavel"); err == nil {
+	if outro, err := custodia.AbrirLeitura("/tmp/cofre-gravavel"); err == nil {
 		outro.Close()
 		t.Fatal("leitor aceitou a projeção gravável")
 	}

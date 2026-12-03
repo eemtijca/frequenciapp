@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiadigital"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
@@ -41,7 +41,7 @@ func conferirEmissaoAditivaTeste(t *testing.T, e *ensaio, i EntradaEmissaoTransi
 	tr := implantacao.Transicao{Plano: i.PlanoAdotado}
 	tr.Ensaio.Destino.SocketEsperado = i.Adocao.Banco.Socket
 	tr.Ensaio.Destino.Socket = filepath.Dir(i.Adocao.Banco.Socket.Caminho)
-	tr.Ensaio.Custodia.Solicitar = func(context.Context, custodiadigital.Vinculo) error {
+	tr.Ensaio.Custodia.Solicitar = func(context.Context, custodia.Vinculo) error {
 		t.Fatal("admissão alcançou a custódia")
 		return nil
 	}
@@ -129,7 +129,7 @@ func TestAditivaRecusaOutroReciboValidoDaMesmaSequencia(t *testing.T) {
 	p.Qualificacao.Pacote = outro
 	tr := implantacao.Transicao{Plano: in.PlanoAdotado}
 	tr.Ensaio.Destino.SocketEsperado = in.Adocao.Banco.Socket
-	tr.Ensaio.Custodia.Solicitar = func(context.Context, custodiadigital.Vinculo) error { t.Fatal("custódia indevida"); return nil }
+	tr.Ensaio.Custodia.Solicitar = func(context.Context, custodia.Vinculo) error { t.Fatal("custódia indevida"); return nil }
 	for _, c := range []struct {
 		pin, motivo string
 		aceita      bool

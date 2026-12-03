@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiadigital"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
 )
@@ -58,7 +58,7 @@ func (a *executorAtorPrimeiroPaiQA) ConferirSocket(ctx context.Context, s observ
 	return a.enviar(ctx, quadroAtorPrimeiroPaiQA{Acao: "conferir", Engine: s})
 }
 
-func (a *executorAtorPrimeiroPaiQA) solicitar(ctx context.Context, v custodiadigital.Vinculo) error {
+func (a *executorAtorPrimeiroPaiQA) solicitar(ctx context.Context, v custodia.Vinculo) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.intencao != "" || !hashValido.MatchString(v.IntencaoSHA256) || !hashValido.MatchString(v.ReciboSHA256) {

@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiadigital"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
@@ -271,7 +271,7 @@ func ensaiarTrocaComMigracao(t *testing.T, fase string, mp migrador.Pedido, e mi
 		}
 		return nil
 	}
-	e.Custodia.Solicitar = func(_ context.Context, vinculo custodiadigital.Vinculo) error {
+	e.Custodia.Solicitar = func(_ context.Context, vinculo custodia.Vinculo) error {
 		if operacao == "" || lerJournal().Pendente != operacao || !reflect.DeepEqual(lerHistorico(), primeiros) {
 			t.Fatal("Custódia solicitada fora da fronteira durável antes do DDL.")
 		}

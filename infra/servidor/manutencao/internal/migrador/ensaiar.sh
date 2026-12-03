@@ -63,7 +63,7 @@ rc=0
   /bin/bash -ec '
     go test -buildvcs=false -tags=migrador_pg17 -c -o /out/migrador.test ./internal/migrador
     if [[ $1 == --backup-age ]]; then
-      go build -buildvcs=false -o /out/custodiante ./internal/custodiadigital/testdata/ator
+      go build -buildvcs=false -o /out/custodiante ./internal/custodia/testdata/ator
     fi
   ' -- "${4:-}" >"$rodada/build.log" 2>&1 || rc=$?
 printf '%d\n' "$rc" >"$rodada/build.exit"

@@ -22,7 +22,7 @@ A criação do slot é exclusiva e sincronizada antes da transferência. Arquivo
 Com Go 1.26, Bubblewrap e Python 3, a partir do módulo:
 
 ```bash
-bash internal/custodiadigital/ensaiar.sh DIRETORIO_SDK SCRATCH_PRIVADO
+bash internal/custodia/ensaiar.sh DIRETORIO_SDK SCRATCH_PRIVADO
 ```
 
 A compilação não usa rede. O ator de `testdata` não é compilado na entrada operacional. O ensaio usa processos separados e arquivo local persistente fora de seus namespaces. Interrompe custodiante e executor com `SIGKILL`, reabre o pin com processos novos, exige recusas do kernel no mount protegido mesmo com origem gravável e verifica bytes e inodes. Com um journal sintético, repete a confirmação v2 após perder a resposta do custodiante e compara os inodes e bytes da cópia e do recibo. Os logs e códigos de saída ficam em uma pasta nova no scratch.

@@ -11,17 +11,17 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiadigital"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 )
 
 type pedido struct {
-	Vinculo         custodiadigital.Vinculo
-	Desfecho        custodiadigital.Desfecho
+	Vinculo         custodia.Vinculo
+	Desfecho        custodia.Desfecho
 	Operacao, Plano string
 }
 
-func sondaEscrita(v custodiadigital.Vinculo) error {
+func sondaEscrita(v custodia.Vinculo) error {
 	pasta := filepath.Join("/cofre", v.IntencaoSHA256)
 	membro := filepath.Join(pasta, v.Manifesto.Membros[0].Nome)
 	for _, tentativa := range []func() error{
@@ -62,7 +62,7 @@ func parar() error {
 }
 
 func rodar(acao string, p pedido) (string, error) {
-	c, err := custodiadigital.Abrir("/cofre")
+	c, err := custodia.Abrir("/cofre")
 	if err != nil {
 		return "", err
 	}

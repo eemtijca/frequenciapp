@@ -1,5 +1,5 @@
 // Usa o leitor da fixture sem duplicar o contrato de publicação do custodiante.
-package custodiadigital
+package custodia
 
 import (
 	"context"

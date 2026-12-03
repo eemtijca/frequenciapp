@@ -1,5 +1,5 @@
 // Limita o consumidor ao pin em aberto, projetado em mounts somente leitura.
-package custodiapin
+package custodia
 
 import (
 	"os"

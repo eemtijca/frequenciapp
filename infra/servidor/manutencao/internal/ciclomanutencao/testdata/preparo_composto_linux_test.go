@@ -23,7 +23,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclomanutencao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiadigital"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
@@ -305,7 +305,7 @@ func pedidoCadeiaTeste(t *testing.T, p ciclomanutencao.PedidoPreparoComposto, g 
 		Plano: migracaooperacional.Plano{Vinculo: autoridade.Vinculo{AlvoOperacional: origem.Alvo, Base: v.Base, Alvo: v.Alvo, ImagemBaseID: baseImg, ImagemAlvo: imagem, ModeloBaseSHA256: v.SHA256ModeloBase, ModeloAlvoSHA256: v.SHA256ModeloAlvo, PerfilSHA256: perfil},
 			Aprovacao: migrador.Aprovacao{Base: v.Base, Alvo: v.Alvo, Identidade: p.Origem, ImpressaoBase: compostoHash("catálogo base"), ImpressaoAlvo: compostoHash("catálogo alvo"), Anteriores: []migrador.Migracao{antiga}, Novas: []migrador.Migracao{nova}}},
 		Ensaio: migracaooperacional.Ensaio{RaizAutorizacao: autorizacao, RedeDoHost: os.Getenv("FA_PREPARO_REDE_HOST"), Destino: migrador.Destino{PSQL: "/usr/lib/postgresql/17/bin/psql", Banco: origem.Banco.Nome, Usuario: origem.Banco.Usuario, Socket: origem.Banco.Socket, Porta: 5432, SocketEsperado: observador.SocketEsperado{Caminho: socket, Dispositivo: uint64(st.Dev), Inode: st.Ino, UID: st.Uid}},
-			Custodia: migracaooperacional.CustodiaComposta{Raiz: "/custodia", Solicitar: func(context.Context, custodiadigital.Vinculo) error {
+			Custodia: migracaooperacional.CustodiaComposta{Raiz: "/custodia", Solicitar: func(context.Context, custodia.Vinculo) error {
 				t.Fatal("custódia sem recibo válido")
 				return nil
 			}}},
