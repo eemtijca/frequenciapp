@@ -91,3 +91,19 @@ func TestCompararNormalizaSomenteOpcionaisExatos(t *testing.T) {
 		t.Fatalf("aceitou chave duplicada: %d", c)
 	}
 }
+
+func TestExecutarExigeFlagsDosSubcomandos(t *testing.T) {
+	for _, args := range [][]string{
+		{"estado"},
+		{"status"},
+		{"status-go"},
+		{"comparar-compose"},
+		{"planejar-atualizacao"},
+		{"verificar-backup"},
+		{"desconhecido"},
+	} {
+		if c, s := rodarTeste(args...); c != 2 || !strings.Contains(s, "Uso:") {
+			t.Fatalf("%v: código %d, saída %q", args, c, s)
+		}
+	}
+}
