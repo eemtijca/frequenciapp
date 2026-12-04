@@ -47,6 +47,12 @@ function versoesDeNode(codigo) {
   return [...codigo.matchAll(/\bnode-version:\s*["']?([^\s"']+)/g)].map((item) => item[1] ?? "");
 }
 
+function versoesDeStaticcheck(codigo) {
+  return [
+    ...codigo.matchAll(/honnef\.co\/go\/tools\/cmd\/staticcheck@v([0-9]+\.[0-9]+\.[0-9]+)/g),
+  ].map((item) => item[1] ?? "");
+}
+
 function blocoDependabot(codigo, ecossistema) {
   const linhas = codigo.split(/\r?\n/);
   const inicio = linhas.findIndex((linha) =>
@@ -99,6 +105,7 @@ export function conferirFerramentas(arquivos, inventario) {
     dependabot,
   } = inventario;
   if (!ferramentas?.node || !ferramentas?.pnpm) throw new Error("Inventário sem Node ou pnpm.");
+  if (!ferramentas?.staticcheck?.versao) throw new Error("Inventário sem staticcheck.");
   for (const [nome, imagem] of [
     ["Node", ferramentas.node.imagem],
     ["Go", ferramentas.golang?.imagem],
@@ -166,6 +173,13 @@ export function conferirFerramentas(arquivos, inventario) {
     for (const versao of versoesDeNode(codigo)) {
       if (versao !== ferramentas.node.serie && versao !== ferramentas.node.versao) {
         throw new Error(`Node fora da série suportada em ${nome}: ${versao}.`);
+      }
+    }
+    for (const versao of versoesDeStaticcheck(codigo)) {
+      if (versao !== ferramentas.staticcheck.versao) {
+        throw new Error(
+          `Staticcheck fora do pin do inventário em ${nome}: v${versao} != v${ferramentas.staticcheck.versao}.`,
+        );
       }
     }
   }
