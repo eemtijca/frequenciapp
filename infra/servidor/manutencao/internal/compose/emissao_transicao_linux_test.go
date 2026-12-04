@@ -223,12 +223,6 @@ func gravarMarcadorQA(t *testing.T, caminho string) {
 	}
 }
 
-//lint:ignore U1000 helper mantido para ensaio com build tag de integração.
-func prepararEmissaoTransicaoQA(t *testing.T) (*ensaio, EntradaEmissaoTransicao) {
-	t.Helper()
-	return prepararEmissaoComInventariosQA(t, inventariosTransicaoQA)
-}
-
 func prepararEmissaoComInventariosQA(t *testing.T, inventarios func(*testing.T) (lote.Inventario, lote.Inventario, []migrador.Migracao, []migrador.Migracao)) (*ensaio, EntradaEmissaoTransicao) {
 	t.Helper()
 	e := prepararEnsaio(t)

@@ -1,4 +1,4 @@
-// Executa as chamadas independentes da agenda periódica no Compose e no Helm.
+// Package main executa as chamadas independentes da agenda periódica no Compose e no Helm.
 package main
 
 import (
