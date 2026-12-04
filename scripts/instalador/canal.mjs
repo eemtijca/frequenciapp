@@ -12,7 +12,7 @@ import {
   erroUso,
   erroValidacao,
 } from "./json.mjs";
-import { descobrirUnidadeFalhaNaTroca, migrarUnidadeFalha } from "./passos/agendador.mjs";
+import { descobrirUnidadeFalha, migrarUnidadeFalha } from "./passos/agendador.mjs";
 import { caminhosOperacao } from "./passos/contexto.mjs";
 import * as passosCanal from "./passos/canal.mjs";
 import { adquirirTravaPadrao } from "./executor.mjs";
@@ -767,7 +767,7 @@ function definirCanal(ctx, base, deps, opcoes, canal) {
     ((diretorio) => adquirirTravaPadrao(path.join(diretorio, "instalador.lock")));
   const trava = adquirirTrava(ctx.caminhos.lockDir);
   try {
-    if (descobrirUnidadeFalhaNaTroca(ctx)) {
+    if (descobrirUnidadeFalha(ctx)) {
       if (deps.uid() !== 0) {
         throw erroValidacao("A migração do notificador do systemd exige root.", {
           dica: "Execute a troca de canal com sudo.",

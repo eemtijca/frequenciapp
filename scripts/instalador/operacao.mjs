@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { adquirirTravaPadrao } from "./executor.mjs";
 import { ErroInstalador, aviso, erroObjeto, erroUso, erroValidacao } from "./json.mjs";
-import { migrarUnidadeFalha, temUnidadeFalhaInstalada } from "./passos/agendador.mjs";
+import { descobrirUnidadeFalha, migrarUnidadeFalha } from "./passos/agendador.mjs";
 import { DOCUMENTACAO, agoraPadrao, deduplicarAvisos, montarDocumento } from "./plano.mjs";
 import { gravarArquivoAtomico } from "./estado.mjs";
 import {
@@ -414,11 +414,16 @@ function executarAtualizacao(ctx, avisosBase) {
   let trava;
   let resultado;
   try {
-    if (!ctx.simular && temUnidadeFalhaInstalada(ctx)) {
+    if (!ctx.simular) {
       trava = ctx.deps.adquirirTrava
         ? ctx.deps.adquirirTrava(ctx.caminhos.lockDir)
         : adquirirTravaPadrao(path.join(ctx.caminhos.lockDir, "instalador.lock"));
-      acoes.push(...migrarUnidadeFalha(ctx));
+      // A descoberta efetiva roda sob a mesma trava da delegação, antes de
+      // qualquer backup ou atualização. Ausência ou compatibilidade incerta
+      // recusam a operação em vez de inferir pelo fragmento gerenciado.
+      if (descobrirUnidadeFalha(ctx)) {
+        acoes.push(...migrarUnidadeFalha(ctx));
+      }
     }
     resultado = executarComando(ctx, "bash", argumentos, {
       timeout: limiteMilissegundos(ctx.configuracao.tempoLimite, 7200000),
