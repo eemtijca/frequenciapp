@@ -83,7 +83,8 @@ func fixtureLocal(t *testing.T) (*execucao.Motor, retencao.EstadoLocal, string, 
 	}
 	gravarLocal(t, filepath.Join(dados, "arquivo-sem-recibo"), []byte("preservar"))
 	pins.Bases = []string{baseFixada}
-	return motor, retencao.EstadoLocal{AlvoOperacional: alvoRetencao, Armazenamento: armazem, Politica: p, Catalogo: c, Pins: pins}, dados, journal, lock
+	return motor, retencao.EstadoLocal{AlvoOperacional: alvoRetencao, Armazenamento: armazem, Politica: p, Catalogo: c, Pins: pins,
+		ConferirVigencia: func(ctx context.Context) error { return ctx.Err() }}, dados, journal, lock
 }
 
 func retratoLocal(t *testing.T, raiz string) map[string]string {

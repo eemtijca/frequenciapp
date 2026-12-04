@@ -9,10 +9,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/limites"
 )
 
-const limiteAmbiente = 1 << 20
-const limiteAmbienteCifrado = limiteAmbiente + (64 << 10)
+const limiteAmbiente = limites.Ambiente
+const limiteAmbienteCifrado = limites.AmbienteCifrado
 
 // GerarComAmbiente inclui o arquivo explícito sob a mesma trava e com a mesma
 // cifra e destinatário do dump. O chamador controla o caminho do arquivo e seus

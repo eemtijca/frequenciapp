@@ -17,6 +17,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/limites"
 )
 
 // Motor recebe os binários confiáveis do ensaio. Age não nulo seleciona age;
@@ -36,20 +38,18 @@ type Conjunto struct {
 	ReciboSHA256 string `json:"reciboSha256"`
 }
 
-const limiteDumpPadrao = 4 << 30
-const limiteCifraMargem = 1 << 20
 const limiteCifraLegado = 8 << 30
 const prazo = 5 * time.Minute
 
 func (m Motor) limiteDump() int64 {
 	if m.LimiteDump <= 0 {
-		return limiteDumpPadrao
+		return limites.Dump
 	}
 	return m.LimiteDump
 }
 
 func (m Motor) limiteCifra() int64 {
-	return m.limiteDump() + limiteCifraMargem
+	return m.limiteDump() + limites.CifraMargem
 }
 
 var (
@@ -346,16 +346,29 @@ func (m Motor) restaurarDump(ctx context.Context, destino Banco, schema, chave s
 	// mesmos bytes consumidos conferir. Um decrypt que falha tarde não escreve no banco.
 	h := sha256.New()
 	entrada := &io.LimitedReader{R: io.TeeReader(cifra, h), N: m.limiteCifra() + 1}
-	var claro bytes.Buffer
-	saida := &escritaLimitada{w: &claro, restante: m.limiteDump()}
+	pasta, err := os.MkdirTemp("", "fa-restauracao-")
+	if err != nil {
+		return errors.New("Diretório temporário da restauração indisponível.")
+	}
+	defer os.RemoveAll(pasta)
+	claro, err := os.OpenFile(filepath.Join(pasta, "dump"), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return errors.New("Arquivo temporário da restauração indisponível.")
+	}
+	defer claro.Close()
+	saida := &escritaLimitada{w: claro, restante: m.limiteDump()}
 	if err := m.decifrar(ctx, chave, entrada, saida); err != nil {
 		return err
 	}
-	if entrada.N == 0 || fmt.Sprintf("%x", h.Sum(nil)) != sha || claro.Len() == 0 {
+	info, err := claro.Stat()
+	if err != nil || entrada.N == 0 || fmt.Sprintf("%x", h.Sum(nil)) != sha || info.Size() == 0 || info.Size() > m.limiteDump() {
 		return errors.New("A cifra, o checksum ou o destinatário do dump não conferem.")
 	}
+	if errors.Join(claro.Sync(), seekInicio(claro)) != nil {
+		return errors.New("O dump decifrado não pôde ser preparado para leitura.")
+	}
 	lista := comando(ctx, filepath.Join(m.DiretorioPostgres, "pg_restore"), "--list")
-	lista.Stdin = bytes.NewReader(claro.Bytes())
+	lista.Stdin = claro
 	if lista.Run() != nil {
 		return errors.New("O dump decifrado não passou na listagem PostgreSQL.")
 	}
@@ -372,9 +385,12 @@ func (m Motor) restaurarDump(ctx context.Context, destino Banco, schema, chave s
 	if err != nil || !os.SameFile(socket, atual) || ctx.Err() != nil {
 		return errors.New("Alvo de restauração mudou antes da escrita.")
 	}
+	if err := seekInicio(claro); err != nil {
+		return errors.New("O dump decifrado não pôde ser relido para a escrita.")
+	}
 	aplicar := m.postgres(ctx, destino, "pg_restore", "--no-password", "--dbname="+destino.Nome, "--clean", "--if-exists",
 		"--single-transaction", "--exit-on-error", "--no-owner", "--no-acl")
-	aplicar.Stdin = bytes.NewReader(claro.Bytes())
+	aplicar.Stdin = claro
 	if aplicar.Run() != nil {
 		return errors.New("A restauração iniciou sem confirmação de sucesso; verificar o destino antes de repetir.")
 	}
@@ -383,6 +399,11 @@ func (m Motor) restaurarDump(ctx context.Context, destino Banco, schema, chave s
 		return errors.New("A restauração terminou, mas o destino não pôde ser confirmado.")
 	}
 	return nil
+}
+
+func seekInicio(f *os.File) error {
+	_, err := f.Seek(0, io.SeekStart)
+	return err
 }
 
 func (m Motor) decifrar(ctx context.Context, chave string, entrada io.Reader, saida io.Writer) error {

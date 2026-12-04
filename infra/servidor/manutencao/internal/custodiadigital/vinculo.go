@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/limites"
 )
 
 // Vinculo vem da autoridade confiável antes da transferência, nunca do
@@ -35,9 +36,6 @@ type Estado struct {
 	Desfecho *Desfecho
 	Terminal *ReciboTerminal
 }
-
-const limiteMembro = 65 << 20
-const limiteRegistro = 16 << 10
 
 var (
 	padraoHash       = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -76,7 +74,8 @@ func (v Vinculo) valido() bool {
 	}
 	for i, nome := range nomes {
 		a, s := m.Membros[2*i], m.Membros[2*i+1]
-		if a.Nome != nome || a.Bytes < 1 || a.Bytes > limiteMembro || !padraoHash.MatchString(a.SHA256) {
+		limite, ok := limites.DeNome(a.Nome)
+		if a.Nome != nome || !ok || a.Bytes < 1 || a.Bytes > limite || !padraoHash.MatchString(a.SHA256) {
 			return false
 		}
 		linha := a.SHA256 + "  " + nome + "\n"
@@ -85,7 +84,7 @@ func (v Vinculo) valido() bool {
 		}
 	}
 	r := m.Membros[len(m.Membros)-1]
-	return r.Nome == m.Base+".confirmado.json" && r.SHA256 == v.ReciboSHA256 && r.Bytes > 0 && r.Bytes <= limiteRegistro
+	return r.Nome == m.Base+".confirmado.json" && r.SHA256 == v.ReciboSHA256 && r.Bytes > 0 && r.Bytes <= limites.Recibo
 }
 
 func (d Desfecho) valido(v Vinculo) bool {

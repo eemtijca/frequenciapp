@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/limites"
 )
 
 const chaveTeste = "0123456789ABCDEF0123456789ABCDEF01234567"
@@ -25,11 +27,11 @@ func (leitorZero) Read(p []byte) (int, error) {
 
 func TestLimiteDumpConfiguravelAceitaMaisDe64MiB(t *testing.T) {
 	motor := Motor{}
-	if motor.limiteDump() != limiteDumpPadrao || motor.limiteCifra() != limiteDumpPadrao+limiteCifraMargem {
+	if motor.limiteDump() != limites.Dump || motor.limiteCifra() != limites.Cifra {
 		t.Fatal("limite padrão divergente")
 	}
 	motor.LimiteDump = 65 << 20
-	if motor.limiteDump() != 65<<20 || motor.limiteCifra() != 65<<20+limiteCifraMargem {
+	if motor.limiteDump() != 65<<20 || motor.limiteCifra() != 65<<20+limites.CifraMargem {
 		t.Fatal("limite configurado não foi aplicado")
 	}
 	limite := int64(64<<20 + 1)
@@ -181,6 +183,44 @@ func TestListagemCurtaNaoTruncaDump(t *testing.T) {
 	esperado := int64(len("CIFRADO:PGDMP-DADOS-SINTETICOS") + 4*65536)
 	if err != nil || i.Size() != esperado {
 		t.Fatalf("O fluxo cifrado não recebeu os bytes depois do catálogo: %v %v", i, err)
+	}
+}
+
+func TestRestauracaoDecifraParaArquivoTemporarioPrivado(t *testing.T) {
+	m, origem, destino, dir, marca := preparar(t)
+	c, err := m.Gerar(context.Background(), origem, "public", dir, chaveTeste)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registro := filepath.Join(filepath.Dir(marca), "temporario")
+	script := `#!/bin/sh
+if [ "$*" = --list ]; then
+    [ -f /proc/self/fd/0 ] || exit 80
+    [ "$(/usr/bin/stat -Lc %a /proc/self/fd/0)" = 600 ] || exit 81
+    /usr/bin/readlink /proc/self/fd/0 > '` + registro + `'
+    [ "$(/usr/bin/head -c 5)" = PGDMP ]; exit
+fi
+[ "$*" = '--no-password --dbname=qa --clean --if-exists --single-transaction --exit-on-error --no-owner --no-acl' ] || exit 71
+[ -f /proc/self/fd/0 ] || exit 82
+[ "$(/usr/bin/cat)" = PGDMP-DADOS-SINTETICOS ] || exit 73
+printf 'restaurado' > '` + marca + `'
+`
+	if err := os.WriteFile(filepath.Join(m.DiretorioPostgres, "pg_restore"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Restaurar(context.Background(), origem, destino, "public", dir, c, chaveTeste); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(registro)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caminho := strings.TrimSpace(string(b))
+	if !strings.HasPrefix(caminho, filepath.Join(os.TempDir(), "fa-restauracao-")) || filepath.Base(caminho) != "dump" {
+		t.Fatalf("texto claro não foi lido de um temporário privado: %q", caminho)
+	}
+	if _, err := os.Stat(caminho); !os.IsNotExist(err) {
+		t.Fatalf("arquivo temporário permaneceu após a restauração: %v", err)
 	}
 }
 

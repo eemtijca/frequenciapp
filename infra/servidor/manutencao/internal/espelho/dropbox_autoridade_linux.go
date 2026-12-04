@@ -18,6 +18,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/limites"
 )
 
 var (
@@ -78,7 +80,7 @@ func abrirDropbox(c AdocaoDropbox, ca *x509.CertPool, discar func(context.Contex
 		len(c.Pasta) > 1024 || c.Pasta == "/" || !path.IsAbs(c.Pasta) || c.Pasta != path.Clean(c.Pasta) || c.Pasta != strings.ToLower(c.Pasta) ||
 		!utf8.ValidString(c.Pasta) || strings.ContainsRune(c.Pasta, '\\') || strings.ContainsFunc(c.Pasta, unicode.IsControl) ||
 		!absoluto(c.ArquivoToken) || !absoluto(c.Trava) || c.Trava == c.ArquivoToken ||
-		c.LimiteBytes < 1 || c.LimiteBytes > limiteCifra || c.PrazoPedido < 50*time.Millisecond || c.PrazoPedido > prazo || ca == nil || discar == nil {
+		c.LimiteBytes < 1 || c.LimiteBytes > limites.Cifra || c.PrazoPedido < 50*time.Millisecond || c.PrazoPedido > prazo || ca == nil || discar == nil {
 		return nil, erroDropboxEscopo
 	}
 	return &Dropbox{c, ca, discar}, nil

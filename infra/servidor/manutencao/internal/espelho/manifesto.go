@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"regexp"
 	"time"
+
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/limites"
 )
 
 const (
 	sufixoRecibo = ".confirmado.json"
-	limiteRecibo = 1 << 20
-	limiteCifra  = 1 << 40
 )
 
 var (
@@ -43,7 +43,7 @@ func (m Manifesto) ordenar() ([]Membro, bool) {
 	}
 	porNome := make(map[string]Membro, len(m.Membros))
 	for _, membro := range m.Membros {
-		if !padraoHash.MatchString(membro.SHA256) || membro.Bytes < 1 || membro.Bytes > limiteCifra || porNome[membro.Nome].Bytes != 0 {
+		if !padraoHash.MatchString(membro.SHA256) || membro.Bytes < 1 || membro.Bytes > limites.Cifra || porNome[membro.Nome].Bytes != 0 {
 			return nil, false
 		}
 		porNome[membro.Nome] = membro
@@ -60,18 +60,25 @@ func (m Manifesto) ordenar() ([]Membro, bool) {
 	ordem := make([]Membro, 0, len(m.Membros))
 	for _, nome := range nomes {
 		artefato, sidecar := porNome[nome], porNome[nome+".sha256"]
-		if artefato.Bytes == 0 {
+		limite, ok := limites.DeNome(nome)
+		if !ok || artefato.Bytes == 0 || artefato.Bytes > limite {
 			return nil, false
 		}
 		linha := artefato.SHA256 + "  " + nome + "\n"
-		if sidecar.Bytes != int64(len(linha)) || sidecar.SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(linha))) {
+		if sidecar.Bytes != int64(len(linha)) || sidecar.SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(linha))) || sidecar.Bytes > limites.Sidecar {
 			return nil, false
 		}
 		ordem = append(ordem, artefato, sidecar)
 	}
 	recibo := porNome[m.Base+sufixoRecibo]
-	if recibo.Bytes < 1 || recibo.Bytes > limiteRecibo {
+	if recibo.Bytes < 1 || recibo.Bytes > limites.Recibo {
 		return nil, false
 	}
 	return append(ordem, recibo), true
+}
+
+// Valido informa se o manifesto satisfaz o contrato de membros e limites.
+func (m Manifesto) Valido() bool {
+	_, ok := m.ordenar()
+	return ok
 }

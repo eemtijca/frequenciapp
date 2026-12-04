@@ -70,8 +70,11 @@ func prepararComposto(e Ensaio, p Plano, a migrador.Pedido) (preparoComposto, er
 	if err := migrador.ValidarTransicao(a); err != nil {
 		return preparoComposto{}, err
 	}
+	// A validação do manifesto ocorre no preparo, antes de qualquer intenção.
+	// Um conjunto cujo dump ou metadados não cabem no contrato da custódia é
+	// recusado sem deixar pendência no journal.
 	if p.Vinculo.PlanoSHA256 != "" || p.Vinculo.BackupSHA256 != "" || p.TestemunhoSHA256 != e.Backup.TestemunhoSHA256 ||
-		!hashValido(p.CustodiaSHA256) || e.Custodia.Manifesto.Destino == "" || len(e.Custodia.Manifesto.Membros) != 3 && len(e.Custodia.Manifesto.Membros) != 5 {
+		!hashValido(p.CustodiaSHA256) || e.Custodia.Manifesto.Destino == "" || !e.Custodia.Manifesto.Valido() {
 		return preparoComposto{}, execucao.ErrQualificacao
 	}
 	if p.AmbienteSHA256 == "" || e.AmbienteCompostoSHA256() != p.AmbienteSHA256 ||
