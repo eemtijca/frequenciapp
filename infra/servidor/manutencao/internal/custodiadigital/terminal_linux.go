@@ -66,7 +66,7 @@ func (c *Custodia) confirmarTerminal(ctx context.Context, v Vinculo, operacao, p
 // consultar relê o registro e sincroniza o diretório antes de confirmar.
 func publicarTerminal(pasta *os.Root, ficha *os.File, r custodiapin.Registro) error {
 	b, err := json.Marshal(r)
-	if err != nil || len(b) > custodiapin.LimiteRegistro {
+	if err != nil || int64(len(b)) > custodiapin.LimiteRegistro {
 		return custodiapin.ErrCustodia
 	}
 	const oTmpfile = 0x400000 | syscall.O_DIRECTORY

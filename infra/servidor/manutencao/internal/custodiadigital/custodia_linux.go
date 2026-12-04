@@ -42,7 +42,7 @@ func criarMembro(origem, pasta *os.Root, m espelho.Membro) error {
 
 func gravarRegistro(pasta *os.Root, ficha *os.File, nome string, r custodiapin.Registro) error {
 	b, err := json.Marshal(r)
-	if err != nil || len(b) > custodiapin.LimiteRegistro {
+	if err != nil || int64(len(b)) > custodiapin.LimiteRegistro {
 		return custodiapin.ErrCustodia
 	}
 	tmp := "." + nome
