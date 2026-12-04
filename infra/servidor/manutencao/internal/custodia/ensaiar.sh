@@ -30,7 +30,19 @@ registrar build /usr/bin/setpriv --no-new-privs /usr/bin/bwrap --unshare-all --u
     test ! -e /run/docker.sock && test ! -e /home/ubuntu && test "$(wc -l </proc/net/route)" = 1
     go build -buildvcs=false -o /out/ator ./internal/custodia/testdata/ator
     go build -buildvcs=false -o /out/supervisor ./cmd/frequenciapp-manutencao-supervisor
-    ! go tool nm /out/supervisor | grep -Eq "internal/custodia\.\(\*Custodia\)\.(Fixar|ConfirmarTerminal)"
+    nm_supervisor=$(go tool nm /out/supervisor) || { echo "go tool nm do supervisor falhou" >&2; exit 1; }
+    simbolos_escrita="internal/custodia\\.\\(\\*Custodia\\)\\.(Fixar|Concluir|ConfirmarTerminal|confirmarTerminal)|internal/custodia\\.publicarTerminal"
+    if grep -Eq "$simbolos_escrita" <<<"$nm_supervisor"; then
+      echo "símbolo de escrita da custódia no supervisor" >&2
+      exit 1
+    fi
+    nm_ator=$(go tool nm /out/ator) || { echo "go tool nm do ator falhou" >&2; exit 1; }
+    for simbolo in "(*Custodia).Fixar" "(*Custodia).Concluir" "(*Custodia).confirmarTerminal" "publicarTerminal"; do
+      if ! grep -Fq "internal/custodia.$simbolo" <<<"$nm_ator"; then
+        echo "símbolo de controle ausente no ator: $simbolo" >&2
+        exit 1
+      fi
+    done
   '
 registrar processos env -i /usr/bin/setpriv --no-new-privs /usr/bin/timeout -k 3s 40s \
   /usr/bin/python3 -I "$modulo/internal/custodia/ensaiar.py" "$rodada"
