@@ -49,9 +49,9 @@ type Adocao struct {
 // recursos e a autoridade não podem ser substituídos enquanto a operação detém a trava.
 type ConferirAdocao func(context.Context, Adocao) error
 
-// GuardaPartida é somente leitura. A rotina a chama sob a trava comum, após
-// conferir a autoridade, tanto no preparo quanto entre a intenção e o primeiro
-// efeito. Ela não participa das verificações depois que a fase parte.
+// GuardaPartida é somente leitura. A rotina a chama sob a trava comum,
+// imediatamente antes de publicar a intenção e novamente entre a intenção e o
+// primeiro efeito. Ela não participa das verificações depois que a fase parte.
 type GuardaPartida func(context.Context) error
 
 type Resultado struct {
@@ -130,6 +130,27 @@ func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao,
 			return decisao
 		}
 		var conferirAntesDaIntencao func() error
+		if modo == Agendado || partida != nil {
+			conferirAntesDaIntencao = func() error {
+				if partida != nil {
+					if err := partida(ctx); err != nil {
+						return err
+					}
+				}
+				if err := validar(ctx); err != nil {
+					return err
+				}
+				// A guarda e a consulta podem consumir a janela. A decisão é
+				// refeita depois delas e antes de qualquer intenção.
+				if modo == Agendado {
+					r.Decisao = conferirHorario()
+					if r.Decisao != agenda.Executar {
+						return errSemPartida
+					}
+				}
+				return nil
+			}
+		}
 		if modo == Agendado {
 			jaTentou, err := tentouHoje(ctx, a.RaizJournal, agora)
 			if err != nil {
@@ -138,21 +159,6 @@ func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao,
 			if jaTentou {
 				r.Decisao = agenda.Encerrada
 				return execucao.OperacaoPreparada{}, errSemPartida
-			}
-			conferirAntesDaIntencao = func() error {
-				r.Decisao = conferirHorario()
-				if r.Decisao != agenda.Executar {
-					return errSemPartida
-				}
-				return nil
-			}
-			if err := conferirAntesDaIntencao(); err != nil {
-				return execucao.OperacaoPreparada{}, err
-			}
-		}
-		if partida != nil {
-			if err := partida(ctx); err != nil {
-				return execucao.OperacaoPreparada{}, err
 			}
 		}
 		return execucao.OperacaoPreparada{
