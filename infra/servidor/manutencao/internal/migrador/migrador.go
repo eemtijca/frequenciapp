@@ -221,24 +221,42 @@ func executar(ctx context.Context, destino Destino, pedido Pedido, conferir func
 	if e != nil || !confereHistorico(registros, completas) {
 		return semCommit, ErrHistorico
 	}
-	if conferir != nil {
-		e = conferir(ctx)
-		if e == nil && !s.socketAtual(destino) {
-			e = ErrDestino
-		}
-		if e == nil {
-			e = conferirMarcador(pedido)
-		}
-		if e == nil {
-			e = ctx.Err()
-		}
-		if e != nil {
-			return semCommit, errors.Join(e, s.confirmar("ROLLBACK;"))
-		}
+	if e = ultimaGuarda(ctx, s, destino, pedido, conferir); e != nil {
+		return semCommit, e
 	}
 	// A partir do envio de COMMIT, perder a resposta não prova ausência de escrita.
 	if e = s.confirmar("COMMIT;"); e != nil {
 		return Resultado{Estado: Incerto}, e
 	}
 	return Resultado{Estado: Aplicado, Aplicadas: len(a.Novas)}, nil
+}
+
+// transacao é a superfície mínima da sessão usada pela guarda final.
+type transacao interface {
+	socketAtual(Destino) bool
+	confirmar(string) error
+}
+
+// ultimaGuarda executa o callback final, reconfere o socket, o marcador e o
+// contexto e só devolve nil quando a transação pode ser confirmada. Qualquer
+// recusa envia ROLLBACK na mesma sessão. O callback já pode conter a última
+// leitura da autoridade, como na migração isolada.
+func ultimaGuarda(ctx context.Context, s transacao, destino Destino, pedido Pedido, conferir func(context.Context) error) error {
+	if conferir == nil {
+		return nil
+	}
+	err := conferir(ctx)
+	if err == nil && !s.socketAtual(destino) {
+		err = ErrDestino
+	}
+	if err == nil {
+		err = conferirMarcador(pedido)
+	}
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		return errors.Join(err, s.confirmar("ROLLBACK;"))
+	}
+	return nil
 }
