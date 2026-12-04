@@ -78,7 +78,7 @@ func prepararComposto(e Ensaio, p Plano, a migrador.Pedido, via viaMigracao) (pr
 	// Um conjunto cujo dump ou metadados não cabem no contrato da custódia é
 	// recusado sem deixar pendência no journal.
 	if p.Vinculo.PlanoSHA256 != "" || p.Vinculo.BackupSHA256 != "" || p.TestemunhoSHA256 != e.Backup.TestemunhoSHA256 ||
-		!hashValido(p.CustodiaSHA256) || !e.Custodia.Manifesto.DestinoValido() || !e.Custodia.Manifesto.Valido() {
+		!hashValido(p.CustodiaSHA256) || !e.Custodia.Manifesto.DestinoValido() {
 		return preparoComposto{}, execucao.ErrQualificacao
 	}
 	if p.AmbienteSHA256 == "" || e.AmbienteCompostoSHA256() != p.AmbienteSHA256 ||
@@ -98,6 +98,10 @@ func prepararComposto(e Ensaio, p Plano, a migrador.Pedido, via viaMigracao) (pr
 	l, pin := e.Custodia.abrir()
 	if l == nil {
 		return preparoComposto{}, recuperacao.ErrBackup
+	}
+	if !e.Custodia.Manifesto.Valido() {
+		l.Close()
+		return preparoComposto{}, execucao.ErrQualificacao
 	}
 	if pin != p.CustodiaSHA256 {
 		l.Close()

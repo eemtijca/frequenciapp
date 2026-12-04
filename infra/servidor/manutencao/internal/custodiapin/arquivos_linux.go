@@ -114,7 +114,7 @@ func lerRegistro(pasta *os.Root, nome string, somenteLeitura bool) ([]byte, erro
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, LimiteRegistro+1))
-	if err != nil || len(b) > LimiteRegistro {
+	if err != nil || int64(len(b)) > LimiteRegistro {
 		return nil, ErrCustodia
 	}
 	return b, nil
