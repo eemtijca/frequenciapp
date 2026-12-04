@@ -163,8 +163,7 @@ function responder(cenario, comando, argumentos) {
   }
   if (nome === "busctl") {
     const metodo = argumentos?.[7];
-    if (metodo === "ListUnitsByPatterns")
-      return ok('{"type":"a(ssssssouso)","data":[[]]}');
+    if (metodo === "ListUnitsByPatterns") return ok('{"type":"a(ssssssouso)","data":[[]]}');
     if (metodo === "ListUnitFilesByPatterns") return ok('{"type":"a(ss)","data":[[]]}');
     return ok();
   }
