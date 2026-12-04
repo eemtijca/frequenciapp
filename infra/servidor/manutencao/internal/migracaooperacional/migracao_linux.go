@@ -166,19 +166,39 @@ func Retomar(ctx context.Context, m *execucao.Motor, e Ensaio, p Plano, arquivos
 
 type conferirCopia func(context.Context, execucao.Tentativa) error
 
+// conferirAntesDoCommit ordena a guarda final do lote: autoridade, custódia,
+// releitura integral do backup e, por fim, autoridade outra vez. A última
+// consulta ocorre sob a mesma trava operacional e cobre a revogação durante a
+// releitura, imediatamente antes do COMMIT.
+func conferirAntesDoCommit(ctx context.Context, t execucao.Tentativa,
+	conferirAutoridade func(context.Context, execucao.Tentativa) error,
+	conferirCustodia func() error,
+	relerBackup func(context.Context, execucao.Tentativa) error) error {
+	if err := conferirAutoridade(ctx, t); err != nil {
+		return err
+	}
+	if err := conferirCustodia(); err != nil {
+		return err
+	}
+	if err := relerBackup(ctx, t); err != nil {
+		return err
+	}
+	if err := conferirCustodia(); err != nil {
+		return err
+	}
+	return conferirAutoridade(ctx, t)
+}
+
 func aplicar(ctx context.Context, m *execucao.Motor, escrita preparoCustodiado, e Ensaio, ambiente string, a migrador.Pedido, t execucao.Tentativa) error {
 	conferir := func(ctx context.Context, t execucao.Tentativa) error {
-		if err := m.ConferirAutoridade(ctx, t); err != nil {
-			return err
-		}
-		if err := escrita.backup.Conferir(); err != nil {
-			return err
-		}
-		b, err := conferirBackup(ctx, t.Alvo, a, e.Backup)
-		if err != nil || b.Vinculo(t.Alvo, a.Base) != t.Backup {
-			return recuperacao.ErrBackup
-		}
-		return escrita.backup.Conferir()
+		return conferirAntesDoCommit(ctx, t, m.ConferirAutoridade, escrita.backup.Conferir,
+			func(ctx context.Context, t execucao.Tentativa) error {
+				b, err := conferirBackup(ctx, t.Alvo, a, e.Backup)
+				if err != nil || b.Vinculo(t.Alvo, a.Base) != t.Backup {
+					return recuperacao.ErrBackup
+				}
+				return nil
+			})
 	}
 	return aplicarLote(ctx, escrita.raiz, e.RaizAutorizacao, e.Destino, a, t, func() bool {
 		return e.AmbienteSHA256() == ambiente
