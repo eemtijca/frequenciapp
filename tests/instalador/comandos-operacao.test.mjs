@@ -161,6 +161,13 @@ function responder(cenario, comando, argumentos) {
   if (nome === "systemctl") {
     return { status: cenario.systemctlStatus, stdout: "", stderr: "", erro: null };
   }
+  if (nome === "busctl") {
+    const metodo = argumentos?.[7];
+    if (metodo === "ListUnitsByPatterns")
+      return ok('{"type":"a(ssssssouso)","data":[[]]}');
+    if (metodo === "ListUnitFilesByPatterns") return ok('{"type":"a(ss)","data":[[]]}');
+    return ok();
+  }
   return ok();
 }
 
@@ -371,6 +378,8 @@ describe("atualizar", () => {
     gidObservado = 1202,
     usuario = "frequenciapp",
     grupo = usuario,
+    unidadesCarregadas = [],
+    arquivosUnidade = [],
   } = {}) {
     const raiz = prepararRaiz();
     const lockDir = process.env.INSTALADOR_LOCK_DIR
@@ -437,11 +446,16 @@ ReadWritePaths=${estado} ${log}
         if (barramentoIndisponivel) return falha("barramento indisponível");
         assert.deepEqual(argumentos.slice(0, 3), ["--system", "--auto-start=no", "--json=short"]);
         const metodo = argumentos[3];
+        const acao = argumentos[7];
         const prefixo = "/org/freedesktop/systemd1/unit/";
         if (metodo === "call") {
-          assert.ok(["GetUnit", "LoadUnit"].includes(argumentos[7]));
+          if (acao === "ListUnitsByPatterns")
+            return ok(JSON.stringify({ type: "a(ssssssouso)", data: [unidadesCarregadas] }));
+          if (acao === "ListUnitFilesByPatterns")
+            return ok(JSON.stringify({ type: "a(ss)", data: [arquivosUnidade] }));
+          assert.ok(["GetUnit", "LoadUnit"].includes(acao));
           if (descarregada) {
-            if (argumentos[7] === "GetUnit" || estadoObjeto === "ausente") {
+            if (acao === "GetUnit" || estadoObjeto === "ausente") {
               return falha("org.freedesktop.systemd1.NoSuchUnit");
             }
             descarregada = estadoObjeto === "descartado após carregar";
@@ -528,6 +542,50 @@ ReadWritePaths=${estado} ${log}
       },
     };
   }
+
+  const instancia = "frequenciapp-falha@frequenciapp-atualizar.service";
+  for (const [nome, opcoes, mensagem] of [
+    [
+      "unidade carregada sem fragmento gerenciado",
+      { unidadesCarregadas: [instancia] },
+      /notificador.*sem fragmento/,
+    ],
+    [
+      "fragmento alternativo sem instância carregada",
+      {
+        arquivosUnidade: [["/usr/lib/systemd/system/frequenciapp-falha@.service", "static"]],
+      },
+      /notificador.*sem fragmento/,
+    ],
+    ["barramento indisponível", { barramentoIndisponivel: true }, /ausência.*notificador/],
+  ]) {
+    it(`recusa atualizar com ${nome}`, () => {
+      const cenario = instalacaoLegada(opcoes);
+      fs.unlinkSync(cenario.unidade);
+      const resultado = executar(comandoUpgrade, cenario.deps);
+      assert.equal(resultado.json.erros[0]?.codigo, "E_VALIDACAO", resultado.stdout);
+      assert.match(resultado.json.erros[0]?.mensagem ?? "", mensagem);
+      assert.equal(chamadaPorScript(cenario.chamadas, "atualizar.sh"), undefined);
+      assert.equal(cenario.travado(), false);
+    });
+  }
+
+  it("só delega a atualização depois de provar ausência no gerenciador", () => {
+    const cenario = instalacaoLegada();
+    fs.unlinkSync(cenario.unidade);
+    const resultado = executar(comandoUpgrade, cenario.deps);
+    assert.equal(resultado.codigo, 0, resultado.stdout);
+    assert.ok(chamadaPorScript(cenario.chamadas, "atualizar.sh"));
+    const consultas = cenario.chamadas
+      .filter(
+        ({ comando, argumentos }) =>
+          comando === "busctl" &&
+          ["ListUnitsByPatterns", "ListUnitFilesByPatterns"].includes(argumentos[7]),
+      )
+      .map(({ argumentos }) => argumentos[7]);
+    assert.deepEqual(consultas, ["ListUnitsByPatterns", "ListUnitFilesByPatterns"]);
+    assert.equal(cenario.travado(), false);
+  });
 
   describe("notificador na troca de canal", () => {
     const comandoCanal = ["canal", "definir", "release", "--tag", "v1.2.3", "--json"];
@@ -1112,11 +1170,13 @@ ReadWritePaths=${estado} ${log}
       const argumentos = modo === "simular" ? [...comandoUpgrade, "--simular"] : comandoUpgrade;
       if (modo === "cron") {
         cenario.deps.detectarBasico = () => ({ ...deteccaoFalsa(), iniciador: "openrc" });
+        fs.unlinkSync(cenario.unidade);
       }
       const resultado = executar(argumentos, cenario.deps);
       assert.equal(resultado.json.ok, modo !== "falha", resultado.stdout);
       assert.ok(Boolean(chamadaPorScript(cenario.chamadas, "atualizar.sh")) === (modo !== "falha"));
-      assert.equal(fs.readFileSync(cenario.unidade, "utf8"), cenario.legado);
+      if (modo === "cron") assert.equal(fs.existsSync(cenario.unidade), false);
+      else assert.equal(fs.readFileSync(cenario.unidade, "utf8"), cenario.legado);
       assert.equal(fs.existsSync(cenario.binario), false);
       assert.ok(!cenario.chamadas.some(({ argumentos }) => argumentos[0] === "daemon-reload"));
       if (modo !== "falha")

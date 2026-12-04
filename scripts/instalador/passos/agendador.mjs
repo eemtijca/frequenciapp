@@ -337,13 +337,6 @@ function caminhoUnidadeFalha(ctx) {
   return sobRaiz(ctx.raiz, `${DIRETORIO_UNIDADES}/${UNIDADE_FALHA}`);
 }
 
-export function temUnidadeFalhaInstalada(ctx) {
-  return (
-    ctx.deteccao?.iniciador === "systemd" &&
-    Boolean(fs.lstatSync(caminhoUnidadeFalha(ctx), { throwIfNoEntry: false }))
-  );
-}
-
 const CAMPOS_FALHA = [
   "Id",
   "LoadState",
@@ -485,8 +478,9 @@ function consultarUnidadesFalha(ctx, metodo, tipo) {
   throw erroMigracaoFalha("Não foi possível comprovar a ausência da unidade do notificador.");
 }
 
-// A troca de canal não pode inferir ausência pela distribuição ou pelo fragmento padrão.
-export function descobrirUnidadeFalhaNaTroca(ctx) {
+// A troca de canal e a atualização não podem inferir ausência pela distribuição
+// ou pelo fragmento padrão. A descoberta efetiva roda sob a trava comum.
+export function descobrirUnidadeFalha(ctx) {
   if (fs.lstatSync(caminhoUnidadeFalha(ctx), { throwIfNoEntry: false })) return true;
   const carregadas = consultarUnidadesFalha(ctx, "ListUnitsByPatterns", "a(ssssssouso)");
   if (carregadas === null) {
