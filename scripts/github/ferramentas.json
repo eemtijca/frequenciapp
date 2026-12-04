@@ -220,6 +220,11 @@
     },
     {
       "arquivo": ".github/workflows/servidor.yml",
+      "trecho": "koalaman/shellcheck:stable@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d",
+      "estado": "pinado"
+    },
+    {
+      "arquivo": ".github/workflows/servidor.yml",
       "trecho": "caddy:2.11-alpine@sha256:78bd35025c7ba85961dd149ae670315129954e77abe2383ac47c89106b35ade9",
       "estado": "pinado"
     },
