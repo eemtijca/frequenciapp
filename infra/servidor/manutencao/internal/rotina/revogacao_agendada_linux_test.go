@@ -12,8 +12,58 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 )
+
+func TestPartidaFechaJanelaAntesDaIntencao(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		raiz := t.TempDir()
+		dir := func(nome string) string {
+			p := filepath.Join(raiz, nome)
+			if err := os.Mkdir(p, 0700); err != nil {
+				t.Fatal(err)
+			}
+			return p
+		}
+		a := Adocao{
+			Alvo: hashJSON("alvo da janela"), RevisaoSHA256: hashJSON("revisão da janela"),
+			RaizTrava: dir("trava"), RaizJournal: dir("journal"), DiretorioCopia: dir("backup"),
+			Janela: agenda.Politica{InicioMinuto: 0, FimMinuto: 1440, Tentativas: 1, Intervalo: time.Minute},
+		}
+		a.Banco.Socket, a.ChaveiroGPG = dir("socket"), dir("chaveiro")
+		caminho := filepath.Join(a.RaizTrava, "operacoes-"+a.Alvo+".lock")
+		if err := os.WriteFile(caminho, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		fuso, err := time.LoadLocation("America/Fortaleza")
+		if err != nil {
+			t.Fatal(err)
+		}
+		agora := time.Now().In(fuso)
+		a.Janela.InicioMinuto = agora.Hour()*60 + agora.Minute()
+		a.Janela.FimMinuto = a.Janela.InicioMinuto + 1
+		antes, err := execucao.InspecionarRetrato(a.RaizJournal, a.Alvo, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		partiu := false
+		partida := func(context.Context) error {
+			partiu = true
+			// A guarda consome a janela e a decisão precisa ser refeita depois.
+			time.Sleep(2 * time.Minute)
+			return nil
+		}
+		r, err := executar(t.Context(), Agendado, a, func(context.Context, Adocao) error { return nil }, nil, nil, partida)
+		depois, erroJournal := execucao.InspecionarRetrato(a.RaizJournal, a.Alvo, "")
+		entradas, erroCopia := os.ReadDir(a.DiretorioCopia)
+		if !partiu || err != nil || erroJournal != nil || r.Decisao != agenda.ForaDaJanela ||
+			r.Conjunto != (copia.Conjunto{}) || depois != antes || erroCopia != nil || len(entradas) != 0 {
+			t.Fatalf("Janela fechada na partida: partiu=%t, decisão=%s, pendente=%t, cópias=%d, erro=%v, journal=%v",
+				partiu, r.Decisao, depois.Pendente != "", len(entradas), err, erroJournal)
+		}
+	})
+}
 
 func TestAgendaRecusaRevogacaoDurantePreparoSemGravarIntencao(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -79,7 +129,7 @@ func TestAgendaRecusaRevogacaoDurantePreparoSemGravarIntencao(t *testing.T) {
 		r, err := executar(t.Context(), Agendado, a, conferir, nil, nil, partida)
 		depois := lerJournal()
 		entradas, erroCopia := os.ReadDir(a.DiretorioCopia)
-		if !preparou || !errors.Is(err, execucao.ErrLegado) || r != (Resultado{}) || naRecusa != antes || depois != antes || erroCopia != nil || len(entradas) != 0 {
+		if !preparou || !errors.Is(err, ErrAutoridade) || r != (Resultado{}) || naRecusa != antes || depois != antes || erroCopia != nil || len(entradas) != 0 {
 			t.Fatalf("Revogação pré-intenção: preparou=%t, pendente na recusa=%t, pendente ao sair=%t, cópias=%d, erro=%v", preparou, naRecusa.Pendente != "", depois.Pendente != "", len(entradas), err)
 		}
 

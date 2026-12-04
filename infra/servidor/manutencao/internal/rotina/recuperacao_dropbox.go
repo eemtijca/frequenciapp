@@ -140,13 +140,16 @@ func restaurarDropbox(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbo
 		return evidencia(t, provaRecuperacaoDropbox(provaCatalogo, observada)), nil
 	}
 	fim, err := motor.ExecutarPreparado(ctx, origem.Alvo, func(ctx context.Context) (execucao.OperacaoPreparada, error) {
-		if partida != nil {
-			if err := partida(ctx); err != nil {
-				return execucao.OperacaoPreparada{}, err
-			}
-		}
 		return execucao.OperacaoPreparada{
-			Pedido:  execucao.Pedido{Acao: execucao.Restaurar, PlanoSHA256: hashPlanoRecuperacao(a, provaCatalogo)},
+			Pedido: execucao.Pedido{Acao: execucao.Restaurar, PlanoSHA256: hashPlanoRecuperacao(a, provaCatalogo)},
+			ConferirAntesDaIntencao: func() error {
+				if partida != nil {
+					if err := partida(ctx); err != nil {
+						return err
+					}
+				}
+				return validar(ctx)
+			},
 			Aplicar: aplicar, Observar: observarEfeito,
 		}, nil
 	})
