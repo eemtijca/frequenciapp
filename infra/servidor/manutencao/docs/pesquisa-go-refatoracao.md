@@ -379,7 +379,13 @@ Os pacotes do `-race` devem ser escolhidos depois de medir o custo e a cobertura
 
 ### 10.4 Integração
 
+O harness pesado ainda está no pacote `compose`; o diretório `tests/integracao` é o destino previsto para o R2c, ainda não entregue.
+
 ```bash
+# Atual
+go test -tags=integration ./internal/compose
+
+# R2c, quando os testes forem movidos
 go test -tags=integration ./tests/integracao/...
 ```
 
