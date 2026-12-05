@@ -53,7 +53,7 @@ func conferirEmissaoAditivaTeste(t *testing.T, e *ensaio, i EntradaEmissaoTransi
 			switch caso {
 			case "sem observacao":
 				c.ObservadorAditivo = nil
-				motivo = "observacao_aditivo_indisponivel"
+				motivo = "observador_aditivo_indisponivel"
 			case "par emitido":
 				motivo = "legado_nao_confirmado"
 			case "pin cruzado":
