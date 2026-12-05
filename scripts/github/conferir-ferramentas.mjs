@@ -156,6 +156,7 @@ export function conferirFerramentas(arquivos, inventario) {
   }
 
   const pendenciasDeAction = pendencias.filter((item) => item.tipo === "action");
+  let staticcheckPinado = false;
   for (const [nome, codigo] of Object.entries(arquivos)) {
     if (!nome.startsWith(".github/workflows/")) continue;
     for (const referencia of referenciasDeActions(codigo)) {
@@ -176,12 +177,16 @@ export function conferirFerramentas(arquivos, inventario) {
       }
     }
     for (const versao of versoesDeStaticcheck(codigo)) {
+      staticcheckPinado = true;
       if (versao !== ferramentas.staticcheck.versao) {
         throw new Error(
           `Staticcheck fora do pin do inventário em ${nome}: v${versao} != v${ferramentas.staticcheck.versao}.`,
         );
       }
     }
+  }
+  if (!staticcheckPinado) {
+    throw new Error("Referência exata do staticcheck ausente nos workflows.");
   }
 
   for (const pendencia of pendencias) {
