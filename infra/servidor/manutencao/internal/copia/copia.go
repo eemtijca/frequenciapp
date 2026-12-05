@@ -43,6 +43,9 @@ const limiteCifraLegado = 8 << 30
 // limiteLista é o orçamento próprio da listagem de pg_restore, independente
 // do tamanho permitido para o dump.
 const limiteLista = 64 << 20
+
+var errListagem = errors.New("Listagem do dump excede o orçamento de 64 MiB.")
+
 const prazo = 5 * time.Minute
 
 func (m Motor) limiteDump() int64 {
@@ -72,10 +75,14 @@ var (
 type escritaLimitada struct {
 	w        io.Writer
 	restante int64
+	erro     error
 }
 
 func (l *escritaLimitada) Write(p []byte) (int, error) {
 	if int64(len(p)) > l.restante {
+		if l.erro != nil {
+			return 0, l.erro
+		}
 		return 0, errors.New("Limite de bytes do ensaio excedido.")
 	}
 	n, err := l.w.Write(p)
@@ -277,6 +284,11 @@ func (m Motor) gerarFluxo(ctx context.Context, origem Banco, schema, destinatari
 	cifra.Stdin, cifra.Stdout = rc, limitada
 	lista := comando(ctx, filepath.Join(m.DiretorioPostgres, "pg_restore"), "--list")
 	lista.Stdin = rl
+	if schema == "public" {
+		// O produtor usa o mesmo orçamento da restauração para não confirmar
+		// uma cópia cuja listagem não caberá no caminho de recuperação.
+		lista.Stdout = &escritaLimitada{w: io.Discard, restante: limiteLista, erro: errListagem}
+	}
 	cifrou, listou := make(chan error, 1), make(chan error, 1)
 	go func() {
 		err := cifra.Run()
@@ -307,6 +319,9 @@ func (m Motor) gerarFluxo(ctx context.Context, origem Banco, schema, destinatari
 	}
 	a, b := <-cifrou, <-listou
 	if produziu != nil || a != nil || b != nil || limitada.restante == limiteCifraBytes || ctx.Err() != nil {
+		if errors.Is(b, errListagem) {
+			return errListagem
+		}
 		return falha
 	}
 	return nil
@@ -389,9 +404,12 @@ func (m Motor) restaurarDump(ctx context.Context, destino Banco, schema, chave s
 	lista.Stdin = claro
 	var toc bytes.Buffer
 	if schema == "public" {
-		lista.Stdout = &escritaLimitada{w: &toc, restante: limiteLista}
+		lista.Stdout = &escritaLimitada{w: &toc, restante: limiteLista, erro: errListagem}
 	}
-	if lista.Run() != nil {
+	if err := lista.Run(); err != nil {
+		if errors.Is(err, errListagem) {
+			return errListagem
+		}
 		return errors.New("O dump decifrado não passou na listagem PostgreSQL.")
 	}
 	antes, socket, err := m.observar(ctx, destino, schema, true)
