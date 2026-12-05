@@ -1,0 +1,31 @@
+# Define o serviço one-shot do backup Go para revisão, sem ativação.
+[Unit]
+Description=Backup Go do banco do FrequenciApp (entrega inativa)
+ConditionPathExists=/etc/frequenciapp/manutencao-go/agendamento-autorizado
+RefuseManualStart=yes
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/
+UnsetEnvironment=LD_AUDIT LD_LIBRARY_PATH LD_PRELOAD
+ExecStart=/usr/bin/env -i -- /usr/local/libexec/frequenciapp/frequenciapp-manutencao-supervisor backup agendado
+StandardInput=null
+StandardOutput=journal
+StandardError=journal
+Restart=no
+TimeoutStartSec=7min
+TimeoutStopSec=30s
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+# A entrega inativa não abre sockets nem concede escrita nas raízes operacionais.
+SystemCallFilter=~@network-io
+SystemCallErrorNumber=EPERM

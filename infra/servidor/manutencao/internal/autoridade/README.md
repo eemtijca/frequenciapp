@@ -1,0 +1,20 @@
+<!-- Documenta a verificação independente de recibos de qualificação. -->
+
+# Evidência de qualificação do app
+
+`Preparar` fixa a política e a expectativa protegidas. `Verificar` confere um único pacote contra essa expectativa e devolve a atestação somente se todas as comparações passarem. A verificação é local, sem I/O e sem fallback para outra fonte de evidência. Não altera a assinatura de autoatualização em `internal/geracoes` nem o verificador legado do Actions.
+
+## Formato e autoridade
+
+- O emissor confiável usa `json.Marshal(Manifesto)` sem espaços extras ou quebra de linha. A assinatura destacada tem 64 bytes brutos e usa Ed25519ctx com `ContextoAssinatura` (`frequenciapp/qualificacao-app/v1`). Em Go, o emissor passa `&ed25519.Options{Context: ContextoAssinatura}` para `PrivateKey.Sign`. O papel `qualificacao-app`, o aplicativo `eemtijca/frequenciapp` e o formato 1 fazem parte dos bytes assinados. O manifesto tem limite de 512 KiB.
+- A entrada administrativa configura a chave pública exclusiva do qualificador, a época positiva e a validade máxima em segundos inteiros. Não aceite chave, época esperada, relógio ou piso fornecidos pelo candidato. A chave privada pertence ao supervisor confiável, fora do sandbox que executa o código candidato e distinta da chave de autoatualização.
+- O supervisor só deve assinar a partir de resultados observados por ele, sob a receita fixada. `Ensaios.App` é obrigatório e `Ensaios.Migracoes` é verdadeiro exatamente quando há SQL novo ensaiado. A assinatura autentica a declaração; não executa testes, não comprova sozinha o isolamento do ensaio e não libera escrita.
+
+## Expectativa independente e retomada
+
+- Fixe o alvo operacional, as revisões base e candidata, o ID da imagem de base e os hashes dos modelos Compose da base e do alvo já resolvidos e selados. A expectativa da imagem candidata inclui a referência imutável, o índice OCI quando houver, o manifesto da plataforma, o config OCI e o ID resolvido no Engine de destino. A referência fixa o índice ou, na sua ausência, o manifesto. Não confunda o ID do Engine com o digest do config. A autoridade externa precisa conferir a cadeia OCI pelos bytes e descritores; este pacote compara os identificadores, sem baixar ou inspecionar imagens.
+- Fixe o hash do perfil de qualificação e, se a qualificação for vinculada a um plano ou backup, os hashes dos respectivos registros protegidos. A ausência de um vínculo opcional também é comparada; ela não dispensa as guardas de plano, backup ou restauração do executor. Não use os próprios campos do manifesto para preencher a expectativa nem registre configurações com segredos nos recibos.
+- Derive o histórico-base e as novas migrações, em ordem, de inventários completos e do histórico confirmado. Compare o nome Prisma e o SHA-256 dos bytes brutos de cada `migration.sql`. `novas: []` representa um app sem migrações novas; ausência ou `null` não é prova de lote vazio. A verificação não substitui a ancestralidade Git, a política SQL, a observação do banco nem a revogação do marcador de migração.
+- Reobserve as entradas protegidas e revalide a prova antes da troca sob a trava operacional. O relógio confiável deve estar entre a emissão, inclusiva, e a expiração, exclusiva. Consuma duravelmente a sequência como parte do registro da intenção, antes de efeitos, sem liberar a trava entre conferência e consumo. `UltimaSequencia` vem desse estado por instalação e época; zero só quando o estado inicial foi comprovado. Não reinicie o piso após perda do estado nem permita a volta a uma época anterior. Uma confirmação interrompida pede conciliação pelo registro, não reaplicação. Este pacote recusa sequência igual ou menor que o piso recebido, mas não persiste o piso nem substitui a trava.
+
+O [motor](../execucao/README.md) consome a qualificação da [troca sem migração](../implantacao/README.md) na mesma intenção que precede o Compose. Não há produtor operacional nem rotina ativada. Os testes exercitam a verificação e o consumo com chaves e recibos sintéticos, sem Docker, PostgreSQL ou rede externa.

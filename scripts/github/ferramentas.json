@@ -104,6 +104,10 @@
       "versao": "v7.0.0"
     },
     {
+      "referencia": "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5",
+      "versao": "v7.1.0"
+    },
+    {
       "referencia": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
       "versao": "v7.1.0"
     },
@@ -212,6 +216,11 @@
     {
       "arquivo": ".github/workflows/servidor.yml",
       "trecho": "rhysd/actionlint:latest@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667",
+      "estado": "pinado"
+    },
+    {
+      "arquivo": ".github/workflows/servidor.yml",
+      "trecho": "koalaman/shellcheck:stable@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d",
       "estado": "pinado"
     },
     {
@@ -412,6 +421,41 @@
     {
       "arquivo": "tests/servidor/controlador/Dockerfile",
       "trecho": "020468de7539ce70ef1bceaf7cde2e8c4f2ca6c3afb84642aabc5c97d9fc2a0d",
+      "estado": "pinado"
+    },
+    {
+      "arquivo": "tests/servidor/manutencao-go/ensaiar.sh",
+      "trecho": "compose_url=https://github.com/docker/compose/releases/download/v5.5.1/docker-compose-linux-x86_64",
+      "estado": "pinado"
+    },
+    {
+      "arquivo": "tests/servidor/manutencao-go/ensaiar.sh",
+      "trecho": "compose_sha=db1889184726840f75c4f9c001048430d4f25b3be3cb084d3ddd762bc0aed576",
+      "estado": "pinado"
+    },
+    {
+      "arquivo": "tests/servidor/manutencao-go/ensaiar.sh",
+      "trecho": "pg_digest=73bedc9eaa0121b92b9b26bb52e5141b3f6f37479c7ef913c0160455763ca80a",
+      "estado": "pinado"
+    },
+    {
+      "arquivo": "tests/servidor/manutencao-go/ensaiar.sh",
+      "trecho": "postgresql-17/postgresql-client-17_17.9-1.pgdg24.04+1_amd64.deb",
+      "estado": "pinado"
+    },
+    {
+      "arquivo": "tests/servidor/manutencao-go/ensaiar.sh",
+      "trecho": "646c30a7160394da7d95a96e9efabc56ae57387907fd62b676f487cea02f5fc8",
+      "estado": "pinado"
+    },
+    {
+      "arquivo": "tests/servidor/manutencao-go/ensaiar.sh",
+      "trecho": "postgresql-18/libpq5_18.7-1.pgdg24.04+2_amd64.deb",
+      "estado": "pinado"
+    },
+    {
+      "arquivo": "tests/servidor/manutencao-go/ensaiar.sh",
+      "trecho": "c982d16d81c3dacba5b85797af37c5e6b34a73e20ddbbf41a61098276db53a3d",
       "estado": "pinado"
     }
   ],

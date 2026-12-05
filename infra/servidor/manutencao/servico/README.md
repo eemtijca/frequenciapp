@@ -1,0 +1,42 @@
+<!-- Registra a entrega inativa do backup Go e os critérios para um corte futuro. -->
+
+# Serviço e timer Go: entrega inativa
+
+O par `frequenciapp-manutencao-go-backup.service` e `.timer` prepara somente o backup agendado do banco. Fica nesta pasta, fora do instalador e do diretório de unidades do sistema. Não substitui o agendador vigente. Nenhum perfil, marcador de ativação, broker, credencial ou configuração de autorização é distribuído.
+
+## Contrato revisado
+
+- O timer tem um disparo por dia às **02:30 em `America/Fortaleza`**, padrão do backup do banco no repositório. Não repõe disparos perdidos nem agenda tentativas adicionais. O horário efetivo de uma instalação pode ser diferente. O timer só acordaria o serviço: a rotina Go decide sob a trava usando o fuso, a janela aprovada e o histórico do journal. Uma futura janela deve conter o disparo e ter margem para atrasos; não há janela autorizada nesta entrega.
+- As duas unidades recusam partida manual e exigem a existência de `/etc/frequenciapp/manutencao-go/agendamento-autorizado`. Não têm seção `[Install]` nem vínculos para `timers.target`, e o marcador não é fornecido. A condição de arquivo é só uma intertrava contra ativação acidental, não prova de origem, integridade ou autoridade. Não criar o marcador nem remover as guardas para testar.
+- O serviço chamaria `/usr/local/libexec/frequenciapp/frequenciapp-manutencao-supervisor backup agendado`, com ambiente vazio desde o `exec` do supervisor, sem shell, variáveis operacionais, arquivo de ambiente ou entrada interativa. O binário estático, o arquivo da unidade, os ancestrais e eventuais sobreposições têm de ficar sob custódia administrativa, fora do checkout e sem escrita por operador ou candidato. A identidade UID 0 é exigida pelo [supervisor](../internal/lancador/README.md), não uma concessão ao operador. A unidade não tem capacidades adicionais, comandos de pré ou pós-execução, reinício automático nem notificação que desvie ao legado.
+- O modelo inativo restringe o sistema de arquivos a leitura fora dos espaços temporários isolados, oculta os diretórios pessoais, separa a rede e bloqueia as chamadas de socket. Não libera as raízes operacionais para escrita, o socket PostgreSQL, Docker, Dropbox nem acesso por grupos suplementares configurados na unidade. Essa é uma configuração de preparação, não o perfil de execução produtivo. O código normal também recusa escrita mesmo com perfil válido: o verificador independente não está ligado. Uma recusa não deve ser transformada em sucesso nem encaminhada a outro executor.
+
+## Validação sem instalar nem iniciar serviços
+
+Na raiz do módulo `infra/servidor/manutencao`, em Linux de ensaio com Go 1.26, Python 3, `readelf`, dados IANA e `systemd-analyze` com suporte a `verify --root`, use ferramentas já disponíveis e um scratch privado fora do repositório. Não é necessário rodar como root.
+
+```bash
+scratch=$(mktemp -d "${TMPDIR:?Definir scratch fora do checkout}/fa-go-unidades.XXXXXXXX")
+GOTOOLCHAIN=local GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off CGO_ENABLED=0 \
+  go build -trimpath -o "$scratch/supervisor" ./cmd/frequenciapp-manutencao-supervisor
+python3 servico/validar-inativo.py "$scratch/supervisor" "$scratch"
+```
+
+O validador copia os arquivos e executáveis para uma raiz temporária, confere o vínculo timer/serviço, as guardas e a invocação fixa, verifica as unidades com o analisador do systemd e calcula dois disparos civis em UTC. As únicas dependências de unidade na raiz são alvos padrão sintéticos. Nenhum dos executáveis projetados é iniciado e nenhum gerenciador do host é acionado. Isso verifica o artefato inativo; não comprova sandbox em funcionamento, entrega no horário, acesso ao banco, cópia recuperável, continuidade do journal nem autoridade de operação.
+
+## Inventário de corte a confirmar no alvo
+
+- **Cron simples** (`scripts/servidor/instalar-rotinas.sh`): `/etc/cron.d/frequenciapp` pode chamar `backup-banco.sh` pela conta de implantação com acesso a Docker.
+- **Cron do controlador** (`scripts/servidor/controlador/cron.mjs`): o mesmo cron pode chamar `executar backup-banco` como root, normalmente em `/opt/frequenciapp-controlador/executar`. Registrar o prefixo adotado e o recibo de rotinas; uma reconfiguração pode recriar a entrada.
+- **Systemd do instalador** (`scripts/instalador/passos/agendador.mjs`): `frequenciapp-backup-banco.timer` e `.service`, inclusive links, sobreposições e `frequenciapp-falha@.service`. Conferir os IDs efetivos, o último disparo e os trabalhos já enfileirados.
+- **Outros chamadores do backup**: `atualizar.sh`, `restaurar.sh`, `dropbox-autoridade.mjs` e as etapas do instalador de backup inicial, canal e operação podem chamar `backup-banco.sh`. Conferir comandos manuais do controlador, permissões efetivas e consumidores de `ultimo-backup.json`, catálogo, recibos e pins. Os formatos e a disponibilidade desses conjuntos não são substituídos pela nova agenda.
+- **Entradas fora do repositório**: inventariar crontabs de root e da conta de implantação, timers, automações externas, processos filhos, acessos diretos ao Docker e PostgreSQL e regras de elevação que possam disparar ou recriar um escritor. Não presumir a ausência desses caminhos.
+
+A agenda da aplicação, o backup de planilhas, a renovação de certificado e os alvos Kubernetes não migram para este timer. Atualização e restauração também não migram; se dependerem do backup legado, são bloqueios do corte até a compatibilidade e a separação de autoridades serem provadas. Não retirar o arquivo de cron inteiro nem desativar serviços compartilhados para migrar apenas o backup do banco.
+
+## Condições para uma adoção futura
+
+1. Aprovar separadamente o alvo, a janela, os destinos e a política de uma tentativa por dia. Fixar a revisão, os bytes e a custódia do supervisor e das unidades efetivas. Qualificar a identidade real do banco, o socket privado compatível com os pinos e uma cópia recuperável nos destinos exigidos. O supervisor atual só oferece o backup local pelo caminho GPG; não satisfaz por si só uma política que exija Dropbox.
+2. Registrar como base o dispositivo/inode da trava existente e os caminhos e hashes do estado, backups, recibos e pins. Não recriar a trava nem reconstruir o catálogo para simular continuidade. Definir a autoridade que preserva o piso do journal fora da escrita dos executores e verifica sob o mesmo `flock` identidade, ausência de pendência, revogação persistente e drenagem do legado, incluindo requisições delegadas. A desativação do agendador e a trava livre não provam nenhuma dessas duas últimas condições.
+3. Qualificar em ensaio uma unidade operacional separadamente revisada, com acesso somente aos recursos pinados. O perfil terá de permitir apenas o socket do banco e as áreas necessárias de trava, journal, cópia e cifra, sem acesso direto ao Docker ou às credenciais do legado. Provar o comportamento do verificador real, as guardas da janela, as recusas sem efeito e o corte sem dois escritores. Preparar a reversão preservando journals, pinos e backups.
+4. Somente em uma janela autorizada, parar a admissão de novos efeitos legados, drenar e comprovar a revogação. Com a autoridade verificada, publicar a política ativa explicitamente e verificar a execução e o backup pelo desfecho e pelos artefatos, não só pela lista de timers. Ante resultado incerto, suspender novas admissões e reconciliar sem repetir o efeito. Não reativar automaticamente o legado: a reversão requer revogar e drenar o novo executor, conferir a continuidade e reconciliar as pendências primeiro.
