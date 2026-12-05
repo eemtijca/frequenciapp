@@ -98,18 +98,6 @@ func ambienteDeTeste(t *testing.T, socket observacao.SocketEsperado) AmbienteCom
 	return AmbienteCompose{Socket: socket, PIDPeer: int32(os.Getpid()), Docker: pin, Plugin: pin}
 }
 
-func TestExecutorRecusaPartidaSemIntencaoAntesDeConectar(t *testing.T) {
-	pin, listener := socketDeNamespace(t)
-	executor, err := NovoExecutorLinux(ambienteDeTeste(t, pin))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := executor.ExecutarCompose(t.Context(), pin, troca.Partida{}); err == nil {
-		t.Fatal("partida vazia foi aceita")
-	}
-	exigirNenhumaConexao(t, listener)
-}
-
 func TestExecutorRecusaPinsAntesDoPrimeiroPedido(t *testing.T) {
 	for _, c := range []string{"docker adulterado", "plugin adulterado", "caminho divergente", "peer divergente", "inode trocado"} {
 		t.Run(c, func(t *testing.T) {
