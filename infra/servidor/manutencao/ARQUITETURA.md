@@ -92,7 +92,7 @@ O journal é a fonte de continuidade. O pin e o recibo vinculam uma cópia ao pl
 ## 6. Testes
 
 - Unidade: perto do código, sem Docker, PostgreSQL, Compose ou Engine.
-- Integração: `//go:build integration`, em job separado, quando a separação do R2b/R2c for concluída.
+- Integração: `//go:build integration` em `internal/compose`, no job `manutencao-go-integracao`. A movimentação física para `tests/integracao/compose` e o agrupamento dos `engine_*` ficam para R2c.
 - Ensaios opt-in: PostgreSQL 17, Engine privado, cgroup e Compose descartável.
 - Fixtures: `testdata`, com templates documentados.
 

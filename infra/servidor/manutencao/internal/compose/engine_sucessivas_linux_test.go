@@ -1,3 +1,5 @@
+//go:build integration
+
 // Ensaia duas trocas exclusivas do app sem reprovisionar a referência nem a adoção.
 package compose
 

@@ -1,4 +1,4 @@
-//go:build !fa_qa_ciclo
+//go:build integration && !fa_qa_ciclo
 
 // Preserva a recusa de perímetro quando o dublê TLS não foi projetado.
 package compose

@@ -1,3 +1,5 @@
+//go:build integration
+
 // Define as observações independentes da troca e da recuperação de primeiro pai.
 package compose
 

@@ -2,7 +2,7 @@
 
 ## Estado
 
-Proposta. A separação física dos testes de `compose` será concluída em R2b e R2c.
+Parcialmente implementada. Os ensaios de `compose` já usam `//go:build integration` e rodam em job separado. A movimentação física para `tests/integracao/compose` e o agrupamento dos arquivos `engine_*` ficam para R2c.
 
 ## Contexto
 

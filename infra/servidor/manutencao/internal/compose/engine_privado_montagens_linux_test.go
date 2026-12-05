@@ -1,3 +1,5 @@
+//go:build integration
+
 // Observa os mounts dos processos de controle sem entrar nos namespaces observados.
 package compose
 

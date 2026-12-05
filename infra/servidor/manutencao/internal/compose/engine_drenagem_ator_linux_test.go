@@ -1,3 +1,5 @@
+//go:build integration
+
 // Exercita a retenção da descrição de flock enquanto a partida delegada termina.
 package compose
 

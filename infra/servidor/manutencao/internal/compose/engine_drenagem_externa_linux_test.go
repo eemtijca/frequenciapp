@@ -1,3 +1,5 @@
+//go:build integration
+
 // Exercita o guardião com processos benignos e um flock real, sem Engine nem SQL.
 package compose
 

@@ -1,3 +1,5 @@
+//go:build integration
+
 // Exercita o canal do ator com sockets, journal e flock reais, sem iniciar serviços.
 package compose
 

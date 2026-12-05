@@ -1,3 +1,5 @@
+//go:build integration
+
 // Exercita o contrato SQL e a ligação do leitor a três depósitos sintéticos.
 package compose
 

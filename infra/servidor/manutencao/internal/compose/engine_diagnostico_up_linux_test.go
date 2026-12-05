@@ -1,3 +1,5 @@
+//go:build integration
+
 // Projeta categorias e estado da fixture quando o Compose recusa a partida.
 package compose
 

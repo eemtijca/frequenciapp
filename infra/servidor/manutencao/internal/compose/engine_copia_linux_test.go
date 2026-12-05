@@ -1,3 +1,5 @@
+//go:build integration
+
 // Provisiona sockets de cópia e receptores exclusivos no Engine descartável.
 package compose
 

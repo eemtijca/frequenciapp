@@ -1,3 +1,5 @@
+//go:build integration
+
 // Define o perímetro e o journal privativo da fixture hospedada.
 package compose
 

@@ -1,3 +1,5 @@
+//go:build integration
+
 // Resume falhas da importação sem publicar a saída bruta do CLI ou do daemon.
 package compose
 

@@ -1,3 +1,5 @@
+//go:build integration
+
 // Exercita a raiz administrativa e a projeção somente leitura sem Engine ou SQL.
 package compose
 

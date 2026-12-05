@@ -1,3 +1,5 @@
+//go:build integration
+
 // Confere offline os estados e a saída sanitizada da sonda de drenagem.
 package compose
 

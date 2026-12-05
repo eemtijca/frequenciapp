@@ -1,3 +1,5 @@
+//go:build integration
+
 // Materializa a origem, a referência e o receptor da rodada de primeiro pai.
 package compose
 

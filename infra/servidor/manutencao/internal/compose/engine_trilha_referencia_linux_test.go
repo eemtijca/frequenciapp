@@ -1,3 +1,5 @@
+//go:build integration
+
 // Publica apenas marcos fixos do preparo e filtra o stderr dos filhos privados.
 package compose
 

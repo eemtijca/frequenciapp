@@ -1,3 +1,5 @@
+//go:build integration
+
 // Confere a trilha de preparo sem Engine, PostgreSQL ou transporte do ator.
 package compose
 
