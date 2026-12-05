@@ -51,7 +51,7 @@ func TestRegrasDeNomesEImportsComDadosSinteticos(t *testing.T) {
 		{"recuperacao", false},
 		{"Lote", true},
 		{"meu_pacote", true},
-		{"pacote_longo", true},
+		{"pacotemuitolongo", true},
 		{"util", true},
 	} {
 		t.Run("nome_"+caso.nome, func(t *testing.T) {
@@ -106,7 +106,7 @@ func listarPacotes(t *testing.T) []pacote {
 	if err != nil {
 		t.Fatal(err)
 	}
-	comando := exec.Command("go", "list", "-f", `{{.ImportPath}}|{{.Name}}|{{join .Imports " "}}`, "./...")
+	comando := exec.Command("go", "list", "-tags=integration", "-f", `{{.ImportPath}}|{{.Name}}|{{join .Imports " "}}`, "./...")
 	comando.Dir = raiz
 	saida, err := comando.Output()
 	if err != nil {
