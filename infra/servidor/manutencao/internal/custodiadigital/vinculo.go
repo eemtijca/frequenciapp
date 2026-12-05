@@ -56,7 +56,7 @@ func (v Vinculo) valido() bool {
 	}
 	m := v.Manifesto
 	base := padraoBase.FindStringSubmatch(m.Base)
-	if base == nil || m.Destino == "" || len(m.Destino) > 256 || strings.TrimSpace(m.Destino) != m.Destino ||
+	if base == nil || !m.DestinoValido() ||
 		(len(m.Membros) != 3 && len(m.Membros) != 5) {
 		return false
 	}

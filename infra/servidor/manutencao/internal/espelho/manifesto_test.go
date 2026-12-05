@@ -29,6 +29,25 @@ func manifestoTeste(dumpBytes, ambienteBytes, reciboBytes int64, ambiente bool) 
 	return espelho.Manifesto{Base: base, Destino: "destino", Membros: membros}
 }
 
+func TestManifestoDestinoValido(t *testing.T) {
+	for _, caso := range []struct {
+		destino string
+		valido  bool
+	}{
+		{"", false},
+		{"destino", true},
+		{strings.Repeat("a", 256), true},
+		{strings.Repeat("a", 257), false},
+		{" destino", false},
+		{"destino ", false},
+	} {
+		m := espelho.Manifesto{Destino: caso.destino}
+		if got := m.DestinoValido(); got != caso.valido {
+			t.Fatalf("destino %q: válido = %t; esperado %t", caso.destino, got, caso.valido)
+		}
+	}
+}
+
 func TestManifestoAceitaDumpNoTetoDoProdutor(t *testing.T) {
 	if !manifestoTeste(limites.Cifra, limites.AmbienteCifrado, limites.Recibo, true).Valido() {
 		t.Fatal("manifesto no teto do produtor foi recusado")

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/limites"
@@ -31,6 +32,12 @@ type Manifesto struct {
 type Membro struct {
 	Nome, SHA256 string
 	Bytes        int64
+}
+
+// DestinoValido informa se o destino tem a forma aceita pela custódia e pelo
+// espelho: não vazio, no máximo 256 bytes e sem espaços nas pontas.
+func (m Manifesto) DestinoValido() bool {
+	return m.Destino != "" && len(m.Destino) <= 256 && strings.TrimSpace(m.Destino) == m.Destino
 }
 
 func (m Manifesto) ordenar() ([]Membro, bool) {

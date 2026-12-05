@@ -88,6 +88,9 @@ func (m Motor) pinValido(chave string) bool {
 }
 
 func (m Motor) validar(schema, chave string) error {
+	if m.LimiteDump < 0 || m.LimiteDump > limites.Dump {
+		return errors.New("Limite do dump fora do contrato de custódia.")
+	}
 	if !caminhoAbsoluto(m.DiretorioPostgres) || !padraoSchema.MatchString(schema) || !m.pinValido(chave) ||
 		(m.Age == nil && (!caminhoAbsoluto(m.BinarioGPG) || !diretorioPrivado(m.ChaveiroGPG))) ||
 		(m.Age != nil && !caminhoAbsoluto(m.Age.Binario)) {
@@ -356,6 +359,11 @@ func (m Motor) restaurarDump(ctx context.Context, destino Banco, schema, chave s
 		return errors.New("Arquivo temporário da restauração indisponível.")
 	}
 	defer claro.Close()
+	// Desvincula o nome imediatamente: o descritor continua válido para a
+	// leitura, mas uma interrupção abrupta não deixa o texto claro nomeado.
+	if err := os.Remove(filepath.Join(pasta, "dump")); err != nil {
+		return errors.New("Arquivo temporário da restauração não pôde ser desvinculado.")
+	}
 	saida := &escritaLimitada{w: claro, restante: m.limiteDump()}
 	if err := m.decifrar(ctx, chave, entrada, saida); err != nil {
 		return err

@@ -25,6 +25,18 @@ func (leitorZero) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
+func TestLimiteDumpAcimaDoContratoRecusado(t *testing.T) {
+	m, _, _, _, _ := preparar(t)
+	m.LimiteDump = limites.Dump + 1
+	if err := m.validar("public", chaveTeste); err == nil {
+		t.Fatal("limite acima do contrato de custódia foi aceito")
+	}
+	m.LimiteDump = -1
+	if err := m.validar("public", chaveTeste); err == nil {
+		t.Fatal("limite negativo foi aceito")
+	}
+}
+
 func TestLimiteDumpConfiguravelAceitaMaisDe64MiB(t *testing.T) {
 	motor := Motor{}
 	if motor.limiteDump() != limites.Dump || motor.limiteCifra() != limites.Cifra {
@@ -216,11 +228,15 @@ printf 'restaurado' > '` + marca + `'
 		t.Fatal(err)
 	}
 	caminho := strings.TrimSpace(string(b))
-	if !strings.HasPrefix(caminho, filepath.Join(os.TempDir(), "fa-restauracao-")) || filepath.Base(caminho) != "dump" {
+	semNome := strings.TrimSuffix(caminho, " (deleted)")
+	if !strings.HasPrefix(semNome, filepath.Join(os.TempDir(), "fa-restauracao-")) || filepath.Base(semNome) != "dump" {
 		t.Fatalf("texto claro não foi lido de um temporário privado: %q", caminho)
 	}
-	if _, err := os.Stat(caminho); !os.IsNotExist(err) {
-		t.Fatalf("arquivo temporário permaneceu após a restauração: %v", err)
+	if _, err := os.Stat(semNome); !os.IsNotExist(err) {
+		t.Fatalf("nome do texto claro permaneceu durante a restauração: %v", err)
+	}
+	if caminho != semNome && caminho != semNome+" (deleted)" {
+		t.Fatalf("caminho temporário inesperado: %q", caminho)
 	}
 }
 

@@ -28,6 +28,18 @@ func vinculoTeste(dumpBytes, ambienteBytes, reciboBytes int64, ambiente bool) Vi
 		Manifesto: espelho.Manifesto{Base: base, Destino: "destino", Membros: membros}}
 }
 
+func TestVinculoRecusaDestinoForaDoContrato(t *testing.T) {
+	v := vinculoTeste(limites.Cifra, limites.AmbienteCifrado, limites.Recibo, true)
+	v.Manifesto.Destino = " destino"
+	if v.valido() {
+		t.Fatal("destino com espaço inicial foi aceito")
+	}
+	v.Manifesto.Destino = strings.Repeat("a", 257)
+	if v.valido() {
+		t.Fatal("destino acima de 256 bytes foi aceito")
+	}
+}
+
 func TestVinculoAceitaDumpNoTetoDoProdutor(t *testing.T) {
 	if v := vinculoTeste(limites.Cifra, limites.AmbienteCifrado, limites.Recibo, true); !v.valido() {
 		t.Fatal("conjunto no teto do produtor foi recusado")
