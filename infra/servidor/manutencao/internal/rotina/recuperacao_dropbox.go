@@ -50,6 +50,18 @@ type ConferirRecuperacao func(context.Context, AdocaoRecuperacao, string) error
 // da restauração e retorna o SHA-256 da observação confirmada.
 type ObservarRecuperacao func(context.Context, copia.Banco, string) (string, error)
 
+// baixadorDropbox permite substituir o transporte somente no teste do núcleo
+// da recuperação, sem estado global.
+type baixadorDropbox interface {
+	ConfereAdocao(espelho.AdocaoDropbox) bool
+	Baixar(context.Context, string, espelho.Manifesto) (string, error)
+}
+
+// restauradorCopia isola a restauração SQL para o mesmo teste de guarda.
+type restauradorCopia interface {
+	RestaurarAutorizado(context.Context, copia.Banco, copia.Banco, string, string, copia.Conjunto, string, func(context.Context) error) error
+}
+
 // RestaurarDropbox usa o digest obtido de fonte confiável, nunca da listagem
 // remota ou do catálogo recebido. Não repete escrita com desfecho incerto.
 func RestaurarDropbox(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbox, provaCatalogo string,
@@ -79,8 +91,17 @@ func RestaurarDropboxConfirmado(ctx context.Context, a AdocaoRecuperacao, c Cata
 
 func restaurarDropbox(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbox, provaCatalogo string,
 	d *espelho.Dropbox, conferir ConferirRecuperacao, observar ObservarRecuperacao, partida GuardaPartida) (RegistroDropbox, error) {
+	if d == nil {
+		return RegistroDropbox{}, ErrAutoridade
+	}
+	restaurador := copia.Motor{DiretorioPostgres: a.Origem.DiretorioPostgres, BinarioGPG: a.Origem.BinarioGPG, ChaveiroGPG: a.ChaveiroRecuperacao}
+	return restaurarDropboxCom(ctx, a, c, provaCatalogo, d, restaurador, conferir, observar, partida)
+}
+
+func restaurarDropboxCom(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbox, provaCatalogo string,
+	d baixadorDropbox, restaurador restauradorCopia, conferir ConferirRecuperacao, observar ObservarRecuperacao, partida GuardaPartida) (RegistroDropbox, error) {
 	origem := a.Origem
-	if a.Age != (CifraRecuperacaoAge{}) || conferir == nil || observar == nil || !hashValido(origem.RevisaoSHA256) || !hashValido(provaCatalogo) || !d.ConfereAdocao(origem.Dropbox) {
+	if d == nil || restaurador == nil || a.Age != (CifraRecuperacaoAge{}) || conferir == nil || observar == nil || !hashValido(origem.RevisaoSHA256) || !hashValido(provaCatalogo) || !d.ConfereAdocao(origem.Dropbox) {
 		return RegistroDropbox{}, ErrAutoridade
 	}
 	c.Manifesto.Membros = slices.Clone(c.Manifesto.Membros)
@@ -103,7 +124,6 @@ func restaurarDropbox(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbo
 	}
 	var tentativa execucao.Tentativa
 	var observacao string
-	copiador := copia.Motor{DiretorioPostgres: origem.DiretorioPostgres, BinarioGPG: origem.BinarioGPG, ChaveiroGPG: a.ChaveiroRecuperacao}
 	aplicar := func(ctx context.Context, _ execucao.Tentativa) error {
 		if err := validar(ctx); err != nil {
 			return err
@@ -123,7 +143,7 @@ func restaurarDropbox(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbo
 		if err := validar(ctx); err != nil {
 			return err
 		}
-		return copiador.RestaurarAutorizado(ctx, origem.Banco, a.Banco, origem.Schema, estagio, c.Conjunto, origem.DestinatarioGPG, validar)
+		return restaurador.RestaurarAutorizado(ctx, origem.Banco, a.Banco, origem.Schema, estagio, c.Conjunto, origem.DestinatarioGPG, validar)
 	}
 	observarEfeito := func(ctx context.Context, t execucao.Tentativa) (execucao.Evidencia, error) {
 		if err := validar(ctx); err != nil {
