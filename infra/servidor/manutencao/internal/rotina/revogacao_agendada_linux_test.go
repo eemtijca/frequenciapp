@@ -121,10 +121,11 @@ func TestAgendaRecusaRevogacaoDurantePreparoSemGravarIntencao(t *testing.T) {
 		partida := func(context.Context) error {
 			conferirTrava()
 			if preparou || lerJournal() != antes {
-				t.Fatal("A revogação deve ocorrer no preparo, antes da intenção.")
+				t.Fatal("A recusa deve ocorrer no preparo, antes da intenção.")
 			}
-			preparou, revogada = true, true
-			return nil
+			preparou = true
+			naRecusa = lerJournal()
+			return ErrAutoridade
 		}
 		r, err := executar(t.Context(), Agendado, a, conferir, nil, nil, partida)
 		depois := lerJournal()
@@ -151,4 +152,64 @@ func TestAgendaRecusaRevogacaoDurantePreparoSemGravarIntencao(t *testing.T) {
 			t.Fatal("A recusa pós-intenção deve preservar a pendência sem produzir cópia.")
 		}
 	})
+}
+
+func TestPartidaDepoisDaAutoridadeNoBackupManual(t *testing.T) {
+	raiz := t.TempDir()
+	dir := func(nome string) string {
+		p := filepath.Join(raiz, nome)
+		if err := os.Mkdir(p, 0700); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	a := Adocao{
+		Alvo: hashJSON("alvo manual"), RevisaoSHA256: hashJSON("revisão manual"),
+		RaizTrava: dir("trava"), RaizJournal: dir("journal"), DiretorioCopia: dir("backup"),
+		Janela: agenda.Politica{InicioMinuto: 0, FimMinuto: 1440, Tentativas: 1, Intervalo: time.Minute},
+	}
+	a.Banco.Socket, a.ChaveiroGPG = dir("socket"), dir("chaveiro")
+	caminho := filepath.Join(a.RaizTrava, "operacoes-"+a.Alvo+".lock")
+	if err := os.WriteFile(caminho, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	consultas := 0
+	conferir := func(context.Context, Adocao) error {
+		consultas++
+		return nil
+	}
+	partida := func(context.Context) error {
+		if consultas == 0 {
+			t.Fatal("partida executada antes de qualquer consulta de autoridade")
+		}
+		return errors.New("janela fechada")
+	}
+	r, err := executar(t.Context(), Manual, a, conferir, nil, nil, partida)
+	if err == nil || r != (Resultado{}) {
+		t.Fatalf("janela fechada na partida manual: %+v, %v", r, err)
+	}
+	retrato, err := execucao.InspecionarRetrato(a.RaizJournal, a.Alvo, "")
+	if err != nil || retrato.Pendente != "" || retrato.Encerradas != 0 {
+		t.Fatalf("intenção publicada após a recusa: %+v, %v", retrato, err)
+	}
+	if entradas, err := os.ReadDir(a.DiretorioCopia); err != nil || len(entradas) != 0 {
+		t.Fatalf("cópia parcial após a recusa: %v, %v", entradas, err)
+	}
+}
+
+func TestUltimaGuardaDaFaseNaRecuperacao(t *testing.T) {
+	consultas := 0
+	validar := func(context.Context) error {
+		consultas++
+		return nil
+	}
+	partida := func(context.Context) error {
+		if consultas != 1 {
+			t.Fatalf("partida executada antes da autoridade: %d", consultas)
+		}
+		return errors.New("janela fechada")
+	}
+	if err := ultimaGuardaDaFase(t.Context(), partida, validar, nil); err == nil {
+		t.Fatal("recusa da última guarda não foi propagada")
+	}
 }
