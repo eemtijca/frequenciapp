@@ -1,5 +1,5 @@
 // Confere a ordem da guarda que antecede o COMMIT da migração isolada.
-package migracaooperacional
+package migracao
 
 import (
 	"context"

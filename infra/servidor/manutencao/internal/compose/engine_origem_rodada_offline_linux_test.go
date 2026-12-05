@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 )
 
@@ -46,7 +46,7 @@ func testarGuardaOrigemRodada(t *testing.T) {
 	const antigo = estadoRodadaPrimeiroPaiQA + "/copias"
 	local := DiretorioCopiasRodadaPrimeiroPaiQA
 	dadosSocketQA(t, local)
-	e := migracaooperacional.Ensaio{RedeDoHost: os.Getenv("FA_DDL_QA_REDE_HOST"), RaizAutorizacao: autorizarAdocaoPrimeiroPaiQA,
+	e := migracao.Ensaio{RedeDoHost: os.Getenv("FA_DDL_QA_REDE_HOST"), RaizAutorizacao: autorizarAdocaoPrimeiroPaiQA,
 		Destino: migrador.Destino{PSQL: clientePGQA, Usuario: "ensaio", Banco: "qa_primeiro_pai", Socket: dirAtorSocketQA, Porta: 5432}}
 	e.Backup.Diretorio = local
 	composto := e.AmbienteCompostoSHA256()
@@ -60,11 +60,11 @@ func testarGuardaOrigemRodada(t *testing.T) {
 
 	for _, caso := range []struct {
 		nome  string
-		mudar func(*migracaooperacional.Ensaio)
+		mudar func(*migracao.Ensaio)
 	}{
-		{"prefixo antigo", func(e *migracaooperacional.Ensaio) { e.Backup.Diretorio = antigo }},
-		{"modo não privado", func(e *migracaooperacional.Ensaio) { e.Backup.Diretorio = "/tmp/controle-modo" }},
-		{"pin sem inode de socket", func(e *migracaooperacional.Ensaio) { e.Destino.Socket = "/tmp/controle-pin" }},
+		{"prefixo antigo", func(e *migracao.Ensaio) { e.Backup.Diretorio = antigo }},
+		{"modo não privado", func(e *migracao.Ensaio) { e.Backup.Diretorio = "/tmp/controle-modo" }},
+		{"pin sem inode de socket", func(e *migracao.Ensaio) { e.Destino.Socket = "/tmp/controle-pin" }},
 	} {
 		t.Run(caso.nome, func(t *testing.T) {
 			negativo := e

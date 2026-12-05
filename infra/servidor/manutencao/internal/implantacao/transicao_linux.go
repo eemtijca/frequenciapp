@@ -10,15 +10,15 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 )
 
 // Transicao reúne os pins protegidos do PostgreSQL e da recuperação. Os SQLs
 // vêm dos mesmos inventários Git usados para calcular a troca, não do recibo.
 type Transicao struct {
-	Ensaio migracaooperacional.Ensaio
-	Plano  migracaooperacional.Plano
+	Ensaio migracao.Ensaio
+	Plano  migracao.Plano
 }
 
 // RuntimeTransicao confirma, sem autenticar no banco, que o destino da escrita
@@ -31,7 +31,7 @@ type RuntimeTransicao interface {
 // VinculoTransicao calcula a expectativa para o qualificador independente, a
 // partir da base adotada e da prova de configuração já autenticada. Não assina
 // nem afirma que o ensaio ocorreu. ImplantarComMigracao reconfere a base viva.
-func VinculoTransicao(p Pedido, m migracaooperacional.Plano, provaConfiguracaoSHA256 string) (autoridade.Vinculo, error) {
+func VinculoTransicao(p Pedido, m migracao.Plano, provaConfiguracaoSHA256 string) (autoridade.Vinculo, error) {
 	if !hashValido.MatchString(provaConfiguracaoSHA256) {
 		return autoridade.Vinculo{}, execucao.ErrQualificacao
 	}
@@ -47,7 +47,7 @@ func VinculoTransicao(p Pedido, m migracaooperacional.Plano, provaConfiguracaoSH
 	return m.VinculoAtualizacao(sha), nil
 }
 
-func vincularTroca(p Pedido, antes Observacao, m migracaooperacional.Plano, prova string) (string, error) {
+func vincularTroca(p Pedido, antes Observacao, m migracao.Plano, prova string) (string, error) {
 	e, err := p.expectativaQualificacao(antes)
 	if err != nil || e.Vinculo != m.Vinculo || e.Vinculo.PlanoSHA256 != "" || e.Vinculo.BackupSHA256 != "" {
 		return "", execucao.ErrQualificacao
@@ -79,7 +79,7 @@ func ImplantarComMigracaoAditiva(ctx context.Context, p Pedido, r RuntimeTransic
 }
 
 func implantarComMigracao(ctx context.Context, p Pedido, r RuntimeTransicao, m *execucao.Motor, tr Transicao,
-	provaConfiguracaoSHA256 string, aditiva *migracaooperacional.PrimeiroPaiAditivo) Resultado {
+	provaConfiguracaoSHA256 string, aditiva *migracao.PrimeiroPaiAditivo) Resultado {
 	if ctx == nil || ctx.Err() != nil || r == nil || m == nil || p.Plano.modelo == "" ||
 		!hashValido.MatchString(p.AlvoOperacional) || !hashValido.MatchString(provaConfiguracaoSHA256) ||
 		tr.Plano.Vinculo.AlvoOperacional != p.AlvoOperacional {
@@ -114,19 +114,19 @@ func implantarComMigracao(ctx context.Context, p Pedido, r RuntimeTransicao, m *
 	}
 	motivo := "migracao_nao_confirmada"
 	q := p.Qualificacao
-	preparar := func(ctx context.Context) (migracaooperacional.TrocaPreparada, error) {
+	preparar := func(ctx context.Context) (migracao.TrocaPreparada, error) {
 		antes, err := conferir(ctx, base)
 		if err != nil {
-			return migracaooperacional.TrocaPreparada{}, err
+			return migracao.TrocaPreparada{}, err
 		}
 		sha, err := vincularTroca(p, antes, tr.Plano, provaConfiguracaoSHA256)
 		if err != nil {
-			return migracaooperacional.TrocaPreparada{}, err
+			return migracao.TrocaPreparada{}, err
 		}
 		if aditiva != nil && tr.Plano.VinculoAtualizacao(sha) != esperado.Vinculo {
-			return migracaooperacional.TrocaPreparada{}, execucao.ErrQualificacao
+			return migracao.TrocaPreparada{}, execucao.ErrQualificacao
 		}
-		return migracaooperacional.TrocaPreparada{
+		return migracao.TrocaPreparada{
 			VinculoSHA256: sha,
 			Conferir: func(ctx context.Context) error {
 				_, err := conferir(ctx, base)
@@ -160,9 +160,9 @@ func implantarComMigracao(ctx context.Context, p Pedido, r RuntimeTransicao, m *
 		}, nil
 	}
 	if aditiva == nil {
-		_, err = migracaooperacional.Atualizar(ctx, m, tr.Ensaio, tr.Plano, arquivos, q.Politica, q.Pacote, preparar)
+		_, err = migracao.Atualizar(ctx, m, tr.Ensaio, tr.Plano, arquivos, q.Politica, q.Pacote, preparar)
 	} else {
-		_, err = migracaooperacional.AtualizarAditiva(ctx, m, tr.Ensaio, tr.Plano, *aditiva, q.Politica, q.Pacote, preparar)
+		_, err = migracao.AtualizarAditiva(ctx, m, tr.Ensaio, tr.Plano, *aditiva, q.Politica, q.Pacote, preparar)
 	}
 	return resultado(err, motivo, "migracao_e_app_confirmados")
 }
@@ -182,7 +182,7 @@ func arquivosTransicao(p Pedido, base []lote.Registro, a migrador.Aprovacao) ([]
 	if d.Classe != lote.RequerEnsaio && d.Classe != lote.ForaDaPolitica {
 		return nil, recusa("historico_ou_migracoes_divergentes")
 	}
-	arqs, err := migracaooperacional.ConferirArquivos(p.MigracoesAlvo, d, a)
+	arqs, err := migracao.ConferirArquivos(p.MigracoesAlvo, d, a)
 	if err != nil {
 		return nil, recusa("historico_ou_migracoes_divergentes")
 	}

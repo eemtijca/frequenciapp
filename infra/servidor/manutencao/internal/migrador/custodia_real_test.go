@@ -15,7 +15,7 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 )
 
 func copiarMembros(t *testing.T, origem, destino string, m espelho.Manifesto) {
@@ -34,7 +34,7 @@ func copiarMembros(t *testing.T, origem, destino string, m espelho.Manifesto) {
 	}
 }
 
-func fixarCopiaDoEnsaio(t *testing.T, e migracaooperacional.Ensaio, v custodia.Vinculo, fase string) string {
+func fixarCopiaDoEnsaio(t *testing.T, e migracao.Ensaio, v custodia.Vinculo, fase string) string {
 	t.Helper()
 	pasta, err := os.MkdirTemp("/tmp/troca-custodia", "pedido-")
 	if err != nil {

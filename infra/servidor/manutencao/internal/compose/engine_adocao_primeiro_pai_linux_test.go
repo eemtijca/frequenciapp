@@ -17,7 +17,7 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
@@ -240,8 +240,8 @@ func projetarComandoAtorAdocaoQA(t *testing.T, ctx context.Context, i entradaAdo
 	}
 }
 
-func (i entradaAdocaoQA) abrir(ctx context.Context, c *net.UnixConn, registrar func(string)) (migracaooperacional.Ensaio, *executorAtorPrimeiroPaiQA, error) {
-	var zero migracaooperacional.Ensaio
+func (i entradaAdocaoQA) abrir(ctx context.Context, c *net.UnixConn, registrar func(string)) (migracao.Ensaio, *executorAtorPrimeiroPaiQA, error) {
+	var zero migracao.Ensaio
 	registrar("perimetro-pin-montagens")
 	if !perimetroAtorSocketQA(i.RedePai) || i.PG.Caminho != socketAdocaoPrimeiroPaiQA || i.PG.UID != uidAtorSocketQA ||
 		i.PG.Conferir() != nil || !hashValido.MatchString(i.ModeloSHA256) || !somenteLeituraAtorQA(dirAtorSocketQA) || !somenteLeituraAtorQA(cofreAdocaoPrimeiroPaiQA) {
@@ -270,9 +270,9 @@ func (i entradaAdocaoQA) abrir(ctx context.Context, c *net.UnixConn, registrar f
 		return zero, nil, errAtorPrimeiroPaiQA
 	}
 	a := &executorAtorPrimeiroPaiQA{canal: c, engine: i.Engine, manifesto: i.ModeloSHA256}
-	e := migracaooperacional.Ensaio{RaizAutorizacao: autorizarAdocaoPrimeiroPaiQA, RedeDoHost: i.RedePai,
+	e := migracao.Ensaio{RaizAutorizacao: autorizarAdocaoPrimeiroPaiQA, RedeDoHost: i.RedePai,
 		Destino:  migrador.Destino{PSQL: clientePGQA, Socket: dirAtorSocketQA, Porta: 5432, Banco: i.Banco, Usuario: "ensaio", SocketEsperado: i.PG},
-		Custodia: migracaooperacional.CustodiaComposta{Raiz: cofreAdocaoPrimeiroPaiQA, Solicitar: a.solicitar}}
+		Custodia: migracao.CustodiaComposta{Raiz: cofreAdocaoPrimeiroPaiQA, Solicitar: a.solicitar}}
 	// Valor de conferência antes de o coordenador fornecer a origem efetiva.
 	e.Backup.Diretorio = "/tmp/backup-nao-projetado"
 	registrar("ambiente-composto")
@@ -333,12 +333,12 @@ func TestAtorAdocaoPrimeiroPaiFilho(t *testing.T) {
 	servirAtorAdocaoPrimeiroPaiQA(t, nil)
 }
 
-func servirAtorAdocaoPrimeiroPaiQA(t *testing.T, executar func(migracaooperacional.Ensaio, *executorAtorPrimeiroPaiQA)) {
+func servirAtorAdocaoPrimeiroPaiQA(t *testing.T, executar func(migracao.Ensaio, *executorAtorPrimeiroPaiQA)) {
 	t.Helper()
 	servirAtorAdocaoComEtapasQA(t, executar, func(string) {})
 }
 
-func servirAtorAdocaoComEtapasQA(t *testing.T, executar func(migracaooperacional.Ensaio, *executorAtorPrimeiroPaiQA), registrar func(string)) {
+func servirAtorAdocaoComEtapasQA(t *testing.T, executar func(migracao.Ensaio, *executorAtorPrimeiroPaiQA), registrar func(string)) {
 	t.Helper()
 	if os.Getenv("FA_QA_ATOR_ADOCAO") != "1" {
 		t.Skip("filho da adoção hospedada de primeiro pai")

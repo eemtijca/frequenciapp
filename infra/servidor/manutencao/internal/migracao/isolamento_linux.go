@@ -1,5 +1,5 @@
 // Restringe a integração à receita descartável, antes de abrir o cliente PostgreSQL.
-package migracaooperacional
+package migracao
 
 import (
 	"errors"
