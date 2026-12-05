@@ -13,7 +13,7 @@ cp -a -- "$modulo/go.mod" "$modulo/internal" "$fonte/"
 espelho=$fonte/internal/espelho
 mv -- "$espelho/dropbox_tls_linux_test.go" "$espelho/dropbox_tls_fixture_linux.go"
 cp -- "$modulo/internal/lancador/testdata/ciclo_engine_qa_linux.go" "$fonte/internal/lancador/"
-for pacote in execucao custodiadigital; do
+for pacote in execucao custodia; do
   cp -- "$modulo/internal/$pacote/testdata/terminal_retido_qa_linux.go" "$fonte/internal/$pacote/"
 done
 # A prova offline é compilada separadamente; o ensaio de Engine não leva esse teste.

@@ -1,5 +1,5 @@
 // Define os pinos esperados da custódia e os vincula à intenção e ao desfecho.
-package custodiapin
+package custodia
 
 import (
 	"crypto/sha256"

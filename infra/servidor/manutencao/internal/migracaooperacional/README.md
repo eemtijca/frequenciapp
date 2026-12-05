@@ -17,7 +17,7 @@ A retomada só observa: reautentica o testemunho e exige o mesmo pin e ambiente.
 
 O conciliador reconfere o backup vinculado, a ausência da autorização SQL e a identidade e o estado final exato do banco e do app. Só registra `aplicado` na intenção original, sem renovar qualificação nem devolver a sequência. Falta de testemunho, app legado ou indisponível, commit parcial, divergência ou possível escrita ainda em curso preservam o bloqueio. A chamada não remove nenhum resíduo e não fecha como `sem-efeito`.
 
-Na execução e na conciliação, a trava compartilhada do cofre permanece adquirida até sincronizar o arquivo de desfecho e seu diretório. Gravar a conclusão no journal não fecha o pin nem libera retenção. Em um ensaio separado, o [custodiante](../custodiadigital/README.md) relê a projeção protegida do journal e confirma a mesma evidência de forma idempotente, sem reaplicar efeitos. O lançador estável ainda não integra esse canal. Não há uma transação única entre o journal e o cofre.
+Na execução e na conciliação, a trava compartilhada do cofre permanece adquirida até sincronizar o arquivo de desfecho e seu diretório. Gravar a conclusão no journal não fecha o pin nem libera retenção. Em um ensaio separado, o [custodiante](../custodia/README.md) relê a projeção protegida do journal e confirma a mesma evidência de forma idempotente, sem reaplicar efeitos. O lançador estável ainda não integra esse canal. Não há uma transação única entre o journal e o cofre.
 
 ## Execução composta aditiva
 

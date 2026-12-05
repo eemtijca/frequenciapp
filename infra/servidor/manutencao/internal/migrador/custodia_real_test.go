@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiadigital"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
 )
@@ -34,7 +34,7 @@ func copiarMembros(t *testing.T, origem, destino string, m espelho.Manifesto) {
 	}
 }
 
-func fixarCopiaDoEnsaio(t *testing.T, e migracaooperacional.Ensaio, v custodiadigital.Vinculo, fase string) string {
+func fixarCopiaDoEnsaio(t *testing.T, e migracaooperacional.Ensaio, v custodia.Vinculo, fase string) string {
 	t.Helper()
 	pasta, err := os.MkdirTemp("/tmp/troca-custodia", "pedido-")
 	if err != nil {
@@ -44,12 +44,12 @@ func fixarCopiaDoEnsaio(t *testing.T, e migracaooperacional.Ensaio, v custodiadi
 	if fase == "backup_pin_errado" {
 		v.IntencaoSHA256 = hash("outro journal")
 	}
-	d := custodiadigital.Desfecho{IntencaoSHA256: v.IntencaoSHA256, Situacao: "sem-efeito", ProvaSHA256: hash("encerramento sintético")}
+	d := custodia.Desfecho{IntencaoSHA256: v.IntencaoSHA256, Situacao: "sem-efeito", ProvaSHA256: hash("encerramento sintético")}
 	origem := filepath.Join(e.Backup.Diretorio, m.Base)
 	copiarMembros(t, origem, filepath.Join(pasta, "origem"), m)
 	b, err := json.Marshal(struct {
-		Vinculo  custodiadigital.Vinculo
-		Desfecho custodiadigital.Desfecho
+		Vinculo  custodia.Vinculo
+		Desfecho custodia.Desfecho
 		Fase     string
 	}{v, d, fase})
 	if err != nil {

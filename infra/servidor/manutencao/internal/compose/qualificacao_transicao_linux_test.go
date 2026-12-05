@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiadigital"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
@@ -93,7 +93,7 @@ func TestAdmissaoDoParAssinadoDaTransicao(t *testing.T) {
 			imagem := autoridade.Imagem{Referencia: ref, Manifesto: "sha256:" + id("8"), Config: e.prova.Evidencia.ImagemAlvoID, ID: e.prova.Evidencia.ImagemAlvoID}
 			e.p.Qualificacao = implantacao.Qualificacao{Politica: autoridade.Politica{ChavePublica: chave.Public().(ed25519.PublicKey), Epoca: 1, ValidadeMaxima: time.Minute}, ImagemAlvo: imagem, PerfilSHA256: id("1")}
 			tr := implantacao.Transicao{}
-			tr.Ensaio.Custodia.Solicitar = func(context.Context, custodiadigital.Vinculo) error {
+			tr.Ensaio.Custodia.Solicitar = func(context.Context, custodia.Vinculo) error {
 				t.Fatal("A admissão não deve solicitar custódia antes do motor.")
 				return execucao.ErrConfiguracao
 			}

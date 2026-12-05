@@ -12,7 +12,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiadigital"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional/recuperacao"
@@ -157,8 +157,8 @@ func identidadeFlockAtorQA(st *syscall.Stat_t) string {
 // O Compose recebe exclusivamente a receita do plano fixado pelo supervisor,
 // pelo executor do Engine descartável. A receita nunca vem do canal do ator.
 func supervisorAdocaoPrimeiroPaiQA(e *ExecutorLinux, plano implantacao.Plano, g guardaPartidaAdocaoQA,
-	v custodiadigital.Vinculo, efeito *partidaRetidaQA, registrar func(string, string), fixar func(context.Context, custodiadigital.Vinculo) error,
-	conferirDDL func(context.Context, custodiadigital.Vinculo) error, observar ObservadorAditivo) supervisorPartidaPrimeiroPaiQA {
+	v custodia.Vinculo, efeito *partidaRetidaQA, registrar func(string, string), fixar func(context.Context, custodia.Vinculo) error,
+	conferirDDL func(context.Context, custodia.Vinculo) error, observar ObservadorAditivo) supervisorPartidaPrimeiroPaiQA {
 	if e == nil || e.socket.Caminho != adocaoQA+"/engine.sock" || v.Alvo != g.alvo || v.ReciboSHA256 != g.backup.ReciboSHA256 ||
 		v.IntencaoSHA256 != "" || efeito == nil || efeito.trava != g.trava || registrar == nil || fixar == nil || conferirDDL == nil || observar == nil {
 		return supervisorPartidaPrimeiroPaiQA{}

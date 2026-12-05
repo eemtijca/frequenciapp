@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiapin"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional/recuperacao"
@@ -22,11 +22,11 @@ type CustodiaComposta struct {
 	// Solicitar entrega o vínculo ao custodiante por um canal do supervisor.
 	// Seu retorno não autoriza nada: só a releitura da projeção autoriza o SQL.
 	// Não é usado na conciliação e não recebe acesso gravável ao cofre.
-	Solicitar func(context.Context, custodiapin.Vinculo) error
+	Solicitar func(context.Context, custodia.Vinculo) error
 }
 
-func (c CustodiaComposta) abrir() (*custodiapin.Leitura, string) {
-	l, err := custodiapin.AbrirLeitura(c.Raiz)
+func (c CustodiaComposta) abrir() (*custodia.Leitura, string) {
+	l, err := custodia.AbrirLeitura(c.Raiz)
 	if err != nil {
 		return nil, ""
 	}
@@ -47,14 +47,14 @@ func (c CustodiaComposta) SHA256() string {
 	return pin
 }
 
-func (c CustodiaComposta) vinculo(t execucao.Tentativa) custodiapin.Vinculo {
-	return custodiapin.Vinculo{Alvo: t.Alvo, IntencaoSHA256: t.IntencaoSHA256,
+func (c CustodiaComposta) vinculo(t execucao.Tentativa) custodia.Vinculo {
+	return custodia.Vinculo{Alvo: t.Alvo, IntencaoSHA256: t.IntencaoSHA256,
 		ReciboSHA256: t.Backup.ReciboSHA256, Manifesto: c.Manifesto}
 }
 
 type preparoComposto struct {
 	raiz    *os.Root
-	leitura *custodiapin.Leitura
+	leitura *custodia.Leitura
 }
 
 func (c *preparoComposto) fechar() {

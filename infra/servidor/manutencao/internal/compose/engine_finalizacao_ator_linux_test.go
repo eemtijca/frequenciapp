@@ -5,7 +5,7 @@ import (
 	"context"
 	"sync"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiadigital"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 )
 
 // O inventário inteiro vem do supervisor, sem filtros por nome ou rótulo
@@ -42,7 +42,7 @@ type finalizacaoPartidaPrimeiroPaiQA struct {
 	// fixado pela observação independente do alvo, antes da releitura final.
 	vinculo    func(context.Context) (vinculoFinalizacaoPrimeiroPaiQA, error)
 	inventario func(context.Context) (inventarioPartidaPrimeiroPaiQA, error)
-	terminal   func(context.Context, string, string) (custodiadigital.ReciboTerminal, error)
+	terminal   func(context.Context, string, string) (custodia.ReciboTerminal, error)
 	descartar  func(context.Context, inventarioPartidaPrimeiroPaiQA) error
 	residuos   func(context.Context) ([]string, error)
 }

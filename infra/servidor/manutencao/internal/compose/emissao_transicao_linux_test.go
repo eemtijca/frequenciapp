@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiadigital"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
@@ -302,7 +302,7 @@ func conferirEmissaoTransicaoQA(t *testing.T, e *ensaio, i EntradaEmissaoTransic
 	e.p.Qualificacao = implantacao.Qualificacao{Politica: autoridade.Politica{ChavePublica: recibo, Epoca: 1, ValidadeMaxima: time.Minute},
 		Pacote: got.Recibo, ImagemAlvo: i.Imagens.Alvo.Identidade, PerfilSHA256: id("6")}
 	tr := implantacao.Transicao{Plano: i.PlanoAdotado}
-	tr.Ensaio.Custodia.Solicitar = func(context.Context, custodiadigital.Vinculo) error { t.Fatal("custódia antes do motor"); return nil }
+	tr.Ensaio.Custodia.Solicitar = func(context.Context, custodia.Vinculo) error { t.Fatal("custódia antes do motor"); return nil }
 	motor := motorSentinelaTransicao(t, e, true)
 	exigirResultadoQA(t, ImplantarComMigracao(t.Context(), e.p, c, motor, tr), implantacao.Deferido, "legado_nao_confirmado")
 	tr.Plano.TestemunhoSHA256 = id("0")

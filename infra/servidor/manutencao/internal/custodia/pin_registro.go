@@ -1,5 +1,5 @@
 // Define o formato canônico que o custodiante publica e o leitor verifica.
-package custodiapin
+package custodia
 
 import (
 	"bytes"
