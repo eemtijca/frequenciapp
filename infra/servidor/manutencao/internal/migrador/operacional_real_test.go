@@ -21,8 +21,8 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional/recuperacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao/recuperacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 )
 
@@ -132,10 +132,10 @@ func executarTransicaoOperacional(t *testing.T, d migrador.Destino, p migrador.P
 		Conjunto: recuperacao.Conjunto(conjunto), DumpSHA256: p.Aprovacao.BackupSHA256, ClusterRestaurado: cluster,
 		RetratoOrigemSHA256: hash(string(antes)), RetratoRestauradoSHA256: hash(string(depois))}
 	w, _ := json.Marshal(testemunho)
-	e := migracaooperacional.Ensaio{Destino: d, RaizAutorizacao: autorizacao, RedeDoHost: os.Getenv("FA_MIGRADOR_REDE_HOST"),
+	e := migracao.Ensaio{Destino: d, RaizAutorizacao: autorizacao, RedeDoHost: os.Getenv("FA_MIGRADOR_REDE_HOST"),
 		Backup: recuperacao.Insumos{Diretorio: armazenamento, Destinatario: hash(pub), TestemunhoSHA256: hash(string(w)), Testemunho: w, Age: true}}
 	manifestoOCI := "sha256:" + hash("manifesto")
-	plano := migracaooperacional.Plano{Aprovacao: p.Aprovacao, TestemunhoSHA256: e.Backup.TestemunhoSHA256, AmbienteSHA256: e.AmbienteSHA256(), Vinculo: autoridade.Vinculo{
+	plano := migracao.Plano{Aprovacao: p.Aprovacao, TestemunhoSHA256: e.Backup.TestemunhoSHA256, AmbienteSHA256: e.AmbienteSHA256(), Vinculo: autoridade.Vinculo{
 		AlvoOperacional: alvo, Base: p.Base, Alvo: p.Alvo, ImagemBaseID: "sha256:" + hash("base"),
 		ImagemAlvo:       autoridade.Imagem{Referencia: "example.test/frequenciapp@" + manifestoOCI, Manifesto: manifestoOCI, Config: "sha256:" + hash("config"), ID: "sha256:" + hash("id")},
 		ModeloBaseSHA256: hash("modelo base"), ModeloAlvoSHA256: hash("modelo alvo"), PerfilSHA256: hash("perfil descartavel")}}
@@ -156,7 +156,7 @@ func executarTransicaoOperacional(t *testing.T, d migrador.Destino, p migrador.P
 		if err != nil {
 			t.Fatal(err)
 		}
-		e.Custodia = migracaooperacional.CustodiaComposta{Raiz: "/tmp/cofre", Manifesto: manifesto}
+		e.Custodia = migracao.CustodiaComposta{Raiz: "/tmp/cofre", Manifesto: manifesto}
 		plano.CustodiaSHA256 = e.Custodia.SHA256()
 		if plano.CustodiaSHA256 == "" {
 			t.Fatal("Cofre somente leitura indisponível.")
@@ -209,9 +209,9 @@ func executarTransicaoOperacional(t *testing.T, d migrador.Destino, p migrador.P
 		}
 		return r
 	}
-	recusar := func(ensaio migracaooperacional.Ensaio, prova autoridade.Pacote, erro error) {
+	recusar := func(ensaio migracao.Ensaio, prova autoridade.Pacote, erro error) {
 		t.Helper()
-		_, err := migracaooperacional.Executar(ctx, motor, ensaio, plano, p.Arquivos, politica, prova)
+		_, err := migracao.Executar(ctx, motor, ensaio, plano, p.Arquivos, politica, prova)
 		if !errors.Is(err, erro) || lerJournal() != (execucao.Retrato{}) || sql(efeitosAusentes) != "t" {
 			t.Fatalf("Recusa sem efeito não comprovada: erro=%v, esperado=%v", err, erro)
 		}
@@ -237,7 +237,7 @@ func executarTransicaoOperacional(t *testing.T, d migrador.Destino, p migrador.P
 	// O SQL original bate numa colisão no terceiro arquivo. Apesar do rollback,
 	// o consumo fica pendente até a observação separada e a revogação confirmada.
 	sql(`CREATE INDEX trabalhos_mensal_aberto_uk ON series (nome);`)
-	if _, err := migracaooperacional.Executar(ctx, motor, e, plano, p.Arquivos, politica, prova); !errors.Is(err, execucao.ErrIncerta) {
+	if _, err := migracao.Executar(ctx, motor, e, plano, p.Arquivos, politica, prova); !errors.Is(err, execucao.ErrIncerta) {
 		t.Fatalf("Colisão não deixou resultado incerto: %v", err)
 	}
 	r := lerJournal()
@@ -247,23 +247,23 @@ func executarTransicaoOperacional(t *testing.T, d migrador.Destino, p migrador.P
 	if _, err := os.Lstat(filepath.Join(autorizacao, r.Pendente, "autorizar")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("Autorização não revogada.")
 	}
-	if _, err := migracaooperacional.Executar(ctx, motor, e, plano, p.Arquivos, politica, qualificar(2, nil)); !errors.Is(err, execucao.ErrPendente) {
+	if _, err := migracao.Executar(ctx, motor, e, plano, p.Arquivos, politica, qualificar(2, nil)); !errors.Is(err, execucao.ErrPendente) {
 		t.Fatalf("Pendência não bloqueou nova tentativa: %v", err)
 	}
 	outro = e
 	outro.RaizAutorizacao = pasta("outra-autorizacao")
-	if _, err := migracaooperacional.Retomar(ctx, motor, outro, plano, p.Arquivos); !errors.Is(err, migrador.ErrDestino) {
+	if _, err := migracao.Retomar(ctx, motor, outro, plano, p.Arquivos); !errors.Is(err, migrador.ErrDestino) {
 		t.Fatalf("Retomada em outra raiz não recusada: %v", err)
 	}
 	sql(`DROP INDEX trabalhos_mensal_aberto_uk;`)
-	if final, err := migracaooperacional.Retomar(ctx, motor, e, plano, p.Arquivos); err != nil || final.Desfecho != execucao.SemEfeito {
+	if final, err := migracao.Retomar(ctx, motor, e, plano, p.Arquivos); err != nil || final.Desfecho != execucao.SemEfeito {
 		t.Fatalf("Reconciliação: %+v, %v", final, err)
 	}
-	if _, err := migracaooperacional.Executar(ctx, motor, e, plano, p.Arquivos, politica, prova); !errors.Is(err, autoridade.ErrSequencia) {
+	if _, err := migracao.Executar(ctx, motor, e, plano, p.Arquivos, politica, prova); !errors.Is(err, autoridade.ErrSequencia) {
 		t.Fatalf("Repetição não recusada: %v", err)
 	}
 	prova = qualificar(2, nil)
-	final, err := migracaooperacional.Executar(ctx, motor, e, plano, p.Arquivos, politica, prova)
+	final, err := migracao.Executar(ctx, motor, e, plano, p.Arquivos, politica, prova)
 	if err != nil || final.Desfecho != execucao.Aplicado || lerJournal() != (execucao.Retrato{Encerradas: 2}) {
 		t.Fatalf("Migração qualificada: %+v, %v", final, err)
 	}

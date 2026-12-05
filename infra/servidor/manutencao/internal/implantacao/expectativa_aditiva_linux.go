@@ -5,7 +5,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 )
 
@@ -20,7 +20,7 @@ type ExpectativaAditiva struct {
 // enumeração da árvore, histórico e pins independentes do candidato. A ordem
 // das entradas integra o hash para o emissor e o consumidor. O cálculo não
 // autentica a prova de configuração nem confirma custódia ou recuperação.
-func CalcularExpectativaAditiva(p Pedido, historico []lote.Registro, m migracaooperacional.Plano, provaConfiguracaoSHA256 string) (ExpectativaAditiva, error) {
+func CalcularExpectativaAditiva(p Pedido, historico []lote.Registro, m migracao.Plano, provaConfiguracaoSHA256 string) (ExpectativaAditiva, error) {
 	if p.Plano.modelo == "" || !hashValido.MatchString(provaConfiguracaoSHA256) {
 		return ExpectativaAditiva{}, execucao.ErrQualificacao
 	}
@@ -28,7 +28,7 @@ func CalcularExpectativaAditiva(p Pedido, historico []lote.Registro, m migracaoo
 		return ExpectativaAditiva{}, err
 	}
 	i := primeiroPaiAditivo(p, historico)
-	if _, err := migracaooperacional.ConferirLoteAditivo(i, m.Aprovacao); err != nil {
+	if _, err := migracao.ConferirLoteAditivo(i, m.Aprovacao); err != nil {
 		return ExpectativaAditiva{}, recusa(err.Error())
 	}
 	antes := Observacao{Identidade: p.Identidade, App: p.AppBase, ImagemCandidataID: p.Evidencia.ImagemAlvoID, Historico: historico}
@@ -49,6 +49,6 @@ func CalcularExpectativaAditiva(p Pedido, historico []lote.Registro, m migracaoo
 	}, nil
 }
 
-func primeiroPaiAditivo(p Pedido, historico []lote.Registro) migracaooperacional.PrimeiroPaiAditivo {
-	return migracaooperacional.PrimeiroPaiAditivo{Base: p.MigracoesBase, Alvo: p.MigracoesAlvo, Historico: historico}
+func primeiroPaiAditivo(p Pedido, historico []lote.Registro) migracao.PrimeiroPaiAditivo {
+	return migracao.PrimeiroPaiAditivo{Base: p.MigracoesBase, Alvo: p.MigracoesAlvo, Historico: historico}
 }

@@ -24,8 +24,8 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional/recuperacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao/recuperacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 )
 
@@ -55,7 +55,7 @@ func (r runtimeComprometido) AplicarApp(ctx context.Context, p implantacao.Parti
 	return r.partida(ctx, p)
 }
 
-func ensaiarTrocaComMigracao(t *testing.T, fase string, mp migrador.Pedido, e migracaooperacional.Ensaio, plano migracaooperacional.Plano,
+func ensaiarTrocaComMigracao(t *testing.T, fase string, mp migrador.Pedido, e migracao.Ensaio, plano migracao.Plano,
 	motor *execucao.Motor, journal, travas, ancora string, politica autoridade.Politica, assinante ed25519.PrivateKey,
 	sql func(string) string, dados, historico, efeitosAusentes string, restaurarCustodiado func(string)) {
 	t.Helper()

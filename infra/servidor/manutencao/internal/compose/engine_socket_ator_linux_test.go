@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
 )
@@ -92,7 +92,7 @@ func (i entradaAtorSocketQA) sondar(ctx context.Context, raiz string) (string, e
 	if !i.Identidade.valida("postgres", escuta) {
 		return "", errors.New("identidade administrativa inválida")
 	}
-	e := migracaooperacional.Ensaio{Destino: migrador.Destino{PSQL: clientePGQA, Socket: filepath.Dir(i.Pin.Caminho),
+	e := migracao.Ensaio{Destino: migrador.Destino{PSQL: clientePGQA, Socket: filepath.Dir(i.Pin.Caminho),
 		Porta: 5432, Banco: bancoSocketQA, Usuario: "ensaio", SocketEsperado: i.Pin}, RaizAutorizacao: raiz, RedeDoHost: i.RedePai}
 	// O modo composto não monta a origem, mas exige um caminho distinto
 	// para ela. O preparo do socket não provisiona nem abre um backup.
