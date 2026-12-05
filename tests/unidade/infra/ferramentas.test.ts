@@ -168,6 +168,19 @@ describe("inventário de ferramentas", () => {
     expect(() => conferirFerramentas(arquivos, inventario)).toThrow("Staticcheck fora do pin");
   });
 
+  it("exige a referência exata do staticcheck no workflow", () => {
+    const inventario = lerInventario();
+    const arquivos = montarArquivos(inventario);
+    const nome = ".github/workflows/servidor.yml";
+    arquivos[nome] = exigirArquivo(arquivos, nome).replace(
+      "honnef.co/go/tools/cmd/staticcheck@v0.8.2",
+      "honnef.co/go/tools/cmd/staticcheck",
+    );
+    expect(() => conferirFerramentas(arquivos, inventario)).toThrow(
+      "Referência exata do staticcheck ausente",
+    );
+  });
+
   it("recusa action pinada no inventário sem SHA completo", () => {
     const inventario = clonar(lerInventario());
     const action = inventario.actions[0];
