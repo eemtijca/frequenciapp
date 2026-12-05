@@ -12,11 +12,12 @@ import (
 	"syscall"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/limites"
 )
 
 const (
 	limiteEntradasLegado = 100000
-	limiteMetadadoLegado = 1 << 20
+	limiteMetadadoLegado = limites.ReciboLegado
 	limiteCatalogoLegado = 64 << 20
 	limiteCifraLegada    = 1 << 40
 	abrirSomenteInode    = 0x200000 // O_PATH no Linux; não lê dispositivos ou FIFOs.

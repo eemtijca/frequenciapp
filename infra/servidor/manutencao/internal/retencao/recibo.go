@@ -56,7 +56,11 @@ func lerRecibo(r Recibo) (registro, error) {
 
 func lerReciboNoFormato(r Recibo, legadoPlano bool) (registro, error) {
 	var reg registro
-	if !padraoHash.MatchString(r.SHA256) || len(r.Bytes) == 0 || int64(len(r.Bytes)) > limites.Recibo ||
+	limite := limites.Recibo
+	if legadoPlano {
+		limite = limites.ReciboLegado
+	}
+	if !padraoHash.MatchString(r.SHA256) || len(r.Bytes) == 0 || int64(len(r.Bytes)) > limite ||
 		!utf8.Valid(r.Bytes) || hash(r.Bytes) != r.SHA256 {
 		return reg, erroRecibo
 	}

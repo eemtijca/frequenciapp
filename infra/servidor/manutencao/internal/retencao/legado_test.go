@@ -227,3 +227,52 @@ func TestPlanejarLegadoRecusaRetratosNãoComprovados(t *testing.T) {
 		})
 	}
 }
+
+func reciboComTamanho(t *testing.T, tamanho int) Recibo {
+	t.Helper()
+	r, _ := reciboPlanoQA(t, legadoVigente, "2026-01-15T00:00:00.000Z", "gpg", escopoLegado, false)
+	var m map[string]any
+	if err := json.Unmarshal(r.Bytes, &m); err != nil {
+		t.Fatal(err)
+	}
+	m["padding"] = ""
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b) > tamanho {
+		t.Fatalf("recibo base (%d bytes) excede o alvo de %d", len(b), tamanho)
+	}
+	m["padding"] = strings.Repeat("x", tamanho-len(b))
+	b, err = json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b) != tamanho {
+		t.Fatalf("recibo sintético tem %d bytes; esperado %d", len(b), tamanho)
+	}
+	return Recibo{Nome: r.Nome, Bytes: b, SHA256: hash(b)}
+}
+
+func TestReciboLegadoPreservaFaixaHistorica(t *testing.T) {
+	for _, caso := range []struct {
+		nome         string
+		tamanho      int
+		novo, legado bool
+	}{
+		{"limite novo", 16 << 10, true, true},
+		{"acima do novo", (16 << 10) + 1, false, true},
+		{"limite legado", 1 << 20, false, true},
+		{"acima do legado", (1 << 20) + 1, false, false},
+	} {
+		t.Run(caso.nome, func(t *testing.T) {
+			r := reciboComTamanho(t, caso.tamanho)
+			if _, err := lerReciboNoFormato(r, false); (err == nil) != caso.novo {
+				t.Fatalf("formato novo: erro = %v; aceita esperado = %v", err, caso.novo)
+			}
+			if _, err := lerReciboNoFormato(r, true); (err == nil) != caso.legado {
+				t.Fatalf("legado: erro = %v; aceita esperado = %v", err, caso.legado)
+			}
+		})
+	}
+}

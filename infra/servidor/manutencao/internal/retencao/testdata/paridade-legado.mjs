@@ -23,6 +23,7 @@ if (acao === "planejar") {
     ["20260227T000000Z-00000001", "age", { parcial: true }],
     ["20260228T000000Z-00000001", "gpg", { schema: "outro" }],
     ["20260226T000000Z-00000001", "gpg", { divergente: true }],
+    ["20260115T000000Z-00000003", "gpg", { remotoGrande: true }],
   ];
   for (const [id, cifra, opcoes] of casos) {
     const base = `frequenciapp-${id}`;
@@ -47,7 +48,7 @@ if (acao === "planejar") {
       banco,
       schema,
       criptografia: cifra,
-      remoto: process.env.BACKUP_REMOTO,
+      remoto: opcoes.remotoGrande ? "falso:copias-" + "x".repeat(20000) : process.env.BACKUP_REMOTO,
       verificadoRemoto: false,
       destinatario: cifra === "age" ? "a".repeat(64) : "A".repeat(40),
       ...(opcoes.origem && {
