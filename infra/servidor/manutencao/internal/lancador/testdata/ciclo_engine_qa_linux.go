@@ -11,7 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclomanutencao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclo"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
@@ -77,7 +77,7 @@ func (s *FonteCicloQA) RevisaoPerfil() string { return s.c.pinos.PerfilSHA256 }
 // Executar chama a mesma entrada da CLI. A fixture fornece a autoridade da
 // instalação de fora do despacho, não por argumentos ou ambiente do operador.
 func (s *FonteCicloQA) Executar(ctx context.Context, args []string, saida io.Writer, selecao *geracoes.Supervisor,
-	p ciclomanutencao.PedidoElegivel, a ciclomanutencao.AutoridadeElegivel,
+	p ciclo.PedidoElegivel, a ciclo.AutoridadeElegivel,
 	conferir func(context.Context, geracoes.Manifesto, string, rotina.Adocao) error) int {
 	var prova *autoridade
 	if selecao != nil && conferir != nil {

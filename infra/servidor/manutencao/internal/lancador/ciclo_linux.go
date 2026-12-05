@@ -6,7 +6,7 @@ import (
 	"errors"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclomanutencao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclo"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
@@ -17,8 +17,8 @@ import (
 // A CLI escolhe só o modo. O provedor da etapa atesta o plano, a origem física,
 // o receptor, o catálogo e o desfecho vinculados, sob as duas travas.
 type cicloProtegido struct {
-	pedido     ciclomanutencao.PedidoElegivel
-	autoridade ciclomanutencao.AutoridadeElegivel
+	pedido     ciclo.PedidoElegivel
+	autoridade ciclo.AutoridadeElegivel
 }
 
 type retratoCiclo struct {
@@ -42,7 +42,7 @@ func despacharCiclo(ctx context.Context, f fonte, c configuracao, prova *autorid
 	}
 	p.Modo = op.modo
 	conferirEtapa := a.Conferir
-	a.Conferir = func(ctx context.Context, v ciclomanutencao.VinculoElegivel) error {
+	a.Conferir = func(ctx context.Context, v ciclo.VinculoElegivel) error {
 		if v.Modo != op.modo || v.Recuperacao != p.Recuperacao || ctx.Err() != nil || !f.revalidar(c, false) {
 			return rotina.ErrAutoridade
 		}
@@ -54,14 +54,14 @@ func despacharCiclo(ctx context.Context, f fonte, c configuracao, prova *autorid
 		}
 		return ctx.Err()
 	}
-	r, err := ciclomanutencao.ExecutarElegivel(ctx, prova.selecao, p, a)
+	r, err := ciclo.ExecutarElegivel(ctx, prova.selecao, p, a)
 	if err != nil && r.Geracao == (geracoes.Manifesto{}) {
 		return falhaSelecao(ctx, err)
 	}
 	return respostaDoCiclo(r, err)
 }
 
-func respostaDoCiclo(r ciclomanutencao.ResultadoElegivel, err error) (resposta, int) {
+func respostaDoCiclo(r ciclo.ResultadoElegivel, err error) (resposta, int) {
 	s := resposta{Atualizacao: &retratoCiclo{
 		RecuperacaoConfirmada: r.Recuperacao.Desfecho == execucao.Aplicado,
 		Estado:                r.Atualizacao.Estado, Motivo: r.Atualizacao.Motivo,

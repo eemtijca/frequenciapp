@@ -18,8 +18,8 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 const limitePedidoPrimeiroPaiQA = 64 << 10
@@ -31,7 +31,7 @@ var errReferenciaPrimeiroPaiQA = errors.New("canal privado de referência não c
 // quadro são efêmeras, dedicadas à assinatura pela referência descartável.
 // Não enviar modelos Compose, credenciais do banco/espelho, dump ou journal.
 type pedidoReferenciaPrimeiroPaiQA struct {
-	Adocao             retratoapp.Esperado
+	Adocao             retrato.Esperado
 	Historico          []lote.Registro `json:",omitempty"`
 	Plano              migracao.Plano
 	Epoca, Sequencia   uint64
@@ -74,7 +74,7 @@ func lerQuadroPrimeiroPaiQA[T any](r io.Reader, limite int64) (T, error) {
 
 const testeReferenciaPrimeiroPaiQA = "TestEmitirDDLPrimeiroPaiNaReferencia"
 
-func emitirEmReferenciaPrimeiroPaiQA(t *testing.T, ctx context.Context, p pedidoReferenciaPrimeiroPaiQA, fonte observador.SocketEsperado, pidPG int32) (Emissao, string, error) {
+func emitirEmReferenciaPrimeiroPaiQA(t *testing.T, ctx context.Context, p pedidoReferenciaPrimeiroPaiQA, fonte observacao.SocketEsperado, pidPG int32) (Emissao, string, error) {
 	t.Helper()
 	if ctx == nil || ctx.Err() != nil {
 		registrarCadeiaQA("referencia_pai.contexto_inicial", false)
@@ -162,7 +162,7 @@ func relerEmissaoCadeiaQA(canal io.ReadSeeker) (Emissao, string, error) {
 
 // O gate inicial exige uma raiz vazia. Aqui a adoção já está provisionada,
 // portanto reconferimos o /run descartável e os sockets físicos esperados.
-func perimetroOrigemPrimeiroPaiQA(a retratoapp.Esperado) bool {
+func perimetroOrigemPrimeiroPaiQA(a retrato.Esperado) bool {
 	if os.Getenv("FA_QA_ENGINE") != "1" || os.Geteuid() != 0 {
 		return false
 	}

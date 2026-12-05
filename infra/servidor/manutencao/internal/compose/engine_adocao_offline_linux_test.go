@@ -15,8 +15,8 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao/recuperacao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 type partidaComCanalQA struct {
@@ -25,7 +25,7 @@ type partidaComCanalQA struct {
 	confirmar func()
 }
 
-func (a partidaComCanalQA) ExecutarCompose(ctx context.Context, pin observador.SocketEsperado, p implantacao.Partida) error {
+func (a partidaComCanalQA) ExecutarCompose(ctx context.Context, pin observacao.SocketEsperado, p implantacao.Partida) error {
 	if err := a.antes(ctx); err != nil {
 		return err
 	}
@@ -74,7 +74,7 @@ func TestDDLPrimeiroPaiCanalRecebePartidaReal(t *testing.T) {
 	var solicitou string
 	efeitos := make(chan struct{}, 1)
 	s := supervisorPartidaPrimeiroPaiQA{engine: pin, modelo: plano,
-		conferirSocket: func(_ context.Context, s observador.SocketEsperado) error {
+		conferirSocket: func(_ context.Context, s observacao.SocketEsperado) error {
 			if s != pin {
 				return errAtorPrimeiroPaiQA
 			}
@@ -150,7 +150,7 @@ func TestDDLPrimeiroPaiPinDoAtor(t *testing.T) {
 	if os.Geteuid() != uidAtorSocketQA {
 		t.Skip("sonda exige UID 1000")
 	}
-	var a retratoapp.Esperado
+	var a retrato.Esperado
 	a.Engine.VolumeBanco.Origem = t.TempDir()
 	dir := filepath.Join(a.Engine.VolumeBanco.Origem, "socket")
 	if err := os.Mkdir(dir, 0700); err != nil {
@@ -168,14 +168,14 @@ func TestDDLPrimeiroPaiPinDoAtor(t *testing.T) {
 	defer f.Close()
 	for _, caso := range []struct {
 		nome   string
-		editar func(*retratoapp.Esperado, *observador.SocketEsperado, *int32)
+		editar func(*retrato.Esperado, *observacao.SocketEsperado, *int32)
 	}{
-		{"nome físico no lugar do alias", func(a *retratoapp.Esperado, p *observador.SocketEsperado, _ *int32) {
+		{"nome físico no lugar do alias", func(a *retrato.Esperado, p *observacao.SocketEsperado, _ *int32) {
 			a.Banco.Socket.Caminho = p.Caminho
 		}},
-		{"inode incorreto", func(a *retratoapp.Esperado, _ *observador.SocketEsperado, _ *int32) { a.Banco.Socket.Inode++ }},
-		{"peer incorreto", func(_ *retratoapp.Esperado, _ *observador.SocketEsperado, p *int32) { *p++ }},
-		{"volume incorreto", func(a *retratoapp.Esperado, _ *observador.SocketEsperado, _ *int32) {
+		{"inode incorreto", func(a *retrato.Esperado, _ *observacao.SocketEsperado, _ *int32) { a.Banco.Socket.Inode++ }},
+		{"peer incorreto", func(_ *retrato.Esperado, _ *observacao.SocketEsperado, p *int32) { *p++ }},
+		{"volume incorreto", func(a *retrato.Esperado, _ *observacao.SocketEsperado, _ *int32) {
 			a.Engine.VolumeBanco.Origem += "-outro"
 		}},
 	} {
@@ -229,7 +229,7 @@ func TestDDLPrimeiroPaiPartidaDoAtor(t *testing.T) {
 			var partidas int
 			var custodianteFixou bool
 			broker := supervisorPartidaPrimeiroPaiQA{engine: pin, modelo: modelo,
-				conferirSocket: func(ctx context.Context, p observador.SocketEsperado) error {
+				conferirSocket: func(ctx context.Context, p observacao.SocketEsperado) error {
 					f, err := p.Fixar(ctx, int32(os.Getpid()))
 					if err != nil {
 						return err

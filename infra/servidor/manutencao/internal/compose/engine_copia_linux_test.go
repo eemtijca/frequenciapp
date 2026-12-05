@@ -18,7 +18,7 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 func criarDiretorioSocketQA(t *testing.T, dir string) {
@@ -28,7 +28,7 @@ func criarDiretorioSocketQA(t *testing.T, dir string) {
 	}
 }
 
-func prepararSocketCopiaQA(t *testing.T, ctx context.Context, e *engineQA, id, dir, cluster string) (copia.Banco, observador.SocketEsperado) {
+func prepararSocketCopiaQA(t *testing.T, ctx context.Context, e *engineQA, id, dir, cluster string) (copia.Banco, observacao.SocketEsperado) {
 	t.Helper()
 	// A conexão em disco deve pertencer ao postmaster final, não ao initdb.
 	caminho := dir + "/.s.PGSQL.5432"
@@ -37,7 +37,7 @@ func prepararSocketCopiaQA(t *testing.T, ctx context.Context, e *engineQA, id, d
 	if err != nil || pid <= 0 || syscall.Lstat(caminho, &st) != nil || st.Mode&syscall.S_IFMT != syscall.S_IFSOCK || st.Uid == 0 {
 		t.Fatal("socket do postmaster descartável indisponível")
 	}
-	pin := observador.SocketEsperado{Caminho: caminho, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}
+	pin := observacao.SocketEsperado{Caminho: caminho, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}
 	fd, err := pin.Fixar(ctx, int32(pid))
 	if err != nil {
 		t.Fatal("socket não pertence ao postmaster do contêiner")
@@ -67,7 +67,7 @@ func prepararSocketCopiaQA(t *testing.T, ctx context.Context, e *engineQA, id, d
 
 // Expõe o mesmo socket por ancestrais administrativos. O volume do Engine
 // continua pertencendo ao PostgreSQL; a montagem não muda seu dono ou modo.
-func projetarSocketCopiaQA(t *testing.T, b copia.Banco, pin observador.SocketEsperado) (copia.Banco, observador.SocketEsperado, func()) {
+func projetarSocketCopiaQA(t *testing.T, b copia.Banco, pin observacao.SocketEsperado) (copia.Banco, observacao.SocketEsperado, func()) {
 	t.Helper()
 	alias := adocaoQA + "/socket-copia"
 	if pin.Conferir() != nil || os.Mkdir(alias, 0700) != nil || syscall.Mount(b.Socket, alias, "", syscall.MS_BIND, "") != nil {
@@ -93,7 +93,7 @@ func projetarSocketCopiaQA(t *testing.T, b copia.Banco, pin observador.SocketEsp
 	return b, pin, desmontar
 }
 
-func prepararReceptorQA(t *testing.T, ctx context.Context, e *engineQA, img ImagemSelada, n int) (copia.Banco, observador.SocketEsperado, func()) {
+func prepararReceptorQA(t *testing.T, ctx context.Context, e *engineQA, img ImagemSelada, n int) (copia.Banco, observacao.SocketEsperado, func()) {
 	t.Helper()
 	dir := e.raiz + "/receptor-" + strconv.Itoa(n+1)
 	criarDiretorioSocketQA(t, dir)

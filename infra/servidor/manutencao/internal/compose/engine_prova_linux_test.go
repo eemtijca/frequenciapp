@@ -21,7 +21,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 func TestTrocaSeladaRecusaPerimetroNaoAutorizado(t *testing.T) {
@@ -103,7 +103,7 @@ func TestTrocaSeladaEngineDescartavel(t *testing.T) {
 }
 
 type insumosReferenciaQA struct {
-	Adocao                     retratoapp.Esperado
+	Adocao                     retrato.Esperado
 	Alvo                       string
 	Configuracao, Qualificacao ed25519.PrivateKey
 }
@@ -213,11 +213,11 @@ func exigirPerimetroQA(t *testing.T, ref bool) {
 	}
 }
 
-func entradaQA(a, r retratoapp.Esperado, cfg implantacao.Configuracao, imgs ImagensSeladas) EntradaEmissao {
+func entradaQA(a, r retrato.Esperado, cfg implantacao.Configuracao, imgs ImagensSeladas) EntradaEmissao {
 	return EntradaEmissao{Adocao: a, Referencia: r, Modelos: cfg, Imagens: imgs, PerfilSHA256: shaQA([]byte("perfil da fixture sintética")), Epoca: 1, Sequencia: 1, Validade: 5 * time.Minute}
 }
 
-func pedidoQA(t *testing.T, cfg implantacao.Configuracao, base retratoapp.Esperado, alvo string) implantacao.Pedido {
+func pedidoQA(t *testing.T, cfg implantacao.Configuracao, base retrato.Esperado, alvo string) implantacao.Pedido {
 	t.Helper()
 	plano, err := implantacao.Preparar(cfg)
 	if err != nil {
@@ -227,7 +227,7 @@ func pedidoQA(t *testing.T, cfg implantacao.Configuracao, base retratoapp.Espera
 	return pedidoInventariosQA(t, plano, base, alvo, lote.Inventario{Revisao: cfg.Base, Entradas: entradas}, lote.Inventario{Revisao: cfg.Alvo, PrimeiroPai: cfg.Base, Entradas: entradas})
 }
 
-func pedidoInventariosQA(t *testing.T, plano implantacao.Plano, base retratoapp.Esperado, alvo string, anterior, candidata lote.Inventario) implantacao.Pedido {
+func pedidoInventariosQA(t *testing.T, plano implantacao.Plano, base retrato.Esperado, alvo string, anterior, candidata lote.Inventario) implantacao.Pedido {
 	t.Helper()
 	v, e := plano.Dados(), base.Engine
 	app, db := e.Servicos["app"], e.Servicos["db"]

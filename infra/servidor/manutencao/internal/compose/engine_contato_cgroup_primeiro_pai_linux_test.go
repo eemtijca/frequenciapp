@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 const prefixoEtapaContatoQA = "contato-ator: "
@@ -209,7 +209,7 @@ func etapaAtorContatoQA(out string) string {
 
 // Usa o decodificador, a prova do socket e o ACK do broker. Não tem despacho
 // posterior: exige EOF depois do único ACK e recusa qualquer quadro adicional.
-func primeiroContatoBrokerQA(ctx context.Context, c *net.UnixConn, pin observador.SocketEsperado, pid int32) string {
+func primeiroContatoBrokerQA(ctx context.Context, c *net.UnixConn, pin observacao.SocketEsperado, pid int32) string {
 	defer c.Close()
 	prazo, ok := ctx.Deadline()
 	if !ok || c.SetDeadline(prazo) != nil {
@@ -242,7 +242,7 @@ func primeiroContatoBrokerQA(ctx context.Context, c *net.UnixConn, pin observado
 	return "encerrado-apos-ack"
 }
 
-func listenerContatoQA(t *testing.T, caminho string) (*net.UnixListener, observador.SocketEsperado) {
+func listenerContatoQA(t *testing.T, caminho string) (*net.UnixListener, observacao.SocketEsperado) {
 	t.Helper()
 	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: caminho, Net: "unix"})
 	if err != nil {
@@ -253,7 +253,7 @@ func listenerContatoQA(t *testing.T, caminho string) (*net.UnixListener, observa
 	if syscall.Lstat(caminho, &st) != nil || st.Mode&syscall.S_IFMT != syscall.S_IFSOCK {
 		t.Fatal("contato: inode do listener Unix não confirmado")
 	}
-	return l, observador.SocketEsperado{Caminho: caminho, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}
+	return l, observacao.SocketEsperado{Caminho: caminho, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}
 }
 
 func exigirSondagemSemDadosContatoQA(t *testing.T, l *net.UnixListener) {

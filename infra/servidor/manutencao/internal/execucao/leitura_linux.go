@@ -11,7 +11,7 @@ import (
 )
 
 // ComTravaLeitura usa o inode operacional cadastrado pelo supervisor, sem
-// criar arquivos nem sincronizar o journal. O observador é síncrono, coopera
+// criar arquivos nem sincronizar o journal. O observacao é síncrono, coopera
 // com o cancelamento e deve terminar toda a leitura antes de retornar.
 func ComTravaLeitura(ctx context.Context, raiz, alvo string, adotada IdentidadeArquivo, observar func() error) error {
 	if ctx == nil || !caminhoCanonico(raiz) || !hashValido(alvo) || observar == nil {

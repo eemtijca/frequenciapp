@@ -14,8 +14,8 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 const (
@@ -38,21 +38,21 @@ type ProvaConfiguracao struct {
 	Papel, AlvoOperacional string
 	Evidencia              implantacao.EvidenciaAtestada
 	ImpressaoBanco         string
-	Base                   retratoapp.Esperado
+	Base                   retrato.Esperado
 	Alvo                   PinsApp
 }
 
 // Executor é o supervisor administrativo confiável do transporte de escrita.
 // ConferirSocket atesta que o caminho literal do comando, no namespace efetivo
-// do cliente, aponta ao mesmo socket físico fixado pelo observador. ExecutarCompose
+// do cliente, aponta ao mesmo socket físico fixado pelo observacao. ExecutarCompose
 // revalida e mantém esse vínculo durante toda a execução, incluindo a identidade
 // do peer, sem reabrir um caminho substituível. Também protege binário e plugin.
 // Deve executar somente o comando da Partida, síncrono, sem alterações, saída
 // externa ou retentativa. A Partida não autoriza comandos Compose arbitrários.
 // Uma comparação de nomes ou um stat no namespace do chamador não basta.
 type Executor interface {
-	ConferirSocket(context.Context, observador.SocketEsperado) error
-	ExecutarCompose(context.Context, observador.SocketEsperado, implantacao.Partida) error
+	ConferirSocket(context.Context, observacao.SocketEsperado) error
+	ExecutarCompose(context.Context, observacao.SocketEsperado, implantacao.Partida) error
 }
 
 // Configuracao é fornecida pela autoridade administrativa. A chave e o executor
@@ -65,12 +65,12 @@ type Configuracao struct {
 	ObservadorAditivo ObservadorAditivo
 }
 
-type observarRetrato func(context.Context, retratoapp.Esperado) (retratoapp.Retrato, error)
+type observarRetrato func(context.Context, retrato.Esperado) (retrato.Retrato, error)
 
 // Implantar autentica a prova e usa o mesmo motor, trava e journal da implantação.
 // Nenhum executor padrão é fornecido. Sem supervisor, não há partida nem sondas.
 func Implantar(ctx context.Context, p implantacao.Pedido, c Configuracao, m *execucao.Motor) implantacao.Resultado {
-	return implantar(ctx, p, c, m, retratoapp.Observar)
+	return implantar(ctx, p, c, m, retrato.Observar)
 }
 
 func implantar(ctx context.Context, p implantacao.Pedido, c Configuracao, m *execucao.Motor, observar observarRetrato) implantacao.Resultado {
@@ -143,7 +143,7 @@ func (s ProvaConfiguracao) confere(p implantacao.Pedido) bool {
 	return true
 }
 
-func (s ProvaConfiguracao) faseAlvo() retratoapp.Esperado {
+func (s ProvaConfiguracao) faseAlvo() retrato.Esperado {
 	e := s.Base
 	e.Engine.RevisaoApp = s.Evidencia.Alvo
 	e.Engine.ImagemAppID = s.Evidencia.ImagemAlvoID
@@ -199,14 +199,14 @@ func (r *runtime) Observar(ctx context.Context, p implantacao.Plano) (implantaca
 	return atual, nil
 }
 
-func (r *runtime) conferirSocket(ctx context.Context, pin observador.SocketEsperado) error {
+func (r *runtime) conferirSocket(ctx context.Context, pin observacao.SocketEsperado) error {
 	if ctx.Err() != nil || (r.observarAditiva == nil && pin.Conferir() != nil) || r.executor.ConferirSocket(ctx, pin) != nil || ctx.Err() != nil {
 		return errRetrato
 	}
 	return nil
 }
 
-func observarFase(ctx context.Context, observar observarRetrato, e retratoapp.Esperado, banco, modelo string) (implantacao.Observacao, error) {
+func observarFase(ctx context.Context, observar observarRetrato, e retrato.Esperado, banco, modelo string) (implantacao.Observacao, error) {
 	retrato, err := observar(ctx, e)
 	if err != nil || ctx.Err() != nil || retrato.ImpressaoBanco != banco || retrato.Historico == nil {
 		return implantacao.Observacao{}, errRetrato

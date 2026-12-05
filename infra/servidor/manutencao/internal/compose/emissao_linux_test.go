@@ -19,8 +19,8 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 func chaveEmissao(nome string) ed25519.PrivateKey {
@@ -67,9 +67,9 @@ func TestEmissaoIndependenteConsumoERecusas(t *testing.T) {
 			ref.Engine.Raiz, ref.Engine.Daemon = "/somente-referencia", "engine-referencia"
 			ref.Engine.VolumeBanco.Origem = "/somente-referencia/volumes/db/_data"
 			ref.Engine.Servicos = maps.Clone(ref.Engine.Servicos)
-			ref.Engine.Servicos["app"] = observador.ServicoEsperado{ID: id("a"), Inicio: inicio, Redes: []string{"qa_interna"}}
-			ref.Engine.Servicos["db"] = observador.ServicoEsperado{ID: id("b"), Inicio: inicio, Redes: []string{"qa_interna"}}
-			ref.Engine.Servicos["caddy"] = observador.ServicoEsperado{ID: id("c"), Inicio: inicio, Redes: []string{"qa_interna"}}
+			ref.Engine.Servicos["app"] = observacao.ServicoEsperado{ID: id("a"), Inicio: inicio, Redes: []string{"qa_interna"}}
+			ref.Engine.Servicos["db"] = observacao.ServicoEsperado{ID: id("b"), Inicio: inicio, Redes: []string{"qa_interna"}}
+			ref.Engine.Servicos["caddy"] = observacao.ServicoEsperado{ID: id("c"), Inicio: inicio, Redes: []string{"qa_interna"}}
 			ref.Engine.Redes = map[string]string{"qa_interna": id("d")}
 			ref.Engine.Socket, _ = abrirSocketPrivado(t, filepath.Join(filepath.Dir(e.alias), "r.sock"))
 			ref.Banco.Socket, _ = abrirSocketPrivado(t, filepath.Join(filepath.Dir(e.alias), ".s.PGSQL.5432"))
@@ -84,10 +84,10 @@ func TestEmissaoIndependenteConsumoERecusas(t *testing.T) {
 			}
 			trocou, partidas := false, 0
 			historico := []lote.Registro{{Nome: migracaoSintetica, SHA256: shaQA([]byte(sqlSintetico)), Completa: true}}
-			pinsBase := observador.PinsReferencia{ConfigApp: id("a"), HostConfigApp: id("b"), ConfigDB: id("c"), HostConfigDB: id("d")}
+			pinsBase := observacao.PinsReferencia{ConfigApp: id("a"), HostConfigApp: id("b"), ConfigDB: id("c"), HostConfigDB: id("d")}
 			pinsAlvo := pinsBase
 			pinsAlvo.ConfigApp = id("f")
-			medir := func(_ context.Context, esperado observador.Esperado, imgBase, imgDB, hostnameDB string) (observador.PinsReferencia, error) {
+			medir := func(_ context.Context, esperado observacao.Esperado, imgBase, imgDB, hostnameDB string) (observacao.PinsReferencia, error) {
 				if esperado.Socket != ref.Engine.Socket || (partidas == 0 && imgBase != base.Identidade.Referencia) || (partidas != 0 && imgBase != alvo.Identidade.Referencia) || imgDB != db.Identidade.Referencia || hostnameDB != "db-qa" {
 					t.Fatal("observação não vinculada à receita de referência")
 				}
@@ -96,7 +96,7 @@ func TestEmissaoIndependenteConsumoERecusas(t *testing.T) {
 				}
 				return pinsBase, nil
 			}
-			observar := func(_ context.Context, esperado retratoapp.Esperado) (retratoapp.Retrato, error) {
+			observar := func(_ context.Context, esperado retrato.Esperado) (retrato.Retrato, error) {
 				if esperado.Engine.Socket != ref.Engine.Socket || esperado.Banco.Socket != ref.Banco.Socket {
 					t.Fatal("o emissor sondou a instalação a conferir")
 				}
@@ -107,11 +107,11 @@ func TestEmissaoIndependenteConsumoERecusas(t *testing.T) {
 						imagem = base.Identidade.ID
 					}
 				}
-				return retratoapp.Retrato{Fisico: observador.Retrato{App: observador.Instancia{ID: appID, Inicio: inicio}, RevisaoApp: revisao,
+				return retrato.Retrato{Fisico: observacao.Retrato{App: observacao.Instancia{ID: appID, Inicio: inicio}, RevisaoApp: revisao,
 					ImagemAppID: imagem, ImagemCandidataID: alvo.Identidade.ID, Redes: ref.Engine.Redes,
-					Preservados: map[string]observador.Instancia{"db": {ID: id("b"), Inicio: inicio}}}, RevisaoSaude: revisao, ImpressaoBanco: id("1"), Historico: historico}, nil
+					Preservados: map[string]observacao.Instancia{"db": {ID: id("b"), Inicio: inicio}}}, RevisaoSaude: revisao, ImpressaoBanco: id("1"), Historico: historico}, nil
 			}
-			executar := func(_ context.Context, pin observador.SocketEsperado, p implantacao.Plano) error {
+			executar := func(_ context.Context, pin observacao.SocketEsperado, p implantacao.Plano) error {
 				if pin != ref.Engine.Socket || p.Dados() != v {
 					t.Fatal("projeção ou socket incorreto na troca de referência")
 				}
@@ -166,7 +166,7 @@ func variarImagemEmissao(t *testing.T, img ImagemSelada, diretorio string) Image
 func conferirConsumoEmissao(t *testing.T, e *ensaio, c Configuracao, p ProvaConfiguracao, historico []lote.Registro, deriva bool) {
 	t.Helper()
 	c.Executor = &executorPrivado{pin: p.Base.Engine.Socket, apelido: e.alias, executar: func(_ context.Context, _ *exec.Cmd) error { e.partidas++; return nil }}
-	r := implantar(t.Context(), e.p, c, e.motor, func(_ context.Context, esperado retratoapp.Esperado) (retratoapp.Retrato, error) {
+	r := implantar(t.Context(), e.p, c, e.motor, func(_ context.Context, esperado retrato.Esperado) (retrato.Retrato, error) {
 		fis := esperado.Engine
 		app := fis.Servicos["app"]
 		pins := []string{id("a"), id("b")}
@@ -178,15 +178,15 @@ func conferirConsumoEmissao(t *testing.T, e *ensaio, c Configuracao, p ProvaConf
 			pins[0] = id("f")
 		}
 		if !reflect.DeepEqual(pins, []string{fis.Qualificacao.ConfigApp, fis.Qualificacao.HostConfigApp}) {
-			return retratoapp.Retrato{}, errors.New("configuração efetiva diverge")
+			return retrato.Retrato{}, errors.New("configuração efetiva diverge")
 		}
-		preservados := map[string]observador.Instancia{}
+		preservados := map[string]observacao.Instancia{}
 		for nome, s := range fis.Servicos {
 			if nome != "app" {
-				preservados[nome] = observador.Instancia{ID: s.ID, Inicio: s.Inicio}
+				preservados[nome] = observacao.Instancia{ID: s.ID, Inicio: s.Inicio}
 			}
 		}
-		return retratoapp.Retrato{Fisico: observador.Retrato{Daemon: fis.Daemon, Projeto: fis.Projeto, App: observador.Instancia{ID: app.ID, Inicio: app.Inicio}, ImagemAppID: fis.ImagemAppID, ImagemCandidataID: fis.ImagemCandidataID, RevisaoApp: fis.RevisaoApp, Redes: fis.Redes, Preservados: preservados}, ImpressaoBanco: p.ImpressaoBanco, RevisaoSaude: fis.RevisaoApp, Historico: historico}, nil
+		return retrato.Retrato{Fisico: observacao.Retrato{Daemon: fis.Daemon, Projeto: fis.Projeto, App: observacao.Instancia{ID: app.ID, Inicio: app.Inicio}, ImagemAppID: fis.ImagemAppID, ImagemCandidataID: fis.ImagemCandidataID, RevisaoApp: fis.RevisaoApp, Redes: fis.Redes, Preservados: preservados}, ImpressaoBanco: p.ImpressaoBanco, RevisaoSaude: fis.RevisaoApp, Historico: historico}, nil
 	})
 	if deriva {
 		if r.Estado != implantacao.Deferido || r.Motivo != "base_divergente" || e.partidas != 0 {

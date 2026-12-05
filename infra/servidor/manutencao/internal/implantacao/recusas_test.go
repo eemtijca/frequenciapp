@@ -162,7 +162,7 @@ func TestResultadoIncertoPreservaIntencao(t *testing.T) {
 		{"rede_substituida", "observar,subir,observar,", func(d *duble) {
 			d.posterior.Redes = map[string]string{"prova-fa_interna": id("7")}
 		}},
-		{"historico_reusado_pelo_observador", "observar,subir,observar,", func(d *duble) {
+		{"historico_reusado_pelo_observacao", "observar,subir,observar,", func(d *duble) {
 			d.partida = func(context.Context, implantacao.Partida) error {
 				d.posterior.Historico[0].SHA256 = id("7")
 				return nil

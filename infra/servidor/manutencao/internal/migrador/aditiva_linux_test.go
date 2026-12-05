@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 func TestAditivaRecusaAntesDoCliente(t *testing.T) {
@@ -101,7 +101,7 @@ func TestAditivaExigeSocketFisicoEMarcadorVinculado(t *testing.T) {
 	p.IntencaoSHA256 = strings.Repeat("b", 64)
 	identidade := p.Aprovacao.Identidade
 	d := migrador.Destino{PSQL: cliente, Socket: dir, Porta: 5432, Banco: identidade.Banco, Usuario: identidade.Usuario,
-		SocketEsperado: observador.SocketEsperado{Caminho: nome, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}}
+		SocketEsperado: observacao.SocketEsperado{Caminho: nome, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}}
 	if err := migrador.ConferirDestinoAditivo(d, identidade); !errors.Is(err, migrador.ErrDestino) {
 		t.Fatalf("Pin de arquivo comum aceito: %v.", err)
 	}

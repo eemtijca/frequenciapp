@@ -54,7 +54,7 @@ func TestRetomadaEntreGeracoesAssinadasQA(t *testing.T) {
 		precisaRetomada(t, os.Mkdir(c, 0700))
 		return c
 	}
-	qa := ambienteRetomada{trava: dir("trava"), journal: dir("journal"), efeito: dir("aplicador"), prova: dir("observador")}
+	qa := ambienteRetomada{trava: dir("trava"), journal: dir("journal"), efeito: dir("aplicador"), prova: dir("observacao")}
 	lock := filepath.Join(qa.trava, "operacoes-"+alvoRetomadaQA+".lock")
 	f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_RDONLY, 0600)
 	precisaRetomada(t, err)
@@ -193,7 +193,7 @@ func (q ambienteRetomada) comando(ctx context.Context, motor string, args ...str
 			bwrap = append(bwrap, "--bind", q.efeito, "/aplicador")
 		}
 		if args[0] == "ensaio-retomar" || args[0] == "ensaio-disparo" {
-			bwrap = append(bwrap, "--ro-bind", q.prova, "/observador")
+			bwrap = append(bwrap, "--ro-bind", q.prova, "/observacao")
 		}
 	}
 	cmd := exec.CommandContext(ctx, "/usr/bin/setpriv", append(bwrap, append([]string{"/motor"}, args...)...)...)

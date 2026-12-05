@@ -17,15 +17,15 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 const modoSQLPrimeiroPaiQA = "FA_QA_SQL_PRIMEIRO_PAI"
 const dirMarcadorAtorQA = "/autorizacao"
 
 type entradaSQLPrimeiroPaiQA struct {
-	Pin            observador.SocketEsperado
+	Pin            observacao.SocketEsperado
 	Aprovacao      migrador.Aprovacao
 	Rede           string
 	Marcador       pinoAtorPrimeiroPaiQA
@@ -230,7 +230,7 @@ func emitirPrimeiroPaiProvisionadoQA(t *testing.T, ctx context.Context, p pedido
 			_ = intencao.raiz.Close()
 		}
 	}()
-	ator := AtorDDLReferencia{MedirDados: func(ctx context.Context, b retratoapp.BancoEsperado) (string, error) {
+	ator := AtorDDLReferencia{MedirDados: func(ctx context.Context, b retrato.BancoEsperado) (string, error) {
 		if b != pilha.banco.Banco {
 			return "", errReferenciaPrimeiroPaiQA
 		}

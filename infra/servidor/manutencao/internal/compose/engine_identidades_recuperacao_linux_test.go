@@ -220,7 +220,7 @@ func TestDDLPrimeiroPaiIdentidadeDaRecuperacao(t *testing.T) {
 	} {
 		t.Run(caso.nome, func(t *testing.T) {
 			if h, err := observar(t.Context(), caso.banco, caso.schema); err == nil || h != "" {
-				t.Fatal("observador devolveu prova fora do escopo do receptor")
+				t.Fatal("observacao devolveu prova fora do escopo do receptor")
 			}
 			semConexaoRecuperacaoQA(t, destino)
 		})
@@ -234,7 +234,7 @@ func TestDDLPrimeiroPaiIdentidadeDaRecuperacao(t *testing.T) {
 		previsto.Cluster, previsto.Socket = banco.Banco.Cluster, filepath.Dir(banco.Banco.Socket.Caminho)
 		ler := vincularLeitorRecuperacaoPrimeiroPaiQA(previsto, banco.Banco, h, g.historico, cliente)
 		if h, err := ler(t.Context(), previsto, "public"); err == nil || h != "" {
-			t.Fatal("observador devolveu prova sem o inode fixado do receptor")
+			t.Fatal("observacao devolveu prova sem o inode fixado do receptor")
 		}
 		semConexaoRecuperacaoQA(t, listener)
 	})
