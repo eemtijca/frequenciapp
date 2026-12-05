@@ -1,0 +1,11 @@
+<!-- Define o caminho que avalia uma atualização e troca somente o app. -->
+
+# Decisão one-shot de atualização
+
+Coordenação interna do recorte que troca somente o app, sem ligação ao lançador estável, aos agendadores ou à produção.
+
+`Executar` recebe do supervisor a política da `agenda`, os modelos Compose já resolvidos, os inventários Git e as expectativas de qualificação. A decisão é avaliada para um candidato por vez. A projeção é refeita com `implantacao.Preparar`; mudanças operacionais, revisão fora do primeiro pai, histórico não conferido ou reescrito e lotes novos ficam sem aplicação. `requer_ensaio` não é elegibilidade para executar DDL. O migrador operacional de ensaio tem autorização efêmera e backup recuperável vinculados a uma intenção própria. Chamá-lo antes de `Implantar` consumiria outra intenção e não protegeria a transição inteira, portanto este recorte não o chama nem tenta um fallback.
+
+A troca usa `runtimecompose.Implantar`. O adaptador verifica a prova de configuração separada, observa identidade, imagem e histórico efetivos, e usa `execucao.Motor` para verificar e consumir a sequência do recibo assinado na mesma intenção que protege a troca do app. A janela e a autoridade são reconferidas sob a trava e novamente antes de entregar a partida ao executor selado. Não são fornecidos executor ou autoridade padrão. Não há contador paralelo, publicação de imagem, repetição, rollback ou retomada automática. Se a intenção já existe e a partida ou a prova final não é conclusiva, o journal a preserva como pendente.
+
+A suíte sintética exercita dois ciclos consecutivos com a mesma trava, journal real, recibos assinados e uma pilha em memória que só muda ao receber a projeção selada. Ela não prova saúde HTTP, funcionamento do banco ou execução do Compose no caminho integrado. A fixture hospedada de Compose existente é separada e depende de um runner descartável que satisfaça suas guardas, com dois Engines isolados para emissão e consumo; `go test ./...` local não a executa. Mesmo uma rodada hospedada aprovada não autoriza produção, não prova exclusão de escritores legados na instalação real nem habilita a classe com migração. A projeção da agenda e a prova de continuidade do journal continuam a cargo do supervisor protegido.

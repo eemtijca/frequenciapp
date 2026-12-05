@@ -1,0 +1,12 @@
+# Descreve o disparo civil do backup Go, sem registro em timers.target.
+[Unit]
+Description=Disparo diário do backup Go do FrequenciApp (entrega inativa)
+ConditionPathExists=/etc/frequenciapp/manutencao-go/agendamento-autorizado
+RefuseManualStart=yes
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 America/Fortaleza
+AccuracySec=1s
+RandomizedDelaySec=0
+Persistent=no
+Unit=frequenciapp-manutencao-go-backup.service

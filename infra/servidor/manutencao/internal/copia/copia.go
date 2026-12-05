@@ -1,0 +1,456 @@
+// Orquestra o dump em fluxo, a publicação do conjunto e o ensaio de recuperação.
+package copia
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/limites"
+)
+
+// Motor recebe os binários confiáveis do ensaio. Age não nulo seleciona age;
+// caso contrário, usa GPG com chaveiro privado. Não há fallback entre cifras.
+// A geração usa só a chave pública; a restauração exige a identidade privada
+// sintética sem interação. O isolamento é responsabilidade do lançador.
+type Motor struct {
+	DiretorioPostgres, BinarioGPG, ChaveiroGPG string
+	Age                                        *ConfiguracaoAge
+	// LimiteDump é o teto do dump claro. Zero usa o padrão de 4 GiB.
+	LimiteDump int64
+}
+
+// Conjunto identifica um recibo cujo hash deve ser guardado fora do armazenamento.
+type Conjunto struct {
+	Base         string `json:"base"`
+	ReciboSHA256 string `json:"reciboSha256"`
+}
+
+const limiteCifraLegado = 8 << 30
+const prazo = 5 * time.Minute
+
+func (m Motor) limiteDump() int64 {
+	if m.LimiteDump <= 0 {
+		return limites.Dump
+	}
+	return m.LimiteDump
+}
+
+func (m Motor) limiteDumpValido() bool {
+	return m.LimiteDump >= 0 && m.LimiteDump <= limites.Dump
+}
+
+func (m Motor) limiteCifra() int64 {
+	return m.limiteDump() + limites.CifraMargem
+}
+
+var (
+	padraoBase   = regexp.MustCompile(`^frequenciapp-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$`)
+	padraoHash   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	padraoChave  = regexp.MustCompile(`^(?:[A-F0-9]{40}|[A-F0-9]{64})$`)
+	padraoSchema = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
+)
+
+type escritaLimitada struct {
+	w        io.Writer
+	restante int64
+}
+
+func (l *escritaLimitada) Write(p []byte) (int, error) {
+	if int64(len(p)) > l.restante {
+		return 0, errors.New("Limite de bytes do ensaio excedido.")
+	}
+	n, err := l.w.Write(p)
+	l.restante -= int64(n)
+	return n, err
+}
+
+func (m Motor) cifra() string {
+	if m.Age != nil {
+		return "age"
+	}
+	return "gpg"
+}
+
+func (m Motor) pinValido(chave string) bool {
+	if m.Age != nil {
+		return m.BinarioGPG == "" && m.ChaveiroGPG == "" && padraoHash.MatchString(chave)
+	}
+	return padraoChave.MatchString(chave)
+}
+
+func (m Motor) validar(schema, chave string) error {
+	if !m.limiteDumpValido() {
+		return errors.New("Limite do dump fora do contrato de custódia.")
+	}
+	if !caminhoAbsoluto(m.DiretorioPostgres) || !padraoSchema.MatchString(schema) || !m.pinValido(chave) ||
+		(m.Age == nil && (!caminhoAbsoluto(m.BinarioGPG) || !diretorioPrivado(m.ChaveiroGPG))) ||
+		(m.Age != nil && !caminhoAbsoluto(m.Age.Binario)) {
+		return errors.New("Configuração inválida para o ensaio de cópia.")
+	}
+	return nil
+}
+
+func (m Motor) gpg(ctx context.Context, args ...string) *exec.Cmd {
+	return comando(ctx, m.BinarioGPG, append([]string{"--no-options", "--homedir", m.ChaveiroGPG, "--batch", "--no-tty",
+		"--disable-dirmngr", "--no-auto-key-retrieve", "--pinentry-mode", "error", "--output", "-"}, args...)...)
+}
+
+func (m Motor) cifrador(ctx context.Context, destinatario string) *exec.Cmd {
+	if m.Age != nil {
+		return comando(ctx, m.Age.Binario, "--encrypt", "--recipient", destinatario)
+	}
+	return m.gpg(ctx, "--trust-model", "always", "--recipient", destinatario+"!", "--encrypt")
+}
+
+func sobTrava(diretorio string) (*os.Root, *os.File, error) {
+	falha := errors.New("Armazenamento privado ou trava indisponível para a cópia.")
+	if !diretorioPrivado(diretorio) {
+		return nil, nil, falha
+	}
+	raiz, err := os.OpenRoot(diretorio)
+	if err != nil {
+		return nil, nil, falha
+	}
+	f, err := raiz.OpenFile(".copia.lock", os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
+	if err == nil {
+		if i, err := f.Stat(); err == nil && i.Mode().IsRegular() && i.Mode().Perm() == 0600 && donoAtual(i) && syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+			return raiz, f, nil
+		}
+		_ = f.Close()
+	}
+	_ = raiz.Close()
+	return nil, nil, falha
+}
+
+// Gerar publica no diretório privado um conjunto v1 local, sem ponteiro global.
+// chave é o fingerprint da subchave GPG ou o SHA-256 independente dos
+// bytes do arquivo de destinatário age. A listagem não comprova recuperação.
+func (m Motor) Gerar(ctx context.Context, origem Banco, schema, diretorio, chave string) (Conjunto, error) {
+	return m.gerar(ctx, origem, schema, diretorio, chave, "")
+}
+
+func (m Motor) gerar(ctx context.Context, origem Banco, schema, diretorio, chave, ambiente string) (Conjunto, error) {
+	var zero Conjunto
+	if err := m.validar(schema, chave); err != nil {
+		return zero, err
+	}
+	raiz, trava, err := sobTrava(diretorio)
+	if err != nil {
+		return zero, err
+	}
+	defer raiz.Close()
+	defer trava.Close()
+	ctx, cancel := context.WithTimeout(ctx, prazo)
+	defer cancel()
+	destinatario := chave
+	var fonte *os.File
+	if ambiente != "" {
+		fonte, err = abrirAmbiente(ambiente)
+		if err != nil {
+			return zero, err
+		}
+		defer fonte.Close()
+	}
+	if m.Age != nil {
+		destinatario, err = m.Age.destinatario(chave)
+		if err != nil {
+			return zero, err
+		}
+	}
+	antes, socket, err := m.observar(ctx, origem, schema, false)
+	if err != nil || !antes.Schema {
+		return zero, errors.New("Origem e schema do dump não comprovados.")
+	}
+	var sufixo [4]byte
+	if _, err := rand.Read(sufixo[:]); err != nil {
+		return zero, errors.New("Não foi possível identificar o conjunto.")
+	}
+	agora := time.Now().UTC()
+	base := fmt.Sprintf("frequenciapp-%s-%x", agora.Format("20060102T150405Z"), sufixo)
+	etapa := ".parcial-" + base
+	falha := errors.New("Não foi possível persistir o conjunto de backup.")
+	if err := raiz.Mkdir(etapa, 0700); err != nil {
+		return zero, falha
+	}
+	defer raiz.RemoveAll(etapa)
+	nome := base + ".dump." + m.cifra()
+	dump, err := raiz.OpenFile(filepath.Join(etapa, nome), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return zero, falha
+	}
+	h := sha256.New()
+	err = m.gerarFluxo(ctx, origem, schema, destinatario, io.MultiWriter(dump, h))
+	sinc, fechou := dump.Sync(), dump.Close()
+	if err != nil {
+		return zero, err
+	}
+	if sinc != nil || fechou != nil {
+		return zero, falha
+	}
+	depois, final, err := m.observar(ctx, origem, schema, false)
+	if err != nil || antes != depois || !os.SameFile(socket, final) {
+		return zero, errors.New("Origem do dump mudou durante a geração.")
+	}
+	sha := fmt.Sprintf("%x", h.Sum(nil))
+	checksum := checksumDoDump(sha, nome)
+	r := novoRecibo(base, agora, origem, schema, m.cifra(), chave, nome, sha, checksum)
+	if fonte != nil {
+		nome := nomeAmbiente(base, m.cifra())
+		sha, err := m.cifrarAmbiente(ctx, raiz, etapa, nome, destinatario, fonte)
+		if err != nil {
+			return zero, err
+		}
+		checksum := checksumDoDump(sha, nome)
+		if err := gravar(raiz, filepath.Join(etapa, nome+".sha256"), checksum); err != nil {
+			return zero, falha
+		}
+		r.Artefatos = append(r.Artefatos, artefato{nome, sha}, artefato{nome + ".sha256", hash(checksum)})
+	}
+	recibo, err := json.Marshal(r)
+	if err != nil {
+		return zero, falha
+	}
+	recibo = append(recibo, '\n')
+	if err := gravar(raiz, filepath.Join(etapa, nome+".sha256"), checksum); err != nil {
+		return zero, falha
+	}
+	if err := gravar(raiz, filepath.Join(etapa, base+".confirmado.json"), recibo); err != nil {
+		return zero, falha
+	}
+	if ctx.Err() != nil {
+		return zero, errors.New("Geração cancelada antes da publicação.")
+	}
+	if _, err := raiz.Lstat(base); !errors.Is(err, os.ErrNotExist) {
+		return zero, falha
+	}
+	if err := sincronizar(raiz, etapa); err != nil {
+		return zero, falha
+	}
+	if err := raiz.Rename(etapa, base); err != nil {
+		return zero, falha
+	}
+	if err := sincronizar(raiz, "."); err != nil {
+		return zero, errors.New("Conjunto preservado; durabilidade da publicação incerta.")
+	}
+	return Conjunto{base, hash(recibo)}, nil
+}
+
+func (m Motor) gerarFluxo(ctx context.Context, origem Banco, schema, destinatario string, destino io.Writer) error {
+	// A listagem para no catálogo. Mantemos o leitor até EOF para não truncar a cifra.
+	rc, wc, err := os.Pipe()
+	falha := errors.New("Falha ao gerar, listar ou cifrar o dump PostgreSQL.")
+	if err != nil {
+		return falha
+	}
+	defer rc.Close()
+	defer wc.Close()
+	rl, wl, err := os.Pipe()
+	if err != nil {
+		return falha
+	}
+	defer rl.Close()
+	defer wl.Close()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	limiteDumpBytes, limiteCifraBytes := m.limiteDump(), m.limiteCifra()
+	cifra := m.cifrador(ctx, destinatario)
+	limitada := &escritaLimitada{w: destino, restante: limiteCifraBytes}
+	cifra.Stdin, cifra.Stdout = rc, limitada
+	lista := comando(ctx, filepath.Join(m.DiretorioPostgres, "pg_restore"), "--list")
+	lista.Stdin = rl
+	cifrou, listou := make(chan error, 1), make(chan error, 1)
+	go func() {
+		err := cifra.Run()
+		_ = rc.Close()
+		if err != nil {
+			cancel()
+		}
+		cifrou <- err
+	}()
+	go func() {
+		err := lista.Run()
+		if err != nil {
+			cancel()
+		} else {
+			_, err = io.Copy(io.Discard, rl)
+		}
+		_ = rl.Close()
+		listou <- err
+	}()
+	dump := m.postgres(ctx, origem, "pg_dump", "--no-password", "--format=custom", "--no-publications", "--no-subscriptions",
+		"--strict-names", "--lock-wait-timeout=30s", "--schema="+schema)
+	dump.Stdout = &escritaLimitada{w: io.MultiWriter(wc, wl), restante: limiteDumpBytes}
+	produziu := dump.Run()
+	_ = wc.Close()
+	_ = wl.Close()
+	if produziu != nil {
+		cancel()
+	}
+	a, b := <-cifrou, <-listou
+	if produziu != nil || a != nil || b != nil || limitada.restante == limiteCifraBytes || ctx.Err() != nil {
+		return falha
+	}
+	return nil
+}
+
+// Restaurar só escreve em um cluster descartável distinto, previamente vazio.
+// Em falha após iniciar pg_restore, não repete nem executa rollback externo.
+func (m Motor) Restaurar(ctx context.Context, origem, destino Banco, schema, diretorio string, c Conjunto, chave string) error {
+	return m.restaurar(ctx, origem, destino, schema, diretorio, c, chave, nil)
+}
+
+// RestaurarAutorizado revalida a autorização de escrita após conferir e decifrar
+// o dump, sem usá-la para dispensar a guarda do socket e do destino vazio.
+func (m Motor) RestaurarAutorizado(ctx context.Context, origem, destino Banco, schema, diretorio string, c Conjunto, chave string, autorizar func(context.Context) error) error {
+	if autorizar == nil {
+		return errors.New("Autoridade da restauração não confirmada.")
+	}
+	return m.restaurar(ctx, origem, destino, schema, diretorio, c, chave, autorizar)
+}
+
+func (m Motor) restaurar(ctx context.Context, origem, destino Banco, schema, diretorio string, c Conjunto, chave string, autorizar func(context.Context) error) error {
+	if err := m.validar(schema, chave); err != nil {
+		return err
+	}
+	if !origem.valido() || !destino.valido() || origem.Cluster == destino.Cluster || !padraoBase.MatchString(c.Base) || !padraoHash.MatchString(c.ReciboSHA256) {
+		return errors.New("Origem, conjunto ou destino descartável inválido ou não distinto.")
+	}
+	raiz, trava, err := sobTrava(diretorio)
+	if err != nil {
+		return err
+	}
+	defer raiz.Close()
+	defer trava.Close()
+	ctx, cancel := context.WithTimeout(ctx, prazo)
+	defer cancel()
+	li, _, err := conferirRecibo(raiz, c, origem, schema, m.cifra(), chave)
+	if err != nil {
+		return err
+	}
+	cifra, err := abrirArtefato(raiz, filepath.Join(c.Base, li.Nome), m.limiteCifra())
+	if err != nil {
+		return err
+	}
+	defer cifra.Close()
+	return m.restaurarDump(ctx, destino, schema, chave, cifra, li.SHA256, autorizar)
+}
+
+func (m Motor) restaurarDump(ctx context.Context, destino Banco, schema, chave string, cifra io.Reader, sha string, autorizar func(context.Context) error) error {
+	// Nada do texto claro sai para pg_restore até a decifra terminar e o hash dos
+	// mesmos bytes consumidos conferir. Um decrypt que falha tarde não escreve no banco.
+	h := sha256.New()
+	entrada := &io.LimitedReader{R: io.TeeReader(cifra, h), N: m.limiteCifra() + 1}
+	pasta, err := os.MkdirTemp("", "fa-restauracao-")
+	if err != nil {
+		return errors.New("Diretório temporário da restauração indisponível.")
+	}
+	defer os.RemoveAll(pasta)
+	claro, err := os.OpenFile(filepath.Join(pasta, "dump"), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return errors.New("Arquivo temporário da restauração indisponível.")
+	}
+	defer claro.Close()
+	// Desvincula o nome imediatamente: o descritor continua válido para a
+	// leitura, mas uma interrupção abrupta não deixa o texto claro nomeado.
+	if err := os.Remove(filepath.Join(pasta, "dump")); err != nil {
+		return errors.New("Arquivo temporário da restauração não pôde ser desvinculado.")
+	}
+	saida := &escritaLimitada{w: claro, restante: m.limiteDump()}
+	if err := m.decifrar(ctx, chave, entrada, saida); err != nil {
+		return err
+	}
+	info, err := claro.Stat()
+	if err != nil || entrada.N == 0 || fmt.Sprintf("%x", h.Sum(nil)) != sha || info.Size() == 0 || info.Size() > m.limiteDump() {
+		return errors.New("A cifra, o checksum ou o destinatário do dump não conferem.")
+	}
+	if errors.Join(claro.Sync(), seekInicio(claro)) != nil {
+		return errors.New("O dump decifrado não pôde ser preparado para leitura.")
+	}
+	lista := comando(ctx, filepath.Join(m.DiretorioPostgres, "pg_restore"), "--list")
+	lista.Stdin = claro
+	if lista.Run() != nil {
+		return errors.New("O dump decifrado não passou na listagem PostgreSQL.")
+	}
+	antes, socket, err := m.observar(ctx, destino, schema, true)
+	if err != nil || !antes.Vazio {
+		return errors.New("Banco descartável distinto e vazio não comprovado.")
+	}
+	if autorizar != nil {
+		if err := autorizar(ctx); err != nil {
+			return err
+		}
+	}
+	atual, err := destino.infoSocket()
+	if err != nil || !os.SameFile(socket, atual) || ctx.Err() != nil {
+		return errors.New("Alvo de restauração mudou antes da escrita.")
+	}
+	if err := seekInicio(claro); err != nil {
+		return errors.New("O dump decifrado não pôde ser relido para a escrita.")
+	}
+	aplicar := m.postgres(ctx, destino, "pg_restore", "--no-password", "--dbname="+destino.Nome, "--clean", "--if-exists",
+		"--single-transaction", "--exit-on-error", "--no-owner", "--no-acl")
+	aplicar.Stdin = claro
+	if aplicar.Run() != nil {
+		return errors.New("A restauração iniciou sem confirmação de sucesso; verificar o destino antes de repetir.")
+	}
+	depois, final, err := m.observar(ctx, destino, schema, false)
+	if err != nil || !depois.Schema || antes.Inicio != depois.Inicio || !os.SameFile(socket, final) {
+		return errors.New("A restauração terminou, mas o destino não pôde ser confirmado.")
+	}
+	return nil
+}
+
+func seekInicio(f *os.File) error {
+	_, err := f.Seek(0, io.SeekStart)
+	return err
+}
+
+func (m Motor) decifrar(ctx context.Context, chave string, entrada io.Reader, saida io.Writer) error {
+	if m.Age != nil {
+		return m.Age.decifrar(ctx, chave, entrada, saida)
+	}
+	var status bytes.Buffer
+	cmd := m.gpg(ctx, "--status-fd", "2", "--decrypt")
+	cmd.Stdin, cmd.Stdout = entrada, saida
+	cmd.Stderr = &escritaLimitada{w: &status, restante: 64 << 10}
+	if cmd.Run() != nil || !decifraConferida(status.String(), chave) {
+		return errors.New("A cifra, o checksum ou o destinatário do dump não conferem.")
+	}
+	return nil
+}
+
+func decifraConferida(status, chave string) bool {
+	certa, ok := false, false
+	for _, l := range strings.Split(status, "\n") {
+		p := strings.Fields(l)
+		if len(p) < 2 || p[0] != "[GNUPG:]" {
+			continue
+		}
+		switch p[1] {
+		case "DECRYPTION_KEY":
+			if len(p) < 3 || p[2] != chave || certa {
+				return false
+			}
+			certa = true
+		case "DECRYPTION_OKAY":
+			if ok {
+				return false
+			}
+			ok = true
+		}
+	}
+	return certa && ok
+}

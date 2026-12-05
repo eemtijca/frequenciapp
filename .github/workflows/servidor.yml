@@ -33,6 +33,97 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  manutencao-go:
+    name: Diagnóstico e testes da manutenção em Go
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra/servidor/manutencao
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Preparar Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.11"
+          cache: false
+
+      - name: Conferir formatação, testes e compilação
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+          GOENV: "off"
+          GOPROXY: "off"
+          GOSUMDB: "off"
+          GOTOOLCHAIN: local
+          GOWORK: "off"
+        run: |
+          test "$(go version)" = 'go version go1.26.11 linux/amd64'
+          diffs=$(gofmt -l .)
+          if [[ -n $diffs ]]; then
+            printf 'Arquivos fora de formato:\n%s\n' "$diffs" >&2
+            exit 1
+          fi
+          go test -count=1 -timeout=2m ./...
+          go vet ./...
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-manutencao" .
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-manutencao-supervisor" ./cmd/frequenciapp-manutencao-supervisor
+
+      - name: Confirmar o caso de pin ilegível
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+          GOENV: "off"
+          GOPROXY: "off"
+          GOSUMDB: "off"
+          GOTOOLCHAIN: local
+          GOWORK: "off"
+        run: |
+          set -o pipefail
+          go test -count=1 -run '^TestStatusRecusaPinsIlegivel$' -v . | tee "$RUNNER_TEMP/pin.log"
+          grep -q -- '--- PASS: TestStatusRecusaPinsIlegivel' "$RUNNER_TEMP/pin.log"
+          if grep -q -- '--- SKIP' "$RUNNER_TEMP/pin.log"; then
+            printf 'O caso de pin ilegível foi pulado; o CI precisa rodar como não-root.\n' >&2
+            exit 1
+          fi
+
+  manutencao-go-compose:
+    name: Compose descartável (${{ matrix.ensaio }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        ensaio: [troca, preparo-ddl, transicao-ddl, troca-ddl]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Preparar Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.11"
+          cache: false
+
+      - name: Instalar ferramentas do ensaio no runner descartável
+        shell: bash
+        run: |
+          bash tests/servidor/manutencao-go/ensaiar.sh --verificar-ambiente
+          sudo -n apt-get update
+          sudo -n apt-get install --no-install-recommends -y bubblewrap skopeo
+
+      - name: Executar o ensaio no Engine privado
+        shell: bash
+        env:
+          ENSAIO: ${{ matrix.ensaio }}
+        run: bash tests/servidor/manutencao-go/ensaiar.sh "--$ENSAIO"
+
   validar:
     name: Compose, proxies, scripts e workflows
     runs-on: ubuntu-latest
@@ -87,7 +178,7 @@ jobs:
 
       - name: Ensaiar chart Kubernetes
         run: |
-          docker run --rm -v "$PWD:/repo" -w /repo koalaman/shellcheck:stable \
+          docker run --rm -v "$PWD:/repo" -w /repo koalaman/shellcheck:stable@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d \
             -x tests/kubernetes/validar.sh \
             infra/kubernetes/frequenciapp/files/verificar-backup.sh
           bash tests/kubernetes/validar.sh

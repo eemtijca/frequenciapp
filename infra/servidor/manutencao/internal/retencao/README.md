@@ -1,0 +1,35 @@
+<!-- Documenta a seleção de candidatos e a execução local da retenção. -->
+
+# Catálogo e plano de retenção
+
+`Planejar` seleciona candidatos de um retrato em memória, sem I/O. O plano é um diagnóstico dos dados observados, não uma autorização de mutação ou uma prova de recuperação.
+
+## Contrato de integração
+
+`Planejar(politica, catalogo, observacao, pins)` trata uma cópia por chamada (`Local` ou `Espelho`). As entradas devem ser produzidas pelo chamador confiável no mesmo recorte consistente, sem alterações concorrentes e sem pendências de upload ou de expurgo. Ausência comprovada de entradas é diferente de falha ou leitura parcial. O pacote não adquire travas, não reconcilia journal nem interpreta os marcadores operacionais.
+
+- `Politica`: alvo, banco, schema e destino da instalação, cópia escolhida, instante de avaliação, validade máxima da observação, mínimo e dias explícitos. Destino vazio é válido para cópia local sem espelho. Mínimo zero precisa ser informado; dias zero desativam a seleção. Não há padrão implícito nem autorização para reduzir o mínimo.
+- `Catalogo`: enumeração completa dos recibos confirmados na autoridade persistente. Cada `Recibo` fornece nome, bytes originais v1 e SHA-256 de referência independente dos bytes observados na cópia. Não montar esse catálogo a partir de listagem do próprio espelho, nem promover `ultimo-backup.json` a recibo.
+- `Observacao`: inventário completo e recente de uma única cópia, com escopo e instante aferidos pelo adaptador. Cada filho direto é identificado pelo nome exato; marcar `Regular` somente para arquivo regular, sem seguir links. Preencher `SHA256` apenas depois de conferir integralmente os bytes da mesma identidade observada. O hash do catálogo, o tamanho, o nome do objeto e `remotoVerificado` não substituem essa leitura. Projeções local e do espelho precisam ser obtidas separadamente, mesmo quando informam nomes iguais.
+- `Pins`: projeção completa das bases protegidas. O adaptador deve verificar o escopo, os pins legados em `dados/pins`, o journal associado e as demais referências que a instalação protege (como o ponteiro vigente, se aplicável). Proteger pela base é conservador: um pin impede a seleção mesmo se o conjunto não contar no mínimo ou já não constar no catálogo. Se não for possível determinar a base de um pin ou comprovar o inventário, não declarar a projeção completa. O pacote não abre `pin.json`, não valida pins físicos nem os libera.
+
+## Regras de seleção
+
+- Reconhece recibos v1 `age` e `gpg`, com dump e sidecar, par opcional de ambiente e origem opcional de pré-migração. Confere o hash dos bytes originais do recibo e a associação de cada sidecar pelo SHA-256 do conteúdo canônico: `<sha256>  <nome>\n`. A origem, quando presente, precisa ser coerente com os campos v1, mas não comprova a identidade física do banco. Recibo anterior ou sem banco identificado não é adotado automaticamente.
+- Só conta conjuntos inteiros com escopo exato, data válida e não posterior à observação, e todos os membros observados como arquivos regulares com hashes coincidentes, incluindo o recibo. O espelho exige ainda a confirmação remota no recibo. Conjunto ausente, parcial, divergente ou de outro escopo não consome o mínimo. Arquivos sem recibo não contam nem entram no plano.
+- Preserva os `Minimo` conjuntos confirmados mais recentes e todos os pins. Só sugere os demais se a idade for estritamente maior que `Dias` de 24 horas em UTC. Ordena os candidatos por instante decrescente e desempata pela base decrescente. Cada candidato contém somente os nomes exatos e hashes, na ordem dump, checksum, ambiente e checksum quando presentes, e recibo por último.
+- Recusa sem plano parcial se política, catálogo, observação ou pins forem inválidos ou incompletos. Bases repetidas, chaves JSON duplicadas, versões não reconhecidas e nomes ambíguos no inventário também bloqueiam. A recusa de recibos inválidos no catálogo local é deliberadamente mais conservadora que ignorá-los.
+
+## Execução local em Linux
+
+`ExecutarLocal` usa `execucao.Motor.ExecutarPreparado`. A consulta confiável de `EstadoLocal` só ocorre sob o inode da trava comum, após os gates do legado e do journal. A autoridade fornece o descritor da raiz privada adotada, o alvo operacional, a política e o catálogo com hashes independentes dos arquivos locais. Os pins devem incluir as referências protegidas, inclusive o ponteiro vigente quando aplicável. Política, catálogo, referências e armazenamento devem permanecer sob a mesma exclusão. O executor não descobre nem adota sua própria autoridade.
+
+A raiz exclusiva contém os conjuntos Go em subdiretórios pela base, com diretórios `0700` e arquivos `0600` do UID efetivo. Um conjunto do escopo que esteja ausente não conta para o mínimo. Se estiver presente, só um conjunto completo, com os nomes exatos e hashes relidos, é aceito. Um conjunto presente que não confira ou um resíduo de publicação ou expurgo bloqueia a operação. Nomes alheios ao catálogo não são selecionados. O executor não altera catálogo de referência, pins ou ponteiro. Não há expurgo no formato legado de diretório plano.
+
+A rotina Go fornece `Preservar` com a base e o SHA-256 do recibo do backup recém-concluído. Se essa referência não constar do catálogo completo ou não conferir no armazenamento, o executor recusa antes da intenção. Se conferir, acrescenta a base à seleção de pins sem alterar o inventário do chamador. A rotina também fornece `ConferirVigencia`, que revalida a mesma autoridade antes da intenção, da quarentena e do desfecho.
+
+Sem candidato não há tentativa. Havendo candidatos, a intenção vincula o primeiro conjunto do plano, com seus nomes, hashes e identidades físicas. Depois da intenção durável, o executor revalida os inodes e a montagem, move apenas esse conjunto para uma quarentena privada no mesmo armazenamento e sincroniza os diretórios. Antes de excluir, relê os hashes dos mesmos arquivos na quarentena. Remove apenas os nomes conferidos, sem remoção recursiva, e sincroniza o resultado. O observador confirma a ausência no local original e na quarentena e a preservação dos demais conjuntos observados antes de registrar `aplicado`.
+
+Falha após a intenção deixa a tentativa pendente. O movimento e as exclusões de membros não formam uma transação única: pode restar uma quarentena total ou parcial. Não há repetição, expurgo automático da quarentena ou retomada específica de retenção. A ausência dos arquivos, isoladamente, não autoriza fechar uma tentativa interrompida.
+
+O executor usa descritores e o identificador de montagem do `procfs`, rejeita links físicos e simbólicos nos membros e depende do isolamento dos escritores. O `flock` não protege contra administradores ou processos com acesso de escrita que o ignorem. Não compartilhe a raiz com chamadas diretas de cópia que usem apenas `.copia.lock`. A integração com a autoridade de uma instalação real e a garantia de um único escritor no corte permanecem pendentes. O executor não é uma entrada operacional da CLI ou do agendador e não acessa espelho ou Dropbox.
