@@ -40,13 +40,17 @@ registrar build /usr/bin/setpriv --no-new-privs /usr/bin/bwrap --unshare-all --u
       fi
       return "$rc"
     }
-    simbolos_escrita="internal/custodia\\.\\(\\*Custodia\\)\\.(Fixar|Concluir|ConfirmarTerminal|confirmarTerminal)|internal/custodia\\.(criarMembro|gravarRegistro|publicarTerminal)"
+    simbolos_escrita="internal/custodia\\.\\(\\*Custodia\\)\\.(Fixar|Concluir|ConfirmarTerminal|confirmarTerminal)|internal/custodia\\.(criarMembro|gravarRegistro|publicarTerminal|ligarTerminal)"
     if procurar "$nm_supervisor" -E "$simbolos_escrita"; then
       echo "símbolo de escrita da custódia no supervisor" >&2
       exit 1
     fi
     nm_ator=$(go tool nm /out/ator) || { echo "go tool nm do ator falhou" >&2; exit 1; }
-    for simbolo in "(*Custodia).Fixar" "(*Custodia).Concluir" "(*Custodia).confirmarTerminal" "criarMembro" "gravarRegistro" "publicarTerminal"; do
+    if ! procurar "$nm_ator" -E "$simbolos_escrita"; then
+      echo "o mesmo classificador da custódia não encontrou o ator" >&2
+      exit 1
+    fi
+    for simbolo in "(*Custodia).Fixar" "(*Custodia).Concluir" "(*Custodia).confirmarTerminal" "criarMembro" "gravarRegistro" "publicarTerminal" "ligarTerminal"; do
       if ! procurar "$nm_ator" -F "internal/custodia.$simbolo"; then
         echo "símbolo de controle ausente no ator: $simbolo" >&2
         exit 1
