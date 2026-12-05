@@ -31,11 +31,11 @@ func vinculoTeste(dumpBytes, ambienteBytes, reciboBytes int64, ambiente bool) Vi
 func TestVinculoRecusaDestinoForaDoContrato(t *testing.T) {
 	v := vinculoTeste(limites.Cifra, limites.AmbienteCifrado, limites.Recibo, true)
 	v.Manifesto.Destino = " destino"
-	if v.valido() {
+	if v.Valido() {
 		t.Fatal("destino com espaço inicial foi aceito")
 	}
 	v.Manifesto.Destino = strings.Repeat("a", 257)
-	if v.valido() {
+	if v.Valido() {
 		t.Fatal("destino acima de 256 bytes foi aceito")
 	}
 }
