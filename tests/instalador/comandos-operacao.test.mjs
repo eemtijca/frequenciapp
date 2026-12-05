@@ -626,6 +626,33 @@ ReadWritePaths=${estado} ${log}
     assert.equal(cenario.travado(), false);
   });
 
+  function sysvinitMergedUsr() {
+    const cenario = sysvinitSemBusctl();
+    const raiz = cenario.deps.raiz;
+    fs.mkdirSync(path.join(raiz, "usr/lib/systemd/system"), { recursive: true });
+    fs.symlinkSync("usr/lib", path.join(raiz, "lib"));
+    return cenario;
+  }
+
+  it("prossegue no cron com SysVinit e /lib em merged-/usr", () => {
+    const cenario = sysvinitMergedUsr();
+    const resultado = executar(comandoUpgrade, cenario.deps);
+    assert.equal(resultado.codigo, 0, resultado.stdout);
+    assert.ok(chamadaPorScript(cenario.chamadas, "atualizar.sh"));
+    assert.equal(cenario.travado(), false);
+  });
+
+  it("recusa /lib com destino inesperado", () => {
+    const cenario = sysvinitSemBusctl();
+    const raiz = cenario.deps.raiz;
+    fs.mkdirSync(path.join(raiz, "usr/local/lib/systemd/system"), { recursive: true });
+    fs.symlinkSync("usr/local/lib", path.join(raiz, "lib"));
+    const resultado = executar(comandoUpgrade, cenario.deps);
+    assert.equal(resultado.json.erros[0]?.codigo, "E_VALIDACAO", resultado.stdout);
+    assert.equal(chamadaPorScript(cenario.chamadas, "atualizar.sh"), undefined);
+    assert.equal(cenario.travado(), false);
+  });
+
   describe("notificador na troca de canal", () => {
     const comandoCanal = ["canal", "definir", "release", "--tag", "v1.2.3", "--json"];
     const base = "a".repeat(40);
