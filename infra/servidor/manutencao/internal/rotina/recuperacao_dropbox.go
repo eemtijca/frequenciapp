@@ -143,12 +143,7 @@ func restaurarDropbox(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbo
 		return execucao.OperacaoPreparada{
 			Pedido: execucao.Pedido{Acao: execucao.Restaurar, PlanoSHA256: hashPlanoRecuperacao(a, provaCatalogo)},
 			ConferirAntesDaIntencao: func() error {
-				if partida != nil {
-					if err := partida(ctx); err != nil {
-						return err
-					}
-				}
-				return validar(ctx)
+				return ultimaGuardaDaFase(ctx, partida, validar, nil)
 			},
 			Aplicar: aplicar, Observar: observarEfeito,
 		}, nil

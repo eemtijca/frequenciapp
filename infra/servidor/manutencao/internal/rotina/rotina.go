@@ -132,23 +132,19 @@ func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao,
 		var conferirAntesDaIntencao func() error
 		if modo == Agendado || partida != nil {
 			conferirAntesDaIntencao = func() error {
-				if partida != nil {
-					if err := partida(ctx); err != nil {
-						return err
-					}
-				}
-				if err := validar(ctx); err != nil {
-					return err
-				}
-				// A guarda e a consulta podem consumir a janela. A decisão é
-				// refeita depois delas e antes de qualquer intenção.
+				var janela func() error
 				if modo == Agendado {
-					r.Decisao = conferirHorario()
-					if r.Decisao != agenda.Executar {
-						return errSemPartida
+					janela = func() error {
+						r.Decisao = conferirHorario()
+						if r.Decisao != agenda.Executar {
+							return errSemPartida
+						}
+						return nil
 					}
 				}
-				return nil
+				// A autoridade é a leitura longa; a guarda de partida e a
+				// janela são as últimas decisões antes de publicar a intenção.
+				return ultimaGuardaDaFase(ctx, partida, validar, janela)
 			}
 		}
 		if modo == Agendado {
@@ -243,6 +239,24 @@ func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao,
 		}
 	}
 	return r, nil
+}
+
+// ultimaGuardaDaFase concentra as decisões finais antes da intenção: primeiro
+// a autoridade, depois a guarda de partida do coordenador e, por fim, a janela
+// opcional da fase. O backup manual avulso passa janela nula.
+func ultimaGuardaDaFase(ctx context.Context, partida GuardaPartida, validar func(context.Context) error, janela func() error) error {
+	if err := validar(ctx); err != nil {
+		return err
+	}
+	if partida != nil {
+		if err := partida(ctx); err != nil {
+			return err
+		}
+	}
+	if janela != nil {
+		return janela()
+	}
+	return nil
 }
 
 func abrirMotor(a Adocao, validar func(context.Context) error) (*execucao.Motor, error) {
