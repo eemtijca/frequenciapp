@@ -1,5 +1,5 @@
 // Exercita a entrada Go com os caminhos reais dos perfis Compose e do journal legado.
-package main
+package diagnostico
 
 import (
 	"encoding/json"
@@ -14,7 +14,7 @@ func TestEstadoControladorCompose(t *testing.T) {
 		nome                string
 		versao              int
 		adotado             bool
-		marcador, pendencia bool
+		marcador, Pendencia bool
 		codigo              int
 		resultado           string
 	}{
@@ -46,7 +46,7 @@ func TestEstadoControladorCompose(t *testing.T) {
 				}
 				gravarTeste(t, legado, "atualizacao-manual-pendente.json", `{"privado":"privado-da-fixture"}`)
 			}
-			if caso.pendencia {
+			if caso.Pendencia {
 				const op = "11111111-1111-1111-1111-111111111111"
 				gravarTeste(t, journal, op+"/intencao.json", `{"versao":1,"alvo":"`+alvoTeste+`","operacao":"`+op+`","acao":"restaurar"}`)
 			}
@@ -54,7 +54,8 @@ func TestEstadoControladorCompose(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			c, s := rodarTeste("estado", "--prefixo", prefixo, "--alvo", alvoTeste)
+			resultado, c := EstadoControlador(prefixo, alvoTeste)
+			s := jsonTeste(t, resultado)
 			if c != caso.codigo || !strings.Contains(s, caso.resultado) || !strings.Contains(s, `"autoriza_mutacao":false`) || strings.Contains(s, d) || strings.Contains(s, "privado-da-fixture") {
 				t.Fatalf("estado esperado %d/%s, recebido %d %s", caso.codigo, caso.resultado, c, s)
 			}
@@ -83,13 +84,17 @@ func TestEstadoControladorRecusaAlvoEEstadoDivergentes(t *testing.T) {
 		}
 	}
 	gravarTeste(t, prefixo, "perfil.json", perfilControladorTeste(1, prefixo, estado, legado))
-	if c, s := rodarTeste("estado", "--prefixo", prefixo, "--alvo", strings.Repeat("e", 64)); c != 2 || !strings.Contains(s, `"resultado":"entrada_invalida"`) {
+	resultado, c := EstadoControlador(prefixo, strings.Repeat("e", 64))
+	s := jsonTeste(t, resultado)
+	if c != 2 || !strings.Contains(s, `"resultado":"entrada_invalida"`) {
 		t.Fatalf("alvo divergente: %d %s", c, s)
 	}
 	if err := os.Symlink(estado, legado); err != nil {
 		t.Fatal(err)
 	}
-	if c, s := rodarTeste("estado", "--prefixo", prefixo, "--alvo", alvoTeste); c != 3 || !strings.Contains(s, "estado_legado_nao_verificado") {
+	resultado, c = EstadoControlador(prefixo, alvoTeste)
+	s = jsonTeste(t, resultado)
+	if c != 3 || !strings.Contains(s, "estado_legado_nao_verificado") {
 		t.Fatalf("estado legado em link: %d %s", c, s)
 	}
 }

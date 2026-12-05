@@ -1,5 +1,5 @@
 // Confere a integridade e a composição de um pin legado em um retrato exportado.
-package main
+package diagnostico
 
 import (
 	"encoding/json"
@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// ConferirPinSePresente valida o pin quando a ação o possui. Ações sem pin
+// conferirPinSePresente valida o pin quando a ação o possui. Ações sem pin
 // continuam aceitas; a atualização exige o pin no chamador.
 func conferirPinSePresente(dados *os.Root, operacao, alvo string) error {
 	if !existe(dados, "pins") {
@@ -52,7 +52,7 @@ func conferirPin(dados *os.Root, operacao, alvo string) error {
 		}
 		nome, _ := a["nome"].(string)
 		hash, _ := a["sha256"].(string)
-		if nome == "" || nome == "." || nome == ".." || nome != path.Base(nome) || !hashValido(hash) || arquivos[nome] != "" {
+		if nome == "" || nome == "." || nome == ".." || nome != path.Base(nome) || !HashValido(hash) || arquivos[nome] != "" {
 			return errEntrada
 		}
 		arquivos[nome] = hash

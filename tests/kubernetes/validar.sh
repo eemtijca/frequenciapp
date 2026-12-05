@@ -162,9 +162,9 @@ helm template frequenciapp "$CHART" \
   --set image.tag=1.2.3 >"$TMP/metricas-gerenciado.yaml"
 exigir_texto 'kind: ServiceMonitor' "$TMP/metricas-gerenciado.yaml"
 exigir_texto 'METRICAS_TOKEN: "token-sintetico"' "$TMP/metricas-gerenciado.yaml"
-grep -A2 'credentials:' "$TMP/metricas-gerenciado.yaml" | grep -q 'name: "frequenciapp"' ||
+grep -q 'name: "frequenciapp"' < <(grep -A2 'credentials:' "$TMP/metricas-gerenciado.yaml") ||
   falhar 'O ServiceMonitor não aponta para o Secret gerenciado.'
-grep -A2 'credentials:' "$TMP/metricas-gerenciado.yaml" | grep -q 'key: "METRICAS_TOKEN"' ||
+grep -q 'key: "METRICAS_TOKEN"' < <(grep -A2 'credentials:' "$TMP/metricas-gerenciado.yaml") ||
   falhar 'O ServiceMonitor não usa a chave padrão METRICAS_TOKEN.'
 exigir_ausencia '- name: METRICAS_TOKEN' "$TMP/metricas-gerenciado.yaml"
 kubeconform_servicemonitor "$TMP/metricas-gerenciado.yaml"
@@ -184,9 +184,9 @@ exigir_texto 'interval: "30s"' "$TMP/metricas-existing.yaml"
 exigir_texto 'scrapeTimeout: "10s"' "$TMP/metricas-existing.yaml"
 exigir_texto 'app.kubernetes.io/managed-by: Helm' "$TMP/metricas-existing.yaml"
 exigir_texto 'equipe: observabilidade' "$TMP/metricas-existing.yaml"
-grep -A2 'credentials:' "$TMP/metricas-existing.yaml" | grep -q 'name: "frequenciapp-segredos"' ||
+grep -q 'name: "frequenciapp-segredos"' < <(grep -A2 'credentials:' "$TMP/metricas-existing.yaml") ||
   falhar 'O ServiceMonitor não deriva o nome do existingSecret.'
-grep -A2 'credentials:' "$TMP/metricas-existing.yaml" | grep -q 'key: "METRICAS_TOKEN"' ||
+grep -q 'key: "METRICAS_TOKEN"' < <(grep -A2 'credentials:' "$TMP/metricas-existing.yaml") ||
   falhar 'O ServiceMonitor não usa a chave padrão no existingSecret.'
 exigir_ausencia '- name: METRICAS_TOKEN' "$TMP/metricas-existing.yaml"
 kubeconform_servicemonitor "$TMP/metricas-existing.yaml"
@@ -206,9 +206,9 @@ helm template frequenciapp "$CHART" \
   --set metrics.serviceMonitor.enabled=true \
   --set metrics.serviceMonitor.bearerTokenSecret.key=TOKEN_CUSTOM \
   --show-only templates/servicemonitor.yaml >"$TMP/servicemonitor-chave.yaml"
-grep -A2 'credentials:' "$TMP/servicemonitor-chave.yaml" | grep -q 'name: "frequenciapp-segredos"' ||
+grep -q 'name: "frequenciapp-segredos"' < <(grep -A2 'credentials:' "$TMP/servicemonitor-chave.yaml") ||
   falhar 'O ServiceMonitor não deriva o nome do existingSecret com chave própria.'
-grep -A2 'credentials:' "$TMP/servicemonitor-chave.yaml" | grep -q 'key: "TOKEN_CUSTOM"' ||
+grep -q 'key: "TOKEN_CUSTOM"' < <(grep -A2 'credentials:' "$TMP/servicemonitor-chave.yaml") ||
   falhar 'O ServiceMonitor não usa a chave configurada.'
 helm template frequenciapp "$CHART" \
   --namespace frequenciapp \
@@ -216,9 +216,9 @@ helm template frequenciapp "$CHART" \
   --set metrics.serviceMonitor.enabled=true \
   --set metrics.serviceMonitor.bearerTokenSecret.key=TOKEN_CUSTOM \
   --show-only templates/deployment.yaml >"$TMP/deployment-chave.yaml"
-grep -A4 -- '- name: METRICAS_TOKEN' "$TMP/deployment-chave.yaml" | grep -q 'name: "frequenciapp-segredos"' ||
+grep -q 'name: "frequenciapp-segredos"' < <(grep -A4 -- '- name: METRICAS_TOKEN' "$TMP/deployment-chave.yaml") ||
   falhar 'O Pod não lê a chave própria no mesmo Secret do ServiceMonitor.'
-grep -A4 -- '- name: METRICAS_TOKEN' "$TMP/deployment-chave.yaml" | grep -q 'key: "TOKEN_CUSTOM"' ||
+grep -q 'key: "TOKEN_CUSTOM"' < <(grep -A4 -- '- name: METRICAS_TOKEN' "$TMP/deployment-chave.yaml") ||
   falhar 'O Pod não usa a mesma chave própria do ServiceMonitor.'
 
 printf '[kubernetes] Secret alternativo com nome e chave próprios\n'
@@ -230,13 +230,13 @@ helm template frequenciapp "$CHART" \
   --set metrics.serviceMonitor.bearerTokenSecret.name=frequenciapp-metricas \
   --set metrics.serviceMonitor.bearerTokenSecret.key=token-coleta >"$TMP/metricas-alternativo.yaml"
 exigir_texto 'kind: ServiceMonitor' "$TMP/metricas-alternativo.yaml"
-grep -A2 'credentials:' "$TMP/metricas-alternativo.yaml" | grep -q 'name: "frequenciapp-metricas"' ||
+grep -q 'name: "frequenciapp-metricas"' < <(grep -A2 'credentials:' "$TMP/metricas-alternativo.yaml") ||
   falhar 'O ServiceMonitor não aponta para o Secret alternativo.'
-grep -A2 'credentials:' "$TMP/metricas-alternativo.yaml" | grep -q 'key: "token-coleta"' ||
+grep -q 'key: "token-coleta"' < <(grep -A2 'credentials:' "$TMP/metricas-alternativo.yaml") ||
   falhar 'O ServiceMonitor não usa a chave do Secret alternativo.'
-grep -A4 -- '- name: METRICAS_TOKEN' "$TMP/metricas-alternativo.yaml" | grep -q 'name: "frequenciapp-metricas"' ||
+grep -q 'name: "frequenciapp-metricas"' < <(grep -A4 -- '- name: METRICAS_TOKEN' "$TMP/metricas-alternativo.yaml") ||
   falhar 'O Pod não lê o token no Secret alternativo.'
-grep -A4 -- '- name: METRICAS_TOKEN' "$TMP/metricas-alternativo.yaml" | grep -q 'key: "token-coleta"' ||
+grep -q 'key: "token-coleta"' < <(grep -A4 -- '- name: METRICAS_TOKEN' "$TMP/metricas-alternativo.yaml") ||
   falhar 'O Pod não usa a mesma chave do ServiceMonitor.'
 total_secretrefs=$(grep -c 'secretRef:' "$TMP/metricas-alternativo.yaml" || true)
 [ "$total_secretrefs" -eq 2 ] ||
@@ -387,9 +387,9 @@ renderizar_cronjob_banco "$TMP/banco-pvc.yaml" \
   --set backup.database.local=true \
   --set backup.database.persistence.enabled=true
 exigir_texto 'name: BACKUP_EXIGIR_REMOTO' "$TMP/banco-pvc.yaml"
-grep -A1 'name: BACKUP_EXIGIR_REMOTO' "$TMP/banco-pvc.yaml" | grep -q '"false"' ||
+grep -q '"false"' < <(grep -A1 'name: BACKUP_EXIGIR_REMOTO' "$TMP/banco-pvc.yaml") ||
   falhar 'O backup com PVC não deve exigir remoto.'
-grep -A1 'name: BACKUP_CATALOGO_PERSISTENTE' "$TMP/banco-pvc.yaml" | grep -q '"true"' ||
+grep -q '"true"' < <(grep -A1 'name: BACKUP_CATALOGO_PERSISTENTE' "$TMP/banco-pvc.yaml") ||
   falhar 'O catálogo deve ser persistente com PVC.'
 exigir_texto 'claimName: frequenciapp-backup-banco' "$TMP/banco-pvc.yaml"
 
@@ -397,9 +397,9 @@ renderizar_cronjob_banco "$TMP/banco-remoto.yaml" \
   --set backup.database.local=false \
   --set backup.database.persistence.enabled=false \
   --set backup.database.remote.enabled=true
-grep -A1 'name: BACKUP_EXIGIR_REMOTO' "$TMP/banco-remoto.yaml" | grep -q '"true"' ||
+grep -q '"true"' < <(grep -A1 'name: BACKUP_EXIGIR_REMOTO' "$TMP/banco-remoto.yaml") ||
   falhar 'O backup somente remoto deve exigir destino remoto.'
-grep -A1 'name: BACKUP_CATALOGO_PERSISTENTE' "$TMP/banco-remoto.yaml" | grep -q '"false"' ||
+grep -q '"false"' < <(grep -A1 'name: BACKUP_CATALOGO_PERSISTENTE' "$TMP/banco-remoto.yaml") ||
   falhar 'O backup somente remoto não deve declarar catálogo persistente.'
 exigir_ausencia 'claimName: frequenciapp-backup-banco' "$TMP/banco-remoto.yaml"
 

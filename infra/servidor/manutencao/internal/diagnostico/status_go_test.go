@@ -1,5 +1,5 @@
 // Exercita o diagnóstico do journal realmente gravado pelo executor Go.
-package main
+package diagnostico
 
 import (
 	"context"
@@ -31,10 +31,10 @@ func TestStatusGoDistinguePendenciaDoDesfechoReal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"status-go", "--diretorio", journal, "--alvo", alvoTeste}
 	conferir := func(codigo int, campos ...string) {
 		t.Helper()
-		c, s := rodarTeste(args...)
+		resultado, c := StatusGo(journal, alvoTeste, "")
+		s := jsonTeste(t, resultado)
 		if c != codigo {
 			t.Fatalf("estado: %d %s", c, s)
 		}

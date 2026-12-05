@@ -1,5 +1,5 @@
 // Exercita o diagnóstico de um pin e seus artefatos por meio de status.
-package main
+package diagnostico
 
 import (
 	"encoding/json"
@@ -32,22 +32,26 @@ func TestStatusConferePinDeAtualizacaoSemMigracao(t *testing.T) {
 	for n, s := range map[string]string{"perfil.json": definir(map[string]any{"versao": 2, "alvo": alvoTeste}), journal + "intencao.json": i, journal + "concluida.json": definir(map[string]any{"versao": 1, "status": 0, "alvo": alvoTeste, "operacao": operacaoTeste, "intencaoSha256": shaHex([]byte(i))}), pasta + dump: cifrado, pasta + dump + ".sha256": checksum, pasta + recibo: r, pasta + "ponteiro.json": ponteiro, pasta + "pin.json": definir(map[string]any{"versao": 1, "operacao": operacaoTeste, "alvo": alvoTeste, "arquivos": append(itens, item(recibo, r), item("ponteiro.json", ponteiro))})} {
 		gravarTeste(t, d, n, s)
 	}
-	args := []string{"status", "--diretorio", d, "--alvo", alvoTeste}
-	if c, s := rodarTeste(args...); c != 0 || !strings.Contains(s, `"encerradas_no_recorte":1`) {
+	conferir := func() (int, string) {
+		t.Helper()
+		resultado, c := Status(d, alvoTeste)
+		return c, jsonTeste(t, resultado)
+	}
+	if c, s := conferir(); c != 0 || !strings.Contains(s, `"encerradas_no_recorte":1`) {
 		t.Fatalf("pin íntegro rejeitado: %d %s", c, s)
 	}
 	gravarTeste(t, d, pasta+dump, "conteúdo alterado")
-	if c, s := rodarTeste(args...); c != 3 || !strings.Contains(s, `"motivo":"pin_nao_verificado"`) {
+	if c, s := conferir(); c != 3 || !strings.Contains(s, `"motivo":"pin_nao_verificado"`) {
 		t.Fatalf("pin adulterado aceito: %d %s", c, s)
 	}
 	iBackup := definir(map[string]any{"versao": 1, "acao": "backup-banco", "alvo": alvoTeste, "operacao": operacaoTeste})
 	gravarTeste(t, d, journal+"intencao.json", iBackup)
 	gravarTeste(t, d, journal+"concluida.json", definir(map[string]any{"versao": 1, "status": 0, "alvo": alvoTeste, "operacao": operacaoTeste, "intencaoSha256": shaHex([]byte(iBackup))}))
-	if c, s := rodarTeste(args...); c != 3 || !strings.Contains(s, `"motivo":"pin_nao_verificado"`) {
+	if c, s := conferir(); c != 3 || !strings.Contains(s, `"motivo":"pin_nao_verificado"`) {
 		t.Fatalf("pin adulterado de backup aceito: %d %s", c, s)
 	}
 	gravarTeste(t, d, pasta+dump, cifrado)
-	if c, s := rodarTeste(args...); c != 0 || !strings.Contains(s, `"encerradas_no_recorte":1`) {
+	if c, s := conferir(); c != 0 || !strings.Contains(s, `"encerradas_no_recorte":1`) {
 		t.Fatalf("pin íntegro de backup rejeitado: %d %s", c, s)
 	}
 }

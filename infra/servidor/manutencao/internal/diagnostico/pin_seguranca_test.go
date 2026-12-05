@@ -1,5 +1,5 @@
 // Confere que o status distingue pin opcional ausente de inventário inválido.
-package main
+package diagnostico
 
 import (
 	"errors"
@@ -25,7 +25,8 @@ func instalacaoStatus(t *testing.T, acao string) string {
 
 func conferirStatusPin(t *testing.T, d string, esperado int, motivo string) {
 	t.Helper()
-	codigo, saida := rodarTeste("status", "--diretorio", d, "--alvo", alvoTeste)
+	resultado, codigo := Status(d, alvoTeste)
+	saida := jsonTeste(t, resultado)
 	if codigo != esperado || !strings.Contains(saida, motivo) {
 		t.Fatalf("status=%d, esperado=%d, motivo=%q: %s", codigo, esperado, motivo, saida)
 	}

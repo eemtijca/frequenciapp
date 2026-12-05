@@ -80,7 +80,7 @@ jobs:
           fi
           go test -count=1 -timeout=2m ./...
           go vet ./...
-          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-manutencao" .
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-manutencao" ./cmd/frequenciapp-manutencao
           go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-manutencao-supervisor" ./cmd/frequenciapp-manutencao-supervisor
           go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-agenda" ./cmd/frequenciapp-agenda
 
@@ -95,7 +95,7 @@ jobs:
           GOWORK: "off"
         run: |
           set -o pipefail
-          go test -count=1 -run '^TestStatusRecusaPinsIlegivel$' -v . | tee "$RUNNER_TEMP/pin.log"
+          go test -count=1 -run '^TestStatusRecusaPinsIlegivel$' -v ./internal/diagnostico | tee "$RUNNER_TEMP/pin.log"
           grep -q -- '--- PASS: TestStatusRecusaPinsIlegivel' "$RUNNER_TEMP/pin.log"
           if grep -q -- '--- SKIP' "$RUNNER_TEMP/pin.log"; then
             printf 'O caso de pin ilegível foi pulado; o CI precisa rodar como não-root.\n' >&2
