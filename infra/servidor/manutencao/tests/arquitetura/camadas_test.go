@@ -36,9 +36,19 @@ type pacote struct {
 }
 
 func TestDependenciasPermitidas(t *testing.T) {
-	pacotes := listarPacotes(t)
-	if erros := conferir(pacotes, fachadasPorComando, transicoesPermitidas, excecoesNome); len(erros) != 0 {
-		t.Fatalf("regras de arquitetura violadas:\n%s", strings.Join(erros, "\n"))
+	for _, caso := range []struct {
+		nome string
+		tags []string
+	}{
+		{"padrao", nil},
+		{"integration", []string{"-tags=integration"}},
+	} {
+		t.Run(caso.nome, func(t *testing.T) {
+			pacotes := listarPacotes(t, caso.tags...)
+			if erros := conferir(pacotes, fachadasPorComando, transicoesPermitidas, excecoesNome); len(erros) != 0 {
+				t.Fatalf("regras de arquitetura violadas:\n%s", strings.Join(erros, "\n"))
+			}
+		})
 	}
 }
 
@@ -100,13 +110,15 @@ func TestRegrasDeNomesEImportsComDadosSinteticos(t *testing.T) {
 	})
 }
 
-func listarPacotes(t *testing.T) []pacote {
+func listarPacotes(t *testing.T, tags ...string) []pacote {
 	t.Helper()
 	raiz, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
 	}
-	comando := exec.Command("go", "list", "-tags=integration", "-f", `{{.ImportPath}}|{{.Name}}|{{join .Imports " "}}`, "./...")
+	args := append([]string{"list"}, tags...)
+	args = append(args, "-f", `{{.ImportPath}}|{{.Name}}|{{join .Imports " "}}`, "./...")
+	comando := exec.Command("go", args...)
 	comando.Dir = raiz
 	saida, err := comando.Output()
 	if err != nil {
