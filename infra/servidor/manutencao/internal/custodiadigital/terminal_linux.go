@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/limites"
 )
 
 // ReciboTerminal vincula o desfecho aplicado aos bytes exatos do journal. Não
@@ -73,7 +74,7 @@ func (c *Custodia) ConfirmarTerminal(ctx context.Context, leitor *execucao.Leito
 // consultar relê o registro e sincroniza o diretório antes de confirmar.
 func publicarTerminal(pasta *os.Root, ficha *os.File, r registro) error {
 	b, err := json.Marshal(r)
-	if err != nil || len(b) > limiteRegistro {
+	if err != nil || int64(len(b)) > limites.Recibo {
 		return erroCustodia
 	}
 	const oTmpfile = 0x400000 | syscall.O_DIRECTORY

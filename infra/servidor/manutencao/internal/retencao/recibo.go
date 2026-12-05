@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"time"
 	"unicode/utf8"
+
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/limites"
 )
 
 const sufixoRecibo = ".confirmado.json"
@@ -49,7 +51,7 @@ func hash(b []byte) string {
 
 func lerRecibo(r Recibo) (registro, error) {
 	var reg registro
-	if !padraoHash.MatchString(r.SHA256) || len(r.Bytes) == 0 || len(r.Bytes) > 1<<20 ||
+	if !padraoHash.MatchString(r.SHA256) || len(r.Bytes) == 0 || int64(len(r.Bytes)) > limites.Recibo ||
 		!utf8.Valid(r.Bytes) || hash(r.Bytes) != r.SHA256 {
 		return reg, erroRecibo
 	}

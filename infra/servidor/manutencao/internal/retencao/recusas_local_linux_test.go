@@ -17,7 +17,8 @@ import (
 
 func TestRecusaRetencaoLocalSemExcluir(t *testing.T) {
 	for _, caso := range []string{"pins incompletos", "catálogo incompleto", "hash de referência divergente", "alvo divergente",
-		"cópia remota", "dump adulterado", "link simbólico", "link físico", "membro extra", "pin incompleto", "resíduo de expurgo"} {
+		"cópia remota", "dump adulterado", "link simbólico", "link físico", "membro extra", "pin incompleto", "resíduo de expurgo",
+		"sem verificador de vigência"} {
 		t.Run(caso, func(t *testing.T) {
 			motor, estado, dados, journal, _ := fixtureLocal(t)
 			membro := filepath.Join(dados, baseLocalAntiga, baseLocalAntiga+".dump.age")
@@ -52,6 +53,8 @@ func TestRecusaRetencaoLocalSemExcluir(t *testing.T) {
 				conferir(os.Remove(filepath.Join(dados, baseFixada, baseFixada+".dump.gpg.sha256")))
 			case "resíduo de expurgo":
 				conferir(os.Mkdir(filepath.Join(dados, ".retencao-pendente"), 0700))
+			case "sem verificador de vigência":
+				estado.ConferirVigencia = nil
 			}
 			antes := retratoLocal(t, dados)
 			e, err := retencao.ExecutarLocal(t.Context(), motor, alvoRetencao, func(context.Context) (retencao.EstadoLocal, error) { return estado, nil })

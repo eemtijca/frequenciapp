@@ -29,7 +29,8 @@ type EstadoLocal struct {
 	// releitura física. É um pin adicional, nunca substitui os pins adotados.
 	Preservar ReferenciaLocal
 	// ConferirVigencia revalida a autoridade sob a trava antes da intenção,
-	// antes da quarentena e antes do desfecho. Nenhuma chamada pode mutar o alvo.
+	// antes da quarentena e antes do desfecho. É obrigatório: sem ele, a
+	// primitiva não pode expurgar. Nenhuma chamada pode mutar o alvo.
 	ConferirVigencia func(context.Context) error
 }
 
@@ -66,7 +67,8 @@ func ExecutarLocal(ctx context.Context, motor *execucao.Motor, alvo string, cons
 		var op execucao.OperacaoPreparada
 		estado, err := consultar(ctx)
 		if err != nil || estado.AlvoOperacional != alvo || estado.Armazenamento == nil || estado.Politica.Copia != Local ||
-			!estado.Catalogo.Completo || !estado.Pins.Completos || estado.Politica.Minimo == nil || estado.Politica.Dias == nil {
+			!estado.Catalogo.Completo || !estado.Pins.Completos || estado.Politica.Minimo == nil || estado.Politica.Dias == nil ||
+			estado.ConferirVigencia == nil {
 			return op, errAutoridadeLocal
 		}
 		// O plano usa o instante da observação física desta operação, não o de um plano entregue pelo chamador.
@@ -122,7 +124,7 @@ func ExecutarLocal(ctx context.Context, motor *execucao.Motor, alvo string, cons
 			return op, errSemCandidato
 		}
 		vigente := func(ctx context.Context) error {
-			if estado.ConferirVigencia != nil && estado.ConferirVigencia(ctx) != nil {
+			if estado.ConferirVigencia(ctx) != nil {
 				return errAutoridadeLocal
 			}
 			return ctx.Err()

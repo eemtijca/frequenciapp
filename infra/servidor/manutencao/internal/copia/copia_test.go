@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/limites"
 )
 
 const chaveTeste = "0123456789ABCDEF0123456789ABCDEF01234567"
@@ -23,13 +25,37 @@ func (leitorZero) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
+func TestLimiteDumpAcimaDoContratoRecusado(t *testing.T) {
+	m, _, _, _, _ := preparar(t)
+	m.LimiteDump = limites.Dump + 1
+	if err := m.validar("public", chaveTeste); err == nil {
+		t.Fatal("limite acima do contrato de custódia foi aceito")
+	}
+	m.LimiteDump = -1
+	if err := m.validar("public", chaveTeste); err == nil {
+		t.Fatal("limite negativo foi aceito")
+	}
+}
+
+func TestConferirManifestoRecusaLimiteAcimaDoContrato(t *testing.T) {
+	m, origem, _, dir, _ := preparar(t)
+	c, err := m.Gerar(context.Background(), origem, "public", dir, chaveTeste)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.LimiteDump = limites.Dump + 1
+	if _, _, err := m.ConferirManifestoComDigestDoDump(origem, "public", dir, c, chaveTeste, ""); err == nil {
+		t.Fatal("conferência aceitou limite acima do contrato")
+	}
+}
+
 func TestLimiteDumpConfiguravelAceitaMaisDe64MiB(t *testing.T) {
 	motor := Motor{}
-	if motor.limiteDump() != limiteDumpPadrao || motor.limiteCifra() != limiteDumpPadrao+limiteCifraMargem {
+	if motor.limiteDump() != limites.Dump || motor.limiteCifra() != limites.Cifra {
 		t.Fatal("limite padrão divergente")
 	}
 	motor.LimiteDump = 65 << 20
-	if motor.limiteDump() != 65<<20 || motor.limiteCifra() != 65<<20+limiteCifraMargem {
+	if motor.limiteDump() != 65<<20 || motor.limiteCifra() != 65<<20+limites.CifraMargem {
 		t.Fatal("limite configurado não foi aplicado")
 	}
 	limite := int64(64<<20 + 1)
@@ -181,6 +207,48 @@ func TestListagemCurtaNaoTruncaDump(t *testing.T) {
 	esperado := int64(len("CIFRADO:PGDMP-DADOS-SINTETICOS") + 4*65536)
 	if err != nil || i.Size() != esperado {
 		t.Fatalf("O fluxo cifrado não recebeu os bytes depois do catálogo: %v %v", i, err)
+	}
+}
+
+func TestRestauracaoDecifraParaArquivoTemporarioPrivado(t *testing.T) {
+	m, origem, destino, dir, marca := preparar(t)
+	c, err := m.Gerar(context.Background(), origem, "public", dir, chaveTeste)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registro := filepath.Join(filepath.Dir(marca), "temporario")
+	script := `#!/bin/sh
+if [ "$*" = --list ]; then
+    [ -f /proc/self/fd/0 ] || exit 80
+    [ "$(/usr/bin/stat -Lc %a /proc/self/fd/0)" = 600 ] || exit 81
+    /usr/bin/readlink /proc/self/fd/0 > '` + registro + `'
+    [ "$(/usr/bin/head -c 5)" = PGDMP ]; exit
+fi
+[ "$*" = '--no-password --dbname=qa --clean --if-exists --single-transaction --exit-on-error --no-owner --no-acl' ] || exit 71
+[ -f /proc/self/fd/0 ] || exit 82
+[ "$(/usr/bin/cat)" = PGDMP-DADOS-SINTETICOS ] || exit 73
+printf 'restaurado' > '` + marca + `'
+`
+	if err := os.WriteFile(filepath.Join(m.DiretorioPostgres, "pg_restore"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Restaurar(context.Background(), origem, destino, "public", dir, c, chaveTeste); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(registro)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caminho := strings.TrimSpace(string(b))
+	semNome := strings.TrimSuffix(caminho, " (deleted)")
+	if !strings.HasPrefix(semNome, filepath.Join(os.TempDir(), "fa-restauracao-")) || filepath.Base(semNome) != "dump" {
+		t.Fatalf("texto claro não foi lido de um temporário privado: %q", caminho)
+	}
+	if _, err := os.Stat(semNome); !os.IsNotExist(err) {
+		t.Fatalf("nome do texto claro permaneceu durante a restauração: %v", err)
+	}
+	if caminho != semNome && caminho != semNome+" (deleted)" {
+		t.Fatalf("caminho temporário inesperado: %q", caminho)
 	}
 }
 

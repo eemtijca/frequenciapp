@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/limites"
 )
 
 type escopo struct {
@@ -59,7 +60,7 @@ func conferirRecibo(raiz *os.Root, c Conjunto, origem Banco, schema, cifra, chav
 	var r reciboV1
 	falha := errors.New("Recibo local, escopo ou metadados do conjunto não conferem.")
 	nomeRecibo := c.Base + ".confirmado.json"
-	b, err := lerArtefato(raiz, filepath.Join(c.Base, nomeRecibo), 16<<10)
+	b, err := lerArtefato(raiz, filepath.Join(c.Base, nomeRecibo), limites.Recibo)
 	if err != nil || hash(b) != c.ReciboSHA256 || json.Unmarshal(b, &r) != nil || r.Versao != 1 || r.Base != c.Base ||
 		r.Em.IsZero() || r.Escopo != escopoDaOrigem(origem, schema) || r.Criptografia != cifra || r.Destinatario != chave ||
 		r.Remoto != "" || r.Etapas != (etapas{Local: true}) || (len(r.Artefatos) != 2 && len(r.Artefatos) != 4) {
@@ -75,7 +76,7 @@ func conferirRecibo(raiz *os.Root, c Conjunto, origem Banco, schema, cifra, chav
 		if a.Nome != nome || s.Nome != nome+".sha256" || !padraoHash.MatchString(a.SHA256) {
 			return artefato{}, nil, falha
 		}
-		checksum, err := lerArtefato(raiz, filepath.Join(c.Base, s.Nome), 1024)
+		checksum, err := lerArtefato(raiz, filepath.Join(c.Base, s.Nome), limites.Sidecar)
 		if err != nil || hash(checksum) != s.SHA256 || !bytes.Equal(checksum, checksumDoDump(a.SHA256, nome)) {
 			return artefato{}, nil, errors.New("Sidecar de checksum ausente ou não associado ao artefato.")
 		}
@@ -110,7 +111,7 @@ func (m Motor) ConferirManifesto(origem Banco, schema, diretorio string, c Conju
 func (m Motor) ConferirManifestoComDigestDoDump(origem Banco, schema, diretorio string, c Conjunto, chave, destino string) (espelho.Manifesto, string, error) {
 	var zero espelho.Manifesto
 	falha := errors.New("Integridade da cópia local não confirmada.")
-	if !origem.valido() || !diretorioPrivado(diretorio) || !padraoSchema.MatchString(schema) || !m.pinValido(chave) ||
+	if !m.limiteDumpValido() || !origem.valido() || !diretorioPrivado(diretorio) || !padraoSchema.MatchString(schema) || !m.pinValido(chave) ||
 		!padraoBase.MatchString(c.Base) || !padraoHash.MatchString(c.ReciboSHA256) {
 		return zero, "", falha
 	}

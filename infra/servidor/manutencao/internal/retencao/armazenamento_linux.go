@@ -14,9 +14,9 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-)
 
-const limiteArquivoLocal = (64 + 1) << 20
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/limites"
+)
 
 // Dev e Inode sozinhos não distinguem um bind na mesma partição.
 type identidadeLocal struct{ Dev, Inode, Montagem uint64 }
@@ -174,17 +174,21 @@ func (d *diretorioLocal) conferirConjunto(ctx context.Context, c conjuntoLocal) 
 	return nil
 }
 
-func arquivoLocal(i os.FileInfo) bool {
-	return privado(i, 0600) && i.Sys().(*syscall.Stat_t).Nlink == 1 && i.Size() > 0 && i.Size() <= limiteArquivoLocal
+func arquivoLocal(i os.FileInfo, limite int64) bool {
+	return privado(i, 0600) && i.Sys().(*syscall.Stat_t).Nlink == 1 && i.Size() > 0 && i.Size() <= limite
 }
 
 func (d *diretorioLocal) conferirMembro(ctx context.Context, a Artefato, lerBytes bool) (membroLocal, error) {
 	var zero membroLocal
+	limite, ok := limites.DeNome(a.Nome)
 	if err := ctx.Err(); err != nil {
 		return zero, err
 	}
+	if !ok {
+		return zero, errArmazenamento
+	}
 	antes, err := d.r.Lstat(a.Nome)
-	if err != nil || !arquivoLocal(antes) {
+	if err != nil || !arquivoLocal(antes, limite) {
 		return zero, errArmazenamento
 	}
 	f, err := d.r.OpenFile(a.Nome, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
@@ -193,7 +197,7 @@ func (d *diretorioLocal) conferirMembro(ctx context.Context, a Artefato, lerByte
 	}
 	defer f.Close()
 	i, err := f.Stat()
-	if err != nil || !arquivoLocal(i) || !os.SameFile(antes, i) {
+	if err != nil || !arquivoLocal(i, limite) || !os.SameFile(antes, i) {
 		return zero, errArmazenamento
 	}
 	id, err := identidade(f, i)
@@ -203,15 +207,15 @@ func (d *diretorioLocal) conferirMembro(ctx context.Context, a Artefato, lerByte
 	st := i.Sys().(*syscall.Stat_t)
 	m := membroLocal{id, i.Size(), st.Mtim, st.Ctim}
 	if lerBytes {
-		limite := &io.LimitedReader{R: leituraLocal{ctx, f}, N: m.Tamanho + 1}
+		limitada := &io.LimitedReader{R: leituraLocal{ctx, f}, N: m.Tamanho + 1}
 		h := sha256.New()
-		n, err := io.Copy(h, limite)
+		n, err := io.Copy(h, limitada)
 		if err != nil || n != m.Tamanho || hex.EncodeToString(h.Sum(nil)) != a.SHA256 {
 			return zero, errArmazenamento
 		}
 	}
 	depois, err := d.r.Lstat(a.Nome)
-	if err != nil || !arquivoLocal(depois) || !os.SameFile(i, depois) {
+	if err != nil || !arquivoLocal(depois, limite) || !os.SameFile(i, depois) {
 		return zero, errArmazenamento
 	}
 	st = depois.Sys().(*syscall.Stat_t)

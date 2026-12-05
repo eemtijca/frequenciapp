@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/limites"
 )
 
 const (
@@ -137,13 +138,13 @@ func criarMembro(origem, pasta *os.Root, m espelho.Membro) error {
 }
 
 func lerRegistro(pasta *os.Root, nome string, somenteLeitura bool) ([]byte, error) {
-	f, err := abrirRegular(pasta, nome, limiteRegistro, somenteLeitura)
+	f, err := abrirRegular(pasta, nome, limites.Recibo, somenteLeitura)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, limiteRegistro+1))
-	if err != nil || len(b) > limiteRegistro {
+	b, err := io.ReadAll(io.LimitReader(f, limites.Recibo+1))
+	if err != nil || int64(len(b)) > limites.Recibo {
 		return nil, erroCustodia
 	}
 	return b, nil
@@ -151,7 +152,7 @@ func lerRegistro(pasta *os.Root, nome string, somenteLeitura bool) ([]byte, erro
 
 func gravarRegistro(pasta *os.Root, ficha *os.File, nome string, r registro) error {
 	b, err := json.Marshal(r)
-	if err != nil || len(b) > limiteRegistro {
+	if err != nil || int64(len(b)) > limites.Recibo {
 		return erroCustodia
 	}
 	tmp := "." + nome
