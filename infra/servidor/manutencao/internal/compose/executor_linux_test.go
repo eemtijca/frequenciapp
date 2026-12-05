@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 const caminhoPlugin = "/usr/libexec/docker/cli-plugins/docker-compose"
@@ -86,7 +86,7 @@ func pinDeArquivo(t *testing.T, p string) ArtefatoCompose {
 	return ArtefatoCompose{Caminho: p, SHA256: fmt.Sprintf("%x", sha256.Sum256(b))}
 }
 
-func ambienteDeTeste(t *testing.T, socket observador.SocketEsperado) AmbienteCompose {
+func ambienteDeTeste(t *testing.T, socket observacao.SocketEsperado) AmbienteCompose {
 	t.Helper()
 	p, err := os.Executable()
 	if err != nil {
@@ -204,7 +204,7 @@ func exigirEnsaioDeNamespace(t *testing.T, chave string) {
 	}
 }
 
-func socketDeNamespace(t *testing.T) (observador.SocketEsperado, *net.UnixListener) {
+func socketDeNamespace(t *testing.T) (observacao.SocketEsperado, *net.UnixListener) {
 	t.Helper()
 	d, err := os.MkdirTemp("", "compose.")
 	if err != nil {

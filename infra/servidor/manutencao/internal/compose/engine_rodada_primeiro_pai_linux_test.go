@@ -22,8 +22,8 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 const estadoRodadaPrimeiroPaiQA = "/rodada-qa"
@@ -44,7 +44,7 @@ type EntradaRodadaPrimeiroPaiQA struct {
 	QualificacaoPolitica         autoridade.Politica
 	ConfiguracaoPublica          ed25519.PublicKey
 	Origem, Receptor             copia.Banco
-	PinReceptor                  observador.SocketEsperado
+	PinReceptor                  observacao.SocketEsperado
 }
 
 type projecaoRodadaPrimeiroPaiQA struct {
@@ -152,14 +152,14 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 	destinoHost := receptorCopiaPrimeiroPaiQA(receptor, receptor.Banco.Socket)
 	pinReceptor := pinoReceptorPrimeiroPaiQA(receptor)
 	destinoAtor := receptorCopiaPrimeiroPaiQA(receptor, pinReceptor)
-	retrato, err := medirMassaRecuperacaoPrimeiroPaiQA(ctx, pilha.banco.Banco, g.historico, clientePGQA)
+	retratoAnterior, err := medirMassaRecuperacaoPrimeiroPaiQA(ctx, pilha.banco.Banco, g.historico, clientePGQA)
 	exigirEtapaPrimeiroPaiQA(t, "retrato anterior ao backup", err)
-	observarReceptor := vincularLeitorRecuperacaoPrimeiroPaiQA(destinoHost, receptor.Banco, retrato, g.historico, clientePGQA)
+	observarReceptor := vincularLeitorRecuperacaoPrimeiroPaiQA(destinoHost, receptor.Banco, retratoAnterior, g.historico, clientePGQA)
 	pubConfig, privConfig, err := ed25519.GenerateKey(nil)
 	exigirEtapaPrimeiroPaiQA(t, "chaves públicas da rodada", err)
 	pubQual, privQual, err := ed25519.GenerateKey(nil)
 	exigirEtapaPrimeiroPaiQA(t, "chave de qualificação", err)
-	entrada := entradaQA(adotada, retratoapp.Esperado{}, pilha.cfg, pilha.imagens)
+	entrada := entradaQA(adotada, retrato.Esperado{}, pilha.cfg, pilha.imagens)
 	estado, cofre, autorizacao := adocaoQA+"/rodada", adocaoQA+"/custodia", adocaoQA+"/autorizacao-rodada"
 	for _, dir := range []string{estado, cofre, autorizacao} {
 		criarDirPrimeiroPaiQA(t, dir, uidAtorSocketQA, 0700)
@@ -200,7 +200,7 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 	politica := autoridade.Politica{ChavePublica: pubQual, Epoca: entrada.Epoca, ValidadeMaxima: entrada.Validade}
 	p.Qualificacao = implantacao.Qualificacao{Politica: politica, ImagemAlvo: m.Vinculo.ImagemAlvo, PerfilSHA256: m.Vinculo.PerfilSHA256}
 	arqEntrada := adocaoQA + "/entrada-rodada"
-	i := EntradaRodadaPrimeiroPaiQA{Alvo: alvo, Ancora: shaQA(ancorab), RetratoOrigem: retrato, Modelos: pilha.cfg, Identidade: p.Identidade, AppBase: p.AppBase, Evidencia: p.Evidencia,
+	i := EntradaRodadaPrimeiroPaiQA{Alvo: alvo, Ancora: shaQA(ancorab), RetratoOrigem: retratoAnterior, Modelos: pilha.cfg, Identidade: p.Identidade, AppBase: p.AppBase, Evidencia: p.Evidencia,
 		MigracoesBase: g.base, MigracoesAlvo: g.alvo, Historico: pilha.retrato.Historico, Plano: m, QualificacaoPolitica: politica, ConfiguracaoPublica: pubConfig, Origem: origem, Receptor: destinoAtor, PinReceptor: pinReceptor}
 	exigirEtapaPrimeiroPaiQA(t, "insumos limitados da rodada", os.WriteFile(arqEntrada, jsonQA(t, i), 0400))
 	exigirEtapaPrimeiroPaiQA(t, "projeção de leitura da entrada", os.Chmod(arqEntrada, 0444))
@@ -227,7 +227,7 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 		},
 		observar: func(ctx context.Context, f FaseAditiva) (RetratoAditivo, error) {
 			if efeitos.observar == nil {
-				marcar("observador-adocao-ausente")
+				marcar("observacao-adocao-ausente")
 				return RetratoAditivo{}, errAtorPrimeiroPaiQA
 			}
 			r, err := efeitos.observar(ctx, f)
@@ -290,7 +290,7 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 			return Emissao{}, errAtorPrimeiroPaiQA
 		}
 		observado, err := supervisor.recuperacao(ctx)
-		if err != nil || observado != retrato {
+		if err != nil || observado != retratoAnterior {
 			marcar("releitura-recuperacao-nao-confirmada")
 			return Emissao{}, errObservacaoPrimeiroPaiQA
 		}
@@ -312,9 +312,9 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 			marcar("trava-ator-nao-confirmada-pos-emissao")
 			return Emissao{}, errAtorPrimeiroPaiQA
 		}
-		observador, err := observadorAdocaoPrimeiroPaiQA(p, Configuracao{Chave: pubConfig, Prova: prova.Prova, Assinatura: prova.Assinatura}, adotada, pilha.banco.Banco.Socket, pilha.banco.pid)
+		observacao, err := observacaoAdocaoPrimeiroPaiQA(p, Configuracao{Chave: pubConfig, Prova: prova.Prova, Assinatura: prova.Assinatura}, adotada, pilha.banco.Banco.Socket, pilha.banco.pid)
 		if err != nil {
-			marcar("observador-adocao-nao-preparado")
+			marcar("observacao-adocao-nao-preparado")
 			return Emissao{}, err
 		}
 		esperado, err := implantacao.CalcularExpectativaAditiva(p, i.Historico, mater.Plano, shaQA(prova.Prova))
@@ -369,7 +369,7 @@ func ensaiarComRetencaoPrimeiroPaiQA(t *testing.T, retencao *canalRetencaoCgroup
 			return err
 		}
 		registrar := func(op, digest string) { vinculo.Operacao, vinculo.IntencaoSHA256 = op, digest }
-		efeitos = supervisorAdocaoPrimeiroPaiQA(exec, plano, guarda, vCustodia, partida, registrar, aplicar, conferir, observador)
+		efeitos = supervisorAdocaoPrimeiroPaiQA(exec, plano, guarda, vCustodia, partida, registrar, aplicar, conferir, observacao)
 		final = finalizacaoPartidaPrimeiroPaiQA{
 			partida: partida, perimetro: perimetro, plano: esperado.Vinculo.PlanoSHA256,
 			marcar: marcar,

@@ -19,7 +19,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 func (e *ensaio) qualificar(t *testing.T, epoca, seq uint64, mudar func(*autoridade.Manifesto)) {
@@ -91,7 +91,7 @@ func TestQualificacaoRevalidadaDepoisDoRetratoSobATrava(t *testing.T) {
 	e := prepararEnsaio(t)
 	fim := time.Now().Truncate(time.Second).Add(2 * time.Second)
 	e.qualificar(t, 2, 7, func(m *autoridade.Manifesto) { m.ExpiraEm = fim.Unix() })
-	r := implantar(t.Context(), e.p, e.c, e.motor, e.observar(t, func(retratoapp.Esperado) error {
+	r := implantar(t.Context(), e.p, e.c, e.motor, e.observar(t, func(retrato.Esperado) error {
 		// O recibo, vigente ao entrar, expira enquanto o retrato está em curso.
 		time.Sleep(time.Until(fim))
 		return nil

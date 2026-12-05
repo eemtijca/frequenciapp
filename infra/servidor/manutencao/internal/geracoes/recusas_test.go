@@ -79,7 +79,7 @@ func TestProvaRecusadaConservaAtivaEAnterior(t *testing.T) {
 		t.Fatal(err)
 	}
 	provas := 0
-	falha := errors.New("observador recusou saúde")
+	falha := errors.New("observacao recusou saúde")
 	s = abrirFixture(t, raiz, func(_ context.Context, ativa, candidata *geracoes.Manifesto, r io.Reader) error {
 		provas++
 		b, err := io.ReadAll(r)

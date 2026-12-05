@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclomanutencao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclo"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
@@ -183,18 +183,18 @@ func TestCatalogoESelecaoProtegidaDoCiclo(t *testing.T) {
 	}
 	// Sem um pedido elegível, o coordenador para após selecionar e diagnosticar.
 	// Isso prova a barreira sem iniciar Docker, backup, rede ou PostgreSQL.
-	disparar := func(esperada geracoes.Manifesto) (ciclomanutencao.ResultadoElegivel, error) {
+	disparar := func(esperada geracoes.Manifesto) (ciclo.ResultadoElegivel, error) {
 		t.Helper()
 		s, err := g.abrirDisparo(esperada)
 		semErroCicloQA(t, err)
 		defer s.Fechar()
-		return ciclomanutencao.ExecutarElegivel(ctx, s, ciclomanutencao.PedidoElegivel{}, ciclomanutencao.AutoridadeElegivel{
-			Conferir: func(context.Context, ciclomanutencao.VinculoElegivel) error {
+		return ciclo.ExecutarElegivel(ctx, s, ciclo.PedidoElegivel{}, ciclo.AutoridadeElegivel{
+			Conferir: func(context.Context, ciclo.VinculoElegivel) error {
 				t.Fatal("autoridade operacional alcançada sem pedido elegível")
 				return nil
 			},
 			ObservarRecuperacao: func(context.Context, copia.Banco, string) (string, error) {
-				t.Fatal("observador de recuperação alcançado sem pedido elegível")
+				t.Fatal("observacao de recuperação alcançado sem pedido elegível")
 				return "", nil
 			},
 		})

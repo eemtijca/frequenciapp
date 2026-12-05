@@ -31,7 +31,7 @@ func TestDDLPrimeiroPaiMotivoAdmissao(t *testing.T) {
 
 func TestDDLPrimeiroPaiMontagensSemAdmissao(t *testing.T) {
 	// O processo pode sair antes de apresentar seu tmpfs. Uma nova captura
-	// do observador externo não depende do testemunho interno nessa etapa.
+	// do observacao externo não depende do testemunho interno nessa etapa.
 	semMontagens, err := fixarMontagensAntesAdmissaoQA()
 	if err != nil || !semMontagens(nil) {
 		t.Fatalf("não foi possível confirmar o retrato externo anterior à admissão: %v", err)

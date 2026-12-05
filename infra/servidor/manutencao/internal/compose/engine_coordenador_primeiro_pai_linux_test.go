@@ -12,7 +12,7 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/atualizacao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclomanutencao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclo"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
@@ -64,8 +64,8 @@ func executarCoordenadorPrimeiroPaiQA(t *testing.T, i compose.EntradaRodadaPrime
 		Janela: agenda.Politica{FimMinuto: 1440, Tentativas: 1, Intervalo: time.Minute}}
 	r := rotina.AdocaoRecuperacao{Origem: a, Banco: i.Receptor, DiretorioEstagio: estagio, ChaveiroRecuperacao: chavesPriv}
 	inicial := lerJournalCicloQA(t, a)
-	p := ciclomanutencao.PedidoComposto{
-		Preparo: ciclomanutencao.PedidoPreparoComposto{Modo: rotina.Manual, Recuperacao: r, Dropbox: d, Plano: plano, BancoSHA256: i.Identidade.Banco, Origem: i.Plano.Aprovacao.Identidade,
+	p := ciclo.PedidoComposto{
+		Preparo: ciclo.PedidoPreparoComposto{Modo: rotina.Manual, Recuperacao: r, Dropbox: d, Plano: plano, BancoSHA256: i.Identidade.Banco, Origem: i.Plano.Aprovacao.Identidade,
 			RetratoOrigemSHA256: i.RetratoOrigem, HistoricoAgenda: agenda.Historico{Completo: true}},
 		Atualizacao: atualizacao.Pedido{Modelos: i.Modelos, HistoricoBanco: i.Historico, Troca: implantacao.Pedido{AlvoOperacional: i.Alvo, Plano: plano, Identidade: i.Identidade, AppBase: i.AppBase,
 			Evidencia: i.Evidencia, MigracoesBase: i.MigracoesBase, MigracoesAlvo: i.MigracoesAlvo,
@@ -74,22 +74,22 @@ func executarCoordenadorPrimeiroPaiQA(t *testing.T, i compose.EntradaRodadaPrime
 	}
 	op := filepath.Join(a.RaizTrava, "operacoes-"+a.Alvo+".lock")
 	sel := filepath.Join(selecao.selecao, "trava")
-	var preparo ciclomanutencao.VinculoElegivel
+	var preparo ciclo.VinculoElegivel
 	var pin string
-	autoridade := ciclomanutencao.AutoridadeElegivel{Conferir: func(ctx context.Context, v ciclomanutencao.VinculoElegivel) error {
+	autoridade := ciclo.AutoridadeElegivel{Conferir: func(ctx context.Context, v ciclo.VinculoElegivel) error {
 		if ctx.Err() != nil || !flocksCicloQA(sel, op) || v.Geracao != ativa || v.Modo != rotina.Manual || v.Recuperacao != r || v.Troca != plano.Dados() ||
 			v.BancoSHA256 != i.Identidade.Banco || v.OrigemComposta != i.Plano.Aprovacao.Identidade || v.RetratoOrigemSHA256 != i.RetratoOrigem ||
 			e.Destino.SocketEsperado.Conferir() != nil || i.PinReceptor.Conferir() != nil {
 			return rotina.ErrAutoridade
 		}
 		switch v.Etapa {
-		case ciclomanutencao.VerificarBackup, ciclomanutencao.VerificarRecuperacao:
-		case ciclomanutencao.VerificarEmissaoComposta:
+		case ciclo.VerificarBackup, ciclo.VerificarRecuperacao:
+		case ciclo.VerificarEmissaoComposta:
 			if v.BackupConfirmado.Desfecho != execucao.Aplicado || v.Recuperada.Desfecho != execucao.Aplicado {
 				return rotina.ErrAutoridade
 			}
 			preparo = v
-		case ciclomanutencao.VerificarAtualizacao:
+		case ciclo.VerificarAtualizacao:
 			if pin == "" || v.ReciboQualificacaoSHA256 != pin || v.BaseCopia != preparo.BaseCopia || v.ReciboSHA256 != preparo.ReciboSHA256 ||
 				v.CatalogoSHA256 != preparo.CatalogoSHA256 || v.BackupConfirmado != preparo.BackupConfirmado || v.Recuperada != preparo.Recuperada {
 				compose.RegistrarMarcoAtorRodadaQA("vinculo-atualizacao-recusado")
@@ -106,7 +106,7 @@ func executarCoordenadorPrimeiroPaiQA(t *testing.T, i compose.EntradaRodadaPrime
 		}
 		return reler(ctx)
 	}}
-	feito, err := ciclomanutencao.ExecutarComposto(ctx, s, p, autoridade, func(ctx context.Context, m migracao.Plano) (compose.Emissao, string, error) {
+	feito, err := ciclo.ExecutarComposto(ctx, s, p, autoridade, func(ctx context.Context, m migracao.Plano) (compose.Emissao, string, error) {
 		if pin != "" || preparo.PlanoComposto != m.VinculoQualificacao() || preparo.ReciboSHA256 == "" || !flocksCicloQA(sel, op) {
 			return compose.Emissao{}, "", rotina.ErrAutoridade
 		}

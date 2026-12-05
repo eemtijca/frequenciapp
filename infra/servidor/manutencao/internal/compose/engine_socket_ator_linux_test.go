@@ -20,7 +20,7 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 const (
@@ -56,15 +56,15 @@ func (i identidadeSocketQA) valida(usuario, escuta string) bool {
 		filepath.IsAbs(i.Dados) && i.Unix && i.Porta == "5432" && i.Rede == escuta && i.Usuario == usuario && i.Admin == (usuario == "postgres")
 }
 
-func pinSocketPGQA(caminho string) (observador.SocketEsperado, error) {
+func pinSocketPGQA(caminho string) (observacao.SocketEsperado, error) {
 	var st syscall.Stat_t
 	if err := syscall.Lstat(caminho, &st); err != nil || st.Mode&syscall.S_IFMT != syscall.S_IFSOCK || st.Uid != uidAtorSocketQA {
-		return observador.SocketEsperado{}, errors.New("inode do socket PostgreSQL não confirmado")
+		return observacao.SocketEsperado{}, errors.New("inode do socket PostgreSQL não confirmado")
 	}
-	return observador.SocketEsperado{Caminho: caminho, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}, nil
+	return observacao.SocketEsperado{Caminho: caminho, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}, nil
 }
 
-func conferirPeerPGQA(ctx context.Context, s observador.SocketEsperado, pid int32) error {
+func conferirPeerPGQA(ctx context.Context, s observacao.SocketEsperado, pid int32) error {
 	fd, err := s.Fixar(ctx, pid) // O_PATH, fstat e SO_PEERCRED; não envia SQL.
 	if err != nil {
 		return err
@@ -73,7 +73,7 @@ func conferirPeerPGQA(ctx context.Context, s observador.SocketEsperado, pid int3
 }
 
 type entradaAtorSocketQA struct {
-	Pin        observador.SocketEsperado
+	Pin        observacao.SocketEsperado
 	Identidade identidadeSocketQA
 	RedePai    string
 	MountPai   string
@@ -339,7 +339,7 @@ func dadosSocketQA(t *testing.T, caminho string) {
 	}
 }
 
-func exigirControlesPeerQA(t *testing.T, ctx context.Context, pin observador.SocketEsperado, pid int32) {
+func exigirControlesPeerQA(t *testing.T, ctx context.Context, pin observacao.SocketEsperado, pid int32) {
 	t.Helper()
 	if err := conferirPeerPGQA(ctx, pin, pid); err != nil {
 		t.Fatal("peer não coincide com o postmaster observado:", err)
@@ -347,10 +347,10 @@ func exigirControlesPeerQA(t *testing.T, ctx context.Context, pin observador.Soc
 	if err := conferirPeerPGQA(ctx, pin, int32(os.Getpid())); err == nil {
 		t.Fatal("pin correto aceitou PID de outro processo")
 	}
-	for _, alterar := range []func(*observador.SocketEsperado){
-		func(s *observador.SocketEsperado) { s.Inode ^= 1 },
-		func(s *observador.SocketEsperado) { s.Dispositivo ^= 1 },
-		func(s *observador.SocketEsperado) { s.UID = 0 },
+	for _, alterar := range []func(*observacao.SocketEsperado){
+		func(s *observacao.SocketEsperado) { s.Inode ^= 1 },
+		func(s *observacao.SocketEsperado) { s.Dispositivo ^= 1 },
+		func(s *observacao.SocketEsperado) { s.UID = 0 },
 	} {
 		outro := pin
 		alterar(&outro)

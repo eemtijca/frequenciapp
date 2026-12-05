@@ -18,7 +18,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 const (
@@ -88,7 +88,7 @@ func implantarTransicao(ctx context.Context, p implantacao.Pedido, c Configuraca
 		}
 		r.observarAditiva, r.provaAditivaSHA256 = c.ObservadorAditivo, sha
 	} else {
-		r.observar = retratoapp.Observar
+		r.observar = retrato.Observar
 	}
 	// A conferência do caminho por si só não autoriza a próxima conexão.
 	// Ambos os usos de Destino recebem o pin da prova já autenticada.
@@ -122,7 +122,7 @@ func (r *runtime) ConferirDestinoMigracao(ctx context.Context, d migrador.Destin
 	return conferirDestinoMigracao(ctx, r.prova.Base.Banco, d, i)
 }
 
-func conferirDestinoMigracao(ctx context.Context, b retratoapp.BancoEsperado, d migrador.Destino, i migrador.Identidade) error {
+func conferirDestinoMigracao(ctx context.Context, b retrato.BancoEsperado, d migrador.Destino, i migrador.Identidade) error {
 	if ctx == nil || ctx.Err() != nil || d.Socket != filepath.Dir(b.Socket.Caminho) || d.Porta != int(b.Porta) ||
 		filepath.Base(b.Socket.Caminho) != ".s.PGSQL."+strconv.Itoa(d.Porta) ||
 		d.Banco != b.Nome || !identidadeConfere(b, i) || d.Usuario != i.Usuario || b.Socket.Conferir() != nil {
@@ -131,6 +131,6 @@ func conferirDestinoMigracao(ctx context.Context, b retratoapp.BancoEsperado, d 
 	return nil
 }
 
-func identidadeConfere(b retratoapp.BancoEsperado, i migrador.Identidade) bool {
+func identidadeConfere(b retrato.BancoEsperado, i migrador.Identidade) bool {
 	return i.Banco == b.Nome && i.Schema == b.Schema && i.Cluster == b.Cluster && i.BancoOID == b.BancoOID && i.SchemaOID == b.SchemaOID
 }

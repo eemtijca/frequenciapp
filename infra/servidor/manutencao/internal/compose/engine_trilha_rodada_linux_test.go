@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 var etapasAtorRodadaQA = []string{
@@ -112,7 +112,7 @@ func TestTrilhaEmissaoRodadaPrimeiroPai(t *testing.T) {
 			a := executorAtorPrimeiroPaiQA{canal: filho, marcar: func(m string) { ator = append(ator, m) }}
 			var s supervisorPartidaPrimeiroPaiQA
 			s.marcar = func(m string) { broker = append(broker, m) }
-			s.conferirSocket = func(context.Context, observador.SocketEsperado) error { return nil }
+			s.conferirSocket = func(context.Context, observacao.SocketEsperado) error { return nil }
 			s.emitir = func(context.Context, int32, MaterialCanalPrimeiroPaiQA) (Emissao, error) {
 				b := []byte("envelope inerte")
 				if c.grande {

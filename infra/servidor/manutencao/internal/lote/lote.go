@@ -46,7 +46,7 @@ type Inventario struct {
 	Entradas    []Entrada
 }
 
-// Registro projeta uma linha do histórico protegido do PostgreSQL. O observador
+// Registro projeta uma linha do histórico protegido do PostgreSQL. O observacao
 // marca Completa só para uma linha não revertida, com início e fim finitos e
 // coerentes, ao menos um passo aplicado e início único no retrato.
 type Registro struct {

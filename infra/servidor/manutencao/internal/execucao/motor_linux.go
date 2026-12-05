@@ -226,7 +226,7 @@ func (m *Motor) Executar(ctx context.Context, pedido Pedido, aplicar Aplicar, ob
 
 // ExecutarPreparado prepara sem mutação sob a trava do alvo, após conferir a
 // autoridade legada e a ausência de pendência. Uma recusa de preparo não escreve
-// intenção. Somente o motor grava a intenção e chama o aplicador e o observador.
+// intenção. Somente o motor grava a intenção e chama o aplicador e o observacao.
 func (m *Motor) ExecutarPreparado(ctx context.Context, alvo string, preparar func(context.Context) (OperacaoPreparada, error)) (Evidencia, error) {
 	if preparar == nil {
 		return Evidencia{}, ErrConfiguracao

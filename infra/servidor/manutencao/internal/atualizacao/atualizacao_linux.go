@@ -10,7 +10,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 // Pedido reúne os insumos protegidos de uma transição, nunca extraídos do
@@ -172,7 +172,7 @@ func (p *partidaConferida) conferirJanela() bool {
 	return true
 }
 
-func (p *partidaConferida) ExecutarCompose(ctx context.Context, socket observador.SocketEsperado, partida implantacao.Partida) error {
+func (p *partidaConferida) ExecutarCompose(ctx context.Context, socket observacao.SocketEsperado, partida implantacao.Partida) error {
 	if p.partidaConcluida {
 		return execucao.ErrIncerta
 	}

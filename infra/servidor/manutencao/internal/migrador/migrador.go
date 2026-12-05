@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 // Destino seleciona um cliente confiável e o socket privado do PostgreSQL.
@@ -22,7 +22,7 @@ type Destino struct {
 	Porta                        int
 	// A transição composta exige o pin vindo da prova administrativa. Sem
 	// essa prova, o executor local fixa o socket privado do próprio ensaio.
-	SocketEsperado observador.SocketEsperado
+	SocketEsperado observacao.SocketEsperado
 }
 
 // Identidade é a pinagem obtida fora do pedido candidato.

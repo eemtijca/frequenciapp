@@ -23,7 +23,7 @@ var (
 	ErrPublicacao   = errors.New("publicação não confirmada; reler sob a trava")
 )
 
-// Probador é o observador confiável do supervisor. Cabe a ele isolar a candidata,
+// Probador é o observacao confiável do supervisor. Cabe a ele isolar a candidata,
 // impor prazo e atestar saúde e compatibilidade nos dois sentidos, sem efeitos reais.
 // Recebe cópias dos manifestos e os bytes autenticados; não recebe a raiz privada.
 // A ativa é nil na inicialização. Na conferência de disparo, ambos os manifestos

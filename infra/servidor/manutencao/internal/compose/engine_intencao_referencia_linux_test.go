@@ -12,7 +12,7 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 const nomeIntencaoDDLReferenciaQA = "intencao-ddl.json"
@@ -26,7 +26,7 @@ type intencaoDDLReferenciaQA struct {
 	Formato     string
 	Plano       implantacao.Vinculo
 	Aprovacao   migrador.Aprovacao
-	Socket      observador.SocketEsperado
+	Socket      observacao.SocketEsperado
 	DadosSHA256 string
 	ReciboCifra reciboCifraReferenciaQA
 }
@@ -35,13 +35,13 @@ type registroIntencaoDDLReferenciaQA struct {
 	raiz                     *os.Root
 	pasta, digest, aprovacao string
 	pastaInfo, arquivoInfo   os.FileInfo
-	socket                   observador.SocketEsperado
+	socket                   observacao.SocketEsperado
 	corpo                    []byte
 	projetada                bool
 }
 
 func registrarIntencaoDDLReferenciaQA(marcador string, v implantacao.Vinculo, p migrador.Pedido,
-	socket observador.SocketEsperado, dados string, recibo reciboCifraReferenciaQA) (*registroIntencaoDDLReferenciaQA, error) {
+	socket observacao.SocketEsperado, dados string, recibo reciboCifraReferenciaQA) (*registroIntencaoDDLReferenciaQA, error) {
 	if filepath.Base(marcador) != "autorizar" || !filepath.IsAbs(marcador) || filepath.Clean(marcador) != marcador ||
 		v.Base != p.Base || v.Alvo != p.Alvo || v.Projeto == "" || v.Referencia == "" ||
 		!hashValido.MatchString(v.SHA256ModeloBase) || !hashValido.MatchString(v.SHA256ModeloAlvo) ||

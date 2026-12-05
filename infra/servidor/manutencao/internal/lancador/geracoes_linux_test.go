@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclomanutencao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclo"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
@@ -35,8 +35,8 @@ func TestSondaAtivaRecusadaNaoDespacha(t *testing.T) {
 	f := fonte{d, uint32(os.Geteuid())}
 	c, err := f.carregar()
 	precisa(t, err)
-	ciclo := &cicloProtegido{pedido: ciclomanutencao.PedidoElegivel{Recuperacao: rotina.AdocaoRecuperacao{Origem: c.adocao()}}, autoridade: ciclomanutencao.AutoridadeElegivel{
-		Conferir:            func(context.Context, ciclomanutencao.VinculoElegivel) error { return rotina.ErrAutoridade },
+	ciclo := &cicloProtegido{pedido: ciclo.PedidoElegivel{Recuperacao: rotina.AdocaoRecuperacao{Origem: c.adocao()}}, autoridade: ciclo.AutoridadeElegivel{
+		Conferir:            func(context.Context, ciclo.VinculoElegivel) error { return rotina.ErrAutoridade },
 		ObservarRecuperacao: func(context.Context, copia.Banco, string) (string, error) { return "", rotina.ErrAutoridade },
 	}}
 	for _, caso := range []struct {

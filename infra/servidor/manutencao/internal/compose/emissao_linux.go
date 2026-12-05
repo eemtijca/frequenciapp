@@ -14,8 +14,8 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 var (
@@ -29,7 +29,7 @@ var (
 // Modelos, inventários Git, identidades OCI e perfil são aprovados previamente.
 // O chamador conserva as entradas imutáveis e a exclusão de escritores.
 type EntradaEmissao struct {
-	Adocao, Referencia                      retratoapp.Esperado
+	Adocao, Referencia                      retrato.Esperado
 	Modelos                                 implantacao.Configuracao
 	Imagens                                 ImagensSeladas
 	PerfilSHA256, PlanoSHA256, BackupSHA256 string
@@ -37,9 +37,9 @@ type EntradaEmissao struct {
 	Validade                                time.Duration
 }
 
-type trocaReferencia func(context.Context, observador.SocketEsperado, implantacao.Plano) error
+type trocaReferencia func(context.Context, observacao.SocketEsperado, implantacao.Plano) error
 
-type medirReferencia func(context.Context, observador.Esperado, string, string, string) (observador.PinsReferencia, error)
+type medirReferencia func(context.Context, observacao.Esperado, string, string, string) (observacao.PinsReferencia, error)
 
 // Emissao contém apenas os bytes a transportar. Identidade de chaves,
 // política, sequência e expectativas são estabelecidas fora do pacote.
@@ -60,7 +60,7 @@ func EmitirEmReferencia(ctx context.Context, p implantacao.Pedido, i EntradaEmis
 	if executor == nil || executor.socket != i.Referencia.Engine.Socket || executor.socket == i.Adocao.Engine.Socket {
 		return Emissao{}, errEmissao
 	}
-	conf, qual, err := emitirReferencia(ctx, p, i, chaveConfig, chaveQualificacao, time.Now, partidaReferencia(executor), observador.MedirPinsReferencia, retratoapp.Observar)
+	conf, qual, err := emitirReferencia(ctx, p, i, chaveConfig, chaveQualificacao, time.Now, partidaReferencia(executor), observacao.MedirPinsReferencia, retrato.Observar)
 	if err != nil {
 		return Emissao{}, err
 	}
@@ -68,7 +68,7 @@ func EmitirEmReferencia(ctx context.Context, p implantacao.Pedido, i EntradaEmis
 }
 
 func partidaReferencia(executor *ExecutorLinux) trocaReferencia {
-	return func(ctx context.Context, pin observador.SocketEsperado, p implantacao.Plano) error {
+	return func(ctx context.Context, pin observacao.SocketEsperado, p implantacao.Plano) error {
 		ctx, cancelar := context.WithTimeout(ctx, 110*time.Second)
 		defer cancelar()
 		cmd, err := p.ComandoReferencia(ctx)
@@ -146,7 +146,7 @@ func (i EntradaEmissao) validar(p implantacao.Pedido) (string, bool) {
 	q, r := base.Qualificacao, ref.Qualificacao
 	if q.Banco != r.Banco || q.Schema != r.Schema || q.UsuarioApp != r.UsuarioApp || q.PortaDB != r.PortaDB || ref.Servicos["app"].ID == "" ||
 		base.RedeBanco != ref.RedeBanco || base.VolumeBanco.Nome != ref.VolumeBanco.Nome || base.VolumeBanco.Destino != ref.VolumeBanco.Destino ||
-		!maps.EqualFunc(base.Servicos, ref.Servicos, func(a, b observador.ServicoEsperado) bool { return slices.Equal(a.Redes, b.Redes) && a.ID != b.ID }) {
+		!maps.EqualFunc(base.Servicos, ref.Servicos, func(a, b observacao.ServicoEsperado) bool { return slices.Equal(a.Redes, b.Redes) && a.ID != b.ID }) {
 		return "", false
 	}
 	plano, err := implantacao.Preparar(i.Modelos)
@@ -165,12 +165,12 @@ func (i EntradaEmissao) validar(p implantacao.Pedido) (string, bool) {
 	return doc.Services["db"].Hostname, true
 }
 
-func socketsSeparados(a, b observador.SocketEsperado) bool {
+func socketsSeparados(a, b observacao.SocketEsperado) bool {
 	return a.Caminho != "" && b.Caminho != "" && a.Caminho != b.Caminho && a.Inode != 0 && b.Inode != 0 &&
 		(a.Dispositivo != b.Dispositivo || a.Inode != b.Inode)
 }
 
-func comPins(e retratoapp.Esperado, p observador.PinsReferencia) retratoapp.Esperado {
+func comPins(e retrato.Esperado, p observacao.PinsReferencia) retrato.Esperado {
 	q := *e.Engine.Qualificacao
 	q.ConfigApp, q.HostConfigApp, q.ConfigDB, q.HostConfigDB = p.ConfigApp, p.HostConfigApp, p.ConfigDB, p.HostConfigDB
 	q.HostnameAppAutomatico = true
@@ -178,17 +178,17 @@ func comPins(e retratoapp.Esperado, p observador.PinsReferencia) retratoapp.Espe
 	return e
 }
 
-func observarReferencia(ctx context.Context, e retratoapp.Esperado, refApp, refDB, hostnameDB string, medir medirReferencia, observar observarRetrato) (observador.PinsReferencia, retratoapp.Retrato, error) {
+func observarReferencia(ctx context.Context, e retrato.Esperado, refApp, refDB, hostnameDB string, medir medirReferencia, observar observarRetrato) (observacao.PinsReferencia, retrato.Retrato, error) {
 	semPins := e.Engine
 	semPins.Qualificacao = nil
 	pins, err := medir(ctx, semPins, refApp, refDB, hostnameDB)
 	if err != nil {
-		return observador.PinsReferencia{}, retratoapp.Retrato{}, errReferencia
+		return observacao.PinsReferencia{}, retrato.Retrato{}, errReferencia
 	}
 	r, err := observar(ctx, comPins(e, pins))
 	if err != nil || ctx.Err() != nil || r.Fisico.RevisaoApp != e.Engine.RevisaoApp || r.RevisaoSaude != e.Engine.RevisaoApp ||
 		r.Fisico.ImagemAppID != e.Engine.ImagemAppID || r.Fisico.ImagemCandidataID != e.Engine.ImagemCandidataID || r.Historico == nil {
-		return observador.PinsReferencia{}, retratoapp.Retrato{}, errReferencia
+		return observacao.PinsReferencia{}, retrato.Retrato{}, errReferencia
 	}
 	return pins, r, nil
 }

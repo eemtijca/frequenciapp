@@ -37,7 +37,7 @@ func conferirEmissaoAditivaTeste(t *testing.T, e *ensaio, i EntradaEmissaoTransi
 	p.Qualificacao = implantacao.Qualificacao{ImagemAlvo: i.Imagens.Alvo.Identidade, PerfilSHA256: i.PerfilSHA256,
 		Politica: autoridade.Politica{ChavePublica: pub, Epoca: i.Epoca, ValidadeMaxima: i.Validade}, Pacote: emitida.Recibo}
 	c := Configuracao{Chave: cfg, Prova: emitida.Prova, Assinatura: emitida.Assinatura, Executor: e.c.Executor,
-		ObservadorAditivo: observadorSentinelaAditivo(t)}
+		ObservadorAditivo: observacaoSentinelaAditivo(t)}
 	tr := implantacao.Transicao{Plano: i.PlanoAdotado}
 	tr.Ensaio.Destino.SocketEsperado = i.Adocao.Banco.Socket
 	tr.Ensaio.Destino.Socket = filepath.Dir(i.Adocao.Banco.Socket.Caminho)
@@ -46,12 +46,12 @@ func conferirEmissaoAditivaTeste(t *testing.T, e *ensaio, i EntradaEmissaoTransi
 		return nil
 	}
 	adm := AdmissaoAditiva{Historico: h, Sequencia: i.Sequencia, ReciboSHA256: somaProva(emitida.Recibo.Manifesto)}
-	for _, caso := range []string{"sem observador", "par emitido", "pin cruzado", "sequencia errada", "outro conjunto", "testemunho trocado", "prova adulterada", "recibo adulterado", "socket trocado", "via histórica"} {
+	for _, caso := range []string{"sem observacao", "par emitido", "pin cruzado", "sequencia errada", "outro conjunto", "testemunho trocado", "prova adulterada", "recibo adulterado", "socket trocado", "via histórica"} {
 		t.Run(caso, func(t *testing.T) {
 			p, c, tr, adm := p, c, tr, adm
 			motivo := "qualificacao_nao_confirmada"
 			switch caso {
-			case "sem observador":
+			case "sem observacao":
 				c.ObservadorAditivo = nil
 				motivo = "observador_aditivo_indisponivel"
 			case "par emitido":
@@ -86,10 +86,10 @@ func conferirEmissaoAditivaTeste(t *testing.T, e *ensaio, i EntradaEmissaoTransi
 	}
 }
 
-func observadorSentinelaAditivo(t *testing.T) ObservadorAditivo {
+func observacaoSentinelaAditivo(t *testing.T) ObservadorAditivo {
 	t.Helper()
 	return func(context.Context, FaseAditiva) (RetratoAditivo, error) {
-		t.Fatal("admissão alcançou o observador")
+		t.Fatal("admissão alcançou o observacao")
 		return RetratoAditivo{}, errRetrato
 	}
 }
@@ -105,7 +105,7 @@ func TestAditivaRecusaOutroReciboValidoDaMesmaSequencia(t *testing.T) {
 	e.prova.Evidencia = p.Evidencia
 	e.prova.Base = in.Adocao
 	e.assinarComContexto(t, ContextoAssinaturaTransicao)
-	e.c.ObservadorAditivo = observadorSentinelaAditivo(t)
+	e.c.ObservadorAditivo = observacaoSentinelaAditivo(t)
 	base := in.PlanoAdotado.Aprovacao.Anteriores[0]
 	h := []lote.Registro{{Nome: base.Nome, SHA256: base.SHA256, Completa: true}}
 	ex, err := implantacao.CalcularExpectativaAditiva(p, h, in.PlanoAdotado, somaProva(e.c.Prova))

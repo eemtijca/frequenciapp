@@ -11,8 +11,8 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
 )
 
@@ -141,7 +141,7 @@ func modeloAppPrimeiroPaiQA(imagem, revisao, senha string) map[string]any {
 	return modeloAppQA(imagem, revisao, u.String())
 }
 
-func identidadePositivaPrimeiroPaiQA(b retratoapp.BancoEsperado) bool {
+func identidadePositivaPrimeiroPaiQA(b retrato.BancoEsperado) bool {
 	positivo := func(s string, bits int) bool {
 		n, err := strconv.ParseUint(s, 10, bits)
 		return err == nil && n != 0 && strconv.FormatUint(n, 10) == s
@@ -152,28 +152,28 @@ func identidadePositivaPrimeiroPaiQA(b retratoapp.BancoEsperado) bool {
 
 // O retrato administrativo vem do psql já fixado no ID do contêiner, usando
 // sqlIdentidadeSocketQA. A montagem e o peer devem ter sido atestados à parte.
-func identidadeBancoPrimeiroPaiQA(i identidadeSocketQA, pin observador.SocketEsperado, clienteSHA string, comApp bool) (retratoapp.BancoEsperado, error) {
+func identidadeBancoPrimeiroPaiQA(i identidadeSocketQA, pin observacao.SocketEsperado, clienteSHA string, comApp bool) (retrato.BancoEsperado, error) {
 	escuta := ""
 	if comApp {
 		escuta = ipBancoTrocaQA
 	}
-	b := retratoapp.BancoEsperado{Socket: pin, SHA256Psql: clienteSHA, Porta: portaPrimeiroPaiQA, Nome: nomeBancoPrimeiroPaiQA,
+	b := retrato.BancoEsperado{Socket: pin, SHA256Psql: clienteSHA, Porta: portaPrimeiroPaiQA, Nome: nomeBancoPrimeiroPaiQA,
 		Schema: schemaPrimeiroPaiQA, UsuarioLeitura: leitorPrimeiroPaiQA, DiretorioDados: i.Dados,
 		Cluster: i.Cluster, BancoOID: i.BancoOID, SchemaOID: i.SchemaOID, InicioMicros: i.Inicio}
 	if i.Banco != b.Nome || i.Usuario != adminPrimeiroPaiQA || !i.Admin || !i.Unix || i.Rede != escuta || i.Porta != "5432" ||
 		!identidadePositivaPrimeiroPaiQA(b) || !hashValido.MatchString(clienteSHA) || !caminhoPrivadoPrimeiroPaiQA(pin.Caminho) ||
 		filepath.Base(pin.Caminho) != nomeSocketQA || pin.Inode == 0 || pin.Dispositivo == 0 || pin.UID != uidAtorSocketQA {
-		return retratoapp.BancoEsperado{}, errObservacaoPrimeiroPaiQA
+		return retrato.BancoEsperado{}, errObservacaoPrimeiroPaiQA
 	}
 	return b, nil
 }
 
-func qualificacaoAppPrimeiroPaiQA(imagemDB string) *observador.ContratoQualificacao {
-	return &observador.ContratoQualificacao{ImagemDB: imagemDB, Banco: nomeBancoPrimeiroPaiQA, Schema: schemaPrimeiroPaiQA,
+func qualificacaoAppPrimeiroPaiQA(imagemDB string) *observacao.ContratoQualificacao {
+	return &observacao.ContratoQualificacao{ImagemDB: imagemDB, Banco: nomeBancoPrimeiroPaiQA, Schema: schemaPrimeiroPaiQA,
 		UsuarioApp: appPrimeiroPaiQA, PortaDB: portaPrimeiroPaiQA}
 }
 
-func destinoDDLPrimeiroPaiQA(b retratoapp.BancoEsperado, alias observador.SocketEsperado) (migrador.Destino, migrador.Identidade, error) {
+func destinoDDLPrimeiroPaiQA(b retrato.BancoEsperado, alias observacao.SocketEsperado) (migrador.Destino, migrador.Identidade, error) {
 	if b.Nome != nomeBancoPrimeiroPaiQA || b.Schema != schemaPrimeiroPaiQA || b.Porta != portaPrimeiroPaiQA || !identidadePositivaPrimeiroPaiQA(b) ||
 		b.Socket.Inode == 0 || b.Socket.Dispositivo == 0 || b.Socket.UID != uidAtorSocketQA || alias.Inode != b.Socket.Inode ||
 		alias.Dispositivo != b.Socket.Dispositivo || alias.UID != b.Socket.UID || alias.Caminho != socketAdocaoPrimeiroPaiQA {
@@ -185,7 +185,7 @@ func destinoDDLPrimeiroPaiQA(b retratoapp.BancoEsperado, alias observador.Socket
 }
 
 type bancoPrimeiroPaiQA struct {
-	Banco  retratoapp.BancoEsperado
+	Banco  retrato.BancoEsperado
 	Volume string
 }
 
@@ -193,7 +193,7 @@ func (b bancoPrimeiroPaiQA) deposito() depositoPrimeiroPaiQA {
 	return depositoPrimeiroPaiQA{b.Banco.Cluster, b.Volume, b.Banco.Socket}
 }
 
-func (b bancoPrimeiroPaiQA) origemCopia(alias observador.SocketEsperado) (copia.Banco, error) {
+func (b bancoPrimeiroPaiQA) origemCopia(alias observacao.SocketEsperado) (copia.Banco, error) {
 	d, _, err := destinoDDLPrimeiroPaiQA(b.Banco, alias)
 	if err != nil {
 		return copia.Banco{}, err

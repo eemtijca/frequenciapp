@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 )
 
 const (
@@ -28,7 +28,7 @@ const (
 )
 
 type entradaCatalogoQA struct {
-	Pin                                                       observador.SocketEsperado
+	Pin                                                       observacao.SocketEsperado
 	Identidade                                                migrador.Identidade
 	ImpressaoBase, ImpressaoAlvo, BackupSHA256, ClienteSHA256 string
 	Namespaces                                                [3]string

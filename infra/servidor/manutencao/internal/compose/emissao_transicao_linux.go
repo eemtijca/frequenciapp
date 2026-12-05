@@ -18,8 +18,8 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 )
 
 // EntradaEmissaoTransicao separa os pins do destino dos insumos usados para
@@ -42,7 +42,7 @@ type EntradaEmissaoTransicao struct {
 // independentemente do aplicador e do app. O retorno de Aplicar não prova commit.
 type AtorDDLReferencia struct {
 	Aplicar    func(ctx context.Context, destino migrador.Destino, pedido migrador.Pedido, marcador string) error
-	MedirDados func(context.Context, retratoapp.BancoEsperado) (string, error)
+	MedirDados func(context.Context, retrato.BancoEsperado) (string, error)
 }
 
 // LeitorCatalogoReferencia é instalado pelo supervisor, não pelo aplicador.
@@ -63,7 +63,7 @@ func EmitirTransicaoEmReferencia(ctx context.Context, p implantacao.Pedido, i En
 		return Emissao{}, errEmissao
 	}
 	return emitirTransicaoReferencia(ctx, p, i, chaveConfig, chaveQualificacao, ator,
-		partidaReferencia(executor), observador.MedirPinsReferencia, retratoapp.Observar, lerCatalogo)
+		partidaReferencia(executor), observacao.MedirPinsReferencia, retrato.Observar, lerCatalogo)
 }
 
 // EmitirAditivaEmReferencia usa a política de primeiro pai explicitamente. O
@@ -74,7 +74,7 @@ func EmitirAditivaEmReferencia(ctx context.Context, p implantacao.Pedido, i Entr
 		return Emissao{}, errEmissao
 	}
 	return emitirTransicao(ctx, p, i, chaveConfig, chaveQualificacao, ator, partidaReferencia(executor),
-		observador.MedirPinsReferencia, retratoapp.Observar, lerCatalogo, &primeiroPaiReferencia{historico: slices.Clone(historico)})
+		observacao.MedirPinsReferencia, retrato.Observar, lerCatalogo, &primeiroPaiReferencia{historico: slices.Clone(historico)})
 }
 
 type primeiroPaiReferencia struct{ historico []lote.Registro }
@@ -226,7 +226,7 @@ func (i EntradaEmissaoTransicao) vinculosDDL(validar func(migrador.Pedido) error
 		i.PedidoDDL.Autorizacao == nil && i.PedidoDDL.IntencaoSHA256 == "" && validar(i.PedidoDDL) == nil
 }
 
-func preservadaReferencia(antes, atual retratoapp.Retrato) bool {
+func preservadaReferencia(antes, atual retrato.Retrato) bool {
 	return antes.ImpressaoBanco == atual.ImpressaoBanco && antes.Fisico.Daemon == atual.Fisico.Daemon && antes.Fisico.Projeto == atual.Fisico.Projeto &&
 		maps.Equal(antes.Fisico.Preservados, atual.Fisico.Preservados) && maps.Equal(antes.Fisico.Redes, atual.Fisico.Redes)
 }
