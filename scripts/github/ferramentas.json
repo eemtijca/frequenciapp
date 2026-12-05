@@ -52,6 +52,12 @@
       "imagem": "golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52",
       "estado": "pinado",
       "fontes": ["https://hub.docker.com/_/golang", "https://github.com/docker-library/golang"]
+    },
+    "staticcheck": {
+      "versao": "0.8.2",
+      "origem": "https://pkg.go.dev/honnef.co/go/tools/cmd/staticcheck",
+      "estado": "pinado",
+      "fontes": ["https://staticcheck.dev/docs/"]
     }
   },
   "builds": {

@@ -1,4 +1,4 @@
-// Registra a falha de uma unidade e envia um webhook opcional, sem chamar o shell.
+// Package main registra a falha de uma unidade e envia um webhook opcional, sem chamar o shell.
 package main
 
 import (

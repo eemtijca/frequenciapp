@@ -1,4 +1,4 @@
-// Executa uma única operação do supervisor protegido da manutenção em Go.
+// Package main executa uma única operação do supervisor protegido da manutenção em Go.
 package main
 
 import (

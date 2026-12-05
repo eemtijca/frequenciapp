@@ -70,54 +70,6 @@ func (f finalizarAdocaoPrimeiroPaiQA) recolher(ctx context.Context, intencao str
 	return nil
 }
 
-// A rodada só devolve sucesso depois de recolher o ator e o canal. Não tenta
-// reexecutar uma partida cujo resultado se perdeu.
-func executarAtorAdocaoQA(t *testing.T, ctx context.Context, a retrato.Esperado, fonte observacao.SocketEsperado,
-	pidPG int32, cofre string, plano troca.Plano, broker supervisorPartidaPrimeiroPaiQA, final finalizarAdocaoPrimeiroPaiQA) error {
-	t.Helper()
-	if ctx == nil || ctx.Err() != nil || broker.engine != a.Engine.Socket || broker.modelo != plano.Dados().SHA256ModeloAlvo ||
-		broker.conferirPartida == nil || broker.observar == nil || final.conferir == nil || final.limpar == nil {
-		return errAtorPrimeiroPaiQA
-	}
-	ctx, cancelar := context.WithTimeout(ctx, 8*time.Minute)
-	defer cancelar()
-	pai, filho, err := parAtorPrimeiroPaiQA()
-	if err != nil {
-		return errAtorPrimeiroPaiQA
-	}
-	defer pai.Close()
-	defer filho.Close()
-	cmd, fechar := comandoAtorAdocaoQA(t, ctx, a, fonte, pidPG, cofre, plano, filho, nil)
-	defer fechar()
-	if cmd.Start() != nil {
-		return errAtorPrimeiroPaiQA
-	}
-	_ = filho.Close()
-	var intencao string
-	conferirPartida := broker.conferirPartida
-	broker.conferirPartida = func(ctx context.Context, pid int32, digest, recibo string) error {
-		if err := conferirPartida(ctx, pid, digest, recibo); err != nil {
-			return err
-		}
-		intencao = digest
-		return nil
-	}
-	fim := make(chan error, 1)
-	go func() {
-		err := broker.servir(ctx, pai)
-		if err != nil {
-			cancelar()
-		}
-		fim <- err
-	}()
-	err = cmd.Wait()
-	if err != nil {
-		cancelar()
-	}
-	errBroker := <-fim
-	return final.recolher(ctx, intencao, err, errBroker)
-}
-
 type pinoAtorPrimeiroPaiQA struct{ Dev, Ino uint64 }
 
 type entradaAdocaoQA struct {

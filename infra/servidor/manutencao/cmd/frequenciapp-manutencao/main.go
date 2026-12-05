@@ -1,4 +1,4 @@
-// Expõe os diagnósticos de manutenção sem executar comandos externos.
+// Package main expõe os diagnósticos de manutenção sem executar comandos externos.
 package main
 
 import (

@@ -21,6 +21,7 @@ type Inventario = {
     golang?: { versao: string; imagem: string };
     corepack: { versao: string };
     pnpm: { versao: string };
+    staticcheck?: { versao: string; estado: string };
   };
   builds: Record<string, { permitido: boolean; motivo: string }>;
   actions: Array<{ referencia: string; versao: string }>;
@@ -154,6 +155,41 @@ describe("inventário de ferramentas", () => {
     expect(() => conferirFerramentas(arquivos, inventario)).toThrow(
       "Imagem móvel ou fora do inventário no Dockerfile",
     );
+  });
+
+  it("recusa staticcheck fora do pin do inventário", () => {
+    const inventario = lerInventario();
+    const arquivos = montarArquivos(inventario);
+    const nome = ".github/workflows/servidor.yml";
+    arquivos[nome] = exigirArquivo(arquivos, nome).replace(
+      "staticcheck@v0.8.2",
+      "staticcheck@v0.8.1",
+    );
+    expect(() => conferirFerramentas(arquivos, inventario)).toThrow("Staticcheck fora do pin");
+  });
+
+  it("exige a referência exata do staticcheck no workflow", () => {
+    const inventario = lerInventario();
+    const arquivos = montarArquivos(inventario);
+    const nome = ".github/workflows/servidor.yml";
+    arquivos[nome] = exigirArquivo(arquivos, nome).replace(
+      "honnef.co/go/tools/cmd/staticcheck@v0.8.2",
+      "honnef.co/go/tools/cmd/staticcheck",
+    );
+    expect(() => conferirFerramentas(arquivos, inventario)).toThrow(
+      "Referência exata do staticcheck ausente",
+    );
+  });
+
+  it("recusa sufixo na versão do staticcheck", () => {
+    const inventario = lerInventario();
+    const arquivos = montarArquivos(inventario);
+    const nome = ".github/workflows/servidor.yml";
+    arquivos[nome] = exigirArquivo(arquivos, nome).replace(
+      "staticcheck@v0.8.2",
+      "staticcheck@v0.8.2-rc.1",
+    );
+    expect(() => conferirFerramentas(arquivos, inventario)).toThrow("Staticcheck fora do pin");
   });
 
   it("recusa action pinada no inventário sem SHA completo", () => {

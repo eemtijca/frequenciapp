@@ -29,6 +29,11 @@ Testes:
 
 O agrupamento físico dos testes de `compose` será concluído em R2b e R2c.
 
+## Exceções de lint
+
+- **ST1000** é suprimido porque cada arquivo mantém um cabeçalho de uma linha imediatamente antes de `package`; a documentação de pacote fica em `doc.go`. Ativar a regra exigiria reescrever o cabeçalho de todos os arquivos e duplicaria a documentação.
+- **ST1005** é suprimido porque as mensagens de erro seguem o padrão editorial em português, com maiúscula e pontuação final.
+
 ## Alternativas
 
 - Manter os nomes compostos: preserva o histórico, mas mantém a carga cognitiva.
