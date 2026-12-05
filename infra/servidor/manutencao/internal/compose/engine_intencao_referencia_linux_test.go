@@ -10,9 +10,9 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 const nomeIntencaoDDLReferenciaQA = "intencao-ddl.json"
@@ -24,7 +24,7 @@ type reciboCifraReferenciaQA struct {
 
 type intencaoDDLReferenciaQA struct {
 	Formato     string
-	Plano       implantacao.Vinculo
+	Plano       troca.Vinculo
 	Aprovacao   migrador.Aprovacao
 	Socket      observacao.SocketEsperado
 	DadosSHA256 string
@@ -40,7 +40,7 @@ type registroIntencaoDDLReferenciaQA struct {
 	projetada                bool
 }
 
-func registrarIntencaoDDLReferenciaQA(marcador string, v implantacao.Vinculo, p migrador.Pedido,
+func registrarIntencaoDDLReferenciaQA(marcador string, v troca.Vinculo, p migrador.Pedido,
 	socket observacao.SocketEsperado, dados string, recibo reciboCifraReferenciaQA) (*registroIntencaoDDLReferenciaQA, error) {
 	if filepath.Base(marcador) != "autorizar" || !filepath.IsAbs(marcador) || filepath.Clean(marcador) != marcador ||
 		v.Base != p.Base || v.Alvo != p.Alvo || v.Projeto == "" || v.Referencia == "" ||

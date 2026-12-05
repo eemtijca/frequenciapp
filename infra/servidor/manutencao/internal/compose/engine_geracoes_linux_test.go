@@ -19,7 +19,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclo"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 const alvoSelecaoCicloQA = "frequenciapp/qa"
@@ -201,7 +201,7 @@ func TestCatalogoESelecaoProtegidaDoCiclo(t *testing.T) {
 	}
 	r, err := disparar(primeira)
 	semErroCicloQA(t, err)
-	if r.Geracao != primeira || r.Atualizacao.Estado != implantacao.Deferido || sondas != 2 {
+	if r.Geracao != primeira || r.Atualizacao.Estado != troca.Deferido || sondas != 2 {
 		t.Fatal("primeiro disparo não usou a geração inicial autenticada")
 	}
 	segunda, err := g.preparar(ctx) // Outro supervisor publica entre preparar e disparar.
@@ -226,7 +226,7 @@ func TestCatalogoESelecaoProtegidaDoCiclo(t *testing.T) {
 	}
 	r, err = disparar(segunda)
 	semErroCicloQA(t, err)
-	if r.Geracao != segunda || r.Atualizacao.Estado != implantacao.Deferido || sondas != 4 {
+	if r.Geracao != segunda || r.Atualizacao.Estado != troca.Deferido || sondas != 4 {
 		t.Fatalf("disparo vinculado não chegou ao coordenador: geração %d, sondas %d, estado %s", r.Geracao.Versao, sondas, r.Atualizacao.Estado)
 	}
 	e, err := promotor.Estado()

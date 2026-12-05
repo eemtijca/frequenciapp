@@ -18,10 +18,10 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 const (
@@ -174,7 +174,7 @@ func (e *engineQA) subirBancoPrimeiroPai(t *testing.T, ctx context.Context, g ge
 type pilhaPrimeiroPaiQA struct {
 	banco    instanciaPrimeiroPaiQA
 	imagens  ImagensSeladas
-	cfg      implantacao.Configuracao
+	cfg      troca.Configuracao
 	esperado retrato.Esperado
 	retrato  retrato.Retrato
 }
@@ -198,8 +198,8 @@ func (e *engineQA) subirPrimeiroPai(t *testing.T, ctx context.Context, g genealo
 		copiaModelo["services"] = servicos
 		return e.renderizar(t, ctx, jsonQA(t, copiaModelo))
 	}
-	cfg := implantacao.Configuracao{Projeto: projetoQA, Base: g.base.Revisao, Alvo: g.alvo.Revisao, BaseJSON: renderizar(imgs.Base, g.base.Revisao), AlvoJSON: renderizar(imgs.Alvo, g.alvo.Revisao)}
-	if _, err := implantacao.Preparar(cfg); err != nil {
+	cfg := troca.Configuracao{Projeto: projetoQA, Base: g.base.Revisao, Alvo: g.alvo.Revisao, BaseJSON: renderizar(imgs.Base, g.base.Revisao), AlvoJSON: renderizar(imgs.Alvo, g.alvo.Revisao)}
+	if _, err := troca.Preparar(cfg); err != nil {
 		t.Fatal("modelos da rodada recusados")
 	}
 	e.compose(t, ctx, []byte(cfg.BaseJSON), "up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "90", "app")

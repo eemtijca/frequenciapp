@@ -27,11 +27,11 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 func TestDropboxCicloElegivelPostgres17(t *testing.T) {
@@ -144,7 +144,7 @@ func TestDropboxCicloElegivelPostgres17(t *testing.T) {
 				}
 				comparar(t, antes, q.snapshot())
 			} else {
-				if !errors.Is(err, execucao.ErrIncerta) || r.Recuperacao != (execucao.Evidencia{}) || guarda.conferencias != 0 || r.Atualizacao != (implantacao.Resultado{}) {
+				if !errors.Is(err, execucao.ErrIncerta) || r.Recuperacao != (execucao.Evidencia{}) || guarda.conferencias != 0 || r.Atualizacao != (troca.Resultado{}) {
 					t.Fatal("A divergência de restauração não impediu a troca.")
 				}
 				antes := q.snapshot()
@@ -303,7 +303,7 @@ func TestDropboxCicloElegivelFechamentoDaJanela(t *testing.T) {
 						len(lerDiretorio(p.Recuperacao.DiretorioEstagio)) != 0 || consultarReceptor(q, receptor, receptorVazio) != "t" {
 						t.Fatalf("A fase partiu após o fechamento: entradas de backup=%d, novas requisições Dropbox=%d, observações=%d, guardas de troca=%d", len(copias), chamadas-chamadasAntes, observacoes, guarda.conferencias)
 					}
-					if !errors.Is(err, execucao.ErrIncerta) || j.Pendente != pendente || r.Recuperacao != (execucao.Evidencia{}) || r.Atualizacao != (implantacao.Resultado{}) {
+					if !errors.Is(err, execucao.ErrIncerta) || j.Pendente != pendente || r.Recuperacao != (execucao.Evidencia{}) || r.Atualizacao != (troca.Resultado{}) {
 						t.Fatalf("A recusa após a intenção não preservou a pendência: journal=%+v, atualização=%+v, erro=%v", j, r.Atualizacao, err)
 					}
 					if antesDoDump {
@@ -317,7 +317,7 @@ func TestDropboxCicloElegivelFechamentoDaJanela(t *testing.T) {
 					return
 				}
 				precisa(t, err)
-				if !fechou || r.Geracao != m || r.Atualizacao.Estado != implantacao.Deferido || r.Atualizacao.Motivo != string(agenda.ForaDaJanela) || guarda.conferencias != 0 {
+				if !fechou || r.Geracao != m || r.Atualizacao.Estado != troca.Deferido || r.Atualizacao.Motivo != string(agenda.ForaDaJanela) || guarda.conferencias != 0 {
 					t.Fatalf("Fechamento não deferiu a próxima partida: %+v", r.Atualizacao)
 				}
 
@@ -412,7 +412,7 @@ func (e *transporteBloqueado) ConferirSocket(context.Context, observacao.SocketE
 	return errors.New("ensaio sem daemon Compose")
 }
 
-func (*transporteBloqueado) ExecutarCompose(context.Context, observacao.SocketEsperado, implantacao.Partida) error {
+func (*transporteBloqueado) ExecutarCompose(context.Context, observacao.SocketEsperado, troca.Partida) error {
 	panic("o ensaio não pode iniciar um app")
 }
 
@@ -424,8 +424,8 @@ func pedidoCiclo(t *testing.T, q *postgresQA, receptor copia.Banco, d *espelho.D
 	base, alvo := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	ref := "registry.example.invalid/qa/app@sha256:" + strings.Repeat("f", 64)
 	modelo := `{"name":"qa","services":{"app":{"image":"%s","command":["./docker/app/entrypoint.sh"],"environment":{"MIGRAR_NA_PARTIDA":"false","MIGRACAO_AUTOMATICA":"false","COMMIT_SHA":"%s","AUTH_SECRET":"segredo-sintetico"},"healthcheck":{"test":["CMD","sonda"]},"cap_drop":["ALL"],"security_opt":["no-new-privileges:true"],"networks":{"interna":null}},"db":{}},"networks":{"interna":{"name":"qa_interna"}}}`
-	c := implantacao.Configuracao{Projeto: "qa", Base: base, Alvo: alvo, BaseJSON: fmt.Sprintf(modelo, "qa/app:base", base), AlvoJSON: fmt.Sprintf(modelo, ref, alvo)}
-	plano, err := implantacao.Preparar(c)
+	c := troca.Configuracao{Projeto: "qa", Base: base, Alvo: alvo, BaseJSON: fmt.Sprintf(modelo, "qa/app:base", base), AlvoJSON: fmt.Sprintf(modelo, ref, alvo)}
+	plano, err := troca.Preparar(c)
 	precisa(t, err)
 	caminho := filepath.Join(q.raiz, "engine.sock")
 	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: caminho, Net: "unix"})
@@ -434,7 +434,7 @@ func pedidoCiclo(t *testing.T, q *postgresQA, receptor copia.Banco, d *espelho.D
 	var st syscall.Stat_t
 	precisa(t, syscall.Lstat(caminho, &st))
 	pin := observacao.SocketEsperado{Caminho: caminho, UID: st.Uid, Dispositivo: uint64(st.Dev), Inode: st.Ino}
-	evid := implantacao.EvidenciaAtestada{Vinculo: plano.Dados(), ImagemBaseID: "sha256:" + hash([]byte("base")), ImagemAlvoID: "sha256:" + hash([]byte("alvo"))}
+	evid := troca.EvidenciaAtestada{Vinculo: plano.Dados(), ImagemBaseID: "sha256:" + hash([]byte("base")), ImagemAlvoID: "sha256:" + hash([]byte("alvo"))}
 	const inicio = "2026-11-29T07:00:00Z"
 	appID, dbID := hash([]byte("app")), hash([]byte("db"))
 	banco := hash([]byte(a.Banco.Cluster))
@@ -444,9 +444,9 @@ func pedidoCiclo(t *testing.T, q *postgresQA, receptor copia.Banco, d *espelho.D
 		{Caminho: "prisma/migrations/" + migracaoCiclo, Modo: "040000"},
 		{Caminho: "prisma/migrations/" + migracaoCiclo + "/migration.sql", Modo: "100644", Conteudo: sqlCiclo}}
 	historico := []lote.Registro{{Nome: migracaoCiclo, SHA256: hash([]byte(sqlCiclo)), Completa: true}}
-	p := implantacao.Pedido{AlvoOperacional: a.Alvo, Plano: plano,
-		Identidade:    implantacao.Identidade{Daemon: "engine-qa", Projeto: "qa", Banco: banco, Redes: redes, Preservados: map[string]implantacao.Instancia{"db": {ID: dbID, Inicio: inicio}}},
-		AppBase:       implantacao.App{Instancia: implantacao.Instancia{ID: appID, Inicio: inicio}, ImagemID: evid.ImagemBaseID, Revisao: base, RevisaoSaude: base, SHA256Modelo: plano.Dados().SHA256ModeloBase, Saudavel: true},
+	p := troca.Pedido{AlvoOperacional: a.Alvo, Plano: plano,
+		Identidade:    troca.Identidade{Daemon: "engine-qa", Projeto: "qa", Banco: banco, Redes: redes, Preservados: map[string]troca.Instancia{"db": {ID: dbID, Inicio: inicio}}},
+		AppBase:       troca.App{Instancia: troca.Instancia{ID: appID, Inicio: inicio}, ImagemID: evid.ImagemBaseID, Revisao: base, RevisaoSaude: base, SHA256Modelo: plano.Dados().SHA256ModeloBase, Saudavel: true},
 		MigracoesBase: lote.Inventario{Revisao: base, Entradas: inventario},
 		MigracoesAlvo: lote.Inventario{Revisao: alvo, PrimeiroPai: base, Entradas: inventario}}
 	// A recusa do transporte é anterior ao consumo da qualificação do app.
@@ -464,7 +464,7 @@ func pedidoCiclo(t *testing.T, q *postgresQA, receptor copia.Banco, d *espelho.D
 	precisa(t, err)
 	sigApp, err := chaveApp.Sign(nil, bytesApp, &ed25519.Options{Context: autoridade.ContextoAssinatura})
 	precisa(t, err)
-	p.Qualificacao = implantacao.Qualificacao{Politica: autoridade.Politica{ChavePublica: chavePubApp, Epoca: 1, ValidadeMaxima: 3 * time.Minute},
+	p.Qualificacao = troca.Qualificacao{Politica: autoridade.Politica{ChavePublica: chavePubApp, Epoca: 1, ValidadeMaxima: 3 * time.Minute},
 		Pacote: autoridade.Pacote{Manifesto: bytesApp, Assinatura: sigApp}, ImagemAlvo: imagem}
 	prova := compose.ProvaConfiguracao{Formato: compose.FormatoProva, Papel: compose.PapelProva, AlvoOperacional: a.Alvo, Evidencia: evid, ImpressaoBanco: banco,
 		Base: retrato.Esperado{Engine: observacao.Esperado{Socket: pin, Daemon: "engine-qa", Projeto: "qa", RevisaoApp: base, ImagemAppID: evid.ImagemBaseID, ReferenciaCandidata: ref, ImagemCandidataID: evid.ImagemAlvoID,

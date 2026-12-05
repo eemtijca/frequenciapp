@@ -1,5 +1,5 @@
 // Valida o modelo resolvido e projeta apenas os recursos da partida do app.
-package implantacao
+package troca
 
 import (
 	"crypto/sha256"

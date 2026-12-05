@@ -22,18 +22,18 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao/recuperacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 type runtimeComprometido struct {
 	destino    migrador.Destino
 	identidade migrador.Identidade
-	observar   func() implantacao.Observacao
-	partida    func(context.Context, implantacao.Partida) error
+	observar   func() troca.Observacao
+	partida    func(context.Context, troca.Partida) error
 }
 
 func (r runtimeComprometido) ConferirDestinoMigracao(_ context.Context, d migrador.Destino, i migrador.Identidade) error {
@@ -43,15 +43,15 @@ func (r runtimeComprometido) ConferirDestinoMigracao(_ context.Context, d migrad
 	return nil
 }
 
-func (r runtimeComprometido) Observar(context.Context, implantacao.Plano) (implantacao.Observacao, error) {
+func (r runtimeComprometido) Observar(context.Context, troca.Plano) (troca.Observacao, error) {
 	return r.observar(), nil
 }
 
-func (r runtimeComprometido) ObservarAlvo(ctx context.Context, p implantacao.Plano) (implantacao.Observacao, error) {
+func (r runtimeComprometido) ObservarAlvo(ctx context.Context, p troca.Plano) (troca.Observacao, error) {
 	return r.Observar(ctx, p)
 }
 
-func (r runtimeComprometido) AplicarApp(ctx context.Context, p implantacao.Partida) error {
+func (r runtimeComprometido) AplicarApp(ctx context.Context, p troca.Partida) error {
 	return r.partida(ctx, p)
 }
 
@@ -85,7 +85,7 @@ func ensaiarTrocaComMigracao(t *testing.T, fase string, mp migrador.Pedido, e mi
 			`"healthcheck":{"test":["CMD","node","saude-qa"]},"cap_drop":["ALL"],"security_opt":["no-new-privileges:true"]}},` +
 			`"networks":{"interna":{"name":"qa-composta_interna","internal":true}}}`
 	}
-	p, err := implantacao.Preparar(implantacao.Configuracao{Projeto: projeto, Base: v.Base, Alvo: v.Alvo,
+	p, err := troca.Preparar(troca.Configuracao{Projeto: projeto, Base: v.Base, Alvo: v.Alvo,
 		BaseJSON: modelo(v.Base, "example.test/frequenciapp:base"), AlvoJSON: modelo(v.Alvo, v.ImagemAlvo.Referencia)})
 	if err != nil {
 		t.Fatal(err)
@@ -103,17 +103,17 @@ func ensaiarTrocaComMigracao(t *testing.T, fase string, mp migrador.Pedido, e mi
 			base.Entradas = append(base.Entradas, itens...)
 		}
 	}
-	instancia := func(s string) implantacao.Instancia {
-		return implantacao.Instancia{ID: hash(s), Inicio: "2026-11-27T00:00:00Z"}
+	instancia := func(s string) troca.Instancia {
+		return troca.Instancia{ID: hash(s), Inicio: "2026-11-27T00:00:00Z"}
 	}
-	i := implantacao.Identidade{Daemon: "engine-qa", Projeto: projeto, Banco: hash(mp.Aprovacao.Identidade.Banco),
-		Redes: map[string]string{projeto + "_interna": hash("rede")}, Preservados: map[string]implantacao.Instancia{"db": instancia("db")}}
-	app := implantacao.App{Instancia: instancia("base"), ImagemID: v.ImagemBaseID, Revisao: v.Base, RevisaoSaude: v.Base, SHA256Modelo: v.ModeloBaseSHA256, Saudavel: true}
-	pedido := implantacao.Pedido{AlvoOperacional: v.AlvoOperacional, Plano: p, Identidade: i, AppBase: app, MigracoesBase: base, MigracoesAlvo: alvo,
-		Evidencia:    implantacao.EvidenciaAtestada{Vinculo: p.Dados(), ImagemBaseID: v.ImagemBaseID, ImagemAlvoID: v.ImagemAlvo.ID},
-		Qualificacao: implantacao.Qualificacao{Politica: politica, PerfilSHA256: v.PerfilSHA256, ImagemAlvo: v.ImagemAlvo}}
+	i := troca.Identidade{Daemon: "engine-qa", Projeto: projeto, Banco: hash(mp.Aprovacao.Identidade.Banco),
+		Redes: map[string]string{projeto + "_interna": hash("rede")}, Preservados: map[string]troca.Instancia{"db": instancia("db")}}
+	app := troca.App{Instancia: instancia("base"), ImagemID: v.ImagemBaseID, Revisao: v.Base, RevisaoSaude: v.Base, SHA256Modelo: v.ModeloBaseSHA256, Saudavel: true}
+	pedido := troca.Pedido{AlvoOperacional: v.AlvoOperacional, Plano: p, Identidade: i, AppBase: app, MigracoesBase: base, MigracoesAlvo: alvo,
+		Evidencia:    troca.EvidenciaAtestada{Vinculo: p.Dados(), ImagemBaseID: v.ImagemBaseID, ImagemAlvoID: v.ImagemAlvo.ID},
+		Qualificacao: troca.Qualificacao{Politica: politica, PerfilSHA256: v.PerfilSHA256, ImagemAlvo: v.ImagemAlvo}}
 	provaConfig := hash("pins administrativos sinteticos do app")
-	vinculo, err := implantacao.VinculoTransicao(pedido, plano, provaConfig)
+	vinculo, err := troca.VinculoTransicao(pedido, plano, provaConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func ensaiarTrocaComMigracao(t *testing.T, fase string, mp migrador.Pedido, e mi
 			t.Fatal(err)
 		}
 	}
-	retrato := func() implantacao.Observacao {
+	retrato := func() troca.Observacao {
 		f, err := os.Open(filepath.Join(travas, "operacoes-"+v.AlvoOperacional+".lock"))
 		if err != nil {
 			t.Fatal(err)
@@ -238,10 +238,10 @@ func ensaiarTrocaComMigracao(t *testing.T, fase string, mp migrador.Pedido, e mi
 		if fase == "antes_da_partida" && len(h) > len(primeiros) {
 			a.Inicio = "2026-11-27T00:01:00Z"
 		}
-		return implantacao.Observacao{Identidade: i, App: a, ImagemCandidataID: v.ImagemAlvo.ID, Historico: h}
+		return troca.Observacao{Identidade: i, App: a, ImagemCandidataID: v.ImagemAlvo.ID, Historico: h}
 	}
 	runtime := runtimeComprometido{destino: e.Destino, identidade: mp.Aprovacao.Identidade, observar: retrato}
-	runtime.partida = func(ctx context.Context, partida implantacao.Partida) error {
+	runtime.partida = func(ctx context.Context, partida troca.Partida) error {
 		partidas++
 		pendente := lerJournal().Pendente
 		h := lerHistorico()
@@ -265,7 +265,7 @@ func ensaiarTrocaComMigracao(t *testing.T, fase string, mp migrador.Pedido, e mi
 		if err != nil || string(stdin) != selado || cmd.Args[len(cmd.Args)-1] != "app" || !strings.Contains(selado, `"MIGRAR_NA_PARTIDA":"false"`) {
 			t.Fatal("Partida não recebeu só o app selado e sem migração na partida.")
 		}
-		app = implantacao.App{Instancia: instancia("alvo"), ImagemID: v.ImagemAlvo.ID, Revisao: v.Alvo, RevisaoSaude: v.Alvo, SHA256Modelo: v.ModeloAlvoSHA256, Saudavel: fase != "saude"}
+		app = troca.App{Instancia: instancia("alvo"), ImagemID: v.ImagemAlvo.ID, Revisao: v.Alvo, RevisaoSaude: v.Alvo, SHA256Modelo: v.ModeloAlvoSHA256, Saudavel: fase != "saude"}
 		if fase == "partida" {
 			return errors.New("interrupção após o commit do SQL")
 		}
@@ -297,12 +297,12 @@ func ensaiarTrocaComMigracao(t *testing.T, fase string, mp migrador.Pedido, e mi
 		}
 		return nil
 	}
-	tr := implantacao.Transicao{Ensaio: e, Plano: plano}
-	executar := func() implantacao.Resultado {
-		return implantacao.ImplantarComMigracao(t.Context(), pedido, runtime, motor, tr, provaConfig)
+	tr := troca.Transicao{Ensaio: e, Plano: plano}
+	executar := func() troca.Resultado {
+		return troca.ImplantarComMigracao(t.Context(), pedido, runtime, motor, tr, provaConfig)
 	}
 	pedido.Qualificacao.Pacote = assinar(plano.VinculoQualificacao())
-	if r := executar(); r.Estado != implantacao.Deferido || lerJournal() != (execucao.Retrato{}) || sql(efeitosAusentes) != "t" {
+	if r := executar(); r.Estado != troca.Deferido || lerJournal() != (execucao.Retrato{}) || sql(efeitosAusentes) != "t" {
 		t.Fatalf("Assinatura da migração isolada utilizada na transição: %+v", r)
 	}
 	pedido.Qualificacao.Pacote = assinar(vinculo)
@@ -337,7 +337,7 @@ func ensaiarTrocaComMigracao(t *testing.T, fase string, mp migrador.Pedido, e mi
 			t.Fatal("Não houve conferência de autoridade sob custódia antes da publicação.")
 		}
 		var fim struct{ Evidencia execucao.Evidencia }
-		if r.Estado != implantacao.Confirmado || partidas != 1 || lerJournal() != (execucao.Retrato{Encerradas: 1}) ||
+		if r.Estado != troca.Confirmado || partidas != 1 || lerJournal() != (execucao.Retrato{Encerradas: 1}) ||
 			json.Unmarshal([]byte(ler(t, filepath.Join(journal, operacao, "desfecho.json"))), &fim) != nil ||
 			fim.Evidencia.IntencaoSHA256 != hash(b) || fim.Evidencia.Desfecho != execucao.Aplicado {
 			t.Fatalf("Transição não confirmada em uma tentativa: %+v", r)
@@ -353,7 +353,7 @@ func ensaiarTrocaComMigracao(t *testing.T, fase string, mp migrador.Pedido, e mi
 		partidasEsperadas = 1
 	}
 	semCommit := fase == "ddl" || fase == "backup_indisponivel" || fase == "backup_alterado" || fase == "backup_encerrado" || fase == "backup_pin_errado"
-	if r.Estado != implantacao.Inconclusivo || r.Motivo != motivos[fase] || lerJournal() != (execucao.Retrato{Pendente: operacao}) ||
+	if r.Estado != troca.Inconclusivo || r.Motivo != motivos[fase] || lerJournal() != (execucao.Retrato{Pendente: operacao}) ||
 		partidas != partidasEsperadas || (sql(efeitosAusentes) == "t") != semCommit || sql(dados) != canario {
 		t.Fatalf("Falha não preservou exatamente a fronteira atingida: %+v (%d partidas)", r, partidas)
 	}
@@ -415,8 +415,8 @@ func ensaiarTrocaComMigracao(t *testing.T, fase string, mp migrador.Pedido, e mi
 		}
 		return s
 	}
-	prosseguir := func(assinatura []byte) implantacao.Resultado {
-		return implantacao.ConciliarComMigracao(t.Context(), pedido, runtime, motor, tr, provaConfig,
+	prosseguir := func(assinatura []byte) troca.Resultado {
+		return troca.ConciliarComMigracao(t.Context(), pedido, runtime, motor, tr, provaConfig,
 			execucao.EncerramentoComposto{Chave: chave, Assinatura: assinatura})
 	}
 	// O caminho não recebe uma qualificação renovada, mesmo após o vencimento.
@@ -428,7 +428,7 @@ func ensaiarTrocaComMigracao(t *testing.T, fase string, mp migrador.Pedido, e mi
 	negada := func(assinatura []byte, motivo string) {
 		t.Helper()
 		r := prosseguir(assinatura)
-		if _, err := os.Lstat(fimCaminho); !errors.Is(err, os.ErrNotExist) || r.Estado != implantacao.Inconclusivo || r.Motivo != motivo ||
+		if _, err := os.Lstat(fimCaminho); !errors.Is(err, os.ErrNotExist) || r.Estado != troca.Inconclusivo || r.Motivo != motivo ||
 			lerJournal() != (execucao.Retrato{Pendente: operacao}) {
 			t.Fatalf("Evidência insuficiente não pode concluir: %+v, %v", r, err)
 		}
@@ -467,7 +467,7 @@ func ensaiarTrocaComMigracao(t *testing.T, fase string, mp migrador.Pedido, e mi
 			t.Fatal(err)
 		}
 		observouAppFinal, conferirConciliacao = false, true
-		if r := prosseguir(assinatura); r.Estado != implantacao.Confirmado || !conferiuPublicacao || lerJournal() != (execucao.Retrato{Encerradas: 1}) {
+		if r := prosseguir(assinatura); r.Estado != troca.Confirmado || !conferiuPublicacao || lerJournal() != (execucao.Retrato{Encerradas: 1}) {
 			t.Fatalf("Não conciliou banco e app confirmados: %+v", r)
 		}
 		conferirConciliacao = false

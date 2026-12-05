@@ -4,7 +4,7 @@
 
 Coordenação interna de uma única tentativa de atualização, sem ligação ao lançador estável, aos agendadores ou à produção.
 
-`Executar` recebe do supervisor a política da `agenda`, os modelos Compose já resolvidos, os inventários Git e as expectativas de qualificação. A projeção é refeita com `implantacao.Preparar`. Mudanças fora da troca exclusiva, divergência de primeiro pai e histórico não conferido ou reescrito impedem a operação.
+`Executar` recebe do supervisor a política da `agenda`, os modelos Compose já resolvidos, os inventários Git e as expectativas de qualificação. A projeção é refeita com `troca.Preparar`. Mudanças fora da troca exclusiva, divergência de primeiro pai e histórico não conferido ou reescrito impedem a operação.
 
 Sem migrações novas e sem insumos compostos, a troca continua em `compose.Implantar`. A classificação `requer_ensaio` só seleciona `compose.ImplantarComMigracao` quando há insumos locais protegidos em `Pedido.Transicao`. Essa classe não autoriza DDL: o runtime composto ainda exige as duas provas com assinaturas distintas, o lote fixado, custódia e recuperação comprovada. A sequência é consumida na intenção única, sob a mesma trava. Não há migração isolada, fallback, executor padrão, repetição, rollback ou retomada automática.
 
@@ -14,7 +14,7 @@ A suíte offline cobre as recusas compostas sem efeito e dois ciclos da troca ex
 
 ## Ensaio de admissão com primeiro pai real
 
-`TestPrimeiroPaiDDLQA` materializa commits em Git privado e lê o primeiro pai no objeto commit e os bytes nos blobs. O filho direto acrescenta um único `ALTER TABLE ... ADD COLUMN` de coluna anulável, sem mudar o SQL anterior. `implantacao.CalcularExpectativaAditiva` exige `requer_ensaio`, histórico observado à parte, lote exato, léxico aditivo restrito e SHA-256 do backup obrigatório. Os pins da base e da evidência devem coincidir com o plano selado.
+`TestPrimeiroPaiDDLQA` materializa commits em Git privado e lê o primeiro pai no objeto commit e os bytes nos blobs. O filho direto acrescenta um único `ALTER TABLE ... ADD COLUMN` de coluna anulável, sem mudar o SQL anterior. `troca.CalcularExpectativaAditiva` exige `requer_ensaio`, histórico observado à parte, lote exato, léxico aditivo restrito e SHA-256 do backup obrigatório. Os pins da base e da evidência devem coincidir com o plano selado.
 
 A ordem de `git ls-tree -rzt` para `prisma/migrations`, sem a entrada do diretório pai `prisma`, integra o hash dos inventários. Emissor e consumidor devem preservar a mesma ordem. O cálculo retorna apenas o vínculo do plano composto e o lote esperado, sem autenticar o corte administrativo, atestar o backup ou autorizar efeitos. Não é chamado por `Executar` ou pelo migrador operacional.
 

@@ -19,9 +19,9 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 func TestTrocaSeladaRecusaPerimetroNaoAutorizado(t *testing.T) {
@@ -79,7 +79,7 @@ func TestTrocaSeladaEngineDescartavel(t *testing.T) {
 	exigirIntacta()
 	prova := emitirEmOutroNamespaceQA(t, ctx, insumosReferenciaQA{base.esperado, alvo, chaveConfig, chaveRecibo})
 	exigirIntacta()
-	p.Qualificacao = implantacao.Qualificacao{Politica: autoridade.Politica{ChavePublica: pubRecibo, Epoca: i.Epoca, ValidadeMaxima: i.Validade}, Pacote: prova.Recibo, ImagemAlvo: imgs.Alvo.Identidade, PerfilSHA256: i.PerfilSHA256}
+	p.Qualificacao = troca.Qualificacao{Politica: autoridade.Politica{ChavePublica: pubRecibo, Epoca: i.Epoca, ValidadeMaxima: i.Validade}, Pacote: prova.Recibo, ImagemAlvo: imgs.Alvo.Identidade, PerfilSHA256: i.PerfilSHA256}
 	c := Configuracao{Chave: pubConfig, Prova: prova.Prova, Assinatura: prova.Assinatura, Executor: executor}
 	alterar := func(b []byte) []byte {
 		if len(b) != ed25519.SignatureSize {
@@ -91,13 +91,13 @@ func TestTrocaSeladaEngineDescartavel(t *testing.T) {
 	}
 	invalida := c
 	invalida.Assinatura = alterar(c.Assinatura)
-	exigirResultadoQA(t, Implantar(ctx, p, invalida, motor), implantacao.Deferido, "prova_de_configuracao_nao_confirmada")
+	exigirResultadoQA(t, Implantar(ctx, p, invalida, motor), troca.Deferido, "prova_de_configuracao_nao_confirmada")
 	exigirIntacta()
 	pedidoInvalido := p
 	pedidoInvalido.Qualificacao.Pacote.Assinatura = alterar(p.Qualificacao.Pacote.Assinatura)
-	exigirResultadoQA(t, Implantar(ctx, pedidoInvalido, c, motor), implantacao.Deferido, "qualificacao_nao_confirmada")
+	exigirResultadoQA(t, Implantar(ctx, pedidoInvalido, c, motor), troca.Deferido, "qualificacao_nao_confirmada")
 	exigirIntacta()
-	exigirResultadoQA(t, Implantar(ctx, p, c, motor), implantacao.Confirmado, "app_atualizado")
+	exigirResultadoQA(t, Implantar(ctx, p, c, motor), troca.Confirmado, "app_atualizado")
 	exigirJournalQA(t, journal, alvo, ancora, 1)
 	base.remover(t, ctx, base.exigirEstado(t, ctx, imgs.Alvo, revisaoAlvoQA))
 }
@@ -213,13 +213,13 @@ func exigirPerimetroQA(t *testing.T, ref bool) {
 	}
 }
 
-func entradaQA(a, r retrato.Esperado, cfg implantacao.Configuracao, imgs ImagensSeladas) EntradaEmissao {
+func entradaQA(a, r retrato.Esperado, cfg troca.Configuracao, imgs ImagensSeladas) EntradaEmissao {
 	return EntradaEmissao{Adocao: a, Referencia: r, Modelos: cfg, Imagens: imgs, PerfilSHA256: shaQA([]byte("perfil da fixture sintética")), Epoca: 1, Sequencia: 1, Validade: 5 * time.Minute}
 }
 
-func pedidoQA(t *testing.T, cfg implantacao.Configuracao, base retrato.Esperado, alvo string) implantacao.Pedido {
+func pedidoQA(t *testing.T, cfg troca.Configuracao, base retrato.Esperado, alvo string) troca.Pedido {
 	t.Helper()
-	plano, err := implantacao.Preparar(cfg)
+	plano, err := troca.Preparar(cfg)
 	if err != nil {
 		t.Fatal("modelos do ensaio recusados:", err)
 	}
@@ -227,14 +227,14 @@ func pedidoQA(t *testing.T, cfg implantacao.Configuracao, base retrato.Esperado,
 	return pedidoInventariosQA(t, plano, base, alvo, lote.Inventario{Revisao: cfg.Base, Entradas: entradas}, lote.Inventario{Revisao: cfg.Alvo, PrimeiroPai: cfg.Base, Entradas: entradas})
 }
 
-func pedidoInventariosQA(t *testing.T, plano implantacao.Plano, base retrato.Esperado, alvo string, anterior, candidata lote.Inventario) implantacao.Pedido {
+func pedidoInventariosQA(t *testing.T, plano troca.Plano, base retrato.Esperado, alvo string, anterior, candidata lote.Inventario) troca.Pedido {
 	t.Helper()
 	v, e := plano.Dados(), base.Engine
 	app, db := e.Servicos["app"], e.Servicos["db"]
-	return implantacao.Pedido{AlvoOperacional: alvo, Plano: plano, Identidade: implantacao.Identidade{Daemon: e.Daemon, Projeto: projetoQA, Banco: assinaturaBancoQA(t, base.Banco), Redes: e.Redes, Preservados: map[string]implantacao.Instancia{"db": {ID: db.ID, Inicio: db.Inicio}}}, AppBase: implantacao.App{Instancia: implantacao.Instancia{ID: app.ID, Inicio: app.Inicio}, ImagemID: e.ImagemAppID, Revisao: v.Base, RevisaoSaude: v.Base, SHA256Modelo: v.SHA256ModeloBase, Saudavel: true}, MigracoesBase: anterior, MigracoesAlvo: candidata}
+	return troca.Pedido{AlvoOperacional: alvo, Plano: plano, Identidade: troca.Identidade{Daemon: e.Daemon, Projeto: projetoQA, Banco: assinaturaBancoQA(t, base.Banco), Redes: e.Redes, Preservados: map[string]troca.Instancia{"db": {ID: db.ID, Inicio: db.Inicio}}}, AppBase: troca.App{Instancia: troca.Instancia{ID: app.ID, Inicio: app.Inicio}, ImagemID: e.ImagemAppID, Revisao: v.Base, RevisaoSaude: v.Base, SHA256Modelo: v.SHA256ModeloBase, Saudavel: true}, MigracoesBase: anterior, MigracoesAlvo: candidata}
 }
 
-func exigirResultadoQA(t *testing.T, r implantacao.Resultado, estado implantacao.Estado, motivo string) {
+func exigirResultadoQA(t *testing.T, r troca.Resultado, estado troca.Estado, motivo string) {
 	t.Helper()
 	if r.Estado != estado || r.Motivo != motivo {
 		t.Fatalf("resultado da troca: %s/%s; esperado %s/%s", r.Estado, r.Motivo, estado, motivo)

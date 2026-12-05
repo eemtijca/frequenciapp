@@ -1,5 +1,5 @@
 // Exercita a admissão composta e seus bloqueios sem conectar a banco ou Engine.
-package implantacao_test
+package troca_test
 
 import (
 	"context"
@@ -14,10 +14,10 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 func TestImplantacaoAditivaExplicitaPreservaAsGuardas(t *testing.T) {
@@ -63,13 +63,13 @@ func TestImplantacaoAditivaExplicitaPreservaAsGuardas(t *testing.T) {
 			case "sem_custodia":
 				tr.Ensaio.Custodia.Solicitar = nil
 			}
-			var got implantacao.Resultado
+			var got troca.Resultado
 			if tc.nome == "via_historica" {
-				got = implantacao.ImplantarComMigracao(t.Context(), p, r, a.abrir(t), tr, id("b"))
+				got = troca.ImplantarComMigracao(t.Context(), p, r, a.abrir(t), tr, id("b"))
 			} else {
-				got = implantacao.ImplantarComMigracaoAditiva(t.Context(), p, r, a.abrir(t), tr, id("b"), h)
+				got = troca.ImplantarComMigracaoAditiva(t.Context(), p, r, a.abrir(t), tr, id("b"), h)
 			}
-			if got.Estado != implantacao.Deferido || got.Motivo != tc.motivo || consultas != tc.consultas || r.eventos != "" {
+			if got.Estado != troca.Deferido || got.Motivo != tc.motivo || consultas != tc.consultas || r.eventos != "" {
 				t.Fatalf("Resultado %+v, consultas à autoridade %d, eventos %q.", got, consultas, r.eventos)
 			}
 			a.exigirTentativas(t, 0)
@@ -84,7 +84,7 @@ func (r runtimeAditivoQA) ConferirDestinoMigracao(context.Context, migrador.Dest
 	return migrador.ErrDestino
 }
 
-func pedidoCompostoAditivoQA(t *testing.T) (implantacao.Pedido, runtimeAditivoQA, implantacao.Transicao) {
+func pedidoCompostoAditivoQA(t *testing.T) (troca.Pedido, runtimeAditivoQA, troca.Transicao) {
 	t.Helper()
 	p, d := pedido(t)
 	const sql = `ALTER TABLE "alunos" ADD COLUMN "nota" TEXT;`
@@ -109,5 +109,5 @@ func pedidoCompostoAditivoQA(t *testing.T) (implantacao.Pedido, runtimeAditivoQA
 			return nil
 		},
 	}}
-	return p, runtimeAditivoQA{d}, implantacao.Transicao{Ensaio: e, Plano: plano}
+	return p, runtimeAditivoQA{d}, troca.Transicao{Ensaio: e, Plano: plano}
 }

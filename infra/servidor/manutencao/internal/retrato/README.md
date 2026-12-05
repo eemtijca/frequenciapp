@@ -2,7 +2,7 @@
 
 # Retrato de troca sem migração
 
-`retrato.Observar(ctx, Esperado)` compõe, em ordem, a observação física do Engine, uma sessão local PostgreSQL 17 somente leitura, `GET /api/saude` e nova observação física. Se alguma etapa divergir, devolve erro sem resultado parcial. O módulo não tem operação de partida, não implementa `implantacao.Runtime` e não recebe comandos, SQL, URLs do observacao ou credenciais.
+`retrato.Observar(ctx, Esperado)` compõe, em ordem, a observação física do Engine, uma sessão local PostgreSQL 17 somente leitura, `GET /api/saude` e nova observação física. Se alguma etapa divergir, devolve erro sem resultado parcial. O módulo não tem operação de partida, não implementa `troca.Runtime` e não recebe comandos, SQL, URLs do observacao ou credenciais.
 
 ## Entradas da autoridade
 

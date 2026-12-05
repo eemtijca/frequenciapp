@@ -1,5 +1,5 @@
 // Calcula a expectativa offline para DDL aditivo de primeiro pai.
-package implantacao
+package troca
 
 import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"

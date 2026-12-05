@@ -1,5 +1,5 @@
 // Exercita a troca com a trava legada e o journal físico, sem daemon.
-package implantacao_test
+package troca_test
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 type arquivosMotor struct {
@@ -83,8 +83,8 @@ func TestAtualizacaoRecusaTravaFisicaOcupadaAntesDeObservar(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, d := pedido(t)
-	r := implantacao.Implantar(t.Context(), p, d, a.abrir(t))
-	if r.Estado != implantacao.Deferido || r.Motivo != "trava_ocupada" || d.eventos != "" {
+	r := troca.Implantar(t.Context(), p, d, a.abrir(t))
+	if r.Estado != troca.Deferido || r.Motivo != "trava_ocupada" || d.eventos != "" {
 		t.Fatalf("operação concorrente alcançou o runtime: %+v, %s", r, d.eventos)
 	}
 	a.exigirTentativas(t, 0)
@@ -129,7 +129,7 @@ func TestIntencaoVinculaImagemAtestadaEIdentidadeMesmoComModeloIgual(t *testing.
 		p.Evidencia.ImagemAlvoID, d.anterior.ImagemCandidataID, d.posterior.ImagemCandidataID = imagem, imagem, imagem
 		d.posterior.App.ImagemID = imagem
 		qualificarPedido(t, &p, d.anterior.Historico)
-		if resultado := implantacao.Implantar(t.Context(), p, d, a.abrir(t)); resultado.Estado != implantacao.Confirmado {
+		if resultado := troca.Implantar(t.Context(), p, d, a.abrir(t)); resultado.Estado != troca.Confirmado {
 			t.Fatalf("controle não confirmou: %+v", resultado)
 		}
 		dir := filepath.Join(a.RaizJournal, a.exigirTentativas(t, 1)[0].Name())
@@ -154,14 +154,14 @@ func TestAtualizacaoIncertaBloqueiaNovaPartidaEBackupAposReabrirJournal(t *testi
 	a := prepararMotor(t)
 	p, runtime := pedido(t)
 	// Simula perda da resposta: o efeito observado pode ter acontecido.
-	runtime.partida = func(context.Context, implantacao.Partida) error { return errors.New("resposta perdida") }
-	if r := implantacao.Implantar(t.Context(), p, runtime, a.abrir(t)); r.Estado != implantacao.Inconclusivo || r.Motivo != "partida_nao_confirmada" || runtime.eventos != "observar,subir," {
+	runtime.partida = func(context.Context, troca.Partida) error { return errors.New("resposta perdida") }
+	if r := troca.Implantar(t.Context(), p, runtime, a.abrir(t)); r.Estado != troca.Inconclusivo || r.Motivo != "partida_nao_confirmada" || runtime.eventos != "observar,subir," {
 		t.Fatalf("partida incerta mal classificada: %+v, %s", r, runtime.eventos)
 	}
 	dir := filepath.Join(a.RaizJournal, a.exigirTentativas(t, 1)[0].Name())
 	original := lerIntencaoAtualizacao(t, dir, a.Alvo)
 	m := a.abrir(t)
-	if r := implantacao.Implantar(t.Context(), p, runtime, m); r.Estado != implantacao.Inconclusivo || r.Motivo != "intencao_pendente" || runtime.eventos != "observar,subir," {
+	if r := troca.Implantar(t.Context(), p, runtime, m); r.Estado != troca.Inconclusivo || r.Motivo != "intencao_pendente" || runtime.eventos != "observar,subir," {
 		t.Fatalf("repetição alcançou a observação ou a partida: %+v, %s", r, runtime.eventos)
 	}
 	naoAplicar := func(context.Context, execucao.Tentativa) error { t.Fatal("backup alcançado"); return nil }
@@ -186,11 +186,11 @@ func TestAtualizacaoIncertaBloqueiaNovaPartidaEBackupAposReabrirJournal(t *testi
 func TestAtualizacaoRecusaAlvoLegadoOuJournalDivergente(t *testing.T) {
 	for _, caso := range []struct {
 		nome, motivo string
-		estado       implantacao.Estado
+		estado       troca.Estado
 	}{
-		{"alvo da operação", "entrada_indisponivel", implantacao.Deferido},
-		{"autoridade legada", "legado_nao_confirmado", implantacao.Deferido},
-		{"registro inválido", "journal_indisponivel", implantacao.Inconclusivo},
+		{"alvo da operação", "entrada_indisponivel", troca.Deferido},
+		{"autoridade legada", "legado_nao_confirmado", troca.Deferido},
+		{"registro inválido", "journal_indisponivel", troca.Inconclusivo},
 	} {
 		t.Run(caso.nome, func(t *testing.T) {
 			a := prepararMotor(t)
@@ -207,7 +207,7 @@ func TestAtualizacaoRecusaAlvoLegadoOuJournalDivergente(t *testing.T) {
 				}
 				n++
 			}
-			if r := implantacao.Implantar(t.Context(), p, d, a.abrir(t)); r.Estado != caso.estado || r.Motivo != caso.motivo || d.eventos != "" {
+			if r := troca.Implantar(t.Context(), p, d, a.abrir(t)); r.Estado != caso.estado || r.Motivo != caso.motivo || d.eventos != "" {
 				t.Fatalf("recusa não interrompeu o fluxo: %+v, %s", r, d.eventos)
 			}
 			a.exigirTentativas(t, n)
@@ -229,7 +229,7 @@ func TestBackupPendenteImpedeAtualizacaoSemSondarOPedido(t *testing.T) {
 	}); !errors.Is(err, execucao.ErrIncerta) || tentativa.Operacao == "" {
 		t.Fatalf("controle não deixou backup pendente: %+v, %v", tentativa, err)
 	}
-	if r := implantacao.Implantar(t.Context(), p, d, a.abrir(t)); r.Estado != implantacao.Inconclusivo || r.Motivo != "intencao_pendente" || d.eventos != "" {
+	if r := troca.Implantar(t.Context(), p, d, a.abrir(t)); r.Estado != troca.Inconclusivo || r.Motivo != "intencao_pendente" || d.eventos != "" {
 		t.Fatalf("backup pendente não bloqueou atualização: %+v, %s", r, d.eventos)
 	}
 	if entrada := a.exigirTentativas(t, 1)[0]; entrada.Name() != tentativa.Operacao {
@@ -250,7 +250,7 @@ func TestAtualizacaoNaoConfirmaSeRaizDoJournalMudarDuranteObservacaoFinal(t *tes
 			}
 		}
 	}
-	if r := implantacao.Implantar(t.Context(), p, d, a.abrir(t)); r.Estado != implantacao.Inconclusivo || r.Motivo != "confirmacao_incerta" || d.eventos != "observar,subir,observar," {
+	if r := troca.Implantar(t.Context(), p, d, a.abrir(t)); r.Estado != troca.Inconclusivo || r.Motivo != "confirmacao_incerta" || d.eventos != "observar,subir,observar," {
 		t.Fatalf("troca de raiz não impediu confirmação: %+v, %s", r, d.eventos)
 	}
 	a.exigirTentativas(t, 0)

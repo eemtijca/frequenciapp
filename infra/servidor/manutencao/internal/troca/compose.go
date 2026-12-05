@@ -1,5 +1,5 @@
 // Sela o modelo de subida exclusiva do app e compõe o comando fechado.
-package implantacao
+package troca
 
 import (
 	"context"

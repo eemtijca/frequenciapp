@@ -12,9 +12,9 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 func inventariosAditivosTeste(t *testing.T) (lote.Inventario, lote.Inventario, []migrador.Migracao, []migrador.Migracao) {
@@ -33,12 +33,12 @@ func inventariosAditivosTeste(t *testing.T) (lote.Inventario, lote.Inventario, [
 func conferirEmissaoAditivaTeste(t *testing.T, e *ensaio, i EntradaEmissaoTransicao, h []lote.Registro, emitida Emissao, cfg, pub ed25519.PublicKey) {
 	t.Helper()
 	p := e.p
-	p.Evidencia = implantacao.EvidenciaAtestada{Vinculo: p.Plano.Dados(), ImagemBaseID: i.Imagens.Base.Identidade.ID, ImagemAlvoID: i.Imagens.Alvo.Identidade.ID}
-	p.Qualificacao = implantacao.Qualificacao{ImagemAlvo: i.Imagens.Alvo.Identidade, PerfilSHA256: i.PerfilSHA256,
+	p.Evidencia = troca.EvidenciaAtestada{Vinculo: p.Plano.Dados(), ImagemBaseID: i.Imagens.Base.Identidade.ID, ImagemAlvoID: i.Imagens.Alvo.Identidade.ID}
+	p.Qualificacao = troca.Qualificacao{ImagemAlvo: i.Imagens.Alvo.Identidade, PerfilSHA256: i.PerfilSHA256,
 		Politica: autoridade.Politica{ChavePublica: pub, Epoca: i.Epoca, ValidadeMaxima: i.Validade}, Pacote: emitida.Recibo}
 	c := Configuracao{Chave: cfg, Prova: emitida.Prova, Assinatura: emitida.Assinatura, Executor: e.c.Executor,
 		ObservadorAditivo: observacaoSentinelaAditivo(t)}
-	tr := implantacao.Transicao{Plano: i.PlanoAdotado}
+	tr := troca.Transicao{Plano: i.PlanoAdotado}
 	tr.Ensaio.Destino.SocketEsperado = i.Adocao.Banco.Socket
 	tr.Ensaio.Destino.Socket = filepath.Dir(i.Adocao.Banco.Socket.Caminho)
 	tr.Ensaio.Custodia.Solicitar = func(context.Context, custodia.Vinculo) error {
@@ -77,9 +77,9 @@ func conferirEmissaoAditivaTeste(t *testing.T, e *ensaio, i EntradaEmissaoTransi
 			}
 			motor := motorSentinelaTransicao(t, e, caso == "par emitido")
 			if caso == "via histórica" {
-				exigirResultadoQA(t, ImplantarComMigracao(t.Context(), p, c, motor, tr), implantacao.Deferido, motivo)
+				exigirResultadoQA(t, ImplantarComMigracao(t.Context(), p, c, motor, tr), troca.Deferido, motivo)
 			} else {
-				exigirResultadoQA(t, ImplantarComMigracaoAditiva(t.Context(), p, c, motor, tr, adm), implantacao.Deferido, motivo)
+				exigirResultadoQA(t, ImplantarComMigracaoAditiva(t.Context(), p, c, motor, tr, adm), troca.Deferido, motivo)
 			}
 			e.exigirJournal(t, 0, false)
 		})
@@ -99,8 +99,8 @@ func TestAditivaRecusaOutroReciboValidoDaMesmaSequencia(t *testing.T) {
 	i := EntradaEmissao{Epoca: 1, Sequencia: 9, Validade: time.Minute}
 	e, in := prepararEmissaoComInventariosQA(t, inventariosAditivosTeste)
 	p := e.p
-	p.Evidencia = implantacao.EvidenciaAtestada{Vinculo: p.Plano.Dados(), ImagemBaseID: in.Imagens.Base.Identidade.ID, ImagemAlvoID: in.Imagens.Alvo.Identidade.ID}
-	p.Qualificacao = implantacao.Qualificacao{ImagemAlvo: in.Imagens.Alvo.Identidade, PerfilSHA256: in.PerfilSHA256, Politica: autoridade.Politica{ChavePublica: chave.Public().(ed25519.PublicKey), Epoca: 1, ValidadeMaxima: time.Minute}}
+	p.Evidencia = troca.EvidenciaAtestada{Vinculo: p.Plano.Dados(), ImagemBaseID: in.Imagens.Base.Identidade.ID, ImagemAlvoID: in.Imagens.Alvo.Identidade.ID}
+	p.Qualificacao = troca.Qualificacao{ImagemAlvo: in.Imagens.Alvo.Identidade, PerfilSHA256: in.PerfilSHA256, Politica: autoridade.Politica{ChavePublica: chave.Public().(ed25519.PublicKey), Epoca: 1, ValidadeMaxima: time.Minute}}
 	e.prova.Papel = PapelProvaTransicao
 	e.prova.Evidencia = p.Evidencia
 	e.prova.Base = in.Adocao
@@ -108,7 +108,7 @@ func TestAditivaRecusaOutroReciboValidoDaMesmaSequencia(t *testing.T) {
 	e.c.ObservadorAditivo = observacaoSentinelaAditivo(t)
 	base := in.PlanoAdotado.Aprovacao.Anteriores[0]
 	h := []lote.Registro{{Nome: base.Nome, SHA256: base.SHA256, Completa: true}}
-	ex, err := implantacao.CalcularExpectativaAditiva(p, h, in.PlanoAdotado, somaProva(e.c.Prova))
+	ex, err := troca.CalcularExpectativaAditiva(p, h, in.PlanoAdotado, somaProva(e.c.Prova))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,14 +127,14 @@ func TestAditivaRecusaOutroReciboValidoDaMesmaSequencia(t *testing.T) {
 		t.Fatal("controle não isolou digest com a mesma sequência")
 	}
 	p.Qualificacao.Pacote = outro
-	tr := implantacao.Transicao{Plano: in.PlanoAdotado}
+	tr := troca.Transicao{Plano: in.PlanoAdotado}
 	tr.Ensaio.Destino.SocketEsperado = in.Adocao.Banco.Socket
 	tr.Ensaio.Custodia.Solicitar = func(context.Context, custodia.Vinculo) error { t.Fatal("custódia indevida"); return nil }
 	for _, c := range []struct {
 		pin, motivo string
 		aceita      bool
 	}{{somaProva(outro.Manifesto), "legado_nao_confirmado", true}, {somaProva(original.Manifesto), "qualificacao_nao_confirmada", false}} {
-		exigirResultadoQA(t, ImplantarComMigracaoAditiva(t.Context(), p, e.c, motorSentinelaTransicao(t, e, c.aceita), tr, AdmissaoAditiva{Historico: h, Sequencia: 9, ReciboSHA256: c.pin}), implantacao.Deferido, c.motivo)
+		exigirResultadoQA(t, ImplantarComMigracaoAditiva(t.Context(), p, e.c, motorSentinelaTransicao(t, e, c.aceita), tr, AdmissaoAditiva{Historico: h, Sequencia: 9, ReciboSHA256: c.pin}), troca.Deferido, c.motivo)
 	}
 	e.exigirJournal(t, 0, false)
 }

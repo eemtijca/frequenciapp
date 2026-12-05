@@ -4,7 +4,7 @@ package compose
 import (
 	"context"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 // FaseAditiva seleciona somente a instância do app. App base também é a
@@ -22,7 +22,7 @@ const (
 type RetratoAditivo struct {
 	Fase        FaseAditiva
 	ProvaSHA256 string
-	Estado      implantacao.Observacao
+	Estado      troca.Observacao
 }
 
 // ObservadorAditivo é escolhido pela autoridade local, não pela prova. A
@@ -30,11 +30,11 @@ type RetratoAditivo struct {
 // Cada chamada mede de novo; indisponibilidade nunca permite leitura direta.
 type ObservadorAditivo func(context.Context, FaseAditiva) (RetratoAditivo, error)
 
-func (r *runtime) retratoAditivo(ctx context.Context, fase FaseAditiva, modelo string) (implantacao.Observacao, error) {
+func (r *runtime) retratoAditivo(ctx context.Context, fase FaseAditiva, modelo string) (troca.Observacao, error) {
 	atual, err := r.observarAditiva(ctx, fase)
 	if err != nil || ctx.Err() != nil || atual.Fase != fase || atual.ProvaSHA256 != r.provaAditivaSHA256 ||
 		atual.Estado.App.SHA256Modelo != modelo || atual.Estado.Banco != r.prova.ImpressaoBanco || atual.Estado.Historico == nil {
-		return implantacao.Observacao{}, errRetrato
+		return troca.Observacao{}, errRetrato
 	}
 	return atual.Estado, nil
 }

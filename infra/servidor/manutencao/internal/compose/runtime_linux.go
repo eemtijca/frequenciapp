@@ -13,9 +13,9 @@ import (
 	"strconv"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 const (
@@ -36,7 +36,7 @@ type PinsApp struct{ Config, HostConfig string }
 type ProvaConfiguracao struct {
 	Formato                int
 	Papel, AlvoOperacional string
-	Evidencia              implantacao.EvidenciaAtestada
+	Evidencia              troca.EvidenciaAtestada
 	ImpressaoBanco         string
 	Base                   retrato.Esperado
 	Alvo                   PinsApp
@@ -52,7 +52,7 @@ type ProvaConfiguracao struct {
 // Uma comparação de nomes ou um stat no namespace do chamador não basta.
 type Executor interface {
 	ConferirSocket(context.Context, observacao.SocketEsperado) error
-	ExecutarCompose(context.Context, observacao.SocketEsperado, implantacao.Partida) error
+	ExecutarCompose(context.Context, observacao.SocketEsperado, troca.Partida) error
 }
 
 // Configuracao é fornecida pela autoridade administrativa. A chave e o executor
@@ -69,24 +69,24 @@ type observarRetrato func(context.Context, retrato.Esperado) (retrato.Retrato, e
 
 // Implantar autentica a prova e usa o mesmo motor, trava e journal da implantação.
 // Nenhum executor padrão é fornecido. Sem supervisor, não há partida nem sondas.
-func Implantar(ctx context.Context, p implantacao.Pedido, c Configuracao, m *execucao.Motor) implantacao.Resultado {
+func Implantar(ctx context.Context, p troca.Pedido, c Configuracao, m *execucao.Motor) troca.Resultado {
 	return implantar(ctx, p, c, m, retrato.Observar)
 }
 
-func implantar(ctx context.Context, p implantacao.Pedido, c Configuracao, m *execucao.Motor, observar observarRetrato) implantacao.Resultado {
+func implantar(ctx context.Context, p troca.Pedido, c Configuracao, m *execucao.Motor, observar observarRetrato) troca.Resultado {
 	if ctx == nil || ctx.Err() != nil || m == nil || c.Executor == nil {
-		return implantacao.Resultado{Estado: implantacao.Deferido, Motivo: "runtime_indisponivel"}
+		return troca.Resultado{Estado: troca.Deferido, Motivo: "runtime_indisponivel"}
 	}
 	if len(c.Chave) == ed25519.PublicKeySize && bytes.Equal(c.Chave, p.Qualificacao.Politica.ChavePublica) {
-		return implantacao.Resultado{Estado: implantacao.Deferido, Motivo: "qualificacao_nao_confirmada"}
+		return troca.Resultado{Estado: troca.Deferido, Motivo: "qualificacao_nao_confirmada"}
 	}
 	prova, ok := autenticar(c, p)
 	if !ok {
-		return implantacao.Resultado{Estado: implantacao.Deferido, Motivo: "prova_de_configuracao_nao_confirmada"}
+		return troca.Resultado{Estado: troca.Deferido, Motivo: "prova_de_configuracao_nao_confirmada"}
 	}
 	p.Evidencia = prova.Evidencia
 	r := &runtime{prova: prova, executor: c.Executor, observar: observar}
-	return implantacao.Implantar(ctx, p, r, m)
+	return troca.Implantar(ctx, p, r, m)
 }
 
 var (
@@ -95,12 +95,12 @@ var (
 	errPartida = errors.New("partida Compose não confirmada")
 )
 
-func autenticar(c Configuracao, p implantacao.Pedido) (ProvaConfiguracao, bool) {
+func autenticar(c Configuracao, p troca.Pedido) (ProvaConfiguracao, bool) {
 	prova, _, ok := autenticarPapel(c, p, PapelProva, ContextoAssinatura)
 	return prova, ok
 }
 
-func autenticarPapel(c Configuracao, p implantacao.Pedido, papel, contexto string) (ProvaConfiguracao, string, bool) {
+func autenticarPapel(c Configuracao, p troca.Pedido, papel, contexto string) (ProvaConfiguracao, string, bool) {
 	if len(c.Chave) != ed25519.PublicKeySize || len(c.Assinatura) != ed25519.SignatureSize || len(c.Prova) == 0 || len(c.Prova) > limiteProva {
 		return ProvaConfiguracao{}, "", false
 	}
@@ -116,13 +116,13 @@ func autenticarPapel(c Configuracao, p implantacao.Pedido, papel, contexto strin
 	return prova, somaProva(b), true
 }
 
-func (s ProvaConfiguracao) confere(p implantacao.Pedido) bool {
+func (s ProvaConfiguracao) confere(p troca.Pedido) bool {
 	v := p.Plano.Dados()
 	e := s.Base.Engine
 	app := e.Servicos["app"]
 	q := e.Qualificacao
 	if s.Formato != FormatoProva || !hashValido.MatchString(s.AlvoOperacional) || s.AlvoOperacional != p.AlvoOperacional ||
-		s.Evidencia.Vinculo != v || (p.Evidencia != (implantacao.EvidenciaAtestada{}) && p.Evidencia != s.Evidencia) ||
+		s.Evidencia.Vinculo != v || (p.Evidencia != (troca.EvidenciaAtestada{}) && p.Evidencia != s.Evidencia) ||
 		!hashValido.MatchString(v.SHA256ModeloBase) || !hashValido.MatchString(v.SHA256ModeloAlvo) ||
 		s.ImpressaoBanco != p.Identidade.Banco || !hashValido.MatchString(s.ImpressaoBanco) ||
 		e.Projeto != v.Projeto || e.Projeto != p.Identidade.Projeto || e.Daemon != p.Identidade.Daemon ||
@@ -166,11 +166,11 @@ type runtime struct {
 	baseOK, tentou, aplicou bool
 }
 
-var _ implantacao.Runtime = (*runtime)(nil)
+var _ troca.Runtime = (*runtime)(nil)
 
-func (r *runtime) Observar(ctx context.Context, p implantacao.Plano) (implantacao.Observacao, error) {
+func (r *runtime) Observar(ctx context.Context, p troca.Plano) (troca.Observacao, error) {
 	if ctx == nil || ctx.Err() != nil || p.Dados() != r.prova.Evidencia.Vinculo || (r.tentou && !r.aplicou) {
-		return implantacao.Observacao{}, errRetrato
+		return troca.Observacao{}, errRetrato
 	}
 	e, modelo := r.prova.Base, r.prova.Evidencia.SHA256ModeloBase
 	if r.aplicou {
@@ -179,9 +179,9 @@ func (r *runtime) Observar(ctx context.Context, p implantacao.Plano) (implantaca
 		r.baseOK = false
 	}
 	if r.conferirSocket(ctx, e.Engine.Socket) != nil {
-		return implantacao.Observacao{}, errRetrato
+		return troca.Observacao{}, errRetrato
 	}
-	var atual implantacao.Observacao
+	var atual troca.Observacao
 	var err error
 	if r.observarAditiva != nil {
 		fase := ObservarAppBase
@@ -193,7 +193,7 @@ func (r *runtime) Observar(ctx context.Context, p implantacao.Plano) (implantaca
 		atual, err = observarFase(ctx, r.observar, e, r.prova.ImpressaoBanco, modelo)
 	}
 	if err != nil || (r.aplicou && atual.App.ID == r.prova.Base.Engine.Servicos["app"].ID) {
-		return implantacao.Observacao{}, errRetrato
+		return troca.Observacao{}, errRetrato
 	}
 	r.baseOK = !r.aplicou
 	return atual, nil
@@ -206,28 +206,28 @@ func (r *runtime) conferirSocket(ctx context.Context, pin observacao.SocketEsper
 	return nil
 }
 
-func observarFase(ctx context.Context, observar observarRetrato, e retrato.Esperado, banco, modelo string) (implantacao.Observacao, error) {
+func observarFase(ctx context.Context, observar observarRetrato, e retrato.Esperado, banco, modelo string) (troca.Observacao, error) {
 	retrato, err := observar(ctx, e)
 	if err != nil || ctx.Err() != nil || retrato.ImpressaoBanco != banco || retrato.Historico == nil {
-		return implantacao.Observacao{}, errRetrato
+		return troca.Observacao{}, errRetrato
 	}
 	// O SHA do modelo é o vínculo autenticado para os pins efetivos que o
 	// retrato acabou de verificar, não uma projeção inventada de inspect.
 	f := retrato.Fisico
-	preservados := make(map[string]implantacao.Instancia, len(f.Preservados))
+	preservados := make(map[string]troca.Instancia, len(f.Preservados))
 	for nome, i := range f.Preservados {
-		preservados[nome] = implantacao.Instancia{ID: i.ID, Inicio: i.Inicio}
+		preservados[nome] = troca.Instancia{ID: i.ID, Inicio: i.Inicio}
 	}
-	return implantacao.Observacao{
-		Identidade: implantacao.Identidade{Daemon: f.Daemon, Projeto: f.Projeto, Banco: retrato.ImpressaoBanco,
+	return troca.Observacao{
+		Identidade: troca.Identidade{Daemon: f.Daemon, Projeto: f.Projeto, Banco: retrato.ImpressaoBanco,
 			Redes: maps.Clone(f.Redes), Preservados: preservados},
-		App: implantacao.App{Instancia: implantacao.Instancia{ID: f.App.ID, Inicio: f.App.Inicio}, ImagemID: f.ImagemAppID,
+		App: troca.App{Instancia: troca.Instancia{ID: f.App.ID, Inicio: f.App.Inicio}, ImagemID: f.ImagemAppID,
 			Revisao: f.RevisaoApp, RevisaoSaude: retrato.RevisaoSaude, SHA256Modelo: modelo, Saudavel: true},
 		ImagemCandidataID: f.ImagemCandidataID, Historico: retrato.Historico,
 	}, nil
 }
 
-func (r *runtime) AplicarApp(ctx context.Context, partida implantacao.Partida) error {
+func (r *runtime) AplicarApp(ctx context.Context, partida troca.Partida) error {
 	if ctx == nil || ctx.Err() != nil || !r.baseOK || r.tentou {
 		return errPartida
 	}
