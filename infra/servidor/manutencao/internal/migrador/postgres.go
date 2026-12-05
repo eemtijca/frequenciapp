@@ -129,6 +129,13 @@ func confereHistorico(registros []registro, esperadas []Migracao) bool {
 	return true
 }
 
+func imprimirLote(s *sessao, schema string, tabelas []string, transicao, concluida bool) (string, error) {
+	if transicao {
+		return imprimirTransicao(s, schema, concluida)
+	}
+	return imprimirTabelas(s, schema, tabelas)
+}
+
 func imprimirTabelas(s *sessao, schema string, tabelas []string) (string, error) {
 	var o struct {
 		SHA256 string

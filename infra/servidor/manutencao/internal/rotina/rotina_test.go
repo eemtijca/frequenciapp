@@ -198,6 +198,54 @@ func TestAgendaConfereAutoridadeSobOMesmoFlockAntesDaJanela(t *testing.T) {
 	vazio(t, a.RaizJournal, a.DiretorioCopia)
 }
 
+func TestAgendaRecusaMudancaDeHorarioDuranteConsultaSemGravarIntencao(t *testing.T) {
+	fuso, err := time.LoadLocation("America/Fortaleza")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, caso := range []struct {
+		nome    string
+		diaNovo bool
+		decisao agenda.Decisao
+	}{
+		{"fim_da_janela", false, agenda.ForaDaJanela},
+		{"novo_dia_ainda_na_janela", true, agenda.HistoricoInvalido},
+	} {
+		t.Run(caso.nome, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				a := instalacao(t, t.TempDir())
+				inicio := time.Now().In(fuso)
+				limite := inicio.Truncate(time.Minute).Add(time.Minute)
+				if caso.diaNovo {
+					ano, mes, dia := inicio.Date()
+					limite = time.Date(ano, mes, dia+1, 0, 0, 0, 0, fuso)
+				} else {
+					a.Janela.InicioMinuto = inicio.Hour()*60 + inicio.Minute()
+					a.Janela.FimMinuto = a.Janela.InicioMinuto + 1
+				}
+				consultaInicial, cruzou := false, false
+				r, err := rotina.Executar(t.Context(), rotina.Agendado, a, func(context.Context, rotina.Adocao) error {
+					if !consultaInicial {
+						consultaInicial = true
+						return nil
+					}
+					if !cruzou {
+						vazio(t, a.RaizJournal, a.DiretorioCopia)
+						time.Sleep(time.Until(limite))
+						cruzou = true
+					}
+					return nil
+				})
+				depois, erroJournal := execucao.InspecionarRetrato(a.RaizJournal, a.Alvo, "")
+				if !cruzou || err != nil || r.Decisao != caso.decisao || r.Conjunto != (copia.Conjunto{}) || erroJournal != nil || depois.Pendente != "" {
+					t.Fatalf("Mudança de horário: cruzou=%t, decisão=%s, pendente=%t, erro=%v, journal=%v", cruzou, r.Decisao, depois.Pendente != "", err, erroJournal)
+				}
+				vazio(t, a.RaizJournal, a.DiretorioCopia)
+			})
+		})
+	}
+}
+
 func TestRecusaSemAutoridadeOuComAdocaoRevogada(t *testing.T) {
 	a := instalacao(t, t.TempDir())
 	if _, err := rotina.Executar(t.Context(), rotina.Manual, a, nil); !errors.Is(err, rotina.ErrAutoridade) {

@@ -43,7 +43,7 @@ func ExecutarComRetencaoLocal(ctx context.Context, modo Modo, a Adocao, conferir
 	if consultar == nil {
 		return Resultado{}, ErrAutoridade
 	}
-	return executar(ctx, modo, a, conferir, d, consultar)
+	return executar(ctx, modo, a, conferir, d, consultar, nil)
 }
 
 func reterAposBackup(ctx context.Context, motor *execucao.Motor, a Adocao, validar func(context.Context) error,

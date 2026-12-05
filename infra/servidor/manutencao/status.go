@@ -6,10 +6,9 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path"
+
 	"regexp"
 	"sort"
-	"syscall"
 )
 
 const maxOperacoes = 10000
@@ -44,21 +43,33 @@ func status(diretorio, alvo string) (diagnosticoEstado, int) {
 			r.Pendencias = append(r.Pendencias, pendencia{Motivo: "marcador_presente_ou_ilegivel"})
 		}
 	}
-	if existe(fs, "estado-legado/falha.json") {
-		falha, _, erro := registro(fs, "estado-legado/falha.json")
+	inspecionarFalha(fs, "estado-legado/falha.json", &r)
+	return inspecionarJournal(fs, alvo, r)
+}
+
+func inspecionarFalha(fs *os.Root, nome string, r *diagnosticoEstado) {
+	if existe(fs, nome) {
+		falha, _, erro := registro(fs, nome)
 		ref, _ := falha["ref"].(string)
 		commit, _ := falha["commit"].(string)
 		if erro != nil || falha["migracoesPossivelmenteAplicadas"] != false || ref == "" || commit == "" {
 			r.Pendencias = append(r.Pendencias, pendencia{Motivo: "falha_legada_indeterminada"})
 		}
 	}
+}
+
+func inspecionarJournal(fs *os.Root, alvo string, r diagnosticoEstado) (diagnosticoEstado, int) {
 	dados, e := abrirPasta(fs, "dados")
 	if e != nil {
 		return r, invalido
 	}
 	defer dados.Close()
-	const dir = "dados/journal"
-	f, e := fs.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	journal, e := abrirPasta(dados, "journal")
+	if e != nil {
+		return r, invalido
+	}
+	defer journal.Close()
+	f, e := journal.Open(".")
 	if e != nil {
 		return r, invalido
 	}
@@ -74,7 +85,7 @@ func status(diretorio, alvo string) (diagnosticoEstado, int) {
 			r.Pendencias = append(r.Pendencias, pendencia{Motivo: "entrada_desconhecida"})
 			continue
 		}
-		if motivo := inspecionarOperacao(fs, dados, path.Join(dir, n), n, alvo); motivo != "" {
+		if motivo := inspecionarOperacao(dados, journal, n, alvo); motivo != "" {
 			r.Pendencias = append(r.Pendencias, pendencia{Operacao: n, Motivo: motivo})
 		} else {
 			r.Encerradas++
@@ -118,25 +129,30 @@ func abrirPasta(pai *os.Root, nome string) (*os.Root, error) {
 	return pasta, nil
 }
 
-func inspecionarOperacao(fs, dados *os.Root, pasta, n, alvo string) string {
-	i, b, e := registro(fs, path.Join(pasta, "intencao.json"))
+func inspecionarOperacao(dados, journal *os.Root, n, alvo string) string {
+	pasta, e := abrirPasta(journal, n)
+	if e != nil {
+		return "intencao_invalida"
+	}
+	defer pasta.Close()
+	i, b, e := registro(pasta, "intencao.json")
 	if e != nil || i["versao"] != json.Number("1") || i["alvo"] != alvo || i["operacao"] != n {
 		return "intencao_invalida"
 	}
-	if existe(fs, path.Join(pasta, "incerta.json")) {
+	if existe(pasta, "incerta.json") {
 		return "incerteza_registrada"
 	}
-	if existe(fs, path.Join(pasta, "abortada.json")) || existe(fs, path.Join(pasta, "recusa-migracoes-auto.json")) {
+	if existe(pasta, "abortada.json") || existe(pasta, "recusa-migracoes-auto.json") {
 		return "encerramento_especial_nao_verificado"
 	}
-	c, _, e := registro(fs, path.Join(pasta, "concluida.json"))
+	c, _, e := registro(pasta, "concluida.json")
 	if os.IsNotExist(e) {
 		return "conclusao_ausente"
 	}
 	if e != nil || c["versao"] != json.Number("1") || c["status"] != json.Number("0") || c["alvo"] != alvo || c["operacao"] != n || c["intencaoSha256"] != shaHex(b) {
 		return "conclusao_divergente"
 	}
-	if _, temAprovacao := c["migracoesAutoSha256"]; temAprovacao || i["migracoesAuto"] == true || existe(fs, path.Join(pasta, "migracoes-auto.json")) {
+	if _, temAprovacao := c["migracoesAutoSha256"]; temAprovacao || i["migracoesAuto"] == true || existe(pasta, "migracoes-auto.json") {
 		return "aprovacao_de_migracao_nao_verificada"
 	}
 	switch i["acao"] {

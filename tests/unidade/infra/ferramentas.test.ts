@@ -18,6 +18,7 @@ const { conferirFerramentas, lerAllowBuilds, montarArquivos } = moduloScanner as
 type Inventario = {
   ferramentas: {
     node: { versao: string; serie: string; imagem: string };
+    golang?: { versao: string; imagem: string };
     corepack: { versao: string };
     pnpm: { versao: string };
   };
@@ -63,6 +64,15 @@ describe("inventário de ferramentas", () => {
       inventario.ferramentas.node.imagem,
       "node:26-bookworm-slim",
     );
+    expect(() => conferirFerramentas(arquivos, inventario)).toThrow(
+      "Imagem móvel ou fora do inventário no Dockerfile",
+    );
+  });
+
+  it("recusa imagem pinada extra no Dockerfile", () => {
+    const inventario = lerInventario();
+    const arquivos = montarArquivos(inventario);
+    arquivos.Dockerfile = `${exigirArquivo(arquivos, "Dockerfile")}\nFROM alpine:3.22@sha256:${"a".repeat(64)} AS extra\n`;
     expect(() => conferirFerramentas(arquivos, inventario)).toThrow(
       "Imagem móvel ou fora do inventário no Dockerfile",
     );
@@ -121,6 +131,28 @@ describe("inventário de ferramentas", () => {
     inventario.ferramentas.node.imagem = "node:26.13.0-bookworm-slim";
     expect(() => conferirFerramentas(montarArquivos(lerInventario()), inventario)).toThrow(
       "Imagem do Node sem tag e digest",
+    );
+  });
+
+  it("recusa imagem do Go sem tag e digest no inventário", () => {
+    const inventario = clonar(lerInventario());
+    if (!inventario.ferramentas.golang) throw new Error("Inventário sem Go.");
+    inventario.ferramentas.golang.imagem = "golang:1.26.11-bookworm";
+    expect(() => conferirFerramentas(montarArquivos(lerInventario()), inventario)).toThrow(
+      "Imagem do Go sem tag e digest",
+    );
+  });
+
+  it("recusa imagem móvel do Go no Dockerfile", () => {
+    const inventario = lerInventario();
+    if (!inventario.ferramentas.golang) throw new Error("Inventário sem Go.");
+    const arquivos = montarArquivos(inventario);
+    arquivos.Dockerfile = exigirArquivo(arquivos, "Dockerfile").replace(
+      inventario.ferramentas.golang.imagem,
+      "golang:1.26-bookworm",
+    );
+    expect(() => conferirFerramentas(arquivos, inventario)).toThrow(
+      "Imagem móvel ou fora do inventário no Dockerfile",
     );
   });
 

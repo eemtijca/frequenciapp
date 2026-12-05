@@ -1,11 +1,68 @@
-<!-- Define o caminho que avalia uma atualização e troca somente o app. -->
+<!-- Define a decisão de atualização com troca do app e migração opcional. -->
 
 # Decisão one-shot de atualização
 
-Coordenação interna do recorte que troca somente o app, sem ligação ao lançador estável, aos agendadores ou à produção.
+Coordenação interna de uma única tentativa de atualização, sem ligação ao lançador estável, aos agendadores ou à produção.
 
-`Executar` recebe do supervisor a política da `agenda`, os modelos Compose já resolvidos, os inventários Git e as expectativas de qualificação. A decisão é avaliada para um candidato por vez. A projeção é refeita com `implantacao.Preparar`; mudanças operacionais, revisão fora do primeiro pai, histórico não conferido ou reescrito e lotes novos ficam sem aplicação. `requer_ensaio` não é elegibilidade para executar DDL. O migrador operacional de ensaio tem autorização efêmera e backup recuperável vinculados a uma intenção própria. Chamá-lo antes de `Implantar` consumiria outra intenção e não protegeria a transição inteira, portanto este recorte não o chama nem tenta um fallback.
+`Executar` recebe do supervisor a política da `agenda`, os modelos Compose já resolvidos, os inventários Git e as expectativas de qualificação. A projeção é refeita com `implantacao.Preparar`. Mudanças fora da troca exclusiva, divergência de primeiro pai e histórico não conferido ou reescrito impedem a operação.
 
-A troca usa `runtimecompose.Implantar`. O adaptador verifica a prova de configuração separada, observa identidade, imagem e histórico efetivos, e usa `execucao.Motor` para verificar e consumir a sequência do recibo assinado na mesma intenção que protege a troca do app. A janela e a autoridade são reconferidas sob a trava e novamente antes de entregar a partida ao executor selado. Não são fornecidos executor ou autoridade padrão. Não há contador paralelo, publicação de imagem, repetição, rollback ou retomada automática. Se a intenção já existe e a partida ou a prova final não é conclusiva, o journal a preserva como pendente.
+Sem migrações novas e sem insumos compostos, a troca continua em `runtimecompose.Implantar`. A classificação `requer_ensaio` só seleciona `runtimecompose.ImplantarComMigracao` quando há insumos locais protegidos em `Pedido.Transicao`. Essa classe não autoriza DDL: o runtime composto ainda exige as duas provas com assinaturas distintas, o lote fixado, custódia e recuperação comprovada. A sequência é consumida na intenção única, sob a mesma trava. Não há migração isolada, fallback, executor padrão, repetição, rollback ou retomada automática.
 
-A suíte sintética exercita dois ciclos consecutivos com a mesma trava, journal real, recibos assinados e uma pilha em memória que só muda ao receber a projeção selada. Ela não prova saúde HTTP, funcionamento do banco ou execução do Compose no caminho integrado. A fixture hospedada de Compose existente é separada e depende de um runner descartável que satisfaça suas guardas, com dois Engines isolados para emissão e consumo; `go test ./...` local não a executa. Mesmo uma rodada hospedada aprovada não autoriza produção, não prova exclusão de escritores legados na instalação real nem habilita a classe com migração. A projeção da agenda e a prova de continuidade do journal continuam a cargo do supervisor protegido.
+A janela e a autoridade são conferidas sob a trava antes da intenção e da partida, e também antes dos efeitos SQL na atualização composta. Depois de a partida síncrona retornar sem erro, o desfecho não depende de a janela permanecer aberta. Após o retrato final e antes de publicar o desfecho, o motor reconfirma sob a mesma trava a intenção e a autoridade para o alvo observado, além da custódia exigida na atualização composta. Se faltar prova conclusiva ou se a autoridade for revogada, a intenção permanece pendente e bloqueia novas partidas.
+
+A suíte offline cobre as recusas compostas sem efeito e dois ciclos da troca exclusiva com trava física, journal e recibos assinados, mas com pilha sintética. Não comprova um ciclo composto. O par fixado atualmente no migrador não é uma passagem de primeiro pai, portanto continua recusado pela decisão one-shot. A fixture hospedada com Engines isolados é optativa e `go test ./...` não a executa. A agenda, a autoridade independente e a continuidade do journal continuam a cargo do supervisor protegido.
+
+## Ensaio de admissão com primeiro pai real
+
+`TestPrimeiroPaiDDLQA` materializa commits em Git privado e lê o primeiro pai no objeto commit e os bytes nos blobs. O filho direto acrescenta um único `ALTER TABLE ... ADD COLUMN` de coluna anulável, sem mudar o SQL anterior. `implantacao.CalcularExpectativaAditiva` exige `requer_ensaio`, histórico observado à parte, lote exato, léxico aditivo restrito e SHA-256 do backup obrigatório. Os pins da base e da evidência devem coincidir com o plano selado.
+
+A ordem de `git ls-tree -rzt` para `prisma/migrations`, sem a entrada do diretório pai `prisma`, integra o hash dos inventários. Emissor e consumidor devem preservar a mesma ordem. O cálculo retorna apenas o vínculo do plano composto e o lote esperado, sem autenticar o corte administrativo, atestar o backup ou autorizar efeitos. Não é chamado por `Executar` ou pelo migrador operacional.
+
+O cálculo recusa a mesma árvore com primeiro pai divergente, outro blob que não satisfaça o lote esperado e SQL não aditivo mesmo com os pins coerentes. Também recusa histórico ausente ou divergente e pin do backup ausente ou inválido. Já `Executar` continua bloqueando o mesmo filho direto: sem transição não há fallback e, com prova administrativa válida, o vínculo operacional ainda recusa `lote_fora_da_transicao_qualificada`. `migrador.ValidarTransicao` continua restrito à exceção histórica fixa. O teste exige journal intacto e nenhuma chamada à autoridade de escrita ou ao Compose. Nenhum PostgreSQL ou Engine é aberto.
+
+### Execução local, fora do CI
+
+Requer Linux com `/bin`, `/lib` e, quando usado pela arquitetura, `/lib64` sob `/usr`, Bubblewrap com suporte a `--disable-userns` e namespaces não privilegiados habilitados, `setpriv`, Git em `/usr/bin/git` e um SDK Go 1.26 local já verificado. Execute em Bash, na raiz de um checkout limpo da revisão que contém a fixture, com UID 1000 e sem `sudo`. Ajuste apenas o caminho do SDK:
+
+```bash
+SDK_GO=/caminho/para/o/sdk/go
+/usr/bin/env -i PATH=/usr/bin:/bin /bin/bash -s -- "$PWD" "$SDK_GO" <<'BASH'
+set -euo pipefail
+[[ $UID == 1000 && $EUID == 1000 ]] || {
+  printf 'O ensaio exige UID 1000, sem sudo.\n' >&2
+  exit 2
+}
+modulo=$(/usr/bin/realpath -e -- "$1/infra/servidor/manutencao")
+sdk=$(/usr/bin/realpath -e -- "$2")
+[[ -f $modulo/go.mod && $sdk != / && -x $sdk/bin/go ]]
+rede=$(/usr/bin/readlink /proc/self/ns/net)
+exec /usr/bin/timeout -k 5s 180s /usr/bin/setpriv --no-new-privs \
+  /usr/bin/bwrap --unshare-all --unshare-user --disable-userns --cap-drop ALL \
+  --die-with-parent --new-session --clearenv \
+  --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
+  --symlink usr/lib64 /lib64 --proc /proc --dev /dev --dir /run \
+  --perms 01777 --size 536870912 --tmpfs /tmp \
+  --ro-bind "$modulo" /fonte --ro-bind "$sdk" /sdk --remount-ro / \
+  --setenv PATH /sdk/bin:/usr/bin:/bin --setenv HOME /tmp --setenv TMPDIR /tmp \
+  --setenv GOCACHE /tmp/cache --setenv GOPATH /tmp/gopath \
+  --setenv GOTOOLCHAIN local --setenv GOENV off --setenv GOWORK off \
+  --setenv GOPROXY off --setenv GOSUMDB off --setenv CGO_ENABLED 0 --setenv GOMAXPROCS 2 \
+  --setenv FA_DDL_QA_REDE_HOST "$rede" --chdir /fonte /bin/bash -ec '
+    umask 022
+    set -o pipefail
+    /sdk/bin/go test -buildvcs=false -mod=readonly -count=1 -timeout=30s -v \
+      -tags=ddl_primeiro_pai_qa ./internal/atualizacao -run "^TestPrimeiroPaiDDLQA$" | tee /tmp/prova.log
+    grep -Eq "^--- PASS: TestPrimeiroPaiDDLQA \\(" /tmp/prova.log
+  ' </dev/null
+BASH
+```
+
+O módulo e o SDK entram somente para leitura. O Git sintético, o journal de teste e o cache Go ficam em `/tmp` descartável. O bloco não monta o Git do checkout, a configuração do usuário nem o socket Docker do host, e não herda credenciais do ambiente nem a rede externa. A fixture exige UID 1000, ausência de privilégios, somente loopback e um namespace de rede distinto da referência `FA_DDL_QA_REDE_HOST`, capturada fora do Bubblewrap. Sem essa referência, ou com perímetro inválido, a execução falha antes de criar os commits sintéticos. Se o Bubblewrap não puder criar o sandbox, não rode a fixture diretamente no host.
+
+O resultado esperado é `PASS` para `TestPrimeiroPaiDDLQA`: a prova confirma o cálculo offline e as recusas sem aplicar SQL, registrar intenção, consumir sequência ou iniciar o app. A tag `ddl_primeiro_pai_qa` é optativa; `go test ./...` não inclui esta fixture, e nenhum workflow a aciona.
+
+### Ordem mínima para qualificar o caso composto
+
+Em `ciclomanutencao/elegivel_linux.go`, catálogo e recuperação do backup novo só existem após as respectivas fases. Já `runtimecompose/conferirReciboTransicao` verifica o envelope antes do motor. `migracaooperacional.Plano.VinculoAtualizacao` incorpora `Aprovacao.BackupSHA256` tanto no vínculo do backup quanto no hash do plano, que também inclui o corte administrativo e o testemunho da recuperação. Trocar só o corte muda o hash do plano, sem mudar o pin do backup. Trocar só o digest sintético da cifra muda ambos os vínculos: os mesmos bytes assinados falham com `ErrVinculo` no plano novo. O documento de teste não declara ensaio concluído e é recusado mesmo no plano antigo com `ErrEnsaio`.
+
+A separação offline não altera as políticas operacionais, inclusive a do leitor independente do catálogo. Só no provisionador descartável: primeiro confirmar a cópia cifrada pelo catálogo e restaurá-la em outro banco; fixar o recibo, a cifra, o testemunho e os pins do cofre a partir dessas observações protegidas; então fornecer apenas esses pins ao emissor independente. O emissor deve observar, em outra pilha, a base, o DDL com autorização já revogada e a troca com o mesmo banco e a mesma linha testemunha. Só depois pode assinar o par para os bytes do plano e para a cópia realmente recuperada. O consumidor deve reconstruir as mesmas expectativas a partir de fontes protegidas, consumir a sequência na intenção única, obter o pin do cofre para essa intenção e reconferir custódia, autoridade e janela antes dos efeitos. Um recibo antecipado, o backup da referência ou outra cópia válida não substitui o backup da tentativa. O lançador e o ciclo estável permanecem sem DDL. Este ensaio não qualifica emissão e consumo entre Engines, nem commit, troca de app ou ativação.

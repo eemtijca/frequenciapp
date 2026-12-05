@@ -6,7 +6,12 @@ import os from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
 import { principal } from "../../scripts/instalador/cli.mjs";
-import { lerEstado } from "../../scripts/instalador/estado.mjs";
+import {
+  caminhoEstado,
+  caminhoEstadoAtualizador,
+  gravarEstado,
+  lerEstado,
+} from "../../scripts/instalador/estado.mjs";
 
 const AGORA = "2026-11-12T12:00:00Z";
 const RECIBO = "frequenciapp-20261112T120000Z-abcdef12.confirmado.json";
@@ -155,6 +160,12 @@ function responder(cenario, comando, argumentos) {
     return { status: cenario.dockerStatus, stdout: "", stderr: "", erro: null };
   if (nome === "systemctl") {
     return { status: cenario.systemctlStatus, stdout: "", stderr: "", erro: null };
+  }
+  if (nome === "busctl") {
+    const metodo = argumentos?.[7];
+    if (metodo === "ListUnitsByPatterns") return ok('{"type":"a(ssssssouso)","data":[[]]}');
+    if (metodo === "ListUnitFilesByPatterns") return ok('{"type":"a(ss)","data":[[]]}');
+    return ok();
   }
   return ok();
 }
@@ -342,6 +353,907 @@ describe("backup", () => {
 });
 
 describe("atualizar", () => {
+  const comandoUpgrade = [
+    "atualizar",
+    "--json",
+    "--modo-teste",
+    "--sim",
+    "--canal",
+    "release",
+    "--tag",
+    "v1.2.3",
+  ];
+
+  function instalacaoLegada({
+    compilarFalha = false,
+    recargaFalha = false,
+    alterarObservacao = (campos) => campos,
+    alterarComando = (comando) => [comando],
+    barramentoIndisponivel = false,
+    estadoObjeto = "residente",
+    personalizarFragmento = (texto) => texto,
+    identidadeIndisponivel = false,
+    uidObservado = 1201,
+    gidObservado = 1202,
+    usuario = "frequenciapp",
+    grupo = usuario,
+    unidadesCarregadas = [],
+    arquivosUnidade = [],
+  } = {}) {
+    const raiz = prepararRaiz();
+    const lockDir = process.env.INSTALADOR_LOCK_DIR
+      ? path.resolve(process.env.INSTALADOR_LOCK_DIR)
+      : path.join(raiz, "var", "lock", "frequenciapp");
+    const unidade = path.join(raiz, "etc/systemd/system/frequenciapp-falha@.service");
+    const app = path.join(raiz, "opt/frequenciapp");
+    const config = path.join(raiz, "etc/frequenciapp");
+    const estado = path.join(raiz, "var/lib/frequenciapp");
+    const log = path.join(raiz, "var/log/frequenciapp");
+    const script = path.join(app, "scripts/servidor/notificar-falha.sh");
+    const legado = personalizarFragmento(`[Unit]
+Description=Notifica a falha da unidade %i do FrequenciApp
+
+[Service]
+Type=oneshot
+User=${usuario}
+Group=${grupo}
+WorkingDirectory=${app}
+Environment=APP_DIR=${app}
+Environment=APP_ENV_FILE=${config}/app.env
+Environment=OPS_ENV_FILE=${config}/ops.env
+EnvironmentFile=-${config}/ops.env
+Environment=ESTADO_DIR=${estado}
+Environment=LOG_DIR=${log}
+Environment=SERVIDOR_LOCK_DIR=${lockDir}
+ExecStart=/bin/bash ${script} %i
+TimeoutStartSec=2min
+UMask=0077
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+NoNewPrivileges=true
+ReadWritePaths=${estado} ${log}
+`);
+    const timer = path.join(raiz, "etc/systemd/system/frequenciapp-atualizar.timer");
+    const binario = path.join(raiz, "usr/local/libexec/frequenciapp/notificar-falha");
+    const bytes = Buffer.from([0x7f, 0x45, 0x4c, 0x46, 1]);
+    escrever(unidade, legado);
+    escrever(script, "# Notificador legado sintético.\n");
+    escrever(timer, "# Timer instalado; não deve ser reconfigurado.\n");
+    let carregado = legado;
+    let recarregado = false;
+    let travado = false;
+    let descarregada = false;
+    const { deps, chamadas } = criarDeps({ raiz });
+    deps.adquirirTrava = () => {
+      assert.equal(travado, false);
+      travado = true;
+      return {
+        liberar() {
+          assert.equal(travado, true);
+          travado = false;
+        },
+      };
+    };
+    const executarBase = deps.executar;
+    deps.executar = (comando, argumentos, opcoes) => {
+      const resultado = executarBase(comando, argumentos, opcoes);
+      if (["go", "systemctl", "busctl", "getent"].includes(comando)) {
+        assert.equal(travado, true, comando);
+      }
+      if (comando === "busctl") {
+        if (barramentoIndisponivel) return falha("barramento indisponível");
+        assert.deepEqual(argumentos.slice(0, 3), ["--system", "--auto-start=no", "--json=short"]);
+        const metodo = argumentos[3];
+        const acao = argumentos[7];
+        const prefixo = "/org/freedesktop/systemd1/unit/";
+        if (metodo === "call") {
+          if (acao === "ListUnitsByPatterns")
+            return ok(JSON.stringify({ type: "a(ssssssouso)", data: [unidadesCarregadas] }));
+          if (acao === "ListUnitFilesByPatterns")
+            return ok(JSON.stringify({ type: "a(ss)", data: [arquivosUnidade] }));
+          assert.ok(["GetUnit", "LoadUnit"].includes(acao));
+          if (descarregada) {
+            if (acao === "GetUnit" || estadoObjeto === "ausente") {
+              return falha("org.freedesktop.systemd1.NoSuchUnit");
+            }
+            descarregada = estadoObjeto === "descartado após carregar";
+          }
+          const instancia = argumentos[9].slice("frequenciapp-falha@".length, -".service".length);
+          return ok(
+            JSON.stringify({ type: "o", data: [prefixo + instancia.replaceAll("-", "_")] }),
+          );
+        }
+        assert.equal(metodo, "get-property");
+        assert.equal(argumentos.at(-1), "ExecStartEx");
+        if (descarregada) return falha("org.freedesktop.DBus.Error.UnknownObject");
+        const instancia = argumentos[5].slice(prefixo.length).replaceAll("_", "-");
+        const argv = recarregado ? [binario, instancia] : ["/bin/bash", script, instancia];
+        const data = alterarComando([argv[0], argv, [], 0, 0, 0, 0, 0, 0, 0], {
+          recarregado,
+          instancia,
+        });
+        return ok(JSON.stringify({ type: "a(sasasttttuii)", data }));
+      }
+      if (comando === "getent") {
+        if (identidadeIndisponivel) return falha("identidade ausente");
+        const [base, nome] = argumentos;
+        if (base === "passwd")
+          return ok(`${nome}:x:${uidObservado}:${gidObservado}::/:/bin/false\n`);
+        assert.equal(base, "group");
+        return ok(`${nome}:x:${gidObservado}:\n`);
+      }
+      if (comando === "go") {
+        if (argumentos[0] === "version") return ok("go version go1.26.11 linux/amd64\n");
+        if (compilarFalha) return falha("compilação simulada falhou");
+        assert.ok(argumentos[1].endsWith("infra/servidor/manutencao"));
+        assert.ok(!argumentos[1].startsWith(path.join(raiz, "opt")));
+        escrever(argumentos[argumentos.indexOf("-o") + 1], bytes, 0o755);
+      }
+      if (comando === "systemctl" && argumentos[0] === "daemon-reload") {
+        assert.deepEqual(fs.readFileSync(binario), bytes);
+        assert.equal(fs.statSync(binario).mode & 0o777, 0o755);
+        if (recargaFalha) return falha("recarga simulada falhou");
+        carregado = fs.readFileSync(unidade, "utf8");
+        recarregado = true;
+      }
+      if (comando === "systemctl" && argumentos[0] === "show") {
+        if (argumentos.includes("--property=UnitPath")) return ok(`${path.dirname(unidade)}\n`);
+        const nome = argumentos.at(-1);
+        const instancia = nome.slice("frequenciapp-falha@".length, -".service".length);
+        descarregada = estadoObjeto !== "residente" && instancia === "frequenciapp-atualizar";
+        const campos = alterarObservacao(
+          {
+            User: /^User=(.*)$/m.exec(carregado)[1],
+            Group: /^Group=(.*)$/m.exec(carregado)[1],
+            DynamicUser: "no",
+            Id: nome,
+            LoadState: "loaded",
+            FragmentPath: unidade,
+            DropInPaths: "",
+            NeedDaemonReload: fs.readFileSync(unidade, "utf8") === carregado ? "no" : "yes",
+          },
+          { recarregado, instancia },
+        );
+        const filtro = argumentos.find((arg) => arg.startsWith("--property="));
+        const propriedades = filtro.split("=")[1].split(",");
+        return ok(
+          Object.entries(campos)
+            .filter(([chave]) => propriedades.includes(chave))
+            .map(([chave, valor]) => `${chave}=${valor}\n`)
+            .join(""),
+        );
+      }
+      return resultado;
+    };
+    return {
+      deps,
+      chamadas,
+      unidade,
+      legado,
+      script,
+      timer,
+      binario,
+      travado: () => travado,
+      carregado: () => carregado,
+      restaurarRecarga: () => {
+        recargaFalha = false;
+      },
+    };
+  }
+
+  const instancia = "frequenciapp-falha@frequenciapp-atualizar.service";
+  for (const [nome, opcoes, mensagem] of [
+    [
+      "unidade carregada sem fragmento gerenciado",
+      { unidadesCarregadas: [instancia] },
+      /notificador.*sem fragmento/,
+    ],
+    [
+      "fragmento alternativo sem instância carregada",
+      {
+        arquivosUnidade: [["/usr/lib/systemd/system/frequenciapp-falha@.service", "static"]],
+      },
+      /notificador.*sem fragmento/,
+    ],
+    ["barramento indisponível", { barramentoIndisponivel: true }, /ausência.*notificador/],
+  ]) {
+    it(`recusa atualizar com ${nome}`, () => {
+      const cenario = instalacaoLegada(opcoes);
+      fs.unlinkSync(cenario.unidade);
+      const resultado = executar(comandoUpgrade, cenario.deps);
+      assert.equal(resultado.json.erros[0]?.codigo, "E_VALIDACAO", resultado.stdout);
+      assert.match(resultado.json.erros[0]?.mensagem ?? "", mensagem);
+      assert.equal(chamadaPorScript(cenario.chamadas, "atualizar.sh"), undefined);
+      assert.equal(cenario.travado(), false);
+    });
+  }
+
+  it("só delega a atualização depois de provar ausência no gerenciador", () => {
+    const cenario = instalacaoLegada();
+    fs.unlinkSync(cenario.unidade);
+    const resultado = executar(comandoUpgrade, cenario.deps);
+    assert.equal(resultado.codigo, 0, resultado.stdout);
+    assert.ok(chamadaPorScript(cenario.chamadas, "atualizar.sh"));
+    const consultas = cenario.chamadas
+      .filter(
+        ({ comando, argumentos }) =>
+          comando === "busctl" &&
+          ["ListUnitsByPatterns", "ListUnitFilesByPatterns"].includes(argumentos[7]),
+      )
+      .map(({ argumentos }) => argumentos[7]);
+    assert.deepEqual(consultas, ["ListUnitsByPatterns", "ListUnitFilesByPatterns"]);
+    assert.equal(cenario.travado(), false);
+  });
+
+  function sysvinitSemBusctl() {
+    const cenario = instalacaoLegada();
+    fs.unlinkSync(cenario.unidade);
+    const { deps } = cenario;
+    deps.detectarBasico = () => ({ ...deteccaoFalsa(), iniciador: "desconhecido" });
+    escrever(path.join(deps.raiz, "proc/1/comm"), "init\n");
+    const base = deps.executar;
+    deps.executar = (comando, argumentos, opcoes) => {
+      if (comando === "busctl") {
+        assert.equal(cenario.travado(), true, "descoberta sob a trava");
+        if (argumentos[7] === "ListUnitsByPatterns") {
+          return { status: 1, stdout: "", stderr: "not found", erro: "ENOENT" };
+        }
+      }
+      return base(comando, argumentos, opcoes);
+    };
+    return cenario;
+  }
+
+  it("prossegue no cron com SysVinit sem systemd", () => {
+    const cenario = sysvinitSemBusctl();
+    const resultado = executar(comandoUpgrade, cenario.deps);
+    assert.equal(resultado.codigo, 0, resultado.stdout);
+    assert.ok(chamadaPorScript(cenario.chamadas, "atualizar.sh"));
+    assert.equal(cenario.travado(), false);
+  });
+
+  it("recusa cron com SysVinit quando há fragmento alternativo", () => {
+    const cenario = sysvinitSemBusctl();
+    escrever(
+      path.join(cenario.deps.raiz, "usr/lib/systemd/system/frequenciapp-falha@.service"),
+      "# Fragmento alternativo sintético.\n",
+    );
+    const resultado = executar(comandoUpgrade, cenario.deps);
+    assert.equal(resultado.json.erros[0]?.codigo, "E_VALIDACAO", resultado.stdout);
+    assert.match(resultado.json.erros[0]?.mensagem ?? "", /notificador.*sem fragmento/);
+    assert.equal(chamadaPorScript(cenario.chamadas, "atualizar.sh"), undefined);
+    assert.equal(cenario.travado(), false);
+  });
+
+  function sysvinitMergedUsr() {
+    const cenario = sysvinitSemBusctl();
+    const raiz = cenario.deps.raiz;
+    fs.mkdirSync(path.join(raiz, "usr/lib/systemd/system"), { recursive: true });
+    fs.symlinkSync("usr/lib", path.join(raiz, "lib"));
+    return cenario;
+  }
+
+  it("prossegue no cron com SysVinit e /lib em merged-/usr", () => {
+    const cenario = sysvinitMergedUsr();
+    const resultado = executar(comandoUpgrade, cenario.deps);
+    assert.equal(resultado.codigo, 0, resultado.stdout);
+    assert.ok(chamadaPorScript(cenario.chamadas, "atualizar.sh"));
+    assert.equal(cenario.travado(), false);
+  });
+
+  it("recusa /lib com destino inesperado", () => {
+    const cenario = sysvinitSemBusctl();
+    const raiz = cenario.deps.raiz;
+    fs.mkdirSync(path.join(raiz, "usr/local/lib/systemd/system"), { recursive: true });
+    fs.symlinkSync("usr/local/lib", path.join(raiz, "lib"));
+    const resultado = executar(comandoUpgrade, cenario.deps);
+    assert.equal(resultado.json.erros[0]?.codigo, "E_VALIDACAO", resultado.stdout);
+    assert.equal(chamadaPorScript(cenario.chamadas, "atualizar.sh"), undefined);
+    assert.equal(cenario.travado(), false);
+  });
+
+  describe("notificador na troca de canal", () => {
+    const comandoCanal = ["canal", "definir", "release", "--tag", "v1.2.3", "--json"];
+    const base = "a".repeat(40);
+    const alvo = "b".repeat(40);
+
+    function prepararTroca(opcoes) {
+      const cenario = instalacaoLegada(opcoes);
+      const { deps } = cenario;
+      const { raiz } = deps;
+      const imagem = "ghcr.io/eemtijca/frequenciapp";
+      gravarEstado(
+        {
+          schema: "frequenciapp.instalacao/1",
+          instaladoEm: AGORA,
+          atualizadoEm: AGORA,
+          perfil: "simples",
+          canal: "main",
+          tag: "",
+          commit: base,
+          imagem,
+          digest: `sha256:${"a".repeat(64)}`,
+          etapas: [],
+        },
+        { caminho: caminhoEstado(raiz) },
+      );
+      escrever(path.join(raiz, "etc/frequenciapp/app.env"), "TZ_APP=America/Fortaleza\n", 0o600);
+      const ops = path.join(raiz, "etc/frequenciapp/ops.env");
+      escrever(ops, "ATUALIZAR_MODO=main\n", 0o600);
+      deps.consultarDigest = () => `sha256:${"b".repeat(64)}`;
+      deps.lerBlob = () => Buffer.from("// Migrador sintético.\n");
+      const executarLegado = deps.executar;
+      deps.executar = (comando, argumentos, opcoes) => {
+        const resultado = executarLegado(comando, argumentos, opcoes);
+        if (comando === "git") {
+          const [acao, ...parametros] = argumentos.slice(2);
+          if (acao === "rev-parse" && parametros[1] === "refs/tags/v1.2.3^{commit}")
+            return ok(alvo);
+          if (acao === "rev-parse" && parametros[1] === `${base}^{commit}`) return ok(base);
+          if (acao === "merge-base") return parametros[1] === base ? ok() : falha();
+          if (acao === "ls-tree")
+            return ok("prisma/migrations/20260101000000_inicial/migration.sql\n");
+          assert.fail(`Consulta Git inesperada: ${acao}`);
+        }
+        if (comando === "bash" && argumentos[0].endsWith("/backup-banco.sh")) {
+          assert.ok(cenario.travado());
+          prepararRecibo(raiz);
+          escrever(path.join(raiz, "var/lib/frequenciapp/recibos", RECIBO), "{}\n");
+        }
+        if (comando === "bash" && argumentos[0].endsWith("/atualizar.sh")) {
+          assert.ok(cenario.travado());
+          escrever(
+            caminhoEstadoAtualizador(raiz),
+            JSON.stringify({ modo: "release", commit: alvo }),
+          );
+        }
+        return resultado;
+      };
+      return { ...cenario, ops };
+    }
+
+    function semFragmentoPadrao({
+      carregadas = ok('{"type":"a(ssssssouso)","data":[[]]}'),
+      arquivos = ok('{"type":"a(ss)","data":[[]]}'),
+      alternativa,
+    } = {}) {
+      const cenario = prepararTroca();
+      fs.unlinkSync(cenario.unidade);
+      const { deps } = cenario;
+      const fragmento =
+        alternativa && path.join(deps.raiz, "usr/lib/systemd/system/frequenciapp-falha@.service");
+      if (fragmento) escrever(fragmento, "# Fragmento alternativo sintético.\n");
+      const listaArquivos =
+        alternativa === "em disco"
+          ? ok(JSON.stringify({ type: "a(ss)", data: [[[fragmento, "static"]]] }))
+          : arquivos;
+      if (alternativa === "carregada") {
+        deps.detectarBasico = () => ({ ...deteccaoFalsa(), iniciador: "openrc" });
+      }
+      const executarLegado = deps.executar;
+      const consultas = [];
+      deps.executar = (comando, argumentos, opcoes) => {
+        if (comando !== "busctl") return executarLegado(comando, argumentos, opcoes);
+        assert.ok(cenario.travado(), "a descoberta usa a mesma trava da troca");
+        assert.deepEqual(Object.keys(opcoes.env).sort(), ["LC_ALL", "PATH"]);
+        const metodo = argumentos[7];
+        consultas.push(metodo);
+        assert.deepEqual(argumentos, [
+          "--system",
+          "--auto-start=no",
+          "--json=short",
+          "call",
+          "org.freedesktop.systemd1",
+          "/org/freedesktop/systemd1",
+          "org.freedesktop.systemd1.Manager",
+          metodo,
+          "asas",
+          "0",
+          "1",
+          "frequenciapp-falha@*.service",
+        ]);
+        if (metodo === "ListUnitsByPatterns") return carregadas;
+        assert.equal(metodo, "ListUnitFilesByPatterns");
+        return listaArquivos;
+      };
+      return { ...cenario, consultas, fragmento };
+    }
+
+    const instancia = "frequenciapp-falha@frequenciapp-atualizar.service";
+    const unidadeCarregada = ok(
+      JSON.stringify({
+        type: "a(ssssssouso)",
+        data: [
+          [
+            [
+              instancia,
+              "Falha",
+              "loaded",
+              "inactive",
+              "dead",
+              "",
+              "/org/freedesktop/systemd1/unit/notificador",
+              0,
+              "",
+              "/",
+            ],
+          ],
+        ],
+      }),
+    );
+    for (const [nome, descoberta, mensagem, consultasEsperadas, alternativa] of [
+      [
+        "a unidade segue carregada após a remoção do fragmento",
+        { carregadas: unidadeCarregada },
+        /notificador.*sem fragmento/,
+        1,
+      ],
+      [
+        "a unidade carregada vem de um caminho alternativo, mesmo com a distro indicando OpenRC",
+        { carregadas: unidadeCarregada },
+        /notificador.*sem fragmento/,
+        1,
+        "carregada",
+      ],
+      [
+        "o fragmento alternativo existe sem instância carregada",
+        {},
+        /notificador.*sem fragmento/,
+        2,
+        "em disco",
+      ],
+      [
+        "o barramento não responde",
+        { carregadas: falha("barramento indisponível") },
+        /ausência.*notificador/,
+        1,
+      ],
+      [
+        "a lista de unidades é inválida",
+        { carregadas: ok('{"type":"a(ssssssouso)","data":[]}') },
+        /ausência.*notificador/,
+        1,
+      ],
+      [
+        "a lista de arquivos é inconclusiva",
+        { arquivos: { ...ok(), erro: "ETIMEDOUT" } },
+        /ausência.*notificador/,
+        2,
+      ],
+    ]) {
+      it(`não faz backup nem atualiza quando ${nome}`, () => {
+        const cenario = semFragmentoPadrao({ ...descoberta, alternativa });
+        const { fragmento } = cenario;
+        const { raiz } = cenario.deps;
+        const ops = fs.readFileSync(cenario.ops);
+        const resultado = executar([...comandoCanal, "--aplicar", "--sim"], cenario.deps);
+        assert.equal(
+          chamadaPorScript(cenario.chamadas, "backup-banco.sh"),
+          undefined,
+          "backup indevido",
+        );
+        assert.equal(
+          chamadaPorScript(cenario.chamadas, "atualizar.sh"),
+          undefined,
+          "atualização indevida",
+        );
+        assert.equal(resultado.json.erros[0]?.codigo, "E_VALIDACAO", resultado.stdout);
+        assert.match(resultado.json.erros[0].mensagem, mensagem);
+        assert.equal(cenario.consultas.length, consultasEsperadas);
+        assert.equal(lerEstado({ raiz }).estado.commit, base);
+        assert.deepEqual(fs.readFileSync(cenario.ops), ops);
+        assert.equal(fs.existsSync(caminhoEstadoAtualizador(raiz)), false);
+        assert.equal(
+          fs.existsSync(path.join(raiz, "var/lib/frequenciapp/ultimo-backup.json")),
+          false,
+        );
+        assert.equal(fs.existsSync(cenario.unidade), false);
+        assert.equal(fs.existsSync(cenario.binario), false);
+        if (fragmento)
+          assert.equal(fs.readFileSync(fragmento, "utf8"), "# Fragmento alternativo sintético.\n");
+        assert.equal(cenario.travado(), false);
+      });
+    }
+
+    it("prossegue com cron após comprovar ausência no gerente systemd", () => {
+      const cenario = semFragmentoPadrao();
+      escrever(path.join(cenario.deps.raiz, "etc/cron.d/frequenciapp"), "# Cron sintético.\n");
+      const resultado = executar([...comandoCanal, "--aplicar", "--sim"], cenario.deps);
+      assert.equal(resultado.codigo, 0, resultado.stdout);
+      assert.deepEqual(cenario.consultas, ["ListUnitsByPatterns", "ListUnitFilesByPatterns"]);
+      assert.ok(chamadaPorScript(cenario.chamadas, "backup-banco.sh"));
+      assert.ok(chamadaPorScript(cenario.chamadas, "atualizar.sh"));
+      assert.equal(lerEstado({ raiz: cenario.deps.raiz }).estado.commit, alvo);
+      assert.equal(cenario.travado(), false);
+    });
+
+    function openrcSemBusctl() {
+      const cenario = semFragmentoPadrao({ carregadas: { ...falha(), erro: "ENOENT" } });
+      const { deps } = cenario;
+      deps.detectarBasico = () => ({ ...deteccaoFalsa(), iniciador: "openrc" });
+      escrever(path.join(deps.raiz, "proc/1/comm"), "openrc-init\n");
+      escrever(path.join(deps.raiz, "etc/cron.d/frequenciapp"), "# Cron sintético.\n");
+      return cenario;
+    }
+
+    for (const [relativo, tipo] of [
+      ["usr/lib/systemd/system/frequenciapp-falha@.service", "fragmento legado"],
+      [`lib/systemd/system/${instancia}`, "instância explícita"],
+      ["usr/local/lib/systemd/system/frequenciapp-falha@.service", "fragmento desconhecido"],
+      ["etc/systemd/system.control/frequenciapp-falha@.service", "link pendente"],
+      ["run/systemd/generator.late/frequenciapp-falha@.service", "fragmento desconhecido"],
+      ["usr/lib/systemd", "link em caminho de unidade"],
+      ["usr/lib/systemd/system", "arquivo no lugar de diretório"],
+    ]) {
+      it(`recusa OpenRC sem busctl com ${tipo} em ${relativo}`, () => {
+        const cenario = openrcSemBusctl();
+        const { raiz } = cenario.deps;
+        const caminho = path.join(raiz, relativo);
+        const bytes = tipo === "fragmento legado" ? cenario.legado : "# Entrada sintética.\n";
+        if (tipo === "link pendente" || tipo === "link em caminho de unidade") {
+          fs.mkdirSync(path.dirname(caminho), { recursive: true });
+          fs.symlinkSync("ausente", caminho);
+        } else {
+          escrever(caminho, bytes);
+        }
+        const antes = fs.lstatSync(caminho);
+        const ops = fs.readFileSync(cenario.ops);
+
+        const resultado = executar([...comandoCanal, "--aplicar", "--sim"], cenario.deps);
+
+        assert.equal(
+          chamadaPorScript(cenario.chamadas, "backup-banco.sh"),
+          undefined,
+          "backup indevido",
+        );
+        assert.equal(chamadaPorScript(cenario.chamadas, "atualizar.sh"), undefined);
+        assert.ok(
+          cenario.chamadas.every(({ comando }) => comando !== "go" && comando !== "systemctl"),
+        );
+        assert.equal(resultado.codigo, 7, resultado.stdout);
+        assert.equal(resultado.json.erros[0]?.codigo, "E_VALIDACAO");
+        assert.match(resultado.json.erros[0].mensagem, /notificador/);
+        assert.deepEqual(cenario.consultas, ["ListUnitsByPatterns"]);
+        assert.equal(lerEstado({ raiz }).estado.commit, base);
+        assert.deepEqual(fs.readFileSync(cenario.ops), ops);
+        assert.equal(fs.existsSync(caminhoEstadoAtualizador(raiz)), false);
+        assert.equal(fs.existsSync(cenario.unidade), false);
+        assert.equal(fs.existsSync(cenario.binario), false);
+        assert.equal(fs.lstatSync(caminho).ino, antes.ino);
+        if (antes.isSymbolicLink()) assert.equal(fs.readlinkSync(caminho), "ausente");
+        else assert.equal(fs.readFileSync(caminho, "utf8"), bytes);
+        assert.equal(cenario.travado(), false);
+      });
+    }
+
+    it("prossegue com cron no OpenRC sem busctl após excluir fragmentos do notificador", () => {
+      const cenario = openrcSemBusctl();
+      const { raiz } = cenario.deps;
+      escrever(path.join(raiz, "usr/lib/systemd/system/outro.service"), "# Unidade alheia.\n");
+      const resultado = executar([...comandoCanal, "--aplicar", "--sim"], cenario.deps);
+      assert.equal(resultado.codigo, 0, resultado.stdout);
+      assert.ok(chamadaPorScript(cenario.chamadas, "backup-banco.sh"));
+      assert.ok(chamadaPorScript(cenario.chamadas, "atualizar.sh"));
+      assert.deepEqual(cenario.consultas, ["ListUnitsByPatterns"]);
+      assert.equal(lerEstado({ raiz }).estado.commit, alvo);
+      assert.equal(cenario.travado(), false);
+    });
+
+    for (const temSystemd of [false, true]) {
+      const nome = temSystemd
+        ? "recusa a troca se OpenRC contradiz um sinal de systemd"
+        : "prossegue com cron e OpenRC confirmado sem systemd";
+      it(nome, () => {
+        const cenario = semFragmentoPadrao({ carregadas: falha("barramento indisponível") });
+        const { raiz } = cenario.deps;
+        escrever(path.join(raiz, "proc/1/comm"), "openrc-init\n");
+        escrever(path.join(raiz, "etc/cron.d/frequenciapp"), "# Cron sintético.\n");
+        if (temSystemd) fs.mkdirSync(path.join(raiz, "run/systemd/system"), { recursive: true });
+        const resultado = executar([...comandoCanal, "--aplicar", "--sim"], cenario.deps);
+        assert.equal(resultado.codigo, temSystemd ? 7 : 0, resultado.stdout);
+        assert.equal(Boolean(chamadaPorScript(cenario.chamadas, "backup-banco.sh")), !temSystemd);
+        assert.equal(Boolean(chamadaPorScript(cenario.chamadas, "atualizar.sh")), !temSystemd);
+        assert.equal(cenario.travado(), false);
+      });
+    }
+
+    it("migra a unidade de falha antes do backup da troca de canal", () => {
+      const cenario = prepararTroca({ usuario: "conta-antiga", grupo: "grupo-antigo" });
+      const resultado = executar([...comandoCanal, "--aplicar", "--sim"], cenario.deps);
+      assert.equal(resultado.codigo, 0, resultado.stdout);
+      assert.match(cenario.carregado(), /^User=conta-antiga\nGroup=grupo-antigo$/m);
+      assert.match(cenario.carregado(), /^ExecStart="[^"\n]*\/notificar-falha" %i$/m);
+      const backup = chamadaPorScript(cenario.chamadas, "backup-banco.sh");
+      const atualizacao = chamadaPorScript(cenario.chamadas, "atualizar.sh");
+      const ultimaConferencia = cenario.chamadas.findLastIndex(
+        ({ comando }) => comando === "busctl",
+      );
+      assert.ok(ultimaConferencia >= 0 && ultimaConferencia < cenario.chamadas.indexOf(backup));
+      assert.ok(cenario.chamadas.indexOf(backup) < cenario.chamadas.indexOf(atualizacao));
+      assert.equal(lerEstado({ raiz: cenario.deps.raiz }).estado.commit, alvo);
+      assert.equal(
+        fs.readFileSync(cenario.timer, "utf8"),
+        "# Timer instalado; não deve ser reconfigurado.\n",
+      );
+      assert.equal(cenario.travado(), false);
+    });
+
+    it("recusa a troca de canal com fragmento personalizado sem backup nem delegação", () => {
+      const cenario = prepararTroca({ personalizarFragmento: (texto) => `${texto}Nice=5\n` });
+      const inode = fs.statSync(cenario.unidade).ino;
+      const ops = fs.readFileSync(cenario.ops);
+      const resultado = executar([...comandoCanal, "--aplicar", "--sim"], cenario.deps);
+      assert.equal(resultado.json.erros[0]?.codigo, "E_VALIDACAO", resultado.stdout);
+      assert.match(resultado.json.erros[0].mensagem, /fragmento.*preservado/);
+      assert.equal(cenario.carregado(), cenario.legado);
+      assert.equal(fs.statSync(cenario.unidade).ino, inode);
+      assert.equal(fs.readFileSync(cenario.unidade, "utf8"), cenario.legado);
+      assert.equal(fs.existsSync(cenario.binario), false);
+      assert.deepEqual(fs.readFileSync(cenario.ops), ops);
+      assert.equal(chamadaPorScript(cenario.chamadas, "backup-banco.sh"), undefined);
+      assert.equal(chamadaPorScript(cenario.chamadas, "atualizar.sh"), undefined);
+      assert.equal(lerEstado({ raiz: cenario.deps.raiz }).estado.commit, base);
+      assert.equal(cenario.travado(), false);
+    });
+
+    it("não migra o notificador no planejamento nem sem autoridade de root", () => {
+      const cenario = prepararTroca();
+      assert.equal(executar([...comandoCanal, "--planejar"], cenario.deps).codigo, 0);
+      cenario.deps.uid = () => 1000;
+      const resultado = executar([...comandoCanal, "--aplicar", "--sim"], cenario.deps);
+      assert.equal(resultado.codigo, 7, resultado.stdout);
+      assert.equal(resultado.json.erros[0].codigo, "E_VALIDACAO");
+      assert.match(resultado.json.erros[0].mensagem, /exige root/);
+      assert.equal(cenario.carregado(), cenario.legado);
+      assert.equal(fs.existsSync(cenario.binario), false);
+      assert.ok(
+        cenario.chamadas.every(({ comando }) => !["go", "systemctl", "busctl"].includes(comando)),
+      );
+      assert.equal(chamadaPorScript(cenario.chamadas, "backup-banco.sh"), undefined);
+      assert.equal(chamadaPorScript(cenario.chamadas, "atualizar.sh"), undefined);
+      assert.equal(cenario.travado(), false);
+    });
+  });
+
+  it("mantém a conta e o grupo da instalação antiga, mesmo com outra conta no instalador", () => {
+    const cenario = instalacaoLegada({ usuario: "conta-antiga", grupo: "grupo-antigo" });
+    cenario.deps.usuarioServico = "conta-do-instalador";
+    const resultado = executar(comandoUpgrade, cenario.deps);
+    assert.equal(resultado.codigo, 0, resultado.stdout);
+    assert.match(cenario.carregado(), /^User=conta-antiga$/m);
+    assert.match(cenario.carregado(), /^Group=grupo-antigo$/m);
+    assert.ok(chamadaPorScript(cenario.chamadas, "atualizar.sh"));
+  });
+
+  it("recusa um fragmento legado personalizado e conserva os mesmos bytes e inode", () => {
+    const cenario = instalacaoLegada({
+      personalizarFragmento: (texto) =>
+        texto.replace(
+          "TimeoutStartSec=2min",
+          "EnvironmentFile=-/etc/frequenciapp/extra.env\nTimeoutStartSec=2min",
+        ),
+    });
+    const inode = fs.statSync(cenario.unidade).ino;
+    const resultado = executar(comandoUpgrade, cenario.deps);
+    assert.equal(resultado.json.erros[0].codigo, "E_VALIDACAO");
+    assert.match(resultado.json.erros[0].mensagem, /fragmento.*preservado/);
+    assert.equal(fs.readFileSync(cenario.unidade, "utf8"), cenario.legado);
+    assert.equal(fs.statSync(cenario.unidade).ino, inode);
+    assert.equal(fs.existsSync(cenario.binario), false);
+    assert.ok(
+      !cenario.chamadas.some(
+        ({ comando, argumentos }) => comando === "go" || argumentos[0] === "daemon-reload",
+      ),
+    );
+    assert.equal(chamadaPorScript(cenario.chamadas, "atualizar.sh"), undefined);
+  });
+
+  it("migra instalação antiga e comprova o ExecStart carregado antes de delegar a troca", () => {
+    const cenario = instalacaoLegada();
+    const resultado = executar(comandoUpgrade, cenario.deps);
+    assert.equal(resultado.codigo, 0, resultado.stdout);
+    assert.match(
+      cenario.carregado(),
+      /^ExecStart="[^"\n]*\/usr\/local\/libexec\/frequenciapp\/notificar-falha" %i$/m,
+    );
+    assert.doesNotMatch(
+      cenario.carregado(),
+      /\/scripts\/servidor\/notificar-falha\.sh|\/bin\/bash/,
+    );
+    assert.ok(fs.existsSync(cenario.script), "a ponte não apaga o script legado");
+    assert.equal(
+      fs.readFileSync(cenario.timer, "utf8"),
+      "# Timer instalado; não deve ser reconfigurado.\n",
+    );
+    const delegacao = cenario.chamadas.indexOf(chamadaPorScript(cenario.chamadas, "atualizar.sh"));
+    const comandos = cenario.chamadas.filter((chamada) => chamada.comando === "systemctl");
+    const recarga = comandos.findIndex(({ argumentos }) => argumentos[0] === "daemon-reload");
+    const observacoes = (lista) =>
+      lista.filter(({ argumentos }) => argumentos.at(-1).startsWith("frequenciapp-falha@"));
+    const antes = observacoes(comandos.slice(0, recarga));
+    const depois = observacoes(comandos.slice(recarga + 1));
+    assert.equal(antes.length, 5);
+    assert.equal(depois.length, 5);
+    assert.deepEqual(
+      antes.map(({ argumentos }) => argumentos.at(-1)),
+      [
+        "frequenciapp-falha@frequenciapp-agenda.service",
+        "frequenciapp-falha@frequenciapp-backup-banco.service",
+        "frequenciapp-falha@frequenciapp-backup-planilhas.service",
+        "frequenciapp-falha@frequenciapp-atualizar.service",
+        "frequenciapp-falha@frequenciapp-certificado.service",
+      ],
+    );
+    assert.ok(
+      cenario.chamadas.indexOf(antes.at(-1)) <
+        cenario.chamadas.findIndex(({ comando }) => comando === "go"),
+    );
+    assert.ok(cenario.chamadas.indexOf(depois.at(-1)) < delegacao);
+    assert.equal(cenario.travado(), false);
+
+    cenario.chamadas.length = 0;
+    assert.equal(executar(comandoUpgrade, cenario.deps).codigo, 0);
+    assert.ok(
+      !cenario.chamadas.some(
+        ({ comando, argumentos }) => comando === "systemctl" && argumentos[0] === "daemon-reload",
+      ),
+    );
+  });
+
+  it("retoma a recarga falha sem trocar a identidade nem regravar a unidade", () => {
+    const cenario = instalacaoLegada({
+      usuario: "conta-antiga",
+      grupo: "grupo-antigo",
+      recargaFalha: true,
+    });
+    const resultado = executar(comandoUpgrade, cenario.deps);
+    assert.equal(resultado.json.erros[0].codigo, "E_VALIDACAO");
+    assert.equal(chamadaPorScript(cenario.chamadas, "atualizar.sh"), undefined);
+    assert.equal(cenario.carregado(), cenario.legado);
+    assert.equal(cenario.travado(), false);
+    const jaGravado = fs.readFileSync(cenario.unidade, "utf8");
+    const inode = fs.statSync(cenario.unidade).ino;
+    assert.match(jaGravado, /^User=conta-antiga\nGroup=grupo-antigo$/m);
+    cenario.restaurarRecarga();
+
+    const sobreposicao = path.join(
+      path.dirname(cenario.unidade),
+      "frequenciapp-.service.d/conta.conf",
+    );
+    escrever(sobreposicao, "[Service]\nUser=root\n");
+    cenario.chamadas.length = 0;
+    assert.equal(executar(comandoUpgrade, cenario.deps).json.erros[0].codigo, "E_VALIDACAO");
+    assert.ok(!cenario.chamadas.some(({ comando }) => comando === "go"));
+    assert.equal(chamadaPorScript(cenario.chamadas, "atualizar.sh"), undefined);
+    assert.equal(cenario.carregado(), cenario.legado);
+    fs.unlinkSync(sobreposicao);
+
+    assert.equal(executar(comandoUpgrade, cenario.deps).codigo, 0);
+    assert.equal(cenario.carregado(), jaGravado);
+    assert.equal(fs.statSync(cenario.unidade).ino, inode);
+    assert.ok(chamadaPorScript(cenario.chamadas, "atualizar.sh"));
+  });
+
+  it("comprova o comando quando uma instância inativa é descarregada após o show", () => {
+    const cenario = instalacaoLegada({ estadoObjeto: "descarregado após show" });
+    const resultado = executar(comandoUpgrade, cenario.deps);
+    assert.equal(resultado.codigo, 0, resultado.stdout);
+    assert.ok(chamadaPorScript(cenario.chamadas, "atualizar.sh"));
+  });
+
+  it("recusa conta ou configuração não comprovada antes de compilar, gravar ou delegar", () => {
+    for (const [rotulo, opcoes] of [
+      ["sem usuário", { usuario: "" }],
+      ["root explícito", { usuario: "root" }],
+      ["sem grupo", { grupo: "" }],
+      ["grupo numérico", { grupo: "1202" }],
+      ["alias de UID zero", { uidObservado: 0 }],
+      ["alias de GID zero", { gidObservado: 0 }],
+      ["sem conta no NSS", { identidadeIndisponivel: true }],
+      ["DropInPaths", { alterarObservacao: (c) => ({ ...c, DropInPaths: "/run/conta.conf" }) }],
+      ["DynamicUser", { alterarObservacao: (c) => ({ ...c, DynamicUser: "yes" }) }],
+      ["propriedade ausente", { alterarObservacao: ({ Group: _grupo, ...c }) => c }],
+      ["barramento ausente", { barramentoIndisponivel: true }],
+      ["instância ausente", { estadoObjeto: "ausente" }],
+      [
+        "objeto descartado antes da leitura do comando",
+        { estadoObjeto: "descartado após carregar" },
+      ],
+      ["nenhum comando", { alterarComando: () => [] }],
+      ["dois comandos", { alterarComando: (comando) => [comando, comando] }],
+      [
+        "um argumento que seria indistinguível em texto",
+        {
+          alterarComando: ([executavel, argv, ...campos]) => {
+            const vetor = [argv[0], argv.slice(1).join(" ")];
+            assert.equal(vetor.join(" "), argv.join(" "));
+            return [[executavel, vetor, ...campos]];
+          },
+        },
+      ],
+      [
+        "comando privilegiado",
+        {
+          alterarComando: ([executavel, argv, _flags, ...campos]) => [
+            [executavel, argv, ["fully-privileged"], ...campos],
+          ],
+        },
+      ],
+      [
+        "grupo divergente por instância",
+        {
+          alterarObservacao: (c, { instancia }) =>
+            instancia.endsWith("certificado") ? { ...c, Group: "outro-grupo" } : c,
+        },
+      ],
+      [
+        "recarga pendente de conteúdo desconhecido",
+        { alterarObservacao: (c) => ({ ...c, NeedDaemonReload: "yes" }) },
+      ],
+    ]) {
+      const cenario = instalacaoLegada(opcoes);
+      const resultado = executar(comandoUpgrade, cenario.deps);
+      assert.equal(resultado.json.erros[0].codigo, "E_VALIDACAO", rotulo);
+      assert.equal(chamadaPorScript(cenario.chamadas, "atualizar.sh"), undefined, rotulo);
+      assert.ok(!cenario.chamadas.some(({ comando }) => comando === "go"), rotulo);
+      assert.ok(
+        !cenario.chamadas.some(({ argumentos }) => argumentos[0] === "daemon-reload"),
+        rotulo,
+      );
+      assert.equal(fs.readFileSync(cenario.unidade, "utf8"), cenario.legado, rotulo);
+      assert.equal(fs.existsSync(cenario.binario), false, rotulo);
+      assert.equal(cenario.travado(), false);
+    }
+  });
+
+  it("não delega com divergência observada depois de uma recarga bem-sucedida", () => {
+    for (const campo of ["User", "Group", "ExecStartEx"]) {
+      const cenario = instalacaoLegada({
+        alterarObservacao: (campos, { recarregado }) => {
+          if (!recarregado || campo === "ExecStartEx") return campos;
+          return { ...campos, [campo]: "outra-conta" };
+        },
+        alterarComando: (comando, { recarregado }) => {
+          if (campo !== "ExecStartEx" || !recarregado) return [comando];
+          const [executavel, argv, _flags, ...campos] = comando;
+          return [[executavel, argv, ["no-setuid"], ...campos]];
+        },
+      });
+      const resultado = executar(comandoUpgrade, cenario.deps);
+      assert.notEqual(resultado.codigo, 0, resultado.stdout);
+      assert.equal(resultado.json.erros[0].codigo, "E_VALIDACAO");
+      assert.equal(chamadaPorScript(cenario.chamadas, "atualizar.sh"), undefined);
+      assert.ok(fs.existsSync(cenario.script));
+      assert.ok(cenario.chamadas.some(({ argumentos }) => argumentos[0] === "daemon-reload"));
+      assert.equal(cenario.travado(), false);
+    }
+  });
+
+  it("preserva a unidade antiga se o ELF não for preparado e não migra na simulação ou no cron", () => {
+    for (const modo of ["falha", "simular", "cron"]) {
+      const cenario = instalacaoLegada({ compilarFalha: true });
+      const argumentos = modo === "simular" ? [...comandoUpgrade, "--simular"] : comandoUpgrade;
+      if (modo === "cron") {
+        cenario.deps.detectarBasico = () => ({ ...deteccaoFalsa(), iniciador: "openrc" });
+        fs.unlinkSync(cenario.unidade);
+      }
+      const resultado = executar(argumentos, cenario.deps);
+      assert.equal(resultado.json.ok, modo !== "falha", resultado.stdout);
+      assert.ok(Boolean(chamadaPorScript(cenario.chamadas, "atualizar.sh")) === (modo !== "falha"));
+      if (modo === "cron") assert.equal(fs.existsSync(cenario.unidade), false);
+      else assert.equal(fs.readFileSync(cenario.unidade, "utf8"), cenario.legado);
+      assert.equal(fs.existsSync(cenario.binario), false);
+      assert.ok(!cenario.chamadas.some(({ argumentos }) => argumentos[0] === "daemon-reload"));
+      if (modo !== "falha")
+        assert.ok(!cenario.chamadas.some(({ comando }) => comando === "systemctl"));
+      assert.equal(
+        cenario.chamadas.some(({ comando }) => comando === "go"),
+        modo === "falha",
+      );
+    }
+  });
+
   it("delega o canal release com a tag e as variáveis de atualização", () => {
     const raiz = prepararRaiz();
     const { deps, chamadas } = criarDeps({ raiz });

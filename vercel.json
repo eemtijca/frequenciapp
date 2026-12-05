@@ -7,7 +7,8 @@
       "fix/instalador-preserva-rotinas": false,
       "chore/atualizacoes-consolidadas": false,
       "feat/geografia-auto-hospedada": false,
-      "feat/manutencao-em-go": false
+      "feat/manutencao-em-go": false,
+      "refactor/retira-legado-manutencao-compose": false
     }
   },
   "buildCommand": "pnpm run vercel-build",

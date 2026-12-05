@@ -20,7 +20,31 @@ func ValidarTransicao(p Pedido) error {
 // sessão do migrador. Deve ser usado sob exclusão do supervisor, após revogar
 // a autorização e confirmar o encerramento do aplicador local.
 func ObservarTransicao(ctx context.Context, d Destino, p Pedido) (Estado, error) {
-	if err := ValidarTransicao(p); err != nil {
+	return observar(ctx, d, p, false)
+}
+
+// ObservarAditiva usa o mesmo léxico, tabelas e impressão do aplicador
+// aditivo. Exige o socket pinado e não cria ou consome autorização.
+func ObservarAditiva(ctx context.Context, d Destino, p Pedido) (Estado, error) {
+	if ctx == nil || ctx.Err() != nil {
+		return Incerto, ErrSessao
+	}
+	return observar(ctx, d, p, true)
+}
+
+func observar(ctx context.Context, d Destino, p Pedido, aditiva bool) (Estado, error) {
+	p = copiarPedido(p)
+	var tabelas []string
+	var err error
+	if aditiva {
+		tabelas, err = prepararAditiva(p)
+		if err == nil {
+			err = destinoAditivo(d, p.Aprovacao.Identidade)
+		}
+	} else {
+		err = ValidarTransicao(p)
+	}
+	if err != nil {
 		return Incerto, err
 	}
 	a := p.Aprovacao
@@ -60,7 +84,7 @@ func ObservarTransicao(ctx context.Context, d Destino, p Pedido) (Estado, error)
 	default:
 		return Incerto, ErrHistorico
 	}
-	impressao, err := imprimirTransicao(s, a.Identidade.Schema, estado == JaAplicado)
+	impressao, err := imprimirLote(s, a.Identidade.Schema, tabelas, !aditiva, estado == JaAplicado)
 	if err != nil || impressao != esperada {
 		return Incerto, ErrImpressao
 	}

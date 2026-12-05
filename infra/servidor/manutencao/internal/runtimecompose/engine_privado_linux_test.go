@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -25,15 +26,50 @@ const apiQA = "1.47"
 
 var errEngineQA = errors.New("comando ou inspeção do Engine de ensaio recusado")
 
+type papelEngineQA string
+
+const (
+	engineTradicionalQA           papelEngineQA = "tradicional"
+	engineAdocaoPrimeiroPaiQA     papelEngineQA = "adocao"
+	engineReferenciaPrimeiroPaiQA papelEngineQA = "referencia"
+)
+
+func (p papelEngineQA) primeiroPai() bool {
+	return p == engineAdocaoPrimeiroPaiQA || p == engineReferenciaPrimeiroPaiQA
+}
+
+func (p papelEngineQA) aceitaRaiz(raiz string) bool {
+	switch p {
+	case engineTradicionalQA:
+		return raiz == adocaoQA || raiz == referenciaQA
+	case engineAdocaoPrimeiroPaiQA:
+		return raiz == adocaoQA
+	case engineReferenciaPrimeiroPaiQA:
+		return raiz == referenciaQA
+	default:
+		return false
+	}
+}
+
 type engineQA struct {
+	papel           papelEngineQA
 	pin             observador.SocketEsperado
 	pid             int32
 	id, raiz, dados string
 	diagnostico     *diagnosticoEngineQA
+	instancia       *instanciaEnginePrimeiroPaiQA
 }
 
 func iniciarEngineQA(t *testing.T, ctx context.Context, raiz string) *engineQA {
 	t.Helper()
+	return iniciarEngineEmQA(t, ctx, raiz, engineTradicionalQA)
+}
+
+func iniciarEngineEmQA(t *testing.T, ctx context.Context, raiz string, papel papelEngineQA) *engineQA {
+	t.Helper()
+	if !papel.aceitaRaiz(raiz) {
+		t.Fatal("papel do Engine incompatível com a raiz")
+	}
 	if os.Mkdir(raiz, 0700) != nil {
 		t.Fatal("raiz privada indisponível")
 	}
@@ -48,14 +84,55 @@ func iniciarEngineQA(t *testing.T, ctx context.Context, raiz string) *engineQA {
 	if err := os.Symlink(ferramentasQA+"/docker-compose", raiz+"/docker/cli-plugins/docker-compose"); err != nil {
 		t.Fatal("plugin da fixture")
 	}
-	cmd := comandoDaemonQA(raiz, dados, socket)
-	diagnostico := &diagnosticoEngineQA{}
-	cmd.Stdout, cmd.Stderr = diagnostico, diagnostico
+	e := &engineQA{papel: papel, raiz: raiz, dados: dados, diagnostico: &diagnosticoEngineQA{}}
+	if papel == engineAdocaoPrimeiroPaiQA {
+		e.instancia, e.pid = iniciarInstanciaEnginePrimeiroPaiQA(t, ctx, e.diagnostico)
+	} else {
+		e.iniciarDaemonQA(t, socket)
+	}
+	pronto, cancelar := context.WithTimeout(ctx, 45*time.Second)
+	defer cancelar()
+	for {
+		var st syscall.Stat_t
+		if syscall.Lstat(socket, &st) == nil && st.Mode&syscall.S_IFMT == syscall.S_IFSOCK && st.Uid == 0 {
+			e.pin = observador.SocketEsperado{Caminho: socket, UID: 0, Dispositivo: uint64(st.Dev), Inode: st.Ino}
+			b, err := e.docker(pronto, nil, "info", "--format", "{{.ID}} {{.DockerRootDir}} {{.OSType}} {{.Driver}}")
+			partes := strings.Fields(string(b))
+			if err == nil && len(partes) == 4 && partes[0] != "" && partes[1] == dados && partes[2] == "linux" && partes[3] == "overlay2" {
+				if papel.primeiroPai() {
+					if e.txt(t, pronto, "info", "--format", "{{.CgroupDriver}} {{.CgroupVersion}}") != "cgroupfs 2" {
+						t.Fatal(errCgroupQA)
+					}
+				}
+				e.id = partes[0]
+				break
+			}
+		}
+		select {
+		case <-pronto.Done():
+			t.Fatalf("Engine privado não comprovado (daemon: %s)", e.diagnostico.categoria())
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	e.exigirVazio(t, ctx)
+	return e
+}
+
+func (e *engineQA) iniciarDaemonQA(t *testing.T, socket string) {
+	t.Helper()
+	cmd := comandoDaemonQA(e.raiz, e.dados, socket)
+	cmd.Stdout, cmd.Stderr = e.diagnostico, e.diagnostico
 	cmd.WaitDelay = 2 * time.Second
+	if e.papel == engineReferenciaPrimeiroPaiQA {
+		leaf, err := colocarEngineCgroupQA(cmd, e.papel)
+		exigirEtapaPrimeiroPaiQA(t, "cgroup fixado do daemon da referência", err)
+		defer leaf.fechar()
+		cmd.Args = append(cmd.Args, "--live-restore=false", paiDockerCgroupQA(e.papel))
+	}
 	if cmd.Start() != nil {
 		t.Fatal("dockerd privado não iniciado")
 	}
-	e := &engineQA{pid: int32(cmd.Process.Pid), raiz: raiz, dados: dados, diagnostico: diagnostico}
+	e.pid = int32(cmd.Process.Pid)
 	fim := make(chan error, 1)
 	go func() { fim <- cmd.Wait() }()
 	t.Cleanup(func() {
@@ -70,28 +147,15 @@ func iniciarEngineQA(t *testing.T, ctx context.Context, raiz string) *engineQA {
 			<-fim
 			t.Error("Engine privado excedeu o prazo de encerramento")
 		}
+		if e.papel == engineReferenciaPrimeiroPaiQA {
+			// O namespace PID privado da referência não deixa tarefas de
+			// contêiner sobreviverem ao daemon.
+			recolherTarefasDescendentesQA(os.Getpid())
+		}
 	})
-	pronto, cancelar := context.WithTimeout(ctx, 45*time.Second)
-	defer cancelar()
-	for {
-		var st syscall.Stat_t
-		if syscall.Lstat(socket, &st) == nil && st.Mode&syscall.S_IFMT == syscall.S_IFSOCK && st.Uid == 0 {
-			e.pin = observador.SocketEsperado{Caminho: socket, UID: 0, Dispositivo: uint64(st.Dev), Inode: st.Ino}
-			b, err := e.docker(pronto, nil, "info", "--format", "{{.ID}} {{.DockerRootDir}} {{.OSType}} {{.Driver}}")
-			partes := strings.Fields(string(b))
-			if err == nil && len(partes) == 4 && partes[0] != "" && partes[1] == dados && partes[2] == "linux" && partes[3] == "overlay2" {
-				e.id = partes[0]
-				break
-			}
-		}
-		select {
-		case <-pronto.Done():
-			t.Fatalf("Engine privado não comprovado (daemon: %s)", diagnostico.categoria())
-		case <-time.After(200 * time.Millisecond):
-		}
+	if e.papel == engineReferenciaPrimeiroPaiQA && !conferirMembroEngineCgroupQA(int(e.pid), e.papel) {
+		t.Fatal(errCgroupQA)
 	}
-	e.exigirVazio(t, ctx)
-	return e
 }
 
 func comandoDaemonQA(raiz, dados, socket string) *exec.Cmd {
@@ -123,9 +187,17 @@ func (e *engineQA) dockerLimitado(ctx context.Context, entrada io.Reader, limite
 }
 
 func (e *engineQA) dockerComStderrQA(ctx context.Context, entrada io.Reader, limite int, stderr io.Writer, args ...string) ([]byte, error) {
+	b, falha := e.dockerComEstadoQA(ctx, entrada, limite, stderr, args...)
+	if falha.fase != "" {
+		return nil, errEngineQA
+	}
+	return b, nil
+}
+
+func (e *engineQA) dockerComEstadoQA(ctx context.Context, entrada io.Reader, limite int, stderr io.Writer, args ...string) ([]byte, falhaComandoQA) {
 	s, err := e.pin.Fixar(ctx, e.pid)
 	if err != nil {
-		return nil, errEngineQA
+		return nil, falhaComandoQA{"socket_antes", -1}
 	}
 	defer s.Close()
 	c := e.comandoDockerQA(ctx, args...)
@@ -133,10 +205,28 @@ func (e *engineQA) dockerComStderrQA(ctx context.Context, entrada io.Reader, lim
 	var saida bytes.Buffer
 	c.Stdout = limiteComMaxQA{&saida, limite}
 	c.Stderr = stderr
-	if c.Run() != nil || ctx.Err() != nil || e.pin.Conferir() != nil {
-		return nil, errEngineQA
+	if err := c.Run(); err != nil {
+		return nil, classificarFalhaComandoQA(err)
 	}
-	return saida.Bytes(), nil
+	if ctx.Err() != nil {
+		return nil, falhaComandoQA{"contexto", -1}
+	}
+	if e.pin.Conferir() != nil {
+		return nil, falhaComandoQA{"socket_depois", -1}
+	}
+	if e.instancia != nil && len(args) == 4 && args[0] == "inspect" && args[1] == "--format" && args[2] == "{{.State.Pid}}" {
+		// Os pins PostgreSQL são conferidos em /proc do provisionador.
+		pid, err := strconv.ParseInt(strings.TrimSpace(saida.String()), 10, 32)
+		if err != nil {
+			return nil, falhaComandoQA{"pid_da_instancia", -1}
+		}
+		externo, err := traduzirPIDEngineQA(e.instancia.ns, int32(pid))
+		if err != nil {
+			return nil, falhaComandoQA{"pid_da_instancia", -1}
+		}
+		return []byte(strconv.FormatInt(int64(externo), 10) + "\n"), falhaComandoQA{}
+	}
+	return saida.Bytes(), falhaComandoQA{}
 }
 
 func (e *engineQA) comandoDockerQA(ctx context.Context, args ...string) *exec.Cmd {
@@ -190,6 +280,16 @@ func (e *engineQA) compose(t *testing.T, ctx context.Context, modelo []byte, arg
 	t.Helper()
 	acao := args[0]
 	args = append([]string{"compose", "--project-directory", "/", "--env-file", "/dev/null", "--project-name", projetoQA, "--file", "-"}, args...)
+	if acao == "up" {
+		e.diagnostico.reiniciar()
+		cli := &diagnosticoEngineQA{}
+		b, falha := e.dockerComEstadoQA(ctx, bytes.NewReader(modelo), 2<<20, cli, args...)
+		if falha.fase != "" {
+			e.diagnosticarUpQA(t, ctx, cli, falha)
+			t.Fatal("Compose da fixture recusou up")
+		}
+		return b
+	}
 	b, err := e.docker(ctx, bytes.NewReader(modelo), args...)
 	if err != nil {
 		t.Fatalf("Compose da fixture recusou %s", acao)

@@ -174,11 +174,21 @@ func (m *Motor) conferirContinuidade(ctx context.Context) error {
 }
 
 func (m *Motor) trancado(ctx context.Context, op func(journal, estadoJournal) (Evidencia, error)) (Evidencia, error) {
+	return m.trancadoComAdocao(ctx, nil, op)
+}
+
+func (m *Motor) trancadoComAdocao(ctx context.Context, adotada *IdentidadeArquivo, op func(journal, estadoJournal) (Evidencia, error)) (Evidencia, error) {
 	f, err := m.trava.adquirir(ctx)
 	if err != nil {
 		return Evidencia{}, err
 	}
 	defer f.Close()
+	if adotada != nil {
+		i, err := f.Stat()
+		if err != nil || identidade(i) != *adotada || !arquivoPrivado(i) {
+			return Evidencia{}, ErrTrava
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return Evidencia{}, err
 	}
@@ -197,7 +207,8 @@ func (m *Motor) trancado(ctx context.Context, op func(journal, estadoJournal) (E
 	}
 	defer r.Close()
 	j := journal{raiz: r, alvo: m.cfg.Alvo, ancora: m.cfg.AncoraQualificacaoSHA256}
-	estado, err := j.lerEstado()
+	j.contextoRetrato = ctx // Limita a leitura operacional sem dispensar o fsync.
+	estado, err := j.lerEstado(nil)
 	if err != nil {
 		return Evidencia{}, err
 	}
@@ -341,7 +352,8 @@ func (m *Motor) conferirAutoridadeAberto(ctx context.Context, j journal, t Tenta
 	}
 	// Releitura somente de observação, sem sincronizar nem concluir a intenção.
 	j.retrato = true
-	estado, err := j.lerEstado()
+	j.contextoRetrato = ctx
+	estado, err := j.lerEstado(nil)
 	// A tentativa qualificada precisa ser também o último elo de consumo.
 	// Uma ação simples sem qualificação só precisa ser a pendência corrente.
 	if err != nil || estado.pendente != t || (t.Qualificacao != (ConsumoQualificacao{}) && estado.ultimo != t) {
@@ -432,7 +444,11 @@ func (m *Motor) Retomar(ctx context.Context, observar Observar) (Evidencia, erro
 }
 
 func (m *Motor) concluir(ctx context.Context, j journal, t Tentativa, observar Observar) (Evidencia, error) {
-	return m.publicarDesfecho(ctx, j, t, observar, nil)
+	var conferir func() error
+	if t.Pedido.Acao == Atualizar && t.Qualificacao != (ConsumoQualificacao{}) {
+		conferir = func() error { return m.conferirAutoridade(ctx, j, t) }
+	}
+	return m.publicarDesfecho(ctx, j, t, observar, conferir)
 }
 
 func (m *Motor) concluirComposto(ctx context.Context, j journal, t Tentativa, observar Observar, conferirPin func() error) (Evidencia, error) {

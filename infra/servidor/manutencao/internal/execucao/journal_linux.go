@@ -3,13 +3,13 @@ package execucao
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"regexp"
 	"time"
@@ -44,10 +44,11 @@ type conclusao struct {
 }
 
 type journal struct {
-	raiz    *os.Root
-	alvo    string
-	ancora  string
-	retrato bool
+	raiz            *os.Root
+	alvo            string
+	ancora          string
+	retrato         bool
+	contextoRetrato context.Context
 }
 
 func novaOperacao() string {
@@ -154,17 +155,6 @@ func (j journal) abrirTentativa(id string) (*os.Root, error) {
 	return dir, nil
 }
 
-func (j journal) iniciar(p Pedido, q *ConsumoQualificacao, bkp *recuperacao.Vinculo) (Tentativa, error) {
-	t, b, err := j.prepararIntencao(p, q, bkp)
-	if err != nil {
-		return Tentativa{}, err
-	}
-	if err := j.publicarIntencao(t, b); err != nil {
-		return Tentativa{}, err
-	}
-	return t, nil
-}
-
 func (j journal) prepararIntencao(p Pedido, q *ConsumoQualificacao, bkp *recuperacao.Vinculo) (Tentativa, []byte, error) {
 	i := intencao{Versao: versaoJournal, Operacao: novaOperacao(), Alvo: j.alvo, Pedido: p, Em: time.Now().UTC(), Qualificacao: q, Backup: bkp}
 	b, err := codificar(i)
@@ -189,10 +179,10 @@ func (j journal) publicarIntencao(t Tentativa, b []byte) error {
 	return nil
 }
 
-func (j journal) lerTentativa(dir *os.Root, id string) (Tentativa, bool, error) {
+func (j journal) lerTentativa(dir *os.Root, id string) (Tentativa, Evidencia, error) {
 	entradas, err := j.listar(dir, 2)
 	if err != nil {
-		return Tentativa{}, false, ErrJournal
+		return Tentativa{}, Evidencia{}, errors.Join(ErrJournal, err)
 	}
 	final := false
 	for _, entrada := range entradas {
@@ -201,34 +191,36 @@ func (j journal) lerTentativa(dir *os.Root, id string) (Tentativa, bool, error) 
 		case nomeDesfecho:
 			final = true
 		default:
-			return Tentativa{}, false, ErrJournal
+			return Tentativa{}, Evidencia{}, ErrJournal
 		}
 	}
 	i, b, err := lerRegistro[intencao](dir, nomeIntencao, j.retrato)
 	if err != nil || i.Versao != versaoJournal || i.Operacao != id || i.Alvo != j.alvo || !i.Pedido.valido() || i.Em.IsZero() {
-		return Tentativa{}, false, ErrJournal
+		return Tentativa{}, Evidencia{}, ErrJournal
 	}
 	migracao := i.Pedido.Acao.requerBackup()
 	if (i.Backup != nil) != migracao || (migracao && (!i.Backup.Valido() || i.Qualificacao == nil)) ||
 		(i.Qualificacao != nil && (j.ancora == "" || (i.Pedido.Acao != Atualizar && !migracao) || !i.Qualificacao.valido())) {
-		return Tentativa{}, false, ErrJournal
+		return Tentativa{}, Evidencia{}, ErrJournal
 	}
 	t := tentativa(i, b)
+	var e Evidencia
 	if final {
 		fim, _, err := lerRegistro[conclusao](dir, nomeDesfecho, j.retrato)
 		if err != nil || fim.Versao != versaoJournal || !fim.Evidencia.confirma(t) || fim.Em.IsZero() {
-			return Tentativa{}, false, ErrJournal
+			return Tentativa{}, Evidencia{}, ErrJournal
 		}
+		e = fim.Evidencia
 	}
 	if !j.retrato && sincronizar(dir) != nil {
-		return Tentativa{}, false, ErrJournal
+		return Tentativa{}, Evidencia{}, ErrJournal
 	}
-	return t, final, nil
+	return t, e, nil
 }
 
 func (j journal) listar(r *os.Root, limite int) ([]os.DirEntry, error) {
-	if !j.retrato {
-		return fs.ReadDir(r.FS(), ".")
+	if err := j.erroContextoRetrato(); err != nil {
+		return nil, err
 	}
 	f, err := r.Open(".")
 	if err != nil {
@@ -236,6 +228,9 @@ func (j journal) listar(r *os.Root, limite int) ([]os.DirEntry, error) {
 	}
 	defer f.Close()
 	entradas, err := f.ReadDir(limite + 1)
+	if cancelado := j.erroContextoRetrato(); cancelado != nil {
+		return nil, cancelado
+	}
 	if (err != nil && !errors.Is(err, io.EOF)) || len(entradas) > limite {
 		return nil, ErrJournal
 	}
@@ -261,18 +256,27 @@ func (e estadoJournal) exigirVaga() error {
 
 // Uma única tentativa pode estar pendente. Consumos de tentativas pendentes ou
 // concluídas, inclusive sem efeito, participam do piso da mesma maneira.
-func (j journal) lerEstado() (estadoJournal, error) {
+func (j journal) lerEstado(observarDesfecho func(Tentativa, Evidencia)) (estadoJournal, error) {
+	if err := j.erroContextoRetrato(); err != nil {
+		return estadoJournal{}, err
+	}
 	limite := limiteTentativasJournal
 	if j.ancora != "" {
 		limite++ // A âncora autenticada não ocupa uma vaga.
 	}
 	entradas, err := j.listar(j.raiz, limite)
-	if err != nil || j.conferirAncora() != nil {
+	if err != nil {
+		return estadoJournal{}, errors.Join(ErrJournal, err)
+	}
+	if j.conferirAncora() != nil {
 		return estadoJournal{}, ErrJournal
 	}
 	var estado estadoJournal
 	elos := make(map[string]Tentativa)
 	for _, entrada := range entradas {
+		if err := j.erroContextoRetrato(); err != nil {
+			return estadoJournal{}, err
+		}
 		if entrada.Name() == nomeAncoraQualificacao {
 			continue
 		}
@@ -280,7 +284,7 @@ func (j journal) lerEstado() (estadoJournal, error) {
 		if err != nil {
 			return estadoJournal{}, err
 		}
-		t, final, err := j.lerTentativa(dir, entrada.Name())
+		t, e, err := j.lerTentativa(dir, entrada.Name())
 		dir.Close()
 		if err != nil {
 			return estadoJournal{}, err
@@ -291,20 +295,36 @@ func (j journal) lerEstado() (estadoJournal, error) {
 			}
 			elos[q.AnteriorSHA256] = t
 		}
-		if !final {
+		if e == (Evidencia{}) {
 			if estado.pendente.Operacao != "" {
 				return estadoJournal{}, ErrJournal
 			}
 			estado.pendente = t
 		} else {
 			estado.encerradas++
+			if observarDesfecho != nil {
+				observarDesfecho(t, e)
+			}
 		}
 	}
 	estado.ultimo, err = j.ultimoConsumo(elos)
-	if err != nil || (!j.retrato && sincronizar(j.raiz) != nil) {
+	if err != nil {
+		return estadoJournal{}, errors.Join(ErrJournal, err)
+	}
+	if err := j.erroContextoRetrato(); err != nil {
+		return estadoJournal{}, err
+	}
+	if !j.retrato && sincronizar(j.raiz) != nil {
 		return estadoJournal{}, ErrJournal
 	}
-	return estado, nil
+	return estado, j.erroContextoRetrato()
+}
+
+func (j journal) erroContextoRetrato() error {
+	if j.contextoRetrato == nil {
+		return nil
+	}
+	return j.contextoRetrato.Err()
 }
 
 func (j journal) concluir(t Tentativa, e Evidencia, conferir func() error) error {
@@ -313,8 +333,8 @@ func (j journal) concluir(t Tentativa, e Evidencia, conferir func() error) error
 		return err
 	}
 	defer dir.Close()
-	atual, final, err := j.lerTentativa(dir, t.Operacao)
-	if err != nil || final || atual != t {
+	atual, desfecho, err := j.lerTentativa(dir, t.Operacao)
+	if err != nil || desfecho != (Evidencia{}) || atual != t {
 		return ErrJournal
 	}
 	b, err := codificar(conclusao{Versao: versaoJournal, Evidencia: e, Em: time.Now().UTC()})
