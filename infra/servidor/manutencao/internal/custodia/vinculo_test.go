@@ -1,5 +1,5 @@
 // Confere o contrato de limites da custódia pelo nome literal dos membros.
-package custodiapin
+package custodia
 
 import (
 	"strings"

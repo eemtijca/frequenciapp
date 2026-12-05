@@ -1,5 +1,5 @@
 // Mantém cópias privadas e registros sem substituição em um armazenamento do custodiante.
-package custodiadigital
+package custodia
 
 import (
 	"encoding/json"
@@ -7,7 +7,6 @@ import (
 	"os"
 	"syscall"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiapin"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 )
 
@@ -20,7 +19,7 @@ type Custodia struct{ raiz *os.Root }
 // Abrir não cria a raiz nem concede autoridade. Os métodos mutantes devem ser
 // chamados apenas no processo custodiante, com a raiz montada para escrita.
 func Abrir(diretorio string) (*Custodia, error) {
-	raiz, err := custodiapin.AbrirRaiz(diretorio)
+	raiz, err := AbrirRaiz(diretorio)
 	if err != nil {
 		return nil, err
 	}
@@ -32,28 +31,28 @@ func (c *Custodia) Close() error { return c.raiz.Close() }
 func criarMembro(origem, pasta *os.Root, m espelho.Membro) error {
 	f, err := pasta.OpenFile(m.Nome, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
-		return custodiapin.ErrCustodia
+		return ErrCustodia
 	}
-	if err := errors.Join(custodiapin.Transferir(origem, m, f, false), f.Sync(), f.Close()); err != nil {
-		return custodiapin.ErrCustodia
+	if err := errors.Join(Transferir(origem, m, f, false), f.Sync(), f.Close()); err != nil {
+		return ErrCustodia
 	}
 	return nil
 }
 
-func gravarRegistro(pasta *os.Root, ficha *os.File, nome string, r custodiapin.Registro) error {
+func gravarRegistro(pasta *os.Root, ficha *os.File, nome string, r Registro) error {
 	b, err := json.Marshal(r)
-	if err != nil || int64(len(b)) > custodiapin.LimiteRegistro {
-		return custodiapin.ErrCustodia
+	if err != nil || int64(len(b)) > LimiteRegistro {
+		return ErrCustodia
 	}
 	tmp := "." + nome
 	f, err := pasta.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
-		return custodiapin.ErrCustodia
+		return ErrCustodia
 	}
 	_, err = f.Write(b)
 	if errors.Join(err, f.Sync(), f.Close()) != nil || pasta.Link(tmp, nome) != nil ||
 		pasta.Remove(tmp) != nil || ficha.Sync() != nil {
-		return custodiapin.ErrCustodia
+		return ErrCustodia
 	}
 	return nil
 }
@@ -63,7 +62,7 @@ func gravarRegistro(pasta *os.Root, ficha *os.File, nome string, r custodiapin.R
 // reparar ou remover a tentativa; o resíduo fica para conciliação externa.
 func (c *Custodia) Fixar(diretorioOrigem string, v Vinculo) error {
 	if !v.Valido() {
-		return custodiapin.ErrVinculo
+		return ErrVinculo
 	}
 	origem, err := Abrir(diretorioOrigem)
 	if err != nil {
@@ -72,23 +71,23 @@ func (c *Custodia) Fixar(diretorioOrigem string, v Vinculo) error {
 	defer origem.Close()
 	fonte, err := origem.raiz.Stat(".")
 	if err != nil {
-		return custodiapin.ErrCustodia
+		return ErrCustodia
 	}
-	pai, err := custodiapin.Trancar(c.raiz, syscall.LOCK_EX)
+	pai, err := Trancar(c.raiz, syscall.LOCK_EX)
 	if err != nil {
 		return err
 	}
 	defer pai.Close()
 	id, err := pai.Stat()
 	if err != nil || os.SameFile(fonte, id) || c.raiz.Mkdir(v.IntencaoSHA256, 0700) != nil || pai.Sync() != nil {
-		return custodiapin.ErrCustodia
+		return ErrCustodia
 	}
-	pasta, err := custodiapin.AbrirDiretorio(c.raiz, v.IntencaoSHA256)
+	pasta, err := AbrirDiretorio(c.raiz, v.IntencaoSHA256)
 	if err != nil {
 		return err
 	}
 	defer pasta.Close()
-	ficha, err := custodiapin.Trancar(pasta, syscall.LOCK_EX)
+	ficha, err := Trancar(pasta, syscall.LOCK_EX)
 	if err != nil {
 		return err
 	}
@@ -98,17 +97,17 @@ func (c *Custodia) Fixar(diretorioOrigem string, v Vinculo) error {
 			return err
 		}
 	}
-	if custodiapin.ConferirMembros(pasta, v, false) != nil || ficha.Sync() != nil || pai.Sync() != nil {
-		return custodiapin.ErrCustodia
+	if ConferirMembros(pasta, v, false) != nil || ficha.Sync() != nil || pai.Sync() != nil {
+		return ErrCustodia
 	}
-	return gravarRegistro(pasta, ficha, custodiapin.NomeFixacao, custodiapin.Registro{Versao: 1, Vinculo: v})
+	return gravarRegistro(pasta, ficha, NomeFixacao, Registro{Versao: 1, Vinculo: v})
 }
 
 // Consultar relê o conjunto inteiro a partir do vínculo independente. Um pin
 // ausente, parcial ou íntegro para outra intenção nunca serve de substituto.
 func (c *Custodia) Consultar(v Vinculo) (e Estado, err error) {
-	err = custodiapin.ComPasta(c.raiz, v, syscall.LOCK_SH, func(pasta *os.Root, ficha *os.File) error {
-		e, err = custodiapin.Consultar(pasta, ficha, v, false)
+	err = ComPasta(c.raiz, v, syscall.LOCK_SH, func(pasta *os.Root, ficha *os.File) error {
+		e, err = Consultar(pasta, ficha, v, false)
 		return err
 	})
 	return e, err
@@ -118,13 +117,13 @@ func (c *Custodia) Consultar(v Vinculo) (e Estado, err error) {
 // liberar retenção. A autenticação da evidência é responsabilidade do chamador.
 func (c *Custodia) Concluir(v Vinculo, d Desfecho) error {
 	if !d.Valido(v) {
-		return custodiapin.ErrVinculo
+		return ErrVinculo
 	}
-	return custodiapin.ComPasta(c.raiz, v, syscall.LOCK_EX, func(pasta *os.Root, ficha *os.File) error {
-		e, err := custodiapin.Consultar(pasta, ficha, v, false)
+	return ComPasta(c.raiz, v, syscall.LOCK_EX, func(pasta *os.Root, ficha *os.File) error {
+		e, err := Consultar(pasta, ficha, v, false)
 		if err != nil || e.Desfecho != nil {
-			return custodiapin.ErrCustodia
+			return ErrCustodia
 		}
-		return gravarRegistro(pasta, ficha, custodiapin.NomeConclusao, custodiapin.Registro{Versao: 1, Vinculo: v, Desfecho: &d})
+		return gravarRegistro(pasta, ficha, NomeConclusao, Registro{Versao: 1, Vinculo: v, Desfecho: &d})
 	})
 }

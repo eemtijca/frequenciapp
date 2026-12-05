@@ -28,9 +28,34 @@ registrar build /usr/bin/setpriv --no-new-privs /usr/bin/bwrap --unshare-all --u
   --setenv GOTOOLCHAIN local --setenv GOENV off --setenv GOPROXY off --setenv GOSUMDB off --setenv GOWORK off \
   --setenv CGO_ENABLED 0 --setenv GOMAXPROCS 2 --chdir /src /bin/bash -ec '
     test ! -e /run/docker.sock && test ! -e /home/ubuntu && test "$(wc -l </proc/net/route)" = 1
-    go build -buildvcs=false -o /out/ator ./internal/custodiadigital/testdata/ator
-    dependencias=$(go list -deps ./cmd/frequenciapp-manutencao-supervisor)
-    [[ $dependencias != *custodiadigital* ]]
+    go build -buildvcs=false -o /out/ator ./internal/custodia/testdata/ator
+    go build -buildvcs=false -o /out/supervisor ./cmd/frequenciapp-manutencao-supervisor
+    nm_supervisor=$(go tool nm /out/supervisor) || { echo "go tool nm do supervisor falhou" >&2; exit 1; }
+    procurar() {
+      local nm=$1 modo=$2 padrao=$3 rc=0
+      grep -q "$modo" "$padrao" <<<"$nm" || rc=$?
+      if [ "$rc" -gt 1 ]; then
+        echo "grep falhou na prova da custódia" >&2
+        exit 1
+      fi
+      return "$rc"
+    }
+    simbolos_escrita="internal/custodia\\.\\(\\*Custodia\\)\\.(Fixar|Concluir|ConfirmarTerminal|confirmarTerminal)|internal/custodia\\.(criarMembro|gravarRegistro|publicarTerminal|ligarTerminal)"
+    if procurar "$nm_supervisor" -E "$simbolos_escrita"; then
+      echo "símbolo de escrita da custódia no supervisor" >&2
+      exit 1
+    fi
+    nm_ator=$(go tool nm /out/ator) || { echo "go tool nm do ator falhou" >&2; exit 1; }
+    if ! procurar "$nm_ator" -E "$simbolos_escrita"; then
+      echo "o mesmo classificador da custódia não encontrou o ator" >&2
+      exit 1
+    fi
+    for simbolo in "(*Custodia).Fixar" "(*Custodia).Concluir" "(*Custodia).confirmarTerminal" "criarMembro" "gravarRegistro" "publicarTerminal" "ligarTerminal"; do
+      if ! procurar "$nm_ator" -F "internal/custodia.$simbolo"; then
+        echo "símbolo de controle ausente no ator: $simbolo" >&2
+        exit 1
+      fi
+    done
   '
 registrar processos env -i /usr/bin/setpriv --no-new-privs /usr/bin/timeout -k 3s 40s \
-  /usr/bin/python3 -I "$modulo/internal/custodiadigital/ensaiar.py" "$rodada"
+  /usr/bin/python3 -I "$modulo/internal/custodia/ensaiar.py" "$rodada"

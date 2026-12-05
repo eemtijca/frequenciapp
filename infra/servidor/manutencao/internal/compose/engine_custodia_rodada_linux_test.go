@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiadigital"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional/recuperacao"
@@ -203,7 +203,7 @@ func semMarcadorRodadaQA(dir string, journal *os.Root, digest string) bool {
 
 type custodiaPedidoRodadaQA struct {
 	Acao                                  string
-	Vinculo                               custodiadigital.Vinculo
+	Vinculo                               custodia.Vinculo
 	Origem                                copia.Banco
 	Conjunto                              copia.Conjunto
 	Alvo, Destinatario, Destino, Catalogo string
@@ -316,7 +316,7 @@ func TestCustodianteRodadaPrimeiroPai(t *testing.T) {
 		}
 		return
 	}
-	c, err := custodiadigital.Abrir("/cofre")
+	c, err := custodia.Abrir("/cofre")
 	registrarCadeiaQA("custodiante.cofre", err == nil)
 	exigirEtapaPrimeiroPaiQA(t, "cofre gravável exclusivo", err)
 	defer c.Close()
@@ -373,5 +373,5 @@ func TestCustodianteRodadaPrimeiroPai(t *testing.T) {
 }
 
 // Só a compilação da projeção fornece o leitor de descrição compartilhada.
-var confirmarTerminalRetidoQA func(*custodiadigital.Custodia, context.Context, *execucao.LeitorTerminal,
-	custodiadigital.Vinculo, string, string, *os.File) (custodiadigital.ReciboTerminal, error)
+var confirmarTerminalRetidoQA func(*custodia.Custodia, context.Context, *execucao.LeitorTerminal,
+	custodia.Vinculo, string, string, *os.File) (custodia.ReciboTerminal, error)

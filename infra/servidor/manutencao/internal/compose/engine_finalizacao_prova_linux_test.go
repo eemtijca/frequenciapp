@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiadigital"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
 )
 
@@ -105,7 +105,7 @@ func TestDDLPrimeiroPaiFinalizacao(t *testing.T) {
 					}
 					return v, nil
 				},
-				terminal: func(_ context.Context, op, pedido string) (custodiadigital.ReciboTerminal, error) {
+				terminal: func(_ context.Context, op, pedido string) (custodia.ReciboTerminal, error) {
 					verTerminais++
 					conexao, errSocket := socket.Fixar(ctx, pid)
 					if errSocket == nil {
@@ -115,13 +115,13 @@ func TestDDLPrimeiroPaiFinalizacao(t *testing.T) {
 						t.Fatal("leitor chamado sem digest esperado, sem flock ou com o Engine vivo")
 					}
 					if caso.nome == "terminal indisponível" {
-						return custodiadigital.ReciboTerminal{}, errAtorPrimeiroPaiQA
+						return custodia.ReciboTerminal{}, errAtorPrimeiroPaiQA
 					}
 					if caso.nome == "intenção divergente" {
 						pedido = id("5")
 					}
-					return custodiadigital.ReciboTerminal{Operacao: operacao, PlanoSHA256: plano, RegistroSHA256: id("c"),
-						Desfecho: custodiadigital.Desfecho{IntencaoSHA256: pedido, Situacao: "aplicado", ProvaSHA256: id("d")}}, nil
+					return custodia.ReciboTerminal{Operacao: operacao, PlanoSHA256: plano, RegistroSHA256: id("c"),
+						Desfecho: custodia.Desfecho{IntencaoSHA256: pedido, Situacao: "aplicado", ProvaSHA256: id("d")}}, nil
 				},
 				descartar: func(_ context.Context, ids inventarioPartidaPrimeiroPaiQA) error {
 					verLimpezas++
