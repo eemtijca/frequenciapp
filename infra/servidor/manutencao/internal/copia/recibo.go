@@ -111,7 +111,7 @@ func (m Motor) ConferirManifesto(origem Banco, schema, diretorio string, c Conju
 func (m Motor) ConferirManifestoComDigestDoDump(origem Banco, schema, diretorio string, c Conjunto, chave, destino string) (espelho.Manifesto, string, error) {
 	var zero espelho.Manifesto
 	falha := errors.New("Integridade da cópia local não confirmada.")
-	if !origem.valido() || !diretorioPrivado(diretorio) || !padraoSchema.MatchString(schema) || !m.pinValido(chave) ||
+	if !m.limiteDumpValido() || !origem.valido() || !diretorioPrivado(diretorio) || !padraoSchema.MatchString(schema) || !m.pinValido(chave) ||
 		!padraoBase.MatchString(c.Base) || !padraoHash.MatchString(c.ReciboSHA256) {
 		return zero, "", falha
 	}

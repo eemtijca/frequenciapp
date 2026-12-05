@@ -48,6 +48,10 @@ func (m Motor) limiteDump() int64 {
 	return m.LimiteDump
 }
 
+func (m Motor) limiteDumpValido() bool {
+	return m.LimiteDump >= 0 && m.LimiteDump <= limites.Dump
+}
+
 func (m Motor) limiteCifra() int64 {
 	return m.limiteDump() + limites.CifraMargem
 }
@@ -88,7 +92,7 @@ func (m Motor) pinValido(chave string) bool {
 }
 
 func (m Motor) validar(schema, chave string) error {
-	if m.LimiteDump < 0 || m.LimiteDump > limites.Dump {
+	if !m.limiteDumpValido() {
 		return errors.New("Limite do dump fora do contrato de custódia.")
 	}
 	if !caminhoAbsoluto(m.DiretorioPostgres) || !padraoSchema.MatchString(schema) || !m.pinValido(chave) ||

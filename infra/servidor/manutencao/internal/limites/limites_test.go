@@ -42,3 +42,23 @@ func TestTetosMantemDumpGrandeEMetadadosPequenos(t *testing.T) {
 		t.Fatal("a ordem dos limites por tipo de artefato não é estrita")
 	}
 }
+
+func TestCifraMargemCobreAsTagsEAge(t *testing.T) {
+	const bloco, tag = int64(64 << 10), int64(16)
+	tags := (limites.Dump + bloco - 1) / bloco * tag
+	if limites.CifraMargem != tags+(64<<10) {
+		t.Fatalf("margem = %d; esperado tags (%d) + cabeçalho (%d)", limites.CifraMargem, tags, 64<<10)
+	}
+	if limites.Cifra <= limites.Dump+tags+16 {
+		t.Fatal("o teto cifrado não cobre as tags e o nonce do age")
+	}
+}
+
+func TestReciboLegadoMantemFaixaHistorica(t *testing.T) {
+	if limites.ReciboLegado != 1<<20 {
+		t.Fatalf("teto legado = %d; esperado 1 MiB", limites.ReciboLegado)
+	}
+	if limites.Recibo >= limites.ReciboLegado {
+		t.Fatal("o recibo novo não pode herdar o teto legado")
+	}
+}

@@ -37,6 +37,18 @@ func TestLimiteDumpAcimaDoContratoRecusado(t *testing.T) {
 	}
 }
 
+func TestConferirManifestoRecusaLimiteAcimaDoContrato(t *testing.T) {
+	m, origem, _, dir, _ := preparar(t)
+	c, err := m.Gerar(context.Background(), origem, "public", dir, chaveTeste)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.LimiteDump = limites.Dump + 1
+	if _, _, err := m.ConferirManifestoComDigestDoDump(origem, "public", dir, c, chaveTeste, ""); err == nil {
+		t.Fatal("conferência aceitou limite acima do contrato")
+	}
+}
+
 func TestLimiteDumpConfiguravelAceitaMaisDe64MiB(t *testing.T) {
 	motor := Motor{}
 	if motor.limiteDump() != limites.Dump || motor.limiteCifra() != limites.Cifra {

@@ -6,9 +6,16 @@ import "strings"
 const (
 	// Dump é o teto do dump claro produzido pelo ensaio de cópia.
 	Dump int64 = 4 << 30
-	// CifraMargem cobre o envelope de cifra sobre o dump.
-	CifraMargem int64 = 1 << 20
-	// Cifra é o teto do dump cifrado.
+	// blocoCifra e tagCifra reproduzem o bloco e a autenticação do age v1.
+	blocoCifra int64 = 64 << 10
+	tagCifra   int64 = 16
+	// cabecalhoCifra cobre o nonce e o cabeçalho do envelope. O destinatário é
+	// único; um cabeçalho maior que esta folga falha no limite do produtor.
+	cabecalhoCifra int64 = 64 << 10
+	// CifraMargem cobre as tags de autenticação por bloco e o cabeçalho do
+	// envelope. Para o dump de 4 GiB são 1 MiB de tags mais 64 KiB de folga.
+	CifraMargem = (Dump+blocoCifra-1)/blocoCifra*tagCifra + cabecalhoCifra
+	// Cifra é o teto global do dump cifrado.
 	Cifra = Dump + CifraMargem
 	// Ambiente é o teto do arquivo de ambiente claro.
 	Ambiente int64 = 1 << 20
@@ -18,6 +25,9 @@ const (
 	Sidecar int64 = 1 << 10
 	// Recibo é o teto do recibo de conjunto e dos registros de custódia.
 	Recibo int64 = 16 << 10
+	// ReciboLegado é o teto histórico dos recibos planos anteriores ao contrato
+	// novo. O parser legado continua aceitando essa faixa.
+	ReciboLegado int64 = 1 << 20
 )
 
 // DeNome classifica um membro pelo nome literal do conjunto e devolve o teto
