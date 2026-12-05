@@ -49,7 +49,7 @@ function versoesDeNode(codigo) {
 
 function versoesDeStaticcheck(codigo) {
   return [
-    ...codigo.matchAll(/honnef\.co\/go\/tools\/cmd\/staticcheck@v([0-9]+\.[0-9]+\.[0-9]+)/g),
+    ...codigo.matchAll(/^\s*go install\s+honnef\.co\/go\/tools\/cmd\/staticcheck@(v[^\s"'`]+)/gm),
   ].map((item) => item[1] ?? "");
 }
 
@@ -178,9 +178,9 @@ export function conferirFerramentas(arquivos, inventario) {
     }
     for (const versao of versoesDeStaticcheck(codigo)) {
       staticcheckPinado = true;
-      if (versao !== ferramentas.staticcheck.versao) {
+      if (versao !== `v${ferramentas.staticcheck.versao}`) {
         throw new Error(
-          `Staticcheck fora do pin do inventário em ${nome}: v${versao} != v${ferramentas.staticcheck.versao}.`,
+          `Staticcheck fora do pin do inventário em ${nome}: ${versao} != v${ferramentas.staticcheck.versao}.`,
         );
       }
     }
