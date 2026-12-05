@@ -392,17 +392,15 @@ const CAMINHOS_UNIDADES_SISTEMA = [
   "/run/systemd/generator.late",
 ];
 
-function openrcSemSystemd(raiz) {
+function semSystemd(raiz) {
   try {
     for (const caminho of ["/run/systemd/system", "/run/systemd/private"]) {
       if (fs.lstatSync(sobRaiz(raiz, caminho), { throwIfNoEntry: false })) return false;
     }
     const nome = fs.readFileSync(sobRaiz(raiz, "/proc/1/comm"), "utf8").trim();
-    return (
-      nome === "openrc-init" ||
-      (nome === "init" &&
-        path.basename(fs.readlinkSync(sobRaiz(raiz, "/proc/1/exe"))) === "busybox")
-    );
+    // Sem runtime systemd, qualquer init que não seja o systemd pode seguir
+    // pelo cron; um systemd real exige o barramento para comprovar ausência.
+    return nome !== "systemd";
   } catch {
     return false;
   }
@@ -461,7 +459,7 @@ function consultarUnidadesFalha(ctx, metodo, tipo) {
     resultado.status !== 0 &&
     (!resultado.erro || resultado.erro === "ENOENT") &&
     metodo === "ListUnitsByPatterns" &&
-    openrcSemSystemd(ctx.raiz)
+    semSystemd(ctx.raiz)
   ) {
     return null;
   }

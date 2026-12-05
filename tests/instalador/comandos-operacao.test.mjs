@@ -586,6 +586,46 @@ ReadWritePaths=${estado} ${log}
     assert.equal(cenario.travado(), false);
   });
 
+  function sysvinitSemBusctl() {
+    const cenario = instalacaoLegada();
+    fs.unlinkSync(cenario.unidade);
+    const { deps } = cenario;
+    deps.detectarBasico = () => ({ ...deteccaoFalsa(), iniciador: "desconhecido" });
+    escrever(path.join(deps.raiz, "proc/1/comm"), "init\n");
+    const base = deps.executar;
+    deps.executar = (comando, argumentos, opcoes) => {
+      if (comando === "busctl") {
+        assert.equal(cenario.travado(), true, "descoberta sob a trava");
+        if (argumentos[7] === "ListUnitsByPatterns") {
+          return { status: 1, stdout: "", stderr: "not found", erro: "ENOENT" };
+        }
+      }
+      return base(comando, argumentos, opcoes);
+    };
+    return cenario;
+  }
+
+  it("prossegue no cron com SysVinit sem systemd", () => {
+    const cenario = sysvinitSemBusctl();
+    const resultado = executar(comandoUpgrade, cenario.deps);
+    assert.equal(resultado.codigo, 0, resultado.stdout);
+    assert.ok(chamadaPorScript(cenario.chamadas, "atualizar.sh"));
+    assert.equal(cenario.travado(), false);
+  });
+
+  it("recusa cron com SysVinit quando há fragmento alternativo", () => {
+    const cenario = sysvinitSemBusctl();
+    escrever(
+      path.join(cenario.deps.raiz, "usr/lib/systemd/system/frequenciapp-falha@.service"),
+      "# Fragmento alternativo sintético.\n",
+    );
+    const resultado = executar(comandoUpgrade, cenario.deps);
+    assert.equal(resultado.json.erros[0]?.codigo, "E_VALIDACAO", resultado.stdout);
+    assert.match(resultado.json.erros[0]?.mensagem ?? "", /notificador.*sem fragmento/);
+    assert.equal(chamadaPorScript(cenario.chamadas, "atualizar.sh"), undefined);
+    assert.equal(cenario.travado(), false);
+  });
+
   describe("notificador na troca de canal", () => {
     const comandoCanal = ["canal", "definir", "release", "--tag", "v1.2.3", "--json"];
     const base = "a".repeat(40);
