@@ -10,9 +10,9 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 const limiteRetratoAtorQA = 64 << 10
@@ -71,7 +71,7 @@ func (s supervisorPartidaPrimeiroPaiQA) responderObservacao(ctx context.Context,
 // assinada sai diretamente da referência; o quadro do ator não alimenta o leitor.
 // O supervisor comprova o peer físico. O retrato abre a primeira conexão pelo
 // descritor do mesmo inode, com alias local ao cliente PostgreSQL.
-func observacaoAdocaoPrimeiroPaiQA(p implantacao.Pedido, c Configuracao, adotada retrato.Esperado,
+func observacaoAdocaoPrimeiroPaiQA(p troca.Pedido, c Configuracao, adotada retrato.Esperado,
 	fonte observacao.SocketEsperado, pidPG int32) (ObservadorAditivo, error) {
 	if !perimetroOrigemPrimeiroPaiQA(adotada) || adotada.Engine.Qualificacao == nil {
 		return nil, errObservacaoPrimeiroPaiQA

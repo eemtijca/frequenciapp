@@ -27,13 +27,13 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao/recuperacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 func TestDropboxPreparoComposto(t *testing.T) {
@@ -207,15 +207,15 @@ func TestDropboxPreparoComposto(t *testing.T) {
 				}
 				switch caso {
 				case "cadeia_prova_invalida":
-					if err != nil || j.Encerradas != 2 || feito.Atualizacao.Estado != implantacao.Deferido || feito.Atualizacao.Motivo != "prova_da_transicao_nao_confirmada" {
+					if err != nil || j.Encerradas != 2 || feito.Atualizacao.Estado != troca.Deferido || feito.Atualizacao.Motivo != "prova_da_transicao_nao_confirmada" {
 						t.Fatalf("prova inválida atravessou a cadeia: %v, %+v", err, feito.Atualizacao)
 					}
 				case "cadeia_revogacao":
-					if !errors.Is(err, rotina.ErrAutoridade) || j.Encerradas != 2 || feito.Atualizacao != (implantacao.Resultado{}) {
+					if !errors.Is(err, rotina.ErrAutoridade) || j.Encerradas != 2 || feito.Atualizacao != (troca.Resultado{}) {
 						t.Fatalf("revogação não fechou o ciclo: %v", err)
 					}
 				case "cadeia_desfecho_trocado":
-					if !errors.Is(err, execucao.ErrJournal) || j.Encerradas != 1 || feito.Atualizacao != (implantacao.Resultado{}) {
+					if !errors.Is(err, execucao.ErrJournal) || j.Encerradas != 1 || feito.Atualizacao != (troca.Resultado{}) {
 						t.Fatalf("troca de desfecho não fechou o ciclo: %v", err)
 					}
 				}
@@ -277,7 +277,7 @@ func pedidoCadeiaTeste(t *testing.T, p ciclo.PedidoPreparoComposto, g geracoes.M
 	baseImg, alvoImg := "sha256:"+compostoHash("app base"), "sha256:"+compostoHash("app alvo")
 	imagem := autoridade.Imagem{Referencia: v.Referencia, ID: alvoImg, Config: alvoImg, Manifesto: "sha256:" + strings.Repeat("c", 64)}
 	perfil := compostoHash("perfil do app")
-	modelo := implantacao.Configuracao{Projeto: v.Projeto, Base: v.Base, Alvo: v.Alvo, BaseJSON: modeloCompostoTeste(v.Base, "qa.invalid/frequenciapp:base"), AlvoJSON: modeloCompostoTeste(v.Alvo, v.Referencia)}
+	modelo := troca.Configuracao{Projeto: v.Projeto, Base: v.Base, Alvo: v.Alvo, BaseJSON: modeloCompostoTeste(v.Base, "qa.invalid/frequenciapp:base"), AlvoJSON: modeloCompostoTeste(v.Alvo, v.Referencia)}
 	antiga, nova := migrador.Migracao{Nome: "20260101000000_base"}, migrador.Migracao{Nome: "20260102000000_add"}
 	bSQL, nSQL := `CREATE TABLE "series" ("id" TEXT);`, `ALTER TABLE "series" ADD COLUMN "nota_qa" INTEGER;`
 	antiga.SHA256, nova.SHA256 = compostoHash(bSQL), compostoHash(nSQL)
@@ -297,10 +297,10 @@ func pedidoCadeiaTeste(t *testing.T, p ciclo.PedidoPreparoComposto, g geracoes.M
 	exigeComposto(t, err)
 	pubCfg, _, err := ed25519.GenerateKey(nil)
 	exigeComposto(t, err)
-	troca := implantacao.Pedido{AlvoOperacional: origem.Alvo, Identidade: implantacao.Identidade{Banco: p.BancoSHA256, Daemon: "engine-qa", Projeto: v.Projeto, Redes: map[string]string{"prova-fa_interna": compostoHash("rede interna")}, Preservados: map[string]implantacao.Instancia{"db": {ID: compostoHash("banco"), Inicio: "2026-11-29T02:00:00Z"}, "caddy": {ID: compostoHash("proxy"), Inicio: "2026-11-29T02:00:00Z"}}},
-		AppBase:   implantacao.App{Instancia: implantacao.Instancia{ID: compostoHash("app"), Inicio: "2026-11-29T02:00:00Z"}, ImagemID: baseImg, Revisao: v.Base, RevisaoSaude: v.Base, SHA256Modelo: v.SHA256ModeloBase, Saudavel: true},
-		Evidencia: implantacao.EvidenciaAtestada{Vinculo: v, ImagemBaseID: baseImg, ImagemAlvoID: alvoImg}, MigracoesBase: b, MigracoesAlvo: a,
-		Qualificacao: implantacao.Qualificacao{Politica: autoridade.Politica{ChavePublica: pub, Epoca: 1, ValidadeMaxima: time.Minute}, ImagemAlvo: imagem, PerfilSHA256: perfil}}
+	troca := troca.Pedido{AlvoOperacional: origem.Alvo, Identidade: troca.Identidade{Banco: p.BancoSHA256, Daemon: "engine-qa", Projeto: v.Projeto, Redes: map[string]string{"prova-fa_interna": compostoHash("rede interna")}, Preservados: map[string]troca.Instancia{"db": {ID: compostoHash("banco"), Inicio: "2026-11-29T02:00:00Z"}, "caddy": {ID: compostoHash("proxy"), Inicio: "2026-11-29T02:00:00Z"}}},
+		AppBase:   troca.App{Instancia: troca.Instancia{ID: compostoHash("app"), Inicio: "2026-11-29T02:00:00Z"}, ImagemID: baseImg, Revisao: v.Base, RevisaoSaude: v.Base, SHA256Modelo: v.SHA256ModeloBase, Saudavel: true},
+		Evidencia: troca.EvidenciaAtestada{Vinculo: v, ImagemBaseID: baseImg, ImagemAlvoID: alvoImg}, MigracoesBase: b, MigracoesAlvo: a,
+		Qualificacao: troca.Qualificacao{Politica: autoridade.Politica{ChavePublica: pub, Epoca: 1, ValidadeMaxima: time.Minute}, ImagemAlvo: imagem, PerfilSHA256: perfil}}
 	return ciclo.PedidoComposto{Preparo: p, Geracao: g, Sequencia: 1, Atualizacao: atualizacao.Pedido{Modelos: modelo, Troca: troca, HistoricoBanco: h},
 		Plano: migracao.Plano{Vinculo: autoridade.Vinculo{AlvoOperacional: origem.Alvo, Base: v.Base, Alvo: v.Alvo, ImagemBaseID: baseImg, ImagemAlvo: imagem, ModeloBaseSHA256: v.SHA256ModeloBase, ModeloAlvoSHA256: v.SHA256ModeloAlvo, PerfilSHA256: perfil},
 			Aprovacao: migrador.Aprovacao{Base: v.Base, Alvo: v.Alvo, Identidade: p.Origem, ImpressaoBase: compostoHash("catálogo base"), ImpressaoAlvo: compostoHash("catálogo alvo"), Anteriores: []migrador.Migracao{antiga}, Novas: []migrador.Migracao{nova}}},
@@ -322,7 +322,7 @@ func (s transporteSemProva) ConferirSocket(context.Context, observacao.SocketEsp
 	s.t.Fatal("sonda sem recibo válido")
 	return nil
 }
-func (s transporteSemProva) ExecutarCompose(context.Context, observacao.SocketEsperado, implantacao.Partida) error {
+func (s transporteSemProva) ExecutarCompose(context.Context, observacao.SocketEsperado, troca.Partida) error {
 	s.t.Fatal("partida sem recibo válido")
 	return nil
 }
@@ -335,10 +335,10 @@ func exigeComposto(t *testing.T, err error) {
 }
 func compostoHash(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
 
-func planoCompostoTeste(t *testing.T) implantacao.Plano {
+func planoCompostoTeste(t *testing.T) troca.Plano {
 	t.Helper()
 	base, alvo := strings.Repeat("a", 40), strings.Repeat("b", 40)
-	p, err := implantacao.Preparar(implantacao.Configuracao{Projeto: "prova-fa", Base: base, Alvo: alvo, BaseJSON: modeloCompostoTeste(base, "qa.invalid/frequenciapp:base"), AlvoJSON: modeloCompostoTeste(alvo, "qa.invalid/frequenciapp@sha256:"+strings.Repeat("c", 64))})
+	p, err := troca.Preparar(troca.Configuracao{Projeto: "prova-fa", Base: base, Alvo: alvo, BaseJSON: modeloCompostoTeste(base, "qa.invalid/frequenciapp:base"), AlvoJSON: modeloCompostoTeste(alvo, "qa.invalid/frequenciapp@sha256:"+strings.Repeat("c", 64))})
 	exigeComposto(t, err)
 	return p
 }

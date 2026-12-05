@@ -12,10 +12,10 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 var (
@@ -30,14 +30,14 @@ var (
 // O chamador conserva as entradas imutáveis e a exclusão de escritores.
 type EntradaEmissao struct {
 	Adocao, Referencia                      retrato.Esperado
-	Modelos                                 implantacao.Configuracao
+	Modelos                                 troca.Configuracao
 	Imagens                                 ImagensSeladas
 	PerfilSHA256, PlanoSHA256, BackupSHA256 string
 	Epoca, Sequencia                        uint64
 	Validade                                time.Duration
 }
 
-type trocaReferencia func(context.Context, observacao.SocketEsperado, implantacao.Plano) error
+type trocaReferencia func(context.Context, observacao.SocketEsperado, troca.Plano) error
 
 type medirReferencia func(context.Context, observacao.Esperado, string, string, string) (observacao.PinsReferencia, error)
 
@@ -56,7 +56,7 @@ type Emissao struct {
 // O executor fixa exclusivamente o daemon descartável da referência. Nem o
 // daemon nem os sockets podem ser acessíveis ao código da candidata. Não use
 // modelos com dados ou credenciais reais nesta interface de ensaio.
-func EmitirEmReferencia(ctx context.Context, p implantacao.Pedido, i EntradaEmissao, chaveConfig, chaveQualificacao ed25519.PrivateKey, executor *ExecutorLinux) (Emissao, error) {
+func EmitirEmReferencia(ctx context.Context, p troca.Pedido, i EntradaEmissao, chaveConfig, chaveQualificacao ed25519.PrivateKey, executor *ExecutorLinux) (Emissao, error) {
 	if executor == nil || executor.socket != i.Referencia.Engine.Socket || executor.socket == i.Adocao.Engine.Socket {
 		return Emissao{}, errEmissao
 	}
@@ -68,7 +68,7 @@ func EmitirEmReferencia(ctx context.Context, p implantacao.Pedido, i EntradaEmis
 }
 
 func partidaReferencia(executor *ExecutorLinux) trocaReferencia {
-	return func(ctx context.Context, pin observacao.SocketEsperado, p implantacao.Plano) error {
+	return func(ctx context.Context, pin observacao.SocketEsperado, p troca.Plano) error {
 		ctx, cancelar := context.WithTimeout(ctx, 110*time.Second)
 		defer cancelar()
 		cmd, err := p.ComandoReferencia(ctx)
@@ -79,14 +79,14 @@ func partidaReferencia(executor *ExecutorLinux) trocaReferencia {
 	}
 }
 
-func emitirReferencia(ctx context.Context, p implantacao.Pedido, i EntradaEmissao, chaveConfig, chaveQualificacao ed25519.PrivateKey,
-	relogio func() time.Time, trocar trocaReferencia, medir medirReferencia, observar observarRetrato) (Configuracao, implantacao.Qualificacao, error) {
+func emitirReferencia(ctx context.Context, p troca.Pedido, i EntradaEmissao, chaveConfig, chaveQualificacao ed25519.PrivateKey,
+	relogio func() time.Time, trocar trocaReferencia, medir medirReferencia, observar observarRetrato) (Configuracao, troca.Qualificacao, error) {
 	if ctx == nil || ctx.Err() != nil || trocar == nil || !chaveValida(chaveConfig) || !chaveValida(chaveQualificacao) || bytes.Equal(chaveConfig, chaveQualificacao) {
-		return Configuracao{}, implantacao.Qualificacao{}, errEmissao
+		return Configuracao{}, troca.Qualificacao{}, errEmissao
 	}
 	hostnameDB, ok := i.validar(p)
 	if !ok || p.MigracoesAlvo.PrimeiroPai != p.Plano.Dados().Base {
-		return Configuracao{}, implantacao.Qualificacao{}, errEmissao
+		return Configuracao{}, troca.Qualificacao{}, errEmissao
 	}
 	v := p.Plano.Dados()
 	base := i.Referencia
@@ -94,16 +94,16 @@ func emitirReferencia(ctx context.Context, p implantacao.Pedido, i EntradaEmissa
 	pinsBase, antes, err := observarReferencia(ctx, base, refBase, refDB, hostnameDB, medir, observar)
 	if err != nil || antes.Fisico.App.ID != base.Engine.Servicos["app"].ID || antes.ImpressaoBanco == p.Identidade.Banco ||
 		lote.Classificar(p.MigracoesBase, p.MigracoesAlvo, antes.Historico).Classe != lote.SemMigracoesNovas {
-		return Configuracao{}, implantacao.Qualificacao{}, errReferencia
+		return Configuracao{}, troca.Qualificacao{}, errReferencia
 	}
 	prova := ProvaConfiguracao{Formato: FormatoProva, Papel: PapelProva, AlvoOperacional: p.AlvoOperacional, ImpressaoBanco: p.Identidade.Banco,
-		Evidencia: implantacao.EvidenciaAtestada{Vinculo: v, ImagemBaseID: i.Imagens.Base.Identidade.ID, ImagemAlvoID: i.Imagens.Alvo.Identidade.ID}, Base: comPins(i.Adocao, pinsBase),
+		Evidencia: troca.EvidenciaAtestada{Vinculo: v, ImagemBaseID: i.Imagens.Base.Identidade.ID, ImagemAlvoID: i.Imagens.Alvo.Identidade.ID}, Base: comPins(i.Adocao, pinsBase),
 		Alvo: PinsApp{Config: pinsBase.ConfigApp, HostConfig: pinsBase.HostConfigApp}}
 	if !prova.confere(p) {
-		return Configuracao{}, implantacao.Qualificacao{}, errEmissao
+		return Configuracao{}, troca.Qualificacao{}, errEmissao
 	}
 	if ctx.Err() != nil || base.Engine.Socket.Conferir() != nil || trocar(ctx, base.Engine.Socket, p.Plano) != nil || ctx.Err() != nil {
-		return Configuracao{}, implantacao.Qualificacao{}, errReferencia
+		return Configuracao{}, troca.Qualificacao{}, errReferencia
 	}
 	alvo := base
 	alvo.Engine.Servicos = maps.Clone(base.Engine.Servicos)
@@ -115,16 +115,16 @@ func emitirReferencia(ctx context.Context, p implantacao.Pedido, i EntradaEmissa
 	if err != nil || antes.Fisico.App.ID == depois.Fisico.App.ID || antes.ImpressaoBanco != depois.ImpressaoBanco ||
 		!maps.Equal(antes.Fisico.Preservados, depois.Fisico.Preservados) || !maps.Equal(antes.Fisico.Redes, depois.Fisico.Redes) ||
 		!slices.Equal(antes.Historico, depois.Historico) || pinsBase.ConfigDB != pinsAlvo.ConfigDB || pinsBase.HostConfigDB != pinsAlvo.HostConfigDB {
-		return Configuracao{}, implantacao.Qualificacao{}, errReferencia
+		return Configuracao{}, troca.Qualificacao{}, errReferencia
 	}
 	prova.Alvo = PinsApp{Config: pinsAlvo.ConfigApp, HostConfig: pinsAlvo.HostConfigApp}
 	if !prova.confere(p) {
-		return Configuracao{}, implantacao.Qualificacao{}, errEmissao
+		return Configuracao{}, troca.Qualificacao{}, errEmissao
 	}
 	return i.assinar(ctx, prova, antes.Historico, relogio(), chaveConfig, chaveQualificacao)
 }
 
-func (i EntradaEmissao) validar(p implantacao.Pedido) (string, bool) {
+func (i EntradaEmissao) validar(p troca.Pedido) (string, bool) {
 	base, ref := i.Adocao.Engine, i.Referencia.Engine
 	img := i.Imagens
 	v := p.Plano.Dados()
@@ -149,7 +149,7 @@ func (i EntradaEmissao) validar(p implantacao.Pedido) (string, bool) {
 		!maps.EqualFunc(base.Servicos, ref.Servicos, func(a, b observacao.ServicoEsperado) bool { return slices.Equal(a.Redes, b.Redes) && a.ID != b.ID }) {
 		return "", false
 	}
-	plano, err := implantacao.Preparar(i.Modelos)
+	plano, err := troca.Preparar(i.Modelos)
 	if err != nil || plano.Dados() != v {
 		return "", false
 	}
@@ -198,9 +198,9 @@ func chaveValida(chave ed25519.PrivateKey) bool {
 }
 
 func (i EntradaEmissao) assinar(ctx context.Context, prova ProvaConfiguracao, historico []lote.Registro, agora time.Time,
-	chaveConfig, chaveQualificacao ed25519.PrivateKey) (Configuracao, implantacao.Qualificacao, error) {
+	chaveConfig, chaveQualificacao ed25519.PrivateKey) (Configuracao, troca.Qualificacao, error) {
 	v := prova.Evidencia
-	q := implantacao.Qualificacao{Politica: autoridade.Politica{ChavePublica: chaveQualificacao.Public().(ed25519.PublicKey), Epoca: i.Epoca, ValidadeMaxima: i.Validade},
+	q := troca.Qualificacao{Politica: autoridade.Politica{ChavePublica: chaveQualificacao.Public().(ed25519.PublicKey), Epoca: i.Epoca, ValidadeMaxima: i.Validade},
 		ImagemAlvo: i.Imagens.Alvo.Identidade, PerfilSHA256: i.PerfilSHA256, PlanoSHA256: i.PlanoSHA256, BackupSHA256: i.BackupSHA256}
 	vinculo := autoridade.Vinculo{AlvoOperacional: prova.AlvoOperacional, Base: v.Base, Alvo: v.Alvo, ImagemBaseID: v.ImagemBaseID, ImagemAlvo: q.ImagemAlvo,
 		ModeloBaseSHA256: v.SHA256ModeloBase, ModeloAlvoSHA256: v.SHA256ModeloAlvo, PerfilSHA256: q.PerfilSHA256, PlanoSHA256: q.PlanoSHA256, BackupSHA256: q.BackupSHA256}
@@ -211,11 +211,11 @@ func (i EntradaEmissao) assinar(ctx context.Context, prova ProvaConfiguracao, hi
 	var err error
 	q.Pacote, err = i.assinarRecibo(ctx, vinculo, l, autoridade.Ensaios{App: true}, agora, chaveQualificacao)
 	if err != nil {
-		return Configuracao{}, implantacao.Qualificacao{}, errEmissao
+		return Configuracao{}, troca.Qualificacao{}, errEmissao
 	}
 	c, err := assinarProva(ctx, prova, ContextoAssinatura, chaveConfig)
 	if err != nil {
-		return Configuracao{}, implantacao.Qualificacao{}, err
+		return Configuracao{}, troca.Qualificacao{}, err
 	}
 	return c, q, nil
 }

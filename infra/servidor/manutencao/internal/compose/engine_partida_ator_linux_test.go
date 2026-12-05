@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 const limiteAtorPrimeiroPaiQA = 4096
@@ -72,7 +72,7 @@ func (a *executorAtorPrimeiroPaiQA) solicitar(ctx context.Context, v custodia.Vi
 	return nil
 }
 
-func (a *executorAtorPrimeiroPaiQA) ExecutarCompose(ctx context.Context, s observacao.SocketEsperado, p implantacao.Partida) error {
+func (a *executorAtorPrimeiroPaiQA) ExecutarCompose(ctx context.Context, s observacao.SocketEsperado, p troca.Partida) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if ctx == nil || ctx.Err() != nil || s != a.engine || a.intencao == "" {

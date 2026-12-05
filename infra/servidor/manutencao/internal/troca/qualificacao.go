@@ -1,5 +1,5 @@
 // Vincula a qualificação assinada à troca já conferida e ao histórico sem migração.
-package implantacao
+package troca
 
 import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"

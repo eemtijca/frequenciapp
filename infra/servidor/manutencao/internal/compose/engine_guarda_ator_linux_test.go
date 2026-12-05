@@ -14,8 +14,8 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao/recuperacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 var nomeOperacaoAtorQA = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
@@ -156,7 +156,7 @@ func identidadeFlockAtorQA(st *syscall.Stat_t) string {
 
 // O Compose recebe exclusivamente a receita do plano fixado pelo supervisor,
 // pelo executor do Engine descartável. A receita nunca vem do canal do ator.
-func supervisorAdocaoPrimeiroPaiQA(e *ExecutorLinux, plano implantacao.Plano, g guardaPartidaAdocaoQA,
+func supervisorAdocaoPrimeiroPaiQA(e *ExecutorLinux, plano troca.Plano, g guardaPartidaAdocaoQA,
 	v custodia.Vinculo, efeito *partidaRetidaQA, registrar func(string, string), fixar func(context.Context, custodia.Vinculo) error,
 	conferirDDL func(context.Context, custodia.Vinculo) error, observar ObservadorAditivo) supervisorPartidaPrimeiroPaiQA {
 	if e == nil || e.socket.Caminho != adocaoQA+"/engine.sock" || v.Alvo != g.alvo || v.ReciboSHA256 != g.backup.ReciboSHA256 ||

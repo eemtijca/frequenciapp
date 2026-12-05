@@ -15,10 +15,10 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao/recuperacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 // PedidoPreparoComposto vem da adoção protegida. Origem e retrato da fonte
@@ -28,7 +28,7 @@ type PedidoPreparoComposto struct {
 	Modo                rotina.Modo
 	Recuperacao         rotina.AdocaoRecuperacao
 	Dropbox             *espelho.Dropbox
-	Plano               implantacao.Plano
+	Plano               troca.Plano
 	BancoSHA256         string
 	Origem              migrador.Identidade
 	RetratoOrigemSHA256 string
@@ -41,7 +41,7 @@ type PedidoPreparoComposto struct {
 type MaterialComposto struct {
 	AlvoOperacional, BancoSHA256, CatalogoSHA256 string
 	Geracao                                      geracoes.Manifesto
-	Troca                                        implantacao.Vinculo
+	Troca                                        troca.Vinculo
 	Backup                                       recuperacao.Vinculo
 	BackupConfirmado, Recuperacao                execucao.Evidencia
 	Manifesto                                    espelho.Manifesto

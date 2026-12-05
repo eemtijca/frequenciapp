@@ -8,9 +8,9 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 // Pedido reúne os insumos protegidos de uma transição, nunca extraídos do
@@ -18,12 +18,12 @@ import (
 // HistoricoBanco serve apenas para barrar cedo: o motor volta a conferir o
 // histórico efetivo e a identidade do banco sob a trava antes de consumir a prova.
 type Pedido struct {
-	Modelos        implantacao.Configuracao
-	Troca          implantacao.Pedido
+	Modelos        troca.Configuracao
+	Troca          troca.Pedido
 	HistoricoBanco []lote.Registro
 	// Transicao é opcional e vem da configuração protegida do supervisor,
 	// não do recibo ou de argumentos do operador.
-	Transicao *implantacao.Transicao
+	Transicao *troca.Transicao
 }
 
 // Adocao é do supervisor confiável. HistoricoAgenda é a projeção já conferida
@@ -36,30 +36,30 @@ type Adocao struct {
 	HistoricoAgenda agenda.Historico
 }
 
-type implantarApp func(context.Context, implantacao.Pedido, compose.Configuracao, *execucao.Motor) implantacao.Resultado
-type implantarTransicao func(context.Context, implantacao.Pedido, compose.Configuracao, *execucao.Motor, implantacao.Transicao) implantacao.Resultado
+type implantarApp func(context.Context, troca.Pedido, compose.Configuracao, *execucao.Motor) troca.Resultado
+type implantarTransicao func(context.Context, troca.Pedido, compose.Configuracao, *execucao.Motor, troca.Transicao) troca.Resultado
 
 // Executar avalia um único candidato e seleciona uma única entrada autenticada
 // do runtime Compose. DDL só segue pela entrada composta. Nenhum chamador de
 // produção é ligado aqui. Os insumos permanecem imutáveis na chamada.
-func Executar(ctx context.Context, p Pedido, a Adocao, c compose.Configuracao) implantacao.Resultado {
+func Executar(ctx context.Context, p Pedido, a Adocao, c compose.Configuracao) troca.Resultado {
 	return executar(ctx, p, a, c, time.Now, compose.Implantar)
 }
 
 // ExecutarAditiva admite exclusivamente o DDL de primeiro pai. A prova e o
 // digest esperado já foram recebidos de canais protegidos pelo supervisor.
-func ExecutarAditiva(ctx context.Context, p Pedido, a Adocao, c compose.Configuracao, sequencia uint64, reciboSHA256 string) implantacao.Resultado {
+func ExecutarAditiva(ctx context.Context, p Pedido, a Adocao, c compose.Configuracao, sequencia uint64, reciboSHA256 string) troca.Resultado {
 	adm := compose.AdmissaoAditiva{Historico: p.HistoricoBanco, Sequencia: sequencia, ReciboSHA256: reciboSHA256}
-	return executarVia(ctx, p, a, c, time.Now, nil, func(ctx context.Context, p implantacao.Pedido, c compose.Configuracao, m *execucao.Motor, tr implantacao.Transicao) implantacao.Resultado {
+	return executarVia(ctx, p, a, c, time.Now, nil, func(ctx context.Context, p troca.Pedido, c compose.Configuracao, m *execucao.Motor, tr troca.Transicao) troca.Resultado {
 		return compose.ImplantarComMigracaoAditiva(ctx, p, c, m, tr, adm)
 	})
 }
 
-func executar(ctx context.Context, p Pedido, a Adocao, c compose.Configuracao, agora func() time.Time, implantar implantarApp) implantacao.Resultado {
+func executar(ctx context.Context, p Pedido, a Adocao, c compose.Configuracao, agora func() time.Time, implantar implantarApp) troca.Resultado {
 	return executarVia(ctx, p, a, c, agora, implantar, compose.ImplantarComMigracao)
 }
 
-func executarVia(ctx context.Context, p Pedido, a Adocao, c compose.Configuracao, agora func() time.Time, implantar implantarApp, transicao implantarTransicao) implantacao.Resultado {
+func executarVia(ctx context.Context, p Pedido, a Adocao, c compose.Configuracao, agora func() time.Time, implantar implantarApp, transicao implantarTransicao) troca.Resultado {
 	if ctx == nil || ctx.Err() != nil {
 		return deferir("entrada_indisponivel")
 	}
@@ -67,16 +67,16 @@ func executarVia(ctx context.Context, p Pedido, a Adocao, c compose.Configuracao
 	if d := decidir(); d != agenda.Executar {
 		return deferir(string(d))
 	}
-	plano, err := implantacao.Preparar(p.Modelos)
+	plano, err := troca.Preparar(p.Modelos)
 	if err != nil {
 		return deferir("compose_fora_da_troca_exclusiva")
 	}
 	v := plano.Dados()
-	troca := p.Troca
-	if troca.MigracoesBase.Revisao != v.Base || troca.MigracoesAlvo.Revisao != v.Alvo {
+	pedidoTroca := p.Troca
+	if pedidoTroca.MigracoesBase.Revisao != v.Base || pedidoTroca.MigracoesAlvo.Revisao != v.Alvo {
 		return deferir("inventario_fora_do_plano")
 	}
-	switch d := lote.Classificar(troca.MigracoesBase, troca.MigracoesAlvo, p.HistoricoBanco); d.Classe {
+	switch d := lote.Classificar(pedidoTroca.MigracoesBase, pedidoTroca.MigracoesAlvo, p.HistoricoBanco); d.Classe {
 	case lote.RequerEnsaio:
 		if p.Transicao == nil {
 			return deferir("migracao_sem_troca_integrada")
@@ -91,7 +91,7 @@ func executarVia(ctx context.Context, p Pedido, a Adocao, c compose.Configuracao
 			return deferir("transicao_sem_migracoes")
 		}
 		// O emissor de referência só prova a passagem do primeiro pai.
-		if troca.MigracoesAlvo.PrimeiroPai != v.Base {
+		if pedidoTroca.MigracoesAlvo.PrimeiroPai != v.Base {
 			return deferir("primeiro_pai_divergente")
 		}
 		if p.Transicao != nil {
@@ -100,13 +100,13 @@ func executarVia(ctx context.Context, p Pedido, a Adocao, c compose.Configuracao
 	default:
 		return deferir(string(d.Classe))
 	}
-	if c.Executor == nil || a.Motor.ConferirLegado == nil || a.Motor.Alvo != troca.AlvoOperacional || a.Motor.AncoraQualificacaoSHA256 == "" {
+	if c.Executor == nil || a.Motor.ConferirLegado == nil || a.Motor.Alvo != pedidoTroca.AlvoOperacional || a.Motor.AncoraQualificacaoSHA256 == "" {
 		return deferir("autoridade_nao_comprovada")
 	}
-	troca.Plano = plano
+	pedidoTroca.Plano = plano
 	cfg := a.Motor
 	guardas := &partidaConferida{
-		Executor: c.Executor, decidir: decidir, conferirLegado: cfg.ConferirLegado, alvo: troca.AlvoOperacional,
+		Executor: c.Executor, decidir: decidir, conferirLegado: cfg.ConferirLegado, alvo: pedidoTroca.AlvoOperacional,
 	}
 	cfg.ConferirLegado = guardas.conferir
 	motor, err := execucao.Abrir(cfg)
@@ -114,11 +114,11 @@ func executarVia(ctx context.Context, p Pedido, a Adocao, c compose.Configuracao
 		return deferir("motor_indisponivel")
 	}
 	c.Executor = guardas
-	var r implantacao.Resultado
+	var r troca.Resultado
 	if p.Transicao != nil {
-		r = transicao(ctx, troca, c, motor, *p.Transicao)
+		r = transicao(ctx, pedidoTroca, c, motor, *p.Transicao)
 	} else {
-		r = implantar(ctx, troca, c, motor)
+		r = implantar(ctx, pedidoTroca, c, motor)
 	}
 	if guardas.bloqueio != "" {
 		// Se já houve intenção, o resultado permanece incerto e bloqueia
@@ -128,8 +128,8 @@ func executarVia(ctx context.Context, p Pedido, a Adocao, c compose.Configuracao
 	return r
 }
 
-func deferir(motivo string) implantacao.Resultado {
-	return implantacao.Resultado{Estado: implantacao.Deferido, Motivo: motivo}
+func deferir(motivo string) troca.Resultado {
+	return troca.Resultado{Estado: troca.Deferido, Motivo: motivo}
 }
 
 // A janela limita os efeitos, inclusive o DDL quando houver. Após a partida
@@ -172,7 +172,7 @@ func (p *partidaConferida) conferirJanela() bool {
 	return true
 }
 
-func (p *partidaConferida) ExecutarCompose(ctx context.Context, socket observacao.SocketEsperado, partida implantacao.Partida) error {
+func (p *partidaConferida) ExecutarCompose(ctx context.Context, socket observacao.SocketEsperado, partida troca.Partida) error {
 	if p.partidaConcluida {
 		return execucao.ErrIncerta
 	}

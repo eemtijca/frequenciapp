@@ -25,11 +25,11 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 const (
@@ -61,7 +61,7 @@ func TestPrimeiroPaiDDLQA(t *testing.T) {
 	t.Logf("base=%s alvo=%s primeiro_pai=%s ddl_sha256=%s classe=%s", git.base.Revisao, git.alvo.Revisao, git.alvo.PrimeiroPai, d.Novas[0].SHA256, d.Classe)
 
 	t.Run("filho direto gera somente a expectativa aditiva", func(t *testing.T) {
-		e, err := implantacao.CalcularExpectativaAditiva(p.Troca, p.HistoricoBanco, p.Transicao.Plano, soma(string(c.Prova)))
+		e, err := troca.CalcularExpectativaAditiva(p.Troca, p.HistoricoBanco, p.Transicao.Plano, soma(string(c.Prova)))
 		if err != nil {
 			t.Fatalf("expectativa do primeiro DDL aditivo recusada: %v", err)
 		}
@@ -76,14 +76,14 @@ func TestPrimeiroPaiDDLQA(t *testing.T) {
 	t.Run("evidência da troca deve coincidir com o plano selado", func(t *testing.T) {
 		for _, caso := range []struct {
 			nome    string
-			alterar func(*implantacao.Vinculo)
+			alterar func(*troca.Vinculo)
 		}{
-			{"projeto", func(v *implantacao.Vinculo) { v.Projeto = "outro" }},
-			{"base", func(v *implantacao.Vinculo) { v.Base = git.salto.Revisao }},
-			{"alvo", func(v *implantacao.Vinculo) { v.Alvo = git.salto.Revisao }},
-			{"referência", func(v *implantacao.Vinculo) { v.Referencia = imagemRef("c") }},
-			{"modelo base", func(v *implantacao.Vinculo) { v.SHA256ModeloBase = soma("outro modelo base") }},
-			{"modelo alvo", func(v *implantacao.Vinculo) { v.SHA256ModeloAlvo = soma("outro modelo alvo") }},
+			{"projeto", func(v *troca.Vinculo) { v.Projeto = "outro" }},
+			{"base", func(v *troca.Vinculo) { v.Base = git.salto.Revisao }},
+			{"alvo", func(v *troca.Vinculo) { v.Alvo = git.salto.Revisao }},
+			{"referência", func(v *troca.Vinculo) { v.Referencia = imagemRef("c") }},
+			{"modelo base", func(v *troca.Vinculo) { v.SHA256ModeloBase = soma("outro modelo base") }},
+			{"modelo alvo", func(v *troca.Vinculo) { v.SHA256ModeloAlvo = soma("outro modelo alvo") }},
 		} {
 			t.Run(caso.nome, func(t *testing.T) {
 				outro := p
@@ -107,22 +107,22 @@ func TestPrimeiroPaiDDLQA(t *testing.T) {
 		if err := migrador.ValidarTransicao(pedido); !errors.Is(err, migrador.ErrLote) {
 			t.Fatalf("par aditivo não foi recusado pela política histórica: %v", err)
 		}
-		if v, err := implantacao.VinculoTransicao(p.Troca, p.Transicao.Plano, soma(string(c.Prova))); v != (autoridade.Vinculo{}) ||
+		if v, err := troca.VinculoTransicao(p.Troca, p.Transicao.Plano, soma(string(c.Prova))); v != (autoridade.Vinculo{}) ||
 			err == nil || err.Error() != "lote_fora_da_transicao_qualificada" {
 			t.Fatalf("esperava recusa da montagem do vínculo antes de assinar: %v", err)
 		}
 		// Prova administrativa válida não suprime a falta do recibo composto.
 		invalida := c
 		invalida.Assinatura = nil
-		exigir(t, Executar(t.Context(), p, a, invalida), implantacao.Deferido, "prova_da_transicao_nao_confirmada")
-		exigir(t, Executar(t.Context(), p, a, c), implantacao.Deferido, "qualificacao_nao_confirmada")
+		exigir(t, Executar(t.Context(), p, a, invalida), troca.Deferido, "prova_da_transicao_nao_confirmada")
+		exigir(t, Executar(t.Context(), p, a, c), troca.Deferido, "qualificacao_nao_confirmada")
 		t.Log("prova administrativa admitida; lote não admitido na montagem do recibo composto")
 	})
 
 	t.Run("DDL não cai na troca exclusiva", func(t *testing.T) {
 		sem := p
 		sem.Transicao = nil
-		exigir(t, Executar(t.Context(), sem, a, c), implantacao.Deferido, "migracao_sem_troca_integrada")
+		exigir(t, Executar(t.Context(), sem, a, c), troca.Deferido, "migracao_sem_troca_integrada")
 	})
 
 	t.Run("mesma árvore com primeiro pai diferente", func(t *testing.T) {
@@ -134,7 +134,7 @@ func TestPrimeiroPaiDDLQA(t *testing.T) {
 		}
 		exigirRecusaAditivaQA(t, outro, cfg, "primeiro_pai_divergente")
 		cfg.Executor = c.Executor
-		exigir(t, Executar(t.Context(), outro, a, cfg), implantacao.Deferido, d.Motivo)
+		exigir(t, Executar(t.Context(), outro, a, cfg), troca.Deferido, d.Motivo)
 	})
 
 	t.Run("outro blob aditivo no filho direto", func(t *testing.T) {
@@ -147,12 +147,12 @@ func TestPrimeiroPaiDDLQA(t *testing.T) {
 		// vem do aprovado para o irmão, para testar a diferença dos bytes.
 		outro.Transicao.Plano.Aprovacao.Novas = p.Transicao.Plano.Aprovacao.Novas
 		exigirRecusaAditivaQA(t, outro, cfg, "historico_ou_migracoes_divergentes")
-		if _, err := implantacao.VinculoTransicao(outro.Troca, outro.Transicao.Plano, soma(string(cfg.Prova))); err == nil ||
+		if _, err := troca.VinculoTransicao(outro.Troca, outro.Transicao.Plano, soma(string(cfg.Prova))); err == nil ||
 			err.Error() != "historico_ou_migracoes_divergentes" {
 			t.Fatalf("lote divergente não foi recusado antes da política histórica: %v", err)
 		}
 		cfg.Executor = c.Executor
-		exigir(t, Executar(t.Context(), outro, a, cfg), implantacao.Deferido, "qualificacao_nao_confirmada")
+		exigir(t, Executar(t.Context(), outro, a, cfg), troca.Deferido, "qualificacao_nao_confirmada")
 	})
 
 	t.Run("filho direto com SQL não aditivo e pin coerente", func(t *testing.T) {
@@ -196,7 +196,7 @@ func TestPrimeiroPaiDDLQA(t *testing.T) {
 
 func exigirRecusaAditivaQA(t *testing.T, p Pedido, c compose.Configuracao, motivo string) {
 	t.Helper()
-	e, err := implantacao.CalcularExpectativaAditiva(p.Troca, p.HistoricoBanco, p.Transicao.Plano, soma(string(c.Prova)))
+	e, err := troca.CalcularExpectativaAditiva(p.Troca, p.HistoricoBanco, p.Transicao.Plano, soma(string(c.Prova)))
 	if err == nil || err.Error() != motivo || e.Vinculo != (autoridade.Vinculo{}) || e.Lote.Anteriores != nil || e.Lote.Novas != nil {
 		t.Fatalf("esperava recusa %q sem expectativa: %+v, %v", motivo, e, err)
 	}
@@ -210,7 +210,7 @@ func (s semTransporteDDLQA) ConferirSocket(context.Context, observacao.SocketEsp
 	return execucao.ErrIncerta
 }
 
-func (s semTransporteDDLQA) ExecutarCompose(context.Context, observacao.SocketEsperado, implantacao.Partida) error {
+func (s semTransporteDDLQA) ExecutarCompose(context.Context, observacao.SocketEsperado, troca.Partida) error {
 	s.t.Fatal("admissão tentou iniciar o app")
 	return execucao.ErrIncerta
 }
@@ -312,21 +312,21 @@ func prepararAdmissaoDDLQA(t *testing.T, base, alvo lote.Inventario) (Pedido, co
 	p := pedidoSintetico("a", "b")
 	p.Modelos.Base, p.Modelos.Alvo = base.Revisao, alvo.Revisao
 	p.Modelos.BaseJSON, p.Modelos.AlvoJSON = fmt.Sprintf(modelo, imagemRef("a"), base.Revisao), fmt.Sprintf(modelo, imagemRef("b"), alvo.Revisao)
-	plano, err := implantacao.Preparar(p.Modelos)
+	plano, err := troca.Preparar(p.Modelos)
 	if err != nil {
 		t.Fatal(err)
 	}
 	v := plano.Dados()
 	e := &p.Troca
 	e.Plano, e.MigracoesBase, e.MigracoesAlvo = plano, base, alvo
-	e.Identidade = implantacao.Identidade{Daemon: "engine-qa", Projeto: "qa", Banco: hex64("7"), Redes: map[string]string{"qa_interna": hex64("6")},
-		Preservados: map[string]implantacao.Instancia{"db": {ID: hex64("8"), Inicio: "2026-11-29T07:00:00Z"}}}
-	e.AppBase = implantacao.App{Instancia: implantacao.Instancia{ID: hex64("a"), Inicio: "2026-11-29T07:00:00Z"},
+	e.Identidade = troca.Identidade{Daemon: "engine-qa", Projeto: "qa", Banco: hex64("7"), Redes: map[string]string{"qa_interna": hex64("6")},
+		Preservados: map[string]troca.Instancia{"db": {ID: hex64("8"), Inicio: "2026-11-29T07:00:00Z"}}}
+	e.AppBase = troca.App{Instancia: troca.Instancia{ID: hex64("a"), Inicio: "2026-11-29T07:00:00Z"},
 		ImagemID: digest("a"), Revisao: v.Base, RevisaoSaude: v.Base, SHA256Modelo: v.SHA256ModeloBase, Saudavel: true}
-	e.Evidencia = implantacao.EvidenciaAtestada{Vinculo: v, ImagemBaseID: digest("a"), ImagemAlvoID: digest("b")}
+	e.Evidencia = troca.EvidenciaAtestada{Vinculo: v, ImagemBaseID: digest("a"), ImagemAlvoID: digest("b")}
 	imagem := autoridade.Imagem{Referencia: v.Referencia, Manifesto: digest("b"), Config: digest("b"), ID: digest("b")}
-	e.Qualificacao = implantacao.Qualificacao{Politica: autoridade.Politica{ChavePublica: novaChaveDDLQA(t).Public().(ed25519.PublicKey), Epoca: 1, ValidadeMaxima: time.Minute}, ImagemAlvo: imagem, PerfilSHA256: hex64("5")}
-	p.Transicao = &implantacao.Transicao{}
+	e.Qualificacao = troca.Qualificacao{Politica: autoridade.Politica{ChavePublica: novaChaveDDLQA(t).Public().(ed25519.PublicKey), Epoca: 1, ValidadeMaxima: time.Minute}, ImagemAlvo: imagem, PerfilSHA256: hex64("5")}
+	p.Transicao = &troca.Transicao{}
 	m := &p.Transicao.Plano
 	m.Vinculo = autoridade.Vinculo{AlvoOperacional: e.AlvoOperacional, Base: v.Base, Alvo: v.Alvo, ImagemBaseID: e.AppBase.ImagemID,
 		ImagemAlvo: imagem, ModeloBaseSHA256: v.SHA256ModeloBase, ModeloAlvoSHA256: v.SHA256ModeloAlvo, PerfilSHA256: e.Qualificacao.PerfilSHA256}
@@ -380,19 +380,19 @@ func conferirMudancaDeBackupDDLQA(t *testing.T, p Pedido, prova string) {
 	// Este é apenas o teste criptográfico do vínculo. Não há declaração de
 	// ensaio bem-sucedido nem pacote aproveitável na entrada de atualização.
 	plano := p.Transicao.Plano
-	antes, err := implantacao.CalcularExpectativaAditiva(p.Troca, p.HistoricoBanco, plano, prova)
+	antes, err := troca.CalcularExpectativaAditiva(p.Troca, p.HistoricoBanco, plano, prova)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Mudar o corte administrativo não muda o pin do backup.
-	corte, err := implantacao.CalcularExpectativaAditiva(p.Troca, p.HistoricoBanco, plano, soma("outra prova de configuração"))
+	corte, err := troca.CalcularExpectativaAditiva(p.Troca, p.HistoricoBanco, plano, soma("outra prova de configuração"))
 	if err != nil || corte.Vinculo.PlanoSHA256 == antes.Vinculo.PlanoSHA256 || corte.Vinculo.BackupSHA256 != antes.Vinculo.BackupSHA256 {
 		t.Fatalf("corte administrativo não vinculado ao plano: %v", err)
 	}
 	t.Run("testemunho muda somente o vínculo do plano", func(t *testing.T) {
 		outro := plano
 		outro.TestemunhoSHA256 = soma("outra recuperação sintética")
-		testemunho, err := implantacao.CalcularExpectativaAditiva(p.Troca, p.HistoricoBanco, outro, prova)
+		testemunho, err := troca.CalcularExpectativaAditiva(p.Troca, p.HistoricoBanco, outro, prova)
 		if err != nil || testemunho.Vinculo.PlanoSHA256 == antes.Vinculo.PlanoSHA256 {
 			t.Fatalf("testemunho não vinculado ao plano: %v", err)
 		}
@@ -403,7 +403,7 @@ func conferirMudancaDeBackupDDLQA(t *testing.T, p Pedido, prova string) {
 		}
 	})
 	plano.Aprovacao.BackupSHA256 = soma("cifra sintética nova")
-	depois, err := implantacao.CalcularExpectativaAditiva(p.Troca, p.HistoricoBanco, plano, prova)
+	depois, err := troca.CalcularExpectativaAditiva(p.Troca, p.HistoricoBanco, plano, prova)
 	if err != nil {
 		t.Fatal(err)
 	}

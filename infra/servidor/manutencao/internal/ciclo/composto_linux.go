@@ -13,12 +13,12 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao/recuperacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 // PedidoComposto vem do provisionador. A atualização não traz prova nem
@@ -42,7 +42,7 @@ type EmitirComposto func(context.Context, migracao.Plano) (compose.Emissao, stri
 
 type ResultadoComposto struct {
 	Preparo      ResultadoPreparoComposto
-	Atualizacao  implantacao.Resultado
+	Atualizacao  troca.Resultado
 	ReciboSHA256 string
 }
 
@@ -98,7 +98,7 @@ func (p PedidoComposto) confereEntrada() bool {
 		m.Vinculo.PlanoSHA256 != "" || m.Vinculo.BackupSHA256 != "" {
 		return false
 	}
-	plano, err := implantacao.Preparar(at.Modelos)
+	plano, err := troca.Preparar(at.Modelos)
 	return err == nil && plano.Dados() == v && lote.Classificar(t.MigracoesBase, t.MigracoesAlvo, at.HistoricoBanco).Classe == lote.RequerEnsaio
 }
 
@@ -139,7 +139,7 @@ func (c *cicloCopia) emitirEConsumir(ctx context.Context, p PedidoComposto, f co
 			return recuperacao.ErrBackup
 		}
 		// Esta checagem é pura: o digest da configuração só existirá após o ensaio.
-		if _, err := implantacao.CalcularExpectativaAditiva(at.Troca, at.HistoricoBanco, plano, material.Backup.TestemunhoSHA256); err != nil {
+		if _, err := troca.CalcularExpectativaAditiva(at.Troca, at.HistoricoBanco, plano, material.Backup.TestemunhoSHA256); err != nil {
 			return err
 		}
 		c.vinculo.PlanoComposto = plano.VinculoQualificacao()
@@ -164,7 +164,7 @@ func (c *cicloCopia) emitirEConsumir(ctx context.Context, p PedidoComposto, f co
 	}
 	r.ReciboSHA256 = pin
 	c.vinculo.Etapa, c.vinculo.ReciboQualificacaoSHA256 = VerificarAtualizacao, pin
-	at.Transicao = &implantacao.Transicao{Plano: plano, Ensaio: ensaio}
+	at.Transicao = &troca.Transicao{Plano: plano, Ensaio: ensaio}
 	at.Troca.Qualificacao.Pacote = prova.Recibo
 	p.Compose.Prova, p.Compose.Assinatura = prova.Prova, prova.Assinatura
 	p.Compose.Executor = executorConferido{Executor: p.Compose.Executor, conferir: c.conferir}

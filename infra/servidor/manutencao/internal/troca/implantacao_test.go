@@ -1,5 +1,5 @@
 // Especifica a troca da imagem e a preservação da intenção após resultado incerto.
-package implantacao_test
+package troca_test
 
 import (
 	"context"
@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 func TestImplantaSomenteImagemAtestadaEConfirmaSobATrava(t *testing.T) {
@@ -43,14 +43,14 @@ func TestImplantaSomenteImagemAtestadaEConfirmaSobATrava(t *testing.T) {
 		}
 	}
 	var dados []byte
-	d.partida = func(ctx context.Context, _ implantacao.Partida) error {
+	d.partida = func(ctx context.Context, _ troca.Partida) error {
 		exigirTrava(ctx)
 		intencao = filepath.Join(a.RaizJournal, a.exigirTentativas(t, 1)[0].Name())
 		dados = lerIntencaoAtualizacao(t, intencao, a.Alvo)
 		return nil
 	}
-	r := implantacao.Implantar(t.Context(), p, d, a.abrir(t))
-	if r.Estado != implantacao.Confirmado || r.Motivo != "app_atualizado" || d.eventos != "observar,subir,observar," {
+	r := troca.Implantar(t.Context(), p, d, a.abrir(t))
+	if r.Estado != troca.Confirmado || r.Motivo != "app_atualizado" || d.eventos != "observar,subir,observar," {
 		t.Fatalf("troca não confirmada: %+v %s", r, d.eventos)
 	}
 	a.exigirTentativas(t, 1)
@@ -62,43 +62,43 @@ func TestImplantaSomenteImagemAtestadaEConfirmaSobATrava(t *testing.T) {
 
 func id(c string) string { return strings.Repeat(c, 64) }
 
-func pedido(t *testing.T) (implantacao.Pedido, *duble) {
+func pedido(t *testing.T) (troca.Pedido, *duble) {
 	t.Helper()
-	p, e := implantacao.Preparar(configuracao())
+	p, e := troca.Preparar(configuracao())
 	if e != nil {
 		t.Fatal(e)
 	}
 	v := p.Dados()
-	instancia := func(c string) implantacao.Instancia {
-		return implantacao.Instancia{ID: id(c), Inicio: "2026-05-20T16:00:00Z"}
+	instancia := func(c string) troca.Instancia {
+		return troca.Instancia{ID: id(c), Inicio: "2026-05-20T16:00:00Z"}
 	}
 	const nome = "20260212000000_inicial"
 	const sql = "-- conteúdo sintético da migração já aplicada\n"
 	migracoes := []lote.Entrada{{Caminho: "prisma/migrations", Modo: "040000"}, {Caminho: "prisma/migrations/" + nome, Modo: "040000"}, {Caminho: "prisma/migrations/" + nome + "/migration.sql", Modo: "100644", Conteudo: sql}}
-	anterior := implantacao.Observacao{
-		Identidade:        implantacao.Identidade{Projeto: v.Projeto, Daemon: "daemon-da-prova", Banco: id("9"), Redes: map[string]string{"prova-fa_interna": id("8")}, Preservados: map[string]implantacao.Instancia{"db": instancia("d"), "caddy": instancia("e")}},
-		App:               implantacao.App{Instancia: instancia("1"), ImagemID: "sha256:" + id("2"), Revisao: base, RevisaoSaude: base, Saudavel: true, SHA256Modelo: v.SHA256ModeloBase},
+	anterior := troca.Observacao{
+		Identidade:        troca.Identidade{Projeto: v.Projeto, Daemon: "daemon-da-prova", Banco: id("9"), Redes: map[string]string{"prova-fa_interna": id("8")}, Preservados: map[string]troca.Instancia{"db": instancia("d"), "caddy": instancia("e")}},
+		App:               troca.App{Instancia: instancia("1"), ImagemID: "sha256:" + id("2"), Revisao: base, RevisaoSaude: base, Saudavel: true, SHA256Modelo: v.SHA256ModeloBase},
 		ImagemCandidataID: "sha256:" + id("3"), Historico: []lote.Registro{{Nome: nome, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(sql))), Completa: true}},
 	}
 	posterior := anterior
-	posterior.App = implantacao.App{Instancia: instancia("4"), ImagemID: anterior.ImagemCandidataID, Revisao: alvo, RevisaoSaude: alvo, Saudavel: true, SHA256Modelo: v.SHA256ModeloAlvo}
-	pedido := implantacao.Pedido{AlvoOperacional: id("6"), Plano: p, Identidade: anterior.Identidade, AppBase: anterior.App,
+	posterior.App = troca.App{Instancia: instancia("4"), ImagemID: anterior.ImagemCandidataID, Revisao: alvo, RevisaoSaude: alvo, Saudavel: true, SHA256Modelo: v.SHA256ModeloAlvo}
+	pedido := troca.Pedido{AlvoOperacional: id("6"), Plano: p, Identidade: anterior.Identidade, AppBase: anterior.App,
 		MigracoesBase: lote.Inventario{Revisao: base, Entradas: migracoes}, MigracoesAlvo: lote.Inventario{Revisao: alvo, Entradas: migracoes},
-		Evidencia: implantacao.EvidenciaAtestada{Vinculo: v, ImagemBaseID: anterior.App.ImagemID, ImagemAlvoID: anterior.ImagemCandidataID},
+		Evidencia: troca.EvidenciaAtestada{Vinculo: v, ImagemBaseID: anterior.App.ImagemID, ImagemAlvoID: anterior.ImagemCandidataID},
 	}
 	qualificarPedido(t, &pedido, anterior.Historico)
 	return pedido, &duble{anterior: anterior, posterior: posterior}
 }
 
 type duble struct {
-	anterior, posterior implantacao.Observacao
+	anterior, posterior troca.Observacao
 	eventos             string
 	fezPartida          bool
-	partida             func(context.Context, implantacao.Partida) error
+	partida             func(context.Context, troca.Partida) error
 	observando          func(context.Context)
 }
 
-func (d *duble) Observar(ctx context.Context, _ implantacao.Plano) (implantacao.Observacao, error) {
+func (d *duble) Observar(ctx context.Context, _ troca.Plano) (troca.Observacao, error) {
 	d.eventos += "observar,"
 	if d.observando != nil {
 		d.observando(ctx)
@@ -109,7 +109,7 @@ func (d *duble) Observar(ctx context.Context, _ implantacao.Plano) (implantacao.
 	return d.anterior, nil
 }
 
-func (d *duble) AplicarApp(ctx context.Context, p implantacao.Partida) error {
+func (d *duble) AplicarApp(ctx context.Context, p troca.Partida) error {
 	d.eventos += "subir,"
 	if _, e := p.ComandoCompose(ctx); e != nil {
 		return e

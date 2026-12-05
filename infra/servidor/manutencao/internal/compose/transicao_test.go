@@ -6,25 +6,25 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 func TestProvaDeConfiguracaoNaoTransitaEntreClasses(t *testing.T) {
 	e := prepararEnsaio(t)
-	if r := ImplantarComMigracao(t.Context(), e.p, e.c, e.motor, implantacao.Transicao{}); r.Motivo != "prova_da_transicao_nao_confirmada" {
+	if r := ImplantarComMigracao(t.Context(), e.p, e.c, e.motor, troca.Transicao{}); r.Motivo != "prova_da_transicao_nao_confirmada" {
 		t.Fatalf("Prova de troca sem DDL chegou à transição: %+v", r)
 	}
 	e.prova.Papel = PapelProvaTransicao
 	e.assinar(t)
-	if r := ImplantarComMigracao(t.Context(), e.p, e.c, e.motor, implantacao.Transicao{}); r.Motivo != "prova_da_transicao_nao_confirmada" {
+	if r := ImplantarComMigracao(t.Context(), e.p, e.c, e.motor, troca.Transicao{}); r.Motivo != "prova_da_transicao_nao_confirmada" {
 		t.Fatalf("Papel novo aceito com assinatura do contexto antigo: %+v", r)
 	}
 	e.assinarComContexto(t, ContextoAssinaturaTransicao)
 	if r := Implantar(t.Context(), e.p, e.c, e.motor); r.Motivo != "prova_de_configuracao_nao_confirmada" {
 		t.Fatalf("Prova composta chegou à troca sem DDL: %+v", r)
 	}
-	if r := ImplantarComMigracao(t.Context(), e.p, e.c, e.motor, implantacao.Transicao{}); r.Motivo != "entrada_indisponivel" {
+	if r := ImplantarComMigracao(t.Context(), e.p, e.c, e.motor, troca.Transicao{}); r.Motivo != "entrada_indisponivel" {
 		t.Fatalf("Prova composta não chegou à validação da transição: %+v", r)
 	}
 	e.exigirJournal(t, 0, false)

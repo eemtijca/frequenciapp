@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 func TestDDLPrimeiroPaiObservacaoRestrita(t *testing.T) {
@@ -51,7 +51,7 @@ func TestDDLPrimeiroPaiObservacaoRestrita(t *testing.T) {
 						<-ctx.Done()
 						return RetratoAditivo{}, ctx.Err()
 					}
-					r := implantacao.Observacao{Identidade: e.p.Identidade, App: e.p.AppBase,
+					r := troca.Observacao{Identidade: e.p.Identidade, App: e.p.AppBase,
 						ImagemCandidataID: e.prova.Evidencia.ImagemAlvoID, Historico: historicos[leituras-1]}
 					return RetratoAditivo{Fase: f, ProvaSHA256: digest, Estado: r}, nil
 				},
@@ -83,7 +83,7 @@ func TestDDLPrimeiroPaiObservacaoRestrita(t *testing.T) {
 				}
 			case "digest de outra prova", "cancelamento":
 				esperadas = 1
-				if _, err := r.Observar(pedido, e.p.Plano); err == nil || r.AplicarApp(ctx, implantacao.Partida{}) == nil {
+				if _, err := r.Observar(pedido, e.p.Plano); err == nil || r.AplicarApp(ctx, troca.Partida{}) == nil {
 					t.Fatal("retrato sem vínculo ou cancelado autorizou a partida")
 				}
 			case "alvo antes da partida":

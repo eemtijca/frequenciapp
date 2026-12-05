@@ -19,8 +19,8 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 func TestCicloElegivelRecusaDDLAntesDeQualquerEfeito(t *testing.T) {
@@ -48,7 +48,7 @@ func TestCicloElegivelRecusaDDLAntesDeQualquerEfeito(t *testing.T) {
 	precisa(t, os.Mkdir(journal, 0700))
 	p := ciclo.PedidoElegivel{Modo: rotina.Agendado, HistoricoAgenda: agenda.Historico{Completo: true}}
 	p.Recuperacao.Origem = rotina.Adocao{Alvo: strings.Repeat("a", 64), RaizJournal: journal, Janela: agenda.Politica{FimMinuto: 1440, Tentativas: 1, Intervalo: time.Minute}}
-	p.Atualizacao.Transicao = &implantacao.Transicao{}
+	p.Atualizacao.Transicao = &troca.Transicao{}
 	r, err := ciclo.ExecutarElegivel(t.Context(), s, p, ciclo.AutoridadeElegivel{
 		Conferir: func(context.Context, ciclo.VinculoElegivel) error {
 			t.Fatal("DDL alcançou a autoridade operacional")
@@ -59,7 +59,7 @@ func TestCicloElegivelRecusaDDLAntesDeQualquerEfeito(t *testing.T) {
 			return "", nil
 		},
 	})
-	if err != nil || r.Geracao != m || r.Atualizacao.Estado != implantacao.Deferido || r.Atualizacao.Motivo != "ddl_fora_do_ciclo" || sondas != 1 {
+	if err != nil || r.Geracao != m || r.Atualizacao.Estado != troca.Deferido || r.Atualizacao.Motivo != "ddl_fora_do_ciclo" || sondas != 1 {
 		t.Fatalf("Recusa deve seguir exatamente uma seleção autenticada: %+v, %v; sondas %d", r, err, sondas)
 	}
 	j, err := execucao.InspecionarRetrato(journal, p.Recuperacao.Origem.Alvo, "")

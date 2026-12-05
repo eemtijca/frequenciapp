@@ -7,9 +7,9 @@ import (
 	"crypto/ed25519"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retrato"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
 )
 
 // ConfiguracaoConciliacao recebe os pins administrativos originais e o atestado
@@ -23,29 +23,29 @@ type ConfiguracaoConciliacao struct {
 
 // ConciliarComMigracao autentica a prova original de configuração e usa apenas
 // os observacaoes da fase alvo. Não recebe executor nem exige recibo vigente.
-func ConciliarComMigracao(ctx context.Context, p implantacao.Pedido, c ConfiguracaoConciliacao, m *execucao.Motor, tr implantacao.Transicao) implantacao.Resultado {
+func ConciliarComMigracao(ctx context.Context, p troca.Pedido, c ConfiguracaoConciliacao, m *execucao.Motor, tr troca.Transicao) troca.Resultado {
 	if ctx == nil || ctx.Err() != nil || m == nil {
-		return implantacao.Resultado{Estado: implantacao.Deferido, Motivo: "runtime_indisponivel"}
+		return troca.Resultado{Estado: troca.Deferido, Motivo: "runtime_indisponivel"}
 	}
 	if len(c.Encerramento.Chave) != ed25519.PublicKeySize || bytes.Equal(c.Chave, c.Encerramento.Chave) ||
 		bytes.Equal(c.Encerramento.Chave, p.Qualificacao.Politica.ChavePublica) {
-		return implantacao.Resultado{Estado: implantacao.Inconclusivo, Motivo: "encerramento_dos_executores_nao_comprovado"}
+		return troca.Resultado{Estado: troca.Inconclusivo, Motivo: "encerramento_dos_executores_nao_comprovado"}
 	}
 	prova, sha, ok := autenticarPapel(Configuracao{Chave: c.Chave, Prova: c.Prova, Assinatura: c.Assinatura}, p,
 		PapelProvaTransicao, ContextoAssinaturaTransicao)
 	if !ok {
-		return implantacao.Resultado{Estado: implantacao.Inconclusivo, Motivo: "prova_da_transicao_nao_confirmada"}
+		return troca.Resultado{Estado: troca.Inconclusivo, Motivo: "prova_da_transicao_nao_confirmada"}
 	}
 	p.Evidencia = prova.Evidencia
 	tr.Ensaio.Destino.SocketEsperado = prova.Base.Banco.Socket
-	return implantacao.ConciliarComMigracao(ctx, p, observacaoTransicao{prova}, m, tr, sha, c.Encerramento)
+	return troca.ConciliarComMigracao(ctx, p, observacaoTransicao{prova}, m, tr, sha, c.Encerramento)
 }
 
 type observacaoTransicao struct{ prova ProvaConfiguracao }
 
-func (o observacaoTransicao) ObservarAlvo(ctx context.Context, p implantacao.Plano) (implantacao.Observacao, error) {
+func (o observacaoTransicao) ObservarAlvo(ctx context.Context, p troca.Plano) (troca.Observacao, error) {
 	if ctx == nil || ctx.Err() != nil || p.Dados() != o.prova.Evidencia.Vinculo {
-		return implantacao.Observacao{}, errRetrato
+		return troca.Observacao{}, errRetrato
 	}
 	return observarFase(ctx, retrato.Observar, o.prova.faseAlvo(), o.prova.ImpressaoBanco, o.prova.Evidencia.SHA256ModeloAlvo)
 }
