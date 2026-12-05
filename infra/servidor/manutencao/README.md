@@ -2,7 +2,7 @@
 
 # Manutenção em Go
 
-Este módulo reúne o código da nova manutenção da instalação Docker Compose. A CLI de diagnóstico lê retratos exportados e também o estado de um perfil Compose instalado. O supervisor one-shot é um binário separado e não autoriza operação na instalação real. As entradas legadas que ainda executam ou autorizam escrita permanecem inalteradas.
+Este módulo reúne o código da nova manutenção da instalação Docker Compose. O comando de diagnóstico fica em `cmd/frequenciapp-manutencao`; a leitura dos retratos e do estado de um perfil Compose fica em `internal/diagnostico`. O supervisor one-shot é um binário separado e não autoriza operação na instalação real. As entradas legadas que ainda executam ou autorizam escrita permanecem inalteradas.
 
 ## Diagnóstico local
 
@@ -11,7 +11,7 @@ Compile em Linux com Go 1.26. O job `manutencao-go` no workflow `Servidor` fixa 
 ```bash
 cd infra/servidor/manutencao
 GOTOOLCHAIN=local go test ./...
-CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -o frequenciapp-manutencao .
+CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -o frequenciapp-manutencao ./cmd/frequenciapp-manutencao
 GOTOOLCHAIN=local go build -o frequenciapp-manutencao-supervisor ./cmd/frequenciapp-manutencao-supervisor
 ```
 

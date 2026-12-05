@@ -21,12 +21,12 @@ rc=0
   --setenv GOTOOLCHAIN local --setenv GOENV off --setenv GOPROXY off --setenv GOSUMDB off --setenv GOWORK off \
   --setenv CGO_ENABLED 0 --setenv GOMAXPROCS 2 --chdir /src /bin/bash -ec '
     test ! -S /run/docker.sock && test ! -e /home/ubuntu && test "$(wc -l </proc/net/route)" = 1
-    go build -ldflags=-buildid=prova-1 -o /out/motor-v1 .
-    go build -ldflags=-buildid=prova-2 -o /out/motor-v2 .
+    go build -ldflags=-buildid=prova-1 -o /out/motor-v1 ./cmd/frequenciapp-manutencao
+    go build -ldflags=-buildid=prova-2 -o /out/motor-v2 ./cmd/frequenciapp-manutencao
     go build -o /out/motor-defeituoso /out/defeito.go
-    printf "%s\n" "{\"Replace\":{\"/src/operacao_qa.go\":\"/src/internal/geracoes/testdata/operacao_qa.go\"}}" > /out/overlay.json
+    printf "%s\n" "{\"Replace\":{\"/src/cmd/frequenciapp-manutencao/operacao_qa.go\":\"/src/internal/geracoes/testdata/operacao_qa.go\"}}" > /out/overlay.json
     for versao in 1 2; do
-      go build -overlay=/out/overlay.json -ldflags="-X main.geracaoQA=$versao" -o "/out/retomada-v$versao" .
+      go build -overlay=/out/overlay.json -ldflags="-X main.geracaoQA=$versao" -o "/out/retomada-v$versao" ./cmd/frequenciapp-manutencao
     done
     go test -c -o /out/prova.test ./internal/geracoes
   ' > "$rodada/build.log" 2>&1 || rc=$?

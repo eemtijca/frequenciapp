@@ -7,10 +7,9 @@ import (
 	"fmt"
 	"io"
 	"os"
-)
 
-const invalido = 2
-const divergente = 3
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/diagnostico"
+)
 
 func executar(args []string, saida, erros io.Writer) int {
 	if len(args) > 0 {
@@ -23,34 +22,34 @@ func executar(args []string, saida, erros io.Writer) int {
 		case "estado":
 			p := fs.String("prefixo", "/opt/frequenciapp-controlador", "prefixo administrativo do controlador Compose")
 			a := fs.String("alvo", "", "identidade esperada do alvo adotado")
-			if fs.Parse(args[1:]) == nil && fs.NArg() == 0 && *p != "" && hashValido(*a) {
-				valor, codigo = estadoControlador(*p, *a)
+			if fs.Parse(args[1:]) == nil && fs.NArg() == 0 && *p != "" && diagnostico.HashValido(*a) {
+				valor, codigo = diagnostico.EstadoControlador(*p, *a)
 			}
 		case "status":
 			d := fs.String("diretorio", "", "diretório de um retrato exportado")
 			a := fs.String("alvo", "", "identidade esperada do alvo")
-			if fs.Parse(args[1:]) == nil && fs.NArg() == 0 && *d != "" && hashValido(*a) {
-				valor, codigo = status(*d, *a)
+			if fs.Parse(args[1:]) == nil && fs.NArg() == 0 && *d != "" && diagnostico.HashValido(*a) {
+				valor, codigo = diagnostico.Status(*d, *a)
 			}
 		case "status-go":
 			d := fs.String("diretorio", "", "raiz exportada do journal Go")
 			a := fs.String("alvo", "", "identidade esperada do alvo")
 			h := fs.String("ancora-sha256", "", "hash administrativo da âncora de qualificação")
-			if fs.Parse(args[1:]) == nil && fs.NArg() == 0 && *d != "" && hashValido(*a) && (*h == "" || hashValido(*h)) {
-				valor, codigo = statusGo(*d, *a, *h)
+			if fs.Parse(args[1:]) == nil && fs.NArg() == 0 && *d != "" && diagnostico.HashValido(*a) && (*h == "" || diagnostico.HashValido(*h)) {
+				valor, codigo = diagnostico.StatusGo(*d, *a, *h)
 			}
 		case "comparar-compose":
 			b := fs.String("base", "", "modelo resolvido da base")
 			a := fs.String("alvo", "", "modelo resolvido do alvo")
 			if fs.Parse(args[1:]) == nil && fs.NArg() == 0 && *b != "" && *a != "" {
-				valor, codigo = compararCompose(*b, *a)
+				valor, codigo = diagnostico.CompararCompose(*b, *a)
 			}
 		case "planejar-atualizacao":
 			b := fs.String("compose-base", "", "modelo resolvido da base")
 			a := fs.String("compose-alvo", "", "modelo resolvido do alvo")
 			i := fs.String("inventario", "", "retrato de inventários Git e histórico SQL")
 			if fs.Parse(args[1:]) == nil && fs.NArg() == 0 && *b != "" && *a != "" && *i != "" {
-				valor, codigo = planejarAtualizacao(*b, *a, *i)
+				valor, codigo = diagnostico.PlanejarAtualizacao(*b, *a, *i)
 			}
 		case "verificar-backup":
 			d := fs.String("diretorio", "", "diretório do conjunto")
@@ -59,8 +58,8 @@ func executar(args []string, saida, erros io.Writer) int {
 			a := fs.String("alvo", "", "identidade esperada do alvo")
 			b := fs.String("banco", "", "banco esperado")
 			s := fs.String("schema", "", "schema esperado")
-			if fs.Parse(args[1:]) == nil && fs.NArg() == 0 && *d != "" && padraoRecibo.MatchString(*n) && hashValido(*h) && hashValido(*a) && *b != "" && *s != "" {
-				valor, codigo = verificarBackup(*d, *n, *h, escopoBackup{alvo: *a, banco: *b, schema: *s})
+			if fs.Parse(args[1:]) == nil && fs.NArg() == 0 && *d != "" && diagnostico.ReciboValido(*n) && diagnostico.HashValido(*h) && diagnostico.HashValido(*a) && *b != "" && *s != "" {
+				valor, codigo = diagnostico.VerificarBackup(*d, *n, *h, diagnostico.EscopoBackup{Alvo: *a, Banco: *b, Schema: *s})
 			}
 		}
 		if valor != nil {
@@ -68,11 +67,11 @@ func executar(args []string, saida, erros io.Writer) int {
 				return codigo
 			}
 			fmt.Fprintln(erros, "Não foi possível entregar o diagnóstico.")
-			return invalido
+			return diagnostico.CodigoInvalido
 		}
 	}
 	fmt.Fprintln(erros, "Uso: frequenciapp-manutencao <estado|status|status-go|comparar-compose|planejar-atualizacao|verificar-backup> com os argumentos documentados.")
-	return invalido
+	return diagnostico.CodigoInvalido
 }
 
 func main() { os.Exit(executar(os.Args[1:], os.Stdout, os.Stderr)) }

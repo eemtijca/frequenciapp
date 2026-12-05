@@ -1,5 +1,5 @@
 // Lê retratos JSON com limites e rejeita chaves duplicadas.
-package main
+package diagnostico
 
 import (
 	"bytes"
@@ -18,7 +18,8 @@ const limiteCompose = 8 << 20
 var errEntrada = errors.New("entrada inválida")
 var padraoHash = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
-func hashValido(s string) bool { return padraoHash.MatchString(s) }
+// HashValido informa se o texto é um SHA-256 em hexadecimal.
+func HashValido(s string) bool { return padraoHash.MatchString(s) }
 
 type abrirArquivo func(string, int, os.FileMode) (*os.File, error)
 

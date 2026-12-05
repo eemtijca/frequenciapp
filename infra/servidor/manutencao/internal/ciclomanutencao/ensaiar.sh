@@ -27,7 +27,7 @@ rc=0
   --setenv GOTOOLCHAIN local --setenv GOENV off --setenv GOPROXY off --setenv GOSUMDB off --setenv GOWORK off \
   --setenv CGO_ENABLED 0 --setenv GOMAXPROCS 2 /bin/bash -ec '
     for versao in 1 2; do
-      go build -ldflags="-buildid=ciclo-$versao" -o "/out/motor-$versao" .
+      go build -ldflags="-buildid=ciclo-$versao" -o "/out/motor-$versao" ./cmd/frequenciapp-manutencao
     done
     go build -o /out/motor-3 /out/incompativel.go
     go test -c -o /out/ciclo.test ./internal/ciclomanutencao

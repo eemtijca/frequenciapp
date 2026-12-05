@@ -1,5 +1,5 @@
 // Exercita o diagnóstico antes da primeira operação da instalação.
-package main
+package diagnostico
 
 import (
 	"os"
@@ -14,7 +14,9 @@ func TestStatusDeJournalVazio(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(d, "dados", "journal"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if c, s := rodarTeste("status", "--diretorio", d, "--alvo", alvoTeste); c != 0 || !strings.Contains(s, `"resultado":"sem_pendencia_no_recorte"`) || !strings.Contains(s, `"encerradas_no_recorte":0`) || !strings.Contains(s, `"autoriza_mutacao":false`) {
+	resultado, c := Status(d, alvoTeste)
+	s := jsonTeste(t, resultado)
+	if c != 0 || !strings.Contains(s, `"resultado":"sem_pendencia_no_recorte"`) || !strings.Contains(s, `"encerradas_no_recorte":0`) || !strings.Contains(s, `"autoriza_mutacao":false`) {
 		t.Fatalf("journal vazio: %d %s", c, s)
 	}
 }

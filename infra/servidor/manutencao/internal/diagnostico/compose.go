@@ -1,30 +1,32 @@
 // Compara a configuração efetiva do Compose sem expor os valores comparados.
-package main
+package diagnostico
 
 import (
 	"os"
 	"reflect"
 )
 
-type diagnosticoCompose struct {
+// Compose é o resultado da comparação de modelos resolvidos.
+type Compose struct {
 	Versao          int    `json:"versao"`
 	Resultado       string `json:"resultado"`
 	AutorizaMutacao bool   `json:"autoriza_mutacao"`
 }
 
-func compararCompose(base, alvo string) (diagnosticoCompose, int) {
-	r := diagnosticoCompose{Versao: 1, Resultado: "entrada_invalida"}
+// CompararCompose compara dois modelos resolvidos sem resolver o Compose.
+func CompararCompose(base, alvo string) (Compose, int) {
+	r := Compose{Versao: 1, Resultado: "entrada_invalida"}
 	a, imgA, e := modeloCompose(base)
 	if e != nil {
-		return r, invalido
+		return r, CodigoInvalido
 	}
 	b, imgB, e := modeloCompose(alvo)
 	if e != nil {
-		return r, invalido
+		return r, CodigoInvalido
 	}
 	if !reflect.DeepEqual(a, b) {
 		r.Resultado = "configuracao_diferente"
-		return r, divergente
+		return r, CodigoDivergente
 	}
 	r.Resultado = "igual"
 	if imgA != imgB {
