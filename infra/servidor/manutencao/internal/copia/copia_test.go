@@ -311,3 +311,24 @@ func TestRestauraRecusaSemEscrever(t *testing.T) {
 		})
 	}
 }
+
+func TestRestauracaoRecusaListagemAcimaDoOrcamento(t *testing.T) {
+	m, origem, destino, dir, _ := preparar(t)
+	c, err := m.Gerar(context.Background(), origem, "public", dir, chaveTeste)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+if [ "$*" = --list ]; then
+    /usr/bin/head -c 67108865 /dev/zero
+    exit 0
+fi
+exit 71
+`
+	if err := os.WriteFile(filepath.Join(m.DiretorioPostgres, "pg_restore"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Restaurar(context.Background(), origem, destino, "public", dir, c, chaveTeste); err == nil {
+		t.Fatal("listagem acima do orçamento foi aceita")
+	}
+}
