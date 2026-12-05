@@ -18,7 +18,7 @@ O preparo confere o SHA-256 do Compose `5.5.1`, do `psql` 17 e da biblioteca `li
 
 A referência e a adoção têm namespaces de rede, montagem e PID distintos, raízes em tmpfs separados, daemons e sockets próprios, redes internas e bancos inicializados separadamente. Nenhuma porta é publicada. Cada registro de imagens atende por digest só no seu loopback e fecha antes da partida da pilha. A montagem que oculta a raiz da adoção impede que o emissor acesse seu socket, banco ou journal. Uma conexão ao socket padrão sentinela reprova o ensaio.
 
-`runtimecompose.EmitirEmReferencia` mede os pins efetivos na referência e usa o `ExecutorLinux` para trocar somente seu app. As duas assinaturas seguem em um descritor privado para `runtimecompose.Implantar` na adoção. A configuração local do consumidor fornece as chaves públicas, distintas entre si. O teste exige recusa quando a adoção tenta atestar a si própria ou quando uma das assinaturas chega adulterada. Confere ainda que a adoção fica intacta e sem intenção no journal até consumir o pacote válido, que deve encerrar uma única operação.
+`compose.EmitirEmReferencia` mede os pins efetivos na referência e usa o `ExecutorLinux` para trocar somente seu app. As duas assinaturas seguem em um descritor privado para `compose.Implantar` na adoção. A configuração local do consumidor fornece as chaves públicas, distintas entre si. O teste exige recusa quando a adoção tenta atestar a si própria ou quando uma das assinaturas chega adulterada. Confere ainda que a adoção fica intacta e sem intenção no journal até consumir o pacote válido, que deve encerrar uma única operação.
 
 Em ambas as pilhas, a troca deve mudar o ID do app e a revisão compilada devolvida pela saúde HTTP, preservando a rede, o contêiner do banco, seu instante de partida, a impressão do PostgreSQL, a linha testemunha e o histórico compatível com o Prisma. O app sintético não acessa banco, não migra e não usa dados reais. A autoridade, a continuidade do legado e os inventários Git também são sintéticos. O ensaio não qualifica uso em produção.
 
@@ -51,7 +51,7 @@ Para verificar apenas os objetos Git, sem Engine nem PostgreSQL, execute na raiz
 repo=$(pwd -P)
 cd infra/servidor/manutencao
 FA_QA_GIT_REPO="$repo" GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local \
-  go test -count=1 -run '^TestGenealogiaGitDaTrocaSucessiva$' -v ./internal/runtimecompose
+  go test -count=1 -run '^TestGenealogiaGitDaTrocaSucessiva$' -v ./internal/compose
 ```
 
 As gerações, seu diagnóstico e a autoridade de exclusão do legado são sintéticos. A fixture não executa o binário instalado nem instala o timer. O binário estável continua sem provedor de escrita. O ensaio não demonstra dois dias agendados, Dropbox real, retenção, corte dos escritores legados, troca com DDL nem autorização de produção.

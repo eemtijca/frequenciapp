@@ -46,7 +46,7 @@ Após o ACK e a saída confirmada do ator, o mesmo teste mede uma carga sintéti
 
 O registro `drenagem-contato` informa fase, tempo decorrido, ramo fixo, população, número de processos diretos, descendentes visíveis e `nr_dying_descendants` como `ausente`, `invalido` ou valor numérico. Nas amostras recusadas, `nr_dying_subsys_cpu`, `nr_dying_subsys_memory` e `nr_dying_subsys_pids` aparecem apenas se disponíveis. São sinais auxiliares sujeitos a corrida, não novos critérios de prova. Um positivo com a referência aberta, seguido de zero após fechá-la, caracteriza a fixture; não identifica o controlador nem a referência da rodada DDL anterior. Se nenhum positivo for visto, o log marca `positivo_nao_observado` e a prova final continua obrigatória.
 
-O caso `TestContatoDrenagemContadores`, executável com `go test ./internal/runtimecompose -run '^TestContatoDrenagemContadores$' -v` a partir de `infra/servidor/manutencao`, distingue ausência, zero, positivo e entrada inválida com amostras offline. Não substitui a observação real do kernel. Não é preciso disparar a rodada DDL para obter essa evidência.
+O caso `TestContatoDrenagemContadores`, executável com `go test ./internal/compose -run '^TestContatoDrenagemContadores$' -v` a partir de `infra/servidor/manutencao`, distingue ausência, zero, positivo e entrada inválida com amostras offline. Não substitui a observação real do kernel. Não é preciso disparar a rodada DDL para obter essa evidência.
 
 ## Sonda offline da origem da cópia
 

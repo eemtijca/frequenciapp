@@ -10,6 +10,7 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/atualizacao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
@@ -18,7 +19,6 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracaooperacional/recuperacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/runtimecompose"
 )
 
 // PedidoComposto vem do provisionador. A atualização não traz prova nem
@@ -29,7 +29,7 @@ type PedidoComposto struct {
 	Atualizacao atualizacao.Pedido
 	Plano       migracaooperacional.Plano
 	Ensaio      migracaooperacional.Ensaio
-	Compose     runtimecompose.Configuracao
+	Compose     compose.Configuracao
 	Sequencia   uint64
 	Geracao     geracoes.Manifesto
 }
@@ -38,7 +38,7 @@ type PedidoComposto struct {
 // adaptador confiável deve recolhê-la antes de retornar e fixar o SHA-256 dos
 // bytes do manifesto no canal privado antes da entrega ao consumidor.
 // Não recebe monitor, journal, credenciais, testemunho nem backup adotados.
-type EmitirComposto func(context.Context, migracaooperacional.Plano) (runtimecompose.Emissao, string, error)
+type EmitirComposto func(context.Context, migracaooperacional.Plano) (compose.Emissao, string, error)
 
 type ResultadoComposto struct {
 	Preparo      ResultadoPreparoComposto
@@ -124,7 +124,7 @@ func (c *cicloCopia) emitirEConsumir(ctx context.Context, p PedidoComposto, f co
 		}
 		return c.conferir(ctx)
 	}
-	var prova runtimecompose.Emissao
+	var prova compose.Emissao
 	var pin string
 	err := c.sobOperacao(ctx, func() error {
 		if err := conferirRegistros(ctx); err != nil {

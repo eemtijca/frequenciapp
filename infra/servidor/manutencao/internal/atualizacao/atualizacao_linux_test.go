@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/runtimecompose"
 )
 
 const (
@@ -51,7 +51,7 @@ func agendaAberta() Adocao {
 func TestLoteNovoNaoCaiNaTrocaSoDoApp(t *testing.T) {
 	p := pedidoSintetico("a", "b")
 	p.Troca.MigracoesAlvo.Entradas = append(p.Troca.MigracoesAlvo.Entradas, entradas("20261102000000_nova", "ALTER TABLE ensaio ADD COLUMN nota integer;")...)
-	if r := Executar(t.Context(), p, agendaAberta(), runtimecompose.Configuracao{}); r.Estado != implantacao.Deferido || r.Motivo != "migracao_sem_troca_integrada" {
+	if r := Executar(t.Context(), p, agendaAberta(), compose.Configuracao{}); r.Estado != implantacao.Deferido || r.Motivo != "migracao_sem_troca_integrada" {
 		t.Fatalf("lote novo não foi explicitamente bloqueado: %+v", r)
 	}
 }

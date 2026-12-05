@@ -21,6 +21,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/atualizacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclomanutencao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/custodiadigital"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
@@ -33,7 +34,6 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/runtimecompose"
 )
 
 func TestDropboxPreparoComposto(t *testing.T) {
@@ -161,7 +161,7 @@ func TestDropboxPreparoComposto(t *testing.T) {
 			var feito ciclomanutencao.ResultadoComposto
 			if strings.HasPrefix(caso, "cadeia_") {
 				entrada := pedidoCadeiaTeste(t, pedido, g, dir("autorizar"))
-				feito, err = ciclomanutencao.ExecutarComposto(t.Context(), sup, entrada, ciclo, func(ctx context.Context, m migracaooperacional.Plano) (runtimecompose.Emissao, string, error) {
+				feito, err = ciclomanutencao.ExecutarComposto(t.Context(), sup, entrada, ciclo, func(ctx context.Context, m migracaooperacional.Plano) (compose.Emissao, string, error) {
 					if emitido {
 						t.Fatal("emissão repetida")
 					}
@@ -192,7 +192,7 @@ func TestDropboxPreparoComposto(t *testing.T) {
 						}
 					}
 					recibo := []byte("recibo sintético sem assinatura")
-					return runtimecompose.Emissao{Recibo: autoridade.Pacote{Manifesto: recibo}}, compostoHash(string(recibo)), nil
+					return compose.Emissao{Recibo: autoridade.Pacote{Manifesto: recibo}}, compostoHash(string(recibo)), nil
 				})
 				r = feito.Preparo
 			} else {
@@ -309,10 +309,10 @@ func pedidoCadeiaTeste(t *testing.T, p ciclomanutencao.PedidoPreparoComposto, g 
 				t.Fatal("custódia sem recibo válido")
 				return nil
 			}}},
-		Compose: runtimecompose.Configuracao{Chave: pubCfg, Executor: transporteSemProva{t: t},
-			ObservadorAditivo: func(context.Context, runtimecompose.FaseAditiva) (runtimecompose.RetratoAditivo, error) {
+		Compose: compose.Configuracao{Chave: pubCfg, Executor: transporteSemProva{t: t},
+			ObservadorAditivo: func(context.Context, compose.FaseAditiva) (compose.RetratoAditivo, error) {
 				t.Fatal("retrato sem recibo válido")
-				return runtimecompose.RetratoAditivo{}, rotina.ErrAutoridade
+				return compose.RetratoAditivo{}, rotina.ErrAutoridade
 			}}}
 }
 

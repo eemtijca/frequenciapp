@@ -21,10 +21,10 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/implantacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/runtimecompose"
 )
 
 func TestTrocaEmDoisCiclosQualificadosSemReusarSequencia(t *testing.T) {
@@ -46,7 +46,7 @@ func TestTrocaEmDoisCiclosQualificadosSemReusarSequencia(t *testing.T) {
 		p := e.pedido(ciclo.base, ciclo.alvo, ciclo.seq)
 		if ciclo.seq == 1 {
 			// O ponto de entrada real não aceita um executor só por existir.
-			exigir(t, Executar(t.Context(), p, a, runtimecompose.Configuracao{Executor: e}), implantacao.Deferido, "prova_de_configuracao_nao_confirmada")
+			exigir(t, Executar(t.Context(), p, a, compose.Configuracao{Executor: e}), implantacao.Deferido, "prova_de_configuracao_nao_confirmada")
 			invalido := p
 			invalido.Troca.Qualificacao.Pacote.Assinatura = nil
 			exigir(t, e.tentar(invalido, a, time.Now), implantacao.Deferido, "qualificacao_nao_confirmada")
@@ -243,7 +243,7 @@ type pilha struct {
 	falhaSaude          bool
 	antesDePartir       func()
 	aoColherRetratoAlvo func()
-	transporte          runtimecompose.Executor
+	transporte          compose.Executor
 }
 
 func prepararPilha(t *testing.T) (*pilha, Adocao) {
@@ -316,8 +316,8 @@ func (e *pilha) pedido(b, a string, seq uint64) Pedido {
 }
 
 func (e *pilha) tentar(p Pedido, a Adocao, agora func() time.Time) implantacao.Resultado {
-	return executar(e.t.Context(), p, a, runtimecompose.Configuracao{Executor: e}, agora,
-		func(ctx context.Context, p implantacao.Pedido, c runtimecompose.Configuracao, m *execucao.Motor) implantacao.Resultado {
+	return executar(e.t.Context(), p, a, compose.Configuracao{Executor: e}, agora,
+		func(ctx context.Context, p implantacao.Pedido, c compose.Configuracao, m *execucao.Motor) implantacao.Resultado {
 			e.transporte = c.Executor
 			return implantacao.Implantar(ctx, p, e, m)
 		})

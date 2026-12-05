@@ -14,6 +14,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/atualizacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
@@ -22,7 +23,6 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migrador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/runtimecompose"
 )
 
 // PedidoElegivel reúne insumos imutáveis do provisionador, não da release.
@@ -32,7 +32,7 @@ type PedidoElegivel struct {
 	Recuperacao     rotina.AdocaoRecuperacao
 	Dropbox         *espelho.Dropbox
 	Atualizacao     atualizacao.Pedido
-	Compose         runtimecompose.Configuracao
+	Compose         compose.Configuracao
 	HistoricoAgenda agenda.Historico
 }
 
@@ -259,7 +259,7 @@ func (c *cicloCopia) executar(ctx context.Context, deferir func(agenda.Decisao))
 }
 
 type executorConferido struct {
-	runtimecompose.Executor
+	compose.Executor
 	conferir func(context.Context) error
 }
 
