@@ -39,6 +39,10 @@ type Conjunto struct {
 }
 
 const limiteCifraLegado = 8 << 30
+
+// limiteLista é o orçamento próprio da listagem de pg_restore, independente
+// do tamanho permitido para o dump.
+const limiteLista = 64 << 20
 const prazo = 5 * time.Minute
 
 func (m Motor) limiteDump() int64 {
@@ -385,7 +389,7 @@ func (m Motor) restaurarDump(ctx context.Context, destino Banco, schema, chave s
 	lista.Stdin = claro
 	var toc bytes.Buffer
 	if schema == "public" {
-		lista.Stdout = &escritaLimitada{w: &toc, restante: m.limiteDump()}
+		lista.Stdout = &escritaLimitada{w: &toc, restante: limiteLista}
 	}
 	if lista.Run() != nil {
 		return errors.New("O dump decifrado não passou na listagem PostgreSQL.")
