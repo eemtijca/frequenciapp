@@ -406,6 +406,22 @@ function semSystemd(raiz) {
   }
 }
 
+function aliasLibMergedUsr(raiz) {
+  try {
+    const lib = sobRaiz(raiz, "/lib");
+    const info = fs.lstatSync(lib, { throwIfNoEntry: false });
+    if (!info || !info.isSymbolicLink()) return false;
+    const alvo = fs.readlinkSync(lib);
+    if (alvo !== "usr/lib" && alvo !== "/usr/lib") return false;
+    const usr = fs.lstatSync(sobRaiz(raiz, "/usr"), { throwIfNoEntry: false });
+    if (!usr || !usr.isDirectory()) return false;
+    const destino = fs.lstatSync(sobRaiz(raiz, "/usr/lib"), { throwIfNoEntry: false });
+    return Boolean(destino?.isDirectory());
+  } catch {
+    return false;
+  }
+}
+
 function listarEntradasSemSeguirLinks(raiz, diretorio) {
   let caminho = sobRaiz(raiz, "/");
   try {
@@ -423,6 +439,7 @@ function listarEntradasSemSeguirLinks(raiz, diretorio) {
 
 function conferirAusenciaFalhaEmDisco(raiz) {
   for (const diretorio of CAMINHOS_UNIDADES_SISTEMA) {
+    if (diretorio === "/lib/systemd/system" && aliasLibMergedUsr(raiz)) continue;
     const entradas = listarEntradasSemSeguirLinks(raiz, diretorio);
     if (entradas === null) {
       throw erroMigracaoFalha("Não foi possível comprovar a ausência do notificador em disco.");
