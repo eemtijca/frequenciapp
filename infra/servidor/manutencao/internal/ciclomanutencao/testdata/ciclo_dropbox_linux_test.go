@@ -22,6 +22,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/atualizacao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/autoridade"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/ciclomanutencao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/compose"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
@@ -31,7 +32,6 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/observador"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/retratoapp"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/runtimecompose"
 )
 
 func TestDropboxCicloElegivelPostgres17(t *testing.T) {
@@ -466,18 +466,18 @@ func pedidoCiclo(t *testing.T, q *postgresQA, receptor copia.Banco, d *espelho.D
 	precisa(t, err)
 	p.Qualificacao = implantacao.Qualificacao{Politica: autoridade.Politica{ChavePublica: chavePubApp, Epoca: 1, ValidadeMaxima: 3 * time.Minute},
 		Pacote: autoridade.Pacote{Manifesto: bytesApp, Assinatura: sigApp}, ImagemAlvo: imagem}
-	prova := runtimecompose.ProvaConfiguracao{Formato: runtimecompose.FormatoProva, Papel: runtimecompose.PapelProva, AlvoOperacional: a.Alvo, Evidencia: evid, ImpressaoBanco: banco,
+	prova := compose.ProvaConfiguracao{Formato: compose.FormatoProva, Papel: compose.PapelProva, AlvoOperacional: a.Alvo, Evidencia: evid, ImpressaoBanco: banco,
 		Base: retratoapp.Esperado{Engine: observador.Esperado{Socket: pin, Daemon: "engine-qa", Projeto: "qa", RevisaoApp: base, ImagemAppID: evid.ImagemBaseID, ReferenciaCandidata: ref, ImagemCandidataID: evid.ImagemAlvoID,
 			Servicos: servicos, Redes: redes, Qualificacao: &observador.ContratoQualificacao{ConfigApp: banco, HostConfigApp: banco, ConfigDB: banco, HostConfigDB: banco}}},
-		Alvo: runtimecompose.PinsApp{Config: banco, HostConfig: banco}}
+		Alvo: compose.PinsApp{Config: banco, HostConfig: banco}}
 	pub, chave, err := ed25519.GenerateKey(nil)
 	precisa(t, err)
 	dados, err := json.Marshal(prova)
 	precisa(t, err)
-	sig, err := chave.Sign(nil, dados, &ed25519.Options{Context: runtimecompose.ContextoAssinatura})
+	sig, err := chave.Sign(nil, dados, &ed25519.Options{Context: compose.ContextoAssinatura})
 	precisa(t, err)
 	guarda := &transporteBloqueado{}
 	return ciclomanutencao.PedidoElegivel{Modo: rotina.Agendado, HistoricoAgenda: agenda.Historico{Completo: true}, Recuperacao: modo, Dropbox: d,
 		Atualizacao: atualizacao.Pedido{Modelos: c, Troca: p, HistoricoBanco: historico},
-		Compose:     runtimecompose.Configuracao{Chave: pub, Prova: dados, Assinatura: sig, Executor: guarda}}, guarda
+		Compose:     compose.Configuracao{Chave: pub, Prova: dados, Assinatura: sig, Executor: guarda}}, guarda
 }
