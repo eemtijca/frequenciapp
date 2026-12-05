@@ -84,7 +84,7 @@ func implantarTransicao(ctx context.Context, p implantacao.Pedido, c Configuraca
 	r := &runtime{prova: prova, executor: c.Executor}
 	if pinObrigatorio {
 		if c.ObservadorAditivo == nil {
-			return implantacao.Resultado{Estado: implantacao.Deferido, Motivo: "observacao_aditivo_indisponivel"}
+			return implantacao.Resultado{Estado: implantacao.Deferido, Motivo: "observador_aditivo_indisponivel"}
 		}
 		r.observarAditiva, r.provaAditivaSHA256 = c.ObservadorAditivo, sha
 	} else {
