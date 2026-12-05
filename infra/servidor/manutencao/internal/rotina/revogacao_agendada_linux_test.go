@@ -174,13 +174,19 @@ func TestPartidaDepoisDaAutoridadeNoBackupManual(t *testing.T) {
 		t.Fatal(err)
 	}
 	consultas := 0
+	var eventos []string
 	conferir := func(context.Context, Adocao) error {
 		consultas++
+		eventos = append(eventos, "autoridade")
 		return nil
 	}
 	partida := func(context.Context) error {
 		if consultas == 0 {
 			t.Fatal("partida executada antes de qualquer consulta de autoridade")
+		}
+		eventos = append(eventos, "partida")
+		if len(eventos) < 2 || eventos[len(eventos)-2] != "autoridade" {
+			t.Fatalf("partida não sucede a última consulta de autoridade: %v", eventos)
 		}
 		return errors.New("janela fechada")
 	}
