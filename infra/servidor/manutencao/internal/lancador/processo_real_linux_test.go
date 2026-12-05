@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
 )
 
@@ -26,6 +27,8 @@ func TestProcessoSupervisorQA(t *testing.T) {
 	}
 	precisa(t, sandboxQA(false))
 	q := prepararQA(t)
+	raizSelecao := filepath.Join(q.raiz, "geracoes")
+	chave, primeira := selecaoQA(t, raizSelecao)
 	chamar := func(codigo int, esperado string, args ...string) resposta {
 		t.Helper()
 		cmd := exec.CommandContext(q.ctx, "/runtime/lancador.test", append([]string{"-test.run=^TestFilhoSupervisorQA$", "--"}, args...)...)
@@ -48,7 +51,23 @@ func TestProcessoSupervisorQA(t *testing.T) {
 	chamar(3, "autoridade_nao_comprovada", "backup", "manual")
 	vazio()
 	gravar(t, filepath.Join(q.raiz, "revisao-qa"), []byte(q.revisao))
+	manifestoEsperado := filepath.Join(q.raiz, "manifesto-qa")
+	gravar(t, manifestoEsperado, primeira.Manifesto)
 	chamar(2, "comando_invalido", "backup", "manual", "--config=/outro")
+	travaSelecao, err := os.Open(filepath.Join(raizSelecao, "trava"))
+	precisa(t, err)
+	defer travaSelecao.Close()
+	precisa(t, syscall.Flock(int(travaSelecao.Fd()), syscall.LOCK_EX|syscall.LOCK_NB))
+	chamar(3, "selecao_ocupada", "backup", "manual")
+	chamar(0, "retrato_sem_autoridade", "status")
+	precisa(t, syscall.Flock(int(travaSelecao.Fd()), syscall.LOCK_UN))
+	vazio()
+	s := abrirSelecaoQA(t, raizSelecao)
+	defer s.Fechar()
+	if err := s.Promover(q.ctx, pacoteSelecaoQA(t, chave, 2, []byte("sem contrato de diagnóstico"))); !errors.Is(err, geracoes.ErrProva) {
+		t.Fatalf("Candidata assinada incompatível não foi recusada: %v", err)
+	}
+	vazio()
 	precisa(t, syscall.Flock(int(q.trava.Fd()), syscall.LOCK_EX|syscall.LOCK_NB))
 	chamar(3, "trava_ocupada", "backup", "manual")
 	precisa(t, os.Rename(q.trava.Name(), q.trava.Name()+".antiga"))
@@ -56,6 +75,16 @@ func TestProcessoSupervisorQA(t *testing.T) {
 	chamar(3, "autoridade_nao_comprovada", "backup", "manual")
 	precisa(t, os.Rename(q.trava.Name()+".antiga", q.trava.Name()))
 	precisa(t, syscall.Flock(int(q.trava.Fd()), syscall.LOCK_UN))
+	vazio()
+	segunda := pacoteSelecaoQA(t, chave, 3, diagnosticoQA(3))
+	gravar(t, manifestoEsperado, segunda.Manifesto)
+	chamar(3, "autoridade_nao_comprovada", "backup", "manual")
+	vazio()
+	gravar(t, manifestoEsperado, primeira.Manifesto)
+	modoEsperado := filepath.Join(q.raiz, "modo-qa")
+	gravar(t, modoEsperado, []byte(rotina.Agendado))
+	chamar(3, "autoridade_nao_comprovada", "backup", "manual")
+	precisa(t, os.Remove(modoEsperado))
 	vazio()
 	r := chamar(0, "backup_confirmado", "backup", "agendado")
 	if r.Conjunto == nil {
@@ -69,36 +98,124 @@ func TestProcessoSupervisorQA(t *testing.T) {
 	if len(journal) != 1 || hashBytes(recibo) != r.Conjunto.ReciboSHA256 {
 		t.Fatal("Ausência de tentativa única ou de vínculo com o recibo.")
 	}
-	fim, err := os.ReadFile(filepath.Join(q.p.RaizJournal, journal[0].Name(), "desfecho.json"))
-	precisa(t, err)
+	pastaPrimeira := filepath.Join(q.p.RaizJournal, journal[0].Name())
+	caminhoIntencao := filepath.Join(pastaPrimeira, "intencao.json")
+	caminhoDesfecho := filepath.Join(pastaPrimeira, "desfecho.json")
+	preservados := map[string][]byte{base + ".confirmado.json": recibo}
+	for _, caminho := range []string{caminhoIntencao, caminhoDesfecho, base + ".dump.gpg", base + ".dump.gpg.sha256"} {
+		preservados[caminho], err = os.ReadFile(caminho)
+		precisa(t, err)
+	}
 	var d struct{ Evidencia execucao.Evidencia }
-	precisa(t, json.Unmarshal(fim, &d))
-	if d.Evidencia.Desfecho != execucao.Aplicado || d.Evidencia.ProvaSHA256 != r.Conjunto.ReciboSHA256 {
+	precisa(t, json.Unmarshal(preservados[caminhoDesfecho], &d))
+	if d.Evidencia.Desfecho != execucao.Aplicado || d.Evidencia.ProvaSHA256 != r.Conjunto.ReciboSHA256 || d.Evidencia.IntencaoSHA256 != hashBytes(preservados[caminhoIntencao]) {
 		t.Fatal("O journal não confirmou os bytes publicados do recibo.")
 	}
-	claro := q.gpg(q.privado, nil, "--decrypt", base+".dump.gpg")
-	dml := q.rodar(q.pg("pg_restore"), claro, "--data-only", "--schema=public", "--table=medidas", "--file=-")
-	if !bytes.Contains(dml, []byte("17\ttestemunha-supervisor-qa\n")) {
-		t.Fatal("O dump cifrado não contém a testemunha do PostgreSQL descartável.")
-	}
+	const primeiraLinha = "17	testemunha-supervisor-qa"
+	verificarDumpQA(t, q, base, primeiraLinha)
+	precisa(t, s.Promover(q.ctx, segunda))
+	gravar(t, manifestoEsperado, segunda.Manifesto)
+	var m2 geracoes.Manifesto
+	precisa(t, json.Unmarshal(segunda.Manifesto, &m2))
+	binario := filepath.Join(raizSelecao, "motor-"+m2.SHA256)
+	precisa(t, os.Rename(binario, binario+".integro"))
+	gravar(t, binario, []byte("bytes divergentes"))
+	chamar(3, "geracao_nao_verificada", "backup", "manual")
+	precisa(t, os.Rename(binario+".integro", binario))
 	chamar(0, "encerrada_no_dia", "backup", "agendado")
 	status := chamar(0, "retrato_sem_autoridade", "status")
 	if status.Journal == nil || status.Journal.Encerradas != 1 || status.Journal.Pendente {
-		t.Fatal("O segundo disparo alterou o histórico ou o status não o leu.")
+		t.Fatal("A mudança de geração perdeu o agendamento ou a adulteração alterou o journal.")
+	}
+	c, err := (fonte{filepath.Join(q.raiz, "admin"), uint32(os.Geteuid())}).carregar()
+	precisa(t, err)
+	banco := c.adocao().Banco
+	q.consultarDespacho(banco, banco.Nome, "UPDATE public.medidas SET id = 23, valor = 'testemunha-supervisor-segunda-qa' WHERE id = 17")
+	const segundaLinha = "23	testemunha-supervisor-segunda-qa"
+	if observado := q.consultarDespacho(banco, banco.Nome, `SELECT id::text || chr(9) || valor FROM public.medidas ORDER BY id`); observado != segundaLinha {
+		t.Fatalf("A segunda testemunha não foi persistida na origem: %q", observado)
+	}
+	r2 := chamar(0, "backup_confirmado", "backup", "manual")
+	if r2.Conjunto == nil || r2.Conjunto.Base == r.Conjunto.Base || r2.Conjunto.ReciboSHA256 == r.Conjunto.ReciboSHA256 {
+		t.Fatal("Disparos não produziram conjuntos distintos.")
+	}
+	base2 := filepath.Join(q.p.DiretorioCopia, r2.Conjunto.Base, r2.Conjunto.Base)
+	recibo2, err := os.ReadFile(base2 + ".confirmado.json")
+	precisa(t, err)
+	if hashBytes(recibo2) != r2.Conjunto.ReciboSHA256 {
+		t.Fatal("Segundo recibo não confere com a saída do supervisor.")
+	}
+	verificarDumpQA(t, q, base2, segundaLinha)
+	verificarContinuidadeQA(t, q, pastaPrimeira, preservados, r2)
+	status = chamar(0, "retrato_sem_autoridade", "status")
+	if status.Journal == nil || status.Journal.Encerradas != 2 || status.Journal.Pendente {
+		t.Fatal("Segundo processo não concluiu no mesmo journal.")
 	}
 	revogacao := filepath.Join(q.raiz, "revogar-depois-da-intencao")
 	gravar(t, revogacao, nil)
 	chamar(3, "operacao_incerta", "backup", "manual")
 	chamar(3, "autoridade_nao_comprovada", "backup", "agendado")
 	precisa(t, os.Remove(revogacao))
-	chamar(3, "operacao_incerta", "backup", "agendado")
+	precisa(t, s.Reverter())
+	gravar(t, manifestoEsperado, primeira.Manifesto)
+	chamar(3, "operacao_incerta", "backup", "manual")
 	status = chamar(3, "pendencia_sem_autoridade", "status")
 	conjuntos, err := os.ReadDir(q.p.DiretorioCopia)
 	precisa(t, err)
-	if status.Journal == nil || status.Journal.Encerradas != 1 || !status.Journal.Pendente || len(conjuntos) != 2 || conjuntos[0].Name() != ".copia.lock" || conjuntos[1].Name() != r.Conjunto.Base {
+	if status.Journal == nil || status.Journal.Encerradas != 2 || !status.Journal.Pendente || len(conjuntos) != 3 || conjuntos[0].Name() != ".copia.lock" {
 		t.Fatal("Revogação tardia não preservou a pendência e a cópia anterior sem novo conjunto.")
 	}
-	t.Log("Processo one-shot conferiu o inode, gerou e releu PostgreSQL 17/GPG, encerrou a agenda do dia e expôs a pendência após revogação.")
+	verificarContinuidadeQA(t, q, pastaPrimeira, preservados, r2)
+	t.Log("Dois processos one-shot confirmaram testemunhas PostgreSQL 17/GPG distintas. O primeiro conjunto ficou intacto e o retorno preservou a pendência.")
+}
+
+func verificarDumpQA(t *testing.T, q *fixtureQA, base, esperado string) {
+	t.Helper()
+	claro := q.gpg(q.privado, nil, "--decrypt", base+".dump.gpg")
+	dml := q.rodar(q.pg("pg_restore"), claro, "--data-only", "--schema=public", "--table=medidas", "--file=-")
+	_, dados, temInicio := strings.Cut(string(dml), "COPY public.medidas (id, valor) FROM stdin;\n")
+	linhas, _, temFim := strings.Cut(dados, "\n\\.\n")
+	if !temInicio || !temFim || linhas != esperado {
+		t.Fatalf("Testemunha divergente no dump cifrado: esperada %q, obtida %q", esperado, linhas)
+	}
+}
+
+func verificarContinuidadeQA(t *testing.T, q *fixtureQA, pasta string, preservados map[string][]byte, segundo resposta) {
+	t.Helper()
+	for caminho, esperado := range preservados {
+		atual, err := os.ReadFile(caminho)
+		if err != nil || !bytes.Equal(atual, esperado) {
+			t.Fatalf("A primeira operação não preservou %s byte a byte: %v", filepath.Base(caminho), err)
+		}
+	}
+	original, err := q.trava.Stat()
+	precisa(t, err)
+	atual, err := os.Stat(q.trava.Name())
+	precisa(t, err)
+	if !os.SameFile(original, atual) {
+		t.Fatal("O inode da trava foi substituído.")
+	}
+	ops, err := os.ReadDir(q.p.RaizJournal)
+	precisa(t, err)
+	for _, op := range ops {
+		dir := filepath.Join(q.p.RaizJournal, op.Name())
+		if dir == pasta {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "desfecho.json"))
+		if os.IsNotExist(err) {
+			continue // Pendência posterior ao segundo desfecho.
+		}
+		precisa(t, err)
+		var d struct{ Evidencia execucao.Evidencia }
+		precisa(t, json.Unmarshal(b, &d))
+		i, err := os.ReadFile(filepath.Join(dir, "intencao.json"))
+		precisa(t, err)
+		if d.Evidencia.Desfecho == execucao.Aplicado && d.Evidencia.IntencaoSHA256 == hashBytes(i) && d.Evidencia.ProvaSHA256 == segundo.Conjunto.ReciboSHA256 {
+			return
+		}
+	}
+	t.Fatal("O segundo desfecho não vincula a intenção ao novo recibo.")
 }
 
 // Só o binário compilado por go test tem esse emissor sintético de prova.
@@ -114,7 +231,9 @@ func TestFilhoSupervisorQA(t *testing.T) {
 		t.Fatal("Raiz fora da fixture descartável.")
 	}
 	uid := uint32(os.Geteuid())
-	prova := func(ctx context.Context, a rotina.Adocao) error {
+	raizSelecao := filepath.Join(raiz, "geracoes")
+	selecao := abrirSelecaoQA(t, raizSelecao)
+	prova := func(ctx context.Context, m geracoes.Manifesto, op operacao, a rotina.Adocao) error {
 		if err := sandboxQA(false); err != nil {
 			return err
 		}
@@ -123,13 +242,22 @@ func TestFilhoSupervisorQA(t *testing.T) {
 			return err
 		}
 		defer f.Close()
+		esperado, _, err := lerAdministrativo(f, "manifesto-qa", uid)
+		if err != nil || !bytes.Equal(esperado, serializar(t, m)) || op.restauracao != (pedidoRestauracao{}) ||
+			(op.modo != rotina.Manual && op.modo != rotina.Agendado) || !travaOcupadaQA(filepath.Join(raizSelecao, "trava")) {
+			return rotina.ErrAutoridade
+		}
+		if modo, _, err := lerAdministrativo(f, "modo-qa", uid); !os.IsNotExist(err) && (err != nil || string(modo) != string(op.modo)) {
+			return rotina.ErrAutoridade
+		}
 		b, _, err := lerAdministrativo(f, "revisao-qa", uid)
 		if err != nil || string(b) != a.RevisaoSHA256 || a.Alvo != novoPerfil().Alvo || a.Banco.Nome != "qa" || a.Banco.Socket != filepath.Join(raiz, "socket") ||
-			a.RaizJournal != filepath.Join(raiz, "journal") || a.DiretorioCopia != filepath.Join(raiz, "backup") {
+			a.RaizJournal != filepath.Join(raiz, "journal") || a.DiretorioCopia != filepath.Join(raiz, "backup") ||
+			!travaOcupadaQA(filepath.Join(raiz, "trava", "operacoes-"+a.Alvo+".lock")) {
 			return rotina.ErrAutoridade
 		}
 		j, err := execucao.InspecionarRetrato(a.RaizJournal, a.Alvo, "")
-		if err != nil || j.Encerradas > 1 {
+		if err != nil || j.Encerradas > 2 {
 			return rotina.ErrAutoridade
 		}
 		if _, err := os.Lstat(filepath.Join(raiz, "revogar-depois-da-intencao")); j.Pendente != "" && !os.IsNotExist(err) {
@@ -137,7 +265,9 @@ func TestFilhoSupervisorQA(t *testing.T) {
 		}
 		return ctx.Err()
 	}
-	os.Exit(executar(t.Context(), os.Args[3:], os.Stdout, fonte{filepath.Join(raiz, "admin"), uid}, &autoridade{conferir: prova}))
+	codigo := executar(t.Context(), os.Args[3:], os.Stdout, fonte{filepath.Join(raiz, "admin"), uid}, &autoridade{selecao: selecao, conferir: prova})
+	precisa(t, selecao.Fechar())
+	os.Exit(codigo)
 }
 
 func TestBinarioEstavelSemAutoridadeQA(t *testing.T) {
@@ -168,10 +298,11 @@ func TestBinarioEstavelSemAutoridadeQA(t *testing.T) {
 	base, sha := "frequenciapp-20261129T040000Z-01234567", strings.Repeat("b", 64)
 	for _, args := range [][]string{
 		{"backup", "manual"}, {"backup", "agendado"}, {"status"},
+		{"atualizar", "manual"}, {"atualizar", "agendado"},
 		{"restaurar", "local", base, sha}, {"restaurar", "legado", base, sha},
 	} {
 		cmd := exec.CommandContext(t.Context(), "/runtime/frequenciapp-manutencao-supervisor", args...)
-		cmd.Env = append(ambienteQA(), "FREQUENCIAPP_SUPERVISOR_QA=1", "FREQUENCIAPP_MANUTENCAO_CONFIG=/alternativa", "FREQUENCIAPP_BACKUP_AUTORIZADO=1")
+		cmd.Env = append(ambienteQA(), "FREQUENCIAPP_SUPERVISOR_QA=1", "FREQUENCIAPP_MANUTENCAO_CONFIG=/alternativa", "FREQUENCIAPP_BACKUP_AUTORIZADO=1", "FREQUENCIAPP_ATUALIZACAO_AUTORIZADA=1")
 		if args[0] == "status" {
 			conferirProcesso(t, cmd, 0, "retrato_sem_autoridade")
 		} else {

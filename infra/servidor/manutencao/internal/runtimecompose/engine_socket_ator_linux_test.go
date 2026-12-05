@@ -277,23 +277,7 @@ func executarAtorSocketQA(t *testing.T, ctx context.Context, origem string, i en
 	if err != nil || os.WriteFile(exe, b, 0500) != nil || os.Chmod(exe, 0555) != nil {
 		t.Fatal("programa do ator não projetado")
 	}
-	// Só setpriv recebe as capacidades para trocar a identidade e zerar o
-	// limite. As dependências do cliente vêm da projeção Noble pinada do runner.
-	// Só o tmpfs privado de /tmp permite ao ator criar a raiz 0700 e o alias do migrador.
-	args := []string{"--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
-		"--clearenv", "--die-with-parent", "--new-session", "--cap-drop", "ALL", "--cap-add", "CAP_SETUID", "--cap-add", "CAP_SETGID", "--cap-add", "CAP_SETPCAP",
-		"--proc", "/proc", "--dev", "/dev", "--size", "8388608", "--perms", "01777", "--tmpfs", "/tmp"}
-	// O Bubblewrap cria os pais implícitos com 0700. O setpriv ainda
-	// carrega como root, mas o ator UID 1000 precisa atravessar esses pais
-	// para executar o psql e seu carregador. Nada é gravável pelo ator aqui.
-	for _, dir := range []string{"/usr", "/usr/lib", "/usr/lib/postgresql", "/usr/lib/postgresql/17", "/usr/lib/postgresql/17/bin"} {
-		args = append(args, "--perms", "0755", "--dir", dir)
-	}
-	args = append(args,
-		"--ro-bind", "/usr/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu", "--ro-bind", "/usr/lib64", "/usr/lib64",
-		"--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
-		"--ro-bind", clientePGQA, clientePGQA, "--ro-bind", "/usr/bin/setpriv", "/setpriv",
-		"--ro-bind", exe, "/ator", "--ro-bind", origem, dirAtorSocketQA)
+	args := argsSandboxSocketQA(exe, origem)
 	if i.DDL != nil {
 		marcador := marcadorSupervisorDDLQA
 		if err := os.WriteFile(marcador, []byte(i.DDL.Marcador()), 0444); err != nil || os.Chmod(marcador, 0444) != nil {
@@ -306,9 +290,9 @@ func executarAtorSocketQA(t *testing.T, ctx context.Context, origem string, i en
 		}()
 		args = append(args, "--perms", "0755", "--dir", dirMarcadorDDLQA, "--ro-bind", marcador, dirMarcadorDDLQA+"/autorizar")
 	}
-	args = append(args, "--setenv", "FA_QA_ATOR_SOCKET", "1", "--chdir", "/",
-		"/setpriv", "--reuid=1000", "--regid=1000", "--clear-groups", "--bounding-set=-all", "--inh-caps=-all", "--ambient-caps=-all", "--no-new-privs",
-		"/ator", "-test.run=^TestAtorSocketPostgresHospedado$", "-test.v", "-test.timeout=45s")
+	args = append(args, "--setenv", "FA_QA_ATOR_SOCKET", "1", "--chdir", "/")
+	args = append(args, argsUIDSocketQA()...)
+	args = append(args, "/ator", "-test.run=^TestAtorSocketPostgresHospedado$", "-test.v", "-test.timeout=45s")
 	cmd := exec.CommandContext(ctx, "/usr/bin/bwrap", args...)
 	cmd.Env = []string{"PATH=/usr/bin:/bin"}
 	cmd.Stdin = bytes.NewReader(jsonQA(t, i))
@@ -318,6 +302,31 @@ func executarAtorSocketQA(t *testing.T, ctx context.Context, origem string, i en
 		t.Fatalf("ator descartável não confirmado: %v\n%s", err, out.String())
 	}
 	t.Log(strings.TrimSpace(out.String()))
+}
+
+func argsSandboxSocketQA(exe, origem string) []string {
+	return argsSandboxSocketComClienteQA(exe, origem, clientePGQA)
+}
+
+func argsSandboxSocketComClienteQA(exe, origem, cliente string) []string {
+	// Só setpriv recebe as capacidades para trocar a identidade e zerar o
+	// limite. O tmpfs privado é necessário para o alias do migrador.
+	args := []string{"--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
+		"--clearenv", "--die-with-parent", "--new-session", "--cap-drop", "ALL", "--cap-add", "CAP_SETUID", "--cap-add", "CAP_SETGID", "--cap-add", "CAP_SETPCAP",
+		"--proc", "/proc", "--dev", "/dev", "--size", "8388608", "--perms", "01777", "--tmpfs", "/tmp"}
+	// O UID 1000 precisa atravessar os pais do cliente e do carregador.
+	for _, dir := range []string{"/usr", "/usr/lib", "/usr/lib/postgresql", "/usr/lib/postgresql/17", "/usr/lib/postgresql/17/bin"} {
+		args = append(args, "--perms", "0755", "--dir", dir)
+	}
+	return append(args,
+		"--ro-bind", "/usr/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu", "--ro-bind", "/usr/lib64", "/usr/lib64",
+		"--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+		"--ro-bind", cliente, clientePGQA, "--ro-bind", "/usr/bin/setpriv", "/setpriv",
+		"--ro-bind", exe, "/ator", "--ro-bind", origem, dirAtorSocketQA)
+}
+
+func argsUIDSocketQA() []string {
+	return []string{"/setpriv", "--reuid=1000", "--regid=1000", "--clear-groups", "--bounding-set=-all", "--inh-caps=-all", "--ambient-caps=-all", "--no-new-privs"}
 }
 
 func dadosSocketQA(t *testing.T, caminho string) {

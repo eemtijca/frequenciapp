@@ -7,14 +7,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"io"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
@@ -22,8 +18,8 @@ import (
 )
 
 // BancoEsperado fixa o socket Unix do mesmo postmaster e volume observados pelo
-// Engine. A autoridade fornece esse vínculo e impede a substituição do socket,
-// sobretudo entre o pin e a conexão que libpq abre pelo caminho. O papel local
+// Engine. A autoridade comprova esse vínculo; a primeira conexão usa o inode
+// conferido, sem reabrir o nome original do socket. O papel local
 // de leitura tem acesso preexistente a pg_control_system, data_directory e ao
 // histórico. O observador não configura ou recebe senhas, certificados ou SQL.
 type BancoEsperado struct {
@@ -57,29 +53,6 @@ func (b BancoEsperado) valido() bool {
 		inteiroPositivo(b.Cluster, 64) && inteiroPositivo(b.BancoOID, 32) && inteiroPositivo(b.SchemaOID, 32) && inteiroPositivo(b.InicioMicros, 63)
 }
 
-// O processo usa o descritor comprovado, não reabre o nome do executável.
-// A autoridade mantém os bytes do inode e o carregador/bibliotecas protegidos.
-func (b BancoEsperado) abrirCliente(caminho string) (*os.File, error) {
-	fd, err := syscall.Open(caminho, syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, errPostgres
-	}
-	f := os.NewFile(uintptr(fd), caminho)
-	var st syscall.Stat_t
-	h := sha256.New()
-	if syscall.Fstat(fd, &st) != nil || st.Mode&syscall.S_IFMT != syscall.S_IFREG || st.Mode&0022 != 0 || st.Mode&06000 != 0 ||
-		st.Mode&0111 == 0 || (st.Uid != 0 && st.Uid != uint32(os.Geteuid())) || st.Size <= 0 || st.Size > 16<<20 {
-		_ = f.Close()
-		return nil, errPostgres
-	}
-	n, err := io.Copy(h, io.LimitReader(f, st.Size+1))
-	if err != nil || n != st.Size || hex.EncodeToString(h.Sum(nil)) != b.SHA256Psql {
-		_ = f.Close()
-		return nil, errPostgres
-	}
-	return f, nil
-}
-
 const (
 	maxHistorico = 2048
 	psql17       = "/usr/lib/postgresql/17/bin/psql"
@@ -90,25 +63,23 @@ func (b BancoEsperado) ler(ctx context.Context) (string, []lote.Registro, error)
 }
 
 func (b BancoEsperado) lerComCliente(ctx context.Context, caminhoPsql string) (string, []lote.Registro, error) {
-	if !b.valido() || b.Socket.Conferir() != nil {
+	if !b.valido() || ctx == nil || ctx.Err() != nil {
 		return "", nil, errPostgres
 	}
-	exe, err := b.abrirCliente(caminhoPsql)
-	if err != nil {
-		return "", nil, errPostgres
-	}
-	defer exe.Close()
 	ctx, cancelar := context.WithTimeout(ctx, 8*time.Second)
 	defer cancelar()
 	porta := strconv.Itoa(int(b.Porta))
-	c := exec.CommandContext(ctx, "/proc/self/fd/3", "-XwqAt", "-v", "ON_ERROR_STOP=1",
+	c, fechar, err := PrepararClienteLocal(ctx, b.Socket, b.Porta, caminhoPsql, b.SHA256Psql, "-XwqAt", "-v", "ON_ERROR_STOP=1",
 		"-v", "schema="+b.Schema, "-v", "cluster="+b.Cluster, "-v", "banco_oid="+b.BancoOID,
 		"-v", "schema_oid="+b.SchemaOID, "-v", "diretorio="+b.DiretorioDados, "-v", "inicio="+b.InicioMicros,
 		"-v", "banco="+b.Nome, "-v", "usuario="+b.UsuarioLeitura, "-v", "porta="+porta,
 		"-v", "limite="+strconv.Itoa(maxHistorico+1), "-f", "-")
-	c.ExtraFiles = []*os.File{exe}
+	if err != nil {
+		return "", nil, errPostgres
+	}
+	defer fechar()
 	c.Env = []string{"PATH=/usr/bin:/bin", "LC_ALL=C", "TZ=UTC", "HOME=/nonexistent",
-		"PGHOST=" + filepath.Dir(b.Socket.Caminho), "PGPORT=" + porta, "PGDATABASE=" + b.Nome, "PGUSER=" + b.UsuarioLeitura,
+		"PGHOST=" + DiretorioSocketLocal, "PGPORT=" + porta, "PGDATABASE=" + b.Nome, "PGUSER=" + b.UsuarioLeitura,
 		"PGREQUIREAUTH=none", "PGPASSFILE=/dev/null", "PGSERVICEFILE=/dev/null", "PGSYSCONFDIR=/nonexistent",
 		"PGCONNECT_TIMEOUT=3", "PGSSLMODE=disable", "PGGSSENCMODE=disable", "PGCLIENTENCODING=UTF8",
 		"PGOPTIONS=-c default_transaction_read_only=on -c search_path=pg_catalog -c statement_timeout=4000 -c lock_timeout=1000 -c row_security=off"}

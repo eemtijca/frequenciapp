@@ -3,6 +3,7 @@ package copia
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -194,6 +195,26 @@ func TestFalhaDoDumpNaoPublicaConjunto(t *testing.T) {
 	}
 }
 
+func TestGeracaoRecusaListagemAcimaDoOrcamento(t *testing.T) {
+	m, origem, _, dir, _ := preparar(t)
+	script := `#!/bin/sh
+if [ "$*" = --list ]; then
+    /usr/bin/head -c 67108865 /dev/zero
+    exit 0
+fi
+exit 71
+`
+	if err := os.WriteFile(filepath.Join(m.DiretorioPostgres, "pg_restore"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Gerar(context.Background(), origem, "public", dir, chaveTeste); !errors.Is(err, errListagem) {
+		t.Fatalf("geração não recusou na listagem: %v", err)
+	}
+	if a, err := os.ReadDir(dir); err != nil || len(a) != 1 || a[0].Name() != ".copia.lock" {
+		t.Fatalf("resíduo de publicação: %v %v", a, err)
+	}
+}
+
 func TestListagemCurtaNaoTruncaDump(t *testing.T) {
 	m, origem, _, dir, marca := preparar(t)
 	if err := os.WriteFile(filepath.Join(filepath.Dir(marca), "dump-grande"), nil, 0600); err != nil {
@@ -309,5 +330,30 @@ func TestRestauraRecusaSemEscrever(t *testing.T) {
 				t.Fatalf("a recusa chegou à escrita: %v", err)
 			}
 		})
+	}
+}
+
+func TestRestauracaoRecusaListagemAcimaDoOrcamento(t *testing.T) {
+	m, origem, destino, dir, marca := preparar(t)
+	c, err := m.Gerar(context.Background(), origem, "public", dir, chaveTeste)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+if [ "$*" = --list ]; then
+    /usr/bin/head -c 67108865 /dev/zero
+    exit 0
+fi
+exit 71
+`
+	if err := os.WriteFile(filepath.Join(m.DiretorioPostgres, "pg_restore"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	err = m.Restaurar(context.Background(), origem, destino, "public", dir, c, chaveTeste)
+	if !errors.Is(err, errListagem) {
+		t.Fatalf("restauração não recusou na listagem: %v", err)
+	}
+	if _, err := os.Stat(marca); !os.IsNotExist(err) {
+		t.Fatalf("a recusa da listagem chegou à escrita: %v", err)
 	}
 }

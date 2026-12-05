@@ -18,6 +18,16 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Alterado
 
+- A imagem passa a executar a agenda periódica em Go. Compose e Helm mantêm a entrada anterior para aceitar imagens das duas versões durante a atualização e o retorno. Na imagem nova, essa entrada só delega ao binário Go, sem fallback.
+
+- O instalador systemd provisiona um notificador Go para falhas das rotinas, sem chamar Bash ou `curl` na unidade gerada. O comando `atualizar` e a troca efetiva com `canal definir --aplicar --sim` preservam o usuário e o grupo efetivos, recusam fragmentos personalizados sem regravá-los e conferem os argumentos e as flags do `ExecStart` pelo D-Bus antes de delegar a atualização. O script legado continua disponível para instalações que ainda não passaram pela transição.
+
+- **Compatibilidade do instalador:** instalações systemd passam a exigir Go 1.26.11+ no `PATH` durante `instalar.sh` e `atualizar` para compilar o notificador. Cron, OpenRC e perfis sem systemd não exigem Go para essa unidade. A falha ocorre no preflight, antes de mutar a instalação.
+
+- **Rede dos clientes Go:** agenda e notificador não usam proxy implícito. `NODE_EXTRA_CA_CERTS`, quando definido no ambiente do serviço, é acrescentado às raízes do sistema; a CA do sistema continua valendo.
+
+- O diagnóstico administrativo do controlador Compose passa a ler o perfil e o journal diretamente em Go, sem executar o controlador legado. As rotinas agendadas e a autorização de escrita não mudam.
+
 - A gaveta da administração deixa de mostrar Alunos, que já existe como cadastro dentro de Gestão; a coordenação mantém a consulta. Um link antigo com `visao=alunos` aberto pela administração leva ao cadastro de Alunos na Gestão.
 
 - Abrir Gestão, Relatórios ou Configurações e voltar de nível atualiza apenas a gaveta. Ao escolher outro destino, a gaveta móvel fecha sem esperar, a de desktop continua operável e o esqueleto aparece imediatamente no conteúdo enquanto a nova visão é preparada.

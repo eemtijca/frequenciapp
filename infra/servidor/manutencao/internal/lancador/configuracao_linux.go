@@ -108,8 +108,7 @@ func (f fonte) carregar() (configuracao, error) {
 }
 
 func (f fonte) revalidar(c configuracao, restaurando bool) bool {
-	atual, err := f.carregar()
-	if err != nil || atual.identidades != c.identidades {
+	if !f.mesmaConfiguracao(c) {
 		return false
 	}
 	for nome := range c.recursos {
@@ -123,6 +122,11 @@ func (f fonte) revalidar(c configuracao, restaurando bool) bool {
 		}
 	}
 	return true
+}
+
+func (f fonte) mesmaConfiguracao(c configuracao) bool {
+	atual, err := f.carregar()
+	return err == nil && atual.identidades == c.identidades
 }
 
 func (c configuracao) confereRecurso(nome string, uid uint32) bool {

@@ -2,7 +2,7 @@
 
 # Manutenção em Go
 
-Este módulo reúne o código da nova manutenção da instalação Docker Compose. A CLI de diagnóstico só lê retratos exportados. O supervisor one-shot é um binário separado. Ele ainda não autoriza operação na instalação real. Os pontos de entrada legados permanecem inalterados.
+Este módulo reúne o código da nova manutenção da instalação Docker Compose. A CLI de diagnóstico lê retratos exportados e também o estado de um perfil Compose instalado. O supervisor one-shot é um binário separado e não autoriza operação na instalação real. As entradas legadas que ainda executam ou autorizam escrita permanecem inalteradas.
 
 ## Diagnóstico local
 
@@ -11,17 +11,26 @@ Compile em Linux com Go 1.26. O job `manutencao-go` no workflow `Servidor` fixa 
 ```bash
 cd infra/servidor/manutencao
 GOTOOLCHAIN=local go test ./...
-GOTOOLCHAIN=local go build -o frequenciapp-manutencao .
+CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -o frequenciapp-manutencao .
 GOTOOLCHAIN=local go build -o frequenciapp-manutencao-supervisor ./cmd/frequenciapp-manutencao-supervisor
 ```
 
-- `status --diretorio DIRETORIO --alvo HASH`: confere o retrato exportado de `perfil.json`, `dados/journal`, `dados/pins` e, quando copiados, marcadores em `dados/estado` ou `estado-legado`. Não segue caminhos do perfil para o ambiente ativo. A prova de exclusão mútua, autoridade administrativa e consistência da exportação pertence ao produtor do retrato. Conclusões com aprovação automática de migração e encerramentos especiais ainda são sinalizados como não verificados.
+- `estado --alvo HASH [--prefixo DIRETORIO]`: lê o perfil `compose-host` v1 ou v2, o journal, os pins e os marcadores no estado efetivo e no estado legado. O padrão é `/opt/frequenciapp-controlador`. O hash esperado vem do registro confiável da adoção, não do perfil examinado. Use um binário estático revisado, provisionado fora do checkout. O comando não chama o controlador antigo, não usa Docker, não adquire a trava e não valida a autorização para escrever. Veja o [procedimento de diagnóstico](../../../docs/controlador-manutencao.md#estado-incerto).
+- `status --diretorio DIRETORIO --alvo HASH`: confere o retrato exportado de `perfil.json`, `dados/journal`, `dados/pins` e, quando copiados, marcadores em `dados/estado` ou `estado-legado`. Não segue caminhos do perfil para o ambiente ativo. A prova de exclusão mútua, autoridade administrativa e consistência da exportação pertence ao produtor do retrato. Nos dois comandos, conclusões com aprovação automática de migração e encerramentos especiais são sinalizadas como não verificadas.
 - `status-go --diretorio JOURNAL_EXPORTADO --alvo HASH [--ancora-sha256 HASH]`: lê a exportação privada e estável do journal do motor Go. Confere vínculos entre intenção e desfecho, e a cadeia de qualificação quando houver âncora. Obtenha o hash da âncora de configuração confiável, não da exportação. O comando não adquire trava, não reconcilia pendências e não verifica a continuidade do histórico fora do retrato.
 - `comparar-compose --base ARQUIVO --alvo ARQUIVO`: compara dois modelos JSON resolvidos. A imagem do `app` é comparada separadamente; valores vazios de `FILA_TIPOS_HABILITADOS`, `NOMINATIM_URL` e `OSRM_URL` equivalem à ausência no ambiente do app. Não resolve Compose, não inspeciona containers e não atesta imagens nem segurança de implantação.
 - `planejar-atualizacao --compose-base ARQUIVO --compose-alvo ARQUIVO --inventario ARQUIVO`: acrescenta o diagnóstico de migrações. O inventário JSON contém `base`, `alvo` e `historico`. Cada revisão contém `revisao`, `primeiroPai` quando conhecido e `entradas` com `caminho`, `modo` e os bytes UTF-8 sem normalização em `conteudo` para os arquivos. O histórico traz `nome`, `sha256` e `completa` pela ordem efetiva de início. `null` significa que a observação é desconhecida. A CLI não obtém ou autentica esses retratos, e não aplica SQL.
 - `verificar-backup --diretorio DIRETORIO --recibo NOME --sha256 HASH --alvo HASH --banco BANCO --schema SCHEMA`: confere a integridade dos artefatos locais e vincula o recibo a um hash trazido pelo catálogo confiável, não calculado do próprio recibo suspeito. Não consulta o destino externo, verifica a chave de recuperação, nem comprova restauração. Não use a saída como autorização de expurgo ou migração.
 
 Os comandos escrevem um diagnóstico JSON versionado. Código `0` significa que a verificação indicada passou dentro do recorte; `2` indica entrada inválida; `3` indica diferença, falha de integridade ou estado que o recorte não verificou. Nunca há autorização de mutação.
+
+## Notificador de falhas do systemd
+
+O executável `cmd/frequenciapp-notificar-falha` registra a unidade e o motivo no journal pelo stderr, com prioridade de erro. Com `NOTIFICAR_URL` definido, envia JSON com `status`, `unidade`, `mensagem` e `host`; sem URL, registra apenas localmente. Quando a variável está vazia, o executável lê a primeira atribuição literal dessa chave no `OPS_ENV_FILE` (padrão `/etc/frequenciapp/ops.env`), sem executar o arquivo. A [etapa do agendador](../../../docs/instalador.md#agendador) compila e instala o notificador antes de gravar a unidade. O teste Go usa somente HTTP em loopback. Para confirmar também o provisionamento e o executável referenciado pela unidade, sem subir serviços, use a partir da raiz do repositório:
+
+```bash
+FA_TESTE_NOTIFICADOR_GO_REAL=1 node --test tests/instalador/agendador.test.mjs
+```
 
 ## Ensaio de recuperação
 
@@ -31,7 +40,7 @@ A [restauração local](internal/rotina/README.md#restauração-local-explícita
 
 Os ensaios não restauram em produção, não substituem a identidade Compose do backup existente e não usam chaves operacionais. O [ensaio Dropbox](internal/espelho/DROPBOX.md) publicou, conferiu e baixou um conjunto GPG por TLS sintético. Depois de retirar o conjunto local do caminho de recuperação, restaurou a cópia baixada em outro PostgreSQL 17 e comparou o banco ao retrato anterior. Não houve acesso ao Dropbox real.
 
-A [retenção local opcional](internal/rotina/README.md#retenção-local-opcional) só parte após um backup novo confirmado. A rotina readquire a mesma trava, reconfere a autoridade e, se houver candidato elegível, registra outra intenção. O ensaio preservou o backup novo, o mínimo e os pins e deixou a operação pendente após uma interrupção parcial. O lançador recebe a política e o catálogo de um provedor independente, ausente no binário normal. O expurgo remoto e o diretório plano do legado não são abrangidos.
+A [retenção local opcional](internal/rotina/README.md#retenção-local-opcional) só parte após um backup novo confirmado. A rotina readquire a mesma trava, reconfere a autoridade e, se houver candidato elegível, registra outra intenção. O ensaio preservou o backup novo, o mínimo e os pins e deixou a operação pendente após uma interrupção parcial. O lançador recebe a política e o catálogo de um provedor independente, ausente no binário normal. O expurgo remoto não é abrangido. A retenção de um conjunto plano legado sob autorização conjunta existe como primitiva interna, sem CLI ou agendador no binário normal.
 
 O [motor de cópia](internal/copia/README.md) inclui, quando expressamente solicitado, um arquivo de ambiente cifrado. Os ensaios com GPG e age conferiram os cinco membros do conjunto baixado. A [rotina agendada](internal/rotina/README.md) também foi ensaiada com os cinco membros e espelho TLS sintético. A recuperação verifica a cifra do ambiente, mas não a decifra nem aplica a configuração. A opção ainda não é lida pelo lançador estável. A recuperação compatível com o recibo plano do Compose legado foi ensaiada com age, sem executar o lançador Compose legado.
 

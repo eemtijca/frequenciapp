@@ -76,71 +76,84 @@ type Plano struct {
 
 // Planejar analisa um único local de armazenamento a partir de entradas independentes.
 func Planejar(p Politica, c Catalogo, o Observacao, pins Pins) (Plano, error) {
-	var plano Plano
-	if !textoValido(p.Escopo.Alvo) || !textoValido(p.Escopo.Banco) || !textoValido(p.Escopo.Schema) ||
-		(p.Escopo.Destino != "" && !textoValido(p.Escopo.Destino)) ||
-		(p.Copia != Local && (p.Copia != Espelho || p.Escopo.Destino == "")) ||
-		!instanteValido(p.Agora) || p.ValidadeObservacao <= 0 || p.Minimo == nil || p.Dias == nil {
-		return plano, errors.New("Política de retenção inválida.")
-	}
-	minimo, dias := *p.Minimo, *p.Dias
-	if minimo < 0 || dias < 0 || dias > 366*9999 {
-		return plano, errors.New("Política de retenção inválida.")
+	if err := validarPolitica(p); err != nil {
+		return Plano{}, err
 	}
 	if !c.Completo || !pins.Completos {
-		return plano, errors.New("Catálogo ou inventário de pins incompleto.")
+		return Plano{}, errors.New("Catálogo ou inventário de pins incompleto.")
 	}
-	agora := p.Agora.UTC()
-	em := o.Em.UTC()
-	if !o.Completa || o.Escopo != p.Escopo || o.Copia != p.Copia || !instanteValido(em) ||
-		em.After(agora) || em.Before(agora.Add(-p.ValidadeObservacao)) {
-		return plano, errors.New("Observação incompleta, divergente ou fora da validade.")
+	membros, err := validarObservacao(p, o)
+	if err != nil {
+		return Plano{}, err
 	}
 
 	protegidos := make(map[string]bool, len(pins.Bases))
 	for _, base := range pins.Bases {
 		if !baseValida(base) {
-			return plano, errors.New("Referência de pin inválida.")
+			return Plano{}, errors.New("Referência de pin inválida.")
 		}
 		protegidos[base] = true
-	}
-	membros, err := indexarObservacao(o)
-	if err != nil {
-		return plano, err
 	}
 	bases := make(map[string]bool, len(c.Recibos))
 	var confirmados []registro
 	for _, entrada := range c.Recibos {
 		r, err := lerRecibo(entrada)
 		if err != nil {
-			return plano, err
+			return Plano{}, err
 		}
 		if bases[r.Base] {
-			return plano, errors.New("Catálogo contém base repetida.")
+			return Plano{}, errors.New("Catálogo contém base repetida.")
 		}
 		bases[r.Base] = true
-		if r.escopo == p.Escopo && !r.em.After(em) && (p.Copia == Local || r.remotoVerificado) && r.disponivel(membros) {
+		if r.escopo == p.Escopo && !r.em.After(o.Em) && (p.Copia == Local || r.remotoVerificado) && r.disponivel(membros) {
 			confirmados = append(confirmados, r)
 		}
 	}
 
-	plano.Confirmados = len(confirmados)
-	if dias == 0 || plano.Confirmados <= minimo {
-		return plano, nil
+	return selecionar(p, confirmados, protegidos), nil
+}
+
+func validarPolitica(p Politica) error {
+	if !textoValido(p.Escopo.Alvo) || !textoValido(p.Escopo.Banco) || !textoValido(p.Escopo.Schema) ||
+		(p.Escopo.Destino != "" && !textoValido(p.Escopo.Destino)) ||
+		(p.Copia != Local && (p.Copia != Espelho || p.Escopo.Destino == "")) ||
+		!instanteValido(p.Agora) || p.ValidadeObservacao <= 0 || p.Minimo == nil || p.Dias == nil ||
+		*p.Minimo < 0 || *p.Dias < 0 || *p.Dias > 366*9999 {
+		return errors.New("Política de retenção inválida.")
 	}
-	slices.SortFunc(confirmados, func(a, b registro) int {
-		if c := b.em.Compare(a.em); c != 0 {
-			return c
-		}
-		return strings.Compare(b.Base, a.Base)
-	})
-	limite := agora.AddDate(0, 0, -dias)
+	return nil
+}
+
+func validarObservacao(p Politica, o Observacao) (map[string]MembroObservado, error) {
+	agora, em := p.Agora.UTC(), o.Em.UTC()
+	if !o.Completa || o.Escopo != p.Escopo || o.Copia != p.Copia || !instanteValido(em) ||
+		em.After(agora) || em.Before(agora.Add(-p.ValidadeObservacao)) {
+		return nil, errors.New("Observação incompleta, divergente ou fora da validade.")
+	}
+	return indexarObservacao(o)
+}
+
+func selecionar(p Politica, confirmados []registro, protegidos map[string]bool) Plano {
+	minimo, dias := *p.Minimo, *p.Dias
+	plano := Plano{Confirmados: len(confirmados)}
+	if dias == 0 || plano.Confirmados <= minimo {
+		return plano
+	}
+	slices.SortFunc(confirmados, compararMaisRecentes)
+	limite := p.Agora.UTC().AddDate(0, 0, -dias)
 	for _, r := range confirmados[minimo:] {
 		if !protegidos[r.Base] && r.em.Before(limite) {
 			plano.Candidatos = append(plano.Candidatos, r.Conjunto)
 		}
 	}
-	return plano, nil
+	return plano
+}
+
+func compararMaisRecentes(a, b registro) int {
+	if c := b.em.Compare(a.em); c != 0 {
+		return c
+	}
+	return strings.Compare(b.Base, a.Base)
 }
 
 func instanteValido(t time.Time) bool {

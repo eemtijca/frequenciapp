@@ -125,11 +125,6 @@ func provarCopiaPostgres17(t *testing.T, cifra string, legado bool) {
 		t.Fatal("Os clusters não são distintos.")
 	}
 	consulta(origem, "qa", "CREATE TABLE public.medidas (id bigint PRIMARY KEY, descricao text NOT NULL); INSERT INTO public.medidas VALUES (1,'sintético alfa'),(2,'sintético beta')")
-	const retrato = "SELECT json_agg(m ORDER BY id) FROM public.medidas m"
-	antes := consulta(origem, "qa", retrato)
-	if !strings.Contains(antes, "sintético beta") {
-		t.Fatal("Massa original não comprovada.")
-	}
 	var motor, recuperador Motor
 	var chave string
 	var recusarChaveErrada func(Conjunto)
@@ -154,6 +149,27 @@ func provarCopiaPostgres17(t *testing.T, cifra string, legado bool) {
 	if legado {
 		provarLegadoPostgres17(t, ctx, backup, origem, destino, motor, recuperador, chave, consulta)
 		return
+	}
+	consulta(origem, "qa", `CREATE TABLE public.public (id text PRIMARY KEY);
+INSERT INTO public.public VALUES ('testemunha');
+CREATE TABLE public._prisma_migrations (migration_name text PRIMARY KEY);
+INSERT INTO public._prisma_migrations VALUES ('base_sintetica');`)
+	consulta(destino, "qa", `CREATE ROLE qa_leitura;
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO qa_leitura;
+ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO qa_leitura;`)
+	const estadoSchema = `SELECT oid, nspowner::regrole, nspacl,
+has_schema_privilege('qa_leitura', oid, 'USAGE'), has_schema_privilege('qa_leitura', oid, 'CREATE')
+FROM pg_namespace WHERE nspname = 'public'`
+	schemaAntes := consulta(destino, "qa", estadoSchema)
+	if !strings.HasSuffix(schemaAntes, "|t|f") {
+		t.Fatal("Permissões do schema receptor não comprovadas antes do restore.")
+	}
+	const retrato = `SELECT (SELECT json_agg(m ORDER BY id) FROM public.medidas m),
+(SELECT id FROM public.public), (SELECT migration_name FROM public._prisma_migrations)`
+	antes := consulta(origem, "qa", retrato)
+	if !strings.Contains(antes, "sintético beta") || !strings.HasSuffix(antes, "|testemunha|base_sintetica") {
+		t.Fatal("Massa original não comprovada.")
 	}
 	raizJournal, raizTrava := filepath.Join(p, "journal"), filepath.Join(p, "locks")
 	for _, d := range []string{raizJournal, raizTrava} {
@@ -259,9 +275,16 @@ func provarCopiaPostgres17(t *testing.T, cifra string, legado bool) {
 		}
 		return recuperador.Restaurar(ctx, origem, destino, "public", baixado, conjunto, chave)
 	}, func(_ context.Context, tentativa execucao.Tentativa) (execucao.Evidencia, error) {
-		depois := consulta(destino, "qa", retrato)
-		if depois != antes {
+		if consulta(destino, "qa", retrato) != antes {
 			return execucao.Evidencia{}, errors.New("retrato restaurado diverge da origem")
+		}
+		if depois := consulta(destino, "qa", estadoSchema); depois != schemaAntes {
+			t.Errorf("Public pré-provisionado mudou (OID, dono, ACL, USAGE, CREATE): antes=%q depois=%q", schemaAntes, depois)
+			return execucao.Evidencia{}, errors.New("schema receptor não foi preservado")
+		}
+		depois := consulta(destino, "qa", "BEGIN READ ONLY; SET ROLE qa_leitura; "+retrato+"; ROLLBACK;")
+		if depois != antes {
+			return execucao.Evidencia{}, errors.New("leitura independente diverge da origem")
 		}
 		return execucao.Evidencia{IntencaoSHA256: tentativa.IntencaoSHA256, Desfecho: execucao.Aplicado, ProvaSHA256: hash([]byte(depois))}, nil
 	}); err != nil || e.Desfecho != execucao.Aplicado {

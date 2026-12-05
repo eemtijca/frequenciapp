@@ -29,6 +29,29 @@ func mesmoArquivo(a, b os.FileInfo) bool { return os.SameFile(a, b) && a.Mode() 
 
 func (d Destino) nomeSocket() string { return ".s.PGSQL." + strconv.Itoa(d.Porta) }
 
+// ConferirDestinoAditivo confere o destino físico sem autenticar nem iniciar
+// o cliente. ObservarAditiva e ExecutarAditivaVinculada fixam o inode de novo
+// para fazer a conexão pelo descritor, não pelo caminho já conferido.
+func ConferirDestinoAditivo(d Destino, i Identidade) error {
+	if err := destinoAditivo(d, i); err != nil {
+		return err
+	}
+	f, err := d.fixarSocket()
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+// destinoAditivo não oferece o fallback de pin local da via histórica. A
+// sessão ainda fixa e compara o inode antes de iniciar o cliente.
+func destinoAditivo(d Destino, i Identidade) error {
+	if d.Banco != i.Banco || d.Usuario != i.Usuario || d.SocketEsperado.Caminho == "" || d.SocketEsperado.Inode == 0 {
+		return ErrDestino
+	}
+	return nil
+}
+
 func (d Destino) fixarSocket() (*os.File, error) {
 	if !filepath.IsAbs(d.PSQL) || filepath.Clean(d.PSQL) != d.PSQL || !filepath.IsAbs(d.Socket) ||
 		filepath.Clean(d.Socket) != d.Socket || d.Socket == "/" || strings.ContainsAny(d.Socket, ",\x00\r\n") ||

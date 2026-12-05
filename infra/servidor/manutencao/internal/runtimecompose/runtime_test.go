@@ -320,6 +320,87 @@ func TestTrocaVinculaFasesAssinadasAoRetratoEDiario(t *testing.T) {
 	e.exigirJournal(t, 1, true)
 }
 
+func TestTrocaRevogaAutoridadeDuranteRetrato(t *testing.T) {
+	for _, caso := range []struct {
+		nome  string
+		final bool
+	}{
+		{nome: "base"},
+		{nome: "final", final: true},
+	} {
+		t.Run(caso.nome, func(t *testing.T) {
+			e := prepararEnsaio(t)
+			marcador := filepath.Join(filepath.Dir(e.journal), "autoridade-vigente")
+			conceder := func() {
+				if err := os.WriteFile(marcador, nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			conceder()
+			var revogou, leuRevogacao bool
+			e.cfgMotor.ConferirLegado = func(context.Context) (string, error) {
+				arq, err := os.Open(e.trava)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer arq.Close()
+				if err := syscall.Flock(int(arq.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); !errors.Is(err, syscall.EWOULDBLOCK) {
+					t.Fatal("Autoridade consultada fora da trava operacional.")
+				}
+				if _, err := os.Stat(marcador); err != nil {
+					leuRevogacao = errors.Is(err, os.ErrNotExist)
+					return "", err
+				}
+				return e.cfgMotor.Alvo, nil
+			}
+			m, err := execucao.Abrir(e.cfgMotor)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ancora := filepath.Join(e.journal, "ancora-qualificacao")
+			antes, err := os.ReadFile(ancora)
+			if err != nil {
+				t.Fatal(err)
+			}
+			observar := e.observar(t, func(retratoapp.Esperado) error {
+				if !revogou && caso.final == (e.partidas != 0) {
+					e.exigirJournal(t, e.partidas, false)
+					if err := os.Remove(marcador); err != nil {
+						t.Fatal(err)
+					}
+					revogou = true
+				}
+				return nil // O retrato não diverge; só a autoridade mudou.
+			})
+			r := implantar(t.Context(), e.p, e.c, m, observar)
+			if caso.final {
+				if !revogou || !leuRevogacao || r.Estado != implantacao.Inconclusivo || e.partidas != 1 || e.observacoes != 2 {
+					t.Fatalf("Deveria preservar a pendência após efeito: %+v, partidas %d.", r, e.partidas)
+				}
+				e.exigirJournal(t, 1, false)
+				conceder()
+				if r := implantar(t.Context(), e.p, e.c, m, observar); r.Motivo != "intencao_pendente" || e.partidas != 1 || e.observacoes != 2 {
+					t.Fatalf("Repetiu a tentativa pendente: %+v.", r)
+				}
+				e.exigirJournal(t, 1, false)
+				return
+			}
+			if !revogou || !leuRevogacao || r != (implantacao.Resultado{Estado: implantacao.Deferido, Motivo: "legado_nao_confirmado"}) || e.partidas != 0 || e.observacoes != 1 {
+				t.Errorf("Deveria recusar antes da intenção após revogação no retrato base: %+v, partidas %d, observações %d.", r, e.partidas, e.observacoes)
+			}
+			e.exigirJournal(t, 0, false)
+			if depois, err := os.ReadFile(ancora); err != nil || string(depois) != string(antes) {
+				t.Fatal("A recusa mudou a âncora do piso de qualificação.")
+			}
+			conceder()
+			if r := implantar(t.Context(), e.p, e.c, m, observar); r.Estado != implantacao.Confirmado || e.partidas != 1 || e.observacoes != 3 {
+				t.Fatalf("A mesma prova não pôde ser consumida após restabelecer a autoridade: %+v.", r)
+			}
+			e.exigirJournal(t, 1, true)
+		})
+	}
+}
+
 func TestProvaDeConfiguracaoSozinhaNaoAutorizaCompose(t *testing.T) {
 	e := prepararEnsaio(t)
 	e.p.Qualificacao.Pacote = autoridade.Pacote{}

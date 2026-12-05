@@ -25,9 +25,15 @@ Mesmo uma aprovação confiável não libera outro par, subconjunto, ordenação
 
 Neste recorte, as impressões seguem `testemunho-transicao.sql`, com `search_path = pg_catalog` e o nome literal do schema aprovado. Além de colunas, o testemunho cobre a presença ou ausência das relações, a definição e o estado dos seus índices e restrições e os rótulos do enum novo. Não cobre todo o schema, ACLs, todo o conteúdo de tabelas nem as dependências externas aos objetos projetados. A base precisa estar sem as relações e o tipo novos: não é permitido avançar sobre `trabalhos` preexistente, com ou sem duplicatas. As relações que já existem e os catálogos que protegem os nomes das novas permanecem travados até o fim. Esses locks podem impedir outros DDLs do mesmo banco durante a transação; não é promessa de migração sem bloqueio.
 
-## Integração futura
+## Via explícita aditiva para o ensaio de primeiro pai
 
-A integração ainda precisa autenticar a origem da aprovação e das impressões, provar primeiro pai e inventário fechado da imagem a partir dos objetos Git, vincular a configuração Compose efetiva e o digest ensaiado, exigir evidência independente e backup recuperável fixado, usar a trava operacional e o journal durável e controlar a publicação e revogação do marcador. Faltam qualificação do transporte operacional Compose, paridade com o restante da política automática e prova do corte. As guardas do Node, os outros modos e todos os seus consumidores permanecem inalterados.
+`ValidarAditiva` confere revisões, inventário e léxico aditivo com `BackupSHA256` obrigatório. O par da exceção histórica é recusado nessa entrada. Primeiro pai, origem da aprovação e recuperação são comprovados pelo supervisor e pelo coordenador, não pelo migrador.
+
+A futura fixture de referência usa `ObservarAditiva` e `ExecutarAditivaVinculada` no seu próprio PostgreSQL descartável, com aprovação independente e pin do backup presente. Não deve zerar o pin para usar as funções históricas. Ambas calculam a mesma impressão normalizada de colunas do mesmo conjunto de tabelas extraído do SQL aprovado. O leitor exige o pin físico do socket e uma sessão separada, somente leitura. Aceita somente base ou alvo exato, com o respectivo histórico e impressão. O supervisor deve controlar a exclusão, o fim do aplicador e a revogação do marcador antes da leitura pós-commit.
+
+O aplicador exige o mesmo pin do socket, o digest da intenção e o marcador exato de `Pedido.Marcador()`. O destino é fixado por descritor antes de iniciar o cliente. A guarda síncrona é conferida antes de enviar DDL e de novo após a leitura do histórico e impressão finais na transação, antes de `COMMIT`. Nesse ponto também são reconferidos socket, marcador e cancelamento. O supervisor da referência fornece uma intenção e uma guarda próprias do ensaio; essa autorização não substitui a intenção e o backup recuperado do consumidor.
+
+Não há seleção automática por SHA do backup, consumidor estável ou qualificação operacional de Compose nesta entrada. As guardas do Node, os outros modos e seus consumidores permanecem inalterados.
 
 ## Ensaio
 

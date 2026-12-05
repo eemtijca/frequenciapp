@@ -58,7 +58,7 @@ func (e Ensaio) ambienteSHA256(comOrigem bool) string {
 
 func (e Ensaio) isolado(comOrigem bool) bool {
 	rede, err := os.Readlink("/proc/self/ns/net")
-	if err != nil || e.RedeDoHost == "" || rede == e.RedeDoHost || os.Getuid() != 1000 || os.Geteuid() != 1000 ||
+	if err != nil || e.RedeDoHost == "" || rede == e.RedeDoHost || os.Getuid() != os.Geteuid() || os.Geteuid() == 0 ||
 		e.Destino.PSQL != pgEnsaio || e.Destino.Usuario != "ensaio" || !strings.HasPrefix(e.Destino.Banco, "qa_") {
 		return false
 	}

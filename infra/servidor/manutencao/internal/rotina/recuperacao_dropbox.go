@@ -50,21 +50,67 @@ type ConferirRecuperacao func(context.Context, AdocaoRecuperacao, string) error
 // da restauração e retorna o SHA-256 da observação confirmada.
 type ObservarRecuperacao func(context.Context, copia.Banco, string) (string, error)
 
+// baixadorDropbox permite substituir o transporte somente no teste do núcleo
+// da recuperação, sem estado global.
+type baixadorDropbox interface {
+	ConfereAdocao(espelho.AdocaoDropbox) bool
+	Baixar(context.Context, string, espelho.Manifesto) (string, error)
+}
+
+// restauradorCopia isola a restauração SQL para o mesmo teste de guarda.
+type restauradorCopia interface {
+	RestaurarAutorizado(context.Context, copia.Banco, copia.Banco, string, string, copia.Conjunto, string, func(context.Context) error) error
+}
+
 // RestaurarDropbox usa o digest obtido de fonte confiável, nunca da listagem
 // remota ou do catálogo recebido. Não repete escrita com desfecho incerto.
 func RestaurarDropbox(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbox, provaCatalogo string,
 	d *espelho.Dropbox, conferir ConferirRecuperacao, observar ObservarRecuperacao) (execucao.Evidencia, error) {
+	r, err := restaurarDropbox(ctx, a, c, provaCatalogo, d, conferir, observar, nil)
+	return r.Evidencia(), err
+}
+
+// RestaurarDropboxAutorizado exige também a guarda de partida do coordenador.
+// O download inicia a fase que inclui a restauração SQL. A autoridade continua
+// obrigatória antes da escrita SQL e da conclusão, sem nova guarda de partida.
+func RestaurarDropboxAutorizado(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbox, provaCatalogo string,
+	d *espelho.Dropbox, conferir ConferirRecuperacao, observar ObservarRecuperacao, partida GuardaPartida) (execucao.Evidencia, error) {
+	r, err := RestaurarDropboxConfirmado(ctx, a, c, provaCatalogo, d, conferir, observar, partida)
+	return r.Evidencia(), err
+}
+
+// RestaurarDropboxConfirmado devolve o registro exato somente após o desfecho
+// durável. Preserva as mesmas guardas de RestaurarDropboxAutorizado.
+func RestaurarDropboxConfirmado(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbox, provaCatalogo string,
+	d *espelho.Dropbox, conferir ConferirRecuperacao, observar ObservarRecuperacao, partida GuardaPartida) (RegistroDropbox, error) {
+	if partida == nil {
+		return RegistroDropbox{}, ErrAutoridade
+	}
+	return restaurarDropbox(ctx, a, c, provaCatalogo, d, conferir, observar, partida)
+}
+
+func restaurarDropbox(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbox, provaCatalogo string,
+	d *espelho.Dropbox, conferir ConferirRecuperacao, observar ObservarRecuperacao, partida GuardaPartida) (RegistroDropbox, error) {
+	if d == nil {
+		return RegistroDropbox{}, ErrAutoridade
+	}
+	restaurador := copia.Motor{DiretorioPostgres: a.Origem.DiretorioPostgres, BinarioGPG: a.Origem.BinarioGPG, ChaveiroGPG: a.ChaveiroRecuperacao}
+	return restaurarDropboxCom(ctx, a, c, provaCatalogo, d, restaurador, conferir, observar, partida)
+}
+
+func restaurarDropboxCom(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbox, provaCatalogo string,
+	d baixadorDropbox, restaurador restauradorCopia, conferir ConferirRecuperacao, observar ObservarRecuperacao, partida GuardaPartida) (RegistroDropbox, error) {
 	origem := a.Origem
-	if a.Age != (CifraRecuperacaoAge{}) || conferir == nil || observar == nil || !hashValido(origem.RevisaoSHA256) || !hashValido(provaCatalogo) || !d.ConfereAdocao(origem.Dropbox) {
-		return execucao.Evidencia{}, ErrAutoridade
+	if d == nil || restaurador == nil || a.Age != (CifraRecuperacaoAge{}) || conferir == nil || observar == nil || !hashValido(origem.RevisaoSHA256) || !hashValido(provaCatalogo) || !d.ConfereAdocao(origem.Dropbox) {
+		return RegistroDropbox{}, ErrAutoridade
 	}
 	c.Manifesto.Membros = slices.Clone(c.Manifesto.Membros)
 	if c.SHA256(origem) != provaCatalogo || c.Conjunto.Base != c.Manifesto.Base || c.Manifesto.Destino != origem.Dropbox.Destino() {
-		return execucao.Evidencia{}, ErrAutoridade
+		return RegistroDropbox{}, ErrAutoridade
 	}
 	if ctx == nil || !destinoDistinto(origem) || !estagioDistinto(a) || a.Banco.Cluster == "" || a.Banco.Cluster == origem.Banco.Cluster ||
 		(a.Banco.Socket == origem.Banco.Socket && a.Banco.Porta == origem.Banco.Porta) {
-		return execucao.Evidencia{}, execucao.ErrConfiguracao
+		return RegistroDropbox{}, execucao.ErrConfiguracao
 	}
 	validar := func(ctx context.Context) error {
 		if err := conferir(ctx, a, provaCatalogo); err != nil {
@@ -74,39 +120,62 @@ func RestaurarDropbox(ctx context.Context, a AdocaoRecuperacao, c CatalogoDropbo
 	}
 	motor, err := abrirMotor(origem, validar)
 	if err != nil {
-		return execucao.Evidencia{}, err
+		return RegistroDropbox{}, err
 	}
-	copiador := copia.Motor{DiretorioPostgres: origem.DiretorioPostgres, BinarioGPG: origem.BinarioGPG, ChaveiroGPG: a.ChaveiroRecuperacao}
-	return motor.Executar(ctx, execucao.Pedido{Acao: execucao.Restaurar, PlanoSHA256: hashPlanoRecuperacao(a, provaCatalogo)},
-		func(ctx context.Context, _ execucao.Tentativa) error {
-			if err := validar(ctx); err != nil {
+	var tentativa execucao.Tentativa
+	var observacao string
+	aplicar := func(ctx context.Context, _ execucao.Tentativa) error {
+		if err := validar(ctx); err != nil {
+			return err
+		}
+		if partida != nil {
+			if err := partida(ctx); err != nil {
 				return err
 			}
-			estagio, err := d.Baixar(ctx, a.DiretorioEstagio, c.Manifesto)
-			if err != nil {
-				return err
-			}
-			// A adoção reserva esta raiz exclusivamente ao estágio. Remove somente
-			// o diretório aleatório desta tentativa, nunca o armazenamento de cópias.
-			defer os.RemoveAll(estagio)
-			if err := validar(ctx); err != nil {
-				return err
-			}
-			return copiador.RestaurarAutorizado(ctx, origem.Banco, a.Banco, origem.Schema, estagio, c.Conjunto, origem.DestinatarioGPG, validar)
-		},
-		func(ctx context.Context, t execucao.Tentativa) (execucao.Evidencia, error) {
-			if err := validar(ctx); err != nil {
-				return execucao.Evidencia{}, err
-			}
-			observada, err := observar(ctx, a.Banco, origem.Schema)
-			if err != nil || !hashValido(observada) {
-				return execucao.Evidencia{}, execucao.ErrIncerta
-			}
-			if err := validar(ctx); err != nil {
-				return execucao.Evidencia{}, err
-			}
-			return evidencia(t, hashJSON(struct{ Catalogo, Observacao string }{provaCatalogo, observada})), nil
-		})
+		}
+		estagio, err := d.Baixar(ctx, a.DiretorioEstagio, c.Manifesto)
+		if err != nil {
+			return err
+		}
+		// A adoção reserva esta raiz exclusivamente ao estágio. Remove somente
+		// o diretório aleatório desta tentativa, nunca o armazenamento de cópias.
+		defer os.RemoveAll(estagio)
+		if err := validar(ctx); err != nil {
+			return err
+		}
+		return restaurador.RestaurarAutorizado(ctx, origem.Banco, a.Banco, origem.Schema, estagio, c.Conjunto, origem.DestinatarioGPG, validar)
+	}
+	observarEfeito := func(ctx context.Context, t execucao.Tentativa) (execucao.Evidencia, error) {
+		if err := validar(ctx); err != nil {
+			return execucao.Evidencia{}, err
+		}
+		observada, err := observar(ctx, a.Banco, origem.Schema)
+		if err != nil || !hashValido(observada) {
+			return execucao.Evidencia{}, execucao.ErrIncerta
+		}
+		if err := validar(ctx); err != nil {
+			return execucao.Evidencia{}, err
+		}
+		tentativa, observacao = t, observada
+		return evidencia(t, provaRecuperacaoDropbox(provaCatalogo, observada)), nil
+	}
+	fim, err := motor.ExecutarPreparado(ctx, origem.Alvo, func(ctx context.Context) (execucao.OperacaoPreparada, error) {
+		return execucao.OperacaoPreparada{
+			Pedido: execucao.Pedido{Acao: execucao.Restaurar, PlanoSHA256: hashPlanoRecuperacao(a, provaCatalogo)},
+			ConferirAntesDaIntencao: func() error {
+				return ultimaGuardaDaFase(ctx, partida, validar, nil)
+			},
+			Aplicar: aplicar, Observar: observarEfeito,
+		}, nil
+	})
+	if err != nil {
+		return RegistroDropbox{}, err
+	}
+	return RegistroDropbox{tentativa: tentativa, evidencia: fim, observacao: observacao}, nil
+}
+
+func provaRecuperacaoDropbox(catalogo, observacao string) string {
+	return hashJSON(struct{ Catalogo, Observacao string }{catalogo, observacao})
 }
 
 func hashPlanoRecuperacao(a AdocaoRecuperacao, prova string) string {

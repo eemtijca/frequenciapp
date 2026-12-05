@@ -191,6 +191,16 @@ function deps(caso) {
       if (comando === "bash" && argumentos[0]?.endsWith("backup-banco.sh")) {
         return { status: 1, stdout: "", stderr: "Backup não exercitado nesta fatia." };
       }
+      if (comando === "go") {
+        if (argumentos[0] === "version") return ok("go version go1.26.11 linux/amd64\n");
+        const saida = argumentos.indexOf("-o");
+        if (saida >= 0 && argumentos.includes("build")) {
+          fs.writeFileSync(argumentos[saida + 1], Buffer.from([0x7f, 0x45, 0x4c, 0x46]), {
+            mode: 0o755,
+          });
+          return ok();
+        }
+      }
       assert.fail(`Transporte não previsto: ${comando} ${argumentos.join(" ")}`);
     },
   };

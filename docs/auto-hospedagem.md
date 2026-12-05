@@ -414,13 +414,13 @@ A agenda do servidor substitui os workflows de cinco minutos do GitHub Actions:
 scripts/servidor/agenda.sh
 ```
 
-O script chama:
+O wrapper do host confere a instalação e chama `node scripts/servidor/agenda.mjs` na imagem da aplicação. O Helm usa o mesmo comando. Na imagem nova, ele apenas inicia a agenda em Go, que chama:
 
 - `/api/notificacoes/agenda`;
 - `/api/planilha/fila/agenda`;
 - `/api/indicadores/agenda`.
 
-Todas as chamadas usam `Authorization: Bearer` com `CRON_SECRET`. O instalador cria a linha a cada cinco minutos.
+Todas as chamadas enviam `CRON_SECRET` como token Bearer. O instalador cria a linha a cada cinco minutos.
 
 Cada rotina pode ser desligada de forma independente:
 
@@ -432,7 +432,9 @@ AGENDA_PLANILHAS=true
 AGENDA_INDICADORES=true
 ```
 
-Os seletores aceitam apenas `true` ou `false`; ausência conserva `true` e qualquer outro valor encerra antes das chamadas. `AGENDA_TIMEOUT` é um inteiro positivo de até 2147483 segundos, aplicado a cada requisição. Uma falha ou timeout em uma rotina não impede as seguintes, e todas desligadas encerram sem exigir `CRON_SECRET`. O wrapper passa URL, timeout e seletores por `compose exec -e` ao serviço de aplicação configurado. Desligar uma função não remove dados nem itens de fila, e o backup de planilhas tem controle separado.
+Os seletores aceitam apenas `true` ou `false`; ausência conserva `true` e qualquer outro valor encerra antes das chamadas. `AGENDA_TIMEOUT` é um inteiro positivo de até 2147483 segundos, aplicado a cada requisição. Uma falha ou timeout em uma rotina não impede as seguintes, e todas desligadas encerram sem exigir `CRON_SECRET`. O wrapper passa URL, timeout e seletores por `compose exec -e` ao serviço de aplicação configurado. Desligar uma função não remove dados nem itens de fila, e o backup de planilhas tem controle separado. `AGENDA_URL` é uma base HTTP ou HTTPS, com caminho opcional, sem credenciais, consulta ou fragmento. O executável calcula uma única janela UTC de cinco minutos e a envia somente aos indicadores.
+
+**Atualização e retorno da versão:** durante a transição, o comando é o mesmo nas duas imagens. A imagem antiga mantém seu comportamento. A nova exige o binário Go: se ele estiver ausente ou não puder ser executado, a agenda falha sem tentar a implementação anterior. Não é necessário trocar o lançador junto com a imagem para esta mudança. O critério para remover a entrada histórica está na [ADR-071](adr/071-agendas-independentes-e-timeout.md#transição-da-imagem).
 
 ## VPS único como destino de produção
 

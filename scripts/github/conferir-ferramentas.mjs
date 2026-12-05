@@ -99,8 +99,13 @@ export function conferirFerramentas(arquivos, inventario) {
     dependabot,
   } = inventario;
   if (!ferramentas?.node || !ferramentas?.pnpm) throw new Error("Inventário sem Node ou pnpm.");
-  if (!IMAGEM_COM_DIGEST.test(ferramentas.node.imagem)) {
-    throw new Error("Imagem do Node sem tag e digest.");
+  for (const [nome, imagem] of [
+    ["Node", ferramentas.node.imagem],
+    ["Go", ferramentas.golang?.imagem],
+  ]) {
+    if (!imagem || !IMAGEM_COM_DIGEST.test(imagem)) {
+      throw new Error(`Imagem do ${nome} sem tag e digest.`);
+    }
   }
 
   const actionsPinadas = new Set();
@@ -136,8 +141,9 @@ export function conferirFerramentas(arquivos, inventario) {
   if (!imagens.includes(ferramentas.node.imagem)) {
     throw new Error("Dockerfile não usa a imagem exata do Node.");
   }
+  const imagensPermitidas = new Set([ferramentas.node.imagem, ferramentas.golang.imagem]);
   for (const imagem of imagens) {
-    if (imagem !== ferramentas.node.imagem) {
+    if (!imagensPermitidas.has(imagem)) {
       throw new Error(`Imagem móvel ou fora do inventário no Dockerfile: ${imagem}.`);
     }
   }

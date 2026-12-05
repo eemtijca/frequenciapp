@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 # Orquestra o corte sintético; todo ator com efeitos roda em namespace próprio.
 import hashlib
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,20 @@ import time
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
+
+
+@contextmanager
+def ao_sair(acao):
+    try:
+        yield
+    finally:
+        original = sys.exception()
+        try:
+            acao()
+        except Exception as erro:
+            if original is None:
+                raise
+            original.add_note(f'Falha na limpeza da fixture: {erro!r}')
 
 
 class Rodada:
@@ -30,7 +45,8 @@ class Rodada:
         self.ancora = os.urandom(32)
         self.escrever(self.journal / 'ancora-qualificacao', self.ancora)
         if rootfs:
-            for nome in ('perfil', 'registro', 'backup', 'chaveiro', 'db-socket', 'backup-canal'):
+            for nome in ('perfil', 'registro', 'backup', 'chaveiro', 'db-socket', 'backup-canal',
+                         'geracoes', 'assinatura'):
                 (raiz / nome).mkdir(mode=0o700)
 
     @staticmethod
@@ -39,7 +55,7 @@ class Rodada:
                 '--unshare-user', '--disable-userns', '--cap-drop', 'ALL', '--clearenv',
                 '--die-with-parent', '--new-session']
 
-    def comando_pg(self, origem, *args):
+    def comando_pg(self, origem, *args, geracao='adotada'):
         cmd = self.namespace() + ['--ro-bind', str(self.rootfs / 'usr'), '/usr', '--ro-bind',
                                   str(self.rootfs / 'etc'), '/etc', '--symlink', 'usr/bin', '/bin',
                                   '--symlink', 'usr/lib', '/lib', '--symlink', 'usr/lib64', '/lib64',
@@ -52,18 +68,20 @@ class Rodada:
         for pasta in ('trava', 'journal', 'perfil', 'backup', 'chaveiro', 'db-socket'):
             cmd += ['--bind' if pasta in gravaveis else '--ro-bind', str(self.raiz / pasta), '/' + pasta]
         if origem:
-            cmd += ['--bind', str(self.raiz / 'registro'), '/registro']
+            for pasta in ('registro', 'geracoes', 'assinatura'):
+                cmd += ['--bind', str(self.raiz / pasta), '/' + pasta]
             teste, flag = 'TestOrigemCorteQA', 'FREQUENCIAPP_CORTE_ORIGEM_QA'
             args = (self.alvo, sha(self.ancora))
         else:
-            cmd += ['--ro-bind', str(self.raiz / 'backup-canal'), '/canal-pasta', '--symlink', '/canal-pasta/socket', '/canal']
+            cmd += ['--ro-bind', str(self.raiz / 'backup-canal'), '/canal-pasta',
+                    '--ro-bind', str(self.raiz / 'geracoes' / geracao), '/geracao']
             teste, flag = 'TestSupervisorCorteQA', 'FREQUENCIAPP_CORTE_SUPERVISOR_QA'
         return cmd + ['--ro-bind', str(self.raiz / 'lancador.test'), '/runtime/lancador.test',
                       '--setenv', 'HOME', '/tmp', '--setenv', 'TMPDIR', '/tmp', '--setenv', flag, '1',
                       '/runtime/lancador.test', f'-test.run=^{teste}$', '--', *args]
 
-    def supervisor(self, codigo, esperado, *args):
-        resp = subprocess.run(self.comando_pg(False, *args), stdin=subprocess.DEVNULL,
+    def supervisor(self, codigo, esperado, *args, geracao='adotada'):
+        resp = subprocess.run(self.comando_pg(False, *args, geracao=geracao), stdin=subprocess.DEVNULL,
                               capture_output=True, env={}, cwd='/', timeout=15)
         assert resp.returncode == codigo and not resp.stderr, (args, resp.returncode, resp.stdout, resp.stderr)
         saida = json.loads(resp.stdout)
@@ -86,9 +104,9 @@ class Rodada:
             pinos.write_bytes(pinos_originais)
             perfil.write_bytes(perfil_original)
 
-    def recusar_backup(self, esperado='autoridade_nao_comprovada'):
+    def recusar_backup(self, esperado='autoridade_nao_comprovada', *, geracao='adotada', modo='agendado'):
         antes = self.inventario()
-        self.supervisor(3, esperado, 'backup', 'manual')
+        self.supervisor(3, esperado, 'backup', modo, geracao=geracao)
         assert self.inventario() == antes and not any((self.raiz / 'backup').iterdir())
 
     @staticmethod
@@ -125,7 +143,7 @@ class Rodada:
                 montar(pasta, '/' + pasta, True)
             if self.rootfs:
                 montar('backup-canal', '/backup-canal', True)
-                for pasta in ('registro', 'db-socket', 'backup'):
+                for pasta in ('registro', 'db-socket', 'backup', 'assinatura'):
                     montar(pasta, '/' + pasta)
         elif papel not in ('sondar', 'retrato'):
             canal = 'antigo' if papel in ('legado', 'arvore') else papel
@@ -165,6 +183,9 @@ class Rodada:
         assert not proc.stdout.read(), 'saída inesperada após a última confirmação'
         proc.stdin.close()
         proc.stdout.close()
+        if getattr(proc, 'pidfd', None) is not None:
+            os.close(proc.pidfd)
+            proc.pidfd = None
 
     def verificar(self, esperado, papel, *args, alvo=None):
         resp = subprocess.run(self.comando(papel, *args, alvo=alvo), stdin=subprocess.DEVNULL,
@@ -176,13 +197,35 @@ class Rodada:
         assert saida == esperado, (papel, args, esperado, saida)
 
     def fechar(self):
+        original = sys.exception()
+        erros = []
         for p in reversed(self.atores):
-            assert p.stdin is not None and p.stdout is not None
-            if p.poll() is None:
-                p.kill()
+            try:
+                if p.poll() is None:
+                    p.kill()
+            except Exception as erro:
+                erros.append(erro)
+            try:
                 p.wait(timeout=3)
-            p.stdin.close()
-            p.stdout.close()
+            except Exception as erro:
+                erros.append(erro)
+            for fluxo in (p.stdin, p.stdout):
+                if fluxo is not None:
+                    try:
+                        fluxo.close()
+                    except Exception as erro:
+                        erros.append(erro)
+            if getattr(p, 'pidfd', None) is not None:
+                try:
+                    os.close(p.pidfd)
+                except OSError as erro:
+                    erros.append(erro)
+                p.pidfd = None
+        if erros:
+            if original is not None:
+                original.add_note(f'Falhas durante a coleta de atores: {erros!r}')
+            else:
+                raise ExceptionGroup('Falhas durante a coleta de atores', erros)
 
     def ensaiar(self):
         origem = None
@@ -302,7 +345,9 @@ class Rodada:
             admin = self.iniciar('autoridade')
             self.linha(admin, 'pronta')
             self.recusar_revisao_divergente()
-            print('backup recusado sem autoridade e com revisão não cadastrada; sem intenção nem artefatos', flush=True)
+            self.recusar_backup(geracao='outra')
+            self.recusar_backup(modo='manual')
+            print('backup recusado sem autoridade, com revisão ou geração não cadastrada e em modo manual; sem intenção nem artefatos', flush=True)
             admin = self.ensaiar_backup(origem, admin, completa)
         print(f"continuidade: prefixo válido recusado no mesmo inode; 1 efeito Go, 1 escrita legada (antes do corte); intenção {sha(intencao)}", flush=True)
         assert admin.stdin is not None
@@ -311,7 +356,7 @@ class Rodada:
 
 
     def ensaiar_backup(self, origem, admin, prefixo):
-        resultado = self.supervisor(0, 'backup_confirmado', 'backup', 'manual')['conjunto']
+        resultado = self.supervisor(0, 'backup_confirmado', 'backup', 'agendado')['conjunto']
         base, recibo = resultado['base'], resultado['reciboSha256']
         (nova,) = {p.split('/')[0] for p in self.inventario().keys() - prefixo.keys()}
         tentativa = self.journal / nova
@@ -332,12 +377,14 @@ class Rodada:
         self.linha(origem, 'testemunha_confirmada')
         backup = self.inventario_backup()
         completa = self.inventario()
+        self.supervisor(0, 'encerrada_no_dia', 'backup', 'agendado')
+        assert self.inventario() == completa and self.inventario_backup() == backup
         tentativa.rename(self.raiz / 'tentativa-preservada')
         try:
             assert self.inventario() == prefixo and self.identidade(self.journal) == self.fisica_journal
             status = self.supervisor(0, 'retrato_sem_autoridade', 'status')
             assert status['journal'] == {'encerradas': 1, 'pendente': False}
-            self.supervisor(3, 'autoridade_nao_comprovada', 'backup', 'manual')
+            self.supervisor(3, 'autoridade_nao_comprovada', 'backup', 'agendado')
             assert self.inventario() == prefixo and self.estado()['Piso'] == completa
             assert backup == self.inventario_backup()
         finally:
