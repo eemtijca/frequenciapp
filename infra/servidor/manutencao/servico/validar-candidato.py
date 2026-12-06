@@ -129,7 +129,7 @@ def validar(binario, lancador, helper, custodia, scratch):
             "RestrictAddressFamilies": "AF_UNIX",
             "ReadWritePaths": "/var/lib/frequenciapp/catalogo /run/frequenciapp/custodia",
             "ReadOnlyPaths": "/etc/frequenciapp/manutencao-go /var/lib/frequenciapp/journal /var/lib/frequenciapp/trava",
-        }, condicao=CONFIG_CUSTODIO)
+        }, {"PartOf": f"{NOME}.service"}, condicao=CONFIG_CUSTODIO)
         executar("systemd-analyze", "--no-pager", f"--root={raiz}", "--generators=no",
                  "--man=no", "--recursive-errors=yes", "verify", str(servico), str(timer),
                  str(custodia_servico))

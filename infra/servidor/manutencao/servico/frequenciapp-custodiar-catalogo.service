@@ -2,6 +2,7 @@
 [Unit]
 Description=Custodiante do catálogo do backup agendado (não ativado)
 ConditionPathExists=/etc/frequenciapp/manutencao-go/custodiante.json
+PartOf=frequenciapp-manutencao-backup.service
 RefuseManualStart=yes
 
 [Service]
