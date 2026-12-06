@@ -50,7 +50,11 @@ func cenarioCatalogo(t *testing.T) (rotina.Adocao, rotina.CatalogoDropbox) {
 func TestPublicarIntegralSemSobrescrita(t *testing.T) {
 	a, cat := cenarioCatalogo(t)
 	dir := t.TempDir()
-	c, err := Abrir(dir, uint32(os.Getuid()))
+	// O diretório do teste nasce com o umask do processo; Abrir exige 0700.
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Abrir(dir, uint32(os.Geteuid()))
 	if err != nil {
 		t.Fatal(err)
 	}
