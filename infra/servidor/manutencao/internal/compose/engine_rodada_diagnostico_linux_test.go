@@ -1,3 +1,5 @@
+//go:build integration
+
 // Exercita o diagnóstico pós-admissão da rodada sem Engine nem banco.
 package compose
 

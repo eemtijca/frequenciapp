@@ -29,7 +29,7 @@ else
   recusar 'SDK Go 1.26.11 ou mais novo indisponível'
 fi
 ( cd -- "$repo/infra/servidor/manutencao" &&
-  go test ./internal/compose -count=1 -run '^TestAdmissaoVMHospedadaQA$' -v -args -- verificar-vm )
+  go test -tags=integration ./internal/compose -count=1 -run '^TestAdmissaoVMHospedadaQA$' -v -args -- verificar-vm )
 [[ -n $teste ]] || exit 0
 work=$(mktemp -d "$RUNNER_TEMP/fa-go-qa.XXXXXXXX")
 inode=$(stat -c '%d:%i' -- "$work")
@@ -130,7 +130,7 @@ if [[ $teste == TestContatoCgroupPrimeiroPai ]]; then
   [[ -x /usr/bin/bwrap ]] || recusar 'Bubblewrap indisponível para a sonda de contato'
 fi
 if [[ $teste == TestPreflightCgroupPrimeiroPai || $teste == TestContatoCgroupPrimeiroPai ]]; then
-  ( cd -- "$repo/infra/servidor/manutencao" && go test -c -trimpath -buildvcs=false -o "$work/ensaio" ./internal/compose )
+  ( cd -- "$repo/infra/servidor/manutencao" && go test -tags=integration -c -trimpath -buildvcs=false -o "$work/ensaio" ./internal/compose )
   if [[ $teste == TestContatoCgroupPrimeiroPai ]]; then
     # pipefail exige também o sucesso do guardião, após o recolhimento.
     lancar_primeiro_pai 2>&1 | awk '
@@ -202,7 +202,7 @@ else
   if [[ $teste == TestTrocaComDDLDoCompose ]]; then app_sql='-X main.postgres=1'; fi
   go build -trimpath -buildvcs=false -ldflags "-X main.revisao=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa $app_sql" -o "$work/app-base" "$app"
   go build -trimpath -buildvcs=false -ldflags "-X main.revisao=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb $app_sql" -o "$work/app-alvo" "$app"
-  ( cd -- "$repo/infra/servidor/manutencao" && go test -c -trimpath -buildvcs=false -o "$work/ensaio" ./internal/compose )
+  ( cd -- "$repo/infra/servidor/manutencao" && go test -tags=integration -c -trimpath -buildvcs=false -o "$work/ensaio" ./internal/compose )
 fi
 
 if [[ $teste == TestRodadaDDLPrimeiroPaiEngineDescartavel ]]; then

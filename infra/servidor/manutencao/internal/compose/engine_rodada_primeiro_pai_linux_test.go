@@ -1,3 +1,5 @@
+//go:build integration
+
 // Compõe os recursos descartáveis e o canal usado pela rodada Go de primeiro pai.
 package compose
 

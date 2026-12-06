@@ -1,3 +1,5 @@
+//go:build integration
+
 // Mede a drenagem cgroup v2 com uma única carga sintética após o contato do ator.
 package compose
 

@@ -1,3 +1,5 @@
+//go:build integration
+
 // Lê os commits sintéticos da fixture de DDL e confirma a política de primeiro pai.
 package compose
 

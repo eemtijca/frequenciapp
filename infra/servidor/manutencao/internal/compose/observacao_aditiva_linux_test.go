@@ -1,3 +1,5 @@
+//go:build integration
+
 // Verifica a observação privada com leituras sintéticas, sem Engine ou PostgreSQL.
 package compose
 

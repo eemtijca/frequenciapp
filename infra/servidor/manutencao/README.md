@@ -13,9 +13,12 @@ Compile em Linux com Go 1.26. O job `manutencao-go` no workflow `Servidor` fixa 
 ```bash
 cd infra/servidor/manutencao
 GOTOOLCHAIN=local go test ./...
+GOTOOLCHAIN=local go test -tags=integration ./internal/compose
 CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -o frequenciapp-manutencao ./cmd/frequenciapp-manutencao
 GOTOOLCHAIN=local go build -o frequenciapp-manutencao-supervisor ./cmd/frequenciapp-manutencao-supervisor
 ```
+
+Os ensaios de Compose usam `//go:build integration` e rodam no job `manutencao-go-integracao`. O `go test ./...` padrão não compila esse harness. A movimentação física para `tests/integracao/compose` e o agrupamento dos arquivos `engine_*` ficam para R2c.
 
 - `estado --alvo HASH [--prefixo DIRETORIO]`: lê o perfil `compose-host` v1 ou v2, o journal, os pins e os marcadores no estado efetivo e no estado legado. O padrão é `/opt/frequenciapp-controlador`. O hash esperado vem do registro confiável da adoção, não do perfil examinado. Use um binário estático revisado, provisionado fora do checkout. O comando não chama o controlador antigo, não usa Docker, não adquire a trava e não valida a autorização para escrever. Veja o [procedimento de diagnóstico](../../../docs/controlador-manutencao.md#estado-incerto).
 - `status --diretorio DIRETORIO --alvo HASH`: confere o retrato exportado de `perfil.json`, `dados/journal`, `dados/pins` e, quando copiados, marcadores em `dados/estado` ou `estado-legado`. Não segue caminhos do perfil para o ambiente ativo. A prova de exclusão mútua, autoridade administrativa e consistência da exportação pertence ao produtor do retrato. Nos dois comandos, conclusões com aprovação automática de migração e encerramentos especiais são sinalizadas como não verificadas.

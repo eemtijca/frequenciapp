@@ -1,3 +1,5 @@
+//go:build integration
+
 // Confere o vínculo físico do PostgreSQL e a sessão do ator descartável.
 package compose
 

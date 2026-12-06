@@ -1,3 +1,5 @@
+//go:build integration
+
 // Exercita a separação das provas de configuração e o pin físico do destino SQL.
 package compose
 

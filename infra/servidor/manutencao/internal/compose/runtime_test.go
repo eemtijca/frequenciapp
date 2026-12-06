@@ -1,3 +1,5 @@
+//go:build integration
+
 // Exercita a ligação entre a prova assinada, o retrato, a trava e o journal.
 package compose
 

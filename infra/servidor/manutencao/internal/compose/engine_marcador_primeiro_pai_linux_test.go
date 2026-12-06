@@ -1,3 +1,5 @@
+//go:build integration
+
 // Projeta somente o inode do marcador de referência e confere sua revogação.
 package compose
 

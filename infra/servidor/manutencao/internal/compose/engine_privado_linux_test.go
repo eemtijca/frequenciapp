@@ -1,3 +1,5 @@
+//go:build integration
+
 // Provisiona e encerra o Engine privado e oferece somente operações da fixture.
 package compose
 

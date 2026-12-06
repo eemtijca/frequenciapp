@@ -1,3 +1,5 @@
+//go:build integration
+
 // Exercita as contraprovas sem Docker, rede ou PostgreSQL.
 package compose
 

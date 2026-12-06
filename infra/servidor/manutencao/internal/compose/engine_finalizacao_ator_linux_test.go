@@ -1,3 +1,5 @@
+//go:build integration
+
 // Separa a drenagem da instância, o terminal durável e a limpeza da adoção DDL.
 package compose
 

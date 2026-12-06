@@ -1,3 +1,5 @@
+//go:build integration
+
 // Liga as leituras aditivas ao canal privado, sem dar ao ator um destino de rede.
 package compose
 

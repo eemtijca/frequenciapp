@@ -1,3 +1,5 @@
+//go:build integration
+
 // Verifica a fronteira cgroup v2 exclusiva dos Engines de primeiro pai.
 package compose
 

@@ -1,3 +1,5 @@
+//go:build integration
+
 // Transporta os pins da cópia nova e a observação do receptor pelo canal do ator.
 package compose
 

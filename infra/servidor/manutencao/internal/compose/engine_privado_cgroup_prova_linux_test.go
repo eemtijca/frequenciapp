@@ -1,3 +1,5 @@
+//go:build integration
+
 // Exercita o protocolo e a decisão de drenagem sem montar nem escrever cgroups.
 package compose
 

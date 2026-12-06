@@ -1,3 +1,5 @@
+//go:build integration
+
 // Materializa a mesma receita nos dois Engines e confere seus efeitos físicos.
 package compose
 

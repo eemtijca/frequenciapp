@@ -1,3 +1,5 @@
+//go:build integration
+
 // Confere a intenção e a trava no supervisor antes do pin e da partida descartável.
 package compose
 

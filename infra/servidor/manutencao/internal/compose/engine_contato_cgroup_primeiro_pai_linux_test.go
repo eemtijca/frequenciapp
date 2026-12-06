@@ -1,3 +1,5 @@
+//go:build integration
+
 // Sonda a partida do ator e um único diálogo Unix após a admissão cgroup, sem Engine ou SQL.
 package compose
 

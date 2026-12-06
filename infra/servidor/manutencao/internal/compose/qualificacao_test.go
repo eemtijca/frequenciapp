@@ -1,3 +1,5 @@
+//go:build integration
+
 // Exercita a qualificação, o consumo e a recusa de replay no adaptador Compose.
 package compose
 
