@@ -1,0 +1,15 @@
+[Unit]
+Description=Lab isolation checks
+[Service]
+Type=oneshot
+User=labguard
+Group=labguard
+ProtectSystem=strict
+ReadWritePaths=/run/lab
+PrivateTmp=yes
+ProtectHome=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+ExecStart=/usr/local/bin/labhelper isolation
