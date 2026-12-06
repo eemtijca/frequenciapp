@@ -1,0 +1,134 @@
+package guardiao
+
+import (
+	"context"
+	"crypto/ed25519"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"syscall"
+	"testing"
+)
+
+func cenario(t *testing.T) (Configuracao, *net.UnixListener, ed25519.PublicKey) {
+	t.Helper()
+	base, err := os.MkdirTemp("", "guardiao-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	_ = os.Chmod(base, 0700)
+	trava := filepath.Join(base, "trava")
+	if err := os.WriteFile(trava, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	i, err := os.Stat(trava)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := i.Sys().(*syscall.Stat_t)
+	publica, privada, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chave := filepath.Join(base, "guardiao.key")
+	if err := os.WriteFile(chave, privada, 0600); err != nil {
+		t.Fatal(err)
+	}
+	socket := filepath.Join(base, "guardiao.sock")
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Configuracao{
+		Socket: socket, Trava: trava, Estado: filepath.Join(base, "perda.json"),
+		Pino:       Pino{uint64(st.Dev), st.Ino},
+		UIDProprio: uint32(os.Geteuid()), GIDProprio: uint32(os.Getegid()),
+		UIDCliente: uint32(os.Geteuid()), GIDCliente: uint32(os.Getegid()),
+		ChavePrivada: chave,
+	}, l, publica
+}
+
+func TestGuardiaoMantemTravaEAutenticaCliente(t *testing.T) {
+	cfg, l, publica := cenario(t)
+	s, err := AbrirServidor(cfg, nil, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Fechar()
+	ctx, cancelar := context.WithCancel(t.Context())
+	defer cancelar()
+	go func() { _ = s.Servir(ctx) }()
+	cliente, err := AbrirCliente(cfg.Socket, cfg.UIDCliente, cfg.GIDCliente, publica)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cliente.Close()
+	if err := cliente.Conferir(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// Uma segunda abertura não adquire o mesmo flock.
+	f, err := os.OpenFile(cfg.Trava, os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); !errors.Is(err, syscall.EWOULDBLOCK) {
+		t.Fatalf("segunda aquisição deveria falhar, veio %v", err)
+	}
+}
+
+func TestGuardiaoRegistraPerdaDaUltimaReferencia(t *testing.T) {
+	cfg, l, publica := cenario(t)
+	s, err := AbrirServidor(cfg, nil, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Fechar()
+	ctx, cancelar := context.WithCancel(t.Context())
+	defer cancelar()
+	go func() { _ = s.Servir(ctx) }()
+	cliente, err := AbrirCliente(cfg.Socket, cfg.UIDCliente, cfg.GIDCliente, publica)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cliente.Close()
+	if err := cliente.Conferir(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.trava.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s.trava = nil
+	if err := cliente.Conferir(t.Context()); err == nil {
+		t.Fatal("conferência deveria falhar após a perda da última referência")
+	}
+	if !s.PerdaContinuidade() {
+		t.Fatal("perda não registrada em memória")
+	}
+	if _, err := os.Stat(cfg.Estado); err != nil {
+		t.Fatalf("estado durável ausente: %v", err)
+	}
+}
+
+func TestFalhaDeAutenticacaoDoRespondente(t *testing.T) {
+	cfg, l, _ := cenario(t)
+	s, err := AbrirServidor(cfg, nil, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Fechar()
+	ctx, cancelar := context.WithCancel(t.Context())
+	defer cancelar()
+	go func() { _ = s.Servir(ctx) }()
+	outra, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cliente, err := AbrirCliente(cfg.Socket, cfg.UIDCliente, cfg.GIDCliente, outra)
+	if err == nil {
+		_ = cliente.Close()
+		t.Fatal("respondente com outra chave foi aceito")
+	}
+}

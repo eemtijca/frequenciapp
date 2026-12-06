@@ -14,6 +14,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/adocao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/catalogo"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
 )
 
@@ -41,21 +42,25 @@ type composicaoBackup struct {
 }
 
 type selecaoComposicao struct {
-	Diretorio       string `json:"diretorio"`
-	Alvo            string `json:"alvo"`
-	Contrato        uint64 `json:"contrato"`
-	ChavePublica    string `json:"chavePublica"`
-	TemporarioProva string `json:"temporarioProva"`
-	Helper          string `json:"helper"`
-	Executor        string `json:"executor"`
-	Setpriv         string `json:"setpriv"`
-	SocketProva     string `json:"socketProva"`
-	UIDProva        uint32 `json:"uidProva"`
-	GIDProva        uint32 `json:"gidProva"`
-	UIDLancador     uint32 `json:"uidLancador"`
-	GIDLancador     uint32 `json:"gidLancador"`
-	UIDExecutor     uint32 `json:"uidExecutor"`
-	GIDExecutor     uint32 `json:"gidExecutor"`
+	Diretorio         string `json:"diretorio"`
+	Alvo              string `json:"alvo"`
+	Contrato          uint64 `json:"contrato"`
+	ChavePublica      string `json:"chavePublica"`
+	TemporarioProva   string `json:"temporarioProva"`
+	Helper            string `json:"helper"`
+	Executor          string `json:"executor"`
+	ChaveProva        string `json:"chaveProva"`
+	ChavePrivadaProva string `json:"chavePrivadaProva"`
+	ChaveCatalogo     string `json:"chaveCatalogo"`
+	Setpriv           string `json:"setpriv"`
+	SocketProva       string `json:"socketProva"`
+	SocketJournal     string `json:"socketJournal"`
+	UIDProva          uint32 `json:"uidProva"`
+	GIDProva          uint32 `json:"gidProva"`
+	UIDLancador       uint32 `json:"uidLancador"`
+	GIDLancador       uint32 `json:"gidLancador"`
+	UIDExecutor       uint32 `json:"uidExecutor"`
+	GIDExecutor       uint32 `json:"gidExecutor"`
 }
 
 type corteComposicao struct {
@@ -104,6 +109,19 @@ func chaveBase64(s string) (ed25519.PublicKey, bool) {
 	return b, err == nil && len(b) == ed25519.PublicKeySize
 }
 
+func chaveValida(s string) bool {
+	_, ok := chaveBase64(s)
+	return ok
+}
+
+func (c composicaoBackup) chaveProva() (ed25519.PublicKey, bool) {
+	return chaveBase64(c.Selecao.ChaveProva)
+}
+
+func (c composicaoBackup) chaveCatalogo() (ed25519.PublicKey, bool) {
+	return chaveBase64(c.Selecao.ChaveCatalogo)
+}
+
 func (c composicaoBackup) dropboxAdocao() espelho.AdocaoDropbox {
 	return espelho.AdocaoDropbox{
 		Conta: c.Dropbox.Conta, Aplicativo: c.Dropbox.Aplicativo, Namespace: c.Dropbox.Namespace,
@@ -118,10 +136,13 @@ func (c composicaoBackup) valido(raiz string) bool {
 	_, chaveCorte := c.chaveCorte()
 	if c.Versao != versaoComposicao || !chaveSelecao || !chaveCorte || !alvoSelecao.MatchString(c.Selecao.Alvo) ||
 		c.Selecao.Contrato == 0 || c.Selecao.UIDProva == 0 || c.Selecao.GIDProva == 0 ||
+		c.Selecao.UIDExecutor == 0 || c.Selecao.GIDExecutor == 0 ||
 		c.Corte.UIDPar == 0 || c.Corte.GIDPar == 0 || !caminhoValido(c.Selecao.Diretorio) ||
 		!caminhoValido(c.Selecao.TemporarioProva) || !caminhoValido(c.Selecao.Helper) ||
 		!caminhoValido(c.Selecao.Executor) || !caminhoValido(c.Selecao.Setpriv) ||
-		!caminhoValido(c.Selecao.SocketProva) ||
+		!caminhoValido(c.Selecao.ChavePrivadaProva) || !chaveValida(c.Selecao.ChaveProva) ||
+		!chaveValida(c.Selecao.ChaveCatalogo) ||
+		!caminhoValido(c.Selecao.SocketProva) || !caminhoValido(c.Selecao.SocketJournal) ||
 		!caminhoValido(c.Corte.Socket) || !caminhoValido(c.Dropbox.ArquivoToken) || !caminhoValido(c.Dropbox.Trava) ||
 		!caminhoValido(c.Catalogo.Diretorio) || !caminhoValido(c.Catalogo.Socket) ||
 		c.Catalogo.UIDCustodiante == 0 || c.Catalogo.GIDCustodiante == 0 ||
@@ -133,7 +154,7 @@ func (c composicaoBackup) valido(raiz string) bool {
 	// podem se sobrepor.
 	caminhos := []string{c.Selecao.Diretorio, c.Selecao.TemporarioProva, c.Selecao.Helper, c.Corte.Socket,
 		c.Dropbox.ArquivoToken, c.Dropbox.Trava, c.Catalogo.Diretorio, c.Catalogo.Socket,
-		c.Selecao.SocketProva, c.Selecao.Executor, c.Selecao.Setpriv}
+		c.Selecao.SocketProva, c.Selecao.SocketJournal, c.Selecao.Executor, c.Selecao.Setpriv, c.Selecao.ChavePrivadaProva}
 	for i, caminho := range caminhos {
 		if sobreposto(caminho, raiz) {
 			return false
@@ -149,18 +170,19 @@ func (c composicaoBackup) valido(raiz string) bool {
 
 func (c composicaoBackup) recursos() map[string]recurso {
 	return map[string]recurso{
-		"selecao":         {caminho: c.Selecao.Diretorio, tipo: diretorioPrivado},
-		"selecaoTrava":    {caminho: filepath.Join(c.Selecao.Diretorio, "trava"), tipo: arquivoPrivado},
-		"temporarioProva": {caminho: c.Selecao.TemporarioProva, tipo: diretorioProva, uid: c.Selecao.UIDProva, uidProprio: true},
-		"helper":          {caminho: c.Selecao.Helper, tipo: executavelProva},
-		"executor":        {caminho: c.Selecao.Executor, tipo: executavelProva},
-		"setpriv":         {caminho: c.Selecao.Setpriv, tipo: executavel},
-		"socketProva":     {caminho: c.Selecao.SocketProva, tipo: socketPrivado},
-		"socketCorte":     {caminho: c.Corte.Socket, tipo: socketPrivado, uid: c.Corte.UIDPar, uidProprio: true},
-		"tokenDropbox":    {caminho: c.Dropbox.ArquivoToken, tipo: arquivoPrivadoComHash},
-		"travaDropbox":    {caminho: c.Dropbox.Trava, tipo: arquivoPrivado},
-		"catalogo":        {caminho: c.Catalogo.Diretorio, tipo: diretorioCustodia, uid: c.Catalogo.UIDCustodiante, uidProprio: true},
-		"socketCatalogo":  {caminho: c.Catalogo.Socket, tipo: socketPrivado, uid: c.Catalogo.UIDCustodiante, uidProprio: true},
+		"selecao":           {caminho: c.Selecao.Diretorio, tipo: diretorioPrivado},
+		"selecaoTrava":      {caminho: filepath.Join(c.Selecao.Diretorio, "trava"), tipo: arquivoPrivado},
+		"temporarioProva":   {caminho: c.Selecao.TemporarioProva, tipo: diretorioProva, uid: c.Selecao.UIDProva, uidProprio: true},
+		"helper":            {caminho: c.Selecao.Helper, tipo: executavelProva},
+		"executor":          {caminho: c.Selecao.Executor, tipo: executavelProva},
+		"setpriv":           {caminho: c.Selecao.Setpriv, tipo: executavel},
+		"diretorioProva":    {caminho: filepath.Dir(c.Selecao.SocketProva), tipo: diretorioServico},
+		"diretorioJournal":  {caminho: filepath.Dir(c.Selecao.SocketJournal), tipo: diretorioServico},
+		"socketCorte":       {caminho: c.Corte.Socket, tipo: socketPrivado, uid: c.Corte.UIDPar, uidProprio: true},
+		"tokenDropbox":      {caminho: c.Dropbox.ArquivoToken, tipo: arquivoPrivadoComHash},
+		"travaDropbox":      {caminho: c.Dropbox.Trava, tipo: arquivoPrivado},
+		"catalogo":          {caminho: c.Catalogo.Diretorio, tipo: diretorioCustodia, uid: c.Catalogo.UIDCustodiante, uidProprio: true},
+		"diretorioCatalogo": {caminho: filepath.Dir(c.Catalogo.Socket), tipo: diretorioServico, uid: c.Catalogo.UIDCustodiante, uidProprio: true},
 	}
 }
 
@@ -180,7 +202,7 @@ func (p pinosComposicao) validos(recursos map[string]recurso) bool {
 			if !hexSHA256.MatchString(pin.SHA256) {
 				return false
 			}
-		case diretorioPrivado, diretorioCustodia, diretorioProva, arquivoPrivado, arquivoTrava, socketPrivado:
+		case diretorioPrivado, diretorioCustodia, diretorioProva, diretorioServico, arquivoPrivado, arquivoTrava, socketPrivado:
 			if pin.SHA256 != "" {
 				return false
 			}
@@ -269,12 +291,26 @@ func ExecutarBackupAgendado(ctx context.Context, args []string, saida io.Writer)
 		return responder(saida, resposta{Resultado: "configuracao_recusada"}, 3)
 	}
 	defer selecao.Fechar()
-	cliente, err := catalogo.AbrirCliente(comp.Catalogo.Socket, comp.Catalogo.UIDCustodiante, comp.Catalogo.GIDCustodiante)
+	publica, ok := comp.chaveCatalogo()
+	if !ok {
+		return responder(saida, resposta{Resultado: "configuracao_recusada"}, 3)
+	}
+	cliente, err := catalogo.AbrirCliente(comp.Catalogo.Socket, comp.Catalogo.UIDCustodiante, comp.Catalogo.GIDCustodiante, catalogo.Pino{Dispositivo: c.pinos.Recursos["trava"].Dispositivo, Inode: c.pinos.Recursos["trava"].Inode}, c.adocao().Dropbox.Destino(), publica)
 	if err != nil {
 		return responder(saida, resposta{Resultado: "configuracao_recusada"}, 3)
 	}
 	defer cliente.Close()
 	c.travaExterna, c.custodiante = cliente, cliente
+	chaveJournal, ok := comp.chaveProva()
+	if !ok {
+		return responder(saida, resposta{Resultado: "configuracao_recusada"}, 3)
+	}
+	escritorJournal, err := execucao.AbrirEscritorJournal(comp.Selecao.SocketJournal, chaveJournal, comp.Selecao.UIDExecutor, comp.Selecao.GIDExecutor)
+	if err != nil {
+		return responder(saida, resposta{Resultado: "configuracao_recusada"}, 3)
+	}
+	defer escritorJournal.Close()
+	c.escritorJournal = escritorJournal
 	prova := &autoridade{selecao: selecao, backupAgendado: verificador, dropbox: dropbox, custodiante: cliente}
 	return executarConfig(ctx, args, saida, f, prova, &c)
 }

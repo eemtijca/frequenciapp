@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"syscall"
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/migracao/recuperacao"
@@ -48,6 +49,8 @@ type journal struct {
 	alvo            string
 	ancora          string
 	retrato         bool
+	compartilhado   bool
+	escritor        EscritorJournal
 	contextoRetrato context.Context
 }
 
@@ -88,14 +91,14 @@ func codificar(v any) ([]byte, error) {
 	return append(b, '\n'), nil
 }
 
-func gravarExclusivo(r *os.Root, nome string, b []byte) error {
-	f, err := r.OpenFile(nome, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+func gravarExclusivo(r *os.Root, nome string, b []byte, modo os.FileMode) error {
+	f, err := r.OpenFile(nome, os.O_WRONLY|os.O_CREATE|os.O_EXCL, modo)
 	if err != nil {
 		return err
 	}
 	_, err = f.Write(b)
 	if err == nil {
-		err = f.Chmod(0600)
+		err = f.Chmod(modo)
 	}
 	if err == nil {
 		err = f.Sync()
@@ -103,9 +106,31 @@ func gravarExclusivo(r *os.Root, nome string, b []byte) error {
 	return errors.Join(err, f.Close())
 }
 
-func lerRegistro[T any](r *os.Root, nome string, retrato bool) (T, []byte, error) {
+func (j journal) modoArquivo() os.FileMode {
+	if j.compartilhado {
+		return 0640
+	}
+	return 0600
+}
+
+func abrirArquivoJournal(r *os.Root, nome string, compartilhado bool) (*os.File, os.FileInfo, error) {
+	f, err := r.OpenFile(nome, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > limiteRegistro || info.Size() == 0 ||
+		info.Mode().Perm()&^os.FileMode(0640) != 0 || (info.Mode().Perm() != 0600 && !(compartilhado && info.Mode().Perm() == 0640)) ||
+		dono(info).Nlink != 1 || (dono(info).Uid != uint32(os.Geteuid()) && !(compartilhado && dono(info).Uid == 0)) {
+		_ = f.Close()
+		return nil, nil, ErrJournal
+	}
+	return f, info, nil
+}
+
+func lerRegistro[T any](r *os.Root, nome string, retrato, compartilhado bool) (T, []byte, error) {
 	var v T
-	f, info, err := abrirArquivoPrivado(r, nome)
+	f, info, err := abrirArquivoJournal(r, nome, compartilhado)
 	if err != nil {
 		return v, nil, err
 	}
@@ -148,7 +173,7 @@ func (j journal) abrirTentativa(id string) (*os.Root, error) {
 	if err != nil {
 		return nil, ErrJournal
 	}
-	if !diretorioPrivado(info) {
+	if !diretorioPrivado(info) && !(j.compartilhado && diretorioCompartilhadoCom(info, uint32(os.Geteuid()))) {
 		dir.Close()
 		return nil, ErrJournal
 	}
@@ -165,7 +190,14 @@ func (j journal) prepararIntencao(p Pedido, q *ConsumoQualificacao, bkp *recuper
 }
 
 func (j journal) publicarIntencao(t Tentativa, b []byte) error {
-	if err := j.raiz.Mkdir(t.Operacao, 0700); err != nil {
+	if j.escritor != nil {
+		return j.escritor.PublicarIntencao(context.Background(), t.Operacao, b)
+	}
+	modoDir := os.FileMode(0700)
+	if j.compartilhado {
+		modoDir = 0750
+	}
+	if err := j.raiz.Mkdir(t.Operacao, modoDir); err != nil {
 		return ErrJournal
 	}
 	dir, err := j.abrirTentativa(t.Operacao)
@@ -173,7 +205,7 @@ func (j journal) publicarIntencao(t Tentativa, b []byte) error {
 		return err
 	}
 	defer dir.Close()
-	if gravarExclusivo(dir, nomeIntencao, b) != nil || sincronizar(dir) != nil || sincronizar(j.raiz) != nil {
+	if gravarExclusivo(dir, nomeIntencao, b, j.modoArquivo()) != nil || sincronizar(dir) != nil || sincronizar(j.raiz) != nil {
 		return ErrJournal
 	}
 	return nil
@@ -194,7 +226,7 @@ func (j journal) lerTentativa(dir *os.Root, id string) (Tentativa, Evidencia, er
 			return Tentativa{}, Evidencia{}, ErrJournal
 		}
 	}
-	i, b, err := lerRegistro[intencao](dir, nomeIntencao, j.retrato)
+	i, b, err := lerRegistro[intencao](dir, nomeIntencao, j.retrato, j.compartilhado)
 	if err != nil || i.Versao != versaoJournal || i.Operacao != id || i.Alvo != j.alvo || !i.Pedido.valido() || i.Em.IsZero() {
 		return Tentativa{}, Evidencia{}, ErrJournal
 	}
@@ -206,7 +238,7 @@ func (j journal) lerTentativa(dir *os.Root, id string) (Tentativa, Evidencia, er
 	t := tentativa(i, b)
 	var e Evidencia
 	if final {
-		fim, _, err := lerRegistro[conclusao](dir, nomeDesfecho, j.retrato)
+		fim, _, err := lerRegistro[conclusao](dir, nomeDesfecho, j.retrato, j.compartilhado)
 		if err != nil || fim.Versao != versaoJournal || !fim.Evidencia.confirma(t) || fim.Em.IsZero() {
 			return Tentativa{}, Evidencia{}, ErrJournal
 		}
@@ -346,7 +378,10 @@ func (j journal) concluir(t Tentativa, e Evidencia, conferir func() error) error
 			return err
 		}
 	}
-	if gravarExclusivo(dir, nomeDesfecho, b) != nil || sincronizar(dir) != nil {
+	if j.escritor != nil {
+		return j.escritor.PublicarDesfecho(context.Background(), t, b)
+	}
+	if gravarExclusivo(dir, nomeDesfecho, b, j.modoArquivo()) != nil || sincronizar(dir) != nil {
 		return ErrJournal
 	}
 	return nil

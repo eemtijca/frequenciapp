@@ -18,6 +18,7 @@ type EntradaProva struct {
 	Ativa      *Manifesto `json:"ativa"`
 	Candidata  *Manifesto `json:"candidata"`
 	Temporario string     `json:"temporario"`
+	Desafio    [32]byte   `json:"desafio"`
 }
 
 // LerEntradaProva consome o cabeçalho e devolve o leitor restante, que contém

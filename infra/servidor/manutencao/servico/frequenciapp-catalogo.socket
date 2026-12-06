@@ -1,0 +1,15 @@
+# Listener herdado do catálogo durável do candidato.
+[Unit]
+Description=Socket do custodiante do catálogo (não ativado)
+RefuseManualStart=yes
+
+[Socket]
+ListenStream=/run/frequenciapp/custodia/catalogo.sock
+FileDescriptorName=catalogo
+SocketMode=0660
+SocketUser=frequenciapp-custodia
+SocketGroup=frequenciapp-custodia
+DirectoryMode=0750
+Accept=no
+RemoveOnStop=no
+Service=frequenciapp-custodiar-catalogo.service

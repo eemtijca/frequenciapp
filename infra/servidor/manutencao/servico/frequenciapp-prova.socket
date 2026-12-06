@@ -1,0 +1,15 @@
+# Listener herdado da prova de geração do candidato.
+[Unit]
+Description=Socket da prova de geração do candidato (não ativado)
+RefuseManualStart=yes
+
+[Socket]
+ListenStream=/run/frequenciapp/prova/prova.sock
+FileDescriptorName=prova
+SocketMode=0660
+SocketUser=root
+SocketGroup=frequenciapp-custodia
+DirectoryMode=0750
+Accept=no
+RemoveOnStop=no
+Service=frequenciapp-prova-ativacao.service

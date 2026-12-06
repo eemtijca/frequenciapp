@@ -1,0 +1,504 @@
+// Guardião separado da trava operacional. Só ele e o FileDescriptorStore do
+// gerenciador mantêm o flock durante uma tentativa.
+package guardiao
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+const (
+	versaoGuardiao = 1
+	limiteMensagem = 4096
+)
+
+var (
+	ErrGuardiao = errors.New("guardião da trava recusou")
+	chaveHex    = func(b []byte) string { return hex.EncodeToString(b) }
+)
+
+type Pino struct {
+	Dispositivo uint64 `json:"dispositivo"`
+	Inode       uint64 `json:"inode"`
+}
+
+func (p Pino) valido() bool { return p.Inode != 0 }
+
+type Configuracao struct {
+	Socket       string `json:"socket"`
+	Trava        string `json:"trava"`
+	Estado       string `json:"estado"`
+	Pino         Pino   `json:"pino"`
+	UIDProprio   uint32 `json:"uidProprio"`
+	GIDProprio   uint32 `json:"gidProprio"`
+	UIDCliente   uint32 `json:"uidCliente"`
+	GIDCliente   uint32 `json:"gidCliente"`
+	ChavePrivada string `json:"chavePrivada"`
+	UIDDonoTrava uint32 `json:"uidDonoTrava"`
+	GIDDonoTrava uint32 `json:"gidDonoTrava"`
+	ModoTrava    uint32 `json:"modoTrava"`
+}
+
+type Servidor struct {
+	cfg      Configuracao
+	chave    ed25519.PrivateKey
+	trava    *os.File
+	listener *net.UnixListener
+
+	mu    sync.Mutex
+	perda bool
+}
+
+type pedido struct {
+	Versao  int    `json:"versao"`
+	Acao    string `json:"acao"`
+	Desafio []byte `json:"desafio,omitempty"`
+}
+
+type resposta struct {
+	Versao     int    `json:"versao"`
+	OK         bool   `json:"ok"`
+	Assinatura []byte `json:"assinatura,omitempty"`
+	Perda      bool   `json:"perda,omitempty"`
+}
+
+func identidade(st syscall.Stat_t) Pino { return Pino{uint64(st.Dev), st.Ino} }
+
+func caminhoAbsoluto(caminho string) bool {
+	return filepath.IsAbs(caminho) && caminho != "/" && filepath.Clean(caminho) == caminho
+}
+
+func carregarChave(caminho string, uid uint32) (ed25519.PrivateKey, error) {
+	if !caminhoAbsoluto(caminho) {
+		return nil, ErrGuardiao
+	}
+	f, err := os.OpenFile(caminho, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, ErrGuardiao
+	}
+	defer f.Close()
+	i, err := f.Stat()
+	if err != nil {
+		return nil, ErrGuardiao
+	}
+	st, ok := i.Sys().(*syscall.Stat_t)
+	if !ok || !i.Mode().IsRegular() || i.Mode().Perm() != 0600 || st.Nlink != 1 ||
+		(st.Uid != 0 && st.Uid != uid) || i.Size() != ed25519.PrivateKeySize {
+		return nil, ErrGuardiao
+	}
+	b := make([]byte, ed25519.PrivateKeySize)
+	if _, err := io.ReadFull(f, b); err != nil {
+		return nil, ErrGuardiao
+	}
+	return ed25519.PrivateKey(b), nil
+}
+
+func validarTrava(f *os.File, cfg Configuracao) bool {
+	i, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	st, ok := i.Sys().(*syscall.Stat_t)
+	if !ok || !i.Mode().IsRegular() || st.Nlink != 1 || identidade(*st) != cfg.Pino {
+		return false
+	}
+	if cfg.ModoTrava != 0 && uint32(i.Mode().Perm()) != cfg.ModoTrava&0777 {
+		return false
+	}
+	if cfg.UIDDonoTrava != 0 && st.Uid != cfg.UIDDonoTrava {
+		return false
+	}
+	// O dono provisionado pode ser root ou o próprio guardião; nunca outro UID.
+	if st.Uid != 0 && st.Uid != cfg.UIDProprio {
+		return false
+	}
+	return true
+}
+
+func travaMantida(f *os.File) bool {
+	if f == nil {
+		return false
+	}
+	i, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	st, ok := i.Sys().(*syscall.Stat_t)
+	if !ok {
+		return false
+	}
+	b, err := os.ReadFile(fmt.Sprintf("/proc/self/fdinfo/%d", f.Fd()))
+	if err != nil || len(b) > 4096 {
+		return false
+	}
+	for _, linha := range strings.Split(string(b), "\n") {
+		campos := strings.Fields(linha)
+		if len(campos) == 9 && campos[0] == "lock:" && campos[2] == "FLOCK" &&
+			campos[3] == "ADVISORY" && campos[4] == "WRITE" &&
+			campos[6] == fmt.Sprintf("%02x:%02x:%d", major(st.Dev), minor(st.Dev), st.Ino) {
+			return true
+		}
+	}
+	return false
+}
+
+func major(d uint64) uint64 { return (d>>8)&0xfff | (d >> 32 &^ 0xfff) }
+func minor(d uint64) uint64 { return d&0xff | (d >> 12 &^ 0xff) }
+
+// AbrirServidor fixa a chave, o listener e o descritor herdado da trava.
+func AbrirServidor(cfg Configuracao, travaHerdada *os.File, listener *net.UnixListener) (*Servidor, error) {
+	if !cfg.Pino.valido() || cfg.UIDProprio == 0 || cfg.GIDProprio == 0 ||
+		uint32(os.Geteuid()) != cfg.UIDProprio || uint32(os.Getegid()) != cfg.GIDProprio ||
+		!caminhoAbsoluto(cfg.Socket) || !caminhoAbsoluto(cfg.Trava) || !caminhoAbsoluto(cfg.Estado) ||
+		listener == nil {
+		return nil, ErrGuardiao
+	}
+	chave, err := carregarChave(cfg.ChavePrivada, cfg.UIDProprio)
+	if err != nil {
+		return nil, err
+	}
+	s := &Servidor{cfg: cfg, chave: chave, listener: listener}
+	if travaHerdada != nil {
+		s.trava = travaHerdada
+		if !validarTrava(s.trava, cfg) || !travaMantida(s.trava) {
+			s.perda = true
+			_ = s.registrarPerda()
+			// Continua apenas para diagnóstico; nunca emite READY operacional.
+		}
+	} else {
+		f, err := os.OpenFile(cfg.Trava, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			return nil, ErrGuardiao
+		}
+		if !validarTrava(f, cfg) {
+			_ = f.Close()
+			return nil, ErrGuardiao
+		}
+		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+			_ = f.Close()
+			return nil, ErrGuardiao
+		}
+		s.trava = f
+	}
+	return s, nil
+}
+
+// ArmazenarNoGerente guarda uma cópia do descritor no systemd. Só deve ser
+// chamado quando a aquisição foi feita por este processo.
+func (s *Servidor) ArmazenarNoGerente() error {
+	if s == nil || s.trava == nil || s.perda {
+		return ErrGuardiao
+	}
+	if err := sdArmazenar(s.trava.Fd(), "trava", "trava retida"); err != nil {
+		return ErrGuardiao
+	}
+	return nil
+}
+
+func (s *Servidor) PerdaContinuidade() bool {
+	if s == nil {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.perda
+}
+
+func (s *Servidor) Pronto() error {
+	if s == nil || s.listener == nil || s.perda {
+		return ErrGuardiao
+	}
+	if !validarTrava(s.trava, s.cfg) || !travaMantida(s.trava) {
+		s.marcarPerda()
+		return ErrGuardiao
+	}
+	return sdPronto()
+}
+
+func (s *Servidor) marcarPerda() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.perda {
+		return
+	}
+	s.perda = true
+	_ = s.registrarPerda()
+}
+
+func (s *Servidor) registrarPerda() error {
+	b, err := json.Marshal(struct {
+		Versao int    `json:"versao"`
+		Estado string `json:"estado"`
+		Em     string `json:"em"`
+	}{versaoGuardiao, "continuidade-perdida", time.Now().UTC().Format(time.RFC3339Nano)})
+	if err != nil {
+		return ErrGuardiao
+	}
+	b = append(b, '\n')
+	dir := filepath.Dir(s.cfg.Estado)
+	if !caminhoAbsoluto(dir) {
+		return ErrGuardiao
+	}
+	temporario := s.cfg.Estado + ".tmp"
+	_ = os.Remove(temporario)
+	f, err := os.OpenFile(temporario, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		return ErrGuardiao
+	}
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	err = errors.Join(err, f.Close())
+	if err == nil {
+		err = os.Rename(temporario, s.cfg.Estado)
+	}
+	if err != nil {
+		_ = os.Remove(temporario)
+		return ErrGuardiao
+	}
+	if d, err := os.Open(dir); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
+	return nil
+}
+
+func (s *Servidor) Fechar() error {
+	if s == nil {
+		return nil
+	}
+	if s.listener != nil {
+		_ = s.listener.Close()
+	}
+	if s.trava != nil {
+		return s.trava.Close()
+	}
+	return nil
+}
+
+func (s *Servidor) Servir(ctx context.Context) error {
+	if s == nil || ctx == nil {
+		return ErrGuardiao
+	}
+	parar := context.AfterFunc(ctx, func() { _ = s.listener.Close() })
+	defer parar()
+	for {
+		c, err := s.listener.AcceptUnix()
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return ErrGuardiao
+		}
+		go s.atender(ctx, c)
+	}
+}
+
+func (s *Servidor) atender(ctx context.Context, c *net.UnixConn) {
+	defer c.Close()
+	if !peerEsperado(c, s.cfg.UIDCliente, s.cfg.GIDCliente) {
+		return
+	}
+	_ = c.SetDeadline(time.Now().Add(2 * time.Minute))
+	var p pedido
+	if err := lerMensagem(c, &p); err != nil || p.Versao != versaoGuardiao || len(p.Desafio) != 32 {
+		return
+	}
+	assinatura := ed25519.Sign(s.chave, mensagemDesafio(p.Desafio))
+	if escreverMensagem(c, resposta{Versao: versaoGuardiao, OK: true, Assinatura: assinatura}) != nil {
+		return
+	}
+	for {
+		var q pedido
+		if err := lerMensagem(c, &q); err != nil || q.Versao != versaoGuardiao {
+			return
+		}
+		if s.operacional() {
+			if q.Acao != "conferir" && q.Acao != "diagnostico" {
+				return
+			}
+		} else if q.Acao != "diagnostico" {
+			return
+		}
+		if escreverMensagem(c, resposta{Versao: versaoGuardiao, OK: true, Perda: !s.operacional()}) != nil {
+			return
+		}
+	}
+}
+
+func (s *Servidor) operacional() bool {
+	if s == nil || s.perda {
+		return false
+	}
+	if !validarTrava(s.trava, s.cfg) || !travaMantida(s.trava) {
+		s.marcarPerda()
+		return false
+	}
+	return true
+}
+
+func mensagemDesafio(desafio []byte) []byte {
+	return append([]byte("frequenciapp/guardiao/v1\x00"), desafio...)
+}
+
+func peerEsperado(c *net.UnixConn, uid, gid uint32) bool {
+	raw, err := c.SyscallConn()
+	if err != nil {
+		return false
+	}
+	var cred *syscall.Ucred
+	var e error
+	if raw.Control(func(fd uintptr) {
+		cred, e = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
+	}) != nil || e != nil || cred == nil {
+		return false
+	}
+	return cred.Uid == uid && cred.Gid == gid
+}
+
+func escreverMensagem(w io.Writer, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil || len(b) == 0 || len(b) > limiteMensagem {
+		return ErrGuardiao
+	}
+	var h [4]byte
+	binary.BigEndian.PutUint32(h[:], uint32(len(b)))
+	if _, err := w.Write(h[:]); err != nil {
+		return err
+	}
+	_, err = w.Write(b)
+	return err
+}
+
+func lerMensagem(r io.Reader, v any) error {
+	var h [4]byte
+	if _, err := io.ReadFull(r, h[:]); err != nil {
+		return err
+	}
+	n := binary.BigEndian.Uint32(h[:])
+	if n == 0 || n > limiteMensagem {
+		return ErrGuardiao
+	}
+	b := make([]byte, n)
+	if _, err := io.ReadFull(r, b); err != nil {
+		return err
+	}
+	return json.Unmarshal(b, v)
+}
+
+// Cliente consulta o guardião por canal autenticado, sem receber o flock.
+type Cliente struct {
+	conn      *net.UnixConn
+	publica   ed25519.PublicKey
+	challenge [32]byte
+	mu        sync.Mutex
+}
+
+func AbrirCliente(socket string, uid, gid uint32, publica ed25519.PublicKey) (*Cliente, error) {
+	if !caminhoAbsoluto(socket) || uid == 0 || gid == 0 || len(publica) != ed25519.PublicKeySize {
+		return nil, ErrGuardiao
+	}
+	c, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: socket, Net: "unix"})
+	if err != nil {
+		return nil, ErrGuardiao
+	}
+	cliente := &Cliente{conn: c, publica: publica}
+	if _, err := rand.Read(cliente.challenge[:]); err != nil {
+		_ = c.Close()
+		return nil, ErrGuardiao
+	}
+	if err := escreverMensagem(c, pedido{Versao: versaoGuardiao, Desafio: cliente.challenge[:]}); err != nil {
+		_ = c.Close()
+		return nil, ErrGuardiao
+	}
+	var r resposta
+	if err := lerMensagem(c, &r); err != nil || r.Versao != versaoGuardiao || !r.OK ||
+		!ed25519.Verify(publica, mensagemDesafio(cliente.challenge[:]), r.Assinatura) {
+		_ = c.Close()
+		return nil, ErrGuardiao
+	}
+	return cliente, nil
+}
+
+func (c *Cliente) pedir(ctx context.Context, acao string) (resposta, error) {
+	if c == nil || c.conn == nil || ctx == nil || ctx.Err() != nil {
+		return resposta{}, ErrGuardiao
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		deadline = time.Now().Add(30 * time.Second)
+	}
+	_ = c.conn.SetDeadline(deadline)
+	if err := escreverMensagem(c.conn, pedido{Versao: versaoGuardiao, Acao: acao}); err != nil {
+		return resposta{}, ErrGuardiao
+	}
+	var r resposta
+	if err := lerMensagem(c.conn, &r); err != nil || r.Versao != versaoGuardiao || !r.OK {
+		return resposta{}, ErrGuardiao
+	}
+	return r, nil
+}
+
+// Conferir falha se a trava não está mais retida ou o guardião perdeu a
+// continuidade.
+func (c *Cliente) Conferir(ctx context.Context) error {
+	r, err := c.pedir(ctx, "conferir")
+	if err != nil || r.Perda {
+		return ErrGuardiao
+	}
+	return nil
+}
+
+func (c *Cliente) Diagnostico(ctx context.Context) (bool, error) {
+	r, err := c.pedir(ctx, "diagnostico")
+	if err != nil {
+		return false, ErrGuardiao
+	}
+	return r.Perda, nil
+}
+
+func (c *Cliente) Close() error {
+	if c == nil || c.conn == nil {
+		return nil
+	}
+	return c.conn.Close()
+}
+
+// ChavePublica devolve a chave pública correspondente a uma chave privada
+// ed25519, para fixação na composição.
+func ChavePublica(privada ed25519.PrivateKey) ed25519.PublicKey {
+	if len(privada) != ed25519.PrivateKeySize {
+		return nil
+	}
+	pub, ok := privada.Public().(ed25519.PublicKey)
+	if !ok {
+		return nil
+	}
+	return pub
+}
+
+// HashChave devolve a impressão usada nos pinos de configuração.
+func HashChave(publica ed25519.PublicKey) string {
+	s := sha256.Sum256(publica)
+	return chaveHex(s[:])
+}
+
+func sdPronto() error { return sdReady() }

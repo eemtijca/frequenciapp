@@ -82,6 +82,7 @@ type configuracao struct {
 	travaExterna          execucao.TravaExterna
 	custodiante           rotina.CustodianteCatalogo
 	journalCompartilhado  bool
+	escritorJournal       execucao.EscritorJournal
 	recursos              map[string]recurso
 }
 
@@ -255,6 +256,7 @@ func (c configuracao) adocao() rotina.Adocao {
 		BinarioGPG: p.BinarioGPG, ChaveiroGPG: p.ChaveiroGPG, DestinatarioGPG: p.DestinatarioGPG,
 		Dropbox: c.composicao.dropboxAdocao(), TravaExterna: c.travaExterna,
 		JournalCompartilhado: c.journalCompartilhado,
+		EscritorJournal:      c.escritorJournal,
 	}
 }
 

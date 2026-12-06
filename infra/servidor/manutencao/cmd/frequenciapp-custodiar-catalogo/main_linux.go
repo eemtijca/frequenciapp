@@ -2,21 +2,52 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/catalogo"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/sdnotify"
 )
+
+func listenerHerdado() (*net.UnixListener, error) {
+	arquivos, _, err := sdnotify.Herdados()
+	if err != nil {
+		return nil, err
+	}
+	f := arquivos["catalogo"]
+	if f == nil {
+		return nil, nil
+	}
+	l, err := net.FileListener(f)
+	_ = f.Close()
+	if err != nil {
+		return nil, err
+	}
+	unix, ok := l.(*net.UnixListener)
+	if !ok {
+		_ = l.Close()
+		return nil, nil
+	}
+	return unix, nil
+}
 
 func main() {
 	if len(os.Args) != 2 {
 		os.Exit(3)
 	}
+	l, err := listenerHerdado()
+	if err != nil || l == nil {
+		os.Exit(3)
+	}
+	defer l.Close()
 	f, err := os.OpenFile(os.Args[1], os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		os.Exit(3)
@@ -36,7 +67,9 @@ func main() {
 		os.Exit(3)
 	}
 	var cfg catalogo.ConfiguracaoServidor
-	if json.Unmarshal(b, &cfg) != nil {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&cfg) != nil || !errors.Is(dec.Decode(&struct{}{}), io.EOF) {
 		os.Exit(3)
 	}
 	servidor, err := catalogo.AbrirServidor(cfg)
@@ -48,7 +81,10 @@ func main() {
 	defer parar()
 	ctx, cancelar := context.WithTimeout(sinais, 30*time.Minute)
 	defer cancelar()
-	if err := servidor.Servir(ctx); err != nil && ctx.Err() == nil {
+	if err := servidor.Pronto(ctx); err != nil {
+		os.Exit(3)
+	}
+	if err := servidor.ServirListener(ctx, l); err != nil && ctx.Err() == nil {
 		os.Exit(3)
 	}
 }

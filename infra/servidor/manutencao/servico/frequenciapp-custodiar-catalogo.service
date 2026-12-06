@@ -1,17 +1,18 @@
 # Custodiante separado: trava operacional e publicação atômica do catálogo.
 [Unit]
 Description=Custodiante do catálogo do backup agendado (não ativado)
-ConditionPathExists=/etc/frequenciapp/manutencao-go/custodiante.json
-PartOf=frequenciapp-manutencao-backup.service
+ConditionPathExists=/etc/frequenciapp/custodia/custodiante.json
+Requires=frequenciapp-catalogo.socket frequenciapp-guardiao.socket
+After=frequenciapp-catalogo.socket frequenciapp-guardiao.socket
 RefuseManualStart=yes
 
 [Service]
-Type=simple
+Type=notify
 User=frequenciapp-custodia
 Group=frequenciapp-custodia
 WorkingDirectory=/
 UnsetEnvironment=LD_AUDIT LD_LIBRARY_PATH LD_PRELOAD TZ ZONEINFO
-ExecStart=/usr/bin/env -i -- /usr/local/libexec/frequenciapp/frequenciapp-custodiar-catalogo /etc/frequenciapp/manutencao-go/custodiante.json
+ExecStart=/usr/bin/env -i -- /usr/local/libexec/frequenciapp/frequenciapp-custodiar-catalogo /etc/frequenciapp/custodia/custodiante.json
 StandardInput=null
 StandardOutput=journal
 StandardError=journal
@@ -30,5 +31,6 @@ ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_UNIX
-ReadWritePaths=/var/lib/frequenciapp/catalogo /run/frequenciapp/custodia
-ReadOnlyPaths=/etc/frequenciapp/manutencao-go /var/lib/frequenciapp/journal /var/lib/frequenciapp/trava
+ReadWritePaths=/var/lib/frequenciapp/catalogo
+ReadOnlyPaths=/etc/frequenciapp/custodia /var/lib/frequenciapp/journal
+Sockets=frequenciapp-catalogo.socket

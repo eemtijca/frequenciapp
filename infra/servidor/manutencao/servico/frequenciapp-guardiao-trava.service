@@ -1,0 +1,41 @@
+# Detém o flock operacional e o preserva no FileDescriptorStore do systemd.
+[Unit]
+Description=Guardião da trava operacional do backup agendado (não ativado)
+ConditionPathExists=/etc/frequenciapp/guardiao/guardiao.json
+Requires=frequenciapp-guardiao.socket
+After=frequenciapp-guardiao.socket
+RefuseManualStart=yes
+
+[Service]
+Type=notify
+User=frequenciapp-guardiao
+Group=frequenciapp-guardiao
+SupplementaryGroups=frequenciapp-trava
+Sockets=frequenciapp-guardiao.socket
+WorkingDirectory=/
+UnsetEnvironment=LD_AUDIT LD_LIBRARY_PATH LD_PRELOAD TZ ZONEINFO
+ExecStart=/usr/bin/env -i -- /usr/local/libexec/frequenciapp/frequenciapp-guardiao-trava /etc/frequenciapp/guardiao/guardiao.json
+StandardInput=null
+StandardOutput=journal
+StandardError=journal
+Restart=on-failure
+RestartSec=1s
+TimeoutStartSec=2min
+TimeoutStopSec=30s
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/var/lib/frequenciapp/guardiao
+ReadOnlyPaths=/etc/frequenciapp/guardiao /var/lib/frequenciapp/trava
+FileDescriptorStoreMax=1
+FileDescriptorStorePreserve=yes
+NotifyAccess=main

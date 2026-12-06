@@ -21,6 +21,7 @@ const (
 	diretorioJournal
 	diretorioCustodia
 	diretorioProva
+	diretorioServico
 	socketPrivado
 	executavel
 	executavelProva
@@ -86,6 +87,8 @@ func recursoSeguro(st syscall.Stat_t, uid uint32, tipo tipoRecurso) bool {
 	case diretorioCustodia:
 		return st.Uid == uid && st.Mode == syscall.S_IFDIR|0750
 	case diretorioProva:
+		return st.Uid == uid && st.Mode == syscall.S_IFDIR|0750
+	case diretorioServico:
 		return st.Uid == uid && st.Mode == syscall.S_IFDIR|0750
 	case arquivoPrivado, arquivoPrivadoComHash:
 		return st.Uid == uid && st.Mode == syscall.S_IFREG|0600 && st.Nlink == 1

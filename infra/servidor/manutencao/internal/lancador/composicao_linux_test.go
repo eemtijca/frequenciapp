@@ -25,7 +25,7 @@ func TestComposicaoBackupCarregaSomenteComPinosExatos(t *testing.T) {
 		precisa(t, os.Mkdir(caminho, 0700))
 		return caminho
 	}
-	provaDir := dir("prova")
+	provaDir := dir("prova-temp")
 	precisa(t, os.Chmod(provaDir, 0750))
 	gravar(t, filepath.Join(provaDir, "fixture"), []byte("fixture"))
 	selecao := dir("selecao")
@@ -39,15 +39,29 @@ func TestComposicaoBackupCarregaSomenteComPinosExatos(t *testing.T) {
 	setpriv := filepath.Join(base, "setpriv")
 	gravar(t, setpriv, []byte("#!/bin/sh\nexit 0\n"))
 	precisa(t, os.Chmod(setpriv, 0755))
+	publicaProva, privadaProva, err := ed25519.GenerateKey(nil)
+	precisa(t, err)
+	publicaCatalogo, _, err := ed25519.GenerateKey(nil)
+	precisa(t, err)
+	chaveProva := filepath.Join(base, "prova.key")
+	gravar(t, chaveProva, privadaProva)
+	precisa(t, os.Chmod(chaveProva, 0600))
 	token := filepath.Join(base, "dropbox.json")
 	gravar(t, token, []byte(`{"clientId":"aplicativo","clientSecret":"segredo","refreshToken":"renovacao"}`))
 	travaDropbox := filepath.Join(base, "dropbox.lock")
 	gravar(t, travaDropbox, nil)
 	catalogo := dir("catalogo")
 	precisa(t, os.Chmod(catalogo, 0750))
+	provaSocketDir := dir("prova-socket")
+	precisa(t, os.Chmod(provaSocketDir, 0750))
+	custodiaDir := dir("custodia")
+	precisa(t, os.Chmod(custodiaDir, 0750))
 	socket := filepath.Join(base, "corte.sock")
-	socketCatalogo := filepath.Join(base, "custodia.sock")
-	socketProva := filepath.Join(base, "prova.sock")
+	socketCatalogo := filepath.Join(custodiaDir, "custodia.sock")
+	socketProva := filepath.Join(provaSocketDir, "prova.sock")
+	journalSocketDir := dir("journal-socket")
+	precisa(t, os.Chmod(journalSocketDir, 0750))
+	socketJournal := filepath.Join(journalSocketDir, "journal.sock")
 	l, err := net.ListenUnix("unixpacket", &net.UnixAddr{Name: socket, Net: "unixpacket"})
 	precisa(t, err)
 	l.SetUnlinkOnClose(false)
@@ -69,9 +83,12 @@ func TestComposicaoBackupCarregaSomenteComPinosExatos(t *testing.T) {
 		Versao: 1,
 		Selecao: selecaoComposicao{
 			Diretorio: selecao, Alvo: "fixture/supervisor", Contrato: 1,
-			ChavePublica: base64Chave(publicaSelecao), TemporarioProva: filepath.Join(base, "prova"),
+			ChavePublica: base64Chave(publicaSelecao), TemporarioProva: provaDir,
 			Helper: helper, Executor: executor, Setpriv: setpriv, SocketProva: socketProva,
-			UIDProva: uint32(os.Geteuid()), GIDProva: uint32(os.Getegid()),
+			SocketJournal: socketJournal,
+			ChaveProva:    base64Chave(publicaProva), ChavePrivadaProva: chaveProva,
+			ChaveCatalogo: base64Chave(publicaCatalogo),
+			UIDProva:      uint32(os.Geteuid()), GIDProva: uint32(os.Getegid()),
 			UIDLancador: uint32(os.Geteuid()), GIDLancador: uint32(os.Getegid()),
 			UIDExecutor: uint32(os.Geteuid()), GIDExecutor: uint32(os.Getegid()),
 		},
@@ -165,7 +182,7 @@ func TestEntradaCandidataRecusaForaDoBackupAgendado(t *testing.T) {
 			t.Fatalf("executor %v: código %d, saída %s", args, codigo, out.String())
 		}
 		out.Reset()
-		if codigo := ExecutarLancador(t.Context(), args, &out); codigo != 3 || !strings.Contains(out.String(), "operacao_recusada") {
+		if codigo := ExecutarLancador(t.Context(), args, &out, nil, nil); codigo != 3 || !strings.Contains(out.String(), "operacao_recusada") {
 			t.Fatalf("lançador %v: código %d, saída %s", args, codigo, out.String())
 		}
 	}

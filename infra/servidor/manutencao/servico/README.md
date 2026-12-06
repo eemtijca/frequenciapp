@@ -13,15 +13,29 @@ O par `frequenciapp-manutencao-go-backup.service` e `.timer` prepara somente o b
 
 ## Par candidato do backup agendado
 
-`frequenciapp-manutencao-backup.service` e `.timer` são o novo par candidato. Não substituem o par inativo `frequenciapp-manutencao-go-backup.*` nem o agendador vigente. O serviço chama apenas `/usr/local/libexec/frequenciapp/frequenciapp-lancador-backup backup agendado`, com ambiente vazio; o lançador inicia o executor sem capacidades e o candidato recusa qualquer outro pedido. O custodiante companion mantém a trava e publica o catálogo em processo separado. O timer diário às 02:30 em `America/Fortaleza` não repõe disparos e não tem vínculo com `timers.target`. O marcador `agendamento-backup-candidato` é só uma intertrava e não é distribuído.
+`frequenciapp-manutencao-backup.service` e `.timer` são o novo par candidato. Não substituem o par inativo `frequenciapp-manutencao-go-backup.*` nem o agendador vigente. O serviço chama apenas `/usr/local/libexec/frequenciapp/frequenciapp-lancador-backup backup agendado`, com ambiente vazio; o lançador inicia o executor em UID/GID dedicados, sem capacidades e sem escrita no journal ou no catálogo. O candidato recusa qualquer outro pedido. O timer diário às 02:30 em `America/Fortaleza` não repõe disparos e não tem vínculo com `timers.target`. O marcador `agendamento-backup-candidato` é só uma intertrava e não é distribuído.
 
-O serviço candidato precisa de `CAP_SETUID`, `CAP_SETGID` e `CAP_SETPCAP` apenas no lançador que executa o helper de prova com UID/GID não-root. Ele mantém `ProtectSystem=strict`, oculta homes e dispositivos privados, restringe famílias de endereço a Unix/IPv4/IPv6 e libera escrita somente nos três pontos operacionais previstos. A composição, o helper, a credencial Dropbox, o socket de corte e o catálogo continuam pinados e fora da unidade. O custodiante usa UID dedicado e não troca de identidade. A unidade não instala, não ativa e não comprova sozinha o sandbox real, o acesso ao banco, a recuperação ou a autoridade de corte.
+O serviço candidato precisa de `CAP_SETUID`, `CAP_SETGID` e `CAP_SETPCAP` apenas no lançador, que também é o escritor restrito de intenção/desfecho. Ele herda os listeners de `frequenciapp-prova.socket` e `frequenciapp-journal.socket` e recebe o listener de `frequenciapp-catalogo.socket` pelo custodiante. O `frequenciapp-prova.socket` aponta para uma unidade de recusa: uma conexão isolada nunca inicia o backup. O lançador valida diretório, nome, modo, dono e prontidão antes de usar cada listener; o cliente autentica o respondente por desafio assinado com chave pinada. `SO_PEERCRED` sozinho não é prova em listener herdado.
 
-## Custodiante companion
+O journal é `0750 root:frequenciapp-custodia`, com intenção/desfecho `0640`; o executor entra no grupo para ler, mas não tem escrita. O lançador publica exatamente os bytes canônicos depois de validar alvo, tentativa e desfecho. A publicação do catálogo usa chamada separada e o custodiante só publica depois de consultar o guardião da trava.
 
-`frequenciapp-custodiar-catalogo.service` é a unidade companion inativa, com UID dedicado, sem `[Install]` e sem capacidades. Ela lê `/etc/frequenciapp/manutencao-go/custodiante.json` (`0600`, dono do UID dedicado), que fixa o socket, o catálogo, o journal, a trava, os UIDs/GIDs dos pares e os pinos de dispositivo/inode. O custodiante mantém o `flock`, autentica o executor por `SO_PEERCRED`, confere a intenção pendente no journal e publica o catálogo por temporário + link exclusivo.
+## Guardião e custodiante
 
-O executor entra no grupo `frequenciapp-custodia` para ler o socket e o catálogo, mas a unidade monta o catálogo somente leitura e não concede escrita no histórico. A trava é `0640` root:grupo e o journal `0750` root:grupo; o executor não recebe descritor do `flock`. O custodiante não escreve no journal nem avança piso.
+`frequenciapp-guardiao-trava.service` roda em processo e UID dedicados, herda `frequenciapp-guardiao.socket`, adquire o `flock` do inode pinado e envia uma cópia ao FileDescriptorStore (`FileDescriptorStoreMax=1`, `FileDescriptorStorePreserve=yes`, `Type=notify`). Só ele e o gerenciador retêm o descritor; executor e custodiante não recebem cópia. No reinício ele valida o descritor herdado contra o pino e nunca reabre a trava para simular continuidade. Se a última referência for perdida, grava estado durável de continuidade perdida, bloqueia escrita do candidato e preserva a pendência.
+
+`frequenciapp-custodiar-catalogo.service` é a unidade companion inativa, com UID dedicado, sem `[Install]` e sem capacidades. Ela lê `/etc/frequenciapp/custodia/custodiante.json` (`0600`, dono do UID dedicado), que fixa listener, catálogo, journal, guardião, UIDs/GIDs, pinos de dispositivo/inode e chave pública do guardião. O custodiante autentica o executor por `SO_PEERCRED`, autentica o guardião por desafio assinado e publica o catálogo por temporário + link exclusivo. O executor entra no grupo `frequenciapp-custodia` para ler o socket e o journal, mas o catálogo permanece somente leitura para ele. O custodiante não escreve no journal nem avança piso.
+
+## Matriz de identidades e grupos
+
+| Papel | UID/GID | Lê | Escreve |
+| --- | --- | --- | --- |
+| lançador | root, caps SETUID/SETGID/SETPCAP | journal, prova, catálogo (socket) | journal, prova, `/run/frequenciapp/journal` |
+| executor | dedicado, sem caps | journal, sockets, banco, cópia, token | cópia e destino Dropbox |
+| guardião | dedicado, grupo `frequenciapp-trava` | inode da trava e estado próprio | estado de continuidade perdida |
+| custodiante | dedicado, grupo `frequenciapp-custodia` | journal, catálogo, socket | catálogo |
+| helper | dedicado | artefato e fixtures da prova | temporário da prova |
+
+As chaves privadas de serviço ficam fora do alcance do executor. Diretórios ancestrais exigem apenas travessia; onde não há escrita de grupo, o modo não concede escrita. O `frequenciapp-trava` deve ter travessia e leitura do arquivo `0640` pelo guardião.
 
 ## Validação sem instalar nem iniciar serviços
 
@@ -41,7 +55,9 @@ GOTOOLCHAIN=local GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off CGO_ENABLED=0 \
   go build -trimpath -o "$scratch/lancador" ./cmd/frequenciapp-lancador-backup
 GOTOOLCHAIN=local GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off CGO_ENABLED=0 \
   go build -trimpath -o "$scratch/custodia" ./cmd/frequenciapp-custodiar-catalogo
-python3 servico/validar-candidato.py "$scratch/candidato" "$scratch/lancador" "$scratch/helper" "$scratch/custodia" "$scratch"
+GOTOOLCHAIN=local GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off CGO_ENABLED=0 \
+  go build -trimpath -o "$scratch/guardiao" ./cmd/frequenciapp-guardiao-trava
+python3 servico/validar-candidato.py "$scratch/candidato" "$scratch/lancador" "$scratch/helper" "$scratch/custodia" "$scratch/guardiao" "$scratch"
 ```
 
 O validador copia os arquivos e executáveis para uma raiz temporária, confere o vínculo timer/serviço, as guardas e a invocação fixa, verifica as unidades com o analisador do systemd e calcula dois disparos civis em UTC. As únicas dependências de unidade na raiz são alvos padrão sintéticos. Nenhum dos executáveis projetados é iniciado e nenhum gerenciador do host é acionado. Isso verifica o artefato inativo; não comprova sandbox em funcionamento, entrega no horário, acesso ao banco, cópia recuperável, continuidade do journal nem autoridade de operação.

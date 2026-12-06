@@ -3,7 +3,10 @@ package catalogo
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -13,12 +16,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/guardiao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/sdnotify"
 )
 
 const (
@@ -27,22 +31,19 @@ const (
 )
 
 var (
-	errCustodia = errors.New("custódia do catálogo recusada")
-	hashValido  = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	errCustodia            = errors.New("custódia do catálogo recusada")
+	hashValido             = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	operacaoValidaCatalogo = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 )
 
 // Pino é uma identidade física provisionada fora do pedido.
-type Pino struct {
-	Dispositivo uint64 `json:"dispositivo"`
-	Inode       uint64 `json:"inode"`
-}
+type Pino = guardiao.Pino
 
 // ConfiguracaoServidor é lida pelo processo custodiante, nunca pelo executor.
 type ConfiguracaoServidor struct {
 	Socket          string `json:"socket"`
 	Catalogo        string `json:"catalogo"`
 	Journal         string `json:"journal"`
-	Trava           string `json:"trava"`
 	UIDCliente      uint32 `json:"uidCliente"`
 	GIDCliente      uint32 `json:"gidCliente"`
 	UIDCustodiante  uint32 `json:"uidCustodiante"`
@@ -50,33 +51,44 @@ type ConfiguracaoServidor struct {
 	PinoCatalogo    Pino   `json:"pinoCatalogo"`
 	PinoJournal     Pino   `json:"pinoJournal"`
 	PinoTrava       Pino   `json:"pinoTrava"`
+	Guardiao        string `json:"guardiao"`
+	ChaveGuardiao   string `json:"chaveGuardiao"`
+	ChavePrivada    string `json:"chavePrivada"`
+	PlanoSHA256     string `json:"planoSha256,omitempty"`
+	Destino         string `json:"destino"`
 	MinimoConjuntos int    `json:"minimoConjuntos"`
 }
 
 type pedido struct {
 	Versao         int                     `json:"versao"`
 	Acao           string                  `json:"acao"`
+	Trava          Pino                    `json:"trava"`
+	Desafio        []byte                  `json:"desafio,omitempty"`
 	IntencaoSHA256 string                  `json:"intencaoSha256,omitempty"`
+	PlanoSHA256    string                  `json:"planoSha256,omitempty"`
+	Destino        string                  `json:"destino,omitempty"`
 	Catalogo       *rotina.CatalogoDropbox `json:"catalogo,omitempty"`
 }
 
 type resposta struct {
-	Versao int    `json:"versao"`
-	OK     bool   `json:"ok"`
-	Digest string `json:"digest,omitempty"`
+	Versao     int    `json:"versao"`
+	OK         bool   `json:"ok"`
+	Digest     string `json:"digest,omitempty"`
+	Assinatura []byte `json:"assinatura,omitempty"`
 }
 
 type Servidor struct {
 	cfg      ConfiguracaoServidor
 	catalogo *os.Root
 	journal  *os.Root
-	trava    *os.File
+	guarda   *guardiao.Cliente
+	chave    ed25519.PrivateKey
 	listener *net.UnixListener
 	mu       sync.Mutex
 	ativo    bool
 }
 
-func identidade(st syscall.Stat_t) Pino { return Pino{uint64(st.Dev), st.Ino} }
+func identidade(st syscall.Stat_t) Pino { return Pino{Dispositivo: uint64(st.Dev), Inode: st.Ino} }
 
 func abrirRaiz(caminho string, pino Pino, compartilhado bool) (*os.Root, error) {
 	if !filepath.IsAbs(caminho) || caminho == "/" || filepath.Clean(caminho) != caminho {
@@ -123,28 +135,25 @@ func AbrirServidor(cfg ConfiguracaoServidor) (*Servidor, error) {
 		_ = cat.Close()
 		return nil, err
 	}
-	f, err := os.OpenFile(cfg.Trava, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	pub, err := chavePublicaGuardiao(cfg.ChaveGuardiao)
 	if err != nil {
 		_ = cat.Close()
 		_ = j.Close()
-		return nil, errCustodia
+		return nil, err
 	}
-	i, err := f.Stat()
+	chave, err := chavePrivadaCatalogo(cfg.ChavePrivada, cfg.UIDCustodiante)
 	if err != nil {
-		_ = f.Close()
 		_ = cat.Close()
 		_ = j.Close()
-		return nil, errCustodia
+		return nil, err
 	}
-	st, ok := i.Sys().(*syscall.Stat_t)
-	if !ok || !i.Mode().IsRegular() || (i.Mode().Perm() != 0600 && i.Mode().Perm() != 0640) || st.Nlink != 1 ||
-		st.Uid != 0 && st.Uid != cfg.UIDCustodiante || identidade(*st) != cfg.PinoTrava {
-		_ = f.Close()
+	guarda, err := guardiao.AbrirCliente(cfg.Guardiao, cfg.UIDCustodiante, cfg.GIDCustodiante, pub)
+	if err != nil {
 		_ = cat.Close()
 		_ = j.Close()
-		return nil, errCustodia
+		return nil, err
 	}
-	return &Servidor{cfg: cfg, catalogo: cat, journal: j, trava: f}, nil
+	return &Servidor{cfg: cfg, catalogo: cat, journal: j, guarda: guarda, chave: chave}, nil
 }
 
 func (s *Servidor) Fechar() error {
@@ -155,8 +164,8 @@ func (s *Servidor) Fechar() error {
 		_ = s.listener.Close()
 	}
 	var errs []error
-	if s.trava != nil {
-		errs = append(errs, s.trava.Close())
+	if s.guarda != nil {
+		errs = append(errs, s.guarda.Close())
 	}
 	if s.catalogo != nil {
 		errs = append(errs, s.catalogo.Close())
@@ -167,19 +176,49 @@ func (s *Servidor) Fechar() error {
 	return errors.Join(errs...)
 }
 
-func (s *Servidor) Servir(ctx context.Context) error {
-	if s == nil || ctx == nil {
+func (s *Servidor) Pronto(ctx context.Context) error {
+	if s == nil || ctx == nil || s.guarda == nil {
 		return errCustodia
 	}
-	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: s.cfg.Socket, Net: "unix"})
-	if err != nil {
+	if err := s.guarda.Conferir(ctx); err != nil {
+		return errCustodia
+	}
+	if err := sdnotify.Pronto(); err != nil {
+		return errCustodia
+	}
+	return nil
+}
+
+func listaValida(l *net.UnixListener, caminho string, uid, gid uint32) bool {
+	if l == nil || !filepath.IsAbs(caminho) || filepath.Clean(caminho) != caminho {
+		return false
+	}
+	endereco, ok := l.Addr().(*net.UnixAddr)
+	if !ok || endereco.Name != caminho {
+		return false
+	}
+	p, err := os.Lstat(caminho)
+	if err != nil || p.Mode()&os.ModeSocket == 0 {
+		return false
+	}
+	st, ok := p.Sys().(*syscall.Stat_t)
+	if !ok || p.Mode().Perm()&^os.FileMode(0660) != 0 {
+		return false
+	}
+	if st.Uid != 0 && st.Uid != uid {
+		return false
+	}
+	if st.Gid != 0 && st.Gid != gid {
+		return false
+	}
+	return true
+}
+
+func (s *Servidor) ServirListener(ctx context.Context, l *net.UnixListener) error {
+	if s == nil || ctx == nil || l == nil || !listaValida(l, s.cfg.Socket, s.cfg.UIDCustodiante, s.cfg.GIDCustodiante) {
 		return errCustodia
 	}
 	s.listener = l
-	if err := os.Chmod(s.cfg.Socket, 0660); err != nil {
-		_ = l.Close()
-		return errCustodia
-	}
 	parar := context.AfterFunc(ctx, func() { _ = l.Close() })
 	defer parar()
 	for {
@@ -193,7 +232,6 @@ func (s *Servidor) Servir(ctx context.Context) error {
 		go s.atender(ctx, c)
 	}
 }
-
 func (s *Servidor) atender(ctx context.Context, c *net.UnixConn) {
 	defer c.Close()
 	s.mu.Lock()
@@ -212,6 +250,14 @@ func (s *Servidor) atender(ctx context.Context, c *net.UnixConn) {
 		return
 	}
 	_ = c.SetDeadline(time.Now().Add(5 * time.Minute))
+	var inicio pedido
+	if err := lerMensagem(c, &inicio); err != nil || inicio.Versao != versaoCustodia || len(inicio.Desafio) != 32 {
+		return
+	}
+	assinatura := ed25519.Sign(s.chave, mensagemDesafio(inicio.Desafio))
+	if escreverMensagem(c, resposta{Versao: versaoCustodia, OK: true, Assinatura: assinatura}) != nil {
+		return
+	}
 	sessao := &sessaoServidor{c: c}
 	defer sessao.liberar()
 	for {
@@ -234,28 +280,25 @@ func (s *Servidor) atender(ctx context.Context, c *net.UnixConn) {
 
 type sessaoServidor struct {
 	c         *net.UnixConn
-	trava     *os.File
+	adquirido bool
 	publicado bool
 }
 
 func (s *sessaoServidor) executar(srv *Servidor, ctx context.Context, p pedido) (resposta, error) {
 	switch p.Acao {
 	case "adquirir":
-		if s.trava != nil || !srv.travaVigente() {
+		if s.adquirido || p.Trava != srv.cfg.PinoTrava || srv.guarda.Conferir(ctx) != nil {
 			return resposta{}, errCustodia
 		}
-		if err := syscall.Flock(int(srv.trava.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-			return resposta{}, errCustodia
-		}
-		s.trava = srv.trava
+		s.adquirido = true
 		return resposta{Versao: versaoCustodia, OK: true}, nil
 	case "conferir":
-		if s.trava == nil || !srv.travaVigente() || !travaMantida(s.trava) {
+		if !s.adquirido || p.Trava != srv.cfg.PinoTrava || srv.guarda.Conferir(ctx) != nil {
 			return resposta{}, errCustodia
 		}
 		return resposta{Versao: versaoCustodia, OK: true}, nil
 	case "publicar":
-		if s.trava == nil || s.publicado || !srv.travaVigente() || !travaMantida(s.trava) || p.Catalogo == nil ||
+		if !s.adquirido || s.publicado || p.Trava != srv.cfg.PinoTrava || srv.guarda.Conferir(ctx) != nil || p.Catalogo == nil ||
 			!hashValido.MatchString(p.IntencaoSHA256) || !p.Catalogo.Manifesto.Valido() ||
 			!baseValida.MatchString(p.Catalogo.Conjunto.Base) || p.Catalogo.Conjunto.Base != p.Catalogo.Manifesto.Base ||
 			p.Catalogo.Conjunto.ReciboSHA256 != p.Catalogo.Manifesto.Membros[len(p.Catalogo.Manifesto.Membros)-1].SHA256 ||
@@ -263,12 +306,14 @@ func (s *sessaoServidor) executar(srv *Servidor, ctx context.Context, p pedido) 
 			return resposta{}, errCustodia
 		}
 		plano, err := srv.planoPendente(p.IntencaoSHA256)
-		if err != nil {
+		if err != nil || plano != p.PlanoSHA256 {
 			return resposta{}, errCustodia
 		}
-		_ = plano
 		b, err := registroCatalogo(p.IntencaoSHA256, *p.Catalogo)
 		if err != nil || publicarIntegral(srv.catalogo, p.Catalogo.Conjunto.Base, b) != nil {
+			return resposta{}, errCustodia
+		}
+		if srv.guarda.Conferir(ctx) != nil {
 			return resposta{}, errCustodia
 		}
 		s.publicado = true
@@ -281,26 +326,11 @@ func (s *sessaoServidor) executar(srv *Servidor, ctx context.Context, p pedido) 
 	}
 }
 
-func (s *Servidor) travaVigente() bool {
-	i, err := os.Lstat(s.cfg.Trava)
-	if err != nil {
-		return false
-	}
-	st, ok := i.Sys().(*syscall.Stat_t)
-	f, err := s.trava.Stat()
-	if err != nil || !ok || !os.SameFile(i, f) || !i.Mode().IsRegular() ||
-		(i.Mode().Perm() != 0600 && i.Mode().Perm() != 0640) || st.Nlink != 1 || identidade(*st) != s.cfg.PinoTrava {
-		return false
-	}
-	return true
-}
-
 func (s *sessaoServidor) liberar() {
-	if s == nil || s.trava == nil {
+	if s == nil {
 		return
 	}
-	_ = syscall.Flock(int(s.trava.Fd()), syscall.LOCK_UN)
-	s.trava = nil
+	s.adquirido = false
 }
 
 func (s *Servidor) planoPendente(intencaoSHA256 string) (string, error) {
@@ -309,25 +339,26 @@ func (s *Servidor) planoPendente(intencaoSHA256 string) (string, error) {
 		return "", errCustodia
 	}
 	defer ids.Close()
-	// A enumeração usa o journal provisionado; somente um slot pendente é
-	// aceito. O hash exato da intenção e a ausência de desfecho são a prova
-	// local do custodiante, não campos do pedido.
 	entradas, err := ids.ReadDir(-1)
 	if err != nil {
 		return "", errCustodia
 	}
+	var pendente string
 	for _, entrada := range entradas {
-		if !entrada.IsDir() {
+		if entrada.Name() == "ancora-qualificacao" && !entrada.IsDir() {
 			continue
+		}
+		if !entrada.IsDir() || !operacaoValidaCatalogo.MatchString(entrada.Name()) {
+			return "", errCustodia
 		}
 		dir, err := s.journal.OpenRoot(entrada.Name())
 		if err != nil {
-			continue
+			return "", errCustodia
 		}
 		b, err := lerRegular(dir, "intencao.json")
 		if err != nil {
 			_ = dir.Close()
-			continue
+			return "", errCustodia
 		}
 		var i struct {
 			Pedido struct {
@@ -336,21 +367,30 @@ func (s *Servidor) planoPendente(intencaoSHA256 string) (string, error) {
 			} `json:"pedido"`
 		}
 		soma := sha256.Sum256(b)
-		if json.Unmarshal(b, &i) != nil || fmt.Sprintf("%x", soma) != intencaoSHA256 ||
-			i.Pedido.Acao != "backup-banco" || !hashValido.MatchString(i.Pedido.PlanoSHA256) {
+		if json.Unmarshal(b, &i) != nil || !hashValido.MatchString(i.Pedido.PlanoSHA256) ||
+			i.Pedido.Acao != "backup-banco" {
 			_ = dir.Close()
 			return "", errCustodia
 		}
-		if _, err := dir.Stat("desfecho.json"); err == nil {
-			_ = dir.Close()
-			return "", errCustodia
-		}
+		_, errDesfecho := dir.Stat("desfecho.json")
 		_ = dir.Close()
-		return i.Pedido.PlanoSHA256, nil
+		switch {
+		case errDesfecho == nil:
+			continue
+		case !errors.Is(errDesfecho, os.ErrNotExist):
+			return "", errCustodia
+		default:
+			if fmt.Sprintf("%x", soma) != intencaoSHA256 || pendente != "" {
+				return "", errCustodia
+			}
+			pendente = i.Pedido.PlanoSHA256
+		}
 	}
-	return "", errCustodia
+	if pendente == "" {
+		return "", errCustodia
+	}
+	return pendente, nil
 }
-
 func lerRegular(raiz *os.Root, nome string) ([]byte, error) {
 	f, err := raiz.OpenFile(nome, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
@@ -362,7 +402,7 @@ func lerRegular(raiz *os.Root, nome string) ([]byte, error) {
 		return nil, errCustodia
 	}
 	st, ok := i.Sys().(*syscall.Stat_t)
-	if !ok || !i.Mode().IsRegular() || i.Mode().Perm() != 0600 || st.Nlink != 1 ||
+	if !ok || !i.Mode().IsRegular() || (i.Mode().Perm() != 0600 && i.Mode().Perm() != 0640) || st.Nlink != 1 ||
 		(st.Uid != 0 && st.Uid != uint32(os.Geteuid())) || i.Size() < 1 || i.Size() > limiteMensagem {
 		return nil, errCustodia
 	}
@@ -373,35 +413,42 @@ func lerRegular(raiz *os.Root, nome string) ([]byte, error) {
 	return b, nil
 }
 
-func travaMantida(f *os.File) bool {
-	if f == nil {
-		return false
-	}
-	i, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	st, ok := i.Sys().(*syscall.Stat_t)
-	if !ok {
-		return false
-	}
-	b, err := os.ReadFile(fmt.Sprintf("/proc/self/fdinfo/%d", f.Fd()))
-	if err != nil || len(b) > 4096 {
-		return false
-	}
-	for _, linha := range strings.Split(string(b), "\n") {
-		campos := strings.Fields(linha)
-		if len(campos) == 9 && campos[0] == "lock:" && campos[2] == "FLOCK" &&
-			campos[3] == "ADVISORY" && campos[4] == "WRITE" &&
-			campos[6] == fmt.Sprintf("%02x:%02x:%d", major(st.Dev), minor(st.Dev), st.Ino) {
-			return true
-		}
-	}
-	return false
+func mensagemDesafio(desafio []byte) []byte {
+	return append([]byte("frequenciapp/catalogo/v1\x00"), desafio...)
 }
 
-func major(d uint64) uint64 { return (d>>8)&0xfff | (d >> 32 &^ 0xfff) }
-func minor(d uint64) uint64 { return d&0xff | (d >> 12 &^ 0xff) }
+func chavePublicaGuardiao(s string) (ed25519.PublicKey, error) {
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err != nil || len(b) != ed25519.PublicKeySize {
+		return nil, errCustodia
+	}
+	return ed25519.PublicKey(b), nil
+}
+
+func chavePrivadaCatalogo(caminho string, uid uint32) (ed25519.PrivateKey, error) {
+	if !filepath.IsAbs(caminho) || filepath.Clean(caminho) != caminho {
+		return nil, errCustodia
+	}
+	f, err := os.OpenFile(caminho, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, errCustodia
+	}
+	defer f.Close()
+	i, err := f.Stat()
+	if err != nil {
+		return nil, errCustodia
+	}
+	st, ok := i.Sys().(*syscall.Stat_t)
+	if !ok || !i.Mode().IsRegular() || (i.Mode().Perm() != 0600 && i.Mode().Perm() != 0640) || st.Nlink != 1 ||
+		(st.Uid != 0 && st.Uid != uid) || i.Size() != ed25519.PrivateKeySize {
+		return nil, errCustodia
+	}
+	b := make([]byte, ed25519.PrivateKeySize)
+	if _, err := io.ReadFull(f, b); err != nil {
+		return nil, errCustodia
+	}
+	return ed25519.PrivateKey(b), nil
+}
 
 func peerEsperado(c *net.UnixConn, uid, gid uint32) bool {
 	raw, err := c.SyscallConn()
@@ -453,10 +500,15 @@ type Cliente struct {
 	mu      sync.Mutex
 	conn    *net.UnixConn
 	fechado bool
+	chave   ed25519.PublicKey
+	trava   Pino
+	plano   string
+	destino string
 }
 
-func AbrirCliente(socket string, uid, gid uint32) (*Cliente, error) {
-	if !filepath.IsAbs(socket) || filepath.Clean(socket) != socket || uid == 0 || gid == 0 {
+func AbrirCliente(socket string, uid, gid uint32, trava Pino, destino string, publica ed25519.PublicKey) (*Cliente, error) {
+	if !filepath.IsAbs(socket) || filepath.Clean(socket) != socket || uid == 0 || gid == 0 ||
+		trava.Inode == 0 || destino == "" || len(publica) != ed25519.PublicKeySize {
 		return nil, errCustodia
 	}
 	var c *net.UnixConn
@@ -474,7 +526,23 @@ func AbrirCliente(socket string, uid, gid uint32) (*Cliente, error) {
 		}
 		return nil, errCustodia
 	}
-	return &Cliente{conn: c}, nil
+	cliente := &Cliente{conn: c, chave: publica, trava: trava, destino: destino}
+	var desafio [32]byte
+	if _, err := rand.Read(desafio[:]); err != nil {
+		_ = c.Close()
+		return nil, errCustodia
+	}
+	if err := escreverMensagem(c, pedido{Versao: versaoCustodia, Desafio: desafio[:]}); err != nil {
+		_ = c.Close()
+		return nil, errCustodia
+	}
+	var inicio resposta
+	if err := lerMensagem(c, &inicio); err != nil || inicio.Versao != versaoCustodia || !inicio.OK ||
+		!ed25519.Verify(publica, mensagemDesafio(desafio[:]), inicio.Assinatura) {
+		_ = c.Close()
+		return nil, errCustodia
+	}
+	return cliente, nil
 }
 
 func (c *Cliente) pedir(ctx context.Context, p pedido) (resposta, error) {
@@ -494,6 +562,10 @@ func (c *Cliente) pedir(ctx context.Context, p pedido) (resposta, error) {
 		return resposta{}, errCustodia
 	}
 	p.Versao = versaoCustodia
+	p.Trava, p.Destino = c.trava, c.destino
+	if p.Acao == "publicar" {
+		p.PlanoSHA256 = c.plano
+	}
 	if err := escreverMensagem(c.conn, p); err != nil {
 		return resposta{}, errCustodia
 	}
@@ -502,6 +574,12 @@ func (c *Cliente) pedir(ctx context.Context, p pedido) (resposta, error) {
 		return resposta{}, errCustodia
 	}
 	return r, nil
+}
+
+func (c *Cliente) DefinirPlano(plano string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.plano = plano
 }
 
 // Adquirir é a trava externa do motor. A conexão permanece aberta até Close.

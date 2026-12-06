@@ -5,12 +5,15 @@ package lancador
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/binary"
 	"encoding/json"
 	"io"
 	"net"
 	"os"
 	"os/exec"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -24,11 +27,18 @@ func (c composicaoBackup) probadorRemoto() geracoes.Probador {
 		if ctx == nil || candidata == nil || binario == nil || c.Selecao.SocketProva == "" {
 			return errComposicao
 		}
+		publica, ok := c.chaveProva()
+		if !ok {
+			return errComposicao
+		}
 		artefato, err := io.ReadAll(io.LimitReader(binario, limiteArtefatoProva+1))
 		if err != nil || len(artefato) == 0 || len(artefato) > limiteArtefatoProva {
 			return errComposicao
 		}
 		entrada := geracoes.EntradaProva{Ativa: ativa, Candidata: candidata, Temporario: c.Selecao.TemporarioProva}
+		if _, err := rand.Read(entrada.Desafio[:]); err != nil {
+			return errComposicao
+		}
 		envelope, err := json.Marshal(entrada)
 		if err != nil || len(envelope) == 0 || len(envelope) > geracoes.LimiteEnvelopeProva {
 			return errComposicao
@@ -56,8 +66,9 @@ func (c composicaoBackup) probadorRemoto() geracoes.Probador {
 				return errComposicao
 			}
 		}
-		var status [1]byte
-		if n, err := io.ReadFull(uc, status[:]); err != nil || n != 1 || status[0] != 0 || ctx.Err() != nil {
+		var resposta [1 + ed25519.SignatureSize]byte
+		if n, err := io.ReadFull(uc, resposta[:]); err != nil || n != len(resposta) || resposta[0] != 0 ||
+			!ed25519.Verify(publica, mensagemProva(entrada.Desafio), resposta[1:]) || ctx.Err() != nil {
 			return errComposicao
 		}
 		return nil
@@ -66,24 +77,11 @@ func (c composicaoBackup) probadorRemoto() geracoes.Probador {
 
 // ServirProva atende somente o executor autenticado e executa o helper
 // pinado com o UID/GID de prova. Roda no lançador, não no executor.
-func ServirProva(ctx context.Context, c composicaoBackup, pin pino) error {
-	if ctx == nil || c.Selecao.SocketProva == "" {
-		return errComposicao
-	}
-	if i, err := os.Lstat(c.Selecao.SocketProva); err == nil {
-		st, ok := i.Sys().(*syscall.Stat_t)
-		if !ok || i.Mode()&os.ModeSocket == 0 || st.Uid != uint32(os.Geteuid()) || os.Remove(c.Selecao.SocketProva) != nil {
-			return errComposicao
-		}
-	}
-	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: c.Selecao.SocketProva, Net: "unix"})
-	if err != nil {
+func ServirProva(ctx context.Context, c composicaoBackup, pin pino, l *net.UnixListener, privada ed25519.PrivateKey) error {
+	if ctx == nil || l == nil || !socketHerdadoValido(l, c.Selecao.SocketProva) {
 		return errComposicao
 	}
 	defer l.Close()
-	if os.Chmod(c.Selecao.SocketProva, 0600) != nil {
-		return errComposicao
-	}
 	parar := context.AfterFunc(ctx, func() { _ = l.Close() })
 	defer parar()
 	for {
@@ -94,11 +92,11 @@ func ServirProva(ctx context.Context, c composicaoBackup, pin pino) error {
 			}
 			return errComposicao
 		}
-		go atenderProva(ctx, c, pin, conn)
+		go atenderProva(ctx, c, pin, privada, conn)
 	}
 }
 
-func atenderProva(ctx context.Context, c composicaoBackup, pin pino, conn *net.UnixConn) {
+func atenderProva(ctx context.Context, c composicaoBackup, pin pino, privada ed25519.PrivateKey, conn *net.UnixConn) {
 	defer conn.Close()
 	if !peerConfere(conn, c.Selecao.UIDExecutor, c.Selecao.GIDExecutor) {
 		return
@@ -129,13 +127,33 @@ func atenderProva(ctx context.Context, c composicaoBackup, pin pino, conn *net.U
 		return
 	}
 	var entrada geracoes.EntradaProva
-	if json.Unmarshal(envelope, &entrada) != nil {
+	if json.Unmarshal(envelope, &entrada) != nil || len(privada) != ed25519.PrivateKeySize ||
+		!c.executarProva(ctx, envelope, artefato, pin) {
 		return
 	}
-	if !c.executarProva(ctx, envelope, artefato, pin) {
-		return
+	_, _ = conn.Write(append([]byte{0}, ed25519.Sign(privada, mensagemProva(entrada.Desafio))...))
+}
+
+func socketHerdadoValido(l *net.UnixListener, caminho string) bool {
+	if l == nil || !caminhoValido(caminho) {
+		return false
 	}
-	_, _ = conn.Write([]byte{0})
+	endereco, ok := l.Addr().(*net.UnixAddr)
+	if !ok || endereco.Name != caminho {
+		return false
+	}
+	p, err := os.Lstat(caminho)
+	if err != nil || p.Mode()&os.ModeSocket == 0 {
+		return false
+	}
+	st, ok := p.Sys().(*syscall.Stat_t)
+	if !ok || p.Mode().Perm()&^os.FileMode(0660) != 0 {
+		return false
+	}
+	return st.Uid == 0 || st.Uid == uint32(os.Geteuid())
+}
+func mensagemProva(desafio [32]byte) []byte {
+	return append([]byte("frequenciapp/prova/v1\x00"), desafio[:]...)
 }
 
 func esperarProva(caminho string, limite time.Duration) bool {
@@ -176,6 +194,24 @@ func (c composicaoBackup) executarProva(ctx context.Context, envelope, artefato 
 	return cmd.Run() == nil && ctx.Err() == nil
 }
 
+func lerChavePrivada(caminho string) (ed25519.PrivateKey, error) {
+	f, err := os.OpenFile(caminho, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, errComposicao
+	}
+	defer f.Close()
+	i, err := f.Stat()
+	st, ok := i.Sys().(*syscall.Stat_t)
+	if err != nil || !ok || !i.Mode().IsRegular() || i.Mode().Perm() != 0600 || st.Nlink != 1 || st.Uid != 0 {
+		return nil, errComposicao
+	}
+	b, err := io.ReadAll(io.LimitReader(f, ed25519.PrivateKeySize+1))
+	if err != nil || len(b) != ed25519.PrivateKeySize {
+		return nil, errComposicao
+	}
+	return ed25519.PrivateKey(b), nil
+}
+
 func peerConfere(c *net.UnixConn, uid, gid uint32) bool {
 	raw, err := c.SyscallConn()
 	if err != nil {
@@ -192,23 +228,40 @@ func peerConfere(c *net.UnixConn, uid, gid uint32) bool {
 }
 
 // ExecutarLancador inicia o executor sem capacidades e serve a prova.
-func ExecutarLancador(ctx context.Context, args []string, saida io.Writer) int {
+func ExecutarLancador(ctx context.Context, args []string, saida io.Writer, prova, journal *net.UnixListener) int {
 	if len(args) != 2 || args[0] != "backup" || args[1] != "agendado" {
 		return responder(saida, resposta{Resultado: "operacao_recusada"}, 3)
 	}
 	f := fonte{raizAdministrativa, 0}
-	_, comp, pinos, err := f.carregarComposicao()
+	c, comp, pinos, err := f.carregarComposicao()
 	if err != nil {
 		return responder(saida, resposta{Resultado: "configuracao_recusada"}, 3)
 	}
+	if prova == nil || journal == nil || !socketHerdadoValido(prova, comp.Selecao.SocketProva) ||
+		!socketHerdadoValidoModo(journal, comp.Selecao.SocketJournal, 0660, comp.Selecao.UIDExecutor) {
+		return responder(saida, resposta{Resultado: "configuracao_recusada"}, 3)
+	}
+	chave, err := lerChavePrivada(comp.Selecao.ChavePrivadaProva)
+	if err != nil {
+		return responder(saida, resposta{Resultado: "configuracao_recusada"}, 3)
+	}
+	escritor, err := abrirJournalServidor(c, comp, chave)
+	if err != nil {
+		return responder(saida, resposta{Resultado: "configuracao_recusada"}, 3)
+	}
+	defer escritor.Fechar()
 	ctx, cancelar := context.WithCancel(ctx)
 	defer cancelar()
-	go func() { _ = ServirProva(ctx, comp, pinos.Recursos["helper"]) }()
+	go func() { _ = ServirProva(ctx, comp, pinos.Recursos["helper"], prova, chave) }()
+	go func() { _ = escritor.Servir(ctx, journal) }()
 	if !esperarProva(comp.Selecao.SocketProva, 2*time.Second) {
 		return 3
 	}
 	cmd := exec.CommandContext(ctx, comp.Selecao.Setpriv, "--no-new-privs", "--bounding-set=-all",
-		"--inh-caps=-all", "--ambient-caps=-all", "--", comp.Selecao.Executor, "backup", "agendado")
+		"--inh-caps=-all", "--ambient-caps=-all", "--reuid", strconv.FormatUint(uint64(comp.Selecao.UIDExecutor), 10),
+		"--regid", strconv.FormatUint(uint64(comp.Selecao.GIDExecutor), 10),
+		"--groups", strconv.FormatUint(uint64(comp.Catalogo.GIDCustodiante), 10),
+		"--", comp.Selecao.Executor, "backup", "agendado")
 	cmd.Dir = "/"
 	cmd.Env = []string{}
 	cmd.Stdout, cmd.Stderr = saida, os.Stderr

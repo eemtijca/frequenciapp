@@ -28,6 +28,13 @@ func diretorioPrivado(info os.FileInfo) bool {
 	return info.Mode() == os.ModeDir|0700 && dono(info).Uid == uint32(os.Geteuid())
 }
 
+func diretorioCompartilhadoCom(info os.FileInfo, uid uint32) bool {
+	if info.Mode() != os.ModeDir|0750 {
+		return false
+	}
+	return dono(info).Uid == 0 || dono(info).Uid == uid
+}
+
 // Abre componentes um por vez, sem aceitar atalhos ou ancestrais que um
 // operador alheio possa trocar. Um ancestral como /tmp pode ser sticky.
 func abrirRaizPrivada(caminho string) (*os.Root, os.FileInfo, error) {
@@ -53,7 +60,8 @@ func abrirRaizPrivadaCom(caminho string, journalCompartilhado bool) (*os.Root, o
 			return nil, nil, os.ErrPermission
 		}
 	}
-	if !diretorioPrivado(info) && !(journalCompartilhado && info.Mode() == os.ModeDir|0750 && dono(info).Uid == uint32(os.Geteuid())) {
+	if !diretorioPrivado(info) && !(journalCompartilhado && info.Mode() == os.ModeDir|0750 &&
+		(dono(info).Uid == 0 || dono(info).Uid == uint32(os.Geteuid()))) {
 		r.Close()
 		return nil, nil, os.ErrPermission
 	}

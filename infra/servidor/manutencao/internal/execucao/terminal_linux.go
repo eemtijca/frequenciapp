@@ -119,10 +119,10 @@ func (l *LeitorTerminal) comTerminalTravado(ctx context.Context, operacao, plano
 	}
 	// Um desfecho completo pode estar visível antes do fsync do escritor. Use
 	// os mesmos descritores da leitura para confirmar a durabilidade dos bytes.
-	if _, b, err := lerRegistro[intencao](pasta, nomeIntencao, false); err != nil || digest(b) != t.IntencaoSHA256 {
+	if _, b, err := lerRegistro[intencao](pasta, nomeIntencao, false, false); err != nil || digest(b) != t.IntencaoSHA256 {
 		return ErrJournal
 	}
-	d, b, err := lerRegistro[conclusao](pasta, nomeDesfecho, false)
+	d, b, err := lerRegistro[conclusao](pasta, nomeDesfecho, false, false)
 	if err != nil || d.Versao != versaoJournal || d.Em.IsZero() || !d.Evidencia.confirma(t) || d.Evidencia.Desfecho != Aplicado ||
 		sincronizar(pasta) != nil || sincronizar(r) != nil {
 		return ErrJournal

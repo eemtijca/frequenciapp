@@ -11,6 +11,7 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/adocao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/catalogo"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
@@ -181,6 +182,9 @@ func despachar(ctx context.Context, f fonte, c configuracao, prova *autoridade, 
 	a, pedido := c.adocao(), op.restauracao
 	if prova.backupAgendado != nil {
 		a.InsumosSHA256 = insumosBackupAgendado(m, c, a)
+	}
+	if cliente, ok := prova.custodiante.(*catalogo.Cliente); ok {
+		cliente.DefinirPlano(rotina.DigestPlanoBackup(a, op.modo))
 	}
 	if op.reterLegado {
 		return despacharRetencaoLegada(ctx, f, c, prova, m, op)

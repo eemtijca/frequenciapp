@@ -3,13 +3,19 @@ package catalogo
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/guardiao"
 )
 
 func TestCustodianteSeguraTravaEPublicaSemSobrescrita(t *testing.T) {
@@ -36,11 +42,48 @@ func TestCustodianteSeguraTravaEPublicaSemSobrescrita(t *testing.T) {
 		t.Fatal(err)
 	}
 	socket := filepath.Join(raiz, "custodia.sock")
+	publica, privada, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chaveCatalogo := filepath.Join(raiz, "catalogo.key")
+	if err := os.WriteFile(chaveCatalogo, privada, 0600); err != nil {
+		t.Fatal(err)
+	}
+	chaveGuardiao := filepath.Join(raiz, "guardiao.key")
+	publicaGuardiao, privadaGuardiao, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(chaveGuardiao, privadaGuardiao, 0600); err != nil {
+		t.Fatal(err)
+	}
+	guardaSocket := filepath.Join(raiz, "guardiao.sock")
+	guardaListener, err := net.ListenUnix("unix", &net.UnixAddr{Name: guardaSocket, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guarda, err := guardiao.AbrirServidor(guardiao.Configuracao{
+		Socket: guardaSocket, Trava: trava, Estado: filepath.Join(raiz, "perda.json"), Pino: pinoDe(trava),
+		UIDProprio: uint32(os.Geteuid()), GIDProprio: uint32(os.Getegid()),
+		UIDCliente: uint32(os.Geteuid()), GIDCliente: uint32(os.Getegid()),
+		ChavePrivada: chaveGuardiao,
+	}, nil, guardaListener)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer guarda.Fechar()
+	ctxGuarda, pararGuarda := context.WithCancel(t.Context())
+	defer pararGuarda()
+	go func() { _ = guarda.Servir(ctxGuarda) }()
 	cfg := ConfiguracaoServidor{
-		Socket: socket, Catalogo: catalogoDir, Journal: journal, Trava: trava,
+		Socket: socket, Catalogo: catalogoDir, Journal: journal,
+		Destino:    "ns:123/copias",
 		UIDCliente: uint32(os.Geteuid()), GIDCliente: uint32(os.Getegid()),
 		UIDCustodiante: uint32(os.Geteuid()), GIDCustodiante: uint32(os.Getegid()),
 		PinoCatalogo: pinoDe(catalogoDir), PinoJournal: pinoDe(journal), PinoTrava: pinoDe(trava),
+		Guardiao: guardaSocket, ChaveGuardiao: base64.StdEncoding.EncodeToString(publicaGuardiao),
+		ChavePrivada:    chaveCatalogo,
 		MinimoConjuntos: 30,
 	}
 	s, err := AbrirServidor(cfg)
@@ -50,13 +93,40 @@ func TestCustodianteSeguraTravaEPublicaSemSobrescrita(t *testing.T) {
 	defer s.Fechar()
 	ctx, cancelar := context.WithCancel(t.Context())
 	defer cancelar()
-	go func() { _ = s.Servir(ctx) }()
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(socket, 0660); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = s.ServirListener(ctx, l) }()
 	esperarSocket(t, socket)
-	cliente, err := AbrirCliente(socket, uint32(os.Geteuid()), uint32(os.Getegid()))
+	cliente, err := AbrirCliente(socket, uint32(os.Geteuid()), uint32(os.Getegid()), cfg.PinoTrava, cfg.Destino, publica)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer cliente.Close()
+	outra, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if intruso, err := AbrirCliente(socket, uint32(os.Geteuid()), uint32(os.Getegid()), cfg.PinoTrava, cfg.Destino, outra); err == nil {
+		_ = intruso.Close()
+		t.Fatal("respondente com chave não pinada foi aceito")
+	}
+	a, cat := cenarioCatalogo(t)
+	historico := filepath.Join(journal, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+	if err := os.Mkdir(historico, 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(historico, "intencao.json"), []byte(`{"pedido":{"acao":"backup-banco","planoSha256":"`+strings.Repeat("9", 64)+`"}}`), 0640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(historico, "desfecho.json"), []byte(`{}`), 0640); err != nil {
+		t.Fatal(err)
+	}
+	cliente.DefinirPlano(a.RevisaoSHA256)
 	lease, err := cliente.Adquirir(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -65,14 +135,13 @@ func TestCustodianteSeguraTravaEPublicaSemSobrescrita(t *testing.T) {
 	if err := cliente.Conferir(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	a, cat := cenarioCatalogo(t)
 	intencao := []byte(`{"pedido":{"acao":"backup-banco","planoSha256":"` + a.RevisaoSHA256 + `"}}`)
-	id := "frequenciapp-20260115T000000Z-00000001"
+	id := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 	dir := filepath.Join(journal, id)
-	if err := os.Mkdir(dir, 0700); err != nil {
+	if err := os.Mkdir(dir, 0750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "intencao.json"), intencao, 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "intencao.json"), intencao, 0640); err != nil {
 		t.Fatal(err)
 	}
 	soma := sha256.Sum256(intencao)

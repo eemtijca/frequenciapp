@@ -48,6 +48,9 @@ type Adocao struct {
 	TravaExterna execucao.TravaExterna `json:"-"`
 	// JournalCompartilhado permite journal 0750 para o custodiante ler.
 	JournalCompartilhado bool `json:"-"`
+	// EscritorJournal é o lançador restrito do candidato; nil preserva o
+	// comportamento histórico dos demais fluxos.
+	EscritorJournal execucao.EscritorJournal `json:"-"`
 }
 
 // ConferirAdocao é obrigatório, somente leitura e executado sob a trava comum.
@@ -305,8 +308,9 @@ func ultimaGuardaDaFase(ctx context.Context, partida GuardaPartida, validar func
 func abrirMotor(a Adocao, validar func(context.Context) error) (*execucao.Motor, error) {
 	return execucao.Abrir(execucao.Configuracao{
 		Alvo: a.Alvo, RaizTrava: a.RaizTrava, RaizJournal: a.RaizJournal, AncoraQualificacaoSHA256: a.AncoraQualificacaoSHA256,
-		TravaExterna:   a.TravaExterna,
-		ConferirLegado: func(ctx context.Context) (string, error) { return a.Alvo, validar(ctx) },
+		TravaExterna: a.TravaExterna, JournalCompartilhado: a.JournalCompartilhado,
+		EscritorJournal: a.EscritorJournal,
+		ConferirLegado:  func(ctx context.Context) (string, error) { return a.Alvo, validar(ctx) },
 	})
 }
 

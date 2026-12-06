@@ -25,7 +25,7 @@ func main() {
 		os.Exit(3)
 	}
 	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || !info.IsDir() || info.Mode().Perm() != 0700 || st.Uid != uint32(os.Geteuid()) {
+	if !ok || !info.IsDir() || (info.Mode().Perm() != 0700 && info.Mode().Perm() != 0750) || st.Uid != uint32(os.Geteuid()) {
 		os.Exit(3)
 	}
 	if err := geracoes.ProvaDiagnosticoLinux(entrada.Temporario)(ctx, entrada.Ativa, entrada.Candidata, artefato); err != nil {

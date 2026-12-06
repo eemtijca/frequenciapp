@@ -119,6 +119,9 @@ type Configuracao struct {
 	TravaExterna TravaExterna
 	// JournalCompartilhado aceita journal 0750 para leitura do custodiante.
 	JournalCompartilhado bool
+	// EscritorJournal vazio mantém a escrita local histórica. No candidato é
+	// o lançador privilegiado quem publica intenção e desfecho.
+	EscritorJournal EscritorJournal
 }
 
 type Motor struct {
@@ -247,7 +250,7 @@ func (m *Motor) trancadoComAdocao(ctx context.Context, adotada *IdentidadeArquiv
 		return Evidencia{}, err
 	}
 	defer r.Close()
-	j := journal{raiz: r, alvo: m.cfg.Alvo, ancora: m.cfg.AncoraQualificacaoSHA256}
+	j := journal{raiz: r, alvo: m.cfg.Alvo, ancora: m.cfg.AncoraQualificacaoSHA256, compartilhado: m.cfg.JournalCompartilhado, escritor: m.cfg.EscritorJournal}
 	j.contextoRetrato = ctx // Limita a leitura operacional sem dispensar o fsync.
 	estado, err := j.lerEstado(nil)
 	if err != nil {
@@ -425,7 +428,7 @@ func (m *Motor) ConferirAutoridade(ctx context.Context, t Tentativa) error {
 		return err
 	}
 	defer r.Close()
-	j := journal{raiz: r, alvo: m.cfg.Alvo, ancora: m.cfg.AncoraQualificacaoSHA256}
+	j := journal{raiz: r, alvo: m.cfg.Alvo, ancora: m.cfg.AncoraQualificacaoSHA256, compartilhado: m.cfg.JournalCompartilhado, escritor: m.cfg.EscritorJournal}
 	return m.conferirAutoridadeAberto(ctx, j, t)
 }
 
