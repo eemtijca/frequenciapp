@@ -44,3 +44,10 @@ A bateria do PR não foi executada. Não se deve contornar com `--privileged`, `
 - `org.frequenciapp.lab.conf`: política D-Bus para o usuário `labguard`.
 
 O helper e as unidades usam apenas caminhos `/run/lab` e o usuário sintético `labguard`.
+
+## Correções posteriores
+
+- As unidades reais não usam `env -i`; a captura de `LISTEN_*` e `NOTIFY_SOCKET` ocorre antes da limpeza.
+- O guardião usa autorização inicial, preparação durável e sessão; uma preparação órfã ou sessão sem descritor bloqueia nova aquisição.
+- O teste de parada explícita não deve ser usado como prova de continuidade; a unidade pode ser coletada e o store liberado. A sessão durável é a barreira contra reaquisição.
+- O hardening completo continua pendente de ambiente com `CAP_SYS_ADMIN` efetivo.

@@ -51,6 +51,10 @@ func main() {
 		os.Exit(3)
 	}
 	cfg, err := carregar(os.Args[1])
+	if err != nil || cfg.Autorizacao == "" || cfg.Sessao == "" || cfg.Preparacao == "" || cfg.Unidade == "" {
+		os.Exit(3)
+	}
+	notificador, err := sdnotify.Capturar()
 	if err != nil {
 		os.Exit(3)
 	}
@@ -82,13 +86,14 @@ func main() {
 		os.Exit(3)
 	}
 	defer servidor.Fechar()
+	servidor.DefinirNotificador(notificador)
 	if travaHerdada == nil && !servidor.PerdaContinuidade() {
 		if err := servidor.ArmazenarNoGerente(); err != nil {
 			os.Exit(3)
 		}
 	}
 	if servidor.PerdaContinuidade() {
-		_ = sdnotify.Estado("continuidade perdida; somente diagnostico")
+		_ = notificador.Estado("continuidade perdida; somente diagnostico")
 		if err := sdnotify.Pronto(); err != nil {
 			os.Exit(3)
 		}

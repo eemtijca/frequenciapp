@@ -20,6 +20,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/sdnotify"
 )
 
 const (
@@ -52,19 +54,26 @@ type Configuracao struct {
 	GIDLancador  uint32 `json:"gidLancador,omitempty"`
 	ChavePrivada string `json:"chavePrivada"`
 	Unidade      string `json:"unidade"`
+	Autorizacao  string `json:"autorizacao"`
+	Sessao       string `json:"sessao"`
+	Preparacao   string `json:"preparacao"`
 	UIDDonoTrava uint32 `json:"uidDonoTrava"`
 	GIDDonoTrava uint32 `json:"gidDonoTrava"`
 	ModoTrava    uint32 `json:"modoTrava"`
 }
 
 type Servidor struct {
-	cfg      Configuracao
-	chave    ed25519.PrivateKey
-	trava    *os.File
-	listener *net.UnixListener
+	cfg         Configuracao
+	chave       ed25519.PrivateKey
+	trava       *os.File
+	listener    *net.UnixListener
+	notificador *sdnotify.Notificador
 
-	mu    sync.Mutex
-	perda bool
+	mu                sync.Mutex
+	perda             bool
+	preparacao        bool
+	nonce             string
+	autorizacaoSHA256 string
 }
 
 type pedido struct {
@@ -193,6 +202,50 @@ func AbrirServidor(cfg Configuracao, travaHerdada *os.File, listener *net.UnixLi
 		s.trava = travaHerdada
 		return s, nil
 	}
+	if cfg.Sessao != "" || cfg.Preparacao != "" || cfg.Autorizacao != "" {
+		if !caminhoAbsoluto(cfg.Sessao) || !caminhoAbsoluto(cfg.Preparacao) || !caminhoAbsoluto(cfg.Autorizacao) {
+			return nil, ErrGuardiao
+		}
+		sessao, prep, erro := lerEstadoAquisicao(cfg.Sessao, cfg.Preparacao, cfg.Unidade, cfg.Pino)
+		if erro != nil {
+			return nil, erro
+		}
+		switch {
+		case sessao && travaHerdada != nil:
+			s.trava = travaHerdada
+			if !validarTrava(s.trava, cfg) || !travaMantida(s.trava) {
+				s.perda = true
+				_ = s.registrarPerda()
+			}
+			return s, nil
+		case sessao || prep:
+			s.perda = true
+			s.trava = travaHerdada
+			_ = s.registrarPerda()
+			return s, nil
+		case travaHerdada != nil:
+			s.perda = true
+			s.trava = travaHerdada
+			_ = s.registrarPerda()
+			return s, nil
+		}
+		autorizacao, erro := lerAutorizacao(cfg.Autorizacao)
+		if erro != nil {
+			return nil, erro
+		}
+		s.nonce, erro = novoNonce()
+		if erro != nil {
+			return nil, ErrGuardiao
+		}
+		s.autorizacaoSHA256 = hashTexto(autorizacao)
+		if err := gravarRegistro(cfg.Preparacao, registroAquisicao{
+			Versao: versaoGuardiao, Tipo: "preparacao", Unidade: cfg.Unidade, Pino: cfg.Pino,
+			Nonce: s.nonce, AutorizacaoSHA256: s.autorizacaoSHA256, Em: time.Now().UTC(),
+		}); err != nil {
+			return nil, ErrGuardiao
+		}
+		s.preparacao = true
+	}
 	if travaHerdada != nil {
 		s.trava = travaHerdada
 		if !validarTrava(s.trava, cfg) || !travaMantida(s.trava) {
@@ -218,16 +271,26 @@ func AbrirServidor(cfg Configuracao, travaHerdada *os.File, listener *net.UnixLi
 	return s, nil
 }
 
+// DefinirNotificador fixa o endereço capturado antes de os.Clearenv.
+func (s *Servidor) DefinirNotificador(n *sdnotify.Notificador) {
+	if s != nil {
+		s.notificador = n
+	}
+}
+
 // ArmazenarNoGerente guarda uma cópia do descritor no systemd. Só deve ser
 // chamado quando a aquisição foi feita por este processo.
 func (s *Servidor) ArmazenarNoGerente() error {
 	if s == nil || s.trava == nil || s.perda {
 		return ErrGuardiao
 	}
-	if err := sdArmazenar(s.trava.Fd(), "trava", "trava retida"); err != nil {
+	if err := sdArmazenar(s.notificador, s.trava.Fd(), "trava", "trava retida"); err != nil {
 		return ErrGuardiao
 	}
-	return s.provarRetencao()
+	if err := s.provarRetencao(); err != nil {
+		return ErrGuardiao
+	}
+	return s.estabelecerSessao()
 }
 
 func validarUnidade(unidade string) bool {
@@ -290,7 +353,7 @@ func (s *Servidor) PerdaContinuidade() bool {
 }
 
 func (s *Servidor) Pronto() error {
-	if s == nil || s.listener == nil || s.perda {
+	if s == nil || s.listener == nil || s.perda || s.preparacao {
 		return ErrGuardiao
 	}
 	if !validarTrava(s.trava, s.cfg) || !travaMantida(s.trava) {
@@ -302,7 +365,7 @@ func (s *Servidor) Pronto() error {
 			return ErrGuardiao
 		}
 	}
-	return sdPronto()
+	return sdReady(s.notificador)
 }
 
 func (s *Servidor) marcarPerda() {
@@ -432,7 +495,7 @@ func (s *Servidor) operacional() bool {
 	if s == nil {
 		return false
 	}
-	if s.perda {
+	if s.perda || s.preparacao {
 		return false
 	}
 	if s.trava == nil {
@@ -626,5 +689,3 @@ func HashChave(publica ed25519.PublicKey) string {
 	s := sha256.Sum256(publica)
 	return chaveHex(s[:])
 }
-
-func sdPronto() error { return sdReady() }

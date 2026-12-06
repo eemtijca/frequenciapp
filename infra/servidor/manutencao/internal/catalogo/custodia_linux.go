@@ -78,14 +78,15 @@ type resposta struct {
 }
 
 type Servidor struct {
-	cfg      ConfiguracaoServidor
-	catalogo *os.Root
-	journal  *os.Root
-	guarda   *guardiao.Cliente
-	chave    ed25519.PrivateKey
-	listener *net.UnixListener
-	mu       sync.Mutex
-	ativo    bool
+	cfg         ConfiguracaoServidor
+	catalogo    *os.Root
+	journal     *os.Root
+	guarda      *guardiao.Cliente
+	chave       ed25519.PrivateKey
+	notificador *sdnotify.Notificador
+	listener    *net.UnixListener
+	mu          sync.Mutex
+	ativo       bool
 }
 
 func identidade(st syscall.Stat_t) Pino { return Pino{Dispositivo: uint64(st.Dev), Inode: st.Ino} }
@@ -176,14 +177,20 @@ func (s *Servidor) Fechar() error {
 	return errors.Join(errs...)
 }
 
+func (s *Servidor) DefinirNotificador(n *sdnotify.Notificador) {
+	if s != nil {
+		s.notificador = n
+	}
+}
+
 func (s *Servidor) Pronto(ctx context.Context) error {
-	if s == nil || ctx == nil || s.guarda == nil {
+	if s == nil || ctx == nil || s.guarda == nil || s.notificador == nil {
 		return errCustodia
 	}
 	if err := s.guarda.ConferirCom(ctx, s.cfg.PinoTrava); err != nil {
 		return errCustodia
 	}
-	if err := sdnotify.Pronto(); err != nil {
+	if err := s.notificador.Pronto(); err != nil {
 		return errCustodia
 	}
 	return nil

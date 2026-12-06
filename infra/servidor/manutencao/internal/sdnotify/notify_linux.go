@@ -13,16 +13,25 @@ import (
 
 var errNotificacao = errors.New("notificação systemd recusada")
 
-// Estado envia uma linha de estado, por exemplo READY=1.
-func Estado(estado string) error {
-	if estado == "" || strings.ContainsAny(estado, "\r\n") {
-		return errNotificacao
-	}
+// Notificador guarda o endereço capturado antes de limpar o ambiente.
+type Notificador struct {
+	endereco string
+}
+
+// Capturar lê NOTIFY_SOCKET. Deve ser chamado antes de os.Clearenv.
+func Capturar() (*Notificador, error) {
 	endereco := os.Getenv("NOTIFY_SOCKET")
 	if endereco == "" {
+		return nil, errNotificacao
+	}
+	return &Notificador{endereco: endereco}, nil
+}
+
+func (n *Notificador) Estado(estado string) error {
+	if n == nil || n.endereco == "" || estado == "" || strings.ContainsAny(estado, "\r\n") {
 		return errNotificacao
 	}
-	c, err := net.DialUnix("unixgram", nil, &net.UnixAddr{Name: endereco, Net: "unixgram"})
+	c, err := net.DialUnix("unixgram", nil, &net.UnixAddr{Name: n.endereco, Net: "unixgram"})
 	if err != nil {
 		return errNotificacao
 	}
@@ -31,17 +40,15 @@ func Estado(estado string) error {
 	return err
 }
 
-// Pronto envia READY=1 e STATUS=pronto.
-func Pronto() error {
-	if err := enviar([]byte("READY=1\nSTATUS=pronto\n"), nil); err != nil {
-		return err
+func (n *Notificador) Pronto() error {
+	if n == nil {
+		return errNotificacao
 	}
-	return nil
+	return n.enviar([]byte("READY=1\nSTATUS=pronto\n"), nil)
 }
 
-// Armazenar entrega um descritor ao FileDescriptorStore do serviço.
-func Armazenar(fd uintptr, nome string, estado string) error {
-	if fd == 0 || nome == "" || strings.ContainsAny(nome, "\r\n:") || os.Getenv("FDSTORE") == "" {
+func (n *Notificador) Armazenar(fd uintptr, nome string, estado string) error {
+	if n == nil || fd == 0 || nome == "" || strings.ContainsAny(nome, "\r\n:") {
 		return errNotificacao
 	}
 	campos := []string{"FDSTORE=1", "FDNAME=" + nome}
@@ -51,15 +58,41 @@ func Armazenar(fd uintptr, nome string, estado string) error {
 		}
 		campos = append(campos, "STATUS="+estado)
 	}
-	return enviar([]byte(strings.Join(campos, "\n")+"\n"), []int{int(fd)})
+	return n.enviar([]byte(strings.Join(campos, "\n")+"\n"), []int{int(fd)})
 }
 
-func enviar(mensagem []byte, fds []int) error {
-	endereco := os.Getenv("NOTIFY_SOCKET")
-	if endereco == "" {
+// Estado envia uma linha de estado usando o NOTIFY_SOCKET atual.
+func Estado(estado string) error {
+	n, err := Capturar()
+	if err != nil {
+		return err
+	}
+	return n.Estado(estado)
+}
+
+// Pronto envia READY=1 usando o NOTIFY_SOCKET atual.
+func Pronto() error {
+	n, err := Capturar()
+	if err != nil {
+		return err
+	}
+	return n.Pronto()
+}
+
+// Armazenar envia FDSTORE=1 usando o NOTIFY_SOCKET atual.
+func Armazenar(fd uintptr, nome string, estado string) error {
+	n, err := Capturar()
+	if err != nil {
+		return err
+	}
+	return n.Armazenar(fd, nome, estado)
+}
+
+func (n *Notificador) enviar(mensagem []byte, fds []int) error {
+	if n == nil || n.endereco == "" {
 		return errNotificacao
 	}
-	c, err := net.DialUnix("unixgram", nil, &net.UnixAddr{Name: endereco, Net: "unixgram"})
+	c, err := net.DialUnix("unixgram", nil, &net.UnixAddr{Name: n.endereco, Net: "unixgram"})
 	if err != nil {
 		return errNotificacao
 	}

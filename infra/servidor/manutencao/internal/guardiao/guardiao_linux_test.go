@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func cenario(t *testing.T) (Configuracao, *net.UnixListener, ed25519.PublicKey) {
@@ -188,5 +189,123 @@ func TestGuardiaoAtestaSomenteOperacional(t *testing.T) {
 	assinatura, err := cliente.Atestar(t.Context(), []byte("tentativa"))
 	if err != nil || len(assinatura) != 64 {
 		t.Fatalf("atestação recusada: %v", err)
+	}
+}
+
+func cenarioEstado(t *testing.T) (Configuracao, *net.UnixListener, ed25519.PublicKey) {
+	cfg, l, publica := cenario(t)
+	dir := filepath.Dir(cfg.Trava)
+	cfg.Autorizacao = filepath.Join(dir, "autorizacao")
+	cfg.Sessao = filepath.Join(dir, "sessao.json")
+	cfg.Preparacao = filepath.Join(dir, "preparacao.json")
+	if err := os.WriteFile(cfg.Autorizacao, []byte("autorizacao sintetica\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return cfg, l, publica
+}
+
+func TestAquisicaoGravaPreparacaoAntesDoFlock(t *testing.T) {
+	cfg, l, _ := cenarioEstado(t)
+	s, err := AbrirServidor(cfg, nil, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.preparacao || s.PerdaContinuidade() {
+		t.Fatal("primeira aquisição não ficou em preparação")
+	}
+	if _, err := os.Stat(cfg.Preparacao); err != nil {
+		t.Fatalf("preparação não foi gravada: %v", err)
+	}
+	if _, err := os.Stat(cfg.Sessao); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("sessão foi estabelecida antes da retenção")
+	}
+	if err := s.estabelecerSessao(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(cfg.Sessao); err != nil {
+		t.Fatal("sessão não foi gravada")
+	}
+	if _, err := os.Stat(cfg.Preparacao); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("preparação não foi removida após a sessão")
+	}
+	if _, err := os.Stat(cfg.Autorizacao); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("autorização não foi consumida")
+	}
+	_ = s.Fechar()
+}
+
+func TestPreparacaoSobreviveSemSessaoEBloqueiaNovaAquisicao(t *testing.T) {
+	cfg, l, _ := cenarioEstado(t)
+	s, err := AbrirServidor(cfg, nil, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Fechar()
+	s2, err := AbrirServidor(cfg, nil, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Fechar()
+	if !s2.PerdaContinuidade() {
+		t.Fatal("preparação órfã não bloqueou nova aquisição")
+	}
+	f, err := os.OpenFile(cfg.Trava, os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatalf("nova aquisição ocorreu após preparação órfã: %v", err)
+	}
+}
+
+func TestSessaoSemDescritorBloqueiaNovaAquisicao(t *testing.T) {
+	cfg, l, _ := cenarioEstado(t)
+	if err := gravarRegistro(cfg.Sessao, registroAquisicao{
+		Versao: versaoGuardiao, Tipo: "sessao", Unidade: cfg.Unidade, Pino: cfg.Pino,
+		Nonce: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Em: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := AbrirServidor(cfg, nil, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Fechar()
+	if !s.PerdaContinuidade() {
+		t.Fatal("sessão sem descritor não bloqueou nova aquisição")
+	}
+}
+
+func TestSessaoComDescritorHerdadoContinua(t *testing.T) {
+	cfg, l, _ := cenarioEstado(t)
+	if err := gravarRegistro(cfg.Sessao, registroAquisicao{
+		Versao: versaoGuardiao, Tipo: "sessao", Unidade: cfg.Unidade, Pino: cfg.Pino,
+		Nonce: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Em: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(cfg.Trava, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	s, err := AbrirServidor(cfg, f, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Fechar()
+	if s.PerdaContinuidade() {
+		t.Fatal("sessão com descritor herdado foi tratada como perda")
+	}
+	outro, err := os.OpenFile(cfg.Trava, os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer outro.Close()
+	if err := syscall.Flock(int(outro.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != syscall.EWOULDBLOCK {
+		t.Fatalf("concorrente adquiriu a trava durante continuidade: %v", err)
 	}
 }

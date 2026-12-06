@@ -43,6 +43,10 @@ func main() {
 	if len(os.Args) != 2 {
 		os.Exit(3)
 	}
+	notificador, err := sdnotify.Capturar()
+	if err != nil {
+		os.Exit(3)
+	}
 	l, err := listenerHerdado()
 	if err != nil || l == nil {
 		os.Exit(3)
@@ -77,6 +81,7 @@ func main() {
 		os.Exit(3)
 	}
 	defer servidor.Fechar()
+	servidor.DefinirNotificador(notificador)
 	sinais, parar := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer parar()
 	ctx, cancelar := context.WithTimeout(sinais, 30*time.Minute)

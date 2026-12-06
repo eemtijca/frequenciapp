@@ -131,7 +131,7 @@ def validar(binario, lancador, helper, custodia, guardiao, scratch):
         analisar(servico, "Service", {
             "Type": "oneshot", "User": "root", "Group": "root", "SupplementaryGroups": "frequenciapp-custodia", "WorkingDirectory": "/",
             "UnsetEnvironment": "LD_AUDIT LD_LIBRARY_PATH LD_PRELOAD TZ ZONEINFO",
-            "ExecStart": f"/usr/bin/env -i -- {LANCADOR} backup agendado",
+            "ExecStart": f"{LANCADOR} backup agendado",
             "StandardInput": "null", "StandardOutput": "journal", "StandardError": "journal",
             "Restart": "no", "TimeoutStartSec": "7min", "TimeoutStopSec": "30s",
             "KillMode": "control-group", "UMask": "0077", "NoNewPrivileges": "yes",
@@ -151,7 +151,7 @@ def validar(binario, lancador, helper, custodia, guardiao, scratch):
         analisar(custodia_servico, "Service", {
             "Type": "notify", "User": "frequenciapp-custodia", "Group": "frequenciapp-custodia",
             "WorkingDirectory": "/", "UnsetEnvironment": "LD_AUDIT LD_LIBRARY_PATH LD_PRELOAD TZ ZONEINFO",
-            "ExecStart": f"/usr/bin/env -i -- {CUSTODIO} {CONFIG_CUSTODIO}",
+            "ExecStart": f"{CUSTODIO} {CONFIG_CUSTODIO}",
             "StandardInput": "null", "StandardOutput": "journal", "StandardError": "journal",
             "Restart": "no", "TimeoutStartSec": "7min", "TimeoutStopSec": "30s",
             "KillMode": "control-group", "UMask": "0077", "NoNewPrivileges": "yes",
@@ -169,7 +169,7 @@ def validar(binario, lancador, helper, custodia, guardiao, scratch):
             "SupplementaryGroups": "frequenciapp-trava",
             "Sockets": "frequenciapp-guardiao.socket", "WorkingDirectory": "/",
             "UnsetEnvironment": "LD_AUDIT LD_LIBRARY_PATH LD_PRELOAD TZ ZONEINFO",
-            "ExecStart": f"/usr/bin/env -i -- {GUARDIAO} {CONFIG_GUARDIAO}",
+            "ExecStart": f"{GUARDIAO} {CONFIG_GUARDIAO}",
             "StandardInput": "null", "StandardOutput": "journal", "StandardError": "journal",
             "Restart": "on-failure", "RestartSec": "1s", "TimeoutStartSec": "2min",
             "TimeoutStopSec": "30s", "KillMode": "control-group", "UMask": "0077",

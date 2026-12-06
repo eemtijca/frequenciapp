@@ -13,7 +13,7 @@ O par `frequenciapp-manutencao-go-backup.service` e `.timer` prepara somente o b
 
 ## Par candidato do backup agendado
 
-`frequenciapp-manutencao-backup.service` e `.timer` são o novo par candidato. Não substituem o par inativo `frequenciapp-manutencao-go-backup.*` nem o agendador vigente. O serviço chama apenas `/usr/local/libexec/frequenciapp/frequenciapp-lancador-backup backup agendado`, com ambiente vazio; o lançador inicia o executor em UID/GID dedicados, sem capacidades e sem escrita no journal ou no catálogo. O candidato recusa qualquer outro pedido. O timer diário às 02:30 em `America/Fortaleza` não repõe disparos e não tem vínculo com `timers.target`. O marcador `agendamento-backup-candidato` é só uma intertrava e não é distribuído.
+`frequenciapp-manutencao-backup.service` e `.timer` são o novo par candidato. Não substituem o par inativo `frequenciapp-manutencao-go-backup.*` nem o agendador vigente. O serviço chama apenas `/usr/local/libexec/frequenciapp/frequenciapp-lancador-backup backup agendado`; o lançador lê os descritores herdados antes de limpar o ambiente do executor; o lançador inicia o executor em UID/GID dedicados, sem capacidades e sem escrita no journal ou no catálogo. O candidato recusa qualquer outro pedido. O timer diário às 02:30 em `America/Fortaleza` não repõe disparos e não tem vínculo com `timers.target`. O marcador `agendamento-backup-candidato` é só uma intertrava e não é distribuído.
 
 O serviço candidato precisa de `CAP_SETUID`, `CAP_SETGID` e `CAP_SETPCAP` apenas no lançador, que também é o escritor restrito de intenção/desfecho. Ele herda os listeners de `frequenciapp-prova.socket` e `frequenciapp-journal.socket` e recebe o listener de `frequenciapp-catalogo.socket` pelo custodiante. O `frequenciapp-prova.socket` aponta para uma unidade de recusa: uma conexão isolada nunca inicia o backup. O lançador valida diretório, nome, modo, dono e prontidão antes de usar cada listener; o cliente autentica o respondente por desafio assinado com chave pinada. `SO_PEERCRED` sozinho não é prova em listener herdado.
 
@@ -84,3 +84,9 @@ A agenda da aplicação, o backup de planilhas, a renovação de certificado e o
 ## Entrada do cron
 
 `frequenciapp-manutencao-backup-entrada.service` é uma unidade `Type=oneshot` sem comando de backup: ela tem `Requires=` e `After=` da unidade principal e executa apenas `/usr/bin/true` depois que a principal terminar. O cron usa `systemctl start --wait` dessa entrada. A unidade principal continua sendo a única com o `ExecStart` do backup e com `RefuseManualStart=yes`. O ensaio precisa confirmar que a falha da principal chega ao cron; se o `systemctl` não propagar o resultado de forma confiável, um adaptador mínimo consulta `Result`/`ActiveState` da principal e devolve código não-zero, sem duplicar o comando.
+
+## Ativação e notificações
+
+As unidades usam `ExecStart` direto, sem `env -i`. O `env -i` apagaria `LISTEN_FDS`, `LISTEN_PID`, `LISTEN_FDNAMES` e `NOTIFY_SOCKET` antes da leitura. Cada serviço captura o endereço de notificação e valida os descritores herdados antes de qualquer limpeza; o executor continua recebendo apenas o ambiente construído pelo lançador.
+
+`FDSTORE=1` é enviado como campo da mensagem `sd_notify`, não lido do ambiente. O guardião envia o descritor pelo notificador capturado e prova a retenção pelo D-Bus.
