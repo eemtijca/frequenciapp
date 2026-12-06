@@ -227,7 +227,7 @@ type sessaoServidor struct {
 func (s *sessaoServidor) executar(srv *Servidor, ctx context.Context, p pedido) (resposta, error) {
 	switch p.Acao {
 	case "adquirir":
-		if s.trava != nil {
+		if s.trava != nil || !srv.travaVigente() {
 			return resposta{}, errCustodia
 		}
 		if err := syscall.Flock(int(srv.trava.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
@@ -236,14 +236,15 @@ func (s *sessaoServidor) executar(srv *Servidor, ctx context.Context, p pedido) 
 		s.trava = srv.trava
 		return resposta{Versao: versaoCustodia, OK: true}, nil
 	case "conferir":
-		if s.trava == nil || !travaMantida(s.trava) {
+		if s.trava == nil || !srv.travaVigente() || !travaMantida(s.trava) {
 			return resposta{}, errCustodia
 		}
 		return resposta{Versao: versaoCustodia, OK: true}, nil
 	case "publicar":
-		if s.trava == nil || s.publicado || !travaMantida(s.trava) || p.Catalogo == nil ||
+		if s.trava == nil || s.publicado || !srv.travaVigente() || !travaMantida(s.trava) || p.Catalogo == nil ||
 			!hashValido.MatchString(p.IntencaoSHA256) || !p.Catalogo.Manifesto.Valido() ||
 			!baseValida.MatchString(p.Catalogo.Conjunto.Base) || p.Catalogo.Conjunto.Base != p.Catalogo.Manifesto.Base ||
+			p.Catalogo.Conjunto.ReciboSHA256 != p.Catalogo.Manifesto.Membros[len(p.Catalogo.Manifesto.Membros)-1].SHA256 ||
 			srv.cfg.MinimoConjuntos < 30 {
 			return resposta{}, errCustodia
 		}
@@ -264,6 +265,20 @@ func (s *sessaoServidor) executar(srv *Servidor, ctx context.Context, p pedido) 
 	default:
 		return resposta{}, errCustodia
 	}
+}
+
+func (s *Servidor) travaVigente() bool {
+	i, err := os.Lstat(s.cfg.Trava)
+	if err != nil {
+		return false
+	}
+	st, ok := i.Sys().(*syscall.Stat_t)
+	f, err := s.trava.Stat()
+	if err != nil || !ok || !os.SameFile(i, f) || !i.Mode().IsRegular() ||
+		(i.Mode().Perm() != 0600 && i.Mode().Perm() != 0640) || st.Nlink != 1 || identidade(*st) != s.cfg.PinoTrava {
+		return false
+	}
+	return true
 }
 
 func (s *sessaoServidor) liberar() {
