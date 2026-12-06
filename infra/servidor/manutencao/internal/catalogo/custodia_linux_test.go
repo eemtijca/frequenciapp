@@ -120,10 +120,13 @@ func TestCustodianteSeguraTravaEPublicaSemSobrescrita(t *testing.T) {
 	if err := os.Mkdir(historico, 0750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(historico, "intencao.json"), []byte(`{"pedido":{"acao":"backup-banco","planoSha256":"`+strings.Repeat("9", 64)+`"}}`), 0640); err != nil {
+	intencaoHistorico := []byte(`{"pedido":{"acao":"backup-banco","planoSha256":"` + strings.Repeat("9", 64) + `"}}`)
+	if err := os.WriteFile(filepath.Join(historico, "intencao.json"), intencaoHistorico, 0640); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(historico, "desfecho.json"), []byte(`{}`), 0640); err != nil {
+	somaHistorico := sha256.Sum256(intencaoHistorico)
+	desfechoHistorico := fmt.Sprintf(`{"versao":1,"evidencia":{"intencaoSha256":"%x","desfecho":"aplicado","provaSha256":"%s"}}`, somaHistorico, strings.Repeat("8", 64))
+	if err := os.WriteFile(filepath.Join(historico, "desfecho.json"), []byte(desfechoHistorico), 0640); err != nil {
 		t.Fatal(err)
 	}
 	cliente.DefinirPlano(a.RevisaoSHA256)

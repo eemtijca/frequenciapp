@@ -373,24 +373,42 @@ func (s *Servidor) planoPendente(intencaoSHA256 string) (string, error) {
 			return "", errCustodia
 		}
 		_, errDesfecho := dir.Stat("desfecho.json")
-		_ = dir.Close()
-		switch {
-		case errDesfecho == nil:
-			continue
-		case !errors.Is(errDesfecho, os.ErrNotExist):
-			return "", errCustodia
-		default:
-			if fmt.Sprintf("%x", soma) != intencaoSHA256 || pendente != "" {
+		if errDesfecho == nil {
+			fim, err := lerRegular(dir, "desfecho.json")
+			_ = dir.Close()
+			if err != nil || !desfechoValido(fim, fmt.Sprintf("%x", soma)) {
 				return "", errCustodia
 			}
-			pendente = i.Pedido.PlanoSHA256
+			continue
 		}
+		_ = dir.Close()
+		if !errors.Is(errDesfecho, os.ErrNotExist) {
+			return "", errCustodia
+		}
+		if fmt.Sprintf("%x", soma) != intencaoSHA256 || pendente != "" {
+			return "", errCustodia
+		}
+		pendente = i.Pedido.PlanoSHA256
 	}
 	if pendente == "" {
 		return "", errCustodia
 	}
 	return pendente, nil
 }
+func desfechoValido(b []byte, intencaoSHA256 string) bool {
+	var f struct {
+		Versao    int `json:"versao"`
+		Evidencia struct {
+			IntencaoSHA256 string `json:"intencaoSha256"`
+			Desfecho       string `json:"desfecho"`
+			ProvaSHA256    string `json:"provaSha256"`
+		} `json:"evidencia"`
+	}
+	return json.Unmarshal(b, &f) == nil && f.Versao == 1 && f.Evidencia.IntencaoSHA256 == intencaoSHA256 &&
+		(f.Evidencia.Desfecho == "aplicado" || f.Evidencia.Desfecho == "sem-efeito") &&
+		hashValido.MatchString(f.Evidencia.ProvaSHA256)
+}
+
 func lerRegular(raiz *os.Root, nome string) ([]byte, error) {
 	f, err := raiz.OpenFile(nome, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
