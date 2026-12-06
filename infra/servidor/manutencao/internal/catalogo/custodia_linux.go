@@ -72,6 +72,8 @@ type Servidor struct {
 	journal  *os.Root
 	trava    *os.File
 	listener *net.UnixListener
+	mu       sync.Mutex
+	ativo    bool
 }
 
 func identidade(st syscall.Stat_t) Pino { return Pino{uint64(st.Dev), st.Ino} }
@@ -180,6 +182,18 @@ func (s *Servidor) Servir(ctx context.Context) error {
 
 func (s *Servidor) atender(ctx context.Context, c *net.UnixConn) {
 	defer c.Close()
+	s.mu.Lock()
+	if s.ativo {
+		s.mu.Unlock()
+		return
+	}
+	s.ativo = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.ativo = false
+		s.mu.Unlock()
+	}()
 	if !peerEsperado(c, s.cfg.UIDCliente, s.cfg.GIDCliente) {
 		return
 	}

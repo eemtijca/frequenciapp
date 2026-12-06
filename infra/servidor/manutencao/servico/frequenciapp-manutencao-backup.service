@@ -33,5 +33,5 @@ ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-ReadWritePaths=/var/lib/frequenciapp/backup /var/lib/frequenciapp/journal /var/lib/frequenciapp/trava /run/frequenciapp
-ReadOnlyPaths=/etc/frequenciapp/manutencao-go /var/lib/frequenciapp/catalogo
+ReadWritePaths=/var/lib/frequenciapp/backup /var/lib/frequenciapp/journal /run/frequenciapp/prova
+ReadOnlyPaths=/etc/frequenciapp/manutencao-go /var/lib/frequenciapp/catalogo /run/frequenciapp/custodia

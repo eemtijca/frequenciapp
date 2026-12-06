@@ -89,7 +89,9 @@ def validar(binario, lancador, helper, custodia, scratch):
             shutil.copy2(origem, arquivo)
         for caminho in ("var/lib/frequenciapp", "var/lib/frequenciapp/catalogo",
                         "var/lib/frequenciapp/journal", "var/lib/frequenciapp/trava",
-                        "var/lib/frequenciapp/backup", "run/frequenciapp", "var/log/frequenciapp"):
+                        "var/lib/frequenciapp/backup", "run/frequenciapp",
+                        "run/frequenciapp/prova", "run/frequenciapp/custodia",
+                        "var/log/frequenciapp"):
             (raiz / caminho).mkdir(parents=True, exist_ok=True)
         servico = unidades / f"{NOME}.service"
         timer = unidades / f"{NOME}.timer"
@@ -107,8 +109,8 @@ def validar(binario, lancador, helper, custodia, scratch):
             "ProtectHome": "yes", "PrivateTmp": "yes", "PrivateDevices": "yes",
             "ProtectKernelTunables": "yes", "ProtectKernelModules": "yes",
             "ProtectControlGroups": "yes", "RestrictAddressFamilies": "AF_UNIX AF_INET AF_INET6",
-            "ReadWritePaths": "/var/lib/frequenciapp/backup /var/lib/frequenciapp/journal /var/lib/frequenciapp/trava /run/frequenciapp",
-            "ReadOnlyPaths": "/etc/frequenciapp/manutencao-go /var/lib/frequenciapp/catalogo",
+            "ReadWritePaths": "/var/lib/frequenciapp/backup /var/lib/frequenciapp/journal /run/frequenciapp/prova",
+            "ReadOnlyPaths": "/etc/frequenciapp/manutencao-go /var/lib/frequenciapp/catalogo /run/frequenciapp/custodia",
         }, {"Requires": f"{NOME_CUSTODIO}.service", "After": f"{NOME_CUSTODIO}.service"})
         analisar(timer, "Timer", {
             "OnCalendar": CALENDARIO, "AccuracySec": "1s", "RandomizedDelaySec": "0",
@@ -125,7 +127,7 @@ def validar(binario, lancador, helper, custodia, scratch):
             "PrivateTmp": "yes", "PrivateDevices": "yes", "ProtectKernelTunables": "yes",
             "ProtectKernelModules": "yes", "ProtectControlGroups": "yes",
             "RestrictAddressFamilies": "AF_UNIX",
-            "ReadWritePaths": "/var/lib/frequenciapp/catalogo /run/frequenciapp",
+            "ReadWritePaths": "/var/lib/frequenciapp/catalogo /run/frequenciapp/custodia",
             "ReadOnlyPaths": "/etc/frequenciapp/manutencao-go /var/lib/frequenciapp/journal /var/lib/frequenciapp/trava",
         }, condicao=CONFIG_CUSTODIO)
         executar("systemd-analyze", "--no-pager", f"--root={raiz}", "--generators=no",
