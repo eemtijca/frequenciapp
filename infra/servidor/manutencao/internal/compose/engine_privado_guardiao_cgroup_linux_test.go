@@ -14,7 +14,6 @@ import (
 	"time"
 )
 
-const testeGuardiaoCgroupQA = "TestGuardiaoCgroupPrimeiroPai"
 const testeRodadaCgroupQA = "TestRodadaDDLPrimeiroPaiEngineDescartavel"
 const testePreflightCgroupQA = "TestPreflightCgroupPrimeiroPai"
 const testeContatoCgroupQA = "TestContatoCgroupPrimeiroPai"

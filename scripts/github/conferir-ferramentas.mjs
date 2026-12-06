@@ -47,6 +47,12 @@ function versoesDeNode(codigo) {
   return [...codigo.matchAll(/\bnode-version:\s*["']?([^\s"']+)/g)].map((item) => item[1] ?? "");
 }
 
+function versoesDeStaticcheck(codigo) {
+  return [
+    ...codigo.matchAll(/^\s*go install\s+honnef\.co\/go\/tools\/cmd\/staticcheck@(v[^\s"'`]+)/gm),
+  ].map((item) => item[1] ?? "");
+}
+
 function blocoDependabot(codigo, ecossistema) {
   const linhas = codigo.split(/\r?\n/);
   const inicio = linhas.findIndex((linha) =>
@@ -99,6 +105,7 @@ export function conferirFerramentas(arquivos, inventario) {
     dependabot,
   } = inventario;
   if (!ferramentas?.node || !ferramentas?.pnpm) throw new Error("Inventário sem Node ou pnpm.");
+  if (!ferramentas?.staticcheck?.versao) throw new Error("Inventário sem staticcheck.");
   for (const [nome, imagem] of [
     ["Node", ferramentas.node.imagem],
     ["Go", ferramentas.golang?.imagem],
@@ -149,6 +156,7 @@ export function conferirFerramentas(arquivos, inventario) {
   }
 
   const pendenciasDeAction = pendencias.filter((item) => item.tipo === "action");
+  let staticcheckPinado = false;
   for (const [nome, codigo] of Object.entries(arquivos)) {
     if (!nome.startsWith(".github/workflows/")) continue;
     for (const referencia of referenciasDeActions(codigo)) {
@@ -168,6 +176,17 @@ export function conferirFerramentas(arquivos, inventario) {
         throw new Error(`Node fora da série suportada em ${nome}: ${versao}.`);
       }
     }
+    for (const versao of versoesDeStaticcheck(codigo)) {
+      staticcheckPinado = true;
+      if (versao !== `v${ferramentas.staticcheck.versao}`) {
+        throw new Error(
+          `Staticcheck fora do pin do inventário em ${nome}: ${versao} != v${ferramentas.staticcheck.versao}.`,
+        );
+      }
+    }
+  }
+  if (!staticcheckPinado) {
+    throw new Error("Referência exata do staticcheck ausente nos workflows.");
   }
 
   for (const pendencia of pendencias) {

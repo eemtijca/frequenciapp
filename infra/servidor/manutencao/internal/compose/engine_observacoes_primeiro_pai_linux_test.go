@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -26,27 +25,6 @@ type fasePrimeiroPaiQA struct {
 	Volume         observacao.VolumeBanco
 	Retrato        retrato.Retrato
 	TestemunhaHash string
-}
-
-// Chamado pelo supervisor, não pelo ator DDL. O medidor de massa faz uma leitura
-// separada e vinculada à identidade observada, depois da retirada do marcador.
-func observarFasePrimeiroPaiQA(ctx context.Context, e retrato.Esperado, marcador string, medir func(context.Context, retrato.BancoEsperado) (string, error)) (fasePrimeiroPaiQA, error) {
-	semMarcador := func() bool {
-		_, err := os.Lstat(marcador)
-		return errors.Is(err, os.ErrNotExist)
-	}
-	if ctx == nil || ctx.Err() != nil || medir == nil || !filepath.IsAbs(marcador) || filepath.Clean(marcador) != marcador || !semMarcador() {
-		return fasePrimeiroPaiQA{}, errObservacaoPrimeiroPaiQA
-	}
-	r, err := retrato.Observar(ctx, e)
-	if err != nil {
-		return fasePrimeiroPaiQA{}, errObservacaoPrimeiroPaiQA
-	}
-	h, err := medir(ctx, e.Banco)
-	if err != nil || !hashValido.MatchString(h) || !semMarcador() || e.Banco.Socket.Conferir() != nil || ctx.Err() != nil {
-		return fasePrimeiroPaiQA{}, errObservacaoPrimeiroPaiQA
-	}
-	return fasePrimeiroPaiQA{e.Banco, e.Engine.VolumeBanco, r, h}, nil
 }
 
 func (g genealogiaPrimeiroPaiQA) confereFases(a, b, c fasePrimeiroPaiQA, testemunha string) bool {

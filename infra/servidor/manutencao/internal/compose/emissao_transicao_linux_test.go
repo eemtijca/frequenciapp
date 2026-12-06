@@ -223,11 +223,6 @@ func gravarMarcadorQA(t *testing.T, caminho string) {
 	}
 }
 
-func prepararEmissaoTransicaoQA(t *testing.T) (*ensaio, EntradaEmissaoTransicao) {
-	t.Helper()
-	return prepararEmissaoComInventariosQA(t, inventariosTransicaoQA)
-}
-
 func prepararEmissaoComInventariosQA(t *testing.T, inventarios func(*testing.T) (lote.Inventario, lote.Inventario, []migrador.Migracao, []migrador.Migracao)) (*ensaio, EntradaEmissaoTransicao) {
 	t.Helper()
 	e := prepararEnsaio(t)

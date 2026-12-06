@@ -31,7 +31,7 @@ func (v Vinculo) Valido() bool {
 	return base.MatchString(v.Base) && hash.MatchString(v.ReciboSHA256) && hash.MatchString(v.DumpSHA256) && hash.MatchString(v.TestemunhoSHA256)
 }
 
-// Testemunho, em JSON canônico, é emitido pelo supervisor após observar a
+// Testemunho é o JSON canônico emitido pelo supervisor após observar a
 // restauração do conjunto exato em outro cluster descartável. Os retratos
 // usam a mesma projeção versionada de esquema, histórico e dados sintéticos.
 type Testemunho struct {

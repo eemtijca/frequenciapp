@@ -225,13 +225,6 @@ func TestEmitirDDLPrimeiroPaiNaReferencia(t *testing.T) {
 
 func servirReferenciaPrimeiroPaiQA(t *testing.T, emitir emissorPrimeiroPaiQA) {
 	t.Helper()
-	if os.Getenv("FA_QA_ENGINE") != "" {
-		defer func() {
-			if t.Failed() {
-				// As recusas das etapas posteriores já foram publicadas.
-			}
-		}()
-	}
 	etapaFatal := "referencia.perimetro"
 	defer func() {
 		if etapaFatal != "" && t.Failed() {
