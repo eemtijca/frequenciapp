@@ -180,7 +180,7 @@ func (s *Servidor) Pronto(ctx context.Context) error {
 	if s == nil || ctx == nil || s.guarda == nil {
 		return errCustodia
 	}
-	if err := s.guarda.Conferir(ctx); err != nil {
+	if err := s.guarda.ConferirCom(ctx, s.cfg.PinoTrava); err != nil {
 		return errCustodia
 	}
 	if err := sdnotify.Pronto(); err != nil {
@@ -287,18 +287,18 @@ type sessaoServidor struct {
 func (s *sessaoServidor) executar(srv *Servidor, ctx context.Context, p pedido) (resposta, error) {
 	switch p.Acao {
 	case "adquirir":
-		if s.adquirido || p.Trava != srv.cfg.PinoTrava || srv.guarda.Conferir(ctx) != nil {
+		if s.adquirido || p.Trava != srv.cfg.PinoTrava || srv.guarda.ConferirCom(ctx, srv.cfg.PinoTrava) != nil {
 			return resposta{}, errCustodia
 		}
 		s.adquirido = true
 		return resposta{Versao: versaoCustodia, OK: true}, nil
 	case "conferir":
-		if !s.adquirido || p.Trava != srv.cfg.PinoTrava || srv.guarda.Conferir(ctx) != nil {
+		if !s.adquirido || p.Trava != srv.cfg.PinoTrava || srv.guarda.ConferirCom(ctx, srv.cfg.PinoTrava) != nil {
 			return resposta{}, errCustodia
 		}
 		return resposta{Versao: versaoCustodia, OK: true}, nil
 	case "publicar":
-		if !s.adquirido || s.publicado || p.Trava != srv.cfg.PinoTrava || srv.guarda.Conferir(ctx) != nil || p.Catalogo == nil ||
+		if !s.adquirido || s.publicado || p.Trava != srv.cfg.PinoTrava || srv.guarda.ConferirCom(ctx, srv.cfg.PinoTrava) != nil || p.Catalogo == nil ||
 			!hashValido.MatchString(p.IntencaoSHA256) || !p.Catalogo.Manifesto.Valido() ||
 			!baseValida.MatchString(p.Catalogo.Conjunto.Base) || p.Catalogo.Conjunto.Base != p.Catalogo.Manifesto.Base ||
 			p.Catalogo.Conjunto.ReciboSHA256 != p.Catalogo.Manifesto.Membros[len(p.Catalogo.Manifesto.Membros)-1].SHA256 ||
@@ -313,7 +313,7 @@ func (s *sessaoServidor) executar(srv *Servidor, ctx context.Context, p pedido) 
 		if err != nil || publicarIntegral(srv.catalogo, p.Catalogo.Conjunto.Base, b) != nil {
 			return resposta{}, errCustodia
 		}
-		if srv.guarda.Conferir(ctx) != nil {
+		if srv.guarda.ConferirCom(ctx, srv.cfg.PinoTrava) != nil {
 			return resposta{}, errCustodia
 		}
 		s.publicado = true

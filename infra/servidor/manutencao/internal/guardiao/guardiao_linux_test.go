@@ -65,8 +65,11 @@ func TestGuardiaoMantemTravaEAutenticaCliente(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cliente.Close()
-	if err := cliente.Conferir(t.Context()); err != nil {
+	if err := cliente.ConferirCom(t.Context(), cfg.Pino); err != nil {
 		t.Fatal(err)
+	}
+	if err := cliente.ConferirCom(t.Context(), Pino{Dispositivo: cfg.Pino.Dispositivo, Inode: cfg.Pino.Inode + 1}); err == nil {
+		t.Fatal("pino divergente aceito")
 	}
 	// Uma segunda abertura não adquire o mesmo flock.
 	f, err := os.OpenFile(cfg.Trava, os.O_RDONLY, 0)

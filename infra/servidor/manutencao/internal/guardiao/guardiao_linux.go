@@ -75,6 +75,7 @@ type resposta struct {
 	OK         bool   `json:"ok"`
 	Assinatura []byte `json:"assinatura,omitempty"`
 	Perda      bool   `json:"perda,omitempty"`
+	Pino       Pino   `json:"pino,omitempty"`
 }
 
 func identidade(st syscall.Stat_t) Pino { return Pino{uint64(st.Dev), st.Ino} }
@@ -336,7 +337,11 @@ func (s *Servidor) atender(ctx context.Context, c *net.UnixConn) {
 		} else if q.Acao != "diagnostico" {
 			return
 		}
-		if escreverMensagem(c, resposta{Versao: versaoGuardiao, OK: true, Perda: !s.operacional()}) != nil {
+		r := resposta{Versao: versaoGuardiao, OK: true, Perda: !s.operacional()}
+		if !r.Perda {
+			r.Pino = s.cfg.Pino
+		}
+		if escreverMensagem(c, r) != nil {
 			return
 		}
 	}
@@ -458,10 +463,22 @@ func (c *Cliente) pedir(ctx context.Context, acao string) (resposta, error) {
 }
 
 // Conferir falha se a trava não está mais retida ou o guardião perdeu a
-// continuidade.
+// continuidade. Não fixa o pino; use ConferirCom quando ele for conhecido.
 func (c *Cliente) Conferir(ctx context.Context) error {
 	r, err := c.pedir(ctx, "conferir")
 	if err != nil || r.Perda {
+		return ErrGuardiao
+	}
+	return nil
+}
+
+// ConferirCom exige que o guardião autenticado confirme o mesmo pino.
+func (c *Cliente) ConferirCom(ctx context.Context, esperado Pino) error {
+	if !esperado.valido() {
+		return ErrGuardiao
+	}
+	r, err := c.pedir(ctx, "conferir")
+	if err != nil || r.Perda || r.Pino != esperado {
 		return ErrGuardiao
 	}
 	return nil
