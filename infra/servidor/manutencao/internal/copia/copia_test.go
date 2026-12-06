@@ -66,6 +66,20 @@ func TestLimiteDumpConfiguravelAceitaMaisDe64MiB(t *testing.T) {
 	}
 }
 
+func TestEscritaLimitadaAceitaCifraERecusaCifraMaisUm(t *testing.T) {
+	if testing.Short() {
+		t.Skip("fronteira de 4 GiB do writer sintético")
+	}
+	saida := &escritaLimitada{w: io.Discard, restante: limites.Cifra}
+	n, err := io.CopyN(saida, leitorZero{}, limites.Cifra)
+	if err != nil || n != limites.Cifra {
+		t.Fatalf("writer não aceitou exatamente Cifra: n=%d, err=%v", n, err)
+	}
+	if _, err := saida.Write([]byte{0}); err == nil {
+		t.Fatal("writer aceitou Cifra + 1")
+	}
+}
+
 func preparar(t *testing.T) (Motor, Banco, Banco, string, string) {
 	t.Helper()
 	raiz, err := os.MkdirTemp("", "fa-")
