@@ -150,7 +150,7 @@ func (s *journalServidor) criarTentativa(id string, b []byte) error {
 	if err := s.raiz.Mkdir(id, 0750); err != nil {
 		return err
 	}
-	if err := s.raiz.Chown(id, 0, int(s.gidCustodia)); err != nil {
+	if err := s.raiz.Chown(id, uidDonoRegistro(), int(s.gidCustodia)); err != nil {
 		_ = s.raiz.Remove(id)
 		return err
 	}
@@ -180,7 +180,7 @@ func (s *journalServidor) gravar(dir, nome string, b []byte) error {
 		err = f.Chmod(0640)
 	}
 	if err == nil {
-		err = f.Chown(0, int(s.gidCustodia))
+		err = f.Chown(uidDonoRegistro(), int(s.gidCustodia))
 	}
 	if err == nil {
 		err = f.Sync()
@@ -208,6 +208,13 @@ func lerRegistroJournal(d *os.Root, nome string) ([]byte, error) {
 		return nil, err
 	}
 	return b, nil
+}
+
+func uidDonoRegistro() int {
+	if os.Geteuid() == 0 {
+		return 0
+	}
+	return -1
 }
 
 func sincronizarRoot(r *os.Root) error {
