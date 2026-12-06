@@ -138,6 +138,7 @@ func ValidarConclusaoExata(t Tentativa, b []byte) (Evidencia, error) {
 }
 
 // DigestPublicado permite ao chamador conferir o retorno do escritor.
+// OperacaoValida informa se o identificador é o UUID v4 canônico do journal.
 func OperacaoValida(s string) bool { return operacaoValida.MatchString(s) }
 
 func DigestPublicado(b []byte) string {

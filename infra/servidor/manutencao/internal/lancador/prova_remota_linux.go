@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -240,6 +241,14 @@ func ExecutarLancador(ctx context.Context, args []string, saida io.Writer, prova
 	if prova == nil || journal == nil || !socketHerdadoValido(prova, comp.Selecao.SocketProva) ||
 		!socketHerdadoValidoModo(journal, comp.Selecao.SocketJournal, 0660, comp.Selecao.UIDExecutor) {
 		return responder(saida, resposta{Resultado: "configuracao_recusada"}, 3)
+	}
+	if os.Geteuid() == 0 {
+		// Os diretórios runtime são criados pelo systemd. O grupo do executor
+		// precisa atravessá-los; o dono e o modo continuam pinados.
+		if os.Chown(filepath.Dir(comp.Selecao.SocketJournal), 0, int(comp.Catalogo.GIDCustodiante)) != nil ||
+			os.Chown(filepath.Dir(comp.Catalogo.Socket), int(comp.Catalogo.UIDCustodiante), int(comp.Catalogo.GIDCustodiante)) != nil {
+			return responder(saida, resposta{Resultado: "configuracao_recusada"}, 3)
+		}
 	}
 	chave, err := lerChavePrivada(comp.Selecao.ChavePrivadaProva)
 	if err != nil {

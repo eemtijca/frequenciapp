@@ -1,0 +1,7 @@
+# Diretórios runtime do candidato. Instalar apenas junto de uma ativação autorizada.
+d /run/frequenciapp 0755 root root -
+d /run/frequenciapp/prova 0750 root frequenciapp-custodia -
+d /run/frequenciapp/journal 0750 root frequenciapp-custodia -
+d /run/frequenciapp/custodia 0750 frequenciapp-custodia frequenciapp-custodia -
+d /run/frequenciapp/guardiao 0750 frequenciapp-guardiao frequenciapp-custodia -
+d /var/lib/frequenciapp/guardiao 0750 frequenciapp-guardiao frequenciapp-guardiao -
