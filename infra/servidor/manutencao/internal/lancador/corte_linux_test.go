@@ -10,6 +10,7 @@ import (
 
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/adocao"
@@ -31,6 +32,7 @@ func TestOrigemCorteQA(t *testing.T) {
 	q := prepararInstalacaoQA(t, p, true)
 	c, err := (fonte{"/perfil", uint32(os.Geteuid())}).carregar()
 	precisa(t, err)
+	c = composicaoQA(c)
 	a := c.adocao()
 	// Seleção e chave de corte são provisionadas fora do executor. Outra
 	// geração também passa no diagnóstico, mas não consta no registro de corte.
@@ -94,8 +96,20 @@ func executarSupervisorCorteQA(t *testing.T, args []string) int {
 	defer func() { precisa(t, s.Fechar()) }()
 	publica, err := os.ReadFile("/perfil/corte.pub")
 	precisa(t, err)
-	v, err := adocao.AbrirVerificadorBackup("/canal-pasta/socket", publica)
+	v, err := adocao.AbrirVerificadorBackup("/canal-pasta/socket", publica, uint32(os.Geteuid()), uint32(os.Getegid()))
 	precisa(t, err)
+	c, err := (fonte{"/perfil", uint32(os.Geteuid())}).carregar()
+	precisa(t, err)
+	c = composicaoQA(c)
 	prova := &autoridade{selecao: s, backupAgendado: v}
-	return executar(t.Context(), args, os.Stdout, fonte{"/perfil", uint32(os.Geteuid())}, prova)
+	return executarConfig(t.Context(), args, os.Stdout, fonte{"/perfil", uint32(os.Geteuid())}, prova, &c)
+}
+
+func composicaoQA(c configuracao) configuracao {
+	c.identidadesComposicao = [2]pino{
+		{SHA256: strings.Repeat("a", 64)},
+		{SHA256: strings.Repeat("b", 64)},
+	}
+	c.composicao.Catalogo = catalogoComposicao{Diretorio: "/catalogo", MinimoConjuntos: 30}
+	return c
 }

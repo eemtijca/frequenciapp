@@ -49,9 +49,10 @@ func (a AdocaoDropbox) Destino() string { return "ns:" + a.Namespace + a.Pasta }
 // Dropbox publica e verifica uma segunda cópia sob uma autoridade adotada.
 // Não implementa retenção e não acessa o catálogo ou o banco.
 type Dropbox struct {
-	adocao    AdocaoDropbox
-	tlsRaizes *x509.CertPool
-	discar    func(context.Context, string, string) (net.Conn, error)
+	adocao           AdocaoDropbox
+	tlsRaizes        *x509.CertPool
+	discar           func(context.Context, string, string) (net.Conn, error)
+	credencialPinada *credencialDropbox
 }
 
 // ConfereAdocao impede trocar o adaptador sem trocar a adoção protegida.
@@ -70,6 +71,22 @@ func AbrirDropbox(c AdocaoDropbox) (*Dropbox, error) {
 	return abrirDropbox(c, ca, (&net.Dialer{}).DialContext)
 }
 
+// AbrirDropboxComCredencial usa a credencial já lida de um descritor pinado.
+// O adaptador não reabre ArquivoToken depois desta validação.
+func AbrirDropboxComCredencial(c AdocaoDropbox, credencial []byte) (*Dropbox, error) {
+	d, err := AbrirDropbox(c)
+	if err != nil {
+		return nil, err
+	}
+	var cred credencialDropbox
+	if len(credencial) > 64<<10 || decodificarDropbox(credencial, &cred) != nil ||
+		cred.ClientID != c.Aplicativo || !tokenValidoDropbox(cred.ClientSecret) || !tokenValidoDropbox(cred.RefreshToken) {
+		return nil, erroDropboxEscopo
+	}
+	d.credencialPinada = &cred
+	return d, nil
+}
+
 func tokenValidoDropbox(valor string) bool {
 	return len(valor) <= 8192 && padraoTokenDropbox.MatchString(valor)
 }
@@ -83,7 +100,7 @@ func abrirDropbox(c AdocaoDropbox, ca *x509.CertPool, discar func(context.Contex
 		c.LimiteBytes < 1 || c.LimiteBytes > limites.Cifra || c.PrazoPedido < 50*time.Millisecond || c.PrazoPedido > prazo || ca == nil || discar == nil {
 		return nil, erroDropboxEscopo
 	}
-	return &Dropbox{c, ca, discar}, nil
+	return &Dropbox{adocao: c, tlsRaizes: ca, discar: discar}, nil
 }
 
 // Abre cada componente sem seguir symlinks. A raiz privada deve estar em
@@ -156,6 +173,9 @@ type credencialDropbox struct {
 }
 
 func (d *Dropbox) credencial() (credencialDropbox, error) {
+	if d.credencialPinada != nil {
+		return *d.credencialPinada, nil
+	}
 	var c credencialDropbox
 	r, _, err := abrirDiretorioDropbox(filepath.Dir(d.adocao.ArquivoToken))
 	if err != nil {

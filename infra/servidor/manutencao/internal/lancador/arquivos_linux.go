@@ -44,9 +44,9 @@ func abrirProtegido(c string, uid uint32, tipo tipoRecurso) (*os.File, syscall.S
 		flags := base | oPath | syscall.O_DIRECTORY
 		if ultimo {
 			switch tipo {
-			case socketPrivado, arquivoPrivado:
+			case socketPrivado:
 				flags = base | oPath
-			case executavel:
+			case arquivoPrivado, executavel:
 				flags = base | syscall.O_NONBLOCK | syscall.O_RDONLY
 			}
 		}
@@ -106,7 +106,7 @@ func lerAdministrativo(raiz *os.File, nome string, uid uint32) ([]byte, pino, er
 }
 
 func observarRecurso(r recurso, uid uint32) (pino, error) {
-	f, st, err := abrirProtegido(r.caminho, uid, r.tipo)
+	f, st, err := abrirProtegido(r.caminho, r.dono(uid), r.tipo)
 	if err != nil {
 		return pino{}, err
 	}

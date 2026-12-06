@@ -1,0 +1,12 @@
+# Descreve o disparo diário do candidato, sem registro em timers.target.
+[Unit]
+Description=Disparo diário do candidato de backup agendado do FrequenciApp
+ConditionPathExists=/etc/frequenciapp/manutencao-go/agendamento-backup-candidato
+RefuseManualStart=yes
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 America/Fortaleza
+AccuracySec=1s
+RandomizedDelaySec=0
+Persistent=no
+Unit=frequenciapp-manutencao-backup.service

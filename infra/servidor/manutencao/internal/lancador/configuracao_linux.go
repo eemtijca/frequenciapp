@@ -74,13 +74,27 @@ type configuracao struct {
 	pinos  pinos
 	// Inclui o inode da raiz e de cada arquivo administrativo: cópias
 	// idênticas de uma configuração revogada não preservam a adoção aberta.
-	identidades [3]pino
-	recursos    map[string]recurso
+	identidades           [3]pino
+	identidadesComposicao [2]pino
+	composicao            composicaoBackup
+	pinosComposicao       pinosComposicao
+	recursos              map[string]recurso
 }
 
 type recurso struct {
 	caminho string
 	tipo    tipoRecurso
+	// Diretórios de prova pertencem ao UID não-root do helper, não ao
+	// administrador que carrega a configuração.
+	uid        uint32
+	uidProprio bool
+}
+
+func (r recurso) dono(padrao uint32) uint32 {
+	if r.uidProprio {
+		return r.uid
+	}
+	return padrao
 }
 
 func (f fonte) carregar() (configuracao, error) {
@@ -164,17 +178,17 @@ func sobreposto(a, b string) bool {
 
 func (p perfil) recursos() map[string]recurso {
 	return map[string]recurso{
-		"diretorioTrava":  {p.RaizTrava, diretorioPrivado},
-		"trava":           {filepath.Join(p.RaizTrava, "operacoes-"+p.Alvo+".lock"), arquivoPrivado},
-		"journal":         {p.RaizJournal, diretorioPrivado},
-		"copia":           {p.DiretorioCopia, diretorioPrivado},
-		"chaveiro":        {p.ChaveiroGPG, diretorioPrivado},
-		"diretorioSocket": {p.Socket, diretorioPrivado},
-		"socket":          {filepath.Join(p.Socket, fmt.Sprintf(".s.PGSQL.%d", p.Porta)), socketPrivado},
-		"gpg":             {p.BinarioGPG, executavel},
-		"psql":            {filepath.Join(p.DiretorioPostgres, "psql"), executavel},
-		"pgDump":          {filepath.Join(p.DiretorioPostgres, "pg_dump"), executavel},
-		"pgRestore":       {filepath.Join(p.DiretorioPostgres, "pg_restore"), executavel},
+		"diretorioTrava":  {caminho: p.RaizTrava, tipo: diretorioPrivado},
+		"trava":           {caminho: filepath.Join(p.RaizTrava, "operacoes-"+p.Alvo+".lock"), tipo: arquivoPrivado},
+		"journal":         {caminho: p.RaizJournal, tipo: diretorioPrivado},
+		"copia":           {caminho: p.DiretorioCopia, tipo: diretorioPrivado},
+		"chaveiro":        {caminho: p.ChaveiroGPG, tipo: diretorioPrivado},
+		"diretorioSocket": {caminho: p.Socket, tipo: diretorioPrivado},
+		"socket":          {caminho: filepath.Join(p.Socket, fmt.Sprintf(".s.PGSQL.%d", p.Porta)), tipo: socketPrivado},
+		"gpg":             {caminho: p.BinarioGPG, tipo: executavel},
+		"psql":            {caminho: filepath.Join(p.DiretorioPostgres, "psql"), tipo: executavel},
+		"pgDump":          {caminho: filepath.Join(p.DiretorioPostgres, "pg_dump"), tipo: executavel},
+		"pgRestore":       {caminho: filepath.Join(p.DiretorioPostgres, "pg_restore"), tipo: executavel},
 	}
 }
 
@@ -203,6 +217,7 @@ func (c configuracao) adocao() rotina.Adocao {
 		Banco:  copia.Banco{Socket: p.Socket, Porta: p.Porta, Usuario: p.Usuario, Nome: p.Banco, Cluster: p.Cluster},
 		Schema: p.Schema, DiretorioCopia: p.DiretorioCopia, DiretorioPostgres: p.DiretorioPostgres,
 		BinarioGPG: p.BinarioGPG, ChaveiroGPG: p.ChaveiroGPG, DestinatarioGPG: p.DestinatarioGPG,
+		Dropbox: c.composicao.dropboxAdocao(),
 	}
 }
 

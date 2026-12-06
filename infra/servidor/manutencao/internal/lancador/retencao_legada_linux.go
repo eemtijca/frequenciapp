@@ -67,7 +67,7 @@ func (p retencaoLegadaProtegida) conferePinos(f fonte, c configuracao) bool {
 		caminho string
 		pin     pino
 	}{{p.origem.Banco, p.banco}, {p.origem.Estado, p.estado}, {p.origem.Dados, p.dados}} {
-		if id, err := observarRecurso(recurso{item.caminho, diretorioPrivado}, f.uid); err != nil || id != item.pin {
+		if id, err := observarRecurso(recurso{caminho: item.caminho, tipo: diretorioPrivado}, f.uid); err != nil || id != item.pin {
 			return false
 		}
 	}

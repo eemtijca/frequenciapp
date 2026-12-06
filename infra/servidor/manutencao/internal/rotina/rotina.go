@@ -54,6 +54,13 @@ type ConferirAdocao func(context.Context, Adocao) error
 // primeiro efeito. Ela não participa das verificações depois que a fase parte.
 type GuardaPartida func(context.Context) error
 
+// CustodianteCatalogo publica o catálogo depois da releitura das duas cópias
+// e antes de o motor selar o desfecho. A publicação é integral e sem
+// sobrescrita; o custodiante usa a trava já mantida.
+type CustodianteCatalogo interface {
+	PublicarIntegral(context.Context, Adocao, CatalogoDropbox) (string, error)
+}
+
 type Resultado struct {
 	Decisao  agenda.Decisao
 	Conjunto copia.Conjunto
@@ -69,7 +76,7 @@ var errSemPartida = errors.New("política não permite iniciar o backup")
 // seus artefatos e confirmar o desfecho no journal comum. Uma decisão de não
 // executar não grava intenção. Não retoma nem repete operações incertas.
 func Executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao) (Resultado, error) {
-	return executar(ctx, modo, a, conferir, nil, nil, nil)
+	return executar(ctx, modo, a, conferir, nil, nil, nil, nil)
 }
 
 // ExecutarComDropbox exige a adoção protegida do mesmo adaptador e confirma
@@ -78,7 +85,7 @@ func ExecutarComDropbox(ctx context.Context, modo Modo, a Adocao, conferir Confe
 	if d == nil {
 		return Resultado{}, ErrAutoridade
 	}
-	return executar(ctx, modo, a, conferir, d, nil, nil)
+	return executar(ctx, modo, a, conferir, d, nil, nil, nil)
 }
 
 // ExecutarComDropboxAutorizado exige também uma guarda de partida fornecida
@@ -87,10 +94,19 @@ func ExecutarComDropboxAutorizado(ctx context.Context, modo Modo, a Adocao, conf
 	if d == nil || partida == nil {
 		return Resultado{}, ErrAutoridade
 	}
-	return executar(ctx, modo, a, conferir, d, nil, partida)
+	return executar(ctx, modo, a, conferir, d, nil, partida, nil)
 }
 
-func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao, d *espelho.Dropbox, consultar ConsultarRetencaoLocal, partida GuardaPartida) (Resultado, error) {
+// ExecutarComDropboxCustodiado exige o custodiante do catálogo. A publicação
+// acontece em Observar, depois das duas releituras e antes da autoridade final.
+func ExecutarComDropboxCustodiado(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao, d *espelho.Dropbox, custodiante CustodianteCatalogo) (Resultado, error) {
+	if d == nil || custodiante == nil {
+		return Resultado{}, ErrAutoridade
+	}
+	return executar(ctx, modo, a, conferir, d, nil, nil, custodiante)
+}
+
+func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao, d *espelho.Dropbox, consultar ConsultarRetencaoLocal, partida GuardaPartida, custodiante CustodianteCatalogo) (Resultado, error) {
 	if conferir == nil || !hashValido(a.RevisaoSHA256) {
 		return Resultado{}, ErrAutoridade
 	}
@@ -196,8 +212,8 @@ func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao,
 			},
 			Observar: func(ctx context.Context, t execucao.Tentativa) (execucao.Evidencia, error) {
 				if d != nil {
-					if err := validar(ctx); err != nil {
-						return execucao.Evidencia{}, err
+					if catalogo == nil {
+						return execucao.Evidencia{}, ErrAutoridade
 					}
 					if err := d.Verificar(ctx, catalogo.Manifesto); err != nil {
 						return execucao.Evidencia{}, err
@@ -208,9 +224,20 @@ func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao,
 				}
 				prova := conjunto.ReciboSHA256
 				if d != nil {
+					if catalogo == nil {
+						return execucao.Evidencia{}, ErrAutoridade
+					}
 					prova = catalogo.SHA256(a)
+					if custodiante != nil {
+						digest, err := custodiante.PublicarIntegral(ctx, a, *catalogo)
+						if err != nil || digest != prova {
+							return execucao.Evidencia{}, ErrAutoridade
+						}
+					}
 				}
-				// Integridade dos artefatos não confirma a vigência da adoção.
+				// A integridade dos artefatos e do catálogo não confirma a
+				// vigência da adoção. A última consulta de autoridade precede
+				// a publicação do desfecho.
 				if err := validar(ctx); err != nil {
 					return execucao.Evidencia{}, err
 				}
