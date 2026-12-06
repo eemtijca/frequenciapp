@@ -180,3 +180,49 @@ func esperarSocket(t *testing.T, caminho string) {
 	}
 	t.Fatal("socket do custodiante não apareceu")
 }
+
+func TestVerificarRegistroIndependente(t *testing.T) {
+	raiz := t.TempDir()
+	if err := os.Chmod(raiz, 0700); err != nil {
+		t.Fatal(err)
+	}
+	journal := filepath.Join(raiz, "journal")
+	catalogoDir := filepath.Join(raiz, "catalogo")
+	for _, d := range []string{journal, catalogoDir} {
+		if err := os.Mkdir(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	operacao := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	alvo := strings.Repeat("a", 64)
+	plano := strings.Repeat("b", 64)
+	dir := filepath.Join(journal, operacao)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	em := "2026-12-06T12:00:00Z"
+	intencao := []byte(`{"versao":1,"operacao":"` + operacao + `","alvo":"` + alvo + `","pedido":{"acao":"backup-banco","planoSha256":"` + plano + `"},"em":"` + em + `"}`)
+	if err := os.WriteFile(filepath.Join(dir, "intencao.json"), intencao, 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, cat := cenarioCatalogo(t)
+	registro, err := registroCatalogo(fmt.Sprintf("%x", sha256.Sum256(intencao)), cat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(registro))
+	desfecho := []byte(`{"versao":1,"evidencia":{"intencaoSha256":"` + fmt.Sprintf("%x", sha256.Sum256(intencao)) + `","desfecho":"aplicado","provaSha256":"` + digest + `"},"em":"` + em + `"}`)
+	if err := os.WriteFile(filepath.Join(dir, "desfecho.json"), desfecho, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(catalogoDir, cat.Conjunto.Base+".catalogo.json"), registro, 0600); err != nil {
+		t.Fatal(err)
+	}
+	v, err := VerificarRegistro(journal, catalogoDir, operacao, alvo, plano)
+	if err != nil || v.Base != cat.Conjunto.Base || v.Digest != digest || v.Plano != plano {
+		t.Fatalf("registro independente recusado: %+v, %v", v, err)
+	}
+	if _, err := VerificarRegistro(journal, catalogoDir, operacao, alvo, strings.Repeat("c", 64)); err == nil {
+		t.Fatal("plano divergente aceito")
+	}
+}
