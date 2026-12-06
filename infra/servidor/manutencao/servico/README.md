@@ -11,6 +11,18 @@ O par `frequenciapp-manutencao-go-backup.service` e `.timer` prepara somente o b
 - O serviço chamaria `/usr/local/libexec/frequenciapp/frequenciapp-manutencao-supervisor backup agendado`, com ambiente vazio desde o `exec` do supervisor, sem shell, variáveis operacionais, arquivo de ambiente ou entrada interativa. O binário estático, o arquivo da unidade, os ancestrais e eventuais sobreposições têm de ficar sob custódia administrativa, fora do checkout e sem escrita por operador ou candidato. A identidade UID 0 é exigida pelo [supervisor](../internal/lancador/README.md), não uma concessão ao operador. A unidade não tem capacidades adicionais, comandos de pré ou pós-execução, reinício automático nem notificação que desvie ao legado.
 - O modelo inativo restringe o sistema de arquivos a leitura fora dos espaços temporários isolados, oculta os diretórios pessoais, separa a rede e bloqueia as chamadas de socket. Não libera as raízes operacionais para escrita, o socket PostgreSQL, Docker, Dropbox nem acesso por grupos suplementares configurados na unidade. Essa é uma configuração de preparação, não o perfil de execução produtivo. O código normal também recusa escrita mesmo com perfil válido: o verificador independente não está ligado. Uma recusa não deve ser transformada em sucesso nem encaminhada a outro executor.
 
+## Par candidato do backup agendado
+
+`frequenciapp-manutencao-backup.service` e `.timer` são o novo par candidato. Não substituem o par inativo `frequenciapp-manutencao-go-backup.*` nem o agendador vigente. O serviço chama apenas `/usr/local/libexec/frequenciapp/frequenciapp-lancador-backup backup agendado`, com ambiente vazio; o lançador inicia o executor sem capacidades e o candidato recusa qualquer outro pedido. O custodiante companion mantém a trava e publica o catálogo em processo separado. O timer diário às 02:30 em `America/Fortaleza` não repõe disparos e não tem vínculo com `timers.target`. O marcador `agendamento-backup-candidato` é só uma intertrava e não é distribuído.
+
+O serviço candidato precisa de `CAP_SETUID`, `CAP_SETGID` e `CAP_SETPCAP` apenas no lançador que executa o helper de prova com UID/GID não-root. Ele mantém `ProtectSystem=strict`, oculta homes e dispositivos privados, restringe famílias de endereço a Unix/IPv4/IPv6 e libera escrita somente nos três pontos operacionais previstos. A composição, o helper, a credencial Dropbox, o socket de corte e o catálogo continuam pinados e fora da unidade. O custodiante usa UID dedicado e não troca de identidade. A unidade não instala, não ativa e não comprova sozinha o sandbox real, o acesso ao banco, a recuperação ou a autoridade de corte.
+
+## Custodiante companion
+
+`frequenciapp-custodiar-catalogo.service` é a unidade companion inativa, com UID dedicado, sem `[Install]` e sem capacidades. Ela lê `/etc/frequenciapp/manutencao-go/custodiante.json` (`0600`, dono do UID dedicado), que fixa o socket, o catálogo, o journal, a trava, os UIDs/GIDs dos pares e os pinos de dispositivo/inode. O custodiante mantém o `flock`, autentica o executor por `SO_PEERCRED`, confere a intenção pendente no journal e publica o catálogo por temporário + link exclusivo.
+
+O executor entra no grupo `frequenciapp-custodia` para ler o socket e o catálogo, mas a unidade monta o catálogo somente leitura e não concede escrita no histórico. A trava é `0640` root:grupo e o journal `0750` root:grupo; o executor não recebe descritor do `flock`. O custodiante não escreve no journal nem avança piso.
+
 ## Validação sem instalar nem iniciar serviços
 
 Na raiz do módulo `infra/servidor/manutencao`, em Linux de ensaio com Go 1.26, Python 3, `readelf`, dados IANA e `systemd-analyze` com suporte a `verify --root`, use ferramentas já disponíveis e um scratch privado fora do repositório. Não é necessário rodar como root.
@@ -20,6 +32,16 @@ scratch=$(mktemp -d "${TMPDIR:?Definir scratch fora do checkout}/fa-go-unidades.
 GOTOOLCHAIN=local GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off CGO_ENABLED=0 \
   go build -trimpath -o "$scratch/supervisor" ./cmd/frequenciapp-manutencao-supervisor
 python3 servico/validar-inativo.py "$scratch/supervisor" "$scratch"
+
+GOTOOLCHAIN=local GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off CGO_ENABLED=0 \
+  go build -trimpath -o "$scratch/candidato" ./cmd/frequenciapp-manutencao-backup
+GOTOOLCHAIN=local GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off CGO_ENABLED=0 \
+  go build -trimpath -o "$scratch/helper" ./cmd/frequenciapp-provar-geracao
+GOTOOLCHAIN=local GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off CGO_ENABLED=0 \
+  go build -trimpath -o "$scratch/lancador" ./cmd/frequenciapp-lancador-backup
+GOTOOLCHAIN=local GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off CGO_ENABLED=0 \
+  go build -trimpath -o "$scratch/custodia" ./cmd/frequenciapp-custodiar-catalogo
+python3 servico/validar-candidato.py "$scratch/candidato" "$scratch/lancador" "$scratch/helper" "$scratch/custodia" "$scratch"
 ```
 
 O validador copia os arquivos e executáveis para uma raiz temporária, confere o vínculo timer/serviço, as guardas e a invocação fixa, verifica as unidades com o analisador do systemd e calcula dois disparos civis em UTC. As únicas dependências de unidade na raiz são alvos padrão sintéticos. Nenhum dos executáveis projetados é iniciado e nenhum gerenciador do host é acionado. Isso verifica o artefato inativo; não comprova sandbox em funcionamento, entrega no horário, acesso ao banco, cópia recuperável, continuidade do journal nem autoridade de operação.

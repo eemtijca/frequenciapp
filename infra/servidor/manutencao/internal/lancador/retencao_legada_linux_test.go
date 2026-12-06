@@ -126,7 +126,7 @@ func TestSupervisorRetencaoLegadaProtegida(t *testing.T) {
 			case "operação ocupada":
 				prenderTravaRetencaoQA(t, q.trava)
 			}
-			r, rc := decidirOperacao(t.Context(), q.fonte, a, false, op)
+			r, rc := decidirOperacao(t.Context(), q.fonte, a, false, op, nil)
 			if rc != caso.codigo || r.Resultado != caso.resultado || confirmacoes != caso.confirmacoes {
 				t.Fatalf("Recebido %d/%s com %d confirmações e %d observações.", rc, r.Resultado, confirmacoes, observacoes)
 			}
@@ -147,7 +147,7 @@ func TestSupervisorRetencaoLegadaProtegida(t *testing.T) {
 				t.Fatalf("Estado inesperado: %+v", j)
 			}
 			if caso.pendente {
-				outro, rc := decidirOperacao(t.Context(), q.fonte, a, false, op)
+				outro, rc := decidirOperacao(t.Context(), q.fonte, a, false, op, nil)
 				if rc != 3 || outro.Resultado != "operacao_incerta" || confirmacoes != caso.confirmacoes {
 					t.Fatal("Pendência não bloqueou a repetição.")
 				}
@@ -187,7 +187,7 @@ func prepararRetencaoLegadaQA(t *testing.T, pausada bool) retencaoLegadaQA {
 	gravar(t, trava, nil)
 	f := fonte{admin, uint32(os.Geteuid())}
 	pin := func(c string, tipo tipoRecurso) pino {
-		i, err := observarRecurso(recurso{c, tipo}, f.uid)
+		i, err := observarRecurso(recurso{caminho: c, tipo: tipo}, f.uid)
 		precisa(t, err)
 		return i
 	}

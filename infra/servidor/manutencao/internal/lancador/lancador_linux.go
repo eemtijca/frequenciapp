@@ -12,6 +12,7 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/adocao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/geracoes"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
@@ -57,6 +58,8 @@ type autoridade struct {
 	selecao        *geracoes.Supervisor
 	conferir       func(context.Context, geracoes.Manifesto, operacao, rotina.Adocao) error
 	backupAgendado *adocao.VerificadorBackup
+	dropbox        *espelho.Dropbox
+	custodiante    rotina.CustodianteCatalogo
 	restauracao    origemRestauracao
 	retencao       consultarRetencao
 	ciclo          *cicloProtegido
@@ -64,7 +67,15 @@ type autoridade struct {
 }
 
 func executar(ctx context.Context, args []string, saida io.Writer, f fonte, prova *autoridade) int {
-	r, codigo := decidir(ctx, args, f, prova)
+	return executarConfig(ctx, args, saida, f, prova, nil)
+}
+
+func executarConfig(ctx context.Context, args []string, saida io.Writer, f fonte, prova *autoridade, c *configuracao) int {
+	r, codigo := decidir(ctx, args, f, prova, c)
+	return responder(saida, r, codigo)
+}
+
+func responder(saida io.Writer, r resposta, codigo int) int {
 	r.Versao = 1
 	if json.NewEncoder(saida).Encode(r) != nil {
 		return 3
@@ -74,7 +85,7 @@ func executar(ctx context.Context, args []string, saida io.Writer, f fonte, prov
 
 var nomeConjunto = regexp.MustCompile(`^frequenciapp-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$`)
 
-func decidir(ctx context.Context, args []string, f fonte, prova *autoridade) (resposta, int) {
+func decidir(ctx context.Context, args []string, f fonte, prova *autoridade, c *configuracao) (resposta, int) {
 	status := len(args) == 1 && args[0] == "status"
 	var op operacao
 	if len(args) == 2 && (args[0] == "backup" || args[0] == "atualizar") {
@@ -87,20 +98,26 @@ func decidir(ctx context.Context, args []string, f fonte, prova *autoridade) (re
 	if !status && op.restauracao.formato == "" && op.modo != rotina.Manual && op.modo != rotina.Agendado {
 		return resposta{Resultado: "comando_invalido"}, 2
 	}
-	return decidirOperacao(ctx, f, prova, status, op)
+	return decidirOperacao(ctx, f, prova, status, op, c)
 }
 
 // Entrada tipada do supervisor. A CLI não constrói o pedido de expurgo plano.
-func decidirOperacao(ctx context.Context, f fonte, prova *autoridade, status bool, op operacao) (resposta, int) {
+func decidirOperacao(ctx context.Context, f fonte, prova *autoridade, status bool, op operacao, configuracaoCarregada *configuracao) (resposta, int) {
 	if ctx.Err() != nil {
 		return resposta{Resultado: "cancelado"}, 3
 	}
 	if os.Getuid() != int(f.uid) || os.Geteuid() != int(f.uid) {
 		return resposta{Resultado: "identidade_administrativa_recusada"}, 3
 	}
-	c, err := f.carregar()
-	if err != nil {
-		return resposta{Resultado: "configuracao_recusada"}, 3
+	var c configuracao
+	if configuracaoCarregada != nil {
+		c = *configuracaoCarregada
+	} else {
+		var err error
+		c, err = f.carregar()
+		if err != nil {
+			return resposta{Resultado: "configuracao_recusada"}, 3
+		}
 	}
 	a := c.adocao()
 	if status {
@@ -136,7 +153,7 @@ func decidirOperacao(ctx context.Context, f fonte, prova *autoridade, status boo
 	var codigo int
 	// A trava de seleção envolve todo o despacho, inclusive a retenção após
 	// readquirir a trava operacional. A release nunca recebe a operação.
-	err = prova.selecao.SobAtivaDiagnosticada(ctx, func(ctx context.Context, m geracoes.Manifesto) error {
+	err := prova.selecao.SobAtivaDiagnosticada(ctx, func(ctx context.Context, m geracoes.Manifesto) error {
 		r, codigo = despachar(ctx, f, c, prova, m, op)
 		return nil
 	})
@@ -162,11 +179,17 @@ func falhaSelecao(ctx context.Context, err error) (resposta, int) {
 
 func despachar(ctx context.Context, f fonte, c configuracao, prova *autoridade, m geracoes.Manifesto, op operacao) (resposta, int) {
 	a, pedido := c.adocao(), op.restauracao
+	if prova.backupAgendado != nil {
+		a.InsumosSHA256 = insumosBackupAgendado(m, c, a)
+	}
 	if op.reterLegado {
 		return despacharRetencaoLegada(ctx, f, c, prova, m, op)
 	}
 	conferir := func(ctx context.Context, observada rotina.Adocao) error {
 		if observada != a || ctx.Err() != nil || !f.revalidar(c, pedido.formato != "") {
+			return rotina.ErrAutoridade
+		}
+		if prova.dropbox != nil && !prova.dropbox.ConfereAdocao(a.Dropbox) {
 			return rotina.ErrAutoridade
 		}
 		if err := prova.conferirDespacho(ctx, m, op, c, a); err != nil || !f.revalidar(c, pedido.formato != "") {
@@ -184,7 +207,13 @@ func despachar(ctx context.Context, f fonte, c configuracao, prova *autoridade, 
 	if prova.backupAgendado != nil {
 		retencao = nil // A decisão de corte só cobre o backup agendado, nunca o expurgo.
 	}
-	r, err := executarBackup(ctx, op.modo, a, conferir, c.pinos.Recursos["copia"], retencao)
+	var r rotina.Resultado
+	var err error
+	if prova.dropbox != nil {
+		r, err = rotina.ExecutarComDropboxCustodiado(ctx, op.modo, a, conferir, prova.dropbox, prova.custodiante)
+	} else {
+		r, err = executarBackup(ctx, op.modo, a, conferir, c.pinos.Recursos["copia"], retencao)
+	}
 	if errors.Is(err, rotina.ErrRetencaoLocal) {
 		return resposta{Resultado: "backup_confirmado_retencao_nao_confirmada", Conjunto: &r.Conjunto, RetencaoLocal: respostaDaFalha(err).Resultado}, 3
 	}

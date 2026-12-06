@@ -47,3 +47,16 @@ func TestDigestPlanoBackupCompativelComJournalAnterior(t *testing.T) {
 		})
 	}
 }
+
+func TestDigestPlanoCandidatoIncluiInsumosSemAlterarHistorico(t *testing.T) {
+	a := Adocao{Alvo: strings.Repeat("a", 64), RevisaoSHA256: strings.Repeat("b", 64)}
+	historico := DigestPlanoBackup(a, Agendado)
+	a.InsumosSHA256 = strings.Repeat("c", 64)
+	if candidato := DigestPlanoBackup(a, Agendado); candidato == historico {
+		t.Fatal("insumos do candidato não alteraram o plano")
+	}
+	a.InsumosSHA256 = ""
+	if DigestPlanoBackup(a, Agendado) != historico {
+		t.Fatal("campo vazio alterou o digest histórico")
+	}
+}

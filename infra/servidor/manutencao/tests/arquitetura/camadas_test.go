@@ -14,7 +14,11 @@ const modulo = "github.com/eemtijca/frequenciapp/infra/servidor/manutencao"
 var fachadasPorComando = map[string][]string{
 	modulo + "/cmd/frequenciapp-agenda":                {modulo + "/internal/httpcliente"},
 	modulo + "/cmd/frequenciapp-manutencao":            {modulo + "/internal/diagnostico"},
+	modulo + "/cmd/frequenciapp-custodiar-catalogo":    {modulo + "/internal/catalogo"},
+	modulo + "/cmd/frequenciapp-lancador-backup":       {modulo + "/internal/lancador"},
+	modulo + "/cmd/frequenciapp-manutencao-backup":     {modulo + "/internal/lancador"},
 	modulo + "/cmd/frequenciapp-manutencao-supervisor": {modulo + "/internal/lancador"},
+	modulo + "/cmd/frequenciapp-provar-geracao":        {modulo + "/internal/geracoes"},
 	modulo + "/cmd/frequenciapp-notificar-falha":       {modulo + "/internal/httpcliente"},
 }
 

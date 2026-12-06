@@ -16,8 +16,14 @@ type tipoRecurso int
 const (
 	diretorioPrivado tipoRecurso = iota + 1
 	arquivoPrivado
+	arquivoPrivadoComHash
+	arquivoTrava
+	diretorioJournal
+	diretorioCustodia
+	diretorioProva
 	socketPrivado
 	executavel
+	executavelProva
 	// O_PATH abre o inode de um socket ou diretório sem acessar seu conteúdo.
 	oPath = 0x200000
 )
@@ -44,9 +50,9 @@ func abrirProtegido(c string, uid uint32, tipo tipoRecurso) (*os.File, syscall.S
 		flags := base | oPath | syscall.O_DIRECTORY
 		if ultimo {
 			switch tipo {
-			case socketPrivado, arquivoPrivado:
+			case socketPrivado:
 				flags = base | oPath
-			case executavel:
+			case arquivoPrivado, arquivoPrivadoComHash, arquivoTrava, executavel, executavelProva:
 				flags = base | syscall.O_NONBLOCK | syscall.O_RDONLY
 			}
 		}
@@ -75,12 +81,24 @@ func recursoSeguro(st syscall.Stat_t, uid uint32, tipo tipoRecurso) bool {
 	switch tipo {
 	case diretorioPrivado:
 		return st.Uid == uid && st.Mode == syscall.S_IFDIR|0700
-	case arquivoPrivado:
+	case diretorioJournal:
+		return st.Uid == uid && st.Mode == syscall.S_IFDIR|0750
+	case diretorioCustodia:
+		return st.Uid == uid && st.Mode == syscall.S_IFDIR|0750
+	case diretorioProva:
+		return st.Uid == uid && st.Mode == syscall.S_IFDIR|0750
+	case arquivoPrivado, arquivoPrivadoComHash:
 		return st.Uid == uid && st.Mode == syscall.S_IFREG|0600 && st.Nlink == 1
+	case arquivoTrava:
+		return st.Uid == uid && st.Mode&syscall.S_IFMT == syscall.S_IFREG &&
+			(st.Mode&0777 == 0600 || st.Mode&0777 == 0640) && st.Nlink == 1
 	case socketPrivado:
 		return st.Uid == uid && st.Mode&syscall.S_IFMT == syscall.S_IFSOCK && st.Nlink == 1
 	case executavel:
 		return (st.Uid == 0 || st.Uid == uid) && st.Mode&syscall.S_IFMT == syscall.S_IFREG && st.Mode&07022 == 0 && st.Mode&0100 != 0 && st.Nlink == 1
+	case executavelProva:
+		return (st.Uid == 0 || st.Uid == uid) && st.Mode&syscall.S_IFMT == syscall.S_IFREG && st.Mode&07022 == 0 &&
+			st.Mode&0100 != 0 && st.Mode&0001 != 0 && st.Nlink == 1
 	}
 	return false
 }
@@ -106,13 +124,17 @@ func lerAdministrativo(raiz *os.File, nome string, uid uint32) ([]byte, pino, er
 }
 
 func observarRecurso(r recurso, uid uint32) (pino, error) {
-	f, st, err := abrirProtegido(r.caminho, uid, r.tipo)
+	f, st, err := abrirProtegido(r.caminho, r.dono(uid), r.tipo)
 	if err != nil {
 		return pino{}, err
 	}
 	defer f.Close()
+	return pinoDeArquivo(f, st, r.tipo)
+}
+
+func pinoDeArquivo(f *os.File, st syscall.Stat_t, tipo tipoRecurso) (pino, error) {
 	p := identidade(st)
-	if r.tipo == executavel {
+	if tipo == executavel || tipo == executavelProva || tipo == arquivoPrivadoComHash {
 		const max = 64 << 20
 		if st.Size < 1 || st.Size > max {
 			return pino{}, errConfiguracao

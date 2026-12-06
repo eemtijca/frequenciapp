@@ -40,6 +40,23 @@ func abrirRaiz(caminho string) (*os.Root, error) {
 	return nil, errArmazenamento
 }
 
+func abrirRaizProva(caminho string) (*os.Root, error) {
+	r, err := os.OpenRoot(caminho)
+	if err != nil {
+		return nil, err
+	}
+	info, err := r.Stat(".")
+	if err == nil {
+		if _, ok := proprietario(info); ok && info.IsDir() &&
+			(info.Mode().Perm() == 0700 || info.Mode().Perm() == 0750) &&
+			info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) == 0 {
+			return r, nil
+		}
+	}
+	r.Close()
+	return nil, errArmazenamento
+}
+
 func abrirPrivado(raiz *os.Root, nome string) (*os.File, os.FileInfo, error) {
 	f, err := raiz.OpenFile(nome, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {

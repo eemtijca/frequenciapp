@@ -1,0 +1,34 @@
+# Custodiante separado: trava operacional e publicação atômica do catálogo.
+[Unit]
+Description=Custodiante do catálogo do backup agendado (não ativado)
+ConditionPathExists=/etc/frequenciapp/manutencao-go/custodiante.json
+PartOf=frequenciapp-manutencao-backup.service
+RefuseManualStart=yes
+
+[Service]
+Type=simple
+User=frequenciapp-custodia
+Group=frequenciapp-custodia
+WorkingDirectory=/
+UnsetEnvironment=LD_AUDIT LD_LIBRARY_PATH LD_PRELOAD TZ ZONEINFO
+ExecStart=/usr/bin/env -i -- /usr/local/libexec/frequenciapp/frequenciapp-custodiar-catalogo /etc/frequenciapp/manutencao-go/custodiante.json
+StandardInput=null
+StandardOutput=journal
+StandardError=journal
+Restart=no
+TimeoutStartSec=7min
+TimeoutStopSec=30s
+KillMode=control-group
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/var/lib/frequenciapp/catalogo /run/frequenciapp/custodia
+ReadOnlyPaths=/etc/frequenciapp/manutencao-go /var/lib/frequenciapp/journal /var/lib/frequenciapp/trava

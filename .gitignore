@@ -86,3 +86,7 @@ crash.*.log
 
 # Swagger UI vendor (gerado na instalação e no build)
 public/vendor/
+
+# Cache Python
+__pycache__/
+*.py[cod]
