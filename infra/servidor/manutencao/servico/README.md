@@ -27,13 +27,13 @@ O journal é `0750 root:frequenciapp-custodia`, com intenção/desfecho `0640`; 
 
 ## Matriz de identidades e grupos
 
-| Papel | UID/GID | Lê | Escreve |
-| --- | --- | --- | --- |
-| lançador | root, caps SETUID/SETGID/SETPCAP | journal, prova, catálogo (socket) | journal, prova, `/run/frequenciapp/journal` |
-| executor | dedicado, sem caps | journal, sockets, banco, cópia, token | cópia e destino Dropbox |
-| guardião | dedicado, grupo `frequenciapp-trava` | inode da trava e estado próprio | estado de continuidade perdida |
-| custodiante | dedicado, grupo `frequenciapp-custodia` | journal, catálogo, socket | catálogo |
-| helper | dedicado | artefato e fixtures da prova | temporário da prova |
+| Papel       | UID/GID                                 | Lê                                    | Escreve                                     |
+| ----------- | --------------------------------------- | ------------------------------------- | ------------------------------------------- |
+| lançador    | root, caps SETUID/SETGID/SETPCAP        | journal, prova, catálogo (socket)     | journal, prova, `/run/frequenciapp/journal` |
+| executor    | dedicado, sem caps                      | journal, sockets, banco, cópia, token | cópia e destino Dropbox                     |
+| guardião    | dedicado, grupo `frequenciapp-trava`    | inode da trava e estado próprio       | estado de continuidade perdida              |
+| custodiante | dedicado, grupo `frequenciapp-custodia` | journal, catálogo, socket             | catálogo                                    |
+| helper      | dedicado                                | artefato e fixtures da prova          | temporário da prova                         |
 
 As chaves privadas de serviço ficam fora do alcance do executor. Diretórios ancestrais exigem apenas travessia; onde não há escrita de grupo, o modo não concede escrita. O `frequenciapp-trava` deve ter travessia e leitura do arquivo `0640` pelo guardião.
 
