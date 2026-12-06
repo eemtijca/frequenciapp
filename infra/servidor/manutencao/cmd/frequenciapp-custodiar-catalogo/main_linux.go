@@ -23,8 +23,11 @@ func main() {
 	}
 	defer f.Close()
 	i, err := f.Stat()
+	if err != nil {
+		os.Exit(3)
+	}
 	st, ok := i.Sys().(*syscall.Stat_t)
-	if err != nil || !ok || !i.Mode().IsRegular() || i.Mode().Perm() != 0600 || st.Nlink != 1 ||
+	if !ok || !i.Mode().IsRegular() || i.Mode().Perm() != 0600 || st.Nlink != 1 ||
 		st.Uid != uint32(os.Geteuid()) || i.Size() < 1 || i.Size() > 64<<10 {
 		os.Exit(3)
 	}

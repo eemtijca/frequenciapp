@@ -41,8 +41,12 @@ func Abrir(diretorio string, uid uint32) (*Custodiante, error) {
 		return nil, errCatalogo
 	}
 	i, err := r.Stat(".")
+	if err != nil {
+		_ = r.Close()
+		return nil, errCatalogo
+	}
 	st, ok := i.Sys().(*syscall.Stat_t)
-	if err != nil || !ok || !i.IsDir() || i.Mode().Perm() != 0700 || st.Uid != uid {
+	if !ok || !i.IsDir() || i.Mode().Perm() != 0700 || st.Uid != uid {
 		_ = r.Close()
 		return nil, errCatalogo
 	}

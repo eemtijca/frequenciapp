@@ -87,12 +87,20 @@ func abrirRaiz(caminho string, pino Pino, compartilhado bool) (*os.Root, error) 
 		return nil, errCustodia
 	}
 	i, err := r.Stat(".")
+	if err != nil {
+		_ = r.Close()
+		return nil, errCustodia
+	}
 	st, ok := i.Sys().(*syscall.Stat_t)
+	if !ok {
+		_ = r.Close()
+		return nil, errCustodia
+	}
 	modo := (i.Mode().Perm() == 0700 || i.Mode().Perm() == 0750) && st.Uid == uint32(os.Geteuid())
 	if compartilhado {
 		modo = i.Mode().Perm() == 0750 && (st.Uid == 0 || st.Uid == uint32(os.Geteuid()))
 	}
-	if err != nil || !ok || !i.IsDir() || !modo || identidade(*st) != pino {
+	if !i.IsDir() || !modo || identidade(*st) != pino {
 		_ = r.Close()
 		return nil, errCustodia
 	}
@@ -122,8 +130,14 @@ func AbrirServidor(cfg ConfiguracaoServidor) (*Servidor, error) {
 		return nil, errCustodia
 	}
 	i, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		_ = cat.Close()
+		_ = j.Close()
+		return nil, errCustodia
+	}
 	st, ok := i.Sys().(*syscall.Stat_t)
-	if err != nil || !ok || !i.Mode().IsRegular() || (i.Mode().Perm() != 0600 && i.Mode().Perm() != 0640) || st.Nlink != 1 ||
+	if !ok || !i.Mode().IsRegular() || (i.Mode().Perm() != 0600 && i.Mode().Perm() != 0640) || st.Nlink != 1 ||
 		st.Uid != 0 && st.Uid != cfg.UIDCustodiante || identidade(*st) != cfg.PinoTrava {
 		_ = f.Close()
 		_ = cat.Close()
@@ -344,8 +358,11 @@ func lerRegular(raiz *os.Root, nome string) ([]byte, error) {
 	}
 	defer f.Close()
 	i, err := f.Stat()
+	if err != nil {
+		return nil, errCustodia
+	}
 	st, ok := i.Sys().(*syscall.Stat_t)
-	if err != nil || !ok || !i.Mode().IsRegular() || i.Mode().Perm() != 0600 || st.Nlink != 1 ||
+	if !ok || !i.Mode().IsRegular() || i.Mode().Perm() != 0600 || st.Nlink != 1 ||
 		(st.Uid != 0 && st.Uid != uint32(os.Geteuid())) || i.Size() < 1 || i.Size() > limiteMensagem {
 		return nil, errCustodia
 	}
