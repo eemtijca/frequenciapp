@@ -4,7 +4,9 @@ package rotina
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -61,9 +63,25 @@ func prepararRecuperacaoDropbox(t *testing.T) cenarioRecuperacao {
 		DestinatarioGPG: strings.Repeat("A", 40), Dropbox: adocaoDropbox,
 	}
 	base := "frequenciapp-20260115T000000Z-00000001"
+	dumpNome := base + ".dump.gpg"
+	dumpSHA := strings.Repeat("d", 64)
+	sidecarLinha := dumpSHA + "  " + dumpNome + "\n"
+	sidecarSHA := fmt.Sprintf("%x", sha256.Sum256([]byte(sidecarLinha)))
+	reciboSHA := strings.Repeat("c", 64)
+	manifesto := espelho.Manifesto{
+		Base: base, Destino: adocaoDropbox.Destino(),
+		Membros: []espelho.Membro{
+			{Nome: dumpNome, SHA256: dumpSHA, Bytes: 10},
+			{Nome: dumpNome + ".sha256", SHA256: sidecarSHA, Bytes: int64(len(sidecarLinha))},
+			{Nome: base + ".confirmado.json", SHA256: reciboSHA, Bytes: 1},
+		},
+	}
+	if !manifesto.Valido() {
+		t.Fatal("manifesto sintético inválido")
+	}
 	catalogo := CatalogoDropbox{
-		Conjunto:  copia.Conjunto{Base: base, ReciboSHA256: strings.Repeat("c", 64)},
-		Manifesto: espelho.Manifesto{Base: base, Destino: adocaoDropbox.Destino(), Membros: []espelho.Membro{{Nome: base + ".dump.gpg", SHA256: strings.Repeat("d", 64), Bytes: 1}}},
+		Conjunto:  copia.Conjunto{Base: base, ReciboSHA256: reciboSHA},
+		Manifesto: manifesto,
 	}
 	a := AdocaoRecuperacao{
 		Origem:           origem,
@@ -119,43 +137,68 @@ func retratoJournal(t *testing.T, raiz string) map[string]string {
 	return retrato
 }
 
-func guardaComJanela(aberta *bool, eventos *[]string, partidas *int) GuardaPartida {
-	return func(context.Context) error {
-		*partidas++
-		*eventos = append(*eventos, "partida")
-		if len(*eventos) < 2 || (*eventos)[len(*eventos)-2] != "autoridade" {
-			return errors.New("partida executada antes da última consulta de autoridade")
-		}
-		if *aberta {
+// estadoGuarda modela a janela e a ordem das consultas de autoridade. A janela
+// só fecha na consulta indicada; a primeira partida precisa ocorrer com
+// exatamente três consultas concluídas.
+type estadoGuarda struct {
+	consultas                int
+	aberta                   bool
+	abertaPorConsulta        []bool
+	fecharNaConsulta         int
+	partidas                 int
+	consultasPrimeiraPartida int
+	inversao                 bool
+}
+
+func (g *estadoGuarda) conferir(context.Context, AdocaoRecuperacao, string) error {
+	g.consultas++
+	g.abertaPorConsulta = append(g.abertaPorConsulta, g.aberta)
+	if g.fecharNaConsulta > 0 && g.consultas == g.fecharNaConsulta {
+		g.aberta = false
+	}
+	return nil
+}
+
+func (g *estadoGuarda) partida(context.Context) error {
+	g.partidas++
+	if g.partidas == 1 {
+		g.consultasPrimeiraPartida = g.consultas
+		if g.consultas != 3 {
+			g.inversao = true
 			return nil
 		}
-		return errSemPartida
 	}
+	if g.aberta {
+		return nil
+	}
+	return errSemPartida
 }
 
 func TestRestaurarDropboxConfirmadoPreservaJournalNaUltimaGuarda(t *testing.T) {
 	cenario := prepararRecuperacaoDropbox(t)
 	semearJournal(t, cenario.a)
 	antes := retratoJournal(t, cenario.journal)
-	janelaAberta := true
-	var eventos []string
-	conferir := func(context.Context, AdocaoRecuperacao, string) error {
-		eventos = append(eventos, "autoridade")
-		janelaAberta = false
-		return nil
-	}
+	guarda := &estadoGuarda{aberta: true, fecharNaConsulta: 3}
 	observarChamado := false
 	observar := func(context.Context, copia.Banco, string) (string, error) {
 		observarChamado = true
 		return strings.Repeat("e", 64), nil
 	}
-	partidas := 0
-	partida := guardaComJanela(&janelaAberta, &eventos, &partidas)
-	if _, err := RestaurarDropboxConfirmado(context.Background(), cenario.a, cenario.catalogo, cenario.prova, cenario.dropbox, conferir, observar, partida); !errors.Is(err, errSemPartida) {
+	_, err := RestaurarDropboxConfirmado(context.Background(), cenario.a, cenario.catalogo, cenario.prova, cenario.dropbox, guarda.conferir, observar, guarda.partida)
+	if guarda.consultasPrimeiraPartida != 3 {
+		t.Fatalf("primeira partida com %d consultas; esperado exatamente 3", guarda.consultasPrimeiraPartida)
+	}
+	if guarda.inversao {
+		t.Fatal("a primeira partida ocorreu antes da consulta final")
+	}
+	if !errors.Is(err, errSemPartida) {
 		t.Fatalf("erro = %v; esperado recusa da última guarda", err)
 	}
-	if partidas != 1 {
-		t.Fatalf("partida chamada %d vezes; esperado 1", partidas)
+	if guarda.partidas != 1 {
+		t.Fatalf("partida chamada %d vezes; esperado 1", guarda.partidas)
+	}
+	if len(guarda.abertaPorConsulta) < 3 || !guarda.abertaPorConsulta[0] || !guarda.abertaPorConsulta[1] {
+		t.Fatalf("as duas consultas anteriores deveriam manter a janela aberta: %v", guarda.abertaPorConsulta)
 	}
 	if observarChamado {
 		t.Fatal("observação foi chamada após a recusa da guarda")
@@ -168,12 +211,19 @@ func TestRestaurarDropboxConfirmadoPreservaJournalNaUltimaGuarda(t *testing.T) {
 	}
 }
 
-type dublêBaixador struct{ chamadas int }
+type dublêBaixador struct {
+	chamadas int
+	estagio  string
+	falhar   bool
+}
 
 func (d *dublêBaixador) ConfereAdocao(espelho.AdocaoDropbox) bool { return true }
 func (d *dublêBaixador) Baixar(context.Context, string, espelho.Manifesto) (string, error) {
 	d.chamadas++
-	return "", errors.New("download inesperado")
+	if d.falhar {
+		return "", errors.New("download inesperado")
+	}
+	return d.estagio, nil
 }
 
 type dublêRestaurador struct{ chamadas int }
@@ -183,32 +233,35 @@ func (d *dublêRestaurador) RestaurarAutorizado(context.Context, copia.Banco, co
 	return nil
 }
 
-func TestRestaurarDropboxComNaoBaixaNemRestauraNaUltimaGuarda(t *testing.T) {
+func TestRestaurarDropboxComJanelaAbertaConfirmaDesfecho(t *testing.T) {
 	cenario := prepararRecuperacaoDropbox(t)
 	semearJournal(t, cenario.a)
-	antes := retratoJournal(t, cenario.journal)
-	janelaAberta := true
-	var eventos []string
-	conferir := func(context.Context, AdocaoRecuperacao, string) error {
-		eventos = append(eventos, "autoridade")
-		janelaAberta = false
-		return nil
+	antes, err := execucao.InspecionarRetrato(cenario.journal, cenario.a.Origem.Alvo, "")
+	if err != nil {
+		t.Fatal(err)
 	}
+	guarda := &estadoGuarda{aberta: true}
 	observarChamado := false
 	observar := func(context.Context, copia.Banco, string) (string, error) {
 		observarChamado = true
 		return strings.Repeat("e", 64), nil
 	}
-	partidas := 0
-	partida := guardaComJanela(&janelaAberta, &eventos, &partidas)
-	baixador, restaurador := &dublêBaixador{}, &dublêRestaurador{}
-	if _, err := restaurarDropboxCom(context.Background(), cenario.a, cenario.catalogo, cenario.prova, baixador, restaurador, conferir, observar, partida); !errors.Is(err, errSemPartida) {
-		t.Fatalf("erro = %v; esperado recusa da última guarda", err)
+	baixador := &dublêBaixador{estagio: t.TempDir()}
+	restaurador := &dublêRestaurador{}
+	if _, err := restaurarDropboxCom(context.Background(), cenario.a, cenario.catalogo, cenario.prova, baixador, restaurador, guarda.conferir, observar, guarda.partida); err != nil {
+		t.Fatalf("controle com janela aberta falhou: %v", err)
 	}
-	if partidas != 1 || baixador.chamadas != 0 || restaurador.chamadas != 0 || observarChamado {
-		t.Fatalf("chamadas inesperadas: partida=%d, download=%d, restauração=%d, observação=%t", partidas, baixador.chamadas, restaurador.chamadas, observarChamado)
+	if guarda.inversao || guarda.consultasPrimeiraPartida != 3 || guarda.partidas != 2 {
+		t.Fatalf("ordem inesperada no controle: inversao=%t, primeira=%d, partidas=%d", guarda.inversao, guarda.consultasPrimeiraPartida, guarda.partidas)
 	}
-	if !reflect.DeepEqual(antes, retratoJournal(t, cenario.journal)) {
-		t.Fatal("o journal preexistente foi alterado")
+	if baixador.chamadas != 1 || restaurador.chamadas != 1 || !observarChamado {
+		t.Fatalf("chamadas inesperadas: download=%d, restauração=%d, observação=%t", baixador.chamadas, restaurador.chamadas, observarChamado)
+	}
+	depois, err := execucao.InspecionarRetrato(cenario.journal, cenario.a.Origem.Alvo, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if depois.Pendente != "" || depois.Encerradas != antes.Encerradas+1 {
+		t.Fatalf("desfecho não confirmado no journal: pendente=%q, encerradas=%d -> %d", depois.Pendente, antes.Encerradas, depois.Encerradas)
 	}
 }
