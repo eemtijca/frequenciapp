@@ -254,7 +254,7 @@ func ExecutarLancador(ctx context.Context, args []string, saida io.Writer, prova
 	if err != nil {
 		return responder(saida, resposta{Resultado: "configuracao_recusada"}, 3)
 	}
-	escritor, err := abrirJournalServidor(c, comp, chave)
+	escritor, err := abrirJournalServidor(c, comp, pinos, chave)
 	if err != nil {
 		return responder(saida, resposta{Resultado: "configuracao_recusada"}, 3)
 	}

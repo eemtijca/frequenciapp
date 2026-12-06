@@ -2,8 +2,8 @@
 [Unit]
 Description=Backup agendado do FrequenciApp pelo candidato Go (não ativado)
 ConditionPathExists=/etc/frequenciapp/manutencao-go/agendamento-backup-candidato
-Requires=frequenciapp-custodiar-catalogo.service frequenciapp-prova.socket frequenciapp-journal.socket
-After=frequenciapp-custodiar-catalogo.service frequenciapp-prova.socket frequenciapp-journal.socket
+Requires=frequenciapp-custodiar-catalogo.service frequenciapp-guardiao.socket frequenciapp-prova.socket frequenciapp-journal.socket
+After=frequenciapp-custodiar-catalogo.service frequenciapp-guardiao.socket frequenciapp-prova.socket frequenciapp-journal.socket
 RefuseManualStart=yes
 
 [Service]
@@ -34,5 +34,5 @@ ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-ReadWritePaths=/var/lib/frequenciapp/backup /var/lib/frequenciapp/journal /run/frequenciapp/prova /run/frequenciapp/journal
-ReadOnlyPaths=/etc/frequenciapp/manutencao-go /var/lib/frequenciapp/catalogo /run/frequenciapp/custodia
+ReadWritePaths=/var/lib/frequenciapp/backup /var/lib/frequenciapp/journal /var/lib/frequenciapp/custodia /run/frequenciapp/prova /run/frequenciapp/journal
+ReadOnlyPaths=/etc/frequenciapp/manutencao-go /var/lib/frequenciapp/catalogo /run/frequenciapp/custodia /run/frequenciapp/guardiao

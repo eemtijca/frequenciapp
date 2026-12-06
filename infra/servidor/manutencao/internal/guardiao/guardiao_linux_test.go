@@ -135,3 +135,58 @@ func TestFalhaDeAutenticacaoDoRespondente(t *testing.T) {
 		t.Fatal("respondente com outra chave foi aceito")
 	}
 }
+
+func TestGuardiaoNaoReadquireAposContinuidadePerdida(t *testing.T) {
+	cfg, l, _ := cenario(t)
+	if err := os.WriteFile(cfg.Estado, []byte(`{"versao":1,"estado":"continuidade-perdida","em":"2026-12-06T12:00:00Z"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := AbrirServidor(cfg, nil, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Fechar()
+	if !s.PerdaContinuidade() {
+		t.Fatal("estado durável de perda não foi reconhecido")
+	}
+	f, err := os.OpenFile(cfg.Trava, os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatalf("guardião readquiriu a trava após perda durável: %v", err)
+	}
+}
+
+func TestDecodificaEntradaDoFileDescriptorStore(t *testing.T) {
+	raw := []byte(`["trava",33152,8,1,4242,0,0,"/run/teste",2]`)
+	e, err := decodificarEntrada(raw)
+	if err != nil || e.Nome != "trava" || e.Modo != 33152 || e.MajorDev != 8 || e.MinorDev != 1 || e.Inode != 4242 {
+		t.Fatalf("entrada inesperada: %+v, %v", e, err)
+	}
+	if _, err := decodificarEntrada([]byte(`["trava"]`)); err == nil {
+		t.Fatal("entrada incompleta aceita")
+	}
+}
+
+func TestGuardiaoAtestaSomenteOperacional(t *testing.T) {
+	cfg, l, publica := cenario(t)
+	s, err := AbrirServidor(cfg, nil, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Fechar()
+	ctx, cancelar := context.WithCancel(t.Context())
+	defer cancelar()
+	go func() { _ = s.Servir(ctx) }()
+	cliente, err := AbrirCliente(cfg.Socket, cfg.UIDCliente, cfg.GIDCliente, publica)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cliente.Close()
+	assinatura, err := cliente.Atestar(t.Context(), []byte("tentativa"))
+	if err != nil || len(assinatura) != 64 {
+		t.Fatalf("atestação recusada: %v", err)
+	}
+}

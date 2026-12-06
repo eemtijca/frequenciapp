@@ -9,6 +9,7 @@ import (
 	"io"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/adocao"
@@ -55,6 +56,10 @@ type selecaoComposicao struct {
 	Setpriv           string `json:"setpriv"`
 	SocketProva       string `json:"socketProva"`
 	SocketJournal     string `json:"socketJournal"`
+	Custodia          string `json:"custodia"`
+	Guardiao          string `json:"guardiao"`
+	UnidadeGuardiao   string `json:"unidadeGuardiao"`
+	ChaveGuardiao     string `json:"chaveGuardiao"`
 	UIDProva          uint32 `json:"uidProva"`
 	GIDProva          uint32 `json:"gidProva"`
 	UIDLancador       uint32 `json:"uidLancador"`
@@ -143,6 +148,9 @@ func (c composicaoBackup) valido(raiz string) bool {
 		!caminhoValido(c.Selecao.ChavePrivadaProva) || !chaveValida(c.Selecao.ChaveProva) ||
 		!chaveValida(c.Selecao.ChaveCatalogo) ||
 		!caminhoValido(c.Selecao.SocketProva) || !caminhoValido(c.Selecao.SocketJournal) ||
+		!caminhoValido(c.Selecao.Custodia) || !caminhoValido(c.Selecao.Guardiao) ||
+		!strings.HasSuffix(c.Selecao.UnidadeGuardiao, ".service") || strings.ContainsAny(c.Selecao.UnidadeGuardiao, "/\x00") ||
+		!chaveValida(c.Selecao.ChaveGuardiao) ||
 		!caminhoValido(c.Corte.Socket) || !caminhoValido(c.Dropbox.ArquivoToken) || !caminhoValido(c.Dropbox.Trava) ||
 		!caminhoValido(c.Catalogo.Diretorio) || !caminhoValido(c.Catalogo.Socket) ||
 		c.Catalogo.UIDCustodiante == 0 || c.Catalogo.GIDCustodiante == 0 ||
@@ -154,7 +162,8 @@ func (c composicaoBackup) valido(raiz string) bool {
 	// podem se sobrepor.
 	caminhos := []string{c.Selecao.Diretorio, c.Selecao.TemporarioProva, c.Selecao.Helper, c.Corte.Socket,
 		c.Dropbox.ArquivoToken, c.Dropbox.Trava, c.Catalogo.Diretorio, c.Catalogo.Socket,
-		c.Selecao.SocketProva, c.Selecao.SocketJournal, c.Selecao.Executor, c.Selecao.Setpriv, c.Selecao.ChavePrivadaProva}
+		c.Selecao.SocketProva, c.Selecao.SocketJournal, c.Selecao.Executor, c.Selecao.Setpriv, c.Selecao.ChavePrivadaProva,
+		c.Selecao.Custodia, c.Selecao.Guardiao}
 	for i, caminho := range caminhos {
 		if sobreposto(caminho, raiz) {
 			return false
@@ -178,6 +187,8 @@ func (c composicaoBackup) recursos() map[string]recurso {
 		"setpriv":           {caminho: c.Selecao.Setpriv, tipo: executavel},
 		"diretorioProva":    {caminho: filepath.Dir(c.Selecao.SocketProva), tipo: diretorioServico},
 		"diretorioJournal":  {caminho: filepath.Dir(c.Selecao.SocketJournal), tipo: diretorioServico},
+		"custodia":          {caminho: c.Selecao.Custodia, tipo: diretorioServico},
+		"diretorioGuardiao": {caminho: filepath.Dir(c.Selecao.Guardiao), tipo: diretorioServico},
 		"socketCorte":       {caminho: c.Corte.Socket, tipo: socketPrivado, uid: c.Corte.UIDPar, uidProprio: true},
 		"tokenDropbox":      {caminho: c.Dropbox.ArquivoToken, tipo: arquivoPrivadoComHash},
 		"travaDropbox":      {caminho: c.Dropbox.Trava, tipo: arquivoPrivado},

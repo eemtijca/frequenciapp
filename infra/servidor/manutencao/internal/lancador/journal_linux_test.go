@@ -7,9 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/guardiao"
 )
 
 func TestEscritorJournalPublicaBytesCanonicos(t *testing.T) {
@@ -18,7 +21,14 @@ func TestEscritorJournalPublicaBytesCanonicos(t *testing.T) {
 		t.Fatal(err)
 	}
 	journal := filepath.Join(base, "journal")
-	if err := os.Mkdir(journal, 0750); err != nil {
+	custodia := filepath.Join(base, "custodia")
+	catalogo := filepath.Join(base, "catalogo")
+	for _, d := range []string{journal, custodia, catalogo} {
+		if err := os.Mkdir(d, 0750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(catalogo, 0700); err != nil {
 		t.Fatal(err)
 	}
 	socket := filepath.Join(base, "journal.sock")
@@ -37,11 +47,63 @@ func TestEscritorJournalPublicaBytesCanonicos(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	cus, err := os.OpenRoot(custodia)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := os.OpenRoot(catalogo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trava := filepath.Join(base, "trava")
+	if err := os.WriteFile(trava, nil, 0640); err != nil {
+		t.Fatal(err)
+	}
+	ti, err := os.Stat(trava)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := ti.Sys().(*syscall.Stat_t)
+	guardaPublica, guardaPrivada, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guardaChave := filepath.Join(base, "guardiao.key")
+	if err := os.WriteFile(guardaChave, guardaPrivada, 0600); err != nil {
+		t.Fatal(err)
+	}
+	guardaSocket := filepath.Join(base, "guardiao.sock")
+	guardaListener, err := net.ListenUnix("unix", &net.UnixAddr{Name: guardaSocket, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guarda, err := guardiao.AbrirServidor(guardiao.Configuracao{
+		Socket: guardaSocket, Trava: trava, Estado: filepath.Join(base, "perda.json"),
+		Pino:       guardiao.Pino{Dispositivo: uint64(st.Dev), Inode: st.Ino},
+		UIDProprio: uint32(os.Geteuid()), GIDProprio: uint32(os.Getegid()),
+		UIDCliente: uint32(os.Geteuid()), GIDCliente: uint32(os.Getegid()),
+		ChavePrivada: guardaChave,
+	}, nil, guardaListener)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer guarda.Fechar()
+	guardaCtx, pararGuarda := context.WithCancel(t.Context())
+	defer pararGuarda()
+	go func() { _ = guarda.Servir(guardaCtx) }()
+	clienteGuarda, err := guardiao.AbrirCliente(guardaSocket, uint32(os.Geteuid()), uint32(os.Getegid()), guardaPublica)
+	if err != nil {
+		t.Fatal(err)
+	}
 	alvo := strings.Repeat("a", 64)
 	plano := strings.Repeat("b", 64)
-	s := &journalServidor{raiz: raiz, alvo: alvo, uidExecutor: uint32(os.Geteuid()),
-		gidExecutor: uint32(os.Getegid()), gidCustodia: uint32(os.Getegid()), chave: privada, socket: socket}
+	s := &journalServidor{raiz: raiz, custodia: cus, catalogo: cat, alvo: alvo, uidExecutor: uint32(os.Geteuid()),
+		gidExecutor: uint32(os.Getegid()), gidCustodia: uint32(os.Getegid()), chave: privada,
+		chaveGuardiao: guardaPublica, guarda: clienteGuarda,
+		pino:       guardiao.Pino{Dispositivo: uint64(st.Dev), Inode: st.Ino},
+		composicao: strings.Repeat("d", 64), unidade: "teste.service", socket: socket}
 	defer s.Fechar()
+	_ = time.Now()
 	ctx, cancelar := context.WithCancel(t.Context())
 	defer cancelar()
 	go func() { _ = s.Servir(ctx, l) }()
@@ -56,7 +118,7 @@ func TestEscritorJournalPublicaBytesCanonicos(t *testing.T) {
 	if err := cliente.PublicarIntencao(t.Context(), operacao, intencao); err != nil {
 		t.Fatal(err)
 	}
-	desfecho := []byte(`{"versao":1,"evidencia":{"intencaoSha256":"` + execucao.DigestPublicado(intencao) + `","desfecho":"aplicado","provaSha256":"` + strings.Repeat("c", 64) + `"},"em":"` + em + `"}` + "\n")
+	desfecho := []byte(`{"versao":1,"evidencia":{"intencaoSha256":"` + execucao.DigestPublicado(intencao) + `","desfecho":"sem-efeito","provaSha256":"` + strings.Repeat("c", 64) + `"},"em":"` + em + `"}` + "\n")
 	if err := cliente.PublicarDesfecho(t.Context(), execucao.Tentativa{Operacao: operacao}, desfecho); err != nil {
 		t.Fatal(err)
 	}

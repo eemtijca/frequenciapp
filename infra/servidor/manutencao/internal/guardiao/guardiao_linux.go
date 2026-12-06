@@ -48,7 +48,10 @@ type Configuracao struct {
 	GIDProprio   uint32 `json:"gidProprio"`
 	UIDCliente   uint32 `json:"uidCliente"`
 	GIDCliente   uint32 `json:"gidCliente"`
+	UIDLancador  uint32 `json:"uidLancador,omitempty"`
+	GIDLancador  uint32 `json:"gidLancador,omitempty"`
 	ChavePrivada string `json:"chavePrivada"`
+	Unidade      string `json:"unidade"`
 	UIDDonoTrava uint32 `json:"uidDonoTrava"`
 	GIDDonoTrava uint32 `json:"gidDonoTrava"`
 	ModoTrava    uint32 `json:"modoTrava"`
@@ -68,6 +71,7 @@ type pedido struct {
 	Versao  int    `json:"versao"`
 	Acao    string `json:"acao"`
 	Desafio []byte `json:"desafio,omitempty"`
+	Dados   []byte `json:"dados,omitempty"`
 }
 
 type resposta struct {
@@ -110,6 +114,9 @@ func carregarChave(caminho string, uid uint32) (ed25519.PrivateKey, error) {
 }
 
 func validarTrava(f *os.File, cfg Configuracao) bool {
+	if f == nil {
+		return false
+	}
 	i, err := f.Stat()
 	if err != nil {
 		return false
@@ -173,7 +180,19 @@ func AbrirServidor(cfg Configuracao, travaHerdada *os.File, listener *net.UnixLi
 	if err != nil {
 		return nil, err
 	}
+	if cfg.Unidade != "" && !validarUnidade(cfg.Unidade) {
+		return nil, ErrGuardiao
+	}
 	s := &Servidor{cfg: cfg, chave: chave, listener: listener}
+	perda, err := estadoContinuidadePerdida(cfg.Estado)
+	if err != nil {
+		return nil, err
+	}
+	if perda {
+		s.perda = true
+		s.trava = travaHerdada
+		return s, nil
+	}
 	if travaHerdada != nil {
 		s.trava = travaHerdada
 		if !validarTrava(s.trava, cfg) || !travaMantida(s.trava) {
@@ -208,7 +227,57 @@ func (s *Servidor) ArmazenarNoGerente() error {
 	if err := sdArmazenar(s.trava.Fd(), "trava", "trava retida"); err != nil {
 		return ErrGuardiao
 	}
-	return nil
+	return s.provarRetencao()
+}
+
+func validarUnidade(unidade string) bool {
+	if unidade == "" || !strings.HasSuffix(unidade, ".service") || strings.ContainsAny(unidade, "/\x00") {
+		return false
+	}
+	b, err := os.ReadFile("/proc/self/cgroup")
+	if err != nil || len(b) > 4096 {
+		return false
+	}
+	for _, linha := range strings.Split(string(b), "\n") {
+		if !strings.HasPrefix(linha, "0::") {
+			continue
+		}
+		caminho := strings.TrimPrefix(linha, "0::")
+		return caminho == "/"+unidade || strings.HasSuffix(caminho, "/"+unidade)
+	}
+	return false
+}
+
+func estadoContinuidadePerdida(caminho string) (bool, error) {
+	f, err := os.OpenFile(caminho, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, ErrGuardiao
+	}
+	defer f.Close()
+	i, err := f.Stat()
+	if err != nil {
+		return false, ErrGuardiao
+	}
+	st, ok := i.Sys().(*syscall.Stat_t)
+	if !ok || !i.Mode().IsRegular() || i.Mode().Perm() != 0600 || st.Nlink != 1 ||
+		(st.Uid != 0 && st.Uid != uint32(os.Geteuid())) || i.Size() < 1 || i.Size() > limiteMensagem {
+		return false, ErrGuardiao
+	}
+	b := make([]byte, i.Size())
+	if _, err := io.ReadFull(f, b); err != nil {
+		return false, ErrGuardiao
+	}
+	var estado struct {
+		Versao int    `json:"versao"`
+		Estado string `json:"estado"`
+	}
+	if json.Unmarshal(b, &estado) != nil || estado.Versao != versaoGuardiao || estado.Estado != "continuidade-perdida" {
+		return false, ErrGuardiao
+	}
+	return true, nil
 }
 
 func (s *Servidor) PerdaContinuidade() bool {
@@ -227,6 +296,11 @@ func (s *Servidor) Pronto() error {
 	if !validarTrava(s.trava, s.cfg) || !travaMantida(s.trava) {
 		s.marcarPerda()
 		return ErrGuardiao
+	}
+	if s.cfg.Unidade != "" {
+		if err := s.provarRetencao(); err != nil {
+			return ErrGuardiao
+		}
 	}
 	return sdPronto()
 }
@@ -313,7 +387,8 @@ func (s *Servidor) Servir(ctx context.Context) error {
 
 func (s *Servidor) atender(ctx context.Context, c *net.UnixConn) {
 	defer c.Close()
-	if !peerEsperado(c, s.cfg.UIDCliente, s.cfg.GIDCliente) {
+	if !peerEsperado(c, s.cfg.UIDCliente, s.cfg.GIDCliente) &&
+		!(s.cfg.UIDLancador != 0 && peerEsperado(c, s.cfg.UIDLancador, s.cfg.GIDLancador)) {
 		return
 	}
 	_ = c.SetDeadline(time.Now().Add(2 * time.Minute))
@@ -331,7 +406,7 @@ func (s *Servidor) atender(ctx context.Context, c *net.UnixConn) {
 			return
 		}
 		if s.operacional() {
-			if q.Acao != "conferir" && q.Acao != "diagnostico" {
+			if q.Acao != "conferir" && q.Acao != "diagnostico" && q.Acao != "atestar" {
 				return
 			}
 		} else if q.Acao != "diagnostico" {
@@ -340,6 +415,12 @@ func (s *Servidor) atender(ctx context.Context, c *net.UnixConn) {
 		r := resposta{Versao: versaoGuardiao, OK: true, Perda: !s.operacional()}
 		if !r.Perda {
 			r.Pino = s.cfg.Pino
+			if q.Acao == "atestar" {
+				if len(q.Dados) == 0 || len(q.Dados) > 64<<10 {
+					return
+				}
+				r.Assinatura = ed25519.Sign(s.chave, mensagemAtestado(q.Dados))
+			}
 		}
 		if escreverMensagem(c, r) != nil {
 			return
@@ -348,7 +429,14 @@ func (s *Servidor) atender(ctx context.Context, c *net.UnixConn) {
 }
 
 func (s *Servidor) operacional() bool {
-	if s == nil || s.perda {
+	if s == nil {
+		return false
+	}
+	if s.perda {
+		return false
+	}
+	if s.trava == nil {
+		s.marcarPerda()
 		return false
 	}
 	if !validarTrava(s.trava, s.cfg) || !travaMantida(s.trava) {
@@ -356,6 +444,13 @@ func (s *Servidor) operacional() bool {
 		return false
 	}
 	return true
+}
+
+// MensagemAtestado devolve o domínio assinado pelo guardião.
+func MensagemAtestado(dados []byte) []byte { return mensagemAtestado(dados) }
+
+func mensagemAtestado(dados []byte) []byte {
+	return append([]byte("frequenciapp/guardiao/atestado/v1\x00"), dados...)
 }
 
 func mensagemDesafio(desafio []byte) []byte {
@@ -416,7 +511,7 @@ type Cliente struct {
 }
 
 func AbrirCliente(socket string, uid, gid uint32, publica ed25519.PublicKey) (*Cliente, error) {
-	if !caminhoAbsoluto(socket) || uid == 0 || gid == 0 || len(publica) != ed25519.PublicKeySize {
+	if !caminhoAbsoluto(socket) || len(publica) != ed25519.PublicKeySize {
 		return nil, ErrGuardiao
 	}
 	c, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: socket, Net: "unix"})
@@ -441,7 +536,7 @@ func AbrirCliente(socket string, uid, gid uint32, publica ed25519.PublicKey) (*C
 	return cliente, nil
 }
 
-func (c *Cliente) pedir(ctx context.Context, acao string) (resposta, error) {
+func (c *Cliente) pedir(ctx context.Context, p pedido) (resposta, error) {
 	if c == nil || c.conn == nil || ctx == nil || ctx.Err() != nil {
 		return resposta{}, ErrGuardiao
 	}
@@ -452,7 +547,8 @@ func (c *Cliente) pedir(ctx context.Context, acao string) (resposta, error) {
 		deadline = time.Now().Add(30 * time.Second)
 	}
 	_ = c.conn.SetDeadline(deadline)
-	if err := escreverMensagem(c.conn, pedido{Versao: versaoGuardiao, Acao: acao}); err != nil {
+	p.Versao = versaoGuardiao
+	if err := escreverMensagem(c.conn, p); err != nil {
 		return resposta{}, ErrGuardiao
 	}
 	var r resposta
@@ -465,7 +561,7 @@ func (c *Cliente) pedir(ctx context.Context, acao string) (resposta, error) {
 // Conferir falha se a trava não está mais retida ou o guardião perdeu a
 // continuidade. Não fixa o pino; use ConferirCom quando ele for conhecido.
 func (c *Cliente) Conferir(ctx context.Context) error {
-	r, err := c.pedir(ctx, "conferir")
+	r, err := c.pedir(ctx, pedido{Acao: "conferir"})
 	if err != nil || r.Perda {
 		return ErrGuardiao
 	}
@@ -477,15 +573,28 @@ func (c *Cliente) ConferirCom(ctx context.Context, esperado Pino) error {
 	if !esperado.valido() {
 		return ErrGuardiao
 	}
-	r, err := c.pedir(ctx, "conferir")
+	r, err := c.pedir(ctx, pedido{Acao: "conferir"})
 	if err != nil || r.Perda || r.Pino != esperado {
 		return ErrGuardiao
 	}
 	return nil
 }
 
+// Atestar obtém uma assinatura do guardião operacional sobre dados exatos.
+func (c *Cliente) Atestar(ctx context.Context, dados []byte) ([]byte, error) {
+	if len(dados) == 0 || len(dados) > 64<<10 {
+		return nil, ErrGuardiao
+	}
+	r, err := c.pedir(ctx, pedido{Acao: "atestar", Dados: dados})
+	if err != nil || r.Perda || len(r.Assinatura) != ed25519.SignatureSize ||
+		!ed25519.Verify(c.publica, mensagemAtestado(dados), r.Assinatura) {
+		return nil, ErrGuardiao
+	}
+	return r.Assinatura, nil
+}
+
 func (c *Cliente) Diagnostico(ctx context.Context) (bool, error) {
-	r, err := c.pedir(ctx, "diagnostico")
+	r, err := c.pedir(ctx, pedido{Acao: "diagnostico"})
 	if err != nil {
 		return false, ErrGuardiao
 	}

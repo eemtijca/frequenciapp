@@ -94,6 +94,7 @@ def validar(binario, lancador, helper, custodia, guardiao, scratch):
         for origem, destino in (
             (Path("/usr/bin/env"), "/usr/bin/env"),
             (Path("/usr/bin/false"), "/usr/bin/false"),
+            (Path("/usr/bin/true"), "/usr/bin/true"),
             (binario, EXECUTAVEL),
             (lancador, LANCADOR),
             (helper, HELPER),
@@ -105,10 +106,11 @@ def validar(binario, lancador, helper, custodia, guardiao, scratch):
             shutil.copy2(origem, arquivo)
         for caminho in ("var/lib/frequenciapp", "var/lib/frequenciapp/catalogo",
                         "var/lib/frequenciapp/journal", "var/lib/frequenciapp/trava",
-                        "var/lib/frequenciapp/backup", "run/frequenciapp",
+                        "var/lib/frequenciapp/backup", "var/lib/frequenciapp/custodia", "run/frequenciapp",
                         "run/frequenciapp/prova", "run/frequenciapp/journal", "run/frequenciapp/custodia",
                         "run/frequenciapp/guardiao", "etc/frequenciapp/custodia",
-                        "etc/frequenciapp/guardiao", "var/lib/frequenciapp/guardiao",
+                        "etc/frequenciapp/guardiao", "etc/dbus-1/system.d",
+                        "var/lib/frequenciapp/guardiao",
                         "var/log/frequenciapp"):
             (raiz / caminho).mkdir(parents=True, exist_ok=True)
         servico = unidades / f"{NOME}.service"
@@ -120,9 +122,12 @@ def validar(binario, lancador, helper, custodia, guardiao, scratch):
         catalogo_socket = unidades / "frequenciapp-catalogo.socket"
         guardiao_socket = unidades / "frequenciapp-guardiao.socket"
         ativacao_prova = unidades / "frequenciapp-prova-ativacao.service"
+        entrada_cron = unidades / "frequenciapp-manutencao-backup-entrada.service"
         for arquivo in (servico, timer, custodia_servico, guardiao_servico, prova_socket,
-                        journal_socket, catalogo_socket, guardiao_socket, ativacao_prova):
+                        journal_socket, catalogo_socket, guardiao_socket, ativacao_prova, entrada_cron):
             shutil.copyfile(DIRETORIO / arquivo.name, arquivo)
+        shutil.copyfile(DIRETORIO / "org.frequenciapp.guardiao.conf",
+                        raiz / "etc/dbus-1/system.d/org.frequenciapp.guardiao.conf")
         analisar(servico, "Service", {
             "Type": "oneshot", "User": "root", "Group": "root", "SupplementaryGroups": "frequenciapp-custodia", "WorkingDirectory": "/",
             "UnsetEnvironment": "LD_AUDIT LD_LIBRARY_PATH LD_PRELOAD TZ ZONEINFO",
@@ -134,11 +139,11 @@ def validar(binario, lancador, helper, custodia, guardiao, scratch):
             "ProtectHome": "yes", "PrivateTmp": "yes", "PrivateDevices": "yes",
             "ProtectKernelTunables": "yes", "ProtectKernelModules": "yes",
             "ProtectControlGroups": "yes", "RestrictAddressFamilies": "AF_UNIX AF_INET AF_INET6",
-            "ReadWritePaths": "/var/lib/frequenciapp/backup /var/lib/frequenciapp/journal /run/frequenciapp/prova /run/frequenciapp/journal",
-            "ReadOnlyPaths": "/etc/frequenciapp/manutencao-go /var/lib/frequenciapp/catalogo /run/frequenciapp/custodia",
+            "ReadWritePaths": "/var/lib/frequenciapp/backup /var/lib/frequenciapp/journal /var/lib/frequenciapp/custodia /run/frequenciapp/prova /run/frequenciapp/journal",
+            "ReadOnlyPaths": "/etc/frequenciapp/manutencao-go /var/lib/frequenciapp/catalogo /run/frequenciapp/custodia /run/frequenciapp/guardiao",
             "Sockets": "frequenciapp-prova.socket frequenciapp-journal.socket",
-        }, {"Requires": f"{NOME_CUSTODIO}.service frequenciapp-prova.socket frequenciapp-journal.socket",
-           "After": f"{NOME_CUSTODIO}.service frequenciapp-prova.socket frequenciapp-journal.socket"})
+        }, {"Requires": f"{NOME_CUSTODIO}.service frequenciapp-guardiao.socket frequenciapp-prova.socket frequenciapp-journal.socket",
+           "After": f"{NOME_CUSTODIO}.service frequenciapp-guardiao.socket frequenciapp-prova.socket frequenciapp-journal.socket"})
         analisar(timer, "Timer", {
             "OnCalendar": CALENDARIO, "AccuracySec": "1s", "RandomizedDelaySec": "0",
             "Persistent": "no", "Unit": servico.name,
@@ -185,7 +190,8 @@ def validar(binario, lancador, helper, custodia, guardiao, scratch):
         executar("systemd-analyze", "--no-pager", f"--root={raiz}", "--generators=no",
                  "--man=no", "--recursive-errors=yes", "verify", str(servico), str(timer),
                  str(custodia_servico), str(guardiao_servico), str(prova_socket),
-                 str(journal_socket), str(catalogo_socket), str(guardiao_socket), str(ativacao_prova))
+                 str(journal_socket), str(catalogo_socket), str(guardiao_socket), str(ativacao_prova),
+                 str(entrada_cron))
         print("Candidato, lançador, helper e custodiante verificados em raiz descartável.")
     resultado = executar("systemd-analyze", "--no-pager", "--iterations=2",
                          "--base-time=2026-11-29 05:31:00 UTC", "calendar", CALENDARIO)

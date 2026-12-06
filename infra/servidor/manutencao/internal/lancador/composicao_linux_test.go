@@ -56,12 +56,19 @@ func TestComposicaoBackupCarregaSomenteComPinosExatos(t *testing.T) {
 	precisa(t, os.Chmod(provaSocketDir, 0750))
 	custodiaDir := dir("custodia")
 	precisa(t, os.Chmod(custodiaDir, 0750))
+	catalogoSocketDir := dir("catalogo-socket")
+	precisa(t, os.Chmod(catalogoSocketDir, 0750))
 	socket := filepath.Join(base, "corte.sock")
-	socketCatalogo := filepath.Join(custodiaDir, "custodia.sock")
+	socketCatalogo := filepath.Join(catalogoSocketDir, "custodia.sock")
 	socketProva := filepath.Join(provaSocketDir, "prova.sock")
 	journalSocketDir := dir("journal-socket")
 	precisa(t, os.Chmod(journalSocketDir, 0750))
 	socketJournal := filepath.Join(journalSocketDir, "journal.sock")
+	guardiaoDir := dir("guardiao")
+	precisa(t, os.Chmod(guardiaoDir, 0750))
+	guardiaoSocket := filepath.Join(guardiaoDir, "guardiao.sock")
+	publicaGuardiao, _, err := ed25519.GenerateKey(nil)
+	precisa(t, err)
 	l, err := net.ListenUnix("unixpacket", &net.UnixAddr{Name: socket, Net: "unixpacket"})
 	precisa(t, err)
 	l.SetUnlinkOnClose(false)
@@ -85,8 +92,9 @@ func TestComposicaoBackupCarregaSomenteComPinosExatos(t *testing.T) {
 			Diretorio: selecao, Alvo: "fixture/supervisor", Contrato: 1,
 			ChavePublica: base64Chave(publicaSelecao), TemporarioProva: provaDir,
 			Helper: helper, Executor: executor, Setpriv: setpriv, SocketProva: socketProva,
-			SocketJournal: socketJournal,
-			ChaveProva:    base64Chave(publicaProva), ChavePrivadaProva: chaveProva,
+			SocketJournal: socketJournal, Custodia: custodiaDir,
+			Guardiao: guardiaoSocket, UnidadeGuardiao: "frequenciapp-guardiao-trava.service", ChaveGuardiao: base64Chave(publicaGuardiao),
+			ChaveProva: base64Chave(publicaProva), ChavePrivadaProva: chaveProva,
 			ChaveCatalogo: base64Chave(publicaCatalogo),
 			UIDProva:      uint32(os.Geteuid()), GIDProva: uint32(os.Getegid()),
 			UIDLancador: uint32(os.Geteuid()), GIDLancador: uint32(os.Getegid()),
