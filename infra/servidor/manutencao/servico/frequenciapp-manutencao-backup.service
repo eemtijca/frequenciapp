@@ -1,16 +1,19 @@
-# Executa somente o backup agendado pelo candidato, sem ativação.
+# Executa o candidato: lançador privilegiado inicia o executor sem capacidades.
 [Unit]
 Description=Backup agendado do FrequenciApp pelo candidato Go (não ativado)
 ConditionPathExists=/etc/frequenciapp/manutencao-go/agendamento-backup-candidato
+Requires=frequenciapp-custodiar-catalogo.service
+After=frequenciapp-custodiar-catalogo.service
 RefuseManualStart=yes
 
 [Service]
 Type=oneshot
 User=root
 Group=root
+SupplementaryGroups=frequenciapp-custodia
 WorkingDirectory=/
 UnsetEnvironment=LD_AUDIT LD_LIBRARY_PATH LD_PRELOAD TZ ZONEINFO
-ExecStart=/usr/bin/env -i -- /usr/local/libexec/frequenciapp/frequenciapp-manutencao-backup backup agendado
+ExecStart=/usr/bin/env -i -- /usr/local/libexec/frequenciapp/frequenciapp-lancador-backup backup agendado
 StandardInput=null
 StandardOutput=journal
 StandardError=journal
@@ -20,8 +23,8 @@ TimeoutStopSec=30s
 KillMode=control-group
 UMask=0077
 NoNewPrivileges=yes
-# A única elevação é trocar para o UID/GID dedicado do helper de prova.
-CapabilityBoundingSet=CAP_SETUID CAP_SETGID
+# Capacidades somente no lançador; o executor é iniciado pelo setpriv sem caps.
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_SETPCAP
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
@@ -30,6 +33,5 @@ ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-# Os caminhos abaixo são os pontos operacionais previstos pela composição.
-# Ajuste-os somente por reprovisionamento administrativo, nunca pelo operador.
-ReadWritePaths=/var/lib/frequenciapp /run/frequenciapp /var/log/frequenciapp
+ReadWritePaths=/var/lib/frequenciapp/backup /var/lib/frequenciapp/journal /var/lib/frequenciapp/trava /run/frequenciapp
+ReadOnlyPaths=/etc/frequenciapp/manutencao-go /var/lib/frequenciapp/catalogo

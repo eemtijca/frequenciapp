@@ -2,18 +2,13 @@
 package lancador
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
-	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"io"
-	"os/exec"
 	"path/filepath"
 	"regexp"
-	"syscall"
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/adocao"
@@ -52,8 +47,15 @@ type selecaoComposicao struct {
 	ChavePublica    string `json:"chavePublica"`
 	TemporarioProva string `json:"temporarioProva"`
 	Helper          string `json:"helper"`
+	Executor        string `json:"executor"`
+	Setpriv         string `json:"setpriv"`
+	SocketProva     string `json:"socketProva"`
 	UIDProva        uint32 `json:"uidProva"`
 	GIDProva        uint32 `json:"gidProva"`
+	UIDLancador     uint32 `json:"uidLancador"`
+	GIDLancador     uint32 `json:"gidLancador"`
+	UIDExecutor     uint32 `json:"uidExecutor"`
+	GIDExecutor     uint32 `json:"gidExecutor"`
 }
 
 type corteComposicao struct {
@@ -78,6 +80,9 @@ type dropboxComposicao struct {
 type catalogoComposicao struct {
 	Diretorio       string `json:"diretorio"`
 	MinimoConjuntos int    `json:"minimoConjuntos"`
+	Socket          string `json:"socket"`
+	UIDCustodiante  uint32 `json:"uidCustodiante"`
+	GIDCustodiante  uint32 `json:"gidCustodiante"`
 }
 
 type pinosComposicao struct {
@@ -115,15 +120,20 @@ func (c composicaoBackup) valido(raiz string) bool {
 		c.Selecao.Contrato == 0 || c.Selecao.UIDProva == 0 || c.Selecao.GIDProva == 0 ||
 		c.Corte.UIDPar == 0 || c.Corte.GIDPar == 0 || !caminhoValido(c.Selecao.Diretorio) ||
 		!caminhoValido(c.Selecao.TemporarioProva) || !caminhoValido(c.Selecao.Helper) ||
+		!caminhoValido(c.Selecao.Executor) || !caminhoValido(c.Selecao.Setpriv) ||
+		!caminhoValido(c.Selecao.SocketProva) ||
 		!caminhoValido(c.Corte.Socket) || !caminhoValido(c.Dropbox.ArquivoToken) || !caminhoValido(c.Dropbox.Trava) ||
-		!caminhoValido(c.Catalogo.Diretorio) || c.Dropbox.LimiteBytes < 1 || c.Dropbox.PrazoPedidoMS < 50 ||
+		!caminhoValido(c.Catalogo.Diretorio) || !caminhoValido(c.Catalogo.Socket) ||
+		c.Catalogo.UIDCustodiante == 0 || c.Catalogo.GIDCustodiante == 0 ||
+		c.Dropbox.LimiteBytes < 1 || c.Dropbox.PrazoPedidoMS < 50 ||
 		c.Dropbox.PrazoPedidoMS > 300000 || c.Catalogo.MinimoConjuntos < minimoConjuntosLocal {
 		return false
 	}
 	// A raiz administrativa, os diretórios operacionais e os arquivos não
 	// podem se sobrepor.
 	caminhos := []string{c.Selecao.Diretorio, c.Selecao.TemporarioProva, c.Selecao.Helper, c.Corte.Socket,
-		c.Dropbox.ArquivoToken, c.Dropbox.Trava, c.Catalogo.Diretorio}
+		c.Dropbox.ArquivoToken, c.Dropbox.Trava, c.Catalogo.Diretorio, c.Catalogo.Socket,
+		c.Selecao.SocketProva, c.Selecao.Executor, c.Selecao.Setpriv}
 	for i, caminho := range caminhos {
 		if sobreposto(caminho, raiz) {
 			return false
@@ -141,12 +151,16 @@ func (c composicaoBackup) recursos() map[string]recurso {
 	return map[string]recurso{
 		"selecao":         {caminho: c.Selecao.Diretorio, tipo: diretorioPrivado},
 		"selecaoTrava":    {caminho: filepath.Join(c.Selecao.Diretorio, "trava"), tipo: arquivoPrivado},
-		"temporarioProva": {caminho: c.Selecao.TemporarioProva, tipo: diretorioPrivado, uid: c.Selecao.UIDProva, uidProprio: true},
-		"helper":          {caminho: c.Selecao.Helper, tipo: executavel},
-		"socketCorte":     {caminho: c.Corte.Socket, tipo: socketPrivado},
-		"tokenDropbox":    {caminho: c.Dropbox.ArquivoToken, tipo: arquivoPrivado},
+		"temporarioProva": {caminho: c.Selecao.TemporarioProva, tipo: diretorioProva, uid: c.Selecao.UIDProva, uidProprio: true},
+		"helper":          {caminho: c.Selecao.Helper, tipo: executavelProva},
+		"executor":        {caminho: c.Selecao.Executor, tipo: executavelProva},
+		"setpriv":         {caminho: c.Selecao.Setpriv, tipo: executavel},
+		"socketProva":     {caminho: c.Selecao.SocketProva, tipo: socketPrivado},
+		"socketCorte":     {caminho: c.Corte.Socket, tipo: socketPrivado, uid: c.Corte.UIDPar, uidProprio: true},
+		"tokenDropbox":    {caminho: c.Dropbox.ArquivoToken, tipo: arquivoPrivadoComHash},
 		"travaDropbox":    {caminho: c.Dropbox.Trava, tipo: arquivoPrivado},
-		"catalogo":        {caminho: c.Catalogo.Diretorio, tipo: diretorioPrivado},
+		"catalogo":        {caminho: c.Catalogo.Diretorio, tipo: diretorioCustodia, uid: c.Catalogo.UIDCustodiante, uidProprio: true},
+		"socketCatalogo":  {caminho: c.Catalogo.Socket, tipo: socketPrivado, uid: c.Catalogo.UIDCustodiante, uidProprio: true},
 	}
 }
 
@@ -161,15 +175,17 @@ func (p pinosComposicao) validos(recursos map[string]recurso) bool {
 		if pin.Inode == 0 || vistos[id] {
 			return false
 		}
-		switch {
-		case r.tipo == executavel || nome == "tokenDropbox":
+		switch r.tipo {
+		case executavel, executavelProva, arquivoPrivadoComHash:
 			if !hexSHA256.MatchString(pin.SHA256) {
 				return false
 			}
-		default:
+		case diretorioPrivado, diretorioCustodia, diretorioProva, arquivoPrivado, arquivoTrava, socketPrivado:
 			if pin.SHA256 != "" {
 				return false
 			}
+		default:
+			return false
 		}
 		vistos[id] = true
 	}
@@ -177,7 +193,7 @@ func (p pinosComposicao) validos(recursos map[string]recurso) bool {
 }
 
 func (f fonte) carregarComposicao() (configuracao, composicaoBackup, pinosComposicao, error) {
-	c, err := f.carregar()
+	c, err := f.carregarCompartilhado()
 	if err != nil {
 		return configuracao{}, composicaoBackup{}, pinosComposicao{}, err
 	}
@@ -196,14 +212,11 @@ func (f fonte) carregarComposicao() (configuracao, composicaoBackup, pinosCompos
 	}
 	var comp composicaoBackup
 	var pinos pinosComposicao
-	if !decodificar(cb, &comp) || !decodificar(pb, &pinos) || pinos.ComposicaoSHA256 != cp.SHA256 ||
+	if !decodificarCanonico(cb, &comp) || !decodificarCanonico(pb, &pinos) || pinos.ComposicaoSHA256 != cp.SHA256 ||
 		!comp.valido(f.raiz) || !pinos.validos(comp.recursos()) {
 		return configuracao{}, composicaoBackup{}, pinosComposicao{}, errComposicao
 	}
 	for nome, r := range comp.recursos() {
-		if nome == "tokenDropbox" {
-			continue // o hash do token é conferido junto da leitura da credencial
-		}
 		observado, err := observarRecurso(r, f.uid)
 		if err != nil || observado != pinos.Recursos[nome] {
 			return configuracao{}, composicaoBackup{}, pinosComposicao{}, errComposicao
@@ -216,38 +229,6 @@ func (f fonte) carregarComposicao() (configuracao, composicaoBackup, pinosCompos
 }
 
 func timeDurationMillis(ms int64) time.Duration { return time.Duration(ms) * time.Millisecond }
-
-func (c composicaoBackup) probador(pin pino) geracoes.Probador {
-	return func(ctx context.Context, ativa, candidata *geracoes.Manifesto, binario io.Reader) error {
-		if ctx == nil || candidata == nil || binario == nil {
-			return errComposicao
-		}
-		observado, err := observarRecurso(recurso{caminho: c.Selecao.Helper, tipo: executavel}, 0)
-		if err != nil || observado != pin {
-			return errComposicao
-		}
-		entrada := geracoes.EntradaProva{Ativa: ativa, Candidata: candidata, Temporario: c.Selecao.TemporarioProva}
-		envelope, err := json.Marshal(entrada)
-		if err != nil || len(envelope) == 0 || len(envelope) > geracoes.LimiteEnvelopeProva {
-			return errComposicao
-		}
-		var cabecalho [4]byte
-		binary.BigEndian.PutUint32(cabecalho[:], uint32(len(envelope)))
-		cmd := exec.CommandContext(ctx, c.Selecao.Helper)
-		cmd.Dir = "/"
-		cmd.Env = []string{}
-		cmd.Stdin = io.MultiReader(bytes.NewReader(cabecalho[:]), bytes.NewReader(envelope), io.LimitReader(binario, 64<<20+1))
-		cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
-		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{
-			Uid: c.Selecao.UIDProva, Gid: c.Selecao.GIDProva, Groups: []uint32{},
-		}}
-		cmd.WaitDelay = time.Second
-		if err := cmd.Run(); err != nil || ctx.Err() != nil {
-			return errComposicao
-		}
-		return nil
-	}
-}
 
 // ExecutarBackupAgendado é a entrada candidata. A assinatura da CLI é fixa:
 // qualquer outro pedido é recusado antes de abrir a composição.
@@ -276,16 +257,11 @@ func ExecutarBackupAgendado(ctx context.Context, args []string, saida io.Writer)
 	if err != nil {
 		return responder(saida, resposta{Resultado: "configuracao_recusada"}, 3)
 	}
-	custodiante, err := catalogo.Abrir(comp.Catalogo.Diretorio, f.uid)
-	if err != nil {
-		return responder(saida, resposta{Resultado: "configuracao_recusada"}, 3)
-	}
-	defer custodiante.Fechar()
 	verificador, err := adocao.AbrirVerificadorBackup(comp.Corte.Socket, chaveCorte, comp.Corte.UIDPar, comp.Corte.GIDPar)
 	if err != nil {
 		return responder(saida, resposta{Resultado: "configuracao_recusada"}, 3)
 	}
-	probador := comp.probador(pinos.Recursos["helper"])
+	probador := comp.probadorRemoto()
 	selecao, err := geracoes.Abrir(comp.Selecao.Diretorio, geracoes.Politica{
 		Alvo: comp.Selecao.Alvo, Contrato: comp.Selecao.Contrato, Chave: chaveSelecao,
 	}, probador)
@@ -293,7 +269,13 @@ func ExecutarBackupAgendado(ctx context.Context, args []string, saida io.Writer)
 		return responder(saida, resposta{Resultado: "configuracao_recusada"}, 3)
 	}
 	defer selecao.Fechar()
-	prova := &autoridade{selecao: selecao, backupAgendado: verificador, dropbox: dropbox, custodiante: custodiante}
+	cliente, err := catalogo.AbrirCliente(comp.Catalogo.Socket, comp.Catalogo.UIDCustodiante, comp.Catalogo.GIDCustodiante)
+	if err != nil {
+		return responder(saida, resposta{Resultado: "configuracao_recusada"}, 3)
+	}
+	defer cliente.Close()
+	c.travaExterna, c.custodiante = cliente, cliente
+	prova := &autoridade{selecao: selecao, backupAgendado: verificador, dropbox: dropbox, custodiante: cliente}
 	return executarConfig(ctx, args, saida, f, prova, &c)
 }
 

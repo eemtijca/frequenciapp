@@ -39,6 +39,15 @@ type Adocao struct {
 	BinarioGPG, ChaveiroGPG, DestinatarioGPG         string
 	ArquivoAmbiente                                  string `json:",omitempty"`
 	Dropbox                                          espelho.AdocaoDropbox
+	// InsumosSHA256 é preenchido apenas pelo candidato com geração,
+	// composição, destinos e política de catálogo. Vazio preserva o
+	// digest histórico dos demais fluxos.
+	InsumosSHA256 string `json:",omitempty"`
+	// TravaExterna é usada somente pelo candidato; não participa do JSON
+	// nem do digest histórico.
+	TravaExterna execucao.TravaExterna `json:"-"`
+	// JournalCompartilhado permite journal 0750 para o custodiante ler.
+	JournalCompartilhado bool `json:"-"`
 }
 
 // ConferirAdocao é obrigatório, somente leitura e executado sob a trava comum.
@@ -58,7 +67,7 @@ type GuardaPartida func(context.Context) error
 // e antes de o motor selar o desfecho. A publicação é integral e sem
 // sobrescrita; o custodiante usa a trava já mantida.
 type CustodianteCatalogo interface {
-	PublicarIntegral(context.Context, Adocao, CatalogoDropbox) (string, error)
+	PublicarIntegral(context.Context, Adocao, CatalogoDropbox, string) (string, error)
 }
 
 type Resultado struct {
@@ -215,6 +224,9 @@ func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao,
 					if catalogo == nil {
 						return execucao.Evidencia{}, ErrAutoridade
 					}
+					if err := validar(ctx); err != nil {
+						return execucao.Evidencia{}, err
+					}
 					if err := d.Verificar(ctx, catalogo.Manifesto); err != nil {
 						return execucao.Evidencia{}, err
 					}
@@ -227,12 +239,16 @@ func executar(ctx context.Context, modo Modo, a Adocao, conferir ConferirAdocao,
 					if catalogo == nil {
 						return execucao.Evidencia{}, ErrAutoridade
 					}
+					if err := validar(ctx); err != nil {
+						return execucao.Evidencia{}, err
+					}
 					prova = catalogo.SHA256(a)
 					if custodiante != nil {
-						digest, err := custodiante.PublicarIntegral(ctx, a, *catalogo)
-						if err != nil || digest != prova {
+						digest, err := custodiante.PublicarIntegral(ctx, a, *catalogo, t.IntencaoSHA256)
+						if err != nil || digest == "" {
 							return execucao.Evidencia{}, ErrAutoridade
 						}
+						prova = digest
 					}
 				}
 				// A integridade dos artefatos e do catálogo não confirma a
@@ -289,6 +305,7 @@ func ultimaGuardaDaFase(ctx context.Context, partida GuardaPartida, validar func
 func abrirMotor(a Adocao, validar func(context.Context) error) (*execucao.Motor, error) {
 	return execucao.Abrir(execucao.Configuracao{
 		Alvo: a.Alvo, RaizTrava: a.RaizTrava, RaizJournal: a.RaizJournal, AncoraQualificacaoSHA256: a.AncoraQualificacaoSHA256,
+		TravaExterna:   a.TravaExterna,
 		ConferirLegado: func(ctx context.Context) (string, error) { return a.Alvo, validar(ctx) },
 	})
 }

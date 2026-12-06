@@ -59,23 +59,28 @@ func TestPublicarIntegralSemSobrescrita(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Fechar()
-	digest, err := c.PublicarIntegral(context.Background(), a, cat)
+	digest, err := c.PublicarIntegral(context.Background(), a, cat, strings.Repeat("e", 64))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if digest != cat.SHA256(a) {
-		t.Fatalf("digest = %s; esperado %s", digest, cat.SHA256(a))
+	if len(digest) != 64 || digest == cat.SHA256(a) {
+		t.Fatalf("digest do custodiante inesperado: %s", digest)
 	}
 	b, err := os.ReadFile(filepath.Join(dir, cat.Conjunto.Base+".catalogo.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var lido rotina.CatalogoDropbox
-	if json.Unmarshal(b, &lido) != nil || lido.Conjunto != cat.Conjunto || lido.Manifesto.Base != cat.Manifesto.Base {
+	var lido struct {
+		Versao         int
+		IntencaoSHA256 string
+		Catalogo       rotina.CatalogoDropbox
+	}
+	if json.Unmarshal(b, &lido) != nil || lido.Versao != 1 || lido.IntencaoSHA256 != strings.Repeat("e", 64) ||
+		lido.Catalogo.Conjunto != cat.Conjunto || lido.Catalogo.Manifesto.Base != cat.Manifesto.Base {
 		t.Fatal("catálogo publicado não confere")
 	}
 	antes := append([]byte(nil), b...)
-	if _, err := c.PublicarIntegral(context.Background(), a, cat); err == nil {
+	if _, err := c.PublicarIntegral(context.Background(), a, cat, strings.Repeat("e", 64)); err == nil {
 		t.Fatal("segunda publicação sobrescreveu o catálogo")
 	}
 	b, err = os.ReadFile(filepath.Join(dir, cat.Conjunto.Base+".catalogo.json"))

@@ -25,22 +25,41 @@ func TestComposicaoBackupCarregaSomenteComPinosExatos(t *testing.T) {
 		precisa(t, os.Mkdir(caminho, 0700))
 		return caminho
 	}
-	gravar(t, filepath.Join(dir("prova"), "fixture"), []byte("fixture"))
+	provaDir := dir("prova")
+	precisa(t, os.Chmod(provaDir, 0750))
+	gravar(t, filepath.Join(provaDir, "fixture"), []byte("fixture"))
 	selecao := dir("selecao")
 	gravar(t, filepath.Join(selecao, "trava"), nil)
 	helper := filepath.Join(base, "helper")
 	gravar(t, helper, []byte("#!/bin/sh\nexit 0\n"))
-	precisa(t, os.Chmod(helper, 0700))
+	precisa(t, os.Chmod(helper, 0755))
+	executor := filepath.Join(base, "executor")
+	gravar(t, executor, []byte("#!/bin/sh\nexit 0\n"))
+	precisa(t, os.Chmod(executor, 0755))
+	setpriv := filepath.Join(base, "setpriv")
+	gravar(t, setpriv, []byte("#!/bin/sh\nexit 0\n"))
+	precisa(t, os.Chmod(setpriv, 0755))
 	token := filepath.Join(base, "dropbox.json")
 	gravar(t, token, []byte(`{"clientId":"aplicativo","clientSecret":"segredo","refreshToken":"renovacao"}`))
 	travaDropbox := filepath.Join(base, "dropbox.lock")
 	gravar(t, travaDropbox, nil)
 	catalogo := dir("catalogo")
+	precisa(t, os.Chmod(catalogo, 0750))
 	socket := filepath.Join(base, "corte.sock")
+	socketCatalogo := filepath.Join(base, "custodia.sock")
+	socketProva := filepath.Join(base, "prova.sock")
 	l, err := net.ListenUnix("unixpacket", &net.UnixAddr{Name: socket, Net: "unixpacket"})
 	precisa(t, err)
 	l.SetUnlinkOnClose(false)
 	precisa(t, l.Close())
+	lc, err := net.ListenUnix("unix", &net.UnixAddr{Name: socketCatalogo, Net: "unix"})
+	precisa(t, err)
+	lc.SetUnlinkOnClose(false)
+	precisa(t, lc.Close())
+	lp, err := net.ListenUnix("unix", &net.UnixAddr{Name: socketProva, Net: "unix"})
+	precisa(t, err)
+	lp.SetUnlinkOnClose(false)
+	precisa(t, lp.Close())
 
 	publicaSelecao, _, err := ed25519.GenerateKey(nil)
 	precisa(t, err)
@@ -51,7 +70,10 @@ func TestComposicaoBackupCarregaSomenteComPinosExatos(t *testing.T) {
 		Selecao: selecaoComposicao{
 			Diretorio: selecao, Alvo: "fixture/supervisor", Contrato: 1,
 			ChavePublica: base64Chave(publicaSelecao), TemporarioProva: filepath.Join(base, "prova"),
-			Helper: helper, UIDProva: uint32(os.Geteuid()), GIDProva: uint32(os.Getegid()),
+			Helper: helper, Executor: executor, Setpriv: setpriv, SocketProva: socketProva,
+			UIDProva: uint32(os.Geteuid()), GIDProva: uint32(os.Getegid()),
+			UIDLancador: uint32(os.Geteuid()), GIDLancador: uint32(os.Getegid()),
+			UIDExecutor: uint32(os.Geteuid()), GIDExecutor: uint32(os.Getegid()),
 		},
 		Corte: corteComposicao{
 			Socket: socket, ChavePublica: base64Chave(publicaCorte), UIDPar: uint32(os.Geteuid()), GIDPar: uint32(os.Getegid()),
@@ -60,7 +82,10 @@ func TestComposicaoBackupCarregaSomenteComPinosExatos(t *testing.T) {
 			Conta: "dbid:conta", Aplicativo: "aplicativo", Namespace: "123", PastaID: "id:pasta", Pasta: "/copias",
 			ArquivoToken: token, Trava: travaDropbox, LimiteBytes: 1 << 20, PrazoPedidoMS: 5000,
 		},
-		Catalogo: catalogoComposicao{Diretorio: catalogo, MinimoConjuntos: 30},
+		Catalogo: catalogoComposicao{
+			Diretorio: catalogo, MinimoConjuntos: 30, Socket: socketCatalogo,
+			UIDCustodiante: uint32(os.Geteuid()), GIDCustodiante: uint32(os.Getegid()),
+		},
 	}
 	compBytes := serializar(t, comp)
 	gravar(t, filepath.Join(d, nomeComposicao), compBytes)
@@ -87,6 +112,34 @@ func TestComposicaoBackupCarregaSomenteComPinosExatos(t *testing.T) {
 		c.identidadesComposicao[1].SHA256 != hashBytes(serializar(t, pinos)) {
 		t.Fatal("composição carregada não vincula arquivos e pinos exatos")
 	}
+	cSemPerfil := c
+	cSemPerfil.recursos = nil
+	if !f.revalidar(cSemPerfil, false) {
+		t.Fatal("composição íntegra não foi revalidada")
+	}
+	compOriginal := append([]byte(nil), compBytes...)
+	if err := os.WriteFile(filepath.Join(d, nomeComposicao), append(compOriginal, '\n'), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if f.revalidar(cSemPerfil, false) {
+		t.Fatal("alteração da composição não foi detectada")
+	}
+	if err := os.WriteFile(filepath.Join(d, nomeComposicao), compOriginal, 0600); err != nil {
+		t.Fatal(err)
+	}
+	credencialOriginal, err := os.ReadFile(token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(token, append(credencialOriginal, '\n'), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if f.revalidar(cSemPerfil, false) {
+		t.Fatal("alteração do token não foi detectada")
+	}
+	if err := os.WriteFile(token, credencialOriginal, 0600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := lerCredencialDropbox(token, pinos.Recursos["tokenDropbox"], f.uid); err != nil {
 		t.Fatalf("credencial pinada recusada: %v", err)
 	}
@@ -109,7 +162,11 @@ func TestEntradaCandidataRecusaForaDoBackupAgendado(t *testing.T) {
 	for _, args := range [][]string{nil, {"backup"}, {"backup", "manual"}, {"status"}, {"backup", "agendado", "extra"}} {
 		var out bytes.Buffer
 		if codigo := ExecutarBackupAgendado(t.Context(), args, &out); codigo != 3 || !strings.Contains(out.String(), "operacao_recusada") {
-			t.Fatalf("%v: código %d, saída %s", args, codigo, out.String())
+			t.Fatalf("executor %v: código %d, saída %s", args, codigo, out.String())
+		}
+		out.Reset()
+		if codigo := ExecutarLancador(t.Context(), args, &out); codigo != 3 || !strings.Contains(out.String(), "operacao_recusada") {
+			t.Fatalf("lançador %v: código %d, saída %s", args, codigo, out.String())
 		}
 	}
 }

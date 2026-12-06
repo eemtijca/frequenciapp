@@ -40,6 +40,7 @@ func TestOrigemCorteQA(t *testing.T) {
 	s := abrirSelecaoQA(t, "/geracoes/adotada")
 	m, _, err := s.Selecionada()
 	precisa(t, err)
+	a.InsumosSHA256 = insumosBackupAgendado(m, c, a)
 	precisa(t, s.Fechar())
 	precisa(t, os.Mkdir("/geracoes/outra", 0700))
 	gravar(t, "/geracoes/outra/trava", nil)

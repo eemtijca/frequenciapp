@@ -31,6 +31,10 @@ func diretorioPrivado(info os.FileInfo) bool {
 // Abre componentes um por vez, sem aceitar atalhos ou ancestrais que um
 // operador alheio possa trocar. Um ancestral como /tmp pode ser sticky.
 func abrirRaizPrivada(caminho string) (*os.Root, os.FileInfo, error) {
+	return abrirRaizPrivadaCom(caminho, false)
+}
+
+func abrirRaizPrivadaCom(caminho string, journalCompartilhado bool) (*os.Root, os.FileInfo, error) {
 	r, err := os.OpenRoot("/")
 	if err != nil {
 		return nil, nil, err
@@ -49,7 +53,7 @@ func abrirRaizPrivada(caminho string) (*os.Root, os.FileInfo, error) {
 			return nil, nil, os.ErrPermission
 		}
 	}
-	if !diretorioPrivado(info) {
+	if !diretorioPrivado(info) && !(journalCompartilhado && info.Mode() == os.ModeDir|0750 && dono(info).Uid == uint32(os.Geteuid())) {
 		r.Close()
 		return nil, nil, os.ErrPermission
 	}

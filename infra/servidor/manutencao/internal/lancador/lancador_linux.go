@@ -179,11 +179,17 @@ func falhaSelecao(ctx context.Context, err error) (resposta, int) {
 
 func despachar(ctx context.Context, f fonte, c configuracao, prova *autoridade, m geracoes.Manifesto, op operacao) (resposta, int) {
 	a, pedido := c.adocao(), op.restauracao
+	if prova.backupAgendado != nil {
+		a.InsumosSHA256 = insumosBackupAgendado(m, c, a)
+	}
 	if op.reterLegado {
 		return despacharRetencaoLegada(ctx, f, c, prova, m, op)
 	}
 	conferir := func(ctx context.Context, observada rotina.Adocao) error {
 		if observada != a || ctx.Err() != nil || !f.revalidar(c, pedido.formato != "") {
+			return rotina.ErrAutoridade
+		}
+		if prova.dropbox != nil && !prova.dropbox.ConfereAdocao(a.Dropbox) {
 			return rotina.ErrAutoridade
 		}
 		if err := prova.conferirDespacho(ctx, m, op, c, a); err != nil || !f.revalidar(c, pedido.formato != "") {

@@ -17,6 +17,7 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/agenda"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
 )
 
@@ -78,6 +79,9 @@ type configuracao struct {
 	identidadesComposicao [2]pino
 	composicao            composicaoBackup
 	pinosComposicao       pinosComposicao
+	travaExterna          execucao.TravaExterna
+	custodiante           rotina.CustodianteCatalogo
+	journalCompartilhado  bool
 	recursos              map[string]recurso
 }
 
@@ -98,6 +102,14 @@ func (r recurso) dono(padrao uint32) uint32 {
 }
 
 func (f fonte) carregar() (configuracao, error) {
+	return f.carregarCom(false)
+}
+
+func (f fonte) carregarCompartilhado() (configuracao, error) {
+	return f.carregarCom(true)
+}
+
+func (f fonte) carregarCom(journalCompartilhado bool) (configuracao, error) {
 	var c configuracao
 	raiz, st, err := abrirProtegido(f.raiz, f.uid, diretorioPrivado)
 	if err != nil {
@@ -114,7 +126,8 @@ func (f fonte) carregar() (configuracao, error) {
 		return configuracao{}, errConfiguracao
 	}
 	c.identidades[1], c.identidades[2] = pp, ip
-	c.recursos = c.perfil.recursos()
+	c.journalCompartilhado = journalCompartilhado
+	c.recursos = c.perfil.recursosCom(journalCompartilhado)
 	if !c.pinos.validos(c.recursos) {
 		return configuracao{}, errConfiguracao
 	}
@@ -135,10 +148,25 @@ func (f fonte) revalidar(c configuracao, restaurando bool) bool {
 			return false
 		}
 	}
+	if c.composicao.Versao != 0 {
+		for nome, r := range c.composicao.recursos() {
+			if restaurando && nome == "socketCorte" {
+				continue
+			}
+			observado, err := observarRecurso(r, f.uid)
+			if err != nil || observado != c.pinosComposicao.Recursos[nome] {
+				return false
+			}
+		}
+	}
 	return true
 }
 
 func (f fonte) mesmaConfiguracao(c configuracao) bool {
+	if c.composicao.Versao != 0 {
+		atual, _, _, err := f.carregarComposicao()
+		return err == nil && atual.identidades == c.identidades && atual.identidadesComposicao == c.identidadesComposicao
+	}
 	atual, err := f.carregar()
 	return err == nil && atual.identidades == c.identidades
 }
@@ -177,10 +205,18 @@ func sobreposto(a, b string) bool {
 }
 
 func (p perfil) recursos() map[string]recurso {
+	return p.recursosCom(false)
+}
+
+func (p perfil) recursosCom(journalCompartilhado bool) map[string]recurso {
+	tipoJournal := diretorioPrivado
+	if journalCompartilhado {
+		tipoJournal = diretorioJournal
+	}
 	return map[string]recurso{
 		"diretorioTrava":  {caminho: p.RaizTrava, tipo: diretorioPrivado},
-		"trava":           {caminho: filepath.Join(p.RaizTrava, "operacoes-"+p.Alvo+".lock"), tipo: arquivoPrivado},
-		"journal":         {caminho: p.RaizJournal, tipo: diretorioPrivado},
+		"trava":           {caminho: filepath.Join(p.RaizTrava, "operacoes-"+p.Alvo+".lock"), tipo: arquivoTrava},
+		"journal":         {caminho: p.RaizJournal, tipo: tipoJournal},
 		"copia":           {caminho: p.DiretorioCopia, tipo: diretorioPrivado},
 		"chaveiro":        {caminho: p.ChaveiroGPG, tipo: diretorioPrivado},
 		"diretorioSocket": {caminho: p.Socket, tipo: diretorioPrivado},
@@ -217,7 +253,8 @@ func (c configuracao) adocao() rotina.Adocao {
 		Banco:  copia.Banco{Socket: p.Socket, Porta: p.Porta, Usuario: p.Usuario, Nome: p.Banco, Cluster: p.Cluster},
 		Schema: p.Schema, DiretorioCopia: p.DiretorioCopia, DiretorioPostgres: p.DiretorioPostgres,
 		BinarioGPG: p.BinarioGPG, ChaveiroGPG: p.ChaveiroGPG, DestinatarioGPG: p.DestinatarioGPG,
-		Dropbox: c.composicao.dropboxAdocao(),
+		Dropbox: c.composicao.dropboxAdocao(), TravaExterna: c.travaExterna,
+		JournalCompartilhado: c.journalCompartilhado,
 	}
 }
 
@@ -259,6 +296,17 @@ func decodificar[T any](b []byte, destino *T) bool {
 		}
 	}
 	return json.Unmarshal(b, destino) == nil
+}
+
+// decodificarCanonico rejeita também subobjetos com caixa divergente,
+// duplicatas, chaves desconhecidas e null em escalares: o unmarshal perde
+// essas formas e o marshal deixa de coincidir com os bytes de entrada.
+func decodificarCanonico[T any](b []byte, destino *T) bool {
+	if json.Unmarshal(b, destino) != nil {
+		return false
+	}
+	canonico, err := json.Marshal(destino)
+	return err == nil && bytes.Equal(b, canonico)
 }
 
 func objeto(b []byte) (map[string]json.RawMessage, bool) {

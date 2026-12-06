@@ -12,9 +12,9 @@ Na rodada com PostgreSQL, o provisionador cadastra os hashes do manifesto seleci
 
 Depois de conferir o desfecho e reler a cifra e o recibo, o papel administrativo sela o novo piso. A rodada reinicia a autoridade com PostgreSQL ainda disponível e confirma que um segundo disparo no mesmo dia não escreve. Em seguida, repõe o prefixo anterior no mesmo inode: `status` continua lendo o retrato e `backup agendado` recusa sem mudar o journal ou os artefatos. Uma geração alternativa assinada e diagnosticada também é recusada por não constar no cadastro.
 
-## Vínculo V2 e identidade do par
+## Vínculo final V1 e identidade do par
 
-O candidato usa somente o domínio `frequenciapp/corte/backup-agendado/v2`, sem fallback para o formato anterior. A consulta leva alvo, `geracaoSha256`, `perfilSha256`, `pinosSha256`, `composicaoSha256`, `pinosComposicaoSha256`, `destinosSha256`, `catalogoSha256`, `planoSha256` e um desafio novo de 32 bytes. A resposta é a assinatura Ed25519 do vínculo e do desafio daquela chamada.
+O candidato usa somente o domínio final `frequenciapp/corte/backup-agendado/final/v1`, sem fallback para o V1 experimental ou para o rascunho V2. O vínculo carrega `versao: 1` explícita. A consulta leva `versao: 1`, alvo, `geracaoSha256`, `perfilSha256`, `pinosSha256`, `composicaoSha256`, `pinosComposicaoSha256`, `destinosSha256`, `catalogoSha256`, `planoSha256` e um desafio novo de 32 bytes. A resposta é a assinatura Ed25519 do vínculo e do desafio daquela chamada.
 
 Antes de escrever a consulta, o cliente obtém o descritor conectado e confere `SO_PEERCRED` contra o UID/GID dedicados cadastrados no verificador. Socket existente, inode pinado, resposta ecoada ou assinatura antiga não substituem essa conferência. O cadastro e a chave privada continuam no guardião; o executor candidato recebe somente socket, chave pública, UID e GID.
 

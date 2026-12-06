@@ -2,6 +2,7 @@
 package adocao
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,35 @@ import (
 	"testing"
 	"time"
 )
+
+func TestConsultaBackupUsaSomenteODominioFinalV1(t *testing.T) {
+	q := ConsultaBackup{Vinculo: VinculoBackup{
+		Versao: 1, Alvo: strings.Repeat("a", 64), GeracaoSHA256: strings.Repeat("b", 64),
+		PerfilSHA256: strings.Repeat("c", 64), PinosSHA256: strings.Repeat("d", 64),
+		ComposicaoSHA256: strings.Repeat("e", 64), PinosComposicaoSHA256: strings.Repeat("f", 64),
+		DestinosSHA256: strings.Repeat("1", 64), CatalogoSHA256: strings.Repeat("2", 64),
+		PlanoSHA256: strings.Repeat("3", 64),
+	}, Desafio: [32]byte{1}}
+	if !q.Valida() {
+		t.Fatal("vínculo final V1 recusado")
+	}
+	if !bytes.HasPrefix(q.Mensagem(), []byte("frequenciapp/corte/backup-agendado/final/v1\x00")) {
+		t.Fatalf("domínio inesperado: %q", q.Mensagem())
+	}
+	for _, antigo := range []string{
+		"frequenciapp/corte/backup-agendado/v1\x00",
+		"frequenciapp/corte/backup-agendado/v2\x00",
+	} {
+		if bytes.HasPrefix(q.Mensagem(), []byte(antigo)) {
+			t.Fatalf("domínio anterior aceito: %q", antigo)
+		}
+	}
+	invalido := q
+	invalido.Vinculo.Versao = 0
+	if invalido.Valida() {
+		t.Fatal("vínculo sem versão final aceito")
+	}
+}
 
 func TestAbrirVerificadorBackupRecusaIdentidadeIndefinida(t *testing.T) {
 	pub, _, err := ed25519.GenerateKey(nil)
@@ -58,7 +88,7 @@ func TestConferirBackupRecusaParDivergente(t *testing.T) {
 		servidor <- nil
 	}()
 	vinculo := VinculoBackup{
-		Alvo: strings.Repeat("a", 64), GeracaoSHA256: strings.Repeat("b", 64),
+		Versao: 1, Alvo: strings.Repeat("a", 64), GeracaoSHA256: strings.Repeat("b", 64),
 		PerfilSHA256: strings.Repeat("c", 64), PinosSHA256: strings.Repeat("d", 64),
 		ComposicaoSHA256: strings.Repeat("e", 64), PinosComposicaoSHA256: strings.Repeat("f", 64),
 		DestinosSHA256: strings.Repeat("1", 64), CatalogoSHA256: strings.Repeat("2", 64),
@@ -88,7 +118,7 @@ func TestConferirBackupVinculaRespostaACadaConsulta(t *testing.T) {
 		t.Fatal(err)
 	}
 	vinculo := VinculoBackup{
-		Alvo: strings.Repeat("a", 64), GeracaoSHA256: strings.Repeat("b", 64),
+		Versao: 1, Alvo: strings.Repeat("a", 64), GeracaoSHA256: strings.Repeat("b", 64),
 		PerfilSHA256: strings.Repeat("c", 64), PinosSHA256: strings.Repeat("d", 64),
 		ComposicaoSHA256: strings.Repeat("e", 64), PinosComposicaoSHA256: strings.Repeat("f", 64),
 		DestinosSHA256: strings.Repeat("1", 64), CatalogoSHA256: strings.Repeat("2", 64),

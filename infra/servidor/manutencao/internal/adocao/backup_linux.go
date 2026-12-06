@@ -25,6 +25,7 @@ var (
 // VinculoBackup fixa a identidade da instalação, a seleção autenticada, os
 // destinos, a política de catálogo e o plano gravado na intenção.
 type VinculoBackup struct {
+	Versao                int    `json:"versao"`
 	Alvo                  string `json:"alvo"`
 	GeracaoSHA256         string `json:"geracaoSha256"`
 	PerfilSHA256          string `json:"perfilSha256"`
@@ -45,7 +46,7 @@ type ConsultaBackup struct {
 
 func (q ConsultaBackup) Valida() bool {
 	v := q.Vinculo
-	return q.Desafio != [32]byte{} && sha256Valido.MatchString(v.Alvo) &&
+	return v.Versao == 1 && q.Desafio != [32]byte{} && sha256Valido.MatchString(v.Alvo) &&
 		sha256Valido.MatchString(v.GeracaoSHA256) && sha256Valido.MatchString(v.PerfilSHA256) &&
 		sha256Valido.MatchString(v.PinosSHA256) && sha256Valido.MatchString(v.ComposicaoSHA256) &&
 		sha256Valido.MatchString(v.PinosComposicaoSHA256) && sha256Valido.MatchString(v.DestinosSHA256) &&
@@ -56,7 +57,7 @@ func (q ConsultaBackup) Valida() bool {
 // fallback para o formato anterior.
 func (q ConsultaBackup) Mensagem() []byte {
 	b, _ := json.Marshal(q)
-	return append([]byte("frequenciapp/corte/backup-agendado/v2\x00"), b...)
+	return append([]byte("frequenciapp/corte/backup-agendado/final/v1\x00"), b...)
 }
 
 // VerificadorBackup contém só a chave pública de uma autoridade distinta da
