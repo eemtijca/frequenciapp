@@ -1,6 +1,6 @@
 # Implantação em nuvem
 
-O projeto pode ser implantado na AWS, no Azure ou no GCP com Terraform, além da Vercel e das demais formas descritas em [deploy.md](deploy.md). Cada nuvem tem um módulo raiz independente em `infra/terraform/<nuvem>`, com dois modos:
+O projeto pode ser implantado na AWS, no Azure ou no GCP com Terraform, além das formas descritas em [deploy.md](deploy.md). Cada nuvem tem um módulo raiz independente em `infra/terraform/<nuvem>`, com dois modos:
 
 - `modo_local = true`: usa os emuladores do Floci, recursos mínimos e a imagem local. Serve para testar o Terraform e a aplicação sem conta em nuvem.
 - `modo_local = false`: caminho de produção, com serviços gerenciados, criptografia, backups, identificadores e segredos write-only.
@@ -98,9 +98,9 @@ Depois do ensaio de privilégios efetivos, `runtime_provisionado` é um aceite e
 
 Na AWS, um container migrador não essencial encerra com sucesso antes de liberar o container API por `dependsOn: SUCCESS`; a trava do migrador é preservada. Na Azure, um Container Apps Job manual tem identidade própria e acesso somente ao segredo migrador. Em produção exige `ambiente_job_migracao_id` de environment com rede aprovada, sem criar topologia ou custo implicitamente. No GCP, um Cloud Run Job manual tem service account própria e conexão privada. Os jobs não repetem mutações automaticamente e não são criados no modo local da Azure e do GCP, porque as versões fixadas do Floci não implementam esses recursos.
 
-Azure e GCP exigem `migracao_confirmada_sha` igual à revisão da imagem antes de liberar o serviço. Criar o job por Terraform não comprova execução: o operador ou futuro adaptador precisa executá-lo, verificar seu término e registrar o recibo sob exclusão por destino. Nenhum recibo de produção foi produzido nesta frente. `implantacao.yml` recusa destinos sem adaptador aprovado, e não aplica uma migração cloud paralela em silêncio.
+Azure e GCP exigem `migracao_confirmada_sha` igual à revisão da imagem antes de liberar o serviço. Criar o job por Terraform não comprova execução: o operador ou futuro adaptador precisa executá-lo, verificar seu término e registrar o recibo sob exclusão por destino. Nenhum recibo de produção foi produzido nesta frente. Cada nuvem exige seu próprio adaptador aprovado e não aplica uma migração cloud paralela em silêncio.
 
-Floci não comprova grants ou RBAC de serviços gerenciados. Permanecem obrigatórios: PostgreSQL 17 sintético, providers do lock, `terraform fmt -check`, init sem backend e sem credenciais cloud, validação dos módulos, conclusão dos jobs, IAM/RBAC e saúde por revisão. Nenhuma conexão pública de banco é aberta para fazer validação. O ciclo local de apply, saúde e destroy passou com AWS 2.4.0, Azure 0.13.0 e GCP 0.9.0; a integração com o orquestrador comum, o custo e a rede do job Azure continuam exigindo aceite operacional antes da ativação.
+Floci não comprova grants ou RBAC de serviços gerenciados. Permanecem obrigatórios: PostgreSQL 17 sintético, providers do lock, `terraform fmt -check`, init sem backend e sem credenciais cloud, validação dos módulos, conclusão dos jobs, IAM/RBAC e saúde por revisão. Nenhuma conexão pública de banco é aberta para fazer validação. O ciclo local de apply, saúde e destroy passou com AWS 2.4.0, Azure 0.13.0 e GCP 0.9.0; a integração com um orquestrador multi-nuvem futuro, o custo e a rede do job Azure continuam exigindo aceite operacional antes da ativação.
 
 ### Agenda de notificações
 

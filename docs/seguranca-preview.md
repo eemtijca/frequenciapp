@@ -86,4 +86,4 @@ O ensaio exige Docker e Node. Ele usa apenas dados sintéticos, não publica por
 3. O ensaio descartável é executado após qualquer mudança no SQL, no schema ou na automação do preview.
 4. Os grants para PUBLIC fora do schema `preview` são auditados periodicamente.
 
-O workflow [`schema-preview.yml`](../.github/workflows/schema-preview.yml) e [`scripts/banco/preview-schema.mjs`](../scripts/banco/preview-schema.mjs) continuam responsáveis por criar, migrar e remover `preview_pr_<n>`. O provisionamento define o contrato das roles e os default privileges globais que esses componentes herdam.
+O workflow [`schema-preview.yml`](../.github/workflows/schema-preview.yml) apenas valida propostas. A remoção e a faxina de `preview_pr_<n>` ficam em [`schema-preview-confiavel.yml`](../.github/workflows/schema-preview-confiavel.yml). O script [`preview-schema.mjs`](../scripts/banco/preview-schema.mjs) mantém a ação manual `preparar`, mas o preparo automático de PR permanece suspenso. O provisionamento define o contrato das roles e os default privileges globais que esses componentes herdam.

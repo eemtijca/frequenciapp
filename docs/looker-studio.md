@@ -4,7 +4,7 @@ Referência histórica da integração externa por Google Planilhas. A seção P
 
 ## Ativação
 
-1. Após o merge e a implantação, aplique a migração `painel_indicadores` pelo fluxo normal de migrações. O build da Vercel não migra o banco.
+1. Após o merge e a implantação, aplique a migração `painel_indicadores` pelo fluxo normal de migrações. O build de produção não migra o banco.
 2. Em Gestão, Configurações, Planilhas, conecte a conta Google da frequência. A planilha operacional continua com sua configuração original.
 3. Abra **Painel externo** e clique em **Preparar indicadores**. O aplicativo cria um arquivo separado chamado `FrequenciApp - Indicadores`, com quatro abas. A integração não altera permissões de compartilhamento. Um arquivo já preparado pode ser reutilizado no Zoho ou no Looker.
 
@@ -62,7 +62,7 @@ Todas as fontes incluem Data, Ano, Mes, Serie e Turma. `Mes` tem formato `YYYY-M
 
 **Atualizar indicadores** recompõe as quatro abas integralmente, incluindo correções, exclusões e mudanças de turma que se aplicam ao agrupamento. O envio não acrescenta linhas duplicadas. As quatro fontes são substituídas em um único lote atômico do Google. Abas adicionais no arquivo são preservadas; alterações manuais dentro das quatro abas gerenciadas são substituídas. Não renomeie nem remova essas abas ou seus marcadores.
 
-A opção **Atualização automática** usa o workflow existente `fila-planilha.yml`, previsto a cada cinco minutos. Configure o mesmo segredo `CRON_SECRET` na Vercel e no GitHub e a variável `NOTIFICACOES_APP_URL` do repositório com o endereço HTTPS de produção. A etapa de indicadores roda mesmo se o processamento da fila operacional falhar. O GitHub pode atrasar a agenda; o Zoho e o Looker também têm seus próprios intervalos e cache. Este fluxo não garante dados em tempo real.
+A opção **Atualização automática** usa o workflow existente `fila-planilha.yml`, previsto a cada cinco minutos. Configure o mesmo segredo `CRON_SECRET` no host de produção e no GitHub e a variável `NOTIFICACOES_APP_URL` do repositório com o endereço HTTPS de produção. A etapa de indicadores roda mesmo se o processamento da fila operacional falhar. O GitHub pode atrasar a agenda; o Zoho e o Looker também têm seus próprios intervalos e cache. Este fluxo não garante dados em tempo real.
 
 A agenda nunca cria arquivos. Sem destino preparado ou com atualização desativada, ela não envia indicadores. Envios automáticos com sucesso há menos de quatro minutos são ignorados. Falhas ficam visíveis na Gestão e são tentadas no próximo acionamento da agenda. O último sucesso só avança após a confirmação do Google.
 

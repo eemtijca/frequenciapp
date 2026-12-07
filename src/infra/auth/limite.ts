@@ -1,5 +1,5 @@
 // Limitador de tentativas por chave, guardado no banco para valer entre
-// instâncias (Vercel e várias réplicas). A contagem e a janela avançam num
+// instâncias (várias réplicas). A contagem e a janela avançam num
 // único upsert atômico; linhas vencidas são expurgadas de tempos em tempos.
 import type { Prisma } from "../../../generated/prisma/client";
 import { banco, objetoDoBanco } from "@/infra/banco";

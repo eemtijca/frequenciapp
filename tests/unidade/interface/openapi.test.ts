@@ -273,9 +273,9 @@ describe("índice para agentes", () => {
   it("monta a URL absoluta na origem que atendeu a requisição", () => {
     expect(
       urlDoIndiceDeAgentes(
-        new Headers({ host: "frequenciappjca.vercel.app", "x-forwarded-proto": "https" }),
+        new Headers({ host: "escola.exemplo.br", "x-forwarded-proto": "https" }),
       ),
-    ).toBe("https://frequenciappjca.vercel.app/llms.txt");
+    ).toBe("https://escola.exemplo.br/llms.txt");
 
     expect(
       urlDoIndiceDeAgentes(

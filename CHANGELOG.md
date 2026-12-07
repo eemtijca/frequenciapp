@@ -165,6 +165,10 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - A Chamada mostra somente o nome da justificativa, sem sigla ou repetição. Após salvar, a linha exibe o nome; ao desbloquear, o seletor e a observação voltam a ficar disponíveis.
 
+### Removido
+
+- O caminho versionado de implantação e migração Vercel sai do repositório: workflows, orquestrador, `vercel.json` e testes exclusivos. A produção fica no VPS. A publicação de imagens, os checks obrigatórios, os ensaios com PostgreSQL descartável e as agendas externas opcionais permanecem. A decisão está na [ADR-098](docs/adr/098-retirada-do-caminho-vercel.md).
+
 ### Corrigido
 
 - A Chamada em telas estreitas preserva o espaço para a primeira linha de alunos sem reduzir o alvo de toque de Iniciar.

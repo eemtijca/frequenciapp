@@ -697,18 +697,16 @@ describe("servidor auto-hospedado", () => {
     expect(changelog).toContain("[observabilidade.md](docs/observabilidade.md)");
   });
 
-  it("publica imagens AMD64 e ARM64 e desativa workflows por variável", async () => {
+  it("publica imagens AMD64 e ARM64 e mantém as agendas externas desligáveis", async () => {
     const publicacao = await ler(".github/workflows/publicacao.yml");
     const agenda = await ler(".github/workflows/notificacoes.yml");
     const fila = await ler(".github/workflows/fila-planilha.yml");
     const backup = await ler(".github/workflows/backup-externo.yml");
-    const migracoes = await ler(".github/workflows/migracoes.yml");
 
     expect(publicacao).toContain("linux/amd64,linux/arm64");
     expect(publicacao).toContain("github.repository }}-backup");
     expect(agenda).toContain("vars.AGENDA_EXTERNA != 'servidor'");
     expect(fila).toContain("vars.AGENDA_EXTERNA != 'servidor'");
     expect(backup).toContain("vars.BACKUP_EXTERNO != 'servidor'");
-    expect(migracoes).toContain("vars.DEPLOY_TARGET");
   });
 });

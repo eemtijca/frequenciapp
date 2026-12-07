@@ -60,11 +60,11 @@ O servidor envia as coordenadas dos pontos da rota ao OSRM e o texto digitado ao
 
 O cadastro Web Push funciona sem configuração manual: o servidor deriva um par VAPID estável de `AUTH_SECRET`, com contexto criptográfico exclusivo para notificações. A chave privada fica somente no servidor. Um par já configurado em `PUSH_VAPID_PUBLIC_KEY` e `PUSH_VAPID_PRIVATE_KEY` tem prioridade; as duas chaves precisam estar presentes juntas. `PUSH_VAPID_SUBJECT` permite informar um contato em `mailto:` ou HTTPS, inclusive sem definir chaves próprias.
 
-Trocar `AUTH_SECRET` quando o par é automático exige reativar as notificações nos dispositivos. `CRON_SECRET`, com pelo menos 32 caracteres, autoriza a agenda automática e não é necessário para ativar um dispositivo. No plano Vercel Hobby, o workflow de Actions consulta periodicamente a agenda com o mesmo segredo cadastrado no GitHub. A Gestão define tipos e horários; cada conta escolhe seus avisos. Preparação e compatibilidade estão em [notificacoes.md](notificacoes.md). O mesmo segredo autoriza `GET /api/planilha/fila/agenda`, que o workflow `fila-planilha.yml` consulta a cada cinco minutos para esvaziar a fila de envios às planilhas ([ADR-039](adr/039-fila-fifo-dos-envios-automaticos.md)).
+Trocar `AUTH_SECRET` quando o par é automático exige reativar as notificações nos dispositivos. `CRON_SECRET`, com pelo menos 32 caracteres, autoriza a agenda automática e não é necessário para ativar um dispositivo. O workflow de Actions consulta periodicamente a agenda com o mesmo segredo cadastrado no GitHub. A Gestão define tipos e horários; cada conta escolhe seus avisos. Preparação e compatibilidade estão em [notificacoes.md](notificacoes.md). O mesmo segredo autoriza `GET /api/planilha/fila/agenda`, que o workflow `fila-planilha.yml` consulta a cada cinco minutos para esvaziar a fila de envios às planilhas ([ADR-039](adr/039-fila-fifo-dos-envios-automaticos.md)).
 
 ## Fila de processamento
 
-A fila é opcional. O padrão preserva o caminho simples e a Vercel.
+A fila é opcional. O padrão preserva o caminho simples do PostgreSQL.
 
 | Variável                       | Padrão           | Papel                                    |
 | ------------------------------ | ---------------- | ---------------------------------------- |
@@ -81,7 +81,7 @@ A fila é opcional. O padrão preserva o caminho simples e a Vercel.
 | `WORKER_TIMEOUT`               | `240`            | Tempo máximo de um trabalho.             |
 | `WORKER_SHUTDOWN_TIMEOUT`      | `30`             | Encerramento gracioso.                   |
 
-`FILA_DRIVER=redis` exige `REDIS_URL`. `FILA_PLANILHA_TRANSPORTE=bullmq` e `FILA_TRABALHOS_HABILITADA=true` exigem o driver Redis. A Vercel e os previews usam `postgres` e `direto`. O guia está em [fila-processamento.md](fila-processamento.md).
+`FILA_DRIVER=redis` exige `REDIS_URL`. `FILA_PLANILHA_TRANSPORTE=bullmq` e `FILA_TRABALHOS_HABILITADA=true` exigem o driver Redis. Instalações sem Redis usam `postgres` e `direto`. O guia está em [fila-processamento.md](fila-processamento.md).
 
 ## HTTP sem TLS
 
@@ -109,11 +109,11 @@ DIRECT_URL=postgresql://USUARIO.PROJECT_REF:SENHA@POOLER_HOST:5432/postgres?sslm
 
 O host, o usuário e a senha devem ser copiados do painel do Supabase. A senha precisa estar codificada para URL. A Transaction pooler é usada pelo runtime serverless. A Session pooler é usada pelo CLI e por operações que preservam estado de conexão.
 
-A conexão do runtime também pode usar uma conexão direta ou o pooler de sessão em ambientes persistentes. O Supabase em Vercel deve usar a Transaction pooler.
+A conexão do runtime também pode usar uma conexão direta ou o pooler de sessão em ambientes persistentes. O Supabase em plataforma serverless deve usar a Transaction pooler.
 
 O schema PostgreSQL é escolhido por `DATABASE_SCHEMA`, que vence, ou pelo parâmetro `schema` da URL; sem nenhum dos dois, o padrão é `public`. `DATABASE_SCHEMA` permite que a plataforma de deploy aponte o schema do ambiente sem reescrever a connection string. Para o Preview no mesmo database, use um schema provisionado para o ambiente, como `preview`. O runtime informa o schema ao adaptador Prisma e qualifica as consultas SQL diretas; os scripts administrativos usam o mesmo destino pela `DIRECT_URL`, com fallback para `DATABASE_URL`.
 
-O pool do runtime é configurado por `POOL_MAX_CONEXOES`, com padrão 10; em ambientes serverless, use de 3 a 5, porque a instância atende requisições concorrentes e o pool de 1 serializa as consultas. A revisão implantada em `/api/saude` prefere `COMMIT_SHA` e aceita `VERCEL_GIT_COMMIT_SHA` e `GIT_COMMIT` como alternativas.
+O pool do runtime é configurado por `POOL_MAX_CONEXOES`, com padrão 10; em ambientes serverless, use de 3 a 5, porque a instância atende requisições concorrentes e o pool de 1 serializa as consultas. A revisão implantada em `/api/saude` prefere `COMMIT_SHA`, aceita `GIT_COMMIT` como alternativa e mantém `VERCEL_GIT_COMMIT_SHA` apenas como compatibilidade legada.
 
 O usuário PostgreSQL da URL precisa existir e ter permissões no schema escolhido. O schema não substitui o usuário nem cria uma conta de acesso. Preparação, migrações e diagnóstico estão em [deploy.md](deploy.md#preview-em-schema-do-mesmo-banco).
 

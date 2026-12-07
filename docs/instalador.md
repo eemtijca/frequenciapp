@@ -2,7 +2,7 @@
 
 Contrato do instalador do FrequenciApp. Este documento fixa a interface pública antes do código: comandos, flags, saída JSON, códigos de erro, canais, estado, matriz de distribuições e testes. A implementação entra em `instalar.sh` e `scripts/instalador/` nas tarefas seguintes e deve seguir este contrato. Uma divergência exige atualização deste documento e dos ADRs correspondentes.
 
-O destino de produção é um VPS Linux único com Docker. A Vercel fica como preview ou desligada. O instalador não configura a Vercel nem o GitHub sozinho: ele não cria projeto, não altera domínio, não define variáveis em repositório, não cria release e não executa `gh variable set`. Essas ações ficam com o operador, conforme [auto-hospedagem.md](auto-hospedagem.md).
+O destino de produção é um VPS Linux único com Docker. O caminho Vercel foi retirado do repositório. O instalador não configura o GitHub sozinho: ele não cria projeto, não altera domínio, não define variáveis em repositório, não cria release e não executa `gh variable set`. Essas ações ficam com o operador, conforme [auto-hospedagem.md](auto-hospedagem.md).
 
 As decisões estão na [ADR-076](adr/076-instalador-cross-distro.md) e na [ADR-077](adr/077-canais-de-atualizacao.md). O backup e a restauração têm contrato próprio em [backup-servidor.md](backup-servidor.md).
 
@@ -71,7 +71,7 @@ O pacote rclone da distribuição pode satisfazer a versão mínima geral e aind
 
 ### VPS único e GitHub
 
-O único destino de produção deste contrato é um VPS Linux. A Vercel fica como preview ou desligada. O repositório GitHub precisa das variáveis `DEPLOY_TARGET=servidor`, `AGENDA_EXTERNA=servidor` e `BACKUP_EXTERNO=servidor`, definidas pelo operador com `gh variable set`. O instalador não executa esse comando, não altera workflow, não cria release e não configura a Vercel.
+O único destino de produção deste contrato é um VPS Linux. O caminho Vercel foi retirado do repositório. Para as agendas externas opcionais, o operador pode definir `AGENDA_EXTERNA=servidor` e `BACKUP_EXTERNO=servidor` com `gh variable set`. O instalador não executa esse comando, não altera workflow e não cria release.
 
 ## Comandos
 
@@ -960,7 +960,7 @@ Tabela de reação a códigos:
 | Não faz atualização sem janela    | A atualização reinicia a aplicação e pode haver indisponibilidade curta |
 | Não desfaz migração               | Rollback de imagem não reverte SQL aplicado; a recuperação usa backup   |
 | Não gerencia DNS                  | Confere registros, mas não cria nem altera zona no provedor             |
-| Não configura Vercel nem GitHub   | Não cria projeto, release, variável, workflow ou domínio                |
+| Não configura GitHub              | Não cria projeto, release, variável, workflow ou domínio                |
 | Não é gerenciador de segredos     | Lê arquivos 600 e entrada padrão; a custódia fica com a escola          |
 | Não instala Kubernetes            | O chart Helm tem caminho próprio em [kubernetes.md](kubernetes.md)      |
 | Não suporta Windows, macOS ou WSL | Recusa com `E_DISTRO`; o teste também não roda em WSL                   |
@@ -969,7 +969,7 @@ Tabela de reação a códigos:
 | Não remove dados por padrão       | `desinstalar` preserva volumes, configuração e backups                  |
 | Não protege contra root           | Root, DBA e o grupo `docker` podem ignorar o controlador e o estado     |
 
-O instalador não configura a Vercel nem o GitHub sozinho. Ele pode mostrar os comandos `gh variable set` e as opções da Vercel no relatório, mas a execução é do operador. A Vercel não é destino de produção deste contrato. O deploy de nuvem continua documentado em [deploy.md](deploy.md).
+O instalador não configura o GitHub sozinho. Ele pode mostrar os comandos `gh variable set` no relatório, mas a execução é do operador. A produção deste contrato fica no VPS.
 
 ## Testes em Docker
 

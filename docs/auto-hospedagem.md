@@ -36,7 +36,7 @@ Caddy, Nginx, cron, rclone, GPG e age são escolhas de referência. Outra infrae
 - Diretório de backup fora do volume do banco, de preferência em disco separado.
 - Espaço para a worktree de build e, na restauração Compose, para o banco anterior mantido durante a conferência.
 
-Sistemas testados: Linux com Docker Compose v2.24 ou superior. O script não substitui runtime de Kubernetes, ECS, Cloud Run, App Service ou Vercel.
+Sistemas testados: Linux com Docker Compose v2.24 ou superior. O script não substitui runtime de Kubernetes, ECS, Cloud Run ou App Service.
 
 O host não precisa de Node nem pnpm para executar a aplicação. A imagem da aplicação contém o runtime e os scripts.
 
@@ -438,54 +438,46 @@ Os seletores aceitam apenas `true` ou `false`; ausência conserva `true` e qualq
 
 ## VPS único como destino de produção
 
-O VPS Ubuntu 26.04 LTS é o único destino de produção. A Vercel fica como ambiente de preview ou desligada, sem deploy automático da `main`. Manter os dois caminhos ativos cria dois bancos, duas agendas e duas origens de dados para o mesmo domínio, com divergência crescente de schema e de dados.
+O VPS Ubuntu 26.04 LTS é o único destino de produção. O caminho Vercel foi retirado do repositório. Manter dois caminhos ativos criaria dois bancos, duas agendas e duas origens de dados para o mesmo domínio, com divergência crescente de schema e de dados.
 
-O instalador não autentica no GitHub nem na Vercel, não define variáveis de repositório e não altera o projeto da Vercel. O corte é executado pelo operador, conferido item a item e registrado conforme o checklist deste guia.
+O instalador não autentica no GitHub, não define variáveis de repositório e não altera projeto externo. O corte é executado pelo operador, conferido item a item e registrado conforme o checklist deste guia.
 
 ### Variáveis do repositório
 
 Com o GitHub CLI autenticado e permissão de administração no repositório, executar:
 
 ```bash
-gh variable set DEPLOY_TARGET --body servidor
 gh variable set AGENDA_EXTERNA --body servidor
 gh variable set BACKUP_EXTERNO --body servidor
 gh variable list
 ```
 
-As variáveis ficam no nível do repositório e valem para todos os workflows. Elas são texto comum, não segredo, e não substituem `CRON_SECRET` nem as credenciais da Vercel.
+As variáveis ficam no nível do repositório e valem para todos os workflows. Elas são texto comum, não segredo, e não substituem `CRON_SECRET`.
 
 | Variável                  | Efeito esperado                                                                                                                             |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DEPLOY_TARGET=servidor`  | `implantacao.yml` e `migracoes.yml` são pulados; a produção de nuvem deixa de migrar e publicar na `main` e em release.                     |
 | `AGENDA_EXTERNA=servidor` | Os jobs de `notificacoes.yml` e `fila-planilha.yml` são pulados; a agenda do servidor assume notificações, fila de planilhas e indicadores. |
 | `BACKUP_EXTERNO=servidor` | O job de `backup-externo.yml` é pulado; o backup das planilhas passa a ser responsabilidade da rotina do servidor.                          |
 
-`implantacao.yml` e `migracoes.yml` aceitam apenas vazio ou `vercel` para publicar; qualquer outro valor, incluindo `servidor`, impede o job de executar. Em `notificacoes.yml`, `fila-planilha.yml` e `backup-externo.yml`, a condição é a ausência de `servidor`; remover a variável reativa o job.
+Os workflows de implantação e migração Vercel foram removidos. Em `notificacoes.yml`, `fila-planilha.yml` e `backup-externo.yml`, a condição é a ausência de `servidor`; remover a variável reativa o job.
 
-Com as três variáveis, a nuvem deixa de migrar, publicar, agendar e copiar arquivos. O VPS precisa estar com DNS, TLS, backup verificado, agenda ativa e notificações funcionando antes do corte.
+Com as duas variáveis, a nuvem deixa de agendar e copiar arquivos. O VPS precisa estar com DNS, TLS, backup verificado, agenda ativa e notificações funcionando antes do corte.
 
-### Desligar a Vercel
+### Retirada da Vercel
 
-O `vercel.json` do repositório já define `git.deploymentEnabled` com a `main` desligada. A variável `DEPLOY_TARGET` desliga apenas a sequência de produção do GitHub Actions; o preview depende da integração de Git do projeto e não é alterado pelos comandos `gh variable set`. A configuração do projeto na Vercel também precisa ser conferida no painel:
+O caminho versionado da Vercel foi removido do repositório. Antes de integrar essa retirada, confirmar no painel da Vercel que a integração de Git e o deploy automático da branch `main` estão desligados. A exclusão de `vercel.json` não substitui essa confirmação externa; se a integração continuar ativa, o merge pode disparar um deployment nativo.
 
-1. Abrir as configurações de Git do projeto.
-2. Desativar a publicação automática da branch `main`.
-3. Manter as demais branches como preview, quando o preview for desejado.
-4. Conferir que os previews usam banco descartável, nunca o banco de produção do VPS.
-
-Sem preview, desativar a integração de Git do projeto ou remover o domínio de produção da Vercel. O botão de deploy da Vercel do README atende a outra escola ou a uma demonstração, não a instalação de produção desta escola.
+A retirada de integrações, webhooks e credenciais externas é ação administrativa separada e exige inventário do projeto. Nenhum workflow versionado deve voltar a implantar ou migrar em produção por push ou release.
 
 ### Checklist de conferência
 
 | Item                  | Conferência                                                                                                           |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Variáveis             | `gh variable list` mostra as três variáveis com `servidor`.                                                           |
-| Workflows de produção | `implantacao.yml` e `migracoes.yml` aparecem como pulados no próximo push ou disparo manual.                          |
+| Variáveis             | `gh variable list` mostra `AGENDA_EXTERNA` e `BACKUP_EXTERNO` com `servidor`.                                         |
+| Workflows de produção | Os workflows de implantação e migração Vercel foram removidos do repositório.                                         |
 | Agendas do GitHub     | `notificacoes.yml` e `fila-planilha.yml` aparecem como pulados; o agendador do servidor executa a cada cinco minutos. |
 | Backup externo        | `backup-externo.yml` aparece como pulado; `ultimo-backup.json` tem `verificadoRemoto` igual a `true`.                 |
-| Vercel                | O deploy Git da `main` está desligado no repositório e no painel; o preview segue a decisão da escola.                |
-| DNS                   | O domínio de produção aponta para o VPS, sem CNAME para a Vercel.                                                     |
+| DNS                   | O domínio de produção aponta para o VPS.                                                                              |
 | TLS                   | O certificado cobre o domínio de produção e a renovação está agendada.                                                |
 | Agenda                | As rotas de notificações, fila de planilhas e indicadores respondem `200` a partir do VPS.                            |
 | Notificações          | Os dispositivos recebem um único aviso, sem duplicidade entre VPS e nuvem.                                            |
@@ -502,22 +494,18 @@ Sem preview, desativar a integração de Git do projeto ou remover o domínio de
 
 ### Reversão
 
-Para voltar ao caminho anterior, remover as variáveis e reativar a publicação da `main` na Vercel, nesta ordem:
+Não existe retorno automático ao caminho Vercel. A retirada é versionada e a
+reativação exigiria decisão administrativa própria, revisão de credenciais e
+novo contrato de implantação, fora deste guia.
 
-```bash
-gh variable delete DEPLOY_TARGET
-gh variable delete AGENDA_EXTERNA
-gh variable delete BACKUP_EXTERNO
-```
-
-- Conferir no painel da Vercel que o deploy Git da `main` voltou a ser permitido.
-- Manter um único banco de produção: migrar os dados com backup verificado antes de trocar o endereço.
-- Desligar o agendador da agenda do servidor e as rotinas de backup quando a nuvem reassumir, para não duplicar chamadas.
-- Registrar a decisão, a data e o efeito no histórico operacional da escola, sem dados de aluno.
+- Manter um único banco de produção.
+- Não reativar agendadores duplicados.
+- Registrar a decisão, a data e o efeito no histórico operacional da escola,
+  sem dados de aluno.
 
 ## Atualização
 
-O script `atualizar.sh` é uma referência para instalações com Compose. Ele não atualiza Kubernetes, ECS, Cloud Run, App Service ou Vercel.
+O script `atualizar.sh` é uma referência para instalações com Compose. Ele não atualiza Kubernetes, ECS, Cloud Run ou App Service.
 
 Modos:
 

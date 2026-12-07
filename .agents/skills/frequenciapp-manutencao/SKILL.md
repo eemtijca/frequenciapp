@@ -40,7 +40,7 @@ A observação da trava não autoriza mutação.
 - Não passar segredo, token, chave ou URL de banco em argumento.
 - Não restaurar produção.
 - Não apagar backups.
-- Não afirmar que a Vercel foi removida antes do PR de retirada.
+- O caminho Vercel está retirado; não reative workflows ou credenciais daquele caminho.
 - Não confundir o app Node com a manutenção Go.
 
 ## Quando parar
