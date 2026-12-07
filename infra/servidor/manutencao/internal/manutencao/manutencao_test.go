@@ -325,8 +325,29 @@ func TestConciliarPendenciaDeRestauracao(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pendente := pendenciaRestauracao(estados, p.DestinoPerfil, p.DestinoRestauracao.Nome, p.DestinoRestauracao.Cluster); pendente == nil {
+	if pendente := pendenciaRestauracao(estados, p.DestinoRestauracao.Nome, p.DestinoRestauracao.Cluster); pendente == nil {
 		t.Fatal("restauração pendente foi liberada sem prova")
+	}
+}
+
+func TestRestauracaoBloqueiaMesmoBancoAposRenomearPerfil(t *testing.T) {
+	p := perfilTeste(t)
+	conjunto := "frequenciapp-20261207T120000Z-deadbeef"
+	if err := gravarEstado(p, Estado{Tentativa: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", Operacao: operacaoBackup,
+		Conjunto: conjunto, ReciboSHA256: strings.Repeat("a", 64), Formato: "go", CapturaIniciadaEm: time.Now().UTC(),
+		Local: estadoConfirmado, Remoto: estadoConfirmado}); err != nil {
+		t.Fatal(err)
+	}
+	if err := gravarEstado(p, Estado{Tentativa: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", Operacao: operacaoRestauracao,
+		Conjunto: conjunto, Formato: "go", CapturaIniciadaEm: time.Now().UTC(), Origem: "local",
+		Destino: "perfil-antigo", DestinoBanco: p.DestinoRestauracao.Nome,
+		DestinoCluster: p.DestinoRestauracao.Cluster, Efeito: efeitoIncerto}); err != nil {
+		t.Fatal(err)
+	}
+	codigo, e, _ := executarJSON(t, "restaurar", "--conjunto", conjunto, "--origem", "local",
+		"--destino", p.DestinoPerfil, "--confirmar", "--json")
+	if codigo != 4 || e.Motivo != "pendencia_aberta" {
+		t.Fatalf("renomear perfil liberou o banco: codigo=%d motivo=%s", codigo, e.Motivo)
 	}
 }
 

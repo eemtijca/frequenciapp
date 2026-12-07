@@ -196,6 +196,56 @@ func TestGeraConjuntoCompletoERestauraCopiaVerificada(t *testing.T) {
 	}
 }
 
+func TestSessaoDerivadaPerdeValidadeComDono(t *testing.T) {
+	m, origem, _, dir, _ := preparar(t)
+	if err := os.WriteFile(filepath.Join(dir, ".copia.lock"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := AbrirSessao(dir, filepath.Join(dir, ".copia.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stage.Close()
+	derivada, err := s.Derivar(stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !derivada.Valida() {
+		t.Fatal("sessão derivada nasceu inválida")
+	}
+	if err := s.Fechar(); err != nil {
+		t.Fatal(err)
+	}
+	if derivada.Valida() {
+		t.Fatal("sessão derivada continuou válida após fechar a dona")
+	}
+	if _, err := m.GerarSessao(context.Background(), origem, "public", dir, chaveTeste, derivada); err == nil {
+		t.Fatal("motor aceitou sessão derivada sem a dona")
+	}
+}
+
+func TestVinculoAntesDaPublicacao(t *testing.T) {
+	m, origem, _, dir, _ := preparar(t)
+	visto := false
+	c, err := m.GerarComVinculo(context.Background(), origem, "public", dir, chaveTeste, func(c Conjunto) error {
+		if _, err := os.Stat(filepath.Join(dir, c.Base)); !os.IsNotExist(err) {
+			return errors.New("conjunto visível antes do vínculo")
+		}
+		visto = true
+		return nil
+	})
+	if err != nil || !visto {
+		t.Fatalf("vínculo antes da publicação: %v, visto=%v", err, visto)
+	}
+	if _, err := os.Stat(filepath.Join(dir, c.Base)); err != nil {
+		t.Fatalf("conjunto não publicado: %v", err)
+	}
+}
+
 func TestFalhaDoDumpNaoPublicaConjunto(t *testing.T) {
 	m, origem, _, dir, marca := preparar(t)
 	if err := os.WriteFile(filepath.Join(filepath.Dir(marca), "falha-dump"), nil, 0600); err != nil {

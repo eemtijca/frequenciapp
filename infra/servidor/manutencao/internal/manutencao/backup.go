@@ -90,7 +90,12 @@ func executarBackupCriar(args []string, saida, erros io.Writer) int {
 	}
 
 	motor := copia.Motor{DiretorioPostgres: p.DiretorioPostgres, BinarioGPG: p.GPG.Binario, ChaveiroGPG: p.GPG.Chaveiro}
-	conjunto, err := motor.GerarSessao(ctx, p.banco(), p.Schema, p.RaizCopia, p.GPG.Destinatario, sessao)
+	conjunto, err := motor.GerarSessaoComVinculo(ctx, p.banco(), p.Schema, p.RaizCopia, p.GPG.Destinatario, sessao,
+		func(c copia.Conjunto) error {
+			estado.Conjunto = c.Base
+			estado.ReciboSHA256 = c.ReciboSHA256
+			return gravarEstado(p, estado)
+		})
 	if err != nil {
 		return emitir("backup criar", registrarFalha(4, estadoIncerto, estadoAusente, "backup_local_incerto", "A cópia local não foi confirmada; a intenção permanece incerta."), jsonSaida, saida, erros)
 	}

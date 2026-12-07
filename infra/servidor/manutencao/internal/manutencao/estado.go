@@ -94,14 +94,14 @@ func pendenciaBackup(estados []Estado) *Estado {
 	return nil
 }
 
-func pendenciaRestauracao(estados []Estado, destino, banco, cluster string) *Estado {
+func pendenciaRestauracao(estados []Estado, banco, cluster string) *Estado {
 	for i := range estados {
 		e := &estados[i]
 		if operacaoDe(*e) != operacaoRestauracao || !e.emPendencia() {
 			continue
 		}
-		if e.Destino == "" || e.DestinoBanco == "" || e.DestinoCluster == "" ||
-			(e.Destino == destino && e.DestinoBanco == banco && e.DestinoCluster == cluster) {
+		if e.DestinoBanco == "" || e.DestinoCluster == "" ||
+			(e.DestinoBanco == banco && e.DestinoCluster == cluster) {
 			return e
 		}
 	}

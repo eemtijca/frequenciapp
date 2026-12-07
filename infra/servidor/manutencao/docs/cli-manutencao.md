@@ -162,11 +162,12 @@ captura, estado local/remoto, manifesto de transporte e, na restauração, orige
 destino e efeito (`pendente`, `confirmado`, `incerto` ou `recusado`).
 
 - Queda entre efeito e registro deixa a tentativa pendente/incerta.
+- O ID e o recibo do conjunto são gravados antes do rename que o torna visível.
 - Conjunto órfão não vira confirmado por listagem.
 - Upload incerto não autoriza republicar, apagar ou reparar.
 - Uma pendência de backup bloqueia nova cópia até `backup conciliar`; uma
-  pendência de restauração bloqueia novo efeito no mesmo destino até prova de
-  encerramento, que não existe neste recorte.
+  pendência de restauração bloqueia novo efeito no mesmo banco e cluster até
+  prova de encerramento, que não existe neste recorte.
 - Falha de restauração antes do primeiro byte em `pg_restore` é registrada como
   `recusada` e não deixa pendência de efeito.
 - Nenhuma remoção é feita por esta CLI neste recorte.

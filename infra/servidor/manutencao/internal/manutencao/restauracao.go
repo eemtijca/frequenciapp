@@ -58,7 +58,7 @@ func executarRestaurar(args []string, saida, erros io.Writer) int {
 	} else if e.Local != estadoConfirmado {
 		return emitir("restaurar", falha(3, "conjunto_divergente", "A cópia local não está confirmada."), jsonSaida, saida, erros)
 	}
-	if pendente := pendenciaRestauracao(estados, *destino, p.DestinoRestauracao.Nome, p.DestinoRestauracao.Cluster); pendente != nil {
+	if pendente := pendenciaRestauracao(estados, p.DestinoRestauracao.Nome, p.DestinoRestauracao.Cluster); pendente != nil {
 		return emitir("restaurar", falha(4, "pendencia_aberta",
 			fmt.Sprintf("A tentativa %s precisa de conciliação antes de outra restauração neste destino.", pendente.Tentativa)), jsonSaida, saida, erros)
 	}

@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -159,15 +160,26 @@ func sobTrava(diretorio string) (*os.Root, *os.File, error) {
 // Sessao fixa a raiz de dados e um descritor de trava já adquirido. Ela permite
 // que uma coordenação externa mantenha uma única aquisição de flock enquanto o
 // motor lê/publica no diretório, sem reabrir o mesmo inode.
+type sessaoValidade struct {
+	mu    sync.Mutex
+	ativa bool
+}
+
 type Sessao struct {
 	Raiz   *os.Root
 	Trava  *os.File
-	valida bool
+	estado *sessaoValidade
+	dona   bool
 }
 
-// Valida informa se a sessão foi criada por AbrirSessao ou derivada dela.
+// Valida informa se a sessão dona ainda mantém a aquisição compartilhada.
 func (s *Sessao) Valida() bool {
-	return s != nil && s.valida && s.Raiz != nil && s.Trava != nil
+	if s == nil || s.Raiz == nil || s.Trava == nil || s.estado == nil {
+		return false
+	}
+	s.estado.mu.Lock()
+	defer s.estado.mu.Unlock()
+	return s.estado.ativa
 }
 
 // Derivar mantém a mesma trava e troca apenas a raiz para o estágio remoto.
@@ -175,7 +187,7 @@ func (s *Sessao) Derivar(raiz *os.Root) (*Sessao, error) {
 	if !s.Valida() || raiz == nil {
 		return nil, errors.New("Sessão de exclusão inválida para derivação.")
 	}
-	return &Sessao{Raiz: raiz, Trava: s.Trava, valida: true}, nil
+	return &Sessao{Raiz: raiz, Trava: s.Trava, estado: s.estado, dona: false}, nil
 }
 
 // AbrirSessao abre uma raiz privada e adquire a trava existente no caminho
@@ -202,16 +214,26 @@ func AbrirSessao(diretorio, trava string) (*Sessao, error) {
 		_ = raiz.Close()
 		return nil, falha
 	}
-	return &Sessao{Raiz: raiz, Trava: f, valida: true}, nil
+	return &Sessao{Raiz: raiz, Trava: f, estado: &sessaoValidade{ativa: true}, dona: true}, nil
 }
 
-// Fechar libera a trava e a raiz. Sessões derivadas que compartilham a mesma
-// trava não devem chamar Fechar.
+// Fechar invalida a sessão dona, encerra a trava e fecha a raiz. Uma sessão
+// derivada só fecha a própria raiz e nunca libera a trava compartilhada.
 func (s *Sessao) Fechar() error {
 	if s == nil {
 		return nil
 	}
-	s.valida = false
+	if !s.dona {
+		if s.Raiz != nil {
+			return s.Raiz.Close()
+		}
+		return nil
+	}
+	if s.estado != nil {
+		s.estado.mu.Lock()
+		s.estado.ativa = false
+		s.estado.mu.Unlock()
+	}
 	var errs []error
 	if s.Trava != nil {
 		errs = append(errs, s.Trava.Close())
@@ -226,25 +248,35 @@ func (s *Sessao) Fechar() error {
 // chave é o fingerprint da subchave GPG ou o SHA-256 independente dos
 // bytes do arquivo de destinatário age. A listagem não comprova recuperação.
 func (m Motor) Gerar(ctx context.Context, origem Banco, schema, diretorio, chave string) (Conjunto, error) {
+	return m.GerarComVinculo(ctx, origem, schema, diretorio, chave, nil)
+}
+
+// GerarComVinculo permite persistir o vínculo do conjunto antes de publicá-lo.
+func (m Motor) GerarComVinculo(ctx context.Context, origem Banco, schema, diretorio, chave string, vincular func(Conjunto) error) (Conjunto, error) {
 	raiz, trava, err := sobTrava(diretorio)
 	if err != nil {
 		return Conjunto{}, err
 	}
-	s := &Sessao{Raiz: raiz, Trava: trava, valida: true}
+	s := &Sessao{Raiz: raiz, Trava: trava, estado: &sessaoValidade{ativa: true}, dona: true}
 	defer s.Fechar()
-	return m.GerarSessao(ctx, origem, schema, diretorio, chave, s)
+	return m.GerarSessaoComVinculo(ctx, origem, schema, diretorio, chave, s, vincular)
 }
 
 // GerarSessao usa uma sessão já travada. O chamador mantém a sessão até o fim
 // da publicação e do estado associado.
 func (m Motor) GerarSessao(ctx context.Context, origem Banco, schema, diretorio, chave string, s *Sessao) (Conjunto, error) {
+	return m.GerarSessaoComVinculo(ctx, origem, schema, diretorio, chave, s, nil)
+}
+
+// GerarSessaoComVinculo persiste o vínculo antes do rename que publica o conjunto.
+func (m Motor) GerarSessaoComVinculo(ctx context.Context, origem Banco, schema, diretorio, chave string, s *Sessao, vincular func(Conjunto) error) (Conjunto, error) {
 	if !s.Valida() || s.Raiz.Name() != diretorio {
 		return Conjunto{}, errors.New("Sessão de cópia inválida ou fora da raiz validada.")
 	}
-	return m.gerarComRaiz(ctx, origem, schema, diretorio, chave, "", s.Raiz)
+	return m.gerarComRaiz(ctx, origem, schema, diretorio, chave, "", s.Raiz, vincular)
 }
 
-func (m Motor) gerarComRaiz(ctx context.Context, origem Banco, schema, diretorio, chave, ambiente string, raiz *os.Root) (Conjunto, error) {
+func (m Motor) gerarComRaiz(ctx context.Context, origem Banco, schema, diretorio, chave, ambiente string, raiz *os.Root, vincular func(Conjunto) error) (Conjunto, error) {
 	var zero Conjunto
 	if err := m.validar(schema, chave); err != nil {
 		return zero, err
@@ -336,13 +368,19 @@ func (m Motor) gerarComRaiz(ctx context.Context, origem Banco, schema, diretorio
 	if err := sincronizar(raiz, etapa); err != nil {
 		return zero, falha
 	}
+	conjunto := Conjunto{base, hash(recibo)}
+	if vincular != nil {
+		if err := vincular(conjunto); err != nil {
+			return zero, err
+		}
+	}
 	if err := raiz.Rename(etapa, base); err != nil {
 		return zero, falha
 	}
 	if err := sincronizar(raiz, "."); err != nil {
 		return zero, errors.New("Conjunto preservado; durabilidade da publicação incerta.")
 	}
-	return Conjunto{base, hash(recibo)}, nil
+	return conjunto, nil
 }
 
 func (m Motor) gerarFluxo(ctx context.Context, origem Banco, schema, destinatario string, destino io.Writer) error {
@@ -418,7 +456,7 @@ func (m Motor) Restaurar(ctx context.Context, origem, destino Banco, schema, dir
 	if err != nil {
 		return err
 	}
-	s := &Sessao{Raiz: raiz, Trava: trava, valida: true}
+	s := &Sessao{Raiz: raiz, Trava: trava, estado: &sessaoValidade{ativa: true}, dona: true}
 	defer s.Fechar()
 	return m.RestaurarSessao(ctx, origem, destino, schema, diretorio, c, chave, s)
 }
@@ -433,7 +471,7 @@ func (m Motor) RestaurarAutorizado(ctx context.Context, origem, destino Banco, s
 	if err != nil {
 		return err
 	}
-	s := &Sessao{Raiz: raiz, Trava: trava, valida: true}
+	s := &Sessao{Raiz: raiz, Trava: trava, estado: &sessaoValidade{ativa: true}, dona: true}
 	defer s.Fechar()
 	return m.RestaurarAutorizadoSessao(ctx, origem, destino, schema, diretorio, c, chave, autorizar, s)
 }
