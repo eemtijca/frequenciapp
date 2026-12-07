@@ -65,6 +65,7 @@ Em `4` ou `7`, não repetir a operação sem conciliação.
 - `backup criar --json`: backup manual confirmado; somente em perfil admitido.
 - `backup listar --json`: inventário de conjuntos, inclusive pendentes e incertos.
 - `backup verificar --conjunto ID --remoto --json`: integridade sem restaurar.
+- `backup conciliar --tentativa ID --decisao recusar --json`: encerra uma pendência sem promover o conjunto.
 - `restaurar --conjunto ID --origem local|remoto --destino PERFIL --confirmar --json`:
   restauração de laboratório.
 - `versao --json`: versão e revisão do motor.
@@ -81,7 +82,7 @@ Detalhes em [references/comandos.md](references/comandos.md).
 
 1. Executar `situacao --json`.
 2. Se o inventário for desconhecido, conferir perfil e estado; não inferir vazio.
-3. Se houver pendência, ler operação, conjunto e destino; não iniciar mutação concorrente no mesmo escopo.
+3. Se houver pendência, ler operação, conjunto e destino; não iniciar mutação concorrente no mesmo escopo. Pedir decisão humana antes de `backup conciliar`.
 4. Se o pedido for backup, usar a skill `frequenciapp-backup-restauracao`.
 5. Se o pedido for atualização, parar: o atualizador ainda não faz parte deste
    recorte.
@@ -95,7 +96,7 @@ Detalhes em [references/comandos.md](references/comandos.md).
 - `--json` não interage com terminal.
 - O manifesto remoto pode estar ausente mesmo com a cópia local confirmada.
 - A idade do ponto recuperável usa o início da captura, não o fim do upload.
-- Uma pendência de backup bloqueia nova cópia; uma pendência de restauração bloqueia novo efeito no mesmo destino.
+- Uma pendência de backup bloqueia nova cópia até `backup conciliar`; uma pendência de restauração bloqueia novo efeito no mesmo destino até a conciliação explícita.
 
 ## Limite
 

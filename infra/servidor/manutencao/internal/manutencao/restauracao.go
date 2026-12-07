@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
@@ -132,15 +131,11 @@ func executarRestaurar(args []string, saida, erros io.Writer) int {
 }
 
 func classificarErroRestauracao(err error) (int, string, string) {
-	mensagem := strings.ToLower(err.Error())
 	switch {
-	case strings.Contains(mensagem, "vazio"), strings.Contains(mensagem, "inválido"),
-		strings.Contains(mensagem, "não comprovado"), strings.Contains(mensagem, "não distinto"):
-		return 3, "destino_nao_autorizado", "Destino de restauração recusado."
-	case strings.Contains(mensagem, "cifra"), strings.Contains(mensagem, "checksum"),
-		strings.Contains(mensagem, "destinatário"), strings.Contains(mensagem, "recibo"),
-		strings.Contains(mensagem, "membro"):
-		return 3, "conjunto_divergente", "O conjunto não confere; a restauração não foi iniciada."
+	case errors.Is(err, copia.ErrRestauracaoIncerta):
+		return 4, "restauracao_incerta", "A restauração não foi confirmada; a pendência deve ser conciliada."
+	case errors.Is(err, copia.ErrAntesDoEfeito):
+		return 3, "restauracao_recusada", "O conjunto ou o destino foi recusado antes de qualquer escrita."
 	default:
 		return 4, "restauracao_incerta", "A restauração não foi confirmada; a pendência deve ser conciliada."
 	}

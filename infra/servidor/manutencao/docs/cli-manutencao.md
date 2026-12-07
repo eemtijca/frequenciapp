@@ -86,6 +86,17 @@ Lista conjuntos conhecidos do mais recente ao mais antigo, inclusive pendentes
 e incertos, com idade, estado local/remoto e confirmação remota. Não escreve e
 não consulta o remoto.
 
+### `backup conciliar`
+
+```text
+frequenciapp-manutencao backup conciliar --tentativa ID --decisao recusar [--json]
+```
+
+Acknowledge uma tentativa pendente ou incerta sem promover o conjunto. A
+tentativa continua no inventário com `conciliado: true`, mas deixa de bloquear
+nova cópia ou restauração no escopo afetado. Nenhum arquivo de backup é apagado
+ou reparado.
+
 ### `backup verificar`
 
 ```text
@@ -128,15 +139,16 @@ com tamanho máximo de 64 KiB. A CLI recusa dono, modo, symlink ou substituiçã
 arquivo no meio da leitura. Ele fixa:
 
 - raízes de controle, cópia, estágio e espelho, sem sobreposição;
-- a trava fixa em `RaizCopia/.copia.lock`, compartilhada com o motor de cópia;
+- a trava fixa em `RaizCopia/.copia.lock`, modo `0600`, compartilhada com o motor de cópia;
 - banco de origem e banco de destino de laboratório;
 - schema, diretório PostgreSQL, binário e chaveiro GPG;
 - espelho local sintético e binário do rclone;
 - nome do perfil de destino.
 
-Os binários de PostgreSQL, GPG e rclone precisam ser arquivos regulares, sem
-symlink, com dono atual ou root, sem escrita para grupo ou outros, e o diretório
-pai também não pode ser gravável por grupo ou outros.
+Os binários de PostgreSQL (`pg_dump`, `pg_restore` e `psql`), GPG e rclone
+precisam ser arquivos regulares, sem symlink, com dono atual ou root, sem
+escrita para grupo ou outros, e o diretório pai também não pode ser gravável por
+grupo ou outros.
 
 O perfil de produção não é admitido por este recorte. Nenhuma flag ou variável
 de ambiente escolhe banco, chave, destino ou habilita escrita.
@@ -151,8 +163,11 @@ destino e efeito (`pendente`, `confirmado`, `incerto` ou `recusado`).
 - Queda entre efeito e registro deixa a tentativa pendente/incerta.
 - Conjunto órfão não vira confirmado por listagem.
 - Upload incerto não autoriza republicar, apagar ou reparar.
-- Uma pendência de backup bloqueia nova cópia até a conciliação; uma pendência
-  de restauração bloqueia novo efeito no mesmo destino.
+- Uma pendência de backup bloqueia nova cópia até `backup conciliar`; uma
+  pendência de restauração bloqueia novo efeito no mesmo destino até a
+  conciliação explícita.
+- Falha de restauração antes do primeiro byte em `pg_restore` é registrada como
+  `recusada` e não deixa pendência de efeito.
 - Nenhuma remoção é feita por esta CLI neste recorte.
 - `ultimo-backup.json` não é escrito nem usado.
 

@@ -17,7 +17,10 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 )
 
-const versaoEstado = 1
+const (
+	versaoEstado        = 1
+	tamanhoMaximoEstado = 64 << 10
+)
 
 type Estado struct {
 	Versao             int                `json:"versao"`
@@ -32,6 +35,7 @@ type Estado struct {
 	Remoto             string             `json:"remoto"`
 	RemotoConfirmadoEm *time.Time         `json:"remotoConfirmadoEm,omitempty"`
 	Manifesto          *espelho.Manifesto `json:"manifesto,omitempty"`
+	Conciliado         bool               `json:"conciliado,omitempty"`
 	Efeito             string             `json:"efeito,omitempty"`
 	Origem             string             `json:"origem,omitempty"`
 	Destino            string             `json:"destino,omitempty"`
@@ -66,6 +70,9 @@ func operacaoDe(e Estado) string {
 // emPendencia cobre tanto uma cópia incompleta ou incerta quanto uma
 // restauração que pode ter começado sem confirmação final.
 func (e Estado) emPendencia() bool {
+	if e.Conciliado {
+		return false
+	}
 	switch operacaoDe(e) {
 	case operacaoRestauracao:
 		return e.Efeito != efeitoConfirmado && e.Efeito != efeitoRecusado
@@ -191,8 +198,23 @@ func lerEstados(p Perfil) ([]Estado, string, error) {
 		if entrada.IsDir() || !strings.HasSuffix(entrada.Name(), ".json") || strings.HasPrefix(entrada.Name(), ".") {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(d, entrada.Name()))
+		caminho := filepath.Join(d, entrada.Name())
+		i, err := os.Lstat(caminho)
+		if err != nil || !i.Mode().IsRegular() || i.Mode().Perm() != 0600 || !donoEstado(i) {
+			return nil, estadoDesconhecido, errConfiguracao
+		}
+		f, err := os.OpenFile(caminho, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 		if err != nil {
+			return nil, estadoDesconhecido, errConfiguracao
+		}
+		fi, err := f.Stat()
+		if err != nil || !os.SameFile(i, fi) {
+			_ = f.Close()
+			return nil, estadoDesconhecido, errConfiguracao
+		}
+		b, err := io.ReadAll(io.LimitReader(f, tamanhoMaximoEstado+1))
+		_ = f.Close()
+		if err != nil || len(b) > tamanhoMaximoEstado {
 			return nil, estadoDesconhecido, errConfiguracao
 		}
 		var e Estado
@@ -233,6 +255,11 @@ func ultimoConfirmado(estados []Estado, destino string) *Estado {
 		}
 	}
 	return melhor
+}
+
+func donoEstado(i os.FileInfo) bool {
+	st, ok := i.Sys().(*syscall.Stat_t)
+	return ok && st.Uid == uint32(os.Geteuid())
 }
 
 func buscarConjunto(estados []Estado, conjunto string) (Estado, bool) {

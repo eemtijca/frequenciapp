@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/signal"
 	"runtime/debug"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -81,6 +83,7 @@ Comandos operacionais:
   backup criar [--motivo manual] [--simular] [--json]
   backup listar [--json]
   backup verificar --conjunto ID [--remoto] [--json]
+  backup conciliar --tentativa ID --decisao recusar [--json]
   restaurar --conjunto ID --origem local|remoto --destino PERFIL --confirmar [--json]
   versao [--json]                           versão do motor, revisão e build
   --ajuda                                   esta ajuda
@@ -121,8 +124,13 @@ func novoFlagSet(nome string) *flag.FlagSet {
 // parser antes de a flag ser lida.
 func contemJSON(args []string) bool {
 	for _, arg := range args {
-		if arg == "--json" {
+		if arg == "--json" || arg == "-json" {
 			return true
+		}
+		if strings.HasPrefix(arg, "--json=") || strings.HasPrefix(arg, "-json=") {
+			if valor, err := strconv.ParseBool(arg[strings.IndexByte(arg, '=')+1:]); err == nil && valor {
+				return true
+			}
 		}
 	}
 	return false

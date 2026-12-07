@@ -33,10 +33,7 @@ func perfilTeste(t *testing.T) Perfil {
 		return p
 	}
 	controle, copia := dir("controle"), dir("copia")
-	estagio := filepath.Join(controle, "estagio")
-	if err := os.Mkdir(estagio, 0700); err != nil {
-		t.Fatal(err)
-	}
+	estagio := dir("estagio")
 	chaveiro := dir("chaveiro")
 	espelhoDir := dir("espelho")
 	socketOrigem := dir("socket-origem")
@@ -45,10 +42,16 @@ func perfilTeste(t *testing.T) Perfil {
 	if err := os.WriteFile(trava, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
+	postgres := dir("postgres")
+	for _, nome := range []string{"pg_dump", "pg_restore", "psql"} {
+		if err := os.WriteFile(filepath.Join(postgres, nome), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	p := Perfil{
 		Versao: 1, Nome: "lab", Modo: "laboratorio", DestinoPerfil: "lab-destino",
 		RaizControle: controle, RaizCopia: copia, RaizEstagio: estagio,
-		Trava: trava, DiretorioPostgres: dir("postgres"), Schema: "public",
+		Trava: trava, DiretorioPostgres: postgres, Schema: "public",
 		Banco:              bancoConfig{Socket: socketOrigem, Porta: 55432, Usuario: "ensaio", Nome: "qa", Cluster: "101"},
 		DestinoRestauracao: bancoConfig{Socket: socketDestino, Porta: 55433, Usuario: "ensaio", Nome: "qa", Cluster: "202"},
 		GPG:                gpgConfig{Binario: exec("gpg"), Chaveiro: chaveiro, Destinatario: strings.Repeat("A", 40)},
@@ -151,9 +154,20 @@ func TestRestaurarExigeConfirmacao(t *testing.T) {
 }
 
 func TestRestaurarFlagInvalidaRetornaUso(t *testing.T) {
-	codigo, e, _ := executarJSON(t, "restaurar", "--foo", "--json")
-	if codigo != 2 || e.Motivo != "uso_invalido" {
-		t.Fatalf("flag inválida: codigo=%d motivo=%s", codigo, e.Motivo)
+	for _, json := range []string{"--json", "--json=true", "-json"} {
+		codigo, e, _ := executarJSON(t, "restaurar", "--foo", json)
+		if codigo != 2 || e.Motivo != "uso_invalido" {
+			t.Fatalf("flag inválida com %s: codigo=%d motivo=%s", json, codigo, e.Motivo)
+		}
+	}
+}
+
+func TestVersaoAceitaFormasDeJSON(t *testing.T) {
+	for _, json := range []string{"--json", "-json", "--json=true", "-json=true"} {
+		codigo, e, _ := executarJSON(t, "versao", json)
+		if codigo != 0 || e.Comando != "versao" {
+			t.Fatalf("versão com %s: codigo=%d comando=%s", json, codigo, e.Comando)
+		}
 	}
 }
 
@@ -197,6 +211,19 @@ func TestPerfilRecusaTravaForaDaCopia(t *testing.T) {
 	}
 }
 
+func TestPerfilRecusaRaizSobreposta(t *testing.T) {
+	p := perfilTeste(t)
+	p.RaizEstagio = filepath.Join(p.RaizControle, "estagio")
+	if err := os.Mkdir(p.RaizEstagio, 0700); err != nil {
+		t.Fatal(err)
+	}
+	gravarPerfilTeste(t, p)
+	codigo, e, _ := executarJSON(t, "situacao", "--json")
+	if codigo != 3 || e.Motivo != "perfil_nao_autorizado" {
+		t.Fatalf("raiz sobreposta: codigo=%d motivo=%s", codigo, e.Motivo)
+	}
+}
+
 func TestPerfilRecusaExecutavelSymlink(t *testing.T) {
 	p := perfilTeste(t)
 	link := filepath.Join(t.TempDir(), "gpg-link")
@@ -221,6 +248,30 @@ func TestTravaCompartilhadaBloqueiaBackup(t *testing.T) {
 	codigo, e, _ := executarJSON(t, "backup", "criar", "--json")
 	if codigo != 5 || e.Motivo != "trava_ocupada" {
 		t.Fatalf("trava compartilhada: codigo=%d motivo=%s", codigo, e.Motivo)
+	}
+}
+
+func TestConciliarPendenciaDeBackup(t *testing.T) {
+	p := perfilTeste(t)
+	tentativa := "77777777-7777-4777-8777-777777777777"
+	if err := gravarEstado(p, Estado{Tentativa: tentativa, Operacao: operacaoBackup,
+		Formato: "go", CapturaIniciadaEm: time.Now().UTC(), Local: estadoIncerto, Remoto: estadoAusente}); err != nil {
+		t.Fatal(err)
+	}
+	codigo, e, _ := executarJSON(t, "backup", "conciliar", "--tentativa", tentativa, "--decisao", "recusar", "--json")
+	if codigo != 0 || e.Motivo != "conciliada" {
+		t.Fatalf("conciliação: codigo=%d motivo=%s", codigo, e.Motivo)
+	}
+	estados, _, err := lerEstados(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pendente := pendenciaBackup(estados); pendente != nil {
+		t.Fatalf("pendência não foi conciliada: %+v", pendente)
+	}
+	codigo, e, _ = executarJSON(t, "backup", "conciliar", "--tentativa", tentativa, "--decisao", "recusar", "--json")
+	if codigo != 0 || e.Motivo != "ja_conciliada" {
+		t.Fatalf("conciliação repetida: codigo=%d motivo=%s", codigo, e.Motivo)
 	}
 }
 
@@ -277,7 +328,7 @@ func TestRestaurarRegistraIntencaoAntesDoEfeito(t *testing.T) {
 	for _, e := range estados {
 		if operacaoDe(e) == operacaoRestauracao {
 			encontrada = true
-			if e.Origem != "local" || e.Destino != p.DestinoPerfil || e.Efeito == "" {
+			if e.Origem != "local" || e.Destino != p.DestinoPerfil || e.Efeito != efeitoRecusado {
 				t.Fatalf("intenção de restauração incompleta: %+v", e)
 			}
 		}
@@ -320,6 +371,23 @@ func TestListarIncluiConjuntoIncerto(t *testing.T) {
 	lista, ok := dados["conjuntos"].([]any)
 	if !ok || len(lista) != 1 {
 		t.Fatalf("conjunto incerto ausente da lista: %#v", dados["conjuntos"])
+	}
+}
+
+func TestEstadoRecusaSymlink(t *testing.T) {
+	p := perfilTeste(t)
+	if err := os.Mkdir(p.estadoDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	fora := filepath.Join(t.TempDir(), "estado.json")
+	if err := os.WriteFile(fora, []byte(`{"versao":1}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(fora, filepath.Join(p.estadoDir(), "66666666-6666-4666-8666-666666666666.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, inventario, err := lerEstados(p); err == nil || inventario != estadoDesconhecido {
+		t.Fatalf("estado symlink aceito: %s %v", inventario, err)
 	}
 }
 

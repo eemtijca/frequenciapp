@@ -145,26 +145,18 @@ func (p Perfil) validar() error {
 		!identificador.MatchString(p.Schema) || !diretorioPrivado(p.RaizControle) ||
 		!diretorioPrivado(p.RaizCopia) || !diretorioPrivado(p.RaizEstagio) ||
 		!diretorioPrivado(filepath.Dir(p.Trava)) || !arquivoTrava(p.Trava) ||
-		!dirOuRaizPostgres(p.DiretorioPostgres) || !arquivoExecutavel(p.GPG.Binario) ||
+		!diretorioPostgresValido(p.DiretorioPostgres) || !arquivoExecutavel(p.GPG.Binario) ||
 		!diretorioPrivado(p.GPG.Chaveiro) || !fingerprint.MatchString(p.GPG.Destinatario) ||
 		!diretorioPrivado(p.Espelho.Diretorio) || !arquivoExecutavel(p.Espelho.Rclone) ||
 		!p.Banco.valido() || !p.DestinoRestauracao.valido() || p.Banco.Cluster == p.DestinoRestauracao.Cluster {
 		return errPerfil
 	}
-	raizes := []string{p.RaizControle, p.RaizCopia, p.Espelho.Diretorio, p.GPG.Chaveiro}
+	raizes := []string{p.RaizControle, p.RaizCopia, p.RaizEstagio, p.Espelho.Diretorio, p.GPG.Chaveiro, p.DiretorioPostgres}
 	for i, a := range raizes {
 		for _, b := range raizes[:i] {
 			if sobreposto(a, b) {
 				return errPerfil
 			}
-		}
-	}
-	if p.RaizEstagio == p.RaizControle || !strings.HasPrefix(p.RaizEstagio+"/", p.RaizControle+"/") {
-		return errPerfil
-	}
-	for _, outra := range []string{p.RaizCopia, p.Espelho.Diretorio, p.GPG.Chaveiro} {
-		if sobreposto(p.RaizEstagio, outra) {
-			return errPerfil
 		}
 	}
 	return nil
@@ -199,7 +191,7 @@ func diretorioPrivado(p string) bool {
 
 func arquivoTrava(p string) bool {
 	i, err := os.Lstat(p)
-	if err != nil || !i.Mode().IsRegular() || (i.Mode().Perm() != 0600 && i.Mode().Perm() != 0640) {
+	if err != nil || !i.Mode().IsRegular() || i.Mode().Perm() != 0600 {
 		return false
 	}
 	st, ok := i.Sys().(*syscall.Stat_t)
@@ -221,7 +213,7 @@ func arquivoExecutavel(p string) bool {
 	if !ok || (st.Uid != uint32(os.Geteuid()) && st.Uid != 0) {
 		return false
 	}
-	pai, err := os.Lstat(filepath.Dir(p))
+	pai, err := os.Stat(filepath.Dir(p))
 	if err != nil || !pai.IsDir() || pai.Mode().Perm()&0022 != 0 {
 		return false
 	}
@@ -229,7 +221,7 @@ func arquivoExecutavel(p string) bool {
 	return ok && (pst.Uid == uint32(os.Geteuid()) || pst.Uid == 0)
 }
 
-func dirOuRaizPostgres(p string) bool {
+func diretorioPostgresValido(p string) bool {
 	if !caminhoAbsoluto(p) {
 		return false
 	}
@@ -238,7 +230,15 @@ func dirOuRaizPostgres(p string) bool {
 		return false
 	}
 	st, ok := i.Sys().(*syscall.Stat_t)
-	return ok && (st.Uid == uint32(os.Geteuid()) || st.Uid == 0)
+	if !ok || (st.Uid != uint32(os.Geteuid()) && st.Uid != 0) {
+		return false
+	}
+	for _, nome := range []string{"pg_dump", "pg_restore", "psql"} {
+		if !arquivoExecutavel(filepath.Join(p, nome)) {
+			return false
+		}
+	}
+	return true
 }
 
 func (p Perfil) String() string { return fmt.Sprintf("perfil %s", p.Nome) }

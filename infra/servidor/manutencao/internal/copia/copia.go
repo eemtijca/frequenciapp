@@ -44,7 +44,15 @@ const limiteCifraLegado = 8 << 30
 // do tamanho permitido para o dump.
 const limiteLista = 64 << 20
 
-var errListagem = errors.New("Listagem do dump excede o orçamento de 64 MiB.")
+var (
+	errListagem = errors.New("Listagem do dump excede o orçamento de 64 MiB.")
+
+	// ErrAntesDoEfeito marca falhas de validação, recibo, cifra ou destino
+	// ocorridas antes de pg_restore escrever no banco.
+	ErrAntesDoEfeito = errors.New("falha antes do efeito da restauração")
+	// ErrRestauracaoIncerta marca falha depois que pg_restore começou.
+	ErrRestauracaoIncerta = errors.New("restauração com efeito incerto")
+)
 
 const prazo = 5 * time.Minute
 
@@ -173,7 +181,7 @@ func AbrirSessao(diretorio, trava string) (*Sessao, error) {
 		return nil, falha
 	}
 	i, err := f.Stat()
-	if err != nil || !i.Mode().IsRegular() || (i.Mode().Perm() != 0600 && i.Mode().Perm() != 0640) || !donoAtual(i) ||
+	if err != nil || !i.Mode().IsRegular() || i.Mode().Perm() != 0600 || !donoAtual(i) ||
 		syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 		_ = f.Close()
 		_ = raiz.Close()
@@ -421,7 +429,12 @@ func (m Motor) RestaurarSessao(ctx context.Context, origem, destino Banco, schem
 
 // RestaurarAutorizadoSessao usa uma sessão já travada e mantém a autorização
 // final de escrita do contrato de restauração.
-func (m Motor) RestaurarAutorizadoSessao(ctx context.Context, origem, destino Banco, schema, diretorio string, c Conjunto, chave string, autorizar func(context.Context) error, s *Sessao) error {
+func (m Motor) RestaurarAutorizadoSessao(ctx context.Context, origem, destino Banco, schema, diretorio string, c Conjunto, chave string, autorizar func(context.Context) error, s *Sessao) (err error) {
+	defer func() {
+		if err != nil && !errors.Is(err, ErrAntesDoEfeito) && !errors.Is(err, ErrRestauracaoIncerta) {
+			err = fmt.Errorf("%w: %w", ErrAntesDoEfeito, err)
+		}
+	}()
 	if err := m.validar(schema, chave); err != nil {
 		return err
 	}
@@ -445,7 +458,13 @@ func (m Motor) RestaurarAutorizadoSessao(ctx context.Context, origem, destino Ba
 	return m.restaurarDump(ctx, destino, schema, chave, cifra, li.SHA256, autorizar)
 }
 
-func (m Motor) restaurarDump(ctx context.Context, destino Banco, schema, chave string, cifra io.Reader, sha string, autorizar func(context.Context) error) error {
+func (m Motor) restaurarDump(ctx context.Context, destino Banco, schema, chave string, cifra io.Reader, sha string, autorizar func(context.Context) error) (err error) {
+	efeito := false
+	defer func() {
+		if err != nil && !efeito && !errors.Is(err, ErrAntesDoEfeito) && !errors.Is(err, ErrRestauracaoIncerta) {
+			err = fmt.Errorf("%w: %w", ErrAntesDoEfeito, err)
+		}
+	}()
 	// Nada do texto claro sai para pg_restore até a decifra terminar e o hash dos
 	// mesmos bytes consumidos conferir. Um decrypt que falha tarde não escreve no banco.
 	h := sha256.New()
@@ -519,12 +538,13 @@ func (m Motor) restaurarDump(ctx context.Context, destino Banco, schema, chave s
 	aplicar := m.postgres(ctx, destino, "pg_restore", "--no-password", "--dbname="+destino.Nome, "--clean", "--if-exists",
 		"--single-transaction", "--exit-on-error", "--no-owner", "--no-acl")
 	aplicar.Stdin = claro
+	efeito = true
 	if executarRestore(aplicar, selecao) != nil {
-		return errors.New("A restauração iniciou sem confirmação de sucesso; verificar o destino antes de repetir.")
+		return fmt.Errorf("%w: a restauração iniciou sem confirmação de sucesso", ErrRestauracaoIncerta)
 	}
 	depois, final, err := m.observar(ctx, destino, schema, false)
 	if err != nil || !depois.Schema || antes.Inicio != depois.Inicio || !os.SameFile(socket, final) {
-		return errors.New("A restauração terminou, mas o destino não pôde ser confirmado.")
+		return fmt.Errorf("%w: o destino não pôde ser confirmado", ErrRestauracaoIncerta)
 	}
 	return nil
 }

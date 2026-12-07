@@ -25,6 +25,8 @@ func executarBackup(args []string, saida, erros io.Writer) int {
 		return executarBackupListar(args[1:], saida, erros)
 	case "verificar":
 		return executarBackupVerificar(args[1:], saida, erros)
+	case "conciliar":
+		return executarBackupConciliar(args[1:], saida, erros)
 	default:
 		return emitir("backup", falha(2, "uso_invalido", "Subcomando de backup desconhecido."), contemJSON(args), saida, erros)
 	}
@@ -137,6 +139,65 @@ func executarBackupCriar(args []string, saida, erros io.Writer) int {
 	return emitir("backup criar", r, jsonSaida, saida, erros)
 }
 
+func executarBackupConciliar(args []string, saida, erros io.Writer) int {
+	fs := novoFlagSet("backup conciliar")
+	tentativa := fs.String("tentativa", "", "identificador da tentativa")
+	decisao := fs.String("decisao", "", "recusar")
+	fs.Bool("json", false, "saída JSON")
+	jsonSaida := contemJSON(args)
+	if fs.Parse(args) != nil || fs.NArg() != 0 || *tentativa == "" || *decisao != "recusar" {
+		return emitir("backup conciliar", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao backup conciliar --tentativa ID --decisao recusar [--json]"), jsonSaida, saida, erros)
+	}
+	p, err := carregarPerfil()
+	if err != nil {
+		return emitir("backup conciliar", falha(3, "perfil_nao_autorizado", "Perfil de manutenção inválido ou não autorizado."), jsonSaida, saida, erros)
+	}
+	sessao, err := copia.AbrirSessao(p.RaizCopia, p.Trava)
+	if err != nil {
+		return emitir("backup conciliar", falha(5, "trava_ocupada", "Não foi possível adquirir a exclusão de manutenção."), jsonSaida, saida, erros)
+	}
+	defer sessao.Fechar()
+	estados, inventario, err := lerEstados(p)
+	if err != nil || inventario != estadoConhecido {
+		return emitir("backup conciliar", falha(3, "inventario_desconhecido", "Inventário de backups desconhecido ou inválido."), jsonSaida, saida, erros)
+	}
+	var alvo *Estado
+	for i := range estados {
+		if estados[i].Tentativa == *tentativa {
+			alvo = &estados[i]
+			break
+		}
+	}
+	if alvo == nil {
+		return emitir("backup conciliar", falha(3, "tentativa_ausente", "Tentativa não consta do inventário."), jsonSaida, saida, erros)
+	}
+	if alvo.Conciliado {
+		r := resultado{Codigo: 0, Motivo: "ja_conciliada", Mensagem: "Tentativa já estava conciliada.",
+			Dados: map[string]any{"tentativa": alvo.Tentativa, "conciliado": true}}
+		return emitir("backup conciliar", r, jsonSaida, saida, erros)
+	}
+	alvo.Conciliado = true
+	if operacaoDe(*alvo) == operacaoRestauracao {
+		if alvo.Efeito == efeitoPendente || alvo.Efeito == efeitoIncerto {
+			alvo.Efeito = efeitoRecusado
+		}
+	} else {
+		if alvo.Local == estadoPendente {
+			alvo.Local = estadoIncerto
+		}
+		if alvo.Remoto == estadoPendente {
+			alvo.Remoto = estadoIncerto
+		}
+	}
+	alvo.Erro = "conciliado_recusado"
+	if err := gravarEstado(p, *alvo); err != nil {
+		return emitir("backup conciliar", falha(4, "estado_incerto", "A conciliação não foi persistida."), jsonSaida, saida, erros)
+	}
+	r := resultado{Codigo: 0, Motivo: "conciliada", Mensagem: "Tentativa marcada como recusada para conciliação.",
+		Dados: map[string]any{"tentativa": alvo.Tentativa, "operacao": operacaoDe(*alvo), "conjunto": alvo.Conjunto, "conciliado": true}}
+	return emitir("backup conciliar", r, jsonSaida, saida, erros)
+}
+
 func executarBackupListar(args []string, saida, erros io.Writer) int {
 	fs := novoFlagSet("backup listar")
 	fs.Bool("json", false, "saída JSON")
@@ -167,6 +228,10 @@ func executarBackupListar(args []string, saida, erros io.Writer) int {
 	if len(lista) > 0 {
 		nomes := make([]string, 0, len(lista))
 		for _, c := range lista {
+			if c.Conjunto == "" {
+				nomes = append(nomes, "tentativa "+c.Tentativa)
+				continue
+			}
 			nomes = append(nomes, c.Conjunto)
 		}
 		mensagem = fmt.Sprintf("%d conjunto(s) conhecido(s): %s.", len(lista), strings.Join(nomes, ", "))

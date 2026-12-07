@@ -27,6 +27,7 @@ type resumoConjunto struct {
 	Local              string     `json:"local"`
 	Remoto             string     `json:"remoto"`
 	RemotoConfirmadoEm *time.Time `json:"remoto_confirmado_em"`
+	Conciliado         bool       `json:"conciliado,omitempty"`
 	Efeito             string     `json:"efeito,omitempty"`
 }
 
@@ -37,7 +38,7 @@ func resumo(e Estado, agora time.Time) resumoConjunto {
 	}
 	return resumoConjunto{Tentativa: e.Tentativa, Operacao: operacaoDe(e), Conjunto: e.Conjunto,
 		Formato: e.Formato, CapturaIniciadaEm: e.CapturaIniciadaEm, IdadeSegundos: idade,
-		Local: e.Local, Remoto: e.Remoto, RemotoConfirmadoEm: e.RemotoConfirmadoEm, Efeito: e.Efeito}
+		Local: e.Local, Remoto: e.Remoto, RemotoConfirmadoEm: e.RemotoConfirmadoEm, Conciliado: e.Conciliado, Efeito: e.Efeito}
 }
 
 func executarSituacao(args []string, saida, erros io.Writer) int {
@@ -68,11 +69,13 @@ func executarSituacao(args []string, saida, erros io.Writer) int {
 		"estado_inventario": inventario,
 		"pendencias":        make([]pendencia, 0),
 	}
-	if u := ultimoConfirmado(estados, "local"); u != nil {
-		dados["ultimo_local"] = resumo(*u, agora)
+	ultimoLocal := ultimoConfirmado(estados, "local")
+	if ultimoLocal != nil {
+		dados["ultimo_local"] = resumo(*ultimoLocal, agora)
 	}
-	if u := ultimoConfirmado(estados, "remoto"); u != nil {
-		dados["ultimo_remoto"] = resumo(*u, agora)
+	ultimoRemoto := ultimoConfirmado(estados, "remoto")
+	if ultimoRemoto != nil {
+		dados["ultimo_remoto"] = resumo(*ultimoRemoto, agora)
 	}
 	pendencias := make([]pendencia, 0)
 	for _, e := range estados {
@@ -84,6 +87,12 @@ func executarSituacao(args []string, saida, erros io.Writer) int {
 	}
 	dados["pendencias"] = pendencias
 	mensagem := fmt.Sprintf("Situação de %s: inventário %s; %d pendência(s).", p.Nome, inventario, len(pendencias))
+	if ultimoLocal != nil {
+		mensagem += fmt.Sprintf(" Último local: %s (%ds).", ultimoLocal.Conjunto, resumo(*ultimoLocal, agora).IdadeSegundos)
+	}
+	if ultimoRemoto != nil {
+		mensagem += fmt.Sprintf(" Último remoto: %s (%ds).", ultimoRemoto.Conjunto, resumo(*ultimoRemoto, agora).IdadeSegundos)
+	}
 	r := resultado{Codigo: 0, Motivo: "situacao", Mensagem: mensagem, Dados: dados}
 	if inventario == estadoDesconhecido {
 		r.Codigo = 3
