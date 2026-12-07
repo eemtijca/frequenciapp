@@ -465,7 +465,9 @@ Com as duas variáveis, a nuvem deixa de agendar e copiar arquivos. O VPS precis
 
 ### Retirada da Vercel
 
-O caminho versionado da Vercel foi removido do repositório. A retirada de integrações, webhooks e credenciais externas é ação administrativa separada e exige inventário do projeto. Nenhum workflow versionado deve voltar a implantar ou migrar em produção por push ou release.
+O caminho versionado da Vercel foi removido do repositório. Antes de integrar essa retirada, confirmar no painel da Vercel que a integração de Git e o deploy automático da branch `main` estão desligados. A exclusão de `vercel.json` não substitui essa confirmação externa; se a integração continuar ativa, o merge pode disparar um deployment nativo.
+
+A retirada de integrações, webhooks e credenciais externas é ação administrativa separada e exige inventário do projeto. Nenhum workflow versionado deve voltar a implantar ou migrar em produção por push ou release.
 
 ### Checklist de conferência
 
