@@ -294,6 +294,23 @@ func TestSessaoEmUsoNaoFechaNaRestauracao(t *testing.T) {
 	}
 }
 
+func TestCancelamentoDuranteVinculoNaoPublica(t *testing.T) {
+	m, origem, _, dir, _ := preparar(t)
+	ctx, cancelar := context.WithCancel(context.Background())
+	base := ""
+	_, err := m.GerarComVinculo(ctx, origem, "public", dir, chaveTeste, func(c Conjunto) error {
+		base = c.Base
+		cancelar()
+		return nil
+	})
+	if err == nil {
+		t.Fatal("geração publicou após cancelamento no vínculo")
+	}
+	if _, err := os.Stat(filepath.Join(dir, base)); !os.IsNotExist(err) {
+		t.Fatalf("conjunto foi publicado após cancelamento: %v", err)
+	}
+}
+
 func TestVinculoAntesDaPublicacao(t *testing.T) {
 	m, origem, _, dir, _ := preparar(t)
 	visto := false
