@@ -6,6 +6,18 @@ Este módulo reúne o código da nova manutenção da instalação Docker Compos
 
 O mapa de contextos, a direção das dependências e os fluxos estão em [ARQUITETURA.md](ARQUITETURA.md). Os termos do domínio estão em [GLOSSARIO.md](GLOSSARIO.md). A pesquisa de Go que orientou a reorganização está em [docs/pesquisa-go-refatoracao.md](docs/pesquisa-go-refatoracao.md).
 
+## CLI operacional em laboratório
+
+O mesmo executável `frequenciapp-manutencao` passa a oferecer os comandos
+operacionais `situacao`, `backup criar`, `backup listar`, `backup verificar`,
+`restaurar` e `versao`. O contrato detalhado, os códigos de saída e o perfil de
+laboratório estão em [docs/cli-manutencao.md](docs/cli-manutencao.md).
+
+Os comandos operacionais são inertes fora de um perfil de laboratório
+provisionado. Eles não agendam, não instalam, não atualizam, não retêm, não
+promovem o motor, não acessam Dropbox real e não restauram produção. Os
+comandos de diagnóstico anteriores continuam com o mesmo contrato.
+
 ## Diagnóstico local
 
 Compile em Linux com Go 1.26. O job `manutencao-go` no workflow `Servidor` fixa a versão 1.26.11, verifica formatação, executa os testes sem serviços externos, roda `go vet` e compila os dois binários sem dependências externas. O job `manutencao-go-compose` é separado e executa o ensaio da troca em runner descartável. Nenhum dos dois implanta a aplicação.

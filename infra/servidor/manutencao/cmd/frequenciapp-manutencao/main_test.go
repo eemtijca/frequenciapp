@@ -92,6 +92,20 @@ func TestCompararNormalizaSomenteOpcionaisExatos(t *testing.T) {
 	}
 }
 
+func TestSemComandoMostraAjudaESaiZero(t *testing.T) {
+	c, s := rodarTeste()
+	if c != 0 || !strings.Contains(s, "Uso: frequenciapp-manutencao") || !strings.Contains(s, "situacao") {
+		t.Fatalf("ajuda sem comando: %d %s", c, s)
+	}
+}
+
+func TestAjudaOperacionalSaiZero(t *testing.T) {
+	c, s := rodarTeste("--ajuda")
+	if c != 0 || !strings.Contains(s, "backup criar") {
+		t.Fatalf("--ajuda: %d %s", c, s)
+	}
+}
+
 func TestExecutarExigeFlagsDosSubcomandos(t *testing.T) {
 	for _, args := range [][]string{
 		{"estado"},

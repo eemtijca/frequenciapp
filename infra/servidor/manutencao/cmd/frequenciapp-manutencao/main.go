@@ -9,9 +9,13 @@ import (
 	"os"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/diagnostico"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/manutencao"
 )
 
 func executar(args []string, saida, erros io.Writer) int {
+	if len(args) == 0 || manutencao.Comando(args[0]) {
+		return manutencao.Executar(args, saida, erros)
+	}
 	if len(args) > 0 {
 		fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 		// O erro de parsing pode conter argumentos com valores privados.

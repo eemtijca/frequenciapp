@@ -148,28 +148,88 @@ func sobTrava(diretorio string) (*os.Root, *os.File, error) {
 	return nil, nil, falha
 }
 
+// Sessao fixa a raiz de dados e um descritor de trava já adquirido. Ela permite
+// que uma coordenação externa mantenha uma única aquisição de flock enquanto o
+// motor lê/publica no diretório, sem reabrir o mesmo inode.
+type Sessao struct {
+	Raiz  *os.Root
+	Trava *os.File
+}
+
+// AbrirSessao abre uma raiz privada e adquire a trava existente no caminho
+// indicado. O arquivo de trava não é criado por esta função.
+func AbrirSessao(diretorio, trava string) (*Sessao, error) {
+	falha := errors.New("Sessão de cópia indisponível.")
+	if !diretorioPrivado(diretorio) || !caminhoAbsoluto(trava) {
+		return nil, falha
+	}
+	raiz, err := os.OpenRoot(diretorio)
+	if err != nil {
+		return nil, falha
+	}
+	f, err := os.OpenFile(trava, os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		_ = raiz.Close()
+		return nil, falha
+	}
+	i, err := f.Stat()
+	if err != nil || !i.Mode().IsRegular() || (i.Mode().Perm() != 0600 && i.Mode().Perm() != 0640) || !donoAtual(i) ||
+		syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		_ = f.Close()
+		_ = raiz.Close()
+		return nil, falha
+	}
+	return &Sessao{Raiz: raiz, Trava: f}, nil
+}
+
+// Fechar libera a trava e a raiz. Sessões derivadas que compartilham a mesma
+// trava não devem chamar Fechar.
+func (s *Sessao) Fechar() error {
+	if s == nil {
+		return nil
+	}
+	var errs []error
+	if s.Trava != nil {
+		errs = append(errs, s.Trava.Close())
+	}
+	if s.Raiz != nil {
+		errs = append(errs, s.Raiz.Close())
+	}
+	return errors.Join(errs...)
+}
+
 // Gerar publica no diretório privado um conjunto v1 local, sem ponteiro global.
 // chave é o fingerprint da subchave GPG ou o SHA-256 independente dos
 // bytes do arquivo de destinatário age. A listagem não comprova recuperação.
 func (m Motor) Gerar(ctx context.Context, origem Banco, schema, diretorio, chave string) (Conjunto, error) {
-	return m.gerar(ctx, origem, schema, diretorio, chave, "")
+	raiz, trava, err := sobTrava(diretorio)
+	if err != nil {
+		return Conjunto{}, err
+	}
+	s := &Sessao{Raiz: raiz, Trava: trava}
+	defer s.Fechar()
+	return m.GerarSessao(ctx, origem, schema, diretorio, chave, s)
 }
 
-func (m Motor) gerar(ctx context.Context, origem Banco, schema, diretorio, chave, ambiente string) (Conjunto, error) {
+// GerarSessao usa uma sessão já travada. O chamador mantém a sessão até o fim
+// da publicação e do estado associado.
+func (m Motor) GerarSessao(ctx context.Context, origem Banco, schema, diretorio, chave string, s *Sessao) (Conjunto, error) {
+	if s == nil || s.Raiz == nil {
+		return Conjunto{}, errors.New("Sessão de cópia ausente.")
+	}
+	return m.gerarComRaiz(ctx, origem, schema, diretorio, chave, "", s.Raiz)
+}
+
+func (m Motor) gerarComRaiz(ctx context.Context, origem Banco, schema, diretorio, chave, ambiente string, raiz *os.Root) (Conjunto, error) {
 	var zero Conjunto
 	if err := m.validar(schema, chave); err != nil {
 		return zero, err
 	}
-	raiz, trava, err := sobTrava(diretorio)
-	if err != nil {
-		return zero, err
-	}
-	defer raiz.Close()
-	defer trava.Close()
 	ctx, cancel := context.WithTimeout(ctx, prazo)
 	defer cancel()
 	destinatario := chave
 	var fonte *os.File
+	var err error
 	if ambiente != "" {
 		fonte, err = abrirAmbiente(ambiente)
 		if err != nil {
@@ -330,7 +390,13 @@ func (m Motor) gerarFluxo(ctx context.Context, origem Banco, schema, destinatari
 // Restaurar só escreve em um cluster descartável distinto, previamente vazio.
 // Em falha após iniciar pg_restore, não repete nem executa rollback externo.
 func (m Motor) Restaurar(ctx context.Context, origem, destino Banco, schema, diretorio string, c Conjunto, chave string) error {
-	return m.restaurar(ctx, origem, destino, schema, diretorio, c, chave, nil)
+	raiz, trava, err := sobTrava(diretorio)
+	if err != nil {
+		return err
+	}
+	s := &Sessao{Raiz: raiz, Trava: trava}
+	defer s.Fechar()
+	return m.RestaurarSessao(ctx, origem, destino, schema, diretorio, c, chave, s)
 }
 
 // RestaurarAutorizado revalida a autorização de escrita após conferir e decifrar
@@ -339,29 +405,39 @@ func (m Motor) RestaurarAutorizado(ctx context.Context, origem, destino Banco, s
 	if autorizar == nil {
 		return errors.New("Autoridade da restauração não confirmada.")
 	}
-	return m.restaurar(ctx, origem, destino, schema, diretorio, c, chave, autorizar)
-}
-
-func (m Motor) restaurar(ctx context.Context, origem, destino Banco, schema, diretorio string, c Conjunto, chave string, autorizar func(context.Context) error) error {
-	if err := m.validar(schema, chave); err != nil {
-		return err
-	}
-	if !origem.valido() || !destino.valido() || origem.Cluster == destino.Cluster || !padraoBase.MatchString(c.Base) || !padraoHash.MatchString(c.ReciboSHA256) {
-		return errors.New("Origem, conjunto ou destino descartável inválido ou não distinto.")
-	}
 	raiz, trava, err := sobTrava(diretorio)
 	if err != nil {
 		return err
 	}
-	defer raiz.Close()
-	defer trava.Close()
+	s := &Sessao{Raiz: raiz, Trava: trava}
+	defer s.Fechar()
+	return m.RestaurarAutorizadoSessao(ctx, origem, destino, schema, diretorio, c, chave, autorizar, s)
+}
+
+// RestaurarSessao usa uma raiz/sessão já travada pelo chamador.
+func (m Motor) RestaurarSessao(ctx context.Context, origem, destino Banco, schema, diretorio string, c Conjunto, chave string, s *Sessao) error {
+	return m.RestaurarAutorizadoSessao(ctx, origem, destino, schema, diretorio, c, chave, nil, s)
+}
+
+// RestaurarAutorizadoSessao usa uma sessão já travada e mantém a autorização
+// final de escrita do contrato de restauração.
+func (m Motor) RestaurarAutorizadoSessao(ctx context.Context, origem, destino Banco, schema, diretorio string, c Conjunto, chave string, autorizar func(context.Context) error, s *Sessao) error {
+	if err := m.validar(schema, chave); err != nil {
+		return err
+	}
+	if s == nil || s.Raiz == nil {
+		return errors.New("Sessão de restauração ausente.")
+	}
+	if !origem.valido() || !destino.valido() || origem.Cluster == destino.Cluster || !padraoBase.MatchString(c.Base) || !padraoHash.MatchString(c.ReciboSHA256) {
+		return errors.New("Origem, conjunto ou destino descartável inválido ou não distinto.")
+	}
 	ctx, cancel := context.WithTimeout(ctx, prazo)
 	defer cancel()
-	li, _, err := conferirRecibo(raiz, c, origem, schema, m.cifra(), chave)
+	li, _, err := conferirRecibo(s.Raiz, c, origem, schema, m.cifra(), chave)
 	if err != nil {
 		return err
 	}
-	cifra, err := abrirArtefato(raiz, filepath.Join(c.Base, li.Nome), m.limiteCifra())
+	cifra, err := abrirArtefato(s.Raiz, filepath.Join(c.Base, li.Nome), m.limiteCifra())
 	if err != nil {
 		return err
 	}
