@@ -4,7 +4,7 @@ O FrequenciApp é um processo Node único com página, rotas de API e service wo
 
 ## Migração do calendário letivo
 
-Antes de publicar a versão com feriados, aplicar `20261010124500_calendario_feriados` no banco ou schema do ambiente de destino, usando `pnpm exec prisma migrate deploy` com a `DIRECT_URL` já configurada. A migração cria a tabela do calendário, com data, nome e autoria, sem mudar chamadas existentes. Gerar o cliente Prisma ou concluir o build da Vercel não aplica essa migração. Na produção, conferir a execução do workflow de migrações antes de servir a nova versão; cada Preview também precisa estar migrado em seu próprio schema.
+Antes de publicar a versão com feriados, aplicar `20261010124500_calendario_feriados` no banco ou schema do ambiente de destino, usando `pnpm exec prisma migrate deploy` com a `DIRECT_URL` já configurada. A migração cria a tabela do calendário, com data, nome e autoria, sem mudar chamadas existentes. Gerar o cliente Prisma não aplica essa migração. Na produção, conferir o histórico de migrações antes de servir a nova versão.
 
 A sincronização com a base de feriados exige também `20261010183000_origem_feriado`. Essa migração acrescenta a origem do feriado, com padrão manual, sem alterar chamadas nem datas já cadastradas. `FERIADOS_API_TOKEN` é opcional e fica somente no servidor. Sem o token, o botão de sincronização permanece desligado.
 
@@ -61,7 +61,7 @@ Definir `REDIS_PASSWORD`, `AUTH_SECRET` e as variáveis Google já usadas. O `ap
 
 O Redis usa AOF, `maxmemory-policy noeviction` e senha. Não é fonte da verdade e não entra no backup do banco. Se o Redis for perdido, recriar o volume e reiniciar o worker; o PostgreSQL reconstrói a fila.
 
-Na Vercel e nos previews, manter o caminho simples:
+Em ambientes sem Redis, manter o caminho simples:
 
 ```text
 FILA_DRIVER=postgres
@@ -69,7 +69,7 @@ FILA_PLANILHA_TRANSPORTE=direto
 FILA_TRABALHOS_HABILITADA=false
 ```
 
-O worker não roda na Vercel. Para desligar a fila, remover o overlay e definir `FILA_HABILITADA=false`; como rollback parcial, manter o overlay e usar `FILA_PLANILHA_TRANSPORTE=direto` com `FILA_TRABALHOS_HABILITADA=false`, recriando o app. A operação completa está em [fila-processamento.md](fila-processamento.md).
+Para desligar a fila, remover o overlay e definir `FILA_HABILITADA=false`; como rollback parcial, manter o overlay e usar `FILA_PLANILHA_TRANSPORTE=direto` com `FILA_TRABALHOS_HABILITADA=false`, recriando o app. A operação completa está em [fila-processamento.md](fila-processamento.md).
 
 ## Servidor auto-hospedado
 
@@ -98,7 +98,7 @@ A configuração de produção separa o tráfego da aplicação das operações 
 
 | Uso                                            | Variável       | Conexão Supabase                 |
 | ---------------------------------------------- | -------------- | -------------------------------- |
-| API Vercel e Prisma Client                     | `DATABASE_URL` | Transaction pooler, porta 6543   |
+| API em plataforma serverless e Prisma Client   | `DATABASE_URL` | Transaction pooler, porta 6543   |
 | Prisma CLI, migrations, Studio e administração | `DIRECT_URL`   | Session pooler, porta 5432       |
 | Backup, restauração e rotinas SQL              | `DIRECT_URL`   | Session pooler ou conexão direta |
 
@@ -111,7 +111,7 @@ DIRECT_URL=postgresql://USUARIO.PROJECT_REF:SENHA@POOLER_HOST:5432/postgres?sslm
 
 O host, o índice e o usuário devem ser copiados do painel do Supabase. A senha precisa estar codificada para URL. A transaction pooler é indicada para funções serverless e a session pooler preserva o estado necessário para operações de migração.
 
-O `pgbouncer=true` desativa prepared statements no Prisma Client, conforme a documentação do Supabase. O runtime usa o adaptador `pg` com pool pequeno na Vercel, inicialmente com uma conexão por instância.
+O `pgbouncer=true` desativa prepared statements no Prisma Client, conforme a documentação do Supabase. O runtime usa o adaptador `pg` com pool pequeno em plataforma serverless, inicialmente com uma conexão por instância.
 
 Para uma role dedicada, crie um usuário PostgreSQL com permissões no schema escolhido (`public` por padrão) e use o usuário correspondente nas URLs. O papel de migração precisa criar e alterar tabelas, índices, sequences e constraints. O papel do runtime precisa de `USAGE` no schema e das permissões de leitura e escrita nos objetos da aplicação.
 
@@ -121,47 +121,13 @@ Com `pg` 8.16 ou superior, `sslmode=require` passou a verificar o certificado e 
 
 ## Vercel
 
-A integração nativa de Git da Vercel é um ator externo cuja configuração real precisa de confirmação e coordenação antes de habilitar a orquestração. O arquivo `vercel.json` define:
+O caminho Vercel foi retirado do repositório. A produção da escola fica no VPS
+e é atualizada pela via assistida descrita em `docs/auto-hospedagem.md`.
 
-- framework `nextjs`;
-- `pnpm install --frozen-lockfile` como instalação;
-- `pnpm run vercel-build` como build;
-- saída `.next`;
-- URLs limpas e cabeçalhos de segurança.
-
-Configure no projeto Vercel, para produção e previews:
-
-- `DATABASE_URL` com a Transaction pooler do Supabase;
-- `DIRECT_URL` com a Session pooler, necessária durante o build e para operações de CLI;
-- `AUTH_SECRET` com pelo menos 32 caracteres;
-- `TZ_APP`, opcionalmente `America/Fortaleza`;
-- `POOL_MAX_CONEXOES=3` (de 3 a 5) para o pool por instância serverless; hosts persistentes usam o padrão 10.
-
-Não defina a senha do Supabase no repositório. Use as configurações de ambiente da Vercel.
-
-### Saída de rede
-
-A integração opcional com o Google Planilhas exige que o servidor alcance `script.google.com` e, no redirecionamento do Content Service, `script.googleusercontent.com`. Em redes com firewall de saída, libere esses hosts; sem eles o aplicativo segue funcionando e apenas o teste de conexão e o envio falham, com mensagem clara.
-
-### Ordem de publicação
-
-`implantacao.yml` é o proprietário único de validar/buildar, migrar, publicar sem domínio, promover e verificar saúde por SHA. `migracoes.yml` delega essa sequência. A `main` é aceita em cada commit; tags estáveis também são aceitas. O auto-deploy nativo da `main` fica desligado no `vercel.json` e no painel da Vercel, para o workflow ser o único caminho de produção. `DIRECT_URL_PROD` é entregue somente ao processo migrador pelo adaptador. A CLI Vercel vem do lock, sem `dlx` ou `latest`. O build usa valores descartáveis para as variáveis de runtime, porque o `vercel pull` não devolve os segredos; a Vercel injeta os valores reais na execução. Com `DEPLOY_TARGET` diferente de vazio ou `vercel`, a sequência de produção é ignorada e o servidor próprio segue o guia de auto-hospedagem.
-
-`publicacao.yml` valida versão, tag e commit antes do login no GHCR, lê o inventário de releases e mantém `latest` monotônico. Uma imagem antiga republicada mantém a própria versão e `sha-<SHA>`, sem mover o canal estável para trás. O comando manual precisa ser executado na tag `vX.Y.Z`; a branch de mesmo nome é recusada.
-
-O fluxo da Vercel não usa `IMPLANTACAO_ATESTADO`. A sequência aplica a migração antes de publicar e a recuperação depende do backup da plataforma. A auto-hospedagem mantém o backup obrigatório em `scripts/servidor/atualizar.sh` e o hook `backup-gate` do Kubernetes. Falha posterior à entrada em migração pode deixar schema aplicado; não é rollback de banco. Detalhes em [releases.md](releases.md).
-
-### Preview e manutenção
-
-`schema-preview.yml` valida PRs sem segredos de banco, sem credenciais de plataforma e sem provisionar schemas. Preparo automático e redeploy de PR ficam suspensos até o aceite de uma topologia própria para executar migrações não confiáveis. Branch interna não equivale a código revisado.
-
-A manutenção do banco existente fica em `schema-preview-confiavel.yml`, por dispatch na `main`, com revisão completa em `PREVIEW_TRUSTED_SHA` e gate `PREVIEW_MANUTENCAO_APROVADA`. O SHA precisa ter 40 hexadecimais e ser ancestral de `origin/main`, conferido por `git fetch` e `git merge-base --is-ancestor` antes do checkout e do uso de `DIRECT_URL_PREVIEW`. O environment `preview`, suas aprovações e os grants precisam ser confirmados pelo mantenedor; não foram alterados nesta proposta. A manutenção aceita fallback, limpeza numérica e faxina, nunca artefatos ou migrações de PR não revisadas.
-
-Na faxina, todas as páginas de PRs abertos são validadas antes de calcular órfãos e iniciar DROP. A consulta usa origem fixa e não segue Link ou redirects com token. Resposta parcial, inválida ou repetida aborta sem remoções. Só nomes `preview_pr_<inteiro positivo>` são candidatos; a API é viva e não fornece snapshot transacional.
-
-A proposta de banco descartável dedicado por preview ainda exige aceite de topologia, custo, retenção e operação. O provisionador legado e os grants reais não foram remediados por hipótese. A caracterização sintética de PUBLIC, funções, tipos, sequences e membership pertence ao executor de isolamento da issue #423-C e não foi executada nesta frente. A [ADR-038](adr/038-automacao-do-schema-de-preview.md) distingue esses estados.
-
-Sem `DATABASE_SCHEMA` ou parâmetro de schema, o runtime usa `public`. A escolha de schema não cria login nem comprova privilégio. `/api/saude` comprova conexão e revisão, não DML sobre tabelas; o aceite inclui operação sintética de login e salvamento. Não configurar variáveis `GOOGLE_*` ou credenciais reais em ensaios de preview.
+A retirada de integrações, webhooks e credenciais externas da Vercel é uma ação
+administrativa separada. Nenhum workflow versionado deve voltar a implantar ou
+migrar em produção por push ou release. O histórico e as decisões anteriores
+permanecem nos ADRs.
 
 ## GitHub Actions
 
@@ -172,7 +138,6 @@ Os workflows ficam em `.github/workflows/`:
 | `qualidade.yml`      | Formatação, lint, tipos e testes unitários                           |
 | `build.yml`          | Build de produção do Next.js                                         |
 | `testes.yml`         | Compose, migração, contas de teste e contratos de API                |
-| `migracoes.yml`      | Delegação manual para a sequência completa em `implantacao.yml`      |
 | `schema-preview.yml` | Validação sem segredos; manutenção privilegiada em workflow separado |
 | `codeql.yml`         | Análise de segurança de JavaScript e TypeScript                      |
 | `publicacao.yml`     | Publicação da imagem no GHCR                                         |
@@ -180,15 +145,14 @@ Os workflows ficam em `.github/workflows/`:
 
 ### Automação opcional por variável
 
-Os workflows de operação continuam disponíveis para nuvem e podem ser desativados numa instalação auto-hospedada:
+As agendas externas podem ser desativadas numa instalação auto-hospedada:
 
-| Variável                  | Efeito                                                  |
-| ------------------------- | ------------------------------------------------------- |
-| `DEPLOY_TARGET=servidor`  | Ignora deploy, migração de produção e preview de Vercel |
-| `AGENDA_EXTERNA=servidor` | Ignora as agendas de notificações e fila no GitHub      |
-| `BACKUP_EXTERNO=servidor` | Ignora o backup externo de planilhas no GitHub          |
+| Variável                  | Efeito                                             |
+| ------------------------- | -------------------------------------------------- |
+| `AGENDA_EXTERNA=servidor` | Ignora as agendas de notificações e fila no GitHub |
+| `BACKUP_EXTERNO=servidor` | Ignora o backup externo de planilhas no GitHub     |
 
-Sem as variáveis, o comportamento anterior é preservado. Os valores podem ser definidos com `gh variable set DEPLOY_TARGET --body servidor`.
+Sem as variáveis, as agendas do GitHub continuam ativas. O caminho de deploy Vercel foi retirado do repositório e não depende mais de variável.
 
 Para acompanhar e operar workflows e releases pelo terminal, use o GitHub CLI (`gh`): confirme a sessão com `gh auth status` (ou `gh status`) e, se não houver conexão, rode `gh auth login`. Depois use `gh run list`, `gh run watch`, `gh run view --log-failed`, `gh pr checks --watch` e `gh release create`. Nunca inclua segredos em comandos.
 

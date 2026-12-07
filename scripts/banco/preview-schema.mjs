@@ -100,7 +100,6 @@ async function preparar(pr) {
   } else {
     console.log("[preview] ADMIN_SENHA_PREVIEW ausente; conta de teste não criada.");
   }
-  await configurarVercel(schema);
 }
 
 async function limpar(pr) {
@@ -181,82 +180,6 @@ export async function faxina({ conectar: abrir = conectar, lerPrs = prsAbertos }
     console.log(`[preview] Faxina concluída: ${remover.length} schemas removidos.`);
   } finally {
     await cliente.end();
-  }
-}
-
-async function pedir(url, opcoes) {
-  const resposta = await fetch(url, opcoes);
-  if (!resposta.ok) {
-    throw new Error(`${opcoes?.method ?? "GET"} ${new URL(url).pathname}: HTTP ${resposta.status}`);
-  }
-  return resposta.json().catch(() => ({}));
-}
-
-async function configurarVercel(schema) {
-  const token = process.env.VERCEL_TOKEN;
-  const projeto = process.env.VERCEL_PROJECT_ID;
-  const branch = process.env.PREVIEW_BRANCH;
-  if (!token || !projeto || !branch) {
-    console.log(
-      "[preview] Vercel sem token, projeto ou branch; o deployment usa o schema de fallback.",
-    );
-    return;
-  }
-  const consulta = process.env.VERCEL_TEAM_ID
-    ? `?teamId=${encodeURIComponent(process.env.VERCEL_TEAM_ID)}`
-    : "";
-  const api = "https://api.vercel.com";
-  const cabecalhos = { authorization: `Bearer ${token}`, "content-type": "application/json" };
-  try {
-    const lista = await pedir(`${api}/v10/projects/${projeto}/env${consulta}`, {
-      headers: cabecalhos,
-    });
-    const variaveis = Array.isArray(lista) ? lista : (lista.envs ?? []);
-    const existente = variaveis.find(
-      (item) => item.key === "DATABASE_SCHEMA" && item.gitBranch === branch,
-    );
-    if (existente) {
-      await pedir(`${api}/v9/projects/${projeto}/env/${existente.id}${consulta}`, {
-        method: "PATCH",
-        headers: cabecalhos,
-        body: JSON.stringify({ value: schema }),
-      });
-    } else {
-      await pedir(`${api}/v10/projects/${projeto}/env${consulta}`, {
-        method: "POST",
-        headers: cabecalhos,
-        body: JSON.stringify({
-          key: "DATABASE_SCHEMA",
-          value: schema,
-          type: "plain",
-          target: ["preview"],
-          gitBranch: branch,
-        }),
-      });
-    }
-    console.log(`[preview] DATABASE_SCHEMA=${schema} configurado para a branch ${branch}.`);
-    const informacoes = await pedir(`${api}/v9/projects/${projeto}${consulta}`, {
-      headers: cabecalhos,
-    });
-    const repoId = informacoes?.link?.repoId;
-    if (!repoId) {
-      console.log("[preview] Projeto sem repositório vinculado; dispare o deployment manualmente.");
-      return;
-    }
-    await pedir(`${api}/v13/deployments${consulta}`, {
-      method: "POST",
-      headers: cabecalhos,
-      body: JSON.stringify({
-        name: projeto,
-        target: "preview",
-        gitSource: { type: "github", ref: branch, repoId },
-      }),
-    });
-    console.log("[preview] Deployment de preview disparado com o schema do pull request.");
-  } catch (erro) {
-    console.error(
-      `[preview] Não foi possível configurar a Vercel (${erro.message}). O schema já está migrado; o deployment usa o fallback até o ajuste.`,
-    );
   }
 }
 

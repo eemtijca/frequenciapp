@@ -83,7 +83,7 @@
     },
     "esbuild": {
       "permitido": true,
-      "motivo": "O postinstall valida o binário da plataforma, exigido por Vite, Vitest e pela CLI da Vercel."
+      "motivo": "O postinstall valida o binário da plataforma, exigido por Vite e Vitest."
     },
     "msgpackr-extract": {
       "permitido": false,

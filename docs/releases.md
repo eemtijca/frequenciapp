@@ -18,8 +18,8 @@ A primeira release será a `v1.0.0`. A partir dela:
 
 1. o [release-please](https://github.com/googleapis/release-please) mantém um pull request de release com a versão e o changelog;
 2. o merge do pull request de release cria a tag `vX.Y.Z` e a release imutável no GitHub;
-3. `publicacao.yml` valida identidade e publica as imagens no GHCR; `implantacao.yml` continua sendo o proprietário da sequência de produção e roda em cada push na `main`, além de aceitar a tag estável;
-4. a produção acompanha a `main`; a tag também pode publicar o commit marcado. Os previews continuam por pull request.
+3. `publicacao.yml` valida identidade e publica as imagens no GHCR;
+4. a produção na VPS é atualizada pela via assistida descrita em `docs/auto-hospedagem.md`; a tag identifica o ponto publicado. O caminho Vercel foi retirado do repositório.
 
 As entradas do changelog vêm dos títulos dos pull requests, escritos no presente do indicativo e lidos como afirmações sobre a mudança; o merge por squash usa o título como commit na `main`.
 
@@ -36,9 +36,9 @@ As entradas do changelog vêm dos títulos dos pull requests, escritos no presen
 
 ## Backup, compatibilidade e recuperação
 
-A seção mutante usa `cancel-in-progress:false` e uma chave comum por destino. `migracoes.yml` não mantém um caminho paralelo. A `main` e as tags estáveis são aceitas. O migrador mantém as duas travas consultivas e a conferência de checksums.
+A publicação de imagens usa `cancel-in-progress:false` e uma chave comum por destino. O migrador mantém as duas travas consultivas e a conferência de checksums.
 
-O fluxo da Vercel não usa `IMPLANTACAO_ATESTADO`. A migração roda antes da publicação e a recuperação depende do backup da plataforma. A auto-hospedagem mantém o backup obrigatório em `scripts/servidor/atualizar.sh` e o hook `backup-gate` do Kubernetes; esses portões não valem para a Vercel. O auto-deploy nativo da `main` fica desligado em `vercel.json` e no painel da Vercel, para o workflow ser o único caminho de produção.
+A auto-hospedagem mantém o backup obrigatório em `scripts/servidor/atualizar.sh` e o hook `backup-gate` do Kubernetes. A produção da escola fica na VPS; o antigo caminho Vercel não faz parte do fluxo de release.
 
 O código valida e constrói a revisão antes de migrar, publica sem apontar o domínio, promove e exige `commit` igual ao SHA em `/api/saude`. Falha desde a entrada no estágio de migração informa que o schema pode já estar aplicado, inclusive em aplicação parcial. Não reexecutar automaticamente procedimento destrutivo. Recuperar a imagem anterior não reverte o banco; dados exigem decisão e procedimento de recuperação próprios, preferencialmente migração corretiva compatível.
 
@@ -52,5 +52,5 @@ Para conferir a identidade sem publicar, use um repositório Git descartável co
 
 ```bash
 PUBLICACAO_RELEASES=releases.json node scripts/github/validar-publicacao.mjs
-pnpm exec vitest run tests/unidade/infra/publicacao.test.ts tests/unidade/infra/implantacao.test.ts tests/unidade/infra/implantacao-entrada.test.ts
+pnpm exec vitest run tests/unidade/infra/publicacao.test.ts
 ```

@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      APP_URL: ${{ vars.FILA_APP_URL || vars.NOTIFICACOES_APP_URL || 'https://frequenciappjca.vercel.app' }}
+      APP_URL: ${{ vars.FILA_APP_URL || vars.NOTIFICACOES_APP_URL }}
       CRON_SECRET: ${{ secrets.CRON_SECRET }}
       AGENDA_PLANILHAS: ${{ vars.AGENDA_PLANILHAS || 'true' }}
       AGENDA_INDICADORES: ${{ vars.AGENDA_INDICADORES || 'true' }}
@@ -30,7 +30,10 @@ jobs:
         run: |
           [[ "$AGENDA_PLANILHAS" == true || "$AGENDA_PLANILHAS" == false ]] || { echo "AGENDA_PLANILHAS exige true ou false."; exit 1; }
           [[ "$AGENDA_INDICADORES" == true || "$AGENDA_INDICADORES" == false ]] || { echo "AGENDA_INDICADORES exige true ou false."; exit 1; }
-          if [[ -z "$CRON_SECRET" ]]; then
+          if [[ -z "$APP_URL" ]]; then
+            echo "A agenda da fila exige FILA_APP_URL ou NOTIFICACOES_APP_URL."
+            echo "pronta=false" >> "$GITHUB_OUTPUT"
+          elif [[ -z "$CRON_SECRET" ]]; then
             echo "A agenda da fila aguarda o segredo CRON_SECRET do repositório."
             echo "pronta=false" >> "$GITHUB_OUTPUT"
           else

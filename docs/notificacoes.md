@@ -55,21 +55,19 @@ Uma única chave VAPID explícita impede a partida, para não substituir silenci
 
 Ativação e notificação de teste não dependem de `CRON_SECRET`. Os avisos automáticos exigem esse segredo e uma agenda que consulte periodicamente `GET /api/notificacoes/agenda`, com `Authorization: Bearer CRON_SECRET`. O servidor avalia horários e preferências em cada execução, sem permitir contas, turmas ou datas escolhidas pelo chamador. Cookie de administrador não autoriza o envio.
 
-### Vercel Hobby e GitHub Actions
+### Agenda externa e GitHub Actions
 
-A Vercel Hobby admite somente execução diária por tarefa. `vercel.json` mantém uma consulta compatível com esse plano às 20:00 UTC, de segunda a sexta. Essa consulta isolada não atende todos os horários escolhidos nem verifica novas chamadas ao longo do dia.
+O workflow [notificacoes.yml](../.github/workflows/notificacoes.yml) verifica os avisos a cada cinco minutos, deslocado do início da hora. Para ativá-lo:
 
-O workflow [notificacoes.yml](../.github/workflows/notificacoes.yml) verifica os avisos a cada cinco minutos, deslocado do início da hora. Para ativá-lo após integrar a versão à `main`:
-
-1. Definir `CRON_SECRET` na Vercel e cadastrar o mesmo valor como secret de Actions do repositório. Nunca colocar o valor em código, issue, log ou conversa.
-2. Se o aplicativo usar outro endereço, definir a variável de Actions `NOTIFICACOES_APP_URL`. O padrão é `https://frequenciappjca.vercel.app`.
+1. Definir `CRON_SECRET` no host de produção e cadastrar o mesmo valor como secret de Actions do repositório. Nunca colocar o valor em código, issue, log ou conversa.
+2. Definir a variável de Actions `NOTIFICACOES_APP_URL` com o endereço da instalação. Não existe fallback para um domínio antigo.
 3. Executar Agenda de notificações manualmente pelo GitHub e conferir o resultado. Sem o secret, o workflow informa que aguarda configuração e não faz pedidos ao aplicativo.
 
 Pelo CLI, `gh secret set CRON_SECRET --repo eemtijca/frequenciapp` recebe o valor de forma interativa. A variável pública pode ser definida com `gh variable set NOTIFICACOES_APP_URL --repo eemtijca/frequenciapp --body 'https://endereco-da-instalacao.exemplo'`.
 
-O repositório público permite usar Actions sem consumir a cota de minutos de repositórios privados. Agendas do GitHub podem atrasar, perder execuções em momentos de carga e ser desativadas após 60 dias sem atividade em repositórios públicos. Os horários são limites iniciais, sem promessa de entrega no minuto exato. A consulta diária da Vercel não contorna atrasos fora daquele horário.
+O repositório público permite usar Actions sem consumir a cota de minutos de repositórios privados. Agendas do GitHub podem atrasar, perder execuções em momentos de carga e ser desativadas após 60 dias sem atividade em repositórios públicos. Os horários são limites iniciais, sem promessa de entrega no minuto exato.
 
-Em Docker ou outra hospedagem, usar uma agenda externa com a mesma rota e autenticação. O Compose não instala um agendador. Uma Vercel com plano que permita consultas frequentes também pode usar sua própria agenda. `/api/notificacoes/resumo` permanece disponível para consultar somente os resumos, respeitando o horário definido na Gestão.
+Em Docker ou outra hospedagem, usar uma agenda externa com a mesma rota e autenticação. O Compose não instala um agendador. `/api/notificacoes/resumo` permanece disponível para consultar somente os resumos, respeitando o horário definido na Gestão.
 
 ## Regras do envio
 

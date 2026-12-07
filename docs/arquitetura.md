@@ -73,7 +73,7 @@ flowchart LR
 - `fila_planilha` continua com a ordem FIFO, a reserva, as esperas e a conferência da ADR-039 e da ADR-074. O BullMQ publica somente a cabeça e usa `attempts: 1`.
 - `trabalhos` guarda os trabalhos genéricos, com chave de idempotência, reserva por `reserva_id`, heartbeat e desfecho seguro.
 - O worker fica em `src/worker.ts`, expõe `/saude` e `/metricas` na porta interna e encerra com `SIGTERM`.
-- O caminho simples continua com `FILA_DRIVER=postgres` e `FILA_PLANILHA_TRANSPORTE=direto`. A Vercel e os previews usam esse caminho.
+- O caminho simples continua com `FILA_DRIVER=postgres` e `FILA_PLANILHA_TRANSPORTE=direto`. Instalações sem Redis usam esse caminho.
 - A decisão está na [ADR-085](adr/085-fila-de-processamento-com-redis-e-bullmq.md); a operação está em [fila-processamento.md](fila-processamento.md).
 
 ## Chamada Parcial e confirmação manual

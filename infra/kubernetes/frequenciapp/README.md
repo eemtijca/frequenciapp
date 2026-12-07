@@ -1,6 +1,6 @@
 # Chart Helm do FrequenciApp
 
-Chart de referência para executar o FrequenciApp em Kubernetes. A aplicação é a mesma imagem OCI usada no Compose e na Vercel; o chart não instala PostgreSQL e não impõe um controlador de Ingress.
+Chart de referência para executar o FrequenciApp em Kubernetes. A aplicação é a mesma imagem OCI usada no Compose; o chart não instala PostgreSQL e não impõe um controlador de Ingress.
 
 A decisão e o contrato portátil estão na [ADR-064](../../../docs/adr/064-auto-hospedagem-servidor.md). O guia de servidor está em [auto-hospedagem.md](../../../docs/auto-hospedagem.md) e o backup em [backup-servidor.md](../../../docs/backup-servidor.md).
 

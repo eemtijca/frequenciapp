@@ -7,8 +7,6 @@
 
 Aplicativo da coordenação escolar: chamada única diária, saídas antecipadas e indicadores da escola. Mobile-first, sem ruído e com o menor número de toques possível entre abrir o app e ter a chamada salva.
 
-Demonstração pública em https://frequenciappjca.vercel.app.
-
 O fluxo segue a prática da coordenação: escolha a turma e o dia, todos começam presentes, toque apenas nos alunos que faltaram, escolha a justificativa quando houver e salve. O Painel mostra a infrequência do dia por série e por turma, a área Saídas e entradas registra quem saiu ou chegou mais tarde com justificativa e quem liberou, e os Relatórios reúnem histórico, grade por período e o resumo por aluno.
 
 <details>
@@ -41,7 +39,7 @@ O fluxo segue a prática da coordenação: escolha a turma e o dia, todos começ
 
 ## Demonstração
 
-A demonstração pública fica em https://frequenciappjca.vercel.app. Para experimentar localmente com dados sintéticos, siga a seção [Começando](#começando): o Compose cria o administrador e a semente gera séries, turmas, alunos e alguns dias de chamadas e saídas.
+Para experimentar localmente com dados sintéticos, siga a seção [Começando](#começando): o Compose cria o administrador e a semente gera séries, turmas, alunos e alguns dias de chamadas e saídas.
 
 <p align="center">
   <a href="docs/imagens/painel-desktop-claro.png">
@@ -183,13 +181,13 @@ A convenção das suítes está em [docs/testes.md](docs/testes.md) e [tests/REA
 
 ## Formas de implantação
 
-O VPS Linux é o destino de produção do FrequenciApp. A Vercel fica como ambiente de preview ou desligada, sem deploy automático da `main`. A escolha evita dois bancos, duas agendas e duas origens de dados para o mesmo domínio.
+O VPS Linux é o único destino de produção do FrequenciApp. O caminho Vercel foi retirado do repositório para evitar dois bancos, duas agendas e duas origens de dados para o mesmo domínio.
 
 O instalador `instalar.sh` é o caminho recomendado em VPS. Ele segue o contrato de [docs/instalador.md](docs/instalador.md), com comandos, flags, JSON e códigos de erro estáveis, e orquestra os scripts de servidor já existentes.
 
-No caminho de nuvem, o build da Vercel apenas gera o cliente Prisma; as migrações são aplicadas pelo workflow de implantação em cada push na `main` ou manualmente com `pnpm run db:deploy`. A agenda de notificações usa o `CRON_SECRET`. As demais formas de publicação estão em [docs/deploy.md](docs/deploy.md) e a implantação em AWS, Azure ou GCP com Terraform está em [docs/implantacao-nuvem.md](docs/implantacao-nuvem.md).
+A agenda externa opcional usa o `CRON_SECRET` e exige uma URL configurada explicitamente. As demais formas de publicação estão em [docs/deploy.md](docs/deploy.md).
 
-A fila de processamento é opcional. No VPS, o overlay `compose.fila.yml` sobe Redis e o worker dedicado; a Vercel e os previews continuam no caminho PostgreSQL mais cron. A operação está em [docs/fila-processamento.md](docs/fila-processamento.md).
+A fila de processamento é opcional. No VPS, o overlay `compose.fila.yml` sobe Redis e o worker dedicado. A operação está em [docs/fila-processamento.md](docs/fila-processamento.md).
 
 A auto-hospedagem inclui a coleta Prometheus opcional, com a rota interna `/api/metricas` protegida por token, e o chart Helm oferece o ServiceMonitor opcional para clusters com Prometheus Operator. O guia está em [docs/observabilidade.md](docs/observabilidade.md) e [docs/kubernetes.md](docs/kubernetes.md).
 
@@ -270,7 +268,6 @@ O perfil com controlador exige `--operador-controlador` com uma conta sem privil
 | Compose manual        | Operador que quer controle manual da pilha             | `cp .env.example .env && docker compose up -d --build`                                                                                                        | [auto-hospedagem](docs/auto-hospedagem.md)    |
 | Imagem publicada      | Outro orquestrador, como ECS, Cloud Run ou App Service | `docker pull ghcr.io/eemtijca/frequenciapp:<tag>`                                                                                                             | [deploy](docs/deploy.md)                      |
 | Kubernetes            | Cluster Kubernetes com Helm                            | `helm upgrade --install frequenciapp infra/kubernetes/frequenciapp --namespace frequenciapp --set existingSecret=frequenciapp-segredos --set image.tag=<tag>` | [Kubernetes](docs/kubernetes.md)              |
-| Vercel ou nuvem       | Preview ou demonstração; a produção fica no VPS        | workflow `implantacao.yml` com `DEPLOY_TARGET` vazio ou `vercel`                                                                                              | [deploy](docs/deploy.md)                      |
 | Desenvolvimento local | Desenvolvimento e testes da aplicação                  | `pnpm install --frozen-lockfile` e `pnpm run dev`                                                                                                             | [ambiente](docs/ambiente.md)                  |
 | Atualização           | VPS existente, com backup confirmado                   | `sudo ./instalar.sh atualizar --canal release --tag vX.Y.Z --sim`                                                                                             | [instalador](docs/instalador.md)              |
 | Backup                | Rotina manual ou antes de atualização                  | `sudo ./instalar.sh backup --sim`                                                                                                                             | [backup](docs/backup-servidor.md)             |
@@ -283,19 +280,7 @@ As linhas de perfil usam `...` para as flags de domínio, TLS, contas, backup e 
 
 ### VPS único de produção
 
-O VPS Ubuntu 26.04 LTS é o único destino de produção. A Vercel fica como preview ou desligada, sem deploy automático da `main`. O corte no repositório começa pelas variáveis de operação:
-
-```bash
-gh variable set DEPLOY_TARGET --body servidor
-gh variable set AGENDA_EXTERNA --body servidor
-gh variable set BACKUP_EXTERNO --body servidor
-```
-
-Com esses valores, os workflows de implantação, migração, agenda e backup da nuvem são pulados. O instalador não configura o GitHub nem a Vercel. O checklist e a reversão estão no guia de [auto-hospedagem](docs/auto-hospedagem.md).
-
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Feemtijca%2Ffrequenciapp&project-name=frequenciapp&repository-name=frequenciapp&env=DATABASE_URL,DIRECT_URL,AUTH_SECRET,TZ_APP,ADMIN_EMAIL,ADMIN_SENHA,ADMIN_NOME&envDescription=Vari%C3%A1veis%20do%20FrequenciApp%3A%20banco%2C%20segredo%20de%20sess%C3%A3o%2C%20fuso%20e%20administrador%20inicial&envLink=https%3A%2F%2Fgithub.com%2Feemtijca%2Ffrequenciapp%2Fblob%2Fmain%2Fdocs%2Fambiente.md)
-
-O botão acima cria uma demonstração ou uma instalação de outra escola na Vercel. A produção desta escola fica no VPS. O caminho de nuvem está em [docs/deploy.md](docs/deploy.md), e a implantação em AWS, Azure ou GCP com Terraform está em [docs/implantacao-nuvem.md](docs/implantacao-nuvem.md).
+O VPS Ubuntu 26.04 LTS é o único destino de produção. O caminho Vercel foi retirado do repositório. O instalador não configura o GitHub nem a Vercel. O checklist e a reversão estão no guia de [auto-hospedagem](docs/auto-hospedagem.md).
 
 ### Segurança da implantação
 
@@ -422,7 +407,7 @@ Em uma issue no GitHub. Vulnerabilidades seguem o [SECURITY.md](SECURITY.md).
 | [docs/interface.md](docs/interface.md)                                                     | Decisões de interface, movimento e acessibilidade.  |
 | [docs/planilha.md](docs/planilha.md)                                                       | Integração opcional com Google Planilhas.           |
 | [docs/testes.md](docs/testes.md)                                                           | Suítes, convenções e cobertura.                     |
-| [docs/deploy.md](docs/deploy.md)                                                           | Docker Compose, Vercel e outras formas.             |
+| [docs/deploy.md](docs/deploy.md)                                                           | Docker Compose e VPS.                               |
 | [docs/instalador.md](docs/instalador.md)                                                   | Contrato do instalador, flags, JSON e erros.        |
 | [docs/auto-hospedagem.md](docs/auto-hospedagem.md)                                         | Servidor próprio, proxy TLS, agenda e atualização.  |
 | [docs/observabilidade.md](docs/observabilidade.md)                                         | Prometheus, métricas, painel e alertas.             |

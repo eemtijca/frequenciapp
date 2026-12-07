@@ -153,7 +153,7 @@ const esquema = z.object({
         return false;
       }
     }, "TZ_APP deve ser um fuso IANA válido, por exemplo America/Fortaleza."),
-  // Fila de processamento. O padrão preserva o caminho simples e a Vercel.
+  // Fila de processamento. O padrão preserva o caminho simples do PostgreSQL.
   FILA_DRIVER: z.enum(["postgres", "redis"]).default("postgres"),
   FILA_PLANILHA_TRANSPORTE: z.enum(["direto", "bullmq"]).default("direto"),
   FILA_TRABALHOS_HABILITADA: z

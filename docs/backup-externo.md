@@ -2,7 +2,7 @@
 
 Rotina opcional para copiar as planilhas para um armazenamento escolhido pela escola, sem SDK ou biblioteca de provedor no FrequenciApp. O transporte usa o executável externo rclone. Origem e destino ficam na configuração do executor: Dropbox, outro serviço compatível ou disco local. Trocar o destino não altera o pacote, o banco nem a aplicação.
 
-A rotina roda fora da Vercel e do processo que atende o celular, em executor Linux com Node 26, dependências do projeto instaladas e rclone disponível no `PATH`. Em servidor auto-hospedado, ela pode rodar no contêiner `backup-planilhas` descrito em [backup-servidor.md](backup-servidor.md), sem Node no host. O workflow do GitHub Actions continua como opção para nuvem e pode ser desativado com `BACKUP_EXTERNO=servidor`. Um executor próprio também pode usar cron. Nenhum arquivo real é enviado na instalação ou nos testes.
+A rotina roda fora do processo que atende o celular, em executor Linux com Node 26, dependências do projeto instaladas e rclone disponível no `PATH`. Em servidor auto-hospedado, ela pode rodar no contêiner `backup-planilhas` descrito em [backup-servidor.md](backup-servidor.md), sem Node no host. O workflow do GitHub Actions continua como opção para nuvem e pode ser desativado com `BACKUP_EXTERNO=servidor`. Um executor próprio também pode usar cron. Nenhum arquivo real é enviado na instalação ou nos testes.
 
 ## Proteções
 
@@ -37,7 +37,7 @@ A pasta de origem pode conter a planilha de frequência, a de saídas e entradas
 
 ## Configurar a rotina
 
-Copiar o exemplo [backup.env.example](exemplos/backup.env.example) para um arquivo privado, como `/etc/frequenciapp-backup/backup.env`. Ele é exclusivo do executor e não pertence ao `.env` da aplicação, ao Compose ou à Vercel.
+Copiar o exemplo [backup.env.example](exemplos/backup.env.example) para um arquivo privado, como `/etc/frequenciapp-backup/backup.env`. Ele é exclusivo do executor e não pertence ao `.env` da aplicação nem ao Compose.
 
 | Variável               | Uso                                                                                                     |
 | ---------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -99,7 +99,7 @@ Uma interrupção forçada do runner pode impedir a execução dos procedimentos
 
 O arquivo temporário não é devolvido ao GitHub, ao armazenamento ou a um artifact. Uma renovação normal de access token pode ser refeita na próxima execução a partir de um refresh token ainda válido. Se o provedor rotacionar ou revogar o refresh token, ou a autorização expirar, atualizar `BACKUP_RCLONE_CONFIG` a partir de uma configuração reconectada. O workflow não recebe token com permissão de editar secrets e não os atualiza automaticamente. Escolher uma autorização adequada a rotinas sem interação e monitorar falhas.
 
-Depois de configurar os secrets e integrar o workflow, abrir Actions, Backup externo das planilhas, Run workflow, escolhendo a branch padrão. Conferir a conclusão e o par ZIP e `.confirmado.json` no destino e testar a recuperação. Não é necessário publicar novamente a aplicação na Vercel.
+Depois de configurar os secrets e integrar o workflow, abrir Actions, Backup externo das planilhas, Run workflow, escolhendo a branch padrão. Conferir a conclusão e o par ZIP e `.confirmado.json` no destino e testar a recuperação. Não é necessário republicar a aplicação.
 
 Manter as notificações de falha do GitHub Actions ativas para a equipe responsável e acompanhar também a ausência de execuções ou comprovantes recentes. Repositórios públicos podem ter agendas desativadas pelo GitHub após 60 dias sem atividade; conferir a situação da agenda faz parte da operação. O workflow não envia mensagens externas nem anexa dados escolares.
 

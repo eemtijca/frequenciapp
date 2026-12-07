@@ -55,4 +55,3 @@
           - "compose.ci.yml"
           - "Dockerfile"
           - "next.config.ts"
-          - "vercel.json"

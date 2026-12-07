@@ -1,4 +1,4 @@
-# Agenda periódica para hospedagens com limite de cron, como Vercel Hobby.
+# Agenda periódica externa para instalações com cron limitado.
 name: Agenda de notificações
 
 on:
@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      APP_URL: ${{ vars.NOTIFICACOES_APP_URL || 'https://frequenciappjca.vercel.app' }}
+      APP_URL: ${{ vars.NOTIFICACOES_APP_URL }}
       CRON_SECRET: ${{ secrets.CRON_SECRET }}
       AGENDA_NOTIFICACOES: ${{ vars.AGENDA_NOTIFICACOES || 'true' }}
     steps:
@@ -28,7 +28,10 @@ jobs:
         shell: bash
         run: |
           [[ "$AGENDA_NOTIFICACOES" == true || "$AGENDA_NOTIFICACOES" == false ]] || { echo "AGENDA_NOTIFICACOES exige true ou false."; exit 1; }
-          if [[ -z "$CRON_SECRET" ]]; then
+          if [[ -z "$APP_URL" ]]; then
+            echo "A agenda de notificações exige NOTIFICACOES_APP_URL."
+            echo "pronta=false" >> "$GITHUB_OUTPUT"
+          elif [[ -z "$CRON_SECRET" ]]; then
             echo "A agenda aguarda o segredo CRON_SECRET do repositório."
             echo "pronta=false" >> "$GITHUB_OUTPUT"
           else
