@@ -102,22 +102,35 @@ function pertence(recibo, escopo) {
 }
 
 function provaLegado(estadoDir, backupDir, escopo) {
+  const catalogo = path.join(estadoDir, "recibos");
+  try {
+    diretorioProtegido(catalogo);
+  } catch {
+    falhar("Catálogo de recibos legado ausente ou inseguro.");
+  }
   const recibos = [];
-  for (const nome of fs.readdirSync(backupDir).filter((n) => n.endsWith(".confirmado.json"))) {
-    const arquivo = path.join(backupDir, nome);
+  for (const nome of fs.readdirSync(catalogo).filter((n) => n.endsWith(".confirmado.json"))) {
+    const arquivo = path.join(catalogo, nome);
     const s = fs.lstatSync(arquivo);
     if (!s.isFile() || s.isSymbolicLink() || (s.mode & 0o077) !== 0) {
       falhar("Recibo legado não é arquivo privado.");
     }
     let r;
+    let bytes;
     try {
-      r = validarRecibo(JSON.parse(fs.readFileSync(arquivo, "utf8")));
+      bytes = fs.readFileSync(arquivo);
+      r = validarRecibo(JSON.parse(bytes));
     } catch {
       falhar("Recibo legado inválido.");
     }
     if (nome !== `${r.base}.confirmado.json` || !pertence(r, escopo)) continue;
+    const local = path.join(backupDir, nome);
+    const localStat = fs.lstatSync(local, { throwIfNoEntry: false });
+    if (!localStat || !localStat.isFile() || !fs.readFileSync(local).equals(bytes)) {
+      falhar("Recibo legado diverge do catálogo.");
+    }
     conferirArtefatos(backupDir, r);
-    recibos.push({ r, bytes: fs.readFileSync(arquivo) });
+    recibos.push({ r, bytes });
   }
   if (recibos.length === 0) falhar("Nenhum conjunto legado confirmado no escopo.");
   recibos.sort((a, b) => b.r.em.localeCompare(a.r.em) || b.r.base.localeCompare(a.r.base));

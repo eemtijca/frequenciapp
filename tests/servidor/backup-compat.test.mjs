@@ -37,11 +37,11 @@ test("prova legacy usa catálogo e recusa formato ausente", () => {
     destinatario: "qa",
     criptografia: "gpg",
   });
-  fs.writeFileSync(
-    path.join(backup, `${base}.confirmado.json`),
-    JSON.stringify(recibo) + "\n",
-    { mode: 0o600 },
-  );
+  const reciboBytes = JSON.stringify(recibo) + "\n";
+  fs.writeFileSync(path.join(backup, `${base}.confirmado.json`), reciboBytes, { mode: 0o600 });
+  const recibos = path.join(estado, "recibos");
+  fs.mkdirSync(recibos, { mode: 0o700 });
+  fs.writeFileSync(path.join(recibos, `${base}.confirmado.json`), reciboBytes, { mode: 0o600 });
   assert.throws(() => provar({ estadoDir: estado, backupDir: backup, escopo }), /ausente/);
   fs.writeFileSync(
     path.join(estado, "formato-backup.json"),
@@ -76,11 +76,11 @@ test("prova Go usa a CLI somente para estado e confere o recibo no destino", () 
     destinatario: "qa",
     criptografia: "gpg",
   });
-  fs.writeFileSync(
-    path.join(backup, `${base}.confirmado.json`),
-    JSON.stringify(recibo) + "\n",
-    { mode: 0o600 },
-  );
+  const reciboBytes = JSON.stringify(recibo) + "\n";
+  fs.writeFileSync(path.join(backup, `${base}.confirmado.json`), reciboBytes, { mode: 0o600 });
+  const recibos = path.join(estado, "recibos");
+  fs.mkdirSync(recibos, { mode: 0o700 });
+  fs.writeFileSync(path.join(recibos, `${base}.confirmado.json`), reciboBytes, { mode: 0o600 });
   const binario = path.join(raiz, "manutencao-lab");
   fs.writeFileSync(
     binario,

@@ -152,6 +152,10 @@ if [ "$sem_escrita" = false ]; then
   chmod 700 "$BACKUP_BANCO_DIR" 2>/dev/null || true
   mkdir -p "$ESTADO_DIR"
   chmod 700 "$ESTADO_DIR" 2>/dev/null || true
+  if [ ! -e "$ESTADO_DIR/formato-backup.json" ] && [ ! -L "$ESTADO_DIR/formato-backup.json" ]; then
+    printf '{"versao":1,"formato":"legado"}\n' >"$ESTADO_DIR/formato-backup.json"
+    chmod 600 "$ESTADO_DIR/formato-backup.json"
+  fi
   tmp=$(mktemp -d "$BACKUP_BANCO_DIR/.tmp.XXXXXX")
 else
   tmp=""

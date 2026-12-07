@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { autorizar, exigir, hash, lerAmbiente, protegido } from "./controlador/contrato.mjs";
 import { destinatarioGpg } from "./destinatario.mjs";
 import { camposBancoPreMigracao, validarBancoPreMigracao, validarRecibo } from "./recibos.mjs";
+import { provar } from "./backup-compat.mjs";
 
 const LIMITE_METADADO = 64 * 1024;
 const VALIDADE_ENSAIO = 30 * 86400000;
@@ -261,8 +262,8 @@ function verificarRegistro(p, escopo, digest, agora) {
 function confirmarBackup(p, escopo, bancoPreMigracao, registro, operacao, agora) {
   const formato = JSON.parse(fs.readFileSync(`${p.estado}/formato-backup.json`, "utf8"));
   exigir(
-    formato?.versao === 1 && formato.formato === "legado",
-    "Recuperação de migrações só aceita o formato legado neste recorte.",
+    formato?.versao === 1 && (formato.formato === "legado" || formato.formato === "go"),
+    "Formato de backup ausente ou desconhecido.",
   );
   const pin = `${p.dados}/pins/${operacao}`;
   protegido(pin, "diretorio", true);
@@ -271,38 +272,60 @@ function confirmarBackup(p, escopo, bancoPreMigracao, registro, operacao, agora)
     r.versao === 1 && r.operacao === operacao && r.alvo === p.alvo && Array.isArray(r.arquivos),
     "Pin inválido.",
   );
-  // Vincula o manifesto do pin aos descritores que contêm o ponteiro e o recibo.
-  const ponteiro = arquivoJson(`${pin}/ponteiro.json`);
-  const estado = ponteiro.dados;
+  const prova = provar({
+    estadoDir: p.estado,
+    backupDir: `${p.backups}/banco`,
+    escopo: { alvo: p.alvo, banco: escopo.banco, schema: escopo.schema, remoto: escopo.remoto },
+  });
+  const estado = {
+    recibo: prova.recibo,
+    arquivo: prova.arquivo,
+    sha256: prova.sha256,
+    em: prova.captura,
+    modo: prova.modo,
+    criptografia: prova.criptografia,
+    verificadoRemoto: prova.remoto,
+    remoto: prova.remoto ? escopo.remoto : "",
+    schema: escopo.schema,
+  };
   exigir(
     typeof estado.recibo === "string" && NOME_RECIBO.test(estado.recibo),
-    "Ponteiro inválido.",
+    "Recibo da prova inválido.",
   );
   const reciboPin = arquivoJson(`${pin}/${estado.recibo}`);
   const recibo = validarRecibo(reciboPin.dados);
+  estado.em = recibo.em;
+  const dump = dumpDoRecibo(recibo);
+  const ambiente = recibo.artefatos.find(
+    (a) => a.nome === `${recibo.base}-ambiente.env.${recibo.criptografia}`,
+  );
+  estado.ambiente = ambiente?.nome ?? "";
+  estado.ambienteSha256 = ambiente?.sha256 ?? "";
   const membros = new Map([
-    ["ponteiro.json", ponteiro.sha256],
     [estado.recibo, reciboPin.sha256],
     ...recibo.artefatos.map((a) => [a.nome, a.sha256]),
   ]);
+  const ponteiro = fs.existsSync(`${pin}/ponteiro.json`)
+    ? arquivoJson(`${pin}/ponteiro.json`)
+    : null;
+  if (ponteiro) membros.set("ponteiro.json", ponteiro.sha256);
   exigir(r.arquivos.length === membros.size, "Pin não cobre todos os membros.");
   for (const a of r.arquivos) {
     exigir(membros.has(a.nome) && membros.get(a.nome) === a.sha256, "Membro divergente no pin.");
     membros.delete(a.nome);
   }
+  const atual = `${p.estado}/ultimo-backup.json`;
   exigir(
-    arquivoJson(`${p.estado}/ultimo-backup.json`).sha256 === ponteiro.sha256 &&
+    (formato.formato === "go"
+      ? prova.reciboSha256 === reciboPin.sha256
+      : ponteiro && arquivoJson(atual).sha256 === ponteiro.sha256) &&
       arquivoJson(`${p.estado}/recibos/${estado.recibo}`).sha256 === reciboPin.sha256 &&
       arquivoJson(`${p.backups}/banco/${estado.recibo}`).sha256 === reciboPin.sha256,
-    "Pin diverge do ponteiro ou catálogo atuais.",
-  );
-  const dump = dumpDoRecibo(recibo);
-  const ambiente = recibo.artefatos.find(
-    (a) => a.nome === `${recibo.base}-ambiente.env.${recibo.criptografia}`,
+    "Pin diverge do catálogo atual.",
   );
   const { dados: intencao } = arquivoJson(`${p.dados}/journal/${operacao}/intencao.json`);
   const inicio = instante(intencao.em),
-    em = instante(recibo.em);
+    em = instante(estado.em);
   exigir(
     intencao.versao === 1 &&
       intencao.operacao === operacao &&
@@ -313,9 +336,10 @@ function confirmarBackup(p, escopo, bancoPreMigracao, registro, operacao, agora)
       inicio >= registro.em &&
       em >= inicio &&
       em <= agora &&
-      mesmoEscopo(recibo, escopo) &&
-      recibo.origem?.operacao === operacao &&
-      camposBancoPreMigracao.every((k) => recibo.origem[k] === bancoPreMigracao[k]) &&
+      (formato.formato === "go" || mesmoEscopo(recibo, escopo)) &&
+      (formato.formato === "go" ||
+        (recibo.origem?.operacao === operacao &&
+          camposBancoPreMigracao.every((k) => recibo.origem[k] === bancoPreMigracao[k]))) &&
       estado.recibo === `${recibo.base}.confirmado.json` &&
       estado.recibo !== registro.r.recibo &&
       dump.sha256 !== registro.r.sha256 &&
