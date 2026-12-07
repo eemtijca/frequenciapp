@@ -18,6 +18,22 @@ O candidato usa somente o domínio final `frequenciapp/corte/backup-agendado/fin
 
 Antes de escrever a consulta, o cliente obtém o descritor conectado e confere `SO_PEERCRED` contra o UID/GID dedicados cadastrados no verificador. Socket existente, inode pinado, resposta ecoada ou assinatura antiga não substituem essa conferência. O cadastro e a chave privada continuam no guardião; o executor candidato recebe somente socket, chave pública, UID e GID.
 
+## Decisões de catálogo
+
+O protocolo de catálogo separa `frequenciapp/corte/catalogo/v1/publicar` de `frequenciapp/corte/catalogo/v1/desfecho`. As decisões não substituem nem alteram a consulta de corte do backup. Cada consulta inclui um desafio novo e vincula a tentativa, a intenção, o plano, a composição, os destinos e os hashes dos bytes do registro e da dependência de custódia. O desfecho também vincula o recibo observado depois da publicação.
+
+O assinador exige uma atestação fresca da mesma autoridade de corte, com chave distinta e desafio independente. A autoridade assina a consulta exata e afirma o estado vigente do corte, a revogação do legado e a sua drenagem, a época e o piso do journal. A vigência de até cinco segundos deve estar contida na janela aplicável à fase e à política do vínculo consultado. O desfecho exige que a autoridade confirme a publicação do registro identificado no pedido. Um início de backup autorizado não substitui essa atestação.
+
+Depois de verificar a atestação, o assinador exige uma prova separada de continuidade do pino do guardião. O guardião não atesta corte, drenagem ou piso, nem entrega o descritor ao assinador. O assinador confere novamente a vigência depois da consulta ao guardião. O verificador confere as duas assinaturas e exige uma resposta para o desafio novo da consulta. Cliente e servidor conferem a identidade do par Unix, e o servidor admite somente a fase associada ao canal. A recusa da autoridade ou a ausência de uma decisão não autoriza repetir uma tentativa.
+
+`AbrirAssinadorCatalogo` consulta a autoridade por outro socket `unixpacket`. O pedido só leva a consulta e o desafio do assinador. Época, piso e vigência vêm da resposta assinada pela autoridade, não do pedido. A consulta não altera o corte nem o piso. Esse cliente exige o UID e o GID de quem abriu o listener; `SO_PEERCRED` não identifica o processo que recebeu um listener herdado. O ensaio usa um listener descartável e verifica também a recusa com UID ou chave de corte divergente. Não instala um emissor de atestações.
+
+Os ensaios usam chaves descartáveis e uma fonte sintética da atestação. O custodiante vincula o hash dos bytes exatos à decisão antes de criar o temporário e novamente antes de ligar o nome final. Antes do link, sincroniza uma reserva exclusiva por tentativa em pasta separada dos registros. Uma reserva remanescente exige conciliação, mesmo sem catálogo visível. O servidor do journal consulta a decisão separada depois de reler o catálogo e a dependência de custódia. Ele sincroniza um arquivo sem nome e confere a vigência, os vínculos e a continuidade da trava antes de criar o único nome do desfecho. Sem suporte a `O_TMPFILE` e ao link exclusivo pelo descritor, a publicação recusa.
+
+As fixtures exercitam o transporte e as guardas dos escritores. Não há autoridade operacional de corte e piso, unidade do assinador, chave operacional ou recepção de bytes do rascunho por um serviço instalado. Os binários normais continuam sem capacidade de escrita. A ligação ao serviço real, a qualificação do corte e as restaurações pertencem à etapa de ativação.
+
+Uma decisão recusada não permite o link. Uma decisão positiva só vale até o prazo assinado, mas não há coordenação atômica entre revogar o corte e publicar no sistema de arquivos. Antes da ativação, é necessário definir como a revogação afeta decisões já emitidas e comprovar essa política com o emissor operacional. A assinatura da dependência de custódia e o recibo relido de forma independente também devem ser conferidos no fluxo completo, sem deduzir a confirmação de um hash declarado no catálogo.
+
 ## Repetir
 
 Com Go 1.26, Bubblewrap e Python 3.11 ou superior no Linux, sem root, a partir do módulo:

@@ -101,8 +101,8 @@ func (v *VerificadorBackup) Conferir(ctx context.Context, vinculo VinculoBackup)
 	if c.SetDeadline(fim) != nil {
 		return ErrCorte
 	}
-	if err := v.conferirPar(c); err != nil {
-		return err
+	if !parUnixConfere(c, v.uid, v.gid) {
+		return ErrCorte
 	}
 	b, _ := json.Marshal(q)
 	if n, err := c.Write(b); err != nil || n != len(b) {
@@ -117,17 +117,15 @@ func (v *VerificadorBackup) Conferir(ctx context.Context, vinculo VinculoBackup)
 	return nil
 }
 
-func (v *VerificadorBackup) conferirPar(c *net.UnixConn) error {
+func parUnixConfere(c *net.UnixConn, uid, gid uint32) bool {
 	raw, err := c.SyscallConn()
 	if err != nil {
-		return ErrCorte
+		return false
 	}
 	var cred *syscall.Ucred
 	var credErr error
-	if err := raw.Control(func(fd uintptr) {
+	err = raw.Control(func(fd uintptr) {
 		cred, credErr = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
-	}); err != nil || credErr != nil || cred == nil || cred.Uid != v.uid || cred.Gid != v.gid {
-		return ErrCorte
-	}
-	return nil
+	})
+	return err == nil && credErr == nil && cred != nil && cred.Uid == uid && cred.Gid == gid
 }

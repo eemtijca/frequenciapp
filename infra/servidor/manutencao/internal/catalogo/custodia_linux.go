@@ -20,6 +20,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/adocao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/guardiao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/sdnotify"
@@ -81,6 +83,9 @@ type Servidor struct {
 	cfg         ConfiguracaoServidor
 	catalogo    *os.Root
 	journal     *os.Root
+	custodia    *os.Root
+	publicacao  *adocao.VerificadorCatalogo
+	vinculo     adocao.VinculoBackup
 	guarda      *guardiao.Cliente
 	chave       ed25519.PrivateKey
 	notificador *sdnotify.Notificador
@@ -174,6 +179,9 @@ func (s *Servidor) Fechar() error {
 	}
 	if s.journal != nil {
 		errs = append(errs, s.journal.Close())
+	}
+	if s.custodia != nil {
+		errs = append(errs, s.custodia.Close())
 	}
 	return errors.Join(errs...)
 }
@@ -293,7 +301,7 @@ type sessaoServidor struct {
 }
 
 func (s *sessaoServidor) executar(srv *Servidor, ctx context.Context, p pedido) (resposta, error) {
-	if !srv.escrita {
+	if ctx == nil || ctx.Err() != nil || !srv.escrita {
 		return resposta{}, errCustodia
 	}
 	switch p.Acao {
@@ -309,19 +317,71 @@ func (s *sessaoServidor) executar(srv *Servidor, ctx context.Context, p pedido) 
 		}
 		return resposta{Versao: versaoCustodia, OK: true}, nil
 	case "publicar":
-		if !s.adquirido || s.publicado || p.Trava != srv.cfg.PinoTrava || srv.guarda.ConferirCom(ctx, srv.cfg.PinoTrava) != nil || p.Catalogo == nil ||
-			!hashValido.MatchString(p.IntencaoSHA256) || !p.Catalogo.Manifesto.Valido() ||
-			!baseValida.MatchString(p.Catalogo.Conjunto.Base) || p.Catalogo.Conjunto.Base != p.Catalogo.Manifesto.Base ||
-			p.Catalogo.Conjunto.ReciboSHA256 != p.Catalogo.Manifesto.Membros[len(p.Catalogo.Manifesto.Membros)-1].SHA256 ||
+		if !s.adquirido || s.publicado || srv.publicacao == nil || srv.custodia == nil ||
+			p.Trava != srv.cfg.PinoTrava || p.Catalogo == nil || p.Destino != srv.cfg.Destino || p.Catalogo.Manifesto.Destino != srv.cfg.Destino ||
+			!hashValido.MatchString(p.IntencaoSHA256) || !catalogoValido(*p.Catalogo) ||
 			srv.cfg.MinimoConjuntos < 30 {
 			return resposta{}, errCustodia
 		}
-		plano, err := srv.planoPendente(p.IntencaoSHA256)
-		if err != nil || plano != p.PlanoSHA256 {
+		t, err := srv.tentativaPendente(p.IntencaoSHA256)
+		if err != nil || t.Pedido.PlanoSHA256 != p.PlanoSHA256 || p.PlanoSHA256 != srv.vinculo.PlanoSHA256 {
+			return resposta{}, errCustodia
+		}
+		// Uma reserva do candidato anterior também impede repetir a tentativa.
+		// Encontrá-la não autoriza migrar, remover ou recriar o registro.
+		for _, reserva := range []string{pastaReservas + "/" + t.Operacao, ".publicacao-" + t.Operacao} {
+			if _, err := srv.catalogo.Lstat(reserva); !errors.Is(err, os.ErrNotExist) {
+				return resposta{}, errCustodia
+			}
+		}
+		nomes, err := ListarRegistros(srv.catalogo)
+		if err != nil || len(nomes) >= limiteRegistros {
 			return resposta{}, errCustodia
 		}
 		b, err := registroCatalogo(p.IntencaoSHA256, *p.Catalogo)
-		if err != nil || publicarIntegral(srv.catalogo, p.Catalogo.Conjunto.Base, b) != nil {
+		if err != nil {
+			return resposta{}, errCustodia
+		}
+		dependencia, err := lerRegular(srv.custodia, t.Operacao+".json")
+		if err != nil {
+			return resposta{}, errCustodia
+		}
+		q := adocao.ConsultaCatalogo{Vinculo: srv.vinculo, Fase: adocao.PublicarCatalogo, Tentativa: t.Operacao,
+			IntencaoSHA256: t.IntencaoSHA256, RegistroSHA256: fmt.Sprintf("%x", sha256.Sum256(b)),
+			CustodiaSHA256: fmt.Sprintf("%x", sha256.Sum256(dependencia))}
+		conferir := func() (adocao.VigenciaCatalogo, error) {
+			vigencia, err := srv.publicacao.Decidir(ctx, q)
+			if err != nil {
+				return adocao.VigenciaCatalogo{}, errCustodia
+			}
+			atual, err := srv.tentativaPendente(p.IntencaoSHA256)
+			d, errCust := lerRegular(srv.custodia, t.Operacao+".json")
+			if err != nil || errCust != nil || atual.Operacao != t.Operacao || fmt.Sprintf("%x", sha256.Sum256(d)) != q.CustodiaSHA256 ||
+				srv.guarda.ConferirCom(ctx, srv.cfg.PinoTrava) != nil || !vigencia.Vigente(ctx) {
+				return adocao.VigenciaCatalogo{}, errCustodia
+			}
+			return vigencia, nil
+		}
+		if _, err := conferir(); err != nil {
+			return resposta{}, errCustodia
+		}
+		antesDoLink := func() error {
+			vigencia, err := conferir()
+			if err != nil {
+				return err
+			}
+			// A reserva sobrevive a uma resposta incerta ou a novo processo. A
+			// conciliação é externa: nem a falha do link libera outra publicação.
+			if err := reservarPublicacao(srv.catalogo, t.Operacao, q); err != nil {
+				return err
+			}
+			s.publicado = true
+			if srv.guarda.ConferirCom(ctx, srv.cfg.PinoTrava) != nil || !vigencia.Vigente(ctx) {
+				return errCustodia
+			}
+			return nil
+		}
+		if publicarIntegralSobGuarda(srv.catalogo, p.Catalogo.Conjunto.Base, b, antesDoLink) != nil {
 			return resposta{}, errCustodia
 		}
 		if srv.guarda.ConferirCom(ctx, srv.cfg.PinoTrava) != nil {
@@ -337,6 +397,48 @@ func (s *sessaoServidor) executar(srv *Servidor, ctx context.Context, p pedido) 
 	}
 }
 
+const pastaReservas = ".reservas-publicacao"
+
+func reservarPublicacao(catalogo *os.Root, nome string, q adocao.ConsultaCatalogo) error {
+	if err := catalogo.Mkdir(pastaReservas, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+		return errCustodia
+	}
+	i, err := catalogo.Lstat(pastaReservas)
+	if err != nil || !i.IsDir() || i.Mode().Perm() != 0700 {
+		return errCustodia
+	}
+	r, err := catalogo.OpenRoot(pastaReservas)
+	if err != nil {
+		return errCustodia
+	}
+	defer r.Close()
+	f, err := r.OpenFile(nome, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		return errCustodia
+	}
+	b := q.IntencaoSHA256 + "\n" + q.RegistroSHA256 + "\n"
+	n, err := io.WriteString(f, b)
+	if err != nil || n != len(b) {
+		_ = f.Close()
+		return errCustodia
+	}
+	if errors.Join(f.Sync(), f.Close()) != nil {
+		return errCustodia
+	}
+	d, err := r.Open(".")
+	if err != nil {
+		return errCustodia
+	}
+	if errors.Join(d.Sync(), d.Close()) != nil {
+		return errCustodia
+	}
+	pai, err := catalogo.Open(".")
+	if err != nil {
+		return errCustodia
+	}
+	return errors.Join(pai.Sync(), pai.Close())
+}
+
 func (s *sessaoServidor) liberar() {
 	if s == nil {
 		return
@@ -344,82 +446,56 @@ func (s *sessaoServidor) liberar() {
 	s.adquirido = false
 }
 
-func (s *Servidor) planoPendente(intencaoSHA256 string) (string, error) {
+func (s *Servidor) tentativaPendente(intencaoSHA256 string) (execucao.Tentativa, error) {
+	var pendente execucao.Tentativa
 	ids, err := s.journal.Open(".")
 	if err != nil {
-		return "", errCustodia
+		return pendente, errCustodia
 	}
 	defer ids.Close()
-	entradas, err := ids.ReadDir(-1)
-	if err != nil {
-		return "", errCustodia
+	entradas, err := ids.ReadDir(10001)
+	if err != nil && !errors.Is(err, io.EOF) || len(entradas) > 10000 {
+		return pendente, errCustodia
 	}
-	var pendente string
 	for _, entrada := range entradas {
 		if entrada.Name() == "ancora-qualificacao" && !entrada.IsDir() {
 			continue
 		}
 		if !entrada.IsDir() || !operacaoValidaCatalogo.MatchString(entrada.Name()) {
-			return "", errCustodia
+			return pendente, errCustodia
 		}
 		dir, err := s.journal.OpenRoot(entrada.Name())
 		if err != nil {
-			return "", errCustodia
+			return pendente, errCustodia
 		}
 		b, err := lerRegular(dir, "intencao.json")
 		if err != nil {
 			_ = dir.Close()
-			return "", errCustodia
+			return pendente, errCustodia
 		}
-		var i struct {
-			Pedido struct {
-				Acao        string `json:"acao"`
-				PlanoSHA256 string `json:"planoSha256"`
-			} `json:"pedido"`
-		}
-		soma := sha256.Sum256(b)
-		if json.Unmarshal(b, &i) != nil || !hashValido.MatchString(i.Pedido.PlanoSHA256) ||
-			i.Pedido.Acao != "backup-banco" {
+		t, err := execucao.ValidarIntencaoExata(b, s.vinculo.Alvo)
+		if err != nil || t.Operacao != entrada.Name() || t.Pedido.Acao != execucao.BackupBanco {
 			_ = dir.Close()
-			return "", errCustodia
+			return pendente, errCustodia
 		}
-		_, errDesfecho := dir.Stat("desfecho.json")
+		fim, errDesfecho := lerRegular(dir, "desfecho.json")
+		_ = dir.Close()
 		if errDesfecho == nil {
-			fim, err := lerRegular(dir, "desfecho.json")
-			_ = dir.Close()
-			if err != nil || !desfechoValido(fim, fmt.Sprintf("%x", soma)) {
-				return "", errCustodia
+			if _, err := execucao.ValidarConclusaoExata(t, fim); err != nil {
+				return pendente, errCustodia
 			}
 			continue
 		}
-		_ = dir.Close()
-		if !errors.Is(errDesfecho, os.ErrNotExist) {
-			return "", errCustodia
+		if !errors.Is(errDesfecho, os.ErrNotExist) || t.IntencaoSHA256 != intencaoSHA256 || pendente.Operacao != "" {
+			return pendente, errCustodia
 		}
-		if fmt.Sprintf("%x", soma) != intencaoSHA256 || pendente != "" {
-			return "", errCustodia
-		}
-		pendente = i.Pedido.PlanoSHA256
+		pendente = t
 	}
-	if pendente == "" {
-		return "", errCustodia
+	if pendente.Operacao == "" {
+		return pendente, errCustodia
 	}
 	return pendente, nil
 }
-func desfechoValido(b []byte, intencaoSHA256 string) bool {
-	var f struct {
-		Versao    int `json:"versao"`
-		Evidencia struct {
-			IntencaoSHA256 string `json:"intencaoSha256"`
-			Desfecho       string `json:"desfecho"`
-			ProvaSHA256    string `json:"provaSha256"`
-		} `json:"evidencia"`
-	}
-	return json.Unmarshal(b, &f) == nil && f.Versao == 1 && f.Evidencia.IntencaoSHA256 == intencaoSHA256 &&
-		(f.Evidencia.Desfecho == "aplicado" || f.Evidencia.Desfecho == "sem-efeito") &&
-		hashValido.MatchString(f.Evidencia.ProvaSHA256)
-}
-
 func lerRegular(raiz *os.Root, nome string) ([]byte, error) {
 	f, err := raiz.OpenFile(nome, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {

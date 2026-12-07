@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"syscall"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
@@ -24,6 +25,32 @@ var (
 	baseValida  = regexp.MustCompile(`^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}$`)
 	hexSHA256   = regexp.MustCompile(`^[a-f0-9]{64}$`)
 )
+
+const limiteRegistros = 10000
+
+// ListarRegistros limita a releitura aos nomes de catálogo. A pasta de
+// reservas e o temporário do escritor não consomem vagas de catálogo.
+func ListarRegistros(raiz *os.Root) ([]string, error) {
+	d, err := raiz.Open(".")
+	if err != nil {
+		return nil, errCatalogo
+	}
+	defer d.Close()
+	nomes, err := d.Readdirnames(limiteRegistros + 3)
+	if (err != nil && !errors.Is(err, io.EOF)) || len(nomes) > limiteRegistros+2 {
+		return nil, errCatalogo
+	}
+	registros := nomes[:0]
+	for _, nome := range nomes {
+		if strings.HasSuffix(nome, ".catalogo.json") {
+			registros = append(registros, nome)
+		}
+	}
+	if len(registros) > limiteRegistros {
+		return nil, errCatalogo
+	}
+	return registros, nil
+}
 
 // Custodiante mantém a raiz privada do catálogo. A publicação usa a trava
 // operacional já adquirida pelo chamador; não readquire a trava.
@@ -79,17 +106,57 @@ func (c *Custodiante) PublicarIntegral(ctx context.Context, a rotina.Adocao, cat
 }
 
 func registroCatalogo(intencaoSHA256 string, cat rotina.CatalogoDropbox) ([]byte, error) {
-	return json.Marshal(struct {
-		Versao         int
-		IntencaoSHA256 string
-		Catalogo       rotina.CatalogoDropbox
-	}{1, intencaoSHA256, cat})
+	return json.Marshal(registroPersistido{Versao: 1, IntencaoSHA256: intencaoSHA256, Catalogo: cat})
+}
+
+// ReciboDoRegistro confere o envelope canônico e retorna o digest declarado do recibo.
+func ReciboDoRegistro(nome, intencaoSHA256 string, b []byte) (string, bool) {
+	registro, ok := decodificarRegistro(nome, b)
+	if !ok || registro.IntencaoSHA256 != intencaoSHA256 {
+		return "", false
+	}
+	return registro.Catalogo.Conjunto.ReciboSHA256, true
+}
+
+type registroPersistido struct {
+	Versao         int
+	IntencaoSHA256 string
+	Catalogo       rotina.CatalogoDropbox
+}
+
+func decodificarRegistro(nome string, b []byte) (registroPersistido, bool) {
+	var r registroPersistido
+	if json.Unmarshal(b, &r) != nil || r.Versao != 1 || !hexSHA256.MatchString(r.IntencaoSHA256) ||
+		!catalogoValido(r.Catalogo) || nome != r.Catalogo.Conjunto.Base+".catalogo.json" {
+		return registroPersistido{}, false
+	}
+	canonico, err := registroCatalogo(r.IntencaoSHA256, r.Catalogo)
+	if err != nil || !bytes.Equal(b, canonico) {
+		return registroPersistido{}, false
+	}
+	return r, true
+}
+
+func catalogoValido(c rotina.CatalogoDropbox) bool {
+	if c.Conjunto.Base != c.Manifesto.Base || !c.Manifesto.Valido() {
+		return false
+	}
+	for _, m := range c.Manifesto.Membros {
+		if m.Nome == c.Manifesto.Base+".confirmado.json" {
+			return c.Conjunto.ReciboSHA256 == m.SHA256
+		}
+	}
+	return false
 }
 
 // publicarIntegral publica por temporário sincronizado e link exclusivo.
 // O nome final nunca recebe escrita parcial; outro registro no mesmo nome
 // não é substituído.
 func publicarIntegral(raiz *os.Root, base string, b []byte) error {
+	return publicarIntegralSobGuarda(raiz, base, b, nil)
+}
+
+func publicarIntegralSobGuarda(raiz *os.Root, base string, b []byte, antesDoLink func() error) error {
 	var aleatorio [8]byte
 	if _, err := rand.Read(aleatorio[:]); err != nil {
 		return errCatalogo
@@ -113,6 +180,9 @@ func publicarIntegral(raiz *os.Root, base string, b []byte) error {
 		return errCatalogo
 	}
 	if err := f.Close(); err != nil {
+		return errCatalogo
+	}
+	if antesDoLink != nil && antesDoLink() != nil {
 		return errCatalogo
 	}
 	nome := base + ".catalogo.json"

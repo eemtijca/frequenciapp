@@ -18,6 +18,35 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
 )
 
+func TestListarRegistrosNaoContabilizaReservasNoLimite(t *testing.T) {
+	raiz, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raiz.Close()
+	if err := raiz.Mkdir(pastaReservas, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < limiteRegistros; i++ {
+		nome := fmt.Sprintf("frequenciapp-20261206T000000Z-%08x.catalogo.json", i)
+		if err := raiz.WriteFile(nome, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := raiz.WriteFile(".frequenciapp-20261206T000000Z-00000001.tmp-00000001", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if nomes, err := ListarRegistros(raiz); err != nil || len(nomes) != limiteRegistros {
+		t.Fatalf("listagem do catálogo lotado: registros=%d, erro=%v", len(nomes), err)
+	}
+	if err := raiz.WriteFile("frequenciapp-20261206T000000Z-ffffffff.catalogo.json", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if nomes, err := ListarRegistros(raiz); err == nil || len(nomes) != 0 {
+		t.Fatalf("listagem acima do limite: registros=%d, erro=%v", len(nomes), err)
+	}
+}
+
 func cenarioCatalogo(t *testing.T) (rotina.Adocao, rotina.CatalogoDropbox) {
 	t.Helper()
 	base := "frequenciapp-20260115T000000Z-00000001"
