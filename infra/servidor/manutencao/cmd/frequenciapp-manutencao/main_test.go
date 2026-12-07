@@ -92,6 +92,13 @@ func TestCompararNormalizaSomenteOpcionaisExatos(t *testing.T) {
 	}
 }
 
+func TestSemComandoRecusa(t *testing.T) {
+	c, s := rodarTeste()
+	if c != 2 || !strings.Contains(s, "Uso: frequenciapp-manutencao") || strings.Contains(s, "situacao") {
+		t.Fatalf("sem comando: %d %s", c, s)
+	}
+}
+
 func TestExecutarExigeFlagsDosSubcomandos(t *testing.T) {
 	for _, args := range [][]string{
 		{"estado"},

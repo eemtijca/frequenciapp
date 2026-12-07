@@ -196,6 +196,139 @@ func TestGeraConjuntoCompletoERestauraCopiaVerificada(t *testing.T) {
 	}
 }
 
+func TestSessaoDerivadaPerdeValidadeComDono(t *testing.T) {
+	m, origem, _, dir, _ := preparar(t)
+	if err := os.WriteFile(filepath.Join(dir, ".copia.lock"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := AbrirSessao(dir, filepath.Join(dir, ".copia.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stageDir := t.TempDir()
+	stage, err := os.OpenRoot(stageDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stage.Close()
+	derivada, err := s.Derivar(stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !derivada.Valida() {
+		t.Fatal("sessão derivada nasceu inválida")
+	}
+	if err := s.Fechar(); err != nil {
+		t.Fatal(err)
+	}
+	if derivada.Valida() {
+		t.Fatal("sessão derivada continuou válida após fechar a dona")
+	}
+	if _, err := m.GerarSessao(context.Background(), origem, "public", stageDir, chaveTeste, derivada); err == nil || !strings.Contains(err.Error(), "Sessão de cópia inválida") {
+		t.Fatalf("motor não recusou a sessão derivada sem a dona: %v", err)
+	}
+}
+
+func TestSessaoEmUsoNaoFechaNaGeracao(t *testing.T) {
+	m, origem, _, dir, _ := preparar(t)
+	if err := os.WriteFile(filepath.Join(dir, ".copia.lock"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := AbrirSessao(dir, filepath.Join(dir, ".copia.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	entrou, liberar := make(chan struct{}), make(chan struct{})
+	pronto := make(chan error, 1)
+	go func() {
+		_, err := m.GerarSessaoComVinculo(context.Background(), origem, "public", dir, chaveTeste, s, func(Conjunto) error {
+			close(entrou)
+			<-liberar
+			return nil
+		})
+		pronto <- err
+	}()
+	<-entrou
+	if err := s.Fechar(); err == nil {
+		t.Fatal("sessão foi fechada durante a geração")
+	}
+	close(liberar)
+	if err := <-pronto; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Fechar(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSessaoEmUsoNaoFechaNaRestauracao(t *testing.T) {
+	m, origem, destino, dir, _ := preparar(t)
+	c, err := m.Gerar(context.Background(), origem, "public", dir, chaveTeste)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := AbrirSessao(dir, filepath.Join(dir, ".copia.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	entrou, liberar := make(chan struct{}), make(chan struct{})
+	pronto := make(chan error, 1)
+	go func() {
+		pronto <- m.RestaurarAutorizadoSessao(context.Background(), origem, destino, "public", dir, c, chaveTeste,
+			func(context.Context) error {
+				close(entrou)
+				<-liberar
+				return nil
+			}, s)
+	}()
+	<-entrou
+	if err := s.Fechar(); err == nil {
+		t.Fatal("sessão foi fechada durante a restauração")
+	}
+	close(liberar)
+	if err := <-pronto; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Fechar(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCancelamentoDuranteVinculoNaoPublica(t *testing.T) {
+	m, origem, _, dir, _ := preparar(t)
+	ctx, cancelar := context.WithCancel(context.Background())
+	base := ""
+	_, err := m.GerarComVinculo(ctx, origem, "public", dir, chaveTeste, func(c Conjunto) error {
+		base = c.Base
+		cancelar()
+		return nil
+	})
+	if err == nil {
+		t.Fatal("geração publicou após cancelamento no vínculo")
+	}
+	if _, err := os.Stat(filepath.Join(dir, base)); !os.IsNotExist(err) {
+		t.Fatalf("conjunto foi publicado após cancelamento: %v", err)
+	}
+}
+
+func TestVinculoAntesDaPublicacao(t *testing.T) {
+	m, origem, _, dir, _ := preparar(t)
+	visto := false
+	c, err := m.GerarComVinculo(context.Background(), origem, "public", dir, chaveTeste, func(c Conjunto) error {
+		if _, err := os.Stat(filepath.Join(dir, c.Base)); !os.IsNotExist(err) {
+			return errors.New("conjunto visível antes do vínculo")
+		}
+		visto = true
+		return nil
+	})
+	if err != nil || !visto {
+		t.Fatalf("vínculo antes da publicação: %v, visto=%v", err, visto)
+	}
+	if _, err := os.Stat(filepath.Join(dir, c.Base)); err != nil {
+		t.Fatalf("conjunto não publicado: %v", err)
+	}
+}
+
 func TestFalhaDoDumpNaoPublicaConjunto(t *testing.T) {
 	m, origem, _, dir, marca := preparar(t)
 	if err := os.WriteFile(filepath.Join(filepath.Dir(marca), "falha-dump"), nil, 0600); err != nil {
@@ -337,13 +470,44 @@ func TestRestauraRecusaSemEscrever(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := m.Restaurar(context.Background(), origem, destino, "public", dir, c, chaveTeste); err == nil {
+			err = m.Restaurar(context.Background(), origem, destino, "public", dir, c, chaveTeste)
+			if err == nil {
 				t.Fatal("restauração indevida aceita")
+			}
+			if !errors.Is(err, ErrAntesDoEfeito) {
+				t.Fatalf("recusa não foi classificada antes do efeito: %v", err)
 			}
 			if _, err := os.Stat(marca); !os.IsNotExist(err) {
 				t.Fatalf("a recusa chegou à escrita: %v", err)
 			}
 		})
+	}
+}
+
+func TestRestauracaoFalhaDepoisDeIniciar(t *testing.T) {
+	m, origem, destino, dir, marca := preparar(t)
+	c, err := m.Gerar(context.Background(), origem, "public", dir, chaveTeste)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pgRestore := filepath.Join(m.DiretorioPostgres, "pg_restore")
+	original := pgRestore + ".ok"
+	if err := os.Rename(pgRestore, original); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+if [ "$*" = --list ]; then exec ` + original + ` --list; fi
+exit 71
+`
+	if err := os.WriteFile(pgRestore, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	err = m.Restaurar(context.Background(), origem, destino, "public", dir, c, chaveTeste)
+	if !errors.Is(err, ErrRestauracaoIncerta) {
+		t.Fatalf("falha após o início não foi incerta: %v", err)
+	}
+	if _, err := os.Stat(marca); !os.IsNotExist(err) {
+		t.Fatalf("falha de inicialização escreveu no destino: %v", err)
 	}
 }
 

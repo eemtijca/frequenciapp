@@ -54,6 +54,8 @@ analysis/
 .sandbox-tools/
 download/
 skills/
+!.agents/skills/
+!.agents/skills/**
 dev.log
 server.log
 worklog.md

@@ -23,7 +23,13 @@ func (m Motor) GerarComAmbiente(ctx context.Context, origem Banco, schema, diret
 	if !caminhoAbsoluto(ambiente) {
 		return Conjunto{}, errAmbiente
 	}
-	return m.gerar(ctx, origem, schema, diretorio, chave, ambiente)
+	raiz, trava, err := sobTrava(diretorio)
+	if err != nil {
+		return Conjunto{}, err
+	}
+	s := &Sessao{raiz: raiz, trava: trava, estado: &sessaoValidade{ativa: true}, dona: true}
+	defer s.Fechar()
+	return m.gerarComRaiz(ctx, origem, schema, diretorio, chave, ambiente, s.raiz, nil)
 }
 
 var errAmbiente = errors.New("Arquivo de ambiente privado ausente, inválido ou alterado.")

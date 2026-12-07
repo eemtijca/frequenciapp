@@ -2,9 +2,21 @@
 
 # Manutenção em Go
 
-Este módulo reúne o código da nova manutenção da instalação Docker Compose. O comando de diagnóstico fica em `cmd/frequenciapp-manutencao`; a leitura dos retratos e do estado de um perfil Compose fica em `internal/diagnostico`. O supervisor one-shot é um binário separado e não autoriza operação na instalação real. As entradas legadas que ainda executam ou autorizam escrita permanecem inalteradas.
+Este módulo reúne o código da nova manutenção da instalação Docker Compose. O comando de diagnóstico fica em `cmd/frequenciapp-manutencao`; a CLI de laboratório fica no binário separado `cmd/frequenciapp-manutencao-lab`. A leitura dos retratos e do estado de um perfil Compose fica em `internal/diagnostico`. O supervisor one-shot é um binário separado e não autoriza operação na instalação real. As entradas legadas que ainda executam ou autorizam escrita permanecem inalteradas.
 
 O mapa de contextos, a direção das dependências e os fluxos estão em [ARQUITETURA.md](ARQUITETURA.md). Os termos do domínio estão em [GLOSSARIO.md](GLOSSARIO.md). A pesquisa de Go que orientou a reorganização está em [docs/pesquisa-go-refatoracao.md](docs/pesquisa-go-refatoracao.md).
+
+## CLI operacional em laboratório
+
+O binário separado `frequenciapp-manutencao-lab` oferece os comandos
+operacionais `situacao`, `backup criar`, `backup listar`, `backup verificar`,
+`backup conciliar`, `restaurar` e `versao`. O contrato detalhado, os códigos de saída e o perfil de
+laboratório estão em [docs/cli-manutencao.md](docs/cli-manutencao.md).
+
+Os comandos operacionais são inertes fora de um perfil de laboratório
+provisionado. Eles não agendam, não instalam, não atualizam, não retêm, não
+promovem o motor, não acessam Dropbox real e não restauram produção. Os
+comandos de diagnóstico anteriores continuam com o mesmo contrato.
 
 ## Diagnóstico local
 

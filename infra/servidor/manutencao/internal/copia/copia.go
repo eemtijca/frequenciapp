@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -44,7 +45,15 @@ const limiteCifraLegado = 8 << 30
 // do tamanho permitido para o dump.
 const limiteLista = 64 << 20
 
-var errListagem = errors.New("Listagem do dump excede o orçamento de 64 MiB.")
+var (
+	errListagem = errors.New("Listagem do dump excede o orçamento de 64 MiB.")
+
+	// ErrAntesDoEfeito marca falhas de validação, recibo, cifra ou destino
+	// ocorridas antes de pg_restore escrever no banco.
+	ErrAntesDoEfeito = errors.New("falha antes do efeito da restauração")
+	// ErrRestauracaoIncerta marca falha depois que pg_restore começou.
+	ErrRestauracaoIncerta = errors.New("restauração com efeito incerto")
+)
 
 const prazo = 5 * time.Minute
 
@@ -148,28 +157,170 @@ func sobTrava(diretorio string) (*os.Root, *os.File, error) {
 	return nil, nil, falha
 }
 
+// Sessao fixa a raiz de dados e um descritor de trava já adquirido. Ela permite
+// que uma coordenação externa mantenha uma única aquisição de flock enquanto o
+// motor lê/publica no diretório, sem reabrir o mesmo inode.
+type sessaoValidade struct {
+	mu        sync.Mutex
+	ativa     bool
+	operacoes int
+}
+
+type Sessao struct {
+	raiz   *os.Root
+	trava  *os.File
+	estado *sessaoValidade
+	dona   bool
+}
+
+// Valida informa se a sessão dona ainda mantém a aquisição compartilhada.
+func (s *Sessao) Valida() bool {
+	if s == nil || s.raiz == nil || s.trava == nil || s.estado == nil {
+		return false
+	}
+	s.estado.mu.Lock()
+	defer s.estado.mu.Unlock()
+	return s.estado.ativa
+}
+
+func (s *Sessao) iniciarOperacao() error {
+	if s == nil || s.estado == nil {
+		return errors.New("Sessão de exclusão inválida.")
+	}
+	s.estado.mu.Lock()
+	defer s.estado.mu.Unlock()
+	if !s.estado.ativa {
+		return errors.New("Sessão de exclusão inválida.")
+	}
+	s.estado.operacoes++
+	return nil
+}
+
+func (s *Sessao) encerrarOperacao() {
+	if s == nil || s.estado == nil {
+		return
+	}
+	s.estado.mu.Lock()
+	if s.estado.operacoes > 0 {
+		s.estado.operacoes--
+	}
+	s.estado.mu.Unlock()
+}
+
+// Derivar mantém a mesma trava e troca apenas a raiz para o estágio remoto.
+func (s *Sessao) Derivar(raiz *os.Root) (*Sessao, error) {
+	if !s.Valida() || raiz == nil {
+		return nil, errors.New("Sessão de exclusão inválida para derivação.")
+	}
+	return &Sessao{raiz: raiz, trava: s.trava, estado: s.estado, dona: false}, nil
+}
+
+// AbrirSessao abre uma raiz privada e adquire a trava existente no caminho
+// indicado. O arquivo de trava não é criado por esta função.
+func AbrirSessao(diretorio, trava string) (*Sessao, error) {
+	falha := errors.New("Sessão de cópia indisponível.")
+	if !diretorioPrivado(diretorio) || !caminhoAbsoluto(trava) ||
+		filepath.Dir(trava) != diretorio || filepath.Base(trava) != ".copia.lock" {
+		return nil, falha
+	}
+	raiz, err := os.OpenRoot(diretorio)
+	if err != nil {
+		return nil, falha
+	}
+	f, err := raiz.OpenFile(".copia.lock", os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		_ = raiz.Close()
+		return nil, falha
+	}
+	i, err := f.Stat()
+	if err != nil || !i.Mode().IsRegular() || i.Mode().Perm() != 0600 || !donoAtual(i) ||
+		syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		_ = f.Close()
+		_ = raiz.Close()
+		return nil, falha
+	}
+	return &Sessao{raiz: raiz, trava: f, estado: &sessaoValidade{ativa: true}, dona: true}, nil
+}
+
+// Fechar invalida a sessão dona, encerra a trava e fecha a raiz. Uma sessão
+// derivada só fecha a própria raiz e nunca libera a trava compartilhada.
+func (s *Sessao) Fechar() error {
+	if s == nil {
+		return nil
+	}
+	if s.estado != nil {
+		s.estado.mu.Lock()
+		if s.estado.operacoes > 0 {
+			s.estado.mu.Unlock()
+			return errors.New("Sessão em uso; aguarde o fim da operação.")
+		}
+		if s.dona {
+			s.estado.ativa = false
+		}
+		s.estado.mu.Unlock()
+	}
+	if !s.dona {
+		if s.raiz != nil {
+			return s.raiz.Close()
+		}
+		return nil
+	}
+	var errs []error
+	if s.trava != nil {
+		errs = append(errs, s.trava.Close())
+	}
+	if s.raiz != nil {
+		errs = append(errs, s.raiz.Close())
+	}
+	return errors.Join(errs...)
+}
+
 // Gerar publica no diretório privado um conjunto v1 local, sem ponteiro global.
 // chave é o fingerprint da subchave GPG ou o SHA-256 independente dos
 // bytes do arquivo de destinatário age. A listagem não comprova recuperação.
 func (m Motor) Gerar(ctx context.Context, origem Banco, schema, diretorio, chave string) (Conjunto, error) {
-	return m.gerar(ctx, origem, schema, diretorio, chave, "")
+	return m.GerarComVinculo(ctx, origem, schema, diretorio, chave, nil)
 }
 
-func (m Motor) gerar(ctx context.Context, origem Banco, schema, diretorio, chave, ambiente string) (Conjunto, error) {
+// GerarComVinculo permite persistir o vínculo do conjunto antes de publicá-lo.
+func (m Motor) GerarComVinculo(ctx context.Context, origem Banco, schema, diretorio, chave string, vincular func(Conjunto) error) (Conjunto, error) {
+	raiz, trava, err := sobTrava(diretorio)
+	if err != nil {
+		return Conjunto{}, err
+	}
+	s := &Sessao{raiz: raiz, trava: trava, estado: &sessaoValidade{ativa: true}, dona: true}
+	defer s.Fechar()
+	return m.GerarSessaoComVinculo(ctx, origem, schema, diretorio, chave, s, vincular)
+}
+
+// GerarSessao usa uma sessão já travada. O chamador mantém a sessão até o fim
+// da publicação e do estado associado.
+func (m Motor) GerarSessao(ctx context.Context, origem Banco, schema, diretorio, chave string, s *Sessao) (Conjunto, error) {
+	return m.GerarSessaoComVinculo(ctx, origem, schema, diretorio, chave, s, nil)
+}
+
+// GerarSessaoComVinculo persiste o vínculo antes do rename que publica o conjunto.
+func (m Motor) GerarSessaoComVinculo(ctx context.Context, origem Banco, schema, diretorio, chave string, s *Sessao, vincular func(Conjunto) error) (Conjunto, error) {
+	if !s.Valida() || s.raiz.Name() != diretorio {
+		return Conjunto{}, errors.New("Sessão de cópia inválida ou fora da raiz validada.")
+	}
+	if err := s.iniciarOperacao(); err != nil {
+		return Conjunto{}, err
+	}
+	defer s.encerrarOperacao()
+	return m.gerarComRaiz(ctx, origem, schema, diretorio, chave, "", s.raiz, vincular)
+}
+
+func (m Motor) gerarComRaiz(ctx context.Context, origem Banco, schema, diretorio, chave, ambiente string, raiz *os.Root, vincular func(Conjunto) error) (Conjunto, error) {
 	var zero Conjunto
 	if err := m.validar(schema, chave); err != nil {
 		return zero, err
 	}
-	raiz, trava, err := sobTrava(diretorio)
-	if err != nil {
-		return zero, err
-	}
-	defer raiz.Close()
-	defer trava.Close()
 	ctx, cancel := context.WithTimeout(ctx, prazo)
 	defer cancel()
 	destinatario := chave
 	var fonte *os.File
+	var err error
 	if ambiente != "" {
 		fonte, err = abrirAmbiente(ambiente)
 		if err != nil {
@@ -252,13 +403,22 @@ func (m Motor) gerar(ctx context.Context, origem Banco, schema, diretorio, chave
 	if err := sincronizar(raiz, etapa); err != nil {
 		return zero, falha
 	}
+	conjunto := Conjunto{base, hash(recibo)}
+	if vincular != nil {
+		if err := vincular(conjunto); err != nil {
+			return zero, err
+		}
+	}
+	if ctx.Err() != nil {
+		return zero, errors.New("Geração cancelada antes da publicação.")
+	}
 	if err := raiz.Rename(etapa, base); err != nil {
 		return zero, falha
 	}
 	if err := sincronizar(raiz, "."); err != nil {
 		return zero, errors.New("Conjunto preservado; durabilidade da publicação incerta.")
 	}
-	return Conjunto{base, hash(recibo)}, nil
+	return conjunto, nil
 }
 
 func (m Motor) gerarFluxo(ctx context.Context, origem Banco, schema, destinatario string, destino io.Writer) error {
@@ -330,7 +490,13 @@ func (m Motor) gerarFluxo(ctx context.Context, origem Banco, schema, destinatari
 // Restaurar só escreve em um cluster descartável distinto, previamente vazio.
 // Em falha após iniciar pg_restore, não repete nem executa rollback externo.
 func (m Motor) Restaurar(ctx context.Context, origem, destino Banco, schema, diretorio string, c Conjunto, chave string) error {
-	return m.restaurar(ctx, origem, destino, schema, diretorio, c, chave, nil)
+	raiz, trava, err := sobTrava(diretorio)
+	if err != nil {
+		return err
+	}
+	s := &Sessao{raiz: raiz, trava: trava, estado: &sessaoValidade{ativa: true}, dona: true}
+	defer s.Fechar()
+	return m.RestaurarSessao(ctx, origem, destino, schema, diretorio, c, chave, s)
 }
 
 // RestaurarAutorizado revalida a autorização de escrita após conferir e decifrar
@@ -339,29 +505,48 @@ func (m Motor) RestaurarAutorizado(ctx context.Context, origem, destino Banco, s
 	if autorizar == nil {
 		return errors.New("Autoridade da restauração não confirmada.")
 	}
-	return m.restaurar(ctx, origem, destino, schema, diretorio, c, chave, autorizar)
-}
-
-func (m Motor) restaurar(ctx context.Context, origem, destino Banco, schema, diretorio string, c Conjunto, chave string, autorizar func(context.Context) error) error {
-	if err := m.validar(schema, chave); err != nil {
-		return err
-	}
-	if !origem.valido() || !destino.valido() || origem.Cluster == destino.Cluster || !padraoBase.MatchString(c.Base) || !padraoHash.MatchString(c.ReciboSHA256) {
-		return errors.New("Origem, conjunto ou destino descartável inválido ou não distinto.")
-	}
 	raiz, trava, err := sobTrava(diretorio)
 	if err != nil {
 		return err
 	}
-	defer raiz.Close()
-	defer trava.Close()
+	s := &Sessao{raiz: raiz, trava: trava, estado: &sessaoValidade{ativa: true}, dona: true}
+	defer s.Fechar()
+	return m.RestaurarAutorizadoSessao(ctx, origem, destino, schema, diretorio, c, chave, autorizar, s)
+}
+
+// RestaurarSessao usa uma raiz/sessão já travada pelo chamador.
+func (m Motor) RestaurarSessao(ctx context.Context, origem, destino Banco, schema, diretorio string, c Conjunto, chave string, s *Sessao) error {
+	return m.RestaurarAutorizadoSessao(ctx, origem, destino, schema, diretorio, c, chave, nil, s)
+}
+
+// RestaurarAutorizadoSessao usa uma sessão já travada e mantém a autorização
+// final de escrita do contrato de restauração.
+func (m Motor) RestaurarAutorizadoSessao(ctx context.Context, origem, destino Banco, schema, diretorio string, c Conjunto, chave string, autorizar func(context.Context) error, s *Sessao) (err error) {
+	defer func() {
+		if err != nil && !errors.Is(err, ErrAntesDoEfeito) && !errors.Is(err, ErrRestauracaoIncerta) {
+			err = fmt.Errorf("%w: %w", ErrAntesDoEfeito, err)
+		}
+	}()
+	if err := m.validar(schema, chave); err != nil {
+		return err
+	}
+	if !s.Valida() || s.raiz.Name() != diretorio {
+		return errors.New("Sessão de restauração inválida ou fora da raiz validada.")
+	}
+	if err := s.iniciarOperacao(); err != nil {
+		return err
+	}
+	defer s.encerrarOperacao()
+	if !origem.valido() || !destino.valido() || origem.Cluster == destino.Cluster || !padraoBase.MatchString(c.Base) || !padraoHash.MatchString(c.ReciboSHA256) {
+		return errors.New("Origem, conjunto ou destino descartável inválido ou não distinto.")
+	}
 	ctx, cancel := context.WithTimeout(ctx, prazo)
 	defer cancel()
-	li, _, err := conferirRecibo(raiz, c, origem, schema, m.cifra(), chave)
+	li, _, err := conferirRecibo(s.raiz, c, origem, schema, m.cifra(), chave)
 	if err != nil {
 		return err
 	}
-	cifra, err := abrirArtefato(raiz, filepath.Join(c.Base, li.Nome), m.limiteCifra())
+	cifra, err := abrirArtefato(s.raiz, filepath.Join(c.Base, li.Nome), m.limiteCifra())
 	if err != nil {
 		return err
 	}
@@ -369,7 +554,13 @@ func (m Motor) restaurar(ctx context.Context, origem, destino Banco, schema, dir
 	return m.restaurarDump(ctx, destino, schema, chave, cifra, li.SHA256, autorizar)
 }
 
-func (m Motor) restaurarDump(ctx context.Context, destino Banco, schema, chave string, cifra io.Reader, sha string, autorizar func(context.Context) error) error {
+func (m Motor) restaurarDump(ctx context.Context, destino Banco, schema, chave string, cifra io.Reader, sha string, autorizar func(context.Context) error) (err error) {
+	efeito := false
+	defer func() {
+		if err != nil && !efeito && !errors.Is(err, ErrAntesDoEfeito) && !errors.Is(err, ErrRestauracaoIncerta) {
+			err = fmt.Errorf("%w: %w", ErrAntesDoEfeito, err)
+		}
+	}()
 	// Nada do texto claro sai para pg_restore até a decifra terminar e o hash dos
 	// mesmos bytes consumidos conferir. Um decrypt que falha tarde não escreve no banco.
 	h := sha256.New()
@@ -443,12 +634,18 @@ func (m Motor) restaurarDump(ctx context.Context, destino Banco, schema, chave s
 	aplicar := m.postgres(ctx, destino, "pg_restore", "--no-password", "--dbname="+destino.Nome, "--clean", "--if-exists",
 		"--single-transaction", "--exit-on-error", "--no-owner", "--no-acl")
 	aplicar.Stdin = claro
-	if executarRestore(aplicar, selecao) != nil {
-		return errors.New("A restauração iniciou sem confirmação de sucesso; verificar o destino antes de repetir.")
+	iniciou, err := executarRestore(aplicar, selecao)
+	if err != nil {
+		if !iniciou {
+			return err
+		}
+		efeito = true
+		return fmt.Errorf("%w: a restauração iniciou sem confirmação de sucesso", ErrRestauracaoIncerta)
 	}
+	efeito = true
 	depois, final, err := m.observar(ctx, destino, schema, false)
 	if err != nil || !depois.Schema || antes.Inicio != depois.Inicio || !os.SameFile(socket, final) {
-		return errors.New("A restauração terminou, mas o destino não pôde ser confirmado.")
+		return fmt.Errorf("%w: o destino não pôde ser confirmado", ErrRestauracaoIncerta)
 	}
 	return nil
 }
@@ -458,13 +655,16 @@ func seekInicio(f *os.File) error {
 	return err
 }
 
-func executarRestore(cmd *exec.Cmd, selecao []byte) error {
+func executarRestore(cmd *exec.Cmd, selecao []byte) (bool, error) {
 	if len(selecao) == 0 {
-		return cmd.Run()
+		if err := cmd.Start(); err != nil {
+			return false, err
+		}
+		return true, cmd.Wait()
 	}
 	leitura, escrita, err := os.Pipe()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer leitura.Close()
 	cmd.Args = append(cmd.Args, "--use-list=/proc/self/fd/3")
@@ -474,11 +674,16 @@ func executarRestore(cmd *exec.Cmd, selecao []byte) error {
 		_, err := escrita.Write(selecao)
 		pronto <- errors.Join(err, escrita.Close())
 	}()
-	err = cmd.Run()
-	// O filho lê até EOF antes de aplicar. Fechar no pai após Run também
-	// libera a escrita se a partida falhar ou o prazo cancelar o comando.
+	if err := cmd.Start(); err != nil {
+		_ = escrita.Close()
+		<-pronto
+		return false, err
+	}
+	err = cmd.Wait()
+	// O filho lê até EOF antes de aplicar. Fechar no pai após Wait também
+	// libera a escrita se o prazo cancelar o comando.
 	_ = escrita.Close()
-	return errors.Join(err, <-pronto)
+	return true, errors.Join(err, <-pronto)
 }
 
 func (m Motor) decifrar(ctx context.Context, chave string, entrada io.Reader, saida io.Writer) error {

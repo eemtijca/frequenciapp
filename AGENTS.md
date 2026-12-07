@@ -11,6 +11,14 @@ FrequenciApp: aplicativo de frequência escolar para a coordenação de uma esco
 - TypeScript é estrito e ainda tem `noUncheckedIndexedAccess`; o ESLint reprova `any`, asserções não nulas e `console` fora de `warn`/`error` (`scripts/` e `docker/` são isentos). Nenhuma regra é desativada sem justificativa registrada em ADR.
 - Nomes de domínio em português (`frequencias`, `faltas`, `turmas`), termos de infraestrutura em inglês (`prisma`, `middleware`). Artefatos de migração do Prisma mantêm os marcadores em inglês e nunca são editados à mão.
 
+## Skills de manutenção
+
+As skills operacionais ficam em `.agents/skills/`. A skill
+`frequenciapp-manutencao` orienta situação, diagnóstico e parada segura. A skill
+`frequenciapp-backup-restauracao` orienta backup, verificação e restauração de
+laboratório. As skills não concedem privilégio; as guardas da CLI e as permissões
+do sistema operacional continuam valendo sem elas.
+
 ## Padrões de código
 
 - Rotas de API seguem o padrão de `src/infra/http.ts`: corpo envolvido por `executarRota`, guarda `exigirSessao` ou `exigirAdmin`, resposta por `json` sem cache e erros traduzidos por `src/infra/erros.ts`. Nenhuma rota expõe stack trace, SQL ou termo técnico; tudo vira frase curta em português.
