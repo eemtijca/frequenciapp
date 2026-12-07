@@ -36,7 +36,17 @@ frequenciapp-manutencao backup criar --json
 
 A simulação não executa dump, não cria estado e não envia ao espelho. A criação
 real exige perfil protegido e confirmação local e remota. O estado remoto fica
-pendente antes do upload; uma falha incerta bloqueia nova cópia até conciliação.
+pendente antes do upload; uma falha incerta bloqueia nova cópia até a
+conciliação.
+
+```bash
+frequenciapp-manutencao backup conciliar \
+  --tentativa ID \
+  --decisao recusar \
+  --json
+```
+
+A conciliação encerra a pendência sem promover o conjunto e sem apagar arquivos.
 
 ## Restauração de laboratório
 

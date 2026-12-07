@@ -538,10 +538,15 @@ func (m Motor) restaurarDump(ctx context.Context, destino Banco, schema, chave s
 	aplicar := m.postgres(ctx, destino, "pg_restore", "--no-password", "--dbname="+destino.Nome, "--clean", "--if-exists",
 		"--single-transaction", "--exit-on-error", "--no-owner", "--no-acl")
 	aplicar.Stdin = claro
-	efeito = true
-	if executarRestore(aplicar, selecao) != nil {
+	iniciou, err := executarRestore(aplicar, selecao)
+	if err != nil {
+		if !iniciou {
+			return err
+		}
+		efeito = true
 		return fmt.Errorf("%w: a restauração iniciou sem confirmação de sucesso", ErrRestauracaoIncerta)
 	}
+	efeito = true
 	depois, final, err := m.observar(ctx, destino, schema, false)
 	if err != nil || !depois.Schema || antes.Inicio != depois.Inicio || !os.SameFile(socket, final) {
 		return fmt.Errorf("%w: o destino não pôde ser confirmado", ErrRestauracaoIncerta)
@@ -554,13 +559,16 @@ func seekInicio(f *os.File) error {
 	return err
 }
 
-func executarRestore(cmd *exec.Cmd, selecao []byte) error {
+func executarRestore(cmd *exec.Cmd, selecao []byte) (bool, error) {
 	if len(selecao) == 0 {
-		return cmd.Run()
+		if err := cmd.Start(); err != nil {
+			return false, err
+		}
+		return true, cmd.Wait()
 	}
 	leitura, escrita, err := os.Pipe()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer leitura.Close()
 	cmd.Args = append(cmd.Args, "--use-list=/proc/self/fd/3")
@@ -570,11 +578,16 @@ func executarRestore(cmd *exec.Cmd, selecao []byte) error {
 		_, err := escrita.Write(selecao)
 		pronto <- errors.Join(err, escrita.Close())
 	}()
-	err = cmd.Run()
-	// O filho lê até EOF antes de aplicar. Fechar no pai após Run também
-	// libera a escrita se a partida falhar ou o prazo cancelar o comando.
+	if err := cmd.Start(); err != nil {
+		_ = escrita.Close()
+		<-pronto
+		return false, err
+	}
+	err = cmd.Wait()
+	// O filho lê até EOF antes de aplicar. Fechar no pai após Wait também
+	// libera a escrita se o prazo cancelar o comando.
 	_ = escrita.Close()
-	return errors.Join(err, <-pronto)
+	return true, errors.Join(err, <-pronto)
 }
 
 func (m Motor) decifrar(ctx context.Context, chave string, entrada io.Reader, saida io.Writer) error {

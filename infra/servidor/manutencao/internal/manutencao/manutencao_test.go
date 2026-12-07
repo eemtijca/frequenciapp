@@ -224,6 +224,21 @@ func TestPerfilRecusaRaizSobreposta(t *testing.T) {
 	}
 }
 
+func TestPerfilRecusaHardlink(t *testing.T) {
+	perfilTeste(t)
+	link := filepath.Join(t.TempDir(), "perfil-hardlink.json")
+	if err := os.Link(CaminhoPerfil, link); err != nil {
+		t.Fatal(err)
+	}
+	anterior := CaminhoPerfil
+	CaminhoPerfil = link
+	t.Cleanup(func() { CaminhoPerfil = anterior })
+	codigo, e, _ := executarJSON(t, "situacao", "--json")
+	if codigo != 3 || e.Motivo != "perfil_nao_autorizado" {
+		t.Fatalf("perfil hardlink: codigo=%d motivo=%s", codigo, e.Motivo)
+	}
+}
+
 func TestPerfilRecusaExecutavelSymlink(t *testing.T) {
 	p := perfilTeste(t)
 	link := filepath.Join(t.TempDir(), "gpg-link")
@@ -269,9 +284,48 @@ func TestConciliarPendenciaDeBackup(t *testing.T) {
 	if pendente := pendenciaBackup(estados); pendente != nil {
 		t.Fatalf("pendência não foi conciliada: %+v", pendente)
 	}
+	_, _, dados := executarJSON(t, "situacao", "--json")
+	if lista, ok := dados["conciliadas"].([]any); !ok || len(lista) != 1 {
+		t.Fatalf("conciliação ausente da situação: %#v", dados["conciliadas"])
+	}
 	codigo, e, _ = executarJSON(t, "backup", "conciliar", "--tentativa", tentativa, "--decisao", "recusar", "--json")
 	if codigo != 0 || e.Motivo != "ja_conciliada" {
 		t.Fatalf("conciliação repetida: codigo=%d motivo=%s", codigo, e.Motivo)
+	}
+}
+
+func TestConciliarRecusaTentativaConfirmada(t *testing.T) {
+	p := perfilTeste(t)
+	tentativa := "88888888-8888-4888-8888-888888888888"
+	if err := gravarEstado(p, Estado{Tentativa: tentativa, Operacao: operacaoBackup,
+		Conjunto: "frequenciapp-20261207T120000Z-deadbeef", ReciboSHA256: strings.Repeat("a", 64),
+		Formato: "go", CapturaIniciadaEm: time.Now().UTC(), Local: estadoConfirmado, Remoto: estadoConfirmado}); err != nil {
+		t.Fatal(err)
+	}
+	codigo, e, _ := executarJSON(t, "backup", "conciliar", "--tentativa", tentativa, "--decisao", "recusar", "--json")
+	if codigo != 3 || e.Motivo != "tentativa_nao_pendente" {
+		t.Fatalf("conciliação de confirmada: codigo=%d motivo=%s", codigo, e.Motivo)
+	}
+}
+
+func TestConciliarPendenciaDeRestauracao(t *testing.T) {
+	p := perfilTeste(t)
+	tentativa := "99999999-9999-4999-8999-999999999999"
+	if err := gravarEstado(p, Estado{Tentativa: tentativa, Operacao: operacaoRestauracao,
+		Conjunto: "frequenciapp-20261207T120000Z-deadbeef", Formato: "go", CapturaIniciadaEm: time.Now().UTC(),
+		Origem: "local", Destino: p.DestinoPerfil, Efeito: efeitoIncerto}); err != nil {
+		t.Fatal(err)
+	}
+	codigo, e, _ := executarJSON(t, "backup", "conciliar", "--tentativa", tentativa, "--decisao", "recusar", "--json")
+	if codigo != 0 || e.Motivo != "conciliada" {
+		t.Fatalf("conciliação de restauração: codigo=%d motivo=%s", codigo, e.Motivo)
+	}
+	estados, _, err := lerEstados(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pendente := pendenciaRestauracao(estados, p.DestinoPerfil); pendente != nil {
+		t.Fatalf("restauração ainda pendente: %+v", pendente)
 	}
 }
 

@@ -259,7 +259,7 @@ func ultimoConfirmado(estados []Estado, destino string) *Estado {
 
 func donoEstado(i os.FileInfo) bool {
 	st, ok := i.Sys().(*syscall.Stat_t)
-	return ok && st.Uid == uint32(os.Geteuid())
+	return ok && st.Uid == uint32(os.Geteuid()) && st.Nlink == 1
 }
 
 func buscarConjunto(estados []Estado, conjunto string) (Estado, bool) {

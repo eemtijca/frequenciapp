@@ -10,7 +10,7 @@ O mapa de contextos, a direção das dependências e os fluxos estão em [ARQUIT
 
 O mesmo executável `frequenciapp-manutencao` passa a oferecer os comandos
 operacionais `situacao`, `backup criar`, `backup listar`, `backup verificar`,
-`restaurar` e `versao`. O contrato detalhado, os códigos de saída e o perfil de
+`backup conciliar`, `restaurar` e `versao`. O contrato detalhado, os códigos de saída e o perfil de
 laboratório estão em [docs/cli-manutencao.md](docs/cli-manutencao.md).
 
 Os comandos operacionais são inertes fora de um perfil de laboratório

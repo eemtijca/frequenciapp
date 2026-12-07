@@ -86,6 +86,15 @@ func executarSituacao(args []string, saida, erros io.Writer) int {
 			Conjunto: e.Conjunto, Origem: e.Origem, Destino: e.Destino, Efeito: e.Efeito, Erro: e.Erro})
 	}
 	dados["pendencias"] = pendencias
+	conciliadas := make([]pendencia, 0)
+	for _, e := range estados {
+		if !e.Conciliado {
+			continue
+		}
+		conciliadas = append(conciliadas, pendencia{Tentativa: e.Tentativa, Operacao: operacaoDe(e),
+			Conjunto: e.Conjunto, Origem: e.Origem, Destino: e.Destino, Efeito: e.Efeito, Erro: e.Erro})
+	}
+	dados["conciliadas"] = conciliadas
 	mensagem := fmt.Sprintf("Situação de %s: inventário %s; %d pendência(s).", p.Nome, inventario, len(pendencias))
 	if ultimoLocal != nil {
 		mensagem += fmt.Sprintf(" Último local: %s (%ds).", ultimoLocal.Conjunto, resumo(*ultimoLocal, agora).IdadeSegundos)

@@ -16,7 +16,7 @@ import (
 
 func executarBackup(args []string, saida, erros io.Writer) int {
 	if len(args) == 0 {
-		return emitir("backup", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao backup <criar|listar|verificar>"), false, saida, erros)
+		return emitir("backup", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao backup <criar|listar|verificar|conciliar>"), false, saida, erros)
 	}
 	switch args[0] {
 	case "criar":
@@ -176,6 +176,9 @@ func executarBackupConciliar(args []string, saida, erros io.Writer) int {
 			Dados: map[string]any{"tentativa": alvo.Tentativa, "conciliado": true}}
 		return emitir("backup conciliar", r, jsonSaida, saida, erros)
 	}
+	if !alvo.emPendencia() {
+		return emitir("backup conciliar", falha(3, "tentativa_nao_pendente", "A tentativa não está pendente."), jsonSaida, saida, erros)
+	}
 	alvo.Conciliado = true
 	if operacaoDe(*alvo) == operacaoRestauracao {
 		if alvo.Efeito == efeitoPendente || alvo.Efeito == efeitoIncerto {
@@ -219,7 +222,7 @@ func executarBackupListar(args []string, saida, erros io.Writer) int {
 		if operacaoDe(e) != operacaoBackup {
 			continue
 		}
-		if e.Conjunto == "" && !e.emPendencia() {
+		if e.Conjunto == "" && !e.emPendencia() && !e.Conciliado {
 			continue
 		}
 		lista = append(lista, resumo(e, agora))

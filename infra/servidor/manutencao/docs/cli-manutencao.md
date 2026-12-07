@@ -57,8 +57,8 @@ frequenciapp-manutencao situacao [--json]
 Lê o perfil e o estado publicado. Não sonda o remoto e não escreve.
 Informa perfil, versão do motor, revisão, estado de build, instante da
 observação, último conjunto local/remoto conhecido, idade calculada desde o
-início da captura, estado do inventário e pendências com tentativa, operação,
-conjunto, origem, destino, efeito e erro. Inventário vazio conhecido é diferente
+início da captura, estado do inventário, pendências e conciliações, com
+tentativa, operação, conjunto, origem, destino, efeito e erro. Inventário vazio conhecido é diferente
 de inventário desconhecido.
 
 ### `backup criar`
@@ -92,10 +92,10 @@ não consulta o remoto.
 frequenciapp-manutencao backup conciliar --tentativa ID --decisao recusar [--json]
 ```
 
-Acknowledge uma tentativa pendente ou incerta sem promover o conjunto. A
-tentativa continua no inventário com `conciliado: true`, mas deixa de bloquear
-nova cópia ou restauração no escopo afetado. Nenhum arquivo de backup é apagado
-ou reparado.
+Encerra uma tentativa pendente ou incerta sem promover o conjunto. A tentativa
+continua no inventário com `conciliado: true`, mas deixa de bloquear nova cópia
+ou restauração no escopo afetado. Nenhum arquivo de backup é apagado ou
+reparado.
 
 ### `backup verificar`
 

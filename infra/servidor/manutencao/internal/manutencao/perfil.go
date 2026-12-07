@@ -124,7 +124,7 @@ func lerPerfilProtegido() ([]byte, error) {
 
 func arquivoProtegido(i os.FileInfo) bool {
 	st, ok := i.Sys().(*syscall.Stat_t)
-	if !ok || st.Uid != uint32(os.Geteuid()) {
+	if !ok || st.Uid != uint32(os.Geteuid()) || st.Nlink != 1 {
 		return false
 	}
 	return i.Mode().Perm() == 0600 || i.Mode().Perm() == 0640
@@ -151,7 +151,8 @@ func (p Perfil) validar() error {
 		!p.Banco.valido() || !p.DestinoRestauracao.valido() || p.Banco.Cluster == p.DestinoRestauracao.Cluster {
 		return errPerfil
 	}
-	raizes := []string{p.RaizControle, p.RaizCopia, p.RaizEstagio, p.Espelho.Diretorio, p.GPG.Chaveiro, p.DiretorioPostgres}
+	raizes := []string{p.RaizControle, p.RaizCopia, p.RaizEstagio, p.Espelho.Diretorio, p.GPG.Chaveiro,
+		p.DiretorioPostgres, p.Banco.Socket, p.DestinoRestauracao.Socket}
 	for i, a := range raizes {
 		for _, b := range raizes[:i] {
 			if sobreposto(a, b) {
@@ -195,7 +196,7 @@ func arquivoTrava(p string) bool {
 		return false
 	}
 	st, ok := i.Sys().(*syscall.Stat_t)
-	return ok && st.Uid == uint32(os.Geteuid())
+	return ok && st.Uid == uint32(os.Geteuid()) && st.Nlink == 1
 }
 
 // arquivoExecutavel exige arquivo regular sem symlink, dono atual ou root e

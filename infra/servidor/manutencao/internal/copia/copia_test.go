@@ -337,13 +337,44 @@ func TestRestauraRecusaSemEscrever(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := m.Restaurar(context.Background(), origem, destino, "public", dir, c, chaveTeste); err == nil {
+			err = m.Restaurar(context.Background(), origem, destino, "public", dir, c, chaveTeste)
+			if err == nil {
 				t.Fatal("restauração indevida aceita")
+			}
+			if !errors.Is(err, ErrAntesDoEfeito) {
+				t.Fatalf("recusa não foi classificada antes do efeito: %v", err)
 			}
 			if _, err := os.Stat(marca); !os.IsNotExist(err) {
 				t.Fatalf("a recusa chegou à escrita: %v", err)
 			}
 		})
+	}
+}
+
+func TestRestauracaoFalhaDepoisDeIniciar(t *testing.T) {
+	m, origem, destino, dir, marca := preparar(t)
+	c, err := m.Gerar(context.Background(), origem, "public", dir, chaveTeste)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pgRestore := filepath.Join(m.DiretorioPostgres, "pg_restore")
+	original := pgRestore + ".ok"
+	if err := os.Rename(pgRestore, original); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+if [ "$*" = --list ]; then exec ` + original + ` --list; fi
+exit 71
+`
+	if err := os.WriteFile(pgRestore, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	err = m.Restaurar(context.Background(), origem, destino, "public", dir, c, chaveTeste)
+	if !errors.Is(err, ErrRestauracaoIncerta) {
+		t.Fatalf("falha após o início não foi incerta: %v", err)
+	}
+	if _, err := os.Stat(marca); !os.IsNotExist(err) {
+		t.Fatalf("falha de inicialização escreveu no destino: %v", err)
 	}
 }
 
