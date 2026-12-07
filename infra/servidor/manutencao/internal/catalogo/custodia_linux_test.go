@@ -228,6 +228,16 @@ func TestCustodianteSeguraTravaEPublicaSemSobrescrita(t *testing.T) {
 	if err := os.WriteFile(caminhoDesfechoHistorico, []byte(desfechoHistorico), 0640); err != nil {
 		t.Fatal(err)
 	}
+	arquivoExtra := filepath.Join(historico, "extra")
+	if err := os.WriteFile(arquivoExtra, []byte("extra"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cliente.PublicarIntegral(t.Context(), a, cat, shaIntencao); err == nil || consultas.Load() != 0 {
+		t.Fatalf("histórico com entrada extra não foi recusado antes da consulta: %v", err)
+	}
+	if err := os.Remove(arquivoExtra); err != nil {
+		t.Fatal(err)
+	}
 	reservaAnterior := filepath.Join(catalogoDir, ".publicacao-"+id)
 	bytesReservaAnterior := shaIntencao + "\n" + fmt.Sprintf("%x", sha256.Sum256(registro)) + "\n"
 	if err := os.WriteFile(reservaAnterior, []byte(bytesReservaAnterior), 0600); err != nil {
@@ -243,7 +253,31 @@ func TestCustodianteSeguraTravaEPublicaSemSobrescrita(t *testing.T) {
 	if err := os.Remove(reservaAnterior); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cliente.PublicarIntegral(t.Context(), a, cat, shaIntencao); err == nil || consultas.Load() != 1 || temporarioConferido.Load() {
+	// A primeira publicação precisa de espaço para a pasta de reservas e
+	// para os dois nomes que coexistem entre o link e a remoção do temporário.
+	residuos := make([]string, 0, limiteVarredura-2)
+	for i := 0; i < cap(residuos); i++ {
+		nome := filepath.Join(catalogoDir, fmt.Sprintf(".residuo-%d", i))
+		if err := os.WriteFile(nome, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		residuos = append(residuos, nome)
+	}
+	if _, err := cliente.PublicarIntegral(t.Context(), a, cat, shaIntencao); err == nil || consultas.Load() != 0 {
+		t.Fatalf("escritor sem espaço para todos os nomes alcançou a autoridade: %v", err)
+	}
+	if err := os.Remove(residuos[len(residuos)-1]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cliente.PublicarIntegral(t.Context(), a, cat, shaIntencao); err == nil || consultas.Load() != 1 {
+		t.Fatalf("escritor com espaço não alcançou a autoridade sintética que recusa: %v", err)
+	}
+	for _, nome := range residuos[:len(residuos)-1] {
+		if err := os.Remove(nome); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := cliente.PublicarIntegral(t.Context(), a, cat, shaIntencao); err == nil || consultas.Load() != 2 || temporarioConferido.Load() {
 		t.Fatalf("publicação sem decisão aceita ou sem consulta à fonte: %v", err)
 	}
 	if entradas, err := os.ReadDir(catalogoDir); err != nil || len(entradas) != 0 {
@@ -299,6 +333,56 @@ func TestCustodianteSeguraTravaEPublicaSemSobrescrita(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(catalogoDir, cat.Conjunto.Base+".catalogo.json")); !os.IsNotExist(err) {
 		t.Fatalf("outra base apareceu: %v", err)
+	}
+}
+
+func TestClientePublicaApenasManifestoDoDestinoConfigurado(t *testing.T) {
+	a, cat := cenarioCatalogo(t)
+	endereco := &net.UnixAddr{Name: filepath.Join(t.TempDir(), "custodia.sock"), Net: "unix"}
+	l, err := net.ListenUnix("unix", endereco)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	conn, err := net.DialUnix("unix", nil, endereco)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	servidor, err := l.AcceptUnix()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer servidor.Close()
+	ctx, cancelar := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancelar()
+	fim, _ := ctx.Deadline()
+	if err := servidor.SetDeadline(fim); err != nil {
+		t.Fatal(err)
+	}
+	recebido := make(chan pedido, 1)
+	go func() {
+		defer close(recebido)
+		var p pedido
+		if lerMensagem(servidor, &p) == nil && escreverMensagem(servidor, resposta{
+			Versao: versaoCustodia, OK: true, Digest: strings.Repeat("1", 64),
+		}) == nil {
+			recebido <- p
+		}
+	}()
+	c := &Cliente{conn: conn, destino: cat.Manifesto.Destino}
+	for _, destino := range []string{"", " ns:123/copias", "ns:123/alternativo"} {
+		invalido := cat
+		invalido.Manifesto.Destino = destino
+		if _, err := c.PublicarIntegral(ctx, a, invalido, strings.Repeat("e", 64)); err == nil {
+			t.Fatal("manifesto inválido ou divergente chegou ao socket")
+		}
+	}
+	if _, err := c.PublicarIntegral(ctx, a, cat, strings.Repeat("e", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := <-recebido; !ok || p.Catalogo == nil || p.Catalogo.Manifesto.Destino != cat.Manifesto.Destino {
+		t.Fatal("o controle com destino correto não chegou ao socket")
 	}
 }
 

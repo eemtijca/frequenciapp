@@ -22,15 +22,18 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/adocao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/catalogo"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/guardiao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/journalrpc"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/limites"
 )
 
 type journalServidor struct {
 	raiz          *os.Root
 	custodia      *os.Root
 	catalogo      *os.Root
+	recibos       *os.Root
 	alvo          string
 	uidExecutor   uint32
 	gidExecutor   uint32
@@ -137,6 +140,9 @@ func (s *journalServidor) Fechar() error {
 	if s.catalogo != nil {
 		errs = append(errs, s.catalogo.Close())
 	}
+	if s.recibos != nil {
+		errs = append(errs, s.recibos.Close())
+	}
 	if s.custodia != nil {
 		errs = append(errs, s.custodia.Close())
 	}
@@ -230,7 +236,11 @@ func (s *journalServidor) executar(ctx context.Context, p journalrpc.Pedido) (st
 		if _, err := dir.Lstat("desfecho.json"); !errors.Is(err, os.ErrNotExist) {
 			return "", errComposicao
 		}
-		nomeCatalogo, recibo, err := s.conferirCatalogo(t, e)
+		nomeCatalogo, membro, err := s.conferirCatalogo(t, e)
+		if err != nil {
+			return "", errComposicao
+		}
+		recibo, err := s.conferirRecibo(membro)
 		if err != nil {
 			return "", errComposicao
 		}
@@ -257,9 +267,15 @@ func (s *journalServidor) executar(ctx context.Context, p journalrpc.Pedido) (st
 			}
 			i, err := lerRegistroJournal(dir, "intencao.json")
 			b, errCatalogo := lerCatalogo(s.catalogo, nomeCatalogo)
-			d, errCustodia := s.verificarDependencia(ctx, t)
-			if err != nil || errCatalogo != nil || errCustodia != nil || !bytes.Equal(i, intencao) ||
-				hashBytes(b) != consulta.RegistroSHA256 || d != consulta.CustodiaSHA256 || !vigencia.Vigente(ctx) {
+			r, errRecibo := s.conferirRecibo(membro)
+			if err != nil || errCatalogo != nil || errRecibo != nil || !bytes.Equal(i, intencao) ||
+				hashBytes(b) != consulta.RegistroSHA256 || r != consulta.ReciboSHA256 {
+				return errComposicao
+			}
+			// A confirmação da continuidade feita por verificarDependencia
+			// deve suceder as releituras do catálogo e do recibo.
+			d, err := s.verificarDependencia(ctx, t)
+			if err != nil || d != consulta.CustodiaSHA256 || !vigencia.Vigente(ctx) {
 				return errComposicao
 			}
 			return nil
@@ -504,32 +520,62 @@ func (s *journalServidor) verificarDependencia(ctx context.Context, t execucao.T
 	return hashBytes(b), nil
 }
 
-func (s *journalServidor) conferirCatalogo(t execucao.Tentativa, e execucao.Evidencia) (string, string, error) {
+func (s *journalServidor) conferirCatalogo(t execucao.Tentativa, e execucao.Evidencia) (string, espelho.Membro, error) {
+	var recibo espelho.Membro
 	nomes, err := catalogo.ListarRegistros(s.catalogo)
 	if err != nil {
-		return "", "", errComposicao
+		return "", recibo, errComposicao
 	}
-	nomeRegistro, recibo := "", ""
+	nomeRegistro := ""
 	for _, nome := range nomes {
-
 		b, err := lerCatalogo(s.catalogo, nome)
 		if err != nil {
-			return "", "", errComposicao
+			return "", espelho.Membro{}, errComposicao
 		}
 		soma := sha256.Sum256(b)
 		if hex.EncodeToString(soma[:]) != e.ProvaSHA256 {
 			continue
 		}
-		confirmado, ok := catalogo.ReciboDoRegistro(nome, t.IntencaoSHA256, b)
-		if !ok || recibo != "" {
-			return "", "", errComposicao
+		confirmado, ok := catalogo.MembroRecibo(nome, t.IntencaoSHA256, b)
+		if !ok || nomeRegistro != "" {
+			return "", espelho.Membro{}, errComposicao
 		}
 		nomeRegistro, recibo = nome, confirmado
 	}
-	if recibo == "" {
-		return "", "", errComposicao
+	if nomeRegistro == "" {
+		return "", espelho.Membro{}, errComposicao
 	}
 	return nomeRegistro, recibo, nil
+}
+
+// A raiz de recibos não vem do pedido ou do catálogo. Sem o leitor
+// independente, o desfecho não pode ser autorizado.
+func (s *journalServidor) conferirRecibo(m espelho.Membro) (string, error) {
+	if s.recibos == nil || m.Bytes < 1 || m.Bytes > limites.Recibo {
+		return "", errComposicao
+	}
+	f, err := s.recibos.OpenFile(m.Nome, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return "", errComposicao
+	}
+	defer f.Close()
+	i, err := f.Stat()
+	if err != nil || !i.Mode().IsRegular() || i.Mode().Perm() != 0600 || i.Size() != m.Bytes {
+		return "", errComposicao
+	}
+	st, ok := i.Sys().(*syscall.Stat_t)
+	if !ok || st.Nlink != 1 {
+		return "", errComposicao
+	}
+	b, err := io.ReadAll(io.LimitReader(f, m.Bytes+1))
+	if err != nil || int64(len(b)) != m.Bytes {
+		return "", errComposicao
+	}
+	sha := hashBytes(b)
+	if sha != m.SHA256 {
+		return "", errComposicao
+	}
+	return sha, nil
 }
 
 func lerCatalogo(r *os.Root, nome string) ([]byte, error) {

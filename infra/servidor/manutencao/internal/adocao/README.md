@@ -30,9 +30,11 @@ Depois de verificar a atestação, o assinador exige uma prova separada de conti
 
 Os ensaios usam chaves descartáveis e uma fonte sintética da atestação. O custodiante vincula o hash dos bytes exatos à decisão antes de criar o temporário e novamente antes de ligar o nome final. Antes do link, sincroniza uma reserva exclusiva por tentativa em pasta separada dos registros. Uma reserva remanescente exige conciliação, mesmo sem catálogo visível. O servidor do journal consulta a decisão separada depois de reler o catálogo e a dependência de custódia. Ele sincroniza um arquivo sem nome e confere a vigência, os vínculos e a continuidade da trava antes de criar o único nome do desfecho. Sem suporte a `O_TMPFILE` e ao link exclusivo pelo descritor, a publicação recusa.
 
+O journal usa o manifesto para localizar o recibo e obter o tamanho e o SHA-256 esperados, não como prova da leitura. Ele lê o arquivo de uma raiz independente e compara o tamanho e o SHA-256 antes de consultar a autoridade e novamente antes de publicar o desfecho. A raiz de leitura é fornecida somente no ensaio. Recibo ausente ou divergente mantém a intenção pendente.
+
 As fixtures exercitam o transporte e as guardas dos escritores. Não há autoridade operacional de corte e piso, unidade do assinador, chave operacional ou recepção de bytes do rascunho por um serviço instalado. Os binários normais continuam sem capacidade de escrita. A ligação ao serviço real, a qualificação do corte e as restaurações pertencem à etapa de ativação.
 
-Uma decisão recusada não permite o link. Uma decisão positiva só vale até o prazo assinado, mas não há coordenação atômica entre revogar o corte e publicar no sistema de arquivos. Antes da ativação, é necessário definir como a revogação afeta decisões já emitidas e comprovar essa política com o emissor operacional. A assinatura da dependência de custódia e o recibo relido de forma independente também devem ser conferidos no fluxo completo, sem deduzir a confirmação de um hash declarado no catálogo.
+Uma decisão recusada não permite o link. Uma decisão positiva só vale até o prazo assinado, mas não há coordenação atômica entre revogar o corte e publicar no sistema de arquivos. Antes da ativação, é necessário definir como a revogação afeta decisões já emitidas e comprovar essa política com o emissor operacional. Também é necessário provisionar a raiz protegida de recibos e comprovar a custódia e a releitura no fluxo completo com as identidades efetivas.
 
 ## Repetir
 

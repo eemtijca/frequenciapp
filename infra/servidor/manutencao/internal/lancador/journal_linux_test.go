@@ -33,6 +33,10 @@ func TestEscritorJournalPublicaBytesCanonicos(t *testing.T) {
 	journal := filepath.Join(base, "journal")
 	custodia := filepath.Join(base, "custodia")
 	catalogo := filepath.Join(base, "catalogo")
+	recibos := filepath.Join(base, "recibos")
+	if err := os.Mkdir(recibos, 0700); err != nil {
+		t.Fatal(err)
+	}
 	for _, d := range []string{journal, custodia, catalogo} {
 		if err := os.Mkdir(d, 0750); err != nil {
 			t.Fatal(err)
@@ -113,10 +117,16 @@ func TestEscritorJournalPublicaBytesCanonicos(t *testing.T) {
 		pino:       guardiao.Pino{Dispositivo: uint64(st.Dev), Inode: st.Ino},
 		composicao: strings.Repeat("d", 64), unidade: "teste.service", escrita: true, socket: socket}
 	defer s.Fechar()
+	s.recibos, err = os.OpenRoot(recibos)
+	if err != nil {
+		t.Fatal(err)
+	}
 	operacao := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 	em := "2026-12-06T12:00:00Z"
 	intencao := []byte(`{"versao":1,"operacao":"` + operacao + `","alvo":"` + alvo + `","pedido":{"acao":"backup-banco","planoSha256":"` + plano + `"},"em":"` + em + `"}` + "\n")
-	registro, recibo, nome := registroSinteticoJournal(t, intencao)
+	bytesRecibo := []byte("{\"versao\":1}\n")
+	reciboAlterado := []byte("{\"versao\":2}\n")
+	registro, recibo, nome := registroSinteticoJournal(t, intencao, bytesRecibo)
 	desfecho := []byte(`{"versao":1,"evidencia":{"intencaoSha256":"` + execucao.DigestPublicado(intencao) + `","desfecho":"aplicado","provaSha256":"` + hashBytes(registro) + `"},"em":"` + em + `"}` + "\n")
 	s.vinculo = adocao.VinculoBackup{
 		Versao: 1, Alvo: alvo, GeracaoSHA256: alvo, PerfilSHA256: alvo, PinosSHA256: alvo,
@@ -133,9 +143,12 @@ func TestEscritorJournalPublicaBytesCanonicos(t *testing.T) {
 	}
 	var revogada atomic.Bool
 	var alterarCatalogo atomic.Bool
+	var alterarRecibo atomic.Bool
+	var decisaoComReciboAlterado atomic.Bool
 	var consultas atomic.Int32
 	caminhoDependencia := filepath.Join(custodia, operacao+".json")
 	caminhoCatalogo := filepath.Join(catalogo, nome)
+	caminhoRecibo := filepath.Join(recibos, strings.TrimSuffix(nome, ".catalogo.json")+".confirmado.json")
 	assinador, err := adocao.NovoAssinadorCatalogo(privCatalogo, corte, func(_ context.Context, q adocao.ConsultaCatalogo, desafio [32]byte) (adocao.AtestacaoCatalogo, error) {
 		consultas.Add(1)
 		entradas, err := os.ReadDir(filepath.Join(journal, operacao))
@@ -157,6 +170,11 @@ func TestEscritorJournalPublicaBytesCanonicos(t *testing.T) {
 				return adocao.AtestacaoCatalogo{}, err
 			}
 		}
+		if alterarRecibo.Load() {
+			if err := os.WriteFile(caminhoRecibo, reciboAlterado, 0600); err != nil {
+				return adocao.AtestacaoCatalogo{}, err
+			}
+		}
 		agora := time.Now().UnixMilli()
 		a := adocao.AtestacaoCatalogo{Consulta: q, DesafioAssinador: desafio, Estado: adocao.EstadoCorteCatalogo{
 			CorteVigente: !revogada.Load(), LegadoRevogado: true, LegadoDrenado: true, RegistroPublicado: true,
@@ -172,7 +190,14 @@ func TestEscritorJournalPublicaBytesCanonicos(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.decisaoFinal, err = adocao.NovoVerificadorCatalogo(pubCatalogo, corte, assinador.Autorizar)
+	s.decisaoFinal, err = adocao.NovoVerificadorCatalogo(pubCatalogo, corte,
+		func(ctx context.Context, q adocao.ConsultaCatalogo) (adocao.DecisaoCatalogo, error) {
+			decisao, err := assinador.Autorizar(ctx, q)
+			if err == nil && alterarRecibo.Load() {
+				decisaoComReciboAlterado.Store(true)
+			}
+			return decisao, err
+		})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,6 +228,12 @@ func TestEscritorJournalPublicaBytesCanonicos(t *testing.T) {
 	if _, err := os.Stat(fim); !os.IsNotExist(err) {
 		t.Fatalf("sem-efeito deixou desfecho: %v", err)
 	}
+	if err := cliente.PublicarDesfecho(t.Context(), tentativa, desfecho); err == nil || consultas.Load() != 0 {
+		t.Fatalf("recibo ausente não foi recusado antes da consulta: %v", err)
+	}
+	if err := os.WriteFile(caminhoRecibo, bytesRecibo, 0600); err != nil {
+		t.Fatal(err)
+	}
 	revogada.Store(true)
 	if err := cliente.PublicarDesfecho(t.Context(), tentativa, desfecho); err == nil || consultas.Load() != 1 {
 		t.Fatalf("a decisão final não recusou a revogação: %v", err)
@@ -231,7 +262,21 @@ func TestEscritorJournalPublicaBytesCanonicos(t *testing.T) {
 		t.Fatal(err)
 	}
 	alterarCatalogo.Store(false)
-	if err := cliente.PublicarDesfecho(t.Context(), tentativa, desfecho); err != nil || consultas.Load() != 3 {
+	alterarRecibo.Store(true)
+	if err := cliente.PublicarDesfecho(t.Context(), tentativa, desfecho); err == nil || consultas.Load() != 3 || !decisaoComReciboAlterado.Load() {
+		t.Fatalf("alteração do recibo durante a consulta não recusou: %v", err)
+	}
+	if _, err := os.Stat(fim); !os.IsNotExist(err) {
+		t.Fatalf("recibo alterado deixou desfecho: %v", err)
+	}
+	if b, err := os.ReadFile(caminhoRecibo); err != nil || !bytes.Equal(b, reciboAlterado) {
+		t.Fatalf("a fonte sintética não alterou o recibo: %v", err)
+	}
+	alterarRecibo.Store(false)
+	if err := os.WriteFile(caminhoRecibo, bytesRecibo, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cliente.PublicarDesfecho(t.Context(), tentativa, desfecho); err != nil || consultas.Load() != 4 {
 		t.Fatalf("desfecho com decisão válida: %v", err)
 	}
 	if b, err := os.ReadFile(fim); err != nil || !bytes.Equal(b, desfecho) {
@@ -240,22 +285,22 @@ func TestEscritorJournalPublicaBytesCanonicos(t *testing.T) {
 	if i, err := os.Stat(fim); err != nil || i.Mode().Perm() != 0640 {
 		t.Fatalf("desfecho sem modo esperado: %v", err)
 	}
-	if err := cliente.PublicarDesfecho(t.Context(), tentativa, desfecho); err == nil || consultas.Load() != 3 {
+	if err := cliente.PublicarDesfecho(t.Context(), tentativa, desfecho); err == nil || consultas.Load() != 4 {
 		t.Fatal("segundo desfecho aceito ou consultado")
 	}
 }
 
-func registroSinteticoJournal(t *testing.T, intencao []byte) ([]byte, string, string) {
+func registroSinteticoJournal(t *testing.T, intencao, bytesRecibo []byte) ([]byte, string, string) {
 	t.Helper()
 	base := "frequenciapp-20260115T000000Z-00000001"
 	dump := base + ".dump.gpg"
 	soma := strings.Repeat("c", 64)
 	linha := soma + "  " + dump + "\n"
-	recibo := strings.Repeat("d", 64)
+	recibo := hashBytes(bytesRecibo)
 	m := espelho.Manifesto{Base: base, Destino: "ns:123/copias", Membros: []espelho.Membro{
 		{Nome: dump, SHA256: soma, Bytes: 10},
 		{Nome: dump + ".sha256", SHA256: hashBytes([]byte(linha)), Bytes: int64(len(linha))},
-		{Nome: base + ".confirmado.json", SHA256: recibo, Bytes: 1},
+		{Nome: base + ".confirmado.json", SHA256: recibo, Bytes: int64(len(bytesRecibo))},
 	}}
 	if !m.Valido() {
 		t.Fatal("manifesto sintético inválido")

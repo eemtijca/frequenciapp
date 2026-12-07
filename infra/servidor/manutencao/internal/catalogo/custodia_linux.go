@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/adocao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/guardiao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
@@ -130,7 +131,7 @@ func abrirRaiz(caminho string, pino Pino, compartilhado bool) (*os.Root, error) 
 func AbrirServidor(cfg ConfiguracaoServidor) (*Servidor, error) {
 	if cfg.UIDCustodiante == 0 || cfg.GIDCustodiante == 0 ||
 		uint32(os.Geteuid()) != cfg.UIDCustodiante || uint32(os.Getegid()) != cfg.GIDCustodiante ||
-		cfg.MinimoConjuntos < 30 || !filepath.IsAbs(cfg.Socket) || filepath.Clean(cfg.Socket) != cfg.Socket {
+		cfg.MinimoConjuntos < 30 || !destinoValido(cfg.Destino) || !filepath.IsAbs(cfg.Socket) || filepath.Clean(cfg.Socket) != cfg.Socket {
 		return nil, errCustodia
 	}
 	cat, err := abrirRaiz(cfg.Catalogo, cfg.PinoCatalogo, false)
@@ -334,7 +335,9 @@ func (s *sessaoServidor) executar(srv *Servidor, ctx context.Context, p pedido) 
 				return resposta{}, errCustodia
 			}
 		}
-		nomes, err := ListarRegistros(srv.catalogo)
+		// Entre o link e a remoção do temporário, coexistem a pasta de
+		// reservas, o temporário e o registro final, mesmo após interrupção.
+		nomes, err := listarRegistros(srv.catalogo, limiteVarredura-3)
 		if err != nil || len(nomes) >= limiteRegistros {
 			return resposta{}, errCustodia
 		}
@@ -468,6 +471,18 @@ func (s *Servidor) tentativaPendente(intencaoSHA256 string) (execucao.Tentativa,
 		if err != nil {
 			return pendente, errCustodia
 		}
+		pasta, err := dir.Open(".")
+		if err != nil {
+			_ = dir.Close()
+			return pendente, errCustodia
+		}
+		itens, err := pasta.ReadDir(3)
+		_ = pasta.Close()
+		final, errFormato := execucao.ValidarEntradasTentativa(itens)
+		if (err != nil && !errors.Is(err, io.EOF)) || errFormato != nil {
+			_ = dir.Close()
+			return pendente, errCustodia
+		}
 		b, err := lerRegular(dir, "intencao.json")
 		if err != nil {
 			_ = dir.Close()
@@ -480,7 +495,10 @@ func (s *Servidor) tentativaPendente(intencaoSHA256 string) (execucao.Tentativa,
 		}
 		fim, errDesfecho := lerRegular(dir, "desfecho.json")
 		_ = dir.Close()
-		if errDesfecho == nil {
+		if final {
+			if errDesfecho != nil {
+				return pendente, errCustodia
+			}
 			if _, err := execucao.ValidarConclusaoExata(t, fim); err != nil {
 				return pendente, errCustodia
 			}
@@ -611,9 +629,13 @@ type Cliente struct {
 	destino string
 }
 
+func destinoValido(destino string) bool {
+	return (espelho.Manifesto{Destino: destino}).DestinoValido()
+}
+
 func AbrirCliente(socket string, uid, gid uint32, trava Pino, destino string, publica ed25519.PublicKey) (*Cliente, error) {
 	if !filepath.IsAbs(socket) || filepath.Clean(socket) != socket || uid == 0 || gid == 0 ||
-		trava.Inode == 0 || destino == "" || len(publica) != ed25519.PublicKeySize {
+		trava.Inode == 0 || !destinoValido(destino) || len(publica) != ed25519.PublicKeySize {
 		return nil, errCustodia
 	}
 	var c *net.UnixConn
@@ -703,6 +725,9 @@ func (c *Cliente) Conferir(ctx context.Context) error {
 }
 
 func (c *Cliente) PublicarIntegral(ctx context.Context, _ rotina.Adocao, cat rotina.CatalogoDropbox, intencaoSHA256 string) (string, error) {
+	if c == nil || !cat.Manifesto.DestinoValido() || cat.Manifesto.Destino != c.destino {
+		return "", errCustodia
+	}
 	r, err := c.pedir(ctx, pedido{Acao: "publicar", IntencaoSHA256: intencaoSHA256, Catalogo: &cat})
 	if err != nil || !hashValido.MatchString(r.Digest) {
 		return "", errCustodia

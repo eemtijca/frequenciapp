@@ -76,7 +76,7 @@ func (s *AssinadorCatalogo) Atender(ctx context.Context, c *net.UnixConn, fase F
 		return ErrCorteCatalogo
 	}
 	defer c.Close()
-	if ctx == nil || c.LocalAddr().Network() != "unixpacket" || (fase != PublicarCatalogo && fase != DesfechoCatalogo) {
+	if ctx == nil || uid == 0 || gid == 0 || c.LocalAddr().Network() != "unixpacket" || (fase != PublicarCatalogo && fase != DesfechoCatalogo) {
 		return ErrCorteCatalogo
 	}
 	ctx, cancelar := context.WithTimeout(ctx, 2*time.Second)
