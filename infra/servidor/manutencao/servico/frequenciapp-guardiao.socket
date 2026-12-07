@@ -1,0 +1,15 @@
+# Listener do guardião separado da trava operacional.
+[Unit]
+Description=Socket do guardião da trava do backup (não ativado)
+RefuseManualStart=yes
+
+[Socket]
+ListenStream=/run/frequenciapp/guardiao/guardiao.sock
+FileDescriptorName=guardiao
+SocketMode=0660
+SocketUser=frequenciapp-guardiao
+SocketGroup=frequenciapp-custodia
+DirectoryMode=0755
+Accept=no
+RemoveOnStop=no
+Service=frequenciapp-guardiao-trava.service

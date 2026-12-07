@@ -1,0 +1,8 @@
+# Uma conexão ao socket de prova nunca inicia o backup agendado.
+[Unit]
+Description=Recusa ativação direta do socket de prova (não ativado)
+RefuseManualStart=yes
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/false

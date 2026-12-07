@@ -4,6 +4,7 @@ package execucao
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"strings"
 
@@ -94,6 +95,13 @@ type OperacaoPreparada struct {
 	ConferirAntesDaIntencao func() error
 }
 
+// TravaExterna permite que o candidato use uma trava adquirida e mantida
+// por um processo custodiante. O executor não recebe o descritor da trava.
+type TravaExterna interface {
+	Adquirir(context.Context) (io.Closer, error)
+	Conferir(context.Context) error
+}
+
 type Configuracao struct {
 	Alvo        string
 	RaizTrava   string
@@ -107,6 +115,13 @@ type Configuracao struct {
 	// marcadores, o journal legado e a autoridade vigente permitirem continuar.
 	// É obrigatório, somente leitura e chamado com a trava adquirida.
 	ConferirLegado func(context.Context) (string, error)
+	// TravaExterna vazio mantém o flock local histórico.
+	TravaExterna TravaExterna
+	// JournalCompartilhado aceita journal 0750 para leitura do custodiante.
+	JournalCompartilhado bool
+	// EscritorJournal vazio mantém a escrita local histórica. No candidato é
+	// o lançador privilegiado quem publica intenção e desfecho.
+	EscritorJournal EscritorJournal
 }
 
 type Motor struct {
@@ -122,16 +137,20 @@ func Abrir(cfg Configuracao) (*Motor, error) {
 		strings.HasPrefix(cfg.RaizTrava+"/", cfg.RaizJournal+"/") || strings.HasPrefix(cfg.RaizJournal+"/", cfg.RaizTrava+"/") {
 		return nil, ErrConfiguracao
 	}
-	t, err := conhecerTrava(cfg.RaizTrava, cfg.Alvo)
-	if err != nil {
-		return nil, err
+	var t trava
+	var err error
+	if cfg.TravaExterna == nil {
+		t, err = conhecerTrava(cfg.RaizTrava, cfg.Alvo)
+		if err != nil {
+			return nil, err
+		}
 	}
-	r, info, err := abrirRaizPrivada(cfg.RaizJournal)
+	r, info, err := abrirRaizPrivadaCom(cfg.RaizJournal, cfg.JournalCompartilhado)
 	if err != nil {
 		return nil, ErrJournal
 	}
 	r.Close()
-	if os.SameFile(t.raiz, info) {
+	if cfg.TravaExterna == nil && os.SameFile(t.raiz, info) {
 		return nil, ErrConfiguracao
 	}
 	return &Motor{cfg: cfg, trava: t, raizJournal: info}, nil
@@ -148,7 +167,7 @@ func (p Pedido) valido() bool {
 }
 
 func (m *Motor) abrirJournal() (*os.Root, error) {
-	r, info, err := abrirRaizPrivada(m.cfg.RaizJournal)
+	r, info, err := abrirRaizPrivadaCom(m.cfg.RaizJournal, m.cfg.JournalCompartilhado)
 	if err != nil {
 		return nil, ErrJournal
 	}
@@ -163,7 +182,11 @@ func (m *Motor) conferirContinuidade(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := m.trava.conferir(); err != nil {
+	if m.cfg.TravaExterna != nil {
+		if err := m.cfg.TravaExterna.Conferir(ctx); err != nil {
+			return ErrTrava
+		}
+	} else if err := m.trava.conferir(); err != nil {
 		return err
 	}
 	r, err := m.abrirJournal()
@@ -178,12 +201,29 @@ func (m *Motor) trancado(ctx context.Context, op func(journal, estadoJournal) (E
 }
 
 func (m *Motor) trancadoComAdocao(ctx context.Context, adotada *IdentidadeArquivo, op func(journal, estadoJournal) (Evidencia, error)) (Evidencia, error) {
-	f, err := m.trava.adquirir(ctx)
+	var f *os.File
+	var fechar io.Closer
+	var err error
+	if m.cfg.TravaExterna != nil {
+		fechar, err = m.cfg.TravaExterna.Adquirir(ctx)
+	} else {
+		f, err = m.trava.adquirir(ctx)
+		fechar = f
+	}
 	if err != nil {
+		if fechar != nil {
+			_ = fechar.Close()
+		}
 		return Evidencia{}, err
 	}
-	defer f.Close()
+	if fechar == nil {
+		return Evidencia{}, ErrTrava
+	}
+	defer fechar.Close()
 	if adotada != nil {
+		if f == nil {
+			return Evidencia{}, ErrTrava
+		}
 		i, err := f.Stat()
 		if err != nil || identidade(i) != *adotada || !arquivoPrivado(i) {
 			return Evidencia{}, ErrTrava
@@ -195,7 +235,11 @@ func (m *Motor) trancadoComAdocao(ctx context.Context, adotada *IdentidadeArquiv
 	if alvo, err := m.cfg.ConferirLegado(ctx); err != nil || alvo != m.cfg.Alvo {
 		return Evidencia{}, ErrLegado
 	}
-	if err := m.trava.conferir(); err != nil {
+	if m.cfg.TravaExterna != nil {
+		if err := m.cfg.TravaExterna.Conferir(ctx); err != nil {
+			return Evidencia{}, ErrTrava
+		}
+	} else if err := m.trava.conferir(); err != nil {
 		return Evidencia{}, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -206,7 +250,7 @@ func (m *Motor) trancadoComAdocao(ctx context.Context, adotada *IdentidadeArquiv
 		return Evidencia{}, err
 	}
 	defer r.Close()
-	j := journal{raiz: r, alvo: m.cfg.Alvo, ancora: m.cfg.AncoraQualificacaoSHA256}
+	j := journal{raiz: r, alvo: m.cfg.Alvo, ancora: m.cfg.AncoraQualificacaoSHA256, compartilhado: m.cfg.JournalCompartilhado, escritor: m.cfg.EscritorJournal}
 	j.contextoRetrato = ctx // Limita a leitura operacional sem dispensar o fsync.
 	estado, err := j.lerEstado(nil)
 	if err != nil {
@@ -372,7 +416,11 @@ func (m *Motor) ConferirAutoridade(ctx context.Context, t Tentativa) error {
 	if m == nil || ctx == nil || ctx.Err() != nil || t.Alvo != m.cfg.Alvo {
 		return ErrConfiguracao
 	}
-	if err := m.trava.conferir(); err != nil {
+	if m.cfg.TravaExterna != nil {
+		if err := m.cfg.TravaExterna.Conferir(ctx); err != nil {
+			return ErrTrava
+		}
+	} else if err := m.trava.conferir(); err != nil {
 		return err
 	}
 	r, err := m.abrirJournal()
@@ -380,7 +428,7 @@ func (m *Motor) ConferirAutoridade(ctx context.Context, t Tentativa) error {
 		return err
 	}
 	defer r.Close()
-	j := journal{raiz: r, alvo: m.cfg.Alvo, ancora: m.cfg.AncoraQualificacaoSHA256}
+	j := journal{raiz: r, alvo: m.cfg.Alvo, ancora: m.cfg.AncoraQualificacaoSHA256, compartilhado: m.cfg.JournalCompartilhado, escritor: m.cfg.EscritorJournal}
 	return m.conferirAutoridadeAberto(ctx, j, t)
 }
 

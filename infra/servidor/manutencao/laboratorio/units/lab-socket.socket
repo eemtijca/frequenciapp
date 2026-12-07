@@ -1,0 +1,12 @@
+[Unit]
+Description=Lab socket activation
+[Socket]
+ListenStream=/run/lab/socket
+FileDescriptorName=lab
+SocketMode=0660
+SocketUser=labguard
+SocketGroup=labguard
+DirectoryMode=0750
+Service=lab-socket.service
+[Install]
+WantedBy=sockets.target

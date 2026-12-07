@@ -1,0 +1,10 @@
+# Entrada autorizada para o cron. O serviço principal continua recusando partida manual.
+[Unit]
+Description=Entrada do cron para o backup agendado do FrequenciApp (não ativado)
+ConditionPathExists=/etc/frequenciapp/manutencao-go/agendamento-backup-candidato
+Requires=frequenciapp-manutencao-backup.service
+After=frequenciapp-manutencao-backup.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/true

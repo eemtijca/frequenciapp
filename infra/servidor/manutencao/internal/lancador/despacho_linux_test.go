@@ -111,7 +111,7 @@ func TestDespachoProtegidoQA(t *testing.T) {
 	b := destinoDespacho(t, q, a.Banco)
 	plano := planoRestauracao{conjunto: *r.Conjunto, banco: b, chaveiro: q.privado}
 	pedidoEsperado = operacao{restauracao: pedidoRestauracao{formato: "local", conjunto: *r.Conjunto}}
-	pins := []recurso{{b.Socket, diretorioPrivado}, {filepath.Join(b.Socket, fmt.Sprintf(".s.PGSQL.%d", b.Porta)), socketPrivado}, {q.privado, diretorioPrivado}}
+	pins := []recurso{{caminho: b.Socket, tipo: diretorioPrivado}, {caminho: filepath.Join(b.Socket, fmt.Sprintf(".s.PGSQL.%d", b.Porta)), tipo: socketPrivado}, {caminho: q.privado, tipo: diretorioPrivado}}
 	ids := make([]pino, len(pins))
 	for i, p := range pins {
 		ids[i], err = observarRecurso(p, f.uid)

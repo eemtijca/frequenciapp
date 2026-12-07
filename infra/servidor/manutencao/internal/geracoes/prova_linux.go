@@ -28,7 +28,7 @@ func ProvaDiagnosticoLinux(temporario string) Probador {
 		if err != nil || real != temporario {
 			return errDiagnostico
 		}
-		raiz, err := abrirRaiz(temporario)
+		raiz, err := abrirRaizProva(temporario)
 		if err != nil {
 			return errDiagnostico
 		}

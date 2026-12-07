@@ -54,7 +54,7 @@ func TestPartidaFechaJanelaAntesDaIntencao(t *testing.T) {
 			time.Sleep(2 * time.Minute)
 			return nil
 		}
-		r, err := executar(t.Context(), Agendado, a, func(context.Context, Adocao) error { return nil }, nil, nil, partida)
+		r, err := executar(t.Context(), Agendado, a, func(context.Context, Adocao) error { return nil }, nil, nil, partida, nil)
 		depois, erroJournal := execucao.InspecionarRetrato(a.RaizJournal, a.Alvo, "")
 		entradas, erroCopia := os.ReadDir(a.DiretorioCopia)
 		if !partiu || err != nil || erroJournal != nil || r.Decisao != agenda.ForaDaJanela ||
@@ -127,7 +127,7 @@ func TestAgendaRecusaRevogacaoDurantePreparoSemGravarIntencao(t *testing.T) {
 			naRecusa = lerJournal()
 			return ErrAutoridade
 		}
-		r, err := executar(t.Context(), Agendado, a, conferir, nil, nil, partida)
+		r, err := executar(t.Context(), Agendado, a, conferir, nil, nil, partida, nil)
 		depois := lerJournal()
 		entradas, erroCopia := os.ReadDir(a.DiretorioCopia)
 		if !preparou || !errors.Is(err, ErrAutoridade) || r != (Resultado{}) || naRecusa != antes || depois != antes || erroCopia != nil || len(entradas) != 0 {
@@ -190,7 +190,7 @@ func TestPartidaDepoisDaAutoridadeNoBackupManual(t *testing.T) {
 		}
 		return errors.New("janela fechada")
 	}
-	r, err := executar(t.Context(), Manual, a, conferir, nil, nil, partida)
+	r, err := executar(t.Context(), Manual, a, conferir, nil, nil, partida, nil)
 	if err == nil || r != (Resultado{}) {
 		t.Fatalf("janela fechada na partida manual: %+v, %v", r, err)
 	}

@@ -1,0 +1,8 @@
+[Unit]
+Description=Lab notify service
+[Service]
+Type=notify
+User=labguard
+Group=labguard
+NotifyAccess=main
+ExecStart=/usr/local/bin/labhelper notify

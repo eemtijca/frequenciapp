@@ -1,0 +1,15 @@
+# Listener do escritor restrito do journal, servido pelo lançador.
+[Unit]
+Description=Socket do escritor restrito do journal (não ativado)
+RefuseManualStart=yes
+
+[Socket]
+ListenStream=/run/frequenciapp/journal/journal.sock
+FileDescriptorName=journal
+SocketMode=0660
+SocketUser=root
+SocketGroup=frequenciapp-custodia
+DirectoryMode=0750
+Accept=no
+RemoveOnStop=no
+Service=frequenciapp-prova-ativacao.service
