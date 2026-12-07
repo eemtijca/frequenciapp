@@ -1,3 +1,4 @@
+// Executa backup, listagem e verificação de conjuntos sob perfil de laboratório.
 package manutencao
 
 import (
@@ -6,6 +7,7 @@ import (
 	"io"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
@@ -24,7 +26,7 @@ func executarBackup(args []string, saida, erros io.Writer) int {
 	case "verificar":
 		return executarBackupVerificar(args[1:], saida, erros)
 	default:
-		return emitir("backup", falha(2, "uso_invalido", "Subcomando de backup desconhecido."), false, saida, erros)
+		return emitir("backup", falha(2, "uso_invalido", "Subcomando de backup desconhecido."), contemJSON(args), saida, erros)
 	}
 }
 
@@ -32,19 +34,20 @@ func executarBackupCriar(args []string, saida, erros io.Writer) int {
 	fs := novoFlagSet("backup criar")
 	motivo := fs.String("motivo", "manual", "motivo da cópia")
 	simular := fs.Bool("simular", false, "mostra o plano sem efeito")
-	jsonSaida := fs.Bool("json", false, "saída JSON")
+	fs.Bool("json", false, "saída JSON")
+	jsonSaida := contemJSON(args)
 	if fs.Parse(args) != nil || fs.NArg() != 0 || *motivo != "manual" {
-		return emitir("backup criar", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao backup criar [--motivo manual] [--simular] [--json]"), *jsonSaida, saida, erros)
+		return emitir("backup criar", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao backup criar [--motivo manual] [--simular] [--json]"), jsonSaida, saida, erros)
 	}
 	p, err := carregarPerfil()
 	if err != nil {
-		return emitir("backup criar", falha(3, "perfil_nao_autorizado", "Perfil de manutenção inválido ou não autorizado."), *jsonSaida, saida, erros)
+		return emitir("backup criar", falha(3, "perfil_nao_autorizado", "Perfil de manutenção inválido ou não autorizado."), jsonSaida, saida, erros)
 	}
 	if *simular {
 		r := resultado{Codigo: 0, Motivo: "simulado", Mensagem: "Simulação: nenhum dump, estado ou efeito remoto foi criado.", Dados: map[string]any{
-			"conjunto": nil, "tentativa": nil, "simulado": true, "perfil": p.Nome,
+			"conjunto": nil, "tentativa": nil, "simulado": true, "perfil": p.Nome, "local": estadoAusente, "remoto": estadoAusente,
 		}}
-		return emitir("backup criar", r, *jsonSaida, saida, erros)
+		return emitir("backup criar", r, jsonSaida, saida, erros)
 	}
 
 	ctx, cancelar := contextoOperacao()
@@ -52,144 +55,180 @@ func executarBackupCriar(args []string, saida, erros io.Writer) int {
 
 	sessao, err := copia.AbrirSessao(p.RaizCopia, p.Trava)
 	if err != nil {
-		return emitir("backup criar", falha(5, "trava_ocupada", "Não foi possível adquirir a exclusão de manutenção."), *jsonSaida, saida, erros)
+		return emitir("backup criar", falha(5, "trava_ocupada", "Não foi possível adquirir a exclusão de manutenção."), jsonSaida, saida, erros)
 	}
 	defer sessao.Fechar()
 
+	estados, inventario, err := lerEstados(p)
+	if err != nil {
+		return emitir("backup criar", falha(3, "inventario_desconhecido", "Inventário de backups desconhecido ou inválido."), jsonSaida, saida, erros)
+	}
+	if inventario == estadoConhecido {
+		if pendente := pendenciaBackup(estados); pendente != nil {
+			return emitir("backup criar", falha(4, "pendencia_aberta",
+				fmt.Sprintf("A tentativa %s precisa de conciliação antes de uma nova cópia.", pendente.Tentativa)), jsonSaida, saida, erros)
+		}
+	}
+
 	tentativa, err := novaTentativa()
 	if err != nil {
-		return emitir("backup criar", falha(3, "tentativa_indisponivel", "Não foi possível reservar a tentativa."), *jsonSaida, saida, erros)
+		return emitir("backup criar", falha(3, "tentativa_indisponivel", "Não foi possível reservar a tentativa."), jsonSaida, saida, erros)
 	}
 	inicio := time.Now().UTC()
-	estado := Estado{Tentativa: tentativa, Formato: "go", CapturaIniciadaEm: inicio,
+	estado := Estado{Tentativa: tentativa, Operacao: operacaoBackup, Formato: "go", CapturaIniciadaEm: inicio,
 		Local: estadoPendente, Remoto: estadoAusente}
 	if err := gravarEstado(p, estado); err != nil {
-		return emitir("backup criar", falha(3, "estado_indisponivel", "Não foi possível registrar a intenção da cópia."), *jsonSaida, saida, erros)
+		return emitir("backup criar", falha(3, "estado_indisponivel", "Não foi possível registrar a intenção da cópia."), jsonSaida, saida, erros)
 	}
-	registrarFalha := func(local, remoto, motivo, mensagem string) resultado {
+	registrarFalha := func(codigo int, local, remoto, motivo, mensagem string) resultado {
 		estado.Local, estado.Remoto, estado.Erro = local, remoto, motivo
 		_ = gravarEstado(p, estado)
-		return falha(4, motivo, mensagem)
+		return falha(codigo, motivo, mensagem)
 	}
 
 	motor := copia.Motor{DiretorioPostgres: p.DiretorioPostgres, BinarioGPG: p.GPG.Binario, ChaveiroGPG: p.GPG.Chaveiro}
 	conjunto, err := motor.GerarSessao(ctx, p.banco(), p.Schema, p.RaizCopia, p.GPG.Destinatario, sessao)
 	if err != nil {
-		return emitir("backup criar", registrarFalha(estadoIncerto, estadoAusente, "backup_local_incerto", "A cópia local não foi confirmada; a intenção permanece incerta."), *jsonSaida, saida, erros)
+		return emitir("backup criar", registrarFalha(4, estadoIncerto, estadoAusente, "backup_local_incerto", "A cópia local não foi confirmada; a intenção permanece incerta."), jsonSaida, saida, erros)
 	}
 	estado.Conjunto = conjunto.Base
 	estado.ReciboSHA256 = conjunto.ReciboSHA256
 	estado.Local = estadoConfirmado
 	if err := gravarEstado(p, estado); err != nil {
-		return emitir("backup criar", falha(4, "estado_incerto", "A cópia local existe, mas o estado não foi confirmado."), *jsonSaida, saida, erros)
+		return emitir("backup criar", falha(4, "estado_incerto", "A cópia local existe, mas o estado não foi confirmado."), jsonSaida, saida, erros)
 	}
 	manifesto, err := motor.ConferirManifesto(p.banco(), p.Schema, p.RaizCopia, conjunto, p.GPG.Destinatario, p.Espelho.Diretorio)
 	if err != nil {
-		return emitir("backup criar", registrarFalha(estadoIncerto, estadoAusente, "backup_local_divergente", "A cópia local não passou na releitura do manifesto."), *jsonSaida, saida, erros)
+		return emitir("backup criar", registrarFalha(4, estadoIncerto, estadoAusente, "backup_local_divergente", "A cópia local não passou na releitura do manifesto."), jsonSaida, saida, erros)
 	}
 	estado.Manifesto = &manifesto
 	if err := gravarEstado(p, estado); err != nil {
-		return emitir("backup criar", falha(4, "estado_incerto", "A cópia local existe, mas o manifesto não foi persistido."), *jsonSaida, saida, erros)
+		return emitir("backup criar", falha(4, "estado_incerto", "A cópia local existe, mas o manifesto não foi persistido."), jsonSaida, saida, erros)
 	}
 	local, err := espelho.AbrirLocal(p.Espelho.Rclone, p.Espelho.Diretorio)
 	if err != nil {
-		return emitir("backup criar", registrarFalha(estadoConfirmado, estadoAusente, "espelho_indisponivel", "A cópia local está confirmada; o espelho não foi iniciado."), *jsonSaida, saida, erros)
+		return emitir("backup criar", registrarFalha(6, estadoConfirmado, estadoAusente, "espelho_indisponivel", "A cópia local está confirmada; o espelho não foi iniciado."), jsonSaida, saida, erros)
 	}
 	defer local.Close()
+
+	// O remoto fica pendente antes do primeiro byte para que uma queda não
+	// confunda "nunca tentado" com "upload possivelmente iniciado".
+	estado.Remoto = estadoPendente
+	if err := gravarEstado(p, estado); err != nil {
+		return emitir("backup criar", falha(4, "estado_incerto", "A cópia local existe, mas o estado pendente do remoto não foi persistido."), jsonSaida, saida, erros)
+	}
 	if err := local.Publicar(ctx, filepath.Join(p.RaizCopia, conjunto.Base), manifesto); err != nil {
-		return emitir("backup criar", registrarFalha(estadoConfirmado, estadoIncerto, "backup_remoto_incerto", "A cópia local está confirmada; o espelho ficou incerto e não será repetido às cegas."), *jsonSaida, saida, erros)
+		return emitir("backup criar", registrarFalha(4, estadoConfirmado, estadoIncerto, "backup_remoto_incerto", "A cópia local está confirmada; o espelho ficou incerto e não será repetido às cegas."), jsonSaida, saida, erros)
 	}
 	if err := local.Verificar(ctx, manifesto); err != nil {
-		return emitir("backup criar", registrarFalha(estadoConfirmado, estadoIncerto, "backup_remoto_divergente", "A cópia local está confirmada; a releitura remota falhou."), *jsonSaida, saida, erros)
+		return emitir("backup criar", registrarFalha(4, estadoConfirmado, estadoIncerto, "backup_remoto_divergente", "A cópia local está confirmada; a releitura remota falhou."), jsonSaida, saida, erros)
 	}
 	agora := time.Now().UTC()
 	estado.Remoto = estadoConfirmado
 	estado.RemotoConfirmadoEm = &agora
 	estado.Erro = ""
 	if err := gravarEstado(p, estado); err != nil {
-		return emitir("backup criar", falha(4, "estado_incerto", "As cópias existem, mas o estado final não foi confirmado."), *jsonSaida, saida, erros)
+		return emitir("backup criar", falha(4, "estado_incerto", "As cópias existem, mas o estado final não foi confirmado."), jsonSaida, saida, erros)
 	}
-	r := resultado{Codigo: 0, Motivo: "backup_confirmado", Mensagem: "Backup local e remoto confirmados.",
-		Dados: map[string]any{"conjunto": conjunto.Base, "tentativa": tentativa, "simulado": false, "perfil": p.Nome}}
-	return emitir("backup criar", r, *jsonSaida, saida, erros)
+	r := resultado{Codigo: 0, Motivo: "backup_confirmado",
+		Mensagem: fmt.Sprintf("Backup %s confirmado; local %s; remoto %s.", conjunto.Base, estado.Local, estado.Remoto),
+		Dados: map[string]any{"conjunto": conjunto.Base, "tentativa": tentativa, "simulado": false, "perfil": p.Nome,
+			"local": estado.Local, "remoto": estado.Remoto, "remoto_confirmado_em": estado.RemotoConfirmadoEm}}
+	return emitir("backup criar", r, jsonSaida, saida, erros)
 }
 
 func executarBackupListar(args []string, saida, erros io.Writer) int {
 	fs := novoFlagSet("backup listar")
-	jsonSaida := fs.Bool("json", false, "saída JSON")
+	fs.Bool("json", false, "saída JSON")
+	jsonSaida := contemJSON(args)
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
-		return emitir("backup listar", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao backup listar [--json]"), *jsonSaida, saida, erros)
+		return emitir("backup listar", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao backup listar [--json]"), jsonSaida, saida, erros)
 	}
 	p, err := carregarPerfil()
 	if err != nil {
-		return emitir("backup listar", falha(3, "perfil_nao_autorizado", "Perfil de manutenção inválido ou não autorizado."), *jsonSaida, saida, erros)
+		return emitir("backup listar", falha(3, "perfil_nao_autorizado", "Perfil de manutenção inválido ou não autorizado."), jsonSaida, saida, erros)
 	}
 	estados, inventario, err := lerEstados(p)
-	if err != nil || inventario != "conhecido" {
-		return emitir("backup listar", falha(3, "inventario_desconhecido", "Inventário de backups desconhecido ou inválido."), *jsonSaida, saida, erros)
+	if err != nil || inventario != estadoConhecido {
+		return emitir("backup listar", falha(3, "inventario_desconhecido", "Inventário de backups desconhecido ou inválido."), jsonSaida, saida, erros)
 	}
+	agora := time.Now().UTC()
 	lista := make([]resumoConjunto, 0, len(estados))
 	for _, e := range estados {
-		if e.Conjunto != "" && (e.Local == estadoConfirmado || e.Remoto == estadoConfirmado) {
-			lista = append(lista, resumo(e))
+		if operacaoDe(e) != operacaoBackup {
+			continue
 		}
+		if e.Conjunto == "" && !e.emPendencia() {
+			continue
+		}
+		lista = append(lista, resumo(e, agora))
 	}
-	r := resultado{Codigo: 0, Motivo: "conjuntos", Mensagem: fmt.Sprintf("%d conjunto(s) conhecido(s).", len(lista)),
+	mensagem := "Nenhum conjunto conhecido."
+	if len(lista) > 0 {
+		nomes := make([]string, 0, len(lista))
+		for _, c := range lista {
+			nomes = append(nomes, c.Conjunto)
+		}
+		mensagem = fmt.Sprintf("%d conjunto(s) conhecido(s): %s.", len(lista), strings.Join(nomes, ", "))
+	}
+	r := resultado{Codigo: 0, Motivo: "conjuntos", Mensagem: mensagem,
 		Dados: map[string]any{"conjuntos": lista}}
-	return emitir("backup listar", r, *jsonSaida, saida, erros)
+	return emitir("backup listar", r, jsonSaida, saida, erros)
 }
 
 func executarBackupVerificar(args []string, saida, erros io.Writer) int {
 	fs := novoFlagSet("backup verificar")
 	conjunto := fs.String("conjunto", "", "identificador do conjunto")
 	remoto := fs.Bool("remoto", false, "verifica a cópia remota")
-	jsonSaida := fs.Bool("json", false, "saída JSON")
+	fs.Bool("json", false, "saída JSON")
+	jsonSaida := contemJSON(args)
 	if fs.Parse(args) != nil || fs.NArg() != 0 || !regexpConjuntoValido(*conjunto) {
-		return emitir("backup verificar", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao backup verificar --conjunto ID [--remoto] [--json]"), *jsonSaida, saida, erros)
+		return emitir("backup verificar", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao backup verificar --conjunto ID [--remoto] [--json]"), jsonSaida, saida, erros)
 	}
 	p, err := carregarPerfil()
 	if err != nil {
-		return emitir("backup verificar", falha(3, "perfil_nao_autorizado", "Perfil de manutenção inválido ou não autorizado."), *jsonSaida, saida, erros)
+		return emitir("backup verificar", falha(3, "perfil_nao_autorizado", "Perfil de manutenção inválido ou não autorizado."), jsonSaida, saida, erros)
 	}
 	estados, inventario, err := lerEstados(p)
-	if err != nil || inventario != "conhecido" {
-		return emitir("backup verificar", falha(3, "inventario_desconhecido", "Inventário de backups desconhecido ou inválido."), *jsonSaida, saida, erros)
+	if err != nil || inventario != estadoConhecido {
+		return emitir("backup verificar", falha(3, "inventario_desconhecido", "Inventário de backups desconhecido ou inválido."), jsonSaida, saida, erros)
 	}
 	e, ok := buscarConjunto(estados, *conjunto)
 	if !ok {
-		return emitir("backup verificar", falha(3, "conjunto_ausente", "Conjunto não consta do inventário."), *jsonSaida, saida, erros)
+		return emitir("backup verificar", falha(3, "conjunto_ausente", "Conjunto não consta do inventário."), jsonSaida, saida, erros)
 	}
 	if *remoto {
 		if e.Remoto != estadoConfirmado {
-			return emitir("backup verificar", falha(3, "conjunto_divergente", "A cópia remota não está confirmada."), *jsonSaida, saida, erros)
+			return emitir("backup verificar", falha(3, "conjunto_divergente", "A cópia remota não está confirmada."), jsonSaida, saida, erros)
 		}
 	} else if e.Local != estadoConfirmado {
-		return emitir("backup verificar", falha(3, "conjunto_divergente", "A cópia local não está confirmada."), *jsonSaida, saida, erros)
+		return emitir("backup verificar", falha(3, "conjunto_divergente", "A cópia local não está confirmada."), jsonSaida, saida, erros)
 	}
 	origem := "local"
 	if *remoto {
 		if e.Manifesto == nil || e.Manifesto.Base != e.Conjunto || e.Manifesto.Destino != p.Espelho.Diretorio {
-			return emitir("backup verificar", falha(3, "conjunto_divergente", "O manifesto remoto não está disponível no estado."), *jsonSaida, saida, erros)
+			return emitir("backup verificar", falha(3, "conjunto_divergente", "O manifesto remoto não está disponível no estado."), jsonSaida, saida, erros)
 		}
 		origem = "remoto"
 		local, err := espelho.AbrirLocal(p.Espelho.Rclone, p.Espelho.Diretorio)
 		if err != nil {
-			return emitir("backup verificar", falha(3, "espelho_indisponivel", "O espelho não está disponível."), *jsonSaida, saida, erros)
+			return emitir("backup verificar", falha(6, "espelho_indisponivel", "O espelho não está disponível."), jsonSaida, saida, erros)
 		}
 		defer local.Close()
 		if err := local.Verificar(context.Background(), *e.Manifesto); err != nil {
-			return emitir("backup verificar", falha(3, "conjunto_divergente", "A cópia remota não confere."), *jsonSaida, saida, erros)
+			return emitir("backup verificar", falha(3, "conjunto_divergente", "A cópia remota não confere."), jsonSaida, saida, erros)
 		}
 	} else {
 		motor := copia.Motor{DiretorioPostgres: p.DiretorioPostgres, BinarioGPG: p.GPG.Binario, ChaveiroGPG: p.GPG.Chaveiro}
 		c := copia.Conjunto{Base: e.Conjunto, ReciboSHA256: e.ReciboSHA256}
 		if _, err := motor.ConferirManifesto(p.banco(), p.Schema, p.RaizCopia, c, p.GPG.Destinatario, p.Espelho.Diretorio); err != nil {
-			return emitir("backup verificar", falha(3, "conjunto_divergente", "O recibo ou os membros locais não conferem."), *jsonSaida, saida, erros)
+			return emitir("backup verificar", falha(3, "conjunto_divergente", "O recibo ou os membros locais não conferem."), jsonSaida, saida, erros)
 		}
 	}
-	r := resultado{Codigo: 0, Motivo: "integro", Mensagem: "Conjunto íntegro.",
-		Dados: map[string]any{"conjunto": e.Conjunto, "origem": origem, "integridade": "conferida"}}
-	return emitir("backup verificar", r, *jsonSaida, saida, erros)
+	r := resultado{Codigo: 0, Motivo: "integro",
+		Mensagem: fmt.Sprintf("Conjunto %s íntegro na origem %s.", e.Conjunto, origem),
+		Dados:    map[string]any{"conjunto": e.Conjunto, "origem": origem, "integridade": "conferida"}}
+	return emitir("backup verificar", r, jsonSaida, saida, erros)
 }
 
 var conjuntoValido = regexp.MustCompile(`^frequenciapp-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$`)

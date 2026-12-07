@@ -1,3 +1,4 @@
+// Despacha a CLI operacional nova e mantém o envelope JSON versionado.
 package manutencao
 
 import (
@@ -116,33 +117,51 @@ func novoFlagSet(nome string) *flag.FlagSet {
 	return fs
 }
 
+// contemJSON reconhece o pedido mesmo quando uma opção inválida interrompe o
+// parser antes de a flag ser lida.
+func contemJSON(args []string) bool {
+	for _, arg := range args {
+		if arg == "--json" {
+			return true
+		}
+	}
+	return false
+}
+
 func contextoOperacao() (context.Context, context.CancelFunc) {
 	ctx, parar := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	ctx, cancelar := context.WithTimeout(ctx, 10*time.Minute)
 	return ctx, func() { cancelar(); parar() }
 }
 
-func executarVersao(args []string, saida, erros io.Writer) int {
-	fs := novoFlagSet("versao")
-	jsonSaida := fs.Bool("json", false, "saída JSON")
-	if fs.Parse(args) != nil || fs.NArg() != 0 {
-		return emitir("versao", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao versao [--json]"), *jsonSaida, saida, erros)
-	}
-	estadoBuild := "desconhecido"
+func estadoBuild() string {
 	if bi, ok := debug.ReadBuildInfo(); ok {
 		for _, s := range bi.Settings {
 			if s.Key == "vcs.modified" {
 				if s.Value == "true" {
-					estadoBuild = "modificado"
-				} else if s.Value == "false" {
-					estadoBuild = "limpo"
+					return "modificado"
+				}
+				if s.Value == "false" {
+					return "limpo"
 				}
 			}
 		}
 	}
-	dados := map[string]any{"versao_motor": VersaoMotor, "revisao": Revisao, "estado_build": estadoBuild}
-	r := resultado{Codigo: 0, Motivo: "versao", Mensagem: "Versão do motor: " + VersaoMotor, Dados: dados}
-	return emitir("versao", r, *jsonSaida, saida, erros)
+	return "desconhecido"
+}
+
+func executarVersao(args []string, saida, erros io.Writer) int {
+	fs := novoFlagSet("versao")
+	fs.Bool("json", false, "saída JSON")
+	jsonSaida := contemJSON(args)
+	if fs.Parse(args) != nil || fs.NArg() != 0 {
+		return emitir("versao", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao versao [--json]"), jsonSaida, saida, erros)
+	}
+	build := estadoBuild()
+	dados := map[string]any{"versao_motor": VersaoMotor, "revisao": Revisao, "estado_build": build}
+	r := resultado{Codigo: 0, Motivo: "versao",
+		Mensagem: fmt.Sprintf("Versão do motor: %s; revisão: %s; build: %s.", VersaoMotor, Revisao, build), Dados: dados}
+	return emitir("versao", r, jsonSaida, saida, erros)
 }
 
 func perfilEhLaboratorio(p Perfil) bool { return p.Modo == "laboratorio" }

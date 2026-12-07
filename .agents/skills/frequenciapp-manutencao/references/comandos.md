@@ -35,7 +35,8 @@ frequenciapp-manutencao backup criar --json
 ```
 
 A simulação não executa dump, não cria estado e não envia ao espelho. A criação
-real exige perfil protegido e confirmação local e remota.
+real exige perfil protegido e confirmação local e remota. O estado remoto fica
+pendente antes do upload; uma falha incerta bloqueia nova cópia até conciliação.
 
 ## Restauração de laboratório
 
@@ -49,17 +50,13 @@ frequenciapp-manutencao restaurar \
 ```
 
 Trocar `local` por `remoto` para a cópia do espelho. A origem remota não usa a
-cópia local como fallback. O destino é fixo no perfil de laboratório.
+cópia local como fallback. O destino é fixo no perfil de laboratório. A intenção
+é registrada antes do efeito e uma pendência no mesmo destino bloqueia nova
+restauração até a conciliação.
 
 ## Diagnósticos legados
 
-Continuam disponíveis, com o contrato anterior:
-
-```bash
-frequenciapp-manutencao estado
-frequenciapp-manutencao status
-frequenciapp-manutencao status-go
-frequenciapp-manutencao comparar-compose
-frequenciapp-manutencao planejar-atualizacao
-frequenciapp-manutencao verificar-backup
-```
+Continuam disponíveis com o contrato anterior: `estado`, `status`, `status-go`,
+`comparar-compose`, `planejar-atualizacao` e `verificar-backup`. Consultar a
+ajuda do binário antes de usar argumentos, porque cada diagnóstico tem o próprio
+conjunto de opções.

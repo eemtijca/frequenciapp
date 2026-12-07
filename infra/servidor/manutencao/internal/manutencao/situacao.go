@@ -1,67 +1,94 @@
+// Consulta o perfil e o estado conhecido sem efeito.
 package manutencao
 
 import (
+	"fmt"
 	"io"
 	"time"
 )
 
+type pendencia struct {
+	Tentativa string `json:"tentativa"`
+	Operacao  string `json:"operacao"`
+	Conjunto  string `json:"conjunto,omitempty"`
+	Origem    string `json:"origem,omitempty"`
+	Destino   string `json:"destino,omitempty"`
+	Efeito    string `json:"efeito,omitempty"`
+	Erro      string `json:"erro,omitempty"`
+}
+
 type resumoConjunto struct {
+	Tentativa          string     `json:"tentativa"`
+	Operacao           string     `json:"operacao"`
 	Conjunto           string     `json:"conjunto"`
 	Formato            string     `json:"formato"`
 	CapturaIniciadaEm  time.Time  `json:"captura_iniciada_em"`
+	IdadeSegundos      int64      `json:"idade_segundos"`
 	Local              string     `json:"local"`
 	Remoto             string     `json:"remoto"`
 	RemotoConfirmadoEm *time.Time `json:"remoto_confirmado_em"`
+	Efeito             string     `json:"efeito,omitempty"`
 }
 
-func resumo(e Estado) resumoConjunto {
-	return resumoConjunto{Conjunto: e.Conjunto, Formato: e.Formato, CapturaIniciadaEm: e.CapturaIniciadaEm,
-		Local: e.Local, Remoto: e.Remoto, RemotoConfirmadoEm: e.RemotoConfirmadoEm}
+func resumo(e Estado, agora time.Time) resumoConjunto {
+	idade := int64(0)
+	if !e.CapturaIniciadaEm.IsZero() && agora.After(e.CapturaIniciadaEm) {
+		idade = int64(agora.Sub(e.CapturaIniciadaEm).Seconds())
+	}
+	return resumoConjunto{Tentativa: e.Tentativa, Operacao: operacaoDe(e), Conjunto: e.Conjunto,
+		Formato: e.Formato, CapturaIniciadaEm: e.CapturaIniciadaEm, IdadeSegundos: idade,
+		Local: e.Local, Remoto: e.Remoto, RemotoConfirmadoEm: e.RemotoConfirmadoEm, Efeito: e.Efeito}
 }
 
 func executarSituacao(args []string, saida, erros io.Writer) int {
 	fs := novoFlagSet("situacao")
-	jsonSaida := fs.Bool("json", false, "saída JSON")
+	fs.Bool("json", false, "saída JSON")
+	jsonSaida := contemJSON(args)
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
-		return emitir("situacao", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao situacao [--json]"), *jsonSaida, saida, erros)
+		return emitir("situacao", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao situacao [--json]"), jsonSaida, saida, erros)
 	}
 	p, err := carregarPerfil()
 	if err != nil {
-		return emitir("situacao", falha(3, "perfil_nao_autorizado", "Perfil de manutenção inválido ou não autorizado."), *jsonSaida, saida, erros)
+		return emitir("situacao", falha(3, "perfil_nao_autorizado", "Perfil de manutenção inválido ou não autorizado."), jsonSaida, saida, erros)
 	}
 	estados, inventario, err := lerEstados(p)
 	if err != nil {
 		inventario = estadoDesconhecido
 		estados = nil
 	}
+	agora := time.Now().UTC()
 	dados := map[string]any{
 		"perfil":            p.Nome,
 		"versao_motor":      VersaoMotor,
 		"revisao":           Revisao,
-		"observado_em":      time.Now().UTC(),
+		"estado_build":      estadoBuild(),
+		"observado_em":      agora,
 		"ultimo_local":      nil,
 		"ultimo_remoto":     nil,
 		"estado_inventario": inventario,
-		"pendencias":        []string{},
+		"pendencias":        make([]pendencia, 0),
 	}
 	if u := ultimoConfirmado(estados, "local"); u != nil {
-		dados["ultimo_local"] = resumo(*u)
+		dados["ultimo_local"] = resumo(*u, agora)
 	}
 	if u := ultimoConfirmado(estados, "remoto"); u != nil {
-		dados["ultimo_remoto"] = resumo(*u)
+		dados["ultimo_remoto"] = resumo(*u, agora)
 	}
-	var pendencias []string
+	pendencias := make([]pendencia, 0)
 	for _, e := range estados {
-		if e.Conjunto == "" || e.Local == estadoIncerto || e.Remoto == estadoIncerto {
-			pendencias = append(pendencias, e.Tentativa)
+		if !e.emPendencia() {
+			continue
 		}
+		pendencias = append(pendencias, pendencia{Tentativa: e.Tentativa, Operacao: operacaoDe(e),
+			Conjunto: e.Conjunto, Origem: e.Origem, Destino: e.Destino, Efeito: e.Efeito, Erro: e.Erro})
 	}
 	dados["pendencias"] = pendencias
-	r := resultado{Codigo: 0, Motivo: "situacao", Mensagem: "Situação consultada.", Dados: dados}
+	mensagem := fmt.Sprintf("Situação de %s: inventário %s; %d pendência(s).", p.Nome, inventario, len(pendencias))
+	r := resultado{Codigo: 0, Motivo: "situacao", Mensagem: mensagem, Dados: dados}
 	if inventario == estadoDesconhecido {
 		r.Codigo = 3
 		r.Motivo = "inventario_desconhecido"
 		r.Mensagem = "Inventário de backups desconhecido; consulte o perfil e o estado."
 	}
-	return emitir("situacao", r, *jsonSaida, saida, erros)
+	return emitir("situacao", r, jsonSaida, saida, erros)
 }

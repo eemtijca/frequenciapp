@@ -1,3 +1,4 @@
+// Persiste tentativas, estados local/remoto e pendências de forma atômica.
 package manutencao
 
 import (
@@ -22,6 +23,7 @@ type Estado struct {
 	Versao             int                `json:"versao"`
 	Perfil             string             `json:"perfil"`
 	Tentativa          string             `json:"tentativa"`
+	Operacao           string             `json:"operacao,omitempty"`
 	Conjunto           string             `json:"conjunto,omitempty"`
 	ReciboSHA256       string             `json:"reciboSha256,omitempty"`
 	Formato            string             `json:"formato"`
@@ -30,6 +32,9 @@ type Estado struct {
 	Remoto             string             `json:"remoto"`
 	RemotoConfirmadoEm *time.Time         `json:"remotoConfirmadoEm,omitempty"`
 	Manifesto          *espelho.Manifesto `json:"manifesto,omitempty"`
+	Efeito             string             `json:"efeito,omitempty"`
+	Origem             string             `json:"origem,omitempty"`
+	Destino            string             `json:"destino,omitempty"`
 	AtualizadoEm       time.Time          `json:"atualizadoEm"`
 	Erro               string             `json:"erro,omitempty"`
 }
@@ -39,8 +44,56 @@ const (
 	estadoPendente     = "pendente"
 	estadoConfirmado   = "confirmado"
 	estadoIncerto      = "incerto"
+	estadoConhecido    = "conhecido"
 	estadoDesconhecido = "desconhecido"
+
+	operacaoBackup      = "backup"
+	operacaoRestauracao = "restauracao"
+
+	efeitoPendente   = "pendente"
+	efeitoConfirmado = "confirmado"
+	efeitoIncerto    = "incerto"
+	efeitoRecusado   = "recusado"
 )
+
+func operacaoDe(e Estado) string {
+	if e.Operacao == "" {
+		return operacaoBackup
+	}
+	return e.Operacao
+}
+
+// emPendencia cobre tanto uma cópia incompleta ou incerta quanto uma
+// restauração que pode ter começado sem confirmação final.
+func (e Estado) emPendencia() bool {
+	switch operacaoDe(e) {
+	case operacaoRestauracao:
+		return e.Efeito != efeitoConfirmado && e.Efeito != efeitoRecusado
+	default:
+		return e.Conjunto == "" || e.Local == estadoPendente || e.Local == estadoIncerto ||
+			e.Remoto == estadoPendente || e.Remoto == estadoIncerto
+	}
+}
+
+func pendenciaBackup(estados []Estado) *Estado {
+	for i := range estados {
+		e := &estados[i]
+		if operacaoDe(*e) == operacaoBackup && e.emPendencia() {
+			return e
+		}
+	}
+	return nil
+}
+
+func pendenciaRestauracao(estados []Estado, destino string) *Estado {
+	for i := range estados {
+		e := &estados[i]
+		if operacaoDe(*e) == operacaoRestauracao && e.Destino == destino && e.emPendencia() {
+			return e
+		}
+	}
+	return nil
+}
 
 func novaTentativa() (string, error) {
 	var b [16]byte
@@ -76,6 +129,9 @@ func gravarEstado(p Perfil, e Estado) error {
 	}
 	e.Versao = versaoEstado
 	e.Perfil = p.Nome
+	if e.Operacao == "" {
+		e.Operacao = operacaoBackup
+	}
 	if e.Formato == "" {
 		e.Formato = "go"
 	}
@@ -151,13 +207,16 @@ func lerEstados(p Perfil) ([]Estado, string, error) {
 		}
 		return estados[i].CapturaIniciadaEm.After(estados[j].CapturaIniciadaEm)
 	})
-	return estados, "conhecido", nil
+	return estados, estadoConhecido, nil
 }
 
 func ultimoConfirmado(estados []Estado, destino string) *Estado {
 	var melhor *Estado
 	for i := range estados {
 		e := &estados[i]
+		if operacaoDe(*e) != operacaoBackup {
+			continue
+		}
 		ok := false
 		switch destino {
 		case "local":
@@ -178,7 +237,7 @@ func ultimoConfirmado(estados []Estado, destino string) *Estado {
 
 func buscarConjunto(estados []Estado, conjunto string) (Estado, bool) {
 	for _, e := range estados {
-		if e.Conjunto == conjunto {
+		if operacaoDe(e) == operacaoBackup && e.Conjunto == conjunto {
 			return e, true
 		}
 	}

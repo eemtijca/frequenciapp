@@ -23,8 +23,8 @@ válidos e não são alterados por este contrato.
   "comando": "backup criar",
   "codigo": 0,
   "motivo": "backup_confirmado",
-  "mensagem": "Backup local e remoto confirmados.",
-  "dados": {}
+  "mensagem": "Backup frequenciapp-... confirmado; local confirmado; remoto confirmado.",
+  "dados": { "local": "confirmado", "remoto": "confirmado" }
 }
 ```
 
@@ -55,9 +55,11 @@ frequenciapp-manutencao situacao [--json]
 ```
 
 Lê o perfil e o estado publicado. Não sonda o remoto e não escreve.
-Informa perfil, versão do motor, revisão, instante da observação, último
-conjunto local/remoto conhecido, estado do inventário e pendências.
-Inventário vazio conhecido é diferente de inventário desconhecido.
+Informa perfil, versão do motor, revisão, estado de build, instante da
+observação, último conjunto local/remoto conhecido, idade calculada desde o
+início da captura, estado do inventário e pendências com tentativa, operação,
+conjunto, origem, destino, efeito e erro. Inventário vazio conhecido é diferente
+de inventário desconhecido.
 
 ### `backup criar`
 
@@ -66,8 +68,10 @@ frequenciapp-manutencao backup criar [--motivo manual] [--simular] [--json]
 ```
 
 Produz o dump cifrado, publica a cópia local e confirma o espelho sintético.
-O estado distingue `local-confirmado` e `remoto-confirmado`. Um upload incerto
-preserva a cópia local e não é repetido às cegas.
+O estado distingue `local-confirmado` e `remoto-confirmado`. Antes do primeiro
+byte remoto, o estado muda para `remoto-pendente`; um upload incerto preserva a
+cópia local, fica `incerto` e não é repetido às cegas. A saída inclui `local`,
+`remoto` e `remoto_confirmado_em`.
 
 `--simular` não adquire trava, não grava estado, não executa dump e não envia
 nada. Não existe alias `--sim`.
@@ -78,8 +82,9 @@ nada. Não existe alias `--sim`.
 frequenciapp-manutencao backup listar [--json]
 ```
 
-Lista conjuntos conhecidos do mais recente ao mais antigo. Não escreve e não
-consulta o remoto.
+Lista conjuntos conhecidos do mais recente ao mais antigo, inclusive pendentes
+e incertos, com idade, estado local/remoto e confirmação remota. Não escreve e
+não consulta o remoto.
 
 ### `backup verificar`
 
@@ -100,8 +105,11 @@ frequenciapp-manutencao restaurar --conjunto ID --origem local|remoto \
 
 Só admite perfil de laboratório, destino vazio, distinto e previamente
 provisionado. `--confirmar` registra intenção; a autorização vem do perfil
-protegido. A origem remota não usa a cópia local como fallback.
-Nenhuma restauração de produção é admitida neste recorte.
+protegido. A intenção e o efeito por destino são gravados antes e depois da
+operação; uma tentativa pendente no mesmo destino bloqueia outra restauração até
+a conciliação. A origem remota não usa a cópia local como fallback e o estágio
+temporário é removido ao final. Nenhuma restauração de produção é admitida neste
+recorte.
 
 ### `versao`
 
@@ -115,13 +123,20 @@ Informa versão do motor, revisão e estado de build (`limpo`, `modificado` ou
 ## Perfil de laboratório
 
 O perfil fica em `/etc/frequenciapp/manutencao/perfil.json`, fora do checkout,
-com dono e modo protegidos. Ele fixa:
+como arquivo regular do usuário da CLI, com modo `0600` ou `0640`, sem symlink e
+com tamanho máximo de 64 KiB. A CLI recusa dono, modo, symlink ou substituição do
+arquivo no meio da leitura. Ele fixa:
 
-- raízes de controle, cópia, estágio, trava, banco, GPG e espelho;
+- raízes de controle, cópia, estágio e espelho, sem sobreposição;
+- a trava fixa em `RaizCopia/.copia.lock`, compartilhada com o motor de cópia;
 - banco de origem e banco de destino de laboratório;
 - schema, diretório PostgreSQL, binário e chaveiro GPG;
 - espelho local sintético e binário do rclone;
 - nome do perfil de destino.
+
+Os binários de PostgreSQL, GPG e rclone precisam ser arquivos regulares, sem
+symlink, com dono atual ou root, sem escrita para grupo ou outros, e o diretório
+pai também não pode ser gravável por grupo ou outros.
 
 O perfil de produção não é admitido por este recorte. Nenhuma flag ou variável
 de ambiente escolhe banco, chave, destino ou habilita escrita.
@@ -129,12 +144,15 @@ de ambiente escolhe banco, chave, destino ou habilita escrita.
 ## Estado
 
 O estado fica sob a raiz de controle, fora das cópias. Cada tentativa tem um
-registro durável com perfil, tentativa, conjunto, recibo, início da captura,
-estado local/remoto e manifesto de transporte.
+registro durável com perfil, tentativa, operação, conjunto, recibo, início da
+captura, estado local/remoto, manifesto de transporte e, na restauração, origem,
+destino e efeito (`pendente`, `confirmado`, `incerto` ou `recusado`).
 
 - Queda entre efeito e registro deixa a tentativa pendente/incerta.
 - Conjunto órfão não vira confirmado por listagem.
 - Upload incerto não autoriza republicar, apagar ou reparar.
+- Uma pendência de backup bloqueia nova cópia até a conciliação; uma pendência
+  de restauração bloqueia novo efeito no mesmo destino.
 - Nenhuma remoção é feita por esta CLI neste recorte.
 - `ultimo-backup.json` não é escrito nem usado.
 
