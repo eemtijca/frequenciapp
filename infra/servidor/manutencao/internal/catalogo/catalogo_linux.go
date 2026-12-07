@@ -28,8 +28,9 @@ var (
 // Custodiante mantém a raiz privada do catálogo. A publicação usa a trava
 // operacional já adquirida pelo chamador; não readquire a trava.
 type Custodiante struct {
-	raiz *os.Root
-	uid  uint32
+	raiz    *os.Root
+	uid     uint32
+	escrita bool
 }
 
 func Abrir(diretorio string, uid uint32) (*Custodiante, error) {
@@ -63,7 +64,7 @@ func (c *Custodiante) Fechar() error {
 // PublicarIntegral grava um registro novo, sincroniza arquivo e diretório,
 // relê os bytes e devolve o digest do catálogo vinculado à intenção.
 func (c *Custodiante) PublicarIntegral(ctx context.Context, a rotina.Adocao, cat rotina.CatalogoDropbox, intencaoSHA256 string) (string, error) {
-	if c == nil || c.raiz == nil || ctx == nil || ctx.Err() != nil || !hexSHA256.MatchString(intencaoSHA256) || !cat.Manifesto.Valido() ||
+	if c == nil || c.raiz == nil || !c.escrita || ctx == nil || ctx.Err() != nil || !hexSHA256.MatchString(intencaoSHA256) || !cat.Manifesto.Valido() ||
 		!baseValida.MatchString(cat.Conjunto.Base) || cat.Conjunto.Base != cat.Manifesto.Base {
 		return "", errCatalogo
 	}

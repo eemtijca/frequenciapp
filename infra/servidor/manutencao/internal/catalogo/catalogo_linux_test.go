@@ -58,6 +58,7 @@ func TestPublicarIntegralSemSobrescrita(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.escrita = true
 	defer c.Fechar()
 	digest, err := c.PublicarIntegral(context.Background(), a, cat, strings.Repeat("e", 64))
 	if err != nil {
@@ -86,5 +87,21 @@ func TestPublicarIntegralSemSobrescrita(t *testing.T) {
 	b, err = os.ReadFile(filepath.Join(dir, cat.Conjunto.Base+".catalogo.json"))
 	if err != nil || string(b) != string(antes) {
 		t.Fatal("catálogo foi alterado após a recusa")
+	}
+}
+
+func TestCustodianteRecusaEscritaSemCapacidade(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Abrir(dir, uint32(os.Geteuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Fechar()
+	a, cat := cenarioCatalogo(t)
+	if _, err := c.PublicarIntegral(t.Context(), a, cat, strings.Repeat("e", 64)); err == nil {
+		t.Fatal("custodiante publicou sem capacidade")
 	}
 }

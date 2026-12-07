@@ -90,3 +90,9 @@ A agenda da aplicação, o backup de planilhas, a renovação de certificado e o
 As unidades usam `ExecStart` direto, sem `env -i`. O `env -i` apagaria `LISTEN_FDS`, `LISTEN_PID`, `LISTEN_FDNAMES` e `NOTIFY_SOCKET` antes da leitura. Cada serviço captura o endereço de notificação e valida os descritores herdados antes de qualquer limpeza; o executor continua recebendo apenas o ambiente construído pelo lançador.
 
 `FDSTORE=1` é enviado como campo da mensagem `sd_notify`, não lido do ambiente. O guardião envia o descritor pelo notificador capturado e prova a retenção pelo D-Bus.
+
+## Candidato inativo
+
+O binário normal do candidato não consegue escrever: a entrada do lançador recusa antes da composição e do executor, e os servidores do journal e do catálogo recusam intenção, desfecho e publicação antes de qualquer byte. O caminho positivo existe apenas em testes internos; não há configuração, marcador ou variável de ambiente que o habilite. O assinador, as duas decisões e a guarda final são requisitos da ativação.
+
+O guardião usa autorização inicial, preparação durável e sessão. Perda de continuidade não emite `READY=1`, preserva a pendência e sai com código 78; a unidade usa `RestartPreventExitStatus=78`.

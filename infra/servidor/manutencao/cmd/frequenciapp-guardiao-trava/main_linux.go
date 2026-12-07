@@ -80,6 +80,7 @@ func main() {
 	if travaHerdada != nil {
 		defer travaHerdada.Close()
 	}
+	os.Clearenv()
 	servidor, err := guardiao.AbrirServidor(cfg, travaHerdada, unix)
 	if err != nil {
 		_ = unix.Close()
@@ -93,11 +94,10 @@ func main() {
 		}
 	}
 	if servidor.PerdaContinuidade() {
-		_ = notificador.Estado("continuidade perdida; somente diagnostico")
-		if err := sdnotify.Pronto(); err != nil {
-			os.Exit(3)
-		}
-	} else if err := servidor.Pronto(); err != nil {
+		_ = notificador.Estado("continuidade perdida; sem prontidao operacional")
+		os.Exit(78)
+	}
+	if err := servidor.Pronto(); err != nil {
 		os.Exit(3)
 	}
 	ctx, cancelar := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)

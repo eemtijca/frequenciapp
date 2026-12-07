@@ -230,7 +230,7 @@ func peerConfere(c *net.UnixConn, uid, gid uint32) bool {
 
 // ExecutarLancador inicia o executor sem capacidades e serve a prova.
 func ExecutarLancador(ctx context.Context, args []string, saida io.Writer, prova, journal *net.UnixListener) int {
-	if len(args) != 2 || args[0] != "backup" || args[1] != "agendado" {
+	if len(args) != 2 || args[0] != "backup" || args[1] != "agendado" || !escritaCatalogoHabilitada {
 		return responder(saida, resposta{Resultado: "operacao_recusada"}, 3)
 	}
 	f := fonte{raizAdministrativa, 0}

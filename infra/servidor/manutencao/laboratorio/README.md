@@ -51,3 +51,15 @@ O helper e as unidades usam apenas caminhos `/run/lab` e o usuário sintético `
 - O guardião usa autorização inicial, preparação durável e sessão; uma preparação órfã ou sessão sem descritor bloqueia nova aquisição.
 - O teste de parada explícita não deve ser usado como prova de continuidade; a unidade pode ser coletada e o store liberado. A sessão durável é a barreira contra reaquisição.
 - O hardening completo continua pendente de ambiente com `CAP_SYS_ADMIN` efetivo.
+
+## Evidência da unidade real do guardião
+
+Além das unidades sintéticas, a unidade real do guardião foi executada no Podman rootless com `ExecStart` direto, `Type=notify`, FDSTORE e D-Bus interno:
+
+- primeira aquisição criou preparação, session após a prova do FDSTORE e removeu a preparação;
+- `DumpFileDescriptorStore` devolveu `trava` com o dispositivo/inode esperados;
+- concorrente independente ficou bloqueado;
+- `LAB_SENTINEL` não apareceu em `/proc/<MainPID>/environ`, comprovando a limpeza do ambiente;
+- após parada/coleta e reativação por socket, a sessão sem descritor fez o guardião sair com 78, sem READY, sem nova trava e com a pendência preservada.
+
+O hardening completo continua pendente; a unidade de laboratório usa menos proteções que a unidade candidata.

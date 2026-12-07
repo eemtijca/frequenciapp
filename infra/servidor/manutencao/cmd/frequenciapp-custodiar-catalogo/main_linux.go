@@ -76,6 +76,7 @@ func main() {
 	if dec.Decode(&cfg) != nil || !errors.Is(dec.Decode(&struct{}{}), io.EOF) {
 		os.Exit(3)
 	}
+	os.Clearenv()
 	servidor, err := catalogo.AbrirServidor(cfg)
 	if err != nil {
 		os.Exit(3)

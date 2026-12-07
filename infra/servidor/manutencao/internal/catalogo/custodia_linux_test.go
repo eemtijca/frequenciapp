@@ -90,6 +90,7 @@ func TestCustodianteSeguraTravaEPublicaSemSobrescrita(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.escrita = true
 	defer s.Fechar()
 	ctx, cancelar := context.WithCancel(t.Context())
 	defer cancelar()
@@ -224,5 +225,14 @@ func TestVerificarRegistroIndependente(t *testing.T) {
 	}
 	if _, err := VerificarRegistro(journal, catalogoDir, operacao, alvo, strings.Repeat("c", 64)); err == nil {
 		t.Fatal("plano divergente aceito")
+	}
+}
+
+func TestServidorCatalogoRecusaEscritaSemCapacidade(t *testing.T) {
+	srv := &Servidor{escrita: false}
+	sessao := &sessaoServidor{}
+	_, err := sessao.executar(srv, t.Context(), pedido{Acao: "publicar"})
+	if err == nil {
+		t.Fatal("publicação aceita sem capacidade de escrita")
 	}
 }

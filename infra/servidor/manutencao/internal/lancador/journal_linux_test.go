@@ -13,6 +13,7 @@ import (
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/guardiao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/journalrpc"
 )
 
 func TestEscritorJournalPublicaBytesCanonicos(t *testing.T) {
@@ -101,7 +102,7 @@ func TestEscritorJournalPublicaBytesCanonicos(t *testing.T) {
 		gidExecutor: uint32(os.Getegid()), gidCustodia: uint32(os.Getegid()), chave: privada,
 		chaveGuardiao: guardaPublica, guarda: clienteGuarda,
 		pino:       guardiao.Pino{Dispositivo: uint64(st.Dev), Inode: st.Ino},
-		composicao: strings.Repeat("d", 64), unidade: "teste.service", socket: socket}
+		composicao: strings.Repeat("d", 64), unidade: "teste.service", escrita: true, socket: socket}
 	defer s.Fechar()
 	_ = time.Now()
 	ctx, cancelar := context.WithCancel(t.Context())
@@ -130,5 +131,15 @@ func TestEscritorJournalPublicaBytesCanonicos(t *testing.T) {
 	}
 	if err := cliente.PublicarDesfecho(t.Context(), execucao.Tentativa{Operacao: operacao}, desfecho); err == nil {
 		t.Fatal("segundo desfecho aceito")
+	}
+}
+
+func TestJournalRecusaEscritaSemCapacidade(t *testing.T) {
+	s := &journalServidor{escrita: false}
+	if _, err := s.executar(t.Context(), journalrpc.Pedido{Versao: journalrpc.Versao, Acao: "intencao"}); err == nil {
+		t.Fatal("intenção aceita sem capacidade")
+	}
+	if _, err := s.executar(t.Context(), journalrpc.Pedido{Versao: journalrpc.Versao, Acao: "desfecho"}); err == nil {
+		t.Fatal("desfecho aceito sem capacidade")
 	}
 }

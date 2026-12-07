@@ -37,6 +37,7 @@ type journalServidor struct {
 	pino          guardiao.Pino
 	composicao    string
 	unidade       string
+	escrita       bool
 	socket        string
 }
 
@@ -185,7 +186,7 @@ func (s *journalServidor) atender(ctx context.Context, c *net.UnixConn) {
 }
 
 func (s *journalServidor) executar(ctx context.Context, p journalrpc.Pedido) (string, error) {
-	if ctx == nil || ctx.Err() != nil {
+	if ctx == nil || ctx.Err() != nil || !s.escrita {
 		return "", errComposicao
 	}
 	switch p.Acao {

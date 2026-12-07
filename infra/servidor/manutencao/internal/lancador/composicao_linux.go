@@ -266,7 +266,7 @@ func timeDurationMillis(ms int64) time.Duration { return time.Duration(ms) * tim
 // ExecutarBackupAgendado é a entrada candidata. A assinatura da CLI é fixa:
 // qualquer outro pedido é recusado antes de abrir a composição.
 func ExecutarBackupAgendado(ctx context.Context, args []string, saida io.Writer) int {
-	if len(args) != 2 || args[0] != "backup" || args[1] != "agendado" {
+	if len(args) != 2 || args[0] != "backup" || args[1] != "agendado" || !escritaCatalogoHabilitada {
 		return responder(saida, resposta{Resultado: "operacao_recusada"}, 3)
 	}
 	f := fonte{raizAdministrativa, 0}

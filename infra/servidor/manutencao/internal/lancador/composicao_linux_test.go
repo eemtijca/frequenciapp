@@ -183,6 +183,17 @@ func base64Chave(chave ed25519.PublicKey) string {
 	return base64.StdEncoding.EncodeToString(chave)
 }
 
+func TestEntradaCandidataRecusaBackupAgendadoSemCapacidade(t *testing.T) {
+	var out bytes.Buffer
+	if codigo := ExecutarLancador(t.Context(), []string{"backup", "agendado"}, &out, nil, nil); codigo != 3 || !strings.Contains(out.String(), "operacao_recusada") {
+		t.Fatalf("lançador aceitou partida sem capacidade: código %d, saída %s", codigo, out.String())
+	}
+	out.Reset()
+	if codigo := ExecutarBackupAgendado(t.Context(), []string{"backup", "agendado"}, &out); codigo != 3 || !strings.Contains(out.String(), "operacao_recusada") {
+		t.Fatalf("executor aceitou partida sem capacidade: código %d, saída %s", codigo, out.String())
+	}
+}
+
 func TestEntradaCandidataRecusaForaDoBackupAgendado(t *testing.T) {
 	for _, args := range [][]string{nil, {"backup"}, {"backup", "manual"}, {"status"}, {"backup", "agendado", "extra"}} {
 		var out bytes.Buffer

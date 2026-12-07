@@ -85,6 +85,7 @@ type Servidor struct {
 	chave       ed25519.PrivateKey
 	notificador *sdnotify.Notificador
 	listener    *net.UnixListener
+	escrita     bool
 	mu          sync.Mutex
 	ativo       bool
 }
@@ -292,6 +293,9 @@ type sessaoServidor struct {
 }
 
 func (s *sessaoServidor) executar(srv *Servidor, ctx context.Context, p pedido) (resposta, error) {
+	if !srv.escrita {
+		return resposta{}, errCustodia
+	}
 	switch p.Acao {
 	case "adquirir":
 		if s.adquirido || p.Trava != srv.cfg.PinoTrava || srv.guarda.ConferirCom(ctx, srv.cfg.PinoTrava) != nil {

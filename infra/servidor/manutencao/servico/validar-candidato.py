@@ -171,7 +171,7 @@ def validar(binario, lancador, helper, custodia, guardiao, scratch):
             "UnsetEnvironment": "LD_AUDIT LD_LIBRARY_PATH LD_PRELOAD TZ ZONEINFO",
             "ExecStart": f"{GUARDIAO} {CONFIG_GUARDIAO}",
             "StandardInput": "null", "StandardOutput": "journal", "StandardError": "journal",
-            "Restart": "on-failure", "RestartSec": "1s", "TimeoutStartSec": "2min",
+            "Restart": "on-failure", "RestartPreventExitStatus": "78", "RestartSec": "1s", "TimeoutStartSec": "2min",
             "TimeoutStopSec": "30s", "KillMode": "control-group", "UMask": "0077",
             "NoNewPrivileges": "yes", "CapabilityBoundingSet": "", "ProtectSystem": "strict",
             "ProtectHome": "yes", "PrivateTmp": "yes", "PrivateDevices": "yes",
