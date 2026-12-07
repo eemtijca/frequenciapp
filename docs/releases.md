@@ -36,7 +36,7 @@ As entradas do changelog vêm dos títulos dos pull requests, escritos no presen
 
 ## Backup, compatibilidade e recuperação
 
-A publicação de imagens usa `cancel-in-progress:false` e uma chave comum por destino. O migrador mantém as duas travas consultivas e a conferência de checksums.
+A publicação de imagens usa `cancel-in-progress:false` e uma chave por versão. O migrador mantém as duas travas consultivas e a conferência de checksums.
 
 A auto-hospedagem mantém o backup obrigatório em `scripts/servidor/atualizar.sh` e o hook `backup-gate` do Kubernetes. A produção da escola fica na VPS; o antigo caminho Vercel não faz parte do fluxo de release.
 

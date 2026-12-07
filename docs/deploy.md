@@ -132,11 +132,13 @@ permanecem nos ADRs.
 ## Preview em schema do mesmo banco
 
 `schema-preview.yml` valida propostas de pull request sem segredos de banco,
-credenciais de plataforma ou provisionamento. A criação, a migração e a remoção
-de `preview_pr_<n>` ficam em `schema-preview-confiavel.yml`, por dispatch na
-`main`, com revisão em `PREVIEW_TRUSTED_SHA` e o gate
-`PREVIEW_MANUTENCAO_APROVADA`. O environment `preview`, suas aprovações e os
-grants precisam ser confirmados pelo mantenedor do repositório.
+credenciais de plataforma ou provisionamento. A manutenção do banco existente
+(faxina, limpeza e fallback) fica em `schema-preview-confiavel.yml`, por dispatch
+na `main`, com revisão em `PREVIEW_TRUSTED_SHA` e o gate
+`PREVIEW_MANUTENCAO_APROVADA`. O preparo automático de PR continua suspenso; o
+script `preview-schema.mjs` mantém a ação manual `preparar`, mas nenhum workflow
+a chama neste recorte. O environment `preview`, suas aprovações e os grants
+precisam ser confirmados pelo mantenedor do repositório.
 
 O schema do runtime é escolhido por `DATABASE_SCHEMA` ou pelo parâmetro da URL;
 sem os dois, o padrão é `public`. A escolha não cria login nem comprova
