@@ -167,15 +167,15 @@ type sessaoValidade struct {
 }
 
 type Sessao struct {
-	Raiz   *os.Root
-	Trava  *os.File
+	raiz   *os.Root
+	trava  *os.File
 	estado *sessaoValidade
 	dona   bool
 }
 
 // Valida informa se a sessão dona ainda mantém a aquisição compartilhada.
 func (s *Sessao) Valida() bool {
-	if s == nil || s.Raiz == nil || s.Trava == nil || s.estado == nil {
+	if s == nil || s.raiz == nil || s.trava == nil || s.estado == nil {
 		return false
 	}
 	s.estado.mu.Lock()
@@ -212,7 +212,7 @@ func (s *Sessao) Derivar(raiz *os.Root) (*Sessao, error) {
 	if !s.Valida() || raiz == nil {
 		return nil, errors.New("Sessão de exclusão inválida para derivação.")
 	}
-	return &Sessao{Raiz: raiz, Trava: s.Trava, estado: s.estado, dona: false}, nil
+	return &Sessao{raiz: raiz, trava: s.trava, estado: s.estado, dona: false}, nil
 }
 
 // AbrirSessao abre uma raiz privada e adquire a trava existente no caminho
@@ -239,7 +239,7 @@ func AbrirSessao(diretorio, trava string) (*Sessao, error) {
 		_ = raiz.Close()
 		return nil, falha
 	}
-	return &Sessao{Raiz: raiz, Trava: f, estado: &sessaoValidade{ativa: true}, dona: true}, nil
+	return &Sessao{raiz: raiz, trava: f, estado: &sessaoValidade{ativa: true}, dona: true}, nil
 }
 
 // Fechar invalida a sessão dona, encerra a trava e fecha a raiz. Uma sessão
@@ -260,17 +260,17 @@ func (s *Sessao) Fechar() error {
 		s.estado.mu.Unlock()
 	}
 	if !s.dona {
-		if s.Raiz != nil {
-			return s.Raiz.Close()
+		if s.raiz != nil {
+			return s.raiz.Close()
 		}
 		return nil
 	}
 	var errs []error
-	if s.Trava != nil {
-		errs = append(errs, s.Trava.Close())
+	if s.trava != nil {
+		errs = append(errs, s.trava.Close())
 	}
-	if s.Raiz != nil {
-		errs = append(errs, s.Raiz.Close())
+	if s.raiz != nil {
+		errs = append(errs, s.raiz.Close())
 	}
 	return errors.Join(errs...)
 }
@@ -288,7 +288,7 @@ func (m Motor) GerarComVinculo(ctx context.Context, origem Banco, schema, direto
 	if err != nil {
 		return Conjunto{}, err
 	}
-	s := &Sessao{Raiz: raiz, Trava: trava, estado: &sessaoValidade{ativa: true}, dona: true}
+	s := &Sessao{raiz: raiz, trava: trava, estado: &sessaoValidade{ativa: true}, dona: true}
 	defer s.Fechar()
 	return m.GerarSessaoComVinculo(ctx, origem, schema, diretorio, chave, s, vincular)
 }
@@ -301,14 +301,14 @@ func (m Motor) GerarSessao(ctx context.Context, origem Banco, schema, diretorio,
 
 // GerarSessaoComVinculo persiste o vínculo antes do rename que publica o conjunto.
 func (m Motor) GerarSessaoComVinculo(ctx context.Context, origem Banco, schema, diretorio, chave string, s *Sessao, vincular func(Conjunto) error) (Conjunto, error) {
-	if !s.Valida() || s.Raiz.Name() != diretorio {
+	if !s.Valida() || s.raiz.Name() != diretorio {
 		return Conjunto{}, errors.New("Sessão de cópia inválida ou fora da raiz validada.")
 	}
 	if err := s.iniciarOperacao(); err != nil {
 		return Conjunto{}, err
 	}
 	defer s.encerrarOperacao()
-	return m.gerarComRaiz(ctx, origem, schema, diretorio, chave, "", s.Raiz, vincular)
+	return m.gerarComRaiz(ctx, origem, schema, diretorio, chave, "", s.raiz, vincular)
 }
 
 func (m Motor) gerarComRaiz(ctx context.Context, origem Banco, schema, diretorio, chave, ambiente string, raiz *os.Root, vincular func(Conjunto) error) (Conjunto, error) {
@@ -494,7 +494,7 @@ func (m Motor) Restaurar(ctx context.Context, origem, destino Banco, schema, dir
 	if err != nil {
 		return err
 	}
-	s := &Sessao{Raiz: raiz, Trava: trava, estado: &sessaoValidade{ativa: true}, dona: true}
+	s := &Sessao{raiz: raiz, trava: trava, estado: &sessaoValidade{ativa: true}, dona: true}
 	defer s.Fechar()
 	return m.RestaurarSessao(ctx, origem, destino, schema, diretorio, c, chave, s)
 }
@@ -509,7 +509,7 @@ func (m Motor) RestaurarAutorizado(ctx context.Context, origem, destino Banco, s
 	if err != nil {
 		return err
 	}
-	s := &Sessao{Raiz: raiz, Trava: trava, estado: &sessaoValidade{ativa: true}, dona: true}
+	s := &Sessao{raiz: raiz, trava: trava, estado: &sessaoValidade{ativa: true}, dona: true}
 	defer s.Fechar()
 	return m.RestaurarAutorizadoSessao(ctx, origem, destino, schema, diretorio, c, chave, autorizar, s)
 }
@@ -530,7 +530,7 @@ func (m Motor) RestaurarAutorizadoSessao(ctx context.Context, origem, destino Ba
 	if err := m.validar(schema, chave); err != nil {
 		return err
 	}
-	if !s.Valida() || s.Raiz.Name() != diretorio {
+	if !s.Valida() || s.raiz.Name() != diretorio {
 		return errors.New("Sessão de restauração inválida ou fora da raiz validada.")
 	}
 	if err := s.iniciarOperacao(); err != nil {
@@ -542,11 +542,11 @@ func (m Motor) RestaurarAutorizadoSessao(ctx context.Context, origem, destino Ba
 	}
 	ctx, cancel := context.WithTimeout(ctx, prazo)
 	defer cancel()
-	li, _, err := conferirRecibo(s.Raiz, c, origem, schema, m.cifra(), chave)
+	li, _, err := conferirRecibo(s.raiz, c, origem, schema, m.cifra(), chave)
 	if err != nil {
 		return err
 	}
-	cifra, err := abrirArtefato(s.Raiz, filepath.Join(c.Base, li.Nome), m.limiteCifra())
+	cifra, err := abrirArtefato(s.raiz, filepath.Join(c.Base, li.Nome), m.limiteCifra())
 	if err != nil {
 		return err
 	}

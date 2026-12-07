@@ -229,8 +229,8 @@ func TestSessaoDerivadaPerdeValidadeComDono(t *testing.T) {
 	}
 }
 
-func TestSessaoEmUsoNaoFecha(t *testing.T) {
-	_, _, _, dir, _ := preparar(t)
+func TestSessaoEmUsoNaoFechaNaGeracao(t *testing.T) {
+	m, origem, _, dir, _ := preparar(t)
 	if err := os.WriteFile(filepath.Join(dir, ".copia.lock"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -238,13 +238,57 @@ func TestSessaoEmUsoNaoFecha(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.iniciarOperacao(); err != nil {
+	entrou, liberar := make(chan struct{}), make(chan struct{})
+	pronto := make(chan error, 1)
+	go func() {
+		_, err := m.GerarSessaoComVinculo(context.Background(), origem, "public", dir, chaveTeste, s, func(Conjunto) error {
+			close(entrou)
+			<-liberar
+			return nil
+		})
+		pronto <- err
+	}()
+	<-entrou
+	if err := s.Fechar(); err == nil {
+		t.Fatal("sessão foi fechada durante a geração")
+	}
+	close(liberar)
+	if err := <-pronto; err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Fechar(); err == nil {
-		t.Fatal("sessão foi fechada durante uma operação")
+	if err := s.Fechar(); err != nil {
+		t.Fatal(err)
 	}
-	s.encerrarOperacao()
+}
+
+func TestSessaoEmUsoNaoFechaNaRestauracao(t *testing.T) {
+	m, origem, destino, dir, _ := preparar(t)
+	c, err := m.Gerar(context.Background(), origem, "public", dir, chaveTeste)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := AbrirSessao(dir, filepath.Join(dir, ".copia.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	entrou, liberar := make(chan struct{}), make(chan struct{})
+	pronto := make(chan error, 1)
+	go func() {
+		pronto <- m.RestaurarAutorizadoSessao(context.Background(), origem, destino, "public", dir, c, chaveTeste,
+			func(context.Context) error {
+				close(entrou)
+				<-liberar
+				return nil
+			}, s)
+	}()
+	<-entrou
+	if err := s.Fechar(); err == nil {
+		t.Fatal("sessão foi fechada durante a restauração")
+	}
+	close(liberar)
+	if err := <-pronto; err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Fechar(); err != nil {
 		t.Fatal(err)
 	}
