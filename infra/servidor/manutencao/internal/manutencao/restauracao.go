@@ -22,7 +22,7 @@ func executarRestaurar(args []string, saida, erros io.Writer) int {
 	fs.Bool("json", false, "saída JSON")
 	jsonSaida := contemJSON(args)
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
-		return emitir("restaurar", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao restaurar --conjunto ID --origem local|remoto --destino PERFIL --confirmar [--json]"), jsonSaida, saida, erros)
+		return emitir("restaurar", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao-lab restaurar --conjunto ID --origem local|remoto --destino PERFIL --confirmar [--json]"), jsonSaida, saida, erros)
 	}
 	if !regexpConjuntoValido(*conjunto) || (*origem != "local" && *origem != "remoto") || *destino == "" {
 		return emitir("restaurar", falha(2, "uso_invalido", "Restauração exige conjunto válido, origem local ou remoto e destino de laboratório."), jsonSaida, saida, erros)
@@ -58,7 +58,7 @@ func executarRestaurar(args []string, saida, erros io.Writer) int {
 	} else if e.Local != estadoConfirmado {
 		return emitir("restaurar", falha(3, "conjunto_divergente", "A cópia local não está confirmada."), jsonSaida, saida, erros)
 	}
-	if pendente := pendenciaRestauracao(estados, *destino); pendente != nil {
+	if pendente := pendenciaRestauracao(estados, *destino, p.DestinoRestauracao.Nome, p.DestinoRestauracao.Cluster); pendente != nil {
 		return emitir("restaurar", falha(4, "pendencia_aberta",
 			fmt.Sprintf("A tentativa %s precisa de conciliação antes de outra restauração neste destino.", pendente.Tentativa)), jsonSaida, saida, erros)
 	}
@@ -69,7 +69,8 @@ func executarRestaurar(args []string, saida, erros io.Writer) int {
 	}
 	estado := Estado{Tentativa: tentativa, Operacao: operacaoRestauracao, Conjunto: e.Conjunto,
 		ReciboSHA256: e.ReciboSHA256, Formato: e.Formato, CapturaIniciadaEm: time.Now().UTC(),
-		Origem: *origem, Destino: *destino, Efeito: efeitoPendente}
+		Origem: *origem, Destino: *destino, DestinoBanco: p.DestinoRestauracao.Nome,
+		DestinoCluster: p.DestinoRestauracao.Cluster, Efeito: efeitoPendente}
 	if err := gravarEstado(p, estado); err != nil {
 		return emitir("restaurar", falha(3, "estado_indisponivel", "Não foi possível registrar a intenção da restauração."), jsonSaida, saida, erros)
 	}

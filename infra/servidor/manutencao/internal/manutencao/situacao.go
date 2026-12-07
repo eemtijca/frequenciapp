@@ -8,13 +8,15 @@ import (
 )
 
 type pendencia struct {
-	Tentativa string `json:"tentativa"`
-	Operacao  string `json:"operacao"`
-	Conjunto  string `json:"conjunto,omitempty"`
-	Origem    string `json:"origem,omitempty"`
-	Destino   string `json:"destino,omitempty"`
-	Efeito    string `json:"efeito,omitempty"`
-	Erro      string `json:"erro,omitempty"`
+	Tentativa      string `json:"tentativa"`
+	Operacao       string `json:"operacao"`
+	Conjunto       string `json:"conjunto,omitempty"`
+	Origem         string `json:"origem,omitempty"`
+	Destino        string `json:"destino,omitempty"`
+	DestinoBanco   string `json:"destinoBanco,omitempty"`
+	DestinoCluster string `json:"destinoCluster,omitempty"`
+	Efeito         string `json:"efeito,omitempty"`
+	Erro           string `json:"erro,omitempty"`
 }
 
 type resumoConjunto struct {
@@ -46,7 +48,7 @@ func executarSituacao(args []string, saida, erros io.Writer) int {
 	fs.Bool("json", false, "saída JSON")
 	jsonSaida := contemJSON(args)
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
-		return emitir("situacao", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao situacao [--json]"), jsonSaida, saida, erros)
+		return emitir("situacao", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao-lab situacao [--json]"), jsonSaida, saida, erros)
 	}
 	p, err := carregarPerfil()
 	if err != nil {
@@ -83,7 +85,8 @@ func executarSituacao(args []string, saida, erros io.Writer) int {
 			continue
 		}
 		pendencias = append(pendencias, pendencia{Tentativa: e.Tentativa, Operacao: operacaoDe(e),
-			Conjunto: e.Conjunto, Origem: e.Origem, Destino: e.Destino, Efeito: e.Efeito, Erro: e.Erro})
+			Conjunto: e.Conjunto, Origem: e.Origem, Destino: e.Destino, DestinoBanco: e.DestinoBanco,
+			DestinoCluster: e.DestinoCluster, Efeito: e.Efeito, Erro: e.Erro})
 	}
 	dados["pendencias"] = pendencias
 	conciliadas := make([]pendencia, 0)
@@ -92,7 +95,8 @@ func executarSituacao(args []string, saida, erros io.Writer) int {
 			continue
 		}
 		conciliadas = append(conciliadas, pendencia{Tentativa: e.Tentativa, Operacao: operacaoDe(e),
-			Conjunto: e.Conjunto, Origem: e.Origem, Destino: e.Destino, Efeito: e.Efeito, Erro: e.Erro})
+			Conjunto: e.Conjunto, Origem: e.Origem, Destino: e.Destino, DestinoBanco: e.DestinoBanco,
+			DestinoCluster: e.DestinoCluster, Efeito: e.Efeito, Erro: e.Erro})
 	}
 	dados["conciliadas"] = conciliadas
 	mensagem := fmt.Sprintf("Situação de %s: inventário %s; %d pendência(s).", p.Nome, inventario, len(pendencias))

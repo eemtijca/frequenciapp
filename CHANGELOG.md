@@ -12,7 +12,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - Módulo Go de manutenção da instalação Compose, com diagnóstico somente leitura, rotinas protegidas de cópia e restauração e ensaios de atualização e migração. O serviço e o timer ficam inativos; o executável estável não ganha autoridade de escrita nem substitui o agendamento existente.
 
-- A CLI `frequenciapp-manutencao` ganha `situacao`, `backup criar/listar/verificar/conciliar`, `restaurar` de laboratório e `versao`, com perfil protegido, estado durável de intenção e efeito, trava compartilhada com o motor de cópia e skills operacionais. Nada é ativado na VPS.
+- A CLI de laboratório `frequenciapp-manutencao-lab` ganha `situacao`, `backup criar/listar/verificar/conciliar`, `restaurar` de laboratório e `versao`, com perfil protegido, estado durável de intenção e efeito, trava compartilhada com o motor de cópia e skills operacionais. Nada é ativado na VPS.
 
 - O candidato inativo do backup agendado ganha verificações separadas de autorização para publicar o catálogo e gravar o desfecho no journal, exercitadas com uma autoridade sintética. Não habilita o backup em instalações existentes.
 

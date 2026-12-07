@@ -19,10 +19,10 @@ token estável usado para decisão.
 ## Leitura
 
 ```bash
-frequenciapp-manutencao situacao --json
-frequenciapp-manutencao backup listar --json
-frequenciapp-manutencao backup verificar --conjunto ID --remoto --json
-frequenciapp-manutencao versao --json
+frequenciapp-manutencao-lab situacao --json
+frequenciapp-manutencao-lab backup listar --json
+frequenciapp-manutencao-lab backup verificar --conjunto ID --remoto --json
+frequenciapp-manutencao-lab versao --json
 ```
 
 Leitura não autoriza escrita e não deve ser usada como prova de restauração.
@@ -30,8 +30,8 @@ Leitura não autoriza escrita e não deve ser usada como prova de restauração.
 ## Backup
 
 ```bash
-frequenciapp-manutencao backup criar --simular --json
-frequenciapp-manutencao backup criar --json
+frequenciapp-manutencao-lab backup criar --simular --json
+frequenciapp-manutencao-lab backup criar --json
 ```
 
 A simulação não executa dump, não cria estado e não envia ao espelho. A criação
@@ -40,18 +40,19 @@ pendente antes do upload; uma falha incerta bloqueia nova cópia até a
 conciliação.
 
 ```bash
-frequenciapp-manutencao backup conciliar \
+frequenciapp-manutencao-lab backup conciliar \
   --tentativa ID \
   --decisao recusar \
+  --confirmar-encerramento \
   --json
 ```
 
-A conciliação encerra a pendência sem promover o conjunto e sem apagar arquivos.
+A conciliação encerra a pendência sem promover o conjunto e sem apagar arquivos. Restaurações exigem `--confirmar-encerramento`.
 
 ## Restauração de laboratório
 
 ```bash
-frequenciapp-manutencao restaurar \
+frequenciapp-manutencao-lab restaurar \
   --conjunto ID \
   --origem local \
   --destino PERFIL \

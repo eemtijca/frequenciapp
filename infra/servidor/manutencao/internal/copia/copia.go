@@ -168,14 +168,15 @@ type Sessao struct {
 // indicado. O arquivo de trava não é criado por esta função.
 func AbrirSessao(diretorio, trava string) (*Sessao, error) {
 	falha := errors.New("Sessão de cópia indisponível.")
-	if !diretorioPrivado(diretorio) || !caminhoAbsoluto(trava) {
+	if !diretorioPrivado(diretorio) || !caminhoAbsoluto(trava) ||
+		filepath.Dir(trava) != diretorio || filepath.Base(trava) != ".copia.lock" {
 		return nil, falha
 	}
 	raiz, err := os.OpenRoot(diretorio)
 	if err != nil {
 		return nil, falha
 	}
-	f, err := os.OpenFile(trava, os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := raiz.OpenFile(".copia.lock", os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		_ = raiz.Close()
 		return nil, falha
@@ -222,8 +223,8 @@ func (m Motor) Gerar(ctx context.Context, origem Banco, schema, diretorio, chave
 // GerarSessao usa uma sessão já travada. O chamador mantém a sessão até o fim
 // da publicação e do estado associado.
 func (m Motor) GerarSessao(ctx context.Context, origem Banco, schema, diretorio, chave string, s *Sessao) (Conjunto, error) {
-	if s == nil || s.Raiz == nil {
-		return Conjunto{}, errors.New("Sessão de cópia ausente.")
+	if s == nil || s.Raiz == nil || s.Raiz.Name() != diretorio {
+		return Conjunto{}, errors.New("Sessão de cópia ausente ou fora da raiz validada.")
 	}
 	return m.gerarComRaiz(ctx, origem, schema, diretorio, chave, "", s.Raiz)
 }
@@ -438,8 +439,8 @@ func (m Motor) RestaurarAutorizadoSessao(ctx context.Context, origem, destino Ba
 	if err := m.validar(schema, chave); err != nil {
 		return err
 	}
-	if s == nil || s.Raiz == nil {
-		return errors.New("Sessão de restauração ausente.")
+	if s == nil || s.Raiz == nil || s.Raiz.Name() != diretorio {
+		return errors.New("Sessão de restauração ausente ou fora da raiz validada.")
 	}
 	if !origem.valido() || !destino.valido() || origem.Cluster == destino.Cluster || !padraoBase.MatchString(c.Base) || !padraoHash.MatchString(c.ReciboSHA256) {
 		return errors.New("Origem, conjunto ou destino descartável inválido ou não distinto.")

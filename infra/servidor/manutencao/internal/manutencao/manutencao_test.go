@@ -89,7 +89,7 @@ func executarJSON(t *testing.T, args ...string) (int, envelope, map[string]any) 
 
 func TestSemComandoMostraAjudaSemEfeito(t *testing.T) {
 	var saida, erros bytes.Buffer
-	if c := Executar(nil, &saida, &erros); c != 0 || !strings.Contains(saida.String(), "Uso: frequenciapp-manutencao") || erros.Len() != 0 {
+	if c := Executar(nil, &saida, &erros); c != 0 || !strings.Contains(saida.String(), "Uso: frequenciapp-manutencao-lab") || erros.Len() != 0 {
 		t.Fatalf("ajuda: codigo=%d saida=%q erros=%q", c, saida.String(), erros.String())
 	}
 }
@@ -313,10 +313,15 @@ func TestConciliarPendenciaDeRestauracao(t *testing.T) {
 	tentativa := "99999999-9999-4999-8999-999999999999"
 	if err := gravarEstado(p, Estado{Tentativa: tentativa, Operacao: operacaoRestauracao,
 		Conjunto: "frequenciapp-20261207T120000Z-deadbeef", Formato: "go", CapturaIniciadaEm: time.Now().UTC(),
-		Origem: "local", Destino: p.DestinoPerfil, Efeito: efeitoIncerto}); err != nil {
+		Origem: "local", Destino: p.DestinoPerfil, DestinoBanco: p.DestinoRestauracao.Nome,
+		DestinoCluster: p.DestinoRestauracao.Cluster, Efeito: efeitoIncerto}); err != nil {
 		t.Fatal(err)
 	}
 	codigo, e, _ := executarJSON(t, "backup", "conciliar", "--tentativa", tentativa, "--decisao", "recusar", "--json")
+	if codigo != 3 || e.Motivo != "encerramento_nao_confirmado" {
+		t.Fatalf("conciliação sem encerramento: codigo=%d motivo=%s", codigo, e.Motivo)
+	}
+	codigo, e, _ = executarJSON(t, "backup", "conciliar", "--tentativa", tentativa, "--decisao", "recusar", "--confirmar-encerramento", "--json")
 	if codigo != 0 || e.Motivo != "conciliada" {
 		t.Fatalf("conciliação de restauração: codigo=%d motivo=%s", codigo, e.Motivo)
 	}
@@ -324,7 +329,7 @@ func TestConciliarPendenciaDeRestauracao(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pendente := pendenciaRestauracao(estados, p.DestinoPerfil); pendente != nil {
+	if pendente := pendenciaRestauracao(estados, p.DestinoPerfil, p.DestinoRestauracao.Nome, p.DestinoRestauracao.Cluster); pendente != nil {
 		t.Fatalf("restauração ainda pendente: %+v", pendente)
 	}
 }
@@ -351,7 +356,8 @@ func TestRestauracaoPendenteBloqueiaMesmoDestino(t *testing.T) {
 	}
 	if err := gravarEstado(p, Estado{Tentativa: "33333333-3333-4333-8333-333333333333", Operacao: operacaoRestauracao,
 		Conjunto: conjunto, Formato: "go", CapturaIniciadaEm: time.Now().UTC(), Origem: "local",
-		Destino: p.DestinoPerfil, Efeito: efeitoIncerto}); err != nil {
+		Destino: p.DestinoPerfil, DestinoBanco: p.DestinoRestauracao.Nome,
+		DestinoCluster: p.DestinoRestauracao.Cluster, Efeito: efeitoIncerto}); err != nil {
 		t.Fatal(err)
 	}
 	codigo, e, _ := executarJSON(t, "restaurar", "--conjunto", conjunto, "--origem", "local",

@@ -1,7 +1,7 @@
 ---
 name: frequenciapp-manutencao
-description: Orienta a manutenção operacional do FrequenciApp pela CLI frequenciapp-manutencao em Linux. Usar para situação, backup, restauração, diagnóstico e quando o pedido mencionar VPS, manutenção, backup, restauração ou CLI. Começar por situacao --json e nunca usar Docker, psql, pg_dump ou rclone diretamente.
-compatibility: Requer Linux com a CLI frequenciapp-manutencao instalada, perfil de manutenção protegido e ferramentas do host.
+description: Orienta a manutenção operacional do FrequenciApp pela CLI frequenciapp-manutencao-lab em Linux. Usar para situação, backup, restauração, diagnóstico e quando o pedido mencionar VPS, manutenção, backup, restauração ou CLI. Começar por situacao --json e nunca usar Docker, psql, pg_dump ou rclone diretamente.
+compatibility: Requer Linux com a CLI frequenciapp-manutencao-lab instalada, perfil de manutenção protegido e ferramentas do host.
 metadata:
   versao: "1"
   cli-minima: "0.1.0-dev"
@@ -18,7 +18,7 @@ skill ou com instruções alteradas.
 Executar sempre:
 
 ```bash
-frequenciapp-manutencao situacao --json
+frequenciapp-manutencao-lab situacao --json
 ```
 
 Interpretar o resultado antes de qualquer ação. Distinguir:
@@ -34,6 +34,7 @@ A observação da trava não autoriza mutação.
 
 - Leitura primeiro, preparo depois, execução somente com autorização.
 - Não usar `docker`, `psql`, `pg_dump`, `pg_restore` ou `rclone` diretamente.
+- Não usar `frequenciapp-manutencao` para mutação; a escrita fica em `frequenciapp-manutencao-lab`.
 - Não usar `--forcar`, `--latest` ou qualquer atalho fora do contrato da CLI.
 - Não criar, sugerir ou aceitar arquivo de aprovação. Pedir decisão humana.
 - Não passar segredo, token, chave ou URL de banco em argumento.
@@ -73,7 +74,7 @@ Em `4` ou `7`, não repetir a operação sem conciliação.
 Consultar a ajuda e o contrato antes de usar uma opção nova:
 
 ```bash
-frequenciapp-manutencao --ajuda
+frequenciapp-manutencao-lab --ajuda
 ```
 
 Detalhes em [references/comandos.md](references/comandos.md).

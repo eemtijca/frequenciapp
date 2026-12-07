@@ -1,7 +1,7 @@
 ---
 name: frequenciapp-backup-restauracao
-description: Orienta backup, verificação e restauração de laboratório do FrequenciApp pela CLI frequenciapp-manutencao. Usar quando o pedido mencionar backup, cópia, espelho, integridade, recibo, conjunto ou restauração. Nunca selecionar o último backup por conta própria e nunca usar pg_dump, rclone, Docker ou psql diretamente.
-compatibility: Requer Linux com a CLI frequenciapp-manutencao instalada e perfil de laboratório protegido para restauração.
+description: Orienta backup, verificação e restauração de laboratório do FrequenciApp pela CLI frequenciapp-manutencao-lab. Usar quando o pedido mencionar backup, cópia, espelho, integridade, recibo, conjunto ou restauração. Nunca selecionar o último backup por conta própria e nunca usar pg_dump, rclone, Docker ou psql diretamente.
+compatibility: Requer Linux com a CLI frequenciapp-manutencao-lab instalada e perfil de laboratório protegido para restauração.
 metadata:
   versao: "1"
   cli-minima: "0.1.0-dev"
@@ -14,13 +14,13 @@ substitui as guardas da CLI nem concede autorização.
 
 ## Fluxo
 
-1. Executar `frequenciapp-manutencao situacao --json`.
+1. Executar `frequenciapp-manutencao-lab situacao --json`.
 2. Se o pedido for criar backup, confirmar que o perfil é admitido e executar
    `backup criar --json`.
 3. Se o pedido for conferir, exigir conjunto explícito:
    `backup verificar --conjunto ID [--remoto] --json`.
 4. Se o pedido for restaurar, exigir conjunto, origem e destino explícitos.
-5. Em qualquer falha incerta, parar e pedir conciliação. Depois da decisão humana, usar `backup conciliar --tentativa ID --decisao recusar --json`.
+5. Em qualquer falha incerta, parar e pedir conciliação. Depois da decisão humana, usar `backup conciliar --tentativa ID --decisao recusar --confirmar-encerramento --json`.
 
 ## Criação
 
@@ -58,7 +58,7 @@ Se o pedido for "restaurar o último", "restaurar o mais recente" ou equivalente
 
 ## Falhas
 
-- `4` ou `7`: preservar o estado, não repetir e pedir conciliação. A conciliação explícita usa `backup conciliar --tentativa ID --decisao recusar --json`.
+- `4` ou `7`: preservar o estado, não repetir e pedir conciliação. A conciliação explícita usa `backup conciliar --tentativa ID --decisao recusar --confirmar-encerramento --json`.
 - `5`: exclusão ocupada; não tentar outro caminho.
 - `3`: recusa; ler o motivo e não contornar.
 - Cópia remota ausente: não usar a local como fallback.

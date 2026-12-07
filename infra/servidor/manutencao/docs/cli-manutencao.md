@@ -1,8 +1,8 @@
-# CLI de manutenção
+# CLI de laboratório
 
 Este documento descreve a interface operacional nova do executável
-`frequenciapp-manutencao`. Os comandos de diagnóstico anteriores continuam
-válidos e não são alterados por este contrato.
+`frequenciapp-manutencao-lab`. O binário `frequenciapp-manutencao` permanece
+somente para os diagnósticos anteriores, sem operações de escrita.
 
 ## Regras gerais
 
@@ -51,20 +51,20 @@ Se qualquer efeito relevante ainda puder estar em curso, prevalece `4`.
 ### `situacao`
 
 ```text
-frequenciapp-manutencao situacao [--json]
+frequenciapp-manutencao-lab situacao [--json]
 ```
 
 Lê o perfil e o estado publicado. Não sonda o remoto e não escreve.
 Informa perfil, versão do motor, revisão, estado de build, instante da
 observação, último conjunto local/remoto conhecido, idade calculada desde o
 início da captura, estado do inventário, pendências e conciliações, com
-tentativa, operação, conjunto, origem, destino, efeito e erro. Inventário vazio conhecido é diferente
+tentativa, operação, conjunto, origem, destino, banco, cluster, efeito e erro. Inventário vazio conhecido é diferente
 de inventário desconhecido.
 
 ### `backup criar`
 
 ```text
-frequenciapp-manutencao backup criar [--motivo manual] [--simular] [--json]
+frequenciapp-manutencao-lab backup criar [--motivo manual] [--simular] [--json]
 ```
 
 Produz o dump cifrado, publica a cópia local e confirma o espelho sintético.
@@ -79,7 +79,7 @@ nada. Não existe alias `--sim`.
 ### `backup listar`
 
 ```text
-frequenciapp-manutencao backup listar [--json]
+frequenciapp-manutencao-lab backup listar [--json]
 ```
 
 Lista conjuntos conhecidos do mais recente ao mais antigo, inclusive pendentes
@@ -89,18 +89,20 @@ não consulta o remoto.
 ### `backup conciliar`
 
 ```text
-frequenciapp-manutencao backup conciliar --tentativa ID --decisao recusar [--json]
+frequenciapp-manutencao-lab backup conciliar --tentativa ID --decisao recusar [--confirmar-encerramento] [--json]
 ```
 
 Encerra uma tentativa pendente ou incerta sem promover o conjunto. A tentativa
 continua no inventário com `conciliado: true`, mas deixa de bloquear nova cópia
-ou restauração no escopo afetado. Nenhum arquivo de backup é apagado ou
+ou restauração no escopo afetado. Uma pendência de restauração também exige
+`--confirmar-encerramento`, que declara o fim do executor e da sessão
+PostgreSQL. Nenhum arquivo de backup é apagado ou
 reparado.
 
 ### `backup verificar`
 
 ```text
-frequenciapp-manutencao backup verificar --conjunto ID [--remoto] [--json]
+frequenciapp-manutencao-lab backup verificar --conjunto ID [--remoto] [--json]
 ```
 
 Relê manifesto, membros, tamanhos e hashes na origem escolhida. Não publica,
@@ -110,7 +112,7 @@ prova de restauração.
 ### `restaurar`
 
 ```text
-frequenciapp-manutencao restaurar --conjunto ID --origem local|remoto \
+frequenciapp-manutencao-lab restaurar --conjunto ID --origem local|remoto \
   --destino PERFIL --confirmar [--json]
 ```
 
@@ -125,7 +127,7 @@ recorte.
 ### `versao`
 
 ```text
-frequenciapp-manutencao versao [--json]
+frequenciapp-manutencao-lab versao [--json]
 ```
 
 Informa versão do motor, revisão e estado de build (`limpo`, `modificado` ou

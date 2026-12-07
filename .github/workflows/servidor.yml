@@ -81,9 +81,10 @@ jobs:
           fi
           go test -count=1 -shuffle=on -timeout=2m ./...
           go vet ./...
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-manutencao" ./cmd/frequenciapp-manutencao
           go build -trimpath -buildvcs=false \
             -ldflags "-X github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/manutencao.Revisao=${REVISAO}" \
-            -o "$RUNNER_TEMP/frequenciapp-manutencao" ./cmd/frequenciapp-manutencao
+            -o "$RUNNER_TEMP/frequenciapp-manutencao-lab" ./cmd/frequenciapp-manutencao-lab
           go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-manutencao-supervisor" ./cmd/frequenciapp-manutencao-supervisor
           go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-agenda" ./cmd/frequenciapp-agenda
 

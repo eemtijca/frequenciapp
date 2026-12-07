@@ -76,7 +76,7 @@ func Executar(args []string, saida, erros io.Writer) int {
 }
 
 func ajuda(w io.Writer) {
-	fmt.Fprint(w, `Uso: frequenciapp-manutencao <comando> [opções]
+	fmt.Fprint(w, `Uso: frequenciapp-manutencao-lab <comando> [opções]
 
 Comandos operacionais:
   situacao [--json]                         mostra o estado conhecido da instalação
@@ -163,7 +163,7 @@ func executarVersao(args []string, saida, erros io.Writer) int {
 	fs.Bool("json", false, "saída JSON")
 	jsonSaida := contemJSON(args)
 	if fs.Parse(args) != nil || fs.NArg() != 0 {
-		return emitir("versao", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao versao [--json]"), jsonSaida, saida, erros)
+		return emitir("versao", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao-lab versao [--json]"), jsonSaida, saida, erros)
 	}
 	build := estadoBuild()
 	dados := map[string]any{"versao_motor": VersaoMotor, "revisao": Revisao, "estado_build": build}

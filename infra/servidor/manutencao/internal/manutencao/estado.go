@@ -39,6 +39,8 @@ type Estado struct {
 	Efeito             string             `json:"efeito,omitempty"`
 	Origem             string             `json:"origem,omitempty"`
 	Destino            string             `json:"destino,omitempty"`
+	DestinoBanco       string             `json:"destinoBanco,omitempty"`
+	DestinoCluster     string             `json:"destinoCluster,omitempty"`
 	AtualizadoEm       time.Time          `json:"atualizadoEm"`
 	Erro               string             `json:"erro,omitempty"`
 }
@@ -92,10 +94,11 @@ func pendenciaBackup(estados []Estado) *Estado {
 	return nil
 }
 
-func pendenciaRestauracao(estados []Estado, destino string) *Estado {
+func pendenciaRestauracao(estados []Estado, destino, banco, cluster string) *Estado {
 	for i := range estados {
 		e := &estados[i]
-		if operacaoDe(*e) == operacaoRestauracao && e.Destino == destino && e.emPendencia() {
+		if operacaoDe(*e) == operacaoRestauracao && e.Destino == destino &&
+			e.DestinoBanco == banco && e.DestinoCluster == cluster && e.emPendencia() {
 			return e
 		}
 	}
@@ -124,6 +127,9 @@ func prepararEstadoDir(p Perfil) (string, error) {
 	}
 	st, ok := i.Sys().(*syscall.Stat_t)
 	if !ok || st.Uid != uint32(os.Geteuid()) {
+		return "", errConfiguracao
+	}
+	if err := sincronizarDiretorio(p.RaizControle); err != nil {
 		return "", errConfiguracao
 	}
 	return d, nil
