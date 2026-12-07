@@ -211,20 +211,37 @@ func (j journal) publicarIntencao(t Tentativa, b []byte) error {
 	return nil
 }
 
+// ValidarEntradasTentativa confere os nomes permitidos e indica se há desfecho.
+// O leitor ainda deve validar o tipo e os bytes de cada registro.
+func ValidarEntradasTentativa(entradas []os.DirEntry) (bool, error) {
+	if len(entradas) > 2 {
+		return false, ErrJournal
+	}
+	intencao, final := false, false
+	for _, entrada := range entradas {
+		switch entrada.Name() {
+		case nomeIntencao:
+			intencao = true
+		case nomeDesfecho:
+			final = true
+		default:
+			return false, ErrJournal
+		}
+	}
+	if !intencao {
+		return false, ErrJournal
+	}
+	return final, nil
+}
+
 func (j journal) lerTentativa(dir *os.Root, id string) (Tentativa, Evidencia, error) {
 	entradas, err := j.listar(dir, 2)
 	if err != nil {
 		return Tentativa{}, Evidencia{}, errors.Join(ErrJournal, err)
 	}
-	final := false
-	for _, entrada := range entradas {
-		switch entrada.Name() {
-		case nomeIntencao:
-		case nomeDesfecho:
-			final = true
-		default:
-			return Tentativa{}, Evidencia{}, ErrJournal
-		}
+	final, err := ValidarEntradasTentativa(entradas)
+	if err != nil {
+		return Tentativa{}, Evidencia{}, err
 	}
 	i, b, err := lerRegistro[intencao](dir, nomeIntencao, j.retrato, j.compartilhado)
 	if err != nil || i.Versao != versaoJournal || i.Operacao != id || i.Alvo != j.alvo || !i.Pedido.valido() || i.Em.IsZero() {

@@ -3,8 +3,10 @@
 package lancador
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
+
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -13,20 +15,25 @@ import (
 	"io"
 	"net"
 	"os"
-	"strings"
+
 	"syscall"
 	"time"
+	"unsafe"
 
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/adocao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/catalogo"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/guardiao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/journalrpc"
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/limites"
 )
 
 type journalServidor struct {
 	raiz          *os.Root
 	custodia      *os.Root
 	catalogo      *os.Root
+	recibos       *os.Root
 	alvo          string
 	uidExecutor   uint32
 	gidExecutor   uint32
@@ -37,6 +44,8 @@ type journalServidor struct {
 	pino          guardiao.Pino
 	composicao    string
 	unidade       string
+	decisaoFinal  *adocao.VerificadorCatalogo
+	vinculo       adocao.VinculoBackup
 	escrita       bool
 	socket        string
 }
@@ -131,6 +140,9 @@ func (s *journalServidor) Fechar() error {
 	if s.catalogo != nil {
 		errs = append(errs, s.catalogo.Close())
 	}
+	if s.recibos != nil {
+		errs = append(errs, s.recibos.Close())
+	}
 	if s.custodia != nil {
 		errs = append(errs, s.custodia.Close())
 	}
@@ -217,11 +229,58 @@ func (s *journalServidor) executar(ctx context.Context, p journalrpc.Pedido) (st
 			return "", errComposicao
 		}
 		e, err := execucao.ValidarConclusaoExata(t, p.Dados)
-		if err != nil || s.verificarDependencia(ctx, t) != nil ||
-			s.guarda.ConferirCom(ctx, s.pino) != nil || s.conferirCatalogo(t, e) != nil {
+		if err != nil || e.Desfecho != execucao.Aplicado || s.decisaoFinal == nil ||
+			s.vinculo.Alvo != t.Alvo || s.vinculo.PlanoSHA256 != t.Pedido.PlanoSHA256 || s.vinculo.ComposicaoSHA256 != s.composicao {
 			return "", errComposicao
 		}
-		if err := s.gravar(p.Operacao, "desfecho.json", p.Dados); err != nil {
+		if _, err := dir.Lstat("desfecho.json"); !errors.Is(err, os.ErrNotExist) {
+			return "", errComposicao
+		}
+		nomeCatalogo, membro, err := s.conferirCatalogo(t, e)
+		if err != nil {
+			return "", errComposicao
+		}
+		recibo, err := s.conferirRecibo(membro)
+		if err != nil {
+			return "", errComposicao
+		}
+		custodia, err := s.verificarDependencia(ctx, t)
+		if err != nil {
+			return "", errComposicao
+		}
+		consulta := adocao.ConsultaCatalogo{
+			Vinculo: s.vinculo, Fase: adocao.DesfechoCatalogo, Tentativa: t.Operacao,
+			IntencaoSHA256: t.IntencaoSHA256, RegistroSHA256: e.ProvaSHA256, CustodiaSHA256: custodia,
+			ReciboSHA256: recibo, DesfechoSHA256: hashBytes(p.Dados),
+		}
+		vigencia, err := s.decisaoFinal.Decidir(ctx, consulta)
+		if err != nil {
+			return "", errComposicao
+		}
+		// A fonte vê apenas o journal canônico. O temporário é preparado
+		// depois da consulta, e o link exige que a decisão ainda esteja vigente.
+		antesDoLink := func() error {
+			fixada, err := dir.Stat(".")
+			atual, errAtual := s.raiz.Lstat(t.Operacao)
+			if err != nil || errAtual != nil || !os.SameFile(fixada, atual) {
+				return errComposicao
+			}
+			i, err := lerRegistroJournal(dir, "intencao.json")
+			b, errCatalogo := lerCatalogo(s.catalogo, nomeCatalogo)
+			r, errRecibo := s.conferirRecibo(membro)
+			if err != nil || errCatalogo != nil || errRecibo != nil || !bytes.Equal(i, intencao) ||
+				hashBytes(b) != consulta.RegistroSHA256 || r != consulta.ReciboSHA256 {
+				return errComposicao
+			}
+			// A confirmação da continuidade feita por verificarDependencia
+			// deve suceder as releituras do catálogo e do recibo.
+			d, err := s.verificarDependencia(ctx, t)
+			if err != nil || d != consulta.CustodiaSHA256 || !vigencia.Vigente(ctx) {
+				return errComposicao
+			}
+			return nil
+		}
+		if err := s.gravarDesfecho(dir, p.Dados, antesDoLink); err != nil {
 			return "", errComposicao
 		}
 		return execucao.DigestPublicado(p.Dados), nil
@@ -264,7 +323,45 @@ func (s *journalServidor) gravar(dir, nome string, b []byte) error {
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(b)
+	if err := s.sincronizarRegistro(f, b); err != nil {
+		return errors.Join(err, f.Close())
+	}
+	return errors.Join(f.Close(), sincronizarRoot(d))
+}
+
+func (s *journalServidor) gravarDesfecho(dir *os.Root, b []byte, antesDoLink func() error) error {
+	// Um temporário nomeado, mesmo oculto, quebraria a leitura canônica do journal.
+	const oTmpfile = 0x400000 | syscall.O_DIRECTORY
+	pasta, err := dir.Open(".")
+	if err != nil {
+		return err
+	}
+	defer pasta.Close()
+	f, err := dir.OpenFile(".", os.O_WRONLY|oTmpfile, 0600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := s.sincronizarRegistro(f, b); err != nil {
+		return err
+	}
+	if err := antesDoLink(); err != nil {
+		return err
+	}
+	// O descritor fica aberto até o link exclusivo. Não há segundo nome.
+	const atSymlinkFollow = 0x400
+	origem := append(fmt.Appendf(nil, "/proc/self/fd/%d", f.Fd()), 0)
+	destino := []byte("desfecho.json\x00")
+	_, _, errno := syscall.Syscall6(syscall.SYS_LINKAT, pasta.Fd(), uintptr(unsafe.Pointer(&origem[0])),
+		pasta.Fd(), uintptr(unsafe.Pointer(&destino[0])), atSymlinkFollow, 0)
+	if errno != 0 {
+		return errno
+	}
+	return pasta.Sync()
+}
+
+func (s *journalServidor) sincronizarRegistro(f *os.File, b []byte) error {
+	_, err := f.Write(b)
 	if err == nil {
 		err = f.Chmod(0640)
 	}
@@ -274,10 +371,7 @@ func (s *journalServidor) gravar(dir, nome string, b []byte) error {
 	if err == nil {
 		err = f.Sync()
 	}
-	if err == nil {
-		err = sincronizarRoot(d)
-	}
-	return errors.Join(err, f.Close())
+	return err
 }
 
 func lerRegistroJournal(d *os.Root, nome string) ([]byte, error) {
@@ -287,14 +381,17 @@ func lerRegistroJournal(d *os.Root, nome string) ([]byte, error) {
 	}
 	defer f.Close()
 	i, err := f.Stat()
+	if err != nil {
+		return nil, errComposicao
+	}
 	st, ok := i.Sys().(*syscall.Stat_t)
-	if err != nil || !ok || !i.Mode().IsRegular() || i.Mode().Perm() != 0640 || st.Nlink != 1 ||
+	if !ok || !i.Mode().IsRegular() || i.Mode().Perm() != 0640 || st.Nlink != 1 ||
 		(st.Uid != 0 && st.Uid != uint32(os.Geteuid())) || i.Size() < 1 || i.Size() > 4096 {
 		return nil, errComposicao
 	}
-	b := make([]byte, i.Size())
-	if _, err := io.ReadFull(f, b); err != nil {
-		return nil, err
+	b, err := io.ReadAll(io.LimitReader(f, i.Size()+1))
+	if err != nil || int64(len(b)) != i.Size() {
+		return nil, errComposicao
 	}
 	return b, nil
 }
@@ -390,21 +487,24 @@ func (s *journalServidor) gravarDependencia(ctx context.Context, t execucao.Tent
 	return sincronizarRoot(s.custodia)
 }
 
-func (s *journalServidor) verificarDependencia(ctx context.Context, t execucao.Tentativa) error {
+func (s *journalServidor) verificarDependencia(ctx context.Context, t execucao.Tentativa) (string, error) {
 	f, err := s.custodia.OpenFile(t.Operacao+".json", os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
-		return errComposicao
+		return "", errComposicao
 	}
 	defer f.Close()
 	i, err := f.Stat()
-	st, ok := i.Sys().(*syscall.Stat_t)
-	if err != nil || !ok || !i.Mode().IsRegular() || i.Mode().Perm() != 0640 || st.Nlink != 1 ||
-		(st.Uid != 0 && st.Uid != uint32(os.Geteuid())) || i.Size() < 1 || i.Size() > 64<<10 {
-		return errComposicao
+	if err != nil {
+		return "", errComposicao
 	}
-	b := make([]byte, i.Size())
-	if _, err := io.ReadFull(f, b); err != nil {
-		return errComposicao
+	st, ok := i.Sys().(*syscall.Stat_t)
+	if !ok || !i.Mode().IsRegular() || i.Mode().Perm() != 0640 || st.Nlink != 1 ||
+		(st.Uid != 0 && st.Uid != uint32(os.Geteuid())) || i.Size() < 1 || i.Size() > 64<<10 {
+		return "", errComposicao
+	}
+	b, err := io.ReadAll(io.LimitReader(f, i.Size()+1))
+	if err != nil || int64(len(b)) != i.Size() {
+		return "", errComposicao
 	}
 	var d dependenciaCustodia
 	if json.Unmarshal(b, &d) != nil || d.Versao != 1 || d.Operacao != t.Operacao ||
@@ -412,55 +512,70 @@ func (s *journalServidor) verificarDependencia(ctx context.Context, t execucao.T
 		d.Alvo != t.Alvo || d.Pino != s.pino || d.ComposicaoSHA256 != s.composicao || d.Unidade != s.unidade ||
 		len(d.Assinatura) != ed25519.SignatureSize || d.Em.IsZero() ||
 		!ed25519.Verify(s.chaveGuardiao, guardiao.MensagemAtestado(mensagemCustodia(t, s.pino, s.composicao, s.unidade)), d.Assinatura) {
-		return errComposicao
+		return "", errComposicao
 	}
-	return s.guarda.ConferirCom(ctx, s.pino)
+	if err := s.guarda.ConferirCom(ctx, s.pino); err != nil {
+		return "", errComposicao
+	}
+	return hashBytes(b), nil
 }
 
-func (s *journalServidor) conferirCatalogo(t execucao.Tentativa, e execucao.Evidencia) error {
-	if e.Desfecho != execucao.Aplicado {
-		return nil
-	}
-	dir, err := s.catalogo.Open(".")
+func (s *journalServidor) conferirCatalogo(t execucao.Tentativa, e execucao.Evidencia) (string, espelho.Membro, error) {
+	var recibo espelho.Membro
+	nomes, err := catalogo.ListarRegistros(s.catalogo)
 	if err != nil {
-		return errComposicao
+		return "", recibo, errComposicao
 	}
-	defer dir.Close()
-	nomes, err := dir.Readdirnames(-1)
-	if err != nil || len(nomes) > 10000 {
-		return errComposicao
-	}
-	encontrados := 0
+	nomeRegistro := ""
 	for _, nome := range nomes {
-		if !strings.HasSuffix(nome, ".catalogo.json") {
-			continue
-		}
 		b, err := lerCatalogo(s.catalogo, nome)
 		if err != nil {
-			return errComposicao
+			return "", espelho.Membro{}, errComposicao
 		}
 		soma := sha256.Sum256(b)
 		if hex.EncodeToString(soma[:]) != e.ProvaSHA256 {
 			continue
 		}
-		var registro struct {
-			Versao         int                    `json:"Versao"`
-			IntencaoSHA256 string                 `json:"IntencaoSHA256"`
-			Catalogo       rotina.CatalogoDropbox `json:"Catalogo"`
+		confirmado, ok := catalogo.MembroRecibo(nome, t.IntencaoSHA256, b)
+		if !ok || nomeRegistro != "" {
+			return "", espelho.Membro{}, errComposicao
 		}
-		if json.Unmarshal(b, &registro) != nil || registro.Versao != 1 ||
-			registro.IntencaoSHA256 != t.IntencaoSHA256 || !registro.Catalogo.Manifesto.Valido() ||
-			registro.Catalogo.Conjunto.Base == "" || registro.Catalogo.Conjunto.Base != registro.Catalogo.Manifesto.Base ||
-			len(registro.Catalogo.Manifesto.Membros) == 0 ||
-			registro.Catalogo.Conjunto.ReciboSHA256 != registro.Catalogo.Manifesto.Membros[len(registro.Catalogo.Manifesto.Membros)-1].SHA256 {
-			return errComposicao
-		}
-		encontrados++
+		nomeRegistro, recibo = nome, confirmado
 	}
-	if encontrados != 1 {
-		return errComposicao
+	if nomeRegistro == "" {
+		return "", espelho.Membro{}, errComposicao
 	}
-	return nil
+	return nomeRegistro, recibo, nil
+}
+
+// A raiz de recibos não vem do pedido ou do catálogo. Sem o leitor
+// independente, o desfecho não pode ser autorizado.
+func (s *journalServidor) conferirRecibo(m espelho.Membro) (string, error) {
+	if s.recibos == nil || m.Bytes < 1 || m.Bytes > limites.Recibo {
+		return "", errComposicao
+	}
+	f, err := s.recibos.OpenFile(m.Nome, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return "", errComposicao
+	}
+	defer f.Close()
+	i, err := f.Stat()
+	if err != nil || !i.Mode().IsRegular() || i.Mode().Perm() != 0600 || i.Size() != m.Bytes {
+		return "", errComposicao
+	}
+	st, ok := i.Sys().(*syscall.Stat_t)
+	if !ok || st.Nlink != 1 {
+		return "", errComposicao
+	}
+	b, err := io.ReadAll(io.LimitReader(f, m.Bytes+1))
+	if err != nil || int64(len(b)) != m.Bytes {
+		return "", errComposicao
+	}
+	sha := hashBytes(b)
+	if sha != m.SHA256 {
+		return "", errComposicao
+	}
+	return sha, nil
 }
 
 func lerCatalogo(r *os.Root, nome string) ([]byte, error) {

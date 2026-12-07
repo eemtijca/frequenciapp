@@ -105,7 +105,7 @@ func VerificarRegistro(journalDir, catalogoDir, operacao, alvo, plano string) (V
 			if !baseValida.MatchString(candidato) {
 				continue
 			}
-			registro, err := lerRegistroCatalogo(c, nome, somaIntencao, f.Evidencia.ProvaSHA256, plano)
+			registro, err := lerRegistroCatalogo(c, nome, somaIntencao, f.Evidencia.ProvaSHA256)
 			if err != nil {
 				return Verificacao{}, errCatalogo
 			}
@@ -123,7 +123,7 @@ func VerificarRegistro(journalDir, catalogoDir, operacao, alvo, plano string) (V
 		Digest: f.Evidencia.ProvaSHA256}, nil
 }
 
-func lerRegistroCatalogo(c *os.Root, nome string, intencaoSHA256 [32]byte, digest, plano string) (rotina.CatalogoDropbox, error) {
+func lerRegistroCatalogo(c *os.Root, nome string, intencaoSHA256 [32]byte, digest string) (rotina.CatalogoDropbox, error) {
 	f, err := c.OpenFile(nome, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return rotina.CatalogoDropbox{}, errCatalogo
@@ -137,22 +137,13 @@ func lerRegistroCatalogo(c *os.Root, nome string, intencaoSHA256 [32]byte, diges
 	if _, err := io.ReadFull(f, b); err != nil {
 		return rotina.CatalogoDropbox{}, errCatalogo
 	}
-	var registro struct {
-		Versao         int                    `json:"Versao"`
-		IntencaoSHA256 string                 `json:"IntencaoSHA256"`
-		Catalogo       rotina.CatalogoDropbox `json:"Catalogo"`
-	}
-	if json.Unmarshal(b, &registro) != nil || registro.Versao != 1 ||
-		registro.IntencaoSHA256 != fmt.Sprintf("%x", intencaoSHA256) ||
-		!registro.Catalogo.Manifesto.Valido() || registro.Catalogo.Conjunto.Base != registro.Catalogo.Manifesto.Base ||
-		!baseValida.MatchString(registro.Catalogo.Conjunto.Base) ||
-		registro.Catalogo.Conjunto.ReciboSHA256 != registro.Catalogo.Manifesto.Membros[len(registro.Catalogo.Manifesto.Membros)-1].SHA256 {
+	registro, ok := decodificarRegistro(nome, b)
+	if !ok || registro.IntencaoSHA256 != fmt.Sprintf("%x", intencaoSHA256) {
 		return rotina.CatalogoDropbox{}, errCatalogo
 	}
 	soma := sha256.Sum256(b)
 	if hex.EncodeToString(soma[:]) != digest {
 		return rotina.CatalogoDropbox{}, errCatalogo
 	}
-	_ = plano
 	return registro.Catalogo, nil
 }

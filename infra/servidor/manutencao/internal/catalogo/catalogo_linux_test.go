@@ -18,6 +18,50 @@ import (
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
 )
 
+func TestListarRegistrosNaoContabilizaReservasNoLimite(t *testing.T) {
+	raiz, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raiz.Close()
+	if err := raiz.Mkdir(pastaReservas, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < limiteRegistros; i++ {
+		nome := fmt.Sprintf("frequenciapp-20261206T000000Z-%08x.catalogo.json", i)
+		if err := raiz.WriteFile(nome, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := raiz.WriteFile(".frequenciapp-20261206T000000Z-00000001.tmp-00000001", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := raiz.WriteFile(".frequenciapp-20261206T000000Z-00000002.tmp-00000002", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if nomes, err := ListarRegistros(raiz); err != nil || len(nomes) != limiteRegistros {
+		t.Fatalf("listagem do catálogo lotado: registros=%d, erro=%v", len(nomes), err)
+	}
+	excedente := "frequenciapp-20261206T000000Z-ffffffff.catalogo.json"
+	if err := raiz.WriteFile(excedente, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if nomes, err := ListarRegistros(raiz); err == nil || len(nomes) != 0 {
+		t.Fatalf("listagem acima do limite: registros=%d, erro=%v", len(nomes), err)
+	}
+	if err := raiz.Remove(excedente); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < limiteVarredura-limiteRegistros-2; i++ {
+		if err := raiz.WriteFile(fmt.Sprintf(".residuo-%d", i), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if nomes, err := ListarRegistros(raiz); err == nil || len(nomes) != 0 {
+		t.Fatalf("varredura acima do teto: registros=%d, erro=%v", len(nomes), err)
+	}
+}
+
 func cenarioCatalogo(t *testing.T) (rotina.Adocao, rotina.CatalogoDropbox) {
 	t.Helper()
 	base := "frequenciapp-20260115T000000Z-00000001"
@@ -60,6 +104,16 @@ func TestPublicarIntegralSemSobrescrita(t *testing.T) {
 	}
 	c.escrita = true
 	defer c.Fechar()
+	for _, destino := range []string{"", " ns:123/copias", strings.Repeat("x", 257)} {
+		invalido := cat
+		invalido.Manifesto.Destino = destino
+		if _, err := c.PublicarIntegral(t.Context(), a, invalido, strings.Repeat("e", 64)); err == nil {
+			t.Fatal("publicação aceitou destino inválido")
+		}
+	}
+	if entradas, err := os.ReadDir(dir); err != nil || len(entradas) != 0 {
+		t.Fatalf("destino inválido deixou arquivos no catálogo: %v", err)
+	}
 	digest, err := c.PublicarIntegral(context.Background(), a, cat, strings.Repeat("e", 64))
 	if err != nil {
 		t.Fatal(err)

@@ -1,19 +1,28 @@
+// Exercita as recusas e a gravação do journal pelo servidor restrito.
 package lancador
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
+	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/adocao"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/copia"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/espelho"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/execucao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/guardiao"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/journalrpc"
+	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/rotina"
 )
 
 func TestEscritorJournalPublicaBytesCanonicos(t *testing.T) {
@@ -24,6 +33,10 @@ func TestEscritorJournalPublicaBytesCanonicos(t *testing.T) {
 	journal := filepath.Join(base, "journal")
 	custodia := filepath.Join(base, "custodia")
 	catalogo := filepath.Join(base, "catalogo")
+	recibos := filepath.Join(base, "recibos")
+	if err := os.Mkdir(recibos, 0700); err != nil {
+		t.Fatal(err)
+	}
 	for _, d := range []string{journal, custodia, catalogo} {
 		if err := os.Mkdir(d, 0750); err != nil {
 			t.Fatal(err)
@@ -104,7 +117,90 @@ func TestEscritorJournalPublicaBytesCanonicos(t *testing.T) {
 		pino:       guardiao.Pino{Dispositivo: uint64(st.Dev), Inode: st.Ino},
 		composicao: strings.Repeat("d", 64), unidade: "teste.service", escrita: true, socket: socket}
 	defer s.Fechar()
-	_ = time.Now()
+	s.recibos, err = os.OpenRoot(recibos)
+	if err != nil {
+		t.Fatal(err)
+	}
+	operacao := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	em := "2026-12-06T12:00:00Z"
+	intencao := []byte(`{"versao":1,"operacao":"` + operacao + `","alvo":"` + alvo + `","pedido":{"acao":"backup-banco","planoSha256":"` + plano + `"},"em":"` + em + `"}` + "\n")
+	bytesRecibo := []byte("{\"versao\":1}\n")
+	reciboAlterado := []byte("{\"versao\":2}\n")
+	registro, recibo, nome := registroSinteticoJournal(t, intencao, bytesRecibo)
+	desfecho := []byte(`{"versao":1,"evidencia":{"intencaoSha256":"` + execucao.DigestPublicado(intencao) + `","desfecho":"aplicado","provaSha256":"` + hashBytes(registro) + `"},"em":"` + em + `"}` + "\n")
+	s.vinculo = adocao.VinculoBackup{
+		Versao: 1, Alvo: alvo, GeracaoSHA256: alvo, PerfilSHA256: alvo, PinosSHA256: alvo,
+		ComposicaoSHA256: s.composicao, PinosComposicaoSHA256: alvo, DestinosSHA256: alvo,
+		CatalogoSHA256: alvo, PlanoSHA256: plano,
+	}
+	corte, privCorte, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubCatalogo, privCatalogo, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var revogada atomic.Bool
+	var alterarCatalogo atomic.Bool
+	var alterarRecibo atomic.Bool
+	var decisaoComReciboAlterado atomic.Bool
+	var consultas atomic.Int32
+	caminhoDependencia := filepath.Join(custodia, operacao+".json")
+	caminhoCatalogo := filepath.Join(catalogo, nome)
+	caminhoRecibo := filepath.Join(recibos, strings.TrimSuffix(nome, ".catalogo.json")+".confirmado.json")
+	assinador, err := adocao.NovoAssinadorCatalogo(privCatalogo, corte, func(_ context.Context, q adocao.ConsultaCatalogo, desafio [32]byte) (adocao.AtestacaoCatalogo, error) {
+		consultas.Add(1)
+		entradas, err := os.ReadDir(filepath.Join(journal, operacao))
+		if err != nil || len(entradas) != 1 || entradas[0].Name() != "intencao.json" {
+			return adocao.AtestacaoCatalogo{}, adocao.ErrCorteCatalogo
+		}
+		b, err := os.ReadFile(caminhoDependencia)
+		if err != nil || q.Fase != adocao.DesfechoCatalogo || q.Vinculo != s.vinculo || q.Tentativa != operacao ||
+			q.IntencaoSHA256 != hashBytes(intencao) || q.RegistroSHA256 != hashBytes(registro) || q.CustodiaSHA256 != hashBytes(b) ||
+			q.ReciboSHA256 != recibo || q.DesfechoSHA256 != hashBytes(desfecho) {
+			return adocao.AtestacaoCatalogo{}, adocao.ErrCorteCatalogo
+		}
+		publicado, err := os.ReadFile(caminhoCatalogo)
+		if err != nil || !bytes.Equal(publicado, registro) {
+			return adocao.AtestacaoCatalogo{}, adocao.ErrCorteCatalogo
+		}
+		if alterarCatalogo.Load() {
+			if err := os.WriteFile(caminhoCatalogo, []byte("alterado durante a consulta"), 0600); err != nil {
+				return adocao.AtestacaoCatalogo{}, err
+			}
+		}
+		if alterarRecibo.Load() {
+			if err := os.WriteFile(caminhoRecibo, reciboAlterado, 0600); err != nil {
+				return adocao.AtestacaoCatalogo{}, err
+			}
+		}
+		agora := time.Now().UnixMilli()
+		a := adocao.AtestacaoCatalogo{Consulta: q, DesafioAssinador: desafio, Estado: adocao.EstadoCorteCatalogo{
+			CorteVigente: !revogada.Load(), LegadoRevogado: true, LegadoDrenado: true, RegistroPublicado: true,
+			Epoca: 1, PisoSHA256: alvo, InicioMS: agora, FimMS: agora + 5000, JanelaInicioMS: agora, JanelaFimMS: agora + 60000}}
+		copy(a.Assinatura[:], ed25519.Sign(privCorte, a.Mensagem()))
+		return a, nil
+	}, func(ctx context.Context, vinculo adocao.VinculoBackup) error {
+		if vinculo != s.vinculo {
+			return adocao.ErrCorteCatalogo
+		}
+		return clienteGuarda.ConferirCom(ctx, s.pino)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.decisaoFinal, err = adocao.NovoVerificadorCatalogo(pubCatalogo, corte,
+		func(ctx context.Context, q adocao.ConsultaCatalogo) (adocao.DecisaoCatalogo, error) {
+			decisao, err := assinador.Autorizar(ctx, q)
+			if err == nil && alterarRecibo.Load() {
+				decisaoComReciboAlterado.Store(true)
+			}
+			return decisao, err
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancelar := context.WithCancel(t.Context())
 	defer cancelar()
 	go func() { _ = s.Servir(ctx, l) }()
@@ -113,24 +209,141 @@ func TestEscritorJournalPublicaBytesCanonicos(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cliente.Close()
-	operacao := "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-	em := "2026-12-06T12:00:00Z"
-	intencao := []byte(`{"versao":1,"operacao":"` + operacao + `","alvo":"` + alvo + `","pedido":{"acao":"backup-banco","planoSha256":"` + plano + `"},"em":"` + em + `"}` + "\n")
 	if err := cliente.PublicarIntencao(t.Context(), operacao, intencao); err != nil {
 		t.Fatal(err)
 	}
-	desfecho := []byte(`{"versao":1,"evidencia":{"intencaoSha256":"` + execucao.DigestPublicado(intencao) + `","desfecho":"sem-efeito","provaSha256":"` + strings.Repeat("c", 64) + `"},"em":"` + em + `"}` + "\n")
-	if err := cliente.PublicarDesfecho(t.Context(), execucao.Tentativa{Operacao: operacao}, desfecho); err != nil {
+	if err := os.WriteFile(caminhoCatalogo, registro, 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, nome := range []string{"intencao.json", "desfecho.json"} {
-		i, err := os.Stat(filepath.Join(journal, operacao, nome))
-		if err != nil || i.Mode().Perm() != 0640 {
-			t.Fatalf("%s: modo %v, erro %v", nome, i.Mode(), err)
+	fim := filepath.Join(journal, operacao, "desfecho.json")
+	depAnterior, err := os.ReadFile(caminhoDependencia)
+	if err != nil {
+		t.Fatal(err)
+	}
+	semEfeito := bytes.Replace(desfecho, []byte(`"aplicado"`), []byte(`"sem-efeito"`), 1)
+	tentativa := execucao.Tentativa{Operacao: operacao}
+	if err := cliente.PublicarDesfecho(t.Context(), tentativa, semEfeito); err == nil || consultas.Load() != 0 {
+		t.Fatal("um desfecho sem-efeito não pode fechar o backup publicado")
+	}
+	if _, err := os.Stat(fim); !os.IsNotExist(err) {
+		t.Fatalf("sem-efeito deixou desfecho: %v", err)
+	}
+	if err := cliente.PublicarDesfecho(t.Context(), tentativa, desfecho); err == nil || consultas.Load() != 0 {
+		t.Fatalf("recibo ausente não foi recusado antes da consulta: %v", err)
+	}
+	if err := os.WriteFile(caminhoRecibo, bytesRecibo, 0600); err != nil {
+		t.Fatal(err)
+	}
+	revogada.Store(true)
+	if err := cliente.PublicarDesfecho(t.Context(), tentativa, desfecho); err == nil || consultas.Load() != 1 {
+		t.Fatalf("a decisão final não recusou a revogação: %v", err)
+	}
+	if _, err := os.Stat(fim); !os.IsNotExist(err) {
+		t.Fatalf("desfecho apareceu após recusa: %v", err)
+	}
+	for p, esperado := range map[string][]byte{filepath.Join(journal, operacao, "intencao.json"): intencao,
+		caminhoDependencia: depAnterior, filepath.Join(catalogo, nome): registro} {
+		if b, err := os.ReadFile(p); err != nil || !bytes.Equal(b, esperado) {
+			t.Fatalf("registro da tentativa alterado após recusa: %v", err)
 		}
 	}
-	if err := cliente.PublicarDesfecho(t.Context(), execucao.Tentativa{Operacao: operacao}, desfecho); err == nil {
-		t.Fatal("segundo desfecho aceito")
+	revogada.Store(false)
+	alterarCatalogo.Store(true)
+	if err := cliente.PublicarDesfecho(t.Context(), tentativa, desfecho); err == nil || consultas.Load() != 2 {
+		t.Fatalf("alteração durante a consulta não recusou: %v", err)
+	}
+	if _, err := os.Stat(fim); !os.IsNotExist(err) {
+		t.Fatalf("alteração durante a consulta deixou desfecho: %v", err)
+	}
+	if b, err := os.ReadFile(caminhoCatalogo); err != nil || string(b) != "alterado durante a consulta" {
+		t.Fatalf("a fonte sintética não alterou o catálogo: %v", err)
+	}
+	if err := os.WriteFile(caminhoCatalogo, registro, 0600); err != nil {
+		t.Fatal(err)
+	}
+	alterarCatalogo.Store(false)
+	alterarRecibo.Store(true)
+	if err := cliente.PublicarDesfecho(t.Context(), tentativa, desfecho); err == nil || consultas.Load() != 3 || !decisaoComReciboAlterado.Load() {
+		t.Fatalf("alteração do recibo durante a consulta não recusou: %v", err)
+	}
+	if _, err := os.Stat(fim); !os.IsNotExist(err) {
+		t.Fatalf("recibo alterado deixou desfecho: %v", err)
+	}
+	if b, err := os.ReadFile(caminhoRecibo); err != nil || !bytes.Equal(b, reciboAlterado) {
+		t.Fatalf("a fonte sintética não alterou o recibo: %v", err)
+	}
+	alterarRecibo.Store(false)
+	if err := os.WriteFile(caminhoRecibo, bytesRecibo, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cliente.PublicarDesfecho(t.Context(), tentativa, desfecho); err != nil || consultas.Load() != 4 {
+		t.Fatalf("desfecho com decisão válida: %v", err)
+	}
+	if b, err := os.ReadFile(fim); err != nil || !bytes.Equal(b, desfecho) {
+		t.Fatalf("desfecho não preservou os bytes autorizados: %v", err)
+	}
+	if i, err := os.Stat(fim); err != nil || i.Mode().Perm() != 0640 {
+		t.Fatalf("desfecho sem modo esperado: %v", err)
+	}
+	if err := cliente.PublicarDesfecho(t.Context(), tentativa, desfecho); err == nil || consultas.Load() != 4 {
+		t.Fatal("segundo desfecho aceito ou consultado")
+	}
+}
+
+func registroSinteticoJournal(t *testing.T, intencao, bytesRecibo []byte) ([]byte, string, string) {
+	t.Helper()
+	base := "frequenciapp-20260115T000000Z-00000001"
+	dump := base + ".dump.gpg"
+	soma := strings.Repeat("c", 64)
+	linha := soma + "  " + dump + "\n"
+	recibo := hashBytes(bytesRecibo)
+	m := espelho.Manifesto{Base: base, Destino: "ns:123/copias", Membros: []espelho.Membro{
+		{Nome: dump, SHA256: soma, Bytes: 10},
+		{Nome: dump + ".sha256", SHA256: hashBytes([]byte(linha)), Bytes: int64(len(linha))},
+		{Nome: base + ".confirmado.json", SHA256: recibo, Bytes: int64(len(bytesRecibo))},
+	}}
+	if !m.Valido() {
+		t.Fatal("manifesto sintético inválido")
+	}
+	b, err := json.Marshal(struct {
+		Versao         int
+		IntencaoSHA256 string
+		Catalogo       rotina.CatalogoDropbox
+	}{1, hashBytes(intencao), rotina.CatalogoDropbox{Conjunto: copia.Conjunto{Base: base, ReciboSHA256: recibo}, Manifesto: m}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b, recibo, base + ".catalogo.json"
+}
+
+func TestDesfechoPreparaSemEntradaVisivelNoJournal(t *testing.T) {
+	pasta := t.TempDir()
+	raiz, err := os.OpenRoot(pasta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raiz.Close()
+	s := &journalServidor{gidCustodia: uint32(os.Getegid())}
+	bytesExatos := []byte("desfecho sintético\n")
+	conferirPastaVazia := func() error {
+		nomes, err := os.ReadDir(pasta)
+		if err != nil || len(nomes) != 0 {
+			t.Fatalf("o preparo tornou um nome visível no journal: %v, %v", nomes, err)
+		}
+		return nil
+	}
+	if err := s.gravarDesfecho(raiz, bytesExatos, conferirPastaVazia); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.gravarDesfecho(raiz, []byte("não sobrescrever\n"), func() error { return nil }); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("publicação duplicada: %v", err)
+	}
+	i, err := raiz.Stat("desfecho.json")
+	if err != nil || i.Sys().(*syscall.Stat_t).Nlink != 1 {
+		t.Fatalf("desfecho sem link único: %v", err)
+	}
+	if b, err := raiz.ReadFile("desfecho.json"); err != nil || !bytes.Equal(b, bytesExatos) {
+		t.Fatalf("desfecho não preservado: %v", err)
 	}
 }
 
