@@ -10,6 +10,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Adicionado
 
+- A compatibilidade de leitura do backup separa `legado` e `go` em um arquivo protegido, com prova comum por catálogo de recibos e sem fallback. Instalador, controlador e atualizador passam a usar a prova; o produtor legado continua sendo o único escritor.
+
 - Módulo Go de manutenção da instalação Compose, com diagnóstico somente leitura, rotinas protegidas de cópia e restauração e ensaios de atualização e migração. O serviço e o timer ficam inativos; o executável estável não ganha autoridade de escrita nem substitui o agendamento existente.
 
 - A CLI de laboratório `frequenciapp-manutencao-lab` ganha `situacao`, `backup criar/listar/verificar/conciliar`, `restaurar` de laboratório e `versao`, com perfil protegido, estado durável de intenção e efeito, trava compartilhada com o motor de cópia e skills operacionais. Nada é ativado na VPS.

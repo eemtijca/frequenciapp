@@ -50,6 +50,8 @@ export BACKUP_BANCO_DIR="$TMP_RAIZ/backups/banco"
 (
   umask 077
   mkdir -p "$ESTADO_DIR" "$LOG_DIR" "$BACKUP_BANCO_DIR" "$SERVIDOR_CONFIG_DIR"
+  printf '%s\n' '{"versao":1,"formato":"legado"}' >"$ESTADO_DIR/formato-backup.json"
+  chmod 600 "$ESTADO_DIR/formato-backup.json"
 )
 : >"$APP_ENV_FILE"
 : >"$OPS_ENV_FILE"

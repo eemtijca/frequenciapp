@@ -54,6 +54,10 @@ export function fixture({ instalador = false, adotar = true } = {}) {
     `COMPOSE_PROJECT_NAME=sintetico\nCOMPOSE_ARQUIVOS=compose.yml\nPROXY_TIPO=caddy\nBACKUP_MODO=compose\nBACKUP_PLANILHAS_HABILITADO=false\nESTADO_DIR=${raiz}/legado\nTZ_APP=UTC\nCRON_FUSO_SISTEMA=UTC\n`,
   );
   gravar(
+    `${raiz}/legado/formato-backup.json`,
+    JSON.stringify({ versao: 1, formato: "legado" }) + "\n",
+  );
+  gravar(
     `${bin}/docker`,
     `#!/bin/bash
 set -Eeuo pipefail

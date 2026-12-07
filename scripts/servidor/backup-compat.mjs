@@ -1,0 +1,264 @@
+// Fornece uma prova normalizada de backup legado ou Go sem ler o ponteiro como autoridade.
+import fs from "node:fs";
+import path from "node:path";
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
+import { validarRecibo, conferirArtefatos } from "./recibos.mjs";
+
+const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const FORMATO = /^(legado|go)$/;
+const BASE = /^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}$/;
+
+function falhar(mensagem) {
+  const erro = new Error(mensagem);
+  erro.codigo = "backup_invalido";
+  throw erro;
+}
+
+function diretorioProtegido(dir) {
+  const s = fs.lstatSync(dir);
+  if (s.isSymbolicLink() || !s.isDirectory() || (s.mode & 0o022) !== 0) {
+    falhar("Diretório de backup permite escrita por outro ator.");
+  }
+  return s;
+}
+
+function privado(arquivo, tipo = "arquivo") {
+  let s;
+  try {
+    s = fs.lstatSync(arquivo);
+  } catch {
+    falhar(`Formato de backup ausente: ${arquivo}`);
+  }
+  if (
+    s.isSymbolicLink() ||
+    (tipo === "arquivo" ? !s.isFile() : !s.isDirectory()) ||
+    s.uid !== process.getuid() ||
+    (s.mode & 0o077) !== 0
+  ) {
+    falhar("Formato de backup precisa ser arquivo privado do usuário.");
+  }
+  return s;
+}
+
+function lerFormato(estadoDir) {
+  const arquivo = path.join(estadoDir, "formato-backup.json");
+  let bytes;
+  try {
+    privado(arquivo);
+    bytes = fs.readFileSync(arquivo);
+  } catch (erro) {
+    falhar(`Formato de backup ausente: ${arquivo}`);
+  }
+  let dados;
+  try {
+    dados = JSON.parse(bytes);
+  } catch {
+    falhar("Formato de backup não é JSON válido.");
+  }
+  if (
+    !dados ||
+    typeof dados !== "object" ||
+    Array.isArray(dados) ||
+    dados.versao !== 1 ||
+    !FORMATO.test(dados.formato ?? "")
+  ) {
+    falhar("Formato de backup ausente, desconhecido ou divergente.");
+  }
+  if (dados.formato === "go") {
+    if (
+      typeof dados.binario !== "string" ||
+      !path.isAbsolute(dados.binario) ||
+      path.basename(dados.binario) === ""
+    ) {
+      falhar("Formato Go exige o binário absoluto da CLI de laboratório.");
+    }
+    const bin = fs.statSync(dados.binario, { throwIfNoEntry: false });
+    if (!bin || !bin.isFile() || (bin.mode & 0o111) === 0) {
+      falhar("Binário da CLI de laboratório indisponível.");
+    }
+  }
+  return dados;
+}
+
+function escopoDoAmbiente() {
+  const alvo = process.env.SERVIDOR_ALVO_CHAVE;
+  const banco = process.env.BACKUP_BANCO_VERIFICADO;
+  const schema = process.env.DATABASE_SCHEMA ?? "public";
+  const remoto = process.env.BACKUP_REMOTO ?? "";
+  if (!alvo || !banco || !schema) falhar("Escopo do backup não foi informado.");
+  return { alvo, banco, schema, remoto };
+}
+
+function pertence(recibo, escopo) {
+  return (
+    recibo.escopo.tipo === "schema" &&
+    recibo.escopo.alvo === escopo.alvo &&
+    recibo.escopo.banco === escopo.banco &&
+    recibo.escopo.schema === escopo.schema &&
+    recibo.remoto === escopo.remoto
+  );
+}
+
+function provaLegado(estadoDir, backupDir, escopo) {
+  const recibos = [];
+  for (const nome of fs.readdirSync(backupDir).filter((n) => n.endsWith(".confirmado.json"))) {
+    const arquivo = path.join(backupDir, nome);
+    const s = fs.lstatSync(arquivo);
+    if (!s.isFile() || s.isSymbolicLink() || (s.mode & 0o077) !== 0) {
+      falhar("Recibo legado não é arquivo privado.");
+    }
+    let r;
+    try {
+      r = validarRecibo(JSON.parse(fs.readFileSync(arquivo, "utf8")));
+    } catch {
+      falhar("Recibo legado inválido.");
+    }
+    if (nome !== `${r.base}.confirmado.json` || !pertence(r, escopo)) continue;
+    conferirArtefatos(backupDir, r);
+    recibos.push({ r, bytes: fs.readFileSync(arquivo) });
+  }
+  if (recibos.length === 0) falhar("Nenhum conjunto legado confirmado no escopo.");
+  recibos.sort((a, b) => b.r.em.localeCompare(a.r.em) || b.r.base.localeCompare(a.r.base));
+  const { r, bytes } = recibos[0];
+  const dump = r.artefatos.find((a) => a.nome === `${r.base}.dump.${r.criptografia}`);
+  if (!dump) falhar("Conjunto legado sem dump.");
+  return normalizar("legado", r, bytes, dump, r.em);
+}
+
+function provarGo(estadoDir, backupDir, escopo, config) {
+  const ambiente = {
+    ...process.env,
+    ESTADO_DIR: estadoDir,
+    BACKUP_BANCO_DIR: backupDir,
+  };
+  const lista = spawnSync(config.binario, ["backup", "listar", "--json"], {
+    env: ambiente,
+    encoding: "utf8",
+    maxBuffer: 4 * 1024 * 1024,
+  });
+  if (lista.status !== 0) falhar("CLI Go não listou conjuntos.");
+  let envelope;
+  try {
+    envelope = JSON.parse(lista.stdout);
+  } catch {
+    falhar("Saída da listagem Go inválida.");
+  }
+  const conjuntos = envelope?.dados?.conjuntos;
+  if (!Array.isArray(conjuntos)) falhar("Listagem Go sem conjuntos.");
+  const candidatos = conjuntos
+    .filter(
+      (c) =>
+        typeof c?.conjunto === "string" &&
+        BASE.test(c.conjunto) &&
+        c.local === "confirmado" &&
+        (!escopo.remoto || c.remoto === "confirmado"),
+    )
+    .sort(
+      (a, b) =>
+        String(b.captura_iniciada_em).localeCompare(String(a.captura_iniciada_em)) ||
+        String(b.conjunto).localeCompare(String(a.conjunto)),
+    );
+  if (candidatos.length === 0) falhar("Nenhum conjunto Go confirmado no escopo.");
+  const escolhido = candidatos[0];
+  const reciboNome = `${escolhido.conjunto}.confirmado.json`;
+  const reciboArquivo = path.join(backupDir, reciboNome);
+  const bytes = fs.readFileSync(reciboArquivo);
+  let r;
+  try {
+    r = validarRecibo(JSON.parse(bytes));
+  } catch {
+    falhar("Recibo Go inválido.");
+  }
+  if (
+    r.escopo?.tipo !== "schema" ||
+    r.escopo.banco !== escopo.banco ||
+    r.escopo.schema !== escopo.schema
+  ) {
+    falhar("Recibo Go fora do escopo.");
+  }
+  conferirArtefatos(backupDir, r);
+  const args = ["backup", "verificar", "--conjunto", escolhido.conjunto];
+  if (escopo.remoto) args.push("--remoto");
+  args.push("--json");
+  const verificado = spawnSync(config.binario, args, {
+    env: ambiente,
+    encoding: "utf8",
+    maxBuffer: 4 * 1024 * 1024,
+  });
+  if (verificado.status !== 0) falhar("CLI Go recusou o conjunto.");
+  const dump = r.artefatos.find((a) => a.nome === `${r.base}.dump.${r.criptografia}`);
+  if (!dump) falhar("Conjunto Go sem dump.");
+  const prova = normalizar("go", r, bytes, dump, escolhido.captura_iniciada_em ?? r.em);
+  prova.remoto = Boolean(escopo.remoto);
+  prova.verificadoRemoto = Boolean(escopo.remoto);
+  prova.escopo = { ...r.escopo, ...escopo, tipo: "schema" };
+  return prova;
+}
+
+function normalizar(formato, recibo, bytes, dump, captura) {
+  return {
+    versao: 1,
+    formato,
+    conjunto: recibo.base,
+    recibo: `${recibo.base}.confirmado.json`,
+    reciboSha256: hash(bytes),
+    arquivo: dump.nome,
+    sha256: dump.sha256,
+    captura,
+    em: captura,
+    modo: process.env.BACKUP_MODO ?? "compose",
+    criptografia: recibo.criptografia,
+    local: "confirmado",
+    remoto: recibo.etapas.remotoVerificado,
+    verificadoRemoto: recibo.etapas.remotoVerificado,
+    escopo: recibo.escopo,
+  };
+}
+
+export function provar({ estadoDir, backupDir, escopo = escopoDoAmbiente() }) {
+  diretorioProtegido(estadoDir);
+  diretorioProtegido(backupDir);
+  const config = lerFormato(estadoDir);
+  return config.formato === "legado"
+    ? provaLegado(estadoDir, backupDir, escopo)
+    : provarGo(estadoDir, backupDir, escopo, config);
+}
+
+export function inicializarFormato(estadoDir) {
+  fs.mkdirSync(estadoDir, { recursive: true, mode: 0o700 });
+  const arquivo = path.join(estadoDir, "formato-backup.json");
+  try {
+    lerFormato(estadoDir);
+    return;
+  } catch (erro) {
+    if (!/ausente/.test(erro.message)) throw erro;
+  }
+  fs.writeFileSync(arquivo, JSON.stringify({ versao: 1, formato: "legado" }) + "\n", {
+    mode: 0o600,
+    flag: "wx",
+  });
+  fs.chmodSync(arquivo, 0o600);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const [acao] = process.argv.slice(2);
+    if (acao === "provar") {
+      const estadoDir = process.env.ESTADO_DIR;
+      const backupDir = process.env.BACKUP_BANCO_DIR;
+      if (!estadoDir || !backupDir) falhar("ESTADO_DIR e BACKUP_BANCO_DIR são obrigatórios.");
+      process.stdout.write(JSON.stringify(provar({ estadoDir, backupDir })) + "\n");
+    } else if (acao === "inicializar") {
+      const estadoDir = process.env.ESTADO_DIR;
+      if (!estadoDir) falhar("ESTADO_DIR é obrigatório.");
+      inicializarFormato(estadoDir);
+    } else {
+      falhar("Uso: backup-compat.mjs <provar|inicializar>.");
+    }
+  } catch (erro) {
+    process.stderr.write(`[backup-compat] ${erro.message}\n`);
+    process.exit(1);
+  }
+}

@@ -313,6 +313,7 @@ if (acao === "lsjson") {
       verificadoRemoto: novo.r.etapas.remotoVerificado,
       recibo: novo.recibo,
     });
+  json(`${p.estado}/formato-backup.json`, { versao: 1, formato: "legado" });
   const fixar = () => executar("controlador/cli.mjs", ["fixar", perfil], true);
   const registrar = (evidencia) =>
     executar(

@@ -6,6 +6,8 @@ O banco é a fonte de verdade do aplicativo. As planilhas contêm fórmulas e ed
 
 A decisão está na [ADR-064](adr/064-auto-hospedagem-servidor.md). A instalação do servidor está em [auto-hospedagem.md](auto-hospedagem.md). O perfil Dropbox opt-in, com token, pasta exclusiva, autoridade e journal próprios, está em [dropbox-retencao.md](dropbox-retencao.md).
 
+O formato de leitura do backup é declarado no arquivo protegido `ESTADO_DIR/formato-backup.json` como `legado` ou `go`, sem fallback automático. A prova comum, os consumidores compatíveis e os que ainda permanecem legados estão em [inventario-consumidores-backup.md](inventario-consumidores-backup.md). O produtor legado continua sendo o único escritor até o PR 04.
+
 ## Proteções
 
 - O dump é cifrado em fluxo, sem arquivo temporário em texto claro.

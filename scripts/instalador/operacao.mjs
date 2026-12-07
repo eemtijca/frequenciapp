@@ -13,6 +13,7 @@ import {
   caminhosOperacao,
   executarEtapa,
   falha,
+  lerEnv,
   sobRaiz,
 } from "./passos/contexto.mjs";
 
@@ -208,50 +209,59 @@ function validarOperandos(opcoes, comando) {
   }
 }
 
-function lerPonteiroBackup(caminho) {
-  let informacao;
+function ambienteProva(ctx) {
+  const app = lerEnv(fs.readFileSync(ctx.caminhos.appEnv, "utf8")).mapa;
+  const ops = lerEnv(fs.readFileSync(ctx.caminhos.opsEnv, "utf8")).mapa;
+  const mapa = new Map([...app, ...ops]);
+  let identidade = {};
   try {
-    informacao = fs.lstatSync(caminho);
-  } catch (erro) {
-    if (erro.code === "ENOENT") return null;
-    return null;
-  }
-  if (informacao.isSymbolicLink() || !informacao.isFile() || informacao.size > LIMITE_JSON) {
-    return null;
-  }
-  try {
-    const dados = JSON.parse(fs.readFileSync(caminho, "utf8"));
-    if (!dados || typeof dados !== "object" || Array.isArray(dados)) return null;
-    return dados;
+    identidade = JSON.parse(fs.readFileSync(ctx.caminhos.identidade, "utf8"));
   } catch {
-    return null;
+    // A prova abaixo recusa a ausência de identidade.
   }
+  return {
+    ...Object.fromEntries(mapa),
+    ...ambienteBackup(ctx),
+    SERVIDOR_ALVO_CHAVE: mapa.get("SERVIDOR_ALVO_CHAVE") || identidade.trava || "",
+    BACKUP_BANCO_VERIFICADO:
+      mapa.get("BACKUP_BANCO_VERIFICADO") || mapa.get("POSTGRES_DB") || "frequencia",
+    DATABASE_SCHEMA: mapa.get("DATABASE_SCHEMA") || "public",
+    ESTADO_DIR: ctx.caminhos.estadoDir,
+    BACKUP_BANCO_DIR: ctx.caminhos.backupBancoDir,
+  };
 }
 
 function conferirReciboBackup(ctx) {
-  const caminho = path.join(ctx.caminhos.estadoDir, "ultimo-backup.json");
-  const dados = lerPonteiroBackup(caminho);
-  if (!dados) {
-    throw falha("E_BACKUP", "O backup terminou sem um ponteiro de último backup válido.", {
-      dica: "Confira o log do backup e o diretório de estado.",
+  const prova = executarEtapa(
+    ctx,
+    "node",
+    [path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-compat.mjs"), "provar"],
+    { timeout: 120000, env: ambienteProva(ctx) },
+  );
+  if (prova.status !== 0) {
+    throw falha("E_BACKUP", "O backup não passou na prova do formato configurado.", {
+      dica: "Confira o formato de backup, o catálogo de recibos e os artefatos locais.",
+      documentacao: `${DOCUMENTACAO}#backup`,
+    });
+  }
+  let dados;
+  try {
+    dados = JSON.parse(String(prova.stdout ?? ""));
+  } catch {
+    throw falha("E_BACKUP", "A prova do backup não produziu JSON válido.", {
       documentacao: `${DOCUMENTACAO}#backup`,
     });
   }
   const recibo = String(dados.recibo ?? "");
-  if (!PADRAO_RECIBO.test(recibo)) {
-    throw falha("E_BACKUP", "O recibo do backup não segue o formato confirmado.", {
-      documentacao: `${DOCUMENTACAO}#backup`,
-    });
-  }
   const arquivo = String(dados.arquivo ?? "");
-  if (!arquivo || path.basename(arquivo) !== arquivo) {
-    throw falha("E_BACKUP", "O ponteiro do backup não informa um arquivo local válido.", {
-      documentacao: `${DOCUMENTACAO}#backup`,
-    });
-  }
   const sha256 = String(dados.sha256 ?? "");
-  if (!/^[a-f0-9]{64}$/.test(sha256)) {
-    throw falha("E_BACKUP", "O ponteiro do backup não informa um checksum válido.", {
+  if (
+    !PADRAO_RECIBO.test(recibo) ||
+    !arquivo ||
+    path.basename(arquivo) !== arquivo ||
+    !/^[a-f0-9]{64}$/.test(sha256)
+  ) {
+    throw falha("E_BACKUP", "A prova do backup não informa recibo, arquivo e checksum válidos.", {
       documentacao: `${DOCUMENTACAO}#backup`,
     });
   }
@@ -262,8 +272,8 @@ function conferirReciboBackup(ctx) {
     em: typeof dados.em === "string" ? dados.em : null,
     modo: typeof dados.modo === "string" ? dados.modo : null,
     criptografia: typeof dados.criptografia === "string" ? dados.criptografia : null,
-    verificadoRemoto: dados.verificadoRemoto === true,
-    remoto: Boolean(dados.verificadoRemoto === true),
+    verificadoRemoto: dados.remoto === true,
+    remoto: dados.remoto === true,
   };
 }
 

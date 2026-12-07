@@ -259,6 +259,11 @@ function verificarRegistro(p, escopo, digest, agora) {
 }
 
 function confirmarBackup(p, escopo, bancoPreMigracao, registro, operacao, agora) {
+  const formato = JSON.parse(fs.readFileSync(`${p.estado}/formato-backup.json`, "utf8"));
+  exigir(
+    formato?.versao === 1 && formato.formato === "legado",
+    "Recuperação de migrações só aceita o formato legado neste recorte.",
+  );
   const pin = `${p.dados}/pins/${operacao}`;
   protegido(pin, "diretorio", true);
   const { dados: r } = arquivoJson(`${pin}/pin.json`);

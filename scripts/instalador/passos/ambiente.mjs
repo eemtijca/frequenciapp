@@ -18,6 +18,7 @@ import { contemSegredo } from "../redigir.mjs";
 import { resolverProxy } from "../configuracao-proxy.mjs";
 import { lerFusoHost } from "./agendador.mjs";
 import { CHAVE_MIGRACOES_AUTO, politicaMigracoesAuto } from "../../servidor/ambiente-seguro.mjs";
+import { inicializarFormato } from "../../servidor/backup-compat.mjs";
 
 export const id = "ambiente";
 export const titulo = "Gera app.env e ops.env com segredos e permissões corretas";
@@ -419,6 +420,7 @@ export function executar(ctx) {
   }
   if (ops.alterou || modoOps !== 0o600) {
     gravarArquivoPrivado(ctx.caminhos.opsEnv, ops.texto, ctx.gravarArquivoAtomico);
+    inicializarFormato(ctx.caminhos.estadoDir);
     acoes.push(acao("Grava o ops.env com modo 600", "install -m 600 ops.env", true));
   } else {
     acoes.push(acao("O ops.env já está atualizado com modo 600", null, false));

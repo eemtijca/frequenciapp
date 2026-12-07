@@ -377,16 +377,24 @@ function observar(p, env) {
 }
 async function fixar(p, env, operacao) {
   autorizar(`${p.prefixo}/perfil.json`, "atualizar");
-  const origem = `${p.backups}/banco`,
-    ponteiro = json(`${p.estado}/ultimo-backup.json`);
-  exigir(
-    /^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.confirmado\.json$/.test(ponteiro.recibo ?? ""),
-    "Atualização exige recibo confirmado.",
+  const origem = `${p.backups}/banco`;
+  const { provar } = await import(
+    pathToFileURL(`${p.snapshot}/scripts/servidor/backup-compat.mjs`).href
   );
+  const prova = provar({
+    estadoDir: p.estado,
+    backupDir: origem,
+    escopo: {
+      alvo: p.alvo,
+      banco: env.POSTGRES_DB ?? "frequencia",
+      schema: env.DATABASE_SCHEMA ?? "public",
+      remoto: env.BACKUP_REMOTO ?? "",
+    },
+  });
   const { validarRecibo, conferirArtefatos } = await import(
     pathToFileURL(`${p.snapshot}/scripts/servidor/recibos.mjs`).href
   );
-  const recibo = validarRecibo(json(`${origem}/${ponteiro.recibo}`));
+  const recibo = validarRecibo(json(`${origem}/${prova.recibo}`));
   exigir(
     recibo.escopo.alvo === p.alvo &&
       recibo.escopo.banco === (env.POSTGRES_DB ?? "frequencia") &&
@@ -394,33 +402,29 @@ async function fixar(p, env, operacao) {
       recibo.remoto === (env.BACKUP_REMOTO ?? ""),
     "Recibo não corresponde ao alvo, banco, schema e destino adotados.",
   );
-  if (env.BACKUP_REMOTO)
-    exigir(
-      recibo.etapas.remotoVerificado && ponteiro.verificadoRemoto === true,
-      "Backup remoto não confirmado.",
-    );
+  if (env.BACKUP_REMOTO) exigir(prova.remoto === true, "Backup remoto não confirmado.");
   else
     exigir(env.ATUALIZAR_PERMITIR_BACKUP_LOCAL === "true", "Backup local exige decisão explícita.");
   conferirArtefatos(origem, recibo);
-  exigir(
-    recibo.artefatos.some((a) => a.nome === ponteiro.arquivo && a.sha256 === ponteiro.sha256),
-    "Ponteiro diverge do recibo.",
-  );
   const pasta = `${p.dados}/pins/${operacao}`;
   mkdir(pasta);
   const arquivos = [];
-  for (const n of [...recibo.artefatos.map((a) => a.nome), ponteiro.recibo]) {
+  for (const n of [...recibo.artefatos.map((a) => a.nome), prova.recibo]) {
     protegido(`${origem}/${n}`, "arquivo", true);
     const bytes = fs.readFileSync(`${origem}/${n}`);
     exclusivo(`${pasta}/${n}`, bytes);
     arquivos.push({ nome: n, sha256: hash(bytes) });
   }
-  const bytes = fs.readFileSync(`${p.estado}/ultimo-backup.json`);
-  exclusivo(`${pasta}/ponteiro.json`, bytes);
-  arquivos.push({ nome: "ponteiro.json", sha256: hash(bytes) });
+  const ponteiro = `${p.estado}/ultimo-backup.json`;
+  if (fs.existsSync(ponteiro)) {
+    const bytes = fs.readFileSync(ponteiro);
+    exclusivo(`${pasta}/ponteiro.json`, bytes);
+    arquivos.push({ nome: "ponteiro.json", sha256: hash(bytes) });
+  }
   exclusivo(`${pasta}/pin.json`, { versao: 1, operacao, alvo: p.alvo, arquivos });
   verificarPin(p, operacao);
 }
+
 const acoes = {
   atualizar: "atualizar.sh",
   "backup-banco": "backup-banco.sh",

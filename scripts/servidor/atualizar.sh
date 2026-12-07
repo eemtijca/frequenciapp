@@ -295,29 +295,24 @@ criar_worktree() {
 
 validar_backup_obrigatorio() {
   local marco="$1"
-  local dir_backup="${BACKUP_BANCO_DIR:-$BACKUP_DIR/banco}"
-  local arquivo
-  local sha
-  local calculado
-
-  [ -f "$estado_backup" ] || erro "O backup não gravou o estado esperado."
-  [ "$estado_backup" -nt "$marco" ] ||
-    erro "O estado do backup não foi atualizado nesta execução."
-
-  arquivo=$(ler_campo_json "$estado_backup" "arquivo")
-  sha=$(ler_campo_json "$estado_backup" "sha256")
-  [ -n "$arquivo" ] || erro "O estado do backup não informa o arquivo."
-  [ -n "$sha" ] || erro "O estado do backup não informa o checksum."
-  [ -f "$dir_backup/$arquivo" ] ||
-    erro "O arquivo de backup não existe em $dir_backup."
-
-  calculado=$(sha256sum "$dir_backup/$arquivo" | cut -d' ' -f1)
-  [ "$calculado" = "$sha" ] ||
-    erro "O checksum do backup local não confere."
-
+  local prova arquivo sha recibo captura remoto
+  command -v node >/dev/null || erro "Instale Node.js para verificar o backup."
+  prova=$(node "$DIR/backup-compat.mjs" provar) ||
+    erro "O backup não passou na prova do formato configurado."
+  arquivo=$(jq -er '.arquivo | strings' <<<"$prova") || erro "A prova não informa o arquivo."
+  sha=$(jq -er '.sha256 | strings' <<<"$prova") || erro "A prova não informa o checksum."
+  recibo=$(jq -er '.recibo | strings' <<<"$prova") || erro "A prova não informa o recibo."
+  captura=$(jq -er '.captura | strings' <<<"$prova") || erro "A prova não informa a captura."
+  remoto=$(jq -er '.remoto | booleans' <<<"$prova") || erro "A prova não informa o remoto."
+  [[ "$arquivo" =~ ^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.dump\.(gpg|age)$ ]] ||
+    erro "A prova informa um dump fora do formato."
+  [[ "$sha" =~ ^[a-f0-9]{64}$ ]] || erro "A prova informa checksum inválido."
+  [[ "$recibo" =~ ^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.confirmado\.json$ ]] ||
+    erro "A prova informa recibo inválido."
+  [ "$(date -u -d "$captura" +%s 2>/dev/null || printf 0)" -ge "$(stat -c %Y "$marco")" ] ||
+    erro "A prova não pertence ao backup desta execução."
   if [ -n "${BACKUP_REMOTO:-}" ] && [ "${BACKUP_VERIFICAR_REMOTO:-true}" = "true" ]; then
-    backup_remoto_confirmado "$estado_backup" ||
-      erro "O backup remoto não foi verificado."
+    [ "$remoto" = true ] || erro "O backup remoto não foi verificado."
   elif [ "${ATUALIZAR_PERMITIR_BACKUP_LOCAL:-false}" != "true" ]; then
     erro "A atualização exige backup remoto confirmado. Configure BACKUP_REMOTO ou defina ATUALIZAR_PERMITIR_BACKUP_LOCAL=true com decisão explícita."
   fi
