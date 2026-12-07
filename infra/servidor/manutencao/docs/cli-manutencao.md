@@ -33,15 +33,15 @@ válidos e não são alterados por este contrato.
 
 ## Códigos de saída
 
-| Código | Significado |
-|---|---|
-| 0 | sucesso ou consulta realizada |
-| 2 | uso ou configuração inválida |
-| 3 | recusa, inelegibilidade ou divergência comprovada |
-| 4 | operação pendente ou efeito desconhecido |
-| 5 | trava ocupada ou exclusão indisponível |
-| 6 | dependência externa falhou sem efeito demonstrado |
-| 7 | efeito parcial conhecido |
+| Código | Significado                                       |
+| ------ | ------------------------------------------------- |
+| 0      | sucesso ou consulta realizada                     |
+| 2      | uso ou configuração inválida                      |
+| 3      | recusa, inelegibilidade ou divergência comprovada |
+| 4      | operação pendente ou efeito desconhecido          |
+| 5      | trava ocupada ou exclusão indisponível            |
+| 6      | dependência externa falhou sem efeito demonstrado |
+| 7      | efeito parcial conhecido                          |
 
 Se qualquer efeito relevante ainda puder estar em curso, prevalece `4`.
 `7` não autoriza repetir a operação.
