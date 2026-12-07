@@ -107,7 +107,11 @@ func executarRestaurar(args []string, saida, erros io.Writer) int {
 		}
 		defer stageRoot.Close()
 		diretorio = stage
-		sessao = &copia.Sessao{Raiz: stageRoot, Trava: sessao.Trava}
+		derivada, err := sessao.Derivar(stageRoot)
+		if err != nil {
+			return emitir("restaurar", registrarFalha(6, efeitoRecusado, "estagio_indisponivel", "A sessão do estágio remoto não pôde ser derivada."), jsonSaida, saida, erros)
+		}
+		sessao = derivada
 	}
 
 	err = motor.RestaurarAutorizadoSessao(ctx, p.banco(), p.destino(), p.Schema, diretorio,

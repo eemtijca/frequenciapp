@@ -160,8 +160,22 @@ func sobTrava(diretorio string) (*os.Root, *os.File, error) {
 // que uma coordenação externa mantenha uma única aquisição de flock enquanto o
 // motor lê/publica no diretório, sem reabrir o mesmo inode.
 type Sessao struct {
-	Raiz  *os.Root
-	Trava *os.File
+	Raiz   *os.Root
+	Trava  *os.File
+	valida bool
+}
+
+// Valida informa se a sessão foi criada por AbrirSessao ou derivada dela.
+func (s *Sessao) Valida() bool {
+	return s != nil && s.valida && s.Raiz != nil && s.Trava != nil
+}
+
+// Derivar mantém a mesma trava e troca apenas a raiz para o estágio remoto.
+func (s *Sessao) Derivar(raiz *os.Root) (*Sessao, error) {
+	if !s.Valida() || raiz == nil {
+		return nil, errors.New("Sessão de exclusão inválida para derivação.")
+	}
+	return &Sessao{Raiz: raiz, Trava: s.Trava, valida: true}, nil
 }
 
 // AbrirSessao abre uma raiz privada e adquire a trava existente no caminho
@@ -188,7 +202,7 @@ func AbrirSessao(diretorio, trava string) (*Sessao, error) {
 		_ = raiz.Close()
 		return nil, falha
 	}
-	return &Sessao{Raiz: raiz, Trava: f}, nil
+	return &Sessao{Raiz: raiz, Trava: f, valida: true}, nil
 }
 
 // Fechar libera a trava e a raiz. Sessões derivadas que compartilham a mesma
@@ -197,6 +211,7 @@ func (s *Sessao) Fechar() error {
 	if s == nil {
 		return nil
 	}
+	s.valida = false
 	var errs []error
 	if s.Trava != nil {
 		errs = append(errs, s.Trava.Close())
@@ -215,7 +230,7 @@ func (m Motor) Gerar(ctx context.Context, origem Banco, schema, diretorio, chave
 	if err != nil {
 		return Conjunto{}, err
 	}
-	s := &Sessao{Raiz: raiz, Trava: trava}
+	s := &Sessao{Raiz: raiz, Trava: trava, valida: true}
 	defer s.Fechar()
 	return m.GerarSessao(ctx, origem, schema, diretorio, chave, s)
 }
@@ -223,8 +238,8 @@ func (m Motor) Gerar(ctx context.Context, origem Banco, schema, diretorio, chave
 // GerarSessao usa uma sessão já travada. O chamador mantém a sessão até o fim
 // da publicação e do estado associado.
 func (m Motor) GerarSessao(ctx context.Context, origem Banco, schema, diretorio, chave string, s *Sessao) (Conjunto, error) {
-	if s == nil || s.Raiz == nil || s.Raiz.Name() != diretorio {
-		return Conjunto{}, errors.New("Sessão de cópia ausente ou fora da raiz validada.")
+	if !s.Valida() || s.Raiz.Name() != diretorio {
+		return Conjunto{}, errors.New("Sessão de cópia inválida ou fora da raiz validada.")
 	}
 	return m.gerarComRaiz(ctx, origem, schema, diretorio, chave, "", s.Raiz)
 }
@@ -403,7 +418,7 @@ func (m Motor) Restaurar(ctx context.Context, origem, destino Banco, schema, dir
 	if err != nil {
 		return err
 	}
-	s := &Sessao{Raiz: raiz, Trava: trava}
+	s := &Sessao{Raiz: raiz, Trava: trava, valida: true}
 	defer s.Fechar()
 	return m.RestaurarSessao(ctx, origem, destino, schema, diretorio, c, chave, s)
 }
@@ -418,7 +433,7 @@ func (m Motor) RestaurarAutorizado(ctx context.Context, origem, destino Banco, s
 	if err != nil {
 		return err
 	}
-	s := &Sessao{Raiz: raiz, Trava: trava}
+	s := &Sessao{Raiz: raiz, Trava: trava, valida: true}
 	defer s.Fechar()
 	return m.RestaurarAutorizadoSessao(ctx, origem, destino, schema, diretorio, c, chave, autorizar, s)
 }
@@ -439,8 +454,8 @@ func (m Motor) RestaurarAutorizadoSessao(ctx context.Context, origem, destino Ba
 	if err := m.validar(schema, chave); err != nil {
 		return err
 	}
-	if s == nil || s.Raiz == nil || s.Raiz.Name() != diretorio {
-		return errors.New("Sessão de restauração ausente ou fora da raiz validada.")
+	if !s.Valida() || s.Raiz.Name() != diretorio {
+		return errors.New("Sessão de restauração inválida ou fora da raiz validada.")
 	}
 	if !origem.valido() || !destino.valido() || origem.Cluster == destino.Cluster || !padraoBase.MatchString(c.Base) || !padraoHash.MatchString(c.ReciboSHA256) {
 		return errors.New("Origem, conjunto ou destino descartável inválido ou não distinto.")

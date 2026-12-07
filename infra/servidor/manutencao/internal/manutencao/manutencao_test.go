@@ -318,19 +318,35 @@ func TestConciliarPendenciaDeRestauracao(t *testing.T) {
 		t.Fatal(err)
 	}
 	codigo, e, _ := executarJSON(t, "backup", "conciliar", "--tentativa", tentativa, "--decisao", "recusar", "--json")
-	if codigo != 3 || e.Motivo != "encerramento_nao_confirmado" {
-		t.Fatalf("conciliação sem encerramento: codigo=%d motivo=%s", codigo, e.Motivo)
-	}
-	codigo, e, _ = executarJSON(t, "backup", "conciliar", "--tentativa", tentativa, "--decisao", "recusar", "--confirmar-encerramento", "--json")
-	if codigo != 0 || e.Motivo != "conciliada" {
+	if codigo != 3 || e.Motivo != "restauracao_nao_conciliavel" {
 		t.Fatalf("conciliação de restauração: codigo=%d motivo=%s", codigo, e.Motivo)
 	}
 	estados, _, err := lerEstados(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pendente := pendenciaRestauracao(estados, p.DestinoPerfil, p.DestinoRestauracao.Nome, p.DestinoRestauracao.Cluster); pendente != nil {
-		t.Fatalf("restauração ainda pendente: %+v", pendente)
+	if pendente := pendenciaRestauracao(estados, p.DestinoPerfil, p.DestinoRestauracao.Nome, p.DestinoRestauracao.Cluster); pendente == nil {
+		t.Fatal("restauração pendente foi liberada sem prova")
+	}
+}
+
+func TestRestauracaoSemIdentidadeCompletaBloqueia(t *testing.T) {
+	p := perfilTeste(t)
+	conjunto := "frequenciapp-20261207T120000Z-deadbeef"
+	if err := gravarEstado(p, Estado{Tentativa: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", Operacao: operacaoBackup,
+		Conjunto: conjunto, ReciboSHA256: strings.Repeat("a", 64), Formato: "go", CapturaIniciadaEm: time.Now().UTC(),
+		Local: estadoConfirmado, Remoto: estadoConfirmado}); err != nil {
+		t.Fatal(err)
+	}
+	if err := gravarEstado(p, Estado{Tentativa: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", Operacao: operacaoRestauracao,
+		Conjunto: conjunto, Formato: "go", CapturaIniciadaEm: time.Now().UTC(), Origem: "local",
+		Destino: p.DestinoPerfil, Efeito: efeitoIncerto}); err != nil {
+		t.Fatal(err)
+	}
+	codigo, e, _ := executarJSON(t, "restaurar", "--conjunto", conjunto, "--origem", "local",
+		"--destino", p.DestinoPerfil, "--confirmar", "--json")
+	if codigo != 4 || e.Motivo != "pendencia_aberta" {
+		t.Fatalf("identidade incompleta liberou destino: codigo=%d motivo=%s", codigo, e.Motivo)
 	}
 }
 

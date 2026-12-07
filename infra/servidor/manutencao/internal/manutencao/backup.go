@@ -141,11 +141,10 @@ func executarBackupConciliar(args []string, saida, erros io.Writer) int {
 	fs := novoFlagSet("backup conciliar")
 	tentativa := fs.String("tentativa", "", "identificador da tentativa")
 	decisao := fs.String("decisao", "", "recusar")
-	confirmarEncerramento := fs.Bool("confirmar-encerramento", false, "confirma o fim do executor e da sessão PostgreSQL")
 	fs.Bool("json", false, "saída JSON")
 	jsonSaida := contemJSON(args)
 	if fs.Parse(args) != nil || fs.NArg() != 0 || *tentativa == "" || *decisao != "recusar" {
-		return emitir("backup conciliar", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao-lab backup conciliar --tentativa ID --decisao recusar [--confirmar-encerramento] [--json]"), jsonSaida, saida, erros)
+		return emitir("backup conciliar", falha(2, "uso_invalido", "Uso: frequenciapp-manutencao-lab backup conciliar --tentativa ID --decisao recusar [--json]"), jsonSaida, saida, erros)
 	}
 	p, err := carregarPerfil()
 	if err != nil {
@@ -178,21 +177,15 @@ func executarBackupConciliar(args []string, saida, erros io.Writer) int {
 	if !alvo.emPendencia() {
 		return emitir("backup conciliar", falha(3, "tentativa_nao_pendente", "A tentativa não está pendente."), jsonSaida, saida, erros)
 	}
-	if operacaoDe(*alvo) == operacaoRestauracao && !*confirmarEncerramento {
-		return emitir("backup conciliar", falha(3, "encerramento_nao_confirmado", "Restauração exige confirmação do fim do executor e da sessão PostgreSQL."), jsonSaida, saida, erros)
+	if operacaoDe(*alvo) == operacaoRestauracao {
+		return emitir("backup conciliar", falha(3, "restauracao_nao_conciliavel", "Restauração pendente permanece bloqueante até prova de encerramento."), jsonSaida, saida, erros)
 	}
 	alvo.Conciliado = true
-	if operacaoDe(*alvo) == operacaoRestauracao {
-		if alvo.Efeito == efeitoPendente || alvo.Efeito == efeitoIncerto {
-			alvo.Efeito = efeitoRecusado
-		}
-	} else {
-		if alvo.Local == estadoPendente {
-			alvo.Local = estadoIncerto
-		}
-		if alvo.Remoto == estadoPendente {
-			alvo.Remoto = estadoIncerto
-		}
+	if alvo.Local == estadoPendente {
+		alvo.Local = estadoIncerto
+	}
+	if alvo.Remoto == estadoPendente {
+		alvo.Remoto = estadoIncerto
 	}
 	alvo.Erro = "conciliado_recusado"
 	if err := gravarEstado(p, *alvo); err != nil {

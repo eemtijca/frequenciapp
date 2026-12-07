@@ -43,11 +43,10 @@ conciliação.
 frequenciapp-manutencao-lab backup conciliar \
   --tentativa ID \
   --decisao recusar \
-  --confirmar-encerramento \
   --json
 ```
 
-A conciliação encerra a pendência sem promover o conjunto e sem apagar arquivos. Restaurações exigem `--confirmar-encerramento`.
+A conciliação encerra uma pendência de backup sem promover o conjunto e sem apagar arquivos. Restauração pendente permanece bloqueante neste recorte.
 
 ## Restauração de laboratório
 

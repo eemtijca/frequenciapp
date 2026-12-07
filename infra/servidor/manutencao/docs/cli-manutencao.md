@@ -89,15 +89,14 @@ não consulta o remoto.
 ### `backup conciliar`
 
 ```text
-frequenciapp-manutencao-lab backup conciliar --tentativa ID --decisao recusar [--confirmar-encerramento] [--json]
+frequenciapp-manutencao-lab backup conciliar --tentativa ID --decisao recusar [--json]
 ```
 
-Encerra uma tentativa pendente ou incerta sem promover o conjunto. A tentativa
-continua no inventário com `conciliado: true`, mas deixa de bloquear nova cópia
-ou restauração no escopo afetado. Uma pendência de restauração também exige
-`--confirmar-encerramento`, que declara o fim do executor e da sessão
-PostgreSQL. Nenhum arquivo de backup é apagado ou
-reparado.
+Encerra uma tentativa pendente de backup sem promover o conjunto. A tentativa
+continua no inventário com `conciliado: true`, mas deixa de bloquear nova cópia.
+Pendências de restauração não são conciliáveis neste recorte: o efeito histórico
+permanece `incerto` e o destino continua bloqueado até prova de encerramento em
+um PR posterior. Nenhum arquivo de backup é apagado ou reparado.
 
 ### `backup verificar`
 
@@ -166,8 +165,8 @@ destino e efeito (`pendente`, `confirmado`, `incerto` ou `recusado`).
 - Conjunto órfão não vira confirmado por listagem.
 - Upload incerto não autoriza republicar, apagar ou reparar.
 - Uma pendência de backup bloqueia nova cópia até `backup conciliar`; uma
-  pendência de restauração bloqueia novo efeito no mesmo destino até a
-  conciliação explícita.
+  pendência de restauração bloqueia novo efeito no mesmo destino até prova de
+  encerramento, que não existe neste recorte.
 - Falha de restauração antes do primeiro byte em `pg_restore` é registrada como
   `recusada` e não deixa pendência de efeito.
 - Nenhuma remoção é feita por esta CLI neste recorte.

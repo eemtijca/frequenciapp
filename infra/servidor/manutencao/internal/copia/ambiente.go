@@ -27,7 +27,7 @@ func (m Motor) GerarComAmbiente(ctx context.Context, origem Banco, schema, diret
 	if err != nil {
 		return Conjunto{}, err
 	}
-	s := &Sessao{Raiz: raiz, Trava: trava}
+	s := &Sessao{Raiz: raiz, Trava: trava, valida: true}
 	defer s.Fechar()
 	return m.gerarComRaiz(ctx, origem, schema, diretorio, chave, ambiente, s.Raiz)
 }
