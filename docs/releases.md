@@ -10,7 +10,7 @@ O projeto segue o [Versionamento Semântico](https://semver.org/lang/pt-BR/) e m
 - Versão menor: funcionalidade nova compatível com as versões anteriores.
 - Versão de correção: correção de comportamento, segurança e dependências.
 
-Enquanto a primeira versão pública não é lançada, a versão permanece fixada em `0.1.0` e as mudanças acumulam na seção Não publicado do changelog. O deploy da aplicação acompanha a `main` em cada commit.
+Enquanto a primeira versão pública não é lançada, a versão permanece fixada em `0.1.0` e as mudanças acumulam na seção Não publicado do changelog. A produção na VPS é atualizada pela via assistida, não por push na `main`.
 
 ## Fluxo de release
 
@@ -40,7 +40,7 @@ A publicação de imagens usa `cancel-in-progress:false` e uma chave comum por d
 
 A auto-hospedagem mantém o backup obrigatório em `scripts/servidor/atualizar.sh` e o hook `backup-gate` do Kubernetes. A produção da escola fica na VPS; o antigo caminho Vercel não faz parte do fluxo de release.
 
-O código valida e constrói a revisão antes de migrar, publica sem apontar o domínio, promove e exige `commit` igual ao SHA em `/api/saude`. Falha desde a entrada no estágio de migração informa que o schema pode já estar aplicado, inclusive em aplicação parcial. Não reexecutar automaticamente procedimento destrutivo. Recuperar a imagem anterior não reverte o banco; dados exigem decisão e procedimento de recuperação próprios, preferencialmente migração corretiva compatível.
+A atualização assistida valida e constrói a revisão, exige backup confirmado antes de migrar e confere `/api/saude` com o commit esperado. Falha desde a entrada no estágio de migração informa que o schema pode já estar aplicado, inclusive em aplicação parcial. Não reexecutar automaticamente procedimento destrutivo. Recuperar a imagem anterior não reverte o banco; dados exigem decisão e procedimento de recuperação próprios, preferencialmente migração corretiva compatível.
 
 ## Identidade de publicação
 

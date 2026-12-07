@@ -129,6 +129,22 @@ administrativa separada. Nenhum workflow versionado deve voltar a implantar ou
 migrar em produção por push ou release. O histórico e as decisões anteriores
 permanecem nos ADRs.
 
+## Preview em schema do mesmo banco
+
+`schema-preview.yml` valida propostas de pull request sem segredos de banco,
+credenciais de plataforma ou provisionamento. A criação, a migração e a remoção
+de `preview_pr_<n>` ficam em `schema-preview-confiavel.yml`, por dispatch na
+`main`, com revisão em `PREVIEW_TRUSTED_SHA` e o gate
+`PREVIEW_MANUTENCAO_APROVADA`. O environment `preview`, suas aprovações e os
+grants precisam ser confirmados pelo mantenedor do repositório.
+
+O schema do runtime é escolhido por `DATABASE_SCHEMA` ou pelo parâmetro da URL;
+sem os dois, o padrão é `public`. A escolha não cria login nem comprova
+privilégio. `/api/saude` comprova conexão e revisão, não DML sobre tabelas. Não
+configurar variáveis `GOOGLE_*` ou credenciais reais em ensaios de preview. A
+operação completa está em [seguranca-preview.md](seguranca-preview.md) e
+[portabilidade.md](portabilidade.md).
+
 ## GitHub Actions
 
 Os workflows ficam em `.github/workflows/`:

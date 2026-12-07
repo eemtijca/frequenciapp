@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceita em 2026-11-11.
+Aceita em 2026-11-11. Substituída pela ADR-098 em 2026-12-07.
 
 ## Contexto
 
