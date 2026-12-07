@@ -205,7 +205,8 @@ func TestSessaoDerivadaPerdeValidadeComDono(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stage, err := os.OpenRoot(t.TempDir())
+	stageDir := t.TempDir()
+	stage, err := os.OpenRoot(stageDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,8 +224,29 @@ func TestSessaoDerivadaPerdeValidadeComDono(t *testing.T) {
 	if derivada.Valida() {
 		t.Fatal("sessão derivada continuou válida após fechar a dona")
 	}
-	if _, err := m.GerarSessao(context.Background(), origem, "public", dir, chaveTeste, derivada); err == nil {
-		t.Fatal("motor aceitou sessão derivada sem a dona")
+	if _, err := m.GerarSessao(context.Background(), origem, "public", stageDir, chaveTeste, derivada); err == nil || !strings.Contains(err.Error(), "Sessão de cópia inválida") {
+		t.Fatalf("motor não recusou a sessão derivada sem a dona: %v", err)
+	}
+}
+
+func TestSessaoEmUsoNaoFecha(t *testing.T) {
+	_, _, _, dir, _ := preparar(t)
+	if err := os.WriteFile(filepath.Join(dir, ".copia.lock"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := AbrirSessao(dir, filepath.Join(dir, ".copia.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.iniciarOperacao(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Fechar(); err == nil {
+		t.Fatal("sessão foi fechada durante uma operação")
+	}
+	s.encerrarOperacao()
+	if err := s.Fechar(); err != nil {
+		t.Fatal(err)
 	}
 }
 

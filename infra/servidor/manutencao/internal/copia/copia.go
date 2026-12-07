@@ -161,8 +161,9 @@ func sobTrava(diretorio string) (*os.Root, *os.File, error) {
 // que uma coordenação externa mantenha uma única aquisição de flock enquanto o
 // motor lê/publica no diretório, sem reabrir o mesmo inode.
 type sessaoValidade struct {
-	mu    sync.Mutex
-	ativa bool
+	mu        sync.Mutex
+	ativa     bool
+	operacoes int
 }
 
 type Sessao struct {
@@ -180,6 +181,30 @@ func (s *Sessao) Valida() bool {
 	s.estado.mu.Lock()
 	defer s.estado.mu.Unlock()
 	return s.estado.ativa
+}
+
+func (s *Sessao) iniciarOperacao() error {
+	if s == nil || s.estado == nil {
+		return errors.New("Sessão de exclusão inválida.")
+	}
+	s.estado.mu.Lock()
+	defer s.estado.mu.Unlock()
+	if !s.estado.ativa {
+		return errors.New("Sessão de exclusão inválida.")
+	}
+	s.estado.operacoes++
+	return nil
+}
+
+func (s *Sessao) encerrarOperacao() {
+	if s == nil || s.estado == nil {
+		return
+	}
+	s.estado.mu.Lock()
+	if s.estado.operacoes > 0 {
+		s.estado.operacoes--
+	}
+	s.estado.mu.Unlock()
 }
 
 // Derivar mantém a mesma trava e troca apenas a raiz para o estágio remoto.
@@ -223,16 +248,22 @@ func (s *Sessao) Fechar() error {
 	if s == nil {
 		return nil
 	}
+	if s.estado != nil {
+		s.estado.mu.Lock()
+		if s.estado.operacoes > 0 {
+			s.estado.mu.Unlock()
+			return errors.New("Sessão em uso; aguarde o fim da operação.")
+		}
+		if s.dona {
+			s.estado.ativa = false
+		}
+		s.estado.mu.Unlock()
+	}
 	if !s.dona {
 		if s.Raiz != nil {
 			return s.Raiz.Close()
 		}
 		return nil
-	}
-	if s.estado != nil {
-		s.estado.mu.Lock()
-		s.estado.ativa = false
-		s.estado.mu.Unlock()
 	}
 	var errs []error
 	if s.Trava != nil {
@@ -273,6 +304,10 @@ func (m Motor) GerarSessaoComVinculo(ctx context.Context, origem Banco, schema, 
 	if !s.Valida() || s.Raiz.Name() != diretorio {
 		return Conjunto{}, errors.New("Sessão de cópia inválida ou fora da raiz validada.")
 	}
+	if err := s.iniciarOperacao(); err != nil {
+		return Conjunto{}, err
+	}
+	defer s.encerrarOperacao()
 	return m.gerarComRaiz(ctx, origem, schema, diretorio, chave, "", s.Raiz, vincular)
 }
 
@@ -373,6 +408,9 @@ func (m Motor) gerarComRaiz(ctx context.Context, origem Banco, schema, diretorio
 		if err := vincular(conjunto); err != nil {
 			return zero, err
 		}
+	}
+	if ctx.Err() != nil {
+		return zero, errors.New("Geração cancelada antes da publicação.")
 	}
 	if err := raiz.Rename(etapa, base); err != nil {
 		return zero, falha
@@ -495,6 +533,10 @@ func (m Motor) RestaurarAutorizadoSessao(ctx context.Context, origem, destino Ba
 	if !s.Valida() || s.Raiz.Name() != diretorio {
 		return errors.New("Sessão de restauração inválida ou fora da raiz validada.")
 	}
+	if err := s.iniciarOperacao(); err != nil {
+		return err
+	}
+	defer s.encerrarOperacao()
 	if !origem.valido() || !destino.valido() || origem.Cluster == destino.Cluster || !padraoBase.MatchString(c.Base) || !padraoHash.MatchString(c.ReciboSHA256) {
 		return errors.New("Origem, conjunto ou destino descartável inválido ou não distinto.")
 	}
