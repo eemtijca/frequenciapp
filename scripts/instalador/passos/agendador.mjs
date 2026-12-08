@@ -53,14 +53,11 @@ const SERVICOS = [
 ];
 
 function formatoBackup(ctx) {
-  try {
-    const dados = JSON.parse(
-      fs.readFileSync(path.join(ctx.caminhos.estadoDir, "formato-backup.json"), "utf8"),
-    );
-    return dados?.versao === 1 && ["legado", "go"].includes(dados.formato) ? dados.formato : "";
-  } catch {
-    return "";
-  }
+  const arquivo = path.join(ctx.caminhos.estadoDir, "formato-backup.json");
+  if (!fs.existsSync(arquivo)) return "";
+  const dados = JSON.parse(fs.readFileSync(arquivo, "utf8"));
+  if (dados?.versao === 1 && ["legado", "go"].includes(dados.formato)) return dados.formato;
+  throw new Error("Formato de backup desconhecido; preserve o estado e revise o arquivo.");
 }
 
 function deveInstalar(servico, ctx) {

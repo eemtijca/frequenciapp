@@ -116,13 +116,7 @@ function conferirRemotoLegado(r, bytes, escopo, ambiente) {
   const config = ambiente.BACKUP_RCLONE_CONFIG;
   if (!config) falhar("Destino remoto declarado sem configuração do transporte.");
   const info = fs.lstatSync(config, { throwIfNoEntry: false });
-  if (
-    !info ||
-    info.isSymbolicLink() ||
-    !info.isFile() ||
-    info.uid !== process.getuid() ||
-    (info.mode & 0o077) !== 0
-  ) {
+  if (!info || info.isSymbolicLink() || !info.isFile() || (info.mode & 0o037) !== 0) {
     falhar("Configuração do transporte remoto precisa ser arquivo privado.");
   }
   const temporario = fs.mkdtempSync(path.join(os.tmpdir(), "frequenciapp-prova-"));
