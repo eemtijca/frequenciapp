@@ -220,7 +220,8 @@ function lerCatalogo(diretorio, local) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const [acao, diretorio, base, origem, sha256Produzido] = process.argv.slice(2);
+    const [acao, diretorio, base, ...extras] = process.argv.slice(2);
+    const [origem, sha256Produzido] = extras;
     const e = process.env;
     if (acao === "criar") {
       if (process.argv.length !== 5 && process.argv.length !== 7)
@@ -297,8 +298,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         );
       }
     } else if (acao === "conferir-recibo") {
+      const hashEsperado = extras[0];
       if (!padraoBase.test((base ?? "").replace(/\.confirmado\.json$/, ""))) {
         throw new Error("Recibo individual inválido.");
+      }
+      if (!/^[a-f0-9]{64}$/.test(hashEsperado ?? "")) {
+        throw new Error("Hash esperado do recibo individual inválido.");
       }
       const arquivoRecibo = path.join(diretorio, base);
       if (!lstatSync(arquivoRecibo).isFile()) throw new Error("Recibo individual ausente.");
@@ -307,7 +312,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       if (
         base !== `${r.base}.confirmado.json` ||
         !mesmoEscopo(r, escopoAmbiente(e)) ||
-        (sha256Produzido !== undefined && hash(bytes) !== sha256Produzido)
+        hash(bytes) !== hashEsperado
       ) {
         throw new Error("Recibo individual diverge do alvo ou do hash esperado.");
       }

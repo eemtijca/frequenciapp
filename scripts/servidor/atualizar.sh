@@ -298,11 +298,16 @@ criar_worktree() {
 
 validar_backup_obrigatorio() {
   local marco="$1"
-  local prova arquivo sha recibo captura remoto registrado
+  local prova arquivo sha recibo captura remoto registrado recibo_produzido
   command -v node >/dev/null || erro "Instale Node.js para verificar o backup."
+  [ -f "$estado_backup" ] && [ "$estado_backup" -nt "$marco" ] ||
+    erro "O produtor não atualizou o estado desta tentativa."
+  recibo_produzido=$(ler_campo_json "$estado_backup" recibo)
+  [[ "$recibo_produzido" =~ ^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.confirmado\.json$ ]] ||
+    erro "O produtor não informou o recibo desta tentativa."
   prova=$(BACKUP_BANCO_VERIFICADO="${BACKUP_BANCO_VERIFICADO:-${POSTGRES_DB:-frequencia}}" \
     DATABASE_SCHEMA="${DATABASE_SCHEMA:-public}" \
-    node "$DIR/backup-compat.mjs" provar) ||
+    node "$DIR/backup-compat.mjs" provar --conjunto "${recibo_produzido%.confirmado.json}") ||
     erro "O backup não passou na prova do formato configurado."
   arquivo=$(jq -er '.arquivo | strings' <<<"$prova") || erro "A prova não informa o arquivo."
   sha=$(jq -er '.sha256 | strings' <<<"$prova") || erro "A prova não informa o checksum."

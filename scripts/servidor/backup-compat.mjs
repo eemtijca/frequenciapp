@@ -163,7 +163,13 @@ function conferirRemotoLegado(r, bytes, escopo, ambiente) {
       const destino = path.join(temporario, "artefato");
       const resultado = spawnSync(
         "rclone",
-        ["copyto", `${escopo.remoto.replace(/\/+$/, "")}/${membro.nome}`, destino],
+        [
+          "copyto",
+          "--max-size",
+          "64G",
+          `${escopo.remoto.replace(/\/+$/, "")}/${membro.nome}`,
+          destino,
+        ],
         {
           env,
           encoding: "utf8",
@@ -325,7 +331,6 @@ function provarGo(estadoDir, backupDir, escopo, config, ambiente, verificarRemot
   if (
     r.base !== pasta ||
     r.escopo?.tipo !== "schema" ||
-    r.escopo.alvo !== escopo.alvo ||
     r.escopo.banco !== escopo.banco ||
     r.escopo.schema !== escopo.schema
   ) {

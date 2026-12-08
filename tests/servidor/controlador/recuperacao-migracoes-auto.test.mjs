@@ -440,6 +440,71 @@ test("pin usa o recibo exato da tentativa mesmo com conjunto mais novo no catál
   aceito(f.confirmar(digest));
 });
 
+test("fixar aceita conjunto Go nativo sem identidade Compose fabricada", (t) => {
+  const f = fixture(t);
+  const base = "frequenciapp-20260104T000000Z-abcdef12";
+  const criptografia = f.anterior.r.criptografia;
+  const pasta = path.join(f.banco, base);
+  fs.mkdirSync(pasta, { mode: 0o700 });
+  const dump = Buffer.from("cifra Go nativa sintética");
+  const dumpSha = sha(dump);
+  fs.writeFileSync(path.join(pasta, `${base}.dump.${criptografia}`), dump, { mode: 0o600 });
+  fs.writeFileSync(
+    path.join(pasta, `${base}.dump.${criptografia}.sha256`),
+    `${dumpSha}  ${base}.dump.${criptografia}\n`,
+    { mode: 0o600 },
+  );
+  const r = {
+    versao: 1,
+    base,
+    em: em(f.agora),
+    escopo: {
+      tipo: "schema",
+      alvo: "url-cluster-7654321098765432100",
+      banco: observado.banco,
+      schema: observado.schema,
+    },
+    remoto: "",
+    criptografia,
+    destinatario: f.anterior.r.destinatario,
+    etapas: { local: true, remotoVerificado: false, recuperacaoExercitada: false },
+    artefatos: [
+      { nome: `${base}.dump.${criptografia}`, sha256: dumpSha },
+      {
+        nome: `${base}.dump.${criptografia}.sha256`,
+        sha256: sha(`${dumpSha}  ${base}.dump.${criptografia}\n`),
+      },
+    ],
+  };
+  const recibo = `${base}.confirmado.json`;
+  const reciboSha256 = f.json(path.join(pasta, recibo), r);
+  const cli = path.join(f.p.config, "manutencao-lab");
+  f.json(`${f.p.estado}/formato-backup.json`, { versao: 1, formato: "go", binario: cli });
+  fs.writeFileSync(
+    cli,
+    `#!/bin/sh
+case "$*" in
+  "backup listar --json") printf '%s\n' '{"dados":{"conjuntos":[{"conjunto":"${base}","reciboSha256":"${reciboSha256}","captura_iniciada_em":"${em(f.agora)}","local":"confirmado","remoto":"confirmado"}]}}' ;;
+  "backup verificar --conjunto ${base} --json") printf '%s\n' '{"codigo":0}' ;;
+  *) exit 2 ;;
+esac
+`,
+    { mode: 0o700 },
+  );
+  f.autorizar({
+    r,
+    recibo,
+    arquivo: r.artefatos[0].nome,
+    sha256: dumpSha,
+    ambiente: "",
+    ambienteSha256: "",
+  });
+  aceito(f.fixar(recibo, reciboSha256));
+  const pin = JSON.parse(fs.readFileSync(`${f.pin}/pin.json`, "utf8"));
+  assert.equal(pin.conjunto, base);
+  assert.equal(pin.reciboSha256, reciboSha256);
+});
+
 test("GPG resolve a subchave de cifra pela chave pública pinada", (t) => {
   const f = fixture(t, "gpg");
   const digest = f.json(f.registro, f.dados);

@@ -51,9 +51,9 @@ test("prova legacy usa catálogo e recusa formato ausente", () => {
   fs.writeFileSync(
     path.join(bin, "rclone"),
     `#!/bin/sh
-[ "$1" = copyto ] || exit 2
-src=\${2#falso:copias/}
-cp ${JSON.stringify(remoto)}/"$src" "$3"
+[ "$1" = copyto ] && [ "$2" = --max-size ] && [ "$3" = 64G ] || exit 2
+src=\${4#falso:copias/}
+cp ${JSON.stringify(remoto)}/"$src" "$5"
 `,
     { mode: 0o700 },
   );

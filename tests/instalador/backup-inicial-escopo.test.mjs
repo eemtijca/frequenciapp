@@ -488,6 +488,23 @@ test("primeiro aplicar aceita recibo íntegro do alvo efetivo e alcança o agend
   assert.ok(fs.existsSync(path.join(f.raiz, "etc/systemd/system/frequenciapp-backup-banco.timer")));
 });
 
+test("verificador oficial recusa hash divergente do recibo selecionado", (t) => {
+  const f = preparar(t);
+  assert.equal(f.aplicar().codigo, 0);
+  const p = ler(f.ponteiro);
+  const antes = fs.readFileSync(f.ponteiro);
+  const resultado = f.backup([
+    "--verificar",
+    "--recibo",
+    p.recibo,
+    "--recibo-sha256",
+    "0".repeat(64),
+  ]);
+  assert.equal(resultado.status, 1);
+  assert.match(resultado.stderr, /Recibo, escopo ou artefatos inválidos|hash esperado/);
+  assert.deepEqual(fs.readFileSync(f.ponteiro), antes);
+});
+
 test("conferência somente leitura não altera estado, backup, trava nem cria temporários", (t) => {
   const f = preparar(t);
   assert.equal(f.aplicar().codigo, 0);

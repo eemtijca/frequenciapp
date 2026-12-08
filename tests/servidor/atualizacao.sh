@@ -455,6 +455,23 @@ case "$variante" in
 esac
 printf '{"em":"%s","modo":"compose","criptografia":"%s","arquivo":"%s","sha256":"%s","recibo":"%s"%s}\n' \
   "$em" "$criptografia" "$arquivo" "$sha" "$recibo" "$campo" >"$ESTADO_DIR/ultimo-backup.json"
+if [ "${BACKUP_EXTRA_INCOMPLETO:-false}" = true ]; then
+  extra_base="frequenciapp-20991231T235959Z-deadbeef"
+  extra_dir=$(mktemp -d "$ESTADO_DIR/.extra.XXXXXX")
+  chmod 700 "$extra_dir"
+  printf 'dump extra sintético\n' >"$extra_dir/$extra_base.dump.$criptografia"
+  extra_sha=$(sha256sum "$extra_dir/$extra_base.dump.$criptografia" | cut -d' ' -f1)
+  printf '%s  %s\n' "$extra_sha" "$extra_base.dump.$criptografia" >"$extra_dir/$extra_base.dump.$criptografia.sha256"
+  SERVIDOR_ALVO_CHAVE="$alvo" \
+  BACKUP_BANCO_VERIFICADO="${BACKUP_BANCO_VERIFICADO:-${POSTGRES_DB:-frequencia}}" \
+  DATABASE_SCHEMA="${DATABASE_SCHEMA:-public}" \
+  BACKUP_REMOTO="$remoto" RECIBO_REMOTO_VERIFICADO=false \
+  BACKUP_CRIPTOGRAFIA="$criptografia" BACKUP_DESTINATARIO_VERIFICADO=teste \
+  node "$(dirname "$0")/recibos.mjs" criar "$extra_dir" "$extra_base" >"$extra_dir/$extra_base.confirmado.json"
+  cp "$extra_dir/$extra_base.confirmado.json" "$ESTADO_DIR/recibos/$extra_base.confirmado.json"
+  chmod 600 "$ESTADO_DIR/recibos/$extra_base.confirmado.json"
+  rm -rf "$extra_dir"
+fi
 BACKUP
 chmod +x "$FAKE_BIN/backup-falso.sh"
 
@@ -1085,6 +1102,13 @@ unset ATUALIZAR_PERMITIR_BACKUP_LOCAL
 exigir_falha "$status" "a atualização aceitou backup apenas local sem opt-in."
 grep -q 'backup remoto confirmado' "$TMP_RAIZ/saida.log" || falhar "a recusa de backup local não apareceu."
 export ATUALIZAR_PERMITIR_BACKUP_LOCAL=true
+
+# O produtor pode deixar um conjunto mais novo no catálogo; a tentativa usa o recibo do estado.
+preparar_instalacao
+export BACKUP_EXTRA_INCOMPLETO=true
+status=$(executar_atualizacao)
+unset BACKUP_EXTRA_INCOMPLETO
+[ "$status" -eq 0 ] || { cat "$TMP_RAIZ/saida.log"; falhar "a tentativa não usou o recibo que produziu."; }
 
 # Backup de planilhas desabilitado não constrói a imagem opcional.
 preparar_instalacao
