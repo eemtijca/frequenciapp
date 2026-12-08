@@ -85,6 +85,16 @@ function backup() {
       ambienteSha256: "",
     }),
   );
+  console.log(
+    `BACKUP_PRODUZIDO_JSON ${JSON.stringify({
+      recibo: novo.recibo,
+      reciboSha256: novo.reciboSha256,
+      arquivo: novo.arquivo,
+      sha256: novo.sha256,
+      alvo: p.alvo,
+      banco: banco.banco,
+    })}`,
+  );
 }
 
 function docker(raiz, acao, args) {
@@ -522,6 +532,20 @@ function testar() {
       }
     });
   }
+
+  test("sem marcador, a atualização inicializa o legado antes da intenção e conclui", () => {
+    const f = fixture({ adotar: false });
+    try {
+      const { p, executar } = preparar(f, "positivo", true);
+      fs.rmSync(`${p.estado}/formato-backup.json`);
+      const resultado = executar();
+      assert.equal(resultado.status, 0, resultado.stdout + resultado.stderr);
+      assert.equal(fs.existsSync(`${p.estado}/formato-backup.json`), true);
+      assert.equal(fs.readdirSync(`${p.dados}/journal`).length, 1);
+    } finally {
+      f.limpar();
+    }
+  });
 
   test("formato Go é recusado sem dump e sem pendência nova no journal", () => {
     const f = fixture({ adotar: false });

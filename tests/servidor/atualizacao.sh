@@ -455,6 +455,11 @@ case "$variante" in
 esac
 printf '{"em":"%s","modo":"compose","criptografia":"%s","arquivo":"%s","sha256":"%s","recibo":"%s"%s}\n' \
   "$em" "$criptografia" "$arquivo" "$sha" "$recibo" "$campo" >"$ESTADO_DIR/ultimo-backup.json"
+recibo_sha=$(sha256sum "$BACKUP_BANCO_DIR/$recibo" | cut -d' ' -f1)
+if [ "${BACKUP_HASH_DIVERGENTE:-false}" = true ]; then recibo_sha=$(printf '0%.0s' {1..64}); fi
+printf 'BACKUP_PRODUZIDO_JSON {"recibo":"%s","reciboSha256":"%s","arquivo":"%s","sha256":"%s","alvo":"%s","banco":"%s"}\n' \
+  "$recibo" "$recibo_sha" "$arquivo" "$sha" "$alvo" "${BACKUP_BANCO_VERIFICADO:-${POSTGRES_DB:-frequencia}}"
+
 if [ "${BACKUP_EXTRA_INCOMPLETO:-false}" = true ]; then
   extra_base="frequenciapp-20991231T235959Z-deadbeef"
   extra_dir=$(mktemp -d "$ESTADO_DIR/.extra.XXXXXX")
@@ -1127,6 +1132,15 @@ unset BACKUP_BANCO_DIR
 status=$(executar_atualizacao)
 export BACKUP_BANCO_DIR="$TMP_RAIZ/backups/banco"
 [ "$status" -eq 0 ] || { cat "$TMP_RAIZ/saida.log"; falhar "a atualização sem BACKUP_BANCO_DIR explícito falhou."; }
+
+# Hash divergente do par devolvido recusa antes de qualquer construção.
+preparar_instalacao
+export BACKUP_HASH_DIVERGENTE=true
+status=$(executar_atualizacao)
+unset BACKUP_HASH_DIVERGENTE
+exigir_falha "$status" "a atualização aceitou hash divergente do produtor."
+grep -q 'diferente do produzido' "$TMP_RAIZ/saida.log" || falhar "a divergência de hash não foi conferida."
+! grep -q 'build ' "$DOCKER_LOG" || falhar "o hash divergente chegou ao build."
 
 # Backup de planilhas desabilitado não constrói a imagem opcional.
 preparar_instalacao

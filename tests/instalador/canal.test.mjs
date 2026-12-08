@@ -802,6 +802,83 @@ describe("canal definir com falhas", () => {
     assert.equal(fs.existsSync(path.join(raiz, "var/backups/frequenciapp/banco")), true);
   });
 
+  it("usa o conjunto devolvido pelo produtor mesmo com o ponteiro já avançado", () => {
+    const { raiz, commits } = prepararRepositorio();
+    prepararInstalacao({ raiz, commit: commits.A, tag: "v1.0.0" });
+    const chamadas = [];
+    const deps = criarDeps({ raiz, chamadas });
+    const original = deps.executar;
+    deps.executar = (comando, argumentos = [], opcoes = {}) => {
+      const resultado = original(comando, argumentos, opcoes);
+      if (
+        resultado.status === 0 &&
+        comando === "bash" &&
+        String(argumentos[0]).endsWith("backup-banco.sh") &&
+        !argumentos.includes("--verificar")
+      ) {
+        fs.writeFileSync(
+          path.join(raiz, "var/lib/frequenciapp/ultimo-backup.json"),
+          `${JSON.stringify({
+            em: AGORA,
+            modo: "compose",
+            criptografia: "gpg",
+            arquivo: "frequenciapp-20261112T120000Z-abcdef99.dump.gpg",
+            sha256: "9".repeat(64),
+            recibo: "frequenciapp-20261112T120000Z-abcdef99.confirmado.json",
+            verificadoRemoto: false,
+          })}\n`,
+          { mode: 0o600 },
+        );
+      }
+      return resultado;
+    };
+    const resultado = executar(
+      ["canal", "definir", "release", "--tag", "v1.1.0", "--aplicar", "--sim", "--json"],
+      deps,
+    );
+    assert.equal(resultado.codigo, 0, resultado.stderr);
+    const conferencias = chamadasDeScript(chamadas, "backup-banco.sh").filter((chamada) =>
+      chamada.argumentos.includes("--verificar"),
+    );
+    assert.equal(conferencias.length, 1);
+    assert.ok(conferencias[0].argumentos.includes("--recibo-sha256"));
+    assert.ok(
+      conferencias[0].argumentos.includes("frequenciapp-20261111T120000Z-abcdef12.confirmado.json"),
+    );
+  });
+
+  it("recusa recibo adulterado após o produtor na troca de canal", () => {
+    const { raiz, commits } = prepararRepositorio();
+    prepararInstalacao({ raiz, commit: commits.A, tag: "v1.0.0" });
+    const deps = criarDeps({ raiz });
+    const original = deps.executar;
+    deps.executar = (comando, argumentos = [], opcoes = {}) => {
+      const resultado = original(comando, argumentos, opcoes);
+      if (
+        resultado.status === 0 &&
+        comando === "bash" &&
+        String(argumentos[0]).endsWith("backup-banco.sh") &&
+        !argumentos.includes("--verificar")
+      ) {
+        fs.appendFileSync(
+          path.join(
+            raiz,
+            "var/backups/frequenciapp/banco/frequenciapp-20261111T120000Z-abcdef12.confirmado.json",
+          ),
+          "ADULTERADO\n",
+        );
+      }
+      return resultado;
+    };
+    const resultado = executar(
+      ["canal", "definir", "release", "--tag", "v1.1.0", "--aplicar", "--sim", "--json"],
+      deps,
+    );
+    assert.equal(resultado.codigo, 10);
+    assert.equal(resultado.json.codigo, "E_BACKUP");
+    assert.equal(lerEstado({ caminho: caminhoEstado(raiz) }).estado.commit, commits.A);
+  });
+
   it("exige --sim quando a troca é aplicada", () => {
     const { raiz, commits } = prepararRepositorio();
     prepararInstalacao({ raiz, commit: commits.A, tag: "v1.0.0" });

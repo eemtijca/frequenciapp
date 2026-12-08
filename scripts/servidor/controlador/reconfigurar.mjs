@@ -155,6 +155,16 @@ function gerarSnapshot(p, operacao, atualizarControlador = true) {
       "Geração nova não carrega suas dependências; reconfiguração recusada.",
     );
   }
+  const marcador = `${p.estado}/formato-backup.json`;
+  if (!existe(marcador)) {
+    const st = fs.statSync(p.estado);
+    fs.writeFileSync(marcador, '{"versao":1,"formato":"legado"}\n', { mode: 0o600, flag: "wx" });
+    try {
+      fs.chownSync(marcador, st.uid, st.gid);
+    } catch {}
+    sincronizar(marcador);
+    sincronizar(p.estado);
+  }
   // Sincroniza também os pais criados recursivamente antes de referenciar a geração.
   const sincronizarArvore = (dir) => {
     for (const n of fs.readdirSync(dir))

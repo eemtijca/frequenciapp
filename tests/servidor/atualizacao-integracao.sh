@@ -50,6 +50,9 @@ cp "$BACKUP_BANCO_DIR/$base.confirmado.json" "$ESTADO_DIR/recibos/"
 chmod 600 "$ESTADO_DIR/recibos/$base.confirmado.json"
 printf '{"em":"%s","modo":"compose","criptografia":"gpg","arquivo":"%s","sha256":"%s","recibo":"%s.confirmado.json","verificadoRemoto":false}\n' \
   "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$arquivo" "$sha" "$base" >"$ESTADO_DIR/ultimo-backup.json"
+recibo_sha=$(sha256sum "$BACKUP_BANCO_DIR/$base.confirmado.json" | cut -d' ' -f1)
+printf 'BACKUP_PRODUZIDO_JSON {"recibo":"%s.confirmado.json","reciboSha256":"%s","arquivo":"%s","sha256":"%s","alvo":"%s","banco":"%s"}\n' \
+  "$base" "$recibo_sha" "$arquivo" "$sha" "${alvo:-alvo-integracao}" "${POSTGRES_DB:-frequencia}"
 BACKUP
 chmod +x "$REPO/scripts/servidor/atualizar.sh" "$REPO/scripts/servidor/backup-banco.sh"
 

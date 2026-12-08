@@ -22,11 +22,23 @@ if [ "${1:-}" = "--verificar" ]; then
   [ -z "${SERVIDOR_ALVO_CHAVE:-}" ] || exit 1
   [ -z "${BACKUP_BANCO_VERIFICADO:-}" ] || exit 1
   [ "${CANAL_TESTE_VERIFICACAO_FALHA:-0}" != "1" ] || exit 1
+  recibo_arg=""
+  recibo_sha_arg=""
+  shift
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --recibo) recibo_arg="${2:-}"; shift 2 ;;
+      --recibo-sha256) recibo_sha_arg="${2:-}"; shift 2 ;;
+      --sem-escrita) shift ;;
+      *) exit 1 ;;
+    esac
+  done
+  [ -n "$recibo_arg" ] && [ -n "$recibo_sha_arg" ] || exit 1
   SERVIDOR_ALVO_CHAVE=alvo-sintetico \
   BACKUP_BANCO_VERIFICADO=frequencia \
   DATABASE_SCHEMA=public \
   BACKUP_REMOTO= \
-    node "$APP_DIR/scripts/servidor/recibos.mjs" conferir-estado "$backupDir" "$ESTADO_DIR/ultimo-backup.json"
+    node "$APP_DIR/scripts/servidor/recibos.mjs" conferir-recibo "$backupDir" "$recibo_arg" "$recibo_sha_arg"
   exit $?
 fi
 
@@ -40,4 +52,7 @@ cp "$backupDir/$recibo" "$ESTADO_DIR/recibos/$recibo"
 printf '{"em":"2026-11-11T12:00:00Z","modo":"compose","criptografia":"gpg","arquivo":"%s","sha256":"%s","recibo":"%s","verificadoRemoto":false}\n' \
   "$arquivo" "$sha" "$recibo" >"$ESTADO_DIR/ultimo-backup.json"
 chmod 600 "$ESTADO_DIR/ultimo-backup.json"
+recibo_sha=$(sha256sum "$backupDir/$recibo" | cut -d' ' -f1)
+printf 'BACKUP_PRODUZIDO_JSON {"recibo":"%s","reciboSha256":"%s","arquivo":"%s","sha256":"%s","alvo":"alvo-sintetico","banco":"frequencia"}\n' \
+  "$recibo" "$recibo_sha" "$arquivo" "$sha"
 printf '%s\n' "Backup sintético concluído."

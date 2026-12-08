@@ -520,7 +520,11 @@ export function inicializarFormato(estadoDir) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const [acao, ...opcoes] = process.argv.slice(2);
-    if (acao === "provar") {
+    if (acao === "extrair-produzido") {
+      const dados = extrairConjuntoProduzido(fs.readFileSync(0, "utf8"));
+      if (!dados) falhar("Saída do produtor sem conjunto produzido válido.");
+      process.stdout.write(JSON.stringify(dados) + "\n");
+    } else if (acao === "provar") {
       const estadoDir = process.env.ESTADO_DIR;
       const backupDir = process.env.BACKUP_BANCO_DIR;
       if (!estadoDir || !backupDir) falhar("ESTADO_DIR e BACKUP_BANCO_DIR são obrigatórios.");

@@ -38,7 +38,10 @@ histórica do recibo para o atualizador.
 - Conjunto ausente, incompleto, adulterado, incerto ou de outro escopo: recusar.
 - Falha do formato escolhido não tenta o outro formato.
 - O ponteiro não é autoridade de seleção; quando ainda existe, é copiado ao pin
-  apenas para continuidade histórica.
+  apenas para continuidade histórica. O produtor devolve o par
+  `recibo`/`reciboSha256` (com arquivo, SHA, alvo e banco serializados em JSON)
+  antes de soltar a trava; atualizador, troca de canal e instalador exigem esse
+  par até a verificação, sem reler o ponteiro global.
 - O atualizador exige o formato legado antes do produtor (inclusive no caminho
   manual), passa o diretório efetivo `${BACKUP_BANCO_DIR:-$BACKUP_DIR/banco}` à
   prova, exige `remotoRegistrado` e entrega `conjunto`/`reciboSha256` ao `fixar`;
@@ -49,8 +52,10 @@ histórica do recibo para o atualizador.
 - A leitura remota explícita respeita `BACKUP_TIMEOUT_DUMP_SEGUNDOS` e
   `BACKUP_LIMITE_MEMBRO_REMOTO_MB` (padrão 65536); o teto é aplicado durante a
   leitura, não depois do download. Tipo, nome e tamanho vêm de `rclone lsjson`.
-- O instalador entrega `formato-backup.json` à conta de serviço; root pode ler o
-  marcador para a prova inicial, mas a rotina só aceita o próprio UID.
+- O instalador e a semeadura Bash entregam `formato-backup.json` ao dono do
+  diretório de estado; a reconfiguração do controlador também semeia o legado
+  ausente antes de publicar a nova geração. Root pode ler o marcador para a
+  prova inicial, mas a rotina só aceita o próprio UID.
 - O pin é validado contra o recibo fixado (`conjunto`/`reciboSha256`): o recibo
   e os artefatos declarados são obrigatórios, e `ponteiro.json` é opcional. Pins
   antigos sem `conjunto` mantêm a guarda legada de quatro membros. A recuperação

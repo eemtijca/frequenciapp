@@ -596,11 +596,16 @@ async function executar(arquivo, args, trancado) {
     ["atualizar", "backup-banco", "restaurar"].includes(acao) &&
     !["ajuda", "simular"].includes(classe)
   ) {
-    const { formatoConfigurado } = await import("../backup-compat.mjs");
-    exigir(
-      formatoConfigurado(p.estado) !== "go",
-      "Formato Go ainda não é aceito pelo controlador neste recorte.",
-    );
+    const { formatoConfigurado, inicializarFormato } = await import("../backup-compat.mjs");
+    const formato = formatoConfigurado(p.estado);
+    if (formato === "") {
+      inicializarFormato(p.estado);
+      const st = fs.statSync(p.estado);
+      try {
+        fs.chownSync(`${p.estado}/formato-backup.json`, st.uid, st.gid);
+      } catch {}
+    }
+    exigir(formato !== "go", "Formato Go ainda não é aceito pelo controlador neste recorte.");
   }
   const leitura = ["ajuda", "simular"].includes(classe),
     preparar = classe === "preparar";

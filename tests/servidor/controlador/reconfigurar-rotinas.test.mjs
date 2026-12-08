@@ -138,6 +138,7 @@ test("a entrada estável carrega após reconfigurar snapshot com validador legad
     anterior.manifestoSha256 = hash(manifestoAnterior);
     f.gravar(f.perfil, JSON.stringify(anterior));
 
+    fs.rmSync(`${anterior.estado}/formato-backup.json`, { force: true });
     const entrada = `${f.prefixo}/executar`;
     const lockAntes = fs.statSync(`${anterior.locks}/operacoes-${anterior.alvo}.lock`);
     const publicado = JSON.parse(f.ok(comando(f)).stdout);
@@ -166,6 +167,10 @@ test("a entrada estável carrega após reconfigurar snapshot com validador legad
     );
     const plano = f.ok(f.executar(entrada, ["instalar-rotinas", "--plano"]));
     assert.match(plano.stdout, /backup-banco/);
+    assert.equal(
+      fs.readFileSync(`${anterior.estado}/formato-backup.json`, "utf8"),
+      '{"versao":1,"formato":"legado"}\n',
+    );
 
     const antes = guardar(f);
     recusa(

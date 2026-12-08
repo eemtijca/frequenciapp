@@ -69,6 +69,10 @@ exigir_ou_inicializar_formato_legado() {
       return 0
     fi
     chmod 600 "$arquivo"
+    if [ "$(id -u)" -eq 0 ]; then
+      chown "$(stat -c '%u:%g' "$ESTADO_DIR")" "$arquivo" ||
+        erro "Não foi possível entregar o formato de backup à conta do estado."
+    fi
     [ -f "$arquivo" ] && [ ! -L "$arquivo" ] ||
       erro "Não foi possível inicializar o formato de backup."
     exigir_formato_legado

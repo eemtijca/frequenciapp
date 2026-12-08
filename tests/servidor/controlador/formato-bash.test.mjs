@@ -49,6 +49,27 @@ test("link pendente não é tratado como ausência", (t) => {
   assert.equal(fs.existsSync(path.join(estado, "inexistente.json")), false);
 });
 
+test("inicialização como root entrega o marcador ao dono do diretório de estado", (t) => {
+  if (process.getuid() !== 0) {
+    t.skip("requer root");
+    return;
+  }
+  const estado = preparar(t);
+  fs.chownSync(estado, 65534, 65534);
+  try {
+    fs.writeFileSync(path.join(estado, ".probe"), "");
+    fs.rmSync(path.join(estado, ".probe"));
+  } catch {
+    t.skip("root sem capacidade de escrita no diretório da conta de serviço");
+    return;
+  }
+  const arquivo = path.join(estado, "formato-backup.json");
+  const r = executar(estado, "exigir_ou_inicializar_formato_legado");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.statSync(arquivo).uid, 65534);
+  assert.equal(fs.statSync(arquivo).mode & 0o777, 0o600);
+});
+
 test("marcador inválido e Go são recusados sem virar ausência", (t) => {
   const estado = preparar(t);
   const arquivo = path.join(estado, "formato-backup.json");
