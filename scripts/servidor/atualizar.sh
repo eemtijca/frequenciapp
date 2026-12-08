@@ -207,7 +207,10 @@ recusar_pre_troca() {
 
 fixar_backup_controlador() {
   [ "$controlador_ativo" = true ] || return 0
-  node "$DIR/controlador/cli.mjs" fixar "$SERVIDOR_CONTROLADOR_PERFIL"
+  [ -n "${BACKUP_VALIDADO_RECIBO:-}" ] && [ -n "${BACKUP_VALIDADO_SHA256:-}" ] ||
+    erro "A tentativa não informou o conjunto validado para fixar."
+  node "$DIR/controlador/cli.mjs" fixar "$SERVIDOR_CONTROLADOR_PERFIL" \
+    "$BACKUP_VALIDADO_RECIBO" "$BACKUP_VALIDADO_SHA256"
 }
 
 escrever_estado() {
@@ -314,6 +317,9 @@ validar_backup_obrigatorio() {
   [[ "$sha" =~ ^[a-f0-9]{64}$ ]] || erro "A prova informa checksum inválido."
   [[ "$recibo" =~ ^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.confirmado\.json$ ]] ||
     erro "A prova informa recibo inválido."
+  BACKUP_VALIDADO_RECIBO="$recibo"
+  BACKUP_VALIDADO_SHA256=$(jq -er '.reciboSha256 | strings' <<<"$prova") ||
+    erro "A prova não informa o hash do recibo."
   [ "$(date -u -d "$captura" +%s 2>/dev/null || printf 0)" -ge "$(stat -c %Y "$marco")" ] ||
     erro "A prova não pertence ao backup desta execução."
   if [ -n "${BACKUP_REMOTO:-}" ] && [ "${BACKUP_VERIFICAR_REMOTO:-true}" = "true" ]; then
@@ -347,10 +353,15 @@ executar_backup_obrigatorio() {
   if [ "$protecao_manual" = true ]; then
     rm -f "$marco"
     backup_manual=$(conferir_backup_manual) || erro "Backup desta operação sem recibo de origem e artefatos conferidos."
+    BACKUP_VALIDADO_RECIBO=$(jq -er '.recibo | strings' <<<"$backup_manual") ||
+      erro "O backup manual não informou o recibo validado."
+    BACKUP_VALIDADO_SHA256=$(jq -er '.reciboSha256 | strings' <<<"$backup_manual") ||
+      erro "O backup manual não informou o hash do recibo validado."
   else
     validar_backup_obrigatorio "$marco"
     rm -f "$marco"
   fi
+  export BACKUP_VALIDADO_RECIBO BACKUP_VALIDADO_SHA256
   fixar_backup_controlador ||
     erro "Não foi possível fixar backup, recibo e checksums fora da retenção."
 }

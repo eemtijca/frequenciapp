@@ -219,6 +219,7 @@ function ambienteProva(ctx) {
     // A prova abaixo recusa a ausência de identidade.
   }
   return {
+    ...(ctx.ambienteBase ?? {}),
     ...Object.fromEntries(mapa),
     ...ambienteBackup(ctx),
     SERVIDOR_ALVO_CHAVE: mapa.get("SERVIDOR_ALVO_CHAVE") || identidade.trava || "",
@@ -231,11 +232,12 @@ function ambienteProva(ctx) {
 }
 
 function conferirReciboBackup(ctx) {
+  const ambiente = ambienteProva(ctx);
   const prova = executarEtapa(
     ctx,
     "node",
     [path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-compat.mjs"), "provar"],
-    { timeout: 120000, env: ambienteProva(ctx) },
+    { timeout: 120000, env: ambiente },
   );
   if (prova.status !== 0) {
     const detalhe = String(prova.stderr ?? "").trim();
@@ -278,8 +280,9 @@ function conferirReciboBackup(ctx) {
     em: typeof dados.em === "string" ? dados.em : null,
     modo: typeof dados.modo === "string" ? dados.modo : null,
     criptografia: typeof dados.criptografia === "string" ? dados.criptografia : null,
-    verificadoRemoto: dados.remoto === true,
-    remoto: dados.remoto === true,
+    verificadoRemoto:
+      dados.formato === "legado" ? Boolean(ambiente.BACKUP_REMOTO) : dados.remoto === true,
+    remoto: dados.formato === "legado" ? Boolean(ambiente.BACKUP_REMOTO) : dados.remoto === true,
   };
 }
 

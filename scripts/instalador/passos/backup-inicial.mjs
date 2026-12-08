@@ -20,6 +20,7 @@ function ambienteProva(ctx) {
     // A prova abaixo recusa a ausência de identidade.
   }
   return {
+    ...(ctx.ambienteBase ?? {}),
     ...Object.fromEntries(mapa),
     ...ambienteBackup(ctx),
     SERVIDOR_ALVO_CHAVE: mapa.get("SERVIDOR_ALVO_CHAVE") || identidade.trava || "",
@@ -31,17 +32,24 @@ function ambienteProva(ctx) {
   };
 }
 
+function formatoBackup(ctx) {
+  try {
+    return JSON.parse(
+      fs.readFileSync(path.join(ctx.caminhos.estadoDir, "formato-backup.json"), "utf8"),
+    ).formato;
+  } catch {
+    return "";
+  }
+}
+
 function verificarRecibo(ctx) {
-  const prova = executarEtapa(
-    ctx,
-    "node",
-    [
-      path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-compat.mjs"),
-      "provar",
-      "--remoto",
-    ],
-    { timeout: 120000, env: ambienteProva(ctx) },
-  );
+  const ambiente = ambienteProva(ctx);
+  const argumentos = [
+    path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-compat.mjs"),
+    "provar",
+  ];
+  if (formatoBackup(ctx) === "go") argumentos.push("--remoto");
+  const prova = executarEtapa(ctx, "node", argumentos, { timeout: 120000, env: ambiente });
   if (prova.status !== 0) {
     const detalhe = String(prova.stderr ?? "").trim();
     throw falha(
@@ -80,7 +88,14 @@ function verificarRecibo(ctx) {
     const conferencia = executarEtapa(
       ctx,
       "bash",
-      [path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh"), "--verificar"],
+      [
+        path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh"),
+        "--verificar",
+        "--recibo",
+        recibo,
+        "--recibo-sha256",
+        String(dados.reciboSha256 ?? ""),
+      ],
       { timeout: 120000, env: ambienteBackup(ctx) },
     );
     if (conferencia.status !== 0) {
@@ -98,7 +113,7 @@ function verificarRecibo(ctx) {
     arquivo,
     sha256,
     verificadoEm: ctx.agora(),
-    remoto: dados.remoto === true,
+    remoto: dados.formato === "legado" ? Boolean(ambiente.BACKUP_REMOTO) : dados.remoto === true,
   };
 }
 

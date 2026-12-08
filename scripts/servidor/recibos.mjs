@@ -296,6 +296,38 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           }),
         );
       }
+    } else if (acao === "conferir-recibo") {
+      if (!padraoBase.test((base ?? "").replace(/\.confirmado\.json$/, ""))) {
+        throw new Error("Recibo individual inválido.");
+      }
+      const arquivoRecibo = path.join(diretorio, base);
+      if (!lstatSync(arquivoRecibo).isFile()) throw new Error("Recibo individual ausente.");
+      const bytes = readFileSync(arquivoRecibo);
+      const r = validarRecibo(JSON.parse(bytes));
+      if (
+        base !== `${r.base}.confirmado.json` ||
+        !mesmoEscopo(r, escopoAmbiente(e)) ||
+        (sha256Produzido !== undefined && hash(bytes) !== sha256Produzido)
+      ) {
+        throw new Error("Recibo individual diverge do alvo ou do hash esperado.");
+      }
+      conferirArtefatos(diretorio, r);
+      const dump = r.artefatos.find((a) => a.nome === `${r.base}.dump.${r.criptografia}`);
+      const ambiente = r.artefatos.find(
+        (a) => a.nome === `${r.base}-ambiente.env.${r.criptografia}`,
+      );
+      process.stdout.write(
+        JSON.stringify({
+          recibo: base,
+          reciboSha256: hash(bytes),
+          arquivo: dump.nome,
+          sha256: dump.sha256,
+          ambiente: ambiente?.nome ?? "",
+          ambienteSha256: ambiente?.sha256 ?? "",
+          em: r.em,
+          remotoConfirmado: r.etapas.remotoVerificado,
+        }),
+      );
     } else if (acao === "conferir") {
       conferirArtefatos(diretorio, JSON.parse(readFileSync(base, "utf8")));
     } else if (acao === "planejar-local" || acao === "planejar-remoto") {

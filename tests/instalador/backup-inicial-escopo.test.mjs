@@ -679,7 +679,8 @@ test("conferência atual recusa sidecar remoto adulterado apesar da confirmaçã
   const resultado = f.aplicar(f.remotoArgs);
   assert.equal(resultado.codigo, 10, JSON.stringify(resultado.dados.erros));
   assert.equal(resultado.dados.codigo, "E_BACKUP");
-  assert.match(resultado.dados.erros[0].dica, /remota.*diverge/);
+  assert.equal(f.resultadosBackup.at(-1).status, 1);
+  assert.match(f.resultadosBackup.at(-1).stderr, /remota.*diverge do hash local/);
   assert.equal(ler(f.ponteiro).verificadoRemoto, true);
   assert.ok(fs.existsSync(path.join(f.backupDir, ler(f.ponteiro).arquivo)));
 });
@@ -882,7 +883,6 @@ const adulteracoes = [
         "ADULTERADO\n",
       ),
   ],
-  ["ponteiro", (f) => json(f.ponteiro, { ...ler(f.ponteiro), sha256: "0".repeat(64) })],
   [
     "alvo",
     (f) =>
@@ -967,7 +967,9 @@ test("remoto indisponível hoje impede repetição e retomada apesar de flag con
   const resultado = f.aplicar(["--retomar", "--desde-etapa", "backup-inicial", ...f.remotoArgs]);
   assert.equal(resultado.codigo, 10, JSON.stringify(resultado.dados.erros));
   assert.equal(resultado.dados.codigo, "E_BACKUP");
-  assert.match(resultado.dados.erros[0].dica, /Não foi possível conferir a cópia remota/);
+  assert.equal(f.resultadosBackup.at(-1).status, 1);
+  assert.match(f.resultadosBackup.at(-1).stderr, /Remoto sintético indisponível hoje/);
+  assert.match(f.resultadosBackup.at(-1).stderr, /baixar.*destino remoto/);
   assert.deepEqual(fs.readFileSync(f.ponteiro), antes);
   f.mudarTransporte({ falharRemoto: false });
   assert.equal(f.aplicar(["--retomar", ...f.remotoArgs]).codigo, 0);
@@ -988,7 +990,8 @@ for (const tipo of ["dump", "recibo"]) {
     const resultado = f.aplicar(f.remotoArgs);
     assert.equal(resultado.codigo, 10, JSON.stringify(resultado.dados.erros));
     assert.equal(resultado.dados.codigo, "E_BACKUP");
-    assert.match(resultado.dados.erros[0].dica, /remota.*diverge/);
+    assert.equal(f.resultadosBackup.at(-1).status, 1);
+    assert.match(f.resultadosBackup.at(-1).stderr, /remota.*diverge do hash local/);
     assert.equal(ler(f.ponteiro).verificadoRemoto, true);
   });
 }

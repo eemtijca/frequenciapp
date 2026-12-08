@@ -317,7 +317,8 @@ if (acao === "lsjson") {
       recibo: novo.recibo,
     });
   json(`${p.estado}/formato-backup.json`, { versao: 1, formato: "legado" });
-  const fixar = () => executar("controlador/cli.mjs", ["fixar", perfil], true);
+  const fixar = (recibo, sha) =>
+    executar("controlador/cli.mjs", ["fixar", perfil, ...(recibo ? [recibo, sha] : [])], true);
   const registrar = (evidencia) =>
     executar(
       "controlador/cli.mjs",
@@ -345,6 +346,7 @@ if (acao === "lsjson") {
     fixar,
     registrar,
     novo,
+    catalogar,
     remoto,
     configuracaoPreservada: () => {
       assert.equal(fs.readFileSync(rcloneConfig, "utf8"), configSintetica);
@@ -406,6 +408,36 @@ test("verificador recusa registro de outro dono", (t) => {
   f.json(f.registro, f.dados);
   fs.chownSync(f.registro, 65534, 65534);
   recusado(f.verificar(), /Registro privado/);
+});
+
+test("recuperação recusa explicitamente o formato Go neste recorte", (t) => {
+  const f = fixture(t);
+  const digest = f.json(f.registro, f.dados);
+  f.autorizar(f.novo());
+  f.fixar();
+  f.json(`${f.p.estado}/formato-backup.json`, {
+    versao: 1,
+    formato: "go",
+    binario: "/bin/true",
+  });
+  recusado(f.confirmar(digest), /formato legado/);
+});
+
+test("pin usa o recibo exato da tentativa mesmo com conjunto mais novo no catálogo", (t) => {
+  const f = fixture(t);
+  const digest = f.json(f.registro, f.dados);
+  const escolhido = f.novo();
+  f.catalogar(
+    "frequenciapp-20260103T000000Z-9999aaaa",
+    f.agora + 60000,
+    "cifra ainda mais nova, fora da tentativa",
+  );
+  f.autorizar(escolhido);
+  aceito(f.fixar(escolhido.recibo, escolhido.reciboSha256));
+  const pin = JSON.parse(fs.readFileSync(`${f.pin}/pin.json`, "utf8"));
+  assert.equal(pin.conjunto, escolhido.recibo.replace(/\.confirmado\.json$/, ""));
+  assert.equal(pin.reciboSha256, escolhido.reciboSha256);
+  aceito(f.confirmar(digest));
 });
 
 test("GPG resolve a subchave de cifra pela chave pública pinada", (t) => {

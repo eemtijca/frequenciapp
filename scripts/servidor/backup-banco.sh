@@ -8,6 +8,8 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 verificar_somente=false
 sem_escrita=false
+recibo_explicito=""
+recibo_sha_explicito=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --verificar)
@@ -18,14 +20,23 @@ while [ "$#" -gt 0 ]; do
       sem_escrita=true
       shift
       ;;
+    --recibo)
+      recibo_explicito="${2:-}"
+      shift 2
+      ;;
+    --recibo-sha256)
+      recibo_sha_explicito="${2:-}"
+      shift 2
+      ;;
     --ajuda | -h)
       cat <<'TEXTO'
-Uso: backup-banco.sh [--verificar [--sem-escrita]]
+Uso: backup-banco.sh [--verificar [--sem-escrita] [--recibo NOME --recibo-sha256 SHA256]]
 
 Sem opções, gera um novo backup. Com --verificar, confere o último backup
 local e, quando configurado, a cópia remota. --sem-escrita exige --verificar
 e faz a conferência sem adquirir trava nem criar diretórios ou temporários
-na instalação.
+na instalação. --recibo e --recibo-sha256 conferem um conjunto explícito do
+catálogo, sem usar o ponteiro como autoridade.
 TEXTO
       exit 0
       ;;
@@ -37,6 +48,12 @@ done
 
 if [ "$sem_escrita" = true ] && [ "$verificar_somente" != true ]; then
   erro "--sem-escrita exige --verificar."
+fi
+if [ -n "$recibo_explicito" ] || [ -n "$recibo_sha_explicito" ]; then
+  [ "$verificar_somente" = true ] &&
+    [[ "$recibo_explicito" =~ ^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.confirmado\.json$ ]] &&
+    [[ "$recibo_sha_explicito" =~ ^[a-f0-9]{64}$ ]] ||
+    erro "--recibo e --recibo-sha256 exigem --verificar e valores válidos."
 fi
 
 # A expectativa vem do atualizador, não dos arquivos de ambiente nem do recibo.
@@ -268,21 +285,37 @@ verificar_item_remoto_leitura() {
 }
 
 verificar_ultimo_backup() {
-  [ -f "$estado" ] || erro "NÃ£o hÃ¡ estado de backup em $estado."
-  local recibo
-  recibo=$(ler_campo_json "$estado" recibo)
-  [[ "$recibo" =~ ^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.confirmado\.json$ ]] || erro "Backup legado exige adoÃ§Ã£o/verificaÃ§Ã£o explÃ­cita."
-  node "$DIR/recibos.mjs" conferir-estado "$BACKUP_BANCO_DIR" "$estado" || erro "Recibo, escopo ou artefatos invÃ¡lidos."
-  local arquivo
-  local sha
-  local ambiente
-  local ambiente_sha
-  arquivo=$(ler_campo_json "$estado" "arquivo")
-  sha=$(ler_campo_json "$estado" "sha256")
-  ambiente=$(ler_campo_json "$estado" "ambiente")
-  ambiente_sha=$(ler_campo_json "$estado" "ambienteSha256")
-  [ -n "$arquivo" ] || erro "O estado do backup nÃ£o informa o arquivo."
-  [ -n "$sha" ] || erro "O estado do backup nÃ£o informa o checksum."
+  local recibo arquivo sha ambiente ambiente_sha saida="" instante=""
+  if [ -n "$recibo_explicito" ]; then
+    recibo="$recibo_explicito"
+    saida=$(node "$DIR/recibos.mjs" conferir-recibo "$BACKUP_BANCO_DIR" "$recibo" "$recibo_sha_explicito") ||
+      erro "Recibo, escopo ou artefatos inválidos."
+    local -a campos
+    mapfile -t campos < <(BACKUP_RECIBO_JSON="$saida" node --input-type=module -e '
+const d = JSON.parse(process.env.BACKUP_RECIBO_JSON);
+for (const k of ["arquivo", "sha256", "ambiente", "ambienteSha256", "em"]) console.log(d[k] ?? "");
+')
+    [ "${#campos[@]}" -eq 5 ] || erro "O recibo não informa os campos esperados."
+    arquivo="${campos[0]}"
+    sha="${campos[1]}"
+    ambiente="${campos[2]}"
+    ambiente_sha="${campos[3]}"
+    instante="${campos[4]}"
+    [ -n "$arquivo" ] || erro "O recibo não informa o arquivo."
+    [ -n "$sha" ] || erro "O recibo não informa o checksum."
+  else
+    [ -f "$estado" ] || erro "Não há estado de backup em $estado."
+    recibo=$(ler_campo_json "$estado" recibo)
+    [[ "$recibo" =~ ^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.confirmado\.json$ ]] || erro "Backup legado exige adoção/verificação explícita."
+    node "$DIR/recibos.mjs" conferir-estado "$BACKUP_BANCO_DIR" "$estado" || erro "Recibo, escopo ou artefatos inválidos."
+    arquivo=$(ler_campo_json "$estado" "arquivo")
+    sha=$(ler_campo_json "$estado" "sha256")
+    ambiente=$(ler_campo_json "$estado" "ambiente")
+    ambiente_sha=$(ler_campo_json "$estado" "ambienteSha256")
+    instante=$(ler_instante_backup)
+  fi
+  [ -n "$arquivo" ] || erro "O estado do backup não informa o arquivo."
+  [ -n "$sha" ] || erro "O estado do backup não informa o checksum."
 
   verificar_arquivo_local "$BACKUP_BANCO_DIR/$arquivo" "$sha"
   if [ -n "$ambiente" ]; then
@@ -323,7 +356,7 @@ NODE
     log "A cópia remota confere com o hash local original."
   fi
   if [ "$sem_escrita" = false ]; then
-    publicar_metrica_ultimo_backup "$(ler_instante_backup)"
+    publicar_metrica_ultimo_backup "$instante"
   fi
   log "Backup confirmado: $arquivo."
 }

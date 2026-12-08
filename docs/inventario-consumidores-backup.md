@@ -4,6 +4,8 @@
 
 O PR 03 lê o formato em `ESTADO_DIR/formato-backup.json`, arquivo privado com
 `{"versao":1,"formato":"legado"}` ou `{"versao":1,"formato":"go","binario":"..."}`.
+No formato Go, o conjunto vive em `BACKUP_BANCO_DIR/<conjunto>/<arquivo>` e o
+inventário da CLI entrega `reciboSha256`; a prova confere esse hash e o layout.
 O instalador cria o formato legado quando o arquivo ainda não existe. O produtor
 legado também semeia esse arquivo na primeira geração que encontra o estado sem
 formato, para que uma atualização direta sem reinstalação não fique sem
@@ -37,8 +39,12 @@ histórica do recibo para o atualizador.
 - Falha do formato escolhido não tenta o outro formato.
 - O ponteiro não é autoridade de seleção; quando ainda existe, é copiado ao pin
   apenas para continuidade histórica.
-- O atualizador exige `remotoRegistrado` verdadeiro quando há destino remoto; a
-  recuperação de migrações refaz a leitura remota com o verificador próprio.
+- O atualizador exige `remotoRegistrado` verdadeiro quando há destino remoto,
+  valida o recebido e entrega `conjunto`/`reciboSha256` ao `fixar`; a recuperação
+  refaz a leitura remota com o verificador próprio e usa o mesmo par do pin.
+- O instalador usa a prova sem baixar o remoto e executa o verificador legado
+  com `--recibo`/`--recibo-sha256`, vinculando banco, ambiente e remoto ao
+  mesmo recibo.
 - O instalador mantém o verificador legado depois da prova quando o formato é
   `legado`, para preservar a conferência de banco, ambiente e remoto.
 - Download, restauração, Dropbox e retenção remota recusam formato `go` com
@@ -51,5 +57,5 @@ histórica do recibo para o atualizador.
 
 O PR 04 só pode cortar o produtor quando o formato `go` estiver provisionado e
 os consumidores indispensáveis tiverem prova Go. A recuperação de migrações
-passa a usar a mesma prova e mantém a ligação do recibo à operação pelo pin e
-pela intenção do journal.
+continua bloqueada no formato Go até existir prova de escopo, origem física e
+vínculo com a operação; o pin e a intenção do journal já fixam o conjunto exato.

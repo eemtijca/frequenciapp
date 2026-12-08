@@ -252,7 +252,11 @@ describe("backup", () => {
   it("executa a rotina, lê o recibo e devolve os caminhos operacionais esperados", () => {
     const raiz = prepararRaiz();
     prepararRecibo(raiz);
-    const { deps, chamadas } = criarDeps({ raiz, uid: 1000 });
+    const { deps, chamadas } = criarDeps({
+      raiz,
+      uid: 1000,
+      ambiente: { BACKUP_REMOTO: "falso:copias" },
+    });
     const resultado = executar(["backup", "--json", "--modo-teste", "--sim"], deps);
     assert.equal(resultado.codigo, 0, resultado.stderr);
     assert.equal(resultado.json.comando, "backup");

@@ -87,17 +87,74 @@ cp ${JSON.stringify(remoto)}/"$src" "$3"
   );
 });
 
+test("prova legada ignora conjunto expurgado e recusa o selecionado incompleto", () => {
+  const raiz = privado(fs.mkdtempSync(path.join(os.tmpdir(), "backup-compat-expurgo-")));
+  const estado = privado(path.join(raiz, "estado"));
+  const backup = privado(path.join(raiz, "backup"));
+  const recibos = privado(path.join(estado, "recibos"));
+  const montar = (base, em, local) => {
+    const dump = Buffer.from(`PGDMP-${base}`);
+    fs.writeFileSync(path.join(backup, `${base}.dump.gpg`), dump, { mode: 0o600 });
+    const sha = createHash("sha256").update(dump).digest("hex");
+    fs.writeFileSync(path.join(backup, `${base}.dump.gpg.sha256`), `${sha}  ${base}.dump.gpg\n`, {
+      mode: 0o600,
+    });
+    const recibo = criarRecibo(backup, {
+      base,
+      em,
+      schema: "public",
+      alvo: "sintetico",
+      banco: "escola",
+      remoto: "",
+      verificadoRemoto: false,
+      destinatario: "qa",
+      criptografia: "gpg",
+    });
+    const bytes = JSON.stringify(recibo) + "\n";
+    fs.writeFileSync(path.join(recibos, `${base}.confirmado.json`), bytes, { mode: 0o600 });
+    if (local) {
+      fs.writeFileSync(path.join(backup, `${base}.confirmado.json`), bytes, { mode: 0o600 });
+    } else {
+      for (const nome of [
+        `${base}.dump.gpg`,
+        `${base}.dump.gpg.sha256`,
+        `${base}.confirmado.json`,
+      ]) {
+        fs.rmSync(path.join(backup, nome), { force: true });
+      }
+    }
+  };
+  const antigo = "frequenciapp-20261201T120000Z-aaaaaaaa";
+  const novo = "frequenciapp-20261207T120000Z-bbbbbbbb";
+  montar(antigo, "2026-12-01T12:00:00Z", false);
+  montar(novo, "2026-12-07T12:00:00Z", true);
+  fs.writeFileSync(
+    path.join(estado, "formato-backup.json"),
+    JSON.stringify({ versao: 1, formato: "legado" }) + "\n",
+    { mode: 0o600 },
+  );
+  const escopo = { alvo: "sintetico", banco: "escola", schema: "public", remoto: "" };
+  const prova = provar({ estadoDir: estado, backupDir: backup, escopo });
+  assert.equal(prova.conjunto, novo);
+  fs.rmSync(path.join(backup, `${novo}.dump.gpg`));
+  assert.throws(
+    () => provar({ estadoDir: estado, backupDir: backup, escopo }),
+    /artefato|ausente|divergente/,
+  );
+});
+
 test("prova Go usa a CLI somente para estado e confere o recibo no destino", () => {
   const raiz = privado(fs.mkdtempSync(path.join(os.tmpdir(), "backup-compat-go-")));
   const estado = privado(path.join(raiz, "estado"));
   const backup = privado(path.join(raiz, "backup"));
+  const conjunto = privado(path.join(backup, base));
   const dump = Buffer.from("PGDMP-GO");
-  fs.writeFileSync(path.join(backup, `${base}.dump.gpg`), dump, { mode: 0o600 });
+  fs.writeFileSync(path.join(conjunto, `${base}.dump.gpg`), dump, { mode: 0o600 });
   const sha = createHash("sha256").update(dump).digest("hex");
-  fs.writeFileSync(path.join(backup, `${base}.dump.gpg.sha256`), `${sha}  ${base}.dump.gpg\n`, {
+  fs.writeFileSync(path.join(conjunto, `${base}.dump.gpg.sha256`), `${sha}  ${base}.dump.gpg\n`, {
     mode: 0o600,
   });
-  const recibo = criarRecibo(backup, {
+  const recibo = criarRecibo(conjunto, {
     base,
     schema: escopo.schema,
     alvo: escopo.alvo,
@@ -108,14 +165,11 @@ test("prova Go usa a CLI somente para estado e confere o recibo no destino", () 
     criptografia: "gpg",
   });
   const reciboBytes = JSON.stringify(recibo) + "\n";
-  fs.writeFileSync(path.join(backup, `${base}.confirmado.json`), reciboBytes, { mode: 0o600 });
-  const recibos = path.join(estado, "recibos");
-  fs.mkdirSync(recibos, { mode: 0o700 });
-  fs.writeFileSync(path.join(recibos, `${base}.confirmado.json`), reciboBytes, { mode: 0o600 });
+  fs.writeFileSync(path.join(conjunto, `${base}.confirmado.json`), reciboBytes, { mode: 0o600 });
   const binario = path.join(raiz, "manutencao-lab");
   fs.writeFileSync(
     binario,
-    `#!/bin/sh\ncase "$*" in\n  "backup listar --json") printf '%s\\n' '{"dados":{"conjuntos":[{"conjunto":"${base}","captura_iniciada_em":"2026-12-07T12:00:00Z","local":"confirmado","remoto":"confirmado"}]}}' ;;\n  "backup verificar --conjunto ${base} --remoto --json") printf '%s\\n' '{"codigo":0}' ;;\n  *) exit 2 ;;\nesac\n`,
+    `#!/bin/sh\ncase "$*" in\n  "backup listar --json") printf '%s\\n' '{"dados":{"conjuntos":[{"conjunto":"${base}","reciboSha256":"${createHash("sha256").update(reciboBytes).digest("hex")}","captura_iniciada_em":"2026-12-07T12:00:00Z","local":"confirmado","remoto":"confirmado"}]}}' ;;\n  "backup verificar --conjunto ${base} --remoto --json") printf '%s\\n' '{"codigo":0}' ;;\n  *) exit 2 ;;\nesac\n`,
     { mode: 0o700 },
   );
   fs.writeFileSync(
@@ -128,4 +182,6 @@ test("prova Go usa a CLI somente para estado e confere o recibo no destino", () 
   assert.equal(prova.conjunto, base);
   assert.equal(prova.captura, "2026-12-07T12:00:00Z");
   assert.equal(prova.remoto, true);
+  assert.equal(prova.pasta, base);
+  assert.equal(prova.reciboSha256, createHash("sha256").update(reciboBytes).digest("hex"));
 });

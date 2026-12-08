@@ -456,8 +456,9 @@ func TestSituacaoPendenciasVaziaNaoENula(t *testing.T) {
 func TestListarIncluiConjuntoIncerto(t *testing.T) {
 	p := perfilTeste(t)
 	conjunto := "frequenciapp-20261207T120000Z-deadbeef"
+	reciboSHA256 := strings.Repeat("a", 64)
 	if err := gravarEstado(p, Estado{Tentativa: "55555555-5555-4555-8555-555555555555", Operacao: operacaoBackup,
-		Conjunto: conjunto, Formato: "go", CapturaIniciadaEm: time.Now().UTC(),
+		Conjunto: conjunto, ReciboSHA256: reciboSHA256, Formato: "go", CapturaIniciadaEm: time.Now().UTC(),
 		Local: estadoIncerto, Remoto: estadoAusente}); err != nil {
 		t.Fatal(err)
 	}
@@ -468,6 +469,10 @@ func TestListarIncluiConjuntoIncerto(t *testing.T) {
 	lista, ok := dados["conjuntos"].([]any)
 	if !ok || len(lista) != 1 {
 		t.Fatalf("conjunto incerto ausente da lista: %#v", dados["conjuntos"])
+	}
+	item, _ := lista[0].(map[string]any)
+	if item["reciboSha256"] != reciboSHA256 {
+		t.Fatalf("hash do recibo ausente da lista: %#v", item)
 	}
 }
 

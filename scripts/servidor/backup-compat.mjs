@@ -10,6 +10,7 @@ import { validarRecibo, conferirArtefatos } from "./recibos.mjs";
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const FORMATO = /^(legado|go)$/;
 const BASE = /^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}$/;
+const LIMITE_MEMBRO_REMOTO = 64 * 1024 ** 3;
 
 function falhar(mensagem) {
   const erro = new Error(mensagem);
@@ -111,6 +112,27 @@ function pertence(recibo, escopo) {
   );
 }
 
+function hashArquivo(arquivo) {
+  const resultado = spawnSync("sha256sum", [arquivo], {
+    encoding: "utf8",
+    maxBuffer: 1024,
+  });
+  if (resultado.error || resultado.status !== 0) {
+    falhar("Não foi possível calcular o hash remoto.");
+  }
+  const encontrado = /^([a-f0-9]{64})\s/.exec(resultado.stdout ?? "");
+  if (!encontrado) falhar("Hash remoto inválido.");
+  return encontrado[1];
+}
+
+function prazoRemoto(ambiente) {
+  const segundos = String(ambiente.BACKUP_TIMEOUT_DUMP_SEGUNDOS ?? "3600");
+  if (!/^[1-9][0-9]{0,4}$/.test(segundos) || Number(segundos) > 86400) {
+    falhar("Prazo remoto inválido.");
+  }
+  return Number(segundos) * 1000;
+}
+
 function conferirRemotoLegado(r, bytes, escopo, ambiente) {
   if (!escopo.remoto) return false;
   const config = ambiente.BACKUP_RCLONE_CONFIG;
@@ -136,17 +158,30 @@ function conferirRemotoLegado(r, bytes, escopo, ambiente) {
       ...r.artefatos.map((a) => ({ nome: a.nome, sha256: a.sha256 })),
       { nome: `${r.base}.confirmado.json`, sha256: hash(bytes) },
     ];
+    const prazo = prazoRemoto(ambiente);
     for (const membro of membros) {
       const destino = path.join(temporario, "artefato");
       const resultado = spawnSync(
         "rclone",
         ["copyto", `${escopo.remoto.replace(/\/+$/, "")}/${membro.nome}`, destino],
-        { env, encoding: "utf8", maxBuffer: 64 * 1024 },
+        {
+          env,
+          encoding: "utf8",
+          maxBuffer: 64 * 1024,
+          timeout: prazo,
+          killSignal: "SIGKILL",
+        },
       );
-      if (resultado.error || resultado.status !== 0) {
+      if (resultado.error || resultado.signal || resultado.status !== 0) {
         falhar("Não foi possível conferir a cópia remota do backup.");
       }
-      if (hash(fs.readFileSync(destino)) !== membro.sha256) {
+      const baixado = fs.lstatSync(destino, { throwIfNoEntry: false });
+      if (
+        !baixado ||
+        !baixado.isFile() ||
+        baixado.size > LIMITE_MEMBRO_REMOTO ||
+        hashArquivo(destino) !== membro.sha256
+      ) {
         falhar("A cópia remota do backup diverge do hash local.");
       }
       fs.rmSync(destino, { force: true });
@@ -157,7 +192,7 @@ function conferirRemotoLegado(r, bytes, escopo, ambiente) {
   return true;
 }
 
-function provaLegado(estadoDir, backupDir, escopo, ambiente, verificarRemoto) {
+function provaLegado(estadoDir, backupDir, escopo, ambiente, verificarRemoto, conjunto) {
   const catalogo = path.join(estadoDir, "recibos");
   try {
     diretorioProtegido(catalogo);
@@ -180,28 +215,41 @@ function provaLegado(estadoDir, backupDir, escopo, ambiente, verificarRemoto) {
       falhar("Recibo legado inválido.");
     }
     if (nome !== `${r.base}.confirmado.json` || !pertence(r, escopo)) continue;
-    const local = path.join(backupDir, nome);
-    const localStat = fs.lstatSync(local, { throwIfNoEntry: false });
-    if (!localStat || !localStat.isFile() || !fs.readFileSync(local).equals(bytes)) {
-      falhar("Recibo legado diverge do catálogo.");
-    }
-    conferirArtefatos(backupDir, r);
+    if (conjunto && r.base !== conjunto) continue;
     recibos.push({ r, bytes });
   }
-  if (recibos.length === 0) falhar("Nenhum conjunto legado confirmado no escopo.");
+  if (recibos.length === 0) {
+    falhar(
+      conjunto
+        ? "Conjunto legado solicitado ausente no escopo."
+        : "Nenhum conjunto legado confirmado no escopo.",
+    );
+  }
   recibos.sort((a, b) => b.r.em.localeCompare(a.r.em) || b.r.base.localeCompare(a.r.base));
   const { r, bytes } = recibos[0];
+  if (conjunto && r.base !== conjunto) falhar("Conjunto legado solicitado divergente.");
+  const nomeRecibo = `${r.base}.confirmado.json`;
+  const local = path.join(backupDir, nomeRecibo);
+  const localStat = fs.lstatSync(local, { throwIfNoEntry: false });
+  if (!localStat || !localStat.isFile() || !fs.readFileSync(local).equals(bytes)) {
+    falhar("Recibo legado selecionado diverge do catálogo.");
+  }
+  try {
+    conferirArtefatos(backupDir, r);
+  } catch {
+    falhar("Artefato do conjunto legado selecionado ausente ou divergente.");
+  }
   const dump = r.artefatos.find((a) => a.nome === `${r.base}.dump.${r.criptografia}`);
   if (!dump) falhar("Conjunto legado sem dump.");
   const remoto = verificarRemoto
     ? conferirRemotoLegado(r, bytes, escopo, ambiente)
     : r.etapas.remotoVerificado;
-  const prova = normalizar("legado", r, bytes, dump, r.em, ambiente, remoto);
+  const prova = normalizar("legado", r, bytes, dump, r.em, ambiente, remoto, "");
   prova.remotoRegistrado = r.etapas.remotoVerificado;
   return prova;
 }
 
-function provarGo(estadoDir, backupDir, escopo, config, ambiente, verificarRemoto) {
+function provarGo(estadoDir, backupDir, escopo, config, ambiente, verificarRemoto, conjunto) {
   const env = {
     PATH: ambiente.PATH ?? process.env.PATH ?? "/usr/bin:/bin",
     HOME: ambiente.HOME ?? process.env.HOME ?? "/tmp",
@@ -229,18 +277,45 @@ function provarGo(estadoDir, backupDir, escopo, config, ambiente, verificarRemot
         typeof c?.conjunto === "string" &&
         BASE.test(c.conjunto) &&
         c.local === "confirmado" &&
-        (!escopo.remoto || c.remoto === "confirmado"),
+        (!escopo.remoto || c.remoto === "confirmado") &&
+        (!conjunto || c.conjunto === conjunto),
     )
     .sort(
       (a, b) =>
         String(b.captura_iniciada_em).localeCompare(String(a.captura_iniciada_em)) ||
         String(b.conjunto).localeCompare(String(a.conjunto)),
     );
-  if (candidatos.length === 0) falhar("Nenhum conjunto Go confirmado no escopo.");
+  if (candidatos.length === 0) {
+    falhar(
+      conjunto
+        ? "Conjunto Go solicitado ausente no escopo."
+        : "Nenhum conjunto Go confirmado no escopo.",
+    );
+  }
   const escolhido = candidatos[0];
-  const reciboNome = `${escolhido.conjunto}.confirmado.json`;
-  const reciboArquivo = path.join(backupDir, reciboNome);
-  const bytes = fs.readFileSync(reciboArquivo);
+  if (conjunto && escolhido.conjunto !== conjunto) falhar("Conjunto Go solicitado divergente.");
+  const pasta = escolhido.conjunto;
+  const diretorioConjunto = path.join(backupDir, pasta);
+  try {
+    diretorioProtegido(diretorioConjunto);
+  } catch {
+    falhar("Conjunto Go ausente ou inseguro.");
+  }
+  const reciboNome = `${pasta}.confirmado.json`;
+  const reciboArquivo = path.join(diretorioConjunto, reciboNome);
+  let bytes;
+  try {
+    bytes = fs.readFileSync(reciboArquivo);
+  } catch {
+    falhar("Recibo Go ausente no conjunto.");
+  }
+  if (
+    typeof escolhido.reciboSha256 !== "string" ||
+    !/^[a-f0-9]{64}$/.test(escolhido.reciboSha256) ||
+    hash(bytes) !== escolhido.reciboSha256
+  ) {
+    falhar("Recibo Go diverge do inventário independente.");
+  }
   let r;
   try {
     r = validarRecibo(JSON.parse(bytes));
@@ -248,13 +323,19 @@ function provarGo(estadoDir, backupDir, escopo, config, ambiente, verificarRemot
     falhar("Recibo Go inválido.");
   }
   if (
+    r.base !== pasta ||
     r.escopo?.tipo !== "schema" ||
+    r.escopo.alvo !== escopo.alvo ||
     r.escopo.banco !== escopo.banco ||
     r.escopo.schema !== escopo.schema
   ) {
     falhar("Recibo Go fora do escopo.");
   }
-  conferirArtefatos(backupDir, r);
+  try {
+    conferirArtefatos(diretorioConjunto, r);
+  } catch {
+    falhar("Artefato do conjunto Go selecionado ausente ou divergente.");
+  }
   const args = ["backup", "verificar", "--conjunto", escolhido.conjunto];
   if (verificarRemoto && escopo.remoto) args.push("--remoto");
   args.push("--json");
@@ -266,6 +347,7 @@ function provarGo(estadoDir, backupDir, escopo, config, ambiente, verificarRemot
   if (verificado.status !== 0) falhar("CLI Go recusou o conjunto.");
   const dump = r.artefatos.find((a) => a.nome === `${r.base}.dump.${r.criptografia}`);
   if (!dump) falhar("Conjunto Go sem dump.");
+  const remoto = Boolean(escopo.remoto) && escolhido.remoto === "confirmado";
   const prova = normalizar(
     "go",
     r,
@@ -273,17 +355,19 @@ function provarGo(estadoDir, backupDir, escopo, config, ambiente, verificarRemot
     dump,
     escolhido.captura_iniciada_em ?? r.em,
     ambiente,
-    Boolean(escopo.remoto),
+    remoto,
+    pasta,
   );
-  prova.remotoRegistrado = Boolean(escopo.remoto);
-  prova.escopo = { ...r.escopo, ...escopo, tipo: "schema" };
+  prova.remotoRegistrado = remoto;
+  prova.escopo = r.escopo;
   return prova;
 }
 
-function normalizar(formato, recibo, bytes, dump, captura, ambiente, remoto) {
+function normalizar(formato, recibo, bytes, dump, captura, ambiente, remoto, pasta) {
   return {
     versao: 1,
     formato,
+    pasta,
     conjunto: recibo.base,
     recibo: `${recibo.base}.confirmado.json`,
     reciboSha256: hash(bytes),
@@ -306,13 +390,14 @@ export function provar({
   ambiente = process.env,
   escopo = escopoDoAmbiente(ambiente),
   verificarRemoto = true,
+  conjunto = "",
 }) {
   diretorioProtegido(estadoDir);
   diretorioProtegido(backupDir);
   const config = lerFormato(estadoDir);
   return config.formato === "legado"
-    ? provaLegado(estadoDir, backupDir, escopo, ambiente, verificarRemoto)
-    : provarGo(estadoDir, backupDir, escopo, config, ambiente, verificarRemoto);
+    ? provaLegado(estadoDir, backupDir, escopo, ambiente, verificarRemoto, conjunto)
+    : provarGo(estadoDir, backupDir, escopo, config, ambiente, verificarRemoto, conjunto);
 }
 
 export function formatoConfigurado(estadoDir) {
@@ -345,8 +430,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       const backupDir = process.env.BACKUP_BANCO_DIR;
       if (!estadoDir || !backupDir) falhar("ESTADO_DIR e BACKUP_BANCO_DIR são obrigatórios.");
       const verificarRemoto = opcoes.includes("--remoto");
+      const posicao = opcoes.indexOf("--conjunto");
+      const conjunto = posicao >= 0 ? (opcoes[posicao + 1] ?? "") : "";
+      if (posicao >= 0 && !BASE.test(conjunto)) falhar("Conjunto inválido.");
       process.stdout.write(
-        JSON.stringify(provar({ estadoDir, backupDir, verificarRemoto })) + "\n",
+        JSON.stringify(provar({ estadoDir, backupDir, verificarRemoto, conjunto })) + "\n",
       );
     } else if (acao === "inicializar") {
       const estadoDir = process.env.ESTADO_DIR;

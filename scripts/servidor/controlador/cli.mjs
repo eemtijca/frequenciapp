@@ -375,15 +375,15 @@ function observar(p, env) {
     };
   });
 }
-async function fixar(p, env, operacao) {
+async function fixar(p, env, operacao, reciboExplicito, reciboShaExplicito) {
   autorizar(`${p.prefixo}/perfil.json`, "atualizar");
-  const origem = `${p.backups}/banco`;
+  const raizBackup = `${p.backups}/banco`;
   const { provar } = await import(
     pathToFileURL(`${p.snapshot}/scripts/servidor/backup-compat.mjs`).href
   );
   const prova = provar({
     estadoDir: p.estado,
-    backupDir: origem,
+    backupDir: raizBackup,
     escopo: {
       alvo: p.alvo,
       banco: env.POSTGRES_DB ?? "frequencia",
@@ -392,7 +392,15 @@ async function fixar(p, env, operacao) {
     },
     ambiente: env,
     verificarRemoto: false,
+    conjunto: reciboExplicito ? reciboExplicito.replace(/\.confirmado\.json$/, "") : "",
   });
+  if (reciboShaExplicito) {
+    exigir(
+      /^[a-f0-9]{64}$/.test(reciboShaExplicito) && prova.reciboSha256 === reciboShaExplicito,
+      "Conjunto fixado diverge do hash validado.",
+    );
+  }
+  const origem = prova.pasta ? `${raizBackup}/${prova.pasta}` : raizBackup;
   const { validarRecibo, conferirArtefatos } = await import(
     pathToFileURL(`${p.snapshot}/scripts/servidor/recibos.mjs`).href
   );
@@ -423,7 +431,14 @@ async function fixar(p, env, operacao) {
     exclusivo(`${pasta}/ponteiro.json`, bytes);
     arquivos.push({ nome: "ponteiro.json", sha256: hash(bytes) });
   }
-  exclusivo(`${pasta}/pin.json`, { versao: 1, operacao, alvo: p.alvo, arquivos });
+  exclusivo(`${pasta}/pin.json`, {
+    versao: 1,
+    operacao,
+    alvo: p.alvo,
+    conjunto: prova.conjunto,
+    reciboSha256: prova.reciboSha256,
+    arquivos,
+  });
   verificarPin(p, operacao);
 }
 
@@ -775,7 +790,10 @@ async function principal() {
   }
   const operacao = process.env.SERVIDOR_CONTROLADOR_OPERACAO;
   exigir(operacao, "Intenção de atualização ausente.");
-  if (acao === "fixar") return fixar(p, env, operacao);
+  if (acao === "fixar") {
+    exigir(args.length === 0 || args.length === 2, "Argumentos inválidos para fixar.");
+    return fixar(p, env, operacao, args[0], args[1]);
+  }
   if (["registrar-migracoes-auto", "abortar-migracoes-auto"].includes(acao)) {
     const pasta = `${p.dados}/journal/${operacao}`;
     const intencao = json(`${pasta}/intencao.json`);
