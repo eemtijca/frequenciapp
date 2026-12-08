@@ -19,18 +19,18 @@ o remoto por padrão; `provar --remoto` faz a conferência ativa quando o
 consumidor precisa dela. O campo `remotoRegistrado` preserva a confirmação
 histórica do recibo para o atualizador.
 
-| Consumidor                       | Entrada                                                        | Formato lido                                    | Situação no PR 03                                                             |
-| -------------------------------- | -------------------------------------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------- |
-| Instalação inicial e revalidação | `scripts/instalador/passos/backup-inicial.mjs`                 | Prova comum com `--legado` e verificador legado | Legado neste recorte; Go recusado antes do produtor                           |
-| Recuperação do instalador        | `scripts/instalador/operacao.mjs`                              | Prova comum com `--legado` e verificador legado | Legado neste recorte; Go recusado antes do produtor                           |
-| Agendador do instalador          | `scripts/instalador/passos/agendador.mjs`                      | `backup-banco.sh`                               | Continua legado; nenhum agendador Go neste PR                                 |
-| Controlador, atualização         | `scripts/servidor/controlador/cli.mjs` (`fixar`)               | Prova comum + conjunto/hash da tentativa        | Legado neste recorte; Go recusado até vínculo independente com o alvo Compose |
-| Atualizador                      | `scripts/servidor/atualizar.sh` (`validar_backup_obrigatorio`) | Prova comum com `--legado` e registro remoto    | Legado neste recorte; Go recusado antes da CLI                                |
-| Recuperação de migrações         | `scripts/servidor/recuperacao-migracoes-auto.mjs`              | Prova comum, pin e intenção                     | Legado neste recorte; Go é recusado até prova de origem física                |
-| Restauração                      | `scripts/servidor/restaurar.sh`                                | Dump e ponteiro                                 | Legado; Go será o PR 08/11                                                    |
-| Download                         | `scripts/servidor/baixar-backup.sh`                            | Dump e ponteiro                                 | Legado; Go será o PR 08/11                                                    |
-| Dropbox                          | `scripts/servidor/dropbox-autoridade.mjs`                      | Recibo e ponteiro                               | Legado; Go será o PR 08/09                                                    |
-| Catálogo e recibos               | `scripts/servidor/recibos.mjs`                                 | Recibo v1                                       | Preservado; não converte nem promove conjunto                                 |
+| Consumidor                       | Entrada                                                           | Formato lido                                    | Situação no PR 03                                                             |
+| -------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------- |
+| Instalação inicial e revalidação | `scripts/instalador/passos/backup-inicial.mjs`                    | Prova comum com `--legado` e verificador legado | Legado neste recorte; Go recusado antes do produtor                           |
+| Recuperação do instalador        | `scripts/instalador/operacao.mjs`                                 | Prova comum com `--legado` e verificador legado | Legado neste recorte; Go recusado antes do produtor                           |
+| Agendador do instalador          | `scripts/instalador/passos/agendador.mjs` + `instalar-rotinas.sh` | `backup-banco.sh`                               | Legado; systemd e cron não recriam o produtor quando o formato é Go           |
+| Controlador, atualização         | `scripts/servidor/controlador/cli.mjs` (`fixar`)                  | Prova comum + conjunto/hash da tentativa        | Legado neste recorte; Go recusado até vínculo independente com o alvo Compose |
+| Atualizador                      | `scripts/servidor/atualizar.sh` (`validar_backup_obrigatorio`)    | Prova comum com `--legado` e registro remoto    | Legado neste recorte; Go recusado antes da CLI                                |
+| Recuperação de migrações         | `scripts/servidor/recuperacao-migracoes-auto.mjs`                 | Prova comum, pin e intenção                     | Legado neste recorte; Go é recusado até prova de origem física                |
+| Restauração                      | `scripts/servidor/restaurar.sh`                                   | Dump e ponteiro                                 | Legado; Go será o PR 08/11                                                    |
+| Download                         | `scripts/servidor/baixar-backup.sh`                               | Dump e ponteiro                                 | Legado; Go será o PR 08/11                                                    |
+| Dropbox                          | `scripts/servidor/dropbox-autoridade.mjs`                         | Recibo e ponteiro                               | Legado; Go será o PR 08/09                                                    |
+| Catálogo e recibos               | `scripts/servidor/recibos.mjs`                                    | Recibo v1                                       | Preservado; não converte nem promove conjunto                                 |
 
 ## Regras de recusa
 
@@ -39,9 +39,10 @@ histórica do recibo para o atualizador.
 - Falha do formato escolhido não tenta o outro formato.
 - O ponteiro não é autoridade de seleção; quando ainda existe, é copiado ao pin
   apenas para continuidade histórica.
-- O atualizador exige `remotoRegistrado` verdadeiro quando há destino remoto,
-  valida o recebido e entrega `conjunto`/`reciboSha256` ao `fixar`; a recuperação
-  refaz a leitura remota com o verificador próprio e usa o mesmo par do pin.
+- O atualizador exige o formato legado antes do produtor (inclusive no caminho
+  manual), passa o diretório efetivo `${BACKUP_BANCO_DIR:-$BACKUP_DIR/banco}` à
+  prova, exige `remotoRegistrado` e entrega `conjunto`/`reciboSha256` ao `fixar`;
+  a recuperação refaz a leitura remota com o verificador próprio.
 - O instalador usa a prova sem baixar o remoto e executa o verificador legado
   com `--recibo`/`--recibo-sha256`, vinculando banco, ambiente e remoto ao
   mesmo recibo.
@@ -52,7 +53,9 @@ histórica do recibo para o atualizador.
   marcador para a prova inicial, mas a rotina só aceita o próprio UID.
 - O pin é validado contra o recibo fixado (`conjunto`/`reciboSha256`): o recibo
   e os artefatos declarados são obrigatórios, e `ponteiro.json` é opcional. Pins
-  antigos sem `conjunto` mantêm a guarda legada de quatro membros.
+  antigos sem `conjunto` mantêm a guarda legada de quatro membros. A recuperação
+  com pin novo ignora o ponteiro atual/avançado e valida o par fixado pelo
+  catálogo e pela intenção.
 - Consumidores legados recusam `go` antes de iniciar a CLI. A prova Go executa
   o binário com o UID/GID do dono do executável quando o leitor é root; assim a
   autoridade do marcador não vira execução root.

@@ -54,6 +54,47 @@ backup_remoto_confirmado() {
     "$arquivo" >/dev/null 2>&1
 }
 
+# O formato é inicializado apenas quando o arquivo não existe. Um marcador
+# inválido é erro, nunca ausência silenciosa.
+exigir_ou_inicializar_formato_legado() {
+  local arquivo="${ESTADO_DIR:-}/formato-backup.json"
+  [ -n "${ESTADO_DIR:-}" ] || erro "ESTADO_DIR não definido."
+  if [ ! -e "$arquivo" ] && [ ! -L "$arquivo" ]; then
+    mkdir -p "$ESTADO_DIR"
+    chmod 700 "$ESTADO_DIR" 2>/dev/null || true
+    if ! (set -C; printf '{"versao":1,"formato":"legado"}\n' >"$arquivo") 2>/dev/null; then
+      exigir_formato_legado
+      return 0
+    fi
+    chmod 600 "$arquivo"
+    return 0
+  fi
+  exigir_formato_legado
+}
+
+ler_formato_backup() {
+  local arquivo="$1"
+  node --input-type=module - "$arquivo" <<'NODE'
+import fs from "node:fs";
+try {
+  const d = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+  process.stdout.write(
+    d?.versao === 1 && typeof d.formato === "string" && ["legado", "go"].includes(d.formato)
+      ? d.formato
+      : "desconhecido",
+  );
+} catch {
+  process.stdout.write("desconhecido");
+}
+NODE
+}
+
+formatoConfigurado() {
+  local arquivo="${1:-$ESTADO_DIR}/formato-backup.json"
+  [ -e "$arquivo" ] || { printf ''; return 0; }
+  ler_formato_backup "$arquivo"
+}
+
 # Consumidores legados recusam explicitamente o formato Go até os PRs 08/11.
 # A ausência do arquivo mantém o caminho legado de instalações anteriores.
 exigir_formato_legado() {
@@ -62,8 +103,7 @@ exigir_formato_legado() {
   [ -e "$arquivo" ] || return 0
   [ -f "$arquivo" ] && [ ! -L "$arquivo" ] ||
     erro "O formato de backup precisa ser arquivo regular."
-  formato=$(jq -r 'if .versao == 1 and (.formato == "legado" or .formato == "go") then .formato else "" end' "$arquivo" 2>/dev/null) ||
-    formato=""
+  formato=$(ler_formato_backup "$arquivo")
   case "$formato" in
     legado) ;;
     go)

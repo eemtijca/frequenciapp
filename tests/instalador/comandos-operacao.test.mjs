@@ -55,6 +55,7 @@ function escrever(caminho, conteudo, modo = 0o644) {
 function prepararRecibo(raiz, extra = {}) {
   const backupDir = path.join(raiz, "var", "backups", "frequenciapp", "banco");
   escrever(path.join(backupDir, DUMP), CONTEUDO_DUMP);
+  escrever(path.join(backupDir, RECIBO), "{}\n", 0o600);
   escrever(
     path.join(raiz, "var", "lib", "frequenciapp", "ultimo-backup.json"),
     `${JSON.stringify({
@@ -168,8 +169,9 @@ function responder(cenario, comando, argumentos) {
         formato: "legado",
         conjunto: RECIBO.replace(/\.confirmado\.json$/, ""),
         recibo: RECIBO,
+        reciboSha256: crypto.createHash("sha256").update("{}\n").digest("hex"),
         arquivo: DUMP,
-        sha256: SHA256_DUMP,
+        sha256: cenario.provaDiferente ? "0".repeat(64) : SHA256_DUMP,
         captura: AGORA,
         em: AGORA,
         modo: "compose",
@@ -298,6 +300,45 @@ describe("backup", () => {
     for (const chave of ["SERVIDOR_ALVO_CHAVE", "BACKUP_BANCO_VERIFICADO"]) {
       assert.equal(Object.hasOwn(conferencias[0].opcoes.env, chave), false, chave);
     }
+  });
+
+  it("recusa prova de conjunto diferente do produzido", () => {
+    const raiz = prepararRaiz();
+    prepararRecibo(raiz);
+    const { deps, chamadas } = criarDeps({
+      raiz,
+      cenario: { ...cenarioPadrao(), provaDiferente: true },
+      ambiente: { BACKUP_REMOTO: "falso:copias" },
+    });
+    const resultado = executar(["backup", "--json", "--modo-teste", "--sim"], deps);
+    assert.equal(resultado.codigo, 10);
+    assert.equal(resultado.json.codigo, "E_BACKUP");
+    const conferencias = chamadas.filter(
+      (item) =>
+        item.comando === "bash" &&
+        path.basename(String(item.argumentos[0] ?? "")) === "backup-banco.sh" &&
+        item.argumentos.includes("--verificar"),
+    );
+    assert.equal(conferencias.length, 1);
+    assert.ok(conferencias[0].argumentos.includes("--recibo-sha256"));
+  });
+
+  it("usa a identidade observada pelo produtor no modo URL", () => {
+    const raiz = prepararRaiz();
+    prepararRecibo(raiz, { alvo: "url-cluster-101", banco: "qa" });
+    const { deps, chamadas } = criarDeps({
+      raiz,
+      ambiente: { BACKUP_MODO: "url" },
+    });
+    const resultado = executar(["backup", "--json", "--modo-teste", "--sim"], deps);
+    assert.equal(resultado.codigo, 0, resultado.stderr);
+    const prova = chamadas.find(
+      (item) =>
+        item.comando === "node" && String(item.argumentos[0] ?? "").endsWith("backup-compat.mjs"),
+    );
+    assert.ok(prova);
+    assert.equal(prova.opcoes.env.SERVIDOR_ALVO_CHAVE, "url-cluster-101");
+    assert.equal(prova.opcoes.env.BACKUP_BANCO_VERIFICADO, "qa");
   });
 
   it("não herda escopo nem segredos do processo pai na conferência adicional", () => {

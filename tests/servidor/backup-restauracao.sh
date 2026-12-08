@@ -21,6 +21,25 @@ for i in 1 2 3 4 5; do
   touch -d '10 days ago' "$BACKUP_BANCO_DIR/$nome" "$BACKUP_BANCO_DIR/$nome.sha256"
 done
 
+# O produtor direto recusa Go ou marcador inválido antes de gerar qualquer dump.
+printf '{"versao":1,"formato":"go","binario":"/bin/true"}\n' >"$ESTADO_DIR/formato-backup.json"
+chmod 600 "$ESTADO_DIR/formato-backup.json"
+if "$RAIZ/scripts/servidor/backup-banco.sh" >"$TMP_RAIZ/formato-go.log" 2>&1; then
+  falhar "o produtor aceitou o formato Go no recorte legado."
+fi
+grep -q 'conjuntos Go' "$TMP_RAIZ/formato-go.log" || falhar "a recusa do formato Go pelo produtor não apareceu."
+[ "$(find "$BACKUP_BANCO_DIR" -maxdepth 1 -type f -name 'frequenciapp-*.dump.gpg' | wc -l)" -eq 5 ] ||
+  falhar "o produtor gerou dump com o formato Go."
+printf '{"versao":1}\n' >"$ESTADO_DIR/formato-backup.json"
+chmod 600 "$ESTADO_DIR/formato-backup.json"
+if "$RAIZ/scripts/servidor/backup-banco.sh" >"$TMP_RAIZ/formato-invalido.log" 2>&1; then
+  falhar "o produtor aceitou marcador de formato inválido."
+fi
+grep -q 'Formato de backup desconhecido' "$TMP_RAIZ/formato-invalido.log" ||
+  falhar "a recusa do marcador inválido não apareceu."
+printf '{"versao":1,"formato":"legado"}\n' >"$ESTADO_DIR/formato-backup.json"
+chmod 600 "$ESTADO_DIR/formato-backup.json"
+
 timeout -k 5 60 "$RAIZ/scripts/servidor/backup-banco.sh"
 
 dump=$(ultimo_arquivo_backup)

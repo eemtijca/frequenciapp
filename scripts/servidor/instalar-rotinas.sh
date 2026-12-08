@@ -146,7 +146,14 @@ if [ "$AGENDA_HABILITADA" = "true" ]; then
   linha_agenda="$AGENDA_HORARIO $SERVIDOR_USUARIO \"$APP_DIR/scripts/servidor/agenda.sh\" >>\"$LOG_DIR/agenda.log\" 2>&1"
 fi
 if [ "$BACKUP_HABILITADO" = "true" ]; then
-  linha_backup="$BACKUP_HORARIO $SERVIDOR_USUARIO \"$APP_DIR/scripts/servidor/backup-banco.sh\" >>\"$LOG_DIR/backup.log\" 2>&1"
+  case "$(formatoConfigurado "$ESTADO_DIR")" in
+    legado|"")
+      linha_backup="$BACKUP_HORARIO $SERVIDOR_USUARIO \"$APP_DIR/scripts/servidor/backup-banco.sh\" >>\"$LOG_DIR/backup.log\" 2>&1"
+      ;;
+    *)
+      # Go ou marcador inválido: nenhum produtor legado é agendado.
+      ;;
+  esac
 fi
 if [ "$BACKUP_PLANILHAS_HABILITADO" = "true" ]; then
   linha_backup_planilhas="$BACKUP_PLANILHAS_HORARIO $SERVIDOR_USUARIO \"$APP_DIR/scripts/servidor/backup-planilhas.sh\" >>\"$LOG_DIR/backup-planilhas.log\" 2>&1"

@@ -14,6 +14,7 @@ import {
   executarEtapa,
   falha,
   lerEnv,
+  sha256Arquivo,
   sobRaiz,
 } from "./passos/contexto.mjs";
 
@@ -241,8 +242,72 @@ function ambienteProva(ctx) {
   };
 }
 
+function lerPonteiroProduzido(ctx) {
+  const caminho = path.join(ctx.caminhos.estadoDir, "ultimo-backup.json");
+  const dados = JSON.parse(fs.readFileSync(caminho, "utf8"));
+  if (
+    typeof dados.recibo !== "string" ||
+    !PADRAO_RECIBO.test(dados.recibo) ||
+    typeof dados.arquivo !== "string" ||
+    path.basename(dados.arquivo) !== dados.arquivo ||
+    !/^[a-f0-9]{64}$/.test(dados.sha256 ?? "")
+  ) {
+    throw falha("E_BACKUP", "O produtor não informou o conjunto produzido nesta execução.", {
+      documentacao: `${DOCUMENTACAO}#backup`,
+    });
+  }
+  return dados;
+}
+
 function conferirReciboBackup(ctx) {
   const ambiente = ambienteProva(ctx);
+  const produzido = lerPonteiroProduzido(ctx);
+  const caminhoRecibo = path.join(ctx.caminhos.backupBancoDir, produzido.recibo);
+  let reciboSha256;
+  try {
+    reciboSha256 = sha256Arquivo(caminhoRecibo);
+  } catch {
+    throw falha("E_BACKUP", "O recibo do backup não foi encontrado no diretório local.", {
+      documentacao: `${DOCUMENTACAO}#backup`,
+    });
+  }
+  const script = path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh");
+  const verificacao = executarEtapa(
+    ctx,
+    "bash",
+    [script, "--verificar", "--recibo", produzido.recibo, "--recibo-sha256", reciboSha256],
+    {
+      timeout: limiteMilissegundos(ctx.configuracao.tempoLimite, 120000),
+      env: ambienteBackup(ctx),
+      ambienteExclusivo: true,
+    },
+  );
+  if (verificacao.status !== 0) {
+    const detalhe = String(verificacao.stderr ?? "").trim();
+    throw falha("E_BACKUP", "O recibo do backup não passou na conferência de integridade.", {
+      dica: detalhe
+        ? `A conferência oficial recusou o conjunto: ${detalhe}`
+        : "Preserve os artefatos e revise o catálogo de recibos.",
+      documentacao: `${DOCUMENTACAO}#backup`,
+    });
+  }
+  if (typeof produzido.alvo === "string" && produzido.alvo) {
+    ambiente.SERVIDOR_ALVO_CHAVE = produzido.alvo;
+  }
+  if (typeof produzido.banco === "string" && produzido.banco) {
+    ambiente.BACKUP_BANCO_VERIFICADO = produzido.banco;
+  }
+  if (ambiente.BACKUP_MODO === "url" && !(typeof produzido.alvo === "string" && produzido.alvo)) {
+    try {
+      const escopo = JSON.parse(fs.readFileSync(caminhoRecibo, "utf8")).escopo;
+      if (typeof escopo?.alvo === "string" && escopo.alvo)
+        ambiente.SERVIDOR_ALVO_CHAVE = escopo.alvo;
+      if (typeof escopo?.banco === "string" && escopo.banco)
+        ambiente.BACKUP_BANCO_VERIFICADO = escopo.banco;
+    } catch {
+      // A prova abaixo recusa a ausência de identidade.
+    }
+  }
   const prova = executarEtapa(
     ctx,
     "node",
@@ -250,6 +315,8 @@ function conferirReciboBackup(ctx) {
       path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-compat.mjs"),
       "provar",
       "--legado",
+      "--conjunto",
+      produzido.recibo.replace(/\.confirmado\.json$/, ""),
     ],
     { timeout: 120000, env: ambiente },
   );
@@ -277,6 +344,16 @@ function conferirReciboBackup(ctx) {
   const recibo = String(dados.recibo ?? "");
   const arquivo = String(dados.arquivo ?? "");
   const sha256 = String(dados.sha256 ?? "");
+  if (
+    recibo !== produzido.recibo ||
+    arquivo !== produzido.arquivo ||
+    sha256 !== produzido.sha256 ||
+    (typeof dados.reciboSha256 === "string" && dados.reciboSha256 !== reciboSha256)
+  ) {
+    throw falha("E_BACKUP", "A prova devolveu conjunto diferente do produzido.", {
+      documentacao: `${DOCUMENTACAO}#backup`,
+    });
+  }
   if (
     !PADRAO_RECIBO.test(recibo) ||
     !arquivo ||
@@ -341,17 +418,6 @@ function executarBackup(ctx, avisosBase) {
   if (resultado.status !== 0) {
     throw falha("E_BACKUP", "O backup do banco não foi concluído.", {
       dica: "Confira a cifra, a chave pública, o espaço em disco e o destino remoto.",
-      documentacao: `${DOCUMENTACAO}#backup`,
-    });
-  }
-  const verificacao = executarComando(ctx, "bash", [script, "--verificar"], {
-    timeout: limiteMilissegundos(ctx.configuracao.tempoLimite, 120000),
-    env: ambienteBackup(ctx),
-    ambienteExclusivo: true,
-  });
-  if (verificacao.status !== 0) {
-    throw falha("E_BACKUP", "O recibo do backup não passou na conferência de integridade.", {
-      dica: "Preserve os artefatos e revise o catálogo de recibos.",
       documentacao: `${DOCUMENTACAO}#backup`,
     });
   }

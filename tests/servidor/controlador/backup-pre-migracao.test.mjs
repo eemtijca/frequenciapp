@@ -25,15 +25,15 @@ function executar(t, desvio) {
   fs.mkdirSync(bin);
   const gravar = (nome, bytes, mode = 0o600) =>
     fs.writeFileSync(`${raiz}/${nome}`, bytes, { mode });
-  for (const nome of ["backup-banco.sh", "recibos.mjs"]) {
+  for (const nome of ["backup-banco.sh", "comum.sh", "recibos.mjs"]) {
     fs.copyFileSync(
       new URL(`../../../scripts/servidor/${nome}`, import.meta.url),
       `${raiz}/${nome}`,
     );
   }
   // A autorização e os pins reais são exercitados pelo teste de recuperação.
-  gravar(
-    "comum.sh",
+  fs.appendFileSync(
+    `${raiz}/comum.sh`,
     `
 carregar_ambiente() { :; }
 verificar_instalacao() { COMPOSE=(docker compose); SERVIDOR_ALVO_CHAVE=alvo-sintetico; }

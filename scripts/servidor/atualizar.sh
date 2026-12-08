@@ -42,6 +42,7 @@ ler_politica_migracoes_auto() {
 }
 
 carregar_ambiente
+export BACKUP_BANCO_DIR="${BACKUP_BANCO_DIR:-${BACKUP_DIR:-/var/backups/frequenciapp}/banco}"
 if [ "$controlador_ativo" = false ]; then
   # A configuração protegida também pode informar o perfil adotado.
   verificar_controlador "$@"
@@ -305,7 +306,8 @@ validar_backup_obrigatorio() {
   recibo_produzido=$(ler_campo_json "$estado_backup" recibo)
   [[ "$recibo_produzido" =~ ^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.confirmado\.json$ ]] ||
     erro "O produtor não informou o recibo desta tentativa."
-  prova=$(BACKUP_BANCO_VERIFICADO="${BACKUP_BANCO_VERIFICADO:-${POSTGRES_DB:-frequencia}}" \
+  prova=$(ESTADO_DIR="$ESTADO_DIR" BACKUP_BANCO_DIR="$BACKUP_BANCO_DIR" \
+    BACKUP_BANCO_VERIFICADO="${BACKUP_BANCO_VERIFICADO:-${POSTGRES_DB:-frequencia}}" \
     DATABASE_SCHEMA="${DATABASE_SCHEMA:-public}" \
     node "$DIR/backup-compat.mjs" provar --legado --conjunto "${recibo_produzido%.confirmado.json}") ||
     erro "O backup não passou na prova do formato configurado."
@@ -336,6 +338,7 @@ validar_backup_obrigatorio() {
 
 executar_backup_obrigatorio() {
   local marco="$ESTADO_DIR/.marco-backup.$$" origem
+  exigir_ou_inicializar_formato_legado
   mkdir -p "$ESTADO_DIR"
   : >"$marco"
   log "Executando backup obrigatório antes da atualização."

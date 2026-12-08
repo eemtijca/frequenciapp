@@ -1,7 +1,15 @@
 // Etapa de backup inicial: executa, verifica o recibo e grava o ponteiro do último backup.
 import fs from "node:fs";
 import path from "node:path";
-import { acao, ambienteBackup, avisoEtapa, executarEtapa, falha, lerEnv } from "./contexto.mjs";
+import {
+  acao,
+  ambienteBackup,
+  avisoEtapa,
+  executarEtapa,
+  falha,
+  lerEnv,
+  sha256Arquivo,
+} from "./contexto.mjs";
 
 export const id = "backup-inicial";
 export const titulo = "Executa e confere o primeiro backup";
@@ -42,13 +50,102 @@ function formatoBackup(ctx) {
   }
 }
 
-function verificarRecibo(ctx) {
+function lerPonteiroProduzido(ctx, obrigatorio = false) {
+  const caminho = path.join(ctx.caminhos.estadoDir, "ultimo-backup.json");
+  let dados;
+  try {
+    dados = JSON.parse(fs.readFileSync(caminho, "utf8"));
+  } catch {
+    if (obrigatorio)
+      throw falha("E_BACKUP", "O produtor não informou o conjunto produzido nesta execução.", {
+        documentacao: "docs/instalador.md#backup",
+      });
+    return null;
+  }
+  if (
+    typeof dados.recibo !== "string" ||
+    !PADRAO_RECIBO.test(dados.recibo) ||
+    typeof dados.arquivo !== "string" ||
+    path.basename(dados.arquivo) !== dados.arquivo ||
+    !/^[a-f0-9]{64}$/.test(dados.sha256 ?? "")
+  ) {
+    if (obrigatorio)
+      throw falha("E_BACKUP", "O produtor não informou o conjunto produzido nesta execução.", {
+        documentacao: "docs/instalador.md#backup",
+      });
+    return null;
+  }
+  return dados;
+}
+
+function conferirOficial(ctx, recibo, reciboSha256) {
+  const conferencia = executarEtapa(
+    ctx,
+    "bash",
+    [
+      path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh"),
+      "--verificar",
+      "--recibo",
+      recibo,
+      "--recibo-sha256",
+      reciboSha256,
+    ],
+    { timeout: 120000, env: ambienteBackup(ctx) },
+  );
+  if (conferencia.status !== 0) {
+    const detalhe = String(conferencia.stderr ?? "").trim();
+    throw falha("E_BACKUP", "O recibo do backup não passou na conferência de integridade.", {
+      dica: detalhe
+        ? `A conferência oficial recusou o conjunto: ${detalhe}`
+        : "Preserve os artefatos e revise o catálogo de recibos.",
+      documentacao: "docs/instalador.md#backup",
+    });
+  }
+}
+
+function verificarRecibo(ctx, exigirProduzido = false) {
   const ambiente = ambienteProva(ctx);
+  const produzido = lerPonteiroProduzido(ctx, exigirProduzido);
+  let conferenciaFeita = false;
+  if (typeof produzido?.alvo === "string" && produzido.alvo) {
+    ambiente.SERVIDOR_ALVO_CHAVE = produzido.alvo;
+  }
+  if (typeof produzido?.banco === "string" && produzido.banco) {
+    ambiente.BACKUP_BANCO_VERIFICADO = produzido.banco;
+  }
+  if (ambiente.BACKUP_MODO === "url" && !(typeof produzido?.alvo === "string" && produzido.alvo)) {
+    const bruto = (() => {
+      try {
+        return JSON.parse(
+          fs.readFileSync(path.join(ctx.caminhos.estadoDir, "ultimo-backup.json"), "utf8"),
+        );
+      } catch {
+        return null;
+      }
+    })();
+    if (typeof bruto?.recibo === "string" && PADRAO_RECIBO.test(bruto.recibo)) {
+      const caminhoRecibo = path.join(ctx.caminhos.backupBancoDir, bruto.recibo);
+      try {
+        const reciboSha256 = sha256Arquivo(caminhoRecibo);
+        conferirOficial(ctx, bruto.recibo, reciboSha256);
+        conferenciaFeita = true;
+        const escopo = JSON.parse(fs.readFileSync(caminhoRecibo, "utf8")).escopo;
+        if (typeof escopo?.alvo === "string" && escopo.alvo)
+          ambiente.SERVIDOR_ALVO_CHAVE = escopo.alvo;
+        if (typeof escopo?.banco === "string" && escopo.banco)
+          ambiente.BACKUP_BANCO_VERIFICADO = escopo.banco;
+      } catch (erro) {
+        if (erro instanceof Error && erro.codigo === "E_BACKUP") throw erro;
+        // A prova abaixo recusa a ausência de identidade.
+      }
+    }
+  }
   const argumentos = [
     path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-compat.mjs"),
     "provar",
     "--legado",
   ];
+  if (produzido) argumentos.push("--conjunto", produzido.recibo.replace(/\.confirmado\.json$/, ""));
   const prova = executarEtapa(ctx, "node", argumentos, { timeout: 120000, env: ambiente });
   if (prova.status !== 0) {
     const detalhe = String(prova.stderr ?? "").trim();
@@ -75,6 +172,14 @@ function verificarRecibo(ctx) {
   const arquivo = String(dados.arquivo ?? "");
   const sha256 = String(dados.sha256 ?? "");
   if (
+    produzido &&
+    (recibo !== produzido.recibo || arquivo !== produzido.arquivo || sha256 !== produzido.sha256)
+  ) {
+    throw falha("E_BACKUP", "A prova devolveu conjunto diferente do produzido.", {
+      documentacao: "docs/instalador.md#backup",
+    });
+  }
+  if (
     !PADRAO_RECIBO.test(recibo) ||
     !arquivo ||
     path.basename(arquivo) !== arquivo ||
@@ -84,30 +189,7 @@ function verificarRecibo(ctx) {
       documentacao: "docs/instalador.md#backup",
     });
   }
-  if (dados.formato === "legado") {
-    const conferencia = executarEtapa(
-      ctx,
-      "bash",
-      [
-        path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh"),
-        "--verificar",
-        "--recibo",
-        recibo,
-        "--recibo-sha256",
-        String(dados.reciboSha256 ?? ""),
-      ],
-      { timeout: 120000, env: ambienteBackup(ctx) },
-    );
-    if (conferencia.status !== 0) {
-      const detalhe = String(conferencia.stderr ?? "").trim();
-      throw falha("E_BACKUP", "O recibo do backup não passou na conferência de integridade.", {
-        dica: detalhe
-          ? `A conferência oficial recusou o conjunto: ${detalhe}`
-          : "Preserve os artefatos e revise o catálogo de recibos.",
-        documentacao: "docs/instalador.md#backup",
-      });
-    }
-  }
+  if (!conferenciaFeita) conferirOficial(ctx, recibo, String(dados.reciboSha256 ?? ""));
   return {
     recibo,
     arquivo,
@@ -117,7 +199,6 @@ function verificarRecibo(ctx) {
   };
 }
 
-// Confere o conjunto atual sem produzir outro dump, inclusive nas retomadas posteriores.
 export function revalidar(ctx) {
   if (formatoBackup(ctx) === "go") {
     throw falha(
@@ -128,7 +209,7 @@ export function revalidar(ctx) {
       },
     );
   }
-  const conferido = verificarRecibo(ctx);
+  const conferido = verificarRecibo(ctx, false);
   ctx.backupInfo = conferido;
   return {
     estado: "concluida",
@@ -177,7 +258,7 @@ export function executar(ctx) {
       documentacao: "docs/instalador.md#backup",
     });
   }
-  const conferido = verificarRecibo(ctx);
+  const conferido = verificarRecibo(ctx, true);
   ctx.backupInfo = conferido;
   return {
     estado: "concluida",

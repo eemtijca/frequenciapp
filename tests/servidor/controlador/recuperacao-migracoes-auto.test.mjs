@@ -472,6 +472,22 @@ test("verificarPin recusa metadados novos incompletos", (t) => {
   assert.throws(() => verificarPin(f.p, operacao), /incompletos/);
 });
 
+test("recuperação aceita pin novo sem ponteiro", (t) => {
+  const f = fixture(t);
+  const digest = f.json(f.registro, f.dados);
+  assert.equal(aceito(f.verificar()), digest);
+  const novo = f.novo();
+  f.autorizar(novo);
+  fs.rmSync(`${f.p.estado}/ultimo-backup.json`);
+  aceito(f.fixar(novo.recibo, novo.reciboSha256));
+  const pin = JSON.parse(fs.readFileSync(`${f.pin}/pin.json`, "utf8"));
+  assert.equal(
+    pin.arquivos.some((a) => a.nome === "ponteiro.json"),
+    false,
+  );
+  aceito(f.confirmar(digest));
+});
+
 test("recuperação recusa explicitamente o formato Go neste recorte", (t) => {
   const f = fixture(t);
   const digest = f.json(f.registro, f.dados);
@@ -626,7 +642,7 @@ test("confirma cópias novas sob a intenção e o pin real, sem mudar o registro
   recusado(f.confirmar(digest), /Registro privado/);
   f.json(f.registro, f.dados);
   f.apontar(f.anterior);
-  recusado(f.confirmar(digest), /Pin/);
+  aceito(f.confirmar(digest));
   f.apontar(novo);
   fs.appendFileSync(`${f.banco}/${novo.arquivo}`, "alterado na origem do pin");
   recusado(f.confirmar(digest), /Pin/);

@@ -974,6 +974,7 @@ function instalarCron(ctx, fuso, avisos) {
   const anterior = fs.existsSync(caminhoCron) ? fs.readFileSync(caminhoCron, "utf8") : null;
   const ambiente = {
     ...ambienteDosArquivos(ctx),
+    ...(formatoBackup(ctx) === "go" ? { BACKUP_HABILITADO: "false" } : {}),
     SERVIDOR_AMBIENTE_INJETADO: "true",
     APP_DIR: ctx.caminhos.appDir,
     APP_ENV_FILE: ctx.caminhos.appEnv,

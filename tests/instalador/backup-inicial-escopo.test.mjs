@@ -730,11 +730,13 @@ test("URL produz escopo de banco comprovado e verifica sem credenciais no argv",
   const verificado = f.backup(["--verificar"], { BACKUP_BANCO_VERIFICADO: "autoridade-forjada" });
   assert.equal(verificado.status, 0, verificado.stderr);
   assert.deepEqual(fs.readFileSync(f.ponteiro), antes);
+  const retomado = f.aplicar(["--retomar", "--desde-etapa", "backup-inicial"]);
+  assert.equal(retomado.codigo, 0, JSON.stringify(retomado.dados.erros));
   const eventos = fs.readFileSync(f.eventos, "utf8");
   assert.equal(eventos.includes("senha-url-sintetica"), false);
   assert.equal(
     eventos.split("\n").filter((l) => l && JSON.parse(l).tipo === "banco-url").length,
-    2,
+    3,
   );
 });
 

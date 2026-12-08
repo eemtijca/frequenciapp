@@ -1,6 +1,7 @@
 // Gera cron e logrotate apenas para a entrada fixa do perfil adotado.
 import fs from "node:fs";
 import { exigir, protegido, exclusivo, lerAmbiente, sincronizar, hash } from "./contrato.mjs";
+import { formatoConfigurado } from "../backup-compat.mjs";
 
 export function gerarRotinas(p, e = lerAmbiente(p)) {
   const entrada = `${p.prefixo}/executar`;
@@ -34,7 +35,15 @@ export function gerarRotinas(p, e = lerAmbiente(p)) {
       linhas.push(`${horario(quando, agenda)} root ${entrada} ${acao} >>${p.logs}/${log}.log 2>&1`);
   };
   adicionar("AGENDA_HABILITADA", "true", "AGENDA_HORARIO", "*/5 * * * *", "agenda", "agenda");
-  adicionar("BACKUP_HABILITADO", "true", "BACKUP_HORARIO", "30 2 * * *", "backup-banco", "backup");
+  if (formatoConfigurado(p.estado) !== "go")
+    adicionar(
+      "BACKUP_HABILITADO",
+      "true",
+      "BACKUP_HORARIO",
+      "30 2 * * *",
+      "backup-banco",
+      "backup",
+    );
   adicionar(
     "BACKUP_PLANILHAS_HABILITADO",
     "true",

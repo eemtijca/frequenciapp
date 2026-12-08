@@ -1110,6 +1110,24 @@ status=$(executar_atualizacao)
 unset BACKUP_EXTRA_INCOMPLETO
 [ "$status" -eq 0 ] || { cat "$TMP_RAIZ/saida.log"; falhar "a tentativa não usou o recibo que produziu."; }
 
+# O formato Go é recusado antes de qualquer chamada ao produtor.
+preparar_instalacao
+printf '{"versao":1,"formato":"go","binario":"/bin/true"}\n' >"$ESTADO_DIR/formato-backup.json"
+chmod 600 "$ESTADO_DIR/formato-backup.json"
+status=$(executar_atualizacao)
+exigir_falha "$status" "a atualização aceitou o formato Go no recorte legado."
+grep -q 'conjuntos Go' "$TMP_RAIZ/saida.log" || falhar "a recusa do formato Go não apareceu."
+[ ! -s "$BACKUP_CHAMADAS" ] || falhar "o produtor foi chamado com o formato Go."
+printf '{"versao":1,"formato":"legado"}\n' >"$ESTADO_DIR/formato-backup.json"
+chmod 600 "$ESTADO_DIR/formato-backup.json"
+
+# Sem BACKUP_BANCO_DIR explícito, a prova usa o diretório padrão do produtor.
+preparar_instalacao
+unset BACKUP_BANCO_DIR
+status=$(executar_atualizacao)
+export BACKUP_BANCO_DIR="$TMP_RAIZ/backups/banco"
+[ "$status" -eq 0 ] || { cat "$TMP_RAIZ/saida.log"; falhar "a atualização sem BACKUP_BANCO_DIR explícito falhou."; }
+
 # Backup de planilhas desabilitado não constrói a imagem opcional.
 preparar_instalacao
 export BACKUP_PLANILHAS_HABILITADO=false

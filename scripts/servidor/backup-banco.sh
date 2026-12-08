@@ -64,6 +64,7 @@ readonly inicio_manual_backup="${BACKUP_MIGRACAO_MANUAL_INICIO:-}"
 readonly trava_manual_backup="${SERVIDOR_LOCK_HERDADO:-}"
 readonly banco_pre_migracao_esperado="${BACKUP_MIGRACOES_AUTO_ESPERADO:-}"
 carregar_ambiente
+exigir_formato_legado
 unset BACKUP_MIGRACOES_AUTO_ESPERADO BACKUP_MIGRACAO_MANUAL_OPERACAO BACKUP_MIGRACAO_MANUAL_INICIO
 unset BACKUP_VERIFICACAO_EM_TROCA
 [ -z "$operacao_manual_backup" ] || [ -n "$pre_migracao" ] || erro "Backup manual sem expectativa de origem."
@@ -169,10 +170,7 @@ if [ "$sem_escrita" = false ]; then
   chmod 700 "$BACKUP_BANCO_DIR" 2>/dev/null || true
   mkdir -p "$ESTADO_DIR"
   chmod 700 "$ESTADO_DIR" 2>/dev/null || true
-  if [ ! -e "$ESTADO_DIR/formato-backup.json" ] && [ ! -L "$ESTADO_DIR/formato-backup.json" ]; then
-    printf '{"versao":1,"formato":"legado"}\n' >"$ESTADO_DIR/formato-backup.json"
-    chmod 600 "$ESTADO_DIR/formato-backup.json"
-  fi
+  exigir_ou_inicializar_formato_legado
   tmp=$(mktemp -d "$BACKUP_BANCO_DIR/.tmp.XXXXXX")
 else
   tmp=""
@@ -335,7 +333,9 @@ for (const k of ["arquivo", "sha256", "ambiente", "ambienteSha256", "em"]) conso
     local lista_remota
     lista_remota=$(node --input-type=module - "$BACKUP_BANCO_DIR/$recibo" <<'NODE'
 import fs from 'node:fs';
-const r = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+import { createHash } from 'node:crypto';
+const bytes = fs.readFileSync(process.argv[2]);
+const r = JSON.parse(bytes);
 for (const a of r.artefatos) process.stdout.write(`${a.nome}\t${a.sha256}\n`);
 NODE
     ) || erro "Não foi possível ler os artefatos do recibo remoto."
@@ -769,10 +769,12 @@ chmod 600 "$BACKUP_BANCO_DIR/$recibo.tmp"
 mv "$BACKUP_BANCO_DIR/$recibo.tmp" "$BACKUP_BANCO_DIR/$recibo"
 node --input-type=module - "$tmp/$recibo" "$BACKUP_MODO" <<'NODE' >"$estado.tmp"
 import fs from 'node:fs';
-const r = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+import { createHash } from 'node:crypto';
+const bytes = fs.readFileSync(process.argv[2]);
+const r = JSON.parse(bytes);
 const arquivo = r.artefatos.find(a => a.nome.includes('.dump.') && !a.nome.endsWith('.sha256'));
 const ambiente = r.artefatos.find(a => a.nome.includes('-ambiente.env.') && !a.nome.endsWith('.sha256'));
-process.stdout.write(JSON.stringify({em:r.em,modo:process.argv[3],criptografia:r.criptografia,arquivo:arquivo.nome,sha256:arquivo.sha256,schema:r.escopo.schema,ambiente:ambiente?.nome??'',ambienteSha256:ambiente?.sha256??'',remoto:r.remoto,verificadoRemoto:r.etapas.remotoVerificado,recibo:r.base+'.confirmado.json'})+'\n');
+process.stdout.write(JSON.stringify({em:r.em,modo:process.argv[3],criptografia:r.criptografia,arquivo:arquivo.nome,sha256:arquivo.sha256,schema:r.escopo.schema,ambiente:ambiente?.nome??'',ambienteSha256:ambiente?.sha256??'',remoto:r.remoto,verificadoRemoto:r.etapas.remotoVerificado,recibo:r.base+'.confirmado.json',reciboSha256:createHash('sha256').update(bytes).digest('hex'),alvo:r.escopo.alvo,banco:r.escopo.banco})+'\n');
 NODE
 chmod 600 "$estado.tmp"
 mv "$estado.tmp" "$estado"

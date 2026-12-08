@@ -278,7 +278,9 @@ function confirmarBackup(p, escopo, bancoPreMigracao, registro, operacao, agora)
     : null;
   let conjunto = r.conjunto;
   let reciboSha256 = r.reciboSha256;
-  if ((!conjunto || !reciboSha256) && ponteiro) {
+  const novo = Object.hasOwn(r, "conjunto") || Object.hasOwn(r, "reciboSha256");
+  if (!novo) {
+    exigir(ponteiro, "Pin histórico sem ponteiro.");
     conjunto = String(ponteiro.dados.recibo ?? "").replace(/\.confirmado\.json$/, "");
     reciboSha256 = r.arquivos.find((a) => a.nome === ponteiro.dados.recibo)?.sha256;
   }
@@ -332,8 +334,7 @@ function confirmarBackup(p, escopo, bancoPreMigracao, registro, operacao, agora)
   const atual = `${p.estado}/ultimo-backup.json`;
   const dirBackup = prova.pasta ? `${p.backups}/banco/${prova.pasta}` : `${p.backups}/banco`;
   exigir(
-    ponteiro &&
-      arquivoJson(atual).sha256 === ponteiro.sha256 &&
+    (novo || (ponteiro && arquivoJson(atual).sha256 === ponteiro.sha256)) &&
       arquivoJson(`${p.estado}/recibos/${estado.recibo}`).sha256 === reciboPin.sha256 &&
       arquivoJson(`${dirBackup}/${estado.recibo}`).sha256 === reciboPin.sha256,
     "Pin diverge do catálogo atual.",
