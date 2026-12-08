@@ -10,7 +10,7 @@ import { validarRecibo, conferirArtefatos } from "./recibos.mjs";
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const FORMATO = /^(legado|go)$/;
 const BASE = /^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}$/;
-const LIMITE_MEMBRO_REMOTO = 64 * 1024 ** 3;
+const LIMITE_MEMBRO_REMOTO_MB_PADRAO = 65536;
 
 function falhar(mensagem) {
   const erro = new Error(mensagem);
@@ -130,7 +130,15 @@ function prazoRemoto(ambiente) {
   if (!/^[1-9][0-9]{0,4}$/.test(segundos) || Number(segundos) > 86400) {
     falhar("Prazo remoto inválido.");
   }
-  return Number(segundos) * 1000;
+  return Number(segundos);
+}
+
+function limiteRemoto(ambiente) {
+  const mb = Number(ambiente.BACKUP_LIMITE_MEMBRO_REMOTO_MB ?? LIMITE_MEMBRO_REMOTO_MB_PADRAO);
+  if (!Number.isSafeInteger(mb) || mb < 1 || mb > 1024 * 1024) {
+    falhar("Limite remoto inválido.");
+  }
+  return mb * 1024 * 1024;
 }
 
 function conferirRemotoLegado(r, bytes, escopo, ambiente) {
@@ -159,35 +167,39 @@ function conferirRemotoLegado(r, bytes, escopo, ambiente) {
       { nome: `${r.base}.confirmado.json`, sha256: hash(bytes) },
     ];
     const prazo = prazoRemoto(ambiente);
+    const limite = limiteRemoto(ambiente);
     for (const membro of membros) {
       const destino = path.join(temporario, "artefato");
+      const origem = `${escopo.remoto.replace(/\/+$/, "")}/${membro.nome}`;
       const resultado = spawnSync(
-        "rclone",
+        "bash",
         [
-          "copyto",
-          "--max-size",
-          "64G",
-          `${escopo.remoto.replace(/\/+$/, "")}/${membro.nome}`,
+          "--noprofile",
+          "--norc",
+          "-c",
+          'set -o pipefail; timeout -k 10 "$4" rclone cat -- "$1" | head -c "$2" > "$3"',
+          "prova-remota",
+          origem,
+          String(limite + 1),
           destino,
+          String(prazo),
         ],
         {
           env,
           encoding: "utf8",
           maxBuffer: 64 * 1024,
-          timeout: prazo,
+          timeout: (prazo + 10) * 1000,
           killSignal: "SIGKILL",
         },
       );
+      const baixado = fs.lstatSync(destino, { throwIfNoEntry: false });
+      if (baixado && baixado.isFile() && baixado.size > limite) {
+        falhar("A cópia remota do backup excede o limite configurado.");
+      }
       if (resultado.error || resultado.signal || resultado.status !== 0) {
         falhar("Não foi possível conferir a cópia remota do backup.");
       }
-      const baixado = fs.lstatSync(destino, { throwIfNoEntry: false });
-      if (
-        !baixado ||
-        !baixado.isFile() ||
-        baixado.size > LIMITE_MEMBRO_REMOTO ||
-        hashArquivo(destino) !== membro.sha256
-      ) {
+      if (!baixado || !baixado.isFile() || hashArquivo(destino) !== membro.sha256) {
         falhar("A cópia remota do backup diverge do hash local.");
       }
       fs.rmSync(destino, { force: true });

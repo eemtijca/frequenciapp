@@ -401,26 +401,22 @@ async function fixar(p, env, operacao, reciboExplicito, reciboShaExplicito) {
     );
   }
   const origem = prova.pasta ? `${raizBackup}/${prova.pasta}` : raizBackup;
+  if (prova.formato === "go") {
+    throw new Error(
+      "Controlador ainda não possui vínculo independente entre o perfil Go e o alvo Compose; mantenha o formato legado até o PR 12.",
+    );
+  }
   const { validarRecibo, conferirArtefatos } = await import(
     pathToFileURL(`${p.snapshot}/scripts/servidor/recibos.mjs`).href
   );
   const recibo = validarRecibo(json(`${origem}/${prova.recibo}`));
   exigir(
-    recibo.escopo.banco === (env.POSTGRES_DB ?? "frequencia") &&
-      recibo.escopo.schema === (env.DATABASE_SCHEMA ?? "public"),
-    "Recibo não corresponde ao banco e schema adotados.",
+    recibo.escopo.alvo === p.alvo &&
+      recibo.escopo.banco === (env.POSTGRES_DB ?? "frequencia") &&
+      recibo.escopo.schema === (env.DATABASE_SCHEMA ?? "public") &&
+      recibo.remoto === (env.BACKUP_REMOTO ?? ""),
+    "Recibo não corresponde ao alvo, banco, schema e destino adotados.",
   );
-  if (prova.formato === "legado") {
-    exigir(
-      recibo.escopo.alvo === p.alvo && recibo.remoto === (env.BACKUP_REMOTO ?? ""),
-      "Recibo legado não corresponde ao alvo e destino adotados.",
-    );
-  } else {
-    exigir(
-      /^url-cluster-[1-9][0-9]{0,19}$/.test(recibo.escopo.alvo ?? "") && recibo.remoto === "",
-      "Recibo Go não corresponde à identidade nativa do conjunto.",
-    );
-  }
   if (env.BACKUP_REMOTO) exigir(prova.remoto === true, "Backup remoto não confirmado.");
   else
     exigir(env.ATUALIZAR_PERMITIR_BACKUP_LOCAL === "true", "Backup local exige decisão explícita.");

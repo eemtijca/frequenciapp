@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { criarRecibo } from "../../scripts/servidor/recibos.mjs";
 import { provar } from "../../scripts/servidor/backup-compat.mjs";
@@ -51,9 +52,9 @@ test("prova legacy usa catálogo e recusa formato ausente", () => {
   fs.writeFileSync(
     path.join(bin, "rclone"),
     `#!/bin/sh
-[ "$1" = copyto ] && [ "$2" = --max-size ] && [ "$3" = 64G ] || exit 2
-src=\${4#falso:copias/}
-cp ${JSON.stringify(remoto)}/"$src" "$5"
+[ "$1" = cat ] && [ "$2" = -- ] || exit 2
+src=\${3#falso:copias/}
+cat ${JSON.stringify(remoto)}/"$src"
 `,
     { mode: 0o700 },
   );
@@ -140,6 +141,71 @@ test("prova legada ignora conjunto expurgado e recusa o selecionado incompleto",
   assert.throws(
     () => provar({ estadoDir: estado, backupDir: backup, escopo }),
     /artefato|ausente|divergente/,
+  );
+});
+
+test("prova remota real limita a leitura durante a transferência", (t) => {
+  if (spawnSync("rclone", ["version"], { encoding: "utf8" }).status !== 0) {
+    t.skip("rclone ausente");
+    return;
+  }
+  const raiz = privado(fs.mkdtempSync(path.join(os.tmpdir(), "backup-compat-rclone-")));
+  const estado = privado(path.join(raiz, "estado"));
+  const backup = privado(path.join(raiz, "backup"));
+  const recibos = privado(path.join(estado, "recibos"));
+  const remoto = privado(path.join(raiz, "remoto"));
+  const config = path.join(raiz, "rclone.conf");
+  fs.writeFileSync(config, "[local]\ntype = local\n", { mode: 0o600 });
+  const base = "frequenciapp-20261207T120000Z-deadbeef";
+  const montar = (bytes) => {
+    const dump = `${base}.dump.gpg`;
+    const sha = createHash("sha256").update(bytes).digest("hex");
+    fs.writeFileSync(path.join(backup, dump), bytes, { mode: 0o600 });
+    fs.writeFileSync(path.join(backup, `${dump}.sha256`), `${sha}  ${dump}\n`, { mode: 0o600 });
+    const recibo = criarRecibo(backup, {
+      base,
+      schema: "public",
+      alvo: "sintetico",
+      banco: "escola",
+      remoto,
+      verificadoRemoto: true,
+      destinatario: "qa",
+      criptografia: "gpg",
+    });
+    const bytesRecibo = JSON.stringify(recibo) + "\n";
+    fs.writeFileSync(path.join(backup, `${base}.confirmado.json`), bytesRecibo, { mode: 0o600 });
+    fs.writeFileSync(path.join(recibos, `${base}.confirmado.json`), bytesRecibo, { mode: 0o600 });
+    for (const nome of [dump, `${dump}.sha256`, `${base}.confirmado.json`]) {
+      fs.writeFileSync(path.join(remoto, nome), fs.readFileSync(path.join(backup, nome)), {
+        mode: 0o600,
+      });
+    }
+  };
+  fs.writeFileSync(
+    path.join(estado, "formato-backup.json"),
+    JSON.stringify({ versao: 1, formato: "legado" }) + "\n",
+    { mode: 0o600 },
+  );
+  const escopo = { alvo: "sintetico", banco: "escola", schema: "public", remoto };
+  const ambiente = {
+    ...process.env,
+    BACKUP_RCLONE_CONFIG: config,
+    BACKUP_MODO: "compose",
+    BACKUP_TIMEOUT_DUMP_SEGUNDOS: "30",
+  };
+  montar(Buffer.from("PGDMP-REAL"));
+  const prova = provar({ estadoDir: estado, backupDir: backup, escopo, ambiente });
+  assert.equal(prova.conjunto, base);
+  montar(Buffer.alloc(2 * 1024 * 1024, 7));
+  assert.throws(
+    () =>
+      provar({
+        estadoDir: estado,
+        backupDir: backup,
+        escopo,
+        ambiente: { ...ambiente, BACKUP_LIMITE_MEMBRO_REMOTO_MB: "1" },
+      }),
+    /excede o limite/,
   );
 });
 

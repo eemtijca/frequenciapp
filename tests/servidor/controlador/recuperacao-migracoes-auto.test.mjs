@@ -440,7 +440,7 @@ test("pin usa o recibo exato da tentativa mesmo com conjunto mais novo no catál
   aceito(f.confirmar(digest));
 });
 
-test("fixar aceita conjunto Go nativo sem identidade Compose fabricada", (t) => {
+test("fixar recusa conjunto Go nativo sem vínculo independente com o alvo Compose", (t) => {
   const f = fixture(t);
   const base = "frequenciapp-20260104T000000Z-abcdef12";
   const criptografia = f.anterior.r.criptografia;
@@ -499,10 +499,8 @@ esac
     ambiente: "",
     ambienteSha256: "",
   });
-  aceito(f.fixar(recibo, reciboSha256));
-  const pin = JSON.parse(fs.readFileSync(`${f.pin}/pin.json`, "utf8"));
-  assert.equal(pin.conjunto, base);
-  assert.equal(pin.reciboSha256, reciboSha256);
+  recusado(f.fixar(recibo, reciboSha256), /vínculo independente/);
+  assert.equal(fs.existsSync(`${f.pin}/pin.json`), false);
 });
 
 test("GPG resolve a subchave de cifra pela chave pública pinada", (t) => {

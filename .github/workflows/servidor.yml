@@ -353,6 +353,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y postgresql-client-17
 
+      - name: Prova remota com rclone real
+        run: node --test tests/servidor/backup-compat.test.mjs
+
       - name: Sintaxe e ShellCheck
         run: |
           for script in scripts/servidor/*.sh; do

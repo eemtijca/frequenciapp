@@ -730,7 +730,7 @@ export function verificarPin(p, operacao) {
     r.operacao === operacao &&
       r.alvo === p.alvo &&
       Array.isArray(r.arquivos) &&
-      r.arquivos.length >= 4,
+      r.arquivos.length >= 3,
     "Pin incompleto.",
   );
   for (const a of r.arquivos) {
