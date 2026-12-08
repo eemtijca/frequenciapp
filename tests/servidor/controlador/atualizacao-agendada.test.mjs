@@ -85,7 +85,7 @@ function backup() {
       ambienteSha256: "",
     }),
   );
-  console.log(
+  process.stdout.write(
     `BACKUP_PRODUZIDO_JSON ${JSON.stringify({
       recibo: novo.recibo,
       reciboSha256: novo.reciboSha256,
@@ -93,7 +93,7 @@ function backup() {
       sha256: novo.sha256,
       alvo: p.alvo,
       banco: banco.banco,
-    })}`,
+    })}\n`,
   );
 }
 
