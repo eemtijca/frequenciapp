@@ -70,6 +70,7 @@ esac
       remoto: "teste:exclusivo",
     },
     ambiente: { ...process.env, BACKUP_MODO: "compose" },
+    permitirGo: true,
   });
   assert.equal(prova.formato, "go");
   assert.equal(prova.conjunto, base);

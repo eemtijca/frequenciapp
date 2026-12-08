@@ -505,6 +505,19 @@ test("verificador oficial recusa hash divergente do recibo selecionado", (t) => 
   assert.deepEqual(fs.readFileSync(f.ponteiro), antes);
 });
 
+test("recusa formato Go antes de executar o produtor legado", (t) => {
+  const f = preparar(t);
+  json(path.join(f.estadoDir, "formato-backup.json"), {
+    versao: 1,
+    formato: "go",
+    binario: "/bin/true",
+  });
+  const resultado = f.aplicar();
+  assert.equal(resultado.codigo, 10, JSON.stringify(resultado.dados.erros));
+  assert.equal(resultado.dados.codigo, "E_BACKUP");
+  assert.equal(f.resultadosBackup.length, 0);
+});
+
 test("conferência somente leitura não altera estado, backup, trava nem cria temporários", (t) => {
   const f = preparar(t);
   assert.equal(f.aplicar().codigo, 0);

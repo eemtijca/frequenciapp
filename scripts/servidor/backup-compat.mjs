@@ -64,7 +64,8 @@ function lerFormato(estadoDir) {
     typeof dados !== "object" ||
     Array.isArray(dados) ||
     dados.versao !== 1 ||
-    !FORMATO.test(dados.formato ?? "")
+    typeof dados.formato !== "string" ||
+    !FORMATO.test(dados.formato)
   ) {
     falhar("Formato de backup ausente, desconhecido ou divergente.");
   }
@@ -448,7 +449,7 @@ export function provar({
   escopo = escopoDoAmbiente(ambiente),
   verificarRemoto = true,
   conjunto = "",
-  permitirGo = true,
+  permitirGo = false,
 }) {
   diretorioProtegido(estadoDir);
   diretorioProtegido(backupDir);
@@ -490,12 +491,25 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       const estadoDir = process.env.ESTADO_DIR;
       const backupDir = process.env.BACKUP_BANCO_DIR;
       if (!estadoDir || !backupDir) falhar("ESTADO_DIR e BACKUP_BANCO_DIR são obrigatórios.");
-      const verificarRemoto = opcoes.includes("--remoto");
-      const posicao = opcoes.indexOf("--conjunto");
-      const conjunto = posicao >= 0 ? (opcoes[posicao + 1] ?? "") : "";
-      if (posicao >= 0 && !BASE.test(conjunto)) falhar("Conjunto inválido.");
+      let verificarRemoto = false;
+      let conjunto = "";
+      for (let i = 0; i < opcoes.length; i += 1) {
+        if (opcoes[i] === "--remoto") {
+          verificarRemoto = true;
+        } else if (opcoes[i] === "--legado") {
+          continue;
+        } else if (opcoes[i] === "--conjunto") {
+          conjunto = opcoes[i + 1] ?? "";
+          if (!BASE.test(conjunto)) falhar("Conjunto inválido.");
+          i += 1;
+        } else {
+          falhar(`Opção desconhecida: ${opcoes[i]}`);
+        }
+      }
       process.stdout.write(
-        JSON.stringify(provar({ estadoDir, backupDir, verificarRemoto, conjunto })) + "\n",
+        JSON.stringify(
+          provar({ estadoDir, backupDir, verificarRemoto, conjunto, permitirGo: false }),
+        ) + "\n",
       );
     } else if (acao === "inicializar") {
       const estadoDir = process.env.ESTADO_DIR;

@@ -47,8 +47,8 @@ function verificarRecibo(ctx) {
   const argumentos = [
     path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-compat.mjs"),
     "provar",
+    "--legado",
   ];
-  if (formatoBackup(ctx) === "go") argumentos.push("--remoto");
   const prova = executarEtapa(ctx, "node", argumentos, { timeout: 120000, env: ambiente });
   if (prova.status !== 0) {
     const detalhe = String(prova.stderr ?? "").trim();
@@ -113,12 +113,21 @@ function verificarRecibo(ctx) {
     arquivo,
     sha256,
     verificadoEm: ctx.agora(),
-    remoto: dados.formato === "legado" ? Boolean(ambiente.BACKUP_REMOTO) : dados.remoto === true,
+    remoto: Boolean(ambiente.BACKUP_REMOTO),
   };
 }
 
 // Confere o conjunto atual sem produzir outro dump, inclusive nas retomadas posteriores.
 export function revalidar(ctx) {
+  if (formatoBackup(ctx) === "go") {
+    throw falha(
+      "E_BACKUP",
+      "O instalador ainda não produz o formato Go; mantenha o formato legado.",
+      {
+        documentacao: "docs/instalador.md#backup",
+      },
+    );
+  }
   const conferido = verificarRecibo(ctx);
   ctx.backupInfo = conferido;
   return {
@@ -130,6 +139,15 @@ export function revalidar(ctx) {
 }
 
 export function executar(ctx) {
+  if (formatoBackup(ctx) === "go") {
+    throw falha(
+      "E_BACKUP",
+      "O instalador ainda não produz o formato Go; mantenha o formato legado.",
+      {
+        documentacao: "docs/instalador.md#backup",
+      },
+    );
+  }
   if (ctx.naoIniciar) {
     return {
       estado: "pulada",

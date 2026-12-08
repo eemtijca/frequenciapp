@@ -128,13 +128,24 @@ func TestProvaJSConsomeConjuntoRealDaCLIGo(t *testing.T) {
 		t.Fatal(err)
 	}
 	binario := filepath.Join(estado, "cli")
-	script := `#!/bin/sh
+	cliScript := `#!/bin/sh
 FA_CLI_HELPER=1 exec "` + os.Args[0] + `" -test.run=TestCLIHelperCompat -- "` + CaminhoPerfil + `" "$@"
 `
-	if err := os.WriteFile(binario, []byte(script), 0700); err != nil {
+	if err := os.WriteFile(binario, []byte(cliScript), 0700); err != nil {
 		t.Fatal(err)
 	}
-	comando := exec.Command(node, filepath.Join(raizRepo, "scripts", "servidor", "backup-compat.mjs"), "provar")
+	provaURL := "file://" + filepath.ToSlash(filepath.Join(raizRepo, "scripts", "servidor", "backup-compat.mjs"))
+	script := `const { provar } = await import("` + provaURL + `");
+const prova = provar({
+  estadoDir: process.env.ESTADO_DIR,
+  backupDir: process.env.BACKUP_BANCO_DIR,
+  escopo: { alvo: "url-cluster-101", banco: "qa", schema: "public", remoto: "" },
+  ambiente: process.env,
+  permitirGo: true,
+});
+process.stdout.write(JSON.stringify(prova));
+`
+	comando := exec.Command(node, "--input-type=module", "-e", script)
 	comando.Env = append(os.Environ(),
 		"ESTADO_DIR="+estado,
 		"BACKUP_BANCO_DIR="+conjuntos,

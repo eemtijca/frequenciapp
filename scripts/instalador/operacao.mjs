@@ -246,7 +246,11 @@ function conferirReciboBackup(ctx) {
   const prova = executarEtapa(
     ctx,
     "node",
-    [path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-compat.mjs"), "provar"],
+    [
+      path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-compat.mjs"),
+      "provar",
+      "--legado",
+    ],
     { timeout: 120000, env: ambiente },
   );
   if (prova.status !== 0) {
@@ -290,9 +294,8 @@ function conferirReciboBackup(ctx) {
     em: typeof dados.em === "string" ? dados.em : null,
     modo: typeof dados.modo === "string" ? dados.modo : null,
     criptografia: typeof dados.criptografia === "string" ? dados.criptografia : null,
-    verificadoRemoto:
-      dados.formato === "legado" ? Boolean(ambiente.BACKUP_REMOTO) : dados.remoto === true,
-    remoto: dados.formato === "legado" ? Boolean(ambiente.BACKUP_REMOTO) : dados.remoto === true,
+    verificadoRemoto: Boolean(ambiente.BACKUP_REMOTO),
+    remoto: Boolean(ambiente.BACKUP_REMOTO),
   };
 }
 
@@ -300,6 +303,15 @@ function executarBackup(ctx, avisosBase) {
   exigirConfirmacao(ctx, "backup");
   exigirRoot(ctx, "backup");
   const inicio = ctx.agora();
+  if (formatoBackup(ctx) === "go") {
+    throw falha(
+      "E_BACKUP",
+      "O instalador ainda não produz o formato Go; mantenha o formato legado.",
+      {
+        documentacao: `${DOCUMENTACAO}#backup`,
+      },
+    );
+  }
   if (ctx.simular) {
     const fim = ctx.agora();
     return documentoOperacao(
@@ -332,18 +344,16 @@ function executarBackup(ctx, avisosBase) {
       documentacao: `${DOCUMENTACAO}#backup`,
     });
   }
-  if (formatoBackup(ctx) !== "go") {
-    const verificacao = executarComando(ctx, "bash", [script, "--verificar"], {
-      timeout: limiteMilissegundos(ctx.configuracao.tempoLimite, 120000),
-      env: ambienteBackup(ctx),
-      ambienteExclusivo: true,
+  const verificacao = executarComando(ctx, "bash", [script, "--verificar"], {
+    timeout: limiteMilissegundos(ctx.configuracao.tempoLimite, 120000),
+    env: ambienteBackup(ctx),
+    ambienteExclusivo: true,
+  });
+  if (verificacao.status !== 0) {
+    throw falha("E_BACKUP", "O recibo do backup não passou na conferência de integridade.", {
+      dica: "Preserve os artefatos e revise o catálogo de recibos.",
+      documentacao: `${DOCUMENTACAO}#backup`,
     });
-    if (verificacao.status !== 0) {
-      throw falha("E_BACKUP", "O recibo do backup não passou na conferência de integridade.", {
-        dica: "Preserve os artefatos e revise o catálogo de recibos.",
-        documentacao: `${DOCUMENTACAO}#backup`,
-      });
-    }
   }
   const conferido = conferirReciboBackup(ctx);
   const fim = ctx.agora();

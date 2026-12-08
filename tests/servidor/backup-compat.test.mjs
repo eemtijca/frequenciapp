@@ -121,6 +121,27 @@ test("consumidor legado recusa Go sem executar o binário", () => {
     /não é aceito/,
   );
   assert.equal(fs.existsSync(marca), false);
+  const cli = spawnSync(
+    process.execPath,
+    [
+      path.join(import.meta.dirname, "../../scripts/servidor/backup-compat.mjs"),
+      "provar",
+      "--legado",
+    ],
+    {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        ESTADO_DIR: estado,
+        BACKUP_BANCO_DIR: backup,
+        SERVIDOR_ALVO_CHAVE: "x",
+        BACKUP_BANCO_VERIFICADO: "y",
+        DATABASE_SCHEMA: "public",
+      },
+    },
+  );
+  assert.notEqual(cli.status, 0);
+  assert.equal(fs.existsSync(marca), false);
 });
 
 test("prova legada ignora conjunto expurgado e recusa o selecionado incompleto", () => {
@@ -170,7 +191,7 @@ test("prova legada ignora conjunto expurgado e recusa o selecionado incompleto",
     { mode: 0o600 },
   );
   const escopo = { alvo: "sintetico", banco: "escola", schema: "public", remoto: "" };
-  const prova = provar({ estadoDir: estado, backupDir: backup, escopo });
+  const prova = provar({ estadoDir: estado, backupDir: backup, escopo, permitirGo: true });
   assert.equal(prova.conjunto, novo);
   fs.rmSync(path.join(backup, `${novo}.dump.gpg`));
   assert.throws(
@@ -288,7 +309,7 @@ test("prova Go usa a CLI somente para estado e confere o recibo no destino", () 
     JSON.stringify({ versao: 1, formato: "go", binario }) + "\n",
     { mode: 0o600 },
   );
-  const prova = provar({ estadoDir: estado, backupDir: backup, escopo });
+  const prova = provar({ estadoDir: estado, backupDir: backup, escopo, permitirGo: true });
   assert.equal(prova.formato, "go");
   assert.equal(prova.conjunto, base);
   assert.equal(prova.captura, "2026-12-07T12:00:00Z");

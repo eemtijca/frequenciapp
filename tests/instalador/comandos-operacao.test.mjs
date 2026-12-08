@@ -338,7 +338,7 @@ describe("backup", () => {
     assert.equal(typeof conferencias[0].opcoes.env.TMPDIR, "string");
   });
 
-  it("não usa o verificador legado quando o formato é Go", () => {
+  it("recusa formato Go antes de executar produtor ou verificador legado", () => {
     const raiz = prepararRaiz();
     prepararRecibo(raiz);
     fs.writeFileSync(
@@ -347,11 +347,14 @@ describe("backup", () => {
       { mode: 0o600 },
     );
     const { deps, chamadas } = criarDeps({ raiz });
-    const resultado = executar(["backup", "--json", "--modo-teste", "--sim"], deps);
-    assert.equal(resultado.codigo, 0, resultado.stderr);
+    const resultado = executar(["backup", "--json", "--modo-teste"], deps);
+    assert.equal(resultado.codigo, 10);
+    assert.equal(resultado.json.codigo, "E_BACKUP");
     assert.equal(
       chamadas.some(
-        (chamada) => chamada.comando === "bash" && chamada.argumentos.includes("--verificar"),
+        (chamada) =>
+          chamada.comando === "bash" &&
+          String(chamada.argumentos[0] ?? "").endsWith("backup-banco.sh"),
       ),
       false,
     );
