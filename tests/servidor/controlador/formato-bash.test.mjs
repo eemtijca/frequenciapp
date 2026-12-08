@@ -26,7 +26,10 @@ function preparar(t) {
 test("ausência legítima inicializa o legado uma única vez", (t) => {
   const estado = preparar(t);
   const arquivo = path.join(estado, "formato-backup.json");
-  const r = executar(estado, "exigir_ou_inicializar_formato_legado; ler_formato_backup \"$ESTADO_DIR/formato-backup.json\"");
+  const r = executar(
+    estado,
+    'exigir_ou_inicializar_formato_legado; ler_formato_backup "$ESTADO_DIR/formato-backup.json"',
+  );
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout.trim(), "legado");
   assert.equal(fs.statSync(arquivo).mode & 0o777, 0o600);
