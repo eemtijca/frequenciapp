@@ -313,6 +313,25 @@ test(
       "o plano escreveu cron no sistema.",
     );
 
+    gravar(
+      `${estadoLegado}/formato-backup.json`,
+      '{"versao":1,"formato":"go","binario":"/bin/true"}\n',
+    );
+    const cronGo = executar(
+      "/bin/bash",
+      [
+        `${repo}/scripts/servidor/instalar-rotinas.sh`,
+        "--controlador",
+        "--perfil",
+        `${prefixo}/perfil.json`,
+        "--plano",
+      ],
+      ambiente,
+    );
+    ok(cronGo, "o plano de cron em formato Go falhou.");
+    assert.doesNotMatch(cronGo.stdout, /executar backup-banco/);
+    fs.rmSync(`${estadoLegado}/formato-backup.json`);
+
     fs.rmSync(`${prefixo}/perfil.json`);
     ok(
       executar("/bin/bash", [atualizar, "--simular"], ambiente),

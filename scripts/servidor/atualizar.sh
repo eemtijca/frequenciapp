@@ -491,6 +491,14 @@ if [ "$registrar" = true ]; then
   exit 0
 fi
 
+if [ "$registrar" = false ]; then
+  if [ "$simular" = false ]; then
+    exigir_ou_inicializar_formato_legado
+  else
+    exigir_formato_legado
+  fi
+fi
+
 if [ "$simular" = false ] && [ "$controlador_ativo" = true ] &&
   [ "$ATUALIZAR_MIGRACAO_EXTERNA" = true ]; then
   registrar_operacao || erro "Não foi possível registrar a operação; nenhuma atualização será iniciada."

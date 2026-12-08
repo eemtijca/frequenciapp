@@ -522,6 +522,29 @@ function testar() {
       }
     });
   }
+
+  test("formato Go é recusado sem dump e sem pendência nova no journal", () => {
+    const f = fixture({ adotar: false });
+    try {
+      const { p, executar } = preparar(f, "positivo", true);
+      f.gravar(
+        `${p.estado}/formato-backup.json`,
+        JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
+      );
+      const antes = fs.readdirSync(`${p.dados}/journal`);
+      const resultado = executar();
+      assert.ifError(resultado.error);
+      assert.notEqual(resultado.status, 0);
+      assert.match(resultado.stdout + resultado.stderr, /Formato Go/);
+      assert.deepEqual(fs.readdirSync(`${p.dados}/journal`), antes);
+      const eventos = fs.existsSync(`${p.config}/eventos`)
+        ? fs.readFileSync(`${p.config}/eventos`, "utf8").trim().split("\n")
+        : [];
+      assert.equal(eventos.includes("backup"), false);
+    } finally {
+      f.limpar();
+    }
+  });
 }
 
 function rclone(config, caso, args) {

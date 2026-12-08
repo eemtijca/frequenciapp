@@ -63,10 +63,15 @@ exigir_ou_inicializar_formato_legado() {
     mkdir -p "$ESTADO_DIR"
     chmod 700 "$ESTADO_DIR" 2>/dev/null || true
     if ! (set -C; printf '{"versao":1,"formato":"legado"}\n' >"$arquivo") 2>/dev/null; then
+      [ -f "$arquivo" ] && [ ! -L "$arquivo" ] ||
+        erro "Não foi possível inicializar o formato de backup."
       exigir_formato_legado
       return 0
     fi
     chmod 600 "$arquivo"
+    [ -f "$arquivo" ] && [ ! -L "$arquivo" ] ||
+      erro "Não foi possível inicializar o formato de backup."
+    exigir_formato_legado
     return 0
   fi
   exigir_formato_legado
@@ -91,8 +96,8 @@ NODE
 
 formatoConfigurado() {
   local arquivo="${1:-$ESTADO_DIR}/formato-backup.json"
-  [ -e "$arquivo" ] || { printf ''; return 0; }
-  ler_formato_backup "$arquivo"
+  { [ ! -e "$arquivo" ] && [ ! -L "$arquivo" ]; } || { ler_formato_backup "$arquivo"; return; }
+  printf ''
 }
 
 # Consumidores legados recusam explicitamente o formato Go até os PRs 08/11.
@@ -100,7 +105,7 @@ formatoConfigurado() {
 exigir_formato_legado() {
   local arquivo="${ESTADO_DIR:-}/formato-backup.json" formato
   [ -n "${ESTADO_DIR:-}" ] || erro "ESTADO_DIR não definido."
-  [ -e "$arquivo" ] || return 0
+  { [ ! -e "$arquivo" ] && [ ! -L "$arquivo" ]; } && return 0
   [ -f "$arquivo" ] && [ ! -L "$arquivo" ] ||
     erro "O formato de backup precisa ser arquivo regular."
   formato=$(ler_formato_backup "$arquivo")

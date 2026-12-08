@@ -109,6 +109,10 @@ function gerarSnapshot(p, operacao, atualizarControlador = true) {
       "scripts/servidor/ambiente-seguro.mjs",
       `${path.dirname(aqui)}/ambiente-seguro.mjs`,
     );
+    atualizados.set(
+      "scripts/servidor/backup-compat.mjs",
+      `${path.dirname(aqui)}/backup-compat.mjs`,
+    );
   }
   for (const nome of new Set([...Object.keys(membros), ...atualizados.keys()])) {
     const origem = atualizados.get(nome) ?? `${p.snapshot}/${nome}`;
@@ -123,6 +127,30 @@ function gerarSnapshot(p, operacao, atualizarControlador = true) {
     manifesto[nome] = hash(bytes);
   }
   exclusivo(`${snapshot}/manifesto.json`, manifesto);
+  if (atualizarControlador) {
+    const sonda = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        [
+          "const base = process.env.FA_SNAPSHOT;",
+          "const cron = await import(`file://${base}/scripts/servidor/controlador/cron.mjs`);",
+          "const compat = await import(`file://${base}/scripts/servidor/backup-compat.mjs`);",
+          'if (typeof cron.gerarRotinas !== "function" || typeof compat.formatoConfigurado !== "function") process.exit(1);',
+        ].join("\n"),
+      ],
+      {
+        encoding: "utf8",
+        env: { ...process.env, FA_SNAPSHOT: snapshot },
+        timeout: 30000,
+      },
+    );
+    exigir(
+      !sonda.error && !sonda.signal && sonda.status === 0,
+      "Geração nova não carrega suas dependências; reconfiguração recusada.",
+    );
+  }
   // Sincroniza também os pais criados recursivamente antes de referenciar a geração.
   const sincronizarArvore = (dir) => {
     for (const n of fs.readdirSync(dir))

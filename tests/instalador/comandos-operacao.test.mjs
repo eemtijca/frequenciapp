@@ -147,7 +147,17 @@ function responder(cenario, comando, argumentos) {
       if (cenario.backupFalha) return falha("falha simulada no backup");
       if (argumentos.includes("--verificar") && cenario.verificacaoFalha)
         return falha("falha simulada na conferência");
-      return ok("backup concluido\n");
+      if (argumentos.includes("--verificar")) return ok("Backup confirmado.\n");
+      return ok(
+        `backup concluido\nBACKUP_PRODUZIDO_JSON ${JSON.stringify({
+          recibo: RECIBO,
+          reciboSha256: crypto.createHash("sha256").update("{}\n").digest("hex"),
+          arquivo: DUMP,
+          sha256: SHA256_DUMP,
+          alvo: cenario.produzidoAlvo ?? "",
+          banco: cenario.produzidoBanco ?? "",
+        })}\n`,
+      );
     }
     if (script === "atualizar.sh") {
       if (cenario.atualizarFalha === "saude") return falha("health check falhou");
@@ -212,7 +222,29 @@ function criarDeps({ raiz, cenario = cenarioPadrao(), uid = 0, ambiente = null }
       ambiente,
       executar: (comando, argumentos = [], opcoes = {}) => {
         chamadas.push({ comando, argumentos, opcoes });
-        return responder(cenario, comando, argumentos);
+        const resultado = responder(cenario, comando, argumentos);
+        if (
+          cenario.avancarPonteiro &&
+          resultado.status === 0 &&
+          path.basename(String(comando)) === "bash" &&
+          path.basename(String(argumentos[0] ?? "")) === "backup-banco.sh" &&
+          !argumentos.includes("--verificar")
+        ) {
+          escrever(
+            path.join(raiz, "var/lib/frequenciapp/ultimo-backup.json"),
+            `${JSON.stringify({
+              em: AGORA,
+              modo: "compose",
+              criptografia: "gpg",
+              arquivo: "frequenciapp-20261112T120000Z-abcdef99.dump.gpg",
+              sha256: "9".repeat(64),
+              recibo: "frequenciapp-20261112T120000Z-abcdef99.confirmado.json",
+              verificadoRemoto: true,
+            })}\n`,
+            0o600,
+          );
+        }
+        return resultado;
       },
     },
   };
@@ -323,11 +355,30 @@ describe("backup", () => {
     assert.ok(conferencias[0].argumentos.includes("--recibo-sha256"));
   });
 
+  it("usa o conjunto devolvido pelo produtor mesmo com o ponteiro já avançado", () => {
+    const raiz = prepararRaiz();
+    prepararRecibo(raiz);
+    const { deps, chamadas } = criarDeps({
+      raiz,
+      cenario: { ...cenarioPadrao(), avancarPonteiro: true },
+      ambiente: { BACKUP_REMOTO: "falso:copias" },
+    });
+    const resultado = executar(["backup", "--json", "--modo-teste", "--sim"], deps);
+    assert.equal(resultado.codigo, 0, resultado.stderr);
+    assert.equal(resultado.json.etapas[0].detalhes.recibo, RECIBO);
+    const prova = chamadas.find(
+      (item) =>
+        item.comando === "node" && String(item.argumentos[0] ?? "").endsWith("backup-compat.mjs"),
+    );
+    assert.ok(prova.argumentos.includes(RECIBO.replace(/\.confirmado\.json$/, "")));
+  });
+
   it("usa a identidade observada pelo produtor no modo URL", () => {
     const raiz = prepararRaiz();
     prepararRecibo(raiz, { alvo: "url-cluster-101", banco: "qa" });
     const { deps, chamadas } = criarDeps({
       raiz,
+      cenario: { ...cenarioPadrao(), produzidoAlvo: "url-cluster-101", produzidoBanco: "qa" },
       ambiente: { BACKUP_MODO: "url" },
     });
     const resultado = executar(["backup", "--json", "--modo-teste", "--sim"], deps);

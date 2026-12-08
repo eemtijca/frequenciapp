@@ -468,6 +468,39 @@ export function formatoConfigurado(estadoDir) {
   return lerFormato(estadoDir).formato;
 }
 
+export function extrairConjuntoProduzido(saida) {
+  const linhas = String(saida ?? "")
+    .split("\n")
+    .filter((l) => l.startsWith("BACKUP_PRODUZIDO_JSON "));
+  if (!linhas.length) return null;
+  let dados;
+  try {
+    dados = JSON.parse(linhas.at(-1).slice("BACKUP_PRODUZIDO_JSON ".length));
+  } catch {
+    return null;
+  }
+  if (
+    typeof dados?.recibo !== "string" ||
+    !/^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.confirmado\.json$/.test(dados.recibo) ||
+    typeof dados.reciboSha256 !== "string" ||
+    !/^[a-f0-9]{64}$/.test(dados.reciboSha256) ||
+    typeof dados.arquivo !== "string" ||
+    !/^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.dump\.(gpg|age)$/.test(dados.arquivo) ||
+    typeof dados.sha256 !== "string" ||
+    !/^[a-f0-9]{64}$/.test(dados.sha256)
+  ) {
+    return null;
+  }
+  return {
+    recibo: dados.recibo,
+    reciboSha256: dados.reciboSha256,
+    arquivo: dados.arquivo,
+    sha256: dados.sha256,
+    alvo: typeof dados.alvo === "string" && dados.alvo ? dados.alvo : "",
+    banco: typeof dados.banco === "string" && dados.banco ? dados.banco : "",
+  };
+}
+
 export function inicializarFormato(estadoDir) {
   fs.mkdirSync(estadoDir, { recursive: true, mode: 0o700 });
   const arquivo = path.join(estadoDir, "formato-backup.json");

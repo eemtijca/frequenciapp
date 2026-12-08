@@ -10,6 +10,7 @@ import {
   lerEnv,
   sha256Arquivo,
 } from "./contexto.mjs";
+import { extrairConjuntoProduzido } from "../../servidor/backup-compat.mjs";
 
 export const id = "backup-inicial";
 export const titulo = "Executa e confere o primeiro backup";
@@ -50,32 +51,14 @@ function formatoBackup(ctx) {
   }
 }
 
-function lerPonteiroProduzido(ctx, obrigatorio = false) {
-  const caminho = path.join(ctx.caminhos.estadoDir, "ultimo-backup.json");
-  let dados;
+function lerPonteiroBruto(ctx) {
   try {
-    dados = JSON.parse(fs.readFileSync(caminho, "utf8"));
+    return JSON.parse(
+      fs.readFileSync(path.join(ctx.caminhos.estadoDir, "ultimo-backup.json"), "utf8"),
+    );
   } catch {
-    if (obrigatorio)
-      throw falha("E_BACKUP", "O produtor não informou o conjunto produzido nesta execução.", {
-        documentacao: "docs/instalador.md#backup",
-      });
     return null;
   }
-  if (
-    typeof dados.recibo !== "string" ||
-    !PADRAO_RECIBO.test(dados.recibo) ||
-    typeof dados.arquivo !== "string" ||
-    path.basename(dados.arquivo) !== dados.arquivo ||
-    !/^[a-f0-9]{64}$/.test(dados.sha256 ?? "")
-  ) {
-    if (obrigatorio)
-      throw falha("E_BACKUP", "O produtor não informou o conjunto produzido nesta execução.", {
-        documentacao: "docs/instalador.md#backup",
-      });
-    return null;
-  }
-  return dados;
 }
 
 function conferirOficial(ctx, recibo, reciboSha256) {
@@ -103,32 +86,19 @@ function conferirOficial(ctx, recibo, reciboSha256) {
   }
 }
 
-function verificarRecibo(ctx, exigirProduzido = false) {
+function verificarRecibo(ctx, produzido = null) {
   const ambiente = ambienteProva(ctx);
-  const produzido = lerPonteiroProduzido(ctx, exigirProduzido);
-  let conferenciaFeita = false;
-  if (typeof produzido?.alvo === "string" && produzido.alvo) {
-    ambiente.SERVIDOR_ALVO_CHAVE = produzido.alvo;
-  }
-  if (typeof produzido?.banco === "string" && produzido.banco) {
-    ambiente.BACKUP_BANCO_VERIFICADO = produzido.banco;
-  }
-  if (ambiente.BACKUP_MODO === "url" && !(typeof produzido?.alvo === "string" && produzido.alvo)) {
-    const bruto = (() => {
-      try {
-        return JSON.parse(
-          fs.readFileSync(path.join(ctx.caminhos.estadoDir, "ultimo-backup.json"), "utf8"),
-        );
-      } catch {
-        return null;
-      }
-    })();
+  let conferenciaFeita = null;
+  if (produzido?.alvo) ambiente.SERVIDOR_ALVO_CHAVE = produzido.alvo;
+  if (produzido?.banco) ambiente.BACKUP_BANCO_VERIFICADO = produzido.banco;
+  if (ambiente.BACKUP_MODO === "url" && !produzido?.alvo) {
+    const bruto = lerPonteiroBruto(ctx);
     if (typeof bruto?.recibo === "string" && PADRAO_RECIBO.test(bruto.recibo)) {
       const caminhoRecibo = path.join(ctx.caminhos.backupBancoDir, bruto.recibo);
       try {
         const reciboSha256 = sha256Arquivo(caminhoRecibo);
         conferirOficial(ctx, bruto.recibo, reciboSha256);
-        conferenciaFeita = true;
+        conferenciaFeita = { recibo: bruto.recibo, reciboSha256 };
         const escopo = JSON.parse(fs.readFileSync(caminhoRecibo, "utf8")).escopo;
         if (typeof escopo?.alvo === "string" && escopo.alvo)
           ambiente.SERVIDOR_ALVO_CHAVE = escopo.alvo;
@@ -173,11 +143,24 @@ function verificarRecibo(ctx, exigirProduzido = false) {
   const sha256 = String(dados.sha256 ?? "");
   if (
     produzido &&
-    (recibo !== produzido.recibo || arquivo !== produzido.arquivo || sha256 !== produzido.sha256)
+    (recibo !== produzido.recibo ||
+      arquivo !== produzido.arquivo ||
+      sha256 !== produzido.sha256 ||
+      dados.reciboSha256 !== produzido.reciboSha256)
   ) {
     throw falha("E_BACKUP", "A prova devolveu conjunto diferente do produzido.", {
       documentacao: "docs/instalador.md#backup",
     });
+  }
+  if (conferenciaFeita) {
+    if (
+      recibo !== conferenciaFeita.recibo ||
+      dados.reciboSha256 !== conferenciaFeita.reciboSha256
+    ) {
+      throw falha("E_BACKUP", "A prova devolveu conjunto diferente do confirmado na retomada.", {
+        documentacao: "docs/instalador.md#backup",
+      });
+    }
   }
   if (
     !PADRAO_RECIBO.test(recibo) ||
@@ -209,7 +192,7 @@ export function revalidar(ctx) {
       },
     );
   }
-  const conferido = verificarRecibo(ctx, false);
+  const conferido = verificarRecibo(ctx, null);
   ctx.backupInfo = conferido;
   return {
     estado: "concluida",
@@ -258,7 +241,13 @@ export function executar(ctx) {
       documentacao: "docs/instalador.md#backup",
     });
   }
-  const conferido = verificarRecibo(ctx, true);
+  const produzido = extrairConjuntoProduzido(resultado.stdout);
+  if (!produzido) {
+    throw falha("E_BACKUP", "O produtor não informou o conjunto produzido nesta execução.", {
+      documentacao: "docs/instalador.md#backup",
+    });
+  }
+  const conferido = verificarRecibo(ctx, produzido);
   ctx.backupInfo = conferido;
   return {
     estado: "concluida",

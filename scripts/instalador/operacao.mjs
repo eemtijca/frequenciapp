@@ -6,6 +6,7 @@ import { ErroInstalador, aviso, erroObjeto, erroUso, erroValidacao } from "./jso
 import { descobrirUnidadeFalha, migrarUnidadeFalha } from "./passos/agendador.mjs";
 import { DOCUMENTACAO, agoraPadrao, deduplicarAvisos, montarDocumento } from "./plano.mjs";
 import { gravarArquivoAtomico } from "./estado.mjs";
+import { extrairConjuntoProduzido } from "../servidor/backup-compat.mjs";
 import {
   USUARIO_PADRAO,
   acao,
@@ -242,32 +243,19 @@ function ambienteProva(ctx) {
   };
 }
 
-function lerPonteiroProduzido(ctx) {
-  const caminho = path.join(ctx.caminhos.estadoDir, "ultimo-backup.json");
-  const dados = JSON.parse(fs.readFileSync(caminho, "utf8"));
-  if (
-    typeof dados.recibo !== "string" ||
-    !PADRAO_RECIBO.test(dados.recibo) ||
-    typeof dados.arquivo !== "string" ||
-    path.basename(dados.arquivo) !== dados.arquivo ||
-    !/^[a-f0-9]{64}$/.test(dados.sha256 ?? "")
-  ) {
-    throw falha("E_BACKUP", "O produtor não informou o conjunto produzido nesta execução.", {
-      documentacao: `${DOCUMENTACAO}#backup`,
-    });
-  }
-  return dados;
-}
-
-function conferirReciboBackup(ctx) {
+function conferirReciboBackup(ctx, produzido) {
   const ambiente = ambienteProva(ctx);
-  const produzido = lerPonteiroProduzido(ctx);
   const caminhoRecibo = path.join(ctx.caminhos.backupBancoDir, produzido.recibo);
   let reciboSha256;
   try {
     reciboSha256 = sha256Arquivo(caminhoRecibo);
   } catch {
     throw falha("E_BACKUP", "O recibo do backup não foi encontrado no diretório local.", {
+      documentacao: `${DOCUMENTACAO}#backup`,
+    });
+  }
+  if (reciboSha256 !== produzido.reciboSha256) {
+    throw falha("E_BACKUP", "O recibo local diverge do hash devolvido pelo produtor.", {
       documentacao: `${DOCUMENTACAO}#backup`,
     });
   }
@@ -291,13 +279,9 @@ function conferirReciboBackup(ctx) {
       documentacao: `${DOCUMENTACAO}#backup`,
     });
   }
-  if (typeof produzido.alvo === "string" && produzido.alvo) {
-    ambiente.SERVIDOR_ALVO_CHAVE = produzido.alvo;
-  }
-  if (typeof produzido.banco === "string" && produzido.banco) {
-    ambiente.BACKUP_BANCO_VERIFICADO = produzido.banco;
-  }
-  if (ambiente.BACKUP_MODO === "url" && !(typeof produzido.alvo === "string" && produzido.alvo)) {
+  if (produzido.alvo) ambiente.SERVIDOR_ALVO_CHAVE = produzido.alvo;
+  if (produzido.banco) ambiente.BACKUP_BANCO_VERIFICADO = produzido.banco;
+  if (ambiente.BACKUP_MODO === "url" && !produzido.alvo) {
     try {
       const escopo = JSON.parse(fs.readFileSync(caminhoRecibo, "utf8")).escopo;
       if (typeof escopo?.alvo === "string" && escopo.alvo)
@@ -348,7 +332,7 @@ function conferirReciboBackup(ctx) {
     recibo !== produzido.recibo ||
     arquivo !== produzido.arquivo ||
     sha256 !== produzido.sha256 ||
-    (typeof dados.reciboSha256 === "string" && dados.reciboSha256 !== reciboSha256)
+    dados.reciboSha256 !== produzido.reciboSha256
   ) {
     throw falha("E_BACKUP", "A prova devolveu conjunto diferente do produzido.", {
       documentacao: `${DOCUMENTACAO}#backup`,
@@ -421,7 +405,13 @@ function executarBackup(ctx, avisosBase) {
       documentacao: `${DOCUMENTACAO}#backup`,
     });
   }
-  const conferido = conferirReciboBackup(ctx);
+  const produzido = extrairConjuntoProduzido(resultado.stdout);
+  if (!produzido) {
+    throw falha("E_BACKUP", "O produtor não informou o conjunto produzido nesta execução.", {
+      documentacao: `${DOCUMENTACAO}#backup`,
+    });
+  }
+  const conferido = conferirReciboBackup(ctx, produzido);
   const fim = ctx.agora();
   return documentoOperacao(
     ctx,

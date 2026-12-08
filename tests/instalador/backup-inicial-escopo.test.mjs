@@ -488,6 +488,29 @@ test("primeiro aplicar aceita recibo íntegro do alvo efetivo e alcança o agend
   assert.ok(fs.existsSync(path.join(f.raiz, "etc/systemd/system/frequenciapp-backup-banco.timer")));
 });
 
+test("usa o conjunto devolvido pelo produtor mesmo com o ponteiro já avançado", (t) => {
+  let primeiro;
+  const f = preparar(t, {
+    depoisProduzir() {
+      if (!primeiro) return;
+      json(f.ponteiro, {
+        ...ler(f.ponteiro),
+        em: primeiro.em,
+        arquivo: primeiro.arquivo,
+        sha256: primeiro.sha256,
+        recibo: primeiro.recibo,
+      });
+    },
+  });
+  assert.equal(f.aplicar().codigo, 0);
+  primeiro = ler(f.ponteiro);
+  const repetido = f.aplicar(["--retomar", "--desde-etapa", "backup-inicial", "--forcar"]);
+  assert.equal(repetido.codigo, 0, JSON.stringify(repetido.dados.erros));
+  assert.equal(ler(f.ponteiro).recibo, primeiro.recibo);
+  const estado = ler(path.join(f.estadoDir, "instalacao.json"));
+  assert.notEqual(estado.backup.ultimoRecibo, primeiro.recibo);
+});
+
 test("verificador oficial recusa hash divergente do recibo selecionado", (t) => {
   const f = preparar(t);
   assert.equal(f.aplicar().codigo, 0);
@@ -676,12 +699,6 @@ test("remoto explícito íntegro é consultado novamente mesmo sem confirmação
     depoisProduzir() {
       const p = ler(f.ponteiro);
       json(f.ponteiro, { ...p, verificadoRemoto: false });
-      for (const dir of [f.backupDir, path.join(f.estadoDir, "recibos"), f.remoto]) {
-        const arquivo = path.join(dir, p.recibo);
-        const r = ler(arquivo);
-        r.etapas.remotoVerificado = false;
-        json(arquivo, r);
-      }
     },
   });
   const resultado = f.aplicar(f.remotoArgs);

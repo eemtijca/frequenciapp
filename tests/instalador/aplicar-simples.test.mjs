@@ -412,7 +412,7 @@ function simularBackup(contexto, opcoes) {
     formato: "legado",
     conjunto: RECIBO.replace(/\.confirmado\.json$/, ""),
     recibo: RECIBO,
-    recibo_sha256: crypto.createHash("sha256").update("{}\n").digest("hex"),
+    reciboSha256: crypto.createHash("sha256").update("{}\n").digest("hex"),
     arquivo: DUMP,
     sha256,
     captura: "2026-11-11T12:00:00Z",
@@ -438,7 +438,14 @@ function simularBackup(contexto, opcoes) {
     { mode: 0o600 },
   );
   cenario.backups = (cenario.backups ?? 0) + 1;
-  return ok("Backup concluído.\n");
+  return ok(
+    `Backup concluído.\nBACKUP_PRODUZIDO_JSON ${JSON.stringify({
+      recibo: RECIBO,
+      reciboSha256: crypto.createHash("sha256").update("{}\n").digest("hex"),
+      arquivo: DUMP,
+      sha256,
+    })}\n`,
+  );
 }
 
 function argumentos(_raiz, senhaAdmin, extras = [], perfil = "simples") {

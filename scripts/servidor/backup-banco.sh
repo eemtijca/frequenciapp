@@ -790,6 +790,9 @@ if [ -z "$operacao_manual_backup" ]; then
 fi
 
 publicar_metrica_ultimo_backup "$(ler_instante_backup)"
+recibo_sha256_produzido=$(sha256sum "$tmp/$recibo" | cut -d' ' -f1)
+printf 'BACKUP_PRODUZIDO_JSON {"recibo":"%s","reciboSha256":"%s","arquivo":"%s","sha256":"%s","alvo":"%s","banco":"%s"}\n' \
+  "$recibo" "$recibo_sha256_produzido" "$nome_arquivo" "$sha" "$SERVIDOR_ALVO_CHAVE" "${BACKUP_BANCO_VERIFICADO:-}"
 
 notificar sucesso "Backup do banco concluÃ­do."
 log "Backup concluÃ­do: $nome_arquivo (${tamanho} bytes)."

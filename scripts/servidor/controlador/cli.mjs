@@ -592,6 +592,16 @@ async function executar(arquivo, args, trancado) {
     console.log(JSON.stringify({ alvo: p.alvo, operacoes: verificarJournal(p), bloqueado: false }));
     return;
   }
+  if (
+    ["atualizar", "backup-banco", "restaurar"].includes(acao) &&
+    !["ajuda", "simular"].includes(classe)
+  ) {
+    const { formatoConfigurado } = await import("../backup-compat.mjs");
+    exigir(
+      formatoConfigurado(p.estado) !== "go",
+      "Formato Go ainda não é aceito pelo controlador neste recorte.",
+    );
+  }
   const leitura = ["ajuda", "simular"].includes(classe),
     preparar = classe === "preparar";
   if (leitura) env.SERVIDOR_CONTROLADOR_LEITURA = classe;
