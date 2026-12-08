@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import {
   exigir,
   protegido,
@@ -134,15 +135,18 @@ function gerarSnapshot(p, operacao, atualizarControlador = true) {
         "--input-type=module",
         "-e",
         [
-          "const base = process.env.FA_SNAPSHOT;",
-          "const cron = await import(`file://${base}/scripts/servidor/controlador/cron.mjs`);",
-          "const compat = await import(`file://${base}/scripts/servidor/backup-compat.mjs`);",
+          "const cron = await import(process.env.FA_CRON_URL);",
+          "const compat = await import(process.env.FA_COMPAT_URL);",
           'if (typeof cron.gerarRotinas !== "function" || typeof compat.formatoConfigurado !== "function") process.exit(1);',
         ].join("\n"),
       ],
       {
         encoding: "utf8",
-        env: { ...process.env, FA_SNAPSHOT: snapshot },
+        env: {
+          ...process.env,
+          FA_CRON_URL: pathToFileURL(`${snapshot}/scripts/servidor/controlador/cron.mjs`).href,
+          FA_COMPAT_URL: pathToFileURL(`${snapshot}/scripts/servidor/backup-compat.mjs`).href,
+        },
         timeout: 30000,
       },
     );
