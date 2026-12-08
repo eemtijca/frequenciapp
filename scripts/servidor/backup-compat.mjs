@@ -36,7 +36,7 @@ function privado(arquivo, tipo = "arquivo") {
   if (
     s.isSymbolicLink() ||
     (tipo === "arquivo" ? !s.isFile() : !s.isDirectory()) ||
-    s.uid !== process.getuid() ||
+    (s.uid !== process.getuid() && process.getuid() !== 0) ||
     (s.mode & 0o077) !== 0
   ) {
     falhar("Formato de backup precisa ser arquivo privado do usuário.");
@@ -141,6 +141,34 @@ function limiteRemoto(ambiente) {
   return mb * 1024 * 1024;
 }
 
+function metadadoRemoto(origem, env, prazo) {
+  const resultado = spawnSync("rclone", ["lsjson", "--stat", "--", origem], {
+    env,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024,
+    timeout: prazo * 1000,
+    killSignal: "SIGKILL",
+  });
+  if (resultado.error || resultado.signal || resultado.status !== 0) {
+    falhar("Objeto remoto do backup ausente ou inacessível.");
+  }
+  let item;
+  try {
+    item = JSON.parse(resultado.stdout);
+  } catch {
+    falhar("Metadado remoto do backup inválido.");
+  }
+  if (
+    item?.IsDir !== false ||
+    typeof item.Name !== "string" ||
+    !Number.isSafeInteger(item.Size) ||
+    item.Size < 0
+  ) {
+    falhar("Tipo ou nome do objeto remoto divergente.");
+  }
+  return item;
+}
+
 function conferirRemotoLegado(r, bytes, escopo, ambiente) {
   if (!escopo.remoto) return false;
   const config = ambiente.BACKUP_RCLONE_CONFIG;
@@ -171,6 +199,13 @@ function conferirRemotoLegado(r, bytes, escopo, ambiente) {
     for (const membro of membros) {
       const destino = path.join(temporario, "artefato");
       const origem = `${escopo.remoto.replace(/\/+$/, "")}/${membro.nome}`;
+      const item = metadadoRemoto(origem, env, prazo);
+      if (item.Name !== membro.nome) {
+        falhar("Nome do objeto remoto divergente.");
+      }
+      if (item.Size > limite) {
+        falhar("A cópia remota do backup excede o limite configurado.");
+      }
       const resultado = spawnSync(
         "bash",
         [
@@ -180,7 +215,7 @@ function conferirRemotoLegado(r, bytes, escopo, ambiente) {
           'set -o pipefail; timeout -k 10 "$4" rclone cat -- "$1" | head -c "$2" > "$3"',
           "prova-remota",
           origem,
-          String(limite + 1),
+          String(item.Size + 1),
           destino,
           String(prazo),
         ],
@@ -193,8 +228,8 @@ function conferirRemotoLegado(r, bytes, escopo, ambiente) {
         },
       );
       const baixado = fs.lstatSync(destino, { throwIfNoEntry: false });
-      if (baixado && baixado.isFile() && baixado.size > limite) {
-        falhar("A cópia remota do backup excede o limite configurado.");
+      if (baixado && baixado.isFile() && baixado.size > item.Size) {
+        falhar("A cópia remota cresceu durante a leitura.");
       }
       if (resultado.error || resultado.signal || resultado.status !== 0) {
         falhar("Não foi possível conferir a cópia remota do backup.");

@@ -149,7 +149,7 @@ export function validarRotinasSemAmbiente(ctx) {
   }
 }
 
-function ajustarProprietario(ctx, caminho) {
+export function ajustarProprietario(ctx, caminho) {
   if (ctx.modoTeste || ctx.uid !== 0) return false;
   const usuario = ctx.usuarioServico;
   const uid = executarEtapa(ctx, "id", ["-u", usuario], { timeout: 10000 });
@@ -420,7 +420,6 @@ export function executar(ctx) {
   }
   if (ops.alterou || modoOps !== 0o600) {
     gravarArquivoPrivado(ctx.caminhos.opsEnv, ops.texto, ctx.gravarArquivoAtomico);
-    inicializarFormato(ctx.caminhos.estadoDir);
     acoes.push(acao("Grava o ops.env com modo 600", "install -m 600 ops.env", true));
   } else {
     acoes.push(acao("O ops.env já está atualizado com modo 600", null, false));
@@ -439,6 +438,17 @@ export function executar(ctx) {
       acao(
         `Ajusta o ops.env para a conta ${ctx.usuarioServico}`,
         `chown ${ctx.usuarioServico}:${ctx.usuarioServico} ops.env`,
+        true,
+      ),
+    );
+  }
+  inicializarFormato(ctx.caminhos.estadoDir);
+  const formatoBackup = path.join(ctx.caminhos.estadoDir, "formato-backup.json");
+  if (ajustarProprietario(ctx, formatoBackup)) {
+    acoes.push(
+      acao(
+        `Ajusta o formato de backup para a conta ${ctx.usuarioServico}`,
+        `chown ${ctx.usuarioServico}:${ctx.usuarioServico} formato-backup.json`,
         true,
       ),
     );

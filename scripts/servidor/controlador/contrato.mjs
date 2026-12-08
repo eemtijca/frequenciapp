@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CHAVE_MIGRACOES_AUTO, politicaMigracoesAuto } from "../ambiente-seguro.mjs";
+import { validarRecibo } from "../recibos.mjs";
 
 export const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 export function exigir(ok, mensagem) {
@@ -733,6 +734,32 @@ export function verificarPin(p, operacao) {
       r.arquivos.length >= 3,
     "Pin incompleto.",
   );
+  const nomes = new Set(r.arquivos.map((a) => a.nome));
+  if (
+    typeof r.conjunto === "string" &&
+    /^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}$/.test(r.conjunto)
+  ) {
+    const nomeRecibo = `${r.conjunto}.confirmado.json`;
+    exigir(nomes.has(nomeRecibo), "Pin sem recibo do conjunto.");
+    const bytes = fs.readFileSync(`${pasta}/${nomeRecibo}`);
+    exigir(
+      /^[a-f0-9]{64}$/.test(r.reciboSha256 ?? "") && hash(bytes) === r.reciboSha256,
+      "Recibo do pin diverge do hash fixado.",
+    );
+    const recibo = validarRecibo(JSON.parse(bytes));
+    exigir(recibo.base === r.conjunto, "Recibo do pin não pertence ao conjunto.");
+    for (const a of recibo.artefatos)
+      exigir(nomes.has(a.nome), "Pin não cobre os artefatos do recibo.");
+    for (const a of r.arquivos)
+      exigir(
+        a.nome === "ponteiro.json" ||
+          a.nome === nomeRecibo ||
+          recibo.artefatos.some((x) => x.nome === a.nome),
+        "Pin contém membro fora do recibo.",
+      );
+  } else {
+    exigir(r.arquivos.length >= 4, "Pin legado incompleto.");
+  }
   for (const a of r.arquivos) {
     exigir(typeof a.nome === "string" && path.basename(a.nome) === a.nome, "Nome inválido no pin.");
     protegido(`${pasta}/${a.nome}`, "arquivo", true);

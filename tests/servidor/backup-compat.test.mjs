@@ -52,9 +52,19 @@ test("prova legacy usa catálogo e recusa formato ausente", () => {
   fs.writeFileSync(
     path.join(bin, "rclone"),
     `#!/bin/sh
-[ "$1" = cat ] && [ "$2" = -- ] || exit 2
-src=\${3#falso:copias/}
-cat ${JSON.stringify(remoto)}/"$src"
+case "$1" in
+  cat)
+    [ "$2" = -- ] || exit 2
+    src=\${3#falso:copias/}
+    cat ${JSON.stringify(remoto)}/"$src" ;;
+  lsjson)
+    [ "$2" = --stat ] && [ "$3" = -- ] || exit 2
+    src=\${4#falso:copias/}
+    arquivo=${JSON.stringify(remoto)}/"$src"
+    [ -f "$arquivo" ] || exit 3
+    printf '{"Name":"%s","Size":%s,"IsDir":false}\n' "$(basename "$src")" "$(wc -c <"$arquivo")" ;;
+  *) exit 2 ;;
+esac
 `,
     { mode: 0o700 },
   );
@@ -206,6 +216,16 @@ test("prova remota real limita a leitura durante a transferência", (t) => {
         ambiente: { ...ambiente, BACKUP_LIMITE_MEMBRO_REMOTO_MB: "1" },
       }),
     /excede o limite/,
+  );
+  fs.rmSync(path.join(remoto, `${base}.dump.gpg`));
+  assert.throws(
+    () => provar({ estadoDir: estado, backupDir: backup, escopo, ambiente }),
+    /ausente|inacessível/,
+  );
+  fs.mkdirSync(path.join(remoto, `${base}.dump.gpg`), { mode: 0o700 });
+  assert.throws(
+    () => provar({ estadoDir: estado, backupDir: backup, escopo, ambiente }),
+    /Tipo ou nome/,
   );
 });
 

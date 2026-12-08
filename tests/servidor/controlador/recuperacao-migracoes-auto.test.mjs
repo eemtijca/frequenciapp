@@ -222,17 +222,18 @@ if (acao === "lsjson") {
     );
   aceito(executar("controlador/contrato.mjs", ["autorizar", perfil, "atualizar"], false));
   const agora = Date.now();
-  const catalogar = (base, quando, conteudo, ajustes = {}) => {
+  const catalogar = (base, quando, conteudo, ajustes = {}, comAmbiente = true) => {
     const arquivo = `${base}.dump.${criptografia}`;
     const recibo = `${base}.confirmado.json`;
     const dumpSha = gravar(`${banco}/${arquivo}`, conteudo);
     const sidecar = gravar(`${banco}/${arquivo}.sha256`, `${dumpSha}  ${arquivo}\n`);
     const ambiente = `${base}-ambiente.env.${criptografia}`;
-    const ambienteSha256 = gravar(`${banco}/${ambiente}`, "cifra de ambiente sintético\n");
-    const ambienteSidecar = gravar(
-      `${banco}/${ambiente}.sha256`,
-      `${ambienteSha256}  ${ambiente}\n`,
-    );
+    const ambienteSha256 = comAmbiente
+      ? gravar(`${banco}/${ambiente}`, "cifra de ambiente sintético\n")
+      : null;
+    const ambienteSidecar = comAmbiente
+      ? gravar(`${banco}/${ambiente}.sha256`, `${ambienteSha256}  ${ambiente}\n`)
+      : null;
     const r = {
       versao: 1,
       base,
@@ -245,8 +246,12 @@ if (acao === "lsjson") {
       artefatos: [
         { nome: arquivo, sha256: dumpSha },
         { nome: `${arquivo}.sha256`, sha256: sidecar },
-        { nome: ambiente, sha256: ambienteSha256 },
-        { nome: `${ambiente}.sha256`, sha256: ambienteSidecar },
+        ...(comAmbiente
+          ? [
+              { nome: ambiente, sha256: ambienteSha256 },
+              { nome: `${ambiente}.sha256`, sha256: ambienteSidecar },
+            ]
+          : []),
       ],
       ...ajustes,
     };
@@ -408,6 +413,25 @@ test("verificador recusa registro de outro dono", (t) => {
   f.json(f.registro, f.dados);
   fs.chownSync(f.registro, 65534, 65534);
   recusado(f.verificar(), /Registro privado/);
+});
+
+test("fixar aceita pin mínimo legado sem ponteiro", (t) => {
+  const f = fixture(t);
+  f.json(f.registro, f.dados);
+  const origem = { ...bancoPreMigracao, operacao };
+  const minimo = f.catalogar(
+    "frequenciapp-20260105T000000Z-1234abcd",
+    f.agora,
+    "cifra mínima sintética",
+    { origem },
+    false,
+  );
+  assert.equal(minimo.r.artefatos.length, 2);
+  f.autorizar(minimo);
+  fs.rmSync(`${f.p.estado}/ultimo-backup.json`);
+  aceito(f.fixar(minimo.recibo, minimo.reciboSha256));
+  const pin = JSON.parse(fs.readFileSync(`${f.pin}/pin.json`, "utf8"));
+  assert.equal(pin.arquivos.length, 3);
 });
 
 test("recuperação recusa explicitamente o formato Go neste recorte", (t) => {

@@ -45,6 +45,14 @@ histórica do recibo para o atualizador.
 - O instalador usa a prova sem baixar o remoto e executa o verificador legado
   com `--recibo`/`--recibo-sha256`, vinculando banco, ambiente e remoto ao
   mesmo recibo.
+- A leitura remota explícita respeita `BACKUP_TIMEOUT_DUMP_SEGUNDOS` e
+  `BACKUP_LIMITE_MEMBRO_REMOTO_MB` (padrão 65536); o teto é aplicado durante a
+  leitura, não depois do download. Tipo, nome e tamanho vêm de `rclone lsjson`.
+- O instalador entrega `formato-backup.json` à conta de serviço; root pode ler o
+  marcador para a prova inicial, mas a rotina só aceita o próprio UID.
+- O pin é validado contra o recibo fixado (`conjunto`/`reciboSha256`): o recibo
+  e os artefatos declarados são obrigatórios, e `ponteiro.json` é opcional. Pins
+  antigos sem `conjunto` mantêm a guarda legada de quatro membros.
 - O instalador mantém o verificador legado depois da prova quando o formato é
   `legado`, para preservar a conferência de banco, ambiente e remoto.
 - Download, restauração, Dropbox e retenção remota recusam formato `go` com
