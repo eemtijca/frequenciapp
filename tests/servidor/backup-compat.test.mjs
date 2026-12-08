@@ -98,6 +98,31 @@ esac
   );
 });
 
+test("consumidor legado recusa Go sem executar o binário", () => {
+  const raiz = privado(fs.mkdtempSync(path.join(os.tmpdir(), "backup-compat-recusa-")));
+  const estado = privado(path.join(raiz, "estado"));
+  const backup = privado(path.join(raiz, "backup"));
+  const marca = path.join(raiz, "executou");
+  const binario = path.join(raiz, "cli");
+  fs.writeFileSync(binario, `#!/bin/sh\ntouch ${JSON.stringify(marca)}\nexit 0\n`, { mode: 0o700 });
+  fs.writeFileSync(
+    path.join(estado, "formato-backup.json"),
+    JSON.stringify({ versao: 1, formato: "go", binario }) + "\n",
+    { mode: 0o600 },
+  );
+  assert.throws(
+    () =>
+      provar({
+        estadoDir: estado,
+        backupDir: backup,
+        escopo: { alvo: "x", banco: "y", schema: "public", remoto: "" },
+        permitirGo: false,
+      }),
+    /não é aceito/,
+  );
+  assert.equal(fs.existsSync(marca), false);
+});
+
 test("prova legada ignora conjunto expurgado e recusa o selecionado incompleto", () => {
   const raiz = privado(fs.mkdtempSync(path.join(os.tmpdir(), "backup-compat-expurgo-")));
   const estado = privado(path.join(raiz, "estado"));

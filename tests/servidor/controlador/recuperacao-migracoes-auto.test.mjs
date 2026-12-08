@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { verificarPin } from "../../../scripts/servidor/controlador/contrato.mjs";
 
 const fontes = path.resolve(import.meta.dirname, "../../../scripts/servidor");
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -434,6 +435,43 @@ test("fixar aceita pin mínimo legado sem ponteiro", (t) => {
   assert.equal(pin.arquivos.length, 3);
 });
 
+function fixarLegado(f) {
+  f.json(f.registro, f.dados);
+  f.autorizar(f.novo());
+  aceito(f.fixar());
+  return `${f.pin}/pin.json`;
+}
+
+test("verificarPin recusa hash de membro divergente do recibo", (t) => {
+  const f = fixture(t);
+  const pinPath = fixarLegado(f);
+  const pin = JSON.parse(fs.readFileSync(pinPath, "utf8"));
+  const nome = pin.arquivos.find((a) => a.nome.includes(".dump.")).nome;
+  const bytes = Buffer.from("membro adulterado");
+  fs.writeFileSync(`${f.pin}/${nome}`, bytes, { mode: 0o600 });
+  pin.arquivos.find((a) => a.nome === nome).sha256 = sha(bytes);
+  f.json(pinPath, pin);
+  assert.throws(() => verificarPin(f.p, operacao), /diverge do recibo/);
+});
+
+test("verificarPin recusa membro repetido", (t) => {
+  const f = fixture(t);
+  const pinPath = fixarLegado(f);
+  const pin = JSON.parse(fs.readFileSync(pinPath, "utf8"));
+  pin.arquivos.push({ ...pin.arquivos[0] });
+  f.json(pinPath, pin);
+  assert.throws(() => verificarPin(f.p, operacao), /repetido/);
+});
+
+test("verificarPin recusa metadados novos incompletos", (t) => {
+  const f = fixture(t);
+  const pinPath = fixarLegado(f);
+  const pin = JSON.parse(fs.readFileSync(pinPath, "utf8"));
+  delete pin.reciboSha256;
+  f.json(pinPath, pin);
+  assert.throws(() => verificarPin(f.p, operacao), /incompletos/);
+});
+
 test("recuperação recusa explicitamente o formato Go neste recorte", (t) => {
   const f = fixture(t);
   const digest = f.json(f.registro, f.dados);
@@ -523,7 +561,7 @@ esac
     ambiente: "",
     ambienteSha256: "",
   });
-  recusado(f.fixar(recibo, reciboSha256), /vínculo independente/);
+  recusado(f.fixar(recibo, reciboSha256), /Formato Go|vínculo independente/);
   assert.equal(fs.existsSync(`${f.pin}/pin.json`), false);
 });
 

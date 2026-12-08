@@ -392,6 +392,7 @@ async function fixar(p, env, operacao, reciboExplicito, reciboShaExplicito) {
     },
     ambiente: env,
     verificarRemoto: false,
+    permitirGo: false,
     conjunto: reciboExplicito ? reciboExplicito.replace(/\.confirmado\.json$/, "") : "",
   });
   if (reciboShaExplicito) {
@@ -401,11 +402,6 @@ async function fixar(p, env, operacao, reciboExplicito, reciboShaExplicito) {
     );
   }
   const origem = prova.pasta ? `${raizBackup}/${prova.pasta}` : raizBackup;
-  if (prova.formato === "go") {
-    throw new Error(
-      "Controlador ainda não possui vínculo independente entre o perfil Go e o alvo Compose; mantenha o formato legado até o PR 12.",
-    );
-  }
   const { validarRecibo, conferirArtefatos } = await import(
     pathToFileURL(`${p.snapshot}/scripts/servidor/recibos.mjs`).href
   );

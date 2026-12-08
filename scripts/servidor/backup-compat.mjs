@@ -76,8 +76,8 @@ function lerFormato(estadoDir) {
     ) {
       falhar("Formato Go exige o binário absoluto da CLI de laboratório.");
     }
-    const bin = fs.statSync(dados.binario, { throwIfNoEntry: false });
-    if (!bin || !bin.isFile() || (bin.mode & 0o111) === 0) {
+    const bin = fs.lstatSync(dados.binario, { throwIfNoEntry: false });
+    if (!bin || bin.isSymbolicLink() || !bin.isFile() || (bin.mode & 0o111) === 0) {
       falhar("Binário da CLI de laboratório indisponível.");
     }
   }
@@ -303,6 +303,9 @@ function provaLegado(estadoDir, backupDir, escopo, ambiente, verificarRemoto, co
 }
 
 function provarGo(estadoDir, backupDir, escopo, config, ambiente, verificarRemoto, conjunto) {
+  const binario = fs.lstatSync(config.binario);
+  const autoridade =
+    process.getuid() === 0 && binario.uid !== 0 ? { uid: binario.uid, gid: binario.gid } : {};
   const env = {
     PATH: ambiente.PATH ?? process.env.PATH ?? "/usr/bin:/bin",
     HOME: ambiente.HOME ?? process.env.HOME ?? "/tmp",
@@ -311,6 +314,7 @@ function provarGo(estadoDir, backupDir, escopo, config, ambiente, verificarRemot
     BACKUP_BANCO_DIR: backupDir,
   };
   const lista = spawnSync(config.binario, ["backup", "listar", "--json"], {
+    ...autoridade,
     env,
     encoding: "utf8",
     maxBuffer: 4 * 1024 * 1024,
@@ -392,6 +396,7 @@ function provarGo(estadoDir, backupDir, escopo, config, ambiente, verificarRemot
   if (verificarRemoto && escopo.remoto) args.push("--remoto");
   args.push("--json");
   const verificado = spawnSync(config.binario, args, {
+    ...autoridade,
     env,
     encoding: "utf8",
     maxBuffer: 4 * 1024 * 1024,
@@ -443,10 +448,14 @@ export function provar({
   escopo = escopoDoAmbiente(ambiente),
   verificarRemoto = true,
   conjunto = "",
+  permitirGo = true,
 }) {
   diretorioProtegido(estadoDir);
   diretorioProtegido(backupDir);
   const config = lerFormato(estadoDir);
+  if (!permitirGo && config.formato === "go") {
+    falhar("Formato Go não é aceito por este consumidor.");
+  }
   return config.formato === "legado"
     ? provaLegado(estadoDir, backupDir, escopo, ambiente, verificarRemoto, conjunto)
     : provarGo(estadoDir, backupDir, escopo, config, ambiente, verificarRemoto, conjunto);

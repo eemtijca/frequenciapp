@@ -208,6 +208,16 @@ function validarOperandos(opcoes, comando) {
   }
 }
 
+function formatoBackup(ctx) {
+  try {
+    return JSON.parse(
+      fs.readFileSync(path.join(ctx.caminhos.estadoDir, "formato-backup.json"), "utf8"),
+    ).formato;
+  } catch {
+    return "";
+  }
+}
+
 function ambienteProva(ctx) {
   const app = lerEnv(fs.readFileSync(ctx.caminhos.appEnv, "utf8")).mapa;
   const ops = lerEnv(fs.readFileSync(ctx.caminhos.opsEnv, "utf8")).mapa;
@@ -322,16 +332,18 @@ function executarBackup(ctx, avisosBase) {
       documentacao: `${DOCUMENTACAO}#backup`,
     });
   }
-  const verificacao = executarComando(ctx, "bash", [script, "--verificar"], {
-    timeout: limiteMilissegundos(ctx.configuracao.tempoLimite, 120000),
-    env: ambienteBackup(ctx),
-    ambienteExclusivo: true,
-  });
-  if (verificacao.status !== 0) {
-    throw falha("E_BACKUP", "O recibo do backup não passou na conferência de integridade.", {
-      dica: "Preserve os artefatos e revise o catálogo de recibos.",
-      documentacao: `${DOCUMENTACAO}#backup`,
+  if (formatoBackup(ctx) !== "go") {
+    const verificacao = executarComando(ctx, "bash", [script, "--verificar"], {
+      timeout: limiteMilissegundos(ctx.configuracao.tempoLimite, 120000),
+      env: ambienteBackup(ctx),
+      ambienteExclusivo: true,
     });
+    if (verificacao.status !== 0) {
+      throw falha("E_BACKUP", "O recibo do backup não passou na conferência de integridade.", {
+        dica: "Preserve os artefatos e revise o catálogo de recibos.",
+        documentacao: `${DOCUMENTACAO}#backup`,
+      });
+    }
   }
   const conferido = conferirReciboBackup(ctx);
   const fim = ctx.agora();

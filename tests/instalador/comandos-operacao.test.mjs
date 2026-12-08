@@ -338,6 +338,25 @@ describe("backup", () => {
     assert.equal(typeof conferencias[0].opcoes.env.TMPDIR, "string");
   });
 
+  it("não usa o verificador legado quando o formato é Go", () => {
+    const raiz = prepararRaiz();
+    prepararRecibo(raiz);
+    fs.writeFileSync(
+      path.join(raiz, "var/lib/frequenciapp/formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
+      { mode: 0o600 },
+    );
+    const { deps, chamadas } = criarDeps({ raiz });
+    const resultado = executar(["backup", "--json", "--modo-teste", "--sim"], deps);
+    assert.equal(resultado.codigo, 0, resultado.stderr);
+    assert.equal(
+      chamadas.some(
+        (chamada) => chamada.comando === "bash" && chamada.argumentos.includes("--verificar"),
+      ),
+      false,
+    );
+  });
+
   it("devolve E_BACKUP quando a rotina falha", () => {
     const raiz = prepararRaiz();
     const cenario = cenarioPadrao();

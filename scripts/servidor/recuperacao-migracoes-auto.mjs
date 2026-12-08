@@ -291,6 +291,7 @@ function confirmarBackup(p, escopo, bancoPreMigracao, registro, operacao, agora)
     backupDir: `${p.backups}/banco`,
     escopo: { alvo: p.alvo, banco: escopo.banco, schema: escopo.schema, remoto: escopo.remoto },
     verificarRemoto: false,
+    permitirGo: false,
     conjunto,
   });
   exigir(prova.reciboSha256 === reciboSha256, "Conjunto fixado diverge do hash do pin.");

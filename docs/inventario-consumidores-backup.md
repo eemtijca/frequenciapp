@@ -53,6 +53,9 @@ histórica do recibo para o atualizador.
 - O pin é validado contra o recibo fixado (`conjunto`/`reciboSha256`): o recibo
   e os artefatos declarados são obrigatórios, e `ponteiro.json` é opcional. Pins
   antigos sem `conjunto` mantêm a guarda legada de quatro membros.
+- Consumidores legados recusam `go` antes de iniciar a CLI. A prova Go executa
+  o binário com o UID/GID do dono do executável quando o leitor é root; assim a
+  autoridade do marcador não vira execução root.
 - O instalador mantém o verificador legado depois da prova quando o formato é
   `legado`, para preservar a conferência de banco, ambiente e remoto.
 - Download, restauração, Dropbox e retenção remota recusam formato `go` com

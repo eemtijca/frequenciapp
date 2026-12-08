@@ -307,7 +307,7 @@ validar_backup_obrigatorio() {
     erro "O produtor não informou o recibo desta tentativa."
   prova=$(BACKUP_BANCO_VERIFICADO="${BACKUP_BANCO_VERIFICADO:-${POSTGRES_DB:-frequencia}}" \
     DATABASE_SCHEMA="${DATABASE_SCHEMA:-public}" \
-    node "$DIR/backup-compat.mjs" provar --conjunto "${recibo_produzido%.confirmado.json}") ||
+    node "$DIR/backup-compat.mjs" provar --legado --conjunto "${recibo_produzido%.confirmado.json}") ||
     erro "O backup não passou na prova do formato configurado."
   arquivo=$(jq -er '.arquivo | strings' <<<"$prova") || erro "A prova não informa o arquivo."
   sha=$(jq -er '.sha256 | strings' <<<"$prova") || erro "A prova não informa o checksum."
