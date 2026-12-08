@@ -287,6 +287,21 @@ describe("agendador systemd", () => {
     assert.equal(contemSegredo(resultado), false);
   });
 
+  it("não recria o produtor de backup legado quando o formato é Go", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(
+      path.join(caminhos.estadoDir, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
+    );
+    const cenario = criarCenario();
+    const { ctx } = criarCtx(raiz, cenario);
+    const resultado = executarAgendador(ctx);
+    assert.equal(resultado.estado, "concluida");
+    assert.equal(resultado.detalhes.timers.includes("frequenciapp-backup-banco.timer"), false);
+    assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.timer")), false);
+    assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.service")), false);
+  });
+
   it("troca o ExecStart do template instalado sem reiniciar os timers existentes", () => {
     const { raiz } = prepararRaiz();
     const cenario = criarCenario();

@@ -26,6 +26,13 @@ export BACKUP_AGE_DESTINATARIOS="$TMP_RAIZ/destinatarios"
 printf 'age sintético\n' >"$BACKUP_AGE_DESTINATARIOS"
 export BACKUP_AGE_DESTINATARIOS_SHA256
 BACKUP_AGE_DESTINATARIOS_SHA256=$(sha256sum "$BACKUP_AGE_DESTINATARIOS" | cut -d' ' -f1)
+export BACKUP_RCLONE_CONFIG="$TMP_RAIZ/rclone.conf"
+export REMOTO_LOCAL="$TMP_RAIZ/copia-remota"
+(
+  umask 077
+  mkdir -p "$REMOTO_LOCAL"
+  printf '%s\n' "$REMOTO_LOCAL" >"$BACKUP_RCLONE_CONFIG"
+)
 export COMPOSE_PROJECT_NAME=teste
 export SERVIDOR_CONFIG_DIR="$TMP_RAIZ/config"
 export SERVIDOR_IDENTIDADE_ARQUIVO="$SERVIDOR_CONFIG_DIR/identidade.json"
@@ -386,26 +393,68 @@ fi
 if [ "${1:-}" = --verificar ]; then
   exec "$(dirname "$0")/backup-real.sh" "$@"
 fi
-mkdir -p "$ESTADO_DIR" "$BACKUP_BANCO_DIR"
-arquivo="frequenciapp-teste.dump.gpg"
+mkdir -p "$ESTADO_DIR/recibos" "$BACKUP_BANCO_DIR"
+chmod 700 "$ESTADO_DIR" "$ESTADO_DIR/recibos" "$BACKUP_BANCO_DIR"
+sufixo=$(od -An -N4 -tx4 /dev/urandom | tr -d ' \n')
+base="frequenciapp-$(date -u +%Y%m%dT%H%M%SZ)-$sufixo"
+criptografia="${BACKUP_CRIPTOGRAFIA:-gpg}"
+arquivo="$base.dump.$criptografia"
 printf 'dados sinteticos\n' >"$BACKUP_BANCO_DIR/$arquivo"
 sha=$(sha256sum "$BACKUP_BANCO_DIR/$arquivo" | cut -d' ' -f1)
+printf '%s  %s\n' "$sha" "$arquivo" >"$BACKUP_BANCO_DIR/$arquivo.sha256"
+remoto="${BACKUP_REMOTO:-}"
+alvo="${SERVIDOR_ALVO_CHAVE:-}"
+if [ -z "$alvo" ] && [ -f "${SERVIDOR_IDENTIDADE_ARQUIVO:-}" ]; then
+  alvo=$(jq -r '.trava // empty' "$SERVIDOR_IDENTIDADE_ARQUIVO" 2>/dev/null || true)
+fi
+alvo="${alvo:-alvo-teste}"
+variante="${BACKUP_ESTADO_VERIFICADO:-true}"
+verificado=false
+if [ -n "$remoto" ] && [ "$variante" = true ]; then verificado=true; fi
+SERVIDOR_ALVO_CHAVE="$alvo" \
+BACKUP_BANCO_VERIFICADO="${BACKUP_BANCO_VERIFICADO:-${POSTGRES_DB:-frequencia}}" \
+DATABASE_SCHEMA="${DATABASE_SCHEMA:-public}" \
+BACKUP_REMOTO="$remoto" \
+RECIBO_REMOTO_VERIFICADO="$verificado" \
+BACKUP_CRIPTOGRAFIA="$criptografia" \
+BACKUP_DESTINATARIO_VERIFICADO="${BACKUP_DESTINATARIO_VERIFICADO:-teste}" \
+node "$(dirname "$0")/recibos.mjs" criar "$BACKUP_BANCO_DIR" "$base" >"$BACKUP_BANCO_DIR/$base.confirmado.json"
+recibo="$base.confirmado.json"
+case "$variante" in
+  string) jq '.etapas.remotoVerificado = "true"' "$BACKUP_BANCO_DIR/$recibo" >"$BACKUP_BANCO_DIR/.recibo.tmp" && mv "$BACKUP_BANCO_DIR/.recibo.tmp" "$BACKUP_BANCO_DIR/$recibo" ;;
+  null) jq '.etapas.remotoVerificado = null' "$BACKUP_BANCO_DIR/$recibo" >"$BACKUP_BANCO_DIR/.recibo.tmp" && mv "$BACKUP_BANCO_DIR/.recibo.tmp" "$BACKUP_BANCO_DIR/$recibo" ;;
+  ausente) jq 'del(.etapas.remotoVerificado)' "$BACKUP_BANCO_DIR/$recibo" >"$BACKUP_BANCO_DIR/.recibo.tmp" && mv "$BACKUP_BANCO_DIR/.recibo.tmp" "$BACKUP_BANCO_DIR/$recibo" ;;
+  truncado) printf '{"versao":1' >"$BACKUP_BANCO_DIR/$recibo" ;;
+  true|false) ;;
+  *) printf 'variante desconhecida\n' >&2; exit 1 ;;
+esac
+chmod 600 "$BACKUP_BANCO_DIR/$recibo"
+cp "$BACKUP_BANCO_DIR/$recibo" "$ESTADO_DIR/recibos/$recibo"
+chmod 600 "$ESTADO_DIR/recibos/$recibo"
+if [ -n "$remoto" ]; then
+  mkdir -p "$REMOTO_LOCAL"
+  chmod 700 "$REMOTO_LOCAL"
+  for nome in "$arquivo" "$arquivo.sha256" "$recibo"; do
+    cp "$BACKUP_BANCO_DIR/$nome" "$REMOTO_LOCAL/$nome"
+    chmod 600 "$REMOTO_LOCAL/$nome"
+  done
+fi
 em=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-case "${BACKUP_ESTADO_VERIFICADO:-true}" in
+case "$variante" in
   true) campo=',"verificadoRemoto":true' ;;
   false) campo=',"verificadoRemoto":false' ;;
   string) campo=',"verificadoRemoto":"true"' ;;
   null) campo=',"verificadoRemoto":null' ;;
   ausente) campo='' ;;
   truncado)
-    printf '{"em":"%s","arquivo":"%s","sha256":"%s","verificadoRemoto":' \
-      "$em" "$arquivo" "$sha" >"$ESTADO_DIR/ultimo-backup.json"
+    printf '{"em":"%s","arquivo":"%s","sha256":"%s","recibo":"%s","verificadoRemoto":' \
+      "$em" "$arquivo" "$sha" "$recibo" >"$ESTADO_DIR/ultimo-backup.json"
     exit 0
     ;;
   *) printf 'variante desconhecida\n' >&2; exit 1 ;;
 esac
-printf '{"em":"%s","arquivo":"%s","sha256":"%s"%s}\n' \
-  "$em" "$arquivo" "$sha" "$campo" >"$ESTADO_DIR/ultimo-backup.json"
+printf '{"em":"%s","modo":"compose","criptografia":"%s","arquivo":"%s","sha256":"%s","recibo":"%s"%s}\n' \
+  "$em" "$criptografia" "$arquivo" "$sha" "$recibo" "$campo" >"$ESTADO_DIR/ultimo-backup.json"
 BACKUP
 chmod +x "$FAKE_BIN/backup-falso.sh"
 
@@ -447,6 +496,7 @@ preparar_repositorio() {
     "$RAIZ/scripts/servidor/identidade.mjs" "$RAIZ/scripts/servidor/identidade.sh" \
     "$RAIZ/scripts/servidor/ambiente-seguro.mjs" \
     "$RAIZ/scripts/servidor/aprovacao-migracoes.mjs" \
+    "$RAIZ/scripts/servidor/backup-compat.mjs" "$RAIZ/scripts/servidor/recibos.mjs" \
     "$REPO/scripts/servidor/"
   cp "$FAKE_BIN/backup-falso.sh" "$REPO/scripts/servidor/backup-banco.sh"
   chmod +x "$REPO/scripts/servidor/atualizar.sh" "$REPO/scripts/servidor/backup-banco.sh" \
@@ -473,7 +523,7 @@ preparar_repositorio() {
     "$ESTADO_DIR/falha.json" "$ESTADO_DIR/estado.json" "$SERVIDOR_IDENTIDADE_ARQUIVO" \
     "$ESTADO_DIR/atualizacao-manual-pendente.json" "$ESTADO_DIR/ultimo-backup.json" \
     "$ESTADO_DIR/aprovacao-migracoes.json" "$ESTADO_DIR"/aprovacao-migracoes-*.usada.json
-  rm -rf "$SERVIDOR_LOCK_DIR"
+  rm -rf "$SERVIDOR_LOCK_DIR" "$ESTADO_DIR/recibos"
 }
 
 adotar_identidade() {
@@ -761,7 +811,8 @@ chmod 700 "$FAKE_BIN/rclone"
 conferir_recusa_de_troca_orfa() {
   local -x BACKUP_REMOTO=destino:teste BACKUP_VERIFICAR_REMOTO=true APP_DIR="$REPO"
   local -x BACKUP_RCLONE_CONFIG="$TMP_RAIZ/rclone.conf"
-  mkdir -m 700 "$TMP_RAIZ/copia-remota"
+  mkdir -p "$TMP_RAIZ/copia-remota"
+  chmod 700 "$TMP_RAIZ/copia-remota"
   (umask 077; printf '%s\n' "$TMP_RAIZ/copia-remota" >"$BACKUP_RCLONE_CONFIG")
   bash "$EXECUTOR/backup-real.sh"
   chave=$(jq -er .trava "$SERVIDOR_IDENTIDADE_ARQUIVO")

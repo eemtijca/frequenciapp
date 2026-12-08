@@ -73,8 +73,8 @@ function fixture(t, criptografia = "age", prazo = 30) {
     `#!${process.execPath}
 const fs = require("node:fs");
 const [acao, ...args] = process.argv.slice(2);
-const alvo = args.at(-1);
-if (!alvo?.startsWith("teste:exclusivo/") || !["lsjson", "cat"].includes(acao)) process.exit(90);
+const alvo = acao === "copyto" ? args[0] : args.at(-1);
+if (!alvo?.startsWith("teste:exclusivo/") || !["lsjson", "cat", "copyto"].includes(acao)) process.exit(90);
 const nome = alvo.slice("teste:exclusivo/".length);
 if (!/^frequenciapp-[a-zA-Z0-9.-]+$/.test(nome) || process.env.RCLONE_CONFIG === ${JSON.stringify(rcloneConfig)} ||
   !fs.readFileSync(process.env.RCLONE_CONFIG, "utf8").startsWith(${JSON.stringify(configSintetica)}) ||
@@ -91,6 +91,8 @@ if (acao === "lsjson") {
   if (!args.includes("--stat")) process.exit(93);
   const stat = fs.statSync(caminho);
   process.stdout.write(JSON.stringify({ Name: nome, Size: stat.size, IsDir: !stat.isFile() }));
+} else if (acao === "copyto") {
+  fs.copyFileSync(caminho, args.at(-1));
 } else if (falhar(".travado")) {
   setInterval(() => {}, 1000);
 } else if (!falhar(".vazio")) {
@@ -167,6 +169,7 @@ if (acao === "lsjson") {
   for (const nome of [
     "controlador/contrato.mjs",
     "controlador/cli.mjs",
+    "backup-compat.mjs",
     "recuperacao-migracoes-auto.mjs",
     "ambiente-seguro.mjs",
     "recibos.mjs",

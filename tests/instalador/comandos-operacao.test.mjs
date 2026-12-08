@@ -41,6 +41,8 @@ function prepararRaiz() {
   ]) {
     fs.mkdirSync(path.join(raiz, relativo), { recursive: true });
   }
+  escrever(path.join(raiz, "etc/frequenciapp/app.env"), "", 0o600);
+  escrever(path.join(raiz, "etc/frequenciapp/ops.env"), "", 0o600);
   return raiz;
 }
 
@@ -155,6 +157,29 @@ function responder(cenario, comando, argumentos) {
       return cenario.restaurarFalha ? falha("checksum divergente") : ok("restauracao concluida\n");
     }
     return ok();
+  }
+  if (nome === "node" && argumentos.some((item) => String(item).endsWith("backup-compat.mjs"))) {
+    if (cenario.verificacaoFalha) {
+      return falha("[backup-compat] Checksum associado divergente.");
+    }
+    return ok(
+      JSON.stringify({
+        versao: 1,
+        formato: "legado",
+        conjunto: RECIBO.replace(/\.confirmado\.json$/, ""),
+        recibo: RECIBO,
+        arquivo: DUMP,
+        sha256: SHA256_DUMP,
+        captura: AGORA,
+        em: AGORA,
+        modo: "compose",
+        criptografia: "gpg",
+        local: "confirmado",
+        remoto: true,
+        verificadoRemoto: true,
+        escopo: { tipo: "schema", alvo: "alvo", banco: "frequencia", schema: "public" },
+      }),
+    );
   }
   if (nome === "docker")
     return { status: cenario.dockerStatus, stdout: "", stderr: "", erro: null };

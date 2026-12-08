@@ -318,7 +318,12 @@ async function fixture() {
 
   // O manipulador procura backup-banco.sh ao lado do próprio módulo. A cópia
   // isolada permite trocar o produtor sem alterar o script real.
-  for (const arquivo of ["dropbox-autoridade.mjs", "dropbox-estado.mjs", "recibos.mjs"])
+  for (const arquivo of [
+    "dropbox-autoridade.mjs",
+    "dropbox-estado.mjs",
+    "backup-compat.mjs",
+    "recibos.mjs",
+  ])
     fs.copyFileSync(path.join(RAIZ, "scripts/servidor", arquivo), path.join(scripts, arquivo));
   gravar(path.join(scripts, "backup-banco.sh"), BACKUP_SHELL, 0o700);
   gravar(path.join(scripts, "backup-falso.mjs"), BACKUP_FALSO, 0o600);

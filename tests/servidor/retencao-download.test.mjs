@@ -146,6 +146,23 @@ test("baixa recibo, dump e ambiente, confere o checksum e imprime o caminho", ()
   }
 });
 
+test("formato Go bloqueia o download legado antes de qualquer transporte", () => {
+  const f = fixture();
+  try {
+    fs.writeFileSync(
+      path.join(f.estado, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
+      { mode: 0o600 },
+    );
+    const resultado = f.executar(["--destino", f.destino]);
+    assert.notEqual(resultado.status, 0);
+    assert.match(resultado.stderr, /não aceitam conjuntos Go/);
+    assert.equal(fs.existsSync(f.log), false);
+  } finally {
+    fs.rmSync(f.tmp, { recursive: true, force: true });
+  }
+});
+
 test("checksum remoto divergente interrompe sem devolver caminho confiável", () => {
   const f = fixture();
   try {

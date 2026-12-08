@@ -20,7 +20,6 @@ import {
 export const COMANDOS_OPERACAO = new Set(["atualizar", "backup", "restaurar", "desinstalar"]);
 
 const PADRAO_RECIBO = /^frequenciapp-\d{8}T\d{6}Z-[a-f0-9]{8}\.confirmado\.json$/;
-const LIMITE_JSON = 1024 * 1024;
 const CAMINHOS_PROTEGIDOS = new Set([
   "/",
   "/bin",
@@ -239,10 +238,17 @@ function conferirReciboBackup(ctx) {
     { timeout: 120000, env: ambienteProva(ctx) },
   );
   if (prova.status !== 0) {
-    throw falha("E_BACKUP", "O backup não passou na prova do formato configurado.", {
-      dica: "Confira o formato de backup, o catálogo de recibos e os artefatos locais.",
-      documentacao: `${DOCUMENTACAO}#backup`,
-    });
+    const detalhe = String(prova.stderr ?? "").trim();
+    throw falha(
+      "E_BACKUP",
+      "O backup não passou na prova de checksum, integridade e formato configurado.",
+      {
+        dica: detalhe
+          ? `A prova recusou o conjunto: ${detalhe}`
+          : "Confira o formato de backup, o catálogo de recibos e os artefatos locais.",
+        documentacao: `${DOCUMENTACAO}#backup`,
+      },
+    );
   }
   let dados;
   try {

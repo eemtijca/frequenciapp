@@ -54,6 +54,25 @@ backup_remoto_confirmado() {
     "$arquivo" >/dev/null 2>&1
 }
 
+# Consumidores legados recusam explicitamente o formato Go até os PRs 08/11.
+# A ausência do arquivo mantém o caminho legado de instalações anteriores.
+exigir_formato_legado() {
+  local arquivo="${ESTADO_DIR:-}/formato-backup.json" formato
+  [ -n "${ESTADO_DIR:-}" ] || erro "ESTADO_DIR não definido."
+  [ -e "$arquivo" ] || return 0
+  [ -f "$arquivo" ] && [ ! -L "$arquivo" ] ||
+    erro "O formato de backup precisa ser arquivo regular."
+  formato=$(jq -r 'if .versao == 1 and (.formato == "legado" or .formato == "go") then .formato else "" end' "$arquivo" 2>/dev/null) ||
+    formato=""
+  case "$formato" in
+    legado) ;;
+    go)
+      erro "Download, restauração e retenção legados ainda não aceitam conjuntos Go; use o comando Go documentado (PR 08/11)."
+      ;;
+    *) erro "Formato de backup desconhecido; preserve o estado e revise o arquivo." ;;
+  esac
+}
+
 verificar_permissao_arquivo() {
   local arquivo="$1"
   [ -f "$arquivo" ] || erro "Arquivo não encontrado: $arquivo"

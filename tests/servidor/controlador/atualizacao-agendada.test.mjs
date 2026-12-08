@@ -509,7 +509,7 @@ function testar() {
           if (terminal === "incerta") {
             const repeticao = executar();
             assert.notEqual(repeticao.status, 0);
-            assert.match(repeticao.stderr, /Operação incerta/);
+            assert.match(repeticao.stderr, /Operação incerta|Falha legada indeterminada/);
             assert.equal(
               fs.readFileSync(`${p.config}/eventos`, "utf8").trim().split("\n").length,
               eventos.length,
@@ -526,8 +526,8 @@ function testar() {
 
 function rclone(config, caso, args) {
   const [acao] = args;
-  const alvo = args.at(-1);
-  assert.match(alvo, /^teste:exclusivo\/frequenciapp-[a-zA-Z0-9.-]+$/);
+  const origem = acao === "copyto" ? args[1] : args.at(-1);
+  assert.match(origem, /^teste:exclusivo\/frequenciapp-[a-zA-Z0-9.-]+$/);
   assert.notEqual(process.env.RCLONE_CONFIG, `${config}/rclone.conf`);
   assert.match(fs.readFileSync(process.env.RCLONE_CONFIG, "utf8"), /Configuração sintética/);
   fs.appendFileSync(`${config}/eventos`, `remoto ${acao}\n`);
@@ -535,11 +535,13 @@ function rclone(config, caso, args) {
     process.exitCode = 1;
     return;
   }
-  const nome = alvo.split("/").at(-1);
+  const nome = origem.split("/").at(-1);
   const bytes = fs.readFileSync(`${config}/remoto-sintetico/${nome}`);
   if (acao === "lsjson") {
     assert.ok(args.includes("--stat"));
     emitirLinha(JSON.stringify({ Name: nome, Size: bytes.length, IsDir: false }));
+  } else if (acao === "copyto") {
+    fs.copyFileSync(`${config}/remoto-sintetico/${nome}`, args.at(-1));
   } else {
     assert.equal(acao, "cat");
     assert.equal(args[args.indexOf("--count") + 1], String(bytes.length + 1));

@@ -1,5 +1,6 @@
 // Fornece uma prova normalizada de backup legado ou Go sem ler o ponteiro como autoridade.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -48,7 +49,7 @@ function lerFormato(estadoDir) {
   try {
     privado(arquivo);
     bytes = fs.readFileSync(arquivo);
-  } catch (erro) {
+  } catch {
     falhar(`Formato de backup ausente: ${arquivo}`);
   }
   let dados;
@@ -82,12 +83,21 @@ function lerFormato(estadoDir) {
   return dados;
 }
 
-function escopoDoAmbiente() {
-  const alvo = process.env.SERVIDOR_ALVO_CHAVE;
-  const banco = process.env.BACKUP_BANCO_VERIFICADO;
-  const schema = process.env.DATABASE_SCHEMA ?? "public";
-  const remoto = process.env.BACKUP_REMOTO ?? "";
-  if (!alvo || !banco || !schema) falhar("Escopo do backup não foi informado.");
+function escopoDoAmbiente(ambiente = process.env) {
+  let alvo = ambiente.SERVIDOR_ALVO_CHAVE;
+  if (!alvo && ambiente.SERVIDOR_IDENTIDADE_ARQUIVO) {
+    try {
+      alvo = JSON.parse(fs.readFileSync(ambiente.SERVIDOR_IDENTIDADE_ARQUIVO, "utf8")).trava;
+    } catch {
+      // A recusa abaixo cobre a identidade ausente ou ilegível.
+    }
+  }
+  const banco = ambiente.BACKUP_BANCO_VERIFICADO || ambiente.POSTGRES_DB;
+  const schema = ambiente.DATABASE_SCHEMA ?? "public";
+  const remoto = ambiente.BACKUP_REMOTO ?? "";
+  if (typeof alvo !== "string" || !alvo || !banco || !schema) {
+    falhar("Escopo do backup não foi informado.");
+  }
   return { alvo, banco, schema, remoto };
 }
 
@@ -101,7 +111,59 @@ function pertence(recibo, escopo) {
   );
 }
 
-function provaLegado(estadoDir, backupDir, escopo) {
+function conferirRemotoLegado(r, bytes, escopo, ambiente) {
+  if (!escopo.remoto) return false;
+  const config = ambiente.BACKUP_RCLONE_CONFIG;
+  if (!config) falhar("Destino remoto declarado sem configuração do transporte.");
+  const info = fs.lstatSync(config, { throwIfNoEntry: false });
+  if (
+    !info ||
+    info.isSymbolicLink() ||
+    !info.isFile() ||
+    info.uid !== process.getuid() ||
+    (info.mode & 0o077) !== 0
+  ) {
+    falhar("Configuração do transporte remoto precisa ser arquivo privado.");
+  }
+  const temporario = fs.mkdtempSync(path.join(os.tmpdir(), "frequenciapp-prova-"));
+  try {
+    fs.chmodSync(temporario, 0o700);
+    const copia = path.join(temporario, "rclone.conf");
+    fs.copyFileSync(config, copia);
+    fs.chmodSync(copia, 0o600);
+    const env = {
+      PATH: ambiente.PATH ?? process.env.PATH ?? "/usr/bin:/bin",
+      HOME: temporario,
+      TMPDIR: temporario,
+      RCLONE_CONFIG: copia,
+    };
+    if (ambiente.RCLONE_CONFIG_PASS) env.RCLONE_CONFIG_PASS = ambiente.RCLONE_CONFIG_PASS;
+    const membros = [
+      ...r.artefatos.map((a) => ({ nome: a.nome, sha256: a.sha256 })),
+      { nome: `${r.base}.confirmado.json`, sha256: hash(bytes) },
+    ];
+    for (const membro of membros) {
+      const destino = path.join(temporario, "artefato");
+      const resultado = spawnSync(
+        "rclone",
+        ["copyto", `${escopo.remoto.replace(/\/+$/, "")}/${membro.nome}`, destino],
+        { env, encoding: "utf8", maxBuffer: 64 * 1024 },
+      );
+      if (resultado.error || resultado.status !== 0) {
+        falhar("Não foi possível conferir a cópia remota do backup.");
+      }
+      if (hash(fs.readFileSync(destino)) !== membro.sha256) {
+        falhar("A cópia remota do backup diverge do hash local.");
+      }
+      fs.rmSync(destino, { force: true });
+    }
+  } finally {
+    fs.rmSync(temporario, { recursive: true, force: true });
+  }
+  return true;
+}
+
+function provaLegado(estadoDir, backupDir, escopo, ambiente, verificarRemoto) {
   const catalogo = path.join(estadoDir, "recibos");
   try {
     diretorioProtegido(catalogo);
@@ -137,17 +199,24 @@ function provaLegado(estadoDir, backupDir, escopo) {
   const { r, bytes } = recibos[0];
   const dump = r.artefatos.find((a) => a.nome === `${r.base}.dump.${r.criptografia}`);
   if (!dump) falhar("Conjunto legado sem dump.");
-  return normalizar("legado", r, bytes, dump, r.em);
+  const remoto = verificarRemoto
+    ? conferirRemotoLegado(r, bytes, escopo, ambiente)
+    : r.etapas.remotoVerificado;
+  const prova = normalizar("legado", r, bytes, dump, r.em, ambiente, remoto);
+  prova.remotoRegistrado = r.etapas.remotoVerificado;
+  return prova;
 }
 
-function provarGo(estadoDir, backupDir, escopo, config) {
-  const ambiente = {
-    ...process.env,
+function provarGo(estadoDir, backupDir, escopo, config, ambiente, verificarRemoto) {
+  const env = {
+    PATH: ambiente.PATH ?? process.env.PATH ?? "/usr/bin:/bin",
+    HOME: ambiente.HOME ?? process.env.HOME ?? "/tmp",
+    TMPDIR: ambiente.TMPDIR ?? process.env.TMPDIR ?? "/tmp",
     ESTADO_DIR: estadoDir,
     BACKUP_BANCO_DIR: backupDir,
   };
   const lista = spawnSync(config.binario, ["backup", "listar", "--json"], {
-    env: ambiente,
+    env,
     encoding: "utf8",
     maxBuffer: 4 * 1024 * 1024,
   });
@@ -193,24 +262,31 @@ function provarGo(estadoDir, backupDir, escopo, config) {
   }
   conferirArtefatos(backupDir, r);
   const args = ["backup", "verificar", "--conjunto", escolhido.conjunto];
-  if (escopo.remoto) args.push("--remoto");
+  if (verificarRemoto && escopo.remoto) args.push("--remoto");
   args.push("--json");
   const verificado = spawnSync(config.binario, args, {
-    env: ambiente,
+    env,
     encoding: "utf8",
     maxBuffer: 4 * 1024 * 1024,
   });
   if (verificado.status !== 0) falhar("CLI Go recusou o conjunto.");
   const dump = r.artefatos.find((a) => a.nome === `${r.base}.dump.${r.criptografia}`);
   if (!dump) falhar("Conjunto Go sem dump.");
-  const prova = normalizar("go", r, bytes, dump, escolhido.captura_iniciada_em ?? r.em);
-  prova.remoto = Boolean(escopo.remoto);
-  prova.verificadoRemoto = Boolean(escopo.remoto);
+  const prova = normalizar(
+    "go",
+    r,
+    bytes,
+    dump,
+    escolhido.captura_iniciada_em ?? r.em,
+    ambiente,
+    Boolean(escopo.remoto),
+  );
+  prova.remotoRegistrado = Boolean(escopo.remoto);
   prova.escopo = { ...r.escopo, ...escopo, tipo: "schema" };
   return prova;
 }
 
-function normalizar(formato, recibo, bytes, dump, captura) {
+function normalizar(formato, recibo, bytes, dump, captura, ambiente, remoto) {
   return {
     versao: 1,
     formato,
@@ -221,22 +297,34 @@ function normalizar(formato, recibo, bytes, dump, captura) {
     sha256: dump.sha256,
     captura,
     em: captura,
-    modo: process.env.BACKUP_MODO ?? "compose",
+    modo: ambiente.BACKUP_MODO ?? process.env.BACKUP_MODO ?? "compose",
     criptografia: recibo.criptografia,
     local: "confirmado",
-    remoto: recibo.etapas.remotoVerificado,
-    verificadoRemoto: recibo.etapas.remotoVerificado,
+    remoto,
+    verificadoRemoto: remoto,
     escopo: recibo.escopo,
   };
 }
 
-export function provar({ estadoDir, backupDir, escopo = escopoDoAmbiente() }) {
+export function provar({
+  estadoDir,
+  backupDir,
+  ambiente = process.env,
+  escopo = escopoDoAmbiente(ambiente),
+  verificarRemoto = true,
+}) {
   diretorioProtegido(estadoDir);
   diretorioProtegido(backupDir);
   const config = lerFormato(estadoDir);
   return config.formato === "legado"
-    ? provaLegado(estadoDir, backupDir, escopo)
-    : provarGo(estadoDir, backupDir, escopo, config);
+    ? provaLegado(estadoDir, backupDir, escopo, ambiente, verificarRemoto)
+    : provarGo(estadoDir, backupDir, escopo, config, ambiente, verificarRemoto);
+}
+
+export function formatoConfigurado(estadoDir) {
+  const arquivo = path.join(estadoDir, "formato-backup.json");
+  if (!fs.lstatSync(arquivo, { throwIfNoEntry: false })) return "";
+  return lerFormato(estadoDir).formato;
 }
 
 export function inicializarFormato(estadoDir) {
@@ -257,12 +345,15 @@ export function inicializarFormato(estadoDir) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const [acao] = process.argv.slice(2);
+    const [acao, ...opcoes] = process.argv.slice(2);
     if (acao === "provar") {
       const estadoDir = process.env.ESTADO_DIR;
       const backupDir = process.env.BACKUP_BANCO_DIR;
       if (!estadoDir || !backupDir) falhar("ESTADO_DIR e BACKUP_BANCO_DIR são obrigatórios.");
-      process.stdout.write(JSON.stringify(provar({ estadoDir, backupDir })) + "\n");
+      const verificarRemoto = opcoes.includes("--remoto");
+      process.stdout.write(
+        JSON.stringify(provar({ estadoDir, backupDir, verificarRemoto })) + "\n",
+      );
     } else if (acao === "inicializar") {
       const estadoDir = process.env.ESTADO_DIR;
       if (!estadoDir) falhar("ESTADO_DIR é obrigatório.");

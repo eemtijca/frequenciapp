@@ -224,6 +224,7 @@ function preparar(t, ajustes = {}) {
     raiz,
     uid: () => 1000,
     usuarioServico,
+    ambienteBase: { PATH: env.PATH, HOME: raiz, TMPDIR: raiz },
     raizRepositorio: appDir,
     agora: () => "2026-11-11T12:00:00Z",
     esperar() {},
@@ -243,7 +244,12 @@ function preparar(t, ajustes = {}) {
     adquirirTrava: () => ({ liberar() {} }),
     executar(comando, args = [], opcoes = {}) {
       chamadas.push({ comando, args, env: opcoes.env });
-      if (comando === "git" || comando === "node") return real(comando, args, opcoes);
+      if (comando === "git" || comando === "node") {
+        return real(comando, args, {
+          ...opcoes,
+          env: { ...(opcoes.env ?? {}), PATH: env.PATH },
+        });
+      }
       if (comando === "go") {
         if (args[0] === "version") return ok("go version go1.26.11 linux/amd64\n");
         fs.writeFileSync(args[args.indexOf("-o") + 1], "binário sintético", { mode: 0o755 });
@@ -594,7 +600,12 @@ test("repetição íntegra verifica sem novo dump e mantém ambiente do filho em
   assert.equal(resultado.codigo, 0, JSON.stringify(resultado.dados.erros));
   assert.deepEqual(fs.readFileSync(f.ponteiro), antes);
   assert.equal(f.resultadosBackup.filter((r) => !r.args.includes("--verificar")).length, 1);
-  assert.equal(f.resultadosBackup.filter((r) => r.args.includes("--verificar")).length, 2);
+  assert.equal(
+    f.chamadas.filter(
+      (c) => c.comando === "node" && String(c.args[0]).endsWith("backup-compat.mjs"),
+    ).length,
+    2,
+  );
   for (const c of f.chamadas.filter(
     (c) => c.comando === "bash" && c.args[0].endsWith("backup-banco.sh"),
   )) {
@@ -649,6 +660,12 @@ test("remoto explícito íntegro é consultado novamente mesmo sem confirmação
   assert.equal(f.resultadosBackup.length, 2);
   assert.match(f.resultadosBackup[1].stdout, /Backup confirmado:/);
   assert.equal(f.resultadosBackup[1].status, 0);
+  assert.equal(
+    f.chamadas.filter(
+      (c) => c.comando === "node" && String(c.args[0]).endsWith("backup-compat.mjs"),
+    ).length,
+    1,
+  );
 });
 
 test("conferência atual recusa sidecar remoto adulterado apesar da confirmação antiga", (t) => {
@@ -662,8 +679,7 @@ test("conferência atual recusa sidecar remoto adulterado apesar da confirmaçã
   const resultado = f.aplicar(f.remotoArgs);
   assert.equal(resultado.codigo, 10, JSON.stringify(resultado.dados.erros));
   assert.equal(resultado.dados.codigo, "E_BACKUP");
-  assert.equal(f.resultadosBackup.at(-1).status, 1);
-  assert.match(f.resultadosBackup.at(-1).stderr, /remota.*diverge do hash local/);
+  assert.match(resultado.dados.erros[0].dica, /remota.*diverge/);
   assert.equal(ler(f.ponteiro).verificadoRemoto, true);
   assert.ok(fs.existsSync(path.join(f.backupDir, ler(f.ponteiro).arquivo)));
 });
@@ -951,9 +967,7 @@ test("remoto indisponível hoje impede repetição e retomada apesar de flag con
   const resultado = f.aplicar(["--retomar", "--desde-etapa", "backup-inicial", ...f.remotoArgs]);
   assert.equal(resultado.codigo, 10, JSON.stringify(resultado.dados.erros));
   assert.equal(resultado.dados.codigo, "E_BACKUP");
-  assert.equal(f.resultadosBackup.at(-1).status, 1);
-  assert.match(f.resultadosBackup.at(-1).stderr, /Remoto sintético indisponível hoje/);
-  assert.match(f.resultadosBackup.at(-1).stderr, /baixar.*destino remoto/);
+  assert.match(resultado.dados.erros[0].dica, /Não foi possível conferir a cópia remota/);
   assert.deepEqual(fs.readFileSync(f.ponteiro), antes);
   f.mudarTransporte({ falharRemoto: false });
   assert.equal(f.aplicar(["--retomar", ...f.remotoArgs]).codigo, 0);
@@ -974,8 +988,7 @@ for (const tipo of ["dump", "recibo"]) {
     const resultado = f.aplicar(f.remotoArgs);
     assert.equal(resultado.codigo, 10, JSON.stringify(resultado.dados.erros));
     assert.equal(resultado.dados.codigo, "E_BACKUP");
-    assert.equal(f.resultadosBackup.at(-1).status, 1);
-    assert.match(f.resultadosBackup.at(-1).stderr, /remota.*diverge do hash local/);
+    assert.match(resultado.dados.erros[0].dica, /remota.*diverge/);
     assert.equal(ler(f.ponteiro).verificadoRemoto, true);
   });
 }
@@ -992,17 +1005,21 @@ for (const extras of [["--retomar"], ["--desde-etapa", "agendador"]]) {
     assert.deepEqual(fs.readFileSync(f.ponteiro), ponteiroIntegro);
     const p = ler(f.ponteiro);
     fs.appendFileSync(path.join(f.backupDir, p.arquivo + ".sha256"), "ADULTERADO\n");
-    const antes = f.resultadosBackup.length;
+    const provas = (f) =>
+      f.chamadas.filter(
+        (c) => c.comando === "node" && String(c.args[0]).endsWith("backup-compat.mjs"),
+      ).length;
+    const antes = provas(f);
     const resultado = f.aplicar(extras);
     t.diagnostic(
       JSON.stringify({
         codigo: resultado.codigo,
-        conferenciasNovas: f.resultadosBackup.length - antes,
+        conferenciasNovas: provas(f) - antes,
       }),
     );
     assert.equal(resultado.codigo, 10, JSON.stringify(resultado.dados.erros));
     assert.equal(resultado.dados.codigo, "E_BACKUP");
-    assert.equal(f.resultadosBackup.length - antes, 1);
+    assert.equal(provas(f) - antes, 1);
     assert.equal(
       resultado.dados.etapas.find((etapa) => etapa.id === "backup-inicial").estado,
       "falhou",

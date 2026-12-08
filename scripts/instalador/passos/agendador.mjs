@@ -52,10 +52,24 @@ const SERVICOS = [
   { id: "certificado", titulo: "renovação do certificado" },
 ];
 
+function formatoBackup(ctx) {
+  try {
+    const dados = JSON.parse(
+      fs.readFileSync(path.join(ctx.caminhos.estadoDir, "formato-backup.json"), "utf8"),
+    );
+    return dados?.versao === 1 && ["legado", "go"].includes(dados.formato) ? dados.formato : "";
+  } catch {
+    return "";
+  }
+}
+
 function deveInstalar(servico, ctx) {
   const ambiente = ambienteDosArquivos(ctx);
   if (servico.id === "agenda") return ambiente.AGENDA_HABILITADA !== "false";
-  if (servico.id === "backup-banco") return ambiente.BACKUP_HABILITADO !== "false";
+  if (servico.id === "backup-banco") {
+    if (formatoBackup(ctx) === "go") return false;
+    return ambiente.BACKUP_HABILITADO !== "false";
+  }
   if (servico.id === "backup-planilhas") {
     return ambiente.BACKUP_PLANILHAS_HABILITADO !== "false";
   }

@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { lerEstadoAtualizador } from "../estado.mjs";
+import { formatoConfigurado } from "../../servidor/backup-compat.mjs";
 import {
   ambienteBackup,
   atualizarEnv,
@@ -249,12 +250,23 @@ function conferirReciboBackup(ctx, somenteLeitura = false) {
 }
 
 // Confere o último backup confirmado sem executar uma cópia nova.
+function exigirFormatoLegado(ctx) {
+  if (formatoConfigurado(ctx.caminhos.estadoDir) === "go") {
+    throw falha("E_BACKUP", "A troca de canal legada ainda não aceita conjunto Go.", {
+      dica: "Use o comando Go documentado para backup e restauração antes de trocar o canal.",
+      documentacao: "docs/instalador.md#backup",
+    });
+  }
+}
+
 export function conferirBackupExistente(ctx) {
+  exigirFormatoLegado(ctx);
   return conferirReciboBackup(ctx, true);
 }
 
 // Executa um backup novo e confirma o recibo antes da troca de canal.
 export function executarBackupConfirmado(ctx) {
+  exigirFormatoLegado(ctx);
   const script = path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh");
   const resultado = executarEtapa(ctx, "bash", [script], { timeout: 3600000 });
   if (resultado.status !== 0) {

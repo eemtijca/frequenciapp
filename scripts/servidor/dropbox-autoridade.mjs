@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { validarRecibo } from "./recibos.mjs";
+import { formatoConfigurado } from "./backup-compat.mjs";
 import {
   carregarAdocaoDropbox,
   adquirirAutoridadeDropbox,
@@ -102,6 +103,7 @@ async function executar(config, e) {
   }
 }
 function publicar(config, e, nome) {
+  exigir(formatoConfigurado(e.ESTADO_DIR) !== "go");
   exigir(/^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.confirmado\.json$/.test(nome ?? ""));
   const marker = `${config.authorityLock}.upload.json`;
   const intent = JSON.parse(lerPrivado(marker));

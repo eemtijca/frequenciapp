@@ -11,6 +11,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 ### Adicionado
 
 - A compatibilidade de leitura do backup separa `legado` e `go` em um arquivo protegido, com prova comum por catálogo de recibos e sem fallback. Instalador, controlador e atualizador passam a usar a prova; o produtor legado continua sendo o único escritor.
+- Download, restauração, Dropbox e retenção remota recusam o formato `go` até os PRs 08/09/11; o instalador não recria o agendador de backup legado quando o formato configurado é `go`.
 
 - Módulo Go de manutenção da instalação Compose, com diagnóstico somente leitura, rotinas protegidas de cópia e restauração e ensaios de atualização e migração. O serviço e o timer ficam inativos; o executável estável não ganha autoridade de escrita nem substitui o agendamento existente.
 

@@ -276,6 +276,7 @@ function confirmarBackup(p, escopo, bancoPreMigracao, registro, operacao, agora)
     estadoDir: p.estado,
     backupDir: `${p.backups}/banco`,
     escopo: { alvo: p.alvo, banco: escopo.banco, schema: escopo.schema, remoto: escopo.remoto },
+    verificarRemoto: false,
   });
   const estado = {
     recibo: prova.recibo,

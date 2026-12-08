@@ -83,6 +83,7 @@ if [ -z "$arquivo" ] && [ -z "$entrada" ]; then
 fi
 
 carregar_ambiente
+exigir_formato_legado
 carregar_imagens_do_estado
 
 BACKUP_MODO="${BACKUP_MODO:-compose}"

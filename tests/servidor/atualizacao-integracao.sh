@@ -19,16 +19,37 @@ command -v docker >/dev/null 2>&1 || { echo "Aviso: Docker ausente; ensaio de at
 
 mkdir -p "$REPO/scripts/servidor"
 cp "$RAIZ/scripts/servidor/atualizar.sh" "$RAIZ/scripts/servidor/comum.sh" \
-  "$RAIZ/scripts/servidor/identidade.mjs" "$REPO/scripts/servidor/"
+  "$RAIZ/scripts/servidor/identidade.mjs" "$RAIZ/scripts/servidor/backup-compat.mjs" \
+  "$RAIZ/scripts/servidor/recibos.mjs" "$REPO/scripts/servidor/"
 cat >"$REPO/scripts/servidor/backup-banco.sh" <<'BACKUP'
 #!/usr/bin/env bash
 set -Eeuo pipefail
-mkdir -p "$ESTADO_DIR" "$BACKUP_BANCO_DIR"
-arquivo="frequenciapp-integracao.dump.gpg"
+mkdir -p "$ESTADO_DIR/recibos" "$BACKUP_BANCO_DIR"
+chmod 700 "$ESTADO_DIR" "$ESTADO_DIR/recibos" "$BACKUP_BANCO_DIR"
+if [ ! -e "$ESTADO_DIR/formato-backup.json" ]; then
+  printf '{"versao":1,"formato":"legado"}\n' >"$ESTADO_DIR/formato-backup.json"
+  chmod 600 "$ESTADO_DIR/formato-backup.json"
+fi
+sufixo=$(od -An -N4 -tx4 /dev/urandom | tr -d ' \n')
+base="frequenciapp-$(date -u +%Y%m%dT%H%M%SZ)-$sufixo"
+arquivo="$base.dump.gpg"
 printf 'dados sinteticos\n' >"$BACKUP_BANCO_DIR/$arquivo"
 sha=$(sha256sum "$BACKUP_BANCO_DIR/$arquivo" | cut -d' ' -f1)
-printf '{"em":"%s","arquivo":"%s","sha256":"%s","verificadoRemoto":true}\n' \
-  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$arquivo" "$sha" >"$ESTADO_DIR/ultimo-backup.json"
+printf '%s  %s\n' "$sha" "$arquivo" >"$BACKUP_BANCO_DIR/$arquivo.sha256"
+alvo="${SERVIDOR_ALVO_CHAVE:-}"
+if [ -z "$alvo" ] && [ -f "${SERVIDOR_IDENTIDADE_ARQUIVO:-}" ]; then
+  alvo=$(jq -r '.trava // empty' "$SERVIDOR_IDENTIDADE_ARQUIVO" 2>/dev/null || true)
+fi
+SERVIDOR_ALVO_CHAVE="${alvo:-alvo-integracao}" \
+BACKUP_BANCO_VERIFICADO="${BACKUP_BANCO_VERIFICADO:-${POSTGRES_DB:-frequencia}}" \
+DATABASE_SCHEMA="${DATABASE_SCHEMA:-public}" \
+BACKUP_REMOTO="" RECIBO_REMOTO_VERIFICADO=false \
+BACKUP_CRIPTOGRAFIA=gpg BACKUP_DESTINATARIO_VERIFICADO=teste \
+node "$(dirname "$0")/recibos.mjs" criar "$BACKUP_BANCO_DIR" "$base" >"$BACKUP_BANCO_DIR/$base.confirmado.json"
+cp "$BACKUP_BANCO_DIR/$base.confirmado.json" "$ESTADO_DIR/recibos/"
+chmod 600 "$ESTADO_DIR/recibos/$base.confirmado.json"
+printf '{"em":"%s","modo":"compose","criptografia":"gpg","arquivo":"%s","sha256":"%s","recibo":"%s.confirmado.json","verificadoRemoto":false}\n' \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$arquivo" "$sha" "$base" >"$ESTADO_DIR/ultimo-backup.json"
 BACKUP
 chmod +x "$REPO/scripts/servidor/atualizar.sh" "$REPO/scripts/servidor/backup-banco.sh"
 

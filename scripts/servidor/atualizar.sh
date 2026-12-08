@@ -295,15 +295,20 @@ criar_worktree() {
 
 validar_backup_obrigatorio() {
   local marco="$1"
-  local prova arquivo sha recibo captura remoto
+  local prova arquivo sha recibo captura remoto registrado
   command -v node >/dev/null || erro "Instale Node.js para verificar o backup."
-  prova=$(node "$DIR/backup-compat.mjs" provar) ||
+  prova=$(BACKUP_BANCO_VERIFICADO="${BACKUP_BANCO_VERIFICADO:-${POSTGRES_DB:-frequencia}}" \
+    DATABASE_SCHEMA="${DATABASE_SCHEMA:-public}" \
+    node "$DIR/backup-compat.mjs" provar) ||
     erro "O backup não passou na prova do formato configurado."
   arquivo=$(jq -er '.arquivo | strings' <<<"$prova") || erro "A prova não informa o arquivo."
   sha=$(jq -er '.sha256 | strings' <<<"$prova") || erro "A prova não informa o checksum."
   recibo=$(jq -er '.recibo | strings' <<<"$prova") || erro "A prova não informa o recibo."
   captura=$(jq -er '.captura | strings' <<<"$prova") || erro "A prova não informa a captura."
-  remoto=$(jq -er '.remoto | booleans' <<<"$prova") || erro "A prova não informa o remoto."
+  remoto=$(jq -r '.remoto' <<<"$prova") || erro "A prova não informa o remoto."
+  [[ "$remoto" =~ ^(true|false)$ ]] || erro "A prova não informa o remoto."
+  registrado=$(jq -r '.remotoRegistrado' <<<"$prova") || erro "A prova não informa o registro remoto."
+  [[ "$registrado" =~ ^(true|false)$ ]] || erro "A prova não informa o registro remoto."
   [[ "$arquivo" =~ ^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.dump\.(gpg|age)$ ]] ||
     erro "A prova informa um dump fora do formato."
   [[ "$sha" =~ ^[a-f0-9]{64}$ ]] || erro "A prova informa checksum inválido."
@@ -312,7 +317,7 @@ validar_backup_obrigatorio() {
   [ "$(date -u -d "$captura" +%s 2>/dev/null || printf 0)" -ge "$(stat -c %Y "$marco")" ] ||
     erro "A prova não pertence ao backup desta execução."
   if [ -n "${BACKUP_REMOTO:-}" ] && [ "${BACKUP_VERIFICAR_REMOTO:-true}" = "true" ]; then
-    [ "$remoto" = true ] || erro "O backup remoto não foi verificado."
+    [ "$remoto" = true ] && [ "$registrado" = true ] || erro "O backup remoto não foi verificado."
   elif [ "${ATUALIZAR_PERMITIR_BACKUP_LOCAL:-false}" != "true" ]; then
     erro "A atualização exige backup remoto confirmado. Configure BACKUP_REMOTO ou defina ATUALIZAR_PERMITIR_BACKUP_LOCAL=true com decisão explícita."
   fi

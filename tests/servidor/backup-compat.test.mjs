@@ -42,18 +42,49 @@ test("prova legacy usa catálogo e recusa formato ausente", () => {
   const recibos = path.join(estado, "recibos");
   fs.mkdirSync(recibos, { mode: 0o700 });
   fs.writeFileSync(path.join(recibos, `${base}.confirmado.json`), reciboBytes, { mode: 0o600 });
-  assert.throws(() => provar({ estadoDir: estado, backupDir: backup, escopo }), /ausente/);
+  const remoto = privado(path.join(raiz, "remoto"));
+  for (const nome of [`${base}.dump.gpg`, `${base}.dump.gpg.sha256`, `${base}.confirmado.json`]) {
+    fs.copyFileSync(path.join(backup, nome), path.join(remoto, nome));
+    fs.chmodSync(path.join(remoto, nome), 0o600);
+  }
+  const bin = privado(path.join(raiz, "bin"));
+  fs.writeFileSync(
+    path.join(bin, "rclone"),
+    `#!/bin/sh
+[ "$1" = copyto ] || exit 2
+src=\${2#falso:copias/}
+cp ${JSON.stringify(remoto)}/"$src" "$3"
+`,
+    { mode: 0o700 },
+  );
+  const config = path.join(raiz, "rclone.conf");
+  fs.writeFileSync(config, "[falso]\ntype = local\n", { mode: 0o600 });
+  const ambiente = {
+    ...process.env,
+    PATH: `${bin}:${process.env.PATH}`,
+    BACKUP_RCLONE_CONFIG: config,
+    RCLONE_CONFIG_PASS: "sintetica",
+  };
+  assert.throws(
+    () => provar({ estadoDir: estado, backupDir: backup, escopo, ambiente }),
+    /ausente/,
+  );
   fs.writeFileSync(
     path.join(estado, "formato-backup.json"),
     JSON.stringify({ versao: 1, formato: "legado" }) + "\n",
     { mode: 0o600 },
   );
-  const prova = provar({ estadoDir: estado, backupDir: backup, escopo });
+  const prova = provar({ estadoDir: estado, backupDir: backup, escopo, ambiente });
   assert.equal(prova.formato, "legado");
   assert.equal(prova.conjunto, base);
   assert.equal(prova.arquivo, `${base}.dump.gpg`);
   assert.equal(prova.sha256, sha);
   assert.equal(prova.remoto, true);
+  fs.appendFileSync(path.join(remoto, `${base}.dump.gpg.sha256`), "ADULTERADO\n");
+  assert.throws(
+    () => provar({ estadoDir: estado, backupDir: backup, escopo, ambiente }),
+    /diverge/,
+  );
 });
 
 test("prova Go usa a CLI somente para estado e confere o recibo no destino", () => {

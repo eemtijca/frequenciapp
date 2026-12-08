@@ -35,14 +35,25 @@ function verificarRecibo(ctx) {
   const prova = executarEtapa(
     ctx,
     "node",
-    [path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-compat.mjs"), "provar"],
+    [
+      path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-compat.mjs"),
+      "provar",
+      "--remoto",
+    ],
     { timeout: 120000, env: ambienteProva(ctx) },
   );
   if (prova.status !== 0) {
-    throw falha("E_BACKUP", "O backup não passou na prova do formato configurado.", {
-      dica: "Confira o formato de backup, o catálogo de recibos e os artefatos locais.",
-      documentacao: "docs/instalador.md#backup",
-    });
+    const detalhe = String(prova.stderr ?? "").trim();
+    throw falha(
+      "E_BACKUP",
+      "O backup não passou na prova de checksum, integridade e formato configurado.",
+      {
+        dica: detalhe
+          ? `A prova recusou o conjunto: ${detalhe}`
+          : "Confira o formato de backup, o catálogo de recibos e os artefatos locais.",
+        documentacao: "docs/instalador.md#backup",
+      },
+    );
   }
   let dados;
   try {
@@ -64,6 +75,23 @@ function verificarRecibo(ctx) {
     throw falha("E_BACKUP", "A prova do backup não informa recibo, arquivo e checksum válidos.", {
       documentacao: "docs/instalador.md#backup",
     });
+  }
+  if (dados.formato === "legado") {
+    const conferencia = executarEtapa(
+      ctx,
+      "bash",
+      [path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh"), "--verificar"],
+      { timeout: 120000, env: ambienteBackup(ctx) },
+    );
+    if (conferencia.status !== 0) {
+      const detalhe = String(conferencia.stderr ?? "").trim();
+      throw falha("E_BACKUP", "O recibo do backup não passou na conferência de integridade.", {
+        dica: detalhe
+          ? `A conferência oficial recusou o conjunto: ${detalhe}`
+          : "Preserve os artefatos e revise o catálogo de recibos.",
+        documentacao: "docs/instalador.md#backup",
+      });
+    }
   }
   return {
     recibo,

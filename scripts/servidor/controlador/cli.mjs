@@ -390,6 +390,8 @@ async function fixar(p, env, operacao) {
       schema: env.DATABASE_SCHEMA ?? "public",
       remoto: env.BACKUP_REMOTO ?? "",
     },
+    ambiente: env,
+    verificarRemoto: false,
   });
   const { validarRecibo, conferirArtefatos } = await import(
     pathToFileURL(`${p.snapshot}/scripts/servidor/recibos.mjs`).href
