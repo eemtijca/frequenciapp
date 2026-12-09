@@ -763,6 +763,11 @@ func conferirConjuntoGoLocal(ctx context.Context, pasta *pastaLegada, reg regist
 		if !ok {
 			return nil, false, nil
 		}
+		if info.Size() > limite {
+			// O tamanho já observado comprova a divergência deste conjunto:
+			// ele fica fora sem leitura do conteúdo, e os demais seguem.
+			return nil, false, nil
+		}
 		sha, err := pasta.ler(ctx, artefato.Nome, nil, limite)
 		if err != nil {
 			return nil, false, err

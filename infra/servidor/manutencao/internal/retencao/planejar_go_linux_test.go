@@ -464,6 +464,36 @@ func TestPlanejarGoLocalRecusaErroDeEnumeracaoDoConjunto(t *testing.T) {
 	}
 }
 
+func TestPlanejarGoLocalExcedenteMaisNovoNaoTiraUltimaCopiaIntegra(t *testing.T) {
+	c := prepararGoLocalQA(t)
+	c.adicionar(t, baseGoLocalAntiga, "2026-01-01T00:01:00Z", "gpg")
+	c.adicionar(t, baseGoLocalNova, "2026-04-01T00:01:00Z", "gpg")
+	// O conjunto mais novo excede o teto do sidecar (1 KiB): fica fora sem
+	// leitura, e a seleção continua com a única íntegra protegida.
+	caminhoSidecar := filepath.Join(
+		c.origem.Armazenamento, baseGoLocalNova, baseGoLocalNova+".dump.gpg.sha256",
+	)
+	if err := os.WriteFile(caminhoSidecar, []byte(strings.Repeat("x", 1025)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	antes := retratoPlanoQA(t, c.raiz)
+	plano, err := PlanejarGoLocal(t.Context(), c.origem, c.politica)
+	if err != nil {
+		t.Fatalf("excedente comprovado não deveria derrubar a seleção: %v", err)
+	}
+	if plano.Confirmados != 1 || len(plano.Candidatos) != 0 {
+		t.Fatalf("esperada a única íntegra contada e protegida: %+v", plano.Plano)
+	}
+	if len(plano.Protegidos) != 1 ||
+		plano.Protegidos[0].Base != baseGoLocalAntiga ||
+		plano.Protegidos[0].Motivo != MotivoUltimaCopiaConfirmada {
+		t.Fatalf("proteção da última íntegra divergente: %+v", plano.Protegidos)
+	}
+	if !mesmoRetratoQA(antes, retratoPlanoQA(t, c.raiz)) {
+		t.Fatal("A seleção alterou a árvore de arquivos.")
+	}
+}
+
 func TestPlanejarGoLocalPisoEIdadeSeguemContratoDoPlanejador(t *testing.T) {
 	t.Run("negativos e nulos recusam", func(t *testing.T) {
 		for nome, ajustar := range map[string]func(Politica) Politica{
