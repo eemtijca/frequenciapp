@@ -728,10 +728,16 @@ func observarConjuntosGoLocal(ctx context.Context, foto *fotoLegada, armazenamen
 		}
 		pasta, err := foto.abrir(base, armazenamento)
 		if err != nil {
-			continue
+			// A entrada existe e é diretório, mas não pôde ser enumerada com
+			// segurança (limite global, identidade ou leitura): inventário
+			// desconhecido recusa o plano inteiro, nunca vira ausência.
+			return Observacao{}, erroColetaGoLocal(ctx, err)
 		}
-		membros, confirmados := conferirConjuntoGoLocal(ctx, pasta, registros[base])
+		membros, confirmados, errConf := conferirConjuntoGoLocal(ctx, pasta, registros[base])
 		pasta.fechar()
+		if errConf != nil {
+			return Observacao{}, erroColetaGoLocal(ctx, errConf)
+		}
 		if !confirmados {
 			continue
 		}
@@ -743,25 +749,28 @@ func observarConjuntosGoLocal(ctx context.Context, foto *fotoLegada, armazenamen
 // conferirConjuntoGoLocal exige os nomes exatos do recibo, todos regulares e
 // com os hashes relidos iguais aos declarados. Divergência exclui somente este
 // conjunto da observação; ele não conta para o piso nem vira candidato.
-func conferirConjuntoGoLocal(ctx context.Context, pasta *pastaLegada, reg registro) ([]MembroObservado, bool) {
+func conferirConjuntoGoLocal(ctx context.Context, pasta *pastaLegada, reg registro) ([]MembroObservado, bool, error) {
 	if len(pasta.entradas) != len(reg.Membros) {
-		return nil, false
+		return nil, false, nil
 	}
 	membros := make([]MembroObservado, 0, len(reg.Membros))
 	for _, artefato := range reg.Membros {
 		info := pasta.entradas[artefato.Nome]
 		if info == nil || !info.Mode().IsRegular() {
-			return nil, false
+			return nil, false, nil
 		}
 		limite, ok := limites.DeNome(artefato.Nome)
 		if !ok {
-			return nil, false
+			return nil, false, nil
 		}
 		sha, err := pasta.ler(ctx, artefato.Nome, nil, limite)
-		if err != nil || sha != artefato.SHA256 {
-			return nil, false
+		if err != nil {
+			return nil, false, err
+		}
+		if sha != artefato.SHA256 {
+			return nil, false, nil
 		}
 		membros = append(membros, MembroObservado{Nome: artefato.Nome, SHA256: sha, Regular: true})
 	}
-	return membros, true
+	return membros, true, nil
 }

@@ -4,6 +4,7 @@ package retencao
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -439,6 +440,27 @@ func TestPlanejarGoLocalIncompletoOuAdulteradoNaoConta(t *testing.T) {
 				t.Fatal("A seleção alterou a árvore de arquivos.")
 			}
 		})
+	}
+}
+
+func TestPlanejarGoLocalRecusaErroDeEnumeracaoDoConjunto(t *testing.T) {
+	c := prepararGoLocalQA(t)
+	c.adicionar(t, baseGoLocalAntiga, "2026-01-01T00:01:00Z", "gpg")
+	// Estoura o limite global de entradas da retrato fotográfico ao abrir o
+	// conjunto: falha de enumeração recusa o plano inteiro em vez de apenas
+	// excluir o conjunto como se estivesse comprovadamente incompleto.
+	dir := filepath.Join(c.origem.Armazenamento, baseGoLocalAntiga)
+	for i := 0; i <= limiteEntradasLegado; i++ {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("extra-%06d", i)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plano, err := PlanejarGoLocal(t.Context(), c.origem, c.politica)
+	if !errors.Is(err, ErrRetratoGoLocal) {
+		t.Fatalf("erro de enumeração deveria recusar a seleção: %+v, %v", plano, err)
+	}
+	if !reflect.DeepEqual(plano, PlanoGoLocal{}) {
+		t.Fatalf("recusa por enumeração não pode entregar plano parcial: %+v", plano)
 	}
 }
 
