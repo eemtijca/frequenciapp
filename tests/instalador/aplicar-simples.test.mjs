@@ -1960,7 +1960,8 @@ describe("aplicar do perfil simples", () => {
     assert.equal(recargaSystemd.unidadeCarregada, novo, "o systemd ainda carrega a unidade antiga");
     assert.equal(
       chamadas.filter(
-        ({ comando, argumentos }) => comando === "systemctl" && argumentos[0] === "daemon-reload",
+        ({ comando, argumentos }) =>
+          String(comando).endsWith("systemctl") && argumentos[0] === "daemon-reload",
       ).length,
       1,
     );

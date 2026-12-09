@@ -629,7 +629,8 @@ ReadWritePaths=${estado} ${log}
     const executarBase = deps.executar;
     deps.executar = (comando, argumentos, opcoes) => {
       const resultado = executarBase(comando, argumentos, opcoes);
-      if (["go", "systemctl", "busctl", "getent"].includes(comando)) {
+      const nomeComando = path.basename(String(comando));
+      if (["go", "systemctl", "busctl", "getent"].includes(nomeComando)) {
         assert.equal(travado, true, comando);
       }
       if (comando === "busctl") {
@@ -681,14 +682,14 @@ ReadWritePaths=${estado} ${log}
         assert.ok(!argumentos[1].startsWith(path.join(raiz, "opt")));
         escrever(argumentos[argumentos.indexOf("-o") + 1], bytes, 0o755);
       }
-      if (comando === "systemctl" && argumentos[0] === "daemon-reload") {
+      if (nomeComando === "systemctl" && argumentos[0] === "daemon-reload") {
         assert.deepEqual(fs.readFileSync(binario), bytes);
         assert.equal(fs.statSync(binario).mode & 0o777, 0o755);
         if (recargaFalha) return falha("recarga simulada falhou");
         carregado = fs.readFileSync(unidade, "utf8");
         recarregado = true;
       }
-      if (comando === "systemctl" && argumentos[0] === "show") {
+      if (nomeComando === "systemctl" && argumentos[0] === "show") {
         if (argumentos.includes("--property=UnitPath")) return ok(`${path.dirname(unidade)}\n`);
         const nome = argumentos.at(-1);
         const instancia = nome.slice("frequenciapp-falha@".length, -".service".length);
