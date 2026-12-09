@@ -330,6 +330,22 @@ test(
     );
     ok(cronGo, "o plano de cron em formato Go falhou.");
     assert.doesNotMatch(cronGo.stdout, /executar backup-banco/);
+    assert.doesNotMatch(cronGo.stdout, /backup-banco\.sh/);
+    assert.match(
+      cronGo.stdout,
+      /^30 2 \* \* \* root \/usr\/bin\/systemctl start --wait frequenciapp-manutencao-backup-entrada\.service /m,
+    );
+    assert.equal(
+      cronGo.stdout.split("frequenciapp-manutencao-backup-entrada.service").length - 1,
+      1,
+    );
+    assert.deepEqual(
+      fs.existsSync("/etc/cron.d/frequenciapp")
+        ? fs.readFileSync("/etc/cron.d/frequenciapp")
+        : null,
+      cronAntes,
+      "o plano de cron em formato Go escreveu no sistema.",
+    );
     fs.rmSync(`${estadoLegado}/formato-backup.json`);
 
     fs.rmSync(`${prefixo}/perfil.json`);

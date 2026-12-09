@@ -114,13 +114,15 @@ O plano imprime as linhas de cron. Depois da revisão, repetir com `--confirmar`
 
 O cron do controlador usa a entrada `executar` e as ações estáveis `agenda`, `backup-banco`, `backup-planilhas`, `atualizar` e `renovar-certificado`. Os padrões são:
 
-| Rotina               | Ação                  | Padrão                                                          |
-| -------------------- | --------------------- | --------------------------------------------------------------- |
-| Agenda               | `agenda`              | `*/5 * * * *`, habilitada por `AGENDA_HABILITADA=true`.         |
-| Backup do banco      | `backup-banco`        | `30 2 * * *`, habilitado por `BACKUP_HABILITADO=true`.          |
-| Backup das planilhas | `backup-planilhas`    | `0 3 * * *`, habilitado por `BACKUP_PLANILHAS_HABILITADO=true`. |
-| Atualização          | `atualizar`           | `30 4 * * *`, desabilitada por `ATUALIZAR_HABILITADO=false`.    |
-| Certificado          | `renovar-certificado` | Nginx com ACME, horário de `CERTBOT_RENOVAR_HORARIO`.           |
+| Rotina               | Ação                                                                                             | Padrão                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| Agenda               | `agenda`                                                                                         | `*/5 * * * *`, habilitada por `AGENDA_HABILITADA=true`.         |
+| Backup do banco      | `backup-banco` no formato legado; entrada candidata via `systemctl start --wait` no formato `go` | `30 2 * * *`, habilitado por `BACKUP_HABILITADO=true`.          |
+| Backup das planilhas | `backup-planilhas`                                                                               | `0 3 * * *`, habilitado por `BACKUP_PLANILHAS_HABILITADO=true`. |
+| Atualização          | `atualizar`                                                                                      | `30 4 * * *`, desabilitada por `ATUALIZAR_HABILITADO=false`.    |
+| Certificado          | `renovar-certificado`                                                                            | Nginx com ACME, horário de `CERTBOT_RENOVAR_HORARIO`.           |
+
+Com `formato-backup.json` em `go`, a rotina de backup do banco não chama a entrada estável: o cron gerado tem uma única linha, no horário de `BACKUP_HORARIO`, executando como root `/usr/bin/systemctl start --wait frequenciapp-manutencao-backup-entrada.service`, com log em `backup.log` do perfil. Nenhuma linha chama `backup-banco` nem `backup-banco.sh` nesse formato. O plano (`--plano`) continua somente leitura. A ativação da entrada candidata depende do marcador, dos binários provisionados fora do checkout e das unidades companheiras; nenhum deles é criado por esta geração de cron. O ensaio agendado, a matriz de consumidores e a janela do corte permanecem no gate operacional.
 
 O instalador exige confirmação do fuso. `CRON_FUSO_SISTEMA` precisa ser igual a `TZ_APP`, ou `CRON_TZ` precisa ser aceito com `CRON_SUPORTA_TZ=true`. O cron do controlador não recarrega serviço nenhum; o daemon lê `/etc/cron.d`. O logrotate também não é recarregado.
 

@@ -35,7 +35,16 @@ export function gerarRotinas(p, e = lerAmbiente(p)) {
       linhas.push(`${horario(quando, agenda)} root ${entrada} ${acao} >>${p.logs}/${log}.log 2>&1`);
   };
   adicionar("AGENDA_HABILITADA", "true", "AGENDA_HORARIO", "*/5 * * * *", "agenda", "agenda");
-  if (formatoConfigurado(p.estado) !== "go")
+  if (formatoConfigurado(p.estado) === "go") {
+    // Em formato Go, o cron chama a entrada candidata; o produtor legado
+    // nunca é agendado pela entrada estável.
+    const valor = e.BACKUP_HABILITADO ?? "true";
+    exigir(["true", "false"].includes(valor), "Habilitação cron inválida.");
+    if (valor === "true")
+      linhas.push(
+        `${horario("BACKUP_HORARIO", "30 2 * * *")} root /usr/bin/systemctl start --wait frequenciapp-manutencao-backup-entrada.service >>${p.logs}/backup.log 2>&1`,
+      );
+  } else {
     adicionar(
       "BACKUP_HABILITADO",
       "true",
@@ -44,6 +53,7 @@ export function gerarRotinas(p, e = lerAmbiente(p)) {
       "backup-banco",
       "backup",
     );
+  }
   adicionar(
     "BACKUP_PLANILHAS_HABILITADO",
     "true",

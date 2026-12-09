@@ -293,19 +293,75 @@ describe("agendador systemd", () => {
     assert.equal(contemSegredo(resultado), false);
   });
 
-  it("não recria o produtor de backup legado quando o formato é Go", () => {
+  it("instala o par candidato e remove o legado quando o formato é Go", () => {
     const { raiz, caminhos } = prepararRaiz();
     escrever(
       path.join(caminhos.estadoDir, "formato-backup.json"),
       JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
     );
+    escrever(unidade(raiz, "frequenciapp-backup-banco.timer"), "timer legado\n", 0o644);
+    escrever(unidade(raiz, "frequenciapp-backup-banco.service"), "servico legado\n", 0o644);
+    const cenario = criarCenario();
+    const { ctx, chamadas } = criarCtx(raiz, cenario);
+    const resultado = executarAgendador(ctx);
+    assert.equal(resultado.estado, "concluida");
+    assert.equal(resultado.detalhes.timers.includes("frequenciapp-backup-banco.timer"), false);
+    assert.equal(resultado.detalhes.timers.includes("frequenciapp-manutencao-backup.timer"), true);
+    assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.timer")), false);
+    assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.service")), false);
+    assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-manutencao-backup.timer")));
+    assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-manutencao-backup.service")));
+    assert.equal(
+      fs.existsSync(unidade(raiz, "frequenciapp-manutencao-backup-entrada.service")),
+      false,
+    );
+    const servicoCandidato = ler(unidade(raiz, "frequenciapp-manutencao-backup.service"));
+    assert.match(
+      servicoCandidato,
+      /^ExecStart=\/usr\/local\/libexec\/frequenciapp\/frequenciapp-lancador-backup backup agendado$/m,
+    );
+    const timerCandidato = ler(unidade(raiz, "frequenciapp-manutencao-backup.timer"));
+    assert.match(timerCandidato, /^Unit=frequenciapp-manutencao-backup\.service$/m);
+    assert.equal(
+      chamadas.some(
+        (item) =>
+          item.comando === "systemctl" &&
+          ["enable", "start", "restart"].includes(item.argumentos[0]) &&
+          item.argumentos[1] === "frequenciapp-manutencao-backup.timer",
+      ),
+      false,
+    );
+
+    const segundo = criarCtx(raiz, cenario);
+    const repetido = executarAgendador(segundo.ctx);
+    assert.equal(repetido.detalhes.semMudancas, true);
+    assert.equal(
+      segundo.chamadas.some(
+        (item) => item.comando === "systemctl" && item.argumentos[0] === "daemon-reload",
+      ),
+      false,
+    );
+  });
+
+  it("mantém o par legado e remove o candidato quando o formato é legado", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(
+      path.join(caminhos.estadoDir, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "legado" }) + "\n",
+    );
+    escrever(unidade(raiz, "frequenciapp-manutencao-backup.timer"), "timer candidato\n", 0o644);
+    escrever(unidade(raiz, "frequenciapp-manutencao-backup.service"), "servico candidato\n", 0o644);
     const cenario = criarCenario();
     const { ctx } = criarCtx(raiz, cenario);
     const resultado = executarAgendador(ctx);
     assert.equal(resultado.estado, "concluida");
-    assert.equal(resultado.detalhes.timers.includes("frequenciapp-backup-banco.timer"), false);
-    assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.timer")), false);
-    assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.service")), false);
+    assert.equal(resultado.detalhes.timers.includes("frequenciapp-backup-banco.timer"), true);
+    assert.equal(resultado.detalhes.timers.includes("frequenciapp-manutencao-backup.timer"), false);
+    assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.timer")));
+    assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.service")));
+    assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-manutencao-backup.timer")), false);
+    assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-manutencao-backup.service")), false);
+    assert.match(ler(unidade(raiz, "frequenciapp-backup-banco.service")), /backup-banco\.sh/);
   });
 
   it("troca o ExecStart do template instalado sem reiniciar os timers existentes", () => {
@@ -537,7 +593,7 @@ describe("agendador cron", () => {
     assert.match(textoFinal, /atualizar\.sh" --modo main/);
   });
 
-  it("não recria a linha de backup no cron quando o formato é Go", () => {
+  it("instala uma única entrada candidata no cron quando o formato é Go", () => {
     const { raiz, caminhos } = prepararRaiz();
     escrever(
       path.join(caminhos.estadoDir, "formato-backup.json"),
@@ -558,8 +614,50 @@ describe("agendador cron", () => {
         item.comando === "bash" && String(item.argumentos[0]).endsWith("instalar-rotinas.sh"),
     );
     assert.equal(chamada.opcoes.env.BACKUP_HABILITADO, "false");
-    const texto = ler(path.join(raiz, "etc/cron.d/frequenciapp"));
+    const caminhoCron = path.join(raiz, "etc/cron.d/frequenciapp");
+    const texto = ler(caminhoCron);
     assert.equal(texto.includes("backup-banco.sh"), false);
+    const entradas = texto
+      .split("\n")
+      .filter((linha) => linha.includes("frequenciapp-manutencao-backup-entrada.service"));
+    assert.equal(entradas.length, 1);
+    assert.match(
+      entradas[0],
+      /^30 2 \* \* \* root \/usr\/bin\/systemctl start --wait frequenciapp-manutencao-backup-entrada\.service /,
+    );
+
+    const segundo = criarCtx(raiz, cenario);
+    const repetido = executarAgendador(segundo.ctx);
+    assert.equal(repetido.detalhes.semMudancas, true);
+    const textoFinal = ler(caminhoCron);
+    assert.equal(
+      textoFinal
+        .split("\n")
+        .filter((linha) => linha.includes("frequenciapp-manutencao-backup-entrada.service")).length,
+      1,
+    );
+    assert.equal(textoFinal.includes("backup-banco.sh"), false);
+  });
+
+  it("mantém a linha legada no cron quando o formato é legado", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(
+      path.join(caminhos.estadoDir, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "legado" }) + "\n",
+    );
+    const cenario = criarCenario({
+      iniciador: "openrc",
+      temSystemctl: false,
+      fusoHost: "America/Fortaleza",
+      permitirInstavel: true,
+      configuracao: { agendador: "cron" },
+    });
+    const { ctx } = criarCtx(raiz, cenario);
+    const resultado = executarAgendador(ctx);
+    assert.equal(resultado.detalhes.agendador, "cron");
+    const texto = ler(path.join(raiz, "etc/cron.d/frequenciapp"));
+    assert.equal(texto.split("\n").filter((linha) => linha.includes("backup-banco.sh")).length, 1);
+    assert.equal(texto.includes("frequenciapp-manutencao-backup-entrada.service"), false);
   });
 });
 
