@@ -54,14 +54,35 @@ backup_remoto_confirmado() {
     "$arquivo" >/dev/null 2>&1
 }
 
+sincronizar_caminho() {
+  local caminho="$1"
+  if ! node --input-type=module - "$caminho" <<'NODE'
+import fs from "node:fs";
+const fd = fs.openSync(process.argv[2], fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+try {
+  fs.fsyncSync(fd);
+} finally {
+  fs.closeSync(fd);
+}
+NODE
+  then
+    erro "Não foi possível persistir $caminho antes de prosseguir."
+  fi
+}
+
 # O formato é inicializado apenas quando o arquivo não existe. Um marcador
-# inválido é erro, nunca ausência silenciosa.
+# inválido é erro, nunca ausência silenciosa. Bytes, posse e entrada do
+# diretório são persistidos antes de qualquer retorno de sucesso.
 exigir_ou_inicializar_formato_legado() {
-  local arquivo="${ESTADO_DIR:-}/formato-backup.json" temporario
+  local arquivo="${ESTADO_DIR:-}/formato-backup.json" temporario existia_dir=1
   [ -n "${ESTADO_DIR:-}" ] || erro "ESTADO_DIR não definido."
   if [ ! -e "$arquivo" ] && [ ! -L "$arquivo" ]; then
+    [ -d "$ESTADO_DIR" ] || existia_dir=0
     mkdir -p "$ESTADO_DIR"
     chmod 700 "$ESTADO_DIR" 2>/dev/null || true
+    if [ "$existia_dir" -eq 0 ]; then
+      sincronizar_caminho "$(dirname -- "$ESTADO_DIR")"
+    fi
     temporario="$arquivo.tmp.$$"
     rm -f -- "$temporario"
     if ! (set -C; printf '{"versao":1,"formato":"legado"}\n' >"$temporario") 2>/dev/null; then
@@ -75,14 +96,18 @@ exigir_ou_inicializar_formato_legado() {
         erro "Não foi possível entregar o formato de backup à conta do estado."
       fi
     fi
+    sincronizar_caminho "$temporario"
     if ! ln -- "$temporario" "$arquivo" 2>/dev/null; then
       rm -f -- "$temporario"
       if [ -e "$arquivo" ] || [ -L "$arquivo" ]; then
         exigir_formato_legado
+        sincronizar_caminho "$arquivo"
+        sincronizar_caminho "$ESTADO_DIR"
         return 0
       fi
       erro "Não foi possível inicializar o formato de backup."
     fi
+    sincronizar_caminho "$ESTADO_DIR"
     rm -f -- "$temporario"
     [ -f "$arquivo" ] && [ ! -L "$arquivo" ] ||
       erro "Não foi possível inicializar o formato de backup."
@@ -90,6 +115,8 @@ exigir_ou_inicializar_formato_legado() {
     return 0
   fi
   exigir_formato_legado
+  sincronizar_caminho "$arquivo"
+  sincronizar_caminho "$ESTADO_DIR"
 }
 
 ler_formato_backup() {

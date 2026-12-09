@@ -185,6 +185,20 @@ function prepararInstalacao({
   );
   fs.chmodSync(path.join(configuracao, "app.env"), 0o600);
   fs.chmodSync(path.join(configuracao, "ops.env"), 0o600);
+  fs.writeFileSync(
+    path.join(configuracao, "identidade.json"),
+    `${JSON.stringify({ trava: "alvo-sintetico" })}\n`,
+    { mode: 0o600 },
+  );
+  fs.chmodSync(path.join(configuracao, "identidade.json"), 0o600);
+  const estadoDir = path.join(raiz, "var", "lib", "frequenciapp");
+  fs.mkdirSync(estadoDir, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(
+    path.join(estadoDir, "formato-backup.json"),
+    `${JSON.stringify({ versao: 1, formato: "legado" })}\n`,
+    { mode: 0o600 },
+  );
+  fs.chmodSync(path.join(estadoDir, "formato-backup.json"), 0o600);
   return { caminho };
 }
 
@@ -206,6 +220,35 @@ function prepararBackup(raiz) {
     },
   );
   assert.equal(resultado.status, 0, resultado.stderr);
+}
+
+// Fonte legível sem os marcadores do contrato, como no predecessor anterior
+// ao par produzido e à conferência explícita do recibo.
+function predecessorBackup(raiz) {
+  const script = path.join(raiz, "opt", "frequenciapp", "scripts", "servidor", "backup-banco.sh");
+  const texto = fs
+    .readFileSync(script, "utf8")
+    .replaceAll("BACKUP_PRODUZIDO_JSON", "BACKUP_PRODUZXDO_JSON")
+    .replaceAll("--recibo-sha256", "--recibo-sha25x");
+  fs.writeFileSync(script, texto, { mode: 0o755 });
+  fs.chmodSync(script, 0o755);
+}
+
+function reescreverEscopoBackup(raiz, { banco, remoto }) {
+  const backupDir = path.join(raiz, "var", "backups", "frequenciapp", "banco");
+  const estadoDir = path.join(raiz, "var", "lib", "frequenciapp");
+  const reciboNome = fs.readdirSync(backupDir).find((n) => n.endsWith(".confirmado.json"));
+  assert.ok(reciboNome);
+  for (const caminho of [
+    path.join(backupDir, reciboNome),
+    path.join(estadoDir, "recibos", reciboNome),
+  ]) {
+    const dados = JSON.parse(fs.readFileSync(caminho, "utf8"));
+    dados.escopo.banco = banco;
+    dados.remoto = remoto;
+    fs.writeFileSync(caminho, `${JSON.stringify(dados)}\n`, { mode: 0o600 });
+    fs.chmodSync(caminho, 0o600);
+  }
 }
 
 function escreverEstadoAtualizador(raiz, dados) {
@@ -334,7 +377,7 @@ describe("canal mostrar", () => {
     const estadoAntes = fs.readFileSync(caminhoEstado(raiz), "utf8");
     const chamadas = [];
     const resultado = executar(["canal", "mostrar", "--json"], criarDeps({ raiz, chamadas }));
-    assert.equal(resultado.codigo, 0, resultado.stderr);
+    assert.equal(resultado.codigo, 0, resultado.stdout + resultado.stderr);
     assert.equal(resultado.json.comando, "canal mostrar");
     assert.equal(resultado.json.ok, true);
     assert.equal(resultado.json.canal, "release");
@@ -374,20 +417,22 @@ describe("canal mostrar", () => {
 });
 
 describe("canal definir sem aplicar", () => {
-  it("grava apenas a preferência e mantém o commit instalado", () => {
+  it("planejar não grava a preferência e mantém o commit instalado", () => {
     const { raiz, commits } = prepararRepositorio();
     prepararInstalacao({ raiz, commit: commits.A, tag: "v1.0.0" });
+    const estadoAntes = fs.readFileSync(caminhoEstado(raiz));
     const chamadas = [];
     const resultado = executar(
       ["canal", "definir", "release", "--tag", "v1.1.0", "--planejar", "--json"],
       criarDeps({ raiz, chamadas }),
     );
-    assert.equal(resultado.codigo, 0, resultado.stderr);
+    assert.equal(resultado.codigo, 0, resultado.stdout + resultado.stderr);
     assert.equal(resultado.json.ok, true);
     assert.equal(resultado.json.dry_run, true);
+    assert.deepEqual(fs.readFileSync(caminhoEstado(raiz)), estadoAntes);
     const estado = lerEstado({ caminho: caminhoEstado(raiz) }).estado;
     assert.equal(estado.canal, "release");
-    assert.equal(estado.tag, "v1.1.0");
+    assert.equal(estado.tag, "v1.0.0");
     assert.equal(estado.commit, commits.A);
     assert.equal(estado.digest, DIGEST);
     assert.ok(resultado.json.avisos.some((item) => item.codigo === "A_PREFERENCIA"));
@@ -423,7 +468,7 @@ describe("canal definir release com aplicação", () => {
       ["canal", "definir", "release", "--tag", "v1.1.0", "--aplicar", "--sim", "--json"],
       criarDeps({ raiz, chamadas }),
     );
-    assert.equal(resultado.codigo, 0, resultado.stderr);
+    assert.equal(resultado.codigo, 0, resultado.stdout + resultado.stderr);
     assert.equal(resultado.json.ok, true);
     assert.equal(resultado.json.dry_run, false);
     const backup = indiceChamada(chamadas, "backup-banco.sh");
@@ -548,7 +593,7 @@ describe("canal definir main", () => {
       ["canal", "definir", "main", "--permitir-instavel", "--aplicar", "--sim", "--json"],
       criarDeps({ raiz, chamadas }),
     );
-    assert.equal(resultado.codigo, 0, resultado.stderr);
+    assert.equal(resultado.codigo, 0, resultado.stdout + resultado.stderr);
     const chamada = chamadasDeScript(chamadas, "atualizar.sh")[0];
     assert.deepEqual(chamada.argumentos.slice(1, 3), ["--modo", "main"]);
     const estado = lerEstado({ caminho: caminhoEstado(raiz) }).estado;
@@ -609,11 +654,42 @@ describe("canal definir com downgrade", () => {
       ],
       criarDeps({ raiz, chamadas }),
     );
-    assert.equal(resultado.codigo, 0, resultado.stderr);
+    assert.equal(resultado.codigo, 0, resultado.stdout + resultado.stderr);
     assert.ok(chamadasDeScript(chamadas, "backup-banco.sh").length > 0);
     const estado = lerEstado({ caminho: caminhoEstado(raiz) }).estado;
     assert.equal(estado.tag, "v1.1.0");
     assert.equal(estado.commit, commits.B);
+  });
+
+  it("recusa troca aplicada com fonte anterior antes de preferência, rotinas e backup", () => {
+    const { raiz, commits } = prepararRepositorio();
+    prepararInstalacao({ raiz, commit: commits.D, tag: "v1.2.0" });
+    prepararBackup(raiz);
+    predecessorBackup(raiz);
+    const estadoAntes = fs.readFileSync(caminhoEstado(raiz));
+    const opsAntes = fs.readFileSync(path.join(raiz, "etc/frequenciapp/ops.env"));
+    const chamadas = [];
+    const resultado = executar(
+      [
+        "canal",
+        "definir",
+        "release",
+        "--tag",
+        "v1.1.0",
+        "--permitir-downgrade",
+        "--aplicar",
+        "--sim",
+        "--json",
+      ],
+      criarDeps({ raiz, chamadas }),
+    );
+    assert.notEqual(resultado.codigo, 0, resultado.stdout);
+    assert.match(resultado.stdout + resultado.stderr, /anterior ao contrato/);
+    assert.deepEqual(fs.readFileSync(caminhoEstado(raiz)), estadoAntes);
+    assert.deepEqual(fs.readFileSync(path.join(raiz, "etc/frequenciapp/ops.env")), opsAntes);
+    assert.equal(chamadasDeScript(chamadas, "backup-banco.sh").length, 0);
+    assert.equal(chamadasDeScript(chamadas, "atualizar.sh").length, 0);
+    assert.equal(chamadas.filter((item) => item.comando === "systemctl").length, 0);
   });
 
   it("planeja downgrade autorizado com backup existente íntegro", () => {
@@ -625,6 +701,7 @@ describe("canal definir com downgrade", () => {
       fs.readFileSync(path.join(raiz, "var/lib/frequenciapp/ultimo-backup.json"), "utf8"),
     ).recibo;
     gravarEstado(estadoBackup, { caminho: caminhoEstado(raiz) });
+    const estadoAntes = fs.readFileSync(caminhoEstado(raiz));
     const chamadas = [];
     const resultado = executar(
       [
@@ -640,14 +717,110 @@ describe("canal definir com downgrade", () => {
       ],
       criarDeps({ raiz, chamadas }),
     );
-    assert.equal(resultado.codigo, 0, resultado.stderr);
+    assert.equal(resultado.codigo, 0, resultado.stdout + resultado.stderr);
     assert.equal(resultado.json.ok, true);
     assert.equal(resultado.json.dry_run, true);
     assert.equal(lerEstado({ caminho: caminhoEstado(raiz) }).estado.commit, commits.D);
+    // Com tag-alvo diferente da registrada, nem o arquivo de estado inteiro
+    // pode mudar num plano (gravarPreferencia não roda em simulação).
+    assert.deepEqual(fs.readFileSync(caminhoEstado(raiz)), estadoAntes);
     const conferencias = chamadasDeScript(chamadas, "backup-banco.sh");
     assert.equal(conferencias.length, 1);
     assert.equal(conferencias[0].argumentos.includes("--sem-escrita"), true);
     assert.equal(chamadasDeScript(chamadas, "atualizar.sh").length, 0);
+  });
+
+  it("planeja downgrade sem recibo registrado selecionando pelo catálogo", () => {
+    const { raiz, commits } = prepararRepositorio();
+    prepararInstalacao({ raiz, commit: commits.D, tag: "v1.2.0" });
+    prepararBackup(raiz);
+    const estadoAntes = fs.readFileSync(caminhoEstado(raiz));
+    const chamadas = [];
+    const resultado = executar(
+      [
+        "canal",
+        "definir",
+        "release",
+        "--tag",
+        "v1.1.0",
+        "--permitir-downgrade",
+        "--sim",
+        "--planejar",
+        "--json",
+      ],
+      criarDeps({ raiz, chamadas }),
+    );
+    assert.equal(resultado.codigo, 0, resultado.stdout + resultado.stderr);
+    assert.equal(resultado.json.ok, true);
+    assert.deepEqual(fs.readFileSync(caminhoEstado(raiz)), estadoAntes);
+    const conferencias = chamadasDeScript(chamadas, "backup-banco.sh");
+    assert.equal(conferencias.length, 1);
+    assert.equal(conferencias[0].argumentos.includes("--sem-escrita"), true);
+    assert.equal(chamadasDeScript(chamadas, "atualizar.sh").length, 0);
+  });
+
+  it("planeja downgrade com recibo da instalação expirado usando outra cópia do catálogo", () => {
+    const { raiz, commits } = prepararRepositorio();
+    prepararInstalacao({ raiz, commit: commits.D, tag: "v1.2.0" });
+    prepararBackup(raiz);
+    const estadoBackup = lerEstado({ caminho: caminhoEstado(raiz) }).estado;
+    estadoBackup.backup.ultimoRecibo = "frequenciapp-20200101T000000Z-0000abcd.confirmado.json";
+    gravarEstado(estadoBackup, { caminho: caminhoEstado(raiz) });
+    const estadoAntes = fs.readFileSync(caminhoEstado(raiz));
+    const chamadas = [];
+    const resultado = executar(
+      [
+        "canal",
+        "definir",
+        "release",
+        "--tag",
+        "v1.1.0",
+        "--permitir-downgrade",
+        "--sim",
+        "--planejar",
+        "--json",
+      ],
+      criarDeps({ raiz, chamadas }),
+    );
+    assert.equal(resultado.codigo, 0, resultado.stdout + resultado.stderr);
+    assert.equal(resultado.json.ok, true);
+    assert.deepEqual(fs.readFileSync(caminhoEstado(raiz)), estadoAntes);
+    assert.equal(chamadasDeScript(chamadas, "backup-banco.sh").length, 1);
+  });
+
+  it("planeja downgrade com banco não padrão do app.env e remoto do ops.env", () => {
+    const { raiz, commits } = prepararRepositorio();
+    prepararInstalacao({ raiz, commit: commits.D, tag: "v1.2.0" });
+    prepararBackup(raiz);
+    reescreverEscopoBackup(raiz, { banco: "outro-banco", remoto: "remoto:teste" });
+    const appEnv = path.join(raiz, "etc/frequenciapp/app.env");
+    fs.writeFileSync(
+      appEnv,
+      fs.readFileSync(appEnv, "utf8").replace("POSTGRES_DB=frequencia", "POSTGRES_DB=outro-banco"),
+      { mode: 0o600 },
+    );
+    const opsEnv = path.join(raiz, "etc/frequenciapp/ops.env");
+    fs.appendFileSync(opsEnv, "BACKUP_REMOTO=remoto:teste\n");
+    const estadoAntes = fs.readFileSync(caminhoEstado(raiz));
+    const chamadas = [];
+    const resultado = executar(
+      [
+        "canal",
+        "definir",
+        "release",
+        "--tag",
+        "v1.1.0",
+        "--permitir-downgrade",
+        "--sim",
+        "--planejar",
+        "--json",
+      ],
+      criarDeps({ raiz, chamadas }),
+    );
+    assert.equal(resultado.codigo, 0, resultado.stdout + resultado.stderr);
+    assert.equal(resultado.json.ok, true);
+    assert.deepEqual(fs.readFileSync(caminhoEstado(raiz)), estadoAntes);
+    assert.equal(chamadasDeScript(chamadas, "backup-banco.sh").length, 1);
   });
 
   it("recusa downgrade autorizado com estado incerto", () => {
@@ -841,7 +1014,7 @@ describe("canal definir com falhas", () => {
       ["canal", "definir", "release", "--tag", "v1.1.0", "--aplicar", "--sim", "--json"],
       deps,
     );
-    assert.equal(resultado.codigo, 0, resultado.stderr);
+    assert.equal(resultado.codigo, 0, resultado.stdout + resultado.stderr);
     const conferencias = chamadasDeScript(chamadas, "backup-banco.sh").filter((chamada) =>
       chamada.argumentos.includes("--verificar"),
     );

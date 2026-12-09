@@ -255,6 +255,12 @@ function preparar(t, ajustes = {}) {
         fs.writeFileSync(args[args.indexOf("-o") + 1], "binário sintético", { mode: 0o755 });
         return ok("");
       }
+      if (comando === "psql") {
+        return real(comando, args, {
+          ...opcoes,
+          env: { ...opcoes.env, PATH: env.PATH },
+        });
+      }
       if (comando === "id") return ok(args[0] === "-nG" ? `${usuarioServico} docker` : "1000");
       if (comando === "timedatectl") return ok("Timezone=America/Fortaleza");
       if (comando === "systemctl") return ok("active");
@@ -635,7 +641,8 @@ test("planejamento de canal usa autoridade real e não altera backup, trava ou r
   assert.equal(resultado.dados.dry_run, true);
   const estado = ler(path.join(f.raiz, "var/lib/frequenciapp/instalacao.json"));
   assert.equal(estado.commit, f.commits.alvo);
-  assert.equal(estado.tag, "v1.0.0");
+  // Planejar não grava a preferência: a tag instalada permanece a aplicada.
+  assert.equal(estado.tag, "v1.1.0");
   assert.deepEqual([...fotografar(diretorios)], [...antes]);
 });
 
@@ -759,6 +766,70 @@ test("URL produz escopo de banco comprovado e verifica sem credenciais no argv",
     eventos.split("\n").filter((l) => l && JSON.parse(l).tipo === "banco-url").length,
     3,
   );
+});
+
+test("URL retoma sem registro observando banco e cluster antes de selecionar", (t) => {
+  const f = preparar(t);
+  assert.equal(f.aplicar().codigo, 0);
+  f.configurarUrl();
+  assert.equal(f.backup().status, 0);
+  const p = ler(f.ponteiro);
+  const instalacao = ler(path.join(f.estadoDir, "instalacao.json"));
+  instalacao.backup.ultimoRecibo = null;
+  instalacao.backup.verificadoEm = "2026-11-11T12:00:00Z";
+  json(path.join(f.estadoDir, "instalacao.json"), instalacao);
+  gravar(f.eventos, "");
+  const retomado = f.aplicar(["--retomar", "--desde-etapa", "backup-inicial"]);
+  assert.equal(retomado.codigo, 0, JSON.stringify(retomado.dados.erros));
+  assert.equal(
+    retomado.dados.etapas.find((e) => e.id === "backup-inicial").detalhes.recibo,
+    p.recibo,
+  );
+  const tipos = fs
+    .readFileSync(f.eventos, "utf8")
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l).tipo);
+  assert.ok(tipos.includes("banco-url"), tipos.join(","));
+  assert.ok(tipos.includes("cluster-url"), tipos.join(","));
+});
+
+test("URL retoma com registro utilizável sem observar a conexão", (t) => {
+  const f = preparar(t);
+  assert.equal(f.aplicar().codigo, 0);
+  f.configurarUrl();
+  assert.equal(f.backup().status, 0);
+  const instalacao = ler(path.join(f.estadoDir, "instalacao.json"));
+  instalacao.backup.ultimoRecibo = ler(f.ponteiro).recibo;
+  instalacao.backup.verificadoEm = "2026-11-11T12:00:00Z";
+  json(path.join(f.estadoDir, "instalacao.json"), instalacao);
+  const chamadasAntes = f.chamadas.length;
+  const retomado = f.aplicar(["--retomar", "--desde-etapa", "backup-inicial"]);
+  assert.equal(retomado.codigo, 0, JSON.stringify(retomado.dados.erros));
+  // A observação nova do instalador chamaria psql direto via executarEtapa;
+  // o psql interno do verificador oficial roda dentro do processo bash.
+  assert.equal(
+    f.chamadas.slice(chamadasAntes).some((c) => c.comando === "psql"),
+    false,
+  );
+});
+
+test("URL sem registro recusa com diagnóstico específico quando a observação falha", (t) => {
+  const f = preparar(t);
+  assert.equal(f.aplicar().codigo, 0);
+  f.configurarUrl();
+  assert.equal(f.backup().status, 0);
+  const instalacao = ler(path.join(f.estadoDir, "instalacao.json"));
+  instalacao.backup.ultimoRecibo = null;
+  instalacao.backup.verificadoEm = "2026-11-11T12:00:00Z";
+  json(path.join(f.estadoDir, "instalacao.json"), instalacao);
+  f.mudarTransporte({ falharClusterUrl: true });
+  const backupsAntes = f.resultadosBackup.length;
+  const retomado = f.aplicar(["--retomar", "--desde-etapa", "backup-inicial"]);
+  assert.notEqual(retomado.codigo, 0);
+  assert.match(JSON.stringify(retomado.dados.erros), /identidade do banco URL/);
+  assert.equal(f.resultadosBackup.length, backupsAntes);
 });
 
 test("URL confere em modo somente leitura sem alterar o estado nem criar temporários", (t) => {

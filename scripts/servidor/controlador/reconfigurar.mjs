@@ -81,6 +81,23 @@ function reconhecer(p, destino, adotar) {
   }
   return { cron, logrotate };
 }
+// A geração anterior só é reconfigurável se conservar o contrato do par
+// produzido. A verificação é somente leitura e vale para plano e confirmação.
+function exigirSnapshotCompativel(p) {
+  const lerSnapshot = (nome) => {
+    try {
+      return fs.readFileSync(`${p.snapshot}/${nome}`, "utf8");
+    } catch {
+      return "";
+    }
+  };
+  exigir(
+    lerSnapshot("scripts/servidor/atualizar.sh").includes("extrair-produzido") &&
+      lerSnapshot("scripts/servidor/backup-banco.sh").includes("BACKUP_PRODUZIDO_JSON"),
+    "Geração anterior incompatível com o contrato do produtor; atualize a instalação antes de reconfigurar.",
+  );
+}
+
 function gerarSnapshot(p, operacao, atualizarControlador = true) {
   const base = `${p.prefixo}/geracoes`;
   if (!existe(base)) {
@@ -128,14 +145,6 @@ function gerarSnapshot(p, operacao, atualizarControlador = true) {
     manifesto[nome] = hash(bytes);
   }
   exclusivo(`${snapshot}/manifesto.json`, manifesto);
-  if (atualizarControlador) {
-    const atualizar = fs.readFileSync(`${snapshot}/scripts/servidor/atualizar.sh`, "utf8");
-    const produtor = fs.readFileSync(`${snapshot}/scripts/servidor/backup-banco.sh`, "utf8");
-    exigir(
-      atualizar.includes("extrair-produzido") && produtor.includes("BACKUP_PRODUZIDO_JSON"),
-      "Geração anterior incompatível com o contrato do produtor; atualize a instalação antes de reconfigurar.",
-    );
-  }
 
   if (atualizarControlador) {
     const sonda = spawnSync(
@@ -285,6 +294,7 @@ export function reconfigurarRotinas(arquivo, args) {
       configAntes?.equals(configDepois) &&
       rotinas.cron.equals(Buffer.from(desejado.cron)) &&
       rotinas.logrotate.equals(Buffer.from(desejado.logrotate));
+    exigirSnapshotCompativel(p);
     if (plano || semMudancas) {
       console.log(
         JSON.stringify({
@@ -451,6 +461,9 @@ export function alterarPoliticaMigracoes(arquivo, args) {
     }
     if (!retomada) {
       const operacao = randomUUID();
+      // Sem a guarda de contrato: esta geração preserva os scripts
+      // operacionais anteriores (atualizarControlador=false) e não publica
+      // nenhuma geração dependente do contrato novo do produtor.
       const geracao = gerarSnapshot(p, operacao, false);
       const q = {
         ...p,

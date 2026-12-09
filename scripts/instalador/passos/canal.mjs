@@ -5,10 +5,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { lerEstadoAtualizador } from "../estado.mjs";
 import {
+  exigirContratoProdutorVerificador,
+  exigirContratoVerificador,
   extrairConjuntoProduzido,
   formatoConfigurado,
-  produtorSuportaPar,
-  verificadorSuportaRecibo,
 } from "../../servidor/backup-compat.mjs";
 import {
   ambienteBackup,
@@ -168,54 +168,38 @@ function lerOps(ctx) {
   }
 }
 
+function lerApp(ctx) {
+  try {
+    return lerEnv(fs.readFileSync(ctx.caminhos.appEnv, "utf8")).mapa;
+  } catch {
+    return new Map();
+  }
+}
+
 function ambienteProvaCanal(ctx, estadoDir, backupDir) {
-  const ops = lerOps(ctx);
+  // Escopo efetivo inteiro: app.env é fonteado antes do ops.env (ops vence),
+  // como no produtor. POSTGRES_DB vive no app.env; BACKUP_REMOTO, no ops.env.
+  const mapa = new Map([...lerApp(ctx), ...lerOps(ctx)]);
   let identidade = {};
   try {
     identidade = JSON.parse(fs.readFileSync(ctx.caminhos.identidade, "utf8"));
   } catch {}
   return {
     ...ambienteBackup(ctx),
-    SERVIDOR_ALVO_CHAVE: ops.get("SERVIDOR_ALVO_CHAVE") || identidade.trava || "",
+    SERVIDOR_ALVO_CHAVE: mapa.get("SERVIDOR_ALVO_CHAVE") || identidade.trava || "",
     BACKUP_BANCO_VERIFICADO:
-      ops.get("BACKUP_BANCO_VERIFICADO") || ops.get("POSTGRES_DB") || "frequencia",
-    DATABASE_SCHEMA: ops.get("DATABASE_SCHEMA") || "public",
+      mapa.get("BACKUP_BANCO_VERIFICADO") || mapa.get("POSTGRES_DB") || "frequencia",
+    DATABASE_SCHEMA: mapa.get("DATABASE_SCHEMA") || "public",
+    BACKUP_REMOTO: mapa.get("BACKUP_REMOTO") ?? "",
     ESTADO_DIR: estadoDir,
     BACKUP_BANCO_DIR: backupDir,
   };
 }
 
-function lerReciboSelecionado(ctx, backupDir, nomeRecibo) {
-  const caminho = path.join(backupDir, nomeRecibo);
-  let recibo;
-  try {
-    recibo = JSON.parse(fs.readFileSync(caminho, "utf8"));
-  } catch {
-    throw falha("E_BACKUP", "O recibo do backup selecionado não foi encontrado.", {
-      documentacao: "docs/instalador.md#backup",
-    });
-  }
-  const dump = (recibo.artefatos ?? []).find(
-    (a) => a.nome === `${recibo.base}.dump.${recibo.criptografia}`,
-  );
-  if (!dump || recibo.base + ".confirmado.json" !== nomeRecibo) {
-    throw falha("E_BACKUP", "O recibo selecionado não informa o dump do conjunto.", {
-      documentacao: "docs/instalador.md#backup",
-    });
-  }
-  return {
-    recibo: nomeRecibo,
-    reciboSha256: sha256Arquivo(caminho),
-    arquivo: dump.nome,
-    sha256: dump.sha256,
-  };
-}
-
 function selecionarHistorico(ctx, estadoDir, backupDir) {
-  const registrado = ctx.estado?.backup?.ultimoRecibo;
-  if (typeof registrado === "string" && PADRAO_RECIBO.test(registrado)) {
-    return lerReciboSelecionado(ctx, backupDir, registrado);
-  }
+  // O plano não produz backup novo, logo não há par vinculado à operação:
+  // a seleção parte sempre do catálogo independente, no escopo efetivo.
+  // O recibo registrado da instalação não veta nem substitui essa seleção.
   const prova = executarEtapa(
     ctx,
     "node",
@@ -256,12 +240,10 @@ function conferirReciboBackup(ctx, somenteLeitura = false, produzido = null) {
   const estadoDir = String(ops.get("ESTADO_DIR") ?? "") || ctx.caminhos.estadoDir;
   const backupDir = String(ops.get("BACKUP_BANCO_DIR") ?? "") || ctx.caminhos.backupBancoDir;
   const script = path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh");
-  if (!verificadorSuportaRecibo(script)) {
-    throw falha(
-      "E_BACKUP",
-      "A fonte instalada não suporta a conferência explícita do recibo; atualize a instalação a partir da fonte nova antes de repetir.",
-      { documentacao: "docs/instalador.md#backup" },
-    );
+  try {
+    exigirContratoVerificador(script);
+  } catch (erro) {
+    throw falha("E_BACKUP", erro.message, { documentacao: "docs/instalador.md#backup" });
   }
   const selecionado = produzido ?? selecionarHistorico(ctx, estadoDir, backupDir);
   const recibo = String(selecionado.recibo ?? "");
@@ -354,17 +336,22 @@ export function conferirBackupExistente(ctx) {
   return conferirReciboBackup(ctx, true);
 }
 
+// Guarda única dos contratos do produtor e do verificador da fonte
+// instalada, antes de qualquer efeito da troca de canal.
+export function exigirContratosBackup(ctx) {
+  const script = path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh");
+  try {
+    exigirContratoProdutorVerificador(script);
+  } catch (erro) {
+    throw falha("E_BACKUP", erro.message, { documentacao: "docs/instalador.md#backup" });
+  }
+}
+
 // Executa um backup novo e confirma o recibo antes da troca de canal.
 export function executarBackupConfirmado(ctx) {
   exigirFormatoLegado(ctx);
   const script = path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh");
-  if (!produtorSuportaPar(script)) {
-    throw falha(
-      "E_BACKUP",
-      "A fonte instalada é anterior ao contrato do conjunto produzido; atualize a instalação a partir da fonte nova antes de repetir a troca.",
-      { documentacao: "docs/instalador.md#backup" },
-    );
-  }
+  exigirContratosBackup(ctx);
   const resultado = executarEtapa(ctx, "bash", [script], { timeout: 3600000 });
   if (resultado.status !== 0) {
     throw falha("E_BACKUP", "O backup anterior à troca de canal falhou.", {

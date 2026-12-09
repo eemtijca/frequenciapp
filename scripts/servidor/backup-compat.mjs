@@ -502,27 +502,82 @@ export function extrairConjuntoProduzido(saida) {
   };
 }
 
-export function produtorSuportaPar(caminho) {
+// Sondas de contrato da fonte instalada: distinguem fonte compatível,
+// predecessor legível sem o marcador e fonte ilegível. Erro de leitura
+// nunca significa compatibilidade.
+function sondarMarcador(caminho, marcador) {
+  let info;
   try {
-    return fs.readFileSync(caminho, "utf8").includes("BACKUP_PRODUZIDO_JSON");
+    info = fs.lstatSync(caminho);
   } catch {
-    return true;
+    return "ilegivel";
+  }
+  if (info.isSymbolicLink() || !info.isFile()) return "ilegivel";
+  try {
+    return fs.readFileSync(caminho, "utf8").includes(marcador) ? "suporta" : "incompativel";
+  } catch {
+    return "ilegivel";
   }
 }
 
-export function verificadorSuportaRecibo(caminho) {
+export function suporteProdutor(caminho) {
+  return sondarMarcador(caminho, "BACKUP_PRODUZIDO_JSON");
+}
+
+export function suporteVerificador(caminho) {
+  return sondarMarcador(caminho, "--recibo-sha256");
+}
+
+function erroContrato(causa, mensagem) {
+  const erro = new Error(mensagem);
+  erro.causa = causa;
+  return erro;
+}
+
+const CONTRATO_ILEGIVEL =
+  "A fonte instalada do backup está ilegível ou inacessível; preserve os artefatos e diagnostique a instalação antes de repetir.";
+
+export function exigirContratoProdutorVerificador(caminho) {
+  const produtor = suporteProdutor(caminho);
+  if (produtor === "ilegivel") throw erroContrato("ilegivel", CONTRATO_ILEGIVEL);
+  if (produtor === "incompativel")
+    throw erroContrato(
+      "incompativel",
+      "A fonte instalada é anterior ao contrato do conjunto produzido; atualize a instalação a partir da fonte nova antes de repetir.",
+    );
+  exigirContratoVerificador(caminho);
+}
+
+export function exigirContratoVerificador(caminho) {
+  const verificador = suporteVerificador(caminho);
+  if (verificador === "ilegivel") throw erroContrato("ilegivel", CONTRATO_ILEGIVEL);
+  if (verificador === "incompativel")
+    throw erroContrato(
+      "incompativel",
+      "A fonte instalada não suporta a conferência explícita do recibo; atualize a instalação a partir da fonte nova antes de repetir.",
+    );
+}
+
+function sincronizarCaminho(caminho) {
+  const fd = fs.openSync(caminho, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
   try {
-    return fs.readFileSync(caminho, "utf8").includes("--recibo-sha256");
-  } catch {
-    return true;
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
   }
 }
 
 export function inicializarFormato(estadoDir) {
+  const existia = fs.existsSync(estadoDir);
   fs.mkdirSync(estadoDir, { recursive: true, mode: 0o700 });
+  if (!existia) sincronizarCaminho(path.dirname(estadoDir));
   const arquivo = path.join(estadoDir, "formato-backup.json");
   try {
     lerFormato(estadoDir);
+    // Recém-publicado por outro processo ou pré-existente: só retornar com
+    // bytes e entrada duráveis.
+    sincronizarCaminho(arquivo);
+    sincronizarCaminho(estadoDir);
     return;
   } catch (erro) {
     if (!/ausente/.test(erro.message)) throw erro;
@@ -532,14 +587,15 @@ export function inicializarFormato(estadoDir) {
   try {
     fd = fs.openSync(temporario, "wx", 0o600);
     fs.writeFileSync(fd, JSON.stringify({ versao: 1, formato: "legado" }) + "\n");
-    fs.fsyncSync(fd);
-    fs.closeSync(fd);
-    fd = undefined;
     fs.chmodSync(temporario, 0o600);
     if (typeof process.getuid === "function" && process.getuid() === 0) {
       const st = fs.statSync(estadoDir);
       fs.chownSync(temporario, st.uid, st.gid);
     }
+    // Bytes, modo e posse estáveis antes de publicar; diretório depois do link.
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = undefined;
     try {
       fs.linkSync(temporario, arquivo);
     } catch (erro) {
@@ -551,7 +607,36 @@ export function inicializarFormato(estadoDir) {
       fs.unlinkSync(temporario);
     } catch {}
   }
+  sincronizarCaminho(arquivo);
+  sincronizarCaminho(estadoDir);
   lerFormato(estadoDir);
+}
+
+// Validação estrita no ponto da intenção: existência não basta. Exige
+// marcador legado válido, regular, modo 0600, posse do dono de ESTADO_DIR e
+// durabilidade de arquivo+diretório (inclusive recém-publicado por outro
+// processo, caso em que a sincronização fecha a janela).
+export function exigirMarcadorLegadoDuravel(estadoDir) {
+  const arquivo = path.join(estadoDir, "formato-backup.json");
+  let infoDir;
+  let info;
+  try {
+    infoDir = fs.lstatSync(estadoDir);
+    info = fs.lstatSync(arquivo);
+  } catch {
+    falhar("Marcador de formato de backup ausente; operação recusada antes da intenção.");
+  }
+  if (info.isSymbolicLink() || !info.isFile())
+    falhar("Marcador de formato de backup precisa ser arquivo regular.");
+  if ((info.mode & 0o777) !== 0o600) falhar("Marcador de formato de backup precisa de modo 0600.");
+  if (info.uid !== infoDir.uid || info.gid !== infoDir.gid)
+    falhar("Marcador de formato de backup precisa pertencer à conta do diretório de estado.");
+  const dados = lerFormato(estadoDir);
+  if (dados.formato !== "legado")
+    falhar("Formato Go ainda não é aceito pelo controlador neste recorte.");
+  sincronizarCaminho(arquivo);
+  sincronizarCaminho(estadoDir);
+  return dados;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

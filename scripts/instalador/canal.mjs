@@ -583,13 +583,6 @@ function definirCanal(ctx, base, deps, opcoes, canal) {
     acao("Confere a ancestralidade e as migrações do alvo", null, false),
   );
 
-  const resultadoPreferencia = gravarPreferencia(ctx, deps, canal, alvo.tag, undefined);
-  if (resultadoPreferencia.alterou) {
-    acoes.push(acao("Grava a preferência de canal no estado", null, true));
-  } else {
-    acoes.push(acao("A preferência de canal já está registrada", null, false));
-  }
-
   if (planejar) {
     acoes.push(acao("Migra o notificador Go se a unidade systemd estiver instalada", null, true));
     acoes.push(acao("Executa backup confirmado antes da atualização", null, true));
@@ -634,7 +627,7 @@ function definirCanal(ctx, base, deps, opcoes, canal) {
           ...avisos,
           aviso(
             "A_PREFERENCIA",
-            "A preferência foi gravada sem alterar a instalação em execução.",
+            "A preferência não foi gravada; apenas o plano foi produzido.",
             `${DOCUMENTACAO}#troca-de-canal`,
           ),
         ]),
@@ -647,6 +640,16 @@ function definirCanal(ctx, base, deps, opcoes, canal) {
         ],
       }),
     };
+  }
+
+  // Fora da simulação, a guarda de contratos precede qualquer efeito do
+  // aplicar (preferência, notificador e backup); no plano ela não roda.
+  if (aplicar) passosCanal.exigirContratosBackup(ctx);
+  const resultadoPreferencia = gravarPreferencia(ctx, deps, canal, alvo.tag, undefined);
+  if (resultadoPreferencia.alterou) {
+    acoes.push(acao("Grava a preferência de canal no estado", null, true));
+  } else {
+    acoes.push(acao("A preferência de canal já está registrada", null, false));
   }
 
   if (!aplicar) {

@@ -442,17 +442,9 @@ export function executar(ctx) {
       ),
     );
   }
+  // O inicializador já entrega posse e modo duráveis ao dono do diretório
+  // de estado; nenhum ajuste posterior de proprietário pode enfraquecê-los.
   inicializarFormato(ctx.caminhos.estadoDir);
-  const formatoBackup = path.join(ctx.caminhos.estadoDir, "formato-backup.json");
-  if (ajustarProprietario(ctx, formatoBackup)) {
-    acoes.push(
-      acao(
-        `Ajusta o formato de backup para a conta ${ctx.usuarioServico}`,
-        `chown ${ctx.usuarioServico}:${ctx.usuarioServico} formato-backup.json`,
-        true,
-      ),
-    );
-  }
 
   const chavesConfig = [
     "perfil",

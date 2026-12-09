@@ -345,6 +345,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           ambienteSha256: ambiente?.sha256 ?? "",
           em: r.em,
           remotoConfirmado: r.etapas.remotoVerificado,
+          // Membros do recibo já validado, para o verificador remoto comparar
+          // a cópia com exatamente estes nomes/hashes, sem reler o arquivo.
+          artefatos: r.artefatos.map((a) => ({ nome: a.nome, sha256: a.sha256 })),
         }),
       );
     } else if (acao === "conferir") {

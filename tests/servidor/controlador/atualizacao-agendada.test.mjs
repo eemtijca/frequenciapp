@@ -548,6 +548,59 @@ function testar() {
     }
   });
 
+  test("reconfigurada sem marcador atualiza pela entrada nova e fixa o par emitido", () => {
+    const f = fixture({ adotar: false });
+    try {
+      const { p, executar } = preparar(f, "positivo", true);
+      // O dublê do produtor é o predecessor compatível desta geração; o
+      // marcador do contrato no arquivo acompanha a emissão sintética do par.
+      const perfilAtual = ler(f.perfil);
+      const manifesto = `${perfilAtual.snapshot}/manifesto.json`;
+      const membros = ler(manifesto);
+      const stub = `${perfilAtual.snapshot}/scripts/servidor/backup-banco.sh`;
+      const textoStub = `${fs.readFileSync(stub, "utf8")}# BACKUP_PRODUZIDO_JSON\n`;
+      gravar(stub, textoStub);
+      membros["scripts/servidor/backup-banco.sh"] = sha(textoStub);
+      const manifestoNovo = json(membros);
+      gravar(manifesto, manifestoNovo);
+      perfilAtual.manifestoSha256 = sha(manifestoNovo);
+      gravar(f.perfil, json(perfilAtual));
+      fs.rmSync(`${p.estado}/formato-backup.json`);
+      const reconfig = f.executar(
+        process.execPath,
+        [f.cli, "reconfigurar-rotinas", f.perfil, "--confirmar"],
+        {
+          input: JSON.stringify({
+            seletores: {
+              AGENDA_HABILITADA: "false",
+              AGENDA_NOTIFICACOES: "false",
+              AGENDA_PLANILHAS: "false",
+              AGENDA_INDICADORES: "false",
+              BACKUP_PLANILHAS_HABILITADO: "false",
+            },
+            destino: f.destino,
+          }),
+        },
+      );
+      assert.equal(reconfig.status, 0, reconfig.stdout + reconfig.stderr);
+      const resultado = executar();
+      assert.equal(resultado.status, 0, resultado.stdout + resultado.stderr);
+      assert.equal(fs.existsSync(`${p.estado}/formato-backup.json`), true);
+      const ultimo = ler(`${p.estado}/ultimo-backup.json`);
+      const pins = fs
+        .readdirSync(`${p.dados}/pins`)
+        .map((n) => ler(`${p.dados}/pins/${n}/pin.json`));
+      const pin = pins.find(
+        (item) =>
+          item.conjunto === ultimo.recibo.replace(/\.confirmado\.json$/, "") &&
+          item.reciboSha256 === ultimo.reciboSha256,
+      );
+      assert.ok(pin, JSON.stringify(pins));
+    } finally {
+      f.limpar();
+    }
+  });
+
   test("formato Go é recusado sem dump e sem pendência nova no journal", () => {
     const f = fixture({ adotar: false });
     try {

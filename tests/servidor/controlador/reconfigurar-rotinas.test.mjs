@@ -479,3 +479,43 @@ test("retoma o temporário do cron após interrupção imediatamente antes do re
     f.limpar();
   }
 });
+
+test("plano e confirmação recusam geração anterior incompatível sem criar geração", () => {
+  const f = fixture();
+  try {
+    const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+    const anterior = JSON.parse(fs.readFileSync(f.perfil));
+    const manifesto = `${anterior.snapshot}/manifesto.json`;
+    const membros = JSON.parse(fs.readFileSync(manifesto));
+    for (const [nome, de, para] of [
+      ["scripts/servidor/atualizar.sh", "extrair-produzido", "extrair-produzidx"],
+      ["scripts/servidor/backup-banco.sh", "BACKUP_PRODUZIDO_JSON", "BACKUP_PRODUZXDO_JSON"],
+    ]) {
+      const caminho = `${anterior.snapshot}/${nome}`;
+      const texto = fs.readFileSync(caminho, "utf8").replaceAll(de, para);
+      assert.notEqual(texto.includes(de), true, nome);
+      f.gravar(caminho, texto);
+      membros[nome] = hash(texto);
+    }
+    const manifestoAnterior = JSON.stringify(membros) + "\n";
+    f.gravar(manifesto, manifestoAnterior);
+    anterior.manifestoSha256 = hash(manifestoAnterior);
+    f.gravar(f.perfil, JSON.stringify(anterior));
+    const perfilAntes = fs.readFileSync(f.perfil, "utf8");
+    const geracoes = `${f.prefixo}/geracoes`;
+    const geracoesAntes = fs.existsSync(geracoes) ? fs.readdirSync(geracoes) : [];
+    const journalAntes = fs.readdirSync(`${f.prefixo}/dados/journal`);
+    for (const fase of ["--plano", "--confirmar"]) {
+      const r = f.executar(process.execPath, [f.cli, "reconfigurar-rotinas", f.perfil, fase], {
+        input: JSON.stringify({ seletores, destino: f.destino }),
+      });
+      assert.notEqual(r.status, 0, r.stdout + r.stderr);
+      assert.match(r.stderr, /Geração anterior incompatível/);
+      assert.equal(fs.readFileSync(f.perfil, "utf8"), perfilAntes);
+      assert.deepEqual(fs.existsSync(geracoes) ? fs.readdirSync(geracoes) : [], geracoesAntes);
+      assert.deepEqual(fs.readdirSync(`${f.prefixo}/dados/journal`), journalAntes);
+    }
+  } finally {
+    f.limpar();
+  }
+});

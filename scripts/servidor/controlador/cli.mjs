@@ -596,10 +596,12 @@ async function executar(arquivo, args, trancado) {
     ["atualizar", "backup-banco", "restaurar"].includes(acao) &&
     !["ajuda", "simular"].includes(classe)
   ) {
-    const { formatoConfigurado, inicializarFormato } = await import("../backup-compat.mjs");
+    const { formatoConfigurado, inicializarFormato, exigirMarcadorLegadoDuravel } =
+      await import("../backup-compat.mjs");
     const formato = formatoConfigurado(p.estado);
     if (formato === "") inicializarFormato(p.estado);
     exigir(formato !== "go", "Formato Go ainda não é aceito pelo controlador neste recorte.");
+    exigirMarcadorLegadoDuravel(p.estado);
   }
   const leitura = ["ajuda", "simular"].includes(classe),
     preparar = classe === "preparar";
@@ -795,6 +797,15 @@ async function principal() {
         politicaMigracoesAuto(fs.readFileSync(p.appEnv, "utf8"), fs.readFileSync(p.opsEnv, "utf8")),
         "Política automática não habilitada no ambiente operacional.",
       );
+    const { formatoConfigurado, exigirMarcadorLegadoDuravel } =
+      await import("../backup-compat.mjs");
+    const formatoAtual = formatoConfigurado(p.estado);
+    exigir(
+      formatoAtual !== "",
+      "Marcador de formato de backup ausente; atualização recusada antes da intenção.",
+    );
+    exigir(formatoAtual !== "go", "Formato Go ainda não é aceito pelo controlador neste recorte.");
+    exigirMarcadorLegadoDuravel(p.estado);
     iniciarIntencao(p, env, preparacao, "atualizar", migracoesAuto);
     return;
   }

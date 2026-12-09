@@ -34,10 +34,12 @@ if [ "${1:-}" = "--verificar" ]; then
     esac
   done
   [ -n "$recibo_arg" ] && [ -n "$recibo_sha_arg" ] || exit 1
+  banco_stub=$(sed -n 's/^POSTGRES_DB=//p' "${APP_ENV_FILE:-}" 2>/dev/null | tail -1)
+  remoto_stub=$(sed -n 's/^BACKUP_REMOTO=//p' "${OPS_ENV_FILE:-}" 2>/dev/null | tail -1)
   SERVIDOR_ALVO_CHAVE=alvo-sintetico \
-  BACKUP_BANCO_VERIFICADO=frequencia \
+  BACKUP_BANCO_VERIFICADO="${banco_stub:-frequencia}" \
   DATABASE_SCHEMA=public \
-  BACKUP_REMOTO= \
+  BACKUP_REMOTO="${remoto_stub:-}" \
     node "$APP_DIR/scripts/servidor/recibos.mjs" conferir-recibo "$backupDir" "$recibo_arg" "$recibo_sha_arg"
   exit $?
 fi

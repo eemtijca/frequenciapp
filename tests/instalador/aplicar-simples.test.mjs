@@ -28,6 +28,13 @@ function prepararRaiz() {
   const raiz = temporario();
   const appDir = path.join(raiz, "opt", "frequenciapp");
   fs.cpSync(FIXTURE, appDir, { recursive: true });
+  // A guarda de contratos lê a fonte instalada; a execução é dublê nos testes.
+  fs.mkdirSync(path.join(appDir, "scripts", "servidor"), { recursive: true });
+  fs.writeFileSync(
+    path.join(appDir, "scripts", "servidor", "backup-banco.sh"),
+    "#!/usr/bin/env bash\n# BACKUP_PRODUZIDO_JSON --recibo-sha256\n",
+    { mode: 0o755 },
+  );
   const senhaAdmin = path.join(raiz, "senha-admin");
   fs.writeFileSync(senhaAdmin, "SenhaAdmin123\n", { mode: 0o600 });
   fs.chmodSync(senhaAdmin, 0o600);

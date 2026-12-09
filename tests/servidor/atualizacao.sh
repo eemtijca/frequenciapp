@@ -859,6 +859,57 @@ conferir_recusa_de_troca_orfa() {
 }
 (conferir_recusa_de_troca_orfa)
 
+# Na verificação remota explícita, o veredito compara o remoto com o recibo
+# capturado e validado (A), não com uma releitura posterior do arquivo local.
+conferir_verificacao_remota_explicita() {
+  local -x BACKUP_REMOTO=destino:teste BACKUP_VERIFICAR_REMOTO=true APP_DIR="$REPO"
+  local -x BACKUP_RCLONE_CONFIG="$TMP_RAIZ/rclone.conf"
+  local recibo sha_recibo
+  recibo=$(jq -er .recibo "$ESTADO_DIR/ultimo-backup.json")
+  sha_recibo=$(sha256sum "$BACKUP_BANCO_DIR/$recibo" | cut -d' ' -f1)
+  cat >"$FAKE_BIN/rclone" <<RCLONE
+#!/usr/bin/env bash
+set -Eeuo pipefail
+# O transporte roda com env -i; os caminhos do gancho vão embutidos no fake.
+if [ "\${1:-}" = cat ] && [ ! -e "$TMP_RAIZ/adulterado" ]; then
+  printf 'recibo adulterado apos a captura\n' >"$BACKUP_BANCO_DIR/$recibo"
+  : >"$TMP_RAIZ/adulterado"
+fi
+destino=\$(<"\$RCLONE_CONFIG")
+case "\$1" in
+  copy)
+    [[ "\$#" -eq 5 && -d "\$2" && "\$3" == destino:teste && "\$4" == --immutable && "\$5" == --checksum ]]
+    cp -- "\$2"/* "\$destino/" ;;
+  copyto)
+    if [[ "\$2" == destino:teste/* ]]; then cp -- "\$destino/\${2##*/}" "\$3"
+    else [[ "\$3" == destino:teste/* ]]; cp -- "\$2" "\$destino/\${3##*/}"; fi ;;
+  cat) [[ "\$2" == destino:teste/* ]]; cat -- "\$destino/\${2##*/}" ;;
+  *) printf 'Operação inesperada do transporte sintético: %s\n' "\$1" >&2; exit 98 ;;
+esac
+RCLONE
+  chmod 700 "$FAKE_BIN/rclone"
+  rm -f "$TMP_RAIZ/adulterado"
+  # Remoto igual ao validado passa mesmo com o arquivo local adulterado
+  # depois da captura (o gancho roda na primeira leitura remota).
+  if ! bash "$EXECUTOR/backup-real.sh" --verificar --sem-escrita \
+      --recibo "$recibo" --recibo-sha256 "$sha_recibo" >"$TMP_RAIZ/remoto-a.log" 2>&1; then
+    cat "$TMP_RAIZ/remoto-a.log"
+    falhar "a prova remota recusou a cópia igual ao recibo validado após mudança local posterior."
+  fi
+  [ -e "$TMP_RAIZ/adulterado" ] ||
+    falhar "o gancho de adulteração local não rodou durante a prova remota."
+  cp -- "$TMP_RAIZ/copia-remota/$recibo" "$BACKUP_BANCO_DIR/$recibo"
+  # Remoto diferente do validado diverge do hash explícito e é recusado.
+  printf 'recibo remoto divergente\n' >"$TMP_RAIZ/copia-remota/$recibo"
+  if bash "$EXECUTOR/backup-real.sh" --verificar --sem-escrita \
+    --recibo "$recibo" --recibo-sha256 "$sha_recibo" >"$TMP_RAIZ/remoto-b.log" 2>&1; then
+    falhar "a prova remota aceitou cópia diferente do recibo validado."
+  fi
+  grep -q 'diverge do hash' "$TMP_RAIZ/remoto-b.log" ||
+  { cat "$TMP_RAIZ/remoto-b.log"; falhar "a recusa da cópia remota divergente não apareceu."; }
+}
+(conferir_verificacao_remota_explicita)
+
 # A revisão já servida não deve ser recriada pelo protocolo pré-migração.
 chamadas_antes=$(wc -l <"$BACKUP_CHAMADAS")
 status=$(executar_atualizacao)

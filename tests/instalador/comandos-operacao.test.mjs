@@ -43,6 +43,12 @@ function prepararRaiz() {
   }
   escrever(path.join(raiz, "etc/frequenciapp/app.env"), "", 0o600);
   escrever(path.join(raiz, "etc/frequenciapp/ops.env"), "", 0o600);
+  // A guarda de contratos lê a fonte instalada; o dublê de execução não a abre.
+  escrever(
+    path.join(raiz, "opt/frequenciapp/scripts/servidor/backup-banco.sh"),
+    "#!/usr/bin/env bash\n# BACKUP_PRODUZIDO_JSON --recibo-sha256\n",
+    0o755,
+  );
   return raiz;
 }
 
@@ -332,6 +338,48 @@ describe("backup", () => {
     for (const chave of ["SERVIDOR_ALVO_CHAVE", "BACKUP_BANCO_VERIFICADO"]) {
       assert.equal(Object.hasOwn(conferencias[0].opcoes.env, chave), false, chave);
     }
+  });
+
+  it("recusa fonte anterior ao contrato antes de gerar o backup", () => {
+    const raiz = prepararRaiz();
+    prepararRecibo(raiz);
+    escrever(
+      path.join(raiz, "opt/frequenciapp/scripts/servidor/backup-banco.sh"),
+      "#!/usr/bin/env bash\ntrue\n",
+      0o755,
+    );
+    const ponteiro = path.join(raiz, "var/lib/frequenciapp/ultimo-backup.json");
+    const ponteiroAntes = fs.readFileSync(ponteiro);
+    const { deps, chamadas } = criarDeps({
+      raiz,
+      uid: 1000,
+      ambiente: { BACKUP_REMOTO: "falso:copias" },
+    });
+    const resultado = executar(["backup", "--json", "--modo-teste", "--sim"], deps);
+    assert.equal(resultado.codigo, 10);
+    assert.equal(resultado.json.codigo, "E_BACKUP");
+    assert.match(resultado.stdout + resultado.stderr, /anterior ao contrato/);
+    assert.equal(chamadaPorScript(chamadas, "backup-banco.sh"), undefined);
+    assert.deepEqual(fs.readFileSync(ponteiro), ponteiroAntes);
+  });
+
+  it("recusa fonte ilegível com diagnóstico distinto do predecessor", () => {
+    const raiz = prepararRaiz();
+    prepararRecibo(raiz);
+    const script = path.join(raiz, "opt/frequenciapp/scripts/servidor/backup-banco.sh");
+    fs.rmSync(script);
+    fs.mkdirSync(script);
+    const { deps, chamadas } = criarDeps({
+      raiz,
+      uid: 1000,
+      ambiente: { BACKUP_REMOTO: "falso:copias" },
+    });
+    const resultado = executar(["backup", "--json", "--modo-teste", "--sim"], deps);
+    assert.equal(resultado.codigo, 10);
+    assert.equal(resultado.json.codigo, "E_BACKUP");
+    assert.match(resultado.stdout + resultado.stderr, /ilegível/);
+    assert.doesNotMatch(resultado.stdout + resultado.stderr, /anterior ao contrato/);
+    assert.equal(chamadaPorScript(chamadas, "backup-banco.sh"), undefined);
   });
 
   it("recusa prova de conjunto diferente do produzido", () => {

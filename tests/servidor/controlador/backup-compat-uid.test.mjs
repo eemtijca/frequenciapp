@@ -5,7 +5,14 @@ import os from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { provar } from "../../../scripts/servidor/backup-compat.mjs";
+import {
+  exigirContratoProdutorVerificador,
+  exigirMarcadorLegadoDuravel,
+  inicializarFormato,
+  provar,
+  suporteProdutor,
+  suporteVerificador,
+} from "../../../scripts/servidor/backup-compat.mjs";
 import { criarRecibo } from "../../../scripts/servidor/recibos.mjs";
 
 test("prova Go desce para o dono do marcador antes de executar a CLI", (t) => {
@@ -81,3 +88,63 @@ esac
 function criarHash(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }
+
+test("sondas distinguem compatível, predecessor e ilegível", (t) => {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), "backup-compat-sonda-"));
+  t.after(() => fs.rmSync(raiz, { recursive: true, force: true }));
+  const gravar = (nome, texto) => {
+    const caminho = path.join(raiz, nome);
+    fs.writeFileSync(caminho, texto, { mode: 0o600 });
+    return caminho;
+  };
+  const compativel = gravar("compativel.sh", "BACKUP_PRODUZIDO_JSON x --recibo-sha256 y\n");
+  const anterior = gravar("anterior.sh", "#!/usr/bin/env bash\ntrue\n");
+  const diretorio = path.join(raiz, "diretorio");
+  fs.mkdirSync(diretorio);
+  const ausente = path.join(raiz, "ausente.sh");
+  assert.equal(suporteProdutor(compativel), "suporta");
+  assert.equal(suporteVerificador(compativel), "suporta");
+  assert.equal(suporteProdutor(anterior), "incompativel");
+  assert.equal(suporteProdutor(diretorio), "ilegivel");
+  assert.equal(suporteProdutor(ausente), "ilegivel");
+  assert.equal(suporteVerificador(ausente), "ilegivel");
+  exigirContratoProdutorVerificador(compativel);
+  assert.throws(() => exigirContratoProdutorVerificador(anterior), /anterior ao contrato/);
+  assert.throws(() => exigirContratoProdutorVerificador(diretorio), /ilegível/);
+  assert.throws(
+    () => exigirContratoProdutorVerificador(anterior),
+    (erro) => erro.causa === "incompativel",
+  );
+  assert.throws(
+    () => exigirContratoProdutorVerificador(ausente),
+    (erro) => erro.causa === "ilegivel",
+  );
+});
+
+test("marcador legado durável exige modo e posse corretos e inicializa criando o estado", (t) => {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), "backup-marcador-"));
+  t.after(() => fs.rmSync(raiz, { recursive: true, force: true }));
+  const estado = path.join(raiz, "estado");
+  // Criação do diretório de estado e do marcador pela inicialização.
+  inicializarFormato(estado);
+  const arquivo = path.join(estado, "formato-backup.json");
+  assert.equal(fs.statSync(arquivo).mode & 0o777, 0o600);
+  assert.deepEqual(exigirMarcadorLegadoDuravel(estado).formato, "legado");
+  // Idempotente: marcador prévio válido nunca é reescrito.
+  const antes = fs.readFileSync(arquivo, "utf8");
+  inicializarFormato(estado);
+  assert.equal(fs.readFileSync(arquivo, "utf8"), antes);
+  // Modo errado não basta existir.
+  fs.chmodSync(arquivo, 0o644);
+  assert.throws(() => exigirMarcadorLegadoDuravel(estado), /modo 0600/);
+  fs.chmodSync(arquivo, 0o600);
+  // Ausência é recusa explícita, nunca aceitação silenciosa.
+  fs.rmSync(arquivo);
+  assert.throws(() => exigirMarcadorLegadoDuravel(estado), /ausente/);
+  // Dono diferente do dono do diretório só é montável como root.
+  if (process.getuid() === 0) {
+    inicializarFormato(estado);
+    fs.chownSync(arquivo, 65534, 65534);
+    assert.throws(() => exigirMarcadorLegadoDuravel(estado), /pertencer/);
+  }
+});

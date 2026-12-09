@@ -11,10 +11,11 @@ import {
   sha256Arquivo,
 } from "./contexto.mjs";
 import {
+  exigirContratoProdutorVerificador,
+  exigirContratoVerificador,
   extrairConjuntoProduzido,
-  produtorSuportaPar,
-  verificadorSuportaRecibo,
 } from "../../servidor/backup-compat.mjs";
+import { validarIdentidadeBanco } from "../../servidor/validar-banco.mjs";
 
 export const id = "backup-inicial";
 export const titulo = "Executa e confere o primeiro backup";
@@ -57,12 +58,10 @@ function formatoBackup(ctx) {
 
 function conferirOficial(ctx, recibo, reciboSha256) {
   const script = path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh");
-  if (!verificadorSuportaRecibo(script)) {
-    throw falha(
-      "E_BACKUP",
-      "A fonte instalada não suporta a conferência explícita do recibo; atualize a instalação a partir da fonte nova antes de repetir.",
-      { documentacao: "docs/instalador.md#backup" },
-    );
+  try {
+    exigirContratoVerificador(script);
+  } catch (erro) {
+    throw falha("E_BACKUP", erro.message, { documentacao: "docs/instalador.md#backup" });
   }
   const conferencia = executarEtapa(
     ctx,
@@ -81,13 +80,98 @@ function conferirOficial(ctx, recibo, reciboSha256) {
   }
 }
 
+// Ambiente limpo do libpq para a observação URL, sem URL em argv nem segredo
+// fora das variáveis destinadas a ele (mesmo mapeamento do produtor).
+function ambientePsqlUrl(ambiente) {
+  const mapa = new Map([
+    ["host", "PGHOST"],
+    ["port", "PGPORT"],
+    ["dbname", "PGDATABASE"],
+    ["user", "PGUSER"],
+    ["sslmode", "PGSSLMODE"],
+    ["application_name", "PGAPPNAME"],
+    ["connect_timeout", "PGCONNECT_TIMEOUT"],
+    ["options", "PGOPTIONS"],
+    ["target_session_attrs", "PGTARGETSESSIONATTRS"],
+  ]);
+  const url = new URL(ambiente.BACKUP_DATABASE_URL || ambiente.DIRECT_URL || "");
+  const campos = new Map([
+    ["host", decodeURIComponent(url.hostname.replace(/^\[|\]$/g, ""))],
+    ["port", url.port || "5432"],
+    ["dbname", decodeURIComponent(url.pathname.slice(1))],
+  ]);
+  if (url.username) campos.set("user", decodeURIComponent(url.username));
+  const senha = url.password ? decodeURIComponent(url.password) : "";
+  url.search = url.search.replaceAll("+", "%2B");
+  for (const [chave, valor] of url.searchParams) {
+    if (chave === "schema") continue;
+    if (chave === "ssl" && valor === "true") campos.set("sslmode", "require");
+    else campos.set(chave, valor);
+  }
+  const limpo = {
+    PATH: ambiente.PATH ?? "",
+    HOME: ambiente.HOME ?? "/tmp",
+  };
+  for (const [chave, valor] of campos) {
+    const nome = mapa.get(chave);
+    if (!nome || /[\r\n\0]/.test(valor) || valor !== valor.trimEnd()) {
+      throw new Error("parâmetro de conexão URL inválido");
+    }
+    limpo[nome] = valor;
+  }
+  if (senha) limpo.PGPASSWORD = senha;
+  if (!limpo.PGHOST || !limpo.PGDATABASE) throw new Error("conexão URL incompleta");
+  return limpo;
+}
+
+// Comprova banco e cluster efetivos da conexão URL. A configuração
+// interpretada (validarIdentidadeBanco) só fornece o banco esperado; quem
+// comprova o cluster conectado é a observação sobre a conexão.
+function observarEscopoUrl(ctx, ambiente) {
+  const especifico = () =>
+    falha(
+      "E_BACKUP",
+      "Não foi possível comprovar a identidade do banco URL para retomar o backup sem conjunto registrado; confira a conexão somente leitura e repita a retomada.",
+      { documentacao: "docs/instalador.md#backup" },
+    );
+  let esperado;
+  let envLimpo;
+  try {
+    esperado = validarIdentidadeBanco(ambiente).database;
+    envLimpo = ambientePsqlUrl(ambiente);
+  } catch {
+    throw especifico();
+  }
+  const consultar = (consulta) =>
+    executarEtapa(ctx, "psql", ["-X", "-v", "ON_ERROR_STOP=1", "-tAc", consulta], {
+      timeout: 120000,
+      env: envLimpo,
+      ambienteExclusivo: true,
+    });
+  const banco = consultar("SELECT current_database();");
+  if (banco.status !== 0 || String(banco.stdout).trim() !== esperado) throw especifico();
+  const cluster = consultar("SELECT system_identifier::text FROM pg_control_system();");
+  const clusterTexto = String(cluster.stdout).trim();
+  if (cluster.status !== 0 || !/^[1-9][0-9]{0,19}$/.test(clusterTexto)) throw especifico();
+  return { alvo: `url-cluster-${clusterTexto}`, banco: esperado };
+}
+
 function verificarRecibo(ctx, produzido = null) {
   const ambiente = ambienteProva(ctx);
+  const produzidoEntrada = produzido;
   if (!produzido) {
     const registrado = ctx.estado?.backup?.ultimoRecibo;
     if (typeof registrado === "string" && PADRAO_RECIBO.test(registrado)) {
       produzido = { recibo: registrado };
     }
+  }
+  // Sem produção nesta tentativa e sem registrado utilizável, o escopo URL
+  // é resolvido pela observação da conexão antes de selecionar no catálogo.
+  // Com registrado utilizável, a derivação conferida abaixo permanece como está.
+  if (ambiente.BACKUP_MODO === "url" && !produzidoEntrada && !produzido) {
+    const observado = observarEscopoUrl(ctx, ambiente);
+    ambiente.SERVIDOR_ALVO_CHAVE = observado.alvo;
+    ambiente.BACKUP_BANCO_VERIFICADO = observado.banco;
   }
   let conferenciaFeita = null;
   if (produzido?.alvo) ambiente.SERVIDOR_ALVO_CHAVE = produzido.alvo;
@@ -228,12 +312,10 @@ export function executar(ctx) {
     return revalidar(ctx);
   }
   const scriptProdutor = path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh");
-  if (!produtorSuportaPar(scriptProdutor)) {
-    throw falha(
-      "E_BACKUP",
-      "A fonte instalada é anterior ao contrato do conjunto produzido; atualize a instalação a partir da fonte nova antes de repetir o backup.",
-      { documentacao: "docs/instalador.md#backup" },
-    );
+  try {
+    exigirContratoProdutorVerificador(scriptProdutor);
+  } catch (erro) {
+    throw falha("E_BACKUP", erro.message, { documentacao: "docs/instalador.md#backup" });
   }
   const resultado = executarEtapa(ctx, "bash", [scriptProdutor], {
     timeout: 3600000,

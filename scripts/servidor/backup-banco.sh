@@ -284,6 +284,7 @@ verificar_item_remoto_leitura() {
 
 verificar_ultimo_backup() {
   local recibo arquivo sha ambiente ambiente_sha saida="" instante=""
+  local lista_remota="" recibo_remoto_esperado=""
   if [ -n "$recibo_explicito" ]; then
     recibo="$recibo_explicito"
     saida=$(node "$DIR/recibos.mjs" conferir-recibo "$BACKUP_BANCO_DIR" "$recibo" "$recibo_sha_explicito") ||
@@ -301,6 +302,17 @@ for (const k of ["arquivo", "sha256", "ambiente", "ambienteSha256", "em"]) conso
     instante="${campos[4]}"
     [ -n "$arquivo" ] || erro "O recibo não informa o arquivo."
     [ -n "$sha" ] || erro "O recibo não informa o checksum."
+    # A lista remota sai dos artefatos do recibo já validado acima; o recibo
+    # remoto é comparado com o hash explícito, nunca com uma releitura.
+    lista_remota=$(BACKUP_RECIBO_JSON="$saida" node --input-type=module -e '
+const d = JSON.parse(process.env.BACKUP_RECIBO_JSON);
+if (!Array.isArray(d.artefatos) || d.artefatos.length === 0) process.exit(1);
+for (const a of d.artefatos) {
+  if (typeof a?.nome !== "string" || typeof a?.sha256 !== "string") process.exit(1);
+  process.stdout.write(a.nome + "\t" + a.sha256 + "\n");
+}
+') || erro "O recibo validado não informa os artefatos para a conferência remota."
+    recibo_remoto_esperado="$recibo_sha_explicito"
   else
     [ -f "$estado" ] || erro "Não há estado de backup em $estado."
     recibo=$(ler_campo_json "$estado" recibo)
@@ -330,15 +342,18 @@ for (const k of ["arquivo", "sha256", "ambiente", "ambienteSha256", "em"]) conso
     fi
     preparar_rclone
     # O escopo já foi conferido contra o alvo; todos os membros precisam conferir hoje.
-    local lista_remota
-    lista_remota=$(node --input-type=module - "$BACKUP_BANCO_DIR/$recibo" <<'NODE'
+    # No ramo explícito a lista já veio do recibo validado; no ramo por
+    # ponteiro ela é lida do arquivo conferido por conferir-estado acima.
+    if [ -z "$recibo_remoto_esperado" ]; then
+      lista_remota=$(node --input-type=module - "$BACKUP_BANCO_DIR/$recibo" <<'NODE'
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 const bytes = fs.readFileSync(process.argv[2]);
 const r = JSON.parse(bytes);
 for (const a of r.artefatos) process.stdout.write(`${a.nome}\t${a.sha256}\n`);
 NODE
-    ) || erro "Não foi possível ler os artefatos do recibo remoto."
+      ) || erro "Não foi possível ler os artefatos do recibo remoto."
+    fi
     local nome hash_remoto
     while IFS=$'\t' read -r nome hash_remoto; do
       [ -n "$nome" ] || continue
@@ -348,10 +363,13 @@ NODE
         verificar_item_remoto "$nome" "$hash_remoto"
       fi
     done <<<"$lista_remota"
+    local esperado_recibo="$recibo_remoto_esperado"
+    [ -n "$esperado_recibo" ] ||
+      esperado_recibo=$(sha256sum "$BACKUP_BANCO_DIR/$recibo" | cut -d' ' -f1)
     if [ "$sem_escrita" = true ]; then
-      verificar_item_remoto_leitura "$recibo" "$(sha256sum "$BACKUP_BANCO_DIR/$recibo" | cut -d' ' -f1)"
+      verificar_item_remoto_leitura "$recibo" "$esperado_recibo"
     else
-      verificar_item_remoto "$recibo" "$(sha256sum "$BACKUP_BANCO_DIR/$recibo" | cut -d' ' -f1)"
+      verificar_item_remoto "$recibo" "$esperado_recibo"
     fi
     log "A cópia remota confere com o hash local original."
   fi
