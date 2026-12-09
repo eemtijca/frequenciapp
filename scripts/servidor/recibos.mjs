@@ -220,7 +220,8 @@ function lerCatalogo(diretorio, local) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const [acao, diretorio, base, origem, sha256Produzido] = process.argv.slice(2);
+    const [acao, diretorio, base, ...extras] = process.argv.slice(2);
+    const [origem, sha256Produzido] = extras;
     const e = process.env;
     if (acao === "criar") {
       if (process.argv.length !== 5 && process.argv.length !== 7)
@@ -296,6 +297,59 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           }),
         );
       }
+    } else if (acao === "conferir-recibo") {
+      const hashEsperado = extras[0];
+      if (!padraoBase.test((base ?? "").replace(/\.confirmado\.json$/, ""))) {
+        throw new Error("Recibo individual inválido.");
+      }
+      if (!/^[a-f0-9]{64}$/.test(hashEsperado ?? "")) {
+        throw new Error("Hash esperado do recibo individual inválido.");
+      }
+      const arquivoRecibo = path.join(diretorio, base);
+      if (!lstatSync(arquivoRecibo).isFile()) throw new Error("Recibo individual ausente.");
+      const bytes = readFileSync(arquivoRecibo);
+      const r = validarRecibo(JSON.parse(bytes));
+      if (
+        base !== `${r.base}.confirmado.json` ||
+        !mesmoEscopo(r, escopoAmbiente(e)) ||
+        hash(bytes) !== hashEsperado
+      ) {
+        throw new Error("Recibo individual diverge do alvo ou do hash esperado.");
+      }
+      if (extras.length > 1) {
+        if (extras.length !== 3 || !extras[2]) {
+          throw new Error("Origem do recibo individual incompleta.");
+        }
+        const esperado = validarBancoPreMigracao(JSON.parse(extras[1]));
+        if (
+          !r.origem ||
+          r.origem.operacao !== extras[2] ||
+          !camposBancoPreMigracao.every((k) => r.origem[k] === esperado[k]) ||
+          (r.remoto && !r.etapas.remotoVerificado)
+        ) {
+          throw new Error("Recibo não comprova a origem pré-migração.");
+        }
+      }
+      conferirArtefatos(diretorio, r);
+      const dump = r.artefatos.find((a) => a.nome === `${r.base}.dump.${r.criptografia}`);
+      const ambiente = r.artefatos.find(
+        (a) => a.nome === `${r.base}-ambiente.env.${r.criptografia}`,
+      );
+      process.stdout.write(
+        JSON.stringify({
+          recibo: base,
+          reciboSha256: hash(bytes),
+          arquivo: dump.nome,
+          sha256: dump.sha256,
+          ambiente: ambiente?.nome ?? "",
+          ambienteSha256: ambiente?.sha256 ?? "",
+          em: r.em,
+          remotoConfirmado: r.etapas.remotoVerificado,
+          // Membros do recibo já validado, para o verificador remoto comparar
+          // a cópia com exatamente estes nomes/hashes, sem reler o arquivo.
+          artefatos: r.artefatos.map((a) => ({ nome: a.nome, sha256: a.sha256 })),
+        }),
+      );
     } else if (acao === "conferir") {
       conferirArtefatos(diretorio, JSON.parse(readFileSync(base, "utf8")));
     } else if (acao === "planejar-local" || acao === "planejar-remoto") {

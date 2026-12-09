@@ -85,6 +85,17 @@ function backup() {
       ambienteSha256: "",
     }),
   );
+  process.stdout.write(
+    `BACKUP_PRODUZIDO_JSON ${JSON.stringify({
+      recibo: novo.recibo,
+      reciboSha256: novo.reciboSha256,
+      arquivo: novo.arquivo,
+      sha256: novo.sha256,
+      alvo: p.alvo,
+      banco: banco.banco,
+      remotoVerificado: true,
+    })}\n`,
+  );
 }
 
 function docker(raiz, acao, args) {
@@ -108,7 +119,11 @@ function docker(raiz, acao, args) {
       Id: id,
       Image: db ? `sha256:${"f".repeat(64)}` : iniciado ? imagemAlvo : imagemBase,
       HostConfig: { RestartPolicy: { Name: reinicio } },
-      State: { Running: true, ...(!db && { Health: { Status: "healthy" } }) },
+      State: {
+        Running: true,
+        StartedAt: "2026-01-01T00:00:00Z",
+        ...(!db && { Health: { Status: "healthy" } }),
+      },
       Config: {
         Labels: {
           "com.docker.compose.project": "sintetico",
@@ -140,6 +155,7 @@ function docker(raiz, acao, args) {
         "{{.Image}}": c.Image,
         "{{.HostConfig.RestartPolicy.Name}}": reinicio,
         "{{.Image}}/{{.HostConfig.RestartPolicy.Name}}": `${c.Image}/${reinicio}`,
+        "{{.State.StartedAt}}": c.State.StartedAt,
       };
       assert.ok(args[1] in formatos);
       emitirLinha(formatos[args[1]]);
@@ -164,7 +180,35 @@ function docker(raiz, acao, args) {
   } else if (acao === "exec") {
     if (args[0] === "-i") {
       assert.ok([app, idDb].includes(args[1]));
-      assert.match(fs.readFileSync(0, "utf8"), /pg_control_system/);
+      const consultaPrevia =
+        args.includes("psql") || args.includes("node") ? fs.readFileSync(0, "utf8") : "";
+      if (
+        consultaPrevia.includes("EXTRACT(epoch FROM pg_postmaster_start_time())") &&
+        !consultaPrevia.includes("_prisma_migrations")
+      ) {
+        emitirLinha(
+          JSON.stringify({
+            cluster: origem.cluster,
+            banco: origem.banco,
+            bancoOid: origem.bancoOid,
+            schema: origem.schema,
+            schemaOid: origem.schemaOid,
+            primario: true,
+            inicio: "1",
+          }),
+        );
+        return;
+      }
+      if (args.includes("pg_dump")) {
+        assert.ok(args.includes("-w"));
+        process.stdout.write("dump do produtor cf95 sintético\n");
+        return;
+      }
+      if (args.includes("pg_restore")) {
+        fs.readFileSync(0);
+        return;
+      }
+      assert.match(consultaPrevia, /pg_control_system/);
       if (args[1] === idDb) assert.ok(args.includes("/var/run/postgresql"));
       else assert.deepEqual(args.slice(6), ["--", ip]);
       evento(iniciado ? "histórico-final" : "histórico-base");
@@ -242,6 +286,21 @@ function docker(raiz, acao, args) {
       if (opcoes.includes("-aq")) emitirLinha(`${app}\n${idDb}`);
       else emitirLinha(opcoes.at(-1) === "db" ? idDb : app);
     } else if (comando === "exec") {
+      if (
+        opcoes.includes("psql") &&
+        opcoes.some((item) => item.includes("SELECT current_database()"))
+      ) {
+        emitirLinha("frequencia");
+        return;
+      }
+      if (opcoes.includes("pg_dump")) {
+        process.stdout.write("dump do produtor cf95 sintético\n");
+        return;
+      }
+      if (opcoes.includes("pg_restore")) {
+        fs.readFileSync(0);
+        return;
+      }
       assert.equal(caso, "opt-out");
       assert.deepEqual(opcoes.slice(0, 4), ["-T", "db", "psql", "-XwqAt"]);
       const consulta = fs.readFileSync(0, "utf8");
@@ -329,6 +388,11 @@ function preparar(f, caso, habilitado) {
   f.gravar(
     `${f.bin}/rclone`,
     `#!/bin/bash\nexec "${process.execPath}" "${arquivo}" rclone "${f.config}" ${caso} "$@"\n`,
+    0o700,
+  );
+  f.gravar(
+    `${f.bin}/age`,
+    `#!/bin/bash\nexec "${process.execPath}" "${arquivo}" age "$@"\n`,
     0o700,
   );
   f.gravar(
@@ -509,7 +573,7 @@ function testar() {
           if (terminal === "incerta") {
             const repeticao = executar();
             assert.notEqual(repeticao.status, 0);
-            assert.match(repeticao.stderr, /Operação incerta/);
+            assert.match(repeticao.stderr, /Operação incerta|Falha legada indeterminada/);
             assert.equal(
               fs.readFileSync(`${p.config}/eventos`, "utf8").trim().split("\n").length,
               eventos.length,
@@ -522,12 +586,143 @@ function testar() {
       }
     });
   }
+
+  test("sem marcador, a atualização inicializa o legado antes da intenção e conclui", () => {
+    const f = fixture({ adotar: false });
+    try {
+      const { p, executar } = preparar(f, "positivo", true);
+      fs.rmSync(`${p.estado}/formato-backup.json`);
+      const resultado = executar();
+      assert.equal(resultado.status, 0, resultado.stdout + resultado.stderr);
+      assert.equal(fs.existsSync(`${p.estado}/formato-backup.json`), true);
+      assert.equal(fs.readdirSync(`${p.dados}/journal`).length, 1);
+    } finally {
+      f.limpar();
+    }
+  });
+
+  test("reconfigurada sem marcador atualiza pela entrada nova e fixa o par emitido", () => {
+    const f = fixture({ adotar: false });
+    try {
+      const { p, executar } = preparar(f, "positivo", true);
+      // Predecessor compatível real de cf95e360: a reconfiguração retém do
+      // snapshot anterior atualizar/produtor/comum/recibos. As demais
+      // dependências são idênticas entre cf95e360 e a fonte atual (diff
+      // conferido ao registrar as fixtures) e são reutilizadas do snapshot.
+      const perfilAtual = ler(f.perfil);
+      const manifesto = `${perfilAtual.snapshot}/manifesto.json`;
+      const membros = ler(manifesto);
+      const proveniencias = ler(
+        new URL("./fixtures/predecessores/manifesto.json", import.meta.url).pathname,
+      );
+      for (const nome of Object.keys(proveniencias.cf95e360)) {
+        const bytes = fs.readFileSync(
+          new URL(`./fixtures/predecessores/cf95e360/${nome}`, import.meta.url),
+        );
+        assert.equal(sha(bytes), proveniencias.cf95e360[nome].sha256, nome);
+        const destino = `${perfilAtual.snapshot}/${nome}`;
+        fs.writeFileSync(destino, bytes, { mode: nome.endsWith(".sh") ? 0o700 : 0o600 });
+        fs.chmodSync(destino, nome.endsWith(".sh") ? 0o700 : 0o600);
+        membros[nome] = sha(bytes);
+      }
+      const manifestoNovo = json(membros);
+      gravar(manifesto, manifestoNovo);
+      perfilAtual.manifestoSha256 = sha(manifestoNovo);
+      gravar(f.perfil, json(perfilAtual));
+      fs.rmSync(`${p.estado}/formato-backup.json`);
+      const reconfig = f.executar(
+        process.execPath,
+        [f.cli, "reconfigurar-rotinas", f.perfil, "--confirmar"],
+        {
+          input: JSON.stringify({
+            seletores: {
+              AGENDA_HABILITADA: "false",
+              AGENDA_NOTIFICACOES: "false",
+              AGENDA_PLANILHAS: "false",
+              AGENDA_INDICADORES: "false",
+              BACKUP_PLANILHAS_HABILITADO: "false",
+            },
+            destino: f.destino,
+          }),
+        },
+      );
+      assert.equal(reconfig.status, 0, reconfig.stdout + reconfig.stderr);
+      const resultado = executar();
+      assert.equal(resultado.status, 0, resultado.stdout + resultado.stderr);
+      assert.equal(fs.existsSync(`${p.estado}/formato-backup.json`), true);
+      // Vínculo com a própria tentativa, sem o ponteiro: emissão capturada do
+      // produtor real == pin gravado == bytes do recibo no catálogo.
+      const linha = resultado.stdout
+        .split("\n")
+        .filter((item) => item.startsWith("BACKUP_PRODUZIDO_JSON "))
+        .at(-1);
+      assert.ok(linha, resultado.stdout);
+      const emitido = JSON.parse(linha.slice("BACKUP_PRODUZIDO_JSON ".length));
+      const catalogo = `${p.backups}/banco/${emitido.recibo}`;
+      assert.equal(sha(fs.readFileSync(catalogo)), emitido.reciboSha256);
+      const pins = fs
+        .readdirSync(`${p.dados}/pins`)
+        .map((n) => ler(`${p.dados}/pins/${n}/pin.json`));
+      const pin = pins.find(
+        (item) =>
+          item.conjunto === emitido.recibo.replace(/\.confirmado\.json$/, "") &&
+          item.reciboSha256 === emitido.reciboSha256,
+      );
+      assert.ok(pin, JSON.stringify(pins));
+    } finally {
+      f.limpar();
+    }
+  });
+
+  test("formato Go é recusado sem dump e sem pendência nova no journal", () => {
+    const f = fixture({ adotar: false });
+    try {
+      const { p, executar } = preparar(f, "positivo", true);
+      f.gravar(
+        `${p.estado}/formato-backup.json`,
+        JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
+      );
+      const antes = fs.readdirSync(`${p.dados}/journal`);
+      const resultado = executar();
+      assert.ifError(resultado.error);
+      assert.notEqual(resultado.status, 0);
+      assert.match(resultado.stdout + resultado.stderr, /Formato Go/);
+      assert.deepEqual(fs.readdirSync(`${p.dados}/journal`), antes);
+      const eventos = fs.existsSync(`${p.config}/eventos`)
+        ? fs.readFileSync(`${p.config}/eventos`, "utf8").trim().split("\n")
+        : [];
+      assert.equal(eventos.includes("backup"), false);
+    } finally {
+      f.limpar();
+    }
+  });
+}
+
+function age(args) {
+  assert.equal(args[0], "--recipients-file");
+  assert.equal(args[2], "--output");
+  fs.readFileSync(args[1], "utf8");
+  fs.writeFileSync(args[3], Buffer.concat([Buffer.from("age sintetico\n"), fs.readFileSync(0)]));
 }
 
 function rclone(config, caso, args) {
   const [acao] = args;
-  const alvo = args.at(-1);
-  assert.match(alvo, /^teste:exclusivo\/frequenciapp-[a-zA-Z0-9.-]+$/);
+  if (acao === "copy") {
+    assert.match(args[2], /^teste:exclusivo$/);
+    assert.ok(args.includes("--immutable") && args.includes("--checksum"));
+    assert.notEqual(process.env.RCLONE_CONFIG, `${config}/rclone.conf`);
+    fs.appendFileSync(`${config}/eventos`, "remoto copy\n");
+    if (caso === "remoto-indisponivel") {
+      process.exitCode = 1;
+      return;
+    }
+    for (const nome of fs.readdirSync(args[1]))
+      fs.copyFileSync(`${args[1]}/${nome}`, `${config}/remoto-sintetico/${nome}`);
+    return;
+  }
+  const envio = acao === "copyto" && !String(args[1]).startsWith("teste:exclusivo/");
+  const origem = envio ? args.at(-1) : acao === "copyto" ? args[1] : args.at(-1);
+  assert.match(origem, /^teste:exclusivo\/frequenciapp-[a-zA-Z0-9.-]+$/);
   assert.notEqual(process.env.RCLONE_CONFIG, `${config}/rclone.conf`);
   assert.match(fs.readFileSync(process.env.RCLONE_CONFIG, "utf8"), /Configuração sintética/);
   fs.appendFileSync(`${config}/eventos`, `remoto ${acao}\n`);
@@ -535,11 +730,18 @@ function rclone(config, caso, args) {
     process.exitCode = 1;
     return;
   }
-  const nome = alvo.split("/").at(-1);
+  const nome = origem.split("/").at(-1);
+  if (envio) {
+    fs.copyFileSync(args[1], `${config}/remoto-sintetico/${nome}`);
+    return;
+  }
   const bytes = fs.readFileSync(`${config}/remoto-sintetico/${nome}`);
   if (acao === "lsjson") {
     assert.ok(args.includes("--stat"));
     emitirLinha(JSON.stringify({ Name: nome, Size: bytes.length, IsDir: false }));
+  } else if (acao === "copyto") {
+    if (envio) fs.copyFileSync(args[1], `${config}/remoto-sintetico/${nome}`);
+    else fs.copyFileSync(`${config}/remoto-sintetico/${nome}`, args.at(-1));
   } else {
     assert.equal(acao, "cat");
     assert.equal(args[args.indexOf("--count") + 1], String(bytes.length + 1));
@@ -547,7 +749,9 @@ function rclone(config, caso, args) {
   }
 }
 
-if (process.argv[2] === "docker") docker(process.argv[3], process.argv[4], process.argv.slice(5));
+if (process.argv[2] === "age") age(process.argv.slice(3));
+else if (process.argv[2] === "docker")
+  docker(process.argv[3], process.argv[4], process.argv.slice(5));
 else if (process.argv[2] === "rclone")
   rclone(process.argv[3], process.argv[4], process.argv.slice(5));
 else if (process.argv[2] === "backup") backup();

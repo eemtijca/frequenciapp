@@ -1,0 +1,30 @@
+{
+  "3ac7b001": {
+    "scripts/servidor/atualizar.sh": {
+      "origemSha": "3ac7b001ec2935a77637211426692a71e949ba9a",
+      "sha256": "a10709618b4a23ed54aa4929b59dc8af74e12c9aeb775cc3224dcfadcc75ee8c"
+    },
+    "scripts/servidor/backup-banco.sh": {
+      "origemSha": "3ac7b001ec2935a77637211426692a71e949ba9a",
+      "sha256": "bf8cc2320e57e4525c5ba281b0072a6d1098d6ab1665530aa625a2c250a13d4e"
+    }
+  },
+  "cf95e360": {
+    "scripts/servidor/atualizar.sh": {
+      "origemSha": "cf95e3600b8b70d057b6b636c72244301920baba",
+      "sha256": "d3c603a350f0bee8a2ab93afe0a1fd071a18a95417b5f82c7bf9e4ab27c0e705"
+    },
+    "scripts/servidor/backup-banco.sh": {
+      "origemSha": "cf95e3600b8b70d057b6b636c72244301920baba",
+      "sha256": "d50ad4057a569bf9881f4df2a157c1595859b673c1b70abb3c3d89ed31451b2c"
+    },
+    "scripts/servidor/comum.sh": {
+      "origemSha": "cf95e3600b8b70d057b6b636c72244301920baba",
+      "sha256": "e6d99d704eb2f0286ec10eadfd1943dff55505ebabe01826efe35fa29c2e5b47"
+    },
+    "scripts/servidor/recibos.mjs": {
+      "origemSha": "cf95e3600b8b70d057b6b636c72244301920baba",
+      "sha256": "17ec0c69bc4cb756da8120f1605672c843948b6ab1cb60c59ba00af57da83111"
+    }
+  }
+}

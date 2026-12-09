@@ -2,7 +2,14 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { lerEstadoAtualizador } from "../estado.mjs";
+import {
+  exigirContratoProdutorVerificador,
+  exigirContratoVerificador,
+  extrairConjuntoProduzido,
+  formatoConfigurado,
+} from "../../servidor/backup-compat.mjs";
 import {
   ambienteBackup,
   atualizarEnv,
@@ -91,11 +98,11 @@ export function hashMigradorCommit(ctx, commit) {
 }
 
 // Lê marcadores de operação incerta que impedem downgrade.
-export function lerMarcadoresIncerto(ctx) {
+export function lerMarcadoresIncerto(estadoDir) {
   const motivos = [];
   let estadoIncerto = false;
   let journalIncerto = false;
-  const falhaCaminho = path.join(ctx.caminhos.estadoDir, "falha.json");
+  const falhaCaminho = path.join(estadoDir, "falha.json");
   try {
     const informacao = fs.lstatSync(falhaCaminho);
     if (!informacao.isSymbolicLink() && informacao.isFile() && informacao.size <= 1024 * 1024) {
@@ -117,12 +124,12 @@ export function lerMarcadoresIncerto(ctx) {
       motivos.push("Não foi possível ler o marcador de falha anterior.");
     }
   }
-  const andamento = path.join(ctx.caminhos.estadoDir, "atualizacao-em-andamento.json");
+  const andamento = path.join(estadoDir, "atualizacao-em-andamento.json");
   if (fs.existsSync(andamento)) {
     journalIncerto = true;
     motivos.push("Há atualização em andamento registrada pelo controlador.");
   }
-  const journal = path.join(ctx.caminhos.estadoDir, "journal");
+  const journal = path.join(estadoDir, "journal");
   try {
     for (const nome of fs.readdirSync(journal).slice(0, 64)) {
       if (/incerto/i.test(nome)) {
@@ -161,47 +168,142 @@ function lerOps(ctx) {
   }
 }
 
-function lerPonteiroBackup(ctx, estadoDir) {
-  const caminho = path.join(estadoDir, "ultimo-backup.json");
+function lerApp(ctx) {
   try {
-    const informacao = fs.lstatSync(caminho);
-    if (informacao.isSymbolicLink() || !informacao.isFile() || informacao.size > 1024 * 1024) {
-      return null;
-    }
-    const dados = JSON.parse(fs.readFileSync(caminho, "utf8"));
-    if (!dados || typeof dados !== "object" || Array.isArray(dados)) return null;
-    return dados;
+    return lerEnv(fs.readFileSync(ctx.caminhos.appEnv, "utf8")).mapa;
   } catch {
-    return null;
+    return new Map();
   }
 }
 
-function conferirReciboBackup(ctx, somenteLeitura = false) {
-  const ops = lerOps(ctx);
-  const estadoDir = String(ops.get("ESTADO_DIR") ?? "") || ctx.caminhos.estadoDir;
-  const backupDir = String(ops.get("BACKUP_BANCO_DIR") ?? "") || ctx.caminhos.backupBancoDir;
-  const dados = lerPonteiroBackup(ctx, estadoDir);
-  if (!dados) {
-    throw falha("E_BACKUP", "O backup terminou sem um ponteiro de último backup válido.", {
-      dica: "Confira o log de backup-banco.sh e o diretório de estado.",
+// Resolução única do ambiente efetivo, com a mesma precedência do produtor:
+// app.env é fonteado antes do ops.env (ops vence). Valor vazio cai para o
+// próximo nível, como o `:-` do Bash. Alimenta guarda, prova, subprocessos
+// e a leitura do resultado em todas as etapas do canal.
+export function resolverAmbienteCanal(ctx) {
+  const mapa = new Map([...lerApp(ctx), ...lerOps(ctx)]);
+  const valor = (nome) => mapa.get(nome) || "";
+  const backupBase = valor("BACKUP_DIR") || ctx.caminhos.backupDir;
+  const backupDir =
+    valor("BACKUP_BANCO_DIR") ||
+    (valor("BACKUP_DIR") ? path.join(backupBase, "banco") : ctx.caminhos.backupBancoDir);
+  return {
+    mapa,
+    estadoDir: valor("ESTADO_DIR") || ctx.caminhos.estadoDir,
+    backupBase,
+    backupDir,
+  };
+}
+
+function caminhosSubprocesso({ estadoDir, backupBase, backupDir }) {
+  return {
+    ESTADO_DIR: estadoDir,
+    BACKUP_DIR: backupBase,
+    BACKUP_BANCO_DIR: backupDir,
+    INSTALADOR_CANAL_CAMINHOS_FIXADOS: "true",
+  };
+}
+
+// Fontes anteriores ao contrato não podem apagar os caminhos recebidos.
+export function exigirSuporteCaminhosCanal(ctx, { mapa }) {
+  if (mapa.get("ESTADO_DIR") !== "" && mapa.get("BACKUP_DIR") !== "") return;
+  const comum = path.join(ctx.caminhos.appDir, "scripts/servidor/comum.sh");
+  try {
+    if (fs.readFileSync(comum, "utf8").includes("${INSTALADOR_CANAL_CAMINHOS_FIXADOS:-false}")) {
+      return;
+    }
+  } catch {
+    // Sem prova do contrato, não é seguro delegar com estes valores vazios.
+  }
+  throw falha("E_BACKUP", "A fonte instalada não suporta caminhos vazios na troca de canal.", {
+    dica: "Remova as atribuições vazias de ESTADO_DIR e BACKUP_DIR ou configure caminhos explícitos.",
+    documentacao: "docs/instalador.md#troca-de-canal",
+  });
+}
+
+function ambienteProvaCanal(ctx, resolvido) {
+  const { mapa, estadoDir, backupDir } = resolvido;
+  let identidade = {};
+  try {
+    identidade = JSON.parse(fs.readFileSync(ctx.caminhos.identidade, "utf8"));
+  } catch {}
+  return {
+    ...ambienteBackup(ctx),
+    SERVIDOR_ALVO_CHAVE: mapa.get("SERVIDOR_ALVO_CHAVE") || identidade.trava || "",
+    // O produtor descarta BACKUP_BANCO_VERIFICADO dos arquivos e usa o
+    // POSTGRES_DB efetivo; a prova recebe esse banco, nunca o valor gravado.
+    BACKUP_BANCO_VERIFICADO: mapa.get("POSTGRES_DB") || "frequencia",
+    DATABASE_SCHEMA: mapa.get("DATABASE_SCHEMA") || "public",
+    BACKUP_REMOTO: mapa.get("BACKUP_REMOTO") ?? "",
+    ESTADO_DIR: estadoDir,
+    BACKUP_DIR: resolvido.backupBase,
+    BACKUP_BANCO_DIR: backupDir,
+  };
+}
+
+function selecionarHistorico(ctx, resolvido) {
+  // O plano não produz backup novo, logo não há par vinculado à operação:
+  // a seleção parte sempre do catálogo independente, no escopo efetivo.
+  // O recibo registrado da instalação não veta nem substitui essa seleção.
+  const prova = executarEtapa(
+    ctx,
+    "node",
+    [
+      fileURLToPath(new URL("../../servidor/backup-compat.mjs", import.meta.url)),
+      "provar",
+      "--legado",
+    ],
+    { timeout: 120000, env: ambienteProvaCanal(ctx, resolvido) },
+  );
+  if (prova.status !== 0) {
+    const detalhe = String(prova.stderr ?? "").trim();
+    throw falha("E_BACKUP", "Nenhum conjunto confirmado foi encontrado no catálogo.", {
+      dica: detalhe
+        ? `A prova recusou o conjunto: ${detalhe}`
+        : "Confira o formato de backup, o catálogo de recibos e os artefatos locais.",
       documentacao: "docs/instalador.md#backup",
     });
   }
-  const recibo = String(dados.recibo ?? "");
+  let dados;
+  try {
+    dados = JSON.parse(String(prova.stdout ?? ""));
+  } catch {
+    throw falha("E_BACKUP", "A prova do backup não produziu JSON válido.", {
+      documentacao: "docs/instalador.md#backup",
+    });
+  }
+  return {
+    recibo: String(dados.recibo ?? ""),
+    reciboSha256: String(dados.reciboSha256 ?? ""),
+    arquivo: String(dados.arquivo ?? ""),
+    sha256: String(dados.sha256 ?? ""),
+  };
+}
+
+function conferirReciboBackup(ctx, ambiente, somenteLeitura, produzido = null) {
+  const { mapa, estadoDir, backupDir } = ambiente;
+  const script = path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh");
+  try {
+    exigirContratoVerificador(script);
+  } catch (erro) {
+    throw falha("E_BACKUP", erro.message, { documentacao: "docs/instalador.md#backup" });
+  }
+  const selecionado = produzido ?? selecionarHistorico(ctx, ambiente);
+  const recibo = String(selecionado.recibo ?? "");
+  const arquivo = String(selecionado.arquivo ?? "");
+  const sha256 = String(selecionado.sha256 ?? "");
   if (!PADRAO_RECIBO.test(recibo)) {
     throw falha("E_BACKUP", "O recibo do backup não segue o formato confirmado.", {
       documentacao: "docs/instalador.md#backup",
     });
   }
-  const arquivo = String(dados.arquivo ?? "");
   if (!arquivo || path.basename(arquivo) !== arquivo) {
-    throw falha("E_BACKUP", "O ponteiro do backup não informa um arquivo local válido.", {
+    throw falha("E_BACKUP", "O conjunto selecionado não informa um arquivo local válido.", {
       documentacao: "docs/instalador.md#backup",
     });
   }
-  const sha256 = String(dados.sha256 ?? "");
   if (!/^[a-f0-9]{64}$/.test(sha256)) {
-    throw falha("E_BACKUP", "O ponteiro do backup não informa um checksum válido.", {
+    throw falha("E_BACKUP", "O conjunto selecionado não informa um checksum válido.", {
       documentacao: "docs/instalador.md#backup",
     });
   }
@@ -217,30 +319,47 @@ function conferirReciboBackup(ctx, somenteLeitura = false) {
       documentacao: "docs/instalador.md#backup",
     });
   }
-  const recibos = [path.join(estadoDir, "recibos", recibo), path.join(backupDir, recibo)];
-  if (!recibos.some((caminho) => fs.existsSync(caminho))) {
+  const caminhoRecibo = path.join(backupDir, recibo);
+  if (!fs.existsSync(caminhoRecibo) && !fs.existsSync(path.join(estadoDir, "recibos", recibo))) {
     throw falha("E_BACKUP", "O arquivo de recibo do backup não foi encontrado.", {
       documentacao: "docs/instalador.md#backup",
     });
   }
-  // A verificação oficial resolve alvo e banco antes do consumidor e confere o remoto atual.
-  const argumentos = ["--verificar"];
+  let reciboSha256 = selecionado.reciboSha256;
+  try {
+    const atual = sha256Arquivo(caminhoRecibo);
+    if (!reciboSha256) reciboSha256 = atual;
+    else if (atual !== reciboSha256) {
+      throw falha("E_BACKUP", "O recibo local diverge do hash selecionado.", {
+        documentacao: "docs/instalador.md#backup",
+      });
+    }
+  } catch (erro) {
+    if (erro instanceof Error && erro.codigo === "E_BACKUP") throw erro;
+    throw falha("E_BACKUP", "O arquivo de recibo do backup não foi encontrado.", {
+      documentacao: "docs/instalador.md#backup",
+    });
+  }
+  const argumentos = ["--verificar", "--recibo", recibo, "--recibo-sha256", reciboSha256];
   if (somenteLeitura) argumentos.push("--sem-escrita");
-  const conferencia = executarEtapa(
-    ctx,
-    "bash",
-    [path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh"), ...argumentos],
-    { timeout: 120000, env: ambienteBackup(ctx), ambienteExclusivo: true },
-  );
+  const conferencia = executarEtapa(ctx, "bash", [script, ...argumentos], {
+    timeout: 120000,
+    env: {
+      ...ambienteBackup(ctx),
+      ...caminhosSubprocesso(ambiente),
+    },
+    ambienteExclusivo: true,
+  });
   if (conferencia.status !== 0) {
     throw falha("E_BACKUP", "O recibo do backup não passou na conferência de integridade.", {
       dica: "Preserve os artefatos e revise o catálogo de recibos.",
       documentacao: "docs/instalador.md#backup",
     });
   }
-  const remoto = String(ops.get("BACKUP_REMOTO") ?? "");
+  const remoto = String(mapa.get("BACKUP_REMOTO") ?? "");
   return {
     recibo,
+    reciboSha256,
     arquivo,
     sha256,
     verificadoEm: ctx.agora(),
@@ -249,31 +368,65 @@ function conferirReciboBackup(ctx, somenteLeitura = false) {
 }
 
 // Confere o último backup confirmado sem executar uma cópia nova.
-export function conferirBackupExistente(ctx) {
-  return conferirReciboBackup(ctx, true);
+function exigirFormatoLegado(estadoDir) {
+  if (formatoConfigurado(estadoDir) === "go") {
+    throw falha("E_BACKUP", "A troca de canal legada ainda não aceita conjunto Go.", {
+      dica: "Use o comando Go documentado para backup e restauração antes de trocar o canal.",
+      documentacao: "docs/instalador.md#backup",
+    });
+  }
+}
+
+export function conferirBackupExistente(ctx, ambiente) {
+  exigirSuporteCaminhosCanal(ctx, ambiente);
+  exigirFormatoLegado(ambiente.estadoDir);
+  return conferirReciboBackup(ctx, ambiente, true);
+}
+
+// Guarda única dos contratos do produtor e do verificador da fonte
+// instalada, antes de qualquer efeito da troca de canal.
+export function exigirContratosBackup(ctx) {
+  const script = path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh");
+  try {
+    exigirContratoProdutorVerificador(script);
+  } catch (erro) {
+    throw falha("E_BACKUP", erro.message, { documentacao: "docs/instalador.md#backup" });
+  }
 }
 
 // Executa um backup novo e confirma o recibo antes da troca de canal.
-export function executarBackupConfirmado(ctx) {
+export function executarBackupConfirmado(ctx, ambiente) {
+  exigirFormatoLegado(ambiente.estadoDir);
   const script = path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh");
-  const resultado = executarEtapa(ctx, "bash", [script], { timeout: 3600000 });
+  exigirContratosBackup(ctx);
+  const resultado = executarEtapa(ctx, "bash", [script], {
+    timeout: 3600000,
+    env: caminhosSubprocesso(ambiente),
+  });
   if (resultado.status !== 0) {
     throw falha("E_BACKUP", "O backup anterior à troca de canal falhou.", {
       dica: "Confira a cifra, a chave pública, o espaço e o destino remoto.",
       documentacao: "docs/instalador.md#backup",
     });
   }
-  return conferirReciboBackup(ctx);
+  const produzido = extrairConjuntoProduzido(resultado.stdout);
+  if (!produzido) {
+    throw falha("E_BACKUP", "O produtor não informou o conjunto produzido nesta execução.", {
+      documentacao: "docs/instalador.md#backup",
+    });
+  }
+  return conferirReciboBackup(ctx, ambiente, false, produzido);
 }
 
 // Delega a atualização ao atualizar.sh no modo do canal e confere o estado gravado.
-export function delegarAtualizacao(ctx, alvo) {
+export function delegarAtualizacao(ctx, alvo, ambiente) {
   const script = path.join(ctx.caminhos.appDir, "scripts", "servidor", "atualizar.sh");
   const argumentos = [script, "--modo", alvo.canal];
   if (alvo.permitirMigracoes) argumentos.push("--permitir-migracoes");
   const resultado = executarEtapa(ctx, "bash", argumentos, {
     timeout: 7200000,
     env: {
+      ...caminhosSubprocesso(ambiente),
       INSTALADOR_ALVO_COMMIT: alvo.commit,
       INSTALADOR_ALVO_TAG: alvo.tag,
       INSTALADOR_ALVO_IMAGEM: alvo.imagem,
@@ -286,10 +439,12 @@ export function delegarAtualizacao(ctx, alvo) {
       documentacao: "docs/instalador.md#troca-de-canal",
     });
   }
-  const estadoAtualizador = lerEstadoAtualizador({ raiz: ctx.raiz });
+  const estadoAtualizador = lerEstadoAtualizador({
+    caminho: path.join(ambiente.estadoDir, "estado.json"),
+  });
   if (!estadoAtualizador.presente || !estadoAtualizador.estado) {
     throw falha("E_CANAL", "O atualizador terminou sem gravar um estado válido.", {
-      dica: "Confira o estado em /var/lib/frequenciapp/estado.json.",
+      dica: `Confira o estado em ${estadoAtualizador.caminho}.`,
       documentacao: "docs/instalador.md#troca-de-canal",
     });
   }

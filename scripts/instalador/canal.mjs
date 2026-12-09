@@ -20,6 +20,12 @@ import { adquirirTravaPadrao } from "./executor.mjs";
 const IMAGEM_PADRAO = "ghcr.io/eemtijca/frequenciapp";
 const CANAIS = new Set(["release", "main"]);
 
+function lerEstadoAtualizadorCanal({ estadoDir }) {
+  return lerEstadoAtualizador({
+    caminho: path.join(estadoDir, "estado.json"),
+  });
+}
+
 function erroCanal(mensagem, dica) {
   return new ErroInstalador("E_CANAL", mensagem, {
     dica,
@@ -256,7 +262,7 @@ function mostrarCanal(ctx, base) {
       documentacao: `${DOCUMENTACAO}#estado-durável`,
     });
   }
-  const estadoAtualizador = lerEstadoAtualizador({ raiz: ctx.raiz });
+  const estadoAtualizador = lerEstadoAtualizadorCanal(passosCanal.resolverAmbienteCanal(ctx));
   const divergente = leituraDivergente(ctx, estado, estadoAtualizador);
   const preferencia = { canal: estado.canal, tag: estado.tag };
   const instalado = estadoAtualizador.estado
@@ -450,11 +456,12 @@ function definirCanal(ctx, base, deps, opcoes, canal) {
   if (aplicar) validarArquivosDaInstalacao(ctx);
 
   const alvo = montarAlvo(ctx, canal, opcoes);
-  const estadoAtualizador = lerEstadoAtualizador({ raiz: ctx.raiz });
+  const ambiente = passosCanal.resolverAmbienteCanal(ctx);
+  const estadoAtualizador = lerEstadoAtualizadorCanal(ambiente);
   if (aplicar || opcoes.booleanos.get("--permitir-downgrade")) {
     if (estadoAtualizador.erro) {
       throw erroCanal("O estado do atualizador está incerto.", {
-        dica: "Confira /var/lib/frequenciapp/estado.json antes de trocar o canal.",
+        dica: `Confira ${estadoAtualizador.caminho} antes de trocar o canal.`,
         documentacao: `${DOCUMENTACAO}#estado-durável`,
       });
     }
@@ -494,7 +501,7 @@ function definirCanal(ctx, base, deps, opcoes, canal) {
     });
   }
   if (downgrade) {
-    const marcadores = passosCanal.lerMarcadoresIncerto(ctx);
+    const marcadores = passosCanal.lerMarcadoresIncerto(ambiente.estadoDir);
     if (marcadores.estadoIncerto || marcadores.journalIncerto) {
       throw erroCanal("O downgrade foi recusado por estado ou journal incerto.", {
         dica: marcadores.motivos.join(" ") || "Revise o estado antes de repetir.",
@@ -502,7 +509,7 @@ function definirCanal(ctx, base, deps, opcoes, canal) {
       });
     }
     if (!aplicar) {
-      passosCanal.conferirBackupExistente(ctx);
+      passosCanal.conferirBackupExistente(ctx, ambiente);
     }
   }
   if (aplicar || downgrade) {
@@ -583,13 +590,6 @@ function definirCanal(ctx, base, deps, opcoes, canal) {
     acao("Confere a ancestralidade e as migrações do alvo", null, false),
   );
 
-  const resultadoPreferencia = gravarPreferencia(ctx, deps, canal, alvo.tag, undefined);
-  if (resultadoPreferencia.alterou) {
-    acoes.push(acao("Grava a preferência de canal no estado", null, true));
-  } else {
-    acoes.push(acao("A preferência de canal já está registrada", null, false));
-  }
-
   if (planejar) {
     acoes.push(acao("Migra o notificador Go se a unidade systemd estiver instalada", null, true));
     acoes.push(acao("Executa backup confirmado antes da atualização", null, true));
@@ -634,7 +634,7 @@ function definirCanal(ctx, base, deps, opcoes, canal) {
           ...avisos,
           aviso(
             "A_PREFERENCIA",
-            "A preferência foi gravada sem alterar a instalação em execução.",
+            "A preferência não foi gravada; apenas o plano foi produzido.",
             `${DOCUMENTACAO}#troca-de-canal`,
           ),
         ]),
@@ -647,6 +647,25 @@ function definirCanal(ctx, base, deps, opcoes, canal) {
         ],
       }),
     };
+  }
+
+  // "Alvo já instalado" (artefato) é distinto de "preferência já registrada":
+  // gravarPreferencia pode igualar canal/tag sem trocar a instalação. A
+  // guarda de contratos só protege a troca real, antes de qualquer efeito
+  // dela; a repetição do artefato instalado retorna sem backup nem guarda.
+  const artefatoJaInstalado =
+    ctx.estado.commit === alvo.commit &&
+    ctx.estado.imagem === alvo.imagem &&
+    ctx.estado.digest === alvo.digest;
+  if (aplicar && !artefatoJaInstalado) {
+    passosCanal.exigirContratosBackup(ctx);
+    passosCanal.exigirSuporteCaminhosCanal(ctx, ambiente);
+  }
+  const resultadoPreferencia = gravarPreferencia(ctx, deps, canal, alvo.tag, undefined);
+  if (resultadoPreferencia.alterou) {
+    acoes.push(acao("Grava a preferência de canal no estado", null, true));
+  } else {
+    acoes.push(acao("A preferência de canal já está registrada", null, false));
   }
 
   if (!aplicar) {
@@ -710,11 +729,7 @@ function definirCanal(ctx, base, deps, opcoes, canal) {
   }
 
   const jaAplicado =
-    ctx.estado.canal === alvo.canal &&
-    ctx.estado.tag === alvo.tag &&
-    ctx.estado.commit === alvo.commit &&
-    ctx.estado.imagem === alvo.imagem &&
-    ctx.estado.digest === alvo.digest;
+    artefatoJaInstalado && ctx.estado.canal === alvo.canal && ctx.estado.tag === alvo.tag;
   if (jaAplicado) {
     if (precisaReadocao) {
       throw erroControlador(
@@ -779,9 +794,9 @@ function definirCanal(ctx, base, deps, opcoes, canal) {
     acoes.push(
       acao("Executa um backup novo e confirma o recibo", "scripts/servidor/backup-banco.sh", true),
     );
-    const backup = passosCanal.executarBackupConfirmado(ctx);
+    const backup = passosCanal.executarBackupConfirmado(ctx, ambiente);
     acoes.push(acao("Delega a atualização ao atualizar.sh no modo do canal", null, true));
-    const estadoAtualizador = passosCanal.delegarAtualizacao(ctx, alvo);
+    const estadoAtualizador = passosCanal.delegarAtualizacao(ctx, alvo, ambiente);
     acoes.push(acao("Atualiza as chaves de atualização do ops.env", null, true));
     passosCanal.atualizarOpsEnv(ctx, alvo);
     const proximo = {

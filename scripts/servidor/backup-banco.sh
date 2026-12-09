@@ -8,6 +8,8 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 verificar_somente=false
 sem_escrita=false
+recibo_explicito=""
+recibo_sha_explicito=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --verificar)
@@ -18,14 +20,23 @@ while [ "$#" -gt 0 ]; do
       sem_escrita=true
       shift
       ;;
+    --recibo)
+      recibo_explicito="${2:-}"
+      shift 2
+      ;;
+    --recibo-sha256)
+      recibo_sha_explicito="${2:-}"
+      shift 2
+      ;;
     --ajuda | -h)
       cat <<'TEXTO'
-Uso: backup-banco.sh [--verificar [--sem-escrita]]
+Uso: backup-banco.sh [--verificar [--sem-escrita] [--recibo NOME --recibo-sha256 SHA256]]
 
 Sem opções, gera um novo backup. Com --verificar, confere o último backup
 local e, quando configurado, a cópia remota. --sem-escrita exige --verificar
 e faz a conferência sem adquirir trava nem criar diretórios ou temporários
-na instalação.
+na instalação. --recibo e --recibo-sha256 conferem um conjunto explícito do
+catálogo, sem usar o ponteiro como autoridade.
 TEXTO
       exit 0
       ;;
@@ -38,6 +49,12 @@ done
 if [ "$sem_escrita" = true ] && [ "$verificar_somente" != true ]; then
   erro "--sem-escrita exige --verificar."
 fi
+if [ -n "$recibo_explicito" ] || [ -n "$recibo_sha_explicito" ]; then
+  [ "$verificar_somente" = true ] &&
+    [[ "$recibo_explicito" =~ ^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.confirmado\.json$ ]] &&
+    [[ "$recibo_sha_explicito" =~ ^[a-f0-9]{64}$ ]] ||
+    erro "--recibo e --recibo-sha256 exigem --verificar e valores válidos."
+fi
 
 # A expectativa vem do atualizador, não dos arquivos de ambiente nem do recibo.
 readonly pre_migracao="${BACKUP_MIGRACOES_AUTO_ESPERADO+x}"
@@ -47,6 +64,7 @@ readonly inicio_manual_backup="${BACKUP_MIGRACAO_MANUAL_INICIO:-}"
 readonly trava_manual_backup="${SERVIDOR_LOCK_HERDADO:-}"
 readonly banco_pre_migracao_esperado="${BACKUP_MIGRACOES_AUTO_ESPERADO:-}"
 carregar_ambiente
+exigir_formato_legado
 unset BACKUP_MIGRACOES_AUTO_ESPERADO BACKUP_MIGRACAO_MANUAL_OPERACAO BACKUP_MIGRACAO_MANUAL_INICIO
 unset BACKUP_VERIFICACAO_EM_TROCA
 [ -z "$operacao_manual_backup" ] || [ -n "$pre_migracao" ] || erro "Backup manual sem expectativa de origem."
@@ -148,10 +166,11 @@ estado="$ESTADO_DIR/ultimo-backup.json"
 
 if [ "$sem_escrita" = false ]; then
   travar backup-banco 0
+  # O inicializador cria e persiste ESTADO_DIR antes de BACKUP_BANCO_DIR:
+  # este pode estar dentro do estado e não deve criá-lo implicitamente.
+  exigir_ou_inicializar_formato_legado
   mkdir -p "$BACKUP_BANCO_DIR"
   chmod 700 "$BACKUP_BANCO_DIR" 2>/dev/null || true
-  mkdir -p "$ESTADO_DIR"
-  chmod 700 "$ESTADO_DIR" 2>/dev/null || true
   tmp=$(mktemp -d "$BACKUP_BANCO_DIR/.tmp.XXXXXX")
 else
   tmp=""
@@ -264,21 +283,49 @@ verificar_item_remoto_leitura() {
 }
 
 verificar_ultimo_backup() {
-  [ -f "$estado" ] || erro "NÃ£o hÃ¡ estado de backup em $estado."
-  local recibo
-  recibo=$(ler_campo_json "$estado" recibo)
-  [[ "$recibo" =~ ^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.confirmado\.json$ ]] || erro "Backup legado exige adoÃ§Ã£o/verificaÃ§Ã£o explÃ­cita."
-  node "$DIR/recibos.mjs" conferir-estado "$BACKUP_BANCO_DIR" "$estado" || erro "Recibo, escopo ou artefatos invÃ¡lidos."
-  local arquivo
-  local sha
-  local ambiente
-  local ambiente_sha
-  arquivo=$(ler_campo_json "$estado" "arquivo")
-  sha=$(ler_campo_json "$estado" "sha256")
-  ambiente=$(ler_campo_json "$estado" "ambiente")
-  ambiente_sha=$(ler_campo_json "$estado" "ambienteSha256")
-  [ -n "$arquivo" ] || erro "O estado do backup nÃ£o informa o arquivo."
-  [ -n "$sha" ] || erro "O estado do backup nÃ£o informa o checksum."
+  local recibo arquivo sha ambiente ambiente_sha saida="" instante=""
+  local lista_remota="" recibo_remoto_esperado=""
+  if [ -n "$recibo_explicito" ]; then
+    recibo="$recibo_explicito"
+    saida=$(node "$DIR/recibos.mjs" conferir-recibo "$BACKUP_BANCO_DIR" "$recibo" "$recibo_sha_explicito") ||
+      erro "Recibo, escopo ou artefatos inválidos."
+    local -a campos
+    mapfile -t campos < <(BACKUP_RECIBO_JSON="$saida" node --input-type=module -e '
+const d = JSON.parse(process.env.BACKUP_RECIBO_JSON);
+for (const k of ["arquivo", "sha256", "ambiente", "ambienteSha256", "em"]) console.log(d[k] ?? "");
+')
+    [ "${#campos[@]}" -eq 5 ] || erro "O recibo não informa os campos esperados."
+    arquivo="${campos[0]}"
+    sha="${campos[1]}"
+    ambiente="${campos[2]}"
+    ambiente_sha="${campos[3]}"
+    instante="${campos[4]}"
+    [ -n "$arquivo" ] || erro "O recibo não informa o arquivo."
+    [ -n "$sha" ] || erro "O recibo não informa o checksum."
+    # A lista remota sai dos artefatos do recibo já validado acima; o recibo
+    # remoto é comparado com o hash explícito, nunca com uma releitura.
+    lista_remota=$(BACKUP_RECIBO_JSON="$saida" node --input-type=module -e '
+const d = JSON.parse(process.env.BACKUP_RECIBO_JSON);
+if (!Array.isArray(d.artefatos) || d.artefatos.length === 0) process.exit(1);
+for (const a of d.artefatos) {
+  if (typeof a?.nome !== "string" || typeof a?.sha256 !== "string") process.exit(1);
+  process.stdout.write(a.nome + "\t" + a.sha256 + "\n");
+}
+') || erro "O recibo validado não informa os artefatos para a conferência remota."
+    recibo_remoto_esperado="$recibo_sha_explicito"
+  else
+    [ -f "$estado" ] || erro "Não há estado de backup em $estado."
+    recibo=$(ler_campo_json "$estado" recibo)
+    [[ "$recibo" =~ ^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.confirmado\.json$ ]] || erro "Backup legado exige adoção/verificação explícita."
+    node "$DIR/recibos.mjs" conferir-estado "$BACKUP_BANCO_DIR" "$estado" || erro "Recibo, escopo ou artefatos inválidos."
+    arquivo=$(ler_campo_json "$estado" "arquivo")
+    sha=$(ler_campo_json "$estado" "sha256")
+    ambiente=$(ler_campo_json "$estado" "ambiente")
+    ambiente_sha=$(ler_campo_json "$estado" "ambienteSha256")
+    instante=$(ler_instante_backup)
+  fi
+  [ -n "$arquivo" ] || erro "O estado do backup não informa o arquivo."
+  [ -n "$sha" ] || erro "O estado do backup não informa o checksum."
 
   verificar_arquivo_local "$BACKUP_BANCO_DIR/$arquivo" "$sha"
   if [ -n "$ambiente" ]; then
@@ -295,13 +342,18 @@ verificar_ultimo_backup() {
     fi
     preparar_rclone
     # O escopo já foi conferido contra o alvo; todos os membros precisam conferir hoje.
-    local lista_remota
-    lista_remota=$(node --input-type=module - "$BACKUP_BANCO_DIR/$recibo" <<'NODE'
+    # No ramo explícito a lista já veio do recibo validado; no ramo por
+    # ponteiro ela é lida do arquivo conferido por conferir-estado acima.
+    if [ -z "$recibo_remoto_esperado" ]; then
+      lista_remota=$(node --input-type=module - "$BACKUP_BANCO_DIR/$recibo" <<'NODE'
 import fs from 'node:fs';
-const r = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+import { createHash } from 'node:crypto';
+const bytes = fs.readFileSync(process.argv[2]);
+const r = JSON.parse(bytes);
 for (const a of r.artefatos) process.stdout.write(`${a.nome}\t${a.sha256}\n`);
 NODE
-    ) || erro "Não foi possível ler os artefatos do recibo remoto."
+      ) || erro "Não foi possível ler os artefatos do recibo remoto."
+    fi
     local nome hash_remoto
     while IFS=$'\t' read -r nome hash_remoto; do
       [ -n "$nome" ] || continue
@@ -311,15 +363,18 @@ NODE
         verificar_item_remoto "$nome" "$hash_remoto"
       fi
     done <<<"$lista_remota"
+    local esperado_recibo="$recibo_remoto_esperado"
+    [ -n "$esperado_recibo" ] ||
+      esperado_recibo=$(sha256sum "$BACKUP_BANCO_DIR/$recibo" | cut -d' ' -f1)
     if [ "$sem_escrita" = true ]; then
-      verificar_item_remoto_leitura "$recibo" "$(sha256sum "$BACKUP_BANCO_DIR/$recibo" | cut -d' ' -f1)"
+      verificar_item_remoto_leitura "$recibo" "$esperado_recibo"
     else
-      verificar_item_remoto "$recibo" "$(sha256sum "$BACKUP_BANCO_DIR/$recibo" | cut -d' ' -f1)"
+      verificar_item_remoto "$recibo" "$esperado_recibo"
     fi
     log "A cópia remota confere com o hash local original."
   fi
   if [ "$sem_escrita" = false ]; then
-    publicar_metrica_ultimo_backup "$(ler_instante_backup)"
+    publicar_metrica_ultimo_backup "$instante"
   fi
   log "Backup confirmado: $arquivo."
 }
@@ -732,10 +787,12 @@ chmod 600 "$BACKUP_BANCO_DIR/$recibo.tmp"
 mv "$BACKUP_BANCO_DIR/$recibo.tmp" "$BACKUP_BANCO_DIR/$recibo"
 node --input-type=module - "$tmp/$recibo" "$BACKUP_MODO" <<'NODE' >"$estado.tmp"
 import fs from 'node:fs';
-const r = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+import { createHash } from 'node:crypto';
+const bytes = fs.readFileSync(process.argv[2]);
+const r = JSON.parse(bytes);
 const arquivo = r.artefatos.find(a => a.nome.includes('.dump.') && !a.nome.endsWith('.sha256'));
 const ambiente = r.artefatos.find(a => a.nome.includes('-ambiente.env.') && !a.nome.endsWith('.sha256'));
-process.stdout.write(JSON.stringify({em:r.em,modo:process.argv[3],criptografia:r.criptografia,arquivo:arquivo.nome,sha256:arquivo.sha256,schema:r.escopo.schema,ambiente:ambiente?.nome??'',ambienteSha256:ambiente?.sha256??'',remoto:r.remoto,verificadoRemoto:r.etapas.remotoVerificado,recibo:r.base+'.confirmado.json'})+'\n');
+process.stdout.write(JSON.stringify({em:r.em,modo:process.argv[3],criptografia:r.criptografia,arquivo:arquivo.nome,sha256:arquivo.sha256,schema:r.escopo.schema,ambiente:ambiente?.nome??'',ambienteSha256:ambiente?.sha256??'',remoto:r.remoto,verificadoRemoto:r.etapas.remotoVerificado,recibo:r.base+'.confirmado.json',reciboSha256:createHash('sha256').update(bytes).digest('hex'),alvo:r.escopo.alvo,banco:r.escopo.banco})+'\n');
 NODE
 chmod 600 "$estado.tmp"
 mv "$estado.tmp" "$estado"
@@ -751,6 +808,15 @@ if [ -z "$operacao_manual_backup" ]; then
 fi
 
 publicar_metrica_ultimo_backup "$(ler_instante_backup)"
+recibo_sha256_produzido=$(sha256sum "$tmp/$recibo" | cut -d' ' -f1)
+BACKUP_PRODUZIDO_RECIBO="$recibo" \
+BACKUP_PRODUZIDO_RECIBO_SHA256="$recibo_sha256_produzido" \
+BACKUP_PRODUZIDO_ARQUIVO="$nome_arquivo" \
+BACKUP_PRODUZIDO_SHA256="$sha" \
+BACKUP_PRODUZIDO_ALVO="$SERVIDOR_ALVO_CHAVE" \
+BACKUP_PRODUZIDO_BANCO="${BACKUP_BANCO_VERIFICADO:-}" \
+BACKUP_PRODUZIDO_REMOTO_VERIFICADO="$verificado_remoto" \
+node --input-type=module -e 'process.stdout.write("BACKUP_PRODUZIDO_JSON " + JSON.stringify({recibo:process.env.BACKUP_PRODUZIDO_RECIBO,reciboSha256:process.env.BACKUP_PRODUZIDO_RECIBO_SHA256,arquivo:process.env.BACKUP_PRODUZIDO_ARQUIVO,sha256:process.env.BACKUP_PRODUZIDO_SHA256,alvo:process.env.BACKUP_PRODUZIDO_ALVO,banco:process.env.BACKUP_PRODUZIDO_BANCO,remotoVerificado:process.env.BACKUP_PRODUZIDO_REMOTO_VERIFICADO==="true"}) + "\n");' || erro "Não foi possível serializar o conjunto produzido."
 
 notificar sucesso "Backup do banco concluÃ­do."
 log "Backup concluÃ­do: $nome_arquivo (${tamanho} bytes)."

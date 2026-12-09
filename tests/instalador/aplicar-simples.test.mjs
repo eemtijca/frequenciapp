@@ -28,6 +28,13 @@ function prepararRaiz() {
   const raiz = temporario();
   const appDir = path.join(raiz, "opt", "frequenciapp");
   fs.cpSync(FIXTURE, appDir, { recursive: true });
+  // A guarda de contratos lê a fonte instalada; a execução é dublê nos testes.
+  fs.mkdirSync(path.join(appDir, "scripts", "servidor"), { recursive: true });
+  fs.writeFileSync(
+    path.join(appDir, "scripts", "servidor", "backup-banco.sh"),
+    "#!/usr/bin/env bash\n# BACKUP_PRODUZIDO_JSON --recibo-sha256\n",
+    { mode: 0o755 },
+  );
   const senhaAdmin = path.join(raiz, "senha-admin");
   fs.writeFileSync(senhaAdmin, "SenhaAdmin123\n", { mode: 0o600 });
   fs.chmodSync(senhaAdmin, 0o600);
@@ -267,6 +274,15 @@ function simular(contexto, comando, argumentos, opcoes) {
     }
     return ok("");
   }
+  if (nome === "node" && argumentos.some((item) => String(item).endsWith("backup-compat.mjs"))) {
+    if (cenario.verificacaoBackupFalha) {
+      return falha("[backup-compat] Checksum associado divergente.");
+    }
+    if (!cenario.backupAtual) {
+      return falha("[backup-compat] Formato de backup ausente.");
+    }
+    return ok(JSON.stringify(cenario.backupAtual));
+  }
   if (nome === "node" && argumentos.some((item) => String(item).endsWith("recibos.mjs"))) {
     return ok("");
   }
@@ -398,6 +414,23 @@ function simularBackup(contexto, opcoes) {
   fs.mkdirSync(recibos, { recursive: true });
   fs.writeFileSync(path.join(recibos, RECIBO), "{}\n", { mode: 0o600 });
   fs.writeFileSync(path.join(backupDir, RECIBO), "{}\n", { mode: 0o600 });
+  cenario.backupAtual = {
+    versao: 1,
+    formato: "legado",
+    conjunto: RECIBO.replace(/\.confirmado\.json$/, ""),
+    recibo: RECIBO,
+    reciboSha256: crypto.createHash("sha256").update("{}\n").digest("hex"),
+    arquivo: DUMP,
+    sha256,
+    captura: "2026-11-11T12:00:00Z",
+    em: "2026-11-11T12:00:00Z",
+    modo: "compose",
+    criptografia: "gpg",
+    local: "confirmado",
+    remoto: cenario.verificadoRemoto === true,
+    verificadoRemoto: cenario.verificadoRemoto === true,
+    escopo: { tipo: "schema", alvo: "alvo", banco: "frequencia", schema: "public" },
+  };
   fs.writeFileSync(
     path.join(estadoDir, "ultimo-backup.json"),
     `${JSON.stringify({
@@ -412,7 +445,14 @@ function simularBackup(contexto, opcoes) {
     { mode: 0o600 },
   );
   cenario.backups = (cenario.backups ?? 0) + 1;
-  return ok("Backup concluído.\n");
+  return ok(
+    `Backup concluído.\nBACKUP_PRODUZIDO_JSON ${JSON.stringify({
+      recibo: RECIBO,
+      reciboSha256: crypto.createHash("sha256").update("{}\n").digest("hex"),
+      arquivo: DUMP,
+      sha256,
+    })}\n`,
+  );
 }
 
 function argumentos(_raiz, senhaAdmin, extras = [], perfil = "simples") {
@@ -1479,7 +1519,13 @@ describe("aplicar do perfil simples", () => {
     assert.equal(resultado.stdout.includes(metricas), false, "token no JSON");
     assert.equal(cenario.up, 1);
     assert.equal(cenario.backups, 1);
-    assert.equal(cenario.verificacoesBackup, 1);
+    assert.equal(
+      chamadas.filter(
+        (item) =>
+          item.comando === "node" && String(item.argumentos[0]).endsWith("backup-compat.mjs"),
+      ).length,
+      1,
+    );
   });
 
   it("gera o token de métricas na primeira execução e o preserva depois", () => {
@@ -1667,6 +1713,13 @@ describe("aplicar do perfil simples", () => {
     assert.equal(cenario.verificacoesBackup, 2);
     assert.ok(
       chamadas.some((item) => item.comando === "bash" && item.argumentos.includes("--verificar")),
+    );
+    assert.equal(
+      chamadas.filter(
+        (item) =>
+          item.comando === "node" && String(item.argumentos[0]).endsWith("backup-compat.mjs"),
+      ).length,
+      1,
     );
     const etapaCompose = segunda.json.etapas.find((item) => item.id === "compose");
     assert.equal(etapaCompose.detalhes.semMudancas, true);

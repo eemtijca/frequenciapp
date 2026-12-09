@@ -267,6 +267,8 @@ O timer antigo e `atualizar.sh` chamado diretamente não executam essa migraçã
 
 O `backup` chama a rotina existente, espera o recibo confirmado e atualiza o ponteiro do último backup. Ele aceita os modos `compose` e `url`, as cifras GPG e age, o destino rclone e a retenção configurada em [backup-servidor.md](backup-servidor.md). A conferência final usa `backup-banco.sh --verificar`, resolve o escopo pela operação e confere novamente o remoto configurado.
 
+Se a fonte instalada ainda não devolve o par do conjunto produzido nem aceita a conferência explícita do recibo, `backup` e a troca de canal recusam antes de gerar cópia, gravar a preferência de canal, migrar o notificador ou recarregar o systemd; estado e rotinas permanecem intactos. Atualize a instalação a partir da fonte nova com `aplicar`/`atualizar` e repita a operação; não use o ponteiro como substituto do par. Fonte instalada ilegível ou inacessível tem diagnóstico próprio, distinto do predecessor: preserve os artefatos e diagnostique a instalação antes de repetir. Na retomada em modo URL sem conjunto produzido nem registro utilizável, a identidade do banco e do cluster é comprovada pela observação somente leitura da conexão antes da seleção no catálogo; sem essa comprovação, a retomada recusa com diagnóstico específico, sem derivar o escopo de outro conjunto.
+
 O comando não publica recibo quando a geração, a cifra, o upload ou a verificação falham. A retenção preserva o mínimo de cópias confirmadas. Na cifra GPG, `--destinatario-gpg` é obrigatório; na cifra age, `--destinatarios-age` é obrigatório. O backup das planilhas continua no caminho rclone atual e não é movido para o Dropbox. Em instalação real, o comando exige `--sim`; `--simular` mostra a ação sem executar.
 
 ### restaurar
@@ -292,7 +294,7 @@ instalar.sh canal definir release --tag vX.Y.Z --aplicar --sim
 instalar.sh canal definir main --permitir-instavel --planejar
 ```
 
-Sem `--aplicar`, o comando grava apenas a preferência de canal no estado, sem alterar containers, imagem, ambiente ou dados. Com `--aplicar`, o instalador faz backup, confere o conjunto pelo verificador oficial, valida a compatibilidade, executa `atualizar.sh` e atualiza o estado. Em modo não interativo, `--aplicar` exige `--sim`. O `--planejar` no `canal definir` produz o plano da troca e mantém a gravação da preferência, que é a única escrita durável permitida nesse modo. O planejamento de downgrade confere o backup existente pelo modo somente leitura do verificador, sem adquirir trava, criar diretórios ou temporários na instalação e sem gerar outro dump. Uma falha na conferência preserva o conjunto e não avança para a atualização; a preferência de canal e tag pode já ter sido registrada antes do backup no caminho de aplicação, como no comportamento anterior.
+Sem `--aplicar`, o comando grava apenas a preferência de canal no estado, sem alterar containers, imagem, ambiente ou dados; com readoção necessária e controlador adotado, registra a preferência pendente e sinaliza a readoção sem aplicar. Com `--aplicar`, o instalador faz backup, confere o conjunto pelo verificador oficial, valida a compatibilidade, executa `atualizar.sh` e atualiza o estado. Em modo não interativo, `--aplicar` exige `--sim` (confirmação; a simulação é `--planejar` ou `--simular`). O `--planejar` no `canal definir` produz o plano da troca **sem gravar a preferência nem qualquer estado**: o arquivo de estado inteiro permanece byte a byte igual. O planejamento de downgrade seleciona o conjunto pelo catálogo independente, no escopo efetivo inteiro de `app.env` e `ops.env` (banco não padrão incluído), e o confere pelo modo somente leitura do verificador, sem adquirir trava, criar diretórios ou temporários na instalação e sem gerar outro dump; o recibo registrado da instalação não veta a seleção. Uma falha na conferência preserva o conjunto e não avança para a atualização; no caminho de aplicação, a preferência pode já ter sido registrada antes do backup quando a recusa vem da migração do notificador, mas nunca quando vem do contrato da fonte de backup.
 
 O detalhamento de downgrade, compatibilidade e readoção do controlador está na seção [Canal release e main](#canal-release-e-main).
 
@@ -577,6 +579,8 @@ Sem `--aplicar`, somente a preferência é gravada. A instalação em execução
 7. verificação do controlador, quando adotado.
 
 A troca de `main` para `release` é permitida quando a tag contém o commit atual ou é descendente dele. A preferência registrada no estado é a intenção do próximo plano; a troca só é considerada aplicada depois da saúde e da atualização do estado.
+
+O instalador resolve os diretórios operacionais uma vez para a troca: `ops.env` prevalece sobre `app.env`, e valores vazios usam os padrões. Se `BACKUP_BANCO_DIR` estiver ausente ou vazio, o backup do banco fica sob `BACKUP_DIR/banco`. O instalador lê o resultado e os marcadores de incerteza no `ESTADO_DIR` efetivo. Se a fonte instalada for anterior ao suporte a caminhos vazios, remova as atribuições vazias de `ESTADO_DIR` e `BACKUP_DIR` ou configure caminhos explícitos antes de repetir.
 
 ### Downgrade
 

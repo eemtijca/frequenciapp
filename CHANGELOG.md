@@ -10,6 +10,9 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Adicionado
 
+- A compatibilidade de leitura do backup separa `legado` e `go` em um arquivo protegido, com prova comum por catálogo de recibos e sem fallback. Instalador, atualizador e controlador usam a prova apenas no legado neste recorte e recusam Go antes de executar a CLI. O produtor legado continua sendo o único escritor.
+- Download, restauração, Dropbox e retenção remota recusam o formato `go` até os PRs 08/09/11; o instalador não recria o agendador de backup legado quando o formato configurado é `go`. O pin guarda o conjunto e o hash do recibo validados e é conferido contra os artefatos declarados; o marcador de formato é entregue à conta de serviço. Consumidores legados recusam Go antes de executar a CLI, e a prova Go desce para o dono do binário. Controlador e recuperação de migrações recusam Go até comprovar identidade, destino e origem física.
+
 - Módulo Go de manutenção da instalação Compose, com diagnóstico somente leitura, rotinas protegidas de cópia e restauração e ensaios de atualização e migração. O serviço e o timer ficam inativos; o executável estável não ganha autoridade de escrita nem substitui o agendamento existente.
 
 - A CLI de laboratório `frequenciapp-manutencao-lab` ganha `situacao`, `backup criar/listar/verificar/conciliar`, `restaurar` de laboratório e `versao`, com perfil protegido, estado durável de intenção e efeito, trava compartilhada com o motor de cópia e skills operacionais. Nada é ativado na VPS.

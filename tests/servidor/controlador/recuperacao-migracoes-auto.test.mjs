@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { verificarPin } from "../../../scripts/servidor/controlador/contrato.mjs";
 
 const fontes = path.resolve(import.meta.dirname, "../../../scripts/servidor");
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -73,8 +74,8 @@ function fixture(t, criptografia = "age", prazo = 30) {
     `#!${process.execPath}
 const fs = require("node:fs");
 const [acao, ...args] = process.argv.slice(2);
-const alvo = args.at(-1);
-if (!alvo?.startsWith("teste:exclusivo/") || !["lsjson", "cat"].includes(acao)) process.exit(90);
+const alvo = acao === "copyto" ? args[0] : args.at(-1);
+if (!alvo?.startsWith("teste:exclusivo/") || !["lsjson", "cat", "copyto"].includes(acao)) process.exit(90);
 const nome = alvo.slice("teste:exclusivo/".length);
 if (!/^frequenciapp-[a-zA-Z0-9.-]+$/.test(nome) || process.env.RCLONE_CONFIG === ${JSON.stringify(rcloneConfig)} ||
   !fs.readFileSync(process.env.RCLONE_CONFIG, "utf8").startsWith(${JSON.stringify(configSintetica)}) ||
@@ -91,6 +92,8 @@ if (acao === "lsjson") {
   if (!args.includes("--stat")) process.exit(93);
   const stat = fs.statSync(caminho);
   process.stdout.write(JSON.stringify({ Name: nome, Size: stat.size, IsDir: !stat.isFile() }));
+} else if (acao === "copyto") {
+  fs.copyFileSync(caminho, args.at(-1));
 } else if (falhar(".travado")) {
   setInterval(() => {}, 1000);
 } else if (!falhar(".vazio")) {
@@ -167,6 +170,7 @@ if (acao === "lsjson") {
   for (const nome of [
     "controlador/contrato.mjs",
     "controlador/cli.mjs",
+    "backup-compat.mjs",
     "recuperacao-migracoes-auto.mjs",
     "ambiente-seguro.mjs",
     "recibos.mjs",
@@ -219,17 +223,18 @@ if (acao === "lsjson") {
     );
   aceito(executar("controlador/contrato.mjs", ["autorizar", perfil, "atualizar"], false));
   const agora = Date.now();
-  const catalogar = (base, quando, conteudo, ajustes = {}) => {
+  const catalogar = (base, quando, conteudo, ajustes = {}, comAmbiente = true) => {
     const arquivo = `${base}.dump.${criptografia}`;
     const recibo = `${base}.confirmado.json`;
     const dumpSha = gravar(`${banco}/${arquivo}`, conteudo);
     const sidecar = gravar(`${banco}/${arquivo}.sha256`, `${dumpSha}  ${arquivo}\n`);
     const ambiente = `${base}-ambiente.env.${criptografia}`;
-    const ambienteSha256 = gravar(`${banco}/${ambiente}`, "cifra de ambiente sintético\n");
-    const ambienteSidecar = gravar(
-      `${banco}/${ambiente}.sha256`,
-      `${ambienteSha256}  ${ambiente}\n`,
-    );
+    const ambienteSha256 = comAmbiente
+      ? gravar(`${banco}/${ambiente}`, "cifra de ambiente sintético\n")
+      : null;
+    const ambienteSidecar = comAmbiente
+      ? gravar(`${banco}/${ambiente}.sha256`, `${ambienteSha256}  ${ambiente}\n`)
+      : null;
     const r = {
       versao: 1,
       base,
@@ -242,8 +247,12 @@ if (acao === "lsjson") {
       artefatos: [
         { nome: arquivo, sha256: dumpSha },
         { nome: `${arquivo}.sha256`, sha256: sidecar },
-        { nome: ambiente, sha256: ambienteSha256 },
-        { nome: `${ambiente}.sha256`, sha256: ambienteSidecar },
+        ...(comAmbiente
+          ? [
+              { nome: ambiente, sha256: ambienteSha256 },
+              { nome: `${ambiente}.sha256`, sha256: ambienteSidecar },
+            ]
+          : []),
       ],
       ...ajustes,
     };
@@ -313,7 +322,9 @@ if (acao === "lsjson") {
       verificadoRemoto: novo.r.etapas.remotoVerificado,
       recibo: novo.recibo,
     });
-  const fixar = () => executar("controlador/cli.mjs", ["fixar", perfil], true);
+  json(`${p.estado}/formato-backup.json`, { versao: 1, formato: "legado" });
+  const fixar = (recibo, sha) =>
+    executar("controlador/cli.mjs", ["fixar", perfil, ...(recibo ? [recibo, sha] : [])], true);
   const registrar = (evidencia) =>
     executar(
       "controlador/cli.mjs",
@@ -341,6 +352,7 @@ if (acao === "lsjson") {
     fixar,
     registrar,
     novo,
+    catalogar,
     remoto,
     configuracaoPreservada: () => {
       assert.equal(fs.readFileSync(rcloneConfig, "utf8"), configSintetica);
@@ -404,6 +416,171 @@ test("verificador recusa registro de outro dono", (t) => {
   recusado(f.verificar(), /Registro privado/);
 });
 
+test("fixar aceita pin mínimo legado sem ponteiro", (t) => {
+  const f = fixture(t);
+  f.json(f.registro, f.dados);
+  const origem = { ...bancoPreMigracao, operacao };
+  const minimo = f.catalogar(
+    "frequenciapp-20260105T000000Z-1234abcd",
+    f.agora,
+    "cifra mínima sintética",
+    { origem },
+    false,
+  );
+  assert.equal(minimo.r.artefatos.length, 2);
+  f.autorizar(minimo);
+  fs.rmSync(`${f.p.estado}/ultimo-backup.json`);
+  aceito(f.fixar(minimo.recibo, minimo.reciboSha256));
+  const pin = JSON.parse(fs.readFileSync(`${f.pin}/pin.json`, "utf8"));
+  assert.equal(pin.arquivos.length, 3);
+});
+
+function fixarLegado(f) {
+  f.json(f.registro, f.dados);
+  f.autorizar(f.novo());
+  aceito(f.fixar());
+  return `${f.pin}/pin.json`;
+}
+
+test("verificarPin recusa hash de membro divergente do recibo", (t) => {
+  const f = fixture(t);
+  const pinPath = fixarLegado(f);
+  const pin = JSON.parse(fs.readFileSync(pinPath, "utf8"));
+  const nome = pin.arquivos.find((a) => a.nome.includes(".dump.")).nome;
+  const bytes = Buffer.from("membro adulterado");
+  fs.writeFileSync(`${f.pin}/${nome}`, bytes, { mode: 0o600 });
+  pin.arquivos.find((a) => a.nome === nome).sha256 = sha(bytes);
+  f.json(pinPath, pin);
+  assert.throws(() => verificarPin(f.p, operacao), /diverge do recibo/);
+});
+
+test("verificarPin recusa membro repetido", (t) => {
+  const f = fixture(t);
+  const pinPath = fixarLegado(f);
+  const pin = JSON.parse(fs.readFileSync(pinPath, "utf8"));
+  pin.arquivos.push({ ...pin.arquivos[0] });
+  f.json(pinPath, pin);
+  assert.throws(() => verificarPin(f.p, operacao), /repetido/);
+});
+
+test("verificarPin recusa metadados novos incompletos", (t) => {
+  const f = fixture(t);
+  const pinPath = fixarLegado(f);
+  const pin = JSON.parse(fs.readFileSync(pinPath, "utf8"));
+  delete pin.reciboSha256;
+  f.json(pinPath, pin);
+  assert.throws(() => verificarPin(f.p, operacao), /incompletos/);
+});
+
+test("recuperação aceita pin novo sem ponteiro", (t) => {
+  const f = fixture(t);
+  const digest = f.json(f.registro, f.dados);
+  assert.equal(aceito(f.verificar()), digest);
+  const novo = f.novo();
+  f.autorizar(novo);
+  fs.rmSync(`${f.p.estado}/ultimo-backup.json`);
+  aceito(f.fixar(novo.recibo, novo.reciboSha256));
+  const pin = JSON.parse(fs.readFileSync(`${f.pin}/pin.json`, "utf8"));
+  assert.equal(
+    pin.arquivos.some((a) => a.nome === "ponteiro.json"),
+    false,
+  );
+  aceito(f.confirmar(digest));
+});
+
+test("recuperação recusa explicitamente o formato Go neste recorte", (t) => {
+  const f = fixture(t);
+  const digest = f.json(f.registro, f.dados);
+  f.autorizar(f.novo());
+  f.fixar();
+  f.json(`${f.p.estado}/formato-backup.json`, {
+    versao: 1,
+    formato: "go",
+    binario: "/bin/true",
+  });
+  recusado(f.confirmar(digest), /formato legado/);
+});
+
+test("pin usa o recibo exato da tentativa mesmo com conjunto mais novo no catálogo", (t) => {
+  const f = fixture(t);
+  const digest = f.json(f.registro, f.dados);
+  const escolhido = f.novo();
+  f.catalogar(
+    "frequenciapp-20260103T000000Z-9999aaaa",
+    f.agora + 60000,
+    "cifra ainda mais nova, fora da tentativa",
+  );
+  f.autorizar(escolhido);
+  aceito(f.fixar(escolhido.recibo, escolhido.reciboSha256));
+  const pin = JSON.parse(fs.readFileSync(`${f.pin}/pin.json`, "utf8"));
+  assert.equal(pin.conjunto, escolhido.recibo.replace(/\.confirmado\.json$/, ""));
+  assert.equal(pin.reciboSha256, escolhido.reciboSha256);
+  aceito(f.confirmar(digest));
+});
+
+test("fixar recusa conjunto Go nativo sem vínculo independente com o alvo Compose", (t) => {
+  const f = fixture(t);
+  const base = "frequenciapp-20260104T000000Z-abcdef12";
+  const criptografia = f.anterior.r.criptografia;
+  const pasta = path.join(f.banco, base);
+  fs.mkdirSync(pasta, { mode: 0o700 });
+  const dump = Buffer.from("cifra Go nativa sintética");
+  const dumpSha = sha(dump);
+  fs.writeFileSync(path.join(pasta, `${base}.dump.${criptografia}`), dump, { mode: 0o600 });
+  fs.writeFileSync(
+    path.join(pasta, `${base}.dump.${criptografia}.sha256`),
+    `${dumpSha}  ${base}.dump.${criptografia}\n`,
+    { mode: 0o600 },
+  );
+  const r = {
+    versao: 1,
+    base,
+    em: em(f.agora),
+    escopo: {
+      tipo: "schema",
+      alvo: "url-cluster-7654321098765432100",
+      banco: observado.banco,
+      schema: observado.schema,
+    },
+    remoto: "",
+    criptografia,
+    destinatario: f.anterior.r.destinatario,
+    etapas: { local: true, remotoVerificado: false, recuperacaoExercitada: false },
+    artefatos: [
+      { nome: `${base}.dump.${criptografia}`, sha256: dumpSha },
+      {
+        nome: `${base}.dump.${criptografia}.sha256`,
+        sha256: sha(`${dumpSha}  ${base}.dump.${criptografia}\n`),
+      },
+    ],
+  };
+  const recibo = `${base}.confirmado.json`;
+  const reciboSha256 = f.json(path.join(pasta, recibo), r);
+  const cli = path.join(f.p.config, "manutencao-lab");
+  f.json(`${f.p.estado}/formato-backup.json`, { versao: 1, formato: "go", binario: cli });
+  fs.writeFileSync(
+    cli,
+    `#!/bin/sh
+case "$*" in
+  "backup listar --json") printf '%s\n' '{"dados":{"conjuntos":[{"conjunto":"${base}","reciboSha256":"${reciboSha256}","captura_iniciada_em":"${em(f.agora)}","local":"confirmado","remoto":"confirmado"}]}}' ;;
+  "backup verificar --conjunto ${base} --json") printf '%s\n' '{"codigo":0}' ;;
+  *) exit 2 ;;
+esac
+`,
+    { mode: 0o700 },
+  );
+  f.autorizar({
+    r,
+    recibo,
+    arquivo: r.artefatos[0].nome,
+    sha256: dumpSha,
+    ambiente: "",
+    ambienteSha256: "",
+  });
+  recusado(f.fixar(recibo, reciboSha256), /Formato Go|vínculo independente/);
+  assert.equal(fs.existsSync(`${f.pin}/pin.json`), false);
+});
+
 test("GPG resolve a subchave de cifra pela chave pública pinada", (t) => {
   const f = fixture(t, "gpg");
   const digest = f.json(f.registro, f.dados);
@@ -465,7 +642,7 @@ test("confirma cópias novas sob a intenção e o pin real, sem mudar o registro
   recusado(f.confirmar(digest), /Registro privado/);
   f.json(f.registro, f.dados);
   f.apontar(f.anterior);
-  recusado(f.confirmar(digest), /Pin/);
+  aceito(f.confirmar(digest));
   f.apontar(novo);
   fs.appendFileSync(`${f.banco}/${novo.arquivo}`, "alterado na origem do pin");
   recusado(f.confirmar(digest), /Pin/);

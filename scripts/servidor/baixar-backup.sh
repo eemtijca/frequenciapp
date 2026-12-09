@@ -54,6 +54,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 carregar_ambiente
+exigir_formato_legado
 
 BACKUP_MODO="${BACKUP_MODO:-compose}"
 BACKUP_BANCO_DIR="${BACKUP_BANCO_DIR:-$BACKUP_DIR/banco}"

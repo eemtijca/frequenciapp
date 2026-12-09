@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { validarRecibo, conferirArtefatos, planejarRetencao } from "./recibos.mjs";
+import { formatoConfigurado } from "./backup-compat.mjs";
 import { executarRetencaoDropbox } from "./dropbox-retencao.mjs";
 import { criarApiDropbox } from "./dropbox-api.mjs";
 import {
@@ -412,6 +413,7 @@ async function expurgarDropbox(catalogo, diarios, e) {
 
 export async function expurgar(catalogo, diarios, e) {
   // O catálogo persistente vive dentro do mesmo estado protegido pelas rotinas.
+  exigir(formatoConfigurado(path.dirname(catalogo)) !== "go");
   exigir(!existe(path.join(path.dirname(catalogo), "atualizacao-manual-pendente.json")));
   if (!e.BACKUP_DROPBOX_CONFIG) return expurgarRclone(catalogo, diarios, e);
   return expurgarDropbox(catalogo, diarios, e);

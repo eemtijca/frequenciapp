@@ -17,6 +17,10 @@ export function primeiroBackup(t, { instalador = false } = {}) {
     remoto = `${f.raiz}/remoto`;
   for (const dir of [estado, backups, remoto, `${f.raiz}/locks`])
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  f.gravar(
+    `${estado}/formato-backup.json`,
+    JSON.stringify({ versao: 1, formato: "legado" }) + "\n",
+  );
   const alvo = JSON.parse(fs.readFileSync(`${f.config}/identidade.json`)).trava;
   const targetLock = `${f.raiz}/locks/operacoes-${alvo}.lock`,
     authorityLock = `${f.raiz}/locks/dropbox.lock`;

@@ -18,6 +18,7 @@ import { contemSegredo } from "../redigir.mjs";
 import { resolverProxy } from "../configuracao-proxy.mjs";
 import { lerFusoHost } from "./agendador.mjs";
 import { CHAVE_MIGRACOES_AUTO, politicaMigracoesAuto } from "../../servidor/ambiente-seguro.mjs";
+import { inicializarFormato } from "../../servidor/backup-compat.mjs";
 
 export const id = "ambiente";
 export const titulo = "Gera app.env e ops.env com segredos e permissões corretas";
@@ -148,7 +149,7 @@ export function validarRotinasSemAmbiente(ctx) {
   }
 }
 
-function ajustarProprietario(ctx, caminho) {
+export function ajustarProprietario(ctx, caminho) {
   if (ctx.modoTeste || ctx.uid !== 0) return false;
   const usuario = ctx.usuarioServico;
   const uid = executarEtapa(ctx, "id", ["-u", usuario], { timeout: 10000 });
@@ -441,6 +442,9 @@ export function executar(ctx) {
       ),
     );
   }
+  // O inicializador já entrega posse e modo duráveis ao dono do diretório
+  // de estado; nenhum ajuste posterior de proprietário pode enfraquecê-los.
+  inicializarFormato(ctx.caminhos.estadoDir);
 
   const chavesConfig = [
     "perfil",

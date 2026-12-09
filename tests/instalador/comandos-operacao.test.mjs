@@ -41,6 +41,14 @@ function prepararRaiz() {
   ]) {
     fs.mkdirSync(path.join(raiz, relativo), { recursive: true });
   }
+  escrever(path.join(raiz, "etc/frequenciapp/app.env"), "", 0o600);
+  escrever(path.join(raiz, "etc/frequenciapp/ops.env"), "", 0o600);
+  // A guarda de contratos lê a fonte instalada; o dublê de execução não a abre.
+  escrever(
+    path.join(raiz, "opt/frequenciapp/scripts/servidor/backup-banco.sh"),
+    "#!/usr/bin/env bash\n# BACKUP_PRODUZIDO_JSON --recibo-sha256\n",
+    0o755,
+  );
   return raiz;
 }
 
@@ -53,6 +61,7 @@ function escrever(caminho, conteudo, modo = 0o644) {
 function prepararRecibo(raiz, extra = {}) {
   const backupDir = path.join(raiz, "var", "backups", "frequenciapp", "banco");
   escrever(path.join(backupDir, DUMP), CONTEUDO_DUMP);
+  escrever(path.join(backupDir, RECIBO), "{}\n", 0o600);
   escrever(
     path.join(raiz, "var", "lib", "frequenciapp", "ultimo-backup.json"),
     `${JSON.stringify({
@@ -144,7 +153,17 @@ function responder(cenario, comando, argumentos) {
       if (cenario.backupFalha) return falha("falha simulada no backup");
       if (argumentos.includes("--verificar") && cenario.verificacaoFalha)
         return falha("falha simulada na conferência");
-      return ok("backup concluido\n");
+      if (argumentos.includes("--verificar")) return ok("Backup confirmado.\n");
+      return ok(
+        `backup concluido\nBACKUP_PRODUZIDO_JSON ${JSON.stringify({
+          recibo: RECIBO,
+          reciboSha256: crypto.createHash("sha256").update("{}\n").digest("hex"),
+          arquivo: DUMP,
+          sha256: SHA256_DUMP,
+          alvo: cenario.produzidoAlvo ?? "",
+          banco: cenario.produzidoBanco ?? "",
+        })}\n`,
+      );
     }
     if (script === "atualizar.sh") {
       if (cenario.atualizarFalha === "saude") return falha("health check falhou");
@@ -155,6 +174,30 @@ function responder(cenario, comando, argumentos) {
       return cenario.restaurarFalha ? falha("checksum divergente") : ok("restauracao concluida\n");
     }
     return ok();
+  }
+  if (nome === "node" && argumentos.some((item) => String(item).endsWith("backup-compat.mjs"))) {
+    if (cenario.verificacaoFalha) {
+      return falha("[backup-compat] Checksum associado divergente.");
+    }
+    return ok(
+      JSON.stringify({
+        versao: 1,
+        formato: "legado",
+        conjunto: RECIBO.replace(/\.confirmado\.json$/, ""),
+        recibo: RECIBO,
+        reciboSha256: crypto.createHash("sha256").update("{}\n").digest("hex"),
+        arquivo: DUMP,
+        sha256: cenario.provaDiferente ? "0".repeat(64) : SHA256_DUMP,
+        captura: AGORA,
+        em: AGORA,
+        modo: "compose",
+        criptografia: "gpg",
+        local: "confirmado",
+        remoto: true,
+        verificadoRemoto: true,
+        escopo: { tipo: "schema", alvo: "alvo", banco: "frequencia", schema: "public" },
+      }),
+    );
   }
   if (nome === "docker")
     return { status: cenario.dockerStatus, stdout: "", stderr: "", erro: null };
@@ -185,7 +228,29 @@ function criarDeps({ raiz, cenario = cenarioPadrao(), uid = 0, ambiente = null }
       ambiente,
       executar: (comando, argumentos = [], opcoes = {}) => {
         chamadas.push({ comando, argumentos, opcoes });
-        return responder(cenario, comando, argumentos);
+        const resultado = responder(cenario, comando, argumentos);
+        if (
+          cenario.avancarPonteiro &&
+          resultado.status === 0 &&
+          path.basename(String(comando)) === "bash" &&
+          path.basename(String(argumentos[0] ?? "")) === "backup-banco.sh" &&
+          !argumentos.includes("--verificar")
+        ) {
+          escrever(
+            path.join(raiz, "var/lib/frequenciapp/ultimo-backup.json"),
+            `${JSON.stringify({
+              em: AGORA,
+              modo: "compose",
+              criptografia: "gpg",
+              arquivo: "frequenciapp-20261112T120000Z-abcdef99.dump.gpg",
+              sha256: "9".repeat(64),
+              recibo: "frequenciapp-20261112T120000Z-abcdef99.confirmado.json",
+              verificadoRemoto: true,
+            })}\n`,
+            0o600,
+          );
+        }
+        return resultado;
       },
     },
   };
@@ -227,7 +292,11 @@ describe("backup", () => {
   it("executa a rotina, lê o recibo e devolve os caminhos operacionais esperados", () => {
     const raiz = prepararRaiz();
     prepararRecibo(raiz);
-    const { deps, chamadas } = criarDeps({ raiz, uid: 1000 });
+    const { deps, chamadas } = criarDeps({
+      raiz,
+      uid: 1000,
+      ambiente: { BACKUP_REMOTO: "falso:copias" },
+    });
     const resultado = executar(["backup", "--json", "--modo-teste", "--sim"], deps);
     assert.equal(resultado.codigo, 0, resultado.stderr);
     assert.equal(resultado.json.comando, "backup");
@@ -271,6 +340,106 @@ describe("backup", () => {
     }
   });
 
+  it("recusa fonte anterior ao contrato antes de gerar o backup", () => {
+    const raiz = prepararRaiz();
+    prepararRecibo(raiz);
+    escrever(
+      path.join(raiz, "opt/frequenciapp/scripts/servidor/backup-banco.sh"),
+      "#!/usr/bin/env bash\ntrue\n",
+      0o755,
+    );
+    const ponteiro = path.join(raiz, "var/lib/frequenciapp/ultimo-backup.json");
+    const ponteiroAntes = fs.readFileSync(ponteiro);
+    const { deps, chamadas } = criarDeps({
+      raiz,
+      uid: 1000,
+      ambiente: { BACKUP_REMOTO: "falso:copias" },
+    });
+    const resultado = executar(["backup", "--json", "--modo-teste", "--sim"], deps);
+    assert.equal(resultado.codigo, 10);
+    assert.equal(resultado.json.codigo, "E_BACKUP");
+    assert.match(resultado.stdout + resultado.stderr, /anterior ao contrato/);
+    assert.equal(chamadaPorScript(chamadas, "backup-banco.sh"), undefined);
+    assert.deepEqual(fs.readFileSync(ponteiro), ponteiroAntes);
+  });
+
+  it("recusa fonte ilegível com diagnóstico distinto do predecessor", () => {
+    const raiz = prepararRaiz();
+    prepararRecibo(raiz);
+    const script = path.join(raiz, "opt/frequenciapp/scripts/servidor/backup-banco.sh");
+    fs.rmSync(script);
+    fs.mkdirSync(script);
+    const { deps, chamadas } = criarDeps({
+      raiz,
+      uid: 1000,
+      ambiente: { BACKUP_REMOTO: "falso:copias" },
+    });
+    const resultado = executar(["backup", "--json", "--modo-teste", "--sim"], deps);
+    assert.equal(resultado.codigo, 10);
+    assert.equal(resultado.json.codigo, "E_BACKUP");
+    assert.match(resultado.stdout + resultado.stderr, /ilegível/);
+    assert.doesNotMatch(resultado.stdout + resultado.stderr, /anterior ao contrato/);
+    assert.equal(chamadaPorScript(chamadas, "backup-banco.sh"), undefined);
+  });
+
+  it("recusa prova de conjunto diferente do produzido", () => {
+    const raiz = prepararRaiz();
+    prepararRecibo(raiz);
+    const { deps, chamadas } = criarDeps({
+      raiz,
+      cenario: { ...cenarioPadrao(), provaDiferente: true },
+      ambiente: { BACKUP_REMOTO: "falso:copias" },
+    });
+    const resultado = executar(["backup", "--json", "--modo-teste", "--sim"], deps);
+    assert.equal(resultado.codigo, 10);
+    assert.equal(resultado.json.codigo, "E_BACKUP");
+    const conferencias = chamadas.filter(
+      (item) =>
+        item.comando === "bash" &&
+        path.basename(String(item.argumentos[0] ?? "")) === "backup-banco.sh" &&
+        item.argumentos.includes("--verificar"),
+    );
+    assert.equal(conferencias.length, 1);
+    assert.ok(conferencias[0].argumentos.includes("--recibo-sha256"));
+  });
+
+  it("usa o conjunto devolvido pelo produtor mesmo com o ponteiro já avançado", () => {
+    const raiz = prepararRaiz();
+    prepararRecibo(raiz);
+    const { deps, chamadas } = criarDeps({
+      raiz,
+      cenario: { ...cenarioPadrao(), avancarPonteiro: true },
+      ambiente: { BACKUP_REMOTO: "falso:copias" },
+    });
+    const resultado = executar(["backup", "--json", "--modo-teste", "--sim"], deps);
+    assert.equal(resultado.codigo, 0, resultado.stderr);
+    assert.equal(resultado.json.etapas[0].detalhes.recibo, RECIBO);
+    const prova = chamadas.find(
+      (item) =>
+        item.comando === "node" && String(item.argumentos[0] ?? "").endsWith("backup-compat.mjs"),
+    );
+    assert.ok(prova.argumentos.includes(RECIBO.replace(/\.confirmado\.json$/, "")));
+  });
+
+  it("usa a identidade observada pelo produtor no modo URL", () => {
+    const raiz = prepararRaiz();
+    prepararRecibo(raiz, { alvo: "url-cluster-101", banco: "qa" });
+    const { deps, chamadas } = criarDeps({
+      raiz,
+      cenario: { ...cenarioPadrao(), produzidoAlvo: "url-cluster-101", produzidoBanco: "qa" },
+      ambiente: { BACKUP_MODO: "url" },
+    });
+    const resultado = executar(["backup", "--json", "--modo-teste", "--sim"], deps);
+    assert.equal(resultado.codigo, 0, resultado.stderr);
+    const prova = chamadas.find(
+      (item) =>
+        item.comando === "node" && String(item.argumentos[0] ?? "").endsWith("backup-compat.mjs"),
+    );
+    assert.ok(prova);
+    assert.equal(prova.opcoes.env.SERVIDOR_ALVO_CHAVE, "url-cluster-101");
+    assert.equal(prova.opcoes.env.BACKUP_BANCO_VERIFICADO, "qa");
+  });
+
   it("não herda escopo nem segredos do processo pai na conferência adicional", () => {
     const raiz = prepararRaiz();
     prepararRecibo(raiz);
@@ -307,6 +476,28 @@ describe("backup", () => {
     assert.equal(typeof conferencias[0].opcoes.env.PATH, "string");
     assert.equal(typeof conferencias[0].opcoes.env.HOME, "string");
     assert.equal(typeof conferencias[0].opcoes.env.TMPDIR, "string");
+  });
+
+  it("recusa formato Go antes de executar produtor ou verificador legado", () => {
+    const raiz = prepararRaiz();
+    prepararRecibo(raiz);
+    fs.writeFileSync(
+      path.join(raiz, "var/lib/frequenciapp/formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
+      { mode: 0o600 },
+    );
+    const { deps, chamadas } = criarDeps({ raiz });
+    const resultado = executar(["backup", "--json", "--modo-teste"], deps);
+    assert.equal(resultado.codigo, 10);
+    assert.equal(resultado.json.codigo, "E_BACKUP");
+    assert.equal(
+      chamadas.some(
+        (chamada) =>
+          chamada.comando === "bash" &&
+          String(chamada.argumentos[0] ?? "").endsWith("backup-banco.sh"),
+      ),
+      false,
+    );
   });
 
   it("devolve E_BACKUP quando a rotina falha", () => {

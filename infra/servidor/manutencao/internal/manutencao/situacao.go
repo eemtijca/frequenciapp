@@ -23,6 +23,7 @@ type resumoConjunto struct {
 	Tentativa          string     `json:"tentativa"`
 	Operacao           string     `json:"operacao"`
 	Conjunto           string     `json:"conjunto"`
+	ReciboSHA256       string     `json:"reciboSha256,omitempty"`
 	Formato            string     `json:"formato"`
 	CapturaIniciadaEm  time.Time  `json:"captura_iniciada_em"`
 	IdadeSegundos      int64      `json:"idade_segundos"`
@@ -39,7 +40,7 @@ func resumo(e Estado, agora time.Time) resumoConjunto {
 		idade = int64(agora.Sub(e.CapturaIniciadaEm).Seconds())
 	}
 	return resumoConjunto{Tentativa: e.Tentativa, Operacao: operacaoDe(e), Conjunto: e.Conjunto,
-		Formato: e.Formato, CapturaIniciadaEm: e.CapturaIniciadaEm, IdadeSegundos: idade,
+		ReciboSHA256: e.ReciboSHA256, Formato: e.Formato, CapturaIniciadaEm: e.CapturaIniciadaEm, IdadeSegundos: idade,
 		Local: e.Local, Remoto: e.Remoto, RemotoConfirmadoEm: e.RemotoConfirmadoEm, Conciliado: e.Conciliado, Efeito: e.Efeito}
 }
 

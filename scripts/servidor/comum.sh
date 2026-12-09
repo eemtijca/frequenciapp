@@ -54,6 +54,113 @@ backup_remoto_confirmado() {
     "$arquivo" >/dev/null 2>&1
 }
 
+sincronizar_caminho() {
+  local caminho="$1"
+  if ! node --input-type=module - "$caminho" <<'NODE'
+import fs from "node:fs";
+const fd = fs.openSync(process.argv[2], fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+try {
+  fs.fsyncSync(fd);
+} finally {
+  fs.closeSync(fd);
+}
+NODE
+  then
+    erro "Não foi possível persistir $caminho antes de prosseguir."
+  fi
+}
+
+# O formato é inicializado apenas quando o arquivo não existe. Um marcador
+# inválido é erro, nunca ausência silenciosa. Bytes, posse e entrada do
+# diretório são persistidos antes de qualquer retorno de sucesso.
+exigir_ou_inicializar_formato_legado() {
+  local arquivo="${ESTADO_DIR:-}/formato-backup.json" temporario existia_dir=1
+  [ -n "${ESTADO_DIR:-}" ] || erro "ESTADO_DIR não definido."
+  if [ ! -e "$arquivo" ] && [ ! -L "$arquivo" ]; then
+    [ -d "$ESTADO_DIR" ] || existia_dir=0
+    mkdir -p "$ESTADO_DIR"
+    chmod 700 "$ESTADO_DIR" 2>/dev/null || true
+    if [ "$existia_dir" -eq 0 ]; then
+      sincronizar_caminho "$(dirname -- "$ESTADO_DIR")"
+    fi
+    temporario="$arquivo.tmp.$$"
+    rm -f -- "$temporario"
+    if ! (set -C; printf '{"versao":1,"formato":"legado"}\n' >"$temporario") 2>/dev/null; then
+      rm -f -- "$temporario"
+      erro "Não foi possível inicializar o formato de backup."
+    fi
+    chmod 600 "$temporario"
+    if [ "$(id -u)" -eq 0 ]; then
+      if ! chown "$(stat -c '%u:%g' "$ESTADO_DIR")" "$temporario"; then
+        rm -f -- "$temporario"
+        erro "Não foi possível entregar o formato de backup à conta do estado."
+      fi
+    fi
+    sincronizar_caminho "$temporario"
+    if ! ln -- "$temporario" "$arquivo" 2>/dev/null; then
+      rm -f -- "$temporario"
+      if [ -e "$arquivo" ] || [ -L "$arquivo" ]; then
+        exigir_formato_legado
+        sincronizar_caminho "$arquivo"
+        sincronizar_caminho "$ESTADO_DIR"
+        return 0
+      fi
+      erro "Não foi possível inicializar o formato de backup."
+    fi
+    sincronizar_caminho "$ESTADO_DIR"
+    rm -f -- "$temporario"
+    [ -f "$arquivo" ] && [ ! -L "$arquivo" ] ||
+      erro "Não foi possível inicializar o formato de backup."
+    exigir_formato_legado
+    return 0
+  fi
+  exigir_formato_legado
+  chmod 700 "$ESTADO_DIR" 2>/dev/null || true
+  sincronizar_caminho "$arquivo"
+  sincronizar_caminho "$ESTADO_DIR"
+}
+
+ler_formato_backup() {
+  local arquivo="$1"
+  node --input-type=module - "$arquivo" <<'NODE'
+import fs from "node:fs";
+try {
+  const d = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+  process.stdout.write(
+    d?.versao === 1 && typeof d.formato === "string" && ["legado", "go"].includes(d.formato)
+      ? d.formato
+      : "desconhecido",
+  );
+} catch {
+  process.stdout.write("desconhecido");
+}
+NODE
+}
+
+formatoConfigurado() {
+  local arquivo="${1:-$ESTADO_DIR}/formato-backup.json"
+  { [ ! -e "$arquivo" ] && [ ! -L "$arquivo" ]; } || { ler_formato_backup "$arquivo"; return; }
+  printf ''
+}
+
+# Consumidores legados recusam explicitamente o formato Go até os PRs 08/11.
+# A ausência do arquivo mantém o caminho legado de instalações anteriores.
+exigir_formato_legado() {
+  local arquivo="${ESTADO_DIR:-}/formato-backup.json" formato
+  [ -n "${ESTADO_DIR:-}" ] || erro "ESTADO_DIR não definido."
+  { [ ! -e "$arquivo" ] && [ ! -L "$arquivo" ]; } && return 0
+  [ -f "$arquivo" ] && [ ! -L "$arquivo" ] ||
+    erro "O formato de backup precisa ser arquivo regular."
+  formato=$(ler_formato_backup "$arquivo")
+  case "$formato" in
+    legado) ;;
+    go)
+      erro "Download, restauração e retenção legados ainda não aceitam conjuntos Go; use o comando Go documentado (PR 08/11)."
+      ;;
+    *) erro "Formato de backup desconhecido; preserve o estado e revise o arquivo." ;;
+  esac
+}
+
 verificar_permissao_arquivo() {
   local arquivo="$1"
   [ -f "$arquivo" ] || erro "Arquivo não encontrado: $arquivo"
@@ -80,6 +187,10 @@ carregar_ambiente() {
     log "Ambiente injetado pelo processo."
     return 0
   fi
+  # Os caminhos da troca de canal não podem divergir depois de carregar os arquivos.
+  local -r caminhos_fixados="${INSTALADOR_CANAL_CAMINHOS_FIXADOS:-false}"
+  local -r estado_canal="${ESTADO_DIR:-}" backup_canal="${BACKUP_DIR:-}"
+  local -r banco_canal="${BACKUP_BANCO_DIR:-}"
   verificar_permissao_arquivo "$APP_ENV_FILE"
   verificar_permissao_arquivo "$OPS_ENV_FILE"
   validar_ambiente
@@ -89,6 +200,17 @@ carregar_ambiente() {
   # shellcheck source=/dev/null
   . "$OPS_ENV_FILE"
   set +a
+  # Apenas o chamador pode habilitar o contrato, inclusive para subprocessos.
+  unset INSTALADOR_CANAL_CAMINHOS_FIXADOS
+  if [ "$caminhos_fixados" = true ]; then
+    [ -n "$estado_canal" ] && [ -n "$backup_canal" ] && [ -n "$banco_canal" ] &&
+      [ "${ESTADO_DIR:-$estado_canal}" = "$estado_canal" ] &&
+      [ "${BACKUP_DIR:-$backup_canal}" = "$backup_canal" ] &&
+      [ "${BACKUP_BANCO_DIR:-$banco_canal}" = "$banco_canal" ] ||
+      erro "Os caminhos operacionais não conferem com os da troca de canal."
+    export INSTALADOR_CANAL_CAMINHOS_FIXADOS=true
+    export ESTADO_DIR="$estado_canal" BACKUP_DIR="$backup_canal" BACKUP_BANCO_DIR="$banco_canal"
+  fi
 }
 
 # Restauração e backup usam a imagem registrada pelo último update, a menos

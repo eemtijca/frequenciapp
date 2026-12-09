@@ -52,10 +52,21 @@ const SERVICOS = [
   { id: "certificado", titulo: "renovação do certificado" },
 ];
 
+function formatoBackup(ctx) {
+  const arquivo = path.join(ctx.caminhos.estadoDir, "formato-backup.json");
+  if (!fs.existsSync(arquivo)) return "";
+  const dados = JSON.parse(fs.readFileSync(arquivo, "utf8"));
+  if (dados?.versao === 1 && ["legado", "go"].includes(dados.formato)) return dados.formato;
+  throw new Error("Formato de backup desconhecido; preserve o estado e revise o arquivo.");
+}
+
 function deveInstalar(servico, ctx) {
   const ambiente = ambienteDosArquivos(ctx);
   if (servico.id === "agenda") return ambiente.AGENDA_HABILITADA !== "false";
-  if (servico.id === "backup-banco") return ambiente.BACKUP_HABILITADO !== "false";
+  if (servico.id === "backup-banco") {
+    if (formatoBackup(ctx) === "go") return false;
+    return ambiente.BACKUP_HABILITADO !== "false";
+  }
   if (servico.id === "backup-planilhas") {
     return ambiente.BACKUP_PLANILHAS_HABILITADO !== "false";
   }
@@ -963,6 +974,7 @@ function instalarCron(ctx, fuso, avisos) {
   const anterior = fs.existsSync(caminhoCron) ? fs.readFileSync(caminhoCron, "utf8") : null;
   const ambiente = {
     ...ambienteDosArquivos(ctx),
+    ...(formatoBackup(ctx) === "go" ? { BACKUP_HABILITADO: "false" } : {}),
     SERVIDOR_AMBIENTE_INJETADO: "true",
     APP_DIR: ctx.caminhos.appDir,
     APP_ENV_FILE: ctx.caminhos.appEnv,

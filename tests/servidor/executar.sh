@@ -5,6 +5,7 @@ set -Eeuo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 node --test "$DIR/rollback-fila.test.mjs"
+node --test "$DIR/backup-compat.test.mjs"
 bash "$DIR/rollback-fila.sh"
 bash "$DIR/confirmacao.sh"
 bash "$DIR/concorrencia.sh"

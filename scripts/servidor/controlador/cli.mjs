@@ -375,18 +375,37 @@ function observar(p, env) {
     };
   });
 }
-async function fixar(p, env, operacao) {
+async function fixar(p, env, operacao, reciboExplicito, reciboShaExplicito) {
   autorizar(`${p.prefixo}/perfil.json`, "atualizar");
-  const origem = `${p.backups}/banco`,
-    ponteiro = json(`${p.estado}/ultimo-backup.json`);
-  exigir(
-    /^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.confirmado\.json$/.test(ponteiro.recibo ?? ""),
-    "Atualização exige recibo confirmado.",
+  const raizBackup = `${p.backups}/banco`;
+  const { provar } = await import(
+    pathToFileURL(`${p.snapshot}/scripts/servidor/backup-compat.mjs`).href
   );
+  const prova = provar({
+    estadoDir: p.estado,
+    backupDir: raizBackup,
+    escopo: {
+      alvo: p.alvo,
+      banco: env.POSTGRES_DB ?? "frequencia",
+      schema: env.DATABASE_SCHEMA ?? "public",
+      remoto: env.BACKUP_REMOTO ?? "",
+    },
+    ambiente: env,
+    verificarRemoto: false,
+    permitirGo: false,
+    conjunto: reciboExplicito ? reciboExplicito.replace(/\.confirmado\.json$/, "") : "",
+  });
+  if (reciboShaExplicito) {
+    exigir(
+      /^[a-f0-9]{64}$/.test(reciboShaExplicito) && prova.reciboSha256 === reciboShaExplicito,
+      "Conjunto fixado diverge do hash validado.",
+    );
+  }
+  const origem = prova.pasta ? `${raizBackup}/${prova.pasta}` : raizBackup;
   const { validarRecibo, conferirArtefatos } = await import(
     pathToFileURL(`${p.snapshot}/scripts/servidor/recibos.mjs`).href
   );
-  const recibo = validarRecibo(json(`${origem}/${ponteiro.recibo}`));
+  const recibo = validarRecibo(json(`${origem}/${prova.recibo}`));
   exigir(
     recibo.escopo.alvo === p.alvo &&
       recibo.escopo.banco === (env.POSTGRES_DB ?? "frequencia") &&
@@ -394,33 +413,36 @@ async function fixar(p, env, operacao) {
       recibo.remoto === (env.BACKUP_REMOTO ?? ""),
     "Recibo não corresponde ao alvo, banco, schema e destino adotados.",
   );
-  if (env.BACKUP_REMOTO)
-    exigir(
-      recibo.etapas.remotoVerificado && ponteiro.verificadoRemoto === true,
-      "Backup remoto não confirmado.",
-    );
+  if (env.BACKUP_REMOTO) exigir(prova.remoto === true, "Backup remoto não confirmado.");
   else
     exigir(env.ATUALIZAR_PERMITIR_BACKUP_LOCAL === "true", "Backup local exige decisão explícita.");
   conferirArtefatos(origem, recibo);
-  exigir(
-    recibo.artefatos.some((a) => a.nome === ponteiro.arquivo && a.sha256 === ponteiro.sha256),
-    "Ponteiro diverge do recibo.",
-  );
   const pasta = `${p.dados}/pins/${operacao}`;
   mkdir(pasta);
   const arquivos = [];
-  for (const n of [...recibo.artefatos.map((a) => a.nome), ponteiro.recibo]) {
+  for (const n of [...recibo.artefatos.map((a) => a.nome), prova.recibo]) {
     protegido(`${origem}/${n}`, "arquivo", true);
     const bytes = fs.readFileSync(`${origem}/${n}`);
     exclusivo(`${pasta}/${n}`, bytes);
     arquivos.push({ nome: n, sha256: hash(bytes) });
   }
-  const bytes = fs.readFileSync(`${p.estado}/ultimo-backup.json`);
-  exclusivo(`${pasta}/ponteiro.json`, bytes);
-  arquivos.push({ nome: "ponteiro.json", sha256: hash(bytes) });
-  exclusivo(`${pasta}/pin.json`, { versao: 1, operacao, alvo: p.alvo, arquivos });
+  const ponteiro = `${p.estado}/ultimo-backup.json`;
+  if (fs.existsSync(ponteiro)) {
+    const bytes = fs.readFileSync(ponteiro);
+    exclusivo(`${pasta}/ponteiro.json`, bytes);
+    arquivos.push({ nome: "ponteiro.json", sha256: hash(bytes) });
+  }
+  exclusivo(`${pasta}/pin.json`, {
+    versao: 1,
+    operacao,
+    alvo: p.alvo,
+    conjunto: prova.conjunto,
+    reciboSha256: prova.reciboSha256,
+    arquivos,
+  });
   verificarPin(p, operacao);
 }
+
 const acoes = {
   atualizar: "atualizar.sh",
   "backup-banco": "backup-banco.sh",
@@ -569,6 +591,17 @@ async function executar(arquivo, args, trancado) {
   if (acao === "estado") {
     console.log(JSON.stringify({ alvo: p.alvo, operacoes: verificarJournal(p), bloqueado: false }));
     return;
+  }
+  if (
+    ["atualizar", "backup-banco", "restaurar"].includes(acao) &&
+    !["ajuda", "simular"].includes(classe)
+  ) {
+    const { formatoConfigurado, inicializarFormato, exigirMarcadorLegadoDuravel } =
+      await import("../backup-compat.mjs");
+    const formato = formatoConfigurado(p.estado);
+    if (formato === "") inicializarFormato(p.estado);
+    exigir(formato !== "go", "Formato Go ainda não é aceito pelo controlador neste recorte.");
+    exigirMarcadorLegadoDuravel(p.estado);
   }
   const leitura = ["ajuda", "simular"].includes(classe),
     preparar = classe === "preparar";
@@ -764,12 +797,24 @@ async function principal() {
         politicaMigracoesAuto(fs.readFileSync(p.appEnv, "utf8"), fs.readFileSync(p.opsEnv, "utf8")),
         "Política automática não habilitada no ambiente operacional.",
       );
+    const { formatoConfigurado, exigirMarcadorLegadoDuravel } =
+      await import("../backup-compat.mjs");
+    const formatoAtual = formatoConfigurado(p.estado);
+    exigir(
+      formatoAtual !== "",
+      "Marcador de formato de backup ausente; atualização recusada antes da intenção.",
+    );
+    exigir(formatoAtual !== "go", "Formato Go ainda não é aceito pelo controlador neste recorte.");
+    exigirMarcadorLegadoDuravel(p.estado);
     iniciarIntencao(p, env, preparacao, "atualizar", migracoesAuto);
     return;
   }
   const operacao = process.env.SERVIDOR_CONTROLADOR_OPERACAO;
   exigir(operacao, "Intenção de atualização ausente.");
-  if (acao === "fixar") return fixar(p, env, operacao);
+  if (acao === "fixar") {
+    exigir(args.length === 0 || args.length === 2, "Argumentos inválidos para fixar.");
+    return fixar(p, env, operacao, args[0], args[1]);
+  }
   if (["registrar-migracoes-auto", "abortar-migracoes-auto"].includes(acao)) {
     const pasta = `${p.dados}/journal/${operacao}`;
     const intencao = json(`${pasta}/intencao.json`);

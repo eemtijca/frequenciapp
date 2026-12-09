@@ -122,6 +122,7 @@ test("a entrada estável carrega após reconfigurar snapshot com validador legad
     const membros = JSON.parse(fs.readFileSync(manifesto));
     const validador = "scripts/servidor/ambiente-seguro.mjs";
     const politica = "scripts/servidor/politica-migracoes-auto.mjs";
+    const compat = "scripts/servidor/backup-compat.mjs";
     // Bytes do validador anterior à política, retirados de 89973e7. O CI não leva .git.
     const legado = fs.readFileSync(
       new URL("./fixtures/ambiente-seguro-legado.mjs", import.meta.url),
@@ -130,11 +131,14 @@ test("a entrada estável carrega após reconfigurar snapshot com validador legad
     membros[validador] = hash(legado);
     delete membros[politica];
     fs.rmSync(`${anterior.snapshot}/${politica}`, { force: true });
+    delete membros[compat];
+    fs.rmSync(`${anterior.snapshot}/${compat}`, { force: true });
     const manifestoAnterior = JSON.stringify(membros) + "\n";
     f.gravar(manifesto, manifestoAnterior);
     anterior.manifestoSha256 = hash(manifestoAnterior);
     f.gravar(f.perfil, JSON.stringify(anterior));
 
+    fs.rmSync(`${anterior.estado}/formato-backup.json`, { force: true });
     const entrada = `${f.prefixo}/executar`;
     const lockAntes = fs.statSync(`${anterior.locks}/operacoes-${anterior.alvo}.lock`);
     const publicado = JSON.parse(f.ok(comando(f)).stdout);
@@ -154,6 +158,16 @@ test("a entrada estável carrega após reconfigurar snapshot com validador legad
     assert.equal(lockDepois.ino, lockAntes.ino);
     assert.equal(fs.readFileSync(manifesto, "utf8"), manifestoAnterior);
     assert.deepEqual(fs.readFileSync(`${anterior.snapshot}/${validador}`), legado);
+    assert.equal(fs.existsSync(`${anterior.snapshot}/${compat}`), false);
+    const manifestoNovo = JSON.parse(fs.readFileSync(`${atual.snapshot}/manifesto.json`, "utf8"));
+    assert.ok(manifestoNovo[compat]);
+    assert.deepEqual(
+      fs.readFileSync(`${atual.snapshot}/${compat}`),
+      fs.readFileSync(new URL("../../../scripts/servidor/backup-compat.mjs", import.meta.url)),
+    );
+    const plano = f.ok(f.executar(entrada, ["instalar-rotinas", "--plano"]));
+    assert.match(plano.stdout, /backup-banco/);
+    assert.equal(fs.existsSync(`${anterior.estado}/formato-backup.json`), false);
 
     const antes = guardar(f);
     recusa(
@@ -197,6 +211,34 @@ function recusa(r, motivo) {
   assert.equal(r.status, 78, `${r.stdout}\n${r.stderr}`);
   assert.match(r.stderr, motivo);
 }
+
+test("reconfiguração recusa snapshot anterior incompatível antes de publicar", () => {
+  const f = fixture();
+  try {
+    const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+    const anterior = JSON.parse(fs.readFileSync(f.perfil));
+    const manifesto = `${anterior.snapshot}/manifesto.json`;
+    const membros = JSON.parse(fs.readFileSync(manifesto));
+    for (const nome of ["scripts/servidor/atualizar.sh", "scripts/servidor/backup-banco.sh"]) {
+      const stub = "#!/usr/bin/env bash\n# anterior sem o par do produtor\n";
+      f.gravar(`${anterior.snapshot}/${nome}`, stub);
+      membros[nome] = hash(stub);
+    }
+    const manifestoAnterior = JSON.stringify(membros) + "\n";
+    f.gravar(manifesto, manifestoAnterior);
+    anterior.manifestoSha256 = hash(manifestoAnterior);
+    f.gravar(f.perfil, JSON.stringify(anterior));
+    fs.rmSync(`${anterior.estado}/formato-backup.json`, { force: true });
+    const perfilAntes = fs.readFileSync(f.perfil);
+    const antes = guardar(f);
+    recusa(comando(f), /incompatível/);
+    assert.deepEqual(fs.readFileSync(f.perfil), perfilAntes);
+    assert.deepEqual(guardar(f), antes);
+    assert.equal(fs.existsSync(`${anterior.estado}/formato-backup.json`), false);
+  } finally {
+    f.limpar();
+  }
+});
 
 test("recusa cron alheio, journal incerto e configuração divergente antes de publicar", () => {
   for (const caso of ["cron", "journal", "configuracao", "snapshot", "pin"]) {
@@ -433,6 +475,48 @@ test("retoma o temporário do cron após interrupção imediatamente antes do re
     assert.equal(fs.statSync(`${f.destino}/cron.d/${temporarios[0]}`).mode & 0o777, 0o644);
     f.ok(comando(f));
     f.ok(f.executar(`${f.prefixo}/executar`, ["estado"]));
+  } finally {
+    f.limpar();
+  }
+});
+
+test("plano e confirmação recusam geração anterior incompatível sem criar geração", () => {
+  const f = fixture();
+  try {
+    const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+    const anterior = JSON.parse(fs.readFileSync(f.perfil));
+    const manifesto = `${anterior.snapshot}/manifesto.json`;
+    const membros = JSON.parse(fs.readFileSync(manifesto));
+    // Predecessor real de 3ac7b001, conferido pelo manifesto de proveniência.
+    const proveniencias = JSON.parse(
+      fs.readFileSync(new URL("./fixtures/predecessores/manifesto.json", import.meta.url), "utf8"),
+    );
+    for (const nome of Object.keys(proveniencias["3ac7b001"])) {
+      const bytes = fs.readFileSync(
+        new URL(`./fixtures/predecessores/3ac7b001/${nome}`, import.meta.url),
+      );
+      assert.equal(hash(bytes), proveniencias["3ac7b001"][nome].sha256, nome);
+      f.gravar(`${anterior.snapshot}/${nome}`, bytes);
+      membros[nome] = hash(bytes);
+    }
+    const manifestoAnterior = JSON.stringify(membros) + "\n";
+    f.gravar(manifesto, manifestoAnterior);
+    anterior.manifestoSha256 = hash(manifestoAnterior);
+    f.gravar(f.perfil, JSON.stringify(anterior));
+    const perfilAntes = fs.readFileSync(f.perfil, "utf8");
+    const geracoes = `${f.prefixo}/geracoes`;
+    const geracoesAntes = fs.existsSync(geracoes) ? fs.readdirSync(geracoes) : [];
+    const journalAntes = fs.readdirSync(`${f.prefixo}/dados/journal`);
+    for (const fase of ["--plano", "--confirmar"]) {
+      const r = f.executar(process.execPath, [f.cli, "reconfigurar-rotinas", f.perfil, fase], {
+        input: JSON.stringify({ seletores, destino: f.destino }),
+      });
+      assert.notEqual(r.status, 0, r.stdout + r.stderr);
+      assert.match(r.stderr, /Geração anterior incompatível/);
+      assert.equal(fs.readFileSync(f.perfil, "utf8"), perfilAntes);
+      assert.deepEqual(fs.existsSync(geracoes) ? fs.readdirSync(geracoes) : [], geracoesAntes);
+      assert.deepEqual(fs.readdirSync(`${f.prefixo}/dados/journal`), journalAntes);
+    }
   } finally {
     f.limpar();
   }

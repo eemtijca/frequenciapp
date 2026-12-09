@@ -139,7 +139,7 @@ jobs:
       - name: Testar com root interno sem rede ou socket Docker
         run: >
           docker run --rm --network none --ipc private --read-only --cap-drop ALL
-          --cap-add CHOWN --cap-add FOWNER --cap-add SETUID --cap-add SETGID
+          --cap-add CHOWN --cap-add FOWNER --cap-add SETUID --cap-add SETGID --cap-add DAC_OVERRIDE
           --security-opt no-new-privileges --user 0:0
           --pids-limit 512 --memory 2g --cpus 2
           --env HOME=/scratch --env TMPDIR=/scratch

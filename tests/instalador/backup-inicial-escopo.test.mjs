@@ -86,6 +86,11 @@ if(nome==='docker') {
     if(d.falharBancoUrl) {process.stderr.write('senha-url-sintetica: conexão recusada\\n');process.exit(45);}
   }
   if(nome==='pg_restore' && a.length===1 && a[0]==='-l') fs.readFileSync(0);
+  else if(nome==='psql' && a.at(-1).includes("json_build_object")) {
+    evento('banco-url'); evento('cluster-url');
+    if(d.falharClusterUrl) {process.stderr.write('senha-url-sintetica: permission denied for function pg_control_system\\n');process.exit(46);}
+    process.stdout.write(JSON.stringify({banco:d.bancoUrl??'frequencia',cluster:d.clusterUrl??'7300000000000000011'})+'\\n');
+  }
   else if(nome==='psql' && a.at(-1)==='SELECT current_database();') {
     evento('banco-url');process.stdout.write(d.bancoUrl??'frequencia');
   } else if(nome==='psql' && a.at(-1)==='SELECT system_identifier::text FROM pg_control_system();') {
@@ -224,6 +229,7 @@ function preparar(t, ajustes = {}) {
     raiz,
     uid: () => 1000,
     usuarioServico,
+    ambienteBase: { PATH: env.PATH, HOME: raiz, TMPDIR: raiz },
     raizRepositorio: appDir,
     agora: () => "2026-11-11T12:00:00Z",
     esperar() {},
@@ -243,11 +249,22 @@ function preparar(t, ajustes = {}) {
     adquirirTrava: () => ({ liberar() {} }),
     executar(comando, args = [], opcoes = {}) {
       chamadas.push({ comando, args, env: opcoes.env });
-      if (comando === "git" || comando === "node") return real(comando, args, opcoes);
+      if (comando === "git" || comando === "node") {
+        return real(comando, args, {
+          ...opcoes,
+          env: { ...(opcoes.env ?? {}), PATH: env.PATH },
+        });
+      }
       if (comando === "go") {
         if (args[0] === "version") return ok("go version go1.26.11 linux/amd64\n");
         fs.writeFileSync(args[args.indexOf("-o") + 1], "binário sintético", { mode: 0o755 });
         return ok("");
+      }
+      if (comando === "psql") {
+        return real(comando, args, {
+          ...opcoes,
+          env: { ...opcoes.env, PATH: env.PATH },
+        });
       }
       if (comando === "id") return ok(args[0] === "-nG" ? `${usuarioServico} docker` : "1000");
       if (comando === "timedatectl") return ok("Timezone=America/Fortaleza");
@@ -482,6 +499,59 @@ test("primeiro aplicar aceita recibo íntegro do alvo efetivo e alcança o agend
   assert.ok(fs.existsSync(path.join(f.raiz, "etc/systemd/system/frequenciapp-backup-banco.timer")));
 });
 
+test("usa o conjunto devolvido pelo produtor mesmo com o ponteiro já avançado", (t) => {
+  let primeiro;
+  const f = preparar(t, {
+    depoisProduzir() {
+      if (!primeiro) return;
+      json(f.ponteiro, {
+        ...ler(f.ponteiro),
+        em: primeiro.em,
+        arquivo: primeiro.arquivo,
+        sha256: primeiro.sha256,
+        recibo: primeiro.recibo,
+      });
+    },
+  });
+  assert.equal(f.aplicar().codigo, 0);
+  primeiro = ler(f.ponteiro);
+  const repetido = f.aplicar(["--retomar", "--desde-etapa", "backup-inicial", "--forcar"]);
+  assert.equal(repetido.codigo, 0, JSON.stringify(repetido.dados.erros));
+  assert.equal(ler(f.ponteiro).recibo, primeiro.recibo);
+  const estado = ler(path.join(f.estadoDir, "instalacao.json"));
+  assert.notEqual(estado.backup.ultimoRecibo, primeiro.recibo);
+});
+
+test("verificador oficial recusa hash divergente do recibo selecionado", (t) => {
+  const f = preparar(t);
+  assert.equal(f.aplicar().codigo, 0);
+  const p = ler(f.ponteiro);
+  const antes = fs.readFileSync(f.ponteiro);
+  const resultado = f.backup([
+    "--verificar",
+    "--recibo",
+    p.recibo,
+    "--recibo-sha256",
+    "0".repeat(64),
+  ]);
+  assert.equal(resultado.status, 1);
+  assert.match(resultado.stderr, /Recibo, escopo ou artefatos inválidos|hash esperado/);
+  assert.deepEqual(fs.readFileSync(f.ponteiro), antes);
+});
+
+test("recusa formato Go antes de executar o produtor legado", (t) => {
+  const f = preparar(t);
+  json(path.join(f.estadoDir, "formato-backup.json"), {
+    versao: 1,
+    formato: "go",
+    binario: "/bin/true",
+  });
+  const resultado = f.aplicar();
+  assert.equal(resultado.codigo, 10, JSON.stringify(resultado.dados.erros));
+  assert.equal(resultado.dados.codigo, "E_BACKUP");
+  assert.equal(f.resultadosBackup.length, 0);
+});
+
 test("conferência somente leitura não altera estado, backup, trava nem cria temporários", (t) => {
   const f = preparar(t);
   assert.equal(f.aplicar().codigo, 0);
@@ -576,7 +646,8 @@ test("planejamento de canal usa autoridade real e não altera backup, trava ou r
   assert.equal(resultado.dados.dry_run, true);
   const estado = ler(path.join(f.raiz, "var/lib/frequenciapp/instalacao.json"));
   assert.equal(estado.commit, f.commits.alvo);
-  assert.equal(estado.tag, "v1.0.0");
+  // Planejar não grava a preferência: a tag instalada permanece a aplicada.
+  assert.equal(estado.tag, "v1.1.0");
   assert.deepEqual([...fotografar(diretorios)], [...antes]);
 });
 
@@ -594,7 +665,12 @@ test("repetição íntegra verifica sem novo dump e mantém ambiente do filho em
   assert.equal(resultado.codigo, 0, JSON.stringify(resultado.dados.erros));
   assert.deepEqual(fs.readFileSync(f.ponteiro), antes);
   assert.equal(f.resultadosBackup.filter((r) => !r.args.includes("--verificar")).length, 1);
-  assert.equal(f.resultadosBackup.filter((r) => r.args.includes("--verificar")).length, 2);
+  assert.equal(
+    f.chamadas.filter(
+      (c) => c.comando === "node" && String(c.args[0]).endsWith("backup-compat.mjs"),
+    ).length,
+    2,
+  );
   for (const c of f.chamadas.filter(
     (c) => c.comando === "bash" && c.args[0].endsWith("backup-banco.sh"),
   )) {
@@ -635,12 +711,6 @@ test("remoto explícito íntegro é consultado novamente mesmo sem confirmação
     depoisProduzir() {
       const p = ler(f.ponteiro);
       json(f.ponteiro, { ...p, verificadoRemoto: false });
-      for (const dir of [f.backupDir, path.join(f.estadoDir, "recibos"), f.remoto]) {
-        const arquivo = path.join(dir, p.recibo);
-        const r = ler(arquivo);
-        r.etapas.remotoVerificado = false;
-        json(arquivo, r);
-      }
     },
   });
   const resultado = f.aplicar(f.remotoArgs);
@@ -649,6 +719,12 @@ test("remoto explícito íntegro é consultado novamente mesmo sem confirmação
   assert.equal(f.resultadosBackup.length, 2);
   assert.match(f.resultadosBackup[1].stdout, /Backup confirmado:/);
   assert.equal(f.resultadosBackup[1].status, 0);
+  assert.equal(
+    f.chamadas.filter(
+      (c) => c.comando === "node" && String(c.args[0]).endsWith("backup-compat.mjs"),
+    ).length,
+    1,
+  );
 });
 
 test("conferência atual recusa sidecar remoto adulterado apesar da confirmação antiga", (t) => {
@@ -683,12 +759,110 @@ test("URL produz escopo de banco comprovado e verifica sem credenciais no argv",
   const verificado = f.backup(["--verificar"], { BACKUP_BANCO_VERIFICADO: "autoridade-forjada" });
   assert.equal(verificado.status, 0, verificado.stderr);
   assert.deepEqual(fs.readFileSync(f.ponteiro), antes);
+  const instalacao = ler(path.join(f.estadoDir, "instalacao.json"));
+  instalacao.backup.ultimoRecibo = p.recibo;
+  instalacao.backup.verificadoEm = "2026-11-11T12:00:00Z";
+  json(path.join(f.estadoDir, "instalacao.json"), instalacao);
+  const retomado = f.aplicar(["--retomar", "--desde-etapa", "backup-inicial"]);
+  assert.equal(retomado.codigo, 0, JSON.stringify(retomado.dados.erros));
   const eventos = fs.readFileSync(f.eventos, "utf8");
   assert.equal(eventos.includes("senha-url-sintetica"), false);
   assert.equal(
     eventos.split("\n").filter((l) => l && JSON.parse(l).tipo === "banco-url").length,
-    2,
+    3,
   );
+});
+
+test("URL retoma sem registro observando banco e cluster antes de selecionar", (t) => {
+  const f = preparar(t);
+  assert.equal(f.aplicar().codigo, 0);
+  f.configurarUrl();
+  assert.equal(f.backup().status, 0);
+  const p = ler(f.ponteiro);
+  const instalacao = ler(path.join(f.estadoDir, "instalacao.json"));
+  instalacao.backup.ultimoRecibo = null;
+  instalacao.backup.verificadoEm = "2026-11-11T12:00:00Z";
+  json(path.join(f.estadoDir, "instalacao.json"), instalacao);
+  gravar(f.eventos, "");
+  const retomado = f.aplicar(["--retomar", "--desde-etapa", "backup-inicial"]);
+  assert.equal(retomado.codigo, 0, JSON.stringify(retomado.dados.erros));
+  assert.equal(
+    retomado.dados.etapas.find((e) => e.id === "backup-inicial").detalhes.recibo,
+    p.recibo,
+  );
+  const tipos = fs
+    .readFileSync(f.eventos, "utf8")
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l).tipo);
+  assert.ok(tipos.includes("banco-url"), tipos.join(","));
+  assert.ok(tipos.includes("cluster-url"), tipos.join(","));
+});
+
+test("URL retoma sem registro com password na query em sessão única", (t) => {
+  const f = preparar(t);
+  assert.equal(f.aplicar().codigo, 0);
+  f.configurarUrl();
+  const app = path.join(f.raiz, "etc/frequenciapp/app.env");
+  gravar(
+    app,
+    fs
+      .readFileSync(app, "utf8")
+      .replaceAll("operador:senha-url-sintetica@", "operador:senha-errada@")
+      .replaceAll("?schema=public'", "?schema=public&ssl=true&password=senha-url-sintetica'"),
+  );
+  assert.equal(f.backup().status, 0);
+  const instalacao = ler(path.join(f.estadoDir, "instalacao.json"));
+  instalacao.backup.ultimoRecibo = null;
+  instalacao.backup.verificadoEm = "2026-11-11T12:00:00Z";
+  json(path.join(f.estadoDir, "instalacao.json"), instalacao);
+  gravar(f.eventos, "");
+  const chamadasAntes = f.chamadas.length;
+  const retomado = f.aplicar(["--retomar", "--desde-etapa", "backup-inicial"]);
+  assert.equal(retomado.codigo, 0, JSON.stringify(retomado.dados.erros));
+  const diretas = f.chamadas.slice(chamadasAntes).filter((c) => c.comando === "psql");
+  assert.equal(diretas.length, 1);
+  const eventos = fs.readFileSync(f.eventos, "utf8");
+  assert.equal(eventos.includes("senha-errada"), false);
+  assert.equal(eventos.includes("senha-url-sintetica"), false);
+});
+
+test("URL retoma com registro utilizável sem observar a conexão", (t) => {
+  const f = preparar(t);
+  assert.equal(f.aplicar().codigo, 0);
+  f.configurarUrl();
+  assert.equal(f.backup().status, 0);
+  const instalacao = ler(path.join(f.estadoDir, "instalacao.json"));
+  instalacao.backup.ultimoRecibo = ler(f.ponteiro).recibo;
+  instalacao.backup.verificadoEm = "2026-11-11T12:00:00Z";
+  json(path.join(f.estadoDir, "instalacao.json"), instalacao);
+  const chamadasAntes = f.chamadas.length;
+  const retomado = f.aplicar(["--retomar", "--desde-etapa", "backup-inicial"]);
+  assert.equal(retomado.codigo, 0, JSON.stringify(retomado.dados.erros));
+  // A observação nova do instalador chamaria psql direto via executarEtapa;
+  // o psql interno do verificador oficial roda dentro do processo bash.
+  assert.equal(
+    f.chamadas.slice(chamadasAntes).some((c) => c.comando === "psql"),
+    false,
+  );
+});
+
+test("URL sem registro recusa com diagnóstico específico quando a observação falha", (t) => {
+  const f = preparar(t);
+  assert.equal(f.aplicar().codigo, 0);
+  f.configurarUrl();
+  assert.equal(f.backup().status, 0);
+  const instalacao = ler(path.join(f.estadoDir, "instalacao.json"));
+  instalacao.backup.ultimoRecibo = null;
+  instalacao.backup.verificadoEm = "2026-11-11T12:00:00Z";
+  json(path.join(f.estadoDir, "instalacao.json"), instalacao);
+  f.mudarTransporte({ falharClusterUrl: true });
+  const backupsAntes = f.resultadosBackup.length;
+  const retomado = f.aplicar(["--retomar", "--desde-etapa", "backup-inicial"]);
+  assert.notEqual(retomado.codigo, 0);
+  assert.match(JSON.stringify(retomado.dados.erros), /identidade do banco URL/);
+  assert.equal(f.resultadosBackup.length, backupsAntes);
 });
 
 test("URL confere em modo somente leitura sem alterar o estado nem criar temporários", (t) => {
@@ -866,7 +1040,6 @@ const adulteracoes = [
         "ADULTERADO\n",
       ),
   ],
-  ["ponteiro", (f) => json(f.ponteiro, { ...ler(f.ponteiro), sha256: "0".repeat(64) })],
   [
     "alvo",
     (f) =>
@@ -992,17 +1165,21 @@ for (const extras of [["--retomar"], ["--desde-etapa", "agendador"]]) {
     assert.deepEqual(fs.readFileSync(f.ponteiro), ponteiroIntegro);
     const p = ler(f.ponteiro);
     fs.appendFileSync(path.join(f.backupDir, p.arquivo + ".sha256"), "ADULTERADO\n");
-    const antes = f.resultadosBackup.length;
+    const provas = (f) =>
+      f.chamadas.filter(
+        (c) => c.comando === "node" && String(c.args[0]).endsWith("backup-compat.mjs"),
+      ).length;
+    const antes = provas(f);
     const resultado = f.aplicar(extras);
     t.diagnostic(
       JSON.stringify({
         codigo: resultado.codigo,
-        conferenciasNovas: f.resultadosBackup.length - antes,
+        conferenciasNovas: provas(f) - antes,
       }),
     );
     assert.equal(resultado.codigo, 10, JSON.stringify(resultado.dados.erros));
     assert.equal(resultado.dados.codigo, "E_BACKUP");
-    assert.equal(f.resultadosBackup.length - antes, 1);
+    assert.equal(provas(f) - antes, 1);
     assert.equal(
       resultado.dados.etapas.find((etapa) => etapa.id === "backup-inicial").estado,
       "falhou",

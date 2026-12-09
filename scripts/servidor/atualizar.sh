@@ -42,6 +42,7 @@ ler_politica_migracoes_auto() {
 }
 
 carregar_ambiente
+export BACKUP_BANCO_DIR="${BACKUP_BANCO_DIR:-${BACKUP_DIR:-/var/backups/frequenciapp}/banco}"
 if [ "$controlador_ativo" = false ]; then
   # A configuração protegida também pode informar o perfil adotado.
   verificar_controlador "$@"
@@ -171,7 +172,6 @@ esac
 
 estado="$ESTADO_DIR/estado.json"
 falha="$ESTADO_DIR/falha.json"
-estado_backup="$ESTADO_DIR/ultimo-backup.json"
 operacao="$ESTADO_DIR/atualizacao-em-andamento.json"
 operacao_manual="$ESTADO_DIR/atualizacao-manual-pendente.json"
 operacao_iniciada=false
@@ -207,7 +207,10 @@ recusar_pre_troca() {
 
 fixar_backup_controlador() {
   [ "$controlador_ativo" = true ] || return 0
-  node "$DIR/controlador/cli.mjs" fixar "$SERVIDOR_CONTROLADOR_PERFIL"
+  [ -n "${BACKUP_VALIDADO_RECIBO:-}" ] && [ -n "${BACKUP_VALIDADO_SHA256:-}" ] ||
+    erro "A tentativa não informou o conjunto validado para fixar."
+  node "$DIR/controlador/cli.mjs" fixar "$SERVIDOR_CONTROLADOR_PERFIL" \
+    "$BACKUP_VALIDADO_RECIBO" "$BACKUP_VALIDADO_SHA256"
 }
 
 escrever_estado() {
@@ -293,64 +296,118 @@ criar_worktree() {
     erro "Não foi possível criar a worktree do commit $commit."
 }
 
+registrar_backup_produzido() {
+  local saida="$1" par
+  par=$(printf '%s' "$saida" | node "$DIR/backup-compat.mjs" extrair-produzido) ||
+    erro "O produtor não informou o conjunto produzido nesta execução."
+  BACKUP_PRODUZIDO_RECIBO=$(jq -er '.recibo | strings' <<<"$par") ||
+    erro "O produtor não informou o recibo produzido."
+  BACKUP_PRODUZIDO_RECIBO_SHA256=$(jq -er '.reciboSha256 | strings' <<<"$par") ||
+    erro "O produtor não informou o hash do recibo produzido."
+  BACKUP_PRODUZIDO_ARQUIVO=$(jq -er '.arquivo | strings' <<<"$par") ||
+    erro "O produtor não informou o arquivo produzido."
+  BACKUP_PRODUZIDO_SHA256=$(jq -er '.sha256 | strings' <<<"$par") ||
+    erro "O produtor não informou o checksum produzido."
+  BACKUP_PRODUZIDO_REMOTO_VERIFICADO=$(jq -r 'if (.remotoVerificado | type) == "boolean" then .remotoVerificado else empty end' <<<"$par") ||
+    erro "O produtor não informou a confirmação remota produzida."
+  case "$BACKUP_PRODUZIDO_REMOTO_VERIFICADO" in
+    true|false) ;;
+    *) erro "O produtor não informou a confirmação remota produzida." ;;
+  esac
+}
+
 validar_backup_obrigatorio() {
   local marco="$1"
-  local dir_backup="${BACKUP_BANCO_DIR:-$BACKUP_DIR/banco}"
-  local arquivo
-  local sha
-  local calculado
-
-  [ -f "$estado_backup" ] || erro "O backup não gravou o estado esperado."
-  [ "$estado_backup" -nt "$marco" ] ||
-    erro "O estado do backup não foi atualizado nesta execução."
-
-  arquivo=$(ler_campo_json "$estado_backup" "arquivo")
-  sha=$(ler_campo_json "$estado_backup" "sha256")
-  [ -n "$arquivo" ] || erro "O estado do backup não informa o arquivo."
-  [ -n "$sha" ] || erro "O estado do backup não informa o checksum."
-  [ -f "$dir_backup/$arquivo" ] ||
-    erro "O arquivo de backup não existe em $dir_backup."
-
-  calculado=$(sha256sum "$dir_backup/$arquivo" | cut -d' ' -f1)
-  [ "$calculado" = "$sha" ] ||
-    erro "O checksum do backup local não confere."
-
+  local prova arquivo sha recibo captura remoto registrado
+  command -v node >/dev/null || erro "Instale Node.js para verificar o backup."
+  [ -n "${BACKUP_PRODUZIDO_RECIBO:-}" ] && [ -n "${BACKUP_PRODUZIDO_RECIBO_SHA256:-}" ] &&
+    [ -n "${BACKUP_PRODUZIDO_ARQUIVO:-}" ] && [ -n "${BACKUP_PRODUZIDO_SHA256:-}" ] ||
+    erro "O produtor não informou o conjunto produzido desta tentativa."
+  prova=$(ESTADO_DIR="$ESTADO_DIR" BACKUP_BANCO_DIR="$BACKUP_BANCO_DIR" \
+    BACKUP_BANCO_VERIFICADO="${BACKUP_BANCO_VERIFICADO:-${POSTGRES_DB:-frequencia}}" \
+    DATABASE_SCHEMA="${DATABASE_SCHEMA:-public}" \
+    node "$DIR/backup-compat.mjs" provar --legado --conjunto "${BACKUP_PRODUZIDO_RECIBO%.confirmado.json}") ||
+    erro "O backup não passou na prova do formato configurado."
+  arquivo=$(jq -er '.arquivo | strings' <<<"$prova") || erro "A prova não informa o arquivo."
+  sha=$(jq -er '.sha256 | strings' <<<"$prova") || erro "A prova não informa o checksum."
+  recibo=$(jq -er '.recibo | strings' <<<"$prova") || erro "A prova não informa o recibo."
+  if [ "$recibo" != "$BACKUP_PRODUZIDO_RECIBO" ] || [ "$arquivo" != "$BACKUP_PRODUZIDO_ARQUIVO" ] ||
+    [ "$sha" != "$BACKUP_PRODUZIDO_SHA256" ] ||
+    [ "$(jq -er '.reciboSha256 | strings' <<<"$prova")" != "$BACKUP_PRODUZIDO_RECIBO_SHA256" ]; then
+    erro "A prova devolveu conjunto diferente do produzido."
+  fi
+  captura=$(jq -er '.captura | strings' <<<"$prova") || erro "A prova não informa a captura."
+  remoto=$(jq -r '.remoto' <<<"$prova") || erro "A prova não informa o remoto."
+  [[ "$remoto" =~ ^(true|false)$ ]] || erro "A prova não informa o remoto."
+  registrado=$(jq -r '.remotoRegistrado' <<<"$prova") || erro "A prova não informa o registro remoto."
+  [[ "$registrado" =~ ^(true|false)$ ]] || erro "A prova não informa o registro remoto."
+  [[ "$arquivo" =~ ^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.dump\.(gpg|age)$ ]] ||
+    erro "A prova informa um dump fora do formato."
+  [[ "$sha" =~ ^[a-f0-9]{64}$ ]] || erro "A prova informa checksum inválido."
+  [[ "$recibo" =~ ^frequenciapp-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}\.confirmado\.json$ ]] ||
+    erro "A prova informa recibo inválido."
+  BACKUP_VALIDADO_RECIBO="$BACKUP_PRODUZIDO_RECIBO"
+  BACKUP_VALIDADO_SHA256="$BACKUP_PRODUZIDO_RECIBO_SHA256"
+  [ "$(date -u -d "$captura" +%s 2>/dev/null || printf 0)" -ge "$(stat -c %Y "$marco")" ] ||
+    erro "A prova não pertence ao backup desta execução."
   if [ -n "${BACKUP_REMOTO:-}" ] && [ "${BACKUP_VERIFICAR_REMOTO:-true}" = "true" ]; then
-    backup_remoto_confirmado "$estado_backup" ||
-      erro "O backup remoto não foi verificado."
+    [ "$remoto" = true ] && [ "$registrado" = true ] || erro "O backup remoto não foi verificado."
   elif [ "${ATUALIZAR_PERMITIR_BACKUP_LOCAL:-false}" != "true" ]; then
     erro "A atualização exige backup remoto confirmado. Configure BACKUP_REMOTO ou defina ATUALIZAR_PERMITIR_BACKUP_LOCAL=true com decisão explícita."
   fi
 }
 
 executar_backup_obrigatorio() {
-  local marco="$ESTADO_DIR/.marco-backup.$$" origem
+  local marco="$ESTADO_DIR/.marco-backup.$$" origem saida_backup=""
+  exigir_ou_inicializar_formato_legado
   mkdir -p "$ESTADO_DIR"
   : >"$marco"
   log "Executando backup obrigatório antes da atualização."
   if [ "$lote_auto_iniciado" = true ]; then
     origem=$(projetar_banco_pre_migracao "$banco_observado_auto") || erro "Observação do banco inválida."
-    if ! BACKUP_MIGRACOES_AUTO_ESPERADO="$origem" "$DIR/backup-banco.sh"; then
+    if saida_backup=$(BACKUP_MIGRACOES_AUTO_ESPERADO="$origem" "$DIR/backup-banco.sh" 2>&1); then
+      registrar_backup_produzido "$saida_backup"
+      printf '%s\n' "$saida_backup"
+    else
+      printf '%s\n' "$saida_backup" >&2
       rm -f "$marco"
       recusar_pre_troca "O backup pré-migração falhou; nenhuma troca foi iniciada."
     fi
   elif [ "$protecao_manual" = true ]; then
-    if ! BACKUP_MIGRACAO_MANUAL_OPERACAO="$id_manual" BACKUP_MIGRACOES_AUTO_ESPERADO="$origem_manual" \
-      BACKUP_MIGRACAO_MANUAL_INICIO="$inicio_manual" "$DIR/backup-banco.sh"; then
+    if saida_backup=$(BACKUP_MIGRACAO_MANUAL_OPERACAO="$id_manual" \
+      BACKUP_MIGRACOES_AUTO_ESPERADO="$origem_manual" \
+      BACKUP_MIGRACAO_MANUAL_INICIO="$inicio_manual" "$DIR/backup-banco.sh" 2>&1); then
+      registrar_backup_produzido "$saida_backup"
+      printf '%s\n' "$saida_backup"
+    else
+      printf '%s\n' "$saida_backup" >&2
       rm -f "$marco"
       erro "O backup pré-migração manual falhou; nenhuma troca foi iniciada."
     fi
-  elif ! "$DIR/backup-banco.sh"; then
+  elif saida_backup=$("$DIR/backup-banco.sh" 2>&1); then
+    registrar_backup_produzido "$saida_backup"
+    printf '%s\n' "$saida_backup"
+  else
+    printf '%s\n' "$saida_backup" >&2
     rm -f "$marco"
     erro "O backup falhou; a atualização foi cancelada."
   fi
   if [ "$protecao_manual" = true ]; then
     rm -f "$marco"
     backup_manual=$(conferir_backup_manual) || erro "Backup desta operação sem recibo de origem e artefatos conferidos."
+    [ "$(jq -er '.recibo | strings' <<<"$backup_manual")" = "$BACKUP_PRODUZIDO_RECIBO" ] &&
+      [ "$(jq -er '.reciboSha256 | strings' <<<"$backup_manual")" = "$BACKUP_PRODUZIDO_RECIBO_SHA256" ] &&
+      [ "$(jq -er '.arquivo | strings' <<<"$backup_manual")" = "$BACKUP_PRODUZIDO_ARQUIVO" ] &&
+      [ "$(jq -er '.sha256 | strings' <<<"$backup_manual")" = "$BACKUP_PRODUZIDO_SHA256" ] &&
+      [ "$(jq -r '.remotoConfirmado' <<<"$backup_manual")" = "${BACKUP_PRODUZIDO_REMOTO_VERIFICADO:-false}" ] ||
+      erro "O backup manual conferido diverge do conjunto produzido."
+    BACKUP_VALIDADO_RECIBO="$BACKUP_PRODUZIDO_RECIBO"
+    BACKUP_VALIDADO_SHA256="$BACKUP_PRODUZIDO_RECIBO_SHA256"
   else
     validar_backup_obrigatorio "$marco"
     rm -f "$marco"
   fi
+  export BACKUP_VALIDADO_RECIBO BACKUP_VALIDADO_SHA256
   fixar_backup_controlador ||
     erro "Não foi possível fixar backup, recibo e checksums fora da retenção."
 }
@@ -470,6 +527,14 @@ if [ "$registrar" = true ]; then
     erro "Não foi possível registrar a implantação."
   log "Estado registrado em $estado."
   exit 0
+fi
+
+if [ "$registrar" = false ]; then
+  if [ "$simular" = false ]; then
+    exigir_ou_inicializar_formato_legado
+  else
+    exigir_formato_legado
+  fi
 fi
 
 if [ "$simular" = false ] && [ "$controlador_ativo" = true ] &&
@@ -855,11 +920,14 @@ preparar_envelope_manual() {
 
 conferir_backup_manual() {
   local transicao="${1:-}" resultado dir_backup="${BACKUP_BANCO_DIR:-$BACKUP_DIR/banco}"
+  [ -n "${BACKUP_PRODUZIDO_RECIBO:-}" ] && [ -n "${BACKUP_PRODUZIDO_RECIBO_SHA256:-}" ] || return 1
   resultado=$(BACKUP_BANCO_VERIFICADO="$banco_auto" DATABASE_SCHEMA="$schema_auto" \
-    BACKUP_REMOTO="${BACKUP_REMOTO:-}" node "$DIR/recibos.mjs" conferir-estado-manual \
-    "$dir_backup" "$estado_backup" "$origem_manual" "$id_manual") || return 1
+    BACKUP_REMOTO="${BACKUP_REMOTO:-}" node "$DIR/recibos.mjs" conferir-recibo \
+    "$dir_backup" "$BACKUP_PRODUZIDO_RECIBO" "$BACKUP_PRODUZIDO_RECIBO_SHA256" \
+    "$origem_manual" "$id_manual") || return 1
   if [ -n "${BACKUP_REMOTO:-}" ]; then
-    BACKUP_VERIFICACAO_EM_TROCA="$transicao" "$DIR/backup-banco.sh" --verificar --sem-escrita >&2 || return 1
+    BACKUP_VERIFICACAO_EM_TROCA="$transicao" "$DIR/backup-banco.sh" --verificar --sem-escrita \
+      --recibo "$BACKUP_PRODUZIDO_RECIBO" --recibo-sha256 "$BACKUP_PRODUZIDO_RECIBO_SHA256" >&2 || return 1
   elif [ "${ATUALIZAR_PERMITIR_BACKUP_LOCAL:-false}" != true ]; then
     return 1
   fi

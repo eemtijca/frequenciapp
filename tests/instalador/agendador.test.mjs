@@ -188,9 +188,15 @@ function simular(contexto, comando, argumentos, opcoes) {
       const linhas = [
         "SHELL=/bin/bash",
         `*/5 * * * * frequenciapp "${appDir}/scripts/servidor/agenda.sh" >>"${logDir}/agenda.log" 2>&1`,
-        `30 2 * * * frequenciapp "${appDir}/scripts/servidor/backup-banco.sh" >>"${logDir}/backup.log" 2>&1`,
         `0 3 * * * frequenciapp "${appDir}/scripts/servidor/backup-planilhas.sh" >>"${logDir}/backup-planilhas.log" 2>&1`,
       ];
+      if (opcoes.env?.BACKUP_HABILITADO !== "false") {
+        linhas.splice(
+          2,
+          0,
+          `30 2 * * * frequenciapp "${appDir}/scripts/servidor/backup-banco.sh" >>"${logDir}/backup.log" 2>&1`,
+        );
+      }
       if (opcoes.env?.ATUALIZAR_HABILITADO === "true") {
         linhas.push(
           `30 4 * * * frequenciapp "${appDir}/scripts/servidor/atualizar.sh" >>"${logDir}/atualizacao.log" 2>&1`,
@@ -285,6 +291,21 @@ describe("agendador systemd", () => {
       chamadas.some((item) => item.comando === "systemctl" && item.argumentos[0] === "start"),
     );
     assert.equal(contemSegredo(resultado), false);
+  });
+
+  it("não recria o produtor de backup legado quando o formato é Go", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(
+      path.join(caminhos.estadoDir, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
+    );
+    const cenario = criarCenario();
+    const { ctx } = criarCtx(raiz, cenario);
+    const resultado = executarAgendador(ctx);
+    assert.equal(resultado.estado, "concluida");
+    assert.equal(resultado.detalhes.timers.includes("frequenciapp-backup-banco.timer"), false);
+    assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.timer")), false);
+    assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.service")), false);
   });
 
   it("troca o ExecStart do template instalado sem reiniciar os timers existentes", () => {
@@ -514,6 +535,31 @@ describe("agendador cron", () => {
       1,
     );
     assert.match(textoFinal, /atualizar\.sh" --modo main/);
+  });
+
+  it("não recria a linha de backup no cron quando o formato é Go", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(
+      path.join(caminhos.estadoDir, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
+    );
+    const cenario = criarCenario({
+      iniciador: "openrc",
+      temSystemctl: false,
+      fusoHost: "America/Fortaleza",
+      permitirInstavel: true,
+      configuracao: { agendador: "cron" },
+    });
+    const { ctx, chamadas } = criarCtx(raiz, cenario);
+    const resultado = executarAgendador(ctx);
+    assert.equal(resultado.detalhes.agendador, "cron");
+    const chamada = chamadas.find(
+      (item) =>
+        item.comando === "bash" && String(item.argumentos[0]).endsWith("instalar-rotinas.sh"),
+    );
+    assert.equal(chamada.opcoes.env.BACKUP_HABILITADO, "false");
+    const texto = ler(path.join(raiz, "etc/cron.d/frequenciapp"));
+    assert.equal(texto.includes("backup-banco.sh"), false);
   });
 });
 
