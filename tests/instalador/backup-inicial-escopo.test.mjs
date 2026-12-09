@@ -268,7 +268,16 @@ function preparar(t, ajustes = {}) {
       }
       if (comando === "id") return ok(args[0] === "-nG" ? `${usuarioServico} docker` : "1000");
       if (comando === "timedatectl") return ok("Timezone=America/Fortaleza");
-      if (comando === "systemctl") return ok("active");
+      if (path.basename(comando) === "systemctl") {
+        if (args[0] === "show" && args.includes("--property=LoadState,ActiveState"))
+          return ok("not-found\ninactive\n");
+        if (args[0] === "show" && args.includes("--property=LoadState,FragmentPath"))
+          return ok(
+            `loaded\n${path.join(raiz, "etc/systemd/system/frequenciapp-falha@.service")}\n`,
+          );
+        if (args[0] === "show" && args.includes("--property=LoadState")) return ok("loaded\n");
+        return ok("active");
+      }
       if (comando === "docker") {
         if (args[0] === "--version") return ok("Docker version 29.8.2");
         if (args[0] === "info") return ok("29.8.2");

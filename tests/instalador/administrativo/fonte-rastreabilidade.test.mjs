@@ -163,7 +163,17 @@ function deps(caso) {
         if (argumentos.includes("postgres")) return ok("postgres (PostgreSQL) 17.4");
         return ok(argumentos[0] === "info" ? "29.0.0" : "2.39.1");
       }
-      if (comando === "systemctl") return ok("active");
+      if (path.basename(comando) === "systemctl") {
+        if (argumentos[0] === "show" && argumentos.includes("--property=LoadState,ActiveState"))
+          return ok("not-found\ninactive\n");
+        if (argumentos[0] === "show" && argumentos.includes("--property=LoadState,FragmentPath"))
+          return ok(
+            `loaded\n${path.join(caso.raiz, "etc/systemd/system/frequenciapp-falha@.service")}\n`,
+          );
+        if (argumentos[0] === "show" && argumentos.includes("--property=LoadState"))
+          return ok("loaded\n");
+        return ok("active");
+      }
       if (comando === "timedatectl") return ok("America/Fortaleza");
       if (comando === "bash" && argumentos[0]?.endsWith("compose.sh")) {
         if (caso.falhaCompose) return { status: 1, stdout: "", stderr: "compose sintético falhou" };

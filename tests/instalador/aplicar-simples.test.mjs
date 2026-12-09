@@ -295,6 +295,15 @@ function simular(contexto, comando, argumentos, opcoes) {
     return ok("");
   }
   if (nome === "systemctl") {
+    if (argumentos[0] === "show" && argumentos.includes("--property=LoadState,ActiveState")) {
+      return ok("not-found\ninactive\n");
+    }
+    if (argumentos[0] === "show" && argumentos.includes("--property=LoadState,FragmentPath")) {
+      return ok(`loaded\n${path.join(raiz, "etc/systemd/system/frequenciapp-falha@.service")}\n`);
+    }
+    if (argumentos[0] === "show" && argumentos.includes("--property=LoadState")) {
+      return ok("loaded\n");
+    }
     if (argumentos[0] === "daemon-reload" && cenario.recargaSystemd) {
       if (cenario.recargaSystemd.falha) return falha("recarga simulada indisponível");
       cenario.recargaSystemd.unidadeCarregada = fs.readFileSync(

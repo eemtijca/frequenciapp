@@ -155,7 +155,10 @@ function simular(contexto, comando, argumentos, opcoes) {
   if (nome === "systemctl") {
     const acao = argumentos[0];
     const unidade = argumentos[1];
-    if (acao === "show" && argumentos.some((item) => String(item).includes("--property=LoadState"))) {
+    if (
+      acao === "show" &&
+      argumentos.some((item) => String(item).includes("--property=LoadState"))
+    ) {
       if (cenario.systemdInacessivel) return falha("Failed to connect to bus: Host is down");
       if (unidade === "frequenciapp-falha@.service") {
         return falha("Unit frequenciapp-falha@.service is not supposed to be instantiated");
