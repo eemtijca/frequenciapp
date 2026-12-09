@@ -98,11 +98,11 @@ export function hashMigradorCommit(ctx, commit) {
 }
 
 // Lê marcadores de operação incerta que impedem downgrade.
-export function lerMarcadoresIncerto(ctx) {
+export function lerMarcadoresIncerto(estadoDir) {
   const motivos = [];
   let estadoIncerto = false;
   let journalIncerto = false;
-  const falhaCaminho = path.join(ctx.caminhos.estadoDir, "falha.json");
+  const falhaCaminho = path.join(estadoDir, "falha.json");
   try {
     const informacao = fs.lstatSync(falhaCaminho);
     if (!informacao.isSymbolicLink() && informacao.isFile() && informacao.size <= 1024 * 1024) {
@@ -124,12 +124,12 @@ export function lerMarcadoresIncerto(ctx) {
       motivos.push("Não foi possível ler o marcador de falha anterior.");
     }
   }
-  const andamento = path.join(ctx.caminhos.estadoDir, "atualizacao-em-andamento.json");
+  const andamento = path.join(estadoDir, "atualizacao-em-andamento.json");
   if (fs.existsSync(andamento)) {
     journalIncerto = true;
     motivos.push("Há atualização em andamento registrada pelo controlador.");
   }
-  const journal = path.join(ctx.caminhos.estadoDir, "journal");
+  const journal = path.join(estadoDir, "journal");
   try {
     for (const nome of fs.readdirSync(journal).slice(0, 64)) {
       if (/incerto/i.test(nome)) {
@@ -195,6 +195,32 @@ export function resolverAmbienteCanal(ctx) {
   };
 }
 
+function caminhosSubprocesso({ estadoDir, backupBase, backupDir }) {
+  return {
+    ESTADO_DIR: estadoDir,
+    BACKUP_DIR: backupBase,
+    BACKUP_BANCO_DIR: backupDir,
+    INSTALADOR_CANAL_CAMINHOS_FIXADOS: "true",
+  };
+}
+
+// Fontes anteriores ao contrato não podem apagar os caminhos recebidos.
+export function exigirSuporteCaminhosCanal(ctx, { mapa }) {
+  if (mapa.get("ESTADO_DIR") !== "" && mapa.get("BACKUP_DIR") !== "") return;
+  const comum = path.join(ctx.caminhos.appDir, "scripts/servidor/comum.sh");
+  try {
+    if (fs.readFileSync(comum, "utf8").includes("${INSTALADOR_CANAL_CAMINHOS_FIXADOS:-false}")) {
+      return;
+    }
+  } catch {
+    // Sem prova do contrato, não é seguro delegar com estes valores vazios.
+  }
+  throw falha("E_BACKUP", "A fonte instalada não suporta caminhos vazios na troca de canal.", {
+    dica: "Remova as atribuições vazias de ESTADO_DIR e BACKUP_DIR ou configure caminhos explícitos.",
+    documentacao: "docs/instalador.md#troca-de-canal",
+  });
+}
+
 function ambienteProvaCanal(ctx, resolvido) {
   const { mapa, estadoDir, backupDir } = resolvido;
   let identidade = {};
@@ -254,8 +280,7 @@ function selecionarHistorico(ctx, resolvido) {
   };
 }
 
-function conferirReciboBackup(ctx, somenteLeitura = false, produzido = null, resolvido = null) {
-  const ambiente = resolvido ?? resolverAmbienteCanal(ctx);
+function conferirReciboBackup(ctx, ambiente, somenteLeitura, produzido = null) {
   const { mapa, estadoDir, backupDir } = ambiente;
   const script = path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh");
   try {
@@ -321,9 +346,7 @@ function conferirReciboBackup(ctx, somenteLeitura = false, produzido = null, res
     timeout: 120000,
     env: {
       ...ambienteBackup(ctx),
-      ESTADO_DIR: estadoDir,
-      BACKUP_DIR: ambiente.backupBase,
-      BACKUP_BANCO_DIR: backupDir,
+      ...caminhosSubprocesso(ambiente),
     },
     ambienteExclusivo: true,
   });
@@ -345,7 +368,7 @@ function conferirReciboBackup(ctx, somenteLeitura = false, produzido = null, res
 }
 
 // Confere o último backup confirmado sem executar uma cópia nova.
-function exigirFormatoLegado(ctx, estadoDir = resolverAmbienteCanal(ctx).estadoDir) {
+function exigirFormatoLegado(estadoDir) {
   if (formatoConfigurado(estadoDir) === "go") {
     throw falha("E_BACKUP", "A troca de canal legada ainda não aceita conjunto Go.", {
       dica: "Use o comando Go documentado para backup e restauração antes de trocar o canal.",
@@ -354,10 +377,10 @@ function exigirFormatoLegado(ctx, estadoDir = resolverAmbienteCanal(ctx).estadoD
   }
 }
 
-export function conferirBackupExistente(ctx) {
-  const ambiente = resolverAmbienteCanal(ctx);
-  exigirFormatoLegado(ctx, ambiente.estadoDir);
-  return conferirReciboBackup(ctx, true, null, ambiente);
+export function conferirBackupExistente(ctx, ambiente) {
+  exigirSuporteCaminhosCanal(ctx, ambiente);
+  exigirFormatoLegado(ambiente.estadoDir);
+  return conferirReciboBackup(ctx, ambiente, true);
 }
 
 // Guarda única dos contratos do produtor e do verificador da fonte
@@ -372,18 +395,13 @@ export function exigirContratosBackup(ctx) {
 }
 
 // Executa um backup novo e confirma o recibo antes da troca de canal.
-export function executarBackupConfirmado(ctx) {
-  const ambiente = resolverAmbienteCanal(ctx);
-  exigirFormatoLegado(ctx, ambiente.estadoDir);
+export function executarBackupConfirmado(ctx, ambiente) {
+  exigirFormatoLegado(ambiente.estadoDir);
   const script = path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh");
   exigirContratosBackup(ctx);
   const resultado = executarEtapa(ctx, "bash", [script], {
     timeout: 3600000,
-    env: {
-      ESTADO_DIR: ambiente.estadoDir,
-      BACKUP_DIR: ambiente.backupBase,
-      BACKUP_BANCO_DIR: ambiente.backupDir,
-    },
+    env: caminhosSubprocesso(ambiente),
   });
   if (resultado.status !== 0) {
     throw falha("E_BACKUP", "O backup anterior à troca de canal falhou.", {
@@ -397,21 +415,18 @@ export function executarBackupConfirmado(ctx) {
       documentacao: "docs/instalador.md#backup",
     });
   }
-  return conferirReciboBackup(ctx, false, produzido, ambiente);
+  return conferirReciboBackup(ctx, ambiente, false, produzido);
 }
 
 // Delega a atualização ao atualizar.sh no modo do canal e confere o estado gravado.
-export function delegarAtualizacao(ctx, alvo) {
-  const ambiente = resolverAmbienteCanal(ctx);
+export function delegarAtualizacao(ctx, alvo, ambiente) {
   const script = path.join(ctx.caminhos.appDir, "scripts", "servidor", "atualizar.sh");
   const argumentos = [script, "--modo", alvo.canal];
   if (alvo.permitirMigracoes) argumentos.push("--permitir-migracoes");
   const resultado = executarEtapa(ctx, "bash", argumentos, {
     timeout: 7200000,
     env: {
-      ESTADO_DIR: ambiente.estadoDir,
-      BACKUP_DIR: ambiente.backupBase,
-      BACKUP_BANCO_DIR: ambiente.backupDir,
+      ...caminhosSubprocesso(ambiente),
       INSTALADOR_ALVO_COMMIT: alvo.commit,
       INSTALADOR_ALVO_TAG: alvo.tag,
       INSTALADOR_ALVO_IMAGEM: alvo.imagem,

@@ -580,6 +580,8 @@ Sem `--aplicar`, somente a preferência é gravada. A instalação em execução
 
 A troca de `main` para `release` é permitida quando a tag contém o commit atual ou é descendente dele. A preferência registrada no estado é a intenção do próximo plano; a troca só é considerada aplicada depois da saúde e da atualização do estado.
 
+O instalador resolve os diretórios operacionais uma vez para a troca: `ops.env` prevalece sobre `app.env`, e valores vazios usam os padrões. Se `BACKUP_BANCO_DIR` estiver ausente ou vazio, o backup do banco fica sob `BACKUP_DIR/banco`. O instalador lê o resultado e os marcadores de incerteza no `ESTADO_DIR` efetivo. Se a fonte instalada for anterior ao suporte a caminhos vazios, remova as atribuições vazias de `ESTADO_DIR` e `BACKUP_DIR` ou configure caminhos explícitos antes de repetir.
+
 ### Downgrade
 
 Downgrade é a tag cujo commit é ancestral do commit instalado. Também é tratado como downgrade o alvo sem relação de ancestralidade comprovada, porque não há como garantir a ordem das migrações.

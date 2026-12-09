@@ -24,9 +24,41 @@ done
 # Partindo de ESTADO_DIR ausente, o produtor direto inicializa e persiste o
 # estado antes de criar o diretório de backup aninhado dentro dele.
 rm -rf -- "$ESTADO_DIR"
-if ! BACKUP_BANCO_DIR="$ESTADO_DIR/banco" timeout -k 5 60 "$RAIZ/scripts/servidor/backup-banco.sh" >"$TMP_RAIZ/estado-ausente.log" 2>&1; then
+mkdir "$TMP_RAIZ/observar-sync"
+cat >"$TMP_RAIZ/observar-sync/node" <<'BASH'
+#!/usr/bin/env bash
+# Registra apenas as sincronizações que o Node real concluiu.
+set -euo pipefail
+if [ "$#" -eq 3 ] && [ "$1" = --input-type=module ] && [ "$2" = - ]; then
+  programa=$(cat)
+  "$FA_NODE_REAL" "$@" <<<"$programa"
+  if [[ "$programa" == *fs.fsyncSync* ]] &&
+    { [ "$3" = "$FA_PAI_ESTADO" ] || [ "$3" = "$ESTADO_DIR" ] ||
+      [[ "$3" == "$ESTADO_DIR/formato-backup.json.tmp."* ]]; }; then
+    if [ -e "$BACKUP_BANCO_DIR" ]; then
+      printf '%s\n' "O diretório de backup já existia durante a sincronização: $3" >&2
+      exit 1
+    fi
+    printf '%s\n' "$3" >>"$FA_SYNC_LOG"
+  fi
+else
+  exec "$FA_NODE_REAL" "$@"
+fi
+BASH
+chmod 700 "$TMP_RAIZ/observar-sync/node"
+sync_log="$TMP_RAIZ/sync.log"
+: >"$sync_log"
+if ! FA_NODE_REAL="$(command -v node)" FA_PAI_ESTADO="$TMP_RAIZ" FA_SYNC_LOG="$sync_log" \
+  PATH="$TMP_RAIZ/observar-sync:$PATH" BACKUP_BANCO_DIR="$ESTADO_DIR/banco" \
+  timeout -k 5 60 "$RAIZ/scripts/servidor/backup-banco.sh" >"$TMP_RAIZ/estado-ausente.log" 2>&1; then
   cat "$TMP_RAIZ/estado-ausente.log"
   falhar "o produtor direto não inicializou ESTADO_DIR ausente com backup aninhado."
+fi
+mapfile -t sincronizacoes <"$sync_log"
+if [ "${#sincronizacoes[@]}" -ne 3 ] || [ "${sincronizacoes[0]}" != "$TMP_RAIZ" ] ||
+  [[ ! "${sincronizacoes[1]}" =~ ^"$ESTADO_DIR/formato-backup.json.tmp."[0-9]+$ ]] ||
+  [ "${sincronizacoes[2]}" != "$ESTADO_DIR" ]; then
+  falhar "o produtor direto deve sincronizar pai, temporário e estado, nessa ordem."
 fi
 grep -qx '{"versao":1,"formato":"legado"}' "$ESTADO_DIR/formato-backup.json" ||
   falhar "a inicialização pelo produtor direto não semeou o marcador legado."
@@ -53,8 +85,11 @@ grep -q 'Formato de backup desconhecido' "$TMP_RAIZ/formato-invalido.log" ||
   falhar "a recusa do marcador inválido não apareceu."
 printf '{"versao":1,"formato":"legado"}\n' >"$ESTADO_DIR/formato-backup.json"
 chmod 600 "$ESTADO_DIR/formato-backup.json"
+chmod 755 "$ESTADO_DIR"
 
 timeout -k 5 60 "$RAIZ/scripts/servidor/backup-banco.sh"
+[ "$(stat -c '%a' "$ESTADO_DIR")" = "700" ] ||
+  falhar "o produtor não restaurou o modo 700 do estado com marcador já existente."
 
 dump=$(ultimo_arquivo_backup)
 [ -n "$dump" ] || falhar "o backup não gerou um arquivo cifrado."

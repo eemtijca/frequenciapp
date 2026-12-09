@@ -33,8 +33,10 @@ test("ausência legítima inicializa o legado uma única vez", (t) => {
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout.trim(), "legado");
   assert.equal(fs.statSync(arquivo).mode & 0o777, 0o600);
+  fs.chmodSync(estado, 0o755);
   const deNovo = executar(estado, "exigir_ou_inicializar_formato_legado");
   assert.equal(deNovo.status, 0, deNovo.stderr);
+  assert.equal(fs.statSync(estado).mode & 0o777, 0o700);
   assert.equal(fs.readFileSync(arquivo, "utf8"), '{"versao":1,"formato":"legado"}\n');
 });
 

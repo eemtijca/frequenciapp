@@ -115,6 +115,7 @@ exigir_ou_inicializar_formato_legado() {
     return 0
   fi
   exigir_formato_legado
+  chmod 700 "$ESTADO_DIR" 2>/dev/null || true
   sincronizar_caminho "$arquivo"
   sincronizar_caminho "$ESTADO_DIR"
 }
@@ -186,6 +187,10 @@ carregar_ambiente() {
     log "Ambiente injetado pelo processo."
     return 0
   fi
+  # Os caminhos da troca de canal não podem divergir depois de carregar os arquivos.
+  local -r caminhos_fixados="${INSTALADOR_CANAL_CAMINHOS_FIXADOS:-false}"
+  local -r estado_canal="${ESTADO_DIR:-}" backup_canal="${BACKUP_DIR:-}"
+  local -r banco_canal="${BACKUP_BANCO_DIR:-}"
   verificar_permissao_arquivo "$APP_ENV_FILE"
   verificar_permissao_arquivo "$OPS_ENV_FILE"
   validar_ambiente
@@ -195,6 +200,17 @@ carregar_ambiente() {
   # shellcheck source=/dev/null
   . "$OPS_ENV_FILE"
   set +a
+  # Apenas o chamador pode habilitar o contrato, inclusive para subprocessos.
+  unset INSTALADOR_CANAL_CAMINHOS_FIXADOS
+  if [ "$caminhos_fixados" = true ]; then
+    [ -n "$estado_canal" ] && [ -n "$backup_canal" ] && [ -n "$banco_canal" ] &&
+      [ "${ESTADO_DIR:-$estado_canal}" = "$estado_canal" ] &&
+      [ "${BACKUP_DIR:-$backup_canal}" = "$backup_canal" ] &&
+      [ "${BACKUP_BANCO_DIR:-$banco_canal}" = "$banco_canal" ] ||
+      erro "Os caminhos operacionais não conferem com os da troca de canal."
+    export INSTALADOR_CANAL_CAMINHOS_FIXADOS=true
+    export ESTADO_DIR="$estado_canal" BACKUP_DIR="$backup_canal" BACKUP_BANCO_DIR="$banco_canal"
+  fi
 }
 
 # Restauração e backup usam a imagem registrada pelo último update, a menos
