@@ -1259,7 +1259,7 @@ ReadWritePaths=${estado} ${log}
       "# Timer instalado; não deve ser reconfigurado.\n",
     );
     const delegacao = cenario.chamadas.indexOf(chamadaPorScript(cenario.chamadas, "atualizar.sh"));
-    const comandos = cenario.chamadas.filter((chamada) => chamada.comando === "systemctl");
+    const comandos = cenario.chamadas.filter((chamada) => String(chamada.comando).endsWith("systemctl"));
     const recarga = comandos.findIndex(({ argumentos }) => argumentos[0] === "daemon-reload");
     const observacoes = (lista) =>
       lista.filter(({ argumentos }) => argumentos.at(-1).startsWith("frequenciapp-falha@"));
@@ -1288,7 +1288,7 @@ ReadWritePaths=${estado} ${log}
     assert.equal(executar(comandoUpgrade, cenario.deps).codigo, 0);
     assert.ok(
       !cenario.chamadas.some(
-        ({ comando, argumentos }) => comando === "systemctl" && argumentos[0] === "daemon-reload",
+        ({ comando, argumentos }) => String(comando).endsWith("systemctl") && argumentos[0] === "daemon-reload",
       ),
     );
   });
@@ -1438,7 +1438,7 @@ ReadWritePaths=${estado} ${log}
       assert.equal(fs.existsSync(cenario.binario), false);
       assert.ok(!cenario.chamadas.some(({ argumentos }) => argumentos[0] === "daemon-reload"));
       if (modo !== "falha")
-        assert.ok(!cenario.chamadas.some(({ comando }) => comando === "systemctl"));
+        assert.ok(!cenario.chamadas.some(({ comando }) => String(comando).endsWith("systemctl")));
       assert.equal(
         cenario.chamadas.some(({ comando }) => comando === "go"),
         modo === "falha",
