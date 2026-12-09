@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -23,11 +25,45 @@ var ErrRetratoGoLocal = errors.New("Retrato somente leitura dos conjuntos Go ou 
 
 const limiteCatalogoGoLocal = 64 << 20
 
+var (
+	padraoHex40               = regexp.MustCompile(`^[a-f0-9]{40}$`)
+	padraoCaminhoMigracaoAuto = regexp.MustCompile(`^prisma/migrations/[0-9]{14}_[a-z0-9_]{1,120}/migration\.sql$`)
+)
+
+// Motivos estáveis de proteção devolvidos na camada Go.
+const (
+	MotivoPin                   = "pin"
+	MotivoConjuntoDaTentativa   = "conjunto-da-tentativa"
+	MotivoUltimoUsado           = "ultimo-usado"
+	MotivoUltimaCopiaConfirmada = "ultima-copia-confirmada"
+	MotivoPiso                  = "piso"
+	MotivoIdadeInsuficiente     = "idade-insuficiente"
+	MotivoSelecaoDesativada     = "selecao-desativada"
+)
+
+// ProtegidoGoLocal identifica um conjunto contado não candidato e o motivo
+// estável pelo qual ele ficou fora da seleção.
+type ProtegidoGoLocal struct {
+	Base   string
+	Motivo string
+}
+
+// Protegido é o nome curto de ProtegidoGoLocal.
+type Protegido = ProtegidoGoLocal
+
+// PlanoGoLocal embute o plano puro e lista, em ordem determinística do mais
+// recente ao mais antigo, os conjuntos contados e não candidatos com motivo.
+type PlanoGoLocal struct {
+	Plano
+	Protegidos []ProtegidoGoLocal
+}
+
 // OrigemGoLocal fixa as raízes privadas adotadas da coleta. Armazenamento contém
 // um subdiretório por base. Estado é o ESTADO_DIR, com recibos em recibos/.
-// Dados é o diretório do controlador, com pins/ obrigatoriamente presente e
-// journal/ conferido somente quando presente. Tentativa e UltimoUsado são
-// referências injetadas pela autoridade chamadora; o valor zero indica ausência.
+// Dados é o diretório do controlador, com pins/ e journal/ obrigatoriamente
+// presentes e legíveis; ambos vazios comprovam instalação inicializada.
+// Tentativa e UltimoUsado são referências injetadas pela autoridade chamadora;
+// o valor zero indica ausência.
 // Arquivos planos soltos no armazenamento são conjuntos legados e ficam fora
 // desta coleta: não contam, não são candidatos e não são lidos como conjuntos Go.
 type OrigemGoLocal struct {
@@ -57,10 +93,14 @@ func (o OrigemGoLocal) valida() bool {
 // confere a deriva ao fim, mas o plano pode envelhecer assim que a leitura
 // termina. Politica.Agora é o instante lógico da coleta quando informado;
 // zero usa o relógio local. Minimo e Dias seguem o contrato de Planejar,
-// inclusive os zeros explícitos.
-func PlanejarGoLocal(ctx context.Context, origem OrigemGoLocal, politica Politica) (Plano, error) {
+// inclusive os zeros explícitos. pins/ e journal/ em Dados são obrigatórios e
+// legíveis; ambos vazios comprovam instalação inicializada. A última cópia
+// confirmada contada, determinada pela mesma lista que Planejar conta, é
+// protegida sempre, inclusive com piso zero, sem alterar Planejar. O retorno
+// traz os protegidos contados e não candidatos com motivo estável.
+func PlanejarGoLocal(ctx context.Context, origem OrigemGoLocal, politica Politica) (PlanoGoLocal, error) {
 	if ctx == nil || politica.Copia != Local || !origem.valida() {
-		return Plano{}, ErrRetratoGoLocal
+		return PlanoGoLocal{}, ErrRetratoGoLocal
 	}
 	p := politica
 	if p.Minimo != nil {
@@ -77,7 +117,7 @@ func PlanejarGoLocal(ctx context.Context, origem OrigemGoLocal, politica Politic
 		p.Agora = p.Agora.UTC()
 	}
 	if err := validarPolitica(p); err != nil {
-		return Plano{}, err
+		return PlanoGoLocal{}, err
 	}
 	em := p.Agora
 	ctx, cancelar := context.WithTimeout(ctx, p.ValidadeObservacao)
@@ -85,83 +125,149 @@ func PlanejarGoLocal(ctx context.Context, origem OrigemGoLocal, politica Politic
 	foto := &fotoLegada{ctx: ctx, ids: make(map[[2]uint64]bool)}
 	armazenamento, err := foto.abrir(origem.Armazenamento, nil)
 	if err != nil {
-		return Plano{}, erroColetaGoLocal(ctx, err)
+		return PlanoGoLocal{}, erroColetaGoLocal(ctx, err)
 	}
 	defer armazenamento.fechar()
 	estado, err := foto.abrir(origem.Estado, nil)
 	if err != nil {
-		return Plano{}, erroColetaGoLocal(ctx, err)
+		return PlanoGoLocal{}, erroColetaGoLocal(ctx, err)
 	}
 	defer estado.fechar()
 	dados, err := foto.abrir(origem.Dados, nil)
 	if err != nil {
-		return Plano{}, erroColetaGoLocal(ctx, err)
+		return PlanoGoLocal{}, erroColetaGoLocal(ctx, err)
 	}
 	defer dados.fechar()
-	if estado.entradas["recibos"] == nil || dados.entradas["pins"] == nil {
-		return Plano{}, fmt.Errorf("%w: catálogo ou diretório de pins ausente", ErrRetratoGoLocal)
+	if estado.entradas["recibos"] == nil || dados.entradas["pins"] == nil || dados.entradas["journal"] == nil {
+		return PlanoGoLocal{}, fmt.Errorf("%w: catálogo, diretório de pins ou journal ausente", ErrRetratoGoLocal)
 	}
 	recibos, err := foto.abrir("recibos", estado)
 	if err != nil {
-		return Plano{}, erroColetaGoLocal(ctx, err)
+		return PlanoGoLocal{}, erroColetaGoLocal(ctx, err)
 	}
 	defer recibos.fechar()
 	catalogo, registros, reciboSHA, err := coletarCatalogoGoLocal(ctx, recibos)
 	if err != nil {
-		return Plano{}, erroColetaGoLocal(ctx, err)
+		return PlanoGoLocal{}, erroColetaGoLocal(ctx, err)
 	}
 	pinsDir, err := foto.abrir("pins", dados)
 	if err != nil {
-		return Plano{}, erroColetaGoLocal(ctx, err)
+		return PlanoGoLocal{}, erroColetaGoLocal(ctx, err)
 	}
 	defer pinsDir.fechar()
 	basesPins, pinsByOp, err := coletarPinsGoLocal(ctx, foto, pinsDir, registros, reciboSHA, p.Escopo)
 	if err != nil {
-		return Plano{}, erroColetaGoLocal(ctx, err)
+		return PlanoGoLocal{}, erroColetaGoLocal(ctx, err)
 	}
-	if dados.entradas["journal"] != nil {
-		journalDir, err := foto.abrir("journal", dados)
-		if err != nil {
-			return Plano{}, erroColetaGoLocal(ctx, err)
-		}
-		opsJournal, err := coletarJournalGoLocal(ctx, foto, journalDir, p.Escopo.Alvo, pinsByOp)
-		journalDir.fechar()
-		if err != nil {
-			return Plano{}, erroColetaGoLocal(ctx, err)
-		}
-		for op := range pinsByOp {
-			if !opsJournal[op] {
-				return Plano{}, fmt.Errorf("%w: pin sem operação correspondente no journal", ErrRetratoGoLocal)
-			}
+	journalDir, err := foto.abrir("journal", dados)
+	if err != nil {
+		return PlanoGoLocal{}, erroColetaGoLocal(ctx, err)
+	}
+	opsJournal, err := coletarJournalGoLocal(ctx, foto, journalDir, p.Escopo.Alvo, pinsByOp)
+	journalDir.fechar()
+	if err != nil {
+		return PlanoGoLocal{}, erroColetaGoLocal(ctx, err)
+	}
+	for op := range pinsByOp {
+		if !opsJournal[op] {
+			return PlanoGoLocal{}, fmt.Errorf("%w: pin sem operação correspondente no journal", ErrRetratoGoLocal)
 		}
 	}
-	for _, ref := range []ReferenciaLocal{origem.Tentativa, origem.UltimoUsado} {
+	conferirReferencia := func(ref ReferenciaLocal) (string, error) {
 		if ref == (ReferenciaLocal{}) {
-			continue
+			return "", nil
 		}
 		sha, existe := reciboSHA[ref.Base]
 		reg, temReg := registros[ref.Base]
 		if !existe || !temReg || sha != ref.ReciboSHA256 || reg.escopo != p.Escopo {
-			return Plano{}, fmt.Errorf("%w: referência injetada sem vínculo com o catálogo do escopo", ErrRetratoGoLocal)
+			return "", fmt.Errorf("%w: referência injetada sem vínculo com o catálogo do escopo", ErrRetratoGoLocal)
 		}
-		basesPins[ref.Base] = true
+		return ref.Base, nil
+	}
+	baseTentativa, err := conferirReferencia(origem.Tentativa)
+	if err != nil {
+		return PlanoGoLocal{}, err
+	}
+	baseUltimoUsado, err := conferirReferencia(origem.UltimoUsado)
+	if err != nil {
+		return PlanoGoLocal{}, err
 	}
 	observacao, err := observarConjuntosGoLocal(ctx, foto, armazenamento, registros, p.Escopo, em)
 	if err != nil {
-		return Plano{}, erroColetaGoLocal(ctx, err)
+		return PlanoGoLocal{}, erroColetaGoLocal(ctx, err)
 	}
 	if err := foto.conferir(); err != nil {
-		return Plano{}, erroColetaGoLocal(ctx, err)
+		return PlanoGoLocal{}, erroColetaGoLocal(ctx, err)
 	}
 	if err := ctx.Err(); err != nil {
-		return Plano{}, err
+		return PlanoGoLocal{}, err
 	}
-	bases := make([]string, 0, len(basesPins))
+	// A lista contada espelha a de Planejar para a cópia local: mesmo
+	// escopo, instante não posterior à observação e membros disponíveis.
+	membrosObservados := make(map[string]MembroObservado, len(observacao.Membros))
+	for _, membro := range observacao.Membros {
+		membrosObservados[membro.Nome] = membro
+	}
+	var confirmados []registro
+	for _, reg := range registros {
+		if reg.escopo == p.Escopo && !reg.em.After(observacao.Em) && reg.disponivel(membrosObservados) {
+			confirmados = append(confirmados, reg)
+		}
+	}
+	slices.SortFunc(confirmados, compararMaisRecentes)
+	ultimaBase := ""
+	protegidosMapa := make(map[string]bool, len(basesPins)+3)
 	for base := range basesPins {
+		protegidosMapa[base] = true
+	}
+	if baseTentativa != "" {
+		protegidosMapa[baseTentativa] = true
+	}
+	if baseUltimoUsado != "" {
+		protegidosMapa[baseUltimoUsado] = true
+	}
+	if len(confirmados) > 0 {
+		ultimaBase = confirmados[0].Base
+		protegidosMapa[ultimaBase] = true
+	}
+	bases := make([]string, 0, len(protegidosMapa))
+	for base := range protegidosMapa {
 		bases = append(bases, base)
 	}
 	slices.Sort(bases)
-	return Planejar(p, catalogo, observacao, Pins{Completos: true, Bases: bases})
+	planoInterno, err := Planejar(p, catalogo, observacao, Pins{Completos: true, Bases: bases})
+	if err != nil {
+		return PlanoGoLocal{}, err
+	}
+	candidatos := make(map[string]bool, len(planoInterno.Candidatos))
+	for _, conjunto := range planoInterno.Candidatos {
+		candidatos[conjunto.Base] = true
+	}
+	// Precedência de motivo: pin, tentativa, último usado, última cópia
+	// confirmada, piso e, por fim, seleção desativada ou idade insuficiente.
+	var protegidos []ProtegidoGoLocal
+	for indice, reg := range confirmados {
+		if candidatos[reg.Base] {
+			continue
+		}
+		motivo := MotivoIdadeInsuficiente
+		switch {
+		case basesPins[reg.Base]:
+			motivo = MotivoPin
+		case baseTentativa != "" && reg.Base == baseTentativa:
+			motivo = MotivoConjuntoDaTentativa
+		case baseUltimoUsado != "" && reg.Base == baseUltimoUsado:
+			motivo = MotivoUltimoUsado
+		case ultimaBase != "" && reg.Base == ultimaBase:
+			motivo = MotivoUltimaCopiaConfirmada
+		case indice < *p.Minimo:
+			motivo = MotivoPiso
+		case *p.Dias == 0:
+			motivo = MotivoSelecaoDesativada
+		}
+		protegidos = append(protegidos, ProtegidoGoLocal{Base: reg.Base, Motivo: motivo})
+	}
+	return PlanoGoLocal{Plano: planoInterno, Protegidos: protegidos}, nil
 }
 
 func erroColetaGoLocal(ctx context.Context, err error) error {
@@ -242,7 +348,11 @@ func coletarPinsGoLocal(ctx context.Context, foto *fotoLegada, pinsDir *pastaLeg
 // conferirPinGoLocal reconhece o pin novo do controlador (conjunto e
 // reciboSha256) e o pin histórico (ponteiro.json obrigatório), sempre com
 // vínculo ao recibo do catálogo no mesmo escopo e com as cópias do diretório
-// de pins relidas por hash. Qualquer divergência recusa a seleção inteira.
+// de pins relidas por hash. No pin novo, ponteiro.json é apenas membro
+// opcional: vale o conjunto explícito e o ponteiro é conferido como os
+// demais membros, sem exigir igualdade com o recibo selecionado. A
+// derivação pelo ponteiro e a exigência de igualdade ficam no histórico.
+// Qualquer divergência recusa a seleção inteira.
 func conferirPinGoLocal(ctx context.Context, pasta *pastaLegada, id string, registros map[string]registro, reciboSHA map[string]string, escopo Escopo) (string, string, error) {
 	recusa := func(motivo string) (string, string, error) {
 		return "", "", fmt.Errorf("%w: %s", ErrRetratoGoLocal, motivo)
@@ -329,13 +439,18 @@ func conferirPinGoLocal(ctx context.Context, pasta *pastaLegada, id string, regi
 			return recusa("pin com arquivo físico fora da lista")
 		}
 	}
-	if _, temPonteiro := arquivos["ponteiro.json"]; temPonteiro {
-		nomePonteiro, err := lerPonteiroPinGoLocal(ctx, pasta, arquivos)
-		if err != nil {
-			return "", "", err
-		}
-		if nomePonteiro != nomeRecibo {
-			return recusa("ponteiro do pin divergente do recibo")
+	// Somente o pin histórico deriva o conjunto do ponteiro e exige que ele
+	// aponte para o mesmo recibo. No pin novo, um ponteiro presente é
+	// membro opcional e será relido por hash no laço abaixo, como os demais.
+	if !temConjunto {
+		if _, temPonteiro := arquivos["ponteiro.json"]; temPonteiro {
+			nomePonteiro, err := lerPonteiroPinGoLocal(ctx, pasta, arquivos)
+			if err != nil {
+				return "", "", err
+			}
+			if nomePonteiro != nomeRecibo {
+				return recusa("ponteiro do pin divergente do recibo")
+			}
 		}
 	}
 	for nome, esperado := range arquivos {
@@ -445,11 +560,56 @@ func conferirOperacaoJournalGoLocal(ctx context.Context, pasta *pastaLegada, id,
 	if abortada && fim["status"] != json.Number("20") {
 		return recusa("desfecho abortado do journal divergente")
 	}
-	if pasta.entradas["migracoes-auto.json"] != nil {
-		aprovacao, _, err := objetoLegado(ctx, pasta, "migracoes-auto.json")
-		pinSHA, _ := aprovacao["pinSha256"].(string)
-		if err != nil || !padraoHash.MatchString(pinSHA) || pinsByOp[id] != pinSHA {
-			return recusa("aprovação de migrações sem vínculo com o pin")
+	// Desfecho vinculado à intenção, espelhando verificarJournal do
+	// controlador: concluída não admite recusa; automática exige aprovação
+	// íntegra e vinculada pelo hash no fim; sem automação exige ausência
+	// dos dois vínculos. Abortada só vale para atualização automática com
+	// recusa íntegra vinculada pelo hash no fim.
+	automatico := acao == "atualizar" && intencao["migracoesAuto"] == true
+	temMigracoesAuto := pasta.entradas["migracoes-auto.json"] != nil
+	temRecusa := pasta.entradas["recusa-migracoes-auto.json"] != nil
+	if concluida {
+		if temRecusa {
+			return recusa("journal concluído com recusa de migrações automáticas")
+		}
+		if automatico {
+			if !temMigracoesAuto {
+				return recusa("atualização automática concluída sem aprovação de migrações")
+			}
+			aprovacao, shaAprovacao, err := objetoLegado(ctx, pasta, "migracoes-auto.json")
+			pinSHA, _ := aprovacao["pinSha256"].(string)
+			emAprovacao, _ := aprovacao["em"].(string)
+			if err != nil || aprovacao["versao"] != json.Number("1") || aprovacao["alvo"] != alvo ||
+				aprovacao["operacao"] != id || !padraoHash.MatchString(pinSHA) || pinsByOp[id] != pinSHA ||
+				!instanteMigracoesAutoValido(emAprovacao) || !evidenciaMigracoesAutoValida(aprovacao) {
+				return recusa("aprovação de migrações inválida ou sem vínculo com o pin")
+			}
+			if fim["migracoesAutoSha256"] != shaAprovacao {
+				return recusa("conclusão sem vínculo com a aprovação de migrações")
+			}
+		} else {
+			if temMigracoesAuto {
+				return recusa("aprovação de migrações sem intenção automática correspondente")
+			}
+			if _, tem := fim["migracoesAutoSha256"]; tem {
+				return recusa("conclusão sem automação com hash de aprovação de migrações")
+			}
+		}
+	} else {
+		if !automatico {
+			return recusa("aborto sem intenção de atualização automática")
+		}
+		if temMigracoesAuto {
+			return recusa("aborto com aprovação de migrações presente")
+		}
+		if !temRecusa {
+			return recusa("aborto sem recusa de migrações automáticas")
+		}
+		recusaObj, shaRecusa, err := objetoLegado(ctx, pasta, "recusa-migracoes-auto.json")
+		if err != nil || recusaObj["versao"] != json.Number("1") || recusaObj["alvo"] != alvo ||
+			recusaObj["operacao"] != id || recusaObj["intencaoSha256"] != shaIntencao ||
+			fim["recusaSha256"] != shaRecusa {
+			return recusa("aborto sem vínculo com a recusa de migrações automáticas")
 		}
 	}
 	if acao == "atualizar" && concluida {
@@ -458,6 +618,93 @@ func conferirOperacaoJournalGoLocal(ctx context.Context, pasta *pastaLegada, id,
 		}
 	}
 	return nil
+}
+
+// instanteMigracoesAutoValido aceita o instante ISO emitido pelo controlador.
+func instanteMigracoesAutoValido(s string) bool {
+	if s == "" {
+		return false
+	}
+	_, err := time.Parse(time.RFC3339Nano, s)
+	return err == nil
+}
+
+// evidenciaMigracoesAutoValida espelha exigirEvidenciaMigracoesAuto mais a
+// estrutura total de lerAprovacaoMigracoesAuto: nove chaves no arquivo, lote
+// exato com hex40 distintos e 1 a 64 migrações Prisma em ordem estritamente
+// crescente, ensaio com inteiros positivos seguros, recuperacao hex64 e
+// imagem sha256 com hex64.
+func evidenciaMigracoesAutoValida(aprovacao map[string]any) bool {
+	if !chavesExatasMigracoesAuto(aprovacao, "versao", "alvo", "operacao", "pinSha256", "em", "lote", "ensaio", "recuperacao", "imagem") {
+		return false
+	}
+	lote, ok := aprovacao["lote"].(map[string]any)
+	if !ok || !chavesExatasMigracoesAuto(lote, "base", "alvo", "migracoes") {
+		return false
+	}
+	baseLote, _ := lote["base"].(string)
+	alvoLote, _ := lote["alvo"].(string)
+	if !padraoHex40.MatchString(baseLote) || !padraoHex40.MatchString(alvoLote) || baseLote == alvoLote {
+		return false
+	}
+	migracoes, ok := lote["migracoes"].([]any)
+	if !ok || len(migracoes) == 0 || len(migracoes) > 64 {
+		return false
+	}
+	anterior := ""
+	for indice, item := range migracoes {
+		migracao, ok := item.(map[string]any)
+		if !ok || !chavesExatasMigracoesAuto(migracao, "caminho", "sha256") {
+			return false
+		}
+		caminho, _ := migracao["caminho"].(string)
+		shaMigracao, _ := migracao["sha256"].(string)
+		if !padraoCaminhoMigracaoAuto.MatchString(caminho) || !padraoHash.MatchString(shaMigracao) {
+			return false
+		}
+		if indice > 0 && anterior >= caminho {
+			return false
+		}
+		anterior = caminho
+	}
+	ensaio, ok := aprovacao["ensaio"].(map[string]any)
+	if !ok || !chavesExatasMigracoesAuto(ensaio, "runId", "tentativa") ||
+		!inteiroPositivoSeguroMigracoesAuto(ensaio["runId"]) ||
+		!inteiroPositivoSeguroMigracoesAuto(ensaio["tentativa"]) {
+		return false
+	}
+	recuperacao, _ := aprovacao["recuperacao"].(string)
+	if !padraoHash.MatchString(recuperacao) {
+		return false
+	}
+	imagem, _ := aprovacao["imagem"].(string)
+	resto, prefixo := strings.CutPrefix(imagem, "sha256:")
+	return prefixo && padraoHash.MatchString(resto)
+}
+
+func chavesExatasMigracoesAuto(obj map[string]any, nomes ...string) bool {
+	if len(obj) != len(nomes) {
+		return false
+	}
+	for _, nome := range nomes {
+		if _, existe := obj[nome]; !existe {
+			return false
+		}
+	}
+	return true
+}
+
+// inteiroPositivoSeguroMigracoesAuto espelha Number.isSafeInteger positivo.
+func inteiroPositivoSeguroMigracoesAuto(v any) bool {
+	n, ok := v.(json.Number)
+	if !ok {
+		return false
+	}
+	f, err := n.Float64()
+	if err != nil {
+		return false
+	}
+	return f > 0 && f <= 9007199254740991 && f == math.Trunc(f)
 }
 
 func observarConjuntosGoLocal(ctx context.Context, foto *fotoLegada, armazenamento *pastaLegada, registros map[string]registro, escopo Escopo, em time.Time) (Observacao, error) {

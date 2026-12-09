@@ -56,6 +56,7 @@ func prepararGoLocalQA(t *testing.T) *cenarioGoLocal {
 		c.origem.Armazenamento,
 		filepath.Join(c.origem.Estado, "recibos"),
 		filepath.Join(c.origem.Dados, "pins"),
+		filepath.Join(c.origem.Dados, "journal"),
 	} {
 		if err := os.MkdirAll(pasta, 0700); err != nil {
 			t.Fatal(err)
@@ -136,12 +137,124 @@ func (c *cenarioGoLocal) gravarJournalQA(t *testing.T, op, acao string, concluid
 	gravarLegadoQA(t, filepath.Join(pasta, fimNome), fim)
 }
 
-func basesDosCandidatos(plano Plano) []string {
+func evidenciaMigracoesAutoValidaQA() map[string]any {
+	return map[string]any{
+		"lote": map[string]any{
+			"base": strings.Repeat("a", 40),
+			"alvo": strings.Repeat("b", 40),
+			"migracoes": []any{
+				map[string]any{"caminho": "prisma/migrations/20260101000000_primeira/migration.sql", "sha256": strings.Repeat("c", 64)},
+				map[string]any{"caminho": "prisma/migrations/20260201000000_segunda/migration.sql", "sha256": strings.Repeat("d", 64)},
+			},
+		},
+		"ensaio":      map[string]any{"runId": 123, "tentativa": 1},
+		"recuperacao": strings.Repeat("e", 64),
+		"imagem":      "sha256:" + strings.Repeat("f", 64),
+	}
+}
+
+type journalAutoQA struct {
+	op                string
+	acao              string
+	migracoesAuto     bool
+	concluida         bool
+	evidencia         map[string]any
+	semMigracoesAuto  bool
+	recusa            bool
+	modificarIntencao func(map[string]any)
+	modificarFim      func(map[string]any)
+	modificarRecusa   func(map[string]any)
+}
+
+func (c *cenarioGoLocal) gravarJournalAutoQA(t *testing.T, cfg journalAutoQA) {
+	t.Helper()
+	pasta := filepath.Join(c.origem.Dados, "journal", cfg.op)
+	if err := os.MkdirAll(pasta, 0700); err != nil {
+		t.Fatal(err)
+	}
+	acao := cfg.acao
+	if acao == "" {
+		acao = "atualizar"
+	}
+	intencaoMap := map[string]any{"versao": 1, "alvo": c.politica.Escopo.Alvo, "operacao": cfg.op, "acao": acao}
+	if cfg.migracoesAuto {
+		intencaoMap["migracoesAuto"] = true
+	}
+	if cfg.modificarIntencao != nil {
+		cfg.modificarIntencao(intencaoMap)
+	}
+	shaIntencao := gravarLegadoQA(t, filepath.Join(pasta, "intencao.json"), jsonLegadoQA(t, intencaoMap))
+	shaAprovacao := ""
+	if cfg.concluida && cfg.migracoesAuto && acao == "atualizar" && !cfg.semMigracoesAuto {
+		evidencia := cfg.evidencia
+		if evidencia == nil {
+			evidencia = evidenciaMigracoesAutoValidaQA()
+		}
+		bytesPin, err := os.ReadFile(filepath.Join(c.origem.Dados, "pins", cfg.op, "pin.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		aprovacao := map[string]any{
+			"versao": 1, "alvo": c.politica.Escopo.Alvo, "operacao": cfg.op,
+			"pinSha256": hash(bytesPin), "em": "2026-11-29T12:00:00Z",
+		}
+		for nome, valor := range evidencia {
+			aprovacao[nome] = valor
+		}
+		shaAprovacao = gravarLegadoQA(t, filepath.Join(pasta, "migracoes-auto.json"), jsonLegadoQA(t, aprovacao))
+	}
+	shaRecusa := ""
+	if !cfg.concluida && cfg.recusa {
+		recusaMap := map[string]any{
+			"versao": 1, "alvo": c.politica.Escopo.Alvo, "operacao": cfg.op,
+			"intencaoSha256": shaIntencao,
+		}
+		if cfg.modificarRecusa != nil {
+			cfg.modificarRecusa(recusaMap)
+		}
+		shaRecusa = gravarLegadoQA(t, filepath.Join(pasta, "recusa-migracoes-auto.json"), jsonLegadoQA(t, recusaMap))
+	}
+	fimNome, status := "concluida.json", 0
+	if !cfg.concluida {
+		fimNome, status = "abortada.json", 20
+	}
+	fimMap := map[string]any{
+		"versao": 1, "alvo": c.politica.Escopo.Alvo, "operacao": cfg.op,
+		"intencaoSha256": shaIntencao, "status": status,
+	}
+	if shaAprovacao != "" {
+		fimMap["migracoesAutoSha256"] = shaAprovacao
+	}
+	if shaRecusa != "" {
+		fimMap["recusaSha256"] = shaRecusa
+	}
+	if cfg.modificarFim != nil {
+		cfg.modificarFim(fimMap)
+	}
+	gravarLegadoQA(t, filepath.Join(pasta, fimNome), jsonLegadoQA(t, fimMap))
+}
+
+func basesDosCandidatos(plano PlanoGoLocal) []string {
 	bases := make([]string, 0, len(plano.Candidatos))
 	for _, conjunto := range plano.Candidatos {
 		bases = append(bases, conjunto.Base)
 	}
 	return bases
+}
+
+func motivosDosProtegidos(plano PlanoGoLocal) map[string]string {
+	motivos := make(map[string]string, len(plano.Protegidos))
+	for _, protegido := range plano.Protegidos {
+		motivos[protegido.Base] = protegido.Motivo
+	}
+	return motivos
+}
+
+func exigirProtegidosQA(t *testing.T, plano PlanoGoLocal, esperados []ProtegidoGoLocal) {
+	t.Helper()
+	if !reflect.DeepEqual(plano.Protegidos, esperados) {
+		t.Fatalf("Protegidos divergentes: obtido %+v, esperado %+v", plano.Protegidos, esperados)
+	}
 }
 
 func TestPlanejarGoLocalPisoIdadeEPlanoSemEscrita(t *testing.T) {
@@ -164,6 +277,10 @@ func TestPlanejarGoLocalPisoIdadeEPlanoSemEscrita(t *testing.T) {
 	if err != nil || plano.Confirmados != 4 || !reflect.DeepEqual(basesDosCandidatos(plano), []string{baseGoLocalMedia, baseGoLocalAntiga}) {
 		t.Fatalf("Piso deveria proteger os dois mais recentes: %+v, %v", plano, err)
 	}
+	exigirProtegidosQA(t, plano, []ProtegidoGoLocal{
+		{Base: baseGoLocalNova, Motivo: MotivoUltimaCopiaConfirmada},
+		{Base: baseGoLocalRecente, Motivo: MotivoPiso},
+	})
 	if len(plano.Candidatos[0].Membros) != 5 || plano.Candidatos[0].Membros[4].Nome != baseGoLocalMedia+".confirmado.json" {
 		t.Fatalf("Candidato deveria listar os membros exatos com o recibo por último: %+v", plano.Candidatos[0])
 	}
@@ -180,6 +297,9 @@ func TestPlanejarGoLocalIdadeProtegeRecenteAlemDoPiso(t *testing.T) {
 	if err != nil || plano.Confirmados != 2 || !reflect.DeepEqual(basesDosCandidatos(plano), []string{baseGoLocalAntiga}) {
 		t.Fatalf("Idade deveria proteger o conjunto recente mesmo com piso zero: %+v, %v", plano, err)
 	}
+	exigirProtegidosQA(t, plano, []ProtegidoGoLocal{
+		{Base: baseGoLocalSemana, Motivo: MotivoUltimaCopiaConfirmada},
+	})
 }
 
 func TestPlanejarGoLocalPinAntigoEUltimoUsadoProtegem(t *testing.T) {
@@ -192,9 +312,14 @@ func TestPlanejarGoLocalPinAntigoEUltimoUsadoProtegem(t *testing.T) {
 	c.origem.UltimoUsado = ReferenciaLocal{Base: baseGoLocalMedia, ReciboSHA256: c.recibos[baseGoLocalMedia].SHA256}
 	antes := retratoPlanoQA(t, c.raiz)
 	plano, err := PlanejarGoLocal(t.Context(), c.origem, c.politica)
-	if err != nil || plano.Confirmados != 3 || !reflect.DeepEqual(basesDosCandidatos(plano), []string{baseGoLocalRecente}) {
-		t.Fatalf("Pin antigo e último usado injetado deveriam proteger os conjuntos: %+v, %v", plano, err)
+	if err != nil || plano.Confirmados != 3 || len(plano.Candidatos) != 0 {
+		t.Fatalf("Pin antigo, último usado injetado e última cópia deveriam proteger os conjuntos: %+v, %v", plano, err)
 	}
+	exigirProtegidosQA(t, plano, []ProtegidoGoLocal{
+		{Base: baseGoLocalRecente, Motivo: MotivoUltimaCopiaConfirmada},
+		{Base: baseGoLocalMedia, Motivo: MotivoUltimoUsado},
+		{Base: baseGoLocalAntiga, Motivo: MotivoPin},
+	})
 	if !mesmoRetratoQA(antes, retratoPlanoQA(t, c.raiz)) {
 		t.Fatal("A seleção com pins alterou a árvore de arquivos.")
 	}
@@ -205,10 +330,15 @@ func TestPlanejarGoLocalReconhecePinHistoricoComPonteiro(t *testing.T) {
 	c.adicionar(t, baseGoLocalAntiga, "2026-01-01T00:01:00Z", "gpg")
 	c.adicionar(t, baseGoLocalMedia, "2026-02-01T00:01:00Z", "gpg")
 	c.gravarPinQA(t, opGoLocalDois, baseGoLocalAntiga, true)
+	c.gravarJournalQA(t, opGoLocalDois, "atualizar", true)
 	plano, err := PlanejarGoLocal(t.Context(), c.origem, c.politica)
-	if err != nil || plano.Confirmados != 2 || !reflect.DeepEqual(basesDosCandidatos(plano), []string{baseGoLocalMedia}) {
+	if err != nil || plano.Confirmados != 2 || len(plano.Candidatos) != 0 {
 		t.Fatalf("Pin histórico com ponteiro deveria proteger o conjunto antigo: %+v, %v", plano, err)
 	}
+	exigirProtegidosQA(t, plano, []ProtegidoGoLocal{
+		{Base: baseGoLocalMedia, Motivo: MotivoUltimaCopiaConfirmada},
+		{Base: baseGoLocalAntiga, Motivo: MotivoPin},
+	})
 }
 
 func TestPlanejarGoLocalRecusaPinMalformadoOuInventarioIncompleto(t *testing.T) {
@@ -263,7 +393,7 @@ func TestPlanejarGoLocalRecusaPinMalformadoOuInventarioIncompleto(t *testing.T) 
 			modificar(t, c)
 			antes := retratoPlanoQA(t, c.raiz)
 			plano, err := PlanejarGoLocal(t.Context(), c.origem, c.politica)
-			if !errors.Is(err, ErrRetratoGoLocal) || !reflect.DeepEqual(plano, Plano{}) {
+			if !errors.Is(err, ErrRetratoGoLocal) || !reflect.DeepEqual(plano, PlanoGoLocal{}) {
 				t.Fatalf("Pin inválido deveria recusar a seleção inteira sem plano: %+v, %v", plano, err)
 			}
 			if !mesmoRetratoQA(antes, retratoPlanoQA(t, c.raiz)) {
@@ -299,9 +429,12 @@ func TestPlanejarGoLocalIncompletoOuAdulteradoNaoConta(t *testing.T) {
 			modificar(t, c)
 			antes := retratoPlanoQA(t, c.raiz)
 			plano, err := PlanejarGoLocal(t.Context(), c.origem, c.politica)
-			if err != nil || plano.Confirmados != 1 || !reflect.DeepEqual(basesDosCandidatos(plano), []string{baseGoLocalMedia}) {
+			if err != nil || plano.Confirmados != 1 || len(plano.Candidatos) != 0 {
 				t.Fatalf("Conjunto incompleto ou adulterado não deveria contar nem ser candidato: %+v, %v", plano, err)
 			}
+			exigirProtegidosQA(t, plano, []ProtegidoGoLocal{
+				{Base: baseGoLocalMedia, Motivo: MotivoUltimaCopiaConfirmada},
+			})
 			if !mesmoRetratoQA(antes, retratoPlanoQA(t, c.raiz)) {
 				t.Fatal("A seleção alterou a árvore de arquivos.")
 			}
@@ -321,7 +454,7 @@ func TestPlanejarGoLocalPisoEIdadeSeguemContratoDoPlanejador(t *testing.T) {
 				c := prepararGoLocalQA(t)
 				c.adicionar(t, baseGoLocalAntiga, "2026-01-01T00:01:00Z", "gpg")
 				plano, err := PlanejarGoLocal(t.Context(), c.origem, ajustar(c.politica))
-				if err == nil || !reflect.DeepEqual(plano, Plano{}) {
+				if err == nil || !reflect.DeepEqual(plano, PlanoGoLocal{}) {
 					t.Fatalf("Política inválida deveria recusar sem plano: %+v, %v", plano, err)
 				}
 			})
@@ -336,14 +469,283 @@ func TestPlanejarGoLocalPisoEIdadeSeguemContratoDoPlanejador(t *testing.T) {
 		if err != nil || plano.Confirmados != 2 || len(plano.Candidatos) != 0 {
 			t.Fatalf("Idade zero explícita deveria desativar os candidatos: %+v, %v", plano, err)
 		}
+		exigirProtegidosQA(t, plano, []ProtegidoGoLocal{
+			{Base: baseGoLocalMedia, Motivo: MotivoUltimaCopiaConfirmada},
+			{Base: baseGoLocalAntiga, Motivo: MotivoSelecaoDesativada},
+		})
 	})
 	t.Run("contexto cancelado recusa sem plano", func(t *testing.T) {
 		c := prepararGoLocalQA(t)
 		ctx, cancelar := context.WithCancel(context.Background())
 		cancelar()
 		plano, err := PlanejarGoLocal(ctx, c.origem, c.politica)
-		if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(plano, Plano{}) {
+		if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(plano, PlanoGoLocal{}) {
 			t.Fatalf("Contexto cancelado deveria recusar sem plano: %+v, %v", plano, err)
 		}
 	})
+}
+
+func TestPlanejarGoLocalExigePinsEJournalPresentes(t *testing.T) {
+	t.Run("journal ausente sem pins recusa", func(t *testing.T) {
+		c := prepararGoLocalQA(t)
+		c.adicionar(t, baseGoLocalAntiga, "2026-01-01T00:01:00Z", "gpg")
+		if err := os.RemoveAll(filepath.Join(c.origem.Dados, "journal")); err != nil {
+			t.Fatal(err)
+		}
+		plano, err := PlanejarGoLocal(t.Context(), c.origem, c.politica)
+		if !errors.Is(err, ErrRetratoGoLocal) || !reflect.DeepEqual(plano, PlanoGoLocal{}) {
+			t.Fatalf("Journal ausente deveria recusar mesmo sem pins: %+v, %v", plano, err)
+		}
+	})
+	t.Run("journal ausente com pin recusa", func(t *testing.T) {
+		c := prepararGoLocalQA(t)
+		c.adicionar(t, baseGoLocalAntiga, "2026-01-01T00:01:00Z", "gpg")
+		c.adicionar(t, baseGoLocalMedia, "2026-02-01T00:01:00Z", "gpg")
+		c.gravarPinQA(t, opGoLocalUm, baseGoLocalAntiga, false)
+		if err := os.RemoveAll(filepath.Join(c.origem.Dados, "journal")); err != nil {
+			t.Fatal(err)
+		}
+		plano, err := PlanejarGoLocal(t.Context(), c.origem, c.politica)
+		if !errors.Is(err, ErrRetratoGoLocal) || !reflect.DeepEqual(plano, PlanoGoLocal{}) {
+			t.Fatalf("Journal ausente deveria recusar com pin: %+v, %v", plano, err)
+		}
+	})
+	t.Run("journal presente com pin sem operação recusa", func(t *testing.T) {
+		c := prepararGoLocalQA(t)
+		c.adicionar(t, baseGoLocalAntiga, "2026-01-01T00:01:00Z", "gpg")
+		c.adicionar(t, baseGoLocalMedia, "2026-02-01T00:01:00Z", "gpg")
+		c.gravarPinQA(t, opGoLocalUm, baseGoLocalAntiga, false)
+		plano, err := PlanejarGoLocal(t.Context(), c.origem, c.politica)
+		if !errors.Is(err, ErrRetratoGoLocal) || !reflect.DeepEqual(plano, PlanoGoLocal{}) {
+			t.Fatalf("Pin sem operação no journal presente deveria recusar: %+v, %v", plano, err)
+		}
+	})
+	t.Run("pins ausente recusa", func(t *testing.T) {
+		c := prepararGoLocalQA(t)
+		c.adicionar(t, baseGoLocalAntiga, "2026-01-01T00:01:00Z", "gpg")
+		if err := os.RemoveAll(filepath.Join(c.origem.Dados, "pins")); err != nil {
+			t.Fatal(err)
+		}
+		plano, err := PlanejarGoLocal(t.Context(), c.origem, c.politica)
+		if !errors.Is(err, ErrRetratoGoLocal) || !reflect.DeepEqual(plano, PlanoGoLocal{}) {
+			t.Fatalf("Pins ausente deveria recusar: %+v, %v", plano, err)
+		}
+	})
+	t.Run("ambos presentes e vazios passa", func(t *testing.T) {
+		c := prepararGoLocalQA(t)
+		c.adicionar(t, baseGoLocalAntiga, "2026-01-01T00:01:00Z", "gpg")
+		c.adicionar(t, baseGoLocalMedia, "2026-02-01T00:01:00Z", "gpg")
+		plano, err := PlanejarGoLocal(t.Context(), c.origem, c.politica)
+		if err != nil || plano.Confirmados != 2 || !reflect.DeepEqual(basesDosCandidatos(plano), []string{baseGoLocalAntiga}) {
+			t.Fatalf("Pins e journal vazios presentes deveriam passar: %+v, %v", plano, err)
+		}
+		exigirProtegidosQA(t, plano, []ProtegidoGoLocal{
+			{Base: baseGoLocalMedia, Motivo: MotivoUltimaCopiaConfirmada},
+		})
+	})
+}
+
+func TestPlanejarGoLocalPonteiroOpcionalNoPinNovo(t *testing.T) {
+	apontar := func(t *testing.T, c *cenarioGoLocal, op, destino string, atualizarLista bool) {
+		t.Helper()
+		r := c.recibos[destino]
+		ponteiro := jsonLegadoQA(t, map[string]any{
+			"recibo": r.Nome, "arquivo": c.membros[destino][0].Nome,
+			"sha256": c.membros[destino][0].SHA256, "schema": c.politica.Escopo.Schema,
+		})
+		pastaPin := filepath.Join(c.origem.Dados, "pins", op)
+		bytesVelhos, err := os.ReadFile(filepath.Join(pastaPin, "ponteiro.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		gravarLegadoQA(t, filepath.Join(pastaPin, "ponteiro.json"), ponteiro)
+		if atualizarLista {
+			caminhoPin := filepath.Join(pastaPin, "pin.json")
+			bytesPin, err := os.ReadFile(caminhoPin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			novoPin := strings.Replace(string(bytesPin), hash(bytesVelhos), hash(ponteiro), 1)
+			gravarLegadoQA(t, caminhoPin, []byte(novoPin))
+		}
+	}
+	t.Run("ponteiro para outro conjunto passa e pin protege o selecionado", func(t *testing.T) {
+		c := prepararGoLocalQA(t)
+		c.adicionar(t, baseGoLocalAntiga, "2026-01-01T00:01:00Z", "gpg")
+		c.adicionar(t, baseGoLocalMedia, "2026-02-01T00:01:00Z", "gpg")
+		c.adicionar(t, baseGoLocalRecente, "2026-03-01T00:01:00Z", "gpg")
+		c.gravarPinQA(t, opGoLocalUm, baseGoLocalAntiga, false)
+		apontar(t, c, opGoLocalUm, baseGoLocalMedia, true)
+		c.gravarJournalQA(t, opGoLocalUm, "atualizar", true)
+		plano, err := PlanejarGoLocal(t.Context(), c.origem, c.politica)
+		if err != nil || plano.Confirmados != 3 || !reflect.DeepEqual(basesDosCandidatos(plano), []string{baseGoLocalMedia}) {
+			t.Fatalf("Pin novo com ponteiro para outro conjunto deveria proteger o selecionado: %+v, %v", plano, err)
+		}
+		if motivosDosProtegidos(plano)[baseGoLocalAntiga] != MotivoPin {
+			t.Fatalf("Conjunto selecionado pelo pin novo deveria ter motivo pin: %+v", plano.Protegidos)
+		}
+	})
+	t.Run("ponteiro com hash divergente recusa", func(t *testing.T) {
+		c := prepararGoLocalQA(t)
+		c.adicionar(t, baseGoLocalAntiga, "2026-01-01T00:01:00Z", "gpg")
+		c.adicionar(t, baseGoLocalMedia, "2026-02-01T00:01:00Z", "gpg")
+		c.gravarPinQA(t, opGoLocalUm, baseGoLocalAntiga, false)
+		apontar(t, c, opGoLocalUm, baseGoLocalMedia, false)
+		c.gravarJournalQA(t, opGoLocalUm, "atualizar", true)
+		plano, err := PlanejarGoLocal(t.Context(), c.origem, c.politica)
+		if !errors.Is(err, ErrRetratoGoLocal) || !reflect.DeepEqual(plano, PlanoGoLocal{}) {
+			t.Fatalf("Ponteiro com hash divergente deveria recusar: %+v, %v", plano, err)
+		}
+	})
+}
+
+func TestPlanejarGoLocalUltimaCopiaConfirmada(t *testing.T) {
+	t.Run("piso zero com única cópia íntegra antiga", func(t *testing.T) {
+		c := prepararGoLocalQA(t)
+		c.adicionar(t, baseGoLocalAntiga, "2026-01-01T00:01:00Z", "gpg")
+		plano, err := PlanejarGoLocal(t.Context(), c.origem, c.politica)
+		if err != nil || plano.Confirmados != 1 || len(plano.Candidatos) != 0 {
+			t.Fatalf("Única cópia íntegra antiga não poderia ser candidata com piso zero: %+v, %v", plano, err)
+		}
+		exigirProtegidosQA(t, plano, []ProtegidoGoLocal{
+			{Base: baseGoLocalAntiga, Motivo: MotivoUltimaCopiaConfirmada},
+		})
+	})
+	t.Run("mais nova incompleta não tira a proteção da única íntegra", func(t *testing.T) {
+		c := prepararGoLocalQA(t)
+		c.adicionar(t, baseGoLocalAntiga, "2026-01-01T00:01:00Z", "gpg")
+		c.adicionar(t, baseGoLocalMedia, "2026-02-01T00:01:00Z", "gpg")
+		gravarLegadoQA(t, filepath.Join(c.origem.Armazenamento, baseGoLocalMedia, baseGoLocalMedia+".dump.gpg"), []byte("conteúdo adulterado"))
+		plano, err := PlanejarGoLocal(t.Context(), c.origem, c.politica)
+		if err != nil || plano.Confirmados != 1 || len(plano.Candidatos) != 0 {
+			t.Fatalf("Cópia mais nova incompleta não deveria retirar a proteção da única íntegra: %+v, %v", plano, err)
+		}
+		exigirProtegidosQA(t, plano, []ProtegidoGoLocal{
+			{Base: baseGoLocalAntiga, Motivo: MotivoUltimaCopiaConfirmada},
+		})
+	})
+	t.Run("idade insuficiente além da última", func(t *testing.T) {
+		c := prepararGoLocalQA(t)
+		c.adicionar(t, baseGoLocalAntiga, "2026-01-01T00:01:00Z", "gpg")
+		c.adicionar(t, baseGoLocalRecente, "2026-11-10T00:01:00Z", "gpg")
+		c.adicionar(t, baseGoLocalSemana, "2026-11-20T00:01:00Z", "gpg")
+		plano, err := PlanejarGoLocal(t.Context(), c.origem, c.politica)
+		if err != nil || plano.Confirmados != 3 || !reflect.DeepEqual(basesDosCandidatos(plano), []string{baseGoLocalAntiga}) {
+			t.Fatalf("Idade insuficiente deveria proteger além do piso: %+v, %v", plano, err)
+		}
+		exigirProtegidosQA(t, plano, []ProtegidoGoLocal{
+			{Base: baseGoLocalSemana, Motivo: MotivoUltimaCopiaConfirmada},
+			{Base: baseGoLocalRecente, Motivo: MotivoIdadeInsuficiente},
+		})
+	})
+	t.Run("conjunto da tentativa tem motivo próprio", func(t *testing.T) {
+		c := prepararGoLocalQA(t)
+		c.adicionar(t, baseGoLocalAntiga, "2026-01-01T00:01:00Z", "gpg")
+		c.adicionar(t, baseGoLocalMedia, "2026-02-01T00:01:00Z", "gpg")
+		c.adicionar(t, baseGoLocalRecente, "2026-03-01T00:01:00Z", "gpg")
+		c.origem.Tentativa = ReferenciaLocal{Base: baseGoLocalAntiga, ReciboSHA256: c.recibos[baseGoLocalAntiga].SHA256}
+		c.origem.UltimoUsado = ReferenciaLocal{Base: baseGoLocalMedia, ReciboSHA256: c.recibos[baseGoLocalMedia].SHA256}
+		plano, err := PlanejarGoLocal(t.Context(), c.origem, c.politica)
+		if err != nil || plano.Confirmados != 3 || len(plano.Candidatos) != 0 {
+			t.Fatalf("Tentativa, último usado e última cópia deveriam proteger: %+v, %v", plano, err)
+		}
+		exigirProtegidosQA(t, plano, []ProtegidoGoLocal{
+			{Base: baseGoLocalRecente, Motivo: MotivoUltimaCopiaConfirmada},
+			{Base: baseGoLocalMedia, Motivo: MotivoUltimoUsado},
+			{Base: baseGoLocalAntiga, Motivo: MotivoConjuntoDaTentativa},
+		})
+	})
+}
+
+func TestPlanejarGoLocalDesfechoVinculadoAMigracoesAuto(t *testing.T) {
+	montar := func(t *testing.T, cfg journalAutoQA) *cenarioGoLocal {
+		t.Helper()
+		c := prepararGoLocalQA(t)
+		c.adicionar(t, baseGoLocalAntiga, "2026-01-01T00:01:00Z", "gpg")
+		c.adicionar(t, baseGoLocalMedia, "2026-02-01T00:01:00Z", "gpg")
+		c.gravarPinQA(t, opGoLocalUm, baseGoLocalAntiga, false)
+		if cfg.op == "" {
+			cfg.op = opGoLocalUm
+		}
+		c.gravarJournalAutoQA(t, cfg)
+		return c
+	}
+	t.Run("concluída automática íntegra passa", func(t *testing.T) {
+		c := montar(t, journalAutoQA{migracoesAuto: true, concluida: true})
+		plano, err := PlanejarGoLocal(t.Context(), c.origem, c.politica)
+		if err != nil || plano.Confirmados != 2 {
+			t.Fatalf("Concluída automática íntegra deveria passar: %+v, %v", plano, err)
+		}
+		exigirProtegidosQA(t, plano, []ProtegidoGoLocal{
+			{Base: baseGoLocalMedia, Motivo: MotivoUltimaCopiaConfirmada},
+			{Base: baseGoLocalAntiga, Motivo: MotivoPin},
+		})
+	})
+	t.Run("abortada íntegra passa", func(t *testing.T) {
+		c := montar(t, journalAutoQA{migracoesAuto: true, concluida: false, recusa: true})
+		plano, err := PlanejarGoLocal(t.Context(), c.origem, c.politica)
+		if err != nil || plano.Confirmados != 2 {
+			t.Fatalf("Abortada automática íntegra deveria passar: %+v, %v", plano, err)
+		}
+	})
+	loteVazio := evidenciaMigracoesAutoValidaQA()
+	loteVazio["lote"].(map[string]any)["migracoes"] = []any{}
+	loteForaDeOrdem := evidenciaMigracoesAutoValidaQA()
+	migracoesValidas := loteForaDeOrdem["lote"].(map[string]any)["migracoes"].([]any)
+	loteForaDeOrdem["lote"].(map[string]any)["migracoes"] = []any{migracoesValidas[1], migracoesValidas[0]}
+	tentativaZero := evidenciaMigracoesAutoValidaQA()
+	tentativaZero["ensaio"].(map[string]any)["tentativa"] = 0
+	recuperacaoCurta := evidenciaMigracoesAutoValidaQA()
+	recuperacaoCurta["recuperacao"] = "abc"
+	shaZero := strings.Repeat("0", 64)
+	for nome, cfg := range map[string]journalAutoQA{
+		"evidência lote vazio recusa": {
+			migracoesAuto: true, concluida: true, evidencia: loteVazio,
+		},
+		"evidência lote fora de ordem recusa": {
+			migracoesAuto: true, concluida: true, evidencia: loteForaDeOrdem,
+		},
+		"evidência tentativa zero recusa": {
+			migracoesAuto: true, concluida: true, evidencia: tentativaZero,
+		},
+		"evidência recuperação curta recusa": {
+			migracoesAuto: true, concluida: true, evidencia: recuperacaoCurta,
+		},
+		"concluída automática sem migrações-auto recusa": {
+			migracoesAuto: true, concluida: true, semMigracoesAuto: true,
+		},
+		"concluída automática com hash divergente recusa": {
+			migracoesAuto: true, concluida: true,
+			modificarFim: func(fim map[string]any) { fim["migracoesAutoSha256"] = shaZero },
+		},
+		"concluída não automática com hash de migrações recusa": {
+			migracoesAuto: false, concluida: true,
+			modificarFim: func(fim map[string]any) { fim["migracoesAutoSha256"] = shaZero },
+		},
+		"abortada sem recusa recusa": {
+			migracoesAuto: true, concluida: false, recusa: false,
+		},
+		"abortada com recusaSha divergente recusa": {
+			migracoesAuto: true, concluida: false, recusa: true,
+			modificarFim: func(fim map[string]any) { fim["recusaSha256"] = shaZero },
+		},
+		"abortada sem automação recusa": {
+			migracoesAuto: false, concluida: false, recusa: true,
+		},
+		"abortada de outra ação recusa": {
+			acao: "restaurar", migracoesAuto: true, concluida: false, recusa: true,
+		},
+	} {
+		t.Run(nome, func(t *testing.T) {
+			c := montar(t, cfg)
+			antes := retratoPlanoQA(t, c.raiz)
+			plano, err := PlanejarGoLocal(t.Context(), c.origem, c.politica)
+			if !errors.Is(err, ErrRetratoGoLocal) || !reflect.DeepEqual(plano, PlanoGoLocal{}) {
+				t.Fatalf("Desfecho inválido deveria recusar sem plano: %+v, %v", plano, err)
+			}
+			if !mesmoRetratoQA(antes, retratoPlanoQA(t, c.raiz)) {
+				t.Fatal("A recusa do desfecho alterou a árvore de arquivos.")
+			}
+		})
+	}
 }
