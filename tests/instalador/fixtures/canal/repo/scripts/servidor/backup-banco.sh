@@ -53,6 +53,6 @@ printf '{"em":"2026-11-11T12:00:00Z","modo":"compose","criptografia":"gpg","arqu
   "$arquivo" "$sha" "$recibo" >"$ESTADO_DIR/ultimo-backup.json"
 chmod 600 "$ESTADO_DIR/ultimo-backup.json"
 recibo_sha=$(sha256sum "$backupDir/$recibo" | cut -d' ' -f1)
-printf 'BACKUP_PRODUZIDO_JSON {"recibo":"%s","reciboSha256":"%s","arquivo":"%s","sha256":"%s","alvo":"alvo-sintetico","banco":"frequencia"}\n' \
+printf 'BACKUP_PRODUZIDO_JSON {"recibo":"%s","reciboSha256":"%s","arquivo":"%s","sha256":"%s","alvo":"alvo-sintetico","banco":"frequencia","remotoVerificado":false}\n' \
   "$recibo" "$recibo_sha" "$arquivo" "$sha"
 printf '%s\n' "Backup sintético concluído."

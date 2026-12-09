@@ -620,6 +620,11 @@ describe("canal definir com downgrade", () => {
     const { raiz, commits } = prepararRepositorio();
     prepararInstalacao({ raiz, commit: commits.D, tag: "v1.2.0" });
     prepararBackup(raiz);
+    const estadoBackup = lerEstado({ caminho: caminhoEstado(raiz) }).estado;
+    estadoBackup.backup.ultimoRecibo = JSON.parse(
+      fs.readFileSync(path.join(raiz, "var/lib/frequenciapp/ultimo-backup.json"), "utf8"),
+    ).recibo;
+    gravarEstado(estadoBackup, { caminho: caminhoEstado(raiz) });
     const chamadas = [];
     const resultado = executar(
       [

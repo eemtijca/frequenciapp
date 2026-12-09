@@ -93,6 +93,7 @@ function backup() {
       sha256: novo.sha256,
       alvo: p.alvo,
       banco: banco.banco,
+      remotoVerificado: true,
     })}\n`,
   );
 }

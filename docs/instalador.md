@@ -267,6 +267,8 @@ O timer antigo e `atualizar.sh` chamado diretamente não executam essa migraçã
 
 O `backup` chama a rotina existente, espera o recibo confirmado e atualiza o ponteiro do último backup. Ele aceita os modos `compose` e `url`, as cifras GPG e age, o destino rclone e a retenção configurada em [backup-servidor.md](backup-servidor.md). A conferência final usa `backup-banco.sh --verificar`, resolve o escopo pela operação e confere novamente o remoto configurado.
 
+Se a fonte instalada ainda não devolve o par do conjunto produzido nem aceita a conferência explícita do recibo, `backup` e a troca de canal recusam antes de gerar cópia ou iniciar a troca. Atualize a instalação a partir da fonte nova com `aplicar`/`atualizar` e repita a operação; não use o ponteiro como substituto do par.
+
 O comando não publica recibo quando a geração, a cifra, o upload ou a verificação falham. A retenção preserva o mínimo de cópias confirmadas. Na cifra GPG, `--destinatario-gpg` é obrigatório; na cifra age, `--destinatarios-age` é obrigatório. O backup das planilhas continua no caminho rclone atual e não é movido para o Dropbox. Em instalação real, o comando exige `--sim`; `--simular` mostra a ação sem executar.
 
 ### restaurar

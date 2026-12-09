@@ -6,7 +6,11 @@ import { ErroInstalador, aviso, erroObjeto, erroUso, erroValidacao } from "./jso
 import { descobrirUnidadeFalha, migrarUnidadeFalha } from "./passos/agendador.mjs";
 import { DOCUMENTACAO, agoraPadrao, deduplicarAvisos, montarDocumento } from "./plano.mjs";
 import { gravarArquivoAtomico } from "./estado.mjs";
-import { extrairConjuntoProduzido } from "../servidor/backup-compat.mjs";
+import {
+  extrairConjuntoProduzido,
+  produtorSuportaPar,
+  verificadorSuportaRecibo,
+} from "../servidor/backup-compat.mjs";
 import {
   USUARIO_PADRAO,
   acao,
@@ -260,6 +264,13 @@ function conferirReciboBackup(ctx, produzido) {
     });
   }
   const script = path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh");
+  if (!verificadorSuportaRecibo(script)) {
+    throw falha(
+      "E_BACKUP",
+      "A fonte instalada não suporta a conferência explícita do recibo; atualize a instalação a partir da fonte nova antes de repetir.",
+      { documentacao: `${DOCUMENTACAO}#backup` },
+    );
+  }
   const verificacao = executarEtapa(
     ctx,
     "bash",
@@ -396,6 +407,13 @@ function executarBackup(ctx, avisosBase) {
     );
   }
   const script = path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh");
+  if (!produtorSuportaPar(script)) {
+    throw falha(
+      "E_BACKUP",
+      "A fonte instalada é anterior ao contrato do conjunto produzido; atualize a instalação a partir da fonte nova antes de repetir o backup.",
+      { documentacao: `${DOCUMENTACAO}#backup` },
+    );
+  }
   const resultado = executarComando(ctx, "bash", [script], {
     timeout: limiteMilissegundos(ctx.configuracao.tempoLimite, 3600000),
   });

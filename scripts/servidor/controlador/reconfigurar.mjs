@@ -129,6 +129,15 @@ function gerarSnapshot(p, operacao, atualizarControlador = true) {
   }
   exclusivo(`${snapshot}/manifesto.json`, manifesto);
   if (atualizarControlador) {
+    const atualizar = fs.readFileSync(`${snapshot}/scripts/servidor/atualizar.sh`, "utf8");
+    const produtor = fs.readFileSync(`${snapshot}/scripts/servidor/backup-banco.sh`, "utf8");
+    exigir(
+      atualizar.includes("extrair-produzido") && produtor.includes("BACKUP_PRODUZIDO_JSON"),
+      "Geração anterior incompatível com o contrato do produtor; atualize a instalação antes de reconfigurar.",
+    );
+  }
+
+  if (atualizarControlador) {
     const sonda = spawnSync(
       process.execPath,
       [
@@ -154,16 +163,6 @@ function gerarSnapshot(p, operacao, atualizarControlador = true) {
       !sonda.error && !sonda.signal && sonda.status === 0,
       "Geração nova não carrega suas dependências; reconfiguração recusada.",
     );
-  }
-  const marcador = `${p.estado}/formato-backup.json`;
-  if (!existe(marcador)) {
-    const st = fs.statSync(p.estado);
-    fs.writeFileSync(marcador, '{"versao":1,"formato":"legado"}\n', { mode: 0o600, flag: "wx" });
-    try {
-      fs.chownSync(marcador, st.uid, st.gid);
-    } catch {}
-    sincronizar(marcador);
-    sincronizar(p.estado);
   }
   // Sincroniza também os pais criados recursivamente antes de referenciar a geração.
   const sincronizarArvore = (dir) => {

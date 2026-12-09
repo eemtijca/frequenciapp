@@ -797,7 +797,8 @@ BACKUP_PRODUZIDO_ARQUIVO="$nome_arquivo" \
 BACKUP_PRODUZIDO_SHA256="$sha" \
 BACKUP_PRODUZIDO_ALVO="$SERVIDOR_ALVO_CHAVE" \
 BACKUP_PRODUZIDO_BANCO="${BACKUP_BANCO_VERIFICADO:-}" \
-node --input-type=module -e 'process.stdout.write("BACKUP_PRODUZIDO_JSON " + JSON.stringify({recibo:process.env.BACKUP_PRODUZIDO_RECIBO,reciboSha256:process.env.BACKUP_PRODUZIDO_RECIBO_SHA256,arquivo:process.env.BACKUP_PRODUZIDO_ARQUIVO,sha256:process.env.BACKUP_PRODUZIDO_SHA256,alvo:process.env.BACKUP_PRODUZIDO_ALVO,banco:process.env.BACKUP_PRODUZIDO_BANCO}) + "\n");' || erro "Não foi possível serializar o conjunto produzido."
+BACKUP_PRODUZIDO_REMOTO_VERIFICADO="$verificado_remoto" \
+node --input-type=module -e 'process.stdout.write("BACKUP_PRODUZIDO_JSON " + JSON.stringify({recibo:process.env.BACKUP_PRODUZIDO_RECIBO,reciboSha256:process.env.BACKUP_PRODUZIDO_RECIBO_SHA256,arquivo:process.env.BACKUP_PRODUZIDO_ARQUIVO,sha256:process.env.BACKUP_PRODUZIDO_SHA256,alvo:process.env.BACKUP_PRODUZIDO_ALVO,banco:process.env.BACKUP_PRODUZIDO_BANCO,remotoVerificado:process.env.BACKUP_PRODUZIDO_REMOTO_VERIFICADO==="true"}) + "\n");' || erro "Não foi possível serializar o conjunto produzido."
 
 notificar sucesso "Backup do banco concluÃ­do."
 log "Backup concluÃ­do: $nome_arquivo (${tamanho} bytes)."

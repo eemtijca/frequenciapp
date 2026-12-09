@@ -598,13 +598,7 @@ async function executar(arquivo, args, trancado) {
   ) {
     const { formatoConfigurado, inicializarFormato } = await import("../backup-compat.mjs");
     const formato = formatoConfigurado(p.estado);
-    if (formato === "") {
-      inicializarFormato(p.estado);
-      const st = fs.statSync(p.estado);
-      try {
-        fs.chownSync(`${p.estado}/formato-backup.json`, st.uid, st.gid);
-      } catch {}
-    }
+    if (formato === "") inicializarFormato(p.estado);
     exigir(formato !== "go", "Formato Go ainda não é aceito pelo controlador neste recorte.");
   }
   const leitura = ["ajuda", "simular"].includes(classe),

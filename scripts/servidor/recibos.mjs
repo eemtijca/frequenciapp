@@ -316,6 +316,20 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       ) {
         throw new Error("Recibo individual diverge do alvo ou do hash esperado.");
       }
+      if (extras.length > 1) {
+        if (extras.length !== 3 || !extras[2]) {
+          throw new Error("Origem do recibo individual incompleta.");
+        }
+        const esperado = validarBancoPreMigracao(JSON.parse(extras[1]));
+        if (
+          !r.origem ||
+          r.origem.operacao !== extras[2] ||
+          !camposBancoPreMigracao.every((k) => r.origem[k] === esperado[k]) ||
+          (r.remoto && !r.etapas.remotoVerificado)
+        ) {
+          throw new Error("Recibo não comprova a origem pré-migração.");
+        }
+      }
       conferirArtefatos(diretorio, r);
       const dump = r.artefatos.find((a) => a.nome === `${r.base}.dump.${r.criptografia}`);
       const ambiente = r.artefatos.find(

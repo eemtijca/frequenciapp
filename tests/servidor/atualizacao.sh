@@ -457,8 +457,8 @@ printf '{"em":"%s","modo":"compose","criptografia":"%s","arquivo":"%s","sha256":
   "$em" "$criptografia" "$arquivo" "$sha" "$recibo" "$campo" >"$ESTADO_DIR/ultimo-backup.json"
 recibo_sha=$(sha256sum "$BACKUP_BANCO_DIR/$recibo" | cut -d' ' -f1)
 if [ "${BACKUP_HASH_DIVERGENTE:-false}" = true ]; then recibo_sha=$(printf '0%.0s' {1..64}); fi
-printf 'BACKUP_PRODUZIDO_JSON {"recibo":"%s","reciboSha256":"%s","arquivo":"%s","sha256":"%s","alvo":"%s","banco":"%s"}\n' \
-  "$recibo" "$recibo_sha" "$arquivo" "$sha" "$alvo" "${BACKUP_BANCO_VERIFICADO:-${POSTGRES_DB:-frequencia}}"
+printf 'BACKUP_PRODUZIDO_JSON {"recibo":"%s","reciboSha256":"%s","arquivo":"%s","sha256":"%s","alvo":"%s","banco":"%s","remotoVerificado":%s}\n' \
+  "$recibo" "$recibo_sha" "$arquivo" "$sha" "$alvo" "${BACKUP_BANCO_VERIFICADO:-${POSTGRES_DB:-frequencia}}" "$verificado"
 
 if [ "${BACKUP_EXTRA_INCOMPLETO:-false}" = true ]; then
   extra_base="frequenciapp-20991231T235959Z-deadbeef"

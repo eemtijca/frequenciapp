@@ -167,10 +167,7 @@ test("a entrada estável carrega após reconfigurar snapshot com validador legad
     );
     const plano = f.ok(f.executar(entrada, ["instalar-rotinas", "--plano"]));
     assert.match(plano.stdout, /backup-banco/);
-    assert.equal(
-      fs.readFileSync(`${anterior.estado}/formato-backup.json`, "utf8"),
-      '{"versao":1,"formato":"legado"}\n',
-    );
+    assert.equal(fs.existsSync(`${anterior.estado}/formato-backup.json`), false);
 
     const antes = guardar(f);
     recusa(
@@ -214,6 +211,34 @@ function recusa(r, motivo) {
   assert.equal(r.status, 78, `${r.stdout}\n${r.stderr}`);
   assert.match(r.stderr, motivo);
 }
+
+test("reconfiguração recusa snapshot anterior incompatível antes de publicar", () => {
+  const f = fixture();
+  try {
+    const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+    const anterior = JSON.parse(fs.readFileSync(f.perfil));
+    const manifesto = `${anterior.snapshot}/manifesto.json`;
+    const membros = JSON.parse(fs.readFileSync(manifesto));
+    for (const nome of ["scripts/servidor/atualizar.sh", "scripts/servidor/backup-banco.sh"]) {
+      const stub = "#!/usr/bin/env bash\n# anterior sem o par do produtor\n";
+      f.gravar(`${anterior.snapshot}/${nome}`, stub);
+      membros[nome] = hash(stub);
+    }
+    const manifestoAnterior = JSON.stringify(membros) + "\n";
+    f.gravar(manifesto, manifestoAnterior);
+    anterior.manifestoSha256 = hash(manifestoAnterior);
+    f.gravar(f.perfil, JSON.stringify(anterior));
+    fs.rmSync(`${anterior.estado}/formato-backup.json`, { force: true });
+    const perfilAntes = fs.readFileSync(f.perfil);
+    const antes = guardar(f);
+    recusa(comando(f), /incompatível/);
+    assert.deepEqual(fs.readFileSync(f.perfil), perfilAntes);
+    assert.deepEqual(guardar(f), antes);
+    assert.equal(fs.existsSync(`${anterior.estado}/formato-backup.json`), false);
+  } finally {
+    f.limpar();
+  }
+});
 
 test("recusa cron alheio, journal incerto e configuração divergente antes de publicar", () => {
   for (const caso of ["cron", "journal", "configuracao", "snapshot", "pin"]) {

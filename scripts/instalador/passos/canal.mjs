@@ -2,8 +2,14 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { lerEstadoAtualizador } from "../estado.mjs";
-import { extrairConjuntoProduzido, formatoConfigurado } from "../../servidor/backup-compat.mjs";
+import {
+  extrairConjuntoProduzido,
+  formatoConfigurado,
+  produtorSuportaPar,
+  verificadorSuportaRecibo,
+} from "../../servidor/backup-compat.mjs";
 import {
   ambienteBackup,
   atualizarEnv,
@@ -162,60 +168,119 @@ function lerOps(ctx) {
   }
 }
 
-function lerPonteiroBackup(ctx, estadoDir) {
-  const caminho = path.join(estadoDir, "ultimo-backup.json");
+function ambienteProvaCanal(ctx, estadoDir, backupDir) {
+  const ops = lerOps(ctx);
+  let identidade = {};
   try {
-    const informacao = fs.lstatSync(caminho);
-    if (informacao.isSymbolicLink() || !informacao.isFile() || informacao.size > 1024 * 1024) {
-      return null;
-    }
-    const dados = JSON.parse(fs.readFileSync(caminho, "utf8"));
-    if (!dados || typeof dados !== "object" || Array.isArray(dados)) return null;
-    return dados;
+    identidade = JSON.parse(fs.readFileSync(ctx.caminhos.identidade, "utf8"));
+  } catch {}
+  return {
+    ...ambienteBackup(ctx),
+    SERVIDOR_ALVO_CHAVE: ops.get("SERVIDOR_ALVO_CHAVE") || identidade.trava || "",
+    BACKUP_BANCO_VERIFICADO:
+      ops.get("BACKUP_BANCO_VERIFICADO") || ops.get("POSTGRES_DB") || "frequencia",
+    DATABASE_SCHEMA: ops.get("DATABASE_SCHEMA") || "public",
+    ESTADO_DIR: estadoDir,
+    BACKUP_BANCO_DIR: backupDir,
+  };
+}
+
+function lerReciboSelecionado(ctx, backupDir, nomeRecibo) {
+  const caminho = path.join(backupDir, nomeRecibo);
+  let recibo;
+  try {
+    recibo = JSON.parse(fs.readFileSync(caminho, "utf8"));
   } catch {
-    return null;
+    throw falha("E_BACKUP", "O recibo do backup selecionado não foi encontrado.", {
+      documentacao: "docs/instalador.md#backup",
+    });
   }
+  const dump = (recibo.artefatos ?? []).find(
+    (a) => a.nome === `${recibo.base}.dump.${recibo.criptografia}`,
+  );
+  if (!dump || recibo.base + ".confirmado.json" !== nomeRecibo) {
+    throw falha("E_BACKUP", "O recibo selecionado não informa o dump do conjunto.", {
+      documentacao: "docs/instalador.md#backup",
+    });
+  }
+  return {
+    recibo: nomeRecibo,
+    reciboSha256: sha256Arquivo(caminho),
+    arquivo: dump.nome,
+    sha256: dump.sha256,
+  };
+}
+
+function selecionarHistorico(ctx, estadoDir, backupDir) {
+  const registrado = ctx.estado?.backup?.ultimoRecibo;
+  if (typeof registrado === "string" && PADRAO_RECIBO.test(registrado)) {
+    return lerReciboSelecionado(ctx, backupDir, registrado);
+  }
+  const prova = executarEtapa(
+    ctx,
+    "node",
+    [
+      fileURLToPath(new URL("../../servidor/backup-compat.mjs", import.meta.url)),
+      "provar",
+      "--legado",
+    ],
+    { timeout: 120000, env: ambienteProvaCanal(ctx, estadoDir, backupDir) },
+  );
+  if (prova.status !== 0) {
+    const detalhe = String(prova.stderr ?? "").trim();
+    throw falha("E_BACKUP", "Nenhum conjunto confirmado foi encontrado no catálogo.", {
+      dica: detalhe
+        ? `A prova recusou o conjunto: ${detalhe}`
+        : "Confira o formato de backup, o catálogo de recibos e os artefatos locais.",
+      documentacao: "docs/instalador.md#backup",
+    });
+  }
+  let dados;
+  try {
+    dados = JSON.parse(String(prova.stdout ?? ""));
+  } catch {
+    throw falha("E_BACKUP", "A prova do backup não produziu JSON válido.", {
+      documentacao: "docs/instalador.md#backup",
+    });
+  }
+  return {
+    recibo: String(dados.recibo ?? ""),
+    reciboSha256: String(dados.reciboSha256 ?? ""),
+    arquivo: String(dados.arquivo ?? ""),
+    sha256: String(dados.sha256 ?? ""),
+  };
 }
 
 function conferirReciboBackup(ctx, somenteLeitura = false, produzido = null) {
   const ops = lerOps(ctx);
   const estadoDir = String(ops.get("ESTADO_DIR") ?? "") || ctx.caminhos.estadoDir;
   const backupDir = String(ops.get("BACKUP_BANCO_DIR") ?? "") || ctx.caminhos.backupBancoDir;
-  let recibo;
-  let arquivo;
-  let sha256;
-  let reciboSha256;
-  if (produzido) {
-    recibo = produzido.recibo;
-    arquivo = produzido.arquivo;
-    sha256 = produzido.sha256;
-    reciboSha256 = produzido.reciboSha256;
-  } else {
-    const dados = lerPonteiroBackup(ctx, estadoDir);
-    if (!dados) {
-      throw falha("E_BACKUP", "O backup terminou sem um ponteiro de último backup válido.", {
-        dica: "Confira o log de backup-banco.sh e o diretório de estado.",
-        documentacao: "docs/instalador.md#backup",
-      });
-    }
-    recibo = String(dados.recibo ?? "");
-    arquivo = String(dados.arquivo ?? "");
-    sha256 = String(dados.sha256 ?? "");
-    if (!PADRAO_RECIBO.test(recibo)) {
-      throw falha("E_BACKUP", "O recibo do backup não segue o formato confirmado.", {
-        documentacao: "docs/instalador.md#backup",
-      });
-    }
-    if (!arquivo || path.basename(arquivo) !== arquivo) {
-      throw falha("E_BACKUP", "O ponteiro do backup não informa um arquivo local válido.", {
-        documentacao: "docs/instalador.md#backup",
-      });
-    }
-    if (!/^[a-f0-9]{64}$/.test(sha256)) {
-      throw falha("E_BACKUP", "O ponteiro do backup não informa um checksum válido.", {
-        documentacao: "docs/instalador.md#backup",
-      });
-    }
+  const script = path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh");
+  if (!verificadorSuportaRecibo(script)) {
+    throw falha(
+      "E_BACKUP",
+      "A fonte instalada não suporta a conferência explícita do recibo; atualize a instalação a partir da fonte nova antes de repetir.",
+      { documentacao: "docs/instalador.md#backup" },
+    );
+  }
+  const selecionado = produzido ?? selecionarHistorico(ctx, estadoDir, backupDir);
+  const recibo = String(selecionado.recibo ?? "");
+  const arquivo = String(selecionado.arquivo ?? "");
+  const sha256 = String(selecionado.sha256 ?? "");
+  if (!PADRAO_RECIBO.test(recibo)) {
+    throw falha("E_BACKUP", "O recibo do backup não segue o formato confirmado.", {
+      documentacao: "docs/instalador.md#backup",
+    });
+  }
+  if (!arquivo || path.basename(arquivo) !== arquivo) {
+    throw falha("E_BACKUP", "O conjunto selecionado não informa um arquivo local válido.", {
+      documentacao: "docs/instalador.md#backup",
+    });
+  }
+  if (!/^[a-f0-9]{64}$/.test(sha256)) {
+    throw falha("E_BACKUP", "O conjunto selecionado não informa um checksum válido.", {
+      documentacao: "docs/instalador.md#backup",
+    });
   }
   const local = path.join(backupDir, arquivo);
   if (!fs.existsSync(local)) {
@@ -235,27 +300,28 @@ function conferirReciboBackup(ctx, somenteLeitura = false, produzido = null) {
       documentacao: "docs/instalador.md#backup",
     });
   }
-  if (!reciboSha256) {
-    try {
-      reciboSha256 = sha256Arquivo(caminhoRecibo);
-    } catch {
-      throw falha("E_BACKUP", "O arquivo de recibo do backup não foi encontrado.", {
+  let reciboSha256 = selecionado.reciboSha256;
+  try {
+    const atual = sha256Arquivo(caminhoRecibo);
+    if (!reciboSha256) reciboSha256 = atual;
+    else if (atual !== reciboSha256) {
+      throw falha("E_BACKUP", "O recibo local diverge do hash selecionado.", {
         documentacao: "docs/instalador.md#backup",
       });
     }
-  } else if (sha256Arquivo(caminhoRecibo) !== reciboSha256) {
-    throw falha("E_BACKUP", "O recibo local diverge do hash devolvido pelo produtor.", {
+  } catch (erro) {
+    if (erro instanceof Error && erro.codigo === "E_BACKUP") throw erro;
+    throw falha("E_BACKUP", "O arquivo de recibo do backup não foi encontrado.", {
       documentacao: "docs/instalador.md#backup",
     });
   }
   const argumentos = ["--verificar", "--recibo", recibo, "--recibo-sha256", reciboSha256];
   if (somenteLeitura) argumentos.push("--sem-escrita");
-  const conferencia = executarEtapa(
-    ctx,
-    "bash",
-    [path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh"), ...argumentos],
-    { timeout: 120000, env: ambienteBackup(ctx), ambienteExclusivo: true },
-  );
+  const conferencia = executarEtapa(ctx, "bash", [script, ...argumentos], {
+    timeout: 120000,
+    env: ambienteBackup(ctx),
+    ambienteExclusivo: true,
+  });
   if (conferencia.status !== 0) {
     throw falha("E_BACKUP", "O recibo do backup não passou na conferência de integridade.", {
       dica: "Preserve os artefatos e revise o catálogo de recibos.",
@@ -292,6 +358,13 @@ export function conferirBackupExistente(ctx) {
 export function executarBackupConfirmado(ctx) {
   exigirFormatoLegado(ctx);
   const script = path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh");
+  if (!produtorSuportaPar(script)) {
+    throw falha(
+      "E_BACKUP",
+      "A fonte instalada é anterior ao contrato do conjunto produzido; atualize a instalação a partir da fonte nova antes de repetir a troca.",
+      { documentacao: "docs/instalador.md#backup" },
+    );
+  }
   const resultado = executarEtapa(ctx, "bash", [script], { timeout: 3600000 });
   if (resultado.status !== 0) {
     throw falha("E_BACKUP", "O backup anterior à troca de canal falhou.", {

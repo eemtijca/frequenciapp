@@ -498,7 +498,24 @@ export function extrairConjuntoProduzido(saida) {
     sha256: dados.sha256,
     alvo: typeof dados.alvo === "string" && dados.alvo ? dados.alvo : "",
     banco: typeof dados.banco === "string" && dados.banco ? dados.banco : "",
+    remotoVerificado: dados.remotoVerificado === true,
   };
+}
+
+export function produtorSuportaPar(caminho) {
+  try {
+    return fs.readFileSync(caminho, "utf8").includes("BACKUP_PRODUZIDO_JSON");
+  } catch {
+    return true;
+  }
+}
+
+export function verificadorSuportaRecibo(caminho) {
+  try {
+    return fs.readFileSync(caminho, "utf8").includes("--recibo-sha256");
+  } catch {
+    return true;
+  }
 }
 
 export function inicializarFormato(estadoDir) {
@@ -510,11 +527,31 @@ export function inicializarFormato(estadoDir) {
   } catch (erro) {
     if (!/ausente/.test(erro.message)) throw erro;
   }
-  fs.writeFileSync(arquivo, JSON.stringify({ versao: 1, formato: "legado" }) + "\n", {
-    mode: 0o600,
-    flag: "wx",
-  });
-  fs.chmodSync(arquivo, 0o600);
+  const temporario = path.join(estadoDir, `.formato-backup.${process.pid}.tmp`);
+  let fd;
+  try {
+    fd = fs.openSync(temporario, "wx", 0o600);
+    fs.writeFileSync(fd, JSON.stringify({ versao: 1, formato: "legado" }) + "\n");
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = undefined;
+    fs.chmodSync(temporario, 0o600);
+    if (typeof process.getuid === "function" && process.getuid() === 0) {
+      const st = fs.statSync(estadoDir);
+      fs.chownSync(temporario, st.uid, st.gid);
+    }
+    try {
+      fs.linkSync(temporario, arquivo);
+    } catch (erro) {
+      if (erro.code !== "EEXIST") throw erro;
+    }
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+    try {
+      fs.unlinkSync(temporario);
+    } catch {}
+  }
+  lerFormato(estadoDir);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

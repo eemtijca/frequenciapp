@@ -57,22 +57,33 @@ backup_remoto_confirmado() {
 # O formato é inicializado apenas quando o arquivo não existe. Um marcador
 # inválido é erro, nunca ausência silenciosa.
 exigir_ou_inicializar_formato_legado() {
-  local arquivo="${ESTADO_DIR:-}/formato-backup.json"
+  local arquivo="${ESTADO_DIR:-}/formato-backup.json" temporario
   [ -n "${ESTADO_DIR:-}" ] || erro "ESTADO_DIR não definido."
   if [ ! -e "$arquivo" ] && [ ! -L "$arquivo" ]; then
     mkdir -p "$ESTADO_DIR"
     chmod 700 "$ESTADO_DIR" 2>/dev/null || true
-    if ! (set -C; printf '{"versao":1,"formato":"legado"}\n' >"$arquivo") 2>/dev/null; then
-      [ -f "$arquivo" ] && [ ! -L "$arquivo" ] ||
-        erro "Não foi possível inicializar o formato de backup."
-      exigir_formato_legado
-      return 0
+    temporario="$arquivo.tmp.$$"
+    rm -f -- "$temporario"
+    if ! (set -C; printf '{"versao":1,"formato":"legado"}\n' >"$temporario") 2>/dev/null; then
+      rm -f -- "$temporario"
+      erro "Não foi possível inicializar o formato de backup."
     fi
-    chmod 600 "$arquivo"
+    chmod 600 "$temporario"
     if [ "$(id -u)" -eq 0 ]; then
-      chown "$(stat -c '%u:%g' "$ESTADO_DIR")" "$arquivo" ||
+      if ! chown "$(stat -c '%u:%g' "$ESTADO_DIR")" "$temporario"; then
+        rm -f -- "$temporario"
         erro "Não foi possível entregar o formato de backup à conta do estado."
+      fi
     fi
+    if ! ln -- "$temporario" "$arquivo" 2>/dev/null; then
+      rm -f -- "$temporario"
+      if [ -e "$arquivo" ] || [ -L "$arquivo" ]; then
+        exigir_formato_legado
+        return 0
+      fi
+      erro "Não foi possível inicializar o formato de backup."
+    fi
+    rm -f -- "$temporario"
     [ -f "$arquivo" ] && [ ! -L "$arquivo" ] ||
       erro "Não foi possível inicializar o formato de backup."
     exigir_formato_legado
