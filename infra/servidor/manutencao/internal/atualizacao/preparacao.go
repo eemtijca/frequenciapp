@@ -241,18 +241,23 @@ func (c *coletorMotivos) incluir(codigo, detalhe string) {
 	c.lista = append(c.lista, Motivo{Codigo: codigo, Detalhe: detalhe})
 }
 
-// fracaoAcimaDeNoveDigitos detecta mais de nove dígitos fracionários no
-// componente de tempo, antes do parse. time.Parse truncaria o excesso e
-// instantes distintos colidiriam na serialização e no hash do plano.
+// fracaoAcimaDeNoveDigitos detecta fração fora do contrato RFC 3339
+// estrito (ponto decimal) ou com mais de nove dígitos fracionários no
+// componente de tempo, antes do parse. O parser aceita vírgula como
+// separador decimal e truncaria o excesso de dígitos, fazendo instantes
+// distintos colidirem na serialização e no hash do plano.
 func fracaoAcimaDeNoveDigitos(s string) bool {
 	sep := strings.IndexAny(s, "Tt ")
 	if sep < 0 {
 		return false
 	}
 	resto := s[sep+1:]
-	ponto := strings.IndexByte(resto, '.')
+	ponto := strings.IndexAny(resto, ".,")
 	if ponto < 0 {
 		return false
+	}
+	if resto[ponto] == ',' {
+		return true
 	}
 	digitos := 0
 	for i := ponto + 1; i < len(resto); i++ {

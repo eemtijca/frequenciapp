@@ -408,6 +408,10 @@ func TestJanelaDezDigitosFracionariosRecusa(t *testing.T) {
 	}{
 		{nome: "início com dez dígitos", mutar: func(e *Entrada) { e.JanelaInicio = "2026-12-10T02:00:00.1234567890Z" }},
 		{nome: "fim com dez dígitos", mutar: func(e *Entrada) { e.JanelaFim = "2026-12-10T04:00:00.1234567890Z" }},
+		{nome: "início com vírgula e dez dígitos", mutar: func(e *Entrada) { e.JanelaInicio = "2026-12-10T02:00:00,1234567890Z" }},
+		{nome: "fim com vírgula e dez dígitos", mutar: func(e *Entrada) { e.JanelaFim = "2026-12-10T04:00:00,1234567890Z" }},
+		{nome: "início com vírgula e um dígito", mutar: func(e *Entrada) { e.JanelaInicio = "2026-12-10T02:00:00,5Z" }},
+		{nome: "fim com vírgula e um dígito", mutar: func(e *Entrada) { e.JanelaFim = "2026-12-10T04:00:00,5Z" }},
 	}
 	for _, caso := range casos {
 		t.Run(caso.nome, func(t *testing.T) {
