@@ -59,6 +59,11 @@ const (
 	MotivoIndisponibilidadeNaoAutorizada = "indisponibilidade_nao_autorizada"
 	MotivoRetornoNaoInformado            = "retorno_nao_informado"
 	MotivoEfeitosNaoInformados           = "efeitos_nao_informados"
+	MotivoMigracoesBaseDivergente        = "migracoes_base_divergente"
+	MotivoMigracoesAlvoDivergente        = "migracoes_alvo_divergente"
+	MotivoMigracoesPrimeiroPaiDivergente = "migracoes_primeiro_pai_divergente"
+	MotivoMigracoesSQLVazio              = "migracoes_sql_vazio"
+	MotivoMigracoesPrefixoNaoPosterior   = "migracoes_prefixo_nao_posterior"
 )
 
 // Alvo é a seleção declarada da revisão de destino. Exatamente um dos
@@ -236,6 +241,42 @@ func (c *coletorMotivos) incluir(codigo, detalhe string) {
 	c.lista = append(c.lista, Motivo{Codigo: codigo, Detalhe: detalhe})
 }
 
+// fracaoAcimaDeNoveDigitos detecta mais de nove dígitos fracionários no
+// componente de tempo, antes do parse. time.Parse truncaria o excesso e
+// instantes distintos colidiriam na serialização e no hash do plano.
+func fracaoAcimaDeNoveDigitos(s string) bool {
+	sep := strings.IndexAny(s, "Tt ")
+	if sep < 0 {
+		return false
+	}
+	resto := s[sep+1:]
+	ponto := strings.IndexByte(resto, '.')
+	if ponto < 0 {
+		return false
+	}
+	digitos := 0
+	for i := ponto + 1; i < len(resto); i++ {
+		if resto[i] < '0' || resto[i] > '9' {
+			break
+		}
+		digitos++
+	}
+	return digitos > 9
+}
+
+// analisarJanela valida a precisão fracionária e só então interpreta o
+// instante em RFC3339Nano.
+func analisarJanela(s string) (time.Time, bool) {
+	if fracaoAcimaDeNoveDigitos(s) {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t, true
+}
+
 func revisaoAlvoEfetiva(e Entrada) string {
 	if e.RevisaoAlvo != "" {
 		return e.RevisaoAlvo
@@ -244,6 +285,71 @@ func revisaoAlvoEfetiva(e Entrada) string {
 		return e.Alvo.SHA
 	}
 	return ""
+}
+
+// migracoesDoInventario projeta os arquivos migration.sql válidos pelo
+// nome da pasta, sem depender da classificação do lote.
+func migracoesDoInventario(entradas []lote.Entrada) map[string]lote.Entrada {
+	resultado := make(map[string]lote.Entrada)
+	for _, entrada := range entradas {
+		resto, ok := strings.CutPrefix(entrada.Caminho, "prisma/migrations/")
+		if !ok {
+			continue
+		}
+		nome, arquivo, temArquivo := strings.Cut(resto, "/")
+		if !temArquivo || arquivo != "migration.sql" || !padraoNomeMigracaoPrep.MatchString(nome) {
+			continue
+		}
+		resultado[nome] = entrada
+	}
+	return resultado
+}
+
+// conferirGuardasEstruturais confere os vínculos que definem o recorte
+// assistido, independentemente da classe devolvida por lote.Classificar:
+// inventários das revisões servida e alvo, primeiro pai direto, SQL não
+// vazio nas novas e prefixo posterior ao último aplicado da base.
+func conferirGuardasEstruturais(e Entrada, servidaValida, alvoValido bool, alvoResolvido string, c *coletorMotivos) {
+	if servidaValida && e.MigracoesBase.Revisao != e.RevisaoServida {
+		c.incluir(MotivoMigracoesBaseDivergente, "revisão do inventário base diverge da revisão servida")
+	}
+	if alvoValido && e.MigracoesAlvo.Revisao != alvoResolvido {
+		c.incluir(MotivoMigracoesAlvoDivergente, "revisão do inventário alvo diverge da revisão alvo resolvida")
+	}
+	paiEsperado := ""
+	if servidaValida {
+		paiEsperado = e.RevisaoServida
+	} else if padraoRevisaoPreparacao.MatchString(e.MigracoesBase.Revisao) {
+		paiEsperado = e.MigracoesBase.Revisao
+	}
+	if paiEsperado != "" && e.MigracoesAlvo.PrimeiroPai != paiEsperado {
+		c.incluir(MotivoMigracoesPrimeiroPaiDivergente, "primeiro pai do inventário alvo diverge da revisão servida/base")
+	}
+	baseMig := migracoesDoInventario(e.MigracoesBase.Entradas)
+	alvoMig := migracoesDoInventario(e.MigracoesAlvo.Entradas)
+	novas := make([]string, 0)
+	for nome := range alvoMig {
+		if _, antiga := baseMig[nome]; !antiga {
+			novas = append(novas, nome)
+		}
+	}
+	slices.Sort(novas)
+	for _, nome := range novas {
+		if alvoMig[nome].Conteudo == "" {
+			c.incluir(MotivoMigracoesSQLVazio, "migração nova com SQL vazio: "+nome)
+		}
+	}
+	if len(novas) > 0 && len(baseMig) > 0 {
+		anteriores := make([]string, 0, len(baseMig))
+		for nome := range baseMig {
+			anteriores = append(anteriores, nome)
+		}
+		slices.Sort(anteriores)
+		ultimoPrefixo := anteriores[len(anteriores)-1][:14]
+		if novas[0][:14] <= ultimoPrefixo {
+			c.incluir(MotivoMigracoesPrefixoNaoPosterior, "prefixo da primeira migração nova não é posterior ao último prefixo aplicado: "+novas[0])
+		}
+	}
 }
 
 // Descobrir avalia a elegibilidade apenas com os dados injetados. A
@@ -347,10 +453,23 @@ func Descobrir(e Entrada) ResultadoDescoberta {
 			}
 		}
 	}
+	conferirGuardasEstruturais(e, servidaValida, alvoValido, alvoResolvido, c)
 	diag := lote.Classificar(e.MigracoesBase, e.MigracoesAlvo, e.HistoricoBanco)
 	switch diag.Classe {
 	case lote.SemMigracoesNovas, lote.RequerEnsaio:
 		// Classes que seguem para o plano assistido.
+	case lote.ForaDaPolitica:
+		switch diag.Motivo {
+		case "quantidade_de_novas", "tamanho_sql", "bytes_sql_fora_do_subconjunto":
+			// Motivos puramente automáticos seguem para o plano assistido.
+			// SQL vazio, classificado como tamanho_sql, recusa pela guarda
+			// estrutural acima, com código próprio.
+		case "primeiro_pai_divergente", "prefixo_nao_posterior":
+			// As guardas estruturais acima já incluíram o código próprio;
+			// sem o motivo genérico duplicado.
+		default:
+			c.incluir("migracoes_"+string(diag.Classe), "classificação do lote: "+string(diag.Classe)+" ("+diag.Motivo+")")
+		}
 	default:
 		detalhe := "classificação do lote: " + string(diag.Classe)
 		if diag.Motivo != "" {
@@ -379,10 +498,10 @@ func Descobrir(e Entrada) ResultadoDescoberta {
 	if strings.TrimSpace(e.CondicaoRecuperacao) == "" {
 		c.incluir(MotivoCondicaoRecuperacaoAusente, "condição de recuperação não informada")
 	}
-	inicio, erroInicio := time.Parse(time.RFC3339, e.JanelaInicio)
-	fim, erroFim := time.Parse(time.RFC3339, e.JanelaFim)
-	if erroInicio != nil || erroFim != nil || !fim.After(inicio) {
-		c.incluir(MotivoJanelaInvalida, "janela ausente, fora do formato RFC 3339 ou com fim não posterior ao início")
+	inicio, inicioOk := analisarJanela(e.JanelaInicio)
+	fim, fimOk := analisarJanela(e.JanelaFim)
+	if !inicioOk || !fimOk || !fim.After(inicio) {
+		c.incluir(MotivoJanelaInvalida, "janela ausente, fora do formato RFC 3339, com mais de nove dígitos fracionários ou com fim não posterior ao início")
 	}
 	if !e.IndisponibilidadeAutorizada {
 		c.incluir(MotivoIndisponibilidadeNaoAutorizada, "indisponibilidade não autorizada para a janela")
@@ -420,10 +539,15 @@ func conferirDetalhes(e Entrada, diag lote.Diagnostico, c *coletorMotivos) {
 	for _, m := range diag.Novas {
 		novas[m.Nome] = true
 	}
+	extras := make([]string, 0)
 	for nome := range porNome {
 		if !novas[nome] {
-			c.incluir(MotivoLoteIncompleto, "detalhe sem migração nova correspondente: "+nome)
+			extras = append(extras, nome)
 		}
+	}
+	if len(extras) > 0 {
+		slices.Sort(extras)
+		c.incluir(MotivoLoteIncompleto, "detalhes sem migração nova correspondente: "+strings.Join(extras, ", "))
 	}
 	for _, m := range diag.Novas {
 		d, existe := porNome[m.Nome]
@@ -490,8 +614,8 @@ func Planejar(e Entrada) (Plano, error) {
 			LocksBackfill: strings.TrimSpace(d.LocksBackfill),
 		})
 	}
-	inicio, _ := time.Parse(time.RFC3339, e.JanelaInicio)
-	fim, _ := time.Parse(time.RFC3339, e.JanelaFim)
+	inicio, _ := analisarJanela(e.JanelaInicio)
+	fim, _ := analisarJanela(e.JanelaFim)
 	efeitos := make([]string, 0, len(e.EfeitosEsperados))
 	for _, efeito := range e.EfeitosEsperados {
 		efeitos = append(efeitos, strings.TrimSpace(efeito))
@@ -520,8 +644,8 @@ func Planejar(e Entrada) (Plano, error) {
 		VersaoMotorMinima:           strings.TrimSpace(e.VersaoMotorMinima),
 		PoliticaBackup:              strings.TrimSpace(e.PoliticaBackup),
 		CondicaoRecuperacao:         strings.TrimSpace(e.CondicaoRecuperacao),
-		JanelaInicio:                inicio.UTC().Format(time.RFC3339),
-		JanelaFim:                   fim.UTC().Format(time.RFC3339),
+		JanelaInicio:                inicio.UTC().Format(time.RFC3339Nano),
+		JanelaFim:                   fim.UTC().Format(time.RFC3339Nano),
 		IndisponibilidadeAutorizada: e.IndisponibilidadeAutorizada,
 		PossibilidadeRetorno:        strings.TrimSpace(e.PossibilidadeRetorno),
 		EfeitosEsperados:            efeitos,

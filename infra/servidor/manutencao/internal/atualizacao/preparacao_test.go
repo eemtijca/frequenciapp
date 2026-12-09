@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/lote"
 	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/troca"
@@ -52,6 +54,15 @@ func prepDetalhes() []DetalheMigracao {
 	return []DetalheMigracao{
 		{Nome: prepMigNova, SHA256: prepSoma(prepSQLNova), Impacto: "coluna anulável nova", LocksBackfill: "sem backfill"},
 		{Nome: prepMigOutra, SHA256: prepSoma(prepSQLOutra), Impacto: "coluna anulável nova", LocksBackfill: "sem backfill"},
+	}
+}
+
+func prepTrocarSQLAlvo(e *Entrada, nome, sql string) {
+	caminho := "prisma/migrations/" + nome + "/migration.sql"
+	for i := range e.MigracoesAlvo.Entradas {
+		if e.MigracoesAlvo.Entradas[i].Caminho == caminho {
+			e.MigracoesAlvo.Entradas[i].Conteudo = sql
+		}
 	}
 }
 
@@ -148,9 +159,10 @@ func TestDescobrirAlvoSHADerivaRevisaoAlvo(t *testing.T) {
 
 func TestRecusasDeDescobertaEPlano(t *testing.T) {
 	casos := []struct {
-		nome   string
-		mutar  func(*Entrada)
-		codigo string
+		nome     string
+		mutar    func(*Entrada)
+		codigo   string
+		proibido string
 	}{
 		{
 			nome:   "digest inválido",
@@ -213,9 +225,49 @@ func TestRecusasDeDescobertaEPlano(t *testing.T) {
 			codigo: MotivoImagemDivergenteDoContrato,
 		},
 		{
-			nome:   "primeiro pai divergente",
-			mutar:  func(e *Entrada) { e.MigracoesAlvo.PrimeiroPai = strings.Repeat("c", 40) },
-			codigo: "migracoes_fora_da_politica_automatica",
+			nome:     "primeiro pai divergente",
+			mutar:    func(e *Entrada) { e.MigracoesAlvo.PrimeiroPai = strings.Repeat("c", 40) },
+			codigo:   MotivoMigracoesPrimeiroPaiDivergente,
+			proibido: "migracoes_fora_da_politica_automatica",
+		},
+		{
+			nome:   "inventário base divergente da servida",
+			mutar:  func(e *Entrada) { e.MigracoesBase.Revisao = strings.Repeat("c", 40) },
+			codigo: MotivoMigracoesBaseDivergente,
+		},
+		{
+			nome:   "inventário alvo divergente da resolvida",
+			mutar:  func(e *Entrada) { e.MigracoesAlvo.Revisao = strings.Repeat("c", 40) },
+			codigo: MotivoMigracoesAlvoDivergente,
+		},
+		{
+			nome: "primeiro pai divergente sem migrações novas",
+			mutar: func(e *Entrada) {
+				e.MigracoesBase.Entradas = prepArvore(false)
+				e.MigracoesAlvo.Entradas = prepArvore(false)
+				e.Detalhes = nil
+				e.MigracoesAlvo.PrimeiroPai = strings.Repeat("c", 40)
+			},
+			codigo: MotivoMigracoesPrimeiroPaiDivergente,
+		},
+		{
+			nome: "SQL vazio em migração nova",
+			mutar: func(e *Entrada) {
+				prepTrocarSQLAlvo(e, prepMigNova, "")
+				e.Detalhes[0].SHA256 = prepSoma("")
+			},
+			codigo:   MotivoMigracoesSQLVazio,
+			proibido: "migracoes_fora_da_politica_automatica",
+		},
+		{
+			nome: "prefixo anterior ao último aplicado",
+			mutar: func(e *Entrada) {
+				sqlAntiga := "ALTER TABLE ensaio ADD COLUMN antiga integer;"
+				e.MigracoesAlvo.Entradas = append(e.MigracoesAlvo.Entradas, prepEntradas("20261001000000_antiga", sqlAntiga)...)
+				e.Detalhes = append(e.Detalhes, DetalheMigracao{Nome: "20261001000000_antiga", SHA256: prepSoma(sqlAntiga), Impacto: "coluna anulável nova", LocksBackfill: "sem backfill"})
+			},
+			codigo:   MotivoMigracoesPrefixoNaoPosterior,
+			proibido: "migracoes_fora_da_politica_automatica",
 		},
 		{
 			nome: "contrato Compose fora da troca exclusiva",
@@ -248,6 +300,9 @@ func TestRecusasDeDescobertaEPlano(t *testing.T) {
 			if r.Elegivel || !r.Contem(caso.codigo) {
 				t.Fatalf("esperado motivo %s, obtido: %+v", caso.codigo, r.Motivos)
 			}
+			if caso.proibido != "" && r.Contem(caso.proibido) {
+				t.Fatalf("motivo %s não deveria constar duplicado: %+v", caso.proibido, r.Motivos)
+			}
 			p, err := Planejar(e)
 			if err == nil {
 				t.Fatalf("preparação deveria recusar com motivo %s", caso.codigo)
@@ -260,6 +315,170 @@ func TestRecusasDeDescobertaEPlano(t *testing.T) {
 				t.Fatalf("recusa não pode entregar plano parcial: %+v", p)
 			}
 		})
+	}
+}
+
+func TestJanelaSubsegundoHashesDistintosEInstantesPreservados(t *testing.T) {
+	e25 := prepEntrada()
+	e25.JanelaInicio = "2026-12-10T02:00:00.250Z"
+	e25.JanelaFim = "2026-12-10T04:00:00.250Z"
+	e75 := prepEntrada()
+	e75.JanelaInicio = "2026-12-10T02:00:00.750Z"
+	e75.JanelaFim = "2026-12-10T04:00:00.750Z"
+	p25, err := Planejar(e25)
+	if err != nil {
+		t.Fatalf("preparação com fração .25 deveria montar o plano: %v", err)
+	}
+	p75, err := Planejar(e75)
+	if err != nil {
+		t.Fatalf("preparação com fração .75 deveria montar o plano: %v", err)
+	}
+	if p25.SHA256() == p75.SHA256() {
+		t.Fatalf("janelas .25 e .75 não podem gerar o mesmo hash: %s", p25.SHA256())
+	}
+	// RFC3339Nano omite zeros finais na serialização (.250 vira .25),
+	// por isso os instantes serializados são comparados após o reparse.
+	for _, caso := range []struct {
+		rotulo  string
+		entrada Entrada
+		plano   Plano
+	}{
+		{rotulo: ".25", entrada: e25, plano: p25},
+		{rotulo: ".75", entrada: e75, plano: p75},
+	} {
+		inicioOrig, err := time.Parse(time.RFC3339Nano, caso.entrada.JanelaInicio)
+		if err != nil {
+			t.Fatalf("início original %s: %v", caso.rotulo, err)
+		}
+		fimOrig, err := time.Parse(time.RFC3339Nano, caso.entrada.JanelaFim)
+		if err != nil {
+			t.Fatalf("fim original %s: %v", caso.rotulo, err)
+		}
+		inicioPlano, err := time.Parse(time.RFC3339Nano, caso.plano.JanelaInicio)
+		if err != nil {
+			t.Fatalf("início serializado %s: %v", caso.rotulo, err)
+		}
+		fimPlano, err := time.Parse(time.RFC3339Nano, caso.plano.JanelaFim)
+		if err != nil {
+			t.Fatalf("fim serializado %s: %v", caso.rotulo, err)
+		}
+		if !inicioPlano.Equal(inicioOrig) || !fimPlano.Equal(fimOrig) {
+			t.Fatalf("janela %s: instantes serializados divergem dos originais: %s/%s contra %s/%s",
+				caso.rotulo, caso.plano.JanelaInicio, caso.plano.JanelaFim,
+				inicioOrig.Format(time.RFC3339Nano), fimOrig.Format(time.RFC3339Nano))
+		}
+		if !inicioPlano.Before(fimPlano) {
+			t.Fatalf("janela %s: início serializado deveria preceder o fim: %s não precede %s",
+				caso.rotulo, caso.plano.JanelaInicio, caso.plano.JanelaFim)
+		}
+	}
+}
+
+func TestJanelaSubsegundoValidaSerializaFimPosterior(t *testing.T) {
+	e := prepEntrada()
+	e.JanelaInicio = "2026-12-10T02:00:00.25Z"
+	e.JanelaFim = "2026-12-10T02:00:00.75Z"
+	if r := Descobrir(e); !r.Elegivel {
+		t.Fatalf("janela sub-segundo válida deveria ser elegível: %+v", r.Motivos)
+	}
+	p, err := Planejar(e)
+	if err != nil {
+		t.Fatalf("preparação de janela sub-segundo: %v", err)
+	}
+	if p.JanelaInicio == p.JanelaFim {
+		t.Fatalf("janela sub-segundo colidiu na serialização: %q", p.JanelaInicio)
+	}
+	inicioPlano, err := time.Parse(time.RFC3339Nano, p.JanelaInicio)
+	if err != nil {
+		t.Fatalf("início serializado: %v", err)
+	}
+	fimPlano, err := time.Parse(time.RFC3339Nano, p.JanelaFim)
+	if err != nil {
+		t.Fatalf("fim serializado: %v", err)
+	}
+	if !inicioPlano.Before(fimPlano) {
+		t.Fatalf("fim serializado %s deveria ser posterior ao início %s", p.JanelaFim, p.JanelaInicio)
+	}
+}
+
+func TestJanelaDezDigitosFracionariosRecusa(t *testing.T) {
+	casos := []struct {
+		nome  string
+		mutar func(*Entrada)
+	}{
+		{nome: "início com dez dígitos", mutar: func(e *Entrada) { e.JanelaInicio = "2026-12-10T02:00:00.1234567890Z" }},
+		{nome: "fim com dez dígitos", mutar: func(e *Entrada) { e.JanelaFim = "2026-12-10T04:00:00.1234567890Z" }},
+	}
+	for _, caso := range casos {
+		t.Run(caso.nome, func(t *testing.T) {
+			e := prepEntrada()
+			caso.mutar(&e)
+			r := Descobrir(e)
+			if r.Elegivel || !r.Contem(MotivoJanelaInvalida) {
+				t.Fatalf("esperado motivo %s, obtido: %+v", MotivoJanelaInvalida, r.Motivos)
+			}
+			p, err := Planejar(e)
+			if err == nil {
+				t.Fatalf("preparação deveria recusar a janela com dez dígitos")
+			}
+			var ep *ErroPreparacao
+			if !errors.As(err, &ep) || !(&ResultadoDescoberta{Motivos: ep.Motivos}).Contem(MotivoJanelaInvalida) {
+				t.Fatalf("erro deveria carregar o motivo %s: %v", MotivoJanelaInvalida, err)
+			}
+			if !reflect.DeepEqual(p, Plano{}) {
+				t.Fatalf("recusa não pode entregar plano parcial: %+v", p)
+			}
+		})
+	}
+}
+
+func TestDetalhesExtrasDeterministicosOrdenados(t *testing.T) {
+	extraUm := DetalheMigracao{Nome: "20261104000000_extra_um", SHA256: prepSoma("extra um"), Impacto: "coluna anulável nova", LocksBackfill: "sem backfill"}
+	extraDois := DetalheMigracao{Nome: "20261105000000_extra_dois", SHA256: prepSoma("extra dois"), Impacto: "coluna anulável nova", LocksBackfill: "sem backfill"}
+	esperado := "detalhes sem migração nova correspondente: 20261104000000_extra_um, 20261105000000_extra_dois"
+	e1 := prepEntrada()
+	e1.Detalhes = append(prepDetalhes(), extraDois, extraUm)
+	e2 := prepEntrada()
+	e2.Detalhes = append(prepDetalhes(), extraUm, extraDois)
+	r1 := Descobrir(e1)
+	r2 := Descobrir(e2)
+	if r1.Elegivel {
+		t.Fatalf("detalhes extras deveriam recusar a descoberta: %+v", r1.Motivos)
+	}
+	if !slices.Equal(r1.Motivos, r2.Motivos) {
+		t.Fatalf("ordem dos extras não pode mudar os motivos:\n%+v\n%+v", r1.Motivos, r2.Motivos)
+	}
+	encontrado := false
+	for _, m := range r1.Motivos {
+		if m.Codigo == MotivoLoteIncompleto {
+			if m.Detalhe != esperado {
+				t.Fatalf("detalhe esperado %q, obtido %q", esperado, m.Detalhe)
+			}
+			encontrado = true
+		}
+	}
+	if !encontrado {
+		t.Fatalf("esperado motivo %s com o agregado ordenado: %+v", MotivoLoteIncompleto, r1.Motivos)
+	}
+}
+
+func TestSQLUTF8ForaDoSubconjuntoASCIIPrepara(t *testing.T) {
+	sqlUTF8 := "-- comentário com ç\nALTER TABLE ensaio ADD COLUMN nota integer;"
+	e := prepEntrada()
+	prepTrocarSQLAlvo(&e, prepMigNova, sqlUTF8)
+	e.Detalhes[0].SHA256 = prepSoma(sqlUTF8)
+	if r := Descobrir(e); !r.Elegivel {
+		t.Fatalf("SQL UTF-8 fora do subconjunto ASCII deveria ser elegível no preparo assistido: %+v", r.Motivos)
+	}
+	p, err := Planejar(e)
+	if err != nil {
+		t.Fatalf("preparação de SQL UTF-8: %v", err)
+	}
+	if len(p.Lote) != 2 || p.Lote[0].Nome != prepMigNova || p.Lote[0].SQL != sqlUTF8 {
+		t.Fatalf("SQL UTF-8 deveria constar no plano: %+v", p.Lote)
+	}
+	if p.ClasseLote != string(lote.ForaDaPolitica) {
+		t.Fatalf("classe do lote divergente: %s", p.ClasseLote)
 	}
 }
 
