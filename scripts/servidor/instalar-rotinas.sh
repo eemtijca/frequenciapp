@@ -160,41 +160,51 @@ if [ "$formato_backup_atual" = "go" ]; then
     fi
     for unidade_go in \
       frequenciapp-manutencao-backup-entrada.service \
-      frequenciapp-manutencao-backup.service \
-      frequenciapp-falha@.service; do
+      frequenciapp-manutencao-backup.service; do
       carga_go=$("$systemctl_efetivo" show "$unidade_go" --property=LoadState --value 2>/dev/null) ||
         erro "Não foi possível comprovar a unidade $unidade_go carregada; o cron vigente foi preservado."
       [ "$carga_go" = "loaded" ] ||
         erro "A unidade $unidade_go não está carregada no systemd efetivo; o cron vigente foi preservado."
     done
+    linhas_go=$("$systemctl_efetivo" show frequenciapp-falha@frequenciapp-manutencao-backup.service \
+      --property=LoadState,FragmentPath --value 2>/dev/null) ||
+      erro "Não foi possível comprovar a instância do notificador carregada; o cron vigente foi preservado."
+    carga_go=$(printf '%s\n' "$linhas_go" | sed -n '1p')
+    fragmento_go=$(printf '%s\n' "$linhas_go" | sed -n '2p')
+    if [ "$carga_go" != "loaded" ] ||
+      [ "$fragmento_go" != "$unidades_go_dir/frequenciapp-falha@.service" ]; then
+      erro "A instância do notificador não está carregada do fragmento gerenciado; o cron vigente foi preservado."
+    fi
     for timer_go in frequenciapp-backup-banco.timer frequenciapp-manutencao-backup.timer; do
-      carga_go=$("$systemctl_efetivo" show "$timer_go" --property=LoadState --value 2>/dev/null) ||
+      linhas_go=$("$systemctl_efetivo" show "$timer_go" --property=LoadState,ActiveState --value 2>/dev/null) ||
         erro "Não foi possível comprovar o estado do timer $timer_go; o cron vigente foi preservado."
-      if [ "$carga_go" = "not-found" ]; then
-        continue
-      fi
-      [ "$carga_go" = "loaded" ] ||
-        erro "Não foi possível comprovar o estado do timer $timer_go; o cron vigente foi preservado."
-      estado_go=$("$systemctl_efetivo" is-active "$timer_go" 2>/dev/null || true)
+      carga_go=$(printf '%s\n' "$linhas_go" | sed -n '1p')
+      estado_go=$(printf '%s\n' "$linhas_go" | sed -n '2p')
       case "$estado_go" in
         active | activating | deactivating)
           erro "O timer $timer_go continua ativo; o cron candidato não foi publicado."
           ;;
-        inactive | failed) ;;
+        inactive | failed)
+          if [ "$carga_go" != "loaded" ] && [ "$carga_go" != "not-found" ]; then
+            erro "Não foi possível comprovar o estado do timer $timer_go; o cron vigente foi preservado."
+          fi
+          ;;
         *)
           erro "Não foi possível comprovar o estado do timer $timer_go; o cron vigente foi preservado."
           ;;
       esac
-      habilitado_go=$("$systemctl_efetivo" is-enabled "$timer_go" 2>/dev/null || true)
-      case "$habilitado_go" in
-        enabled | enabled-runtime | static | masked | linked | linked-runtime)
-          erro "O timer $timer_go continua habilitado; o cron candidato não foi publicado."
-          ;;
-        disabled) ;;
-        *)
-          erro "Não foi possível comprovar a habilitação do timer $timer_go; o cron vigente foi preservado."
-          ;;
-      esac
+      if [ "$carga_go" = "loaded" ]; then
+        habilitado_go=$("$systemctl_efetivo" is-enabled "$timer_go" 2>/dev/null || true)
+        case "$habilitado_go" in
+          enabled | enabled-runtime | static | masked | linked | linked-runtime)
+            erro "O timer $timer_go continua habilitado; o cron candidato não foi publicado."
+            ;;
+          disabled) ;;
+          *)
+            erro "Não foi possível comprovar a habilitação do timer $timer_go; o cron vigente foi preservado."
+            ;;
+        esac
+      fi
     done
   fi
   mkdir -p "$ESTADO_DIR" "$LOG_DIR" "$BACKUP_DIR"
@@ -273,7 +283,8 @@ EOF
 chmod 644 "${LOGROTATE_DESTINO:-/etc/logrotate.d/frequenciapp}"
 
 if command -v systemctl >/dev/null 2>&1; then
-  systemctl reload cron 2>/dev/null || systemctl reload crond 2>/dev/null || true
+  "${SYSTEMCTL_EFETIVO:-/usr/bin/systemctl}" reload cron 2>/dev/null ||
+    "${SYSTEMCTL_EFETIVO:-/usr/bin/systemctl}" reload crond 2>/dev/null || true
 fi
 
 log "Cron instalado em /etc/cron.d/frequenciapp."

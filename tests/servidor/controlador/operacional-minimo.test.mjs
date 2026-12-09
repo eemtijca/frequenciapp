@@ -355,7 +355,7 @@ test(
         "#!/usr/bin/env bash",
         'case "$1" in',
         "  show-environment) exit 0 ;;",
-        '  show) printf "loaded\\n" ;;',
+        '  show) if [[ "$2" == *"@.service" && "$2" != *"@frequenciapp-"* ]]; then exit 1; fi; if [[ "$*" == *"FragmentPath"* ]]; then if [[ "$2" == *"@frequenciapp-"* ]]; then printf "loaded\\n%s\\n" "$UNIDADES_SISTEMA_DIR/frequenciapp-falha@.service"; else printf "loaded\\n/etc/systemd/system/%s\\n" "$2"; fi; elif [[ "$*" == *"ActiveState"* ]]; then printf "loaded\\ninactive\\n"; else printf "loaded\\n"; fi ;;',
         '  is-active) printf "inactive\\n"; exit 3 ;;',
         '  is-enabled) printf "disabled\\n"; exit 1 ;;',
         "  *) exit 0 ;;",

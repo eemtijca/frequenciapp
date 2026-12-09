@@ -155,17 +155,32 @@ function simular(contexto, comando, argumentos, opcoes) {
   if (nome === "systemctl") {
     const acao = argumentos[0];
     const unidade = argumentos[1];
-    if (acao === "show" && argumentos.includes("--property=LoadState")) {
+    if (acao === "show" && argumentos.some((item) => String(item).includes("--property=LoadState"))) {
       if (cenario.systemdInacessivel) return falha("Failed to connect to bus: Host is down");
-      if (cenario.unidadesNaoCarregadas?.has(unidade)) return ok("not-found\n");
-      if (
-        unidade.endsWith(".timer") &&
-        !cenario.ativos.has(unidade) &&
-        !cenario.habilitados.has(unidade) &&
-        !fs.existsSync(path.join(raiz, "etc/systemd/system", unidade))
-      ) {
-        return ok("not-found\n");
+      if (unidade === "frequenciapp-falha@.service") {
+        return falha("Unit frequenciapp-falha@.service is not supposed to be instantiated");
       }
+      if (argumentos.includes("--property=LoadState,FragmentPath")) {
+        if (cenario.unidadesNaoCarregadas?.has(unidade))
+          return ok("not-found\n/etc/systemd/system/x\n");
+        const fragmento = unidade.startsWith("frequenciapp-falha@")
+          ? path.join(raiz, "etc/systemd/system/frequenciapp-falha@.service")
+          : `/etc/systemd/system/${unidade}`;
+        return ok(`loaded\n${fragmento}\n`);
+      }
+      if (argumentos.includes("--property=LoadState,ActiveState")) {
+        if (cenario.falhaConsultaTimer) return falha("Failed to connect to bus: Host is down");
+        if (
+          unidade.endsWith(".timer") &&
+          !cenario.ativos.has(unidade) &&
+          !cenario.habilitados.has(unidade) &&
+          !fs.existsSync(path.join(raiz, "etc/systemd/system", unidade))
+        ) {
+          return ok("not-found\ninactive\n");
+        }
+        return ok(cenario.ativos.has(unidade) ? "loaded\nactive\n" : "loaded\ninactive\n");
+      }
+      if (cenario.unidadesNaoCarregadas?.has(unidade)) return ok("not-found\n");
       return ok("loaded\n");
     }
     if (acao === "show-environment") {
@@ -198,8 +213,8 @@ function simular(contexto, comando, argumentos, opcoes) {
     }
     if (acao === "disable") {
       if (cenario.falhaDesativarTimer) return falha("falha simulada ao desativar o timer");
-      cenario.ativos.delete(unidade);
-      cenario.habilitados.delete(unidade);
+      cenario.ativos.delete(argumentos.at(-1));
+      cenario.habilitados.delete(argumentos.at(-1));
       return ok("");
     }
     return ok("");
@@ -321,10 +336,14 @@ describe("agendador systemd", () => {
       agendador.CALENDARIOS.size,
     );
     assert.ok(
-      chamadas.some((item) => item.comando === "systemctl" && item.argumentos[0] === "enable"),
+      chamadas.some(
+        (item) => String(item.comando).endsWith("systemctl") && item.argumentos[0] === "enable",
+      ),
     );
     assert.ok(
-      chamadas.some((item) => item.comando === "systemctl" && item.argumentos[0] === "start"),
+      chamadas.some(
+        (item) => String(item.comando).endsWith("systemctl") && item.argumentos[0] === "start",
+      ),
     );
     assert.equal(contemSegredo(resultado), false);
   });
@@ -361,7 +380,7 @@ describe("agendador systemd", () => {
     assert.equal(
       chamadas.some(
         (item) =>
-          item.comando === "systemctl" &&
+          String(item.comando).endsWith("systemctl") &&
           ["enable", "start", "restart"].includes(item.argumentos[0]) &&
           item.argumentos[1] === "frequenciapp-manutencao-backup.timer",
       ),
@@ -373,7 +392,8 @@ describe("agendador systemd", () => {
     assert.equal(repetido.detalhes.semMudancas, true);
     assert.equal(
       segundo.chamadas.some(
-        (item) => item.comando === "systemctl" && item.argumentos[0] === "daemon-reload",
+        (item) =>
+          String(item.comando).endsWith("systemctl") && item.argumentos[0] === "daemon-reload",
       ),
       false,
     );
@@ -398,6 +418,31 @@ describe("agendador systemd", () => {
     );
     assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.timer")));
     assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.service")));
+  });
+
+  it("para timer carregado sem fragmento local na troca para Go via systemd", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(
+      path.join(caminhos.estadoDir, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
+    );
+    const cenario = criarCenario({
+      ativos: new Set(["frequenciapp-backup-banco.timer"]),
+      habilitados: new Set(["frequenciapp-backup-banco.timer"]),
+    });
+    const { ctx, chamadas } = criarCtx(raiz, cenario);
+    const resultado = executarAgendador(ctx);
+    assert.equal(resultado.estado, "concluida");
+    assert.ok(
+      chamadas.some(
+        (item) =>
+          item.comando === "/usr/bin/systemctl" &&
+          item.argumentos[0] === "disable" &&
+          item.argumentos.includes("frequenciapp-backup-banco.timer"),
+      ),
+    );
+    assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.timer")), false);
+    assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-manutencao-backup.service")));
   });
 
   it("mantém o par legado e remove o candidato quando o formato é legado", () => {
@@ -437,7 +482,8 @@ describe("agendador systemd", () => {
     assert.equal(resultado.estado, "concluida");
     assert.ok(
       segundo.chamadas.some(
-        (item) => item.comando === "systemctl" && item.argumentos[0] === "daemon-reload",
+        (item) =>
+          String(item.comando).endsWith("systemctl") && item.argumentos[0] === "daemon-reload",
       ),
     );
   });
@@ -458,9 +504,9 @@ describe("agendador systemd", () => {
     assert.match(ler(caminho), /^ExecStart="[^"\n]+\/libexec\/frequenciapp\/notificar-falha" %i$/m);
     assert.deepEqual(
       chamadas
-        .filter((item) => item.comando === "systemctl")
+        .filter((item) => String(item.comando).endsWith("systemctl"))
         .map((item) => item.argumentos[0])
-        .filter((acao) => !acao.startsWith("is-")),
+        .filter((acao) => !acao.startsWith("is-") && acao !== "show"),
       ["daemon-reload"],
     );
   });
@@ -523,7 +569,7 @@ describe("agendador systemd", () => {
     for (const acao of ["daemon-reload", "enable", "start", "restart"]) {
       assert.equal(
         segundo.chamadas.filter(
-          (item) => item.comando === "systemctl" && item.argumentos[0] === acao,
+          (item) => String(item.comando).endsWith("systemctl") && item.argumentos[0] === acao,
         ).length,
         0,
         acao,
@@ -878,7 +924,8 @@ describe("agendador cron", () => {
     assert.equal(resultado.estado, "concluida");
     assert.ok(
       segundo.chamadas.some(
-        (item) => item.comando === "systemctl" && item.argumentos[0] === "daemon-reload",
+        (item) =>
+          String(item.comando).endsWith("systemctl") && item.argumentos[0] === "daemon-reload",
       ),
     );
     const texto = ler(path.join(raiz, "etc/cron.d/frequenciapp"));
