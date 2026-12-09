@@ -131,28 +131,72 @@ validar_agendador() {
 
 validar_agendador
 formato_backup_atual="$(formatoConfigurado "$ESTADO_DIR")"
-if [ "$formato_backup_atual" = "go" ] && [ "$BACKUP_HABILITADO" = "true" ]; then
-  # A linha candidata depende do systemd de sistema e das unidades já
-  # provisionadas. Sem isso, o cron vigente é preservado: nada é alterado
-  # antes desta guarda, inclusive a custódia das áreas protegidas.
-  if ! command -v systemctl >/dev/null 2>&1; then
-    erro "O systemd não está acessível para a entrada do backup Go; o cron vigente foi preservado."
-  fi
-  if ! systemctl show-environment >/dev/null 2>&1; then
-    erro "O systemd não está acessível para a entrada do backup Go; o cron vigente foi preservado."
-  fi
-  unidades_go_dir="${UNIDADES_SISTEMA_DIR:-/etc/systemd/system}"
-  for unidade_go in \
-    "$unidades_go_dir/frequenciapp-manutencao-backup-entrada.service" \
-    "$unidades_go_dir/frequenciapp-manutencao-backup.service"; do
-    [ -f "$unidade_go" ] && [ ! -L "$unidade_go" ] ||
-      erro "A unidade $unidade_go não está provisionada; o cron vigente foi preservado."
-  done
-  for timer_go in frequenciapp-backup-banco.timer frequenciapp-manutencao-backup.timer; do
-    if systemctl is-active --quiet "$timer_go"; then
-      erro "O timer $timer_go continua ativo; o cron candidato não foi publicado."
+if [ "$formato_backup_atual" = "go" ]; then
+  # A custódia segue o formato, não a flag de emissão: em Go, nenhum caminho
+  # deste script altera dono ou modo das áreas protegidas, esteja o backup
+  # habilitado ou não. As guardas de publicação valem só com a linha ligada.
+  if [ "$BACKUP_HABILITADO" = "true" ]; then
+    # A linha candidata chama o cliente efetivo /usr/bin/systemctl: é ele
+    # que precisa existir, responder e ter as unidades carregadas. Arquivo
+    # em disco sem recarga não prova unidade carregada.
+    systemctl_efetivo="${SYSTEMCTL_EFETIVO:-/usr/bin/systemctl}"
+    if [ ! -x "$systemctl_efetivo" ]; then
+      erro "O cliente efetivo /usr/bin/systemctl não está disponível; o cron vigente foi preservado."
     fi
-  done
+    if ! "$systemctl_efetivo" show-environment >/dev/null 2>&1; then
+      erro "O systemd efetivo não está acessível para a entrada do backup Go; o cron vigente foi preservado."
+    fi
+    unidades_go_dir="${UNIDADES_SISTEMA_DIR:-/etc/systemd/system}"
+    for unidade_go in \
+      "$unidades_go_dir/frequenciapp-manutencao-backup-entrada.service" \
+      "$unidades_go_dir/frequenciapp-manutencao-backup.service" \
+      "$unidades_go_dir/frequenciapp-falha@.service"; do
+      [ -f "$unidade_go" ] && [ ! -L "$unidade_go" ] ||
+        erro "A unidade $unidade_go não está provisionada; o cron vigente foi preservado."
+    done
+    if [ ! -x "${NOTIFICADOR_CAMINHO:-/usr/local/libexec/frequenciapp/notificar-falha}" ] ||
+      [ -L "${NOTIFICADOR_CAMINHO:-/usr/local/libexec/frequenciapp/notificar-falha}" ]; then
+      erro "O executável do notificador não está provisionado; o cron vigente foi preservado."
+    fi
+    for unidade_go in \
+      frequenciapp-manutencao-backup-entrada.service \
+      frequenciapp-manutencao-backup.service \
+      frequenciapp-falha@.service; do
+      carga_go=$("$systemctl_efetivo" show "$unidade_go" --property=LoadState --value 2>/dev/null) ||
+        erro "Não foi possível comprovar a unidade $unidade_go carregada; o cron vigente foi preservado."
+      [ "$carga_go" = "loaded" ] ||
+        erro "A unidade $unidade_go não está carregada no systemd efetivo; o cron vigente foi preservado."
+    done
+    for timer_go in frequenciapp-backup-banco.timer frequenciapp-manutencao-backup.timer; do
+      carga_go=$("$systemctl_efetivo" show "$timer_go" --property=LoadState --value 2>/dev/null) ||
+        erro "Não foi possível comprovar o estado do timer $timer_go; o cron vigente foi preservado."
+      if [ "$carga_go" = "not-found" ]; then
+        continue
+      fi
+      [ "$carga_go" = "loaded" ] ||
+        erro "Não foi possível comprovar o estado do timer $timer_go; o cron vigente foi preservado."
+      estado_go=$("$systemctl_efetivo" is-active "$timer_go" 2>/dev/null || true)
+      case "$estado_go" in
+        active | activating | deactivating)
+          erro "O timer $timer_go continua ativo; o cron candidato não foi publicado."
+          ;;
+        inactive | failed) ;;
+        *)
+          erro "Não foi possível comprovar o estado do timer $timer_go; o cron vigente foi preservado."
+          ;;
+      esac
+      habilitado_go=$("$systemctl_efetivo" is-enabled "$timer_go" 2>/dev/null || true)
+      case "$habilitado_go" in
+        enabled | enabled-runtime | static | masked | linked | linked-runtime)
+          erro "O timer $timer_go continua habilitado; o cron candidato não foi publicado."
+          ;;
+        disabled) ;;
+        *)
+          erro "Não foi possível comprovar a habilitação do timer $timer_go; o cron vigente foi preservado."
+          ;;
+      esac
+    done
+  fi
   mkdir -p "$ESTADO_DIR" "$LOG_DIR" "$BACKUP_DIR"
 else
   criar_diretorios

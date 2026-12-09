@@ -351,9 +351,20 @@ test(
     // alterar a custódia (dono/modo) das áreas protegidas.
     gravar(
       `${bin}/systemctl`,
-      '#!/usr/bin/env bash\nif [ "$1" = "is-active" ]; then exit 3; fi\nexit 0\n',
+      [
+        "#!/usr/bin/env bash",
+        'case "$1" in',
+        "  show-environment) exit 0 ;;",
+        '  show) printf "loaded\\n" ;;',
+        '  is-active) printf "inactive\\n"; exit 3 ;;',
+        '  is-enabled) printf "disabled\\n"; exit 1 ;;',
+        "  *) exit 0 ;;",
+        "esac",
+        "",
+      ].join("\n"),
       0o700,
     );
+    gravar(`${raiz}/notificar-falha`, "#!/usr/bin/env bash\nexit 0\n", 0o700);
     gravar(`${bin}/cron`, "#!/usr/bin/env bash\nexit 0\n", 0o700);
     gravar(
       `${app}/infra/servidor/cron/servidor.template`,
@@ -369,6 +380,8 @@ test(
       CRON_DESTINO: cronDireto,
       LOGROTATE_DESTINO: `${raiz}/logrotate-direto`,
       UNIDADES_SISTEMA_DIR: unidadesDireto,
+      NOTIFICADOR_CAMINHO: `${raiz}/notificar-falha`,
+      SYSTEMCTL_EFETIVO: `${bin}/systemctl`,
     };
     gravar(cronDireto, "cron anterior\n");
     fs.chownSync(estadoLegado, 65534, 65534);
@@ -384,6 +397,7 @@ test(
     assert.equal(fs.statSync(estadoLegado).mode & 0o777, 0o750);
     gravar(`${unidadesDireto}/frequenciapp-manutencao-backup-entrada.service`, "[Unit]\n");
     gravar(`${unidadesDireto}/frequenciapp-manutencao-backup.service`, "[Unit]\n");
+    gravar(`${unidadesDireto}/frequenciapp-falha@.service`, "[Unit]\n");
     ok(
       executar("/bin/bash", [`${repo}/scripts/servidor/instalar-rotinas.sh`], ambienteDireto),
       "a entrada direta em formato Go falhou.",
@@ -391,6 +405,20 @@ test(
     const textoDireto = fs.readFileSync(cronDireto, "utf8");
     assert.equal(textoDireto.split("frequenciapp-manutencao-backup-entrada.service").length - 1, 1);
     assert.doesNotMatch(textoDireto, /backup-banco\.sh/);
+    assert.equal(fs.statSync(estadoLegado).uid, 65534);
+    assert.equal(fs.statSync(estadoLegado).mode & 0o777, 0o750);
+    // Com o backup desabilitado pelo operador, o formato Go não emite linha
+    // e também não muda a custódia das áreas protegidas.
+    ok(
+      executar("/bin/bash", [`${repo}/scripts/servidor/instalar-rotinas.sh`], {
+        ...ambienteDireto,
+        BACKUP_HABILITADO: "false",
+      }),
+      "a entrada direta com backup desabilitado falhou.",
+    );
+    const textoDesabilitado = fs.readFileSync(cronDireto, "utf8");
+    assert.doesNotMatch(textoDesabilitado, /frequenciapp-manutencao-backup-entrada\.service/);
+    assert.doesNotMatch(textoDesabilitado, /backup-banco\.sh/);
     assert.equal(fs.statSync(estadoLegado).uid, 65534);
     assert.equal(fs.statSync(estadoLegado).mode & 0o777, 0o750);
     fs.rmSync(`${app}/infra`, { recursive: true, force: true });
