@@ -436,6 +436,42 @@ func TestJanelaDezDigitosFracionariosRecusa(t *testing.T) {
 	}
 }
 
+func TestJanelaForaDaFaixaUTCRecusa(t *testing.T) {
+	casos := []struct {
+		nome  string
+		mutar func(*Entrada)
+	}{
+		{nome: "fim cai no ano 10000 em UTC", mutar: func(e *Entrada) { e.JanelaFim = "9999-12-31T23:00:00-02:00" }},
+		{
+			nome: "início cai no ano -1 em UTC",
+			mutar: func(e *Entrada) {
+				e.JanelaInicio = "0000-01-01T00:30:00+02:00"
+				e.JanelaFim = "0000-01-01T04:00:00Z"
+			},
+		},
+	}
+	for _, caso := range casos {
+		t.Run(caso.nome, func(t *testing.T) {
+			e := prepEntrada()
+			caso.mutar(&e)
+			r := Descobrir(e)
+			if r.Elegivel || !r.Contem(MotivoJanelaInvalida) {
+				t.Fatalf("esperado motivo %s, obtido: %+v", MotivoJanelaInvalida, r.Motivos)
+			}
+			p, err := Planejar(e)
+			if err == nil || !reflect.DeepEqual(p, Plano{}) {
+				t.Fatalf("recusa fora da faixa não pode entregar plano: %+v, %v", p, err)
+			}
+		})
+	}
+	// O limite representável em si continua aceito.
+	e := prepEntrada()
+	e.JanelaFim = "9999-12-31T23:59:59Z"
+	if r := Descobrir(e); !r.Elegivel {
+		t.Fatalf("fim no limite representável deveria preparar: %+v", r.Motivos)
+	}
+}
+
 func TestDetalhesExtrasDeterministicosOrdenados(t *testing.T) {
 	extraUm := DetalheMigracao{Nome: "20261104000000_extra_um", SHA256: prepSoma("extra um"), Impacto: "coluna anulável nova", LocksBackfill: "sem backfill"}
 	extraDois := DetalheMigracao{Nome: "20261105000000_extra_dois", SHA256: prepSoma("extra dois"), Impacto: "coluna anulável nova", LocksBackfill: "sem backfill"}

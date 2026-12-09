@@ -270,13 +270,18 @@ func fracaoAcimaDeNoveDigitos(s string) bool {
 }
 
 // analisarJanela valida a precisão fracionária e só então interpreta o
-// instante em RFC3339Nano.
+// instante em RFC3339Nano. O ano já convertido para UTC precisa ficar na
+// faixa representável do formato (0 a 9999) nas duas pontas: um instante
+// válido com offset pode cair para o ano 10000 ou para o ano -1 em UTC.
 func analisarJanela(s string) (time.Time, bool) {
 	if fracaoAcimaDeNoveDigitos(s) {
 		return time.Time{}, false
 	}
 	t, err := time.Parse(time.RFC3339Nano, s)
 	if err != nil {
+		return time.Time{}, false
+	}
+	if ano := t.UTC().Year(); ano < 0 || ano > 9999 {
 		return time.Time{}, false
 	}
 	return t, true
