@@ -389,10 +389,7 @@ test(
       "a entrada direta em formato Go falhou.",
     );
     const textoDireto = fs.readFileSync(cronDireto, "utf8");
-    assert.equal(
-      textoDireto.split("frequenciapp-manutencao-backup-entrada.service").length - 1,
-      1,
-    );
+    assert.equal(textoDireto.split("frequenciapp-manutencao-backup-entrada.service").length - 1, 1);
     assert.doesNotMatch(textoDireto, /backup-banco\.sh/);
     assert.equal(fs.statSync(estadoLegado).uid, 65534);
     assert.equal(fs.statSync(estadoLegado).mode & 0o777, 0o750);

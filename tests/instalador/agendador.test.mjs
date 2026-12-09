@@ -156,9 +156,7 @@ function simular(contexto, comando, argumentos, opcoes) {
     const acao = argumentos[0];
     const unidade = argumentos[1];
     if (acao === "show-environment") {
-      return cenario.systemdInacessivel
-        ? falha("Failed to connect to bus: Host is down")
-        : ok("");
+      return cenario.systemdInacessivel ? falha("Failed to connect to bus: Host is down") : ok("");
     }
     if (acao === "daemon-reload") {
       return cenario.falhaRecarga ? falha("falha simulada no recarregamento") : ok("");
@@ -700,12 +698,19 @@ describe("agendador cron", () => {
       configuracao: { agendador: "cron" },
     });
     const { ctx, chamadas } = criarCtx(raiz, cenario);
-    assert.throws(() => executarAgendador(ctx), (erro) => erro.codigo === "E_VALIDACAO");
+    assert.throws(
+      () => executarAgendador(ctx),
+      (erro) => erro.codigo === "E_VALIDACAO",
+    );
     assert.equal(ler(path.join(raiz, "etc/cron.d/frequenciapp")), "cron anterior\n");
-    assert.equal(ler(unidade(raiz, "frequenciapp-manutencao-backup.service")), "servico anterior\n");
+    assert.equal(
+      ler(unidade(raiz, "frequenciapp-manutencao-backup.service")),
+      "servico anterior\n",
+    );
     assert.equal(
       chamadas.some(
-        (item) => item.comando === "bash" && String(item.argumentos[0]).endsWith("instalar-rotinas.sh"),
+        (item) =>
+          item.comando === "bash" && String(item.argumentos[0]).endsWith("instalar-rotinas.sh"),
       ),
       false,
     );
@@ -728,12 +733,16 @@ describe("agendador cron", () => {
       configuracao: { agendador: "cron" },
     });
     const { ctx, chamadas } = criarCtx(raiz, cenario);
-    assert.throws(() => executarAgendador(ctx), (erro) => erro.codigo === "E_VALIDACAO");
+    assert.throws(
+      () => executarAgendador(ctx),
+      (erro) => erro.codigo === "E_VALIDACAO",
+    );
     assert.equal(ler(path.join(raiz, "etc/cron.d/frequenciapp")), "cron anterior\n");
     assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.timer")));
     assert.equal(
       chamadas.some(
-        (item) => item.comando === "bash" && String(item.argumentos[0]).endsWith("instalar-rotinas.sh"),
+        (item) =>
+          item.comando === "bash" && String(item.argumentos[0]).endsWith("instalar-rotinas.sh"),
       ),
       false,
     );

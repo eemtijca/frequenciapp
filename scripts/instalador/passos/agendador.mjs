@@ -1015,10 +1015,7 @@ function limparSystemd(ctx, opcoes = {}) {
     ) {
       continue;
     }
-    if (
-      opcoes.preservarCandidato &&
-      (nome === CANDIDATO_SERVICO || nome === ENTRADA_CANDIDATA)
-    ) {
+    if (opcoes.preservarCandidato && (nome === CANDIDATO_SERVICO || nome === ENTRADA_CANDIDATA)) {
       continue;
     }
     if (nome.endsWith(".timer") && typeof ctx.comandoExiste === "function") {
@@ -1112,11 +1109,7 @@ function instalarCron(ctx, fuso, avisos) {
   let instalouUnidadesCandidatas = false;
   if (backupGoHabilitado) {
     instalouUnidadesCandidatas = instalarUnidadesCandidatasCron(ctx, textos);
-    if (
-      instalouUnidadesCandidatas ||
-      removeuSystemd ||
-      ctx.agendamentoPreparado?.recargaIncerta
-    ) {
+    if (instalouUnidadesCandidatas || removeuSystemd || ctx.agendamentoPreparado?.recargaIncerta) {
       systemctl(ctx, ["daemon-reload"], { rotulo: "recarregar o systemd" });
     }
   }
@@ -1182,9 +1175,7 @@ function instalarCron(ctx, fuso, avisos) {
     );
   }
   if (instalouUnidadesCandidatas) {
-    acoes.push(
-      acao("Instala as unidades candidatas do backup Go para o cron", null, true),
-    );
+    acoes.push(acao("Instala as unidades candidatas do backup Go para o cron", null, true));
   }
   if (!alterou) {
     acoes.push(acao("As rotinas do FrequenciApp já estão no cron", null, false));

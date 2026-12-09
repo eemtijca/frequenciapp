@@ -135,9 +135,12 @@ if [ "$formato_backup_atual" = "go" ] && [ "$BACKUP_HABILITADO" = "true" ]; then
   # A linha candidata depende do systemd de sistema e das unidades já
   # provisionadas. Sem isso, o cron vigente é preservado: nada é alterado
   # antes desta guarda, inclusive a custódia das áreas protegidas.
-  command -v systemctl >/dev/null 2>&1 &&
-    systemctl show-environment >/dev/null 2>&1 ||
+  if ! command -v systemctl >/dev/null 2>&1; then
     erro "O systemd não está acessível para a entrada do backup Go; o cron vigente foi preservado."
+  fi
+  if ! systemctl show-environment >/dev/null 2>&1; then
+    erro "O systemd não está acessível para a entrada do backup Go; o cron vigente foi preservado."
+  fi
   unidades_go_dir="${UNIDADES_SISTEMA_DIR:-/etc/systemd/system}"
   for unidade_go in \
     "$unidades_go_dir/frequenciapp-manutencao-backup-entrada.service" \
