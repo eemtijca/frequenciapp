@@ -101,10 +101,16 @@ function ambientePsqlUrl(ambiente) {
     ["dbname", decodeURIComponent(url.pathname.slice(1))],
   ]);
   if (url.username) campos.set("user", decodeURIComponent(url.username));
-  const senha = url.password ? decodeURIComponent(url.password) : "";
+  // Mesmo contrato do produtor: password sai dos campos/libpq e vai só para
+  // PGPASSWORD; na query, ela prevalece sobre a do userinfo.
+  let senha = url.password ? decodeURIComponent(url.password) : "";
   url.search = url.search.replaceAll("+", "%2B");
   for (const [chave, valor] of url.searchParams) {
     if (chave === "schema") continue;
+    if (chave === "password") {
+      senha = valor;
+      continue;
+    }
     if (chave === "ssl" && valor === "true") campos.set("sslmode", "require");
     else campos.set(chave, valor);
   }
@@ -142,18 +148,33 @@ function observarEscopoUrl(ctx, ambiente) {
   } catch {
     throw especifico();
   }
-  const consultar = (consulta) =>
-    executarEtapa(ctx, "psql", ["-X", "-v", "ON_ERROR_STOP=1", "-tAc", consulta], {
-      timeout: 120000,
-      env: envLimpo,
-      ambienteExclusivo: true,
-    });
-  const banco = consultar("SELECT current_database();");
-  if (banco.status !== 0 || String(banco.stdout).trim() !== esperado) throw especifico();
-  const cluster = consultar("SELECT system_identifier::text FROM pg_control_system();");
-  const clusterTexto = String(cluster.stdout).trim();
-  if (cluster.status !== 0 || !/^[1-9][0-9]{0,19}$/.test(clusterTexto)) throw especifico();
-  return { alvo: `url-cluster-${clusterTexto}`, banco: esperado };
+  // Banco e cluster numa única sessão, numa resposta estruturada.
+  const consulta = executarEtapa(
+    ctx,
+    "psql",
+    [
+      "-X",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-tAc",
+      "SELECT json_build_object('banco', current_database(), 'cluster', system_identifier::text)::text FROM pg_control_system();",
+    ],
+    { timeout: 120000, env: envLimpo, ambienteExclusivo: true },
+  );
+  let observado;
+  try {
+    observado = JSON.parse(String(consulta.stdout).trim());
+  } catch {
+    throw especifico();
+  }
+  if (
+    consulta.status !== 0 ||
+    observado?.banco !== esperado ||
+    typeof observado?.cluster !== "string" ||
+    !/^[1-9][0-9]{0,19}$/.test(observado.cluster)
+  )
+    throw especifico();
+  return { alvo: `url-cluster-${observado.cluster}`, banco: esperado };
 }
 
 function verificarRecibo(ctx, produzido = null) {

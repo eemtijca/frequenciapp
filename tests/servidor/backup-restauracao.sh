@@ -21,6 +21,20 @@ for i in 1 2 3 4 5; do
   touch -d '10 days ago' "$BACKUP_BANCO_DIR/$nome" "$BACKUP_BANCO_DIR/$nome.sha256"
 done
 
+# Partindo de ESTADO_DIR ausente, o produtor direto inicializa e persiste o
+# estado antes de criar o diretório de backup aninhado dentro dele.
+rm -rf -- "$ESTADO_DIR"
+if ! BACKUP_BANCO_DIR="$ESTADO_DIR/banco" timeout -k 5 60 "$RAIZ/scripts/servidor/backup-banco.sh" >"$TMP_RAIZ/estado-ausente.log" 2>&1; then
+  cat "$TMP_RAIZ/estado-ausente.log"
+  falhar "o produtor direto não inicializou ESTADO_DIR ausente com backup aninhado."
+fi
+grep -qx '{"versao":1,"formato":"legado"}' "$ESTADO_DIR/formato-backup.json" ||
+  falhar "a inicialização pelo produtor direto não semeou o marcador legado."
+[ "$(stat -c '%a' "$ESTADO_DIR/formato-backup.json")" = "600" ] ||
+  falhar "o marcador semeado pelo produtor direto não tem modo 600."
+find "$ESTADO_DIR/banco" -maxdepth 1 -type f -name 'frequenciapp-*.dump.gpg' | grep -q . ||
+  falhar "o backup aninhado em ESTADO_DIR não foi produzido."
+
 # O produtor direto recusa Go ou marcador inválido antes de gerar qualquer dump.
 printf '{"versao":1,"formato":"go","binario":"/bin/true"}\n' >"$ESTADO_DIR/formato-backup.json"
 chmod 600 "$ESTADO_DIR/formato-backup.json"

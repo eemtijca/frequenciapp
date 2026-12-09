@@ -86,6 +86,11 @@ if(nome==='docker') {
     if(d.falharBancoUrl) {process.stderr.write('senha-url-sintetica: conexão recusada\\n');process.exit(45);}
   }
   if(nome==='pg_restore' && a.length===1 && a[0]==='-l') fs.readFileSync(0);
+  else if(nome==='psql' && a.at(-1).includes("json_build_object")) {
+    evento('banco-url'); evento('cluster-url');
+    if(d.falharClusterUrl) {process.stderr.write('senha-url-sintetica: permission denied for function pg_control_system\\n');process.exit(46);}
+    process.stdout.write(JSON.stringify({banco:d.bancoUrl??'frequencia',cluster:d.clusterUrl??'7300000000000000011'})+'\\n');
+  }
   else if(nome==='psql' && a.at(-1)==='SELECT current_database();') {
     evento('banco-url');process.stdout.write(d.bancoUrl??'frequencia');
   } else if(nome==='psql' && a.at(-1)==='SELECT system_identifier::text FROM pg_control_system();') {
@@ -793,6 +798,34 @@ test("URL retoma sem registro observando banco e cluster antes de selecionar", (
     .map((l) => JSON.parse(l).tipo);
   assert.ok(tipos.includes("banco-url"), tipos.join(","));
   assert.ok(tipos.includes("cluster-url"), tipos.join(","));
+});
+
+test("URL retoma sem registro com password na query em sessão única", (t) => {
+  const f = preparar(t);
+  assert.equal(f.aplicar().codigo, 0);
+  f.configurarUrl();
+  const app = path.join(f.raiz, "etc/frequenciapp/app.env");
+  gravar(
+    app,
+    fs
+      .readFileSync(app, "utf8")
+      .replaceAll("operador:senha-url-sintetica@", "operador:senha-errada@")
+      .replaceAll("?schema=public'", "?schema=public&ssl=true&password=senha-url-sintetica'"),
+  );
+  assert.equal(f.backup().status, 0);
+  const instalacao = ler(path.join(f.estadoDir, "instalacao.json"));
+  instalacao.backup.ultimoRecibo = null;
+  instalacao.backup.verificadoEm = "2026-11-11T12:00:00Z";
+  json(path.join(f.estadoDir, "instalacao.json"), instalacao);
+  gravar(f.eventos, "");
+  const chamadasAntes = f.chamadas.length;
+  const retomado = f.aplicar(["--retomar", "--desde-etapa", "backup-inicial"]);
+  assert.equal(retomado.codigo, 0, JSON.stringify(retomado.dados.erros));
+  const diretas = f.chamadas.slice(chamadasAntes).filter((c) => c.comando === "psql");
+  assert.equal(diretas.length, 1);
+  const eventos = fs.readFileSync(f.eventos, "utf8");
+  assert.equal(eventos.includes("senha-errada"), false);
+  assert.equal(eventos.includes("senha-url-sintetica"), false);
 });
 
 test("URL retoma com registro utilizável sem observar a conexão", (t) => {

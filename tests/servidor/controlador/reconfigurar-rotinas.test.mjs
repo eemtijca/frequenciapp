@@ -487,15 +487,17 @@ test("plano e confirmação recusam geração anterior incompatível sem criar g
     const anterior = JSON.parse(fs.readFileSync(f.perfil));
     const manifesto = `${anterior.snapshot}/manifesto.json`;
     const membros = JSON.parse(fs.readFileSync(manifesto));
-    for (const [nome, de, para] of [
-      ["scripts/servidor/atualizar.sh", "extrair-produzido", "extrair-produzidx"],
-      ["scripts/servidor/backup-banco.sh", "BACKUP_PRODUZIDO_JSON", "BACKUP_PRODUZXDO_JSON"],
-    ]) {
-      const caminho = `${anterior.snapshot}/${nome}`;
-      const texto = fs.readFileSync(caminho, "utf8").replaceAll(de, para);
-      assert.notEqual(texto.includes(de), true, nome);
-      f.gravar(caminho, texto);
-      membros[nome] = hash(texto);
+    // Predecessor real de 3ac7b001, conferido pelo manifesto de proveniência.
+    const proveniencias = JSON.parse(
+      fs.readFileSync(new URL("./fixtures/predecessores/manifesto.json", import.meta.url), "utf8"),
+    );
+    for (const nome of Object.keys(proveniencias["3ac7b001"])) {
+      const bytes = fs.readFileSync(
+        new URL(`./fixtures/predecessores/3ac7b001/${nome}`, import.meta.url),
+      );
+      assert.equal(hash(bytes), proveniencias["3ac7b001"][nome].sha256, nome);
+      f.gravar(`${anterior.snapshot}/${nome}`, bytes);
+      membros[nome] = hash(bytes);
     }
     const manifestoAnterior = JSON.stringify(membros) + "\n";
     f.gravar(manifesto, manifestoAnterior);

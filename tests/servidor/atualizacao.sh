@@ -910,6 +910,81 @@ RCLONE
 }
 (conferir_verificacao_remota_explicita)
 
+# A lista remota deve vir da captura de A identificada pela etapa de
+# conferência local do dump, não pela primeira chamada global de sha256sum.
+conferir_lista_remota_capturada() {
+  local -x BACKUP_REMOTO=destino:teste BACKUP_VERIFICAR_REMOTO=true APP_DIR="$REPO"
+  local -x BACKUP_RCLONE_CONFIG="$TMP_RAIZ/rclone.conf"
+  local recibo sha_recibo dump sidecar sha_real recibo_a recibo_b marker
+  local dump_b_sha sidecar_b_sha
+  recibo=$(jq -er .recibo "$ESTADO_DIR/ultimo-backup.json")
+  sha_recibo=$(sha256sum "$BACKUP_BANCO_DIR/$recibo" | cut -d' ' -f1)
+  dump=$(jq -er '[.artefatos[].nome | select(endswith(".dump.age"))][0]' "$BACKUP_BANCO_DIR/$recibo")
+  sidecar="${dump}.sha256"
+  sha_real=$(command -v sha256sum)
+  recibo_a="$TMP_RAIZ/recibo-a.json"
+  recibo_b="$TMP_RAIZ/recibo-b.json"
+  marker="$TMP_RAIZ/membros-trocados"
+  cp -- "$BACKUP_BANCO_DIR/$recibo" "$recibo_a"
+  cp -- "$recibo_a" "$TMP_RAIZ/copia-remota/$recibo"
+  mkdir -p "$TMP_RAIZ/remoto-a"
+  cp -- "$TMP_RAIZ/copia-remota/$dump" "$TMP_RAIZ/copia-remota/$sidecar" "$TMP_RAIZ/remoto-a/"
+  printf 'bytes do membro B\n' >"$TMP_RAIZ/dump-b"
+  dump_b_sha=$("$sha_real" "$TMP_RAIZ/dump-b" | cut -d' ' -f1)
+  printf '%s  %s\n' "$dump_b_sha" "$dump" >"$TMP_RAIZ/sidecar-b"
+  sidecar_b_sha=$("$sha_real" "$TMP_RAIZ/sidecar-b" | cut -d' ' -f1)
+  jq --arg dump "$dump_b_sha" --arg sidecar "$sidecar_b_sha" \
+    '.artefatos = [.artefatos[] | if (.nome | endswith(".dump.age")) then .sha256 = $dump elif (.nome | endswith(".sha256")) then .sha256 = $sidecar else . end]' \
+    "$recibo_a" >"$recibo_b"
+  cp -- "$TMP_RAIZ/dump-b" "$TMP_RAIZ/copia-remota/$dump"
+  cp -- "$TMP_RAIZ/sidecar-b" "$TMP_RAIZ/copia-remota/$sidecar"
+  cp -- "$recibo_b" "$TMP_RAIZ/copia-remota/$recibo"
+  : >"$TMP_RAIZ/leituras-remotas.log"
+  cat >"$FAKE_BIN/rclone" <<RCLONE
+#!/usr/bin/env bash
+set -Eeuo pipefail
+printf '%s\n' "\$*" >>"$TMP_RAIZ/leituras-remotas.log"
+destino=\$(<"\$RCLONE_CONFIG")
+case "\$1" in
+  copy)
+    [[ "\$#" -eq 5 && -d "\$2" && "\$3" == destino:teste && "\$4" == --immutable && "\$5" == --checksum ]]
+    cp -- "\$2"/* "\$destino/" ;;
+  copyto)
+    if [[ "\$2" == destino:teste/* ]]; then cp -- "\$destino/\${2##*/}" "\$3"
+    else [[ "\$3" == destino:teste/* ]]; cp -- "\$2" "\$destino/\${3##*/}"; fi ;;
+  cat) [[ "\$2" == destino:teste/* ]]; cat -- "\$destino/\${2##*/}" ;;
+  *) printf 'Operação inesperada do transporte sintético: %s\n' "\$1" >&2; exit 98 ;;
+esac
+RCLONE
+  chmod 700 "$FAKE_BIN/rclone"
+  {
+    printf '#!/usr/bin/env bash\n'
+    printf 'set -Eeuo pipefail\n'
+    printf 'if [ "$%s:-}" = %q ] && [ ! -e %q ]; then cp -- %q %q; : >%q; fi\n' \
+      "{1" "$BACKUP_BANCO_DIR/$dump" "$marker" "$recibo_b" "$BACKUP_BANCO_DIR/$recibo" "$marker"
+    printf 'exec %q "$@"\n' "$sha_real"
+  } >"$FAKE_BIN/sha256sum"
+  chmod 700 "$FAKE_BIN/sha256sum"
+  rm -f "$marker"
+  if bash "$EXECUTOR/backup-real.sh" --verificar --sem-escrita \
+    --recibo "$recibo" --recibo-sha256 "$sha_recibo" >"$TMP_RAIZ/remoto-membros.log" 2>&1; then
+    falhar "a prova remota aceitou os membros de B relidos após a captura de A."
+  fi
+  rm -- "$FAKE_BIN/sha256sum"
+  [ -e "$marker" ] || falhar "o gancho da etapa de conferência local do dump não rodou."
+  grep -qF "A cópia remota de $dump diverge do hash local" "$TMP_RAIZ/remoto-membros.log" ||
+    { cat "$TMP_RAIZ/remoto-membros.log"; falhar "a recusa não nomeou o membro divergente da lista capturada."; }
+  if grep -qF "$recibo diverge do hash" "$TMP_RAIZ/remoto-membros.log"; then
+    falhar "a recusa veio do hash do recibo, não da lista de membros capturada."
+  fi
+  grep -qF "$dump" "$TMP_RAIZ/leituras-remotas.log" ||
+    falhar "a leitura remota do membro não foi registrada."
+  cp -- "$recibo_a" "$BACKUP_BANCO_DIR/$recibo"
+  cp -- "$recibo_a" "$TMP_RAIZ/copia-remota/$recibo"
+  cp -- "$TMP_RAIZ/remoto-a/$dump" "$TMP_RAIZ/remoto-a/$sidecar" "$TMP_RAIZ/copia-remota/"
+}
+(conferir_lista_remota_capturada)
+
 # A revisão já servida não deve ser recriada pelo protocolo pré-migração.
 chamadas_antes=$(wc -l <"$BACKUP_CHAMADAS")
 status=$(executar_atualizacao)

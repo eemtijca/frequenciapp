@@ -166,11 +166,11 @@ estado="$ESTADO_DIR/ultimo-backup.json"
 
 if [ "$sem_escrita" = false ]; then
   travar backup-banco 0
+  # O inicializador cria e persiste ESTADO_DIR antes de BACKUP_BANCO_DIR:
+  # este pode estar dentro do estado e não deve criá-lo implicitamente.
+  exigir_ou_inicializar_formato_legado
   mkdir -p "$BACKUP_BANCO_DIR"
   chmod 700 "$BACKUP_BANCO_DIR" 2>/dev/null || true
-  mkdir -p "$ESTADO_DIR"
-  chmod 700 "$ESTADO_DIR" 2>/dev/null || true
-  exigir_ou_inicializar_formato_legado
   tmp=$(mktemp -d "$BACKUP_BANCO_DIR/.tmp.XXXXXX")
 else
   tmp=""

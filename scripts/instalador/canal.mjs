@@ -20,6 +20,12 @@ import { adquirirTravaPadrao } from "./executor.mjs";
 const IMAGEM_PADRAO = "ghcr.io/eemtijca/frequenciapp";
 const CANAIS = new Set(["release", "main"]);
 
+function lerEstadoAtualizadorCanal(ctx) {
+  return lerEstadoAtualizador({
+    caminho: path.join(passosCanal.resolverAmbienteCanal(ctx).estadoDir, "estado.json"),
+  });
+}
+
 function erroCanal(mensagem, dica) {
   return new ErroInstalador("E_CANAL", mensagem, {
     dica,
@@ -256,7 +262,7 @@ function mostrarCanal(ctx, base) {
       documentacao: `${DOCUMENTACAO}#estado-durável`,
     });
   }
-  const estadoAtualizador = lerEstadoAtualizador({ raiz: ctx.raiz });
+  const estadoAtualizador = lerEstadoAtualizadorCanal(ctx);
   const divergente = leituraDivergente(ctx, estado, estadoAtualizador);
   const preferencia = { canal: estado.canal, tag: estado.tag };
   const instalado = estadoAtualizador.estado
@@ -450,7 +456,7 @@ function definirCanal(ctx, base, deps, opcoes, canal) {
   if (aplicar) validarArquivosDaInstalacao(ctx);
 
   const alvo = montarAlvo(ctx, canal, opcoes);
-  const estadoAtualizador = lerEstadoAtualizador({ raiz: ctx.raiz });
+  const estadoAtualizador = lerEstadoAtualizadorCanal(ctx);
   if (aplicar || opcoes.booleanos.get("--permitir-downgrade")) {
     if (estadoAtualizador.erro) {
       throw erroCanal("O estado do atualizador está incerto.", {
@@ -642,9 +648,15 @@ function definirCanal(ctx, base, deps, opcoes, canal) {
     };
   }
 
-  // Fora da simulação, a guarda de contratos precede qualquer efeito do
-  // aplicar (preferência, notificador e backup); no plano ela não roda.
-  if (aplicar) passosCanal.exigirContratosBackup(ctx);
+  // "Alvo já instalado" (artefato) é distinto de "preferência já registrada":
+  // gravarPreferencia pode igualar canal/tag sem trocar a instalação. A
+  // guarda de contratos só protege a troca real, antes de qualquer efeito
+  // dela; a repetição do artefato instalado retorna sem backup nem guarda.
+  const artefatoJaInstalado =
+    ctx.estado.commit === alvo.commit &&
+    ctx.estado.imagem === alvo.imagem &&
+    ctx.estado.digest === alvo.digest;
+  if (aplicar && !artefatoJaInstalado) passosCanal.exigirContratosBackup(ctx);
   const resultadoPreferencia = gravarPreferencia(ctx, deps, canal, alvo.tag, undefined);
   if (resultadoPreferencia.alterou) {
     acoes.push(acao("Grava a preferência de canal no estado", null, true));
@@ -713,11 +725,7 @@ function definirCanal(ctx, base, deps, opcoes, canal) {
   }
 
   const jaAplicado =
-    ctx.estado.canal === alvo.canal &&
-    ctx.estado.tag === alvo.tag &&
-    ctx.estado.commit === alvo.commit &&
-    ctx.estado.imagem === alvo.imagem &&
-    ctx.estado.digest === alvo.digest;
+    artefatoJaInstalado && ctx.estado.canal === alvo.canal && ctx.estado.tag === alvo.tag;
   if (jaAplicado) {
     if (precisaReadocao) {
       throw erroControlador(

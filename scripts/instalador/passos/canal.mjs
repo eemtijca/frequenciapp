@@ -176,10 +176,27 @@ function lerApp(ctx) {
   }
 }
 
-function ambienteProvaCanal(ctx, estadoDir, backupDir) {
-  // Escopo efetivo inteiro: app.env é fonteado antes do ops.env (ops vence),
-  // como no produtor. POSTGRES_DB vive no app.env; BACKUP_REMOTO, no ops.env.
+// Resolução única do ambiente efetivo, com a mesma precedência do produtor:
+// app.env é fonteado antes do ops.env (ops vence). Valor vazio cai para o
+// próximo nível, como o `:-` do Bash. Alimenta guarda, prova, subprocessos
+// e a leitura do resultado em todas as etapas do canal.
+export function resolverAmbienteCanal(ctx) {
   const mapa = new Map([...lerApp(ctx), ...lerOps(ctx)]);
+  const valor = (nome) => mapa.get(nome) || "";
+  const backupBase = valor("BACKUP_DIR") || ctx.caminhos.backupDir;
+  const backupDir =
+    valor("BACKUP_BANCO_DIR") ||
+    (valor("BACKUP_DIR") ? path.join(backupBase, "banco") : ctx.caminhos.backupBancoDir);
+  return {
+    mapa,
+    estadoDir: valor("ESTADO_DIR") || ctx.caminhos.estadoDir,
+    backupBase,
+    backupDir,
+  };
+}
+
+function ambienteProvaCanal(ctx, resolvido) {
+  const { mapa, estadoDir, backupDir } = resolvido;
   let identidade = {};
   try {
     identidade = JSON.parse(fs.readFileSync(ctx.caminhos.identidade, "utf8"));
@@ -187,16 +204,18 @@ function ambienteProvaCanal(ctx, estadoDir, backupDir) {
   return {
     ...ambienteBackup(ctx),
     SERVIDOR_ALVO_CHAVE: mapa.get("SERVIDOR_ALVO_CHAVE") || identidade.trava || "",
-    BACKUP_BANCO_VERIFICADO:
-      mapa.get("BACKUP_BANCO_VERIFICADO") || mapa.get("POSTGRES_DB") || "frequencia",
+    // O produtor descarta BACKUP_BANCO_VERIFICADO dos arquivos e usa o
+    // POSTGRES_DB efetivo; a prova recebe esse banco, nunca o valor gravado.
+    BACKUP_BANCO_VERIFICADO: mapa.get("POSTGRES_DB") || "frequencia",
     DATABASE_SCHEMA: mapa.get("DATABASE_SCHEMA") || "public",
     BACKUP_REMOTO: mapa.get("BACKUP_REMOTO") ?? "",
     ESTADO_DIR: estadoDir,
+    BACKUP_DIR: resolvido.backupBase,
     BACKUP_BANCO_DIR: backupDir,
   };
 }
 
-function selecionarHistorico(ctx, estadoDir, backupDir) {
+function selecionarHistorico(ctx, resolvido) {
   // O plano não produz backup novo, logo não há par vinculado à operação:
   // a seleção parte sempre do catálogo independente, no escopo efetivo.
   // O recibo registrado da instalação não veta nem substitui essa seleção.
@@ -208,7 +227,7 @@ function selecionarHistorico(ctx, estadoDir, backupDir) {
       "provar",
       "--legado",
     ],
-    { timeout: 120000, env: ambienteProvaCanal(ctx, estadoDir, backupDir) },
+    { timeout: 120000, env: ambienteProvaCanal(ctx, resolvido) },
   );
   if (prova.status !== 0) {
     const detalhe = String(prova.stderr ?? "").trim();
@@ -235,17 +254,16 @@ function selecionarHistorico(ctx, estadoDir, backupDir) {
   };
 }
 
-function conferirReciboBackup(ctx, somenteLeitura = false, produzido = null) {
-  const ops = lerOps(ctx);
-  const estadoDir = String(ops.get("ESTADO_DIR") ?? "") || ctx.caminhos.estadoDir;
-  const backupDir = String(ops.get("BACKUP_BANCO_DIR") ?? "") || ctx.caminhos.backupBancoDir;
+function conferirReciboBackup(ctx, somenteLeitura = false, produzido = null, resolvido = null) {
+  const ambiente = resolvido ?? resolverAmbienteCanal(ctx);
+  const { mapa, estadoDir, backupDir } = ambiente;
   const script = path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh");
   try {
     exigirContratoVerificador(script);
   } catch (erro) {
     throw falha("E_BACKUP", erro.message, { documentacao: "docs/instalador.md#backup" });
   }
-  const selecionado = produzido ?? selecionarHistorico(ctx, estadoDir, backupDir);
+  const selecionado = produzido ?? selecionarHistorico(ctx, ambiente);
   const recibo = String(selecionado.recibo ?? "");
   const arquivo = String(selecionado.arquivo ?? "");
   const sha256 = String(selecionado.sha256 ?? "");
@@ -301,7 +319,12 @@ function conferirReciboBackup(ctx, somenteLeitura = false, produzido = null) {
   if (somenteLeitura) argumentos.push("--sem-escrita");
   const conferencia = executarEtapa(ctx, "bash", [script, ...argumentos], {
     timeout: 120000,
-    env: ambienteBackup(ctx),
+    env: {
+      ...ambienteBackup(ctx),
+      ESTADO_DIR: estadoDir,
+      BACKUP_DIR: ambiente.backupBase,
+      BACKUP_BANCO_DIR: backupDir,
+    },
     ambienteExclusivo: true,
   });
   if (conferencia.status !== 0) {
@@ -310,7 +333,7 @@ function conferirReciboBackup(ctx, somenteLeitura = false, produzido = null) {
       documentacao: "docs/instalador.md#backup",
     });
   }
-  const remoto = String(ops.get("BACKUP_REMOTO") ?? "");
+  const remoto = String(mapa.get("BACKUP_REMOTO") ?? "");
   return {
     recibo,
     reciboSha256,
@@ -322,8 +345,8 @@ function conferirReciboBackup(ctx, somenteLeitura = false, produzido = null) {
 }
 
 // Confere o último backup confirmado sem executar uma cópia nova.
-function exigirFormatoLegado(ctx) {
-  if (formatoConfigurado(ctx.caminhos.estadoDir) === "go") {
+function exigirFormatoLegado(ctx, estadoDir = resolverAmbienteCanal(ctx).estadoDir) {
+  if (formatoConfigurado(estadoDir) === "go") {
     throw falha("E_BACKUP", "A troca de canal legada ainda não aceita conjunto Go.", {
       dica: "Use o comando Go documentado para backup e restauração antes de trocar o canal.",
       documentacao: "docs/instalador.md#backup",
@@ -332,8 +355,9 @@ function exigirFormatoLegado(ctx) {
 }
 
 export function conferirBackupExistente(ctx) {
-  exigirFormatoLegado(ctx);
-  return conferirReciboBackup(ctx, true);
+  const ambiente = resolverAmbienteCanal(ctx);
+  exigirFormatoLegado(ctx, ambiente.estadoDir);
+  return conferirReciboBackup(ctx, true, null, ambiente);
 }
 
 // Guarda única dos contratos do produtor e do verificador da fonte
@@ -349,10 +373,18 @@ export function exigirContratosBackup(ctx) {
 
 // Executa um backup novo e confirma o recibo antes da troca de canal.
 export function executarBackupConfirmado(ctx) {
-  exigirFormatoLegado(ctx);
+  const ambiente = resolverAmbienteCanal(ctx);
+  exigirFormatoLegado(ctx, ambiente.estadoDir);
   const script = path.join(ctx.caminhos.appDir, "scripts", "servidor", "backup-banco.sh");
   exigirContratosBackup(ctx);
-  const resultado = executarEtapa(ctx, "bash", [script], { timeout: 3600000 });
+  const resultado = executarEtapa(ctx, "bash", [script], {
+    timeout: 3600000,
+    env: {
+      ESTADO_DIR: ambiente.estadoDir,
+      BACKUP_DIR: ambiente.backupBase,
+      BACKUP_BANCO_DIR: ambiente.backupDir,
+    },
+  });
   if (resultado.status !== 0) {
     throw falha("E_BACKUP", "O backup anterior à troca de canal falhou.", {
       dica: "Confira a cifra, a chave pública, o espaço e o destino remoto.",
@@ -365,17 +397,21 @@ export function executarBackupConfirmado(ctx) {
       documentacao: "docs/instalador.md#backup",
     });
   }
-  return conferirReciboBackup(ctx, false, produzido);
+  return conferirReciboBackup(ctx, false, produzido, ambiente);
 }
 
 // Delega a atualização ao atualizar.sh no modo do canal e confere o estado gravado.
 export function delegarAtualizacao(ctx, alvo) {
+  const ambiente = resolverAmbienteCanal(ctx);
   const script = path.join(ctx.caminhos.appDir, "scripts", "servidor", "atualizar.sh");
   const argumentos = [script, "--modo", alvo.canal];
   if (alvo.permitirMigracoes) argumentos.push("--permitir-migracoes");
   const resultado = executarEtapa(ctx, "bash", argumentos, {
     timeout: 7200000,
     env: {
+      ESTADO_DIR: ambiente.estadoDir,
+      BACKUP_DIR: ambiente.backupBase,
+      BACKUP_BANCO_DIR: ambiente.backupDir,
       INSTALADOR_ALVO_COMMIT: alvo.commit,
       INSTALADOR_ALVO_TAG: alvo.tag,
       INSTALADOR_ALVO_IMAGEM: alvo.imagem,
@@ -388,10 +424,12 @@ export function delegarAtualizacao(ctx, alvo) {
       documentacao: "docs/instalador.md#troca-de-canal",
     });
   }
-  const estadoAtualizador = lerEstadoAtualizador({ raiz: ctx.raiz });
+  const estadoAtualizador = lerEstadoAtualizador({
+    caminho: path.join(ambiente.estadoDir, "estado.json"),
+  });
   if (!estadoAtualizador.presente || !estadoAtualizador.estado) {
     throw falha("E_CANAL", "O atualizador terminou sem gravar um estado válido.", {
-      dica: "Confira o estado em /var/lib/frequenciapp/estado.json.",
+      dica: `Confira o estado em ${estadoAtualizador.caminho}.`,
       documentacao: "docs/instalador.md#troca-de-canal",
     });
   }
