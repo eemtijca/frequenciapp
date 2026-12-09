@@ -346,6 +346,58 @@ test(
       cronAntes,
       "o plano de cron em formato Go escreveu no sistema.",
     );
+    // Entrada direta do caminho simples em formato Go: o próprio script
+    // gera a linha candidata ou recusa preservando o cron vigente, sem
+    // alterar a custódia (dono/modo) das áreas protegidas.
+    gravar(
+      `${bin}/systemctl`,
+      '#!/usr/bin/env bash\nif [ "$1" = "is-active" ]; then exit 3; fi\nexit 0\n',
+      0o700,
+    );
+    gravar(`${bin}/cron`, "#!/usr/bin/env bash\nexit 0\n", 0o700);
+    gravar(
+      `${app}/infra/servidor/cron/servidor.template`,
+      "SHELL=/bin/bash\n@CRON_TZ_LINHA@\n@LINHA_AGENDA@\n@LINHA_BACKUP@\n@LINHA_BACKUP_PLANILHAS@\n@LINHA_ATUALIZAR@\n@LINHA_CERTBOT@\n",
+    );
+    const unidadesDireto = `${raiz}/unidades-direto`;
+    const cronDireto = `${raiz}/cron-direto`;
+    const ambienteDireto = {
+      ...ambiente,
+      SERVIDOR_USUARIO: "root",
+      ESTADO_DIR: estadoLegado,
+      CRON_FUSO_SISTEMA: "UTC",
+      CRON_DESTINO: cronDireto,
+      LOGROTATE_DESTINO: `${raiz}/logrotate-direto`,
+      UNIDADES_SISTEMA_DIR: unidadesDireto,
+    };
+    gravar(cronDireto, "cron anterior\n");
+    fs.chownSync(estadoLegado, 65534, 65534);
+    fs.chmodSync(estadoLegado, 0o750);
+    const recusadoDireto = executar(
+      "/bin/bash",
+      [`${repo}/scripts/servidor/instalar-rotinas.sh`],
+      ambienteDireto,
+    );
+    assert.notEqual(recusadoDireto.status, 0, recusadoDireto.stdout + recusadoDireto.stderr);
+    assert.equal(fs.readFileSync(cronDireto, "utf8"), "cron anterior\n");
+    assert.equal(fs.statSync(estadoLegado).uid, 65534);
+    assert.equal(fs.statSync(estadoLegado).mode & 0o777, 0o750);
+    gravar(`${unidadesDireto}/frequenciapp-manutencao-backup-entrada.service`, "[Unit]\n");
+    gravar(`${unidadesDireto}/frequenciapp-manutencao-backup.service`, "[Unit]\n");
+    ok(
+      executar("/bin/bash", [`${repo}/scripts/servidor/instalar-rotinas.sh`], ambienteDireto),
+      "a entrada direta em formato Go falhou.",
+    );
+    const textoDireto = fs.readFileSync(cronDireto, "utf8");
+    assert.equal(
+      textoDireto.split("frequenciapp-manutencao-backup-entrada.service").length - 1,
+      1,
+    );
+    assert.doesNotMatch(textoDireto, /backup-banco\.sh/);
+    assert.equal(fs.statSync(estadoLegado).uid, 65534);
+    assert.equal(fs.statSync(estadoLegado).mode & 0o777, 0o750);
+    fs.rmSync(`${app}/infra`, { recursive: true, force: true });
+
     fs.rmSync(`${estadoLegado}/formato-backup.json`);
 
     fs.rmSync(`${prefixo}/perfil.json`);

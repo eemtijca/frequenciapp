@@ -2,6 +2,7 @@
 [Unit]
 Description=Backup agendado do FrequenciApp pelo candidato Go (não ativado)
 ConditionPathExists=/etc/frequenciapp/manutencao-go/agendamento-backup-candidato
+OnFailure=frequenciapp-falha@%n
 Requires=frequenciapp-custodiar-catalogo.service frequenciapp-guardiao.socket frequenciapp-prova.socket frequenciapp-journal.socket
 After=frequenciapp-custodiar-catalogo.service frequenciapp-guardiao.socket frequenciapp-prova.socket frequenciapp-journal.socket
 RefuseManualStart=yes

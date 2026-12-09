@@ -31,7 +31,6 @@ const CANDIDATO_BACKUP = "manutencao-backup";
 const CANDIDATO_SERVICO = `${PREFIXO}-${CANDIDATO_BACKUP}.service`;
 const CANDIDATO_TIMER = `${PREFIXO}-${CANDIDATO_BACKUP}.timer`;
 const ENTRADA_CANDIDATA = `${PREFIXO}-${CANDIDATO_BACKUP}-entrada.service`;
-const COMANDO_ENTRADA_CANDIDATA = `/usr/bin/systemctl start --wait ${ENTRADA_CANDIDATA}`;
 
 export const CALENDARIOS = new Map([
   ["agenda", "*-*-* *:0/5:00"],
@@ -110,7 +109,8 @@ export function preparar(ctx) {
   return {
     tipo,
     notificador: tipo === "systemd" ? compilarNotificador(ctx, RAIZ_MODELOS) : null,
-    recargaIncerta: tipo === "systemd" && ["executando", "falhou"].includes(anterior?.estado),
+    recargaIncerta:
+      ["systemd", "cron"].includes(tipo) && ["executando", "falhou"].includes(anterior?.estado),
   };
 }
 
@@ -345,6 +345,62 @@ function removerPar(ctx, nome) {
     removeu = true;
   }
   return removeu;
+}
+
+// A entrada candidata do cron depende do systemd de sistema ao vivo, não
+// apenas do binário presente: a sonda toca o barramento antes de qualquer
+// mutação no cron ou nas unidades vigentes.
+function sondarSystemdAcessivel(ctx) {
+  if (typeof ctx.comandoExiste === "function" && !ctx.comandoExiste("systemctl")) {
+    throw falha("E_VALIDACAO", "O systemd não está disponível para a entrada do backup Go.", {
+      dica: "Instale e inicie o systemd ou mantenha o formato legado antes de repetir.",
+      documentacao: "docs/instalador.md#agendador",
+    });
+  }
+  systemctl(ctx, ["show-environment"], { rotulo: "conferir a acessibilidade do systemd" });
+}
+
+// Apagar o arquivo da unidade não prova que o timer parou. Timer concorrente
+// que não para bloqueia a publicação do novo cron.
+function pararTimersConcorrentes(ctx) {
+  for (const nome of [`${PREFIXO}-backup-banco.timer`, CANDIDATO_TIMER]) {
+    if (!timerAtivo(ctx, nome) && !timerHabilitado(ctx, nome)) continue;
+    systemctl(ctx, ["disable", "--now", nome], { rotulo: `parar o timer ${nome}` });
+    if (timerAtivo(ctx, nome)) {
+      throw falha(
+        "E_VALIDACAO",
+        `O timer ${nome} continua ativo; o cron candidato não foi publicado.`,
+        { documentacao: "docs/instalador.md#agendador" },
+      );
+    }
+  }
+}
+
+function textosCandidatos(ctx) {
+  const modelos = diretorioModelosCandidato(ctx);
+  const dica = "Confira o checkout em infra/servidor/manutencao/servico.";
+  return {
+    servico: lerModelo(modelos, CANDIDATO_SERVICO, dica),
+    entrada: lerModelo(modelos, ENTRADA_CANDIDATA, dica),
+  };
+}
+
+// No modo cron, o serviço principal e a entrada são compartilhados com a
+// linha do cron; o timer candidato continua sem instalação neste modo.
+function instalarUnidadesCandidatasCron(ctx, textos) {
+  const diretorio = sobRaiz(ctx.raiz, DIRETORIO_UNIDADES);
+  garantirDiretorio(diretorio, 0o755);
+  const alterouServico = gravarUnidade(
+    ctx,
+    path.join(diretorio, CANDIDATO_SERVICO),
+    textos.servico,
+  );
+  const alterouEntrada = gravarUnidade(
+    ctx,
+    path.join(diretorio, ENTRADA_CANDIDATA),
+    textos.entrada,
+  );
+  return alterouServico || alterouEntrada;
 }
 
 function renderizarUnidadeFalha(ctx, modelos, identidade = {}) {
@@ -937,7 +993,7 @@ function instalarSystemd(ctx, fuso, avisos, notificador) {
   };
 }
 
-function limparSystemd(ctx) {
+function limparSystemd(ctx, opcoes = {}) {
   const diretorio = sobRaiz(ctx.raiz, DIRETORIO_UNIDADES);
   let removeu = false;
   let entradas;
@@ -947,11 +1003,21 @@ function limparSystemd(ctx) {
     return false;
   }
   for (const nome of entradas) {
+    const ehFalha = nome === `${PREFIXO}-falha@.service`;
+    // No cron candidato, o notificador é preservado: ele serve ao OnFailure
+    // das unidades do sistema e não é recriado pelo caminho cron.
+    if (ehFalha && opcoes.preservarFalha) continue;
     if (
-      nome !== `${PREFIXO}-falha@.service` &&
+      !ehFalha &&
       !new RegExp(
         `^${PREFIXO}-(agenda|backup-banco|backup-planilhas|atualizar|certificado|manutencao-backup|manutencao-backup-entrada)\\.(service|timer)$`,
       ).test(nome)
+    ) {
+      continue;
+    }
+    if (
+      opcoes.preservarCandidato &&
+      (nome === CANDIDATO_SERVICO || nome === ENTRADA_CANDIDATA)
     ) {
       continue;
     }
@@ -964,7 +1030,11 @@ function limparSystemd(ctx) {
     removeu = true;
   }
   if (removeu && typeof ctx.comandoExiste === "function" && ctx.comandoExiste("systemctl")) {
-    systemctl(ctx, ["daemon-reload"], { ignorarFalha: true });
+    // Com recarga exigida, quem chama recarrega uma única vez ao final,
+    // depois de instalar as unidades substitutas; a falha é fatal ali.
+    if (!opcoes.exigirRecarga) {
+      systemctl(ctx, ["daemon-reload"], { ignorarFalha: true });
+    }
   }
   return removeu;
 }
@@ -1022,48 +1092,36 @@ function ajustarLinhaAtualizacao(ctx, caminho) {
   return alterou;
 }
 
-// Em formato Go, o cron chama a entrada candidata como root para o systemctl
-// iniciar a unidade de sistema sem prompt interativo; o backup em si continua
-// sendo executado apenas pelo lançador candidato.
-function ajustarLinhaBackupGo(ctx, caminho, horario) {
-  const expressao = String(horario).trim();
-  if (expressao.split(/\s+/).length !== 5 || !/^[0-9*,/ -]+$/.test(expressao)) {
-    throw falha("E_VALIDACAO", "O horário de backup do cron é inválido.", {
-      dica: "Confira BACKUP_HORARIO no ambiente operacional.",
-      documentacao: "docs/instalador.md#agendador",
-    });
-  }
-  let texto;
-  try {
-    texto = fs.readFileSync(caminho, "utf8");
-  } catch {
-    throw falha("E_VALIDACAO", "O arquivo de cron do FrequenciApp não foi encontrado.", {
-      dica: "Confira a execução de scripts/servidor/instalar-rotinas.sh.",
-      documentacao: "docs/instalador.md#agendador",
-    });
-  }
-  const linha = `${expressao} root ${COMANDO_ENTRADA_CANDIDATA} >>"${ctx.caminhos.logDir}/backup.log" 2>&1`;
-  const linhas = texto.split("\n").filter((item) => {
-    if (/^\s*#/.test(item)) return true;
-    return !item.includes("backup-banco.sh") && !item.includes(ENTRADA_CANDIDATA);
-  });
-  while (linhas.length && linhas.at(-1) === "") linhas.pop();
-  linhas.push(linha);
-  const novo = `${linhas.join("\n")}\n`;
-  if (novo === texto) return false;
-  ctx.gravarArquivoAtomico(caminho, novo, { modo: 0o644 });
-  fs.chmodSync(caminho, 0o644);
-  return true;
-}
-
 function instalarCron(ctx, fuso, avisos) {
   const caminhoCron = sobRaiz(ctx.raiz, DIRETORIO_CRON);
-  const removeuSystemd = limparSystemd(ctx);
-  const anterior = fs.existsSync(caminhoCron) ? fs.readFileSync(caminhoCron, "utf8") : null;
   const ambienteArquivos = ambienteDosArquivos(ctx);
+  const backupGoHabilitado =
+    formatoBackup(ctx) === "go" && ambienteArquivos.BACKUP_HABILITADO !== "false";
+  let textos = null;
+  if (backupGoHabilitado) {
+    sondarSystemdAcessivel(ctx);
+    textos = textosCandidatos(ctx);
+    pararTimersConcorrentes(ctx);
+  }
+  const removeuSystemd = limparSystemd(ctx, {
+    preservarCandidato: backupGoHabilitado,
+    preservarFalha: backupGoHabilitado,
+    exigirRecarga: backupGoHabilitado,
+  });
+  const anterior = fs.existsSync(caminhoCron) ? fs.readFileSync(caminhoCron, "utf8") : null;
+  let instalouUnidadesCandidatas = false;
+  if (backupGoHabilitado) {
+    instalouUnidadesCandidatas = instalarUnidadesCandidatasCron(ctx, textos);
+    if (
+      instalouUnidadesCandidatas ||
+      removeuSystemd ||
+      ctx.agendamentoPreparado?.recargaIncerta
+    ) {
+      systemctl(ctx, ["daemon-reload"], { rotulo: "recarregar o systemd" });
+    }
+  }
   const ambiente = {
     ...ambienteArquivos,
-    ...(formatoBackup(ctx) === "go" ? { BACKUP_HABILITADO: "false" } : {}),
     SERVIDOR_AMBIENTE_INJETADO: "true",
     APP_DIR: ctx.caminhos.appDir,
     APP_ENV_FILE: ctx.caminhos.appEnv,
@@ -1101,16 +1159,8 @@ function instalarCron(ctx, fuso, avisos) {
   if (ctx.configuracao.habilitarAtualizacoes) {
     ajustarLinhaAtualizacao(ctx, caminhoCron);
   }
-  let instalouBackupGo = false;
-  if (formatoBackup(ctx) === "go" && ambienteArquivos.BACKUP_HABILITADO !== "false") {
-    instalouBackupGo = ajustarLinhaBackupGo(
-      ctx,
-      caminhoCron,
-      ambienteArquivos.BACKUP_HORARIO || "30 2 * * *",
-    );
-  }
   const depois = fs.existsSync(caminhoCron) ? fs.readFileSync(caminhoCron, "utf8") : null;
-  const alterou = removeuSystemd || anterior !== depois;
+  const alterou = removeuSystemd || instalouUnidadesCandidatas || anterior !== depois;
   const acoes = [];
   if (removeuSystemd) {
     acoes.push(acao("Remove os timers antigos do systemd", null, true));
@@ -1131,13 +1181,9 @@ function instalarCron(ctx, fuso, avisos) {
       ),
     );
   }
-  if (instalouBackupGo) {
+  if (instalouUnidadesCandidatas) {
     acoes.push(
-      acao(
-        "Instala a entrada candidata do backup Go no cron",
-        `systemctl start --wait ${ENTRADA_CANDIDATA}`,
-        true,
-      ),
+      acao("Instala as unidades candidatas do backup Go para o cron", null, true),
     );
   }
   if (!alterou) {

@@ -130,11 +130,34 @@ validar_agendador() {
 }
 
 validar_agendador
-criar_diretorios
-chown -R "$SERVIDOR_USUARIO:$SERVIDOR_USUARIO" "$ESTADO_DIR" "$BACKUP_DIR" "$LOG_DIR"
-chmod +x "$DIR/agenda.sh" "$DIR/backup-banco.sh" "$DIR/backup-planilhas.sh" \
-  "$DIR/backup-planilhas-interno.sh" "$DIR/atualizar.sh" "$DIR/restaurar.sh" \
-  "$DIR/renovar-certificado.sh" "$DIR/compose.sh" 2>/dev/null || true
+formato_backup_atual="$(formatoConfigurado "$ESTADO_DIR")"
+if [ "$formato_backup_atual" = "go" ] && [ "$BACKUP_HABILITADO" = "true" ]; then
+  # A linha candidata depende do systemd de sistema e das unidades já
+  # provisionadas. Sem isso, o cron vigente é preservado: nada é alterado
+  # antes desta guarda, inclusive a custódia das áreas protegidas.
+  command -v systemctl >/dev/null 2>&1 &&
+    systemctl show-environment >/dev/null 2>&1 ||
+    erro "O systemd não está acessível para a entrada do backup Go; o cron vigente foi preservado."
+  unidades_go_dir="${UNIDADES_SISTEMA_DIR:-/etc/systemd/system}"
+  for unidade_go in \
+    "$unidades_go_dir/frequenciapp-manutencao-backup-entrada.service" \
+    "$unidades_go_dir/frequenciapp-manutencao-backup.service"; do
+    [ -f "$unidade_go" ] && [ ! -L "$unidade_go" ] ||
+      erro "A unidade $unidade_go não está provisionada; o cron vigente foi preservado."
+  done
+  for timer_go in frequenciapp-backup-banco.timer frequenciapp-manutencao-backup.timer; do
+    if systemctl is-active --quiet "$timer_go"; then
+      erro "O timer $timer_go continua ativo; o cron candidato não foi publicado."
+    fi
+  done
+  mkdir -p "$ESTADO_DIR" "$LOG_DIR" "$BACKUP_DIR"
+else
+  criar_diretorios
+  chown -R "$SERVIDOR_USUARIO:$SERVIDOR_USUARIO" "$ESTADO_DIR" "$BACKUP_DIR" "$LOG_DIR"
+  chmod +x "$DIR/agenda.sh" "$DIR/backup-banco.sh" "$DIR/backup-planilhas.sh" \
+    "$DIR/backup-planilhas-interno.sh" "$DIR/atualizar.sh" "$DIR/restaurar.sh" \
+    "$DIR/renovar-certificado.sh" "$DIR/compose.sh" 2>/dev/null || true
+fi
 
 linha_agenda=""
 linha_backup=""
@@ -146,12 +169,15 @@ if [ "$AGENDA_HABILITADA" = "true" ]; then
   linha_agenda="$AGENDA_HORARIO $SERVIDOR_USUARIO \"$APP_DIR/scripts/servidor/agenda.sh\" >>\"$LOG_DIR/agenda.log\" 2>&1"
 fi
 if [ "$BACKUP_HABILITADO" = "true" ]; then
-  case "$(formatoConfigurado "$ESTADO_DIR")" in
+  case "$formato_backup_atual" in
     legado|"")
       linha_backup="$BACKUP_HORARIO $SERVIDOR_USUARIO \"$APP_DIR/scripts/servidor/backup-banco.sh\" >>\"$LOG_DIR/backup.log\" 2>&1"
       ;;
+    go)
+      linha_backup="$BACKUP_HORARIO root /usr/bin/systemctl start --wait frequenciapp-manutencao-backup-entrada.service >>\"$LOG_DIR/backup.log\" 2>&1"
+      ;;
     *)
-      # Go ou marcador inválido: nenhum produtor legado é agendado.
+      # Marcador inválido: nenhum produtor é agendado.
       ;;
   esac
 fi
@@ -183,10 +209,10 @@ sed \
   -e "s|@LINHA_CERTBOT@|$(escapar_sed "$linha_certbot")|g" \
   "$modelo" | grep -v '^$' >"$cron_tmp"
 
-install -m 644 -o root -g root "$cron_tmp" /etc/cron.d/frequenciapp
+install -m 644 -o root -g root "$cron_tmp" "${CRON_DESTINO:-/etc/cron.d/frequenciapp}"
 rm -f "$cron_tmp"
 
-cat >/etc/logrotate.d/frequenciapp <<EOF
+cat >"${LOGROTATE_DESTINO:-/etc/logrotate.d/frequenciapp}" <<EOF
 $LOG_DIR/*.log {
     weekly
     rotate 12
@@ -197,11 +223,11 @@ $LOG_DIR/*.log {
     copytruncate
 }
 EOF
-chmod 644 /etc/logrotate.d/frequenciapp
+chmod 644 "${LOGROTATE_DESTINO:-/etc/logrotate.d/frequenciapp}"
 
 if command -v systemctl >/dev/null 2>&1; then
   systemctl reload cron 2>/dev/null || systemctl reload crond 2>/dev/null || true
 fi
 
 log "Cron instalado em /etc/cron.d/frequenciapp."
-log "Logrotate instalado em /etc/logrotate.d/frequenciapp."
+log "Logrotate instalado em ${LOGROTATE_DESTINO:-/etc/logrotate.d/frequenciapp}."
