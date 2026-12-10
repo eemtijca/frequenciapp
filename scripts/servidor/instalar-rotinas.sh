@@ -140,9 +140,6 @@ if [ "$formato_backup_atual" = "go" ]; then
     # que precisa existir, responder e ter as unidades carregadas. Arquivo
     # em disco sem recarga não prova unidade carregada.
     systemctl_efetivo="/usr/bin/systemctl"
-    if [ "${FA_TESTE_SYSTEMCTL_EFETIVO:-false}" = "true" ] && [ -n "${SYSTEMCTL_EFETIVO:-}" ]; then
-      systemctl_efetivo="$SYSTEMCTL_EFETIVO"
-    fi
     if [ ! -x "$systemctl_efetivo" ]; then
       erro "O cliente efetivo /usr/bin/systemctl não está disponível; o cron vigente foi preservado."
     fi
@@ -157,8 +154,8 @@ if [ "$formato_backup_atual" = "go" ]; then
       [ -f "$unidade_go" ] && [ ! -L "$unidade_go" ] ||
         erro "A unidade $unidade_go não está provisionada; o cron vigente foi preservado."
     done
-    if [ ! -x "${NOTIFICADOR_CAMINHO:-/usr/local/libexec/frequenciapp/notificar-falha}" ] ||
-      [ -L "${NOTIFICADOR_CAMINHO:-/usr/local/libexec/frequenciapp/notificar-falha}" ]; then
+    if [ ! -x /usr/local/libexec/frequenciapp/notificar-falha ] ||
+      [ -L /usr/local/libexec/frequenciapp/notificar-falha ]; then
       erro "O executável do notificador não está provisionado; o cron vigente foi preservado."
     fi
     for unidade_go in \
@@ -286,8 +283,7 @@ EOF
 chmod 644 "${LOGROTATE_DESTINO:-/etc/logrotate.d/frequenciapp}"
 
 if command -v systemctl >/dev/null 2>&1; then
-  "${SYSTEMCTL_EFETIVO:-/usr/bin/systemctl}" reload cron 2>/dev/null ||
-    "${SYSTEMCTL_EFETIVO:-/usr/bin/systemctl}" reload crond 2>/dev/null || true
+  /usr/bin/systemctl reload cron 2>/dev/null || /usr/bin/systemctl reload crond 2>/dev/null || true
 fi
 
 log "Cron instalado em /etc/cron.d/frequenciapp."

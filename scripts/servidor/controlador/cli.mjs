@@ -325,7 +325,7 @@ function instalar(args) {
   exclusivo(`${p.snapshot}/manifesto.json`, manifesto);
   p.manifestoSha256 = hash(fs.readFileSync(`${p.snapshot}/manifesto.json`));
   exclusivo(`${prefixo}/perfil.json`, p);
-  const entrada = `#!/bin/sh\n# Entrada fixa: não carrega ambiente do chamador.\nif [ "\${FA_TESTE_SYSTEMCTL_EFETIVO:-}" = "true" ]; then\n  exec /usr/bin/env -i PATH=${pathSistema} FA_TESTE_SYSTEMCTL_EFETIVO=true SYSTEMCTL_EFETIVO="\${SYSTEMCTL_EFETIVO:-}" NOTIFICADOR_CAMINHO="\${NOTIFICADOR_CAMINHO:-}" ${p.node} ${p.snapshot}/scripts/servidor/controlador/cli.mjs executar ${prefixo}/perfil.json "$@"\nfi\nexec /usr/bin/env -i PATH=${pathSistema} ${p.node} ${p.snapshot}/scripts/servidor/controlador/cli.mjs executar ${prefixo}/perfil.json "$@"\n`;
+  const entrada = `#!/bin/sh\n# Entrada fixa: não carrega ambiente do chamador.\nexec /usr/bin/env -i PATH=${pathSistema} ${p.node} ${p.snapshot}/scripts/servidor/controlador/cli.mjs executar ${prefixo}/perfil.json "$@"\n`;
   exclusivo(`${prefixo}/executar`, Buffer.from(entrada));
   fs.chmodSync(`${prefixo}/executar`, 0o700);
   sincronizar(`${prefixo}/executar`);
@@ -542,13 +542,6 @@ async function executar(arquivo, args, trancado) {
     env = lerAmbiente(p),
     acao = args[0],
     opcoes = args.slice(1);
-  // Somente o ambiente isolado de testes pode trocar o cliente efetivo ou o
-  // caminho do notificador; em produção os dois permanecem fixos.
-  if (process.env.FA_TESTE_SYSTEMCTL_EFETIVO === "true") {
-    env.FA_TESTE_SYSTEMCTL_EFETIVO = "true";
-    if (process.env.SYSTEMCTL_EFETIVO) env.SYSTEMCTL_EFETIVO = process.env.SYSTEMCTL_EFETIVO;
-    if (process.env.NOTIFICADOR_CAMINHO) env.NOTIFICADOR_CAMINHO = process.env.NOTIFICADOR_CAMINHO;
-  }
   // O wrapper público do checkout é só um despachante. Nunca executa código
   // antigo do prefixo nem transfere sua autorização para uma geração obsoleta.
   if (
@@ -558,20 +551,7 @@ async function executar(arquivo, args, trancado) {
     !aqui.startsWith(`${p.prefixo}/`)
   ) {
     const r = spawnSync(`${p.prefixo}/executar`, args, {
-      env: {
-        PATH: pathSistema,
-        ...(process.env.FA_TESTE_SYSTEMCTL_EFETIVO === "true"
-          ? {
-              FA_TESTE_SYSTEMCTL_EFETIVO: "true",
-              ...(process.env.SYSTEMCTL_EFETIVO
-                ? { SYSTEMCTL_EFETIVO: process.env.SYSTEMCTL_EFETIVO }
-                : {}),
-              ...(process.env.NOTIFICADOR_CAMINHO
-                ? { NOTIFICADOR_CAMINHO: process.env.NOTIFICADOR_CAMINHO }
-                : {}),
-            }
-          : {}),
-      },
+      env: { PATH: pathSistema },
       stdio: "inherit",
     });
     process.exitCode = r.status ?? 1;

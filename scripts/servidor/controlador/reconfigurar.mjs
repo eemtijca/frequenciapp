@@ -20,7 +20,8 @@ import {
   atualizarPoliticaMigracoes,
   configuracaoRotinas,
 } from "./contrato.mjs";
-import { gerarRotinas } from "./cron.mjs";
+import { gerarRotinas, verificarPrecondicoesBackupGo } from "./cron.mjs";
+import { formatoConfigurado } from "../backup-compat.mjs";
 
 const aqui = import.meta.dirname;
 const serializar = (valor) => Buffer.from(JSON.stringify(valor) + "\n");
@@ -185,7 +186,7 @@ function gerarSnapshot(p, operacao, atualizarControlador = true) {
 }
 function entrada(p) {
   return Buffer.from(
-    `#!/bin/sh\n# Entrada fixa: não carrega ambiente do chamador.\nif [ "\${FA_TESTE_SYSTEMCTL_EFETIVO:-}" = "true" ]; then\n  exec /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin FA_TESTE_SYSTEMCTL_EFETIVO=true SYSTEMCTL_EFETIVO="\${SYSTEMCTL_EFETIVO:-}" NOTIFICADOR_CAMINHO="\${NOTIFICADOR_CAMINHO:-}" ${p.node} ${p.snapshot}/scripts/servidor/controlador/cli.mjs executar ${p.prefixo}/perfil.json "$@"\nfi\nexec /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin ${p.node} ${p.snapshot}/scripts/servidor/controlador/cli.mjs executar ${p.prefixo}/perfil.json "$@"\n`,
+    `#!/bin/sh\n# Entrada fixa: não carrega ambiente do chamador.\nexec /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin ${p.node} ${p.snapshot}/scripts/servidor/controlador/cli.mjs executar ${p.prefixo}/perfil.json "$@"\n`,
   );
 }
 function registro(caminho, depois, modo) {
@@ -282,7 +283,8 @@ export function reconfigurarRotinas(arquivo, args) {
     else rotinas = reconhecer(p, destino, adotar);
     const app = atualizarSeletores(ler(p.appEnv, true), pedido.seletores),
       ops = atualizarSeletores(ler(p.opsEnv, true), pedido.seletores);
-    const desejado = gerarRotinas(p, { ...lerAmbiente(p), ...pedido.seletores });
+    const ambientePedido = { ...lerAmbiente(p), ...pedido.seletores };
+    const desejado = gerarRotinas(p, ambientePedido);
     const configCaminho = `${p.config}/instalador.json`;
     const configAntes = existe(configCaminho) ? ler(configCaminho, true) : null;
     const configDepois = configuracaoRotinas(configAntes, pedido.seletores);
@@ -306,6 +308,32 @@ export function reconfigurarRotinas(arquivo, args) {
         }),
       );
       return;
+    }
+    // Com o cron candidato em jogo (estado atual ou bytes congelados na
+    // intenção retomada), as mesmas pré-condições da confirmação direta
+    // valem antes de criar snapshot/intenção e antes de publicar.
+    {
+      const registroCron = retomada?.i.arquivos?.find((a) =>
+        a.caminho.endsWith("/cron.d/frequenciapp"),
+      );
+      const cronCongelado = registroCron
+        ? Buffer.from(registroCron.depois, "base64").toString("utf8")
+        : desejado.cron;
+      const cronTemEntradaGo = cronCongelado.includes(
+        "frequenciapp-manutencao-backup-entrada.service",
+      );
+      if (
+        formatoConfigurado(p.estado) === "go" &&
+        ((ambientePedido.BACKUP_HABILITADO ?? "true") === "true" || cronTemEntradaGo)
+      ) {
+        // O cron congelado com a entrada candidata exige a guarda mesmo
+        // quando o pedido desabilita o backup: a verificação não pode
+        // retornar cedo só porque o ambiente do pedido desligou a linha.
+        verificarPrecondicoesBackupGo(
+          p,
+          cronTemEntradaGo ? { ...ambientePedido, BACKUP_HABILITADO: "true" } : ambientePedido,
+        );
+      }
     }
     if (!retomada) {
       const operacao = randomUUID();

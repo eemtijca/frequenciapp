@@ -81,21 +81,18 @@ export function gerarRotinas(p, e = lerAmbiente(p)) {
   };
 }
 
-function clienteEfetivoCron() {
-  return process.env.FA_TESTE_SYSTEMCTL_EFETIVO === "true" && process.env.SYSTEMCTL_EFETIVO
-    ? process.env.SYSTEMCTL_EFETIVO
-    : "/usr/bin/systemctl";
-}
+const CLIENTE_EFETIVO_CRON = "/usr/bin/systemctl";
 
 // A confirmação em formato Go só publica o cron candidato com as mesmas
 // pré-condições do caminho direto: systemd efetivo acessível, unidades
 // candidatas e instância do notificador carregadas, executável provisionado
 // e timers concorrentes comprovadamente parados e não habilitados.
-function verificarPrecondicoesBackupGo(p, e) {
+export function verificarPrecondicoesBackupGo(p, e, deps = {}) {
   if (formatoConfigurado(p.estado) !== "go" || (e.BACKUP_HABILITADO ?? "true") !== "true") return;
-  const cliente = clienteEfetivoCron();
-  const executar = (argumentos) =>
-    spawnSync(cliente, argumentos, { encoding: "utf8", timeout: 10000 });
+  const executar =
+    deps.executar ||
+    ((argumentos) =>
+      spawnSync(CLIENTE_EFETIVO_CRON, argumentos, { encoding: "utf8", timeout: 10000 }));
   const sonda = executar(["show-environment"]);
   exigir(
     sonda.status === 0,
@@ -129,8 +126,7 @@ function verificarPrecondicoesBackupGo(p, e) {
     cargaFalha === "loaded" && fragmento === "/etc/systemd/system/frequenciapp-falha@.service",
     "A instância do notificador não está carregada do fragmento gerenciado; nada foi gravado.",
   );
-  const notificador =
-    process.env.NOTIFICADOR_CAMINHO || "/usr/local/libexec/frequenciapp/notificar-falha";
+  const notificador = deps.notificadorCaminho || "/usr/local/libexec/frequenciapp/notificar-falha";
   const info = fs.lstatSync(notificador, { throwIfNoEntry: false });
   exigir(
     info?.isFile() && !info.isSymbolicLink() && (info.mode & 0o111) !== 0,
