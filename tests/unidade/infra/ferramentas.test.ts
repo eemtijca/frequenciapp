@@ -161,7 +161,7 @@ describe("inventário de ferramentas", () => {
     const inventario = lerInventario();
     const arquivos = montarArquivos(inventario);
     const nome = ".github/workflows/servidor.yml";
-    arquivos[nome] = exigirArquivo(arquivos, nome).replace(
+    arquivos[nome] = exigirArquivo(arquivos, nome).replaceAll(
       "staticcheck@v0.8.2",
       "staticcheck@v0.8.1",
     );
@@ -172,7 +172,7 @@ describe("inventário de ferramentas", () => {
     const inventario = lerInventario();
     const arquivos = montarArquivos(inventario);
     const nome = ".github/workflows/servidor.yml";
-    arquivos[nome] = exigirArquivo(arquivos, nome).replace(
+    arquivos[nome] = exigirArquivo(arquivos, nome).replaceAll(
       "honnef.co/go/tools/cmd/staticcheck@v0.8.2",
       "honnef.co/go/tools/cmd/staticcheck",
     );
@@ -185,7 +185,7 @@ describe("inventário de ferramentas", () => {
     const inventario = lerInventario();
     const arquivos = montarArquivos(inventario);
     const nome = ".github/workflows/servidor.yml";
-    arquivos[nome] = exigirArquivo(arquivos, nome).replace(
+    arquivos[nome] = exigirArquivo(arquivos, nome).replaceAll(
       "staticcheck@v0.8.2",
       "staticcheck@v0.8.2-rc.1",
     );
