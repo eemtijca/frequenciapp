@@ -29,10 +29,22 @@ function prepararCaso(t, mudarAgenda) {
   const stub = path.join(dir, "stub");
   fs.mkdirSync(path.join(app, "agenda/cmd/frequenciapp-agenda"), { recursive: true });
   fs.mkdirSync(stub, { recursive: true });
-  fs.writeFileSync(path.join(stub, "politica-migracoes-auto.mjs"), "// Stub da política fora da guarda.\n");
+  fs.writeFileSync(
+    path.join(stub, "politica-migracoes-auto.mjs"),
+    "// Stub da política fora da guarda.\n",
+  );
   fs.writeFileSync(path.join(app, "agenda/cmd/frequenciapp-agenda/main.go"), "// base sintética\n");
   fs.writeFileSync(path.join(app, "nota.txt"), "base\n");
-  const git = (...args) => executarOk("git", ["-C", app, "-c", "user.name=Teste", "-c", "user.email=teste@example.invalid", ...args]);
+  const git = (...args) =>
+    executarOk("git", [
+      "-C",
+      app,
+      "-c",
+      "user.name=Teste",
+      "-c",
+      "user.email=teste@example.invalid",
+      ...args,
+    ]);
   git("init", "-q");
   git("add", "-A");
   git("commit", "-qm", "base sintética");
