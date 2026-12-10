@@ -480,6 +480,203 @@ test("retoma o temporário do cron após interrupção imediatamente antes do re
   }
 });
 
+function marcarFormatoGo(f) {
+  const p = JSON.parse(fs.readFileSync(f.perfil));
+  f.gravar(
+    `${p.estado}/formato-backup.json`,
+    JSON.stringify({ versao: 1, formato: "go", binario: `${f.bin}/docker` }) + "\n",
+  );
+}
+
+test("confirmação em formato Go sem cliente efetivo recusa antes de criar geração ou intenção", () => {
+  const f = fixture();
+  try {
+    marcarFormatoGo(f);
+    const antes = guardar(f);
+    const geracoes = `${f.prefixo}/geracoes`;
+    const geracoesAntes = fs.existsSync(geracoes) ? fs.readdirSync(geracoes) : [];
+    const journalAntes = fs.readdirSync(`${f.prefixo}/dados/journal`);
+    // O plano continua somente leitura: nenhuma sonda e nenhum arquivo novo.
+    const plano = f.executar(
+      process.execPath,
+      [f.cli, "reconfigurar-rotinas", f.perfil, "--plano"],
+      {
+        input: JSON.stringify({ seletores, destino: f.destino }),
+      },
+    );
+    f.ok(plano);
+    assert.equal(JSON.parse(plano.stdout).plano, true);
+    assert.deepEqual(guardar(f), antes);
+    recusa(comando(f), /systemd efetivo não está acessível/);
+    assert.deepEqual(guardar(f), antes);
+    assert.deepEqual(fs.existsSync(geracoes) ? fs.readdirSync(geracoes) : [], geracoesAntes);
+    assert.deepEqual(fs.readdirSync(`${f.prefixo}/dados/journal`), journalAntes);
+  } finally {
+    f.limpar();
+  }
+});
+
+function interromperAntesDoCron(f) {
+  const r = f.executar(
+    process.execPath,
+    ["--import", interromper, f.cli, "reconfigurar-rotinas", f.perfil, "--confirmar"],
+    {
+      input: JSON.stringify({ seletores, destino: f.destino }),
+      env: ambiente(f, { HOOK_ALVO: `${f.prefixo}/executar`, HOOK_MOMENTO: "antes" }),
+    },
+  );
+  assert.equal(r.signal, "SIGKILL", `${r.stdout}\n${r.stderr}`);
+  const pasta = fs
+    .readdirSync(`${f.prefixo}/dados/journal`)
+    .map((n) => `${f.prefixo}/dados/journal/${n}`)
+    .find((n) => !fs.existsSync(`${n}/concluida.json`));
+  assert.ok(pasta, "intenção pendente não encontrada");
+  return { cron: `${f.destino}/cron.d/frequenciapp`, intencao: `${pasta}/intencao.json` };
+}
+
+function congelarLinhaGo(f, { cron, intencao }) {
+  const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+  const i = JSON.parse(fs.readFileSync(intencao, "utf8"));
+  const registroCron = i.arquivos.find((a) => a.caminho === cron);
+  const cronNovo =
+    Buffer.from(registroCron.depois, "base64").toString("utf8") +
+    "30 2 * * * root /usr/bin/systemctl start --wait frequenciapp-manutencao-backup-entrada.service\n";
+  registroCron.depois = Buffer.from(cronNovo).toString("base64");
+  registroCron.depoisSha256 = hash(cronNovo);
+  const p = JSON.parse(fs.readFileSync(f.perfil));
+  const registroRotinas = i.arquivos.find((a) => a.caminho === `${p.dados}/rotinas.json`);
+  const rotinas = JSON.parse(Buffer.from(registroRotinas.depois, "base64").toString("utf8"));
+  rotinas.cronSha256 = hash(cronNovo);
+  const rotinasBytes = Buffer.from(JSON.stringify(rotinas) + "\n");
+  registroRotinas.depois = rotinasBytes.toString("base64");
+  registroRotinas.depoisSha256 = hash(rotinasBytes);
+  f.gravar(intencao, JSON.stringify(i) + "\n");
+}
+
+function conferirRecusaDaRetomada(f, intencao, motivo) {
+  const intencaoCongelada = fs.readFileSync(intencao);
+  const antes = guardar(f);
+  const journalAntes = fs.readdirSync(`${f.prefixo}/dados/journal`);
+  const geracoesAntes = fs.readdirSync(`${f.prefixo}/geracoes`);
+  recusa(comando(f), motivo);
+  assert.deepEqual(fs.readFileSync(intencao), intencaoCongelada);
+  assert.deepEqual(guardar(f), antes);
+  assert.deepEqual(fs.readdirSync(`${f.prefixo}/dados/journal`), journalAntes);
+  assert.deepEqual(fs.readdirSync(`${f.prefixo}/geracoes`), geracoesAntes);
+  assert.equal(fs.existsSync(path.join(path.dirname(intencao), "concluida.json")), false);
+}
+
+test("retomada verifica o cron Go congelado mesmo com backup desabilitado no ambiente", () => {
+  const f = fixture({ backupHabilitado: false });
+  try {
+    const pendente = interromperAntesDoCron(f);
+    congelarLinhaGo(f, pendente);
+    marcarFormatoGo(f);
+    conferirRecusaDaRetomada(f, pendente.intencao, /systemd efetivo não está acessível/);
+  } finally {
+    f.limpar();
+  }
+});
+
+test("retomada não publica cron Go congelado com marcador legado ou ausente", (t) => {
+  const f = fixture({ backupHabilitado: false });
+  t.after(f.limpar);
+  const pendente = interromperAntesDoCron(f);
+  congelarLinhaGo(f, pendente);
+  conferirRecusaDaRetomada(f, pendente.intencao, /cron.*incompatível com o formato vigente/i);
+  const { estado } = JSON.parse(fs.readFileSync(f.perfil));
+  fs.unlinkSync(`${estado}/formato-backup.json`);
+  conferirRecusaDaRetomada(f, pendente.intencao, /cron.*incompatível com o formato vigente/i);
+});
+
+test("retomada não publica cron legado congelado com marcador Go", (t) => {
+  const f = fixture();
+  t.after(f.limpar);
+  const { intencao } = interromperAntesDoCron(f);
+  marcarFormatoGo(f);
+  conferirRecusaDaRetomada(f, intencao, /cron.*incompatível com o formato vigente/i);
+});
+
+test("retomada sem backup agendado conclui após mudança de formato sem sondar systemd", (t) => {
+  const f = fixture({ backupHabilitado: false });
+  t.after(f.limpar);
+  const { cron, intencao } = interromperAntesDoCron(f);
+  const i = JSON.parse(fs.readFileSync(intencao));
+  const esperado = Buffer.from(i.arquivos.find((a) => a.caminho === cron).depois, "base64");
+  assert.doesNotMatch(esperado.toString(), /backup-banco|frequenciapp-manutencao-backup-entrada/);
+  marcarFormatoGo(f);
+  assert.equal(JSON.parse(f.ok(comando(f)).stdout).reconfigurado, true);
+  assert.deepEqual(fs.readFileSync(cron), esperado);
+  assert.ok(fs.existsSync(path.join(path.dirname(intencao), "concluida.json")));
+});
+
+function assertEntradaPura(caminho) {
+  const conteudo = fs.readFileSync(caminho, "utf8");
+  assert.doesNotMatch(
+    conteudo,
+    /FA_TESTE_SYSTEMCTL_EFETIVO|SYSTEMCTL_EFETIVO|NOTIFICADOR_CAMINHO|\/tmp\/fake/,
+  );
+  const linhas = conteudo.split("\n");
+  assert.equal(linhas.length, 4, conteudo);
+  assert.equal(linhas[0], "#!/bin/sh");
+  assert.equal(linhas[1], "# Entrada fixa: não carrega ambiente do chamador.");
+  assert.match(
+    linhas[2],
+    /^exec \/usr\/bin\/env -i PATH=\S+ \S+ \S+\/scripts\/servidor\/controlador\/cli\.mjs executar \S+\/perfil\.json "\$@"$/,
+  );
+  assert.equal(linhas[3], "");
+}
+
+test("marcadores do chamador não entram na entrada gerada na instalação nem na reconfiguração", () => {
+  const marcadores = {
+    FA_TESTE_SYSTEMCTL_EFETIVO: "true",
+    SYSTEMCTL_EFETIVO: "/tmp/fake-systemctl",
+    NOTIFICADOR_CAMINHO: "/tmp/fake-notificador",
+  };
+  const f1 = fixture({ adotar: false });
+  try {
+    f1.ok(
+      f1.executar(
+        process.execPath,
+        [
+          f1.cli,
+          "instalar",
+          "--fonte",
+          f1.app,
+          "--app",
+          f1.app,
+          "--config",
+          f1.config,
+          "--prefixo",
+          f1.prefixo,
+          "--operador",
+          "nobody",
+          "--bin-dir",
+          f1.bin,
+          "--confirmar",
+        ],
+        { env: ambiente(f1, marcadores) },
+      ),
+    );
+    assertEntradaPura(`${f1.prefixo}/executar`);
+  } finally {
+    f1.limpar();
+  }
+  const f2 = fixture();
+  try {
+    const novas = { ...seletores, AGENDA_HABILITADA: "true" };
+    f2.ok(
+      f2.executar(process.execPath, [f2.cli, "reconfigurar-rotinas", f2.perfil, "--confirmar"], {
+        input: JSON.stringify({ seletores: novas, destino: f2.destino }),
+        env: ambiente(f2, marcadores),
+      }),
+    );
+    assertEntradaPura(`${f2.prefixo}/executar`);
+  } finally {
+    f2.limpar();
+  }
+});
+
 test("plano e confirmação recusam geração anterior incompatível sem criar geração", () => {
   const f = fixture();
   try {

@@ -20,7 +20,7 @@ import {
   atualizarPoliticaMigracoes,
   configuracaoRotinas,
 } from "./contrato.mjs";
-import { gerarRotinas } from "./cron.mjs";
+import { gerarRotinas, verificarBackupDoCron } from "./cron.mjs";
 
 const aqui = import.meta.dirname;
 const serializar = (valor) => Buffer.from(JSON.stringify(valor) + "\n");
@@ -307,6 +307,15 @@ export function reconfigurarRotinas(arquivo, args) {
       );
       return;
     }
+    // A retomada publica a intenção, não o cron renderizado com o estado atual.
+    const cronDestino = `${destino}/cron.d/frequenciapp`;
+    const cronAPublicar = retomada
+      ? Buffer.from(
+          retomada.i.arquivos.find((a) => a.caminho === cronDestino).depois,
+          "base64",
+        ).toString("utf8")
+      : desejado.cron;
+    verificarBackupDoCron(p, cronAPublicar);
     if (!retomada) {
       const operacao = randomUUID();
       const geracao = gerarSnapshot(p, operacao);
@@ -325,7 +334,7 @@ export function reconfigurarRotinas(arquivo, args) {
         registro(p.opsEnv, ops, 0o600),
         registro(arquivo, serializar(q), 0o600),
         registro(`${p.prefixo}/executar`, entrada(q), 0o700),
-        registro(`${destino}/cron.d/frequenciapp`, Buffer.from(desejado.cron), 0o644),
+        registro(cronDestino, Buffer.from(cronAPublicar), 0o644),
         registro(`${destino}/logrotate.d/frequenciapp`, Buffer.from(desejado.logrotate), 0o644),
         registro(configCaminho, configDepois, 0o600),
         registro(

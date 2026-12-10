@@ -27,6 +27,12 @@ const DIRETORIO_UNIDADES = "/etc/systemd/system";
 const UNIDADE_FALHA = `${PREFIXO}-falha@.service`;
 const DIRETORIO_CRON = "/etc/cron.d/frequenciapp";
 const RAIZ_MODELOS = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+const CANDIDATO_BACKUP = "manutencao-backup";
+const CANDIDATO_SERVICO = `${PREFIXO}-${CANDIDATO_BACKUP}.service`;
+const CANDIDATO_TIMER = `${PREFIXO}-${CANDIDATO_BACKUP}.timer`;
+const ENTRADA_CANDIDATA = `${PREFIXO}-${CANDIDATO_BACKUP}-entrada.service`;
+const SYSTEMCTL_EFETIVO = "/usr/bin/systemctl";
+const INSTANCIA_FALHA_CANDIDATA = `${PREFIXO}-falha@${CANDIDATO_SERVICO}`;
 
 export const CALENDARIOS = new Map([
   ["agenda", "*-*-* *:0/5:00"],
@@ -102,10 +108,16 @@ export function preparar(ctx) {
   const tipo = resolverAgendador(ctx);
   // Leia antes de o executor substituir o registro anterior por uma nova tentativa.
   const anterior = ctx.estado?.etapas?.find((etapa) => etapa.id === id);
+  const notificadorCronGo =
+    tipo === "cron" &&
+    formatoBackup(ctx) === "go" &&
+    ambienteDosArquivos(ctx).BACKUP_HABILITADO !== "false";
   return {
     tipo,
-    notificador: tipo === "systemd" ? compilarNotificador(ctx, RAIZ_MODELOS) : null,
-    recargaIncerta: tipo === "systemd" && ["executando", "falhou"].includes(anterior?.estado),
+    notificador:
+      tipo === "systemd" || notificadorCronGo ? compilarNotificador(ctx, RAIZ_MODELOS) : null,
+    recargaIncerta:
+      ["systemd", "cron"].includes(tipo) && ["executando", "falhou"].includes(anterior?.estado),
   };
 }
 
@@ -215,6 +227,13 @@ function diretorioModelos(ctx) {
   return path.join(RAIZ_MODELOS, "infra", "servidor", "systemd");
 }
 
+function diretorioModelosCandidato(ctx) {
+  const base = path.join("infra", "servidor", "manutencao", "servico");
+  const preferido = path.join(ctx.raizRepositorio ?? RAIZ_MODELOS, base);
+  if (fs.existsSync(preferido)) return preferido;
+  return path.join(RAIZ_MODELOS, base);
+}
+
 function valoresComuns(ctx) {
   return {
     "@USUARIO@": ctx.usuarioServico,
@@ -248,13 +267,13 @@ function renderizar(texto, valores) {
   return saida;
 }
 
-function lerModelo(diretorio, nome) {
+function lerModelo(diretorio, nome, dica = "Confira o checkout em infra/servidor/systemd.") {
   const caminho = path.join(diretorio, nome);
   try {
     return fs.readFileSync(caminho, "utf8");
   } catch {
     throw falha("E_VALIDACAO", `O modelo de unidade ${nome} não foi encontrado.`, {
-      dica: "Confira o checkout em infra/servidor/systemd.",
+      dica,
       documentacao: "docs/instalador.md#agendador",
     });
   }
@@ -292,7 +311,7 @@ function gravarUnidade(ctx, caminho, conteudo) {
 }
 
 function systemctl(ctx, argumentos, opcoes = {}) {
-  const resultado = executarEtapa(ctx, "systemctl", argumentos, {
+  const resultado = executarEtapa(ctx, SYSTEMCTL_EFETIVO, argumentos, {
     timeout: opcoes.timeout ?? 30000,
   });
   if (resultado.status === 0 || opcoes.ignorarFalha) return resultado;
@@ -318,7 +337,7 @@ function timerHabilitado(ctx, nome) {
   return resultado.status === 0;
 }
 
-function removerPar(ctx, nome) {
+function removerPar(ctx, nome, opcoes = {}) {
   const diretorio = sobRaiz(ctx.raiz, DIRETORIO_UNIDADES);
   const timer = `${PREFIXO}-${nome}.timer`;
   const servico = `${PREFIXO}-${nome}.service`;
@@ -327,12 +346,187 @@ function removerPar(ctx, nome) {
     [path.join(diretorio, timer), timer],
     [path.join(diretorio, servico), null],
   ]) {
+    // Com parada exigida, o timer é consultado pelo nome mesmo sem
+    // fragmento na raiz gerenciada (pode ter vindo de outra raiz); apenas
+    // arquivos desta raiz são removidos.
+    if (unidade && opcoes.exigirParada) pararTimerCron(ctx, unidade);
     if (!fs.existsSync(arquivo)) continue;
-    if (unidade) systemctl(ctx, ["disable", "--now", unidade], { ignorarFalha: true });
+    if (unidade && !opcoes.exigirParada) {
+      systemctl(ctx, ["disable", "--now", unidade], { ignorarFalha: true });
+    }
     fs.unlinkSync(arquivo);
     removeu = true;
   }
   return removeu;
+}
+
+// A entrada candidata do cron depende do systemd de sistema ao vivo, não
+// apenas do binário presente: a sonda toca o barramento antes de qualquer
+// mutação no cron ou nas unidades vigentes.
+function sondarSystemdAcessivel(ctx) {
+  if (typeof ctx.comandoExiste === "function" && !ctx.comandoExiste("systemctl")) {
+    throw falha("E_VALIDACAO", "O systemd não está disponível para a entrada do backup Go.", {
+      dica: "Instale e inicie o systemd ou mantenha o formato legado antes de repetir.",
+      documentacao: "docs/instalador.md#agendador",
+    });
+  }
+  const sonda = executarEtapa(ctx, SYSTEMCTL_EFETIVO, ["show-environment"], { timeout: 10000 });
+  if (sonda.status !== 0) {
+    throw falha(
+      "E_VALIDACAO",
+      "O systemd efetivo não está acessível para a entrada do backup Go.",
+      {
+        dica: "Confira o serviço systemd do host antes de repetir; o cron vigente foi preservado.",
+        documentacao: "docs/instalador.md#agendador",
+      },
+    );
+  }
+}
+
+function erroConsultaTimer(ctx, nome) {
+  return falha(
+    "E_VALIDACAO",
+    `Não foi possível comprovar o estado do timer ${nome}; o cron não foi publicado.`,
+    { documentacao: "docs/instalador.md#agendador" },
+  );
+}
+
+// Distingue ausência/parada comprovadas de falha de consulta: qualquer
+// resposta fora dos estados conhecidos é inconclusiva e bloqueia.
+function estadoTimerCron(ctx, nome) {
+  const consulta = executarEtapa(
+    ctx,
+    SYSTEMCTL_EFETIVO,
+    ["show", nome, "--property=LoadState,ActiveState", "--value"],
+    { timeout: 10000 },
+  );
+  const linhas = String(consulta.stdout ?? "")
+    .split("\n")
+    .map((linha) => linha.trim())
+    .filter(Boolean);
+  const [carga, atividade] = linhas;
+  if (["active", "activating", "deactivating"].includes(atividade)) return "ativo";
+  if (
+    consulta.status === 0 &&
+    carga === "not-found" &&
+    ["inactive", "failed"].includes(atividade)
+  ) {
+    return "ausente";
+  }
+  if (consulta.status === 0 && carga === "loaded" && ["inactive", "failed"].includes(atividade)) {
+    return "parado";
+  }
+  throw erroConsultaTimer(ctx, nome);
+}
+
+function timerHabilitadoEfetivo(ctx, nome) {
+  const resultado = executarEtapa(ctx, SYSTEMCTL_EFETIVO, ["is-enabled", nome], {
+    timeout: 10000,
+  });
+  const texto = String(resultado.stdout ?? "").trim();
+  // Static/masked não podem ser habilitados pelo administrador nem disparam
+  // por si: não são habilitação efetiva concorrente quando inativos.
+  if (
+    resultado.status === 0 &&
+    ["enabled", "enabled-runtime", "linked", "linked-runtime"].includes(texto)
+  ) {
+    return true;
+  }
+  if (resultado.status === 0 && ["static", "masked"].includes(texto)) return false;
+  if (texto === "disabled") return false;
+  throw erroConsultaTimer(ctx, nome);
+}
+
+function pararTimerCron(ctx, nome) {
+  let estado = estadoTimerCron(ctx, nome);
+  if (estado === "ausente") return;
+  if (estado === "parado" && !timerHabilitadoEfetivo(ctx, nome)) return;
+  const parada = executarEtapa(ctx, SYSTEMCTL_EFETIVO, ["disable", "--now", nome], {
+    timeout: 30000,
+  });
+  if (parada.status !== 0) {
+    throw falha("E_VALIDACAO", `Não foi possível parar o timer ${nome}.`, {
+      dica: "Confira o systemd do host antes de repetir; o cron vigente foi preservado.",
+      documentacao: "docs/instalador.md#agendador",
+    });
+  }
+  estado = estadoTimerCron(ctx, nome);
+  if (estado === "ativo" || (estado !== "ausente" && timerHabilitadoEfetivo(ctx, nome))) {
+    throw falha(
+      "E_VALIDACAO",
+      `O timer ${nome} continua ativo ou habilitado; o cron não foi publicado.`,
+      { documentacao: "docs/instalador.md#agendador" },
+    );
+  }
+}
+
+function conferirUnidadesCarregadas(ctx, nomes) {
+  for (const nome of nomes) {
+    const consulta = executarEtapa(
+      ctx,
+      SYSTEMCTL_EFETIVO,
+      ["show", nome, "--property=LoadState,FragmentPath", "--value"],
+      { timeout: 10000 },
+    );
+    const linhas = String(consulta.stdout ?? "")
+      .split("\n")
+      .map((linha) => linha.trim())
+      .filter(Boolean);
+    const [carga, fragmento] = linhas;
+    const fragmentoEsperado = nome.startsWith(INSTANCIA_FALHA_CANDIDATA.split("@")[0])
+      ? path.join(sobRaiz(ctx.raiz, DIRETORIO_UNIDADES), UNIDADE_FALHA)
+      : fragmento;
+    if (
+      consulta.status !== 0 ||
+      carga !== "loaded" ||
+      !fragmento ||
+      fragmento !== fragmentoEsperado
+    ) {
+      throw falha(
+        "E_VALIDACAO",
+        `A unidade ${nome} não está carregada no systemd efetivo; o cron não foi publicado.`,
+        {
+          dica: "Confira o recarregamento das unidades antes de repetir.",
+          documentacao: "docs/instalador.md#agendador",
+        },
+      );
+    }
+  }
+}
+
+// Apagar o arquivo da unidade não prova que o timer parou. Timer concorrente
+// que não para bloqueia a publicação do novo cron.
+function pararTimersConcorrentes(ctx) {
+  for (const nome of [`${PREFIXO}-backup-banco.timer`, CANDIDATO_TIMER]) {
+    pararTimerCron(ctx, nome);
+  }
+}
+
+function textosCandidatos(ctx) {
+  const modelos = diretorioModelosCandidato(ctx);
+  const dica = "Confira o checkout em infra/servidor/manutencao/servico.";
+  return {
+    servico: lerModelo(modelos, CANDIDATO_SERVICO, dica),
+    entrada: lerModelo(modelos, ENTRADA_CANDIDATA, dica),
+  };
+}
+
+// No modo cron, o serviço principal e a entrada são compartilhados com a
+// linha do cron; o timer candidato continua sem instalação neste modo.
+function instalarUnidadesCandidatasCron(ctx, textos) {
+  const diretorio = sobRaiz(ctx.raiz, DIRETORIO_UNIDADES);
+  garantirDiretorio(diretorio, 0o755);
+  const alterouServico = gravarUnidade(
+    ctx,
+    path.join(diretorio, CANDIDATO_SERVICO),
+    textos.servico,
+  );
+  const alterouEntrada = gravarUnidade(
+    ctx,
+    path.join(diretorio, ENTRADA_CANDIDATA),
+    textos.entrada,
+  );
+  return alterouServico || alterouEntrada;
 }
 
 function renderizarUnidadeFalha(ctx, modelos, identidade = {}) {
@@ -801,6 +995,47 @@ function instalarSystemd(ctx, fuso, avisos, notificador) {
   let alterouArquivos = false;
 
   for (const servico of SERVICOS) {
+    if (servico.id === "backup-banco") {
+      if (formatoBackup(ctx) === "go") {
+        if (removerPar(ctx, servico.id, { exigirParada: true })) {
+          alterouArquivos = true;
+          acoes.push(acao(`Remove o agendamento de ${servico.titulo}`, null, true));
+        }
+        if (ambienteDosArquivos(ctx).BACKUP_HABILITADO === "false") {
+          if (removerPar(ctx, CANDIDATO_BACKUP, { exigirParada: true })) alterouArquivos = true;
+          continue;
+        }
+        // O par candidato é gravado sem habilitação: marcador, binários e
+        // unidades companheiras dependem do gate operacional de corte.
+        const modelosCandidato = diretorioModelosCandidato(ctx);
+        const dicaCandidato = "Confira o checkout em infra/servidor/manutencao/servico.";
+        const servicoCandidato = lerModelo(modelosCandidato, CANDIDATO_SERVICO, dicaCandidato);
+        const timerCandidato = lerModelo(modelosCandidato, CANDIDATO_TIMER, dicaCandidato);
+        const alterouServicoCandidato = gravarUnidade(
+          ctx,
+          path.join(diretorio, CANDIDATO_SERVICO),
+          servicoCandidato,
+        );
+        const alterouTimerCandidato = gravarUnidade(
+          ctx,
+          path.join(diretorio, CANDIDATO_TIMER),
+          timerCandidato,
+        );
+        if (alterouServicoCandidato || alterouTimerCandidato) {
+          alterouArquivos = true;
+          acoes.push(
+            acao("Instala o par candidato do backup Go sem habilitar o timer", null, true),
+          );
+        }
+        arquivos.push(CANDIDATO_SERVICO, CANDIDATO_TIMER);
+        timers.push({ nome: CANDIDATO_TIMER, alterado: alterouTimerCandidato, candidato: true });
+        continue;
+      }
+      if (removerPar(ctx, CANDIDATO_BACKUP, { exigirParada: true })) {
+        alterouArquivos = true;
+        acoes.push(acao("Remove o par candidato do backup Go", null, true));
+      }
+    }
     const instalar = deveInstalar(servico, ctx);
     if (!instalar) {
       if (removerPar(ctx, servico.id)) {
@@ -846,6 +1081,7 @@ function instalarSystemd(ctx, fuso, avisos, notificador) {
 
   let alterouTimer = false;
   for (const timer of timers) {
+    if (timer.candidato) continue;
     if (!timerHabilitado(ctx, timer.nome)) {
       systemctl(ctx, ["enable", timer.nome], { rotulo: `habilitar ${timer.nome}` });
       acoes.push(acao(`Habilita o timer ${timer.nome}`, `systemctl enable ${timer.nome}`, true));
@@ -883,7 +1119,7 @@ function instalarSystemd(ctx, fuso, avisos, notificador) {
   };
 }
 
-function limparSystemd(ctx) {
+function limparSystemd(ctx, opcoes = {}) {
   const diretorio = sobRaiz(ctx.raiz, DIRETORIO_UNIDADES);
   let removeu = false;
   let entradas;
@@ -893,12 +1129,19 @@ function limparSystemd(ctx) {
     return false;
   }
   for (const nome of entradas) {
+    const ehFalha = nome === `${PREFIXO}-falha@.service`;
+    // No cron candidato, o notificador é preservado: ele serve ao OnFailure
+    // das unidades do sistema e não é recriado pelo caminho cron.
+    if (ehFalha && opcoes.preservarFalha) continue;
     if (
-      nome !== `${PREFIXO}-falha@.service` &&
+      !ehFalha &&
       !new RegExp(
-        `^${PREFIXO}-(agenda|backup-banco|backup-planilhas|atualizar|certificado)\\.(service|timer)$`,
+        `^${PREFIXO}-(agenda|backup-banco|backup-planilhas|atualizar|certificado|manutencao-backup|manutencao-backup-entrada)\\.(service|timer)$`,
       ).test(nome)
     ) {
+      continue;
+    }
+    if (opcoes.preservarCandidato && (nome === CANDIDATO_SERVICO || nome === ENTRADA_CANDIDATA)) {
       continue;
     }
     if (nome.endsWith(".timer") && typeof ctx.comandoExiste === "function") {
@@ -910,7 +1153,11 @@ function limparSystemd(ctx) {
     removeu = true;
   }
   if (removeu && typeof ctx.comandoExiste === "function" && ctx.comandoExiste("systemctl")) {
-    systemctl(ctx, ["daemon-reload"], { ignorarFalha: true });
+    // Com recarga exigida, quem chama recarrega uma única vez ao final,
+    // depois de instalar as unidades substitutas; a falha é fatal ali.
+    if (!opcoes.exigirRecarga) {
+      systemctl(ctx, ["daemon-reload"], { ignorarFalha: true });
+    }
   }
   return removeu;
 }
@@ -970,11 +1217,48 @@ function ajustarLinhaAtualizacao(ctx, caminho) {
 
 function instalarCron(ctx, fuso, avisos) {
   const caminhoCron = sobRaiz(ctx.raiz, DIRETORIO_CRON);
-  const removeuSystemd = limparSystemd(ctx);
+  const ambienteArquivos = ambienteDosArquivos(ctx);
+  const backupGoHabilitado =
+    formatoBackup(ctx) === "go" && ambienteArquivos.BACKUP_HABILITADO !== "false";
+  let textos = null;
+  if (backupGoHabilitado) {
+    sondarSystemdAcessivel(ctx);
+    textos = textosCandidatos(ctx);
+    pararTimersConcorrentes(ctx);
+  }
+  const removeuSystemd = limparSystemd(ctx, {
+    preservarCandidato: backupGoHabilitado,
+    preservarFalha: backupGoHabilitado,
+    exigirRecarga: backupGoHabilitado,
+  });
   const anterior = fs.existsSync(caminhoCron) ? fs.readFileSync(caminhoCron, "utf8") : null;
+  let instalouUnidadesCandidatas = false;
+  if (backupGoHabilitado) {
+    instalouUnidadesCandidatas = instalarUnidadesCandidatasCron(ctx, textos);
+    const alterouFalha = gravarUnidade(
+      ctx,
+      caminhoUnidadeFalha(ctx),
+      renderizarUnidadeFalha(ctx, diretorioModelos(ctx)),
+    );
+    const alterouNotificador = provisionarNotificador(ctx, ctx.agendamentoPreparado?.notificador);
+    if (
+      instalouUnidadesCandidatas ||
+      alterouFalha ||
+      alterouNotificador ||
+      removeuSystemd ||
+      ctx.agendamentoPreparado?.recargaIncerta
+    ) {
+      systemctl(ctx, ["daemon-reload"], { rotulo: "recarregar o systemd" });
+    }
+    conferirUnidadesCarregadas(ctx, [
+      CANDIDATO_SERVICO,
+      ENTRADA_CANDIDATA,
+      INSTANCIA_FALHA_CANDIDATA,
+    ]);
+    instalouUnidadesCandidatas = instalouUnidadesCandidatas || alterouFalha || alterouNotificador;
+  }
   const ambiente = {
-    ...ambienteDosArquivos(ctx),
-    ...(formatoBackup(ctx) === "go" ? { BACKUP_HABILITADO: "false" } : {}),
+    ...ambienteArquivos,
     SERVIDOR_AMBIENTE_INJETADO: "true",
     APP_DIR: ctx.caminhos.appDir,
     APP_ENV_FILE: ctx.caminhos.appEnv,
@@ -1013,7 +1297,7 @@ function instalarCron(ctx, fuso, avisos) {
     ajustarLinhaAtualizacao(ctx, caminhoCron);
   }
   const depois = fs.existsSync(caminhoCron) ? fs.readFileSync(caminhoCron, "utf8") : null;
-  const alterou = removeuSystemd || anterior !== depois;
+  const alterou = removeuSystemd || instalouUnidadesCandidatas || anterior !== depois;
   const acoes = [];
   if (removeuSystemd) {
     acoes.push(acao("Remove os timers antigos do systemd", null, true));
@@ -1033,6 +1317,9 @@ function instalarCron(ctx, fuso, avisos) {
         true,
       ),
     );
+  }
+  if (instalouUnidadesCandidatas) {
+    acoes.push(acao("Instala as unidades candidatas do backup Go para o cron", null, true));
   }
   if (!alterou) {
     acoes.push(acao("As rotinas do FrequenciApp já estão no cron", null, false));

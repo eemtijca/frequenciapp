@@ -596,7 +596,7 @@ describe("canal definir release com aplicação", () => {
     assert.deepEqual(fs.readFileSync(caminhoEstado(raiz)), estadoAntes);
     assert.equal(chamadasDeScript(chamadas, "backup-banco.sh").length, 0);
     assert.equal(chamadasDeScript(chamadas, "atualizar.sh").length, 0);
-    assert.equal(chamadas.filter((item) => item.comando === "systemctl").length, 0);
+    assert.equal(chamadas.filter((item) => String(item.comando).endsWith("systemctl")).length, 0);
   });
 
   it("mesmo artefato com outra preferência grava só canal/tag mesmo com fonte anterior", () => {
@@ -622,7 +622,7 @@ describe("canal definir release com aplicação", () => {
     assert.equal(depois.commit, commits.B);
     assert.equal(chamadasDeScript(chamadas, "backup-banco.sh").length, 0);
     assert.equal(chamadasDeScript(chamadas, "atualizar.sh").length, 0);
-    assert.equal(chamadas.filter((item) => item.comando === "systemctl").length, 0);
+    assert.equal(chamadas.filter((item) => String(item.comando).endsWith("systemctl")).length, 0);
   });
 
   it("aceita migrações novas apenas com --permitir-migracoes", () => {
@@ -775,7 +775,7 @@ describe("canal definir com downgrade", () => {
     assert.deepEqual(fs.readFileSync(path.join(raiz, "etc/frequenciapp/ops.env")), opsAntes);
     assert.equal(chamadasDeScript(chamadas, "backup-banco.sh").length, 0);
     assert.equal(chamadasDeScript(chamadas, "atualizar.sh").length, 0);
-    assert.equal(chamadas.filter((item) => item.comando === "systemctl").length, 0);
+    assert.equal(chamadas.filter((item) => String(item.comando).endsWith("systemctl")).length, 0);
   });
 
   it("planeja downgrade autorizado com backup existente íntegro", () => {

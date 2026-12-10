@@ -114,13 +114,15 @@ O plano imprime as linhas de cron. Depois da revisão, repetir com `--confirmar`
 
 O cron do controlador usa a entrada `executar` e as ações estáveis `agenda`, `backup-banco`, `backup-planilhas`, `atualizar` e `renovar-certificado`. Os padrões são:
 
-| Rotina               | Ação                  | Padrão                                                          |
-| -------------------- | --------------------- | --------------------------------------------------------------- |
-| Agenda               | `agenda`              | `*/5 * * * *`, habilitada por `AGENDA_HABILITADA=true`.         |
-| Backup do banco      | `backup-banco`        | `30 2 * * *`, habilitado por `BACKUP_HABILITADO=true`.          |
-| Backup das planilhas | `backup-planilhas`    | `0 3 * * *`, habilitado por `BACKUP_PLANILHAS_HABILITADO=true`. |
-| Atualização          | `atualizar`           | `30 4 * * *`, desabilitada por `ATUALIZAR_HABILITADO=false`.    |
-| Certificado          | `renovar-certificado` | Nginx com ACME, horário de `CERTBOT_RENOVAR_HORARIO`.           |
+| Rotina               | Ação                                                                                             | Padrão                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| Agenda               | `agenda`                                                                                         | `*/5 * * * *`, habilitada por `AGENDA_HABILITADA=true`.         |
+| Backup do banco      | `backup-banco` no formato legado; entrada candidata via `systemctl start --wait` no formato `go` | `30 2 * * *`, habilitado por `BACKUP_HABILITADO=true`.          |
+| Backup das planilhas | `backup-planilhas`                                                                               | `0 3 * * *`, habilitado por `BACKUP_PLANILHAS_HABILITADO=true`. |
+| Atualização          | `atualizar`                                                                                      | `30 4 * * *`, desabilitada por `ATUALIZAR_HABILITADO=false`.    |
+| Certificado          | `renovar-certificado`                                                                            | Nginx com ACME, horário de `CERTBOT_RENOVAR_HORARIO`.           |
+
+Com `formato-backup.json` em `go`, a rotina de backup do banco não chama a entrada estável: o cron gerado tem uma única linha, no horário de `BACKUP_HORARIO`, executando como root `/usr/bin/systemctl start --wait frequenciapp-manutencao-backup-entrada.service`, com log em `backup.log` do perfil. Nenhuma linha chama `backup-banco` nem `backup-banco.sh` nesse formato. O plano (`--plano`) continua somente leitura. A ativação da entrada candidata depende do marcador, dos binários provisionados fora do checkout e das unidades companheiras; nenhum deles é criado por esta geração de cron. O ensaio agendado, a matriz de consumidores e a janela do corte permanecem no gate operacional.
 
 O instalador exige confirmação do fuso. `CRON_FUSO_SISTEMA` precisa ser igual a `TZ_APP`, ou `CRON_TZ` precisa ser aceito com `CRON_SUPORTA_TZ=true`. O cron do controlador não recarrega serviço nenhum; o daemon lê `/etc/cron.d`. O logrotate também não é recarregado.
 
@@ -143,6 +145,8 @@ A instalação das rotinas grava `dados/rotinas.json`, com alvo, destino e hashe
 Se o snapshot anterior conserva `atualizar.sh`/`backup-banco.sh` sem o par do produtor, a reconfiguração recusa a nova geração antes de publicar a entrada estável, inclusive já no `--plano`, somente leitura e sem montar nenhuma geração física em `geracoes/`; atualize a instalação a partir da fonte nova (readoção com novo snapshot) antes de reconfigurar. Na geração compatível sem marcador de formato, a primeira atualização pela entrada recém-publicada semeia o marcador legado durável antes da intenção e fixa no pin exatamente o ID/hash do conjunto produzido por essa tentativa. A primeira transição cria uma geração física em `geracoes/<uuid>/` e um perfil versão 2. Perfis versão 1 continuam aceitos como origem. A entrada estável aponta para a geração nova, e uma chamada da geração anterior é recusada depois da trava. O snapshot anterior, o journal e os pins permanecem no mesmo prefixo. A agenda transmite os seletores atuais por `compose exec -e`, sem depender de recriar o aplicativo.
 
 Antes de publicar qualquer arquivo ativo, uma intenção versão 1 registra em diretório privado os bytes e hashes anteriores e desejados. Cada publicação é atômica por arquivo e sincronizada; o conjunto não é uma troca atômica única. Uma interrupção bloqueia a entrada normal. A retomada repete o `aplicar --retomar` com as mesmas escolhas e só aceita arquivos que ainda correspondam exatamente ao estado antigo ou novo comprovado. Um terceiro valor, identidade divergente ou operação incerta alheia exige revisão, sem rollback nem limpeza automática. Os bytes da configuração na intenção são sensíveis e não devem entrar em logs públicos ou issues.
+
+Sob a trava, a retomada confere a linha de backup do banco no cron congelado da intenção. Se ela não corresponder ao formato vigente de backup, a retomada recusa antes de publicar qualquer arquivo e preserva a intenção para reconciliação administrativa. Se a linha Go for compatível, a retomada repete as verificações do systemd da confirmação inicial, mesmo se o ambiente atual não habilitar o backup. Uma intenção sem linha de backup do banco não exige essa sonda.
 
 ### Política de migrações automáticas
 

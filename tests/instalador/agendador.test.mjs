@@ -155,9 +155,48 @@ function simular(contexto, comando, argumentos, opcoes) {
   if (nome === "systemctl") {
     const acao = argumentos[0];
     const unidade = argumentos[1];
-    if (acao === "daemon-reload") return ok("");
+    if (
+      acao === "show" &&
+      argumentos.some((item) => String(item).includes("--property=LoadState"))
+    ) {
+      if (cenario.systemdInacessivel) return falha("Failed to connect to bus: Host is down");
+      if (unidade === "frequenciapp-falha@.service") {
+        return falha("Unit frequenciapp-falha@.service is not supposed to be instantiated");
+      }
+      if (argumentos.includes("--property=LoadState,FragmentPath")) {
+        if (cenario.unidadesNaoCarregadas?.has(unidade))
+          return ok("not-found\n/etc/systemd/system/x\n");
+        const fragmento = unidade.startsWith("frequenciapp-falha@")
+          ? path.join(raiz, "etc/systemd/system/frequenciapp-falha@.service")
+          : `/etc/systemd/system/${unidade}`;
+        return ok(`loaded\n${fragmento}\n`);
+      }
+      if (argumentos.includes("--property=LoadState,ActiveState")) {
+        if (cenario.falhaConsultaTimer) return falha("Failed to connect to bus: Host is down");
+        if (
+          unidade.endsWith(".timer") &&
+          !cenario.ativos.has(unidade) &&
+          !cenario.habilitados.has(unidade) &&
+          !fs.existsSync(path.join(raiz, "etc/systemd/system", unidade))
+        ) {
+          return ok("not-found\ninactive\n");
+        }
+        return ok(cenario.ativos.has(unidade) ? "loaded\nactive\n" : "loaded\ninactive\n");
+      }
+      if (cenario.unidadesNaoCarregadas?.has(unidade)) return ok("not-found\n");
+      return ok("loaded\n");
+    }
+    if (acao === "show-environment") {
+      return cenario.systemdInacessivel ? falha("Failed to connect to bus: Host is down") : ok("");
+    }
+    if (acao === "daemon-reload") {
+      return cenario.falhaRecarga ? falha("falha simulada no recarregamento") : ok("");
+    }
     if (acao === "is-enabled") {
-      return cenario.habilitados.has(unidade) ? ok("enabled\n") : falha("disabled");
+      if (cenario.estaticos?.has(unidade)) return ok("static\n");
+      return cenario.habilitados.has(unidade)
+        ? ok("enabled\n")
+        : { status: 1, stdout: "disabled\n", stderr: "", erro: null };
     }
     if (acao === "enable") {
       if (cenario.falhaTimer) return falha("falha simulada ao habilitar");
@@ -165,7 +204,10 @@ function simular(contexto, comando, argumentos, opcoes) {
       return ok("");
     }
     if (acao === "is-active") {
-      return cenario.ativos.has(unidade) ? ok("active\n") : { ...falha("inactive"), status: 3 };
+      if (cenario.falhaConsultaTimer) return falha("Failed to connect to bus: Host is down");
+      return cenario.ativos.has(unidade)
+        ? ok("active\n")
+        : { status: 3, stdout: "inactive\n", stderr: "", erro: null };
     }
     if (acao === "start" || acao === "restart") {
       if (cenario.falhaTimer) return falha("falha simulada ao iniciar");
@@ -174,8 +216,9 @@ function simular(contexto, comando, argumentos, opcoes) {
       return ok("");
     }
     if (acao === "disable") {
-      cenario.ativos.delete(unidade);
-      cenario.habilitados.delete(unidade);
+      if (cenario.falhaDesativarTimer) return falha("falha simulada ao desativar o timer");
+      cenario.ativos.delete(argumentos.at(-1));
+      cenario.habilitados.delete(argumentos.at(-1));
       return ok("");
     }
     return ok("");
@@ -191,10 +234,22 @@ function simular(contexto, comando, argumentos, opcoes) {
         `0 3 * * * frequenciapp "${appDir}/scripts/servidor/backup-planilhas.sh" >>"${logDir}/backup-planilhas.log" 2>&1`,
       ];
       if (opcoes.env?.BACKUP_HABILITADO !== "false") {
+        let formatoGo = false;
+        try {
+          formatoGo =
+            JSON.parse(
+              fs.readFileSync(
+                path.join(opcoes.env?.ESTADO_DIR ?? "", "formato-backup.json"),
+                "utf8",
+              ),
+            ).formato === "go";
+        } catch {}
         linhas.splice(
           2,
           0,
-          `30 2 * * * frequenciapp "${appDir}/scripts/servidor/backup-banco.sh" >>"${logDir}/backup.log" 2>&1`,
+          formatoGo
+            ? `30 2 * * * root /usr/bin/systemctl start --wait frequenciapp-manutencao-backup-entrada.service >>"${logDir}/backup.log" 2>&1`
+            : `30 2 * * * frequenciapp "${appDir}/scripts/servidor/backup-banco.sh" >>"${logDir}/backup.log" 2>&1`,
         );
       }
       if (opcoes.env?.ATUALIZAR_HABILITADO === "true") {
@@ -285,27 +340,158 @@ describe("agendador systemd", () => {
       agendador.CALENDARIOS.size,
     );
     assert.ok(
-      chamadas.some((item) => item.comando === "systemctl" && item.argumentos[0] === "enable"),
+      chamadas.some(
+        (item) => String(item.comando).endsWith("systemctl") && item.argumentos[0] === "enable",
+      ),
     );
     assert.ok(
-      chamadas.some((item) => item.comando === "systemctl" && item.argumentos[0] === "start"),
+      chamadas.some(
+        (item) => String(item.comando).endsWith("systemctl") && item.argumentos[0] === "start",
+      ),
     );
     assert.equal(contemSegredo(resultado), false);
   });
 
-  it("não recria o produtor de backup legado quando o formato é Go", () => {
+  it("instala o par candidato e remove o legado quando o formato é Go", () => {
     const { raiz, caminhos } = prepararRaiz();
     escrever(
       path.join(caminhos.estadoDir, "formato-backup.json"),
       JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
     );
+    escrever(unidade(raiz, "frequenciapp-backup-banco.timer"), "timer legado\n", 0o644);
+    escrever(unidade(raiz, "frequenciapp-backup-banco.service"), "servico legado\n", 0o644);
     const cenario = criarCenario();
-    const { ctx } = criarCtx(raiz, cenario);
+    const { ctx, chamadas } = criarCtx(raiz, cenario);
     const resultado = executarAgendador(ctx);
     assert.equal(resultado.estado, "concluida");
     assert.equal(resultado.detalhes.timers.includes("frequenciapp-backup-banco.timer"), false);
+    assert.equal(resultado.detalhes.timers.includes("frequenciapp-manutencao-backup.timer"), true);
     assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.timer")), false);
     assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.service")), false);
+    assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-manutencao-backup.timer")));
+    assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-manutencao-backup.service")));
+    assert.equal(
+      fs.existsSync(unidade(raiz, "frequenciapp-manutencao-backup-entrada.service")),
+      false,
+    );
+    const servicoCandidato = ler(unidade(raiz, "frequenciapp-manutencao-backup.service"));
+    assert.match(
+      servicoCandidato,
+      /^ExecStart=\/usr\/local\/libexec\/frequenciapp\/frequenciapp-lancador-backup backup agendado$/m,
+    );
+    const timerCandidato = ler(unidade(raiz, "frequenciapp-manutencao-backup.timer"));
+    assert.match(timerCandidato, /^Unit=frequenciapp-manutencao-backup\.service$/m);
+    assert.equal(
+      chamadas.some(
+        (item) =>
+          String(item.comando).endsWith("systemctl") &&
+          ["enable", "start", "restart"].includes(item.argumentos[0]) &&
+          item.argumentos[1] === "frequenciapp-manutencao-backup.timer",
+      ),
+      false,
+    );
+
+    const segundo = criarCtx(raiz, cenario);
+    const repetido = executarAgendador(segundo.ctx);
+    assert.equal(repetido.detalhes.semMudancas, true);
+    assert.equal(
+      segundo.chamadas.some(
+        (item) =>
+          String(item.comando).endsWith("systemctl") && item.argumentos[0] === "daemon-reload",
+      ),
+      false,
+    );
+  });
+
+  it("não remove o timer legado no systemd Go quando a parada falha", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(
+      path.join(caminhos.estadoDir, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
+    );
+    escrever(unidade(raiz, "frequenciapp-backup-banco.timer"), "timer legado\n", 0o644);
+    escrever(unidade(raiz, "frequenciapp-backup-banco.service"), "servico legado\n", 0o644);
+    const cenario = criarCenario({
+      falhaDesativarTimer: true,
+      ativos: new Set(["frequenciapp-backup-banco.timer"]),
+    });
+    const { ctx } = criarCtx(raiz, cenario);
+    assert.throws(
+      () => executarAgendador(ctx),
+      (erro) => erro.codigo === "E_VALIDACAO",
+    );
+    assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.timer")));
+    assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.service")));
+  });
+
+  it("para timer carregado sem fragmento local na troca para Go via systemd", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(
+      path.join(caminhos.estadoDir, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
+    );
+    const cenario = criarCenario({
+      ativos: new Set(["frequenciapp-backup-banco.timer"]),
+      habilitados: new Set(["frequenciapp-backup-banco.timer"]),
+    });
+    const { ctx, chamadas } = criarCtx(raiz, cenario);
+    const resultado = executarAgendador(ctx);
+    assert.equal(resultado.estado, "concluida");
+    assert.ok(
+      chamadas.some(
+        (item) =>
+          item.comando === "/usr/bin/systemctl" &&
+          item.argumentos[0] === "disable" &&
+          item.argumentos.includes("frequenciapp-backup-banco.timer"),
+      ),
+    );
+    assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.timer")), false);
+    assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-manutencao-backup.service")));
+  });
+
+  it("mantém o par legado e remove o candidato quando o formato é legado", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(
+      path.join(caminhos.estadoDir, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "legado" }) + "\n",
+    );
+    escrever(unidade(raiz, "frequenciapp-manutencao-backup.timer"), "timer candidato\n", 0o644);
+    escrever(unidade(raiz, "frequenciapp-manutencao-backup.service"), "servico candidato\n", 0o644);
+    const cenario = criarCenario({
+      estaticos: new Set(["frequenciapp-manutencao-backup.timer"]),
+    });
+    const { ctx } = criarCtx(raiz, cenario);
+    const resultado = executarAgendador(ctx);
+    assert.equal(resultado.estado, "concluida");
+    assert.equal(resultado.detalhes.timers.includes("frequenciapp-backup-banco.timer"), true);
+    assert.equal(resultado.detalhes.timers.includes("frequenciapp-manutencao-backup.timer"), false);
+    assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.timer")));
+    assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.service")));
+    assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-manutencao-backup.timer")), false);
+    assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-manutencao-backup.service")), false);
+    assert.match(ler(unidade(raiz, "frequenciapp-backup-banco.service")), /backup-banco\.sh/);
+  });
+
+  it("retoma recarregando o systemd após falha de daemon-reload com arquivos em disco", () => {
+    const { raiz } = prepararRaiz();
+    const cenario = criarCenario({ falhaRecarga: true });
+    const primeiro = criarCtx(raiz, cenario);
+    assert.throws(
+      () => executarAgendador(primeiro.ctx),
+      (erro) => erro.codigo === "E_VALIDACAO",
+    );
+    assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.service")));
+    cenario.falhaRecarga = false;
+    const segundo = criarCtx(raiz, cenario);
+    segundo.ctx.estado = { etapas: [{ id: "agendador", estado: "falhou" }] };
+    const resultado = executarAgendador(segundo.ctx);
+    assert.equal(resultado.estado, "concluida");
+    assert.ok(
+      segundo.chamadas.some(
+        (item) =>
+          String(item.comando).endsWith("systemctl") && item.argumentos[0] === "daemon-reload",
+      ),
+    );
   });
 
   it("troca o ExecStart do template instalado sem reiniciar os timers existentes", () => {
@@ -324,9 +510,9 @@ describe("agendador systemd", () => {
     assert.match(ler(caminho), /^ExecStart="[^"\n]+\/libexec\/frequenciapp\/notificar-falha" %i$/m);
     assert.deepEqual(
       chamadas
-        .filter((item) => item.comando === "systemctl")
+        .filter((item) => String(item.comando).endsWith("systemctl"))
         .map((item) => item.argumentos[0])
-        .filter((acao) => !acao.startsWith("is-")),
+        .filter((acao) => !acao.startsWith("is-") && acao !== "show"),
       ["daemon-reload"],
     );
   });
@@ -389,7 +575,7 @@ describe("agendador systemd", () => {
     for (const acao of ["daemon-reload", "enable", "start", "restart"]) {
       assert.equal(
         segundo.chamadas.filter(
-          (item) => item.comando === "systemctl" && item.argumentos[0] === acao,
+          (item) => String(item.comando).endsWith("systemctl") && item.argumentos[0] === acao,
         ).length,
         0,
         acao,
@@ -537,7 +723,7 @@ describe("agendador cron", () => {
     assert.match(textoFinal, /atualizar\.sh" --modo main/);
   });
 
-  it("não recria a linha de backup no cron quando o formato é Go", () => {
+  it("instala uma única entrada candidata no cron quando o formato é Go", () => {
     const { raiz, caminhos } = prepararRaiz();
     escrever(
       path.join(caminhos.estadoDir, "formato-backup.json"),
@@ -545,7 +731,7 @@ describe("agendador cron", () => {
     );
     const cenario = criarCenario({
       iniciador: "openrc",
-      temSystemctl: false,
+      temSystemctl: true,
       fusoHost: "America/Fortaleza",
       permitirInstavel: true,
       configuracao: { agendador: "cron" },
@@ -557,9 +743,278 @@ describe("agendador cron", () => {
       (item) =>
         item.comando === "bash" && String(item.argumentos[0]).endsWith("instalar-rotinas.sh"),
     );
-    assert.equal(chamada.opcoes.env.BACKUP_HABILITADO, "false");
-    const texto = ler(path.join(raiz, "etc/cron.d/frequenciapp"));
+    // O Bash é a única fonte da linha: o Node não força BACKUP_HABILITADO=false.
+    assert.equal(chamada.opcoes.env.BACKUP_HABILITADO, undefined);
+    assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-manutencao-backup.service")));
+    assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-manutencao-backup-entrada.service")));
+    // Sem notificador prévio, o caminho Go provisiona unidade e executável.
+    assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-falha@.service")));
+    assert.ok(fs.existsSync(path.join(raiz, "usr/local/libexec/frequenciapp/notificar-falha")));
+    const caminhoCron = path.join(raiz, "etc/cron.d/frequenciapp");
+    const texto = ler(caminhoCron);
     assert.equal(texto.includes("backup-banco.sh"), false);
+    const entradas = texto
+      .split("\n")
+      .filter((linha) => linha.includes("frequenciapp-manutencao-backup-entrada.service"));
+    assert.equal(entradas.length, 1);
+    assert.match(
+      entradas[0],
+      /^30 2 \* \* \* root \/usr\/bin\/systemctl start --wait frequenciapp-manutencao-backup-entrada\.service /,
+    );
+
+    const segundo = criarCtx(raiz, cenario);
+    const repetido = executarAgendador(segundo.ctx);
+    assert.equal(repetido.detalhes.semMudancas, true);
+    const textoFinal = ler(caminhoCron);
+    assert.equal(
+      textoFinal
+        .split("\n")
+        .filter((linha) => linha.includes("frequenciapp-manutencao-backup-entrada.service")).length,
+      1,
+    );
+    assert.equal(textoFinal.includes("backup-banco.sh"), false);
+  });
+
+  it("recusa cron Go com systemd inacessível antes de mutar cron e unidades", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(
+      path.join(caminhos.estadoDir, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
+    );
+    escrever(path.join(raiz, "etc/cron.d/frequenciapp"), "cron anterior\n", 0o644);
+    escrever(unidade(raiz, "frequenciapp-manutencao-backup.service"), "servico anterior\n", 0o644);
+    const cenario = criarCenario({
+      iniciador: "openrc",
+      temSystemctl: true,
+      systemdInacessivel: true,
+      permitirInstavel: true,
+      configuracao: { agendador: "cron" },
+    });
+    const { ctx, chamadas } = criarCtx(raiz, cenario);
+    assert.throws(
+      () => executarAgendador(ctx),
+      (erro) => erro.codigo === "E_VALIDACAO",
+    );
+    assert.equal(ler(path.join(raiz, "etc/cron.d/frequenciapp")), "cron anterior\n");
+    assert.equal(
+      ler(unidade(raiz, "frequenciapp-manutencao-backup.service")),
+      "servico anterior\n",
+    );
+    assert.equal(
+      chamadas.some(
+        (item) =>
+          item.comando === "bash" && String(item.argumentos[0]).endsWith("instalar-rotinas.sh"),
+      ),
+      false,
+    );
+  });
+
+  it("não publica cron Go quando o timer concorrente não para", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(
+      path.join(caminhos.estadoDir, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
+    );
+    escrever(path.join(raiz, "etc/cron.d/frequenciapp"), "cron anterior\n", 0o644);
+    escrever(unidade(raiz, "frequenciapp-backup-banco.timer"), "timer legado\n", 0o644);
+    const cenario = criarCenario({
+      iniciador: "openrc",
+      temSystemctl: true,
+      falhaDesativarTimer: true,
+      ativos: new Set(["frequenciapp-backup-banco.timer"]),
+      permitirInstavel: true,
+      configuracao: { agendador: "cron" },
+    });
+    const { ctx, chamadas } = criarCtx(raiz, cenario);
+    assert.throws(
+      () => executarAgendador(ctx),
+      (erro) => erro.codigo === "E_VALIDACAO",
+    );
+    assert.equal(ler(path.join(raiz, "etc/cron.d/frequenciapp")), "cron anterior\n");
+    assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.timer")));
+    assert.equal(
+      chamadas.some(
+        (item) =>
+          item.comando === "bash" && String(item.argumentos[0]).endsWith("instalar-rotinas.sh"),
+      ),
+      false,
+    );
+  });
+
+  it("recusa cron Go quando a consulta ao timer é inconclusiva", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(
+      path.join(caminhos.estadoDir, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
+    );
+    escrever(path.join(raiz, "etc/cron.d/frequenciapp"), "cron anterior\n", 0o644);
+    escrever(unidade(raiz, "frequenciapp-backup-banco.timer"), "timer legado\n", 0o644);
+    const cenario = criarCenario({
+      iniciador: "openrc",
+      temSystemctl: true,
+      falhaConsultaTimer: true,
+      ativos: new Set(["frequenciapp-backup-banco.timer"]),
+      permitirInstavel: true,
+      configuracao: { agendador: "cron" },
+    });
+    const { ctx, chamadas } = criarCtx(raiz, cenario);
+    assert.throws(
+      () => executarAgendador(ctx),
+      (erro) => erro.codigo === "E_VALIDACAO",
+    );
+    assert.equal(ler(path.join(raiz, "etc/cron.d/frequenciapp")), "cron anterior\n");
+    assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-backup-banco.timer")));
+    assert.equal(
+      chamadas.some(
+        (item) =>
+          item.comando === "bash" && String(item.argumentos[0]).endsWith("instalar-rotinas.sh"),
+      ),
+      false,
+    );
+  });
+
+  it("recusa cron Go quando a unidade candidata não está carregada", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(
+      path.join(caminhos.estadoDir, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
+    );
+    escrever(path.join(raiz, "etc/cron.d/frequenciapp"), "cron anterior\n", 0o644);
+    const cenario = criarCenario({
+      iniciador: "openrc",
+      temSystemctl: true,
+      unidadesNaoCarregadas: new Set(["frequenciapp-manutencao-backup-entrada.service"]),
+      permitirInstavel: true,
+      configuracao: { agendador: "cron" },
+    });
+    const { ctx, chamadas } = criarCtx(raiz, cenario);
+    assert.throws(
+      () => executarAgendador(ctx),
+      (erro) => erro.codigo === "E_VALIDACAO",
+    );
+    assert.equal(ler(path.join(raiz, "etc/cron.d/frequenciapp")), "cron anterior\n");
+    assert.equal(
+      chamadas.some(
+        (item) =>
+          item.comando === "bash" && String(item.argumentos[0]).endsWith("instalar-rotinas.sh"),
+      ),
+      false,
+    );
+  });
+
+  it("retoma a recarga no cron Go após daemon-reload falhar", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(
+      path.join(caminhos.estadoDir, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
+    );
+    escrever(path.join(raiz, "etc/cron.d/frequenciapp"), "cron anterior\n", 0o644);
+    const cenario = criarCenario({
+      iniciador: "openrc",
+      temSystemctl: true,
+      falhaRecarga: true,
+      permitirInstavel: true,
+      configuracao: { agendador: "cron" },
+    });
+    const primeiro = criarCtx(raiz, cenario);
+    assert.throws(
+      () => executarAgendador(primeiro.ctx),
+      (erro) => erro.codigo === "E_VALIDACAO",
+    );
+    assert.equal(ler(path.join(raiz, "etc/cron.d/frequenciapp")), "cron anterior\n");
+    assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-manutencao-backup-entrada.service")));
+    cenario.falhaRecarga = false;
+    const segundo = criarCtx(raiz, cenario);
+    segundo.ctx.estado = { etapas: [{ id: "agendador", estado: "falhou" }] };
+    const resultado = executarAgendador(segundo.ctx);
+    assert.equal(resultado.estado, "concluida");
+    assert.ok(
+      segundo.chamadas.some(
+        (item) =>
+          String(item.comando).endsWith("systemctl") && item.argumentos[0] === "daemon-reload",
+      ),
+    );
+    const texto = ler(path.join(raiz, "etc/cron.d/frequenciapp"));
+    assert.equal(
+      texto
+        .split("\n")
+        .filter((linha) => linha.includes("frequenciapp-manutencao-backup-entrada.service")).length,
+      1,
+    );
+  });
+
+  it("provisiona o notificador na instalação Go em cron e mantém a repetição", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(
+      path.join(caminhos.estadoDir, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
+    );
+    escrever(unidade(raiz, "frequenciapp-falha@.service"), "notificador anterior\n", 0o644);
+    const cenario = criarCenario({
+      iniciador: "openrc",
+      temSystemctl: true,
+      permitirInstavel: true,
+      configuracao: { agendador: "cron" },
+    });
+    const { ctx } = criarCtx(raiz, cenario);
+    executarAgendador(ctx);
+    const falhaInstalada = ler(unidade(raiz, "frequenciapp-falha@.service"));
+    assert.notEqual(falhaInstalada, "notificador anterior\n");
+    assert.match(falhaInstalada, /notificar-falha/);
+    assert.ok(fs.existsSync(unidade(raiz, "frequenciapp-manutencao-backup-entrada.service")));
+
+    const segundo = criarCtx(raiz, cenario);
+    const repetido = executarAgendador(segundo.ctx);
+    assert.equal(repetido.detalhes.semMudancas, true);
+    assert.equal(ler(unidade(raiz, "frequenciapp-falha@.service")), falhaInstalada);
+  });
+
+  it("migra timer candidato estático e inativo ao publicar o cron Go", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(
+      path.join(caminhos.estadoDir, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
+    );
+    escrever(unidade(raiz, "frequenciapp-manutencao-backup.timer"), "timer candidato\n", 0o644);
+    const cenario = criarCenario({
+      iniciador: "openrc",
+      temSystemctl: true,
+      estaticos: new Set(["frequenciapp-manutencao-backup.timer"]),
+      permitirInstavel: true,
+      configuracao: { agendador: "cron" },
+    });
+    const { ctx } = criarCtx(raiz, cenario);
+    const resultado = executarAgendador(ctx);
+    assert.equal(resultado.detalhes.agendador, "cron");
+    assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-manutencao-backup.timer")), false);
+    const texto = ler(path.join(raiz, "etc/cron.d/frequenciapp"));
+    assert.equal(
+      texto
+        .split("\n")
+        .filter((linha) => linha.includes("frequenciapp-manutencao-backup-entrada.service")).length,
+      1,
+    );
+  });
+
+  it("mantém a linha legada no cron quando o formato é legado", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(
+      path.join(caminhos.estadoDir, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "legado" }) + "\n",
+    );
+    const cenario = criarCenario({
+      iniciador: "openrc",
+      temSystemctl: false,
+      fusoHost: "America/Fortaleza",
+      permitirInstavel: true,
+      configuracao: { agendador: "cron" },
+    });
+    const { ctx } = criarCtx(raiz, cenario);
+    const resultado = executarAgendador(ctx);
+    assert.equal(resultado.detalhes.agendador, "cron");
+    const texto = ler(path.join(raiz, "etc/cron.d/frequenciapp"));
+    assert.equal(texto.split("\n").filter((linha) => linha.includes("backup-banco.sh")).length, 1);
+    assert.equal(texto.includes("frequenciapp-manutencao-backup-entrada.service"), false);
   });
 });
 

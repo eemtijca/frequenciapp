@@ -1,7 +1,13 @@
 // Gera cron e logrotate apenas para a entrada fixa do perfil adotado.
 import fs from "node:fs";
+import { spawnSync } from "node:child_process";
 import { exigir, protegido, exclusivo, lerAmbiente, sincronizar, hash } from "./contrato.mjs";
 import { formatoConfigurado } from "../backup-compat.mjs";
+
+const CLIENTE_EFETIVO_CRON = "/usr/bin/systemctl";
+const UNIDADE_ENTRADA_BACKUP = "frequenciapp-manutencao-backup-entrada.service";
+const COMANDO_BACKUP_GO = `${CLIENTE_EFETIVO_CRON} start --wait ${UNIDADE_ENTRADA_BACKUP}`;
+const ACAO_BACKUP_LEGADO = "backup-banco";
 
 export function gerarRotinas(p, e = lerAmbiente(p)) {
   const entrada = `${p.prefixo}/executar`;
@@ -35,15 +41,25 @@ export function gerarRotinas(p, e = lerAmbiente(p)) {
       linhas.push(`${horario(quando, agenda)} root ${entrada} ${acao} >>${p.logs}/${log}.log 2>&1`);
   };
   adicionar("AGENDA_HABILITADA", "true", "AGENDA_HORARIO", "*/5 * * * *", "agenda", "agenda");
-  if (formatoConfigurado(p.estado) !== "go")
+  if (formatoConfigurado(p.estado) === "go") {
+    // Em formato Go, o cron chama a entrada candidata; o produtor legado
+    // nunca é agendado pela entrada estável.
+    const valor = e.BACKUP_HABILITADO ?? "true";
+    exigir(["true", "false"].includes(valor), "Habilitação cron inválida.");
+    if (valor === "true")
+      linhas.push(
+        `${horario("BACKUP_HORARIO", "30 2 * * *")} root ${COMANDO_BACKUP_GO} >>${p.logs}/backup.log 2>&1`,
+      );
+  } else {
     adicionar(
       "BACKUP_HABILITADO",
       "true",
       "BACKUP_HORARIO",
       "30 2 * * *",
-      "backup-banco",
+      ACAO_BACKUP_LEGADO,
       "backup",
     );
+  }
   adicionar(
     "BACKUP_PLANILHAS_HABILITADO",
     "true",
@@ -70,6 +86,91 @@ export function gerarRotinas(p, e = lerAmbiente(p)) {
   };
 }
 
+export function verificarBackupDoCron(p, cron, deps = {}) {
+  const comandoLegado = `${p.prefixo}/executar ${ACAO_BACKUP_LEGADO}`;
+  const produtores = [];
+  const corresponde = (linha, comando) => linha === comando || linha?.startsWith(`${comando} `);
+  // Reconhece comandos das linhas geradas pelo controlador, não texto em comentários ou variáveis.
+  for (const linha of cron.split("\n")) {
+    const comando = linha.match(/^[0-9*,/ -]+\s+root\s+(.+)$/)?.[1];
+    if (corresponde(comando, COMANDO_BACKUP_GO)) produtores.push("go");
+    if (corresponde(comando, comandoLegado)) produtores.push("legado");
+  }
+  if (produtores.length === 0) return;
+  const formato = formatoConfigurado(p.estado) || "legado";
+  exigir(
+    produtores.length === 1 && produtores[0] === formato,
+    "Cron de backup incompatível com o formato vigente; reconciliação administrativa necessária, nada foi gravado.",
+  );
+  if (formato === "go") verificarPrecondicoesBackupGo(deps);
+}
+
+// A confirmação em formato Go só publica o cron candidato com as mesmas
+// pré-condições do caminho direto: systemd efetivo acessível, unidades
+// candidatas e instância do notificador carregadas, executável provisionado
+// e timers concorrentes comprovadamente parados e não habilitados.
+function verificarPrecondicoesBackupGo(deps) {
+  const executar =
+    deps.executar ||
+    ((argumentos) =>
+      spawnSync(CLIENTE_EFETIVO_CRON, argumentos, {
+        env: { LC_ALL: "C" },
+        encoding: "utf8",
+        timeout: 10000,
+      }));
+  const sonda = executar(["show-environment"]);
+  exigir(
+    sonda.status === 0,
+    "O systemd efetivo não está acessível para confirmar o cron Go; nada foi gravado.",
+  );
+  const mostrar = (nome, propriedades) => {
+    const resultado = executar(["show", nome, `--property=${propriedades}`, "--value"]);
+    exigir(
+      resultado.status === 0,
+      `Não foi possível comprovar a unidade ${nome} no systemd efetivo; nada foi gravado.`,
+    );
+    return String(resultado.stdout ?? "")
+      .trim()
+      .split("\n")
+      .map((linha) => linha.trim())
+      .filter(Boolean);
+  };
+  for (const nome of [UNIDADE_ENTRADA_BACKUP, "frequenciapp-manutencao-backup.service"]) {
+    const [carga] = mostrar(nome, "LoadState");
+    exigir(
+      carga === "loaded",
+      `A unidade ${nome} não está carregada no systemd efetivo; nada foi gravado.`,
+    );
+  }
+  const instancia = "frequenciapp-falha@frequenciapp-manutencao-backup.service";
+  const [cargaFalha, fragmento] = mostrar(instancia, "LoadState,FragmentPath");
+  exigir(
+    cargaFalha === "loaded" && fragmento === "/etc/systemd/system/frequenciapp-falha@.service",
+    "A instância do notificador não está carregada do fragmento gerenciado; nada foi gravado.",
+  );
+  const notificador = deps.notificadorCaminho || "/usr/local/libexec/frequenciapp/notificar-falha";
+  const info = fs.lstatSync(notificador, { throwIfNoEntry: false });
+  exigir(
+    info?.isFile() && !info.isSymbolicLink() && (info.mode & 0o111) !== 0,
+    "O executável do notificador não está provisionado; nada foi gravado.",
+  );
+  for (const nome of ["frequenciapp-backup-banco.timer", "frequenciapp-manutencao-backup.timer"]) {
+    const [carga, atividade] = mostrar(nome, "LoadState,ActiveState");
+    exigir(
+      ["inactive", "failed"].includes(atividade) && (carga === "loaded" || carga === "not-found"),
+      `O timer ${nome} continua ativo ou não pôde ser comprovado parado; nada foi gravado.`,
+    );
+    if (carga === "loaded") {
+      const habilitado = executar(["is-enabled", nome]);
+      const texto = String(habilitado.stdout ?? "").trim();
+      exigir(
+        ["disabled", "static", "masked"].includes(texto),
+        `O timer ${nome} continua habilitado; nada foi gravado.`,
+      );
+    }
+  }
+}
+
 export function instalarRotinas(p, args) {
   let plano = false,
     confirmar = false,
@@ -88,6 +189,7 @@ export function instalarRotinas(p, args) {
     process.stdout.write(cron);
     return;
   }
+  verificarBackupDoCron(p, cron);
   for (const sub of ["cron.d", "logrotate.d"]) {
     if (!fs.existsSync(`${destino}/${sub}`)) {
       fs.mkdirSync(`${destino}/${sub}`, { mode: 0o755 });

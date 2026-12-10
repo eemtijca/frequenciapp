@@ -330,6 +330,164 @@ test(
     );
     ok(cronGo, "o plano de cron em formato Go falhou.");
     assert.doesNotMatch(cronGo.stdout, /executar backup-banco/);
+    assert.doesNotMatch(cronGo.stdout, /backup-banco\.sh/);
+    assert.match(
+      cronGo.stdout,
+      /^30 2 \* \* \* root \/usr\/bin\/systemctl start --wait frequenciapp-manutencao-backup-entrada\.service /m,
+    );
+    assert.equal(
+      cronGo.stdout.split("frequenciapp-manutencao-backup-entrada.service").length - 1,
+      1,
+    );
+    assert.deepEqual(
+      fs.existsSync("/etc/cron.d/frequenciapp")
+        ? fs.readFileSync("/etc/cron.d/frequenciapp")
+        : null,
+      cronAntes,
+      "o plano de cron em formato Go escreveu no sistema.",
+    );
+    // Confirmação do cron Go pelo controlador: sem o cliente efetivo, nada
+    // é gravado, mesmo com marcadores de teste no ambiente do chamador.
+    const destinoConfirmar = `${raiz}/cron-confirmar`;
+    fs.mkdirSync(`${destinoConfirmar}/cron.d`, { recursive: true, mode: 0o755 });
+    fs.mkdirSync(`${destinoConfirmar}/logrotate.d`, { recursive: true, mode: 0o755 });
+    const ambienteConfirmar = {
+      ...ambiente,
+      SERVIDOR_CONTROLADOR_PERFIL: `${prefixo}/perfil.json`,
+      FA_TESTE_SYSTEMCTL_EFETIVO: "true",
+      SYSTEMCTL_EFETIVO: `${bin}/systemctl`,
+      NOTIFICADOR_CAMINHO: `${raiz}/notificar-falha`,
+    };
+    gravar(`${raiz}/notificar-falha`, "#!/usr/bin/env bash\nexit 0\n", 0o700);
+    gravar(
+      `${bin}/systemctl`,
+      [
+        "#!/usr/bin/env bash",
+        'case "$1" in',
+        "  show-environment) exit 0 ;;",
+        '  show) if [[ "$2" == *"@.service" && "$2" != *"@frequenciapp-"* ]]; then exit 1; fi; if [[ "$*" == *"FragmentPath"* ]]; then if [[ "$2" == *"@frequenciapp-"* ]]; then printf "loaded\\n/etc/systemd/system/frequenciapp-falha@.service\\n"; else printf "loaded\\n/etc/systemd/system/%s\\n" "$2"; fi; elif [[ "$*" == *"ActiveState"* ]]; then printf "loaded\\ninactive\\n"; else printf "loaded\\n"; fi ;;',
+        '  is-active) printf "inactive\\n"; exit 3 ;;',
+        '  is-enabled) if [[ "$2" == *"manutencao-backup.timer" ]]; then printf "static\\n"; exit 0; fi; printf "disabled\\n"; exit 1 ;;',
+        "  *) exit 0 ;;",
+        "esac",
+        "",
+      ].join("\n"),
+      0o700,
+    );
+    const recusadoConfirmar = executar(
+      "/bin/bash",
+      [
+        `${repo}/scripts/servidor/instalar-rotinas.sh`,
+        "--controlador",
+        "--perfil",
+        `${prefixo}/perfil.json`,
+        "--confirmar",
+        "--destino",
+        destinoConfirmar,
+      ],
+      ambienteConfirmar,
+    );
+    assert.notEqual(
+      recusadoConfirmar.status,
+      0,
+      recusadoConfirmar.stdout + recusadoConfirmar.stderr,
+    );
+    assert.equal(fs.existsSync(`${destinoConfirmar}/cron.d/frequenciapp`), false);
+    assert.equal(fs.existsSync(`${destinoConfirmar}/logrotate.d/frequenciapp`), false);
+    assert.equal(fs.existsSync(`${prefixo}/dados/rotinas.json`), false);
+
+    // Entrada direta do caminho simples em formato Go: sem o cliente
+    // efetivo, o próprio script recusa preservando o cron vigente e a
+    // custódia (dono/modo) das áreas protegidas.
+    gravar(
+      `${bin}/systemctl`,
+      [
+        "#!/usr/bin/env bash",
+        'case "$1" in',
+        "  show-environment) exit 0 ;;",
+        '  show) if [[ "$2" == *"@.service" && "$2" != *"@frequenciapp-"* ]]; then exit 1; fi; if [[ "$*" == *"FragmentPath"* ]]; then if [[ "$2" == *"@frequenciapp-"* ]]; then printf "loaded\\n%s\\n" "$UNIDADES_SISTEMA_DIR/frequenciapp-falha@.service"; else printf "loaded\\n/etc/systemd/system/%s\\n" "$2"; fi; elif [[ "$*" == *"ActiveState"* ]]; then printf "loaded\\ninactive\\n"; else printf "loaded\\n"; fi ;;',
+        '  is-active) printf "inactive\\n"; exit 3 ;;',
+        '  is-enabled) if [[ "$2" == *"manutencao-backup.timer" ]]; then printf "static\\n"; exit 0; fi; printf "disabled\\n"; exit 1 ;;',
+        "  *) exit 0 ;;",
+        "esac",
+        "",
+      ].join("\n"),
+      0o700,
+    );
+    gravar(`${raiz}/notificar-falha`, "#!/usr/bin/env bash\nexit 0\n", 0o700);
+    gravar(`${bin}/cron`, "#!/usr/bin/env bash\nexit 0\n", 0o700);
+    gravar(
+      `${app}/infra/servidor/cron/servidor.template`,
+      "SHELL=/bin/bash\n@CRON_TZ_LINHA@\n@LINHA_AGENDA@\n@LINHA_BACKUP@\n@LINHA_BACKUP_PLANILHAS@\n@LINHA_ATUALIZAR@\n@LINHA_CERTBOT@\n",
+    );
+    const unidadesDireto = `${raiz}/unidades-direto`;
+    const cronDireto = `${raiz}/cron-direto`;
+    const ambienteDireto = {
+      ...ambiente,
+      SERVIDOR_USUARIO: "root",
+      ESTADO_DIR: estadoLegado,
+      CRON_FUSO_SISTEMA: "UTC",
+      CRON_DESTINO: cronDireto,
+      LOGROTATE_DESTINO: `${raiz}/logrotate-direto`,
+      UNIDADES_SISTEMA_DIR: unidadesDireto,
+      NOTIFICADOR_CAMINHO: `${raiz}/notificar-falha`,
+      FA_TESTE_SYSTEMCTL_EFETIVO: "true",
+      SYSTEMCTL_EFETIVO: `${bin}/systemctl`,
+    };
+    const recargas = `${raiz}/recargas`;
+    gravar(cronDireto, "cron anterior\n");
+    fs.chownSync(`${raiz}/backups`, 65534, 65534);
+    fs.chownSync(`${raiz}/logs`, 65534, 65534);
+    const recusadoDireto = executar(
+      "/bin/bash",
+      [`${repo}/scripts/servidor/instalar-rotinas.sh`],
+      ambienteDireto,
+    );
+    assert.notEqual(recusadoDireto.status, 0, recusadoDireto.stdout + recusadoDireto.stderr);
+    assert.equal(fs.readFileSync(cronDireto, "utf8"), "cron anterior\n");
+    assert.equal(fs.statSync(`${raiz}/backups`).uid, 65534);
+    gravar(`${unidadesDireto}/frequenciapp-manutencao-backup-entrada.service`, "[Unit]\n");
+    gravar(`${unidadesDireto}/frequenciapp-manutencao-backup.service`, "[Unit]\n");
+    gravar(`${unidadesDireto}/frequenciapp-falha@.service`, "[Unit]\n");
+    const recusadoComUnidades = executar(
+      "/bin/bash",
+      [`${repo}/scripts/servidor/instalar-rotinas.sh`],
+      ambienteDireto,
+    );
+    assert.notEqual(
+      recusadoComUnidades.status,
+      0,
+      recusadoComUnidades.stdout + recusadoComUnidades.stderr,
+    );
+    assert.equal(fs.readFileSync(cronDireto, "utf8"), "cron anterior\n");
+    assert.equal(fs.statSync(`${raiz}/backups`).uid, 65534);
+    gravar(`${bin}/systemctl`, `#!/bin/sh\nprintf '%s\\n' "$*" >>${recargas}\n`, 0o700);
+    // Com o backup desabilitado pelo operador, o formato Go não emite linha
+    // e também não muda a custódia das áreas protegidas.
+    ok(
+      executar("/bin/bash", [`${repo}/scripts/servidor/instalar-rotinas.sh`], {
+        ...ambienteDireto,
+        BACKUP_HABILITADO: "false",
+      }),
+      "a entrada direta com backup desabilitado falhou.",
+    );
+    const textoDesabilitado = fs.readFileSync(cronDireto, "utf8");
+    assert.doesNotMatch(textoDesabilitado, /frequenciapp-manutencao-backup-entrada\.service/);
+    assert.doesNotMatch(textoDesabilitado, /backup-banco\.sh/);
+    assert.equal(fs.statSync(`${raiz}/backups`).uid, 65534);
+    assert.equal(fs.statSync(`${raiz}/logs`).uid, 65534);
+    assert.equal(fs.existsSync(recargas), false, "Go não deve recarregar pelo PATH do chamador.");
+    fs.chownSync(`${raiz}/backups`, 0, 0);
+    fs.chownSync(`${raiz}/logs`, 0, 0);
+    gravar(`${estadoLegado}/formato-backup.json`, '{"versao":1,"formato":"legado"}\n');
+    ok(
+      executar("/bin/bash", [`${repo}/scripts/servidor/instalar-rotinas.sh`], ambienteDireto),
+      "a instalação direta em formato legado falhou.",
+    );
+    assert.match(fs.readFileSync(cronDireto, "utf8"), /backup-banco\.sh/);
+    assert.equal(fs.readFileSync(recargas, "utf8"), "reload cron\n");
+    fs.rmSync(`${app}/infra`, { recursive: true, force: true });
+
     fs.rmSync(`${estadoLegado}/formato-backup.json`);
 
     fs.rmSync(`${prefixo}/perfil.json`);
