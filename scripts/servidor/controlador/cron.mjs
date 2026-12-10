@@ -4,6 +4,11 @@ import { spawnSync } from "node:child_process";
 import { exigir, protegido, exclusivo, lerAmbiente, sincronizar, hash } from "./contrato.mjs";
 import { formatoConfigurado } from "../backup-compat.mjs";
 
+const CLIENTE_EFETIVO_CRON = "/usr/bin/systemctl";
+const UNIDADE_ENTRADA_BACKUP = "frequenciapp-manutencao-backup-entrada.service";
+const COMANDO_BACKUP_GO = `${CLIENTE_EFETIVO_CRON} start --wait ${UNIDADE_ENTRADA_BACKUP}`;
+const ACAO_BACKUP_LEGADO = "backup-banco";
+
 export function gerarRotinas(p, e = lerAmbiente(p)) {
   const entrada = `${p.prefixo}/executar`;
   const horario = (nome, padrao) => {
@@ -43,7 +48,7 @@ export function gerarRotinas(p, e = lerAmbiente(p)) {
     exigir(["true", "false"].includes(valor), "Habilitação cron inválida.");
     if (valor === "true")
       linhas.push(
-        `${horario("BACKUP_HORARIO", "30 2 * * *")} root /usr/bin/systemctl start --wait frequenciapp-manutencao-backup-entrada.service >>${p.logs}/backup.log 2>&1`,
+        `${horario("BACKUP_HORARIO", "30 2 * * *")} root ${COMANDO_BACKUP_GO} >>${p.logs}/backup.log 2>&1`,
       );
   } else {
     adicionar(
@@ -51,7 +56,7 @@ export function gerarRotinas(p, e = lerAmbiente(p)) {
       "true",
       "BACKUP_HORARIO",
       "30 2 * * *",
-      "backup-banco",
+      ACAO_BACKUP_LEGADO,
       "backup",
     );
   }
@@ -81,18 +86,38 @@ export function gerarRotinas(p, e = lerAmbiente(p)) {
   };
 }
 
-const CLIENTE_EFETIVO_CRON = "/usr/bin/systemctl";
+export function verificarBackupDoCron(p, cron, deps = {}) {
+  const comandoLegado = `${p.prefixo}/executar ${ACAO_BACKUP_LEGADO}`;
+  const produtores = [];
+  const corresponde = (linha, comando) => linha === comando || linha?.startsWith(`${comando} `);
+  // Reconhece comandos das linhas geradas pelo controlador, não texto em comentários ou variáveis.
+  for (const linha of cron.split("\n")) {
+    const comando = linha.match(/^[0-9*,/ -]+\s+root\s+(.+)$/)?.[1];
+    if (corresponde(comando, COMANDO_BACKUP_GO)) produtores.push("go");
+    if (corresponde(comando, comandoLegado)) produtores.push("legado");
+  }
+  if (produtores.length === 0) return;
+  const formato = formatoConfigurado(p.estado) || "legado";
+  exigir(
+    produtores.length === 1 && produtores[0] === formato,
+    "Cron de backup incompatível com o formato vigente; reconciliação administrativa necessária, nada foi gravado.",
+  );
+  if (formato === "go") verificarPrecondicoesBackupGo(deps);
+}
 
 // A confirmação em formato Go só publica o cron candidato com as mesmas
 // pré-condições do caminho direto: systemd efetivo acessível, unidades
 // candidatas e instância do notificador carregadas, executável provisionado
 // e timers concorrentes comprovadamente parados e não habilitados.
-export function verificarPrecondicoesBackupGo(p, e, deps = {}) {
-  if (formatoConfigurado(p.estado) !== "go" || (e.BACKUP_HABILITADO ?? "true") !== "true") return;
+function verificarPrecondicoesBackupGo(deps) {
   const executar =
     deps.executar ||
     ((argumentos) =>
-      spawnSync(CLIENTE_EFETIVO_CRON, argumentos, { encoding: "utf8", timeout: 10000 }));
+      spawnSync(CLIENTE_EFETIVO_CRON, argumentos, {
+        env: { LC_ALL: "C" },
+        encoding: "utf8",
+        timeout: 10000,
+      }));
   const sonda = executar(["show-environment"]);
   exigir(
     sonda.status === 0,
@@ -110,10 +135,7 @@ export function verificarPrecondicoesBackupGo(p, e, deps = {}) {
       .map((linha) => linha.trim())
       .filter(Boolean);
   };
-  for (const nome of [
-    "frequenciapp-manutencao-backup-entrada.service",
-    "frequenciapp-manutencao-backup.service",
-  ]) {
+  for (const nome of [UNIDADE_ENTRADA_BACKUP, "frequenciapp-manutencao-backup.service"]) {
     const [carga] = mostrar(nome, "LoadState");
     exigir(
       carga === "loaded",
@@ -167,7 +189,7 @@ export function instalarRotinas(p, args) {
     process.stdout.write(cron);
     return;
   }
-  verificarPrecondicoesBackupGo(p, lerAmbiente(p));
+  verificarBackupDoCron(p, cron);
   for (const sub of ["cron.d", "logrotate.d"]) {
     if (!fs.existsSync(`${destino}/${sub}`)) {
       fs.mkdirSync(`${destino}/${sub}`, { mode: 0o755 });

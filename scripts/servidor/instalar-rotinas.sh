@@ -129,6 +129,10 @@ validar_agendador() {
   log "O cron usará o fuso do daemon: $fuso_sistema."
 }
 
+systemctl_go() {
+  /usr/bin/env -i LC_ALL=C /usr/bin/systemctl "$@"
+}
+
 validar_agendador
 formato_backup_atual="$(formatoConfigurado "$ESTADO_DIR")"
 if [ "$formato_backup_atual" = "go" ]; then
@@ -139,11 +143,10 @@ if [ "$formato_backup_atual" = "go" ]; then
     # A linha candidata chama o cliente efetivo /usr/bin/systemctl: é ele
     # que precisa existir, responder e ter as unidades carregadas. Arquivo
     # em disco sem recarga não prova unidade carregada.
-    systemctl_efetivo="/usr/bin/systemctl"
-    if [ ! -x "$systemctl_efetivo" ]; then
+    if [ ! -x /usr/bin/systemctl ]; then
       erro "O cliente efetivo /usr/bin/systemctl não está disponível; o cron vigente foi preservado."
     fi
-    if ! "$systemctl_efetivo" show-environment >/dev/null 2>&1; then
+    if ! systemctl_go show-environment >/dev/null 2>&1; then
       erro "O systemd efetivo não está acessível para a entrada do backup Go; o cron vigente foi preservado."
     fi
     unidades_go_dir="${UNIDADES_SISTEMA_DIR:-/etc/systemd/system}"
@@ -161,12 +164,12 @@ if [ "$formato_backup_atual" = "go" ]; then
     for unidade_go in \
       frequenciapp-manutencao-backup-entrada.service \
       frequenciapp-manutencao-backup.service; do
-      carga_go=$("$systemctl_efetivo" show "$unidade_go" --property=LoadState --value 2>/dev/null) ||
+      carga_go=$(systemctl_go show "$unidade_go" --property=LoadState --value 2>/dev/null) ||
         erro "Não foi possível comprovar a unidade $unidade_go carregada; o cron vigente foi preservado."
       [ "$carga_go" = "loaded" ] ||
         erro "A unidade $unidade_go não está carregada no systemd efetivo; o cron vigente foi preservado."
     done
-    linhas_go=$("$systemctl_efetivo" show frequenciapp-falha@frequenciapp-manutencao-backup.service \
+    linhas_go=$(systemctl_go show frequenciapp-falha@frequenciapp-manutencao-backup.service \
       --property=LoadState,FragmentPath --value 2>/dev/null) ||
       erro "Não foi possível comprovar a instância do notificador carregada; o cron vigente foi preservado."
     carga_go=$(printf '%s\n' "$linhas_go" | sed -n '1p')
@@ -176,7 +179,7 @@ if [ "$formato_backup_atual" = "go" ]; then
       erro "A instância do notificador não está carregada do fragmento gerenciado; o cron vigente foi preservado."
     fi
     for timer_go in frequenciapp-backup-banco.timer frequenciapp-manutencao-backup.timer; do
-      linhas_go=$("$systemctl_efetivo" show "$timer_go" --property=LoadState,ActiveState --value 2>/dev/null) ||
+      linhas_go=$(systemctl_go show "$timer_go" --property=LoadState,ActiveState --value 2>/dev/null) ||
         erro "Não foi possível comprovar o estado do timer $timer_go; o cron vigente foi preservado."
       carga_go=$(printf '%s\n' "$linhas_go" | sed -n '1p')
       estado_go=$(printf '%s\n' "$linhas_go" | sed -n '2p')
@@ -194,7 +197,7 @@ if [ "$formato_backup_atual" = "go" ]; then
           ;;
       esac
       if [ "$carga_go" = "loaded" ]; then
-        habilitado_go=$("$systemctl_efetivo" is-enabled "$timer_go" 2>/dev/null || true)
+        habilitado_go=$(systemctl_go is-enabled "$timer_go" 2>/dev/null || true)
         case "$habilitado_go" in
           enabled | enabled-runtime | linked | linked-runtime)
             erro "O timer $timer_go continua habilitado; o cron candidato não foi publicado."
@@ -282,8 +285,12 @@ $LOG_DIR/*.log {
 EOF
 chmod 644 "${LOGROTATE_DESTINO:-/etc/logrotate.d/frequenciapp}"
 
-if command -v systemctl >/dev/null 2>&1; then
-  /usr/bin/systemctl reload cron 2>/dev/null || /usr/bin/systemctl reload crond 2>/dev/null || true
+if [ "$formato_backup_atual" = "go" ]; then
+  if [ -x /usr/bin/systemctl ]; then
+    systemctl_go reload cron 2>/dev/null || systemctl_go reload crond 2>/dev/null || true
+  fi
+elif command -v systemctl >/dev/null 2>&1; then
+  systemctl reload cron 2>/dev/null || systemctl reload crond 2>/dev/null || true
 fi
 
 log "Cron instalado em /etc/cron.d/frequenciapp."

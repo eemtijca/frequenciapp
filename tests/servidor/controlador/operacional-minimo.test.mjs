@@ -434,6 +434,7 @@ test(
       FA_TESTE_SYSTEMCTL_EFETIVO: "true",
       SYSTEMCTL_EFETIVO: `${bin}/systemctl`,
     };
+    const recargas = `${raiz}/recargas`;
     gravar(cronDireto, "cron anterior\n");
     fs.chownSync(`${raiz}/backups`, 65534, 65534);
     fs.chownSync(`${raiz}/logs`, 65534, 65534);
@@ -460,6 +461,7 @@ test(
     );
     assert.equal(fs.readFileSync(cronDireto, "utf8"), "cron anterior\n");
     assert.equal(fs.statSync(`${raiz}/backups`).uid, 65534);
+    gravar(`${bin}/systemctl`, `#!/bin/sh\nprintf '%s\\n' "$*" >>${recargas}\n`, 0o700);
     // Com o backup desabilitado pelo operador, o formato Go não emite linha
     // e também não muda a custódia das áreas protegidas.
     ok(
@@ -474,8 +476,16 @@ test(
     assert.doesNotMatch(textoDesabilitado, /backup-banco\.sh/);
     assert.equal(fs.statSync(`${raiz}/backups`).uid, 65534);
     assert.equal(fs.statSync(`${raiz}/logs`).uid, 65534);
+    assert.equal(fs.existsSync(recargas), false, "Go não deve recarregar pelo PATH do chamador.");
     fs.chownSync(`${raiz}/backups`, 0, 0);
     fs.chownSync(`${raiz}/logs`, 0, 0);
+    gravar(`${estadoLegado}/formato-backup.json`, '{"versao":1,"formato":"legado"}\n');
+    ok(
+      executar("/bin/bash", [`${repo}/scripts/servidor/instalar-rotinas.sh`], ambienteDireto),
+      "a instalação direta em formato legado falhou.",
+    );
+    assert.match(fs.readFileSync(cronDireto, "utf8"), /backup-banco\.sh/);
+    assert.equal(fs.readFileSync(recargas, "utf8"), "reload cron\n");
     fs.rmSync(`${app}/infra`, { recursive: true, force: true });
 
     fs.rmSync(`${estadoLegado}/formato-backup.json`);

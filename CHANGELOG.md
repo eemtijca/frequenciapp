@@ -25,6 +25,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Alterado
 
+- A retomada da reconfiguração do cron recusa uma agenda de backup incompatível com o formato vigente e preserva a intenção para revisão administrativa. As sondas do cron Go usam o cliente de sistema com ambiente mínimo, sem mudar a recarga do cron legado.
+
 - O comando de diagnóstico da manutenção em Go passa a ficar em `cmd/frequenciapp-manutencao`, com a leitura dos retratos em `internal/diagnostico`. A saída, os códigos de saída e o comportamento não mudam.
 
 - A imagem passa a executar a agenda periódica em Go. Compose e Helm mantêm a entrada anterior para aceitar imagens das duas versões durante a atualização e o retorno. Na imagem nova, essa entrada só delega ao binário Go, sem fallback.

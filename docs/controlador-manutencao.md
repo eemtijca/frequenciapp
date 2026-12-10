@@ -146,6 +146,8 @@ Se o snapshot anterior conserva `atualizar.sh`/`backup-banco.sh` sem o par do pr
 
 Antes de publicar qualquer arquivo ativo, uma intenção versão 1 registra em diretório privado os bytes e hashes anteriores e desejados. Cada publicação é atômica por arquivo e sincronizada; o conjunto não é uma troca atômica única. Uma interrupção bloqueia a entrada normal. A retomada repete o `aplicar --retomar` com as mesmas escolhas e só aceita arquivos que ainda correspondam exatamente ao estado antigo ou novo comprovado. Um terceiro valor, identidade divergente ou operação incerta alheia exige revisão, sem rollback nem limpeza automática. Os bytes da configuração na intenção são sensíveis e não devem entrar em logs públicos ou issues.
 
+Sob a trava, a retomada confere a linha de backup do banco no cron congelado da intenção. Se ela não corresponder ao formato vigente de backup, a retomada recusa antes de publicar qualquer arquivo e preserva a intenção para reconciliação administrativa. Se a linha Go for compatível, a retomada repete as verificações do systemd da confirmação inicial, mesmo se o ambiente atual não habilitar o backup. Uma intenção sem linha de backup do banco não exige essa sonda.
+
 ### Política de migrações automáticas
 
 Depois de adotar o snapshot que implementa a política, o administrador pode planejar a alteração a partir da fonte administrativa confiável:

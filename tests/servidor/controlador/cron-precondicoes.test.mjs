@@ -4,7 +4,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { verificarPrecondicoesBackupGo } from "../../../scripts/servidor/controlador/cron.mjs";
+import { verificarBackupDoCron } from "../../../scripts/servidor/controlador/cron.mjs";
+
+const cronGo =
+  "30 2 * * * root /usr/bin/systemctl start --wait frequenciapp-manutencao-backup-entrada.service >>/logs/backup.log 2>&1\n";
+const cronLegado = "30 2 * * * root /controlador/executar backup-banco >>/logs/backup.log 2>&1\n";
 
 function preparar(t) {
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), "cron-precondicoes-"));
@@ -20,7 +24,7 @@ function preparar(t) {
   );
   const notificador = path.join(raiz, "notificar-falha");
   fs.writeFileSync(notificador, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-  return { p: { estado }, e: { BACKUP_HABILITADO: "true" }, notificador };
+  return { p: { estado, prefixo: "/controlador" }, notificador };
 }
 
 function executor(caso = {}) {
@@ -57,8 +61,8 @@ function executor(caso = {}) {
 }
 
 test("aceita pré-condições completas, inclusive timer estático inativo", (t) => {
-  const { p, e, notificador } = preparar(t);
-  verificarPrecondicoesBackupGo(p, e, {
+  const { p, notificador } = preparar(t);
+  verificarBackupDoCron(p, cronGo, {
     executar: executor({
       timers: {
         "frequenciapp-backup-banco.timer": { carga: "not-found", atividade: "inactive" },
@@ -71,11 +75,11 @@ test("aceita pré-condições completas, inclusive timer estático inativo", (t)
 });
 
 test("recusa sonda, unidade não carregada, fragmento divergente e notificador ausente", (t) => {
-  const { p, e, notificador } = preparar(t);
+  const { p, notificador } = preparar(t);
   const base = { executar: executor(), notificadorCaminho: notificador };
   assert.throws(
     () =>
-      verificarPrecondicoesBackupGo(p, e, {
+      verificarBackupDoCron(p, cronGo, {
         ...base,
         executar: executor({ sondaFalha: true }),
       }),
@@ -83,7 +87,7 @@ test("recusa sonda, unidade não carregada, fragmento divergente e notificador a
   );
   assert.throws(
     () =>
-      verificarPrecondicoesBackupGo(p, e, {
+      verificarBackupDoCron(p, cronGo, {
         ...base,
         executar: executor({ entradaNaoCarregada: true }),
       }),
@@ -91,7 +95,7 @@ test("recusa sonda, unidade não carregada, fragmento divergente e notificador a
   );
   assert.throws(
     () =>
-      verificarPrecondicoesBackupGo(p, e, {
+      verificarBackupDoCron(p, cronGo, {
         ...base,
         executar: executor({ fragmento: "/etc/systemd/system/outro@.service" }),
       }),
@@ -99,7 +103,7 @@ test("recusa sonda, unidade não carregada, fragmento divergente e notificador a
   );
   assert.throws(
     () =>
-      verificarPrecondicoesBackupGo(p, e, {
+      verificarBackupDoCron(p, cronGo, {
         ...base,
         notificadorCaminho: `${notificador}-ausente`,
       }),
@@ -108,13 +112,13 @@ test("recusa sonda, unidade não carregada, fragmento divergente e notificador a
 });
 
 test("recusa timer ativo ou habilitado, aceita estático parado", (t) => {
-  const { p, e, notificador } = preparar(t);
+  const { p, notificador } = preparar(t);
   const deps = (caso) => ({ executar: executor(caso), notificadorCaminho: notificador });
   assert.throws(
     () =>
-      verificarPrecondicoesBackupGo(
+      verificarBackupDoCron(
         p,
-        e,
+        cronGo,
         deps({
           timers: {
             "frequenciapp-backup-banco.timer": { carga: "loaded", atividade: "active" },
@@ -125,38 +129,50 @@ test("recusa timer ativo ou habilitado, aceita estático parado", (t) => {
   );
   assert.throws(
     () =>
-      verificarPrecondicoesBackupGo(
+      verificarBackupDoCron(
         p,
-        e,
+        cronGo,
         deps({
           habilitados: { "frequenciapp-backup-banco.timer": "enabled" },
         }),
       ),
     /continua habilitado/,
   );
-  verificarPrecondicoesBackupGo(
+  verificarBackupDoCron(
     p,
-    e,
+    cronGo,
     deps({
       habilitados: { "frequenciapp-backup-banco.timer": "static" },
     }),
   );
 });
 
-test("formato legado ou backup desabilitado não consulta o systemd", (t) => {
-  const { p, e, notificador } = preparar(t);
+test("cron legado compatível ou sem backup não consulta o systemd", (t) => {
+  const { p, notificador } = preparar(t);
   const falhar = () => {
     throw new Error("não deveria consultar o systemd");
   };
-  verificarPrecondicoesBackupGo(
+  const deps = { executar: falhar, notificadorCaminho: notificador };
+  verificarBackupDoCron(
     p,
-    { BACKUP_HABILITADO: "false" },
-    { executar: falhar, notificadorCaminho: notificador },
+    `# ${cronGo}0 3 * * * root /controlador/executar backup-planilhas\n`,
+    deps,
   );
   fs.writeFileSync(
     path.join(p.estado, "formato-backup.json"),
     `${JSON.stringify({ versao: 1, formato: "legado" })}\n`,
     { mode: 0o600 },
   );
-  verificarPrecondicoesBackupGo(p, e, { executar: falhar, notificadorCaminho: notificador });
+  verificarBackupDoCron(p, cronLegado, deps);
+});
+
+test("recusa linhas de backup concorrentes antes da sonda", (t) => {
+  const { p } = preparar(t);
+  assert.throws(
+    () =>
+      verificarBackupDoCron(p, cronGo + cronLegado, {
+        executar: () => assert.fail("sonda indevida"),
+      }),
+    /incompatível com o formato vigente/,
+  );
 });

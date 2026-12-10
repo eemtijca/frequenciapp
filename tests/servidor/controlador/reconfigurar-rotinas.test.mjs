@@ -516,52 +516,98 @@ test("confirmação em formato Go sem cliente efetivo recusa antes de criar gera
   }
 });
 
-test("retomada com cron Go congelado recusa e preserva a intenção byte a byte", () => {
-  const f = fixture();
+function interromperAntesDoCron(f) {
+  const r = f.executar(
+    process.execPath,
+    ["--import", interromper, f.cli, "reconfigurar-rotinas", f.perfil, "--confirmar"],
+    {
+      input: JSON.stringify({ seletores, destino: f.destino }),
+      env: ambiente(f, { HOOK_ALVO: `${f.prefixo}/executar`, HOOK_MOMENTO: "antes" }),
+    },
+  );
+  assert.equal(r.signal, "SIGKILL", `${r.stdout}\n${r.stderr}`);
+  const pasta = fs
+    .readdirSync(`${f.prefixo}/dados/journal`)
+    .map((n) => `${f.prefixo}/dados/journal/${n}`)
+    .find((n) => !fs.existsSync(`${n}/concluida.json`));
+  assert.ok(pasta, "intenção pendente não encontrada");
+  return { cron: `${f.destino}/cron.d/frequenciapp`, intencao: `${pasta}/intencao.json` };
+}
+
+function congelarLinhaGo(f, { cron, intencao }) {
+  const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+  const i = JSON.parse(fs.readFileSync(intencao, "utf8"));
+  const registroCron = i.arquivos.find((a) => a.caminho === cron);
+  const cronNovo =
+    Buffer.from(registroCron.depois, "base64").toString("utf8") +
+    "30 2 * * * root /usr/bin/systemctl start --wait frequenciapp-manutencao-backup-entrada.service\n";
+  registroCron.depois = Buffer.from(cronNovo).toString("base64");
+  registroCron.depoisSha256 = hash(cronNovo);
+  const p = JSON.parse(fs.readFileSync(f.perfil));
+  const registroRotinas = i.arquivos.find((a) => a.caminho === `${p.dados}/rotinas.json`);
+  const rotinas = JSON.parse(Buffer.from(registroRotinas.depois, "base64").toString("utf8"));
+  rotinas.cronSha256 = hash(cronNovo);
+  const rotinasBytes = Buffer.from(JSON.stringify(rotinas) + "\n");
+  registroRotinas.depois = rotinasBytes.toString("base64");
+  registroRotinas.depoisSha256 = hash(rotinasBytes);
+  f.gravar(intencao, JSON.stringify(i) + "\n");
+}
+
+function conferirRecusaDaRetomada(f, intencao, motivo) {
+  const intencaoCongelada = fs.readFileSync(intencao);
+  const antes = guardar(f);
+  const journalAntes = fs.readdirSync(`${f.prefixo}/dados/journal`);
+  const geracoesAntes = fs.readdirSync(`${f.prefixo}/geracoes`);
+  recusa(comando(f), motivo);
+  assert.deepEqual(fs.readFileSync(intencao), intencaoCongelada);
+  assert.deepEqual(guardar(f), antes);
+  assert.deepEqual(fs.readdirSync(`${f.prefixo}/dados/journal`), journalAntes);
+  assert.deepEqual(fs.readdirSync(`${f.prefixo}/geracoes`), geracoesAntes);
+  assert.equal(fs.existsSync(path.join(path.dirname(intencao), "concluida.json")), false);
+}
+
+test("retomada verifica o cron Go congelado mesmo com backup desabilitado no ambiente", () => {
+  const f = fixture({ backupHabilitado: false });
   try {
-    const cron = `${f.destino}/cron.d/frequenciapp`;
-    const r = f.executar(
-      process.execPath,
-      ["--import", interromper, f.cli, "reconfigurar-rotinas", f.perfil, "--confirmar"],
-      {
-        input: JSON.stringify({ seletores, destino: f.destino }),
-        env: ambiente(f, { HOOK_ALVO: cron, HOOK_MOMENTO: "antes" }),
-      },
-    );
-    assert.equal(r.signal, "SIGKILL");
-    const pasta = fs
-      .readdirSync(`${f.prefixo}/dados/journal`)
-      .map((n) => `${f.prefixo}/dados/journal/${n}`)
-      .find((n) => !fs.existsSync(`${n}/concluida.json`));
-    assert.ok(pasta, "intenção pendente não encontrada");
-    const intencao = `${pasta}/intencao.json`;
-    const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
-    const i = JSON.parse(fs.readFileSync(intencao, "utf8"));
-    const registroCron = i.arquivos.find((a) => a.caminho === cron);
-    const cronNovo =
-      Buffer.from(registroCron.depois, "base64").toString("utf8") +
-      "30 2 * * * root /usr/bin/systemctl start --wait frequenciapp-manutencao-backup-entrada.service\n";
-    registroCron.depois = Buffer.from(cronNovo).toString("base64");
-    registroCron.depoisSha256 = hash(cronNovo);
-    const p = JSON.parse(fs.readFileSync(f.perfil));
-    const registroRotinas = i.arquivos.find((a) => a.caminho === `${p.dados}/rotinas.json`);
-    const rotinas = JSON.parse(Buffer.from(registroRotinas.depois, "base64").toString("utf8"));
-    rotinas.cronSha256 = hash(cronNovo);
-    const rotinasBytes = Buffer.from(JSON.stringify(rotinas) + "\n");
-    registroRotinas.depois = rotinasBytes.toString("base64");
-    registroRotinas.depoisSha256 = hash(rotinasBytes);
-    f.gravar(intencao, JSON.stringify(i) + "\n");
+    const pendente = interromperAntesDoCron(f);
+    congelarLinhaGo(f, pendente);
     marcarFormatoGo(f);
-    const intencaoCongelada = fs.readFileSync(intencao);
-    const antes = guardar(f);
-    const journalAntes = fs.readdirSync(`${f.prefixo}/dados/journal`);
-    recusa(comando(f), /systemd efetivo não está acessível/);
-    assert.deepEqual(fs.readFileSync(intencao), intencaoCongelada);
-    assert.deepEqual(guardar(f), antes);
-    assert.deepEqual(fs.readdirSync(`${f.prefixo}/dados/journal`), journalAntes);
+    conferirRecusaDaRetomada(f, pendente.intencao, /systemd efetivo não está acessível/);
   } finally {
     f.limpar();
   }
+});
+
+test("retomada não publica cron Go congelado com marcador legado ou ausente", (t) => {
+  const f = fixture({ backupHabilitado: false });
+  t.after(f.limpar);
+  const pendente = interromperAntesDoCron(f);
+  congelarLinhaGo(f, pendente);
+  conferirRecusaDaRetomada(f, pendente.intencao, /cron.*incompatível com o formato vigente/i);
+  const { estado } = JSON.parse(fs.readFileSync(f.perfil));
+  fs.unlinkSync(`${estado}/formato-backup.json`);
+  conferirRecusaDaRetomada(f, pendente.intencao, /cron.*incompatível com o formato vigente/i);
+});
+
+test("retomada não publica cron legado congelado com marcador Go", (t) => {
+  const f = fixture();
+  t.after(f.limpar);
+  const { intencao } = interromperAntesDoCron(f);
+  marcarFormatoGo(f);
+  conferirRecusaDaRetomada(f, intencao, /cron.*incompatível com o formato vigente/i);
+});
+
+test("retomada sem backup agendado conclui após mudança de formato sem sondar systemd", (t) => {
+  const f = fixture({ backupHabilitado: false });
+  t.after(f.limpar);
+  const { cron, intencao } = interromperAntesDoCron(f);
+  const i = JSON.parse(fs.readFileSync(intencao));
+  const esperado = Buffer.from(i.arquivos.find((a) => a.caminho === cron).depois, "base64");
+  assert.doesNotMatch(esperado.toString(), /backup-banco|frequenciapp-manutencao-backup-entrada/);
+  marcarFormatoGo(f);
+  assert.equal(JSON.parse(f.ok(comando(f)).stdout).reconfigurado, true);
+  assert.deepEqual(fs.readFileSync(cron), esperado);
+  assert.ok(fs.existsSync(path.join(path.dirname(intencao), "concluida.json")));
 });
 
 function assertEntradaPura(caminho) {

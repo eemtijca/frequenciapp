@@ -20,8 +20,7 @@ import {
   atualizarPoliticaMigracoes,
   configuracaoRotinas,
 } from "./contrato.mjs";
-import { gerarRotinas, verificarPrecondicoesBackupGo } from "./cron.mjs";
-import { formatoConfigurado } from "../backup-compat.mjs";
+import { gerarRotinas, verificarBackupDoCron } from "./cron.mjs";
 
 const aqui = import.meta.dirname;
 const serializar = (valor) => Buffer.from(JSON.stringify(valor) + "\n");
@@ -283,8 +282,7 @@ export function reconfigurarRotinas(arquivo, args) {
     else rotinas = reconhecer(p, destino, adotar);
     const app = atualizarSeletores(ler(p.appEnv, true), pedido.seletores),
       ops = atualizarSeletores(ler(p.opsEnv, true), pedido.seletores);
-    const ambientePedido = { ...lerAmbiente(p), ...pedido.seletores };
-    const desejado = gerarRotinas(p, ambientePedido);
+    const desejado = gerarRotinas(p, { ...lerAmbiente(p), ...pedido.seletores });
     const configCaminho = `${p.config}/instalador.json`;
     const configAntes = existe(configCaminho) ? ler(configCaminho, true) : null;
     const configDepois = configuracaoRotinas(configAntes, pedido.seletores);
@@ -309,32 +307,15 @@ export function reconfigurarRotinas(arquivo, args) {
       );
       return;
     }
-    // Com o cron candidato em jogo (estado atual ou bytes congelados na
-    // intenção retomada), as mesmas pré-condições da confirmação direta
-    // valem antes de criar snapshot/intenção e antes de publicar.
-    {
-      const registroCron = retomada?.i.arquivos?.find((a) =>
-        a.caminho.endsWith("/cron.d/frequenciapp"),
-      );
-      const cronCongelado = registroCron
-        ? Buffer.from(registroCron.depois, "base64").toString("utf8")
-        : desejado.cron;
-      const cronTemEntradaGo = cronCongelado.includes(
-        "frequenciapp-manutencao-backup-entrada.service",
-      );
-      if (
-        formatoConfigurado(p.estado) === "go" &&
-        ((ambientePedido.BACKUP_HABILITADO ?? "true") === "true" || cronTemEntradaGo)
-      ) {
-        // O cron congelado com a entrada candidata exige a guarda mesmo
-        // quando o pedido desabilita o backup: a verificação não pode
-        // retornar cedo só porque o ambiente do pedido desligou a linha.
-        verificarPrecondicoesBackupGo(
-          p,
-          cronTemEntradaGo ? { ...ambientePedido, BACKUP_HABILITADO: "true" } : ambientePedido,
-        );
-      }
-    }
+    // A retomada publica a intenção, não o cron renderizado com o estado atual.
+    const cronDestino = `${destino}/cron.d/frequenciapp`;
+    const cronAPublicar = retomada
+      ? Buffer.from(
+          retomada.i.arquivos.find((a) => a.caminho === cronDestino).depois,
+          "base64",
+        ).toString("utf8")
+      : desejado.cron;
+    verificarBackupDoCron(p, cronAPublicar);
     if (!retomada) {
       const operacao = randomUUID();
       const geracao = gerarSnapshot(p, operacao);
@@ -353,7 +334,7 @@ export function reconfigurarRotinas(arquivo, args) {
         registro(p.opsEnv, ops, 0o600),
         registro(arquivo, serializar(q), 0o600),
         registro(`${p.prefixo}/executar`, entrada(q), 0o700),
-        registro(`${destino}/cron.d/frequenciapp`, Buffer.from(desejado.cron), 0o644),
+        registro(cronDestino, Buffer.from(cronAPublicar), 0o644),
         registro(`${destino}/logrotate.d/frequenciapp`, Buffer.from(desejado.logrotate), 0o644),
         registro(configCaminho, configDepois, 0o600),
         registro(
