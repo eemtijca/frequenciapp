@@ -94,7 +94,7 @@ const eslintConfig = [
   {
     // Scripts de operação são ferramentas de linha de comando: usam
     // console de propósito para informar o operador.
-    files: ["scripts/**/*.mjs", "docker/**/*.mjs"],
+    files: ["scripts/**/*.mjs", "docker/**/*.mjs", "backup-planilhas/**/*.mjs"],
     rules: {
       "no-console": "off",
     },

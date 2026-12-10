@@ -215,7 +215,7 @@ else
   criar_diretorios
   chown -R "$SERVIDOR_USUARIO:$SERVIDOR_USUARIO" "$ESTADO_DIR" "$BACKUP_DIR" "$LOG_DIR"
   chmod +x "$DIR/agenda.sh" "$DIR/backup-banco.sh" "$DIR/backup-planilhas.sh" \
-    "$DIR/backup-planilhas-interno.sh" "$DIR/atualizar.sh" "$DIR/restaurar.sh" \
+    "$DIR/../../backup-planilhas/interno.sh" "$DIR/atualizar.sh" "$DIR/restaurar.sh" \
     "$DIR/renovar-certificado.sh" "$DIR/compose.sh" 2>/dev/null || true
 fi
 

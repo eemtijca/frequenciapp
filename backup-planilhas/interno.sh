@@ -18,7 +18,7 @@ trap 'rm -f "$BACKUP_RCLONE_CONFIG"' EXIT
 cp "$config_original" "$BACKUP_RCLONE_CONFIG"
 chmod 600 "$BACKUP_RCLONE_CONFIG"
 
-saida=$(node scripts/backup/backup-externo.mjs)
+saida=$(node backup-planilhas/backup-externo.mjs)
 printf '%s\n' "$saida"
 
 # shellcheck disable=SC2016

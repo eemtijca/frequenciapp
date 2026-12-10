@@ -93,7 +93,6 @@ scripts/servidor/
   agenda.sh
   backup-banco.sh
   backup-planilhas.sh
-  backup-planilhas-interno.sh
   restaurar.sh
   atualizar.sh
   renovar-certificado.sh

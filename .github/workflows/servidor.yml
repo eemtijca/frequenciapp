@@ -329,6 +329,15 @@ jobs:
           docker pull caddy:2.11-alpine@sha256:78bd35025c7ba85961dd149ae670315129954e77abe2383ac47c89106b35ade9
           docker pull node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1
 
+      - name: Compilar a imagem de backup das planilhas sem publicar
+        run: |
+          docker buildx build --load -f infra/servidor/backup/Dockerfile \
+            --build-arg APP_IMAGEM=node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 \
+            -t frequenciapp-backup:teste .
+          docker run --rm --entrypoint test frequenciapp-backup:teste -f backup-planilhas/interno.sh
+          docker run --rm --entrypoint node frequenciapp-backup:teste --check backup-planilhas/backup-externo.mjs
+          docker run --rm --entrypoint node frequenciapp-backup:teste --check backup-planilhas/pacote-backup.mjs
+
       - name: Validar servidor
         run: bash infra/servidor/validar.sh
 

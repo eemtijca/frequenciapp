@@ -10,8 +10,8 @@ import {
   executarBackup,
   type ConfiguracaoBackup,
   type TransporteBackup,
-} from "../../../scripts/backup/backup-externo.mjs";
-import { conferirPacote } from "../../../scripts/backup/pacote-backup.mjs";
+} from "../../../backup-planilhas/backup-externo.mjs";
+import { conferirPacote } from "../../../backup-planilhas/pacote-backup.mjs";
 
 let pasta = "";
 let configuracao: ConfiguracaoBackup;
@@ -146,7 +146,7 @@ it("valida perfis nomeados e separação da origem, sem aceitar parâmetros de l
 
 it("a CLI falha sem mostrar a chave nem os dados do arquivo", async () => {
   const script = fileURLToPath(
-    new URL("../../../scripts/backup/backup-externo.mjs", import.meta.url),
+    new URL("../../../backup-planilhas/backup-externo.mjs", import.meta.url),
   );
   const arquivo = path.join(pasta, "QA-invalido.zip");
   await writeFile(arquivo, "QA conteúdo privado");

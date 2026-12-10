@@ -426,7 +426,7 @@ O backup cifra o dump em fluxo. A restauração decifra em um diretório tempor�
 
 ## Backup das planilhas
 
-A rotina existente `scripts/backup/backup-externo.mjs` continua sendo usada. No servidor, ela roda no contêiner `backup-planilhas`:
+A rotina existente `backup-planilhas/backup-externo.mjs` continua sendo usada. No servidor, ela roda no contêiner `backup-planilhas`:
 
 ```bash
 scripts/servidor/backup-planilhas.sh

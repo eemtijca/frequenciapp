@@ -9,7 +9,7 @@ import {
   Uint8ArrayWriter,
 } from "@zip.js/zip.js/lib/zip-core-native.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { conferirPacote, criarPacote, sha256 } from "../../../scripts/backup/pacote-backup.mjs";
+import { conferirPacote, criarPacote, sha256 } from "../../../backup-planilhas/pacote-backup.mjs";
 
 const senha = "QA-chave-ficticia-de-recuperacao-2026";
 let pasta = "";
