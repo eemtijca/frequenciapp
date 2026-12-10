@@ -35,7 +35,7 @@ chmod 600 "$APP_ENV_FILE"
 printf '%s' "$METRICAS_TOKEN" >"$tmp/metricas-token"
 chmod 600 "$tmp/metricas-token"
 
-for script in "$REPO"/scripts/servidor/*.sh; do
+for script in "$REPO"/scripts/servidor/*.sh "$REPO"/backup-planilhas/*.sh; do
   bash -n "$script"
 done
 
@@ -43,7 +43,8 @@ docker run --rm \
   -v "$REPO:/mnt" \
   -w /mnt \
   koalaman/shellcheck:stable@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d \
-  -x -P scripts/servidor -P scripts/servidor/controlador scripts/servidor/*.sh scripts/servidor/controlador/*.sh \
+  -x -P scripts/servidor -P scripts/servidor/controlador -P backup-planilhas \
+  scripts/servidor/*.sh scripts/servidor/controlador/*.sh backup-planilhas/*.sh \
   scripts/servidor/geografia/*.sh infra/servidor/geografia/*.sh tests/servidor/geografia-integracao.sh \
   tests/servidor/geografia/*.sh
 

@@ -49,6 +49,7 @@
           - ".devcontainer/**"
           - "docker/**"
           - "agenda/**"
+          - "backup-planilhas/**"
           - "infra/**"
           - "prisma/**"
           - "scripts/**"
