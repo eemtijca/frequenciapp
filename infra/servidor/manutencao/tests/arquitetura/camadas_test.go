@@ -12,7 +12,6 @@ import (
 const modulo = "github.com/eemtijca/frequenciapp/infra/servidor/manutencao"
 
 var fachadasPorComando = map[string][]string{
-	modulo + "/cmd/frequenciapp-agenda":                {modulo + "/internal/httpcliente"},
 	modulo + "/cmd/frequenciapp-manutencao":            {modulo + "/internal/diagnostico"},
 	modulo + "/cmd/frequenciapp-manutencao-lab":        {modulo + "/internal/manutencao"},
 	modulo + "/cmd/frequenciapp-custodiar-catalogo":    {modulo + "/internal/catalogo", modulo + "/internal/sdnotify"},

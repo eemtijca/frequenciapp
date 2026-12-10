@@ -61,7 +61,7 @@ A retirada definitiva do arquivo de compatibilidade exige uma versão mínima de
   ```bash
   agenda_bin="$(mktemp)"
   trap 'rm -f "$agenda_bin"' EXIT
-  (cd infra/servidor/manutencao && CGO_ENABLED=0 GOENV=off GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off go build -trimpath -buildvcs=false -o "$agenda_bin" ./cmd/frequenciapp-agenda)
+  (cd agenda && CGO_ENABLED=0 GOENV=off GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off go build -trimpath -buildvcs=false -o "$agenda_bin" ./cmd/frequenciapp-agenda)
   AGENDA_BIN="$agenda_bin" node --test tests/servidor/agenda-paridade.test.mjs
   ```
 

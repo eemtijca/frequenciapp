@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/httpcliente"
+	"github.com/eemtijca/frequenciapp/agenda/internal/httpcliente"
 )
 
 const rotaIndicadores = "/api/indicadores/agenda"

@@ -14,6 +14,7 @@ on:
       - "infra/observabilidade/**"
       - "infra/servidor/**"
       - "infra/kubernetes/**"
+      - "agenda/**"
       - "scripts/servidor/**"
       - "tests/servidor/**"
       - ".github/workflows/validar-migracoes-auto.yml"
@@ -86,7 +87,6 @@ jobs:
             -ldflags "-X github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/manutencao.Revisao=${REVISAO}" \
             -o "$RUNNER_TEMP/frequenciapp-manutencao-lab" ./cmd/frequenciapp-manutencao-lab
           go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-manutencao-supervisor" ./cmd/frequenciapp-manutencao-supervisor
-          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-agenda" ./cmd/frequenciapp-agenda
 
       - name: Staticcheck
         shell: bash
@@ -175,9 +175,36 @@ jobs:
         with:
           node-version: 26.13.1
 
-      - name: Compilar a agenda
-        working-directory: infra/servidor/manutencao
-        run: go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-agenda" ./cmd/frequenciapp-agenda
+      - name: Conferir formatação da agenda
+        working-directory: agenda
+        run: |
+          diffs=$(gofmt -l .)
+          if [[ -n $diffs ]]; then
+            printf 'Arquivos fora de formato:\n%s\n' "$diffs" >&2
+            exit 1
+          fi
+
+      - name: Staticcheck da agenda
+        working-directory: agenda
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+          GOENV: "off"
+          GOBIN: ${{ runner.temp }}/bin
+          GOPROXY: https://proxy.golang.org
+          GOSUMDB: sum.golang.org
+          GOTOOLCHAIN: local
+          GOWORK: "off"
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          "$GOBIN/staticcheck" -tags=integration ./...
+
+      - name: Testar e compilar a agenda
+        working-directory: agenda
+        run: |
+          go test -count=1 -shuffle=on ./...
+          go vet ./...
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-agenda" ./cmd/frequenciapp-agenda
 
       - name: Testar paridade e transição da agenda no loopback
         run: AGENDA_BIN="$RUNNER_TEMP/frequenciapp-agenda" node --test tests/servidor/agenda-paridade.test.mjs
@@ -295,7 +322,7 @@ jobs:
           node-version: 26.13.1
 
       - name: Verificar configuração e migrações sintéticas
-        run: node --test tests/servidor/ambiente-seguro.test.mjs tests/servidor/configuracao-segura.test.mjs tests/servidor/contexto-docker.test.mjs tests/servidor/migrar-incompleta.test.mjs tests/servidor/backup-compat.test.mjs
+        run: node --test tests/servidor/ambiente-seguro.test.mjs tests/servidor/configuracao-segura.test.mjs tests/servidor/contexto-docker.test.mjs tests/servidor/migrar-incompleta.test.mjs tests/servidor/backup-compat.test.mjs tests/servidor/revisao-manual-atualizador.test.mjs
 
       - name: Preparar imagens fixadas do ensaio Caddy
         run: |

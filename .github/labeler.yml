@@ -48,6 +48,7 @@
           - ".github/**"
           - ".devcontainer/**"
           - "docker/**"
+          - "agenda/**"
           - "infra/**"
           - "prisma/**"
           - "scripts/**"
