@@ -424,12 +424,15 @@ function timerHabilitadoEfetivo(ctx, nome) {
     timeout: 10000,
   });
   const texto = String(resultado.stdout ?? "").trim();
+  // Static/masked não podem ser habilitados pelo administrador nem disparam
+  // por si: não são habilitação efetiva concorrente quando inativos.
   if (
     resultado.status === 0 &&
-    ["enabled", "enabled-runtime", "static", "masked", "linked", "linked-runtime"].includes(texto)
+    ["enabled", "enabled-runtime", "linked", "linked-runtime"].includes(texto)
   ) {
     return true;
   }
+  if (resultado.status === 0 && ["static", "masked"].includes(texto)) return false;
   if (texto === "disabled") return false;
   throw erroConsultaTimer(ctx, nome);
 }

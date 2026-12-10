@@ -193,6 +193,7 @@ function simular(contexto, comando, argumentos, opcoes) {
       return cenario.falhaRecarga ? falha("falha simulada no recarregamento") : ok("");
     }
     if (acao === "is-enabled") {
+      if (cenario.estaticos?.has(unidade)) return ok("static\n");
       return cenario.habilitados.has(unidade)
         ? ok("enabled\n")
         : { status: 1, stdout: "disabled\n", stderr: "", erro: null };
@@ -456,7 +457,9 @@ describe("agendador systemd", () => {
     );
     escrever(unidade(raiz, "frequenciapp-manutencao-backup.timer"), "timer candidato\n", 0o644);
     escrever(unidade(raiz, "frequenciapp-manutencao-backup.service"), "servico candidato\n", 0o644);
-    const cenario = criarCenario();
+    const cenario = criarCenario({
+      estaticos: new Set(["frequenciapp-manutencao-backup.timer"]),
+    });
     const { ctx } = criarCtx(raiz, cenario);
     const resultado = executarAgendador(ctx);
     assert.equal(resultado.estado, "concluida");
@@ -964,6 +967,33 @@ describe("agendador cron", () => {
     const repetido = executarAgendador(segundo.ctx);
     assert.equal(repetido.detalhes.semMudancas, true);
     assert.equal(ler(unidade(raiz, "frequenciapp-falha@.service")), falhaInstalada);
+  });
+
+  it("migra timer candidato estático e inativo ao publicar o cron Go", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(
+      path.join(caminhos.estadoDir, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
+    );
+    escrever(unidade(raiz, "frequenciapp-manutencao-backup.timer"), "timer candidato\n", 0o644);
+    const cenario = criarCenario({
+      iniciador: "openrc",
+      temSystemctl: true,
+      estaticos: new Set(["frequenciapp-manutencao-backup.timer"]),
+      permitirInstavel: true,
+      configuracao: { agendador: "cron" },
+    });
+    const { ctx } = criarCtx(raiz, cenario);
+    const resultado = executarAgendador(ctx);
+    assert.equal(resultado.detalhes.agendador, "cron");
+    assert.equal(fs.existsSync(unidade(raiz, "frequenciapp-manutencao-backup.timer")), false);
+    const texto = ler(path.join(raiz, "etc/cron.d/frequenciapp"));
+    assert.equal(
+      texto
+        .split("\n")
+        .filter((linha) => linha.includes("frequenciapp-manutencao-backup-entrada.service")).length,
+      1,
+    );
   });
 
   it("mantém a linha legada no cron quando o formato é legado", () => {

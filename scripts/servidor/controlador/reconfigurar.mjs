@@ -185,7 +185,7 @@ function gerarSnapshot(p, operacao, atualizarControlador = true) {
 }
 function entrada(p) {
   return Buffer.from(
-    `#!/bin/sh\n# Entrada fixa: não carrega ambiente do chamador.\nexec /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin ${p.node} ${p.snapshot}/scripts/servidor/controlador/cli.mjs executar ${p.prefixo}/perfil.json "$@"\n`,
+    `#!/bin/sh\n# Entrada fixa: não carrega ambiente do chamador.\nif [ "\${FA_TESTE_SYSTEMCTL_EFETIVO:-}" = "true" ]; then\n  exec /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin FA_TESTE_SYSTEMCTL_EFETIVO=true SYSTEMCTL_EFETIVO="\${SYSTEMCTL_EFETIVO:-}" NOTIFICADOR_CAMINHO="\${NOTIFICADOR_CAMINHO:-}" ${p.node} ${p.snapshot}/scripts/servidor/controlador/cli.mjs executar ${p.prefixo}/perfil.json "$@"\nfi\nexec /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin ${p.node} ${p.snapshot}/scripts/servidor/controlador/cli.mjs executar ${p.prefixo}/perfil.json "$@"\n`,
   );
 }
 function registro(caminho, depois, modo) {

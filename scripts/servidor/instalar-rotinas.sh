@@ -139,7 +139,10 @@ if [ "$formato_backup_atual" = "go" ]; then
     # A linha candidata chama o cliente efetivo /usr/bin/systemctl: é ele
     # que precisa existir, responder e ter as unidades carregadas. Arquivo
     # em disco sem recarga não prova unidade carregada.
-    systemctl_efetivo="${SYSTEMCTL_EFETIVO:-/usr/bin/systemctl}"
+    systemctl_efetivo="/usr/bin/systemctl"
+    if [ "${FA_TESTE_SYSTEMCTL_EFETIVO:-false}" = "true" ] && [ -n "${SYSTEMCTL_EFETIVO:-}" ]; then
+      systemctl_efetivo="$SYSTEMCTL_EFETIVO"
+    fi
     if [ ! -x "$systemctl_efetivo" ]; then
       erro "O cliente efetivo /usr/bin/systemctl não está disponível; o cron vigente foi preservado."
     fi
@@ -196,10 +199,10 @@ if [ "$formato_backup_atual" = "go" ]; then
       if [ "$carga_go" = "loaded" ]; then
         habilitado_go=$("$systemctl_efetivo" is-enabled "$timer_go" 2>/dev/null || true)
         case "$habilitado_go" in
-          enabled | enabled-runtime | static | masked | linked | linked-runtime)
+          enabled | enabled-runtime | linked | linked-runtime)
             erro "O timer $timer_go continua habilitado; o cron candidato não foi publicado."
             ;;
-          disabled) ;;
+          disabled | static | masked) ;;
           *)
             erro "Não foi possível comprovar a habilitação do timer $timer_go; o cron vigente foi preservado."
             ;;
