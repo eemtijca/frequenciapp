@@ -22,18 +22,23 @@ function executarOk(comando, args, opcoes = {}) {
   return r.stdout.trim();
 }
 
-function prepararCaso(t, mudarAgenda) {
+function prepararCaso(t, modo) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guarda-revisao-manual-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const app = path.join(dir, "app");
   const stub = path.join(dir, "stub");
   fs.mkdirSync(path.join(app, "agenda/cmd/frequenciapp-agenda"), { recursive: true });
+  fs.mkdirSync(path.join(app, "backup-planilhas"), { recursive: true });
   fs.mkdirSync(stub, { recursive: true });
   fs.writeFileSync(
     path.join(stub, "politica-migracoes-auto.mjs"),
     "// Stub da política fora da guarda.\n",
   );
   fs.writeFileSync(path.join(app, "agenda/cmd/frequenciapp-agenda/main.go"), "// base sintética\n");
+  fs.writeFileSync(
+    path.join(app, "backup-planilhas/interno.sh"),
+    "#!/bin/bash\n# base sintética\n",
+  );
   fs.writeFileSync(path.join(app, "nota.txt"), "base\n");
   const git = (...args) =>
     executarOk("git", [
@@ -49,8 +54,10 @@ function prepararCaso(t, mudarAgenda) {
   git("add", "-A");
   git("commit", "-qm", "base sintética");
   const base = git("rev-parse", "HEAD");
-  if (mudarAgenda) {
+  if (modo === "agenda") {
     fs.writeFileSync(path.join(app, "agenda/cmd/frequenciapp-agenda/main.go"), "// mudou\n");
+  } else if (modo === "backup-planilhas") {
+    fs.writeFileSync(path.join(app, "backup-planilhas/interno.sh"), "#!/bin/bash\n# mudou\n");
   } else {
     fs.writeFileSync(path.join(app, "nota.txt"), "mudou\n");
   }
@@ -84,12 +91,18 @@ function prepararCaso(t, mudarAgenda) {
 }
 
 test("mudança em agenda/ exige revisão manual na guarda do atualizador", (t) => {
-  const r = prepararCaso(t, true);
+  const r = prepararCaso(t, "agenda");
+  assert.notEqual(r.status, 0, `${r.stdout}\n${r.stderr}`);
+  assert.match(r.stderr, /exigem revisão manual/);
+});
+
+test("mudança em backup-planilhas/ exige revisão manual na guarda do atualizador", (t) => {
+  const r = prepararCaso(t, "backup-planilhas");
   assert.notEqual(r.status, 0, `${r.stdout}\n${r.stderr}`);
   assert.match(r.stderr, /exigem revisão manual/);
 });
 
 test("sem mudança operacional, a mesma guarda não barra o caso equivalente", (t) => {
-  const r = prepararCaso(t, false);
+  const r = prepararCaso(t, "nenhuma");
   assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
 });
