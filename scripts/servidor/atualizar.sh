@@ -1041,7 +1041,7 @@ aprovar_migracoes_agendadas() {
     [ "$(ler_politica_migracoes_auto)" = true ] || erro "A política automática mudou durante a atualização."
     git --no-replace-objects -C "$APP_DIR" diff --quiet "$commit_atual" "$alvo_commit" -- \
       ':(glob)compose*.yml' ':(glob)compose*.yaml' Dockerfile .dockerignore infra/servidor \
-      infra/observabilidade scripts/servidor docker/app ||
+      infra/observabilidade scripts/servidor docker/app agenda ||
       erro "Mudanças de Compose, imagem ou rotinas operacionais exigem revisão manual."
     if [ "$1" = simular ]; then
       node "$DIR/politica-migracoes-auto.mjs" "$APP_DIR" "$commit_atual" "$alvo_commit" >/dev/null ||
