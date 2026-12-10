@@ -14,6 +14,7 @@ on:
       - "infra/observabilidade/**"
       - "infra/servidor/**"
       - "infra/kubernetes/**"
+      - "agenda/**"
       - "scripts/servidor/**"
       - "tests/servidor/**"
       - ".github/workflows/validar-migracoes-auto.yml"
@@ -173,6 +174,30 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26.13.1
+
+      - name: Conferir formatação da agenda
+        working-directory: agenda
+        run: |
+          diffs=$(gofmt -l .)
+          if [[ -n $diffs ]]; then
+            printf 'Arquivos fora de formato:\n%s\n' "$diffs" >&2
+            exit 1
+          fi
+
+      - name: Staticcheck da agenda
+        working-directory: agenda
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+          GOENV: "off"
+          GOBIN: ${{ runner.temp }}/bin
+          GOPROXY: https://proxy.golang.org
+          GOSUMDB: sum.golang.org
+          GOTOOLCHAIN: local
+          GOWORK: "off"
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          "$GOBIN/staticcheck" -tags=integration ./...
 
       - name: Testar e compilar a agenda
         working-directory: agenda
