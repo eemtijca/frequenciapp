@@ -33,7 +33,7 @@ spec:
             - name: backup-planilhas
               image: {{ include "frequenciapp.backupImage" . | quote }}
               imagePullPolicy: {{ .Values.backupImage.pullPolicy }}
-              command: ["bash", "backup-planilhas/interno.sh"]
+              command: ["bash", "scripts/servidor/backup-planilhas-interno.sh"]
               envFrom:
                 - secretRef:
                     name: {{ $segredoPlanilhas }}

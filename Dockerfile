@@ -89,6 +89,8 @@ RUN chmod u=rwx,go=rx ./docker ./scripts ./backup-planilhas ./scripts/servidor .
     -type d -exec chmod u=rwx,go=rx {} + \
   && find -P ./docker/app ./scripts/administracao ./prisma ./public ./docs ./dist \
     ./scripts/servidor/agenda.mjs \
+    ./scripts/servidor/backup-planilhas-interno.sh \
+    ./scripts/backup/backup-externo.mjs ./scripts/backup/pacote-backup.mjs \
     ./backup-planilhas/interno.sh \
     ./backup-planilhas/backup-externo.mjs ./backup-planilhas/pacote-backup.mjs \
     ./src/infra/schema-postgres.mjs -type f -exec chmod a+rX,go-w {} + \
@@ -106,6 +108,8 @@ RUN --network=none set -eu; \
   }; \
   for caminho in ./docker/app/entrypoint.sh ./docker/app/migrar.mjs \
     ./scripts/administracao/criar-admin.mjs ./scripts/administracao/*.mjs \
+    ./scripts/servidor/backup-planilhas-interno.sh \
+    ./scripts/backup/backup-externo.mjs ./scripts/backup/pacote-backup.mjs \
     ./backup-planilhas/interno.sh \
     ./backup-planilhas/backup-externo.mjs ./backup-planilhas/pacote-backup.mjs ./src/infra/schema-postgres.mjs \
     ./prisma/migrations ./prisma/migrations/migration_lock.toml \

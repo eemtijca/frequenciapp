@@ -57,7 +57,7 @@ services:
     volumes:
       - ${SERVIDOR_CONFIG_DIR:-/etc/frequenciapp}:/etc/frequenciapp:ro
       - ${BACKUP_HOST_DIR:-/var/backups/frequenciapp}:/backups
-    entrypoint: ["/bin/bash", "backup-planilhas/interno.sh"]
+    entrypoint: ["/bin/bash", "scripts/servidor/backup-planilhas-interno.sh"]
     networks:
       - publica
     logging:

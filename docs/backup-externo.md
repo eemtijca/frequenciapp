@@ -113,7 +113,7 @@ Exemplo de crontab para 22h30 no fuso do executor, com checkout em `/opt/frequen
 30 22 * * * /usr/bin/flock -n /etc/frequenciapp-backup/execucao.lock /usr/bin/node --env-file=/etc/frequenciapp-backup/backup.env /opt/frequenciapp/backup-planilhas/backup-externo.mjs
 ```
 
-Escolher um único agendador para o mesmo destino, evitando executar o cron próprio junto ao workflow diário. A configuração real deve ser testada primeiro com arquivos sintéticos, e depois com os arquivos autorizados pela escola.
+Escolher um único agendador para o mesmo destino, evitando executar o cron próprio junto ao workflow diário. A configuração real deve ser testada primeiro com arquivos sintéticos, e depois com os arquivos autorizados pela escola. Um cron já instalado com o caminho antigo `scripts/backup/backup-externo.mjs` continua funcionando pela ponte temporária mantida nesse caminho no checkout; ao reescrever a linha, troque para o caminho novo sem criar um segundo produtor para o mesmo destino.
 
 Não há expurgo automático. A escola define o prazo de guarda e revisa a capacidade do destino. Uma política futura de retenção deve validar os comprovantes e manter cópias recuperáveis antes de remover versões antigas. A verificação por hash é de integridade; a proteção contra exclusão depende também das permissões e recursos do armazenamento. Manter uma cópia adicional separada quando a política da escola exigir.
 
