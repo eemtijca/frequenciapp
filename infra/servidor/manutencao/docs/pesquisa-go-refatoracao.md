@@ -356,7 +356,12 @@ go vet ./...
 go test -count=1 -timeout=2m ./...
 go build -trimpath -buildvcs=false -o /tmp/frequenciapp-manutencao ./cmd/frequenciapp-manutencao
 go build -trimpath -buildvcs=false -o /tmp/frequenciapp-manutencao-supervisor ./cmd/frequenciapp-manutencao-supervisor
-go build -trimpath -buildvcs=false -o /tmp/frequenciapp-agenda ./cmd/frequenciapp-agenda
+```
+
+A agenda não faz parte deste módulo desde a extração para o módulo próprio na raiz do checkout:
+
+```bash
+(cd agenda && go build -trimpath -buildvcs=false -o /tmp/frequenciapp-agenda ./cmd/frequenciapp-agenda)
 ```
 
 ### 10.2 R5a
