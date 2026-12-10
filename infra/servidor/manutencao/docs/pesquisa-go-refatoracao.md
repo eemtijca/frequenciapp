@@ -358,7 +358,7 @@ go build -trimpath -buildvcs=false -o /tmp/frequenciapp-manutencao ./cmd/frequen
 go build -trimpath -buildvcs=false -o /tmp/frequenciapp-manutencao-supervisor ./cmd/frequenciapp-manutencao-supervisor
 ```
 
-A agenda não faz parte deste módulo desde a extração para o módulo próprio na raiz do checkout:
+A agenda não faz parte deste módulo desde a extração para o módulo próprio. A partir da raiz do checkout, ela é compilada com:
 
 ```bash
 (cd agenda && go build -trimpath -buildvcs=false -o /tmp/frequenciapp-agenda ./cmd/frequenciapp-agenda)
