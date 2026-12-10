@@ -17,7 +17,7 @@ sdk=$(realpath -e -- "$4")
 rede_host=$(readlink /proc/self/ns/net)
 chart=infra/kubernetes/frequenciapp
 entrada=scripts/servidor/agenda.mjs
-modulo=infra/servidor/manutencao
+modulo=agenda
 revisao=057c4bbdb1f67ad2a3c0ccff2f8ffc200d528098
 
 # O Git só lê o objeto local. A caixa não recebe checkout, .git ou arquivo de ambiente.

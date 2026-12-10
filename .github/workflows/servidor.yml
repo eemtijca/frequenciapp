@@ -86,7 +86,6 @@ jobs:
             -ldflags "-X github.com/eemtijca/frequenciapp/infra/servidor/manutencao/internal/manutencao.Revisao=${REVISAO}" \
             -o "$RUNNER_TEMP/frequenciapp-manutencao-lab" ./cmd/frequenciapp-manutencao-lab
           go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-manutencao-supervisor" ./cmd/frequenciapp-manutencao-supervisor
-          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-agenda" ./cmd/frequenciapp-agenda
 
       - name: Staticcheck
         shell: bash
@@ -175,9 +174,12 @@ jobs:
         with:
           node-version: 26.13.1
 
-      - name: Compilar a agenda
-        working-directory: infra/servidor/manutencao
-        run: go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-agenda" ./cmd/frequenciapp-agenda
+      - name: Testar e compilar a agenda
+        working-directory: agenda
+        run: |
+          go test -count=1 -shuffle=on ./...
+          go vet ./...
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-agenda" ./cmd/frequenciapp-agenda
 
       - name: Testar paridade e transição da agenda no loopback
         run: AGENDA_BIN="$RUNNER_TEMP/frequenciapp-agenda" node --test tests/servidor/agenda-paridade.test.mjs

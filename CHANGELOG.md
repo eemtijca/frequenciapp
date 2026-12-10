@@ -29,6 +29,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - O comando de diagnóstico da manutenção em Go passa a ficar em `cmd/frequenciapp-manutencao`, com a leitura dos retratos em `internal/diagnostico`. A saída, os códigos de saída e o comportamento não mudam.
 
+- A agenda periódica em Go passa a ter módulo próprio em `agenda/`, fora do módulo de manutenção Compose. A imagem, o comando e o comportamento não mudam. O transporte HTTP é copiado temporariamente para o módulo novo e a cópia antiga permanece para o notificador de falhas até a remoção do agendamento systemd.
+
 - A imagem passa a executar a agenda periódica em Go. Compose e Helm mantêm a entrada anterior para aceitar imagens das duas versões durante a atualização e o retorno. Na imagem nova, essa entrada só delega ao binário Go, sem fallback.
 
 - O instalador systemd provisiona um notificador Go para falhas das rotinas, sem chamar Bash ou `curl` na unidade gerada. O comando `atualizar` e a troca efetiva com `canal definir --aplicar --sim` preservam o usuário e o grupo efetivos, recusam fragmentos personalizados sem regravá-los e conferem os argumentos e as flags do `ExecStart` pelo D-Bus antes de delegar a atualização. O script legado continua disponível para instalações que ainda não passaram pela transição.

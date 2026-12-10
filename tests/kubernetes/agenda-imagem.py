@@ -48,7 +48,7 @@ except ImportError:
 CHART = Path("infra/kubernetes/frequenciapp")
 ENTRADA = Path("scripts/servidor/agenda.mjs")
 BINARIO = Path("bin/frequenciapp-agenda")
-MODULO = Path("infra/servidor/manutencao")
+MODULO = Path("agenda")
 LEGADO = ["node", str(ENTRADA)]
 DIRETO = [f"./{BINARIO}"]
 REPOSITORIO = "registro.invalid/ensaio/frequenciapp"

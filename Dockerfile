@@ -6,9 +6,9 @@ FROM --platform=$BUILDPLATFORM golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9
 ARG TARGETOS
 ARG TARGETARCH
 WORKDIR /agenda
-COPY infra/servidor/manutencao/go.mod ./
-COPY infra/servidor/manutencao/cmd/frequenciapp-agenda/main.go ./
-COPY infra/servidor/manutencao/internal/httpcliente ./internal/httpcliente
+COPY agenda/go.mod ./
+COPY agenda/cmd/frequenciapp-agenda/main.go ./
+COPY agenda/internal/httpcliente ./internal/httpcliente
 RUN --network=none CGO_ENABLED=0 GOOS="$TARGETOS" GOARCH="$TARGETARCH" \
     GOENV=off GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off go build -trimpath -buildvcs=false -o /frequenciapp-agenda .
 

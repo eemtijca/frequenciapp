@@ -22,7 +22,6 @@ Este documento descreve o módulo `infra/servidor/manutencao` depois dos renomes
 cmd/
   frequenciapp-manutencao/          # CLI de diagnóstico, sem escrita
   frequenciapp-manutencao-supervisor/
-  frequenciapp-agenda/
   frequenciapp-notificar-falha/
 internal/
   adocao/          # corte de autoridade do legado
