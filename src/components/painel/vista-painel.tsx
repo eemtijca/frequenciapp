@@ -325,6 +325,15 @@ export default function VistaPainel({
 
   const [cartaoAtivo, setCartaoAtivo] = useState("escola");
   const serieAtiva = series.find((item) => item.id === cartaoAtivo) ?? null;
+  const totalAusentesEscola = distribuicao.reduce(
+    (total, item) => total + item.faltas + item.justificadas,
+    0,
+  );
+  const totalAusentesSerie = serieAtiva
+    ? (distribuicao
+        .find((item) => item.serieId === serieAtiva.id)
+        ?.turmas.reduce((total, turma) => total + turma.faltas + turma.justificadas, 0) ?? 0)
+    : 0;
   const coberturaTurmas = serieAtiva
     ? cobertura.turmas.filter((item) => item.turma.serieId === serieAtiva.id)
     : cobertura.turmas;
@@ -397,11 +406,6 @@ export default function VistaPainel({
     return (
       <Stack spacing={2}>
         <Cartao aria-label={serieSelecionada ? serieSelecionada.nome : "Toda a escola"}>
-          <CartaoCabecalho>
-            <CartaoTitulo>
-              {serieSelecionada ? serieSelecionada.nome : "Toda a escola"}
-            </CartaoTitulo>
-          </CartaoCabecalho>
           <CartaoConteudo>
             <GraficoRosca
               titulo={titulo}
@@ -465,56 +469,63 @@ export default function VistaPainel({
       <CabecalhoPagina
         titulo="Resumo da escola"
         descricao="Acompanhe a frequência diária, cobertura das chamadas e faltas por série."
-        acoes={nav.resumo ? undefined : <AtualizadoDaVisao fuso={fuso} />}
+        acoes={
+          <>
+            <Stack
+              direction="row"
+              spacing={1}
+              sx={{ alignItems: "center", width: { xs: "100%", sm: "auto" }, flexShrink: 0 }}
+            >
+              <BotaoIcone
+                rotulo="Dia anterior"
+                icone={<Simbolo nome="chevron_left" />}
+                variante="contorno"
+                onClick={() => nav.anterior()}
+                sx={{
+                  width: TAMANHO_NAVEGACAO,
+                  height: TAMANHO_NAVEGACAO,
+                  flexShrink: 0,
+                }}
+              />
+              <Box sx={{ minWidth: 0, flex: 1 }}>
+                <SeletorPeriodo
+                  id="dia-painel"
+                  modo="dia"
+                  valor={nav.resumo ? (nav.domingo ?? "") : dia}
+                  max={diaCorrente}
+                  calendarioSemanal
+                  mostrarSelo={!nav.resumo}
+                  rotuloAcessivel={nav.resumo ? "Resumo da semana" : "Dia do painel"}
+                  rotulo={nav.resumo ? (nav.rotuloResumo ?? "") : rotuloDia}
+                  detalhe={nav.resumo ? "semana" : diaDaSemana}
+                  aoHoje={() => {
+                    setCarregando(false);
+                    nav.voltarParaHoje();
+                  }}
+                  hojeAtivo={nav.hojeAtivo}
+                  onAbertoChange={setCalendarioAberto}
+                  onValor={(proximo) => nav.escolherDia(proximo)}
+                />
+              </Box>
+              <BotaoIcone
+                rotulo="Dia seguinte"
+                icone={<Simbolo nome="chevron_right" />}
+                variante="contorno"
+                disabled={nav.seguinteDesabilitado}
+                onClick={() => nav.seguinte()}
+                sx={{
+                  width: TAMANHO_NAVEGACAO,
+                  height: TAMANHO_NAVEGACAO,
+                  flexShrink: 0,
+                }}
+              />
+            </Stack>
+            {!nav.resumo && <AtualizadoDaVisao fuso={fuso} />}
+          </>
+        }
       />
 
       <Stack spacing={{ xs: 2, sm: 3 }}>
-        <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-          <BotaoIcone
-            rotulo="Dia anterior"
-            icone={<Simbolo nome="chevron_left" />}
-            variante="contorno"
-            onClick={() => nav.anterior()}
-            sx={{
-              width: TAMANHO_NAVEGACAO,
-              height: TAMANHO_NAVEGACAO,
-              flexShrink: 0,
-            }}
-          />
-          <Box sx={{ minWidth: 0, flex: 1 }}>
-            <SeletorPeriodo
-              id="dia-painel"
-              modo="dia"
-              valor={nav.resumo ? (nav.domingo ?? "") : dia}
-              max={diaCorrente}
-              calendarioSemanal
-              mostrarSelo={!nav.resumo}
-              rotuloAcessivel={nav.resumo ? "Resumo da semana" : "Dia do painel"}
-              rotulo={nav.resumo ? (nav.rotuloResumo ?? "") : rotuloDia}
-              detalhe={nav.resumo ? "semana" : diaDaSemana}
-              aoHoje={() => {
-                setCarregando(false);
-                nav.voltarParaHoje();
-              }}
-              hojeAtivo={nav.hojeAtivo}
-              onAbertoChange={setCalendarioAberto}
-              onValor={(proximo) => nav.escolherDia(proximo)}
-            />
-          </Box>
-          <BotaoIcone
-            rotulo="Dia seguinte"
-            icone={<Simbolo nome="chevron_right" />}
-            variante="contorno"
-            disabled={nav.seguinteDesabilitado}
-            onClick={() => nav.seguinte()}
-            sx={{
-              width: TAMANHO_NAVEGACAO,
-              height: TAMANHO_NAVEGACAO,
-              flexShrink: 0,
-            }}
-          />
-        </Stack>
-
         {nav.mostrarVoltar && (
           <Botao
             type="button"
@@ -732,6 +743,20 @@ export default function VistaPainel({
               valor={cartaoAtivo}
               onValor={setCartaoAtivo}
               ocupado={atualizando}
+              titulo={
+                cartaoAtivo === "escola"
+                  ? "Faltas do dia por série"
+                  : serieAtiva
+                    ? `Faltas do dia por turma da ${serieAtiva.nome}`
+                    : undefined
+              }
+              subtitulo={
+                cartaoAtivo === "escola"
+                  ? `Distribuição dos ${totalAusentesEscola} alunos ausentes em ${rotuloDia}`
+                  : serieAtiva
+                    ? `Distribuição dos ${totalAusentesSerie} alunos ausentes em ${rotuloDia}`
+                    : undefined
+              }
               itens={[
                 {
                   id: "escola",

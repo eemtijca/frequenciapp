@@ -4,6 +4,7 @@
 import { useState } from "react";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
+import Typography from "@mui/material/Typography";
 import { BotaoIcone } from "@/components/ui/mui/botao";
 import { CarrosselCartoes, type ItemCarrossel } from "@/components/ui/mui/carrossel-cartoes";
 import { Selecionar } from "@/components/ui/mui/selecionar";
@@ -16,11 +17,20 @@ interface Props {
   valor: string;
   onValor: (id: string) => void;
   ocupado?: boolean;
+  titulo?: string;
+  subtitulo?: string;
 }
 
 const TAMANHO_CONTROLE = TOKENS_LAYOUT.alvoToque;
 
-export default function FaixaGraficos({ itens, valor, onValor, ocupado }: Props) {
+export default function FaixaGraficos({
+  itens,
+  valor,
+  onValor,
+  ocupado,
+  titulo,
+  subtitulo,
+}: Props) {
   const indice = Math.max(
     0,
     itens.findIndex((item) => item.id === valor),
@@ -50,7 +60,14 @@ export default function FaixaGraficos({ itens, valor, onValor, ocupado }: Props)
             justifyContent: "space-between",
           }}
         >
-          <CartaoTitulo>Gráficos</CartaoTitulo>
+          <Box sx={{ minWidth: 0 }}>
+            <CartaoTitulo>{titulo ?? "Gráficos"}</CartaoTitulo>
+            {subtitulo && (
+              <Typography variant="caption" color="text.secondary">
+                {subtitulo}
+              </Typography>
+            )}
+          </Box>
           <Stack
             direction="row"
             spacing={1}
