@@ -26,7 +26,6 @@ import Grid from "@mui/material/Grid";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
 import Paper from "@mui/material/Paper";
-import { snackbarClasses } from "@mui/material/Snackbar";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -201,7 +200,7 @@ function BarraSalvamento({ children, ref }: { children: ReactNode; ref: Ref<HTML
       elevation={0}
       sx={(theme) => ({
         position: { xs: "sticky", lg: "static" },
-        bottom: { xs: 0, lg: "auto" },
+        bottom: { xs: "var(--reserva-aviso-chamada, 0px)", lg: "auto" },
         zIndex: theme.zIndex.appBar,
         display: "flex",
         alignItems: "center",
@@ -348,13 +347,15 @@ export default function VistaFrequencia({
       const rodape = barra.getBoundingClientRect();
       const sobreposicao = aviso?.getBoundingClientRect();
       const caixaColuna = coluna.getBoundingClientRect();
-      // A barra só reduz a altura disponível na coluna que ela cruza.
-      const alturaSobreALista = cruzaNaHorizontal(caixaColuna, rodape) ? rodape.height : 0;
+      // A reserva eleva a barra sobre o aviso; a base é o fundo sem a elevação atual.
+      const elevacaoAtual = Number.parseFloat(rolagem.style.getPropertyValue(reserva)) || 0;
       const espaco =
-        sobreposicao?.height && cruzaNaHorizontal(caixaColuna, sobreposicao)
-          ? Math.max(0, limites.bottom - alturaSobreALista - sobreposicao.top + folga)
+        sobreposicao?.height &&
+        cruzaNaHorizontal(caixaColuna, sobreposicao) &&
+        cruzaNaHorizontal(rodape, sobreposicao)
+          ? Math.max(0, rodape.bottom + elevacaoAtual - sobreposicao.top + folga)
           : 0;
-      grade.style.setProperty(reserva, `${espaco}px`);
+      rolagem.style.setProperty(reserva, `${espaco}px`);
 
       const foco = document.activeElement;
       if (
@@ -395,8 +396,8 @@ export default function VistaFrequencia({
     };
     const tamanhos = new ResizeObserver(agendar);
     const acompanharAviso = () => {
-      // O aviso global é filho do body; só a Chamada em uso reserva espaço para ele.
-      const atual = document.body.querySelector<HTMLElement>(`:scope > .${snackbarClasses.root}`);
+      // O aviso global vive na árvore do aplicativo; só a Chamada em uso reserva espaço para ele.
+      const atual = document.querySelector<HTMLElement>(".Toastify__toast-container");
       if (aviso !== atual) {
         if (aviso) tamanhos.unobserve(aviso);
         aviso = atual;
@@ -405,7 +406,7 @@ export default function VistaFrequencia({
       agendar();
     };
     const montagem = new MutationObserver(acompanharAviso);
-    montagem.observe(document.body, { childList: true });
+    montagem.observe(document.body, { childList: true, subtree: true });
     tamanhos.observe(rolagem);
     tamanhos.observe(barra);
     tamanhos.observe(coluna);
@@ -418,7 +419,7 @@ export default function VistaFrequencia({
       grade.removeEventListener("focusin", agendar);
       window.removeEventListener("resize", agendar);
       cancelAnimationFrame(quadro);
-      grade.style.removeProperty(reserva);
+      rolagem.style.removeProperty(reserva);
     };
   }, [ativo, nav.resumo, temTurmas, painelLateral]);
 
@@ -1349,14 +1350,16 @@ export default function VistaFrequencia({
       <Typography
         component="p"
         aria-live="polite"
-        variant="body2"
-        title={feriado?.nome}
+        variant="caption"
+        title={typeof tituloEstado === "string" ? tituloEstado : feriado?.nome}
         sx={{
           minWidth: 0,
           flex: 1,
           color: "text.secondary",
           fontWeight: 500,
-          overflowWrap: "anywhere",
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
         }}
       >
         {feriado ? (
