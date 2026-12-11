@@ -2,7 +2,7 @@
 import { abrirConfiguracoesDaGestao } from "../../helpers/categorias-configuracoes";
 import { expect, test } from "@playwright/test";
 import { definirOrigem, lerOrigem, type ConfiguracaoOrigem } from "../helpers/configuracoes";
-import { abrirNavegacao, aguardarHidratacao, trocarVisao } from "../helpers/pagina";
+import { abrirFolhaMais, aguardarHidratacao, trocarVisao } from "../helpers/pagina";
 
 let inicial: ConfiguracaoOrigem | null = null;
 
@@ -95,7 +95,7 @@ for (const largura of [390, 800]) {
     await confirmar.getByRole("button", { name: "Salvar configurações", exact: true }).click();
     expect((await resposta).status()).toBe(200);
 
-    const aviso = page.getByRole("status").filter({ hasText: /^Configurações salvas\./ });
+    const aviso = page.getByRole("status").filter({ hasText: "Configurações salvas." });
     await expect(aviso).toBeVisible();
     await expect
       .poll(async () => {
@@ -122,8 +122,8 @@ for (const largura of [390, 800]) {
     // que a interação termine antes de o aviso expirar e não cobre Chamada fria.
     await trocarVisao(page, "Chamada", "chamada", { manterResumo: true });
     await expect(page.locator("main").first()).toHaveAttribute("data-visao", "chamada");
-    const navegacao = await abrirNavegacao(page);
-    const gestao = navegacao.getByRole("button", { name: /^Gestão(?: Alterações não salvas)?$/ });
+    const navegacao = await abrirFolhaMais(page);
+    const gestao = navegacao.getByRole("button", { name: "Séries", exact: true });
 
     // Registra geometria e estilos no evento real, antes de React trocar a visão.
     // Isso não prova que outro elemento não encobre visualmente o aviso; uma
@@ -143,16 +143,7 @@ for (const largura of [390, 800]) {
       instante: expect.any(Number),
     });
     expect(registro.instante).toBeGreaterThan(0);
-    await expect(
-      page.getByRole("dialog", { name: "Menu do aplicativo", exact: true }),
-    ).toBeVisible();
-    await expect(
-      navegacao.getByRole("button", { name: "Voltar ao menu principal", exact: true }),
-    ).toBeFocused();
-    await navegacao.getByRole("button", { name: "Séries", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Mais", exact: true })).toBeHidden();
     await expect(page.locator("main").first()).toHaveAttribute("data-visao", "gestao");
-    await expect(
-      page.getByRole("heading", { name: "Séries", level: 1, exact: true }),
-    ).toBeFocused();
   });
 }

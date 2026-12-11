@@ -1,6 +1,6 @@
 // Verifica o acionador e as opções do menu de conta nos dois temas.
 import { expect, test } from "@playwright/test";
-import { abrirMenuConta, abrirNavegacao, aguardarHidratacao } from "../helpers/pagina";
+import { abrirFolhaMais, abrirMenuConta, aguardarHidratacao } from "../helpers/pagina";
 
 for (const tema of ["light", "dark"] as const) {
   test(`itens da conta em ${tema}`, async ({ page }) => {
@@ -9,8 +9,8 @@ for (const tema of ["light", "dark"] as const) {
     await page.addInitScript(() => localStorage.setItem("theme", "system"));
     await page.goto("/");
     await aguardarHidratacao(page);
-    await abrirNavegacao(page);
-    const gaveta = page.getByRole("dialog", { name: "Menu do aplicativo", exact: true });
+    await abrirFolhaMais(page);
+    const gaveta = page.getByRole("dialog", { name: "Mais", exact: true });
     const conta = await abrirMenuConta(page, gaveta);
     await page.mouse.move(389, 843);
     const item = conta.getByRole("menuitem", { name: "Trocar senha", exact: true });
@@ -24,8 +24,8 @@ for (const tema of ["light", "dark"] as const) {
     await page.goto("/");
     await aguardarHidratacao(page);
     await expect(page.locator("html")).toHaveAttribute("data-mui-color-scheme", tema);
-    await abrirNavegacao(page);
-    const gaveta = page.getByRole("dialog", { name: "Menu do aplicativo", exact: true });
+    await abrirFolhaMais(page);
+    const gaveta = page.getByRole("dialog", { name: "Mais", exact: true });
     const gatilho = gaveta.getByRole("button", { name: /^Conta de / });
     await page.mouse.move(389, 843);
     await expect(gatilho).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
