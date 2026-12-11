@@ -60,8 +60,24 @@ export function SeletorHorario({
   const desabilitado = disabled ?? campo?.disabled ?? false;
   const referencia = paraHorario(agora ?? "") ?? REFERENCIA;
 
+  function focarOpcaoSelecionada() {
+    const focar = () => {
+      const ativo = document.activeElement;
+      const dentroDoPainel =
+        ativo instanceof HTMLElement &&
+        (ativo.getAttribute("role") === "dialog" || ativo.closest('[role="dialog"]'));
+      if (ativo !== document.body && !dentroDoPainel) return;
+      document
+        .querySelector<HTMLElement>('[role="option"][aria-selected="true"]')
+        ?.focus({ preventScroll: true });
+    };
+    requestAnimationFrame(focar);
+    window.setTimeout(focar, 350);
+  }
+
   return (
     <TimePicker
+      onOpen={focarOpcaoSelecionada}
       reduceAnimations={reduzirAnimacoes}
       value={paraHorario(valor)}
       onChange={(novo) => onValor(deHorario(novo))}
