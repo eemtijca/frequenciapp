@@ -341,6 +341,39 @@ jobs:
           docker run --rm --entrypoint node frequenciapp-backup:teste --check backup-planilhas/pacote-backup.mjs
           bash tests/servidor/backup-planilhas-imagem.sh
 
+      - name: Checkout da imagem predecessora (base do PR)
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: predecessor-ref
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Exercitar o despacho antigo sobre a imagem final predecessora
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          docker buildx build --load --target execucao \
+            -t frequenciapp-app-predecessor:teste predecessor-ref
+          printf 'predecessor %s\n' \
+            "$(docker image inspect --format '{{.Id}}' frequenciapp-app-predecessor:teste)"
+          docker buildx build --load -f infra/servidor/backup/Dockerfile \
+            --build-arg APP_IMAGEM=frequenciapp-app-predecessor:teste \
+            -t frequenciapp-backup-predecessor:teste .
+          printf 'candidato-sobre-predecessor %s\n' \
+            "$(docker image inspect --format '{{.Id}}' frequenciapp-backup-predecessor:teste)"
+          sha_host=$(sha256sum scripts/servidor/backup-planilhas-interno.sh | cut -d' ' -f1)
+          sha_imagem=$(docker run --rm --entrypoint sha256sum \
+            frequenciapp-backup-predecessor:teste \
+            scripts/servidor/backup-planilhas-interno.sh | cut -d' ' -f1)
+          test "$sha_host" = "$sha_imagem"
+          docker run --rm --entrypoint grep frequenciapp-backup-predecessor:teste \
+            -q 'exec bash backup-planilhas/interno.sh' \
+            scripts/servidor/backup-planilhas-interno.sh
+          BACKUP_IMAGE=frequenciapp-backup-predecessor:teste \
+          BACKUP_ENTRADA=antiga \
+          bash tests/servidor/backup-planilhas-imagem.sh
+
       - name: Validar servidor
         run: bash infra/servidor/validar.sh
 

@@ -44,7 +44,8 @@ function prepararAmbiente() {
   const local = path.join(dir, "local");
   const bin = path.join(dir, "bin");
   const pausa = path.join(dir, "pausa");
-  for (const pasta of [origem, destino, local, bin, pausa])
+  const tmp = path.join(dir, "tmp");
+  for (const pasta of [origem, destino, local, bin, pausa, tmp])
     fs.mkdirSync(pasta, { recursive: true });
   fs.writeFileSync(path.join(origem, "planilha.csv"), "coluna;valor\nfrequencia;presente\n");
   fs.writeFileSync(
@@ -64,6 +65,7 @@ function prepararAmbiente() {
     BACKUP_RCLONE_CONFIG: path.join(dir, "rclone.conf"),
     BACKUP_PLANILHAS_DIR: local,
     BACKUP_PLANILHAS_LOCAL: "true",
+    TMPDIR: tmp,
   };
   return { dir, origem, destino, local, pausa, env };
 }
@@ -76,6 +78,46 @@ async function esperarAte(condicao: () => boolean, mensagem: string) {
   }
 }
 
+function pidTerminou(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (erro) {
+    return (erro as NodeJS.ErrnoException).code === "ESRCH";
+  }
+}
+
+/** Libera o transporte pausado e aguarda o fim dele, inclusive quando uma asserção anterior falhou. */
+async function liberarTransporte(c: ReturnType<typeof prepararAmbiente>) {
+  const arquivoPid = path.join(c.pausa, "pid");
+  if (!fs.existsSync(path.join(c.pausa, "liberar"))) {
+    try {
+      fs.mkdirSync(c.pausa, { recursive: true });
+      fs.writeFileSync(path.join(c.pausa, "liberar"), "");
+    } catch {
+      return;
+    }
+  }
+  const limitePid = Date.now() + 2000;
+  while (!fs.existsSync(arquivoPid) && Date.now() < limitePid) {
+    await new Promise((resolver) => setTimeout(resolver, 50));
+  }
+  if (!fs.existsSync(arquivoPid)) return;
+  const pid = Number(fs.readFileSync(arquivoPid, "utf8").trim());
+  if (!Number.isInteger(pid) || pid <= 0) return;
+  const limite = Date.now() + 3000;
+  while (!pidTerminou(pid) && Date.now() < limite) {
+    await new Promise((resolver) => setTimeout(resolver, 50));
+  }
+  if (!pidTerminou(pid)) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // O processo já terminou entre a conferência e o sinal.
+    }
+  }
+}
+
 it("importar a ponte pelo caminho antigo não executa a rotina e reexporta as funções", async () => {
   const modulo = (await import(pathToFileURL(ponte).href)) as Record<string, unknown>;
   expect(typeof modulo["configuracaoBackup"]).toBe("function");
@@ -84,8 +126,13 @@ it("importar a ponte pelo caminho antigo não executa a rotina e reexporta as fu
 
 it("executa e confere pelo caminho antigo sob o flock", () => {
   const c = prepararAmbiente();
+  const lock = path.join(c.dir, "execucao.lock");
   try {
-    const r = spawnSync(process.execPath, [ponte], { cwd: raiz, encoding: "utf8", env: c.env });
+    const r = spawnSync("flock", ["-n", lock, process.execPath, ponte], {
+      cwd: raiz,
+      encoding: "utf8",
+      env: c.env,
+    });
     expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
     const resumo = JSON.parse(r.stdout.split("\n")[0] ?? "") as { arquivo: string; sha256: string };
     const zipDestino = path.join(c.destino, resumo.arquivo);
@@ -131,19 +178,15 @@ it("interromper o Node sob o flock não libera um segundo produtor nem grava des
     expect(Number.isInteger(pidNode)).toBe(true);
     process.kill(pidNode, "SIGTERM");
     await new Promise<void>((resolver) => processo?.once("close", () => resolver()));
+    const depoisDoSinal = spawnSync("flock", ["-n", lock, "true"], { encoding: "utf8" });
+    expect(depoisDoSinal.status).toBe(0);
     const pidFalso = Number(fs.readFileSync(path.join(c.pausa, "pid"), "utf8").trim());
-    fs.writeFileSync(path.join(c.pausa, "liberar"), "");
-    await esperarAte(() => {
-      try {
-        process.kill(pidFalso, 0);
-        return false;
-      } catch (erro) {
-        return (erro as NodeJS.ErrnoException).code === "ESRCH";
-      }
-    }, "o transporte falso não terminou após a liberação");
+    await liberarTransporte(c);
+    expect(pidTerminou(pidFalso)).toBe(true);
     expect(fs.readdirSync(c.destino)).toEqual([]);
     expect(fs.readdirSync(c.local)).toEqual([]);
   } finally {
+    await liberarTransporte(c);
     processo?.kill("SIGKILL");
     fs.rmSync(c.dir, { recursive: true, force: true });
   }
