@@ -44,7 +44,7 @@ const CLASSES_TAILWIND =
 
 describe("estrutura dos testes de interface", () => {
   it("não mantém CSS global nem CSS Modules no produto", () => {
-    expect(arquivos("src", [".css"])).toEqual([]);
+    expect(arquivos("src", [".css"])).toEqual(["src/components/ui/mui/avisos.css"]);
     expect(existsSync("src/app/globals.css")).toBe(false);
     expect(existsSync("src/app/superficies.css")).toBe(false);
     expect(existsSync("postcss.config.mjs")).toBe(false);

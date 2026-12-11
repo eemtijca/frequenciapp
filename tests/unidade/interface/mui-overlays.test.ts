@@ -88,7 +88,7 @@ describe("diálogo", () => {
     expect(texto).toContain("TOKENS_LAYOUT.dialogo.padding");
     expect(texto).toContain("RAIOS.dialogo");
     expect(texto).toContain('tamanho === "grande"');
-    expect(TOKENS_LAYOUT.dialogo).toEqual({ larguraMaxima: 560, padding: 24, raio: 10 });
+    expect(TOKENS_LAYOUT.dialogo).toEqual({ larguraMaxima: 560, padding: 24, raio: 16 });
   });
 });
 

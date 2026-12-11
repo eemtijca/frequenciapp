@@ -120,3 +120,39 @@ html[data-animacoes-interface="desativadas"] .Toastify__toast {
   animation: none !important;
   transition: none !important;
 }
+
+.aviso-selo--success {
+  background: #dcfce7;
+  color: #14532d;
+  border: 1px solid #bbf7d0;
+}
+
+.aviso-selo--error {
+  background: #fee2e2;
+  color: #7f1d1d;
+  border: 1px solid #fecaca;
+}
+
+.aviso-selo--info {
+  background: #dbeafe;
+  color: #1e3a8a;
+  border: 1px solid #bfdbfe;
+}
+
+html[data-mui-color-scheme="dark"] .aviso-selo--success {
+  background: #052e16;
+  color: #bbf7d0;
+  border-color: #14532d;
+}
+
+html[data-mui-color-scheme="dark"] .aviso-selo--error {
+  background: #450a0a;
+  color: #fecaca;
+  border-color: #7f1d1d;
+}
+
+html[data-mui-color-scheme="dark"] .aviso-selo--info {
+  background: #172554;
+  color: #bfdbfe;
+  border-color: #1e40af;
+}

@@ -277,8 +277,8 @@ export const colorSchemes: Record<"light" | "dark", ColorSystemOptions> = {
         contrastText: "#690005",
       },
       success: {
-        light: verde[300],
-        main: verde[400],
+        light: verde[400],
+        main: verde[500],
         dark: verde[700],
         contrastText: verde[900],
       },

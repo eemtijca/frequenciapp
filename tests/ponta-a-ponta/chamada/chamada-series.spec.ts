@@ -397,7 +397,7 @@ test("Chamada: rascunho e conflito deixam somente a turma alterada pendente", as
   await expect(turmaB()).toBeDisabled();
   // O ponteiro sobre o aviso pausa sua duração; aguarda a saída antes do toque.
   await page.mouse.move(0, 0);
-  await expect(page.locator(".MuiSnackbar-root")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator(".Toastify__toast")).toHaveCount(0, { timeout: 15_000 });
   await recarregar.evaluate((elemento) => elemento.scrollIntoView({ block: "center" }));
   await recarregar.click();
   await expect(serie()).toHaveAttribute("data-situacao", "concluida");
