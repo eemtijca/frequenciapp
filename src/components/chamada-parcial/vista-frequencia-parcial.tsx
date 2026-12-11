@@ -3,13 +3,6 @@
 // Conferência personalizada da chamada salva, com ajustes por aluno e confirmação na Seduc.
 // A lista adapta a tabela do desktop aos cartões do celular conforme a largura disponível.
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
-import EventBusyRoundedIcon from "@mui/icons-material/EventBusyRounded";
-import FileDownloadRoundedIcon from "@mui/icons-material/FileDownloadRounded";
 import Box from "@mui/material/Box";
 import CircularProgress from "@mui/material/CircularProgress";
 import List from "@mui/material/List";
@@ -73,6 +66,7 @@ import {
 } from "./dialogo-frequencia-parcial";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { DialogoEnviarParciais } from "./dialogo-enviar-parciais";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   series: Serie[];
@@ -697,7 +691,7 @@ export default function VistaFrequenciaParcial({
           onClick={() => abrirEditor(registro ?? null, aluno.id)}
           aria-label={`${registro ? "Editar" : "Registrar"} frequência parcial de ${aluno.nome}`}
           disabled={ocupado || editorAberto || Boolean(feriado) || aluno.desistente}
-          icone={registro ? <EditRoundedIcon /> : <AddRoundedIcon />}
+          icone={registro ? <Simbolo nome="edit" /> : <Simbolo nome="add" />}
           sx={ESTILO_ACAO}
         >
           {registro ? "Editar" : "Registrar"}
@@ -710,7 +704,7 @@ export default function VistaFrequenciaParcial({
             onClick={() => setRegistroRemover(registro)}
             aria-label={`Remover frequência parcial de ${aluno.nome}`}
             disabled={ocupado || editorAberto}
-            icone={<DeleteOutlineRoundedIcon />}
+            icone={<Simbolo nome="delete" />}
             sx={{ minHeight: 48 }}
           >
             Remover
@@ -793,7 +787,7 @@ export default function VistaFrequenciaParcial({
             variante="secundario"
             onClick={() => setEnvioAberto(true)}
             disabled={!estadoPlanilha?.podeEnviar || ocupado || sujo}
-            icone={<FileDownloadRoundedIcon />}
+            icone={<Simbolo nome="download" />}
             sx={{ minHeight: TOKENS_LAYOUT.alvoToque, maxWidth: "100%", whiteSpace: "normal" }}
           >
             Enviar para a planilha
@@ -829,7 +823,7 @@ export default function VistaFrequenciaParcial({
               <BotaoIcone
                 rotulo="Dia anterior da chamada parcial"
                 variante="contorno"
-                icone={<ChevronLeftRoundedIcon />}
+                icone={<Simbolo nome="chevron_left" />}
                 onClick={() => nav.anterior()}
                 disabled={ocupado || editorAberto}
                 sx={ESTILO_ACAO_ICONE}
@@ -858,7 +852,7 @@ export default function VistaFrequenciaParcial({
               <BotaoIcone
                 rotulo="Dia seguinte da chamada parcial"
                 variante="contorno"
-                icone={<ChevronRightRoundedIcon />}
+                icone={<Simbolo nome="chevron_right" />}
                 onClick={() => nav.seguinte()}
                 disabled={ocupado || editorAberto || nav.seguinteDesabilitado}
                 sx={ESTILO_ACAO_ICONE}
@@ -906,7 +900,7 @@ export default function VistaFrequenciaParcial({
             color: "text.secondary",
           }}
         >
-          <EventBusyRoundedIcon fontSize="small" aria-hidden="true" />
+          <Simbolo nome="event_busy" tamanho={18} />
           <Typography variant="body2" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
             Feriado · {feriado.nome}
           </Typography>

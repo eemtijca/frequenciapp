@@ -2,17 +2,6 @@
 
 // Telas e avisos de estado: mensagens padronizadas, ícone, código, referência e ações.
 import { useEffect, useRef, type ReactNode } from "react";
-import CloudOffRoundedIcon from "@mui/icons-material/CloudOffRounded";
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
-import ErrorOutlineRoundedIcon from "@mui/icons-material/ErrorOutlineRounded";
-import HourglassEmptyRoundedIcon from "@mui/icons-material/HourglassEmptyRounded";
-import KeyRoundedIcon from "@mui/icons-material/KeyRounded";
-import LockRoundedIcon from "@mui/icons-material/LockRounded";
-import PersonOffRoundedIcon from "@mui/icons-material/PersonOffRounded";
-import ReportProblemRoundedIcon from "@mui/icons-material/ReportProblemRounded";
-import SearchOffRoundedIcon from "@mui/icons-material/SearchOffRounded";
-import SyncProblemRoundedIcon from "@mui/icons-material/SyncProblemRounded";
-import WifiOffRoundedIcon from "@mui/icons-material/WifiOffRounded";
 import Alert, { alertClasses } from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
@@ -21,6 +10,7 @@ import type { SxProps, Theme } from "@mui/material/styles";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { FAMILIA_MONO } from "@/theme/tipografia";
 import { Botao, BotaoIcone } from "./botao";
+import { Simbolo, iconeSimbolo, type ComponenteSimbolo } from "./simbolo";
 
 export type VarianteEstado =
   | "nao_encontrado"
@@ -37,7 +27,7 @@ export type VarianteEstado =
 type Tom = "neutro" | "aviso" | "perigo";
 
 interface Preset {
-  icone: typeof CloudOffRoundedIcon;
+  icone: ComponenteSimbolo;
   titulo: string;
   descricao: string;
   tom: Tom;
@@ -45,61 +35,61 @@ interface Preset {
 
 const PRESETS: Record<VarianteEstado, Preset> = {
   nao_encontrado: {
-    icone: SearchOffRoundedIcon,
+    icone: iconeSimbolo("search_off"),
     titulo: "Página não encontrada",
     descricao: "O endereço pode estar errado ou a página foi movida.",
     tom: "neutro",
   },
   erro_interno: {
-    icone: ErrorOutlineRoundedIcon,
+    icone: iconeSimbolo("error"),
     titulo: "Algo saiu do esperado",
     descricao: "Não foi possível carregar a tela. Tente novamente em instantes.",
     tom: "perigo",
   },
   indisponivel: {
-    icone: CloudOffRoundedIcon,
+    icone: iconeSimbolo("cloud_off"),
     titulo: "Serviço indisponível",
     descricao: "Não foi possível falar com os dados da escola. Tente de novo em instantes.",
     tom: "aviso",
   },
   dados_invalidos: {
-    icone: ReportProblemRoundedIcon,
+    icone: iconeSimbolo("warning"),
     titulo: "Confira os dados",
     descricao: "Ajuste o que foi indicado e tente de novo.",
     tom: "perigo",
   },
   sessao_expirada: {
-    icone: KeyRoundedIcon,
+    icone: iconeSimbolo("key"),
     titulo: "Sessão expirada",
     descricao: "Por segurança, entre novamente para continuar.",
     tom: "aviso",
   },
   sem_permissao: {
-    icone: LockRoundedIcon,
+    icone: iconeSimbolo("lock"),
     titulo: "Acesso restrito",
     descricao: "Sua conta não tem permissão para esta área.",
     tom: "perigo",
   },
   conta_desativada: {
-    icone: PersonOffRoundedIcon,
+    icone: iconeSimbolo("person_off"),
     titulo: "Conta desativada",
     descricao: "A administração desativou esta conta. Procure a direção da escola.",
     tom: "perigo",
   },
   limite: {
-    icone: HourglassEmptyRoundedIcon,
+    icone: iconeSimbolo("hourglass"),
     titulo: "Muitas tentativas",
     descricao: "Aguarde alguns minutos antes de tentar de novo.",
     tom: "aviso",
   },
   conflito: {
-    icone: SyncProblemRoundedIcon,
+    icone: iconeSimbolo("sync_problem"),
     titulo: "Não foi possível concluir",
     descricao: "Revise os dados e tente novamente.",
     tom: "aviso",
   },
   offline: {
-    icone: WifiOffRoundedIcon,
+    icone: iconeSimbolo("wifi_off"),
     titulo: "Sem conexão",
     descricao: "Verifique a internet. As marcações na tela não se perdem.",
     tom: "aviso",
@@ -307,7 +297,7 @@ export function AlertaCompacto({
             rotulo="Fechar"
             variante="texto"
             tamanho="pequeno"
-            icone={<CloseRoundedIcon fontSize="small" />}
+            icone={<Simbolo nome="close" tamanho={18} />}
             onClick={onFechar}
           />
         ) : undefined

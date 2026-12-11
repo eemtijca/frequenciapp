@@ -3,14 +3,6 @@
 // Configurações da escola em um único rascunho: recursos, catálogos, avisos,
 // acesso, almoço, calendário e chaves do BI são revisados e gravados em lote.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
-import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
-import FileDownloadRoundedIcon from "@mui/icons-material/FileDownloadRounded";
-import FileUploadRoundedIcon from "@mui/icons-material/FileUploadRounded";
-import HelpOutlineRoundedIcon from "@mui/icons-material/HelpOutlineRounded";
-import TuneRoundedIcon from "@mui/icons-material/TuneRounded";
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
 import Divider from "@mui/material/Divider";
@@ -72,6 +64,7 @@ import {
   ProvedorRascunhoConfiguracoes,
   useRascunhoConfiguracoes,
 } from "@/components/gestao/configuracoes/rascunho-configuracoes";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
   destino: DestinoConfiguracoes;
@@ -922,7 +915,7 @@ function ConteudoConfiguracoes({
             <Botao
               type="button"
               variante="neutro"
-              icone={<AddRoundedIcon />}
+              icone={<Simbolo nome="add" />}
               onClick={criarJustificativa}
               disabled={novaCodigo.trim() === "" || novaRotulo.trim() === ""}
             >
@@ -993,14 +986,14 @@ function ConteudoConfiguracoes({
                   <BotaoIcone
                     rotulo={`Aplicar rótulo de ${item.codigo} ao rascunho`}
                     variante="secundario"
-                    icone={<CheckRoundedIcon />}
+                    icone={<Simbolo nome="check" />}
                     onClick={() => salvarRotulo(item.codigo)}
                     disabled={rotuloEdicao.trim().length < 2}
                   />
                   <BotaoIcone
                     rotulo={`Cancelar edição de ${item.codigo}`}
                     variante="secundario"
-                    icone={<CloseRoundedIcon />}
+                    icone={<Simbolo nome="close" />}
                     onClick={() => {
                       setEditando(null);
                       setRotuloEdicao("");
@@ -1034,7 +1027,7 @@ function ConteudoConfiguracoes({
                     <BotaoIcone
                       rotulo={`Editar rótulo de ${item.codigo}`}
                       variante="texto"
-                      icone={<TuneRoundedIcon />}
+                      icone={<Simbolo nome="tune" />}
                       onClick={() => {
                         setEditando(item.codigo);
                         setRotuloEdicao(item.rotulo);
@@ -1043,7 +1036,7 @@ function ConteudoConfiguracoes({
                     <BotaoIcone
                       rotulo={`Excluir ${item.codigo}`}
                       variante="texto"
-                      icone={<DeleteOutlineRoundedIcon />}
+                      icone={<Simbolo nome="delete" />}
                       onClick={() => setExcluirAlvo(item)}
                       sx={(tema) => ({ color: tema.vars.palette.falta.main })}
                     />
@@ -1109,7 +1102,7 @@ function ConteudoConfiguracoes({
             <Botao
               type="button"
               variante="neutro"
-              icone={<AddRoundedIcon />}
+              icone={<Simbolo nome="add" />}
               onClick={criarLiberador}
               disabled={novaCodigoLiberador.trim() === "" || novaRotuloLiberador.trim() === ""}
             >
@@ -1182,14 +1175,14 @@ function ConteudoConfiguracoes({
                   <BotaoIcone
                     rotulo={`Aplicar rótulo de ${item.codigo} ao rascunho`}
                     variante="secundario"
-                    icone={<CheckRoundedIcon />}
+                    icone={<Simbolo nome="check" />}
                     onClick={() => salvarRotuloLiberador(item.codigo)}
                     disabled={rotuloEdicaoLiberador.trim().length < 2}
                   />
                   <BotaoIcone
                     rotulo={`Cancelar edição de ${item.codigo}`}
                     variante="secundario"
-                    icone={<CloseRoundedIcon />}
+                    icone={<Simbolo nome="close" />}
                     onClick={() => {
                       setEditandoLiberador(null);
                       setRotuloEdicaoLiberador("");
@@ -1223,7 +1216,7 @@ function ConteudoConfiguracoes({
                     <BotaoIcone
                       rotulo={`Editar rótulo de ${item.codigo}`}
                       variante="texto"
-                      icone={<TuneRoundedIcon />}
+                      icone={<Simbolo nome="tune" />}
                       onClick={() => {
                         setEditandoLiberador(item.codigo);
                         setRotuloEdicaoLiberador(item.rotulo);
@@ -1232,7 +1225,7 @@ function ConteudoConfiguracoes({
                     <BotaoIcone
                       rotulo={`Excluir ${item.codigo}`}
                       variante="texto"
-                      icone={<DeleteOutlineRoundedIcon />}
+                      icone={<Simbolo nome="delete" />}
                       onClick={() => setExcluirAlvoLiberador(item)}
                       sx={(tema) => ({ color: tema.vars.palette.falta.main })}
                     />
@@ -1272,7 +1265,7 @@ function ConteudoConfiguracoes({
               titulo: "Exportação dos dados",
               descricao:
                 "Por padrão, o ZIP é protegido por senha. Também é possível escolher o JSON original sem senha.",
-              icone: <FileDownloadRoundedIcon />,
+              icone: <Simbolo nome="download" />,
               executar: () => setDownloadAberto(true),
             },
             {
@@ -1280,7 +1273,7 @@ function ConteudoConfiguracoes({
               titulo: "Mesclagem de dados",
               descricao:
                 "Adicione registros ausentes a partir de um JSON, sem substituir os que já existem.",
-              icone: <FileUploadRoundedIcon />,
+              icone: <Simbolo nome="upload" />,
               executar: () => setConfirmarImportacao(true),
             },
           ].map(({ rotulo, titulo, descricao, icone, executar }) => (
@@ -1334,8 +1327,7 @@ function ConteudoConfiguracoes({
               variant="body2"
               sx={{ display: "flex", alignItems: "center", gap: 1 }}
             >
-              <HelpOutlineRoundedIcon fontSize="inherit" aria-hidden="true" />O que a importação
-              altera
+              <Simbolo nome="help" tamanho="1em" />O que a importação altera
             </Typography>
           }
         >

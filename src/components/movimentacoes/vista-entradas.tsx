@@ -2,9 +2,6 @@
 
 // Registro e consulta de chegadas atrasadas com envio revisado para aba própria.
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
 import Box from "@mui/material/Box";
 import CircularProgress from "@mui/material/CircularProgress";
 import Paper from "@mui/material/Paper";
@@ -45,6 +42,7 @@ import { useHistoricoDiario } from "@/components/movimentacoes/use-historico-mov
 import { useNavegacaoDoDia } from "@/lib/navegacao-do-dia";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { useMinutoCorrente } from "@/lib/use-relogio";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   diaCorrente: string;
@@ -307,7 +305,7 @@ export default function VistaEntradas({
           <BotaoIcone
             rotulo="Dia anterior"
             variante="contorno"
-            icone={<ChevronLeftRoundedIcon />}
+            icone={<Simbolo nome="chevron_left" />}
             sx={ESTILO_NAVEGACAO}
             disabled={executando}
             onClick={() => {
@@ -337,7 +335,7 @@ export default function VistaEntradas({
           <BotaoIcone
             rotulo="Dia seguinte"
             variante="contorno"
-            icone={<ChevronRightRoundedIcon />}
+            icone={<Simbolo nome="chevron_right" />}
             sx={ESTILO_NAVEGACAO}
             disabled={executando || nav.seguinteDesabilitado}
             onClick={() => {
@@ -435,7 +433,7 @@ export default function VistaEntradas({
                     <BotaoIcone
                       rotulo={`Remover entrada de ${entrada.nome}`}
                       variante="texto"
-                      icone={<DeleteOutlineRoundedIcon />}
+                      icone={<Simbolo nome="delete" />}
                       sx={{ color: "falta.texto" }}
                       disabled={executando}
                       onClick={() => setRemover(entrada)}
@@ -554,7 +552,7 @@ export default function VistaEntradas({
                 <BotaoIcone
                   rotulo={`Remover entrada de ${entrada.nome}`}
                   variante="texto"
-                  icone={<DeleteOutlineRoundedIcon />}
+                  icone={<Simbolo nome="delete" />}
                   sx={{ color: "falta.texto" }}
                   disabled={executando}
                   onClick={() => setRemover(entrada)}

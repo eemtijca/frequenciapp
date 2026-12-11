@@ -3,12 +3,6 @@
 // Aba de equipe: contas da coordenação, da secretaria e da administração, com
 // papel, senha e situação. Sem atribuições de turma.
 import { useEffect, useMemo, useState } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import DeleteRoundedIcon from "@mui/icons-material/DeleteRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
-import PersonAddRoundedIcon from "@mui/icons-material/PersonAddRounded";
-import PowerSettingsNewRoundedIcon from "@mui/icons-material/PowerSettingsNewRounded";
-import SearchOffRoundedIcon from "@mui/icons-material/SearchOffRounded";
 import CircularProgress from "@mui/material/CircularProgress";
 import Stack from "@mui/material/Stack";
 import TableBody from "@mui/material/TableBody";
@@ -36,6 +30,7 @@ import { pedir, corpoJson, corpoAlteracao, ErroApi } from "@/lib/api-cliente";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { TabelaCadastrosAdministrativos } from "./tabela-cadastros-administrativos";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
   usuarioId: string;
@@ -200,7 +195,7 @@ export default function AbaEquipe({ usuarioId, onMudanca, atualizacao = 0 }: Pro
             ? null
             : `${usuarios.filter((u) => u.papel === "COORDENACAO").length} coordenação · ${usuarios.filter((u) => u.papel === "SECRETARIA").length} secretaria · ${usuarios.filter((u) => u.papel === "ADMIN").length} administração`}
         </Typography>
-        <Botao variante="principal" icone={<AddRoundedIcon />} onClick={abrirNovo}>
+        <Botao variante="principal" icone={<Simbolo nome="add" />} onClick={abrirNovo}>
           Nova conta
         </Botao>
       </Stack>
@@ -221,11 +216,11 @@ export default function AbaEquipe({ usuarioId, onMudanca, atualizacao = 0 }: Pro
         </Stack>
       ) : (usuarios ?? []).length === 0 ? (
         <EstadoVazio
-          icone={<PersonAddRoundedIcon />}
+          icone={<Simbolo nome="person_add" />}
           titulo="Nenhuma conta além da sua"
           descricao="Crie a conta de cada pessoa da equipe para liberar o acesso."
           acao={
-            <Botao variante="contorno" icone={<AddRoundedIcon />} onClick={abrirNovo}>
+            <Botao variante="contorno" icone={<Simbolo nome="add" />} onClick={abrirNovo}>
               Criar conta
             </Botao>
           }
@@ -240,7 +235,7 @@ export default function AbaEquipe({ usuarioId, onMudanca, atualizacao = 0 }: Pro
           />
           {usuariosFiltrados.length === 0 ? (
             <EstadoVazio
-              icone={<SearchOffRoundedIcon />}
+              icone={<Simbolo nome="search_off" />}
               titulo="Nenhuma conta encontrada"
               descricao="Tente outro termo de busca."
             />
@@ -290,7 +285,7 @@ export default function AbaEquipe({ usuarioId, onMudanca, atualizacao = 0 }: Pro
                         >
                           <BotaoIcone
                             rotulo={`Editar conta de ${usuario.nome}`}
-                            icone={<EditRoundedIcon fontSize="small" />}
+                            icone={<Simbolo nome="edit" tamanho={18} />}
                             variante="texto"
                             sx={ALVO_ACAO}
                             onClick={() => abrirEdicao(usuario)}
@@ -302,7 +297,7 @@ export default function AbaEquipe({ usuarioId, onMudanca, atualizacao = 0 }: Pro
                                   ? `Desativar conta de ${usuario.nome}`
                                   : `Reativar conta de ${usuario.nome}`
                               }
-                              icone={<PowerSettingsNewRoundedIcon fontSize="small" />}
+                              icone={<Simbolo nome="power_settings_new" tamanho={18} />}
                               variante="texto"
                               sx={ALVO_ACAO}
                               disabled={ultimoAdmin || chaveAtiva === usuario.id}
@@ -317,7 +312,7 @@ export default function AbaEquipe({ usuarioId, onMudanca, atualizacao = 0 }: Pro
                           {!propria ? (
                             <BotaoIcone
                               rotulo={`Excluir conta de ${usuario.nome}`}
-                              icone={<DeleteRoundedIcon fontSize="small" />}
+                              icone={<Simbolo nome="delete" tamanho={18} />}
                               variante="texto"
                               sx={[ALVO_ACAO, (tema) => ({ color: tema.vars.palette.falta.texto })]}
                               disabled={chaveAtiva === usuario.id}

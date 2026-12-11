@@ -18,22 +18,6 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import AssignmentRoundedIcon from "@mui/icons-material/AssignmentRounded";
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
-import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import CloudDoneRoundedIcon from "@mui/icons-material/CloudDoneRounded";
-import DescriptionRoundedIcon from "@mui/icons-material/DescriptionRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
-import EventBusyRoundedIcon from "@mui/icons-material/EventBusyRounded";
-import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
-import LockOpenRoundedIcon from "@mui/icons-material/LockOpenRounded";
-import LockRoundedIcon from "@mui/icons-material/LockRounded";
-import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
-import RestartAltRoundedIcon from "@mui/icons-material/RestartAltRounded";
-import SaveRoundedIcon from "@mui/icons-material/SaveRounded";
-import SchoolRoundedIcon from "@mui/icons-material/SchoolRounded";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Collapse from "@mui/material/Collapse";
@@ -105,6 +89,7 @@ import { AvisoBeneficioFrequencia } from "@/components/chamada/aviso-beneficio-f
 import { useAtualizacaoTela } from "@/components/atualizacao/contexto-atualizacao";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../ui/mui/simbolo";
 
 type FaseDaRevisao = "fechada" | "revisao" | "verificando" | "transicao" | "historica";
 
@@ -1381,7 +1366,7 @@ export default function VistaFrequencia({
           rotulo="Descartar"
           title="Descartar alterações"
           variante="texto"
-          icone={<RestartAltRoundedIcon fontSize="small" />}
+          icone={<Simbolo nome="restart_alt" tamanho={18} />}
           disabled={salvando}
           data-acao-barra="descartar"
           onClick={(evento) => {
@@ -1411,9 +1396,9 @@ export default function VistaFrequencia({
         carregando={salvando}
         icone={
           atualizadoEm && !sujo ? (
-            <CloudDoneRoundedIcon fontSize="small" />
+            <Simbolo nome="cloud_done" tamanho={18} />
           ) : (
-            <SaveRoundedIcon fontSize="small" />
+            <Simbolo nome="save" tamanho={18} />
           )
         }
         sx={{ flexShrink: 0, minHeight: TOKENS_LAYOUT.alvoToque }}
@@ -1483,7 +1468,7 @@ export default function VistaFrequencia({
               <BotaoIcone
                 rotulo="Dia anterior"
                 variante="contorno"
-                icone={<ChevronLeftRoundedIcon />}
+                icone={<Simbolo nome="chevron_left" />}
                 disabled={travado || !dia}
                 onClick={() => nav.anterior()}
                 sx={(tema) => ({
@@ -1519,7 +1504,7 @@ export default function VistaFrequencia({
               <BotaoIcone
                 rotulo="Dia seguinte"
                 variante="contorno"
-                icone={<ChevronRightRoundedIcon />}
+                icone={<Simbolo nome="chevron_right" />}
                 disabled={travado || !dia || nav.seguinteDesabilitado}
                 onClick={() => nav.seguinte()}
                 sx={(tema) => ({
@@ -1582,7 +1567,7 @@ export default function VistaFrequencia({
                   color: "text.secondary",
                 }}
               >
-                <EventBusyRoundedIcon fontSize="small" aria-hidden="true" />
+                <Simbolo nome="event_busy" tamanho={18} />
                 <Typography variant="body2" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
                   Feriado · {feriado.nome}
                 </Typography>
@@ -1648,12 +1633,12 @@ export default function VistaFrequencia({
                     aria-expanded={resumoAberto}
                     aria-controls={idResumo}
                     onClick={() => setResumoAberto((atual) => !atual)}
-                    icone={<InsightsRoundedIcon fontSize="small" />}
+                    icone={<Simbolo nome="monitoring" tamanho={18} />}
                   >
                     Resumo
-                    <ExpandMoreRoundedIcon
-                      aria-hidden="true"
-                      fontSize="small"
+                    <Simbolo
+                      nome="keyboard_arrow_down"
+                      tamanho={18}
                       sx={{
                         ml: 1,
                         transform: resumoAberto ? "rotate(180deg)" : "rotate(0deg)",
@@ -1681,9 +1666,9 @@ export default function VistaFrequencia({
                       }}
                       icone={
                         sabadoLiberado ? (
-                          <CheckCircleRoundedIcon fontSize="small" />
+                          <Simbolo nome="check_circle" tamanho={18} />
                         ) : (
-                          <LockOpenRoundedIcon fontSize="small" />
+                          <Simbolo nome="lock_open" tamanho={18} />
                         )
                       }
                       sx={{ whiteSpace: "normal", px: 2 }}
@@ -1708,9 +1693,9 @@ export default function VistaFrequencia({
                       }}
                       icone={
                         chamadaBloqueada ? (
-                          <EditRoundedIcon fontSize="small" />
+                          <Simbolo nome="edit" tamanho={18} />
                         ) : (
-                          <LockRoundedIcon fontSize="small" />
+                          <Simbolo nome="lock" tamanho={18} />
                         )
                       }
                     >
@@ -2000,9 +1985,9 @@ export default function VistaFrequencia({
                       }}
                     >
                       {chamadaNaoIniciada ? (
-                        <AssignmentRoundedIcon
-                          fontSize="small"
-                          aria-hidden="true"
+                        <Simbolo
+                          nome="assignment"
+                          tamanho={18}
                           sx={{
                             color: "text.secondary",
                             flexShrink: 0,
@@ -2010,15 +1995,15 @@ export default function VistaFrequencia({
                           }}
                         />
                       ) : sujo ? (
-                        <EditRoundedIcon
-                          fontSize="small"
-                          aria-hidden="true"
+                        <Simbolo
+                          nome="edit"
+                          tamanho={18}
                           sx={{ color: "alerta.texto", flexShrink: 0 }}
                         />
                       ) : (
-                        <CloudDoneRoundedIcon
-                          fontSize="small"
-                          aria-hidden="true"
+                        <Simbolo
+                          nome="cloud_done"
+                          tamanho={18}
                           sx={{ color: "primary.main", flexShrink: 0 }}
                         />
                       )}
@@ -2040,7 +2025,7 @@ export default function VistaFrequencia({
                           tamanho="pequeno"
                           disabled={bloqueado}
                           onClick={iniciarChamada}
-                          icone={<PlayArrowRoundedIcon fontSize="small" />}
+                          icone={<Simbolo nome="play_arrow" tamanho={18} />}
                           sx={{ minHeight: TOKENS_LAYOUT.alvoToque, flexShrink: 0 }}
                         >
                           Iniciar
@@ -2075,7 +2060,7 @@ export default function VistaFrequencia({
                     </Stack>
                   ) : ativosDaTurma.length === 0 ? (
                     <EstadoVazio
-                      icone={<SchoolRoundedIcon />}
+                      icone={<Simbolo nome="school" />}
                       titulo="Nenhum aluno ativo nesta turma"
                       descricao={
                         podeAdministrar
@@ -2085,7 +2070,7 @@ export default function VistaFrequencia({
                     />
                   ) : visiveis.length === 0 ? (
                     <EstadoVazio
-                      icone={<AssignmentRoundedIcon />}
+                      icone={<Simbolo nome="assignment" />}
                       titulo={
                         filtro === "faltas"
                           ? "Nenhuma falta nesta chamada."
@@ -2318,8 +2303,9 @@ export default function VistaFrequencia({
                                     sx={(tema) => estilosMarca(tema, estado)}
                                   >
                                     {estado === "FJ" && (
-                                      <DescriptionRoundedIcon
-                                        fontSize="small"
+                                      <Simbolo
+                                        nome="description"
+                                        tamanho={18}
                                         sx={{ fill: "#fff" }}
                                       />
                                     )}

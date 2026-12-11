@@ -48,6 +48,9 @@ export interface IconeSimboloProps {
   ref?: Ref<HTMLElement>;
 }
 
+/** Componente de ícone no contrato dos slots, para mapas de ícones tipados. */
+export type ComponenteSimbolo = (props: IconeSimboloProps) => ReactNode;
+
 function corDoSlot(cor: string | undefined): string | undefined {
   if (!cor || cor === "inherit") return undefined;
   const mapa: Record<string, string> = {

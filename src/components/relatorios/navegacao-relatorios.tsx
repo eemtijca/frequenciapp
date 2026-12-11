@@ -1,19 +1,14 @@
 // Destinos de Relatórios no painel lateral, com os mesmos controles da Gestão.
-import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
-import HistoryRoundedIcon from "@mui/icons-material/HistoryRounded";
-import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
-import PersonRoundedIcon from "@mui/icons-material/PersonRounded";
-import SwapHorizRoundedIcon from "@mui/icons-material/SwapHorizRounded";
-import TableViewRoundedIcon from "@mui/icons-material/TableViewRounded";
 import ListItem from "@mui/material/ListItem";
 import { OpcaoGaveta } from "@/components/gestao/navegacao-gestao";
+import { iconeSimbolo } from "../ui/mui/simbolo";
 
 const DESTINOS = [
-  { valor: "resumo", rotulo: "Resumo", icone: InsightsRoundedIcon },
-  { valor: "historico", rotulo: "Histórico", icone: HistoryRoundedIcon },
-  { valor: "grade", rotulo: "Grade", icone: TableViewRoundedIcon },
-  { valor: "aluno", rotulo: "Por aluno", icone: PersonRoundedIcon },
-  { valor: "movimentacoes", rotulo: "Saídas e Entradas", icone: SwapHorizRoundedIcon },
+  { valor: "resumo", rotulo: "Resumo", icone: iconeSimbolo("monitoring") },
+  { valor: "historico", rotulo: "Histórico", icone: iconeSimbolo("history") },
+  { valor: "grade", rotulo: "Grade", icone: iconeSimbolo("table_view") },
+  { valor: "aluno", rotulo: "Por aluno", icone: iconeSimbolo("person") },
+  { valor: "movimentacoes", rotulo: "Saídas e Entradas", icone: iconeSimbolo("swap_horiz") },
 ] as const;
 
 export type DestinoRelatorios = (typeof DESTINOS)[number]["valor"];
@@ -38,7 +33,7 @@ export function OpcoesRelatorios({
       <ListItem disablePadding>
         <OpcaoGaveta
           rotulo="Voltar ao menu principal"
-          icone={ArrowBackRoundedIcon}
+          icone={iconeSimbolo("arrow_back")}
           foco="voltar"
           onEscolher={onVoltar}
         />

@@ -4,13 +4,12 @@
 import { useState } from "react";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
-import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import { BotaoIcone } from "@/components/ui/mui/botao";
 import { CarrosselCartoes, type ItemCarrossel } from "@/components/ui/mui/carrossel-cartoes";
 import { Selecionar } from "@/components/ui/mui/selecionar";
 import { CartaoTitulo } from "@/components/ui/mui/cartao";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   itens: ItemCarrossel[];
@@ -76,7 +75,7 @@ export default function FaixaGraficos({ itens, valor, onValor, ocupado }: Props)
             </Box>
             <BotaoIcone
               rotulo="Gráfico anterior"
-              icone={<ChevronLeftRoundedIcon />}
+              icone={<Simbolo nome="chevron_left" />}
               variante="contorno"
               disabled={indice <= 0}
               onClick={() => irPara(indice - 1)}
@@ -84,7 +83,7 @@ export default function FaixaGraficos({ itens, valor, onValor, ocupado }: Props)
             />
             <BotaoIcone
               rotulo="Próximo gráfico"
-              icone={<ChevronRightRoundedIcon />}
+              icone={<Simbolo nome="chevron_right" />}
               variante="contorno"
               disabled={indice >= itens.length - 1}
               onClick={() => irPara(indice + 1)}

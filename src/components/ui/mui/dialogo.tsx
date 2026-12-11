@@ -2,7 +2,6 @@
 
 // Diálogo modal com título, descrição, alerta, ações, foco contido e retorno de foco.
 import { useId, type ReactNode } from "react";
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import Box from "@mui/material/Box";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
@@ -13,6 +12,7 @@ import IconButton from "@mui/material/IconButton";
 import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { RAIOS, TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "./simbolo";
 
 export type TamanhoDialogo = "pequeno" | "medio" | "grande";
 
@@ -102,7 +102,7 @@ export function Dialogo({
             minHeight: TOKENS_LAYOUT.alvoToque,
           }}
         >
-          <CloseRoundedIcon />
+          <Simbolo nome="close" />
         </IconButton>
       </Box>
       <DialogContent

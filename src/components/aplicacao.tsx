@@ -15,7 +15,6 @@ import {
   type ElementType,
 } from "react";
 import { useTheme } from "@mui/material/styles";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import AppBar from "@mui/material/AppBar";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
@@ -34,20 +33,6 @@ import Slide from "@mui/material/Slide";
 import Toolbar from "@mui/material/Toolbar";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
-import AssignmentRoundedIcon from "@mui/icons-material/AssignmentRounded";
-import CalendarMonthRoundedIcon from "@mui/icons-material/CalendarMonthRounded";
-import ChecklistRoundedIcon from "@mui/icons-material/ChecklistRounded";
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
-import ExitToAppRoundedIcon from "@mui/icons-material/ExitToAppRounded";
-import FactCheckRoundedIcon from "@mui/icons-material/FactCheckRounded";
-import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
-import MenuRoundedIcon from "@mui/icons-material/MenuRounded";
-import NotificationsRoundedIcon from "@mui/icons-material/NotificationsRounded";
-import PeopleRoundedIcon from "@mui/icons-material/PeopleRounded";
-import PieChartRoundedIcon from "@mui/icons-material/PieChartRounded";
-import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
-import TableChartRoundedIcon from "@mui/icons-material/TableChartRounded";
-import WifiOffRoundedIcon from "@mui/icons-material/WifiOffRounded";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { useReferenciaDaSessao, useSaidaSessao } from "@/components/entrada/transicao-sessao";
 import type {
@@ -115,6 +100,7 @@ import {
 } from "@/components/layout/niveis-gaveta";
 import { IndicadorDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { LimiteLeituraDaVisao, QuadroDasVisoes } from "@/components/layout/quadro-das-visoes";
+import { Simbolo, iconeSimbolo } from "./ui/mui/simbolo";
 
 export type Visao =
   | "painel"
@@ -206,37 +192,41 @@ interface ItemNav {
   icone: ElementType;
 }
 
-const ITEM_PAINEL: ItemNav = { visao: "painel", rotulo: "Painel", icone: PieChartRoundedIcon };
+const ITEM_PAINEL: ItemNav = {
+  visao: "painel",
+  rotulo: "Painel",
+  icone: iconeSimbolo("pie_chart"),
+};
 
 const ITENS_INICIAIS: ItemNav[] = [
   ITEM_PAINEL,
-  { visao: "chamada", rotulo: "Chamada", icone: ChecklistRoundedIcon },
-  { visao: "horarios", rotulo: "Horários", icone: CalendarMonthRoundedIcon },
+  { visao: "chamada", rotulo: "Chamada", icone: iconeSimbolo("checklist") },
+  { visao: "horarios", rotulo: "Horários", icone: iconeSimbolo("calendar_month") },
 ];
 
 const ITEM_SAIDAS: ItemNav = {
   visao: "saidas",
   rotulo: "Saídas e Entradas",
-  icone: ExitToAppRoundedIcon,
+  icone: iconeSimbolo("logout"),
 };
 const ITEM_RELATORIOS: ItemNav = {
   visao: "relatorios",
   rotulo: "Relatórios",
-  icone: TableChartRoundedIcon,
+  icone: iconeSimbolo("table_view"),
 };
 const ITEM_PROVAS: ItemNav = {
   visao: "provas",
   rotulo: "Provas",
-  icone: FactCheckRoundedIcon,
+  icone: iconeSimbolo("fact_check"),
 };
 const ITEM_CHAMADA_PARCIAL: ItemNav = {
   visao: "chamada-parcial",
   rotulo: "Chamada Parcial",
-  icone: AssignmentRoundedIcon,
+  icone: iconeSimbolo("assignment"),
 };
 
-const ITEM_ALUNOS: ItemNav = { visao: "alunos", rotulo: "Alunos", icone: PeopleRoundedIcon };
-const ITEM_GESTAO: ItemNav = { visao: "gestao", rotulo: "Gestão", icone: SettingsRoundedIcon };
+const ITEM_ALUNOS: ItemNav = { visao: "alunos", rotulo: "Alunos", icone: iconeSimbolo("group") };
+const ITEM_GESTAO: ItemNav = { visao: "gestao", rotulo: "Gestão", icone: iconeSimbolo("settings") };
 
 function ListaGaveta({
   estado,
@@ -449,7 +439,7 @@ function MenuMovel({
           height: TOKENS_LAYOUT.alvoToque,
         }}
       >
-        <MenuRoundedIcon />
+        <Simbolo nome="menu" />
         {pendente ? (
           <Box
             component="span"
@@ -1280,7 +1270,7 @@ export default function Aplicacao({
               onClick={() => fecharMenu?.()}
               sx={{ width: TOKENS_LAYOUT.alvoToque, height: TOKENS_LAYOUT.alvoToque }}
             >
-              <CloseRoundedIcon />
+              <Simbolo nome="close" />
             </IconButton>
           )}
         </Toolbar>
@@ -1358,7 +1348,7 @@ export default function Aplicacao({
                           }
                           indicador={
                             item.visao === "gestao" || item.visao === "relatorios"
-                              ? ChevronRightRoundedIcon
+                              ? iconeSimbolo("chevron_right")
                               : undefined
                           }
                           pendente={
@@ -1382,7 +1372,7 @@ export default function Aplicacao({
                   <ListItem disablePadding>
                     <OpcaoGaveta
                       rotulo="FrequenciBI"
-                      icone={InsightsRoundedIcon}
+                      icone={iconeSimbolo("monitoring")}
                       novaAba={{ href: "/bi", rotulo: "FrequenciBI, nova aba" }}
                     />
                   </ListItem>
@@ -1560,7 +1550,7 @@ export default function Aplicacao({
               {podeReceberAvisos ? (
                 <BotaoIcone
                   rotulo="Configurar notificações"
-                  icone={<NotificationsRoundedIcon />}
+                  icone={<Simbolo nome="notifications" />}
                   variante="texto"
                   onClick={(evento) => {
                     origemDialogoRef.current = evento.currentTarget;
@@ -1599,7 +1589,7 @@ export default function Aplicacao({
               <Alert
                 severity="warning"
                 role="status"
-                icon={<WifiOffRoundedIcon fontSize="small" />}
+                icon={<Simbolo nome="wifi_off" tamanho={18} />}
                 sx={{ borderRadius: 0, flexShrink: 0, py: 0.5 }}
               >
                 Sem conexão. As marcações continuam na tela e precisam de internet para salvar.

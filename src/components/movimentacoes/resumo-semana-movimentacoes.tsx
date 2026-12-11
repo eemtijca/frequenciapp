@@ -2,11 +2,6 @@
 
 // Resumo semanal de uma aba de Saídas e Entradas, com todas as turmas da área.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import CalendarMonthRoundedIcon from "@mui/icons-material/CalendarMonthRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import PeopleRoundedIcon from "@mui/icons-material/PeopleRounded";
-import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
 import Accordion from "@mui/material/Accordion";
 import AccordionDetails from "@mui/material/AccordionDetails";
 import AccordionSummary from "@mui/material/AccordionSummary";
@@ -35,6 +30,7 @@ import { Botao } from "@/components/ui/mui/botao";
 import { Selo } from "@/components/ui/mui/selo";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { useResumoSemanal } from "@/components/resumo-semanal/use-resumo-semanal";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   tipo: "saida" | "entrada";
@@ -173,7 +169,7 @@ function SecaoResumo({
       sx={{ "&:before": { display: "none" } }}
     >
       <AccordionSummary
-        expandIcon={<ExpandMoreRoundedIcon />}
+        expandIcon={<Simbolo nome="keyboard_arrow_down" />}
         id={`resumo-movimentacoes-${id}-cabecalho`}
         aria-controls={`resumo-movimentacoes-${id}-conteudo`}
       >
@@ -379,7 +375,7 @@ export function VistaResumoMovimentacoes({
               color: "text.secondary",
             }}
           >
-            <CalendarMonthRoundedIcon fontSize="small" aria-hidden="true" />
+            <Simbolo nome="calendar_month" tamanho={18} />
           </Box>
           <Stack spacing={ESPACO_COMPOSICAO.tituloDescricao} useFlexGap sx={{ minWidth: 0 }}>
             <Typography component="h2" variant="h6">
@@ -420,7 +416,7 @@ export function VistaResumoMovimentacoes({
               spacing={0.5}
               sx={{ alignItems: "center", color: "text.secondary" }}
             >
-              <CalendarMonthRoundedIcon fontSize="small" aria-hidden="true" />
+              <Simbolo nome="calendar_month" tamanho={18} />
               <Typography variant="caption">Resumo de todas as turmas.</Typography>
             </Stack>
             {domingo && onVerDomingo && temDomingo ? (
@@ -463,7 +459,7 @@ export function VistaResumoMovimentacoes({
                 id="visao"
                 titulo="Visão geral"
                 descricao="Totais e distribuição diária."
-                icone={<ScheduleRoundedIcon fontSize="small" aria-hidden="true" />}
+                icone={<Simbolo nome="schedule" tamanho={18} />}
                 aberto={aberta("visao")}
                 onAbertoChange={(valor) => alternar("visao", valor)}
                 resumo={
@@ -601,9 +597,9 @@ export function VistaResumoMovimentacoes({
                                 {rotuloDataCurta(dia.dia)}
                               </Typography>
                             </Box>
-                            <ChevronRightRoundedIcon
-                              fontSize="small"
-                              aria-hidden="true"
+                            <Simbolo
+                              nome="chevron_right"
+                              tamanho={18}
                               sx={{ color: "text.secondary", flexShrink: 0 }}
                             />
                           </Box>
@@ -635,7 +631,7 @@ export function VistaResumoMovimentacoes({
                     ? "Total por referência histórica; turma desconhecida separada."
                     : "Total por turma na semana."
                 }
-                icone={<CalendarMonthRoundedIcon fontSize="small" aria-hidden="true" />}
+                icone={<Simbolo nome="calendar_month" tamanho={18} />}
                 aberto={aberta("turmas")}
                 onAbertoChange={(valor) => alternar("turmas", valor)}
                 resumo={
@@ -686,7 +682,7 @@ export function VistaResumoMovimentacoes({
                 id="alunos"
                 titulo="Alunos"
                 descricao="Alunos com mais registros na semana."
-                icone={<PeopleRoundedIcon fontSize="small" aria-hidden="true" />}
+                icone={<Simbolo nome="group" tamanho={18} />}
                 aberto={aberta("alunos")}
                 onAbertoChange={(valor) => alternar("alunos", valor)}
                 resumo={<Selo rotulo={`${resumo.alunos.length} alunos`} />}

@@ -2,16 +2,10 @@
 
 // Tipos de aviso oferecidos pela escola e horários de envio no rascunho,
 // com as escolhas pessoais preservadas em cada conta.
-import AccessTimeRoundedIcon from "@mui/icons-material/AccessTimeRounded";
-import AssignmentLateRoundedIcon from "@mui/icons-material/AssignmentLateRounded";
-import FactCheckRoundedIcon from "@mui/icons-material/FactCheckRounded";
-import HelpOutlineRoundedIcon from "@mui/icons-material/HelpOutlineRounded";
-import PlaylistAddCheckRoundedIcon from "@mui/icons-material/PlaylistAddCheckRounded";
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import type { SvgIconComponent } from "@mui/icons-material";
 import { Acordeao } from "@/components/ui/mui/acordeao";
 import { Campo } from "@/components/ui/mui/campo";
 import { Interruptor } from "@/components/ui/mui/interruptor";
@@ -24,6 +18,7 @@ import {
   type ConfiguracaoNotificacoes,
   type TipoDeAviso,
 } from "@/domain/notificacoes";
+import { Simbolo, iconeSimbolo, type ComponenteSimbolo } from "../../ui/mui/simbolo";
 
 const CAMPOS = [
   {
@@ -31,31 +26,31 @@ const CAMPOS = [
     titulo: "Resumo diário",
     rotulo: "Resumo diário para diretores",
     destinatarios: "Diretores",
-    icone: PlaylistAddCheckRoundedIcon,
+    icone: iconeSimbolo("playlist_add_check"),
   },
   {
     tipo: "novasChamadas",
     titulo: "Novas chamadas",
     rotulo: "Novas chamadas para diretores",
     destinatarios: "Diretores",
-    icone: FactCheckRoundedIcon,
+    icone: iconeSimbolo("fact_check"),
   },
   {
     tipo: "chamadasPendentes",
     titulo: "Chamadas pendentes",
     rotulo: "Chamadas pendentes para a coordenação",
     destinatarios: "Coordenação e Gestão",
-    icone: AssignmentLateRoundedIcon,
+    icone: iconeSimbolo("assignment_late"),
   },
 ] as const satisfies readonly {
   tipo: TipoDeAviso;
   titulo: string;
   rotulo: string;
   destinatarios: string;
-  icone: SvgIconComponent;
+  icone: ComponenteSimbolo;
 }[];
 
-function IconeDoAviso({ icone: Icone }: { icone: SvgIconComponent }) {
+function IconeDoAviso({ icone: Icone }: { icone: ComponenteSimbolo }) {
   return (
     <Box
       aria-hidden="true"
@@ -120,7 +115,7 @@ export default function SecaoNotificacoes({
             {tipo === "resumoDiario" ? (
               <Box sx={{ borderTop: 1, borderColor: "divider", paddingTop: 2 }}>
                 <Stack direction="row" spacing={1} sx={{ alignItems: "center", marginBottom: 1 }}>
-                  <AccessTimeRoundedIcon fontSize="small" aria-hidden="true" />
+                  <Simbolo nome="schedule" tamanho={18} />
                   <Typography variant="body2">Horário do resumo diário</Typography>
                 </Stack>
                 <Campo id="horario-resumo-notificacoes" rotulo="Horário do resumo diário">
@@ -137,7 +132,7 @@ export default function SecaoNotificacoes({
             {tipo === "chamadasPendentes" ? (
               <Box sx={{ borderTop: 1, borderColor: "divider", paddingTop: 2 }}>
                 <Stack direction="row" spacing={1} sx={{ alignItems: "center", marginBottom: 1 }}>
-                  <AccessTimeRoundedIcon fontSize="small" aria-hidden="true" />
+                  <Simbolo nome="schedule" tamanho={18} />
                   <Typography variant="body2">Horário do aviso de pendências</Typography>
                 </Stack>
                 <Campo id="horario-pendencias-notificacoes" rotulo="Horário do aviso de pendências">
@@ -159,7 +154,7 @@ export default function SecaoNotificacoes({
         nivelTitulo="h4"
         resumo={
           <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
-            <HelpOutlineRoundedIcon fontSize="inherit" aria-hidden="true" />
+            <Simbolo nome="help" tamanho="1em" />
             <span>Como os horários são usados</span>
           </Stack>
         }

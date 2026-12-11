@@ -1,18 +1,5 @@
 // Opções e divulgações da gaveta nos níveis de Gestão e Configurações.
 import { useId, type ElementType } from "react";
-import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
-import BadgeRoundedIcon from "@mui/icons-material/BadgeRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import GridOnRoundedIcon from "@mui/icons-material/GridOnRounded";
-import GroupsRoundedIcon from "@mui/icons-material/GroupsRounded";
-import Inventory2RoundedIcon from "@mui/icons-material/Inventory2Rounded";
-import PeopleRoundedIcon from "@mui/icons-material/PeopleRounded";
-import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
-import SchoolRoundedIcon from "@mui/icons-material/SchoolRounded";
-import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
-import ShieldRoundedIcon from "@mui/icons-material/ShieldRounded";
-import TuneRoundedIcon from "@mui/icons-material/TuneRounded";
 import Box from "@mui/material/Box";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
@@ -30,6 +17,7 @@ import {
   type DestinoConfiguracoes,
   type DestinoGestao,
 } from "@/components/gestao/destinos-gestao";
+import { iconeSimbolo } from "../ui/mui/simbolo";
 
 export const ESTILO_LISTA_GAVETA = { display: "flex", flexDirection: "column", gap: 0.5 } as const;
 
@@ -133,18 +121,18 @@ export function OpcaoGaveta({
 }
 
 const ICONES_CADASTROS = {
-  series: SchoolRoundedIcon,
-  turmas: GroupsRoundedIcon,
-  alunos: PeopleRoundedIcon,
-  equipe: BadgeRoundedIcon,
-  diretores: ShieldRoundedIcon,
+  series: iconeSimbolo("school"),
+  turmas: iconeSimbolo("groups"),
+  alunos: iconeSimbolo("group"),
+  equipe: iconeSimbolo("badge"),
+  diretores: iconeSimbolo("shield"),
 };
 const ICONES_CATEGORIAS = {
-  escola: TuneRoundedIcon,
-  horarios: ScheduleRoundedIcon,
-  planilhas: GridOnRoundedIcon,
-  acesso: ShieldRoundedIcon,
-  dados: Inventory2RoundedIcon,
+  escola: iconeSimbolo("tune"),
+  horarios: iconeSimbolo("schedule"),
+  planilhas: iconeSimbolo("grid_view"),
+  acesso: iconeSimbolo("shield"),
+  dados: iconeSimbolo("inventory_2"),
 };
 const cadastros: CadastroGestao[] = ["series", "turmas", "alunos", "equipe", "diretores"];
 
@@ -166,7 +154,7 @@ export function OpcoesGestao({
       <ListItem disablePadding>
         <OpcaoGaveta
           rotulo="Voltar ao menu principal"
-          icone={ArrowBackRoundedIcon}
+          icone={iconeSimbolo("arrow_back")}
           foco="voltar"
           onEscolher={onVoltar}
         />
@@ -184,8 +172,8 @@ export function OpcoesGestao({
       <ListItem disablePadding>
         <OpcaoGaveta
           rotulo="Configurações"
-          icone={SettingsRoundedIcon}
-          indicador={ChevronRightRoundedIcon}
+          icone={iconeSimbolo("settings")}
+          indicador={iconeSimbolo("chevron_right")}
           foco="configuracoes"
           atual={atual === "configuracoes"}
           pendente={pendente}
@@ -216,7 +204,7 @@ export function OpcoesConfiguracoes({
       <ListItem disablePadding>
         <OpcaoGaveta
           rotulo="Voltar para Gestão"
-          icone={ArrowBackRoundedIcon}
+          icone={iconeSimbolo("arrow_back")}
           foco="voltar"
           onEscolher={onVoltar}
         />
@@ -243,7 +231,9 @@ export function OpcoesConfiguracoes({
             <OpcaoGaveta
               rotulo={rotulo}
               icone={icone}
-              indicador={aberto ? ExpandMoreRoundedIcon : ChevronRightRoundedIcon}
+              indicador={
+                aberto ? iconeSimbolo("keyboard_arrow_down") : iconeSimbolo("chevron_right")
+              }
               atual={!aberto && valor === categoriaAtual}
               destacado={valor === categoriaAtual}
               expandido={aberto}

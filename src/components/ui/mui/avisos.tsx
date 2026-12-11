@@ -9,7 +9,6 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import Alert, { alertClasses } from "@mui/material/Alert";
 import AlertTitle from "@mui/material/AlertTitle";
 import Box from "@mui/material/Box";
@@ -19,6 +18,7 @@ import Snackbar from "@mui/material/Snackbar";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "./simbolo";
 
 export type SeveridadeAviso = "success" | "info" | "error";
 
@@ -224,7 +224,7 @@ export function AvisoFlutuante({
           onClick={aoFechar}
           sx={{ width: TOKENS_LAYOUT.alvoToque, height: TOKENS_LAYOUT.alvoToque }}
         >
-          <CloseRoundedIcon fontSize="small" />
+          <Simbolo nome="close" tamanho={18} />
         </IconButton>
       }
     >

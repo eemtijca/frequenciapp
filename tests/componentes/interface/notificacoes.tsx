@@ -2,11 +2,11 @@
 import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import Box from "@mui/material/Box";
-import NotificationsRoundedIcon from "@mui/icons-material/NotificationsRounded";
 import { BotaoIcone } from "@/components/ui/mui/botao";
 import { MenuConta } from "@/components/conta/menu-conta";
 import DialogoNotificacoes from "@/components/conta/dialogo-notificacoes";
 import { ProvedorTema } from "@/theme/provedor-tema";
+import { Simbolo } from "../../../src/components/ui/mui/simbolo";
 
 function ContaSintetica() {
   const [aberto, setAberto] = useState(false);
@@ -34,7 +34,7 @@ function ContaSintetica() {
         {diretor && (
           <BotaoIcone
             rotulo="Configurar notificações"
-            icone={<NotificationsRoundedIcon />}
+            icone={<Simbolo nome="notifications" />}
             variante="texto"
             onClick={(evento) => abrir(evento.currentTarget)}
           />

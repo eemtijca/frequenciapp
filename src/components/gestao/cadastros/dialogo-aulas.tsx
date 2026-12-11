@@ -2,11 +2,6 @@
 
 // Horários da turma: janelas das aulas e disciplinas por dia, com preservação do histórico.
 import { useEffect, useMemo, useRef, useState } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
-import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
-import PowerSettingsNewRoundedIcon from "@mui/icons-material/PowerSettingsNewRounded";
 import Box from "@mui/material/Box";
 import FormControl from "@mui/material/FormControl";
 import FormLabel from "@mui/material/FormLabel";
@@ -32,6 +27,7 @@ import { Selo } from "@/components/ui/mui/selo";
 import { AlertaCompacto, type VarianteEstado } from "@/components/ui/mui/tela-estado";
 import { SeletorHorario } from "@/components/ui/mui/seletor-horario";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Formulario {
   id?: string;
@@ -136,7 +132,7 @@ function CopiarGrade({ destino, turmas, disabled, onOcupado, onMudanca }: Copiar
         type="button"
         disabled={disabled || opcoes.length === 0}
         onClick={() => setAberto(true)}
-        icone={<ContentCopyRoundedIcon />}
+        icone={<Simbolo nome="content_copy" />}
       >
         Copiar de outra turma
       </Botao>
@@ -511,7 +507,7 @@ function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Pro
                       aria-label={`Editar aula ${aula.ordem}`}
                       onClick={() => abrirEdicao(aula)}
                       disabled={ocupado}
-                      icone={<EditRoundedIcon />}
+                      icone={<Simbolo nome="edit" />}
                       sx={ESTILO_BOTAO_ICONE}
                     />
                     <Botao
@@ -521,7 +517,7 @@ function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Pro
                         aula.ativo ? `Desativar aula ${aula.ordem}` : `Ativar aula ${aula.ordem}`
                       }
                       disabled={ocupado}
-                      icone={<PowerSettingsNewRoundedIcon />}
+                      icone={<Simbolo nome="power_settings_new" />}
                       onClick={(evento) => {
                         gatilhoConfirmacao.current = evento.currentTarget;
                         setConfirmacao({ tipo: "ativar", aula });
@@ -533,7 +529,7 @@ function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Pro
                       type="button"
                       aria-label={`Excluir aula ${aula.ordem}`}
                       disabled={ocupado}
-                      icone={<DeleteOutlineRoundedIcon />}
+                      icone={<Simbolo nome="delete" />}
                       onClick={(evento) => {
                         gatilhoConfirmacao.current = evento.currentTarget;
                         setConfirmacao({ tipo: "excluir", aula });
@@ -561,7 +557,7 @@ function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Pro
               type="button"
               onClick={abrirNova}
               disabled={aulas.length >= 99 || ocupado}
-              icone={<AddRoundedIcon />}
+              icone={<Simbolo nome="add" />}
               sx={{
                 alignSelf: "flex-start",
                 minHeight: TOKENS_LAYOUT.alvoToque,

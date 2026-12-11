@@ -2,8 +2,6 @@
 
 // Opções de animação no menu da conta e acionador de Minhas turmas.
 import { useId, useState } from "react";
-import AnimationRoundedIcon from "@mui/icons-material/AnimationRounded";
-import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import Box from "@mui/material/Box";
 import ListItemText from "@mui/material/ListItemText";
 import Menu from "@mui/material/Menu";
@@ -13,6 +11,7 @@ import { BotaoIcone } from "@/components/ui/mui/botao";
 import { useAnimacoesDaInterface } from "@/theme/animacoes-da-interface";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import type { ModoAnimacoes } from "@/theme/preferencia-animacoes";
+import { Simbolo } from "../ui/mui/simbolo";
 
 const ROTULO = "Animações da interface";
 const OPCOES = [
@@ -57,7 +56,9 @@ export function OpcoesAnimacoes({ compacto = false }: { compacto?: boolean }) {
             }}
           >
             <ListItemText>{rotulo}</ListItemText>
-            {modo === valor ? <CheckRoundedIcon fontSize="small" color="primary" /> : null}
+            {modo === valor ? (
+              <Simbolo nome="check" tamanho={18} sx={{ color: "primary.main" }} />
+            ) : null}
           </MenuItem>
         ))}
       </Box>
@@ -77,7 +78,7 @@ export function SeletorAnimacoes() {
       <BotaoIcone
         rotulo={`${ROTULO}: ${atual}`}
         title={ROTULO}
-        icone={<AnimationRoundedIcon />}
+        icone={<Simbolo nome="animation" />}
         variante="texto"
         onClick={(evento) => setAncora(evento.currentTarget)}
         aria-haspopup="menu"

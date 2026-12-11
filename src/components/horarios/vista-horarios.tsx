@@ -10,13 +10,6 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import CalendarMonthRoundedIcon from "@mui/icons-material/CalendarMonthRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
-import LightModeRoundedIcon from "@mui/icons-material/LightModeRounded";
-import LocalCafeRoundedIcon from "@mui/icons-material/LocalCafeRounded";
-import RestaurantRoundedIcon from "@mui/icons-material/RestaurantRounded";
-import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
-import WbTwilightRoundedIcon from "@mui/icons-material/WbTwilightRounded";
 import Box from "@mui/material/Box";
 import Grid from "@mui/material/Grid";
 import List from "@mui/material/List";
@@ -58,6 +51,7 @@ import { AlertaCompacto, type VarianteEstado } from "@/components/ui/mui/tela-es
 import { CabecalhoPagina } from "@/components/layout/cabecalho-pagina";
 import { TabelaPadrao } from "@/components/layout/tabela-padrao";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo, iconeSimbolo } from "../ui/mui/simbolo";
 
 type Turno = "manha" | "tarde";
 
@@ -116,8 +110,11 @@ function nomeDisciplina(aula: Horario, dia: number): string {
   return aula.disciplinas?.[String(dia)]?.trim() || "Sem disciplina";
 }
 
+const IconeAlmoco = iconeSimbolo("restaurant");
+const IconeCafe = iconeSimbolo("local_cafe");
+
 function IconePausa({ pausa }: { pausa: Pausa }) {
-  const Icone = pausa.id === "almoco" ? RestaurantRoundedIcon : LocalCafeRoundedIcon;
+  const Icone = pausa.id === "almoco" ? IconeAlmoco : IconeCafe;
   return <Icone fontSize="small" aria-hidden="true" />;
 }
 
@@ -183,7 +180,7 @@ function OrdemAlmocoDoDiaCartao({ dias, dia, turmas, turmaSelecionada }: PropsOr
       sx={{ padding: 0, overflow: "hidden" }}
     >
       <Box sx={ESTILO_CABECALHO_CARTAO}>
-        <RestaurantRoundedIcon fontSize="small" aria-hidden="true" />
+        <Simbolo nome="restaurant" tamanho={18} />
         <Typography component="h2" variant="subtitle2">
           Ordem do almoço · {rotuloDia(dia)}
         </Typography>
@@ -234,10 +231,7 @@ function OrdemAlmocoDoDiaCartao({ dias, dia, turmas, turmaSelecionada }: PropsOr
               </Typography>
               {item.inicio ? (
                 <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", flexShrink: 0 }}>
-                  <ScheduleRoundedIcon
-                    aria-hidden="true"
-                    sx={{ fontSize: 14, color: "text.secondary" }}
-                  />
+                  <Simbolo nome="schedule" tamanho={14} sx={{ color: "text.secondary" }} />
                   <Typography
                     variant="caption"
                     sx={{
@@ -357,10 +351,7 @@ function AulasDoDia({
                   {nomeDisciplina(aula, dia)}
                 </Typography>
                 <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", mt: 0.5 }}>
-                  <ScheduleRoundedIcon
-                    aria-hidden="true"
-                    sx={{ fontSize: 14, color: "text.secondary" }}
-                  />
+                  <Simbolo nome="schedule" tamanho={14} sx={{ color: "text.secondary" }} />
                   <Typography
                     variant="caption"
                     sx={{
@@ -380,7 +371,7 @@ function AulasDoDia({
                   aria-label={`Editar ${aula.ordem}ª aula de ${rotuloDia(dia)}`}
                   aria-expanded={aulaEmEdicao === aula.id}
                   disabled={bloqueado}
-                  icone={<EditRoundedIcon />}
+                  icone={<Simbolo nome="edit" />}
                   onClick={() => onEditar(aula, dia)}
                   sx={ESTILO_BOTAO_ICONE}
                 />
@@ -467,14 +458,14 @@ function TurnosDoDia({
     {
       valor: "manha",
       rotulo: "Manhã",
-      icone: <LightModeRoundedIcon fontSize="small" />,
+      icone: <Simbolo nome="light_mode" tamanho={18} />,
       desabilitado: bloqueado,
       conteudo: conteudo("manha"),
     },
     {
       valor: "tarde",
       rotulo: "Tarde",
-      icone: <WbTwilightRoundedIcon fontSize="small" />,
+      icone: <Simbolo nome="wb_twilight" tamanho={18} />,
       desabilitado: bloqueado,
       conteudo: conteudo("tarde"),
     },
@@ -810,7 +801,7 @@ export default function VistaHorarios({
             type="button"
             aria-label={`Editar horários de ${turma?.rotulo ?? "turma"}`}
             disabled={!turma || navegacaoBloqueada}
-            icone={<EditRoundedIcon />}
+            icone={<Simbolo nome="edit" />}
             onClick={() => setEditorCompleto(true)}
           >
             Editar horários
@@ -844,10 +835,7 @@ export default function VistaHorarios({
             borderRadius: 2,
           }}
         >
-          <CalendarMonthRoundedIcon
-            sx={{ fontSize: 28, color: "text.secondary" }}
-            aria-hidden="true"
-          />
+          <Simbolo nome="calendar_month" tamanho={28} sx={{ color: "text.secondary" }} />
           <Typography sx={{ fontWeight: 500 }}>
             {turmas.length === 0 ? "Nenhuma turma cadastrada" : "Nenhum horário configurado"}
           </Typography>
@@ -963,7 +951,7 @@ export default function VistaHorarios({
                                 type="button"
                                 aria-label={`Editar horário da ${aula.ordem}ª aula`}
                                 disabled={navegacaoBloqueada}
-                                icone={<EditRoundedIcon />}
+                                icone={<Simbolo nome="edit" />}
                                 onClick={() => abrirEdicao(aula, null)}
                                 sx={ESTILO_BOTAO_ICONE}
                               />
@@ -995,7 +983,7 @@ export default function VistaHorarios({
                                       type="button"
                                       aria-label={`Editar disciplina da ${aula.ordem}ª aula de ${rotuloDia(item.valor)}`}
                                       disabled={navegacaoBloqueada}
-                                      icone={<EditRoundedIcon />}
+                                      icone={<Simbolo nome="edit" />}
                                       onClick={() => abrirEdicao(aula, item.valor)}
                                       sx={ESTILO_BOTAO_ICONE}
                                     />

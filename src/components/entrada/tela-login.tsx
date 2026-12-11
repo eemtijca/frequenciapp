@@ -2,9 +2,6 @@
 
 // Entrada no layout sign-in-side: marca e destaques no desktop, formulário único no celular.
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import CalendarMonthRoundedIcon from "@mui/icons-material/CalendarMonthRounded";
-import EventAvailableRoundedIcon from "@mui/icons-material/EventAvailableRounded";
-import WifiOffRoundedIcon from "@mui/icons-material/WifiOffRounded";
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
 import Divider from "@mui/material/Divider";
@@ -28,23 +25,24 @@ import { useAcaoUnica } from "@/lib/use-acao-unica";
 import { useAvisoDeExpiracao, useTransicaoDeEntrada } from "./transicao-sessao";
 import { ROTA_PRIVACIDADE } from "@/lib/rotas-publicas";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { iconeSimbolo } from "../ui/mui/simbolo";
 
 const CHAVE_EMAIL = "frequenciapp:email";
 const CHAVE_AVISO = "frequenciapp:aviso-entrada";
 
 const DESTAQUES = [
   {
-    Icone: EventAvailableRoundedIcon,
+    Icone: iconeSimbolo("event_available"),
     titulo: "Chamada em poucos toques",
     texto: "Todos começam presentes. Marque só quem faltou e salve.",
   },
   {
-    Icone: CalendarMonthRoundedIcon,
+    Icone: iconeSimbolo("calendar_month"),
     titulo: "Resumo semanal da escola",
     texto: "Frequência, movimentações e pendências da Seduc em um só lugar.",
   },
   {
-    Icone: WifiOffRoundedIcon,
+    Icone: iconeSimbolo("wifi_off"),
     titulo: "Funciona offline",
     texto: "Instale no celular e continue com o rascunho local quando a rede falhar.",
   },

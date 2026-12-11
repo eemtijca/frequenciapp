@@ -5,11 +5,6 @@
 // remover, e só o botão Desbloquear a libera. Separado da chamada. O relatório
 // por aluno fica em Relatórios, Saídas e entradas.
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
-import LockOpenRoundedIcon from "@mui/icons-material/LockOpenRounded";
-import LockRoundedIcon from "@mui/icons-material/LockRounded";
 import Box from "@mui/material/Box";
 import CircularProgress from "@mui/material/CircularProgress";
 import List from "@mui/material/List";
@@ -61,6 +56,7 @@ import {
 import { useNavegacaoDoDia } from "@/lib/navegacao-do-dia";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { useMinutoCorrente } from "@/lib/use-relogio";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   diaCorrente: string;
@@ -478,7 +474,7 @@ export default function VistaSaidas({
           <BotaoIcone
             rotulo="Dia anterior"
             variante="contorno"
-            icone={<ChevronLeftRoundedIcon />}
+            icone={<Simbolo nome="chevron_left" />}
             sx={ESTILO_NAVEGACAO}
             onClick={() => {
               setVerDomingo(false);
@@ -506,7 +502,7 @@ export default function VistaSaidas({
           <BotaoIcone
             rotulo="Dia seguinte"
             variante="contorno"
-            icone={<ChevronRightRoundedIcon />}
+            icone={<Simbolo nome="chevron_right" />}
             sx={ESTILO_NAVEGACAO}
             disabled={nav.seguinteDesabilitado}
             onClick={() => {
@@ -571,7 +567,7 @@ export default function VistaSaidas({
               <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
                 <Botao
                   variante="contorno"
-                  icone={domingoBloqueado ? <LockOpenRoundedIcon /> : <LockRoundedIcon />}
+                  icone={domingoBloqueado ? <Simbolo nome="lock_open" /> : <Simbolo nome="lock" />}
                   aria-label={`${domingoBloqueado ? "Desbloquear" : "Bloquear"} remoção das saídas de ${rotuloData(nav.domingo)}`}
                   disabled={removendoId !== null}
                   onClick={() => setDiaLiberado(domingoBloqueado ? nav.domingo : null)}
@@ -619,7 +615,7 @@ export default function VistaSaidas({
                         <BotaoIcone
                           rotulo={`Remover saída de ${nome}`}
                           variante="texto"
-                          icone={<DeleteOutlineRoundedIcon />}
+                          icone={<Simbolo nome="delete" />}
                           sx={{ color: "falta.texto" }}
                           disabled={removendoId === saida.id}
                           onClick={() => setSaidaRemover(saida)}
@@ -730,7 +726,7 @@ export default function VistaSaidas({
             acao={
               <Botao
                 variante="contorno"
-                icone={listaBloqueada ? <LockOpenRoundedIcon /> : <LockRoundedIcon />}
+                icone={listaBloqueada ? <Simbolo nome="lock_open" /> : <Simbolo nome="lock" />}
                 aria-label={`${listaBloqueada ? "Desbloquear" : "Bloquear"} remoção das saídas de ${rotuloDia}`}
                 disabled={removendoId !== null}
                 onClick={() => setDiaLiberado(listaBloqueada ? dia : null)}
@@ -754,7 +750,7 @@ export default function VistaSaidas({
                   <BotaoIcone
                     rotulo={`Remover saída de ${nome}`}
                     variante="texto"
-                    icone={<DeleteOutlineRoundedIcon />}
+                    icone={<Simbolo nome="delete" />}
                     sx={{ color: "falta.texto" }}
                     disabled={removendoId === saida.id}
                     onClick={() => remover(saida)}

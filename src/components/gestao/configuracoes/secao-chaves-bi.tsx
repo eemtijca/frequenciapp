@@ -3,14 +3,6 @@
 // Chaves do FrequenciBI no rascunho: escopo visual e ações que só valem
 // depois da confirmação do lote. O segredo aparece uma única vez no salvamento.
 import { useState } from "react";
-import BlockRoundedIcon from "@mui/icons-material/BlockRounded";
-import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
-import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
-import HistoryRoundedIcon from "@mui/icons-material/HistoryRounded";
-import KeyRoundedIcon from "@mui/icons-material/KeyRounded";
-import RestartAltRoundedIcon from "@mui/icons-material/RestartAltRounded";
-import ShieldRoundedIcon from "@mui/icons-material/ShieldRounded";
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
 import FormControlLabel from "@mui/material/FormControlLabel";
@@ -31,6 +23,7 @@ import { SeletorHorario } from "@/components/ui/mui/seletor-horario";
 import { Selo } from "@/components/ui/mui/selo";
 import SecaoConfiguracao from "./secao-configuracao";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 type Acao = "criar" | "editar" | "rotacionar" | "revogar" | "revogar-todas" | "limpar";
 const TITULOS: Record<Acao, string> = {
@@ -237,12 +230,16 @@ export default function SecaoChavesBi({
             gridTemplateColumns: { xs: "1fr", sm: "repeat(3, minmax(0, 1fr))" },
           }}
         >
-          <Botao variante="primario" icone={<KeyRoundedIcon />} onClick={() => preparar("criar")}>
+          <Botao
+            variante="primario"
+            icone={<Simbolo nome="key" />}
+            onClick={() => preparar("criar")}
+          >
             Criar chave
           </Botao>
           <Botao
             variante="contorno"
-            icone={<BlockRoundedIcon />}
+            icone={<Simbolo nome="block" />}
             onClick={() => preparar("revogar-todas")}
             disabled={!chaves.some((c) => c.estado === "ativa" && !estaRevogada(c))}
           >
@@ -250,7 +247,7 @@ export default function SecaoChavesBi({
           </Botao>
           <Botao
             variante="contorno"
-            icone={<DeleteOutlineRoundedIcon />}
+            icone={<Simbolo nome="delete" />}
             onClick={() => preparar("limpar")}
             disabled={!naoAtivas}
           >
@@ -258,7 +255,7 @@ export default function SecaoChavesBi({
           </Botao>
         </Box>
         <Stack direction="row" spacing={1} sx={{ alignItems: "flex-start" }}>
-          <ShieldRoundedIcon fontSize="small" aria-hidden="true" sx={{ flexShrink: 0 }} />
+          <Simbolo nome="shield" tamanho={18} sx={{ flexShrink: 0 }} />
           <Typography variant="caption" sx={{ color: "text.secondary" }}>
             Chaves acessam dados pessoais. Compartilhe apenas com a equipe autorizada.
           </Typography>
@@ -345,7 +342,7 @@ export default function SecaoChavesBi({
                     variant="body2"
                     sx={{ display: "flex", alignItems: "center", gap: 1 }}
                   >
-                    <HistoryRoundedIcon fontSize="inherit" aria-hidden="true" />
+                    <Simbolo nome="history" tamanho="1em" />
                     Datas e usos registrados
                   </Typography>
                 }
@@ -400,7 +397,7 @@ export default function SecaoChavesBi({
                   <Botao
                     variante="contorno"
                     tamanho="pequeno"
-                    icone={<EditRoundedIcon />}
+                    icone={<Simbolo nome="edit" />}
                     onClick={() => preparar("editar", c)}
                   >
                     Editar
@@ -410,7 +407,7 @@ export default function SecaoChavesBi({
                       <Botao
                         variante="contorno"
                         tamanho="pequeno"
-                        icone={<RestartAltRoundedIcon />}
+                        icone={<Simbolo nome="restart_alt" />}
                         onClick={() => desfazerRotacao(c)}
                       >
                         Desfazer substituição
@@ -419,7 +416,7 @@ export default function SecaoChavesBi({
                       <Botao
                         variante="contorno"
                         tamanho="pequeno"
-                        icone={<RestartAltRoundedIcon />}
+                        icone={<Simbolo nome="restart_alt" />}
                         onClick={() => preparar("rotacionar", c)}
                       >
                         Substituir
@@ -429,7 +426,7 @@ export default function SecaoChavesBi({
                   <Botao
                     variante="destrutivo"
                     tamanho="pequeno"
-                    icone={<BlockRoundedIcon />}
+                    icone={<Simbolo nome="block" />}
                     onClick={() => preparar("revogar", c)}
                   >
                     Revogar
@@ -441,7 +438,7 @@ export default function SecaoChavesBi({
                   <Botao
                     variante="contorno"
                     tamanho="pequeno"
-                    icone={<BlockRoundedIcon />}
+                    icone={<Simbolo nome="block" />}
                     onClick={() => desfazerRevogacao(c)}
                   >
                     Desfazer revogação
@@ -717,7 +714,7 @@ export default function SecaoChavesBi({
             >
               Cancelar
             </Botao>
-            <Botao type="submit" variante="secundario" icone={<CheckRoundedIcon />}>
+            <Botao type="submit" variante="secundario" icone={<Simbolo nome="check" />}>
               Aplicar ao rascunho
             </Botao>
           </Stack>

@@ -2,11 +2,6 @@
 
 // Resumo semanal de frequência, com seções recolhíveis e atualização silenciosa.
 import { useCallback, useMemo, useState } from "react";
-import AssignmentRoundedIcon from "@mui/icons-material/AssignmentRounded";
-import CalendarMonthRoundedIcon from "@mui/icons-material/CalendarMonthRounded";
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
-import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
-import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import Box from "@mui/material/Box";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
@@ -45,6 +40,7 @@ import {
 } from "@/components/resumo-semanal/base";
 import { useResumoSemanal } from "@/components/resumo-semanal/use-resumo-semanal";
 import { GraficoEvolucao, GraficoRosca } from "@/components/graficos/graficos-sob-demanda";
+import { Simbolo, iconeSimbolo } from "../ui/mui/simbolo";
 
 interface Props {
   turmas: Turma[];
@@ -580,9 +576,9 @@ export function VistaResumoSemana({
                       sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}
                     >
                       {totalPendencias === 0 ? (
-                        <CheckCircleRoundedIcon aria-hidden="true" sx={{ fontSize: 14 }} />
+                        <Simbolo nome="check_circle" tamanho={14} />
                       ) : (
-                        <WarningAmberRoundedIcon aria-hidden="true" sx={{ fontSize: 14 }} />
+                        <Simbolo nome="warning" tamanho={14} />
                       )}
                       <span>
                         {totalPendencias === 0
@@ -598,7 +594,7 @@ export function VistaResumoSemana({
                 id={`${item.turmaId}-visao`}
                 titulo="Visão geral"
                 descricao="Totais, evolução e dias da semana."
-                icone={CalendarMonthRoundedIcon}
+                icone={iconeSimbolo("calendar_month")}
                 aberto={aberta(`${item.turmaId}:visao`)}
                 onAbertoChange={(valor) => alternar(`${item.turmaId}:visao`, valor)}
                 resumo={
@@ -826,7 +822,7 @@ export function VistaResumoSemana({
                 id={`${item.turmaId}-pendencias`}
                 titulo="Pendências"
                 descricao="Dias letivos sem chamada nesta semana."
-                icone={WarningAmberRoundedIcon}
+                icone={iconeSimbolo("warning")}
                 aberto={aberta(`${item.turmaId}:pendencias`)}
                 onAbertoChange={(valor) => alternar(`${item.turmaId}:pendencias`, valor)}
                 resumo={
@@ -875,7 +871,7 @@ export function VistaResumoSemana({
                 id={`${item.turmaId}-alunos`}
                 titulo="Alunos"
                 descricao="Ranking de faltas e faltas justificadas."
-                icone={AssignmentRoundedIcon}
+                icone={iconeSimbolo("assignment")}
                 aberto={aberta(`${item.turmaId}:alunos`)}
                 onAbertoChange={(valor) => alternar(`${item.turmaId}:alunos`, valor)}
                 resumo={
@@ -890,7 +886,7 @@ export function VistaResumoSemana({
                   id={`${item.turmaId}-saidas`}
                   titulo="Saídas"
                   descricao="Saídas antecipadas da semana."
-                  icone={ScheduleRoundedIcon}
+                  icone={iconeSimbolo("schedule")}
                   aberto={aberta(`${item.turmaId}:saidas`)}
                   onAbertoChange={(valor) => alternar(`${item.turmaId}:saidas`, valor)}
                   resumo={
@@ -934,7 +930,7 @@ export function VistaResumoSemana({
             id="movimentacoes"
             titulo="Movimentações"
             descricao="Saídas e entradas da semana, com a turma gravada em cada registro."
-            icone={ScheduleRoundedIcon}
+            icone={iconeSimbolo("schedule")}
             aberto={aberta("movimentacoes")}
             onAbertoChange={(valor) => alternar("movimentacoes", valor)}
             resumo={
@@ -1005,7 +1001,7 @@ export function VistaResumoSemana({
             id="pendenciasSeduc"
             titulo="Pendentes na Seduc"
             descricao="Registros efetivos que exigem conferência na Seduc."
-            icone={AssignmentRoundedIcon}
+            icone={iconeSimbolo("assignment")}
             aberto={aberta("pendenciasSeduc")}
             onAbertoChange={(valor) => alternar("pendenciasSeduc", valor)}
             resumo={

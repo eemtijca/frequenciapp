@@ -7,14 +7,12 @@ import Box from "@mui/material/Box";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import AccessTimeRoundedIcon from "@mui/icons-material/AccessTimeRounded";
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
-import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import type { CoberturaTurmaDia } from "@/domain/relatorios";
 import { BarraProgresso } from "@/components/ui/mui/barra-progresso";
 import { CartaoTitulo } from "@/components/ui/mui/cartao";
 import { IndicadorFeriado } from "@/components/painel/indicador-feriado";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../ui/mui/simbolo";
 
 const TEXTO_OCULTO = {
   position: "absolute",
@@ -98,7 +96,7 @@ export function IndicadorCobertura({ turmas, escopo, feriado, carregando }: Prop
               </Typography>
             ) : turmasPendentes.length === 0 ? (
               <Stack direction="row" spacing={0.75} sx={{ alignItems: "center" }}>
-                <CheckCircleRoundedIcon aria-hidden="true" sx={{ fontSize: 16 }} />
+                <Simbolo nome="check_circle" tamanho={16} />
                 <Typography variant="caption" sx={{ color: "primary.main" }}>
                   Concluída
                 </Typography>
@@ -115,11 +113,11 @@ export function IndicadorCobertura({ turmas, escopo, feriado, carregando }: Prop
               }}
             >
               <AccordionSummary
-                expandIcon={<ExpandMoreRoundedIcon />}
+                expandIcon={<Simbolo nome="keyboard_arrow_down" />}
                 sx={{ px: 0.5, minHeight: TOKENS_LAYOUT.alvoToque }}
               >
                 <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", minWidth: 0 }}>
-                  <AccessTimeRoundedIcon aria-hidden="true" sx={{ fontSize: 16 }} />
+                  <Simbolo nome="schedule" tamanho={16} />
                   <Typography variant="caption" sx={{ color: "falta.texto" }}>
                     {turmasPendentes.length}{" "}
                     {turmasPendentes.length === 1 ? "turma pendente" : "turmas pendentes"}

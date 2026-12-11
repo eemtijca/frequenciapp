@@ -3,9 +3,6 @@
 // Cartão de análise com tabela ordenável, meta local, exportações confirmadas e aprofundamento.
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState } from "react";
-import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
-import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import ImageRoundedIcon from "@mui/icons-material/ImageRounded";
 import Box from "@mui/material/Box";
 import CircularProgress from "@mui/material/CircularProgress";
 import Stack from "@mui/material/Stack";
@@ -34,6 +31,7 @@ import { baixarBi, pngBi } from "@/lib/bi-exportacao";
 import { CORES_BI, formatarValorBi, paginaTabelaBi, rotularPontosBi } from "@/lib/bi-visualizacao";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { LimiteGrafico } from "./limite-grafico";
+import { Simbolo } from "../ui/mui/simbolo";
 const VistaGrafico = dynamic(() => import("./vista-grafico"), {
   ssr: false,
   loading: () => (
@@ -333,7 +331,7 @@ export function CartaoGrafico({
                 variante="secundario"
                 tamanho="pequeno"
                 sx={{ height: 48 }}
-                icone={<ExpandMoreRoundedIcon />}
+                icone={<Simbolo nome="keyboard_arrow_down" />}
                 onClick={() => setDetalhes(!detalhes)}
                 aria-expanded={detalhes || config.tipo === "tabela"}
               >
@@ -354,7 +352,7 @@ export function CartaoGrafico({
                 tamanho="pequeno"
                 sx={{ height: 48 }}
                 aria-label={`Exportar CSV de ${config.titulo}`}
-                icone={<DownloadRoundedIcon />}
+                icone={<Simbolo nome="download" />}
                 onClick={() =>
                   confirmar(() =>
                     baixarBi(
@@ -371,7 +369,7 @@ export function CartaoGrafico({
                 tamanho="pequeno"
                 sx={{ height: 48 }}
                 aria-label={`Exportar PNG de ${config.titulo}`}
-                icone={<ImageRoundedIcon />}
+                icone={<Simbolo nome="image" />}
                 onClick={() =>
                   confirmar(async () => {
                     if (ref.current)

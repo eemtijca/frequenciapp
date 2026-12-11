@@ -2,10 +2,6 @@
 
 // Relatório conjunto de saídas e entradas, por turma ou por aluno, com período próprio.
 import { useEffect, useMemo, useState } from "react";
-import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import NorthEastRoundedIcon from "@mui/icons-material/NorthEastRounded";
-import SouthWestRoundedIcon from "@mui/icons-material/SouthWestRounded";
 import Box from "@mui/material/Box";
 import CircularProgress from "@mui/material/CircularProgress";
 import Grid from "@mui/material/Grid";
@@ -40,6 +36,7 @@ import { Selecionar } from "@/components/ui/mui/selecionar";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { Selo } from "@/components/ui/mui/selo";
+import { Simbolo } from "../ui/mui/simbolo";
 
 type Modo = "dia" | "semana" | "periodo";
 type Agrupamento = "turma" | "aluno";
@@ -94,13 +91,7 @@ function LinhaMovimentacao({ item, comAluno }: { item: MovimentacaoRelatorio; co
           <Selo
             rotulo={entrada ? "Entrada" : "Saída"}
             tom={entrada ? "sucesso" : "neutro"}
-            icon={
-              entrada ? (
-                <SouthWestRoundedIcon aria-hidden="true" />
-              ) : (
-                <NorthEastRoundedIcon aria-hidden="true" />
-              )
-            }
+            icon={entrada ? <Simbolo nome="south_west" /> : <Simbolo nome="north_east" />}
           />
           <Box
             component="time"
@@ -381,7 +372,7 @@ export default function VistaMovimentacoes({
                   <BotaoIcone
                     rotulo={`${nomePeriodo} anterior do relatório`}
                     variante="contorno"
-                    icone={<ChevronLeftRoundedIcon />}
+                    icone={<Simbolo nome="chevron_left" />}
                     onClick={() => setDia(diaSeguinte(dia, -passo))}
                     sx={{ width: 48, height: 48 }}
                   />
@@ -401,7 +392,7 @@ export default function VistaMovimentacoes({
                       nomePeriodo === "Semana" ? "Próxima semana" : "Próximo dia"
                     } do relatório`}
                     variante="contorno"
-                    icone={<ChevronRightRoundedIcon />}
+                    icone={<Simbolo nome="chevron_right" />}
                     disabled={proximoInicio > hoje}
                     onClick={() =>
                       setDia(diaSeguinte(dia, passo) > hoje ? hoje : diaSeguinte(dia, passo))

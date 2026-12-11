@@ -19,9 +19,6 @@ import Popover from "@mui/material/Popover";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { Theme } from "@mui/material/styles";
-import CalendarMonthRoundedIcon from "@mui/icons-material/CalendarMonthRounded";
-import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import {
   celulasDoMes,
   celulasDoMesSegundaDomingo,
@@ -36,6 +33,7 @@ import {
 } from "@/domain/frequencia";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { ESTILO_ALVO_TOQUE } from "@/components/ui/mui/alvo-toque";
+import { Simbolo } from "./mui/simbolo";
 
 interface Props {
   id: string;
@@ -457,7 +455,7 @@ export function SeletorPeriodo({
           onClick={() => (modo === "dia" ? mudarMes(-1) : mudarAno(-1))}
           sx={ESTILO_ALVO_TOQUE}
         >
-          <ChevronLeftRoundedIcon fontSize="small" />
+          <Simbolo nome="chevron_left" tamanho={18} />
         </IconButton>
         <Typography
           component="p"
@@ -477,7 +475,7 @@ export function SeletorPeriodo({
           onClick={() => (modo === "dia" ? mudarMes(1) : mudarAno(1))}
           sx={ESTILO_ALVO_TOQUE}
         >
-          <ChevronRightRoundedIcon fontSize="small" />
+          <Simbolo nome="chevron_right" tamanho={18} />
         </IconButton>
       </Stack>
 
@@ -683,12 +681,13 @@ export function SeletorPeriodo({
 
   const conteudoGatilho: ReactNode = (
     <>
-      <CalendarMonthRoundedIcon
-        aria-hidden="true"
+      <Simbolo
+        nome="calendar_month"
+        tamanho={18}
         sx={{
           display: { "@": "none", "@176": "block" },
           flexShrink: 0,
-          fontSize: 18,
+
           color: "inherit",
           opacity: 0.8,
         }}

@@ -28,7 +28,7 @@ describe("SeletorTema", () => {
     expect(html).toContain('aria-label="Alterar tema"');
     expect(html).toContain('aria-haspopup="menu"');
     expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain("MuiSvgIcon-root");
+    expect(html).toContain("data-simbolo=");
   });
 
   it("mantém as três opções, os rótulos e os ícones arredondados", () => {
@@ -36,9 +36,10 @@ describe("SeletorTema", () => {
     expect(fonte).toContain('rotulo: "Sistema"');
     expect(fonte).toContain('rotulo: "Claro"');
     expect(fonte).toContain('rotulo: "Escuro"');
-    for (const icone of ["MonitorRounded", "LightModeRounded", "DarkModeRounded", "CheckRounded"]) {
-      expect(fonte).toContain(`@mui/icons-material/${icone}`);
+    for (const icone of ["monitor", "light_mode", "dark_mode", "check"]) {
+      expect(fonte).toContain(`"${icone}"`);
     }
+    expect(fonte).not.toContain("@mui/icons-material");
   });
 
   it("usa Menu, IconButton e apenas o modo do Material UI", () => {
@@ -105,10 +106,13 @@ describe("layout da raiz", () => {
     }
   });
 
-  it("mantém as variáveis das fontes da interface e dos números no corpo", () => {
-    expect(layout).toContain("className={`${fonteInterface.variable} ${fonteNumeros.variable}`}");
-    expect(layout).toContain("Plus_Jakarta_Sans");
-    expect(layout).toContain("JetBrains_Mono");
+  it("mantém as variáveis das fontes da interface, dos títulos e dos números no corpo", () => {
+    expect(layout).toContain(
+      "className={`${fonteInterface.variable} ${fonteDisplay.variable} ${fonteNumeros.variable}`}",
+    );
+    expect(layout).toContain("Instrument_Sans");
+    expect(layout).toContain("Wix_Madefor_Display");
+    expect(layout).toContain("Red_Hat_Mono");
     expect(layout).not.toContain("font-inter");
   });
 });

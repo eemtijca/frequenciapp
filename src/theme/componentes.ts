@@ -13,13 +13,13 @@ import { switchClasses } from "@mui/material/Switch";
 import { tabClasses } from "@mui/material/Tab";
 import { toggleButtonClasses } from "@mui/material/ToggleButton";
 import { toggleButtonGroupClasses } from "@mui/material/ToggleButtonGroup";
-import { elementoSimbolo, iconeSimbolo } from "@/components/ui/mui/simbolo";
 import { axisClasses, chartsGridClasses, legendClasses } from "@mui/x-charts";
 import type { ChartsComponents } from "@mui/x-charts/themeAugmentation";
 import { monthCalendarClasses, pickerDayClasses, yearCalendarClasses } from "@mui/x-date-pickers";
 import type { PickerComponents } from "@mui/x-date-pickers/themeAugmentation";
 import { azul, brand, cinza, laranja, verde, vermelho } from "./paleta";
 import { RAIOS, TOKENS_LAYOUT } from "./layout";
+import { elementoSimbolo, iconeSimbolo } from "@/components/ui/mui/simbolo";
 
 const ANEL_FOCO = (tema: Theme) =>
   `${TOKENS_LAYOUT.campo.foco}px solid ${tema.vars.palette.primary.main}`;

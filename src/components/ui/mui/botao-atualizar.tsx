@@ -1,13 +1,13 @@
 "use client";
 
 // Botão de atualização ligado ao contexto da visão ativa, com estado ocupado e ajuda.
-import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
 import Box from "@mui/material/Box";
 import Tooltip from "@mui/material/Tooltip";
 import type { SxProps, Theme } from "@mui/material/styles";
 import { useContextoAtualizacao } from "@/components/atualizacao/contexto-atualizacao";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { BotaoIcone, type TamanhoBotao, type VarianteBotao } from "./botao";
+import { Simbolo } from "./simbolo";
 
 export interface BotaoAtualizarProps {
   onAtualizar?: () => Promise<void> | void;
@@ -44,7 +44,7 @@ export function BotaoAtualizar({
       <Box component="span" sx={{ display: "inline-flex", flexShrink: 0 }}>
         <BotaoIcone
           rotulo={rotulo}
-          icone={<RefreshRoundedIcon />}
+          icone={<Simbolo nome="refresh" />}
           variante={variante}
           tamanho={tamanho}
           carregando={carregando}

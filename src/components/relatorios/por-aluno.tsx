@@ -9,13 +9,6 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import DescriptionRoundedIcon from "@mui/icons-material/DescriptionRounded";
-import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import PersonSearchRoundedIcon from "@mui/icons-material/PersonSearchRounded";
-import UnfoldLessRoundedIcon from "@mui/icons-material/UnfoldLessRounded";
-import UnfoldMoreRoundedIcon from "@mui/icons-material/UnfoldMoreRounded";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Paper from "@mui/material/Paper";
@@ -48,6 +41,7 @@ import { EstadoVazio } from "@/components/layout/estado-vazio";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../ui/mui/simbolo";
 
 const ALVO_MES = {
   width: TOKENS_LAYOUT.alvoToque,
@@ -231,8 +225,8 @@ function CabecalhoGrupo({ titulo, total, aberto, nivel, linhas, onAlternar }: Ca
         nivel === "serie" ? { bgcolor: "action.hover", fontWeight: 700 } : { fontWeight: 600 },
       ]}
     >
-      <ExpandMoreRoundedIcon
-        aria-hidden="true"
+      <Simbolo
+        nome="keyboard_arrow_down"
         sx={{
           flexShrink: 0,
           color: "text.secondary",
@@ -530,7 +524,7 @@ export default function PorAluno({
           <BotaoIcone
             rotulo="Mês anterior"
             variante="contorno"
-            icone={<ChevronLeftRoundedIcon />}
+            icone={<Simbolo nome="chevron_left" />}
             onClick={() => onMes(mesSeguinte(mes, -1))}
             sx={ALVO_MES}
           />
@@ -548,7 +542,7 @@ export default function PorAluno({
           <BotaoIcone
             rotulo="Mês seguinte"
             variante="contorno"
-            icone={<ChevronRightRoundedIcon />}
+            icone={<Simbolo nome="chevron_right" />}
             disabled={mes >= mesCorrente}
             onClick={() => onMes(mesSeguinte(mes, 1))}
             sx={ALVO_MES}
@@ -574,7 +568,9 @@ export default function PorAluno({
         >
           <Botao
             variante="contorno"
-            icone={todasSeriesAbertas ? <UnfoldLessRoundedIcon /> : <UnfoldMoreRoundedIcon />}
+            icone={
+              todasSeriesAbertas ? <Simbolo nome="unfold_less" /> : <Simbolo nome="unfold_more" />
+            }
             aria-expanded={todasSeriesAbertas}
             aria-label={`${todasSeriesAbertas ? "Recolher" : "Expandir"} todas as séries`}
             disabled={buscando || grupos.length === 0}
@@ -585,7 +581,9 @@ export default function PorAluno({
           </Botao>
           <Botao
             variante="contorno"
-            icone={todasTurmasAbertas ? <UnfoldLessRoundedIcon /> : <UnfoldMoreRoundedIcon />}
+            icone={
+              todasTurmasAbertas ? <Simbolo nome="unfold_less" /> : <Simbolo nome="unfold_more" />
+            }
             aria-expanded={todasTurmasAbertas}
             aria-label={`${todasTurmasAbertas ? "Recolher" : "Expandir"} todas as turmas`}
             disabled={buscando || grupos.length === 0}
@@ -596,7 +594,7 @@ export default function PorAluno({
           </Botao>
         </Stack>
         <Botao
-          icone={<DescriptionRoundedIcon />}
+          icone={<Simbolo nome="description" />}
           onClick={() =>
             avisarInfo(
               "Emissão de relatório em preparação",
@@ -612,7 +610,7 @@ export default function PorAluno({
 
       {linhas.length === 0 ? (
         <EstadoVazio
-          icone={<PersonSearchRoundedIcon />}
+          icone={<Simbolo nome="person_search" />}
           titulo="Nenhum aluno encontrado"
           descricao="Ajuste a busca."
         />

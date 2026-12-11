@@ -3,18 +3,6 @@
 // Aba de alunos: criar, editar, mover de turma, ativar, desativar e
 // excluir, agrupados por turma com busca por nome.
 import { memo, useCallback, useMemo, useState } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import CheckBoxOutlineBlankRoundedIcon from "@mui/icons-material/CheckBoxOutlineBlankRounded";
-import CheckBoxRoundedIcon from "@mui/icons-material/CheckBoxRounded";
-import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
-import DeleteRoundedIcon from "@mui/icons-material/DeleteRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
-import FileDownloadRoundedIcon from "@mui/icons-material/FileDownloadRounded";
-import FileUploadRoundedIcon from "@mui/icons-material/FileUploadRounded";
-import PersonAddRoundedIcon from "@mui/icons-material/PersonAddRounded";
-import PersonOffRoundedIcon from "@mui/icons-material/PersonOffRounded";
-import PowerSettingsNewRoundedIcon from "@mui/icons-material/PowerSettingsNewRounded";
-import SearchOffRoundedIcon from "@mui/icons-material/SearchOffRounded";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import TableBody from "@mui/material/TableBody";
@@ -44,6 +32,7 @@ import DialogoDownload from "@/components/conta/dialogo-download";
 import DialogoImportarRelacao from "@/components/gestao/cadastros/dialogo-importar-relacao";
 import DialogoRestaurarOrigens from "@/components/gestao/cadastros/dialogo-restaurar-origens";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
   turmas: Turma[];
@@ -108,9 +97,9 @@ const LinhaAluno = memo(function LinhaAluno({
               rotulo={`Selecionar ${aluno.nome}`}
               icone={
                 selecionado ? (
-                  <CheckBoxRoundedIcon fontSize="small" />
+                  <Simbolo nome="check_box" tamanho={18} />
                 ) : (
-                  <CheckBoxOutlineBlankRoundedIcon fontSize="small" />
+                  <Simbolo nome="check_box_outline_blank" tamanho={18} />
                 )
               }
               variante="texto"
@@ -159,14 +148,14 @@ const LinhaAluno = memo(function LinhaAluno({
           >
             <BotaoIcone
               rotulo={`Editar ${aluno.nome}`}
-              icone={<EditRoundedIcon fontSize="small" />}
+              icone={<Simbolo nome="edit" tamanho={18} />}
               variante="texto"
               sx={ALVO_ACAO}
               onClick={() => onEditar(aluno)}
             />
             <BotaoIcone
               rotulo={aluno.ativo ? `Desativar ${aluno.nome}` : `Reativar ${aluno.nome}`}
-              icone={<PowerSettingsNewRoundedIcon fontSize="small" />}
+              icone={<Simbolo nome="power_settings_new" tamanho={18} />}
               variante="texto"
               sx={ALVO_ACAO}
               disabled={ocupado || Boolean(aluno.desistenteEm)}
@@ -174,7 +163,7 @@ const LinhaAluno = memo(function LinhaAluno({
             />
             <BotaoIcone
               rotulo={`Excluir ${aluno.nome}`}
-              icone={<DeleteRoundedIcon fontSize="small" />}
+              icone={<Simbolo nome="delete" tamanho={18} />}
               variante="texto"
               sx={[ALVO_ACAO, (tema) => ({ color: tema.vars.palette.falta.texto })]}
               disabled={ocupado}
@@ -485,7 +474,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
             <Botao
               variante="contorno"
-              icone={<CheckRoundedIcon />}
+              icone={<Simbolo nome="check" />}
               sx={{ whiteSpace: "nowrap" }}
               onClick={alternarTodos}
             >
@@ -499,7 +488,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
           <Stack spacing={1} useFlexGap sx={{ alignItems: { xs: "flex-start", lg: "flex-end" } }}>
             <Botao
               variante="principal"
-              icone={<AddRoundedIcon />}
+              icone={<Simbolo nome="add" />}
               sx={{ whiteSpace: "nowrap" }}
               onClick={abrirNovo}
               disabled={turmas.length === 0}
@@ -516,7 +505,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
             >
               <Botao
                 variante="contorno"
-                icone={<FileUploadRoundedIcon />}
+                icone={<Simbolo nome="upload" />}
                 onClick={() => setImportarAberto(true)}
                 disabled={turmas.length === 0}
               >
@@ -524,7 +513,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
               </Botao>
               <Botao
                 variante="contorno"
-                icone={<FileDownloadRoundedIcon />}
+                icone={<Simbolo nome="download" />}
                 onClick={() => setDownloadAberto(true)}
                 disabled={ativos === 0}
               >
@@ -532,7 +521,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
               </Botao>
               <Botao
                 variante="contorno"
-                icone={<CheckRoundedIcon />}
+                icone={<Simbolo nome="check" />}
                 onClick={() => setModoSelecao(true)}
                 disabled={turmas.length === 0 || alunos.length === 0}
               >
@@ -564,7 +553,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
             </Box>
             <Botao
               variante="secundario"
-              icone={<CheckRoundedIcon />}
+              icone={<Simbolo nome="check" />}
               carregando={aplicando}
               disabled={selecionados.size === 0 || origemEmMassa === ""}
               onClick={() => setConfirmarOrigem(true)}
@@ -584,14 +573,14 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
 
       {turmas.length === 0 ? (
         <EstadoVazio
-          icone={<PersonAddRoundedIcon />}
+          icone={<Simbolo nome="person_add" />}
           titulo="Nenhuma turma cadastrada"
           descricao="Crie séries e turmas antes de cadastrar alunos."
         />
       ) : gruposFiltrados.length === 0 ||
         gruposFiltrados.every(([, , lista]) => lista.length === 0) ? (
         <EstadoVazio
-          icone={<SearchOffRoundedIcon />}
+          icone={<Simbolo nome="search_off" />}
           titulo="Nenhum aluno encontrado"
           descricao={
             busca === "" ? "Cadastre o primeiro aluno da turma." : "Nenhum aluno com esse nome."
@@ -731,7 +720,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
               <Box>
                 <Botao
                   variante="contorno"
-                  icone={<PersonOffRoundedIcon />}
+                  icone={<Simbolo nome="person_off" />}
                   disabled={chaveAtiva === emEdicao.id}
                   onClick={() => setConfirmarDesistencia(true)}
                 >

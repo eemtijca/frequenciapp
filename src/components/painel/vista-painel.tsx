@@ -8,12 +8,6 @@ import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useLeituraDaVisao } from "@/components/layout/quadro-das-visoes";
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
-import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import ErrorOutlineRoundedIcon from "@mui/icons-material/ErrorOutlineRounded";
-import ReplayRoundedIcon from "@mui/icons-material/ReplayRounded";
-import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import { feriadoNaData, type Feriado } from "@/domain/calendario-letivo";
 import type {
   Aluno,
@@ -58,6 +52,7 @@ import {
   useAtualizacaoTela,
 } from "@/components/atualizacao/contexto-atualizacao";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo, iconeSimbolo } from "../ui/mui/simbolo";
 
 interface Props {
   ativo: boolean;
@@ -85,19 +80,19 @@ const NIVEIS = {
     rotulo: "Dentro do esperado",
     tom: "sucesso",
     cor: "primary.main",
-    Icone: CheckCircleRoundedIcon,
+    Icone: iconeSimbolo("check_circle"),
   },
   atencao: {
     rotulo: "Atenção",
     tom: "alerta",
     cor: "alerta.texto",
-    Icone: WarningAmberRoundedIcon,
+    Icone: iconeSimbolo("warning"),
   },
   critica: {
     rotulo: "Acima do limite",
     tom: "falta",
     cor: "falta.texto",
-    Icone: ErrorOutlineRoundedIcon,
+    Icone: iconeSimbolo("error"),
   },
 } as const;
 
@@ -449,7 +444,7 @@ export default function VistaPainel({
         <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
           <BotaoIcone
             rotulo="Dia anterior"
-            icone={<ChevronLeftRoundedIcon />}
+            icone={<Simbolo nome="chevron_left" />}
             variante="contorno"
             onClick={() => nav.anterior()}
             sx={{
@@ -480,7 +475,7 @@ export default function VistaPainel({
           </Box>
           <BotaoIcone
             rotulo="Dia seguinte"
-            icone={<ChevronRightRoundedIcon />}
+            icone={<Simbolo nome="chevron_right" />}
             variante="contorno"
             disabled={nav.seguinteDesabilitado}
             onClick={() => nav.seguinte()}
@@ -496,7 +491,7 @@ export default function VistaPainel({
           <Botao
             type="button"
             variante="contorno"
-            icone={<ReplayRoundedIcon />}
+            icone={<Simbolo nome="replay" />}
             onClick={() => {
               setCarregando(false);
               nav.voltarParaHoje();

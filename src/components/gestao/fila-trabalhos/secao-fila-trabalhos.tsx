@@ -2,11 +2,6 @@
 
 // Fila genérica de trabalhos: contagens, itens recentes e ações administrativas.
 import { useCallback, useEffect, useState } from "react";
-import CheckCircleOutlineRoundedIcon from "@mui/icons-material/CheckCircleOutlineRounded";
-import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
-import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
-import ReplayRoundedIcon from "@mui/icons-material/ReplayRounded";
-import StopCircleOutlinedIcon from "@mui/icons-material/StopCircleOutlined";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -29,6 +24,7 @@ import { CampoTexto } from "@/components/ui/mui/text-field";
 import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
 import { GrupoOpcoes } from "@/components/ui/mui/grupo-opcoes";
 import { Selo, type TomSelo } from "@/components/ui/mui/selo";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 const ATUALIZAR_A_CADA_MS = 15_000;
 
@@ -207,12 +203,17 @@ export default function SecaoFilaTrabalhos() {
               variante="contorno"
               disabled={chaveAtiva === "indicadores"}
               carregando={chaveAtiva === "indicadores"}
-              icone={<PlayArrowRoundedIcon />}
+              icone={<Simbolo nome="play_arrow" />}
               onClick={dispararIndicadores}
             >
               Atualizar indicadores
             </Botao>
-            <Botao type="button" variante="texto" icone={<RefreshRoundedIcon />} onClick={carregar}>
+            <Botao
+              type="button"
+              variante="texto"
+              icone={<Simbolo nome="refresh" />}
+              onClick={carregar}
+            >
               Atualizar fila
             </Botao>
           </Stack>
@@ -294,7 +295,7 @@ export default function SecaoFilaTrabalhos() {
                       <Botao
                         type="button"
                         variante="contorno"
-                        icone={<CheckCircleOutlineRoundedIcon />}
+                        icone={<Simbolo nome="check_circle" />}
                         disabled={chaveAtiva === `resolver:${item.id}`}
                         onClick={() =>
                           setResolucao({ item, resultado: "indeterminado", evidencia: "" })
@@ -307,7 +308,7 @@ export default function SecaoFilaTrabalhos() {
                       <Botao
                         type="button"
                         variante="texto"
-                        icone={<ReplayRoundedIcon />}
+                        icone={<Simbolo nome="replay" />}
                         disabled={chaveAtiva === `reenfileirar:${item.id}`}
                         onClick={() => agir(item, "reenfileirar")}
                       >
@@ -318,7 +319,7 @@ export default function SecaoFilaTrabalhos() {
                       <Botao
                         type="button"
                         variante="texto"
-                        icone={<StopCircleOutlinedIcon />}
+                        icone={<Simbolo nome="stop_circle" />}
                         disabled={chaveAtiva === `cancelar:${item.id}`}
                         onClick={() => agir(item, "cancelar")}
                       >

@@ -3,11 +3,6 @@
 // Menu flutuante da conta: perfil, notificações, senha, Sobre e saída.
 import { useId, useRef, useState, type ReactNode } from "react";
 import useMediaQuery from "@mui/material/useMediaQuery";
-import ArrowDropUpRoundedIcon from "@mui/icons-material/ArrowDropUpRounded";
-import InfoRoundedIcon from "@mui/icons-material/InfoRounded";
-import KeyRoundedIcon from "@mui/icons-material/KeyRounded";
-import LogoutRoundedIcon from "@mui/icons-material/LogoutRounded";
-import NotificationsRoundedIcon from "@mui/icons-material/NotificationsRounded";
 import Avatar from "@mui/material/Avatar";
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
@@ -21,6 +16,7 @@ import type { Identidade } from "@/domain/usuarios";
 import { rotuloDePapel, temCapacidade } from "@/domain/usuarios";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { OpcoesAnimacoes } from "./seletor-animacoes";
+import { Simbolo } from "../ui/mui/simbolo";
 
 export type AcaoConta = "notificacoes" | "senha" | "sobre" | "sair";
 
@@ -123,9 +119,9 @@ export function MenuConta({ usuario, movel, saindo, onAcao }: Props) {
             {rotuloDePapel(usuario.papel)}
           </Typography>
         </Box>
-        <ArrowDropUpRoundedIcon
-          fontSize="small"
-          aria-hidden="true"
+        <Simbolo
+          nome="arrow_drop_up"
+          tamanho={18}
           sx={{ flexShrink: 0, color: "text.secondary" }}
         />
       </ListItemButton>
@@ -167,18 +163,18 @@ export function MenuConta({ usuario, movel, saindo, onAcao }: Props) {
         </Box>
         {temCapacidade(usuario.papel, "receberNotificacoes") ? (
           <Item
-            icone={<NotificationsRoundedIcon fontSize="small" aria-hidden="true" />}
+            icone={<Simbolo nome="notifications" tamanho={18} />}
             rotulo="Notificações"
             onClick={() => acionar("notificacoes")}
           />
         ) : null}
         <Item
-          icone={<KeyRoundedIcon fontSize="small" aria-hidden="true" />}
+          icone={<Simbolo nome="key" tamanho={18} />}
           rotulo="Trocar senha"
           onClick={() => acionar("senha")}
         />
         <Item
-          icone={<InfoRoundedIcon fontSize="small" aria-hidden="true" />}
+          icone={<Simbolo nome="info" tamanho={18} />}
           rotulo="Sobre"
           onClick={() => acionar("sobre")}
         />
@@ -186,7 +182,7 @@ export function MenuConta({ usuario, movel, saindo, onAcao }: Props) {
         <OpcoesAnimacoes compacto={alturaCurta} />
         <Divider component="li" role="separator" sx={{ my: alturaCurta ? 0.25 : 0.75 }} />
         <Item
-          icone={<LogoutRoundedIcon fontSize="small" aria-hidden="true" />}
+          icone={<Simbolo nome="logout" tamanho={18} />}
           rotulo="Sair da conta"
           onClick={() => acionar("sair")}
           disabled={saindo}

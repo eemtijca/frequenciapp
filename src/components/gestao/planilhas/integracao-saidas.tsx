@@ -2,14 +2,6 @@
 
 // Ações de envio, organização e configuração da planilha de entradas e saídas.
 import { useCallback, useEffect, useState } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import DoorFrontRoundedIcon from "@mui/icons-material/DoorFrontRounded";
-import HistoryRoundedIcon from "@mui/icons-material/HistoryRounded";
-import RestartAltRoundedIcon from "@mui/icons-material/RestartAltRounded";
-import SaveRoundedIcon from "@mui/icons-material/SaveRounded";
-import SendRoundedIcon from "@mui/icons-material/SendRounded";
-import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
-import ViewQuiltRoundedIcon from "@mui/icons-material/ViewQuiltRounded";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import PreferenciasPlanilha from "./preferencias-planilha";
@@ -42,6 +34,7 @@ import {
   BlocoModoCompletoPlanilha,
   BlocoRiscoPlanilha,
 } from "@/components/gestao/planilhas/planilha-blocos";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface IntegracaoSaidasAdmin {
   ativa: boolean;
@@ -333,7 +326,7 @@ export default function IntegracaoSaidas({
             disabled={!estruturaSalva}
             title={estruturaSalva ? undefined : "Salve a estrutura antes de enviar."}
             onClick={onAbrirSaidas}
-            icone={<DoorFrontRoundedIcon />}
+            icone={<Simbolo nome="door_front" />}
           >
             Abrir a vista Saídas
           </Botao>
@@ -355,7 +348,7 @@ export default function IntegracaoSaidas({
               variant="body2"
               sx={{ display: "flex", alignItems: "center", gap: 1 }}
             >
-              <HistoryRoundedIcon fontSize="inherit" aria-hidden="true" />
+              <Simbolo nome="history" tamanho="1em" />
               Últimos cinco envios
             </Typography>
           }
@@ -429,7 +422,7 @@ export default function IntegracaoSaidas({
               variante="contorno"
               disabled={!podeEnviar || chaveAtiva === "preparar-entradas"}
               onClick={() => setConfirmarEntradas(true)}
-              icone={<AddRoundedIcon />}
+              icone={<Simbolo nome="add" />}
               sx={{ minWidth: 0, whiteSpace: "normal" }}
             >
               Preparar aba Entradas
@@ -475,7 +468,7 @@ export default function IntegracaoSaidas({
               onClick={() => void lerEstrutura()}
               disabled={lendo || !podeEnviar}
               carregando={lendo}
-              icone={<RestartAltRoundedIcon />}
+              icone={<Simbolo nome="restart_alt" />}
               title={podeEnviar ? undefined : "Conecte e ligue a integração antes de ler."}
             >
               Conferir estrutura
@@ -486,7 +479,7 @@ export default function IntegracaoSaidas({
               variante="contorno"
               tamanho="pequeno"
               onClick={() => setEditandoEstrutura(true)}
-              icone={<SettingsRoundedIcon />}
+              icone={<Simbolo nome="settings" />}
             >
               Revisar estrutura
             </Botao>
@@ -543,7 +536,7 @@ export default function IntegracaoSaidas({
                   onClick={() => void salvarMapa()}
                   disabled={salvando || !abaEscolhida || Boolean(abaEscolhida.bloqueio)}
                   carregando={salvando}
-                  icone={<SaveRoundedIcon />}
+                  icone={<Simbolo nome="save" />}
                   sx={{ alignSelf: "flex-start" }}
                 >
                   Salvar estrutura
@@ -577,7 +570,7 @@ export default function IntegracaoSaidas({
                 onClick={() => void criarAba()}
                 disabled={chaveAtiva === "criar-aba-saidas" || novaAba.trim() === ""}
                 carregando={chaveAtiva === "criar-aba-saidas"}
-                icone={<AddRoundedIcon />}
+                icone={<Simbolo nome="add" />}
               >
                 Criar aba
               </Botao>
@@ -649,19 +642,19 @@ export default function IntegracaoSaidas({
               {
                 valor: "envio",
                 rotulo: "Enviar",
-                icone: <SendRoundedIcon />,
+                icone: <Simbolo nome="send" />,
                 conteudo: conteudoEnvio,
               },
               {
                 valor: "organizacao",
                 rotulo: "Organizar",
-                icone: <ViewQuiltRoundedIcon />,
+                icone: <Simbolo nome="view_quilt" />,
                 conteudo: conteudoOrganizacao,
               },
               {
                 valor: "configuracao",
                 rotulo: "Configurar",
-                icone: <SettingsRoundedIcon />,
+                icone: <Simbolo nome="settings" />,
                 conteudo: conteudoConfiguracao,
               },
             ]}

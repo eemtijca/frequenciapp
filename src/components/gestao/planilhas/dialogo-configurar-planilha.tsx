@@ -2,10 +2,6 @@
 
 // Conferência guiada por mês, somente de leitura, com acesso às etapas de correção.
 import { useRef, useState } from "react";
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
-import ErrorOutlineRoundedIcon from "@mui/icons-material/ErrorOutlineRounded";
-import FindInPageRoundedIcon from "@mui/icons-material/FindInPageRounded";
-import ShieldRoundedIcon from "@mui/icons-material/ShieldRounded";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -18,6 +14,7 @@ import { Botao } from "@/components/ui/mui/botao";
 import { Dialogo } from "@/components/ui/mui/dialogo";
 import { Selo } from "@/components/ui/mui/selo";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 export type EtapaConfiguracaoPlanilha = "conexao" | "estrutura" | "envio";
 
@@ -83,7 +80,7 @@ export function DialogoConfigurarPlanilha({
       <Botao
         type="button"
         variante="contorno"
-        icone={<ShieldRoundedIcon />}
+        icone={<Simbolo nome="shield" />}
         onClick={() => setAberto(true)}
         sx={{ alignSelf: "flex-start" }}
       >
@@ -116,7 +113,7 @@ export function DialogoConfigurarPlanilha({
             variante="primario"
             disabled={executando}
             carregando={executando}
-            icone={<FindInPageRoundedIcon />}
+            icone={<Simbolo nome="find_in_page" />}
             onClick={() => void executar()}
             sx={{ alignSelf: "flex-start" }}
           >
@@ -188,18 +185,16 @@ export function DialogoConfigurarPlanilha({
                     sx={{ minWidth: 0, borderTop: 1, borderColor: "divider", paddingTop: 1 }}
                   >
                     {turma.situacao === "pronta" ? (
-                      <CheckCircleRoundedIcon
-                        fontSize="small"
-                        sx={{ marginTop: 0.25, flexShrink: 0 }}
-                        color="primary"
-                        aria-hidden="true"
+                      <Simbolo
+                        nome="check_circle"
+                        tamanho={18}
+                        sx={{ marginTop: 0.25, flexShrink: 0, color: "primary.main" }}
                       />
                     ) : (
-                      <ErrorOutlineRoundedIcon
-                        fontSize="small"
-                        sx={{ marginTop: 0.25, flexShrink: 0 }}
-                        color="error"
-                        aria-hidden="true"
+                      <Simbolo
+                        nome="error"
+                        tamanho={18}
+                        sx={{ marginTop: 0.25, flexShrink: 0, color: "error.main" }}
                       />
                     )}
                     <Box sx={{ minWidth: 0, flex: 1 }}>

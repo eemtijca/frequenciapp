@@ -2,10 +2,6 @@
 
 // Modo Rota de uma prova: origem livre, melhor ordem das paradas e acompanhamento no aparelho.
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import ArrowDownwardRoundedIcon from "@mui/icons-material/ArrowDownwardRounded";
-import ArrowUpwardRoundedIcon from "@mui/icons-material/ArrowUpwardRounded";
-import MyLocationRoundedIcon from "@mui/icons-material/MyLocationRounded";
-import PlaceRoundedIcon from "@mui/icons-material/PlaceRounded";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Skeleton from "@mui/material/Skeleton";
@@ -46,6 +42,7 @@ import { CampoTexto } from "@/components/ui/mui/text-field";
 import { DialogoLocalDoAluno } from "@/components/provas/dialogo-local-aluno";
 import { DialogoMapaLocal } from "@/components/provas/dialogo-mapa-local";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../ui/mui/simbolo";
 
 const MapaDaRota = lazy(() => import("@/components/provas/mapa-da-rota"));
 
@@ -392,7 +389,7 @@ export function VistaRota({
         </Botao>
         <Botao
           variante="contorno"
-          icone={<PlaceRoundedIcon />}
+          icone={<Simbolo nome="location_on" />}
           onClick={() => setMapaAberto(true)}
           sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
         >
@@ -400,7 +397,7 @@ export function VistaRota({
         </Botao>
         <Botao
           variante="contorno"
-          icone={<MyLocationRoundedIcon />}
+          icone={<Simbolo nome="my_location" />}
           disabled={lendoGps}
           carregando={lendoGps}
           onClick={() => void usarGps()}
@@ -606,7 +603,7 @@ export function VistaRota({
                   tamanho="pequeno"
                   aria-label={`Subir ${parada.local}`}
                   disabled={indice === 0 || reordenando}
-                  icone={<ArrowUpwardRoundedIcon />}
+                  icone={<Simbolo nome="arrow_upward" />}
                   onClick={() => mover(indice, indice - 1)}
                   sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
                 >
@@ -617,7 +614,7 @@ export function VistaRota({
                   tamanho="pequeno"
                   aria-label={`Descer ${parada.local}`}
                   disabled={indice === paradasOrdenadas.length - 1 || reordenando}
-                  icone={<ArrowDownwardRoundedIcon />}
+                  icone={<Simbolo nome="arrow_downward" />}
                   onClick={() => mover(indice, indice + 1)}
                   sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
                 >

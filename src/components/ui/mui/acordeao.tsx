@@ -2,13 +2,13 @@
 
 // Acordeão MUI com título, resumo, conteúdo e vínculo ARIA entre cabeçalho e região.
 import { useId, type ReactNode } from "react";
-import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import Accordion from "@mui/material/Accordion";
 import AccordionDetails from "@mui/material/AccordionDetails";
 import AccordionSummary from "@mui/material/AccordionSummary";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "./simbolo";
 
 export type NivelTituloAcordeao = "h2" | "h3" | "h4" | "h5" | "h6";
 
@@ -45,7 +45,7 @@ export function Acordeao({
         id={idCabecalho}
         aria-controls={idConteudo}
         aria-describedby={resumo ? idResumo : undefined}
-        expandIcon={<ExpandMoreRoundedIcon />}
+        expandIcon={<Simbolo nome="keyboard_arrow_down" />}
         sx={{ minHeight: TOKENS_LAYOUT.lista.duasLinhas }}
       >
         <Stack component="span" sx={{ minWidth: 0 }}>
