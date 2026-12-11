@@ -1,16 +1,32 @@
-// Percorre os níveis da gaveta com os mesmos controles no desktop e no celular.
+// Percorre a navegação no desktop (rail) e no celular (barra inferior e folha "Mais").
 import { expect, type Locator, type Page } from "@playwright/test";
 
-export const menuMovel = (page: Page) =>
-  page.getByRole("dialog", { name: "Menu do aplicativo", exact: true });
+export const menuMovel = (page: Page) => page.getByRole("dialog", { name: "Mais", exact: true });
+
+const navegacaoDesktop = (page: Page) =>
+  page
+    .getByRole("navigation", { name: "Seções do aplicativo", exact: true })
+    .locator("visible=true");
+
+const barraInferior = (page: Page) =>
+  page
+    .getByRole("navigation", { name: "Navegação principal", exact: true })
+    .locator("visible=true");
+
+export async function abrirFolhaMais(page: Page): Promise<Locator> {
+  const folha = menuMovel(page);
+  if (await folha.isVisible().catch(() => false)) return folha;
+  await page.getByRole("button", { name: /^Mais(?:, alterações não salvas)?$/ }).click();
+  await expect(folha).toBeVisible();
+  return folha;
+}
 
 export async function exporNavegacao(page: Page) {
-  const nav = page.getByRole("navigation", { name: "Seções do aplicativo", exact: true });
-  const abrir = page.getByRole("button", { name: "Abrir menu", exact: true });
-  await expect(nav.or(abrir).first()).toBeVisible();
-  if (!(await nav.isVisible())) await abrir.click();
-  await expect(nav).toBeVisible();
-  return nav;
+  const desktop = navegacaoDesktop(page);
+  const barra = barraInferior(page);
+  await expect(desktop.or(barra).first()).toBeVisible();
+  if ((await desktop.count()) > 0) return desktop.first();
+  return barra.first();
 }
 
 export async function fecharNavegacaoMovel(page: Page) {
@@ -34,17 +50,21 @@ export async function voltarAoMenuPrincipal(nav: Locator) {
 }
 
 export async function exporNivelGestao(page: Page) {
-  const nav = await exporNavegacao(page);
-  const voltar = nav.getByRole("button", { name: "Voltar para Gestão", exact: true });
-  const resumo = nav.getByRole("button", { name: "Resumo", exact: true });
-  const series = nav.getByRole("button", { name: "Séries", exact: true });
-  const painel = nav.getByRole("button", { name: "Painel", exact: true });
-  await expect(voltar.or(resumo).or(series).or(painel).first()).toBeVisible();
-  if (await voltar.isVisible()) await voltar.click();
-  else if (await resumo.isVisible()) await voltarAoMenuPrincipal(nav);
-  const gestao = nav.getByRole("button", { name: /^Gestão(?: Alterações não salvas)?$/ });
-  if (await gestao.isVisible()) await gestao.click();
-  return nav;
+  const desktop = navegacaoDesktop(page);
+  if ((await desktop.count()) > 0) {
+    const nav = desktop.first();
+    const voltar = nav.getByRole("button", { name: "Voltar para Gestão", exact: true });
+    const resumo = nav.getByRole("button", { name: "Resumo", exact: true });
+    const series = nav.getByRole("button", { name: "Séries", exact: true });
+    const painel = nav.getByRole("button", { name: "Painel", exact: true });
+    await expect(voltar.or(resumo).or(series).or(painel).first()).toBeVisible();
+    if (await voltar.isVisible()) await voltar.click();
+    else if (await resumo.isVisible()) await voltarAoMenuPrincipal(nav);
+    const gestao = nav.getByRole("button", { name: /^Gestão(?: Alterações não salvas)?$/ });
+    if (await gestao.isVisible()) await gestao.click();
+    return nav;
+  }
+  return abrirFolhaMais(page);
 }
 
 export async function selecionarCadastroGestao(page: Page, rotulo: string) {
@@ -55,7 +75,11 @@ export async function selecionarCadastroGestao(page: Page, rotulo: string) {
 }
 
 export async function exporConfiguracoes(page: Page) {
-  const nav = await exporNavegacao(page);
+  const desktop = navegacaoDesktop(page);
+  if (!((await desktop.count()) > 0)) {
+    return abrirFolhaMais(page);
+  }
+  const nav = desktop.first();
   const voltar = nav.getByRole("button", { name: "Voltar para Gestão", exact: true });
   if (!(await voltar.isVisible())) {
     await exporNivelGestao(page);
@@ -77,11 +101,33 @@ export async function conferirCategoriaConfiguracoes(page: Page, categoria: stri
   await expect(page.getByRole("heading", { name: categoria, level: 2, exact: true })).toBeVisible();
 }
 
+const PRIMEIRA_SECAO_MAIS: Record<string, string> = {
+  Escola: "Escola: Geral",
+  Horários: "Horários: Aulas",
+  Planilhas: "Configurações: Planilhas",
+  "Acesso e avisos": "Acesso e avisos: Diretores",
+  Dados: "Configurações: Dados",
+};
+
 export async function selecionarCategoriaConfiguracoes(
   page: Page,
   categoria: string,
   secao?: string,
 ) {
+  const desktop = navegacaoDesktop(page);
+  if (!((await desktop.count()) > 0)) {
+    const folha = await exporConfiguracoes(page);
+    const comSecoes = ["Escola", "Horários", "Acesso e avisos"].includes(categoria);
+    const alvo = secao
+      ? comSecoes
+        ? `${categoria}: ${secao}`
+        : `Configurações: ${categoria}`
+      : PRIMEIRA_SECAO_MAIS[categoria];
+    await folha.getByRole("button", { name: alvo, exact: true }).click();
+    await expect(menuMovel(page)).toBeHidden();
+    await conferirCategoriaConfiguracoes(page, categoria);
+    return;
+  }
   const nav = await exporConfiguracoes(page);
   const grupo = nav.getByRole("button", { name: categoria, exact: true });
   if ((await grupo.getAttribute("aria-expanded")) !== null) {

@@ -2,7 +2,7 @@
 import { selecionarCadastroGestao } from "../../helpers/categorias-configuracoes";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { selecionarRelatorio, aguardarHidratacao, trocarVisao } from "../helpers/pagina";
 import { massaDeDemonstracaoPresente } from "../helpers/banco";
 
@@ -44,6 +44,11 @@ async function abrirChamadaComDados(page: Page) {
       const desbloquear = secao.getByRole("button", { name: /^Desbloquear chamada de / });
       if ((await desbloquear.count()) > 0) {
         await desbloquear.click();
+        const dialogo = page.getByRole("alertdialog", { name: "Desbloquear chamada?" });
+        if (await dialogo.isVisible().catch(() => false)) {
+          await dialogo.getByRole("button", { name: "Desbloquear", exact: true }).click();
+          await expect(dialogo).toBeHidden();
+        }
         await page.waitForTimeout(300);
       }
       return;
