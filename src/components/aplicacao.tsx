@@ -62,6 +62,12 @@ import {
   LayoutConteudo,
   type LarguraConteudo,
 } from "@/components/layout/layout-conteudo";
+import { BarraInferiorMobile, type ItemBarraInferior } from "@/components/layout/barra-inferior";
+import { FolhaMais } from "@/components/layout/folha-mais";
+import {
+  construirContextoFolhaMais,
+  type DestinoFolhaMais,
+} from "@/components/layout/contexto-folha-mais";
 import VistaFrequencia from "@/components/chamada/vista-frequencia";
 import VistaChamadaParcial from "@/components/chamada-parcial/vista-frequencia-parcial";
 import VistaHorarios from "@/components/horarios/vista-horarios";
@@ -92,7 +98,7 @@ import DialogoNotificacoes from "@/components/conta/dialogo-notificacoes";
 import DialogoSobre from "@/components/dialogo-sobre";
 import RegistroPwa from "@/components/pwa/registro-pwa";
 import { useAnimacoesDaInterface } from "@/theme/animacoes-da-interface";
-import { BREAKPOINTS, TOKENS_LAYOUT } from "@/theme/layout";
+import { TOKENS_LAYOUT } from "@/theme/layout";
 import {
   criarNiveisGaveta,
   NiveisGaveta,
@@ -341,169 +347,6 @@ function useConcluirTransicaoSemMovimento() {
   };
 }
 
-interface MenuMovelProps {
-  /** Contêiner do app, que recebe a marca de gaveta aberta. */
-  raizRef: React.RefObject<HTMLDivElement | null>;
-  gatilhoRef: React.RefObject<HTMLButtonElement | null>;
-  conteudoRef: React.RefObject<HTMLElement | null>;
-  pendente: boolean;
-  onAbrir: () => void;
-  onFechado: (destino: DestinoFocoMenu) => void;
-  renderizarConteudo: (fechar: FecharMenu) => React.ReactNode;
-}
-
-/**
- * Botão e gaveta do menu no celular. O estado aberto fica aqui, fora da raiz:
- * abrir e fechar renderiza só a gaveta, sem passar pelas telas montadas.
- */
-function MenuMovel({
-  raizRef,
-  gatilhoRef,
-  conteudoRef,
-  pendente,
-  onAbrir,
-  onFechado,
-  renderizarConteudo,
-}: MenuMovelProps) {
-  const [aberto, setAberto] = useState(false);
-  // Para onde o foco volta quando a gaveta fecha; em estado, porque o fechamento
-  // é passado ao conteúdo durante a renderização.
-  const [destinoFoco, setDestinoFoco] = useState<DestinoFocoMenu>("gatilho");
-  const idMenu = useId();
-  const idTitulo = useId();
-  const tema = useTheme();
-  const transicao = useConcluirTransicaoSemMovimento();
-  const escolheuDestino = typeof destinoFoco === "object";
-
-  function abrir() {
-    onAbrir();
-    raizRef.current?.setAttribute("data-gaveta-aberta", "");
-    setDestinoFoco("gatilho");
-    setAberto(true);
-  }
-
-  // A mudança de largura encerra também o modal, liberando o fundo e o foco.
-  useEffect(() => {
-    const desktop = window.matchMedia(`(min-width: ${BREAKPOINTS.md}px)`);
-    function aoMudarLargura() {
-      if (!desktop.matches || !aberto) return;
-      setDestinoFoco("largura");
-      setAberto(false);
-    }
-    desktop.addEventListener("change", aoMudarLargura);
-    return () => desktop.removeEventListener("change", aoMudarLargura);
-  }, [aberto]);
-
-  const fechar = useCallback<FecharMenu>((destino = "gatilho") => {
-    setDestinoFoco(destino);
-    setAberto(false);
-  }, []);
-
-  function focarItemAtivo() {
-    const painel = document.getElementById(idMenu);
-    if (painel?.contains(document.activeElement) && document.activeElement !== painel) return;
-    const opcoes = painel?.querySelectorAll<HTMLElement>(
-      'nav [aria-current="page"], nav [data-foco-gaveta="voltar"]',
-    );
-    const visiveis = Array.from(opcoes ?? []).filter((opcao) => opcao.getClientRects().length);
-    const ativo =
-      visiveis.find((opcao) => opcao.getAttribute("aria-current") === "page") ?? visiveis[0];
-    (ativo ?? painel)?.focus();
-  }
-
-  function concluirFechamento() {
-    // Chega depois de o Material UI devolver o body; a marca já pode sair.
-    raizRef.current?.removeAttribute("data-gaveta-aberta");
-    onFechado(destinoFoco);
-    if (destinoFoco === "gatilho" && gatilhoRef.current?.getClientRects().length) {
-      gatilhoRef.current.focus({ preventScroll: true });
-    } else if (destinoFoco === "gatilho") {
-      focarTituloAtivo(conteudoRef.current);
-    }
-  }
-
-  return (
-    <>
-      <IconButton
-        ref={gatilhoRef}
-        aria-label="Abrir menu"
-        title="Menu"
-        aria-haspopup="dialog"
-        aria-expanded={aberto}
-        aria-controls={aberto ? idMenu : undefined}
-        onClick={abrir}
-        sx={{
-          position: "relative",
-          flexShrink: 0,
-          width: TOKENS_LAYOUT.alvoToque,
-          height: TOKENS_LAYOUT.alvoToque,
-        }}
-      >
-        <Simbolo nome="menu" />
-        {pendente ? (
-          <Box
-            component="span"
-            aria-hidden="true"
-            sx={{
-              position: "absolute",
-              top: 10,
-              right: 10,
-              width: 6,
-              height: 6,
-              borderRadius: "50%",
-              bgcolor: "falta.main",
-            }}
-          />
-        ) : null}
-      </IconButton>
-      <Drawer
-        open={aberto}
-        onClose={() => fechar("gatilho")}
-        variant="temporary"
-        anchor="left"
-        transitionDuration={
-          transicao.duracao ??
-          (escolheuDestino
-            ? { enter: tema.transitions.duration.enteringScreen, exit: 120 }
-            : undefined)
-        }
-        disableRestoreFocus
-        disableEnforceFocus={destinoFoco === "dialogo"}
-        slotProps={{
-          paper: {
-            id: idMenu,
-            "aria-labelledby": idTitulo,
-            sx: {
-              width: TOKENS_LAYOUT.gaveta,
-              maxWidth: "100vw",
-              boxSizing: "border-box",
-              display: "flex",
-              flexDirection: "column",
-              height: "100%",
-            },
-          },
-          transition: {
-            addEndListener: transicao.registrarFim,
-            onEntered: () => {
-              transicao.limparFim();
-              focarItemAtivo();
-            },
-            onExited: () => {
-              transicao.limparFim();
-              concluirFechamento();
-            },
-          },
-        }}
-      >
-        <Typography id={idTitulo} component="h2" sx={VISUALMENTE_OCULTO}>
-          Menu do aplicativo
-        </Typography>
-        {renderizarConteudo(fechar)}
-      </Drawer>
-    </>
-  );
-}
-
 interface DialogoPendenciaProps {
   aberto: boolean;
   titulo: string;
@@ -676,10 +519,11 @@ export default function Aplicacao({
   const [configuracaoPendente, setConfiguracaoPendente] = useState(false);
   const [saidaComPendencia, setSaidaComPendencia] = useState(false);
   const [navegacaoPendente, setNavegacaoPendente] = useState<DestinoNavegacao | null>(null);
+  const [folhaMaisAberta, setFolhaMaisAberta] = useState(false);
   const [senhaAberta, setSenhaAberta] = useState(false);
   const [notificacoesAbertas, setNotificacoesAbertas] = useState(false);
   const [sobreAberto, setSobreAberto] = useState(false);
-  const gatilhoMenuRef = useRef<HTMLButtonElement | null>(null);
+  const gatilhoMaisRef = useRef<HTMLButtonElement | null>(null);
   const origemDialogoRef = useRef<HTMLElement | null>(null);
   const destinoConfirmadoRef = useRef<DestinoNavegacao | null>(null);
   const destinoAguardadoRef = useRef<DestinoNavegacao | null>(null);
@@ -734,13 +578,6 @@ export default function Aplicacao({
     tentarFocarVisaoAtiva();
   }
 
-  function aoFecharMenu(destino: DestinoFocoMenu) {
-    niveis.limparExploracaoMovel();
-    if (typeof destino === "object") focarDepoisDoFechamento(destino);
-    else if (destino === "largura") focarDepoisDoFechamento(destinoEmTrocaRef.current ?? { visao });
-    else if (destino === "dialogo") tentarFocarVisaoAtiva();
-  }
-
   const itens = useMemo<ItemNav[]>(() => {
     if (somenteConsulta) return [ITEM_PAINEL, ITEM_RELATORIOS, ITEM_PROVAS];
     const lista = [...ITENS_INICIAIS];
@@ -754,6 +591,72 @@ export default function Aplicacao({
   }, [configuracoes.saidaAntecipada, ehAdmin, podeOperar, somenteConsulta]);
   const indiceAtivo = itens.findIndex((item) => item.visao === visao);
   const tituloAtual = itens.find((item) => item.visao === visao)?.rotulo ?? "FrequenciApp";
+
+  const contextoFolha = useMemo(
+    () =>
+      construirContextoFolhaMais({
+        usuario,
+        diaCorrente,
+        fuso,
+        carregadoEm,
+        online: !offline,
+        visaoAtual: visao,
+        emConfiguracoes,
+        cadastroAtual: cadastro,
+        destinoConfiguracoesAtual: destinoConfiguracoes,
+        destinoRelatoriosAtual: destinoRelatorios,
+        saidaAntecipada: configuracoes.saidaAntecipada,
+        feriados: configuracoes.feriados,
+        turmas,
+        frequencias,
+        pendenteParcial: pendencias.includes("chamada-parcial"),
+        pendenteHorarios: pendencias.includes("horarios"),
+        pendenteConfiguracao: configuracaoPendente,
+        rascunhoChamada: temRascunhoChamada(usuario.id, referenciaSessao),
+      }),
+    [
+      usuario,
+      diaCorrente,
+      fuso,
+      carregadoEm,
+      offline,
+      visao,
+      emConfiguracoes,
+      cadastro,
+      destinoConfiguracoes,
+      destinoRelatorios,
+      configuracoes.saidaAntecipada,
+      configuracoes.feriados,
+      turmas,
+      frequencias,
+      pendencias,
+      configuracaoPendente,
+      referenciaSessao,
+    ],
+  );
+
+  const itensBarra = useMemo<ItemBarraInferior[]>(() => {
+    const glifos: Partial<Record<Visao, string>> = {
+      painel: "dashboard",
+      chamada: "checklist",
+      "chamada-parcial": "pending_actions",
+      relatorios: "summarize",
+    };
+    const candidatas: Visao[] = somenteConsulta
+      ? ["painel", "relatorios"]
+      : ["painel", "chamada", ...(podeOperar ? (["chamada-parcial"] as Visao[]) : [])];
+    return candidatas.flatMap((alvo) => {
+      const item = itens.find((atual) => atual.visao === alvo);
+      const icone = glifos[alvo];
+      return item && icone ? [{ visao: item.visao, rotulo: item.rotulo, icone }] : [];
+    });
+  }, [itens, somenteConsulta, podeOperar]);
+
+  function escolherDaFolha(destino: DestinoFolhaMais) {
+    setFolhaMaisAberta(false);
+    if ("externa" in destino) return;
+    escolherDestino(destino, undefined, true);
+  }
 
   const rotuloTurma = useCallback(
     (id: string) => turmas.find((t) => t.id === id)?.rotulo ?? "",
@@ -891,7 +794,7 @@ export default function Aplicacao({
         return;
       if (destino.visao !== visao && visaoComRascunho(visao)) {
         origemDialogoRef.current = fecharMenu
-          ? gatilhoMenuRef.current
+          ? gatilhoMaisRef.current
           : document.activeElement instanceof HTMLElement
             ? document.activeElement
             : null;
@@ -1220,7 +1123,7 @@ export default function Aplicacao({
   }
 
   function abrirAcaoConta(acao: AcaoConta, gatilho: HTMLElement | null, fecharMenu?: FecharMenu) {
-    origemDialogoRef.current = fecharMenu ? gatilhoMenuRef.current : gatilho;
+    origemDialogoRef.current = fecharMenu ? gatilhoMaisRef.current : gatilho;
     if (acao === "sair") {
       const pedeConfirmacao =
         pendencias.length > 0 ||
@@ -1503,19 +1406,6 @@ export default function Aplicacao({
                 gap: { xs: 0.5, sm: 1.5 },
               }}
             >
-              <Box sx={{ display: { xs: "flex", md: "none" }, flexShrink: 0 }}>
-                <MenuMovel
-                  raizRef={raizRef}
-                  gatilhoRef={gatilhoMenuRef}
-                  conteudoRef={conteudoRef}
-                  pendente={pendencias.length > 0 || configuracaoPendente}
-                  onAbrir={() => {
-                    destinoAguardadoRef.current = null;
-                  }}
-                  onFechado={aoFecharMenu}
-                  renderizarConteudo={(fechar) => renderizarMenu(true, fechar)}
-                />
-              </Box>
               <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0, flex: 1 }}>
                 <Typography
                   variant="subtitle1"
@@ -1637,12 +1527,40 @@ export default function Aplicacao({
                         </LayoutConteudo>
                       </ProvedorVisibilidadeGraficos>
                     </LimiteLeituraDaVisao>
+                    <Box
+                      aria-hidden="true"
+                      sx={{
+                        display: { xs: "block", md: "none" },
+                        height: `calc(${TOKENS_LAYOUT.barra.inferior}px + env(safe-area-inset-bottom, 0px))`,
+                      }}
+                    />
                   </Box>
                 );
               })}
             </QuadroDasVisoes>
           </Box>
         </Box>
+
+        <BarraInferiorMobile
+          itens={itensBarra}
+          visaoAtual={visao}
+          aoEscolher={(alvo) => escolherDestino({ visao: alvo }, undefined, true)}
+          maisAberto={folhaMaisAberta}
+          maisPendente={pendencias.length > 0 || configuracaoPendente}
+          aoAbrirMais={() => {
+            destinoAguardadoRef.current = null;
+            setFolhaMaisAberta(true);
+          }}
+          gatilhoMaisRef={gatilhoMaisRef}
+        />
+        <FolhaMais
+          aberto={folhaMaisAberta}
+          onFechar={() => setFolhaMaisAberta(false)}
+          onEscolher={escolherDaFolha}
+          usuario={usuario}
+          online={!offline}
+          contexto={contextoFolha}
+        />
 
         <DialogoPendencia
           aberto={saidaComPendencia}

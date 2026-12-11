@@ -74,8 +74,11 @@ export function OpcaoGaveta({
         borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
         color: destacado ? "text.primary" : "text.secondary",
         "&.Mui-selected, &.Mui-selected:hover": {
-          bgcolor: `color-mix(in srgb, ${tema.vars.palette.primary.main} 14%, transparent)`,
+          bgcolor: "#D9F9E1",
         },
+        ...tema.applyStyles("dark", {
+          "&.Mui-selected, &.Mui-selected:hover": { bgcolor: "#314D3C" },
+        }),
         "@media (forced-colors: active)": {
           "&.Mui-selected": { borderInlineStart: "3px solid Highlight" },
         },

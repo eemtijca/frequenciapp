@@ -1,0 +1,172 @@
+// Contexto da folha "Mais": matriz de papel, configuração, dia e rascunhos sobre dados sintéticos.
+import { describe, expect, it } from "vitest";
+import {
+  construirContextoFolhaMais,
+  type EntradaContextoFolhaMais,
+} from "@/components/layout/contexto-folha-mais";
+function entrada(base: Partial<EntradaContextoFolhaMais> = {}): EntradaContextoFolhaMais {
+  return {
+    usuario: {
+      id: "u1",
+      nome: "Ana",
+      email: "ana@escola.exemplo",
+      papel: "COORDENACAO",
+      ativo: true,
+    },
+    diaCorrente: "2026-12-16",
+    fuso: "America/Fortaleza",
+    carregadoEm: "2026-12-16T12:30:00.000Z",
+    online: true,
+    visaoAtual: "painel",
+    emConfiguracoes: false,
+    cadastroAtual: "series",
+    destinoConfiguracoesAtual: "geral",
+    destinoRelatoriosAtual: "resumo",
+    saidaAntecipada: false,
+    feriados: [],
+    turmas: [
+      { id: "t1", serieId: "s1", nome: "A", rotulo: "1A", serieNome: "1", horarios: [] },
+      { id: "t2", serieId: "s1", nome: "B", rotulo: "1B", serieNome: "1", horarios: [] },
+    ],
+    frequencias: [
+      {
+        dia: "2026-12-16",
+        turmaId: "t1",
+        revisao: 1,
+        atualizadoEm: "",
+        atualizadoPorNome: null,
+        faltas: [],
+      },
+    ],
+    pendenteParcial: false,
+    pendenteHorarios: false,
+    pendenteConfiguracao: false,
+    rascunhoChamada: false,
+    ...base,
+  };
+}
+
+function rotulos(contexto: ReturnType<typeof construirContextoFolhaMais>): string[] {
+  return contexto.grupos.flatMap((grupo) => grupo.itens.map((item) => item.rotulo));
+}
+
+describe("construirContextoFolhaMais", () => {
+  it("monta os grupos da coordenação sem Gestão nem Saídas quando a opção está desligada", () => {
+    const contexto = construirContextoFolhaMais(entrada());
+    expect(rotulos(contexto)).toEqual([
+      "Horários",
+      "Provas",
+      "Alunos",
+      "Relatórios",
+      "FrequenciBI",
+    ]);
+    expect(contexto.grupos.map((grupo) => grupo.titulo)).toEqual(["Acadêmico", "Análise"]);
+  });
+
+  it("inclui Saídas no Diário e Gestão/Configurações para administração", () => {
+    const contexto = construirContextoFolhaMais(
+      entrada({
+        usuario: {
+          id: "u2",
+          nome: "Direção",
+          email: "d@escola.exemplo",
+          papel: "ADMIN",
+          ativo: true,
+        },
+        saidaAntecipada: true,
+      }),
+    );
+    expect(contexto.grupos.map((grupo) => grupo.titulo)).toEqual([
+      "Diário",
+      "Acadêmico",
+      "Análise",
+      "Gestão",
+    ]);
+    expect(rotulos(contexto)).toContain("Saídas e Entradas");
+    expect(rotulos(contexto)).toContain("Configurações");
+  });
+
+  it("restringe quem só consulta a Relatórios e FrequenciBI", () => {
+    const contexto = construirContextoFolhaMais(
+      entrada({
+        usuario: {
+          id: "u3",
+          nome: "Secretaria",
+          email: "s@escola.exemplo",
+          papel: "SECRETARIA",
+          ativo: true,
+        },
+        saidaAntecipada: true,
+      }),
+    );
+    expect(rotulos(contexto)).toEqual(["Relatórios"]);
+  });
+
+  it("prioriza rascunho pendente no cartão de contexto", () => {
+    const contexto = construirContextoFolhaMais(entrada({ pendenteParcial: true }));
+    expect(contexto.cartao?.tipo).toBe("rascunho");
+    expect(contexto.rascunhosPendentes).toBe(true);
+    expect(contexto.textoRascunhos).toContain("pendente");
+  });
+
+  it("mostra feriado em vez de cobrar chamada do dia", () => {
+    const contexto = construirContextoFolhaMais(
+      entrada({ feriados: [{ dia: "2026-12-16", nome: "Recesso escolar" }] }),
+    );
+    expect(contexto.cartao).toMatchObject({ tipo: "feriado", texto: "Recesso escolar" });
+  });
+
+  it("calcula a cobertura da chamada de hoje a partir das frequências", () => {
+    const contexto = construirContextoFolhaMais(entrada());
+    expect(contexto.cartao).toMatchObject({
+      tipo: "chamada-hoje",
+      texto: "1 de 2 turmas já chamadas hoje",
+      destino: { visao: "chamada", alvoChamada: { dia: "2026-12-16", turmaId: "t2" } },
+    });
+  });
+
+  it("não oferece cartão de chamada quando todas as turmas já foram chamadas", () => {
+    const contexto = construirContextoFolhaMais(
+      entrada({
+        frequencias: [
+          {
+            dia: "2026-12-16",
+            turmaId: "t1",
+            revisao: 1,
+            atualizadoEm: "",
+            atualizadoPorNome: null,
+            faltas: [],
+          },
+          {
+            dia: "2026-12-16",
+            turmaId: "t2",
+            revisao: 1,
+            atualizadoEm: "",
+            atualizadoPorNome: null,
+            faltas: [],
+          },
+        ],
+      }),
+    );
+    expect(contexto.cartao).toBeNull();
+    expect(contexto.textoRascunhos).toBe("Nenhum rascunho pendente de envio");
+  });
+
+  it("reflete offline no texto de rascunhos e formata data e atualização", () => {
+    const contexto = construirContextoFolhaMais(entrada({ online: false }));
+    expect(contexto.textoRascunhos).toContain("Sem conexão");
+    expect(contexto.dataRotulo).toContain("dezembro");
+    expect(contexto.atualizadoRotulo).toContain("Atualizado às");
+  });
+
+  it("marca destino atual e pendências nos itens", () => {
+    const contexto = construirContextoFolhaMais(
+      entrada({ visaoAtual: "horarios", pendenteHorarios: true }),
+    );
+    const horarios = contexto.grupos
+      .flatMap((grupo) => grupo.itens)
+      .find((item) => item.rotulo === "Horários");
+    expect(horarios?.ativo).toBe(true);
+    expect(horarios?.pendente).toBe(true);
+  });
+});
