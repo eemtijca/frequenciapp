@@ -25,7 +25,9 @@ RUN apt-get update \
 # O módulo do backup de planilhas entra por cópia do contexto, sem depender dos
 # scripts carregados pela imagem-base do aplicativo.
 COPY backup-planilhas/ ./backup-planilhas/
-RUN chmod -R a+rX ./backup-planilhas
+COPY scripts/servidor/backup-planilhas-interno.sh ./scripts/servidor/backup-planilhas-interno.sh
+RUN chmod -R a+rX ./backup-planilhas \
+  && chmod a+r ./scripts/servidor/backup-planilhas-interno.sh
 
 USER node
 # Fora do Compose, a imagem não tem acesso ao serviço db. O modo URL é o padrão.
