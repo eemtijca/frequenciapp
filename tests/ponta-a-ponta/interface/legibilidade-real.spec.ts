@@ -602,6 +602,8 @@ async function medirVariante(variante: Locator): Promise<MedidaTexto[]> {
     while (walker.nextNode()) {
       const no = walker.currentNode;
       if (!no.textContent?.trim()) continue;
+      // O texto da ligadura do ícone não é conteúdo legível: sai da medição de corte.
+      if (no.parentElement?.closest("[data-simbolo]")) continue;
       let alfaTexto: number | null = null;
       if (ctx && no.parentElement) {
         const cor = getComputedStyle(no.parentElement).color;
@@ -838,6 +840,8 @@ async function conferirConteudo(gatilho: Locator) {
     while (walker.nextNode()) {
       const no = walker.currentNode;
       if (!no.textContent?.trim()) continue;
+      // O texto da ligadura do ícone não é conteúdo legível: sai da medição de corte.
+      if (no.parentElement?.closest("[data-simbolo]")) continue;
       let visivel = true;
       for (let pai = no.parentElement; pai; pai = pai.parentElement) {
         const css = getComputedStyle(pai);
