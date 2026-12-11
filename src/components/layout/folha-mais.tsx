@@ -398,8 +398,7 @@ function ItemFolha({
             onClick: () => aoEscolher(item.destino),
           })}
       sx={(tema) => ({
-        display: "grid",
-        gridTemplateColumns: "40px minmax(0, 1fr) auto auto",
+        display: "flex",
         alignItems: "center",
         gap: 1.5,
         width: "100%",
@@ -427,8 +426,9 @@ function ItemFolha({
           width: 40,
           height: 40,
           borderRadius: "12px",
-          display: "grid",
-          placeItems: "center",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
           flexShrink: 0,
           backgroundColor: item.ativo ? "#FFFFFF" : "#F1F5EF",
           color: item.ativo ? "primary.main" : "secondary.main",
@@ -440,7 +440,7 @@ function ItemFolha({
       >
         <Simbolo nome={item.icone} tamanho={22} preenchido={item.ativo} />
       </Box>
-      <Box sx={{ minWidth: 0 }}>
+      <Box sx={{ minWidth: 0, flex: 1 }}>
         <Typography
           variant="body1"
           sx={{ fontWeight: item.ativo ? 600 : 500, color: "text.primary" }}
