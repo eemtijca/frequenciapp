@@ -56,7 +56,7 @@ test("saídas e entradas têm o mesmo campo de horário e o título não tem íc
   await aguardarHidratacao(page);
   await abrirDiaSeResumo(page);
   await expect(
-    page.getByRole("heading", { level: 1, name: "Saiu mais cedo" }).locator("svg"),
+    page.getByRole("heading", { level: 1, name: "Saiu mais cedo" }).locator("[data-simbolo]"),
   ).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Horário da saída" })).toBeVisible();
   await page.getByRole("tab", { name: "Entradas", exact: true }).click();

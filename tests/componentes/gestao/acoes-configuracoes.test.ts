@@ -360,9 +360,13 @@ it("gaveta de Relatórios: atravessar 904/905 com o modal aberto não escolhe o 
     await page.setViewportSize({ width: 905, height: 844 });
     await verificarTela(menuMovel(page)).not.toBeAttached();
     await verificarTela(opcaoGaveta(nav, "Painel")).toHaveAttribute("aria-current", "page");
-    await verificarTela(page.getByRole("heading", { name: "Resumo da escola", exact: true })).toBeFocused();
+    await verificarTela(
+      page.getByRole("heading", { name: "Resumo da escola", exact: true }),
+    ).toBeFocused();
     await opcaoGaveta(nav, "Relatórios").press("Enter");
-    await verificarTela(page.getByRole("heading", { name: "Resumo da escola", exact: true })).toBeVisible();
+    await verificarTela(
+      page.getByRole("heading", { name: "Resumo da escola", exact: true }),
+    ).toBeVisible();
     await opcaoGaveta(nav, "Resumo").press("Enter");
     await verificarTela(page.getByRole("heading", { name: "Resumo do mês" })).toBeVisible();
   } finally {

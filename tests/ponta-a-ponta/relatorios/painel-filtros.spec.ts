@@ -501,8 +501,8 @@ test.describe("infrequência do dia", () => {
     await expect(resumo.getByText(nomeFeriado, { exact: true })).toBeVisible();
     const cobertura = page.getByRole("group", { name: "Cobertura do dia" });
     await expect(cobertura.getByText(nomeFeriado, { exact: true })).toBeVisible();
-    const iconeInfrequencia = resumo.locator("svg").first().locator("xpath=..");
-    const iconeCobertura = cobertura.locator("svg").first().locator("xpath=..");
+    const iconeInfrequencia = resumo.locator("[data-simbolo]").first();
+    const iconeCobertura = cobertura.locator("[data-simbolo]").first();
     const [estiloInfrequencia, estiloCobertura] = await Promise.all(
       [iconeInfrequencia, iconeCobertura].map((elemento) =>
         elemento.evaluate((no) => {

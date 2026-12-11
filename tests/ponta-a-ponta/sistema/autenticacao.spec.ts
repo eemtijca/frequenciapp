@@ -12,7 +12,9 @@ async function sairDaConta(page: Page): Promise<void> {
   const navegacao = await abrirNavegacao(page);
   const conta = await abrirMenuConta(page, navegacao);
   await conta.getByRole("menuitem", { name: "Sair da conta", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Entrar no sistema" })).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByRole("button", { name: "Entrar no sistema" })).toBeVisible({
+    timeout: 25_000,
+  });
 }
 
 test.describe("autenticação", () => {

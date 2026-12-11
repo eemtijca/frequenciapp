@@ -106,7 +106,9 @@ test.describe("telas de estado", () => {
         )
         .toBe(401);
 
-      await expect(page.getByRole("button", { name: "Entrar no sistema" })).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByRole("button", { name: "Entrar no sistema" })).toBeVisible({
+        timeout: 20_000,
+      });
       await expect(page.getByText("Sessão expirada")).toBeVisible();
       await expect(page.getByText("Por segurança, entre novamente para continuar.")).toBeVisible();
     });

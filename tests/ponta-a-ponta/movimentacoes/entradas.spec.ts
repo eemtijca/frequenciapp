@@ -347,7 +347,9 @@ test("revê o envio em confirmação própria", async ({ page }) => {
   await painel.evaluate((elemento) => {
     elemento.scrollTop = 0;
   });
-  await expect(page.getByRole("button", { name: /^Mais(?:, alterações não salvas)?$/ })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^Mais(?:, alterações não salvas)?$/ }),
+  ).toBeVisible();
   const navegacao = await abrirNavegacao(page);
   const botao = navegacao.getByRole("button", { name: "Saídas e Entradas", exact: true });
   await expect(botao).toBeVisible();
