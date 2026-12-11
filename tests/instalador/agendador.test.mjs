@@ -65,6 +65,11 @@ function prepararRaiz(opsExtra = "") {
   fs.mkdirSync(path.join(raiz, "proc", "707"), { recursive: true });
   fs.symlinkSync(path.join(raiz, "bin", "crond"), path.join(raiz, "proc", "707", "exe"));
   escrever(path.join(raiz, "proc", "1", "comm"), "init\n");
+  const cabecalhoZona = Buffer.alloc(44);
+  cabecalhoZona.write("TZif");
+  for (const zona of ["America/Sao_Paulo", "Asia/Tokyo"]) {
+    escrever(path.join(raiz, "usr/share/zoneinfo", zona), cabecalhoZona);
+  }
   return { raiz, caminhos };
 }
 
@@ -148,9 +153,13 @@ function simular({ cenario, chamadas }, comando, argumentos, opcoes) {
     return ok(`${cenario.fusoHost}\n`);
   }
   if (nome === "rc-service") {
+    if (argumentos[0] === "--exists")
+      return argumentos[1] === "cron" ? ok() : { status: 1, stdout: "" };
     return argumentos[0] === "cron" ? ok(" * status: started\n") : { status: 1, stdout: "" };
   }
   if (nome === "setpriv" && argumentos.includes("node")) {
+    if (cenario.envIlegivel && argumentos.some((arg) => arg.endsWith("/ops.env")))
+      return { status: 43, stdout: "" };
     return cenario.semNodeNoCron ? { status: 127, stdout: "", stderr: "Node ausente" } : ok();
   }
   if (nome === "id") {
@@ -252,7 +261,7 @@ after(() => {
 
 describe("agendador cron de transição", () => {
   it("instalação limpa gera somente executáveis existentes, sem atualização automática", () => {
-    const { raiz } = prepararRaiz();
+    const { raiz } = prepararRaiz("BACKUP_PLANILHAS_HABILITADO=true\n");
     const { ctx, chamadas } = criarCtx(raiz, criarCenario());
     const resultado = executarAgendador(ctx);
     assert.equal(resultado.estado, "concluida");
@@ -306,7 +315,7 @@ describe("agendador cron de transição", () => {
 
   it("preserva horários do ops.env e omite rotinas desligadas", () => {
     const { raiz } = prepararRaiz(
-      "AGENDA_HORARIO=15 1 * * *\nBACKUP_HABILITADO=false\nBACKUP_PLANILHAS_HORARIO=45 4 * * *\n",
+      "AGENDA_HORARIO=15 1 * * *\nBACKUP_HABILITADO=false\nBACKUP_PLANILHAS_HABILITADO=true\nBACKUP_PLANILHAS_HORARIO=45 4 * * *\n",
     );
     const { ctx } = criarCtx(raiz, criarCenario());
     executarAgendador(ctx);
@@ -556,6 +565,25 @@ describe("agendador cron de transição", () => {
     }
   });
 
+  it("recusa unidade ativa sem processo principal e concorrente inconclusivo", () => {
+    for (const cenario of ["sem-pid", "timeout"]) {
+      const { raiz } = prepararRaiz();
+      const anterior = "# Cron anterior.\n";
+      escrever(path.join(raiz, "etc/cron.d/frequenciapp"), anterior, 0o644);
+      const daemonsAtivos = new Map([["cron", cenario === "sem-pid" ? "0\n" : "707\n"]]);
+      const { ctx } = criarCtx(raiz, criarCenario({ temSystemctl: true, daemonsAtivos }));
+      if (cenario === "timeout") {
+        const executar = ctx.executar;
+        ctx.executar = (comando, args, opcoes) =>
+          args[0] === "is-active" && args[1] === "cronie"
+            ? { status: null, stdout: "", error: { code: "ETIMEDOUT" } }
+            : executar(comando, args, opcoes);
+      }
+      assert.throws(() => executarAgendador(ctx), /daemon de cron.*inconclusiv/);
+      assert.equal(lerCron(raiz), anterior);
+    }
+  });
+
   it("recusa dois daemons ativos distintos antes de trocar a agenda", () => {
     const { raiz } = prepararRaiz();
     const anterior = "# Cron anterior.\n";
@@ -641,6 +669,84 @@ describe("agendador cron de transição", () => {
     const { ctx } = criarCtx(raiz, criarCenario({ semNodeNoCron: true }));
     assert.throws(() => executarAgendador(ctx), /Node.js.*PATH do cron/);
     assert.equal(lerCron(raiz), anterior);
+  });
+
+  it("não agenda planilhas na retomada direta sem opt-in", () => {
+    const { raiz } = prepararRaiz();
+    const { ctx } = criarCtx(raiz, criarCenario());
+    executarAgendador(ctx);
+    assert.doesNotMatch(lerCron(raiz), /backup-planilhas\.sh/);
+  });
+
+  it("não sobrescreve um opt-out de planilhas quando a retomada pula ambiente", () => {
+    const { raiz, caminhos } = prepararRaiz("BACKUP_PLANILHAS_HABILITADO=true\n");
+    fs.appendFileSync(caminhos.appEnv, "BACKUP_PLANILHAS_HABILITADO=false\n");
+    const { ctx } = criarCtx(raiz, criarCenario());
+    executarAgendador(ctx);
+    assert.doesNotMatch(lerCron(raiz), /backup-planilhas\.sh/);
+  });
+
+  it("não declara a agenda preservada se a escrita falha após o rename", () => {
+    const { raiz } = prepararRaiz();
+    const anterior = "# Cron anterior.\n";
+    escrever(path.join(raiz, "etc/cron.d/frequenciapp"), anterior, 0o644);
+    const { ctx } = criarCtx(raiz, criarCenario());
+    const gravar = ctx.gravarArquivoAtomico;
+    ctx.gravarArquivoAtomico = (caminho, conteudo, opcoes) => {
+      const resultado = gravar(caminho, conteudo, opcoes);
+      if (caminho.endsWith("/etc/cron.d/frequenciapp")) throw new Error("sincronização simulada");
+      return resultado;
+    };
+    assert.throws(() => executarAgendador(ctx), /arquivo pode já ter sido trocado/);
+    assert.match(lerCron(raiz), /backup-banco\.sh/);
+    assert.equal(
+      fs.readFileSync(path.join(ctx.caminhos.estadoDir, "cron-anterior.txt"), "utf8"),
+      anterior,
+    );
+  });
+
+  it("preserva cron e unidades quando o destino de logrotate não é regular", () => {
+    const { raiz } = prepararRaiz();
+    const anterior = "# Cron anterior.\n";
+    escrever(path.join(raiz, "etc/cron.d/frequenciapp"), anterior, 0o644);
+    const timer = "frequenciapp-agenda.timer";
+    escrever(unidade(raiz, timer), "# Legado.\n");
+    const arquivo = path.join(raiz, "etc/logrotate.d/frequenciapp");
+    const alvo = `${arquivo}.local`;
+    escrever(alvo, "# Ajuste local.\n");
+    fs.symlinkSync(alvo, arquivo);
+    const { ctx, chamadas } = criarCtx(
+      raiz,
+      criarCenario({ temSystemctl: true, timersAtivos: new Set([timer]) }),
+    );
+    assert.throws(() => executarAgendador(ctx), /logrotate.*não é regular/);
+    assert.equal(lerCron(raiz), anterior);
+    assert.equal(fs.readFileSync(unidade(raiz, timer), "utf8"), "# Legado.\n");
+    assert.ok(!chamadas.some(({ argumentos }) => argumentos[0] === "disable"));
+  });
+
+  it("recusa env-files inacessíveis à conta agendada e preserva a agenda", () => {
+    const { raiz } = prepararRaiz();
+    const anterior = "# Cron anterior.\n";
+    escrever(path.join(raiz, "etc/cron.d/frequenciapp"), anterior, 0o644);
+    const { ctx } = criarCtx(raiz, criarCenario({ envIlegivel: true }));
+    assert.throws(() => executarAgendador(ctx), /ler os arquivos de ambiente/);
+    assert.equal(lerCron(raiz), anterior);
+  });
+
+  it("recusa zona inexistente mesmo com suporte a CRON_TZ", () => {
+    const anterior = process.env.CRON_TZ;
+    process.env.CRON_TZ = "Invalido/Comprovacao";
+    try {
+      const { raiz } = prepararRaiz();
+      escrever(path.join(raiz, "etc/cron.d/frequenciapp"), "# Cron anterior.\n", 0o644);
+      const { ctx } = criarCtx(raiz, criarCenario({ temSystemctl: true }));
+      assert.throws(() => executarAgendador(ctx), /zona de CRON_TZ/);
+      assert.equal(lerCron(raiz), "# Cron anterior.\n");
+    } finally {
+      if (anterior === undefined) delete process.env.CRON_TZ;
+      else process.env.CRON_TZ = anterior;
+    }
   });
 
   it("publica com OpenRC ativo mesmo com um cliente systemctl sem barramento", () => {

@@ -2,7 +2,8 @@
 import { erroUso, erroValidacao } from "../json.mjs";
 import { acao, avisoEtapa, falha } from "./contexto.mjs";
 import { validarConfiguracaoEstatica } from "../validacao.mjs";
-import { iniciadorCron, servicosCron, servicosCronAtivos } from "./cron-host.mjs";
+import { verificarRuntimeCron } from "./agendador.mjs";
+import { iniciadorCron, observarCron, servicosCron } from "./cron-host.mjs";
 
 export const id = "preflight";
 export const titulo = "Confere distro, arquitetura, dependências, estado e portas";
@@ -56,7 +57,16 @@ function verificarDaemonCron(ctx) {
     );
   }
   const iniciador = iniciadorCron(ctx);
-  if (servicosCronAtivos(ctx, iniciador).length) return;
+  const observacao = observarCron(ctx, iniciador);
+  if (observacao.estado === "ativo") return;
+  if (observacao.estado !== "inativo") {
+    throw erroDaemonCron(
+      observacao.estado === "ambiguo"
+        ? "Há mais de uma instância de cron ativa."
+        : "O estado do daemon de cron é inconclusivo.",
+      "Confira o serviço de cron no iniciador efetivo antes de repetir.",
+    );
+  }
   if (iniciador === "systemd") {
     throw erroDaemonCron(
       "O daemon de cron está instalado, mas nenhum serviço correspondente está ativo.",
@@ -209,6 +219,7 @@ export function executar(ctx) {
   }
 
   verificarDaemonCron(ctx);
+  if (!["controlador", "completo"].includes(configuracao.perfil)) verificarRuntimeCron(ctx);
 
   const disco = ctx.lerDisco(ctx.raiz);
   if (disco && disco.livreBytes < 2 * 1024 ** 3) {

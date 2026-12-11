@@ -15,7 +15,7 @@ import {
   CAMINHO_CRON,
   iniciadorCron,
   metadadosCronValidos,
-  servicosCronAtivos,
+  observarCron,
   SYSTEMCTL_EFETIVO,
 } from "./cron-host.mjs";
 
@@ -89,7 +89,10 @@ function ambienteDosArquivos(ctx) {
       continue;
     }
     const { mapa } = lerEnv(texto);
-    for (const [chave, valor] of mapa) ambiente[chave] = valor;
+    for (const [chave, valor] of mapa) {
+      if (chave !== "BACKUP_PLANILHAS_HABILITADO" || ambiente[chave] !== "false")
+        ambiente[chave] = valor;
+    }
   }
   return ambiente;
 }
@@ -130,7 +133,7 @@ function lerFusoAgendador(ctx) {
   return lido;
 }
 
-function cronTzConfigurado(ctx, ambiente) {
+function cronTzConfigurado(ambiente) {
   return String(process.env.CRON_TZ || ambiente.CRON_TZ || "");
 }
 
@@ -173,34 +176,17 @@ function conferirFuso(ctx, ambiente, temCronTz) {
   return { host: lido.host, esperado, confirmado: true, avisos };
 }
 
-function pidServicoCron(ctx, servico) {
-  const resultado = executarEtapa(
-    ctx,
-    SYSTEMCTL_EFETIVO,
-    ["show", servico, "--property=MainPID", "--value"],
-    { timeout: 10000 },
-  );
-  const pid = resultado.stdout.trim();
-  if (resultado.status !== 0 || !/^[1-9]\d*$/.test(pid)) {
-    throw falhaDrenagem("Não foi possível identificar o processo do serviço de cron ativo.");
-  }
-  return pid;
-}
-
-function verificarCronAtivo(ctx, iniciador, precisaPid = false) {
-  const servicos = servicosCronAtivos(ctx, iniciador);
-  if (!servicos.length) {
+function verificarCronAtivo(ctx, iniciador) {
+  const observacao = observarCron(ctx, iniciador);
+  if (observacao.estado === "ativo") return observacao.pid;
+  if (observacao.estado === "ambiguo")
+    throw falhaDrenagem("Há mais de uma instância de cron ativa.");
+  if (observacao.estado === "inconclusivo") {
     throw falhaDrenagem(
-      "Não foi possível comprovar um serviço de cron ativo no iniciador do host.",
+      `Estado do daemon de cron inconclusivo${observacao.servico ? ` (${observacao.servico})` : ""}.`,
     );
   }
-  if (iniciador === "systemd" && (precisaPid || servicos.length > 1)) {
-    const pids = new Set(servicos.map((servico) => pidServicoCron(ctx, servico)));
-    if (pids.size > 1) throw falhaDrenagem("Há mais de uma instância de cron ativa.");
-    return pids.values().next().value;
-  }
-  if (servicos.length > 1) throw falhaDrenagem("Há mais de uma instância de cron ativa.");
-  return null;
+  throw falhaDrenagem("Não foi possível comprovar um serviço de cron ativo no iniciador do host.");
 }
 
 function identidadeBinarioCron(ctx, pid) {
@@ -221,14 +207,33 @@ function identidadeBinarioCron(ctx, pid) {
 
 // Herdado do instalar-rotinas.sh: CRON_TZ só entra na linha quando o daemon
 // instalado declara suporte ao nome.
-function linhaCronTz(ctx, ambiente, iniciador) {
-  const cronTz = cronTzConfigurado(ctx, ambiente);
-  if (!cronTz) return "";
-  if (/[\r\n]/.test(cronTz)) {
-    throw falha("E_VALIDACAO", "O valor de CRON_TZ tem quebra de linha.", {
-      documentacao: "docs/instalador.md#agendador",
-    });
+function validarZonaCronTz(ctx, zona) {
+  try {
+    if (zona.split("/").some((parte) => !/^[A-Za-z0-9_+-][A-Za-z0-9_.+-]*$/.test(parte)))
+      throw new Error();
+    const base = fs.realpathSync(sobRaiz(ctx.raiz, "/usr/share/zoneinfo"));
+    const caminho = fs.realpathSync(path.join(base, zona));
+    const info = fs.statSync(caminho);
+    if (
+      caminho.startsWith(`${base}/`) &&
+      info.isFile() &&
+      info.size >= 44 &&
+      info.size <= 1024 * 1024 &&
+      fs.readFileSync(caminho).subarray(0, 4).toString() === "TZif"
+    )
+      return;
+  } catch {
+    // Uma zona inexistente pode ser interpretada pelo daemon como UTC.
   }
+  throw falhaDrenagem(
+    "A zona de CRON_TZ não corresponde a um fuso instalado em /usr/share/zoneinfo.",
+  );
+}
+
+function linhaCronTz(ctx, ambiente, iniciador) {
+  const cronTz = cronTzConfigurado(ambiente);
+  if (!cronTz) return "";
+  validarZonaCronTz(ctx, cronTz);
   if (iniciador !== "systemd") {
     throw falha(
       "E_VALIDACAO",
@@ -239,7 +244,7 @@ function linhaCronTz(ctx, ambiente, iniciador) {
       },
     );
   }
-  const pid = verificarCronAtivo(ctx, iniciador, true);
+  const pid = verificarCronAtivo(ctx, iniciador);
   const binario = identidadeBinarioCron(ctx, pid);
   if (typeof ctx.comandoExiste !== "function" || !ctx.comandoExiste("strings")) {
     throw falha(
@@ -253,7 +258,7 @@ function linhaCronTz(ctx, ambiente, iniciador) {
   }
   const resultado = executarEtapa(ctx, "strings", [binario.caminho], { timeout: 15000 });
   const suporta = resultado.status === 0 && /^CRON_TZ$/m.test(resultado.stdout);
-  const pidAtual = verificarCronAtivo(ctx, iniciador, true);
+  const pidAtual = verificarCronAtivo(ctx, iniciador);
   const atual = identidadeBinarioCron(ctx, pidAtual);
   if (pid !== pidAtual || binario.dev !== atual.dev || binario.ino !== atual.ino) {
     throw falhaDrenagem("O daemon de cron mudou durante a sondagem do fuso.");
@@ -380,7 +385,7 @@ function montarLinhas(ctx, ambiente) {
       "backup.log",
     );
   }
-  if (ambiente.BACKUP_PLANILHAS_HABILITADO !== "false") {
+  if (ambiente.BACKUP_PLANILHAS_HABILITADO === "true") {
     linhas["@LINHA_BACKUP_PLANILHAS@"] = linhaRota(
       ctx,
       horario("backup-planilhas", "BACKUP_PLANILHAS_HORARIO"),
@@ -399,22 +404,24 @@ function montarLinhas(ctx, ambiente) {
   return linhas;
 }
 
-function renderizarCron(ctx, ambiente, linhaTz) {
-  let texto;
+function lerModeloCron(ctx) {
   try {
-    texto = fs.readFileSync(caminhoModeloCron(ctx), "utf8");
+    return fs.readFileSync(caminhoModeloCron(ctx), "utf8");
   } catch {
     throw falha("E_VALIDACAO", "O modelo de cron não foi encontrado.", {
       dica: "Confira o checkout em infra/servidor/cron/servidor.template.",
       documentacao: "docs/instalador.md#agendador",
     });
   }
+}
+
+function renderizarCron(ctx, ambiente, linhaTz) {
   const valores = {
     "@MAILTO@": String(process.env.MAILTO || ambiente.MAILTO || ""),
     "@CRON_TZ_LINHA@": linhaTz,
     ...montarLinhas(ctx, ambiente),
   };
-  let saida = texto;
+  let saida = lerModeloCron(ctx);
   for (const [marcador, valor] of Object.entries(valores)) {
     if (/[\r\n]/.test(valor)) {
       throw falha("E_VALIDACAO", "Um valor do cron tem quebra de linha.", {
@@ -514,50 +521,73 @@ function executavelPelaConta(info, identidade) {
   return Boolean(modo & 0o001);
 }
 
-// Usa o PATH do próprio arquivo e executa a prova com UID/GID do cron, sem
-// herdar o runtime privado que o bootstrap põe no PATH do instalador.
-function validarNodeCron(ctx, cron, identidade, scripts) {
+// A primeira sonda roda antes da criação da conta, sem privilégios e sem
+// grupos suplementares. A publicação repete a prova com a identidade final.
+function validarNodeCron(ctx, cron, identidade, scripts = [], envFiles = []) {
   const caminhos = [...cron.matchAll(/^PATH=([^\n]+)$/gm)].map((resultado) => resultado[1]);
   if (caminhos.length !== 1 || caminhos[0].split(":").some((p) => !path.isAbsolute(p))) {
     throw falhaDrenagem("O modelo precisa declarar um PATH do cron com diretórios absolutos.");
   }
   const fonte = `const fs = require("node:fs");
 const [maior, menor] = process.versions.node.split(".").map(Number);
-if (maior < 22 || (maior === 22 && menor < 12)) process.exit(2);
-for (const caminho of process.argv.slice(1)) fs.accessSync(caminho, fs.constants.X_OK);`;
+if (maior < 22 || (maior === 22 && menor < 12)) process.exit(42);
+const [quantidadeEnv, ...caminhos] = process.argv.slice(1);
+try {
+  for (const caminho of caminhos.slice(0, Number(quantidadeEnv))) {
+    const info = fs.statSync(caminho);
+    if (!info.isFile() || (info.mode & 0o037) !== 0) process.exit(43);
+    fs.accessSync(caminho, fs.constants.R_OK);
+  }
+} catch { process.exit(43); }
+try {
+  for (const caminho of caminhos.slice(Number(quantidadeEnv))) fs.accessSync(caminho, fs.constants.X_OK);
+} catch { process.exit(44); }`;
   const resultado = executarEtapa(
     ctx,
     "/usr/bin/setpriv",
     [
       "--reuid",
-      String(identidade.uid),
+      String(identidade?.uid ?? 65534),
       "--regid",
-      String(identidade.gid),
-      "--init-groups",
+      String(identidade?.gid ?? 65534),
+      identidade ? "--init-groups" : "--clear-groups",
       "--no-new-privs",
       "--",
       "node",
       "-e",
       fonte,
       "--",
+      String(envFiles.length),
+      ...envFiles,
       ...scripts,
     ],
-    {
-      ambienteExclusivo: true,
-      env: { PATH: caminhos[0] },
-      timeout: 15000,
-    },
+    { ambienteExclusivo: true, env: { PATH: caminhos[0] }, timeout: 15000 },
   );
-  if (resultado.status !== 0) {
+  if (resultado.status === 0) return;
+  if (resultado.status === 43) {
     throw falha(
       "E_VALIDACAO",
-      "A conta agendada não consegue usar Node.js 22.12 ou superior no PATH do cron, ou não pode acessar os scripts.",
+      "A conta agendada não consegue ler os arquivos de ambiente, ou suas permissões são inseguras.",
       {
-        dica: "Instale Node.js no PATH do cron e confira o acesso ao checkout pela conta de serviço. O Node privado do bootstrap não basta.",
+        dica: "Confira a posse e use modo 0600 ou 0640, com leitura pela conta de serviço. Nenhum conteúdo desses arquivos foi exibido.",
         documentacao: "docs/instalador.md#agendador",
       },
     );
   }
+  if (resultado.status === 44)
+    throw falhaDrenagem("A conta agendada não consegue acessar os scripts do cron.");
+  throw falha(
+    "E_VALIDACAO",
+    "Não foi possível comprovar Node.js 22.12 ou superior no PATH do cron com setpriv.",
+    {
+      dica: "Instale Node.js no PATH do cron e setpriv (util-linux). O Node privado do bootstrap não basta.",
+      documentacao: "docs/instalador.md#agendador",
+    },
+  );
+}
+
+export function verificarRuntimeCron(ctx) {
+  validarNodeCron(ctx, lerModeloCron(ctx));
 }
 
 // Valida os scripts habilitados e o marcador lido pelo produtor legado.
@@ -565,7 +595,7 @@ function validarDestino(ctx, ambiente, cron) {
   const exigidos = [];
   if (ambiente.AGENDA_HABILITADA !== "false") exigidos.push("agenda.sh");
   if (ambiente.BACKUP_HABILITADO !== "false") exigidos.push("backup-banco.sh");
-  if (ambiente.BACKUP_PLANILHAS_HABILITADO !== "false") exigidos.push("backup-planilhas.sh");
+  if (ambiente.BACKUP_PLANILHAS_HABILITADO === "true") exigidos.push("backup-planilhas.sh");
   if (ctx.configuracao.proxy === "nginx" && ctx.configuracao.tls === "acme") {
     exigidos.push("renovar-certificado.sh");
   }
@@ -594,7 +624,7 @@ function validarDestino(ctx, ambiente, cron) {
         );
       }
     }
-    validarNodeCron(ctx, cron, identidade, caminhos);
+    validarNodeCron(ctx, cron, identidade, caminhos, [ctx.caminhos.appEnv, ctx.caminhos.opsEnv]);
   }
   if (exigidos.includes("backup-banco.sh") && formatoBackupConfigurado(ctx, ambiente) === "go") {
     throw falha(
@@ -882,8 +912,12 @@ export function executar(ctx) {
   const conteudoCron = renderizarCron(ctx, ambiente, linhaTz);
   validarDestino(ctx, ambiente, conteudoCron);
   const anteriorCron = lerArquivoGerenciado(caminhoCron).texto;
+  const caminhoLogrotate = sobRaiz(ctx.raiz, DIRETORIO_LOGROTATE);
+  lerArquivoGerenciado(caminhoLogrotate);
   const inspecao = iniciador === "systemd" ? inspecionarLegados(ctx) : null;
   if (inspecao) listarJobsLegados(ctx);
+  // O logrotate pode falhar sem ter desarmado produtores nem trocado a agenda.
+  const alterouLogrotate = gravarSeMudou(ctx, caminhoLogrotate, conteudoLogrotate(ctx));
   const drenados = inspecao ? drenarInspecionados(ctx, inspecao) : [];
   if (inspecao) {
     cancelarJobsLegados(ctx);
@@ -902,9 +936,20 @@ export function executar(ctx) {
   verificarCronAtivo(ctx, iniciador);
   if (linhaTz) linhaCronTz(ctx, ambiente, iniciador);
   if (inspecao) confirmarDrenagem(ctx);
-  const alterouCron = gravarSeMudou(ctx, caminhoCron, conteudoCron);
-  const caminhoLogrotate = sobRaiz(ctx.raiz, DIRETORIO_LOGROTATE);
-  const alterouLogrotate = gravarSeMudou(ctx, caminhoLogrotate, conteudoLogrotate(ctx));
+  let alterouCron;
+  try {
+    alterouCron = gravarSeMudou(ctx, caminhoCron, conteudoCron);
+  } catch {
+    // Uma falha de permissão ou sincronização pode vir depois do rename.
+    throw falha(
+      "E_VALIDACAO",
+      "Não foi possível confirmar a publicação do cron; o arquivo pode já ter sido trocado.",
+      {
+        dica: "Confira a agenda ativa e a cópia cron-anterior.txt (quando disponível) antes de repetir ou reativar o legado.",
+        documentacao: "docs/instalador.md#agendador",
+      },
+    );
+  }
   const alterou = alterouCron || alterouLogrotate || removidas.length > 0 || drenados.length > 0;
 
   const acoes = [];

@@ -273,6 +273,7 @@ function preparar(t, ajustes = {}) {
       if (comando === "/usr/bin/setpriv") return ok();
       if (path.basename(comando) === "systemctl") {
         if (args[0] === "list-jobs") return ok();
+        if (args.includes("--property=MainPID")) return ok("707\n");
         if (args[0] === "is-active" && ["cronie", "crond"].includes(args[1])) {
           return { status: 3, stdout: "inactive", stderr: "", erro: null };
         }

@@ -588,9 +588,16 @@ describe("situacao e diagnosticar com dublês", () => {
         comandos: ["cron"],
         respostas: (comando, args) => {
           if (path.basename(comando) === "systemctl") {
-            if (args[0] === "list-timers" || args[0] === "show-environment") return resposta(0, "");
-            if (args[0] === "is-active")
-              return ativo ? resposta(0, "active") : resposta(3, "inactive");
+            if (args[0] === "list-timers")
+              return resposta(
+                0,
+                "- - - - frequenciapp-backup-banco.timer frequenciapp-backup-banco.service\n",
+              );
+            if (args[0] === "show-environment") return resposta(0, "");
+            if (args.includes("--property=MainPID")) return resposta(0, "707\n");
+            if (args[0] === "is-active") {
+              return ativo && args[1] === "cron" ? resposta(0, "active") : resposta(3, "inactive");
+            }
           }
           if (comando === "crontab") return resposta(1, "", "no crontab for root");
           return null;

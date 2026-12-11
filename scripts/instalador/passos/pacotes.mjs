@@ -1,12 +1,7 @@
 // Etapa de pacotes: instala apenas o que falta ou está abaixo da versão mínima.
 import { comandoInstalacao } from "../pacotes.mjs";
 import { acao, avisoEtapa, comRetentativas, falha, executarEtapa } from "./contexto.mjs";
-import {
-  consultarServicoCron,
-  iniciadorCron,
-  servicosCron,
-  SYSTEMCTL_EFETIVO,
-} from "./cron-host.mjs";
+import { iniciadorCron, observarCron, servicosCron, SYSTEMCTL_EFETIVO } from "./cron-host.mjs";
 
 export const id = "pacotes";
 export const titulo = "Instala os pacotes e utilitários que faltam";
@@ -116,7 +111,9 @@ function garantirDaemonCronAtivo(ctx) {
   const iniciador = iniciadorCron(ctx);
   for (const servico of servicosCron(ctx)) {
     if (!iniciador || !ctx.comandoExiste("crontab")) break;
-    if (consultarServicoCron(ctx, iniciador, servico)) return;
+    const observado = observarCron(ctx, iniciador);
+    if (observado.estado === "ativo") return;
+    if (observado.estado !== "inativo") break;
     const systemd = iniciador === "systemd";
     const ativacao = executarEtapa(
       ctx,
@@ -124,7 +121,7 @@ function garantirDaemonCronAtivo(ctx) {
       systemd ? ["enable", "--now", servico] : [servico, "start"],
       { timeout: 60000 },
     );
-    if (ativacao.status === 0 && consultarServicoCron(ctx, iniciador, servico)) return;
+    if (ativacao.status === 0 && observarCron(ctx, iniciador).estado === "ativo") return;
   }
   throw falha(
     "E_VALIDACAO",

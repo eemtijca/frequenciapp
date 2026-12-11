@@ -163,7 +163,15 @@ function deps(caso) {
         if (argumentos.includes("postgres")) return ok("postgres (PostgreSQL) 17.4");
         return ok(argumentos[0] === "info" ? "29.0.0" : "2.39.1");
       }
+      if (comando === "/usr/bin/setpriv") return ok();
       if (path.basename(comando) === "systemctl") {
+        if (argumentos[0] === "is-active") {
+          return argumentos[1] === "cron"
+            ? ok("active")
+            : { status: 3, stdout: "inactive", stderr: "" };
+        }
+        if (argumentos.includes("--property=MainPID")) return ok("707\n");
+        if (argumentos[0] === "list-jobs") return ok();
         if (argumentos[0] === "show" && argumentos.includes("--property=LoadState,ActiveState"))
           return ok("not-found\ninactive\n");
         if (argumentos[0] === "show" && argumentos.includes("--property=LoadState,FragmentPath"))

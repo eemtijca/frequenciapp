@@ -37,26 +37,65 @@ export function servicosCron(ctx) {
   return servicos;
 }
 
-export function consultarServicoCron(ctx, iniciador, servico) {
-  if (iniciador === "systemd") {
-    const resultado = executarEtapa(ctx, SYSTEMCTL_EFETIVO, ["is-active", servico], {
+function consultarServicoCron(ctx, iniciador, servico) {
+  const executar = (comando, args) =>
+    executarEtapa(ctx, comando, args, {
       timeout: 10000,
+      env: { LC_ALL: "C" },
     });
-    return resultado.status === 0 && resultado.stdout.trim() === "active";
+  if (iniciador === "systemd") {
+    const resposta = executar(SYSTEMCTL_EFETIVO, ["is-active", servico]);
+    const estado = resposta.stdout.trim();
+    if (!resposta.erro && resposta.status === 0 && estado === "active") {
+      const processo = executar(SYSTEMCTL_EFETIVO, [
+        "show",
+        servico,
+        "--property=MainPID",
+        "--value",
+      ]);
+      const pid = processo.stdout.trim();
+      if (processo.status === 0 && /^[1-9]\d*$/.test(pid)) return { estado: "ativo", pid };
+    } else if (
+      !resposta.erro &&
+      ((resposta.status === 3 && ["inactive", "failed"].includes(estado)) ||
+        (resposta.status === 4 && ["inactive", "unknown"].includes(estado)))
+    )
+      return { estado: "inativo" };
+  } else if (iniciador === "openrc") {
+    const existe = executar("rc-service", ["--exists", servico]);
+    if (existe.status === 1 && !existe.erro && !existe.stdout && !existe.stderr)
+      return { estado: "inativo" };
+    if (existe.status === 0) {
+      const resultado = executar("rc-service", [servico, "status"]);
+      if (resultado.status === 0 && /^\s*(?:\*\s*)?status:\s*started\s*$/m.test(resultado.stdout)) {
+        return { estado: "ativo" };
+      }
+      if (
+        !resultado.erro &&
+        resultado.status !== 0 &&
+        /^\s*(?:\*\s*)?status:\s*stopped\s*$/m.test(resultado.stdout)
+      ) {
+        return { estado: "inativo" };
+      }
+    }
   }
-  if (iniciador === "openrc") {
-    const resultado = executarEtapa(ctx, "rc-service", [servico, "status"], { timeout: 10000 });
-    return resultado.status === 0 && /^\s*(?:\*\s*)?status:\s*started\s*$/m.test(resultado.stdout);
-  }
-  return false;
+  return { estado: "inconclusivo", servico };
 }
 
-export function servicosCronAtivos(ctx, iniciador) {
-  if (!iniciador) return [];
-  // A instância carregada pode continuar ativa mesmo fora do PATH atual.
-  return ["cron", "cronie", "crond"].filter((servico) =>
+export function observarCron(ctx, iniciador) {
+  if (!iniciador) return { estado: "inconclusivo" };
+  // Uma instância carregada pode continuar ativa mesmo fora do PATH atual.
+  const servicos = ["cron", "cronie", "crond"].map((servico) =>
     consultarServicoCron(ctx, iniciador, servico),
   );
+  const inconclusivo = servicos.find(({ estado }) => estado === "inconclusivo");
+  if (inconclusivo) return inconclusivo;
+  const ativos = servicos.filter(({ estado }) => estado === "ativo");
+  if (!ativos.length) return { estado: "inativo" };
+  const identidades =
+    iniciador === "systemd" ? new Set(ativos.map(({ pid }) => pid)).size : ativos.length;
+  if (identidades !== 1) return { estado: "ambiguo" };
+  return ativos[0];
 }
 
 export function metadadosCronValidos(info, raiz) {

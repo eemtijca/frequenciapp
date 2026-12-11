@@ -14,7 +14,7 @@ import {
   CAMINHO_CRON,
   iniciadorCron,
   metadadosCronValidos,
-  servicosCronAtivos,
+  observarCron,
 } from "./passos/cron-host.mjs";
 
 export const VERSAO_INSTALADOR = "1.0.0";
@@ -804,7 +804,11 @@ function lerTimers(executar, comandoExiste) {
       unidades.push(combinacao[1]);
     }
   }
-  return { disponivel: true, quantidade: unidades.length, unidades, erro: null };
+  const ativos = [...new Set(unidades)].filter((unidade) => {
+    const resposta = executar("systemctl", ["is-active", unidade], { timeout: 10000 });
+    return resposta.status === 0 && String(resposta.stdout ?? "").trim() === "active";
+  });
+  return { disponivel: true, quantidade: unidades.length, unidades, ativos, erro: null };
 }
 
 export function lerDisco(raiz = "/") {
@@ -1647,7 +1651,7 @@ function lerCron(ctx) {
   const sistema = lerCronDoSistema(ctx.raiz);
   const usuario = lerCronDoUsuario(ctx.executar, ctx.comandoExiste);
   const linhas = sistema.linhas + usuario.linhas;
-  const daemonAtivo = linhas > 0 && servicosCronAtivos(ctx, iniciadorCron(ctx)).length > 0;
+  const daemonAtivo = linhas > 0 && observarCron(ctx, iniciadorCron(ctx)).estado === "ativo";
   return {
     disponivel: sistema.presente === true || usuario.disponivel,
     linhas,
@@ -2209,7 +2213,7 @@ export function montarDiagnostico(opcoes) {
   });
 
   const cron = lerCron({ executar, comandoExiste, raiz, deteccao });
-  const timersAtivos = timers.disponivel && timers.quantidade > 0;
+  const timersAtivos = timers.disponivel && Boolean(timers.ativos?.length);
   if (cron.erro) {
     registrar(verificacoes, erros, avisos, {
       ...verificacao("cron", "Linhas de cron", "aviso", {

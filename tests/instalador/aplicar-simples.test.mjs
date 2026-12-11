@@ -223,8 +223,10 @@ function simular(contexto, comando, argumentos, opcoes) {
   chamadas.push({ comando, argumentos, opcoes });
   const nome = path.basename(String(comando));
   if (nome === "rc-service") {
+    if (argumentos[0] === "--exists") return argumentos[1] === "cron" ? ok() : falha();
     return argumentos[0] === "cron" ? ok(" * status: started\n") : falha();
   }
+  if (nome === "setpriv") return cenario.semNodeCron ? falha("Node ausente no PATH do cron") : ok();
   if (nome === "timedatectl") {
     return ok("Timezone=America/Fortaleza\n");
   }
@@ -326,6 +328,7 @@ function simular(contexto, comando, argumentos, opcoes) {
     return ok("");
   }
   if (nome === "systemctl") {
+    if (argumentos.includes("--property=MainPID")) return ok(cenario.cronSemPid ? "0\n" : "707\n");
     if (argumentos[0] === "is-active" && cenario.daemonCronParado) {
       return { status: 3, stdout: "inactive\n", stderr: "", erro: null };
     }
@@ -587,6 +590,28 @@ after(() => {
 });
 
 describe("aplicar do perfil simples", () => {
+  it("não chega ao Compose com Node privado ou daemon ativo sem processo", () => {
+    for (const [ajustes, motivo] of [
+      [{ semNodeCron: true }, /Node.js.*PATH do cron/],
+      [{ cronSemPid: true }, /daemon de cron.*inconclusivo/],
+    ]) {
+      const { raiz, senhaAdmin } = prepararRaiz();
+      const chamadas = [];
+      const resultado = executar(
+        argumentos(raiz, senhaAdmin),
+        criarDeps({ raiz, cenario: { ...cenarioPadrao(), ...ajustes }, chamadas }),
+      );
+      assert.equal(resultado.codigo, 7);
+      assert.match(JSON.stringify(resultado.json.erros), motivo);
+      assert.ok(
+        !chamadas.some(({ argumentos: args }) =>
+          args.some((arg) => String(arg).endsWith("compose.sh")),
+        ),
+      );
+      assert.equal(fs.existsSync(path.join(raiz, "etc/cron.d/frequenciapp")), false);
+    }
+  });
+
   it("reconcilia somente o Caddy legado saudável ao selecionar IPv4 público", (t) => {
     const { raiz, senhaAdmin } = prepararRaiz();
     const cenario = cenarioPadrao();
