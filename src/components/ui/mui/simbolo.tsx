@@ -88,7 +88,7 @@ export function Simbolo({
     <Box
       ref={ref}
       component="span"
-      className={className}
+      className={`material-symbols-outlined${className ? ` ${className}` : ""}`}
       data-simbolo={nome}
       aria-hidden={rotuloLimpo ? undefined : true}
       role={rotuloLimpo ? "img" : undefined}
