@@ -57,7 +57,11 @@ describe("construirContextoFolhaMais", () => {
       "Horários",
       "Provas",
       "Alunos",
-      "Relatórios",
+      "Resumo",
+      "Histórico",
+      "Grade",
+      "Por aluno",
+      "Saídas e Entradas",
       "FrequenciBI",
     ]);
     expect(contexto.grupos.map((grupo) => grupo.titulo)).toEqual(["Acadêmico", "Análise"]);
@@ -83,7 +87,8 @@ describe("construirContextoFolhaMais", () => {
       "Gestão",
     ]);
     expect(rotulos(contexto)).toContain("Saídas e Entradas");
-    expect(rotulos(contexto)).toContain("Configurações");
+    expect(rotulos(contexto)).toContain("Séries");
+    expect(rotulos(contexto)).toContain("Planilhas");
   });
 
   it("restringe quem só consulta a Relatórios e FrequenciBI", () => {
@@ -99,7 +104,7 @@ describe("construirContextoFolhaMais", () => {
         saidaAntecipada: true,
       }),
     );
-    expect(rotulos(contexto)).toEqual(["Relatórios"]);
+    expect(rotulos(contexto)).toEqual(["Grade", "Por aluno"]);
   });
 
   it("prioriza rascunho pendente no cartão de contexto", () => {

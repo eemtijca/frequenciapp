@@ -166,7 +166,7 @@ function estilosMarca(theme: Theme, estado: "P" | "F" | "FJ" | "D") {
     alignItems: "center",
     justifyContent: "center",
     gap: 0.5,
-    borderRadius: 2,
+    borderRadius: 999,
     paddingX: 1,
     fontSize: "0.875rem",
     fontWeight: 600,
@@ -177,14 +177,19 @@ function estilosMarca(theme: Theme, estado: "P" | "F" | "FJ" | "D") {
     const cor = estado === "F" ? palette.falta : palette.justificada;
     return {
       ...base,
-      backgroundColor: cor.main,
-      color: cor.contrastText,
+      backgroundColor: cor.fraco,
+      color: cor.texto,
     };
   }
   if (estado === "D") {
     return { ...base, backgroundColor: palette.action.hover, color: palette.text.secondary };
   }
-  return { ...base, color: palette.text.secondary };
+  return {
+    ...base,
+    backgroundColor: "#DCFCE7",
+    color: "#14532D",
+    ...theme.applyStyles("dark", { backgroundColor: "#052E16", color: "#BBF7D0" }),
+  };
 }
 
 function BarraSalvamento({ children, ref }: { children: ReactNode; ref: Ref<HTMLElement> }) {

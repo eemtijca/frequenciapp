@@ -1,7 +1,12 @@
 // Contexto da folha "Mais": papel, configuração, dia, rascunhos e conexão viram grupos e cartão.
 // Função pura sobre o estado que o shell já possui, sem nenhuma chamada de rede nova.
 import type { Visao } from "@/components/aplicacao";
-import type { CadastroGestao, DestinoConfiguracoes } from "@/components/gestao/destinos-gestao";
+import {
+  CADASTROS_GESTAO,
+  CATEGORIAS_CONFIGURACOES,
+  type CadastroGestao,
+  type DestinoConfiguracoes,
+} from "@/components/gestao/destinos-gestao";
 import type { DestinoRelatorios } from "@/components/relatorios/navegacao-relatorios";
 import { feriadoNaData, type Feriado } from "@/domain/calendario-letivo";
 import type { Frequencia, Turma } from "@/domain/frequencia";
@@ -18,11 +23,47 @@ export type DestinoFolhaMais =
 export interface ItemFolhaMais {
   rotulo: string;
   subtitulo?: string;
+  /** Nome acessível quando o rótulo visível se repete em outro grupo da folha. */
+  acessivel?: string;
   icone: string;
   destino: DestinoFolhaMais;
   ativo: boolean;
   pendente?: boolean;
 }
+
+const DESTINOS_RELATORIOS_FOLHA: {
+  valor: DestinoRelatorios;
+  rotulo: string;
+  icone: string;
+  acessivel?: string;
+}[] = [
+  { valor: "resumo", rotulo: "Resumo", icone: "monitoring" },
+  { valor: "historico", rotulo: "Histórico", icone: "history" },
+  { valor: "grade", rotulo: "Grade", icone: "table_view" },
+  { valor: "aluno", rotulo: "Por aluno", icone: "person" },
+  {
+    valor: "movimentacoes",
+    rotulo: "Saídas e Entradas",
+    icone: "swap_horiz",
+    acessivel: "Relatório de saídas e entradas",
+  },
+];
+
+const ICONES_CADASTROS: Record<CadastroGestao, string> = {
+  series: "school",
+  turmas: "groups",
+  alunos: "group",
+  equipe: "badge",
+  diretores: "shield",
+};
+
+const ICONES_CATEGORIAS: Record<string, string> = {
+  escola: "tune",
+  horarios: "schedule",
+  planilhas: "table_view",
+  acesso: "shield",
+  dados: "inventory_2",
+};
 
 export interface GrupoFolhaMais {
   titulo: string;
@@ -127,25 +168,29 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
         ativo: visaoAtual === "provas",
       });
     }
-    academico.push({
-      rotulo: "Alunos",
-      icone: "groups",
-      destino: ehAdmin ? { visao: "gestao", cadastro: "alunos" } : { visao: "alunos" },
-      ativo: ehAdmin
-        ? visaoAtual === "gestao" && !emConfiguracoes && entrada.cadastroAtual === "alunos"
-        : visaoAtual === "alunos",
-    });
+    if (!ehAdmin) {
+      academico.push({
+        rotulo: "Alunos",
+        icone: "groups",
+        destino: { visao: "alunos" },
+        ativo: visaoAtual === "alunos",
+      });
+    }
     grupos.push({ titulo: "Acadêmico", itens: academico });
   }
 
-  const analise: ItemFolhaMais[] = [
-    {
-      rotulo: "Relatórios",
-      icone: "summarize",
-      destino: { visao: "relatorios", relatorio: entrada.destinoRelatoriosAtual },
-      ativo: visaoAtual === "relatorios",
-    },
-  ];
+  const permitidosRelatorios: readonly DestinoRelatorios[] = somenteConsulta
+    ? ["grade", "aluno"]
+    : DESTINOS_RELATORIOS_FOLHA.map((destino) => destino.valor);
+  const analise: ItemFolhaMais[] = DESTINOS_RELATORIOS_FOLHA.filter((destino) =>
+    permitidosRelatorios.includes(destino.valor),
+  ).map((destino) => ({
+    rotulo: destino.rotulo,
+    acessivel: destino.acessivel,
+    icone: destino.icone,
+    destino: { visao: "relatorios" as const, relatorio: destino.valor },
+    ativo: visaoAtual === "relatorios" && entrada.destinoRelatoriosAtual === destino.valor,
+  }));
   if (papel === "ADMIN" || papel === "COORDENACAO") {
     analise.push({
       rotulo: "FrequenciBI",
@@ -157,26 +202,50 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
   grupos.push({ titulo: "Análise", itens: analise });
 
   if (ehAdmin) {
-    grupos.push({
-      titulo: "Gestão",
-      itens: [
-        {
-          rotulo: "Gestão",
-          icone: "settings",
-          destino: { visao: "gestao", cadastro: entrada.cadastroAtual },
-          ativo: visaoAtual === "gestao" && !emConfiguracoes,
-          pendente: entrada.pendenteHorarios || entrada.pendenteConfiguracao || undefined,
-        },
-        {
-          rotulo: "Configurações",
-          subtitulo: "Escola, horários, planilhas e acesso",
-          icone: "tune",
-          destino: { visao: "gestao", configuracao: entrada.destinoConfiguracoesAtual },
-          ativo: visaoAtual === "gestao" && emConfiguracoes,
-          pendente: entrada.pendenteConfiguracao || undefined,
-        },
-      ],
-    });
+    const itensGestao: ItemFolhaMais[] = (
+      Object.entries(CADASTROS_GESTAO) as [CadastroGestao, string][]
+    ).map(([valor, rotulo]) => ({
+      rotulo,
+      icone: ICONES_CADASTROS[valor],
+      destino: { visao: "gestao" as const, cadastro: valor },
+      ativo: visaoAtual === "gestao" && !emConfiguracoes && entrada.cadastroAtual === valor,
+      pendente: valor === entrada.cadastroAtual && entrada.pendenteHorarios ? true : undefined,
+    }));
+    for (const categoria of CATEGORIAS_CONFIGURACOES) {
+      const iconeCategoria = ICONES_CATEGORIAS[categoria.valor] ?? "settings";
+      if ("secoes" in categoria) {
+        for (const secao of categoria.secoes) {
+          const ativo =
+            visaoAtual === "gestao" &&
+            emConfiguracoes &&
+            entrada.destinoConfiguracoesAtual === secao.valor;
+          itensGestao.push({
+            rotulo: secao.rotulo,
+            subtitulo: categoria.rotulo,
+            acessivel: `${categoria.rotulo}: ${secao.rotulo}`,
+            icone: iconeCategoria,
+            destino: { visao: "gestao" as const, configuracao: secao.valor },
+            ativo,
+            pendente: ativo && entrada.pendenteConfiguracao ? true : undefined,
+          });
+        }
+      } else {
+        const ativo =
+          visaoAtual === "gestao" &&
+          emConfiguracoes &&
+          entrada.destinoConfiguracoesAtual === categoria.valor;
+        itensGestao.push({
+          rotulo: categoria.rotulo,
+          subtitulo: "Configurações",
+          acessivel: `Configurações: ${categoria.rotulo}`,
+          icone: iconeCategoria,
+          destino: { visao: "gestao" as const, configuracao: categoria.valor },
+          ativo,
+          pendente: ativo && entrada.pendenteConfiguracao ? true : undefined,
+        });
+      }
+    }
+    grupos.push({ titulo: "Gestão", itens: itensGestao });
   }
 
   const feriado = feriadoNaData(entrada.feriados, entrada.diaCorrente);

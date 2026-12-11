@@ -1560,6 +1560,10 @@ export default function Aplicacao({
           usuario={usuario}
           online={!offline}
           contexto={contextoFolha}
+          saindo={saindo}
+          onAcaoConta={(acao, gatilho) =>
+            abrirAcaoConta(acao, gatilho, () => setFolhaMaisAberta(false))
+          }
         />
 
         <DialogoPendencia

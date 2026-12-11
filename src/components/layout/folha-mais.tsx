@@ -2,7 +2,6 @@
 
 // Folha "Mais" mobile: navegação completa por grupos, cartão de contexto dinâmico e rascunhos.
 import { useId, useRef, useState, type TouchEvent } from "react";
-import Avatar from "@mui/material/Avatar";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Drawer from "@mui/material/Drawer";
@@ -12,7 +11,7 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { Theme } from "@mui/material/styles";
 import type { Identidade } from "@/domain/usuarios";
-import { rotuloDePapel } from "@/domain/usuarios";
+import { MenuConta, type AcaoConta } from "@/components/conta/menu-conta";
 import { useAnimacoesDaInterface } from "@/theme/animacoes-da-interface";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { Logotipo } from "@/components/ui/mui/logotipo";
@@ -31,6 +30,8 @@ interface Props {
   usuario: Identidade;
   online: boolean;
   contexto: ContextoFolhaMais;
+  saindo?: boolean;
+  onAcaoConta?: (acao: AcaoConta, gatilho: HTMLElement | null) => void;
 }
 
 const TITULO_CARTAO: Record<CartaoContextoFolha["tipo"], string> = {
@@ -78,7 +79,16 @@ function tonsDoCartao(tipo: CartaoContextoFolha["tipo"]) {
   };
 }
 
-export function FolhaMais({ aberto, onFechar, onEscolher, usuario, online, contexto }: Props) {
+export function FolhaMais({
+  aberto,
+  onFechar,
+  onEscolher,
+  usuario,
+  online,
+  contexto,
+  saindo = false,
+  onAcaoConta,
+}: Props) {
   const tituloId = useId();
   const { animacoesAtivas } = useAnimacoesDaInterface();
   const inicioArrasto = useRef<number | null>(null);
@@ -206,28 +216,14 @@ export function FolhaMais({ aberto, onFechar, onEscolher, usuario, online, conte
               ...tema.applyStyles("dark", { backgroundColor: "#181D19" }),
             })}
           >
-            <Avatar
-              aria-hidden="true"
-              sx={{
-                width: 44,
-                height: 44,
-                flexShrink: 0,
-                bgcolor: "secondary.main",
-                color: "secondary.contrastText",
-                fontSize: 16,
-                fontWeight: 600,
-              }}
-            >
-              {usuario.nome.slice(0, 1).toUpperCase()}
-            </Avatar>
-            <Box sx={{ minWidth: 0, flex: 1 }}>
-              <Typography variant="subtitle1" noWrap>
-                {usuario.nome}
-              </Typography>
-              <Typography variant="caption" color="text.secondary" noWrap component="p">
-                {rotuloDePapel(usuario.papel)}
-              </Typography>
-              <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mt: 0.25 }}>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <MenuConta
+                usuario={usuario}
+                movel
+                saindo={saindo}
+                onAcao={(acao, gatilho) => onAcaoConta?.(acao, gatilho)}
+              />
+              <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, px: 1, pb: 0.5 }}>
                 <Box
                   component="span"
                   aria-hidden="true"
@@ -361,7 +357,11 @@ function ItemFolha({
   return (
     <ButtonBase
       type="button"
-      aria-label={item.pendente ? `${item.rotulo}. Alterações não salvas` : undefined}
+      aria-label={
+        item.pendente
+          ? `${item.acessivel ?? item.rotulo}. Alterações não salvas`
+          : (item.acessivel ?? item.rotulo)
+      }
       aria-current={item.ativo ? "page" : undefined}
       onClick={() => aoEscolher(item.destino)}
       sx={(tema) => ({

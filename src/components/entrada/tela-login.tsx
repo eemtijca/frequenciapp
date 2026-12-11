@@ -169,6 +169,7 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
           top: "calc(8px + env(safe-area-inset-top, 0px))",
           right: "calc(8px + env(safe-area-inset-right, 0px))",
           zIndex: 2,
+          "& .MuiIconButton-root": { color: { xs: "#FFFFFF", lg: "text.primary" } },
         }}
       >
         <SeletorTema />
