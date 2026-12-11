@@ -13,7 +13,7 @@ import { switchClasses } from "@mui/material/Switch";
 import { tabClasses } from "@mui/material/Tab";
 import { toggleButtonClasses } from "@mui/material/ToggleButton";
 import { toggleButtonGroupClasses } from "@mui/material/ToggleButtonGroup";
-import UnfoldMoreRoundedIcon from "@mui/icons-material/UnfoldMoreRounded";
+import { elementoSimbolo, iconeSimbolo } from "@/components/ui/mui/simbolo";
 import { axisClasses, chartsGridClasses, legendClasses } from "@mui/x-charts";
 import type { ChartsComponents } from "@mui/x-charts/themeAugmentation";
 import { monthCalendarClasses, pickerDayClasses, yearCalendarClasses } from "@mui/x-date-pickers";
@@ -363,7 +363,7 @@ const inputs: Components<Theme> = {
   },
   MuiSelect: {
     defaultProps: {
-      IconComponent: UnfoldMoreRoundedIcon,
+      IconComponent: iconeSimbolo("unfold_more"),
     },
     styleOverrides: {
       root: ({ theme }) => ({
@@ -380,6 +380,10 @@ const inputs: Components<Theme> = {
     },
   },
   MuiAutocomplete: {
+    defaultProps: {
+      clearIcon: elementoSimbolo("close", { tamanho: 20 }),
+      popupIcon: elementoSimbolo("expand_more", { tamanho: 20 }),
+    },
     styleOverrides: {
       paper: ({ theme }) => ({
         marginTop: 4,
@@ -436,12 +440,18 @@ const dataDisplay: Components<Theme> = {
         minHeight: TOKENS_LAYOUT.navegacao,
         borderRadius: theme.shape.borderRadius,
         gap: 8,
-        opacity: 0.82,
+        opacity: 0.92,
         [`&.${listItemButtonClasses.selected}`]: {
           opacity: 1,
-          backgroundColor: alpha(brand[500], 0.14),
-          "&:hover": { backgroundColor: alpha(brand[500], 0.2) },
+          backgroundColor: "#D9F9E1",
+          "&:hover": { backgroundColor: "#C9F2D4" },
         },
+        ...theme.applyStyles("dark", {
+          [`&.${listItemButtonClasses.selected}`]: {
+            backgroundColor: "#314D3C",
+            "&:hover": { backgroundColor: "#3A5A46" },
+          },
+        }),
       }),
     },
   },
@@ -488,15 +498,15 @@ const dataDisplay: Components<Theme> = {
           {
             props: { color: "default" },
             style: {
-              borderColor: cinza[200],
-              backgroundColor: cinza[100],
-              [`& .${chipClasses.label}`]: { color: cinza[500] },
-              [`& .${chipClasses.icon}`]: { color: cinza[500] },
+              borderColor: "#C4C7C2",
+              backgroundColor: "#F1F5EF",
+              [`& .${chipClasses.label}`]: { color: "#3F4942" },
+              [`& .${chipClasses.icon}`]: { color: "#3F4942" },
               ...theme.applyStyles("dark", {
-                borderColor: cinza[700],
-                backgroundColor: cinza[800],
-                [`& .${chipClasses.label}`]: { color: cinza[300] },
-                [`& .${chipClasses.icon}`]: { color: cinza[300] },
+                borderColor: "#3F4942",
+                backgroundColor: "#1C211D",
+                [`& .${chipClasses.label}`]: { color: "#BFC9C0" },
+                [`& .${chipClasses.icon}`]: { color: "#BFC9C0" },
               }),
             },
           },
@@ -504,14 +514,14 @@ const dataDisplay: Components<Theme> = {
             props: { color: "success" },
             style: {
               borderColor: verde[200],
-              backgroundColor: verde[50],
-              [`& .${chipClasses.label}`]: { color: verde[500] },
-              [`& .${chipClasses.icon}`]: { color: verde[500] },
+              backgroundColor: verde[100],
+              [`& .${chipClasses.label}`]: { color: verde[800] },
+              [`& .${chipClasses.icon}`]: { color: verde[700] },
               ...theme.applyStyles("dark", {
                 borderColor: verde[800],
                 backgroundColor: verde[900],
-                [`& .${chipClasses.label}`]: { color: verde[300] },
-                [`& .${chipClasses.icon}`]: { color: verde[300] },
+                [`& .${chipClasses.label}`]: { color: verde[200] },
+                [`& .${chipClasses.icon}`]: { color: verde[400] },
               }),
             },
           },
@@ -519,14 +529,14 @@ const dataDisplay: Components<Theme> = {
             props: { color: "error" },
             style: {
               borderColor: vermelho[200],
-              backgroundColor: vermelho[50],
-              [`& .${chipClasses.label}`]: { color: vermelho[700] },
-              [`& .${chipClasses.icon}`]: { color: vermelho[700] },
+              backgroundColor: vermelho[100],
+              [`& .${chipClasses.label}`]: { color: vermelho[800] },
+              [`& .${chipClasses.icon}`]: { color: vermelho[600] },
               ...theme.applyStyles("dark", {
                 borderColor: vermelho[800],
                 backgroundColor: vermelho[900],
                 [`& .${chipClasses.label}`]: { color: vermelho[200] },
-                [`& .${chipClasses.icon}`]: { color: vermelho[200] },
+                [`& .${chipClasses.icon}`]: { color: vermelho[300] },
               }),
             },
           },
@@ -534,14 +544,14 @@ const dataDisplay: Components<Theme> = {
             props: { color: "warning" },
             style: {
               borderColor: laranja[200],
-              backgroundColor: laranja[50],
-              [`& .${chipClasses.label}`]: { color: laranja[700] },
+              backgroundColor: laranja[100],
+              [`& .${chipClasses.label}`]: { color: laranja[800] },
               [`& .${chipClasses.icon}`]: { color: laranja[700] },
               ...theme.applyStyles("dark", {
                 borderColor: laranja[800],
                 backgroundColor: laranja[900],
                 [`& .${chipClasses.label}`]: { color: laranja[200] },
-                [`& .${chipClasses.icon}`]: { color: laranja[200] },
+                [`& .${chipClasses.icon}`]: { color: laranja[300] },
               }),
             },
           },
@@ -549,14 +559,14 @@ const dataDisplay: Components<Theme> = {
             props: { color: "info" },
             style: {
               borderColor: azul[200],
-              backgroundColor: azul[50],
-              [`& .${chipClasses.label}`]: { color: azul[700] },
-              [`& .${chipClasses.icon}`]: { color: azul[700] },
+              backgroundColor: azul[100],
+              [`& .${chipClasses.label}`]: { color: azul[800] },
+              [`& .${chipClasses.icon}`]: { color: azul[600] },
               ...theme.applyStyles("dark", {
                 borderColor: azul[800],
                 backgroundColor: azul[900],
                 [`& .${chipClasses.label}`]: { color: azul[200] },
-                [`& .${chipClasses.icon}`]: { color: azul[200] },
+                [`& .${chipClasses.icon}`]: { color: azul[300] },
               }),
             },
           },
@@ -564,7 +574,7 @@ const dataDisplay: Components<Theme> = {
             props: { color: "primary" },
             style: {
               borderColor: brand[200],
-              backgroundColor: brand[50],
+              backgroundColor: brand[100],
               [`& .${chipClasses.label}`]: { color: brand[700] },
               ...theme.applyStyles("dark", {
                 borderColor: brand[800],
@@ -609,10 +619,13 @@ const dataDisplay: Components<Theme> = {
         "& .MuiTableCell-root": {
           height: TOKENS_LAYOUT.tabela.cabecalho,
           color: theme.vars.palette.text.secondary,
-          backgroundColor: theme.vars.palette.background.paper,
+          backgroundColor: "#F1F5EF",
           fontWeight: 600,
           whiteSpace: "nowrap",
         },
+        ...theme.applyStyles("dark", {
+          "& .MuiTableCell-root": { backgroundColor: "#181D19" },
+        }),
       }),
     },
   },
@@ -681,10 +694,10 @@ const feedback: Components<Theme> = {
           {
             props: { color: "success", variant: "standard" },
             style: {
-              backgroundColor: verde[50],
-              color: verde[700],
+              backgroundColor: verde[100],
+              color: verde[800],
               border: `1px solid ${verde[200]}`,
-              "& .MuiAlert-icon": { color: verde[600] },
+              "& .MuiAlert-icon": { color: verde[700] },
               ...theme.applyStyles("dark", {
                 backgroundColor: verde[900],
                 color: verde[200],
@@ -696,10 +709,10 @@ const feedback: Components<Theme> = {
           {
             props: { color: "error", variant: "standard" },
             style: {
-              backgroundColor: vermelho[50],
-              color: vermelho[700],
+              backgroundColor: vermelho[100],
+              color: vermelho[800],
               border: `1px solid ${vermelho[200]}`,
-              "& .MuiAlert-icon": { color: vermelho[500] },
+              "& .MuiAlert-icon": { color: vermelho[600] },
               ...theme.applyStyles("dark", {
                 backgroundColor: vermelho[900],
                 color: vermelho[200],
@@ -711,10 +724,10 @@ const feedback: Components<Theme> = {
           {
             props: { color: "warning", variant: "standard" },
             style: {
-              backgroundColor: laranja[50],
-              color: laranja[700],
+              backgroundColor: laranja[100],
+              color: laranja[800],
               border: `1px solid ${laranja[200]}`,
-              "& .MuiAlert-icon": { color: laranja[500] },
+              "& .MuiAlert-icon": { color: laranja[700] },
               ...theme.applyStyles("dark", {
                 backgroundColor: laranja[900],
                 color: laranja[200],
@@ -726,8 +739,8 @@ const feedback: Components<Theme> = {
           {
             props: { color: "info", variant: "standard" },
             style: {
-              backgroundColor: azul[50],
-              color: azul[700],
+              backgroundColor: azul[100],
+              color: azul[800],
               border: `1px solid ${azul[200]}`,
               "& .MuiAlert-icon": { color: azul[600] },
               ...theme.applyStyles("dark", {
@@ -779,20 +792,6 @@ const feedback: Components<Theme> = {
       },
     },
   },
-  MuiSnackbarContent: {
-    styleOverrides: {
-      root: ({ theme }) => ({
-        borderRadius: theme.shape.borderRadius,
-        backgroundColor: cinza[900],
-        color: cinza[50],
-        boxShadow: "var(--template-palette-baseShadow)",
-        ...theme.applyStyles("dark", {
-          backgroundColor: cinza[50],
-          color: cinza[900],
-        }),
-      }),
-    },
-  },
   MuiLinearProgress: {
     styleOverrides: {
       root: ({ theme }) => ({
@@ -815,11 +814,19 @@ const navigation: Components<Theme> = {
         padding: "6px 8px",
         [`&.${menuItemClasses.focusVisible}`]: { backgroundColor: "transparent" },
         [`&.${menuItemClasses.selected}`]: {
-          backgroundColor: alpha(brand[500], 0.14),
+          backgroundColor: "#D9F9E1",
           [`&.${menuItemClasses.focusVisible}`]: {
-            backgroundColor: alpha(brand[500], 0.2),
+            backgroundColor: "#C9F2D4",
           },
         },
+        ...theme.applyStyles("dark", {
+          [`&.${menuItemClasses.selected}`]: {
+            backgroundColor: "#314D3C",
+            [`&.${menuItemClasses.focusVisible}`]: {
+              backgroundColor: "#3A5A46",
+            },
+          },
+        }),
       }),
     },
   },
@@ -868,8 +875,9 @@ const navigation: Components<Theme> = {
     styleOverrides: {
       paper: ({ theme }) => ({
         width: TOKENS_LAYOUT.gaveta,
-        backgroundColor: theme.vars.palette.background.default,
+        backgroundColor: "#F1F5EF",
         borderRight: `1px solid ${theme.vars.palette.divider}`,
+        ...theme.applyStyles("dark", { backgroundColor: "#181D19" }),
       }),
     },
   },
@@ -906,9 +914,9 @@ const navigation: Components<Theme> = {
       root: { minHeight: TOKENS_LAYOUT.alvoToque },
       indicator: ({ theme }) => ({
         height: 3,
-        backgroundColor: theme.vars.palette.grey[800],
+        backgroundColor: theme.vars.palette.primary.main,
         ...theme.applyStyles("dark", {
-          backgroundColor: theme.vars.palette.grey[200],
+          backgroundColor: theme.vars.palette.primary.main,
         }),
       }),
     },
@@ -929,14 +937,14 @@ const navigation: Components<Theme> = {
           backgroundColor: cinza[100],
           borderColor: cinza[200],
         },
-        [`&.${tabClasses.selected}`]: { color: cinza[900] },
+        [`&.${tabClasses.selected}`]: { color: "#005232" },
         ...theme.applyStyles("dark", {
           "&:hover": {
             color: theme.vars.palette.text.primary,
             backgroundColor: cinza[800],
             borderColor: cinza[700],
           },
-          [`&.${tabClasses.selected}`]: { color: "#fff" },
+          [`&.${tabClasses.selected}`]: { color: "#8AD7A9" },
         }),
       }),
     },
