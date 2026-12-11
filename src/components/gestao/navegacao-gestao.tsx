@@ -1,19 +1,17 @@
 // Opções e divulgações da gaveta nos níveis de Gestão e Configurações.
-import { useId, type ElementType } from "react";
+import { Fragment, type ElementType } from "react";
 import Box from "@mui/material/Box";
-import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
 import ListItemButton from "@mui/material/ListItemButton";
 import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
 import { svgIconClasses } from "@mui/material/SvgIcon";
+import Typography from "@mui/material/Typography";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import {
   CADASTROS_GESTAO,
   CATEGORIAS_CONFIGURACOES,
-  categoriaDe,
   type CadastroGestao,
-  type CategoriaConfiguracoes,
   type DestinoConfiguracoes,
   type DestinoGestao,
 } from "@/components/gestao/destinos-gestao";
@@ -189,19 +187,13 @@ export function OpcoesGestao({
 
 export function OpcoesConfiguracoes({
   atual,
-  expandida,
-  onExpandir,
   onEscolher,
   onVoltar,
 }: {
   atual: DestinoConfiguracoes | null;
-  expandida: CategoriaConfiguracoes | null;
-  onExpandir: (categoria: CategoriaConfiguracoes | null) => void;
   onEscolher: (destino: DestinoConfiguracoes) => void;
   onVoltar: () => void;
 }) {
-  const id = useId();
-  const categoriaAtual = atual === null ? null : categoriaDe(atual).valor;
   return (
     <>
       <ListItem disablePadding>
@@ -213,54 +205,35 @@ export function OpcoesConfiguracoes({
         />
       </ListItem>
       {CATEGORIAS_CONFIGURACOES.map((categoria) => {
-        const { valor, rotulo } = categoria;
-        const icone = ICONES_CATEGORIAS[valor];
-        if (!("secoes" in categoria)) {
-          return (
-            <ListItem key={valor} disablePadding>
-              <OpcaoGaveta
-                rotulo={rotulo}
-                icone={icone}
-                atual={atual === valor}
-                onEscolher={() => onEscolher(categoria.valor)}
-              />
-            </ListItem>
-          );
-        }
-        const aberto = expandida === valor;
-        const idGrupo = `${id}-${valor}`;
+        const rotuloGrupo =
+          categoria.valor === "planilhas"
+            ? "Integrações"
+            : categoria.valor === "dados"
+              ? "Sistema"
+              : categoria.rotulo;
+        const secoes =
+          "secoes" in categoria
+            ? categoria.secoes
+            : [{ valor: categoria.valor, rotulo: categoria.rotulo }];
+        const icone = ICONES_CATEGORIAS[categoria.valor];
         return (
-          <ListItem key={valor} disablePadding sx={{ display: "block" }}>
-            <OpcaoGaveta
-              rotulo={rotulo}
-              icone={icone}
-              indicador={
-                aberto ? iconeSimbolo("keyboard_arrow_down") : iconeSimbolo("chevron_right")
-              }
-              atual={!aberto && valor === categoriaAtual}
-              destacado={valor === categoriaAtual}
-              expandido={aberto}
-              controla={idGrupo}
-              onEscolher={() => onExpandir(aberto ? null : valor)}
-            />
-            <List
-              id={idGrupo}
-              aria-label={rotulo}
-              disablePadding
-              hidden={!aberto}
-              sx={{ ...ESTILO_LISTA_GAVETA, pl: 3.75, pt: 0.5, "&[hidden]": { display: "none" } }}
-            >
-              {categoria.secoes.map((secao) => (
-                <ListItem key={secao.valor} disablePadding>
-                  <OpcaoGaveta
-                    rotulo={secao.rotulo}
-                    atual={aberto && atual === secao.valor}
-                    onEscolher={() => onEscolher(secao.valor)}
-                  />
-                </ListItem>
-              ))}
-            </List>
-          </ListItem>
+          <Fragment key={categoria.valor}>
+            <ListItem disablePadding sx={{ pt: 2, pb: 0.5 }}>
+              <Typography variant="overline" color="text.secondary" sx={{ px: 2 }}>
+                {rotuloGrupo}
+              </Typography>
+            </ListItem>
+            {secoes.map((secao) => (
+              <ListItem key={secao.valor} disablePadding>
+                <OpcaoGaveta
+                  rotulo={secao.rotulo}
+                  icone={icone}
+                  atual={atual === secao.valor}
+                  onEscolher={() => onEscolher(secao.valor)}
+                />
+              </ListItem>
+            ))}
+          </Fragment>
         );
       })}
     </>

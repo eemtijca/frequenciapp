@@ -129,20 +129,13 @@ export async function selecionarCategoriaConfiguracoes(
     return;
   }
   const nav = await exporConfiguracoes(page);
-  const grupo = nav.getByRole("button", { name: categoria, exact: true });
-  if ((await grupo.getAttribute("aria-expanded")) !== null) {
-    if ((await grupo.getAttribute("aria-expanded")) !== "true") await grupo.click();
-    const lista = nav.getByRole("list", { name: categoria, exact: true });
-    const atual = lista.locator('button[aria-current="page"]');
-    const opcao = secao
-      ? lista.getByRole("button", { name: secao, exact: true })
-      : (await atual.count())
-        ? atual
-        : lista.getByRole("button").first();
-    await opcao.click();
-  } else {
-    await grupo.click();
-  }
+  const primeiraSecao: Record<string, string> = {
+    Escola: "Geral",
+    Horários: "Aulas",
+    "Acesso e avisos": "Diretores",
+  };
+  const alvo = secao ?? primeiraSecao[categoria] ?? categoria;
+  await nav.getByRole("button", { name: alvo, exact: true }).click();
   await expect(menuMovel(page)).toBeHidden();
   await conferirCategoriaConfiguracoes(page, categoria);
 }

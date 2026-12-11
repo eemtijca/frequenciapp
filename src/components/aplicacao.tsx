@@ -1269,12 +1269,9 @@ export default function Aplicacao({
                 ) : ehAdmin && estado.nivel === "configuracoes" ? (
                   <OpcoesConfiguracoes
                     atual={visao === "gestao" && emConfiguracoes ? destinoConfiguracoes : null}
-                    expandida={estado.categoria}
-                    onExpandir={(categoria) => niveis.expandir(categoria, movel)}
-                    onEscolher={(configuracao) => {
-                      niveis.expandir(estado.categoria, false);
-                      escolherDestino({ visao: "gestao", configuracao }, fecharMenu);
-                    }}
+                    onEscolher={(configuracao) =>
+                      escolherDestino({ visao: "gestao", configuracao }, fecharMenu)
+                    }
                     onVoltar={() =>
                       mudarNivel({ nivel: "gestao", foco: "configuracoes", sentido: "voltar" })
                     }
