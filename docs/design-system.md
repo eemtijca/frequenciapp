@@ -1,11 +1,11 @@
 # Design system
 
-Contrato visual do FrequenciApp depois da migração para Material UI v9. A decisão e as alternativas estão no [ADR-081](adr/081-material-ui-e-tema-dos-templates.md). O comportamento das telas continua descrito em [interface.md](interface.md).
+Contrato visual do FrequenciApp sobre Material UI v9, com tokens próprios em `src/theme`. A base do tema está no [ADR-081](adr/081-material-ui-e-tema-dos-templates.md) e os avisos e ícones no [ADR-099](adr/099-avisos-em-toast-e-icones-de-simbolos.md). O comportamento das telas continua descrito em [interface.md](interface.md).
 
 ## Princípios
 
 - Uma única fonte de verdade para cor, tipografia, espaçamento, largura, raio e elevação.
-- Material Design 2 como referência de layout e Material UI v9 como implementação mantida.
+- Sistema de design próprio sobre Material UI v9, com tokens únicos em `src/theme`.
 - Verde institucional na marca, sem substituir as cores semânticas de falta, justificada, alerta, sucesso, informação, aviso e erro.
 - Toda tela usa os mesmos componentes de página, cartão, formulário, tabela e diálogo.
 - Acessibilidade faz parte do componente, não é um ajuste posterior.
@@ -36,13 +36,13 @@ Regras:
 
 ## Breakpoints e larguras
 
-| Token | Valor | Uso                                 |
-| ----- | ----- | ----------------------------------- |
-| `xs`  | 0     | celular                             |
-| `sm`  | 600   | tablet pequeno                      |
-| `md`  | 905   | gaveta permanente e conteúdo de 840 |
-| `lg`  | 1240  | conteúdo de 1040                    |
-| `xl`  | 1440  | margens flexíveis até 200 px        |
+| Token | Valor | Uso                                                                      |
+| ----- | ----- | ------------------------------------------------------------------------ |
+| `xs`  | 0     | celular                                                                  |
+| `sm`  | 600   | tablet pequeno                                                           |
+| `md`  | 905   | rail permanente, conteúdo de 840 e início da barra inferior abaixo disso |
+| `lg`  | 1240  | conteúdo de 1040                                                         |
+| `xl`  | 1440  | margens flexíveis até 200 px                                             |
 
 Larguras de conteúdo:
 
@@ -56,70 +56,74 @@ A largura de 1280 px é a única exceção. Nenhuma outra tela cria `max-w-*`, `
 
 ## Tipografia
 
-A família é Plus Jakarta Sans, carregada por `next/font/google` com a variável `--font-jakarta`. A pilha de fallback é `var(--font-jakarta), "Plus Jakarta Sans", sans-serif`. Valores monoespaçados usam JetBrains Mono em `--font-jetbrains-mono`.
+A família de texto é Instrument Sans, carregada por `next/font/google` com a variável `--font-instrument`. Títulos e destaques usam Wix Madefor Display em `--font-wix`. Valores monoespaçados usam Red Hat Mono em `--font-red-hat-mono`, sempre com numerais tabulares onde há alinhamento.
 
 | Variante    | Tamanho | Peso | Altura de linha | Uso                                      |
 | ----------- | ------- | ---- | --------------- | ---------------------------------------- |
-| `h1`        | 48 px   | 600  | 1.2             | título de entrada e destaque excepcional |
-| `h2`        | 36 px   | 600  | 1.2             | título de página                         |
-| `h3`        | 30 px   | 400  | 1.2             | seção ampla                              |
-| `h4`        | 24 px   | 600  | 1.5             | indicador principal e título de cartão   |
-| `h5`        | 20 px   | 600  | padrão          | subtítulo de seção                       |
-| `h6`        | 18 px   | 600  | padrão          | título de bloco                          |
-| `subtitle1` | 18 px   | 400  | padrão          | apoio de título                          |
-| `subtitle2` | 14 px   | 500  | padrão          | rótulo de grupo                          |
-| `body1`     | 14 px   | 400  | 1.5             | texto corrente                           |
-| `body2`     | 14 px   | 400  | 1.5             | texto secundário                         |
-| `caption`   | 12 px   | 400  | padrão          | legenda, ajuda e metadado                |
-| `button`    | 14 px   | 500  | padrão          | rótulo de botão, sem caixa alta          |
+| `h1`        | 28 px   | 700  | 1.214           | título de página com Wix Madefor Display |
+| `h2`        | 22 px   | 600  | 1.273           | título de seção com Wix Madefor Display  |
+| `h3`        | 20 px   | 600  | 1.4             | seção ampla                              |
+| `h4`        | 18 px   | 600  | 1.333           | indicador principal e título de cartão   |
+| `h5`        | 16 px   | 600  | 1.375           | subtítulo de seção                       |
+| `h6`        | 15 px   | 600  | 1.333           | título de bloco                          |
+| `subtitle1` | 15 px   | 600  | 1.333           | apoio de título                          |
+| `subtitle2` | 14 px   | 600  | 1.286           | rótulo de grupo                          |
+| `body1`     | 15 px   | 400  | 1.467           | texto corrente                           |
+| `body2`     | 14 px   | 400  | 1.429           | texto secundário                         |
+| `caption`   | 12 px   | 400  | 1.333           | legenda, ajuda e metadado                |
+| `button`    | 14 px   | 600  | 1.286           | rótulo de botão, sem caixa alta          |
 
 Regras:
 
-- `h1` usa `letter-spacing` de -0.5 px e é reservado à Entrada e a destaques excepcionais.
-- Cada página tem um único `h1` ou `h2` visível, conforme a hierarquia do documento.
+- `h1` e `h2` usam Wix Madefor Display; o restante usa Instrument Sans. Destaques maiores, como o título da Entrada no desktop, usam 40 px com altura de linha de 46 px.
+- Cada página tem um único `h1` visível por faixa de tamanho, conforme a hierarquia do documento.
 - `textTransform` é `none`. Nenhum botão ou aba usa caixa alta automática.
-- Números de tabela, contadores, datas, percentuais e indicadores usam `font-variant-numeric: tabular-nums`.
+- Números de tabela, contadores, datas, percentuais e indicadores usam `font-variant-numeric: tabular-nums`, com Red Hat Mono quando a coluna precisa de alinhamento rígido.
 - O texto corrente não desce abaixo de 14 px. Texto de 12 px fica restrito a legenda, ajuda e metadado.
 
 ## Cores e semântica
 
-### Escala verde
+### Escala verde e superfícies tonais
 
-| Token       | HSL                  | Uso principal                                            |
-| ----------- | -------------------- | -------------------------------------------------------- |
-| `brand.50`  | `hsl(158, 55%, 96%)` | fundo suave e texto sobre verde escuro                   |
-| `brand.100` | `hsl(158, 50%, 92%)` | fundo de destaque                                        |
-| `brand.200` | `hsl(158, 45%, 82%)` | borda e estado suave                                     |
-| `brand.300` | `hsl(158, 45%, 66%)` | `primary.main` no tema escuro e texto escuro sobre verde |
-| `brand.400` | `hsl(158, 50%, 49%)` | `primary.main` no tema escuro                            |
-| `brand.500` | `hsl(158, 55%, 42%)` | `primary.light` no tema claro                            |
-| `brand.600` | `hsl(158, 55%, 35%)` | estado e apoio do botão verde                            |
-| `brand.700` | `hsl(158, 60%, 28%)` | `primary.main` no tema claro e fundo do botão verde      |
-| `brand.800` | `hsl(158, 65%, 18%)` | texto e contraste                                        |
-| `brand.900` | `hsl(158, 70%, 10%)` | texto e contraste máximo                                 |
+| Token       | Valor     | Uso principal                                        |
+| ----------- | --------- | ---------------------------------------------------- |
+| `brand.50`  | `#FFFFFF` | texto sobre verde escuro                             |
+| `brand.100` | `#D9F9E1` | fundo suave de seleção (`secondary-container` claro) |
+| `brand.200` | `#B9EACB` | borda suave                                          |
+| `brand.300` | `#8AD7A9` | `primary.main` no tema escuro                        |
+| `brand.400` | `#35A06B` | apoio de gráficos e estados                          |
+| `brand.500` | `#1B6B46` | `primary-container` claro e `primary.light` escuro   |
+| `brand.600` | `#14603E` | estado e apoio do botão verde                        |
+| `brand.700` | `#005232` | `primary.main` no tema claro e fundo do botão verde  |
+| `brand.800` | `#00422A` | texto e contraste                                    |
+| `brand.900` | `#003921` | texto sobre o verde claro do tema escuro             |
+
+As superfícies claras vão de `#F7FAF5` (fundo) a `#FFFFFF` (cartão elevado), passando por `#F1F5EF`, `#EBEFE9` e `#E6E9E4`. As escuras vão de `#101411` (fundo) a `#0B0F0C` (cartão mais baixo), passando por `#181D19`, `#1C211D` e `#272B28`. O contorno estrutural é `#C4C7C2` no claro e `#3F4942` no escuro.
 
 ### Papéis semânticos
 
-| Papel         | Cor                  | Uso                                   |
-| ------------- | -------------------- | ------------------------------------- |
-| `primary`     | verde institucional  | marca, seleção e foco                 |
-| `secondary`   | verde institucional  | compatibilidade com ações já migradas |
-| `falta`       | vermelho             | falta sem justificativa               |
-| `justificada` | azul próprio         | falta justificada e informação        |
-| `alerta`      | âmbar                | atenção, limite e benefício           |
-| `success`     | verde do template    | confirmação e conclusão               |
-| `info`        | azul separado        | informação neutra                     |
-| `warning`     | laranja do template  | aviso e atenção                       |
-| `error`       | vermelho do template | erro e ação destrutiva                |
+| Papel         | Cor                                      | Uso                                   |
+| ------------- | ---------------------------------------- | ------------------------------------- |
+| `primary`     | `#005232` no claro e `#8AD7A9` no escuro | marca, seleção e foco                 |
+| `secondary`   | `#496553` no claro e `#AFCEB8` no escuro | compatibilidade com ações já migradas |
+| `falta`       | vermelho                                 | falta sem justificativa               |
+| `justificada` | azul próprio                             | falta justificada e informação        |
+| `alerta`      | âmbar                                    | atenção, limite e benefício           |
+| `success`     | verde de presença                        | confirmação, conclusão e Presente (P) |
+| `info`        | azul separado                            | informação neutra                     |
+| `warning`     | âmbar do pendente                        | aviso e atenção                       |
+| `error`       | vermelho do template                     | erro e ação destrutiva                |
+
+Os estados de frequência usam pares fundo suave e texto forte: Presente em `#DCFCE7` e `#14532D`, Falta em `#FEE2E2` e `#7F1D1D`, Falta justificada em `#DBEAFE` e `#1E3A8A` e pendente em `#FEF3C7` e `#78350F`, com equivalentes escuros sobre superfícies escuras dos mesmos matizes.
 
 Regras:
 
-- O tema claro usa fundo `#f6f6f6`, papel branco e texto grafite. O escuro usa fundo `#141413`, papel `#1f1e1d` e texto claro.
+- O tema claro usa fundo `#F7FAF5`, papel `#FFFFFF` e texto `#181D19`. O escuro usa fundo `#101411`, papel `#0B0F0C` e texto `#E0E3DE`.
 - `divider` separa superfícies e seções. `bordaControle` delimita campos: precisa de contraste suficiente mesmo em repouso.
 - `secondary` usa a mesma família verde, com contraste validado.
 - `justificada` e `info` usam azul próprio e nunca o verde da marca.
-- `success` usa a escala verde do template e precisa ser distinguível de `primary` em ambos os temas.
-- `warning` e `alerta` usam a escala laranja e âmbar do template.
+- `success` é distinguível de `primary` em ambos os temas.
+- `warning` e `alerta` usam a escala âmbar.
 - `error` e `falta` usam a escala vermelha. O vermelho é estritamente semântico e não decora a interface.
 - Nenhuma cor é escrita diretamente no componente. Cores vêm de `theme.vars.palette` e dos tokens de `src/theme/paleta.ts`.
 
@@ -127,7 +131,7 @@ Regras:
 
 - Texto normal tem no mínimo 4,5:1.
 - Texto grande, componentes, bordas funcionais, ícones e foco têm no mínimo 3:1.
-- A ação principal usa o verde sólido `brand.700` com texto `brand.50` nos dois temas. O anel de foco é independente do preenchimento.
+- A ação principal usa o verde sólido `brand.700` com texto branco nos dois temas. O anel de foco é independente do preenchimento.
 - `success` é comparado com `primary`, não com um passo isolado da escala.
 - `justificada` é comparada com `primary` e com `falta` nos dois temas, inclusive sob simulação de daltonismo.
 - O contorno sólido de foco usa a cor primária do tema e deve atingir 3:1 contra o fundo adjacente.
@@ -193,7 +197,8 @@ Regras:
 
 - Largura máxima de 560 px.
 - Padding de 24 px.
-- Raio de 10 px, conforme o template.
+- Raio de 16 px.
+- Avisos globais usam toast no canto inferior direito, em largura total no celular acima da barra inferior, com selo tonal por severidade, limite de três e ações nos tokens do tema.
 - `DialogTitle`, `DialogContent` e `DialogActions` ficam separados.
 - No celular, formulários longos usam `fullScreen`.
 - A ação destrutiva ou de decisão usa `role="alertdialog"`, com `aria-labelledby` e `aria-describedby`.
@@ -210,7 +215,9 @@ Regras:
 | ------------------------- | ---------------------------------- |
 | Barra superior no celular | 56 px                              |
 | Barra superior no desktop | 64 px                              |
-| Gaveta                    | 256 px                             |
+| Gaveta (rail)             | 240 px                             |
+| Barra inferior no celular | 64 px + área segura                |
+| Folha Mais                | até 92% da altura da janela        |
 | Item de navegação         | 48 px de altura e 16 px de padding |
 | Lista de uma linha        | 48 px                              |
 | Lista de duas linhas      | 64 px                              |
@@ -219,14 +226,14 @@ Regras:
 
 Regras:
 
-- A gaveta é permanente a partir de 905 px e modal abaixo disso. No desktop, ela reserva seus 256 px uma vez, ao lado do conteúdo. O esqueleto de carregamento reserva a mesma coluna a partir desse ponto, para o conteúdo não saltar 256 px quando o shell aparece.
+- O rail é permanente a partir de 905 px, com 240 px reservados uma vez ao lado do conteúdo e os destinos agrupados em Diário, Acadêmico, Análise e Gestão. O esqueleto de carregamento reserva a mesma coluna a partir desse ponto, para o conteúdo não saltar quando o shell aparece. Abaixo de 905 px, a barra inferior adaptativa e a folha Mais substituem a gaveta.
 - A barra superior tem `Toolbar` com a altura da faixa.
 - O item ativo usa `aria-current="page"` e o destaque verde suave. Se a seção ativa estiver recolhida, a categoria visível assume essa indicação até a seção reaparecer.
-- O menu móvel contém o foco. Escape, o botão Fechar menu e toque fora devolvem o foco a Abrir menu. Escolher um destino final ou ampliar para desktop leva o foco ao título ativo. Avisos de pendência e ações da conta transferem o foco ao próprio diálogo.
+- A folha Mais contém o foco. Escape, o botão Fechar menu, o toque fora e o deslize para baixo a partir do cabeçalho devolvem o foco ao botão Mais. Escolher um destino final ou ampliar para desktop leva o foco ao título ativo. Avisos de pendência e ações da conta transferem o foco ao próprio diálogo. A folha achata os destinos de Relatórios, os cadastros da Gestão e as seções de Configurações, com visibilidade por papel e configuração, cartão de contexto por rascunho, feriado ou cobertura do dia e estado de conexão ao vivo.
 - O conteúdo começa depois de um espaçador de `Toolbar`, sem `margin-top` mágico.
 - A faixa offline fica abaixo da barra superior e acima do conteúdo.
 - A barra de salvamento fica dentro do fluxo do conteúdo, como rodapé fixo com safe area, e nunca flutua sobre a lista sem reservar espaço.
-- Cartões não têm sombra. A sombra base fica restrita a menus, popovers, diálogos e avisos.
+- Cartões têm borda discreta sobre o fundo tonal; a sombra ambiente suave fica restrita a cartões interativos, menus, popovers, diálogos e avisos.
 
 ### Componentes de composição
 
@@ -257,17 +264,17 @@ Regras de composição:
 
 ### Entrada
 
-- Layout `sign-in-side`, com conteúdo de marca e destaques à esquerda e cartão de entrada à direita no desktop.
-- No celular, a marca, o título e o formulário ficam em uma coluna, centralizados.
-- Fundo neutro sem gradiente e seletor de tema no canto superior direito.
+- Painel verde forest à esquerda no desktop, com marca, frase de apresentação e três destaques alinhados à esquerda; cartão de entrada à direita, com título Acessar painel e botão Entrar no sistema.
+- No celular, cabeçalho verde com cantos inferiores arredondados, marca, frase de apresentação e cartão sobreposto ao cabeçalho.
+- Seletor de tema no canto superior direito, branco sobre o verde no celular.
 - Campos de e-mail ou identificador, senha, manter conectado e aviso de erro.
 - Links do repositório, documentação da API, Sobre, privacidade e FrequenciBI.
 - Nenhum login social, texto de demonstração ou dado fictício.
 
 ### Painel
 
-- Cabeçalho com data, setas, Hoje e Atualizar tela.
-- Cartões de Infrequência e Cobertura do dia lado a lado.
+- Cabeçalho Resumo da escola, com descrição, data, setas, Hoje e Atualizar tela.
+- Cartões separados de Infrequência e Cobertura do dia, com selo de estado; cartão âmbar de Pendências na Seduc quando há registros parciais aguardando envio no dia, ligando para a Chamada Parcial.
 - Um cartão de gráfico por vez, com seletor de gráfico e botões Anterior e Próximo.
 - Ordem dos gráficos: Escola, séries, Personalizado e Desistentes.
 - Gráficos em MUI X, com legenda e descrição acessível.
@@ -276,7 +283,7 @@ Regras de composição:
 
 ### Chamada
 
-- No desktop, seletor de turma em cartão lateral de 3 ou 4 colunas e lista em 8 ou 9 colunas.
+- A partir de 1240 px, lista à esquerda em 7 colunas e painel lateral fixo à direita com seletor de turma, data, resumo e salvamento; abaixo disso, seletor acima da lista.
 - No celular, o seletor fica acima da lista.
 - Linhas de aluno de 52 a 64 px, com P, F, FJ e D e `aria-pressed`.
 - A linha inteira é o alvo de toque. O alvo mínimo é 48 dp.
@@ -458,7 +465,7 @@ A decisão completa, as alternativas e as consequências estão no [ADR-081](adr
 - [ADR-081: Material UI e o tema dos templates oficiais](adr/081-material-ui-e-tema-dos-templates.md).
 - [Issue #532](https://github.com/eemtijca/frequenciapp/issues/532): decisões de layout, medidas, cores, acessibilidade e licença.
 - [AppTheme.tsx no tag v9.5.0](https://github.com/mui/material-ui/blob/v9.5.0/docs/data/material/getting-started/templates/shared-theme/AppTheme.tsx): variáveis CSS, esquemas de cor e provider.
-- [themePrimitives.ts no tag v9.5.0](https://github.com/mui/material-ui/blob/v9.5.0/docs/data/material/getting-started/templates/shared-theme/themePrimitives.ts): tipografia, forma, paleta e sombras. O template usa Inter; o projeto mantém Plus Jakarta Sans e JetBrains Mono.
+- [themePrimitives.ts no tag v9.5.0](https://github.com/mui/material-ui/blob/v9.5.0/docs/data/material/getting-started/templates/shared-theme/themePrimitives.ts): tipografia, forma, paleta e sombras. O template usa Inter; o projeto mantém Instrument Sans, Wix Madefor Display e Red Hat Mono.
 - [inputs.tsx no tag v9.5.0](https://github.com/mui/material-ui/blob/v9.5.0/docs/data/material/getting-started/templates/shared-theme/customizations/inputs.tsx): botões de 36 e 40 px, foco de 3 px e campos.
 - [feedback.tsx no tag v9.5.0](https://github.com/mui/material-ui/blob/v9.5.0/docs/data/material/getting-started/templates/shared-theme/customizations/feedback.tsx): diálogo com raio 10, alerta e progresso.
 - [dataDisplay.tsx no tag v9.5.0](https://github.com/mui/material-ui/blob/v9.5.0/docs/data/material/getting-started/templates/shared-theme/customizations/dataDisplay.tsx): chips, tabelas e ícones.

@@ -25,6 +25,12 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Alterado
 
+- Novo sistema de design visual em todas as telas: tokens forest sobre superfícies tonais claras e escuras, tipografia Wix Madefor Display, Instrument Sans e Red Hat Mono e ícones Material Symbols em toda a interface, com remoção de `@mui/icons-material`.
+- Navegação refeita: rail desktop agrupado em Diário, Acadêmico, Análise e Gestão; no celular, barra inferior adaptativa por papel e folha Mais dinâmica substituindo a gaveta lateral, com destinos de Relatórios, Gestão e Configurações achatados, contexto por papel, configuração, dia, rascunhos e conexão, foco contido e retorno ao botão Mais.
+- Avisos globais em React-Toastify com o visual do novo sistema, mantendo fila, durações, escopo por sessão e a ação de tentar novamente; o alerta embutido de tela continua no Material UI.
+- Painel com cartões separados de Infrequência, Cobertura e Pendências na Seduc, e Chamada com painel lateral a partir de 1240 px.
+- Galeria de imagens removida do repositório: permanecem versionadas apenas as quatro capturas exibidas no README, regeneradas no novo visual.
+
 - A retomada da reconfiguração do cron recusa uma agenda de backup incompatível com o formato vigente e preserva a intenção para revisão administrativa. As sondas do cron Go usam o cliente de sistema com ambiente mínimo, sem mudar a recarga do cron legado.
 
 - O comando de diagnóstico da manutenção em Go passa a ficar em `cmd/frequenciapp-manutencao`, com a leitura dos retratos em `internal/diagnostico`. A saída, os códigos de saída e o comportamento não mudam.

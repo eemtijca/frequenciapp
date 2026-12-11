@@ -56,10 +56,6 @@ Para experimentar localmente com dados sintéticos, siga a seção [Começando](
   </a>
 </p>
 
-<p align="center">
-  <a href="docs/imagens/README.md">Ver a galeria de capturas</a>
-</p>
-
 ## Recursos
 
 - **Chamada diária**: turmas por toque, data com navegação por setas, busca por nome, resumo ao vivo e salvamento com rascunho local. A falta pode receber um código de justificativa e vira FJ; o acumulado do aluno aparece na lista e no resumo de faltas.
@@ -165,17 +161,16 @@ As camadas, o fluxo de requisição e as decisões registradas estão em [docs/a
 
 ## Testes e qualidade
 
-| Comando                     | Efeito                                                   |
-| --------------------------- | -------------------------------------------------------- |
-| `pnpm run format:check`     | Prettier em modo verificação.                            |
-| `pnpm run lint`             | ESLint com regras estritas.                              |
-| `pnpm run tsc`              | Verificação de tipos sem emissão.                        |
-| `pnpm run test:unit`        | Testes de unidade e guarda editorial.                    |
-| `pnpm run test:api`         | Contratos de API com o aplicativo no ar.                 |
-| `pnpm run test:e2e:docker`  | Ponta a ponta na imagem oficial, com o aplicativo no ar. |
-| `pnpm run test:pwa:docker`  | PWA contra o build de produção.                          |
-| `pnpm run capturas:readme`  | Regenera as capturas do README em `docs/imagens/`.       |
-| `pnpm run capturas:galeria` | Regenera a galeria completa e o manifesto de capturas.   |
+| Comando                    | Efeito                                                   |
+| -------------------------- | -------------------------------------------------------- |
+| `pnpm run format:check`    | Prettier em modo verificação.                            |
+| `pnpm run lint`            | ESLint com regras estritas.                              |
+| `pnpm run tsc`             | Verificação de tipos sem emissão.                        |
+| `pnpm run test:unit`       | Testes de unidade e guarda editorial.                    |
+| `pnpm run test:api`        | Contratos de API com o aplicativo no ar.                 |
+| `pnpm run test:e2e:docker` | Ponta a ponta na imagem oficial, com o aplicativo no ar. |
+| `pnpm run test:pwa:docker` | PWA contra o build de produção.                          |
+| `pnpm run capturas:readme` | Regenera as capturas do README em `docs/imagens/`.       |
 
 A convenção das suítes está em [docs/testes.md](docs/testes.md) e [tests/README.md](tests/README.md).
 

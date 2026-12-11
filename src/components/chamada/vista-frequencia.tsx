@@ -200,8 +200,8 @@ function BarraSalvamento({ children, ref }: { children: ReactNode; ref: Ref<HTML
       aria-label="Barra de salvamento"
       elevation={0}
       sx={(theme) => ({
-        position: { xs: "sticky", xl: "static" },
-        bottom: { xs: 0, xl: "auto" },
+        position: { xs: "sticky", lg: "static" },
+        bottom: { xs: 0, lg: "auto" },
         zIndex: theme.zIndex.appBar,
         display: "flex",
         alignItems: "center",
@@ -293,7 +293,7 @@ export default function VistaFrequencia({
   const [motivoHistorico, setMotivoHistorico] = useState("");
   const [erroHistorico, setErroHistorico] = useState("");
   const semMovimento = !useAnimacoesDaInterface().animacoesAtivas;
-  const painelLateral = useMediaQuery((tema: Theme) => tema.breakpoints.up("xl"));
+  const painelLateral = useMediaQuery((tema: Theme) => tema.breakpoints.up("lg"));
 
   const restaurarFocoDaBarra = useCallback((acao: string | null | undefined) => {
     if (acao !== "salvar" && acao !== "descartar") return;
@@ -1439,17 +1439,17 @@ export default function VistaFrequencia({
           sx={{ alignItems: "flex-start", paddingBottom: "var(--reserva-aviso-chamada, 0px)" }}
         >
           <Grid
-            size={{ xs: 4, sm: 8, md: 12, xl: nav.resumo ? "auto" : 5 }}
+            size={{ xs: 4, sm: 8, md: 12, lg: nav.resumo ? "auto" : 5 }}
             data-coluna="painel"
             sx={{
               display: "flex",
               flexDirection: "column",
               gap: nav.resumo ? 2 : 1,
               minWidth: 0,
-              order: { xs: 1, xl: 2 },
-              position: { xl: "sticky" },
-              top: { xl: 16 },
-              ...(nav.resumo ? { width: { xl: "20rem" } } : {}),
+              order: { xs: 1, lg: 2 },
+              position: { lg: "sticky" },
+              top: { lg: 16 },
+              ...(nav.resumo ? { width: { lg: "20rem" } } : {}),
             }}
           >
             {turmas.length > 1 && (
@@ -1745,14 +1745,14 @@ export default function VistaFrequencia({
 
           <Grid
             ref={colunaAlunosRef}
-            size={{ xs: 4, sm: 8, md: 12, xl: nav.resumo ? "grow" : 7 }}
+            size={{ xs: 4, sm: 8, md: 12, lg: nav.resumo ? "grow" : 7 }}
             data-coluna="lista"
             sx={{
               display: "flex",
               flexDirection: "column",
               gap: nav.resumo ? 2 : 1,
               minWidth: 0,
-              order: { xs: 2, xl: 1 },
+              order: { xs: 2, lg: 1 },
             }}
           >
             {nav.resumo && nav.semana ? (
