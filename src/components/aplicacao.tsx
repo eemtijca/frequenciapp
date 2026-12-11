@@ -557,16 +557,18 @@ export default function Aplicacao({
 
   // O fechamento do modal e a prontidão do destino podem ocorrer em qualquer ordem.
   const tentarFocarVisaoAtiva = useCallback(() => {
-    const destino = destinoAguardadoRef.current;
-    if (
-      !destino ||
-      !correspondeAoDestino(destino) ||
-      pagerRef.current?.inert ||
-      raizRef.current?.hasAttribute("data-gaveta-aberta")
-    )
-      return;
-    destinoAguardadoRef.current = null;
-    focarTituloAtivo(conteudoRef.current);
+    const tentar = () => {
+      const destino = destinoAguardadoRef.current;
+      if (!destino || !correspondeAoDestino(destino)) return;
+      if (pagerRef.current?.inert) {
+        requestAnimationFrame(tentar);
+        return;
+      }
+      if (raizRef.current?.hasAttribute("data-gaveta-aberta")) return;
+      destinoAguardadoRef.current = null;
+      focarTituloAtivo(conteudoRef.current);
+    };
+    tentar();
   }, [correspondeAoDestino]);
   const aoFinalizarTroca = useCallback(() => {
     const emTroca = destinoEmTrocaRef.current;
@@ -1594,7 +1596,10 @@ export default function Aplicacao({
         <BarraInferiorMobile
           itens={itensBarra}
           visaoAtual={visao}
-          aoEscolher={(alvo) => escolherDestino({ visao: alvo }, undefined, true)}
+          aoEscolher={(alvo) => {
+            escolherDestino({ visao: alvo }, undefined, true);
+            if (alvo === visao) focarTituloAtivo(conteudoRef.current);
+          }}
           maisAberto={folhaMaisAberta}
           maisPendente={pendencias.length > 0 || configuracaoPendente}
           aoAbrirMais={() => {

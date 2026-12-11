@@ -150,34 +150,33 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
     });
   }
 
+  const academico: ItemFolhaMais[] = [];
   if (!somenteConsulta) {
-    const academico: ItemFolhaMais[] = [
-      {
-        rotulo: "Horários",
-        icone: "calendar_month",
-        destino: { visao: "horarios" },
-        ativo: visaoAtual === "horarios",
-        pendente: entrada.pendenteHorarios || undefined,
-      },
-    ];
-    if (podeOperar) {
-      academico.push({
-        rotulo: "Provas",
-        icone: "fact_check",
-        destino: { visao: "provas" },
-        ativo: visaoAtual === "provas",
-      });
-    }
-    if (!ehAdmin) {
-      academico.push({
-        rotulo: "Alunos",
-        icone: "groups",
-        destino: { visao: "alunos" },
-        ativo: visaoAtual === "alunos",
-      });
-    }
-    grupos.push({ titulo: "Acadêmico", itens: academico });
+    academico.push({
+      rotulo: "Horários",
+      icone: "calendar_month",
+      destino: { visao: "horarios" },
+      ativo: visaoAtual === "horarios",
+      pendente: entrada.pendenteHorarios || undefined,
+    });
   }
+  if (podeOperar || somenteConsulta) {
+    academico.push({
+      rotulo: "Provas",
+      icone: "fact_check",
+      destino: { visao: "provas" },
+      ativo: visaoAtual === "provas",
+    });
+  }
+  if (!ehAdmin && !somenteConsulta) {
+    academico.push({
+      rotulo: "Alunos",
+      icone: "groups",
+      destino: { visao: "alunos" },
+      ativo: visaoAtual === "alunos",
+    });
+  }
+  if (academico.length > 0) grupos.push({ titulo: "Acadêmico", itens: academico });
 
   const permitidosRelatorios: readonly DestinoRelatorios[] = somenteConsulta
     ? ["grade", "aluno"]

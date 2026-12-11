@@ -12,6 +12,7 @@ import Typography from "@mui/material/Typography";
 import type { Theme } from "@mui/material/styles";
 import type { Identidade } from "@/domain/usuarios";
 import { MenuConta, type AcaoConta } from "@/components/conta/menu-conta";
+import { BotaoAtualizar } from "@/components/ui/mui/botao-atualizar";
 import { useAnimacoesDaInterface } from "@/theme/animacoes-da-interface";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { Logotipo } from "@/components/ui/mui/logotipo";
@@ -184,6 +185,7 @@ export function FolhaMais({
             <Typography id={tituloId} component="h2" variant="h2" sx={{ flex: 1, minWidth: 0 }}>
               Mais
             </Typography>
+            <BotaoAtualizar variante="texto" />
             <IconButton
               aria-label="Fechar menu"
               onClick={onFechar}
@@ -376,16 +378,25 @@ function ItemFolha({
   primeiro?: boolean;
   aoEscolher: (destino: DestinoFolhaMais) => void;
 }) {
+  const externa = "externa" in item.destino ? item.destino.externa : undefined;
   return (
     <ButtonBase
-      type="button"
-      aria-label={
-        item.pendente
-          ? `${item.acessivel ?? item.rotulo}. Alterações não salvas`
-          : (item.acessivel ?? item.rotulo)
-      }
-      aria-current={item.ativo ? "page" : undefined}
-      onClick={() => aoEscolher(item.destino)}
+      {...(externa
+        ? {
+            component: "a",
+            href: externa,
+            target: "_blank",
+            rel: "noopener noreferrer",
+            "aria-label": `${item.rotulo}, nova aba`,
+          }
+        : {
+            type: "button",
+            "aria-label": item.pendente
+              ? `${item.acessivel ?? item.rotulo}. Alterações não salvas`
+              : (item.acessivel ?? item.rotulo),
+            "aria-current": item.ativo ? "page" : undefined,
+            onClick: () => aoEscolher(item.destino),
+          })}
       sx={(tema) => ({
         display: "grid",
         gridTemplateColumns: "40px minmax(0, 1fr) auto auto",

@@ -104,7 +104,7 @@ describe("construirContextoFolhaMais", () => {
         saidaAntecipada: true,
       }),
     );
-    expect(rotulos(contexto)).toEqual(["Grade", "Por aluno"]);
+    expect(rotulos(contexto)).toEqual(["Provas", "Grade", "Por aluno"]);
   });
 
   it("prioriza rascunho pendente no cartão de contexto", () => {
