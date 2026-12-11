@@ -486,6 +486,22 @@ test(
     );
     assert.match(fs.readFileSync(cronDireto, "utf8"), /backup-banco\.sh/);
     assert.equal(fs.readFileSync(recargas, "utf8"), "reload cron\n");
+    // O template distribuído pelo repositório volta a gerar exatamente uma
+    // linha legada de atualização quando ela está habilitada na reversão.
+    fs.copyFileSync(
+      `${repo}/infra/servidor/cron/servidor.template`,
+      `${app}/infra/servidor/cron/servidor.template`,
+    );
+    ok(
+      executar("/bin/bash", [`${repo}/scripts/servidor/instalar-rotinas.sh`], {
+        ...ambienteDireto,
+        ATUALIZAR_HABILITADO: "true",
+      }),
+      "a reversão com o template distribuído falhou.",
+    );
+    const cronReversao = fs.readFileSync(cronDireto, "utf8");
+    assert.equal(cronReversao.split("atualizar.sh").length - 1, 1);
+    assert.match(cronReversao, /atualizar\.sh" --agendado/);
     fs.rmSync(`${app}/infra`, { recursive: true, force: true });
 
     fs.rmSync(`${estadoLegado}/formato-backup.json`);

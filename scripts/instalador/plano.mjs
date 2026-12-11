@@ -2200,7 +2200,7 @@ export function montarDiagnostico(opcoes) {
   }
 
   const agendadorAtivo = timersAtivos ? "systemd" : cron.linhas > 0 ? "cron" : "nenhum";
-  const agendadorEsperado = configuracao?.agendador ?? "auto";
+  const agendadorEsperado = "cron";
   const agendador = {
     esperado: agendadorEsperado,
     ativo: agendadorAtivo,

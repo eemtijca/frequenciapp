@@ -238,11 +238,11 @@ export function validarConfiguracaoEstatica(configuracao, opcoes = {}) {
       ),
     );
   }
-  if (configuracao.agendador !== "auto" || configuracao.habilitarAtualizacoes) {
+  if (configuracao.habilitarAtualizacoes) {
     avisos.push(
       aviso(
         "A_AGENDADOR_LIMITADO",
-        "O agendador e as atualizações automáticas ficam para a etapa de systemd e cron.",
+        "A atualização automática agendada fica para etapa posterior; o cron de transição não agenda o binário novo.",
         `${DOCUMENTACAO}#aplicar`,
       ),
     );

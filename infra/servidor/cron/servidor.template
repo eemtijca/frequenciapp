@@ -1,4 +1,4 @@
-# Modelo de /etc/cron.d/frequenciapp gerado por scripts/servidor/instalar-rotinas.sh.
+# Modelo de /etc/cron.d/frequenciapp gerado pelo instalador e por instalar-rotinas.sh.
 # O usuário da coluna de execução precisa pertencer ao grupo docker.
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin

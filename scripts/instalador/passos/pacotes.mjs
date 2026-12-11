@@ -17,6 +17,8 @@ const BASE = new Set([
   "gzip",
   "flock",
   "sha256sum",
+  "cron",
+  "strings",
 ]);
 
 function pacotesNecessarios(ctx) {
@@ -103,6 +105,57 @@ function atualizarIndice(ctx, gerenciador) {
   return true;
 }
 
+function servicoCronAtivo(ctx, servico) {
+  const resultado = executarEtapa(ctx, "systemctl", ["is-active", servico], { timeout: 10000 });
+  return resultado.status === 0 && String(resultado.stdout ?? "").trim() === "active";
+}
+
+// Logo após instalar o pacote de cron, o serviço correspondente precisa estar
+// ativo antes de qualquer etapa posterior tocar a pilha. Sem systemd em
+// execução, o caminho é o OpenRC via rc-service.
+function garantirDaemonCronAtivo(ctx) {
+  if (typeof ctx.comandoExiste !== "function") return;
+  const servicos = [];
+  if (ctx.comandoExiste("cron")) servicos.push("cron");
+  if (ctx.comandoExiste("crond")) servicos.push("cronie", "crond");
+  const erro = () =>
+    falha(
+      "E_VALIDACAO",
+      "O pacote de cron foi instalado, mas nenhum serviço correspondente ficou ativo.",
+      {
+        dica: "Ative o serviço de cron do host (cron, crond ou cronie) antes de repetir o comando.",
+        documentacao: "docs/instalador.md#agendador",
+      },
+    );
+  if (!servicos.length) throw erro();
+  if (ctx.comandoExiste("systemctl")) {
+    const sonda = executarEtapa(ctx, "systemctl", ["show-environment"], { timeout: 10000 });
+    if (sonda.status === 0) {
+      for (const servico of servicos) {
+        if (servicoCronAtivo(ctx, servico)) return;
+        const ativacao = executarEtapa(ctx, "systemctl", ["enable", "--now", servico], {
+          timeout: 60000,
+        });
+        if (ativacao.status === 0 && servicoCronAtivo(ctx, servico)) return;
+      }
+      throw erro();
+    }
+  }
+  if (ctx.comandoExiste("rc-service")) {
+    const iniciado = (servico) => {
+      const resultado = executarEtapa(ctx, "rc-service", [servico, "status"], { timeout: 10000 });
+      return String(resultado.stdout ?? "").includes("started");
+    };
+    for (const servico of servicos) {
+      if (iniciado(servico)) return;
+      const ativacao = executarEtapa(ctx, "rc-service", [servico, "start"], { timeout: 60000 });
+      if (ativacao.status === 0 && iniciado(servico)) return;
+    }
+    throw erro();
+  }
+  throw erro();
+}
+
 export function executar(ctx) {
   const auditoria = reauditar(ctx);
   if (!auditoria) {
@@ -185,6 +238,9 @@ export function executar(ctx) {
       dica: "Confira a saída do gerenciador, a rede e o espaço em disco.",
       documentacao: "docs/instalador.md#auditoria-de-pacotes",
     });
+  }
+  if (instalar.some((pacote) => pacote.pacote === "cron")) {
+    garantirDaemonCronAtivo(ctx);
   }
   if (forcar) {
     avisos.push(

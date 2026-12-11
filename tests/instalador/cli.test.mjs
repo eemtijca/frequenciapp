@@ -314,6 +314,24 @@ describe("planejar", () => {
     assert.equal(documento.ok, false);
   });
 
+  it("migra o agendador auto gravado pela versão anterior e recusa o valor removido", () => {
+    const diretorio = temporario();
+    const config = path.join(diretorio, "instalador.json");
+    fs.writeFileSync(config, JSON.stringify({ agendador: "auto" }), "utf8");
+    const migrado = executar(["planejar", "--json", "--config", config]);
+    assert.equal(migrado.status, 0, migrado.stderr);
+
+    fs.writeFileSync(config, JSON.stringify({ agendador: "systemd" }), "utf8");
+    const recusado = executar(["planejar", "--json", "--config", config]);
+    assert.equal(recusado.status, 2);
+    assert.equal(JSON.parse(recusado.stdout).codigo, "E_USO");
+    assert.match(recusado.stdout + recusado.stderr, /somente em cron/);
+
+    const flag = executar(["planejar", "--json", "--agendador", "systemd"]);
+    assert.equal(flag.status, 2);
+    assert.match(flag.stdout + flag.stderr, /--agendador foi removida/);
+  });
+
   it("recusa valor com credencial na configuração", () => {
     const diretorio = temporario();
     const config = path.join(diretorio, "instalador.json");

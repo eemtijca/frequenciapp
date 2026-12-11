@@ -43,7 +43,7 @@ function arvore(diretorio, uid, gid) {
   for (const entrada of fs.readdirSync(diretorio, { withFileTypes: true })) {
     const arquivo = path.join(diretorio, entrada.name);
     if (entrada.isDirectory()) arvore(arquivo, uid, gid);
-    fs.chmodSync(arquivo, entrada.isDirectory() ? 0o755 : 0o644);
+    fs.chmodSync(arquivo, entrada.isDirectory() ? 0o755 : arquivo.endsWith(".sh") ? 0o755 : 0o644);
     fs.chownSync(arquivo, uid, gid);
   }
   fs.chmodSync(diretorio, 0o755);
@@ -140,7 +140,7 @@ function deps(caso) {
     lerDisco: () => ({ livreBytes: 10 * 1024 ** 3, livreGiB: 10 }),
     memoriaTotal: () => 4 * 1024 ** 3,
     esperar: () => {},
-    comandoExiste: (nome) => ["systemctl", "timedatectl"].includes(nome),
+    comandoExiste: (nome) => ["systemctl", "timedatectl", "crontab", "cron", "id"].includes(nome),
     executar(comando, argumentos = [], opcoes = {}) {
       caso.chamadas.push({ comando, argumentos, opcoes });
       // Sem DAC_OVERRIDE, a posse dos diretórios privados de outras etapas é simulada.
@@ -174,7 +174,7 @@ function deps(caso) {
           return ok("loaded\n");
         return ok("active");
       }
-      if (comando === "timedatectl") return ok("America/Fortaleza");
+      if (comando === "timedatectl") return ok("Timezone=America/Fortaleza\n");
       if (comando === "bash" && argumentos[0]?.endsWith("compose.sh")) {
         if (caso.falhaCompose) return { status: 1, stdout: "", stderr: "compose sintético falhou" };
         if (argumentos[1] === "ps" && argumentos.includes("-q")) return ok("db-sintetico");

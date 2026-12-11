@@ -25,6 +25,76 @@ function estadoDivergente(estado, configuracao) {
   return null;
 }
 
+function servicosCron(ctx) {
+  const servicos = [];
+  if (ctx.comandoExiste("cron")) servicos.push("cron");
+  if (ctx.comandoExiste("crond")) servicos.push("cronie", "crond");
+  return servicos;
+}
+
+function systemdEmExecucao(ctx) {
+  if (!ctx.comandoExiste("systemctl")) return false;
+  const resultado = ctx.executar("systemctl", ["show-environment"], { timeout: 10000 });
+  return resultado.status === 0;
+}
+
+function pacotesVaiRodar(ctx) {
+  const ordem = ctx.ordemEtapas ?? [];
+  const indicePacotes = ordem.indexOf("pacotes");
+  if (indicePacotes < 0) return false;
+  if (ctx.desdeEtapa) return ordem.indexOf(ctx.desdeEtapa) <= indicePacotes;
+  if (ctx.retomar) {
+    const etapa = ctx.estadoResultado?.estado?.etapas?.find((item) => item.id === "pacotes");
+    return !(etapa && ["concluida", "pulada"].includes(etapa.estado));
+  }
+  return true;
+}
+
+function erroDaemonCron(mensagem, dica) {
+  return falha("E_VALIDACAO", mensagem, {
+    dica,
+    documentacao: "docs/instalador.md#agendador",
+  });
+}
+
+function verificarDaemonCron(ctx) {
+  if (["controlador", "completo"].includes(ctx.configuracao?.perfil)) return;
+  if (typeof ctx.comandoExiste !== "function" || typeof ctx.executar !== "function") return;
+  const temDaemon = ctx.comandoExiste("cron") || ctx.comandoExiste("crond");
+  if (!temDaemon) {
+    if (pacotesVaiRodar(ctx)) return;
+    throw erroDaemonCron(
+      "O daemon de cron não está instalado e a retomada não passa pela etapa de pacotes.",
+      "Rode o aplicar completo para instalar o pacote de cron ou instale-o manualmente antes de retomar.",
+    );
+  }
+  const servicos = servicosCron(ctx);
+  if (ctx.comandoExiste("systemctl") && systemdEmExecucao(ctx)) {
+    for (const servico of servicos) {
+      const resultado = ctx.executar("systemctl", ["is-active", servico], { timeout: 10000 });
+      if (resultado.status === 0 && String(resultado.stdout ?? "").trim() === "active") return;
+    }
+    throw erroDaemonCron(
+      "O daemon de cron está instalado, mas nenhum serviço correspondente está ativo.",
+      "Ative o serviço de cron do host (cron, crond ou cronie) antes de repetir o comando.",
+    );
+  }
+  if (ctx.comandoExiste("rc-service")) {
+    for (const servico of servicos) {
+      const resultado = ctx.executar("rc-service", [servico, "status"], { timeout: 10000 });
+      if (String(resultado.stdout ?? "").includes("started")) return;
+    }
+    throw erroDaemonCron(
+      "O daemon de cron está instalado, mas nenhum serviço correspondente está iniciado no OpenRC.",
+      "Inicie o serviço com rc-service <serviço> start antes de repetir o comando.",
+    );
+  }
+  throw erroDaemonCron(
+    "Não foi possível comprovar que o daemon de cron está ativo pelo iniciador do host.",
+    "Use um host com systemd ativo ou OpenRC com rc-service, ou ative o daemon antes de repetir.",
+  );
+}
+
 function verificarPortas(ctx, estadoPresente) {
   if (typeof ctx.comandoExiste !== "function" || !ctx.comandoExiste("ss")) {
     return {
@@ -101,6 +171,16 @@ export function executar(ctx) {
       documentacao: "docs/instalador.md#tiers",
     });
   }
+  if (deteccao.gerenciador === "apk") {
+    throw falha(
+      "E_VALIDACAO",
+      "O Alpine usa o dcron, que não lê /etc/cron.d no formato com coluna de usuário exigido pelo FrequenciApp.",
+      {
+        dica: "Use uma distribuição com daemon de cron compatível com o formato de sistema em /etc/cron.d.",
+        documentacao: "docs/instalador.md#agendador",
+      },
+    );
+  }
   if (deteccao.gerenciador === "desconhecido") {
     throw falha("E_PACOTE", "Nenhum gerenciador de pacotes reconhecido foi encontrado.", {
       dica: "Confira a instalação do apt, dnf, pacman, zypper ou apk.",
@@ -147,6 +227,8 @@ export function executar(ctx) {
       documentacao: "docs/instalador.md#retomada",
     });
   }
+
+  verificarDaemonCron(ctx);
 
   const disco = ctx.lerDisco(ctx.raiz);
   if (disco && disco.livreBytes < 2 * 1024 ** 3) {

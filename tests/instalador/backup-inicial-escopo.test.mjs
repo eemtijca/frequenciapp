@@ -244,7 +244,7 @@ function preparar(t, ajustes = {}) {
       resumo: { total: 0, presentes: 0, faltantes: 0, desatualizados: 0 },
       avisos: [],
     }),
-    comandoExiste: (nome) => ["systemctl", "timedatectl"].includes(nome),
+    comandoExiste: (nome) => ["systemctl", "timedatectl", "crontab", "cron", "id"].includes(nome),
     consultarDigest: () => `sha256:${"c".repeat(64)}`,
     adquirirTrava: () => ({ liberar() {} }),
     executar(comando, args = [], opcoes = {}) {
@@ -505,7 +505,14 @@ test("primeiro aplicar aceita recibo íntegro do alvo efetivo e alcança o agend
     }),
   );
   assert.equal(resultado.dados.etapas.find((e) => e.id === "agendador").estado, "concluida");
-  assert.ok(fs.existsSync(path.join(f.raiz, "etc/systemd/system/frequenciapp-backup-banco.timer")));
+  assert.match(
+    fs.readFileSync(path.join(f.raiz, "etc/cron.d/frequenciapp"), "utf8"),
+    /backup-banco\.sh/,
+  );
+  assert.equal(
+    fs.existsSync(path.join(f.raiz, "etc/systemd/system/frequenciapp-backup-banco.timer")),
+    false,
+  );
 });
 
 test("usa o conjunto devolvido pelo produtor mesmo com o ponteiro já avançado", (t) => {

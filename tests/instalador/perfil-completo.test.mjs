@@ -78,7 +78,10 @@ function deps() {
     gravarEstado: () => {},
     gravarArquivoAtomico: () => {},
     comandoExiste: () => true,
-    executar: () => ({ status: 0, stdout: "", stderr: "", erro: null }),
+    executar: (comando, argumentos = []) =>
+      comando === "systemctl" && argumentos[0] === "is-active"
+        ? { status: 0, stdout: "active\n", stderr: "", erro: null }
+        : { status: 0, stdout: "", stderr: "", erro: null },
   };
 }
 

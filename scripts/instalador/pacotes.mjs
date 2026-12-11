@@ -132,6 +132,33 @@ const PACOTES = [
     grupo: "base",
   },
   {
+    id: "cron",
+    comandos: ["crontab", "cron", "crond"],
+    gruposComandos: [["crontab"], ["cron", "crond"]],
+    pacotes: {
+      apt: ["cron"],
+      dnf: ["cronie"],
+      pacman: ["cronie"],
+      zypper: ["cron"],
+      apk: ["dcron"],
+    },
+    minimo: "",
+    grupo: "base",
+  },
+  {
+    id: "strings",
+    comandos: ["strings"],
+    pacotes: {
+      apt: ["binutils"],
+      dnf: ["binutils"],
+      pacman: ["binutils"],
+      zypper: ["binutils"],
+      apk: ["binutils"],
+    },
+    minimo: "",
+    grupo: "base",
+  },
+  {
     id: "docker",
     comandos: ["docker"],
     pacotes: {
@@ -283,7 +310,11 @@ export function auditarPacotes(opcoes = {}) {
     const comandoPresente =
       especificacao.especial === "compose"
         ? consulta.presente
-        : especificacao.comandos.some((comando) => comandoExiste(comando));
+        : especificacao.gruposComandos
+          ? especificacao.gruposComandos.every((grupo) =>
+              grupo.some((comando) => comandoExiste(comando)),
+            )
+          : especificacao.comandos.some((comando) => comandoExiste(comando));
     let versao = consulta.versao;
     if (!versao && comandoPresente) {
       const comando = especificacao.comandos.find((item) => comandoExiste(item));
