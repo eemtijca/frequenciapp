@@ -84,7 +84,7 @@ COPY --from=compilacao /app/src/infra/schema-postgres.mjs ./src/infra/schema-pos
 # A atualização pode construir de uma worktree com umask 077. Ajusta apenas
 # os artefatos copiados da fonte, sem seguir links ou dar escrita a node.
 # A imagem de backup de planilhas também herda os scripts de execução.
-RUN chmod u=rwx,go=rx ./docker ./scripts ./backup-planilhas ./scripts/servidor ./dist \
+RUN chmod u=rwx,go=rx ./docker ./scripts ./scripts/backup ./backup-planilhas ./scripts/servidor ./dist \
   && find -P ./docker/app ./scripts/administracao ./prisma ./public ./docs ./dist \
     -type d -exec chmod u=rwx,go=rx {} + \
   && find -P ./docker/app ./scripts/administracao ./prisma ./public ./docs ./dist \
