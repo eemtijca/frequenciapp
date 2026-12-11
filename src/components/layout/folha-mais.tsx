@@ -32,6 +32,8 @@ interface Props {
   contexto: ContextoFolhaMais;
   saindo?: boolean;
   onAcaoConta?: (acao: AcaoConta, gatilho: HTMLElement | null) => void;
+  /** Chamado quando a transição de saída termina; o shell devolve o foco nesse momento. */
+  onFechado?: () => void;
 }
 
 const TITULO_CARTAO: Record<CartaoContextoFolha["tipo"], string> = {
@@ -88,6 +90,7 @@ export function FolhaMais({
   contexto,
   saindo = false,
   onAcaoConta,
+  onFechado,
 }: Props) {
   const tituloId = useId();
   const { animacoesAtivas } = useAnimacoesDaInterface();
@@ -132,14 +135,16 @@ export function FolhaMais({
       onClose={onFechar}
       anchor="bottom"
       transitionDuration={animacoesAtivas ? undefined : 0}
+      disableRestoreFocus
       slotProps={{
+        transition: { onExited: () => onFechado?.() },
         paper: {
           "aria-labelledby": tituloId,
           sx: {
             width: "100%",
             maxHeight: "92dvh",
             borderRadius: "24px 24px 0 0",
-            bgcolor: "background.paper",
+            bgcolor: "background.default",
             display: "flex",
             flexDirection: "column",
             overflow: "hidden",
@@ -212,8 +217,7 @@ export function FolhaMais({
               borderRadius: "16px",
               border: "1px solid",
               borderColor: tema.vars.palette.divider,
-              backgroundColor: "#F1F5EF",
-              ...tema.applyStyles("dark", { backgroundColor: "#181D19" }),
+              backgroundColor: tema.vars.palette.background.paper,
             })}
           >
             <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -298,11 +302,27 @@ export function FolhaMais({
                 <Typography variant="overline" color="text.secondary" sx={{ px: 1 }}>
                   {grupo.titulo}
                 </Typography>
-                <Stack spacing={0.5} sx={{ mt: 0.75 }}>
-                  {grupo.itens.map((item) => (
-                    <ItemFolha key={item.rotulo} item={item} aoEscolher={acionar} />
-                  ))}
-                </Stack>
+                <Box
+                  sx={{
+                    mt: 0.75,
+                    border: 1,
+                    borderColor: "divider",
+                    borderRadius: "16px",
+                    overflow: "hidden",
+                    bgcolor: "background.paper",
+                  }}
+                >
+                  <Stack spacing={0}>
+                    {grupo.itens.map((item, indiceItem) => (
+                      <ItemFolha
+                        key={`${item.rotulo}-${indiceItem}`}
+                        item={item}
+                        primeiro={indiceItem === 0}
+                        aoEscolher={acionar}
+                      />
+                    ))}
+                  </Stack>
+                </Box>
               </Box>
             </Fade>
           ))}
@@ -349,9 +369,11 @@ export function FolhaMais({
 
 function ItemFolha({
   item,
+  primeiro = false,
   aoEscolher,
 }: {
   item: ItemFolhaMais;
+  primeiro?: boolean;
   aoEscolher: (destino: DestinoFolhaMais) => void;
 }) {
   return (
@@ -372,7 +394,9 @@ function ItemFolha({
         width: "100%",
         minHeight: 56,
         p: 1.5,
-        borderRadius: "12px",
+        borderRadius: 0,
+        borderTop: primeiro ? 0 : 1,
+        borderColor: "divider",
         textAlign: "left",
         color: item.ativo ? "text.primary" : "text.secondary",
         backgroundColor: item.ativo ? "#D9F9E1" : "transparent",

@@ -4,6 +4,7 @@
 // e destaque para a infrequência do dia.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Box from "@mui/material/Box";
+import Grid from "@mui/material/Grid";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -37,7 +38,9 @@ import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
 import { Cartao, CartaoCabecalho, CartaoConteudo, CartaoTitulo } from "@/components/ui/mui/cartao";
 import type { VarianteEstado } from "@/components/ui/mui/tela-estado";
 import { CabecalhoPagina } from "@/components/layout/cabecalho-pagina";
-import { GradeCartoes } from "@/components/layout/grade-cartoes";
+import { Selo } from "@/components/ui/mui/selo";
+import type { FrequenciaParcial } from "@/domain/frequencia-parcial";
+import { FAMILIA_DISPLAY } from "@/theme/tipografia";
 import { VistaResumoSemana } from "@/components/chamada/resumo-semana";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { useNavegacaoDoDia } from "@/lib/navegacao-do-dia";
@@ -68,6 +71,7 @@ interface Props {
   podeOperar: boolean;
   onRecarregar: (mes: string) => Promise<void>;
   onRecarregarConfiguracoes: () => Promise<void>;
+  onAbrirParcial?: () => void;
 }
 
 const percentual = new Intl.NumberFormat("pt-BR", {
@@ -148,6 +152,7 @@ export default function VistaPainel({
   podeOperar,
   onRecarregar,
   onRecarregarConfiguracoes,
+  onAbrirParcial,
 }: Props) {
   // No domingo, o painel abre no resumo da semana encerrada.
   const nav = useNavegacaoDoDia({
@@ -327,8 +332,30 @@ export default function VistaPainel({
     resumo.registrados > 0
       ? NIVEIS[nivelInfrequencia(resumo.infrequencia, limiaresDoPainel(configuracoes))]
       : null;
-  const IconeNivel = nivel?.Icone;
   const taxa = percentual.format(resumo.infrequencia);
+
+  const [pendenciasCarregadas, setPendenciasCarregadas] = useState<{
+    dia: string;
+    total: number;
+  } | null>(null);
+  useEffect(() => {
+    if (!ativo || nav.resumo || !podeOperar) return;
+    let viva = true;
+    pedir<{ registros: FrequenciaParcial[] }>(`/api/frequencias-parciais?dia=${dia}`)
+      .then((resposta) => {
+        if (viva)
+          setPendenciasCarregadas({
+            dia,
+            total: resposta.registros.filter((item) => !item.registradoSeduc).length,
+          });
+      })
+      .catch(() => {});
+    return () => {
+      viva = false;
+    };
+  }, [ativo, nav.resumo, podeOperar, dia, recarregar]);
+  const pendenciasSeduc = pendenciasCarregadas?.dia === dia ? pendenciasCarregadas.total : null;
+  const temPendenciasSeduc = pendenciasSeduc !== null && pendenciasSeduc > 0;
 
   const categoriasDaEscola = series.map((serie) => serie.id);
 
@@ -436,7 +463,8 @@ export default function VistaPainel({
       sx={{ pb: 3 }}
     >
       <CabecalhoPagina
-        titulo="Painel"
+        titulo="Resumo da escola"
+        descricao="Acompanhe a frequência diária, cobertura das chamadas e faltas por série."
         acoes={nav.resumo ? undefined : <AtualizadoDaVisao fuso={fuso} />}
       />
 
@@ -535,75 +563,170 @@ export default function VistaPainel({
               </Alerta>
             ) : null}
 
-            <Cartao component="section" aria-label="Indicadores do dia">
-              <GradeCartoes dupla>
-                <Stack
-                  role="group"
-                  aria-label="Resumo do dia"
-                  aria-busy={carregandoPainel}
-                  spacing={1}
+            <Grid container spacing={2}>
+              <Grid size={{ xs: 6, lg: temPendenciasSeduc ? 4 : 6 }}>
+                <Cartao
+                  component="section"
+                  aria-label="Infrequência do dia"
+                  sx={{ height: "100%" }}
                 >
-                  <CartaoTitulo>Infrequência</CartaoTitulo>
-                  <Typography variant="caption" color="text.secondary">
-                    Toda a escola
-                  </Typography>
-                  {feriado ? (
-                    <IndicadorFeriado nome={feriado.nome} />
-                  ) : carregandoPainel ? (
-                    <Skeleton variant="rounded" width="100%" height={64} />
-                  ) : (
-                    <>
-                      <Typography
-                        component="p"
-                        variant={nivel ? "h3" : "body2"}
-                        sx={{
-                          fontWeight: nivel ? 600 : 400,
-                          fontVariantNumeric: "tabular-nums",
-                          color: nivel ? "text.primary" : "text.secondary",
-                        }}
+                  <CartaoConteudo>
+                    <Stack
+                      role="group"
+                      aria-label="Resumo do dia"
+                      aria-busy={carregandoPainel}
+                      spacing={1}
+                      sx={{ height: "100%" }}
+                    >
+                      <Stack
+                        direction="row"
+                        spacing={1}
+                        sx={{ alignItems: "flex-start", justifyContent: "space-between" }}
                       >
-                        {nivel ? taxa : "Sem dados"}
-                      </Typography>
-                      <BarraProgresso
-                        valor={resumo.infrequencia * 100}
-                        tom={nivel?.tom ?? "neutro"}
-                        rotulo="Infrequência do dia"
-                        descricao={
-                          nivel
-                            ? `${taxa} de infrequência, ${nivel.rotulo.toLowerCase()}`
-                            : "Sem dados"
-                        }
-                        testId="infrequencia-preenchida"
-                      />
-                      {nivel && IconeNivel && (
+                        <Box sx={{ minWidth: 0 }}>
+                          <CartaoTitulo>Infrequência</CartaoTitulo>
+                          <Typography variant="caption" color="text.secondary">
+                            Toda a escola
+                          </Typography>
+                        </Box>
+                        {nivel && (
+                          <Selo
+                            rotulo={nivel.rotulo}
+                            tom={
+                              nivel.tom === "sucesso"
+                                ? "sucesso"
+                                : nivel.tom === "alerta"
+                                  ? "atencao"
+                                  : "perigo"
+                            }
+                            sx={{ flexShrink: 0 }}
+                          />
+                        )}
+                      </Stack>
+                      {feriado ? (
+                        <IndicadorFeriado nome={feriado.nome} />
+                      ) : carregandoPainel ? (
+                        <Skeleton variant="rounded" width="100%" height={64} />
+                      ) : (
+                        <>
+                          <Typography
+                            component="p"
+                            variant={nivel ? "h3" : "body2"}
+                            sx={{
+                              fontFamily: FAMILIA_DISPLAY,
+                              fontSize: nivel ? 30 : undefined,
+                              lineHeight: 1.15,
+                              fontWeight: nivel ? 700 : 400,
+                              fontVariantNumeric: "tabular-nums",
+                              color: nivel ? "text.primary" : "text.secondary",
+                            }}
+                          >
+                            {nivel ? taxa : "Sem dados"}
+                          </Typography>
+                          <BarraProgresso
+                            valor={resumo.infrequencia * 100}
+                            tom={nivel?.tom ?? "neutro"}
+                            rotulo="Infrequência do dia"
+                            descricao={
+                              nivel
+                                ? `${taxa} de infrequência, ${nivel.rotulo.toLowerCase()}`
+                                : "Sem dados"
+                            }
+                            testId="infrequencia-preenchida"
+                          />
+                          {nivel && (
+                            <Typography variant="caption" color="text.secondary">
+                              {resumo.faltas === 1
+                                ? "1 falta registrada hoje"
+                                : `${resumo.faltas} faltas registradas hoje`}
+                            </Typography>
+                          )}
+                          {resumo.parciais > 0 && (
+                            <Typography variant="caption" color="text.secondary">
+                              {resumo.parciais}{" "}
+                              {resumo.parciais === 1 ? "presença parcial" : "presenças parciais"}
+                            </Typography>
+                          )}
+                        </>
+                      )}
+                    </Stack>
+                  </CartaoConteudo>
+                </Cartao>
+              </Grid>
+              <Grid size={{ xs: 6, lg: temPendenciasSeduc ? 4 : 6 }}>
+                <Cartao component="section" aria-label="Cobertura do dia" sx={{ height: "100%" }}>
+                  <CartaoConteudo>
+                    <IndicadorCobertura
+                      turmas={coberturaTurmas}
+                      escopo={serieAtiva?.nome ?? "Toda a escola"}
+                      feriado={feriado?.nome}
+                      carregando={carregandoPainel}
+                    />
+                  </CartaoConteudo>
+                </Cartao>
+              </Grid>
+              {temPendenciasSeduc && pendenciasSeduc !== null && (
+                <Grid size={{ xs: 12, lg: 4 }}>
+                  <Cartao
+                    component="section"
+                    aria-label="Pendências na Seduc"
+                    sx={(tema) => ({
+                      height: "100%",
+                      backgroundColor: "#FEF3C7",
+                      ...tema.applyStyles("dark", { backgroundColor: "#382A08" }),
+                    })}
+                  >
+                    <CartaoConteudo>
+                      <Stack spacing={1} sx={{ height: "100%" }}>
                         <Stack
                           direction="row"
-                          spacing={0.75}
-                          sx={{ alignItems: "center", color: nivel.cor }}
+                          spacing={1}
+                          sx={{ alignItems: "flex-start", justifyContent: "space-between" }}
                         >
-                          <IconeNivel aria-hidden="true" sx={{ fontSize: 16, flexShrink: 0 }} />
-                          <Typography variant="caption" color="inherit">
-                            {nivel.rotulo}
-                          </Typography>
+                          <Box sx={{ minWidth: 0 }}>
+                            <CartaoTitulo>Pendências na Seduc</CartaoTitulo>
+                            <Typography variant="caption" color="text.secondary">
+                              Chamada parcial
+                            </Typography>
+                          </Box>
+                          <Selo
+                            rotulo="Atenção"
+                            tom="atencao"
+                            sx={{ display: { xs: "none", lg: "inline-flex" }, flexShrink: 0 }}
+                          />
                         </Stack>
-                      )}
-                      {resumo.parciais > 0 && (
-                        <Typography variant="caption" color="text.secondary">
-                          {resumo.parciais}{" "}
-                          {resumo.parciais === 1 ? "presença parcial" : "presenças parciais"}
+                        <Typography
+                          component="p"
+                          sx={{
+                            fontFamily: FAMILIA_DISPLAY,
+                            fontSize: 30,
+                            lineHeight: 1.15,
+                            fontWeight: 700,
+                            fontVariantNumeric: "tabular-nums",
+                          }}
+                        >
+                          {pendenciasSeduc}
                         </Typography>
-                      )}
-                    </>
-                  )}
-                </Stack>
-                <IndicadorCobertura
-                  turmas={coberturaTurmas}
-                  escopo={serieAtiva?.nome ?? "Toda a escola"}
-                  feriado={feriado?.nome}
-                  carregando={carregandoPainel}
-                />
-              </GradeCartoes>
-            </Cartao>
+                        <Typography variant="caption" color="text.secondary">
+                          Registros da coordenação aguardando envio
+                        </Typography>
+                        {onAbrirParcial && (
+                          <Botao
+                            type="button"
+                            variante="texto"
+                            onClick={onAbrirParcial}
+                            sx={{ alignSelf: "flex-start", px: 0, color: "inherit" }}
+                          >
+                            Revisar pendências
+                            <Simbolo nome="arrow_forward" tamanho={16} sx={{ ml: 0.5 }} />
+                          </Botao>
+                        )}
+                      </Stack>
+                    </CartaoConteudo>
+                  </Cartao>
+                </Grid>
+              )}
+            </Grid>
 
             <FaixaGraficos
               valor={cartaoAtivo}

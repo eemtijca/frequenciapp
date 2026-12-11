@@ -26,7 +26,7 @@ import { useAvisoDeExpiracao, useTransicaoDeEntrada } from "./transicao-sessao";
 import { ROTA_PRIVACIDADE } from "@/lib/rotas-publicas";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { FAMILIA_DISPLAY } from "@/theme/tipografia";
-import { iconeSimbolo } from "../ui/mui/simbolo";
+import { Simbolo, iconeSimbolo } from "../ui/mui/simbolo";
 
 const CHAVE_EMAIL = "frequenciapp:email";
 const CHAVE_AVISO = "frequenciapp:aviso-entrada";
@@ -247,34 +247,74 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
             color: "#FFFFFF",
             px: { lg: 5, xl: 7 },
             py: 6,
+            position: "relative",
           }}
         >
+          <Box
+            sx={{
+              position: "absolute",
+              top: 24,
+              right: 24,
+              display: "flex",
+              alignItems: "center",
+              gap: 0.75,
+              border: "1px solid rgba(255, 255, 255, 0.35)",
+              backgroundColor: "rgba(255, 255, 255, 0.12)",
+              borderRadius: 999,
+              px: 1.5,
+              py: 0.5,
+            }}
+          >
+            <Simbolo nome="check_circle" tamanho={16} sx={{ color: "#D9F9E1" }} />
+            <Typography variant="caption" sx={{ color: "#FFFFFF", fontWeight: 600 }}>
+              Rascunho local offline
+            </Typography>
+          </Box>
           <Stack spacing={4} sx={{ width: "100%", maxWidth: 460 }}>
-            <Stack spacing={1.5} sx={{ alignItems: "center", textAlign: "center" }}>
-              <Box
-                sx={{
-                  display: "grid",
-                  placeItems: "center",
-                  bgcolor: "#FFFFFF",
-                  borderRadius: "16px",
-                  p: 1.5,
-                  width: "fit-content",
-                }}
-              >
-                <Logotipo tamanho={44} prioridade alt="" />
+            <Stack spacing={2.5} sx={{ alignItems: "flex-start", textAlign: "left" }}>
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                <Box
+                  sx={{
+                    display: "grid",
+                    placeItems: "center",
+                    bgcolor: "#FFFFFF",
+                    borderRadius: "16px",
+                    p: 1.25,
+                    width: "fit-content",
+                    flexShrink: 0,
+                  }}
+                >
+                  <Logotipo tamanho={40} prioridade alt="" />
+                </Box>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography
+                    component="p"
+                    sx={{
+                      fontFamily: FAMILIA_DISPLAY,
+                      fontSize: 18,
+                      fontWeight: 700,
+                      lineHeight: 1.2,
+                      color: "#FFFFFF",
+                    }}
+                  >
+                    FrequenciApp
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: "rgba(255, 255, 255, 0.75)" }}>
+                    Gestão Escolar · Seduc
+                  </Typography>
+                </Box>
               </Box>
-              <Typography component="p" variant="h6" sx={{ fontWeight: 600, color: "#FFFFFF" }}>
-                FrequenciApp
-              </Typography>
               <Typography
                 component="h2"
                 variant="h4"
                 sx={{
                   fontFamily: FAMILIA_DISPLAY,
-                  fontSize: 32,
-                  lineHeight: 1.2,
+                  fontSize: 40,
+                  lineHeight: "46px",
+                  letterSpacing: "-0.5px",
                   fontWeight: 700,
                   color: "#FFFFFF",
+                  textWrap: "balance",
                 }}
               >
                 A frequência da escola em um só lugar.
@@ -372,10 +412,10 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
               }}
             >
               <Typography id="titulo-entrada" component="h1" variant="h5">
-                FrequenciApp
+                Acessar painel
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                Registro de frequência dos alunos da escola.
+                Entre com seu e-mail institucional ou identificador da turma.
               </Typography>
             </Stack>
 
@@ -453,7 +493,8 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
                 fullWidth
                 sx={{ mt: 0.5, height: TOKENS_LAYOUT.alvoToque }}
               >
-                Entrar
+                Entrar no sistema
+                <Simbolo nome="arrow_forward" tamanho={18} sx={{ ml: 0.75 }} />
               </Botao>
             </Box>
 

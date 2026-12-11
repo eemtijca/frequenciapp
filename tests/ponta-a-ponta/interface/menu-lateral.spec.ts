@@ -317,7 +317,7 @@ test.describe("menu lateral", () => {
       conta = await abrirMenuConta(page, menu);
       await conta.getByRole("menuitem", { name: "Sair da conta", exact: true }).click();
       await confirmar.getByRole("button", { name: "Sair mesmo assim", exact: true }).click();
-      await expect(page.getByRole("button", { name: "Entrar", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Entrar no sistema", exact: true })).toBeVisible();
       expect(pedidosDeSaida).toBe(1);
     });
   });

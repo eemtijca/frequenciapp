@@ -12,7 +12,7 @@ async function sairDaConta(page: Page): Promise<void> {
   const navegacao = await abrirNavegacao(page);
   const conta = await abrirMenuConta(page, navegacao);
   await conta.getByRole("menuitem", { name: "Sair da conta", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Entrar" })).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByRole("button", { name: "Entrar no sistema" })).toBeVisible({ timeout: 25_000 });
 }
 
 test.describe("autenticação", () => {
@@ -21,7 +21,7 @@ test.describe("autenticação", () => {
     await aguardarHidratacao(page);
     await page.getByLabel("E-mail").fill(ADMIN_E2E.email);
     await page.getByLabel("Senha", { exact: true }).fill("senha-errada-123");
-    await page.getByRole("button", { name: "Entrar" }).click();
+    await page.getByRole("button", { name: "Entrar no sistema" }).click();
     await expect(page.getByText("E-mail, identificador ou senha incorretos.")).toBeVisible();
   });
 
@@ -30,7 +30,7 @@ test.describe("autenticação", () => {
     await aguardarHidratacao(page);
     await page.getByLabel("E-mail").fill(ADMIN_E2E.email);
     await page.getByLabel("Senha", { exact: true }).fill(ADMIN_E2E.senha);
-    await page.getByRole("button", { name: "Entrar" }).click();
+    await page.getByRole("button", { name: "Entrar no sistema" }).click();
     await expect(page.getByRole("heading", { name: "Painel" })).toBeVisible();
     await expect(page.getByText("Entrada confirmada.", { exact: true })).toBeVisible();
     const ativa = await page.request.get("/api/auth/sessao");
@@ -52,7 +52,7 @@ test.describe("autenticação", () => {
     await expect(manter).toBeChecked();
     await page.getByLabel("E-mail").fill(ADMIN_E2E.email);
     await page.getByLabel("Senha", { exact: true }).fill(ADMIN_E2E.senha);
-    await page.getByRole("button", { name: "Entrar" }).click();
+    await page.getByRole("button", { name: "Entrar no sistema" }).click();
     await expect(page.getByRole("heading", { name: "Painel" })).toBeVisible();
 
     const salvo = await page.evaluate(() => window.localStorage.getItem("frequenciapp:email"));
@@ -75,7 +75,7 @@ test.describe("autenticação", () => {
     await page.getByRole("checkbox", { name: /Manter conectado/ }).uncheck();
     await page.getByLabel("E-mail").fill(ADMIN_E2E.email);
     await page.getByLabel("Senha", { exact: true }).fill(ADMIN_E2E.senha);
-    await page.getByRole("button", { name: "Entrar" }).click();
+    await page.getByRole("button", { name: "Entrar no sistema" }).click();
     await expect(page.getByRole("heading", { name: "Painel" })).toBeVisible();
 
     const salvo = await page.evaluate(() => window.localStorage.getItem("frequenciapp:email"));

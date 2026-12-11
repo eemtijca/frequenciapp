@@ -341,6 +341,7 @@ const inputs: Components<Theme> = {
     styleOverrides: {
       root: ({ theme }) => ({
         ...theme.typography.caption,
+        fontWeight: 600,
         "&:not(.MuiInputLabel-root)": { marginBottom: 8 },
       }),
     },

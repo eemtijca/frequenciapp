@@ -4,6 +4,7 @@
 // navegação local preservando rascunhos, rolagem, URL e foco.
 import { ProvedorVisibilidadeGraficos } from "@/components/graficos/visibilidade-graficos";
 import {
+  Fragment,
   startTransition,
   useCallback,
   useEffect,
@@ -658,6 +659,31 @@ export default function Aplicacao({
     escolherDestino(destino, undefined, true);
   }
 
+  function aoFecharFolha() {
+    raizRef.current?.removeAttribute("data-gaveta-aberta");
+    if (navegacaoPendente) return;
+    const destino = destinoAguardadoRef.current;
+    if (destino) {
+      focarDepoisDoFechamento(destino);
+      return;
+    }
+    if (gatilhoMaisRef.current?.getClientRects().length) {
+      gatilhoMaisRef.current.focus({ preventScroll: true });
+    } else {
+      focarTituloAtivo(conteudoRef.current);
+    }
+  }
+
+  useEffect(() => {
+    if (!folhaMaisAberta) return;
+    const desktop = window.matchMedia(`(min-width: ${TOKENS_LAYOUT.breakpoints.md}px)`);
+    function aoMudarLargura() {
+      if (desktop.matches) setFolhaMaisAberta(false);
+    }
+    desktop.addEventListener("change", aoMudarLargura);
+    return () => desktop.removeEventListener("change", aoMudarLargura);
+  }, [folhaMaisAberta]);
+
   const rotuloTurma = useCallback(
     (id: string) => turmas.find((t) => t.id === id)?.rotulo ?? "",
     [turmas],
@@ -977,6 +1003,7 @@ export default function Aplicacao({
             podeOperar={podeOperar}
             onRecarregar={recarregarMes}
             onRecarregarConfiguracoes={recarregarConfiguracoes}
+            onAbrirParcial={podeOperar ? () => abrirPeloAtalho("chamada-parcial") : undefined}
           />
         )}
         {alvoVisao === "chamada" && (
@@ -1144,6 +1171,22 @@ export default function Aplicacao({
     function mudarNivel(passo: PassoGaveta, explorar = false) {
       niveis.definir(passo, movel && (explorar || niveis.temExploracaoMovel()));
     }
+    const gruposRail = (
+      [
+        { rotulo: "Diário", visoes: ["painel", "chamada", "chamada-parcial", "saidas"] },
+        { rotulo: "Acadêmico", visoes: ["horarios", "provas", "alunos"] },
+        { rotulo: "Análise", visoes: ["relatorios"] },
+        { rotulo: "Gestão", visoes: ["gestao"] },
+      ] as { rotulo: string; visoes: Visao[] }[]
+    )
+      .map((grupo) => ({
+        ...grupo,
+        itens: grupo.visoes.flatMap((alvo) => {
+          const item = itens.find((atual) => atual.visao === alvo);
+          return item ? [item] : [];
+        }),
+      }))
+      .filter((grupo) => grupo.itens.length > 0);
     return (
       <Box
         sx={{
@@ -1238,47 +1281,57 @@ export default function Aplicacao({
                   />
                 ) : (
                   <>
-                    {itens.map((item) => (
-                      <ListItem key={item.visao} disablePadding>
-                        <OpcaoGaveta
-                          rotulo={item.rotulo}
-                          icone={item.icone}
-                          atual={visao === item.visao}
-                          foco={
-                            item.visao === "gestao" || item.visao === "relatorios"
-                              ? item.visao
-                              : undefined
-                          }
-                          indicador={
-                            item.visao === "gestao" || item.visao === "relatorios"
-                              ? iconeSimbolo("chevron_right")
-                              : undefined
-                          }
-                          pendente={
-                            pendencias.includes(item.visao) ||
-                            (item.visao === "gestao" && visaoComRascunho("gestao"))
-                          }
-                          onEscolher={() => {
-                            if (item.visao === "gestao" || item.visao === "relatorios") {
-                              mudarNivel(
-                                { nivel: item.visao, foco: "voltar", sentido: "entrar" },
-                                visao !== item.visao,
-                              );
-                            } else escolherDestino({ visao: item.visao }, fecharMenu);
-                          }}
-                        />
-                      </ListItem>
+                    {gruposRail.map((grupo, indiceGrupo) => (
+                      <Fragment key={grupo.rotulo}>
+                        <ListItem disablePadding sx={{ pt: indiceGrupo === 0 ? 0.5 : 2, pb: 0.5 }}>
+                          <Typography variant="overline" color="text.secondary" sx={{ px: 2 }}>
+                            {grupo.rotulo}
+                          </Typography>
+                        </ListItem>
+                        {grupo.itens.map((item) => (
+                          <ListItem key={item.visao} disablePadding>
+                            <OpcaoGaveta
+                              rotulo={item.rotulo}
+                              icone={item.icone}
+                              atual={visao === item.visao}
+                              foco={
+                                item.visao === "gestao" || item.visao === "relatorios"
+                                  ? item.visao
+                                  : undefined
+                              }
+                              indicador={
+                                item.visao === "gestao" || item.visao === "relatorios"
+                                  ? iconeSimbolo("chevron_right")
+                                  : undefined
+                              }
+                              pendente={
+                                pendencias.includes(item.visao) ||
+                                (item.visao === "gestao" && visaoComRascunho("gestao"))
+                              }
+                              onEscolher={() => {
+                                if (item.visao === "gestao" || item.visao === "relatorios") {
+                                  mudarNivel(
+                                    { nivel: item.visao, foco: "voltar", sentido: "entrar" },
+                                    visao !== item.visao,
+                                  );
+                                } else escolherDestino({ visao: item.visao }, fecharMenu);
+                              }}
+                            />
+                          </ListItem>
+                        ))}
+                        {grupo.rotulo === "Análise" &&
+                          (usuario.papel === "ADMIN" || usuario.papel === "COORDENACAO") && (
+                            <ListItem disablePadding>
+                              <OpcaoGaveta
+                                rotulo="FrequenciBI"
+                                icone={iconeSimbolo("monitoring")}
+                                novaAba={{ href: "/bi", rotulo: "FrequenciBI, nova aba" }}
+                              />
+                            </ListItem>
+                          )}
+                      </Fragment>
                     ))}
                   </>
-                )}
-                {(usuario.papel === "ADMIN" || usuario.papel === "COORDENACAO") && (
-                  <ListItem disablePadding>
-                    <OpcaoGaveta
-                      rotulo="FrequenciBI"
-                      icone={iconeSimbolo("monitoring")}
-                      novaAba={{ href: "/bi", rotulo: "FrequenciBI, nova aba" }}
-                    />
-                  </ListItem>
                 )}
               </ListaGaveta>
             )}
@@ -1549,6 +1602,7 @@ export default function Aplicacao({
           maisPendente={pendencias.length > 0 || configuracaoPendente}
           aoAbrirMais={() => {
             destinoAguardadoRef.current = null;
+            raizRef.current?.setAttribute("data-gaveta-aberta", "");
             setFolhaMaisAberta(true);
           }}
           gatilhoMaisRef={gatilhoMaisRef}
@@ -1564,6 +1618,7 @@ export default function Aplicacao({
           onAcaoConta={(acao, gatilho) =>
             abrirAcaoConta(acao, gatilho, () => setFolhaMaisAberta(false))
           }
+          onFechado={aoFecharFolha}
         />
 
         <DialogoPendencia

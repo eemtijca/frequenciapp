@@ -351,7 +351,7 @@ async function entrarComoDiretor(page: Page): Promise<void> {
   await aguardarHidratacao(page);
   await page.getByLabel(/E-mail ou identificador/).fill("diretor.1a");
   await page.getByLabel("Senha", { exact: true }).fill(senha);
-  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await page.getByRole("button", { name: "Entrar no sistema", exact: true }).click();
   await expect(page.locator('[data-visao="diretor"]')).toBeVisible({ timeout: 15_000 });
   const entrada = page.getByText("Entrada confirmada.", { exact: true });
   await expect(entrada)

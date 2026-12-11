@@ -10,6 +10,8 @@ import Typography from "@mui/material/Typography";
 import type { CoberturaTurmaDia } from "@/domain/relatorios";
 import { BarraProgresso } from "@/components/ui/mui/barra-progresso";
 import { CartaoTitulo } from "@/components/ui/mui/cartao";
+import { Selo } from "@/components/ui/mui/selo";
+import { FAMILIA_DISPLAY } from "@/theme/tipografia";
 import { IndicadorFeriado } from "@/components/painel/indicador-feriado";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { Simbolo } from "../ui/mui/simbolo";
@@ -47,10 +49,28 @@ export function IndicadorCobertura({ turmas, escopo, feriado, carregando }: Prop
 
   return (
     <Stack role="group" aria-label="Cobertura do dia" aria-busy={carregando} spacing={1}>
-      <CartaoTitulo>Cobertura do dia</CartaoTitulo>
-      <Typography variant="caption" color="text.secondary">
-        {escopo}
-      </Typography>
+      <Stack
+        direction="row"
+        spacing={1}
+        sx={{ alignItems: "flex-start", justifyContent: "space-between" }}
+      >
+        <Box sx={{ minWidth: 0 }}>
+          <CartaoTitulo>Cobertura do dia</CartaoTitulo>
+          <Typography variant="caption" color="text.secondary">
+            {escopo}
+          </Typography>
+        </Box>
+        {!carregando && !feriado && esperados > 0 && turmasPendentes.length === 0 && (
+          <Selo rotulo="Concluída" tom="sucesso" sx={{ flexShrink: 0 }} />
+        )}
+        {!carregando && !feriado && turmasPendentes.length > 0 && (
+          <Selo
+            rotulo={`${turmasPendentes.length} ${turmasPendentes.length === 1 ? "pendente" : "pendentes"}`}
+            tom="atencao"
+            sx={{ flexShrink: 0 }}
+          />
+        )}
+      </Stack>
       {feriado ? (
         <>
           <IndicadorFeriado nome={feriado} />
@@ -66,8 +86,11 @@ export function IndicadorCobertura({ turmas, escopo, feriado, carregando }: Prop
               variant="h3"
               component="p"
               sx={{
+                fontFamily: FAMILIA_DISPLAY,
+                fontSize: 30,
+                lineHeight: 1.15,
                 fontVariantNumeric: "tabular-nums",
-                fontWeight: 600,
+                fontWeight: 700,
                 color: "text.primary",
               }}
             >
@@ -94,13 +117,6 @@ export function IndicadorCobertura({ turmas, escopo, feriado, carregando }: Prop
               <Typography variant="caption" sx={{ color: "text.secondary" }}>
                 Sem alunos
               </Typography>
-            ) : turmasPendentes.length === 0 ? (
-              <Stack direction="row" spacing={0.75} sx={{ alignItems: "center" }}>
-                <Simbolo nome="check_circle" tamanho={16} />
-                <Typography variant="caption" sx={{ color: "primary.main" }}>
-                  Concluída
-                </Typography>
-              </Stack>
             ) : null}
           </Stack>
           {esperados > 0 && turmasPendentes.length > 0 && (

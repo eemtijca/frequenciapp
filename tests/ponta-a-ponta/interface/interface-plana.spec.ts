@@ -217,7 +217,7 @@ test.describe("interface compartilhada", () => {
       await aguardarHidratacao(page, "form button");
       await conferirFonte(page, [
         page.getByLabel("E-mail ou identificador"),
-        page.getByRole("button", { name: "Entrar", exact: true }),
+        page.getByRole("button", { name: "Entrar no sistema", exact: true }),
       ]);
       await capturar(page, info, `entrada-${tema}`, false);
     });

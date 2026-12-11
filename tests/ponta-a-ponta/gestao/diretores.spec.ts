@@ -210,7 +210,7 @@ test.describe("diretores de turma na Gestão", () => {
     await aguardarHidratacao(diretor, "form button");
     await diretor.getByLabel("E-mail ou identificador").fill("E2E-Leitor");
     await diretor.getByLabel("Senha", { exact: true }).fill(palavra);
-    await diretor.getByRole("button", { name: "Entrar" }).click();
+    await diretor.getByRole("button", { name: "Entrar no sistema" }).click();
 
     const troca = diretor.getByRole("dialog");
     await expect(troca.getByRole("heading", { name: "Crie sua palavra-chave" })).toBeVisible();

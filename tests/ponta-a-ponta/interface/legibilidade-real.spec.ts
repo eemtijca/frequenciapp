@@ -81,7 +81,7 @@ test.describe("login real sem sessão", () => {
     await page.goto("/");
     await aguardarHidratacao(page);
     await expect(page.locator("html")).toHaveAttribute("data-mui-color-scheme", "dark");
-    const botao = page.getByRole("button", { name: "Entrar", exact: true });
+    const botao = page.getByRole("button", { name: "Entrar no sistema", exact: true });
     await expect(botao).toBeVisible();
     await expect(botao).toHaveCSS("background-image", "none");
     await expect(botao).toHaveCSS("box-shadow", "none");
