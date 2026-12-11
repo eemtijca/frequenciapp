@@ -91,7 +91,7 @@ test.describe("atualização do Painel ao voltar para a aba", () => {
       expect(await mesCarregado.finished()).toBeNull();
       await trocarVisao(page, "Painel", "painel");
       await expect(page.getByRole("button", { name: "Atualizar indicadores" })).toHaveCount(0);
-      await expect(page.getByRole("heading", { name: "Painel" })).toBeAttached();
+      await expect(page.getByRole("heading", { name: "Resumo da escola" })).toBeAttached();
 
       const consultaInicial = page.waitForResponse((resposta) => {
         const url = new URL(resposta.url());

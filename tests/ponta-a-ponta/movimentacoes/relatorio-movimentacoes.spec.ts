@@ -146,8 +146,13 @@ test("agrupa duas turmas, filtra os registros e mantém os destinos legíveis no
   await expect(grupoA).toContainText("Atraso do transporte escolar");
   await expect(grupoA).toContainText("E2E Secretaria");
 
-  const opcao = (nav: Locator, name: string) => nav.getByRole("button", { name, exact: true });
-  const menu = page.getByRole("dialog", { name: "Menu do aplicativo", exact: true });
+  const opcao = (nav: Locator, name: string) =>
+    name === "Saídas e Entradas"
+      ? nav.getByRole("button", {
+          name: /^(Saídas e Entradas|Relatório de saídas e entradas)$/,
+        })
+      : nav.getByRole("button", { name, exact: true });
+  const menu = page.getByRole("dialog", { name: "Mais", exact: true });
   for (const largura of [360, 320]) {
     await page.setViewportSize({ width: largura, height: 780 });
     const nav = await exporRelatorios(page);
@@ -411,12 +416,16 @@ for (const { ambiente, viewport, movel } of [
       // A resposta fica retida até depois das asserções de carregamento.
       const nav = await exporRelatorios(page);
       const gaveta = page.getByRole("dialog", {
-        name: "Menu do aplicativo",
+        name: "Mais",
         exact: true,
         includeHidden: true,
       });
       if (movel) await expect(gaveta).toBeVisible();
-      await nav.getByRole("button", { name: "Saídas e Entradas", exact: true }).click();
+      await nav
+        .getByRole("button", {
+          name: /^(Saídas e Entradas|Relatório de saídas e entradas)$/,
+        })
+        .click();
       if (movel) await expect(gaveta).not.toBeAttached();
       await expect.poll(() => consultas).toBe(iniciais + 1);
       const conteudo = page.locator('main#conteudo[data-visao="relatorios"]');

@@ -3,6 +3,7 @@
 import { expect, test } from "@playwright/test";
 import { criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import {
+  abrirFolhaMais,
   abrirNavegacao,
   aguardarHidratacao,
   painelAtivoDaVisao,
@@ -10,14 +11,16 @@ import {
 } from "../helpers/pagina";
 
 test.describe("responsividade", () => {
-  test("no celular usa o menu lateral e centraliza os formulários", async ({ page }, info) => {
+  test("no celular usa a barra inferior e centraliza os formulários", async ({ page }, info) => {
     await page.setViewportSize({ width: 320, height: 844 });
     await page.goto("/");
     await aguardarHidratacao(page);
     await expect(page.getByRole("navigation", { name: "Seções do aplicativo" })).toHaveCount(0);
     await expect(page.locator("aside")).toBeHidden();
     const cabecalho = page.getByRole("banner");
-    const abrir = cabecalho.getByRole("button", { name: "Abrir menu", exact: true });
+    const abrir = page
+      .getByRole("navigation", { name: "Navegação principal" })
+      .getByRole("button", { name: /^Mais/ });
     const notificacoes = cabecalho.getByRole("button", {
       name: "Configurar notificações",
       exact: true,
@@ -39,20 +42,19 @@ test.describe("responsividade", () => {
     const tema = cabecalho.getByRole("button", { name: /tema/i });
     const caixaTema = await tema.boundingBox();
     expect(caixaTema).not.toBeNull();
-    expect((caixaAbrir?.x ?? 0) + (caixaAbrir?.width ?? 0)).toBeLessThanOrEqual(caixaTema?.x ?? 0);
     expect((caixaTema?.x ?? 0) + (caixaTema?.width ?? 0)).toBeLessThanOrEqual(
       caixaNotificacoes?.x ?? 0,
     );
-    await expect(cabecalho.getByRole("button")).toHaveCount(3);
+    await expect(cabecalho.getByRole("button")).toHaveCount(2);
     await expect(page.locator("main").first().locator("+ nav")).toHaveCount(0);
     await info.attach("conteudo-mobile-320", {
       body: await page.screenshot({ animations: "disabled" }),
       contentType: "image/png",
     });
-    const navegacao = await abrirNavegacao(page);
-    await expect(navegacao.getByRole("button", { name: "Gestão", exact: true })).toBeVisible();
+    const folha = await abrirFolhaMais(page);
+    await expect(folha.getByRole("button", { name: "Séries", exact: true })).toBeVisible();
     await expect(
-      page.getByRole("dialog", { name: "Menu do aplicativo" }).getByRole("button", {
+      page.getByRole("dialog", { name: "Mais" }).getByRole("button", {
         name: "Atualizar tela",
         exact: true,
       }),
@@ -83,7 +85,7 @@ test.describe("responsividade", () => {
     await expect(barra).toBeVisible();
     await expect(barra.getByRole("navigation", { name: "Seções do aplicativo" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Abrir menu" })).toBeHidden();
-    await expect(page.getByRole("dialog", { name: "Menu do aplicativo" })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Mais" })).toHaveCount(0);
 
     // As ações da conta cabem na barra lateral, sem estourar a largura.
     const semEstouro = await barra.evaluate(
@@ -104,7 +106,7 @@ test.describe("responsividade", () => {
 
     // O símbolo acompanha a coluna dos ícones da navegação, sem deslocamento.
     const marca = await barra.locator('img[src$="icon.svg"]').first().boundingBox();
-    const primeiroIcone = await barra.locator("nav button svg").first().boundingBox();
+    const primeiroIcone = await barra.locator("nav button [data-simbolo]").first().boundingBox();
     expect(marca).not.toBeNull();
     expect(primeiroIcone).not.toBeNull();
     const centroMarca = (marca?.x ?? 0) + (marca?.width ?? 0) / 2;
@@ -126,9 +128,15 @@ test.describe("responsividade", () => {
     }, info) => {
       await page.setViewportSize({ width: largura, height: altura });
       await page.goto("/");
-      await abrirNavegacao(page);
-      const menu = page.getByRole("dialog", { name: "Menu do aplicativo", exact: true });
+      await abrirFolhaMais(page);
+      const menu = page.getByRole("dialog", { name: "Mais", exact: true });
       await expect.poll(async () => (await menu.boundingBox())?.x ?? -1).toBeGreaterThanOrEqual(0);
+      await expect
+        .poll(async () => {
+          const atual = await menu.boundingBox();
+          return (atual?.y ?? 0) + (atual?.height ?? Infinity);
+        })
+        .toBeLessThanOrEqual(altura + 1);
       const caixa = await menu.boundingBox();
       expect(caixa).not.toBeNull();
       expect(caixa?.x ?? -1).toBeGreaterThanOrEqual(0);
@@ -143,8 +151,8 @@ test.describe("responsividade", () => {
       const fechar = menu.getByRole("button", { name: "Fechar menu", exact: true });
       await expect(fechar).toBeInViewport();
       await expect(menu.getByRole("button", { name: /tema/i })).toHaveCount(0);
-      expect(caixa?.width ?? Infinity).toBeLessThanOrEqual(256 + 1);
-      for (const nome of ["Gestão"]) {
+      expect(caixa?.width ?? Infinity).toBeLessThanOrEqual(largura + 1);
+      for (const nome of ["Séries"]) {
         const acao = menu.getByRole("button", { name: nome, exact: true });
         await acao.scrollIntoViewIfNeeded();
         await expect(acao).toBeInViewport();
@@ -177,7 +185,11 @@ test.describe("responsividade", () => {
       });
       await fechar.click();
       await expect(menu).toBeHidden();
-      await expect(page.getByRole("button", { name: "Abrir menu" })).toBeFocused();
+      await expect(
+        page
+          .getByRole("navigation", { name: "Navegação principal" })
+          .getByRole("button", { name: /^Mais/ }),
+      ).toBeFocused();
       const cabecalho = page.getByRole("banner");
       expect(
         await cabecalho.evaluate((elemento) => elemento.scrollWidth <= elemento.clientWidth + 1),
@@ -189,7 +201,7 @@ test.describe("responsividade", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.context().clearCookies();
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: "FrequenciApp" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Acessar painel" })).toBeVisible();
     const aside = await page.locator("aside").boundingBox();
     const principal = await page.locator("main > div").last().boundingBox();
     expect(Math.abs((aside?.width ?? 0) - (principal?.width ?? 0))).toBeLessThanOrEqual(1);
@@ -199,30 +211,19 @@ test.describe("responsividade", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.context().clearCookies();
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: "FrequenciApp" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "A frequência da escola em um só lugar." }),
+    ).toBeVisible();
     const campo = await page.locator("#email").boundingBox();
     expect(campo?.width ?? 0).toBeLessThanOrEqual(330);
     expect(campo?.x ?? 0).toBeGreaterThanOrEqual(28);
 
-    // A marca e o título acompanham o centro do cartão, não só o espaço restante.
+    // O cartão sobrepõe o cabeçalho verde sem estourar a largura útil.
     const cartao = await page
       .locator('main section[aria-labelledby="titulo-entrada"]')
       .boundingBox();
-    const titulo = await page
-      .getByRole("heading", { name: "FrequenciApp", exact: true })
-      .boundingBox();
-    const marca = await page
-      .locator('main section[aria-labelledby="titulo-entrada"] img')
-      .first()
-      .boundingBox();
     expect(cartao).not.toBeNull();
-    expect(titulo).not.toBeNull();
-    expect(marca).not.toBeNull();
-    const centroCartao = (cartao?.x ?? 0) + (cartao?.width ?? 0) / 2;
-    const centroTitulo = (titulo?.x ?? 0) + (titulo?.width ?? 0) / 2;
-    const centroMarca = (marca?.x ?? 0) + (marca?.width ?? 0) / 2;
-    expect(Math.abs(centroCartao - centroTitulo)).toBeLessThanOrEqual(1);
-    expect(Math.abs(centroCartao - centroMarca)).toBeLessThanOrEqual(1);
+    expect(cartao?.x ?? 0).toBeGreaterThanOrEqual(8);
   });
   // A massa permite conferir a largura das listas de frequência.
   test.describe("com turmas cadastradas", () => {
@@ -247,7 +248,9 @@ test.describe("responsividade", () => {
         await expect(painel).toHaveAttribute("aria-label", rotulo);
         const caixaPainel = await painel.boundingBox();
         expect(caixaPainel).not.toBeNull();
-        const conteudo = await painel.locator(":scope > div").boundingBox();
+        const conteudo = await painel
+          .locator(':scope > div:not([aria-hidden="true"])')
+          .boundingBox();
         expect(conteudo).not.toBeNull();
         expect(conteudo?.width ?? Infinity).toBeLessThanOrEqual(largura);
         expect(conteudo?.width ?? 0).toBeGreaterThan(700);

@@ -19,7 +19,7 @@ test.describe("telas de estado", () => {
     await expect(page.getByRole("heading", { name: "Página não encontrada" })).toBeVisible();
     await expect(page.getByText("Erro 404")).toBeVisible();
     await page.getByRole("link", { name: "Ir para o início" }).click();
-    await expect(page.getByRole("heading", { name: "Painel" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Resumo da escola" })).toBeVisible();
   });
 
   for (const mesCoincide of [true, false]) {
@@ -48,7 +48,7 @@ test.describe("telas de estado", () => {
       expect(mesCarregado.status()).toBe(200);
       expect(await mesCarregado.finished()).toBeNull();
       await trocarVisao(page, "Painel", "painel");
-      await expect(page.getByRole("heading", { name: "Painel" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Resumo da escola" })).toBeVisible();
 
       // Aguarda terminar a consulta inicial do dia antes de armar a interceptação.
       const leituraInicial = page.waitForResponse((resposta) => {

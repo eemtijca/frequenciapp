@@ -31,14 +31,14 @@ test.describe("autenticação", () => {
     await page.getByLabel("E-mail").fill(ADMIN_E2E.email);
     await page.getByLabel("Senha", { exact: true }).fill(ADMIN_E2E.senha);
     await page.getByRole("button", { name: "Entrar no sistema" }).click();
-    await expect(page.getByRole("heading", { name: "Painel" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Resumo da escola" })).toBeVisible();
     await expect(page.getByText("Entrada confirmada.", { exact: true })).toBeVisible();
     const ativa = await page.request.get("/api/auth/sessao");
     expect(ativa.ok()).toBe(true);
     expect(await ativa.json()).toMatchObject({ usuario: { papel: "ADMIN" } });
 
     await sairDaConta(page);
-    await expect(page.getByRole("heading", { name: "Painel" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Resumo da escola" })).toHaveCount(0);
     await expect(page.getByText("Sessão encerrada.", { exact: true })).toBeVisible();
     const encerrada = await page.request.get("/api/auth/sessao");
     expect(encerrada.ok()).toBe(true);
@@ -53,7 +53,7 @@ test.describe("autenticação", () => {
     await page.getByLabel("E-mail").fill(ADMIN_E2E.email);
     await page.getByLabel("Senha", { exact: true }).fill(ADMIN_E2E.senha);
     await page.getByRole("button", { name: "Entrar no sistema" }).click();
-    await expect(page.getByRole("heading", { name: "Painel" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Resumo da escola" })).toBeVisible();
 
     const salvo = await page.evaluate(() => window.localStorage.getItem("frequenciapp:email"));
     expect(salvo).toBe(ADMIN_E2E.email);
@@ -76,7 +76,7 @@ test.describe("autenticação", () => {
     await page.getByLabel("E-mail").fill(ADMIN_E2E.email);
     await page.getByLabel("Senha", { exact: true }).fill(ADMIN_E2E.senha);
     await page.getByRole("button", { name: "Entrar no sistema" }).click();
-    await expect(page.getByRole("heading", { name: "Painel" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Resumo da escola" })).toBeVisible();
 
     const salvo = await page.evaluate(() => window.localStorage.getItem("frequenciapp:email"));
     expect(salvo).toBeNull();

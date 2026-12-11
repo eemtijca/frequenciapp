@@ -8,6 +8,7 @@ import {
   selecionarCadastroGestao,
   voltarAoMenuPrincipal,
 } from "../../helpers/categorias-configuracoes";
+export { abrirFolhaMais };
 import { nomeDoMes } from "@/domain/frequencia";
 import { navegarCalendario } from "./calendario-historico";
 import { validarDiaCivil } from "./navegacao-periodo";
@@ -142,6 +143,13 @@ export async function trocarVisao(
       await selecionarCadastroGestao(page, "Séries");
     } else await fecharNavegacaoMovel(page);
   } else {
+    if (
+      await menuMovel(page)
+        .isVisible()
+        .catch(() => false)
+    ) {
+      await fecharNavegacaoMovel(page);
+    }
     const barra = page.getByRole("navigation", { name: "Navegação principal", exact: true });
     const botaoBarra = barra.getByRole("button", {
       name: new RegExp(`^${nome}(?: Alterações não salvas)?$`),
@@ -457,6 +465,9 @@ export async function escolherTurmaNaChamada(secao: Locator, nome: RegExp): Prom
 /** Abre o menu flutuante da conta a partir do botão de perfil visível. */
 export async function abrirMenuConta(page: Page, _escopo?: Locator): Promise<Locator> {
   const perfil = page.getByRole("button", { name: /^Conta de / }).last();
+  if (!(await perfil.isVisible().catch(() => false))) {
+    await abrirFolhaMais(page);
+  }
   await perfil.click();
   const menu = page.getByRole("menu", { name: "Conta", exact: true });
   await expect(menu).toBeVisible();

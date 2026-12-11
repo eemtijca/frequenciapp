@@ -15,7 +15,11 @@ const barraInferior = (page: Page) =>
 
 export async function abrirFolhaMais(page: Page): Promise<Locator> {
   const folha = menuMovel(page);
-  if (await folha.isVisible().catch(() => false)) return folha;
+  if (await folha.isVisible().catch(() => false)) {
+    // Uma folha em saída ainda conta como visível; espera a transição terminar antes de decidir.
+    await page.waitForTimeout(350);
+    if (await folha.isVisible().catch(() => false)) return folha;
+  }
   await page.getByRole("button", { name: /^Mais(?:, alterações não salvas)?$/ }).click();
   await expect(folha).toBeVisible();
   return folha;
@@ -31,8 +35,12 @@ export async function exporNavegacao(page: Page) {
 
 export async function fecharNavegacaoMovel(page: Page) {
   const modal = menuMovel(page);
-  if (await modal.isVisible())
-    await modal.getByRole("button", { name: "Fechar menu", exact: true }).click();
+  if (await modal.isVisible().catch(() => false)) {
+    // Uma folha em saída ainda conta como visível; espera a transição terminar antes de clicar.
+    await page.waitForTimeout(350);
+    if (await modal.isVisible().catch(() => false))
+      await modal.getByRole("button", { name: "Fechar menu", exact: true }).click();
+  }
   await expect(modal).toBeHidden();
 }
 
