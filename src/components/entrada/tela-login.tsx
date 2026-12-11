@@ -25,6 +25,7 @@ import { useAcaoUnica } from "@/lib/use-acao-unica";
 import { useAvisoDeExpiracao, useTransicaoDeEntrada } from "./transicao-sessao";
 import { ROTA_PRIVACIDADE } from "@/lib/rotas-publicas";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { FAMILIA_DISPLAY } from "@/theme/tipografia";
 import { iconeSimbolo } from "../ui/mui/simbolo";
 
 const CHAVE_EMAIL = "frequenciapp:email";
@@ -173,7 +174,67 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
         <SeletorTema />
       </Box>
 
-      <Grid container component="main" sx={{ flex: 1 }}>
+      <Box
+        sx={{
+          display: { xs: "block", lg: "none" },
+          background: "linear-gradient(160deg, #005232 0%, #1B6B46 60%, #005232 100%)",
+          color: "#FFFFFF",
+          px: 3,
+          pt: 3,
+          pb: 9,
+          borderRadius: "0 0 24px 24px",
+        }}
+      >
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+          <Box
+            sx={{
+              display: "grid",
+              placeItems: "center",
+              bgcolor: "#FFFFFF",
+              borderRadius: "12px",
+              width: 44,
+              height: 44,
+              flexShrink: 0,
+            }}
+          >
+            <Logotipo tamanho={34} prioridade alt="" />
+          </Box>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography
+              component="p"
+              sx={{ fontFamily: FAMILIA_DISPLAY, fontSize: 18, fontWeight: 700, lineHeight: 1.2 }}
+            >
+              FrequenciApp
+            </Typography>
+            <Typography variant="caption" sx={{ color: "rgba(255, 255, 255, 0.75)" }}>
+              Gestão Escolar
+            </Typography>
+          </Box>
+        </Box>
+        <Typography
+          component="h1"
+          sx={{
+            mt: 3,
+            fontFamily: FAMILIA_DISPLAY,
+            fontSize: 28,
+            lineHeight: "34px",
+            fontWeight: 700,
+            letterSpacing: "-0.25px",
+            textWrap: "balance",
+          }}
+        >
+          A frequência da escola em um só lugar.
+        </Typography>
+        <Typography variant="body2" sx={{ mt: 1, color: "rgba(255, 255, 255, 0.82)" }}>
+          Registro rápido em sala, mesmo sem internet.
+        </Typography>
+      </Box>
+
+      <Grid
+        container
+        component="main"
+        sx={{ flex: 1, position: "relative", zIndex: 1, mt: { xs: -5, lg: 0 } }}
+      >
         <Grid
           component="aside"
           size={{ xs: 12, lg: 6 }}
@@ -181,23 +242,43 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
             display: { xs: "none", lg: "flex" },
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: "background.paper",
-            borderRight: 1,
-            borderColor: "divider",
+            background: "linear-gradient(160deg, #005232 0%, #1B6B46 60%, #005232 100%)",
+            color: "#FFFFFF",
             px: { lg: 5, xl: 7 },
             py: 6,
           }}
         >
           <Stack spacing={4} sx={{ width: "100%", maxWidth: 460 }}>
             <Stack spacing={1.5} sx={{ alignItems: "center", textAlign: "center" }}>
-              <Logotipo tamanho={56} prioridade alt="" />
-              <Typography component="p" variant="h6" sx={{ fontWeight: 600 }}>
+              <Box
+                sx={{
+                  display: "grid",
+                  placeItems: "center",
+                  bgcolor: "#FFFFFF",
+                  borderRadius: "16px",
+                  p: 1.5,
+                  width: "fit-content",
+                }}
+              >
+                <Logotipo tamanho={44} prioridade alt="" />
+              </Box>
+              <Typography component="p" variant="h6" sx={{ fontWeight: 600, color: "#FFFFFF" }}>
                 FrequenciApp
               </Typography>
-              <Typography component="h2" variant="h4">
+              <Typography
+                component="h2"
+                variant="h4"
+                sx={{
+                  fontFamily: FAMILIA_DISPLAY,
+                  fontSize: 32,
+                  lineHeight: 1.2,
+                  fontWeight: 700,
+                  color: "#FFFFFF",
+                }}
+              >
                 A frequência da escola em um só lugar.
               </Typography>
-              <Typography variant="body2" color="text.secondary">
+              <Typography variant="body2" sx={{ color: "rgba(255, 255, 255, 0.82)" }}>
                 Chamada, saídas e relatórios da equipe da escola.
               </Typography>
             </Stack>
@@ -207,7 +288,13 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
                   key={titulo}
                   component="li"
                   variant="outlined"
-                  sx={{ p: 2, boxShadow: "none" }}
+                  sx={{
+                    p: 2,
+                    boxShadow: "none",
+                    backgroundColor: "rgba(255, 255, 255, 0.08)",
+                    borderColor: "rgba(255, 255, 255, 0.28)",
+                    color: "#FFFFFF",
+                  }}
                 >
                   <Stack direction="row" spacing={2} sx={{ alignItems: "flex-start" }}>
                     <Box
@@ -219,18 +306,27 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
                         height: 40,
                         flexShrink: 0,
                         border: 1,
-                        borderColor: "primary.main",
-                        borderRadius: 1,
-                        color: "primary.main",
+                        borderColor: "rgba(255, 255, 255, 0.45)",
+                        backgroundColor: "rgba(255, 255, 255, 0.12)",
+                        borderRadius: 1.5,
+                        color: "#D9F9E1",
                       }}
                     >
                       <Icone fontSize="small" aria-hidden="true" />
                     </Box>
                     <Box sx={{ minWidth: 0 }}>
-                      <Typography component="p" variant="subtitle2" sx={{ fontWeight: 600 }}>
+                      <Typography
+                        component="p"
+                        variant="subtitle2"
+                        sx={{ fontWeight: 600, color: "#FFFFFF" }}
+                      >
                         {titulo}
                       </Typography>
-                      <Typography variant="caption" color="text.secondary" component="p">
+                      <Typography
+                        variant="caption"
+                        component="p"
+                        sx={{ color: "rgba(255, 255, 255, 0.78)" }}
+                      >
                         {texto}
                       </Typography>
                     </Box>
@@ -248,7 +344,7 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
             alignItems: "center",
             justifyContent: "center",
             px: { xs: 2, sm: 5 },
-            py: { xs: 9, sm: 8, lg: 6 },
+            py: { xs: 3, sm: 8, lg: 6 },
           }}
         >
           <Paper
@@ -261,20 +357,19 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
               gap: 3,
               width: "100%",
               maxWidth: 448,
-              p: { xs: 2, sm: 4 },
-              borderRadius: `${TOKENS_LAYOUT.cartao.raio}px`,
+              p: { xs: 3, sm: 4 },
+              borderRadius: { xs: 3, sm: 2 },
+              boxShadow: "var(--template-palette-baseShadow)",
             }}
           >
             <Stack
               spacing={1}
               sx={{
-                alignItems: { xs: "center", lg: "flex-start" },
-                textAlign: { xs: "center", lg: "left" },
+                display: { xs: "none", lg: "flex" },
+                alignItems: "flex-start",
+                textAlign: "left",
               }}
             >
-              <Box sx={{ display: { xs: "flex", lg: "none" }, justifyContent: "center" }}>
-                <Logotipo tamanho={48} prioridade alt="" />
-              </Box>
               <Typography id="titulo-entrada" component="h1" variant="h5">
                 FrequenciApp
               </Typography>
