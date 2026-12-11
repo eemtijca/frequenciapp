@@ -25,6 +25,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Alterado
 
+- O instalador agenda somente em cron: a etapa `agendador` gera o cron de transição (`/etc/cron.d/frequenciapp`) apenas com executáveis já existentes (agenda, backup legado do banco, planilhas e certificado), sem linha de atualização automática e sem binário novo. A opção `--agendador` foi removida e passou a erro de uso com instrução em português; os templates systemd e a compilação do notificador Go foram deletados, e ao reaplicar o instalador remove as unidades legadas gerenciadas. A troca de canal e a atualização delegada não migram mais a unidade de falha do systemd.
+
 - A retomada da reconfiguração do cron recusa uma agenda de backup incompatível com o formato vigente e preserva a intenção para revisão administrativa. As sondas do cron Go usam o cliente de sistema com ambiente mínimo, sem mudar a recarga do cron legado.
 
 - O comando de diagnóstico da manutenção em Go passa a ficar em `cmd/frequenciapp-manutencao`, com a leitura dos retratos em `internal/diagnostico`. A saída, os códigos de saída e o comportamento não mudam.
