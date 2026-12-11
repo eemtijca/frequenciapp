@@ -15,6 +15,7 @@ on:
       - "infra/servidor/**"
       - "infra/kubernetes/**"
       - "agenda/**"
+      - "backup-planilhas/**"
       - "scripts/servidor/**"
       - "tests/servidor/**"
       - ".github/workflows/validar-migracoes-auto.yml"
@@ -329,6 +330,50 @@ jobs:
           docker pull caddy:2.11-alpine@sha256:78bd35025c7ba85961dd149ae670315129954e77abe2383ac47c89106b35ade9
           docker pull node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1
 
+      - name: Compilar a imagem de backup das planilhas sem publicar
+        run: |
+          docker buildx build --load --target producao -t frequenciapp-app-deps:teste .
+          docker buildx build --load -f infra/servidor/backup/Dockerfile \
+            --build-arg APP_IMAGEM=frequenciapp-app-deps:teste \
+            -t frequenciapp-backup:teste .
+          docker run --rm --entrypoint test frequenciapp-backup:teste -f backup-planilhas/interno.sh
+          docker run --rm --entrypoint node frequenciapp-backup:teste --check backup-planilhas/backup-externo.mjs
+          docker run --rm --entrypoint node frequenciapp-backup:teste --check backup-planilhas/pacote-backup.mjs
+          bash tests/servidor/backup-planilhas-imagem.sh
+
+      - name: Checkout da imagem predecessora (base do PR)
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: predecessor-ref
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Exercitar o despacho antigo sobre a imagem final predecessora
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          docker buildx build --load --target execucao \
+            -t frequenciapp-app-predecessor:teste predecessor-ref
+          printf 'predecessor %s\n' \
+            "$(docker image inspect --format '{{.Id}}' frequenciapp-app-predecessor:teste)"
+          docker buildx build --load -f infra/servidor/backup/Dockerfile \
+            --build-arg APP_IMAGEM=frequenciapp-app-predecessor:teste \
+            -t frequenciapp-backup-predecessor:teste .
+          printf 'candidato-sobre-predecessor %s\n' \
+            "$(docker image inspect --format '{{.Id}}' frequenciapp-backup-predecessor:teste)"
+          sha_host=$(sha256sum scripts/servidor/backup-planilhas-interno.sh | cut -d' ' -f1)
+          sha_imagem=$(docker run --rm --entrypoint sha256sum \
+            frequenciapp-backup-predecessor:teste \
+            scripts/servidor/backup-planilhas-interno.sh | cut -d' ' -f1)
+          test "$sha_host" = "$sha_imagem"
+          docker run --rm --entrypoint grep frequenciapp-backup-predecessor:teste \
+            -q 'exec bash backup-planilhas/interno.sh' \
+            scripts/servidor/backup-planilhas-interno.sh
+          BACKUP_IMAGE=frequenciapp-backup-predecessor:teste \
+          BACKUP_ENTRADA=antiga \
+          bash tests/servidor/backup-planilhas-imagem.sh
+
       - name: Validar servidor
         run: bash infra/servidor/validar.sh
 
@@ -385,10 +430,11 @@ jobs:
 
       - name: Sintaxe e ShellCheck
         run: |
-          for script in scripts/servidor/*.sh; do
+          for script in scripts/servidor/*.sh backup-planilhas/*.sh; do
             bash -n "$script"
           done
           shellcheck -x -P scripts/servidor scripts/servidor/*.sh
+          shellcheck -x -P backup-planilhas backup-planilhas/*.sh
           shellcheck -x -P tests/servidor tests/servidor/*.sh
 
       - name: Ensaio de rollback da fila

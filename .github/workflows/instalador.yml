@@ -7,6 +7,7 @@ on:
       - "instalar.sh"
       - "scripts/instalador/**"
       - "tests/instalador/**"
+      - "backup-planilhas/**"
       - "scripts/servidor/**"
       - "tests/servidor/controlador/**"
       - "docker/app/migrar.mjs"
@@ -87,7 +88,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           contexto=$(mktemp -d "$RUNNER_TEMP/instalador-unit.XXXXXXXX")
-          git archive --format=tar HEAD scripts/servidor scripts/instalador \
+          git archive --format=tar HEAD scripts/servidor scripts/instalador backup-planilhas \
             tests/servidor/controlador tests/instalador infra/servidor \
             docker/app/migrar.mjs src/infra/schema-postgres.mjs package.json instalar.sh .env.example \
             compose.yml compose.servidor.yml compose.servidor-caddy.yml \
@@ -127,7 +128,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           contexto=$(mktemp -d "$RUNNER_TEMP/controlador.XXXXXXXX")
-          git archive --format=tar HEAD scripts/servidor scripts/instalador \
+          git archive --format=tar HEAD scripts/servidor scripts/instalador backup-planilhas \
             tests/servidor/controlador tests/instalador infra/servidor \
             docker/app/migrar.mjs src/infra/schema-postgres.mjs package.json instalar.sh .env.example \
             compose.yml compose.servidor.yml compose.servidor-caddy.yml \

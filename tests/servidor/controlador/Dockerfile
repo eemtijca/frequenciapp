@@ -37,6 +37,7 @@ RUN node --input-type=module -e ' \
 WORKDIR /repo
 COPY --chown=0:0 scripts/servidor ./scripts/servidor
 COPY --chown=0:0 scripts/instalador ./scripts/instalador
+COPY --chown=0:0 backup-planilhas ./backup-planilhas
 COPY --chown=0:0 tests/servidor/controlador ./tests/servidor/controlador
 COPY --chown=0:0 tests/instalador ./tests/instalador
 COPY --chown=0:0 infra/servidor ./infra/servidor

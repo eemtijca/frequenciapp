@@ -35,7 +35,7 @@ jobs:
           BACKUP_DESTINO: ${{ secrets.BACKUP_DESTINO }}
           BACKUP_CHAVE: ${{ secrets.BACKUP_CHAVE }}
           RCLONE_CONFIG_PASS: ${{ secrets.RCLONE_CONFIG_PASS }}
-        run: bash scripts/backup/backup-actions.sh --validar
+        run: bash backup-planilhas/backup-actions.sh --validar
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -60,8 +60,8 @@ jobs:
           BACKUP_DESTINO: ${{ secrets.BACKUP_DESTINO }}
           BACKUP_CHAVE: ${{ secrets.BACKUP_CHAVE }}
           RCLONE_CONFIG_PASS: ${{ secrets.RCLONE_CONFIG_PASS }}
-        run: bash scripts/backup/backup-actions.sh
+        run: bash backup-planilhas/backup-actions.sh
 
       - name: Remover configuração e temporários
         if: always() && steps.checkout.outcome == 'success'
-        run: bash scripts/backup/backup-actions.sh --limpar
+        run: bash backup-planilhas/backup-actions.sh --limpar

@@ -78,18 +78,21 @@ COPY --from=compilacao /app/prisma ./prisma
 COPY --from=compilacao /app/generated ./generated
 COPY --from=compilacao /app/docker ./docker
 COPY --from=compilacao /app/scripts ./scripts
+COPY --from=compilacao /app/backup-planilhas ./backup-planilhas
 COPY --from=compilacao-agenda --chmod=0555 /frequenciapp-agenda ./bin/frequenciapp-agenda
 COPY --from=compilacao /app/src/infra/schema-postgres.mjs ./src/infra/schema-postgres.mjs
 # A atualização pode construir de uma worktree com umask 077. Ajusta apenas
 # os artefatos copiados da fonte, sem seguir links ou dar escrita a node.
 # A imagem de backup de planilhas também herda os scripts de execução.
-RUN chmod u=rwx,go=rx ./docker ./scripts ./scripts/backup ./scripts/servidor ./dist \
+RUN chmod u=rwx,go=rx ./docker ./scripts ./scripts/backup ./backup-planilhas ./scripts/servidor ./dist \
   && find -P ./docker/app ./scripts/administracao ./prisma ./public ./docs ./dist \
     -type d -exec chmod u=rwx,go=rx {} + \
   && find -P ./docker/app ./scripts/administracao ./prisma ./public ./docs ./dist \
     ./scripts/servidor/agenda.mjs \
     ./scripts/servidor/backup-planilhas-interno.sh \
     ./scripts/backup/backup-externo.mjs ./scripts/backup/pacote-backup.mjs \
+    ./backup-planilhas/interno.sh \
+    ./backup-planilhas/backup-externo.mjs ./backup-planilhas/pacote-backup.mjs \
     ./src/infra/schema-postgres.mjs -type f -exec chmod a+rX,go-w {} + \
   && chmod a+x ./docker/app/entrypoint.sh
 USER node
@@ -106,7 +109,9 @@ RUN --network=none set -eu; \
   for caminho in ./docker/app/entrypoint.sh ./docker/app/migrar.mjs \
     ./scripts/administracao/criar-admin.mjs ./scripts/administracao/*.mjs \
     ./scripts/servidor/backup-planilhas-interno.sh \
-    ./scripts/backup/backup-externo.mjs ./scripts/backup/pacote-backup.mjs ./src/infra/schema-postgres.mjs \
+    ./scripts/backup/backup-externo.mjs ./scripts/backup/pacote-backup.mjs \
+    ./backup-planilhas/interno.sh \
+    ./backup-planilhas/backup-externo.mjs ./backup-planilhas/pacote-backup.mjs ./src/infra/schema-postgres.mjs \
     ./prisma/migrations ./prisma/migrations/migration_lock.toml \
     ./public/manifest.webmanifest ./docs/api.md ./server.js ./dist/worker.mjs; do \
     exigir_leitura "$caminho"; \

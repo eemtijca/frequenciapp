@@ -92,9 +92,10 @@ const eslintConfig = [
     },
   },
   {
-    // Scripts de operação são ferramentas de linha de comando: usam
-    // console de propósito para informar o operador.
-    files: ["scripts/**/*.mjs", "docker/**/*.mjs"],
+    // Scripts de operação e o módulo de backup de planilhas são ferramentas
+    // de linha de comando: usam console de propósito, porque a saída padrão
+    // é o contrato lido pelo operador e pelo entrypoint que consome o JSON.
+    files: ["scripts/**/*.mjs", "docker/**/*.mjs", "backup-planilhas/**/*.mjs"],
     rules: {
       "no-console": "off",
     },

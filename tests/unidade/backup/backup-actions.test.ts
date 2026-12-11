@@ -15,7 +15,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
-const script = fileURLToPath(new URL("../../../scripts/backup/backup-actions.sh", import.meta.url));
+const script = fileURLToPath(
+  new URL("../../../backup-planilhas/backup-actions.sh", import.meta.url),
+);
 let pasta = "";
 let ambiente: NodeJS.ProcessEnv;
 let conteudo = "";
@@ -79,7 +81,7 @@ it.each([0, 1])(
       segredoAusente: true,
     });
     expect(observado.argumentos).toEqual([
-      fileURLToPath(new URL("../../../scripts/backup/backup-externo.mjs", import.meta.url)),
+      fileURLToPath(new URL("../../../backup-planilhas/backup-externo.mjs", import.meta.url)),
     ]);
     expect(await readdir(ambiente.RUNNER_TEMP ?? "")).toEqual([]);
     await expect(access(path.join(pasta, "marcador-qa"))).rejects.toThrow();

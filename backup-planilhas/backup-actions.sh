@@ -57,6 +57,7 @@ if ! mkdir -m 700 -- "$pasta" 2>/dev/null; then
   printf '%s\n' 'A pasta privada do backup não pôde ser criada.' >&2
   exit 1
 fi
+codigo=0
 trap 'codigo=$?; trap - EXIT; limpar || exit 1; exit "$codigo"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
