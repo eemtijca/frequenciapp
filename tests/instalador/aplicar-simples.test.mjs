@@ -184,8 +184,14 @@ function criarDeps({ raiz, cenario, chamadas }) {
     lerDisco: () => ({ livreBytes: 50 * 1024 ** 3, livreGiB: 50, totalGiB: 100 }),
     memoriaTotal: () => 8 * 1024 ** 3,
     raizRepositorio: FIXTURE,
-    detectar: deteccaoFalsa,
-    detectarBasico: deteccaoFalsa,
+    detectar: () => ({
+      ...deteccaoFalsa(),
+      iniciador: cenario.semSystemctl ? "openrc" : "systemd",
+    }),
+    detectarBasico: () => ({
+      ...deteccaoFalsa(),
+      iniciador: cenario.semSystemctl ? "openrc" : "systemd",
+    }),
     auditarPacotes: () => auditoriaFalsa(cenario),
     lerEstado,
     gravarEstado,
@@ -217,7 +223,7 @@ function simular(contexto, comando, argumentos, opcoes) {
   chamadas.push({ comando, argumentos, opcoes });
   const nome = path.basename(String(comando));
   if (nome === "rc-service") {
-    return argumentos[1] === "status" ? ok(" * status: started\n") : ok("");
+    return argumentos[0] === "cron" ? ok(" * status: started\n") : falha();
   }
   if (nome === "timedatectl") {
     return ok("Timezone=America/Fortaleza\n");
@@ -237,7 +243,7 @@ function simular(contexto, comando, argumentos, opcoes) {
     return ok("");
   }
   if (nome === "id") {
-    if (argumentos[0] === "-u") return ok("1000");
+    if (["-u", "-g"].includes(argumentos[0])) return ok("1000");
     if (argumentos[0] === "-G") return ok("1000");
     if (argumentos[0] === "-nG") return ok("frequenciapp docker");
     return ok("");
@@ -328,6 +334,9 @@ function simular(contexto, comando, argumentos, opcoes) {
         ? ok("active\n")
         : { status: 3, stdout: "inactive\n", stderr: "", erro: null };
     }
+    if (argumentos[0] === "is-active" && ["cronie", "crond"].includes(argumentos[1])) {
+      return { status: 3, stdout: "inactive\n", stderr: "", erro: null };
+    }
     if (argumentos[0] === "show" && argumentos.includes("--property=LoadState,ActiveState")) {
       return ok("not-found\ninactive\n");
     }
@@ -337,6 +346,7 @@ function simular(contexto, comando, argumentos, opcoes) {
     if (argumentos[0] === "show" && argumentos.includes("--property=LoadState")) {
       return ok("loaded\n");
     }
+    if (argumentos[0] === "list-jobs") return ok("");
     if (argumentos[0] === "daemon-reload" && cenario.recargaSystemd) {
       if (cenario.recargaSystemd.falha) return falha("recarga simulada indisponível");
       cenario.recargaSystemd.unidadeCarregada = fs.readFileSync(

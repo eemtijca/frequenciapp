@@ -2,6 +2,7 @@
 import { erroUso, erroValidacao } from "../json.mjs";
 import { acao, avisoEtapa, falha } from "./contexto.mjs";
 import { validarConfiguracaoEstatica } from "../validacao.mjs";
+import { iniciadorCron, servicosCron, servicosCronAtivos } from "./cron-host.mjs";
 
 export const id = "preflight";
 export const titulo = "Confere distro, arquitetura, dependências, estado e portas";
@@ -23,19 +24,6 @@ function estadoDivergente(estado, configuracao) {
     return "O diretório de origem diverge do estado da instalação.";
   }
   return null;
-}
-
-function servicosCron(ctx) {
-  const servicos = [];
-  if (ctx.comandoExiste("cron")) servicos.push("cron");
-  if (ctx.comandoExiste("crond")) servicos.push("cronie", "crond");
-  return servicos;
-}
-
-function systemdEmExecucao(ctx) {
-  if (!ctx.comandoExiste("systemctl")) return false;
-  const resultado = ctx.executar("systemctl", ["show-environment"], { timeout: 10000 });
-  return resultado.status === 0;
 }
 
 function pacotesVaiRodar(ctx) {
@@ -60,30 +48,22 @@ function erroDaemonCron(mensagem, dica) {
 function verificarDaemonCron(ctx) {
   if (["controlador", "completo"].includes(ctx.configuracao?.perfil)) return;
   if (typeof ctx.comandoExiste !== "function" || typeof ctx.executar !== "function") return;
-  const temDaemon = ctx.comandoExiste("cron") || ctx.comandoExiste("crond");
-  if (!temDaemon) {
-    if (pacotesVaiRodar(ctx)) return;
+  if (!ctx.comandoExiste("crontab") || !servicosCron(ctx).length) {
+    if (pacotesVaiRodar(ctx) && iniciadorCron(ctx)) return;
     throw erroDaemonCron(
       "O daemon de cron não está instalado e a retomada não passa pela etapa de pacotes.",
       "Rode o aplicar completo para instalar o pacote de cron ou instale-o manualmente antes de retomar.",
     );
   }
-  const servicos = servicosCron(ctx);
-  if (ctx.comandoExiste("systemctl") && systemdEmExecucao(ctx)) {
-    for (const servico of servicos) {
-      const resultado = ctx.executar("systemctl", ["is-active", servico], { timeout: 10000 });
-      if (resultado.status === 0 && String(resultado.stdout ?? "").trim() === "active") return;
-    }
+  const iniciador = iniciadorCron(ctx);
+  if (servicosCronAtivos(ctx, iniciador).length) return;
+  if (iniciador === "systemd") {
     throw erroDaemonCron(
       "O daemon de cron está instalado, mas nenhum serviço correspondente está ativo.",
       "Ative o serviço de cron do host (cron, crond ou cronie) antes de repetir o comando.",
     );
   }
-  if (ctx.comandoExiste("rc-service")) {
-    for (const servico of servicos) {
-      const resultado = ctx.executar("rc-service", [servico, "status"], { timeout: 10000 });
-      if (String(resultado.stdout ?? "").includes("started")) return;
-    }
+  if (iniciador === "openrc") {
     throw erroDaemonCron(
       "O daemon de cron está instalado, mas nenhum serviço correspondente está iniciado no OpenRC.",
       "Inicie o serviço com rc-service <serviço> start antes de repetir o comando.",

@@ -573,6 +573,44 @@ describe("situacao e diagnosticar com dublês", () => {
     assert.equal(documento.etapas[0].detalhes.agendador.ativo, "nenhum");
   });
 
+  it("diagnóstico distingue o arquivo de cron do sistema de um daemon ativo", () => {
+    const raiz = copiarFixture("ubuntu-26.04");
+    const arquivo = path.join(raiz, "etc/cron.d/frequenciapp");
+    fs.mkdirSync(path.dirname(arquivo), { recursive: true });
+    fs.writeFileSync(
+      arquivo,
+      "# FrequenciApp\nPATH=/usr/bin:/bin\n30 2 * * * frequenciapp /opt/frequenciapp/scripts/servidor/backup-banco.sh\n",
+      { mode: 0o644 },
+    );
+    fs.chmodSync(arquivo, 0o644);
+    for (const ativo of [true, false]) {
+      const ambiente = ambienteComContainers({
+        comandos: ["cron"],
+        respostas: (comando, args) => {
+          if (path.basename(comando) === "systemctl") {
+            if (args[0] === "list-timers" || args[0] === "show-environment") return resposta(0, "");
+            if (args[0] === "is-active")
+              return ativo ? resposta(0, "active") : resposta(3, "inactive");
+          }
+          if (comando === "crontab") return resposta(1, "", "no crontab for root");
+          return null;
+        },
+      });
+      const documento = montarDiagnostico({
+        configuracao: configuracaoPlano(),
+        deteccao: detectarFixture("ubuntu-26.04", ambiente),
+        auditoria: auditoriaCompleta(),
+        executar: ambiente.executar,
+        comandoExiste: ambiente.comandoExiste,
+        raiz,
+      });
+      const { agendador, cron } = documento.etapas[0].detalhes;
+      assert.equal(cron.sistema.linhas, 1);
+      assert.equal(cron.daemonAtivo, ativo);
+      assert.equal(agendador.ativo, ativo ? "cron" : "nenhum");
+    }
+  });
+
   it("diagnóstico em modo URL exige cliente PostgreSQL 17", () => {
     const ambiente = ambienteComContainers({ semComandos: ["pg_dump"] });
     const deteccao = detectarFixture("ubuntu-26.04", ambiente);

@@ -62,6 +62,8 @@ function prepararRaiz(opsExtra = "") {
   }
   escrever(path.join(raiz, "bin", "cron"), "#!/bin/sh\nexit 0\n", 0o755);
   escrever(path.join(raiz, "bin", "crond"), "#!/bin/sh\nexit 0\n", 0o755);
+  fs.mkdirSync(path.join(raiz, "proc", "707"), { recursive: true });
+  fs.symlinkSync(path.join(raiz, "bin", "crond"), path.join(raiz, "proc", "707", "exe"));
   escrever(path.join(raiz, "proc", "1", "comm"), "init\n");
   return { raiz, caminhos };
 }
@@ -120,11 +122,13 @@ function criarCtx(raiz, cenario) {
       if (nome === "cron" || nome === "crond") return cenario.temCron;
       if (nome === "strings") return cenario.temStrings;
       if (nome === "systemctl") return cenario.temSystemctl;
+      if (nome === "rc-service") return cenario.temOpenRc ?? !cenario.temSystemctl;
       if (nome === "id") return true;
       if (nome === "date") return true;
       return false;
     },
-    executar: (comando, argumentos = []) => simular({ cenario, chamadas }, comando, argumentos),
+    executar: (comando, argumentos = [], opcoes = {}) =>
+      simular({ cenario, chamadas }, comando, argumentos, opcoes),
     ambienteBase: {
       PATH: `${path.join(raiz, "bin")}:${process.env.PATH ?? ""}`,
       HOME: os.tmpdir(),
@@ -134,8 +138,8 @@ function criarCtx(raiz, cenario) {
   return { ctx, chamadas };
 }
 
-function simular({ cenario, chamadas }, comando, argumentos) {
-  chamadas.push({ comando, argumentos });
+function simular({ cenario, chamadas }, comando, argumentos, opcoes) {
+  chamadas.push({ comando, argumentos, opcoes });
   const nome = path.basename(String(comando));
   if (nome === "timedatectl") {
     return cenario.temTimedatectl ? ok(`Timezone=${cenario.fusoHost}\n`) : ok("");
@@ -143,17 +147,24 @@ function simular({ cenario, chamadas }, comando, argumentos) {
   if (nome === "date") {
     return ok(`${cenario.fusoHost}\n`);
   }
+  if (nome === "rc-service") {
+    return argumentos[0] === "cron" ? ok(" * status: started\n") : { status: 1, stdout: "" };
+  }
+  if (nome === "setpriv" && argumentos.includes("node")) {
+    return cenario.semNodeNoCron ? { status: 127, stdout: "", stderr: "Node ausente" } : ok();
+  }
   if (nome === "id") {
-    if (argumentos[0] === "-u") return ok("1000\n");
+    if (["-u", "-g"].includes(argumentos[0])) return ok("1000\n");
     if (argumentos[0] === "-G") return ok("1000\n");
     return ok("");
   }
   if (nome === "strings") {
     const alvo = String(argumentos[0] ?? "");
-    const absoluto = path.isAbsolute(alvo) && ["cron", "crond"].includes(path.basename(alvo));
-    return ok(absoluto && cenario.suportaCronTz ? "CRON_TZ ..." : "sem suporte");
+    const processo = path.isAbsolute(alvo) && path.basename(alvo) === "exe";
+    return ok(processo && cenario.suportaCronTz ? "CRON_TZ\n" : "sem suporte");
   }
   if (nome === "systemctl") {
+    if (cenario.semBarramento) return { status: 1, stdout: "", stderr: "Sem barramento" };
     const acao = argumentos[0];
     const unidade = String(
       argumentos.find((item) => /\.(timer|service)$/.test(String(item))) ?? "",
@@ -169,9 +180,14 @@ function simular({ cenario, chamadas }, comando, argumentos) {
     }
     if (acao === "cancel") {
       cenario.jobsPendentes?.delete(String(argumentos[1]));
+      if (cenario.servicoIniciaAoCancelar)
+        cenario.timersAtivos.add(cenario.servicoIniciaAoCancelar);
       return ok("");
     }
     if (acao === "show") {
+      if (argumentos.includes("--property=MainPID")) {
+        return ok(cenario.daemonsAtivos?.get(argumentos[1]) ?? "707\n");
+      }
       if (argumentos.some((item) => String(item).includes("--property=ExecStart"))) {
         return ok("path=/usr/sbin/crond ; argv[]=/usr/sbin/crond -f\n");
       }
@@ -182,12 +198,19 @@ function simular({ cenario, chamadas }, comando, argumentos) {
         : ok("not-found\ninactive\n");
     }
     if (acao === "is-active") {
+      if (cenario.daemonsAtivos) {
+        return cenario.daemonsAtivos.has(argumentos[1])
+          ? ok("active\n")
+          : { status: 3, stdout: "inactive\n" };
+      }
       if (cenario.cronieAtivo) {
         return String(argumentos[1]) === "cronie"
           ? ok("active\n")
           : { status: 3, stdout: "inactive\n", stderr: "", erro: null };
       }
-      return ok("");
+      return String(argumentos[1]) === "cron"
+        ? ok("active\n")
+        : { status: 3, stdout: "inactive\n" };
     }
     if (acao === "daemon-reload") {
       return cenario.recargaFalha
@@ -246,10 +269,11 @@ describe("agendador cron de transição", () => {
     assert.doesNotMatch(cron, /atualizar\.sh|systemctl|frequenciapp-manutencao|notificar-falha/);
     assert.equal(cron.includes(SEGREDO), false);
     assert.equal(JSON.stringify(resultado).includes(SEGREDO), false);
-    assert.deepEqual(
-      chamadas.map(({ comando }) => path.basename(String(comando))),
-      ["timedatectl", "id", "id"],
-    );
+    const prova = chamadas.find(({ comando }) => path.basename(comando) === "setpriv");
+    assert.ok(prova);
+    assert.deepEqual(prova.opcoes.env, { PATH: cron.match(/^PATH=(.+)$/m)[1] });
+    assert.ok(prova.argumentos.includes("--init-groups"));
+    assert.ok(!chamadas.some(({ comando }) => path.basename(comando) === "systemctl"));
 
     const repetido = executarAgendador(ctx);
     assert.equal(repetido.detalhes.semMudancas, true);
@@ -312,12 +336,15 @@ describe("agendador cron de transição", () => {
     process.env.CRON_TZ = "America/Sao_Paulo";
     try {
       const { raiz } = prepararRaiz();
-      const { ctx } = criarCtx(raiz, criarCenario({ fusoHost: "America/Fortaleza" }));
+      const { ctx } = criarCtx(raiz, criarCenario({ temSystemctl: true }));
       executarAgendador(ctx);
       assert.match(lerCron(raiz), /^CRON_TZ=America\/Sao_Paulo$/m);
 
       const semSuporte = prepararRaiz();
-      const ctxSemSuporte = criarCtx(semSuporte.raiz, criarCenario({ suportaCronTz: false })).ctx;
+      const ctxSemSuporte = criarCtx(
+        semSuporte.raiz,
+        criarCenario({ temSystemctl: true, suportaCronTz: false }),
+      ).ctx;
       assert.throws(() => executarAgendador(ctxSemSuporte), /não suporta CRON_TZ/);
     } finally {
       if (anterior === undefined) delete process.env.CRON_TZ;
@@ -521,12 +548,25 @@ describe("agendador cron de transição", () => {
       const sondagem = chamadas.find(({ comando }) => path.basename(String(comando)) === "strings");
       assert.ok(sondagem);
       assert.ok(path.isAbsolute(sondagem.argumentos[0]));
-      assert.equal(path.basename(sondagem.argumentos[0]), "crond");
+      assert.equal(sondagem.argumentos[0], path.join(raiz, "proc", "707", "exe"));
       assert.match(lerCron(raiz), /^CRON_TZ=Asia\/Tokyo$/m);
     } finally {
       if (anterior === undefined) delete process.env.CRON_TZ;
       else process.env.CRON_TZ = anterior;
     }
+  });
+
+  it("recusa dois daemons ativos distintos antes de trocar a agenda", () => {
+    const { raiz } = prepararRaiz();
+    const anterior = "# Cron anterior.\n";
+    escrever(path.join(raiz, "etc/cron.d/frequenciapp"), anterior, 0o644);
+    const daemonsAtivos = new Map([
+      ["cron", "707\n"],
+      ["cronie", "708\n"],
+    ]);
+    const { ctx } = criarCtx(raiz, criarCenario({ temSystemctl: true, daemonsAtivos }));
+    assert.throws(() => executarAgendador(ctx), /mais de uma instância de cron ativa/);
+    assert.equal(lerCron(raiz), anterior);
   });
 
   it("job pendente da fila é cancelado e reconferido antes de publicar", () => {
@@ -550,12 +590,89 @@ describe("agendador cron de transição", () => {
     assert.match(lerCron(raiz), /backup-banco\.sh/);
   });
 
+  it("preserva o cron se parar um job não parou o serviço iniciado", () => {
+    const { raiz } = prepararRaiz();
+    const anterior = "# Cron anterior.\n";
+    escrever(path.join(raiz, "etc/cron.d/frequenciapp"), anterior, 0o644);
+    const servico = "frequenciapp-backup-banco.service";
+    const cenario = criarCenario({
+      temSystemctl: true,
+      jobsPendentes: new Map([["77", servico]]),
+      servicoIniciaAoCancelar: servico,
+    });
+    const { ctx } = criarCtx(raiz, cenario);
+    assert.throws(() => executarAgendador(ctx), /continua em execução/);
+    assert.equal(lerCron(raiz), anterior);
+  });
+
+  it("não cancela jobs fora do inventário mesmo com o mesmo prefixo", () => {
+    const { raiz } = prepararRaiz();
+    const jobs = new Map([["78", "frequenciapp-outro.service"]]);
+    const { ctx } = criarCtx(raiz, criarCenario({ temSystemctl: true, jobsPendentes: jobs }));
+    assert.equal(executarAgendador(ctx).estado, "concluida");
+    assert.equal(jobs.get("78"), "frequenciapp-outro.service");
+  });
+
+  it("rejeita ESTADO_DIR vazio antes de publicar o produtor legado", () => {
+    const { raiz } = prepararRaiz('ESTADO_DIR=""\n');
+    const anterior = "# Cron anterior.\n";
+    escrever(path.join(raiz, "etc/cron.d/frequenciapp"), anterior, 0o644);
+    const { ctx } = criarCtx(raiz, criarCenario());
+    assert.throws(() => executarAgendador(ctx), /ESTADO_DIR configurado está vazio/);
+    assert.equal(lerCron(raiz), anterior);
+  });
+
+  it("corrige o modo do cron mesmo com conteúdo idêntico", () => {
+    const { raiz } = prepararRaiz();
+    const { ctx } = criarCtx(raiz, criarCenario());
+    executarAgendador(ctx);
+    const arquivo = path.join(raiz, "etc/cron.d/frequenciapp");
+    const conteudo = lerCron(raiz);
+    fs.chmodSync(arquivo, 0o664);
+    assert.equal(executarAgendador(ctx).detalhes.semMudancas, false);
+    assert.equal(fs.statSync(arquivo).mode & 0o777, 0o644);
+    assert.equal(lerCron(raiz), conteudo);
+  });
+
+  it("preserva a agenda se o Node não é acessível no PATH do cron", () => {
+    const { raiz } = prepararRaiz();
+    const anterior = "# Cron anterior.\n";
+    escrever(path.join(raiz, "etc/cron.d/frequenciapp"), anterior, 0o644);
+    const { ctx } = criarCtx(raiz, criarCenario({ semNodeNoCron: true }));
+    assert.throws(() => executarAgendador(ctx), /Node.js.*PATH do cron/);
+    assert.equal(lerCron(raiz), anterior);
+  });
+
+  it("publica com OpenRC ativo mesmo com um cliente systemctl sem barramento", () => {
+    const { raiz } = prepararRaiz();
+    const { ctx, chamadas } = criarCtx(
+      raiz,
+      criarCenario({ temSystemctl: true, temOpenRc: true, semBarramento: true }),
+    );
+    ctx.deteccao = { iniciador: "openrc" };
+    assert.equal(executarAgendador(ctx).estado, "concluida");
+    assert.match(lerCron(raiz), /backup-banco\.sh/);
+    assert.ok(chamadas.some(({ comando }) => comando === "rc-service"));
+    assert.ok(
+      chamadas.some(
+        ({ comando, argumentos }) =>
+          path.basename(comando) === "systemctl" && argumentos[0] === "show-environment",
+      ),
+    );
+    assert.ok(
+      !chamadas.some(
+        ({ comando, argumentos }) =>
+          path.basename(comando) === "systemctl" && argumentos[0] !== "show-environment",
+      ),
+    );
+  });
+
   it("consulta inconclusiva à fila de jobs recusa sem publicar", () => {
     const { raiz } = prepararRaiz();
     escrever(path.join(raiz, "etc/cron.d/frequenciapp"), "# Cron anterior.\n", 0o644);
     const cenario = criarCenario({ temSystemctl: true, listaJobsFalha: true });
     const { ctx } = criarCtx(raiz, cenario);
-    assert.throws(() => executarAgendador(ctx), /ausência de jobs pendentes/);
+    assert.throws(() => executarAgendador(ctx), /comprovar a fila de jobs/);
     assert.equal(lerCron(raiz), "# Cron anterior.\n");
   });
 

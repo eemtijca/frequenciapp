@@ -1,6 +1,12 @@
 // Etapa de pacotes: instala apenas o que falta ou está abaixo da versão mínima.
 import { comandoInstalacao } from "../pacotes.mjs";
 import { acao, avisoEtapa, comRetentativas, falha, executarEtapa } from "./contexto.mjs";
+import {
+  consultarServicoCron,
+  iniciadorCron,
+  servicosCron,
+  SYSTEMCTL_EFETIVO,
+} from "./cron-host.mjs";
 
 export const id = "pacotes";
 export const titulo = "Instala os pacotes e utilitários que faltam";
@@ -105,55 +111,29 @@ function atualizarIndice(ctx, gerenciador) {
   return true;
 }
 
-function servicoCronAtivo(ctx, servico) {
-  const resultado = executarEtapa(ctx, "systemctl", ["is-active", servico], { timeout: 10000 });
-  return resultado.status === 0 && String(resultado.stdout ?? "").trim() === "active";
-}
-
-// Logo após instalar o pacote de cron, o serviço correspondente precisa estar
-// ativo antes de qualquer etapa posterior tocar a pilha. Sem systemd em
-// execução, o caminho é o OpenRC via rc-service.
+// Logo após instalar o pacote, confirme um daemon ativo antes de tocar a pilha.
 function garantirDaemonCronAtivo(ctx) {
-  if (typeof ctx.comandoExiste !== "function") return;
-  const servicos = [];
-  if (ctx.comandoExiste("cron")) servicos.push("cron");
-  if (ctx.comandoExiste("crond")) servicos.push("cronie", "crond");
-  const erro = () =>
-    falha(
-      "E_VALIDACAO",
-      "O pacote de cron foi instalado, mas nenhum serviço correspondente ficou ativo.",
-      {
-        dica: "Ative o serviço de cron do host (cron, crond ou cronie) antes de repetir o comando.",
-        documentacao: "docs/instalador.md#agendador",
-      },
+  const iniciador = iniciadorCron(ctx);
+  for (const servico of servicosCron(ctx)) {
+    if (!iniciador || !ctx.comandoExiste("crontab")) break;
+    if (consultarServicoCron(ctx, iniciador, servico)) return;
+    const systemd = iniciador === "systemd";
+    const ativacao = executarEtapa(
+      ctx,
+      systemd ? SYSTEMCTL_EFETIVO : "rc-service",
+      systemd ? ["enable", "--now", servico] : [servico, "start"],
+      { timeout: 60000 },
     );
-  if (!servicos.length) throw erro();
-  if (ctx.comandoExiste("systemctl")) {
-    const sonda = executarEtapa(ctx, "systemctl", ["show-environment"], { timeout: 10000 });
-    if (sonda.status === 0) {
-      for (const servico of servicos) {
-        if (servicoCronAtivo(ctx, servico)) return;
-        const ativacao = executarEtapa(ctx, "systemctl", ["enable", "--now", servico], {
-          timeout: 60000,
-        });
-        if (ativacao.status === 0 && servicoCronAtivo(ctx, servico)) return;
-      }
-      throw erro();
-    }
+    if (ativacao.status === 0 && consultarServicoCron(ctx, iniciador, servico)) return;
   }
-  if (ctx.comandoExiste("rc-service")) {
-    const iniciado = (servico) => {
-      const resultado = executarEtapa(ctx, "rc-service", [servico, "status"], { timeout: 10000 });
-      return String(resultado.stdout ?? "").includes("started");
-    };
-    for (const servico of servicos) {
-      if (iniciado(servico)) return;
-      const ativacao = executarEtapa(ctx, "rc-service", [servico, "start"], { timeout: 60000 });
-      if (ativacao.status === 0 && iniciado(servico)) return;
-    }
-    throw erro();
-  }
-  throw erro();
+  throw falha(
+    "E_VALIDACAO",
+    "O pacote de cron foi instalado, mas nenhum serviço correspondente ficou ativo.",
+    {
+      dica: "Ative o serviço de cron do host antes de repetir o comando.",
+      documentacao: "docs/instalador.md#agendador",
+    },
+  );
 }
 
 export function executar(ctx) {

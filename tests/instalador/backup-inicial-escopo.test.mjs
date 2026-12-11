@@ -268,7 +268,14 @@ function preparar(t, ajustes = {}) {
       }
       if (comando === "id") return ok(args[0] === "-nG" ? `${usuarioServico} docker` : "1000");
       if (comando === "timedatectl") return ok("Timezone=America/Fortaleza");
+      // O instalador roda como UID não privilegiado nesta fixture; a troca real
+      // de identidade pertence à prova isolada do agendador, não ao escopo do dump.
+      if (comando === "/usr/bin/setpriv") return ok();
       if (path.basename(comando) === "systemctl") {
+        if (args[0] === "list-jobs") return ok();
+        if (args[0] === "is-active" && ["cronie", "crond"].includes(args[1])) {
+          return { status: 3, stdout: "inactive", stderr: "", erro: null };
+        }
         if (args[0] === "show" && args.includes("--property=LoadState,ActiveState"))
           return ok("not-found\ninactive\n");
         if (args[0] === "show" && args.includes("--property=LoadState,FragmentPath"))
