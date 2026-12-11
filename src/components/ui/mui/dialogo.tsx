@@ -1,7 +1,7 @@
 "use client";
 
 // Diálogo modal com título, descrição, alerta, ações, foco contido e retorno de foco.
-import { useId, type ReactNode } from "react";
+import { useId, useRef, type ReactNode } from "react";
 import Box from "@mui/material/Box";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
@@ -55,6 +55,18 @@ export function Dialogo({
   const telaPequena = useMediaQuery(tema.breakpoints.down("sm"));
   const telaCheia = telaPequena && (telaCheiaNoCelular ?? tamanho === "grande");
   const padding = `${TOKENS_LAYOUT.dialogo.padding}px`;
+  const papelRef = useRef<HTMLDivElement | null>(null);
+
+  // O trap do modal foca o contêiner ao montar; o campo marcado recebe o foco quando a entrada termina.
+  function focarCampoAutofocus() {
+    const escopo =
+      papelRef.current ??
+      document.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]');
+    const alvo =
+      escopo?.querySelector<HTMLElement>("[data-autofocus] input") ??
+      escopo?.querySelector<HTMLElement>("input[data-autofocus]");
+    alvo?.focus({ preventScroll: true });
+  }
 
   return (
     <Dialog
@@ -70,7 +82,9 @@ export function Dialogo({
       disableEnforceFocus={false}
       disableRestoreFocus={false}
       slotProps={{
+        transition: { onEntered: focarCampoAutofocus },
         paper: {
+          ref: papelRef,
           sx: {
             maxWidth: telaCheia ? "none" : `${TOKENS_LAYOUT.dialogo.larguraMaxima}px`,
             borderRadius: telaCheia ? 0 : `${RAIOS.dialogo}px`,
