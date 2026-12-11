@@ -133,7 +133,7 @@ function estiloAcaoBase(tema: Theme) {
     minHeight: 48,
     whiteSpace: "normal",
     backgroundColor: tema.vars.palette.background.paper,
-    border: `1px solid ${tema.vars.palette.grey[300]}`,
+    border: `1px solid ${tema.vars.palette.bordaControle}`,
     "&:hover": {
       backgroundColor: tema.vars.palette.grey[100],
       borderColor: tema.vars.palette.grey[400],
@@ -144,7 +144,7 @@ function estiloAcaoBase(tema: Theme) {
     },
     ...tema.applyStyles("dark", {
       backgroundColor: tema.vars.palette.background.paper,
-      borderColor: tema.vars.palette.grey[700],
+      borderColor: tema.vars.palette.bordaControle,
       "&:hover": {
         backgroundColor: tema.vars.palette.action.hover,
         borderColor: tema.vars.palette.grey[600],

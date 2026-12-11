@@ -118,7 +118,7 @@ const inputs: Components<Theme> = {
             props: { variant: "outlined" },
             style: {
               color: theme.vars.palette.text.primary,
-              border: `1px solid ${cinza[200]}`,
+              border: `1px solid ${theme.vars.palette.bordaControle}`,
               backgroundColor: alpha(cinza[50], 0.3),
               "&:hover": {
                 backgroundColor: cinza[100],
