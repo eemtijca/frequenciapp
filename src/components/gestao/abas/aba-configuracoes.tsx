@@ -655,38 +655,31 @@ function ConteudoConfiguracoes({
         <Box
           role="region"
           aria-label="Recursos da escola"
-          sx={{ display: "flex", flexDirection: "column", gap: 2 }}
+          sx={{
+            border: 1,
+            borderColor: "divider",
+            borderRadius: "16px",
+            overflow: "hidden",
+            display: "flex",
+            flexDirection: "column",
+          }}
         >
-          <Box
-            sx={{
-              padding: 2,
-              border: 1,
-              borderColor: "divider",
-              borderRadius: 2,
-            }}
-          >
+          <Box sx={{ px: 2, py: 2 }}>
             <Interruptor
               id="config-frequencia-aula"
               rotulo="Chamada por aula"
-              descricao={atual.configuracoes.frequenciaPorAula ? "Por aula" : "Diária"}
+              descricao="Permite registrar presença individualmente em cada tempo de aula do horário."
               checked={atual.configuracoes.frequenciaPorAula}
               disabled={salvando}
               onChange={(valor) => alternar("frequenciaPorAula", valor)}
             />
           </Box>
 
-          <Box
-            sx={{
-              padding: 2,
-              border: 1,
-              borderColor: "divider",
-              borderRadius: 2,
-            }}
-          >
+          <Box sx={{ px: 2, py: 2, borderTop: 1, borderColor: "divider" }}>
             <Interruptor
               id="config-saida-antecipada"
               rotulo="Saídas e Entradas"
-              descricao={atual.configuracoes.saidaAntecipada ? "Área disponível" : "Área oculta"}
+              descricao="Habilita o controle de entradas tardias e saídas antecipadas na portaria e coordenação."
               checked={atual.configuracoes.saidaAntecipada}
               disabled={salvando}
               onChange={(valor) => alternar("saidaAntecipada", valor)}
@@ -700,15 +693,16 @@ function ConteudoConfiguracoes({
               display: "flex",
               flexDirection: "column",
               gap: 2,
-              padding: 2,
-              border: 1,
+              px: 2,
+              py: 2,
+              borderTop: 1,
               borderColor: "divider",
-              borderRadius: 2,
             }}
           >
             <Interruptor
               id="config-origem-chamada"
               rotulo="Turma de origem na Chamada"
+              descricao="Exibe a turma original do aluno ao lado do nome em agrupamentos ou eletivas."
               checked={atual.configuracoes.origemNaChamada}
               disabled={salvando}
               onChange={(valor) => salvarOrigem({ origemNaChamada: valor })}

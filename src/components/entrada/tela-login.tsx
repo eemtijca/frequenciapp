@@ -382,6 +382,8 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
           size={{ xs: 12, lg: 6 }}
           sx={{
             display: "flex",
+            flexDirection: "column",
+            gap: 2,
             alignItems: "center",
             justifyContent: "center",
             px: { xs: 2, sm: 5 },
@@ -559,6 +561,34 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
             </Link>
 
             <DialogoSobre aberto={sobreAberto} onAbrir={setSobreAberto} />
+          </Paper>
+          <Paper
+            variant="outlined"
+            sx={(tema) => ({
+              display: { xs: "flex", lg: "none" },
+              width: "100%",
+              maxWidth: 448,
+              p: 2,
+              gap: 2,
+              alignItems: "center",
+              borderRadius: "16px",
+              backgroundColor: "#F1F5EF",
+              ...tema.applyStyles("dark", { backgroundColor: "#181D19" }),
+            })}
+          >
+            <Simbolo
+              nome="offline_pin"
+              tamanho={26}
+              sx={{ color: "primary.main", flexShrink: 0 }}
+            />
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                Rascunho local offline
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                Sem internet, a chamada fica salva no dispositivo até a conexão voltar.
+              </Typography>
+            </Box>
           </Paper>
         </Grid>
       </Grid>
