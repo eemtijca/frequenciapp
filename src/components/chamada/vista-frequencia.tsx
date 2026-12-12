@@ -18,32 +18,14 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import AssignmentRoundedIcon from "@mui/icons-material/AssignmentRounded";
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
-import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import CloudDoneRoundedIcon from "@mui/icons-material/CloudDoneRounded";
-import DescriptionRoundedIcon from "@mui/icons-material/DescriptionRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
-import EventBusyRoundedIcon from "@mui/icons-material/EventBusyRounded";
-import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
-import LockOpenRoundedIcon from "@mui/icons-material/LockOpenRounded";
-import LockRoundedIcon from "@mui/icons-material/LockRounded";
-import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
-import RestartAltRoundedIcon from "@mui/icons-material/RestartAltRounded";
-import SaveRoundedIcon from "@mui/icons-material/SaveRounded";
-import SchoolRoundedIcon from "@mui/icons-material/SchoolRounded";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Collapse from "@mui/material/Collapse";
 import Fade from "@mui/material/Fade";
 import Grid from "@mui/material/Grid";
-import Grow from "@mui/material/Grow";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
 import Paper from "@mui/material/Paper";
-import { snackbarClasses } from "@mui/material/Snackbar";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -105,6 +87,8 @@ import { AvisoBeneficioFrequencia } from "@/components/chamada/aviso-beneficio-f
 import { useAtualizacaoTela } from "@/components/atualizacao/contexto-atualizacao";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { FAMILIA_DISPLAY } from "@/theme/tipografia";
+import { Simbolo } from "../ui/mui/simbolo";
 
 type FaseDaRevisao = "fechada" | "revisao" | "verificando" | "transicao" | "historica";
 
@@ -181,7 +165,7 @@ function estilosMarca(theme: Theme, estado: "P" | "F" | "FJ" | "D") {
     alignItems: "center",
     justifyContent: "center",
     gap: 0.5,
-    borderRadius: 2,
+    borderRadius: 999,
     paddingX: 1,
     fontSize: "0.875rem",
     fontWeight: 600,
@@ -192,14 +176,19 @@ function estilosMarca(theme: Theme, estado: "P" | "F" | "FJ" | "D") {
     const cor = estado === "F" ? palette.falta : palette.justificada;
     return {
       ...base,
-      backgroundColor: cor.main,
-      color: cor.contrastText,
+      backgroundColor: cor.fraco,
+      color: cor.texto,
     };
   }
   if (estado === "D") {
     return { ...base, backgroundColor: palette.action.hover, color: palette.text.secondary };
   }
-  return { ...base, color: palette.text.secondary };
+  return {
+    ...base,
+    backgroundColor: "#DCFCE7",
+    color: "#14532D",
+    ...theme.applyStyles("dark", { backgroundColor: "#052E16", color: "#BBF7D0" }),
+  };
 }
 
 function BarraSalvamento({ children, ref }: { children: ReactNode; ref: Ref<HTMLElement> }) {
@@ -210,8 +199,12 @@ function BarraSalvamento({ children, ref }: { children: ReactNode; ref: Ref<HTML
       aria-label="Barra de salvamento"
       elevation={0}
       sx={(theme) => ({
-        position: { xs: "sticky", xl: "static" },
-        bottom: { xs: 0, xl: "auto" },
+        position: { xs: "sticky", lg: "static" },
+        bottom: {
+          xs: `calc(var(--reserva-aviso-chamada, 0px) + ${TOKENS_LAYOUT.barra.inferior}px + env(safe-area-inset-bottom, 0px))`,
+          md: "var(--reserva-aviso-chamada, 0px)",
+          lg: "auto",
+        },
         zIndex: theme.zIndex.appBar,
         display: "flex",
         alignItems: "center",
@@ -303,7 +296,7 @@ export default function VistaFrequencia({
   const [motivoHistorico, setMotivoHistorico] = useState("");
   const [erroHistorico, setErroHistorico] = useState("");
   const semMovimento = !useAnimacoesDaInterface().animacoesAtivas;
-  const painelLateral = useMediaQuery((tema: Theme) => tema.breakpoints.up("xl"));
+  const painelLateral = useMediaQuery((tema: Theme) => tema.breakpoints.up("lg"));
 
   const restaurarFocoDaBarra = useCallback((acao: string | null | undefined) => {
     if (acao !== "salvar" && acao !== "descartar") return;
@@ -358,13 +351,15 @@ export default function VistaFrequencia({
       const rodape = barra.getBoundingClientRect();
       const sobreposicao = aviso?.getBoundingClientRect();
       const caixaColuna = coluna.getBoundingClientRect();
-      // A barra só reduz a altura disponível na coluna que ela cruza.
-      const alturaSobreALista = cruzaNaHorizontal(caixaColuna, rodape) ? rodape.height : 0;
+      // A reserva eleva a barra sobre o aviso; a base é o fundo sem a elevação atual.
+      const elevacaoAtual = Number.parseFloat(rolagem.style.getPropertyValue(reserva)) || 0;
       const espaco =
-        sobreposicao?.height && cruzaNaHorizontal(caixaColuna, sobreposicao)
-          ? Math.max(0, limites.bottom - alturaSobreALista - sobreposicao.top + folga)
+        sobreposicao?.height &&
+        cruzaNaHorizontal(caixaColuna, sobreposicao) &&
+        cruzaNaHorizontal(rodape, sobreposicao)
+          ? Math.max(0, rodape.bottom + elevacaoAtual - sobreposicao.top + folga)
           : 0;
-      grade.style.setProperty(reserva, `${espaco}px`);
+      rolagem.style.setProperty(reserva, `${espaco}px`);
 
       const foco = document.activeElement;
       if (
@@ -405,8 +400,8 @@ export default function VistaFrequencia({
     };
     const tamanhos = new ResizeObserver(agendar);
     const acompanharAviso = () => {
-      // O aviso global é filho do body; só a Chamada em uso reserva espaço para ele.
-      const atual = document.body.querySelector<HTMLElement>(`:scope > .${snackbarClasses.root}`);
+      // O aviso global vive na árvore do aplicativo; só a Chamada em uso reserva espaço para ele.
+      const atual = document.querySelector<HTMLElement>(".Toastify__toast-container");
       if (aviso !== atual) {
         if (aviso) tamanhos.unobserve(aviso);
         aviso = atual;
@@ -415,7 +410,7 @@ export default function VistaFrequencia({
       agendar();
     };
     const montagem = new MutationObserver(acompanharAviso);
-    montagem.observe(document.body, { childList: true });
+    montagem.observe(document.body, { childList: true, subtree: true });
     tamanhos.observe(rolagem);
     tamanhos.observe(barra);
     tamanhos.observe(coluna);
@@ -428,7 +423,7 @@ export default function VistaFrequencia({
       grade.removeEventListener("focusin", agendar);
       window.removeEventListener("resize", agendar);
       cancelAnimationFrame(quadro);
-      grade.style.removeProperty(reserva);
+      rolagem.style.removeProperty(reserva);
     };
   }, [ativo, nav.resumo, temTurmas, painelLateral]);
 
@@ -887,6 +882,7 @@ export default function VistaFrequencia({
     return { contagemFaltas, contagemJustificadas, contagemParciais };
   }, [participantes, ausencias, justificativas, totalAulasDoDia]);
   const contagemPresencas = participantes.length - contagemFaltas;
+  const turnoDaLista = aulasDoDia[0] ? (aulasDoDia[0].inicio < "12:00" ? "Manhã" : "Tarde") : null;
 
   const visiveis = useMemo(
     () =>
@@ -1358,14 +1354,16 @@ export default function VistaFrequencia({
       <Typography
         component="p"
         aria-live="polite"
-        variant="body2"
-        title={feriado?.nome}
+        variant="caption"
+        title={typeof tituloEstado === "string" ? tituloEstado : feriado?.nome}
         sx={{
           minWidth: 0,
           flex: 1,
           color: "text.secondary",
           fontWeight: 500,
-          overflowWrap: "anywhere",
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
         }}
       >
         {feriado ? (
@@ -1381,7 +1379,7 @@ export default function VistaFrequencia({
           rotulo="Descartar"
           title="Descartar alterações"
           variante="texto"
-          icone={<RestartAltRoundedIcon fontSize="small" />}
+          icone={<Simbolo nome="restart_alt" tamanho={18} />}
           disabled={salvando}
           data-acao-barra="descartar"
           onClick={(evento) => {
@@ -1411,9 +1409,9 @@ export default function VistaFrequencia({
         carregando={salvando}
         icone={
           atualizadoEm && !sujo ? (
-            <CloudDoneRoundedIcon fontSize="small" />
+            <Simbolo nome="cloud_done" tamanho={18} />
           ) : (
-            <SaveRoundedIcon fontSize="small" />
+            <Simbolo nome="save" tamanho={18} />
           )
         }
         sx={{ flexShrink: 0, minHeight: TOKENS_LAYOUT.alvoToque }}
@@ -1449,17 +1447,17 @@ export default function VistaFrequencia({
           sx={{ alignItems: "flex-start", paddingBottom: "var(--reserva-aviso-chamada, 0px)" }}
         >
           <Grid
-            size={{ xs: 4, sm: 8, md: 12, xl: nav.resumo ? "auto" : 5 }}
+            size={{ xs: 4, sm: 8, md: 12, lg: nav.resumo ? "auto" : 5 }}
             data-coluna="painel"
             sx={{
               display: "flex",
               flexDirection: "column",
               gap: nav.resumo ? 2 : 1,
               minWidth: 0,
-              order: { xs: 1, xl: 2 },
-              position: { xl: "sticky" },
-              top: { xl: 16 },
-              ...(nav.resumo ? { width: { xl: "20rem" } } : {}),
+              order: { xs: 1, lg: 2 },
+              position: { lg: "sticky" },
+              top: { lg: 16 },
+              ...(nav.resumo ? { width: { lg: "20rem" } } : {}),
             }}
           >
             {turmas.length > 1 && (
@@ -1483,7 +1481,7 @@ export default function VistaFrequencia({
               <BotaoIcone
                 rotulo="Dia anterior"
                 variante="contorno"
-                icone={<ChevronLeftRoundedIcon />}
+                icone={<Simbolo nome="chevron_left" />}
                 disabled={travado || !dia}
                 onClick={() => nav.anterior()}
                 sx={(tema) => ({
@@ -1519,7 +1517,7 @@ export default function VistaFrequencia({
               <BotaoIcone
                 rotulo="Dia seguinte"
                 variante="contorno"
-                icone={<ChevronRightRoundedIcon />}
+                icone={<Simbolo nome="chevron_right" />}
                 disabled={travado || !dia || nav.seguinteDesabilitado}
                 onClick={() => nav.seguinte()}
                 sx={(tema) => ({
@@ -1582,7 +1580,7 @@ export default function VistaFrequencia({
                   color: "text.secondary",
                 }}
               >
-                <EventBusyRoundedIcon fontSize="small" aria-hidden="true" />
+                <Simbolo nome="event_busy" tamanho={18} />
                 <Typography variant="body2" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
                   Feriado · {feriado.nome}
                 </Typography>
@@ -1648,12 +1646,12 @@ export default function VistaFrequencia({
                     aria-expanded={resumoAberto}
                     aria-controls={idResumo}
                     onClick={() => setResumoAberto((atual) => !atual)}
-                    icone={<InsightsRoundedIcon fontSize="small" />}
+                    icone={<Simbolo nome="monitoring" tamanho={18} />}
                   >
                     Resumo
-                    <ExpandMoreRoundedIcon
-                      aria-hidden="true"
-                      fontSize="small"
+                    <Simbolo
+                      nome="keyboard_arrow_down"
+                      tamanho={18}
                       sx={{
                         ml: 1,
                         transform: resumoAberto ? "rotate(180deg)" : "rotate(0deg)",
@@ -1681,9 +1679,9 @@ export default function VistaFrequencia({
                       }}
                       icone={
                         sabadoLiberado ? (
-                          <CheckCircleRoundedIcon fontSize="small" />
+                          <Simbolo nome="check_circle" tamanho={18} />
                         ) : (
-                          <LockOpenRoundedIcon fontSize="small" />
+                          <Simbolo nome="lock_open" tamanho={18} />
                         )
                       }
                       sx={{ whiteSpace: "normal", px: 2 }}
@@ -1708,9 +1706,9 @@ export default function VistaFrequencia({
                       }}
                       icone={
                         chamadaBloqueada ? (
-                          <EditRoundedIcon fontSize="small" />
+                          <Simbolo nome="edit" tamanho={18} />
                         ) : (
-                          <LockRoundedIcon fontSize="small" />
+                          <Simbolo nome="lock" tamanho={18} />
                         )
                       }
                     >
@@ -1718,6 +1716,76 @@ export default function VistaFrequencia({
                     </Botao>
                   )}
                 </Stack>
+
+                {painelLateral && !nav.resumo && (
+                  <Paper
+                    component="section"
+                    aria-label="Resumo da turma"
+                    variant="outlined"
+                    elevation={0}
+                    sx={{ p: 2, borderRadius: "16px" }}
+                  >
+                    <Typography variant="subtitle1">Resumo da turma</Typography>
+                    <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
+                      {(
+                        [
+                          [
+                            "Presentes",
+                            contagemPresencas,
+                            "#DCFCE7",
+                            "#14532D",
+                            "#052E16",
+                            "#BBF7D0",
+                          ],
+                          ["Faltas", contagemFaltas, "#FEE2E2", "#7F1D1D", "#450A0A", "#FECACA"],
+                          [
+                            "Justificadas",
+                            contagemJustificadas,
+                            "#DBEAFE",
+                            "#1E3A8A",
+                            "#172554",
+                            "#BFDBFE",
+                          ],
+                        ] as const
+                      ).map(([rotulo, valor, fundoClaro, textoClaro, fundoEscuro, textoEscuro]) => (
+                        <Box
+                          key={rotulo}
+                          sx={(tema) => ({
+                            flex: "1 1 0",
+                            minWidth: 0,
+                            borderRadius: "12px",
+                            px: 1,
+                            py: 1.5,
+                            textAlign: "center",
+                            backgroundColor: fundoClaro,
+                            color: textoClaro,
+                            ...tema.applyStyles("dark", {
+                              backgroundColor: fundoEscuro,
+                              color: textoEscuro,
+                            }),
+                          })}
+                        >
+                          <Typography
+                            component="p"
+                            sx={{
+                              fontFamily: FAMILIA_DISPLAY,
+                              fontSize: 20,
+                              lineHeight: 1.15,
+                              fontWeight: 700,
+                              fontVariantNumeric: "tabular-nums",
+                              color: "inherit",
+                            }}
+                          >
+                            {valor}
+                          </Typography>
+                          <Typography variant="caption" sx={{ color: "inherit" }}>
+                            {rotulo}
+                          </Typography>
+                        </Box>
+                      ))}
+                    </Stack>
+                  </Paper>
+                )}
 
                 {erro || conflito ? (
                   <Fade in appear={!semMovimento} timeout={semMovimento ? 0 : 180}>
@@ -1755,14 +1823,14 @@ export default function VistaFrequencia({
 
           <Grid
             ref={colunaAlunosRef}
-            size={{ xs: 4, sm: 8, md: 12, xl: nav.resumo ? "grow" : 7 }}
+            size={{ xs: 4, sm: 8, md: 12, lg: nav.resumo ? "grow" : 7 }}
             data-coluna="lista"
             sx={{
               display: "flex",
               flexDirection: "column",
               gap: nav.resumo ? 2 : 1,
               minWidth: 0,
-              order: { xs: 2, xl: 1 },
+              order: { xs: 2, lg: 1 },
             }}
           >
             {nav.resumo && nav.semana ? (
@@ -1984,6 +2052,84 @@ export default function VistaFrequencia({
                 </Collapse>
 
                 <Paper variant="outlined" elevation={0} sx={{ overflow: "hidden" }}>
+                  <Box
+                    sx={{
+                      display: "flex",
+                      alignItems: "flex-start",
+                      justifyContent: "space-between",
+                      gap: 2,
+                      flexWrap: "wrap",
+                      px: 2,
+                      pt: 2,
+                      pb: 1.5,
+                    }}
+                  >
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography
+                        component="h2"
+                        sx={{
+                          fontFamily: FAMILIA_DISPLAY,
+                          fontSize: 20,
+                          lineHeight: 1.25,
+                          fontWeight: 700,
+                        }}
+                      >
+                        {turma?.rotulo}
+                        {turnoDaLista ? ` · ${turnoDaLista}` : ""}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {visiveis.length}{" "}
+                        {visiveis.length === 1 ? "aluno exibido" : "alunos exibidos"}
+                        {contagemFaltas === 0 ? " · Todos começam presentes" : ""}
+                      </Typography>
+                    </Box>
+                    <Box
+                      sx={(tema) => ({
+                        display: "flex",
+                        gap: 0.5,
+                        p: 0.5,
+                        borderRadius: 999,
+                        backgroundColor: "#EBEFE9",
+                        flexShrink: 0,
+                        ...tema.applyStyles("dark", { backgroundColor: "#272B28" }),
+                      })}
+                    >
+                      <ButtonBase
+                        type="button"
+                        aria-pressed={filtro === "todos"}
+                        aria-label="Todos os alunos"
+                        onClick={() => setFiltro("todos")}
+                        sx={{
+                          minHeight: 32,
+                          px: 1.5,
+                          borderRadius: 999,
+                          fontWeight: 600,
+                          fontSize: 13,
+                          backgroundColor: filtro === "todos" ? "primary.main" : "transparent",
+                          color: filtro === "todos" ? "primary.contrastText" : "text.secondary",
+                        }}
+                      >
+                        Todos ({participantes.length})
+                      </ButtonBase>
+                      <ButtonBase
+                        type="button"
+                        aria-pressed={filtro === "faltas"}
+                        aria-label="Somente faltas"
+                        onClick={() => setFiltro("faltas")}
+                        sx={{
+                          minHeight: 32,
+                          px: 1.5,
+                          borderRadius: 999,
+                          fontWeight: 600,
+                          fontSize: 13,
+                          backgroundColor: filtro === "faltas" ? "primary.main" : "transparent",
+                          color: filtro === "faltas" ? "primary.contrastText" : "text.secondary",
+                        }}
+                      >
+                        Faltas ({contagemFaltas})
+                      </ButtonBase>
+                    </Box>
+                  </Box>
                   {mostrarSituacao && (
                     <Box
                       role="region"
@@ -2000,9 +2146,9 @@ export default function VistaFrequencia({
                       }}
                     >
                       {chamadaNaoIniciada ? (
-                        <AssignmentRoundedIcon
-                          fontSize="small"
-                          aria-hidden="true"
+                        <Simbolo
+                          nome="assignment"
+                          tamanho={18}
                           sx={{
                             color: "text.secondary",
                             flexShrink: 0,
@@ -2010,15 +2156,15 @@ export default function VistaFrequencia({
                           }}
                         />
                       ) : sujo ? (
-                        <EditRoundedIcon
-                          fontSize="small"
-                          aria-hidden="true"
+                        <Simbolo
+                          nome="edit"
+                          tamanho={18}
                           sx={{ color: "alerta.texto", flexShrink: 0 }}
                         />
                       ) : (
-                        <CloudDoneRoundedIcon
-                          fontSize="small"
-                          aria-hidden="true"
+                        <Simbolo
+                          nome="cloud_done"
+                          tamanho={18}
                           sx={{ color: "primary.main", flexShrink: 0 }}
                         />
                       )}
@@ -2040,7 +2186,7 @@ export default function VistaFrequencia({
                           tamanho="pequeno"
                           disabled={bloqueado}
                           onClick={iniciarChamada}
-                          icone={<PlayArrowRoundedIcon fontSize="small" />}
+                          icone={<Simbolo nome="play_arrow" tamanho={18} />}
                           sx={{ minHeight: TOKENS_LAYOUT.alvoToque, flexShrink: 0 }}
                         >
                           Iniciar
@@ -2075,7 +2221,7 @@ export default function VistaFrequencia({
                     </Stack>
                   ) : ativosDaTurma.length === 0 ? (
                     <EstadoVazio
-                      icone={<SchoolRoundedIcon />}
+                      icone={<Simbolo nome="school" />}
                       titulo="Nenhum aluno ativo nesta turma"
                       descricao={
                         podeAdministrar
@@ -2085,7 +2231,7 @@ export default function VistaFrequencia({
                     />
                   ) : visiveis.length === 0 ? (
                     <EstadoVazio
-                      icone={<AssignmentRoundedIcon />}
+                      icone={<Simbolo nome="assignment" />}
                       titulo={
                         filtro === "faltas"
                           ? "Nenhuma falta nesta chamada."
@@ -2111,6 +2257,13 @@ export default function VistaFrequencia({
                           mostrarOrigem,
                           aluno.turmaOriginalId !== turmaId,
                         );
+                        const partesNome = nomeExibido.trim().split(/\s+/);
+                        const iniciais = (
+                          (partesNome[0]?.charAt(0) ?? "") +
+                          (partesNome.length > 1
+                            ? (partesNome[partesNome.length - 1]?.charAt(0) ?? "")
+                            : "")
+                        ).toUpperCase();
                         const desistente = desistentesDaTurma.has(aluno.id);
                         const faltando = !desistente && ausencias.has(aluno.id);
                         const marcadas = ausencias.get(aluno.id)?.size ?? 0;
@@ -2136,7 +2289,17 @@ export default function VistaFrequencia({
                             key={aluno.id}
                             disablePadding
                             divider
-                            sx={{ display: "block", backgroundColor: "background.paper" }}
+                            sx={(tema) => ({
+                              display: "block",
+                              backgroundColor: faltando
+                                ? "#FEF2F2"
+                                : tema.vars.palette.background.paper,
+                              ...tema.applyStyles("dark", {
+                                backgroundColor: faltando
+                                  ? "#2A1210"
+                                  : tema.vars.palette.background.paper,
+                              }),
+                            })}
                           >
                             <Box
                               sx={{
@@ -2205,12 +2368,7 @@ export default function VistaFrequencia({
                                         borderRadius: 1,
                                         color: "text.primary",
                                         textAlign: "left",
-                                        "&::after": {
-                                          content: '""',
-                                          position: "absolute",
-                                          inset: 0,
-                                        },
-                                        "&.Mui-focusVisible::after": {
+                                        "&:focus-visible": {
                                           outline: `3px solid ${tema.vars.palette.primary.main}`,
                                           outlineOffset: -3,
                                         },
@@ -2220,6 +2378,27 @@ export default function VistaFrequencia({
                                         },
                                       })}
                                     >
+                                      <Box
+                                        aria-hidden="true"
+                                        sx={(tema) => ({
+                                          width: 36,
+                                          height: 36,
+                                          borderRadius: "50%",
+                                          display: "grid",
+                                          placeItems: "center",
+                                          flexShrink: 0,
+                                          fontSize: 12,
+                                          fontWeight: 600,
+                                          backgroundColor: "#EBEFE9",
+                                          color: "#3F4942",
+                                          ...tema.applyStyles("dark", {
+                                            backgroundColor: "#272B28",
+                                            color: "#BFC9C0",
+                                          }),
+                                        })}
+                                      >
+                                        {iniciais}
+                                      </Box>
                                       <Typography
                                         component="span"
                                         variant="body2"
@@ -2302,36 +2481,112 @@ export default function VistaFrequencia({
                                     </Stack>
                                   ) : null}
                                 </Box>
-                                <Grow
-                                  key={estado}
-                                  in
-                                  appear={!semMovimento}
-                                  timeout={semMovimento ? 0 : 160}
-                                >
+                                {desistente ? (
                                   <Box
                                     component="span"
                                     aria-hidden="true"
-                                    data-estado={estado}
-                                    data-nao-iniciada={
-                                      chamadaNaoIniciada && !desistente && !faltando
-                                    }
-                                    sx={(tema) => estilosMarca(tema, estado)}
+                                    data-estado="D"
+                                    sx={(tema) => estilosMarca(tema, "D")}
                                   >
-                                    {estado === "FJ" && (
-                                      <DescriptionRoundedIcon
-                                        fontSize="small"
-                                        sx={{ fill: "#fff" }}
-                                      />
-                                    )}
-                                    {estado === "D"
-                                      ? "D"
-                                      : estado === "FJ"
-                                        ? "FJ"
-                                        : estado === "F"
-                                          ? "F"
-                                          : "P"}
+                                    D
                                   </Box>
-                                </Grow>
+                                ) : (
+                                  <Box
+                                    data-estado={estado}
+                                    sx={(tema) => ({
+                                      display: "flex",
+                                      gap: 0.5,
+                                      p: 0.5,
+                                      borderRadius: 999,
+                                      backgroundColor: "#EBEFE9",
+                                      alignSelf: "center",
+                                      flexShrink: 0,
+                                      ...tema.applyStyles("dark", {
+                                        backgroundColor: "#272B28",
+                                      }),
+                                    })}
+                                  >
+                                    {(
+                                      [
+                                        {
+                                          letra: "P",
+                                          nome: "Presente",
+                                          pressionado: !faltando,
+                                          fundoClaro: "#DCFCE7",
+                                          textoClaro: "#14532D",
+                                          fundoEscuro: "#052E16",
+                                          textoEscuro: "#BBF7D0",
+                                        },
+                                        {
+                                          letra: "F",
+                                          nome: "Falta",
+                                          pressionado: faltando && !codigo,
+                                          fundoClaro: "#B91C1C",
+                                          textoClaro: "#FFFFFF",
+                                          fundoEscuro: "#F87171",
+                                          textoEscuro: "#450A0A",
+                                        },
+                                        {
+                                          letra: "FJ",
+                                          nome: "Falta justificada",
+                                          pressionado: faltando && Boolean(codigo),
+                                          fundoClaro: "#DBEAFE",
+                                          textoClaro: "#1E3A8A",
+                                          fundoEscuro: "#172554",
+                                          textoEscuro: "#BFDBFE",
+                                        },
+                                      ] as const
+                                    ).map((opcao) => (
+                                      <ButtonBase
+                                        key={opcao.letra}
+                                        type="button"
+                                        aria-pressed={opcao.pressionado}
+                                        aria-label={`${opcao.nome}: ${nomeExibido}`}
+                                        disabled={bloqueado}
+                                        onClick={() => {
+                                          if (opcao.letra === "P") {
+                                            if (faltando) alternarFalta(aluno.id);
+                                          } else if (opcao.letra === "F") {
+                                            if (!faltando) alternarFalta(aluno.id);
+                                            else if (codigo) definirJustificativa(aluno.id, "");
+                                          } else {
+                                            if (!faltando) alternarFalta(aluno.id);
+                                            requestAnimationFrame(() => {
+                                              document
+                                                .getElementById(`justificativa-${aluno.id}`)
+                                                ?.focus();
+                                            });
+                                          }
+                                        }}
+                                        sx={(tema) => ({
+                                          minWidth: 36,
+                                          minHeight: 32,
+                                          px: 1.5,
+                                          borderRadius: 999,
+                                          fontWeight: 600,
+                                          fontSize: 13,
+                                          fontVariantNumeric: "tabular-nums",
+                                          backgroundColor: opcao.pressionado
+                                            ? opcao.fundoClaro
+                                            : "transparent",
+                                          color: opcao.pressionado
+                                            ? opcao.textoClaro
+                                            : tema.vars.palette.text.secondary,
+                                          ...tema.applyStyles("dark", {
+                                            backgroundColor: opcao.pressionado
+                                              ? opcao.fundoEscuro
+                                              : "transparent",
+                                            color: opcao.pressionado
+                                              ? opcao.textoEscuro
+                                              : tema.vars.palette.text.secondary,
+                                          }),
+                                        })}
+                                      >
+                                        {opcao.letra}
+                                      </ButtonBase>
+                                    ))}
+                                  </Box>
+                                )}
                               </Box>
                               {faltando &&
                                 configuracoes.frequenciaPorAula &&
@@ -2363,7 +2618,7 @@ export default function VistaFrequencia({
                                     useFlexGap
                                     sx={{ flexWrap: "wrap", alignItems: "center" }}
                                   >
-                                    <Box sx={{ width: { xs: "100%", sm: 256 } }}>
+                                    <Box sx={{ width: "100%" }}>
                                       <Selecionar
                                         id={`justificativa-${aluno.id}`}
                                         valor={codigo}
@@ -2374,7 +2629,7 @@ export default function VistaFrequencia({
                                       />
                                     </Box>
                                     {codigo === JUSTIFICATIVA_OUTROS && (
-                                      <Box sx={{ width: { xs: "100%", sm: 256 } }}>
+                                      <Box sx={{ width: "100%" }}>
                                         <CampoTexto
                                           id={`observacao-${aluno.id}`}
                                           valor={observacoes.get(aluno.id) ?? ""}

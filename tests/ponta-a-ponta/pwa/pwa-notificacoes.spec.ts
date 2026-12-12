@@ -422,7 +422,7 @@ test.describe("notificações da PWA", () => {
       await page.getByRole("button", { name: "Ativar notificações", exact: true }).click();
       expect((await ativacao).status()).toBe(503);
       await expect(
-        page.locator('[role="alert"][aria-live="assertive"]', {
+        page.getByRole("alert").filter({
           hasText: "Envio temporariamente indisponível",
         }),
       ).toContainText("Envio temporariamente indisponível");
@@ -450,7 +450,7 @@ test.describe("notificações da PWA", () => {
       await page.getByRole("button", { name: "Enviar notificação de teste" }).click();
       expect((await teste).status()).toBe(410);
       await expect(
-        page.locator('[role="alert"][aria-live="assertive"]', {
+        page.getByRole("alert").filter({
           hasText: "As notificações expiraram",
         }),
       ).toContainText("As notificações expiraram");

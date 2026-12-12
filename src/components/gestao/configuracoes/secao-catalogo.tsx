@@ -2,12 +2,12 @@
 
 // Seção de cadastro com lista sempre visível e editor de inclusão sob demanda.
 import { useState, type ReactNode } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { Botao } from "@/components/ui/mui/botao";
 import { ESPACO_COMPOSICAO, TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
   id: string;
@@ -42,7 +42,7 @@ export default function SecaoCatalogo({ id, titulo, resumo, acao, editor, childr
           variante="contorno"
           aria-expanded={adicionando}
           aria-controls={`${id}-editor`}
-          icone={!adicionando ? <AddRoundedIcon /> : undefined}
+          icone={!adicionando ? <Simbolo nome="add" /> : undefined}
           onClick={() => setAdicionando((aberto) => !aberto)}
           sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
         >

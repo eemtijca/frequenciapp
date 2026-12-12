@@ -2,11 +2,6 @@
 
 // Limites percentuais do card de Infrequência do Painel, no rascunho da Gestão.
 import { useState } from "react";
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
-import ErrorOutlineRoundedIcon from "@mui/icons-material/ErrorOutlineRounded";
-import HelpOutlineRoundedIcon from "@mui/icons-material/HelpOutlineRounded";
-import PercentRoundedIcon from "@mui/icons-material/PercentRounded";
-import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import Box from "@mui/material/Box";
 import InputAdornment from "@mui/material/InputAdornment";
 import Stack from "@mui/material/Stack";
@@ -17,6 +12,7 @@ import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { Campo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
 import { Selo } from "@/components/ui/mui/selo";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
   configuracoes: Configuracoes;
@@ -108,7 +104,7 @@ export default function SecaoInfrequencia({ configuracoes, onMudar }: Props) {
                 maxLength={3}
                 endAdornment={
                   <InputAdornment position="end">
-                    <PercentRoundedIcon fontSize="small" aria-hidden="true" />
+                    <Simbolo nome="percent" tamanho={18} />
                   </InputAdornment>
                 }
               />
@@ -125,7 +121,7 @@ export default function SecaoInfrequencia({ configuracoes, onMudar }: Props) {
                 maxLength={3}
                 endAdornment={
                   <InputAdornment position="end">
-                    <PercentRoundedIcon fontSize="small" aria-hidden="true" />
+                    <Simbolo nome="percent" tamanho={18} />
                   </InputAdornment>
                 }
               />
@@ -146,7 +142,7 @@ export default function SecaoInfrequencia({ configuracoes, onMudar }: Props) {
                 variant="subtitle2"
                 sx={{ display: "flex", alignItems: "center", gap: 1 }}
               >
-                <CheckCircleRoundedIcon fontSize="small" aria-hidden="true" /> Dentro do esperado
+                <Simbolo nome="check_circle" tamanho={18} /> Dentro do esperado
               </Typography>
               <Typography variant="body2">
                 até {configuracoes.infrequenciaAtencaoPercentual}%
@@ -163,7 +159,7 @@ export default function SecaoInfrequencia({ configuracoes, onMudar }: Props) {
                 variant="subtitle2"
                 sx={{ display: "flex", alignItems: "center", gap: 1 }}
               >
-                <WarningAmberRoundedIcon fontSize="small" aria-hidden="true" /> Atenção
+                <Simbolo nome="warning" tamanho={18} /> Atenção
               </Typography>
               <Typography variant="body2">
                 acima de {configuracoes.infrequenciaAtencaoPercentual}% até{" "}
@@ -181,7 +177,7 @@ export default function SecaoInfrequencia({ configuracoes, onMudar }: Props) {
                 variant="subtitle2"
                 sx={{ display: "flex", alignItems: "center", gap: 1 }}
               >
-                <ErrorOutlineRoundedIcon fontSize="small" aria-hidden="true" /> Acima do limite
+                <Simbolo nome="error" tamanho={18} /> Acima do limite
               </Typography>
               <Typography variant="body2">
                 acima de {configuracoes.infrequenciaCriticaPercentual}%
@@ -197,7 +193,7 @@ export default function SecaoInfrequencia({ configuracoes, onMudar }: Props) {
                 variant="body2"
                 sx={{ display: "flex", alignItems: "center", gap: 1 }}
               >
-                <HelpOutlineRoundedIcon fontSize="inherit" aria-hidden="true" />
+                <Simbolo nome="help" tamanho="1em" />
                 Os limites valem de segunda a sábado
               </Typography>
             }

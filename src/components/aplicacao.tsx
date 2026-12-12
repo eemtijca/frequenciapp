@@ -4,6 +4,7 @@
 // navegação local preservando rascunhos, rolagem, URL e foco.
 import { ProvedorVisibilidadeGraficos } from "@/components/graficos/visibilidade-graficos";
 import {
+  Fragment,
   startTransition,
   useCallback,
   useEffect,
@@ -15,7 +16,6 @@ import {
   type ElementType,
 } from "react";
 import { useTheme } from "@mui/material/styles";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import AppBar from "@mui/material/AppBar";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
@@ -34,20 +34,6 @@ import Slide from "@mui/material/Slide";
 import Toolbar from "@mui/material/Toolbar";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
-import AssignmentRoundedIcon from "@mui/icons-material/AssignmentRounded";
-import CalendarMonthRoundedIcon from "@mui/icons-material/CalendarMonthRounded";
-import ChecklistRoundedIcon from "@mui/icons-material/ChecklistRounded";
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
-import ExitToAppRoundedIcon from "@mui/icons-material/ExitToAppRounded";
-import FactCheckRoundedIcon from "@mui/icons-material/FactCheckRounded";
-import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
-import MenuRoundedIcon from "@mui/icons-material/MenuRounded";
-import NotificationsRoundedIcon from "@mui/icons-material/NotificationsRounded";
-import PeopleRoundedIcon from "@mui/icons-material/PeopleRounded";
-import PieChartRoundedIcon from "@mui/icons-material/PieChartRounded";
-import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
-import TableChartRoundedIcon from "@mui/icons-material/TableChartRounded";
-import WifiOffRoundedIcon from "@mui/icons-material/WifiOffRounded";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { useReferenciaDaSessao, useSaidaSessao } from "@/components/entrada/transicao-sessao";
 import type {
@@ -77,6 +63,12 @@ import {
   LayoutConteudo,
   type LarguraConteudo,
 } from "@/components/layout/layout-conteudo";
+import { BarraInferiorMobile, type ItemBarraInferior } from "@/components/layout/barra-inferior";
+import { FolhaMais } from "@/components/layout/folha-mais";
+import {
+  construirContextoFolhaMais,
+  type DestinoFolhaMais,
+} from "@/components/layout/contexto-folha-mais";
 import VistaFrequencia from "@/components/chamada/vista-frequencia";
 import VistaChamadaParcial from "@/components/chamada-parcial/vista-frequencia-parcial";
 import VistaHorarios from "@/components/horarios/vista-horarios";
@@ -107,7 +99,7 @@ import DialogoNotificacoes from "@/components/conta/dialogo-notificacoes";
 import DialogoSobre from "@/components/dialogo-sobre";
 import RegistroPwa from "@/components/pwa/registro-pwa";
 import { useAnimacoesDaInterface } from "@/theme/animacoes-da-interface";
-import { BREAKPOINTS, TOKENS_LAYOUT } from "@/theme/layout";
+import { TOKENS_LAYOUT } from "@/theme/layout";
 import {
   criarNiveisGaveta,
   NiveisGaveta,
@@ -115,6 +107,7 @@ import {
 } from "@/components/layout/niveis-gaveta";
 import { IndicadorDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { LimiteLeituraDaVisao, QuadroDasVisoes } from "@/components/layout/quadro-das-visoes";
+import { Simbolo, iconeSimbolo } from "./ui/mui/simbolo";
 
 export type Visao =
   | "painel"
@@ -206,37 +199,41 @@ interface ItemNav {
   icone: ElementType;
 }
 
-const ITEM_PAINEL: ItemNav = { visao: "painel", rotulo: "Painel", icone: PieChartRoundedIcon };
+const ITEM_PAINEL: ItemNav = {
+  visao: "painel",
+  rotulo: "Painel",
+  icone: iconeSimbolo("pie_chart"),
+};
 
 const ITENS_INICIAIS: ItemNav[] = [
   ITEM_PAINEL,
-  { visao: "chamada", rotulo: "Chamada", icone: ChecklistRoundedIcon },
-  { visao: "horarios", rotulo: "Horários", icone: CalendarMonthRoundedIcon },
+  { visao: "chamada", rotulo: "Chamada", icone: iconeSimbolo("checklist") },
+  { visao: "horarios", rotulo: "Horários", icone: iconeSimbolo("calendar_month") },
 ];
 
 const ITEM_SAIDAS: ItemNav = {
   visao: "saidas",
   rotulo: "Saídas e Entradas",
-  icone: ExitToAppRoundedIcon,
+  icone: iconeSimbolo("logout"),
 };
 const ITEM_RELATORIOS: ItemNav = {
   visao: "relatorios",
   rotulo: "Relatórios",
-  icone: TableChartRoundedIcon,
+  icone: iconeSimbolo("table_view"),
 };
 const ITEM_PROVAS: ItemNav = {
   visao: "provas",
   rotulo: "Provas",
-  icone: FactCheckRoundedIcon,
+  icone: iconeSimbolo("fact_check"),
 };
 const ITEM_CHAMADA_PARCIAL: ItemNav = {
   visao: "chamada-parcial",
   rotulo: "Chamada Parcial",
-  icone: AssignmentRoundedIcon,
+  icone: iconeSimbolo("assignment"),
 };
 
-const ITEM_ALUNOS: ItemNav = { visao: "alunos", rotulo: "Alunos", icone: PeopleRoundedIcon };
-const ITEM_GESTAO: ItemNav = { visao: "gestao", rotulo: "Gestão", icone: SettingsRoundedIcon };
+const ITEM_ALUNOS: ItemNav = { visao: "alunos", rotulo: "Alunos", icone: iconeSimbolo("group") };
+const ITEM_GESTAO: ItemNav = { visao: "gestao", rotulo: "Gestão", icone: iconeSimbolo("settings") };
 
 function ListaGaveta({
   estado,
@@ -349,169 +346,6 @@ function useConcluirTransicaoSemMovimento() {
       concluir.current = null;
     },
   };
-}
-
-interface MenuMovelProps {
-  /** Contêiner do app, que recebe a marca de gaveta aberta. */
-  raizRef: React.RefObject<HTMLDivElement | null>;
-  gatilhoRef: React.RefObject<HTMLButtonElement | null>;
-  conteudoRef: React.RefObject<HTMLElement | null>;
-  pendente: boolean;
-  onAbrir: () => void;
-  onFechado: (destino: DestinoFocoMenu) => void;
-  renderizarConteudo: (fechar: FecharMenu) => React.ReactNode;
-}
-
-/**
- * Botão e gaveta do menu no celular. O estado aberto fica aqui, fora da raiz:
- * abrir e fechar renderiza só a gaveta, sem passar pelas telas montadas.
- */
-function MenuMovel({
-  raizRef,
-  gatilhoRef,
-  conteudoRef,
-  pendente,
-  onAbrir,
-  onFechado,
-  renderizarConteudo,
-}: MenuMovelProps) {
-  const [aberto, setAberto] = useState(false);
-  // Para onde o foco volta quando a gaveta fecha; em estado, porque o fechamento
-  // é passado ao conteúdo durante a renderização.
-  const [destinoFoco, setDestinoFoco] = useState<DestinoFocoMenu>("gatilho");
-  const idMenu = useId();
-  const idTitulo = useId();
-  const tema = useTheme();
-  const transicao = useConcluirTransicaoSemMovimento();
-  const escolheuDestino = typeof destinoFoco === "object";
-
-  function abrir() {
-    onAbrir();
-    raizRef.current?.setAttribute("data-gaveta-aberta", "");
-    setDestinoFoco("gatilho");
-    setAberto(true);
-  }
-
-  // A mudança de largura encerra também o modal, liberando o fundo e o foco.
-  useEffect(() => {
-    const desktop = window.matchMedia(`(min-width: ${BREAKPOINTS.md}px)`);
-    function aoMudarLargura() {
-      if (!desktop.matches || !aberto) return;
-      setDestinoFoco("largura");
-      setAberto(false);
-    }
-    desktop.addEventListener("change", aoMudarLargura);
-    return () => desktop.removeEventListener("change", aoMudarLargura);
-  }, [aberto]);
-
-  const fechar = useCallback<FecharMenu>((destino = "gatilho") => {
-    setDestinoFoco(destino);
-    setAberto(false);
-  }, []);
-
-  function focarItemAtivo() {
-    const painel = document.getElementById(idMenu);
-    if (painel?.contains(document.activeElement) && document.activeElement !== painel) return;
-    const opcoes = painel?.querySelectorAll<HTMLElement>(
-      'nav [aria-current="page"], nav [data-foco-gaveta="voltar"]',
-    );
-    const visiveis = Array.from(opcoes ?? []).filter((opcao) => opcao.getClientRects().length);
-    const ativo =
-      visiveis.find((opcao) => opcao.getAttribute("aria-current") === "page") ?? visiveis[0];
-    (ativo ?? painel)?.focus();
-  }
-
-  function concluirFechamento() {
-    // Chega depois de o Material UI devolver o body; a marca já pode sair.
-    raizRef.current?.removeAttribute("data-gaveta-aberta");
-    onFechado(destinoFoco);
-    if (destinoFoco === "gatilho" && gatilhoRef.current?.getClientRects().length) {
-      gatilhoRef.current.focus({ preventScroll: true });
-    } else if (destinoFoco === "gatilho") {
-      focarTituloAtivo(conteudoRef.current);
-    }
-  }
-
-  return (
-    <>
-      <IconButton
-        ref={gatilhoRef}
-        aria-label="Abrir menu"
-        title="Menu"
-        aria-haspopup="dialog"
-        aria-expanded={aberto}
-        aria-controls={aberto ? idMenu : undefined}
-        onClick={abrir}
-        sx={{
-          position: "relative",
-          flexShrink: 0,
-          width: TOKENS_LAYOUT.alvoToque,
-          height: TOKENS_LAYOUT.alvoToque,
-        }}
-      >
-        <MenuRoundedIcon />
-        {pendente ? (
-          <Box
-            component="span"
-            aria-hidden="true"
-            sx={{
-              position: "absolute",
-              top: 10,
-              right: 10,
-              width: 6,
-              height: 6,
-              borderRadius: "50%",
-              bgcolor: "falta.main",
-            }}
-          />
-        ) : null}
-      </IconButton>
-      <Drawer
-        open={aberto}
-        onClose={() => fechar("gatilho")}
-        variant="temporary"
-        anchor="left"
-        transitionDuration={
-          transicao.duracao ??
-          (escolheuDestino
-            ? { enter: tema.transitions.duration.enteringScreen, exit: 120 }
-            : undefined)
-        }
-        disableRestoreFocus
-        disableEnforceFocus={destinoFoco === "dialogo"}
-        slotProps={{
-          paper: {
-            id: idMenu,
-            "aria-labelledby": idTitulo,
-            sx: {
-              width: TOKENS_LAYOUT.gaveta,
-              maxWidth: "100vw",
-              boxSizing: "border-box",
-              display: "flex",
-              flexDirection: "column",
-              height: "100%",
-            },
-          },
-          transition: {
-            addEndListener: transicao.registrarFim,
-            onEntered: () => {
-              transicao.limparFim();
-              focarItemAtivo();
-            },
-            onExited: () => {
-              transicao.limparFim();
-              concluirFechamento();
-            },
-          },
-        }}
-      >
-        <Typography id={idTitulo} component="h2" sx={VISUALMENTE_OCULTO}>
-          Menu do aplicativo
-        </Typography>
-        {renderizarConteudo(fechar)}
-      </Drawer>
-    </>
-  );
 }
 
 interface DialogoPendenciaProps {
@@ -686,10 +520,11 @@ export default function Aplicacao({
   const [configuracaoPendente, setConfiguracaoPendente] = useState(false);
   const [saidaComPendencia, setSaidaComPendencia] = useState(false);
   const [navegacaoPendente, setNavegacaoPendente] = useState<DestinoNavegacao | null>(null);
+  const [folhaMaisAberta, setFolhaMaisAberta] = useState(false);
   const [senhaAberta, setSenhaAberta] = useState(false);
   const [notificacoesAbertas, setNotificacoesAbertas] = useState(false);
   const [sobreAberto, setSobreAberto] = useState(false);
-  const gatilhoMenuRef = useRef<HTMLButtonElement | null>(null);
+  const gatilhoMaisRef = useRef<HTMLButtonElement | null>(null);
   const origemDialogoRef = useRef<HTMLElement | null>(null);
   const destinoConfirmadoRef = useRef<DestinoNavegacao | null>(null);
   const destinoAguardadoRef = useRef<DestinoNavegacao | null>(null);
@@ -722,16 +557,18 @@ export default function Aplicacao({
 
   // O fechamento do modal e a prontidão do destino podem ocorrer em qualquer ordem.
   const tentarFocarVisaoAtiva = useCallback(() => {
-    const destino = destinoAguardadoRef.current;
-    if (
-      !destino ||
-      !correspondeAoDestino(destino) ||
-      pagerRef.current?.inert ||
-      raizRef.current?.hasAttribute("data-gaveta-aberta")
-    )
-      return;
-    destinoAguardadoRef.current = null;
-    focarTituloAtivo(conteudoRef.current);
+    const tentar = () => {
+      const destino = destinoAguardadoRef.current;
+      if (!destino || !correspondeAoDestino(destino)) return;
+      if (pagerRef.current?.inert) {
+        requestAnimationFrame(tentar);
+        return;
+      }
+      if (raizRef.current?.hasAttribute("data-gaveta-aberta")) return;
+      destinoAguardadoRef.current = null;
+      focarTituloAtivo(conteudoRef.current);
+    };
+    tentar();
   }, [correspondeAoDestino]);
   const aoFinalizarTroca = useCallback(() => {
     const emTroca = destinoEmTrocaRef.current;
@@ -742,13 +579,6 @@ export default function Aplicacao({
   function focarDepoisDoFechamento(destino: DestinoNavegacao) {
     destinoAguardadoRef.current = destino;
     tentarFocarVisaoAtiva();
-  }
-
-  function aoFecharMenu(destino: DestinoFocoMenu) {
-    niveis.limparExploracaoMovel();
-    if (typeof destino === "object") focarDepoisDoFechamento(destino);
-    else if (destino === "largura") focarDepoisDoFechamento(destinoEmTrocaRef.current ?? { visao });
-    else if (destino === "dialogo") tentarFocarVisaoAtiva();
   }
 
   const itens = useMemo<ItemNav[]>(() => {
@@ -764,6 +594,97 @@ export default function Aplicacao({
   }, [configuracoes.saidaAntecipada, ehAdmin, podeOperar, somenteConsulta]);
   const indiceAtivo = itens.findIndex((item) => item.visao === visao);
   const tituloAtual = itens.find((item) => item.visao === visao)?.rotulo ?? "FrequenciApp";
+
+  const contextoFolha = useMemo(
+    () =>
+      construirContextoFolhaMais({
+        usuario,
+        diaCorrente,
+        fuso,
+        carregadoEm,
+        online: !offline,
+        visaoAtual: visao,
+        emConfiguracoes,
+        cadastroAtual: cadastro,
+        destinoConfiguracoesAtual: destinoConfiguracoes,
+        destinoRelatoriosAtual: destinoRelatorios,
+        saidaAntecipada: configuracoes.saidaAntecipada,
+        feriados: configuracoes.feriados,
+        turmas,
+        frequencias,
+        pendenteParcial: pendencias.includes("chamada-parcial"),
+        pendenteHorarios: pendencias.includes("horarios"),
+        pendenteConfiguracao: configuracaoPendente,
+        rascunhoChamada: temRascunhoChamada(usuario.id, referenciaSessao),
+      }),
+    [
+      usuario,
+      diaCorrente,
+      fuso,
+      carregadoEm,
+      offline,
+      visao,
+      emConfiguracoes,
+      cadastro,
+      destinoConfiguracoes,
+      destinoRelatorios,
+      configuracoes.saidaAntecipada,
+      configuracoes.feriados,
+      turmas,
+      frequencias,
+      pendencias,
+      configuracaoPendente,
+      referenciaSessao,
+    ],
+  );
+
+  const itensBarra = useMemo<ItemBarraInferior[]>(() => {
+    const glifos: Partial<Record<Visao, string>> = {
+      painel: "dashboard",
+      chamada: "checklist",
+      "chamada-parcial": "pending_actions",
+      relatorios: "summarize",
+    };
+    const candidatas: Visao[] = somenteConsulta
+      ? ["painel", "relatorios"]
+      : ["painel", "chamada", ...(podeOperar ? (["chamada-parcial"] as Visao[]) : [])];
+    return candidatas.flatMap((alvo) => {
+      const item = itens.find((atual) => atual.visao === alvo);
+      const icone = glifos[alvo];
+      return item && icone ? [{ visao: item.visao, rotulo: item.rotulo, icone }] : [];
+    });
+  }, [itens, somenteConsulta, podeOperar]);
+
+  function escolherDaFolha(destino: DestinoFolhaMais) {
+    setFolhaMaisAberta(false);
+    if ("externa" in destino) return;
+    escolherDestino(destino, undefined, true);
+  }
+
+  function aoFecharFolha() {
+    raizRef.current?.removeAttribute("data-gaveta-aberta");
+    if (navegacaoPendente) return;
+    const destino = destinoAguardadoRef.current;
+    if (destino) {
+      focarDepoisDoFechamento(destino);
+      return;
+    }
+    if (gatilhoMaisRef.current?.getClientRects().length) {
+      gatilhoMaisRef.current.focus({ preventScroll: true });
+    } else {
+      focarTituloAtivo(conteudoRef.current);
+    }
+  }
+
+  useEffect(() => {
+    if (!folhaMaisAberta) return;
+    const desktop = window.matchMedia(`(min-width: ${TOKENS_LAYOUT.breakpoints.md}px)`);
+    function aoMudarLargura() {
+      if (desktop.matches) setFolhaMaisAberta(false);
+    }
+    desktop.addEventListener("change", aoMudarLargura);
+    return () => desktop.removeEventListener("change", aoMudarLargura);
+  }, [folhaMaisAberta]);
 
   const rotuloTurma = useCallback(
     (id: string) => turmas.find((t) => t.id === id)?.rotulo ?? "",
@@ -901,7 +822,7 @@ export default function Aplicacao({
         return;
       if (destino.visao !== visao && visaoComRascunho(visao)) {
         origemDialogoRef.current = fecharMenu
-          ? gatilhoMenuRef.current
+          ? gatilhoMaisRef.current
           : document.activeElement instanceof HTMLElement
             ? document.activeElement
             : null;
@@ -1084,6 +1005,7 @@ export default function Aplicacao({
             podeOperar={podeOperar}
             onRecarregar={recarregarMes}
             onRecarregarConfiguracoes={recarregarConfiguracoes}
+            onAbrirParcial={podeOperar ? () => abrirPeloAtalho("chamada-parcial") : undefined}
           />
         )}
         {alvoVisao === "chamada" && (
@@ -1230,7 +1152,7 @@ export default function Aplicacao({
   }
 
   function abrirAcaoConta(acao: AcaoConta, gatilho: HTMLElement | null, fecharMenu?: FecharMenu) {
-    origemDialogoRef.current = fecharMenu ? gatilhoMenuRef.current : gatilho;
+    origemDialogoRef.current = fecharMenu ? gatilhoMaisRef.current : gatilho;
     if (acao === "sair") {
       const pedeConfirmacao =
         pendencias.length > 0 ||
@@ -1251,6 +1173,22 @@ export default function Aplicacao({
     function mudarNivel(passo: PassoGaveta, explorar = false) {
       niveis.definir(passo, movel && (explorar || niveis.temExploracaoMovel()));
     }
+    const gruposRail = (
+      [
+        { rotulo: "Diário", visoes: ["painel", "chamada", "chamada-parcial", "saidas"] },
+        { rotulo: "Acadêmico", visoes: ["horarios", "provas", "alunos"] },
+        { rotulo: "Análise", visoes: ["relatorios"] },
+        { rotulo: "Gestão", visoes: ["gestao"] },
+      ] as { rotulo: string; visoes: Visao[] }[]
+    )
+      .map((grupo) => ({
+        ...grupo,
+        itens: grupo.visoes.flatMap((alvo) => {
+          const item = itens.find((atual) => atual.visao === alvo);
+          return item ? [item] : [];
+        }),
+      }))
+      .filter((grupo) => grupo.itens.length > 0);
     return (
       <Box
         sx={{
@@ -1280,7 +1218,7 @@ export default function Aplicacao({
               onClick={() => fecharMenu?.()}
               sx={{ width: TOKENS_LAYOUT.alvoToque, height: TOKENS_LAYOUT.alvoToque }}
             >
-              <CloseRoundedIcon />
+              <Simbolo nome="close" />
             </IconButton>
           )}
         </Toolbar>
@@ -1333,59 +1271,66 @@ export default function Aplicacao({
                 ) : ehAdmin && estado.nivel === "configuracoes" ? (
                   <OpcoesConfiguracoes
                     atual={visao === "gestao" && emConfiguracoes ? destinoConfiguracoes : null}
-                    expandida={estado.categoria}
-                    onExpandir={(categoria) => niveis.expandir(categoria, movel)}
-                    onEscolher={(configuracao) => {
-                      niveis.expandir(estado.categoria, false);
-                      escolherDestino({ visao: "gestao", configuracao }, fecharMenu);
-                    }}
+                    onEscolher={(configuracao) =>
+                      escolherDestino({ visao: "gestao", configuracao }, fecharMenu)
+                    }
                     onVoltar={() =>
                       mudarNivel({ nivel: "gestao", foco: "configuracoes", sentido: "voltar" })
                     }
                   />
                 ) : (
                   <>
-                    {itens.map((item) => (
-                      <ListItem key={item.visao} disablePadding>
-                        <OpcaoGaveta
-                          rotulo={item.rotulo}
-                          icone={item.icone}
-                          atual={visao === item.visao}
-                          foco={
-                            item.visao === "gestao" || item.visao === "relatorios"
-                              ? item.visao
-                              : undefined
-                          }
-                          indicador={
-                            item.visao === "gestao" || item.visao === "relatorios"
-                              ? ChevronRightRoundedIcon
-                              : undefined
-                          }
-                          pendente={
-                            pendencias.includes(item.visao) ||
-                            (item.visao === "gestao" && visaoComRascunho("gestao"))
-                          }
-                          onEscolher={() => {
-                            if (item.visao === "gestao" || item.visao === "relatorios") {
-                              mudarNivel(
-                                { nivel: item.visao, foco: "voltar", sentido: "entrar" },
-                                visao !== item.visao,
-                              );
-                            } else escolherDestino({ visao: item.visao }, fecharMenu);
-                          }}
-                        />
-                      </ListItem>
+                    {gruposRail.map((grupo, indiceGrupo) => (
+                      <Fragment key={grupo.rotulo}>
+                        <ListItem disablePadding sx={{ pt: indiceGrupo === 0 ? 0.5 : 2, pb: 0.5 }}>
+                          <Typography variant="overline" color="text.secondary" sx={{ px: 2 }}>
+                            {grupo.rotulo}
+                          </Typography>
+                        </ListItem>
+                        {grupo.itens.map((item) => (
+                          <ListItem key={item.visao} disablePadding>
+                            <OpcaoGaveta
+                              rotulo={item.rotulo}
+                              icone={item.icone}
+                              atual={visao === item.visao}
+                              foco={
+                                item.visao === "gestao" || item.visao === "relatorios"
+                                  ? item.visao
+                                  : undefined
+                              }
+                              indicador={
+                                item.visao === "gestao" || item.visao === "relatorios"
+                                  ? iconeSimbolo("chevron_right")
+                                  : undefined
+                              }
+                              pendente={
+                                pendencias.includes(item.visao) ||
+                                (item.visao === "gestao" && visaoComRascunho("gestao"))
+                              }
+                              onEscolher={() => {
+                                if (item.visao === "gestao" || item.visao === "relatorios") {
+                                  mudarNivel(
+                                    { nivel: item.visao, foco: "voltar", sentido: "entrar" },
+                                    visao !== item.visao,
+                                  );
+                                } else escolherDestino({ visao: item.visao }, fecharMenu);
+                              }}
+                            />
+                          </ListItem>
+                        ))}
+                        {grupo.rotulo === "Análise" &&
+                          (usuario.papel === "ADMIN" || usuario.papel === "COORDENACAO") && (
+                            <ListItem disablePadding>
+                              <OpcaoGaveta
+                                rotulo="FrequenciBI"
+                                icone={iconeSimbolo("monitoring")}
+                                novaAba={{ href: "/bi", rotulo: "FrequenciBI, nova aba" }}
+                              />
+                            </ListItem>
+                          )}
+                      </Fragment>
                     ))}
                   </>
-                )}
-                {(usuario.papel === "ADMIN" || usuario.papel === "COORDENACAO") && (
-                  <ListItem disablePadding>
-                    <OpcaoGaveta
-                      rotulo="FrequenciBI"
-                      icone={InsightsRoundedIcon}
-                      novaAba={{ href: "/bi", rotulo: "FrequenciBI, nova aba" }}
-                    />
-                  </ListItem>
                 )}
               </ListaGaveta>
             )}
@@ -1513,19 +1458,6 @@ export default function Aplicacao({
                 gap: { xs: 0.5, sm: 1.5 },
               }}
             >
-              <Box sx={{ display: { xs: "flex", md: "none" }, flexShrink: 0 }}>
-                <MenuMovel
-                  raizRef={raizRef}
-                  gatilhoRef={gatilhoMenuRef}
-                  conteudoRef={conteudoRef}
-                  pendente={pendencias.length > 0 || configuracaoPendente}
-                  onAbrir={() => {
-                    destinoAguardadoRef.current = null;
-                  }}
-                  onFechado={aoFecharMenu}
-                  renderizarConteudo={(fechar) => renderizarMenu(true, fechar)}
-                />
-              </Box>
               <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0, flex: 1 }}>
                 <Typography
                   variant="subtitle1"
@@ -1560,7 +1492,7 @@ export default function Aplicacao({
               {podeReceberAvisos ? (
                 <BotaoIcone
                   rotulo="Configurar notificações"
-                  icone={<NotificationsRoundedIcon />}
+                  icone={<Simbolo nome="notifications" />}
                   variante="texto"
                   onClick={(evento) => {
                     origemDialogoRef.current = evento.currentTarget;
@@ -1599,7 +1531,7 @@ export default function Aplicacao({
               <Alert
                 severity="warning"
                 role="status"
-                icon={<WifiOffRoundedIcon fontSize="small" />}
+                icon={<Simbolo nome="wifi_off" tamanho={18} />}
                 sx={{ borderRadius: 0, flexShrink: 0, py: 0.5 }}
               >
                 Sem conexão. As marcações continuam na tela e precisam de internet para salvar.
@@ -1647,12 +1579,49 @@ export default function Aplicacao({
                         </LayoutConteudo>
                       </ProvedorVisibilidadeGraficos>
                     </LimiteLeituraDaVisao>
+                    <Box
+                      aria-hidden="true"
+                      sx={{
+                        display: { xs: "block", md: "none" },
+                        height: `calc(${TOKENS_LAYOUT.barra.inferior}px + env(safe-area-inset-bottom, 0px))`,
+                      }}
+                    />
                   </Box>
                 );
               })}
             </QuadroDasVisoes>
           </Box>
         </Box>
+
+        <BarraInferiorMobile
+          itens={itensBarra}
+          visaoAtual={visao}
+          aoEscolher={(alvo) => {
+            escolherDestino({ visao: alvo }, undefined, true);
+            if (alvo === visao) focarTituloAtivo(conteudoRef.current);
+          }}
+          maisAberto={folhaMaisAberta}
+          maisPendente={pendencias.length > 0 || configuracaoPendente}
+          aoAbrirMais={() => {
+            if (!destinoEmTrocaRef.current) destinoAguardadoRef.current = null;
+            raizRef.current?.setAttribute("data-gaveta-aberta", "");
+            setFolhaMaisAberta(true);
+          }}
+          gatilhoMaisRef={gatilhoMaisRef}
+        />
+        <FolhaMais
+          aberto={folhaMaisAberta}
+          onFechar={() => setFolhaMaisAberta(false)}
+          onEscolher={escolherDaFolha}
+          usuario={usuario}
+          online={!offline}
+          contexto={contextoFolha}
+          saindo={saindo}
+          onAcaoConta={(acao, gatilho) =>
+            abrirAcaoConta(acao, gatilho, () => setFolhaMaisAberta(false))
+          }
+          onFechado={aoFecharFolha}
+        />
 
         <DialogoPendencia
           aberto={saidaComPendencia}

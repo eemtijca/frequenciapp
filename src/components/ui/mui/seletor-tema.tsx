@@ -2,10 +2,6 @@
 
 // Seletor de tema com as três opções do Material UI e hidratação segura.
 import { useId, useState, useSyncExternalStore } from "react";
-import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
-import DarkModeRoundedIcon from "@mui/icons-material/DarkModeRounded";
-import LightModeRoundedIcon from "@mui/icons-material/LightModeRounded";
-import MonitorRoundedIcon from "@mui/icons-material/MonitorRounded";
 import IconButton from "@mui/material/IconButton";
 import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
@@ -14,25 +10,26 @@ import MenuItem from "@mui/material/MenuItem";
 import { useColorScheme } from "@mui/material/styles";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { ESTILO_ALVO_TOQUE } from "./alvo-toque";
+import { Simbolo, iconeSimbolo, type ComponenteSimbolo } from "./simbolo";
 
 type ModoTema = "light" | "dark" | "system";
 
 interface OpcaoTema {
   valor: ModoTema;
   rotulo: string;
-  Icone: typeof MonitorRoundedIcon;
+  Icone: ComponenteSimbolo;
 }
 
 const OPCAO_SISTEMA: OpcaoTema = {
   valor: "system",
   rotulo: "Sistema",
-  Icone: MonitorRoundedIcon,
+  Icone: iconeSimbolo("monitor"),
 };
 
 const OPCOES: readonly OpcaoTema[] = [
   OPCAO_SISTEMA,
-  { valor: "light", rotulo: "Claro", Icone: LightModeRoundedIcon },
-  { valor: "dark", rotulo: "Escuro", Icone: DarkModeRoundedIcon },
+  { valor: "light", rotulo: "Claro", Icone: iconeSimbolo("light_mode") },
+  { valor: "dark", rotulo: "Escuro", Icone: iconeSimbolo("dark_mode") },
 ];
 
 const assinarMontagem = () => () => undefined;
@@ -107,7 +104,7 @@ export function SeletorTema() {
                 <Icone fontSize="small" />
               </ListItemIcon>
               <ListItemText>{rotulo}</ListItemText>
-              {ativo ? <CheckRoundedIcon fontSize="small" color="primary" /> : null}
+              {ativo ? <Simbolo nome="check" tamanho={18} sx={{ color: "primary.main" }} /> : null}
             </MenuItem>
           );
         })}

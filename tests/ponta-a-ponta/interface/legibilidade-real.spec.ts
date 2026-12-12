@@ -54,7 +54,7 @@ async function fonteReal(page: Page, alvo: Locator, placeholder = false) {
     };
   }, placeholder);
   // A fallback gerada pelo Next também contém o nome da fonte; não aceitá-la.
-  expect(resultado.primeira, JSON.stringify(resultado)).toMatch(/jakarta/i);
+  expect(resultado.primeira, JSON.stringify(resultado)).toMatch(/instrument|material symbols/i);
   expect(resultado.primeira, JSON.stringify(resultado)).not.toMatch(/fallback/i);
   expect(resultado.texto.trim(), JSON.stringify(resultado)).not.toBe("");
   expect(resultado.carregada, JSON.stringify(resultado)).toBe(true);
@@ -81,7 +81,7 @@ test.describe("login real sem sessão", () => {
     await page.goto("/");
     await aguardarHidratacao(page);
     await expect(page.locator("html")).toHaveAttribute("data-mui-color-scheme", "dark");
-    const botao = page.getByRole("button", { name: "Entrar", exact: true });
+    const botao = page.getByRole("button", { name: "Entrar no sistema", exact: true });
     await expect(botao).toBeVisible();
     await expect(botao).toHaveCSS("background-image", "none");
     await expect(botao).toHaveCSS("box-shadow", "none");
@@ -297,7 +297,7 @@ test.describe("seletor real com massa sintética", () => {
       const secao = page.getByRole("region", { name: "Fazer chamada", exact: true });
       const gatilho = secao.locator("#dia-frequencia");
       await expect(gatilho).toBeEnabled();
-      await fonteReal(page, gatilho.locator(":scope > span").first());
+      await fonteReal(page, gatilho.locator(":scope > span:not([data-simbolo])").first());
       const anterior = secao.getByRole("button", { name: "Dia anterior", exact: true });
       const seguinte = secao.getByRole("button", { name: "Dia seguinte", exact: true });
       const [a, g, s, parent] = await Promise.all([
@@ -378,13 +378,16 @@ test.describe("seletor real com massa sintética", () => {
       const conferir = async (dia: string) => {
         await gatilho.scrollIntoViewIfNeeded();
         await expect(gatilho).toHaveCSS("font-size", "18px");
-        await expect(gatilho.locator(":scope > span").first()).toHaveCSS("font-size", "18px");
+        await expect(gatilho.locator(":scope > span:not([data-simbolo])").first()).toHaveCSS(
+          "font-size",
+          "18px",
+        );
         await conferirData(gatilho, dia, hoje);
-        await fonteReal(page, gatilho.locator(":scope > span").first());
+        await fonteReal(page, gatilho.locator(":scope > span:not([data-simbolo])").first());
         await conferirConteudo(gatilho);
         await conferirNavegacaoMobile(page, [anterior, gatilho, seguinte]);
         for (const seta of [anterior, seguinte]) {
-          const icone = seta.locator("svg");
+          const icone = seta.locator("[data-simbolo]");
           await expect(icone).toBeVisible();
           const [botao, desenho] = await Promise.all([seta.boundingBox(), icone.boundingBox()]);
           if (!botao || !desenho) throw new Error("Seta invisível");
@@ -463,7 +466,7 @@ test.describe("seletor real com massa sintética", () => {
       await navegarCalendario(dialogo, segunda.slice(0, 7));
       await dialogo.locator(`button[data-dia="${segunda}"]:not([data-fora-do-mes])`).click();
       await conferirData(gatilho, segunda, diaCorrente());
-      await fonteReal(page, gatilho.locator(":scope > span").first());
+      await fonteReal(page, gatilho.locator(":scope > span:not([data-simbolo])").first());
       // Estresse controlado apenas no invólucro real, sem trocar o DOM da aplicação.
       // A consulta @container observa content-box, não a largura da viewport.
       for (const [rem, fonte] of [
@@ -505,7 +508,7 @@ test.describe("seletor real com massa sintética", () => {
             message: `A largura de conteúdo deve atingir ${medidas.alvo}px`,
           })
           .toBeLessThan(0.1);
-        await expect(gatilho.locator("svg")).toBeVisible();
+        await expect(gatilho.locator("[data-simbolo]")).toBeVisible();
         const detalhe = gatilho.locator(":scope > span.detalhe-data");
         const partes = detalhe.locator(":scope > span");
         await expect(partes.nth(rem < 14 ? 0 : 1)).toBeVisible();
@@ -516,7 +519,7 @@ test.describe("seletor real com massa sintética", () => {
           rem < 14 ? esperado.sigla : esperado.detalhe,
         );
         await conferirData(gatilho, segunda, diaCorrente());
-        await fonteReal(page, gatilho.locator(":scope > span").first());
+        await fonteReal(page, gatilho.locator(":scope > span:not([data-simbolo])").first());
         await conferirConteudo(gatilho);
         expect(Math.abs((await larguraConteudo()) - medidas.alvo)).toBeLessThan(0.1);
         await info.attach(`contêiner-${rem}rem-fonte-${fonte}-${cor}`, {
@@ -599,6 +602,8 @@ async function medirVariante(variante: Locator): Promise<MedidaTexto[]> {
     while (walker.nextNode()) {
       const no = walker.currentNode;
       if (!no.textContent?.trim()) continue;
+      // O texto da ligadura do ícone não é conteúdo legível: sai da medição de corte.
+      if (no.parentElement?.closest("[data-simbolo]")) continue;
       let alfaTexto: number | null = null;
       if (ctx && no.parentElement) {
         const cor = getComputedStyle(no.parentElement).color;
@@ -669,7 +674,7 @@ async function conferirData(gatilho: Locator, dia: string, hoje: string) {
   const esperado = expectativaDoSeletor(dia, hoje);
   await expect(gatilho).toHaveAttribute("aria-label", esperado.aria);
   await expect(gatilho).toHaveAccessibleName(esperado.aria);
-  const data = gatilho.locator(":scope > span").first();
+  const data = gatilho.locator(":scope > span:not([data-simbolo])").first();
   await expect(data).toHaveText(esperado.rotulo);
   await expect(data).toBeVisible();
   // Durante a leitura inicial o gatilho pode ficar desabilitado; a medição de
@@ -835,6 +840,8 @@ async function conferirConteudo(gatilho: Locator) {
     while (walker.nextNode()) {
       const no = walker.currentNode;
       if (!no.textContent?.trim()) continue;
+      // O texto da ligadura do ícone não é conteúdo legível: sai da medição de corte.
+      if (no.parentElement?.closest("[data-simbolo]")) continue;
       let visivel = true;
       for (let pai = no.parentElement; pai; pai = pai.parentElement) {
         const css = getComputedStyle(pai);

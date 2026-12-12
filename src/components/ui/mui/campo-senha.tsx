@@ -2,13 +2,12 @@
 
 // Campo de senha com botão de mostrar e ocultar, rótulo alternado, aria-pressed e alvo de 48 dp.
 import { useId, useState } from "react";
-import Visibility from "@mui/icons-material/Visibility";
-import VisibilityOff from "@mui/icons-material/VisibilityOff";
 import IconButton from "@mui/material/IconButton";
 import InputAdornment from "@mui/material/InputAdornment";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { useCampo } from "./campo";
 import { CampoTexto } from "./text-field";
+import { Simbolo } from "./simbolo";
 
 export interface CampoSenhaProps {
   id?: string;
@@ -77,9 +76,9 @@ export function CampoSenha({
             }}
           >
             {visivel ? (
-              <VisibilityOff fontSize="small" aria-hidden="true" />
+              <Simbolo nome="visibility_off" tamanho={18} />
             ) : (
-              <Visibility fontSize="small" aria-hidden="true" />
+              <Simbolo nome="visibility" tamanho={18} />
             )}
           </IconButton>
         </InputAdornment>

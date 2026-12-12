@@ -56,6 +56,7 @@ export function CampoTexto({
 
   return (
     <OutlinedInput
+      data-autofocus={autoFocus || undefined}
       id={idFinal}
       value={valor}
       onChange={(evento) => onValor(evento.target.value)}

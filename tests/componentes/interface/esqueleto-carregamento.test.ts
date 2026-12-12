@@ -92,7 +92,7 @@ for (const largura of larguras) {
         .toBe("dark");
       await expect
         .poll(() => pagina.evaluate(() => getComputedStyle(document.body).backgroundColor))
-        .toBe("rgb(20, 20, 19)");
+        .toBe("rgb(16, 20, 17)");
       const medida = await medirEsqueleto(pagina);
       medidas.push(medida);
 
@@ -105,25 +105,25 @@ for (const largura of larguras) {
       expect(medida.tema).toEqual({
         atributoEsquema: "dark",
         colorSchemeComputado: "dark",
-        fundoBody: "rgb(20, 20, 19)",
+        fundoBody: "rgb(16, 20, 17)",
         prefereEscuro: true,
       });
 
       const comReserva = largura >= 905;
       expect(medida.reserva).toMatchObject({
         x: 0,
-        largura: comReserva ? 256 : 0,
-        clientWidth: comReserva ? 255 : 0,
-        offsetWidth: comReserva ? 256 : 0,
+        largura: comReserva ? 240 : 0,
+        clientWidth: comReserva ? 239 : 0,
+        offsetWidth: comReserva ? 240 : 0,
         display: comReserva ? "block" : "none",
-        widthComputado: "256px",
+        widthComputado: "240px",
         flexShrink: "0",
       });
       expect(medida.coluna).toMatchObject({
-        x: comReserva ? 256 : 0,
-        largura: comReserva ? largura - 256 : largura,
-        clientWidth: comReserva ? largura - 256 : largura,
-        offsetWidth: comReserva ? largura - 256 : largura,
+        x: comReserva ? 240 : 0,
+        largura: comReserva ? largura - 240 : largura,
+        clientWidth: comReserva ? largura - 240 : largura,
+        offsetWidth: comReserva ? largura - 240 : largura,
         display: "flex",
       });
       expect(medida.overflow).toEqual({ documento: 0, corpo: 0 });

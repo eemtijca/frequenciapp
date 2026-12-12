@@ -104,7 +104,7 @@ const estilosGlobais = (temaAtual: Theme) => ({
       backgroundColor: "#fff",
       color: "#000",
     },
-    ".MuiAppBar-root, .MuiDrawer-root, .MuiSnackbar-root, .MuiDialog-root, [data-imprimir-ocultar]":
+    ".MuiAppBar-root, .MuiDrawer-root, .Toastify__toast-container, .MuiDialog-root, [data-imprimir-ocultar]":
       {
         display: "none !important",
       },

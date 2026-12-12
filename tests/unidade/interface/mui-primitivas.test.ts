@@ -4,7 +4,6 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
 import { ThemeProvider } from "@mui/material/styles";
 import { semEstilos } from "../../helpers/html";
 import { describe, expect, it } from "vitest";
@@ -32,6 +31,7 @@ import { Logotipo } from "@/components/ui/mui/logotipo";
 import { Rotulo } from "@/components/ui/mui/rotulo";
 import { Selo } from "@/components/ui/mui/selo";
 import { AlertaCompacto, TelaEstado, type VarianteEstado } from "@/components/ui/mui/tela-estado";
+import { iconeSimbolo } from "@/components/ui/mui/simbolo";
 
 function renderizar(elemento: ReactElement): string {
   return renderToStaticMarkup(createElement(ThemeProvider, { theme: tema }, elemento));
@@ -121,7 +121,7 @@ describe("Botao", () => {
     const html = renderizar(
       createElement(BotaoIcone, {
         rotulo: "Atualizar",
-        icone: createElement(ScheduleRoundedIcon),
+        icone: createElement(iconeSimbolo("schedule")),
       }),
     );
     expect(html).toContain('aria-label="Atualizar"');
@@ -428,8 +428,8 @@ describe("restrições estáticas das primitivas", () => {
       expect(conteudo, `${arquivo} não usa className`).not.toContain("className=");
       expect(conteudo, `${arquivo} não usa @ts-ignore`).not.toContain("@ts-ignore");
       expect(conteudo, `${arquivo} não usa any`).not.toMatch(/\bany\b/);
-      expect(conteudo, `${arquivo} não importa o barril de ícones`).not.toContain(
-        'from "@mui/icons-material"',
+      expect(conteudo, `${arquivo} não importa o pacote de ícones antigo`).not.toContain(
+        "@mui/icons-material",
       );
       expect(conteudo, `${arquivo} não usa Tailwind`).not.toContain("tailwind");
       expect(conteudo, `${arquivo} não importa a UI antiga`).not.toContain("@/components/ui/");
@@ -462,7 +462,7 @@ describe("restrições estáticas das primitivas", () => {
     }
   });
 
-  it("não depende de CSS global, CSS Modules ou PostCSS do stack antigo", () => {
+  it("não depende de CSS do stack antigo além dos overrides dos avisos", () => {
     for (const arquivo of [
       "src/app/globals.css",
       "src/app/superficies.css",
@@ -472,10 +472,9 @@ describe("restrições estáticas das primitivas", () => {
     ]) {
       expect(() => readFileSync(arquivo, "utf8"), arquivo).toThrow();
     }
-    expect(
-      readdirSync("src", { recursive: true, encoding: "utf8" }).filter((nome) =>
-        nome.endsWith(".css"),
-      ),
-    ).toEqual([]);
+    const css = readdirSync("src", { recursive: true, encoding: "utf8" }).filter((nome) =>
+      nome.endsWith(".css"),
+    );
+    expect(css.filter((nome) => nome !== "components/ui/mui/avisos.css")).toEqual([]);
   });
 });

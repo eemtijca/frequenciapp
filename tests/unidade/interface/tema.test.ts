@@ -38,8 +38,8 @@ function cor(valor: string | undefined, rotulo: string): Rgb {
 
 describe("tema Material UI", () => {
   it("aplica os fundos neutros da marca, com borda identificável para campos", () => {
-    expect(paleta("light").background).toMatchObject({ default: "#f6f6f6", paper: "#ffffff" });
-    expect(paleta("dark").background).toMatchObject({ default: "#141413", paper: "#1f1e1d" });
+    expect(paleta("light").background).toMatchObject({ default: "#F7FAF5", paper: "#FFFFFF" });
+    expect(paleta("dark").background).toMatchObject({ default: "#101411", paper: "#0B0F0C" });
     for (const { esquema } of ESQUEMAS) {
       const cores = paleta(esquema);
       expect(
@@ -81,18 +81,19 @@ describe("tema Material UI", () => {
     }
   });
 
-  it("mantém os raios da marca, os breakpoints e os espaços do MD2", () => {
-    expect(tema.shape.borderRadius).toBe(12);
+  it("mantém os raios do sistema, os breakpoints e os espaços", () => {
+    expect(tema.shape.borderRadius).toBe(8);
     expect(tema.breakpoints.values).toEqual({ xs: 0, sm: 600, md: 905, lg: 1240, xl: 1440 });
     expect(tema.spacing(1)).toBe("var(--template-spacing, 8px)");
     expect(tema.shadows[1]).toContain("--template-palette-baseShadow");
   });
 
-  it("aplica Plus Jakarta Sans e os tamanhos da tipografia", () => {
-    expect(tema.typography.fontFamily).toContain("var(--font-jakarta)");
-    expect(tema.typography.h1.fontSize).toBe("3rem");
-    expect(tema.typography.h1.fontWeight).toBe(600);
-    expect(tema.typography.body1.fontSize).toBe("0.875rem");
+  it("aplica Instrument Sans, Wix Madefor Display e os tamanhos da tipografia", () => {
+    expect(tema.typography.fontFamily).toContain("var(--font-instrument)");
+    expect(tema.typography.h1.fontFamily).toContain("var(--font-wix)");
+    expect(tema.typography.h1.fontSize).toBe("1.75rem");
+    expect(tema.typography.h1.fontWeight).toBe(700);
+    expect(tema.typography.body1.fontSize).toBe("0.9375rem");
     expect(tema.typography.button.textTransform).toBe("none");
   });
 
@@ -107,7 +108,6 @@ describe("tema Material UI", () => {
     expect(tema.components?.MuiTooltip).toBeDefined();
     expect(tema.components?.MuiChip).toBeDefined();
     expect(tema.components?.MuiAlert).toBeDefined();
-    expect(tema.components?.MuiSnackbarContent).toBeDefined();
     expect(tema.components?.MuiSelect).toBeDefined();
     expect(tema.components?.MuiAutocomplete).toBeDefined();
     expect(tema.components?.MuiChartsAxis).toBeDefined();

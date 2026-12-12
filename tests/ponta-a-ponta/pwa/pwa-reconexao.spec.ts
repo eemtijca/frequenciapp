@@ -51,6 +51,6 @@ for (const tema of ["light", "dark"] as const) {
     await context.setOffline(false);
     await page.getByRole("link", { name: "Tentar de novo" }).focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("heading", { name: "Painel" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Resumo da escola" })).toBeVisible();
   });
 }

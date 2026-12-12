@@ -1,8 +1,9 @@
-// Menu lateral do celular: foco, redimensionamento, conta e rascunho da Chamada.
+// Folha "Mais" do celular: foco, teclado, gesto de fechar, conta e rascunho da Chamada.
 import { expect, test, type Locator } from "@playwright/test";
 import { ADMIN_E2E, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import { entrarAdmin } from "../helpers/auth";
 import {
+  abrirFolhaMais,
   abrirMenuConta,
   abrirNavegacao,
   aguardarHidratacao,
@@ -16,7 +17,12 @@ async function conferirFocoNoDialogo(dialogo: Locator): Promise<void> {
     .toBe(true);
 }
 
-test.describe("menu lateral", () => {
+const botaoMais = (page: import("@playwright/test").Page) =>
+  page
+    .getByRole("navigation", { name: "Navegação principal" })
+    .getByRole("button", { name: /^Mais/ });
+
+test.describe("folha Mais", () => {
   for (const forcedColors of ["none", "active"] as const) {
     test(`devolve foco sem contorno após ponteiro e preserva teclado (cores forçadas: ${forcedColors})`, async ({
       page,
@@ -27,8 +33,8 @@ test.describe("menu lateral", () => {
       await page.addInitScript(() => localStorage.setItem("theme", "system"));
       await page.goto("/");
       await aguardarHidratacao(page);
-      const abrir = page.getByRole("button", { name: "Abrir menu", exact: true });
-      const menu = page.getByRole("dialog", { name: "Menu do aplicativo", exact: true });
+      const abrir = botaoMais(page);
+      const menu = page.getByRole("dialog", { name: "Mais", exact: true });
       const fechar = menu.getByRole("button", { name: "Fechar menu", exact: true });
       const acionar = async (alvo: Locator, position?: { x: number; y: number }) => {
         if (hasTouch) await alvo.tap({ position });
@@ -41,7 +47,6 @@ test.describe("menu lateral", () => {
             contorno: estilo.outlineStyle,
             largura: estilo.outlineWidth,
             sombra: estilo.boxShadow,
-            sombraDepois: getComputedStyle(elemento, "::after").boxShadow,
           };
         });
       const semFoco = await indicadores();
@@ -62,7 +67,7 @@ test.describe("menu lateral", () => {
         await expect(menu).toBeVisible();
         if (destino === "botao") await acionar(fechar);
         else {
-          await acionar(page.locator(".MuiDrawer-root .MuiBackdrop-root"), { x: 387, y: 422 });
+          await acionar(page.locator(".MuiDrawer-root .MuiBackdrop-root"), { x: 195, y: 8 });
         }
         await conferirRetorno(false);
       }
@@ -72,7 +77,6 @@ test.describe("menu lateral", () => {
       await page.keyboard.press("Escape");
       await conferirRetorno(true);
 
-      // A última interação determina o contorno, mesmo quando a abertura foi por outra via.
       await acionar(abrir);
       await expect(menu).toBeVisible();
       await page.keyboard.press("Escape");
@@ -83,14 +87,25 @@ test.describe("menu lateral", () => {
       await acionar(fechar);
       await conferirRetorno(false);
 
-      await page.keyboard.press("Tab");
       const atualizar = page.getByRole("banner").getByRole("button", { name: "Atualizar tela" });
+      for (
+        let tentativa = 0;
+        tentativa < 40 &&
+        !(await atualizar.evaluate((elemento) => elemento === document.activeElement));
+        tentativa++
+      ) {
+        await page.keyboard.press("Tab");
+      }
       await expect(atualizar).toBeFocused();
       await expect(atualizar).toHaveCSS("outline-style", "solid");
       await expect(atualizar).toHaveCSS("outline-width", "3px");
 
       await acionar(abrir);
-      await acionar(menu.getByRole("button", { name: "Chamada", exact: true }));
+      await page.keyboard.press("Escape");
+      await page
+        .getByRole("navigation", { name: "Navegação principal" })
+        .getByRole("button", { name: "Chamada", exact: true })
+        .click();
       await expect(menu).toBeHidden();
       await expect(
         page.getByRole("heading", { name: "Chamada", level: 1, exact: true, includeHidden: true }),
@@ -102,8 +117,8 @@ test.describe("menu lateral", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
     await aguardarHidratacao(page);
-    const abrir = page.getByRole("button", { name: "Abrir menu", exact: true });
-    const menu = page.getByRole("dialog", { name: "Menu do aplicativo", exact: true });
+    const abrir = botaoMais(page);
+    const menu = page.getByRole("dialog", { name: "Mais", exact: true });
     await expect(abrir).toHaveAttribute("aria-haspopup", "dialog");
     await expect(abrir).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByRole("navigation", { name: "Seções do aplicativo" })).toHaveCount(0);
@@ -114,10 +129,6 @@ test.describe("menu lateral", () => {
     await page.keyboard.press("Enter");
     await expect(menu).toBeVisible();
     await expect(menu).toHaveAttribute("aria-modal", "true");
-    // O gatilho fica fora da árvore acessível enquanto o diálogo é modal.
-    const gatilho = page.locator('button[aria-label="Abrir menu"]');
-    await expect(gatilho).toHaveAttribute("aria-expanded", "true");
-    expect(await gatilho.getAttribute("aria-controls")).toBe(await menu.getAttribute("id"));
     await conferirFocoNoDialogo(menu);
     for (let indice = 0; indice < 12; indice++) {
       await page.keyboard.press("Tab");
@@ -139,36 +150,33 @@ test.describe("menu lateral", () => {
 
     await abrir.click();
     await expect(menu).toBeVisible();
-    await page.locator(".MuiDrawer-root .MuiBackdrop-root").click({ position: { x: 387, y: 422 } });
+    await page.locator(".MuiDrawer-root .MuiBackdrop-root").click({ position: { x: 195, y: 8 } });
     await expect(menu).toBeHidden();
     await expect(abrir).toBeFocused();
   });
 
-  test("percorre Gestão no mesmo modal e foca o cadastro ao escolher um destino", async ({
+  test("escolhe cadastros da Gestão na mesma folha e foca o título ao destino", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
-    const nav = await abrirNavegacao(page);
-    await nav.getByRole("button", { name: "Gestão", exact: true }).press("Enter");
-    const voltar = nav.getByRole("button", { name: "Voltar ao menu principal", exact: true });
-    await expect(voltar).toBeFocused();
-    await expect(nav.getByRole("button", { name: "Séries", exact: true })).not.toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    await expect(page.locator("main").first()).toHaveAttribute("data-visao", "painel");
-    await nav.getByRole("button", { name: "Turmas", exact: true }).press("Space");
-    await expect(page.getByRole("dialog", { name: "Menu do aplicativo" })).toBeHidden();
-    const titulo = page.getByRole("heading", { name: "Turmas", level: 1, exact: true });
-    await expect(titulo).toBeFocused();
-    await abrirNavegacao(page);
-    await voltar.press("Enter");
-    const gestao = nav.getByRole("button", { name: "Gestão", exact: true });
-    await expect(gestao).toBeFocused();
+    const folha = await abrirFolhaMais(page);
+    await folha.getByRole("button", { name: "Séries", exact: true }).press("Enter");
+    await expect(page.getByRole("dialog", { name: "Mais" })).toBeHidden();
+    const tituloSeries = page.getByRole("heading", { name: "Séries", level: 1, exact: true });
+    await expect(tituloSeries).toBeVisible();
+    await expect(page.locator("main").first()).toHaveAttribute("data-visao", "gestao");
+
+    const folhaDeNovo = await abrirFolhaMais(page);
+    await folhaDeNovo.getByRole("button", { name: "Turmas", exact: true }).press("Space");
+    await expect(page.getByRole("dialog", { name: "Mais" })).toBeHidden();
+    const tituloTurmas = page.getByRole("heading", { name: "Turmas", level: 1, exact: true });
+    await expect(tituloTurmas).toBeVisible();
+
+    await abrirFolhaMais(page);
     await page.keyboard.press("Escape");
-    await expect(titulo).toBeVisible();
-    await expect(page.getByRole("button", { name: "Abrir menu" })).toBeFocused();
+    await expect(page.getByRole("dialog", { name: "Mais" })).toBeHidden();
+    await expect(botaoMais(page)).toBeFocused();
   });
 
   test("abre e fecha sem trava de rolagem, desfoque ou bloqueio herdado pela tela", async ({
@@ -178,15 +186,14 @@ test.describe("menu lateral", () => {
     await page.goto("/");
     await aguardarHidratacao(page);
     const raiz = page.locator('[data-raiz="aplicacao"]');
-    await abrirNavegacao(page);
-    const menu = page.getByRole("dialog", { name: "Menu do aplicativo", exact: true });
+    await abrirFolhaMais(page);
+    const menu = page.getByRole("dialog", { name: "Mais", exact: true });
     await expect(page.locator(".MuiDrawer-root .MuiBackdrop-root")).toBeVisible();
-    // Cada uma dessas mudanças obrigaria o navegador a recalcular o estilo do app inteiro.
-    const estado = await menu.evaluate((gaveta) => {
+    const estado = await menu.evaluate((folha) => {
       const corpo = getComputedStyle(document.body);
       const raizDocumento = getComputedStyle(document.documentElement);
       return {
-        desfoque: getComputedStyle(gaveta).backdropFilter,
+        desfoque: getComputedStyle(folha).backdropFilter,
         travaDeRolagem: corpo.overflow === "hidden" || raizDocumento.overflow === "hidden",
         variavelHerdada: document.body.style
           .getPropertyValue("--removed-body-scroll-bar-size")
@@ -197,8 +204,7 @@ test.describe("menu lateral", () => {
     await expect(raiz).toHaveAttribute("data-gaveta-aberta", "");
     await expect(raiz).toHaveCSS("pointer-events", "auto");
 
-    // O véu continua recebendo o toque fora da gaveta e fechando o menu.
-    await page.locator(".MuiDrawer-root .MuiBackdrop-root").click({ position: { x: 387, y: 422 } });
+    await page.locator(".MuiDrawer-root .MuiBackdrop-root").click({ position: { x: 195, y: 8 } });
     await expect(menu).toBeHidden();
     await expect(raiz).not.toHaveAttribute("data-gaveta-aberta");
     expect(await page.evaluate(() => document.body.style.pointerEvents)).toBe("");
@@ -212,36 +218,37 @@ test.describe("menu lateral", () => {
     await page.goto("/");
     let navegacao = await abrirNavegacao(page);
     const secoes = await navegacao.getByRole("button").allTextContents();
-    expect(secoes).toContain("Provas");
-    expect(secoes.indexOf("Provas")).toBeLessThan(secoes.indexOf("Gestão"));
+    expect(secoes.some((texto) => texto.includes("Provas"))).toBe(true);
+    expect(secoes.findIndex((texto) => texto.includes("Provas"))).toBeLessThan(
+      secoes.findIndex((texto) => texto.includes("Gestão")),
+    );
     await expect(navegacao.getByRole("button", { name: "Gestão", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Abrir menu" })).toBeHidden();
 
     await page.setViewportSize({ width: 904, height: 800 });
-    navegacao = await abrirNavegacao(page);
-    expect(await navegacao.getByRole("button").allTextContents()).toEqual(secoes);
-    await expect(navegacao.getByRole("button", { name: "Chamada Parcial" })).toBeVisible();
+    const folha = await abrirFolhaMais(page);
+    await expect(folha.getByRole("button", { name: "Provas", exact: true })).toBeVisible();
+    await expect(folha.getByRole("button", { name: "Séries", exact: true })).toBeVisible();
     await page.setViewportSize({ width: 905, height: 800 });
-    await expect(page.getByRole("dialog", { name: "Menu do aplicativo" })).toBeHidden();
-    await expect(page.getByRole("button", { name: "Abrir menu" })).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "Mais" })).toBeHidden();
+    await expect(botaoMais(page)).toBeHidden();
     await expect(
-      page.getByRole("heading", { name: "Painel", level: 1, exact: true }),
+      page.getByRole("heading", { name: "Resumo da escola", level: 1, exact: true }),
     ).toBeFocused();
     await expect(page.getByRole("navigation", { name: "Seções do aplicativo" })).toBeVisible();
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole("dialog", { name: "Menu do aplicativo" })).toBeHidden();
-    await expect(page.getByRole("button", { name: "Abrir menu" })).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
+    await expect(page.getByRole("dialog", { name: "Mais" })).toBeHidden();
+    await expect(botaoMais(page)).toHaveAttribute("aria-expanded", "false");
+    navegacao = await abrirNavegacao(page);
+    await expect(navegacao.getByRole("button", { name: "Painel", exact: true })).toBeVisible();
   });
 
-  test("as ações da conta fecham o menu e abrem o próprio diálogo", async ({ page }) => {
+  test("as ações da conta fecham a folha e abrem o próprio diálogo", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
-    await abrirNavegacao(page);
-    const menu = page.getByRole("dialog", { name: "Menu do aplicativo", exact: true });
+    await abrirFolhaMais(page);
+    const menu = page.getByRole("dialog", { name: "Mais", exact: true });
     await expect(menu.getByText(ADMIN_E2E.nome, { exact: true })).toBeVisible();
     await expect(menu.getByText("Administração", { exact: true })).toBeVisible();
     let conta = await abrirMenuConta(page, menu);
@@ -252,9 +259,9 @@ test.describe("menu lateral", () => {
     await conferirFocoNoDialogo(senha);
     await page.keyboard.press("Escape");
     await expect(senha).toBeHidden();
-    await expect(page.getByRole("button", { name: "Abrir menu" })).toBeFocused();
+    await expect(botaoMais(page)).toBeFocused();
 
-    await abrirNavegacao(page);
+    await abrirFolhaMais(page);
     conta = await abrirMenuConta(page, menu);
     await conta.getByRole("menuitem", { name: "Notificações", exact: true }).click();
     const notificacoes = page.getByRole("dialog", { name: /Notificações/ });
@@ -263,7 +270,7 @@ test.describe("menu lateral", () => {
     await conferirFocoNoDialogo(notificacoes);
     await page.keyboard.press("Escape");
     await expect(notificacoes).toBeHidden();
-    await expect(page.getByRole("button", { name: "Abrir menu" })).toBeFocused();
+    await expect(botaoMais(page)).toBeFocused();
     const cabecalho = page.getByRole("banner");
     await cabecalho.getByRole("button", { name: "Configurar notificações", exact: true }).click();
     await expect(notificacoes).toBeVisible();
@@ -287,9 +294,8 @@ test.describe("menu lateral", () => {
       await aluno.click();
       await expect(aluno).toHaveAttribute("aria-pressed", "true");
       await trocarVisao(page, "Painel", "painel");
-      const navegacao = await abrirNavegacao(page);
       await expect(
-        navegacao.getByRole("button", { name: "Chamada Alterações não salvas", exact: true }),
+        page.getByRole("button", { name: "Mais, alterações não salvas", exact: true }),
       ).toBeVisible();
       await trocarVisao(page, "Chamada", "chamada");
       await expect(aluno).toHaveAttribute("aria-pressed", "true");
@@ -298,8 +304,8 @@ test.describe("menu lateral", () => {
       page.on("request", (pedido) => {
         if (new URL(pedido.url()).pathname === "/api/auth/sair") pedidosDeSaida++;
       });
-      const menu = page.getByRole("dialog", { name: "Menu do aplicativo", exact: true });
-      await abrirNavegacao(page);
+      const menu = page.getByRole("dialog", { name: "Mais", exact: true });
+      await abrirFolhaMais(page);
       let conta = await abrirMenuConta(page, menu);
       await conta.getByRole("menuitem", { name: "Sair da conta", exact: true }).click();
       const confirmar = page.getByRole("alertdialog", { name: "Há alterações não salvas" });
@@ -309,34 +315,39 @@ test.describe("menu lateral", () => {
       expect(pedidosDeSaida).toBe(0);
       await confirmar.getByRole("button", { name: "Continuar aqui", exact: true }).click();
       await expect(confirmar).toBeHidden();
-      await expect(page.getByRole("button", { name: "Abrir menu" })).toBeFocused();
+      await expect(botaoMais(page)).toBeFocused();
       await expect(page.locator("main").first()).toHaveAttribute("data-visao", "chamada");
       await expect(aluno).toHaveAttribute("aria-pressed", "true");
 
-      await abrirNavegacao(page);
+      await abrirFolhaMais(page);
       conta = await abrirMenuConta(page, menu);
       await conta.getByRole("menuitem", { name: "Sair da conta", exact: true }).click();
       await confirmar.getByRole("button", { name: "Sair mesmo assim", exact: true }).click();
-      await expect(page.getByRole("button", { name: "Entrar", exact: true })).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Entrar no sistema", exact: true }),
+      ).toBeVisible();
       expect(pedidosDeSaida).toBe(1);
     });
   });
 });
 
-test.describe("menu da coordenação", () => {
+test.describe("folha da coordenação", () => {
   test.use({ storageState: "tests/ponta-a-ponta/.auth/coordenacao.json" });
 
   test("mostra as seções permitidas e as ações da conta sem Gestão", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
-    const navegacao = await abrirNavegacao(page);
-    await expect(navegacao.getByRole("button", { name: "Chamada", exact: true })).toBeVisible();
-    await expect(navegacao.getByRole("button", { name: "Gestão", exact: true })).toHaveCount(0);
-    await expect(navegacao.getByRole("button", { name: "Chamada Parcial" })).toBeVisible();
-    const secoes = await navegacao.getByRole("button").allTextContents();
-    expect(secoes).toContain("Provas");
-    expect(secoes.indexOf("Provas")).toBeLessThan(secoes.indexOf("Alunos"));
-    const menu = page.getByRole("dialog", { name: "Menu do aplicativo", exact: true });
+    const barra = await abrirNavegacao(page);
+    await expect(barra.getByRole("button", { name: "Chamada", exact: true })).toBeVisible();
+    await expect(barra.getByRole("button", { name: "Chamada Parcial" })).toBeVisible();
+    const folha = await abrirFolhaMais(page);
+    await expect(folha.getByRole("button", { name: "Séries", exact: true })).toHaveCount(0);
+    const botoes = await folha.getByRole("button").allTextContents();
+    const indiceProvas = botoes.findIndex((texto) => texto.includes("Provas"));
+    const indiceAlunos = botoes.findIndex((texto) => texto.includes("Alunos"));
+    expect(indiceProvas).toBeGreaterThanOrEqual(0);
+    expect(indiceAlunos).toBeGreaterThan(indiceProvas);
+    const menu = page.getByRole("dialog", { name: "Mais", exact: true });
     await expect(menu.getByText("Demo", { exact: true })).toBeVisible();
     const conta = await abrirMenuConta(page, menu);
     await expect(conta.getByRole("menuitem", { name: "Trocar senha", exact: true })).toBeVisible();

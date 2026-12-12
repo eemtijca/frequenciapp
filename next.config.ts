@@ -29,12 +29,7 @@ const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   experimental: {
     // Importa apenas os módulos usados pelos pacotes MUI e evita puxar o barrel inteiro.
-    optimizePackageImports: [
-      "@mui/material",
-      "@mui/icons-material",
-      "@mui/x-charts",
-      "@mui/x-date-pickers",
-    ],
+    optimizePackageImports: ["@mui/material", "@mui/x-charts", "@mui/x-date-pickers"],
   },
   output: process.env.VERCEL ? undefined : "standalone",
   poweredByHeader: false,

@@ -1,24 +1,25 @@
 "use client";
 
-// Avisos globais em Snackbar e Alert, com fila curta, repetição e leitura acessível.
+// Avisos globais em toast, com fila curta, repetição e leitura acessível.
 import {
   createContext,
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import Alert, { alertClasses } from "@mui/material/Alert";
-import AlertTitle from "@mui/material/AlertTitle";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
-import Snackbar from "@mui/material/Snackbar";
-import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
+import "react-toastify/dist/ReactToastify.css";
+import { ToastContainer, toast } from "react-toastify";
+import "./avisos.css";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "./simbolo";
 
 export type SeveridadeAviso = "success" | "info" | "error";
 
@@ -51,9 +52,6 @@ export const DURACOES_AVISO = {
 
 export const LIMITE_AVISOS = 3;
 
-const DESLOCAMENTO_CELULAR = 84;
-const DESLOCAMENTO_DESKTOP = 96;
-
 const PAPEIS = {
   success: "status",
   info: "status",
@@ -65,6 +63,12 @@ const LEITURAS = {
   info: "polite",
   error: "assertive",
 } as const satisfies Record<SeveridadeAviso, "polite" | "assertive">;
+
+const ICONES = {
+  success: "check_circle",
+  info: "info",
+  error: "error",
+} as const satisfies Record<SeveridadeAviso, string>;
 
 const AVISOS_VAZIOS: readonly Aviso[] = [];
 
@@ -206,6 +210,7 @@ export function AvisoFlutuante({
       aria-live={LEITURAS[severidade]}
       aria-atomic="true"
       variant="standard"
+      icon={<Simbolo nome={ICONES[severidade]} tamanho={20} />}
       sx={{
         width: "100%",
         display: "grid",
@@ -224,7 +229,7 @@ export function AvisoFlutuante({
           onClick={aoFechar}
           sx={{ width: TOKENS_LAYOUT.alvoToque, height: TOKENS_LAYOUT.alvoToque }}
         >
-          <CloseRoundedIcon fontSize="small" />
+          <Simbolo nome="close" tamanho={18} />
         </IconButton>
       }
     >
@@ -248,31 +253,111 @@ export function AvisoFlutuante({
   );
 }
 
-/** Um alerta da fila, com título, descrição, fechamento e ação de repetir. */
-export function AvisoAlerta({ aviso, aoFechar }: { aviso: Aviso; aoFechar: () => void }) {
+function ConteudoAviso({
+  aviso,
+  fechar,
+  fecharProprio = false,
+  comPapel = true,
+}: {
+  aviso: Aviso;
+  fechar: () => void;
+  fecharProprio?: boolean;
+  comPapel?: boolean;
+}) {
   const tentarDeNovo = aviso.tentarDeNovo;
-  const acao = tentarDeNovo && {
-    rotulo: "Tentar novamente",
-    executar: () => {
-      tentarDeNovo();
-      aoFechar();
-    },
-  };
   return (
-    <AvisoFlutuante severidade={aviso.severidade} aoFechar={aoFechar} acao={acao} sombra>
-      <AlertTitle sx={{ mt: 0, mb: aviso.descricao ? 0.25 : 0 }}>{aviso.titulo}</AlertTitle>
-      {aviso.descricao && (
-        <Typography component="p" variant="body2">
-          {aviso.descricao}
+    <Box
+      role={comPapel ? PAPEIS[aviso.severidade] : undefined}
+      aria-live={comPapel ? LEITURAS[aviso.severidade] : undefined}
+      aria-atomic="true"
+      sx={{
+        display: "grid",
+        gridTemplateColumns: fecharProprio ? "36px minmax(0, 1fr) auto" : "36px minmax(0, 1fr)",
+        columnGap: 1.5,
+        alignItems: "center",
+        width: "100%",
+      }}
+    >
+      <Box
+        aria-hidden="true"
+        className={`aviso-selo aviso-selo--${aviso.severidade}`}
+        sx={{
+          width: 36,
+          height: 36,
+          borderRadius: "50%",
+          display: "grid",
+          placeItems: "center",
+          flexShrink: 0,
+        }}
+      >
+        <Simbolo nome={ICONES[aviso.severidade]} tamanho={20} preenchido />
+      </Box>
+      <Box sx={{ minWidth: 0 }}>
+        <Typography
+          component="p"
+          variant="subtitle2"
+          sx={{ lineHeight: 1.35, overflowWrap: "anywhere" }}
+        >
+          {aviso.titulo}
         </Typography>
+        {aviso.descricao && (
+          <Typography
+            component="p"
+            variant="body2"
+            color="text.secondary"
+            sx={{ mt: 0.25, overflowWrap: "anywhere" }}
+          >
+            {aviso.descricao}
+          </Typography>
+        )}
+      </Box>
+      {tentarDeNovo && (
+        <Button
+          variant="text"
+          size="small"
+          onClick={() => {
+            tentarDeNovo();
+            fechar();
+          }}
+          sx={{
+            gridArea: "2 / 2",
+            justifySelf: "start",
+            mt: 0.5,
+            ml: -1,
+            px: 1,
+            minHeight: TOKENS_LAYOUT.alvoToque,
+            color: "primary.main",
+          }}
+        >
+          Tentar novamente
+        </Button>
       )}
-    </AvisoFlutuante>
+      {fecharProprio && (
+        <IconButton
+          aria-label="Fechar aviso"
+          onClick={fechar}
+          sx={{
+            width: TOKENS_LAYOUT.alvoToque,
+            height: TOKENS_LAYOUT.alvoToque,
+            mr: -1,
+          }}
+        >
+          <Simbolo nome="close" tamanho={18} />
+        </IconButton>
+      )}
+    </Box>
   );
 }
 
-/** Provedor dos avisos: assina a fila, agenda a expiração e posiciona o Snackbar. */
+/** Um alerta da fila, com título, descrição, fechamento e ação de repetir. */
+export function AvisoAlerta({ aviso, aoFechar }: { aviso: Aviso; aoFechar: () => void }) {
+  return <ConteudoAviso aviso={aviso} fechar={aoFechar} fecharProprio />;
+}
+
+/** Provedor dos avisos: assina a fila, agenda a expiração e espelha tudo em toasts. */
 export function ProvedorAvisos() {
   const avisosAtuais = useSyncExternalStore(assinarAvisos, obterAvisos, obterAvisosNoServidor);
+  const criados = useRef(new Set<number>());
 
   useEffect(() => {
     if (avisosAtuais.length === 0) return;
@@ -290,31 +375,68 @@ export function ProvedorAvisos() {
     return () => window.clearTimeout(temporizador);
   }, [avisosAtuais]);
 
-  return (
-    <Snackbar
-      open={avisosAtuais.length > 0}
-      anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-      onClose={(_evento, motivo) => {
-        if (motivo === "clickaway") return;
-        const primeiro = avisosAtuais[0];
-        if (primeiro) removerAviso(primeiro.id, primeiro.chave);
-      }}
-      sx={{
-        bottom: {
-          xs: `max(calc(${DESLOCAMENTO_CELULAR}px + env(safe-area-inset-bottom, 0px)), calc(var(--altura-rodape-configuracoes, 0px) + max(8px, env(safe-area-inset-bottom, 0px)) + 8px))`,
-          sm: `max(${DESLOCAMENTO_DESKTOP}px, calc(var(--altura-rodape-configuracoes, 0px) + max(8px, env(safe-area-inset-bottom, 0px)) + 8px))`,
-        },
-      }}
-    >
-      <Stack spacing={1} sx={{ width: "100%", maxWidth: 480 }}>
-        {avisosAtuais.map((aviso) => (
-          <AvisoAlerta
-            key={aviso.chave}
+  useEffect(() => {
+    const chaves = new Set(avisosAtuais.map((atual) => atual.chave));
+    for (const chave of [...criados.current]) {
+      if (!chaves.has(chave)) {
+        toast.dismiss(chave);
+        criados.current.delete(chave);
+      }
+    }
+    for (const aviso of avisosAtuais) {
+      // A guarda é o conjunto de criados: um toast ainda na fila interna do
+      // Toastify não está ativo, e chamá-lo de novo duplicaria a entrada.
+      if (criados.current.has(aviso.chave)) continue;
+      criados.current.add(aviso.chave);
+      toast(
+        (conteudo) => (
+          <ConteudoAviso
             aviso={aviso}
-            aoFechar={() => removerAviso(aviso.id, aviso.chave)}
+            comPapel={false}
+            fecharProprio
+            fechar={() => {
+              removerAviso(aviso.id, aviso.chave);
+              conteudo.closeToast();
+            }}
           />
-        ))}
-      </Stack>
-    </Snackbar>
+        ),
+        {
+          toastId: aviso.chave,
+          role: PAPEIS[aviso.severidade],
+          type: aviso.severidade,
+          autoClose: Math.max(1, aviso.expiraEm - Date.now()),
+          icon: false,
+          closeOnClick: false,
+          pauseOnHover: true,
+          pauseOnFocusLoss: false,
+          onClose: () => {
+            criados.current.delete(aviso.chave);
+            removerAviso(aviso.id, aviso.chave);
+          },
+        },
+      );
+    }
+  }, [avisosAtuais]);
+
+  useEffect(
+    () => () => {
+      for (const chave of criados.current) toast.dismiss(chave);
+      criados.current.clear();
+    },
+    [],
+  );
+
+  return (
+    <ToastContainer
+      position="bottom-right"
+      limit={LIMITE_AVISOS}
+      newestOnTop={false}
+      autoClose={false}
+      closeOnClick={false}
+      pauseOnHover
+      pauseOnFocusLoss={false}
+      draggable={false}
+      closeButton={false}
+    />
   );
 }

@@ -4,7 +4,6 @@
 // que outros dispositivos serão desconectados. Para o diretor de turma, o
 // mesmo formulário troca a palavra-chave, e no primeiro acesso não fecha.
 import { useId, useState } from "react";
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import Box from "@mui/material/Box";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
@@ -20,6 +19,7 @@ import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
 import { CampoSenha } from "@/components/ui/mui/campo-senha";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   aberto: boolean;
@@ -145,7 +145,7 @@ export default function DialogoSenha({
                 height: TOKENS_LAYOUT.alvoToque,
               }}
             >
-              <CloseRoundedIcon />
+              <Simbolo nome="close" />
             </IconButton>
           ) : null}
         </DialogTitle>

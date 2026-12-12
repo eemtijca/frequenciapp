@@ -52,7 +52,7 @@ async function abrirGrade(page: Page, tema: "light" | "dark") {
 
 async function medirCampo(campo: Locator, rotulo: string) {
   return campo.evaluate((el, texto) => {
-    const indicador = el.parentElement?.querySelector("svg");
+    const indicador = el.parentElement?.querySelector("[data-simbolo]");
     const cursor = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let no = cursor.nextNode();
     while (no && no.textContent !== texto) no = cursor.nextNode();

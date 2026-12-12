@@ -2,13 +2,6 @@
 
 // Controles compartilhados de edição temporária e ações de risco das planilhas.
 import { useState } from "react";
-import ArchiveRoundedIcon from "@mui/icons-material/ArchiveRounded";
-import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
-import HistoryRoundedIcon from "@mui/icons-material/HistoryRounded";
-import LinkOffRoundedIcon from "@mui/icons-material/LinkOffRounded";
-import LockOpenRoundedIcon from "@mui/icons-material/LockOpenRounded";
-import LockRoundedIcon from "@mui/icons-material/LockRounded";
-import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -27,6 +20,7 @@ import { Dialogo } from "@/components/ui/mui/dialogo";
 import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
 import { GrupoOpcoes } from "@/components/ui/mui/grupo-opcoes";
 import { LimparCopiasPlanilha } from "./dialogo-limpar-copias";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 /** Modo completo com prazo, sem as cópias nem a remoção de aba. */
 export function BlocoModoCompletoPlanilha({
@@ -116,11 +110,7 @@ export function BlocoModoCompletoPlanilha({
         })}
       >
         <Stack direction="row" spacing={1} sx={{ alignItems: "center", minWidth: 0 }}>
-          {ativo ? (
-            <LockOpenRoundedIcon aria-hidden="true" />
-          ) : (
-            <LockRoundedIcon aria-hidden="true" />
-          )}
+          {ativo ? <Simbolo nome="lock_open" /> : <Simbolo nome="lock" />}
           <Box sx={{ minWidth: 0 }}>
             <Typography variant="body2" sx={{ fontWeight: 600 }}>
               {ativo ? "Modo completo ativo" : "Edição protegida"}
@@ -138,7 +128,7 @@ export function BlocoModoCompletoPlanilha({
             variante="contorno"
             onClick={() => setDestrave(true)}
             disabled={chaveAtiva !== null}
-            icone={<LockOpenRoundedIcon />}
+            icone={<Simbolo nome="lock_open" />}
           >
             {ativo ? "Estender" : "Liberar modo completo"}
           </Botao>
@@ -148,7 +138,7 @@ export function BlocoModoCompletoPlanilha({
               variante="texto"
               onClick={() => void voltarConservador()}
               disabled={chaveAtiva !== null}
-              icone={<LockRoundedIcon />}
+              icone={<Simbolo nome="lock" />}
             >
               Encerrar modo completo
             </Botao>
@@ -343,7 +333,7 @@ export function BlocoRiscoPlanilha({
                 type="button"
                 variante="contorno"
                 onClick={() => void carregarCopias()}
-                icone={<ArchiveRoundedIcon />}
+                icone={<Simbolo nome="archive" />}
               >
                 Listar cópias
               </Botao>
@@ -390,7 +380,7 @@ export function BlocoRiscoPlanilha({
                         variante="texto"
                         tamanho="pequeno"
                         onClick={() => setRestaurar({ aba: item.aba, copia: copia.nome })}
-                        icone={<HistoryRoundedIcon />}
+                        icone={<Simbolo nome="history" />}
                       >
                         Restaurar
                       </Botao>
@@ -428,7 +418,7 @@ export function BlocoRiscoPlanilha({
                       variante="texto"
                       tamanho="pequeno"
                       onClick={() => setAbaRemover(nome)}
-                      icone={<DeleteOutlineRoundedIcon />}
+                      icone={<Simbolo nome="delete" />}
                       sx={(tema) => ({ color: tema.vars.palette.error.main })}
                     >
                       Remover
@@ -458,7 +448,7 @@ export function BlocoRiscoPlanilha({
                 disabled={chaveAtiva === "desconectar"}
                 carregando={chaveAtiva === "desconectar"}
                 onClick={() => setConfirmarDesconexao(true)}
-                icone={<LinkOffRoundedIcon />}
+                icone={<Simbolo nome="link_off" />}
               >
                 Desconectar
               </Botao>
@@ -585,7 +575,7 @@ export function BlocoRiscoPlanilha({
 function SeloRisco() {
   return (
     <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
-      <WarningAmberRoundedIcon fontSize="inherit" color="error" aria-hidden="true" />
+      <Simbolo nome="warning" tamanho="1em" sx={{ color: "error.main" }} />
       <Typography component="span" variant="body2" sx={{ color: "error" }}>
         Cópias e remoções
       </Typography>

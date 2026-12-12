@@ -249,7 +249,7 @@ it("preserva o nome completo em tela estreita, inclusive as opções de sufixo d
     await esperar(turma).toHaveAccessibleDescription(turmaA.rotulo);
     const area = await turma.evaluate((el) => {
       const texto = el.firstElementChild;
-      const indicador = el.parentElement?.querySelector("svg");
+      const indicador = el.parentElement?.querySelector("[data-simbolo]");
       if (!texto || !indicador) return null;
       const r = new Range();
       r.selectNodeContents(texto);

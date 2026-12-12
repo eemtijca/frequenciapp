@@ -3,7 +3,6 @@
 // Preferência de push do dispositivo atual. A permissão só é pedida após
 // toque explícito; falhas de ativação desfazem a assinatura recém-criada.
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import Box from "@mui/material/Box";
 import CircularProgress from "@mui/material/CircularProgress";
 import Dialog from "@mui/material/Dialog";
@@ -29,6 +28,7 @@ import {
 } from "@/domain/notificacoes";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   aberto: boolean;
@@ -296,7 +296,7 @@ export default function DialogoNotificacoes({ aberto, onAbrir, onDevolverFoco }:
             height: TOKENS_LAYOUT.alvoToque,
           }}
         >
-          <CloseRoundedIcon />
+          <Simbolo nome="close" />
         </IconButton>
       </Box>
       <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2, padding }}>

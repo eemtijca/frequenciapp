@@ -2,13 +2,6 @@
 
 // Ações da planilha de frequência organizadas por envio, edição e configuração.
 import { useCallback, useEffect, useRef, useState } from "react";
-import EditNoteRoundedIcon from "@mui/icons-material/EditNoteRounded";
-import HistoryRoundedIcon from "@mui/icons-material/HistoryRounded";
-import RestartAltRoundedIcon from "@mui/icons-material/RestartAltRounded";
-import SaveRoundedIcon from "@mui/icons-material/SaveRounded";
-import SendRoundedIcon from "@mui/icons-material/SendRounded";
-import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
-import ViewQuiltRoundedIcon from "@mui/icons-material/ViewQuiltRounded";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import PreferenciasPlanilha from "./preferencias-planilha";
@@ -44,6 +37,7 @@ import { OrganizarPlanilha } from "./dialogo-organizar-planilha";
 import { SeletorPlanilhaGoogle } from "./seletor-planilha-google";
 import { IndicadorDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import DialogoEnvio from "@/components/grade/dialogo-envio";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Sugestao {
   aba: string;
@@ -435,7 +429,7 @@ export default function IntegracaoPlanilha({
             disabled={!estruturaSalva || !podeEnviar}
             title={estruturaSalva ? undefined : "Salve a estrutura antes de enviar."}
             onClick={() => setEnvioAberto(true)}
-            icone={<SendRoundedIcon />}
+            icone={<Simbolo nome="send" />}
           >
             Enviar todas as turmas
           </Botao>
@@ -464,7 +458,7 @@ export default function IntegracaoPlanilha({
                   variant="body2"
                   sx={{ display: "flex", alignItems: "center", gap: 1 }}
                 >
-                  <HistoryRoundedIcon fontSize="inherit" aria-hidden="true" />
+                  <Simbolo nome="history" tamanho="1em" />
                   Últimos cinco envios
                 </Typography>
               }
@@ -634,7 +628,7 @@ export default function IntegracaoPlanilha({
                 onClick={() => void lerEstrutura()}
                 disabled={lendo || salvando || !podeEnviar}
                 carregando={lendo}
-                icone={<RestartAltRoundedIcon />}
+                icone={<Simbolo nome="restart_alt" />}
                 title={podeEnviar ? undefined : "Conecte e ligue a integração antes de ler."}
               >
                 Conferir estrutura
@@ -645,7 +639,7 @@ export default function IntegracaoPlanilha({
                 variante="contorno"
                 tamanho="pequeno"
                 onClick={() => setEditandoEstrutura(true)}
-                icone={<SettingsRoundedIcon />}
+                icone={<Simbolo nome="settings" />}
               >
                 Revisar estrutura
               </Botao>
@@ -823,7 +817,7 @@ export default function IntegracaoPlanilha({
                       vinculosNaoLidos.length > 0
                     }
                     carregando={salvando}
-                    icone={<SaveRoundedIcon />}
+                    icone={<Simbolo nome="save" />}
                     sx={{ alignSelf: "flex-start" }}
                   >
                     Salvar estrutura
@@ -953,25 +947,25 @@ export default function IntegracaoPlanilha({
               {
                 valor: "enviar",
                 rotulo: "Enviar",
-                icone: <SendRoundedIcon />,
+                icone: <Simbolo nome="send" />,
                 conteudo: conteudoEnviar,
               },
               {
                 valor: "editar",
                 rotulo: "Editar",
-                icone: <EditNoteRoundedIcon />,
+                icone: <Simbolo nome="edit_note" />,
                 conteudo: conteudoEditar,
               },
               {
                 valor: "organizar",
                 rotulo: "Organizar",
-                icone: <ViewQuiltRoundedIcon />,
+                icone: <Simbolo nome="view_quilt" />,
                 conteudo: conteudoOrganizar,
               },
               {
                 valor: "configurar",
                 rotulo: "Configurar",
-                icone: <SettingsRoundedIcon />,
+                icone: <Simbolo nome="settings" />,
                 conteudo: conteudoConfigurar,
               },
             ]}

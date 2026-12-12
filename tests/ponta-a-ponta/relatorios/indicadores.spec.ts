@@ -2,9 +2,10 @@
 import {
   abrirConfiguracoesDaGestao,
   selecionarCategoriaConfiguracoes,
+  voltarAoMenuPrincipal,
 } from "../../helpers/categorias-configuracoes";
 import { expect, test } from "@playwright/test";
-import { abrirNavegacao, aguardarHidratacao, trocarVisao } from "../helpers/pagina";
+import { abrirFolhaMais, abrirNavegacao, aguardarHidratacao, trocarVisao } from "../helpers/pagina";
 
 test.use({ serviceWorkers: "block" });
 
@@ -24,7 +25,9 @@ test("retira o painel externo da Gestão e mantém o FrequenciBI na navegação"
   await expect(planilhas.locator('[data-secao="indicadores"]')).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Painel externo", exact: true })).toHaveCount(0);
   expect(pedidos).toHaveLength(0);
-  const navegacao = await abrirNavegacao(page);
+  const noDesktop = (page.viewportSize()?.width ?? 0) >= 905;
+  const navegacao = noDesktop ? await abrirNavegacao(page) : await abrirFolhaMais(page);
+  if (noDesktop) await voltarAoMenuPrincipal(navegacao);
   await expect(
     navegacao.getByRole("link", { name: "FrequenciBI, nova aba", exact: true }),
   ).toHaveAttribute("href", "/bi");

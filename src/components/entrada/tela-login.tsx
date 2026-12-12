@@ -2,9 +2,6 @@
 
 // Entrada no layout sign-in-side: marca e destaques no desktop, formulário único no celular.
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
-import CalendarMonthRoundedIcon from "@mui/icons-material/CalendarMonthRounded";
-import EventAvailableRoundedIcon from "@mui/icons-material/EventAvailableRounded";
-import WifiOffRoundedIcon from "@mui/icons-material/WifiOffRounded";
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
 import Divider from "@mui/material/Divider";
@@ -28,23 +25,25 @@ import { useAcaoUnica } from "@/lib/use-acao-unica";
 import { useAvisoDeExpiracao, useTransicaoDeEntrada } from "./transicao-sessao";
 import { ROTA_PRIVACIDADE } from "@/lib/rotas-publicas";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { FAMILIA_DISPLAY } from "@/theme/tipografia";
+import { Simbolo, iconeSimbolo } from "../ui/mui/simbolo";
 
 const CHAVE_EMAIL = "frequenciapp:email";
 const CHAVE_AVISO = "frequenciapp:aviso-entrada";
 
 const DESTAQUES = [
   {
-    Icone: EventAvailableRoundedIcon,
+    Icone: iconeSimbolo("event_available"),
     titulo: "Chamada em poucos toques",
     texto: "Todos começam presentes. Marque só quem faltou e salve.",
   },
   {
-    Icone: CalendarMonthRoundedIcon,
+    Icone: iconeSimbolo("calendar_month"),
     titulo: "Resumo semanal da escola",
     texto: "Frequência, movimentações e pendências da Seduc em um só lugar.",
   },
   {
-    Icone: WifiOffRoundedIcon,
+    Icone: iconeSimbolo("wifi_off"),
     titulo: "Funciona offline",
     texto: "Instale no celular e continue com o rascunho local quando a rede falhar.",
   },
@@ -60,6 +59,7 @@ const LINK_DISCRETO = {
   whiteSpace: "nowrap",
   color: "text.secondary",
   fontWeight: 400,
+  "&::before": { display: "none" },
 } as const;
 
 interface Props {
@@ -170,12 +170,73 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
           top: "calc(8px + env(safe-area-inset-top, 0px))",
           right: "calc(8px + env(safe-area-inset-right, 0px))",
           zIndex: 2,
+          "& .MuiIconButton-root": { color: { xs: "#FFFFFF", lg: "text.primary" } },
         }}
       >
         <SeletorTema />
       </Box>
 
-      <Grid container component="main" sx={{ flex: 1 }}>
+      <Box
+        sx={{
+          display: { xs: "block", lg: "none" },
+          background: "linear-gradient(160deg, #005232 0%, #1B6B46 60%, #005232 100%)",
+          color: "#FFFFFF",
+          px: 3,
+          pt: 3,
+          pb: 9,
+          borderRadius: "0 0 24px 24px",
+        }}
+      >
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+          <Box
+            sx={{
+              display: "grid",
+              placeItems: "center",
+              bgcolor: "#FFFFFF",
+              borderRadius: "12px",
+              width: 44,
+              height: 44,
+              flexShrink: 0,
+            }}
+          >
+            <Logotipo tamanho={34} prioridade alt="" />
+          </Box>
+          <Box sx={{ minWidth: 0 }}>
+            <Typography
+              component="p"
+              sx={{ fontFamily: FAMILIA_DISPLAY, fontSize: 18, fontWeight: 700, lineHeight: 1.2 }}
+            >
+              FrequenciApp
+            </Typography>
+            <Typography variant="caption" sx={{ color: "rgba(255, 255, 255, 0.75)" }}>
+              Gestão Escolar
+            </Typography>
+          </Box>
+        </Box>
+        <Typography
+          component="h1"
+          sx={{
+            mt: 3,
+            fontFamily: FAMILIA_DISPLAY,
+            fontSize: 28,
+            lineHeight: "34px",
+            fontWeight: 700,
+            letterSpacing: "-0.25px",
+            textWrap: "balance",
+          }}
+        >
+          A frequência da escola em um só lugar.
+        </Typography>
+        <Typography variant="body2" sx={{ mt: 1, color: "rgba(255, 255, 255, 0.82)" }}>
+          Registro rápido em sala, mesmo sem internet.
+        </Typography>
+      </Box>
+
+      <Grid
+        container
+        component="main"
+        sx={{ flex: 1, position: "relative", zIndex: 1, mt: { xs: -5, lg: 0 } }}
+      >
         <Grid
           component="aside"
           size={{ xs: 12, lg: 6 }}
@@ -183,23 +244,83 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
             display: { xs: "none", lg: "flex" },
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: "background.paper",
-            borderRight: 1,
-            borderColor: "divider",
+            background: "linear-gradient(160deg, #005232 0%, #1B6B46 60%, #005232 100%)",
+            color: "#FFFFFF",
             px: { lg: 5, xl: 7 },
             py: 6,
+            position: "relative",
           }}
         >
+          <Box
+            sx={{
+              position: "absolute",
+              top: 24,
+              right: 24,
+              display: "flex",
+              alignItems: "center",
+              gap: 0.75,
+              border: "1px solid rgba(255, 255, 255, 0.35)",
+              backgroundColor: "rgba(255, 255, 255, 0.12)",
+              borderRadius: 999,
+              px: 1.5,
+              py: 0.5,
+            }}
+          >
+            <Simbolo nome="check_circle" tamanho={16} sx={{ color: "#D9F9E1" }} />
+            <Typography variant="caption" sx={{ color: "#FFFFFF", fontWeight: 600 }}>
+              Rascunho local offline
+            </Typography>
+          </Box>
           <Stack spacing={4} sx={{ width: "100%", maxWidth: 460 }}>
-            <Stack spacing={1.5} sx={{ alignItems: "center", textAlign: "center" }}>
-              <Logotipo tamanho={56} prioridade alt="" />
-              <Typography component="p" variant="h6" sx={{ fontWeight: 600 }}>
-                FrequenciApp
-              </Typography>
-              <Typography component="h2" variant="h4">
+            <Stack spacing={2.5} sx={{ alignItems: "flex-start", textAlign: "left" }}>
+              <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                <Box
+                  sx={{
+                    display: "grid",
+                    placeItems: "center",
+                    bgcolor: "#FFFFFF",
+                    borderRadius: "16px",
+                    p: 1.25,
+                    width: "fit-content",
+                    flexShrink: 0,
+                  }}
+                >
+                  <Logotipo tamanho={40} prioridade alt="" />
+                </Box>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography
+                    component="p"
+                    sx={{
+                      fontFamily: FAMILIA_DISPLAY,
+                      fontSize: 18,
+                      fontWeight: 700,
+                      lineHeight: 1.2,
+                      color: "#FFFFFF",
+                    }}
+                  >
+                    FrequenciApp
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: "rgba(255, 255, 255, 0.75)" }}>
+                    Gestão Escolar · Seduc
+                  </Typography>
+                </Box>
+              </Box>
+              <Typography
+                component="h2"
+                variant="h4"
+                sx={{
+                  fontFamily: FAMILIA_DISPLAY,
+                  fontSize: 40,
+                  lineHeight: "46px",
+                  letterSpacing: "-0.5px",
+                  fontWeight: 700,
+                  color: "#FFFFFF",
+                  textWrap: "balance",
+                }}
+              >
                 A frequência da escola em um só lugar.
               </Typography>
-              <Typography variant="body2" color="text.secondary">
+              <Typography variant="body2" sx={{ color: "rgba(255, 255, 255, 0.82)" }}>
                 Chamada, saídas e relatórios da equipe da escola.
               </Typography>
             </Stack>
@@ -209,7 +330,13 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
                   key={titulo}
                   component="li"
                   variant="outlined"
-                  sx={{ p: 2, boxShadow: "none" }}
+                  sx={{
+                    p: 2,
+                    boxShadow: "none",
+                    backgroundColor: "rgba(255, 255, 255, 0.08)",
+                    borderColor: "rgba(255, 255, 255, 0.28)",
+                    color: "#FFFFFF",
+                  }}
                 >
                   <Stack direction="row" spacing={2} sx={{ alignItems: "flex-start" }}>
                     <Box
@@ -221,18 +348,27 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
                         height: 40,
                         flexShrink: 0,
                         border: 1,
-                        borderColor: "primary.main",
-                        borderRadius: 1,
-                        color: "primary.main",
+                        borderColor: "rgba(255, 255, 255, 0.45)",
+                        backgroundColor: "rgba(255, 255, 255, 0.12)",
+                        borderRadius: 1.5,
+                        color: "#D9F9E1",
                       }}
                     >
                       <Icone fontSize="small" aria-hidden="true" />
                     </Box>
                     <Box sx={{ minWidth: 0 }}>
-                      <Typography component="p" variant="subtitle2" sx={{ fontWeight: 600 }}>
+                      <Typography
+                        component="p"
+                        variant="subtitle2"
+                        sx={{ fontWeight: 600, color: "#FFFFFF" }}
+                      >
                         {titulo}
                       </Typography>
-                      <Typography variant="caption" color="text.secondary" component="p">
+                      <Typography
+                        variant="caption"
+                        component="p"
+                        sx={{ color: "rgba(255, 255, 255, 0.78)" }}
+                      >
                         {texto}
                       </Typography>
                     </Box>
@@ -247,10 +383,12 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
           size={{ xs: 12, lg: 6 }}
           sx={{
             display: "flex",
+            flexDirection: "column",
+            gap: 2,
             alignItems: "center",
             justifyContent: "center",
             px: { xs: 2, sm: 5 },
-            py: { xs: 9, sm: 8, lg: 6 },
+            py: { xs: 3, sm: 8, lg: 6 },
           }}
         >
           <Paper
@@ -263,25 +401,24 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
               gap: 3,
               width: "100%",
               maxWidth: 448,
-              p: { xs: 2, sm: 4 },
-              borderRadius: `${TOKENS_LAYOUT.cartao.raio}px`,
+              p: { xs: 3, sm: 4 },
+              borderRadius: { xs: 3, sm: 2 },
+              boxShadow: "var(--template-palette-baseShadow)",
             }}
           >
             <Stack
               spacing={1}
               sx={{
-                alignItems: { xs: "center", lg: "flex-start" },
-                textAlign: { xs: "center", lg: "left" },
+                display: { xs: "none", lg: "flex" },
+                alignItems: "flex-start",
+                textAlign: "left",
               }}
             >
-              <Box sx={{ display: { xs: "flex", lg: "none" }, justifyContent: "center" }}>
-                <Logotipo tamanho={48} prioridade alt="" />
-              </Box>
               <Typography id="titulo-entrada" component="h1" variant="h5">
-                FrequenciApp
+                Acessar painel
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                Registro de frequência dos alunos da escola.
+                Entre com seu e-mail institucional ou identificador da turma.
               </Typography>
             </Stack>
 
@@ -359,13 +496,14 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
                 fullWidth
                 sx={{ mt: 0.5, height: TOKENS_LAYOUT.alvoToque }}
               >
-                Entrar
+                Entrar no sistema
+                <Simbolo nome="arrow_forward" tamanho={18} sx={{ ml: 0.75 }} />
               </Botao>
             </Box>
 
             <Divider />
 
-            <Box>
+            <Box sx={{ display: { xs: "none", lg: "block" } }}>
               <Stack
                 component="nav"
                 aria-label="Projeto e ferramentas"
@@ -425,6 +563,77 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
 
             <DialogoSobre aberto={sobreAberto} onAbrir={setSobreAberto} />
           </Paper>
+          <Paper
+            variant="outlined"
+            sx={(tema) => ({
+              display: { xs: "flex", lg: "none" },
+              width: "100%",
+              maxWidth: 448,
+              p: 2,
+              gap: 2,
+              alignItems: "center",
+              borderRadius: "16px",
+              backgroundColor: "#F1F5EF",
+              ...tema.applyStyles("dark", { backgroundColor: "#181D19" }),
+            })}
+          >
+            <Simbolo
+              nome="offline_pin"
+              tamanho={26}
+              sx={{ color: "primary.main", flexShrink: 0 }}
+            />
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                Rascunho local offline
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                Sem internet, a chamada fica salva no dispositivo até a conexão voltar.
+              </Typography>
+            </Box>
+          </Paper>
+          <Box
+            component="nav"
+            aria-label="Projeto e ferramentas"
+            sx={{
+              display: { xs: "flex", lg: "none" },
+              width: "100%",
+              maxWidth: 448,
+              justifyContent: "center",
+              flexWrap: "wrap",
+              gap: 1,
+            }}
+          >
+            <Link
+              href="/bi"
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="caption"
+              sx={LINK_DISCRETO}
+            >
+              FrequenciBI
+            </Link>
+            <Link
+              href="/api/docs"
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="caption"
+              sx={LINK_DISCRETO}
+            >
+              API
+            </Link>
+            <Link
+              component="button"
+              type="button"
+              variant="caption"
+              onClick={() => setSobreAberto(true)}
+              sx={LINK_DISCRETO}
+            >
+              Sobre
+            </Link>
+            <Link href={ROTA_PRIVACIDADE} variant="caption" sx={LINK_DISCRETO}>
+              Privacidade
+            </Link>
+          </Box>
         </Grid>
       </Grid>
     </Box>

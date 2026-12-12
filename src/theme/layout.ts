@@ -1,5 +1,5 @@
-// Tokens de layout do Material Design 2: breakpoints, larguras, barras,
-// gaveta, tabelas, diálogos, cartões, campos, botões, ícones e listas.
+// Tokens de layout do sistema de design: breakpoints, larguras, barras,
+// gaveta, barra inferior, tabelas, diálogos, cartões, campos, botões, ícones e listas.
 export const BREAKPOINTS = {
   xs: 0,
   sm: 600,
@@ -15,10 +15,11 @@ export const TOKENS_LAYOUT = {
     gestao: 1040,
     excepcional: 1280,
   },
-  gaveta: 256,
+  gaveta: 240,
   barra: {
     celular: 56,
     desktop: 64,
+    inferior: 64,
   },
   navegacao: 48,
   tabela: {
@@ -29,7 +30,7 @@ export const TOKENS_LAYOUT = {
   dialogo: {
     larguraMaxima: 560,
     padding: 24,
-    raio: 10,
+    raio: 16,
   },
   cartao: {
     padding: 16,
@@ -38,7 +39,7 @@ export const TOKENS_LAYOUT = {
   campo: {
     medio: 56,
     pequeno: 40,
-    raio: 12,
+    raio: 8,
     foco: 3,
   },
   botao: {

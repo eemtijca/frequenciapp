@@ -2,10 +2,6 @@
 
 // Botão que grava os feriados do ano e fica bloqueado até a senha do administrador.
 import { useEffect, useId, useRef, useState } from "react";
-import CloudDownloadRoundedIcon from "@mui/icons-material/CloudDownloadRounded";
-import LockRoundedIcon from "@mui/icons-material/LockRounded";
-import LockOpenRoundedIcon from "@mui/icons-material/LockOpenRounded";
-import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -24,6 +20,7 @@ import { Campo } from "@/components/ui/mui/campo";
 import { CampoSenha } from "@/components/ui/mui/campo-senha";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { Dialogo } from "@/components/ui/mui/dialogo";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
   ano: string;
@@ -235,7 +232,7 @@ export default function ControleSincronizarFeriados({
           variante="primario"
           disabled={!podeSincronizar}
           carregando={executando || (anoValido && carregando)}
-          icone={<CloudDownloadRoundedIcon />}
+          icone={<Simbolo nome="cloud_download" />}
           aria-describedby={ajudaId}
           onClick={() => void executar()}
         >
@@ -250,7 +247,7 @@ export default function ControleSincronizarFeriados({
             type="button"
             variante="contorno"
             disabled={ocupado || !anoValido}
-            icone={<LockRoundedIcon />}
+            icone={<Simbolo nome="lock" />}
             onClick={() => {
               setErro("");
               setErroSenha(null);
@@ -265,7 +262,7 @@ export default function ControleSincronizarFeriados({
             type="button"
             variante="contorno"
             disabled={desabilitado || executando}
-            icone={<RefreshRoundedIcon />}
+            icone={<Simbolo nome="refresh" />}
             onClick={() => setTentativa((atual) => atual + 1)}
           >
             Tentar de novo
@@ -273,7 +270,7 @@ export default function ControleSincronizarFeriados({
         ) : null}
         {desbloqueado ? (
           <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
-            <LockOpenRoundedIcon fontSize="small" aria-hidden="true" />
+            <Simbolo nome="lock_open" tamanho={18} />
             <Typography variant="caption" sx={{ color: "text.secondary" }}>
               Liberado para uma gravação
             </Typography>

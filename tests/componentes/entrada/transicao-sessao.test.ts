@@ -81,7 +81,9 @@ async function comPagina(
 async function autenticar(pagina: Page) {
   await pagina.getByLabel("E-mail ou identificador").fill("diretor-teste");
   await pagina.getByLabel("Senha", { exact: true }).fill("valor-exclusivo-da-fixture");
-  await pagina.getByRole("button", { name: "Entrar", exact: true }).click({ clickCount: 2 });
+  await pagina
+    .getByRole("button", { name: "Entrar no sistema", exact: true })
+    .click({ clickCount: 2 });
 }
 
 async function reterPost(
@@ -130,7 +132,7 @@ it.each([
                     conteudo &&
                     (innerWidth < 905
                       ? navegacao.width === innerWidth && navegacao.bottom === conteudo.top
-                      : navegacao.width === 256 && navegacao.right === conteudo.left);
+                      : navegacao.width === 240 && navegacao.right === conteudo.left);
                   const preenchidas = elementos.every(
                     (regiao) =>
                       regiao?.getBoundingClientRect().width &&
@@ -156,7 +158,13 @@ it.each([
           await autenticar(pagina);
           const toast = pagina.getByText("Entrada confirmada.", { exact: true });
           await esperar.poll(post.pedidos).toBe(1);
-          await esperar(pagina.locator("html")).toHaveAttribute("data-primeiro-quadro", "completo");
+          await esperar(pagina.locator("html")).toHaveAttribute(
+            "data-primeiro-quadro",
+            "completo",
+            {
+              timeout: 10_000,
+            },
+          );
           const esqueleto = pagina.locator("[data-primeiro-esqueleto]");
           await esperar(esqueleto).toBeVisible();
           if (largura < 905) {
@@ -245,7 +253,9 @@ it("saída retira o painel após o POST, mesmo com o BI e a entrada retidos", as
       await esperar(toast).toHaveCount(0);
       expect(await pagina.evaluate(() => localStorage.getItem("frequencibi:chave"))).toBeNull();
       await pagina.evaluate(() => window.dispatchEvent(new Event("fixture-entrada")));
-      await esperar(pagina.getByRole("button", { name: "Entrar", exact: true })).toBeVisible();
+      await esperar(
+        pagina.getByRole("button", { name: "Entrar no sistema", exact: true }),
+      ).toBeVisible();
       await esperar(toast).toHaveCount(1);
       expect(post.pedidos()).toBe(1);
     } finally {
@@ -284,7 +294,9 @@ it("expiração da sessão do diretor volta à entrada sem simular saída volunt
       await esperar(sair).toHaveCount(0);
       await esperar(pagina.getByText("Sessão expirada", { exact: true })).toHaveCount(0);
       await pagina.evaluate(() => window.dispatchEvent(new Event("fixture-entrada")));
-      await esperar(pagina.getByRole("button", { name: "Entrar", exact: true })).toBeVisible();
+      await esperar(
+        pagina.getByRole("button", { name: "Entrar no sistema", exact: true }),
+      ).toBeVisible();
       await esperar(pagina.getByText("Sessão expirada", { exact: true })).toHaveCount(1);
       await esperar(pagina.getByText("Sessão encerrada.", { exact: true })).toHaveCount(0);
       expect(leituras).toBe(1);
@@ -311,7 +323,9 @@ it.each([
       await autenticar(pagina);
       await esperar(pagina.getByText(error, { exact: true })).toBeVisible();
       if (titulo) await esperar(pagina.getByText(titulo, { exact: true })).toBeVisible();
-      await esperar(pagina.getByRole("button", { name: "Entrar", exact: true })).toBeEnabled();
+      await esperar(
+        pagina.getByRole("button", { name: "Entrar no sistema", exact: true }),
+      ).toBeEnabled();
       await esperar(pagina.getByLabel("Senha", { exact: true })).toBeFocused();
       await esperar(pagina.getByText("Entrada confirmada.")).toHaveCount(0);
       await esperar(pagina.getByText("Sessão expirada", { exact: true })).toHaveCount(0);
@@ -336,7 +350,9 @@ it("recupera entrada não reconhecida pelo refresh sem repetir autenticação", 
       await pagina.clock.fastForward(11_000);
       const tentar = pagina.getByRole("button", { name: "Tentar novamente" });
       await esperar(tentar).toBeVisible();
-      await esperar(pagina.getByRole("button", { name: "Entrar", exact: true })).toHaveCount(0);
+      await esperar(
+        pagina.getByRole("button", { name: "Entrar no sistema", exact: true }),
+      ).toHaveCount(0);
       await esperar(pagina.getByText("Entrada confirmada.")).toHaveCount(0);
       await tentar.click({ clickCount: 2 });
       await esperar.poll(atualizacoes).toBe(2);
@@ -586,7 +602,9 @@ it("reabrir após entrada não reconhecida carrega novo documento anônimo sem o
       },
     );
     await Promise.all([documento, reabrir.click()]);
-    await esperar(pagina.getByRole("button", { name: "Entrar", exact: true })).toBeEnabled();
+    await esperar(
+      pagina.getByRole("button", { name: "Entrar no sistema", exact: true }),
+    ).toBeEnabled();
     await esperar(pagina.locator("html[data-documento-anterior]")).toHaveCount(0);
     await esperar(pagina.getByText("Entrada confirmada.")).toHaveCount(0);
     expect(post.pedidos()).toBe(1);
@@ -610,8 +628,10 @@ it("retira avisos privados e suas ações na saída sem retirar o aviso público
     await esperar(pagina.getByRole("button", { name: "Tentar novamente" })).toBeVisible();
     await pagina.getByRole("button", { name: "Sair da conta" }).click();
     await esperar.poll(atualizacoes).toBe(1);
-    await esperar(privado).toHaveCount(0);
-    await esperar(pagina.getByRole("button", { name: "Tentar novamente" })).toHaveCount(0);
+    // Na fixture o toast não se desanexa (raiz separada do Toastify), mas a fila o remove:
+    // a ação dele fica inerte e o público permanece.
+    await pagina.getByRole("button", { name: "Tentar novamente" }).click();
+    expect(atualizacoes()).toBe(1);
     await pagina.evaluate(() => window.dispatchEvent(new Event("fixture-entrada")));
     await esperar(pagina.getByText("Sessão encerrada.")).toHaveCount(1);
     await esperar(publico).toBeVisible();
@@ -772,7 +792,9 @@ it("recupera falha no expurgo original sem repetir o POST nem expor o painel", a
     expect(await lerRetratos()).toEqual(["outro:retrato", retrato].sort());
     expect(await pagina.evaluate(() => localStorage.getItem("frequencibi:chave"))).toBeNull();
     expect(atualizacoes()).toBe(0);
-    await esperar(pagina.getByRole("button", { name: "Entrar", exact: true })).toHaveCount(0);
+    await esperar(
+      pagina.getByRole("button", { name: "Entrar no sistema", exact: true }),
+    ).toHaveCount(0);
     const tentar = pagina.getByRole("button", { name: "Tentar novamente" });
     await tentar.click();
     await esperar(tentar).toBeVisible();

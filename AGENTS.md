@@ -41,7 +41,7 @@ Pré-requisitos: Node.js 22.12 ou superior e PostgreSQL 17 (ou Docker Compose). 
 - Banco: `pnpm run db:migrate` em desenvolvimento, `pnpm run db:deploy` em produção. Nunca edite uma migração aplicada; crie uma nova com `pnpm exec prisma migrate dev --name ajuste`. O cliente Prisma em `generated/` fica fora do Git; `pnpm run db:generate` ou o `postinstall` o regenera.
 - Etiquetas: `pnpm run etiquetas:sync` cria ou atualiza as etiquetas do GitHub conforme `.github/labels.json`.
 - Ícones: o desenho mestre é `design/icone/mestre.svg` e os PNGs de `public/` saem dele por `pnpm run icones:gerar`; não edite os PNGs à mão. Ao trocar qualquer ícone, suba a `VERSAO` em `public/sw.js`.
-- Capturas do README: `pnpm run capturas:readme` ou `pnpm run capturas:readme:docker`, com o aplicativo no ar e a semente aplicada. Os PNGs ficam em `docs/imagens/` e não são editados à mão; capturas locais vão para `docs/imagens/locais/`.
+- Capturas do README: `pnpm run capturas:readme` ou `pnpm run capturas:readme:docker`, com o aplicativo no ar e a semente aplicada. Os PNGs ficam em `docs/imagens/` e não são editados à mão.
 - Servidor auto-hospedado: `pnpm run servidor:validar` confere ShellCheck, sintaxe dos scripts, Compose, Caddy, Nginx e Prometheus. O guia está em `docs/auto-hospedagem.md`, a observabilidade em `docs/observabilidade.md` e o backup em `docs/backup-servidor.md`.
 - Kubernetes: `helm lint infra/kubernetes/frequenciapp`, `helm template` e `kubeconform -strict` validam o chart. O guia está em `docs/kubernetes.md` e o chart em `infra/kubernetes/frequenciapp`.
 

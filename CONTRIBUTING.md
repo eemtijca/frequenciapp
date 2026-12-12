@@ -202,7 +202,7 @@ A descrição deve conter:
 
 Quando a mudança tocar dependências, autenticação, permissões, workflows ou dados sensíveis, descreva o risco e como ele foi tratado.
 
-Capturas de tela oficiais do README ficam em `docs/imagens/`, são geradas pelo spec `tests/ponta-a-ponta/interface/imagens.spec.ts` com `pnpm run capturas:readme` e entram no versionamento; não edite os PNGs à mão. Capturas locais de validação vão para `docs/imagens/locais/`, fora do versionamento, e não entram nos commits.
+Capturas de tela oficiais do README ficam em `docs/imagens/`, são geradas pelo spec `tests/ponta-a-ponta/interface/imagens.spec.ts` com `pnpm run capturas:readme` e entram no versionamento; não edite os PNGs à mão. Capturas locais de validação não entram nos commits.
 
 Antes de abrir, rode as verificações locais:
 
@@ -300,7 +300,7 @@ pnpm run test:pwa:docker            # PWA
 
 A variável `TEST_BASE_URL` aponta para o aplicativo (padrão `http://localhost:3000`), e `tests/playwright-container.sh` aceita `PLAYWRIGHT_IMAGE`, `PLAYWRIGHT_DOCKER_NETWORK` e `PLAYWRIGHT_DOCKER_USER`. Mantenha a versão da imagem igual à do `@playwright/test` em `package.json`.
 
-As capturas oficiais do README são geradas por `tests/ponta-a-ponta/interface/imagens.spec.ts` e gravadas em `docs/imagens/`, com o aplicativo no ar e a semente aplicada. Regenera pelo comando `pnpm run capturas:readme` (ou `pnpm run capturas:readme:docker`, na imagem oficial). Os PNGs são versionados e não devem ser editados à mão; capturas locais de validação vão para `docs/imagens/locais/`.
+As capturas oficiais do README são geradas por `tests/ponta-a-ponta/interface/imagens.spec.ts` e gravadas em `docs/imagens/`, com o aplicativo no ar e a semente aplicada. Regenera pelo comando `pnpm run capturas:readme` (ou `pnpm run capturas:readme:docker`, na imagem oficial). Os PNGs são versionados e não devem ser editados à mão.
 
 A instalação local de navegadores fica como alternativa:
 

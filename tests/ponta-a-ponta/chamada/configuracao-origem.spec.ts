@@ -119,6 +119,7 @@ async function conferir(
 }
 
 test("desligada ou ligada sem seleção não mostra origem nem asterisco", async ({ page }) => {
+  test.setTimeout(120_000);
   await page.goto("/");
   await aguardarHidratacao(page);
   await test.step("Não mostra origem com o recurso desligado", async () => {

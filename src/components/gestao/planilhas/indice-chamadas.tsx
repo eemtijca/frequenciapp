@@ -2,9 +2,6 @@
 
 // Criação e acesso ao índice das chamadas em um documento do Google Docs.
 import { useEffect, useState } from "react";
-import DescriptionRoundedIcon from "@mui/icons-material/DescriptionRounded";
-import LaunchRoundedIcon from "@mui/icons-material/LaunchRounded";
-import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
 import Box from "@mui/material/Box";
 import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
@@ -16,6 +13,7 @@ import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface EstadoIndice {
   url: string | null;
@@ -84,7 +82,7 @@ export function IndiceChamadas({ disabled }: { disabled?: boolean }) {
       })}
     >
       <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-        <DescriptionRoundedIcon fontSize="small" aria-hidden="true" />
+        <Simbolo nome="description" tamanho={18} />
         <Typography variant="subtitle2">Índice das chamadas</Typography>
       </Stack>
       <Typography variant="caption" sx={{ color: "text.secondary" }}>
@@ -99,7 +97,7 @@ export function IndiceChamadas({ disabled }: { disabled?: boolean }) {
             underline="hover"
             sx={{ display: "inline-flex", alignItems: "center", gap: 1, minHeight: 48 }}
           >
-            <LaunchRoundedIcon fontSize="small" aria-hidden="true" />
+            <Simbolo nome="open_in_new" tamanho={18} />
             Abrir índice
           </Link>
         ) : null}
@@ -111,7 +109,7 @@ export function IndiceChamadas({ disabled }: { disabled?: boolean }) {
             onClick={() => void executar()}
             aria-label={estado?.url ? "Atualizar índice" : undefined}
             carregando={executando}
-            icone={<RefreshRoundedIcon />}
+            icone={<Simbolo nome="refresh" />}
           >
             {estado?.url
               ? "Atualizar índice"

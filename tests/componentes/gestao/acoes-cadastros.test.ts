@@ -117,7 +117,7 @@ async function conferirTema(botao: Locator, tema: "light" | "dark") {
         ),
       { timeout: 15000 },
     )
-    .toBe(tema === "dark" ? "#141413" : "#f6f6f6");
+    .toBe(tema === "dark" ? "#101411" : "#F7FAF5");
   expect(
     await botao
       .page()
@@ -444,8 +444,12 @@ it("Revisão 5C: emitir e regenerar têm nome acessível contextual", async () =
     await page.goto(`${url}?aba=diretores`);
     const dora = page.getByRole("row").filter({ hasText: "dora.teste" });
     const eva = page.getByRole("row").filter({ hasText: "eva.teste" });
-    await dora.getByText("Gerar nova", { exact: true }).waitFor();
-    await eva.getByText("Gerar palavra-chave", { exact: true }).waitFor();
+    await dora
+      .getByRole("button", { name: "Gerar nova palavra-chave para Dora Teste", exact: true })
+      .waitFor();
+    await eva
+      .getByRole("button", { name: "Gerar palavra-chave para Eva Teste", exact: true })
+      .waitFor();
     const regenerar = page.getByRole("button", {
       name: "Gerar nova palavra-chave para Dora Teste",
       exact: true,

@@ -3,13 +3,6 @@
 // Conferência personalizada da chamada salva, com ajustes por aluno e confirmação na Seduc.
 // A lista adapta a tabela do desktop aos cartões do celular conforme a largura disponível.
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
-import EventBusyRoundedIcon from "@mui/icons-material/EventBusyRounded";
-import FileDownloadRoundedIcon from "@mui/icons-material/FileDownloadRounded";
 import Box from "@mui/material/Box";
 import CircularProgress from "@mui/material/CircularProgress";
 import List from "@mui/material/List";
@@ -73,6 +66,7 @@ import {
 } from "./dialogo-frequencia-parcial";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { DialogoEnviarParciais } from "./dialogo-enviar-parciais";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   series: Serie[];
@@ -139,7 +133,7 @@ function estiloAcaoBase(tema: Theme) {
     minHeight: 48,
     whiteSpace: "normal",
     backgroundColor: tema.vars.palette.background.paper,
-    border: `1px solid ${tema.vars.palette.grey[300]}`,
+    border: `1px solid ${tema.vars.palette.bordaControle}`,
     "&:hover": {
       backgroundColor: tema.vars.palette.grey[100],
       borderColor: tema.vars.palette.grey[400],
@@ -150,13 +144,24 @@ function estiloAcaoBase(tema: Theme) {
     },
     ...tema.applyStyles("dark", {
       backgroundColor: tema.vars.palette.background.paper,
-      borderColor: tema.vars.palette.grey[700],
+      borderColor: tema.vars.palette.bordaControle,
       "&:hover": {
         backgroundColor: tema.vars.palette.action.hover,
         borderColor: tema.vars.palette.grey[600],
       },
     }),
   };
+}
+
+function iniciaisDe(nome: string): string {
+  return nome
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((parte) => parte.charAt(0))
+    .join("")
+    .toUpperCase();
 }
 
 const ESTILO_ACAO = (tema: Theme) => estiloAcaoBase(tema);
@@ -697,7 +702,7 @@ export default function VistaFrequenciaParcial({
           onClick={() => abrirEditor(registro ?? null, aluno.id)}
           aria-label={`${registro ? "Editar" : "Registrar"} frequência parcial de ${aluno.nome}`}
           disabled={ocupado || editorAberto || Boolean(feriado) || aluno.desistente}
-          icone={registro ? <EditRoundedIcon /> : <AddRoundedIcon />}
+          icone={registro ? <Simbolo nome="edit" /> : <Simbolo nome="add" />}
           sx={ESTILO_ACAO}
         >
           {registro ? "Editar" : "Registrar"}
@@ -710,7 +715,7 @@ export default function VistaFrequenciaParcial({
             onClick={() => setRegistroRemover(registro)}
             aria-label={`Remover frequência parcial de ${aluno.nome}`}
             disabled={ocupado || editorAberto}
-            icone={<DeleteOutlineRoundedIcon />}
+            icone={<Simbolo nome="delete" />}
             sx={{ minHeight: 48 }}
           >
             Remover
@@ -793,7 +798,7 @@ export default function VistaFrequenciaParcial({
             variante="secundario"
             onClick={() => setEnvioAberto(true)}
             disabled={!estadoPlanilha?.podeEnviar || ocupado || sujo}
-            icone={<FileDownloadRoundedIcon />}
+            icone={<Simbolo nome="download" />}
             sx={{ minHeight: TOKENS_LAYOUT.alvoToque, maxWidth: "100%", whiteSpace: "normal" }}
           >
             Enviar para a planilha
@@ -829,7 +834,7 @@ export default function VistaFrequenciaParcial({
               <BotaoIcone
                 rotulo="Dia anterior da chamada parcial"
                 variante="contorno"
-                icone={<ChevronLeftRoundedIcon />}
+                icone={<Simbolo nome="chevron_left" />}
                 onClick={() => nav.anterior()}
                 disabled={ocupado || editorAberto}
                 sx={ESTILO_ACAO_ICONE}
@@ -858,7 +863,7 @@ export default function VistaFrequenciaParcial({
               <BotaoIcone
                 rotulo="Dia seguinte da chamada parcial"
                 variante="contorno"
-                icone={<ChevronRightRoundedIcon />}
+                icone={<Simbolo nome="chevron_right" />}
                 onClick={() => nav.seguinte()}
                 disabled={ocupado || editorAberto || nav.seguinteDesabilitado}
                 sx={ESTILO_ACAO_ICONE}
@@ -906,7 +911,7 @@ export default function VistaFrequenciaParcial({
             color: "text.secondary",
           }}
         >
-          <EventBusyRoundedIcon fontSize="small" aria-hidden="true" />
+          <Simbolo nome="event_busy" tamanho={18} />
           <Typography variant="body2" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
             Feriado · {feriado.nome}
           </Typography>
@@ -1063,18 +1068,41 @@ export default function VistaFrequenciaParcial({
                         scope="row"
                         sx={{ ...ESTILO_COLUNA_ALUNO, fontWeight: 400 }}
                       >
-                        <Typography
-                          component="span"
-                          variant="body2"
-                          sx={{
-                            display: "block",
-                            maxWidth: 240,
-                            overflowWrap: "anywhere",
-                            fontWeight: 600,
-                          }}
-                        >
-                          {aluno.nome}
-                        </Typography>
+                        <Box sx={{ display: "flex", alignItems: "center", gap: 1.25 }}>
+                          <Box
+                            aria-hidden="true"
+                            sx={(tema: Theme) => ({
+                              width: 36,
+                              height: 36,
+                              borderRadius: "50%",
+                              display: "grid",
+                              placeItems: "center",
+                              flexShrink: 0,
+                              fontSize: 12,
+                              fontWeight: 600,
+                              backgroundColor: "#EBEFE9",
+                              color: "#3F4942",
+                              ...tema.applyStyles("dark", {
+                                backgroundColor: "#272B28",
+                                color: "#BFC9C0",
+                              }),
+                            })}
+                          >
+                            {iniciaisDe(aluno.nome)}
+                          </Box>
+                          <Typography
+                            component="span"
+                            variant="body2"
+                            sx={{
+                              display: "block",
+                              maxWidth: 240,
+                              overflowWrap: "anywhere",
+                              fontWeight: 600,
+                            }}
+                          >
+                            {aluno.nome}
+                          </Typography>
+                        </Box>
                         {aluno.desistente ? (
                           <Typography
                             component="span"
@@ -1116,6 +1144,28 @@ export default function VistaFrequenciaParcial({
                           alignItems: "flex-start",
                         }}
                       >
+                        <Box
+                          aria-hidden="true"
+                          sx={(tema: Theme) => ({
+                            width: 36,
+                            height: 36,
+                            borderRadius: "50%",
+                            display: "grid",
+                            placeItems: "center",
+                            flexShrink: 0,
+                            alignSelf: "center",
+                            fontSize: 12,
+                            fontWeight: 600,
+                            backgroundColor: "#EBEFE9",
+                            color: "#3F4942",
+                            ...tema.applyStyles("dark", {
+                              backgroundColor: "#272B28",
+                              color: "#BFC9C0",
+                            }),
+                          })}
+                        >
+                          {iniciaisDe(aluno.nome)}
+                        </Box>
                         <Box sx={{ minWidth: 0, flex: 1 }}>
                           <Typography component="h2" variant="body2" sx={{ fontWeight: 600 }}>
                             {aluno.nome}

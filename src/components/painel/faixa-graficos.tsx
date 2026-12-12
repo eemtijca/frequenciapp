@@ -4,24 +4,33 @@
 import { useState } from "react";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
-import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
+import Typography from "@mui/material/Typography";
 import { BotaoIcone } from "@/components/ui/mui/botao";
 import { CarrosselCartoes, type ItemCarrossel } from "@/components/ui/mui/carrossel-cartoes";
 import { Selecionar } from "@/components/ui/mui/selecionar";
 import { CartaoTitulo } from "@/components/ui/mui/cartao";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   itens: ItemCarrossel[];
   valor: string;
   onValor: (id: string) => void;
   ocupado?: boolean;
+  titulo?: string;
+  subtitulo?: string;
 }
 
 const TAMANHO_CONTROLE = TOKENS_LAYOUT.alvoToque;
 
-export default function FaixaGraficos({ itens, valor, onValor, ocupado }: Props) {
+export default function FaixaGraficos({
+  itens,
+  valor,
+  onValor,
+  ocupado,
+  titulo,
+  subtitulo,
+}: Props) {
   const indice = Math.max(
     0,
     itens.findIndex((item) => item.id === valor),
@@ -51,7 +60,14 @@ export default function FaixaGraficos({ itens, valor, onValor, ocupado }: Props)
             justifyContent: "space-between",
           }}
         >
-          <CartaoTitulo>Gráficos</CartaoTitulo>
+          <Box sx={{ minWidth: 0 }}>
+            <CartaoTitulo>{titulo ?? "Gráficos"}</CartaoTitulo>
+            {subtitulo && (
+              <Typography variant="caption" color="text.secondary">
+                {subtitulo}
+              </Typography>
+            )}
+          </Box>
           <Stack
             direction="row"
             spacing={1}
@@ -76,7 +92,7 @@ export default function FaixaGraficos({ itens, valor, onValor, ocupado }: Props)
             </Box>
             <BotaoIcone
               rotulo="Gráfico anterior"
-              icone={<ChevronLeftRoundedIcon />}
+              icone={<Simbolo nome="chevron_left" />}
               variante="contorno"
               disabled={indice <= 0}
               onClick={() => irPara(indice - 1)}
@@ -84,7 +100,7 @@ export default function FaixaGraficos({ itens, valor, onValor, ocupado }: Props)
             />
             <BotaoIcone
               rotulo="Próximo gráfico"
-              icone={<ChevronRightRoundedIcon />}
+              icone={<Simbolo nome="chevron_right" />}
               variante="contorno"
               disabled={indice >= itens.length - 1}
               onClick={() => irPara(indice + 1)}

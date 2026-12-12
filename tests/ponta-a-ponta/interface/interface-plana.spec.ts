@@ -40,13 +40,13 @@ async function conferirFonte(page: Page, elementos: Locator[]): Promise<void> {
       corpo: getComputedStyle(document.body).fontFamily,
       carregada: Array.from(document.fonts).some(
         (face) =>
-          /jakarta/i.test(face.family) &&
+          /instrument/i.test(face.family) &&
           !/fallback/i.test(face.family) &&
           face.status === "loaded",
       ),
     };
   });
-  expect(fonte.corpo).toMatch(/jakarta/i);
+  expect(fonte.corpo).toMatch(/instrument/i);
   expect(fonte.carregada).toBe(true);
   for (const elemento of elementos) {
     await expect(elemento).toBeVisible();
@@ -161,9 +161,9 @@ test.describe("interface compartilhada", () => {
         await trocarVisao(page, rotulo, visao);
         if (visao === "chamada") {
           const chamada = page.getByRole("region", { name: "Fazer chamada", exact: true });
-          if (await chamada.getByRole("group", { name: "Turma atual", exact: true }).count()) {
-            await escolherTurmaNaChamada(chamada, /E2E Ano A/);
-          }
+          const grupoTurma = chamada.getByRole("group", { name: "Turma atual", exact: true });
+          await expect.poll(async () => grupoTurma.count()).toBeGreaterThan(0);
+          await escolherTurmaNaChamada(chamada, /E2E Ano A/);
           await expect(chamada.getByText("E2E Aluno Um", { exact: true })).toBeVisible();
           await conferirFonte(page, [
             chamada.getByRole("button", { name: tituloResumoDoDia(), exact: true }),
@@ -217,7 +217,7 @@ test.describe("interface compartilhada", () => {
       await aguardarHidratacao(page, "form button");
       await conferirFonte(page, [
         page.getByLabel("E-mail ou identificador"),
-        page.getByRole("button", { name: "Entrar", exact: true }),
+        page.getByRole("button", { name: "Entrar no sistema", exact: true }),
       ]);
       await capturar(page, info, `entrada-${tema}`, false);
     });
@@ -232,8 +232,8 @@ test.describe("interface compartilhada", () => {
     await trocarVisao(page, "Chamada", "chamada");
     await conferirSemDesfoque(page);
 
-    await page.getByRole("button", { name: "Abrir menu" }).first().click();
-    await expect(page.getByRole("dialog", { name: "Menu do aplicativo" })).toBeVisible();
+    await page.getByRole("button", { name: /^Mais/ }).first().click();
+    await expect(page.getByRole("dialog", { name: "Mais" })).toBeVisible();
     await conferirSemDesfoque(page);
     await page.keyboard.press("Escape");
 

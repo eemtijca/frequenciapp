@@ -9,10 +9,6 @@ import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Toolbar from "@mui/material/Toolbar";
 import Typography from "@mui/material/Typography";
-import InfoRoundedIcon from "@mui/icons-material/InfoRounded";
-import KeyRoundedIcon from "@mui/icons-material/KeyRounded";
-import LogoutRoundedIcon from "@mui/icons-material/LogoutRounded";
-import NotificationsRoundedIcon from "@mui/icons-material/NotificationsRounded";
 import { useSaidaSessao } from "@/components/entrada/transicao-sessao";
 import { primeiroNome, rotuloDePapel, type Identidade } from "@/domain/usuarios";
 import type { ContextoDiretor } from "@/domain/estatisticas-diretor";
@@ -32,6 +28,7 @@ import VistaMinhasTurmas from "@/components/diretor/vista-minhas-turmas";
 import VistaProvas from "@/components/provas/vista-provas";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   usuario: Identidade;
@@ -129,7 +126,7 @@ export default function AplicacaoDiretor({ usuario, contexto, fuso, diaCorrente 
             {!contexto.trocaObrigatoria ? (
               <BotaoIcone
                 rotulo="Configurar notificações"
-                icone={<NotificationsRoundedIcon />}
+                icone={<Simbolo nome="notifications" />}
                 variante="texto"
                 onClick={() => setNotificacoesAbertas(true)}
                 sx={ALVO_ACAO}
@@ -137,21 +134,21 @@ export default function AplicacaoDiretor({ usuario, contexto, fuso, diaCorrente 
             ) : null}
             <BotaoIcone
               rotulo="Sobre"
-              icone={<InfoRoundedIcon />}
+              icone={<Simbolo nome="info" />}
               variante="texto"
               onClick={() => setSobreAberto(true)}
               sx={ALVO_ACAO}
             />
             <BotaoIcone
               rotulo="Trocar minha palavra-chave"
-              icone={<KeyRoundedIcon />}
+              icone={<Simbolo nome="key" />}
               variante="texto"
               onClick={() => setTrocaAberta(true)}
               sx={ALVO_ACAO}
             />
             <BotaoIcone
               rotulo="Sair da conta"
-              icone={<LogoutRoundedIcon />}
+              icone={<Simbolo nome="logout" />}
               variante="texto"
               carregando={saindo}
               onClick={() => void sair()}
@@ -167,7 +164,7 @@ export default function AplicacaoDiretor({ usuario, contexto, fuso, diaCorrente 
           <Box data-visao="diretor">
             {contexto.trocaObrigatoria ? (
               <EstadoVazio
-                icone={<KeyRoundedIcon />}
+                icone={<Simbolo nome="key" />}
                 titulo="Palavra-chave necessária"
                 descricao="Crie sua palavra-chave para ver as estatísticas."
               />

@@ -268,7 +268,7 @@ it.each(["light", "dark"] as const)(
         exact: true,
       });
       const dimensoes = await turma.evaluate((controle) => {
-        const indicador = controle.parentElement?.querySelector("svg");
+        const indicador = controle.parentElement?.querySelector("[data-simbolo]");
         if (!indicador) throw new Error("Indicador do seletor ausente");
         const texto = document.createRange();
         texto.selectNodeContents(controle);
@@ -420,7 +420,7 @@ it.each(["light", "dark"] as const)(
   async (tema) => {
     await consultar(320, tema, async (page, vista) => {
       const titulo = vista.getByRole("heading", { level: 1, name: "Horários", exact: true });
-      const atualizacao = vista.getByText(/^Atualizado em /);
+      const atualizacao = vista.getByText(/Atualizado em /);
       for (const largura of [320, 904, 905, 1440]) {
         await page.setViewportSize({ width: largura, height: 844 });
         expect.soft(await atualizacao.count(), `metadado único a ${largura} px`).toBe(1);
@@ -507,7 +507,7 @@ it.each(["light", "dark"] as const)(
       expect(await turma.textContent()).toBe(ROTULOS_LONGOS[1]);
       expect(await turma.evaluate((el) => el === document.activeElement)).toBe(true);
       const selecionada = await turma.evaluate((el) => {
-        const indicador = el.parentElement?.querySelector("svg");
+        const indicador = el.parentElement?.querySelector("[data-simbolo]");
         if (!indicador) throw new Error("Indicador ausente");
         const texto = document.createRange();
         texto.selectNodeContents(el);

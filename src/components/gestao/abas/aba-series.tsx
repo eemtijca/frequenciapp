@@ -2,11 +2,6 @@
 
 // Aba de séries: criar, renomear, reordenar e excluir.
 import { useState } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import DeleteRoundedIcon from "@mui/icons-material/DeleteRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
-import SchoolRoundedIcon from "@mui/icons-material/SchoolRounded";
-import SearchOffRoundedIcon from "@mui/icons-material/SearchOffRounded";
 import Stack from "@mui/material/Stack";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
@@ -29,6 +24,7 @@ import { estadoDeErro } from "@/lib/estado-http";
 import { useAcoesPorChave } from "@/lib/use-acao-unica";
 import { pedir, corpoJson, corpoAlteracao, ErroApi } from "@/lib/api-cliente";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
   series: Serie[];
@@ -129,7 +125,7 @@ export default function AbaSeries({ series, onMudanca }: Props) {
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
           {series.length} {series.length === 1 ? "série" : "séries"}
         </Typography>
-        <Botao variante="secundario" icone={<AddRoundedIcon />} onClick={abrirNovo}>
+        <Botao variante="secundario" icone={<Simbolo nome="add" />} onClick={abrirNovo}>
           Nova série
         </Botao>
       </Stack>
@@ -140,18 +136,18 @@ export default function AbaSeries({ series, onMudanca }: Props) {
 
       {series.length === 0 ? (
         <EstadoVazio
-          icone={<SchoolRoundedIcon />}
+          icone={<Simbolo nome="school" />}
           titulo="Nenhuma série cadastrada"
           descricao="Comece pelas séries (por exemplo, 1º ano) e depois crie as turmas."
           acao={
-            <Botao variante="contorno" icone={<AddRoundedIcon />} onClick={abrirNovo}>
+            <Botao variante="contorno" icone={<Simbolo nome="add" />} onClick={abrirNovo}>
               Criar série
             </Botao>
           }
         />
       ) : filtradas.length === 0 ? (
         <EstadoVazio
-          icone={<SearchOffRoundedIcon />}
+          icone={<Simbolo nome="search_off" />}
           titulo="Nenhuma série encontrada"
           descricao="Tente outro termo de busca."
         />
@@ -194,14 +190,14 @@ export default function AbaSeries({ series, onMudanca }: Props) {
                   >
                     <BotaoIcone
                       rotulo={`Editar série ${serie.nome}`}
-                      icone={<EditRoundedIcon fontSize="small" />}
+                      icone={<Simbolo nome="edit" tamanho={18} />}
                       variante="texto"
                       sx={ALVO_ACAO}
                       onClick={() => abrirEdicao(serie)}
                     />
                     <BotaoIcone
                       rotulo={`Excluir série ${serie.nome}`}
-                      icone={<DeleteRoundedIcon fontSize="small" />}
+                      icone={<Simbolo nome="delete" tamanho={18} />}
                       variante="texto"
                       sx={[ALVO_ACAO, (tema) => ({ color: tema.vars.palette.falta.texto })]}
                       disabled={chaveAtiva === serie.id}

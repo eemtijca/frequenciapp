@@ -1,7 +1,10 @@
-// Layout raiz com a tipografia Plus Jakarta Sans, o tema Material UI e os avisos compartilhados.
+// Layout raiz com a tipografia do sistema de design, o tema Material UI e os avisos compartilhados.
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
-import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { Instrument_Sans, Red_Hat_Mono, Wix_Madefor_Display } from "next/font/google";
+import "material-symbols/outlined.css";
+import "react-toastify/dist/ReactToastify.css";
+import "@/components/ui/mui/avisos.css";
 import InitColorSchemeScript from "@mui/material/InitColorSchemeScript";
 import { ProvedorTransicaoSessao } from "@/components/entrada/transicao-sessao";
 import { ProvedorAvisos } from "@/components/ui/mui/avisos";
@@ -9,16 +12,25 @@ import { CORES_NAVEGADOR } from "@/theme/paleta";
 import { iniciarAnimacoes } from "@/theme/preferencia-animacoes";
 import { ProvedorTema } from "@/theme/provedor-tema";
 
-const fonteInterface = Plus_Jakarta_Sans({
-  variable: "--font-jakarta",
+const fonteInterface = Instrument_Sans({
+  variable: "--font-instrument",
   subsets: ["latin"],
   display: "swap",
+  weight: ["400", "500", "600", "700"],
 });
 
-const fonteNumeros = JetBrains_Mono({
-  variable: "--font-jetbrains-mono",
+const fonteDisplay = Wix_Madefor_Display({
+  variable: "--font-wix",
   subsets: ["latin"],
   display: "swap",
+  weight: ["600", "700"],
+});
+
+const fonteNumeros = Red_Hat_Mono({
+  variable: "--font-red-hat-mono",
+  subsets: ["latin"],
+  display: "swap",
+  weight: ["500"],
 });
 
 export const metadata: Metadata = {
@@ -73,7 +85,9 @@ export default async function LayoutRaiz({
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang="pt-BR" suppressHydrationWarning>
-      <body className={`${fonteInterface.variable} ${fonteNumeros.variable}`}>
+      <body
+        className={`${fonteInterface.variable} ${fonteDisplay.variable} ${fonteNumeros.variable}`}
+      >
         <InitColorSchemeScript
           attribute="data-mui-color-scheme"
           defaultMode="system"

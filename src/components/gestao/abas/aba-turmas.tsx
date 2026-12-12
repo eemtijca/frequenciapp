@@ -3,11 +3,6 @@
 // Aba de turmas: criar, renomear, mover de série e excluir, sempre
 // agrupadas por série para leitura rápida.
 import { useMemo, useState } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import DeleteRoundedIcon from "@mui/icons-material/DeleteRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
-import GroupsRoundedIcon from "@mui/icons-material/GroupsRounded";
-import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import TableBody from "@mui/material/TableBody";
@@ -34,6 +29,7 @@ import { pedir, corpoJson, corpoAlteracao, ErroApi } from "@/lib/api-cliente";
 import { DialogoOrdenarTurmas } from "@/components/gestao/cadastros/dialogo-ordenar-turmas";
 import DialogoAulas from "@/components/gestao/cadastros/dialogo-aulas";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
   series: Serie[];
@@ -170,7 +166,7 @@ export default function AbaTurmas({ series, turmas, onMudanca, onOrdenacao }: Pr
           />
           <Botao
             variante="secundario"
-            icone={<AddRoundedIcon />}
+            icone={<Simbolo nome="add" />}
             onClick={abrirNovo}
             disabled={series.length === 0}
           >
@@ -181,17 +177,17 @@ export default function AbaTurmas({ series, turmas, onMudanca, onOrdenacao }: Pr
 
       {series.length === 0 ? (
         <EstadoVazio
-          icone={<GroupsRoundedIcon />}
+          icone={<Simbolo nome="groups" />}
           titulo="Crie uma série primeiro"
           descricao="Toda turma pertence a uma série, como 1º ano A."
         />
       ) : turmas.length === 0 ? (
         <EstadoVazio
-          icone={<GroupsRoundedIcon />}
+          icone={<Simbolo nome="groups" />}
           titulo="Nenhuma turma cadastrada"
           descricao="Crie a primeira turma da série para começar a cadastrar alunos."
           acao={
-            <Botao variante="contorno" icone={<AddRoundedIcon />} onClick={abrirNovo}>
+            <Botao variante="contorno" icone={<Simbolo nome="add" />} onClick={abrirNovo}>
               Criar turma
             </Botao>
           }
@@ -206,7 +202,7 @@ export default function AbaTurmas({ series, turmas, onMudanca, onOrdenacao }: Pr
           />
           {gruposFiltrados.length === 0 ? (
             <EstadoVazio
-              icone={<GroupsRoundedIcon />}
+              icone={<Simbolo nome="groups" />}
               titulo="Nenhuma turma encontrada"
               descricao="Tente outro termo de busca."
             />
@@ -285,7 +281,7 @@ export default function AbaTurmas({ series, turmas, onMudanca, onOrdenacao }: Pr
                             >
                               <BotaoIcone
                                 rotulo={`Horários de ${turma.rotulo}`}
-                                icone={<ScheduleRoundedIcon fontSize="small" />}
+                                icone={<Simbolo nome="schedule" tamanho={18} />}
                                 variante="texto"
                                 sx={ALVO_ACAO}
                                 onClick={() => {
@@ -295,14 +291,14 @@ export default function AbaTurmas({ series, turmas, onMudanca, onOrdenacao }: Pr
                               />
                               <BotaoIcone
                                 rotulo={`Editar turma ${turma.rotulo}`}
-                                icone={<EditRoundedIcon fontSize="small" />}
+                                icone={<Simbolo nome="edit" tamanho={18} />}
                                 variante="texto"
                                 sx={ALVO_ACAO}
                                 onClick={() => abrirEdicao(turma)}
                               />
                               <BotaoIcone
                                 rotulo={`Excluir turma ${turma.rotulo}`}
-                                icone={<DeleteRoundedIcon fontSize="small" />}
+                                icone={<Simbolo nome="delete" tamanho={18} />}
                                 variante="texto"
                                 sx={[
                                   ALVO_ACAO,

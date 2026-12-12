@@ -2,7 +2,6 @@
 
 // Volta dos alunos remanejados de uma série às turmas de origem, com prévia por turma e confirmação.
 import { useMemo, useState } from "react";
-import UndoRoundedIcon from "@mui/icons-material/UndoRounded";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
 import Stack from "@mui/material/Stack";
@@ -16,6 +15,7 @@ import { Dialogo } from "@/components/ui/mui/dialogo";
 import { corpoJson, ErroApi, pedir } from "@/lib/api-cliente";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { useAcaoUnica } from "@/lib/use-acao-unica";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 function contarAlunos(quantidade: number): string {
   return quantidade === 1 ? "1 aluno" : `${quantidade} alunos`;
@@ -107,7 +107,7 @@ export default function DialogoRestaurarOrigens({
     <>
       <Botao
         variante="contorno"
-        icone={<UndoRoundedIcon />}
+        icone={<Simbolo nome="undo" />}
         disabled={series.length === 0 || executando}
         title={series.length === 0 ? "Todos os alunos já estão nas turmas de origem." : undefined}
         sx={{ whiteSpace: "nowrap" }}

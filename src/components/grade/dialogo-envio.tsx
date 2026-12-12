@@ -3,7 +3,6 @@
 // Envio com prévia por aba e mês, processado em sequência com resultado individual.
 // Divergências e remoções dependem do modo completo.
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import SendRoundedIcon from "@mui/icons-material/SendRounded";
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -25,6 +24,7 @@ import { Botao } from "@/components/ui/mui/botao";
 import { CaixasDeInfo } from "@/components/ui/mui/caixas-de-info";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { Dialogo } from "@/components/ui/mui/dialogo";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface PlanoResumo {
   turmaOriginalId: string;
@@ -371,7 +371,7 @@ export default function DialogoEnvio({
           <Botao
             variante="secundario"
             carregando={enviando}
-            icone={<SendRoundedIcon />}
+            icone={<Simbolo nome="send" />}
             onClick={() => void (enviou ? simular() : enviar())}
             disabled={
               enviando ||

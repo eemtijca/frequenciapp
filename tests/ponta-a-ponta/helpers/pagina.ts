@@ -1,11 +1,14 @@
 // Utilidades comuns dos testes de ponta a ponta.
 import { expect, type Locator, type Page } from "@playwright/test";
 import {
+  abrirFolhaMais,
   exporNivelGestao,
   fecharNavegacaoMovel,
   menuMovel,
+  selecionarCadastroGestao,
   voltarAoMenuPrincipal,
 } from "../../helpers/categorias-configuracoes";
+export { abrirFolhaMais };
 import { nomeDoMes } from "@/domain/frequencia";
 import { navegarCalendario } from "./calendario-historico";
 import { validarDiaCivil } from "./navegacao-periodo";
@@ -16,10 +19,7 @@ import { diaDeChamada, hojeEDomingo } from "./dia";
  * de os manipuladores de evento existirem, e um clique nesse intervalo se perde.
  * O seletor pode apontar para o elemento que será clicado em seguida.
  */
-export async function aguardarHidratacao(
-  page: Page,
-  seletor = 'button[aria-label="Abrir menu"], nav button',
-): Promise<void> {
+export async function aguardarHidratacao(page: Page, seletor = "nav button"): Promise<void> {
   await page.waitForFunction((alvoTexto) => {
     const visivel = (alvo: Element): boolean => {
       if (!(alvo instanceof HTMLElement) || alvo.closest("[hidden]")) return false;
@@ -43,18 +43,15 @@ export async function aguardarHidratacao(
  */
 export async function abrirNavegacao(page: Page): Promise<Locator> {
   await aguardarHidratacao(page);
-  const navegacao = page
+  const desktop = page
     .getByRole("navigation", { name: "Seções do aplicativo", exact: true })
     .locator("visible=true");
-  const abrir = page
-    .getByRole("button", { name: "Abrir menu", exact: true })
+  const barra = page
+    .getByRole("navigation", { name: "Navegação principal", exact: true })
     .locator("visible=true");
-  await expect(navegacao.or(abrir).first()).toBeVisible();
-  if ((await navegacao.count()) > 0) return navegacao.first();
-  await abrir.click();
-  const menu = page.getByRole("dialog", { name: "Menu do aplicativo", exact: true });
-  await expect(menu).toBeVisible();
-  return menu.getByRole("navigation", { name: "Seções do aplicativo", exact: true });
+  await expect(desktop.or(barra).first()).toBeVisible();
+  if ((await desktop.count()) > 0) return desktop.first();
+  return barra.first();
 }
 
 const VISOES_COM_RESUMO = new Set(["painel", "chamada", "chamada-parcial", "saidas"]);
@@ -112,6 +109,18 @@ export async function abrirDiaSeResumo(page: Page): Promise<void> {
 }
 
 /** Troca de visão pelo mesmo menu no desktop e no celular. */
+/** O rail pode remontar ao trocar de nível; aguarda a detecção estabilizar antes do ramo móvel. */
+async function detectarDesktop(page: Page): Promise<Locator> {
+  const desktop = page
+    .getByRole("navigation", { name: "Seções do aplicativo", exact: true })
+    .locator("visible=true");
+  await expect
+    .poll(async () => desktop.count(), { timeout: 3_000 })
+    .toBeGreaterThan(0)
+    .catch(() => undefined);
+  return desktop;
+}
+
 export async function trocarVisao(
   page: Page,
   rotulo: string,
@@ -125,19 +134,46 @@ export async function trocarVisao(
   }
   // O indicador de rascunho integra o nome acessível depois da recuperação em segundo plano.
   const nome = rotulo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const navegacao = await abrirNavegacao(page);
-  if (visao === "gestao") {
+  const desktop = await detectarDesktop(page);
+  if ((await desktop.count()) > 0) {
+    const navegacao = desktop.first();
+    if (visao === "gestao") {
+      if ((await page.locator("main").first().getAttribute("data-visao")) !== "gestao") {
+        const nav = await exporNivelGestao(page);
+        await nav.getByRole("button", { name: "Séries", exact: true }).click();
+      } else await fecharNavegacaoMovel(page);
+    } else {
+      await voltarAoMenuPrincipal(navegacao);
+      await navegacao
+        .getByRole("button", { name: new RegExp(`^${nome}(?: Alterações não salvas)?$`) })
+        .click();
+    }
+  } else if (visao === "gestao") {
     if ((await page.locator("main").first().getAttribute("data-visao")) !== "gestao") {
-      const nav = await exporNivelGestao(page);
-      await nav.getByRole("button", { name: "Séries", exact: true }).click();
+      await selecionarCadastroGestao(page, "Séries");
     } else await fecharNavegacaoMovel(page);
   } else {
-    await voltarAoMenuPrincipal(navegacao);
-    await navegacao
-      .getByRole("button", { name: new RegExp(`^${nome}(?: Alterações não salvas)?$`) })
-      .click();
+    if (
+      await menuMovel(page)
+        .isVisible()
+        .catch(() => false)
+    ) {
+      await fecharNavegacaoMovel(page);
+    }
+    const barra = page.getByRole("navigation", { name: "Navegação principal", exact: true });
+    const botaoBarra = barra.getByRole("button", {
+      name: new RegExp(`^${nome}(?: Alterações não salvas)?$`),
+    });
+    if (await botaoBarra.isVisible().catch(() => false)) {
+      await botaoBarra.click();
+    } else {
+      const folha = await abrirFolhaMais(page);
+      await folha
+        .getByRole("button", { name: new RegExp(`^${nome}(?: Alterações não salvas)?$`) })
+        .click();
+    }
   }
-  await expect(page.getByRole("dialog", { name: "Menu do aplicativo", exact: true })).toBeHidden();
+  await expect(menuMovel(page)).toBeHidden();
   await expect(page.locator("main").first()).toHaveAttribute("data-visao", visao);
   if (!opcoes?.manterResumo && VISOES_COM_RESUMO.has(visao)) await abrirDiaSeResumo(page);
 }
@@ -153,17 +189,21 @@ const regioesRelatorios = {
 export type Relatorio = keyof typeof regioesRelatorios;
 
 export async function exporRelatorios(page: Page): Promise<Locator> {
-  const nav = await abrirNavegacao(page);
-  const resumo = nav.getByRole("button", { name: "Resumo", exact: true });
-  const principal = nav.getByRole("button", { name: "Relatórios", exact: true });
-  const voltar = nav.getByRole("button", { name: /^Voltar (para Gestão|ao menu principal)$/ });
-  await expect(resumo.or(principal).or(voltar).first()).toBeVisible();
-  if (!(await resumo.isVisible())) {
-    await voltarAoMenuPrincipal(nav);
-    await principal.click();
+  const desktop = await detectarDesktop(page);
+  if ((await desktop.count()) > 0) {
+    const nav = desktop.first();
+    const resumo = nav.getByRole("button", { name: "Resumo", exact: true });
+    const principal = nav.getByRole("button", { name: "Relatórios", exact: true });
+    const voltar = nav.getByRole("button", { name: /^Voltar (para Gestão|ao menu principal)$/ });
+    await expect(resumo.or(principal).or(voltar).first()).toBeVisible();
+    if (!(await resumo.isVisible())) {
+      await voltarAoMenuPrincipal(nav);
+      await principal.click();
+    }
+    await expect(resumo).toBeVisible();
+    return nav;
   }
-  await expect(resumo).toBeVisible();
-  return nav;
+  return abrirFolhaMais(page);
 }
 
 /** Localiza a seção que está ativa no quadro, inclusive sob um diálogo modal. */
@@ -185,10 +225,16 @@ export async function conferirEsqueletoDaVisao(conteudo: Locator): Promise<void>
   await expect(espera.locator('[aria-hidden="true"] > span').first()).toBeVisible();
 }
 
-/** Seleciona o destino pelo painel lateral e aguarda o conteúdo, não a animação da lista. */
+/** Seleciona o destino pela navegação (rail no desktop, folha "Mais" no celular) e aguarda o conteúdo. */
 export async function selecionarRelatorio(page: Page, rotulo: Relatorio): Promise<Locator> {
   const nav = await exporRelatorios(page);
-  await nav.getByRole("button", { name: rotulo, exact: true }).click();
+  const noCelular = !(await page
+    .getByRole("navigation", { name: "Seções do aplicativo", exact: true })
+    .locator("visible=true")
+    .count());
+  const nomeItem =
+    noCelular && rotulo === "Saídas e Entradas" ? "Relatório de saídas e entradas" : rotulo;
+  await nav.getByRole("button", { name: nomeItem, exact: true }).click();
   await expect(menuMovel(page)).not.toBeAttached();
   const painel = page.getByRole("region", { name: regioesRelatorios[rotulo], exact: true });
   await expect(painel).toBeVisible();
@@ -312,16 +358,71 @@ export async function desbloquearChamada(secao: Locator): Promise<void> {
  */
 export async function liberarSabadoSeNecessario(secao: Locator): Promise<void> {
   const liberar = secao.getByRole("button", { name: "Desbloquear sábado letivo", exact: true });
-  if (!(await liberar.isVisible().catch(() => false))) return;
-  const jaLiberado = secao.getByRole("button", { name: "Sábado letivo", exact: true });
-  // Depois de recarregar, o botão aparece desabilitado enquanto a chamada é lida.
+  // Durante a leitura da turma o botão ainda não existe e a lista pode
+  // aparecer antes dele; desistir nesse intervalo deixa o sábado bloqueado.
+  // A sondagem lê o estado numa única passagem pelo DOM para que a lista e
+  // o rodapé não sejam observados em commits diferentes: ela termina quando
+  // o botão aparece ou quando a chamada pronta dispensa o botão (dia comum
+  // com o rodapé fora do carregamento, estado vazio ou resumo da semana).
+  let estado = "";
   await expect
-    .poll(async () => {
-      if (await jaLiberado.isVisible().catch(() => false)) return "liberado";
-      return (await liberar.isEnabled().catch(() => false)) ? "liberar" : "aguardando";
-    })
+    .poll(
+      async () => {
+        estado = await secao.evaluate((el) => {
+          const visivel = (alvo: Element | null): boolean => {
+            if (!alvo) return false;
+            const estilo = getComputedStyle(alvo);
+            return (
+              estilo.display !== "none" &&
+              estilo.visibility !== "hidden" &&
+              alvo.getClientRects().length > 0
+            );
+          };
+          const texto = (alvo: Element): string =>
+            (alvo.textContent ?? "").replace(/\s+/g, " ").trim();
+          const nomeDoBotao = (botao: Element): string => {
+            const rotulo = botao.getAttribute("aria-label");
+            if (rotulo) return rotulo.trim();
+            // O glifo da fonte de símbolos tem texto próprio e sai do nome acessível.
+            const copia = botao.cloneNode(true) as Element;
+            copia.querySelectorAll("[data-simbolo]").forEach((icone) => icone.remove());
+            return texto(copia);
+          };
+          const botoes = [...el.querySelectorAll("button")];
+          if (botoes.some((botao) => visivel(botao) && nomeDoBotao(botao) === "Sábado letivo"))
+            return "liberado";
+          if (
+            botoes.some(
+              (botao) => visivel(botao) && nomeDoBotao(botao) === "Desbloquear sábado letivo",
+            )
+          )
+            return "liberar";
+          const rodape = el.querySelector('footer[aria-label="Barra de salvamento"]');
+          const textoRodape = rodape ? texto(rodape) : "";
+          if (textoRodape.includes("Carregando...") || textoRodape.includes("Sábado bloqueado"))
+            return "";
+          if (textoRodape.includes("Falha ao carregar")) return "comum";
+          if (visivel(el.querySelector('[aria-label="Resumo da semana"]'))) return "comum";
+          if (visivel(el.querySelector('ul[aria-label="Alunos da chamada"]'))) return "comum";
+          const vazio = [...el.querySelectorAll("*")].some(
+            (alvo) =>
+              alvo.children.length === 0 &&
+              visivel(alvo) &&
+              (texto(alvo) === "Nenhum aluno ativo nesta turma" ||
+                texto(alvo) === "Nenhuma turma cadastrada"),
+          );
+          return vazio ? "comum" : "";
+        });
+        return estado;
+      },
+      { timeout: 15_000 },
+    )
+    .not.toBe("");
+  if (estado !== "liberar") return;
+  // O botão pode aparecer desabilitado enquanto a leitura não termina.
+  await expect
+    .poll(async () => ((await liberar.isEnabled().catch(() => false)) ? "liberar" : "aguardando"))
     .not.toBe("aguardando");
-  if (await jaLiberado.isVisible().catch(() => false)) return;
   await liberar.click();
   const dialogo = secao
     .page()
@@ -412,13 +513,24 @@ export async function escolherTurmaNaChamada(secao: Locator, nome: RegExp): Prom
   const gatilho = grupo.getByRole("button", { name: "Turmas", exact: true });
   if ((await gatilho.getAttribute("aria-expanded")) !== "true") await gatilho.click();
   const turma = grupo.getByRole("button", { name: nome }).first();
-  if (!(await turma.isVisible().catch(() => false))) {
-    const series = grupo.locator("button[aria-expanded][aria-pressed]");
-    const total = await series.count();
-    for (let indice = 0; indice < total; indice++) {
-      const serie = series.nth(indice);
-      if ((await serie.getAttribute("aria-expanded")) !== "true") await serie.click();
-      if (await turma.isVisible().catch(() => false)) break;
+  const visivel = async () => turma.isVisible().catch(() => false);
+  if (!(await visivel())) {
+    // Clicar numa série seleciona a primeira turma dela e dispara a leitura
+    // da chamada, que trava as demais séries por instantes; a nova rodada
+    // cobre o clique perdido nesse intervalo.
+    for (let rodada = 0; rodada < 2 && !(await visivel()); rodada++) {
+      const series = grupo.locator("button[aria-expanded][aria-pressed]");
+      const total = await series.count();
+      for (let indice = 0; indice < total; indice++) {
+        const serie = series.nth(indice);
+        if ((await serie.getAttribute("aria-expanded")) !== "true") await serie.click();
+        try {
+          await expect.poll(visivel, { timeout: 10_000 }).toBe(true);
+        } catch {
+          // A turma segue oculta: a rodada continua para a próxima série.
+        }
+        if (await visivel()) break;
+      }
     }
   }
   await turma.click();
@@ -427,6 +539,9 @@ export async function escolherTurmaNaChamada(secao: Locator, nome: RegExp): Prom
 /** Abre o menu flutuante da conta a partir do botão de perfil visível. */
 export async function abrirMenuConta(page: Page, _escopo?: Locator): Promise<Locator> {
   const perfil = page.getByRole("button", { name: /^Conta de / }).last();
+  if (!(await perfil.isVisible().catch(() => false))) {
+    await abrirFolhaMais(page);
+  }
   await perfil.click();
   const menu = page.getByRole("menu", { name: "Conta", exact: true });
   await expect(menu).toBeVisible();

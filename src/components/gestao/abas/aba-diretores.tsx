@@ -4,14 +4,6 @@
 // emissão da palavra-chave (mostrada uma única vez), revogação com motivo e
 // situação da conta. Só leitura de estatísticas para o diretor (ADR-021).
 import { useEffect, useMemo, useState } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import BlockRoundedIcon from "@mui/icons-material/BlockRounded";
-import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
-import KeyRoundedIcon from "@mui/icons-material/KeyRounded";
-import PersonAddRoundedIcon from "@mui/icons-material/PersonAddRounded";
-import PowerSettingsNewRoundedIcon from "@mui/icons-material/PowerSettingsNewRounded";
-import SearchOffRoundedIcon from "@mui/icons-material/SearchOffRounded";
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -46,6 +38,7 @@ import { pedir, corpoJson, corpoAlteracao, ErroApi } from "@/lib/api-cliente";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { TabelaCadastrosAdministrativos } from "./tabela-cadastros-administrativos";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
   turmas: Turma[];
@@ -297,7 +290,7 @@ export default function AbaDiretores({ turmas, diaCorrente, atualizacao = 0 }: P
                   : "diretores ativos"
               }`}
         </Typography>
-        <Botao variante="principal" icone={<AddRoundedIcon />} onClick={abrirNovo}>
+        <Botao variante="principal" icone={<Simbolo nome="add" />} onClick={abrirNovo}>
           Novo diretor
         </Botao>
       </Stack>
@@ -318,11 +311,11 @@ export default function AbaDiretores({ turmas, diaCorrente, atualizacao = 0 }: P
         </Stack>
       ) : (diretores ?? []).length === 0 ? (
         <EstadoVazio
-          icone={<PersonAddRoundedIcon />}
+          icone={<Simbolo nome="person_add" />}
           titulo="Nenhum diretor de turma cadastrado"
           descricao="Cadastre cada diretor com as turmas que ele acompanha."
           acao={
-            <Botao variante="contorno" icone={<AddRoundedIcon />} onClick={abrirNovo}>
+            <Botao variante="contorno" icone={<Simbolo nome="add" />} onClick={abrirNovo}>
               Cadastrar diretor
             </Botao>
           }
@@ -337,7 +330,7 @@ export default function AbaDiretores({ turmas, diaCorrente, atualizacao = 0 }: P
           />
           {filtrados.length === 0 ? (
             <EstadoVazio
-              icone={<SearchOffRoundedIcon />}
+              icone={<Simbolo nome="search_off" />}
               titulo="Nenhum diretor encontrado"
               descricao="Tente outro termo de busca."
             />
@@ -409,7 +402,7 @@ export default function AbaDiretores({ turmas, diaCorrente, atualizacao = 0 }: P
                         >
                           <Botao
                             variante="contorno"
-                            icone={<KeyRoundedIcon />}
+                            icone={<Simbolo nome="key" />}
                             carregando={emitindo}
                             disabled={!diretor.ativo}
                             aria-label={`Gerar ${primeiraEmissao ? "" : "nova "}palavra-chave para ${diretor.nome}`}
@@ -427,7 +420,7 @@ export default function AbaDiretores({ turmas, diaCorrente, atualizacao = 0 }: P
                           </Botao>
                           <BotaoIcone
                             rotulo={`Editar ${diretor.nome}`}
-                            icone={<EditRoundedIcon fontSize="small" />}
+                            icone={<Simbolo nome="edit" tamanho={18} />}
                             variante="texto"
                             sx={ALVO_ACAO}
                             onClick={() => abrirEdicao(diretor)}
@@ -438,7 +431,7 @@ export default function AbaDiretores({ turmas, diaCorrente, atualizacao = 0 }: P
                                 ? `Desativar ${diretor.nome}`
                                 : `Reativar ${diretor.nome}`
                             }
-                            icone={<PowerSettingsNewRoundedIcon fontSize="small" />}
+                            icone={<Simbolo nome="power_settings_new" tamanho={18} />}
                             variante="texto"
                             sx={ALVO_ACAO}
                             disabled={chaveAtiva === `ativo-${diretor.id}`}
@@ -447,7 +440,7 @@ export default function AbaDiretores({ turmas, diaCorrente, atualizacao = 0 }: P
                           {podeRevogar(diretor) ? (
                             <BotaoIcone
                               rotulo={`Revogar a palavra-chave de ${diretor.nome}`}
-                              icone={<BlockRoundedIcon fontSize="small" />}
+                              icone={<Simbolo nome="block" tamanho={18} />}
                               variante="texto"
                               sx={[ALVO_ACAO, (tema) => ({ color: tema.vars.palette.falta.texto })]}
                               onClick={() => {
@@ -627,7 +620,7 @@ export default function AbaDiretores({ turmas, diaCorrente, atualizacao = 0 }: P
           <>
             <Botao
               variante="contorno"
-              icone={<ContentCopyRoundedIcon />}
+              icone={<Simbolo nome="content_copy" />}
               onClick={() => {
                 if (palavraEmitida) void copiarPalavra(palavraEmitida.palavraChave);
               }}

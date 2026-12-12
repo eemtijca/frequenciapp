@@ -2,7 +2,6 @@
 
 // Diálogo padrão com título, descrição, alerta, conteúdo, ações e fechamento.
 import { useId, type ReactNode } from "react";
-import CloseIcon from "@mui/icons-material/Close";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
@@ -12,6 +11,7 @@ import IconButton from "@mui/material/IconButton";
 import Stack from "@mui/material/Stack";
 import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
+import { Simbolo } from "../ui/mui/simbolo";
 
 export type TamanhoDialogo = "pequeno" | "medio" | "grande";
 
@@ -67,7 +67,7 @@ export function DialogoPadrao({
           {titulo}
         </Stack>
         <IconButton aria-label="Fechar" size="small" onClick={onFechar} sx={{ flexShrink: 0 }}>
-          <CloseIcon fontSize="small" />
+          <Simbolo nome="close" tamanho={18} />
         </IconButton>
       </DialogTitle>
       <DialogContent>

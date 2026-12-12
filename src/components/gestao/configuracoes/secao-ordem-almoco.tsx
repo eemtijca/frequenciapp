@@ -3,14 +3,6 @@
 // Ordem do almoço no rascunho: a administração ordena as turmas de cada dia
 // da semana, com horário opcional, e a aba Horários mostra.
 import { useId, useState } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import ArrowDownwardRoundedIcon from "@mui/icons-material/ArrowDownwardRounded";
-import ArrowUpwardRoundedIcon from "@mui/icons-material/ArrowUpwardRounded";
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
-import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
-import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
-import HelpOutlineRoundedIcon from "@mui/icons-material/HelpOutlineRounded";
-import PlaylistAddRoundedIcon from "@mui/icons-material/PlaylistAddRounded";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -33,6 +25,7 @@ import { Selecionar } from "@/components/ui/mui/selecionar";
 import { SeletorHorario } from "@/components/ui/mui/seletor-horario";
 import { Selo } from "@/components/ui/mui/selo";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface ItemRascunho {
   turmaId: string;
@@ -149,7 +142,7 @@ export default function SecaoOrdemAlmoco({
             <Botao
               type="button"
               variante="contorno"
-              icone={<ContentCopyRoundedIcon />}
+              icone={<Simbolo nome="content_copy" />}
               aria-label="Copiar para os outros dias"
               disabled={rascunho.length === 0}
               onClick={() => setCopiando(true)}
@@ -185,7 +178,7 @@ export default function SecaoOrdemAlmoco({
                   type="button"
                   variante="primario"
                   aria-label="Adicionar à ordem"
-                  icone={<AddRoundedIcon />}
+                  icone={<Simbolo nome="add" />}
                   disabled={!paraAdicionar}
                   onClick={() => {
                     aplicar([...rascunho, { turmaId: paraAdicionar, inicio: "" }]);
@@ -198,7 +191,7 @@ export default function SecaoOrdemAlmoco({
                   type="button"
                   variante="contorno"
                   aria-label="Incluir todas as turmas restantes"
-                  icone={<PlaylistAddRoundedIcon />}
+                  icone={<Simbolo nome="playlist_add" />}
                   onClick={() => {
                     aplicar([
                       ...rascunho,
@@ -278,7 +271,7 @@ export default function SecaoOrdemAlmoco({
                         variante="texto"
                         tamanho="pequeno"
                         disabled={indice === 0}
-                        icone={<ArrowUpwardRoundedIcon />}
+                        icone={<Simbolo nome="arrow_upward" />}
                         onClick={() => mover(indice, -1)}
                         sx={ESTILO_ALVO_TOQUE}
                       />
@@ -287,7 +280,7 @@ export default function SecaoOrdemAlmoco({
                         variante="texto"
                         tamanho="pequeno"
                         disabled={indice === rascunho.length - 1}
-                        icone={<ArrowDownwardRoundedIcon />}
+                        icone={<Simbolo nome="arrow_downward" />}
                         onClick={() => mover(indice, 1)}
                         sx={ESTILO_ALVO_TOQUE}
                       />
@@ -295,7 +288,7 @@ export default function SecaoOrdemAlmoco({
                         rotulo={`Tirar ${rotulo} da ordem`}
                         variante="texto"
                         tamanho="pequeno"
-                        icone={<DeleteOutlineRoundedIcon />}
+                        icone={<Simbolo nome="delete" />}
                         onClick={() => aplicar(rascunho.filter((_, i) => i !== indice))}
                         sx={(tema) => ({
                           ...ESTILO_ALVO_TOQUE,
@@ -321,7 +314,7 @@ export default function SecaoOrdemAlmoco({
                           rotulo={`Limpar horário de ${rotulo}`}
                           variante="texto"
                           tamanho="pequeno"
-                          icone={<CloseRoundedIcon />}
+                          icone={<Simbolo nome="close" />}
                           onClick={() => atualizarInicio(indice, "")}
                           sx={ESTILO_ALVO_TOQUE}
                         />
@@ -346,7 +339,7 @@ export default function SecaoOrdemAlmoco({
                 variant="body2"
                 sx={{ display: "flex", alignItems: "center", gap: 1 }}
               >
-                <HelpOutlineRoundedIcon fontSize="inherit" aria-hidden="true" />
+                <Simbolo nome="help" tamanho="1em" />
                 Como a ordem aparece em Horários
               </Typography>
             }

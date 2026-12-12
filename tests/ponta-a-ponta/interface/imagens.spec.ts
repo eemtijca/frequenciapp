@@ -1,9 +1,8 @@
 // Capturas do README: gera as imagens de docs/imagens com a semente aplicada e sem dados reais.
-import { selecionarCadastroGestao } from "../../helpers/categorias-configuracoes";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { test, type Page } from "@playwright/test";
-import { selecionarRelatorio, aguardarHidratacao, trocarVisao } from "../helpers/pagina";
+import { expect, test, type Page } from "@playwright/test";
+import { aguardarHidratacao, trocarVisao } from "../helpers/pagina";
 import { massaDeDemonstracaoPresente } from "../helpers/banco";
 
 const pastaImagens = path.resolve(process.cwd(), "docs/imagens");
@@ -44,6 +43,11 @@ async function abrirChamadaComDados(page: Page) {
       const desbloquear = secao.getByRole("button", { name: /^Desbloquear chamada de / });
       if ((await desbloquear.count()) > 0) {
         await desbloquear.click();
+        const dialogo = page.getByRole("alertdialog", { name: "Desbloquear chamada?" });
+        if (await dialogo.isVisible().catch(() => false)) {
+          await dialogo.getByRole("button", { name: "Desbloquear", exact: true }).click();
+          await expect(dialogo).toBeHidden();
+        }
         await page.waitForTimeout(300);
       }
       return;
@@ -108,39 +112,6 @@ test.describe("Capturas do README", () => {
     await limparFoco(page);
     await page.screenshot({
       path: path.join(pastaImagens, "chamada-mobile-escuro.png"),
-      animations: "disabled",
-    });
-  });
-
-  test("relatórios, movimentações e gestão no desktop", async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== "chromium", "Capturas de desktop apenas no Chromium.");
-    await mkdir(pastaImagens, { recursive: true });
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/");
-    await aguardarHidratacao(page);
-
-    await selecionarRelatorio(page, "Resumo");
-    await page.waitForTimeout(900);
-    await limparFoco(page);
-    await page.screenshot({
-      path: path.join(pastaImagens, "relatorios-resumo-desktop.png"),
-      animations: "disabled",
-    });
-
-    await trocarVisao(page, "Saídas e Entradas", "saidas");
-    await page.waitForTimeout(900);
-    await limparFoco(page);
-    await page.screenshot({
-      path: path.join(pastaImagens, "saidas-entradas-desktop.png"),
-      animations: "disabled",
-    });
-
-    await trocarVisao(page, "Gestão", "gestao");
-    await selecionarCadastroGestao(page, "Turmas");
-    await page.waitForTimeout(900);
-    await limparFoco(page);
-    await page.screenshot({
-      path: path.join(pastaImagens, "gestao-turmas-desktop.png"),
       animations: "disabled",
     });
   });

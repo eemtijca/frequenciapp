@@ -5,7 +5,7 @@ import { criarMassaE2E, criarLiberadoresE2E, limparMassaE2E } from "../helpers/b
 import { periodoHistoricoDistinto } from "./periodo-envio-entradas";
 import {
   abrirAbaMovimentacao,
-  abrirNavegacao,
+  abrirFolhaMais,
   aguardarHidratacao,
   escolherDataNoPeriodo,
   escolherHorario,
@@ -347,13 +347,15 @@ test("revê o envio em confirmação própria", async ({ page }) => {
   await painel.evaluate((elemento) => {
     elemento.scrollTop = 0;
   });
-  await expect(page.getByRole("button", { name: "Abrir menu", exact: true })).toBeVisible();
-  const navegacao = await abrirNavegacao(page);
+  await expect(
+    page.getByRole("button", { name: /^Mais(?:, alterações não salvas)?$/ }),
+  ).toBeVisible();
+  const navegacao = await abrirFolhaMais(page);
   const botao = navegacao.getByRole("button", { name: "Saídas e Entradas", exact: true });
   await expect(botao).toBeVisible();
   await expect(botao).toHaveAttribute("aria-current", "page");
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: "Menu do aplicativo" })).toBeHidden();
+  await expect(page.getByRole("dialog", { name: "Mais" })).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );

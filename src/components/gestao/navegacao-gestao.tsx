@@ -1,35 +1,21 @@
 // Opções e divulgações da gaveta nos níveis de Gestão e Configurações.
-import { useId, type ElementType } from "react";
-import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
-import BadgeRoundedIcon from "@mui/icons-material/BadgeRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import GridOnRoundedIcon from "@mui/icons-material/GridOnRounded";
-import GroupsRoundedIcon from "@mui/icons-material/GroupsRounded";
-import Inventory2RoundedIcon from "@mui/icons-material/Inventory2Rounded";
-import PeopleRoundedIcon from "@mui/icons-material/PeopleRounded";
-import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
-import SchoolRoundedIcon from "@mui/icons-material/SchoolRounded";
-import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
-import ShieldRoundedIcon from "@mui/icons-material/ShieldRounded";
-import TuneRoundedIcon from "@mui/icons-material/TuneRounded";
+import { Fragment, type ElementType } from "react";
 import Box from "@mui/material/Box";
-import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
 import ListItemButton from "@mui/material/ListItemButton";
 import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
 import { svgIconClasses } from "@mui/material/SvgIcon";
+import Typography from "@mui/material/Typography";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import {
   CADASTROS_GESTAO,
   CATEGORIAS_CONFIGURACOES,
-  categoriaDe,
   type CadastroGestao,
-  type CategoriaConfiguracoes,
   type DestinoConfiguracoes,
   type DestinoGestao,
 } from "@/components/gestao/destinos-gestao";
+import { iconeSimbolo } from "../ui/mui/simbolo";
 
 export const ESTILO_LISTA_GAVETA = { display: "flex", flexDirection: "column", gap: 0.5 } as const;
 
@@ -86,8 +72,11 @@ export function OpcaoGaveta({
         borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
         color: destacado ? "text.primary" : "text.secondary",
         "&.Mui-selected, &.Mui-selected:hover": {
-          bgcolor: `color-mix(in srgb, ${tema.vars.palette.primary.main} 14%, transparent)`,
+          bgcolor: "#D9F9E1",
         },
+        ...tema.applyStyles("dark", {
+          "&.Mui-selected, &.Mui-selected:hover": { bgcolor: "#314D3C" },
+        }),
         "@media (forced-colors: active)": {
           "&.Mui-selected": { borderInlineStart: "3px solid Highlight" },
         },
@@ -133,18 +122,18 @@ export function OpcaoGaveta({
 }
 
 const ICONES_CADASTROS = {
-  series: SchoolRoundedIcon,
-  turmas: GroupsRoundedIcon,
-  alunos: PeopleRoundedIcon,
-  equipe: BadgeRoundedIcon,
-  diretores: ShieldRoundedIcon,
+  series: iconeSimbolo("school"),
+  turmas: iconeSimbolo("groups"),
+  alunos: iconeSimbolo("group"),
+  equipe: iconeSimbolo("badge"),
+  diretores: iconeSimbolo("shield"),
 };
 const ICONES_CATEGORIAS = {
-  escola: TuneRoundedIcon,
-  horarios: ScheduleRoundedIcon,
-  planilhas: GridOnRoundedIcon,
-  acesso: ShieldRoundedIcon,
-  dados: Inventory2RoundedIcon,
+  escola: iconeSimbolo("tune"),
+  horarios: iconeSimbolo("schedule"),
+  planilhas: iconeSimbolo("grid_view"),
+  acesso: iconeSimbolo("shield"),
+  dados: iconeSimbolo("inventory_2"),
 };
 const cadastros: CadastroGestao[] = ["series", "turmas", "alunos", "equipe", "diretores"];
 
@@ -166,7 +155,7 @@ export function OpcoesGestao({
       <ListItem disablePadding>
         <OpcaoGaveta
           rotulo="Voltar ao menu principal"
-          icone={ArrowBackRoundedIcon}
+          icone={iconeSimbolo("arrow_back")}
           foco="voltar"
           onEscolher={onVoltar}
         />
@@ -184,8 +173,8 @@ export function OpcoesGestao({
       <ListItem disablePadding>
         <OpcaoGaveta
           rotulo="Configurações"
-          icone={SettingsRoundedIcon}
-          indicador={ChevronRightRoundedIcon}
+          icone={iconeSimbolo("settings")}
+          indicador={iconeSimbolo("chevron_right")}
           foco="configuracoes"
           atual={atual === "configuracoes"}
           pendente={pendente}
@@ -198,76 +187,53 @@ export function OpcoesGestao({
 
 export function OpcoesConfiguracoes({
   atual,
-  expandida,
-  onExpandir,
   onEscolher,
   onVoltar,
 }: {
   atual: DestinoConfiguracoes | null;
-  expandida: CategoriaConfiguracoes | null;
-  onExpandir: (categoria: CategoriaConfiguracoes | null) => void;
   onEscolher: (destino: DestinoConfiguracoes) => void;
   onVoltar: () => void;
 }) {
-  const id = useId();
-  const categoriaAtual = atual === null ? null : categoriaDe(atual).valor;
   return (
     <>
       <ListItem disablePadding>
         <OpcaoGaveta
           rotulo="Voltar para Gestão"
-          icone={ArrowBackRoundedIcon}
+          icone={iconeSimbolo("arrow_back")}
           foco="voltar"
           onEscolher={onVoltar}
         />
       </ListItem>
       {CATEGORIAS_CONFIGURACOES.map((categoria) => {
-        const { valor, rotulo } = categoria;
-        const icone = ICONES_CATEGORIAS[valor];
-        if (!("secoes" in categoria)) {
-          return (
-            <ListItem key={valor} disablePadding>
-              <OpcaoGaveta
-                rotulo={rotulo}
-                icone={icone}
-                atual={atual === valor}
-                onEscolher={() => onEscolher(categoria.valor)}
-              />
-            </ListItem>
-          );
-        }
-        const aberto = expandida === valor;
-        const idGrupo = `${id}-${valor}`;
+        const rotuloGrupo =
+          categoria.valor === "planilhas"
+            ? "Integrações"
+            : categoria.valor === "dados"
+              ? "Sistema"
+              : categoria.rotulo;
+        const secoes =
+          "secoes" in categoria
+            ? categoria.secoes
+            : [{ valor: categoria.valor, rotulo: categoria.rotulo }];
+        const icone = ICONES_CATEGORIAS[categoria.valor];
         return (
-          <ListItem key={valor} disablePadding sx={{ display: "block" }}>
-            <OpcaoGaveta
-              rotulo={rotulo}
-              icone={icone}
-              indicador={aberto ? ExpandMoreRoundedIcon : ChevronRightRoundedIcon}
-              atual={!aberto && valor === categoriaAtual}
-              destacado={valor === categoriaAtual}
-              expandido={aberto}
-              controla={idGrupo}
-              onEscolher={() => onExpandir(aberto ? null : valor)}
-            />
-            <List
-              id={idGrupo}
-              aria-label={rotulo}
-              disablePadding
-              hidden={!aberto}
-              sx={{ ...ESTILO_LISTA_GAVETA, pl: 3.75, pt: 0.5, "&[hidden]": { display: "none" } }}
-            >
-              {categoria.secoes.map((secao) => (
-                <ListItem key={secao.valor} disablePadding>
-                  <OpcaoGaveta
-                    rotulo={secao.rotulo}
-                    atual={aberto && atual === secao.valor}
-                    onEscolher={() => onEscolher(secao.valor)}
-                  />
-                </ListItem>
-              ))}
-            </List>
-          </ListItem>
+          <Fragment key={categoria.valor}>
+            <ListItem disablePadding sx={{ pt: 2, pb: 0.5 }}>
+              <Typography variant="overline" color="text.secondary" sx={{ px: 2 }}>
+                {rotuloGrupo}
+              </Typography>
+            </ListItem>
+            {secoes.map((secao) => (
+              <ListItem key={secao.valor} disablePadding>
+                <OpcaoGaveta
+                  rotulo={secao.rotulo}
+                  icone={icone}
+                  atual={atual === secao.valor}
+                  onEscolher={() => onEscolher(secao.valor)}
+                />
+              </ListItem>
+            ))}
+          </Fragment>
         );
       })}
     </>

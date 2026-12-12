@@ -1,11 +1,11 @@
 "use client";
 
 // Rótulo passivo com data e hora da última leitura bem-sucedida da visão.
-import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
 import Typography from "@mui/material/Typography";
 import type { SxProps, Theme } from "@mui/material/styles";
 import { dataNoFuso, horaNoFuso } from "@/domain/frequencia";
 import { useAtualizadoEm } from "@/components/atualizacao/contexto-atualizacao";
+import { Simbolo } from "./simbolo";
 
 export interface AtualizadoEmProps {
   instante?: string;
@@ -35,8 +35,8 @@ export function AtualizadoEm({ instante, fuso, sx }: AtualizadoEmProps) {
         ...(Array.isArray(sx) ? sx : [sx]),
       ]}
     >
-      <ScheduleRoundedIcon aria-hidden="true" sx={{ fontSize: 14, flexShrink: 0 }} />
-      {texto}
+      <Simbolo nome="schedule" tamanho={14} sx={{ flexShrink: 0 }} />
+      <span>{texto}</span>
     </Typography>
   );
 }

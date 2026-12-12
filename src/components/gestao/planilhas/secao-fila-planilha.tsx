@@ -3,10 +3,6 @@
 // Fila FIFO dos envios automáticos às planilhas: contagens por estado, os envios ainda
 // pendentes e as ações da administração (processar agora, reenfileirar e descartar).
 import { useCallback, useEffect, useState } from "react";
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
-import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
-import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
-import ReplayRoundedIcon from "@mui/icons-material/ReplayRounded";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -26,6 +22,7 @@ import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { Botao } from "@/components/ui/mui/botao";
 import { CaixasDeInfo } from "@/components/ui/mui/caixas-de-info";
 import { Selo, type TomSelo } from "@/components/ui/mui/selo";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 const ATUALIZAR_A_CADA_MS = 15_000;
 
@@ -211,12 +208,17 @@ export default function SecaoFilaPlanilha() {
               variante="contorno"
               disabled={chaveAtiva === "processar"}
               carregando={chaveAtiva === "processar"}
-              icone={<PlayArrowRoundedIcon />}
+              icone={<Simbolo nome="play_arrow" />}
               onClick={processarAgora}
             >
               Processar agora
             </Botao>
-            <Botao type="button" variante="texto" icone={<RefreshRoundedIcon />} onClick={carregar}>
+            <Botao
+              type="button"
+              variante="texto"
+              icone={<Simbolo nome="refresh" />}
+              onClick={carregar}
+            >
               Atualizar fila
             </Botao>
           </Stack>
@@ -320,7 +322,7 @@ export default function SecaoFilaPlanilha() {
                         type="button"
                         variante="contorno"
                         disabled={chaveAtiva === `reenfileirar:${item.id}`}
-                        icone={<ReplayRoundedIcon />}
+                        icone={<Simbolo nome="replay" />}
                         onClick={() => agir(item, "reenfileirar")}
                       >
                         Tentar novamente
@@ -331,7 +333,7 @@ export default function SecaoFilaPlanilha() {
                         type="button"
                         variante="texto"
                         disabled={chaveAtiva === `descartar:${item.id}`}
-                        icone={<CloseRoundedIcon />}
+                        icone={<Simbolo nome="close" />}
                         onClick={() => agir(item, "descartar")}
                       >
                         Descartar

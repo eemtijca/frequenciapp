@@ -46,6 +46,7 @@ export function Interruptor({
           />
         }
         label={rotulo}
+        labelPlacement="start"
         sx={{
           minHeight: TOKENS_LAYOUT.alvoToque,
           m: 0,

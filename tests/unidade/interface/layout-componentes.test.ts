@@ -72,7 +72,7 @@ describe("constantes dos componentes de layout", () => {
 
   it("preserva as medidas de tabela e diálogo do tema", () => {
     expect(TOKENS_LAYOUT.tabela).toEqual({ cabecalho: 56, linha: 52, padding: 16 });
-    expect(TOKENS_LAYOUT.dialogo).toEqual({ larguraMaxima: 560, padding: 24, raio: 10 });
+    expect(TOKENS_LAYOUT.dialogo).toEqual({ larguraMaxima: 560, padding: 24, raio: 16 });
   });
 });
 

@@ -2,7 +2,6 @@
 
 // Local próprio de um ou mais alunos da prova: texto, ponto opcional e volta à herança.
 import { useId, useState } from "react";
-import PlaceRoundedIcon from "@mui/icons-material/PlaceRounded";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import {
@@ -21,6 +20,7 @@ import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { DialogoPadrao } from "@/components/layout/dialogo-padrao";
 import { DialogoMapaLocal } from "@/components/provas/dialogo-mapa-local";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   aberto: boolean;
@@ -133,7 +133,7 @@ export function DialogoLocalDoAluno({
               <Botao
                 variante="contorno"
                 type="button"
-                icone={<PlaceRoundedIcon />}
+                icone={<Simbolo nome="location_on" />}
                 disabled={executando}
                 onClick={() => {
                   setAberturasDoMapa((atual) => atual + 1);

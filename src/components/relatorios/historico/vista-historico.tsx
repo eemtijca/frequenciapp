@@ -2,11 +2,6 @@
 
 // Histórico: frequências salvas de um mês, filtradas por série e abertas em um toque.
 import { useState } from "react";
-import ArrowOutwardRoundedIcon from "@mui/icons-material/ArrowOutwardRounded";
-import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import HistoryRoundedIcon from "@mui/icons-material/HistoryRounded";
-import ReplayRoundedIcon from "@mui/icons-material/ReplayRounded";
 import Box from "@mui/material/Box";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
@@ -31,6 +26,7 @@ import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
 import { EstadoVazio } from "@/components/layout/estado-vazio";
 import { GrupoOpcoes } from "@/components/ui/mui/grupo-opcoes";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
   frequencias: Frequencia[];
@@ -106,7 +102,7 @@ export default function VistaHistorico({
         <BotaoIcone
           rotulo="Mês anterior"
           variante="contorno"
-          icone={<ChevronLeftRoundedIcon />}
+          icone={<Simbolo nome="chevron_left" />}
           onClick={() => onMes(mesSeguinte(mes, -1))}
           sx={{ width: 48, height: 48 }}
         />
@@ -124,7 +120,7 @@ export default function VistaHistorico({
         <BotaoIcone
           rotulo="Mês seguinte"
           variante="contorno"
-          icone={<ChevronRightRoundedIcon />}
+          icone={<Simbolo nome="chevron_right" />}
           disabled={mes >= mesCorrente}
           onClick={() => onMes(mesSeguinte(mes, 1))}
           sx={{ width: 48, height: 48 }}
@@ -135,7 +131,7 @@ export default function VistaHistorico({
         <Box sx={{ display: "flex" }}>
           <Botao
             variante="secundario"
-            icone={<ReplayRoundedIcon />}
+            icone={<Simbolo nome="replay" />}
             onClick={() => onMes(mesCorrente)}
           >
             Voltar para este mês
@@ -166,7 +162,7 @@ export default function VistaHistorico({
 
       {frequencias.length === 0 ? (
         <EstadoVazio
-          icone={<HistoryRoundedIcon />}
+          icone={<Simbolo nome="history" />}
           titulo="Nenhuma frequência neste mês"
           descricao="Escolha outro mês ou faça a primeira frequência do período."
         />
@@ -180,7 +176,7 @@ export default function VistaHistorico({
           />
           {filtradas.length === 0 ? (
             <EstadoVazio
-              icone={<HistoryRoundedIcon />}
+              icone={<Simbolo nome="history" />}
               titulo="Nenhuma frequência encontrada"
               descricao="Tente outro termo de busca."
             />
@@ -287,8 +283,8 @@ export default function VistaHistorico({
                             </Typography>
                           ) : null}
                         </Box>
-                        <ArrowOutwardRoundedIcon
-                          aria-hidden="true"
+                        <Simbolo
+                          nome="arrow_outward"
                           sx={{ color: "text.secondary", flexShrink: 0 }}
                         />
                       </ListItemButton>

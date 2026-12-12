@@ -2,7 +2,6 @@
 
 // Diálogo de cadastro e edição de uma prova específica: nome, local opcional e data.
 import { useId, useState } from "react";
-import PlaceRoundedIcon from "@mui/icons-material/PlaceRounded";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import dayjs, { type Dayjs } from "dayjs";
@@ -28,6 +27,7 @@ import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { DialogoPadrao } from "@/components/layout/dialogo-padrao";
 import { DialogoMapaLocal } from "@/components/provas/dialogo-mapa-local";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   aberto: boolean;
@@ -233,7 +233,7 @@ export function DialogoProva({ aberto, prova, diaCorrente, onFechar, onSalvo }: 
               <Botao
                 variante="contorno"
                 type="button"
-                icone={<PlaceRoundedIcon />}
+                icone={<Simbolo nome="location_on" />}
                 disabled={executando}
                 onClick={() => {
                   setAberturasDoMapa((atual) => atual + 1);

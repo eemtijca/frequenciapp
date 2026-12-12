@@ -300,7 +300,9 @@ it.each([
       await esperar(botaoSalvar).toBeDisabled();
       await esperar(marca).toHaveAttribute("aria-pressed", "false");
       expect(await lerRascunho()).toEqual([[]]);
-      await page.getByRole("button", { name: "Recarregar versão salva" }).click();
+      const recarregar = page.getByRole("button", { name: "Recarregar versão salva" });
+      await recarregar.focus();
+      await page.keyboard.press("Enter");
       await esperar(marca).toHaveAttribute("aria-pressed", "true");
       expect(leiturasDaChamada).toBe(2);
     } else {
@@ -517,7 +519,8 @@ function conferirMedidaControle(medida: MedidaControle) {
 
 async function conferirDesenhoControle(botao: Locator) {
   await botao.waitFor({ state: "visible" });
-  conferirMedidaControle(await medirControle(botao));
+  const medida = await medirControle(botao);
+  conferirMedidaControle(medida);
 }
 
 /** Mantém o texto e os ícones do gatilho com contraste AA contra a superfície efetiva. */

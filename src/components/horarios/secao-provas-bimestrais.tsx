@@ -3,9 +3,6 @@
 // Horário das provas bimestrais na Gestão: a administração cadastra as provas do período por turma,
 // remove uma prova e encerra o período, que apaga o horário inteiro.
 import { useEffect, useId, useMemo, useState } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
-import EventBusyRoundedIcon from "@mui/icons-material/EventBusyRounded";
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
 import Divider from "@mui/material/Divider";
@@ -50,6 +47,7 @@ import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
 import { SeletorHorario } from "@/components/ui/mui/seletor-horario";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { ESPACO_COMPOSICAO, TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   turmas: Turma[];
@@ -451,7 +449,7 @@ export default function SecaoProvasBimestrais({ turmas, diaCorrente, rascunhoPen
           type="submit"
           carregando={adicionando}
           disabled={adicionando}
-          icone={<AddRoundedIcon />}
+          icone={<Simbolo nome="add" />}
           sx={{ alignSelf: "flex-start", minHeight: TOKENS_LAYOUT.alvoToque, height: "auto" }}
         >
           {turmaIds.length > 1
@@ -481,7 +479,7 @@ export default function SecaoProvasBimestrais({ turmas, diaCorrente, rascunhoPen
             <Botao
               variante="contorno"
               type="button"
-              icone={<EventBusyRoundedIcon />}
+              icone={<Simbolo nome="event_busy" />}
               onClick={() => setEncerrando(true)}
               sx={{
                 color: "falta.texto",
@@ -549,7 +547,7 @@ export default function SecaoProvasBimestrais({ turmas, diaCorrente, rascunhoPen
                         variante="texto"
                         type="button"
                         aria-label={`Remover a prova de ${grupo.disciplina} de ${rotuloDataCurta(grupoDoDia.dia)}`}
-                        icone={<DeleteOutlineRoundedIcon />}
+                        icone={<Simbolo nome="delete" />}
                         onClick={() => setRemovendo({ dia: grupoDoDia.dia, grupo })}
                         sx={{ ...ESTILO_BOTAO_ICONE, color: "falta.texto" }}
                       />

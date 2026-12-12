@@ -106,10 +106,14 @@ it.each(combinacoes)("entrada: ações auxiliares discretas em %s a %i px", asyn
       });
     const email = page.getByLabel("E-mail ou identificador");
     expect(await fundo(email.locator("xpath=.."))).not.toBe("rgba(0, 0, 0, 0)");
-    expect(await fundo(page.getByRole("button", { name: "Entrar", exact: true }))).not.toBe(
-      "rgba(0, 0, 0, 0)",
-    );
-    for (const nome of ["FrequenciBI", "GitHub", "API", "Política de privacidade"])
+    expect(
+      await fundo(page.getByRole("button", { name: "Entrar no sistema", exact: true })),
+    ).not.toBe("rgba(0, 0, 0, 0)");
+    const nomesLinks =
+      largura < 900
+        ? ["FrequenciBI", "API", "Privacidade"]
+        : ["FrequenciBI", "GitHub", "API", "Política de privacidade"];
+    for (const nome of nomesLinks)
       await verificarDiscreto(page.getByRole("link", { name: nome, exact: true }));
     const sobre = page.getByRole("button", { name: "Sobre", exact: true });
     await verificarDiscreto(sobre);
@@ -153,12 +157,20 @@ it.each([
     await aguardarTema(page, tema);
     await page.mouse.move(0, 0);
     const nav = page.getByRole("navigation", { name: "Projeto e ferramentas" });
-    const itens = [
-      nav.getByRole("link", { name: "FrequenciBI", exact: true }),
-      nav.getByRole("link", { name: "GitHub", exact: true }),
-      nav.getByRole("link", { name: "API", exact: true }),
-      nav.getByRole("button", { name: "Sobre", exact: true }),
-    ];
+    const itens =
+      largura < 900
+        ? [
+            nav.getByRole("link", { name: "FrequenciBI", exact: true }),
+            nav.getByRole("link", { name: "API", exact: true }),
+            nav.getByRole("button", { name: "Sobre", exact: true }),
+            nav.getByRole("link", { name: "Privacidade", exact: true }),
+          ]
+        : [
+            nav.getByRole("link", { name: "FrequenciBI", exact: true }),
+            nav.getByRole("link", { name: "GitHub", exact: true }),
+            nav.getByRole("link", { name: "API", exact: true }),
+            nav.getByRole("button", { name: "Sobre", exact: true }),
+          ];
     const caixas = await Promise.all(itens.map((item) => item.boundingBox()));
     if (process.env.CAPTURA_CABECALHOS)
       await page.screenshot({

@@ -3,7 +3,6 @@
 // Painel Turmas recolhível, com séries que agrupam as turmas e seu progresso.
 // A seleção continua independente da conclusão, com nomes e estados acessíveis.
 import { useId, useMemo, useRef, useState } from "react";
-import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Collapse from "@mui/material/Collapse";
@@ -12,6 +11,7 @@ import { useAnimacoesDaInterface } from "@/theme/animacoes-da-interface";
 import { alunoDesistenteNoDia, type Aluno, type Frequencia, type Turma } from "@/domain/frequencia";
 import { coberturaDoDia } from "@/domain/relatorios";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   turmas: Turma[];
@@ -135,9 +135,9 @@ function BarraProgresso({ progresso }: { progresso: number | null }) {
 
 function Seta({ aberto }: { aberto: boolean }) {
   return (
-    <KeyboardArrowDownRoundedIcon
-      aria-hidden="true"
-      fontSize="small"
+    <Simbolo
+      nome="keyboard_arrow_down"
+      tamanho={18}
       sx={(theme: Theme) => ({
         flexShrink: 0,
         color: theme.vars.palette.text.secondary,

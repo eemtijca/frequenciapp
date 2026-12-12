@@ -75,6 +75,7 @@ function LegendaCategorias({
       <TableHead>
         <TableRow>
           <TableCell>Categoria</TableCell>
+          <TableCell sx={{ width: "7em" }}>Proporção</TableCell>
           <TableCell align="right" sx={{ width: "4em" }}>
             Qtd.
           </TableCell>
@@ -104,6 +105,28 @@ function LegendaCategorias({
                   )}
                 </Box>
               </Stack>
+            </TableCell>
+            <TableCell>
+              <Box
+                aria-hidden="true"
+                sx={{
+                  width: 96,
+                  maxWidth: "100%",
+                  height: 8,
+                  borderRadius: 999,
+                  backgroundColor: "action.hover",
+                  overflow: "hidden",
+                }}
+              >
+                <Box
+                  sx={{
+                    height: "100%",
+                    borderRadius: 999,
+                    backgroundColor: fatia.cor,
+                    width: `${total > 0 ? Math.max(0, Math.min(100, (fatia.valor / total) * 100)) : 0}%`,
+                  }}
+                />
+              </Box>
             </TableCell>
             <TableCell
               align="right"

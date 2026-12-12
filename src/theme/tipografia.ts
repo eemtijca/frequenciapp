@@ -1,10 +1,11 @@
-// Tipografia do tema: Plus Jakarta Sans e JetBrains Mono carregadas pelo next/font, tamanhos do template
-// e a utilidade de numerais tabulares para tabelas e indicadores.
+// Tipografia do tema: Wix Madefor Display nos títulos, Instrument Sans no texto
+// e Red Hat Mono nos números, carregadas pelo next/font, com numerais tabulares.
 import type { CSSProperties } from "react";
 import type { TypographyVariantsOptions } from "@mui/material/styles";
 
-export const FAMILIA_TEXTO = 'var(--font-jakarta), "Plus Jakarta Sans", sans-serif';
-export const FAMILIA_MONO = 'var(--font-jetbrains-mono), "JetBrains Mono", monospace';
+export const FAMILIA_TEXTO = 'var(--font-instrument), "Instrument Sans", sans-serif';
+export const FAMILIA_DISPLAY = 'var(--font-wix), "Wix Madefor Display", sans-serif';
+export const FAMILIA_MONO = 'var(--font-red-hat-mono), "Red Hat Mono", monospace';
 
 export const tipografia: TypographyVariantsOptions = {
   fontFamily: FAMILIA_TEXTO,
@@ -15,82 +16,90 @@ export const tipografia: TypographyVariantsOptions = {
   fontWeightMedium: 500,
   fontWeightBold: 700,
   h1: {
-    fontSize: "3rem",
-    fontWeight: 600,
-    lineHeight: 1.2,
-    letterSpacing: "-0.5px",
-  },
-  h2: {
-    fontSize: "2.25rem",
-    fontWeight: 600,
-    lineHeight: 1.2,
+    fontFamily: FAMILIA_DISPLAY,
+    fontSize: "1.75rem",
+    fontWeight: 700,
+    lineHeight: 1.214,
     letterSpacing: "-0.25px",
   },
-  h3: {
-    fontSize: "1.875rem",
-    fontWeight: 400,
-    lineHeight: 1.2,
-  },
-  h4: {
-    fontSize: "1.5rem",
+  h2: {
+    fontFamily: FAMILIA_DISPLAY,
+    fontSize: "1.375rem",
     fontWeight: 600,
-    lineHeight: 1.5,
+    lineHeight: 1.273,
+    letterSpacing: "-0.1px",
   },
-  h5: {
+  h3: {
     fontSize: "1.25rem",
     fontWeight: 600,
     lineHeight: 1.4,
+    letterSpacing: "-0.1px",
   },
-  h6: {
+  h4: {
     fontSize: "1.125rem",
     fontWeight: 600,
-    lineHeight: 1.4,
+    lineHeight: 1.333,
+  },
+  h5: {
+    fontSize: "1rem",
+    fontWeight: 600,
+    lineHeight: 1.375,
+  },
+  h6: {
+    fontSize: "0.9375rem",
+    fontWeight: 600,
+    lineHeight: 1.333,
   },
   subtitle1: {
-    fontSize: "1.125rem",
-    lineHeight: 1.5,
-    letterSpacing: "0.15px",
+    fontSize: "0.9375rem",
+    fontWeight: 600,
+    lineHeight: 1.333,
   },
   subtitle2: {
     fontSize: "0.875rem",
-    fontWeight: 500,
-    lineHeight: 1.57,
+    fontWeight: 600,
+    lineHeight: 1.286,
     letterSpacing: "0.1px",
   },
   body1: {
-    fontSize: "0.875rem",
-    lineHeight: 1.5,
-    letterSpacing: "0.15px",
+    fontSize: "0.9375rem",
+    fontWeight: 400,
+    lineHeight: 1.467,
   },
   body2: {
     fontSize: "0.875rem",
     fontWeight: 400,
-    lineHeight: 1.5,
-    letterSpacing: "0.15px",
+    lineHeight: 1.429,
   },
   button: {
     fontSize: "0.875rem",
-    fontWeight: 500,
-    lineHeight: 1.4,
+    fontWeight: 600,
+    lineHeight: 1.286,
     letterSpacing: "0.1px",
     textTransform: "none",
   },
   caption: {
     fontSize: "0.75rem",
     fontWeight: 400,
-    lineHeight: 1.5,
-    letterSpacing: "0.4px",
+    lineHeight: 1.333,
+    letterSpacing: "0.1px",
   },
   overline: {
-    fontSize: "0.75rem",
+    fontSize: "0.6875rem",
     fontWeight: 600,
-    lineHeight: 1.5,
-    letterSpacing: "1px",
+    lineHeight: 1.273,
+    letterSpacing: "0.3px",
     textTransform: "uppercase",
   },
 };
 
 /** Numeração tabular para colunas de valores, datas e contadores. */
 export const numeraisTabulares: CSSProperties = {
+  fontVariantNumeric: "tabular-nums",
+};
+
+/** Números em fonte mono quando o valor precisa de alinhamento rígido de colunas. */
+export const numeraisMono: CSSProperties = {
+  fontFamily: FAMILIA_MONO,
   fontVariantNumeric: "tabular-nums",
 };

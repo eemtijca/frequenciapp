@@ -2,9 +2,6 @@
 
 // Resumo mensal com comparação de séries e turmas, evolução diária e rankings de faltas.
 import { useMemo, useState } from "react";
-import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
 import Box from "@mui/material/Box";
 import CircularProgress from "@mui/material/CircularProgress";
 import Grid from "@mui/material/Grid";
@@ -44,6 +41,7 @@ import { TabelaPadrao } from "@/components/layout/tabela-padrao";
 import { GraficoEvolucao } from "@/components/graficos/graficos-sob-demanda";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   mes: string;
@@ -194,7 +192,7 @@ export default function ResumoRelatorios({
             <BotaoIcone
               rotulo="Mês anterior do resumo"
               variante="contorno"
-              icone={<ChevronLeftRoundedIcon />}
+              icone={<Simbolo nome="chevron_left" />}
               disabled={bloqueado || ocupado}
               onClick={() => onMes(mesSeguinte(mes, -1))}
               sx={{ width: 48, height: 48 }}
@@ -214,7 +212,7 @@ export default function ResumoRelatorios({
             <BotaoIcone
               rotulo="Mês seguinte do resumo"
               variante="contorno"
-              icone={<ChevronRightRoundedIcon />}
+              icone={<Simbolo nome="chevron_right" />}
               disabled={bloqueado || ocupado || mes >= mesCorrente}
               onClick={() => onMes(mesSeguinte(mes, 1))}
               sx={{ width: 48, height: 48 }}
@@ -300,7 +298,7 @@ export default function ResumoRelatorios({
           </Cartao>
           {dados.total.registrados === 0 ? (
             <EstadoVazio
-              icone={<InsightsRoundedIcon />}
+              icone={<Simbolo nome="monitoring" />}
               titulo="Nenhuma chamada registrada para este filtro no mês."
               descricao="Escolha outro mês, série ou turma para consultar os indicadores."
             />

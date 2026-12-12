@@ -2,19 +2,6 @@
 
 // Aplicação de BI isolada: chave própria, leituras sob demanda e personalização apenas no navegador.
 import { useEffect, useMemo, useRef, useState } from "react";
-import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
-import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
-import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
-import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
-import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
-import FullscreenExitRoundedIcon from "@mui/icons-material/FullscreenExitRounded";
-import FullscreenRoundedIcon from "@mui/icons-material/FullscreenRounded";
-import LinkRoundedIcon from "@mui/icons-material/LinkRounded";
-import MoreHorizRoundedIcon from "@mui/icons-material/MoreHorizRounded";
-import PrintRoundedIcon from "@mui/icons-material/PrintRounded";
-import UploadRoundedIcon from "@mui/icons-material/UploadRounded";
-import WifiOffRoundedIcon from "@mui/icons-material/WifiOffRounded";
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -92,6 +79,7 @@ import {
   TextoDeCarregamento,
 } from "@/components/ui/mui/texto-de-carregamento";
 import { VistaAjudaBi } from "./vista-ajuda";
+import { Simbolo } from "../ui/mui/simbolo";
 const ABAS = [
   { id: "geral", nome: "Visão geral" },
   { id: "faltas", nome: "Faltas" },
@@ -615,7 +603,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
             tamanho="pequeno"
             sx={{ height: 48, "@media print": { display: "none" } }}
             aria-label={`Personalizar ${g.titulo}`}
-            icone={<EditRoundedIcon />}
+            icone={<Simbolo nome="edit" />}
             onClick={() => {
               setConfig({ ...g, id: "explorador" });
               trocarAba("explorador");
@@ -706,7 +694,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                       variante="texto"
                       tamanho="pequeno"
                       sx={{ height: 48 }}
-                      icone={<ArrowBackRoundedIcon />}
+                      icone={<Simbolo nome="arrow_back" />}
                       aria-label="Voltar ao FrequenciApp"
                     >
                       FrequenciApp
@@ -744,7 +732,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                     <Box sx={{ display: { xs: "block", sm: "none" } }}>
                       <BotaoIcone
                         rotulo="Mais ações do FrequenciBI"
-                        icone={<MoreHorizRoundedIcon />}
+                        icone={<Simbolo nome="more_horiz" />}
                         variante="texto"
                         sx={{ width: 48, height: 48 }}
                         onClick={(evento) => setAncoraCabecalho(evento.currentTarget)}
@@ -949,7 +937,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                           variante="texto"
                           tamanho="pequeno"
                           sx={{ height: 48 }}
-                          icone={<LinkRoundedIcon />}
+                          icone={<Simbolo nome="link" />}
                           onClick={() => void compartilhar()}
                         >
                           Compartilhar filtros
@@ -959,7 +947,11 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                           tamanho="pequeno"
                           sx={{ height: 48 }}
                           icone={
-                            apresentacao ? <FullscreenExitRoundedIcon /> : <FullscreenRoundedIcon />
+                            apresentacao ? (
+                              <Simbolo nome="fullscreen_exit" />
+                            ) : (
+                              <Simbolo nome="fullscreen" />
+                            )
                           }
                           onClick={() => setApresentacao(!apresentacao)}
                         >
@@ -970,7 +962,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                           tamanho="pequeno"
                           sx={{ height: 48 }}
                           disabled={carregando || imprimindo}
-                          icone={<PrintRoundedIcon />}
+                          icone={<Simbolo nome="print" />}
                           onClick={() => void imprimir()}
                         >
                           {imprimindo ? "Preparando impressão..." : "Imprimir"}
@@ -979,7 +971,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                       <Box sx={{ display: { xs: "block", sm: "none" } }}>
                         <BotaoIcone
                           rotulo="Mais ações da análise"
-                          icone={<MoreHorizRoundedIcon />}
+                          icone={<Simbolo nome="more_horiz" />}
                           variante="texto"
                           sx={{ width: 48, height: 48 }}
                           onClick={(evento) => setAncoraAcoes(evento.currentTarget)}
@@ -997,7 +989,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                         <Botao
                           variante="texto"
                           sx={{ height: 48, justifyContent: "flex-start" }}
-                          icone={<LinkRoundedIcon />}
+                          icone={<Simbolo nome="link" />}
                           onClick={() => {
                             setAncoraAcoes(null);
                             void compartilhar();
@@ -1008,7 +1000,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                         <Botao
                           variante="texto"
                           sx={{ height: 48, justifyContent: "flex-start" }}
-                          icone={<FullscreenRoundedIcon />}
+                          icone={<Simbolo nome="fullscreen" />}
                           onClick={() => {
                             setAncoraAcoes(null);
                             setApresentacao(!apresentacao);
@@ -1020,7 +1012,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                           variante="texto"
                           sx={{ height: 48, justifyContent: "flex-start" }}
                           disabled={carregando || imprimindo}
-                          icone={<PrintRoundedIcon />}
+                          icone={<Simbolo nome="print" />}
                           onClick={() => {
                             setAncoraAcoes(null);
                             void imprimir();
@@ -1045,7 +1037,8 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                         }}
                       >
                         Filtros da análise
-                        <ExpandMoreRoundedIcon
+                        <Simbolo
+                          nome="keyboard_arrow_down"
                           sx={{ transform: filtrosGeraisAbertos ? "rotate(180deg)" : undefined }}
                         />
                       </Botao>
@@ -1084,9 +1077,9 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                     <>
                       <Selo rotulo="Offline" tom="atencao" />
                       <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                        <WifiOffRoundedIcon
-                          fontSize="inherit"
-                          aria-hidden="true"
+                        <Simbolo
+                          nome="wifi_off"
+                          tamanho="1em"
                           sx={{ verticalAlign: "middle", mr: 0.5 }}
                         />
                         Consulta offline. Uma revogação recente só pode ser conferida com conexão.
@@ -1213,7 +1206,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                             variante="contorno"
                             tamanho="pequeno"
                             sx={{ height: 48 }}
-                            icone={<EditRoundedIcon />}
+                            icone={<Simbolo nome="edit" />}
                             onClick={personalizarModelo}
                           >
                             Personalizar este painel
@@ -1344,7 +1337,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                                 </Botao>
                                 <BotaoIcone
                                   rotulo={`Excluir visão ${v.titulo}`}
-                                  icone={<DeleteOutlineRoundedIcon />}
+                                  icone={<Simbolo nome="delete" />}
                                   variante="texto"
                                   onClick={() =>
                                     confirmarLocal(
@@ -1415,7 +1408,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                                     variante="contorno"
                                     tamanho="pequeno"
                                     sx={{ height: 48 }}
-                                    icone={<EditRoundedIcon />}
+                                    icone={<Simbolo nome="edit" />}
                                     onClick={() => trocarAba("explorador")}
                                   >
                                     Adicionar gráficos
@@ -1425,7 +1418,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                                     tamanho="pequeno"
                                     sx={{ height: 48 }}
                                     disabled={personalizacao.paineis.length >= 50}
-                                    icone={<ContentCopyRoundedIcon />}
+                                    icone={<Simbolo nome="content_copy" />}
                                     onClick={() => {
                                       const copia = {
                                         ...painel,
@@ -1452,7 +1445,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                                     variante="destrutivo"
                                     tamanho="pequeno"
                                     sx={{ height: 48 }}
-                                    icone={<DeleteOutlineRoundedIcon />}
+                                    icone={<Simbolo nome="delete" />}
                                     onClick={() =>
                                       confirmarLocal(
                                         "Excluir painel?",
@@ -1567,7 +1560,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                         variante="contorno"
                         tamanho="pequeno"
                         sx={{ height: 48 }}
-                        icone={<DownloadRoundedIcon />}
+                        icone={<Simbolo nome="download" />}
                         onClick={() =>
                           confirmarExportacao(() =>
                             baixarBi(
@@ -1594,7 +1587,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                         variante="contorno"
                         tamanho="pequeno"
                         sx={{ height: 48 }}
-                        icone={<UploadRoundedIcon />}
+                        icone={<Simbolo nome="upload" />}
                         onClick={() => arquivo.current?.click()}
                       >
                         Importar configurações

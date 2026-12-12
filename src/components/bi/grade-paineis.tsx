@@ -2,12 +2,6 @@
 
 // Painéis com puxadores de toque, arraste, tamanho e alternativas completas por teclado.
 import { useRef, type CSSProperties, type PointerEvent as EventoPonteiro } from "react";
-import ArrowDownwardRoundedIcon from "@mui/icons-material/ArrowDownwardRounded";
-import ArrowUpwardRoundedIcon from "@mui/icons-material/ArrowUpwardRounded";
-import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
-import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
-import DragIndicatorRoundedIcon from "@mui/icons-material/DragIndicatorRounded";
-import OpenInFullRoundedIcon from "@mui/icons-material/OpenInFullRounded";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
@@ -17,6 +11,7 @@ import type { GraficoBi, PontoBi } from "@/domain/bi-analise";
 import type { PainelBi } from "@/domain/bi-personalizacao";
 import type { LinhaBi, RecursoBi } from "@/domain/bi";
 import type { RecorteBi } from "@/domain/bi-recortes";
+import { Simbolo } from "../ui/mui/simbolo";
 const LINHAS_VAZIAS: LinhaBi[] = [];
 const ALVO = { width: TOKENS_LAYOUT.alvoToque, height: TOKENS_LAYOUT.alvoToque } as const;
 export function GradePaineisBi({
@@ -182,7 +177,7 @@ export function GradePaineisBi({
                 <BotaoIcone
                   rotulo={`Mover ${g.titulo}`}
                   title="Arrastar ou usar as setas do teclado"
-                  icone={<DragIndicatorRoundedIcon />}
+                  icone={<Simbolo nome="drag_indicator" />}
                   variante="texto"
                   sx={{ ...ALVO, touchAction: "none", cursor: "grab" }}
                   onPointerDown={(e) => iniciar(e, g, "mover")}
@@ -202,7 +197,7 @@ export function GradePaineisBi({
                 />
                 <BotaoIcone
                   rotulo={`Subir ${g.titulo}`}
-                  icone={<ArrowUpwardRoundedIcon />}
+                  icone={<Simbolo nome="arrow_upward" />}
                   variante="texto"
                   disabled={!i}
                   sx={ALVO}
@@ -210,7 +205,7 @@ export function GradePaineisBi({
                 />
                 <BotaoIcone
                   rotulo={`Descer ${g.titulo}`}
-                  icone={<ArrowDownwardRoundedIcon />}
+                  icone={<Simbolo nome="arrow_downward" />}
                   variante="texto"
                   disabled={i === painel.graficos.length - 1}
                   sx={ALVO}
@@ -219,7 +214,7 @@ export function GradePaineisBi({
                 <BotaoIcone
                   rotulo={`Redimensionar ${g.titulo}`}
                   title="Arrastar; setas alteram largura e altura"
-                  icone={<OpenInFullRoundedIcon />}
+                  icone={<Simbolo nome="open_in_full" />}
                   variante="texto"
                   sx={{ ...ALVO, touchAction: "none", cursor: "nwse-resize" }}
                   onPointerDown={(e) => iniciar(e, g, "tamanho")}
@@ -249,7 +244,7 @@ export function GradePaineisBi({
                 </Botao>
                 <BotaoIcone
                   rotulo={`Duplicar ${g.titulo}`}
-                  icone={<ContentCopyRoundedIcon />}
+                  icone={<Simbolo nome="content_copy" />}
                   variante="texto"
                   disabled={painel.graficos.length >= 40}
                   sx={ALVO}
@@ -269,7 +264,7 @@ export function GradePaineisBi({
                 />
                 <BotaoIcone
                   rotulo={`Excluir ${g.titulo}`}
-                  icone={<DeleteOutlineRoundedIcon />}
+                  icone={<Simbolo nome="delete" />}
                   variante="destrutivo"
                   sx={ALVO}
                   onClick={() =>
