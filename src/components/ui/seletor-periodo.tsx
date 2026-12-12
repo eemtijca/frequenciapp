@@ -700,7 +700,7 @@ export function SeletorPeriodo({
           minWidth: 0,
           flexShrink: 0,
           fontWeight: 600,
-          whiteSpace: "nowrap",
+          overflowWrap: "break-word",
           fontVariantNumeric: "tabular-nums",
         }}
       >
@@ -716,7 +716,7 @@ export function SeletorPeriodo({
             minWidth: 0,
             flexShrink: 0,
             color: "text.secondary",
-            whiteSpace: "nowrap",
+            overflowWrap: "break-word",
           }}
         >
           {diaDaSemana ? (

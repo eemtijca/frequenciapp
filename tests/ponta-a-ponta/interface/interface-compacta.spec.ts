@@ -76,7 +76,7 @@ for (const [nome, largura, altura] of [
     await expect(barra).toHaveCSS("border-radius", raioDoBotao);
     const caixaInicial = await barra.boundingBox();
     const primeira = await linhas.first().boundingBox();
-    const referencia = await linhas.nth(largura <= 320 ? 3 : 5).boundingBox();
+    const referencia = await linhas.nth(largura <= 320 ? 2 : 5).boundingBox();
     if (!caixaInicial || !primeira || !referencia)
       throw new Error("A barra ou a lista não apareceu.");
     expect(primeira.height).toBeGreaterThanOrEqual(48);
