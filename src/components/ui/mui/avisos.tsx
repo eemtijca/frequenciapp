@@ -384,7 +384,9 @@ export function ProvedorAvisos() {
       }
     }
     for (const aviso of avisosAtuais) {
-      if (toast.isActive(aviso.chave)) continue;
+      // A guarda é o conjunto de criados: um toast ainda na fila interna do
+      // Toastify não está ativo, e chamá-lo de novo duplicaria a entrada.
+      if (criados.current.has(aviso.chave)) continue;
       criados.current.add(aviso.chave);
       toast(
         (conteudo) => (
