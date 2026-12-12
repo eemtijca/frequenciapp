@@ -89,6 +89,8 @@ html[data-mui-color-scheme="dark"] .Toastify__progress-bar--warning {
 .Toastify__toast-container {
   width: min(480px, calc(100vw - 32px));
   padding: 0;
+  /* Diálogos modais (zIndex 1300 do MUI) ficam acima dos avisos. */
+  --toastify-z-index: 1200;
 }
 
 .Toastify__toast-container--bottom-right {

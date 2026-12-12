@@ -1603,7 +1603,7 @@ export default function Aplicacao({
           maisAberto={folhaMaisAberta}
           maisPendente={pendencias.length > 0 || configuracaoPendente}
           aoAbrirMais={() => {
-            destinoAguardadoRef.current = null;
+            if (!destinoEmTrocaRef.current) destinoAguardadoRef.current = null;
             raizRef.current?.setAttribute("data-gaveta-aberta", "");
             setFolhaMaisAberta(true);
           }}

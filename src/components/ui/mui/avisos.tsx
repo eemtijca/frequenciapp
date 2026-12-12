@@ -16,6 +16,7 @@ import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
 import Typography from "@mui/material/Typography";
 import { ToastContainer, toast } from "react-toastify";
+import "./avisos.css";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { Simbolo } from "./simbolo";
 

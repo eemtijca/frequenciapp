@@ -210,7 +210,8 @@ function ConteudoConfiguracoes({
     const alturaRodape = "--altura-rodape-configuracoes";
     function atualizarRodape() {
       // Os avisos ficam no body. Um painel oculto não deve reservar espaço.
-      const altura = window.innerHeight - barra.getBoundingClientRect().top;
+      const retangulo = barra.getBoundingClientRect();
+      const altura = retangulo.height > 0 ? Math.max(0, window.innerHeight - retangulo.top) : 0;
       if (altura > 0) {
         document.body.style.setProperty(alturaRodape, `${Math.ceil(altura)}px`);
       } else {

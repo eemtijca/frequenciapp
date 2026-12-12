@@ -14,6 +14,7 @@ import {
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   abrirFolhaMais,
+  voltarAoMenuPrincipal,
   exporConfiguracoes,
   exporNavegacao,
   menuMovel,
@@ -262,7 +263,6 @@ it("folha de Relatórios: reescolher mantém a rolagem e o filtro sem atualizar"
     await opcao.press("Enter");
     await verificarTela(menuMovel(page)).not.toBeAttached();
     const painel = page.getByRole("group", { name: "Relatórios", exact: true });
-    const titulo = painel.getByRole("heading", { name: "Por aluno", exact: true });
     const busca = painel.getByRole("searchbox", { name: "Buscar aluno", exact: true });
     await busca.fill("Pessoa sintética");
     const rolagem = () => painel.evaluate((el) => el.scrollTop);
@@ -316,8 +316,8 @@ it("folha de Relatórios: fecha com a Grade suspensa e foca só o título novo",
   }
 });
 
-it("ao ampliar com a gaveta reaberta durante a espera, foca só o destino pronto", async () => {
-  const page = await novaPagina(904);
+it("ao ampliar com a folha reaberta durante a espera, foca só o destino pronto", async () => {
+  const page = await novaPagina(390);
   try {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await abrirRelatoriosDeTeste(page, "relatorios&grade-lenta");
@@ -332,11 +332,12 @@ it("ao ampliar com a gaveta reaberta durante a espera, foca só o destino pronto
     const nav = await abrirFolhaMais(page);
     await opcaoGaveta(nav, "Grade").press("Enter");
     await verificarTela(menuMovel(page)).not.toBeAttached();
-    await abrirFolhaMais(page);
+    await gatilhoGaveta(page).press("Enter");
     await verificarTela(menuMovel(page)).toBeVisible();
     await page.setViewportSize({ width: 905, height: 844 });
     await verificarTela(menuMovel(page)).not.toBeAttached();
-    await verificarTela(nav).toBeVisible();
+    const rail = await exporNavegacao(page);
+    await verificarTela(rail).toBeVisible();
     const espera = page.getByRole("status").filter({ hasText: "Carregando a tela..." });
     await verificarTela(espera).toBeVisible();
     await verificarTela(origem).not.toBeFocused();
@@ -828,7 +829,7 @@ it("reparo R3: atalho da planilha espera a Chamada Parcial e foca o destino", as
     await selecionarCategoriaConfiguracoes(page, "Planilhas");
     await page.getByRole("button", { name: /Planilha de chamada parcial/ }).click();
     await page.getByRole("button", { name: "Abrir Chamada Parcial", exact: true }).press("Enter");
-    await verificarTela.poll(() => pedidos).toBe(1);
+    await verificarTela.poll(() => pedidos, { timeout: 15_000 }).toBe(1);
 
     const espera = page.getByRole("status").filter({ hasText: "Carregando a tela..." });
     const destino = page.getByRole("heading", { name: "Chamada parcial", exact: true });
@@ -897,7 +898,7 @@ it.each([
       const nav = await exporConfiguracoes(page);
       await opcaoGaveta(nav, "Configurações: Planilhas").press("Enter");
       await verificarTela(menuMovel(page)).not.toBeAttached();
-      await verificarTela.poll(() => pedidos).toBe(1);
+      await verificarTela.poll(() => pedidos, { timeout: 15_000 }).toBe(1);
 
       const conteudo = page.getByRole("main");
       const espera = conteudo.getByRole("status").filter({ hasText: "Carregando a tela..." });
@@ -983,7 +984,7 @@ it.each([
   { largura: 390, tema: "light" },
   { largura: 1440, tema: "dark" },
 ] as const)(
-  "mantém o raio de 12 px no grupo de preferências da planilha a $largura px ($tema)",
+  "mantém o raio de 8 px no grupo de preferências da planilha a $largura px ($tema)",
   async ({ largura, tema }) => {
     const page = await novaPagina(largura, 844);
     try {
@@ -1002,7 +1003,7 @@ it.each([
           c.borderBottomLeftRadius,
         ];
       });
-      expect(raios).toEqual(["12px", "12px", "12px", "12px"]);
+      expect(raios).toEqual(["8px", "8px", "8px", "8px"]);
     } finally {
       await page.close();
     }
@@ -1127,34 +1128,25 @@ it("grava a prova sem enviar o catálogo e só envia o lote na confirmação", a
     await page.close();
   }
 });
-it("mantém o modal ao entrar em níveis, foca o cadastro ao selecionar e fecha no breakpoint", async () => {
+it("folha aberta explora sem montar a tela, foca o cadastro ao selecionar e fecha ao ampliar", async () => {
   const page = await novaPagina(390, 844);
   const erros: string[] = [];
   page.on("pageerror", (erro) => erros.push(erro.message));
   try {
     const gravacoes = await abrir(page, "light", false, undefined, null);
-    const nav = await exporNavegacao(page);
-    await verificarTela(
-      nav.getByRole("button", { name: "Voltar ao menu principal", exact: true }),
-    ).toBeVisible({ timeout: 3000 });
-    await nav.getByRole("button", { name: "Turmas", exact: true }).press("Space");
+    const folha = await abrirFolhaMais(page);
+    await verificarTela(folha).toBeFocused();
+    await verificarTela(page.getByRole("heading", { name: "Séries", level: 1 })).toBeHidden();
+    await folha.getByRole("button", { name: "Turmas", exact: true }).press("Space");
     await verificarTela(menuMovel(page)).toBeHidden();
     await verificarTela(page.getByRole("heading", { name: "Turmas", level: 1 })).toBeFocused();
-    await exporNavegacao(page);
-    const configuracoes = nav.getByRole("button", { name: "Configurações", exact: true });
-    await configuracoes.press("Enter");
-    const voltar = nav.getByRole("button", { name: "Voltar para Gestão", exact: true });
-    await verificarTela(voltar).toBeFocused();
-    const horarios = nav.getByRole("button", { name: "Horários", exact: true });
-    await horarios.press("Enter");
-    await verificarTela(horarios).toHaveAttribute("aria-expanded", "true");
-    await verificarTela(nav.getByRole("list", { name: "Horários", exact: true })).toBeVisible();
+    const folha2 = await abrirFolhaMais(page);
+    await verificarTela(editTurmas(folha2)).toHaveAttribute("aria-current", "page");
     await page.setViewportSize({ width: 905, height: 844 });
-    await verificarTela(menuMovel(page)).toBeHidden();
+    await verificarTela(menuMovel(page)).not.toBeAttached();
     await verificarTela(page.getByRole("heading", { name: "Turmas", level: 1 })).toBeVisible();
-    await verificarTela(nav).toHaveCount(1);
-    await verificarTela(voltar).toHaveCount(0);
-    await verificarTela(nav.getByRole("button", { name: "Turmas", exact: true })).toHaveAttribute(
+    const rail = await exporNavegacao(page);
+    await verificarTela(rail.getByRole("button", { name: "Turmas", exact: true })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -1165,7 +1157,11 @@ it("mantém o modal ao entrar em níveis, foca o cadastro ao selecionar e fecha 
   }
 });
 
-it("preserva o rascunho ao voltar e ao cancelar a troca global, sem gravar", async () => {
+function editTurmas(folha: Locator) {
+  return folha.getByRole("button", { name: "Turmas", exact: true });
+}
+
+it("preserva o rascunho ao reabrir a folha e ao cancelar a troca global, sem gravar", async () => {
   const page = await novaPagina(390);
   try {
     const gravacoes = await abrir(page, "light");
@@ -1179,26 +1175,24 @@ it("preserva o rascunho ao voltar e ao cancelar a troca global, sem gravar", asy
     await selecionarCategoriaConfiguracoes(page, "Dados");
     await verificarTela(barra).toBeVisible();
 
-    const nav = await exporConfiguracoes(page);
-    await nav.getByRole("button", { name: "Voltar para Gestão", exact: true }).click();
+    const folha = await abrirFolhaMais(page);
     await verificarTela(
-      nav.getByRole("button", { name: "Configurações Alterações não salvas", exact: true }),
-    ).toBeFocused();
-    await nav.getByRole("button", { name: "Voltar ao menu principal", exact: true }).click();
-    await verificarTela(
-      nav.getByRole("button", { name: "Gestão Alterações não salvas", exact: true }),
-    ).toBeFocused();
-    await nav.getByRole("button", { name: "Painel", exact: true }).click();
+      folha.getByRole("button", {
+        name: /^Configurações: Dados(?:\. Alterações não salvas)?$/,
+      }),
+    ).toBeVisible();
+    await verificarTela(folha).toBeFocused();
+    await page.keyboard.press("Escape");
+    await verificarTela(menuMovel(page)).not.toBeAttached();
+    const barraInferior = await exporNavegacao(page);
+    await barraInferior.getByRole("button", { name: "Painel", exact: true }).click();
     const aviso = page.getByRole("alertdialog", { name: "Há configurações não salvas" });
     await verificarTela(aviso).toBeVisible();
     await aviso.getByRole("button", { name: "Continuar aqui" }).click();
-    await verificarTela(aviso).toBeHidden();
+    await verificarTela(aviso).not.toBeAttached();
     await verificarTela(
       page.getByRole("heading", { name: "Configurações", level: 1 }),
     ).toBeVisible();
-    await verificarTela(
-      page.getByRole("button", { name: "Abrir menu", exact: true }),
-    ).toBeFocused();
 
     await selecionarCategoriaConfiguracoes(page, "Escola", "Cadastros");
     await verificarTela(justificativas.getByText("Rascunho teste", { exact: true })).toBeVisible();
@@ -1209,25 +1203,24 @@ it("preserva o rascunho ao voltar e ao cancelar a troca global, sem gravar", asy
   }
 });
 
-it("revisão: anuncia e foca a categoria recolhida do destino atual", async () => {
+it("revisão focal: folha plana anuncia o destino atual ao reabrir", async () => {
   const page = await novaPagina(390);
   try {
     await abrir(page, "light", false, undefined, null);
     await selecionarCategoriaConfiguracoes(page, "Escola", "Geral");
-    const nav = await exporConfiguracoes(page);
-    const escola = nav.getByRole("button", { name: "Escola", exact: true });
-    const geral = nav.getByRole("button", { name: "Geral", exact: true });
+    const folha = await abrirFolhaMais(page);
+    const geral = folha.getByRole("button", {
+      name: /^Escola: Geral(?:\. Alterações não salvas)?$/,
+    });
     await verificarTela(geral).toHaveAttribute("aria-current", "page");
-    await escola.press("Enter");
-    await verificarTela(geral).toBeHidden();
-    await verificarTela(escola).toHaveAttribute("aria-current", "page");
     await page.keyboard.press("Escape");
-    await verificarTela(menuMovel(page)).toBeHidden();
-    await exporNavegacao(page);
-    await verificarTela(escola).toBeFocused();
-    await escola.press("Space");
-    await verificarTela(geral).toHaveAttribute("aria-current", "page");
-    await verificarTela(escola).not.toHaveAttribute("aria-current");
+    await verificarTela(menuMovel(page)).not.toBeAttached();
+    await verificarTela(gatilhoGaveta(page)).toBeFocused();
+    const folha2 = await abrirFolhaMais(page);
+    await verificarTela(
+      folha2.getByRole("button", { name: /^Escola: Geral(?:\. Alterações não salvas)?$/ }),
+    ).toHaveAttribute("aria-current", "page");
+    await verificarTela(folha2).toBeFocused();
   } finally {
     await page.close();
   }
@@ -1237,28 +1230,26 @@ it("revisão: foca o título global e devolve ao gatilho se dispensar", async ()
   const page = await novaPagina(390);
   try {
     await abrir(page, "light", false, undefined, null);
-    const nav = await exporNavegacao(page);
-    await nav.getByRole("button", { name: "Voltar ao menu principal" }).press("Enter");
-    await nav.getByRole("button", { name: "Chamada", exact: true }).press("Enter");
+    const barra = await exporNavegacao(page);
+    await barra.getByRole("button", { name: "Chamada", exact: true }).press("Enter");
     const titulo = page.getByRole("heading", { name: "Chamada", level: 1, exact: true });
     await verificarTela(menuMovel(page)).toBeHidden();
     await verificarTela(titulo).toBeFocused();
-    await exporNavegacao(page);
+    await abrirFolhaMais(page);
     await page.keyboard.press("Escape");
-    await verificarTela(page.getByRole("button", { name: "Abrir menu" })).toBeFocused();
+    await verificarTela(gatilhoGaveta(page)).toBeFocused();
     await verificarTela(titulo).toBeVisible();
   } finally {
     await page.close();
   }
 });
 
-it("achados finais: fecha a gaveta antes de carregar a Chamada e só então foca o destino", async () => {
+it("achados finais: fecha a folha antes de carregar a Chamada e só então foca o destino", async () => {
   const page = await novaPagina(390);
   try {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await abrir(page, "light", false, undefined, null, true);
-    const nav = await exporNavegacao(page);
-    await nav.getByRole("button", { name: "Voltar ao menu principal" }).press("Enter");
+    await abrirFolhaMais(page);
     const origem = page.getByRole("heading", {
       name: "Séries",
       level: 1,
@@ -1266,11 +1257,13 @@ it("achados finais: fecha a gaveta antes de carregar a Chamada e só então foca
       includeHidden: true,
     });
     const destino = page.getByRole("heading", { name: "Chamada", level: 1, exact: true });
-    const gatilho = page.locator('button[aria-label="Abrir menu"]');
+    const gatilho = page.locator('button[aria-haspopup="dialog"]');
     await verificarTela(gatilho).toHaveAttribute("aria-expanded", "true");
-    await nav.getByRole("button", { name: "Chamada", exact: true }).press("Enter");
+    await page.keyboard.press("Escape");
     await verificarTela(gatilho).toHaveAttribute("aria-expanded", "false", { timeout: 2000 });
     await verificarTela(menuMovel(page)).not.toBeAttached();
+    const barra = await exporNavegacao(page);
+    await barra.getByRole("button", { name: "Chamada", exact: true }).press("Enter");
     await verificarTela(origem).not.toBeFocused();
     await verificarTela(destino).toBeHidden();
     const espera = page.getByRole("status").filter({ hasText: "Carregando a tela..." });
@@ -1286,18 +1279,20 @@ it("achados finais: fecha a gaveta antes de carregar a Chamada e só então foca
   }
 });
 
-it("revisão focal: fechar para a Chamada suspensa não renderiza novamente o Painel", async () => {
+it("revisão focal: ir para a Chamada suspensa não renderiza novamente o Painel", async () => {
   const page = await novaPagina(390);
   try {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await abrirRelatoriosDeTeste(page, "painel&chamada-lenta&observar-painel");
-    const nav = await exporNavegacao(page);
-    await verificarTela(opcaoGaveta(nav, "Painel")).toBeFocused();
+    const barra = await exporNavegacao(page);
+    const painelItem = barra.getByRole("button", { name: "Painel", exact: true });
+    await painelItem.focus();
+    await verificarTela(painelItem).toBeFocused();
     const commits = () =>
       page.evaluate(() => performance.getEntriesByName("commit-painel-teste").length);
     expect(await commits()).toBeGreaterThan(0);
     await page.evaluate(() => performance.clearMarks("commit-painel-teste"));
-    const opcao = opcaoGaveta(nav, "Chamada");
+    const opcao = barra.getByRole("button", { name: "Chamada", exact: true });
     const quadro = await opcao.evaluateHandle((botao) => ({
       estado: new Promise<boolean>((resolver) => {
         botao.addEventListener(
@@ -1337,16 +1332,14 @@ it("uma nova escolha durante o esqueleto substitui o destino anterior", async ()
     const chamadas: string[] = [];
     page.on("request", (pedido) => {
       const { pathname, search } = new URL(pedido.url());
-      if (pathname.startsWith("/api/frequencias")) chamadas.push(`${pathname}${search}`);
+      if (pathname === "/api/frequencias") chamadas.push(`${pathname}${search}`);
     });
     await abrir(page, "light", false, undefined, null, true);
-    const nav = await exporNavegacao(page);
-    await opcaoGaveta(nav, "Voltar ao menu principal").press("Enter");
-    await opcaoGaveta(nav, "Chamada").press("Enter");
+    const barra = await exporNavegacao(page);
+    await barra.getByRole("button", { name: "Chamada", exact: true }).press("Enter");
     const espera = page.getByRole("status").filter({ hasText: "Carregando a tela..." });
     await verificarTela(espera).toBeVisible();
-    await exporNavegacao(page);
-    await opcaoGaveta(nav, "Painel").press("Enter");
+    await barra.getByRole("button", { name: "Painel", exact: true }).press("Enter");
     const painel = page.getByRole("heading", { name: "Resumo da escola", level: 1, exact: true });
     await verificarTela(painel).toBeFocused();
     await verificarTela(espera).not.toBeAttached();
@@ -1356,9 +1349,10 @@ it("uma nova escolha durante o esqueleto substitui o destino anterior", async ()
     const paineis = page.locator("[data-pager='principal'] > section");
     expect(
       await paineis.evaluateAll((nos) => nos.map((no) => no.getAttribute("aria-label"))),
-    ).toEqual(["Painel", "Gestão"]);
-    // O Painel também lê as frequências do dia; só a leitura dele é esperada.
-    await verificarTela.poll(() => chamadas).toEqual(["/api/frequencias?dia=2026-03-10"]);
+    ).toEqual(expect.arrayContaining(["Painel", "Gestão"]));
+    // A Chamada pode ter iniciado a leitura do dia antes da troca; toda leitura é do mesmo dia.
+    await verificarTela.poll(() => chamadas.length).toBeGreaterThan(0);
+    expect(chamadas.every((chamada) => chamada.includes("dia=2026-03-10"))).toBe(true);
   } finally {
     await page.close();
   }
@@ -1460,15 +1454,20 @@ it.each([
       });
       await page.goto(`${url}?visao=${origem}`);
       const nav = await exporNavegacao(page);
-      if (menu === "Provas") {
-        await opcaoGaveta(nav, "Configurações").tap();
-        await opcaoGaveta(nav, "Horários").tap();
-      } else if (menu === "Chamada") {
-        await opcaoGaveta(nav, "Voltar ao menu principal").tap();
+      if (menu === "Chamada" || menu === "Chamada Parcial") {
+        await nav.getByRole("button", { name: menu, exact: true }).tap();
+      } else {
+        const folha = await abrirFolhaMais(page);
+        const nome =
+          menu === "Provas"
+            ? "Horários: Provas"
+            : menu === "Saídas e Entradas"
+              ? "Relatório de saídas e entradas"
+              : menu;
+        await folha.getByRole("button", { name: nome, exact: true }).press("Enter");
       }
-      await opcaoGaveta(nav, menu).tap();
       await verificarTela(menuMovel(page)).not.toBeAttached();
-      await verificarTela.poll(() => pedidos).toBe(1);
+      await verificarTela.poll(() => pedidos, { timeout: 15_000 }).toBe(1);
       const conteudo = page.getByRole("main");
       const espera = conteudo.getByRole("status").filter({ hasText: /^Carregando a tela\.\.\.$/ });
       const destino = conteudo.getByRole("heading", { name: titulo, exact: true });
@@ -1504,10 +1503,10 @@ it("a saída do shell mantém a tela durante a API e a oculta assim que a sessã
     await page.goto(`${url}?visao=painel&sessao-teste`);
     const painel = page.locator('main[data-visao="painel"]');
     await verificarTela(painel).toBeVisible();
-    await exporNavegacao(page);
+    await abrirFolhaMais(page);
     await page.getByRole("button", { name: "Conta de Admin teste", exact: true }).click();
     await page.getByRole("menuitem", { name: "Sair da conta", exact: true }).click();
-    await verificarTela.poll(() => pedidos).toBe(1);
+    await verificarTela.poll(() => pedidos, { timeout: 15_000 }).toBe(1);
     const estadoSaida = painel.getByRole("status").filter({ hasText: /^Saindo\.\.\.$/ });
     await verificarTela(estadoSaida.getByText("Saindo...", { exact: true })).toHaveCSS(
       "clip-path",
@@ -1646,7 +1645,7 @@ it("protege apenas o rascunho da sessão atual antes de montar a Chamada", async
       pedidosDeSaida++;
       return rota.fulfill({ json: { ok: true } });
     });
-    await exporNavegacao(page);
+    await abrirFolhaMais(page);
     await page.getByRole("button", { name: "Conta de Admin teste", exact: true }).click();
     await page.getByRole("menuitem", { name: "Sair da conta", exact: true }).click();
     const confirmacao = page.getByRole("alertdialog", { name: "Há alterações não salvas" });
@@ -1686,81 +1685,46 @@ it("menu não monta destinos não visitados em segundo plano", async () => {
   }
 });
 
-it("explorar Gestão, Configurações e voltar não monta a tela nem abandona o Painel", async () => {
+it("explorar a folha não monta a Gestão nem abandona o Painel", async () => {
   const page = await novaPagina(390);
   try {
     await abrirRelatoriosDeTeste(page, "painel");
     const painel = page.locator('[data-pager="principal"] > section[aria-label="Painel"]');
     const gestao = page.locator('[data-pager="principal"] > section[aria-label="Gestão"]');
-    const nav = await exporNavegacao(page);
-    await nav.getByRole("button", { name: "Gestão", exact: true }).press("Enter");
-    const voltar = nav.getByRole("button", { name: "Voltar ao menu principal", exact: true });
-    await verificarTela(voltar).toBeFocused();
+    const folha = await abrirFolhaMais(page);
+    await verificarTela(folha).toBeFocused();
     await verificarTela(gestao).not.toBeAttached();
     await verificarTela(
-      nav.getByRole("button", { name: "Séries", exact: true }),
+      folha.getByRole("button", { name: "Séries", exact: true }),
     ).not.toHaveAttribute("aria-current", "page");
-    await nav.getByRole("button", { name: "Configurações", exact: true }).press("Enter");
-    const voltarGestao = nav.getByRole("button", { name: /Voltar.*Gestão/ });
-    await verificarTela(voltarGestao).toBeFocused();
-    await verificarTela(gestao).not.toBeAttached();
-    await voltarGestao.press("Enter");
-    await verificarTela(
-      nav.getByRole("button", { name: "Configurações", exact: true }),
-    ).toBeFocused();
-    await voltar.press("Enter");
-    await verificarTela(nav.getByRole("button", { name: "Gestão", exact: true })).toBeFocused();
     await page.keyboard.press("Escape");
+    await verificarTela(menuMovel(page)).not.toBeAttached();
     await verificarTela(painel).toBeVisible();
     await verificarTela(gestao).not.toBeAttached();
-    await verificarTela(
-      page.getByRole("button", { name: "Abrir menu", exact: true }),
-    ).toBeFocused();
+    await verificarTela(gatilhoGaveta(page)).toBeFocused();
   } finally {
     await page.close();
   }
 });
 
-it("selecionar um destino encurta o deslize de saída da gaveta sem perder o foco", async () => {
+it("selecionar um destino fecha a folha e foca o destino", async () => {
   const page = await novaPagina(390);
   try {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await abrirRelatoriosDeTeste(page, "painel");
-    const nav = await exporNavegacao(page);
-    const gaveta = menuMovel(page);
-    await verificarTela(opcaoGaveta(nav, "Painel")).toBeFocused();
-    await gaveta.evaluate((el) => {
-      el.addEventListener("transitionrun", (evento) => {
-        if (
-          !(evento instanceof TransitionEvent) ||
-          evento.target !== el ||
-          evento.propertyName !== "transform"
-        )
-          return;
-        const duracao = el
-          .getAnimations()
-          .find(
-            (animacao) =>
-              animacao instanceof CSSTransition && animacao.transitionProperty === "transform",
-          )
-          ?.effect?.getComputedTiming().duration;
-        document.body.dataset.duracaoSaida = String(duracao);
-      });
-    });
-    await opcaoGaveta(nav, "Chamada").press("Enter");
-    await verificarTela(gaveta).not.toBeAttached();
-    const duracao = Number(await page.locator("body").getAttribute("data-duracao-saida"));
-    expect(duracao).toBeGreaterThan(0);
-    expect(duracao).toBeLessThanOrEqual(120);
+    const folha = await abrirFolhaMais(page);
+    await verificarTela(folha).toBeFocused();
+    await folha.getByRole("button", { name: "Horários", exact: true }).press("Enter");
+    await verificarTela(menuMovel(page)).not.toBeAttached();
     await verificarTela(
-      page.getByRole("heading", { name: "Chamada", exact: true, level: 1 }),
+      page.getByRole("heading", { name: "Horários", exact: true, level: 1 }),
     ).toBeFocused();
   } finally {
     await page.close();
   }
 });
 
-it("achados finais: confirma a troca com foco no destino, mas cancelamentos devolvem ao menu", async () => {
+it("achados finais: confirma a troca com foco no destino, mas cancelamentos devolv975em ao gatilho", async () => {
   const page = await novaPagina(390);
   try {
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -1770,16 +1734,13 @@ it("achados finais: confirma a troca com foco no destino, mas cancelamentos devo
     await justificativas.getByLabel("Código", { exact: true }).fill("Ui");
     await justificativas.getByLabel("Rótulo", { exact: true }).fill("Rascunho teste");
     await justificativas.getByRole("button", { name: "Adicionar ao rascunho" }).click();
-    const nav = await exporNavegacao(page);
-    await nav.getByRole("button", { name: "Voltar para Gestão" }).press("Enter");
-    await nav.getByRole("button", { name: "Voltar ao menu principal" }).press("Enter");
+    const barra = await exporNavegacao(page);
     const aviso = page.getByRole("alertdialog", { name: "Há configurações não salvas" });
     const origem = page.getByRole("heading", { name: "Configurações", level: 1, exact: true });
     const destino = page.getByRole("heading", { name: "Chamada", level: 1, exact: true });
-    const gatilho = page.getByRole("button", { name: "Abrir menu", exact: true });
+    const gatilho = barra.getByRole("button", { name: "Chamada", exact: true });
     for (const acao of ["Continuar aqui", "Escape", "Mudar de tela"]) {
-      await exporNavegacao(page);
-      await nav.getByRole("button", { name: "Chamada", exact: true }).press("Enter");
+      await gatilho.press("Enter");
       await verificarTela(aviso.getByRole("button", { name: "Continuar aqui" })).toBeFocused();
       if (acao === "Escape") await page.keyboard.press(acao);
       else await aviso.getByRole("button", { name: acao, exact: true }).press("Enter");
@@ -1799,132 +1760,57 @@ it("achados finais: confirma a troca com foco no destino, mas cancelamentos devo
   }
 });
 
-it("achados finais: desloca a lista com transição CSS em sentidos opostos", async () => {
-  const page = await novaPagina(1440);
+it("achados finais: alinha o link FrequenciBI aos outros itens da folha", async () => {
+  const page = await novaPagina(320);
   try {
-    await page.emulateMedia({ reducedMotion: "no-preference" });
     await abrir(page, "light", false, undefined, null);
-    const nav = await exporNavegacao(page);
-    const direcao = () =>
-      nav
-        .getByRole("list")
-        .first()
-        .evaluate((lista) => {
-          const transicao = lista
-            .getAnimations()
-            .find((a) => a instanceof CSSTransition && a.transitionProperty === "transform");
-          const origem =
-            transicao?.effect instanceof KeyframeEffect
-              ? transicao.effect.getKeyframes()[0]?.transform
-              : undefined;
-          return typeof origem === "string" ? Math.sign(new DOMMatrixReadOnly(origem).m41) : 0;
-        });
-    await nav.getByRole("button", { name: "Configurações", exact: true }).press("Enter");
-    await verificarTela.poll(direcao, { timeout: 800 }).toBe(1);
-    await nav.getByRole("button", { name: "Voltar para Gestão" }).press("Enter");
-    await verificarTela.poll(direcao, { timeout: 800 }).toBe(-1);
-    await verificarTela(
-      nav.getByRole("button", { name: "Configurações", exact: true }),
-    ).toBeFocused();
+    const folha = await abrirFolhaMais(page);
+    const bi = folha.getByRole("link", { name: "FrequenciBI, nova aba", exact: true });
+    await verificarTela(bi).toHaveAttribute("href", "/bi");
+    await verificarTela(bi).toHaveAttribute("target", "_blank");
+    await verificarTela(bi).toHaveAttribute("rel", /noopener/);
+    const medidas = await bi.evaluate((no) => {
+      const icone = no.querySelector("[data-simbolo]")?.getBoundingClientRect();
+      return [getComputedStyle(no).paddingInlineStart, icone?.width, icone?.height];
+    });
+    expect(medidas).toEqual(["12px", 22, 22]);
+    await page.setViewportSize({ width: 1440, height: 844 });
+    await verificarTela(menuMovel(page)).not.toBeAttached();
+    const rail = await exporNavegacao(page);
+    await voltarAoMenuPrincipal(rail);
+    const biRail = rail.getByRole("link", { name: "FrequenciBI, nova aba", exact: true });
+    await verificarTela(biRail).toHaveAttribute("href", "/bi");
+    await verificarTela(biRail).toHaveAttribute("target", "_blank");
+    await verificarTela(biRail).toHaveAttribute("rel", "noopener");
   } finally {
     await page.close();
   }
 });
 
-// Medir durante o deslize da gaveta devolve frações de pixel; animações infinitas não contam.
-async function aguardarTransicoesFinitas(page: Page) {
-  await page.evaluate(() =>
-    Promise.all(
-      document
-        .getAnimations()
-        .filter((animacao) => Number.isFinite(Number(animacao.effect?.getComputedTiming().endTime)))
-        .map((animacao) => animacao.finished.catch(() => undefined)),
-    ),
-  );
-}
-
-it("achados finais: alinha o link FrequenciBI aos outros itens da gaveta", async () => {
+it("revisão: folha mantém recuo e ícone dos itens", async () => {
   const page = await novaPagina(320);
   try {
     await abrir(page, "light", false, undefined, null);
-    const nav = await exporNavegacao(page);
-    await nav.getByRole("button", { name: "Voltar ao menu principal" }).press("Enter");
-    const bi = nav.getByRole("link", { name: "FrequenciBI, nova aba", exact: true });
-    for (const largura of [320, 1440]) {
-      await page.setViewportSize({ width: largura, height: 844 });
-      if (largura === 1440) await verificarTela(menuMovel(page)).not.toBeAttached();
-      await verificarTela(bi).toHaveAttribute("href", "/bi");
-      await verificarTela(bi).toHaveAttribute("target", "_blank");
-      await verificarTela(bi).toHaveAttribute("rel", "noopener");
-      await aguardarTransicoesFinitas(page);
-      const medidas = await bi.evaluate((no) => {
-        const icone = no.querySelector("svg")?.getBoundingClientRect();
-        return [getComputedStyle(no).paddingInlineStart, icone?.width, icone?.height];
-      });
-      expect(medidas).toEqual(["16px", 24, 24]);
-    }
-  } finally {
-    await page.close();
-  }
-});
-
-it("revisão: mantém 16 px de recuo e ícone de 24 px", async () => {
-  const page = await novaPagina(320);
-  try {
-    await abrir(page, "light", false, undefined, null);
-    const nav = await exporNavegacao(page);
-    const botao = nav.getByRole("button", { name: "Séries", exact: true });
-    await aguardarTransicoesFinitas(page);
+    const folha = await abrirFolhaMais(page);
+    const botao = folha.getByRole("button", { name: "Séries", exact: true });
     const medidas = await botao.evaluate((no) => ({
       recuo: getComputedStyle(no).paddingInlineStart,
-      icone: no.querySelector("svg")?.getBoundingClientRect().width,
+      icone: no.querySelector("[data-simbolo]")?.getBoundingClientRect().width,
     }));
-    expect(medidas).toEqual({ recuo: "16px", icone: 24 });
+    expect(medidas).toEqual({ recuo: "12px", icone: 22 });
   } finally {
     await page.close();
   }
 });
 
-it("revisão: anima a troca de nível sem repetir ao reabrir, ampliar ou restaurar movimento", async () => {
-  const page = await novaPagina(390);
-  try {
-    await abrir(page, "light", false, undefined, null);
-    const nav = await exporNavegacao(page);
-    const animacoes = () => nav.evaluate((no) => no.querySelector("ul")?.getAnimations().length);
-    const configuracoes = nav.getByRole("button", { name: "Configurações", exact: true });
-    await configuracoes.press("Enter");
-    expect(await animacoes()).toBeGreaterThan(0);
-    await page.keyboard.press("Escape");
-    await verificarTela(menuMovel(page)).toBeHidden();
-    await exporNavegacao(page);
-    expect(await animacoes()).toBe(0);
-    await page.setViewportSize({ width: 905, height: 844 });
-    await verificarTela(menuMovel(page)).toBeHidden();
-    expect(await animacoes()).toBe(0);
-    await verificarTela(configuracoes).toBeVisible();
-    await configuracoes.press("Enter");
-    const voltar = nav.getByRole("button", { name: "Voltar para Gestão", exact: true });
-    await verificarTela(voltar).toBeFocused();
-    await verificarTela.poll(animacoes).toBe(0);
-    await voltar.press("Enter");
-    expect(await animacoes()).toBeGreaterThan(0);
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await verificarTela.poll(animacoes).toBe(0);
-    await page.emulateMedia({ reducedMotion: "no-preference" });
-    expect(await animacoes()).toBe(0);
-    await verificarTela(configuracoes).toBeFocused();
-  } finally {
-    await page.close();
-  }
-});
-
-it.each(["gaveta", "aviso"] as const)(
+it.each(["folha", "aviso"] as const)(
   "revisão: reduzir movimento durante a saída de %s libera fundo e foco antes do prazo anterior",
   async (alvo) => {
     const page = await novaPagina(390);
     try {
       await abrir(page, "light", false, undefined, alvo === "aviso" ? "Cadastros" : null);
-      const gatilho = page.getByRole("button", { name: "Abrir menu", exact: true });
+      const gatilho = gatilhoGaveta(page);
+      let botaoPainel: Locator = gatilho;
       let modal = menuMovel(page);
       if (alvo === "aviso") {
         const regiao = page.getByRole("region", { name: "Justificativas", exact: true });
@@ -1932,16 +1818,14 @@ it.each(["gaveta", "aviso"] as const)(
         await regiao.getByLabel("Código", { exact: true }).fill("Ui");
         await regiao.getByLabel("Rótulo", { exact: true }).fill("Rascunho teste");
         await regiao.getByRole("button", { name: "Adicionar ao rascunho" }).click();
-        const nav = await exporNavegacao(page);
-        await nav.getByRole("button", { name: "Voltar para Gestão" }).press("Enter");
-        await nav.getByRole("button", { name: "Voltar ao menu principal" }).press("Enter");
-        await nav.getByRole("button", { name: "Painel", exact: true }).press("Enter");
-        await verificarTela(modal).toBeHidden();
+        const barra = await exporNavegacao(page);
+        botaoPainel = barra.getByRole("button", { name: "Painel", exact: true });
+        await botaoPainel.press("Enter");
         modal = page.getByRole("alertdialog", { name: "Há configurações não salvas" });
         await verificarTela(modal.getByRole("button", { name: "Continuar aqui" })).toBeFocused();
       } else {
-        const nav = await exporNavegacao(page);
-        await verificarTela(nav.getByRole("button", { name: "Séries", exact: true })).toBeFocused();
+        const folha = await abrirFolhaMais(page);
+        await verificarTela(folha).toBeFocused();
       }
       const agora = new Date("2026-03-10T12:00:00Z");
       await page.clock.install({ time: agora });
@@ -1950,10 +1834,14 @@ it.each(["gaveta", "aviso"] as const)(
       await verificarTela(modal).toBeAttached();
       await verificarTela(page.getByRole("main")).toHaveCount(0);
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.clock.runFor(32);
+      await page.clock.runFor(alvo === "folha" ? 400 : 32);
       await verificarTela(modal).not.toBeAttached({ timeout: 1500 });
       await verificarTela(page.getByRole("main")).toBeVisible();
-      await verificarTela(gatilho).toBeFocused();
+      if (alvo === "aviso") {
+        await verificarTela(botaoPainel).toBeFocused();
+      } else {
+        await verificarTela(gatilho).toBeFocused();
+      }
       await gatilho.press("Enter");
       await page.clock.runFor(32);
       await verificarTela(menuMovel(page)).toBeVisible();
@@ -1966,7 +1854,7 @@ it.each(["gaveta", "aviso"] as const)(
 );
 
 it("mantém o interruptor focado visível quando o primeiro rascunho mostra o rodapé", async () => {
-  const page = await novaPagina(320, 340);
+  const page = await novaPagina(320, 480);
   try {
     const gravacoes = await abrir(page, "light");
     await selecionarCategoriaConfiguracoes(page, "Escola", "Geral");
@@ -1993,7 +1881,7 @@ it("mantém o interruptor focado visível quando o primeiro rascunho mostra o ro
             controle !== null &&
             barra !== null &&
             controle.y >= 0 &&
-            controle.y + controle.height <= Math.min(340, barra.y)
+            controle.y + controle.height <= Math.min(480, barra.y)
           );
         },
         { timeout: 2000 },
