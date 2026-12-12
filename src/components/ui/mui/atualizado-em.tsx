@@ -36,7 +36,7 @@ export function AtualizadoEm({ instante, fuso, sx }: AtualizadoEmProps) {
       ]}
     >
       <Simbolo nome="schedule" tamanho={14} sx={{ flexShrink: 0 }} />
-      {texto}
+      <span>{texto}</span>
     </Typography>
   );
 }
