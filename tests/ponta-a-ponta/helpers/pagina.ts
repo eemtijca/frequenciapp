@@ -358,16 +358,71 @@ export async function desbloquearChamada(secao: Locator): Promise<void> {
  */
 export async function liberarSabadoSeNecessario(secao: Locator): Promise<void> {
   const liberar = secao.getByRole("button", { name: "Desbloquear sábado letivo", exact: true });
-  if (!(await liberar.isVisible().catch(() => false))) return;
-  const jaLiberado = secao.getByRole("button", { name: "Sábado letivo", exact: true });
-  // Depois de recarregar, o botão aparece desabilitado enquanto a chamada é lida.
+  // Durante a leitura da turma o botão ainda não existe e a lista pode
+  // aparecer antes dele; desistir nesse intervalo deixa o sábado bloqueado.
+  // A sondagem lê o estado numa única passagem pelo DOM para que a lista e
+  // o rodapé não sejam observados em commits diferentes: ela termina quando
+  // o botão aparece ou quando a chamada pronta dispensa o botão (dia comum
+  // com o rodapé fora do carregamento, estado vazio ou resumo da semana).
+  let estado = "";
   await expect
-    .poll(async () => {
-      if (await jaLiberado.isVisible().catch(() => false)) return "liberado";
-      return (await liberar.isEnabled().catch(() => false)) ? "liberar" : "aguardando";
-    })
+    .poll(
+      async () => {
+        estado = await secao.evaluate((el) => {
+          const visivel = (alvo: Element | null): boolean => {
+            if (!alvo) return false;
+            const estilo = getComputedStyle(alvo);
+            return (
+              estilo.display !== "none" &&
+              estilo.visibility !== "hidden" &&
+              alvo.getClientRects().length > 0
+            );
+          };
+          const texto = (alvo: Element): string =>
+            (alvo.textContent ?? "").replace(/\s+/g, " ").trim();
+          const nomeDoBotao = (botao: Element): string => {
+            const rotulo = botao.getAttribute("aria-label");
+            if (rotulo) return rotulo.trim();
+            // O glifo da fonte de símbolos tem texto próprio e sai do nome acessível.
+            const copia = botao.cloneNode(true) as Element;
+            copia.querySelectorAll("[data-simbolo]").forEach((icone) => icone.remove());
+            return texto(copia);
+          };
+          const botoes = [...el.querySelectorAll("button")];
+          if (botoes.some((botao) => visivel(botao) && nomeDoBotao(botao) === "Sábado letivo"))
+            return "liberado";
+          if (
+            botoes.some(
+              (botao) => visivel(botao) && nomeDoBotao(botao) === "Desbloquear sábado letivo",
+            )
+          )
+            return "liberar";
+          const rodape = el.querySelector('footer[aria-label="Barra de salvamento"]');
+          const textoRodape = rodape ? texto(rodape) : "";
+          if (textoRodape.includes("Carregando...") || textoRodape.includes("Sábado bloqueado"))
+            return "";
+          if (textoRodape.includes("Falha ao carregar")) return "comum";
+          if (visivel(el.querySelector('[aria-label="Resumo da semana"]'))) return "comum";
+          if (visivel(el.querySelector('ul[aria-label="Alunos da chamada"]'))) return "comum";
+          const vazio = [...el.querySelectorAll("*")].some(
+            (alvo) =>
+              alvo.children.length === 0 &&
+              visivel(alvo) &&
+              (texto(alvo) === "Nenhum aluno ativo nesta turma" ||
+                texto(alvo) === "Nenhuma turma cadastrada"),
+          );
+          return vazio ? "comum" : "";
+        });
+        return estado;
+      },
+      { timeout: 15_000 },
+    )
+    .not.toBe("");
+  if (estado !== "liberar") return;
+  // O botão pode aparecer desabilitado enquanto a leitura não termina.
+  await expect
+    .poll(async () => ((await liberar.isEnabled().catch(() => false)) ? "liberar" : "aguardando"))
     .not.toBe("aguardando");
-  if (await jaLiberado.isVisible().catch(() => false)) return;
   await liberar.click();
   const dialogo = secao
     .page()
@@ -458,13 +513,24 @@ export async function escolherTurmaNaChamada(secao: Locator, nome: RegExp): Prom
   const gatilho = grupo.getByRole("button", { name: "Turmas", exact: true });
   if ((await gatilho.getAttribute("aria-expanded")) !== "true") await gatilho.click();
   const turma = grupo.getByRole("button", { name: nome }).first();
-  if (!(await turma.isVisible().catch(() => false))) {
-    const series = grupo.locator("button[aria-expanded][aria-pressed]");
-    const total = await series.count();
-    for (let indice = 0; indice < total; indice++) {
-      const serie = series.nth(indice);
-      if ((await serie.getAttribute("aria-expanded")) !== "true") await serie.click();
-      if (await turma.isVisible().catch(() => false)) break;
+  const visivel = async () => turma.isVisible().catch(() => false);
+  if (!(await visivel())) {
+    // Clicar numa série seleciona a primeira turma dela e dispara a leitura
+    // da chamada, que trava as demais séries por instantes; a nova rodada
+    // cobre o clique perdido nesse intervalo.
+    for (let rodada = 0; rodada < 2 && !(await visivel()); rodada++) {
+      const series = grupo.locator("button[aria-expanded][aria-pressed]");
+      const total = await series.count();
+      for (let indice = 0; indice < total; indice++) {
+        const serie = series.nth(indice);
+        if ((await serie.getAttribute("aria-expanded")) !== "true") await serie.click();
+        try {
+          await expect.poll(visivel, { timeout: 10_000 }).toBe(true);
+        } catch {
+          // A turma segue oculta: a rodada continua para a próxima série.
+        }
+        if (await visivel()) break;
+      }
     }
   }
   await turma.click();

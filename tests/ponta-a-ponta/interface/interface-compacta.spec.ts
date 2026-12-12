@@ -101,7 +101,15 @@ for (const [nome, largura, altura] of [
       expect(caixaInicial.y - fimDosControles).toBeCloseTo(8, 0);
       expect(referencia.y + referencia.height).toBeLessThanOrEqual(altura);
     } else {
-      expect(referencia.y + referencia.height).toBeLessThanOrEqual(caixaInicial.y);
+      // No sábado o botão de liberação ocupa uma linha sobre a lista; a
+      // referência desce na mesma medida sem ficar sob a barra de salvamento.
+      const sabado = chamada.getByRole("button", {
+        name: /^Desbloquear sábado letivo$|^Sábado letivo$/,
+      });
+      const alturaSabado = (await sabado.isVisible().catch(() => false))
+        ? ((await sabado.boundingBox())?.height ?? 0) + 8
+        : 0;
+      expect(referencia.y + referencia.height).toBeLessThanOrEqual(caixaInicial.y + alturaSabado);
     }
     expect(caixaInicial.height).toBeLessThan(84);
     await expect(chamada.getByText("E2E Ano A", { exact: true })).toBeVisible();
