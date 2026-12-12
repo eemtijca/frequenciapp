@@ -200,7 +200,11 @@ function BarraSalvamento({ children, ref }: { children: ReactNode; ref: Ref<HTML
       elevation={0}
       sx={(theme) => ({
         position: { xs: "sticky", lg: "static" },
-        bottom: { xs: "var(--reserva-aviso-chamada, 0px)", lg: "auto" },
+        bottom: {
+          xs: `calc(var(--reserva-aviso-chamada, 0px) + ${TOKENS_LAYOUT.barra.inferior}px + env(safe-area-inset-bottom, 0px))`,
+          md: "var(--reserva-aviso-chamada, 0px)",
+          lg: "auto",
+        },
         zIndex: theme.zIndex.appBar,
         display: "flex",
         alignItems: "center",
