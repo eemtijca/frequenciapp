@@ -4,7 +4,6 @@ import { expect, test } from "@playwright/test";
 import { criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import {
   abrirFolhaMais,
-  abrirNavegacao,
   aguardarHidratacao,
   painelAtivoDaVisao,
   trocarVisao,
