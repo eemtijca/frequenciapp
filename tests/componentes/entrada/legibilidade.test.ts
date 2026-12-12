@@ -127,8 +127,7 @@ it.each([
     expect(antes.x).toBeGreaterThanOrEqual(0);
     expect(depois.x + depois.width).toBeLessThanOrEqual(largura + 0.05);
     const dataVisivel = await seletor
-      .locator(":scope > span")
-      .first()
+      .locator(":scope > span.numerais-tabulares")
       .evaluate((el) => ({
         texto: (el as HTMLElement).innerText,
         largura: el.clientWidth,
