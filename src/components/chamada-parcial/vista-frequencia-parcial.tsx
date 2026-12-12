@@ -153,6 +153,17 @@ function estiloAcaoBase(tema: Theme) {
   };
 }
 
+function iniciaisDe(nome: string): string {
+  return nome
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((parte) => parte.charAt(0))
+    .join("")
+    .toUpperCase();
+}
+
 const ESTILO_ACAO = (tema: Theme) => estiloAcaoBase(tema);
 
 const ESTILO_COLUNA_ALUNO = {
@@ -1057,18 +1068,41 @@ export default function VistaFrequenciaParcial({
                         scope="row"
                         sx={{ ...ESTILO_COLUNA_ALUNO, fontWeight: 400 }}
                       >
-                        <Typography
-                          component="span"
-                          variant="body2"
-                          sx={{
-                            display: "block",
-                            maxWidth: 240,
-                            overflowWrap: "anywhere",
-                            fontWeight: 600,
-                          }}
-                        >
-                          {aluno.nome}
-                        </Typography>
+                        <Box sx={{ display: "flex", alignItems: "center", gap: 1.25 }}>
+                          <Box
+                            aria-hidden="true"
+                            sx={(tema: Theme) => ({
+                              width: 36,
+                              height: 36,
+                              borderRadius: "50%",
+                              display: "grid",
+                              placeItems: "center",
+                              flexShrink: 0,
+                              fontSize: 12,
+                              fontWeight: 600,
+                              backgroundColor: "#EBEFE9",
+                              color: "#3F4942",
+                              ...tema.applyStyles("dark", {
+                                backgroundColor: "#272B28",
+                                color: "#BFC9C0",
+                              }),
+                            })}
+                          >
+                            {iniciaisDe(aluno.nome)}
+                          </Box>
+                          <Typography
+                            component="span"
+                            variant="body2"
+                            sx={{
+                              display: "block",
+                              maxWidth: 240,
+                              overflowWrap: "anywhere",
+                              fontWeight: 600,
+                            }}
+                          >
+                            {aluno.nome}
+                          </Typography>
+                        </Box>
                         {aluno.desistente ? (
                           <Typography
                             component="span"
@@ -1110,6 +1144,28 @@ export default function VistaFrequenciaParcial({
                           alignItems: "flex-start",
                         }}
                       >
+                        <Box
+                          aria-hidden="true"
+                          sx={(tema: Theme) => ({
+                            width: 36,
+                            height: 36,
+                            borderRadius: "50%",
+                            display: "grid",
+                            placeItems: "center",
+                            flexShrink: 0,
+                            alignSelf: "center",
+                            fontSize: 12,
+                            fontWeight: 600,
+                            backgroundColor: "#EBEFE9",
+                            color: "#3F4942",
+                            ...tema.applyStyles("dark", {
+                              backgroundColor: "#272B28",
+                              color: "#BFC9C0",
+                            }),
+                          })}
+                        >
+                          {iniciaisDe(aluno.nome)}
+                        </Box>
                         <Box sx={{ minWidth: 0, flex: 1 }}>
                           <Typography component="h2" variant="body2" sx={{ fontWeight: 600 }}>
                             {aluno.nome}
