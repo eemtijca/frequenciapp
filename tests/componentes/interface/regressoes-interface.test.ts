@@ -301,9 +301,15 @@ it.each(["light", "dark"] as const)(
           name: estado === "F" ? /^Falta:/ : /^Falta justificada:/,
         });
         await verificar(marca).toBeVisible();
-        const contraste = await medirContraste(marca);
-        expect(contraste.texto).toBeGreaterThanOrEqual(4.5);
-        if (estado === "F") expect(contraste.superficie).toBeGreaterThanOrEqual(3);
+        // A cor do botão transiciona ao pressionar; aguarda estabilizar antes de medir.
+        await verificar
+          .poll(async () => (await medirContraste(marca)).texto, { timeout: 10_000 })
+          .toBeGreaterThanOrEqual(4.5);
+        if (estado === "F") {
+          await verificar
+            .poll(async () => (await medirContraste(marca)).superficie, { timeout: 10_000 })
+            .toBeGreaterThanOrEqual(3);
+        }
       };
       await conferirMarca("F");
       await page.getByRole("combobox", { name: "Justificativa da falta de Aluno teste" }).click();
