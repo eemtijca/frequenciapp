@@ -470,7 +470,13 @@ export default function VistaPainel({
         titulo="Resumo da escola"
         descricao="Acompanhe a frequência diária, cobertura das chamadas e faltas por série."
         acoes={
-          <Stack spacing={0.75} sx={{ alignItems: { xs: "stretch", sm: "flex-end" } }}>
+          <Stack
+            spacing={0.75}
+            sx={{
+              alignItems: { xs: "stretch", sm: "flex-end" },
+              width: { xs: "100%", sm: "auto" },
+            }}
+          >
             <Stack
               direction="row"
               spacing={1}
