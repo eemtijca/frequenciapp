@@ -210,7 +210,7 @@ function ConteudoConfiguracoes({
     const alturaRodape = "--altura-rodape-configuracoes";
     function atualizarRodape() {
       // Os avisos ficam no body. Um painel oculto não deve reservar espaço.
-      const altura = barra.getBoundingClientRect().height;
+      const altura = window.innerHeight - barra.getBoundingClientRect().top;
       if (altura > 0) {
         document.body.style.setProperty(alturaRodape, `${Math.ceil(altura)}px`);
       } else {
@@ -1524,7 +1524,10 @@ function ConteudoConfiguracoes({
           variant="outlined"
           sx={{
             position: "sticky",
-            bottom: "max(8px, env(safe-area-inset-bottom))",
+            bottom: {
+              xs: `calc(${TOKENS_LAYOUT.barra.inferior}px + max(8px, env(safe-area-inset-bottom)))`,
+              md: "max(8px, env(safe-area-inset-bottom))",
+            },
             zIndex: 20,
             minWidth: 0,
             px: { xs: 1, sm: 2 },
