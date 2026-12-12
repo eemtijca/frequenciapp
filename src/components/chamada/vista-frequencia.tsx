@@ -2368,12 +2368,7 @@ export default function VistaFrequencia({
                                         borderRadius: 1,
                                         color: "text.primary",
                                         textAlign: "left",
-                                        "&::after": {
-                                          content: '""',
-                                          position: "absolute",
-                                          inset: 0,
-                                        },
-                                        "&.Mui-focusVisible::after": {
+                                        "&:focus-visible": {
                                           outline: `3px solid ${tema.vars.palette.primary.main}`,
                                           outlineOffset: -3,
                                         },
