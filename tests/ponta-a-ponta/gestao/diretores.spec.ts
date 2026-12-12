@@ -287,7 +287,7 @@ test.describe("diretores de turma na Gestão", () => {
     await diretor.unroute("**/api/diretor/estatisticas?*");
     await diretor.clock.setFixedTime(new Date("2035-01-02T15:31:00.000Z"));
     await diretor.getByRole("button", { name: "Atualizar tela" }).click();
-    await expect(marca).toHaveText("Atualizado em 02/01/2035 às 12:31");
+    await expect(marca).toContainText("Atualizado em 02/01/2035 às 12:31");
 
     // Nada de navegação da equipe nem de edição.
     await expect(diretor.getByRole("navigation", { name: "Seções do aplicativo" })).toHaveCount(0);

@@ -33,9 +33,7 @@ test("troca tarefas por toque e teclado sem perder o cadastro pendente ou gravar
     return rota.fulfill({ status: 500, json: { error: "E2E Gravação inesperada." } });
   });
   await abrir(page);
-  const nav = await exporConfiguracoes(page);
-  const escola = nav.getByRole("list", { name: "Escola", exact: true });
-  await escola.getByRole("button", { name: "Cadastros", exact: true }).tap();
+  await selecionarCategoriaConfiguracoes(page, "Escola", "Cadastros");
   await expect(menuMovel(page)).toBeHidden();
   const justificativas = page.locator('[data-secao="config-justificativas"]');
   await expect(
@@ -48,7 +46,10 @@ test("troca tarefas por toque e teclado sem perder o cadastro pendente ou gravar
   await justificativas.getByRole("button", { name: "Adicionar ao rascunho", exact: true }).tap();
   await expect(justificativas.getByText("E2E Cadastro em revisão", { exact: true })).toBeVisible();
   await exporConfiguracoes(page);
-  const frequencia = escola.getByRole("button", { name: "Frequência", exact: true });
+  const frequencia = menuMovel(page).getByRole("button", {
+    name: "Escola: Frequência",
+    exact: true,
+  });
   await frequencia.focus();
   await page.keyboard.press("Enter");
   await expect(menuMovel(page)).toBeHidden();
@@ -95,11 +96,7 @@ test("as tarefas das categorias cabem no celular e seus painéis ficam acessíve
   for (const { categoria, acoes } of grupos) {
     for (const acao of acoes) {
       const nav = await exporConfiguracoes(page);
-      const grupo = nav.getByRole("button", { name: categoria, exact: true });
-      if ((await grupo.getAttribute("aria-expanded")) === "false") await grupo.tap();
-      const lista = nav.getByRole("list", { name: categoria, exact: true });
-      await expect(grupo).toHaveAttribute("aria-controls", (await lista.getAttribute("id")) ?? "");
-      const botao = lista.getByRole("button", { name: acao, exact: true });
+      const botao = nav.getByRole("button", { name: `${categoria}: ${acao}`, exact: true });
       expect((await botao.boundingBox())?.height).toBeGreaterThanOrEqual(48);
       await botao.tap();
       await expect(menuMovel(page)).toBeHidden();

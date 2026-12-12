@@ -9,7 +9,7 @@ import {
   selecionarCategoriaConfiguracoes,
 } from "../../helpers/categorias-configuracoes";
 import { expect, test } from "@playwright/test";
-import { aguardarHidratacao, trocarVisao } from "../helpers/pagina";
+import { abrirFolhaMais, aguardarHidratacao, trocarVisao } from "../helpers/pagina";
 import { selecionarAcaoConfiguracoes } from "../helpers/configuracoes";
 
 test.describe("navegação da Gestão", () => {
@@ -179,13 +179,11 @@ test.describe("navegação da Gestão", () => {
     await aguardarHidratacao(page);
     await selecionarCadastroGestao(page, "Equipe");
     await expect(page.getByRole("heading", { name: "Equipe", level: 1 })).toBeFocused();
-    const nav = await exporNavegacao(page);
+    const nav = await abrirFolhaMais(page);
     await expect(nav.getByRole("button", { name: "Equipe", exact: true })).toHaveAttribute(
       "aria-current",
       "page",
     );
-    await expect(nav.getByRole("button", { name: "Configurações", exact: true })).toHaveText(
-      "Configurações",
-    );
+    await expect(nav.getByRole("button", { name: /^Configurações:/ }).first()).toBeVisible();
   });
 });
