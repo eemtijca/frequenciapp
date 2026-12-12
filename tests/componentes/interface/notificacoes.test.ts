@@ -60,7 +60,10 @@ beforeAll(async () => {
         : arquivo.fileName.endsWith(".css")
           ? "text/css"
           : "font/woff2";
-      assets.set(`/${arquivo.fileName}`, { body, contentType });
+      assets.set(`/${arquivo.fileName}`, {
+        body: typeof body === "string" ? body : Buffer.from(body),
+        contentType,
+      });
     }
   }
   expect(assets.has("/assets/entrada.js")).toBe(true);
