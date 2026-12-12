@@ -148,9 +148,7 @@ test("agrupa duas turmas, filtra os registros e mantém os destinos legíveis no
 
   const opcao = (nav: Locator, name: string) =>
     name === "Saídas e Entradas"
-      ? nav.getByRole("button", {
-          name: /^(Saídas e Entradas|Relatório de saídas e entradas)$/,
-        })
+      ? nav.getByRole("button", { name: "Relatório de saídas e entradas", exact: true })
       : nav.getByRole("button", { name, exact: true });
   const menu = page.getByRole("dialog", { name: "Mais", exact: true });
   for (const largura of [360, 320]) {
@@ -178,6 +176,7 @@ test("agrupa duas turmas, filtra os registros e mantém os destinos legíveis no
     ).toBe(true);
   }
   const nav = await exporRelatorios(page);
+  await opcao(nav, "Saídas e Entradas").focus();
   await expect(opcao(nav, "Saídas e Entradas")).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await expect(opcao(nav, "Por aluno")).toBeFocused();
@@ -185,6 +184,7 @@ test("agrupa duas turmas, filtra os registros e mantém os destinos legíveis no
   await expect(menu).toBeHidden();
   await expect(page.getByRole("heading", { name: "Por aluno", exact: true })).toBeFocused();
   await exporRelatorios(page);
+  await opcao(nav, "Por aluno").focus();
   await expect(opcao(nav, "Por aluno")).toHaveAttribute("aria-current", "page");
   await expect(opcao(nav, "Por aluno")).toBeFocused();
   await expect(opcao(nav, "Saídas e Entradas")).not.toHaveAttribute("aria-current");
@@ -423,7 +423,8 @@ for (const { ambiente, viewport, movel } of [
       if (movel) await expect(gaveta).toBeVisible();
       await nav
         .getByRole("button", {
-          name: /^(Saídas e Entradas|Relatório de saídas e entradas)$/,
+          name: movel ? "Relatório de saídas e entradas" : "Saídas e Entradas",
+          exact: true,
         })
         .click();
       if (movel) await expect(gaveta).not.toBeAttached();

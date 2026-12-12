@@ -91,7 +91,7 @@ test("cada cartão do Painel mostra o gráfico e a cobertura do próprio escopo"
   await expect(pendente("E2E Painel Dois A")).toBeVisible();
 
   await rolarAteGrafico(page, "E2E Painel Um");
-  await expect(page.getByRole("heading", { name: "E2E Painel Um", exact: true })).toBeVisible();
+  await expect(page.getByRole("article", { name: /: E2E Painel Um$/ })).toBeVisible();
   // Série com aluno remanejado: o gráfico pela turma original vem logo abaixo.
   await expect(
     page.getByRole("heading", { name: "E2E Painel Um por turma original" }),
@@ -103,7 +103,7 @@ test("cada cartão do Painel mostra o gráfico e a cobertura do próprio escopo"
 
   // Série sem remanejamento: um gráfico só.
   await rolarAteGrafico(page, "E2E Painel Dois");
-  await expect(page.getByRole("heading", { name: "E2E Painel Dois", exact: true })).toBeVisible();
+  await expect(page.getByRole("article", { name: /: E2E Painel Dois$/ })).toBeVisible();
   await expect(page.getByRole("article").getByText("por turma original")).toHaveCount(0);
 
   await rolarAteGrafico(page, "Desistentes");
@@ -258,7 +258,7 @@ test("a faixa aceita teclado e mantém o cartão ao mudar a largura", async ({ p
   await expect(cartao).toBeVisible();
   await faixa.focus();
   await faixa.press("Home");
-  await expect(page.getByRole("heading", { name: "Toda a escola", exact: true })).toBeVisible();
+  await expect(page.getByRole("article", { name: /: Toda a escola$/ })).toBeVisible();
   await faixa.press("ArrowRight");
   await expect(page.getByRole("article", { name: /: Toda a escola$/ })).toHaveCount(0);
 });
