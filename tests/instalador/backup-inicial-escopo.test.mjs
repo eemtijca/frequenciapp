@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { principal } from "../../scripts/instalador/cli.mjs";
+import { criarDaemonCron } from "./fixtures/daemon-cron.mjs";
 
 const REPO = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const ler = (arquivo) => JSON.parse(fs.readFileSync(arquivo, "utf8"));
@@ -137,7 +138,7 @@ function preparar(t, ajustes = {}) {
     { recursive: true },
   );
   const bin = path.join(raiz, "bin");
-  fs.mkdirSync(bin);
+  criarDaemonCron(raiz);
   gravar(path.join(bin, "cliente.mjs"), CLIENTE);
   fs.chmodSync(path.join(bin, "cliente.mjs"), 0o700);
   for (const nome of ["docker", "age", "jq", "rclone", "psql", "pg_dump", "pg_restore"])
@@ -683,7 +684,8 @@ test("repetição íntegra verifica sem novo dump e mantém ambiente do filho em
     else process.env.SEGREDO_FORA_DO_CONTRATO = anterior;
   });
   const f = preparar(t);
-  assert.equal(f.aplicar().codigo, 0);
+  const primeira = f.aplicar();
+  assert.equal(primeira.codigo, 0, JSON.stringify(primeira.dados.erros));
   const antes = fs.readFileSync(f.ponteiro);
   const resultado = f.aplicar();
   assert.equal(resultado.codigo, 0, JSON.stringify(resultado.dados.erros));

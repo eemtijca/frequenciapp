@@ -58,6 +58,12 @@ function verificarDaemonCron(ctx) {
   }
   const observacao = observarCron(ctx, iniciador);
   if (observacao.estado === "ativo") return iniciador;
+  if (observacao.motivo === "executavel") {
+    throw erroDaemonCron(
+      "O executável do daemon de cron ativo não pôde ser identificado.",
+      "Confira o executável em uso pelo processo principal da unidade de cron.",
+    );
+  }
   if (observacao.estado !== "inativo") {
     throw erroDaemonCron(
       observacao.estado === "ambiguo"

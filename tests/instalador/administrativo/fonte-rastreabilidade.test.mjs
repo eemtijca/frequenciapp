@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { it } from "node:test";
 import { principal } from "../../../scripts/instalador/cli.mjs";
+import { criarDaemonCron } from "../fixtures/daemon-cron.mjs";
 
 const REPO = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const FIXTURE = path.join(REPO, "tests/instalador/fixtures/aplicar/repo");
@@ -79,6 +80,7 @@ function preparar() {
   assert.equal(exigir("id", ["-u", "daemon"]), String(SERVICO.uid));
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), "fonte-cli-"));
   fs.chmodSync(raiz, 0o755);
+  criarDaemonCron(raiz);
   const origem = path.join(raiz, "operador");
   fs.cpSync(FIXTURE, origem, { recursive: true });
   arvore(origem, OPERADOR.uid, OPERADOR.gid);

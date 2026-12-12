@@ -186,32 +186,21 @@ function conferirFuso(ctx, ambiente, temCronTz) {
 
 function verificarCronAtivo(ctx, iniciador) {
   const observacao = observarCron(ctx, iniciador);
-  if (observacao.estado === "ativo") return observacao.pid;
+  if (observacao.estado === "ativo") return observacao;
   if (observacao.estado === "ambiguo")
     throw falhaPublicacao("Há mais de uma instância de cron ativa.");
   if (observacao.estado === "inconclusivo") {
+    if (observacao.motivo === "executavel") {
+      throw falhaPublicacao(
+        "Não foi possível identificar o executável em uso pelo daemon de cron ativo.",
+      );
+    }
     throw falhaPublicacao(
       `Estado do daemon de cron inconclusivo${observacao.servico ? ` (${observacao.servico})` : ""}.`,
     );
   }
   throw falhaPublicacao(
     "Não foi possível comprovar um serviço de cron ativo no iniciador do host.",
-  );
-}
-
-function identidadeBinarioCron(ctx, pid) {
-  const caminho = sobRaiz(ctx.raiz, `/proc/${pid}/exe`);
-  try {
-    const info = fs.statSync(caminho);
-    const alvo = fs.readlinkSync(caminho).replace(/ \(deleted\)$/, "");
-    if (info.isFile() && ["cron", "crond"].includes(path.basename(alvo))) {
-      return { caminho, dev: info.dev, ino: info.ino };
-    }
-  } catch {
-    // O processo pode ter terminado ou mudado enquanto era observado.
-  }
-  throw falhaPublicacao(
-    "Não foi possível identificar o executável em uso pelo daemon de cron ativo.",
   );
 }
 
@@ -240,7 +229,7 @@ function validarZonaCronTz(ctx, zona) {
   );
 }
 
-function linhaCronTz(ctx, ambiente, iniciador) {
+function linhaCronTz(ctx, ambiente, iniciador, observacao) {
   const cronTz = cronTzConfigurado(ambiente);
   if (!cronTz) return "";
   validarZonaCronTz(ctx, cronTz);
@@ -254,8 +243,7 @@ function linhaCronTz(ctx, ambiente, iniciador) {
       },
     );
   }
-  const pid = verificarCronAtivo(ctx, iniciador);
-  const binario = identidadeBinarioCron(ctx, pid);
+  const { pid, binario } = observacao;
   if (typeof ctx.comandoExiste !== "function" || !ctx.comandoExiste("strings")) {
     throw falha(
       "E_VALIDACAO",
@@ -268,8 +256,7 @@ function linhaCronTz(ctx, ambiente, iniciador) {
   }
   const resultado = executarEtapa(ctx, "strings", [binario.caminho], { timeout: 15000 });
   const suporta = resultado.status === 0 && /^CRON_TZ$/m.test(resultado.stdout);
-  const pidAtual = verificarCronAtivo(ctx, iniciador);
-  const atual = identidadeBinarioCron(ctx, pidAtual);
+  const { pid: pidAtual, binario: atual } = verificarCronAtivo(ctx, iniciador);
   if (pid !== pidAtual || binario.dev !== atual.dev || binario.ino !== atual.ino) {
     throw falhaPublicacao("O daemon de cron mudou durante a sondagem do fuso.");
   }
@@ -720,8 +707,8 @@ export function executar(ctx) {
   const ambiente = verificarPrecondicoesDaTroca(ctx);
   validarCron(ctx);
   const iniciador = iniciadorCron(ctx);
-  verificarCronAtivo(ctx, iniciador);
-  const linhaTz = linhaCronTz(ctx, ambiente, iniciador);
+  const observacao = verificarCronAtivo(ctx, iniciador);
+  const linhaTz = linhaCronTz(ctx, ambiente, iniciador, observacao);
   const fuso = conferirFuso(ctx, ambiente, Boolean(linhaTz));
   const avisos = [...fuso.avisos];
   if (ctx.configuracao.habilitarAtualizacoes) {

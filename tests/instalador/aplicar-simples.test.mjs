@@ -10,6 +10,7 @@ import { after, describe, it } from "node:test";
 import { principal } from "../../scripts/instalador/cli.mjs";
 import { gravarArquivoAtomico, gravarEstado, lerEstado } from "../../scripts/instalador/estado.mjs";
 import { ErroInstalador } from "../../scripts/instalador/json.mjs";
+import { criarDaemonCron } from "./fixtures/daemon-cron.mjs";
 
 const RAIZ = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const FIXTURE = path.join(RAIZ, "tests", "instalador", "fixtures", "aplicar", "repo");
@@ -26,6 +27,7 @@ function temporario() {
 
 function prepararRaiz() {
   const raiz = temporario();
+  criarDaemonCron(raiz);
   const appDir = path.join(raiz, "opt", "frequenciapp");
   fs.cpSync(FIXTURE, appDir, { recursive: true });
   // A guarda de contratos lê a fonte instalada; a execução é dublê nos testes.
@@ -587,12 +589,14 @@ after(() => {
 });
 
 describe("aplicar do perfil simples", () => {
-  it("não chega ao Compose com Node privado ou daemon ativo sem processo", () => {
+  it("não chega ao Compose com Node privado ou daemon sem identidade comprovada", () => {
     for (const [ajustes, motivo] of [
       [{ semNodeCron: true }, /Node.js.*PATH do cron/],
       [{ cronSemPid: true }, /daemon de cron.*inconclusivo/],
+      [{ cronSemExecutavel: true }, /executável.*daemon de cron/],
     ]) {
       const { raiz, senhaAdmin } = prepararRaiz();
+      if (ajustes.cronSemExecutavel) fs.unlinkSync(path.join(raiz, "proc/707/exe"));
       const chamadas = [];
       const resultado = executar(
         argumentos(raiz, senhaAdmin),

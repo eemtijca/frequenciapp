@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, describe, it } from "node:test";
+import { criarDaemonCron } from "./fixtures/daemon-cron.mjs";
 import * as agendador from "../../scripts/instalador/passos/agendador.mjs";
 import { gravarArquivoAtomico } from "../../scripts/instalador/estado.mjs";
 import { caminhosOperacao } from "../../scripts/instalador/passos/contexto.mjs";
@@ -63,9 +64,7 @@ function prepararRaiz(opsExtra = "") {
     );
   }
   escrever(path.join(raiz, "bin", "cron"), "#!/bin/sh\nexit 0\n", 0o755);
-  escrever(path.join(raiz, "bin", "crond"), "#!/bin/sh\nexit 0\n", 0o755);
-  fs.mkdirSync(path.join(raiz, "proc", "707"), { recursive: true });
-  fs.symlinkSync(path.join(raiz, "bin", "crond"), path.join(raiz, "proc", "707", "exe"));
+  criarDaemonCron(raiz, "crond");
   escrever(path.join(raiz, "proc", "1", "comm"), "init\n");
   fs.copyFileSync(
     path.join(RAIZ, "scripts/servidor/ambiente-seguro.mjs"),
@@ -370,6 +369,22 @@ describe("agendador cron de transição", () => {
     const { ctx } = criarCtx(valido.raiz, criarCenario());
     executarAgendador(ctx);
     assert.match(lerCron(valido.raiz), /^0 2 \* JAN MON frequenciapp .*agenda\.sh/m);
+  });
+
+  it("recusa unidade com executável diferente do cron mesmo sem CRON_TZ", () => {
+    const { raiz } = prepararRaiz();
+    const anterior = "# Cron anterior.\n";
+    escrever(path.join(raiz, "etc/cron.d/frequenciapp"), anterior, 0o644);
+    const executavel = path.join(raiz, "bin/OutroServico");
+    const ligado = path.join(raiz, "proc/707/exe");
+    escrever(executavel, "fixture\n");
+    fs.unlinkSync(ligado);
+    fs.symlinkSync(executavel, ligado);
+
+    const { ctx, chamadas } = criarCtx(raiz, criarCenario({ temSystemctl: true }));
+    assert.throws(() => executarAgendador(ctx), /executável.*daemon de cron/);
+    assert.equal(lerCron(raiz), anterior);
+    assert.ok(!chamadas.some(({ comando }) => comando === "strings"));
   });
 
   it("CRON_TZ sonda o binário do daemon ativo (cronie) pelo caminho absoluto", () => {

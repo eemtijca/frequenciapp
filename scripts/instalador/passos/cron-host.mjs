@@ -1,5 +1,6 @@
 // Resolve o mesmo iniciador e serviço de cron antes de provisionar ou publicar a agenda.
 import fs from "node:fs";
+import path from "node:path";
 import { executarEtapa, sobRaiz } from "./contexto.mjs";
 
 export const CAMINHO_CRON = "/etc/cron.d/frequenciapp";
@@ -95,7 +96,19 @@ export function observarCron(ctx, iniciador) {
   const identidades =
     iniciador === "systemd" ? new Set(ativos.map(({ pid }) => pid)).size : ativos.length;
   if (identidades !== 1) return { estado: "ambiguo" };
-  return ativos[0];
+  const ativo = ativos[0];
+  if (iniciador !== "systemd") return ativo;
+  const caminho = sobRaiz(ctx.raiz ?? "/", `/proc/${ativo.pid}/exe`);
+  try {
+    const info = fs.statSync(caminho);
+    const alvo = fs.readlinkSync(caminho).replace(/ \(deleted\)$/, "");
+    if (info.isFile() && ["cron", "crond"].includes(path.basename(alvo))) {
+      return { ...ativo, binario: { caminho, dev: info.dev, ino: info.ino } };
+    }
+  } catch {
+    // O processo pode ter terminado ou mudado enquanto era observado.
+  }
+  return { estado: "inconclusivo", motivo: "executavel" };
 }
 
 export function metadadosCronValidos(info, raiz) {

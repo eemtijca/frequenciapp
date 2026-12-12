@@ -16,6 +16,7 @@ import {
   montarSituacao,
 } from "../../scripts/instalador/plano.mjs";
 import { ErroInstalador } from "../../scripts/instalador/json.mjs";
+import { criarDaemonCron } from "./fixtures/daemon-cron.mjs";
 
 const RAIZ_FIXTURES = fileURLToPath(new URL("./fixtures", import.meta.url));
 const DIRETORIOS = [];
@@ -575,6 +576,7 @@ describe("situacao e diagnosticar com dublês", () => {
 
   it("diagnóstico distingue o arquivo de cron do sistema de um daemon ativo", () => {
     const raiz = copiarFixture("ubuntu-26.04");
+    criarDaemonCron(raiz);
     const arquivo = path.join(raiz, "etc/cron.d/frequenciapp");
     fs.mkdirSync(path.dirname(arquivo), { recursive: true });
     fs.writeFileSync(
