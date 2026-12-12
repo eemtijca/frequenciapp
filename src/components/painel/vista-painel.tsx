@@ -470,7 +470,7 @@ export default function VistaPainel({
         titulo="Resumo da escola"
         descricao="Acompanhe a frequência diária, cobertura das chamadas e faltas por série."
         acoes={
-          <>
+          <Stack spacing={0.75} sx={{ alignItems: { xs: "stretch", sm: "flex-end" } }}>
             <Stack
               direction="row"
               spacing={1}
@@ -487,7 +487,7 @@ export default function VistaPainel({
                   flexShrink: 0,
                 }}
               />
-              <Box sx={{ minWidth: 0, flex: 1 }}>
+              <Box sx={{ minWidth: { xs: 0, sm: 248 }, flex: { xs: 1, sm: "0 0 auto" } }}>
                 <SeletorPeriodo
                   id="dia-painel"
                   modo="dia"
@@ -521,7 +521,7 @@ export default function VistaPainel({
               />
             </Stack>
             {!nav.resumo && <AtualizadoDaVisao fuso={fuso} />}
-          </>
+          </Stack>
         }
       />
 
@@ -590,7 +590,7 @@ export default function VistaPainel({
                       sx={{ height: "100%" }}
                     >
                       <Stack
-                        direction="row"
+                        direction={{ xs: "column", sm: "row" }}
                         spacing={1}
                         sx={{ alignItems: "flex-start", justifyContent: "space-between" }}
                       >

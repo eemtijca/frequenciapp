@@ -50,7 +50,7 @@ export function IndicadorCobertura({ turmas, escopo, feriado, carregando }: Prop
   return (
     <Stack role="group" aria-label="Cobertura do dia" aria-busy={carregando} spacing={1}>
       <Stack
-        direction="row"
+        direction={{ xs: "column", sm: "row" }}
         spacing={1}
         sx={{ alignItems: "flex-start", justifyContent: "space-between" }}
       >
