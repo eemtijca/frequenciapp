@@ -135,7 +135,9 @@ export async function selecionarCategoriaConfiguracoes(
         ? `${categoria}: ${secao}`
         : `Configurações: ${categoria}`
       : PRIMEIRA_SECAO_MAIS[categoria];
-    await folha.getByRole("button", { name: alvo, exact: true }).click();
+    await folha
+      .getByRole("button", { name: new RegExp(`^${alvo}(?:\\. Alterações não salvas)?$`) })
+      .click();
     await expect(menuMovel(page)).toBeHidden();
     await conferirCategoriaConfiguracoes(page, categoria);
     return;
@@ -147,7 +149,9 @@ export async function selecionarCategoriaConfiguracoes(
     "Acesso e avisos": "Diretores",
   };
   const alvo = secao ?? primeiraSecao[categoria] ?? categoria;
-  await nav.getByRole("button", { name: alvo, exact: true }).click();
+  await nav
+    .getByRole("button", { name: new RegExp(`^${alvo}(?:\\.? Alterações não salvas)?$`) })
+    .click();
   await expect(menuMovel(page)).toBeHidden();
   await conferirCategoriaConfiguracoes(page, categoria);
 }
