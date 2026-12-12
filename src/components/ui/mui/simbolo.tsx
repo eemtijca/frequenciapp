@@ -1,6 +1,7 @@
 "use client";
 
 // Ícone em fonte Material Symbols outlined: glifo por nome, tamanho fixo sem CLS e eixos variáveis.
+import "material-symbols/outlined.css";
 import Box from "@mui/material/Box";
 import type { SxProps, Theme } from "@mui/material/styles";
 import type { CSSProperties, MouseEventHandler, ReactNode, Ref } from "react";

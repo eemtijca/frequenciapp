@@ -400,7 +400,7 @@ export function ProvedorAvisos() {
           icon: false,
           closeOnClick: false,
           pauseOnHover: true,
-          pauseOnFocusLoss: true,
+          pauseOnFocusLoss: false,
           onClose: () => {
             criados.current.delete(aviso.chave);
             removerAviso(aviso.id, aviso.chave);
@@ -426,7 +426,7 @@ export function ProvedorAvisos() {
       autoClose={false}
       closeOnClick={false}
       pauseOnHover
-      pauseOnFocusLoss
+      pauseOnFocusLoss={false}
       draggable={false}
       closeButton={false}
     />
