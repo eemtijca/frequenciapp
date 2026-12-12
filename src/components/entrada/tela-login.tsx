@@ -59,6 +59,7 @@ const LINK_DISCRETO = {
   whiteSpace: "nowrap",
   color: "text.secondary",
   fontWeight: 400,
+  "&::before": { display: "none" },
 } as const;
 
 interface Props {
@@ -502,7 +503,7 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
 
             <Divider />
 
-            <Box>
+            <Box sx={{ display: { xs: "none", lg: "block" } }}>
               <Stack
                 component="nav"
                 aria-label="Projeto e ferramentas"
@@ -590,6 +591,49 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
               </Typography>
             </Box>
           </Paper>
+          <Box
+            component="nav"
+            aria-label="Projeto e ferramentas"
+            sx={{
+              display: { xs: "flex", lg: "none" },
+              width: "100%",
+              maxWidth: 448,
+              justifyContent: "center",
+              flexWrap: "wrap",
+              gap: 1,
+            }}
+          >
+            <Link
+              href="/bi"
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="caption"
+              sx={LINK_DISCRETO}
+            >
+              FrequenciBI
+            </Link>
+            <Link
+              href="/api/docs"
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="caption"
+              sx={LINK_DISCRETO}
+            >
+              API
+            </Link>
+            <Link
+              component="button"
+              type="button"
+              variant="caption"
+              onClick={() => setSobreAberto(true)}
+              sx={LINK_DISCRETO}
+            >
+              Sobre
+            </Link>
+            <Link href={ROTA_PRIVACIDADE} variant="caption" sx={LINK_DISCRETO}>
+              Privacidade
+            </Link>
+          </Box>
         </Grid>
       </Grid>
     </Box>
