@@ -5,6 +5,13 @@ import { pathToFileURL } from "node:url";
 
 const NOME_VARIAVEL = /^[A-Z_][A-Z0-9_]*$/;
 export const CHAVE_MIGRACOES_AUTO = "ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE";
+const SELETORES_ROTINAS = new Set([
+  "AGENDA_HABILITADA",
+  "AGENDA_NOTIFICACOES",
+  "AGENDA_PLANILHAS",
+  "AGENDA_INDICADORES",
+  "BACKUP_PLANILHAS_HABILITADO",
+]);
 const VALOR_SEM_ASPAS = /^[\p{L}\p{N}\p{M}_.:/@%+=,-]+$/u;
 const CONTROLE = /[\u0000-\u001F\u007F]/;
 const PROIBIDOS = [
@@ -91,7 +98,7 @@ export function validarConteudoAmbiente(conteudo, arquivo = "<ambiente>") {
       continue;
     }
 
-    const atribuicao = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(linha);
+    const atribuicao = /^(export +)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(linha);
     if (!atribuicao) {
       if (/^ +/.test(linha)) recusar(nome, numero, "atribuição não pode começar com espaço");
       if (/^[A-Za-z_][A-Za-z0-9_]* *=/.test(linha)) {
@@ -100,7 +107,7 @@ export function validarConteudoAmbiente(conteudo, arquivo = "<ambiente>") {
       recusar(nome, numero, "linha não é comentário nem atribuição literal");
     }
 
-    const [, variavel, valor] = atribuicao;
+    const [, exportacao, variavel, valor] = atribuicao;
     if (!NOME_VARIAVEL.test(variavel)) {
       recusar(
         nome,
@@ -108,6 +115,11 @@ export function validarConteudoAmbiente(conteudo, arquivo = "<ambiente>") {
         "nome de variável inválido; use letras maiúsculas, números e sublinhado",
       );
     }
+    if (
+      exportacao &&
+      (!SELETORES_ROTINAS.has(variavel) || !/^(?:true|false|(["'])(?:true|false)\1)$/.test(valor))
+    )
+      recusar(nome, numero, "export só é aceito nos cinco seletores booleanos de rotinas");
     if (valor !== "") validarValor(valor, nome, numero);
     atribuicoes += 1;
   }

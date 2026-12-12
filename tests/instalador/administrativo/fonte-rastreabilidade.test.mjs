@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { it } from "node:test";
 import { principal } from "../../../scripts/instalador/cli.mjs";
+import { criarDaemonCron } from "../fixtures/daemon-cron.mjs";
 
 const REPO = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const FIXTURE = path.join(REPO, "tests/instalador/fixtures/aplicar/repo");
@@ -43,7 +44,7 @@ function arvore(diretorio, uid, gid) {
   for (const entrada of fs.readdirSync(diretorio, { withFileTypes: true })) {
     const arquivo = path.join(diretorio, entrada.name);
     if (entrada.isDirectory()) arvore(arquivo, uid, gid);
-    fs.chmodSync(arquivo, entrada.isDirectory() ? 0o755 : 0o644);
+    fs.chmodSync(arquivo, entrada.isDirectory() ? 0o755 : arquivo.endsWith(".sh") ? 0o755 : 0o644);
     fs.chownSync(arquivo, uid, gid);
   }
   fs.chmodSync(diretorio, 0o755);
@@ -79,6 +80,7 @@ function preparar() {
   assert.equal(exigir("id", ["-u", "daemon"]), String(SERVICO.uid));
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), "fonte-cli-"));
   fs.chmodSync(raiz, 0o755);
+  criarDaemonCron(raiz);
   const origem = path.join(raiz, "operador");
   fs.cpSync(FIXTURE, origem, { recursive: true });
   arvore(origem, OPERADOR.uid, OPERADOR.gid);
@@ -140,7 +142,7 @@ function deps(caso) {
     lerDisco: () => ({ livreBytes: 10 * 1024 ** 3, livreGiB: 10 }),
     memoriaTotal: () => 4 * 1024 ** 3,
     esperar: () => {},
-    comandoExiste: (nome) => ["systemctl", "timedatectl"].includes(nome),
+    comandoExiste: (nome) => ["systemctl", "timedatectl", "crontab", "cron", "id"].includes(nome),
     executar(comando, argumentos = [], opcoes = {}) {
       caso.chamadas.push({ comando, argumentos, opcoes });
       // Sem DAC_OVERRIDE, a posse dos diretórios privados de outras etapas é simulada.
@@ -163,7 +165,15 @@ function deps(caso) {
         if (argumentos.includes("postgres")) return ok("postgres (PostgreSQL) 17.4");
         return ok(argumentos[0] === "info" ? "29.0.0" : "2.39.1");
       }
+      if (comando === "/usr/bin/setpriv") return ok();
       if (path.basename(comando) === "systemctl") {
+        if (argumentos[0] === "is-active") {
+          return argumentos[1] === "cron"
+            ? ok("active")
+            : { status: 3, stdout: "inactive", stderr: "" };
+        }
+        if (argumentos.includes("--property=MainPID")) return ok("707\n");
+        if (argumentos[0] === "list-jobs") return ok();
         if (argumentos[0] === "show" && argumentos.includes("--property=LoadState,ActiveState"))
           return ok("not-found\ninactive\n");
         if (argumentos[0] === "show" && argumentos.includes("--property=LoadState,FragmentPath"))
@@ -174,7 +184,7 @@ function deps(caso) {
           return ok("loaded\n");
         return ok("active");
       }
-      if (comando === "timedatectl") return ok("America/Fortaleza");
+      if (comando === "timedatectl") return ok("Timezone=America/Fortaleza\n");
       if (comando === "bash" && argumentos[0]?.endsWith("compose.sh")) {
         if (caso.falhaCompose) return { status: 1, stdout: "", stderr: "compose sintético falhou" };
         if (argumentos[1] === "ps" && argumentos.includes("-q")) return ok("db-sintetico");

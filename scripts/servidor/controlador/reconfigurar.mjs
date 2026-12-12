@@ -118,6 +118,7 @@ function gerarSnapshot(p, operacao, atualizarControlador = true) {
       "cli.mjs",
       "contrato.mjs",
       "cron.mjs",
+      "horario-cron.mjs",
       "trancar.sh",
       "retencao.sh",
       "reconfigurar.mjs",

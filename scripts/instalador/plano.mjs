@@ -9,6 +9,13 @@ import { SCHEMA_ESTADO, SCHEMA_SAIDA, aviso, erroObjeto, codigoSaida } from "./j
 import { lerEstadoAtualizador } from "./estado.mjs";
 import { redigirObjeto } from "./redigir.mjs";
 import { validarConfiguracaoEstatica } from "./validacao.mjs";
+import { sobRaiz } from "./passos/contexto.mjs";
+import {
+  CAMINHO_CRON,
+  iniciadorCron,
+  metadadosCronValidos,
+  observarCron,
+} from "./passos/cron-host.mjs";
 
 export const VERSAO_INSTALADOR = "1.0.0";
 export const DOCUMENTACAO = "docs/instalador.md";
@@ -28,6 +35,7 @@ const PACOTES_OBRIGATORIOS = new Set([
   "gzip",
   "flock",
   "sha256sum",
+  "cron",
 ]);
 
 function lerVersaoProjeto() {
@@ -797,7 +805,11 @@ function lerTimers(executar, comandoExiste) {
       unidades.push(combinacao[1]);
     }
   }
-  return { disponivel: true, quantidade: unidades.length, unidades, erro: null };
+  const ativos = [...new Set(unidades)].filter((unidade) => {
+    const resposta = executar("systemctl", ["is-active", unidade], { timeout: 10000 });
+    return resposta.status === 0 && String(resposta.stdout ?? "").trim() === "active";
+  });
+  return { disponivel: true, quantidade: unidades.length, unidades, ativos, erro: null };
 }
 
 export function lerDisco(raiz = "/") {
@@ -1589,7 +1601,7 @@ function verificarJournal(executar, comandoExiste) {
   };
 }
 
-function lerCron(executar, comandoExiste) {
+function lerCronDoUsuario(executar, comandoExiste) {
   if (typeof comandoExiste !== "function" || !comandoExiste("crontab")) {
     return { disponivel: false, linhas: 0, erro: null };
   }
@@ -1605,12 +1617,51 @@ function lerCron(executar, comandoExiste) {
   }
   const linhas = String(resultado.stdout ?? "")
     .split(/\r?\n/)
+    .filter((linha) => /^\s*(?:[@*\d])/.test(linha))
     .filter((linha) =>
       /frequenciapp|backup-banco|backup-planilhas|renovar-certificado|instalar-rotinas|agenda\.sh/i.test(
         linha,
       ),
     ).length;
   return { disponivel: true, linhas, erro: null };
+}
+
+function lerCronDoSistema(raiz) {
+  const arquivo = sobRaiz(raiz, CAMINHO_CRON);
+  try {
+    const info = fs.lstatSync(arquivo, { throwIfNoEntry: false });
+    if (!info) return { presente: false, linhas: 0, erro: null };
+    if (!metadadosCronValidos(info, raiz)) {
+      return {
+        presente: true,
+        linhas: 0,
+        erro: `${CAMINHO_CRON} precisa ser regular, do administrador e com modo 0644.`,
+      };
+    }
+    const linhas = fs
+      .readFileSync(arquivo, "utf8")
+      .split(/\r?\n/)
+      .filter((linha) => /^\s*[@*\d]/.test(linha)).length;
+    return { presente: true, linhas, erro: null };
+  } catch {
+    return { presente: null, linhas: 0, erro: `Não foi possível ler ${CAMINHO_CRON}.` };
+  }
+}
+
+function lerCron(ctx) {
+  const sistema = lerCronDoSistema(ctx.raiz);
+  const usuario = lerCronDoUsuario(ctx.executar, ctx.comandoExiste);
+  const linhas = sistema.linhas + usuario.linhas;
+  const estadoDaemon = linhas > 0 ? observarCron(ctx, iniciadorCron(ctx)).estado : "nao_consultado";
+  return {
+    disponivel: sistema.presente === true || usuario.disponivel,
+    linhas,
+    erro: sistema.erro ?? (sistema.linhas ? null : usuario.erro),
+    sistema,
+    usuario,
+    daemonAtivo: estadoDaemon === "ativo",
+    estadoDaemon,
+  };
 }
 
 function verificarFerramentasPostgres(configuracao, executar, comandoExiste) {
@@ -2163,22 +2214,33 @@ export function montarDiagnostico(opcoes) {
     ),
   });
 
-  const cron = lerCron(executar, comandoExiste);
-  const timersAtivos = timers.disponivel && timers.quantidade > 0;
+  const cron = lerCron({ executar, comandoExiste, raiz, deteccao });
+  const timersAtivos = timers.disponivel && Boolean(timers.ativos?.length);
   if (cron.erro) {
     registrar(verificacoes, erros, avisos, {
       ...verificacao("cron", "Linhas de cron", "aviso", {
         codigo: "A_CRON",
         mensagem: cron.erro,
-        dica: "Confira o crontab da conta de implantação.",
+        dica: `Confira ${CAMINHO_CRON} e o crontab da conta de implantação.`,
         comando: "crontab -l",
         documentacao: `${DOCUMENTACAO}#agendador`,
       }),
     });
   } else if (cron.linhas > 0) {
+    const servico = {
+      ativo: "serviço de cron ativo",
+      inativo: "serviço de cron inativo",
+      ambiguo: "mais de uma instância de cron ativa",
+      inconclusivo: "estado do serviço de cron inconclusivo",
+    }[cron.estadoDaemon];
     registrar(verificacoes, erros, avisos, {
-      ...verificacao("cron", "Linhas de cron", "ok", {
-        mensagem: `${cron.linhas} linha(s) de cron do FrequenciApp encontrada(s).`,
+      ...verificacao("cron", "Linhas de cron", cron.daemonAtivo ? "ok" : "aviso", {
+        ...(!cron.daemonAtivo && {
+          codigo: "A_CRON_DAEMON",
+          dica: "Confira o serviço de cron no iniciador do host.",
+        }),
+        mensagem: `${cron.linhas} linha(s) configurada(s); ${servico}. O disparo não é verificado.`,
+        documentacao: `${DOCUMENTACAO}#agendador`,
       }),
     });
   } else if (timersAtivos) {
@@ -2199,19 +2261,29 @@ export function montarDiagnostico(opcoes) {
     });
   }
 
-  const agendadorAtivo = timersAtivos ? "systemd" : cron.linhas > 0 ? "cron" : "nenhum";
-  const agendadorEsperado = configuracao?.agendador ?? "auto";
+  const cronInconclusivo = ["inconclusivo", "ambiguo"].includes(cron.estadoDaemon);
+  const agendadorAtivo = timersAtivos
+    ? "systemd"
+    : cron.daemonAtivo
+      ? "cron"
+      : cronInconclusivo
+        ? "inconclusivo"
+        : "nenhum";
+  const agendadorEsperado = "cron";
   const agendador = {
     esperado: agendadorEsperado,
     ativo: agendadorAtivo,
     timers: timers.quantidade,
     linhasCron: cron.linhas,
   };
-  if (agendadorAtivo === "nenhum") {
+  if (["nenhum", "inconclusivo"].includes(agendadorAtivo)) {
+    const inconclusivo = agendadorAtivo === "inconclusivo";
     registrar(verificacoes, erros, avisos, {
       ...verificacao("agendador", "Agendador ativo", "aviso", {
-        codigo: "A_AGENDADOR",
-        mensagem: "Nenhum agendador do FrequenciApp está ativo.",
+        codigo: inconclusivo ? "A_AGENDADOR_INCONCLUSIVO" : "A_AGENDADOR",
+        mensagem: inconclusivo
+          ? "Não foi possível confirmar o agendador ativo do FrequenciApp."
+          : "Nenhum agendador do FrequenciApp está ativo.",
         dica: "Confira os timers do systemd e as linhas de cron.",
         comando: "systemctl list-timers --all",
         documentacao: `${DOCUMENTACAO}#agendador`,

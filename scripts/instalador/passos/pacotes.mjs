@@ -1,6 +1,7 @@
 // Etapa de pacotes: instala apenas o que falta ou está abaixo da versão mínima.
 import { comandoInstalacao } from "../pacotes.mjs";
 import { acao, avisoEtapa, comRetentativas, falha, executarEtapa } from "./contexto.mjs";
+import { iniciadorCron, observarCron, servicosCron, SYSTEMCTL_EFETIVO } from "./cron-host.mjs";
 
 export const id = "pacotes";
 export const titulo = "Instala os pacotes e utilitários que faltam";
@@ -17,6 +18,8 @@ const BASE = new Set([
   "gzip",
   "flock",
   "sha256sum",
+  "cron",
+  "strings",
 ]);
 
 function pacotesNecessarios(ctx) {
@@ -103,6 +106,33 @@ function atualizarIndice(ctx, gerenciador) {
   return true;
 }
 
+// Logo após instalar o pacote, confirme um daemon ativo antes de tocar a pilha.
+function garantirDaemonCronAtivo(ctx) {
+  const iniciador = iniciadorCron(ctx);
+  for (const servico of servicosCron(ctx)) {
+    if (!iniciador || !ctx.comandoExiste("crontab")) break;
+    const observado = observarCron(ctx, iniciador);
+    if (observado.estado === "ativo") return;
+    if (observado.estado !== "inativo") break;
+    const systemd = iniciador === "systemd";
+    const ativacao = executarEtapa(
+      ctx,
+      systemd ? SYSTEMCTL_EFETIVO : "rc-service",
+      systemd ? ["enable", "--now", servico] : [servico, "start"],
+      { timeout: 60000 },
+    );
+    if (ativacao.status === 0 && observarCron(ctx, iniciador).estado === "ativo") return;
+  }
+  throw falha(
+    "E_VALIDACAO",
+    "O pacote de cron foi instalado, mas nenhum serviço correspondente ficou ativo.",
+    {
+      dica: "Ative o serviço de cron do host antes de repetir o comando.",
+      documentacao: "docs/instalador.md#agendador",
+    },
+  );
+}
+
 export function executar(ctx) {
   const auditoria = reauditar(ctx);
   if (!auditoria) {
@@ -185,6 +215,9 @@ export function executar(ctx) {
       dica: "Confira a saída do gerenciador, a rede e o espaço em disco.",
       documentacao: "docs/instalador.md#auditoria-de-pacotes",
     });
+  }
+  if (instalar.some((pacote) => pacote.pacote === "cron")) {
+    garantirDaemonCronAtivo(ctx);
   }
   if (forcar) {
     avisos.push(

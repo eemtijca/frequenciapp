@@ -2,6 +2,8 @@
 import { erroUso, erroValidacao } from "../json.mjs";
 import { acao, avisoEtapa, falha } from "./contexto.mjs";
 import { validarConfiguracaoEstatica } from "../validacao.mjs";
+import { verificarPrecondicoesDaTroca, verificarRuntimeCron } from "./agendador.mjs";
+import { iniciadorCron, observarCron, servicosCron } from "./cron-host.mjs";
 
 export const id = "preflight";
 export const titulo = "Confere distro, arquitetura, dependências, estado e portas";
@@ -23,6 +25,69 @@ function estadoDivergente(estado, configuracao) {
     return "O diretório de origem diverge do estado da instalação.";
   }
   return null;
+}
+
+function pacotesVaiRodar(ctx) {
+  const ordem = ctx.ordemEtapas ?? [];
+  const indicePacotes = ordem.indexOf("pacotes");
+  if (indicePacotes < 0) return false;
+  if (ctx.desdeEtapa) return ordem.indexOf(ctx.desdeEtapa) <= indicePacotes;
+  if (ctx.retomar) {
+    const etapa = ctx.estadoResultado?.estado?.etapas?.find((item) => item.id === "pacotes");
+    return !(etapa && ["concluida", "pulada"].includes(etapa.estado));
+  }
+  return true;
+}
+
+function erroDaemonCron(mensagem, dica) {
+  return falha("E_VALIDACAO", mensagem, {
+    dica,
+    documentacao: "docs/instalador.md#agendador",
+  });
+}
+
+function verificarDaemonCron(ctx) {
+  if (typeof ctx.comandoExiste !== "function" || typeof ctx.executar !== "function") return null;
+  const iniciador = iniciadorCron(ctx);
+  if (!ctx.comandoExiste("crontab") || !servicosCron(ctx).length) {
+    if (pacotesVaiRodar(ctx) && iniciador) return iniciador;
+    throw erroDaemonCron(
+      "O daemon de cron não está instalado e a retomada não passa pela etapa de pacotes.",
+      "Rode o aplicar completo para instalar o pacote de cron ou instale-o manualmente antes de retomar.",
+    );
+  }
+  const observacao = observarCron(ctx, iniciador);
+  if (observacao.estado === "ativo") return iniciador;
+  if (observacao.motivo === "executavel") {
+    throw erroDaemonCron(
+      "O executável do daemon de cron ativo não pôde ser identificado.",
+      "Confira o executável em uso pelo processo principal da unidade de cron.",
+    );
+  }
+  if (observacao.estado !== "inativo") {
+    throw erroDaemonCron(
+      observacao.estado === "ambiguo"
+        ? "Há mais de uma instância de cron ativa."
+        : "O estado do daemon de cron é inconclusivo.",
+      "Confira o serviço de cron no iniciador efetivo antes de repetir.",
+    );
+  }
+  if (iniciador === "systemd") {
+    throw erroDaemonCron(
+      "O daemon de cron está instalado, mas nenhum serviço correspondente está ativo.",
+      "Ative o serviço de cron do host (cron, crond ou cronie) antes de repetir o comando.",
+    );
+  }
+  if (iniciador === "openrc") {
+    throw erroDaemonCron(
+      "O daemon de cron está instalado, mas nenhum serviço correspondente está iniciado no OpenRC.",
+      "Inicie o serviço com rc-service <serviço> start antes de repetir o comando.",
+    );
+  }
+  throw erroDaemonCron(
+    "Não foi possível comprovar que o daemon de cron está ativo pelo iniciador do host.",
+    "Use um host com systemd ativo ou OpenRC com rc-service, ou ative o daemon antes de repetir.",
+  );
 }
 
 function verificarPortas(ctx, estadoPresente) {
@@ -61,7 +126,7 @@ function verificarPortas(ctx, estadoPresente) {
   return { avisos: [], ocupadas, verificado: true };
 }
 
-export function executar(ctx) {
+export function executar(ctx, { incluiAgendador = true } = {}) {
   const configuracao = ctx.configuracao;
   const deteccao = ctx.deteccao;
   const estadoResultado = ctx.estadoResultado ?? { presente: false, estado: null, avisos: [] };
@@ -100,6 +165,16 @@ export function executar(ctx) {
       dica: "Use uma distribuição Tier 1 ou Tier 2 da matriz do instalador.",
       documentacao: "docs/instalador.md#tiers",
     });
+  }
+  if (deteccao.gerenciador === "apk") {
+    throw falha(
+      "E_VALIDACAO",
+      "O Alpine usa o dcron, que não lê /etc/cron.d no formato com coluna de usuário exigido pelo FrequenciApp.",
+      {
+        dica: "Use uma distribuição com daemon de cron compatível com o formato de sistema em /etc/cron.d.",
+        documentacao: "docs/instalador.md#agendador",
+      },
+    );
   }
   if (deteccao.gerenciador === "desconhecido") {
     throw falha("E_PACOTE", "Nenhum gerenciador de pacotes reconhecido foi encontrado.", {
@@ -146,6 +221,12 @@ export function executar(ctx) {
     throw erroValidacao("O --forcar não transforma estado incerto em estado válido.", {
       documentacao: "docs/instalador.md#retomada",
     });
+  }
+
+  if (incluiAgendador && !["controlador", "completo"].includes(configuracao.perfil)) {
+    verificarPrecondicoesDaTroca(ctx);
+    verificarDaemonCron(ctx);
+    verificarRuntimeCron(ctx);
   }
 
   const disco = ctx.lerDisco(ctx.raiz);
