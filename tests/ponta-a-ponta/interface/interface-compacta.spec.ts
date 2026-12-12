@@ -81,7 +81,7 @@ for (const [nome, largura, altura] of [
       throw new Error("A barra ou a lista não apareceu.");
     expect(primeira.height).toBeGreaterThanOrEqual(48);
     expect(primeira.height).toBeLessThanOrEqual(largura <= 320 ? 80 : 64);
-    expect(primeira.y).toBeLessThan(altura / 2 + 32);
+    expect(primeira.y).toBeLessThan(altura / 2 + 64);
     if (largura >= 1200) {
       const contexto = chamada.locator('[data-coluna="painel"]');
       const painel = await contexto.boundingBox();

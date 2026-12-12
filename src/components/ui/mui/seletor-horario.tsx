@@ -63,10 +63,8 @@ export function SeletorHorario({
   function focarOpcaoSelecionada() {
     const focar = () => {
       const ativo = document.activeElement;
-      const dentroDoPainel =
-        ativo instanceof HTMLElement &&
-        (ativo.getAttribute("role") === "dialog" || ativo.closest('[role="dialog"]'));
-      if (ativo !== document.body && !dentroDoPainel) return;
+      const noContainer = ativo instanceof HTMLElement && ativo.getAttribute("role") === "dialog";
+      if (ativo !== document.body && !noContainer) return;
       document
         .querySelector<HTMLElement>('[role="option"][aria-selected="true"]')
         ?.focus({ preventScroll: true });
