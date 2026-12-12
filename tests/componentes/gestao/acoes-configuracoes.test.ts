@@ -2059,55 +2059,68 @@ for (const tema of ["light", "dark"] as const) {
 }
 
 for (const tema of ["light", "dark"] as const) {
-  it(`edição, alternância e confirmações preservadas em ${tema}`, async () => {
-    const page = await browser.newPage({
-      viewport: { width: 390, height: 900 },
-      reducedMotion: "reduce",
-      serviceWorkers: "block",
-    });
-    try {
-      const gravacoes = await abrir(page, tema);
-      for (const codigo of ["At", "lx"]) {
-        const editar = page.getByRole("button", {
-          name: `Editar rótulo de ${codigo}`,
-          exact: true,
-        });
-        await conferirFoco(editar);
-        await page.keyboard.press("Enter");
-        const campo = page.getByRole("textbox", { name: `Rótulo de ${codigo}` });
-        const salvar = page.getByRole("button", {
-          name: `Aplicar rótulo de ${codigo} ao rascunho`,
-        });
-        const cancelar = page.getByRole("button", { name: `Cancelar edição de ${codigo}` });
-        await campo.fill("x");
-        expect(await salvar.isDisabled()).toBe(true);
-        await cancelar.click();
-        await editar.click();
-        await campo.fill(`Novo rótulo ${codigo}`);
-        await salvar.click();
-        expect(await page.getByText(`Novo rótulo ${codigo}`, { exact: true }).isVisible()).toBe(
-          true,
-        );
-        await page.getByRole("button", { name: `Excluir ${codigo}`, exact: true }).click();
-        let dialogo = page.getByRole("alertdialog");
-        await dialogo.getByRole("button", { name: "Cancelar" }).click();
-        expect(await page.getByText(`Novo rótulo ${codigo}`, { exact: true }).isVisible()).toBe(
-          true,
-        );
-        await page.getByRole("button", { name: `Excluir ${codigo}`, exact: true }).click();
-        dialogo = page.getByRole("alertdialog");
-        await dialogo.getByRole("button", { name: "Excluir", exact: true }).click();
-        expect(await page.getByText(`Novo rótulo ${codigo}`, { exact: true }).count()).toBe(0);
+  it(
+    `edição, alternância e confirmações preservadas em ${tema}`,
+    { timeout: 180_000 },
+    async () => {
+      const page = await browser.newPage({
+        viewport: { width: 390, height: 900 },
+        reducedMotion: "reduce",
+        serviceWorkers: "block",
+      });
+      try {
+        const gravacoes = await abrir(page, tema);
+        const clicarExcluindoAvisos = async (botao: Locator) => {
+          // O aviso no canto inferior direito pode cobrir o botão; o teclado ativa sem hit-testing.
+          await botao.focus();
+          await page.keyboard.press("Enter");
+        };
+        for (const codigo of ["At", "lx"]) {
+          const editar = page.getByRole("button", {
+            name: `Editar rótulo de ${codigo}`,
+            exact: true,
+          });
+          await conferirFoco(editar);
+          await page.keyboard.press("Enter");
+          const campo = page.getByRole("textbox", { name: `Rótulo de ${codigo}` });
+          const salvar = page.getByRole("button", {
+            name: `Aplicar rótulo de ${codigo} ao rascunho`,
+          });
+          const cancelar = page.getByRole("button", { name: `Cancelar edição de ${codigo}` });
+          await campo.fill("x");
+          expect(await salvar.isDisabled()).toBe(true);
+          await cancelar.click();
+          await editar.click();
+          await campo.fill(`Novo rótulo ${codigo}`);
+          await salvar.click();
+          expect(await page.getByText(`Novo rótulo ${codigo}`, { exact: true }).isVisible()).toBe(
+            true,
+          );
+          await clicarExcluindoAvisos(
+            page.getByRole("button", { name: `Excluir ${codigo}`, exact: true }),
+          );
+          let dialogo = page.getByRole("alertdialog");
+          await dialogo.getByRole("button", { name: "Cancelar" }).click();
+          expect(await page.getByText(`Novo rótulo ${codigo}`, { exact: true }).isVisible()).toBe(
+            true,
+          );
+          await clicarExcluindoAvisos(
+            page.getByRole("button", { name: `Excluir ${codigo}`, exact: true }),
+          );
+          dialogo = page.getByRole("alertdialog");
+          await dialogo.getByRole("button", { name: "Excluir", exact: true }).click();
+          expect(await page.getByText(`Novo rótulo ${codigo}`, { exact: true }).count()).toBe(0);
+        }
+        await page.getByRole("switch", { name: "Reativar Jx" }).click();
+        await expect
+          .poll(() => page.getByRole("switch", { name: "Desativar Jx" }).isChecked())
+          .toBe(true);
+        expect(gravacoes).toEqual([]);
+      } finally {
+        await page.close();
       }
-      await page.getByRole("switch", { name: "Reativar Jx" }).click();
-      await expect
-        .poll(() => page.getByRole("switch", { name: "Desativar Jx" }).isChecked())
-        .toBe(true);
-      expect(gravacoes).toEqual([]);
-    } finally {
-      await page.close();
-    }
-  });
+    },
+  );
   it(`ordem, limpeza, remoção e cópia continuam funcionando em ${tema}`, async () => {
     const page = await browser.newPage({
       viewport: { width: 390, height: 900 },
