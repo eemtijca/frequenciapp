@@ -35,6 +35,7 @@ const PACOTES_OBRIGATORIOS = new Set([
   "gzip",
   "flock",
   "sha256sum",
+  "cron",
 ]);
 
 function lerVersaoProjeto() {
@@ -1651,14 +1652,15 @@ function lerCron(ctx) {
   const sistema = lerCronDoSistema(ctx.raiz);
   const usuario = lerCronDoUsuario(ctx.executar, ctx.comandoExiste);
   const linhas = sistema.linhas + usuario.linhas;
-  const daemonAtivo = linhas > 0 && observarCron(ctx, iniciadorCron(ctx)).estado === "ativo";
+  const estadoDaemon = linhas > 0 ? observarCron(ctx, iniciadorCron(ctx)).estado : "nao_consultado";
   return {
     disponivel: sistema.presente === true || usuario.disponivel,
     linhas,
     erro: sistema.erro ?? (sistema.linhas ? null : usuario.erro),
     sistema,
     usuario,
-    daemonAtivo,
+    daemonAtivo: estadoDaemon === "ativo",
+    estadoDaemon,
   };
 }
 
@@ -2225,13 +2227,19 @@ export function montarDiagnostico(opcoes) {
       }),
     });
   } else if (cron.linhas > 0) {
+    const servico = {
+      ativo: "serviço de cron ativo",
+      inativo: "serviço de cron inativo",
+      ambiguo: "mais de uma instância de cron ativa",
+      inconclusivo: "estado do serviço de cron inconclusivo",
+    }[cron.estadoDaemon];
     registrar(verificacoes, erros, avisos, {
       ...verificacao("cron", "Linhas de cron", cron.daemonAtivo ? "ok" : "aviso", {
         ...(!cron.daemonAtivo && {
           codigo: "A_CRON_DAEMON",
           dica: "Confira o serviço de cron no iniciador do host.",
         }),
-        mensagem: `${cron.linhas} linha(s) configurada(s); ${cron.daemonAtivo ? "serviço de cron ativo" : "serviço de cron não confirmado"}. O disparo não é verificado.`,
+        mensagem: `${cron.linhas} linha(s) configurada(s); ${servico}. O disparo não é verificado.`,
         documentacao: `${DOCUMENTACAO}#agendador`,
       }),
     });
@@ -2253,7 +2261,14 @@ export function montarDiagnostico(opcoes) {
     });
   }
 
-  const agendadorAtivo = timersAtivos ? "systemd" : cron.daemonAtivo ? "cron" : "nenhum";
+  const cronInconclusivo = ["inconclusivo", "ambiguo"].includes(cron.estadoDaemon);
+  const agendadorAtivo = timersAtivos
+    ? "systemd"
+    : cron.daemonAtivo
+      ? "cron"
+      : cronInconclusivo
+        ? "inconclusivo"
+        : "nenhum";
   const agendadorEsperado = "cron";
   const agendador = {
     esperado: agendadorEsperado,
@@ -2261,11 +2276,14 @@ export function montarDiagnostico(opcoes) {
     timers: timers.quantidade,
     linhasCron: cron.linhas,
   };
-  if (agendadorAtivo === "nenhum") {
+  if (["nenhum", "inconclusivo"].includes(agendadorAtivo)) {
+    const inconclusivo = agendadorAtivo === "inconclusivo";
     registrar(verificacoes, erros, avisos, {
       ...verificacao("agendador", "Agendador ativo", "aviso", {
-        codigo: "A_AGENDADOR",
-        mensagem: "Nenhum agendador do FrequenciApp está ativo.",
+        codigo: inconclusivo ? "A_AGENDADOR_INCONCLUSIVO" : "A_AGENDADOR",
+        mensagem: inconclusivo
+          ? "Não foi possível confirmar o agendador ativo do FrequenciApp."
+          : "Nenhum agendador do FrequenciApp está ativo.",
         dica: "Confira os timers do systemd e as linhas de cron.",
         comando: "systemctl list-timers --all",
         documentacao: `${DOCUMENTACAO}#agendador`,

@@ -180,7 +180,7 @@ Nos perfis `simples` e `dropbox`, quando a execução inclui a etapa `agendador`
 
 **Cron no host.** A etapa `pacotes` instala o pacote de cron da família (`cron` ou `cronie`) quando ausente e ativa o serviço correspondente (`cron`, `crond` ou `cronie`) logo após instalar, porque toda a agenda roda em cron. Nos perfis `simples` e `dropbox`, o preflight exige o daemon ativo quando já está instalado e a execução inclui `agendador`. No systemd, a prova exige `MainPID` não nulo; ela recusa estados inconclusivos e mais de uma instância. No OpenRC, o serviço precisa constar como iniciado, sem aceitar uma consulta com erro. O Alpine usa o `dcron`, que não lê `/etc/cron.d` no formato com coluna de usuário; por isso o `aplicar` com gerenciador `apk` é recusado já no preflight, com essa limitação registrada aqui.
 
-O `diagnosticar` distingue as linhas em `/etc/cron.d/frequenciapp` das linhas do crontab da conta, e informa se o daemon está ativo. Isso não comprova que uma rotina foi disparada.
+O `diagnosticar` distingue as linhas em `/etc/cron.d/frequenciapp` das linhas do crontab da conta. Quando encontra linhas, registra em `cron.estadoDaemon` se o daemon está `ativo`, `inativo`, `inconclusivo` ou `ambiguo`; sem linhas, a sondagem fica como `nao_consultado`. A falta de evidência não é tratada como ausência de agendador. Isso não comprova um disparo.
 
 **Compatibilidade:** a opção `--agendador` foi removida. Informar a flag produz erro de uso instruindo remover a opção; a agenda é sempre em cron. A chave `agendador` com valor `auto` gravada no `instalador.json` pela versão anterior é migrada silenciosamente (a reaplicação regrava o arquivo sem a chave); qualquer outro valor produz erro de uso instruindo remover a chave. O instalador não compila notificador Go nem exige o SDK Go para agendar.
 
@@ -1016,20 +1016,11 @@ pnpm run test:instalador:matriz
 
 No Alpine, o próprio teste instala `bash` e `libstdc++` e prepara o runtime Node antes de chamar o instalador. O `planejar` não altera o sistema do contêiner; a montagem read-only comprova a ausência de escrita no worktree. Quando o Docker não está disponível, o teste é pulado com mensagem explícita, sem transformar a ausência do daemon em falha da matriz.
 
-### Aplicação e systemd
+### Aplicação e disparo do cron
 
-O subconjunto de `aplicar` usa um contêiner privilegiado com systemd como init, nome de projeto exclusivo, `--modo-teste`, `--firewall nao` e massa sintética. O teste valida o cron de transição, a saúde e a segunda execução sem mudanças.
+A suíte de `aplicar` cobre a publicação do cron de transição, a saúde e a segunda execução com dublês de serviços. A matriz em contêiner executa apenas `planejar`.
 
-```bash
-docker run --rm --privileged --cgroupns=host \
-  -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
-  -v "$PWD:/work" \
-  -v /var/run/docker.sock:/var/run/docker.sock \
-  -w /work \
-  <imagem-systemd> /sbin/init
-```
-
-O contêiner valida o aplicar ponta a ponta, mas não substitui o ensaio em VPS. A limpeza remove apenas containers, redes e volumes do projeto da tarefa. Nunca usar `docker system prune` ou `docker volume prune`.
+Em um ensaio separado, Cronie real executou uma rotina sintética sob a conta e no minuto configurados, com e sem `CRON_TZ`. O laboratório prepara a conta e a posse dos arquivos antes de chamar o agendador: `--modo-teste` não cria a conta nem normaliza a posse. Essas provas não executam o produtor de backup nem equivalem a uma instalação ponta a ponta numa raiz limpa.
 
 ### Testes unitários
 

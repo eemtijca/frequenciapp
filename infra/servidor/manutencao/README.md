@@ -43,11 +43,7 @@ Os comandos escrevem um diagnóstico JSON versionado. Código `0` significa que 
 
 ## Notificador de falhas do systemd
 
-O executável `cmd/frequenciapp-notificar-falha` registra a unidade e o motivo no journal pelo stderr, com prioridade de erro. Com `NOTIFICAR_URL` definido, envia JSON com `status`, `unidade`, `mensagem` e `host`; sem URL, registra apenas localmente. Quando a variável está vazia, o executável lê a primeira atribuição literal dessa chave no `OPS_ENV_FILE` (padrão `/etc/frequenciapp/ops.env`), sem executar o arquivo. A [etapa do agendador](../../../docs/instalador.md#agendador) compila e instala o notificador antes de gravar a unidade. O teste Go usa somente HTTP em loopback. Para confirmar também o provisionamento e o executável referenciado pela unidade, sem subir serviços, use a partir da raiz do repositório:
-
-```bash
-FA_TESTE_NOTIFICADOR_GO_REAL=1 node --test tests/instalador/agendador.test.mjs
-```
+O executável `cmd/frequenciapp-notificar-falha` registra a unidade e o motivo no journal pelo stderr, com prioridade de erro. Com `NOTIFICAR_URL` definido, envia JSON com `status`, `unidade`, `mensagem` e `host`; sem URL, registra apenas localmente. Quando a variável está vazia, o executável lê a primeira atribuição literal dessa chave no `OPS_ENV_FILE` (padrão `/etc/frequenciapp/ops.env`), sem executar o arquivo. O instalador do cron de transição não compila nem instala esse notificador. O teste Go do executável usa somente HTTP em loopback e não testa o provisionamento de unidades do systemd.
 
 ## Ensaio de recuperação
 

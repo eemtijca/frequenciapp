@@ -312,7 +312,7 @@ amazonlinux:2023
 alpine:3.22
 ```
 
-No Alpine, o próprio teste instala `bash` e `curl` antes de chamar o instalador. A montagem do worktree é somente leitura e comprova que o `planejar` não altera o sistema. O subconjunto de `aplicar` valida o cron de transição, a saúde e a segunda execução sem mudanças com `--modo-teste` e `--firewall nao`. O contêiner valida a configuração, mas não substitui o ensaio em VPS. O contrato completo dos testes está em [docs/instalador.md](docs/instalador.md).
+No Alpine, o próprio teste instala `bash` e `curl` antes de chamar o instalador. A montagem do worktree é somente leitura e comprova que o `planejar` não altera o sistema. A suíte do instalador testa o fluxo de `aplicar` com dublês. Separadamente, o laboratório com Cronie real confirma o disparo de uma rotina sintética na hora e conta esperadas; não valida uma instalação completa nem executa o backup real. O contrato completo dos testes está em [docs/instalador.md](docs/instalador.md).
 
 ## Para agentes de IA
 

@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, describe, it } from "node:test";
+import { principal } from "../../scripts/instalador/cli.mjs";
 import { detectar } from "../../scripts/instalador/detectar.mjs";
 import { PACOTES, auditarPacotes } from "../../scripts/instalador/pacotes.mjs";
 import { lerEstado } from "../../scripts/instalador/estado.mjs";
@@ -574,7 +575,7 @@ describe("situacao e diagnosticar com dublês", () => {
     assert.equal(documento.etapas[0].detalhes.agendador.ativo, "nenhum");
   });
 
-  it("diagnóstico distingue o arquivo de cron do sistema de um daemon ativo", () => {
+  it("distingue cron ativo, inativo e inconclusivo sem mudar a agenda instalada", () => {
     const raiz = copiarFixture("ubuntu-26.04");
     criarDaemonCron(raiz);
     const arquivo = path.join(raiz, "etc/cron.d/frequenciapp");
@@ -585,9 +586,14 @@ describe("situacao e diagnosticar com dublês", () => {
       { mode: 0o644 },
     );
     fs.chmodSync(arquivo, 0o644);
-    for (const ativo of [true, false]) {
+    for (const [estadoDaemon, agendadorEsperado, mensagem] of [
+      ["ativo", "cron", /serviço de cron ativo/],
+      ["inativo", "nenhum", /serviço de cron inativo/],
+      ["inconclusivo", "inconclusivo", /estado do serviço de cron inconclusivo/],
+    ]) {
+      if (estadoDaemon === "inconclusivo") fs.unlinkSync(path.join(raiz, "proc/707/exe"));
       const ambiente = ambienteComContainers({
-        comandos: ["cron"],
+        comandos: ["cron", "apt-get"],
         respostas: (comando, args) => {
           if (path.basename(comando) === "systemctl") {
             if (args[0] === "list-timers")
@@ -598,25 +604,74 @@ describe("situacao e diagnosticar com dublês", () => {
             if (args[0] === "show-environment") return resposta(0, "");
             if (args.includes("--property=MainPID")) return resposta(0, "707\n");
             if (args[0] === "is-active") {
-              return ativo && args[1] === "cron" ? resposta(0, "active") : resposta(3, "inactive");
+              return estadoDaemon !== "inativo" && args[1] === "cron"
+                ? resposta(0, "active")
+                : resposta(3, "inactive");
             }
           }
           if (comando === "crontab") return resposta(1, "", "no crontab for root");
           return null;
         },
       });
-      const documento = montarDiagnostico({
-        configuracao: configuracaoPlano(),
-        deteccao: detectarFixture("ubuntu-26.04", ambiente),
-        auditoria: auditoriaCompleta(),
+      const deps = {
+        detectar: () => detectarFixture("ubuntu-26.04", ambiente),
+        auditarPacotes: auditoriaCompleta,
+        lerEstado: () => ({ presente: false }),
         executar: ambiente.executar,
         comandoExiste: ambiente.comandoExiste,
         raiz,
-      });
-      const { agendador, cron } = documento.etapas[0].detalhes;
+      };
+      const diagnosticar = (...opcoes) => {
+        let saida = "";
+        let erros = "";
+        const codigo = principal(
+          ["diagnosticar", ...opcoes],
+          {
+            stdout: { write: (texto) => (saida += texto) },
+            stderr: { write: (texto) => (erros += texto) },
+          },
+          deps,
+        );
+        assert.equal(codigo, 0, erros || saida);
+        return saida;
+      };
+      const documento = JSON.parse(diagnosticar("--json"));
+      const { agendador, cron, verificacoes } = documento.etapas[0].detalhes;
       assert.equal(cron.sistema.linhas, 1);
-      assert.equal(cron.daemonAtivo, ativo);
-      assert.equal(agendador.ativo, ativo ? "cron" : "nenhum");
+      assert.equal(cron.daemonAtivo, estadoDaemon === "ativo");
+      assert.equal(cron.estadoDaemon, estadoDaemon);
+      assert.equal(agendador.ativo, agendadorEsperado);
+      assert.match(verificacoes.find(({ id }) => id === "cron").mensagem, mensagem);
+      const texto = diagnosticar("--nao-interativo");
+      assert.match(texto, mensagem);
+      if (estadoDaemon === "inconclusivo") {
+        assert.ok(documento.avisos.some(({ codigo }) => codigo === "A_AGENDADOR_INCONCLUSIVO"));
+        assert.ok(!documento.avisos.some(({ codigo }) => codigo === "A_AGENDADOR"));
+        assert.doesNotMatch(texto, /Nenhum agendador do FrequenciApp está ativo/);
+      }
+    }
+  });
+
+  it("diagnóstico trata cron e cronie como pacote obrigatório do instalador", () => {
+    const ambiente = ambienteComContainers();
+    for (const nome of ["cron", "cronie"]) {
+      const auditoria = auditoriaCompleta();
+      const cron = auditoria.pacotes.find(({ pacote }) => pacote === "cron");
+      Object.assign(cron, { nome, acao: "instalar", presente: false });
+      const documento = montarDiagnostico({
+        configuracao: configuracaoPlano(),
+        deteccao: detectarFixture("ubuntu-26.04", ambiente),
+        auditoria,
+        executar: ambiente.executar,
+        comandoExiste: ambiente.comandoExiste,
+        raiz: fixture("ubuntu-26.04"),
+      });
+      assert.ok(
+        documento.erros.some(
+          ({ codigo, mensagem }) => codigo === "E_PACOTE" && mensagem.includes(nome),
+        ),
+      );
+      assert.ok(!documento.avisos.some(({ codigo }) => codigo === "A_PACOTE_OPCIONAL"));
     }
   });
 
