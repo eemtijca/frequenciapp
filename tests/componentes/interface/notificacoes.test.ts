@@ -49,10 +49,17 @@ beforeAll(async () => {
   for (const pacote of Array.isArray(resultado) ? resultado : [resultado]) {
     for (const arquivo of pacote.output) {
       const body = arquivo.type === "chunk" ? arquivo.code : arquivo.source;
-      if (typeof body !== "string" || !/^assets\/[\w.-]+\.(?:js|css)$/.test(arquivo.fileName)) {
+      if (
+        !(typeof body === "string" || body instanceof Uint8Array) ||
+        !/^assets\/[\w.-]+\.(?:js|css|woff2?|ttf)$/.test(arquivo.fileName)
+      ) {
         throw new Error("Artefato fora da fixture de Notificações");
       }
-      const contentType = arquivo.fileName.endsWith(".js") ? "text/javascript" : "text/css";
+      const contentType = arquivo.fileName.endsWith(".js")
+        ? "text/javascript"
+        : arquivo.fileName.endsWith(".css")
+          ? "text/css"
+          : "font/woff2";
       assets.set(`/${arquivo.fileName}`, { body, contentType });
     }
   }

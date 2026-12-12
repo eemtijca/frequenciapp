@@ -2089,10 +2089,13 @@ for (const tema of ["light", "dark"] as const) {
           const cancelar = page.getByRole("button", { name: `Cancelar edição de ${codigo}` });
           await campo.fill("x");
           expect(await salvar.isDisabled()).toBe(true);
-          await cancelar.click();
-          await editar.click();
+          await cancelar.focus();
+          await page.keyboard.press("Enter");
+          await editar.focus();
+          await page.keyboard.press("Enter");
           await campo.fill(`Novo rótulo ${codigo}`);
-          await salvar.click();
+          await salvar.focus();
+          await page.keyboard.press("Enter");
           expect(await page.getByText(`Novo rótulo ${codigo}`, { exact: true }).isVisible()).toBe(
             true,
           );
@@ -2111,7 +2114,9 @@ for (const tema of ["light", "dark"] as const) {
           await dialogo.getByRole("button", { name: "Excluir", exact: true }).click();
           expect(await page.getByText(`Novo rótulo ${codigo}`, { exact: true }).count()).toBe(0);
         }
-        await page.getByRole("switch", { name: "Reativar Jx" }).click();
+        const reativar = page.getByRole("switch", { name: "Reativar Jx" });
+        await reativar.focus();
+        await page.keyboard.press("Space");
         await expect
           .poll(() => page.getByRole("switch", { name: "Desativar Jx" }).isChecked())
           .toBe(true);
