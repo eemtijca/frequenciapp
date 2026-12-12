@@ -14,7 +14,8 @@ A ADR-076 fixou systemd como agendador padrão, com cron como fallback. A manute
 - Até a janela de corte, o arquivo gerado é um cron de transição: agenda apenas executáveis que já existem no host (agenda, backup legado do banco, backup das planilhas quando habilitado e certificado com Nginx/ACME), sem linha de atualização automática nem do binário novo.
 - A etapa de pacotes instala o pacote de cron da família e ativa o serviço correspondente. Nos perfis `simples` e `dropbox`, o preflight exige o daemon comprovadamente ativo pelo iniciador efetivo (systemd ou OpenRC) quando ele já está instalado, inclusive na retomada que pula pacotes mas inclui o agendador. Combinações sem prova de atividade são recusadas cedo. Os perfis `controlador` e `completo` mantêm o fluxo legado do controlador, que gera suas próprias entradas de cron.
 - O Alpine é recusado no preflight: o `dcron` não lê `/etc/cron.d` no formato com coluna de usuário, comprovado em laboratório.
-- Ao reaplicar, a etapa verifica a configuração com a conta e o validador usados pelas rotinas, valida todos os fragmentos e destinos, guarda o cron anterior e prepara o temporário no destino antes do desarme. A fila e os serviços legados são conferidos antes e depois da recarga. Um gatilho de atualização ainda armado ou uma atualização ativa, pendente ou incerta impedem a reaplicação; o instalador não interrompe o atualizador para liberar a drenagem.
+- O instalador não migra unidades do systemd: se encontrar um fragmento legado conhecido em `/etc/systemd/system`, recusa antes de tocar a pilha. Nenhuma unidade, timer ou job legado é alterado. Se houver um host que exija essa migração, a remoção e a conferência são operações separadas.
+- O cron anterior diferente é guardado antes da publicação atômica. A etapa valida a agenda com a conta e o validador usados pelas rotinas, incluindo o acesso aos logs. Uma linha de atualização legada ainda armada no cron gerenciado ou um registro de atualização em curso ou pendente impedem a troca.
 - A opção `--agendador` foi removida (erro de uso em português); o valor `auto` gravado pela versão anterior no `instalador.json` é migrado silenciosamente para o cron único.
 
 ## Alternativas
@@ -24,4 +25,4 @@ A ADR-076 fixou systemd como agendador padrão, com cron como fallback. A manute
 
 ## Consequências
 
-Hosts existentes não são migrados por esta decisão fora da reaplicação autorizada do instalador ou da janela de corte. Instalações Alpine deixam de ser suportadas pelo caminho de aplicação. A atualização automática e o agendamento do binário novo entram somente em etapas posteriores, por estágio declarado do cron.
+A VPS que já usa cron não precisa de migração de unidades nem de uma reinstalação intermediária. Na janela autorizada, o operador desarma e drena o cron antigo; a reinstalação preserva o volume e o esquema do PostgreSQL. Instalações Alpine deixam de ser suportadas pelo caminho de aplicação. A atualização automática e o agendamento do binário novo entram somente em etapas posteriores, por estágio declarado do cron.

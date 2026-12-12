@@ -416,15 +416,10 @@ function sincronizarDiretorio(diretorio) {
   }
 }
 
-// Prepara e sincroniza o temporário no mesmo diretório, sem publicá-lo.
-export function prepararArquivoAtomico(caminho, conteudo, opcoes = {}) {
+// Grava um arquivo com temporário, fsync, rename e fsync do diretório.
+export function gravarArquivoAtomico(caminho, conteudo, opcoes = {}) {
   const modo = opcoes.modo ?? 0o600;
   const diretorio = path.dirname(caminho);
-  const original = fs.statSync(diretorio);
-  const mesmoDiretorio = () => {
-    const atual = fs.statSync(diretorio, { throwIfNoEntry: false });
-    return atual?.dev === original.dev && atual?.ino === original.ino;
-  };
   const temporario = path.join(
     diretorio,
     `.${path.basename(caminho)}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`,
@@ -439,6 +434,9 @@ export function prepararArquivoAtomico(caminho, conteudo, opcoes = {}) {
     fs.fsyncSync(descritor);
     fs.closeSync(descritor);
     descritor = null;
+    fs.renameSync(temporario, caminho);
+    criado = false;
+    sincronizarDiretorio(diretorio);
   } catch (erro) {
     if (descritor !== null) {
       try {
@@ -448,33 +446,7 @@ export function prepararArquivoAtomico(caminho, conteudo, opcoes = {}) {
     if (criado) removerTemporario(temporario);
     throw erro;
   }
-  return {
-    publicar() {
-      if (!mesmoDiretorio())
-        throw new Error("O diretório de publicação mudou após preparar o arquivo.");
-      fs.renameSync(temporario, caminho);
-      criado = false;
-      sincronizarDiretorio(diretorio);
-      return caminho;
-    },
-    descartar() {
-      try {
-        if (criado && mesmoDiretorio()) removerTemporario(temporario);
-      } catch {
-        // Não remover por outro caminho se a identidade do diretório não confere.
-      }
-    },
-  };
-}
-
-// Grava um arquivo com temporário, fsync, rename e fsync do diretório.
-export function gravarArquivoAtomico(caminho, conteudo, opcoes = {}) {
-  const preparado = prepararArquivoAtomico(caminho, conteudo, opcoes);
-  try {
-    return preparado.publicar();
-  } finally {
-    preparado.descartar();
-  }
+  return caminho;
 }
 
 // Grava o estado normalizado com modo 600 e escrita atômica.

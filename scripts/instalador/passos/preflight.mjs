@@ -2,7 +2,7 @@
 import { erroUso, erroValidacao } from "../json.mjs";
 import { acao, avisoEtapa, falha } from "./contexto.mjs";
 import { validarConfiguracaoEstatica } from "../validacao.mjs";
-import { verificarAtualizacaoAntesDaTroca, verificarRuntimeCron } from "./agendador.mjs";
+import { verificarPrecondicoesDaTroca, verificarRuntimeCron } from "./agendador.mjs";
 import { iniciadorCron, observarCron, servicosCron } from "./cron-host.mjs";
 
 export const id = "preflight";
@@ -218,8 +218,8 @@ export function executar(ctx, { incluiAgendador = true } = {}) {
   }
 
   if (incluiAgendador && !["controlador", "completo"].includes(configuracao.perfil)) {
-    const iniciador = verificarDaemonCron(ctx);
-    if (iniciador) verificarAtualizacaoAntesDaTroca(ctx, iniciador);
+    verificarPrecondicoesDaTroca(ctx);
+    verificarDaemonCron(ctx);
     verificarRuntimeCron(ctx);
   }
 

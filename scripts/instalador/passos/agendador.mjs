@@ -3,7 +3,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizarHorarioCron } from "../../servidor/controlador/horario-cron.mjs";
-import { prepararArquivoAtomico } from "../estado.mjs";
 import {
   acao,
   avisoEtapa,
@@ -13,13 +12,7 @@ import {
   lerEnv,
   sobRaiz,
 } from "./contexto.mjs";
-import {
-  CAMINHO_CRON,
-  iniciadorCron,
-  metadadosCronValidos,
-  observarCron,
-  SYSTEMCTL_EFETIVO,
-} from "./cron-host.mjs";
+import { CAMINHO_CRON, iniciadorCron, metadadosCronValidos, observarCron } from "./cron-host.mjs";
 
 export const id = "agendador";
 export const titulo = "Agenda as rotinas em cron";
@@ -32,7 +25,7 @@ const DIRETORIO_UNIDADES = "/etc/systemd/system";
 const DIRETORIO_LOGROTATE = "/etc/logrotate.d/frequenciapp";
 const RAIZ_MODELOS = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 
-// Inventário fechado de unidades legadas gerenciadas na reaplicação.
+// Reconhece a instalação antiga apenas para recusá-la, sem alterar unidades.
 const UNIDADES_LEGADAS = [
   `${PREFIXO}-agenda.service`,
   `${PREFIXO}-agenda.timer`,
@@ -62,12 +55,6 @@ function erroAgendadorRemovido() {
     dica: "Remova a opção --agendador e repita o comando.",
     documentacao: "docs/instalador.md#agendador",
   });
-}
-
-// Fixa a escolha para esta aplicação: sempre cron, sem compilação no preflight.
-export function preparar(ctx) {
-  if (ctx.configuracao?.agendador !== undefined) throw erroAgendadorRemovido();
-  return { tipo: "cron" };
 }
 
 function validarCron(ctx) {
@@ -184,13 +171,15 @@ function verificarCronAtivo(ctx, iniciador) {
   const observacao = observarCron(ctx, iniciador);
   if (observacao.estado === "ativo") return observacao.pid;
   if (observacao.estado === "ambiguo")
-    throw falhaDrenagem("Há mais de uma instância de cron ativa.");
+    throw falhaPublicacao("Há mais de uma instância de cron ativa.");
   if (observacao.estado === "inconclusivo") {
-    throw falhaDrenagem(
+    throw falhaPublicacao(
       `Estado do daemon de cron inconclusivo${observacao.servico ? ` (${observacao.servico})` : ""}.`,
     );
   }
-  throw falhaDrenagem("Não foi possível comprovar um serviço de cron ativo no iniciador do host.");
+  throw falhaPublicacao(
+    "Não foi possível comprovar um serviço de cron ativo no iniciador do host.",
+  );
 }
 
 function identidadeBinarioCron(ctx, pid) {
@@ -204,7 +193,7 @@ function identidadeBinarioCron(ctx, pid) {
   } catch {
     // O processo pode ter terminado ou mudado enquanto era observado.
   }
-  throw falhaDrenagem(
+  throw falhaPublicacao(
     "Não foi possível identificar o executável em uso pelo daemon de cron ativo.",
   );
 }
@@ -229,7 +218,7 @@ function validarZonaCronTz(ctx, zona) {
   } catch {
     // Uma zona inexistente pode ser interpretada pelo daemon como UTC.
   }
-  throw falhaDrenagem(
+  throw falhaPublicacao(
     "A zona de CRON_TZ não corresponde a um fuso instalado em /usr/share/zoneinfo.",
   );
 }
@@ -265,7 +254,7 @@ function linhaCronTz(ctx, ambiente, iniciador) {
   const pidAtual = verificarCronAtivo(ctx, iniciador);
   const atual = identidadeBinarioCron(ctx, pidAtual);
   if (pid !== pidAtual || binario.dev !== atual.dev || binario.ino !== atual.ino) {
-    throw falhaDrenagem("O daemon de cron mudou durante a sondagem do fuso.");
+    throw falhaPublicacao("O daemon de cron mudou durante a sondagem do fuso.");
   }
   if (!suporta) {
     throw falha(
@@ -293,7 +282,10 @@ function linhaRota(ctx, horario, script, log) {
       documentacao: "docs/instalador.md#agendador",
     });
   }
-  return `${horario} ${ctx.usuarioServico} "${path.join(ctx.caminhos.appDir, "scripts", "servidor", script)}" >>"${path.join(ctx.caminhos.logDir, log)}" 2>&1`;
+  if ([script, log].some((caminho) => /[%"$`\\\r\n]/.test(caminho))) {
+    throw falhaPublicacao("O caminho de uma rotina ou log tem caractere incompatível com o cron.");
+  }
+  return `${horario} ${ctx.usuarioServico} "${script}" >>"${log}" 2>&1`;
 }
 
 function validarHorario(rotulo, valor) {
@@ -307,51 +299,42 @@ function validarHorario(rotulo, valor) {
   return normalizado;
 }
 
-function montarLinhas(ctx, ambiente) {
-  const horario = (nome, chave) =>
-    validarHorario(nome, ambiente[chave] || HORARIOS_PADRAO.get(nome));
-  const linhas = {
-    "@LINHA_AGENDA@": "",
-    "@LINHA_BACKUP@": "",
-    "@LINHA_BACKUP_PLANILHAS@": "",
-    "@LINHA_ATUALIZAR@": "",
-    "@LINHA_CERTBOT@": "",
+function rotinasAtivas(ctx, ambiente) {
+  const ativas = [];
+  const incluir = (marcador, nome, chaveHorario, script, log) => {
+    ativas.push({
+      marcador,
+      horario: validarHorario(nome, ambiente[chaveHorario] || HORARIOS_PADRAO.get(nome)),
+      script: path.join(ctx.caminhos.appDir, "scripts", "servidor", script),
+      log: path.join(ctx.caminhos.logDir, log),
+    });
   };
   if (ambiente.AGENDA_HABILITADA !== "false") {
-    linhas["@LINHA_AGENDA@"] = linhaRota(
-      ctx,
-      horario("agenda", "AGENDA_HORARIO"),
-      "agenda.sh",
-      "agenda.log",
-    );
+    incluir("@LINHA_AGENDA@", "agenda", "AGENDA_HORARIO", "agenda.sh", "agenda.log");
   }
   if (ambiente.BACKUP_HABILITADO !== "false") {
-    // Cron de transição: o produtor do banco continua sendo o script legado já
-    // existente no host; nenhum binário novo é agendado neste estágio.
-    linhas["@LINHA_BACKUP@"] = linhaRota(
-      ctx,
-      horario("backup-banco", "BACKUP_HORARIO"),
-      "backup-banco.sh",
-      "backup.log",
-    );
+    // Na transição o produtor do banco ainda é o script já existente.
+    incluir("@LINHA_BACKUP@", "backup-banco", "BACKUP_HORARIO", "backup-banco.sh", "backup.log");
   }
   if (ambiente.BACKUP_PLANILHAS_HABILITADO === "true") {
-    linhas["@LINHA_BACKUP_PLANILHAS@"] = linhaRota(
-      ctx,
-      horario("backup-planilhas", "BACKUP_PLANILHAS_HORARIO"),
+    incluir(
+      "@LINHA_BACKUP_PLANILHAS@",
+      "backup-planilhas",
+      "BACKUP_PLANILHAS_HORARIO",
       "backup-planilhas.sh",
       "backup-planilhas.log",
     );
   }
   if (ctx.configuracao.proxy === "nginx" && ctx.configuracao.tls === "acme") {
-    linhas["@LINHA_CERTBOT@"] = linhaRota(
-      ctx,
-      horario("certificado", "CERTBOT_RENOVAR_HORARIO"),
+    incluir(
+      "@LINHA_CERTBOT@",
+      "certificado",
+      "CERTBOT_RENOVAR_HORARIO",
       "renovar-certificado.sh",
       "certificado.log",
     );
   }
-  return linhas;
+  return ativas;
 }
 
 function lerModeloCron(ctx) {
@@ -365,12 +348,19 @@ function lerModeloCron(ctx) {
   }
 }
 
-function renderizarCron(ctx, ambiente, linhaTz) {
+function renderizarCron(ctx, ambiente, linhaTz, rotinas) {
   const valores = {
     "@MAILTO@": String(process.env.MAILTO || ambiente.MAILTO || ""),
     "@CRON_TZ_LINHA@": linhaTz,
-    ...montarLinhas(ctx, ambiente),
+    "@LINHA_AGENDA@": "",
+    "@LINHA_BACKUP@": "",
+    "@LINHA_BACKUP_PLANILHAS@": "",
+    "@LINHA_ATUALIZAR@": "",
+    "@LINHA_CERTBOT@": "",
   };
+  for (const { marcador, horario, script, log } of rotinas) {
+    valores[marcador] = linhaRota(ctx, horario, script, log);
+  }
   let saida = lerModeloCron(ctx);
   for (const [marcador, valor] of Object.entries(valores)) {
     if (/[\r\n]/.test(valor)) {
@@ -393,7 +383,7 @@ function estadoDirEfetivo(ctx, ambiente) {
   if (!Object.hasOwn(ambiente, "ESTADO_DIR")) return ctx.caminhos.estadoDir;
   const valor = ambiente.ESTADO_DIR;
   if (!valor?.trim()) {
-    throw falhaDrenagem("O ESTADO_DIR configurado está vazio.");
+    throw falhaPublicacao("O ESTADO_DIR configurado está vazio.");
   }
   if (!path.isAbsolute(valor)) {
     throw falha(
@@ -473,26 +463,33 @@ function executavelPelaConta(info, identidade) {
 
 // A primeira sonda roda antes da criação da conta, sem privilégios e sem
 // grupos suplementares. A publicação repete a prova com a identidade final.
-function validarNodeCron(ctx, cron, identidade, scripts = [], envFiles = []) {
+function validarNodeCron(ctx, cron, identidade, rotinas = [], envFiles = []) {
   const caminhos = [...cron.matchAll(/^PATH=([^\n]+)$/gm)].map((resultado) => resultado[1]);
   if (caminhos.length !== 1 || caminhos[0].split(":").some((p) => !path.isAbsolute(p))) {
-    throw falhaDrenagem("O modelo precisa declarar um PATH do cron com diretórios absolutos.");
+    throw falhaPublicacao("O modelo precisa declarar um PATH do cron com diretórios absolutos.");
   }
   const fonte = `const fs = require("node:fs");
+const path = require("node:path");
 const [maior, menor] = process.versions.node.split(".").map(Number);
 if (maior < 22 || (maior === 22 && menor < 12)) process.exit(42);
 const [quantidadeEnv, validador, ...caminhos] = process.argv.slice(1);
-const arquivos = caminhos.slice(0, Number(quantidadeEnv));
+const arquivos = caminhos.splice(0, Number(quantidadeEnv));
 try {
   for (const caminho of arquivos) {
-    const info = fs.statSync(caminho);
+    const info = fs.lstatSync(caminho);
     if (!info.isFile() || (info.mode & 0o037) !== 0) process.exit(43);
     fs.accessSync(caminho, fs.constants.R_OK);
   }
 } catch { process.exit(43); }
-try {
-  for (const caminho of caminhos.slice(Number(quantidadeEnv))) fs.accessSync(caminho, fs.constants.X_OK);
-} catch { process.exit(44); }
+for (let i = 0; i < caminhos.length; i += 2) {
+  const [script, log] = [caminhos[i], caminhos[i + 1]];
+  try { fs.accessSync(script, fs.constants.X_OK); } catch { process.exit(44); }
+  try {
+    const info = fs.lstatSync(log, { throwIfNoEntry: false });
+    if (info && !info.isFile()) process.exit(46);
+    fs.accessSync(info ? log : path.dirname(log), fs.constants.W_OK | (info ? 0 : fs.constants.X_OK));
+  } catch { process.exit(46); }
+}
 if (arquivos.length) {
   import(require("node:url").pathToFileURL(validador).href).then(({ validarArquivoAmbiente }) => {
     for (const caminho of arquivos) validarArquivoAmbiente(caminho);
@@ -516,7 +513,7 @@ if (arquivos.length) {
       String(envFiles.length),
       envFiles.length ? path.join(ctx.caminhos.appDir, "scripts/servidor/ambiente-seguro.mjs") : "",
       ...envFiles,
-      ...scripts,
+      ...rotinas.flatMap(({ script, log }) => [script, log]),
     ],
     { ambienteExclusivo: true, env: { PATH: caminhos[0] }, timeout: 15000 },
   );
@@ -532,7 +529,9 @@ if (arquivos.length) {
     );
   }
   if (resultado.status === 44)
-    throw falhaDrenagem("A conta agendada não consegue acessar os scripts do cron.");
+    throw falhaPublicacao("A conta agendada não consegue acessar os scripts do cron.");
+  if (resultado.status === 46)
+    throw falhaPublicacao("A conta agendada não consegue escrever nos logs do cron.");
   if (resultado.status === 45) {
     throw falha(
       "E_VALIDACAO",
@@ -558,20 +557,10 @@ export function verificarRuntimeCron(ctx) {
 }
 
 // Valida os scripts habilitados e o marcador lido pelo produtor legado.
-function validarDestino(ctx, ambiente, cron) {
-  const exigidos = [];
-  if (ambiente.AGENDA_HABILITADA !== "false") exigidos.push("agenda.sh");
-  if (ambiente.BACKUP_HABILITADO !== "false") exigidos.push("backup-banco.sh");
-  if (ambiente.BACKUP_PLANILHAS_HABILITADO === "true") exigidos.push("backup-planilhas.sh");
-  if (ctx.configuracao.proxy === "nginx" && ctx.configuracao.tls === "acme") {
-    exigidos.push("renovar-certificado.sh");
-  }
-  if (exigidos.length) {
+function validarDestino(ctx, ambiente, cron, rotinas) {
+  if (rotinas.length) {
     const identidade = identidadeServico(ctx);
-    const caminhos = exigidos.map((script) =>
-      path.join(ctx.caminhos.appDir, "scripts", "servidor", script),
-    );
-    for (const caminho of caminhos) {
+    for (const { script: caminho } of rotinas) {
       const script = path.basename(caminho);
       const info = fs.lstatSync(caminho, { throwIfNoEntry: false });
       if (!info?.isFile()) {
@@ -591,9 +580,12 @@ function validarDestino(ctx, ambiente, cron) {
         );
       }
     }
-    validarNodeCron(ctx, cron, identidade, caminhos, [ctx.caminhos.appEnv, ctx.caminhos.opsEnv]);
+    validarNodeCron(ctx, cron, identidade, rotinas, [ctx.caminhos.appEnv, ctx.caminhos.opsEnv]);
   }
-  if (exigidos.includes("backup-banco.sh") && formatoBackupConfigurado(ctx, ambiente) === "go") {
+  if (
+    rotinas.some(({ marcador }) => marcador === "@LINHA_BACKUP@") &&
+    formatoBackupConfigurado(ctx, ambiente) === "go"
+  ) {
     throw falha(
       "E_VALIDACAO",
       "O formato de backup configurado é go; o cron de transição agenda o produtor legado, que recusa esse formato.",
@@ -605,355 +597,73 @@ function validarDestino(ctx, ambiente, cron) {
   }
 }
 
-const TIMERS_LEGADOS = [
-  `${PREFIXO}-agenda.timer`,
-  `${PREFIXO}-backup-banco.timer`,
-  `${PREFIXO}-backup-planilhas.timer`,
-  TIMER_ATUALIZADOR,
-  `${PREFIXO}-certificado.timer`,
-  `${PREFIXO}-manutencao-backup.timer`,
-];
-
-function erroTimerInconclusivo(nome) {
-  const tipo = nome.endsWith(".timer") ? "timer" : "serviço";
-  return falha("E_VALIDACAO", `Não foi possível comprovar o estado do ${tipo} ${nome}.`, {
-    dica: "O cron não foi trocado. Se o desarme já começou, confira os timers e os fragmentos antes de retomar.",
-    documentacao: "docs/instalador.md#agendador",
-  });
-}
-
-function consultarTimer(ctx, nome) {
-  const resultado = executarEtapa(
-    ctx,
-    SYSTEMCTL_EFETIVO,
-    ["show", nome, "--property=LoadState,ActiveState", "--value"],
-    { timeout: 10000 },
-  );
-  const linhas = String(resultado.stdout ?? "")
-    .split("\n")
-    .map((linha) => linha.trim())
-    .filter(Boolean);
-  if (resultado.status !== 0 || linhas.length < 2) throw erroTimerInconclusivo(nome);
-  const [carga, atividade] = linhas;
-  if (
-    !["loaded", "not-found", "masked"].includes(carga) ||
-    ![
-      "inactive",
-      "failed",
-      "active",
-      "activating",
-      "deactivating",
-      "reloading",
-      "refreshing",
-      "maintenance",
-    ].includes(atividade)
-  )
-    throw erroTimerInconclusivo(nome);
-  return { carga, atividade };
-}
-
-function timerHabilitado(ctx, nome) {
-  const resultado = executarEtapa(ctx, SYSTEMCTL_EFETIVO, ["is-enabled", nome], {
-    timeout: 10000,
-  });
-  const texto = String(resultado.stdout ?? "").trim();
-  if (
-    resultado.status === 0 &&
-    ["enabled", "enabled-runtime", "linked", "linked-runtime"].includes(texto)
-  ) {
-    return true;
-  }
-  if ((resultado.status === 0 && ["static", "masked"].includes(texto)) || texto === "disabled") {
-    return false;
-  }
-  throw erroTimerInconclusivo(nome);
-}
-
-const SERVICOS_LEGADOS = [
-  ...TIMERS_LEGADOS.map((nome) => nome.replace(/\.timer$/, ".service")),
-  `${PREFIXO}-manutencao-backup-entrada.service`,
-];
-
-// Fase de inspeção: consulta timers e serviços sem mutar nada. Qualquer
-// resposta inconclusiva recusa aqui, antes da primeira alteração.
-function inspecionarLegados(ctx) {
-  const inspecao = new Map();
-  for (const nome of [...TIMERS_LEGADOS, ...SERVICOS_LEGADOS]) {
-    const estado = consultarTimer(ctx, nome);
-    const habilitado =
-      nome.endsWith(".timer") && estado.carga === "loaded" ? timerHabilitado(ctx, nome) : false;
-    inspecao.set(nome, { ...estado, habilitado });
-  }
-  return inspecao;
-}
-
-function falhaDrenagem(mensagem) {
+function falhaPublicacao(mensagem) {
   return falha("E_VALIDACAO", mensagem, {
-    dica: "O arquivo cron não foi trocado. Se o desarme já começou, confira os timers e fragmentos no gerenciador antes de retomar.",
+    dica: "Confira os arquivos do cron antes de repetir a instalação.",
     documentacao: "docs/instalador.md#agendador",
   });
 }
 
-function falhaAtualizador() {
-  return falha("E_VALIDACAO", "Há uma atualização em curso, pendente ou com estado inconclusivo.", {
-    dica: "Confirme o término da atualização e a situação da pilha antes de retomar. Se os timers já foram desarmados, confira a agenda. Não encerre o atualizador para liberar a instalação.",
-    documentacao: "docs/instalador.md#agendador",
-  });
+function caminhoCronGerenciado(ctx) {
+  return ctx.caminhos.cronFrequenciapp ?? sobRaiz(ctx.raiz, CAMINHO_CRON);
 }
 
-function verificarMarcadoresAtualizacao(ctx, ambiente) {
+export function verificarPrecondicoesDaTroca(ctx) {
+  const legada = UNIDADES_LEGADAS.find((nome) =>
+    fs.lstatSync(sobRaiz(ctx.raiz, path.join(DIRETORIO_UNIDADES, nome)), { throwIfNoEntry: false }),
+  );
+  if (legada) {
+    throw falha(
+      "E_VALIDACAO",
+      `Unidade legada ${legada} encontrada; faça a migração fora do instalador.`,
+      {
+        dica: "Na janela autorizada, desarme e drene as rotinas antigas e retire as unidades do serviço antes de instalar o cron. O instalador não as altera.",
+        documentacao: "docs/instalador.md#agendador",
+      },
+    );
+  }
+
+  const ambiente = ambienteDosArquivos(ctx);
   for (const dir of new Set([ctx.caminhos.estadoDir, estadoDirEfetivo(ctx, ambiente)])) {
     for (const nome of ["atualizacao-em-andamento.json", "atualizacao-manual-pendente.json"]) {
-      if (fs.lstatSync(path.join(dir, nome), { throwIfNoEntry: false })) throw falhaAtualizador();
+      if (fs.lstatSync(path.join(dir, nome), { throwIfNoEntry: false })) {
+        throw falha("E_VALIDACAO", "Há uma atualização em curso ou pendente.", {
+          dica: "Confirme o término da atualização e a situação da pilha antes de retomar. Não encerre o atualizador para liberar a instalação.",
+          documentacao: "docs/instalador.md#agendador",
+        });
+      }
     }
   }
-}
 
-function verificarAtualizadorParado(estado, jobs) {
-  // Uma falha do serviço não comprova a conclusão de efeitos já enviados ao Docker.
-  if (
-    estado.atividade !== "inactive" ||
-    jobs.some(({ unidade }) => unidade === ATUALIZADOR_LEGADO)
-  ) {
-    throw falhaAtualizador();
-  }
-}
-
-function verificarGatilhosAtualizador(cron, timer, jobs) {
-  const cronDeAtualizacao = (cron ?? "").split("\n").some((linha) => {
-    const texto = linha.trim();
-    if (!texto || texto.startsWith("#") || /^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(texto)) return false;
-    return /(?:^|[\s/"'])atualizar\.sh(?:[\s"']|$)/.test(texto);
+  const caminhoCron = caminhoCronGerenciado(ctx);
+  validarDiretorioGerenciado(path.dirname(caminhoCron));
+  const { texto } = lerArquivoGerenciado(caminhoCron);
+  const atualizacaoAgendada = (texto ?? "").split("\n").some((linha) => {
+    const comando = linha.trim();
+    if (!comando || comando.startsWith("#") || /^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(comando))
+      return false;
+    return /(?:^|[\s/"'])atualizar\.sh(?:[\s"']|$)/.test(comando);
   });
-  if (
-    cronDeAtualizacao ||
-    (timer && (!unidadeParada(timer) || timer.habilitado)) ||
-    jobs.some(({ unidade }) => unidade === TIMER_ATUALIZADOR)
-  ) {
+  if (atualizacaoAgendada) {
     throw falha("E_VALIDACAO", "O gatilho legado de atualização ainda está armado.", {
-      dica: "Na janela autorizada, desarme somente a atualização agendada e confirme a conclusão de qualquer atualização já iniciada antes de reaplicar.",
+      dica: "Na janela autorizada, desarme a atualização agendada e confirme o término de qualquer atualização já iniciada antes de instalar.",
       documentacao: "docs/instalador.md#agendador",
     });
   }
 }
 
-export function verificarAtualizacaoAntesDaTroca(ctx, iniciador) {
-  verificarMarcadoresAtualizacao(ctx, ambienteDosArquivos(ctx));
-  const cron = lerArquivoGerenciado(ctx.caminhos.cronFrequenciapp).texto;
-  if (iniciador === "systemd") {
-    const jobs = listarJobsLegados(ctx);
-    const timer = consultarTimer(ctx, TIMER_ATUALIZADOR);
-    verificarGatilhosAtualizador(
-      cron,
-      {
-        ...timer,
-        habilitado: timer.carga === "loaded" && timerHabilitado(ctx, TIMER_ATUALIZADOR),
-      },
-      jobs,
-    );
-    verificarAtualizadorParado(consultarTimer(ctx, ATUALIZADOR_LEGADO), jobs);
-  } else {
-    verificarGatilhosAtualizador(cron, null, []);
-  }
-}
-
-// Fase de mutação, somente sobre a inspeção concluída: primeiro desarma os
-// timers e os reconfere; só depois consulta os serviços outra vez (um disparo
-// entre a inspeção e a parada do timer aparece aqui), para cada um ativo e
-// reconferir a ausência de execução antes de publicar.
-function drenarInspecionados(ctx, inspecao) {
-  const drenados = [];
-  const ativa = (estado) => !unidadeParada(estado);
-  for (const nome of TIMERS_LEGADOS) {
-    const estado = inspecao.get(nome);
-    if (!estado || !(ativa(estado) || estado.habilitado)) continue;
-    const parada = executarEtapa(ctx, SYSTEMCTL_EFETIVO, ["disable", "--now", nome], {
-      timeout: 30000,
-    });
-    if (parada.status !== 0) {
-      throw falhaDrenagem(`Não foi possível parar o timer ${nome} antes de publicar o cron.`);
-    }
-    const depois = consultarTimer(ctx, nome);
-    if (ativa(depois) || (depois.carga === "loaded" && timerHabilitado(ctx, nome))) {
-      throw falhaDrenagem(
-        `O timer ${nome} continua ativo ou habilitado; o cron anterior foi preservado.`,
-      );
-    }
-    drenados.push(nome);
-  }
-  for (const nome of SERVICOS_LEGADOS) {
-    let estado = consultarTimer(ctx, nome);
-    if (nome === ATUALIZADOR_LEGADO) {
-      verificarAtualizadorParado(estado, []);
-      continue;
-    }
-    if (!ativa(estado)) continue;
-    const parada = executarEtapa(ctx, SYSTEMCTL_EFETIVO, ["stop", nome], { timeout: 60000 });
-    if (parada.status !== 0) {
-      throw falhaDrenagem(`Não foi possível parar o serviço ${nome} antes de publicar o cron.`);
-    }
-    estado = consultarTimer(ctx, nome);
-    if (ativa(estado)) {
-      throw falhaDrenagem(
-        `O serviço ${nome} continua em execução; o cron anterior foi preservado.`,
-      );
-    }
-    drenados.push(nome);
-  }
-  return drenados;
-}
-
-// A recarga é sempre confirmada quando há gerenciador, mesmo sem fragmentos
-// restantes para remover: uma tentativa anterior pode ter removido os
-// arquivos e falhado aqui, e a reaplicação precisa concluir a recarga antes
-// de publicar o cron novo.
-function recarregarGerenciador(ctx) {
-  const resultado = executarEtapa(ctx, SYSTEMCTL_EFETIVO, ["daemon-reload"], { timeout: 60000 });
-  if (resultado.status !== 0) {
-    throw falhaDrenagem(
-      "Não foi possível recarregar o gerenciador após remover as unidades; o cron anterior foi preservado.",
-    );
-  }
-  return true;
-}
-
-// O gerenciador pode manter um início pendente mesmo com o serviço inativo e
-// o timer desarmado. Jobs das unidades legadas são cancelados e reconferidos;
-// qualquer dúvida recusa sem publicar o cron novo.
-function listarJobsLegados(ctx) {
-  const resultado = executarEtapa(
-    ctx,
-    SYSTEMCTL_EFETIVO,
-    ["list-jobs", "--no-pager", "--no-legend", "--plain", "--full"],
-    { timeout: 15000 },
-  );
-  const erro = () => falhaDrenagem("Não foi possível comprovar a fila de jobs do gerenciador.");
-  if (resultado.status !== 0) throw erro();
-  const jobs = [];
-  for (const linha of resultado.stdout.trim().split("\n")) {
-    if (!linha.trim() || linha.trim() === "No jobs running.") continue;
-    const [id, unidade, tipo, estado] = linha.trim().split(/\s+/);
-    if (!/^\d+$/.test(id) || !unidade || !tipo || !estado) throw erro();
-    if (UNIDADES_LEGADAS.includes(unidade)) jobs.push({ id, unidade });
-  }
-  return jobs;
-}
-
-function cancelarJobsLegados(ctx) {
-  const jobs = listarJobsLegados(ctx);
-  if (jobs.some(({ unidade }) => unidade === ATUALIZADOR_LEGADO)) throw falhaAtualizador();
-  for (const { id, unidade } of jobs) {
-    const resultado = executarEtapa(ctx, SYSTEMCTL_EFETIVO, ["cancel", id], { timeout: 30000 });
-    if (resultado.status !== 0) {
-      throw falhaDrenagem(`Não foi possível cancelar o job pendente ${id} (${unidade}).`);
-    }
-  }
-}
-
-function verificarSemJobsPendentes(ctx) {
-  const [job] = listarJobsLegados(ctx);
-  if (job) throw falhaDrenagem(`Ainda há job pendente do gerenciador (${job.unidade}).`);
-}
-
-function unidadeParada(estado) {
-  return ["inactive", "failed"].includes(estado.atividade);
-}
-
-function confirmarDrenagem(ctx) {
-  verificarSemJobsPendentes(ctx);
-  for (const nome of [...TIMERS_LEGADOS, ...SERVICOS_LEGADOS]) {
-    const estado = consultarTimer(ctx, nome);
-    if (nome === ATUALIZADOR_LEGADO) verificarAtualizadorParado(estado, []);
-    if (
-      !unidadeParada(estado) ||
-      (nome.endsWith(".timer") && estado.carga === "loaded" && timerHabilitado(ctx, nome))
-    ) {
-      throw falhaDrenagem(`A unidade ${nome} continua em execução ou habilitada.`);
-    }
-  }
-  verificarSemJobsPendentes(ctx);
-}
-
-function inventariarUnidadesLegadas(ctx) {
-  const diretorio = sobRaiz(ctx.raiz, DIRETORIO_UNIDADES);
-  validarDiretorioGerenciado(diretorio);
-  const fragmentos = new Map();
-  for (const nome of UNIDADES_LEGADAS) {
-    const caminho = path.join(diretorio, nome);
-    const info = fs.lstatSync(caminho, { throwIfNoEntry: false });
-    if (!info) continue;
-    if (!info.isFile() && !info.isSymbolicLink()) {
-      throw falha("E_VALIDACAO", `A unidade legada ${nome} não é um arquivo regular.`, {
-        dica: "Resolva o caminho manualmente antes de repetir a instalação.",
-        documentacao: "docs/instalador.md#agendador",
-      });
-    }
-    fragmentos.set(nome, { caminho, dev: info.dev, ino: info.ino });
-  }
-  return fragmentos;
-}
-
-function removerUnidadesLegadas(ctx, anterior) {
-  const atual = inventariarUnidadesLegadas(ctx);
-  for (const [nome, info] of atual) {
-    const original = anterior.get(nome);
-    if (!original || original.dev !== info.dev || original.ino !== info.ino) {
-      throw falhaDrenagem(
-        `O fragmento ${nome} mudou durante a drenagem; confira os timers antes de retomar.`,
-      );
-    }
-  }
-  const removidas = [];
-  for (const [nome, { caminho }] of atual) {
-    try {
-      fs.unlinkSync(caminho);
-    } catch {
-      throw falhaDrenagem(
-        `A remoção das unidades parou em ${nome}; pode haver unidades já removidas.`,
-      );
-    }
-    removidas.push(nome);
-  }
-  return removidas;
-}
-
 function validarDiretorioGerenciado(caminho) {
   const info = fs.lstatSync(caminho, { throwIfNoEntry: false });
   if (info && !info.isDirectory()) {
-    throw falhaDrenagem(`O caminho ${caminho} precisa ser um diretório regular.`);
+    throw falhaPublicacao(`O caminho ${caminho} precisa ser um diretório regular.`);
   }
 }
 
 function lerArquivoGerenciado(caminho) {
   const info = fs.lstatSync(caminho, { throwIfNoEntry: false });
   if (!info) return { texto: null, info: null };
-  if (!info.isFile()) throw falhaDrenagem(`O arquivo gerenciado ${caminho} não é regular.`);
+  if (!info.isFile()) throw falhaPublicacao(`O arquivo gerenciado ${caminho} não é regular.`);
   return { texto: fs.readFileSync(caminho, "utf8"), info };
-}
-
-function verificarCronSubstituivel(ctx, caminho) {
-  let montagens;
-  let destino;
-  try {
-    // O cron pode estar montado como arquivo em um diretório gravável.
-    destino = fs.realpathSync(caminho);
-    const lerMontagens =
-      ctx.lerMontagens ?? (() => fs.readFileSync("/proc/self/mountinfo", "utf8"));
-    montagens = lerMontagens().trim();
-    if (!montagens) throw new Error();
-  } catch {
-    throw falhaDrenagem("Não foi possível confirmar que o arquivo do cron é substituível.");
-  }
-  const montado = montagens.split("\n").some((linha) => {
-    const ponto = linha.split(" ")[4];
-    return (
-      ponto?.replace(/\\(040|011|012|134)/g, (_, octal) =>
-        String.fromCharCode(Number.parseInt(octal, 8)),
-      ) === destino
-    );
-  });
-  if (montado)
-    throw falhaDrenagem("O arquivo do cron é um ponto de montagem e não pode ser substituído.");
 }
 
 function gravarSeMudou(ctx, caminho, conteudo) {
@@ -983,7 +693,8 @@ export function executar(ctx) {
       detalhes: { semMudancas: true, agendador: "cron" },
     };
   }
-  preparar(ctx);
+  if (ctx.configuracao?.agendador !== undefined) throw erroAgendadorRemovido();
+  verificarPrecondicoesDaTroca(ctx);
   validarCron(ctx);
   const iniciador = iniciadorCron(ctx);
   verificarCronAtivo(ctx, iniciador);
@@ -1001,103 +712,42 @@ export function executar(ctx) {
     );
   }
 
-  const caminhoCron = ctx.caminhos.cronFrequenciapp ?? sobRaiz(ctx.raiz, CAMINHO_CRON);
-  const conteudoCron = renderizarCron(ctx, ambiente, linhaTz);
-  validarDestino(ctx, ambiente, conteudoCron);
+  const caminhoCron = caminhoCronGerenciado(ctx);
+  const rotinas = rotinasAtivas(ctx, ambiente);
+  const conteudoCron = renderizarCron(ctx, ambiente, linhaTz, rotinas);
+  validarDestino(ctx, ambiente, conteudoCron, rotinas);
   validarDiretorioGerenciado(path.dirname(caminhoCron));
-  const { texto: anteriorCron, info: infoCron } = lerArquivoGerenciado(caminhoCron);
-  const precisaPublicar =
-    anteriorCron !== conteudoCron || !metadadosCronValidos(infoCron, ctx.raiz);
-  if (precisaPublicar && infoCron) verificarCronSubstituivel(ctx, caminhoCron);
+  const { texto: anteriorCron } = lerArquivoGerenciado(caminhoCron);
   const caminhoLogrotate = sobRaiz(ctx.raiz, DIRETORIO_LOGROTATE);
   validarDiretorioGerenciado(path.dirname(caminhoLogrotate));
   lerArquivoGerenciado(caminhoLogrotate);
-  const fragmentos = inventariarUnidadesLegadas(ctx);
-  const inspecao = iniciador === "systemd" ? inspecionarLegados(ctx) : null;
-  verificarMarcadoresAtualizacao(ctx, ambiente);
-  const jobs = inspecao ? listarJobsLegados(ctx) : [];
-  verificarGatilhosAtualizador(anteriorCron, inspecao?.get(TIMER_ATUALIZADOR), jobs);
-  if (inspecao) verificarAtualizadorParado(inspecao.get(ATUALIZADOR_LEGADO), jobs);
-  const copiarAnterior = anteriorCron !== null && anteriorCron !== conteudoCron;
-  const recibo = path.join(ctx.caminhos.estadoDir, "cron-anterior.txt");
-  if (copiarAnterior) {
+  if (anteriorCron !== null && anteriorCron !== conteudoCron) {
+    const recibo = path.join(ctx.caminhos.estadoDir, "cron-anterior.txt");
     validarDiretorioGerenciado(path.dirname(recibo));
     lerArquivoGerenciado(recibo);
     garantirDiretorio(ctx.caminhos.estadoDir, 0o700);
     ctx.gravarArquivoAtomico(recibo, anteriorCron, { modo: 0o600 });
   }
-  // O temporário oculto é escrito e sincronizado no destino real antes do desarme.
-  garantirDiretorio(path.dirname(caminhoCron), 0o755);
-  let preparado = null;
-  if (precisaPublicar) {
-    try {
-      const prepararArquivo = ctx.prepararArquivoAtomico ?? prepararArquivoAtomico;
-      preparado = prepararArquivo(caminhoCron, conteudoCron, { modo: 0o644 });
-    } catch {
-      throw falhaDrenagem(
-        "Não foi possível preparar a escrita do cron; nenhum timer foi desarmado nesta etapa.",
-      );
-    }
-  }
-  let alterouLogrotate;
-  let drenados;
-  let removidas;
-  try {
-    alterouLogrotate = gravarSeMudou(ctx, caminhoLogrotate, conteudoLogrotate(ctx));
-    drenados = inspecao ? drenarInspecionados(ctx, inspecao) : [];
-    if (inspecao) {
-      cancelarJobsLegados(ctx);
-      confirmarDrenagem(ctx);
-    }
-    removidas = removerUnidadesLegadas(ctx, fragmentos);
-    if (inspecao) recarregarGerenciador(ctx);
-    if (iniciadorCron(ctx) !== iniciador)
-      throw falhaDrenagem("O iniciador do host mudou durante a reaplicação.");
-    verificarCronAtivo(ctx, iniciador);
-    if (linhaTz) linhaCronTz(ctx, ambiente, iniciador);
-    if (inspecao) confirmarDrenagem(ctx);
-    verificarMarcadoresAtualizacao(ctx, ambiente);
-    validarDiretorioGerenciado(path.dirname(caminhoCron));
-    const atual = lerArquivoGerenciado(caminhoCron);
-    if (
-      atual.texto !== anteriorCron ||
-      atual.info?.dev !== infoCron?.dev ||
-      atual.info?.ino !== infoCron?.ino ||
-      (!precisaPublicar && !metadadosCronValidos(atual.info, ctx.raiz))
-    ) {
-      throw falhaDrenagem(
-        "O cron em uso mudou durante a reaplicação; a versão preparada não foi publicada.",
-      );
-    }
-    try {
-      preparado?.publicar();
-    } catch {
-      // Uma falha de sincronização pode vir depois do rename.
-      throw falha(
-        "E_VALIDACAO",
-        "Não foi possível confirmar a publicação do cron; o arquivo pode já ter sido trocado.",
-        {
-          dica: "Confira a agenda ativa e a cópia cron-anterior.txt (quando disponível) antes de repetir ou reativar o legado.",
-          documentacao: "docs/instalador.md#agendador",
-        },
-      );
-    }
-  } finally {
-    preparado?.descartar();
-  }
-  const alterouCron = precisaPublicar;
-  const alterou = alterouCron || alterouLogrotate || removidas.length > 0 || drenados.length > 0;
 
-  const acoes = [];
-  if (drenados.length > 0) {
-    acoes.push(
-      acao(`Para e drena os timers legados do systemd (${drenados.join(", ")})`, null, true),
+  const alterouLogrotate = gravarSeMudou(ctx, caminhoLogrotate, conteudoLogrotate(ctx));
+  let alterouCron;
+  try {
+    alterouCron = gravarSeMudou(ctx, caminhoCron, conteudoCron);
+  } catch {
+    // Uma falha de sincronização pode vir depois do rename.
+    throw falha(
+      "E_VALIDACAO",
+      "Não foi possível confirmar a publicação do cron; o arquivo pode já ter sido trocado.",
+      {
+        dica: "Confira o destino e a cópia cron-anterior.txt (quando disponível) antes de repetir. Nenhum timer ou serviço antigo foi alterado.",
+        documentacao: "docs/instalador.md#agendador",
+      },
     );
   }
-  if (removidas.length > 0) {
-    acoes.push(acao(`Remove as unidades legadas do systemd (${removidas.join(", ")})`, null, true));
-  }
-  acoes.push(acao("Instala as rotinas do FrequenciApp no cron de transição", null, alterouCron));
+  const alterou = alterouCron || alterouLogrotate;
+  const acoes = [
+    acao("Instala as rotinas do FrequenciApp no cron de transição", null, alterouCron),
+  ];
   if (alterouLogrotate) {
     acoes.push(acao("Instala a rotação de logs das rotinas", null, true));
   }
@@ -1117,8 +767,6 @@ export function executar(ctx) {
       atualizacoes: false,
       certificado: ctx.configuracao.proxy === "nginx" && ctx.configuracao.tls === "acme",
       cronArquivo: caminhoCron,
-      timersDrenados: drenados,
-      unidadesRemovidas: removidas,
       linhas: conteudoCron.split("\n").filter(Boolean).length,
     },
   };

@@ -340,18 +340,6 @@ function simular(contexto, comando, argumentos, opcoes) {
     if (argumentos[0] === "is-active" && ["cronie", "crond"].includes(argumentos[1])) {
       return { status: 3, stdout: "inactive\n", stderr: "", erro: null };
     }
-    if (argumentos[0] === "show" && argumentos.includes("--property=LoadState,ActiveState")) {
-      if (cenario.timerAtualizadorArmado && argumentos[1] === "frequenciapp-atualizar.timer") {
-        return ok("loaded\ninactive\n");
-      }
-      return ok("not-found\ninactive\n");
-    }
-    if (
-      argumentos[0] === "is-enabled" &&
-      cenario.timerAtualizadorArmado &&
-      argumentos[1] === "frequenciapp-atualizar.timer"
-    )
-      return ok("enabled\n");
     if (argumentos[0] === "show" && argumentos.includes("--property=LoadState,FragmentPath")) {
       return ok(`loaded\n${path.join(raiz, "etc/systemd/system/frequenciapp-falha@.service")}\n`);
     }
@@ -1676,40 +1664,26 @@ describe("aplicar do perfil simples", () => {
     assert.equal("agendador" in regravada, false);
   });
 
-  it("recusa gatilho de atualização armado antes de Compose e preserva a agenda", () => {
-    for (const tipo of ["timer", "cron"]) {
-      const { raiz, senhaAdmin } = prepararRaiz();
-      const cron = path.join(raiz, "etc/cron.d/frequenciapp");
-      const antigo =
-        '30 4 * * * frequenciapp "/opt/frequenciapp/scripts/servidor/atualizar.sh" --agendado\n';
-      if (tipo === "cron") {
-        fs.mkdirSync(path.dirname(cron), { recursive: true });
-        fs.writeFileSync(cron, antigo, { mode: 0o644 });
-      }
-      const chamadas = [];
-      const cenario = { ...cenarioPadrao(), timerAtualizadorArmado: tipo === "timer" };
-      const resultado = executar(
-        argumentos(raiz, senhaAdmin),
-        criarDeps({ raiz, cenario, chamadas }),
-      );
-      assert.equal(resultado.codigo, 7, tipo);
-      assert.match(
-        JSON.stringify(resultado.json.erros),
-        /gatilho legado de atualização.*armado/,
-        tipo,
-      );
-      assert.ok(
-        !chamadas.some(({ argumentos: args }) =>
-          args.some((arg) => String(arg).endsWith("compose.sh")),
-        ),
-        tipo,
-      );
-      assert.ok(
-        !chamadas.some(({ argumentos: args }) => ["disable", "stop", "cancel"].includes(args[0])),
-        tipo,
-      );
-      if (tipo === "cron") assert.equal(fs.readFileSync(cron, "utf8"), antigo);
-    }
+  it("recusa cron de atualização armado antes de Compose e preserva a agenda", () => {
+    const { raiz, senhaAdmin } = prepararRaiz();
+    const cron = path.join(raiz, "etc/cron.d/frequenciapp");
+    const antigo =
+      '30 4 * * * frequenciapp "/opt/frequenciapp/scripts/servidor/atualizar.sh" --agendado\n';
+    fs.mkdirSync(path.dirname(cron), { recursive: true });
+    fs.writeFileSync(cron, antigo, { mode: 0o644 });
+    const chamadas = [];
+    const resultado = executar(
+      argumentos(raiz, senhaAdmin),
+      criarDeps({ raiz, cenario: cenarioPadrao(), chamadas }),
+    );
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /gatilho legado de atualização.*armado/);
+    assert.ok(
+      !chamadas.some(({ argumentos: args }) =>
+        args.some((arg) => String(arg).endsWith("compose.sh")),
+      ),
+    );
+    assert.equal(fs.readFileSync(cron, "utf8"), antigo);
   });
 
   it("retoma apenas o firewall sem exigir runtime ou serviço de cron", () => {
@@ -2151,7 +2125,7 @@ describe("aplicar do perfil simples", () => {
     );
   });
 
-  it("reaplicar remove as unidades legadas, recarrega o gerenciador e publica o cron", () => {
+  it("recusa migração de unidades legadas antes de tocar a pilha e preserva a agenda", () => {
     const { raiz, senhaAdmin } = prepararRaiz();
     const diretorioUnidades = path.join(raiz, "etc/systemd/system");
     fs.mkdirSync(diretorioUnidades, { recursive: true });
@@ -2162,29 +2136,34 @@ describe("aplicar do perfil simples", () => {
     ]) {
       fs.writeFileSync(path.join(diretorioUnidades, nome), "# Legado sintético.\n");
     }
+    const cron = path.join(raiz, "etc/cron.d/frequenciapp");
+    fs.mkdirSync(path.dirname(cron), { recursive: true });
+    fs.writeFileSync(cron, "# Agenda anterior.\n");
     const chamadas = [];
     const resultado = executar(
       argumentos(raiz, senhaAdmin),
       criarDeps({ raiz, cenario: cenarioPadrao(), chamadas }),
     );
-    assert.equal(resultado.codigo, 0, JSON.stringify(resultado.json?.erros));
+    assert.equal(resultado.codigo, 7, JSON.stringify(resultado.json?.erros));
+    assert.match(JSON.stringify(resultado.json?.erros), /migração.*fora do instalador/);
     for (const nome of [
       "frequenciapp-falha@.service",
       "frequenciapp-agenda.timer",
       "frequenciapp-agenda.service",
     ]) {
-      assert.equal(fs.existsSync(path.join(diretorioUnidades, nome)), false);
+      assert.equal(
+        fs.readFileSync(path.join(diretorioUnidades, nome), "utf8"),
+        "# Legado sintético.\n",
+      );
     }
-    assert.equal(
-      chamadas.filter(
-        ({ comando, argumentos: args }) =>
-          String(comando).endsWith("systemctl") && args[0] === "daemon-reload",
-      ).length,
-      1,
+    assert.ok(
+      !chamadas.some(
+        ({ argumentos: args }) =>
+          ["daemon-reload", "disable", "stop", "cancel"].includes(args[0]) ||
+          args.some((arg) => String(arg).endsWith("compose.sh")),
+      ),
     );
-    assert.ok(fs.existsSync(path.join(raiz, "etc/cron.d/frequenciapp")));
-    const agendadorEtapa = resultado.json.etapas.find(({ id }) => id === "agendador");
-    assert.ok(agendadorEtapa.detalhes.unidadesRemovidas.length >= 3);
+    assert.equal(fs.readFileSync(cron, "utf8"), "# Agenda anterior.\n");
   });
 
   it("recusa porta ocupada antes de criar estado", () => {
