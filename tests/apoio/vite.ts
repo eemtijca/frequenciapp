@@ -28,7 +28,10 @@ export async function criarServidorFixture(
     esbuild: { jsx: "automatic" },
     define: { "process.env": "{}" },
     plugins,
-    resolve: { alias: { "@": path.resolve("src") } },
+    resolve: {
+      alias: { "@": path.resolve("src") },
+      dedupe: ["react", "react-dom"],
+    },
     server: { host: "127.0.0.1", port: 0, hmr: false, watch: { ignored: ["**/*"] } },
   });
   await servidor.listen();

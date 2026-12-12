@@ -34,7 +34,7 @@ async function medir(aviso: Locator, titulo: string, descricao: string) {
         if (!primeiraLinha || primeiraLinha.height <= 0) throw new Error("Texto sem caixa visível");
         return { primeiraLinha, caixa: paragrafo.getBoundingClientRect() };
       };
-      const icones = el.querySelectorAll('svg[aria-hidden="true"]');
+      const icones = el.querySelectorAll("[data-simbolo]");
       const icone = icones[0]?.getBoundingClientRect();
       if (icones.length !== 1 || !icone || icone.width <= 0) throw new Error("Ícone ausente");
       const centro = (caixa: DOMRect) => caixa.top + caixa.height / 2;

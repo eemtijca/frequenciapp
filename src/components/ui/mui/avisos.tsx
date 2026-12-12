@@ -271,7 +271,7 @@ function ConteudoAviso({
         display: "grid",
         gridTemplateColumns: fecharProprio ? "36px minmax(0, 1fr) auto" : "36px minmax(0, 1fr)",
         columnGap: 1.5,
-        alignItems: "start",
+        alignItems: "center",
         width: "100%",
       }}
     >
@@ -335,7 +335,6 @@ function ConteudoAviso({
             width: TOKENS_LAYOUT.alvoToque,
             height: TOKENS_LAYOUT.alvoToque,
             mr: -1,
-            mt: -1,
           }}
         >
           <Simbolo nome="close" tamanho={18} />
