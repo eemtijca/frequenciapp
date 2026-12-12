@@ -256,16 +256,18 @@ function ConteudoAviso({
   aviso,
   fechar,
   fecharProprio = false,
+  comPapel = true,
 }: {
   aviso: Aviso;
   fechar: () => void;
   fecharProprio?: boolean;
+  comPapel?: boolean;
 }) {
   const tentarDeNovo = aviso.tentarDeNovo;
   return (
     <Box
-      role={PAPEIS[aviso.severidade]}
-      aria-live={LEITURAS[aviso.severidade]}
+      role={comPapel ? PAPEIS[aviso.severidade] : undefined}
+      aria-live={comPapel ? LEITURAS[aviso.severidade] : undefined}
       aria-atomic="true"
       sx={{
         display: "grid",
@@ -307,26 +309,28 @@ function ConteudoAviso({
             {aviso.descricao}
           </Typography>
         )}
-        {tentarDeNovo && (
-          <Button
-            variant="text"
-            size="small"
-            onClick={() => {
-              tentarDeNovo();
-              fechar();
-            }}
-            sx={{
-              mt: 0.5,
-              ml: -1,
-              px: 1,
-              minHeight: TOKENS_LAYOUT.alvoToque,
-              color: "primary.main",
-            }}
-          >
-            Tentar novamente
-          </Button>
-        )}
       </Box>
+      {tentarDeNovo && (
+        <Button
+          variant="text"
+          size="small"
+          onClick={() => {
+            tentarDeNovo();
+            fechar();
+          }}
+          sx={{
+            gridArea: "2 / 2",
+            justifySelf: "start",
+            mt: 0.5,
+            ml: -1,
+            px: 1,
+            minHeight: TOKENS_LAYOUT.alvoToque,
+            color: "primary.main",
+          }}
+        >
+          Tentar novamente
+        </Button>
+      )}
       {fecharProprio && (
         <IconButton
           aria-label="Fechar aviso"
@@ -385,6 +389,7 @@ export function ProvedorAvisos() {
         (conteudo) => (
           <ConteudoAviso
             aviso={aviso}
+            comPapel={false}
             fecharProprio
             fechar={() => {
               removerAviso(aviso.id, aviso.chave);
@@ -394,6 +399,7 @@ export function ProvedorAvisos() {
         ),
         {
           toastId: aviso.chave,
+          role: PAPEIS[aviso.severidade],
           type: aviso.severidade,
           autoClose: Math.max(1, aviso.expiraEm - Date.now()),
           icon: false,

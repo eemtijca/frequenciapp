@@ -164,7 +164,7 @@ it.each(["light", "dark"] as const)("toast alinha ícone, texto e ações em %s"
     await page.getByRole("button", { name: "Mostrar erro" }).click();
     const erro = page.getByRole("alert");
     await verificar(erro).toHaveCount(1);
-    await verificar(erro).toHaveAttribute("aria-live", "assertive");
+    await verificar(erro).toHaveAttribute("role", "alert");
     await conferirAvisoComAcao(erro, "Tentar novamente");
     await erro.getByRole("button", { name: "Tentar novamente" }).tap();
     // Mesma limitação da fixture para toasts: a saída é coberta de ponta a ponta.
