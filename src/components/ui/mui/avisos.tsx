@@ -385,6 +385,7 @@ export function ProvedorAvisos() {
         (conteudo) => (
           <ConteudoAviso
             aviso={aviso}
+            fecharProprio
             fechar={() => {
               removerAviso(aviso.id, aviso.chave);
               conteudo.closeToast();
@@ -426,15 +427,7 @@ export function ProvedorAvisos() {
       pauseOnHover
       pauseOnFocusLoss
       draggable={false}
-      closeButton={({ closeToast }) => (
-        <IconButton
-          aria-label="Fechar aviso"
-          onClick={closeToast}
-          sx={{ minWidth: TOKENS_LAYOUT.alvoToque, minHeight: TOKENS_LAYOUT.alvoToque, mr: -0.5 }}
-        >
-          <Simbolo nome="close" tamanho={18} />
-        </IconButton>
-      )}
+      closeButton={false}
     />
   );
 }
