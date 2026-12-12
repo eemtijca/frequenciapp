@@ -109,6 +109,18 @@ export async function abrirDiaSeResumo(page: Page): Promise<void> {
 }
 
 /** Troca de visão pelo mesmo menu no desktop e no celular. */
+/** O rail pode remontar ao trocar de nível; aguarda a detecção estabilizar antes do ramo móvel. */
+async function detectarDesktop(page: Page): Promise<Locator> {
+  const desktop = page
+    .getByRole("navigation", { name: "Seções do aplicativo", exact: true })
+    .locator("visible=true");
+  await expect
+    .poll(async () => desktop.count(), { timeout: 3_000 })
+    .toBeGreaterThan(0)
+    .catch(() => undefined);
+  return desktop;
+}
+
 export async function trocarVisao(
   page: Page,
   rotulo: string,
@@ -122,9 +134,7 @@ export async function trocarVisao(
   }
   // O indicador de rascunho integra o nome acessível depois da recuperação em segundo plano.
   const nome = rotulo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const desktop = page
-    .getByRole("navigation", { name: "Seções do aplicativo", exact: true })
-    .locator("visible=true");
+  const desktop = await detectarDesktop(page);
   if ((await desktop.count()) > 0) {
     const navegacao = desktop.first();
     if (visao === "gestao") {
@@ -179,9 +189,7 @@ const regioesRelatorios = {
 export type Relatorio = keyof typeof regioesRelatorios;
 
 export async function exporRelatorios(page: Page): Promise<Locator> {
-  const desktop = page
-    .getByRole("navigation", { name: "Seções do aplicativo", exact: true })
-    .locator("visible=true");
+  const desktop = await detectarDesktop(page);
   if ((await desktop.count()) > 0) {
     const nav = desktop.first();
     const resumo = nav.getByRole("button", { name: "Resumo", exact: true });

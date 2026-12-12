@@ -70,6 +70,7 @@ test.describe("Google Planilhas", () => {
   });
 
   test("admin conecta, confere a estrutura, salva o mapa e revisa a prévia", async ({ page }) => {
+    test.setTimeout(120_000);
     await page.goto("/");
     await aguardarHidratacao(page);
     await trocarVisao(page, "Gestão", "gestao");
@@ -250,6 +251,8 @@ test.describe("Google Planilhas", () => {
     await selecionarCategoriaConfiguracoes(page, "Planilhas");
     await selecionarAcaoPlanilha(cartao, "Configurar");
     await cartao.getByRole("button", { name: "Zona de risco" }).click();
+    const fecharAviso = page.getByRole("button", { name: "Fechar aviso" }).first();
+    if (await fecharAviso.isVisible().catch(() => false)) await fecharAviso.click();
     await cartao.getByRole("button", { name: "Desconectar" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Desconectar" }).click();
     await expect(

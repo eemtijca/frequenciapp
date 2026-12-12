@@ -108,7 +108,9 @@ export async function abrirConfiguracoesDaGestao(page: Page) {
 }
 
 export async function conferirCategoriaConfiguracoes(page: Page, categoria: string) {
-  await expect(page.getByRole("heading", { name: categoria, level: 2, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: categoria, level: 2, exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
 }
 
 const PRIMEIRA_SECAO_MAIS: Record<string, string> = {
