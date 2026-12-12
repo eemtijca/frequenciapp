@@ -117,4 +117,4 @@ A organização do histórico mensal e a retirada conferida de abas antigas est�
 - [ADR-096](adr/096-unidade-e-integracao-da-manutencao.md): separação entre unidade, integração e ensaios opt-in.
 - [ADR-097](adr/097-remocao-do-legado-por-consumidor.md): retirada do legado por consumidor qualificado, sem big bang.
 - [ADR-098](adr/098-retirada-do-caminho-vercel.md): retirada do caminho Vercel, com a VPS como único destino de produção.
-- [ADR-099](adr/099-agendamento-somente-em-cron.md): agenda somente em cron de transição, com daemon ativo comprovado pelo iniciador efetivo e drenagem inspecionada antes de publicar.
+- [ADR-099](adr/099-agendamento-somente-em-cron.md): agenda somente em cron de transição, com daemon ativo comprovado pelo iniciador efetivo e sem remoção automática de unidades legadas.

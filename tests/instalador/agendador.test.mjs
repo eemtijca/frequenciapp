@@ -470,6 +470,89 @@ describe("agendador cron de transição", () => {
     assert.doesNotMatch(lerCron(raiz), /backup-planilhas\.sh/);
   });
 
+  it("recusa a troca dos env-files ou da conta da rotina e guarda a agenda anterior", () => {
+    for (const [arquivo, chave, valor] of [
+      ["appEnv", "OPS_ENV_FILE", "/outro/ops.env"],
+      ["opsEnv", "APP_ENV_FILE", "/outro/app.env"],
+      ["opsEnv", "SERVIDOR_USUARIO", "outro-operador"],
+    ]) {
+      const { raiz, caminhos } = prepararRaiz();
+      const anterior = "# Cron anterior.\n";
+      escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+      fs.appendFileSync(caminhos[arquivo], `${chave}=${valor}\n`);
+      const { ctx } = criarCtx(raiz, criarCenario({ nodeReal: true }));
+      assert.throws(() => executarAgendador(ctx), new RegExp(chave));
+      assert.equal(lerCron(raiz), anterior);
+      assert.equal(fs.existsSync(path.join(caminhos.estadoDir, "cron-anterior.txt")), false);
+    }
+  });
+
+  it("aceita os caminhos fixos e a conta da rotina declarados literalmente no ambiente", () => {
+    const { raiz, caminhos } = prepararRaiz("BACKUP_HABILITADO='true'\n");
+    fs.appendFileSync(caminhos.appEnv, `OPS_ENV_FILE="${caminhos.opsEnv}"\n`);
+    fs.appendFileSync(
+      caminhos.opsEnv,
+      `APP_ENV_FILE='${caminhos.appEnv}'\nSERVIDOR_USUARIO=frequenciapp\n`,
+    );
+    const { ctx } = criarCtx(raiz, criarCenario({ nodeReal: true }));
+    assert.equal(executarAgendador(ctx).estado, "concluida");
+    assert.match(lerCron(raiz), /backup-banco\.sh/);
+  });
+
+  it("recusa seletor de backup inválido sem sobrescrever a agenda", () => {
+    for (const valor of ["desligado", ""]) {
+      const { raiz, caminhos } = prepararRaiz(`BACKUP_HABILITADO=${valor}\n`);
+      const anterior = "# Cron anterior.\n";
+      escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+      const { ctx } = criarCtx(raiz, criarCenario({ nodeReal: true }));
+      assert.throws(() => executarAgendador(ctx), /BACKUP_HABILITADO.*true.*false/);
+      assert.equal(lerCron(raiz), anterior);
+    }
+  });
+
+  it("preserva as permissões dos diretórios de sistema preexistentes", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const pais = [path.dirname(caminhos.cronFrequenciapp), path.join(raiz, "etc/logrotate.d")];
+    for (const pai of pais) {
+      fs.mkdirSync(pai, { recursive: true });
+      fs.chmodSync(pai, 0o750);
+    }
+    const { ctx } = criarCtx(raiz, criarCenario());
+    assert.equal(executarAgendador(ctx).estado, "concluida");
+    assert.match(lerCron(raiz), /backup-banco\.sh/);
+    for (const pai of pais) assert.equal(fs.statSync(pai).mode & 0o777, 0o750);
+  });
+
+  it("repete a sincronização após falha posterior ao rename sem trocar a cópia anterior", (t) => {
+    const { raiz, caminhos } = prepararRaiz();
+    const anterior = "# Cron anterior.\n";
+    escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+    const { ctx } = criarCtx(raiz, criarCenario());
+    const pai = fs.statSync(path.dirname(caminhos.cronFrequenciapp));
+    const fsync = fs.fsyncSync;
+    let chamadas = 0;
+    t.mock.method(fs, "fsyncSync", (fd) => {
+      const info = fs.fstatSync(fd);
+      if (info.dev === pai.dev && info.ino === pai.ino && ++chamadas <= 2) {
+        throw Object.assign(new Error("Simulação de falha ao sincronizar o diretório."), {
+          code: "EIO",
+        });
+      }
+      return fsync(fd);
+    });
+    assert.throws(() => executarAgendador(ctx), /arquivo pode já ter sido trocado/);
+    const publicada = lerCron(raiz);
+    assert.match(publicada, /backup-banco\.sh/);
+    assert.throws(() => executarAgendador(ctx), /arquivo pode já ter sido trocado/);
+    assert.equal(executarAgendador(ctx).detalhes.semMudancas, true);
+    assert.equal(chamadas, 3);
+    assert.equal(lerCron(raiz), publicada);
+    assert.equal(
+      fs.readFileSync(path.join(caminhos.estadoDir, "cron-anterior.txt"), "utf8"),
+      anterior,
+    );
+  });
+
   it("não declara a agenda preservada se a escrita falha após o rename", () => {
     const { raiz } = prepararRaiz();
     const anterior = "# Cron anterior.\n";

@@ -405,12 +405,12 @@ function removerTemporario(caminho) {
   }
 }
 
-function sincronizarDiretorio(diretorio) {
+export function sincronizarDiretorio(diretorio, { estrita = false } = {}) {
   const descritor = fs.openSync(diretorio, "r");
   try {
     fs.fsyncSync(descritor);
   } catch (erro) {
-    if (!["EINVAL", "ENOTSUP", "EBADF"].includes(erro.code)) throw erro;
+    if (estrita || !["EINVAL", "ENOTSUP", "EBADF"].includes(erro.code)) throw erro;
   } finally {
     fs.closeSync(descritor);
   }
@@ -436,7 +436,7 @@ export function gravarArquivoAtomico(caminho, conteudo, opcoes = {}) {
     descritor = null;
     fs.renameSync(temporario, caminho);
     criado = false;
-    sincronizarDiretorio(diretorio);
+    sincronizarDiretorio(diretorio, { estrita: opcoes.sincronizacaoEstrita });
   } catch (erro) {
     if (descritor !== null) {
       try {

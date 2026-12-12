@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizarHorarioCron } from "../../servidor/controlador/horario-cron.mjs";
+import { sincronizarDiretorio } from "../estado.mjs";
 import {
   acao,
   avisoEtapa,
@@ -72,7 +73,8 @@ function validarCron(ctx) {
 
 function ambienteDosArquivos(ctx) {
   const ambiente = {};
-  for (const caminho of [ctx.caminhos.appEnv, ctx.caminhos.opsEnv]) {
+  const arquivos = { APP_ENV_FILE: ctx.caminhos.appEnv, OPS_ENV_FILE: ctx.caminhos.opsEnv };
+  for (const caminho of Object.values(arquivos)) {
     let texto;
     try {
       texto = fs.readFileSync(caminho, "utf8");
@@ -80,10 +82,25 @@ function ambienteDosArquivos(ctx) {
       continue;
     }
     const { mapa } = lerEnv(texto);
+    // O Bash lê app.env antes de abrir OPS_ENV_FILE. Não aceite nem siga redirecionamentos.
+    for (const [chave, esperado] of Object.entries(arquivos)) {
+      if (mapa.has(chave) && mapa.get(chave) !== esperado) {
+        throw falhaPublicacao(`${chave} não pode trocar o arquivo de ambiente usado pelo cron.`);
+      }
+    }
     for (const [chave, valor] of mapa) {
       if (chave !== "BACKUP_PLANILHAS_HABILITADO" || ambiente[chave] !== "false")
         ambiente[chave] = valor;
     }
+  }
+  if (ambiente.SERVIDOR_USUARIO && ambiente.SERVIDOR_USUARIO !== ctx.usuarioServico) {
+    throw falhaPublicacao("SERVIDOR_USUARIO precisa corresponder à conta agendada.");
+  }
+  if (
+    Object.hasOwn(ambiente, "BACKUP_HABILITADO") &&
+    !["true", "false"].includes(ambiente.BACKUP_HABILITADO)
+  ) {
+    throw falhaPublicacao("BACKUP_HABILITADO precisa ser true ou false.");
   }
   return ambiente;
 }
@@ -312,7 +329,7 @@ function rotinasAtivas(ctx, ambiente) {
   if (ambiente.AGENDA_HABILITADA !== "false") {
     incluir("@LINHA_AGENDA@", "agenda", "AGENDA_HORARIO", "agenda.sh", "agenda.log");
   }
-  if (ambiente.BACKUP_HABILITADO !== "false") {
+  if ((ambiente.BACKUP_HABILITADO ?? "true") === "true") {
     // Na transição o produtor do banco ainda é o script já existente.
     incluir("@LINHA_BACKUP@", "backup-banco", "BACKUP_HORARIO", "backup-banco.sh", "backup.log");
   }
@@ -650,6 +667,7 @@ export function verificarPrecondicoesDaTroca(ctx) {
       documentacao: "docs/instalador.md#agendador",
     });
   }
+  return ambiente;
 }
 
 function validarDiretorioGerenciado(caminho) {
@@ -668,9 +686,14 @@ function lerArquivoGerenciado(caminho) {
 
 function gravarSeMudou(ctx, caminho, conteudo) {
   const { texto, info } = lerArquivoGerenciado(caminho);
-  if (texto === conteudo && metadadosCronValidos(info, ctx.raiz)) return false;
-  garantirDiretorio(path.dirname(caminho), 0o755);
-  ctx.gravarArquivoAtomico(caminho, conteudo, { modo: 0o644 });
+  const diretorio = path.dirname(caminho);
+  if (texto === conteudo && metadadosCronValidos(info, ctx.raiz)) {
+    // Os bytes podem vir de um rename seguido por falha de fsync na tentativa anterior.
+    sincronizarDiretorio(diretorio, { estrita: true });
+    return false;
+  }
+  fs.mkdirSync(diretorio, { recursive: true, mode: 0o755 });
+  ctx.gravarArquivoAtomico(caminho, conteudo, { modo: 0o644, sincronizacaoEstrita: true });
   return true;
 }
 
@@ -694,11 +717,10 @@ export function executar(ctx) {
     };
   }
   if (ctx.configuracao?.agendador !== undefined) throw erroAgendadorRemovido();
-  verificarPrecondicoesDaTroca(ctx);
+  const ambiente = verificarPrecondicoesDaTroca(ctx);
   validarCron(ctx);
   const iniciador = iniciadorCron(ctx);
   verificarCronAtivo(ctx, iniciador);
-  const ambiente = ambienteDosArquivos(ctx);
   const linhaTz = linhaCronTz(ctx, ambiente, iniciador);
   const fuso = conferirFuso(ctx, ambiente, Boolean(linhaTz));
   const avisos = [...fuso.avisos];
