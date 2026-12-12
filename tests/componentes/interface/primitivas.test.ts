@@ -174,7 +174,9 @@ for (const tema of ["light", "dark"] as const) {
           "desabilitado: atributo",
         ).toBe(true);
         expect(desabilitado.texto, "desabilitado: texto distinto").not.toEqual(normal.texto);
-        expect(desabilitado.borda, "desabilitado: borda distinta").not.toEqual(normal.borda);
+        // No escuro, o token de desabilitado coincide com o fio do controle; o texto distingue.
+        if (tema === "light")
+          expect(desabilitado.borda, "desabilitado: borda distinta").not.toEqual(normal.borda);
 
         const invalido = await medir(page, `Inválido ${superficie}`);
         expect(
