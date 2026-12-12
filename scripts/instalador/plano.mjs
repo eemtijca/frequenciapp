@@ -805,11 +805,18 @@ function lerTimers(executar, comandoExiste) {
       unidades.push(combinacao[1]);
     }
   }
-  const ativos = [...new Set(unidades)].filter((unidade) => {
+  const ativos = [];
+  let erro = null;
+  for (const unidade of new Set(unidades)) {
     const resposta = executar("systemctl", ["is-active", unidade], { timeout: 10000 });
-    return resposta.status === 0 && String(resposta.stdout ?? "").trim() === "active";
-  });
-  return { disponivel: true, quantidade: unidades.length, unidades, ativos, erro: null };
+    const estado = String(resposta.stdout ?? "").trim();
+    if (!resposta.erro && resposta.status === 0 && estado === "active") {
+      ativos.push(unidade);
+    } else if (resposta.erro || resposta.status !== 3 || !["inactive", "failed"].includes(estado)) {
+      erro = "Não foi possível confirmar a atividade de todos os timers do FrequenciApp.";
+    }
+  }
+  return { disponivel: true, quantidade: unidades.length, unidades, ativos, erro };
 }
 
 export function lerDisco(raiz = "/") {
@@ -2214,7 +2221,9 @@ export function montarDiagnostico(opcoes) {
     ),
   });
 
-  const cron = lerCron({ executar, comandoExiste, raiz, deteccao });
+  // A consulta de OpenRC usa a mesma busca por PATH da detecção, sem herdar outras variáveis.
+  const ambienteBase = process.env.PATH === undefined ? {} : { PATH: process.env.PATH };
+  const cron = lerCron({ executar, comandoExiste, raiz, deteccao, ambienteBase });
   const timersAtivos = timers.disponivel && Boolean(timers.ativos?.length);
   if (cron.erro) {
     registrar(verificacoes, erros, avisos, {
@@ -2266,7 +2275,7 @@ export function montarDiagnostico(opcoes) {
     ? "systemd"
     : cron.daemonAtivo
       ? "cron"
-      : cronInconclusivo
+      : cronInconclusivo || cron.erro || timers.erro
         ? "inconclusivo"
         : "nenhum";
   const agendadorEsperado = "cron";

@@ -6,7 +6,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, describe, it } from "node:test";
 import { principal } from "../../scripts/instalador/cli.mjs";
-import { detectar } from "../../scripts/instalador/detectar.mjs";
+import {
+  comandoExistePadrao,
+  detectar,
+  executarPadrao,
+} from "../../scripts/instalador/detectar.mjs";
 import { PACOTES, auditarPacotes } from "../../scripts/instalador/pacotes.mjs";
 import { lerEstado } from "../../scripts/instalador/estado.mjs";
 import {
@@ -380,6 +384,31 @@ function auditoriaCompleta() {
   };
 }
 
+function executarDiagnosticoFixture(raiz, ambiente, iniciador = {}) {
+  const executar = (...opcoes) => {
+    let saida = "";
+    let erros = "";
+    const codigo = principal(
+      ["diagnosticar", ...opcoes],
+      {
+        stdout: { write: (texto) => (saida += texto) },
+        stderr: { write: (texto) => (erros += texto) },
+      },
+      {
+        detectar: () => ({ ...detectarFixture("ubuntu-26.04", ambiente), ...iniciador }),
+        auditarPacotes: auditoriaCompleta,
+        lerEstado: () => ({ presente: false }),
+        executar: ambiente.executar,
+        comandoExiste: ambiente.comandoExiste,
+        raiz,
+      },
+    );
+    assert.equal(codigo, 0, erros || saida);
+    return saida;
+  };
+  return { json: JSON.parse(executar("--json")), texto: executar("--nao-interativo") };
+}
+
 describe("situacao e diagnosticar com dublês", () => {
   it("lê containers, saúde, banco, timers e backup", () => {
     const ambiente = ambienteComContainers();
@@ -613,42 +642,130 @@ describe("situacao e diagnosticar com dublês", () => {
           return null;
         },
       });
-      const deps = {
-        detectar: () => detectarFixture("ubuntu-26.04", ambiente),
-        auditarPacotes: auditoriaCompleta,
-        lerEstado: () => ({ presente: false }),
-        executar: ambiente.executar,
-        comandoExiste: ambiente.comandoExiste,
-        raiz,
-      };
-      const diagnosticar = (...opcoes) => {
-        let saida = "";
-        let erros = "";
-        const codigo = principal(
-          ["diagnosticar", ...opcoes],
-          {
-            stdout: { write: (texto) => (saida += texto) },
-            stderr: { write: (texto) => (erros += texto) },
-          },
-          deps,
-        );
-        assert.equal(codigo, 0, erros || saida);
-        return saida;
-      };
-      const documento = JSON.parse(diagnosticar("--json"));
+      const { json: documento, texto } = executarDiagnosticoFixture(raiz, ambiente);
       const { agendador, cron, verificacoes } = documento.etapas[0].detalhes;
       assert.equal(cron.sistema.linhas, 1);
       assert.equal(cron.daemonAtivo, estadoDaemon === "ativo");
       assert.equal(cron.estadoDaemon, estadoDaemon);
       assert.equal(agendador.ativo, agendadorEsperado);
       assert.match(verificacoes.find(({ id }) => id === "cron").mensagem, mensagem);
-      const texto = diagnosticar("--nao-interativo");
       assert.match(texto, mensagem);
       if (estadoDaemon === "inconclusivo") {
         assert.ok(documento.avisos.some(({ codigo }) => codigo === "A_AGENDADOR_INCONCLUSIVO"));
         assert.ok(!documento.avisos.some(({ codigo }) => codigo === "A_AGENDADOR"));
         assert.doesNotMatch(texto, /Nenhum agendador do FrequenciApp está ativo/);
       }
+    }
+  });
+
+  it("diagnóstico não confunde inventário incompleto com agenda vazia", (t) => {
+    const raiz = copiarFixture("ubuntu-26.04");
+    const arquivo = path.join(raiz, "etc/cron.d/frequenciapp");
+    fs.mkdirSync(path.dirname(arquivo), { recursive: true });
+    fs.writeFileSync(arquivo, "", { mode: 0o644 });
+    fs.chmodSync(arquivo, 0o644);
+    const original = fs.readFileSync;
+    let falharLeitura = false;
+    t.mock.method(fs, "readFileSync", (caminho, ...args) => {
+      if (falharLeitura && caminho === arquivo) {
+        throw Object.assign(new Error("Falha de leitura simulada"), { code: "EACCES" });
+      }
+      return original(caminho, ...args);
+    });
+    for (const [inventario, timer, esperado] of [
+      ["vazio", "vazio", "nenhum"],
+      ["gerenciado ilegível", "vazio", "inconclusivo"],
+      ["crontab ilegível", "vazio", "inconclusivo"],
+      ["vazio", "listagem indisponível", "inconclusivo"],
+      ["vazio", "consulta indisponível", "inconclusivo"],
+      ["vazio", "inativo", "nenhum"],
+      ["gerenciado ilegível", "ativo", "systemd"],
+      ["cron ativo", "consulta indisponível", "cron"],
+    ]) {
+      falharLeitura = inventario === "gerenciado ilegível";
+      const ambiente = ambienteComContainers({
+        comandos: ["apt-get"],
+        respostas: (comando, [acao, unidade]) => {
+          if (comando === "crontab") {
+            if (inventario === "crontab ilegível") return resposta(1, "", "Permission denied");
+            if (inventario === "cron ativo")
+              return resposta(0, "30 2 * * * /opt/frequenciapp/agenda.sh");
+            return resposta(1, "", "no crontab for root");
+          }
+          if (path.basename(comando) !== "systemctl") return null;
+          if (acao === "list-timers") {
+            if (timer === "listagem indisponível")
+              return resposta(1, "", "Sem acesso ao barramento");
+            return resposta(0, timer === "vazio" ? "" : "frequenciapp-backup-banco.timer");
+          }
+          if (acao === "show-environment") return resposta(0);
+          if (acao === "show") return resposta(0, "707");
+          if (acao === "is-active") {
+            if (
+              (unidade === "cron" && inventario === "cron ativo") ||
+              (unidade.endsWith(".timer") && timer === "ativo")
+            )
+              return resposta(0, "active");
+            if (unidade.endsWith(".timer") && timer === "consulta indisponível") return resposta(1);
+            return resposta(3, "inactive");
+          }
+          return null;
+        },
+      });
+      if (inventario === "cron ativo") criarDaemonCron(raiz);
+      const { json, texto } = executarDiagnosticoFixture(raiz, ambiente);
+      const { cron, agendador, timers } = json.etapas[0].detalhes;
+      assert.equal(agendador.ativo, esperado, `${inventario}; ${timer}`);
+      if (inventario.endsWith("ilegível")) assert.ok(cron.erro);
+      if (timer.endsWith("indisponível")) assert.ok(timers.erro);
+      if (esperado === "inconclusivo") {
+        assert.match(texto, /Não foi possível confirmar o agendador/);
+        assert.doesNotMatch(texto, /Nenhum agendador do FrequenciApp está ativo/);
+      }
+    }
+  });
+
+  it("diagnóstico consulta o OpenRC pelo mesmo PATH em que o detectou", () => {
+    const raiz = copiarFixture("ubuntu-26.04");
+    fs.rmSync(path.join(raiz, "run/systemd/system"), { recursive: true });
+    const sbin = path.join(raiz, "sbin");
+    fs.mkdirSync(sbin, { recursive: true });
+    const cliente = path.join(sbin, "rc-service");
+    fs.writeFileSync(
+      cliente,
+      `#!/bin/sh\ncase "$1" in\n  --exists) test "$2" = cron ;;\n  cron) printf ' * status: started\\n' ;;\n  *) exit 1 ;;\nesac\n`,
+      { mode: 0o755 },
+    );
+    const ambiente = ambienteComContainers({
+      comandos: ["apt-get"],
+      semComandos: ["systemctl"],
+      respostas: (comando) =>
+        comando === "crontab" ? resposta(0, "30 2 * * * /opt/frequenciapp/agenda.sh") : null,
+    });
+    const pathAnterior = process.env.PATH;
+    process.env.PATH = `${sbin}:${pathAnterior}`;
+    try {
+      const executar = ambiente.executar;
+      const existe = ambiente.comandoExiste;
+      ambiente.executar = (cmd, args, opcoes) =>
+        cmd === "rc-service" ? executarPadrao(cmd, args, opcoes) : executar(cmd, args);
+      ambiente.comandoExiste = (cmd) =>
+        cmd === "rc-service" ? comandoExistePadrao(cmd) : existe(cmd);
+      assert.equal(ambiente.comandoExiste("rc-service"), true);
+      const confirmar = (estado, agendador) => {
+        const { json } = executarDiagnosticoFixture(raiz, ambiente, {
+          iniciador: "openrc",
+          iniciadorOrigem: "sistema",
+        });
+        assert.equal(json.etapas[0].detalhes.cron.estadoDaemon, estado);
+        assert.equal(json.etapas[0].detalhes.agendador.ativo, agendador);
+      };
+      confirmar("ativo", "cron");
+      fs.writeFileSync(cliente, "#!/bin/sh\nexit 2\n", { mode: 0o755 });
+      confirmar("inconclusivo", "inconclusivo");
+    } finally {
+      if (pathAnterior === undefined) delete process.env.PATH;
+      else process.env.PATH = pathAnterior;
     }
   });
 
