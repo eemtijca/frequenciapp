@@ -416,34 +416,65 @@ function sincronizarDiretorio(diretorio) {
   }
 }
 
-// Grava um arquivo com temporário, fsync, rename e fsync do diretório.
-export function gravarArquivoAtomico(caminho, conteudo, opcoes = {}) {
+// Prepara e sincroniza o temporário no mesmo diretório, sem publicá-lo.
+export function prepararArquivoAtomico(caminho, conteudo, opcoes = {}) {
   const modo = opcoes.modo ?? 0o600;
   const diretorio = path.dirname(caminho);
+  const original = fs.statSync(diretorio);
+  const mesmoDiretorio = () => {
+    const atual = fs.statSync(diretorio, { throwIfNoEntry: false });
+    return atual?.dev === original.dev && atual?.ino === original.ino;
+  };
   const temporario = path.join(
     diretorio,
     `.${path.basename(caminho)}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`,
   );
   let descritor = null;
+  let criado = false;
   try {
     descritor = fs.openSync(temporario, "wx", modo);
+    criado = true;
     fs.writeFileSync(descritor, conteudo, "utf8");
+    fs.fchmodSync(descritor, modo);
     fs.fsyncSync(descritor);
     fs.closeSync(descritor);
     descritor = null;
-    fs.renameSync(temporario, caminho);
-    fs.chmodSync(caminho, modo);
-    sincronizarDiretorio(diretorio);
   } catch (erro) {
     if (descritor !== null) {
       try {
         fs.closeSync(descritor);
       } catch {}
     }
-    removerTemporario(temporario);
+    if (criado) removerTemporario(temporario);
     throw erro;
   }
-  return caminho;
+  return {
+    publicar() {
+      if (!mesmoDiretorio())
+        throw new Error("O diretório de publicação mudou após preparar o arquivo.");
+      fs.renameSync(temporario, caminho);
+      criado = false;
+      sincronizarDiretorio(diretorio);
+      return caminho;
+    },
+    descartar() {
+      try {
+        if (criado && mesmoDiretorio()) removerTemporario(temporario);
+      } catch {
+        // Não remover por outro caminho se a identidade do diretório não confere.
+      }
+    },
+  };
+}
+
+// Grava um arquivo com temporário, fsync, rename e fsync do diretório.
+export function gravarArquivoAtomico(caminho, conteudo, opcoes = {}) {
+  const preparado = prepararArquivoAtomico(caminho, conteudo, opcoes);
+  try {
+    return preparado.publicar();
+  } finally {
+    preparado.descartar();
+  }
 }
 
 // Grava o estado normalizado com modo 600 e escrita atômica.

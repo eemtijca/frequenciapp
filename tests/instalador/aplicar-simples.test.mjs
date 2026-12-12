@@ -341,8 +341,17 @@ function simular(contexto, comando, argumentos, opcoes) {
       return { status: 3, stdout: "inactive\n", stderr: "", erro: null };
     }
     if (argumentos[0] === "show" && argumentos.includes("--property=LoadState,ActiveState")) {
+      if (cenario.timerAtualizadorArmado && argumentos[1] === "frequenciapp-atualizar.timer") {
+        return ok("loaded\ninactive\n");
+      }
       return ok("not-found\ninactive\n");
     }
+    if (
+      argumentos[0] === "is-enabled" &&
+      cenario.timerAtualizadorArmado &&
+      argumentos[1] === "frequenciapp-atualizar.timer"
+    )
+      return ok("enabled\n");
     if (argumentos[0] === "show" && argumentos.includes("--property=LoadState,FragmentPath")) {
       return ok(`loaded\n${path.join(raiz, "etc/systemd/system/frequenciapp-falha@.service")}\n`);
     }
@@ -1665,6 +1674,65 @@ describe("aplicar do perfil simples", () => {
     assert.equal(resultado.codigo, 0, resultado.stderr || JSON.stringify(resultado.json?.erros));
     const regravada = JSON.parse(fs.readFileSync(config, "utf8"));
     assert.equal("agendador" in regravada, false);
+  });
+
+  it("recusa gatilho de atualização armado antes de Compose e preserva a agenda", () => {
+    for (const tipo of ["timer", "cron"]) {
+      const { raiz, senhaAdmin } = prepararRaiz();
+      const cron = path.join(raiz, "etc/cron.d/frequenciapp");
+      const antigo =
+        '30 4 * * * frequenciapp "/opt/frequenciapp/scripts/servidor/atualizar.sh" --agendado\n';
+      if (tipo === "cron") {
+        fs.mkdirSync(path.dirname(cron), { recursive: true });
+        fs.writeFileSync(cron, antigo, { mode: 0o644 });
+      }
+      const chamadas = [];
+      const cenario = { ...cenarioPadrao(), timerAtualizadorArmado: tipo === "timer" };
+      const resultado = executar(
+        argumentos(raiz, senhaAdmin),
+        criarDeps({ raiz, cenario, chamadas }),
+      );
+      assert.equal(resultado.codigo, 7, tipo);
+      assert.match(
+        JSON.stringify(resultado.json.erros),
+        /gatilho legado de atualização.*armado/,
+        tipo,
+      );
+      assert.ok(
+        !chamadas.some(({ argumentos: args }) =>
+          args.some((arg) => String(arg).endsWith("compose.sh")),
+        ),
+        tipo,
+      );
+      assert.ok(
+        !chamadas.some(({ argumentos: args }) => ["disable", "stop", "cancel"].includes(args[0])),
+        tipo,
+      );
+      if (tipo === "cron") assert.equal(fs.readFileSync(cron, "utf8"), antigo);
+    }
+  });
+
+  it("retoma apenas o firewall sem exigir runtime ou serviço de cron", () => {
+    const { raiz, senhaAdmin } = prepararRaiz();
+    const args = argumentos(raiz, senhaAdmin, ["--nao-iniciar"]);
+    assert.equal(
+      executar(args, criarDeps({ raiz, cenario: cenarioPadrao(), chamadas: [] })).codigo,
+      0,
+    );
+    const chamadas = [];
+    const cenario = { ...cenarioPadrao(), semNodeCron: true, cronSemPid: true };
+    const resultado = executar(
+      [...args, "--desde-etapa", "firewall"],
+      criarDeps({ raiz, cenario, chamadas }),
+    );
+    assert.equal(resultado.codigo, 0, JSON.stringify(resultado.json.erros));
+    assert.equal(resultado.json.etapas.find(({ id }) => id === "firewall").estado, "pulada");
+    assert.ok(
+      !chamadas.some(
+        ({ argumentos: args }) =>
+          args.includes("--property=MainPID") || args.includes("--clear-groups"),
+      ),
+    );
   });
 
   it("retomada na etapa agendador recusa script ausente e preserva o cron", () => {

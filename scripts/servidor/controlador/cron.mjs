@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import { exigir, protegido, exclusivo, lerAmbiente, sincronizar, hash } from "./contrato.mjs";
 import { formatoConfigurado } from "../backup-compat.mjs";
+import { normalizarHorarioCron } from "./horario-cron.mjs";
 
 const CLIENTE_EFETIVO_CRON = "/usr/bin/systemctl";
 const UNIDADE_ENTRADA_BACKUP = "frequenciapp-manutencao-backup-entrada.service";
@@ -12,11 +13,8 @@ const ACAO_BACKUP_LEGADO = "backup-banco";
 export function gerarRotinas(p, e = lerAmbiente(p)) {
   const entrada = `${p.prefixo}/executar`;
   const horario = (nome, padrao) => {
-    const valor = e[nome] ?? padrao;
-    exigir(
-      valor.trim().split(/\s+/).length === 5 && /^[0-9*,/ -]+$/.test(valor),
-      "Horário cron inválido.",
-    );
+    const valor = normalizarHorarioCron(e[nome] ?? padrao);
+    exigir(valor !== null, `Horário cron inválido para ${nome}.`);
     return valor;
   };
   const fuso = e.CRON_TZ || e.TZ_APP || "America/Fortaleza";
@@ -92,9 +90,21 @@ export function verificarBackupDoCron(p, cron, deps = {}) {
   const corresponde = (linha, comando) => linha === comando || linha?.startsWith(`${comando} `);
   // Reconhece comandos das linhas geradas pelo controlador, não texto em comentários ou variáveis.
   for (const linha of cron.split("\n")) {
-    const comando = linha.match(/^[0-9*,/ -]+\s+root\s+(.+)$/)?.[1];
-    if (corresponde(comando, COMANDO_BACKUP_GO)) produtores.push("go");
-    if (corresponde(comando, comandoLegado)) produtores.push("legado");
+    if (linha.trimStart().startsWith("#")) continue;
+    const campos = linha.match(/^\s*(\S+(?:[ \t]+\S+){4})[ \t]+root[ \t]+(.+)$/);
+    if (!campos) continue;
+    const [, horario, comando] = campos;
+    const produtor = corresponde(comando, COMANDO_BACKUP_GO)
+      ? "go"
+      : corresponde(comando, comandoLegado)
+        ? "legado"
+        : null;
+    if (!produtor) continue;
+    exigir(
+      normalizarHorarioCron(horario) !== null,
+      "Horário do cron de backup inválido; nada foi gravado.",
+    );
+    produtores.push(produtor);
   }
   if (produtores.length === 0) return;
   const formato = formatoConfigurado(p.estado) || "legado";

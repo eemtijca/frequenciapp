@@ -2,7 +2,7 @@
 import { erroUso, erroValidacao } from "../json.mjs";
 import { acao, avisoEtapa, falha } from "./contexto.mjs";
 import { validarConfiguracaoEstatica } from "../validacao.mjs";
-import { verificarRuntimeCron } from "./agendador.mjs";
+import { verificarAtualizacaoAntesDaTroca, verificarRuntimeCron } from "./agendador.mjs";
 import { iniciadorCron, observarCron, servicosCron } from "./cron-host.mjs";
 
 export const id = "preflight";
@@ -47,18 +47,17 @@ function erroDaemonCron(mensagem, dica) {
 }
 
 function verificarDaemonCron(ctx) {
-  if (["controlador", "completo"].includes(ctx.configuracao?.perfil)) return;
-  if (typeof ctx.comandoExiste !== "function" || typeof ctx.executar !== "function") return;
+  if (typeof ctx.comandoExiste !== "function" || typeof ctx.executar !== "function") return null;
+  const iniciador = iniciadorCron(ctx);
   if (!ctx.comandoExiste("crontab") || !servicosCron(ctx).length) {
-    if (pacotesVaiRodar(ctx) && iniciadorCron(ctx)) return;
+    if (pacotesVaiRodar(ctx) && iniciador) return iniciador;
     throw erroDaemonCron(
       "O daemon de cron não está instalado e a retomada não passa pela etapa de pacotes.",
       "Rode o aplicar completo para instalar o pacote de cron ou instale-o manualmente antes de retomar.",
     );
   }
-  const iniciador = iniciadorCron(ctx);
   const observacao = observarCron(ctx, iniciador);
-  if (observacao.estado === "ativo") return;
+  if (observacao.estado === "ativo") return iniciador;
   if (observacao.estado !== "inativo") {
     throw erroDaemonCron(
       observacao.estado === "ambiguo"
@@ -121,7 +120,7 @@ function verificarPortas(ctx, estadoPresente) {
   return { avisos: [], ocupadas, verificado: true };
 }
 
-export function executar(ctx) {
+export function executar(ctx, { incluiAgendador = true } = {}) {
   const configuracao = ctx.configuracao;
   const deteccao = ctx.deteccao;
   const estadoResultado = ctx.estadoResultado ?? { presente: false, estado: null, avisos: [] };
@@ -218,8 +217,11 @@ export function executar(ctx) {
     });
   }
 
-  verificarDaemonCron(ctx);
-  if (!["controlador", "completo"].includes(configuracao.perfil)) verificarRuntimeCron(ctx);
+  if (incluiAgendador && !["controlador", "completo"].includes(configuracao.perfil)) {
+    const iniciador = verificarDaemonCron(ctx);
+    if (iniciador) verificarAtualizacaoAntesDaTroca(ctx, iniciador);
+    verificarRuntimeCron(ctx);
+  }
 
   const disco = ctx.lerDisco(ctx.raiz);
   if (disco && disco.livreBytes < 2 * 1024 ** 3) {

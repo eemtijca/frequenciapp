@@ -492,16 +492,33 @@ test(
       `${repo}/infra/servidor/cron/servidor.template`,
       `${app}/infra/servidor/cron/servidor.template`,
     );
+    const opsReversao = `${raiz}/ops-reversao.env`;
+    const appReversao = `${raiz}/app-reversao.env`;
+    gravar(appReversao, "# Configuração sintética.\n", 0o600);
+    const ambienteReversao = {
+      ...ambienteDireto,
+      APP_ENV_FILE: appReversao,
+      OPS_ENV_FILE: opsReversao,
+      SERVIDOR_AMBIENTE_INJETADO: "false",
+    };
+    gravar(opsReversao, "ATUALIZAR_HABILITADO=false\n", 0o600);
     ok(
-      executar("/bin/bash", [`${repo}/scripts/servidor/instalar-rotinas.sh`], {
-        ...ambienteDireto,
-        ATUALIZAR_HABILITADO: "true",
-      }),
+      executar("/bin/bash", [`${repo}/scripts/servidor/instalar-rotinas.sh`], ambienteReversao),
+      "a configuração de transição não foi carregada.",
+    );
+    assert.doesNotMatch(fs.readFileSync(cronDireto, "utf8"), /atualizar\.sh/);
+    gravar(
+      opsReversao,
+      "ATUALIZAR_HABILITADO=true\nATUALIZAR_MODO=main\nATUALIZAR_REF=origin/main\nATUALIZAR_HORARIO='17 4 * * 1-5'\n",
+      0o600,
+    );
+    ok(
+      executar("/bin/bash", [`${repo}/scripts/servidor/instalar-rotinas.sh`], ambienteReversao),
       "a reversão com o template distribuído falhou.",
     );
     const cronReversao = fs.readFileSync(cronDireto, "utf8");
     assert.equal(cronReversao.split("atualizar.sh").length - 1, 1);
-    assert.match(cronReversao, /atualizar\.sh" --agendado/);
+    assert.match(cronReversao, /^17 4 \* \* 1-5 root .*atualizar\.sh" --agendado/m);
     fs.rmSync(`${app}/infra`, { recursive: true, force: true });
 
     fs.rmSync(`${estadoLegado}/formato-backup.json`);
