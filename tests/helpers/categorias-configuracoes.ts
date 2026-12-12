@@ -77,7 +77,9 @@ export async function exporNivelGestao(page: Page) {
 
 export async function selecionarCadastroGestao(page: Page, rotulo: string) {
   const nav = await exporNivelGestao(page);
-  await nav.getByRole("button", { name: rotulo, exact: true }).click();
+  await nav
+    .getByRole("button", { name: new RegExp(`^${rotulo}(?:\\. Alterações não salvas)?$`) })
+    .click();
   await expect(menuMovel(page)).toBeHidden();
   await expect(page.getByRole("heading", { name: rotulo, level: 1, exact: true })).toBeVisible();
 }

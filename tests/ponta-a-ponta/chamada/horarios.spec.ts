@@ -138,8 +138,11 @@ test("separa manhã, almoço e tarde na consulta, sem controles de edição", as
   await expect(manha).toHaveAttribute("aria-selected", "true");
   await expect(vista.getByText("Matemática", { exact: true })).toBeVisible();
   await expect(vista.getByText("Física", { exact: true })).toBeHidden();
-  const almocoDaManha = vista.getByRole("listitem").filter({ hasText: /^Almoço/ });
-  await expect(almocoDaManha).toContainText("11:50 às 13:00");
+  const almocoDaManha = vista
+    .getByRole("region", { name: "Aulas de Segunda-feira · Manhã", exact: true })
+    .getByRole("listitem")
+    .filter({ hasText: "11:50 às 13:00" });
+  await expect(almocoDaManha).toContainText("Almoço");
   await expect(vista.getByText("Atividade cadastrada no almoço", { exact: true })).toBeVisible();
   await tarde.click();
   await expect(tarde).toHaveAttribute("aria-selected", "true");
@@ -187,7 +190,12 @@ test("mostra intervalos e almoço na posição do horário, nos dois turnos e na
       .getByRole("region", { name: `Aulas de Segunda-feira · ${turno}`, exact: true })
       .getByRole("listitem");
     await expect(itens.first()).toBeVisible();
-    return (await itens.allInnerTexts()).map((texto) => texto.replace(/\s+/g, " ").trim());
+    return (await itens.allInnerTexts()).map((texto) =>
+      texto
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/^(local_cafe|restaurant)\s+/, ""),
+    );
   };
   const manha = await textos("Manhã");
   expect(manha.findIndex((texto) => texto.startsWith("Intervalo"))).toBe(2);
@@ -337,10 +345,11 @@ test("no celular, a semana e a edição cabem na tela com os campos acessíveis"
   await page.goto("/");
   await aguardarHidratacao(page);
   const navegacao = await abrirNavegacao(page);
-  const secoes = await navegacao.getByRole("button").allTextContents();
-  // A Chamada Parcial é item próprio logo abaixo de Chamada, e Horários vem em seguida.
-  expect(secoes.indexOf("Chamada Parcial")).toBe(secoes.indexOf("Chamada") + 1);
-  expect(secoes.indexOf("Horários")).toBe(secoes.indexOf("Chamada Parcial") + 1);
+  // A barra inferior traz Painel, Chamada, Chamada Parcial e Mais, nessa ordem.
+  const secoes = await navegacao
+    .getByRole("button")
+    .evaluateAll((elementos) => elementos.map((el) => el.getAttribute("aria-label")));
+  expect(secoes).toEqual(["Painel", "Chamada", "Chamada Parcial", expect.stringMatching(/^Mais/)]);
   const vista = await abrirHorarios(page);
   await escolherDia(page, vista, "Semana completa");
   await expect(
