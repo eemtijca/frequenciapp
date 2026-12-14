@@ -75,7 +75,7 @@ interface CopiarGradeProps {
 }
 
 function CopiarGrade({ destino, turmas, disabled, onOcupado, onMudanca }: CopiarGradeProps) {
-  const { avisarErro, avisarInfo, avisarSucesso } = useAvisosDaSessao();
+  const { avisarInfo, avisarSucesso } = useAvisosDaSessao();
   const [aberto, setAberto] = useState(false);
   const [origemId, setOrigemId] = useState("");
   const [confirmando, setConfirmando] = useState(false);
@@ -119,7 +119,6 @@ function CopiarGrade({ destino, turmas, disabled, onOcupado, onMudanca }: Copiar
       setConfirmando(false);
       setErro(excecao instanceof ErroApi ? excecao.message : "Não foi possível copiar a grade.");
       setErroVariante(estadoDeErro(excecao));
-      avisarErro(excecao, { contexto: "Não foi possível copiar a grade." });
     } finally {
       onOcupado(false);
     }
@@ -260,9 +259,15 @@ function CopiarGrade({ destino, turmas, disabled, onOcupado, onMudanca }: Copiar
 }
 
 export default function DialogoAulas(props: Props) {
-  return (
-    <ConteudoDialogoAulas key={`${props.turma?.id ?? "nenhuma"}-${props.aberto}`} {...props} />
-  );
+  // Cada abertura recomeça o conteúdo. Fechar mantém a mesma instância, para a saída
+  // terminar e o foco voltar ao botão que abriu o diálogo.
+  const [abertura, setAbertura] = useState(0);
+  const [abertoAntes, setAbertoAntes] = useState(props.aberto);
+  if (props.aberto !== abertoAntes) {
+    setAbertoAntes(props.aberto);
+    if (props.aberto) setAbertura((valor) => valor + 1);
+  }
+  return <ConteudoDialogoAulas key={`${props.turma?.id ?? "nenhuma"}-${abertura}`} {...props} />;
 }
 
 function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Props) {
@@ -361,7 +366,6 @@ function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Pro
     } catch (excecao) {
       setErro(excecao instanceof ErroApi ? excecao.message : "Não foi possível salvar a aula.");
       setErroVariante(estadoDeErro(excecao));
-      avisarErro(excecao, { contexto: "Não foi possível salvar a aula." });
       return;
     }
     avisarSucesso(formulario.id ? "Horário atualizado." : "Horário criado.");
@@ -567,9 +571,15 @@ function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Pro
                   minHeight: TOKENS_LAYOUT.alvoToque,
                   height: TOKENS_LAYOUT.alvoToque,
                   border: "1px solid currentColor",
-                  "&:focus-visible": { outline: "3px solid currentColor", outlineOffset: 2 },
+                  "&:focus-visible": {
+                    outline: `${TOKENS_LAYOUT.campo.foco}px solid currentColor`,
+                    outlineOffset: 2,
+                  },
                 },
-                "&:focus-visible": { outline: "3px solid currentColor", outlineOffset: 2 },
+                "&:focus-visible": {
+                  outline: `${TOKENS_LAYOUT.campo.foco}px solid currentColor`,
+                  outlineOffset: 2,
+                },
               }}
             >
               Nova aula

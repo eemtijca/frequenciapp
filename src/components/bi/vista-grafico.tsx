@@ -11,6 +11,7 @@ import {
   XAxis,
   YAxis,
   Tooltip,
+  DefaultTooltipContent,
   LineChart,
   Line,
   AreaChart,
@@ -33,6 +34,7 @@ import {
   formatarValorBi,
   prepararCalorBi,
   rotularPontosBi,
+  rotuloCompletoBi,
   rotuloEixoBi,
 } from "@/lib/bi-visualizacao";
 
@@ -68,6 +70,11 @@ export default function VistaGrafico({
   const calor = useMemo(() => prepararCalorBi(pontos), [pontos]);
   const formatar = (valor: unknown) =>
     formatarValorBi(typeof valor === "number" ? valor : null, config.medida);
+  // Marcas dos eixos numéricos com vírgula decimal, como no restante da interface.
+  const numeroEixo = (valor: unknown) =>
+    typeof valor === "number"
+      ? valor.toLocaleString("pt-BR", { maximumFractionDigits: 2 })
+      : String(valor);
   const filtrar = (p: PontoBi) => {
     const original = originais.find(
       (o) => o.referencia === p.referencia && o.grupoReferencia === p.grupoReferencia,
@@ -91,6 +98,7 @@ export default function VistaGrafico({
       if (p) filtrar(p);
     }
   };
+  const marcadorDeBarra = ["barras", "agrupadas", "horizontal"].includes(config.tipo);
   const tooltip = (
     <Tooltip
       formatter={(v, nome) =>
@@ -98,6 +106,12 @@ export default function VistaGrafico({
           ? formatarValorBi(typeof v === "number" ? v : null, "registros")
           : formatar(v)
       }
+      // A faixa de hover fica só no contorno: o preenchimento cinza diminuía
+      // o contraste entre as barras e o fundo durante a leitura da dica.
+      cursor={{ fill: "none", stroke: paleta.divider }}
+      // Separador em português ("Ausências: 2") e data inteira, como nos campos.
+      separator={":\u00a0"}
+      labelFormatter={(rotulo) => rotuloCompletoBi(String(rotulo))}
       contentStyle={{
         background: paleta.background.paper,
         color: paleta.text.primary,
@@ -105,6 +119,33 @@ export default function VistaGrafico({
         borderRadius: 8,
       }}
       labelStyle={{ color: paleta.text.primary }}
+      itemStyle={marcadorDeBarra ? undefined : { color: paleta.text.primary }}
+      content={
+        marcadorDeBarra
+          ? (props) => (
+              <Box
+                sx={{
+                  // O Recharts aplica a cor da série ao item. Só o marcador a herda.
+                  "& .recharts-tooltip-item::before": {
+                    content: '""',
+                    display: "inline-block",
+                    boxSizing: "border-box",
+                    width: 10,
+                    height: 10,
+                    marginInlineEnd: 1,
+                    verticalAlign: "middle",
+                    bgcolor: "currentColor",
+                    border: `1px solid ${paleta.text.secondary}`,
+                    borderRadius: "2px",
+                  },
+                  "& .recharts-tooltip-item > span": { color: paleta.text.primary },
+                }}
+              >
+                <DefaultTooltipContent {...props} />
+              </Box>
+            )
+          : undefined
+      }
     />
   );
   const valores = config.mostrarValores ? (
@@ -120,7 +161,11 @@ export default function VistaGrafico({
     <>
       <CartesianGrid stroke={paleta.divider} strokeDasharray="3 3" />
       {tooltip}
-      <YAxis width={54} tick={{ fill: paleta.text.secondary, fontSize: 11 }} />
+      <YAxis
+        width={54}
+        tickFormatter={numeroEixo}
+        tick={{ fill: paleta.text.secondary, fontSize: 11 }}
+      />
       <XAxis
         dataKey="nome"
         tickFormatter={rotuloEixoBi}
@@ -304,12 +349,14 @@ export default function VistaGrafico({
             type="number"
             dataKey="registros"
             name="Registros"
+            tickFormatter={numeroEixo}
             tick={{ fill: paleta.text.secondary }}
           />
           <YAxis
             type="number"
             dataKey="valor"
             name={NOMES_MEDIDAS[config.medida]}
+            tickFormatter={numeroEixo}
             tick={{ fill: paleta.text.secondary }}
           />
           {tooltip}
@@ -396,7 +443,11 @@ export default function VistaGrafico({
           margin={{ top: 5, right: config.mostrarValores ? 65 : 24, bottom: 5, left: 0 }}
         >
           <CartesianGrid stroke={paleta.divider} />
-          <XAxis type="number" tick={{ fill: paleta.text.secondary, fontSize: 11 }} />
+          <XAxis
+            type="number"
+            tickFormatter={numeroEixo}
+            tick={{ fill: paleta.text.secondary, fontSize: 11 }}
+          />
           <YAxis
             dataKey="nome"
             type="category"

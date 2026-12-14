@@ -3,6 +3,8 @@ import Image from "next/image";
 
 export interface LogotipoProps {
   tamanho?: number;
+  /** Raio dos cantos em pixels; sem ele, a imagem fica quadrada. */
+  raio?: number;
   prioridade?: boolean;
   alt?: string;
 }
@@ -10,6 +12,7 @@ export interface LogotipoProps {
 /** Imagem da marca; o texto alternativo pode ser vazio quando o nome já aparece ao lado. */
 export function Logotipo({
   tamanho = 40,
+  raio = 0,
   prioridade = false,
   alt = "FrequenciApp",
 }: LogotipoProps) {
@@ -21,7 +24,13 @@ export function Logotipo({
       height={tamanho}
       priority={prioridade}
       unoptimized
-      style={{ display: "block", width: tamanho, height: tamanho, flexShrink: 0 }}
+      style={{
+        display: "block",
+        width: tamanho,
+        height: tamanho,
+        flexShrink: 0,
+        borderRadius: raio,
+      }}
     />
   );
 }

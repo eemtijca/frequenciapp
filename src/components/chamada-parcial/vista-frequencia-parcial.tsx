@@ -2,8 +2,9 @@
 
 // Conferência personalizada da chamada salva, com ajustes por aluno e confirmação na Seduc.
 // A lista adapta a tabela do desktop aos cartões do celular conforme a largura disponível.
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Box from "@mui/material/Box";
+import ButtonBase from "@mui/material/ButtonBase";
 import CircularProgress from "@mui/material/CircularProgress";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
@@ -51,13 +52,14 @@ import { BarraBusca } from "@/components/ui/mui/barra-busca";
 import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
 import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
+import { MenuAcoesLinha } from "@/components/ui/mui/menu-acoes-linha";
 import { Selecionar } from "@/components/ui/mui/selecionar";
 import { Selo, type TomSelo } from "@/components/ui/mui/selo";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
-import { CabecalhoPagina } from "@/components/layout/cabecalho-pagina";
 import { useLeituraDaVisao } from "@/components/layout/quadro-das-visoes";
 import { TabelaPadrao } from "@/components/layout/tabela-padrao";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { cor, raio, tipo, sombraSoNoClaro } from "@/theme/sistema";
 import {
   DialogoFrequenciaParcial,
   assinaturaDaEdicao,
@@ -73,6 +75,7 @@ interface Props {
   turmas: Turma[];
   alunos: Aluno[];
   diaInicial: string;
+  destinoDia?: { dia: string };
   ativa: boolean;
   fuso: string;
   feriados: Feriado[];
@@ -98,10 +101,10 @@ interface CargaParcial {
 
 const REGISTROS_VAZIOS: RegistroPersonalizado[] = [];
 
-// Limites de conteúdo, não de viewport: a lista ocupa a largura de leitura de 840 px.
+// Limites medidos no conteúdo: a data mantém espaço para o seletor e as duas setas.
 const LARGURA_TABELA = 768;
 const LARGURA_PAINEL = 576;
-const LARGURA_FILTROS = 544;
+const LARGURA_PAINEL_COMPLETO = 900;
 
 type CategoriaSituacao = "neutro" | "falta" | "justificada" | "presente";
 
@@ -130,7 +133,8 @@ function tomDaSituacao(categoria: CategoriaSituacao): TomSelo {
 function estiloAcaoBase(tema: Theme) {
   return {
     minWidth: 0,
-    minHeight: 48,
+    // 32 px no desktop, como os botões da tabela na referência; 48 px no toque.
+    minHeight: { xs: 48, lg: 32 },
     whiteSpace: "normal",
     backgroundColor: tema.vars.palette.background.paper,
     border: `1px solid ${tema.vars.palette.bordaControle}`,
@@ -139,7 +143,7 @@ function estiloAcaoBase(tema: Theme) {
       borderColor: tema.vars.palette.grey[400],
     },
     "&:focus-visible": {
-      outline: `3px solid ${tema.vars.palette.primary.main}`,
+      outline: `${TOKENS_LAYOUT.campo.foco}px solid ${tema.vars.palette.primary.main}`,
       outlineOffset: 2,
     },
     ...tema.applyStyles("dark", {
@@ -173,10 +177,12 @@ const ESTILO_COLUNA_ALUNO = {
   bgcolor: "background.paper",
 } as const;
 
+/** Setas da data: 36 px no desktop, como na referência, e o alvo de toque no celular. */
 const ESTILO_ACAO_ICONE = (tema: Theme) => ({
   ...estiloAcaoBase(tema),
-  width: 48,
-  height: 48,
+  minHeight: 0,
+  width: { xs: 48, lg: 36 },
+  height: { xs: 48, lg: 36 },
 });
 
 const ESTILO_SELO = {
@@ -278,6 +284,7 @@ export default function VistaFrequenciaParcial({
   turmas,
   alunos,
   diaInicial,
+  destinoDia,
   ativa,
   fuso,
   feriados,
@@ -323,7 +330,6 @@ export default function VistaFrequenciaParcial({
   const { largura, registrar } = useLarguraDoElemento();
   const tabela = largura >= LARGURA_TABELA;
   const painelEmLinha = largura >= LARGURA_PAINEL;
-  const filtrosEmLinha = largura >= LARGURA_FILTROS;
   const feriadoCadastrado = feriadoNaData(feriados, dia);
   const nomeFeriadoNoCadastro = feriadoCadastrado?.nome ?? "";
   const chaveCarga = JSON.stringify([dia, turmaId, recarregar, nomeFeriadoNoCadastro]);
@@ -334,6 +340,12 @@ export default function VistaFrequenciaParcial({
   useLeituraDaVisao(carregando);
   const erro = carga.chave === chaveCarga ? carga.erro : "";
   const [editorAberto, setEditorAberto] = useState(false);
+  const [destinoAplicado, setDestinoAplicado] = useState<Props["destinoDia"]>();
+  // O editor salva no dia da visão. Só aplique o pedido depois de resolver a edição aberta.
+  if (destinoDia && destinoDia !== destinoAplicado && !editorAberto) {
+    setDestinoAplicado(destinoDia);
+    nav.escolherDia(destinoDia.dia);
+  }
   const [baseEdicao, setBaseEdicao] = useState<FrequenciaDaChamada | null>(null);
   const [baseSaida, setBaseSaida] = useState<FrequenciaDaSaida | null>(null);
   const [registroEditado, setRegistroEditado] = useState<FrequenciaParcial | null>(null);
@@ -348,6 +360,7 @@ export default function VistaFrequenciaParcial({
     null,
   );
   const [registroRemover, setRegistroRemover] = useState<FrequenciaParcial | null>(null);
+  const regiaoAlunosRef = useRef<HTMLElement>(null);
   const [estadoPlanilha, setEstadoPlanilha] = useState<EstadoPlanilha | null>(null);
   const [envioAberto, setEnvioAberto] = useState(false);
   const sujo = editorAberto && assinaturaDaEdicao(edicao) !== assinaturaInicial;
@@ -688,12 +701,44 @@ export default function VistaFrequenciaParcial({
 
   function acoesDoAluno(aluno: (typeof listaAlunos)[number]): ReactNode {
     const registro = aluno.registro;
+    const acoesBloqueadas = ocupado || editorAberto;
+    const edicaoBloqueada = acoesBloqueadas || Boolean(feriado) || aluno.desistente;
+    if (registro && registro.tipo !== "CHAMADA" && registro.tipo !== "SAIDA") {
+      return (
+        <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+          <MenuAcoesLinha
+            rotulo={`Ações de ${aluno.nome}`}
+            itens={[
+              {
+                chave: "editar",
+                rotulo: "Editar",
+                icone: "edit",
+                desabilitado: edicaoBloqueada,
+                executar: () => abrirEditor(registro, aluno.id),
+              },
+              {
+                chave: "remover",
+                rotulo: "Remover",
+                icone: "delete",
+                desabilitado: acoesBloqueadas,
+                perigo: true,
+                executar: () => setRegistroRemover(registro),
+              },
+            ]}
+          />
+        </Box>
+      );
+    }
     return (
       <Stack
         direction="row"
         spacing={1}
         useFlexGap
-        sx={{ flexWrap: "wrap", justifyContent: "flex-end" }}
+        sx={{
+          flexWrap: "wrap",
+          justifyContent: "flex-end",
+          "& > button": { flex: { xs: "1 1 0", md: "0 0 auto" } },
+        }}
       >
         <Botao
           type="button"
@@ -701,26 +746,14 @@ export default function VistaFrequenciaParcial({
           tamanho="pequeno"
           onClick={() => abrirEditor(registro ?? null, aluno.id)}
           aria-label={`${registro ? "Editar" : "Registrar"} frequência parcial de ${aluno.nome}`}
-          disabled={ocupado || editorAberto || Boolean(feriado) || aluno.desistente}
-          icone={registro ? <Simbolo nome="edit" /> : <Simbolo nome="add" />}
+          disabled={edicaoBloqueada}
+          icone={
+            registro ? <Simbolo nome="edit" tamanho={16} /> : <Simbolo nome="add" tamanho={16} />
+          }
           sx={ESTILO_ACAO}
         >
           {registro ? "Editar" : "Registrar"}
         </Botao>
-        {registro && registro.tipo !== "CHAMADA" && registro.tipo !== "SAIDA" ? (
-          <Botao
-            type="button"
-            variante="destrutivo"
-            tamanho="pequeno"
-            onClick={() => setRegistroRemover(registro)}
-            aria-label={`Remover frequência parcial de ${aluno.nome}`}
-            disabled={ocupado || editorAberto}
-            icone={<Simbolo nome="delete" />}
-            sx={{ minHeight: 48 }}
-          >
-            Remover
-          </Botao>
-        ) : null}
       </Stack>
     );
   }
@@ -733,7 +766,15 @@ export default function VistaFrequenciaParcial({
     const registro = aluno.registro;
     if (!exigeConferenciaSeduc(registro)) return null;
     return (
-      <Stack direction="row" spacing={1} sx={{ alignItems: "center", minWidth: 0 }}>
+      <Stack
+        direction="row"
+        spacing={1}
+        sx={{
+          alignItems: "center",
+          minWidth: 0,
+          justifyContent: rotulo ? "space-between" : "flex-start",
+        }}
+      >
         {rotulo ? (
           <Typography
             component="label"
@@ -756,6 +797,17 @@ export default function VistaFrequenciaParcial({
             input: { "aria-label": `Registro na Seduc: ${aluno.nome}`, title: "Registro na Seduc" },
           }}
         />
+        {/* Na tabela, o estado aparece ao lado do interruptor, como na referência. */}
+        {rotulo ? null : (
+          <Typography
+            component="span"
+            variant="caption"
+            aria-hidden="true"
+            sx={{ color: "text.secondary", whiteSpace: "nowrap" }}
+          >
+            {registro.registradoSeduc ? "Registrado" : "Pendente"}
+          </Typography>
+        )}
       </Stack>
     );
   }
@@ -789,35 +841,69 @@ export default function VistaFrequenciaParcial({
       data-layout={tabela ? "tabela" : "cartoes"}
       sx={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}
     >
-      <CabecalhoPagina
-        titulo="Chamada parcial"
-        compacto
-        acoes={
-          <Botao
-            type="button"
-            variante="secundario"
-            onClick={() => setEnvioAberto(true)}
-            disabled={!estadoPlanilha?.podeEnviar || ocupado || sujo}
-            icone={<Simbolo nome="download" />}
-            sx={{ minHeight: TOKENS_LAYOUT.alvoToque, maxWidth: "100%", whiteSpace: "normal" }}
+      <Box
+        component="header"
+        sx={{
+          display: "flex",
+          flexDirection: { xs: "column", sm: "row" },
+          alignItems: { sm: "center" },
+          justifyContent: "space-between",
+          gap: 1.5,
+        }}
+      >
+        <Box>
+          <Typography component="h1" sx={{ ...tipo.mancheteGrande, color: cor.naSuperficie }}>
+            Chamada parcial
+          </Typography>
+          <Typography
+            variant="body2"
+            sx={{ display: { xs: "none", sm: "block" }, color: cor.naSuperficieVariante }}
           >
-            Enviar para a planilha
-          </Botao>
-        }
-      />
-
-      <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2 } }}>
-        <Stack
-          direction={painelEmLinha ? "row" : "column"}
-          spacing={{ xs: 1.5, sm: 2 }}
-          useFlexGap
+            Registros parciais da coordenação e conferência de envio na Seduc.
+          </Typography>
+        </Box>
+        <Botao
+          type="button"
+          variante="principal"
+          onClick={() => setEnvioAberto(true)}
+          disabled={!estadoPlanilha?.podeEnviar || ocupado || sujo}
+          icone={<Simbolo nome="download" />}
           sx={{
-            ...(painelEmLinha && {
-              alignItems: "flex-end",
-              "& > :first-child": { flex: 1 },
-              "& > :last-child": { flex: 1.35 },
-            }),
-            "& .MuiSelect-select": { whiteSpace: "normal", overflowWrap: "anywhere" },
+            minHeight: TOKENS_LAYOUT.alvoToque,
+            width: { xs: "100%", sm: "auto" },
+            whiteSpace: "normal",
+          }}
+        >
+          Enviar para a planilha
+        </Botao>
+      </Box>
+
+      <Paper
+        component="section"
+        aria-label="Filtros da chamada parcial"
+        variant="outlined"
+        sx={{
+          p: 2,
+          borderRadius: "16px",
+          bgcolor: cor.fundoCartao,
+          borderColor: cor.contornoVariante,
+          ...sombraSoNoClaro,
+          "& .MuiFormControl-root > .MuiStack-root": { mb: "4px" },
+          "& .MuiFormLabel-root": { ...tipo.rotuloMedio, color: cor.naSuperficie },
+          "& .MuiOutlinedInput-input, & .MuiSelect-select.MuiSelect-select": { py: "9px" },
+        }}
+      >
+        <Box
+          sx={{
+            display: "grid",
+            gap: { xs: 1, sm: 2 },
+            alignItems: "end",
+            gridTemplateColumns:
+              largura >= LARGURA_PAINEL_COMPLETO && !nav.semana
+                ? "minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr)"
+                : painelEmLinha
+                  ? "repeat(2, minmax(0, 1fr))"
+                  : "minmax(0, 1fr)",
           }}
         >
           <Campo id="parcial-turma" rotulo="Turma">
@@ -827,9 +913,33 @@ export default function VistaFrequenciaParcial({
               opcoes={opcoesTurma}
               disabled={ocupado || editorAberto}
               placeholder="Selecione a turma"
+              quebrarRotuloSelecionado
             />
           </Campo>
-          <Campo id="dia-chamada-parcial" rotulo="Data">
+          <Campo
+            id="dia-chamada-parcial"
+            rotulo="Data"
+            acao={
+              nav.mostrarVoltar ? (
+                <ButtonBase
+                  type="button"
+                  disabled={ocupado || editorAberto || sujo}
+                  onClick={() => nav.voltarParaHoje()}
+                  sx={{
+                    display: { xs: "none", lg: "inline-flex" },
+                    flexShrink: 0,
+                    ...tipo.rotuloPequeno,
+                    color: cor.primaria,
+                    borderRadius: raio.sm,
+                    "@media (hover: hover)": { "&:hover": { textDecoration: "underline" } },
+                    "&.Mui-disabled": { color: cor.naSuperficieVariante, opacity: 0.6 },
+                  }}
+                >
+                  Voltar para hoje
+                </ButtonBase>
+              ) : undefined
+            }
+          >
             <Stack direction="row" spacing={1} sx={{ alignItems: "center", minWidth: 0 }}>
               <BotaoIcone
                 rotulo="Dia anterior da chamada parcial"
@@ -842,6 +952,7 @@ export default function VistaFrequenciaParcial({
               <Box sx={{ minWidth: 0, flex: 1 }}>
                 <SeletorPeriodo
                   id="dia-chamada-parcial"
+                  alturaDesktop={36}
                   modo="dia"
                   valor={nav.resumo ? (nav.domingo ?? "") : dia}
                   max={limite}
@@ -870,14 +981,59 @@ export default function VistaFrequenciaParcial({
               />
             </Stack>
           </Campo>
-        </Stack>
-        {(!nav.resumo || nav.mostrarVoltar) && (
+          {!nav.semana && (
+            <>
+              <Campo id="parcial-busca" rotulo="Buscar aluno">
+                <BarraBusca
+                  id="parcial-busca"
+                  valor={busca}
+                  onValor={setBusca}
+                  placeholder="Buscar aluno"
+                  // Na linha de filtros, a busca acompanha a altura dos seletores vizinhos.
+                  sx={{
+                    "& .MuiOutlinedInput-root": {
+                      height: TOKENS_LAYOUT.campo.medio,
+                      minHeight: TOKENS_LAYOUT.campo.medio,
+                      "@media (pointer: coarse)": {
+                        height: TOKENS_LAYOUT.alvoToque,
+                        minHeight: TOKENS_LAYOUT.alvoToque,
+                      },
+                    },
+                  }}
+                />
+              </Campo>
+              <Campo id="parcial-filtro" rotulo="Status Seduc">
+                <Selecionar
+                  id="parcial-filtro"
+                  valor={filtro}
+                  onValor={setFiltro}
+                  quebrarRotuloSelecionado
+                  opcoes={[
+                    { valor: "todos", rotulo: "Todos os alunos" },
+                    { valor: "sem-registro", rotulo: "Sem registro" },
+                    { valor: "pendentes", rotulo: "Pendentes na Seduc" },
+                    { valor: "registrados", rotulo: "Registrados na Seduc" },
+                  ]}
+                />
+              </Campo>
+            </>
+          )}
+        </Box>
+        {(!nav.semana || nav.mostrarVoltar) && (
           <Stack
             direction="row"
             spacing={1}
             useFlexGap
-            sx={{ mt: 1, flexWrap: "wrap", alignItems: "center" }}
+            sx={{
+              display: { xs: "flex", lg: "none" },
+              mt: 1,
+              flexWrap: "wrap",
+              alignItems: "center",
+            }}
           >
+            {!nav.semana && (
+              <AtualizadoDaVisao fuso={fuso} sx={{ display: { xs: "inline-flex", lg: "none" } }} />
+            )}
             {nav.mostrarVoltar ? (
               <Botao
                 type="button"
@@ -888,11 +1044,6 @@ export default function VistaFrequenciaParcial({
               >
                 Voltar para hoje
               </Botao>
-            ) : null}
-            {!nav.resumo ? (
-              <Box sx={{ ml: "auto", minWidth: 0 }}>
-                <AtualizadoDaVisao fuso={fuso} sx={{ whiteSpace: "normal" }} />
-              </Box>
             ) : null}
           </Stack>
         )}
@@ -934,39 +1085,15 @@ export default function VistaFrequenciaParcial({
           onAbrirChamada={(diaAberto) => onAbrirChamada?.(diaAberto, turmaId)}
         />
       ) : (
-        <Stack component="section" aria-label="Alunos da chamada parcial" spacing={1} useFlexGap>
+        <Stack
+          component="section"
+          aria-label="Alunos da chamada parcial"
+          ref={regiaoAlunosRef}
+          tabIndex={-1}
+          spacing={1}
+          useFlexGap
+        >
           <Stack spacing={0.5} useFlexGap>
-            <Stack
-              direction={filtrosEmLinha ? "row" : "column"}
-              spacing={1.5}
-              useFlexGap
-              sx={{
-                ...(filtrosEmLinha && {
-                  alignItems: "center",
-                  "& > :first-child": { flex: 1, minWidth: 0 },
-                  "& > :last-child": { flex: "0 0 13rem" },
-                }),
-              }}
-            >
-              <BarraBusca
-                id="parcial-busca"
-                valor={busca}
-                onValor={setBusca}
-                placeholder="Buscar aluno"
-              />
-              <Selecionar
-                id="parcial-filtro"
-                ariaLabel="Situação da frequência parcial"
-                valor={filtro}
-                onValor={setFiltro}
-                opcoes={[
-                  { valor: "todos", rotulo: "Todos os alunos" },
-                  { valor: "sem-registro", rotulo: "Sem registro" },
-                  { valor: "pendentes", rotulo: "Pendentes na Seduc" },
-                  { valor: "registrados", rotulo: "Registrados na Seduc" },
-                ]}
-              />
-            </Stack>
             <Stack
               direction="row"
               spacing={1}
@@ -1035,18 +1162,24 @@ export default function VistaFrequenciaParcial({
             <TabelaPadrao
               caption={`Alunos da chamada parcial de ${turma?.rotulo ?? "turma"} em ${dataAberta}.`}
             >
-              <TableHead>
+              <TableHead
+                sx={{ "& .MuiTableCell-head": { ...tipo.rotuloMedio, py: 1, height: "40px" } }}
+              >
                 <TableRow>
-                  <TableCell scope="col" sx={{ ...ESTILO_COLUNA_ALUNO, minWidth: 200, zIndex: 3 }}>
+                  {/* Colunas proporcionais, como na referência; Aluno cabe nomes completos em uma linha. */}
+                  <TableCell
+                    scope="col"
+                    sx={{ ...ESTILO_COLUNA_ALUNO, width: "32%", minWidth: 200, zIndex: 3 }}
+                  >
                     Aluno
                   </TableCell>
-                  <TableCell scope="col" sx={{ width: 176 }}>
+                  <TableCell scope="col" sx={{ width: "26%", minWidth: 176 }}>
                     Situação
                   </TableCell>
-                  <TableCell scope="col" sx={{ width: 144 }}>
+                  <TableCell scope="col" sx={{ width: "20%", minWidth: 144 }}>
                     Registro na Seduc
                   </TableCell>
-                  <TableCell scope="col" align="right" sx={{ width: 208 }}>
+                  <TableCell scope="col" align="right" sx={{ width: "22%", minWidth: 208 }}>
                     Ações
                   </TableCell>
                 </TableRow>
@@ -1061,7 +1194,7 @@ export default function VistaFrequenciaParcial({
                       key={aluno.id}
                       data-testid={`parcial-aluno-${aluno.id}`}
                       hover
-                      sx={{ verticalAlign: "middle" }}
+                      sx={{ verticalAlign: "middle", "& .MuiTableCell-body": { py: 1 } }}
                     >
                       <TableCell
                         component="th"
@@ -1125,94 +1258,85 @@ export default function VistaFrequenciaParcial({
               </TableBody>
             </TabelaPadrao>
           ) : (
-            <Paper variant="outlined" sx={{ overflow: "hidden" }}>
-              <List disablePadding>
-                {alunosFiltrados.map((aluno) => {
-                  const resumo = situacaoDoAluno(aluno);
-                  const categoria = categoriaDaSituacao(aluno.registro, aluno.desistente);
-                  return (
-                    <ListItem
-                      key={aluno.id}
-                      divider
-                      data-testid={`parcial-aluno-${aluno.id}`}
-                      sx={{ display: "block", px: { xs: 1.5, sm: 2 }, py: 1.5 }}
+            <List disablePadding sx={{ display: "grid", gap: 1.5, p: 0 }}>
+              {alunosFiltrados.map((aluno) => {
+                const resumo = situacaoDoAluno(aluno);
+                const categoria = categoriaDaSituacao(aluno.registro, aluno.desistente);
+                return (
+                  <ListItem
+                    key={aluno.id}
+                    data-testid={`parcial-aluno-${aluno.id}`}
+                    sx={{
+                      display: "block",
+                      p: 2,
+                      border: `1px solid ${cor.contornoVariante}`,
+                      borderRadius: "16px",
+                      bgcolor: cor.fundoCartao,
+                      ...sombraSoNoClaro,
+                      // Preserva os alvos e o selo inteiro sem empurrar o controle Seduc
+                      // para baixo da barra de navegação nos celulares mais estreitos.
+                      "@media (max-width: 359px)": { paddingBlock: 1.25 },
+                    }}
+                  >
+                    {/* Sem espaço ao lado do nome, o selo desce para a linha de baixo inteiro,
+                        em vez de quebrar em duas linhas numa pílula alta. */}
+                    <Box
+                      sx={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        gap: 1,
+                        alignItems: "flex-start",
+                        "@media (max-width: 359px)": { rowGap: 0.5 },
+                      }}
                     >
+                      <Box sx={{ minWidth: 0, flex: "1 1 8rem" }}>
+                        <Typography component="h2" variant="body2" sx={{ fontWeight: 600 }}>
+                          {aluno.nome}
+                        </Typography>
+                        {aluno.desistente ? (
+                          <Typography
+                            component="p"
+                            variant="caption"
+                            sx={{ color: "text.secondary" }}
+                          >
+                            Desistente
+                          </Typography>
+                        ) : null}
+                      </Box>
+                      <Box sx={{ minWidth: 0, maxWidth: "100%" }}>
+                        <SeloDaSituacao resumo={resumo} categoria={categoria} />
+                      </Box>
+                    </Box>
+                    {exigeConferenciaSeduc(aluno.registro) ? (
                       <Box
                         sx={{
-                          display: "flex",
-                          gap: 1,
-                          alignItems: "flex-start",
+                          mt: 1,
+                          borderTop: `1px solid ${cor.contornoVariante}`,
+                          borderBottom: `1px solid ${cor.contornoVariante}`,
+                          "@media (max-width: 359px)": { mt: 0.5 },
                         }}
                       >
-                        <Box
-                          aria-hidden="true"
-                          sx={(tema: Theme) => ({
-                            width: 36,
-                            height: 36,
-                            borderRadius: "50%",
-                            display: "grid",
-                            placeItems: "center",
-                            flexShrink: 0,
-                            alignSelf: "center",
-                            fontSize: 12,
-                            fontWeight: 600,
-                            backgroundColor: "#EBEFE9",
-                            color: "#3F4942",
-                            ...tema.applyStyles("dark", {
-                              backgroundColor: "#272B28",
-                              color: "#BFC9C0",
-                            }),
-                          })}
-                        >
-                          {iniciaisDe(aluno.nome)}
-                        </Box>
-                        <Box sx={{ minWidth: 0, flex: 1 }}>
-                          <Typography component="h2" variant="body2" sx={{ fontWeight: 600 }}>
-                            {aluno.nome}
-                          </Typography>
-                          {aluno.desistente ? (
-                            <Typography
-                              component="p"
-                              variant="caption"
-                              sx={{ color: "text.secondary" }}
-                            >
-                              Desistente
-                            </Typography>
-                          ) : null}
-                          <Box sx={{ mt: 1 }}>
-                            <SeloDaSituacao resumo={resumo} categoria={categoria} />
-                          </Box>
-                        </Box>
-                        <Box sx={{ minWidth: 0, width: 136, flexShrink: 0 }}>
-                          {acoesDoAluno(aluno)}
-                        </Box>
+                        {controleSeduc(aluno, `parcial-seduc-${aluno.id}`, "Registro na Seduc")}
+                        <StatusSeduc registro={aluno.registro} formatador={formatadorConfirmacao} />
                       </Box>
-                      {exigeConferenciaSeduc(aluno.registro) ? (
-                        <Box sx={{ mt: 1 }}>
-                          {controleSeduc(aluno, `parcial-seduc-${aluno.id}`, "Registro na Seduc")}
-                          <StatusSeduc
-                            registro={aluno.registro}
-                            formatador={formatadorConfirmacao}
-                          />
-                        </Box>
-                      ) : null}
-                      {aluno.registro &&
-                      aluno.registro.tipo !== "CHAMADA" &&
-                      aluno.registro.tipo !== "JUSTIFICADA" &&
-                      aluno.registro.observacao ? (
-                        <Typography
-                          component="p"
-                          variant="caption"
-                          sx={{ mt: 1, display: "block", color: "text.secondary" }}
-                        >
-                          {aluno.registro.observacao}
-                        </Typography>
-                      ) : null}
-                    </ListItem>
-                  );
-                })}
-              </List>
-            </Paper>
+                    ) : null}
+                    {aluno.registro &&
+                    aluno.registro.tipo !== "CHAMADA" &&
+                    aluno.registro.tipo !== "JUSTIFICADA" &&
+                    aluno.registro.observacao ? (
+                      <Typography
+                        component="p"
+                        variant="caption"
+                        sx={{ mt: 1, display: "block", color: "text.secondary" }}
+                      >
+                        {aluno.registro.observacao}
+                      </Typography>
+                    ) : null}
+                    <Box sx={{ mt: 1.5 }}>{acoesDoAluno(aluno)}</Box>
+                  </ListItem>
+                );
+              })}
+            </List>
           )}
         </Stack>
       )}
@@ -1281,6 +1405,12 @@ export default function VistaFrequenciaParcial({
           if (!removendo) setRegistroRemover(null);
         }}
         onConfirmar={() => void remover()}
+        aposFechar={() => {
+          // Quando a recarga desmonta o gatilho, a região da lista permanece disponível.
+          if (ativa && document.activeElement === document.body) {
+            regiaoAlunosRef.current?.focus({ preventScroll: true });
+          }
+        }}
       />
       {envioAberto ? (
         <DialogoEnviarParciais

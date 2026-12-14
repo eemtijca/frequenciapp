@@ -7,6 +7,8 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ThemeProvider } from "@mui/material/styles";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
+import { DateCalendar } from "@mui/x-date-pickers/DateCalendar";
+import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import { ptBR } from "@mui/x-date-pickers/locales";
 import dayjs from "dayjs";
@@ -14,6 +16,7 @@ import { describe, expect, it } from "vitest";
 import { tema } from "@/theme/tema";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { Campo } from "@/components/ui/mui/campo";
+import { DialogoSeletor } from "@/components/ui/mui/dialogo-seletor";
 import { CampoTexto } from "@/components/ui/mui/text-field";
 import { CampoSenha } from "@/components/ui/mui/campo-senha";
 import { Selecionar } from "@/components/ui/mui/selecionar";
@@ -68,6 +71,36 @@ function fontes(): { nome: string; texto: string }[] {
     .map((nome) => ({ nome, texto: fonte(nome) }));
 }
 
+describe("Ícones de calendário e horário", () => {
+  it("usa Material Symbols no campo de data e no seletor de horário", () => {
+    const data = renderizar(
+      createElement(DatePicker, {
+        label: "Data",
+        value: dayjs("2026-10-09"),
+        slots: { dialog: DialogoSeletor },
+      }),
+    );
+    const hora = renderizar(
+      createElement(SeletorHorario, {
+        valor: "08:30",
+        onValor: () => {},
+        rotuloAcessivel: "Início",
+      }),
+    );
+    expect(data).toContain('data-simbolo="calendar_month"');
+    expect(hora).toContain('data-simbolo="schedule"');
+  });
+
+  it("usa Material Symbols nas setas e na troca de visão do calendário", () => {
+    const calendario = renderizar(
+      createElement(DateCalendar, { value: dayjs("2026-10-09"), views: ["year", "day"] }),
+    );
+    for (const icone of ["chevron_left", "chevron_right", "arrow_drop_down"]) {
+      expect(calendario).toContain(`data-simbolo="${icone}"`);
+    }
+  });
+});
+
 describe("Campo e CampoTexto", () => {
   const html = renderizar(
     criar(
@@ -99,17 +132,17 @@ describe("Campo e CampoTexto", () => {
     expect(html).toContain('aria-invalid="true"');
   });
 
-  it("renderiza o campo controlado com 56 dp, raio 8 e contorno de foco", () => {
+  it("renderiza o campo controlado com 40 dp, raio 8 e contorno de foco", () => {
     expect(html).toContain("MuiOutlinedInput-root");
     expect(html).toContain('value="ana@escola.exemplo"');
     expect(html).toContain('type="email"');
     expect(html).toContain('disabled=""');
-    expect(html).toContain("min-height:56px");
+    expect(html).toContain("min-height:40px");
     expect(html).toContain("border-radius:8px");
-    expect(html).toContain("outline:3px solid");
+    expect(html).toContain("outline:2px solid");
   });
 
-  it("aceita o tamanho pequeno de 40 dp", () => {
+  it("aceita o tamanho pequeno de 36 dp", () => {
     const pequeno = renderizar(
       createElement(CampoTexto, {
         id: "apelido",
@@ -118,7 +151,7 @@ describe("Campo e CampoTexto", () => {
         tamanho: "pequeno",
       }),
     );
-    expect(pequeno).toContain("min-height:40px");
+    expect(pequeno).toContain("min-height:36px");
   });
 
   it("injeta aria-describedby em um filho nativo", () => {
@@ -183,7 +216,7 @@ describe("Selecionar", () => {
     expect(html).toContain("Selecione");
     expect(html).toContain("MuiSelect-select");
     expect(html).toContain("MuiSelect-icon");
-    expect(html).toContain("min-height:56px");
+    expect(html).toContain("min-height:40px");
   });
 
   it("usa o rótulo visível do Campo quando não há ariaLabel", () => {
@@ -329,6 +362,9 @@ describe("SeletorHorario", () => {
     expect(html).toContain('aria-describedby="horario-descricao"');
     expect(html).toContain("MuiPickersTextField-root");
     expect(html).toContain("MuiPickersOutlinedInput-root");
+    expect(html).toMatch(
+      /MuiPickersOutlinedInput-root\.Mui-focused\{outline:2px solid var\(--template-palette-primary-main\);outline-offset:2px/,
+    );
     expect(html).toContain('aria-labelledby="horario-label"');
     expect(html).toContain('id="horario-label"');
     expect(html).toContain("Horário");
@@ -356,7 +392,6 @@ describe("SeletorHorario", () => {
     expect(texto).toContain("ampm={false}");
     expect(texto).toContain("timeSteps={{ minutes: 1 }}");
     expect(texto).toContain("TOKENS_LAYOUT.alvoToque");
-    expect(texto).toContain("TOKENS_LAYOUT.campo.foco");
   });
 });
 
@@ -443,7 +478,7 @@ describe("guardrails da Fase 2.3", () => {
   });
 
   it("usa os tokens de layout nos tamanhos e alvos de toque", () => {
-    expect(TOKENS_LAYOUT.campo).toEqual({ medio: 56, pequeno: 40, raio: 8, foco: 3 });
+    expect(TOKENS_LAYOUT.campo).toEqual({ medio: 40, pequeno: 36, raio: 8, foco: 2 });
     expect(fonte("text-field.tsx")).toContain("TOKENS_LAYOUT.campo.medio");
     expect(fonte("text-field.tsx")).toContain("TOKENS_LAYOUT.campo.pequeno");
   });

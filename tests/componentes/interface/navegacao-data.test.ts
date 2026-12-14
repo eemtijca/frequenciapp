@@ -381,7 +381,7 @@ it("verifica antes de gravar, mantém o rascunho ao cancelar e confirma sem moti
         const range = document.createRange();
         range.selectNodeContents(botao);
         const limites = botao.getBoundingClientRect();
-        const dialogo = botao.closest(".MuiDialog-paper")?.getBoundingClientRect();
+        const dialogo = botao.closest("dialog:modal")?.getBoundingClientRect();
         if (!dialogo) throw new Error("Revisão ausente");
         const caixas = Array.from(range.getClientRects());
         return {

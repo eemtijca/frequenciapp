@@ -1,20 +1,26 @@
 "use client";
 
 // Diálogo modal com título, descrição, alerta, ações, foco contido e retorno de foco.
-import { useId, useRef, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import Box from "@mui/material/Box";
-import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogContentText from "@mui/material/DialogContentText";
 import DialogTitle from "@mui/material/DialogTitle";
 import IconButton from "@mui/material/IconButton";
-import { useTheme } from "@mui/material/styles";
+import { useTheme, type Theme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
-import { RAIOS, TOKENS_LAYOUT } from "@/theme/layout";
+import { TOKENS_LAYOUT } from "@/theme/layout";
+import { SuperficieModal } from "./superficie-modal";
 import { Simbolo } from "./simbolo";
 
 export type TamanhoDialogo = "pequeno" | "medio" | "grande";
+
+/** Deslocamento que centraliza o alvo de 48 px do Fechar na primeira linha do título. */
+export function deslocamentoFechar(tema: Theme): string {
+  const { lineHeight, fontSize } = tema.typography.h6;
+  return `calc(${lineHeight} * ${fontSize} / 2 - ${TOKENS_LAYOUT.alvoToque / 2}px)`;
+}
 
 interface DialogoProps {
   aberto: boolean;
@@ -55,42 +61,23 @@ export function Dialogo({
   const telaPequena = useMediaQuery(tema.breakpoints.down("sm"));
   const telaCheia = telaPequena && (telaCheiaNoCelular ?? tamanho === "grande");
   const padding = `${TOKENS_LAYOUT.dialogo.padding}px`;
-  const papelRef = useRef<HTMLDivElement | null>(null);
-
-  // O trap do modal foca o contêiner ao montar; o campo marcado recebe o foco quando a entrada termina.
-  function focarCampoAutofocus() {
-    const escopo =
-      papelRef.current ??
-      document.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]');
-    const alvo =
-      escopo?.querySelector<HTMLElement>("[data-autofocus] input") ??
-      escopo?.querySelector<HTMLElement>("input[data-autofocus]");
-    alvo?.focus({ preventScroll: true });
-  }
 
   return (
-    <Dialog
-      open={aberto}
-      onClose={onFechar}
-      fullWidth
-      fullScreen={telaCheia}
-      maxWidth="sm"
-      scroll="paper"
-      role={papel}
-      aria-labelledby={tituloId}
-      aria-describedby={descricao ? descricaoId : undefined}
-      disableEnforceFocus={false}
-      disableRestoreFocus={false}
-      slotProps={{
-        transition: { onEntered: focarCampoAutofocus },
-        paper: {
-          ref: papelRef,
-          sx: {
-            maxWidth: telaCheia ? "none" : `${TOKENS_LAYOUT.dialogo.larguraMaxima}px`,
-            borderRadius: telaCheia ? 0 : `${RAIOS.dialogo}px`,
-          },
-        },
+    <SuperficieModal
+      aberto={aberto}
+      onFechar={() => {
+        if (!fecharDesabilitado) onFechar();
       }}
+      formato={telaCheia ? "tela-cheia" : "central"}
+      alerta={papel === "alertdialog"}
+      ocupado={fecharDesabilitado}
+      rotuloId={tituloId}
+      descricaoId={descricao ? descricaoId : undefined}
+      focoInicial={(dialogo) =>
+        dialogo.querySelector<HTMLElement>(
+          "[data-autofocus] input:not(:disabled), input[data-autofocus]:not(:disabled)",
+        )
+      }
     >
       <Box sx={{ position: "relative" }}>
         <DialogTitle
@@ -108,13 +95,14 @@ export function Dialogo({
           aria-label="Fechar"
           disabled={fecharDesabilitado}
           onClick={onFechar}
-          sx={{
+          sx={(tema) => ({
             position: "absolute",
-            top: padding,
-            right: padding,
+            top: `calc(${padding} + ${deslocamentoFechar(tema)})`,
+            // O ícone de 24 px fica alinhado à margem do conteúdo, com o alvo sobrando para fora.
+            right: `calc(${padding} - 12px)`,
             minWidth: TOKENS_LAYOUT.alvoToque,
             minHeight: TOKENS_LAYOUT.alvoToque,
-          }}
+          })}
         >
           <Simbolo nome="close" />
         </IconButton>
@@ -136,6 +124,6 @@ export function Dialogo({
         {children}
       </DialogContent>
       {acoes ? <DialogActions sx={{ padding, paddingTop: 0 }}>{acoes}</DialogActions> : null}
-    </Dialog>
+    </SuperficieModal>
   );
 }

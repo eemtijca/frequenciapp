@@ -515,6 +515,18 @@ export async function escolherTurmaNaChamada(secao: Locator, nome: RegExp): Prom
   const turma = grupo.getByRole("button", { name: nome }).first();
   const visivel = async () => turma.isVisible().catch(() => false);
   if (!(await visivel())) {
+    // As turmas recolhidas seguem montadas: abre direto a série que contém a turma,
+    // sem passar por outras séries, cujo toque troca a turma e dispara leituras.
+    const dona = grupo
+      .locator("[data-selecionada]")
+      .filter({ has: secao.page().getByRole("button", { name: nome, includeHidden: true }) })
+      .locator("button[aria-expanded][aria-pressed]");
+    if ((await dona.count()) === 1) {
+      if ((await dona.getAttribute("aria-expanded")) !== "true") await dona.click();
+      await expect.poll(visivel, { timeout: 10_000 }).toBe(true);
+    }
+  }
+  if (!(await visivel())) {
     // Clicar numa série seleciona a primeira turma dela e dispara a leitura
     // da chamada, que trava as demais séries por instantes; a nova rodada
     // cobre o clique perdido nesse intervalo.
@@ -534,6 +546,8 @@ export async function escolherTurmaNaChamada(secao: Locator, nome: RegExp): Prom
     }
   }
   await turma.click();
+  // A escolha vale só quando a turma fica marcada; um toque perdido falha aqui.
+  await expect(turma).toHaveAttribute("aria-pressed", "true");
 }
 
 /** Abre o menu flutuante da conta a partir do botão de perfil visível. */

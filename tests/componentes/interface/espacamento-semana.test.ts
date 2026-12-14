@@ -98,7 +98,12 @@ it("mantém gráficos e cartões sem colisão em cada largura e tema", async () 
           const limite = box(root);
           if (!dentro(box(rosca), limite) || !dentro(box(evolucao), limite))
             erros.push("gráfico fora do resumo");
-          const legenda = rosca.parentElement?.querySelectorAll("li") ?? [];
+          // A legenda é localizada pelo nome acessível, não pela posição no DOM.
+          const nomeLegenda = `Legenda de ${rosca.getAttribute("aria-label") ?? ""}`;
+          const legenda =
+            Array.from(root.querySelectorAll("ul[aria-label]"))
+              .find((lista) => lista.getAttribute("aria-label") === nomeLegenda)
+              ?.querySelectorAll("li") ?? [];
           if (legenda.length !== 3) erros.push(`legenda incompleta: ${legenda.length}`);
           for (const item of legenda) {
             if (colidem(box(item), box(evolucao)))

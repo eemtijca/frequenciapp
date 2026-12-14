@@ -3,6 +3,9 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 export const menuMovel = (page: Page) => page.getByRole("dialog", { name: "Mais", exact: true });
 
+export const acaoSalvarConfiguracoes = (page: Page) =>
+  page.getByRole("banner").getByRole("button", { name: /^Salvar(?: alterações)?$/ });
+
 const navegacaoDesktop = (page: Page) =>
   page
     .getByRole("navigation", { name: "Seções do aplicativo", exact: true })
@@ -107,10 +110,19 @@ export async function abrirConfiguracoesDaGestao(page: Page) {
   await expect(titulo).toBeVisible();
 }
 
-export async function conferirCategoriaConfiguracoes(page: Page, categoria: string) {
-  await expect(page.getByRole("heading", { name: categoria, level: 2, exact: true })).toBeVisible({
-    timeout: 30_000,
-  });
+/** Escola: Geral se apresenta como Recursos da escola; as demais seções usam o nome da categoria. */
+function tituloDaSecao(categoria: string, secao = "Geral") {
+  return categoria === "Escola" && secao === "Geral" ? "Recursos da escola" : categoria;
+}
+
+export async function conferirCategoriaConfiguracoes(
+  page: Page,
+  categoria: string,
+  secao?: string,
+) {
+  await expect(
+    page.getByRole("heading", { name: tituloDaSecao(categoria, secao), level: 2, exact: true }),
+  ).toBeVisible({ timeout: 30_000 });
 }
 
 const PRIMEIRA_SECAO_MAIS: Record<string, string> = {
@@ -139,7 +151,7 @@ export async function selecionarCategoriaConfiguracoes(
       .getByRole("button", { name: new RegExp(`^${alvo}(?:\\. Alterações não salvas)?$`) })
       .click();
     await expect(menuMovel(page)).toBeHidden();
-    await conferirCategoriaConfiguracoes(page, categoria);
+    await conferirCategoriaConfiguracoes(page, categoria, secao);
     return;
   }
   const nav = await exporConfiguracoes(page);
@@ -153,5 +165,5 @@ export async function selecionarCategoriaConfiguracoes(
     .getByRole("button", { name: new RegExp(`^${alvo}(?:\\.? Alterações não salvas)?$`) })
     .click();
   await expect(menuMovel(page)).toBeHidden();
-  await conferirCategoriaConfiguracoes(page, categoria);
+  await conferirCategoriaConfiguracoes(page, categoria, alvo);
 }

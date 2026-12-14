@@ -7,6 +7,12 @@ export const FAMILIA_TEXTO = 'var(--font-instrument), "Instrument Sans", sans-se
 export const FAMILIA_DISPLAY = 'var(--font-wix), "Wix Madefor Display", sans-serif';
 export const FAMILIA_MONO = 'var(--font-red-hat-mono), "Red Hat Mono", monospace';
 
+/**
+ * O espaço da Instrument Sans mede cerca de 0,2 em; abaixo de 14 px as palavras parecem
+ * coladas. Os papéis pequenos ganham esse acréscimo entre palavras, sem mudar as letras.
+ */
+export const ESPACO_PALAVRAS_PEQUENO = "0.06em";
+
 export const tipografia: TypographyVariantsOptions = {
   fontFamily: FAMILIA_TEXTO,
   htmlFontSize: 16,
@@ -83,12 +89,14 @@ export const tipografia: TypographyVariantsOptions = {
     fontWeight: 400,
     lineHeight: 1.333,
     letterSpacing: "0.1px",
+    wordSpacing: ESPACO_PALAVRAS_PEQUENO,
   },
   overline: {
     fontSize: "0.6875rem",
     fontWeight: 600,
     lineHeight: 1.273,
     letterSpacing: "0.3px",
+    wordSpacing: ESPACO_PALAVRAS_PEQUENO,
     textTransform: "uppercase",
   },
 };

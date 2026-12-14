@@ -131,7 +131,10 @@ test("simplifica a chamada bloqueada, destaca os estados e atualiza o mês após
   ).toBeVisible();
   const corF = await falta.evaluate((e) => getComputedStyle(e).backgroundColor);
   const corFj = await justificada.evaluate((e) => getComputedStyle(e).backgroundColor);
-  expect(corF).toBe(corFj);
+  // Como na referência: tom de status a 25% no desktop e a 20% no celular.
+  const desktop = info.project.name === "chromium";
+  expect(corF).toBe(desktop ? "rgb(255, 248, 248)" : "rgb(255, 249, 249)");
+  expect(corFj).toBe(desktop ? "rgb(246, 250, 255)" : "rgb(248, 251, 255)");
   const marcaF = falta.getByRole("button", { name: /^Falta:/ });
   const marcaFj = justificada.getByRole("button", { name: /^Falta justificada:/ });
   expect(await marcaF.evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe(

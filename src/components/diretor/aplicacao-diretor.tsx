@@ -93,7 +93,7 @@ export default function AplicacaoDiretor({ usuario, contexto, fuso, diaCorrente 
           <BotaoAtualizar
             variante="texto"
             onAtualizar={() => setAtualizacao((valor) => valor + 1)}
-            sx={{ mr: { sm: 0.5 } }}
+            sx={{ ...ALVO_ACAO, mr: { sm: 0.5 } }}
           />
           <Stack
             direction="row"
@@ -122,7 +122,7 @@ export default function AplicacaoDiretor({ usuario, contexto, fuso, diaCorrente 
             >
               <SeletorTema />
             </Box>
-            <SeletorAnimacoes />
+            <SeletorAnimacoes sx={ALVO_ACAO} />
             {!contexto.trocaObrigatoria ? (
               <BotaoIcone
                 rotulo="Configurar notificações"

@@ -81,6 +81,13 @@ interface Props {
 // Fixa somente as células de identidade da Grade, que mistura th e td na mesma linha.
 const colunaAlunoFixa = { position: "sticky", left: 0, bgcolor: "background.paper" } as const;
 
+const CABECALHO_EM_DUAS_FAIXAS = {
+  // Sobrescreve localmente a altura de uma linha do MuiTableHead para cada faixa do resumo.
+  "&&": { height: "auto" },
+  py: 0.25,
+  lineHeight: "16px",
+} as const;
+
 const MODOS: { valor: ModoPeriodo; rotulo: string }[] = [
   { valor: "mes", rotulo: "Mês" },
   { valor: "dia", rotulo: "Um dia" },
@@ -561,6 +568,7 @@ export default function VistaGrade({
               <TabelaPadrao
                 larguraIntrinseca
                 arrastarHorizontalComMouse
+                legendaNaLarguraVisivel
                 rotuloRolagem="Rolagem da Grade de frequência"
                 caption={`Frequência dos alunos da turma original ${rotuloDe(turmaEfetiva)} no período`}
               >
@@ -607,10 +615,10 @@ export default function VistaGrade({
                       align="center"
                       data-resumo="periodo"
                       sx={{
+                        ...CABECALHO_EM_DUAS_FAIXAS,
                         borderLeft: 1,
                         borderColor: "divider",
                         px: 0.5,
-                        py: 0.75,
                         fontSize: 11,
                         fontWeight: 500,
                         color: "text.secondary",
@@ -664,11 +672,11 @@ export default function VistaGrade({
                         title={item.titulo}
                         aria-label={item.titulo}
                         sx={{
+                          ...CABECALHO_EM_DUAS_FAIXAS,
                           width: 36,
                           borderLeft: 1,
                           borderColor: "divider",
                           px: 0.5,
-                          py: 0.5,
                           fontSize: 10,
                           fontWeight: 600,
                           color: "text.secondary",
@@ -736,7 +744,10 @@ export default function VistaGrade({
                                 }}
                               />
                               <Box sx={{ minWidth: 0, flex: 1 }}>
-                                <Typography noWrap data-nome-aluno sx={{ fontSize: "0.875rem" }}>
+                                <Typography
+                                  data-nome-aluno
+                                  sx={{ fontSize: "0.875rem", overflowWrap: "anywhere" }}
+                                >
                                   {linha.aluno.nome}
                                 </Typography>
                                 <Typography

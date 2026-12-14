@@ -13,7 +13,7 @@ export interface SimboloProps {
   tamanho?: number | string;
   /** Eixo FILL 1, para o estado preenchido do item ativo. */
   preenchido?: boolean;
-  /** Eixo wght da fonte variável. */
+  /** Eixo wght da fonte variável: 600 acompanha títulos e rótulos; 400, o corpo. */
   peso?: number;
   /** Rótulo acessível; sem ele o ícone é decorativo e sai da árvore de acessibilidade. */
   rotulo?: string;
@@ -83,7 +83,8 @@ export function Simbolo({
   onClick,
   ref,
 }: SimboloProps) {
-  const opsz = typeof tamanho === "number" ? Math.min(48, Math.max(20, tamanho)) : 24;
+  // Tamanho óptico fixo em 24: o desenho do glifo é o mesmo em qualquer tamanho de caixa.
+  const opsz = 24;
   const rotuloLimpo = rotulo?.trim();
   return (
     <Box

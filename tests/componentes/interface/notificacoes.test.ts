@@ -145,6 +145,16 @@ const cenarios = [
     permissao: "default",
     linhas: [resumo, { ...novas, descricao: null, disponivel: true }],
   },
+  {
+    // A preferência da conta continua ligada, mas a Gestão desligou o aviso:
+    // o interruptor mostra desligado, coerente com o texto ao lado.
+    id: "GESTAO390",
+    entrada: "/diretor",
+    width: 390,
+    tema: "light",
+    permissao: "denied",
+    linhas: [resumo, { ...pendencias, descricao: bloqueado, checked: false, disponivel: false }],
+  },
 ] as const;
 
 function html() {
@@ -189,7 +199,7 @@ function prepararPush(permissao: NotificationPermission) {
 async function medir(conteudo: Locator) {
   return conteudo.evaluate((elemento) => {
     const caixa = elemento.getBoundingClientRect();
-    const papel = elemento.closest(".MuiDialog-paper");
+    const papel = elemento.closest("dialog:modal");
     const esquerda = caixa.left + elemento.clientLeft;
     const direita = esquerda + elemento.clientWidth;
     const topo = caixa.top + elemento.clientTop;
@@ -538,7 +548,7 @@ it.each(cenarios)("$id: Notificações sem corte e com contexto individual", asy
     const cdp = await contexto.newCDPSession(page);
     const { nodes } = await cdp.send("Accessibility.getFullAXTree");
     const desc: boolean[] = [];
-    const navegaveis: Locator[] = [fechar];
+    const navegaveis: Locator[] = [];
     for (const linha of cenario.linhas) {
       const sw = dialogo.getByRole("switch", { name: linha.nome, exact: true });
       await verificar(sw).toBeVisible();
@@ -596,6 +606,8 @@ it.each(cenarios)("$id: Notificações sem corte e com contexto individual", asy
     await conteudo.evaluate((e) => {
       e.scrollLeft = 0;
     });
+    // O diálogo nativo já abre no primeiro botão; o contêiner não é mais um passo de Tab.
+    await verificar(fechar).toBeFocused();
     for (const alvo of [...navegaveis, fechar]) {
       await page.keyboard.press("Tab");
       await verificar(alvo).toBeFocused();
@@ -616,7 +628,7 @@ it.each(cenarios)("$id: Notificações sem corte e com contexto individual", asy
     }
     if (conta) await abrir(fechar);
     else await page.keyboard.press("Escape");
-    await verificar(page.locator(".MuiDialog-paper")).toHaveCount(0);
+    await verificar(page.locator("dialog:modal")).toHaveCount(0);
     await verificar(gatilho).toBeVisible();
     await verificar(gatilho).toBeFocused();
     const push = await page.evaluate(() => Reflect.get(window, "qaNotificacoes"));

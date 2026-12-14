@@ -384,7 +384,10 @@ test("falha do lote mantém o feriado no rascunho e permite tentar de novo", asy
   await expect(secao.getByText(NOME_ANUAL, { exact: true })).toBeVisible();
 
   await page.route("**/api/configuracoes/lote", (rota) => rota.abort("failed"));
-  await page.getByRole("button", { name: "Revisar alterações", exact: true }).click();
+  await page
+    .getByRole("banner")
+    .getByRole("button", { name: /^Salvar(?: alterações)?$/ })
+    .click();
   const revisao = page.getByRole("alertdialog", { name: "Salvar configurações?" });
   await revisao.getByRole("button", { name: "Salvar configurações", exact: true }).click();
   await expect(revisao).toBeVisible();

@@ -8,31 +8,15 @@ import {
   startTransition,
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type ElementType,
 } from "react";
 import { useTheme } from "@mui/material/styles";
-import AppBar from "@mui/material/AppBar";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
-import Dialog from "@mui/material/Dialog";
-import DialogActions from "@mui/material/DialogActions";
-import DialogContent from "@mui/material/DialogContent";
-import DialogContentText from "@mui/material/DialogContentText";
-import DialogTitle from "@mui/material/DialogTitle";
-import Divider from "@mui/material/Divider";
-import Drawer from "@mui/material/Drawer";
-import IconButton from "@mui/material/IconButton";
-import List from "@mui/material/List";
-import ListItem from "@mui/material/ListItem";
 import Slide from "@mui/material/Slide";
-import Toolbar from "@mui/material/Toolbar";
-import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { useReferenciaDaSessao, useSaidaSessao } from "@/components/entrada/transicao-sessao";
@@ -55,19 +39,22 @@ import { MenuConta, type AcaoConta } from "@/components/conta/menu-conta";
 import { ProvedorAtualizacao } from "@/components/atualizacao/contexto-atualizacao";
 import { BotaoAtualizar } from "@/components/ui/mui/botao-atualizar";
 import { BotaoIcone } from "@/components/ui/mui/botao";
-import { Logotipo } from "@/components/ui/mui/logotipo";
 import { SeletorTema } from "@/components/ui/mui/seletor-tema";
+import { LayoutConteudo, type LarguraConteudo } from "@/components/layout/layout-conteudo";
 import {
-  ESPACAMENTO_LATERAL_CONTEUDO,
-  LARGURAS_CONTEUDO,
-  LayoutConteudo,
-  type LarguraConteudo,
-} from "@/components/layout/layout-conteudo";
+  LugarSeloCabecalho,
+  PilulaCabecalho,
+  ProvedorCabecalho,
+  SeloAtualizado,
+} from "@/components/layout/cabecalho";
+import { MarcaCompacta, MarcaTrilho } from "@/components/layout/marca";
 import { BarraInferiorMobile, type ItemBarraInferior } from "@/components/layout/barra-inferior";
 import { FolhaMais } from "@/components/layout/folha-mais";
 import {
   construirContextoFolhaMais,
+  manterLeituraDoMesCorrente,
   type DestinoFolhaMais,
+  type LeituraMensalDeFrequencias,
 } from "@/components/layout/contexto-folha-mais";
 import VistaFrequencia from "@/components/chamada/vista-frequencia";
 import VistaChamadaParcial from "@/components/chamada-parcial/vista-frequencia-parcial";
@@ -89,17 +76,21 @@ import {
   type DestinoConfiguracoes,
 } from "@/components/gestao/destinos-gestao";
 import {
-  ESTILO_LISTA_GAVETA,
+  GrupoGaveta,
+  ItemGaveta,
+  NavegacaoConfiguracoesMovel,
   OpcaoGaveta,
   OpcoesConfiguracoes,
   OpcoesGestao,
 } from "@/components/gestao/navegacao-gestao";
+import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
 import DialogoSenha from "@/components/conta/dialogo-senha";
 import DialogoNotificacoes from "@/components/conta/dialogo-notificacoes";
 import DialogoSobre from "@/components/dialogo-sobre";
 import RegistroPwa from "@/components/pwa/registro-pwa";
 import { useAnimacoesDaInterface } from "@/theme/animacoes-da-interface";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { cor, espaco, familia, tipo, truncar } from "@/theme/sistema";
 import {
   criarNiveisGaveta,
   NiveisGaveta,
@@ -140,7 +131,26 @@ interface Props {
   resumoInicial: ResumoAcumulado | null;
 }
 
-const TELA_ESTREITA = "@media (max-width:359px)";
+/** Indicador de subnível dos itens Relatórios e Gestão no trilho. */
+const INDICADOR_SUBNIVEL = iconeSimbolo("chevron_right", { peso: 600 });
+
+const MEDIA_CONFIG_ESTREITA = "@media (max-width:359.95px)";
+const MEDIA_CONFIG_COMPACTA = "@media (max-width:415.95px)";
+const MEDIA_CONFIG_MENOR = "@media (max-width:383.95px)";
+
+/** Ícones do cabeçalho sem contêiner, como na referência; no celular o alvo chega a 48 px. */
+const ESTILO_ICONE_CABECALHO = {
+  bgcolor: "transparent",
+  borderColor: "transparent",
+  color: cor.naSuperficieVariante,
+  "@media (hover: hover)": {
+    "&:hover:not(:disabled)": { bgcolor: cor.fundoRealce, color: cor.naSuperficie },
+  },
+  [`@media (max-width:${TOKENS_LAYOUT.breakpoints.lg - 0.05}px)`]: {
+    width: TOKENS_LAYOUT.alvoToque,
+    height: TOKENS_LAYOUT.alvoToque,
+  },
+} as const;
 const VISOES: Visao[] = [
   "painel",
   "chamada",
@@ -185,55 +195,45 @@ function destinoInicialDeRelatorios(
   return !permitidos || permitidos.includes(pedido) ? pedido : "grade";
 }
 
-function larguraDaVisao(visao: Visao): LarguraConteudo {
-  // Relatórios largos e a Grade usam a largura excepcional; o restante lê
-  // confortavelmente na largura de leitura ou de gestão.
+function larguraDaVisao(visao: Visao, emConfiguracoes: boolean): LarguraConteudo {
+  // Relatórios largos e a Grade usam a largura excepcional. As visões do diário
+  // precisam acomodar os indicadores ou os filtros sem comprimir a lista.
   if (visao === "relatorios") return "larga";
-  if (visao === "gestao") return "gestao";
+  if (visao === "gestao") return emConfiguracoes ? "leitura" : "gestao";
+  if (visao === "painel" || visao === "chamada" || visao === "chamada-parcial") return "gestao";
   return "leitura";
 }
 
 interface ItemNav {
   visao: Visao;
   rotulo: string;
-  icone: ElementType;
+  /** Glifo do item no trilho, preenchido quando o destino está ativo. */
+  simbolo: string;
 }
 
-const ITEM_PAINEL: ItemNav = {
-  visao: "painel",
-  rotulo: "Painel",
-  icone: iconeSimbolo("pie_chart"),
-};
+const ITEM_PAINEL: ItemNav = { visao: "painel", rotulo: "Painel", simbolo: "dashboard" };
 
 const ITENS_INICIAIS: ItemNav[] = [
   ITEM_PAINEL,
-  { visao: "chamada", rotulo: "Chamada", icone: iconeSimbolo("checklist") },
-  { visao: "horarios", rotulo: "Horários", icone: iconeSimbolo("calendar_month") },
+  { visao: "chamada", rotulo: "Chamada", simbolo: "checklist" },
+  { visao: "horarios", rotulo: "Horários", simbolo: "calendar_month" },
 ];
 
-const ITEM_SAIDAS: ItemNav = {
-  visao: "saidas",
-  rotulo: "Saídas e Entradas",
-  icone: iconeSimbolo("logout"),
-};
+const ITEM_SAIDAS: ItemNav = { visao: "saidas", rotulo: "Saídas e Entradas", simbolo: "login" };
 const ITEM_RELATORIOS: ItemNav = {
   visao: "relatorios",
   rotulo: "Relatórios",
-  icone: iconeSimbolo("table_view"),
+  simbolo: "summarize",
 };
-const ITEM_PROVAS: ItemNav = {
-  visao: "provas",
-  rotulo: "Provas",
-  icone: iconeSimbolo("fact_check"),
-};
+const ITEM_PROVAS: ItemNav = { visao: "provas", rotulo: "Provas", simbolo: "assignment" };
 const ITEM_CHAMADA_PARCIAL: ItemNav = {
   visao: "chamada-parcial",
   rotulo: "Chamada Parcial",
-  icone: iconeSimbolo("assignment"),
+  simbolo: "pending_actions",
 };
 
-const ITEM_ALUNOS: ItemNav = { visao: "alunos", rotulo: "Alunos", icone: iconeSimbolo("group") };
-const ITEM_GESTAO: ItemNav = { visao: "gestao", rotulo: "Gestão", icone: iconeSimbolo("settings") };
+const ITEM_ALUNOS: ItemNav = { visao: "alunos", rotulo: "Alunos", simbolo: "group" };
+const ITEM_GESTAO: ItemNav = { visao: "gestao", rotulo: "Gestão", simbolo: "settings" };
 
 function ListaGaveta({
   estado,
@@ -244,7 +244,7 @@ function ListaGaveta({
   movel: boolean;
   children: React.ReactNode;
 }) {
-  const opcoesRef = useRef<HTMLUListElement>(null);
+  const opcoesRef = useRef<HTMLUListElement | null>(null);
   const limiteRef = useRef<HTMLSpanElement>(null);
   const nivelComFoco = useRef(estado.nivel);
   // Montagens novas (incluindo reabertura do modal) não repetem a última entrada.
@@ -252,7 +252,7 @@ function ListaGaveta({
   if (entrada.nivel !== estado.nivel) setEntrada(estado);
   const { animacoesAtivas } = useAnimacoesDaInterface();
   const tema = useTheme();
-  const desktop = useMediaQuery(tema.breakpoints.up("md"));
+  const desktop = useMediaQuery(tema.breakpoints.up("lg"));
   const visivel = movel !== desktop;
   const voltando = entrada.sentido === "voltar";
 
@@ -280,17 +280,22 @@ function ListaGaveta({
         container={(lista) => limiteRef.current ?? lista}
         timeout={tema.transitions.duration.shorter}
       >
-        <List
+        <Box
+          component="ul"
           ref={opcoesRef}
-          disablePadding
           sx={{
-            ...ESTILO_LISTA_GAVETA,
+            display: "flex",
+            flexDirection: "column",
+            gap: espaco.lg,
+            listStyle: "none",
+            m: 0,
+            p: 0,
             // Cancela uma transição em curso sem remontar o item focado.
             ...((!visivel || !animacoesAtivas) && { transition: "none !important" }),
           }}
         >
           {children}
-        </List>
+        </Box>
       </Slide>
     </Box>
   );
@@ -300,6 +305,7 @@ type AlvoChamada = { dia: string; turmaId: string };
 type DestinoNavegacao = {
   visao: Visao;
   alvoChamada?: AlvoChamada;
+  alvoParcial?: { dia: string };
   relatorio?: DestinoRelatorios;
   cadastro?: CadastroGestao;
   configuracao?: DestinoConfiguracoes;
@@ -325,29 +331,6 @@ function focarTituloAtivo(conteudo: HTMLElement | null) {
   alvo.focus({ preventScroll: true });
 }
 
-// O MUI fixa o prazo no começo de cada fase. Encerrar pela API da transição
-// também libera o fundo quando a redução de movimento chega durante a saída.
-function useConcluirTransicaoSemMovimento() {
-  const { animacoesAtivas } = useAnimacoesDaInterface();
-  const concluir = useRef<(() => void) | null>(null);
-  useLayoutEffect(() => {
-    if (!animacoesAtivas) {
-      concluir.current?.();
-      concluir.current = null;
-    }
-  }, [animacoesAtivas]);
-
-  return {
-    duracao: animacoesAtivas ? undefined : 0,
-    registrarFim: (_no: HTMLElement, finalizar: () => void) => {
-      concluir.current = finalizar;
-    },
-    limparFim: () => {
-      concluir.current = null;
-    },
-  };
-}
-
 interface DialogoPendenciaProps {
   aberto: boolean;
   titulo: string;
@@ -371,59 +354,21 @@ function DialogoPendencia({
   onConfirmar,
   onFechado,
 }: DialogoPendenciaProps) {
-  const tituloId = useId();
-  const descricaoId = useId();
-  const padding = `${TOKENS_LAYOUT.dialogo.padding}px`;
-  const transicao = useConcluirTransicaoSemMovimento();
-
   return (
-    <Dialog
-      open={aberto}
-      onClose={onCancelar}
-      fullWidth
-      maxWidth="sm"
-      role="alertdialog"
-      aria-labelledby={tituloId}
-      aria-describedby={descricaoId}
-      disableRestoreFocus
-      transitionDuration={transicao.duracao}
-      slotProps={{
-        paper: {
-          sx: {
-            maxWidth: `${TOKENS_LAYOUT.dialogo.larguraMaxima}px`,
-            borderRadius: `${TOKENS_LAYOUT.dialogo.raio}px`,
-          },
-        },
-        transition: {
-          addEndListener: transicao.registrarFim,
-          onEntered: transicao.limparFim,
-          onExited: () => {
-            transicao.limparFim();
-            onFechado();
-          },
-        },
-      }}
-    >
-      <DialogTitle id={tituloId} sx={{ padding, paddingBottom: 0 }}>
-        {titulo}
-      </DialogTitle>
-      <DialogContent sx={{ padding }}>
-        <DialogContentText id={descricaoId}>{descricao}</DialogContentText>
-      </DialogContent>
-      <DialogActions sx={{ padding, paddingTop: 0 }}>
-        <Button autoFocus onClick={onCancelar} disabled={desabilitado}>
-          Continuar aqui
-        </Button>
-        <Button
-          variant="contained"
-          color={destrutivo ? "error" : "secondary"}
-          onClick={onConfirmar}
-          disabled={desabilitado}
-        >
-          {rotuloConfirmar}
-        </Button>
-      </DialogActions>
-    </Dialog>
+    <DialogoConfirmacao
+      aberto={aberto}
+      titulo={titulo}
+      descricao={descricao}
+      rotuloConfirmar={rotuloConfirmar}
+      rotuloCancelar="Continuar aqui"
+      destrutivo={destrutivo}
+      operacaoEmAndamento={desabilitado}
+      fecharNoVeu
+      devolverFoco={false}
+      onCancelar={onCancelar}
+      onConfirmar={onConfirmar}
+      aposFechar={onFechado}
+    />
   );
 }
 
@@ -446,7 +391,7 @@ export default function Aplicacao({
   configuracoesIniciais,
   resumoInicial,
 }: Props) {
-  const { avisarErro } = useAvisosDaSessao();
+  const { avisarErro, avisarInfo } = useAvisosDaSessao();
   const referenciaSessao = useReferenciaDaSessao();
   const ehAdmin = temCapacidade(usuario.papel, "administrar");
   const podeOperar = temCapacidade(usuario.papel, "operar");
@@ -499,10 +444,16 @@ export default function Aplicacao({
   const [series, setSeries] = useState<Serie[]>(seriesIniciais);
   const [turmas, setTurmas] = useState<Turma[]>(turmasIniciais);
   const [alunos, setAlunos] = useState<Aluno[]>(alunosIniciais);
+  const mesCorrente = diaCorrente.slice(0, 7);
   const [frequencias, setFrequencias] = useState<Frequencia[]>(frequenciasIniciais);
+  const [leituraDaFolha, setLeituraDaFolha] = useState<LeituraMensalDeFrequencias | null>(() => ({
+    mes: mesCorrente,
+    frequencias: frequenciasIniciais,
+  }));
   const [carregandoFrequencias, setCarregandoFrequencias] = useState(false);
   const [erroFrequencias, setErroFrequencias] = useState("");
   const pedidoFrequencias = useRef(0);
+  const pedidoDoMesCorrente = useRef(0);
   const {
     registros: saidas,
     leitura: leituraSaidasMensais,
@@ -514,10 +465,12 @@ export default function Aplicacao({
   const [configuracoes, setConfiguracoes] = useState<Configuracoes>(configuracoesIniciais);
   const [resumo, setResumo] = useState<ResumoAcumulado | null>(resumoInicial);
   const [versaoFrequencias, setVersaoFrequencias] = useState(0);
-  const [mes, setMes] = useState(diaCorrente.slice(0, 7));
+  const [mes, setMes] = useState(mesCorrente);
   const [alvo, setAlvo] = useState<AlvoChamada | null>(null);
+  const [alvoParcial, setAlvoParcial] = useState<DestinoNavegacao["alvoParcial"]>();
   const [pendencias, setPendencias] = useState<Visao[]>([]);
   const [configuracaoPendente, setConfiguracaoPendente] = useState(false);
+  const [alvoSalvarConfiguracoes, setAlvoSalvarConfiguracoes] = useState<HTMLElement | null>(null);
   const [saidaComPendencia, setSaidaComPendencia] = useState(false);
   const [navegacaoPendente, setNavegacaoPendente] = useState<DestinoNavegacao | null>(null);
   const [folhaMaisAberta, setFolhaMaisAberta] = useState(false);
@@ -525,6 +478,7 @@ export default function Aplicacao({
   const [notificacoesAbertas, setNotificacoesAbertas] = useState(false);
   const [sobreAberto, setSobreAberto] = useState(false);
   const gatilhoMaisRef = useRef<HTMLButtonElement | null>(null);
+  const origemFolhaMaisRef = useRef<HTMLButtonElement | null>(null);
   const origemDialogoRef = useRef<HTMLElement | null>(null);
   const destinoConfirmadoRef = useRef<DestinoNavegacao | null>(null);
   const destinoAguardadoRef = useRef<DestinoNavegacao | null>(null);
@@ -548,11 +502,13 @@ export default function Aplicacao({
   const correspondeAoDestino = useCallback(
     (destino: DestinoNavegacao) =>
       visao === destino.visao &&
+      (destino.alvoChamada === undefined || destino.alvoChamada === alvo) &&
+      (destino.alvoParcial === undefined || destino.alvoParcial === alvoParcial) &&
       (destino.relatorio === undefined || destinoRelatorios === destino.relatorio) &&
       (destino.cadastro === undefined || (!emConfiguracoes && cadastro === destino.cadastro)) &&
       (destino.configuracao === undefined ||
         (emConfiguracoes && destinoConfiguracoes === destino.configuracao)),
-    [visao, destinoRelatorios, cadastro, emConfiguracoes, destinoConfiguracoes],
+    [visao, alvo, alvoParcial, destinoRelatorios, cadastro, emConfiguracoes, destinoConfiguracoes],
   );
 
   // O fechamento do modal e a prontidão do destino podem ocorrer em qualquer ordem.
@@ -593,8 +549,18 @@ export default function Aplicacao({
     return lista;
   }, [configuracoes.saidaAntecipada, ehAdmin, podeOperar, somenteConsulta]);
   const indiceAtivo = itens.findIndex((item) => item.visao === visao);
-  const tituloAtual = itens.find((item) => item.visao === visao)?.rotulo ?? "FrequenciApp";
+  const emConfigAtiva = visao === "gestao" && emConfiguracoes;
+  const categoriaAtiva = categoriaDe(destinoConfiguracoes);
+  const secaoAtiva =
+    "secoes" in categoriaAtiva
+      ? categoriaAtiva.secoes.find(({ valor }) => valor === destinoConfiguracoes)
+      : undefined;
+  const tituloAtual = emConfigAtiva
+    ? "Configurações"
+    : (itens.find((item) => item.visao === visao)?.rotulo ?? "FrequenciApp");
 
+  const frequenciasDaFolha =
+    leituraDaFolha?.mes === mesCorrente ? leituraDaFolha.frequencias : null;
   const contextoFolha = useMemo(
     () =>
       construirContextoFolhaMais({
@@ -611,11 +577,13 @@ export default function Aplicacao({
         saidaAntecipada: configuracoes.saidaAntecipada,
         feriados: configuracoes.feriados,
         turmas,
-        frequencias,
+        alunos,
+        frequencias: frequenciasDaFolha,
         pendenteParcial: pendencias.includes("chamada-parcial"),
         pendenteHorarios: pendencias.includes("horarios"),
         pendenteConfiguracao: configuracaoPendente,
-        rascunhoChamada: temRascunhoChamada(usuario.id, referenciaSessao),
+        rascunhoChamada:
+          pendencias.includes("chamada") || temRascunhoChamada(usuario.id, referenciaSessao),
       }),
     [
       usuario,
@@ -631,7 +599,8 @@ export default function Aplicacao({
       configuracoes.saidaAntecipada,
       configuracoes.feriados,
       turmas,
-      frequencias,
+      alunos,
+      frequenciasDaFolha,
       pendencias,
       configuracaoPendente,
       referenciaSessao,
@@ -655,22 +624,39 @@ export default function Aplicacao({
     });
   }, [itens, somenteConsulta, podeOperar]);
 
-  function escolherDaFolha(destino: DestinoFolhaMais) {
-    setFolhaMaisAberta(false);
-    if ("externa" in destino) return;
-    escolherDestino(destino, undefined, true);
+  function abrirFolhaMais(gatilho: HTMLButtonElement | null) {
+    origemFolhaMaisRef.current = gatilho;
+    if (!destinoEmTrocaRef.current) destinoAguardadoRef.current = null;
+    raizRef.current?.setAttribute("data-gaveta-aberta", "");
+    setFolhaMaisAberta(true);
   }
 
-  function aoFecharFolha() {
+  function escolherDaFolha(destino: DestinoFolhaMais) {
+    if ("externa" in destino) return;
+    // Cada acionamento reaplica o alvo, inclusive após mudar o dia dentro da Chamada.
+    const pedido =
+      "alvoChamada" in destino ? { ...destino, alvoChamada: { ...destino.alvoChamada } } : destino;
+    escolherDestino(pedido, () => setFolhaMaisAberta(false), true);
+  }
+
+  function aoFecharFolha(porPonteiro: boolean) {
     raizRef.current?.removeAttribute("data-gaveta-aberta");
+    const gatilho = origemFolhaMaisRef.current;
+    origemFolhaMaisRef.current = null;
     if (navegacaoPendente) return;
     const destino = destinoAguardadoRef.current;
     if (destino) {
       focarDepoisDoFechamento(destino);
       return;
     }
-    if (gatilhoMaisRef.current?.getClientRects().length) {
-      gatilhoMaisRef.current.focus({ preventScroll: true });
+    if (gatilho?.isConnected && gatilho.getClientRects().length) {
+      // close() pode restaurar o anel da abertura por teclado antes deste retorno.
+      if (porPonteiro && document.activeElement === gatilho && gatilho.matches(":focus-visible")) {
+        gatilho.blur();
+      }
+      gatilho.focus(
+        porPonteiro ? { preventScroll: true, focusVisible: false } : { preventScroll: true },
+      );
     } else {
       focarTituloAtivo(conteudoRef.current);
     }
@@ -678,7 +664,7 @@ export default function Aplicacao({
 
   useEffect(() => {
     if (!folhaMaisAberta) return;
-    const desktop = window.matchMedia(`(min-width: ${TOKENS_LAYOUT.breakpoints.md}px)`);
+    const desktop = window.matchMedia(`(min-width: ${TOKENS_LAYOUT.breakpoints.lg}px)`);
     function aoMudarLargura() {
       if (desktop.matches) setFolhaMaisAberta(false);
     }
@@ -709,11 +695,21 @@ export default function Aplicacao({
   const recarregarFrequencias = useCallback(
     async (novoMes: string) => {
       const pedido = ++pedidoFrequencias.current;
+      if (novoMes === mesCorrente) pedidoDoMesCorrente.current = pedido;
       setMes(novoMes);
       setCarregandoFrequencias(true);
       setErroFrequencias("");
       try {
         const dados = await pedir<{ frequencias: Frequencia[] }>(`/api/frequencias?mes=${novoMes}`);
+        // Uma consulta a outro mês não invalida a última leitura de hoje, mesmo se chegar antes.
+        if (pedido === pedidoFrequencias.current || pedido === pedidoDoMesCorrente.current) {
+          setLeituraDaFolha((anterior) =>
+            manterLeituraDoMesCorrente(anterior, mesCorrente, {
+              mes: novoMes,
+              frequencias: dados.frequencias,
+            }),
+          );
+        }
         if (pedido !== pedidoFrequencias.current) return;
         setFrequencias(dados.frequencias);
         setVersaoFrequencias((valor) => valor + 1);
@@ -736,7 +732,7 @@ export default function Aplicacao({
         if (pedido === pedidoFrequencias.current) setCarregandoFrequencias(false);
       }
     },
-    [diaCorrente, avisarErro],
+    [diaCorrente, mesCorrente, avisarErro],
   );
 
   // Troca de mês nos relatórios recarrega frequências e saídas juntas.
@@ -797,6 +793,7 @@ export default function Aplicacao({
       (iniciarTrocaRef.current ?? startTransition)(() => {
         ativarVisao(destino.visao);
         if (destino.alvoChamada) setAlvo(destino.alvoChamada);
+        if (destino.alvoParcial) setAlvoParcial(destino.alvoParcial);
         if (destino.relatorio !== undefined) setDestinoRelatorios(destino.relatorio);
         if (destino.cadastro !== undefined) {
           setCadastro(destino.cadastro);
@@ -820,9 +817,13 @@ export default function Aplicacao({
         !destinosDoPapel.includes(destino.relatorio)
       )
         return;
+      if (destino.alvoChamada && pendencias.includes("chamada")) {
+        avisarInfo("Salve ou descarte o rascunho da Chamada antes de mudar de dia ou turma.");
+        return;
+      }
       if (destino.visao !== visao && visaoComRascunho(visao)) {
         origemDialogoRef.current = fecharMenu
-          ? gatilhoMaisRef.current
+          ? origemFolhaMaisRef.current
           : document.activeElement instanceof HTMLElement
             ? document.activeElement
             : null;
@@ -833,7 +834,7 @@ export default function Aplicacao({
       fecharMenu?.(destino);
       iniciarTroca(destino, focarAoConcluir);
     },
-    [destinosDoPapel, iniciarTroca, itens, visao, visaoComRascunho],
+    [avisarInfo, destinosDoPapel, iniciarTroca, itens, pendencias, visao, visaoComRascunho],
   );
 
   function abrirPeloAtalho(proxima: Visao) {
@@ -921,9 +922,11 @@ export default function Aplicacao({
   }, [itens, visao, escolherDestino, indiceAtivo]);
 
   function abrirFrequencia(dia: string, turmaId: string) {
-    const alvoChamada = { dia, turmaId };
-    if (visao === "chamada") setAlvo(alvoChamada);
-    else escolherDestino({ visao: "chamada", alvoChamada }, undefined, true);
+    escolherDestino({ visao: "chamada", alvoChamada: { dia, turmaId } }, undefined, true);
+  }
+
+  function abrirPendencias(dia: string) {
+    escolherDestino({ visao: "chamada-parcial", alvoParcial: { dia } }, undefined, true);
   }
 
   useLayoutEffect(() => {
@@ -1005,7 +1008,7 @@ export default function Aplicacao({
             podeOperar={podeOperar}
             onRecarregar={recarregarMes}
             onRecarregarConfiguracoes={recarregarConfiguracoes}
-            onAbrirParcial={podeOperar ? () => abrirPeloAtalho("chamada-parcial") : undefined}
+            onAbrirPendencias={podeOperar ? abrirPendencias : undefined}
           />
         )}
         {alvoVisao === "chamada" && (
@@ -1031,6 +1034,7 @@ export default function Aplicacao({
             turmas={turmas}
             alunos={alunos}
             diaInicial={diaCorrente}
+            destinoDia={alvoParcial}
             ativa={ativo}
             fuso={fuso}
             feriados={configuracoes.feriados}
@@ -1118,6 +1122,7 @@ export default function Aplicacao({
             planilhaInicial={planilhaInicial}
             destino={emConfiguracoes ? "configuracoes" : cadastro}
             destinoConfiguracoes={destinoConfiguracoes}
+            alvoSalvarConfiguracoes={emConfigAtiva ? alvoSalvarConfiguracoes : null}
             usuarioId={usuario.id}
             series={series}
             turmas={turmas}
@@ -1152,7 +1157,7 @@ export default function Aplicacao({
   }
 
   function abrirAcaoConta(acao: AcaoConta, gatilho: HTMLElement | null, fecharMenu?: FecharMenu) {
-    origemDialogoRef.current = fecharMenu ? gatilhoMaisRef.current : gatilho;
+    origemDialogoRef.current = fecharMenu ? origemFolhaMaisRef.current : gatilho;
     if (acao === "sair") {
       const pedeConfirmacao =
         pendencias.length > 0 ||
@@ -1189,55 +1194,35 @@ export default function Aplicacao({
         }),
       }))
       .filter((grupo) => grupo.itens.length > 0);
+    const podeBi = usuario.papel === "ADMIN" || usuario.papel === "COORDENACAO";
     return (
       <Box
         sx={{
           display: "flex",
           flexDirection: "column",
+          justifyContent: "space-between",
           minHeight: 0,
           flex: 1,
-          paddingTop: movel ? "env(safe-area-inset-top)" : 0,
-          paddingBottom: movel ? "env(safe-area-inset-bottom)" : 0,
-          paddingLeft: movel ? "env(safe-area-inset-left)" : 0,
         }}
       >
-        <Toolbar sx={{ flexShrink: 0, gap: 1.5, px: { xs: 2, md: 2.5 } }}>
-          <Box sx={{ display: "flex", alignItems: "center", ml: movel ? 0 : "15px" }}>
-            <Logotipo tamanho={26} alt="" />
-          </Box>
-          <Typography
-            variant="subtitle1"
-            noWrap
-            sx={{ minWidth: 0, flex: 1, fontSize: 16, fontWeight: 600, letterSpacing: "-0.02em" }}
-          >
-            FrequenciApp
-          </Typography>
-          {movel && (
-            <IconButton
-              aria-label="Fechar menu"
-              onClick={() => fecharMenu?.()}
-              sx={{ width: TOKENS_LAYOUT.alvoToque, height: TOKENS_LAYOUT.alvoToque }}
+        <NiveisGaveta niveis={niveis} movel={movel}>
+          {(estado) => (
+            <Box
+              sx={{
+                display: "flex",
+                flexDirection: "column",
+                // No nível principal a marca fica a 24 px do menu; nos níveis
+                // internos, o botão de retorno entra com 16 px entre os blocos.
+                gap: estado.nivel === "principal" ? espaco.xl : espaco.lg,
+                p: espaco.lg,
+                minHeight: 0,
+                flex: 1,
+                overflowY: "auto",
+                overflowX: "hidden",
+                overscrollBehavior: "contain",
+              }}
             >
-              <Simbolo nome="close" />
-            </IconButton>
-          )}
-        </Toolbar>
-        <Divider />
-        <Box
-          sx={{
-            display: "flex",
-            flexDirection: "column",
-            minHeight: 0,
-            flex: 1,
-            overflowY: "auto",
-            overflowX: "hidden",
-            overscrollBehavior: "contain",
-            px: 1.5,
-            py: 1.5,
-          }}
-        >
-          <NiveisGaveta niveis={niveis} movel={movel}>
-            {(estado) => (
+              <MarcaTrilho />
               <ListaGaveta estado={estado} movel={movel}>
                 {estado.nivel === "relatorios" ? (
                   <OpcoesRelatorios
@@ -1279,86 +1264,68 @@ export default function Aplicacao({
                     }
                   />
                 ) : (
-                  <>
-                    {gruposRail.map((grupo, indiceGrupo) => (
-                      <Fragment key={grupo.rotulo}>
-                        <ListItem disablePadding sx={{ pt: indiceGrupo === 0 ? 0.5 : 2, pb: 0.5 }}>
-                          <Typography variant="overline" color="text.secondary" sx={{ px: 2 }}>
-                            {grupo.rotulo}
-                          </Typography>
-                        </ListItem>
-                        {grupo.itens.map((item) => (
-                          <ListItem key={item.visao} disablePadding>
-                            <OpcaoGaveta
-                              rotulo={item.rotulo}
-                              icone={item.icone}
-                              atual={visao === item.visao}
-                              foco={
-                                item.visao === "gestao" || item.visao === "relatorios"
-                                  ? item.visao
-                                  : undefined
-                              }
-                              indicador={
-                                item.visao === "gestao" || item.visao === "relatorios"
-                                  ? iconeSimbolo("chevron_right")
-                                  : undefined
-                              }
-                              pendente={
-                                pendencias.includes(item.visao) ||
-                                (item.visao === "gestao" && visaoComRascunho("gestao"))
-                              }
-                              onEscolher={() => {
-                                if (item.visao === "gestao" || item.visao === "relatorios") {
-                                  mudarNivel(
-                                    { nivel: item.visao, foco: "voltar", sentido: "entrar" },
-                                    visao !== item.visao,
-                                  );
-                                } else escolherDestino({ visao: item.visao }, fecharMenu);
-                              }}
-                            />
-                          </ListItem>
-                        ))}
-                        {grupo.rotulo === "Análise" &&
-                          (usuario.papel === "ADMIN" || usuario.papel === "COORDENACAO") && (
-                            <ListItem disablePadding>
-                              <OpcaoGaveta
-                                rotulo="FrequenciBI"
-                                icone={iconeSimbolo("monitoring")}
-                                novaAba={{ href: "/bi", rotulo: "FrequenciBI, nova aba" }}
-                              />
-                            </ListItem>
-                          )}
-                      </Fragment>
-                    ))}
-                  </>
+                  gruposRail.map((grupo) => (
+                    <GrupoGaveta key={grupo.rotulo} rotulo={grupo.rotulo}>
+                      {grupo.itens.map((item) => (
+                        <ItemGaveta key={item.visao}>
+                          <OpcaoGaveta
+                            rotulo={item.rotulo}
+                            simbolo={item.simbolo}
+                            atual={visao === item.visao}
+                            foco={
+                              item.visao === "gestao" || item.visao === "relatorios"
+                                ? item.visao
+                                : undefined
+                            }
+                            indicador={
+                              item.visao === "gestao" || item.visao === "relatorios"
+                                ? INDICADOR_SUBNIVEL
+                                : undefined
+                            }
+                            pendente={
+                              pendencias.includes(item.visao) ||
+                              (item.visao === "gestao" && visaoComRascunho("gestao"))
+                            }
+                            onEscolher={() => {
+                              if (item.visao === "gestao" || item.visao === "relatorios") {
+                                mudarNivel(
+                                  { nivel: item.visao, foco: "voltar", sentido: "entrar" },
+                                  visao !== item.visao,
+                                );
+                              } else escolherDestino({ visao: item.visao }, fecharMenu);
+                            }}
+                          />
+                        </ItemGaveta>
+                      ))}
+                      {grupo.rotulo === "Análise" && podeBi ? (
+                        <ItemGaveta>
+                          <OpcaoGaveta
+                            rotulo="FrequenciBI"
+                            simbolo="trending_up"
+                            novaAba={{ href: "/bi", rotulo: "FrequenciBI, nova aba" }}
+                          />
+                        </ItemGaveta>
+                      ) : null}
+                    </GrupoGaveta>
+                  ))
                 )}
               </ListaGaveta>
-            )}
-          </NiveisGaveta>
-          <Divider sx={{ mt: "auto" }} />
-          <Box sx={{ pt: 1 }}>
-            {movel && (
-              <Box
-                sx={{
-                  display: "none",
-                  alignItems: "center",
-                  px: 0.5,
-                  [TELA_ESTREITA]: { display: "flex" },
-                }}
-              >
-                <BotaoAtualizar variante="texto" />
-                <Typography variant="body2" aria-hidden="true">
-                  Atualizar tela
-                </Typography>
-              </Box>
-            )}
-            <MenuConta
-              usuario={usuario}
-              movel={movel}
-              saindo={saindo}
-              onAcao={(acao, gatilho) => abrirAcaoConta(acao, gatilho, fecharMenu)}
-            />
-          </Box>
+            </Box>
+          )}
+        </NiveisGaveta>
+        <Box
+          sx={{
+            flexShrink: 0,
+            p: espaco.lg,
+            borderTop: `1px solid ${cor.contornoVariante}`,
+          }}
+        >
+          <MenuConta
+            usuario={usuario}
+            movel={movel}
+            saindo={saindo}
+            onAcao={(acao, gatilho) => abrirAcaoConta(acao, gatilho, fecharMenu)}
+          />
         </Box>
       </Box>
     );
@@ -1410,187 +1377,274 @@ export default function Aplicacao({
             Pular para o conteúdo
           </Box>
 
-          <Drawer
-            variant="permanent"
-            open
-            slotProps={{
-              paper: {
-                component: "aside",
-                "aria-label": "Navegação do aplicativo",
-                sx: {
-                  display: { xs: "none", md: "flex" },
-                  visibility: { xs: "hidden", md: "visible" },
-                  pointerEvents: { xs: "none", md: "auto" },
-                },
-              },
-            }}
+          <Box
+            component="aside"
+            aria-label="Navegação do aplicativo"
             sx={{
-              display: { xs: "none", md: "block" },
-              visibility: { xs: "hidden", md: "visible" },
-              pointerEvents: { xs: "none", md: "auto" },
+              display: { xs: "none", lg: "flex" },
+              flexDirection: "column",
               width: TOKENS_LAYOUT.gaveta,
               flexShrink: 0,
+              height: "100%",
+              boxSizing: "border-box",
+              bgcolor: cor.fundoCartao,
+              borderRight: `1px solid ${cor.contornoVariante}`,
             }}
           >
             {renderizarMenu(false)}
-          </Drawer>
+          </Box>
 
-          <AppBar
-            position="fixed"
-            sx={{
-              width: {
-                xs: "100%",
-                md: `calc(100% - ${TOKENS_LAYOUT.gaveta}px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))`,
-              },
-              paddingTop: "env(safe-area-inset-top, 0px)",
-              paddingLeft: { xs: "env(safe-area-inset-left, 0px)", md: 0 },
-              paddingRight: "env(safe-area-inset-right, 0px)",
-            }}
-          >
-            <Toolbar
-              disableGutters
+          <ProvedorCabecalho visaoAtiva={visao}>
+            <Box
               sx={{
-                boxSizing: "border-box",
-                width: "100%",
-                maxWidth: { md: LARGURAS_CONTEUDO[larguraDaVisao(visao)] },
-                px: { ...ESPACAMENTO_LATERAL_CONTEUDO, xs: 1 },
-                mx: "auto",
-                gap: { xs: 0.5, sm: 1.5 },
+                display: "flex",
+                flexDirection: "column",
+                flex: 1,
+                minWidth: 0,
+                minHeight: 0,
               }}
             >
-              <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0, flex: 1 }}>
-                <Typography
-                  variant="subtitle1"
-                  noWrap
-                  component="p"
-                  sx={{
-                    display: { xs: "block", md: "none" },
-                    minWidth: 0,
-                    flex: 1,
-                    fontSize: { xs: 16, sm: 18 },
-                    fontWeight: 600,
-                    letterSpacing: "-0.02em",
-                  }}
-                >
-                  FrequenciApp
-                </Typography>
-                <Typography
-                  variant="h6"
-                  noWrap
-                  component="p"
-                  sx={{ display: { xs: "none", md: "block" }, minWidth: 0, flex: 1 }}
-                >
-                  {tituloAtual}
-                </Typography>
-              </Box>
               <Box
-                sx={{ display: "inline-flex", flexShrink: 0, [TELA_ESTREITA]: { display: "none" } }}
+                component="header"
+                data-imprimir-ocultar
+                sx={{
+                  position: "relative",
+                  zIndex: 20,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: espaco.sm,
+                  flexShrink: 0,
+                  height: { xs: TOKENS_LAYOUT.barra.celular, lg: TOKENS_LAYOUT.barra.desktop },
+                  px: { xs: espaco.lg, lg: espaco.xl },
+                  boxSizing: "border-box",
+                  bgcolor: cor.fundoCartao,
+                  borderBottom: `1px solid ${cor.contornoVariante}`,
+                  ...(emConfigAtiva && {
+                    // Ajusta o espaçamento sem reduzir os alvos de toque.
+                    [MEDIA_CONFIG_COMPACTA]: { px: espaco.sm, gap: espaco.xs },
+                    [MEDIA_CONFIG_MENOR]: { px: espaco.xs },
+                  }),
+                }}
               >
-                <BotaoAtualizar variante="texto" />
-              </Box>
-              <SeletorTema />
-              {podeReceberAvisos ? (
-                <BotaoIcone
-                  rotulo="Configurar notificações"
-                  icone={<Simbolo nome="notifications" />}
-                  variante="texto"
-                  onClick={(evento) => {
-                    origemDialogoRef.current = evento.currentTarget;
-                    setNotificacoesAbertas(true);
+                <Box sx={{ display: { xs: "flex", lg: "none" }, minWidth: 0 }}>
+                  {emConfigAtiva ? (
+                    // Configurações no celular: voltar para Mais e título, como na referência.
+                    <Box
+                      sx={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: espaco.sm,
+                        minWidth: 0,
+                        [MEDIA_CONFIG_COMPACTA]: { gap: espaco.xs },
+                      }}
+                    >
+                      <BotaoIcone
+                        rotulo="Voltar para Mais"
+                        icone={<Simbolo nome="arrow_back" tamanho={22} />}
+                        variante="neutro"
+                        tamanho="pequeno"
+                        onClick={(evento) => abrirFolhaMais(evento.currentTarget)}
+                        sx={{
+                          ...ESTILO_ICONE_CABECALHO,
+                          ml: `-${espaco.sm}`,
+                          [MEDIA_CONFIG_MENOR]: { ml: `-${espaco.xs}` },
+                        }}
+                      />
+                      <Box
+                        component="p"
+                        sx={{
+                          ...tipo.tituloGrande,
+                          fontFamily: familia.display,
+                          color: cor.naSuperficie,
+                          ...truncar,
+                          [MEDIA_CONFIG_MENOR]: { fontSize: tipo.tituloMedio.fontSize },
+                        }}
+                      >
+                        {tituloAtual}
+                      </Box>
+                    </Box>
+                  ) : (
+                    <MarcaCompacta />
+                  )}
+                </Box>
+                <Box
+                  sx={{
+                    display: { xs: "none", lg: "flex" },
+                    alignItems: "center",
+                    gap: espaco.md,
+                    minWidth: 0,
                   }}
-                  sx={{ width: TOKENS_LAYOUT.alvoToque, height: TOKENS_LAYOUT.alvoToque }}
-                />
-              ) : null}
-            </Toolbar>
-          </AppBar>
-
-          <Box
-            ref={conteudoRef}
-            component="main"
-            id="conteudo"
-            tabIndex={-1}
-            data-visao={visao}
-            sx={{
-              display: "flex",
-              flexDirection: "column",
-              flex: 1,
-              boxSizing: "border-box",
-              minWidth: 0,
-              minHeight: 0,
-              overflow: "hidden",
-              outline: "none",
-            }}
-          >
-            <Toolbar />
-            {saindo ? (
-              <Box sx={{ px: 2 }}>
-                <IndicadorDeCarregamento texto="Saindo..." />
-              </Box>
-            ) : null}
-            {offline ? (
-              <Alert
-                severity="warning"
-                role="status"
-                icon={<Simbolo nome="wifi_off" tamanho={18} />}
-                sx={{ borderRadius: 0, flexShrink: 0, py: 0.5 }}
-              >
-                Sem conexão. As marcações continuam na tela e precisam de internet para salvar.
-              </Alert>
-            ) : null}
-            <QuadroDasVisoes
-              pagerRef={pagerRef}
-              iniciarTrocaRef={iniciarTrocaRef}
-              destino={chaveDoDestino}
-              onPronto={aoFinalizarTroca}
-            >
-              {itens.map((item, indice) => {
-                const ativo = item.visao === visao;
-                const distante = Math.abs(indice - indiceAtivo) > 1;
-                if (!visitadas.has(item.visao)) return null;
-                return (
+                >
                   <Box
-                    key={item.visao}
-                    component="section"
-                    role="group"
-                    aria-label={item.rotulo}
-                    aria-hidden={!ativo}
-                    inert={!ativo}
-                    data-distante={distante ? "true" : undefined}
-                    hidden={!ativo}
+                    component="p"
                     sx={{
-                      height: "100%",
-                      width: "100%",
-                      overflowY: "auto",
-                      overscrollBehavior: "contain",
-                      "@media (min-width:1024px)": { scrollbarGutter: "stable both-edges" },
-                      ...(distante
-                        ? {
-                            contentVisibility: "auto",
-                            contain: "layout paint style",
-                            containIntrinsicSize: "auto 800px",
-                          }
-                        : {}),
+                      ...tipo.tituloGrande,
+                      fontFamily: familia.display,
+                      color: cor.naSuperficie,
+                      flexShrink: 0,
                     }}
                   >
-                    <LimiteLeituraDaVisao ativo={ativo}>
-                      <ProvedorVisibilidadeGraficos visivel={ativo}>
-                        <LayoutConteudo largura={larguraDaVisao(item.visao)}>
-                          {renderizarVisao(item.visao, ativo)}
-                        </LayoutConteudo>
-                      </ProvedorVisibilidadeGraficos>
-                    </LimiteLeituraDaVisao>
-                    <Box
-                      aria-hidden="true"
-                      sx={{
-                        display: { xs: "block", md: "none" },
-                        height: `calc(${TOKENS_LAYOUT.barra.inferior}px + env(safe-area-inset-bottom, 0px))`,
-                      }}
-                    />
+                    {tituloAtual}
                   </Box>
-                );
-              })}
-            </QuadroDasVisoes>
-          </Box>
+                  <LugarSeloCabecalho
+                    variante="amplo"
+                    padrao={
+                      emConfigAtiva ? (
+                        <PilulaCabecalho>
+                          {secaoAtiva
+                            ? `${categoriaAtiva.rotulo} · ${secaoAtiva.rotulo}`
+                            : categoriaAtiva.rotulo}
+                        </PilulaCabecalho>
+                      ) : (
+                        <SeloAtualizado fuso={fuso} />
+                      )
+                    }
+                  />
+                </Box>
+                <Box
+                  sx={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: { xs: 0, lg: espaco.sm },
+                    flexShrink: 0,
+                  }}
+                >
+                  <Box sx={{ display: { xs: "contents", lg: "none" } }}>
+                    <LugarSeloCabecalho variante="compacto" />
+                  </Box>
+                  <BotaoAtualizar variante="neutro" tamanho="pequeno" sx={ESTILO_ICONE_CABECALHO} />
+                  <Box sx={{ display: { xs: "none", lg: "inline-flex" } }}>
+                    <SeletorTema sx={ESTILO_ICONE_CABECALHO} />
+                  </Box>
+                  {podeReceberAvisos ? (
+                    <BotaoIcone
+                      rotulo="Configurar notificações"
+                      icone={<Simbolo nome="notifications" tamanho={18} peso={600} />}
+                      variante="neutro"
+                      tamanho="pequeno"
+                      onClick={(evento) => {
+                        origemDialogoRef.current = evento.currentTarget;
+                        setNotificacoesAbertas(true);
+                      }}
+                      sx={
+                        emConfigAtiva
+                          ? {
+                              ...ESTILO_ICONE_CABECALHO,
+                              // Em telas estreitas, as notificações continuam no menu da conta.
+                              [MEDIA_CONFIG_ESTREITA]: { display: "none" },
+                            }
+                          : ESTILO_ICONE_CABECALHO
+                      }
+                    />
+                  ) : null}
+                  {ehAdmin && emConfigAtiva ? (
+                    <Box
+                      component="span"
+                      ref={setAlvoSalvarConfiguracoes}
+                      sx={{ display: "contents" }}
+                    />
+                  ) : null}
+                </Box>
+              </Box>
+
+              {emConfigAtiva ? (
+                <NavegacaoConfiguracoesMovel
+                  atual={destinoConfiguracoes}
+                  onEscolher={(configuracao) =>
+                    escolherDestino({ visao: "gestao", configuracao }, undefined, true)
+                  }
+                />
+              ) : null}
+
+              <Box
+                ref={conteudoRef}
+                component="main"
+                id="conteudo"
+                tabIndex={-1}
+                data-visao={visao}
+                sx={{
+                  display: "flex",
+                  flexDirection: "column",
+                  flex: 1,
+                  boxSizing: "border-box",
+                  minWidth: 0,
+                  minHeight: 0,
+                  overflow: "hidden",
+                  outline: "none",
+                }}
+              >
+                {saindo ? (
+                  <Box sx={{ px: 2 }}>
+                    <IndicadorDeCarregamento texto="Saindo..." />
+                  </Box>
+                ) : null}
+                {offline ? (
+                  <Alert
+                    severity="warning"
+                    role="status"
+                    icon={<Simbolo nome="wifi_off" tamanho={18} />}
+                    sx={{ borderRadius: 0, flexShrink: 0, py: 0.5 }}
+                  >
+                    Sem conexão. As marcações continuam na tela e precisam de internet para salvar.
+                  </Alert>
+                ) : null}
+                <QuadroDasVisoes
+                  pagerRef={pagerRef}
+                  iniciarTrocaRef={iniciarTrocaRef}
+                  destino={chaveDoDestino}
+                  onPronto={aoFinalizarTroca}
+                >
+                  {itens.map((item, indice) => {
+                    const ativo = item.visao === visao;
+                    const distante = Math.abs(indice - indiceAtivo) > 1;
+                    if (!visitadas.has(item.visao)) return null;
+                    return (
+                      <Box
+                        key={item.visao}
+                        component="section"
+                        role="group"
+                        aria-label={item.rotulo}
+                        aria-hidden={!ativo}
+                        inert={!ativo}
+                        data-distante={distante ? "true" : undefined}
+                        hidden={!ativo}
+                        sx={{
+                          height: "100%",
+                          width: "100%",
+                          overflowY: "auto",
+                          overscrollBehavior: "contain",
+                          "@media (min-width:1024px)": { scrollbarGutter: "stable both-edges" },
+                          ...(distante
+                            ? {
+                                contentVisibility: "auto",
+                                contain: "layout paint style",
+                                containIntrinsicSize: "auto 800px",
+                              }
+                            : {}),
+                        }}
+                      >
+                        <LimiteLeituraDaVisao ativo={ativo}>
+                          <ProvedorVisibilidadeGraficos visivel={ativo}>
+                            <LayoutConteudo largura={larguraDaVisao(item.visao, emConfiguracoes)}>
+                              {renderizarVisao(item.visao, ativo)}
+                            </LayoutConteudo>
+                          </ProvedorVisibilidadeGraficos>
+                        </LimiteLeituraDaVisao>
+                        <Box
+                          aria-hidden="true"
+                          sx={{
+                            display: { xs: "block", lg: "none" },
+                            height: `calc(${TOKENS_LAYOUT.barra.inferior}px + env(safe-area-inset-bottom, 0px))`,
+                          }}
+                        />
+                      </Box>
+                    );
+                  })}
+                </QuadroDasVisoes>
+              </Box>
+            </Box>
+          </ProvedorCabecalho>
         </Box>
 
         <BarraInferiorMobile
@@ -1602,11 +1656,7 @@ export default function Aplicacao({
           }}
           maisAberto={folhaMaisAberta}
           maisPendente={pendencias.length > 0 || configuracaoPendente}
-          aoAbrirMais={() => {
-            if (!destinoEmTrocaRef.current) destinoAguardadoRef.current = null;
-            raizRef.current?.setAttribute("data-gaveta-aberta", "");
-            setFolhaMaisAberta(true);
-          }}
+          aoAbrirMais={() => abrirFolhaMais(gatilhoMaisRef.current)}
           gatilhoMaisRef={gatilhoMaisRef}
         />
         <FolhaMais

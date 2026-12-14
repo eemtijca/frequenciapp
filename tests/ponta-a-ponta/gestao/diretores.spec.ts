@@ -5,7 +5,7 @@ import {
   abrirConfiguracoesDaGestao,
   selecionarCadastroGestao,
 } from "../../helpers/categorias-configuracoes";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { diaCorrente, diaDeChamada } from "../helpers/dia";
 import {
   comBanco,
@@ -15,6 +15,12 @@ import {
 } from "../helpers/banco";
 import { aguardarHidratacao, trocarVisao } from "../helpers/pagina";
 import { selecionarAcaoConfiguracoes, salvarConfiguracoes } from "../helpers/configuracoes";
+
+async function abrirAcoesDiretor(linha: Locator, nome: string) {
+  const rotulo = `Ações de ${nome}`;
+  await linha.getByRole("button", { name: rotulo, exact: true }).click();
+  return linha.page().getByRole("menu", { name: rotulo, exact: true });
+}
 
 test.describe("diretores de turma na Gestão", () => {
   test.beforeAll(async () => {
@@ -82,16 +88,17 @@ test.describe("diretores de turma na Gestão", () => {
     await expect(item.getByText("Sem palavra-chave")).toBeVisible();
     await expect(item.getByText("E2E Ano A")).toBeVisible();
 
-    await item
-      .getByRole("button", { name: "Gerar palavra-chave para E2E Diretora", exact: true })
-      .click();
+    const menu = await abrirAcoesDiretor(item, "E2E Diretora");
+    await expect(menu.getByRole("menuitem", { name: "Revogar palavra-chave" })).toHaveCount(0);
+    await menu.getByRole("menuitem", { name: "Gerar palavra-chave", exact: true }).click();
     const palavra = page.locator("[data-palavra-chave]");
     await expect(palavra).toHaveText(/^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
     await page.getByRole("button", { name: "Já entreguei" }).click();
     await expect(palavra).toHaveCount(0);
     await expect(item.getByText("Aguardando primeiro acesso")).toBeVisible();
 
-    await item.getByRole("button", { name: "Revogar a palavra-chave de E2E Diretora" }).click();
+    await abrirAcoesDiretor(item, "E2E Diretora");
+    await menu.getByRole("menuitem", { name: "Revogar palavra-chave", exact: true }).click();
     const revogar = page.getByRole("dialog", { name: /Revogar a palavra-chave/ });
     await expect(revogar.getByRole("button", { name: "Revogar", exact: true })).toBeDisabled();
     await revogar.getByLabel("Motivo").fill("Teste de ponta a ponta");
@@ -120,18 +127,18 @@ test.describe("diretores de turma na Gestão", () => {
 
     const item = page.locator('[data-diretor="e2e-desativar"]');
     await expect(item.getByText("desativado")).toHaveCount(0);
-    await item.getByRole("button", { name: "Desativar E2E Desativar" }).click();
+    const menu = await abrirAcoesDiretor(item, "E2E Desativar");
+    await menu.getByRole("menuitem", { name: "Desativar", exact: true }).click();
     await expect(page.getByText("Diretor desativado.")).toBeVisible();
     await expect(item.getByText("desativado")).toBeVisible();
-    const gerar = item.getByRole("button", {
-      name: "Gerar palavra-chave para E2E Desativar",
-      exact: true,
-    });
+    await abrirAcoesDiretor(item, "E2E Desativar");
+    const gerar = menu.getByRole("menuitem", { name: "Gerar palavra-chave", exact: true });
     await expect(gerar).toBeDisabled();
 
-    await item.getByRole("button", { name: "Reativar E2E Desativar" }).click();
+    await menu.getByRole("menuitem", { name: "Reativar", exact: true }).click();
     await expect(page.getByText("Diretor reativado.")).toBeVisible();
     await expect(item.getByText("desativado")).toHaveCount(0);
+    await abrirAcoesDiretor(item, "E2E Desativar");
     await expect(gerar).toBeEnabled();
   });
 
@@ -184,9 +191,8 @@ test.describe("diretores de turma na Gestão", () => {
     await formulario.getByLabel("E2E Ano A").check();
     await formulario.getByRole("button", { name: "Cadastrar" }).click();
     const item = page.locator('[data-diretor="e2e-leitor"]');
-    await item
-      .getByRole("button", { name: "Gerar palavra-chave para E2E Leitor", exact: true })
-      .click();
+    const menu = await abrirAcoesDiretor(item, "E2E Leitor");
+    await menu.getByRole("menuitem", { name: "Gerar palavra-chave", exact: true }).click();
     const palavra = (await page.locator("[data-palavra-chave]").textContent()) ?? "";
     expect(palavra).toMatch(/^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
     await page.getByRole("button", { name: "Já entreguei" }).click();

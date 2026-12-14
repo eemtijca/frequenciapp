@@ -130,7 +130,7 @@ it.each([
                   const alinhadas =
                     navegacao &&
                     conteudo &&
-                    (innerWidth < 905
+                    (innerWidth < 1024
                       ? navegacao.width === innerWidth && navegacao.bottom === conteudo.top
                       : navegacao.width === 240 && navegacao.right === conteudo.left);
                   const preenchidas = elementos.every(
@@ -167,7 +167,7 @@ it.each([
           );
           const esqueleto = pagina.locator("[data-primeiro-esqueleto]");
           await esperar(esqueleto).toBeVisible();
-          if (largura < 905) {
+          if (largura < 1024) {
             const faixa = esqueleto.locator('[aria-label="Navegação em carregamento"]');
             await esperar(faixa).toHaveCSS("border-bottom-width", "0px");
           }
@@ -369,11 +369,20 @@ it("só recupera e protege o rascunho da Chamada na sessão que o criou", async 
   await comPagina(async (pagina) => {
     const painel = `${url}?autenticada&com-chamada`;
     const marca = pagina.getByRole("button", { name: /^Aluno sintético:/ });
+    const esperarChamada = () => marca.waitFor({ state: "visible", timeout: 15_000 });
+    const recarregarChamada = async () => {
+      await pagina.reload();
+      // O documento pode terminar de carregar antes dos módulos da visão importada sob demanda.
+      await esperarChamada();
+    };
     const bloqueiaSaida = () =>
       pagina.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
     const abrirPainel = async (sufixo: string) => {
       await pagina.goto(`${painel}${sufixo}`);
-      await esperar(pagina.getByRole("group", { name: "Painel", exact: true })).toBeVisible();
+      await pagina.getByRole("region", { name: "Painel de frequência", exact: true }).waitFor({
+        state: "visible",
+        timeout: 15_000,
+      });
       await esperar(marca).toHaveCount(0);
     };
     await pagina.route("**/api/frequencias?*", (rota) =>
@@ -383,7 +392,7 @@ it("só recupera e protege o rascunho da Chamada na sessão que o criou", async 
     await marca.click();
     await esperar(marca).toHaveAttribute("aria-pressed", "true");
     await esperar.poll(bloqueiaSaida).toBe(true);
-    await pagina.reload();
+    await recarregarChamada();
     await esperar(marca).toHaveAttribute("aria-pressed", "true");
 
     await abrirPainel("");
@@ -392,6 +401,7 @@ it("só recupera e protege o rascunho da Chamada na sessão que o criou", async 
       await abrirPainel(sufixo);
       expect(await bloqueiaSaida()).toBe(false);
       await pagina.goto(`${painel}${sufixo}&visao=chamada`);
+      await esperarChamada();
       await esperar(marca).toBeEnabled();
       await esperar(marca).toHaveAttribute("aria-pressed", "false");
     }
@@ -405,14 +415,16 @@ it("só recupera e protege o rascunho da Chamada na sessão que o criou", async 
     await abrirPainel("&nova-sessao");
     expect(await bloqueiaSaida()).toBe(false);
     await pagina.goto(`${painel}&nova-sessao&visao=chamada`);
+    await esperarChamada();
     await esperar(marca).toBeEnabled();
     await esperar(marca).toHaveAttribute("aria-pressed", "false");
     await marca.click();
     await esperar.poll(bloqueiaSaida).toBe(true);
-    await pagina.reload();
+    await recarregarChamada();
     await esperar(marca).toHaveAttribute("aria-pressed", "true");
   });
-});
+  // As três fronteiras de sessão são verificadas em documentos novos, sem cache HTTP.
+}, 120_000);
 
 it("espera o destino de outra sessão da mesma conta depois de expurgar o BI", async () => {
   await comPagina(async (pagina, atualizacoes) => {
@@ -602,9 +614,10 @@ it("reabrir após entrada não reconhecida carrega novo documento anônimo sem o
       },
     );
     await Promise.all([documento, reabrir.click()]);
-    await esperar(
-      pagina.getByRole("button", { name: "Entrar no sistema", exact: true }),
-    ).toBeEnabled();
+    const entrada = pagina.getByRole("button", { name: "Entrar no sistema", exact: true });
+    // A resposta do HTML precede o carregamento dos módulos da fixture.
+    await entrada.waitFor({ state: "visible", timeout: 15_000 });
+    await esperar(entrada).toBeEnabled();
     await esperar(pagina.locator("html[data-documento-anterior]")).toHaveCount(0);
     await esperar(pagina.getByText("Entrada confirmada.")).toHaveCount(0);
     expect(post.pedidos()).toBe(1);
@@ -628,9 +641,8 @@ it("retira avisos privados e suas ações na saída sem retirar o aviso público
     await esperar(pagina.getByRole("button", { name: "Tentar novamente" })).toBeVisible();
     await pagina.getByRole("button", { name: "Sair da conta" }).click();
     await esperar.poll(atualizacoes).toBe(1);
-    // Na fixture o toast não se desanexa (raiz separada do Toastify), mas a fila o remove:
-    // a ação dele fica inerte e o público permanece.
-    await pagina.getByRole("button", { name: "Tentar novamente" }).click();
+    await esperar(privado).toHaveCount(0);
+    await esperar(pagina.getByRole("button", { name: "Tentar novamente" })).toHaveCount(0);
     expect(atualizacoes()).toBe(1);
     await pagina.evaluate(() => window.dispatchEvent(new Event("fixture-entrada")));
     await esperar(pagina.getByText("Sessão encerrada.")).toHaveCount(1);

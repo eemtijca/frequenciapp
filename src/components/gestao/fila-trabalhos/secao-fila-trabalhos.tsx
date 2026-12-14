@@ -162,7 +162,8 @@ export default function SecaoFilaTrabalhos() {
   }
 
   return (
-    <Box data-secao="fila-trabalhos">
+    // Enquanto a primeira leitura não volta, o selo diz "Conferindo..." e a seção fica ocupada.
+    <Box data-secao="fila-trabalhos" aria-busy={!dados && !erro}>
       <Acordeao
         titulo="Fila de processamento"
         resumo={

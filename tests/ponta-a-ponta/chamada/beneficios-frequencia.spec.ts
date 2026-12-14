@@ -112,10 +112,13 @@ for (const largura of [320, 390, 800, 1280]) {
     await dialogo.getByRole("button", { name: "Aplicar ao rascunho" }).click();
     const aviso = page.getByText("Benefício adicionado ao rascunho.", { exact: true });
     await expect(aviso).toBeVisible();
-    await page.getByRole("button", { name: "Revisar alterações", exact: true }).click({
-      trial: true,
-      timeout: 2_000,
-    });
+    await page
+      .getByRole("banner")
+      .getByRole("button", { name: /^Salvar(?: alterações)?$/ })
+      .click({
+        trial: true,
+        timeout: 2_000,
+      });
     await page.getByRole("button", { name: "Descartar", exact: true }).click({
       trial: true,
       timeout: 2_000,
@@ -166,10 +169,13 @@ test("a regra criada e editada na Gestão muda o alerta mostrado na Chamada", as
   const avisoRascunho = page.getByText("Benefício adicionado ao rascunho.", { exact: true });
   await expect(avisoRascunho).toBeVisible();
   // O aviso não pode bloquear o salvamento enquanto permanece visível.
-  await page.getByRole("button", { name: "Revisar alterações", exact: true }).click({
-    trial: true,
-    timeout: 2_000,
-  });
+  await page
+    .getByRole("banner")
+    .getByRole("button", { name: /^Salvar(?: alterações)?$/ })
+    .click({
+      trial: true,
+      timeout: 2_000,
+    });
   await expect(avisoRascunho).toBeVisible();
   await salvarConfiguracoes(page);
   await expect(secao.getByText(NOME_BENEFICIO)).toBeVisible();
@@ -183,11 +189,10 @@ test("a regra criada e editada na Gestão muda o alerta mostrado na Chamada", as
   await expect(botaoMuitas).toBeVisible();
   await expect(botaoUma).toBeVisible();
   await botaoMuitas.click();
-  const painel = page.locator(".MuiPopover-paper:visible").first();
-  const detalhe = painel
-    .locator("[data-aviso-beneficio]")
-    .filter({ hasText: "Frequência estimada" })
-    .first();
+  const painel = muitas.getByRole("dialog", {
+    name: new RegExp(`^(?:Benefícios|${NOME_BENEFICIO})$`),
+  });
+  const detalhe = painel.locator("[data-aviso-beneficio]").filter({ hasText: "Mínimo 99%" });
   await expect(detalhe.getByText(/^5 de \d+ aulas$/)).toBeVisible();
   await expect(detalhe.getByText("Frequência estimada")).toBeVisible();
   await expect(detalhe.getByText("5 aulas acima do limite.", { exact: true })).toBeVisible();
@@ -213,7 +218,8 @@ test("a regra criada e editada na Gestão muda o alerta mostrado na Chamada", as
     .toBe(true);
 
   // Se o painel rolar, cada informação continua alcançável dentro de sua área visível.
-  const posicaoInicial = await painel.evaluate((elemento) => elemento.scrollTop);
+  const rolavel = painel.locator('[data-slot="popover-content"]');
+  const posicaoInicial = await rolavel.evaluate((elemento) => elemento.scrollTop);
   for (const texto of [
     detalhe.getByText(/^5 de \d+ aulas$/),
     detalhe.getByText("Frequência estimada"),
@@ -225,19 +231,21 @@ test("a regra criada e editada na Gestão muda o alerta mostrado na Chamada", as
     await expect
       .poll(async () => {
         const { caixa, area } = await texto.evaluate((elemento) => {
-          const painel = elemento.closest<HTMLElement>(".MuiPopover-paper");
-          if (!painel) throw new Error("Conteúdo fora do popover");
+          const areaRolavel = elemento.closest<HTMLElement>('[data-slot="popover-content"]');
+          const dialogo = areaRolavel?.closest("dialog");
+          if (!areaRolavel || !dialogo) throw new Error("Conteúdo fora do popover");
           const r = elemento.getBoundingClientRect();
-          const p = painel.getBoundingClientRect();
-          const left = p.left + painel.clientLeft;
-          const top = p.top + painel.clientTop;
+          const p = areaRolavel.getBoundingClientRect();
+          const d = dialogo.getBoundingClientRect();
+          const left = p.left + areaRolavel.clientLeft;
+          const top = p.top + areaRolavel.clientTop;
           return {
             caixa: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
             area: {
-              left: Math.max(0, left),
-              top: Math.max(0, top),
-              right: Math.min(innerWidth, left + painel.clientWidth),
-              bottom: Math.min(innerHeight, top + painel.clientHeight),
+              left: Math.max(0, d.left, left),
+              top: Math.max(0, d.top, top),
+              right: Math.min(innerWidth, d.right, left + areaRolavel.clientWidth),
+              bottom: Math.min(innerHeight, d.bottom, top + areaRolavel.clientHeight),
             },
           };
         });
@@ -245,14 +253,15 @@ test("a regra criada e editada na Gestão muda o alerta mostrado na Chamada", as
       })
       .toBe(true);
   }
-  await painel.evaluate((elemento, posicao) => {
+  await rolavel.evaluate((elemento, posicao) => {
     elemento.scrollTop = posicao;
   }, posicaoInicial);
   await painel.screenshot({ path: test.info().outputPath("aviso-frequencia-resumido.png") });
   await page.keyboard.press("Escape");
   await botaoUma.click();
-  await expect(painel.getByText(NOME_BENEFICIO, { exact: true })).toBeVisible();
-  await expect(painel.getByText(/Mínimo 99%/)).toBeVisible();
+  const painelUma = uma.getByRole("dialog", { name: NOME_BENEFICIO, exact: true });
+  await expect(painelUma.getByText(NOME_BENEFICIO, { exact: true })).toBeVisible();
+  await expect(painelUma.getByText(/Mínimo 99%/)).toBeVisible();
   await page.keyboard.press("Escape");
 
   // Um feriado no fim do mês muda o percentual com a Chamada já montada,

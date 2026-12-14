@@ -9,7 +9,8 @@ import {
 } from "@/components/gestao/destinos-gestao";
 import type { DestinoRelatorios } from "@/components/relatorios/navegacao-relatorios";
 import { feriadoNaData, type Feriado } from "@/domain/calendario-letivo";
-import type { Frequencia, Turma } from "@/domain/frequencia";
+import { alunoDesistenteNoDia, type Aluno, type Frequencia, type Turma } from "@/domain/frequencia";
+import { coberturaDoDia } from "@/domain/relatorios";
 import { ehSomenteConsulta, temCapacidade, type Identidade } from "@/domain/usuarios";
 
 export type DestinoFolhaMais =
@@ -98,11 +99,26 @@ export interface EntradaContextoFolhaMais {
   saidaAntecipada: boolean;
   feriados: readonly Feriado[];
   turmas: readonly Turma[];
-  frequencias: readonly Frequencia[];
+  alunos: readonly Aluno[];
+  /** Frequências do mês corrente; null quando não há uma leitura confirmada. */
+  frequencias: readonly Frequencia[] | null;
   pendenteParcial: boolean;
   pendenteHorarios: boolean;
   pendenteConfiguracao: boolean;
   rascunhoChamada: boolean;
+}
+
+export interface LeituraMensalDeFrequencias {
+  mes: string;
+  frequencias: readonly Frequencia[];
+}
+
+export function manterLeituraDoMesCorrente(
+  anterior: LeituraMensalDeFrequencias | null,
+  mesCorrente: string,
+  leitura: LeituraMensalDeFrequencias,
+): LeituraMensalDeFrequencias | null {
+  return leitura.mes === mesCorrente ? leitura : anterior;
 }
 
 function rotuloDaData(dia: string): string {
@@ -248,16 +264,6 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
   }
 
   const feriado = feriadoNaData(entrada.feriados, entrada.diaCorrente);
-  const idsTurmas = new Set(entrada.turmas.map((turma) => turma.id));
-  const registradas = new Set(
-    entrada.frequencias
-      .filter(
-        (frequencia) => frequencia.dia === entrada.diaCorrente && idsTurmas.has(frequencia.turmaId),
-      )
-      .map((frequencia) => frequencia.turmaId),
-  );
-  const faltante = entrada.turmas.find((turma) => !registradas.has(turma.id));
-
   let cartao: CartaoContextoFolha | null = null;
   if (entrada.pendenteParcial) {
     cartao = {
@@ -271,7 +277,12 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
       tipo: "rascunho",
       titulo: "Rascunho aguardando envio",
       texto: "Há alterações não salvas na Gestão.",
-      destino: { visao: "gestao", cadastro: entrada.cadastroAtual },
+      destino: ehAdmin
+        ? {
+            visao: "gestao",
+            configuracao: entrada.pendenteHorarios ? "aulas" : entrada.destinoConfiguracoesAtual,
+          }
+        : { visao: "horarios" },
     };
   } else if (entrada.rascunhoChamada) {
     cartao = {
@@ -286,21 +297,27 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
       titulo: "Hoje é feriado",
       texto: feriado.nome,
     };
-  } else if (podeOperar && !somenteConsulta && faltante) {
-    const total = entrada.turmas.length;
-    const feitas = registradas.size;
-    cartao = {
-      tipo: "chamada-hoje",
-      titulo: "Chamada de hoje",
-      texto:
-        total === 1
-          ? `${feitas} de ${total} turma já chamada hoje`
-          : `${feitas} de ${total} turmas já chamadas hoje`,
-      destino: {
-        visao: "chamada",
-        alvoChamada: { dia: entrada.diaCorrente, turmaId: faltante.id },
-      },
-    };
+  } else if (podeOperar && !somenteConsulta && entrada.frequencias !== null) {
+    const dia = entrada.diaCorrente;
+    const cobertura = coberturaDoDia(
+      [...entrada.turmas],
+      entrada.alunos.filter((aluno) => !alunoDesistenteNoDia(aluno, dia)),
+      entrada.frequencias.filter((frequencia) => frequencia.dia === dia),
+    );
+    const [faltante] = cobertura.turmasPendentes;
+    if (faltante) {
+      const total = cobertura.turmas.length;
+      const feitas = total - cobertura.turmasPendentes.length;
+      cartao = {
+        tipo: "chamada-hoje",
+        titulo: "Chamada de hoje",
+        texto:
+          total === 1
+            ? `${feitas} de ${total} turma já chamada hoje`
+            : `${feitas} de ${total} turmas já chamadas hoje`,
+        destino: { visao: "chamada", alvoChamada: { dia, turmaId: faltante.id } },
+      };
+    }
   }
 
   const rascunhosPendentes =

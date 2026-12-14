@@ -151,8 +151,8 @@ export default function SecaoInfrequencia({ configuracoes, onMudar }: Props) {
             <Box
               sx={(tema) => ({
                 ...CAIXA_FAIXA,
-                color: tema.vars.palette.alerta.main,
-                backgroundColor: `color-mix(in srgb, ${tema.vars.palette.alerta.main} 12%, transparent)`,
+                color: tema.vars.palette.alerta.texto,
+                backgroundColor: tema.vars.palette.alerta.fraco,
               })}
             >
               <Typography

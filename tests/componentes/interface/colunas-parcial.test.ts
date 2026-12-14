@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { chromium, type Browser } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import type { RegistroPersonalizado } from "@/domain/frequencia-personalizada";
 
 const requireVitest = createRequire(import.meta.url);
 const caminho = requireVitest.resolve("vite", {
@@ -19,7 +20,7 @@ let cache: string;
 
 const LARGURA_TABELA = 768;
 const LARGURA_PAINEL = 576;
-const LARGURA_FILTROS = 544;
+const LARGURA_PAINEL_COMPLETO = 900;
 
 beforeAll(async () => {
   cache = mkdtempSync(path.join(tmpdir(), "frequenciapp-colunas-"));
@@ -89,16 +90,178 @@ it("mantém nome longo e ação acessíveis na rolagem da tabela", async () => {
   }
 });
 
-it("alinha a tabela no desktop, mantém os cartões no celular e responde à largura do conteúdo", async () => {
-  const falhas: string[] = [];
-  for (const { width, fonte, coluna } of [
-    ...[320, 390, 768, 1024, 1100, 1200, 1440].flatMap((width) =>
-      [16, 20].map((fonte) => ({ width, fonte, coluna: 0 })),
-    ),
-    ...[16, 20].flatMap((fonte) =>
-      [480, 768, 964].map((coluna) => ({ width: 1440, fonte, coluna })),
-    ),
-  ]) {
+for (const { width, layout } of [
+  { width: 1440, layout: "tabela" },
+  { width: 390, layout: "cartoes" },
+]) {
+  it(`edita e confirma remoção pelo menu da Parcial em ${layout}`, async () => {
+    const toque = layout === "cartoes";
+    const page = await navegador.newPage({ viewport: { width, height: 850 }, hasTouch: toque });
+    try {
+      const pedidosDeRemocao: unknown[] = [];
+      let removido = false;
+      const base = {
+        dia: "2026-10-27",
+        turmaId: "turma",
+        turmaNome: "1º ano A",
+        registradoSeduc: false,
+        registradoSeducEm: null,
+        registradoSeducPorNome: null,
+        revisao: 3,
+        criadoEm: "2026-10-27T12:00:00Z",
+        atualizadoEm: "2026-10-27T12:00:00Z",
+      };
+      const registros: RegistroPersonalizado[] = [
+        {
+          ...base,
+          tipo: "CHAMADA",
+          id: "registro-diario",
+          alunoId: "aluno-0",
+          alunoNome: "Aluno Presente",
+          marca: "P",
+          descricao: "Presente",
+          justificativas: [],
+          revisaoSeduc: 1,
+        },
+        {
+          ...base,
+          tipo: "SAIDA",
+          id: "registro-saida",
+          alunoId: "aluno-1",
+          alunoNome: "Aluno Justificado",
+          aulas: [1],
+          horario: "08:00",
+          observacao: null,
+          aulasConferiveis: true,
+          assinatura: "assinatura-sintetica",
+          revisaoSeduc: 1,
+        },
+        {
+          ...base,
+          tipo: "AULAS",
+          id: "registro-parcial",
+          alunoId: "aluno-2",
+          alunoNome: "Aluno Parcial",
+          turno: null,
+          aulas: [1, 2],
+          observacao: null,
+        },
+      ];
+      await page.route("**/api/**", async (route) => {
+        const pedido = route.request();
+        const caminho = new URL(pedido.url()).pathname;
+        if (
+          caminho === "/api/frequencias-parciais/registro-parcial" &&
+          pedido.method() === "DELETE"
+        ) {
+          pedidosDeRemocao.push(pedido.postDataJSON());
+          removido = true;
+          return route.fulfill({ json: { revisarChamada: null } });
+        }
+        if (pedido.method() !== "GET") return route.abort();
+        if (caminho === "/api/frequencias-personalizadas")
+          return route.fulfill({
+            json: { registros: removido ? registros.slice(0, 2) : registros },
+          });
+        if (caminho === "/api/planilha-parcial/estado")
+          return route.fulfill({ json: { podeEnviar: false, planilhaNome: null } });
+        if (caminho === "/api/configuracoes/justificativas")
+          return route.fulfill({ json: { justificativas: [] } });
+        return route.abort();
+      });
+
+      await page.goto(url);
+      const secao = page.getByTestId("chamada-parcial");
+      await expect.poll(() => secao.getAttribute("data-layout")).toBe(layout);
+      const linha = secao.getByTestId("parcial-aluno-aluno-2");
+      const gatilho = linha.getByRole("button", { name: "Ações de Aluno Parcial", exact: true });
+      const menu = page.getByRole("menu", { name: "Ações de Aluno Parcial", exact: true });
+      const seduc = linha.getByRole("switch", { name: "Registro na Seduc: Aluno Parcial" });
+      await seduc.waitFor();
+      expect(await gatilho.count()).toBe(1);
+      expect(await linha.getByRole("button").count()).toBe(1);
+      expect(await seduc.isEnabled()).toBe(true);
+      expect(await menu.count()).toBe(0);
+
+      const abrirMenu = async () => {
+        if (toque) await gatilho.tap();
+        else await gatilho.press("Enter");
+        await menu.waitFor();
+      };
+      await abrirMenu();
+      const editar = menu.getByRole("menuitem", { name: "Editar", exact: true });
+      const remover = menu.getByRole("menuitem", { name: "Remover", exact: true });
+      expect(await menu.getByRole("menuitem").count()).toBe(2);
+      expect(await editar.isEnabled()).toBe(true);
+      expect(await remover.isEnabled()).toBe(true);
+      if (toque) await editar.tap();
+      else await editar.press("Enter");
+      const editor = page.getByRole("dialog", { name: "Editar frequência parcial", exact: true });
+      await editor.waitFor();
+      expect(await editor.locator("#parcial-aluno").textContent()).toBe("Aluno Parcial");
+      await editor.getByRole("button", { name: "Cancelar", exact: true }).click();
+      await editor.waitFor({ state: "hidden" });
+      await expect
+        .poll(() => gatilho.evaluate((botao) => botao === document.activeElement))
+        .toBe(true);
+
+      const confirmarRemocao = page.getByRole("alertdialog", {
+        name: "Remover a frequência parcial?",
+      });
+      const cancelar = confirmarRemocao.getByRole("button", { name: "Cancelar", exact: true });
+      await abrirMenu();
+      if (toque) await remover.tap();
+      else await remover.press("Enter");
+      await cancelar.waitFor();
+      expect(await cancelar.evaluate((botao) => botao === document.activeElement)).toBe(true);
+      expect(await confirmarRemocao.textContent()).toContain("O registro de Aluno Parcial");
+      expect(pedidosDeRemocao).toEqual([]);
+      await cancelar.click();
+      await confirmarRemocao.waitFor({ state: "hidden" });
+      await expect
+        .poll(() => gatilho.evaluate((botao) => botao === document.activeElement))
+        .toBe(true);
+      expect(pedidosDeRemocao).toEqual([]);
+
+      await abrirMenu();
+      await remover.click();
+      await confirmarRemocao.getByRole("button", { name: "Remover", exact: true }).click();
+      await confirmarRemocao.waitFor({ state: "hidden" });
+      await linha
+        .getByRole("button", { name: "Registrar frequência parcial de Aluno Parcial" })
+        .waitFor();
+      expect(pedidosDeRemocao).toEqual([{ revisao: 3 }]);
+      expect(await seduc.count()).toBe(0);
+      expect(await gatilho.count()).toBe(0);
+      const alunos = secao.getByRole("region", { name: "Alunos da chamada parcial" });
+      await expect
+        .poll(() => alunos.evaluate((regiao) => regiao === document.activeElement))
+        .toBe(true);
+
+      for (const nome of ["Aluno Presente", "Aluno Justificado"]) {
+        expect(
+          await secao.getByRole("button", { name: `Ações de ${nome}`, exact: true }).count(),
+        ).toBe(0);
+        expect(
+          await secao
+            .getByRole("button", { name: `Editar frequência parcial de ${nome}`, exact: true })
+            .isEnabled(),
+        ).toBe(true);
+      }
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+for (const { width, fonte, coluna } of [
+  ...[320, 390, 768, 1024, 1100, 1200, 1440].flatMap((width) =>
+    [16, 20].map((fonte) => ({ width, fonte, coluna: 0 })),
+  ),
+  ...[16, 20].flatMap((fonte) => [480, 768, 964].map((coluna) => ({ width: 1440, fonte, coluna }))),
+]) {
+  it(`alinha a Chamada Parcial a ${width}px, fonte ${fonte}px, coluna ${coluna || "inteira"}`, async () => {
+    const falhas: string[] = [];
     for (const tema of ["light", "dark"] as const) {
       const page = await navegador.newPage({ viewport: { width, height: 900 } });
       try {
@@ -194,11 +357,11 @@ it("alinha a tabela no desktop, mantém os cartões no celular e responde à lar
         expect(await page.getByRole("switch", { name: /Registro na Seduc: Aluno/ }).count()).toBe(
           2,
         );
-        expect(
-          await page
-            .getByRole("button", { name: "Remover frequência parcial de Aluno Parcial" })
-            .count(),
-        ).toBe(1);
+        const acoesParcial = page.getByRole("button", {
+          name: "Ações de Aluno Parcial",
+          exact: true,
+        });
+        expect(await acoesParcial.count()).toBe(1);
         await page.evaluate(() => document.fonts.ready);
 
         const secao = page.getByTestId("chamada-parcial");
@@ -212,7 +375,7 @@ it("alinha a tabela no desktop, mantém os cartões no celular e responde à lar
         expect(medidas.largura).toBeGreaterThan(0);
 
         const erros = await page.evaluate(
-          ({ larguraTabela, larguraPainel, larguraFiltros }) => {
+          ({ larguraTabela, larguraPainel, larguraPainelCompleto }) => {
             const erros: string[] = [];
             const no = document.querySelector('[data-testid="chamada-parcial"]');
             if (!(no instanceof HTMLElement)) return ["Seção ausente"];
@@ -238,46 +401,45 @@ it("alinha a tabela no desktop, mantém os cartões no celular e responde à lar
             const painelTurma = campo(turma);
             const painelData = campo(data);
             const painelBusca = campo(busca) ?? busca?.closest(".MuiTextField-root") ?? null;
-            const painelFiltro = filtro?.closest(".MuiInputBase-root") ?? null;
+            const painelFiltro = campo(filtro);
             if (!turma || !data || !busca || !filtro || !painelTurma || !painelData)
               return ["Controles da chamada parcial ausentes"];
             if (!painelBusca || !painelFiltro) return ["Busca ou filtro ausentes"];
 
-            const painel = painelTurma.closest(".MuiPaper-root");
-            const filtros = painelBusca.closest('[aria-label="Alunos da chamada parcial"]');
-            if (!painel || !filtros) return ["Painéis ausentes"];
-            if (
-              !dentro(caixa(painelTurma), caixa(painel)) ||
-              !dentro(caixa(painelData), caixa(painel))
-            )
-              erros.push("Turma ou data fora do painel");
-            if (
-              !dentro(caixa(painelBusca), caixa(filtros)) ||
-              !dentro(caixa(painelFiltro), caixa(filtros))
-            )
-              erros.push("Busca ou filtro fora do painel");
-
-            const a = caixa(painelTurma);
-            const b = caixa(painelData);
-            if (largura >= larguraPainel ? b.left < a.right - 1 : b.top < a.bottom - 1)
-              erros.push("Turma e data não se adaptaram à largura do painel");
+            const painel = no.querySelector('[aria-label="Filtros da chamada parcial"]');
+            if (!painel) return ["Painel de filtros ausente"];
+            const turmaCaixa = caixa(painelTurma);
+            const dataCaixa = caixa(painelData);
             const buscaCaixa = caixa(painelBusca);
             const filtroCaixa = caixa(painelFiltro);
-            if (
-              largura >= larguraFiltros
-                ? filtroCaixa.left < buscaCaixa.right - 1
-                : filtroCaixa.top < buscaCaixa.bottom - 1
-            )
-              erros.push("Busca e filtro não se adaptaram à largura do painel");
+            const controles = [turmaCaixa, dataCaixa, buscaCaixa, filtroCaixa];
+            if (controles.some((controle) => !dentro(controle, caixa(painel))))
+              erros.push("Controle fora do painel de filtros");
+            if (controles.some((a, i) => controles.slice(i + 1).some((b) => colidem(a, b))))
+              erros.push("Controles sobrepostos no painel de filtros");
+            const naMesmaLinha = (a: DOMRect, b: DOMRect) =>
+              b.left >= a.right - 1 && Math.abs(a.bottom - b.bottom) <= 1;
+            if (largura >= larguraPainel) {
+              if (!naMesmaLinha(turmaCaixa, dataCaixa) || !naMesmaLinha(buscaCaixa, filtroCaixa))
+                erros.push("Os pares de controles não se alinham");
+              if (largura >= larguraPainelCompleto) {
+                if (!naMesmaLinha(dataCaixa, buscaCaixa))
+                  erros.push("Os quatro controles não ocupam a mesma linha");
+              } else if (buscaCaixa.top < Math.max(turmaCaixa.bottom, dataCaixa.bottom) - 1) {
+                erros.push("Busca e situação não ocupam a segunda linha");
+              }
+            } else if (controles.slice(1).some((b, i) => b.top < (controles[i]?.bottom ?? 0) - 1)) {
+              erros.push("Controles não empilham na ordem de leitura");
+            }
 
             const primeiraLinha = no.querySelector('[data-testid="parcial-aluno-aluno-0"]');
             if (!primeiraLinha) return ["Primeiro aluno ausente"];
             if (
-              largura < larguraFiltros &&
+              largura < larguraPainel &&
               getComputedStyle(document.documentElement).fontSize === "16px"
             ) {
-              const distancia = caixa(primeiraLinha).top - filtroCaixa.bottom;
-              if (distancia > 48) erros.push(`Filtro distante do primeiro aluno: ${distancia}px`);
+              const distancia = caixa(primeiraLinha).top - caixa(painel).bottom;
+              if (distancia > 48) erros.push(`Painel distante do primeiro aluno: ${distancia}px`);
             }
 
             if (largura >= larguraTabela) {
@@ -389,27 +551,38 @@ it("alinha a tabela no desktop, mantém os cartões no celular e responde à lar
                 const tituloCaixa = caixa(titulo);
                 const chipCaixa = caixa(chip);
                 const blocoAcoes = botoes[0]?.parentElement;
-                if (blocoAcoes) {
+                if (!blocoAcoes) {
+                  erros.push(`Ações ausentes em ${titulo.textContent}`);
+                } else {
                   if (!dentro(caixa(blocoAcoes), caixa(item)))
                     erros.push(`Ações fora do cartão em ${titulo.textContent}`);
-                  if (caixa(blocoAcoes).left < tituloCaixa.right - 1)
-                    erros.push(`Ações não ficam à direita em ${titulo.textContent}`);
+                  if (
+                    caixa(blocoAcoes).top <
+                    Math.max(
+                      tituloCaixa.bottom,
+                      chipCaixa.bottom,
+                      chave ? caixa(chave).bottom : 0,
+                    ) -
+                      1
+                  )
+                    erros.push(`Ações sobrepõem o conteúdo em ${titulo.textContent}`);
                 }
-                if (chipCaixa.top < tituloCaixa.bottom - 1)
-                  erros.push(`Situação não fica abaixo do nome em ${titulo.textContent}`);
-                if (chave && caixa(chave).top < chipCaixa.bottom - 1)
+                if (colidem(tituloCaixa, chipCaixa))
+                  erros.push(`Situação sobrepõe o nome em ${titulo.textContent}`);
+                if (chave && caixa(chave).top < Math.max(tituloCaixa.bottom, chipCaixa.bottom) - 1)
                   erros.push(`Chave não fica abaixo da situação em ${titulo.textContent}`);
               }
             }
 
-            if (document.documentElement.scrollWidth > document.documentElement.clientWidth + 1)
-              erros.push("Overflow horizontal da página");
+            const { clientWidth, scrollWidth } = document.documentElement;
+            if (scrollWidth > clientWidth + 1)
+              erros.push(`Overflow horizontal da página: ${scrollWidth}/${clientWidth}`);
             return erros;
           },
           {
             larguraTabela: LARGURA_TABELA,
             larguraPainel: LARGURA_PAINEL,
-            larguraFiltros: LARGURA_FILTROS,
+            larguraPainelCompleto: LARGURA_PAINEL_COMPLETO,
           },
         );
         falhas.push(
@@ -457,16 +630,21 @@ it("alinha a tabela no desktop, mantém os cartões no celular e responde à lar
           !coluna
         ) {
           const alunos = page.getByRole("region", { name: "Alunos da chamada parcial" });
-          const busca = alunos.getByRole("searchbox", { name: "Buscar aluno" });
+          const busca = page
+            .getByRole("region", { name: "Filtros da chamada parcial" })
+            .getByRole("searchbox", { name: "Buscar aluno" });
           await busca.fill("sem correspondência");
           await alunos.getByText("Nenhum aluno encontrado com estes filtros.").waitFor();
           expect(await alunos.getByText("0 alunos", { exact: true }).count()).toBe(1);
           await alunos.getByRole("button", { name: "Ver todos" }).click();
           expect(await busca.inputValue()).toBe("");
           expect(await alunos.getByText("5 alunos", { exact: true }).count()).toBe(1);
-          await page
-            .getByRole("button", { name: "Editar frequência parcial de Aluno Parcial" })
-            .click();
+          const menuParcial = page.getByRole("menu", {
+            name: "Ações de Aluno Parcial",
+            exact: true,
+          });
+          await acoesParcial.click();
+          await menuParcial.getByRole("menuitem", { name: "Editar", exact: true }).click();
           const dialogo = page.getByRole("dialog");
           await dialogo.getByRole("heading", { name: "Editar frequência parcial" }).waitFor();
           await dialogo.getByRole("button", { name: "Cancelar" }).click();
@@ -475,18 +653,31 @@ it("alinha a tabela no desktop, mantém os cartões no celular e responde à lar
             .click();
           await dialogo.getByRole("heading", { name: "Registrar frequência parcial" }).waitFor();
           await dialogo.getByRole("button", { name: "Cancelar" }).click();
-          await page
-            .getByRole("button", { name: "Remover frequência parcial de Aluno Parcial" })
-            .click();
+          await acoesParcial.click();
+          await menuParcial.getByRole("menuitem", { name: "Remover", exact: true }).click();
           const alerta = page.getByRole("alertdialog");
           await alerta.getByText(/O registro de Aluno Parcial/).waitFor();
           await alerta.getByRole("button", { name: "Cancelar" }).click();
-          await page
-            .getByRole("button", { name: "Remover frequência parcial de Aluno Parcial" })
-            .waitFor({ state: "visible" });
+          await acoesParcial.waitFor({ state: "visible" });
           const chave = page.getByRole("switch", { name: "Registro na Seduc: Aluno Justificado" });
-          await chave.click();
+          const medirAlvo = () =>
+            chave.evaluate((input) => {
+              const controle = input.closest(".MuiSwitch-root");
+              if (!controle) throw new Error("Interruptor sem contêiner");
+              const alvo = input.getBoundingClientRect();
+              const caixa = controle.getBoundingClientRect();
+              return {
+                largura: alvo.width,
+                altura: alvo.height,
+                esquerda: alvo.left - caixa.left,
+                direita: caixa.right - alvo.right,
+              };
+            });
+          const alvoEsperado = { largura: 48, altura: 48, esquerda: 0, direita: 0 };
+          expect(await medirAlvo()).toEqual(alvoEsperado);
+          await chave.click({ position: { x: 46, y: 24 } });
           await expect.poll(() => chave.isChecked()).toBe(true);
+          expect(await medirAlvo()).toEqual(alvoEsperado);
           expect(confirmacoes).toEqual([
             {
               dia: "2026-10-27",
@@ -502,6 +693,6 @@ it("alinha a tabela no desktop, mantém os cartões no celular e responde à lar
         await page.close();
       }
     }
-  }
-  expect(falhas).toEqual([]);
-}, 180000);
+    expect(falhas).toEqual([]);
+  }, 90000);
+}

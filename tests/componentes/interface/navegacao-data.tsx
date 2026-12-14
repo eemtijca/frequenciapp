@@ -13,6 +13,8 @@ import VistaGrade from "@/components/grade/vista-grade";
 import VistaMovimentacoes from "@/components/relatorios/vista-movimentacoes";
 import VistaPainel from "@/components/painel/vista-painel";
 import VistaFrequencia from "@/components/chamada/vista-frequencia";
+import { LayoutConteudo } from "@/components/layout/layout-conteudo";
+import { TOKENS_LAYOUT } from "@/theme/layout";
 import {
   DestinoSessao,
   ProvedorTransicaoSessao,
@@ -128,16 +130,34 @@ function ChamadaComMarcas({
   aoSalvar = vazio,
   historica = false,
   ativo = true,
+  inicios = [],
+  maisTurmas = false,
+  diaCorrente = "2026-11-25",
 }: {
   aoSalvar?: typeof vazio;
   historica?: boolean;
   ativo?: boolean;
+  inicios?: string[];
+  maisTurmas?: boolean;
+  diaCorrente?: string;
 }) {
+  const horarios = inicios.map((inicio, indice) => ({
+    id: `aula-${indice}`,
+    turmaId: turma.id,
+    ordem: indice + 1,
+    inicio,
+    fim: indice === 0 ? "12:30" : "14:00",
+    diasSemana: [3],
+    ativo: true,
+  }));
   return (
     <VistaFrequencia
       {...comum}
-      diaCorrente="2026-11-25"
-      turmas={[turma]}
+      diaCorrente={diaCorrente}
+      turmas={[
+        inicios.length > 0 ? { ...turma, horarios } : turma,
+        ...(maisTurmas ? [{ ...turma, id: "turma-b", nome: "B", rotulo: "1º ano B" }] : []),
+      ]}
       alunos={[
         {
           id: "aluno",
@@ -233,7 +253,33 @@ function ChamadaComTrocaDeSessao() {
   );
 }
 
+function PainelDiarioFixture() {
+  const [diasEncaminhados, setDiasEncaminhados] = useState<string[]>([]);
+  const opcoes = new URLSearchParams(location.search);
+  return (
+    <>
+      <VistaPainel
+        {...comum}
+        diaCorrente="2026-11-25"
+        ativo
+        mes={opcoes.get("mes") ?? "2026-11"}
+        series={[{ id: turma.serieId, nome: turma.serieNome, ordem: 1 }]}
+        turmas={[turma]}
+        frequencias={[]}
+        saidas={[]}
+        configuracoes={CONFIGURACOES_PADRAO}
+        podeOperar={!opcoes.has("consulta")}
+        onRecarregar={vazio}
+        onRecarregarConfiguracoes={vazio}
+        onAbrirPendencias={(dia) => setDiasEncaminhados((dias) => [...dias, dia])}
+      />
+      <output aria-label="Dias encaminhados à Parcial">{diasEncaminhados.join(", ")}</output>
+    </>
+  );
+}
+
 const telas = {
+  "painel-diario": <PainelDiarioFixture />,
   "avisos-sobre": (
     <EscopoAvisosDaSessao autenticado>
       <AvisosESobre />
@@ -241,6 +287,10 @@ const telas = {
   ),
   "aviso-pwa": <RegistroPwa />,
   "chamada-marcas": <ChamadaComMarcas />,
+  "chamada-seletores": <ChamadaComMarcas maisTurmas />,
+  "chamada-largura-semana": <ChamadaComMarcas diaCorrente="2026-12-13" maisTurmas />,
+  "chamada-meio-dia": <ChamadaComMarcas inicios={["11:50"]} />,
+  "chamada-dois-turnos": <ChamadaComMarcas inicios={["11:50", "13:00"]} />,
   "chamada-historica": <ChamadaComMarcas historica />,
   "chamada-avisos": <ChamadaComTrocaDeSessao />,
   "chamada-troca-atividade": <ChamadaComTrocaDeAtividade />,
@@ -371,9 +421,15 @@ createRoot(raiz).render(
       adapterLocale="pt-br"
       localeText={ptBR.components.MuiLocalizationProvider.defaultProps.localeText}
     >
-      <Box component="main" sx={{ p: 2 }}>
-        {telas[tela] ?? telas.painel}
-      </Box>
+      {tela === "chamada-largura-semana" ? (
+        <Box component="main" sx={{ ml: { lg: `${TOKENS_LAYOUT.gaveta}px` } }}>
+          <LayoutConteudo largura="gestao">{telas[tela]}</LayoutConteudo>
+        </Box>
+      ) : (
+        <Box component="main" sx={{ p: 2 }}>
+          {telas[tela] ?? telas.painel}
+        </Box>
+      )}
     </LocalizationProvider>
   </ThemeProvider>,
 );

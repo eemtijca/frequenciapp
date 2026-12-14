@@ -227,8 +227,9 @@ test.describe("Google Planilhas", () => {
     }
     expect(new Set(corpos.map((corpo) => corpo.turmaOriginalId)).size).toBe(2);
     await page.unroute("**/api/planilha/aplicar");
-    // O X do diálogo também se chama Fechar; o do rodapé é o último.
-    await previaGeral.getByRole("button", { name: "Fechar" }).last().click();
+    // Não confundir o botão do rodapé com o "Fechar aviso" na camada do diálogo.
+    await previaGeral.getByRole("button", { name: "Fechar", exact: true }).last().click();
+    await expect(previaGeral).toBeHidden();
 
     // Prévia na Grade, sem enviar.
     await selecionarRelatorio(page, "Grade");

@@ -5,7 +5,6 @@ import Box from "@mui/material/Box";
 import Tooltip from "@mui/material/Tooltip";
 import type { SxProps, Theme } from "@mui/material/styles";
 import { useContextoAtualizacao } from "@/components/atualizacao/contexto-atualizacao";
-import { TOKENS_LAYOUT } from "@/theme/layout";
 import { BotaoIcone, type TamanhoBotao, type VarianteBotao } from "./botao";
 import { Simbolo } from "./simbolo";
 
@@ -44,20 +43,13 @@ export function BotaoAtualizar({
       <Box component="span" sx={{ display: "inline-flex", flexShrink: 0 }}>
         <BotaoIcone
           rotulo={rotulo}
-          icone={<Simbolo nome="refresh" />}
+          icone={<Simbolo nome="refresh" tamanho={18} peso={600} />}
           variante={variante}
           tamanho={tamanho}
           carregando={carregando}
           disabled={!ativo || carregando}
           onClick={() => void executar?.()}
-          sx={[
-            (theme) => ({
-              width: TOKENS_LAYOUT.alvoToque,
-              height: TOKENS_LAYOUT.alvoToque,
-              ...(variante === "contorno" ? { color: theme.vars.palette.text.secondary } : {}),
-            }),
-            ...(Array.isArray(sx) ? sx : [sx]),
-          ]}
+          sx={sx}
         />
       </Box>
     </Tooltip>

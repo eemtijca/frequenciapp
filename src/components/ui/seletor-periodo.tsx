@@ -13,7 +13,6 @@ import {
 } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
-import Chip from "@mui/material/Chip";
 import IconButton from "@mui/material/IconButton";
 import Popover from "@mui/material/Popover";
 import Stack from "@mui/material/Stack";
@@ -31,7 +30,9 @@ import {
   nomeDoMes,
   rotuloMes,
 } from "@/domain/frequencia";
+import { obterRaizFlutuante } from "@/theme/camada-modal";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { cor, raio, tipo } from "@/theme/sistema";
 import { ESTILO_ALVO_TOQUE } from "@/components/ui/mui/alvo-toque";
 import { Simbolo } from "./mui/simbolo";
 
@@ -47,6 +48,12 @@ interface Props {
   rotulo: string;
   detalhe?: string;
   mostrarSelo?: boolean;
+  /** Ícone de calendário antes da data, como no Painel da referência. */
+  comIcone?: boolean;
+  /** Altura do gatilho a partir de lg: 36 px na Chamada e 40 px no Painel. */
+  alturaDesktop?: 36 | 40 | typeof ALTURA_GATILHO;
+  /** O Painel usa a superfície opaca de cartão no seletor de data. */
+  fundoDeCartao?: boolean;
   /** Calendário de segunda a sábado: o domingo não aparece e a navegação o pula. */
   semDomingo?: boolean;
   /** Calendário de segunda a domingo, com dias adjacentes e domingo de resumo. */
@@ -116,6 +123,9 @@ export function SeletorPeriodo({
   rotulo,
   detalhe,
   mostrarSelo = true,
+  comIcone = false,
+  alturaDesktop = ALTURA_GATILHO,
+  fundoDeCartao = false,
   semDomingo = false,
   calendarioSemanal = false,
   onAbertoChange,
@@ -138,8 +148,8 @@ export function SeletorPeriodo({
   const gatilho = useRef<HTMLButtonElement | null>(null);
   const portal = useRef<HTMLDivElement | null>(null);
 
-  // O popover usa um contêiner próprio no body para não esconder o restante da
-  // tela do leitor de tela, já que este seletor é não modal.
+  // O painel não modal tem um contêiner próprio para manter o entorno acessível.
+  // Quando usado dentro de um diálogo, o contêiner acompanha a camada ativa.
   useEffect(() => {
     return () => {
       portal.current?.remove();
@@ -256,7 +266,7 @@ export function SeletorPeriodo({
     if (!portal.current) {
       const elemento = document.createElement("div");
       elemento.dataset.seletorPeriodoPortal = "true";
-      document.body.appendChild(elemento);
+      obterRaizFlutuante()?.appendChild(elemento);
       portal.current = elemento;
     }
     focoPendente.current = true;
@@ -681,17 +691,10 @@ export function SeletorPeriodo({
 
   const conteudoGatilho: ReactNode = (
     <>
-      <Simbolo
-        nome="calendar_month"
-        tamanho={18}
-        sx={{
-          display: { "@": "none", "@176": "block" },
-          flexShrink: 0,
-
-          color: "inherit",
-          opacity: 0.8,
-        }}
-      />
+      {/* Como na referência: data em mono e o selo Hoje em verde de presença. */}
+      {comIcone && (
+        <Simbolo nome="calendar_today" tamanho={18} sx={{ flexShrink: 0, color: cor.primaria }} />
+      )}
       <Box
         component="span"
         className="numerais-tabulares"
@@ -699,7 +702,10 @@ export function SeletorPeriodo({
           maxWidth: "100%",
           minWidth: 0,
           flexShrink: 0,
-          fontWeight: 600,
+          ...tipo.monoMedio,
+          // O controle herda a ampliação do texto; a data mantém a sua família mono.
+          fontSize: "inherit",
+          lineHeight: 18 / 13,
           overflowWrap: "break-word",
           fontVariantNumeric: "tabular-nums",
         }}
@@ -715,7 +721,8 @@ export function SeletorPeriodo({
             maxWidth: "100%",
             minWidth: 0,
             flexShrink: 0,
-            color: "text.secondary",
+            ...tipo.corpoMedio,
+            color: cor.naSuperficieVariante,
             overflowWrap: "break-word",
           }}
         >
@@ -734,18 +741,24 @@ export function SeletorPeriodo({
         </Box>
       )}
       {selo && (
-        <Chip
+        <Box
+          component="span"
           data-selo="true"
-          label={selo}
-          color="primary"
-          size="small"
           sx={{
             maxWidth: "100%",
-            height: 24,
             flexShrink: 0,
-            "& .MuiChip-label": { px: 1, fontSize: 11 },
+            px: "8px",
+            py: "2px",
+            borderRadius: raio.pilula,
+            bgcolor: cor.presente,
+            color: cor.naPresente,
+            ...tipo.rotuloPequeno,
+            whiteSpace: "nowrap",
+            "@media (forced-colors: active)": { border: "1px solid CanvasText" },
           }}
-        />
+        >
+          {selo}
+        </Box>
       )}
     </>
   );
@@ -765,20 +778,21 @@ export function SeletorPeriodo({
           containerType: "inline-size",
           display: "flex",
           width: "100%",
-          minHeight: ALTURA_GATILHO,
+          // Altura da referência no desktop; no celular o alvo segue a regra de toque.
+          minHeight: { xs: TOKENS_LAYOUT.alvoToque, lg: alturaDesktop },
           flexWrap: "wrap",
           alignItems: "center",
           justifyContent: "center",
           columnGap: 1,
           rowGap: 0,
           px: 1.5,
-          py: 0.5,
+          py: "2px",
           border: `1px solid ${paletaDoTema(theme).bordaControle}`,
           borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
-          backgroundColor: "transparent",
+          backgroundColor: fundoDeCartao ? cor.fundoCartao : "transparent",
           color: paletaDoTema(theme).text.primary,
           fontFamily: theme.typography.fontFamily,
-          fontSize: theme.typography.body2.fontSize ?? "0.875rem",
+          fontSize: theme.typography.pxToRem(13),
           fontWeight: 500,
           transition: theme.transitions.create(["background-color", "border-color", "color"], {
             duration: 100,

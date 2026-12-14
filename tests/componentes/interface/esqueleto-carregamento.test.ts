@@ -5,7 +5,8 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { abrirChromium } from "../../apoio/navegador";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 
-const larguras = [320, 904, 905, 960, 1239, 1240] as const;
+const larguras = [320, 640, 768, 905, 1023, 1024, 1440] as const;
+const FUNDO_ESCURO = "rgb(11, 15, 12)";
 const destinoMedidas = process.env.MEDIDAS_ESQUELETO;
 let servidor: ServidorFixture;
 let navegador: Browser;
@@ -92,7 +93,7 @@ for (const largura of larguras) {
         .toBe("dark");
       await expect
         .poll(() => pagina.evaluate(() => getComputedStyle(document.body).backgroundColor))
-        .toBe("rgb(16, 20, 17)");
+        .toBe(FUNDO_ESCURO);
       const medida = await medirEsqueleto(pagina);
       medidas.push(medida);
 
@@ -105,18 +106,18 @@ for (const largura of larguras) {
       expect(medida.tema).toEqual({
         atributoEsquema: "dark",
         colorSchemeComputado: "dark",
-        fundoBody: "rgb(16, 20, 17)",
+        fundoBody: FUNDO_ESCURO,
         prefereEscuro: true,
       });
 
-      const comReserva = largura >= 905;
+      const comReserva = largura >= 1024;
       expect(medida.reserva).toMatchObject({
         x: 0,
         largura: comReserva ? 240 : 0,
         clientWidth: comReserva ? 239 : 0,
         offsetWidth: comReserva ? 240 : 0,
         display: comReserva ? "block" : "none",
-        widthComputado: "240px",
+        widthComputado: comReserva ? "240px" : "100%",
         flexShrink: "0",
       });
       expect(medida.coluna).toMatchObject({

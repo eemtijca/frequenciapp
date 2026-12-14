@@ -29,7 +29,7 @@ interface Props {
 }
 
 export function DialogoCopiarHorarios({ destino, turmas, disabled, onOcupado, onMudanca }: Props) {
-  const { avisarErro, avisarInfo, avisarSucesso } = useAvisosDaSessao();
+  const { avisarInfo, avisarSucesso } = useAvisosDaSessao();
   const [aberto, setAberto] = useState(false);
   const [origemId, setOrigemId] = useState("");
   const [confirmando, setConfirmando] = useState(false);
@@ -73,7 +73,6 @@ export function DialogoCopiarHorarios({ destino, turmas, disabled, onOcupado, on
       setConfirmando(false);
       setErro(excecao instanceof ErroApi ? excecao.message : "Não foi possível copiar a grade.");
       setErroVariante(estadoDeErro(excecao));
-      avisarErro(excecao, { contexto: "Não foi possível copiar a grade." });
     } finally {
       onOcupado(false);
     }

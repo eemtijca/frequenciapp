@@ -12,7 +12,8 @@ import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
 import { TabelaPadrao } from "@/components/layout/tabela-padrao";
 import { EstadoVazio } from "@/components/layout/estado-vazio";
-import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
+import { Botao } from "@/components/ui/mui/botao";
+import { MenuAcoesLinha } from "@/components/ui/mui/menu-acoes-linha";
 import { BarraBusca } from "@/components/ui/mui/barra-busca";
 import { Campo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
@@ -42,12 +43,6 @@ interface Formulario {
   serieId: string;
   nome: string;
 }
-
-const ESPACO_ACOES = 0.5;
-const ALVO_ACAO = {
-  width: TOKENS_LAYOUT.alvoToque,
-  height: TOKENS_LAYOUT.alvoToque,
-} as const;
 
 export default function AbaTurmas({ series, turmas, onMudanca, onOrdenacao }: Props) {
   const { avisarErro, avisarSucesso } = useAvisosDaSessao();
@@ -130,7 +125,6 @@ export default function AbaTurmas({ series, turmas, onMudanca, onOrdenacao }: Pr
     } catch (excecao) {
       setErro(excecao instanceof ErroApi ? excecao.message : "Não foi possível salvar a turma.");
       setErroVariante(estadoDeErro(excecao));
-      avisarErro(excecao, { contexto: "Não foi possível salvar a turma." });
     } finally {
       setEnviando(false);
     }
@@ -234,16 +228,18 @@ export default function AbaTurmas({ series, turmas, onMudanca, onOrdenacao }: Pr
                 <TabelaPadrao caption={`Turmas de ${grupo.serie?.nome ?? "série"}.`}>
                   <TableHead>
                     <TableRow>
-                      <TableCell scope="col">Turma</TableCell>
+                      {/* Alinha a coluna Aulas entre grupos quando há largura disponível,
+                          sem tirar espaço do menu de ações no celular. */}
+                      <TableCell scope="col" sx={{ width: { lg: "40%" } }}>
+                        Turma
+                      </TableCell>
                       <TableCell scope="col">Aulas</TableCell>
                       <TableCell
                         scope="col"
                         align="right"
-                        sx={(tema) => ({
-                          width: {
-                            sm: `calc(${3 * TOKENS_LAYOUT.alvoToque + 2 * TOKENS_LAYOUT.tabela.padding}px + ${tema.spacing(2 * ESPACO_ACOES)})`,
-                          },
-                        })}
+                        sx={{
+                          width: { sm: TOKENS_LAYOUT.alvoToque + 2 * TOKENS_LAYOUT.tabela.padding },
+                        }}
                       >
                         Ações
                       </TableCell>
@@ -270,44 +266,34 @@ export default function AbaTurmas({ series, turmas, onMudanca, onOrdenacao }: Pr
                             )}
                           </TableCell>
                           <TableCell align="right">
-                            <Stack
-                              direction="row"
-                              spacing={ESPACO_ACOES}
-                              useFlexGap
-                              sx={{
-                                justifyContent: "flex-end",
-                                flexWrap: { xs: "wrap", sm: "nowrap" },
-                              }}
-                            >
-                              <BotaoIcone
-                                rotulo={`Horários de ${turma.rotulo}`}
-                                icone={<Simbolo nome="schedule" tamanho={18} />}
-                                variante="texto"
-                                sx={ALVO_ACAO}
-                                onClick={() => {
-                                  setTurmaDasAulas(turma);
-                                  setAulasAberto(true);
-                                }}
-                              />
-                              <BotaoIcone
-                                rotulo={`Editar turma ${turma.rotulo}`}
-                                icone={<Simbolo nome="edit" tamanho={18} />}
-                                variante="texto"
-                                sx={ALVO_ACAO}
-                                onClick={() => abrirEdicao(turma)}
-                              />
-                              <BotaoIcone
-                                rotulo={`Excluir turma ${turma.rotulo}`}
-                                icone={<Simbolo nome="delete" tamanho={18} />}
-                                variante="texto"
-                                sx={[
-                                  ALVO_ACAO,
-                                  (tema) => ({ color: tema.vars.palette.falta.texto }),
-                                ]}
-                                disabled={chaveAtiva === turma.id}
-                                onClick={() => setExcluirAlvo(turma)}
-                              />
-                            </Stack>
+                            <MenuAcoesLinha
+                              rotulo={`Ações de ${turma.rotulo}`}
+                              itens={[
+                                {
+                                  chave: "horarios",
+                                  rotulo: "Horários",
+                                  icone: "schedule",
+                                  executar: () => {
+                                    setTurmaDasAulas(turma);
+                                    setAulasAberto(true);
+                                  },
+                                },
+                                {
+                                  chave: "editar",
+                                  rotulo: "Editar",
+                                  icone: "edit",
+                                  executar: () => abrirEdicao(turma),
+                                },
+                                {
+                                  chave: "excluir",
+                                  rotulo: "Excluir",
+                                  icone: "delete",
+                                  perigo: true,
+                                  desabilitado: chaveAtiva === turma.id,
+                                  executar: () => setExcluirAlvo(turma),
+                                },
+                              ]}
+                            />
                           </TableCell>
                         </TableRow>
                       );

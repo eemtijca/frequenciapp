@@ -70,28 +70,36 @@ const VARIANTES_ESTADO: readonly VarianteEstado[] = [
 ];
 
 describe("Botao", () => {
-  it("mapeia ações principais, neutras, legadas e os dois tamanhos", () => {
+  it("mapeia as variantes para as cores semânticas e diferencia os tamanhos", () => {
     const casos = [
-      ["principal", "MuiButton-contained", "MuiButton-colorPrimary"],
-      ["neutro", "MuiButton-contained", "MuiButton-colorInherit"],
-      ["primario", "MuiButton-contained", "MuiButton-colorInherit"],
-      ["secundario", "MuiButton-contained", "MuiButton-colorSecondary"],
-      ["contorno", "MuiButton-outlined", "MuiButton-colorPrimary"],
-      ["texto", "MuiButton-text", "MuiButton-colorPrimary"],
-      ["destrutivo", "MuiButton-contained", "MuiButton-colorError"],
+      ["principal", "primaria", "naPrimaria"],
+      ["neutro", "fundoControle", "naSuperficie"],
+      ["primario", "fundoControle", "naSuperficie"],
+      ["secundario", "primaria", "naPrimaria"],
+      ["contorno", "fundoControle", "naSuperficie"],
+      ["texto", null, "primaria"],
+      ["destrutivo", "falta", "naFalta"],
+      ["perigo", null, "erro"],
     ] as const;
 
-    for (const [variante, classe, cor] of casos) {
+    for (const [variante, fundo, cor] of casos) {
       const html = renderizar(createElement(Botao, { variante, tamanho: "pequeno" }, "Salvar"));
-      expect(html).toContain(classe);
-      expect(html).toContain(cor);
-      expect(html).toContain("MuiButton-sizeSmall");
+      const estilo = html.split('<style data-emotion="css-global')[0];
+      expect(estilo).toContain(
+        fundo
+          ? `background-color:var(--template-palette-sd-${fundo})`
+          : "background-color:transparent",
+      );
+      expect(estilo).toContain(`color:var(--template-palette-sd-${cor})`);
+      expect(estilo).toContain("font-size:11px");
+      expect(estilo).toContain("<button");
+      expect(estilo).toContain("Salvar");
     }
 
     const medio = renderizar(
       createElement(Botao, { variante: "primario", tamanho: "medio" }, "Salvar"),
     );
-    expect(medio).toContain("MuiButton-sizeMedium");
+    expect(medio.split('<style data-emotion="css-global')[0]).toContain("font-size:12px");
   });
 
   it("expõe o estado de carregamento e bloqueia a interação", () => {
@@ -106,7 +114,7 @@ describe("Botao", () => {
   it("encaminha o href pelo link do Next", () => {
     const html = renderizar(createElement(Botao, { href: "/painel" }, "Painel"));
     expect(html).toMatch(/<a[^>]*href="\/painel"/);
-    expect(html).toContain("MuiButton-root");
+    expect(semEstilos(html)).toContain(">Painel</a>");
   });
 
   it("usa um botão nativo quando recebe apenas onClick", () => {
@@ -125,7 +133,12 @@ describe("Botao", () => {
       }),
     );
     expect(html).toContain('aria-label="Atualizar"');
-    expect(html).toContain("MuiIconButton-sizeMedium");
+    const estilo = html.split('<style data-emotion="css-global')[0];
+    expect(estilo).toContain("width:40px");
+    expect(estilo).toContain("height:40px");
+    expect(estilo).toContain("width:max(100%, 48px)");
+    expect(estilo).toContain("height:max(100%, 48px)");
+    expect(semEstilos(html)).toContain("<button");
   });
 });
 
@@ -174,6 +187,7 @@ describe("Alerta", () => {
     expect(html).toContain('role="alert"');
     expect(html).toContain("MuiAlert-standard");
     expect(html).toContain("MuiAlert-colorWarning");
+    expect(html).toContain('data-simbolo="warning"');
     expect(html).toContain("Atenção");
     expect(html).toContain("Mensagem");
     expect(html).toContain("Ver");
@@ -439,7 +453,7 @@ describe("restrições estáticas das primitivas", () => {
   it("aplica os tokens de botão, cartão, diálogo e alvo de toque", () => {
     const ler = (arquivo: string) => readFileSync(path.join(raiz, arquivo), "utf8");
 
-    expect(ler("botao.tsx")).toContain("TOKENS_LAYOUT.botao");
+    expect(ler("botao.tsx")).toContain('from "@/theme/sistema"');
     expect(ler("botao.tsx")).toContain("ESTILO_ALVO_TOQUE");
     expect(ler("alvo-toque.ts")).toContain("TOKENS_LAYOUT.alvoToque");
     expect(ler("cartao.tsx")).toContain("TOKENS_LAYOUT.cartao");
@@ -449,10 +463,12 @@ describe("restrições estáticas das primitivas", () => {
   it("usa as variáveis do tema nos componentes com cor própria", () => {
     const ler = (arquivo: string) => readFileSync(path.join(raiz, arquivo), "utf8");
 
+    expect(ler("botao.tsx")).toContain('from "@/theme/sistema"');
+    expect(ler("botao.tsx")).toContain("cor.primaria");
+    expect(ler("botao.tsx")).toContain("cor.naPrimaria");
     for (const arquivo of [
       "atualizado-em.tsx",
       "barra-progresso.tsx",
-      "botao.tsx",
       "cartao.tsx",
       "circulo-contagem.tsx",
       "item-legenda-grafico.tsx",

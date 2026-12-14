@@ -14,6 +14,7 @@ import { Acordeao } from "@/components/ui/mui/acordeao";
 import { Dialogo } from "@/components/ui/mui/dialogo";
 import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
 import { Popover, POSICOES_POPOVER } from "@/components/ui/mui/popover";
+import { MenuAcoesLinha } from "@/components/ui/mui/menu-acoes-linha";
 
 const DIRETORIO_OVERLAYS = fileURLToPath(
   new URL("../../../src/components/ui/mui/", import.meta.url),
@@ -69,26 +70,44 @@ describe("diálogo", () => {
     expect(html).not.toContain("Formulário");
   });
 
-  it("declara rótulos, foco contido, retorno de foco e botão de fechar", () => {
-    const texto = fonte("dialogo.tsx");
-    expect(texto).toContain("aria-labelledby={tituloId}");
-    expect(texto).toContain("aria-describedby={descricao ? descricaoId : undefined}");
-    expect(texto).toContain("role={papel}");
-    expect(texto).toContain('papel = "dialog"');
-    expect(texto).toContain("disableEnforceFocus={false}");
-    expect(texto).toContain("disableRestoreFocus={false}");
-    expect(texto).toContain('aria-label="Fechar"');
-    expect(texto).toContain("fullScreen={telaCheia}");
-    expect(texto).toContain('breakpoints.down("sm")');
+  it("vincula título e descrição à superfície nativa sem abrir no servidor", () => {
+    const html = renderizar(
+      criar(
+        Dialogo,
+        {
+          aberto: true,
+          onFechar: () => {},
+          titulo: "Editar turma",
+          descricao: "Escolha a turma",
+        },
+        createElement("p", null, "Formulário"),
+      ),
+    );
+    const tag = html.match(/<dialog\b[^>]*>/)?.[0] ?? "";
+    expect(tag).not.toBe("");
+    expect(tag).not.toMatch(/\sopen(?:[=\s>])/);
+    expect(tag).not.toContain('role="dialog"');
+    expect(html).toContain(`id="${extrairAtributo(tag, "aria-labelledby")}"`);
+    expect(html).toContain(`id="${extrairAtributo(tag, "aria-describedby")}"`);
+    expect(html).toContain('aria-label="Fechar"');
   });
 
-  it("usa as medidas de diálogo do tema e tela cheia no celular", () => {
-    const texto = fonte("dialogo.tsx");
-    expect(texto).toContain("TOKENS_LAYOUT.dialogo.larguraMaxima");
-    expect(texto).toContain("TOKENS_LAYOUT.dialogo.padding");
-    expect(texto).toContain("RAIOS.dialogo");
-    expect(texto).toContain('tamanho === "grande"');
-    expect(TOKENS_LAYOUT.dialogo).toEqual({ larguraMaxima: 560, padding: 24, raio: 16 });
+  it("aplica as medidas do sistema ao diálogo", () => {
+    const html = renderizar(
+      criar(
+        Dialogo,
+        {
+          aberto: true,
+          onFechar: () => {},
+          titulo: "Editar turma",
+        },
+        createElement("p", null, "Formulário"),
+      ),
+    );
+    expect(TOKENS_LAYOUT.dialogo).toEqual({ larguraMaxima: 560, padding: 24, raio: 24 });
+    expect(html).toContain("max-width:560px");
+    expect(html).toContain("padding:24px");
+    expect(html).toContain("border-radius:24px");
   });
 });
 
@@ -106,26 +125,26 @@ describe("diálogo de confirmação", () => {
     expect(html).not.toContain("Excluir turma");
   });
 
-  it("usa alertdialog, ação principal e cancelamento com foco seguro", () => {
-    const texto = fonte("dialogo-confirmacao.tsx");
-    expect(texto).toContain('role="alertdialog"');
-    expect(texto).toContain("aria-labelledby={tituloId}");
-    expect(texto).toContain("aria-describedby={descricao ? descricaoId : undefined}");
-    expect(texto).toContain("disableEnforceFocus={false}");
-    expect(texto).toContain("disableRestoreFocus={false}");
-    expect(texto).toContain("autoFocus");
-    expect(texto).toContain("onCancelar");
-    expect(texto).toContain("onConfirmar");
-    expect(texto).toContain('color={destrutivo ? "error" : "secondary"}');
-  });
-
-  it("bloqueia o fechamento durante a operação e no clique fora", () => {
-    const texto = fonte("dialogo-confirmacao.tsx");
-    expect(texto).toContain('motivo === "backdropClick"');
-    expect(texto).toContain("operacaoEmAndamento ||");
-    expect(texto).toContain('"aria-busy": operacaoEmAndamento');
-    expect(texto.match(/disabled=\{operacaoEmAndamento\}/g)).toHaveLength(2);
-    expect(texto).not.toContain('aria-label="Fechar"');
+  it("preserva o papel de alerta e desativa as duas ações durante a operação", () => {
+    const html = renderizar(
+      criar(DialogoConfirmacao, {
+        aberto: true,
+        titulo: "Excluir turma",
+        descricao: "Revise antes de confirmar",
+        onConfirmar: () => {},
+        onCancelar: () => {},
+        operacaoEmAndamento: true,
+        destrutivo: true,
+      }),
+    );
+    const tag = html.match(/<dialog\b[^>]*>/)?.[0] ?? "";
+    expect(tag).toContain('role="alertdialog"');
+    expect(tag).toContain('aria-busy="true"');
+    expect(tag).toContain('closedby="none"');
+    expect(html).toContain(`id="${extrairAtributo(tag, "aria-labelledby")}"`);
+    expect(html).toContain(`id="${extrairAtributo(tag, "aria-describedby")}"`);
+    expect(html.match(/<button\b[^>]*\sdisabled(?:="")?/g)).toHaveLength(2);
+    expect(html).not.toContain('aria-label="Fechar"');
   });
 });
 
@@ -154,20 +173,36 @@ describe("popover", () => {
     });
   });
 
-  it("preserva âncora, posicionamento, foco e papel de diálogo", () => {
-    const texto = fonte("popover.tsx");
-    expect(texto).toContain("anchorEl={ancora}");
-    expect(texto).toContain("anchorOrigin={origem.anchorOrigin}");
-    expect(texto).toContain("transformOrigin={origem.transformOrigin}");
-    expect(texto).toContain("disableEnforceFocus={false}");
-    expect(texto).toContain("disableRestoreFocus={false}");
-    expect(texto).toContain('role: "dialog"');
-    expect(texto).toContain('"aria-modal": true');
-    expect(texto).toContain('"aria-labelledby": rotuloId');
-    expect(texto).toContain('"aria-describedby": descricaoId');
-    expect(texto).toContain('"aria-label": rotuloId ? undefined : rotuloAcessivel');
-    expect(texto).toContain("tabIndex: -1");
-    expect(texto).toContain("onClose={onFechar}");
+  it("não abre diálogo quando a âncora não está disponível", () => {
+    const html = renderizar(
+      criar(
+        Popover,
+        {
+          aberto: true,
+          ancora: null,
+          onFechar: () => {},
+          rotuloAcessivel: "Filtros",
+        },
+        createElement("p", null, "Opções"),
+      ),
+    );
+    expect(html).not.toContain("<dialog");
+    expect(html).not.toContain("Opções");
+  });
+});
+
+describe("menu de ações de linha", () => {
+  it("expõe um botão que anuncia o menu, sem renderizar as opções quando fechado", () => {
+    const html = renderizar(
+      criar(MenuAcoesLinha, {
+        rotulo: "Ações de Dora Teste",
+        itens: [{ chave: "editar", rotulo: "Editar", executar: () => {} }],
+      }),
+    );
+    expect(html).toContain('aria-label="Ações de Dora Teste"');
+    expect(html).toContain('aria-haspopup="menu"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('role="menuitem"');
   });
 });
 

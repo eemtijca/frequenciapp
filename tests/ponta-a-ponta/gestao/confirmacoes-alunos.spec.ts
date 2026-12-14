@@ -1,6 +1,7 @@
 // Confirmações da Gestão de alunos: desativar, reativar e aplicar origem em massa.
 import { selecionarCadastroGestao } from "../../helpers/categorias-configuracoes";
 import { expect, test, type Page } from "@playwright/test";
+import { escolherAcaoAluno } from "../../helpers/acoes-aluno";
 import { criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import { aguardarHidratacao, trocarVisao } from "../helpers/pagina";
 
@@ -17,23 +18,22 @@ async function abrirAlunos(page: Page) {
 test("confirma desativar e reativar aluno", async ({ page }) => {
   await abrirAlunos(page);
   await page.locator("#busca-gestao-aluno").fill("E2E Aluno Um");
-  await page.getByRole("button", { name: "Desativar E2E Aluno Um", exact: true }).click();
+  const gatilho = await escolherAcaoAluno(page, "E2E Aluno Um", "Desativar");
 
   const desativar = page.getByRole("alertdialog", { name: "Desativar E2E Aluno Um?" });
   await expect(desativar).toBeVisible();
   await desativar.getByRole("button", { name: "Cancelar", exact: true }).click();
   await expect(desativar).toBeHidden();
-  await expect(page.getByRole("button", { name: "Desativar E2E Aluno Um" })).toBeVisible();
+  await expect(gatilho).toBeFocused();
 
-  await page.getByRole("button", { name: "Desativar E2E Aluno Um", exact: true }).click();
+  await escolherAcaoAluno(page, "E2E Aluno Um", "Desativar");
   await page
     .getByRole("alertdialog", { name: "Desativar E2E Aluno Um?" })
     .getByRole("button", { name: "Desativar", exact: true })
     .click();
   await expect(page.getByText("Aluno desativado.", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Reativar E2E Aluno Um" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Reativar E2E Aluno Um", exact: true }).click();
+  await escolherAcaoAluno(page, "E2E Aluno Um", "Reativar");
   await page
     .getByRole("alertdialog", { name: "Reativar E2E Aluno Um?" })
     .getByRole("button", { name: "Reativar", exact: true })

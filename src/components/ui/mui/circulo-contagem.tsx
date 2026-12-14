@@ -1,11 +1,11 @@
 // Círculos de contagem e de valor com os tons de falta, falta justificada,
-// saída e neutro, preservando a leitura por extenso para leitores de tela.
+// presença, saída e neutro, preservando a leitura por extenso para leitores de tela.
 import Avatar from "@mui/material/Avatar";
 import Stack from "@mui/material/Stack";
 import type { SxProps, Theme } from "@mui/material/styles";
 import { numeraisTabulares } from "@/theme/tipografia";
 
-export type TomCirculo = "falta" | "justificada" | "saida" | "neutro";
+export type TomCirculo = "falta" | "justificada" | "presente" | "saida" | "neutro";
 
 const TAMANHO_CONTAGEM = 32;
 const TAMANHO_VALOR = 28;
@@ -50,6 +50,14 @@ function coresDoTom(
         };
   }
 
+  if (tom === "presente") {
+    return {
+      backgroundColor: palette.primary.main,
+      color: palette.primary.contrastText,
+      borderColor: palette.primary.main,
+    };
+  }
+
   return {
     backgroundColor: palette.action.hover,
     color: palette.text.secondary,
@@ -68,6 +76,8 @@ export interface CirculoContagemProps {
 /** Um valor dentro de um círculo, com a sigla visível e o nome por extenso no leitor. */
 export function CirculoContagem({ valor, sigla, tom, singular, plural }: CirculoContagemProps) {
   const legenda = legendaDe(valor, singular, plural);
+  // "3 F" cabe no círculo; "14 FJ" vira pílula da mesma altura, com folga nas bordas.
+  const longo = `${valor} ${sigla}`.length > 3;
 
   return (
     <Avatar
@@ -77,9 +87,12 @@ export function CirculoContagem({ valor, sigla, tom, singular, plural }: Circulo
       aria-label={legenda}
       sx={[
         (theme) => ({
-          width: TAMANHO_CONTAGEM,
+          width: longo ? "auto" : TAMANHO_CONTAGEM,
           height: TAMANHO_CONTAGEM,
           minWidth: TAMANHO_CONTAGEM,
+          px: longo ? 0.75 : 0,
+          borderRadius: `${TAMANHO_CONTAGEM / 2}px`,
+          whiteSpace: "nowrap",
           fontSize: TAMANHO_FONTE,
           fontWeight: 600,
           lineHeight: 1,
@@ -115,9 +128,14 @@ export function CirculoValor({ texto, rotulo, tom = "neutro", sx }: CirculoValor
       aria-label={rotulo}
       sx={[
         (theme) => ({
-          width: TAMANHO_VALOR,
+          // Até dois caracteres, círculo; acima disso, pílula da mesma altura, sem cortar o valor.
+          width: texto.length > 2 ? "auto" : TAMANHO_VALOR,
           height: TAMANHO_VALOR,
           minWidth: TAMANHO_VALOR,
+          px: texto.length > 2 ? 0.75 : 0,
+          borderRadius: `${TAMANHO_VALOR / 2}px`,
+          flexShrink: 0,
+          whiteSpace: "nowrap",
           fontSize: TAMANHO_FONTE,
           fontWeight: 600,
           lineHeight: 1,

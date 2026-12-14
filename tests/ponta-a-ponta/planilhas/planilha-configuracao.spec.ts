@@ -319,7 +319,9 @@ test("desativa a planilha no rascunho e só aplica depois de salvar", async ({ p
   expect(lotes).toBe(0);
 
   await ativa.click();
-  const revisar = page.getByRole("button", { name: "Revisar alterações", exact: true });
+  const revisar = page
+    .getByRole("banner")
+    .getByRole("button", { name: /^Salvar(?: alterações)?$/ });
   await revisar.click();
   const revisao = page.getByRole("alertdialog", { name: "Salvar configurações?" });
   await expect(revisao).toContainText("Planilhas");

@@ -22,6 +22,74 @@ export interface CorSemanticaOptions {
   texto?: string;
 }
 
+/**
+ * Papéis de cor do sistema de design, um valor por esquema. Os nomes seguem os
+ * papéis da especificação (primary, surface-container-low...) traduzidos; as
+ * superfícies semânticas no fim reúnem os pares claro/escuro que as telas usam.
+ */
+export interface PapeisSistema {
+  primaria: string;
+  naPrimaria: string;
+  primariaContainer: string;
+  naPrimariaContainer: string;
+  secundaria: string;
+  naSecundaria: string;
+  secundariaContainer: string;
+  naSecundariaContainer: string;
+  terciaria: string;
+  naTerciaria: string;
+  terciariaContainer: string;
+  naTerciariaContainer: string;
+  erro: string;
+  naErro: string;
+  erroContainer: string;
+  naErroContainer: string;
+  superficie: string;
+  superficieEsmaecida: string;
+  superficieClara: string;
+  containerMinimo: string;
+  containerBaixo: string;
+  container: string;
+  containerAlto: string;
+  containerMaximo: string;
+  naSuperficie: string;
+  superficieVariante: string;
+  naSuperficieVariante: string;
+  contorno: string;
+  contornoVariante: string;
+  superficieInversa: string;
+  naSuperficieInversa: string;
+  primariaInversa: string;
+  /** Pares de status, iguais nos dois esquemas. */
+  presente: string;
+  naPresente: string;
+  falta: string;
+  naFalta: string;
+  justificada: string;
+  naJustificada: string;
+  aviso: string;
+  naAviso: string;
+  /** Fundo da página: surface no claro, surface-container-lowest no escuro. */
+  fundoPagina: string;
+  /** Cartões, trilho, barras e controles de página: lowest no claro, low no escuro. */
+  fundoCartao: string;
+  /** Botões de ícone e controles sobre cartão: lowest no claro, container no escuro. */
+  fundoControle: string;
+  /** Campos e seletores dentro de cartões: lowest nos dois esquemas. */
+  fundoCampo: string;
+  /** Realce de passagem do ponteiro: low no claro, container no escuro. */
+  fundoRealce: string;
+  /** Realce dos controles sobre cartão: low no claro, high no escuro. */
+  fundoControleRealce: string;
+  /** Selos neutros, trilho do segmentado e avatar neutro: container no claro, high no escuro. */
+  fundoNeutro: string;
+  /** Trilho das barras de progresso: high no claro, highest no escuro. */
+  fundoTrilha: string;
+  /** Quadrado da marca e avatar da conta: primary no claro, primary-container no escuro. */
+  marca: string;
+  naMarca: string;
+}
+
 declare module "@mui/material/styles" {
   interface CssThemeVariables {
     enabled: true;
@@ -33,6 +101,7 @@ declare module "@mui/material/styles" {
     falta: CorSemantica;
     justificada: CorSemantica;
     alerta: CorSemantica;
+    sd: PapeisSistema;
   }
 
   interface PaletteOptions {
@@ -41,8 +110,115 @@ declare module "@mui/material/styles" {
     falta?: CorSemanticaOptions;
     justificada?: CorSemanticaOptions;
     alerta?: CorSemanticaOptions;
+    sd?: PapeisSistema;
   }
 }
+
+/** Pares de status de presença, falta, falta justificada e aviso (iguais nos dois esquemas). */
+const STATUS = {
+  presente: "#DCFCE7",
+  naPresente: "#14532D",
+  falta: "#FEE2E2",
+  naFalta: "#7F1D1D",
+  justificada: "#DBEAFE",
+  naJustificada: "#1E3A8A",
+  aviso: "#FEF3C7",
+  naAviso: "#78350F",
+} as const;
+
+/** Papéis do esquema claro, conforme a especificação de cores do sistema. */
+export const PAPEIS_CLARO: PapeisSistema = {
+  primaria: "#005232",
+  naPrimaria: "#FFFFFF",
+  primariaContainer: "#1B6B46",
+  naPrimariaContainer: "#FFFFFF",
+  secundaria: "#496553",
+  naSecundaria: "#FFFFFF",
+  secundariaContainer: "#D9F9E1",
+  naSecundariaContainer: "#1B3626",
+  terciaria: "#763036",
+  naTerciaria: "#FFFFFF",
+  terciariaContainer: "#FFDADA",
+  naTerciariaContainer: "#591A21",
+  erro: "#BA1A1A",
+  naErro: "#FFFFFF",
+  erroContainer: "#FFDAD6",
+  naErroContainer: "#93000A",
+  superficie: "#F7FAF5",
+  superficieEsmaecida: "#D7DBD6",
+  superficieClara: "#FFFFFF",
+  containerMinimo: "#FFFFFF",
+  containerBaixo: "#F1F5EF",
+  container: "#EBEFE9",
+  containerAlto: "#E6E9E4",
+  containerMaximo: "#E0E3DE",
+  naSuperficie: "#181D19",
+  superficieVariante: "#DBE5DB",
+  naSuperficieVariante: "#3F4942",
+  contorno: "#6F7A71",
+  contornoVariante: "#C4C7C2",
+  superficieInversa: "#2D312E",
+  naSuperficieInversa: "#EEF2EC",
+  primariaInversa: "#8AD7A9",
+  ...STATUS,
+  fundoPagina: "#F7FAF5",
+  fundoCartao: "#FFFFFF",
+  fundoControle: "#FFFFFF",
+  fundoCampo: "#FFFFFF",
+  fundoRealce: "#F1F5EF",
+  fundoControleRealce: "#F1F5EF",
+  fundoNeutro: "#EBEFE9",
+  fundoTrilha: "#E6E9E4",
+  marca: "#005232",
+  naMarca: "#FFFFFF",
+};
+
+/** Papéis do esquema escuro, conforme a especificação de cores do sistema. */
+export const PAPEIS_ESCURO: PapeisSistema = {
+  primaria: "#8AD7A9",
+  naPrimaria: "#003921",
+  primariaContainer: "#1B6B46",
+  naPrimariaContainer: "#FFFFFF",
+  secundaria: "#AFCEB8",
+  naSecundaria: "#1B3626",
+  secundariaContainer: "#314D3C",
+  naSecundariaContainer: "#D9F9E1",
+  terciaria: "#FFB3B5",
+  naTerciaria: "#591A21",
+  terciariaContainer: "#93474C",
+  naTerciariaContainer: "#FFDADA",
+  erro: "#FFB4AB",
+  naErro: "#690005",
+  erroContainer: "#93000A",
+  naErroContainer: "#FFDAD6",
+  superficie: "#101411",
+  superficieEsmaecida: "#101411",
+  superficieClara: "#363A37",
+  containerMinimo: "#0B0F0C",
+  containerBaixo: "#181D19",
+  container: "#1C211D",
+  containerAlto: "#272B28",
+  containerMaximo: "#323632",
+  naSuperficie: "#E0E3DE",
+  superficieVariante: "#3F4942",
+  naSuperficieVariante: "#BFC9C0",
+  contorno: "#89938B",
+  contornoVariante: "#3F4942",
+  superficieInversa: "#E0E3DE",
+  naSuperficieInversa: "#2D312E",
+  primariaInversa: "#1B6B46",
+  ...STATUS,
+  fundoPagina: "#0B0F0C",
+  fundoCartao: "#181D19",
+  fundoControle: "#1C211D",
+  fundoCampo: "#0B0F0C",
+  fundoRealce: "#1C211D",
+  fundoControleRealce: "#272B28",
+  fundoNeutro: "#272B28",
+  fundoTrilha: "#323632",
+  marca: "#1B6B46",
+  naMarca: "#FFFFFF",
+};
 
 /** Verde forest institucional: primary #005232 e container #1B6B46. */
 export const brand = {
@@ -153,10 +329,10 @@ export const CORES_CATEGORIAS = [
   { claro: cinza[800], escuro: cinza[200] },
 ] as const;
 
-/** Cores de navegador equivalentes ao fundo padrão de cada esquema. */
+/** Cores de navegador iguais às barras superiores (fundo de cartão) de cada esquema. */
 export const CORES_NAVEGADOR = {
-  claro: "#F7FAF5",
-  escuro: "#101411",
+  claro: PAPEIS_CLARO.fundoCartao,
+  escuro: PAPEIS_ESCURO.fundoCartao,
 } as const;
 
 export const colorSchemes: Record<"light" | "dark", ColorSystemOptions> = {
@@ -201,11 +377,11 @@ export const colorSchemes: Record<"light" | "dark", ColorSystemOptions> = {
       grey: {
         ...cinza,
       },
-      divider: "#C4C7C2",
-      bordaControle: "#6F7A71",
+      divider: PAPEIS_CLARO.contornoVariante,
+      bordaControle: PAPEIS_CLARO.contorno,
       background: {
-        default: CORES_NAVEGADOR.claro,
-        paper: "#FFFFFF",
+        default: PAPEIS_CLARO.fundoPagina,
+        paper: PAPEIS_CLARO.fundoCartao,
       },
       text: {
         primary: "#181D19",
@@ -218,6 +394,7 @@ export const colorSchemes: Record<"light" | "dark", ColorSystemOptions> = {
         disabled: "#6F7A71",
       },
       baseShadow: "0 1px 3px rgba(24, 29, 25, 0.05), 0 8px 24px rgba(24, 29, 25, 0.04)",
+      sd: PAPEIS_CLARO,
       falta: {
         light: vermelho[500],
         main: vermelho[600],
@@ -285,11 +462,11 @@ export const colorSchemes: Record<"light" | "dark", ColorSystemOptions> = {
       grey: {
         ...cinza,
       },
-      divider: "#3F4942",
-      bordaControle: "#89938B",
+      divider: PAPEIS_ESCURO.contornoVariante,
+      bordaControle: PAPEIS_ESCURO.contorno,
       background: {
-        default: CORES_NAVEGADOR.escuro,
-        paper: "#0B0F0C",
+        default: PAPEIS_ESCURO.fundoPagina,
+        paper: PAPEIS_ESCURO.fundoCartao,
       },
       text: {
         primary: "#E0E3DE",
@@ -302,6 +479,7 @@ export const colorSchemes: Record<"light" | "dark", ColorSystemOptions> = {
         disabled: "#89938B",
       },
       baseShadow: "0 1px 3px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.35)",
+      sd: PAPEIS_ESCURO,
       falta: {
         light: vermelho[300],
         main: vermelho[400],

@@ -3,10 +3,15 @@ import { createRoot } from "react-dom/client";
 import Box from "@mui/material/Box";
 import CssBaseline from "@mui/material/CssBaseline";
 import { ThemeProvider } from "@mui/material/styles";
+import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
+import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
+import { ptBR } from "@mui/x-date-pickers/locales";
+import "dayjs/locale/pt-br";
 import { ProvedorAtualizacao } from "@/components/atualizacao/contexto-atualizacao";
 import VistaHorarios from "@/components/horarios/vista-horarios";
 import { LayoutConteudo } from "@/components/layout/layout-conteudo";
 import { rotuloDeTurma, type Horario, type Turma } from "@/domain/frequencia";
+import { TOKENS_LAYOUT } from "@/theme/layout";
 import { tema } from "@/theme/tema";
 
 function aula(
@@ -72,15 +77,21 @@ createRoot(raiz).render(
   <ThemeProvider theme={tema} defaultMode="system" disableTransitionOnChange>
     <CssBaseline enableColorScheme />
     <ProvedorAtualizacao ativo="horarios" atualizadoEmInicial="2026-11-23T11:30:00Z">
-      <Box component="main" sx={{ ml: { md: "256px" } }}>
+      <Box component="main" sx={{ ml: { lg: `${TOKENS_LAYOUT.gaveta}px` } }}>
         <LayoutConteudo largura="leitura">
-          <VistaHorarios
-            turmas={turmas}
-            diaCorrente="2026-11-23"
-            fuso="America/Fortaleza"
-            editavel={false}
-            onMudanca={() => {}}
-          />
+          <LocalizationProvider
+            dateAdapter={AdapterDayjs}
+            adapterLocale="pt-br"
+            localeText={ptBR.components.MuiLocalizationProvider.defaultProps.localeText}
+          >
+            <VistaHorarios
+              turmas={turmas}
+              diaCorrente="2026-11-23"
+              fuso="America/Fortaleza"
+              editavel={new URLSearchParams(window.location.search).has("edicao")}
+              onMudanca={() => {}}
+            />
+          </LocalizationProvider>
         </LayoutConteudo>
       </Box>
     </ProvedorAtualizacao>

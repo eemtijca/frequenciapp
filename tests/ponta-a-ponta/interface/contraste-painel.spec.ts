@@ -53,6 +53,9 @@ function rgb(cor: number[]): Rgb {
   return [(cor[0] ?? 0) / 255, (cor[1] ?? 0) / 255, (cor[2] ?? 0) / 255];
 }
 
+// Na referência, setas e período do Painel são controles de cartão sobre o fundo da página.
+const FUNDO_CARTAO = { light: [255, 255, 255, 255], dark: [24, 29, 25, 255] } as const;
+
 test("os cartões de indicadores ficam lado a lado com respiro em todas as larguras", async ({
   page,
 }) => {
@@ -84,7 +87,7 @@ test("os cartões de indicadores ficam lado a lado com respiro em todas as largu
   }
 });
 
-test("as setas de data do painel têm fundo neutro transparente e contorno legível", async ({
+test("as setas de data do painel usam a superfície de cartão e contorno legível", async ({
   page,
 }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -106,7 +109,7 @@ test("as setas de data do painel têm fundo neutro transparente e contorno legí
     }),
     contentType: "application/json",
   });
-  expect(medida.fundoBruto[3]).toBe(0);
+  expect(medida.fundoBruto).toEqual(FUNDO_CARTAO.light);
   expect(medida.larguraBorda).toBe("1px");
   expect(contraste(rgb(medida.borda), rgb(medida.superficie))).toBeGreaterThanOrEqual(3);
   expect(contraste(texto, fundo)).toBeGreaterThanOrEqual(4.5);
@@ -132,8 +135,8 @@ for (const tema of ["light", "dark"] as const) {
     // O resumo semanal não tem navegação de gráficos; o seletor de período
     // continua presente tanto no domingo quanto nos demais dias.
     const controle = await cores(periodo);
-    expect(seta.fundoBruto[3]).toBe(0);
-    expect(controle.fundoBruto[3]).toBe(0);
+    expect(seta.fundoBruto).toEqual(FUNDO_CARTAO[tema]);
+    expect(controle.fundoBruto).toEqual(FUNDO_CARTAO[tema]);
     expect(seta.larguraBorda).toBe("1px");
     expect(controle.larguraBorda).toBe("1px");
     expect(contraste(rgb(seta.borda), rgb(seta.superficie))).toBeGreaterThanOrEqual(3);

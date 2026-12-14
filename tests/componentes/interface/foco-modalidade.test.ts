@@ -78,7 +78,7 @@ afterAll(async () => {
   await servidor?.close();
 });
 
-it("foco por teclado mostra o anel de 3 px do tema no botão e no campo", async () => {
+it("foco por teclado mostra o anel padrão do tema no botão e no campo", async () => {
   const pagina = await navegador.newPage();
   try {
     await pagina.goto(url);
@@ -163,9 +163,17 @@ it("mantém o foco preso dentro do diálogo ao avançar e recuar com Tab", async
     await pagina.getByRole("button", { name: "Abrir diálogo", exact: true }).click();
     const dialogo = pagina.getByRole("dialog", { name: "Diálogo de teste" });
     await dialogo.waitFor();
+    expect(await dialogo.evaluate((el) => el.matches(":modal"))).toBe(true);
     await expect
       .poll(() => dialogo.evaluate((el) => el.contains(document.activeElement)))
       .toBe(true);
+    const fechar = dialogo.getByRole("button", { name: "Fechar", exact: true });
+    const concluir = dialogo.getByRole("button", { name: "Concluir", exact: true });
+    await concluir.focus();
+    await pagina.keyboard.press("Tab");
+    expect(await fechar.evaluate((el) => el === document.activeElement)).toBe(true);
+    await pagina.keyboard.press("Shift+Tab");
+    expect(await concluir.evaluate((el) => el === document.activeElement)).toBe(true);
     for (let tentativa = 0; tentativa < 12; tentativa++) {
       await pagina.keyboard.press("Tab");
       expect(
@@ -224,7 +232,7 @@ it("forced-colors mantém o contorno do foco por teclado visível", async () => 
     expect(foco.ativo).toBe(true);
     expect(foco.focoVisivel).toBe(true);
     expect(foco.contorno).toBe("solid");
-    expect(foco.largura).toBe(`${TOKENS_LAYOUT.campo.foco}px`);
+    expect(foco.largura).toBe("3px");
     expect(foco.cor).not.toBe("rgba(0, 0, 0, 0)");
     expect(foco.cor).not.toBe("transparent");
   } finally {

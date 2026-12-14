@@ -192,9 +192,11 @@ export default function SecaoBeneficiosFrequencia({
             >
               {beneficios.map((beneficio) => (
                 <Box component="li" key={beneficio.id} sx={CARTAO_BENEFICIO}>
+                  {/* Com gap, o item que desce de linha não herda o recuo lateral da margem. */}
                   <Stack
                     direction="row"
                     spacing={1}
+                    useFlexGap
                     sx={{ flexWrap: "wrap", alignItems: "center" }}
                   >
                     <Typography
@@ -211,6 +213,7 @@ export default function SecaoBeneficiosFrequencia({
                   <Stack
                     direction="row"
                     spacing={1}
+                    useFlexGap
                     sx={{ flexWrap: "wrap", alignItems: "center" }}
                   >
                     <Selo>Mínimo de {beneficio.percentualMinimoFrequencia}% de frequência</Selo>

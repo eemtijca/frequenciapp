@@ -3,6 +3,21 @@
 // Fallback quando o layout raiz falha. Usa estilos próprios para não depender do CSS.
 import { useEffect } from "react";
 import Link from "next/link";
+import { PAPEIS_CLARO, PAPEIS_ESCURO } from "@/theme/paleta";
+
+function cores(paleta: typeof PAPEIS_CLARO) {
+  return `
+    --fundo: ${paleta.fundoPagina};
+    --superficie: ${paleta.fundoCartao};
+    --tinta: ${paleta.naSuperficie};
+    --tinta-fraca: ${paleta.naSuperficieVariante};
+    --borda: ${paleta.contornoVariante};
+    --verde: ${paleta.primaria};
+    --verde-texto: ${paleta.naPrimaria};
+    --emblema-fundo: ${paleta.secundariaContainer};
+    --emblema-texto: ${paleta.naSecundariaContainer};
+  `;
+}
 
 export default function ErroGlobal({
   error,
@@ -22,28 +37,23 @@ export default function ErroGlobal({
         <style>{`
           :root {
             color-scheme: light dark;
-            --fundo: #f6f6f6;
-            --tinta: #262626;
-            --tinta-fraca: #595959;
-            --borda: #e4e4e2;
-            --verde: #1d7253;
-            --verde-texto: #effaf6;
-            --emblema-fundo: rgba(29, 114, 83, 0.1);
-            --foco: #1d7253;
+            ${cores(PAPEIS_CLARO)}
           }
           @media (prefers-color-scheme: dark) {
-            :root {
-              --fundo: #141413;
-              --tinta: #ffffff;
-              --tinta-fraca: #a6a6a6;
-              --borda: #393837;
-              --verde: #81cfb3;
-              --verde-texto: #082b1e;
-              --emblema-fundo: rgba(129, 207, 179, 0.15);
-              --foco: #81cfb3;
-            }
+            :root { ${cores(PAPEIS_ESCURO)} }
           }
+          *, *::before, *::after { box-sizing: border-box; }
           body { background: var(--fundo); color: var(--tinta); }
+          .cartao {
+            display: grid;
+            justify-items: center;
+            width: min(100%, 432px);
+            gap: 12px;
+            padding: 24px;
+            background: var(--superficie);
+            border: 1px solid var(--borda);
+            border-radius: 16px;
+          }
           .texto { color: var(--tinta-fraca); }
           .emblema {
             display: flex;
@@ -51,9 +61,9 @@ export default function ErroGlobal({
             height: 56px;
             align-items: center;
             justify-content: center;
-            border-radius: 8px;
+            border-radius: 12px;
             background: var(--emblema-fundo);
-            color: var(--verde);
+            color: var(--emblema-texto);
           }
           .acao {
             margin-top: 8px;
@@ -61,7 +71,7 @@ export default function ErroGlobal({
             align-items: center;
             justify-content: center;
             padding: 10px 18px;
-            min-height: 44px;
+            min-height: 48px;
             border-radius: 8px;
             border: none;
             background: var(--verde);
@@ -71,8 +81,11 @@ export default function ErroGlobal({
             text-decoration: none;
             cursor: pointer;
           }
-          button.acao { min-height: 48px; }
-          .acao:focus-visible { outline: 3px solid var(--foco); outline-offset: 2px; }
+          .acao:focus-visible { outline: 3px solid var(--verde); outline-offset: 2px; }
+          @media (forced-colors: active) {
+            .acao { border: 1px solid ButtonText; }
+            .acao:focus-visible { outline-color: Highlight; }
+          }
           .secundaria {
             background: transparent;
             color: var(--tinta);
@@ -88,45 +101,47 @@ export default function ErroGlobal({
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          gap: 12,
+
           padding: 24,
           fontFamily: "system-ui, sans-serif",
           textAlign: "center",
         }}
       >
-        <span aria-hidden="true" className="emblema">
-          <svg
-            width="26"
-            height="26"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+        <main className="cartao">
+          <span aria-hidden="true" className="emblema">
+            <svg
+              width="26"
+              height="26"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 8v4M12 16h.01" />
+            </svg>
+          </span>
+          <span
+            className="texto"
+            style={{ fontFamily: "ui-monospace, monospace", fontSize: 11, fontWeight: 600 }}
           >
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 8v4M12 16h.01" />
-          </svg>
-        </span>
-        <span
-          className="texto"
-          style={{ fontFamily: "ui-monospace, monospace", fontSize: 11, fontWeight: 600 }}
-        >
-          Erro 500
-        </span>
-        <h1 style={{ margin: 0, fontSize: 22 }}>Algo saiu do esperado</h1>
-        <p className="texto" style={{ margin: 0, maxWidth: 420, fontSize: 14, lineHeight: 1.6 }}>
-          Não foi possível carregar a aplicação. Tente novamente em instantes.
-        </p>
-        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 8 }}>
-          <button type="button" className="acao" onClick={reset}>
-            Tentar novamente
-          </button>
-          <Link href="/" className="acao secundaria">
-            Ir para o início
-          </Link>
-        </div>
+            Erro 500
+          </span>
+          <h1 style={{ margin: 0, fontSize: 22 }}>Algo saiu do esperado</h1>
+          <p className="texto" style={{ margin: 0, maxWidth: 420, fontSize: 14, lineHeight: 1.6 }}>
+            Não foi possível carregar a aplicação. Tente novamente em instantes.
+          </p>
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 8 }}>
+            <button type="button" className="acao" onClick={reset}>
+              Tentar novamente
+            </button>
+            <Link href="/" className="acao secundaria">
+              Ir para o início
+            </Link>
+          </div>
+        </main>
       </body>
     </html>
   );

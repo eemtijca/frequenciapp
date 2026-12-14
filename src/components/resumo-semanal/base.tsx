@@ -17,6 +17,11 @@ import { Simbolo } from "../ui/mui/simbolo";
 
 type IconeResumo = ElementType;
 
+/** Contagem com o termo no singular só para uma unidade ("1 saída", "2 saídas"). */
+export function rotuloContagem(quantidade: number, singular: string, plural: string): string {
+  return `${quantidade} ${quantidade === 1 ? singular : plural}`;
+}
+
 export function CabecalhoResumo({
   dias,
   domingo,
@@ -46,7 +51,12 @@ export function CabecalhoResumo({
         p: { xs: 1.5, sm: 2 },
       }}
     >
-      <Stack direction="row" spacing={1.5} sx={{ minWidth: 0, flex: 1, alignItems: "flex-start" }}>
+      {/* A base mínima faz o selo descer de linha antes de espremer o título. */}
+      <Stack
+        direction="row"
+        spacing={1.5}
+        sx={{ minWidth: 0, flex: "1 1 16rem", alignItems: "flex-start" }}
+      >
         <Box
           aria-hidden="true"
           sx={(theme) => ({

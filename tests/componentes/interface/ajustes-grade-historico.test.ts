@@ -11,6 +11,7 @@ import {
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 import { frequencias } from "./ajustes-grade-historico-dados";
+import { carregarFontesDaInterface } from "./fontes-horarios-grade";
 
 const larguraDesktop = 1440;
 const altura = 900;
@@ -35,6 +36,7 @@ async function comPagina(
   colorScheme: "light" | "dark",
   vista: "grade" | "historico",
   testar: (pagina: Page) => Promise<void>,
+  comFontes = false,
 ) {
   const pagina = await navegador.newPage({
     viewport: { width, height: altura },
@@ -61,7 +63,9 @@ async function comPagina(
     return rota.abort();
   });
   try {
-    await pagina.goto(`${servidor.url}?vista=${vista}`);
+    const url = `${servidor.url}?vista=${vista}`;
+    if (comFontes) await carregarFontesDaInterface(pagina, url);
+    else await pagina.goto(url);
     await esperar(pagina.locator("html")).toHaveAttribute("data-mui-color-scheme", colorScheme);
     await testar(pagina);
     expect(erros).toEqual([]);
@@ -149,7 +153,134 @@ async function medirTotal(tabela: Locator) {
   });
 }
 
+async function medirCabecalho(tabela: Locator) {
+  return tabela.evaluate((el) => {
+    const cabecalho = el.querySelector("thead");
+    if (!cabecalho) throw new Error("Cabeçalho da Grade ausente");
+    const cortados = [...cabecalho.querySelectorAll("th")]
+      .filter((celula) => {
+        const faixa = document.createRange();
+        faixa.selectNodeContents(celula);
+        const caixa = celula.getBoundingClientRect();
+        const textos = [...faixa.getClientRects()];
+        return (
+          textos.length === 0 ||
+          textos.some(
+            (texto) =>
+              texto.top < caixa.top - 0.5 ||
+              texto.bottom > caixa.bottom + 0.5 ||
+              texto.left < caixa.left - 0.5 ||
+              texto.right > caixa.right + 0.5,
+          )
+        );
+      })
+      .map((celula) => celula.textContent);
+    return {
+      altura: cabecalho.getBoundingClientRect().height,
+      faixas: [...cabecalho.rows].map((linha) => linha.getBoundingClientRect().height),
+      cortados,
+    };
+  });
+}
+
 for (const tema of ["light", "dark"] as const) {
+  for (const [largura, semana] of [
+    [larguraDesktop, true],
+    [390, false],
+  ] as const) {
+    it(`Grade com cabeçalho compacto e rótulos inteiros (${largura}, ${tema})`, async () => {
+      await comPagina(
+        largura,
+        tema,
+        "grade",
+        async (pagina) => {
+          const { tabela, regiao } = await grade(pagina, semana);
+          const aluno = tabela.getByRole("columnheader", { name: "Aluno", exact: true });
+          const periodo = tabela.getByRole("columnheader", { name: "No período", exact: true });
+          const historico = tabela.getByRole("columnheader", { name: "Histórico", exact: true });
+          await esperar(aluno).toBeInViewport({ ratio: 1 });
+          await esperar(periodo).toHaveAttribute("colspan", "3");
+          for (const [nome, sigla] of [
+            ["Dias com falta sem justificativa no período", "F"],
+            ["Dias com falta justificada no período", "FJ"],
+            ["Dias com presença parcial no período", "S"],
+          ] as const) {
+            await esperar(tabela.getByRole("columnheader", { name: nome, exact: true })).toHaveText(
+              sigla,
+            );
+          }
+          const medidas = await medirCabecalho(tabela);
+          await captura(pagina, `grade-cabecalho-${largura}-${tema}`, medidas);
+          const resumo = await regiao.evaluate((regiao, rolar) => {
+            if (rolar) regiao.scrollLeft = regiao.scrollWidth;
+            const cabecalho = regiao.querySelector("thead");
+            const aluno = cabecalho?.rows[0]?.cells[0];
+            if (!cabecalho || !aluno) throw new Error("Cabeçalho da Grade ausente");
+            const caixa = regiao.getBoundingClientRect();
+            const x = caixa.left + regiao.clientLeft;
+            const y = caixa.top + regiao.clientTop;
+            const esquerda = Math.max(x, 0, aluno.getBoundingClientRect().right);
+            const direita = Math.min(x + regiao.clientWidth, window.innerWidth);
+            const topo = Math.max(y, 0);
+            const base = Math.min(y + regiao.clientHeight, window.innerHeight);
+            const encobertos = [...cabecalho.querySelectorAll("th[data-resumo]")]
+              .filter((celula) => {
+                const faixa = document.createRange();
+                const textos = document.createTreeWalker(celula, NodeFilter.SHOW_TEXT);
+                const fragmentos: DOMRect[] = [];
+                for (let texto = textos.nextNode(); texto; texto = textos.nextNode()) {
+                  if (!texto.textContent?.trim()) continue;
+                  faixa.selectNodeContents(texto);
+                  fragmentos.push(...faixa.getClientRects());
+                }
+                return (
+                  fragmentos.length === 0 ||
+                  fragmentos.some(
+                    (texto) =>
+                      texto.width <= 0 ||
+                      texto.height <= 0 ||
+                      texto.left < esquerda ||
+                      texto.right > direita ||
+                      texto.top < topo ||
+                      texto.bottom > base,
+                  )
+                );
+              })
+              .map((celula) => celula.textContent);
+            return {
+              rolagem: regiao.scrollLeft,
+              max: regiao.scrollWidth - regiao.clientWidth,
+              encobertos,
+            };
+          }, !semana);
+          if (!semana) {
+            await captura(pagina, `grade-cabecalho-${largura}-${tema}-fim`, {
+              ...medidas,
+              ...resumo,
+            });
+            expect(resumo.max).toBeGreaterThan(0);
+            expect(resumo.rolagem, "fim da rolagem horizontal da Grade").toBe(resumo.max);
+          }
+          await esperar(aluno).toBeInViewport({ ratio: 1 });
+          await esperar(periodo).toBeInViewport({ ratio: 1 });
+          await esperar(historico).toBeVisible();
+          // No fim da rolagem, a caixa pode exceder a região por uma fração sem cortar texto.
+          if (semana) await esperar(historico).toBeInViewport({ ratio: 1 });
+          expect(
+            resumo.encobertos,
+            "fragmentos do resumo dentro da região e fora da coluna fixa",
+          ).toEqual([]);
+          expect(medidas.cortados, "rótulos do cabeçalho inteiros").toEqual([]);
+          expect(medidas.altura, "altura total do cabeçalho").toBeLessThanOrEqual(48);
+          expect(medidas.altura).toBeGreaterThanOrEqual(40);
+          expect(medidas.faixas).toHaveLength(2);
+          for (const faixa of medidas.faixas) expect(faixa).toBeGreaterThanOrEqual(18);
+        },
+        true,
+      );
+    });
+  }
+
   it(`mantém Total compacto, legível e sem arraste quando cabe no desktop (${tema})`, async () => {
     await comPagina(larguraDesktop, tema, "grade", async (pagina) => {
       const { tabela, regiao } = await grade(pagina, true);

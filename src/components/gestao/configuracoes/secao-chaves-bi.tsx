@@ -268,7 +268,6 @@ export default function SecaoChavesBi({
               onValor={setBusca}
               placeholder="Buscar chave"
               ariaLabel="Buscar chave"
-              tamanho="pequeno"
             />
           </Box>
           <Box sx={{ minWidth: 0, width: { sm: 180 } }}>

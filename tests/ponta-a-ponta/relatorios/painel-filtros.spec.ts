@@ -354,10 +354,14 @@ test("no celular, as setas acima dos cartões percorrem os gráficos e respeitam
   await aguardarHidratacao(page);
   await trocarVisao(page, "Painel", "painel");
   const painelAtivo = page.locator('[data-pager="principal"] > section:not([hidden])');
-  const total = await painelAtivo.getByRole("article", { includeHidden: true }).count();
   const anterior = painelAtivo.getByRole("button", { name: "Gráfico anterior", exact: true });
   const proximo = painelAtivo.getByRole("button", { name: "Próximo gráfico", exact: true });
   const faixa = painelAtivo.getByRole("group", { name: "Cartões de gráficos" });
+  // A faixa anuncia o total; os cartões ainda não visitados não montam no DOM.
+  const primeiro = faixa.getByRole("article", { name: /^1 de \d+: Toda a escola$/ });
+  await expect(primeiro).toBeVisible();
+  const total = Number(/^1 de (\d+):/.exec((await primeiro.getAttribute("aria-label")) ?? "")?.[1]);
+  expect(total).toBeGreaterThan(1);
   await expect(anterior).toBeDisabled();
   // Ficam acima dos cartões e dentro da tela, sem cobrir os textos.
   const [caixaAnterior, caixaProximo, caixaFaixa] = await Promise.all([
@@ -493,7 +497,10 @@ test.describe("infrequência do dia", () => {
     await expect(resumo.getByText("Sem dados", { exact: true })).toHaveCount(0);
     await expect(barra).toHaveAttribute("aria-valuenow", "0");
     await expect(barra).toHaveAttribute("aria-valuetext", /0% de infrequência, dentro do esperado/);
+    await expect(resumo.getByText("Esperado", { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 900 });
     await expect(resumo.getByText("Dentro do esperado", { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 780 });
 
     estado = "feriado";
     await page.getByRole("button", { name: "Dia seguinte", exact: true }).click();

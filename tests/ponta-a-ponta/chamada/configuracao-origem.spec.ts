@@ -182,6 +182,8 @@ test("seleciona uma série e mantém a escolha ao recarregar", async ({ page }, 
 test("soma várias séries e turmas específicas sem alcançar turmas não selecionadas", async ({
   page,
 }) => {
+  // Duas gravações e sete conferências na Chamada, como no primeiro cenário.
+  test.setTimeout(120_000);
   await page.goto("/");
   await aguardarHidratacao(page);
   const painel = await abrirConfiguracoes(page);

@@ -41,7 +41,7 @@ export function BarraInferiorMobile({
       aria-label="Navegação principal"
       data-imprimir-ocultar=""
       sx={{
-        display: { xs: "flex", md: "none" },
+        display: { xs: "flex", lg: "none" },
         position: "fixed",
         left: 0,
         right: 0,
@@ -106,7 +106,7 @@ export function BarraInferiorMobile({
                 whiteSpace: "nowrap",
               }}
             >
-              {item.rotulo}
+              {item.visao === "chamada-parcial" ? "Parcial" : item.rotulo}
             </Typography>
           </ButtonBase>
         );

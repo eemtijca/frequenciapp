@@ -22,7 +22,7 @@ afterAll(async () => {
 const TIPOS = ["Texto", "Pequeno", "Seletor", "Buscável", "Busca"] as const;
 type Tipo = (typeof TIPOS)[number];
 
-// O campo médio tem 56 dp; o pequeno, 40 dp; a busca usa o alvo de toque de 48 dp.
+// O campo médio tem 40 px; o pequeno, 36 px; a busca usa o alvo de toque de 48 px.
 const ALTURAS: Record<Tipo, number> = {
   Texto: TOKENS_LAYOUT.campo.medio,
   Pequeno: TOKENS_LAYOUT.campo.pequeno,

@@ -32,6 +32,10 @@ test("o Painel abre a semana escolhida com a Visão geral aberta e as demais se�
     `${rotuloDataCurta(semana[0] ?? "")} a ${rotuloDataCurta(semana[5] ?? "")}`,
   );
   await expect(resumo.getByText(/Atualizado em \d{2}\/\d{2}\/\d{4} às \d{2}:\d{2}/)).toBeVisible();
+  await expect(resumo).toHaveAttribute("aria-busy", "false");
+  await expect(
+    page.getByRole("region", { name: "Painel de frequência", exact: true }),
+  ).toHaveAttribute("aria-busy", "false");
 
   const visao = resumo.locator('[data-secao$="-visao"]').first();
   await expect(visao).toHaveAttribute("data-state", "open");

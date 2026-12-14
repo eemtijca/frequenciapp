@@ -19,6 +19,8 @@ interface AcordeaoProps {
   aberto?: boolean;
   onChange?: (aberto: boolean) => void;
   nivelTitulo?: NivelTituloAcordeao;
+  /** "perigo" contorna o acordeão em vermelho, para ações destrutivas. */
+  tom?: "padrao" | "perigo";
 }
 
 export function Acordeao({
@@ -28,6 +30,7 @@ export function Acordeao({
   aberto,
   onChange,
   nivelTitulo = "h3",
+  tom = "padrao",
 }: AcordeaoProps) {
   const baseId = useId();
   const idCabecalho = `${baseId}-cabecalho`;
@@ -39,7 +42,7 @@ export function Acordeao({
       expanded={aberto}
       onChange={(_evento, expandido) => onChange?.(expandido)}
       slotProps={{ heading: { component: nivelTitulo } }}
-      sx={{ minWidth: 0 }}
+      sx={{ minWidth: 0, ...(tom === "perigo" && { borderColor: "error.main" }) }}
     >
       <AccordionSummary
         id={idCabecalho}
@@ -57,7 +60,12 @@ export function Acordeao({
               id={idResumo}
               component="span"
               variant="body2"
-              sx={{ color: "text.secondary" }}
+              sx={{
+                color: "text.secondary",
+                // Selos lado a lado no resumo ganham o mesmo respiro de um grupo de selos.
+                "& > .MuiChip-root": { marginBlock: "2px" },
+                "& > .MuiChip-root:not(:last-child)": { marginInlineEnd: 1 },
+              }}
             >
               {resumo}
             </Typography>

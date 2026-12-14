@@ -10,6 +10,7 @@ import { CarrosselCartoes, type ItemCarrossel } from "@/components/ui/mui/carros
 import { Selecionar } from "@/components/ui/mui/selecionar";
 import { CartaoTitulo } from "@/components/ui/mui/cartao";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { cor, raio, sombraSoNoClaro, tipo } from "@/theme/sistema";
 import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
@@ -50,7 +51,25 @@ export default function FaixaGraficos({
   }
 
   return (
-    <Box component="section" aria-label="Gráficos do painel" sx={{ minWidth: 0 }}>
+    <Box
+      component="section"
+      aria-label="Gráficos do painel"
+      sx={{
+        minWidth: 0,
+        p: { xs: 2, sm: 0 },
+        border: { xs: `1px solid ${cor.contornoVariante}`, sm: 0 },
+        borderRadius: raio.lg,
+        backgroundColor: { xs: cor.fundoCartao, sm: "transparent" },
+        ...sombraSoNoClaro,
+        boxShadow: { xs: sombraSoNoClaro.boxShadow, sm: "none" },
+        "& [data-cartao] > .MuiStack-root > .MuiCard-root:first-of-type": {
+          p: { xs: 0, sm: 3 },
+          border: { xs: 0, sm: `1px solid ${cor.contornoVariante}` },
+          boxShadow: { xs: "none" },
+          backgroundColor: { xs: "transparent", sm: cor.fundoCartao },
+        },
+      }}
+    >
       <Stack spacing={2}>
         <Stack
           direction={{ xs: "column", sm: "row" }}
@@ -61,7 +80,7 @@ export default function FaixaGraficos({
           }}
         >
           <Box sx={{ minWidth: 0 }}>
-            <CartaoTitulo>{titulo ?? "Gráficos"}</CartaoTitulo>
+            <CartaoTitulo sx={tipo.mancheteMedia}>{titulo ?? "Gráficos"}</CartaoTitulo>
             {subtitulo && (
               <Typography variant="caption" color="text.secondary">
                 {subtitulo}
@@ -96,7 +115,13 @@ export default function FaixaGraficos({
               variante="contorno"
               disabled={indice <= 0}
               onClick={() => irPara(indice - 1)}
-              sx={{ width: TAMANHO_CONTROLE, height: TAMANHO_CONTROLE, flexShrink: 0 }}
+              sx={{
+                width: TAMANHO_CONTROLE,
+                height: TAMANHO_CONTROLE,
+                flexShrink: 0,
+                bgcolor: "transparent",
+                borderColor: cor.contorno,
+              }}
             />
             <BotaoIcone
               rotulo="Próximo gráfico"
@@ -104,7 +129,13 @@ export default function FaixaGraficos({
               variante="contorno"
               disabled={indice >= itens.length - 1}
               onClick={() => irPara(indice + 1)}
-              sx={{ width: TAMANHO_CONTROLE, height: TAMANHO_CONTROLE, flexShrink: 0 }}
+              sx={{
+                width: TAMANHO_CONTROLE,
+                height: TAMANHO_CONTROLE,
+                flexShrink: 0,
+                bgcolor: "transparent",
+                borderColor: cor.contorno,
+              }}
             />
           </Stack>
         </Stack>

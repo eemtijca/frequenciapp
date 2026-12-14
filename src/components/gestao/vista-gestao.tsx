@@ -32,6 +32,7 @@ import { useAtualizacaoTela } from "@/components/atualizacao/contexto-atualizaca
 interface Props {
   destino: DestinoGestao;
   destinoConfiguracoes: DestinoConfiguracoes;
+  alvoSalvarConfiguracoes: HTMLElement | null;
   planilhaInicial?: "FREQUENCIA" | "SAIDAS" | "PARCIAL";
   usuarioId: string;
   series: Serie[];
@@ -58,6 +59,7 @@ interface Props {
 export default function VistaGestao({
   destino,
   destinoConfiguracoes,
+  alvoSalvarConfiguracoes,
   planilhaInicial,
   usuarioId,
   series,
@@ -143,6 +145,7 @@ export default function VistaGestao({
       conteudo: (
         <AbaConfiguracoes
           destino={destinoConfiguracoes}
+          alvoSalvar={destino === "configuracoes" ? alvoSalvarConfiguracoes : null}
           planilhaInicial={planilhaInicial}
           configuracoes={configuracoes}
           series={series}
@@ -171,12 +174,18 @@ export default function VistaGestao({
         component="header"
         direction={{ xs: "column", sm: "row" }}
         spacing={1}
-        sx={{ justifyContent: "space-between", mb: 2 }}
+        sx={{ justifyContent: "space-between", mb: destino === "configuracoes" ? 0 : 2 }}
       >
-        <Typography component="h1" variant="h4" tabIndex={-1} data-titulo-gestao="">
+        <Typography
+          component="h1"
+          variant="h4"
+          tabIndex={-1}
+          data-titulo-gestao=""
+          className={destino === "configuracoes" ? "leitura-assistiva" : undefined}
+        >
           {destino === "configuracoes" ? "Configurações" : CADASTROS_GESTAO[destino]}
         </Typography>
-        <AtualizadoDaVisao fuso={fuso} />
+        {destino !== "configuracoes" ? <AtualizadoDaVisao fuso={fuso} /> : null}
       </Stack>
       <PaineisVisitados ativo={destino} itens={itens} />
     </Box>

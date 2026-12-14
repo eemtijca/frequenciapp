@@ -92,10 +92,10 @@ for (const tema of ["light", "dark"] as const) {
           bordaEstilo: secundaria.borderTopStyle,
         };
       });
-      expect(cores.fundo).toBe(tema === "light" ? "rgb(246, 246, 246)" : "rgb(20, 20, 19)");
-      expect(cores.primaria).toBe(tema === "light" ? "rgb(29, 114, 83)" : "rgb(129, 207, 179)");
+      expect(cores.fundo).toBe(tema === "light" ? "rgb(247, 250, 245)" : "rgb(11, 15, 12)");
+      expect(cores.primaria).toBe(tema === "light" ? "rgb(0, 82, 50)" : "rgb(138, 215, 169)");
       expect(cores.secundaria).toBe("rgba(0, 0, 0, 0)");
-      expect(cores.borda).toBe(tema === "light" ? "rgb(228, 228, 226)" : "rgb(57, 56, 55)");
+      expect(cores.borda).toBe(tema === "light" ? "rgb(196, 199, 194)" : "rgb(63, 73, 66)");
       expect(cores.bordaEstilo).toBe("solid");
       const botao = page.getByRole("button", { name: "Tentar novamente" });
       const link = page.getByRole("link", { name: "Ir para o início" });
@@ -106,7 +106,9 @@ for (const tema of ["light", "dark"] as const) {
       await page.keyboard.press("Enter");
       expect(await page.locator("html").getAttribute("data-reset")).toBe("executado");
       await page.keyboard.press("Tab");
-      expect((await conferirAcaoComFoco(link)).altura).toBe(66);
+      await conferirAcaoComFoco(link);
+      await page.emulateMedia({ forcedColors: "active" });
+      await conferirAcaoComFoco(link);
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,

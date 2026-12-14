@@ -24,7 +24,7 @@ describe("SeletorTema", () => {
     const html = renderToStaticMarkup(
       createElement(ThemeProvider, { theme: tema }, createElement(SeletorTema)),
     );
-    expect(html).toContain("MuiIconButton-root");
+    expect(html).toMatch(/<button\b[^>]*\btype="button"/);
     expect(html).toContain('aria-label="Alterar tema"');
     expect(html).toContain('aria-haspopup="menu"');
     expect(html).toContain('aria-expanded="false"');
@@ -42,9 +42,9 @@ describe("SeletorTema", () => {
     expect(fonte).not.toContain("@mui/icons-material");
   });
 
-  it("usa Menu, IconButton e apenas o modo do Material UI", () => {
+  it("usa Menu, BotaoIcone e apenas o modo do Material UI", () => {
     const fonte = ler("src/components/ui/mui/seletor-tema.tsx");
-    expect(fonte).toContain('from "@mui/material/IconButton"');
+    expect(fonte).toContain('import { BotaoIcone } from "./botao"');
     expect(fonte).toContain('from "@mui/material/Menu"');
     expect(fonte).toContain('from "@mui/material/MenuItem"');
     expect(fonte).toContain('from "@mui/material/styles"');

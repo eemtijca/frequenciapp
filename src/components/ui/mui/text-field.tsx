@@ -1,6 +1,6 @@
 "use client";
 
-// Campo de texto controlado em OutlinedInput, com 56 ou 40 dp, raio de 8 e anel de foco de 3 px.
+// Campo de texto controlado em OutlinedInput com medidas, contorno e foco do tema.
 import { useId, type InputHTMLAttributes, type ReactNode } from "react";
 import OutlinedInput from "@mui/material/OutlinedInput";
 import { TOKENS_LAYOUT } from "@/theme/layout";

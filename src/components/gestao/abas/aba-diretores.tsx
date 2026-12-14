@@ -15,8 +15,9 @@ import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
 import { EstadoVazio } from "@/components/layout/estado-vazio";
 import { useLeituraDaVisao } from "@/components/layout/quadro-das-visoes";
-import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
+import { Botao } from "@/components/ui/mui/botao";
 import { BarraBusca } from "@/components/ui/mui/barra-busca";
+import { MenuAcoesLinha } from "@/components/ui/mui/menu-acoes-linha";
 import { Campo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
 import { Dialogo } from "@/components/ui/mui/dialogo";
@@ -62,11 +63,6 @@ const VARIANTE_ESTADO: Record<EstadoCredencial, TomSelo> = {
   expirada: "atencao",
   revogada: "perigo",
 };
-
-const ALVO_ACAO = {
-  width: TOKENS_LAYOUT.alvoToque,
-  height: TOKENS_LAYOUT.alvoToque,
-} as const;
 
 function dataCurta(iso: string | null): string {
   return iso ? new Date(iso).toLocaleDateString("pt-BR") : "";
@@ -195,7 +191,6 @@ export default function AbaDiretores({ turmas, diaCorrente, atualizacao = 0 }: P
     } catch (excecao) {
       setErro(excecao instanceof ErroApi ? excecao.message : "Não foi possível salvar o diretor.");
       setErroVariante(estadoDeErro(excecao));
-      avisarErro(excecao, { contexto: "Não foi possível salvar o diretor." });
     } finally {
       setEnviando(false);
     }
@@ -390,66 +385,49 @@ export default function AbaDiretores({ turmas, diaCorrente, atualizacao = 0 }: P
                         </Stack>
                       </TableCell>
                       <TableCell align="right" role="cell">
-                        <Stack
-                          direction="row"
-                          spacing={1}
-                          useFlexGap
-                          sx={{
-                            justifyContent: "flex-end",
-                            alignItems: "center",
-                            flexWrap: "wrap",
-                          }}
-                        >
-                          <Botao
-                            variante="contorno"
-                            icone={<Simbolo nome="key" />}
-                            carregando={emitindo}
-                            disabled={!diretor.ativo}
-                            aria-label={`Gerar ${primeiraEmissao ? "" : "nova "}palavra-chave para ${diretor.nome}`}
-                            sx={{
-                              height: "auto",
-                              minHeight: TOKENS_LAYOUT.alvoToque,
-                              maxWidth: "100%",
-                              textAlign: "left",
-                            }}
-                            onClick={() =>
-                              primeiraEmissao ? emitir(diretor) : setEmitirAlvo(diretor)
-                            }
-                          >
-                            {primeiraEmissao ? "Gerar palavra-chave" : "Gerar nova"}
-                          </Botao>
-                          <BotaoIcone
-                            rotulo={`Editar ${diretor.nome}`}
-                            icone={<Simbolo nome="edit" tamanho={18} />}
-                            variante="texto"
-                            sx={ALVO_ACAO}
-                            onClick={() => abrirEdicao(diretor)}
-                          />
-                          <BotaoIcone
-                            rotulo={
-                              diretor.ativo
-                                ? `Desativar ${diretor.nome}`
-                                : `Reativar ${diretor.nome}`
-                            }
-                            icone={<Simbolo nome="power_settings_new" tamanho={18} />}
-                            variante="texto"
-                            sx={ALVO_ACAO}
-                            disabled={chaveAtiva === `ativo-${diretor.id}`}
-                            onClick={() => alternarAtivo(diretor)}
-                          />
-                          {podeRevogar(diretor) ? (
-                            <BotaoIcone
-                              rotulo={`Revogar a palavra-chave de ${diretor.nome}`}
-                              icone={<Simbolo nome="block" tamanho={18} />}
-                              variante="texto"
-                              sx={[ALVO_ACAO, (tema) => ({ color: tema.vars.palette.falta.texto })]}
-                              onClick={() => {
-                                setMotivo("");
-                                setRevogarAlvo(diretor);
-                              }}
-                            />
-                          ) : null}
-                        </Stack>
+                        <MenuAcoesLinha
+                          rotulo={`Ações de ${diretor.nome}`}
+                          emProcessamento={emitindo}
+                          itens={[
+                            {
+                              chave: "editar",
+                              rotulo: "Editar",
+                              icone: "edit",
+                              executar: () => abrirEdicao(diretor),
+                            },
+                            {
+                              chave: "ativo",
+                              rotulo: diretor.ativo ? "Desativar" : "Reativar",
+                              icone: "power_settings_new",
+                              desabilitado: chaveAtiva === `ativo-${diretor.id}`,
+                              executar: () => alternarAtivo(diretor),
+                            },
+                            {
+                              chave: "emitir",
+                              rotulo: primeiraEmissao
+                                ? "Gerar palavra-chave"
+                                : "Gerar nova palavra-chave",
+                              icone: "key",
+                              desabilitado: emitindo || !diretor.ativo,
+                              executar: () =>
+                                primeiraEmissao ? emitir(diretor) : setEmitirAlvo(diretor),
+                            },
+                            ...(podeRevogar(diretor)
+                              ? [
+                                  {
+                                    chave: "revogar",
+                                    rotulo: "Revogar palavra-chave",
+                                    icone: "block",
+                                    perigo: true,
+                                    executar: () => {
+                                      setMotivo("");
+                                      setRevogarAlvo(diretor);
+                                    },
+                                  },
+                                ]
+                              : []),
+                          ]}
+                        />
                       </TableCell>
                     </TableRow>
                   );

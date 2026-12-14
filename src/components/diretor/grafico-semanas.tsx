@@ -204,7 +204,7 @@ export default function GraficoSemanas({ semanas, limiteRisco, separarJustificad
               strokeDasharray: "4 3",
               strokeWidth: 1.5,
             }}
-            labelStyle={{ fill: paleta.falta.texto, fontSize: 11 }}
+            labelStyle={{ fill: paleta.falta.texto, fontSize: 11, wordSpacing: "0.12em" }}
           />
         </LineChart>
       </Box>

@@ -15,6 +15,7 @@ import TableCell from "@mui/material/TableCell";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
+import { useTheme } from "@mui/material/styles";
 import type { Feriado } from "@/domain/calendario-letivo";
 import type { Aluno, Turma } from "@/domain/frequencia";
 import { rotuloData, rotuloDataCurta, rotuloDiaSemana } from "@/domain/frequencia";
@@ -29,6 +30,7 @@ import {
   CartaoDia,
   CorpoResumo,
   ResumoVazio,
+  rotuloContagem,
   SecaoResumo,
 } from "@/components/resumo-semanal/base";
 import { useResumoSemanal } from "@/components/resumo-semanal/use-resumo-semanal";
@@ -178,6 +180,7 @@ export function VistaResumoParcial({
   onAbrirDia,
   onAbrirChamada,
 }: Props) {
+  const tema = useTheme();
   const de = dias[0] ?? "";
   const ate = dias[dias.length - 1] ?? "";
   const turmaId = turma?.id ?? "";
@@ -426,9 +429,18 @@ export function VistaResumoParcial({
               </Typography>
               <GraficoRosca
                 titulo="Situação dos ajustes na Seduc"
+                // Pendente na Seduc em âmbar de alerta; registrado no verde do sistema.
                 fatias={[
-                  { nome: "Pendentes", valor: resumo.totais.pendentes },
-                  { nome: "Registrados", valor: resumo.totais.registrados },
+                  {
+                    nome: "Pendentes",
+                    valor: resumo.totais.pendentes,
+                    cor: tema.vars.palette.alerta.main,
+                  },
+                  {
+                    nome: "Registrados",
+                    valor: resumo.totais.registrados,
+                    cor: tema.vars.palette.primary.main,
+                  },
                 ]}
                 rotuloTotal="ajustes"
                 unidadeSingular="ajuste"
@@ -439,7 +451,8 @@ export function VistaResumoParcial({
                 component="ul"
                 sx={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 7rem), 1fr))",
+                  // A largura mínima cabe o selo de situação e as contagens sem cortá-los.
+                  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr))",
                   gap: 1,
                   listStyle: "none",
                   m: 0,
@@ -636,7 +649,11 @@ export function VistaResumoParcial({
               aberto={aberta("alunos")}
               onAbertoChange={(valor) => alternar("alunos", valor)}
               resumo={
-                <Selo rotulo={`${resumo.alunos.length} alunos`} tom="neutro" component="span" />
+                <Selo
+                  rotulo={rotuloContagem(resumo.alunos.length, "aluno", "alunos")}
+                  tom="neutro"
+                  component="span"
+                />
               }
             >
               <RankingParcial resumo={resumo} />
@@ -650,7 +667,13 @@ export function VistaResumoParcial({
                 icone={iconeSimbolo("schedule")}
                 aberto={aberta("saidas")}
                 onAbertoChange={(valor) => alternar("saidas", valor)}
-                resumo={<Selo rotulo={`${saidas.length} saídas`} tom="neutro" component="span" />}
+                resumo={
+                  <Selo
+                    rotulo={rotuloContagem(saidas.length, "saída", "saídas")}
+                    tom="neutro"
+                    component="span"
+                  />
+                }
               >
                 {saidas.length === 0 ? (
                   <ResumoVazio texto="Nenhuma saída antecipada nesta semana." />

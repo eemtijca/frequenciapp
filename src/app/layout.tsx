@@ -2,9 +2,6 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { Instrument_Sans, Red_Hat_Mono, Wix_Madefor_Display } from "next/font/google";
-import "material-symbols/outlined.css";
-import "react-toastify/dist/ReactToastify.css";
-import "@/components/ui/mui/avisos.css";
 import InitColorSchemeScript from "@mui/material/InitColorSchemeScript";
 import { ProvedorTransicaoSessao } from "@/components/entrada/transicao-sessao";
 import { ProvedorAvisos } from "@/components/ui/mui/avisos";

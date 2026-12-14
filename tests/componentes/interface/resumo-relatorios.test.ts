@@ -10,6 +10,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { TOKENS_LAYOUT } from "@/theme/layout";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 import { outraSerie, turmaA, turmaB, turmaC } from "./resumo-relatorios-dados";
 
@@ -55,7 +56,7 @@ async function comResumo(
     colorScheme,
     reducedMotion: "reduce",
     timezoneId: "America/Fortaleza",
-    hasTouch: width < 600,
+    hasTouch: width < TOKENS_LAYOUT.breakpoints.sm,
     serviceWorkers: "block",
   });
   const erros: string[] = [];
@@ -345,7 +346,7 @@ it("abre dados diários por teclado, com alvo amplo, foco e distinção entre nu
     expect
       .soft((await dados.boundingBox())?.height, "alvo do detalhe diário")
       .toBeGreaterThanOrEqual(44);
-    await esperar(dados).toHaveCSS("outline-width", "3px");
+    await esperar(dados).toHaveCSS("outline-width", `${TOKENS_LAYOUT.campo.foco}px`);
     await pagina.keyboard.press("Space");
     await esperar(tabela).toHaveCount(0);
     await esperar(dados).toBeFocused();
@@ -370,7 +371,7 @@ it("fixa apenas Dia durante a rolagem horizontal dos dados diários", async () =
     ]);
     await pagina.keyboard.press("Tab");
     await esperar(regiao).toBeFocused();
-    await esperar(regiao).toHaveCSS("outline-width", "3px");
+    await esperar(regiao).toHaveCSS("outline-width", `${TOKENS_LAYOUT.campo.foco}px`);
     await cabecalhoDia.scrollIntoViewIfNeeded();
 
     const medir = () =>
@@ -494,7 +495,7 @@ it("mantém os três rankings, a ordem, a expansão e o foco por teclado", async
         .soft((await botao.boundingBox())?.height, "alvo do critério do ranking")
         .toBeGreaterThanOrEqual(44);
     }
-    await esperar(justificadas).toHaveCSS("outline-width", "3px");
+    await esperar(justificadas).toHaveCSS("outline-width", `${TOKENS_LAYOUT.campo.foco}px`);
   });
 });
 

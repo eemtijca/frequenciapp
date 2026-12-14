@@ -18,6 +18,8 @@ interface GradeCartoesProps {
 }
 
 export function GradeCartoes({ children, spacing = 2, dupla = false }: GradeCartoesProps) {
+  // Com três cartões, a fileira larga usa terços: em quartos, sobrava um vão à direita.
+  const tamanho = Children.count(children) === 3 ? { ...TAMANHO_CARTAO, lg: 4 } : TAMANHO_CARTAO;
   return (
     <Grid container spacing={spacing} columns={COLUNAS_GRADE}>
       {Children.map(children, (filho, indice) => (
@@ -33,7 +35,7 @@ export function GradeCartoes({ children, spacing = 2, dupla = false }: GradeCart
               }}
             />
           )}
-          <Grid size={dupla ? { xs: 4, sm: 8, md: "grow" } : TAMANHO_CARTAO}>{filho}</Grid>
+          <Grid size={dupla ? { xs: 4, sm: 8, md: "grow" } : tamanho}>{filho}</Grid>
         </Fragment>
       ))}
     </Grid>

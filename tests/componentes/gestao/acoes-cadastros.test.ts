@@ -3,7 +3,13 @@ import path from "node:path";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import { chromium, type Browser, type Locator, type Page } from "@playwright/test";
+import {
+  chromium,
+  expect as expectTela,
+  type Browser,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { conferirRegistrosEmpilhados } from "../../apoio/linhas-cadastros";
 
@@ -117,12 +123,20 @@ async function conferirTema(botao: Locator, tema: "light" | "dark") {
         ),
       { timeout: 15000 },
     )
-    .toBe(tema === "dark" ? "#101411" : "#F7FAF5");
+    .toBe(tema === "dark" ? "#0B0F0C" : "#F7FAF5");
   expect(
     await botao
       .page()
       .evaluate(() => document.documentElement.getAttribute("data-mui-color-scheme")),
   ).toBe(tema);
+}
+
+function acoesDiretor(page: Page, nome: string) {
+  const rotulo = `Ações de ${nome}`;
+  return {
+    gatilho: page.getByRole("button", { name: rotulo, exact: true }),
+    menu: page.getByRole("menu", { name: rotulo, exact: true }),
+  };
 }
 
 for (const tema of ["light", "dark"] as const) {
@@ -133,39 +147,43 @@ for (const tema of ["light", "dark"] as const) {
         await page.route("**/api/diretores", (route) => route.fulfill({ json: { diretores } }));
         await page.goto(`${url}?aba=diretores&tema=${tema}`);
         await aguardarEsquema(page, tema);
-        for (const nome of [
-          "Editar Dora Teste",
-          "Desativar Dora Teste",
-          "Revogar a palavra-chave de Dora Teste",
-          "Editar Eva Teste",
-          "Reativar Eva Teste",
-        ]) {
-          await conferirAcao(page.getByRole("button", { name: nome, exact: true }));
-        }
-        await conferirTema(page.getByRole("button", { name: "Editar Dora Teste" }), tema);
-        await conferirPerigo(
-          page.getByRole("button", { name: "Revogar a palavra-chave de Dora Teste" }),
-        );
-        expect(
-          await page.getByRole("button", { name: "Revogar a palavra-chave de Eva Teste" }).count(),
-        ).toBe(0);
-        const gerarEva = page.getByRole("button", {
-          name: "Gerar nova palavra-chave para Eva Teste",
-          exact: true,
-        });
-        expect(await gerarEva.isDisabled()).toBe(true);
+        const dora = acoesDiretor(page, "Dora Teste");
+        const eva = acoesDiretor(page, "Eva Teste");
+        await conferirAcao(dora.gatilho);
+        await conferirAcao(eva.gatilho);
+        await conferirTema(dora.gatilho, tema);
         const principal = page.getByRole("button", { name: "Novo diretor" });
         expect(await principal.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(
           "rgba(0, 0, 0, 0)",
         );
-        const gerarNova = page.getByRole("button", {
-          name: "Gerar nova palavra-chave para Dora Teste",
-          exact: true,
-        });
-        expect(await gerarNova.evaluate((el) => el.classList.contains("MuiButton-outlined"))).toBe(
-          true,
-        );
-        expect(await gerarNova.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("1px");
+        await dora.gatilho.click();
+        const itens = dora.menu.getByRole("menuitem");
+        await expectTela(itens).toHaveCount(4);
+        for (const [i, nome] of [
+          "Editar",
+          "Desativar",
+          "Gerar nova palavra-chave",
+          "Revogar palavra-chave",
+        ].entries()) {
+          await expectTela(itens.nth(i)).toHaveAccessibleName(nome);
+        }
+        await conferirPerigo(dora.menu.getByRole("menuitem", { name: "Revogar palavra-chave" }));
+        for (const item of await itens.all()) {
+          await expect
+            .poll(async () => (await item.boundingBox())?.height ?? 0)
+            .toBeGreaterThanOrEqual(48);
+        }
+        await page.keyboard.press("Escape");
+        await expectTela(dora.gatilho).toBeFocused();
+        await eva.gatilho.click();
+        const itensEva = eva.menu.getByRole("menuitem");
+        await expectTela(itensEva).toHaveCount(3);
+        for (const [i, nome] of ["Editar", "Reativar", "Gerar nova palavra-chave"].entries()) {
+          await expectTela(itensEva.nth(i)).toHaveAccessibleName(nome);
+        }
+        await expectTela(
+          eva.menu.getByRole("menuitem", { name: "Gerar nova palavra-chave" }),
+        ).toBeDisabled();
       } finally {
         await page.close();
       }
@@ -175,22 +193,32 @@ for (const tema of ["light", "dark"] as const) {
       try {
         await page.goto(`${url}?aba=alunos&tema=${tema}`);
         await aguardarEsquema(page, tema);
-        for (const nome of [
-          "Editar Ana Teste",
-          "Desativar Ana Teste",
-          "Excluir Ana Teste",
-          "Editar Bia Teste",
-          "Reativar Bia Teste",
-          "Excluir Bia Teste",
-          "Reativar Caio Teste",
-        ]) {
-          await conferirAcao(page.getByRole("button", { name: nome, exact: true }));
+        for (const nome of ["Ana Teste", "Bia Teste", "Caio Teste"]) {
+          await conferirAcao(page.getByRole("button", { name: `Ações de ${nome}`, exact: true }));
         }
-        await conferirTema(page.getByRole("button", { name: "Editar Ana Teste" }), tema);
-        await conferirPerigo(page.getByRole("button", { name: "Excluir Ana Teste" }));
-        expect(await page.getByRole("button", { name: "Reativar Caio Teste" }).isDisabled()).toBe(
-          true,
-        );
+        await conferirTema(page.getByRole("button", { name: "Ações de Ana Teste" }), tema);
+        await page.getByRole("button", { name: "Ações de Ana Teste", exact: true }).click();
+        const menuAna = page.getByRole("menu", { name: "Ações de Ana Teste", exact: true });
+        const itens = menuAna.getByRole("menuitem");
+        await expect.poll(() => itens.count()).toBe(3);
+        for (const [indice, nome] of ["Editar", "Desativar", "Excluir"].entries()) {
+          expect(
+            await itens
+              .nth(indice)
+              .and(menuAna.getByRole("menuitem", { name: nome, exact: true }))
+              .count(),
+          ).toBe(1);
+        }
+        await conferirPerigo(menuAna.getByRole("menuitem", { name: "Excluir", exact: true }));
+        await page.keyboard.press("Escape");
+        await page.getByRole("button", { name: "Ações de Caio Teste", exact: true }).click();
+        const menuCaio = page.getByRole("menu", { name: "Ações de Caio Teste", exact: true });
+        expect(
+          await menuCaio
+            .getByRole("menuitem", { name: "Reativar", exact: true })
+            .getAttribute("aria-disabled"),
+        ).toBe("true");
+        await page.keyboard.press("Escape");
         const principal = page.getByRole("button", { name: "Novo aluno" });
         expect(await principal.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(
           "rgba(0, 0, 0, 0)",
@@ -204,11 +232,18 @@ for (const tema of ["light", "dark"] as const) {
       try {
         await page.goto(`${url}?tema=${tema}`);
         await aguardarEsquema(page, tema);
-        for (const nome of ["Editar série 1º ano", "Excluir série 1º ano"]) {
-          await conferirAcao(page.getByRole("button", { name: nome, exact: true }));
-        }
-        await conferirTema(page.getByRole("button", { name: "Editar série 1º ano" }), tema);
-        await conferirPerigo(page.getByRole("button", { name: "Excluir série 1º ano" }));
+        const gatilho = page.getByRole("button", { name: "Ações de 1º ano", exact: true });
+        await conferirAcao(gatilho);
+        await conferirTema(gatilho, tema);
+        await gatilho.click();
+        const menu = page.getByRole("menu", { name: "Ações de 1º ano", exact: true });
+        const itens = menu.getByRole("menuitem");
+        await expectTela(itens).toHaveCount(2);
+        await expectTela(itens.nth(0)).toHaveAccessibleName("Editar");
+        await expectTela(itens.nth(1)).toHaveAccessibleName("Excluir");
+        await conferirPerigo(menu.getByRole("menuitem", { name: "Excluir", exact: true }));
+        await page.keyboard.press("Escape");
+        await expectTela(gatilho).toBeFocused();
         const principal = page.getByRole("button", { name: "Nova série" });
         expect(await principal.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(
           "rgba(0, 0, 0, 0)",
@@ -232,22 +267,30 @@ it("edição, teclado e confirmação de exclusão de série são preservados", 
       await route.fulfill({ json: { ok: true } });
     });
     await page.goto(url);
-    const editar = page.getByRole("button", { name: "Editar série 1º ano" });
-    await editar.focus();
-    expect(await editar.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+    const gatilho = page.getByRole("button", { name: "Ações de 1º ano", exact: true });
+    const menu = page.getByRole("menu", { name: "Ações de 1º ano", exact: true });
+    const excluir = menu.getByRole("menuitem", { name: "Excluir", exact: true });
+    await gatilho.focus();
+    expect(await gatilho.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
     expect(
-      await editar.evaluate((el) => {
+      await gatilho.evaluate((el) => {
         const estilo = getComputedStyle(el);
         return estilo.outlineStyle !== "none" || estilo.boxShadow !== "none";
       }),
     ).toBe(true);
     await page.keyboard.press("Enter");
-    expect(await page.getByRole("dialog", { name: "Editar série" }).isVisible()).toBe(true);
+    await expectTela(menu.getByRole("menuitem", { name: "Editar", exact: true })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expectTela(page.getByRole("dialog", { name: "Editar série" })).toBeVisible();
     await page.getByRole("dialog").getByRole("button", { name: "Cancelar" }).click();
-    await page.getByRole("button", { name: "Excluir série 1º ano" }).click();
+    await expectTela(gatilho).toBeFocused();
+    await gatilho.click();
+    await excluir.click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Cancelar" }).click();
+    await expectTela(gatilho).toBeFocused();
     expect(chamadas).toEqual([]);
-    await page.getByRole("button", { name: "Excluir série 1º ano" }).click();
+    await gatilho.click();
+    await excluir.click();
     await page
       .getByRole("alertdialog")
       .getByRole("button", { name: "Excluir", exact: true })
@@ -264,6 +307,7 @@ it("alunos mantêm edição, seleção e confirmações antes de alterar ou excl
     reducedMotion: "reduce",
   });
   const chamadas: { metodo: string; caminho: string; corpo: unknown }[] = [];
+  const alteracao = Promise.withResolvers<void>();
   try {
     await page.route("**/api/**", async (route) => {
       const request = route.request();
@@ -272,16 +316,28 @@ it("alunos mantêm edição, seleção e confirmações antes de alterar ou excl
         caminho: new URL(request.url()).pathname,
         corpo: request.postDataJSON(),
       });
+      if (request.method() === "PATCH" && request.url().endsWith("/api/alunos/aluno-1")) {
+        await alteracao.promise;
+      }
       await route.fulfill({ json: { ok: true } });
     });
     await page.goto(`${url}?aba=alunos`);
-    await page.getByRole("button", { name: "Editar Ana Teste" }).click();
-    expect(await page.getByRole("dialog", { name: "Editar Ana Teste" }).isVisible()).toBe(true);
+    async function acao(nome: string, item: string) {
+      await page.getByRole("button", { name: `Ações de ${nome}`, exact: true }).click();
+      await page
+        .getByRole("menu", { name: `Ações de ${nome}`, exact: true })
+        .getByRole("menuitem", { name: item, exact: true })
+        .click();
+    }
+    await acao("Ana Teste", "Editar");
+    await expect
+      .poll(() => page.getByRole("dialog", { name: "Editar Ana Teste" }).isVisible())
+      .toBe(true);
     await page.getByRole("dialog").getByRole("button", { name: "Cancelar" }).click();
-    await page.getByRole("button", { name: "Desativar Ana Teste" }).click();
+    await acao("Ana Teste", "Desativar");
     await page.getByRole("alertdialog").getByRole("button", { name: "Cancelar" }).click();
     expect(chamadas).toEqual([]);
-    await page.getByRole("button", { name: "Desativar Ana Teste" }).click();
+    await acao("Ana Teste", "Desativar");
     await page
       .getByRole("alertdialog")
       .getByRole("button", { name: "Desativar", exact: true })
@@ -289,20 +345,40 @@ it("alunos mantêm edição, seleção e confirmações antes de alterar ou excl
     await expect
       .poll(() => chamadas)
       .toEqual([{ metodo: "PATCH", caminho: "/api/alunos/aluno-1", corpo: { ativo: false } }]);
-    await page.getByRole("button", { name: "Excluir Ana Teste" }).click();
+    const gatilhoAna = page.getByRole("button", { name: "Ações de Ana Teste", exact: true });
+    const menuAna = page.getByRole("menu", { name: "Ações de Ana Teste", exact: true });
+    await gatilhoAna.click();
+    await expectTela(menuAna.getByRole("menuitem", { name: "Editar", exact: true })).toBeFocused();
+    await expectTela(
+      menuAna.getByRole("menuitem", { name: "Desativar", exact: true }),
+    ).toBeDisabled();
+    await expectTela(
+      menuAna.getByRole("menuitem", { name: "Excluir", exact: true }),
+    ).toBeDisabled();
+    await page.keyboard.press("ArrowDown");
+    await expectTela(menuAna.getByRole("menuitem", { name: "Editar", exact: true })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expectTela(gatilhoAna).toBeFocused();
+    expect(chamadas).toHaveLength(1);
+    alteracao.resolve();
+    await gatilhoAna.click();
+    await expectTela(
+      menuAna.getByRole("menuitem", { name: "Desativar", exact: true }),
+    ).toBeEnabled();
+    await menuAna.getByRole("menuitem", { name: "Excluir", exact: true }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Cancelar" }).click();
     expect(chamadas).toHaveLength(1);
-    await page.getByRole("button", { name: "Excluir Ana Teste" }).click();
+    await acao("Ana Teste", "Excluir");
     await page
       .getByRole("alertdialog")
       .getByRole("button", { name: "Excluir", exact: true })
       .click();
     await expect.poll(() => chamadas.length).toBe(2);
     expect(chamadas[1]).toMatchObject({ metodo: "DELETE", caminho: "/api/alunos/aluno-1" });
-    await page.getByRole("button", { name: "Reativar Bia Teste" }).click();
+    await acao("Bia Teste", "Reativar");
     await page.getByRole("alertdialog").getByRole("button", { name: "Cancelar" }).click();
     expect(chamadas).toHaveLength(2);
-    await page.getByRole("button", { name: "Reativar Bia Teste" }).click();
+    await acao("Bia Teste", "Reativar");
     await page
       .getByRole("alertdialog")
       .getByRole("button", { name: "Reativar", exact: true })
@@ -314,12 +390,13 @@ it("alunos mantêm edição, seleção e confirmações antes de alterar ou excl
       corpo: { ativo: true },
     });
     await page.getByRole("button", { name: "Definir origem" }).click();
-    expect(await page.getByRole("button", { name: "Editar Ana Teste" }).count()).toBe(0);
+    expect(await page.getByRole("button", { name: "Ações de Ana Teste" }).count()).toBe(0);
     await page.getByRole("button", { name: "Selecionar Ana Teste" }).click();
     expect(
       await page.getByRole("button", { name: "Selecionar Ana Teste" }).getAttribute("aria-pressed"),
     ).toBe("true");
   } finally {
+    alteracao.resolve();
     await page.close();
   }
 });
@@ -345,10 +422,15 @@ it("diretores mantêm acesso contextual e confirmação de revogação com motiv
       await route.fulfill({ json: { ok: true } });
     });
     await page.goto(`${url}?aba=diretores`);
-    await page.getByRole("button", { name: "Editar Dora Teste" }).click();
-    expect(await page.getByRole("dialog", { name: "Editar Dora Teste" }).isVisible()).toBe(true);
-    await page.getByRole("dialog").getByRole("button", { name: "Cancelar" }).click();
-    await page.getByRole("button", { name: "Revogar a palavra-chave de Dora Teste" }).click();
+    const { gatilho, menu } = acoesDiretor(page, "Dora Teste");
+    await gatilho.click();
+    await menu.getByRole("menuitem", { name: "Editar", exact: true }).click();
+    const edicao = page.getByRole("dialog", { name: "Editar Dora Teste" });
+    await expectTela(edicao).toBeVisible();
+    await edicao.getByRole("button", { name: "Cancelar" }).click();
+    await expectTela(gatilho).toBeFocused();
+    await gatilho.click();
+    await menu.getByRole("menuitem", { name: "Revogar palavra-chave", exact: true }).click();
     const dialogo = page.getByRole("dialog", {
       name: "Revogar a palavra-chave de Dora Teste?",
     });
@@ -359,7 +441,9 @@ it("diretores mantêm acesso contextual e confirmação de revogação com motiv
     await dialogo.getByLabel("Motivo").fill("Teste");
     await dialogo.getByRole("button", { name: "Cancelar" }).click();
     expect(chamadas).toEqual([]);
-    await page.getByRole("button", { name: "Revogar a palavra-chave de Dora Teste" }).click();
+    await expectTela(gatilho).toBeFocused();
+    await gatilho.click();
+    await menu.getByRole("menuitem", { name: "Revogar palavra-chave", exact: true }).click();
     expect(await dialogo.getByLabel("Motivo").inputValue()).toBe("");
     await dialogo.getByLabel("Motivo").fill("Teste de revogação");
     await dialogo.getByRole("button", { name: "Revogar", exact: true }).click();
@@ -373,7 +457,8 @@ it("diretores mantêm acesso contextual e confirmação de revogação com motiv
         },
       ]);
     await expect.poll(() => dialogo.isVisible()).toBe(false);
-    await page.getByRole("button", { name: "Desativar Dora Teste" }).click();
+    await gatilho.click();
+    await menu.getByRole("menuitem", { name: "Desativar", exact: true }).click();
     await expect.poll(() => chamadas.length).toBe(2);
     expect(chamadas[1]).toEqual({
       metodo: "PATCH",
@@ -413,7 +498,10 @@ it.each([320, 390])("Revisão 5C: registros consecutivos de Diretores a %i px", 
     await page.goto(`${url}?aba=diretores`);
     const registros = registrosLongos.map(({ nome, identificador }) => {
       const linha = page.getByRole("row").filter({ hasText: identificador });
-      return { linha, editar: linha.getByRole("button", { name: `Editar ${nome}`, exact: true }) };
+      return {
+        linha,
+        editar: linha.getByRole("button", { name: `Ações de ${nome}`, exact: true }),
+      };
     });
     for (const { editar } of registros) await editar.waitFor();
     await conferirRegistrosEmpilhados(registros);
@@ -422,7 +510,7 @@ it.each([320, 390])("Revisão 5C: registros consecutivos de Diretores a %i px", 
   }
 });
 
-it("Revisão 5C: emitir e regenerar têm nome acessível contextual", async () => {
+it("a emissão e a reemissão usam os menus contextuais e a reemissão pede confirmação", async () => {
   const page = await browser.newPage({
     viewport: { width: 390, height: 900 },
     reducedMotion: "reduce",
@@ -444,41 +532,27 @@ it("Revisão 5C: emitir e regenerar têm nome acessível contextual", async () =
     await page.goto(`${url}?aba=diretores`);
     const dora = page.getByRole("row").filter({ hasText: "dora.teste" });
     const eva = page.getByRole("row").filter({ hasText: "eva.teste" });
-    await dora
-      .getByRole("button", { name: "Gerar nova palavra-chave para Dora Teste", exact: true })
-      .waitFor();
-    await eva
-      .getByRole("button", { name: "Gerar palavra-chave para Eva Teste", exact: true })
-      .waitFor();
-    const regenerar = page.getByRole("button", {
-      name: "Gerar nova palavra-chave para Dora Teste",
-      exact: true,
+    const doraAcoes = acoesDiretor(page, "Dora Teste");
+    const evaAcoes = acoesDiretor(page, "Eva Teste");
+    await expectTela(dora.getByRole("button", { name: "Ações de Dora Teste" })).toBeVisible();
+    await expectTela(eva.getByRole("button", { name: "Ações de Eva Teste" })).toBeVisible();
+    await doraAcoes.gatilho.focus();
+    await page.keyboard.press("Enter");
+    await doraAcoes.menu.getByRole("menuitem", { name: "Gerar nova palavra-chave" }).press("Enter");
+    const confirmacao = page.getByRole("alertdialog", {
+      name: "Gerar nova palavra-chave para Dora Teste?",
     });
-    const emitir = page.getByRole("button", {
-      name: "Gerar palavra-chave para Eva Teste",
-      exact: true,
-    });
-    expect.soft(await regenerar.count(), "nome acessível contextual ao regenerar").toBe(1);
-    expect.soft(await emitir.count(), "nome acessível contextual ao emitir").toBe(1);
-    if ((await regenerar.count()) === 1 && (await emitir.count()) === 1) {
-      expect(
-        await dora
-          .getByRole("button", { name: "Gerar nova palavra-chave para Dora Teste", exact: true })
-          .count(),
-      ).toBe(1);
-      expect(
-        await eva
-          .getByRole("button", { name: "Gerar palavra-chave para Eva Teste", exact: true })
-          .count(),
-      ).toBe(1);
-      await regenerar.focus();
-      await page.keyboard.press("Enter");
-      const confirmacao = page.getByRole("alertdialog", {
-        name: "Gerar nova palavra-chave para Dora Teste?",
-      });
-      await confirmacao.getByRole("button", { name: "Cancelar" }).click();
-      await expect.poll(() => regenerar.evaluate((el) => document.activeElement === el)).toBe(true);
-    }
+    const cancelar = confirmacao.getByRole("button", { name: "Cancelar" });
+    await expectTela(cancelar).toBeFocused();
+    await cancelar.click();
+    await expectTela(doraAcoes.gatilho).toBeFocused();
+    await evaAcoes.gatilho.click();
+    await expectTela(
+      evaAcoes.menu.getByRole("menuitem", { name: "Gerar palavra-chave", exact: true }),
+    ).toBeEnabled();
+    await expectTela(
+      evaAcoes.menu.getByRole("menuitem", { name: "Revogar palavra-chave", exact: true }),
+    ).toHaveCount(0);
     expect(chamadas).toEqual(["GET /api/diretores"]);
   } finally {
     await page.close();
@@ -530,8 +604,8 @@ it("5C: a 320 px o vínculo e a situação ficam legíveis antes das ações", a
     });
     await page.goto(`${url}?aba=diretores&tema=dark`);
     const registro = page.getByRole("row").filter({ hasText: identificador });
-    const editar = registro.getByRole("button", { name: `Editar ${nome}`, exact: true });
-    await editar.waitFor();
+    const { gatilho, menu } = acoesDiretor(page, nome);
+    await expectTela(gatilho).toBeVisible();
     expect(await registro.getByText("Revogada", { exact: true }).isVisible()).toBe(true);
     expect(await page.getByText(/palavra válida até 10\/04\/2026/i).isVisible()).toBe(true);
     for (const texto of [nome, identificador, turma, motivo]) {
@@ -559,29 +633,23 @@ it("5C: a 320 px o vínculo e a situação ficam legíveis antes das ações", a
       }),
     ).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
-    const gerar = registro.getByRole("button", {
-      name: `Gerar nova palavra-chave para ${nome}`,
-      exact: true,
-    });
-    for (const botao of [
-      gerar,
-      editar,
-      registro.getByRole("button", { name: `Desativar ${nome}` }),
-    ]) {
-      const caixa = await botao.boundingBox();
-      expect(caixa?.width).toBeGreaterThanOrEqual(48);
-      expect(caixa?.height).toBeGreaterThanOrEqual(48);
-      expect(caixa && caixa.x >= 0 && caixa.x + caixa.width <= 320).toBe(true);
-    }
-    await gerar.focus();
+    const caixa = await gatilho.boundingBox();
+    expect(caixa?.width).toBeGreaterThanOrEqual(48);
+    expect(caixa?.height).toBeGreaterThanOrEqual(48);
+    expect(caixa && caixa.x >= 0 && caixa.x + caixa.width <= 320).toBe(true);
+    await gatilho.focus();
     await page.keyboard.press("Enter");
+    await expectTela(menu).toBeVisible();
+    const quadros = await menu.boundingBox();
+    expect(quadros && quadros.x >= 0 && quadros.x + quadros.width <= 320).toBe(true);
+    await menu.getByRole("menuitem", { name: "Gerar nova palavra-chave" }).press("Enter");
     const confirmacao = page.getByRole("alertdialog", {
       name: `Gerar nova palavra-chave para ${nome}?`,
     });
     await confirmacao.getByRole("button", { name: "Cancelar" }).click();
-    await expect.poll(() => gerar.evaluate((el) => document.activeElement === el)).toBe(true);
-    await editar.focus();
+    await expectTela(gatilho).toBeFocused();
     await page.keyboard.press("Enter");
+    await menu.getByRole("menuitem", { name: "Editar", exact: true }).press("Enter");
     const dialogo = page.getByRole("dialog", { name: `Editar ${nome}` });
     expect(await dialogo.getByLabel("Identificador de acesso").isDisabled()).toBe(true);
     const turmaMarcada = dialogo.getByRole("checkbox", { name: "1º ano A" });
@@ -597,19 +665,20 @@ it("5C: a 320 px o vínculo e a situação ficam legíveis antes das ações", a
     await page.keyboard.press("Enter");
     expect(await data.getAttribute("aria-label")).toContain("09/03/2026");
     await dialogo.getByRole("button", { name: "Cancelar" }).click();
-    await expect.poll(() => editar.evaluate((el) => document.activeElement === el)).toBe(true);
+    await expectTela(gatilho).toBeFocused();
 
-    // Simula a largura que a gaveta permanente subtrai do painel, sem montar o shell.
+    // Simula a largura que o trilho de 240 px subtrai do painel a partir de 1024 px, sem montar o shell.
+    // Com 16 px de margem de cada lado, o conteúdo fica abaixo de 640 px até 671 px de tela.
     await page.addStyleTag({
-      content: "@media (min-width: 905px) { main { margin-inline-start: 256px; } }",
+      content: "@media (min-width: 1024px) { main { margin-inline-start: 240px; } }",
     });
     const medidas = [
       { tela: 390, empilha: true },
-      { tela: 600, empilha: true },
-      { tela: 631, empilha: true },
-      { tela: 632, empilha: false },
-      { tela: 904, empilha: false },
-      { tela: 905, empilha: false },
+      { tela: 640, empilha: true },
+      { tela: 671, empilha: true },
+      { tela: 672, empilha: false },
+      { tela: 1023, empilha: false },
+      { tela: 1024, empilha: false },
       { tela: 1440, empilha: false },
     ];
     for (const { tela, empilha } of medidas) {
@@ -617,8 +686,8 @@ it("5C: a 320 px o vínculo e a situação ficam legíveis antes das ações", a
       const identidade = await registro.getByRole("rowheader").boundingBox();
       const acoes = await registro.getByRole("cell").boundingBox();
       expect(identidade && acoes && acoes.y >= identidade.y + identidade.height - 1).toBe(empilha);
-      expect(await editar.count()).toBe(1);
-      expect(await editar.evaluate((el) => document.activeElement === el)).toBe(true);
+      await expectTela(gatilho).toHaveCount(1);
+      await expectTela(gatilho).toBeFocused();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(tela);
     }
     expect(chamadas).toEqual(["GET /api/diretores"]);

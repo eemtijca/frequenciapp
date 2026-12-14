@@ -1,4 +1,27 @@
 /* Avisos em toast: superfícies tonais, bordas e posição do sistema de design. */
+.aviso-camada {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  overflow: visible;
+  background: transparent;
+  color: inherit;
+  pointer-events: none;
+}
+
+.aviso-camada .Toastify__toast {
+  pointer-events: auto;
+}
+
+/* Com um diálogo aberto, os avisos sobem ao topo da tela para não cobrir as ações do diálogo,
+   que ficam no rodapé dele. */
+dialog[open] .aviso-camada .Toastify__toast-container {
+  top: max(8px, env(safe-area-inset-top, 0px));
+  bottom: auto;
+}
+
 .Toastify__toast {
   --toastify-toast-background: #ffffff;
   --toastify-text-color-light: #181d19;
@@ -89,38 +112,34 @@ html[data-mui-color-scheme="dark"] .Toastify__progress-bar--warning {
 .Toastify__toast-container {
   width: min(480px, calc(100vw - 32px));
   padding: 0;
-  /* Diálogos modais (zIndex 1300 do MUI) ficam acima dos avisos. */
+  /* A camada nativa, e não o z-index, ordena os avisos e os diálogos. */
   --toastify-z-index: 1200;
 }
 
-.Toastify__toast-container--bottom-right {
+/* O seletor composto vence o CSS da biblioteca mesmo que a ordem das folhas mude. */
+.aviso-camada .Toastify__toast-container--bottom-right {
   right: 24px;
   bottom: max(96px, calc(var(--altura-rodape-configuracoes, 0px) + 8px));
 }
 
-@media (max-width: 899px) {
-  .Toastify__toast-container {
+@media (max-width: 1023px) {
+  .aviso-camada .Toastify__toast-container {
     left: 16px !important;
     right: 16px !important;
     width: auto !important;
     bottom: max(
-      calc(64px + env(safe-area-inset-bottom, 0px) + 8px),
+      calc(49px + env(safe-area-inset-bottom, 0px) + 8px),
       calc(var(--altura-rodape-configuracoes, 0px) + max(8px, env(safe-area-inset-bottom, 0px)))
     );
     transform: none !important;
   }
-}
 
-@media (prefers-reduced-motion: reduce) {
-  .Toastify__toast {
-    animation: none !important;
-    transition: none !important;
+  /* Com rascunho em Configurações, o rodapé não é a única área com ações:
+     os botões das linhas também precisam ficar disponíveis para toques seguidos. */
+  body[data-rodape-configuracoes-visivel] > .aviso-camada .Toastify__toast-container--bottom-right {
+    top: calc(var(--aviso-altura-barra, 56px) + 8px + env(safe-area-inset-top, 0px));
+    bottom: auto;
   }
-}
-
-html[data-animacoes-interface="desativadas"] .Toastify__toast {
-  animation: none !important;
-  transition: none !important;
 }
 
 .aviso-selo--success {

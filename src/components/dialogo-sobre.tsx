@@ -3,7 +3,7 @@
 // Diálogo institucional: privacidade, projeto e licença em cartões, com folha no celular.
 import { useId } from "react";
 import Box from "@mui/material/Box";
-import Dialog from "@mui/material/Dialog";
+import { SuperficieModal } from "@/components/ui/mui/superficie-modal";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import Divider from "@mui/material/Divider";
@@ -68,42 +68,14 @@ export default function DialogoSobre({ aberto, onAbrir, onDevolverFoco }: Props)
   }
 
   return (
-    <Dialog
-      open={aberto}
-      onClose={fechar}
-      fullWidth
-      maxWidth="sm"
-      scroll="paper"
-      role="dialog"
-      aria-labelledby={tituloId}
-      aria-describedby={descricaoId}
-      slotProps={{
-        paper: {
-          elevation: 0,
-          sx: [
-            { boxShadow: "none" },
-            telaPequena
-              ? {
-                  position: "fixed",
-                  top: "auto",
-                  right: 0,
-                  bottom: 0,
-                  left: 0,
-                  width: "100%",
-                  maxWidth: "100%",
-                  maxHeight: "90dvh",
-                  margin: 0,
-                  borderRadius: "16px 16px 0 0",
-                }
-              : {},
-          ],
-        },
-        transition: {
-          onExited: () => {
-            onDevolverFoco?.();
-          },
-        },
-      }}
+    <SuperficieModal
+      aberto={aberto}
+      onFechar={fechar}
+      onFechado={onDevolverFoco}
+      devolverFoco={!onDevolverFoco}
+      formato={telaPequena ? "folha" : "central"}
+      rotuloId={tituloId}
+      descricaoId={descricaoId}
     >
       <DialogTitle
         component="div"
@@ -337,6 +309,6 @@ export default function DialogoSobre({ aberto, onAbrir, onDevolverFoco }: Props)
           </Stack>
         </Stack>
       </DialogContent>
-    </Dialog>
+    </SuperficieModal>
   );
 }

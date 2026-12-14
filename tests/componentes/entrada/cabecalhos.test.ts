@@ -97,6 +97,15 @@ it.each(combinacoes)("entrada: ações auxiliares discretas em %s a %i px", asyn
     await page.getByLabel("E-mail ou identificador").fill("teste");
     await page.getByLabel("Senha", { exact: true }).fill("exemplo");
     await aguardarTema(page, tema);
+    const marca = page
+      .getByText("Gestão Escolar · Seduc", { exact: true })
+      .filter({ visible: true })
+      .locator("../..");
+    const icone = marca.locator('img[src="/icon.svg"]');
+    await icone.waitFor({ state: "visible", timeout: 4000 });
+    await expect.poll(() => icone.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(64);
+    expect(await icone.getAttribute("alt")).toBe("");
+    expect(await icone.boundingBox()).toMatchObject({ width: 40, height: 40 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
@@ -111,7 +120,7 @@ it.each(combinacoes)("entrada: ações auxiliares discretas em %s a %i px", asyn
     ).not.toBe("rgba(0, 0, 0, 0)");
     const nomesLinks =
       largura < 900
-        ? ["FrequenciBI", "API", "Privacidade"]
+        ? ["FrequenciBI", "API", "Política de privacidade"]
         : ["FrequenciBI", "GitHub", "API", "Política de privacidade"];
     for (const nome of nomesLinks)
       await verificarDiscreto(page.getByRole("link", { name: nome, exact: true }));
@@ -163,7 +172,7 @@ it.each([
             nav.getByRole("link", { name: "FrequenciBI", exact: true }),
             nav.getByRole("link", { name: "API", exact: true }),
             nav.getByRole("button", { name: "Sobre", exact: true }),
-            nav.getByRole("link", { name: "Privacidade", exact: true }),
+            nav.getByRole("link", { name: "Política de privacidade", exact: true }),
           ]
         : [
             nav.getByRole("link", { name: "FrequenciBI", exact: true }),
@@ -186,8 +195,8 @@ it.each([
       expect(caixa).not.toBeNull();
       if (!caixa || !primeira) throw new Error("Atalho sem caixa visível");
       expect(Math.abs(caixa.y - primeira.y)).toBeLessThan(1);
-      expect(caixa.width).toBeGreaterThanOrEqual(44);
-      expect(caixa.height).toBeGreaterThanOrEqual(44);
+      expect(caixa.width).toBeGreaterThanOrEqual(48);
+      expect(caixa.height).toBeGreaterThanOrEqual(48);
       if (indice > 0) {
         const anterior = caixas[indice - 1];
         if (!anterior) throw new Error("Atalho anterior sem caixa visível");

@@ -4,7 +4,8 @@
 import { useId } from "react";
 import FormControl from "@mui/material/FormControl";
 import FormControlLabel from "@mui/material/FormControlLabel";
-import FormHelperText from "@mui/material/FormHelperText";
+import Box from "@mui/material/Box";
+import { cor, espaco, tipo } from "@/theme/sistema";
 import Switch from "@mui/material/Switch";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { useCampo } from "./campo";
@@ -29,6 +30,7 @@ export function Interruptor({
   const campo = useCampo();
   const idGerado = useId();
   const idFinal = campo?.id ?? id ?? idGerado;
+  const idRotulo = `${idFinal}-interruptor-rotulo`;
   const idDescricao = descricao ? `${idFinal}-interruptor-descricao` : undefined;
   const descritoPor = [campo?.descritoPor, idDescricao].filter(Boolean).join(" ") || undefined;
   const desabilitado = disabled ?? campo?.disabled ?? false;
@@ -42,23 +44,43 @@ export function Interruptor({
             checked={checked}
             onChange={(evento) => onChange(evento.target.checked)}
             disabled={desabilitado}
-            slotProps={{ input: { "aria-describedby": descritoPor } }}
+            slotProps={{
+              input: {
+                "aria-labelledby": idRotulo,
+                "aria-describedby": descritoPor,
+                "aria-checked": checked,
+              },
+            }}
+            sx={{ flexShrink: 0 }}
           />
         }
-        label={rotulo}
+        disableTypography
+        label={
+          <Box component="span" sx={{ display: "grid", gap: espaco.xs, minWidth: 0 }}>
+            <Box component="span" id={idRotulo} sx={tipo.tituloMedio}>
+              {rotulo}
+            </Box>
+            {descricao ? (
+              <Box
+                component="span"
+                id={idDescricao}
+                sx={{ ...tipo.corpoMedio, color: cor.naSuperficieVariante }}
+              >
+                {descricao}
+              </Box>
+            ) : null}
+          </Box>
+        }
         labelPlacement="start"
         sx={{
           minHeight: TOKENS_LAYOUT.alvoToque,
           m: 0,
           width: "100%",
           justifyContent: "space-between",
+          gap: espaco.sm,
+          color: desabilitado ? "text.disabled" : cor.naSuperficie,
         }}
       />
-      {descricao ? (
-        <FormHelperText id={idDescricao} sx={{ mt: 0 }}>
-          {descricao}
-        </FormHelperText>
-      ) : null}
     </FormControl>
   );
 }

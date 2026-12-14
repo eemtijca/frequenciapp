@@ -4,6 +4,7 @@ import type { PaginaBi, RecursoBi } from "@/domain/bi";
 import { RECURSOS_BI } from "@/domain/bi";
 import { aguardarHidratacao, escolherDataNoPeriodo } from "../helpers/pagina";
 import { esquemaFiltrosBi } from "@/domain/bi-analise";
+import { TOKENS_LAYOUT } from "@/theme/layout";
 test.use({ serviceWorkers: "block" });
 const CHAVE_FALSA = `fbi_${"z".repeat(43)}`;
 const dia = "2026-10-09";
@@ -142,7 +143,8 @@ async function abrir(page: Page) {
   await expect(page.getByRole("region", { name: "Indicadores gerais" })).toContainText("20%");
 }
 async function abrirFiltrosGerais(page: Page) {
-  if (await page.evaluate(() => matchMedia("(min-width: 600px)").matches)) return;
+  const desktop = `(min-width: ${TOKENS_LAYOUT.breakpoints.sm}px)`;
+  if (await page.evaluate((consulta) => matchMedia(consulta).matches, desktop)) return;
   const botao = page.getByRole("button", { name: "Filtros da análise", exact: true });
   await expect(botao).toBeVisible();
   if ((await botao.getAttribute("aria-expanded")) === "false") await botao.click();

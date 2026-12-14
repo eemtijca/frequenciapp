@@ -12,10 +12,11 @@ import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
 import { useTheme } from "@mui/material/styles";
 import { PieChart } from "@mui/x-charts/PieChart";
-import { CirculoValor } from "@/components/ui/mui/circulo-contagem";
+import { CirculoValor, type TomCirculo } from "@/components/ui/mui/circulo-contagem";
 import { ItemLegendaGrafico } from "@/components/ui/mui/item-legenda-grafico";
 import { CORES_CATEGORIAS, coresGrafico } from "@/theme/paleta";
 import { numeraisTabulares } from "@/theme/tipografia";
+import { cor, espaco, tipo } from "@/theme/sistema";
 
 export interface FatiaGrafico {
   /** Identidade da série ou turma, independente do rótulo e da seleção. */
@@ -25,9 +26,14 @@ export interface FatiaGrafico {
   detalhe?: string;
   unidadeSingular?: string;
   unidadePlural?: string;
+  /** Cor semântica da fatia (F, FJ ou P); sem ela, a fatia usa a sequência do gráfico. */
+  cor?: string;
+  /** Tom dos valores desta fatia na legenda; sem ele, vale o tom do gráfico. */
+  tomValor?: TomCirculo;
 }
 
 const TAMANHO_GRAFICO = 176;
+const BASE_LEGENDA = "min(100%, 220px)";
 const percentual = new Intl.NumberFormat("pt-BR", {
   style: "percent",
   maximumFractionDigits: 1,
@@ -59,95 +65,120 @@ function indicesDasCategorias(categorias: readonly string[], fatias: FatiaGrafic
   return new Map([...ids].sort().map((id, indice) => [id, indice]));
 }
 
+/** Tabela da legenda como na referência: cabeçalho sem fundo, linhas arejadas e barra larga. */
+const ESTILO_LEGENDA = {
+  "& .MuiTableHead-root .MuiTableCell-root": {
+    height: "auto",
+    pt: 0,
+    pb: espaco.md,
+    bgcolor: "transparent",
+    ...tipo.rotuloMedio,
+    color: cor.naSuperficieVariante,
+  },
+  "& .MuiTableBody-root .MuiTableCell-root": { py: espaco.lg },
+} as const;
+
 function LegendaCategorias({
   titulo,
+  rotuloCategoria,
   fatias,
   total,
   rotuloValor,
 }: {
   titulo: string;
+  rotuloCategoria: string;
   fatias: (FatiaGrafico & { cor: string; marcador?: string })[];
   total: number;
   rotuloValor: (fatia: FatiaGrafico) => string;
 }) {
   return (
-    <TabelaPadrao caption={`Legenda de ${titulo}`} compacta>
-      <TableHead>
-        <TableRow>
-          <TableCell>Categoria</TableCell>
-          <TableCell sx={{ width: "7em" }}>Proporção</TableCell>
-          <TableCell align="right" sx={{ width: "4em" }}>
-            Qtd.
-          </TableCell>
-          <TableCell align="right" sx={{ width: "6em" }}>
-            % do total
-          </TableCell>
-        </TableRow>
-      </TableHead>
-      <TableBody>
-        {fatias.map((fatia) => (
-          <TableRow key={fatia.categoriaId ?? fatia.nome}>
-            <TableCell component="th" scope="row">
-              <Stack direction="row" spacing={1} sx={{ alignItems: "baseline", minWidth: 0 }}>
-                <Box
-                  component="span"
-                  aria-hidden="true"
-                  style={{ backgroundColor: fatia.cor }}
-                  sx={{ width: 8, height: 8, borderRadius: "50%", flexShrink: 0 }}
-                />
-                <Box sx={{ minWidth: 0 }}>
-                  {fatia.marcador ? `${fatia.marcador} · ` : ""}
-                  {fatia.nome}
-                  {fatia.detalhe && (
-                    <Typography component="div" variant="caption" color="text.secondary">
-                      {fatia.detalhe}
-                    </Typography>
-                  )}
-                </Box>
-              </Stack>
+    <Box sx={ESTILO_LEGENDA}>
+      {/* A legenda visível fica sob a rosca, como na referência; aqui só nomeia a tabela. */}
+      <TabelaPadrao caption={`Legenda de ${titulo}`} legendaOculta compacta>
+        <TableHead>
+          <TableRow>
+            <TableCell>{rotuloCategoria}</TableCell>
+            <TableCell sx={{ width: "28%" }}>Proporção</TableCell>
+            <TableCell align="right" sx={{ width: "4em" }}>
+              Qtd.
             </TableCell>
-            <TableCell>
-              <Box
-                aria-hidden="true"
-                sx={{
-                  width: 96,
-                  maxWidth: "100%",
-                  height: 8,
-                  borderRadius: 999,
-                  backgroundColor: "action.hover",
-                  overflow: "hidden",
-                }}
-              >
-                <Box
-                  sx={{
-                    height: "100%",
-                    borderRadius: 999,
-                    backgroundColor: fatia.cor,
-                    width: `${total > 0 ? Math.max(0, Math.min(100, (fatia.valor / total) * 100)) : 0}%`,
-                  }}
-                />
-              </Box>
-            </TableCell>
-            <TableCell
-              align="right"
-              aria-label={rotuloValor(fatia)}
-              sx={{ ...numeraisTabulares, fontWeight: 600 }}
-            >
-              {fatia.valor}
-            </TableCell>
-            <TableCell align="right" sx={{ ...numeraisTabulares, color: "text.secondary" }}>
-              {percentual.format(fatia.valor / total)}
+            <TableCell align="right" sx={{ width: "6em" }}>
+              % do total
             </TableCell>
           </TableRow>
-        ))}
-      </TableBody>
-    </TabelaPadrao>
+        </TableHead>
+        <TableBody>
+          {fatias.map((fatia) => (
+            <TableRow key={fatia.categoriaId ?? fatia.nome}>
+              <TableCell component="th" scope="row">
+                <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", minWidth: 0 }}>
+                  <Box
+                    component="span"
+                    aria-hidden="true"
+                    style={{ backgroundColor: fatia.cor }}
+                    sx={{ width: 12, height: 12, borderRadius: "50%", flexShrink: 0 }}
+                  />
+                  <Box sx={{ minWidth: 0, ...tipo.tituloMedio, color: cor.naSuperficie }}>
+                    {fatia.marcador ? `${fatia.marcador} · ` : ""}
+                    {fatia.nome}
+                    {fatia.detalhe && (
+                      <Typography
+                        component="div"
+                        sx={{ ...tipo.corpoPequeno, color: cor.naSuperficieVariante }}
+                      >
+                        {fatia.detalhe}
+                      </Typography>
+                    )}
+                  </Box>
+                </Stack>
+              </TableCell>
+              <TableCell>
+                <Box
+                  aria-hidden="true"
+                  sx={{
+                    width: "100%",
+                    height: 8,
+                    borderRadius: 999,
+                    bgcolor: cor.containerAlto,
+                    overflow: "hidden",
+                  }}
+                >
+                  <Box
+                    sx={{
+                      height: "100%",
+                      borderRadius: 999,
+                      backgroundColor: fatia.cor,
+                      width: `${total > 0 ? Math.max(0, Math.min(100, (fatia.valor / total) * 100)) : 0}%`,
+                    }}
+                  />
+                </Box>
+              </TableCell>
+              <TableCell
+                align="right"
+                aria-label={rotuloValor(fatia)}
+                sx={{ ...numeraisTabulares, ...tipo.tituloMedio, color: cor.naSuperficie }}
+              >
+                {fatia.valor}
+              </TableCell>
+              <TableCell
+                align="right"
+                sx={{ ...numeraisTabulares, ...tipo.monoMedio, color: cor.naSuperficieVariante }}
+              >
+                {percentual.format(fatia.valor / total)}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </TabelaPadrao>
+    </Box>
   );
 }
 
 interface Props {
   titulo: string;
   fatias: FatiaGrafico[];
+  /** Cabeçalho da primeira coluna da legenda, como "Série" ou "Turma". */
+  rotuloCategoria?: string;
   /** Cadastro completo deste recorte, inclusive categorias sem faltas. */
   categorias?: readonly string[];
   rotuloTotal?: string;
@@ -160,6 +191,7 @@ interface Props {
 export default function GraficoRosca({
   titulo,
   fatias,
+  rotuloCategoria = "Categoria",
   categorias = [],
   rotuloTotal = "faltas",
   unidadeSingular = "falta",
@@ -181,9 +213,10 @@ export default function GraficoRosca({
       return {
         ...fatia,
         cor:
-          indiceCategoria === undefined
+          fatia.cor ??
+          (indiceCategoria === undefined
             ? (cores[indice % cores.length] ?? tema.vars.palette.primary.main)
-            : `var(--rosca-categoria-${indiceCategoria % CORES_CATEGORIAS.length})`,
+            : `var(--rosca-categoria-${indiceCategoria % CORES_CATEGORIAS.length})`),
         marcador:
           usaMarcadores && indiceCategoria !== undefined ? String(indiceCategoria + 1) : undefined,
       };
@@ -222,10 +255,13 @@ export default function GraficoRosca({
 
   return (
     <Stack
-      direction={{ xs: "column", sm: "row" }}
+      direction="row"
       spacing={2.5}
+      useFlexGap
       sx={(theme) => ({
         alignItems: "center",
+        justifyContent: "center",
+        flexWrap: "wrap",
         minWidth: 0,
         ...(porCategoria && {
           ...variaveisCategorias("claro"),
@@ -234,102 +270,121 @@ export default function GraficoRosca({
       })}
     >
       <Box
-        role="img"
-        tabIndex={0}
-        aria-label={titulo}
-        aria-describedby={descricaoId}
-        data-grafico={titulo}
         sx={{
-          position: "relative",
-          width: TAMANHO_GRAFICO,
-          height: TAMANHO_GRAFICO,
+          width: `min(100%, max(32%, ${TAMANHO_GRAFICO}px))`,
           flexShrink: 0,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
         }}
       >
-        <PieChart
-          series={[
-            {
-              data: visiveis.map((fatia) => ({
-                id: fatia.categoriaId ?? fatia.nome,
-                value: fatia.valor,
-                label: fatia.nome,
-                color: fatia.cor,
-              })),
-              innerRadius: "62%",
-              outerRadius: "96%",
-              paddingAngle: 2,
-              ...(usaMarcadores && {
-                arcLabel: (fatia: { id?: string | number }) =>
-                  marcadores.get(String(fatia.id)) ?? "",
-                arcLabelMinAngle: 12,
-              }),
-              valueFormatter: (_valor, contexto) => {
-                const fatia = visiveis[contexto.dataIndex];
-                return fatia ? rotuloFatia(fatia) : "";
-              },
-            },
-          ]}
-          width={TAMANHO_GRAFICO}
-          height={TAMANHO_GRAFICO}
-          margin={{ top: 0, right: 0, bottom: 0, left: 0 }}
-          sx={
-            usaMarcadores
-              ? {
-                  "& .MuiPieArcLabel-root": {
-                    fill: "background.paper",
-                    stroke: "text.primary",
-                    strokeWidth: 2,
-                    paintOrder: "stroke",
-                    fontWeight: 700,
-                  },
-                }
-              : undefined
-          }
-          hideLegend
-          skipAnimation
-          slotProps={{ tooltip: { trigger: "item" } }}
-          title={titulo}
-          desc={descricao}
-        />
         <Box
-          aria-hidden="true"
+          role="img"
+          tabIndex={0}
+          aria-label={titulo}
+          aria-describedby={descricaoId}
+          data-grafico={titulo}
           sx={{
-            position: "absolute",
-            inset: "24%",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            border: 1,
-            borderColor: "divider",
-            borderRadius: "50%",
-            backgroundColor: "background.paper",
-            pointerEvents: "none",
+            position: "relative",
+            width: TAMANHO_GRAFICO,
+            height: TAMANHO_GRAFICO,
+            flexShrink: 0,
           }}
         >
-          <Typography
-            component="strong"
-            variant="h5"
+          <PieChart
+            series={[
+              {
+                data: visiveis.map((fatia) => ({
+                  id: fatia.categoriaId ?? fatia.nome,
+                  value: fatia.valor,
+                  label: fatia.nome,
+                  color: fatia.cor,
+                })),
+                innerRadius: "62%",
+                outerRadius: "96%",
+                paddingAngle: 2,
+                ...(usaMarcadores && {
+                  arcLabel: (fatia: { id?: string | number }) =>
+                    marcadores.get(String(fatia.id)) ?? "",
+                  arcLabelMinAngle: 12,
+                }),
+                valueFormatter: (_valor, contexto) => {
+                  const fatia = visiveis[contexto.dataIndex];
+                  return fatia ? rotuloFatia(fatia) : "";
+                },
+              },
+            ]}
+            width={TAMANHO_GRAFICO}
+            height={TAMANHO_GRAFICO}
+            margin={{ top: 0, right: 0, bottom: 0, left: 0 }}
+            sx={
+              usaMarcadores
+                ? {
+                    "& .MuiPieArcLabel-root": {
+                      fill: "background.paper",
+                      stroke: "text.primary",
+                      strokeWidth: 2,
+                      paintOrder: "stroke",
+                      fontWeight: 700,
+                    },
+                  }
+                : undefined
+            }
+            hideLegend
+            skipAnimation
+            slotProps={{ tooltip: { trigger: "item" } }}
+            title={titulo}
+            desc={descricao}
+          />
+          <Box
+            aria-hidden="true"
             sx={{
-              fontVariantNumeric: "tabular-nums",
-              fontWeight: 600,
-              lineHeight: 1,
+              position: "absolute",
+              inset: "24%",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              border: 1,
+              borderColor: "divider",
+              borderRadius: "50%",
+              backgroundColor: "background.paper",
+              pointerEvents: "none",
             }}
           >
-            {total}
-          </Typography>
-          <Typography variant="caption" sx={{ color: "text.secondary" }}>
-            {rotuloTotal}
-          </Typography>
+            <Typography
+              component="strong"
+              variant="h5"
+              sx={{
+                fontVariantNumeric: "tabular-nums",
+                fontWeight: 600,
+                lineHeight: 1,
+              }}
+            >
+              {total}
+            </Typography>
+            <Typography variant="caption" sx={{ color: "text.secondary" }}>
+              {rotuloTotal}
+            </Typography>
+          </Box>
         </Box>
+        {porCategoria && (
+          <Typography
+            variant="caption"
+            sx={{ color: "text.secondary", mt: 1, display: { xs: "none", sm: "block" } }}
+          >
+            Legenda de {titulo.toLowerCase()}
+          </Typography>
+        )}
       </Box>
       <Typography id={descricaoId} sx={TEXTO_OCULTO}>
         {descricao}
       </Typography>
       {porCategoria ? (
-        <Box sx={{ width: "100%", flex: 1, minWidth: 0 }}>
+        <Box sx={{ flex: `1 1 ${BASE_LEGENDA}`, minWidth: 0 }}>
           <LegendaCategorias
             titulo={titulo}
+            rotuloCategoria={rotuloCategoria}
             fatias={visiveis}
             total={total}
             rotuloValor={rotuloFatia}
@@ -340,7 +395,7 @@ export default function GraficoRosca({
           component="ul"
           spacing={0.75}
           aria-label={`Legenda de ${titulo}`}
-          sx={{ width: "100%", minWidth: 0, flex: 1, m: 0, p: 0, listStyle: "none" }}
+          sx={{ minWidth: 0, flex: `1 1 ${BASE_LEGENDA}`, m: 0, p: 0, listStyle: "none" }}
         >
           {visiveis.map((fatia) => (
             <ItemLegendaGrafico
@@ -352,12 +407,12 @@ export default function GraficoRosca({
               <CirculoValor
                 texto={String(fatia.valor)}
                 rotulo={rotuloFatia(fatia)}
-                tom={tomValores}
+                tom={fatia.tomValor ?? tomValores}
               />
               <CirculoValor
                 texto={percentual.format(fatia.valor / total)}
                 rotulo={`${percentual.format(fatia.valor / total)} do total`}
-                tom={tomValores}
+                tom={fatia.tomValor ?? tomValores}
               />
             </ItemLegendaGrafico>
           ))}

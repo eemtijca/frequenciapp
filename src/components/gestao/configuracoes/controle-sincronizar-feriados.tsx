@@ -169,7 +169,6 @@ export default function ControleSincronizarFeriados({
             : "Não foi possível desbloquear a sincronização.",
         status: excecao instanceof ErroApi ? excecao.status : 500,
       });
-      avisarErro(excecao, { contexto: "Não foi possível desbloquear a sincronização." });
     }
   });
 

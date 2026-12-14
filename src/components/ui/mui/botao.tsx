@@ -1,227 +1,369 @@
 "use client";
 
-// Botões do Material UI com hierarquia de ações, tamanhos do tema e alvo de toque.
-import type { MouseEventHandler, ReactNode } from "react";
+// Botões do sistema de design: principal, contornado, de texto e destrutivo, em três
+// tamanhos, com estado de carregamento e área de toque de 48 dp sem mudar o desenho.
+import type { ButtonHTMLAttributes, CSSProperties, MouseEventHandler, ReactNode, Ref } from "react";
 import NextLink from "next/link";
-import Button, { type ButtonProps } from "@mui/material/Button";
-import IconButton, { type IconButtonProps } from "@mui/material/IconButton";
-import type { Theme } from "@mui/material/styles";
+import Box from "@mui/material/Box";
+import CircularProgress from "@mui/material/CircularProgress";
+import type { SxProps, Theme } from "@mui/material/styles";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { cor, espaco, raio, tipo, transicaoCores } from "@/theme/sistema";
 import { ESTILO_ALVO_TOQUE } from "./alvo-toque";
 
 export type VarianteBotao =
-  "principal" | "neutro" | "primario" | "secundario" | "contorno" | "texto" | "destrutivo";
-export type TamanhoBotao = "pequeno" | "medio";
+  | "principal"
+  | "neutro"
+  | "primario"
+  | "secundario"
+  | "contorno"
+  | "texto"
+  | "destrutivo"
+  | "perigo";
+export type TamanhoBotao = "pequeno" | "medio" | "grande";
 
-const VARIANTES = {
-  principal: { variant: "contained", color: "primary" },
-  neutro: { variant: "contained", color: "inherit" },
-  // Chamadores ainda não revisitados mantêm a intenção visual anterior.
-  primario: { variant: "contained", color: "inherit" },
-  secundario: { variant: "contained", color: "secondary" },
-  contorno: { variant: "outlined", color: "primary" },
-  texto: { variant: "text", color: "primary" },
-  destrutivo: { variant: "contained", color: "error" },
-} as const satisfies Record<VarianteBotao, Pick<ButtonProps, "variant" | "color">>;
+/** Variantes visuais: as legadas convergem para o contornado do sistema. */
+type Visual = "principal" | "contornado" | "texto" | "destrutivo" | "perigo";
 
-const TAMANHOS = {
-  pequeno: "small",
-  medio: "medium",
-} as const satisfies Record<TamanhoBotao, "small" | "medium">;
+const VISUAL: Record<VarianteBotao, Visual> = {
+  principal: "principal",
+  secundario: "principal",
+  neutro: "contornado",
+  primario: "contornado",
+  contorno: "contornado",
+  texto: "texto",
+  destrutivo: "destrutivo",
+  perigo: "perigo",
+};
 
-type Acao =
-  | { href: string; onClick?: never }
-  | { href?: undefined; onClick?: MouseEventHandler<HTMLButtonElement> };
-
-type PropsBase = Omit<
-  ButtonProps,
-  | "variant"
-  | "color"
-  | "size"
-  | "href"
-  | "onClick"
-  | "loading"
-  | "startIcon"
-  | "endIcon"
-  | "component"
-  | "className"
->;
-
-export type BotaoProps = PropsBase &
-  Acao & {
-    variante?: VarianteBotao;
-    tamanho?: TamanhoBotao;
-    carregando?: boolean;
-    icone?: ReactNode;
+const TAMANHO: Record<TamanhoBotao, { px: string; py: string; gap: string; tipo: CSSProperties }> =
+  {
+    grande: { px: espaco.xl, py: espaco.md, gap: espaco.sm, tipo: tipo.rotuloGrande },
+    medio: { px: espaco.lg, py: espaco.sm, gap: espaco.sm, tipo: tipo.rotuloMedio },
+    pequeno: { px: espaco.md, py: espaco.xs, gap: espaco.xs, tipo: tipo.rotuloPequeno },
   };
 
-/** Botão principal, neutro, discreto ou destrutivo conforme o contexto. */
-export function Botao({
-  variante = "neutro",
-  tamanho = "medio",
-  carregando = false,
-  icone,
-  href,
-  onClick,
-  disabled,
-  sx,
-  children,
-  ...props
-}: BotaoProps) {
-  const desabilitado = disabled === true || carregando;
-  const usaLink = href !== undefined && !desabilitado;
-
-  return (
-    <Button
-      {...VARIANTES[variante]}
-      size={TAMANHOS[tamanho]}
-      component={usaLink ? NextLink : "button"}
-      href={usaLink ? href : undefined}
-      onClick={usaLink ? undefined : onClick}
-      disabled={desabilitado}
-      loading={carregando}
-      loadingPosition={icone ? "start" : "center"}
-      startIcon={carregando ? undefined : icone}
-      aria-busy={carregando || undefined}
-      sx={[
-        { height: TOKENS_LAYOUT.botao[tamanho], ...ESTILO_ALVO_TOQUE },
-        (theme) => ({
-          "&.Mui-disabled": {
-            background: `${theme.vars.palette.action.disabledBackground} !important`,
-            border: `1px solid ${theme.vars.palette.action.disabledBackground} !important`,
-            color: theme.vars.palette.text.disabled,
-            boxShadow: "none",
-          },
-        }),
-        ...(Array.isArray(sx) ? sx : [sx]),
-      ]}
-      {...props}
-    >
-      {children}
-    </Button>
-  );
-}
-
-function estilosIcone(theme: Theme, variante: VarianteBotao) {
-  const { palette } = theme.vars;
-
-  switch (variante) {
-    case "neutro":
-    case "primario":
-      return {
-        "&.MuiIconButton-root": {
-          color: palette.text.primary,
-          backgroundColor: palette.action.hover,
-          borderColor: palette.bordaControle,
-          "&:hover": {
-            backgroundColor: palette.action.selected,
-            borderColor: palette.bordaControle,
-          },
-        },
-      };
+function estiloVisual(visual: Visual) {
+  switch (visual) {
     case "principal":
-    case "secundario":
       return {
-        "&.MuiIconButton-root": {
-          color: palette.secondary.contrastText,
-          backgroundColor: palette.secondary.main,
-          borderColor: palette.secondary.main,
-          "&:hover": {
-            backgroundColor: palette.secondary.dark,
-            borderColor: palette.secondary.dark,
+        bgcolor: cor.primaria,
+        color: cor.naPrimaria,
+        border: 0,
+        "@media (hover: hover)": {
+          "&:hover:not(:disabled)": {
+            bgcolor: cor.primariaContainer,
+            color: cor.naPrimariaContainer,
           },
         },
       };
     case "destrutivo":
       return {
-        "&.MuiIconButton-root": {
-          color: palette.error.contrastText,
-          backgroundColor: palette.error.main,
-          borderColor: palette.error.main,
-          "&:hover": {
-            backgroundColor: palette.error.dark,
-            borderColor: palette.error.dark,
-          },
+        bgcolor: cor.falta,
+        color: cor.naFalta,
+        border: 0,
+        "@media (hover: hover)": {
+          "&:hover:not(:disabled)": { bgcolor: cor.erro, color: cor.naErro },
+        },
+      };
+    case "perigo":
+      return {
+        bgcolor: "transparent",
+        color: cor.erro,
+        border: 0,
+        "@media (hover: hover)": {
+          "&:hover:not(:disabled)": { bgcolor: cor.erroContainer },
         },
       };
     case "texto":
       return {
-        color: palette.text.secondary,
-        "&.MuiIconButton-root": {
-          backgroundColor: "transparent",
-          borderColor: "transparent",
-          "&:hover": {
-            backgroundColor: palette.action.hover,
-            borderColor: "transparent",
-          },
+        bgcolor: "transparent",
+        color: cor.primaria,
+        border: 0,
+        px: 0,
+        py: 0,
+        "@media (hover: hover)": {
+          "&:hover:not(:disabled)": { textDecoration: "underline" },
         },
       };
-    case "contorno":
+    case "contornado":
     default:
       return {
-        "&.MuiIconButton-root": {
-          backgroundColor: "transparent",
-          borderColor: palette.bordaControle,
-          "&:hover": {
-            backgroundColor: palette.action.hover,
-          },
+        bgcolor: cor.fundoControle,
+        color: cor.naSuperficie,
+        border: `1px solid ${cor.contornoVariante}`,
+        "@media (hover: hover)": {
+          "&:hover:not(:disabled)": { bgcolor: cor.fundoControleRealce },
         },
       };
   }
 }
 
-type PropsIconeBase = Omit<
-  IconButtonProps,
-  "color" | "size" | "href" | "onClick" | "loading" | "children" | "component" | "className"
->;
+const ESTILO_DESABILITADO = {
+  "&:disabled, &[aria-disabled='true']": {
+    bgcolor: cor.fundoNeutro,
+    color: cor.contorno,
+    borderColor: "transparent",
+    cursor: "default",
+    boxShadow: "none",
+  },
+} as const;
 
-export type BotaoIconeProps = PropsIconeBase &
+/** Botão de ícone desabilitado: mantém a superfície e esmaece só o glifo. */
+const ESTILO_DESABILITADO_ICONE = {
+  "&:disabled, &[aria-disabled='true']": {
+    color: cor.contorno,
+    cursor: "default",
+    opacity: 0.6,
+  },
+} as const;
+
+const ESTILO_FOCO = {
+  "&:focus-visible": {
+    outline: `${TOKENS_LAYOUT.campo.foco}px solid ${cor.primaria}`,
+    outlineOffset: 2,
+  },
+  "@media (forced-colors: active)": {
+    border: "1px solid ButtonText",
+    "&:focus-visible": { outline: "3px solid Highlight" },
+  },
+} as const;
+
+type Acao =
+  | { href: string; onClick?: never }
+  | { href?: undefined; onClick?: MouseEventHandler<HTMLButtonElement> };
+
+/** Atributos nativos de botão aceitos pelos dois componentes, além de sx e ref. */
+type PropsComuns = Omit<
+  ButtonHTMLAttributes<HTMLButtonElement>,
+  "type" | "onClick" | "color" | "children"
+> & {
+  sx?: SxProps<Theme>;
+  type?: "button" | "submit" | "reset";
+  ref?: Ref<HTMLButtonElement>;
+  [atributo: `data-${string}`]: string | number | boolean | undefined;
+};
+
+export type BotaoProps = PropsComuns &
+  Acao & {
+    variante?: VarianteBotao;
+    tamanho?: TamanhoBotao;
+    carregando?: boolean;
+    icone?: ReactNode;
+    /** Ícone depois do rótulo, como a seta de avançar. */
+    iconeFim?: ReactNode;
+    /** Ocupa a largura do contêiner. */
+    larguraTotal?: boolean;
+    /** Sinônimo de `larguraTotal`, mantido para as chamadas existentes. */
+    fullWidth?: boolean;
+    children?: ReactNode;
+  };
+
+/** Indicador de progresso do tamanho do ícone, na cor do rótulo. */
+function Progresso({ tamanho }: { tamanho: number }) {
+  return <CircularProgress size={tamanho} thickness={5} color="inherit" aria-hidden="true" />;
+}
+
+/** Botão do sistema: principal, contornado, de texto, destrutivo tonal ou de perigo. */
+export function Botao({
+  variante = "neutro",
+  tamanho = "medio",
+  carregando = false,
+  icone,
+  iconeFim,
+  larguraTotal: larguraPedida = false,
+  fullWidth = false,
+  href,
+  onClick,
+  disabled,
+  type = "button",
+  sx,
+  children,
+  ref,
+  ...props
+}: BotaoProps) {
+  const larguraTotal = larguraPedida || fullWidth;
+  const desabilitado = disabled === true || carregando;
+  const usaLink = href !== undefined && !desabilitado;
+  const visual = VISUAL[variante];
+  const medida = TAMANHO[tamanho];
+  const tamanhoIcone = tamanho === "pequeno" ? 14 : 15;
+
+  return (
+    <Box
+      component={usaLink ? NextLink : "button"}
+      ref={ref}
+      href={usaLink ? href : undefined}
+      type={usaLink ? undefined : type}
+      onClick={usaLink ? undefined : onClick}
+      disabled={usaLink ? undefined : desabilitado}
+      aria-busy={carregando || undefined}
+      sx={[
+        {
+          display: larguraTotal ? "flex" : "inline-flex",
+          boxSizing: "border-box",
+          width: larguraTotal ? "100%" : undefined,
+          minHeight: tamanho === "grande" ? undefined : TOKENS_LAYOUT.botao[tamanho],
+          alignItems: "center",
+          justifyContent: "center",
+          gap: medida.gap,
+          px: medida.px,
+          py: medida.py,
+          borderRadius: raio.padrao,
+          ...medida.tipo,
+          textAlign: "center",
+          textDecoration: "none",
+          whiteSpace: "nowrap",
+          cursor: "pointer",
+          flexShrink: 0,
+          ...transicaoCores,
+          ...ESTILO_ALVO_TOQUE,
+          ...estiloVisual(visual),
+          ...ESTILO_DESABILITADO,
+          ...ESTILO_FOCO,
+        },
+        ...(Array.isArray(sx) ? sx : [sx]),
+      ]}
+      {...props}
+    >
+      {carregando ? <Progresso tamanho={tamanhoIcone} /> : icone}
+      {children}
+      {iconeFim}
+    </Box>
+  );
+}
+
+export type BotaoIconeProps = PropsComuns &
   Acao & {
     rotulo: string;
     icone: ReactNode;
     variante?: VarianteBotao;
     tamanho?: TamanhoBotao;
     carregando?: boolean;
+    /** Sobre cartão, o fundo do contornado acompanha o controle do cartão no escuro. */
+    sobreCartao?: boolean;
+    /** Ponto de aviso no canto superior direito, como o das notificações. */
+    ponto?: boolean;
+    /** Encosta o botão na borda do campo ou da barra, compensando o recuo. */
+    edge?: "start" | "end" | false;
+    children?: ReactNode;
   };
 
-/** Botão apenas com ícone, sempre com rótulo acessível e área de toque de 48 dp. */
+function estiloIcone(variante: VarianteBotao, sobreCartao: boolean) {
+  switch (variante) {
+    case "principal":
+    case "secundario":
+      return estiloVisual("principal");
+    case "destrutivo":
+      return estiloVisual("destrutivo");
+    case "perigo":
+      return estiloVisual("perigo");
+    case "texto":
+      return {
+        bgcolor: "transparent",
+        color: cor.naSuperficieVariante,
+        border: 0,
+        "@media (hover: hover)": {
+          "&:hover:not(:disabled)": { bgcolor: cor.fundoRealce, color: cor.naSuperficie },
+        },
+      };
+    case "neutro":
+    case "primario":
+      return {
+        bgcolor: cor.fundoControle,
+        color: cor.naSuperficie,
+        border: 0,
+        "@media (hover: hover)": {
+          "&:hover:not(:disabled)": { bgcolor: cor.fundoControleRealce },
+        },
+      };
+    case "contorno":
+    default:
+      return {
+        bgcolor: sobreCartao ? cor.fundoControle : cor.fundoCartao,
+        color: cor.naSuperficie,
+        border: `1px solid ${cor.contornoVariante}`,
+        "@media (hover: hover)": {
+          "&:hover:not(:disabled)": { bgcolor: cor.fundoControleRealce },
+        },
+      };
+  }
+}
+
+/** Botão só com ícone: 36 ou 40 px, raio de 8, rótulo acessível e área de toque de 48 dp. */
 export function BotaoIcone({
   rotulo,
   icone,
   variante = "contorno",
   tamanho = "medio",
   carregando = false,
+  sobreCartao = false,
+  ponto = false,
+  edge = false,
   href,
   onClick,
   disabled,
+  type = "button",
   sx,
+  children,
+  ref,
   ...props
 }: BotaoIconeProps) {
   const desabilitado = disabled === true || carregando;
   const usaLink = href !== undefined && !desabilitado;
+  const lado = tamanho === "pequeno" ? TOKENS_LAYOUT.botao.pequeno : TOKENS_LAYOUT.botao.medio;
 
   return (
-    <IconButton
+    <Box
+      component={usaLink ? NextLink : "button"}
+      ref={ref}
+      href={usaLink ? href : undefined}
+      type={usaLink ? undefined : type}
       aria-label={rotulo}
       aria-busy={carregando || undefined}
-      size={TAMANHOS[tamanho]}
-      component={usaLink ? NextLink : "button"}
-      href={usaLink ? href : undefined}
       onClick={usaLink ? undefined : onClick}
-      disabled={desabilitado}
-      loading={carregando}
+      disabled={usaLink ? undefined : desabilitado}
       sx={[
         {
-          width: TOKENS_LAYOUT.botao[tamanho],
-          height: TOKENS_LAYOUT.botao[tamanho],
+          display: "inline-flex",
+          boxSizing: "border-box",
+          alignItems: "center",
+          justifyContent: "center",
+          width: lado,
+          height: lado,
+          p: 0,
+          borderRadius: raio.padrao,
+          flexShrink: 0,
+          cursor: "pointer",
+          ...transicaoCores,
           ...ESTILO_ALVO_TOQUE,
+          ...estiloIcone(variante, sobreCartao),
+          ...(edge === "start" ? { ml: `-${espaco.xs}` } : {}),
+          ...(edge === "end" ? { mr: `-${espaco.xs}` } : {}),
+          ...ESTILO_DESABILITADO_ICONE,
+          ...ESTILO_FOCO,
         },
-        (theme) => estilosIcone(theme, variante),
         ...(Array.isArray(sx) ? sx : [sx]),
       ]}
       {...props}
     >
-      {icone}
-    </IconButton>
+      {carregando ? <Progresso tamanho={16} /> : icone}
+      {ponto ? (
+        <Box
+          component="span"
+          aria-hidden="true"
+          sx={{
+            position: "absolute",
+            top: "6px",
+            right: "6px",
+            width: 8,
+            height: 8,
+            borderRadius: raio.pilula,
+            bgcolor: cor.primaria,
+          }}
+        />
+      ) : null}
+      {children}
+    </Box>
   );
 }

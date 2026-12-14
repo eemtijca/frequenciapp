@@ -1,7 +1,9 @@
 // Exercita legibilidade, navegação por teclado e contratos públicos das duas vistas de Alunos.
 import { chromium, expect, type Browser, type Locator } from "@playwright/test";
 import { afterAll, beforeAll, it } from "vitest";
+import { TOKENS_LAYOUT } from "@/theme/layout";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
+import { escolherAcaoAluno, gatilhoAcoesAluno } from "../../helpers/acoes-aluno";
 import { nomeLongo, rotuloA, rotuloB, rotuloC } from "./alunos-dados";
 
 let servidor: ServidorFixture;
@@ -67,7 +69,9 @@ it.each(["light", "dark"])(
       await busca.fill("sem correspondencia");
       await expect(page.getByText("Nenhum aluno encontrado")).toBeVisible();
       await expect(page.getByRole("listitem")).toHaveCount(0);
-      await expect(page.getByRole("button", { name: /Novo aluno|Editar|Excluir/ })).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: /Novo aluno|Editar|Excluir|Ações de/ }),
+      ).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
     } finally {
       await page.close();
@@ -91,31 +95,34 @@ it.each([
       await page.goto(`${servidor.url}?gestao&tema=${tema}`);
       await expect(page.locator("html")).toHaveAttribute("data-mui-color-scheme", tema);
       const busca = page.getByRole("searchbox", { name: "Buscar aluno", exact: true });
-      const editar = page.getByRole("button", { name: `Editar ${nomeLongo}`, exact: true });
+      const acoes = gatilhoAcoesAluno(page, nomeLongo);
       const nome = page.getByText(nomeLongo, { exact: true });
-      await expect(editar).toBeVisible();
+      await expect(acoes).toBeVisible();
       const tabela = page.getByRole("table");
-      const linha = tabela.getByRole("row").filter({ has: editar });
+      const linha = tabela.getByRole("row").filter({ has: acoes });
       for (const celula of [
         tabela.getByRole("columnheader", { name: "Aluno", exact: true }),
         linha.getByRole("rowheader"),
-        linha.getByRole("cell").filter({ has: editar }),
+        linha.getByRole("cell").filter({ has: acoes }),
       ]) {
         expect(
           await celula.evaluate((el) => {
             const { paddingLeft, paddingRight } = getComputedStyle(el);
             return [paddingLeft, paddingRight];
           }),
-          "Aluno e Ações mantêm 16 px de padding horizontal",
-        ).toEqual(["16px", "16px"]);
+          "Aluno e Ações seguem a margem de 16 px do celular",
+        ).toEqual([
+          `${TOKENS_LAYOUT.tabela.paddingCelular}px`,
+          `${TOKENS_LAYOUT.tabela.paddingCelular}px`,
+        ]);
       }
       await busca.focus();
       await page.keyboard.press("Tab");
-      if (!(await editar.evaluate((el) => el === document.activeElement))) {
+      if (!(await acoes.evaluate((el) => el === document.activeElement))) {
         await page.keyboard.press("Tab");
       }
-      await expect(editar).toBeFocused();
-      await expect(editar).toBeInViewport({ ratio: 1 });
+      await expect(acoes).toBeFocused();
+      await expect(acoes).toBeInViewport({ ratio: 1 });
       const conferencia = await nome.evaluate((el) => {
         const tabela = el.closest("table");
         const faixa = document.createRange();
@@ -130,16 +137,45 @@ it.each([
           )
         );
       });
-      expect(conferencia, "o nome completo deve ficar visível ao tabular até Editar").toBe(true);
+      expect(conferencia, "o nome completo deve ficar visível ao tabular até Ações").toBe(true);
+      await expect(acoes).toHaveAttribute("aria-haspopup", "menu");
+      await expect(acoes).toHaveAttribute("aria-expanded", "false");
+      const id = await acoes.getAttribute("id");
+      if (!id) throw new Error("Gatilho do menu sem id");
+      await page.keyboard.press("Enter");
+      const menu = page.getByRole("menu", { name: `Ações de ${nomeLongo}`, exact: true });
+      await expect(menu).toBeVisible();
+      await expect(page.locator(`[id="${id}"]`)).toHaveAttribute("aria-expanded", "true");
+      const itens = menu.getByRole("menuitem");
+      await expect(itens).toHaveCount(3);
+      for (const [indice, nome] of ["Editar", "Desativar", "Excluir"].entries()) {
+        await expect(itens.nth(indice)).toHaveAccessibleName(nome);
+      }
+      await expect(menu.getByRole("menuitem", { name: "Editar", exact: true })).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+      await expect(menu.getByRole("menuitem", { name: "Desativar", exact: true })).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+      await expect(acoes).toBeFocused();
+      await expect(acoes).toHaveAttribute("aria-expanded", "false");
+      await page.keyboard.press("Enter");
+      await expect(menu.getByRole("menuitem", { name: "Editar", exact: true })).toBeFocused();
       await page.keyboard.press("Enter");
       const dialogo = page.getByRole("dialog", { name: `Editar ${nomeLongo}`, exact: true });
       await expect(dialogo.getByRole("textbox", { name: "Nome", exact: true })).toHaveValue(
         nomeLongo,
       );
       await dialogo.getByRole("button", { name: "Cancelar", exact: true }).click();
-      await expect(editar).toBeFocused();
+      await expect(acoes).toBeFocused();
 
       const regiao = page.getByRole("region", { name: "Tabela de alunos", exact: true });
+      let fonteMaior;
+      if (largura === 320) {
+        // Os três pontos eliminam a rolagem a 320 px com a fonte padrão. Aumentar
+        // a fonte simula uma preferência do usuário e volta a exigir rolagem.
+        expect(await regiao.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+        fonteMaior = await page.addStyleTag({ content: "html { font-size: 150%; }" });
+      }
       await busca.focus();
       await page.keyboard.press("Tab");
       await expect(regiao).toBeFocused();
@@ -154,8 +190,7 @@ it.each([
       await expect.poll(() => regiao.evaluate((el) => el.scrollLeft)).toBe(limite);
       expect((await nome.boundingBox())?.x).toBe(esquerdaAluno);
       if (limite > inicial) expect((await ordem.boundingBox())?.x).toBeLessThan(esquerdaOrdem);
-      const excluir = page.getByRole("button", { name: `Excluir ${nomeLongo}`, exact: true });
-      await excluir.click();
+      const excluir = await escolherAcaoAluno(page, nomeLongo, "Excluir");
       const confirmar = page.getByRole("alertdialog", {
         name: `Excluir ${nomeLongo}?`,
         exact: true,
@@ -163,15 +198,17 @@ it.each([
       await expect(confirmar).toBeVisible();
       await confirmar.getByRole("button", { name: "Cancelar", exact: true }).click();
       await expect(excluir).toBeFocused();
+      await fonteMaior?.evaluate((el) => {
+        el.parentNode?.removeChild(el);
+      });
 
       const fim = regiao.getByRole("row").filter({ hasText: "Álvaro Teste" });
-      const ultimaAcao = fim.getByRole("button", { name: "Excluir Álvaro Teste", exact: true });
+      const ultimaAcao = fim.getByRole("button", { name: "Ações de Álvaro Teste", exact: true });
       await ultimaAcao.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
       await expect(ultimaAcao).toBeInViewport({ ratio: 1 });
-      for (const acao of await fim.getByRole("button").all()) {
-        expect(await acao.boundingBox()).toMatchObject({ width: 48, height: 48 });
-      }
-      await ultimaAcao.click();
+      await expect(fim.getByRole("button")).toHaveCount(1);
+      expect(await ultimaAcao.boundingBox()).toMatchObject({ width: 48, height: 48 });
+      await escolherAcaoAluno(page, "Álvaro Teste", "Excluir");
       const confirmacaoFinal = page.getByRole("alertdialog", { name: "Excluir Álvaro Teste?" });
       await confirmacaoFinal.getByRole("button", { name: "Cancelar", exact: true }).click();
       await expect(ultimaAcao).toBeFocused();
@@ -199,8 +236,7 @@ it.each([
     try {
       await page.goto(`${servidor.url}?gestao&tema=${tema}`);
       await expect(page.locator("html")).toHaveAttribute("data-mui-color-scheme", tema);
-      const gatilho = page.getByRole("button", { name: `${acao} ${nomeLongo}`, exact: true });
-      await gatilho.click();
+      const gatilho = await escolherAcaoAluno(page, nomeLongo, acao);
       const nome = `${acao} ${nomeLongo}${acao === "Excluir" ? "?" : ""}`;
       const dialogo = page.getByRole(papel, { name: nome, exact: true });
       const titulo = dialogo.getByRole("heading", { name: nome, exact: true });
@@ -272,8 +308,7 @@ it.each(["light", "dark"])(
       });
       await page.goto(`${servidor.url}?gestao&tema=${tema}`);
       await expect(page.locator("html")).toHaveAttribute("data-mui-color-scheme", tema);
-      const editar = page.getByRole("button", { name: "Editar Álvaro Teste", exact: true });
-      await editar.click();
+      const editar = await escolherAcaoAluno(page, "Álvaro Teste", "Editar");
       const dialogo = page.getByRole("dialog", { name: "Editar Álvaro Teste", exact: true });
       const atual = dialogo.getByRole("combobox", { name: "Turma atual", exact: true });
       const origem = dialogo.getByRole("combobox", { name: "Turma de origem", exact: true });
@@ -358,6 +393,7 @@ it.each(["light", "dark"])(
       await dialogo.getByRole("button", { name: "Cancelar", exact: true }).click();
       await expect(editar).toBeFocused();
       await editar.press("Enter");
+      await page.getByRole("menuitem", { name: "Editar", exact: true }).press("Enter");
       await expect(atual).toHaveValue(rotuloB);
       await expect(origem).toHaveValue(rotuloA);
       await page.keyboard.press("Escape");
@@ -379,6 +415,204 @@ it.each(["light", "dark"])(
       await cadastro.getByRole("button", { name: "Cancelar", exact: true }).click();
       await expect(novo).toBeFocused();
       expect(pedidos).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  },
+);
+
+it.each([
+  { largura: 320, tema: "light" },
+  { largura: 320, tema: "dark" },
+  { largura: 390, tema: "light" },
+  { largura: 390, tema: "dark" },
+])(
+  "Gestão alinha Novo aluno e as quatro ações do cadastro a $largura px em $tema",
+  async ({ largura, tema }) => {
+    const page = await browser.newPage({
+      viewport: { width: largura, height: 844 },
+      reducedMotion: "reduce",
+    });
+    try {
+      await page.goto(`${servidor.url}?gestao&tema=${tema}`);
+      await expect(page.locator("html")).toHaveAttribute("data-mui-color-scheme", tema);
+      const busca = page.getByRole("searchbox", { name: "Buscar aluno", exact: true });
+      const campo = await busca.evaluate((el) => {
+        const caixa = el.closest(".MuiInputBase-root")?.getBoundingClientRect();
+        if (!caixa) throw new Error("Campo de busca sem contorno");
+        return { esquerda: caixa.left, direita: caixa.right, topo: caixa.top };
+      });
+      const novo = page.getByRole("button", { name: "Novo aluno", exact: true });
+      const grupo = page.getByRole("group", { name: "Ações do cadastro de alunos", exact: true });
+      const botoes = grupo.getByRole("button");
+      const rotulos = [
+        "Importar relação",
+        "Exportar relação",
+        "Definir origem",
+        "Restaurar origens",
+      ];
+      await expect(botoes).toHaveCount(rotulos.length);
+      for (const [indice, rotulo] of rotulos.entries()) {
+        await expect(botoes.nth(indice)).toHaveAccessibleName(rotulo);
+      }
+      const caixa = async (botao: Locator) => {
+        const medida = await botao.boundingBox();
+        if (!medida) throw new Error("Botão fora da tela");
+        return { ...medida, direita: medida.x + medida.width, base: medida.y + medida.height };
+      };
+      const principal = await caixa(novo);
+      const [importar, exportar, definir, restaurar] = await Promise.all([
+        caixa(botoes.nth(0)),
+        caixa(botoes.nth(1)),
+        caixa(botoes.nth(2)),
+        caixa(botoes.nth(3)),
+      ]);
+      expect
+        .soft(principal.x, "Novo aluno começa na borda do campo")
+        .toBeCloseTo(campo.esquerda, 0);
+      expect
+        .soft(principal.direita, "Novo aluno termina na borda do campo")
+        .toBeCloseTo(campo.direita, 0);
+      for (const esquerda of [importar, definir]) {
+        expect.soft(esquerda.x, "coluna da esquerda alinhada").toBeCloseTo(campo.esquerda, 0);
+      }
+      for (const direita of [exportar, restaurar]) {
+        expect.soft(direita.direita, "coluna da direita alinhada").toBeCloseTo(campo.direita, 0);
+      }
+      for (const botao of [exportar, definir, restaurar]) {
+        expect.soft(botao.width, "larguras iguais").toBeCloseTo(importar.width, 0);
+        expect.soft(botao.height, "alturas iguais").toBeCloseTo(importar.height, 0);
+      }
+      expect.soft(exportar.y).toBeCloseTo(importar.y, 0);
+      expect.soft(restaurar.y).toBeCloseTo(definir.y, 0);
+      const vao = exportar.x - importar.direita;
+      expect.soft(vao, "vão entre colunas").toBeCloseTo(8, 0);
+      expect.soft(definir.y - importar.base, "vão entre linhas").toBeCloseTo(vao, 0);
+      expect.soft(importar.y - principal.base, "vão abaixo de Novo aluno").toBeCloseTo(vao, 0);
+      expect(importar.height).toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque);
+      expect(principal.height).toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque);
+      expect(campo.topo).toBeGreaterThan(definir.base);
+      const capturas = process.env.FIXTURE_CAPTURAS;
+      if (capturas) {
+        await page.screenshot({
+          path: `${capturas}/alunos-cabecalho-${largura}-${tema}.png`,
+          clip: { x: 0, y: 0, width: largura, height: Math.ceil(campo.topo) + 140 },
+        });
+      }
+      for (const botao of [novo, ...(await botoes.all())]) {
+        expect(await textoCabe(botao), "rótulo inteiro dentro do botão").toBe(true);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(largura);
+    } finally {
+      await page.close();
+    }
+  },
+);
+
+it.each([
+  { largura: 320, tema: "light" },
+  { largura: 390, tema: "dark" },
+  { largura: 1280, tema: "light" },
+  { largura: 1280, tema: "dark" },
+])(
+  "menu de três pontos preserva ações, perigo e bloqueios a $largura px em $tema",
+  async ({ largura, tema }) => {
+    const toque = largura < 640;
+    const page = await browser.newPage({
+      viewport: { width: largura, height: 844 },
+      hasTouch: toque,
+      reducedMotion: "reduce",
+    });
+    try {
+      await page.goto(`${servidor.url}?gestao&tema=${tema}`);
+      await expect(page.locator("html")).toHaveAttribute("data-mui-color-scheme", tema);
+      const tabela = page.getByRole("table");
+      await expect(
+        tabela.getByRole("button", { name: /^(Editar|Desativar|Reativar|Excluir) / }),
+      ).toHaveCount(0);
+      await expect(tabela.getByRole("button", { name: /^Ações de / })).toHaveCount(4);
+      for (const nome of [nomeLongo, "Bia Teste", "Rui Teste", "Álvaro Teste"]) {
+        const gatilho = gatilhoAcoesAluno(page, nome);
+        expect(await gatilho.boundingBox()).toMatchObject({ width: 48, height: 48 });
+        expect(
+          await gatilho.evaluate((el) => getComputedStyle(el).backgroundColor),
+          "gatilho sem fundo em repouso",
+        ).toBe("rgba(0, 0, 0, 0)");
+      }
+
+      const esperado = [
+        { nome: "Bia Teste", itens: ["Editar", "Reativar", "Excluir"], bloqueado: [] as string[] },
+        { nome: "Rui Teste", itens: ["Editar", "Desativar", "Excluir"], bloqueado: ["Desativar"] },
+      ];
+      for (const { nome, itens, bloqueado } of esperado) {
+        const gatilho = gatilhoAcoesAluno(page, nome);
+        if (toque) await gatilho.tap();
+        else await gatilho.click();
+        const menu = page.getByRole("menu", { name: `Ações de ${nome}`, exact: true });
+        const opcoes = menu.getByRole("menuitem");
+        await expect(opcoes).toHaveCount(itens.length);
+        for (const [indice, item] of itens.entries()) {
+          const alvo = opcoes.nth(indice);
+          await expect(alvo).toHaveAccessibleName(item);
+          if (bloqueado.includes(item)) await expect(alvo).toBeDisabled();
+          else await expect(alvo).toBeEnabled();
+          await expect(alvo).toBeInViewport({ ratio: 1 });
+          // O Grow reduz a caixa visual durante a entrada, mesmo com 48 px de layout.
+          await expect
+            .poll(async () => (await alvo.boundingBox())?.height ?? 0)
+            .toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque);
+        }
+        const excluir = menu.getByRole("menuitem", { name: "Excluir", exact: true });
+        expect(
+          await excluir.evaluate((el) => {
+            const amostra = document.createElement("span");
+            amostra.style.color = "var(--template-palette-falta-texto)";
+            el.appendChild(amostra);
+            const igual = getComputedStyle(el).color === getComputedStyle(amostra).color;
+            amostra.remove();
+            return igual;
+          }),
+          "Excluir usa a cor de perigo",
+        ).toBe(true);
+        const papel = await menu.evaluate((el) => {
+          const caixa = el.closest(".MuiPaper-root")?.getBoundingClientRect();
+          return caixa ? { esquerda: caixa.left, direita: caixa.right } : null;
+        });
+        expect(papel?.esquerda).toBeGreaterThanOrEqual(0);
+        expect(papel?.direita).toBeLessThanOrEqual(largura);
+        const capturas = process.env.FIXTURE_CAPTURAS;
+        if (capturas && nome === "Bia Teste") {
+          await page.mouse.move(0, 0);
+          await page.screenshot({ path: `${capturas}/alunos-menu-${largura}-${tema}.png` });
+        }
+        if (nome === "Bia Teste") {
+          if (toque) await page.touchscreen.tap(1, 1);
+          else await page.mouse.click(1, 1);
+        } else {
+          await page.keyboard.press("Escape");
+        }
+        await expect(menu).toBeHidden();
+        await expect(gatilho).toBeFocused();
+        await expect(page.getByRole("alertdialog")).toHaveCount(0);
+      }
+
+      await escolherAcaoAluno(page, "Bia Teste", "Reativar", { toque });
+      const reativar = page.getByRole("alertdialog", { name: "Reativar Bia Teste?", exact: true });
+      await expect(reativar).toBeVisible();
+      await reativar.getByRole("button", { name: "Cancelar", exact: true }).click();
+      await expect(gatilhoAcoesAluno(page, "Bia Teste")).toBeFocused();
+      await escolherAcaoAluno(page, "Álvaro Teste", "Desativar");
+      const desativar = page.getByRole("alertdialog", {
+        name: "Desativar Álvaro Teste?",
+        exact: true,
+      });
+      await expect(desativar).toBeVisible();
+      await desativar.getByRole("button", { name: "Cancelar", exact: true }).click();
+      await expect(gatilhoAcoesAluno(page, "Álvaro Teste")).toBeFocused();
+
+      await page.getByRole("button", { name: "Definir origem", exact: true }).click();
+      await expect(tabela.getByRole("button", { name: /^Ações de / })).toHaveCount(0);
+      await expect(page.getByRole("columnheader", { name: "Ações", exact: true })).toHaveCount(0);
     } finally {
       await page.close();
     }

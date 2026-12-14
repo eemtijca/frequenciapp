@@ -54,7 +54,8 @@ async function fonteReal(page: Page, alvo: Locator, placeholder = false) {
     };
   }, placeholder);
   // A fallback gerada pelo Next também contém o nome da fonte; não aceitá-la.
-  expect(resultado.primeira, JSON.stringify(resultado)).toMatch(/instrument|material symbols/i);
+  const familiaEsperada = placeholder ? /^Instrument Sans$/i : /^Red Hat Mono$/i;
+  expect(resultado.primeira, JSON.stringify(resultado)).toMatch(familiaEsperada);
   expect(resultado.primeira, JSON.stringify(resultado)).not.toMatch(/fallback/i);
   expect(resultado.texto.trim(), JSON.stringify(resultado)).not.toBe("");
   expect(resultado.carregada, JSON.stringify(resultado)).toBe(true);
@@ -307,9 +308,10 @@ test.describe("seletor real com massa sintética", () => {
         gatilho.locator("..").boundingBox(),
       ]);
       if (!a || !g || !s || !parent) throw new Error("Navegação invisível");
+      const minimo = largura >= 1024 ? 35.95 : 47.95;
       for (const caixa of [a, g, s]) {
-        expect(caixa.height).toBeGreaterThanOrEqual(43.95);
-        expect(caixa.width).toBeGreaterThanOrEqual(43.95);
+        expect(caixa.height).toBeGreaterThanOrEqual(minimo);
+        expect(caixa.width).toBeGreaterThanOrEqual(minimo);
         expect(Math.abs(caixa.y + caixa.height / 2 - (g.y + g.height / 2))).toBeLessThan(1);
       }
       expect(Math.abs(parent.width - g.width)).toBeLessThan(0.1);
@@ -508,7 +510,8 @@ test.describe("seletor real com massa sintética", () => {
             message: `A largura de conteúdo deve atingir ${medidas.alvo}px`,
           })
           .toBeLessThan(0.1);
-        await expect(gatilho.locator("[data-simbolo]")).toBeVisible();
+        // Só o Painel inclui calendário decorativo; a Chamada mantém o rótulo mono.
+        await expect(gatilho.locator("[data-simbolo]")).toHaveCount(0);
         const detalhe = gatilho.locator(":scope > span.detalhe-data");
         const partes = detalhe.locator(":scope > span");
         await expect(partes.nth(rem < 14 ? 0 : 1)).toBeVisible();

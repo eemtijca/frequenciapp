@@ -179,8 +179,11 @@ describe("BotaoAtualizar", () => {
     const texto = fonte("botao-atualizar.tsx");
     expect(texto).toContain("useContextoAtualizacao");
     expect(texto).toContain("BotaoIcone");
+    const html = renderizarAtualizar({ onAtualizar: () => {} });
+    const estilo = html.split('<style data-emotion="css-global')[0];
+    expect(estilo).toContain("width:max(100%, 48px)");
+    expect(estilo).toContain("height:max(100%, 48px)");
     expect(texto).toContain("Tooltip");
-    expect(texto).toContain("TOKENS_LAYOUT.alvoToque");
     expect(texto).toContain("Atualização indisponível nesta tela");
   });
 });
@@ -343,6 +346,10 @@ describe("restrições estáticas das primitivas restantes", () => {
   it("usa os tokens de layout e as variáveis do tema nos cinco arquivos", () => {
     for (const arquivo of ARQUIVOS) {
       const conteudo = fonte(arquivo);
+      if (arquivo === "botao-atualizar.tsx") {
+        expect(conteudo).toContain("BotaoIcone");
+        continue;
+      }
       expect(conteudo, `${arquivo} deve usar tokens de layout`).toContain("TOKENS_LAYOUT");
       expect(conteudo, `${arquivo} deve usar theme.vars`).toContain("theme.vars");
     }

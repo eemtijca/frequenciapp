@@ -12,6 +12,7 @@ import {
 } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import type PorAluno from "@/components/relatorios/por-aluno";
+import { TOKENS_LAYOUT } from "@/theme/layout";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 
 const mes = "2026-11";
@@ -167,7 +168,7 @@ async function comRelatorio(
     forcedColors: coresForcadas,
     reducedMotion: "reduce",
     timezoneId: "America/Fortaleza",
-    hasTouch: largura < 600,
+    hasTouch: largura < TOKENS_LAYOUT.breakpoints.sm,
     serviceWorkers: "block",
   });
   const erros: string[] = [];
@@ -510,7 +511,7 @@ it.each(["light", "dark"] as const)(
         });
         expect(anel.foco).toEqual({
           visivel: true,
-          largura: "3px",
+          largura: `${TOKENS_LAYOUT.campo.foco}px`,
           interno: true,
           estilo: "solid",
         });
@@ -623,12 +624,14 @@ it.runIf(process.env.FIXTURE_WEBKIT !== "1").each(["none", "active"] as const)(
             focoVisivel: true,
             cartaoRecorta: true,
             estilo: "solid",
-            espessura: 3,
           });
           if (coresForcadas === "active") {
+            // O indicador do sistema nunca fica mais fino que o anel do tema.
+            expect(anel.espessura).toBeGreaterThanOrEqual(TOKENS_LAYOUT.campo.foco);
             expect(anel.ajusteDeCor).toBe("auto");
             expect(anel.cor).toBe(anel.corDoSistema);
           } else {
+            expect(anel.espessura).toBe(TOKENS_LAYOUT.campo.foco);
             expect(anel.deslocamento).toBe(-5);
           }
         }

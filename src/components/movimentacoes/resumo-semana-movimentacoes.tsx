@@ -11,7 +11,7 @@ import Divider from "@mui/material/Divider";
 import Grid from "@mui/material/Grid";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
-import { ESPACO_COMPOSICAO } from "@/theme/layout";
+import { ESPACO_COMPOSICAO, TOKENS_LAYOUT } from "@/theme/layout";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
@@ -29,6 +29,7 @@ import { AtualizadoEm } from "@/components/ui/mui/atualizado-em";
 import { Botao } from "@/components/ui/mui/botao";
 import { Selo } from "@/components/ui/mui/selo";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
+import { rotuloContagem } from "@/components/resumo-semanal/base";
 import { useResumoSemanal } from "@/components/resumo-semanal/use-resumo-semanal";
 import { Simbolo } from "../ui/mui/simbolo";
 
@@ -161,64 +162,68 @@ function SecaoResumo({
   children: ReactNode;
 }) {
   return (
-    <Accordion
-      expanded={aberto}
-      onChange={(_evento, expandido) => onAbertoChange(expandido)}
-      data-secao={`resumo-movimentacoes-${id}`}
-      data-state={aberto ? "open" : "closed"}
-      sx={{ "&:before": { display: "none" } }}
-    >
-      <AccordionSummary
-        expandIcon={<Simbolo nome="keyboard_arrow_down" />}
-        id={`resumo-movimentacoes-${id}-cabecalho`}
-        aria-controls={`resumo-movimentacoes-${id}-conteudo`}
+    // Cada seção fica em caixa própria, separada pelo espaçamento da lista: como
+    // vizinhos diretos, os acordeões perdiam a borda inferior do grupo.
+    <Box>
+      <Accordion
+        expanded={aberto}
+        onChange={(_evento, expandido) => onAbertoChange(expandido)}
+        data-secao={`resumo-movimentacoes-${id}`}
+        data-state={aberto ? "open" : "closed"}
+        sx={{ "&:before": { display: "none" } }}
       >
-        <Stack
-          direction="row"
-          spacing={1.5}
-          sx={{ alignItems: "flex-start", minWidth: 0, flex: 1 }}
+        <AccordionSummary
+          expandIcon={<Simbolo nome="keyboard_arrow_down" />}
+          id={`resumo-movimentacoes-${id}-cabecalho`}
+          aria-controls={`resumo-movimentacoes-${id}-conteudo`}
         >
-          <Box
-            sx={{
-              width: 36,
-              height: 36,
-              flexShrink: 0,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 1,
-              backgroundColor: "action.hover",
-              color: "text.secondary",
-            }}
+          <Stack
+            direction="row"
+            spacing={1.5}
+            sx={{ alignItems: "flex-start", minWidth: 0, flex: 1 }}
           >
-            {icone}
-          </Box>
-          <Box sx={{ minWidth: 0 }}>
-            <Typography component="span" sx={{ display: "block", fontWeight: 600 }}>
-              {titulo}
-            </Typography>
-            <Typography
-              component="span"
-              variant="body2"
-              sx={{ display: "block", color: "text.secondary" }}
+            <Box
+              sx={{
+                width: 36,
+                height: 36,
+                flexShrink: 0,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                borderRadius: 1,
+                backgroundColor: "action.hover",
+                color: "text.secondary",
+              }}
             >
-              {descricao}
-            </Typography>
-            <Stack
-              direction="row"
-              spacing={0.5}
-              useFlexGap
-              sx={{ display: "flex", flexWrap: "wrap", mt: 1 }}
-            >
-              {resumo}
-            </Stack>
-          </Box>
-        </Stack>
-      </AccordionSummary>
-      <AccordionDetails id={`resumo-movimentacoes-${id}-conteudo`} sx={{ px: 2, pb: 2, pt: 0 }}>
-        {children}
-      </AccordionDetails>
-    </Accordion>
+              {icone}
+            </Box>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography component="span" sx={{ display: "block", fontWeight: 600 }}>
+                {titulo}
+              </Typography>
+              <Typography
+                component="span"
+                variant="body2"
+                sx={{ display: "block", color: "text.secondary" }}
+              >
+                {descricao}
+              </Typography>
+              <Stack
+                direction="row"
+                spacing={0.5}
+                useFlexGap
+                sx={{ display: "flex", flexWrap: "wrap", mt: 1 }}
+              >
+                {resumo}
+              </Stack>
+            </Box>
+          </Stack>
+        </AccordionSummary>
+        <AccordionDetails id={`resumo-movimentacoes-${id}-conteudo`} sx={{ px: 2, pb: 2, pt: 0 }}>
+          {children}
+        </AccordionDetails>
+      </Accordion>
+    </Box>
   );
 }
 
@@ -357,10 +362,11 @@ export function VistaResumoMovimentacoes({
           justifyContent: "space-between",
         }}
       >
+        {/* A base mínima faz o selo descer de linha antes de espremer o título no celular. */}
         <Stack
           direction="row"
           spacing={1.5}
-          sx={{ alignItems: "flex-start", minWidth: 0, flex: 1 }}
+          sx={{ alignItems: "flex-start", minWidth: 0, flex: "1 1 16rem" }}
         >
           <Box
             sx={{
@@ -564,7 +570,7 @@ export function VistaResumoMovimentacoes({
                             }),
                             "&:hover": { backgroundColor: "action.selected" },
                             "&:focus-visible": {
-                              outline: `3px solid ${tema.vars.palette.primary.main}`,
+                              outline: `${TOKENS_LAYOUT.campo.foco}px solid ${tema.vars.palette.primary.main}`,
                               outlineOffset: 2,
                             },
                           })}
@@ -685,7 +691,7 @@ export function VistaResumoMovimentacoes({
                 icone={<Simbolo nome="group" tamanho={18} />}
                 aberto={aberta("alunos")}
                 onAbertoChange={(valor) => alternar("alunos", valor)}
-                resumo={<Selo rotulo={`${resumo.alunos.length} alunos`} />}
+                resumo={<Selo rotulo={rotuloContagem(resumo.alunos.length, "aluno", "alunos")} />}
               >
                 {resumo.alunos.length === 0 ? (
                   <Typography variant="body2" sx={{ color: "text.secondary" }}>

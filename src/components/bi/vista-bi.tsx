@@ -3,9 +3,7 @@
 // Aplicação de BI isolada: chave própria, leituras sob demanda e personalização apenas no navegador.
 import { useEffect, useMemo, useRef, useState } from "react";
 import Box from "@mui/material/Box";
-import Checkbox from "@mui/material/Checkbox";
 import CircularProgress from "@mui/material/CircularProgress";
-import FormControlLabel from "@mui/material/FormControlLabel";
 import Grid from "@mui/material/Grid";
 import Stack from "@mui/material/Stack";
 import Tab from "@mui/material/Tab";
@@ -17,7 +15,6 @@ import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { AtualizadoEm } from "@/components/ui/mui/atualizado-em";
 import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
 import { BotaoAtualizar } from "@/components/ui/mui/botao-atualizar";
-import { CampoSenha } from "@/components/ui/mui/campo-senha";
 import { Campo } from "@/components/ui/mui/campo";
 import { Cartao } from "@/components/ui/mui/cartao";
 import { Dialogo } from "@/components/ui/mui/dialogo";
@@ -71,6 +68,7 @@ import { exigeListaBi, resolverRecorteBi, type RecorteBi } from "@/domain/bi-rec
 import { ROTULOS_RECURSOS_BI, type RecursoBi } from "@/domain/bi";
 import { CartaoGrafico, type ConfirmarExportacaoBi } from "./cartao-grafico";
 import { EditorGraficoBi } from "./editor-grafico";
+import { EntradaBi } from "./entrada-bi";
 import { SeletorFiltrosBi } from "./seletor-filtros";
 import { GradePaineisBi } from "./grade-paineis";
 import { TabelaApoioBi } from "./tabela-apoio";
@@ -99,6 +97,8 @@ interface RetratoVista {
   datas: string[];
   falhas: string[];
 }
+/** Tema no cabeçalho do FrequenciBI: ação auxiliar sem fundo nem borda, como as demais. */
+const ESTILO_TEMA_DISCRETO = { bgcolor: "transparent", borderColor: "transparent" } as const;
 function dataBr(valor: string): string {
   const [ano, mes, dia] = valor.split("-");
   return dia && mes && ano ? `${dia}/${mes}/${ano}` : valor;
@@ -680,7 +680,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                 descricao={
                   acesso
                     ? `${nomeAba} | ${dataBr(filtros.inicio)} a ${dataBr(filtros.fim)}`
-                    : "Análises da escola com chave própria, sem entrar na conta do FrequenciApp."
+                    : undefined
                 }
                 acoes={
                   <Stack
@@ -704,17 +704,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                       spacing={1}
                       sx={{ display: { xs: "none", sm: "flex" }, alignItems: "center" }}
                     >
-                      <Box
-                        sx={{
-                          display: "inline-flex",
-                          "& .MuiIconButton-root": {
-                            backgroundColor: "transparent",
-                            borderColor: "transparent",
-                          },
-                        }}
-                      >
-                        <SeletorTema />
-                      </Box>
+                      <SeletorTema sx={ESTILO_TEMA_DISCRETO} />
                       {acesso && (
                         <Botao
                           variante="texto"
@@ -758,17 +748,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                 <Typography variant="body2" sx={{ fontWeight: 600 }}>
                   Tema
                 </Typography>
-                <Box
-                  sx={{
-                    display: "inline-flex",
-                    "& .MuiIconButton-root": {
-                      backgroundColor: "transparent",
-                      borderColor: "transparent",
-                    },
-                  }}
-                >
-                  <SeletorTema />
-                </Box>
+                <SeletorTema sx={ESTILO_TEMA_DISCRETO} />
               </Stack>
               {acesso && (
                 <Botao
@@ -787,79 +767,16 @@ function ConteudoBi({ fuso }: { fuso: string }) {
           </Popover>
           <Stack spacing={2}>
             {!acesso ? (
-              <Grid container sx={{ justifyContent: "center" }}>
-                <Grid size={{ xs: 12, sm: 8, md: 6, lg: 4 }}>
-                  <Cartao>
-                    <Stack spacing={2}>
-                      <Box>
-                        <Typography component="h2" variant="h5">
-                          Abrir análises da escola
-                        </Typography>
-                        <Typography variant="body2" sx={{ mt: 1, color: "text.secondary" }}>
-                          Use a chave criada na Gestão.
-                        </Typography>
-                      </Box>
-                      <Box
-                        component="form"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          void entrarAgora();
-                        }}
-                      >
-                        <Stack spacing={2}>
-                          <Campo id="chave-bi" rotulo="Chave de acesso">
-                            <CampoSenha
-                              disabled={!prontoLocal}
-                              valor={chave}
-                              onValor={setChave}
-                              rotulosVisibilidade={{
-                                mostrar: "Mostrar chave de acesso",
-                                ocultar: "Ocultar chave de acesso",
-                              }}
-                              autoComplete="off"
-                              placeholder="Cole a chave recebida"
-                              required
-                            />
-                          </Campo>
-                          <FormControlLabel
-                            control={
-                              <Checkbox
-                                checked={persistirDados}
-                                onChange={(evento) => setPersistirDados(evento.target.checked)}
-                              />
-                            }
-                            label="Guardar chave e consultas para uso offline neste dispositivo"
-                            sx={{ alignItems: "flex-start", minHeight: 48, m: 0 }}
-                          />
-                          <Botao
-                            type="submit"
-                            variante="secundario"
-                            sx={{ width: "100%", height: 48 }}
-                            disabled={entrando || fonte.ocupado || !chave.trim()}
-                            carregando={entrando || fonte.ocupado}
-                          >
-                            Testar e entrar
-                          </Botao>
-                        </Stack>
-                      </Box>
-                      <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                        Sem a opção, a consulta fica apenas nesta aba e some ao recarregar. Ao
-                        guardar, a chave e os dados pessoais ficam disponíveis neste navegador por
-                        até sete dias, inclusive offline. Em dispositivo compartilhado, mantenha
-                        desmarcado. Sair do FrequenciApp também remove a chave e as consultas
-                        guardadas; bloqueios do navegador podem impedir a remoção.
-                      </Typography>
-                      {fonte.erro && (
-                        <AlertaCompacto
-                          variante="dados_invalidos"
-                          descricao={fonte.erro}
-                          tamanho="linha"
-                        />
-                      )}
-                    </Stack>
-                  </Cartao>
-                </Grid>
-              </Grid>
+              <EntradaBi
+                chave={chave}
+                onChave={setChave}
+                persistirDados={persistirDados}
+                onPersistirDados={setPersistirDados}
+                prontoLocal={prontoLocal}
+                entrando={entrando || fonte.ocupado}
+                erro={fonte.erro}
+                onEntrar={() => void entrarAgora()}
+              />
             ) : (
               <>
                 <Box

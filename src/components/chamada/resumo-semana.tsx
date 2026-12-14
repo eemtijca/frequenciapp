@@ -13,6 +13,7 @@ import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
+import { useTheme } from "@mui/material/styles";
 import Typography from "@mui/material/Typography";
 import type { Feriado } from "@/domain/calendario-letivo";
 import type { Aluno, Configuracoes, Frequencia, SaidaAntecipada, Turma } from "@/domain/frequencia";
@@ -36,6 +37,7 @@ import {
   CartaoDia,
   CorpoResumo,
   ResumoVazio,
+  rotuloContagem,
   SecaoResumo,
 } from "@/components/resumo-semanal/base";
 import { useResumoSemanal } from "@/components/resumo-semanal/use-resumo-semanal";
@@ -270,6 +272,7 @@ export function VistaResumoSemana({
   onRecarregarConfiguracoes,
   onAbrirDia,
 }: Props) {
+  const tema = useTheme();
   const de = dias[0] ?? "";
   const ate = dias[dias.length - 1] ?? "";
   const turmasChave = useMemo(() => turmas.map((turma) => turma.id).join(","), [turmas]);
@@ -664,17 +667,32 @@ export function VistaResumoSemana({
                   const cobertura = previstos > 0 ? Math.round((salvos / previstos) * 100) : 100;
                   return (
                     <Stack spacing={0.5}>
+                      {/* Sem espaço para os dois na mesma linha, o valor desce inteiro e
+                          continua alinhado à direita, sobre o fim da barra. */}
                       <Stack
                         direction="row"
-                        spacing={1}
-                        sx={{ alignItems: "center", justifyContent: "space-between" }}
+                        useFlexGap
+                        sx={{
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          flexWrap: "wrap",
+                          columnGap: 1,
+                        }}
                       >
-                        <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                        <Typography
+                          variant="caption"
+                          sx={{ color: "text.secondary", whiteSpace: "nowrap" }}
+                        >
                           Cobertura da semana
                         </Typography>
                         <Typography
                           variant="caption"
-                          sx={{ fontWeight: 500, fontVariantNumeric: "tabular-nums" }}
+                          sx={{
+                            ml: "auto",
+                            fontWeight: 500,
+                            fontVariantNumeric: "tabular-nums",
+                            whiteSpace: "nowrap",
+                          }}
                         >
                           {salvos} de {previstos} dias com chamada
                         </Typography>
@@ -698,19 +716,29 @@ export function VistaResumoSemana({
                     tomValores="falta"
                     titulo={`Faltas, justificadas e presentes de ${item.rotulo}: ${totalMarcas} ${totalMarcas === 1 ? "registro" : "registros"} (F + FJ + P)`}
                     rotuloTotal="F + FJ + P"
+                    // Cores semânticas da Chamada: F em vermelho, FJ em azul e P em verde.
                     fatias={[
-                      { nome: "Faltas", valor: item.totais.faltas },
+                      {
+                        nome: "Faltas",
+                        valor: item.totais.faltas,
+                        cor: tema.vars.palette.falta.main,
+                        tomValor: "falta",
+                      },
                       {
                         nome: "Justificadas",
                         valor: item.totais.justificadas,
                         unidadeSingular: "falta justificada",
                         unidadePlural: "faltas justificadas",
+                        cor: tema.vars.palette.justificada.main,
+                        tomValor: "justificada",
                       },
                       {
                         nome: "Presentes",
                         valor: item.totais.presentes,
                         unidadeSingular: "presença",
                         unidadePlural: "presenças",
+                        cor: tema.vars.palette.primary.main,
+                        tomValor: "presente",
                       },
                     ]}
                     vazio={
@@ -729,7 +757,8 @@ export function VistaResumoSemana({
                   component="ul"
                   sx={{
                     display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 7rem), 1fr))",
+                    // A largura mínima cabe o selo de situação e as contagens sem cortá-los.
+                    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr))",
                     gap: 1,
                     listStyle: "none",
                     m: 0,
@@ -875,7 +904,11 @@ export function VistaResumoSemana({
                 aberto={aberta(`${item.turmaId}:alunos`)}
                 onAbertoChange={(valor) => alternar(`${item.turmaId}:alunos`, valor)}
                 resumo={
-                  <Selo component="span" rotulo={`${item.alunos.length} alunos`} tom="neutro" />
+                  <Selo
+                    component="span"
+                    rotulo={rotuloContagem(item.alunos.length, "aluno", "alunos")}
+                    tom="neutro"
+                  />
                 }
               >
                 <RankingAlunos resumo={item} />
@@ -890,7 +923,11 @@ export function VistaResumoSemana({
                   aberto={aberta(`${item.turmaId}:saidas`)}
                   onAbertoChange={(valor) => alternar(`${item.turmaId}:saidas`, valor)}
                   resumo={
-                    <Selo component="span" rotulo={`${item.saidas.length} saídas`} tom="neutro" />
+                    <Selo
+                      component="span"
+                      rotulo={rotuloContagem(item.saidas.length, "saída", "saídas")}
+                      tom="neutro"
+                    />
                   }
                 >
                   {dados?.avisoSaidas ? (
@@ -934,7 +971,11 @@ export function VistaResumoSemana({
             aberto={aberta("movimentacoes")}
             onAbertoChange={(valor) => alternar("movimentacoes", valor)}
             resumo={
-              <Selo component="span" rotulo={`${movimentacoes.length} registros`} tom="neutro" />
+              <Selo
+                component="span"
+                rotulo={rotuloContagem(movimentacoes.length, "registro", "registros")}
+                tom="neutro"
+              />
             }
           >
             {dados?.avisoSaidas ? (

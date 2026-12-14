@@ -6,6 +6,7 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import dayjs, { type Dayjs } from "dayjs";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
+import { BOTAO_ABRIR_SELETOR, DialogoSeletor } from "@/components/ui/mui/dialogo-seletor";
 import { useReduzirAnimacoesDosSeletores } from "@/theme/animacoes-da-interface";
 import {
   LIMITE_LOCAL_PROVA_ESPECIFICA,
@@ -72,6 +73,7 @@ function SeletorDataDaProva({
   const reduzirAnimacoes = useReduzirAnimacoesDosSeletores();
   return (
     <DatePicker
+      slots={{ dialog: DialogoSeletor }}
       reduceAnimations={reduzirAnimacoes}
       value={comoDia(valor)}
       onChange={(novo) => {
@@ -92,18 +94,14 @@ function SeletorDataDaProva({
           },
           sx: {
             width: "100%",
+            // Fio, fundo, raio e anel de foco vêm do tema, iguais aos do OutlinedInput.
             "& .MuiPickersOutlinedInput-root": {
               minHeight: TOKENS_LAYOUT.campo.medio,
-              borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
-            },
-            "& .MuiPickersOutlinedInput-notchedOutline": {
-              borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
+              "@media (pointer: coarse)": { minHeight: TOKENS_LAYOUT.alvoToque },
             },
           },
         },
-        openPickerButton: {
-          sx: { width: TOKENS_LAYOUT.alvoToque, height: TOKENS_LAYOUT.alvoToque },
-        },
+        openPickerButton: { sx: BOTAO_ABRIR_SELETOR },
         actionBar: { sx: { "& .MuiButton-root": { minHeight: TOKENS_LAYOUT.alvoToque } } },
       }}
       sx={{ width: "100%" }}

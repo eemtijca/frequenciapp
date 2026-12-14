@@ -77,7 +77,11 @@ async function abrirEdicaoDeHorarios(page: Page): Promise<Locator> {
 async function abrirGestaoDaTurma(page: Page): Promise<Locator> {
   await trocarVisao(page, "Gestão", "gestao");
   await selecionarCadastroGestao(page, "Turmas");
-  await page.getByRole("button", { name: `Horários de ${rotulo}`, exact: true }).click();
+  await page.getByRole("button", { name: `Ações de ${rotulo}`, exact: true }).click();
+  await page
+    .getByRole("menu", { name: `Ações de ${rotulo}`, exact: true })
+    .getByRole("menuitem", { name: "Horários", exact: true })
+    .click();
   return page.getByRole("dialog", {
     name: new RegExp(`^Horários de ${rotulo}(?: Fechar)?$`),
   });

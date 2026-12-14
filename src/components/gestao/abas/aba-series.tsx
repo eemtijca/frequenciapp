@@ -10,7 +10,8 @@ import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
 import { TabelaPadrao } from "@/components/layout/tabela-padrao";
 import { EstadoVazio } from "@/components/layout/estado-vazio";
-import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
+import { Botao } from "@/components/ui/mui/botao";
+import { MenuAcoesLinha } from "@/components/ui/mui/menu-acoes-linha";
 import { BarraBusca } from "@/components/ui/mui/barra-busca";
 import { Campo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
@@ -37,12 +38,6 @@ interface Formulario {
 }
 
 const VAZIO: Formulario = { nome: "", ordem: "1" };
-
-const ESPACO_ACOES = 0.5;
-const ALVO_ACAO = {
-  width: TOKENS_LAYOUT.alvoToque,
-  height: TOKENS_LAYOUT.alvoToque,
-} as const;
 
 export default function AbaSeries({ series, onMudanca }: Props) {
   const { avisarErro, avisarSucesso } = useAvisosDaSessao();
@@ -96,7 +91,6 @@ export default function AbaSeries({ series, onMudanca }: Props) {
     } catch (excecao) {
       setErro(excecao instanceof ErroApi ? excecao.message : "Não foi possível salvar a série.");
       setErroVariante(estadoDeErro(excecao));
-      avisarErro(excecao, { contexto: "Não foi possível salvar a série." });
     } finally {
       setEnviando(false);
     }
@@ -162,11 +156,7 @@ export default function AbaSeries({ series, onMudanca }: Props) {
               <TableCell
                 scope="col"
                 align="right"
-                sx={(tema) => ({
-                  width: {
-                    sm: `calc(${2 * TOKENS_LAYOUT.alvoToque + 2 * TOKENS_LAYOUT.tabela.padding}px + ${tema.spacing(ESPACO_ACOES)})`,
-                  },
-                })}
+                sx={{ width: { sm: TOKENS_LAYOUT.alvoToque + 2 * TOKENS_LAYOUT.tabela.padding } }}
               >
                 Ações
               </TableCell>
@@ -175,35 +165,40 @@ export default function AbaSeries({ series, onMudanca }: Props) {
           <TableBody>
             {filtradas.map((serie) => (
               <TableRow key={serie.id}>
-                <TableCell component="th" scope="row" sx={{ overflowWrap: "anywhere" }}>
+                <TableCell
+                  component="th"
+                  scope="row"
+                  // Nomes curtos como "3º ano" ficam numa linha; os longos ainda quebram.
+                  sx={{
+                    overflowWrap: "anywhere",
+                    minWidth: "calc(7ch + 2 * var(--tabela-padding-lateral))",
+                  }}
+                >
                   <Typography component="span" variant="body1" sx={{ fontWeight: 500 }}>
                     {serie.nome}
                   </Typography>
                 </TableCell>
                 <TableCell data-numero="true">{String(serie.ordem).padStart(2, "0")}</TableCell>
                 <TableCell align="right">
-                  <Stack
-                    direction="row"
-                    spacing={ESPACO_ACOES}
-                    useFlexGap
-                    sx={{ justifyContent: "flex-end", flexWrap: { xs: "wrap", sm: "nowrap" } }}
-                  >
-                    <BotaoIcone
-                      rotulo={`Editar série ${serie.nome}`}
-                      icone={<Simbolo nome="edit" tamanho={18} />}
-                      variante="texto"
-                      sx={ALVO_ACAO}
-                      onClick={() => abrirEdicao(serie)}
-                    />
-                    <BotaoIcone
-                      rotulo={`Excluir série ${serie.nome}`}
-                      icone={<Simbolo nome="delete" tamanho={18} />}
-                      variante="texto"
-                      sx={[ALVO_ACAO, (tema) => ({ color: tema.vars.palette.falta.texto })]}
-                      disabled={chaveAtiva === serie.id}
-                      onClick={() => setExcluirAlvo(serie)}
-                    />
-                  </Stack>
+                  <MenuAcoesLinha
+                    rotulo={`Ações de ${serie.nome}`}
+                    itens={[
+                      {
+                        chave: "editar",
+                        rotulo: "Editar",
+                        icone: "edit",
+                        executar: () => abrirEdicao(serie),
+                      },
+                      {
+                        chave: "excluir",
+                        rotulo: "Excluir",
+                        icone: "delete",
+                        perigo: true,
+                        desabilitado: chaveAtiva === serie.id,
+                        executar: () => setExcluirAlvo(serie),
+                      },
+                    ]}
+                  />
                 </TableCell>
               </TableRow>
             ))}

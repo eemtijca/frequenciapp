@@ -28,6 +28,10 @@ function entrada(base: Partial<EntradaContextoFolhaMais> = {}): EntradaContextoF
       { id: "t1", serieId: "s1", nome: "A", rotulo: "1A", serieNome: "1", horarios: [] },
       { id: "t2", serieId: "s1", nome: "B", rotulo: "1B", serieNome: "1", horarios: [] },
     ],
+    alunos: [
+      { id: "a1", nome: "Ana", turmaId: "t1", turmaOriginalId: "t1", ordem: 1, ativo: true },
+      { id: "a2", nome: "Bia", turmaId: "t2", turmaOriginalId: "t2", ordem: 1, ativo: true },
+    ],
     frequencias: [
       {
         dia: "2026-12-16",
@@ -114,6 +118,26 @@ describe("construirContextoFolhaMais", () => {
     expect(contexto.textoRascunhos).toContain("pendente");
   });
 
+  it.each([
+    { pendenteHorarios: true, pendenteConfiguracao: false, destino: "aulas" },
+    { pendenteHorarios: false, pendenteConfiguracao: true, destino: "dados" },
+  ] as const)("leva o cartão de rascunho à seção $destino da Gestão", (caso) => {
+    const contexto = construirContextoFolhaMais(
+      entrada({
+        usuario: { ...entrada().usuario, papel: "ADMIN" },
+        visaoAtual: "painel",
+        cadastroAtual: "turmas",
+        destinoConfiguracoesAtual: "dados",
+        pendenteHorarios: caso.pendenteHorarios,
+        pendenteConfiguracao: caso.pendenteConfiguracao,
+      }),
+    );
+    expect(contexto.cartao).toMatchObject({
+      tipo: "rascunho",
+      destino: { visao: "gestao", configuracao: caso.destino },
+    });
+  });
+
   it("mostra feriado em vez de cobrar chamada do dia", () => {
     const contexto = construirContextoFolhaMais(
       entrada({ feriados: [{ dia: "2026-12-16", nome: "Recesso escolar" }] }),
@@ -128,6 +152,26 @@ describe("construirContextoFolhaMais", () => {
       texto: "1 de 2 turmas já chamadas hoje",
       destino: { visao: "chamada", alvoChamada: { dia: "2026-12-16", turmaId: "t2" } },
     });
+  });
+
+  it("não cobra turma vazia, inativa ou composta só por desistentes no dia", () => {
+    const dados = entrada();
+    const [alunaPresente, alunaDesistente] = dados.alunos;
+    if (!alunaPresente || !alunaDesistente) throw new Error("A massa precisa de duas alunas");
+    const contexto = construirContextoFolhaMais(
+      entrada({
+        turmas: [
+          ...dados.turmas,
+          { id: "t3", serieId: "s1", nome: "C", rotulo: "1C", serieNome: "1", horarios: [] },
+        ],
+        alunos: [
+          alunaPresente,
+          { ...alunaDesistente, desistenteEm: dados.diaCorrente },
+          { ...alunaDesistente, id: "a3", ativo: false },
+        ],
+      }),
+    );
+    expect(contexto.cartao).toBeNull();
   });
 
   it("não oferece cartão de chamada quando todas as turmas já foram chamadas", () => {

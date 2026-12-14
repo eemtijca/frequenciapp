@@ -189,20 +189,32 @@ export function TelaEstado({
         severity={SEVERIDADES[preset.tom]}
         role={PAPEIS[preset.tom]}
         icon={<Icone sx={{ fontSize: 32 }} />}
-        sx={{
+        sx={(tema) => ({
           width: "100%",
           maxWidth: TOKENS_LAYOUT.dialogo.larguraMaxima,
           padding: incorporado ? 2 : 3,
           alignItems: "flex-start",
           "& .MuiAlert-message": { width: "100%" },
+          // O estado neutro de página usa a superfície do app, não o azul de aviso informativo.
+          ...(preset.tom === "neutro" && !incorporado
+            ? {
+                backgroundColor: tema.vars.palette.background.paper,
+                color: tema.vars.palette.text.primary,
+                border: `1px solid ${tema.vars.palette.divider}`,
+              }
+            : {}),
           ...(incorporado
             ? {}
             : {
                 flexDirection: "column",
                 alignItems: "center",
-                "& .MuiAlert-icon": { marginRight: 0, marginBottom: 1 },
+                "& .MuiAlert-icon": {
+                  marginRight: 0,
+                  marginBottom: 1,
+                  ...(preset.tom === "neutro" && { color: tema.vars.palette.primary.main }),
+                },
               }),
-        }}
+        })}
       >
         <Stack
           spacing={2}
@@ -306,9 +318,12 @@ export function AlertaCompacto({
         linha
           ? {
               paddingY: 0.5,
-              paddingX: 1,
+              // Recuo lateral igual ao respiro do texto no topo.
+              paddingX: 1.5,
               alignItems: "center",
-              ...(variante === "indisponivel" && {
+              // Com ação abaixo do texto, o ícone centrado ficava solto entre título e
+              // botão: nesses avisos, como no de serviço indisponível, ele acompanha o título.
+              ...((variante === "indisponivel" || acao) && {
                 alignItems: "flex-start",
                 [`& .${alertClasses.icon}, & .${alertClasses.message}`]: { py: 1 },
                 [`& .${alertClasses.icon}`]: {

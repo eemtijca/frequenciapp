@@ -2,14 +2,13 @@
 
 // Seletor de tema com as três opções do Material UI e hidratação segura.
 import { useId, useState, useSyncExternalStore } from "react";
-import IconButton from "@mui/material/IconButton";
 import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
-import { useColorScheme } from "@mui/material/styles";
+import { useColorScheme, type SxProps, type Theme } from "@mui/material/styles";
 import { TOKENS_LAYOUT } from "@/theme/layout";
-import { ESTILO_ALVO_TOQUE } from "./alvo-toque";
+import { BotaoIcone } from "./botao";
 import { Simbolo, iconeSimbolo, type ComponenteSimbolo } from "./simbolo";
 
 type ModoTema = "light" | "dark" | "system";
@@ -23,13 +22,13 @@ interface OpcaoTema {
 const OPCAO_SISTEMA: OpcaoTema = {
   valor: "system",
   rotulo: "Sistema",
-  Icone: iconeSimbolo("monitor"),
+  Icone: iconeSimbolo("monitor", { peso: 600 }),
 };
 
 const OPCOES: readonly OpcaoTema[] = [
   OPCAO_SISTEMA,
-  { valor: "light", rotulo: "Claro", Icone: iconeSimbolo("light_mode") },
-  { valor: "dark", rotulo: "Escuro", Icone: iconeSimbolo("dark_mode") },
+  { valor: "light", rotulo: "Claro", Icone: iconeSimbolo("light_mode", { peso: 600 }) },
+  { valor: "dark", rotulo: "Escuro", Icone: iconeSimbolo("dark_mode", { peso: 600 }) },
 ];
 
 const assinarMontagem = () => () => undefined;
@@ -41,7 +40,7 @@ function normalizarModo(valor: string | undefined): ModoTema {
 }
 
 /** Menu de três opções de tema, com o modo de cor do Material UI como fonte única. */
-export function SeletorTema() {
+export function SeletorTema({ sx }: { sx?: SxProps<Theme> }) {
   const { mode, setMode } = useColorScheme();
   const [ancora, setAncora] = useState<HTMLElement | null>(null);
   const idGatilho = useId();
@@ -55,21 +54,18 @@ export function SeletorTema() {
 
   return (
     <>
-      <IconButton
+      <BotaoIcone
         id={idGatilho}
-        aria-label={montado ? `Tema: ${atual.rotulo}. Alterar tema` : "Alterar tema"}
+        rotulo={montado ? `Tema: ${atual.rotulo}. Alterar tema` : "Alterar tema"}
+        icone={<IconeAtual fontSize={18} />}
+        variante="neutro"
+        tamanho="pequeno"
         aria-haspopup="menu"
         aria-expanded={aberto}
         aria-controls={aberto ? idMenu : undefined}
         onClick={(evento) => setAncora(evento.currentTarget)}
-        sx={{
-          width: TOKENS_LAYOUT.botao.medio,
-          height: TOKENS_LAYOUT.botao.medio,
-          ...ESTILO_ALVO_TOQUE,
-        }}
-      >
-        <IconeAtual />
-      </IconButton>
+        sx={sx}
+      />
       <Menu
         id={idMenu}
         anchorEl={ancora}

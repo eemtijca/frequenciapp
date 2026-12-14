@@ -1,7 +1,8 @@
 // Folha "Mais" do celular: foco, teclado, gesto de fechar, conta e rascunho da Chamada.
 import { expect, test, type Locator } from "@playwright/test";
-import { ADMIN_E2E, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
+import { ADMIN_E2E, COORD_E2E, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import { entrarAdmin } from "../helpers/auth";
+import { TOKENS_LAYOUT } from "@/theme/layout";
 import {
   abrirFolhaMais,
   abrirMenuConta,
@@ -56,7 +57,11 @@ test.describe("folha Mais", () => {
         await expect(abrir).toHaveAttribute("aria-expanded", "false");
         if (visivel) {
           await expect(abrir).toHaveCSS("outline-style", "solid");
-          await expect(abrir).toHaveCSS("outline-width", "3px");
+          // Anel do tema com 2 px; em cores forçadas, o do sistema com 3 px.
+          await expect(abrir).toHaveCSS(
+            "outline-width",
+            forcedColors === "active" ? "3px" : `${TOKENS_LAYOUT.campo.foco}px`,
+          );
         } else {
           await expect.poll(indicadores).toEqual(semFoco);
         }
@@ -67,7 +72,7 @@ test.describe("folha Mais", () => {
         await expect(menu).toBeVisible();
         if (destino === "botao") await acionar(fechar);
         else {
-          await acionar(page.locator(".MuiDrawer-root .MuiBackdrop-root"), { x: 195, y: 8 });
+          await acionar(page.getByRole("dialog", { name: "Mais", exact: true }), { x: 195, y: 8 });
         }
         await conferirRetorno(false);
       }
@@ -98,7 +103,10 @@ test.describe("folha Mais", () => {
       }
       await expect(atualizar).toBeFocused();
       await expect(atualizar).toHaveCSS("outline-style", "solid");
-      await expect(atualizar).toHaveCSS("outline-width", "3px");
+      await expect(atualizar).toHaveCSS(
+        "outline-width",
+        forcedColors === "active" ? "3px" : `${TOKENS_LAYOUT.campo.foco}px`,
+      );
 
       await acionar(abrir);
       await page.keyboard.press("Escape");
@@ -128,7 +136,7 @@ test.describe("folha Mais", () => {
     await abrir.focus();
     await page.keyboard.press("Enter");
     await expect(menu).toBeVisible();
-    await expect(menu).toHaveAttribute("aria-modal", "true");
+    expect(await menu.evaluate((no) => no.matches(":modal"))).toBe(true);
     await conferirFocoNoDialogo(menu);
     for (let indice = 0; indice < 12; indice++) {
       await page.keyboard.press("Tab");
@@ -150,7 +158,9 @@ test.describe("folha Mais", () => {
 
     await abrir.click();
     await expect(menu).toBeVisible();
-    await page.locator(".MuiDrawer-root .MuiBackdrop-root").click({ position: { x: 195, y: 8 } });
+    await page
+      .getByRole("dialog", { name: "Mais", exact: true })
+      .click({ position: { x: 195, y: 8 } });
     await expect(menu).toBeHidden();
     await expect(abrir).toBeFocused();
   });
@@ -188,7 +198,7 @@ test.describe("folha Mais", () => {
     const raiz = page.locator('[data-raiz="aplicacao"]');
     await abrirFolhaMais(page);
     const menu = page.getByRole("dialog", { name: "Mais", exact: true });
-    await expect(page.locator(".MuiDrawer-root .MuiBackdrop-root")).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Mais", exact: true })).toBeVisible();
     const estado = await menu.evaluate((folha) => {
       const corpo = getComputedStyle(document.body);
       const raizDocumento = getComputedStyle(document.documentElement);
@@ -200,11 +210,22 @@ test.describe("folha Mais", () => {
           .trim(),
       };
     });
-    expect(estado).toEqual({ desfoque: "none", travaDeRolagem: true, variavelHerdada: "" });
+    expect(estado).toEqual({ desfoque: "none", travaDeRolagem: false, variavelHerdada: "" });
+    await expect(menu).toHaveCSS("overscroll-behavior", "contain");
+    const painel = page
+      .getByRole("main")
+      .locator('section[data-distante]:not([hidden]), section[role="group"]:not([hidden])')
+      .first();
+    const antes = await painel.evaluate((el) => el.scrollTop);
+    await page.mouse.move(195, 8);
+    await page.mouse.wheel(0, 380);
+    await expect.poll(() => painel.evaluate((el) => el.scrollTop)).toBe(antes);
     await expect(raiz).toHaveAttribute("data-gaveta-aberta", "");
     await expect(raiz).toHaveCSS("pointer-events", "auto");
 
-    await page.locator(".MuiDrawer-root .MuiBackdrop-root").click({ position: { x: 195, y: 8 } });
+    await page
+      .getByRole("dialog", { name: "Mais", exact: true })
+      .click({ position: { x: 195, y: 8 } });
     await expect(menu).toBeHidden();
     await expect(raiz).not.toHaveAttribute("data-gaveta-aberta");
     expect(await page.evaluate(() => document.body.style.pointerEvents)).toBe("");
@@ -213,7 +234,7 @@ test.describe("folha Mais", () => {
       .not.toBe("hidden");
   });
 
-  test("usa as seções do desktop e fecha ao ampliar a tela para 905 px", async ({ page }) => {
+  test("usa as seções do desktop e fecha ao ampliar a tela para 1024 px", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");
     let navegacao = await abrirNavegacao(page);
@@ -225,15 +246,15 @@ test.describe("folha Mais", () => {
     await expect(navegacao.getByRole("button", { name: "Gestão", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Abrir menu" })).toBeHidden();
 
-    await page.setViewportSize({ width: 904, height: 800 });
+    await page.setViewportSize({ width: 1023, height: 800 });
     const folha = await abrirFolhaMais(page);
     await expect(folha.getByRole("button", { name: "Provas", exact: true })).toBeVisible();
     await expect(folha.getByRole("button", { name: "Séries", exact: true })).toBeVisible();
-    await page.setViewportSize({ width: 905, height: 800 });
+    await page.setViewportSize({ width: 1024, height: 800 });
     await expect(page.getByRole("dialog", { name: "Mais" })).toBeHidden();
     await expect(botaoMais(page)).toBeHidden();
     await expect(
-      page.getByRole("heading", { name: "Resumo da escola", level: 1, exact: true }),
+      page.getByRole("heading", { name: /^(?:Painel|Resumo da escola)$/, level: 1 }),
     ).toBeFocused();
     await expect(page.getByRole("navigation", { name: "Seções do aplicativo" })).toBeVisible();
 
@@ -249,8 +270,10 @@ test.describe("folha Mais", () => {
     await page.goto("/");
     await abrirFolhaMais(page);
     const menu = page.getByRole("dialog", { name: "Mais", exact: true });
-    await expect(menu.getByText(ADMIN_E2E.nome, { exact: true })).toBeVisible();
-    await expect(menu.getByText("Administração", { exact: true })).toBeVisible();
+    await expect(menu.getByText(ADMIN_E2E.email, { exact: true })).toBeVisible();
+    await expect(
+      menu.getByText(`${ADMIN_E2E.nome} / Administração`, { exact: true }),
+    ).toBeVisible();
     let conta = await abrirMenuConta(page, menu);
     await conta.getByRole("menuitem", { name: "Trocar senha", exact: true }).click();
     const senha = page.getByRole("dialog", { name: /Trocar minha senha/ });
@@ -348,7 +371,8 @@ test.describe("folha da coordenação", () => {
     expect(indiceProvas).toBeGreaterThanOrEqual(0);
     expect(indiceAlunos).toBeGreaterThan(indiceProvas);
     const menu = page.getByRole("dialog", { name: "Mais", exact: true });
-    await expect(menu.getByText("Demo", { exact: true })).toBeVisible();
+    await expect(menu.getByText(COORD_E2E.email, { exact: true })).toBeVisible();
+    await expect(menu.getByText(`${COORD_E2E.nome} / Coordenação`, { exact: true })).toBeVisible();
     const conta = await abrirMenuConta(page, menu);
     await expect(conta.getByRole("menuitem", { name: "Trocar senha", exact: true })).toBeVisible();
     await expect(conta.getByRole("menuitem", { name: "Sair da conta", exact: true })).toBeVisible();

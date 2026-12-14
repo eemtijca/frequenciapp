@@ -37,9 +37,11 @@ import { BarraProgresso } from "@/components/ui/mui/barra-progresso";
 import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
 import { Cartao, CartaoCabecalho, CartaoConteudo, CartaoTitulo } from "@/components/ui/mui/cartao";
 import type { VarianteEstado } from "@/components/ui/mui/tela-estado";
-import { CabecalhoPagina } from "@/components/layout/cabecalho-pagina";
 import { Selo } from "@/components/ui/mui/selo";
-import type { FrequenciaParcial } from "@/domain/frequencia-parcial";
+import {
+  exigeConferenciaSeduc,
+  type RegistroPersonalizado,
+} from "@/domain/frequencia-personalizada";
 import { FAMILIA_DISPLAY } from "@/theme/tipografia";
 import { VistaResumoSemana } from "@/components/chamada/resumo-semana";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
@@ -55,6 +57,7 @@ import {
   useAtualizacaoTela,
 } from "@/components/atualizacao/contexto-atualizacao";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { cor, raio, sombraSoNoClaro, tipo } from "@/theme/sistema";
 import { Simbolo, iconeSimbolo } from "../ui/mui/simbolo";
 
 interface Props {
@@ -71,7 +74,7 @@ interface Props {
   podeOperar: boolean;
   onRecarregar: (mes: string) => Promise<void>;
   onRecarregarConfiguracoes: () => Promise<void>;
-  onAbrirParcial?: () => void;
+  onAbrirPendencias?: (dia: string) => void;
 }
 
 const percentual = new Intl.NumberFormat("pt-BR", {
@@ -82,18 +85,22 @@ const percentual = new Intl.NumberFormat("pt-BR", {
 const NIVEIS = {
   baixa: {
     rotulo: "Dentro do esperado",
+    // No celular, o selo usa o texto curto da referência para não ser cortado.
+    rotuloCurto: "Esperado",
     tom: "sucesso",
     cor: "primary.main",
     Icone: iconeSimbolo("check_circle"),
   },
   atencao: {
     rotulo: "Atenção",
+    rotuloCurto: "Atenção",
     tom: "alerta",
     cor: "alerta.texto",
     Icone: iconeSimbolo("warning"),
   },
   critica: {
     rotulo: "Acima do limite",
+    rotuloCurto: "Acima do limite",
     tom: "falta",
     cor: "falta.texto",
     Icone: iconeSimbolo("error"),
@@ -112,7 +119,8 @@ const TEXTO_OCULTO = {
   border: 0,
 } as const;
 
-const TAMANHO_NAVEGACAO = TOKENS_LAYOUT.alvoToque;
+/** Setas da data: 40 px no desktop, como na referência, e o alvo de toque no celular. */
+const TAMANHO_NAVEGACAO = { xs: TOKENS_LAYOUT.alvoToque, lg: 40 } as const;
 
 function severidadeDoErro(variante: VarianteEstado): "warning" | "error" {
   return variante === "offline" || variante === "indisponivel" ? "warning" : "error";
@@ -152,7 +160,7 @@ export default function VistaPainel({
   podeOperar,
   onRecarregar,
   onRecarregarConfiguracoes,
-  onAbrirParcial,
+  onAbrirPendencias,
 }: Props) {
   // No domingo, o painel abre no resumo da semana encerrada.
   const nav = useNavegacaoDoDia({
@@ -170,8 +178,12 @@ export default function VistaPainel({
     nomeFeriadoNoCadastro: string;
   } | null>(null);
   const [carregando, setCarregando] = useState(true);
-  const [erro, setErro] = useState("");
-  const [erroVariante, setErroVariante] = useState<VarianteEstado>("indisponivel");
+  const [falha, setFalha] = useState<{
+    dia: string;
+    mensagem: string;
+    variante: VarianteEstado;
+  } | null>(null);
+  const falhaDoDia = falha?.dia === dia ? falha : null;
   const [recarregar, setRecarregar] = useState(0);
   const marcarPainelAtualizado = useContextoAtualizacao()?.marcarAtualizado;
 
@@ -191,7 +203,6 @@ export default function VistaPainel({
     let viva = true;
     async function buscar() {
       setCarregando(true);
-      setErro("");
       try {
         const [respostaFrequencias, respostaSaidas] = await Promise.all([
           pedir<{ frequencias: Frequencia[]; feriado?: Feriado | null }>(
@@ -205,6 +216,7 @@ export default function VistaPainel({
               }),
         ]);
         if (!viva) return;
+        setFalha(null);
         setDoDia({
           dia,
           frequencias: respostaFrequencias.frequencias,
@@ -215,10 +227,12 @@ export default function VistaPainel({
         marcarPainelAtualizado?.("painel");
       } catch (excecao) {
         if (viva) {
-          setErro(
-            excecao instanceof ErroApi ? excecao.message : "Não foi possível carregar o dia.",
-          );
-          setErroVariante(estadoDeErro(excecao));
+          setFalha({
+            dia,
+            mensagem:
+              excecao instanceof ErroApi ? excecao.message : "Não foi possível carregar o dia.",
+            variante: estadoDeErro(excecao),
+          });
         }
       } finally {
         if (viva) setCarregando(false);
@@ -241,10 +255,10 @@ export default function VistaPainel({
 
   const frequenciasDoDia = useMemo(
     () =>
-      compartilhado
-        ? frequencias.filter((frequencia) => frequencia.dia === dia)
-        : doDia?.dia === dia
-          ? doDia.frequencias
+      doDia?.dia === dia
+        ? doDia.frequencias
+        : compartilhado
+          ? frequencias.filter((frequencia) => frequencia.dia === dia)
           : [],
     [compartilhado, dia, frequencias, doDia],
   );
@@ -287,9 +301,10 @@ export default function VistaPainel({
   const rotuloDia = dia.split("-").reverse().join("/");
   const diaDaSemana = dia ? rotuloDiaSemana(dia) : "";
   const temDadosDoDia = compartilhado || doDia?.dia === dia;
-  useLeituraDaVisao(ativo && !nav.resumo && !temDadosDoDia && !erro);
+  useLeituraDaVisao(ativo && !nav.resumo && !temDadosDoDia && !falhaDoDia);
   const carregandoPainel = carregando && !temDadosDoDia;
   const atualizando = carregando && temDadosDoDia;
+  const carregandoAusentes = falhaDoDia ? carregando : doDia?.dia !== dia;
 
   // O painel se atualiza sozinho: a cada minuto e ao voltar para a aba do
   // navegador, sem botão. Sem rede não tenta, e sessão expirada segue o
@@ -334,6 +349,16 @@ export default function VistaPainel({
         .find((item) => item.serieId === serieAtiva.id)
         ?.turmas.reduce((total, turma) => total + turma.faltas + turma.justificadas, 0) ?? 0)
     : 0;
+  const totalAusentes = serieAtiva ? totalAusentesSerie : totalAusentesEscola;
+  const subtituloAusentes = carregandoAusentes
+    ? "Consultando alunos ausentes..."
+    : falhaDoDia
+      ? "Não foi possível consultar os alunos ausentes."
+      : totalAusentes === 0
+        ? `Nenhum aluno ausente registrado em ${rotuloDia}`
+        : totalAusentes === 1
+          ? `1 aluno ausente em ${rotuloDia}`
+          : `Distribuição dos ${totalAusentes} alunos ausentes em ${rotuloDia}`;
   const coberturaTurmas = serieAtiva
     ? cobertura.turmas.filter((item) => item.turma.serieId === serieAtiva.id)
     : cobertura.turmas;
@@ -349,21 +374,26 @@ export default function VistaPainel({
   } | null>(null);
   useEffect(() => {
     if (!ativo || nav.resumo || !podeOperar) return;
-    let viva = true;
-    pedir<{ registros: FrequenciaParcial[] }>(`/api/frequencias-parciais?dia=${dia}`)
-      .then((resposta) => {
-        if (viva)
-          setPendenciasCarregadas({
-            dia,
-            total: resposta.registros.filter((item) => !item.registradoSeduc).length,
-          });
+    const controlador = new AbortController();
+    pedir<{ registros: RegistroPersonalizado[] }>(`/api/frequencias-personalizadas?dia=${dia}`, {
+      signal: controlador.signal,
+    })
+      .then(({ registros }) => {
+        if (controlador.signal.aborted) return;
+        setPendenciasCarregadas({
+          dia,
+          total: registros.filter(
+            (registro) => exigeConferenciaSeduc(registro) && !registro.registradoSeduc,
+          ).length,
+        });
       })
-      .catch(() => {});
-    return () => {
-      viva = false;
-    };
+      .catch(() => {
+        if (!controlador.signal.aborted) setPendenciasCarregadas(null);
+      });
+    return () => controlador.abort();
   }, [ativo, nav.resumo, podeOperar, dia, recarregar]);
-  const pendenciasSeduc = pendenciasCarregadas?.dia === dia ? pendenciasCarregadas.total : null;
+  const pendenciasSeduc =
+    podeOperar && pendenciasCarregadas?.dia === dia ? pendenciasCarregadas.total : null;
   const temPendenciasSeduc = pendenciasSeduc !== null && pendenciasSeduc > 0;
 
   const categoriasDaEscola = series.map((serie) => serie.id);
@@ -393,7 +423,7 @@ export default function VistaPainel({
         ? "Nenhuma chamada salva neste dia"
         : "Nenhuma falta registrada neste dia";
 
-    if (carregandoPainel) {
+    if (carregandoAusentes) {
       return (
         <Cartao aria-label="Carregando indicadores">
           <CartaoConteudo>
@@ -402,6 +432,7 @@ export default function VistaPainel({
         </Cartao>
       );
     }
+    if (falhaDoDia) return null;
 
     return (
       <Stack spacing={2}>
@@ -409,6 +440,7 @@ export default function VistaPainel({
           <CartaoConteudo>
             <GraficoRosca
               titulo={titulo}
+              rotuloCategoria={distribuicaoDaSerie ? "Turma" : "Série"}
               categorias={categorias}
               fatias={
                 feriado
@@ -443,6 +475,7 @@ export default function VistaPainel({
             <CartaoConteudo>
               <GraficoRosca
                 titulo={`Faltas do dia por turma original da ${serieSelecionada.nome}`}
+                rotuloCategoria="Turma original"
                 categorias={categorias}
                 fatias={porOrigem.map((turma) => ({
                   categoriaId: turma.turmaId,
@@ -463,75 +496,114 @@ export default function VistaPainel({
     <Box
       component="section"
       aria-label="Painel de frequência"
-      aria-busy={carregando}
-      sx={{ pb: 3 }}
+      // O resumo semanal tem a própria região ocupada; a leitura diária fica suspensa nele.
+      aria-busy={!nav.resumo && carregando}
+      sx={{
+        pb: 3,
+        "& .MuiCard-root": {
+          borderRadius: raio.lg,
+          ...sombraSoNoClaro,
+        },
+      }}
     >
-      <CabecalhoPagina
-        titulo="Resumo da escola"
-        descricao="Acompanhe a frequência diária, cobertura das chamadas e faltas por série."
-        acoes={
-          <Stack
-            spacing={0.75}
+      <Stack
+        component="header"
+        direction={{ xs: "column", sm: "row" }}
+        spacing={2}
+        sx={{
+          justifyContent: "space-between",
+          alignItems: { sm: "flex-start" },
+          mb: { xs: 2, sm: 3 },
+        }}
+      >
+        <Box sx={{ minWidth: 0 }}>
+          <Typography component="h1" sx={{ ...tipo.destaqueMovel, color: cor.naSuperficie }}>
+            <Box component="span" sx={{ display: { xs: "inline", sm: "none" } }}>
+              Painel
+            </Box>
+            <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
+              Resumo da escola
+            </Box>
+          </Typography>
+          <Typography
             sx={{
-              alignItems: { xs: "stretch", sm: "flex-end" },
-              width: { xs: "100%", sm: "auto" },
+              ...tipo.corpoMedio,
+              color: cor.naSuperficieVariante,
+              display: { xs: "none", sm: "block" },
             }}
           >
-            <Stack
-              direction="row"
-              spacing={1}
-              sx={{ alignItems: "center", width: { xs: "100%", sm: "auto" }, flexShrink: 0 }}
-            >
-              <BotaoIcone
-                rotulo="Dia anterior"
-                icone={<Simbolo nome="chevron_left" />}
-                variante="contorno"
-                onClick={() => nav.anterior()}
-                sx={{
-                  width: TAMANHO_NAVEGACAO,
-                  height: TAMANHO_NAVEGACAO,
-                  flexShrink: 0,
-                }}
-              />
-              <Box sx={{ minWidth: { xs: 0, sm: 248 }, flex: { xs: 1, sm: "0 0 auto" } }}>
-                <SeletorPeriodo
-                  id="dia-painel"
-                  modo="dia"
-                  valor={nav.resumo ? (nav.domingo ?? "") : dia}
-                  max={diaCorrente}
-                  calendarioSemanal
-                  mostrarSelo={!nav.resumo}
-                  rotuloAcessivel={nav.resumo ? "Resumo da semana" : "Dia do painel"}
-                  rotulo={nav.resumo ? (nav.rotuloResumo ?? "") : rotuloDia}
-                  detalhe={nav.resumo ? "semana" : diaDaSemana}
-                  aoHoje={() => {
-                    setCarregando(false);
-                    nav.voltarParaHoje();
-                  }}
-                  hojeAtivo={nav.hojeAtivo}
-                  onAbertoChange={setCalendarioAberto}
-                  onValor={(proximo) => nav.escolherDia(proximo)}
-                />
-              </Box>
-              <BotaoIcone
-                rotulo="Dia seguinte"
-                icone={<Simbolo nome="chevron_right" />}
-                variante="contorno"
-                disabled={nav.seguinteDesabilitado}
-                onClick={() => nav.seguinte()}
-                sx={{
-                  width: TAMANHO_NAVEGACAO,
-                  height: TAMANHO_NAVEGACAO,
-                  flexShrink: 0,
-                }}
-              />
-            </Stack>
-            {!nav.resumo && <AtualizadoDaVisao fuso={fuso} />}
-          </Stack>
-        }
-      />
+            Acompanhe a frequência diária, cobertura das chamadas e faltas por série.
+          </Typography>
+        </Box>
 
-      <Stack spacing={{ xs: 2, sm: 3 }}>
+        <Stack
+          spacing={0.75}
+          sx={{
+            alignItems: { xs: "stretch", sm: "flex-end" },
+            width: { xs: "100%", sm: "auto" },
+          }}
+        >
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{ alignItems: "center", width: { xs: "100%", sm: "auto" }, flexShrink: 0 }}
+          >
+            <BotaoIcone
+              rotulo="Dia anterior"
+              icone={<Simbolo nome="chevron_left" />}
+              variante="contorno"
+              onClick={() => nav.anterior()}
+              sx={{
+                width: TAMANHO_NAVEGACAO,
+                height: TAMANHO_NAVEGACAO,
+                flexShrink: 0,
+                borderColor: cor.contorno,
+              }}
+            />
+            <Box sx={{ minWidth: { xs: 0, sm: 272 }, flex: { xs: 1, sm: "0 0 auto" } }}>
+              <SeletorPeriodo
+                id="dia-painel"
+                modo="dia"
+                valor={nav.resumo ? (nav.domingo ?? "") : dia}
+                max={diaCorrente}
+                calendarioSemanal
+                mostrarSelo={!nav.resumo}
+                rotuloAcessivel={nav.resumo ? "Resumo da semana" : "Dia do painel"}
+                rotulo={nav.resumo ? (nav.rotuloResumo ?? "") : rotuloDia}
+                detalhe={nav.resumo ? "semana" : diaDaSemana}
+                comIcone
+                fundoDeCartao
+                alturaDesktop={40}
+                aoHoje={() => {
+                  setCarregando(false);
+                  nav.voltarParaHoje();
+                }}
+                hojeAtivo={nav.hojeAtivo}
+                onAbertoChange={setCalendarioAberto}
+                onValor={(proximo) => nav.escolherDia(proximo)}
+              />
+            </Box>
+            <BotaoIcone
+              rotulo="Dia seguinte"
+              icone={<Simbolo nome="chevron_right" />}
+              variante="contorno"
+              disabled={nav.seguinteDesabilitado}
+              onClick={() => nav.seguinte()}
+              sx={{
+                width: TAMANHO_NAVEGACAO,
+                height: TAMANHO_NAVEGACAO,
+                flexShrink: 0,
+                borderColor: cor.contorno,
+              }}
+            />
+          </Stack>
+          {!nav.resumo && (
+            <AtualizadoDaVisao fuso={fuso} sx={{ display: { xs: "inline-flex", lg: "none" } }} />
+          )}
+        </Stack>
+      </Stack>
+
+      <Stack spacing={{ xs: 2, sm: 2.5 }}>
         {nav.mostrarVoltar && (
           <Botao
             type="button"
@@ -568,15 +640,17 @@ export default function VistaPainel({
           />
         ) : (
           <>
-            {erro ? (
+            {falhaDoDia ? (
               <Alerta
-                severity={severidadeDoErro(erroVariante)}
-                role={severidadeDoErro(erroVariante) === "warning" ? "status" : "alert"}
+                severity={severidadeDoErro(falhaDoDia.variante)}
+                role={severidadeDoErro(falhaDoDia.variante) === "warning" ? "status" : "alert"}
                 titulo={
-                  erroVariante === "offline" ? "Sem conexão" : "Não foi possível carregar o dia"
+                  falhaDoDia.variante === "offline"
+                    ? "Sem conexão"
+                    : "Não foi possível carregar o dia"
                 }
               >
-                {erro}
+                {falhaDoDia.mensagem}
               </Alerta>
             ) : null}
 
@@ -585,7 +659,7 @@ export default function VistaPainel({
                 <Cartao
                   component="section"
                   aria-label="Infrequência do dia"
-                  sx={{ height: "100%" }}
+                  sx={{ height: "100%", p: { xs: 2, sm: 3 } }}
                 >
                   <CartaoConteudo>
                     <Stack
@@ -608,7 +682,26 @@ export default function VistaPainel({
                         </Box>
                         {nivel && (
                           <Selo
-                            rotulo={nivel.rotulo}
+                            rotulo={
+                              nivel.rotuloCurto === nivel.rotulo ? (
+                                nivel.rotulo
+                              ) : (
+                                <>
+                                  <Box
+                                    component="span"
+                                    sx={{ display: { xs: "none", sm: "inline" } }}
+                                  >
+                                    {nivel.rotulo}
+                                  </Box>
+                                  <Box
+                                    component="span"
+                                    sx={{ display: { xs: "inline", sm: "none" } }}
+                                  >
+                                    {nivel.rotuloCurto}
+                                  </Box>
+                                </>
+                              )
+                            }
                             tom={
                               nivel.tom === "sucesso"
                                 ? "sucesso"
@@ -654,8 +747,9 @@ export default function VistaPainel({
                           {nivel && (
                             <Typography variant="caption" color="text.secondary">
                               {resumo.faltas === 1
-                                ? "1 falta registrada hoje"
-                                : `${resumo.faltas} faltas registradas hoje`}
+                                ? "1 falta sem justificativa"
+                                : `${resumo.faltas} faltas sem justificativa`}{" "}
+                              em {rotuloDia}
                             </Typography>
                           )}
                           {resumo.parciais > 0 && (
@@ -671,7 +765,11 @@ export default function VistaPainel({
                 </Cartao>
               </Grid>
               <Grid size={{ xs: 6, lg: temPendenciasSeduc ? 4 : 6 }}>
-                <Cartao component="section" aria-label="Cobertura do dia" sx={{ height: "100%" }}>
+                <Cartao
+                  component="section"
+                  aria-label="Cobertura do dia"
+                  sx={{ height: "100%", p: { xs: 2, sm: 3 } }}
+                >
                   <CartaoConteudo>
                     <IndicadorCobertura
                       turmas={coberturaTurmas}
@@ -687,11 +785,14 @@ export default function VistaPainel({
                   <Cartao
                     component="section"
                     aria-label="Pendências na Seduc"
-                    sx={(tema) => ({
+                    sx={{
                       height: "100%",
-                      backgroundColor: "#FEF3C7",
-                      ...tema.applyStyles("dark", { backgroundColor: "#382A08" }),
-                    })}
+                      p: { xs: 2, sm: 3 },
+                      backgroundColor: { xs: "#F9F5DF", lg: cor.fundoCartao },
+                      '[data-mui-color-scheme="dark"] &': {
+                        backgroundColor: { xs: cor.container, lg: cor.fundoCartao },
+                      },
+                    }}
                   >
                     <CartaoConteudo>
                       <Stack spacing={1} sx={{ height: "100%" }}>
@@ -727,11 +828,11 @@ export default function VistaPainel({
                         <Typography variant="caption" color="text.secondary">
                           Registros da coordenação aguardando envio
                         </Typography>
-                        {onAbrirParcial && (
+                        {onAbrirPendencias && (
                           <Botao
                             type="button"
                             variante="texto"
-                            onClick={onAbrirParcial}
+                            onClick={() => onAbrirPendencias(dia)}
                             sx={{ alignSelf: "flex-start", px: 0, color: "inherit" }}
                           >
                             Revisar pendências
@@ -756,13 +857,7 @@ export default function VistaPainel({
                     ? `Faltas do dia por turma da ${serieAtiva.nome}`
                     : undefined
               }
-              subtitulo={
-                cartaoAtivo === "escola"
-                  ? `Distribuição dos ${totalAusentesEscola} alunos ausentes em ${rotuloDia}`
-                  : serieAtiva
-                    ? `Distribuição dos ${totalAusentesSerie} alunos ausentes em ${rotuloDia}`
-                    : undefined
-              }
+              subtitulo={cartaoAtivo === "escola" || serieAtiva ? subtituloAusentes : undefined}
               itens={[
                 {
                   id: "escola",
@@ -808,6 +903,7 @@ export default function VistaPainel({
                       <CartaoConteudo>
                         <GraficoRosca
                           titulo="Desistentes por série"
+                          rotuloCategoria="Série"
                           categorias={categoriasDaEscola}
                           fatias={desistencias.series.map((serie) => ({
                             categoriaId: serie.serieId,

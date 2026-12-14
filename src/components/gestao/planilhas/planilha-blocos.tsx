@@ -306,97 +306,54 @@ export function BlocoRiscoPlanilha({
 
   return (
     <>
-      <Box
-        sx={(tema) => ({
-          border: `1px solid ${tema.vars.palette.error.main}`,
-          borderRadius: 2,
-          paddingX: 1,
-        })}
+      {/* O próprio acordeão leva o contorno de perigo, sem moldura extra em volta. */}
+      <Acordeao
+        titulo="Zona de risco"
+        nivelTitulo="h4"
+        tom="perigo"
+        resumo={<SeloRisco />}
+        aberto={aberto}
+        onChange={setAberto}
       >
-        <Acordeao
-          titulo="Zona de risco"
-          nivelTitulo="h4"
-          resumo={<SeloRisco />}
-          aberto={aberto}
-          onChange={setAberto}
-        >
-          <Stack spacing={2}>
-            <Stack
-              direction="row"
-              spacing={1}
-              sx={{ flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}
+        <Stack spacing={2}>
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{ flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}
+          >
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>
+              Cópias antigas
+            </Typography>
+            <Botao
+              type="button"
+              variante="contorno"
+              onClick={() => void carregarCopias()}
+              icone={<Simbolo nome="archive" />}
             >
-              <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                Cópias antigas
+              Listar cópias
+            </Botao>
+          </Stack>
+          <LimparCopiasPlanilha
+            urlBase={urlBase}
+            onMudou={async () => {
+              setCopias([]);
+              await onMudou();
+            }}
+            acoes={acoes}
+          />
+          {copias.map((item) => (
+            <Box key={item.aba} sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
+              <Typography variant="caption" sx={{ fontWeight: 600 }}>
+                {item.aba}
               </Typography>
-              <Botao
-                type="button"
-                variante="contorno"
-                onClick={() => void carregarCopias()}
-                icone={<Simbolo nome="archive" />}
-              >
-                Listar cópias
-              </Botao>
-            </Stack>
-            <LimparCopiasPlanilha
-              urlBase={urlBase}
-              onMudou={async () => {
-                setCopias([]);
-                await onMudou();
-              }}
-              acoes={acoes}
-            />
-            {copias.map((item) => (
-              <Box key={item.aba} sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
-                <Typography variant="caption" sx={{ fontWeight: 600 }}>
-                  {item.aba}
+              {item.itens.length === 0 ? (
+                <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                  Nenhuma cópia.
                 </Typography>
-                {item.itens.length === 0 ? (
-                  <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                    Nenhuma cópia.
-                  </Typography>
-                ) : (
-                  item.itens.map((copia) => (
-                    <Stack
-                      key={copia.nome}
-                      direction="row"
-                      spacing={1}
-                      sx={{ alignItems: "center", justifyContent: "space-between" }}
-                    >
-                      <Typography
-                        variant="caption"
-                        sx={{
-                          color: "text.secondary",
-                          minWidth: 0,
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {copia.criadaEm || copia.nome}
-                      </Typography>
-                      <Botao
-                        type="button"
-                        variante="texto"
-                        tamanho="pequeno"
-                        onClick={() => setRestaurar({ aba: item.aba, copia: copia.nome })}
-                        icone={<Simbolo nome="history" />}
-                      >
-                        Restaurar
-                      </Botao>
-                    </Stack>
-                  ))
-                )}
-              </Box>
-            ))}
-            {abasCriadas.length > 0 ? (
-              <Stack spacing={1}>
-                <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                  Abas criadas pela integração
-                </Typography>
-                {abasCriadas.map((nome) => (
+              ) : (
+                item.itens.map((copia) => (
                   <Stack
-                    key={nome}
+                    key={copia.nome}
                     direction="row"
                     spacing={1}
                     sx={{ alignItems: "center", justifyContent: "space-between" }}
@@ -411,51 +368,88 @@ export function BlocoRiscoPlanilha({
                         whiteSpace: "nowrap",
                       }}
                     >
-                      {nome}
+                      {copia.criadaEm || copia.nome}
                     </Typography>
                     <Botao
                       type="button"
                       variante="texto"
                       tamanho="pequeno"
-                      onClick={() => setAbaRemover(nome)}
-                      icone={<Simbolo nome="delete" />}
-                      sx={(tema) => ({ color: tema.vars.palette.error.main })}
+                      onClick={() => setRestaurar({ aba: item.aba, copia: copia.nome })}
+                      icone={<Simbolo nome="history" />}
                     >
-                      Remover
+                      Restaurar
                     </Botao>
                   </Stack>
-                ))}
-              </Stack>
-            ) : null}
-            <Stack
-              direction="row"
-              spacing={1}
-              sx={{
-                flexWrap: "wrap",
-                alignItems: "center",
-                justifyContent: "space-between",
-                borderTop: 1,
-                borderColor: "divider",
-                paddingTop: 2,
-              }}
-            >
+                ))
+              )}
+            </Box>
+          ))}
+          {abasCriadas.length > 0 ? (
+            <Stack spacing={1}>
               <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                Desconectar integração
+                Abas criadas pela integração
               </Typography>
-              <Botao
-                type="button"
-                variante="contorno"
-                disabled={chaveAtiva === "desconectar"}
-                carregando={chaveAtiva === "desconectar"}
-                onClick={() => setConfirmarDesconexao(true)}
-                icone={<Simbolo nome="link_off" />}
-              >
-                Desconectar
-              </Botao>
+              {abasCriadas.map((nome) => (
+                <Stack
+                  key={nome}
+                  direction="row"
+                  spacing={1}
+                  sx={{ alignItems: "center", justifyContent: "space-between" }}
+                >
+                  <Typography
+                    variant="caption"
+                    sx={{
+                      color: "text.secondary",
+                      minWidth: 0,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {nome}
+                  </Typography>
+                  <Botao
+                    type="button"
+                    variante="texto"
+                    tamanho="pequeno"
+                    onClick={() => setAbaRemover(nome)}
+                    icone={<Simbolo nome="delete" />}
+                    sx={(tema) => ({ color: tema.vars.palette.error.main })}
+                  >
+                    Remover
+                  </Botao>
+                </Stack>
+              ))}
             </Stack>
+          ) : null}
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              borderTop: 1,
+              borderColor: "divider",
+              paddingTop: 2,
+            }}
+          >
+            <Typography variant="body2" sx={{ fontWeight: 600 }}>
+              Desconectar integração
+            </Typography>
+            <Botao
+              type="button"
+              variante="contorno"
+              disabled={chaveAtiva === "desconectar"}
+              carregando={chaveAtiva === "desconectar"}
+              onClick={() => setConfirmarDesconexao(true)}
+              icone={<Simbolo nome="link_off" />}
+            >
+              Desconectar
+            </Botao>
           </Stack>
-        </Acordeao>
-      </Box>
+        </Stack>
+      </Acordeao>
 
       <Dialogo
         aberto={restaurar !== null}

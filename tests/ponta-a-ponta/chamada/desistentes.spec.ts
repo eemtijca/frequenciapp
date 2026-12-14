@@ -2,6 +2,7 @@
 // isolada e limpeza ao final.
 import { selecionarCadastroGestao } from "../../helpers/categorias-configuracoes";
 import { expect, test } from "@playwright/test";
+import { escolherAcaoAluno } from "../../helpers/acoes-aluno";
 import { comBanco } from "../helpers/banco";
 import { hojeEDomingo } from "../helpers/dia";
 import {
@@ -58,12 +59,12 @@ test("move, marca desistência e bloqueia a Chamada com gráfico próprio", asyn
   await trocarVisao(page, "Gestão", "gestao");
   await selecionarCadastroGestao(page, "Alunos");
   await page.locator("#busca-gestao-aluno").fill("E2E Desistente Um");
-  await page.getByRole("button", { name: "Editar E2E Desistente Um" }).click();
+  const toque = Boolean(test.info().project.use.hasTouch);
+  await escolherAcaoAluno(page, "E2E Desistente Um", "Editar", { toque });
   const edicao = page.getByRole("dialog", { name: "Editar E2E Desistente Um" });
   await expect(edicao.getByText("Escolha outra turma para mover o aluno.")).toBeVisible();
   await edicao.locator("#turma-aluno-gestao").click();
   await page.getByRole("option", { name: "E2E Desistencia B" }).click();
-  const toque = Boolean(test.info().project.use.hasTouch);
   const salvar = edicao.getByRole("button", { name: "Salvar" });
   if (toque) {
     await salvar.tap();
@@ -81,14 +82,9 @@ test("move, marca desistência e bloqueia a Chamada com gráfico próprio", asyn
       .getByText("Origem E2E Desistencia A"),
   ).toBeVisible();
 
-  const editar = page.getByRole("button", { name: "Editar E2E Desistente Um" });
-  if (toque) {
-    // O aviso cobre temporariamente o botão: esta espera não valida toque sob ele.
-    await expect(aviso).toBeHidden();
-    await editar.tap();
-  } else {
-    await editar.click();
-  }
+  // O aviso cobre temporariamente o botão: esta espera não valida toque sob ele.
+  if (toque) await expect(aviso).toBeHidden();
+  await escolherAcaoAluno(page, "E2E Desistente Um", "Editar", { toque });
   await page
     .getByRole("dialog", { name: "Editar E2E Desistente Um" })
     .getByRole("button", { name: "Marcar como desistente" })

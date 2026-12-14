@@ -4,17 +4,17 @@
 import { useId, useRef, useState, type TouchEvent } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
-import Drawer from "@mui/material/Drawer";
 import Fade from "@mui/material/Fade";
+import { useDialogoNativo } from "@/components/ui/mui/dialogo-nativo";
 import IconButton from "@mui/material/IconButton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { Theme } from "@mui/material/styles";
 import type { Identidade } from "@/domain/usuarios";
 import { MenuConta, type AcaoConta } from "@/components/conta/menu-conta";
-import { BotaoAtualizar } from "@/components/ui/mui/botao-atualizar";
 import { useAnimacoesDaInterface } from "@/theme/animacoes-da-interface";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { cor, raio, tipo } from "@/theme/sistema";
 import { Logotipo } from "@/components/ui/mui/logotipo";
 import { Simbolo } from "@/components/ui/mui/simbolo";
 import type {
@@ -34,7 +34,7 @@ interface Props {
   saindo?: boolean;
   onAcaoConta?: (acao: AcaoConta, gatilho: HTMLElement | null) => void;
   /** Chamado quando a transição de saída termina; o shell devolve o foco nesse momento. */
-  onFechado?: () => void;
+  onFechado?: (porPonteiro: boolean) => void;
 }
 
 const TITULO_CARTAO: Record<CartaoContextoFolha["tipo"], string> = {
@@ -98,6 +98,18 @@ export function FolhaMais({
   const inicioArrasto = useRef<number | null>(null);
   const [arrastando, setArrastando] = useState(false);
   const [deslocamento, setDeslocamento] = useState(0);
+  const {
+    ref: refDialogo,
+    montado,
+    visivel,
+    aoTeclar,
+  } = useDialogoNativo({
+    aberto,
+    onFechar,
+    onFechado,
+    devolverFoco: false,
+    focoInicial: (dialogo) => dialogo.querySelector<HTMLElement>("[data-fechar-folha]"),
+  });
 
   function acionar(destino: DestinoFolhaMais) {
     if ("externa" in destino) {
@@ -130,36 +142,54 @@ export function FolhaMais({
 
   const cartao = contexto.cartao;
 
-  return (
-    <Drawer
-      open={aberto}
-      onClose={onFechar}
-      anchor="bottom"
-      transitionDuration={animacoesAtivas ? undefined : 0}
-      disableRestoreFocus
-      slotProps={{
-        transition: { onExited: () => onFechado?.() },
-        paper: {
-          "aria-labelledby": tituloId,
-          sx: {
-            width: "100%",
-            maxHeight: "92dvh",
-            borderRadius: "24px 24px 0 0",
-            bgcolor: "background.default",
-            display: "flex",
-            flexDirection: "column",
-            overflow: "hidden",
-          },
-        },
+  return montado ? (
+    <Box
+      component="dialog"
+      ref={refDialogo}
+      closedby="closerequest"
+      aria-labelledby={tituloId}
+      aria-modal="true"
+      onKeyDown={aoTeclar}
+      onClick={(evento) => {
+        if (evento.target === evento.currentTarget) onFechar();
+      }}
+      sx={{
+        position: "fixed",
+        inset: 0,
+        m: 0,
+        p: 0,
+        border: 0,
+        width: "100%",
+        height: "100%",
+        maxWidth: "none",
+        maxHeight: "none",
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "flex-end",
+        bgcolor: visivel ? "rgba(0, 0, 0, 0.5)" : "transparent",
+        transition: animacoesAtivas ? "background-color 150ms ease" : "none",
+        "&::backdrop": { background: "transparent" },
+        "&:not([open])": { display: "none" },
       }}
     >
       <Box
         sx={{
           display: "flex",
           flexDirection: "column",
+          width: "100%",
+          maxHeight: "92dvh",
+          borderRadius: "24px 24px 0 0",
+          bgcolor: "background.default",
+          overflow: "hidden",
           minHeight: 0,
-          transform: deslocamento > 0 ? `translateY(${deslocamento}px)` : undefined,
-          transition: arrastando ? "none" : "transform 220ms cubic-bezier(.2, 0, 0, 1)",
+          transform:
+            deslocamento > 0
+              ? `translateY(${deslocamento}px)`
+              : visivel
+                ? "translateY(0)"
+                : "translateY(100%)",
+          transition:
+            arrastando || !animacoesAtivas ? "none" : "transform 150ms cubic-bezier(.2, 0, 0, 1)",
         }}
       >
         <Box
@@ -185,9 +215,10 @@ export function FolhaMais({
             <Typography id={tituloId} component="h2" variant="h2" sx={{ flex: 1, minWidth: 0 }}>
               Mais
             </Typography>
-            <BotaoAtualizar variante="texto" />
+            {/* Atualizar, notificações e tema ficam no cabeçalho do app, sem duplicação aqui. */}
             <IconButton
               aria-label="Fechar menu"
+              data-fechar-folha=""
               onClick={onFechar}
               sx={{ width: TOKENS_LAYOUT.alvoToque, height: TOKENS_LAYOUT.alvoToque }}
             >
@@ -202,6 +233,7 @@ export function FolhaMais({
         <Box
           sx={{
             overflowY: "auto",
+            overscrollBehavior: "contain",
             minHeight: 0,
             flex: 1,
             px: 2,
@@ -210,44 +242,32 @@ export function FolhaMais({
             paddingBottom: "max(16px, env(safe-area-inset-bottom, 0px))",
           }}
         >
-          <Box
-            sx={(tema) => ({
-              display: "flex",
-              alignItems: "center",
-              gap: 1.5,
-              p: 2,
-              borderRadius: "16px",
-              border: "1px solid",
-              borderColor: tema.vars.palette.divider,
-              backgroundColor: tema.vars.palette.background.paper,
-            })}
-          >
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <MenuConta
-                usuario={usuario}
-                movel
-                saindo={saindo}
-                onAcao={(acao, gatilho) => onAcaoConta?.(acao, gatilho)}
-              />
-              <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, px: 1, pb: 0.5 }}>
-                <Box
-                  component="span"
-                  aria-hidden="true"
-                  sx={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: "50%",
-                    flexShrink: 0,
-                    bgcolor: online ? "success.main" : "alerta.main",
-                  }}
-                />
-                <Typography variant="caption" color="text.secondary">
-                  {online ? "Online" : "Offline"}
-                  {contexto.atualizadoRotulo ? ` · ${contexto.atualizadoRotulo}` : ""}
-                </Typography>
+          <MenuConta
+            usuario={usuario}
+            movel
+            saindo={saindo}
+            onAcao={(acao, gatilho) => onAcaoConta?.(acao, gatilho)}
+            estado={
+              <Box
+                component="span"
+                sx={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  borderRadius: raio.pilula,
+                  px: "8px",
+                  py: "2px",
+                  ...tipo.rotuloPequeno,
+                  bgcolor: online ? cor.presente : cor.aviso,
+                  color: online ? cor.naPresente : cor.naAviso,
+                }}
+              >
+                {online ? "Online" : "Offline"}
+                {contexto.atualizadoRotulo ? (
+                  <span className="leitura-assistiva">{`, ${contexto.atualizadoRotulo}`}</span>
+                ) : null}
               </Box>
-            </Box>
-          </Box>
+            }
+          />
 
           {cartao && (
             <Box
@@ -365,8 +385,8 @@ export function FolhaMais({
           )}
         </Box>
       </Box>
-    </Drawer>
-  );
+    </Box>
+  ) : null;
 }
 
 function ItemFolha({

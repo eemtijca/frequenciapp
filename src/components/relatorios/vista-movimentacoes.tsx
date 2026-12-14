@@ -293,7 +293,13 @@ export default function VistaMovimentacoes({
                 variante="contorno"
                 aria-pressed={selecionado}
                 onClick={() => setModo(item.valor)}
-                sx={{ bgcolor: selecionado ? "action.selected" : undefined }}
+                sx={{
+                  fontWeight: selecionado ? 600 : undefined,
+                  bgcolor: selecionado ? "action.selected" : undefined,
+                  // No escuro, o fundo selecionado quase não se distingue; o contorno
+                  // primário marca a opção ativa, como no ranking e na Grade.
+                  borderColor: selecionado ? "primary.main" : undefined,
+                }}
               >
                 {item.rotulo}
               </Botao>
@@ -316,7 +322,13 @@ export default function VistaMovimentacoes({
                 variante="contorno"
                 aria-pressed={selecionado}
                 onClick={() => setAgrupamento(item.valor)}
-                sx={{ bgcolor: selecionado ? "action.selected" : undefined }}
+                sx={{
+                  fontWeight: selecionado ? 600 : undefined,
+                  bgcolor: selecionado ? "action.selected" : undefined,
+                  // No escuro, o fundo selecionado quase não se distingue; o contorno
+                  // primário marca a opção ativa, como no ranking e na Grade.
+                  borderColor: selecionado ? "primary.main" : undefined,
+                }}
               >
                 {item.rotulo}
               </Botao>

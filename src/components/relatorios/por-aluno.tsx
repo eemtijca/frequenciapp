@@ -616,6 +616,13 @@ export default function PorAluno({
         />
       ) : (
         <Paper variant="outlined" sx={{ overflow: "hidden", boxShadow: "none" }}>
+          <Typography
+            component="p"
+            variant="caption"
+            sx={{ display: "block", px: 2, py: 1, color: "text.secondary", m: 0 }}
+          >
+            F: falta · FJ: falta justificada · S: saída
+          </Typography>
           {grupos.map(({ serie, turmas: gruposTurma, alunos: totalSerie }) => {
             const serieAberta = buscando || !seriesFechadas.has(serie.id);
             return (

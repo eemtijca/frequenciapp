@@ -2,6 +2,7 @@
 import { join } from "node:path";
 import { chromium, expect as esperar, type Browser, type Locator } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { TOKENS_LAYOUT } from "@/theme/layout";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 
 let servidor: ServidorFixture;
@@ -64,8 +65,8 @@ it.each([
 ] as const)("alinha a nuvem ao título da Chamada com ação a %i px (%s)", async (width, tema) => {
   const pagina = await navegador.newPage({
     viewport: { width, height: 900 },
-    isMobile: width < 600,
-    hasTouch: width < 600,
+    isMobile: width < TOKENS_LAYOUT.breakpoints.sm,
+    hasTouch: width < TOKENS_LAYOUT.breakpoints.sm,
     colorScheme: tema,
     reducedMotion: "reduce",
     serviceWorkers: "block",

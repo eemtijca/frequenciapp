@@ -39,7 +39,7 @@ function cor(valor: string | undefined, rotulo: string): Rgb {
 describe("tema Material UI", () => {
   it("aplica os fundos neutros da marca, com borda identificável para campos", () => {
     expect(paleta("light").background).toMatchObject({ default: "#F7FAF5", paper: "#FFFFFF" });
-    expect(paleta("dark").background).toMatchObject({ default: "#101411", paper: "#0B0F0C" });
+    expect(paleta("dark").background).toMatchObject({ default: "#0B0F0C", paper: "#181D19" });
     for (const { esquema } of ESQUEMAS) {
       const cores = paleta(esquema);
       expect(
@@ -83,7 +83,7 @@ describe("tema Material UI", () => {
 
   it("mantém os raios do sistema, os breakpoints e os espaços", () => {
     expect(tema.shape.borderRadius).toBe(8);
-    expect(tema.breakpoints.values).toEqual({ xs: 0, sm: 600, md: 905, lg: 1240, xl: 1440 });
+    expect(tema.breakpoints.values).toEqual({ xs: 0, sm: 640, md: 768, lg: 1024, xl: 1280 });
     expect(tema.spacing(1)).toBe("var(--template-spacing, 8px)");
     expect(tema.shadows[1]).toContain("--template-palette-baseShadow");
   });

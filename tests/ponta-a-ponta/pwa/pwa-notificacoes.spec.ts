@@ -350,7 +350,10 @@ test.describe("notificações da PWA", () => {
     await aguardarHidratacao(page);
     await abrirNotificacoes(page);
     await page.getByRole("button", { name: "Ativar notificações", exact: true }).click();
-    await expect(page.getByRole("alert")).toContainText("A permissão não foi concedida");
+    // O diálogo nativo deixa o restante da página inerte; o anúncio de rota fica fora dele.
+    await expect(
+      page.getByRole("dialog", { name: "Notificações", exact: true }).getByRole("alert"),
+    ).toContainText("A permissão não foi concedida");
     expect(await contagens(page)).toEqual({ pedidos: 1, inscricoes: 0, cancelamentos: 0 });
   });
   test("orienta o desbloqueio e não repete uma permissão negada", async ({ page }) => {

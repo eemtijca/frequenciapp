@@ -223,7 +223,14 @@ export default function ResumoRelatorios({
           direction="row"
           spacing={1}
           useFlexGap
-          sx={{ flex: "2 1 336px", flexWrap: "wrap", minWidth: 0 }}
+          sx={{
+            flex: "2 1 336px",
+            flexWrap: "wrap",
+            minWidth: 0,
+            // Centraliza os campos de 40 px na linha do mês, que tem setas de 48 px; no toque os campos já têm 48 px.
+            pb: `${(TOKENS_LAYOUT.alvoToque - TOKENS_LAYOUT.campo.medio) / 2}px`,
+            "@media (pointer: coarse)": { pb: 0 },
+          }}
         >
           <Box sx={{ flex: "1 1 164px", minWidth: 0 }}>
             <Campo id="serie-resumo" rotulo="Série">
@@ -514,7 +521,14 @@ export default function ResumoRelatorios({
                     </Typography>
                   ) : (
                     <>
-                      <Grid container component="ol" spacing={2} sx={{ mt: 0, p: 0 }}>
+                      {/* A posição aparece no cartão; role mantém a lista no Safari sem marcador. */}
+                      <Grid
+                        container
+                        component="ol"
+                        role="list"
+                        spacing={2}
+                        sx={{ mt: 2, p: 0, listStyle: "none" }}
+                      >
                         {(mostrarTodos ? ranking : ranking.slice(0, 10)).map((item, indice) => (
                           <Grid key={item.aluno.id} size={{ xs: 12, md: 6 }} component="li">
                             <Stack
@@ -532,7 +546,12 @@ export default function ResumoRelatorios({
                               <Typography
                                 aria-hidden="true"
                                 variant="caption"
-                                sx={{ color: "text.secondary", fontVariantNumeric: "tabular-nums" }}
+                                sx={{
+                                  minWidth: "2ch",
+                                  textAlign: "end",
+                                  color: "text.secondary",
+                                  fontVariantNumeric: "tabular-nums",
+                                }}
                               >
                                 {indice + 1}
                               </Typography>

@@ -89,14 +89,15 @@ it("acordeão MUI usa transição curta de altura e mantém o estado acessível"
   }
 });
 
-it("diálogo MUI usa transição curta de opacidade, contém o foco e devolve ao gatilho", async () => {
+it("diálogo nativo usa transição curta de opacidade, contém o foco e devolve ao gatilho", async () => {
   const pagina = await abrirPagina(390);
   try {
     const gatilho = pagina.getByRole("button", { name: "Abrir modal" });
     await gatilho.click();
     const dialogo = pagina.getByRole("dialog", { name: "Modal de teste" });
     await dialogo.waitFor();
-    const transicao = await estiloDaTransicao(pagina.locator(".MuiDialog-root"));
+    expect(await dialogo.evaluate((el) => el.matches(":modal"))).toBe(true);
+    const transicao = await estiloDaTransicao(dialogo);
     expect(transicao.propriedade).toMatch(/opacity|all/);
     expect(maiorDuracao(transicao.duracao)).toBeLessThanOrEqual(0.4);
     expect(await dialogo.evaluate((el) => el.contains(document.activeElement))).toBe(true);
@@ -105,6 +106,42 @@ it("diálogo MUI usa transição curta de opacidade, contém o foco e devolve ao
     await pagina.keyboard.press("Escape");
     await expect.poll(() => pagina.getByRole("dialog").count()).toBe(0);
     await expect.poll(() => gatilho.evaluate((el) => el === document.activeElement)).toBe(true);
+  } finally {
+    await pagina.close();
+  }
+});
+
+it("mantém seleção e aviso utilizáveis no diálogo nativo, inclusive com confirmação interna", async () => {
+  const pagina = await abrirPagina(390, "reduce");
+  try {
+    await pagina.getByRole("button", { name: "Abrir modal" }).click();
+    const dialogo = pagina.getByRole("dialog", { name: "Modal de teste" });
+    const selecao = dialogo.getByRole("combobox", { name: "Turma do modal" });
+    await selecao.click();
+    const lista = dialogo.getByRole("listbox");
+    await esperar(lista).toBeVisible();
+    await lista.getByRole("option", { name: "Turma B" }).click();
+    await esperar(selecao).toHaveText("Turma B");
+    await selecao.click();
+    await esperar(lista).toBeVisible();
+    await pagina.keyboard.press("Escape");
+    await esperar(lista).toBeHidden();
+    await esperar(dialogo).toBeVisible();
+    await esperar(selecao).toBeFocused();
+
+    await dialogo.getByRole("button", { name: "Mostrar aviso" }).click();
+    await esperar(dialogo.getByText("Falha de teste")).toHaveCount(1);
+    const abrir = dialogo.getByRole("button", { name: "Abrir confirmação" });
+    await abrir.click();
+    const confirmacao = pagina.getByRole("alertdialog", { name: "Confirmação interna" });
+    await esperar(confirmacao.getByRole("button", { name: "Cancelar" })).toBeFocused();
+    await esperar(confirmacao.getByText("Falha de teste")).toHaveCount(1);
+    await pagina.keyboard.press("Escape");
+    await esperar(confirmacao).toBeHidden();
+    await esperar(abrir).toBeFocused();
+    await esperar(dialogo.getByText("Falha de teste")).toHaveCount(1);
+    await dialogo.getByRole("button", { name: "Tentar novamente" }).click();
+    await esperar(dialogo.getByText("Repetições: 1")).toBeVisible();
   } finally {
     await pagina.close();
   }
@@ -135,6 +172,40 @@ it("prefers-reduced-motion reduz a duração das transições sem impedir a inte
     await pagina.keyboard.press("Escape");
     await expect.poll(() => pagina.getByRole("dialog").count()).toBe(0);
     await expect.poll(() => modal.evaluate((el) => el === document.activeElement)).toBe(true);
+  } finally {
+    await pagina.close();
+  }
+});
+
+it("perfil móvel usa diálogo modal nativo e devolve o foco ao fechar", async () => {
+  const pagina = await abrirPagina(390, "reduce");
+  try {
+    const gatilho = pagina.getByRole("button", { name: "Conta de Pessoa móvel" });
+    await gatilho.click();
+    const perfil = pagina.getByRole("dialog", { name: "Menu do perfil" });
+    await esperar(perfil).toBeVisible();
+    expect(await perfil.evaluate((elemento) => elemento.matches(":modal"))).toBe(true);
+    await esperar(perfil).toHaveCSS("overscroll-behavior", "contain");
+    await expect
+      .poll(() => pagina.evaluate(() => getComputedStyle(document.documentElement).overflow))
+      .not.toBe("hidden");
+    await esperar(perfil.getByRole("menuitem", { name: "Notificações" })).toBeFocused();
+    await perfil
+      .getByRole("group", { name: "Animações da interface" })
+      .getByRole("menuitemradio", { name: "Desativadas" })
+      .click();
+    await esperar(perfil.getByRole("menuitemradio", { name: "Desativadas" })).toBeChecked();
+    await pagina.keyboard.press("Escape");
+    await esperar(perfil).toBeHidden();
+    await esperar(gatilho).toBeFocused();
+    await expect
+      .poll(() => pagina.evaluate(() => getComputedStyle(document.documentElement).overflow))
+      .not.toBe("hidden");
+    await gatilho.click();
+    await esperar(perfil).toBeVisible();
+    await perfil.getByRole("button", { name: "Fechar menu" }).click();
+    await esperar(perfil).toBeHidden();
+    await esperar(gatilho).toBeFocused();
   } finally {
     await pagina.close();
   }

@@ -12,6 +12,8 @@ interface TabelaPadraoProps {
   caption?: string;
   /** Mantém o texto da legenda dentro da largura visível durante a rolagem. */
   legendaNaLarguraVisivel?: boolean;
+  /** A legenda nomeia a tabela para leitores de tela sem aparecer na tela. */
+  legendaOculta?: boolean;
   children: ReactNode;
   primeiraColunaFixa?: boolean;
   compacta?: boolean;
@@ -29,6 +31,7 @@ const CONTROLES =
 export function TabelaPadrao({
   caption,
   legendaNaLarguraVisivel = false,
+  legendaOculta = false,
   children,
   primeiraColunaFixa = false,
   compacta = false,
@@ -141,6 +144,8 @@ export function TabelaPadrao({
       sx={(tema) => ({
         width: "100%",
         overflowX: "auto",
+        // Textos ocultos com posição absoluta ficam presos à rolagem local, sem alargar a página.
+        position: "relative",
         ...(legendaNaLarguraVisivel && { containerType: "inline-size" }),
         boxShadow: "none",
         ...(arrastarHorizontalComMouse && {
@@ -190,12 +195,26 @@ export function TabelaPadrao({
         {caption ? (
           <Box
             component="caption"
-            sx={{
-              captionSide: "bottom",
-              p: compacta ? 0.5 : 2,
-              color: "text.secondary",
-              typography: compacta ? "caption" : "body2",
-            }}
+            sx={
+              legendaOculta
+                ? {
+                    position: "absolute",
+                    width: "1px",
+                    height: "1px",
+                    p: 0,
+                    m: "-1px",
+                    overflow: "hidden",
+                    clip: "rect(0 0 0 0)",
+                    whiteSpace: "nowrap",
+                    border: 0,
+                  }
+                : {
+                    captionSide: "bottom",
+                    p: compacta ? 0.5 : 2,
+                    color: "text.secondary",
+                    typography: compacta ? "caption" : "body2",
+                  }
+            }
           >
             {legendaNaLarguraVisivel ? (
               <Box
@@ -204,7 +223,9 @@ export function TabelaPadrao({
                   display: "block",
                   position: "sticky",
                   insetInlineStart: 0,
-                  inlineSize: "100cqi",
+                  // Limita a legenda à janela de rolagem sem alargar tabelas intrínsecas curtas.
+                  maxInlineSize: "100cqi",
+                  contain: "inline-size",
                   boxSizing: "border-box",
                   p: compacta ? 0.5 : 2,
                 }}

@@ -5,7 +5,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import Box from "@mui/material/Box";
 import CircularProgress from "@mui/material/CircularProgress";
-import Dialog from "@mui/material/Dialog";
+import { SuperficieModal } from "@/components/ui/mui/superficie-modal";
 import DialogContent from "@mui/material/DialogContent";
 import DialogContentText from "@mui/material/DialogContentText";
 import DialogTitle from "@mui/material/DialogTitle";
@@ -20,6 +20,7 @@ import { useAvisosDaSessao } from "@/lib/avisos";
 import { useAcaoUnica } from "@/lib/use-acao-unica";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { Botao } from "@/components/ui/mui/botao";
+import { deslocamentoFechar } from "@/components/ui/mui/dialogo";
 import {
   ROTULOS_NOTIFICACAO,
   DESCRICOES_NOTIFICACAO,
@@ -45,9 +46,6 @@ interface Estado {
   horarioResumo: string;
   horarioPendencias: string;
 }
-
-// A base ligada avança 20 px; o trilho começa a 12 px da borda.
-const EXTENSAO_TRILHO_LIGADO = 20 - 12;
 
 const VISUALMENTE_OCULTO = {
   position: "absolute",
@@ -95,7 +93,7 @@ async function registroPronto(): Promise<ServiceWorkerRegistration> {
 }
 
 export default function DialogoNotificacoes({ aberto, onAbrir, onDevolverFoco }: Props) {
-  const { avisarErro, avisarSucesso } = useAvisosDaSessao();
+  const { avisarSucesso } = useAvisosDaSessao();
   // O suporte é uma leitura do navegador, não um estado: vem do cliente depois
   // da hidratação e evita o estado escrito dentro de um efeito de montagem.
   const suportado = useSyncExternalStore(
@@ -235,7 +233,6 @@ export default function DialogoNotificacoes({ aberto, onAbrir, onDevolverFoco }:
         setAssinatura(null);
         setEstado((atual) => (atual ? { ...atual, ativa: false } : atual));
       }
-      avisarErro(excecao, { contexto: "Não foi possível concluir a ação de notificações." });
     }
   });
 
@@ -250,29 +247,14 @@ export default function DialogoNotificacoes({ aberto, onAbrir, onDevolverFoco }:
   }
 
   return (
-    <Dialog
-      open={aberto}
-      onClose={fechar}
-      fullWidth
-      maxWidth="sm"
-      scroll="paper"
-      role="dialog"
-      aria-labelledby={tituloId}
-      aria-describedby={descricaoId}
-      disableRestoreFocus={Boolean(onDevolverFoco)}
-      slotProps={{
-        paper: {
-          sx: {
-            maxWidth: `${TOKENS_LAYOUT.dialogo.larguraMaxima}px`,
-            borderRadius: `${TOKENS_LAYOUT.dialogo.raio}px`,
-          },
-        },
-        transition: {
-          onExited: () => {
-            if (onDevolverFoco) onDevolverFoco();
-          },
-        },
-      }}
+    <SuperficieModal
+      aberto={aberto}
+      onFechar={fechar}
+      onFechado={onDevolverFoco}
+      devolverFoco={!onDevolverFoco}
+      ocupado={executando}
+      rotuloId={tituloId}
+      descricaoId={descricaoId}
     >
       <Box sx={{ position: "relative" }}>
         <DialogTitle
@@ -287,14 +269,15 @@ export default function DialogoNotificacoes({ aberto, onAbrir, onDevolverFoco }:
         </DialogTitle>
         <IconButton
           aria-label="Fechar"
+          disabled={executando}
           onClick={fechar}
-          sx={{
+          sx={(tema) => ({
             position: "absolute",
-            top: padding,
-            right: padding,
+            top: `calc(${padding} + ${deslocamentoFechar(tema)})`,
+            right: `calc(${padding} - 12px)`,
             width: TOKENS_LAYOUT.alvoToque,
             height: TOKENS_LAYOUT.alvoToque,
-          }}
+          })}
         >
           <Simbolo nome="close" />
         </IconButton>
@@ -359,7 +342,9 @@ export default function DialogoNotificacoes({ aberto, onAbrir, onDevolverFoco }:
                         </Box>
                         <Switch
                           edge="end"
-                          checked={estado.preferencias[tipo]}
+                          // Desligado pela Gestão, o aviso não chega: o interruptor mostra
+                          // desligado, sem apagar a preferência guardada da conta.
+                          checked={disponivel && estado.preferencias[tipo]}
                           disabled={executando || !disponivel}
                           onChange={(evento) => {
                             preferenciaDesejada.current = { [tipo]: evento.target.checked };
@@ -370,13 +355,6 @@ export default function DialogoNotificacoes({ aberto, onAbrir, onDevolverFoco }:
                               "aria-labelledby": idRotulo,
                               "aria-describedby": idContexto,
                               "aria-checked": checked ? "true" : "false",
-                              // Cobre o trilho à esquerda sem ampliar a borda direita da base.
-                              style: checked
-                                ? {
-                                    width: `calc(100% + ${EXTENSAO_TRILHO_LIGADO}px)`,
-                                    left: -EXTENSAO_TRILHO_LIGADO,
-                                  }
-                                : { width: "100%", left: 0 },
                             }),
                           }}
                         />
@@ -443,6 +421,6 @@ export default function DialogoNotificacoes({ aberto, onAbrir, onDevolverFoco }:
           <AlertaCompacto variante="dados_invalidos" descricao={erro} tamanho="linha" />
         ) : null}
       </DialogContent>
-    </Dialog>
+    </SuperficieModal>
   );
 }

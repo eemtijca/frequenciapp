@@ -1,12 +1,14 @@
 "use client";
 
 // Seletor de horário em 24 horas com TimePicker, valor HH:mm, pt-BR e alvo de 48 dp.
+import { useId } from "react";
 import dayjs, { type Dayjs } from "dayjs";
 import { useReduzirAnimacoesDosSeletores } from "@/theme/animacoes-da-interface";
 import { TimePicker } from "@mui/x-date-pickers/TimePicker";
 import { renderMultiSectionDigitalClockTimeView } from "@mui/x-date-pickers/timeViewRenderers";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { useCampo } from "./campo";
+import { BOTAO_ABRIR_SELETOR, DialogoSeletor } from "./dialogo-seletor";
 
 const FORMATO_HORARIO = "HH:mm";
 const EXPRESSAO_HORARIO = /^(?<hora>[01]\d|2[0-3]):(?<minuto>[0-5]\d)$/;
@@ -55,6 +57,7 @@ export function SeletorHorario({
   onValor,
 }: SeletorHorarioProps) {
   const campo = useCampo();
+  const idPainel = useId();
   const reduzirAnimacoes = useReduzirAnimacoesDosSeletores();
   const idFinal = campo?.id ?? id;
   const desabilitado = disabled ?? campo?.disabled ?? false;
@@ -63,9 +66,9 @@ export function SeletorHorario({
   function focarOpcaoSelecionada() {
     const focar = () => {
       const ativo = document.activeElement;
-      const noContainer = ativo instanceof HTMLElement && ativo.getAttribute("role") === "dialog";
-      if (ativo !== document.body && !noContainer) return;
-      document
+      const painel = document.getElementById(idPainel);
+      if (!painel || (ativo !== document.body && ativo !== painel)) return;
+      painel
         .querySelector<HTMLElement>('[role="option"][aria-selected="true"]')
         ?.focus({ preventScroll: true });
     };
@@ -82,7 +85,7 @@ export function SeletorHorario({
       format={FORMATO_HORARIO}
       ampm={false}
       // Em telas estreitas o seletor vira diálogo e não depende da rolagem da página.
-      desktopModeMediaQuery="(min-width: 600px)"
+      desktopModeMediaQuery={`(min-width: ${TOKENS_LAYOUT.breakpoints.sm}px)`}
       views={["hours", "minutes"]}
       viewRenderers={{
         hours: renderMultiSectionDigitalClockTimeView,
@@ -93,8 +96,11 @@ export function SeletorHorario({
       referenceDate={referencia}
       disabled={desabilitado}
       label={rotuloAcessivel}
+      slots={{ dialog: DialogoSeletor }}
       slotProps={{
+        dialog: { id: idPainel, "aria-label": rotuloAcessivel },
         popper: {
+          id: idPainel,
           "aria-label": rotuloAcessivel,
           // O painel não pode depender da rolagem da página para mostrar a hora ativa.
           modifiers: [
@@ -114,23 +120,17 @@ export function SeletorHorario({
             input: { notched: false },
             inputLabel: { sx: ROTULO_INVISIVEL },
           },
-          sx: (tema) => ({
+          // Fio, fundo e anel de foco vêm do tema, iguais aos do OutlinedInput.
+          sx: {
             width: "100%",
             "& .MuiPickersOutlinedInput-root": {
               minHeight: TOKENS_LAYOUT.campo.medio,
-              borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
+              // Como os demais campos, a caixa inteira vira alvo de 48 dp em telas de toque.
+              "@media (pointer: coarse)": { minHeight: TOKENS_LAYOUT.alvoToque },
             },
-            "& .MuiPickersOutlinedInput-notchedOutline": {
-              borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
-            },
-            "& .MuiPickersOutlinedInput-root.Mui-focused": {
-              boxShadow: `0 0 0 ${TOKENS_LAYOUT.campo.foco}px color-mix(in srgb, ${tema.vars.palette.primary.main} 24%, transparent)`,
-            },
-          }),
+          },
         },
-        openPickerButton: {
-          sx: { width: TOKENS_LAYOUT.alvoToque, height: TOKENS_LAYOUT.alvoToque },
-        },
+        openPickerButton: { sx: BOTAO_ABRIR_SELETOR },
         actionBar: {
           sx: { "& .MuiButton-root": { minHeight: TOKENS_LAYOUT.alvoToque } },
         },

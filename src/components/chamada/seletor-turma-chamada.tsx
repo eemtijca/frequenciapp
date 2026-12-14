@@ -11,6 +11,7 @@ import { useAnimacoesDaInterface } from "@/theme/animacoes-da-interface";
 import { alunoDesistenteNoDia, type Aluno, type Frequencia, type Turma } from "@/domain/frequencia";
 import { coberturaDoDia } from "@/domain/relatorios";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { cor, espaco, raio, tipo, truncar } from "@/theme/sistema";
 import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
@@ -103,31 +104,28 @@ function BarraProgresso({ progresso }: { progresso: number | null }) {
       component="span"
       aria-hidden="true"
       data-progresso={progresso}
-      sx={(theme) => ({
+      sx={{
+        height: 8,
         display: "block",
-        height: 6,
-        minWidth: 24,
-        maxWidth: 160,
-        flex: 1,
         overflow: "hidden",
-        borderRadius: "999px",
-        backgroundColor: theme.vars.palette.action.hover,
+        borderRadius: raio.pilula,
+        bgcolor: cor.containerAlto,
         "@media (forced-colors: active)": {
           border: "1px solid CanvasText",
           backgroundColor: "Canvas",
         },
-      })}
+      }}
     >
       <Box
         component="span"
-        sx={(theme) => ({
+        sx={{
           display: "block",
           height: "100%",
           width: `${progresso}%`,
           borderRadius: "inherit",
-          backgroundColor: theme.vars.palette.primary.main,
+          bgcolor: cor.primaria,
           "@media (forced-colors: active)": { backgroundColor: "Highlight" },
-        })}
+        }}
       />
     </Box>
   );
@@ -297,6 +295,7 @@ export function SeletorTurmaChamada({
       ? Math.floor((registradosGeral * 100) / totalGeral)
       : null;
   const situacaoGeral = situacaoDe(totalGeral, registradosGeral === totalGeral);
+  const rotuloAtual = turmas.find(({ id: idTurma }) => idTurma === turmaId)?.rotulo;
 
   function aoTocarSerie(grupoId: string) {
     if (travado && grupoId !== ativa?.id) return;
@@ -313,7 +312,7 @@ export function SeletorTurmaChamada({
     <Box
       role="group"
       aria-label="Turma atual"
-      sx={{ minWidth: 0, p: 0.5 }}
+      sx={{ minWidth: 0 }}
       onKeyDown={(evento) => {
         if (evento.key === "Escape" && aberto) {
           evento.preventDefault();
@@ -323,75 +322,110 @@ export function SeletorTurmaChamada({
         }
       }}
     >
-      <ButtonBase
-        ref={gatilho}
-        type="button"
-        aria-label="Turmas"
-        aria-expanded={aberto}
-        aria-describedby={`${id}-progresso-geral`}
-        data-situacao={situacaoGeral}
-        disabled={series.length === 0}
-        onClick={() => setAberto((atual) => !atual)}
-        sx={(theme) => ({
-          ...estilosBloco(theme, situacaoGeral, false, semMovimento),
-          minHeight: TOKENS_LAYOUT.alvoToque,
-          borderRadius: 2,
-          px: 1.75,
-          py: 1,
-          gap: 1.5,
-        })}
+      {/* Desktop: cobertura, percentual e barra acima do seletor, como na referência. */}
+      <Box
+        aria-hidden="true"
+        data-cobertura
+        sx={{
+          // No resumo semanal não há cobertura de um dia; o resumo mostra a da semana.
+          display: { xs: "none", lg: semCobertura ? "none" : "flex" },
+          flexDirection: "column",
+          gap: espaco.sm,
+          mb: espaco.sm,
+        }}
       >
-        <Box
-          component="span"
-          aria-hidden="true"
-          sx={{ flex: "0 1 auto", minWidth: 0, fontWeight: 600, fontSize: 13 }}
-        >
-          Turmas
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <Box component="span" sx={{ ...tipo.rotuloMedio, color: cor.naSuperficie }}>
+            Cobertura do dia
+          </Box>
+          <Box
+            component="span"
+            sx={{ ...tipo.monoMedio, color: cor.primaria, fontVariantNumeric: "tabular-nums" }}
+          >
+            {progressoGeral === null ? "-" : `${progressoGeral}%`}
+          </Box>
         </Box>
         <BarraProgresso progresso={progressoGeral} />
+      </Box>
+      <Box sx={{ display: "flex", alignItems: "center", gap: espaco.xs, minWidth: 0 }}>
+        <ButtonBase
+          ref={gatilho}
+          type="button"
+          aria-label="Turmas"
+          aria-expanded={aberto}
+          aria-controls={`${id}-series`}
+          aria-describedby={`${id}-progresso-geral`}
+          data-situacao={situacaoGeral}
+          disabled={series.length === 0}
+          onClick={() => setAberto((atual) => !atual)}
+          sx={{
+            // Caixa de seleção da referência: contorno, título médio e seta à direita.
+            display: "flex",
+            position: "relative",
+            flex: 1,
+            minWidth: 0,
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: espaco.sm,
+            textAlign: "left",
+            px: espaco.md,
+            py: { xs: "6px", lg: espaco.sm },
+            minHeight: { xs: TOKENS_LAYOUT.alvoToque, lg: 44 },
+            border: `1px solid ${cor.contornoVariante}`,
+            borderRadius: raio.padrao,
+            bgcolor: cor.fundoCartao,
+            color: cor.naSuperficie,
+            "@media (hover: hover)": { "&:hover": { bgcolor: cor.fundoRealce } },
+          }}
+        >
+          <Box component="span" aria-hidden="true" sx={{ ...tipo.tituloMedio, ...truncar }}>
+            {rotuloAtual ?? "Turmas"}
+          </Box>
+          <Seta aberto={aberto} />
+          <Box
+            component="span"
+            id={`${id}-progresso-geral`}
+            sx={{
+              position: "absolute",
+              width: "1px",
+              height: "1px",
+              overflow: "hidden",
+              clip: "rect(0, 0, 0, 0)",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {rotuloAtual ? `Turma atual: ${rotuloAtual}. ` : ""}
+            {totalGeral} {totalGeral === 1 ? "aluno" : "alunos"}. {ROTULOS[situacaoGeral]}.
+            {progressoGeral !== null
+              ? ` Progresso geral do dia: ${progressoGeral}%, considerando os alunos de todas as séries.`
+              : ""}
+            {feriado ? ` ${feriado}.` : ""}
+          </Box>
+        </ButtonBase>
+        {/* No celular, o selo ocupa a mesma coluna da seta de dia seguinte. */}
         <Box
           component="span"
           aria-hidden="true"
-          sx={(theme) => ({
+          sx={{
+            display: { xs: semCobertura ? "none" : "inline-flex", lg: "none" },
             flexShrink: 0,
-            borderRadius: "999px",
-            px: 1,
-            py: 0.25,
-            backgroundColor: theme.vars.palette.action.hover,
-            color:
-              situacaoGeral === "concluida"
-                ? theme.vars.palette.primary.main
-                : theme.vars.palette.text.secondary,
-            fontSize: 13,
-            fontWeight: 600,
+            width: TOKENS_LAYOUT.alvoToque,
+            justifyContent: "center",
+            borderRadius: raio.pilula,
+            py: espaco.xs,
+            bgcolor: situacaoGeral === "concluida" ? cor.presente : cor.fundoNeutro,
+            color: situacaoGeral === "concluida" ? cor.naPresente : cor.naSuperficieVariante,
+            ...tipo.monoMedio,
             fontVariantNumeric: "tabular-nums",
-          })}
+          }}
         >
           {progressoGeral === null ? "-" : `${progressoGeral}%`}
         </Box>
-        <Seta aberto={aberto} />
-        <Box
-          component="span"
-          id={`${id}-progresso-geral`}
-          sx={{
-            position: "absolute",
-            width: "1px",
-            height: "1px",
-            overflow: "hidden",
-            clip: "rect(0, 0, 0, 0)",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {totalGeral} {totalGeral === 1 ? "aluno" : "alunos"}. {ROTULOS[situacaoGeral]}.
-          {progressoGeral !== null
-            ? ` Progresso geral do dia: ${progressoGeral}%, considerando os alunos de todas as séries.`
-            : ""}
-          {feriado ? ` ${feriado}.` : ""}
-        </Box>
-      </ButtonBase>
+      </Box>
 
       <Collapse in={aberto} timeout={tempoColapso}>
         <Box
+          id={`${id}-series`}
           role="group"
           aria-label="Séries"
           sx={{ display: "flex", flexDirection: "column", gap: 1, p: 0.5 }}

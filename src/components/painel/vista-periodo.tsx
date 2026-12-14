@@ -276,6 +276,7 @@ export default function VistaPeriodo({ diaCorrente, series, turmas, alunos }: Pr
                   ? `Faltas do período por turma da ${serie.nome}`
                   : "Faltas do período por série"
               }
+              rotuloCategoria={serie ? "Turma" : "Série"}
               categorias={
                 serie
                   ? categoriasDaSerie(serie.serieId, turmas, alunos)

@@ -165,12 +165,15 @@ test.describe("navegação da Gestão", () => {
     await trocarVisao(page, "Gestão", "gestao");
     await selecionarCadastroGestao(page, "Equipe");
     const propria = page.getByRole("row").filter({ hasText: "Você" });
-    await propria.getByRole("button", { name: /^Editar conta de / }).click();
+    const editar = propria.getByRole("button", { name: /^Editar conta de / });
+    await expect(propria.getByRole("button")).toHaveCount(1);
+    await editar.click();
 
     const dialogo = page.getByRole("dialog");
     await expect(dialogo.getByText("A sua própria senha muda no ícone de senha")).toBeVisible();
     await expect(dialogo.locator("#senha-usuario")).toHaveCount(0);
     await dialogo.getByRole("button", { name: "Cancelar" }).click();
+    await expect(editar).toBeFocused();
   });
 
   test("no celular, a seleção final fecha o menu e permanece ao reabrir", async ({ page }) => {

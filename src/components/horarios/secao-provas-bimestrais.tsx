@@ -17,6 +17,7 @@ import Typography from "@mui/material/Typography";
 import dayjs, { type Dayjs } from "dayjs";
 import { useReduzirAnimacoesDosSeletores } from "@/theme/animacoes-da-interface";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
+import { BOTAO_ABRIR_SELETOR, DialogoSeletor } from "@/components/ui/mui/dialogo-seletor";
 import {
   diaDaSemanaIso,
   diaSeguinte,
@@ -131,6 +132,7 @@ function SeletorDataProva({ id, valor, min, max, disabled, onValor }: SeletorDat
 
   return (
     <DatePicker
+      slots={{ dialog: DialogoSeletor }}
       reduceAnimations={reduzirAnimacoes}
       value={comoDia(valor)}
       onChange={(novo) => {
@@ -152,23 +154,16 @@ function SeletorDataProva({ id, valor, min, max, disabled, onValor }: SeletorDat
             htmlInput: { "aria-describedby": campo?.descritoPor },
             ...(campo ? { input: { notched: false }, inputLabel: { sx: TEXTO_INVISIVEL } } : {}),
           },
-          sx: (tema) => ({
+          // Fio, fundo e anel de foco vêm do tema, iguais aos do OutlinedInput.
+          sx: {
             width: "100%",
             "& .MuiPickersOutlinedInput-root": {
               minHeight: TOKENS_LAYOUT.campo.medio,
-              borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
+              "@media (pointer: coarse)": { minHeight: TOKENS_LAYOUT.alvoToque },
             },
-            "& .MuiPickersOutlinedInput-notchedOutline": {
-              borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
-            },
-            "& .MuiPickersOutlinedInput-root.Mui-focused": {
-              boxShadow: `0 0 0 ${TOKENS_LAYOUT.campo.foco}px color-mix(in srgb, ${tema.palette.primary.main} 24%, transparent)`,
-            },
-          }),
+          },
         },
-        openPickerButton: {
-          sx: { width: TOKENS_LAYOUT.alvoToque, height: TOKENS_LAYOUT.alvoToque },
-        },
+        openPickerButton: { sx: BOTAO_ABRIR_SELETOR },
         actionBar: {
           sx: { "& .MuiButton-root": { minHeight: TOKENS_LAYOUT.alvoToque } },
         },

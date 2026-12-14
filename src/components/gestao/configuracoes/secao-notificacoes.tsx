@@ -114,10 +114,7 @@ export default function SecaoNotificacoes({
             />
             {tipo === "resumoDiario" ? (
               <Box sx={{ borderTop: 1, borderColor: "divider", paddingTop: 2 }}>
-                <Stack direction="row" spacing={1} sx={{ alignItems: "center", marginBottom: 1 }}>
-                  <Simbolo nome="schedule" tamanho={18} />
-                  <Typography variant="body2">Horário do resumo diário</Typography>
-                </Stack>
+                {/* O rótulo do campo já nomeia o horário; um título igual acima o repetiria. */}
                 <Campo id="horario-resumo-notificacoes" rotulo="Horário do resumo diário">
                   <SeletorHorario
                     id="horario-resumo-notificacoes"
@@ -131,10 +128,6 @@ export default function SecaoNotificacoes({
             ) : null}
             {tipo === "chamadasPendentes" ? (
               <Box sx={{ borderTop: 1, borderColor: "divider", paddingTop: 2 }}>
-                <Stack direction="row" spacing={1} sx={{ alignItems: "center", marginBottom: 1 }}>
-                  <Simbolo nome="schedule" tamanho={18} />
-                  <Typography variant="body2">Horário do aviso de pendências</Typography>
-                </Stack>
                 <Campo id="horario-pendencias-notificacoes" rotulo="Horário do aviso de pendências">
                   <SeletorHorario
                     id="horario-pendencias-notificacoes"

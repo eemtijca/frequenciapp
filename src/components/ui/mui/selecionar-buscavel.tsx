@@ -111,6 +111,7 @@ export function SelecionarBuscavel({
         "& .MuiOutlinedInput-root": {
           minHeight: TOKENS_LAYOUT.campo.medio,
           borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
+          "&.MuiAutocomplete-inputRoot": { paddingBlock: 0 },
         },
         "& .MuiOutlinedInput-notchedOutline": {
           borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,

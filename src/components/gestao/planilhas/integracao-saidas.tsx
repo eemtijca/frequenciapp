@@ -568,7 +568,7 @@ export default function IntegracaoSaidas({
                 type="button"
                 variante="contorno"
                 onClick={() => void criarAba()}
-                disabled={chaveAtiva === "criar-aba-saidas" || novaAba.trim() === ""}
+                disabled={!podeEnviar || chaveAtiva === "criar-aba-saidas" || novaAba.trim() === ""}
                 carregando={chaveAtiva === "criar-aba-saidas"}
                 icone={<Simbolo nome="add" />}
               >

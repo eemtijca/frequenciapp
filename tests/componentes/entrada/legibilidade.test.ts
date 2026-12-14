@@ -117,9 +117,11 @@ it.each([
     );
     const [antes, meio, depois] = caixas;
     if (!antes || !meio || !depois) throw new Error("Controle invisível");
+    // A referência usa 36 px com mouse no desktop e 48 px no celular.
+    const minimo = largura >= 1024 ? 35.95 : 47.95;
     for (const caixa of [antes, meio, depois]) {
-      expect(caixa.width).toBeGreaterThanOrEqual(43.95);
-      expect(caixa.height).toBeGreaterThanOrEqual(43.95);
+      expect(caixa.width).toBeGreaterThanOrEqual(minimo);
+      expect(caixa.height).toBeGreaterThanOrEqual(minimo);
       expect(Math.abs(caixa.y + caixa.height / 2 - (meio.y + meio.height / 2))).toBeLessThan(1);
     }
     expect(antes.x + antes.width).toBeLessThanOrEqual(meio.x + 0.05);

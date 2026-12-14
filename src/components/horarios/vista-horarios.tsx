@@ -20,6 +20,8 @@ import TableCell from "@mui/material/TableCell";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
+import useMediaQuery from "@mui/material/useMediaQuery";
+import type { Theme } from "@mui/material/styles";
 import { ehHoraValida, type Horario, type Turma } from "@/domain/frequencia";
 import {
   DIAS_DA_SEMANA,
@@ -46,11 +48,13 @@ import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
 import { Cartao } from "@/components/ui/mui/cartao";
 import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
+import { MenuAcoesLinha } from "@/components/ui/mui/menu-acoes-linha";
 import { Selecionar } from "@/components/ui/mui/selecionar";
 import { AlertaCompacto, type VarianteEstado } from "@/components/ui/mui/tela-estado";
 import { CabecalhoPagina } from "@/components/layout/cabecalho-pagina";
 import { TabelaPadrao } from "@/components/layout/tabela-padrao";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { cinza } from "@/theme/paleta";
 import { Simbolo, iconeSimbolo } from "../ui/mui/simbolo";
 
 type Turno = "manha" | "tarde";
@@ -118,14 +122,22 @@ function IconePausa({ pausa }: { pausa: Pausa }) {
   return <Icone fontSize="small" aria-hidden="true" />;
 }
 
-function PausaDoDia({ pausa, editavel }: { pausa: Pausa; editavel: boolean }) {
+function PausaDoDia({
+  pausa,
+  editavel,
+  ateBordas,
+}: {
+  pausa: Pausa;
+  editavel: boolean;
+  ateBordas: boolean;
+}) {
   return (
     <ListItem
       divider
       sx={{
         gap: editavel ? 2 : 1.5,
         py: editavel ? 1.5 : 1,
-        ...(!editavel && { px: { xs: 3, sm: 2 } }),
+        ...(!editavel && { px: ateBordas ? 3 : { xs: 3, sm: 2 } }),
         backgroundColor: "action.hover",
       }}
     >
@@ -283,6 +295,7 @@ function AulasDoDia({
 
   const primeiro = itens[0];
   const ultimo = itens.at(-1);
+  const consultaDiaria = !editavel && turno !== undefined;
 
   return (
     <List
@@ -290,7 +303,8 @@ function AulasDoDia({
       aria-label={`Aulas de ${rotuloDia(dia)}${turno ? ` · ${turno}` : ""}`}
       disablePadding
       sx={{
-        ...(!editavel && { px: { xs: 0, sm: 1 } }),
+        // Sobrescreve o padding do MuiList também com disablePadding; o recuo fica nas aulas.
+        ...(!editavel && { px: consultaDiaria ? 0 : { xs: 0, sm: 1 } }),
         // Retira só a folga entre a faixa de almoço e a borda que ela encontra.
         pt: primeiro?.tipo === "pausa" && primeiro.pausa.id === "almoco" ? 0 : undefined,
         pb: ultimo?.tipo === "pausa" && ultimo.pausa.id === "almoco" ? 0 : undefined,
@@ -298,7 +312,14 @@ function AulasDoDia({
     >
       {itens.map((item) => {
         if (item.tipo === "pausa")
-          return <PausaDoDia key={item.pausa.id} pausa={item.pausa} editavel={editavel} />;
+          return (
+            <PausaDoDia
+              key={item.pausa.id}
+              pausa={item.pausa}
+              editavel={editavel}
+              ateBordas={consultaDiaria}
+            />
+          );
         const aula = item.aula;
         const disciplina = aula.disciplinas?.[String(dia)]?.trim();
         return (
@@ -309,7 +330,10 @@ function AulasDoDia({
               display: "block",
               py: editavel ? 2 : 1,
               // Preserva o recuo das aulas; só as faixas de pausa ocupam a largura toda.
-              ...(!editavel && { mx: { xs: 1, sm: 0 }, width: { xs: "auto", sm: "100%" } }),
+              ...(!editavel && {
+                mx: consultaDiaria ? 1 : { xs: 1, sm: 0 },
+                width: consultaDiaria ? "auto" : { xs: "auto", sm: "100%" },
+              }),
             }}
           >
             <Stack
@@ -546,6 +570,7 @@ export default function VistaHorarios({
     .filter((aula) => aula.ativo)
     .sort((a, b) => a.ordem - b.ordem || a.inicio.localeCompare(b.inicio));
   const semanaCompleta = diaSelecionado === "0";
+  const desktop = useMediaQuery((tema: Theme) => tema.breakpoints.up("lg"));
   const diasDaGrade = DIAS_DA_SEMANA.filter(
     (dia) => dia.valor <= 5 || aulas.some((aula) => aula.diasSemana.includes(dia.valor)),
   );
@@ -659,7 +684,6 @@ export default function VistaHorarios({
       setConfirmando(false);
       setErro(mensagemAmigavel(excecao, "Não foi possível salvar a aula."));
       setErroVariante(estadoDeErro(excecao));
-      avisarErro(excecao, { contexto: "Não foi possível salvar a aula." });
       return;
     }
     setConfirmando(false);
@@ -843,18 +867,26 @@ export default function VistaHorarios({
       ) : semanaCompleta ? (
         <>
           <Box
-            sx={{
-              display: { xs: "none", lg: "block" },
-              ...(!editavel && {
-                "& table": { tableLayout: "fixed", minWidth: `${7 + diasDaGrade.length * 8}rem` },
-                // Cada dia recebe a mesma largura; só o cabeçalho de linha fica fixo.
-                "& tr > th:first-child": {
-                  position: "sticky",
-                  left: 0,
-                  zIndex: 1,
-                  backgroundColor: "background.paper",
-                },
-              }),
+            sx={(tema) => {
+              return {
+                display: { xs: "none", lg: "block" },
+                ...(!editavel && {
+                  "& table": { tableLayout: "fixed", minWidth: `${8 + diasDaGrade.length * 8}rem` },
+                  // Cada dia recebe a mesma largura; só o cabeçalho de linha fica fixo, com
+                  // fundo opaco. No cabeçalho, a célula fixa usa o mesmo tom dos dias.
+                  "& tr > th:first-child": {
+                    position: "sticky",
+                    left: 0,
+                    zIndex: 1,
+                    backgroundColor: tema.vars.palette.background.paper,
+                  },
+                  "& thead tr > th:first-child": {
+                    zIndex: 2,
+                    backgroundColor: cinza[100],
+                    ...tema.applyStyles("dark", { backgroundColor: cinza[800] }),
+                  },
+                }),
+              };
             }}
           >
             <TabelaPadrao
@@ -868,7 +900,7 @@ export default function VistaHorarios({
                     component="th"
                     scope="col"
                     sx={{
-                      width: editavel ? 128 : "7rem",
+                      width: "8rem",
                       fontWeight: 500,
                       backgroundColor: "action.hover",
                     }}
@@ -940,20 +972,32 @@ export default function VistaHorarios({
                               mt: 0.5,
                               color: "text.secondary",
                               fontVariantNumeric: "tabular-nums",
+                              whiteSpace: "nowrap",
                             }}
                           >
                             {aula.inicio} às {aula.fim}
                           </Typography>
-                          {editavel ? (
+                          {editavel && desktop ? (
                             <Box sx={{ mt: 0.5 }}>
-                              <Botao
-                                variante="texto"
-                                type="button"
-                                aria-label={`Editar horário da ${aula.ordem}ª aula`}
-                                disabled={navegacaoBloqueada}
-                                icone={<Simbolo nome="edit" />}
-                                onClick={() => abrirEdicao(aula, null)}
-                                sx={ESTILO_BOTAO_ICONE}
+                              <MenuAcoesLinha
+                                rotulo={`Ações da ${aula.ordem}ª aula`}
+                                desabilitado={navegacaoBloqueada}
+                                itens={[
+                                  {
+                                    chave: "horario",
+                                    rotulo: "Editar horário",
+                                    icone: "schedule",
+                                    executar: () => abrirEdicao(aula, null),
+                                  },
+                                  ...diasDaGrade
+                                    .filter((dia) => aula.diasSemana.includes(dia.valor))
+                                    .map((dia) => ({
+                                      chave: `disciplina-${dia.valor}`,
+                                      rotulo: `Editar disciplina de ${rotuloDia(dia.valor)}`,
+                                      icone: "edit",
+                                      executar: () => abrirEdicao(aula, dia.valor),
+                                    })),
+                                ]}
                               />
                             </Box>
                           ) : null}
@@ -967,28 +1011,15 @@ export default function VistaHorarios({
                               sx={{ verticalAlign: "top", overflowWrap: "anywhere" }}
                             >
                               {temAula ? (
-                                <Stack spacing={0.5} sx={{ alignItems: "flex-start" }}>
-                                  <Typography
-                                    variant="body2"
-                                    sx={{
-                                      fontWeight: disciplina ? 500 : 400,
-                                      color: disciplina ? "text.primary" : "text.secondary",
-                                    }}
-                                  >
-                                    {nomeDisciplina(aula, item.valor)}
-                                  </Typography>
-                                  {editavel ? (
-                                    <Botao
-                                      variante="texto"
-                                      type="button"
-                                      aria-label={`Editar disciplina da ${aula.ordem}ª aula de ${rotuloDia(item.valor)}`}
-                                      disabled={navegacaoBloqueada}
-                                      icone={<Simbolo nome="edit" />}
-                                      onClick={() => abrirEdicao(aula, item.valor)}
-                                      sx={ESTILO_BOTAO_ICONE}
-                                    />
-                                  ) : null}
-                                </Stack>
+                                <Typography
+                                  variant="body2"
+                                  sx={{
+                                    fontWeight: disciplina ? 500 : 400,
+                                    color: disciplina ? "text.primary" : "text.secondary",
+                                  }}
+                                >
+                                  {nomeDisciplina(aula, item.valor)}
+                                </Typography>
                               ) : (
                                 <Box component="span" sx={TEXTO_INVISIVEL}>
                                   Sem aula

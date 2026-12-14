@@ -8,6 +8,7 @@ import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useTheme } from "@mui/material/styles";
+import useMediaQuery from "@mui/material/useMediaQuery";
 import { BarChart } from "@mui/x-charts/BarChart";
 import { ChartsReferenceLine, referenceLineClasses } from "@mui/x-charts/ChartsReferenceLine";
 import { ChartsTooltipContainer, useItemTooltip } from "@mui/x-charts/ChartsTooltip";
@@ -68,6 +69,7 @@ function TooltipAluno({ dados }: { dados: AlunoNoGrafico[] }) {
 
 export default function GraficoAlunos({ alunos, limiteRisco }: Props) {
   const tema = useTheme();
+  const largo = useMediaQuery(tema.breakpoints.up("sm"));
   const paleta = tema.vars.palette;
   const corRisco = paleta.falta.main;
   const corNeutra = paleta.text.secondary;
@@ -80,7 +82,7 @@ export default function GraficoAlunos({ alunos, limiteRisco }: Props) {
       // A posição explicita a ordem de leitura quando mais de um nome é abreviado igual.
       return {
         aluno,
-        rotulo: (contagens.get(nome) ?? 0) > 1 ? `${indice + 1}. ${aluno.nome}` : nome,
+        rotulo: (contagens.get(nome) ?? 0) > 1 ? `${indice + 1}. ${nome}` : nome,
         valor: aluno.taxa * 100,
       };
     });
@@ -155,7 +157,8 @@ export default function GraficoAlunos({ alunos, limiteRisco }: Props) {
                 const item = dadosPorAluno.get(id);
                 return (contexto.location === "tick" ? item?.rotulo : item?.aluno.nome) ?? "";
               },
-              width: 112,
+              // O eixo trunca nomes longos sem ocupar o espaço reservado às barras.
+              width: largo ? 168 : 112,
               tickLabelStyle: { fontSize: 12, fill: paleta.text.primary },
             },
           ]}
@@ -191,7 +194,12 @@ export default function GraficoAlunos({ alunos, limiteRisco }: Props) {
             labelAlign="start"
             spacing={{ x: 0, y: -18 }}
             lineStyle={{ stroke: paleta.text.primary, strokeDasharray: "4 3", strokeWidth: 2 }}
-            labelStyle={{ fill: paleta.text.primary, fontSize: 11, textAnchor: ancoraDoLimite }}
+            labelStyle={{
+              fill: paleta.text.primary,
+              fontSize: 11,
+              textAnchor: ancoraDoLimite,
+              wordSpacing: "0.12em",
+            }}
           />
         </BarChart>
       </Box>
