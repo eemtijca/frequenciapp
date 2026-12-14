@@ -188,6 +188,7 @@ describe("Alerta", () => {
     expect(html).toContain("MuiAlert-standard");
     expect(html).toContain("MuiAlert-colorWarning");
     expect(html).toContain('data-simbolo="warning"');
+    expect(html).not.toContain(">warning<");
     expect(html).toContain("Atenção");
     expect(html).toContain("Mensagem");
     expect(html).toContain("Ver");

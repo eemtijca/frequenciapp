@@ -96,7 +96,14 @@ export function Simbolo({
       role={rotuloLimpo ? "img" : undefined}
       aria-label={rotuloLimpo}
       onClick={onClick}
-      sx={sx}
+      sx={[
+        {
+          // O glifo entra pelo pseudo-elemento para não vazar o nome da ligadura como
+          // texto do DOM em alertas, botões e cópias.
+          "&::before": { content: JSON.stringify(nome) },
+        },
+        ...(Array.isArray(sx) ? sx : [sx]),
+      ]}
       style={{
         fontSize: tamanho,
         width: "1em",
@@ -108,9 +115,7 @@ export function Simbolo({
         fontVariationSettings: `'FILL' ${preenchido ? 1 : 0}, 'wght' ${peso}, 'GRAD' 0, 'opsz' ${opsz}`,
         ...style,
       }}
-    >
-      {nome}
-    </Box>
+    />
   );
 }
 
