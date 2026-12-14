@@ -37,8 +37,17 @@ test("troca tarefas por toque e teclado sem perder o cadastro pendente ou gravar
   const salvarCabecalho = cabecalho.getByRole("button", { name: "Salvar", exact: true });
   await expect(salvarCabecalho).toBeDisabled();
   const alvoSalvar = await salvarCabecalho.boundingBox();
-  expect(alvoSalvar?.height ?? 0).toBeGreaterThanOrEqual(48);
-  expect(alvoSalvar?.width ?? 0).toBeGreaterThanOrEqual(48);
+  expect(alvoSalvar?.height ?? 0).toBeGreaterThanOrEqual(44);
+  expect(alvoSalvar?.width ?? 0).toBeGreaterThanOrEqual(44);
+  const areaToque = await salvarCabecalho.evaluate((botao) => {
+    const alvo = getComputedStyle(botao, "::after");
+    return {
+      largura: Number.parseFloat(alvo.width) || 0,
+      altura: Number.parseFloat(alvo.height) || 0,
+    };
+  });
+  expect(areaToque.largura).toBeGreaterThanOrEqual(48);
+  expect(areaToque.altura).toBeGreaterThanOrEqual(48);
   const tituloCabecalho = cabecalho.getByRole("paragraph").filter({ hasText: /^Configurações$/ });
   await expect(tituloCabecalho).toBeVisible();
   expect(await tituloCabecalho.evaluate((n) => n.scrollWidth <= n.clientWidth + 1)).toBe(true);
