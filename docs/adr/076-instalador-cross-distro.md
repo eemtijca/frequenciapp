@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceita em 2026-11-11. Implementação nas tarefas P4.2 a P4.9 do plano mestre.
+Aceita em 2026-11-11. Implementação nas tarefas P4.2 a P4.9 do plano mestre. A decisão de agendamento foi substituída pela [ADR-099](099-agendamento-somente-em-cron.md). A cobertura atual é descrita no [guia de testes do instalador](../instalador.md#testes-em-docker).
 
 ## Contexto
 
@@ -26,7 +26,7 @@ As decisões consolidadas D10 a D14 do plano fixam o desenho: bootstrap Bash e C
 
 - A detecção lê `/etc/os-release`, `ID`, `VERSION_ID`, `ID_LIKE` e `VERSION_CODENAME`, além de arquitetura, gerenciador de pacotes, iniciador, firewall, SELinux, AppArmor, Docker, Compose e instalação existente.
 - As famílias reconhecidas são Debian e Ubuntu, RHEL e derivados, Fedora, Arch, openSUSE e Alpine. Os gerenciadores são `apt`, `dnf`, `pacman`, `zypper` e `apk`.
-- As distribuições são classificadas em Tier 1, Tier 2 e Tier 3. Tier 1 tem plano e aplicação testados em Docker; Tier 2 tem melhor esforço com aviso; Tier 3 é recusado com `E_DISTRO`.
+- As distribuições são classificadas em Tier 1, Tier 2 e Tier 3. Tier 1 tem cobertura de planejamento em Docker; Tier 2 tem melhor esforço com aviso; Tier 3 é recusado com `E_DISTRO`.
 - O Docker vem do repositório oficial quando disponível. O pacote da distro é fallback e exige `docker compose` 2.24 ou superior. O instalador não mistura repositórios para o mesmo pacote e não reinstala Docker suficiente.
 - O instalador instala somente pacotes ausentes ou abaixo da versão mínima. Não faz upgrade geral. O `--forcar-pacotes` existe apenas para reinstalação explícita.
 - SELinux é preservado, com labels nos volumes. AppArmor é preservado. O firewall não é alterado sem `--sim`.
@@ -65,7 +65,7 @@ As decisões consolidadas D10 a D14 do plano fixam o desenho: bootstrap Bash e C
 
 - Toda validação roda em Docker, com worktree em LF e evidência de imagem, comando, código e log.
 - A matriz de `planejar` cobre todas as distros Tier 1 e um subconjunto Tier 2.
-- O subconjunto de `aplicar` usa systemd em contêiner privilegiado, nome de projeto exclusivo, `--modo-teste` e massa sintética.
+- A proposta original previa um subconjunto de `aplicar` em contêiner privilegiado. A cobertura atual separa o fluxo de aplicação com dublês do ensaio do disparo em Cronie; a matriz por distribuição verifica o planejamento.
 - Testes unitários cobrem detecção, pacotes, flags, JSON, estado, redação, idempotência, retomada, canal e downgrade.
 - Nenhum teste roda em WSL, no Windows ou diretamente no host. Nenhum teste usa dados ou credenciais reais.
 

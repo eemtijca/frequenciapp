@@ -123,6 +123,7 @@ test("a entrada estável carrega após reconfigurar snapshot com validador legad
     const validador = "scripts/servidor/ambiente-seguro.mjs";
     const politica = "scripts/servidor/politica-migracoes-auto.mjs";
     const compat = "scripts/servidor/backup-compat.mjs";
+    const horario = "scripts/servidor/controlador/horario-cron.mjs";
     // Bytes do validador anterior à política, retirados de 89973e7. O CI não leva .git.
     const legado = fs.readFileSync(
       new URL("./fixtures/ambiente-seguro-legado.mjs", import.meta.url),
@@ -133,6 +134,8 @@ test("a entrada estável carrega após reconfigurar snapshot com validador legad
     fs.rmSync(`${anterior.snapshot}/${politica}`, { force: true });
     delete membros[compat];
     fs.rmSync(`${anterior.snapshot}/${compat}`, { force: true });
+    delete membros[horario];
+    fs.rmSync(`${anterior.snapshot}/${horario}`, { force: true });
     const manifestoAnterior = JSON.stringify(membros) + "\n";
     f.gravar(manifesto, manifestoAnterior);
     anterior.manifestoSha256 = hash(manifestoAnterior);
@@ -160,6 +163,8 @@ test("a entrada estável carrega após reconfigurar snapshot com validador legad
     assert.deepEqual(fs.readFileSync(`${anterior.snapshot}/${validador}`), legado);
     assert.equal(fs.existsSync(`${anterior.snapshot}/${compat}`), false);
     const manifestoNovo = JSON.parse(fs.readFileSync(`${atual.snapshot}/manifesto.json`, "utf8"));
+    assert.equal(fs.existsSync(`${anterior.snapshot}/${horario}`), false);
+    assert.equal(manifestoNovo[horario], hash(fs.readFileSync(`${atual.snapshot}/${horario}`)));
     assert.ok(manifestoNovo[compat]);
     assert.deepEqual(
       fs.readFileSync(`${atual.snapshot}/${compat}`),

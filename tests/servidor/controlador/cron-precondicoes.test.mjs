@@ -4,7 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { verificarBackupDoCron } from "../../../scripts/servidor/controlador/cron.mjs";
+import {
+  gerarRotinas,
+  verificarBackupDoCron,
+} from "../../../scripts/servidor/controlador/cron.mjs";
 
 const cronGo =
   "30 2 * * * root /usr/bin/systemctl start --wait frequenciapp-manutencao-backup-entrada.service >>/logs/backup.log 2>&1\n";
@@ -59,6 +62,46 @@ function executor(caso = {}) {
     return ok("");
   };
 }
+
+test("o cron do controlador conserva horários válidos e não publica horários fora da faixa", (t) => {
+  const { p } = preparar(t);
+  fs.unlinkSync(path.join(p.estado, "formato-backup.json"));
+  const ambiente = {
+    TZ_APP: "Etc/UTC",
+    CRON_FUSO_SISTEMA: "Etc/UTC",
+    BACKUP_PLANILHAS_HABILITADO: "false",
+  };
+  assert.throws(
+    () => gerarRotinas(p, { ...ambiente, BACKUP_HORARIO: "61 2 * * *" }),
+    /Horário cron inválido.*BACKUP_HORARIO/,
+  );
+  assert.match(
+    gerarRotinas(p, { ...ambiente, BACKUP_HORARIO: "17 2 * * 1-5" }).cron,
+    /^17 2 \* \* 1-5 root \/controlador\/executar backup-banco\b/m,
+  );
+});
+
+test("reconhece o produtor Go em horários renderizados com nomes de mês e dia", (t) => {
+  const { p, notificador } = preparar(t);
+  const e = {
+    TZ_APP: "Etc/UTC",
+    CRON_FUSO_SISTEMA: "Etc/UTC",
+    BACKUP_HORARIO: "30 2 * OCT MON-FRI",
+  };
+  const { cron } = gerarRotinas(p, e);
+  assert.match(cron, /^30 2 \* OCT MON-FRI root /m);
+  assert.throws(
+    () =>
+      verificarBackupDoCron(p, cron, {
+        executar: executor({ sondaFalha: true }),
+        notificadorCaminho: notificador,
+      }),
+    /systemd efetivo não está acessível/,
+  );
+  assert.doesNotThrow(() =>
+    verificarBackupDoCron(p, cron, { executar: executor(), notificadorCaminho: notificador }),
+  );
+});
 
 test("aceita pré-condições completas, inclusive timer estático inativo", (t) => {
   const { p, notificador } = preparar(t);

@@ -57,6 +57,15 @@ test("os exemplos de ambiente reais passam", () => {
   }
 });
 
+test("aceita export literal nos seletores documentados, sem ampliar as demais atribuições", () => {
+  assert.equal(
+    validarConteudoAmbiente("export BACKUP_PLANILHAS_HABILITADO='false'\n").atribuicoes,
+    1,
+  );
+  assert.ok(capturarErro("export BACKUP_HORARIO='30 2 * * *'\n") instanceof ErroAmbiente);
+  assert.ok(capturarErro("export AGENDA_HABILITADA=indefinido\n") instanceof ErroAmbiente);
+});
+
 test("só o arquivo operacional privado pode autorizar migrações automáticas", () => {
   const diretorio = mkdtempSync(join(tmpdir(), "politica-migracoes-"));
   const chave = "ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE";

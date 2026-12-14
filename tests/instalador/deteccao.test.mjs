@@ -533,6 +533,35 @@ describe("auditoria de pacotes", () => {
     }
   });
 
+  it("exige cliente e daemon para o pacote cron e audita o strings", () => {
+    const soCliente = criarExecutor({ comandos: ["apt-get", "crontab"] });
+    const auditoriaCliente = auditarPacotes({
+      gerenciador: "apt",
+      familia: "debian",
+      executar: soCliente.executar,
+      comandoExiste: soCliente.comandoExiste,
+    });
+    const cronCliente = auditoriaCliente.pacotes.find((pacote) => pacote.pacote === "cron");
+    assert.equal(cronCliente.presente, false);
+    assert.equal(cronCliente.acao, "instalar");
+
+    const completo = criarExecutor({ comandos: ["apt-get", "crontab", "cron", "strings"] });
+    const auditoriaCompleta = auditarPacotes({
+      gerenciador: "apt",
+      familia: "debian",
+      executar: completo.executar,
+      comandoExiste: completo.comandoExiste,
+    });
+    assert.equal(
+      auditoriaCompleta.pacotes.find((pacote) => pacote.pacote === "cron").presente,
+      true,
+    );
+    assert.equal(
+      auditoriaCompleta.pacotes.find((pacote) => pacote.pacote === "strings").presente,
+      true,
+    );
+  });
+
   it("normaliza versões de empacotamento e compara números", () => {
     assert.equal(normalizarVersao("1:2.43.0-1ubuntu7"), "2.43.0");
     assert.equal(normalizarVersao("5.2.37-r0"), "5.2.37");
