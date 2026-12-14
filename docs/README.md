@@ -110,11 +110,11 @@ A organização do histórico mensal e a retirada conferida de abas antigas est�
 - [ADR-089](adr/089-local-por-aluno-na-prova.md): local e ponto opcionais por aluno na prova específica, com herança do local geral.
 - [ADR-090](adr/090-rota-da-prova.md): rota da prova a partir de uma origem livre, com ordem exata até 12 paradas e serviços opcionais de ruas e endereço.
 - [ADR-091](adr/091-geografia-auto-hospedada.md): pilha privada opcional, identidade de rede, HTTPS e substituição de índices.
-- [ADR-092](adr/092-manutencao-protegida-em-go.md): manutenção em Go com seleção assinada, journal, cópia e DDL ensaiados, inativa até a adoção comprovada.
-- [ADR-093](adr/093-leitura-separada-da-custodia.md): leitura da custódia no supervisor sem dependência do publicador.
-- [ADR-094](adr/094-mapa-de-pacotes-da-manutencao.md): mapa de pacotes e contextos da manutenção em Go, com a direção das dependências.
-- [ADR-095](adr/095-nomes-e-testes-da-manutencao.md): política de nomes curtos, testes por área e limites de revisão.
-- [ADR-096](adr/096-unidade-e-integracao-da-manutencao.md): separação entre unidade, integração e ensaios opt-in.
-- [ADR-097](adr/097-remocao-do-legado-por-consumidor.md): retirada do legado por consumidor qualificado, sem big bang.
+- [ADR-092](adr/092-manutencao-protegida-em-go.md): substituída; manutenção em Go com seleção assinada, journal, cópia e DDL ensaiados.
+- [ADR-093](adr/093-leitura-separada-da-custodia.md): substituída; leitura da custódia no supervisor sem dependência do publicador.
+- [ADR-094](adr/094-mapa-de-pacotes-da-manutencao.md): substituída; mapa de pacotes e contextos da manutenção em Go.
+- [ADR-095](adr/095-nomes-e-testes-da-manutencao.md): substituída; política de nomes curtos e organização de testes.
+- [ADR-096](adr/096-unidade-e-integracao-da-manutencao.md): substituída; separação entre unidade, integração e ensaios opt-in.
+- [ADR-097](adr/097-remocao-do-legado-por-consumidor.md): substituída; retirada do legado por consumidor qualificado.
 - [ADR-098](adr/098-retirada-do-caminho-vercel.md): retirada do caminho Vercel, com a VPS como único destino de produção.
 - [ADR-099](adr/099-agendamento-somente-em-cron.md): agenda somente em cron de transição, com daemon ativo comprovado pelo iniciador efetivo e sem remoção automática de unidades legadas.

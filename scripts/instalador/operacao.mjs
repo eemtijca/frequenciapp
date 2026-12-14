@@ -375,7 +375,7 @@ function executarBackup(ctx, avisosBase) {
   if (formatoBackup(ctx) === "go") {
     throw falha(
       "E_BACKUP",
-      "O instalador ainda não produz o formato Go; mantenha o formato legado.",
+      "O formato Go não está disponível nesta revisão; o produtor Go foi removido e não há fallback. Mantenha o formato legado.",
       {
         documentacao: `${DOCUMENTACAO}#backup`,
       },

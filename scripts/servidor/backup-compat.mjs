@@ -455,7 +455,9 @@ export function provar({
   diretorioProtegido(backupDir);
   const config = lerFormato(estadoDir);
   if (!permitirGo && config.formato === "go") {
-    falhar("Formato Go não é aceito por este consumidor.");
+    falhar(
+      "Formato Go não é aceito por este consumidor nesta revisão; o produtor Go foi removido e não há fallback.",
+    );
   }
   return config.formato === "legado"
     ? provaLegado(estadoDir, backupDir, escopo, ambiente, verificarRemoto, conjunto)
@@ -633,7 +635,9 @@ export function exigirMarcadorLegadoDuravel(estadoDir) {
     falhar("Marcador de formato de backup precisa pertencer à conta do diretório de estado.");
   const dados = lerFormato(estadoDir);
   if (dados.formato !== "legado")
-    falhar("Formato Go ainda não é aceito pelo controlador neste recorte.");
+    falhar(
+      "Formato Go não é aceito pelo controlador nesta revisão; o produtor Go foi removido e não há fallback.",
+    );
   sincronizarCaminho(arquivo);
   sincronizarCaminho(estadoDir);
   return dados;

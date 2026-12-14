@@ -143,8 +143,9 @@ formatoConfigurado() {
   printf ''
 }
 
-# Consumidores legados recusam explicitamente o formato Go até os PRs 08/11.
-# A ausência do arquivo mantém o caminho legado de instalações anteriores.
+# Consumidores legados recusam explicitamente o formato Go nesta revisão; o
+# produtor Go saiu do repositório. A ausência do arquivo mantém o caminho
+# legado de instalações anteriores.
 exigir_formato_legado() {
   local arquivo="${ESTADO_DIR:-}/formato-backup.json" formato
   [ -n "${ESTADO_DIR:-}" ] || erro "ESTADO_DIR não definido."
@@ -155,7 +156,7 @@ exigir_formato_legado() {
   case "$formato" in
     legado) ;;
     go)
-      erro "Download, restauração e retenção legados ainda não aceitam conjuntos Go; use o comando Go documentado (PR 08/11)."
+      erro "Download, restauração e retenção legados não aceitam conjuntos Go nesta revisão; o produtor Go foi removido e não há fallback para o formato legado."
       ;;
     *) erro "Formato de backup desconhecido; preserve o estado e revise o arquivo." ;;
   esac
