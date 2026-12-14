@@ -54,6 +54,7 @@ test.describe("navegação", () => {
   });
 
   test("alterna o tema pelo menu de três opções", async ({ page, isMobile }, info) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
     await aguardarHidratacao(
       page,

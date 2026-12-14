@@ -22,7 +22,7 @@ test("manifesto e viewport inicial usam a paleta aprovada", async ({ request }) 
 });
 
 test("theme-color acompanha sistema e preferências manuais", async ({ page, isMobile }) => {
-  await page.emulateMedia({ colorScheme: "light" });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await entrarAdmin(page);
   await aguardarHidratacao(
     page,
@@ -42,7 +42,7 @@ test("theme-color acompanha sistema e preferências manuais", async ({ page, isM
       .toEqual([cor]);
   };
   await conferir(CLARO);
-  await page.emulateMedia({ colorScheme: "dark" });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await conferir(ESCURO);
   const escolher = async (rotulo: string) => {
     if (isMobile) {
@@ -70,7 +70,7 @@ test("theme-color acompanha sistema e preferências manuais", async ({ page, isM
   };
   await escolher("Claro");
   await conferir(CLARO);
-  await page.emulateMedia({ colorScheme: "light" });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await escolher("Escuro");
   await conferir(ESCURO);
   await escolher("Sistema");
