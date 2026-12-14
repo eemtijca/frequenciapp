@@ -25,10 +25,17 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Alterado
 
+- Painel, Chamada, Chamada Parcial, Entrada, Configurações e menus da conta usam a mesma escala visual nos dois temas. A navegação móvel permanece disponível abaixo de 1024 px.
+- Nos diálogos de Notificações e de download, a falha aparece só no alerta dentro do próprio diálogo, sem repetir o mesmo erro num aviso flutuante.
+- Diálogos modais usam a camada nativa do navegador. Seletores e avisos acompanham o diálogo ativo sem prender a rolagem da página nem remontar a fila de toasts.
 - Novo sistema de design visual em todas as telas: tokens forest sobre superfícies tonais claras e escuras, tipografia Wix Madefor Display, Instrument Sans e Red Hat Mono e ícones Material Symbols em toda a interface, com remoção de `@mui/icons-material`.
-- Navegação refeita: rail desktop agrupado em Diário, Acadêmico, Análise e Gestão; no celular, barra inferior adaptativa por papel e folha Mais dinâmica substituindo a gaveta lateral, com destinos de Relatórios, Gestão e Configurações achatados, contexto por papel, configuração, dia, rascunhos e conexão, foco contido e retorno ao botão Mais.
+- Navegação refeita: rail desktop agrupado em Diário, Acadêmico, Análise e Gestão; no celular, barra inferior adaptativa por papel e folha Mais dinâmica substituindo a gaveta lateral, com destinos de Relatórios, Gestão e Configurações achatados, contexto por papel, configuração, dia, rascunhos e conexão, foco contido e retorno ao botão Mais. No celular, o cabeçalho mantém Atualizar tela e Notificações, e o Tema passa ao menu da conta, sem repetir essas ações na folha.
 - Avisos globais em React-Toastify com o visual do novo sistema, mantendo fila, durações, escopo por sessão e a ação de tentar novamente; o alerta embutido de tela continua no Material UI.
-- Painel com cartões separados de Infrequência, Cobertura e Pendências na Seduc, e Chamada com painel lateral a partir de 1240 px.
+- Painel com cartões separados de Infrequência, Cobertura e Pendências na Seduc, e Chamada com painel lateral a partir de 1024 px.
+- A Entrada usa o logotipo oficial do aplicativo. Na Chamada, o Resumo da semana acompanha a largura da lista diária. No celular, os botões Salvar da Chamada e de Configurações ficam mais baixos e com rótulo maior, mantendo alvos de toque de 48 px.
+- Na consulta diária de Horários, as faixas de Intervalo e Almoço chegam às bordas do cartão. A Grade compacta o cabeçalho do resumo no período, mantendo os rótulos e as contagens visíveis.
+- Em Gestão, Alunos, Novo aluno ocupa toda a largura no celular, com os outros quatro comandos em duas colunas.
+- As tabelas de Gestão, a grade semanal editável de Horários e a Chamada Parcial agrupam ações múltiplas por linha no botão de três pontos. Ações únicas continuam diretas e as confirmações permanecem.
 - Galeria de imagens removida do repositório: permanecem versionadas apenas as quatro capturas exibidas no README, regeneradas no novo visual.
 
 - A retomada da reconfiguração do cron recusa uma agenda de backup incompatível com o formato vigente e preserva a intenção para revisão administrativa. As sondas do cron Go usam o cliente de sistema com ambiente mínimo, sem mudar a recarga do cron legado.
@@ -57,7 +64,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 - A Chamada pede a confirmação histórica antes de gravar quando a composição não pode ser comprovada. Cancelar preserva o rascunho e o motivo é opcional, sem dispensar a auditoria. A primeira gravação histórica é recusada se a lista da turma tiver mudado desde a revisão.
 - A revisão da Chamada mantém Continuar revisando em uma linha e usa Salvar como ação principal. O ícone de documento da marcação FJ fica branco. Em Horários, a faixa de Almoço encosta na borda quando fecha o cartão e não tem folga extra quando abre a Tarde. O aviso Serviço indisponível alinha a nuvem ao título.
 
-- A página sem conexão e o erro global mantêm alvo de 48 px e foco de 3 px. O esqueleto de carregamento reserva a gaveta a partir de 905 px, junto com o shell. O contrato do tema registra o foco sólido de 3 px e o que foi reaproveitado dos ADRs 061 e 062, sem recuperar o CSS antigo.
+- A página sem conexão e o erro global mantêm alvo de 48 px e foco sólido de 2 px, com 3 px na cor de destaque do sistema em cores forçadas. O esqueleto de carregamento reserva a gaveta a partir de 1024 px, junto com o shell. O contrato do tema registra o foco sólido e o que foi reaproveitado dos ADRs 061 e 062, sem recuperar o CSS antigo.
 
 - FrequenciBI nomeia os comandos de mostrar e ocultar a chave de acesso, recolhe os filtros da Visão geral no celular e alinha Meta ou limiar aos campos do editor.
 
@@ -65,13 +72,15 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - Em Relatórios, Saídas e Entradas reúne os grupos de período e agrupamento quando há espaço, mantém seus alvos de 48 px e compacta a faixa de filtros e totais para mostrar os registros mais cedo.
 
-- Por aluno organiza mês, busca e comandos de expansão e separa a ação Emitir relatório. Nomes e rótulos longos permanecem legíveis sem encobrir os contadores de frequência.
+- Por aluno organiza mês, busca e comandos de expansão, separa a ação Emitir relatório e explica as siglas dos contadores. A Grade quebra nomes longos sem retirar a coluna fixa.
 
 - O Resumo de Relatórios reúne mês, série e turma, aproxima os indicadores dos filtros e amplia a área de evolução em painéis largos. Os dados diários e os controles do ranking ganham alvos maiores, sem mudar cálculos, critérios ou ordenação.
 
-- A interface migra para Material UI 9 com um tema próprio em CSS variables, componentes compartilhados em `src/components/ui/mui` e gráficos MUI X; o FrequenciBI mantém Recharts como exceção documentada. Tailwind, Radix, Lucide, Sonner, next-themes e Motion foram removidos, e a galeria visual passa a registrar as telas em claro e escuro.
+- A interface migra para Material UI 9.6 com tema em variáveis CSS, componentes compartilhados e gráficos MUI X; o FrequenciBI mantém Recharts como exceção documentada. Tailwind, Radix, Lucide, Sonner, next-themes e Motion foram removidos. A galeria de validação fica fora do Git; somente as quatro capturas oficiais do README são versionadas.
 
-- Gestão e Configurações passam a navegar pela gaveta, sem trilhos duplicados, preservando telas visitadas e rascunhos. No celular, escolher um destino final fecha a gaveta e leva o foco ao título; apenas dispensar o menu devolve o foco a Abrir menu. A preferência Animações da interface fica na conta, vale para todo o aplicativo e é lembrada no navegador.
+- Abas selecionadas têm contorno distinto do foco, seletores de data e hora seguem a borda dos campos de texto, e o FrequenciBI mostra datas e dicas em português. No Painel, a legenda da infrequência informa o dia consultado e explicita que o número de faltas exclui justificativas; a Chamada informa quando o total inclui justificativas. Os cálculos não mudam.
+
+- Gestão e Configurações usam a folha Mais no celular e o trilho de navegação a partir de 1024 px. Escolher um destino final fecha a folha e leva o foco à tela; dispensá-la devolve o foco ao gatilho. A preferência Animações da interface fica no menu da conta e é lembrada no navegador.
 
 - A Chamada Parcial usa um cabeçalho sem subtítulo, reúne turma e data em um painel e integra a busca e o filtro de situação à lista de alunos. Os controles se empilham quando há pouco espaço.
 

@@ -11,7 +11,7 @@ Os avisos globais usavam Snackbar e Alert do Material UI, com aparência diverge
 ## Decisão
 
 - Os avisos passam a usar React-Toastify, mantendo a API de `src/lib/avisos.ts`, a fila curta de três avisos, as durações por severidade, o escopo por sessão e a ação de repetir. O conteúdo do toast usa selo tonal, título, descrição e ação nos tokens do tema; o alerta embutido de tela continua em Alert do Material UI.
-- Os ícones da interface passam a usar o pacote `material-symbols`, somente o estilo outlined, importado uma vez no layout raiz e servido localmente. O componente `Simbolo` concentra nome, tamanho, preenchimento e peso da fonte variável, com `aria-hidden` por padrão.
+- Os ícones da interface passam a usar o pacote `material-symbols`, somente o estilo outlined, importado pelo componente `Simbolo` e servido localmente. O componente `Simbolo` concentra nome, tamanho, preenchimento e peso da fonte variável, com `aria-hidden` por padrão.
 - `@mui/icons-material` sai do `package.json` e de todos os imports próprios. Ícones internos de componentes do Material UI (seta de seleção, limpar e popup do Autocomplete, setas de calendário e ícone padrão de alerta) são substituídos por adaptadores de `Simbolo` nos slots do tema.
 - A fonte completa é o padrão. Se o spike de performance reprovar o peso na primeira carga, o pacote de peso fixo `@material-symbols/font-400` pode substituí-la sem redesenho, com registro no pull request.
 - Os avisos e os ícones seguem o mesmo tema claro/escuro, respeitam movimento reduzido e não roubam o foco; erros são anunciados de forma assertiva e sucessos e informações de forma cortês.
@@ -25,7 +25,7 @@ Os avisos globais usavam Snackbar e Alert do Material UI, com aparência diverge
 
 ## Consequências
 
-- Toques, erros e confirmações aparecem em toasts posicionados acima da barra inferior no celular, sem cobrir as ações da tela.
+- No celular, os toasts ficam acima da barra inferior. Com o rodapé de rascunho de Configurações visível, ficam no topo para não cobrir as ações das listas; em diálogos abertos, ficam acima do rodapé do diálogo.
 - O `pnpm-lock.yaml` deixa de conter `@mui/icons-material`; qualquer resíduo futuro precisa ser apenas transitivo dos componentes do Material UI e documentado.
 - A primeira carga baixa uma fonte de ícones maior, cacheada pelo service worker depois do primeiro uso; o peso é conferido no relatório de build.
 - A atualização da fonte de símbolos acompanha as atualizações do pacote, e as capturas do README guardam o resultado visual.

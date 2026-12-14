@@ -80,7 +80,7 @@ Para experimentar localmente com dados sintéticos, siga a seção [Começando](
 - PostgreSQL 17 com Prisma ORM 7, conexão do runtime em `DATABASE_URL` e conexão do CLI em `DIRECT_URL`, com adaptador oficial `pg`.
 - Autenticação própria: scrypt para senhas, sessões opacas em cookies HttpOnly e papéis de administração, coordenação e secretaria.
 - Transações ACID com isolamento serializável e repetição automática em conflitos.
-- Material UI 9 com tema próprio em CSS variables, componentes MUI compartilhados, gráficos MUI X e Recharts restrito ao FrequenciBI.
+- Material UI 9.6 com tema próprio em variáveis CSS, componentes MUI compartilhados, gráficos MUI X e Recharts restrito ao FrequenciBI.
 - Service worker próprio para a experiência instalável e o aviso offline.
 - Fila de processamento opcional com Redis e BullMQ, worker dedicado e PostgreSQL como fonte da verdade.
 - Vitest para testes de unidade e contratos de API.

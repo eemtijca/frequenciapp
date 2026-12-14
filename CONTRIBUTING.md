@@ -258,7 +258,7 @@ Crie migrações com `pnpm exec prisma migrate dev --name ajuste`. Nunca edite u
 
 ### Formatação e análise estática
 
-O Prettier cuida do estilo, com `prettier-plugin-tailwindcss` para ordenar as classes, e o ESLint cobre as regras do Next e do projeto. Rode `pnpm run format` e `pnpm run lint` antes de commitar. Não desative regras sem justificativa registrada em ADR.
+O Prettier cuida da formatação, e o ESLint cobre as regras do Next e do projeto. Rode `pnpm run format` e `pnpm run lint` antes de commitar. Não desative regras sem justificativa registrada em ADR.
 
 ### Atualizações de dependências e ferramentas
 

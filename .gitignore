@@ -72,6 +72,9 @@ generated/
 dist/
 tool-results/
 
+# Capturas locais de validação visual
+/docs/imagens/locais/
+
 # Terraform
 **/.terraform/*
 *.tfstate
