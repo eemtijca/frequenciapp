@@ -112,9 +112,9 @@ for (const [nome, largura, altura] of [
     }
     // No desktop o rodapé reúne a situação e o Salvar em largura total.
     expect(caixaInicial.height).toBeLessThan(duasColunas ? 136 : 84);
-    // Com uma só turma não há seletor: o nome aparece no título da lista, com o turno.
+    // Com uma só turma não há seletor: o nome aparece no título da lista, com o dia inteiro.
     await expect(
-      chamada.getByRole("heading", { level: 2, name: /^E2E Ano A(?: · (?:Manhã|Tarde))?$/ }),
+      chamada.getByRole("heading", { level: 2, name: "E2E Ano A · Dia inteiro", exact: true }),
     ).toBeVisible();
     await expect(chamada.getByRole("button", { name: /^Data da chamada:/ })).toBeVisible();
 
