@@ -527,6 +527,7 @@ export default function VistaHorarios({
   const [erro, setErro] = useState("");
   const [erroVariante, setErroVariante] = useState<VarianteEstado>("dados_invalidos");
   const gatilhoEdicao = useRef<HTMLElement | null>(null);
+  const descartarPendente = useRef(false);
   // Ordem do almoço: lida ao montar e de novo quando a Gestão a altera; falha só omite o cartão.
   const [ordemAlmoco, setOrdemAlmoco] = useState<OrdemAlmocoDoDia[]>([]);
   const [versaoOrdem, setVersaoOrdem] = useState(0);
@@ -1190,9 +1191,14 @@ export default function VistaHorarios({
             destrutivo
             onCancelar={() => setDescartando(false)}
             onConfirmar={() => {
+              descartarPendente.current = true;
+              setDescartando(false);
+            }}
+            aposFechar={() => {
+              if (!descartarPendente.current) return;
+              descartarPendente.current = false;
               setRascunho(null);
               setErro("");
-              setDescartando(false);
             }}
           />
         </>
