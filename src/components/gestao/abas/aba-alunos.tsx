@@ -506,7 +506,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
             <Box role="group" aria-label="Ações do cadastro de alunos" sx={ESTILO_ACOES_CADASTRO}>
               <Botao
                 variante="contorno"
-                icone={<Simbolo nome="upload" />}
+                icone={<Simbolo nome="upload" tamanho={18} />}
                 onClick={() => setImportarAberto(true)}
                 disabled={turmas.length === 0}
               >
@@ -514,7 +514,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
               </Botao>
               <Botao
                 variante="contorno"
-                icone={<Simbolo nome="download" />}
+                icone={<Simbolo nome="download" tamanho={18} />}
                 onClick={() => setDownloadAberto(true)}
                 disabled={ativos === 0}
               >
@@ -522,7 +522,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
               </Botao>
               <Botao
                 variante="contorno"
-                icone={<Simbolo nome="check" />}
+                icone={<Simbolo nome="check" tamanho={18} />}
                 onClick={() => setModoSelecao(true)}
                 disabled={turmas.length === 0 || alunos.length === 0}
               >

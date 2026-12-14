@@ -107,7 +107,7 @@ export default function DialogoRestaurarOrigens({
     <>
       <Botao
         variante="contorno"
-        icone={<Simbolo nome="undo" />}
+        icone={<Simbolo nome="undo" tamanho={18} />}
         disabled={series.length === 0 || executando}
         title={series.length === 0 ? "Todos os alunos já estão nas turmas de origem." : undefined}
         sx={{ whiteSpace: "nowrap" }}
