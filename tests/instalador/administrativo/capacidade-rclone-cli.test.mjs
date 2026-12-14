@@ -12,6 +12,15 @@ function preparar(t, etapa = "dropbox") {
   fs.cpSync(path.resolve(import.meta.dirname, "../fixtures/aplicar/repo"), f.app, {
     recursive: true,
   });
+  // O fixture traz roteiros sintéticos mínimos; a fonte operacional mantém os
+  // scripts reais copiados pela fixture do controlador.
+  fs.cpSync(
+    path.resolve(import.meta.dirname, "../../../scripts/servidor"),
+    `${f.app}/scripts/servidor`,
+    {
+      recursive: true,
+    },
+  );
   for (const args of [
     ["add", "."],
     [

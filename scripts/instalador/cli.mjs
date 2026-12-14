@@ -123,7 +123,6 @@ const FLAGS_VALOR = new Map([
   ["--arquivo-token-dropbox", "arquivoTokenDropbox"],
   ["--operador-controlador", "operadorControlador"],
   ["--adotar-cron-sha256", "adotarCronSha256"],
-  ["--agendador", "agendador"],
   ["--agenda-habilitada", "agendaHabilitada"],
   ["--agenda-notificacoes", "agendaNotificacoes"],
   ["--agenda-planilhas", "agendaPlanilhas"],
@@ -175,7 +174,6 @@ const CHAVES_CONFIG = new Map([
   ["arquivoTokenDropbox", "--arquivo-token-dropbox"],
   ["operadorControlador", "--operador-controlador"],
   ["adotarCronSha256", "--adotar-cron-sha256"],
-  ["agendador", "--agendador"],
   ["agendaHabilitada", "--agenda-habilitada"],
   ["agendaNotificacoes", "--agenda-notificacoes"],
   ["agendaPlanilhas", "--agenda-planilhas"],
@@ -198,7 +196,6 @@ const VALORES_ACEITOS = new Map([
   ["--canal", ["release", "main"]],
   ["--proxy", ["caddy", "nginx"]],
   ["--tls", ["acme", "interno"]],
-  ["--agendador", ["auto", "systemd", "cron"]],
   ["--agenda-habilitada", ["true", "false"]],
   ["--agenda-notificacoes", ["true", "false"]],
   ["--agenda-planilhas", ["true", "false"]],
@@ -241,7 +238,6 @@ const PADROES = {
   configDropbox: "",
   arquivoTokenDropbox: "",
   operadorControlador: "",
-  agendador: "auto",
   fuso: "America/Fortaleza",
   habilitarAtualizacoes: false,
   canalAtualizacao: "release",
@@ -284,7 +280,6 @@ const CAMPOS_CONFIG = [
   "configDropbox",
   "arquivoTokenDropbox",
   "operadorControlador",
-  "agendador",
   "agendaHabilitada",
   "agendaNotificacoes",
   "agendaPlanilhas",
@@ -428,7 +423,14 @@ function analisarArgumentos(argv) {
       indice += 1;
       continue;
     }
-    if (!FLAGS_VALOR.has(nome)) throw erroUso(`Opção desconhecida: ${nome}.`);
+    if (!FLAGS_VALOR.has(nome)) {
+      if (nome === "--agendador") {
+        throw erroUso(
+          "A opção --agendador foi removida; o instalador agenda somente em cron. Remova a opção e repita o comando.",
+        );
+      }
+      throw erroUso(`Opção desconhecida: ${nome}.`);
+    }
     if (FLAGS_VALOR_OPCIONAL.has(nome)) {
       if (valorInline !== null) {
         definirValor(opcoes, nome, valorInline || null);
@@ -542,7 +544,17 @@ function carregarConfig(opcoes) {
   }
   for (const [chave, valor] of Object.entries(dados)) {
     const flag = CHAVES_CONFIG.get(chave);
-    if (!flag) throw erroUso(`Chave de configuração desconhecida: ${chave}.`);
+    if (!flag) {
+      if (chave === "agendador") {
+        // A versão anterior gravava agendador: "auto" por padrão no JSON
+        // gerado; esse valor migra silenciosamente para o cron único.
+        if (valor === "auto") continue;
+        throw erroUso(
+          "A chave agendador foi removida da configuração; o instalador agenda somente em cron. Remova a chave e repita o comando.",
+        );
+      }
+      throw erroUso(`Chave de configuração desconhecida: ${chave}.`);
+    }
     if (FLAGS_BOOLEANAS.has(flag)) {
       if (typeof valor !== "boolean") {
         throw erroUso(`A chave ${chave} exige um valor booleano.`);
@@ -1587,14 +1599,14 @@ function textoAjuda() {
     "  --arquivo-token-dropbox <arquivo>   Token privado do cliente Dropbox",
     "  --operador-controlador <conta>      Conta sem privilégio do controlador",
     "  --adotar-cron-sha256 <hash>          Adota explicitamente o cron legado conferido",
-    "  --agendador <modo>                  Agendador: auto, systemd ou cron (padrão: auto)",
+    "  --agendador                       Removido: a agenda é sempre em cron",
     "  --agenda-habilitada <true|false>     Controla a execução periódica da agenda",
     "  --agenda-notificacoes <true|false>   Seleciona a rotina de notificações",
     "  --agenda-planilhas <true|false>      Seleciona a rotina de planilhas",
     "  --agenda-indicadores <true|false>    Seleciona a rotina de indicadores",
     "  --backup-planilhas-habilitado <true|false>  Autoriza o backup separado das planilhas",
     "  --fuso <zona>                       Fuso do host e da aplicação (padrão: America/Fortaleza)",
-    "  --habilitar-atualizacoes            Instala o timer de atualização (padrão: não)",
+    "  --habilitar-atualizacoes            Reserva a atualização agendada para etapa posterior (padrão: não)",
     "  --canal-atualizacao <nome>          Canal da atualização agendada: release ou main",
     "  --ref-atualizacao <ref>             Referência da atualização agendada no canal main",
     "",

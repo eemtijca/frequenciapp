@@ -1,4 +1,4 @@
-# ADR-099: avisos em toast e ícones de símbolos
+# ADR-100: avisos em toast e ícones de símbolos
 
 ## Estado
 

@@ -1,4 +1,4 @@
-# ADR-100: diálogos nativos e navegação responsiva
+# ADR-101: diálogos nativos e navegação responsiva
 
 ## Contexto
 
@@ -20,7 +20,7 @@ Os controles, fontes e símbolos continuam usando a pilha existente, sem segunda
 ## Referências
 
 - [Design system](../design-system.md)
-- [ADR-099: avisos e símbolos](099-avisos-em-toast-e-icones-de-simbolos.md)
+- [ADR-100: avisos e símbolos](100-avisos-em-toast-e-icones-de-simbolos.md)
 - [HTMLDialogElement.showModal](https://developer.mozilla.org/en-US/docs/Web/API/HTMLDialogElement/showModal)
 - [Padrão de diálogo modal do W3C](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)
 - [Atributo popover](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Global_attributes/popover)

@@ -37,6 +37,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 - Em Gestão, Alunos, Novo aluno ocupa toda a largura no celular, com os outros quatro comandos em duas colunas.
 - As tabelas de Gestão, a grade semanal editável de Horários e a Chamada Parcial agrupam ações múltiplas por linha no botão de três pontos. Ações únicas continuam diretas e as confirmações permanecem.
 - Galeria de imagens removida do repositório: permanecem versionadas apenas as quatro capturas exibidas no README, regeneradas no novo visual.
+- O instalador agenda somente em cron: a etapa `agendador` gera o cron de transição (`/etc/cron.d/frequenciapp`) apenas com executáveis já existentes (agenda, backup legado do banco, planilhas e certificado), sem linha de atualização automática e sem binário novo. A opção `--agendador` foi removida e passou a erro de uso com instrução em português; os templates systemd e a compilação do notificador Go foram deletados, e a reaplicação recusa unidades antigas conhecidas sem removê-las. A troca de canal e a atualização delegada não migram mais a unidade de falha do systemd. O diagnóstico distingue agendamento ausente de inventário ou atividade inconclusivos.
 
 - A retomada da reconfiguração do cron recusa uma agenda de backup incompatível com o formato vigente e preserva a intenção para revisão administrativa. As sondas do cron Go usam o cliente de sistema com ambiente mínimo, sem mudar a recarga do cron legado.
 
@@ -47,10 +48,6 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 - O backup externo das planilhas passa a ter módulo próprio em `backup-planilhas/`, com o pacote, a rotina de transporte, o entrypoint do contêiner e o adaptador de CI reunidos por responsabilidade. O formato do pacote, os destinos, a retenção local e o comportamento não mudam. A imagem de backup passa a copiar os scripts do módulo pelo contexto da raiz do repositório, sem depender dos scripts carregados pela imagem do aplicativo.
 
 - A imagem passa a executar a agenda periódica em Go. Compose e Helm mantêm a entrada anterior para aceitar imagens das duas versões durante a atualização e o retorno. Na imagem nova, essa entrada só delega ao binário Go, sem fallback.
-
-- O instalador systemd provisiona um notificador Go para falhas das rotinas, sem chamar Bash ou `curl` na unidade gerada. O comando `atualizar` e a troca efetiva com `canal definir --aplicar --sim` preservam o usuário e o grupo efetivos, recusam fragmentos personalizados sem regravá-los e conferem os argumentos e as flags do `ExecStart` pelo D-Bus antes de delegar a atualização. O script legado continua disponível para instalações que ainda não passaram pela transição.
-
-- **Compatibilidade do instalador:** instalações systemd passam a exigir Go 1.26.11+ no `PATH` durante `instalar.sh` e `atualizar` para compilar o notificador. Cron, OpenRC e perfis sem systemd não exigem Go para essa unidade. A falha ocorre no preflight, antes de mutar a instalação.
 
 - **Rede dos clientes Go:** agenda e notificador não usam proxy implícito. `NODE_EXTRA_CA_CERTS`, quando definido no ambiente do serviço, é acrescentado às raízes do sistema; a CA do sistema continua valendo.
 

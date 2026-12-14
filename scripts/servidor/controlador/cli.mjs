@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { verificarCapacidadeRclone } from "../dropbox-estado.mjs";
 import { politicaMigracoesAuto } from "../ambiente-seguro.mjs";
+
 import {
   exigir,
   protegido,
@@ -193,7 +194,7 @@ function validarOperadorEConfig(p) {
   p.appEnvSha256 = hash(fs.readFileSync(p.appEnv));
   p.opsEnvSha256 = hash(fs.readFileSync(p.opsEnv));
 }
-function instalar(args) {
+async function instalar(args) {
   exigir(process.getuid() === 0, "A instalação requer root.");
   const o = opcoes([...args]);
   const fonte = o["--fonte"],
@@ -248,6 +249,19 @@ function instalar(args) {
   // O instalador também funciona quando chamado de uma cópia revisada dos scripts.
   p.migradorSha256 = hash(arquivos["docker/app/migrar.mjs"]);
   const env = lerAmbiente(p, true);
+  const { normalizarHorarioCron } = await import("./horario-cron.mjs");
+  for (const chave of [
+    "AGENDA_HORARIO",
+    "BACKUP_HORARIO",
+    "BACKUP_PLANILHAS_HORARIO",
+    "ATUALIZAR_HORARIO",
+    "CERTBOT_RENOVAR_HORARIO",
+  ]) {
+    exigir(
+      env[chave] === undefined || normalizarHorarioCron(env[chave]) !== null,
+      `Horário cron inválido para ${chave}; nenhuma adoção foi aplicada.`,
+    );
+  }
   verificarEstadoLegado(p);
   verificarCheckout(p);
   exigir(
