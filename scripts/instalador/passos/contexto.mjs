@@ -20,15 +20,13 @@ export function sobRaiz(raiz, absoluto) {
 // Resolve os caminhos operacionais usados pelas etapas.
 export function caminhosOperacao(raiz = "/", configuracao = {}, modoTeste = false) {
   const diretorioFonte = configuracao.diretorioFonte || "/opt/frequenciapp";
-  const travaDirInformada = process.env.INSTALADOR_LOCK_DIR || "";
+
   const opsEnv = sobRaiz(raiz, "/etc/frequenciapp/ops.env");
   const travaAnterior = fs.lstatSync(opsEnv, { throwIfNoEntry: false })?.isFile()
     ? lerEnv(fs.readFileSync(opsEnv, "utf8")).mapa.get("SERVIDOR_LOCK_DIR")
     : "";
-  let lockDir = travaDirInformada
-    ? path.resolve(travaDirInformada)
-    : travaAnterior || sobRaiz(raiz, "/var/lock/frequenciapp");
-  if (!travaDirInformada && !travaAnterior) {
+  let lockDir = travaAnterior || sobRaiz(raiz, "/var/lock/frequenciapp");
+  if (!travaAnterior) {
     // Só a derivação inicial reconhece o alias usual; autoridades existentes não migram.
     const varLock = sobRaiz(raiz, "/var/lock");
     const runLock = sobRaiz(raiz, "/run/lock");

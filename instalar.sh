@@ -21,17 +21,12 @@ NODE_MUSL_ARM64="false"
 NODE_PRIVADO=""
 NODE_BIN=""
 GERENCIADOR_BOOTSTRAP=""
-TRAVA_DIR=""
-TRAVA_ARQUIVO=""
-TRAVA_ATIVA="false"
 TMP_DIR=""
 
 limpar() {
   local status=$?
   trap - EXIT INT TERM
-  if [ "$TRAVA_ATIVA" = "true" ] && command -v flock >/dev/null 2>&1; then
-    flock -u 9 >/dev/null 2>&1 || true
-  fi
+
   if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then
     rm -rf -- "$TMP_DIR"
   fi
@@ -376,43 +371,6 @@ comando_altera_host() {
   return 1
 }
 
-abrir_trava() {
-  if ! existe flock; then
-    if [ "${INSTALADOR_PERMITIR_BOOTSTRAP:-0}" = "1" ]; then
-      garantir_utilitarios
-    else
-      falhar E_VALIDACAO 4 "flock não encontrado para abrir a trava."
-    fi
-  fi
-  TRAVA_DIR="${INSTALADOR_LOCK_DIR:-/var/lock/frequenciapp}"
-  if ! mkdir -p "$TRAVA_DIR"; then
-    falhar E_VALIDACAO 5 "Sem permissão para criar $TRAVA_DIR."
-  fi
-  chmod 700 "$TRAVA_DIR" || true
-  TRAVA_ARQUIVO="$TRAVA_DIR/instalador.lock"
-  if ! exec 9>"$TRAVA_ARQUIVO"; then
-    falhar E_VALIDACAO 5 "Sem permissão para criar a trava em $TRAVA_ARQUIVO."
-  fi
-  chmod 600 "$TRAVA_ARQUIVO" || true
-  local ajuda_flock
-  ajuda_flock="$(flock --help 2>&1 || true)"
-  if printf '%s' "$ajuda_flock" | grep -q -- '-w'; then
-    if ! flock -w 30 9; then
-      falhar E_VALIDACAO 7 "A trava do instalador está ocupada por outro processo."
-    fi
-  else
-    local espera=0
-    while ! flock -n 9; do
-      if [ "$espera" -ge 30 ]; then
-        falhar E_VALIDACAO 7 "A trava do instalador está ocupada por outro processo."
-      fi
-      sleep 1
-      espera=$((espera + 1))
-    done
-  fi
-  TRAVA_ATIVA="true"
-}
-
 verificar_plataforma
 carregar_os_release
 detectar_arquitetura
@@ -432,10 +390,6 @@ if ! resolver_node; then
     falhar E_VALIDACAO 4 \
       "Node.js 24 não encontrado. Instale Node.js 24 ou use INSTALADOR_PERMITIR_BOOTSTRAP=1 em um comando que altera o host."
   fi
-fi
-
-if comando_altera_host "$@"; then
-  abrir_trava
 fi
 
 if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then

@@ -860,6 +860,13 @@ function processarAplicar(opcoes, io, deps) {
       : opcoes.booleanas.has("--modo-teste") && process.env.INSTALADOR_RAIZ
         ? path.resolve(process.env.INSTALADOR_RAIZ)
         : (deps.raiz ?? "/");
+  if (
+    opcoes.booleanas.has("--modo-teste") &&
+    !opcoes.booleanas.has("--autoteste") &&
+    !opcoes.booleanas.has("--simular")
+  ) {
+    exigirRaizDeTeste(raiz);
+  }
   const deteccao = deps.detectar({
     raiz,
     executar: deps.executar,
@@ -1082,14 +1089,23 @@ function proximoComandoExecutor(argv, opcoes, raiz, escolhas) {
   return contemSegredo(comando) ? null : comando;
 }
 
+function exigirRaizDeTeste(raiz) {
+  const absoluto = path.resolve(raiz);
+  let canonico;
+  try {
+    canonico = fs.realpathSync(absoluto);
+  } catch {}
+  if (absoluto === "/" || absoluto !== canonico || !fs.lstatSync(absoluto).isDirectory()) {
+    throw erroUso("O modo teste exige uma raiz descartável diferente de /.");
+  }
+}
+
 function processarOperacao(comando, opcoes, io, deps, argv) {
   recusarSalvarConfig(opcoes);
   const modoTeste = opcoes.booleanas.has("--modo-teste");
   const raiz = modoTeste ? deps.raiz || process.env.INSTALADOR_RAIZ || "/" : "/";
   const executor = comando === "executor";
-  if (executor && modoTeste && path.resolve(raiz) === "/") {
-    throw erroUso("O modo teste do executor exige uma raiz descartável diferente de /.");
-  }
+  if (modoTeste) exigirRaizDeTeste(raiz);
   const avisosConfig = carregarConfig(opcoes, { raiz: executor ? raiz : "/", executor });
   let escolhas = [];
   if (

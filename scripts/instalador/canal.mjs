@@ -2,7 +2,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { gravarEstado, lerEstadoAtualizador } from "./estado.mjs";
+import { adquirirTravaInstalador, gravarEstado, lerEstadoAtualizador } from "./estado.mjs";
 import { DOCUMENTACAO, agoraPadrao, deduplicarAvisos, montarDocumento } from "./plano.mjs";
 import {
   ErroInstalador,
@@ -14,7 +14,6 @@ import {
 } from "./json.mjs";
 import { caminhosOperacao } from "./passos/contexto.mjs";
 import * as passosCanal from "./passos/canal.mjs";
-import { adquirirTravaPadrao } from "./executor.mjs";
 
 const IMAGEM_PADRAO = "ghcr.io/eemtijca/frequenciapp";
 const CANAIS = new Set(["release", "main"]);
@@ -775,79 +774,71 @@ function definirCanal(ctx, base, deps, opcoes, canal) {
     };
   }
 
-  const adquirirTrava =
-    deps.adquirirTrava ??
-    ((diretorio) => adquirirTravaPadrao(path.join(diretorio, "instalador.lock")));
-  const trava = adquirirTrava(ctx.caminhos.lockDir);
-  try {
-    acoes.push(
-      acao("Executa um backup novo e confirma o recibo", "scripts/servidor/backup-banco.sh", true),
+  acoes.push(
+    acao("Executa um backup novo e confirma o recibo", "scripts/servidor/backup-banco.sh", true),
+  );
+  const backup = passosCanal.executarBackupConfirmado(ctx, ambiente);
+  acoes.push(acao("Delega a atualização ao atualizar.sh no modo do canal", null, true));
+  const resultadoAtualizador = passosCanal.delegarAtualizacao(ctx, alvo, ambiente);
+  acoes.push(acao("Atualiza as chaves de atualização do ops.env", null, true));
+  passosCanal.atualizarOpsEnv(ctx, alvo);
+  const proximo = {
+    ...ctx.estado,
+    canal: alvo.canal,
+    tag: alvo.tag,
+    commit: alvo.commit,
+    imagem: alvo.imagem,
+    digest: alvo.digest,
+    migradorSha256: migradorAlvo ?? ctx.estado.migradorSha256 ?? null,
+    atualizadoEm: ctx.agora(),
+  };
+  proximo.controlador = {
+    ...controlador,
+    readocaoPendente: Boolean(
+      controlador.adotado && (hashDivergente || controlador.readocaoPendente),
+    ),
+  };
+  (deps.gravarEstado ?? gravarEstado)(proximo, { caminho: ctx.caminhos.estado });
+  ctx.estado = proximo;
+  acoes.push(acao("Atualiza o estado da instalação", null, true));
+  if (proximo.controlador.readocaoPendente) {
+    acoes.push(acao("Marca a readoção do controlador como pendente", null, true));
+    throw erroControlador(
+      "A troca foi aplicada, mas o controlador exige readoção pelo novo migrador.",
+      "Revise o journal e os pins e repita com aplicar --perfil controlador.",
     );
-    const backup = passosCanal.executarBackupConfirmado(ctx, ambiente);
-    acoes.push(acao("Delega a atualização ao atualizar.sh no modo do canal", null, true));
-    const estadoAtualizador = passosCanal.delegarAtualizacao(ctx, alvo, ambiente);
-    acoes.push(acao("Atualiza as chaves de atualização do ops.env", null, true));
-    passosCanal.atualizarOpsEnv(ctx, alvo);
-    const proximo = {
-      ...ctx.estado,
-      canal: alvo.canal,
-      tag: alvo.tag,
-      commit: alvo.commit,
-      imagem: alvo.imagem,
-      digest: alvo.digest,
-      migradorSha256: migradorAlvo ?? ctx.estado.migradorSha256 ?? null,
-      atualizadoEm: ctx.agora(),
-    };
-    proximo.controlador = {
-      ...controlador,
-      readocaoPendente: Boolean(
-        controlador.adotado && (hashDivergente || controlador.readocaoPendente),
-      ),
-    };
-    (deps.gravarEstado ?? gravarEstado)(proximo, { caminho: ctx.caminhos.estado });
-    ctx.estado = proximo;
-    acoes.push(acao("Atualiza o estado da instalação", null, true));
-    if (proximo.controlador.readocaoPendente) {
-      acoes.push(acao("Marca a readoção do controlador como pendente", null, true));
-      throw erroControlador(
-        "A troca foi aplicada, mas o controlador exige readoção pelo novo migrador.",
-        "Revise o journal e os pins e repita com aplicar --perfil controlador.",
-      );
-    }
-    const agora = ctx.agora();
-    return {
-      documento: montarDocumento({
-        comando: "canal definir",
-        configuracao: {
-          ...ctx.configuracao,
-          canal: alvo.canal,
-          tag: alvo.tag,
-          commit: alvo.commit,
-          imagem: alvo.imagem,
-          digest: alvo.digest,
-        },
-        estado: proximo,
-        deteccao: base.deteccao,
-        dryRun: false,
-        etapas: [
-          etapa("canal", "concluida", agora, agora, null, acoes, [], {
-            preferencia: { canal, tag: alvo.tag },
-            alvo,
-            migracoes,
-            migradorSha256: migradorAlvo,
-            controlador: proximo.controlador,
-            backup,
-            estadoAtualizador,
-          }),
-        ],
-        avisos: deduplicarAvisos(avisos),
-        erros: [],
-        proximos: ["sudo ./instalar.sh situacao --json"],
-      }),
-    };
-  } finally {
-    if (trava) trava.liberar();
   }
+  const agora = ctx.agora();
+  return {
+    documento: montarDocumento({
+      comando: "canal definir",
+      configuracao: {
+        ...ctx.configuracao,
+        canal: alvo.canal,
+        tag: alvo.tag,
+        commit: alvo.commit,
+        imagem: alvo.imagem,
+        digest: alvo.digest,
+      },
+      estado: proximo,
+      deteccao: base.deteccao,
+      dryRun: false,
+      etapas: [
+        etapa("canal", "concluida", agora, agora, null, acoes, [], {
+          preferencia: { canal, tag: alvo.tag },
+          alvo,
+          migracoes,
+          migradorSha256: migradorAlvo,
+          controlador: proximo.controlador,
+          backup,
+          estadoAtualizador: resultadoAtualizador,
+        }),
+      ],
+      avisos: deduplicarAvisos(avisos),
+      erros: [],
+      proximos: ["sudo ./instalar.sh situacao --json"],
+    }),
+  };
 }
 
 // Executa canal mostrar ou canal definir e devolve o documento do contrato.
@@ -863,10 +854,12 @@ export function executarCanal(opcoes, deps, dados) {
     erro: null,
   };
   const ctx = prepararContexto(deps, configuracao, raiz, estadoResultado.estado, opcoes, deteccao);
+  ctx.estadoResultado = estadoResultado;
   const base = {
     deteccao,
     avisos: [...(dados.avisosConfig ?? []), ...(estadoResultado.avisos ?? [])],
   };
+  let trava;
   try {
     if (estadoResultado.erro) {
       throw estadoResultado.erro;
@@ -880,6 +873,9 @@ export function executarCanal(opcoes, deps, dados) {
       return mostrarCanal(ctx, base).documento;
     }
     const canal = opcoes.operandos[2];
+    if (!opcoes.booleanas.has("--planejar") && !opcoes.booleanas.has("--simular")) {
+      trava = adquirirTravaInstalador(ctx, deps);
+    }
     return definirCanal(ctx, base, deps, opcoes, canal).documento;
   } catch (erro) {
     if (!(erro instanceof ErroInstalador)) throw erro;
@@ -913,5 +909,7 @@ export function executarCanal(opcoes, deps, dados) {
               "sudo ./instalar.sh diagnosticar --json --nao-interativo",
             ],
     });
+  } finally {
+    trava?.liberar();
   }
 }

@@ -729,11 +729,11 @@ Estado corrompido, etapa desconhecida ou estado de instalação divergente produ
 
 ### Trava
 
-A trava fica em `/var/lock/frequenciapp/instalador.lock`, modo 600, e usa `flock` exclusivo. O instalador espera até 30 segundos; se a trava continuar ocupada, retorna `E_VALIDACAO` com a etapa e o processo que detém o arquivo.
+A trava dos comandos do instalador usa `flock` exclusivo e fica em `/run/frequenciapp-instalador/instalador.lock`, modo `0600`, em diretório `0700` da conta que executa o instalador. A CLI mantém a trava durante a operação e espera até 30 segundos. Recusa caminhos sem custódia, em vez de corrigir sua posse ou modo. Use a mesma revisão do instalador para todos os comandos e não execute a versão anterior em paralelo com a nova. A troca de caminho não move nem remove o arquivo antigo.
 
-Na instalação nova, quando `/var/lock` é o alias simbólico usual para `/run/lock`, a derivação inicial usa `/run/lock/frequenciapp` também em `SERVIDOR_LOCK_DIR`, antes dos produtores e da adoção. Sem esse alias, conserva o padrão literal. Um caminho já configurado em `ops.env` permanece literal; não há migração automática de travas ou de autoridades. Links arbitrários e caminhos legados não canônicos continuam recusados na adoção.
+As rotinas legadas continuam usando `SERVIDOR_LOCK_DIR`, da conta de serviço. Na instalação nova, quando `/var/lock` é o alias simbólico usual para `/run/lock`, o valor inicial é `/run/lock/frequenciapp`; sem esse alias, usa `/var/lock/frequenciapp`. O caminho já configurado em `ops.env` é preservado. O executor Go tem sua própria trava no diretório de estado persistente. Não há migração automática de nenhuma dessas travas.
 
-A trava é local ao host, não distribuída. Ela serializa `aplicar`, `atualizar`, `backup`, `restaurar`, `desinstalar` e `canal definir --aplicar`. Projetos Compose independentes usam travas próprias quando a identidade operacional estiver configurada. Um processo filho legítimo pode herdar o descritor, e a revalidação confere se ele aponta para a trava do mesmo projeto.
+A trava é local ao host. Ela serializa as operações de escrita de `aplicar`, `executor` (e seu alias), `atualizar`, `backup`, `restaurar`, `desinstalar` e `canal definir`. `INSTALADOR_LOCK_DIR` altera apenas essa trava e não pode apontar para uma árvore operacional. As prévias não adquirem a trava para executar comandos de manutenção.
 
 ### Retentativas e tempo limite
 

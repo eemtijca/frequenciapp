@@ -1,11 +1,10 @@
 // Comandos de operação do instalador: atualizar, backup, restaurar e desinstalar.
 import fs from "node:fs";
 import path from "node:path";
-import { adquirirTravaPadrao } from "./executor.mjs";
 import { executarParExecutor } from "./manutencao-executor.mjs";
 import { ErroInstalador, aviso, erroObjeto, erroUso, erroValidacao } from "./json.mjs";
 import { DOCUMENTACAO, agoraPadrao, deduplicarAvisos, montarDocumento } from "./plano.mjs";
-import { gravarArquivoAtomico } from "./estado.mjs";
+import { adquirirTravaInstalador, gravarArquivoAtomico } from "./estado.mjs";
 import {
   exigirContratoProdutorVerificador,
   exigirContratoVerificador,
@@ -388,8 +387,6 @@ function conferirReciboBackup(ctx, produzido) {
 }
 
 function executarBackup(ctx, avisosBase) {
-  exigirConfirmacao(ctx, "backup");
-  exigirRoot(ctx, "backup");
   const inicio = ctx.agora();
   if (formatoBackup(ctx) === "go") {
     throw falha(
@@ -502,8 +499,6 @@ function falhaAtualizacao(resultado) {
 }
 
 function executarAtualizacao(ctx, avisosBase) {
-  exigirConfirmacao(ctx, "atualizar");
-  exigirRoot(ctx, "atualizar");
   const canal = ctx.configuracao.canal === "main" ? "main" : "release";
   const tag = String(ctx.configuracao.tag ?? "");
   const ref = String(ctx.configuracao.ref ?? "");
@@ -540,26 +535,15 @@ function executarAtualizacao(ctx, avisosBase) {
   if (ctx.forcar) argumentos.push("--forcar");
   const inicio = ctx.agora();
   const acoes = [];
-  let trava;
-  let resultado;
-  try {
-    if (!ctx.simular) {
-      trava = ctx.deps.adquirirTrava
-        ? ctx.deps.adquirirTrava(ctx.caminhos.lockDir)
-        : adquirirTravaPadrao(path.join(ctx.caminhos.lockDir, "instalador.lock"));
-    }
-    resultado = executarComando(ctx, "bash", argumentos, {
-      timeout: limiteMilissegundos(ctx.configuracao.tempoLimite, 7200000),
-      env: {
-        ATUALIZAR_MODO: canal,
-        ATUALIZAR_REF: refAlvo,
-        ATUALIZAR_PERMITIR_MIGRACOES: permitirMigracoes ? "true" : "false",
-        ATUALIZAR_BACKUP_ANTES: "true",
-      },
-    });
-  } finally {
-    trava?.liberar();
-  }
+  const resultado = executarComando(ctx, "bash", argumentos, {
+    timeout: limiteMilissegundos(ctx.configuracao.tempoLimite, 7200000),
+    env: {
+      ATUALIZAR_MODO: canal,
+      ATUALIZAR_REF: refAlvo,
+      ATUALIZAR_PERMITIR_MIGRACOES: permitirMigracoes ? "true" : "false",
+      ATUALIZAR_BACKUP_ANTES: "true",
+    },
+  });
   if (resultado.status !== 0) throw falhaAtualizacao(resultado);
   const fim = ctx.agora();
   const detalhes = {
@@ -605,8 +589,6 @@ function executarAtualizacao(ctx, avisosBase) {
 }
 
 function executarRestauracao(ctx, avisosBase) {
-  exigirConfirmacao(ctx, "restaurar");
-  exigirRoot(ctx, "restaurar");
   const arquivo = String(ctx.opcoes.valores.get("--arquivo") ?? "");
   const remoto = Boolean(ctx.opcoes.booleanos.get("--do-remoto"));
   if (Boolean(arquivo) === remoto) {
@@ -990,8 +972,6 @@ function executarDesinstalacao(ctx, avisosBase) {
 }
 
 function executarExecutor(ctx, avisosBase, proximo) {
-  exigirConfirmacao(ctx, "executor");
-  exigirRoot(ctx, "executor");
   if (
     ctx.definidos instanceof Set &&
     ctx.definidos.has("canalAtualizacao") &&
@@ -1067,11 +1047,15 @@ export function executarOperacao(opcoes, deps, dados) {
     dados,
   );
   const avisosBase = [...(dados.avisosConfig ?? []), ...avisosDoEstado(ctx)];
+  let trava;
   try {
     if (!COMANDOS_OPERACAO.has(comando)) {
       throw erroUso("Comando de operação desconhecido.");
     }
     validarOperandos(opcoes, comando);
+    if (comando !== "desinstalar") exigirConfirmacao(ctx, comando);
+    exigirRoot(ctx, comando);
+    if (!ctx.simular) trava = adquirirTravaInstalador(ctx, deps);
     if (comando === "backup") return executarBackup(ctx, avisosBase);
     if (comando === "atualizar") return executarAtualizacao(ctx, avisosBase);
     if (comando === "restaurar") return executarRestauracao(ctx, avisosBase);
@@ -1080,5 +1064,7 @@ export function executarOperacao(opcoes, deps, dados) {
   } catch (erro) {
     if (!(erro instanceof ErroInstalador)) throw erro;
     return documentoFalha(ctx, comando, erro, opcoes, avisosBase);
+  } finally {
+    trava?.liberar();
   }
 }

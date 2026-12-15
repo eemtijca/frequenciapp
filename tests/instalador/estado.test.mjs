@@ -1,11 +1,14 @@
 // Testa o estado durável: schema, modo 600, escrita atômica, corrupção e trava.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
 import {
+  adquirirTravaInstalador,
   caminhoEstado,
+  caminhoTrava,
   estadoInicial,
   executarSobTrava,
   gravarArquivoComTrava,
@@ -13,6 +16,7 @@ import {
   lerEstado,
 } from "../../scripts/instalador/estado.mjs";
 import { ErroInstalador } from "../../scripts/instalador/json.mjs";
+import { caminhosOperacao } from "../../scripts/instalador/passos/contexto.mjs";
 
 const DIRETORIOS = [];
 
@@ -175,6 +179,29 @@ describe("estado corrompido e segredo", () => {
 });
 
 describe("trava local", () => {
+  it("retém a mesma trava física do instalador até o fim da operação", () => {
+    const raiz = temporario();
+    const anterior = process.env.INSTALADOR_LOCK_DIR;
+    delete process.env.INSTALADOR_LOCK_DIR;
+    let trava;
+    try {
+      const caminhos = caminhosOperacao(raiz);
+      const arquivo = caminhoTrava(raiz);
+      trava = adquirirTravaInstalador({ raiz, caminhos }, {});
+      const info = fs.statSync(arquivo);
+      assert.equal(info.mode & 0o777, 0o600);
+      assert.equal(fs.existsSync(caminhos.lockDir), false);
+      assert.equal(spawnSync("flock", ["-n", arquivo, "true"]).status, 1);
+      trava.liberar();
+      trava = null;
+      assert.equal(spawnSync("flock", ["-n", arquivo, "true"]).status, 0);
+      assert.equal(fs.statSync(arquivo).ino, info.ino);
+    } finally {
+      trava?.liberar();
+      if (anterior !== undefined) process.env.INSTALADOR_LOCK_DIR = anterior;
+    }
+  });
+
   it("executa o comando sob flock com espera de 30 segundos", () => {
     const diretorio = temporario();
     const trava = path.join(diretorio, "trava/instalador.lock");
@@ -216,7 +243,7 @@ describe("trava local", () => {
   it("informa o PID detentor quando o arquivo da trava o contém", () => {
     const diretorio = temporario();
     const trava = path.join(diretorio, "trava/instalador.lock");
-    fs.mkdirSync(path.dirname(trava), { recursive: true });
+    fs.mkdirSync(path.dirname(trava), { mode: 0o700 });
     fs.writeFileSync(trava, "4321\n", { mode: 0o600 });
     const erro = capturarErro(() =>
       executarSobTrava(trava, "comando", [], {
@@ -230,7 +257,7 @@ describe("trava local", () => {
   it("não falha quando o PID detentor não pode ser lido", () => {
     const diretorio = temporario();
     const trava = path.join(diretorio, "trava/instalador.lock");
-    fs.mkdirSync(path.dirname(trava), { recursive: true });
+    fs.mkdirSync(path.dirname(trava), { mode: 0o700 });
     fs.writeFileSync(trava, "", { mode: 0o600 });
     const erro = capturarErro(() =>
       executarSobTrava(trava, "comando", [], {

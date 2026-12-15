@@ -16,7 +16,12 @@ import {
   erroValidacao,
   aviso,
 } from "./json.mjs";
-import { estadoInicial, gravarArquivoAtomico, gravarEstado } from "./estado.mjs";
+import {
+  adquirirTravaInstalador,
+  estadoInicial,
+  gravarArquivoAtomico,
+  gravarEstado,
+} from "./estado.mjs";
 import {
   montarDocumento,
   agoraPadrao,
@@ -25,12 +30,7 @@ import {
   VERSAO_PROJETO,
 } from "./plano.mjs";
 import { criarRedator, redigirObjeto } from "./redigir.mjs";
-import {
-  acao as criarAcao,
-  caminhosOperacao,
-  garantirDiretorio,
-  USUARIO_PADRAO,
-} from "./passos/contexto.mjs";
+import { acao as criarAcao, caminhosOperacao, USUARIO_PADRAO } from "./passos/contexto.mjs";
 import * as preflight from "./passos/preflight.mjs";
 import * as pacotes from "./passos/pacotes.mjs";
 import * as docker from "./passos/docker.mjs";
@@ -104,92 +104,6 @@ const MODULOS_POR_ID = new Map(MODULOS.map((modulo) => [modulo.id, modulo]));
 function dormir(segundos) {
   if (!segundos || segundos <= 0) return;
   spawnSync("sleep", [String(segundos)], { timeout: (segundos + 5) * 1000 });
-}
-
-function fstatSeguro(descritor) {
-  try {
-    return fs.fstatSync(descritor);
-  } catch {
-    return null;
-  }
-}
-
-function travaHerdada(caminho) {
-  const doDescritor = fstatSeguro(9);
-  if (!doDescritor) return false;
-  try {
-    const doArquivo = fs.statSync(caminho);
-    return doDescritor.dev === doArquivo.dev && doDescritor.ino === doArquivo.ino;
-  } catch {
-    return false;
-  }
-}
-
-// Adquire a trava exclusiva do instalador por flock, preservando a herança do bootstrap.
-export function adquirirTravaPadrao(caminho) {
-  garantirDiretorio(path.dirname(caminho), 0o700);
-  let informacao;
-  try {
-    informacao = fs.lstatSync(caminho);
-  } catch (erro) {
-    if (erro.code !== "ENOENT") {
-      throw erroValidacao("Não foi possível consultar a trava do instalador.", {
-        documentacao: "docs/instalador.md#trava",
-      });
-    }
-    informacao = null;
-  }
-  if (informacao?.isSymbolicLink() || (informacao && !informacao.isFile())) {
-    throw erroValidacao("A trava do instalador precisa ser um arquivo regular.", {
-      documentacao: "docs/instalador.md#trava",
-    });
-  }
-  const descritor = fs.openSync(caminho, fs.constants.O_CREAT | fs.constants.O_RDWR, 0o600);
-  fs.fchmodSync(descritor, 0o600);
-  if (travaHerdada(caminho)) {
-    fs.closeSync(descritor);
-    return { liberar() {} };
-  }
-  const resultado = spawnSync("flock", ["-w", "30", "-x", String(descritor)], {
-    encoding: "utf8",
-    timeout: 40000,
-    stdio: (() => {
-      const lista = ["ignore", "ignore", "pipe"];
-      while (lista.length < descritor) lista.push("ignore");
-      lista[descritor] = descritor;
-      return lista;
-    })(),
-  });
-  if (resultado.error?.code === "ENOENT") {
-    fs.closeSync(descritor);
-    throw erroValidacao("O utilitário flock não foi encontrado.", {
-      dica: "Instale util-linux e repita o comando.",
-      documentacao: "docs/instalador.md#trava",
-      saida: 4,
-    });
-  }
-  if (resultado.status === 1) {
-    fs.closeSync(descritor);
-    throw erroValidacao("A trava do instalador está ocupada por outro processo.", {
-      dica: "Aguarde a operação em andamento e repita o comando.",
-      documentacao: "docs/instalador.md#trava",
-    });
-  }
-  if (resultado.status !== 0) {
-    fs.closeSync(descritor);
-    throw erroValidacao("Não foi possível adquirir a trava do instalador.", {
-      documentacao: "docs/instalador.md#trava",
-    });
-  }
-  return {
-    liberar() {
-      try {
-        fs.closeSync(descritor);
-      } catch {
-        // O descritor pode ter sido fechado pelo encerramento do processo.
-      }
-    },
-  };
 }
 
 function etapaVazia(id, estado = "pendente") {
@@ -688,11 +602,13 @@ export function executarAplicacao(opcoes, deps, dados) {
   ) {
     const etapa = etapaVazia("controlador", "executando");
     etapa.inicio = ctx.agora();
+    let trava;
     try {
       if (!PERFIS_CONTROLADOR.has(configuracao.perfil))
         throw erroValidacao(
           "O controlador adotado exige o perfil controlador para reconfigurar rotinas.",
         );
+      if (!simular) trava = adquirirTravaInstalador(ctx, deps);
       Object.assign(etapa, reconfigurarControlador(ctx, simular));
       etapa.fim = ctx.agora();
       return documentoAplicacao(ctx, ctx.estado, [etapa], [], [], simular);
@@ -705,6 +621,8 @@ export function executarAplicacao(opcoes, deps, dados) {
       etapa.fim = ctx.agora();
       etapa.codigo = classificado.codigo;
       return documentoAplicacao(ctx, ctx.estado, [etapa], [erroObjeto(classificado)], [], simular);
+    } finally {
+      trava?.liberar();
     }
   }
   ambiente.rotinasPrevistas(ctx);
@@ -743,9 +661,7 @@ export function executarAplicacao(opcoes, deps, dados) {
   }
   let trava = null;
   try {
-    trava = deps.adquirirTrava
-      ? deps.adquirirTrava(ctx.caminhos.lockDir)
-      : adquirirTravaPadrao(path.join(ctx.caminhos.lockDir, "instalador.lock"));
+    trava = adquirirTravaInstalador(ctx, deps);
   } catch (erro) {
     const classificado =
       erro instanceof ErroInstalador
