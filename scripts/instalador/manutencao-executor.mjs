@@ -64,6 +64,8 @@ const REGEX_REVISAO = /^[a-f0-9]{40}$|^[a-f0-9]{64}$/;
 const REGEX_SHA256 = /^[a-f0-9]{64}$/;
 const REGEX_RELEASE = /^v\d+\.\d+\.\d+$/;
 const REGEX_AGE = /^age1[0-9a-z]+$/;
+const DIRETORIO_ESTADO_EXECUTOR = "/var/lib/frequenciapp-manutencao";
+const NOME_PENDENCIA = "tentativa-pendente.json";
 
 export function caminhosExecutor(raiz = "/") {
   const base = path.resolve(sobRaiz(raiz, "/opt/frequenciapp-executor"));
@@ -120,6 +122,79 @@ function exigirDiretorioCanonico(caminho, rotulo) {
     throw erroExecutor(
       `${rotulo} precisa usar caminho canônico.`,
       "Remova links simbólicos do caminho.",
+    );
+  }
+  return info;
+}
+
+function autoridadeExecutor(ctx) {
+  const raiz = ctx.raiz ?? "/";
+  if (ctx.modoTeste && raiz === "/") {
+    throw erroExecutor(
+      "O modo teste do executor exige uma raiz descartável diferente de /.",
+      "Informe uma raiz sintética explícita no ambiente de laboratório.",
+    );
+  }
+  const uid = raiz === "/" ? 0 : process.geteuid();
+  const info = exigirDiretorioCanonico(raiz, "A raiz da custódia do executor");
+  if (info.uid !== uid || info.mode & (raiz === "/" ? 0o022 : 0o077)) {
+    throw erroExecutor(
+      "A raiz da custódia do executor não é privada da conta esperada.",
+      "Use uma raiz controlada pela conta que publica o par.",
+    );
+  }
+  return { raiz, uid };
+}
+
+function caminhoRelativoCustodiado(raiz, caminho) {
+  const relativo = path.relative(raiz, caminho);
+  if (
+    !path.isAbsolute(caminho) ||
+    path.resolve(caminho) !== caminho ||
+    relativo === ".." ||
+    relativo.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relativo)
+  ) {
+    throw erroExecutor(
+      "Um caminho do executor está fora da raiz de custódia.",
+      "Confira os caminhos do par, da trava e do estado persistente.",
+    );
+  }
+  return relativo;
+}
+
+function diretorioCustodiado(ctx, caminho, { ausente = false, privado = false } = {}) {
+  const { raiz, uid } = autoridadeExecutor(ctx);
+  const relativo = caminhoRelativoCustodiado(raiz, caminho);
+  let atual = raiz;
+  let info = fs.lstatSync(atual);
+  for (const parte of relativo ? relativo.split(path.sep) : []) {
+    atual = path.join(atual, parte);
+    info = lstatSeguro(atual, "o diretório de custódia do executor");
+    if (!info && ausente) return null;
+    if (!info?.isDirectory() || info.uid !== uid || info.mode & 0o022) {
+      throw erroExecutor(
+        "O diretório de custódia do executor ou um de seus pais não é regular e protegido pela conta esperada.",
+        "Preserve os arquivos e confira a posse, os modos e os caminhos antes de repetir.",
+      );
+    }
+  }
+  if (privado && (info.mode & 0o777) !== 0o700) {
+    throw erroExecutor(
+      "O diretório privado de custódia do executor precisa ter modo 0700.",
+      "Confira a proteção do estado da manutenção.",
+    );
+  }
+  return info;
+}
+
+function arquivoCustodiado(ctx, caminho, rotulo, opcoes = {}) {
+  diretorioCustodiado(ctx, path.dirname(caminho));
+  const info = exigirArquivoRegular(caminho, rotulo, opcoes);
+  if (info.uid !== autoridadeExecutor(ctx).uid || info.nlink !== 1 || info.mode & 0o022) {
+    throw erroExecutor(
+      `${rotulo} não está sob a custódia da conta esperada.`,
+      "Confira a posse, as permissões e os links do arquivo antes de usar o executor.",
     );
   }
   return info;
@@ -742,14 +817,9 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
     : valorEnv(env, "BACKUP_BANCO_DIR", "")
       ? valorCaminhoAbsoluto(valorEnv(env, "BACKUP_BANCO_DIR", ""), "BACKUP_BANCO_DIR")
       : path.resolve(ctx.caminhos.backupBancoDir);
-  const estadoDirBase = baseObjeto.diretorioEstado
-    ? path.dirname(valorCaminhoAbsoluto(baseObjeto.diretorioEstado, "diretorioEstado"))
-    : valorEnv(env, "ESTADO_DIR", "")
-      ? valorCaminhoAbsoluto(valorEnv(env, "ESTADO_DIR", ""), "ESTADO_DIR")
-      : path.resolve(ctx.caminhos.estadoDir);
   const diretorioEstado = baseObjeto.diretorioEstado
     ? valorCaminhoAbsoluto(baseObjeto.diretorioEstado, "diretorioEstado")
-    : path.join(estadoDirBase, "manutencao");
+    : sobRaiz(ctx.raiz, DIRETORIO_ESTADO_EXECUTOR);
 
   let remoto;
   if (campoExplicitado(ctx, "destino")) {
@@ -788,15 +858,9 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
     arquivoRclone = "";
   }
 
-  let caminhoTrava;
-  if (typeof baseObjeto.caminhoTrava === "string" && baseObjeto.caminhoTrava) {
-    caminhoTrava = valorCaminhoAbsoluto(baseObjeto.caminhoTrava, "caminhoTrava");
-  } else {
-    const lockDir = valorEnv(env, "SERVIDOR_LOCK_DIR", "")
-      ? valorCaminhoAbsoluto(valorEnv(env, "SERVIDOR_LOCK_DIR", ""), "SERVIDOR_LOCK_DIR")
-      : path.resolve(ctx.caminhos.lockDir);
-    caminhoTrava = path.join(lockDir, "manutencao.lock");
-  }
+  const caminhoTrava = baseObjeto.caminhoTrava
+    ? valorCaminhoAbsoluto(baseObjeto.caminhoTrava, "caminhoTrava")
+    : path.join(diretorioEstado, "manutencao.lock");
 
   const config = {
     esquema: 1,
@@ -1143,9 +1207,10 @@ function validarManifesto(dados, rotulo = "O manifesto do par do executor") {
 
 function lerParAtivo(ctx) {
   const caminhos = caminhosExecutor(ctx.raiz);
+  if (!diretorioCustodiado(ctx, caminhos.base, { ausente: true })) return null;
   const infoAtual = lstatSeguro(caminhos.atual, "a referência atual do executor");
   if (!infoAtual) return null;
-  if (!infoAtual.isSymbolicLink()) {
+  if (!infoAtual.isSymbolicLink() || infoAtual.uid !== autoridadeExecutor(ctx).uid) {
     throw erroExecutor(
       "A referência atual do executor precisa ser um link simbólico.",
       "Preserve o diretório de versões e revise o caminho atual.",
@@ -1160,28 +1225,27 @@ function lerParAtivo(ctx) {
       "Preserve o diretório de versões e revise o par ativo.",
     );
   }
-  const versoesReal = fs.realpathSync(caminhos.versoes);
-  const relativo = path.relative(versoesReal, real);
+  diretorioCustodiado(ctx, caminhos.versoes);
+  const relativo = path.relative(caminhos.versoes, real);
   if (
     !relativo ||
     relativo === "." ||
     relativo.startsWith("..") ||
     path.isAbsolute(relativo) ||
-    relativo.includes(path.sep)
+    relativo.includes(path.sep) ||
+    fs.readlinkSync(caminhos.atual) !== path.join("versoes", relativo)
   ) {
     throw erroExecutor(
       "A referência atual do executor aponta para fora do diretório de versões.",
       "Preserve o diretório de versões e revise o link atual.",
     );
   }
-  const infoDir = exigirDiretorioCanonico(real, "O diretório do par ativo");
-  if (infoDir.mode & 0o022) {
-    throw erroExecutor(
-      "O diretório do par ativo não pode permitir escrita para grupo ou outros.",
-      "Preserve o par anterior e revise as permissões do diretório de versões.",
-    );
-  }
+  diretorioCustodiado(ctx, real);
   const manifestoCaminho = path.join(real, NOME_MANIFESTO_EXECUTOR);
+  arquivoCustodiado(ctx, manifestoCaminho, "O manifesto do par ativo", {
+    modoPrivado: true,
+    maxBytes: 64 * 1024,
+  });
   const manifesto = validarManifesto(
     lerJsonRegular(manifestoCaminho, "O manifesto do par ativo", {
       maxBytes: 64 * 1024,
@@ -1189,8 +1253,8 @@ function lerParAtivo(ctx) {
   );
   const binarioCaminho = path.join(real, NOME_BINARIO_EXECUTOR);
   const configCaminho = path.join(real, NOME_CONFIG_EXECUTOR);
-  exigirArquivoRegular(binarioCaminho, "O binário do par ativo", { executavel: true });
-  const infoConfig = exigirArquivoRegular(configCaminho, "A configuração do par ativo", {
+  arquivoCustodiado(ctx, binarioCaminho, "O binário do par ativo", { executavel: true });
+  arquivoCustodiado(ctx, configCaminho, "A configuração do par ativo", {
     modoPrivado: true,
     maxBytes: LIMITE_CONFIG_MANUTENCAO,
   });
@@ -1206,12 +1270,7 @@ function lerParAtivo(ctx) {
       "Preserve o par anterior e revise o diretório de versões.",
     );
   }
-  if (infoConfig.size > LIMITE_CONFIG_MANUTENCAO) {
-    throw erroExecutor(
-      "A configuração do par ativo excede o limite de 1 MiB.",
-      "Preserve o par anterior e revise o diretório de versões.",
-    );
-  }
+
   const configuracao = lerJsonRegular(configCaminho, "A configuração do par ativo", {
     modoPrivado: true,
     maxBytes: LIMITE_CONFIG_MANUTENCAO,
@@ -1226,16 +1285,15 @@ function lerParAtivo(ctx) {
   };
 }
 
-function validarVersaoPublicada(diretorio, revisao, binarioSha, configSha) {
-  exigirDiretorioCanonico(diretorio, "O diretório de versão do executor");
+function validarVersaoPublicada(ctx, diretorio, revisao, binarioSha, configSha) {
+  const rotulo = "O manifesto do par do executor";
+  const caminhoManifesto = path.join(diretorio, NOME_MANIFESTO_EXECUTOR);
+  arquivoCustodiado(ctx, caminhoManifesto, rotulo, {
+    modoPrivado: true,
+    maxBytes: 64 * 1024,
+  });
   const manifesto = validarManifesto(
-    lerJsonRegular(
-      path.join(diretorio, NOME_MANIFESTO_EXECUTOR),
-      "O manifesto do par do executor",
-      {
-        maxBytes: 64 * 1024,
-      },
-    ),
+    lerJsonRegular(caminhoManifesto, rotulo, { maxBytes: 64 * 1024 }),
   );
   const esperado = manifestoEsperado(revisao, binarioSha, configSha);
   if (
@@ -1253,8 +1311,8 @@ function validarVersaoPublicada(diretorio, revisao, binarioSha, configSha) {
   }
   const binario = path.join(diretorio, NOME_BINARIO_EXECUTOR);
   const config = path.join(diretorio, NOME_CONFIG_EXECUTOR);
-  exigirArquivoRegular(binario, "O binário da versão do executor", { executavel: true });
-  exigirArquivoRegular(config, "A configuração da versão do executor", {
+  arquivoCustodiado(ctx, binario, "O binário da versão do executor", { executavel: true });
+  arquivoCustodiado(ctx, config, "A configuração da versão do executor", {
     modoPrivado: true,
     maxBytes: LIMITE_CONFIG_MANUTENCAO,
   });
@@ -1642,35 +1700,52 @@ function idVersao(revisao, binarioSha, configSha) {
   return `${revisao}-${sufixo}`;
 }
 
-function garantirDiretorioExecutor(caminho, rotulo) {
-  const existente = lstatSeguro(caminho, rotulo);
-  if (existente) {
-    if (existente.isSymbolicLink() || !existente.isDirectory()) {
-      throw erroExecutor(
-        `${rotulo} precisa ser um diretório regular.`,
-        "Confira o caminho antes de repetir.",
-      );
-    }
-    const versoes = exigirDiretorioCanonico(caminho, rotulo);
-    if (versoes.mode & 0o022) {
-      throw erroExecutor(
-        `${rotulo} não pode permitir escrita para grupo ou outros.`,
-        "Ajuste as permissões do diretório e repita.",
-      );
-    }
-    return false;
-  }
+function garantirDiretorioExecutor(ctx, caminho, rotulo) {
+  diretorioCustodiado(ctx, path.dirname(caminho));
+  if (diretorioCustodiado(ctx, caminho, { ausente: true, privado: false })) return false;
   try {
-    fs.mkdirSync(caminho, { mode: 0o755 });
-    fs.chmodSync(caminho, 0o755);
-  } catch {
+    fs.mkdirSync(caminho, { mode: 0o700 });
+  } catch (erro) {
+    if (erro.code === "EEXIST") {
+      diretorioCustodiado(ctx, caminho);
+      return false;
+    }
     throw erroExecutor(
       `Não foi possível criar ${rotulo}.`,
       "Confira a permissão do diretório pai e o espaço em disco.",
     );
   }
-  exigirDiretorioCanonico(caminho, rotulo);
+  diretorioCustodiado(ctx, caminho);
   return true;
+}
+
+function verificarCaminhosDoEstado(ctx, config) {
+  const basesLegadas = [
+    ctx.caminhos.estadoDir,
+    ctx.caminhos.configDir,
+    ctx.caminhos.backupDir,
+    ctx.caminhos.logDir,
+    ctx.caminhos.lockDir,
+  ].filter(Boolean);
+  for (const caminho of [config.diretorioEstado, config.caminhoTrava]) {
+    caminhoRelativoCustodiado(autoridadeExecutor(ctx).raiz, caminho);
+    if (basesLegadas.some((base) => caminho === base || caminho.startsWith(`${base}${path.sep}`))) {
+      throw erroExecutor(
+        "A trava ou o estado do executor está sob custódia do instalador legado.",
+        "Preserve o par e as pendências; não migre nem substitua a trava automaticamente.",
+      );
+    }
+  }
+}
+
+function impedirPendencia(ctx, config) {
+  diretorioCustodiado(ctx, config.diretorioEstado, { privado: true });
+  if (lstatSeguro(path.join(config.diretorioEstado, NOME_PENDENCIA), "a pendência da manutenção")) {
+    throw erroExecutor(
+      "Há uma pendência de manutenção; o par ativo não foi trocado.",
+      "Use situacao para inspecionar a pendência e comprove o término da tentativa.",
+    );
+  }
 }
 
 function snapshotCron(ctx) {
@@ -1697,73 +1772,60 @@ function adquirirTravaManutencao(ctx, caminho) {
   if (typeof ctx.deps?.adquirirTravaManutencao === "function") {
     return ctx.deps.adquirirTravaManutencao(caminho);
   }
-  const existente = lstatSeguro(caminho, "a trava de manutenção");
-  if (existente?.isSymbolicLink() || (existente && !existente.isFile())) {
-    throw erroExecutor(
-      "A trava de manutenção precisa ser um arquivo regular.",
-      "Remova links simbólicos do caminho da trava.",
-    );
-  }
-  if ((existente?.mode ?? 0) & 0o077) {
-    throw erroExecutor(
-      "A trava de manutenção precisa ter permissões privadas.",
-      "Ajuste o modo do arquivo da trava para 600.",
-    );
-  }
+  diretorioCustodiado(ctx, path.dirname(caminho), { privado: true });
+  const uid = BigInt(autoridadeExecutor(ctx).uid);
   let descritor;
-  try {
-    descritor = fs.openSync(caminho, fs.constants.O_CREAT | fs.constants.O_RDWR, 0o600);
-    fs.fchmodSync(descritor, 0o600);
-  } catch {
-    throw erroExecutor(
-      "Não foi possível abrir a trava de manutenção.",
-      "Confira o diretório da trava e a permissão de root.",
-    );
-  }
-  const resultado = spawnSync("flock", ["-w", "30", "-x", String(descritor)], {
-    encoding: "utf8",
-    timeout: 40000,
-    stdio: (() => {
-      const lista = ["ignore", "ignore", "pipe"];
-      while (lista.length < descritor) lista.push("ignore");
-      lista[descritor] = descritor;
-      return lista;
-    })(),
-  });
-  if (resultado.error?.code === "ENOENT") {
-    try {
-      fs.closeSync(descritor);
-    } catch {}
-    throw erroExecutor(
-      "O utilitário flock não foi encontrado.",
-      "Instale util-linux e repita o comando.",
-    );
-  }
-  if (resultado.status === 1) {
-    try {
-      fs.closeSync(descritor);
-    } catch {}
-    throw erroExecutor(
-      "A trava dos comandos de manutenção está ocupada.",
-      "Aguarde a operação em andamento e repita o comando.",
-    );
-  }
-  if (resultado.status !== 0) {
-    try {
-      fs.closeSync(descritor);
-    } catch {}
-    throw erroExecutor(
-      "Não foi possível adquirir a trava dos comandos de manutenção.",
-      "Confira permissão e disponibilidade do flock.",
-    );
-  }
-  return {
-    liberar() {
-      try {
-        fs.closeSync(descritor);
-      } catch {}
-    },
+  const verificar = () => {
+    const info = fs.fstatSync(descritor, { bigint: true });
+    const nome = fs.lstatSync(caminho, { bigint: true });
+    if (
+      !info.isFile() ||
+      info.uid !== uid ||
+      info.nlink !== 1n ||
+      (info.mode & 0o777n) !== 0o600n ||
+      info.dev !== nome.dev ||
+      info.ino !== nome.ino
+    ) {
+      throw erroExecutor(
+        "A identidade ou a custódia da trava de manutenção diverge do caminho configurado.",
+        "Preserve a trava anterior e confira o inode, a posse e o modo do arquivo.",
+      );
+    }
   };
+  try {
+    if (lstatSeguro(caminho, "a trava de manutenção")) {
+      arquivoCustodiado(ctx, caminho, "A trava de manutenção", { modoPrivado: true });
+    }
+    const { O_CREAT, O_RDWR, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+    descritor = fs.openSync(caminho, O_CREAT | O_RDWR | O_NOFOLLOW | O_NONBLOCK, 0o600);
+    verificar();
+    const resultado = spawnSync("flock", ["-w", "30", "-x", "3"], {
+      env: ambienteMinimo(ctx),
+      timeout: 40000,
+      stdio: ["ignore", "ignore", "ignore", descritor],
+    });
+    if (resultado.status === 1) {
+      throw erroExecutor(
+        "A trava dos comandos de manutenção está ocupada.",
+        "Aguarde a operação em andamento e repita o comando.",
+      );
+    }
+    if (resultado.status !== 0) {
+      throw erroExecutor(
+        "Não foi possível adquirir a trava dos comandos de manutenção.",
+        "Confira permissões e a instalação do flock de util-linux.",
+      );
+    }
+    verificar();
+    return { verificar, liberar: () => fs.closeSync(descritor) };
+  } catch (erro) {
+    if (descritor !== undefined) fs.closeSync(descritor);
+    if (erro instanceof ErroInstalador) throw erro;
+    throw erroExecutor(
+      "Não foi possível abrir ou reconferir a trava de manutenção.",
+      "Confira o diretório da trava e a permissão da conta de manutenção.",
+    );
+  }
 }
 
 export function executarParExecutor(ctx, opcoes = {}) {
@@ -1777,6 +1839,7 @@ export function executarParExecutor(ctx, opcoes = {}) {
   let baseCriada = false;
   let versoesCriada = false;
   try {
+    autoridadeExecutor(ctx);
     const ambiente = lerAmbienteInstalacao(ctx);
     const parAtivo = lerParAtivo(ctx);
     if (somenteConfig && !parAtivo) {
@@ -1789,6 +1852,7 @@ export function executarParExecutor(ctx, opcoes = {}) {
       ambiente,
       base: parAtivo ? parAtivo.configuracao : null,
     });
+    verificarCaminhosDoEstado(ctx, configuracao);
     let revisao;
     let binarioBytes;
     let binarioSha;
@@ -1839,22 +1903,53 @@ export function executarParExecutor(ctx, opcoes = {}) {
     }
     const versaoId = idVersao(revisao, binarioSha, configSha);
     const versaoDir = path.join(caminhos.versoes, versaoId);
-    let existente = lstatSeguro(versaoDir, "O diretório de versão do executor");
+    if (snapshotCron(ctx) !== cronInicial) {
+      throw erroExecutor(
+        "O arquivo de cron mudou durante a preparação do executor.",
+        "Nada foi ativado; confira a agenda e repita o comando.",
+      );
+    }
+    garantirDiretorioExecutor(ctx, configuracao.diretorioEstado, "o estado próprio do executor");
+    diretorioCustodiado(ctx, configuracao.diretorioEstado, { privado: true });
+    sincronizarDiretorio(path.dirname(configuracao.diretorioEstado), { estrita: true });
+    trava = adquirirTravaManutencao(ctx, configuracao.caminhoTrava);
+
+    const atualSobTrava = lerParAtivo(ctx);
+    if (
+      parAtivo?.versaoId !== atualSobTrava?.versaoId ||
+      serializarJson(parAtivo?.manifesto ?? null) !==
+        serializarJson(atualSobTrava?.manifesto ?? null)
+    ) {
+      throw erroExecutor(
+        "O par ativo mudou durante a preparação do executor.",
+        "Faça uma nova prévia antes de reaplicar a escolha.",
+      );
+    }
+    impedirPendencia(ctx, configuracao);
+    if (
+      serializarJson(
+        montarConfiguracaoManutencao(ctx, { base: atualSobTrava?.configuracao ?? null }),
+      ) !== configBytes.toString("utf8")
+    ) {
+      throw erroExecutor(
+        "A configuração do host mudou durante a preparação do executor.",
+        "Confira a instalação e repita a prévia do par.",
+      );
+    }
+    if (snapshotCron(ctx) !== cronInicial) {
+      throw erroExecutor(
+        "O arquivo de cron mudou durante a publicação do executor.",
+        "Nada foi ativado; confira a agenda e repita o comando.",
+      );
+    }
+
+    baseCriada = garantirDiretorioExecutor(ctx, caminhos.base, "o diretório do executor");
+    versoesCriada = garantirDiretorioExecutor(ctx, caminhos.versoes, "o diretório de versões");
+    const existente = lstatSeguro(versaoDir, "o diretório de versão do executor");
     if (existente) {
-      if (existente.isSymbolicLink() || !existente.isDirectory()) {
-        throw erroExecutor(
-          "O diretório de versão do executor não é um diretório regular.",
-          "Confira /opt/frequenciapp-executor/versoes.",
-        );
-      }
-      validarVersaoPublicada(versaoDir, revisao, binarioSha, configSha);
+      validarVersaoPublicada(ctx, versaoDir, revisao, binarioSha, configSha);
       acoes.push(acao("Reutiliza a versão já publicada e íntegra do par do executor", null, false));
     } else {
-      baseCriada = garantirDiretorioExecutor(caminhos.base, "O diretório do executor");
-      versoesCriada = garantirDiretorioExecutor(
-        caminhos.versoes,
-        "O diretório de versões do executor",
-      );
       try {
         estagio = fs.mkdtempSync(path.join(caminhos.versoes, `.staging-${versaoId}-`));
         fs.chmodSync(estagio, 0o700);
@@ -1879,54 +1974,27 @@ export function executarParExecutor(ctx, opcoes = {}) {
           "Confira o sistema de arquivos e repita o comando.",
         );
       }
-      validarParCandidato(ctx, binarioEstagio, configEstagio, revisao);
-      acoes.push(
-        acao(
-          "Prepara e valida o par candidato em diretório versionado, sem sobrescrever versões anteriores",
-          null,
-          true,
-        ),
-      );
     }
-    if (snapshotCron(ctx) !== cronInicial) {
-      throw erroExecutor(
-        "O arquivo de cron mudou durante a preparação do executor.",
-        "Nada foi ativado; confira a agenda e repita o comando.",
-      );
-    }
-    trava = adquirirTravaManutencao(ctx, configuracao.caminhoTrava);
+    const candidato = estagio ?? versaoDir;
+    validarParCandidato(
+      ctx,
+      path.join(candidato, NOME_BINARIO_EXECUTOR),
+      path.join(candidato, NOME_CONFIG_EXECUTOR),
+      revisao,
+    );
+    acoes.push(acao("Valida o par candidato na instalação efetiva", null, false));
+    trava.verificar?.();
+    impedirPendencia(ctx, configuracao);
     if (snapshotCron(ctx) !== cronInicial) {
       throw erroExecutor(
         "O arquivo de cron mudou durante a publicação do executor.",
         "Nada foi ativado; confira a agenda e repita o comando.",
       );
     }
-    existente = lstatSeguro(versaoDir, "O diretório de versão do executor");
-    if (existente) {
-      if (existente.isSymbolicLink() || !existente.isDirectory()) {
-        throw erroExecutor(
-          "O diretório de versão do executor não é um diretório regular.",
-          "Confira /opt/frequenciapp-executor/versoes.",
-        );
-      }
-      validarVersaoPublicada(versaoDir, revisao, binarioSha, configSha);
-      if (estagio) {
-        try {
-          fs.rmSync(estagio, { recursive: true, force: true });
-        } catch {}
-        estagio = null;
-      }
-    } else {
-      if (!estagio) {
-        throw erroExecutor(
-          "O staging do par candidato não está disponível para publicação.",
-          "Repita o comando para preparar a versão.",
-        );
-      }
+    if (estagio) {
       try {
         fs.renameSync(estagio, versaoDir);
         estagio = null;
-        sincronizarDiretorio(caminhos.versoes, { estrita: true });
       } catch {
         throw erroExecutor(
           "Não foi possível publicar o diretório versionado do executor.",
@@ -1935,7 +2003,19 @@ export function executarParExecutor(ctx, opcoes = {}) {
       }
       acoes.push(acao("Publica a versão do par no diretório de versões", null, true));
     }
-    validarVersaoPublicada(versaoDir, revisao, binarioSha, configSha);
+    validarVersaoPublicada(ctx, versaoDir, revisao, binarioSha, configSha);
+    try {
+      // A versão visível pode vir de um rename cuja sincronização falhou.
+      sincronizarDiretorio(versaoDir, { estrita: true });
+      sincronizarDiretorio(caminhos.versoes, { estrita: true });
+      sincronizarDiretorio(path.dirname(caminhos.base), { estrita: true });
+    } catch {
+      throw erroExecutor(
+        "O diretório versionado do executor não foi sincronizado.",
+        "O seletor atual não foi alterado; confira o armazenamento antes de repetir.",
+      );
+    }
+    trava.verificar?.();
     const infoAtual = lstatSeguro(caminhos.atual, "a referência atual do executor");
     if (infoAtual && !infoAtual.isSymbolicLink()) {
       throw erroExecutor(
@@ -1950,8 +2030,8 @@ export function executarParExecutor(ctx, opcoes = {}) {
       alvoAnterior = null;
     }
     const alvoRelativo = path.join("versoes", versaoId);
-    let semMudancas = alvoAnterior === alvoRelativo;
-    if (alvoAnterior !== alvoRelativo) {
+    const semMudancas = alvoAnterior === alvoRelativo;
+    if (!semMudancas) {
       const temporario = path.join(
         caminhos.base,
         `.atual.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`,
@@ -1968,22 +2048,15 @@ export function executarParExecutor(ctx, opcoes = {}) {
           "Confira o diretório do executor e tente novamente.",
         );
       }
-      try {
-        sincronizarDiretorio(caminhos.base, { estrita: true });
-      } catch {
-        throw erroExecutor(
-          "A referência atual foi trocada, mas o diretório pai não foi sincronizado.",
-          "Confira o par ativo e o estado do sistema de arquivos antes de repetir.",
-        );
-      }
-      acoes.push(
-        acao(
-          "Publica o par sob a trava comum, troca o symlink atual com rename e sincroniza o diretório pai",
-          null,
-          true,
-        ),
+      acoes.push(acao("Troca a referência atual do par com rename sob a trava comum", null, true));
+    }
+    try {
+      sincronizarDiretorio(caminhos.base, { estrita: true });
+    } catch {
+      throw erroExecutor(
+        "A referência atual está visível, mas o diretório pai não foi sincronizado.",
+        "Confira o par ativo e o estado do sistema de arquivos antes de repetir.",
       );
-      semMudancas = false;
     }
     if (snapshotCron(ctx) !== cronInicial) {
       throw erroExecutor(
@@ -2026,11 +2099,6 @@ export function executarParExecutor(ctx, opcoes = {}) {
         fs.rmSync(estagio, { recursive: true, force: true });
       } catch {}
     }
-    if (trava) {
-      try {
-        trava.liberar();
-      } catch {}
-    }
     if (versoesCriada) {
       try {
         if (fs.readdirSync(caminhos.versoes).length === 0) fs.rmdirSync(caminhos.versoes);
@@ -2039,6 +2107,11 @@ export function executarParExecutor(ctx, opcoes = {}) {
     if (baseCriada) {
       try {
         if (fs.readdirSync(caminhos.base).length === 0) fs.rmdirSync(caminhos.base);
+      } catch {}
+    }
+    if (trava) {
+      try {
+        trava.liberar();
       } catch {}
     }
   }

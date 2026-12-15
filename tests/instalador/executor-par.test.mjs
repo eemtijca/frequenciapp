@@ -1,5 +1,6 @@
 // Testa configuração pt-BR, build pinado, publicação atômica e operação do executor.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -428,8 +429,8 @@ describe("configuração pt-BR do executor", () => {
     assert.equal(config.nomeBanco, "escola_db");
     assert.equal(config.usuarioBanco, "coord");
     assert.equal(config.usuarioRestauracao, "coord_restauracao");
-    assert.equal(config.diretorioEstado, path.join(caminhos.estadoDir, "manutencao"));
-    assert.equal(config.caminhoTrava, path.join(caminhos.lockDir, "manutencao.lock"));
+    assert.equal(config.diretorioEstado, path.join(raiz, "var/lib/frequenciapp-manutencao"));
+    assert.equal(config.caminhoTrava, path.join(config.diretorioEstado, "manutencao.lock"));
     assert.equal(config.remoto, "destino:copias/banco");
     assert.equal(config.arquivoRclone, path.join(caminhos.configDir, "rclone.conf"));
     assert.deepEqual(config.cifra, {
@@ -782,6 +783,76 @@ describe("par versionado e somente configuração", () => {
 });
 
 describe("atomicidade, trava e interrupções", () => {
+  it("protege a custódia mesmo ao repetir uma publicação", () => {
+    const { raiz } = prepararRaiz();
+    publicarInicial({ raiz });
+    const ativo = estadoAtivo(raiz);
+    fs.chmodSync(ativo.caminhos.base, 0o775);
+    const { deps, chamadas } = criarDeps({ raiz });
+    const resultado = executarCli(argumentosExecutor(["--somente-config"]), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /custódia/);
+    assert.equal(
+      chamadas.some(({ comando }) => comando.endsWith("frequenciapp-manutencao")),
+      false,
+    );
+    assert.equal(estadoAtivo(raiz).versaoId, ativo.versaoId);
+  });
+
+  it("mantém a pendência e recusa outra configuração sob a trava", () => {
+    const { raiz } = prepararRaiz();
+    publicarInicial({ raiz });
+    const ativo = estadoAtivo(raiz);
+    const pendencia = path.join(ativo.config.diretorioEstado, "tentativa-pendente.json");
+    escrever(pendencia, "{}\n");
+    const { deps, chamadas } = criarDeps({ raiz });
+    const resultado = executarCli(
+      argumentosExecutor(["--somente-config", "--ref-atualizacao", "origin/novo"]),
+      deps,
+    );
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /pendência de manutenção/);
+    assert.equal(chamadas[0]?.comando, "trava");
+    assert.equal(estadoAtivo(raiz).versaoId, ativo.versaoId);
+    assert.equal(fs.readFileSync(pendencia, "utf8"), "{}\n");
+  });
+
+  it("recusa base anterior que mudou durante o preparo da publicação", () => {
+    const { raiz } = prepararRaiz();
+    publicarInicial({ raiz });
+    const { deps } = criarDeps({ raiz });
+    deps.adquirirTravaManutencao = () => {
+      const concorrente = executarCli(
+        argumentosExecutor(["--somente-config", "--ref-atualizacao", "origin/concorrente"]),
+        criarDeps({ raiz }).deps,
+      );
+      assert.equal(concorrente.codigo, 0);
+      return { liberar() {} };
+    };
+    const resultado = executarCli(
+      argumentosExecutor(["--somente-config", "--ref-atualizacao", "origin/outro"]),
+      deps,
+    );
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /par ativo mudou/);
+    assert.equal(estadoAtivo(raiz).config.atualizacao.referenciaMain, "origin/concorrente");
+  });
+
+  it("revalida uma versão arquivada antes de selecioná-la de novo", () => {
+    const { raiz } = prepararRaiz();
+    publicarInicial({ raiz });
+    publicarInicial({ raiz, extras: ["--somente-config", "--ref-atualizacao", "origin/novo"] });
+    const novo = estadoAtivo(raiz);
+    const { deps } = criarDeps({ raiz, cenario: cenarios({ validarFalha: true }) });
+    const resultado = executarCli(
+      argumentosExecutor(["--somente-config", "--ref-atualizacao", "origin/main"]),
+      deps,
+    );
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /validar-config/);
+    assert.equal(estadoAtivo(raiz).versaoId, novo.versaoId);
+  });
+
   it("recusa trava ocupada sem trocar a referência ativa", () => {
     const { raiz } = prepararRaiz();
     publicarInicial({ raiz });
@@ -801,6 +872,37 @@ describe("atomicidade, trava e interrupções", () => {
     assert.equal(ativoDepois.versaoId, ativoAntes.versaoId);
     assert.equal(ativoDepois.config.atualizacao.referenciaMain, "origin/main");
     assert.deepEqual(fs.readdirSync(caminhosExecutor(raiz).versoes), [ativoAntes.versaoId]);
+  });
+
+  it("retém o inode da trava do Go durante validação e seleção", () => {
+    const { raiz } = prepararRaiz();
+    publicarInicial({ raiz });
+    const ativo = estadoAtivo(raiz);
+    const { deps } = criarDeps({ raiz });
+    delete deps.adquirirTravaManutencao;
+    const executar = deps.executar;
+    let observada;
+    const disputar = () => {
+      const resultado = spawnSync("flock", ["-n", ativo.config.caminhoTrava, "true"]);
+      assert.ifError(resultado.error);
+      return resultado.status;
+    };
+    deps.executar = (comando, args, opcoes) => {
+      if (path.isAbsolute(comando) && args[0] === "validar-config") {
+        observada = fs.statSync(ativo.config.caminhoTrava);
+        assert.equal(disputar(), 1);
+      }
+      return executar(comando, args, opcoes);
+    };
+    const resultado = executarCli(
+      argumentosExecutor(["--somente-config", "--ref-atualizacao", "origin/validada"]),
+      deps,
+    );
+    assert.equal(resultado.codigo, 0, JSON.stringify(resultado.json?.erros));
+    assert.ok(observada);
+    const depois = fs.statSync(ativo.config.caminhoTrava);
+    assert.deepEqual([depois.dev, depois.ino], [observada.dev, observada.ino]);
+    assert.equal(disputar(), 0);
   });
 
   it("interrupção antes do rename preserva o par ativo e remove temporários", (t) => {
@@ -836,13 +938,15 @@ describe("atomicidade, trava e interrupções", () => {
     publicarInicial({ raiz });
     const ativoAntes = estadoAtivo(raiz);
     const base = fs.statSync(caminhosExecutor(raiz).base);
-    let falhou = false;
+    let sincronizacoes = 0;
     const original = fs.fsyncSync;
     t.mock.method(fs, "fsyncSync", (descritor) => {
       const info = fs.fstatSync(descritor);
-      if (!falhou && info.isDirectory() && info.dev === base.dev && info.ino === base.ino) {
-        falhou = true;
-        throw Object.assign(new Error("falha sintética de fsync"), { code: "EIO" });
+      if (info.isDirectory() && info.dev === base.dev && info.ino === base.ino) {
+        sincronizacoes++;
+        if (sincronizacoes === 1) {
+          throw Object.assign(new Error("falha sintética de fsync"), { code: "EIO" });
+        }
       }
       return original(descritor);
     });
@@ -864,6 +968,13 @@ describe("atomicidade, trava e interrupções", () => {
       hash(fs.readFileSync(path.join(ativoDepois.diretorio, "manutencao.json"))),
       ativoDepois.manifesto.config.sha256,
     );
+    const repeticao = executarCli(
+      argumentosExecutor(["--somente-config", "--ref-atualizacao", "origin/develop"]),
+      deps,
+    );
+    assert.equal(repeticao.codigo, 0);
+    assert.equal(repeticao.json.etapas[0].detalhes.semMudancas, true);
+    assert.equal(sincronizacoes, 2, "a retomada precisa tornar durável a referência já visível");
   });
 
   it("recusa mudança do cron durante a preparação sem ativar", () => {
