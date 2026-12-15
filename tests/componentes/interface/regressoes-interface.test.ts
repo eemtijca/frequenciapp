@@ -767,7 +767,14 @@ it.each(["light", "dark"] as const)("Salvar retangular na Chamada (%s)", async (
     const salvar = barra.getByRole("button", { name: "Salvar", exact: true });
     for (const largura of [320, 390, 1440]) {
       await page.setViewportSize({ width: largura, height: 844 });
+      await verificar(barra).toBeVisible();
+      await verificar(salvar).toBeVisible();
       await verificar(salvar).toBeEnabled();
+      // A troca de largura pode remontar o rodapé por um quadro em um runner carregado.
+      await verificar
+        .poll(async () => (await salvar.boundingBox())?.height ?? 0)
+        .toBeGreaterThan(0);
+      await verificar.poll(async () => (await barra.boundingBox())?.height ?? 0).toBeGreaterThan(0);
       const caixa = await salvar.boundingBox();
       const rodape = await barra.boundingBox();
       if (!caixa || !rodape) throw new Error("Barra de salvamento ausente");

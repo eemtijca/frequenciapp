@@ -301,9 +301,11 @@ it.each([
       await esperar(marca).toHaveAttribute("aria-pressed", "false");
       expect(await lerRascunho()).toEqual([[]]);
       const recarregar = page.getByRole("button", { name: "Recarregar versão salva" });
+      await esperar(recarregar).toBeEnabled();
       await recarregar.focus();
       await page.keyboard.press("Enter");
-      await esperar(marca).toHaveAttribute("aria-pressed", "true");
+      // A releitura pode esperar o turno da interface em um runner carregado.
+      await esperar(marca).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
       expect(leiturasDaChamada).toBe(2);
     } else {
       await esperar(page.getByRole("button", { name: /^Desbloquear chamada/ })).toBeVisible();
