@@ -203,9 +203,12 @@ function documentoFalha(ctx, comando, erro, opcoes, avisosBase) {
 }
 
 function exigirConfirmacao(ctx, comando) {
-  if (ctx.modoTeste || ctx.simular || ctx.sim) return;
+  if (ctx.simular || ctx.sim || (ctx.modoTeste && comando !== "executor")) return;
   throw erroUso(`O comando ${comando} exige confirmação explícita com --sim.`, {
-    dica: "Revise a operação e repita com --sim.",
+    dica:
+      comando === "executor"
+        ? "Revise com --simular antes de repetir com as mesmas opções e --sim."
+        : "Revise a operação e repita com --sim.",
     documentacao: `${DOCUMENTACAO}#${comando}`,
   });
 }
@@ -986,7 +989,7 @@ function executarDesinstalacao(ctx, avisosBase) {
   );
 }
 
-function executarExecutor(ctx, avisosBase) {
+function executarExecutor(ctx, avisosBase, proximo) {
   exigirConfirmacao(ctx, "executor");
   exigirRoot(ctx, "executor");
   if (
@@ -1017,8 +1020,11 @@ function executarExecutor(ctx, avisosBase) {
   const avisos = [...avisosBase, ...(resultado.avisos ?? [])];
   const detalhes = { ...(resultado.detalhes ?? {}) };
   const proximos = ctx.simular
-    ? [`sudo ./instalar.sh executor --sim`]
-    : ["sudo ./instalar.sh executor --simular", "sudo ./instalar.sh situacao --json"];
+    ? [proximo ?? "Repita o comando original com as escolhas da prévia e --sim, sem --simular."]
+    : [
+        ...(proximo ? [proximo] : []),
+        ...(ctx.modoTeste ? [] : ["sudo ./instalar.sh situacao --json"]),
+      ];
   return documentoOperacao(
     ctx,
     "executor",
@@ -1069,7 +1075,7 @@ export function executarOperacao(opcoes, deps, dados) {
     if (comando === "backup") return executarBackup(ctx, avisosBase);
     if (comando === "atualizar") return executarAtualizacao(ctx, avisosBase);
     if (comando === "restaurar") return executarRestauracao(ctx, avisosBase);
-    if (comando === "executor") return executarExecutor(ctx, avisosBase);
+    if (comando === "executor") return executarExecutor(ctx, avisosBase, dados.proximoExecutor);
     return executarDesinstalacao(ctx, avisosBase);
   } catch (erro) {
     if (!(erro instanceof ErroInstalador)) throw erro;

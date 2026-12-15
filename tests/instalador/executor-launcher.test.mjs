@@ -49,6 +49,7 @@ fi
         return executado.stdout.trim();
       };
       assert.equal(invocar("--simular"), `${comando} sem gravação`);
+      assert.equal(invocar("--dry-run"), `${comando} sem gravação`);
       assert.equal(fs.existsSync(trava), false);
       assert.equal(invocar("--sim"), `${comando} com exclusão`);
       assert.equal(

@@ -1,6 +1,7 @@
-// CLI do instalador: analisa flags,resolve configuração, despacha comandos e emite o contrato JSON.
+// CLI do instalador: analisa flags, resolve configuração, despacha comandos e emite o contrato JSON.
 import fs from "node:fs";
 import path from "node:path";
+import { isatty } from "node:tty";
 import { fileURLToPath } from "node:url";
 import { comandoExistePadrao, detectar, detectarBasico, executarPadrao } from "./detectar.mjs";
 import { auditarPacotes } from "./pacotes.mjs";
@@ -23,7 +24,7 @@ import {
   lerEstado,
 } from "./estado.mjs";
 import { executarAplicacao, ORDEM_ETAPAS } from "./executor.mjs";
-import { caminhosOperacao } from "./passos/contexto.mjs";
+import { caminhosOperacao, sobRaiz } from "./passos/contexto.mjs";
 import { rotinasPrevistas } from "./passos/ambiente.mjs";
 import { resolverProxy } from "./configuracao-proxy.mjs";
 import { executarCanal } from "./canal.mjs";
@@ -90,6 +91,11 @@ const FLAGS_BOOLEANAS = new Set([
   "--acme-staging",
   "--habilitar-atualizacoes",
   "--somente-config",
+]);
+
+const FLAGS_NEGATIVAS = new Map([
+  ["--desabilitar-atualizacoes", "--habilitar-atualizacoes"],
+  ["--nao-permitir-migracoes", "--permitir-migracoes"],
 ]);
 
 const FLAGS_VALOR = new Map([
@@ -185,6 +191,7 @@ const CHAVES_CONFIG = new Map([
   ["habilitarAtualizacoes", "--habilitar-atualizacoes"],
   ["canalAtualizacao", "--canal-atualizacao"],
   ["refAtualizacao", "--ref-atualizacao"],
+  ["permitirMigracoes", "--permitir-migracoes"],
   ["estagioCron", "--estagio-cron"],
   ["firewall", "--firewall"],
   ["portaSsh", "--porta-ssh"],
@@ -383,7 +390,7 @@ function definirValor(opcoes, flag, valor) {
     return;
   }
   const texto = validarValor(flag, valor);
-  if (opcoes.valores.has(flag)) {
+  if (opcoes.origem.get(flag) === "flag") {
     if (opcoes.valores.get(flag) !== texto) {
       throw erroUso(`A opção ${flag} foi repetida com valores diferentes.`);
     }
@@ -394,7 +401,10 @@ function definirValor(opcoes, flag, valor) {
 }
 
 function definirBooleana(opcoes, flag, valor = true) {
-  opcoes.booleanas.add(flag);
+  if (opcoes.origem.get(flag) === "flag" && opcoes.booleanos.get(flag) !== valor) {
+    throw erroUso(`A opção ${flag} foi repetida com valores diferentes.`);
+  }
+  if (valor) opcoes.booleanas.add(flag);
   opcoes.booleanos.set(flag, valor);
   opcoes.origem.set(flag, "flag");
 }
@@ -427,9 +437,10 @@ function analisarArgumentos(argv) {
       valorInline = bruto.slice(igual + 1);
     }
     nome = ALIASES.get(nome) ?? nome;
-    if (FLAGS_BOOLEANAS.has(nome)) {
+    const positiva = FLAGS_NEGATIVAS.get(nome);
+    if (positiva || FLAGS_BOOLEANAS.has(nome)) {
       if (valorInline !== null) throw erroUso(`A opção ${nome} não aceita valor.`);
-      definirBooleana(opcoes, nome);
+      definirBooleana(opcoes, positiva ?? nome, !positiva);
       indice += 1;
       continue;
     }
@@ -479,10 +490,11 @@ function analisarArgumentos(argv) {
   return opcoes;
 }
 
-function carregarConfig(opcoes) {
+function carregarConfig(opcoes, { raiz = "/", executor = false } = {}) {
   const caminhoInformado = opcoes.valores.get("--config");
   const explicitado = Boolean(caminhoInformado);
-  const caminho = caminhoInformado ?? CAMINHO_CONFIG_PADRAO;
+  const caminho = caminhoInformado ?? sobRaiz(raiz, CAMINHO_CONFIG_PADRAO);
+  const origem = explicitado ? "config" : "config-padrao";
   let informacao;
   try {
     informacao = fs.lstatSync(caminho);
@@ -569,9 +581,11 @@ function carregarConfig(opcoes) {
       if (typeof valor !== "boolean") {
         throw erroUso(`A chave ${chave} exige um valor booleano.`);
       }
+      // Uma autorização de migrações no JSON só vale se ele foi indicado para o executor.
+      if (chave === "permitirMigracoes" && (!executor || !explicitado)) continue;
       if (!opcoes.booleanos.has(flag)) {
         opcoes.booleanos.set(flag, valor);
-        opcoes.origem.set(flag, "config");
+        opcoes.origem.set(flag, origem);
       }
       continue;
     }
@@ -590,7 +604,7 @@ function carregarConfig(opcoes) {
       const texto = validarValor(flag, valor);
       if (!opcoes.valores.has(flag)) {
         opcoes.valores.set(flag, texto);
-        opcoes.origem.set(flag, "config");
+        opcoes.origem.set(flag, origem);
       }
       continue;
     }
@@ -606,7 +620,7 @@ function carregarConfig(opcoes) {
     if (!opcoes.valores.has(flag)) {
       const texto = validarValor(flag, valor);
       opcoes.valores.set(flag, texto);
-      opcoes.origem.set(flag, "config");
+      opcoes.origem.set(flag, origem);
     }
   }
   return [];
@@ -619,29 +633,32 @@ function converterValor(chave, valor) {
   return valor;
 }
 
-function resolverConfiguracao(opcoes, estadoResultado) {
+function resolverConfiguracao(opcoes, estadoResultado, { explicitarPadrao = true } = {}) {
   const valores = { ...PADROES };
   const definidos = new Set();
+  const definir = (chave, flag) => {
+    if (explicitarPadrao || opcoes.origem.get(flag) !== "config-padrao") definidos.add(chave);
+  };
   for (const [chave, flag] of CHAVES_CONFIG) {
     if (opcoes.booleanos.has(flag)) {
       valores[chave] = Boolean(opcoes.booleanos.get(flag));
-      definidos.add(chave);
+      definir(chave, flag);
       continue;
     }
     if (opcoes.valores.has(flag)) {
       const bruto = opcoes.valores.get(flag);
       valores[chave] = converterValor(chave, bruto);
-      definidos.add(chave);
+      definir(chave, flag);
     }
   }
   if (valores.canal === "main" && !valores.ref) valores.ref = "main";
   if (valores.imagemDigest) {
     valores.digest = valores.imagemDigest;
-    definidos.add("digest");
+    definir("digest", "--imagem-digest");
   }
   if (/^[a-f0-9]{7,64}$/.test(String(valores.ref ?? ""))) {
     valores.commit = valores.ref;
-    definidos.add("commit");
+    definir("commit", "--ref");
   }
   if (estadoResultado?.presente && estadoResultado.estado) {
     for (const campo of ["perfil", "canal", "tag", "commit", "imagem", "digest"]) {
@@ -971,14 +988,126 @@ function processarCanal(opcoes, io, deps) {
   return emitir(documento, opcoes, io);
 }
 
-function processarOperacao(opcoes, io, deps) {
+function lerLinhaTerminal(fd) {
+  // A CLI é síncrona. O descritor original permanece bloqueante sem abrir process.stdin.
+  const linha = Buffer.alloc(128);
+  try {
+    for (let i = 0; i < linha.length; i += 1) {
+      if (!fs.readSync(fd, linha, i, 1, null)) return null;
+      if (linha[i] === 10) return linha.toString("utf8", 0, i);
+    }
+  } catch {
+    return null;
+  }
+  throw erroUso("A resposta no terminal é longa demais.");
+}
+
+function perguntarExecutor(io, mensagem, aceitas) {
+  for (;;) {
+    io.stdout.write(`${mensagem} `);
+    const linha = io.stdin.lerLinha ? io.stdin.lerLinha() : lerLinhaTerminal(io.stdin.fd);
+    if (linha == null) throw erroUso("A leitura das opções do executor foi interrompida.");
+    const resposta = linha.trim().toLowerCase();
+    if (!resposta || aceitas.includes(resposta)) return resposta;
+    io.stdout.write("Resposta inválida. Escolha uma das opções indicadas.\n");
+  }
+}
+
+function coletarOpcoesExecutor(opcoes, io) {
+  const escolhas = [];
+  const explicita = (flag) => ["flag", "config"].includes(opcoes.origem.get(flag));
+  const booleana = (negativa, pergunta) => {
+    const positiva = FLAGS_NEGATIVAS.get(negativa);
+    if (explicita(positiva)) return;
+    const resposta = perguntarExecutor(io, `${pergunta} [s/n, Enter mantém]`, [
+      "s",
+      "sim",
+      "n",
+      "nao",
+      "não",
+    ]);
+    if (!resposta) return;
+    const sim = resposta === "s" || resposta === "sim";
+    definirBooleana(opcoes, positiva, sim);
+    escolhas.push(sim ? positiva : negativa);
+  };
+  booleana("--desabilitar-atualizacoes", "Habilitar atualizações automáticas?");
+
+  const canal = "--canal-atualizacao";
+  if (!explicita(canal)) {
+    const instavel = opcoes.booleanos.get("--permitir-instavel");
+    const canais = instavel ? VALORES_ACEITOS.get(canal) : ["release"];
+    const opcoesCanal = instavel ? "release/main" : "release; main requer --permitir-instavel";
+    const resposta = perguntarExecutor(
+      io,
+      `Canal de atualização? [${opcoesCanal}, Enter mantém]`,
+      canais,
+    );
+    if (resposta) {
+      definirValor(opcoes, canal, resposta);
+      escolhas.push(canal, resposta);
+    }
+  }
+  booleana("--nao-permitir-migracoes", "Permitir migrações em atualizações automáticas?");
+  return escolhas;
+}
+
+function citarArgumentoShell(valor) {
+  return /^[a-z0-9_./:=@+,%-]+$/i.test(valor) ? valor : `'${valor.replaceAll("'", "'\\''")}'`;
+}
+
+function proximoComandoExecutor(argv, opcoes, raiz, escolhas) {
+  const simulando = opcoes.booleanos.get("--simular");
+  const separador = argv.indexOf("--");
+  const fim = separador === -1 ? argv.length : separador;
+  const argumentos = [
+    ...argv
+      .slice(0, fim)
+      .filter((arg) => !["--simular", "--dry-run", "--sim", "--yes"].includes(arg)),
+    ...escolhas,
+    simulando ? "--sim" : "--simular",
+    ...(!simulando && !opcoes.booleanos.get("--nao-interativo") ? ["--nao-interativo"] : []),
+    ...argv.slice(fim),
+  ];
+  const modoTeste = opcoes.booleanos.get("--modo-teste");
+  if (
+    [...argumentos, ...(modoTeste ? [raiz] : [])].some(
+      (arg) => /\p{C}/u.test(arg) || contemSegredo(arg),
+    )
+  ) {
+    return null;
+  }
+  const prefixo = modoTeste ? `INSTALADOR_RAIZ=${citarArgumentoShell(path.resolve(raiz))}` : "sudo";
+  const comando = `${prefixo} ./instalar.sh ${argumentos.map(citarArgumentoShell).join(" ")}`;
+  return contemSegredo(comando) ? null : comando;
+}
+
+function processarOperacao(comando, opcoes, io, deps, argv) {
   recusarSalvarConfig(opcoes);
-  const avisosConfig = carregarConfig(opcoes);
   const modoTeste = opcoes.booleanas.has("--modo-teste");
   const raiz = modoTeste ? deps.raiz || process.env.INSTALADOR_RAIZ || "/" : "/";
+  const executor = comando === "executor";
+  if (executor && modoTeste && path.resolve(raiz) === "/") {
+    throw erroUso("O modo teste do executor exige uma raiz descartável diferente de /.");
+  }
+  const avisosConfig = carregarConfig(opcoes, { raiz: executor ? raiz : "/", executor });
+  let escolhas = [];
+  if (
+    executor &&
+    opcoes.operandos.length === 1 &&
+    !["--sim", "--json", "--nao-interativo"].some((flag) => opcoes.booleanos.get(flag)) &&
+    io.stdin?.isTTY &&
+    io.stdout.isTTY
+  ) {
+    // No terminal, a coleta prepara uma prévia; não substitui a autorização com --sim.
+    definirBooleana(opcoes, "--simular");
+    escolhas = coletarOpcoesExecutor(opcoes, io);
+  }
   const deteccao = deps.detectarBasico(raiz);
   const estadoResultado = lerEstadoSeguro({ ...deps, raiz });
-  const { valores, definidos } = resolverConfiguracao(opcoes, estadoResultado);
+  const { valores, definidos } = resolverConfiguracao(opcoes, estadoResultado, {
+    explicitarPadrao: !executor,
+  });
   const documento = executarOperacao(opcoes, deps, {
     raiz,
     configuracao: valores,
@@ -986,6 +1115,7 @@ function processarOperacao(opcoes, io, deps) {
     deteccao,
     estadoResultado,
     avisosConfig,
+    proximoExecutor: executor ? proximoComandoExecutor(argv, opcoes, raiz, escolhas) : null,
   });
   documento.avisos = deduplicarAvisos([...avisosConfig, ...documento.avisos]);
   return emitir(documento, opcoes, io);
@@ -1358,6 +1488,24 @@ function formatarOperacaoHumana(documentoFinal) {
   linhas.push(`Perfil: ${documentoFinal.perfil}  Canal: ${documentoFinal.canal}`);
   if (documentoFinal.tag) linhas.push(`Tag: ${documentoFinal.tag}`);
   if (documentoFinal.commit) linhas.push(`Commit: ${documentoFinal.commit}`);
+  if (documentoFinal.comando === "executor") {
+    const detalhes = documentoFinal.etapas[0]?.detalhes;
+    const atualizacao = detalhes?.configuracao?.atualizacao;
+    if (atualizacao) {
+      linhas.push(
+        "",
+        "Configuração do executor:",
+        `Modo: ${detalhes.somenteConfig ? "somente configuração" : "binário e configuração"}`,
+        `Revisão do executor: ${detalhes.revisao}`,
+        `Atualizações automáticas: ${atualizacao.habilitada ? "habilitadas" : "desabilitadas"}`,
+        `Canal de atualização: ${atualizacao.canal}`,
+        `Migrações automáticas permitidas: ${atualizacao.permitirMigracoes ? "sim" : "não"}`,
+        `Release: ${atualizacao.release}`,
+        `Referência main: ${atualizacao.referenciaMain}`,
+        `Imagem de atualização: ${atualizacao.imagem}`,
+      );
+    }
+  }
   linhas.push("");
   linhas.push("Etapas:");
   for (const etapa of documentoFinal.etapas) {
@@ -1621,8 +1769,10 @@ function textoAjuda() {
     "  --backup-planilhas-habilitado <true|false>  Autoriza o backup separado das planilhas",
     "  --fuso <zona>                       Fuso do host e da aplicação (padrão: America/Fortaleza)",
     "  --habilitar-atualizacoes            Habilita a atualização automática no executor (padrão: não)",
+    "  --desabilitar-atualizacoes          Desabilita a atualização automática no executor",
     "  --canal-atualizacao <nome>          Canal da atualização automática: release ou main",
     "  --ref-atualizacao <ref>             Referência da atualização no canal main",
+    "  --nao-permitir-migracoes            Revoga a permissão de migrações no executor",
     "  --somente-config                    Publica somente uma configuração nova com o binário ativo",
     "  --estagio-cron <nome>               Estágio do cron: transicao (padrão) ou par-ativo",
     "",
@@ -1702,7 +1852,7 @@ function escreverErro(erro, argv, io, deps) {
 // Executa a CLI e devolve o código de saída sem encerrar o processo.
 export function principal(
   argv = process.argv.slice(2),
-  io = { stdout: process.stdout, stderr: process.stderr },
+  io = { stdin: { fd: 0, isTTY: isatty(0) }, stdout: process.stdout, stderr: process.stderr },
   dependencias = {},
 ) {
   const deps = {
@@ -1738,7 +1888,7 @@ export function principal(
     if (opcoes.booleanas.has("--versao")) {
       return processarVersao(opcoes, io, deps);
     }
-    if (opcoes.operandos.length === 0 && opcoes.booleanas.size === 0 && opcoes.valores.size === 0) {
+    if (opcoes.operandos.length === 0 && opcoes.booleanos.size === 0 && opcoes.valores.size === 0) {
       io.stdout.write(`${textoAjuda()}\n`);
       return 0;
     }
@@ -1749,7 +1899,7 @@ export function principal(
     if (comando === "esquema") return processarEsquema(opcoes, io);
     if (comando === "situacao") return processarSituacao(opcoes, io, deps);
     if (comando === "diagnosticar") return processarDiagnosticar(opcoes, io, deps);
-    if (COMANDOS_OPERACAO.has(comando)) return processarOperacao(opcoes, io, deps);
+    if (COMANDOS_OPERACAO.has(comando)) return processarOperacao(comando, opcoes, io, deps, argv);
     if (comando === "canal mostrar" || comando === "canal definir") {
       return processarCanal(opcoes, io, deps);
     }

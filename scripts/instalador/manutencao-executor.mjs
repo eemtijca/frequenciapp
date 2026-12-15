@@ -638,12 +638,11 @@ function montarAtualizacao(ctx, ambiente, base) {
     );
   }
 
-  const permitirExplicito = Boolean(
-    ctx.opcoes?.booleanos?.get?.("--permitir-migracoes") ??
-    ctx.opcoes?.booleanas?.has?.("--permitir-migracoes"),
-  );
+  const booleanos = ctx.opcoes?.booleanos;
   let permitirMigracoes;
-  if (permitirExplicito) {
+  if (booleanos?.has("--permitir-migracoes")) {
+    permitirMigracoes = booleanos.get("--permitir-migracoes");
+  } else if (ctx.opcoes?.booleanas?.has("--permitir-migracoes")) {
     permitirMigracoes = true;
   } else if (typeof baseAtualizacao.permitirMigracoes === "boolean") {
     permitirMigracoes = baseAtualizacao.permitirMigracoes;

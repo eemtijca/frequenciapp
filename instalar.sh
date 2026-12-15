@@ -356,12 +356,16 @@ comando_altera_host() {
     executor | manutencao)
       shift
       local argumento
+      local confirmacao=false
       for argumento in "$@"; do
         case "$argumento" in
-          --simular | --ajuda | --help | -h | --versao | --version) return 1 ;;
+          --simular | --dry-run | --ajuda | --help | -h | --versao | --version) return 1 ;;
+          --sim | --yes) confirmacao=true ;;
+          --) break ;;
         esac
       done
-      return 0
+      [ "$confirmacao" = "true" ]
+      return
       ;;
     canal)
       if [ "${2:-}" = "definir" ]; then
