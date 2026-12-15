@@ -771,12 +771,13 @@ it.each(["light", "dark"] as const)("Salvar retangular na Chamada (%s)", async (
       await verificar(salvar).toBeVisible();
       await verificar(salvar).toBeEnabled();
       // A troca de largura pode remontar o rodapé por um quadro em um runner carregado.
-      await verificar
-        .poll(async () => (await salvar.boundingBox())?.height ?? 0)
-        .toBeGreaterThan(0);
-      await verificar.poll(async () => (await barra.boundingBox())?.height ?? 0).toBeGreaterThan(0);
-      const caixa = await salvar.boundingBox();
-      const rodape = await barra.boundingBox();
+      let caixa = await salvar.boundingBox();
+      let rodape = await barra.boundingBox();
+      for (let tentativa = 0; tentativa < 20 && (!caixa || !rodape); tentativa += 1) {
+        await page.waitForTimeout(50);
+        caixa = await salvar.boundingBox();
+        rodape = await barra.boundingBox();
+      }
       if (!caixa || !rodape) throw new Error("Barra de salvamento ausente");
       expect
         .soft(caixa.width / caixa.height, `proporção a ${largura} px`)

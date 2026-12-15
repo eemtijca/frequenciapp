@@ -76,7 +76,8 @@ async function verificarFoco(no: Locator) {
 }
 async function verificarDiscreto(no: Locator) {
   await no.waitFor();
-  expect(await fundo(no)).toBe("rgba(0, 0, 0, 0)");
+  // O botão pode estar saindo do estado desabilitado com transição de fundo.
+  await expect.poll(async () => fundo(no)).toBe("rgba(0, 0, 0, 0)");
   await verificarFoco(no);
 }
 async function aguardarTema(page: Page, tema: string) {
