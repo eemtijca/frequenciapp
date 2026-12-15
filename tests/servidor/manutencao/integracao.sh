@@ -143,23 +143,24 @@ jq -n \
   }' >"$TMP/manutencao.json"
 chmod 600 "$TMP/manutencao.json"
 
+ln -s "$REAL_RCLONE" "$TMP/bin/rclone-real"
 cat >"$TMP/bin/rclone" <<'BASH'
 #!/usr/bin/env bash
 set -Eeuo pipefail
+base=$(cd "$(dirname "$0")/.." && pwd)
+modo=$(cat "$base/rclone-modo" 2>/dev/null || true)
 argumentos=" $* "
-if [ -n "${FA_RCLONE_FALHA_COPIA_MANIFESTO:-}" ] && [ ! -e "$FA_RCLONE_FALHA_COPIA_MANIFESTO" ]; then
-  if [[ "$argumentos" == *" copy "* && "$argumentos" == *".json"* ]]; then
-    : >"$FA_RCLONE_FALHA_COPIA_MANIFESTO"
-    exit 1
-  fi
+if [ "$modo" = copia ] && [[ "$argumentos" == *" copy "* && "$argumentos" == *".json"* ]]; then
+  rm -f "$base/rclone-modo"
+  : >"$base/falha-copia-manifesto"
+  exit 1
 fi
-if [ -n "${FA_RCLONE_FALHA_MANIFESTO:-}" ] && [ ! -e "$FA_RCLONE_FALHA_MANIFESTO" ]; then
-  if [[ "$argumentos" == *" cat "* && "$argumentos" == *".json"* ]]; then
-    : >"$FA_RCLONE_FALHA_MANIFESTO"
-    exit 1
-  fi
+if [ "$modo" = leitura ] && [[ "$argumentos" == *" cat "* && "$argumentos" == *".json"* ]]; then
+  rm -f "$base/rclone-modo"
+  : >"$base/falha-manifesto"
+  exit 1
 fi
-exec "$FA_RCLONE_REAL" "$@"
+exec "$(dirname "$0")/rclone-real" "$@"
 BASH
 chmod 700 "$TMP/bin/rclone"
 
@@ -276,11 +277,13 @@ MD5_2=$(printf '%s' "$SAIDA" | jq -r '.dados.tabelaTestemunha.md5')
 printf '%s\n' '== falha ao publicar o manifesto preserva o conjunto local =='
 sleep 1
 MARCADOR_COPIA="$TMP/falha-copia-manifesto"
+printf 'copia\n' >"$TMP/rclone-modo"
 set +e
-PATH="$TMP/bin:$PATH" FA_RCLONE_REAL="$REAL_RCLONE" FA_RCLONE_FALHA_COPIA_MANIFESTO="$MARCADOR_COPIA" \
-  manutencao backup --json >"$TMP/falha-copia.json" 2>"$TMP/falha-copia.log"
+PATH="$TMP/bin:$PATH" manutencao backup --json >"$TMP/falha-copia.json" 2>"$TMP/falha-copia.log"
 CODIGO=$?
 set -e
+[ ! -e "$TMP/rclone-modo" ] || falhar 'o modo do dublê rclone não foi consumido'
+[ -f "$MARCADOR_COPIA" ] || falhar 'o dublê rclone não registrou a falha de publicação'
 [ "$CODIGO" -eq 1 ] || falhar "falha de publicação do manifesto retornou código $CODIGO"
 CONJUNTO_PUBLICACAO=$(jq -er '.dados.conjunto' "$TMP/falha-copia.json")
 jq -e '.dados.copiaLocal == true and .dados.etapaRemota == "falhou" and .dados.faseRemota == "publicacao_incerta"' "$TMP/falha-copia.json" >/dev/null ||
@@ -308,11 +311,13 @@ SAIDA=$(manutencao situacao --json)
 printf '%s\n' '== falha na releitura e recuperação pelo mesmo ID =='
 sleep 1
 MARCADOR="$TMP/falha-manifesto"
+printf 'leitura\n' >"$TMP/rclone-modo"
 set +e
-PATH="$TMP/bin:$PATH" FA_RCLONE_REAL="$REAL_RCLONE" FA_RCLONE_FALHA_MANIFESTO="$MARCADOR" \
-  manutencao backup --json >"$TMP/falha-publicacao.json" 2>"$TMP/falha-publicacao.log"
+PATH="$TMP/bin:$PATH" manutencao backup --json >"$TMP/falha-publicacao.json" 2>"$TMP/falha-publicacao.log"
 CODIGO=$?
 set -e
+[ ! -e "$TMP/rclone-modo" ] || falhar 'o modo do dublê rclone não foi consumido'
+[ -f "$MARCADOR" ] || falhar 'o dublê rclone não registrou a falha de leitura'
 [ "$CODIGO" -eq 1 ] || falhar "falha de releitura retornou código $CODIGO"
 CONJUNTO_FALHA=$(jq -er '.dados.conjunto' "$TMP/falha-publicacao.json")
 jq -e '.dados.copiaLocal == true and .dados.etapaRemota == "falhou" and .dados.faseRemota == "publicacao_incerta"' "$TMP/falha-publicacao.json" >/dev/null ||
