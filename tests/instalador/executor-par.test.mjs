@@ -1474,6 +1474,40 @@ describe("atomicidade, trava e interrupções", () => {
     assert.equal(disputar(), 0);
   });
 
+  it("recusa substituição da trava durante o preparo antes de compilar", () => {
+    const { raiz, caminhos } = prepararRaiz({ cron: "# cron anterior\n" });
+    publicarInicial({ raiz });
+    const ativo = estadoAtivo(raiz);
+    const trava = ativo.config.caminhoTrava;
+    escrever(trava, "trava anterior\n");
+    const anterior = fs.statSync(trava, { bigint: true });
+    const { deps, chamadas, validacoes } = criarDeps({ raiz });
+    let substituida = false;
+    const executar = deps.executar;
+    deps.executar = (cmd, args, opcoes) => {
+      if (!substituida && args.at(-1) === "listremotes") {
+        fs.renameSync(trava, `${trava}.anterior`);
+        escrever(trava, "trava substituta\n");
+        substituida = true;
+      }
+      return executar(cmd, args, opcoes);
+    };
+    const resultado = executarCli(argumentosExecutor(["--ref-atualizacao", "origin/novo"]), deps);
+    assert.equal(substituida, true);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /identidade.*trava/);
+    assert.deepEqual(validacoes, []);
+    assert.equal(
+      chamadas.some(({ comando }) => comando === "docker" || comando === "trava"),
+      false,
+    );
+    assert.equal(estadoAtivo(raiz).versaoId, ativo.versaoId);
+    assert.deepEqual(fs.readdirSync(ativo.caminhos.versoes), [ativo.versaoId]);
+    assert.equal(fs.statSync(`${trava}.anterior`, { bigint: true }).ino, anterior.ino);
+    assert.equal(fs.readFileSync(trava, "utf8"), "trava substituta\n");
+    assert.equal(fs.readFileSync(caminhos.cronFrequenciapp, "utf8"), "# cron anterior\n");
+  });
+
   for (const fase of ["run", "validar-config"]) {
     it(`recusa substituição da trava ativa durante ${fase}`, () => {
       const { raiz, caminhos } = prepararRaiz({ cron: "# cron anterior\n" });

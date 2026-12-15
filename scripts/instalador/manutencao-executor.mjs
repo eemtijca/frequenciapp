@@ -2180,6 +2180,27 @@ function impedirPendencia(ctx, config) {
   }
 }
 
+function identidadeTrava(caminho) {
+  const info = lstatSeguro(caminho, "a trava de manutenção", { bigint: true });
+  if (!info) return null;
+  return { dev: info.dev, ino: info.ino };
+}
+
+function mesmaIdentidadeTrava(inicial, atual) {
+  if (!inicial || !atual) return inicial === atual;
+  return inicial.dev === atual.dev && inicial.ino === atual.ino;
+}
+
+function caminhoTravaEsperado(ctx, base) {
+  const baseObjeto = base && typeof base === "object" && !Array.isArray(base) ? base : {};
+  const diretorioEstado = baseObjeto.diretorioEstado
+    ? valorCaminhoAbsoluto(baseObjeto.diretorioEstado, "diretorioEstado")
+    : sobRaiz(ctx.raiz, DIRETORIO_ESTADO_EXECUTOR);
+  return baseObjeto.caminhoTrava
+    ? valorCaminhoAbsoluto(baseObjeto.caminhoTrava, "caminhoTrava")
+    : path.join(diretorioEstado, "manutencao.lock");
+}
+
 function snapshotCron(ctx) {
   const caminho = ctx.caminhos.cronFrequenciapp;
   const info = lstatSeguro(caminho, "o cron do FrequenciApp");
@@ -2226,8 +2247,15 @@ function adquirirTravaManutencao(ctx, caminho, anterior) {
     }
   };
   try {
-    if (lstatSeguro(caminho, "a trava de manutenção")) {
+    const existente = lstatSeguro(caminho, "a trava de manutenção");
+    if (existente) {
       arquivoCustodiado(ctx, caminho, "A trava de manutenção", { modoPrivado: true });
+    }
+    if (!anterior && existente) {
+      throw erroExecutor(
+        "A identidade da trava de manutenção mudou durante a preparação do executor.",
+        "Preserve o par ativo e o cron; confira a trava e repita a prévia.",
+      );
     }
     const { O_CREAT, O_RDWR, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
     const criar = anterior ? 0 : O_CREAT;
@@ -2282,10 +2310,22 @@ export function executarParExecutor(ctx, opcoes = {}) {
         "Publique o par completo antes de usar --somente-config.",
       );
     }
+    const baseAtiva = parAtivo ? parAtivo.configuracao : null;
+    const caminhoTravaPreparo = caminhoTravaEsperado(ctx, baseAtiva);
+    const travaInicial = identidadeTrava(caminhoTravaPreparo);
     const configuracao = montarConfiguracaoManutencao(ctx, {
       ambiente,
-      base: parAtivo ? parAtivo.configuracao : null,
+      base: baseAtiva,
     });
+    if (
+      configuracao.caminhoTrava !== caminhoTravaPreparo ||
+      !mesmaIdentidadeTrava(travaInicial, identidadeTrava(configuracao.caminhoTrava))
+    ) {
+      throw erroExecutor(
+        "A identidade da trava de manutenção mudou durante a preparação do executor.",
+        "Preserve o par ativo e o cron; confira a trava e repita a prévia.",
+      );
+    }
     verificarCaminhosDoEstado(ctx, configuracao);
     let revisao;
     let fonte;
@@ -2327,9 +2367,6 @@ export function executarParExecutor(ctx, opcoes = {}) {
       return { acoes, avisos, detalhes };
     }
     const cronInicial = snapshotCron(ctx);
-    const travaAnterior = parAtivo
-      ? lstatSeguro(configuracao.caminhoTrava, "a trava do par ativo", { bigint: true })
-      : null;
     if (!somenteConfig) {
       conferirDaemonDoCompose(ctx, configuracao);
       binarioBytes = compilarExecutor(ctx, fonte, arquiteturaGo(ctx));
@@ -2350,10 +2387,16 @@ export function executarParExecutor(ctx, opcoes = {}) {
         "Nada foi ativado; confira a agenda e repita o comando.",
       );
     }
+    if (!mesmaIdentidadeTrava(travaInicial, identidadeTrava(configuracao.caminhoTrava))) {
+      throw erroExecutor(
+        "A identidade da trava de manutenção mudou durante a preparação do executor.",
+        "Preserve o par ativo e o cron; confira a trava e repita a prévia.",
+      );
+    }
     garantirDiretorioExecutor(ctx, configuracao.diretorioEstado, "o estado próprio do executor");
     diretorioCustodiado(ctx, configuracao.diretorioEstado, { privado: true });
     sincronizarDiretorio(path.dirname(configuracao.diretorioEstado), { estrita: true });
-    trava = adquirirTravaManutencao(ctx, configuracao.caminhoTrava, travaAnterior);
+    trava = adquirirTravaManutencao(ctx, configuracao.caminhoTrava, travaInicial);
 
     const atualSobTrava = lerParAtivo(ctx);
     if (
