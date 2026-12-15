@@ -731,10 +731,12 @@ function salvarConfig(opcoes, configuracao, deps, ctx) {
   }
   const conteudo = `${JSON.stringify(configuracaoParaArquivo(configuracao), null, 2)}\n`;
   const trava = adquirirTravaInstalador({ ...ctx, opcoes }, deps);
+  const gravarAtomico = deps.gravarArquivoAtomico ?? gravarArquivoAtomico;
   try {
     usarDestino(destino, (arquivo, conferir) => {
-      gravarArquivoAtomico(arquivo, conteudo, {
+      gravarAtomico(arquivo, conteudo, {
         sobrescrever,
+        sincronizacaoEstrita: true,
         antesDePublicar: () => {
           destino.revalidar();
           conferir();

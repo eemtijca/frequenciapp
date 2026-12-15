@@ -1816,6 +1816,35 @@ describe("aplicar do perfil simples", () => {
     assert.match(JSON.stringify(outroArquivo.json.erros), /não permite alterar --dominio/);
   });
 
+  it("usa fsync estrito somente ao salvar configuração e não retorna sucesso na falha", () => {
+    const { raiz, senhaAdmin } = prepararRaiz();
+    const planejada = path.join(raiz, "planejada-fsync.json");
+    const args = argumentos(raiz, senhaAdmin, ["--salvar-config", planejada]);
+    args[0] = "planejar";
+    const deps = criarDeps({ raiz, cenario: cenarioPadrao(), chamadas: [] });
+    let opcoesVistas;
+    deps.gravarArquivoAtomico = (arquivo, conteudo, opcoes) => {
+      opcoesVistas = opcoes;
+      fs.writeFileSync(arquivo, conteudo, { mode: 0o600 });
+      return arquivo;
+    };
+    const salvo = executar(args, deps);
+    assert.equal(salvo.codigo, 0, salvo.stdout + salvo.stderr);
+    assert.equal(opcoesVistas.sincronizacaoEstrita, true);
+    assert.equal(fs.existsSync(planejada), true);
+
+    const falha = path.join(raiz, "planejada-falha.json");
+    deps.gravarArquivoAtomico = () => {
+      throw Object.assign(new Error("falha sintética de fsync"), { code: "EINVAL" });
+    };
+    const argsFalha = [...args];
+    argsFalha[argsFalha.indexOf("--salvar-config") + 1] = falha;
+    const resultado = executar(argsFalha, deps);
+    assert.notEqual(resultado.codigo, 0);
+    assert.equal(resultado.json.codigo, "E_VALIDACAO");
+    assert.equal(fs.existsSync(falha), false);
+  });
+
   it("revalida saídas depois da trava e antes do primeiro efeito", () => {
     const { raiz, senhaAdmin } = prepararRaiz();
     const saida = path.join(raiz, "saida");

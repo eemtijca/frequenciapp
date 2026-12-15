@@ -10,6 +10,7 @@ import {
   caminhoEstado,
   caminhoTrava,
   estadoInicial,
+  gravarArquivoAtomico,
   gravarEstado,
   lerEstado,
 } from "../../scripts/instalador/estado.mjs";
@@ -112,6 +113,26 @@ describe("escrita atômica", () => {
       fs.renameSync = original;
     }
     assert.deepEqual(fs.readdirSync(path.dirname(caminho)), []);
+  });
+
+  it("propaga erro de sincronização no modo estrito e tolera no modo padrão", (t) => {
+    const diretorio = temporario();
+    const original = fs.fsyncSync;
+    t.mock.method(fs, "fsyncSync", (descritor) => {
+      const info = fs.fstatSync(descritor);
+      if (info.isDirectory()) {
+        throw Object.assign(new Error("falha sintética de fsync"), { code: "EINVAL" });
+      }
+      return original(descritor);
+    });
+    assert.throws(
+      () =>
+        gravarArquivoAtomico(path.join(diretorio, "estrito.json"), "{}\n", {
+          sincronizacaoEstrita: true,
+        }),
+      /falha sintética de fsync/,
+    );
+    assert.doesNotThrow(() => gravarArquivoAtomico(path.join(diretorio, "padrao.json"), "{}\n"));
   });
 
   it("avisa quando o estado tem permissão mais ampla que 600", () => {
