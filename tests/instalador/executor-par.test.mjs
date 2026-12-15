@@ -5,28 +5,28 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { after, describe, it } from "node:test";
+import { after, before, describe, it } from "node:test";
 import { principal } from "../../scripts/instalador/cli.mjs";
 import { executarPadrao } from "../../scripts/instalador/detectar.mjs";
 import { ErroInstalador } from "../../scripts/instalador/json.mjs";
 import {
   IMAGEM_GO_PINADA,
   caminhosExecutor,
-  configuracaoAtualExecutor,
   executarParExecutor,
+  lerParAtivo,
   montarConfiguracaoManutencao,
 } from "../../scripts/instalador/manutencao-executor.mjs";
 import { caminhosOperacao } from "../../scripts/instalador/passos/contexto.mjs";
 
-const COMMIT = "0123456789abcdef0123456789abcdef01234567";
-const OUTRO_COMMIT = "fedcba9876543210fedcba9876543210fedcba98";
 const AGORA = "2026-12-15T12:00:00Z";
 const MODULO_GO = "module exemplo/manutencao\n";
-const OID_MODULO = crypto
-  .createHash("sha1")
-  .update(`blob ${Buffer.byteLength(MODULO_GO)}\0${MODULO_GO}`)
-  .digest("hex");
+const MODULO_INSTALADO = "module exemplo/outra-fonte\n";
+const MEMBRO = "cmd/dados.bin";
+const BYTES_MEMBRO = Buffer.from([0, 10, 255]);
 const DIRETORIOS = [];
+let origemGit;
+let COMMIT;
+let OUTRO_COMMIT;
 
 function temporario() {
   const diretorio = fs.mkdtempSync(path.join(os.tmpdir(), "frequenciapp-executor-"));
@@ -39,6 +39,41 @@ function escrever(caminho, conteudo, modo = 0o600) {
   fs.writeFileSync(caminho, conteudo);
   fs.chmodSync(caminho, modo);
 }
+
+function gitDaFixture(diretorio, ...args) {
+  const resultado = executarPadrao("git", ["-C", diretorio, ...args], {
+    env: {
+      PATH: process.env.PATH,
+      HOME: diretorio,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_ALLOW_PROTOCOL: "",
+      GIT_OPTIONAL_LOCKS: "0",
+    },
+  });
+  assert.equal(resultado.status, 0, resultado.stderr);
+  return resultado.stdout;
+}
+
+before(() => {
+  origemGit = temporario();
+  const git = (...args) => gitDaFixture(origemGit, ...args);
+  git("-c", "init.templateDir=", "init", "-q");
+  git("config", "user.name", "Ensaio");
+  git("config", "user.email", "ensaio@example.invalid");
+  for (const [modulo, dados] of [
+    [MODULO_GO, BYTES_MEMBRO],
+    [MODULO_INSTALADO, "revisão instalada\n"],
+  ]) {
+    escrever(path.join(origemGit, "manutencao/go.mod"), modulo, 0o644);
+    escrever(path.join(origemGit, "manutencao", MEMBRO), dados, 0o644);
+    git("add", "manutencao");
+    git("commit", "-qm", "test: grava revisão sintética");
+    const revisao = git("rev-parse", "HEAD");
+    if (modulo === MODULO_GO) COMMIT = revisao;
+    else OUTRO_COMMIT = revisao;
+  }
+});
 
 function hash(bytes) {
   return crypto.createHash("sha256").update(bytes).digest("hex");
@@ -69,7 +104,6 @@ function cenarios(extras = {}) {
     modeloBanco: { POSTGRES_DB: "frequencia", POSTGRES_USER: "frequencia" },
     situacaoFalha: false,
     gitSujo: false,
-    gitCommit: COMMIT,
     travaFalha: false,
     mutarCronNoBuild: false,
     ...extras,
@@ -102,8 +136,9 @@ function prepararRaiz(extras = {}) {
   for (const arquivo of arquivos) {
     escrever(path.join(caminhos.appDir, arquivo), "services: {}\n", 0o644);
   }
-  fs.mkdirSync(path.join(caminhos.appDir, ".git"));
-  escrever(path.join(caminhos.appDir, "manutencao/go.mod"), MODULO_GO, 0o644);
+  for (const nome of [".git", "manutencao"]) {
+    fs.cpSync(path.join(origemGit, nome), path.join(caminhos.appDir, nome), { recursive: true });
+  }
   escrever(
     caminhos.appEnv,
     ["POSTGRES_DB=frequencia", "POSTGRES_USER=frequencia", ""].join("\n"),
@@ -177,7 +212,7 @@ function criarDeps({
     },
     executar: (comando, argumentos = [], opcoes = {}) => {
       chamadas.push({ comando, argumentos, opcoes });
-      return simular({ raiz, cenario, validacoes, revisoes }, comando, argumentos);
+      return simular({ raiz, cenario, validacoes, revisoes }, comando, argumentos, opcoes);
     },
   };
   return { deps, chamadas, validacoes, revisoes };
@@ -205,7 +240,7 @@ function respostaJson(comando, dados = {}) {
   );
 }
 
-function simular(contexto, comando, argumentos) {
+function simular(contexto, comando, argumentos, opcoes) {
   const { raiz, cenario, validacoes, revisoes } = contexto;
   const nome = path.basename(String(comando));
   if (nome === "docker") {
@@ -251,15 +286,12 @@ function simular(contexto, comando, argumentos) {
     return ok("");
   }
   if (nome === "git") {
-    if (argumentos.includes("rev-parse")) return ok(`${cenario.gitCommit}\n`);
-    if (argumentos.includes("status")) {
-      return cenario.gitSujo ? ok(" M manutencao/cmd/main.go\n") : ok("");
-    }
-    if (argumentos.includes("ls-tree")) {
-      return ok(Buffer.from(`100644 blob ${OID_MODULO}\tmanutencao/go.mod\0`));
-    }
-    if (argumentos.includes("cat-file")) return ok(Buffer.from(MODULO_GO));
-    assert.fail("comando Git não previsto no ensaio");
+    if (cenario.gitSujo && argumentos.includes("status")) return ok(" M manutencao/cmd/main.go\n");
+    return executarPadrao(comando, argumentos, opcoes);
+  }
+  if (nome === "rclone") {
+    assert.equal(argumentos.at(-1), "listremotes");
+    return ok("destino:\n");
   }
   if (String(comando).endsWith("frequenciapp-manutencao")) {
     const args = argumentos;
@@ -354,7 +386,7 @@ function criarParAtivoSintetico(raiz, { comandos, versaoFalha, revisao = COMMIT 
   const diretorio = path.join(caminhos.versoes, versaoId);
   fs.mkdirSync(diretorio, { recursive: true, mode: 0o755 });
   fs.chmodSync(diretorio, 0o755);
-  const binario = Buffer.from("#!/bin/sh\necho binario ativo\n");
+  const binario = elf();
   const config = Buffer.from(`${JSON.stringify({ esquema: 1 }, null, 2)}\n`);
   escrever(path.join(diretorio, "frequenciapp-manutencao"), binario, 0o555);
   escrever(path.join(diretorio, "manutencao.json"), config, 0o600);
@@ -388,6 +420,7 @@ function opcoesContextoConfiguracao(raiz, caminhos, configuracao = {}, definidos
     definidos,
     estado: { canal: "release", tag: "" },
     deteccao: { arquitetura: "amd64" },
+    executar: executarPadrao,
     opcoes: { booleanos: new Map(), booleanas: new Set(), valores: new Map() },
     ambienteBase: { PATH: process.env.PATH ?? "", HOME: "/tmp", TMPDIR: "/tmp" },
   };
@@ -422,7 +455,49 @@ describe("configuração pt-BR do executor", () => {
       assert.equal(resultado.codigo, 7);
       assert.match(erro, /perfil.*rclone/);
       assert.doesNotMatch(erro, /marcadorprivado/);
-      assert.deepEqual(chamadas, []);
+      assert.deepEqual(
+        chamadas.map(({ comando }) => comando),
+        destino.includes(",") ? [] : ["rclone"],
+      );
+    }
+  });
+
+  it("confere o perfil com o parser local do rclone e sem opções herdadas", () => {
+    for (const [conteudo, codigo] of [
+      ["[ destino ]\ntype = local\n", 0],
+      ["[destino]\ntype = local\nlinha sintética inválida\n", 7],
+    ]) {
+      const { raiz, caminhos } = prepararRaiz();
+      const config = path.join(caminhos.configDir, "rclone.conf");
+      escrever(config, conteudo);
+      const antes = fs.statSync(config, { bigint: true });
+      const { deps, chamadas } = criarDeps({ raiz });
+      deps.ambienteBase = {
+        RCLONE_CONFIG: path.join(raiz, "outra.conf"),
+        RCLONE_CONFIG_DESTINO_TYPE: "local",
+        RCLONE_CONFIG_PASS: "senha-sintetica",
+        RCLONE_TRANSFERS: "2",
+      };
+      const executar = deps.executar;
+      deps.executar = (comando, args, opcoes) => {
+        if (comando !== "rclone") return executar(comando, args, opcoes);
+        chamadas.push({ comando, argumentos: args, opcoes });
+        assert.deepEqual(args, ["--config", config, "--ask-password=false", "listremotes"]);
+        assert.deepEqual(Object.keys(opcoes.env).sort(), ["HOME", "PATH", "TMPDIR"]);
+        return executarPadrao(comando, args, opcoes);
+      };
+      const resultado = executarCli(argumentosExecutor(["--simular"]), deps);
+      assert.equal(resultado.codigo, codigo, JSON.stringify(resultado.json?.erros));
+      assert.equal(chamadas.filter(({ comando }) => comando === "rclone").length, 1);
+      assert.ok(chamadas.every(({ comando }) => comando === "rclone" || comando === "git"));
+      assert.doesNotMatch(resultado.stdout + resultado.stderr, /linha sintética inválida/);
+      const depois = fs.statSync(config, { bigint: true });
+      assert.deepEqual(
+        [depois.ino, depois.mtimeNs, depois.mode],
+        [antes.ino, antes.mtimeNs, antes.mode],
+      );
+      assert.equal(fs.readFileSync(config, "utf8"), conteudo);
+      assert.equal(fs.existsSync(caminhosExecutor(raiz).base), false);
     }
   });
 
@@ -498,9 +573,46 @@ describe("configuração pt-BR do executor", () => {
     escrever(path.join(caminhos.configDir, "age.txt"), lista);
     fs.appendFileSync(caminhos.opsEnv, `BACKUP_AGE_DESTINATARIOS_SHA256=${hash(lista)}\n`);
     const { deps } = criarDeps({ raiz });
-    const resultado = executarCli(argumentosExecutor(["--simular"]), deps);
-    assert.equal(resultado.codigo, 7);
-    assert.match(JSON.stringify(resultado.json.erros), /preserva.*destinatário/);
+    for (const escolha of [[], ["--destinatarios-age", "age1destinoum"]]) {
+      const resultado = executarCli(argumentosExecutor(["--simular", ...escolha]), deps);
+      assert.equal(resultado.codigo, 7);
+      assert.match(JSON.stringify(resultado.json.erros), /preserva.*destinatário/);
+      assert.equal(fs.existsSync(caminhosExecutor(raiz).base), false);
+    }
+  });
+
+  it("a escolha age não substitui o destinatário legado pinado", () => {
+    const { raiz } = prepararRaiz();
+    const { deps } = criarDeps({ raiz });
+    const errou = executarCli(
+      argumentosExecutor(["--simular", "--destinatarios-age", "age1diferente000"]),
+      deps,
+    );
+    assert.equal(errou.codigo, 7);
+    assert.match(JSON.stringify(errou.json.erros), /destinatário age.*diverge.*lista legada/);
+    const igual = executarCli(
+      argumentosExecutor(["--simular", "--destinatarios-age", "age1teste000000000000000000"]),
+      deps,
+    );
+    assert.equal(igual.codigo, 0, JSON.stringify(igual.json?.erros));
+  });
+
+  it("preserva BACKUP_DIR/banco quando BACKUP_BANCO_DIR está vazio", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const base = path.join(raiz, "outras-copias");
+    const dedicado = path.join(raiz, "backup-dedicado");
+    for (const [banco, esperado] of [
+      ["", path.join(base, "banco")],
+      [dedicado, dedicado],
+    ]) {
+      fs.appendFileSync(caminhos.opsEnv, `BACKUP_DIR=${base}\nBACKUP_BANCO_DIR=${banco}\n`);
+      const { deps } = criarDeps({ raiz });
+      const resultado = executarCli(argumentosExecutor(["--simular"]), deps);
+      assert.equal(resultado.codigo, 0, JSON.stringify(resultado.json?.erros));
+      assert.equal(resultado.json.etapas[0].detalhes.configuracao.diretorioBackup, esperado);
+    }
+    assert.equal(fs.existsSync(base), false);
+    assert.equal(fs.existsSync(dedicado), false);
   });
 
   it("recusa seletor GPG sem fingerprint completo", () => {
@@ -593,6 +705,42 @@ describe("configuração pt-BR do executor", () => {
       permitirMigracoes: true,
       imagem: "ghcr.io/escola/app",
     });
+  });
+
+  it("preserva a revogação canônica ao migrar a política legada pela primeira vez", () => {
+    const permitir = "ATUALIZAR_PERMITIR_MIGRACOES";
+    const aprovar = "ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE";
+    const alias = "ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAS";
+    for (const [manual, canonica, legada, esperado] of [
+      [true, false, true, false],
+      [false, true, true, false],
+      [undefined, undefined, true, false],
+      [true, undefined, true, true],
+      [true, undefined, undefined, false],
+      [true, true, false, true],
+    ]) {
+      const { raiz, caminhos } = prepararRaiz();
+      const texto = fs.readFileSync(caminhos.opsEnv, "utf8");
+      const linhas = texto
+        .split("\n")
+        .filter((linha) => ![permitir, aprovar].some((chave) => linha.startsWith(`${chave}=`)));
+      for (const [chave, valor] of [
+        [permitir, manual],
+        [aprovar, canonica],
+        [alias, legada],
+      ]) {
+        if (valor !== undefined) linhas.push(`${chave}=${valor}`);
+      }
+      escrever(caminhos.opsEnv, `${linhas.join("\n")}\n`);
+      const config = montarConfiguracaoManutencao(opcoesContextoConfiguracao(raiz, caminhos), {
+        base: null,
+      });
+      assert.equal(
+        config.atualizacao.permitirMigracoes,
+        esperado,
+        `Legado: ${manual}, ${canonica}, ${legada}`,
+      );
+    }
   });
 
   it("mapeia gpg, destinatários e remove tag da imagem", () => {
@@ -705,7 +853,10 @@ describe("build e publicação do executor", () => {
     assert.equal(args.at(-1), "./cmd/frequenciapp-manutencao");
     assert.ok(args.includes("-trimpath"));
     assert.ok(args.includes("-buildvcs=false"));
-    assert.equal(args[args.indexOf("-ldflags") + 1], `-X main.revisao=${COMMIT}`);
+    assert.equal(
+      args[args.indexOf("-ldflags") + 1],
+      `-X main.revisao=${COMMIT} -X main.revisaoBinaria=${COMMIT}`,
+    );
     assert.equal(args[args.indexOf("-e", 0) + 1], "CGO_ENABLED=0");
     for (const env of [
       "CGO_ENABLED=0",
@@ -746,7 +897,7 @@ describe("build e publicação do executor", () => {
     );
     assert.equal(fs.readlinkSync(ativo.caminhos.atual), path.join("versoes", ativo.versaoId));
     assert.equal(
-      configuracaoAtualExecutor({ raiz }).config,
+      lerParAtivo({ raiz }).configCaminho,
       path.join(ativo.diretorio, "manutencao.json"),
     );
   });
@@ -767,37 +918,28 @@ describe("build e publicação do executor", () => {
 
   it("compila os bytes do commit escolhido, sem trocar HEAD nem atualizar o índice na prévia", () => {
     const { raiz, caminhos } = prepararRaiz();
-    const git = (...args) => {
-      const resultado = executarPadrao("git", ["-C", caminhos.appDir, ...args], {
-        env: { PATH: process.env.PATH, HOME: raiz, GIT_CONFIG_NOSYSTEM: "1" },
-      });
-      assert.equal(resultado.status, 0, resultado.stderr);
-      return resultado.stdout;
-    };
-    git("init", "-q");
-    git("config", "user.name", "Ensaio");
-    git("config", "user.email", "ensaio@example.invalid");
     const arquivo = path.join(caminhos.appDir, "manutencao/go.mod");
-    git("add", "manutencao/go.mod");
-    git("commit", "-qm", "test: grava primeira fonte");
-    const escolhida = git("rev-parse", "HEAD");
-    escrever(arquivo, "module exemplo/outra-fonte\n", 0o644);
-    git("add", "manutencao/go.mod");
-    git("commit", "-qm", "test: grava segunda fonte");
-    const instalada = git("rev-parse", "HEAD");
+    const escolhida = COMMIT;
+    const instalada = gitDaFixture(caminhos.appDir, "rev-parse", "HEAD");
+    assert.equal(instalada, OUTRO_COMMIT);
     const indice = path.join(caminhos.appDir, ".git/index");
+    const hashIndice = hash(fs.readFileSync(indice));
     const antes = fs.statSync(indice, { bigint: true });
     const { deps } = criarDeps({ raiz, cenario: cenarios({ versaoRevisao: escolhida }) });
     const executar = deps.executar;
     let modulo;
+    let membro;
     deps.executar = (comando, argumentos, opcoes) => {
-      if (comando === "git") return executarPadrao(comando, argumentos, opcoes);
+      if (comando === "git") {
+        assert.equal(opcoes.env.GIT_OPTIONAL_LOCKS, "0");
+        assert.equal(opcoes.env.GIT_NO_LAZY_FETCH, "1");
+        assert.equal(opcoes.env.GIT_ALLOW_PROTOCOL, "");
+      }
       if (comando === "docker" && argumentos[0] === "run") {
         const montagem = argumentos.find((valor) => valor.endsWith(":/src:ro"));
-        modulo = fs.readFileSync(
-          path.join(montagem.slice(0, -":/src:ro".length), "go.mod"),
-          "utf8",
-        );
+        const fonte = montagem.slice(0, -":/src:ro".length);
+        modulo = fs.readFileSync(path.join(fonte, "go.mod"), "utf8");
+        membro = fs.readFileSync(path.join(fonte, MEMBRO));
       }
       return executar(comando, argumentos, opcoes);
     };
@@ -807,14 +949,48 @@ describe("build e publicação do executor", () => {
     assert.equal(previa.json.etapas[0].detalhes.revisao, escolhida);
     const depois = fs.statSync(indice, { bigint: true });
     assert.deepEqual([depois.ino, depois.mtimeNs], [antes.ino, antes.mtimeNs]);
+    assert.equal(hash(fs.readFileSync(indice)), hashIndice);
     assert.equal(modulo, undefined);
     const publicacao = executarCli([...args, "--sim"], deps);
     assert.equal(publicacao.codigo, 0, JSON.stringify(publicacao.json?.erros));
     assert.equal(estadoAtivo(raiz).manifesto.revisao, escolhida);
     assert.equal(modulo, MODULO_GO);
-    assert.equal(git("rev-parse", "HEAD"), instalada);
-    assert.equal(fs.readFileSync(arquivo, "utf8"), "module exemplo/outra-fonte\n");
+    assert.deepEqual(membro, BYTES_MEMBRO);
+    assert.equal(gitDaFixture(caminhos.appDir, "rev-parse", "HEAD"), instalada);
+    assert.equal(fs.readFileSync(arquivo, "utf8"), MODULO_INSTALADO);
   });
+
+  for (const [rotulo, operacao, sufixo] of [
+    ["commit", "cat-file", ""],
+    ["árvore raiz", "ls-tree", "^{tree}"],
+    ["subárvore do módulo", "ls-tree", ":manutencao/cmd"],
+  ]) {
+    it(`recusa OID divergente no objeto: ${rotulo}`, () => {
+      const { raiz, caminhos } = prepararRaiz();
+      const oid = gitDaFixture(caminhos.appDir, "rev-parse", `${COMMIT}${sufixo}`);
+      const outroOid = gitDaFixture(caminhos.appDir, "rev-parse", `${OUTRO_COMMIT}${sufixo}`);
+      assert.notEqual(oid, outroOid);
+      const { deps, chamadas } = criarDeps({ raiz });
+      const executar = deps.executar;
+      let respostasDivergentes = 0;
+      deps.executar = (comando, args, opcoes) => {
+        if (comando === "git" && args.includes(operacao) && args.at(-1) === oid) {
+          respostasDivergentes++;
+          return executarPadrao(comando, [...args.slice(0, -1), outroOid], opcoes);
+        }
+        return executar(comando, args, opcoes);
+      };
+      const resultado = executarCli(argumentosExecutor(["--simular"]), deps);
+      assert.equal(resultado.codigo, 7);
+      assert.match(JSON.stringify(resultado.json.erros), /revisão indicada/);
+      assert.equal(respostasDivergentes, 1);
+      assert.equal(
+        chamadas.some(({ comando }) => comando === "docker" || comando === "trava"),
+        false,
+      );
+      assert.equal(fs.existsSync(caminhosExecutor(raiz).base), false);
+    });
+  }
 
   it("falha no pull sem fallback e sem publicar par", () => {
     const { raiz } = prepararRaiz();
@@ -894,6 +1070,7 @@ describe("build e publicação do executor", () => {
 
   it("recusa somente configuração sem par ativo e não cria diretórios", () => {
     const { raiz } = prepararRaiz();
+    assert.equal(lerParAtivo({ raiz }), null);
     const chamadas = [];
     const deps = criarDeps({ raiz, chamadas }).deps;
     const resultado = executarCli(argumentosExecutor(["--somente-config"]), deps);
@@ -909,13 +1086,16 @@ describe("build e publicação do executor", () => {
 
 describe("par versionado e somente configuração", () => {
   it("recusa o daemon Docker local se divergir do registro legado", () => {
-    const { raiz, caminhos } = prepararRaiz();
+    const { raiz, caminhos } = prepararRaiz({ cron: "# cron anterior\n" });
     escrever(
       caminhos.identidade,
       '{"versao":1,"daemon":"daemon-legado-qa","projeto":"frequenciapp"}\n',
       0o600,
     );
-    const { deps, chamadas, validacoes } = criarDeps({ raiz });
+    const { deps, chamadas, validacoes } = criarDeps({
+      raiz,
+      cenario: cenarios({ imagemPresente: false }),
+    });
     const executar = deps.executar;
     deps.executar = (cmd, args, opcoes) => {
       if (cmd === "docker" && args[0] === "info") {
@@ -928,9 +1108,54 @@ describe("par versionado e somente configuração", () => {
     const resultado = executarCli(argumentosExecutor(), deps);
     assert.equal(resultado.codigo, 7);
     assert.match(JSON.stringify(resultado.json.erros), /daemon Docker local.*identidade legada/);
-    assert.equal(chamadas.filter(({ argumentos }) => argumentos[0] === "info").length, 1);
+    assert.deepEqual(
+      chamadas.filter(({ comando }) => comando === "docker").map(({ argumentos }) => argumentos),
+      [["info", "--format", "{{.ID}}"]],
+    );
     assert.deepEqual(validacoes, []);
-    assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+    assert.equal(fs.existsSync(caminhosExecutor(raiz).base), false);
+    assert.equal(fs.existsSync(path.join(raiz, "var/lib/frequenciapp-manutencao")), false);
+    assert.equal(fs.readFileSync(caminhos.cronFrequenciapp, "utf8"), "# cron anterior\n");
+  });
+
+  it("aceita a identidade da conta instalada e não concede custódia a outro UID", (t) => {
+    const { raiz, caminhos } = prepararRaiz();
+    publicarInicial({ raiz });
+    const anterior = estadoAtivo(raiz);
+    const registro = '{"versao":1,"daemon":"daemon-local-qa","projeto":"frequenciapp"}\n';
+    escrever(caminhos.identidade, registro);
+    fs.appendFileSync(caminhos.opsEnv, "SERVIDOR_USUARIO=operadorqa\n");
+    let uidRegistro = 65534;
+    const lstat = fs.lstatSync;
+    t.mock.method(fs, "lstatSync", (caminho, opcoes) => {
+      const info = lstat(caminho, opcoes);
+      if (caminho === caminhos.configDir || caminho === caminhos.appDir) info.uid = 65534;
+      if (caminho === caminhos.identidade) info.uid = uidRegistro;
+      return info;
+    });
+    const { deps, chamadas } = criarDeps({ raiz });
+    const executar = deps.executar;
+    deps.executar = (comando, args, opcoes) => {
+      if (comando === "id") {
+        assert.equal(args.at(-1), "operadorqa");
+        return ok("65534\n");
+      }
+      if (comando === "docker" && args[0] === "info") return ok("daemon-local-qa\n");
+      return executar(comando, args, opcoes);
+    };
+    const args = argumentosExecutor(["--somente-config", "--ref-atualizacao", "origin/novo"]);
+    const aceito = executarCli(args, deps);
+    assert.equal(aceito.codigo, 0, JSON.stringify(aceito.json?.erros));
+    const aceitoId = estadoAtivo(raiz).versaoId;
+    assert.notEqual(aceitoId, anterior.versaoId);
+    uidRegistro = 65533;
+    const recusado = executarCli(args, deps);
+    assert.equal(recusado.codigo, 7);
+    assert.match(JSON.stringify(recusado.json.erros), /registro.*custódia/i);
+    assert.equal(estadoAtivo(raiz).versaoId, aceitoId);
+    assert.ok(chamadas.every(({ comando }) => !["chmod", "chown"].includes(comando)));
+    assert.equal(fs.readFileSync(caminhos.identidade, "utf8"), registro);
+    assert.equal(fs.statSync(caminhos.identidade).mode & 0o777, 0o600);
   });
 
   it("recusa seletores libpq legados do contêiner apesar de nome e usuário iguais", () => {
@@ -989,6 +1214,26 @@ describe("par versionado e somente configuração", () => {
     assert.match(JSON.stringify(resultado.json.erros), /identidade do backup legado/);
     assert.equal(chamadas.length, 0);
     assert.equal(estadoAtivo(raiz).versaoId, anterior.versaoId);
+  });
+
+  it("recusa o ELF reutilizado incompatível antes de executar o candidato", () => {
+    const { raiz, caminhos } = prepararRaiz({ cron: "# cron anterior\n" });
+    publicarInicial({ raiz });
+    const ativo = estadoAtivo(raiz);
+    const binario = elf(183);
+    const caminhoBinario = path.join(ativo.diretorio, "frequenciapp-manutencao");
+    fs.unlinkSync(caminhoBinario);
+    escrever(caminhoBinario, binario, 0o555);
+    ativo.manifesto.binario.sha256 = hash(binario);
+    escrever(path.join(ativo.diretorio, "manifesto.json"), JSON.stringify(ativo.manifesto));
+    const { deps, chamadas } = criarDeps({ raiz });
+    const resultado = executarCli(argumentosExecutor(["--somente-config"]), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /arquitetura do binário/);
+    assert.ok(chamadas.every(({ comando }) => comando === "rclone"));
+    assert.equal(estadoAtivo(raiz).versaoId, ativo.versaoId);
+    assert.deepEqual(fs.readdirSync(ativo.caminhos.versoes), [ativo.versaoId]);
+    assert.equal(fs.readFileSync(caminhos.cronFrequenciapp, "utf8"), "# cron anterior\n");
   });
 
   it("preserva versões, aplica respostas explícitas e conserva valores do operador", () => {
@@ -1086,6 +1331,7 @@ describe("par versionado e somente configuração", () => {
     publicarInicial({ raiz });
     const ativo = estadoAtivo(raiz);
     fs.appendFileSync(path.join(ativo.diretorio, "manutencao.json"), "\n");
+    assert.throws(() => lerParAtivo({ raiz }), /diverge do manifesto/);
     const chamadas = [];
     const deps = criarDeps({ raiz, chamadas }).deps;
     const resultado = executarCli(argumentosExecutor(), deps);
@@ -1128,7 +1374,10 @@ describe("atomicidade, trava e interrupções", () => {
     );
     assert.equal(resultado.codigo, 7);
     assert.match(JSON.stringify(resultado.json.erros), /pendência de manutenção/);
-    assert.equal(chamadas[0]?.comando, "trava");
+    assert.deepEqual(
+      chamadas.filter(({ comando }) => comando !== "rclone").map(({ comando }) => comando),
+      ["trava"],
+    );
     assert.equal(estadoAtivo(raiz).versaoId, ativo.versaoId);
     assert.equal(fs.readFileSync(pendencia, "utf8"), "{}\n");
   });
@@ -1225,6 +1474,39 @@ describe("atomicidade, trava e interrupções", () => {
     assert.equal(disputar(), 0);
   });
 
+  for (const fase of ["run", "validar-config"]) {
+    it(`recusa substituição da trava ativa durante ${fase}`, () => {
+      const { raiz, caminhos } = prepararRaiz({ cron: "# cron anterior\n" });
+      publicarInicial({ raiz });
+      const ativo = estadoAtivo(raiz);
+      const trava = ativo.config.caminhoTrava;
+      escrever(trava, "trava anterior\n");
+      const anterior = fs.statSync(trava, { bigint: true });
+      const { deps, validacoes } = criarDeps({ raiz });
+      delete deps.adquirirTravaManutencao;
+      let observada = false;
+      const executar = deps.executar;
+      deps.executar = (cmd, args, opcoes) => {
+        if (args[0] === fase) {
+          fs.renameSync(trava, `${trava}.anterior`);
+          escrever(trava, "trava substituta\n");
+          observada = true;
+        }
+        return executar(cmd, args, opcoes);
+      };
+      const resultado = executarCli(argumentosExecutor(["--ref-atualizacao", "origin/novo"]), deps);
+      assert.ok(observada);
+      assert.equal(resultado.codigo, 7);
+      assert.match(JSON.stringify(resultado.json.erros), /identidade.*trava/);
+      if (fase === "run") assert.deepEqual(validacoes, []);
+      assert.equal(estadoAtivo(raiz).versaoId, ativo.versaoId);
+      assert.deepEqual(fs.readdirSync(ativo.caminhos.versoes), [ativo.versaoId]);
+      assert.equal(fs.statSync(`${trava}.anterior`, { bigint: true }).ino, anterior.ino);
+      assert.equal(fs.readFileSync(trava, "utf8"), "trava substituta\n");
+      assert.equal(fs.readFileSync(caminhos.cronFrequenciapp, "utf8"), "# cron anterior\n");
+    });
+  }
+
   it("interrupção antes do rename preserva o par ativo e remove temporários", (t) => {
     const { raiz } = prepararRaiz();
     publicarInicial({ raiz });
@@ -1297,6 +1579,44 @@ describe("atomicidade, trava e interrupções", () => {
     assert.equal(sincronizacoes, 2, "a retomada precisa tornar durável a referência já visível");
   });
 
+  it("sincroniza a base antes do primeiro atual, inclusive após retomar uma falha de fsync", (t) => {
+    const { raiz } = prepararRaiz();
+    const caminhos = caminhosExecutor(raiz);
+    const fases = [];
+    const original = fs.fsyncSync;
+    t.mock.method(fs, "fsyncSync", (descritor) => {
+      const base = fs.lstatSync(caminhos.base, { throwIfNoEntry: false });
+      const info = fs.fstatSync(descritor);
+      if (info.dev === base?.dev && info.ino === base.ino) {
+        const visivel = fs.lstatSync(caminhos.atual, { throwIfNoEntry: false })?.isSymbolicLink();
+        fases.push(visivel ? "depois do rename" : "antes do rename");
+        if (fases.length === 1 && !visivel) {
+          throw Object.assign(new Error("falha sintética ao sincronizar a base"), { code: "EIO" });
+        }
+      }
+      return original(descritor);
+    });
+    const { deps } = criarDeps({ raiz });
+    const falhou = executarCli(argumentosExecutor(), deps);
+    assert.deepEqual(fases, ["antes do rename"]);
+    assert.equal(falhou.codigo, 7);
+    assert.match(JSON.stringify(falhou.json.erros), /diretório versionado.*não foi sincronizado/);
+    assert.equal(fs.lstatSync(caminhos.atual, { throwIfNoEntry: false }), undefined);
+    const versoes = fs.readdirSync(caminhos.versoes);
+    assert.equal(versoes.length, 1);
+    const publicada = path.join(caminhos.versoes, versoes[0]);
+    const antes = fs.statSync(publicada);
+    const repeticao = executarCli(argumentosExecutor(), deps);
+    assert.equal(repeticao.codigo, 0, JSON.stringify(repeticao.json?.erros));
+    t.diagnostic(`fsync na base: ${fases.join(", ")}`);
+    assert.deepEqual(fases, ["antes do rename", "antes do rename", "depois do rename"]);
+    assert.deepEqual(fs.readdirSync(caminhos.versoes), versoes);
+    const ativo = estadoAtivo(raiz);
+    const depois = fs.statSync(ativo.diretorio);
+    assert.equal(ativo.diretorio, publicada);
+    assert.deepEqual([depois.dev, depois.ino], [antes.dev, antes.ino]);
+  });
+
   it("sincroniza de novo a versão visível após falha anterior à troca de atual", (t) => {
     const { raiz } = prepararRaiz();
     publicarInicial({ raiz });
@@ -1347,6 +1667,9 @@ describe("atomicidade, trava e interrupções", () => {
       };
       const caminhos = caminhosOperacao(raiz, { diretorioFonte: "/opt/frequenciapp" }, true);
       const executar = (comando, args) => {
+        if (comando === "rclone" && args.at(-1) === "listremotes") {
+          return { status: 0, stdout: "destino:\\n" };
+        }
         if (comando === "docker" && args[0] === "compose") {
           return { status: 0, stdout: JSON.stringify({ name: "frequenciapp", services: {
             db: { environment: { POSTGRES_DB: "frequencia", POSTGRES_USER: "frequencia" } }
@@ -1357,7 +1680,8 @@ describe("atomicidade, trava e interrupções", () => {
           revisao, simulado: true, comandos: ["backup"]
         } }) };
       };
-      const ctx = { raiz, caminhos, executar, modoTeste: true, definidos: new Set(["refAtualizacao"]),
+      const ctx = { raiz, caminhos, executar, modoTeste: true, deteccao: { arquitetura: "amd64" },
+        definidos: new Set(["refAtualizacao"]),
         configuracao: { refAtualizacao: "origin/retomada" } };
       const resultado = executarParExecutor(ctx, { somenteConfig: true });
       process.stderr.write(JSON.stringify(resultado.erros ?? resultado));

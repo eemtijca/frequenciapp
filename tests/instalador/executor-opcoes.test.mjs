@@ -86,7 +86,10 @@ function preparar(t) {
     atualizacao: ATUALIZACAO_ATIVA,
   };
   const configBytes = `${JSON.stringify(config, null, 2)}\n`;
-  const binario = "binário dublê, nenhum processo será iniciado\n";
+  // Cabeçalho ELF64 amd64; os subcomandos continuam dublados, sem código executável.
+  const binario = Buffer.alloc(64);
+  binario.set([0x7f, 0x45, 0x4c, 0x46, 2, 1]);
+  binario.writeUInt16LE(62, 18);
   const binarioSha = hash(binario);
   const configSha = hash(configBytes);
   const id = `${REVISAO}-${hash(`${binarioSha}:${configSha}`).slice(0, 16)}`;

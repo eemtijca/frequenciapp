@@ -502,9 +502,16 @@ func (c *config) argumentosRclone(subcomando ...string) []string {
 }
 
 func (c *config) executarRclone(ctx context.Context, ex Executor, stdin io.Reader, stdout, stderr io.Writer, subcomando ...string) error {
+	ambiente := make([]string, 0, 4)
+	for _, nome := range []string{"PATH", "HOME", "TMPDIR", "RCLONE_CONFIG_PASS"} {
+		if valor, presente := os.LookupEnv(nome); presente {
+			ambiente = append(ambiente, nome+"="+valor)
+		}
+	}
 	return ex.Executar(ctx, Comando{
 		Nome:        "rclone",
 		Args:        c.argumentosRclone(subcomando...),
+		Env:         ambiente,
 		Stdin:       stdin,
 		Stdout:      stdout,
 		Stderr:      stderr,

@@ -90,9 +90,9 @@ function erroExecutor(mensagem, dica, opcoes = {}) {
   });
 }
 
-function lstatSeguro(caminho, rotulo) {
+function lstatSeguro(caminho, rotulo, opcoes) {
   try {
-    return fs.lstatSync(caminho);
+    return fs.lstatSync(caminho, opcoes);
   } catch (erro) {
     if (erro.code === "ENOENT") return null;
     throw erroExecutor(
@@ -413,6 +413,12 @@ export function arquivosComposeEfetivos(ctx, ambiente) {
 }
 
 function lerDestinatarioAgeDeArquivo(caminho, pin) {
+  if (!path.isAbsolute(caminho)) {
+    throw erroExecutor(
+      "O arquivo de destinatários age precisa usar caminho absoluto.",
+      "Ajuste --destinatarios-age ou BACKUP_AGE_DESTINATARIOS.",
+    );
+  }
   exigirArquivoRegular(caminho, "O arquivo de destinatários age", { maxBytes: 1024 * 1024 });
   let conteudo;
   try {
@@ -450,31 +456,36 @@ function destinatarioAge(ctx, base, ambiente) {
   const explicito = campoExplicitado(ctx, "destinatariosAge");
   const arquivoLegado = valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS", "");
   const anterior = base?.cifra?.tipo === "age" ? base.cifra.destinatario : "";
+  const pin = valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS_SHA256");
+  if (arquivoLegado && !REGEX_SHA256.test(pin)) {
+    throw erroExecutor(
+      "Informe o pin SHA-256 independente do arquivo de destinatários age.",
+      "Confira BACKUP_AGE_DESTINATARIOS_SHA256 antes de preparar o par.",
+    );
+  }
+  const legado = arquivoLegado ? lerDestinatarioAgeDeArquivo(arquivoLegado, pin) : "";
   const origem = explicito
     ? String(valorConfiguracao(ctx, "destinatariosAge", "")).trim()
-    : arquivoLegado || anterior || valorEnv(ambiente, "BACKUP_AGE_DESTINATARIO", "");
+    : anterior || legado || valorEnv(ambiente, "BACKUP_AGE_DESTINATARIO", "");
   if (!origem) {
     throw erroExecutor(
       "A cifra age exige um destinatário age1.",
       "Informe --destinatarios-age ou BACKUP_AGE_DESTINATARIOS com uma chave pública age.",
     );
   }
-  if ((explicito || !arquivoLegado) && REGEX_AGE.test(origem)) return origem;
-  if (!path.isAbsolute(origem)) {
+  const destinatario =
+    origem === arquivoLegado
+      ? legado
+      : REGEX_AGE.test(origem)
+        ? origem
+        : lerDestinatarioAgeDeArquivo(origem);
+  if (legado && destinatario !== legado) {
     throw erroExecutor(
-      "O arquivo de destinatários age precisa usar caminho absoluto.",
-      "Ajuste --destinatarios-age ou BACKUP_AGE_DESTINATARIOS.",
+      "O destinatário age do par diverge da lista legada conferida.",
+      "Preserve o produtor anterior até que a configuração e o pin indiquem o mesmo destinatário.",
     );
   }
-  const pin = origem === arquivoLegado ? valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS_SHA256") : "";
-  if (origem === arquivoLegado && !REGEX_SHA256.test(pin)) {
-    throw erroExecutor(
-      "Informe o pin SHA-256 independente do arquivo de destinatários age.",
-      "Confira BACKUP_AGE_DESTINATARIOS_SHA256 antes de preparar o par.",
-    );
-  }
-  const destinatario = lerDestinatarioAgeDeArquivo(origem, pin);
-  return !explicito && anterior ? anterior : destinatario;
+  return destinatario;
 }
 
 function normalizarDestinatarioGpg(valor) {
@@ -693,9 +704,10 @@ function montarAtualizacao(ctx, ambiente, base) {
     permitirMigracoes = baseAtualizacao.permitirMigracoes;
   } else {
     const permitir = booleanoEnv(ambiente, "ATUALIZAR_PERMITIR_MIGRACOES", false);
-    const aprovar =
-      booleanoEnv(ambiente, "ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE", false) ||
-      booleanoEnv(ambiente, "ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAS", false);
+    const chaveAprovacao = ambiente.has("ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE")
+      ? "ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE"
+      : "ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAS";
+    const aprovar = booleanoEnv(ambiente, chaveAprovacao, false);
     permitirMigracoes = permitir && aprovar;
   }
 
@@ -790,7 +802,7 @@ function conferirAlvoLegado(alvo, configuracao) {
   }
 }
 
-function conferirPoliticaRemota(env, remoto, arquivoRclone) {
+function conferirPoliticaRemota(ctx, env, remoto, arquivoRclone) {
   const obrigatorio = booleanoEnv(env, "BACKUP_EXIGIR_REMOTO", false);
   if (obrigatorio && (!remoto || !arquivoRclone)) {
     throw erroExecutor(
@@ -816,13 +828,14 @@ function conferirPoliticaRemota(env, remoto, arquivoRclone) {
     modoPrivado: true,
     maxBytes: 1024 * 1024,
   });
-  let conteudo;
-  try {
-    conteudo = fs.readFileSync(arquivoRclone, "utf8");
-  } catch {
-    throw erroPerfil();
-  }
-  if (!conteudo.split(/\r?\n/).some((linha) => linha.trim() === `[${perfil}]`)) {
+  // listremotes consulta só a configuração. O par validado não recebe opções ou senha do shell.
+  const lido = executarEtapa(
+    ctx,
+    "rclone",
+    ["--config", arquivoRclone, "--ask-password=false", "listremotes"],
+    { ambienteExclusivo: true, env: ambienteMinimo(ctx), timeout: 5000 },
+  );
+  if (lido.status !== 0 || !lido.stdout.split(/\r?\n/).includes(`${perfil}:`)) {
     throw erroPerfil();
   }
 }
@@ -879,11 +892,15 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
       "Use até 63 caracteres iniciando por letra ou sublinhado, com letras, números e sublinhado.",
     );
   }
+  const backupBancoLegado = valorEnv(env, "BACKUP_BANCO_DIR");
+  const backupLegado = valorEnv(env, "BACKUP_DIR");
   const diretorioBackup = baseObjeto.diretorioBackup
     ? valorCaminhoAbsoluto(baseObjeto.diretorioBackup, "diretorioBackup")
-    : valorEnv(env, "BACKUP_BANCO_DIR", "")
-      ? valorCaminhoAbsoluto(valorEnv(env, "BACKUP_BANCO_DIR", ""), "BACKUP_BANCO_DIR")
-      : path.resolve(ctx.caminhos.backupBancoDir);
+    : backupBancoLegado
+      ? valorCaminhoAbsoluto(backupBancoLegado, "BACKUP_BANCO_DIR")
+      : backupLegado
+        ? path.join(valorCaminhoAbsoluto(backupLegado, "BACKUP_DIR"), "banco")
+        : path.resolve(ctx.caminhos.backupBancoDir);
   const diretorioEstado = baseObjeto.diretorioEstado
     ? valorCaminhoAbsoluto(baseObjeto.diretorioEstado, "diretorioEstado")
     : sobRaiz(ctx.raiz, DIRETORIO_ESTADO_EXECUTOR);
@@ -924,7 +941,8 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
   ) {
     arquivoRclone = "";
   }
-  conferirPoliticaRemota(env, remoto, arquivoRclone);
+  const cifra = montarCifra(ctx, env, baseObjeto);
+  conferirPoliticaRemota(ctx, env, remoto, arquivoRclone);
 
   const caminhoTrava = baseObjeto.caminhoTrava
     ? valorCaminhoAbsoluto(baseObjeto.caminhoTrava, "caminhoTrava")
@@ -946,7 +964,7 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
     remoto,
     arquivoRclone,
     caminhoTrava,
-    cifra: montarCifra(ctx, env, baseObjeto),
+    cifra,
     atualizacao: montarAtualizacao(ctx, env, baseObjeto),
   };
   validarConfiguracaoManutencao(config);
@@ -1205,6 +1223,7 @@ function ambienteGit(ctx) {
     GIT_OPTIONAL_LOCKS: "0",
     GIT_NO_LAZY_FETCH: "1",
     GIT_NO_REPLACE_OBJECTS: "1",
+    GIT_ALLOW_PROTOCOL: "",
     GIT_TERMINAL_PROMPT: "0",
     LC_ALL: "C",
     LANG: "C",
@@ -1219,34 +1238,62 @@ function ambienteDockerExecutor(ctx) {
   };
 }
 
+function conferirDaemonDoCompose(ctx, cfg) {
+  // O instalador entrega o registro e sua pasta à mesma conta que possui o checkout.
+  const identidade = ctx.caminhos.identidade;
+  const rotulo = "O registro da identidade legada";
+  if (ctx.raiz !== "/" && !lstatSeguro(identidade, rotulo)) return;
+  const limites = { privado: true, maxBytes: 64 * 1024 };
+  const pasta = path.dirname(identidade);
+  diretorioCustodiado(ctx, path.dirname(pasta));
+  const diretorio = exigirDiretorioCanonico(pasta, "O diretório da identidade legada");
+  const arquivo = exigirArquivoRegular(identidade, rotulo, limites);
+  const { uid } = autoridadeExecutor(ctx);
+  const outrosDonos = [diretorio.uid, arquivo.uid].filter((dono) => dono !== uid);
+  const uidCheckout = outrosDonos.length
+    ? exigirDiretorioCanonico(cfg.diretorioCompose, "O diretório do checkout operacional").uid
+    : uid;
+  if (
+    diretorio.mode & 0o022 ||
+    arquivo.nlink !== 1 ||
+    outrosDonos.some((dono) => dono !== uidCheckout)
+  ) {
+    throw erroExecutor(
+      `${rotulo} não está sob a custódia da conta esperada.`,
+      "Confira a posse e os modos do registro e de seu diretório.",
+    );
+  }
+  if (outrosDonos.length) conferirContaDoCheckout(ctx, uidCheckout);
+
+  const registrado = lerJsonRegular(identidade, rotulo, limites);
+  const daemon = executarEtapa(ctx, "docker", ["info", "--format", "{{.ID}}"], {
+    cwd: cfg.diretorioCompose,
+    timeout: 30000,
+    env: ambienteDockerExecutor(ctx),
+    ambienteExclusivo: true,
+  });
+  if (
+    registrado?.versao !== 1 ||
+    registrado?.projeto !== cfg.projeto ||
+    daemon.status !== 0 ||
+    !daemon.stdout.trim() ||
+    daemon.stdout.trim() !== registrado.daemon
+  ) {
+    throw erroExecutor(
+      "O daemon Docker local diverge da identidade legada registrada.",
+      "Preserve o par anterior e confira o daemon e o projeto efetivos.",
+    );
+  }
+}
+
 function conferirBancoDoCompose(ctx, cfg) {
+  conferirDaemonDoCompose(ctx, cfg);
   const opcoes = {
     cwd: cfg.diretorioCompose,
     timeout: 30000,
     env: ambienteDockerExecutor(ctx),
     ambienteExclusivo: true,
   };
-  // Instalações reais devem ter a identidade que o produtor legado também confere.
-  const identidade = ctx.caminhos.identidade;
-  if (ctx.raiz === "/" || lstatSeguro(identidade, "O registro da instalação")) {
-    const rotulo = "O registro da identidade legada";
-    const limites = { privado: true, maxBytes: 64 * 1024 };
-    arquivoCustodiado(ctx, identidade, rotulo, limites);
-    const registrado = lerJsonRegular(identidade, rotulo, limites);
-    const daemon = executarEtapa(ctx, "docker", ["info", "--format", "{{.ID}}"], opcoes);
-    if (
-      registrado?.versao !== 1 ||
-      registrado?.projeto !== cfg.projeto ||
-      daemon.status !== 0 ||
-      !daemon.stdout.trim() ||
-      daemon.stdout.trim() !== registrado.daemon
-    ) {
-      throw erroExecutor(
-        "O daemon Docker local diverge da identidade legada registrada.",
-        "Preserve o par anterior e confira o daemon e o projeto efetivos.",
-      );
-    }
-  }
   const args = [
     "compose",
     "--project-name",
@@ -1369,7 +1416,7 @@ function validarManifesto(dados, rotulo = "O manifesto do par do executor") {
   return dados;
 }
 
-function lerParAtivo(ctx) {
+export function lerParAtivo(ctx) {
   const caminhos = caminhosExecutor(ctx.raiz);
   if (!diretorioCustodiado(ctx, caminhos.base, { ausente: true })) return null;
   const infoAtual = lstatSeguro(caminhos.atual, "a referência atual do executor");
@@ -1593,7 +1640,7 @@ export function verificarExecutorAtivoBackup(ctx) {
   diretorioCustodiado(ctx, cfg.diretorioBackup);
   const ambiente = lerAmbienteInstalacao(ctx);
   conferirAlvoLegado(alvoBackupLegado(ctx, ambiente), cfg);
-  conferirPoliticaRemota(ambiente, cfg.remoto, cfg.arquivoRclone);
+  conferirPoliticaRemota(ctx, ambiente, cfg.remoto, cfg.arquivoRclone);
   const listaAge = valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS");
   if (listaAge) arquivoCustodiado(ctx, listaAge, "A lista de destinatários do laboratório");
   const alvo = arquivosComposeEfetivos(ctx, ambiente);
@@ -1632,6 +1679,166 @@ export function verificarExecutorAtivoBackup(ctx) {
   };
 }
 
+function contaInstaladaDoCheckout(ctx, uidCheckout) {
+  const { raiz, uid } = autoridadeExecutor(ctx);
+  const arquivo = sobRaiz(raiz, "/etc/frequenciapp/ops.env");
+  const pasta = path.dirname(arquivo);
+  const erroCustodia = () =>
+    erroExecutor(
+      "O ops.env da instalação não está sob custódia para identificar a conta do checkout.",
+      "Confira a posse, os modos e o caminho do ops.env antes de repetir.",
+    );
+  if (arquivo !== ctx.caminhos.opsEnv) throw erroCustodia();
+  diretorioCustodiado(ctx, path.dirname(pasta));
+  // O instalador entrega o diretório e os env-files à mesma conta que possui o checkout.
+  const donoAutorizado = (info) => info.uid === uid || info.uid === uidCheckout;
+  const infoPasta = exigirDiretorioCanonico(pasta, "O diretório de custódia de ops.env");
+  if (!donoAutorizado(infoPasta) || infoPasta.mode & 0o022) throw erroCustodia();
+  let descritor;
+  try {
+    descritor = fs.openSync(
+      arquivo,
+      fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
+    );
+    const info = fs.fstatSync(descritor);
+    if (
+      !info.isFile() ||
+      !donoAutorizado(info) ||
+      info.nlink !== 1 ||
+      info.mode & 0o027 ||
+      info.size > 1024 * 1024
+    ) {
+      throw erroCustodia();
+    }
+    const ops = lerEnv(fs.readFileSync(descritor, "utf8")).mapa;
+    return String(ops.get("SERVIDOR_USUARIO") ?? ctx.usuarioServico ?? "");
+  } catch {
+    throw erroCustodia();
+  } finally {
+    if (descritor !== undefined) fs.closeSync(descritor);
+  }
+}
+
+function hashObjetoGit(tipo, bytes, oid) {
+  return crypto
+    .createHash(oid.length === 40 ? "sha1" : "sha256")
+    .update(`${tipo} ${bytes.length}\0`)
+    .update(bytes)
+    .digest("hex");
+}
+
+function membrosDoCommit(git, revisao) {
+  const erroOrigem = (tipo) =>
+    erroExecutor(
+      `O objeto Git de ${tipo} não corresponde à revisão indicada.`,
+      "Confira os objetos Git locais; nenhuma fonte do checkout mutável será usada.",
+    );
+  const commit = git(["cat-file", "commit", revisao], true);
+  if (
+    commit.status !== 0 ||
+    !Buffer.isBuffer(commit.stdout) ||
+    hashObjetoGit("commit", commit.stdout, revisao) !== revisao
+  ) {
+    throw erroOrigem("commit");
+  }
+  const raiz = /^tree ([a-f0-9]+)\n/.exec(
+    commit.stdout.toString("latin1", 0, revisao.length + 6),
+  )?.[1];
+  if (raiz?.length !== revisao.length) throw erroOrigem("commit");
+
+  let limiteArvores = 4 * 1024 * 1024;
+  function lerArvore(oid) {
+    const lida = git(["ls-tree", "-z", "--full-tree", oid], true);
+    if (lida.status !== 0 || !Buffer.isBuffer(lida.stdout)) throw erroOrigem("árvore");
+    limiteArvores -= lida.stdout.length;
+    // Latin-1 mantém cada byte do nome. A listagem de Git só é usada se recompõe o OID da árvore.
+    const linhas = lida.stdout.toString("latin1").split("\0");
+    if (limiteArvores < 0 || linhas.pop() !== "") throw erroOrigem("árvore");
+    const blocos = [];
+    const nomes = new Set();
+    const entradas = linhas.map((linha) => {
+      const registro =
+        /^(040000|100644|100755|120000|160000) (tree|blob|commit) ([a-f0-9]+)\t([^/]+)$/.exec(
+          linha,
+        );
+      if (!registro) throw erroOrigem("árvore");
+      const [, modo, tipo, objeto, nome] = registro;
+      const esperado = modo === "040000" ? "tree" : modo === "160000" ? "commit" : "blob";
+      if (tipo !== esperado || objeto.length !== revisao.length || nomes.has(nome))
+        throw erroOrigem("árvore");
+      nomes.add(nome);
+      blocos.push(
+        Buffer.from(`${modo.replace(/^0/, "")} ${nome}\0`, "latin1"),
+        Buffer.from(objeto, "hex"),
+      );
+      return { modo, oid: objeto, nome: Buffer.from(nome, "latin1").toString("utf8") };
+    });
+    if (hashObjetoGit("tree", Buffer.concat(blocos), oid) !== oid) throw erroOrigem("árvore");
+    return entradas;
+  }
+
+  const modulo = lerArvore(raiz).find(
+    ({ nome, modo }) => nome === "manutencao" && modo === "040000",
+  );
+  const membros = [];
+  const pastas = modulo ? [{ oid: modulo.oid, prefixo: "" }] : [];
+  while (pastas.length) {
+    const { oid, prefixo } = pastas.pop();
+    for (const entrada of lerArvore(oid)) {
+      if (
+        [".", "..", ".git"].includes(entrada.nome) ||
+        /[\\\u0000-\u001f\ufffd]/.test(entrada.nome) ||
+        ["120000", "160000"].includes(entrada.modo)
+      ) {
+        throw erroExecutor(
+          "A revisão contém um membro não regular no módulo manutencao.",
+          "Publique uma revisão com os arquivos do módulo versionados diretamente no Git.",
+        );
+      }
+      const nome = prefixo + entrada.nome;
+      if (entrada.modo === "040000") pastas.push({ oid: entrada.oid, prefixo: `${nome}/` });
+      else membros.push({ oid: entrada.oid, nome });
+    }
+  }
+  if (!membros.some(({ nome }) => nome === "go.mod")) {
+    throw erroExecutor(
+      "A revisão do executor não contém manutencao/go.mod.",
+      "Confira os arquivos versionados do módulo.",
+    );
+  }
+  return membros;
+}
+
+function conferirContaDoCheckout(ctx, uidCheckout) {
+  const conta = contaInstaladaDoCheckout(ctx, uidCheckout);
+  if (!/^[a-z_][a-z0-9_-]*[$]?$/.test(conta)) {
+    throw erroExecutor(
+      "Não foi possível identificar a conta do checkout.",
+      "Confira a conta de serviço do instalador.",
+    );
+  }
+  const consultarConta = (flag) =>
+    executarEtapa(ctx, "id", [flag, "--", conta], {
+      timeout: 5000,
+      env: ambienteGit(ctx),
+      ambienteExclusivo: true,
+    });
+  const uid = consultarConta("-u");
+  const gid = consultarConta("-g");
+  if (
+    uid.status !== 0 ||
+    uid.stdout.trim() !== String(uidCheckout) ||
+    gid.status !== 0 ||
+    !/^\d+$/.test(gid.stdout.trim())
+  ) {
+    throw erroExecutor(
+      "O checkout não pertence à conta autorizada a fornecer o código do executor.",
+      "Confira a conta operacional e a origem do checkout; não libere safe.directory globalmente.",
+    );
+  }
+  return gid.stdout.trim();
+}
+
 function resolverFonteExecutor(ctx) {
   const appDir = path.resolve(ctx.caminhos.appDir);
   const checkout = exigirDiretorioCanonico(appDir, "O diretório do checkout operacional");
@@ -1646,37 +1853,17 @@ function resolverFonteExecutor(ctx) {
   const ambiente = ambienteGit(ctx);
   let prefixo = [];
   if (checkout.uid !== process.geteuid()) {
-    const conta = String(ctx.usuarioServico ?? "");
-    if (process.geteuid() !== 0 || !/^[a-z_][a-z0-9_-]*[$]?$/.test(conta)) {
+    if (process.geteuid() !== 0) {
       throw erroExecutor(
         "Não foi possível identificar a conta do checkout.",
         "Confira a conta de serviço do instalador.",
       );
     }
-    const consultarConta = (flag) =>
-      executarEtapa(ctx, "id", [flag, "--", conta], {
-        timeout: 5000,
-        env: ambiente,
-        ambienteExclusivo: true,
-      });
-    const uid = consultarConta("-u");
-    const gid = consultarConta("-g");
-    if (
-      uid.status !== 0 ||
-      uid.stdout.trim() !== String(checkout.uid) ||
-      gid.status !== 0 ||
-      !/^\d+$/.test(gid.stdout.trim())
-    ) {
-      throw erroExecutor(
-        "O checkout não pertence à conta autorizada a fornecer o código do executor.",
-        "Confira a conta operacional e a origem do checkout; não libere safe.directory globalmente.",
-      );
-    }
     prefixo = [
       "--reuid",
-      uid.stdout.trim(),
+      String(checkout.uid),
       "--regid",
-      gid.stdout.trim(),
+      conferirContaDoCheckout(ctx, checkout.uid),
       "--clear-groups",
       "--",
       "git",
@@ -1719,51 +1906,20 @@ function resolverFonteExecutor(ctx) {
       "Confira se os objetos do commit estão presentes. O instalador não altera o checkout da aplicação.",
     );
   }
-  const arvore = git(["ls-tree", "-r", "-z", revisao, "--", "manutencao"], true);
-  const registros = String(arvore.stdout ?? "")
-    .split("\0")
-    .filter(Boolean);
-  const membros = registros.map((linha) => {
-    const membro = /^100(?:644|755) blob ([0-9a-f]{40}|[0-9a-f]{64})\tmanutencao\/(.+)$/.exec(
-      linha,
-    );
-    if (
-      !membro ||
-      membro[1].length !== revisao.length ||
-      membro[2]
-        .split("/")
-        .some((parte) => !parte || parte === "." || parte === ".." || parte === ".git") ||
-      /[\\\u0000-\u001f\ufffd]/.test(membro[2])
-    ) {
-      throw erroExecutor(
-        "A revisão contém um membro não regular no módulo manutencao.",
-        "Publique uma revisão com os arquivos do módulo versionados diretamente no Git.",
-      );
-    }
-    return { oid: membro[1], nome: membro[2] };
-  });
-  if (arvore.status !== 0 || !membros.some(({ nome }) => nome === "go.mod")) {
-    throw erroExecutor(
-      "A revisão do executor não contém manutencao/go.mod.",
-      "Confira os arquivos versionados do módulo.",
-    );
-  }
-  return { revisao, git, membros };
+  return { revisao, git, membros: membrosDoCommit(git, revisao) };
 }
 
 function materializarFonteExecutor(fonte, destino) {
-  const algoritmo = fonte.revisao.length === 40 ? "sha1" : "sha256";
   let total = 0;
   for (const { oid, nome } of fonte.membros) {
     const lido = fonte.git(["cat-file", "blob", oid], true);
     const bytes = Buffer.from(lido.stdout ?? "");
-    const hash = crypto
-      .createHash(algoritmo)
-      .update(`blob ${bytes.length}\0`)
-      .update(bytes)
-      .digest("hex");
     total += bytes.length;
-    if (lido.status !== 0 || hash !== oid || total > 32 * 1024 * 1024) {
+    if (
+      lido.status !== 0 ||
+      hashObjetoGit("blob", bytes, oid) !== oid ||
+      total > 32 * 1024 * 1024
+    ) {
       throw erroExecutor(
         "Os bytes da fonte do executor não correspondem à revisão indicada ou excedem o limite.",
         "Confira os objetos Git locais; nenhuma fonte do checkout mutável será usada.",
@@ -1923,7 +2079,7 @@ function compilarExecutor(ctx, fonte, arquitetura) {
       "-trimpath",
       "-buildvcs=false",
       "-ldflags",
-      `-X main.revisao=${fonte.revisao}`,
+      `-X main.revisao=${fonte.revisao} -X main.revisaoBinaria=${fonte.revisao}`,
       "-o",
       `/saida/${NOME_BINARIO_EXECUTOR}`,
       "./cmd/frequenciapp-manutencao",
@@ -2044,7 +2200,7 @@ function snapshotCron(ctx) {
   }
 }
 
-function adquirirTravaManutencao(ctx, caminho) {
+function adquirirTravaManutencao(ctx, caminho, anterior) {
   if (typeof ctx.deps?.adquirirTravaManutencao === "function") {
     return ctx.deps.adquirirTravaManutencao(caminho);
   }
@@ -2059,6 +2215,7 @@ function adquirirTravaManutencao(ctx, caminho) {
       info.uid !== uid ||
       info.nlink !== 1n ||
       (info.mode & 0o777n) !== 0o600n ||
+      (anterior && (info.dev !== anterior.dev || info.ino !== anterior.ino)) ||
       info.dev !== nome.dev ||
       info.ino !== nome.ino
     ) {
@@ -2073,7 +2230,8 @@ function adquirirTravaManutencao(ctx, caminho) {
       arquivoCustodiado(ctx, caminho, "A trava de manutenção", { modoPrivado: true });
     }
     const { O_CREAT, O_RDWR, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
-    descritor = fs.openSync(caminho, O_CREAT | O_RDWR | O_NOFOLLOW | O_NONBLOCK, 0o600);
+    const criar = anterior ? 0 : O_CREAT;
+    descritor = fs.openSync(caminho, criar | O_RDWR | O_NOFOLLOW | O_NONBLOCK, 0o600);
     verificar();
     const resultado = spawnSync("flock", ["-w", "30", "-x", "3"], {
       env: ambienteMinimo(ctx),
@@ -2143,6 +2301,7 @@ export function executarParExecutor(ctx, opcoes = {}) {
           "Preserve o par anterior e revise o diretório de versões.",
         );
       }
+      verificarElf(binarioBytes, arquiteturaGo(ctx).elf);
       acoes.push(acao("Reutiliza o binário do par ativo sem recompilar", null, false));
     } else {
       fonte = resolverFonteExecutor(ctx);
@@ -2168,7 +2327,11 @@ export function executarParExecutor(ctx, opcoes = {}) {
       return { acoes, avisos, detalhes };
     }
     const cronInicial = snapshotCron(ctx);
+    const travaAnterior = parAtivo
+      ? lstatSeguro(configuracao.caminhoTrava, "a trava do par ativo", { bigint: true })
+      : null;
     if (!somenteConfig) {
+      conferirDaemonDoCompose(ctx, configuracao);
       binarioBytes = compilarExecutor(ctx, fonte, arquiteturaGo(ctx));
       binarioSha = hashConteudo(binarioBytes);
       acoes.push(
@@ -2190,7 +2353,7 @@ export function executarParExecutor(ctx, opcoes = {}) {
     garantirDiretorioExecutor(ctx, configuracao.diretorioEstado, "o estado próprio do executor");
     diretorioCustodiado(ctx, configuracao.diretorioEstado, { privado: true });
     sincronizarDiretorio(path.dirname(configuracao.diretorioEstado), { estrita: true });
-    trava = adquirirTravaManutencao(ctx, configuracao.caminhoTrava);
+    trava = adquirirTravaManutencao(ctx, configuracao.caminhoTrava, travaAnterior);
 
     const atualSobTrava = lerParAtivo(ctx);
     if (
@@ -2288,6 +2451,7 @@ export function executarParExecutor(ctx, opcoes = {}) {
       // A versão visível pode vir de um rename cuja sincronização falhou.
       sincronizarDiretorio(versaoDir, { estrita: true });
       sincronizarDiretorio(caminhos.versoes, { estrita: true });
+      if (!atualSobTrava) sincronizarDiretorio(caminhos.base, { estrita: true });
       sincronizarDiretorio(path.dirname(caminhos.base), { estrita: true });
     } catch {
       throw erroExecutor(
@@ -2394,21 +2558,5 @@ export function executarParExecutor(ctx, opcoes = {}) {
         trava.liberar();
       } catch {}
     }
-  }
-}
-
-export function configuracaoAtualExecutor(ctx) {
-  try {
-    const par = lerParAtivo(ctx);
-    if (!par) return null;
-    return {
-      diretorio: par.diretorio,
-      binario: par.binarioCaminho,
-      config: par.configCaminho,
-      manifesto: path.join(par.diretorio, NOME_MANIFESTO_EXECUTOR),
-      revisao: par.manifesto.revisao,
-    };
-  } catch {
-    return null;
   }
 }

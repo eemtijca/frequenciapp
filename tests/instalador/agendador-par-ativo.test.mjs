@@ -239,6 +239,7 @@ function criarCtx(raiz, { configuracao = {}, par = null, estagioCron } = {}) {
         return ok("1000\n");
       }
       if (nome === "setpriv") return ok();
+      if (nome === "rclone" && argumentos.at(-1) === "listremotes") return ok("destino:\n");
       if (nome === "docker" && argumentos[0] === "compose" && argumentos.includes("--format")) {
         return ok(
           JSON.stringify({
