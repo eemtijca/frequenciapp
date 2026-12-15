@@ -4,9 +4,12 @@ set -Eeuo pipefail
 umask 077
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-# Somente dentro de bwrap rootless: --unshare-all --uid 0 --gid 0 --proc /proc,
-# tmpfs próprios em /etc, /run, /var/spool/cron e /lab. Projete só ferramentas e
-# arquivos sintéticos de conta/PAM. Não monte a raiz, homes, sockets ou dados do host.
+# Somente em raiz privada (tmpfs), com namespaces de usuário, PID, montagem e rede
+# descartáveis e tmpfs próprios em /etc, /run e /var/spool/cron. Projete só ferramentas
+# e arquivos sintéticos de conta/PAM. Não monte a raiz, homes, sockets ou dados do host.
+# No modo marcador, /lab é tmpfs. No modo postgres, crie um diretório descartável
+# privado (0700) e vazio em disco e monte-o em /lab com bind privado, rw,nodev,nosuid.
+# O Go exige estado persistente. Não faça montagens dentro de /lab.
 # Prepare a massa de instalador-par.sh até antes do primeiro backup (PG 17, age e
 # rclone local). Sem socket do Engine: no recorte PG, use apenas transporte dublê
 # ligado ao PostgreSQL sintético por Unix; sem listeners IP. Chame agendador.executar
@@ -15,14 +18,26 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # escrevem cron-par:agenda:0, cron-par:planilhas:0 e cron-par:certificado:0 em stdout.
 # O modo marcador espera cron-par:backup:0 de um binário sentinela; não prova PG.
 # No modo postgres, forneça compose-renderizado.json do preparo separado. O ensaio
-# não aplica, sobe app nem chama o migrador. Compare dados, volume e histórico antes
-# e depois no mesmo ensaio de PG, conforme a sonda de restauração já existente.
+# não aplica, sobe app nem chama o migrador. Compare dados, diretório PGDATA e histórico
+# antes e depois. PG nativo não comprova a preservação de um volume do Engine.
 
 falhar() { printf 'FALHA: %s\n' "$1" >&2; exit 1; }
 tmpfs_proprio() {
   awk -v alvo="$1" '$4 == "/" && $5 == alvo {
     for (i = 7; i < NF; i++) if ($i == "-" && $(i+1) == "tmpfs") ok=1
   } END { exit !ok }' /proc/self/mountinfo
+}
+lab_persistente() {
+  [[ ! -L /lab && $(stat -c '%u:%a' -- /lab) == 0:700 ]] &&
+    awk '$5 ~ /^\/lab\// { invalido=1 }
+      $5 == "/lab" {
+        n++
+        if ($4 == "/" || $6 !~ /(^|,)rw(,|$)/ || $6 !~ /(^|,)nodev(,|$)/ ||
+          $6 !~ /(^|,)nosuid(,|$)/) invalido=1
+        for (i = 7; i < NF && $i != "-"; i++)
+          if ($i ~ /^(shared|master|propagate_from):/) invalido=1
+        if ($i == "-" && $(i+1) != "tmpfs" && $(i+1) != "ramfs") disco=1
+      } END { exit (n != 1 || !disco || invalido) }' /proc/self/mountinfo
 }
 
 [[ $# == 2 && ( $2 == marcador || $2 == postgres ) ]] ||
@@ -32,9 +47,14 @@ MODO=$2
 [[ $EUID == 0 ]] || falhar 'Exige root interno de um namespace de usuário sem privilégios.'
 read -r interno externo faixa </proc/self/uid_map
 [[ $interno == 0 && $externo != 0 && $faixa == 1 ]] || falhar 'Mapeamento de UID não descartável.'
-for alvo in / /etc /run /var/spool/cron /lab; do
+for alvo in / /etc /run /var/spool/cron; do
   tmpfs_proprio "$alvo" || falhar "Falta tmpfs próprio para $alvo."
 done
+if [[ $MODO == marcador ]]; then
+  tmpfs_proprio /lab || falhar 'Falta tmpfs próprio para /lab.'
+else
+  lab_persistente || falhar 'Falta bind privado e persistente em /lab, sem submontagens.'
+fi
 awk -F: 'NR > 2 { gsub(/ /, "", $1); if ($1 != "lo") exit 1 }' /proc/net/dev ||
   falhar 'A rede do namespace não é isolada.'
 for tabela in /proc/net/{tcp,tcp6,udp,udp6}; do
