@@ -1668,6 +1668,34 @@ describe("aplicar do perfil simples", () => {
     assert.equal("agendador" in regravada, false);
   });
 
+  it("recusa trava legada em árvore protegida antes de reconfigurar a instalação", () => {
+    const { raiz, senhaAdmin } = prepararRaiz();
+    const config = path.join(raiz, "etc/frequenciapp");
+    const protegido = path.join(raiz, "var/lib/frequenciapp-manutencao");
+    fs.mkdirSync(config, { recursive: true });
+    fs.mkdirSync(protegido, { recursive: true, mode: 0o700 });
+    const pendencia = path.join(protegido, "tentativa-pendente.json");
+    fs.writeFileSync(pendencia, '{"sintetico":true}\n', { mode: 0o600 });
+    fs.writeFileSync(path.join(config, "ops.env"), `SERVIDOR_LOCK_DIR=${protegido}\n`, {
+      mode: 0o600,
+    });
+    const inode = fs.statSync(pendencia).ino;
+    const chamadas = [];
+    const resultado = executar(
+      argumentos(raiz, senhaAdmin),
+      criarDeps({ raiz, cenario: cenarioPadrao(), chamadas }),
+    );
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /trava.*outra custódia/);
+    assert.deepEqual(
+      resultado.json.etapas.map(({ id }) => id),
+      ["preflight"],
+    );
+    assert.equal(fs.statSync(pendencia).ino, inode);
+    assert.equal(fs.readFileSync(pendencia, "utf8"), '{"sintetico":true}\n');
+    assert.equal(fs.existsSync(path.join(raiz, "var/log/frequenciapp")), false);
+  });
+
   it("recusa cron de atualização armado antes de Compose e preserva a agenda", () => {
     const { raiz, senhaAdmin } = prepararRaiz();
     const cron = path.join(raiz, "etc/cron.d/frequenciapp");
