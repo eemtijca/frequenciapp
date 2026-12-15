@@ -269,6 +269,7 @@ export function executarEtapa(ctx, comando, argumentos = [], opcoes = {}) {
     timeout: opcoes.timeout ?? 120000,
     maxBuffer: 4 * 1024 * 1024,
     env: ambiente,
+    ...(opcoes.cwd !== undefined ? { cwd: opcoes.cwd } : {}),
     ...(opcoes.uid !== undefined ? { uid: opcoes.uid, gid: opcoes.gid } : {}),
   });
   const normalizado = {

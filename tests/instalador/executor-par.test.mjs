@@ -66,6 +66,7 @@ function cenarios(extras = {}) {
     versaoFalha: false,
     comandos: ["situacao", "backup", "verificar", "restaurar", "validar-config", "versao"],
     validarFalha: false,
+    modeloBanco: { POSTGRES_DB: "frequencia", POSTGRES_USER: "frequencia" },
     situacaoFalha: false,
     gitSujo: false,
     gitCommit: COMMIT,
@@ -215,6 +216,14 @@ function simular(contexto, comando, argumentos) {
       cenario.imagemPresente = true;
       return ok("pulled\n");
     }
+    if (argumentos[0] === "compose" && argumentos.includes("--format")) {
+      return ok(
+        JSON.stringify({
+          name: argumentos[argumentos.indexOf("--project-name") + 1],
+          services: { db: { environment: cenario.modeloBanco } },
+        }),
+      );
+    }
     if (argumentos[0] === "run") {
       if (cenario.buildFalha) return falha("falha sintética de compilação");
       const volumes = [];
@@ -265,7 +274,18 @@ function simular(contexto, comando, argumentos) {
       });
     }
     if (args[0] === "validar-config" && args.includes("--json")) {
-      if (cenario.validarFalha) return falha("configuração inválida");
+      if (cenario.validarFalha)
+        return {
+          status: 2,
+          stderr: "marcador privado sintético",
+          stdout: JSON.stringify({
+            esquema: 1,
+            comando: "validar-config",
+            ok: false,
+            motivo: "instalacao_ausente",
+            mensagem: "marcador privado sintético",
+          }),
+        };
       validacoes.push({ comando: args[0], config: args[args.indexOf("--config") + 1] });
       return respostaJson("validar-config", { config: args[args.indexOf("--config") + 1] });
     }
@@ -273,6 +293,9 @@ function simular(contexto, comando, argumentos) {
       if (cenario.situacaoFalha) return falha("situação recusada");
       validacoes.push({ comando: args[0], config: args[args.indexOf("--config") + 1] });
       return respostaJson("situacao", { quantidade: 0 });
+    }
+    if (args[0] === "backup" && args.includes("--simular")) {
+      return respostaJson("backup", { simulado: true });
     }
   }
   return ok("");
@@ -374,6 +397,41 @@ after(() => {
 });
 
 describe("configuração pt-BR do executor", () => {
+  it("recusa o modo URL ou a perda de uma cópia externa obrigatória", () => {
+    for (const [ops, motivo] of [
+      [["BACKUP_MODO=url"], /modo.*compose/],
+      [["BACKUP_EXIGIR_REMOTO=true", "BACKUP_REMOTO="], /destino remoto obrigatório/],
+      [["BACKUP_EXIGIR_REMOTO=true", "BACKUP_VERIFICAR_REMOTO=false"], /verificação do remoto/],
+    ]) {
+      const { raiz } = prepararRaiz({ ops });
+      const { deps, chamadas } = criarDeps({ raiz });
+      const resultado = executarCli(argumentosExecutor(["--simular"]), deps);
+      assert.equal(resultado.codigo, 7);
+      assert.match(JSON.stringify(resultado.json.erros), motivo);
+      assert.equal(chamadas.length, 0);
+    }
+  });
+
+  it("não reduz a lista de destinatários de um arquivo age", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(path.join(caminhos.configDir, "age.txt"), "age1destinoum\nage1destinodois\n");
+    const { deps } = criarDeps({ raiz });
+    const resultado = executarCli(argumentosExecutor(["--simular"]), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /preserva.*destinatário/);
+  });
+
+  it("recusa seletor GPG sem fingerprint completo", () => {
+    const { raiz, caminhos } = prepararRaiz({
+      ops: ["BACKUP_CRIPTOGRAFIA=gpg", "BACKUP_GPG_DESTINATARIO=operador@example.invalid"],
+    });
+    assert.throws(
+      () =>
+        montarConfiguracaoManutencao(opcoesContextoConfiguracao(raiz, caminhos), { base: null }),
+      /fingerprint completo/,
+    );
+  });
+
   it("mapeia o ambiente legado, composição efetiva, cifra age e atualização", () => {
     const { raiz, caminhos } = prepararRaiz({
       arquivos: [
@@ -760,6 +818,34 @@ describe("build e publicação do executor", () => {
 });
 
 describe("par versionado e somente configuração", () => {
+  it("recusa nome ou usuário divergente do serviço Compose renderizado", () => {
+    for (const modeloBanco of [
+      { POSTGRES_DB: "outra_base", POSTGRES_USER: "frequencia" },
+      { POSTGRES_DB: "frequencia", POSTGRES_USER: "outra_conta" },
+    ]) {
+      const { raiz } = prepararRaiz();
+      const { deps, validacoes } = criarDeps({ raiz, cenario: cenarios({ modeloBanco }) });
+      const resultado = executarCli(argumentosExecutor(), deps);
+      assert.equal(resultado.codigo, 7);
+      assert.match(JSON.stringify(resultado.json.erros), /nome ou usuário do banco.*Compose/);
+      assert.deepEqual(validacoes, []);
+      assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+    }
+  });
+
+  it("mantém o par quando o nome ou usuário legado diverge da configuração já publicada", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    publicarInicial({ raiz });
+    const anterior = estadoAtivo(raiz);
+    escrever(caminhos.appEnv, "POSTGRES_DB=frequencia\nPOSTGRES_USER=outra_conta\n");
+    const { deps, chamadas } = criarDeps({ raiz });
+    const resultado = executarCli(argumentosExecutor(["--somente-config"]), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /identidade do backup legado/);
+    assert.equal(chamadas.length, 0);
+    assert.equal(estadoAtivo(raiz).versaoId, anterior.versaoId);
+  });
+
   it("preserva versões, aplica respostas explícitas e conserva valores do operador", () => {
     const { raiz, caminhos } = prepararRaiz();
     const inicial = publicarInicial({ raiz });
@@ -812,13 +898,14 @@ describe("par versionado e somente configuração", () => {
   });
 
   it("migra configuração sem chave nova preservando os valores existentes", () => {
-    const { raiz } = prepararRaiz();
+    const { raiz, caminhos } = prepararRaiz();
     publicarInicial({ raiz });
     const ativo = estadoAtivo(raiz);
     const configCaminho = path.join(ativo.diretorio, "manutencao.json");
     const migrada = { ...ativo.config, esquema: 0 };
     delete migrada.usuarioRestauracao;
     migrada.usuarioBanco = "coordenacao";
+    escrever(caminhos.appEnv, "POSTGRES_DB=frequencia\nPOSTGRES_USER=coordenacao\n");
     escrever(configCaminho, `${JSON.stringify(migrada, null, 2)}\n`, 0o600);
     const manifesto = {
       ...ativo.manifesto,
@@ -830,7 +917,13 @@ describe("par versionado e somente configuração", () => {
       0o600,
     );
     const chamadas = [];
-    const deps = criarDeps({ raiz, chamadas }).deps;
+    const deps = criarDeps({
+      raiz,
+      chamadas,
+      cenario: cenarios({
+        modeloBanco: { POSTGRES_DB: "frequencia", POSTGRES_USER: "coordenacao" },
+      }),
+    }).deps;
     const resultado = executarCli(
       argumentosExecutor(["--somente-config", "--habilitar-atualizacoes"]),
       deps,
@@ -928,6 +1021,8 @@ describe("atomicidade, trava e interrupções", () => {
     );
     assert.equal(resultado.codigo, 7);
     assert.match(JSON.stringify(resultado.json.erros), /validar-config/);
+    assert.match(JSON.stringify(resultado.json.erros), /serviço do banco não está em execução/);
+    assert.doesNotMatch(JSON.stringify(resultado.json.erros), /marcador privado/);
     assert.equal(estadoAtivo(raiz).versaoId, novo.versaoId);
   });
 

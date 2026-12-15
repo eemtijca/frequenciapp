@@ -411,71 +411,63 @@ export function arquivosComposeEfetivos(ctx, ambiente) {
   return resolvidos;
 }
 
-function lerRecipienteAgeDeArquivo(caminho) {
+function lerDestinatarioAgeDeArquivo(caminho, pin) {
   exigirArquivoRegular(caminho, "O arquivo de destinatários age", { maxBytes: 1024 * 1024 });
   let conteudo;
   try {
-    conteudo = fs.readFileSync(caminho, "utf8");
+    conteudo = fs.readFileSync(caminho);
   } catch {
     throw erroExecutor(
       "Não foi possível ler o arquivo de destinatários age.",
       "Confira a permissão do arquivo indicado em BACKUP_AGE_DESTINATARIOS.",
     );
   }
-  const linhas = conteudo.split(/\r?\n/);
-  for (const linha of linhas) {
-    const valor = linha.trim();
-    if (!valor || valor.startsWith("#")) continue;
-    if (REGEX_AGE.test(valor)) return valor;
+  if (pin && (!REGEX_SHA256.test(pin) || hashConteudo(conteudo) !== pin)) {
+    throw erroExecutor(
+      "O arquivo de destinatários age diverge do pin SHA-256 do ops.env.",
+      "Confira BACKUP_AGE_DESTINATARIOS e BACKUP_AGE_DESTINATARIOS_SHA256.",
+    );
   }
-  throw erroExecutor(
-    "O arquivo de destinatários age não contém uma chave pública age1 válida.",
-    "Informe um arquivo com a chave pública age antes de repetir.",
+  const destinatarios = new Set(
+    conteudo
+      .toString("utf8")
+      .split(/\r?\n/)
+      .map((linha) => linha.trim())
+      .filter((linha) => linha && !linha.startsWith("#")),
   );
+  const [destinatario] = destinatarios;
+  if (destinatarios.size !== 1 || !REGEX_AGE.test(destinatario ?? "")) {
+    throw erroExecutor(
+      "O esquema do executor só preserva um destinatário age1 por configuração.",
+      "Não reduza a lista existente: mantenha o produtor anterior se a custódia não couber no par.",
+    );
+  }
+  return destinatario;
 }
 
 function destinatarioAge(ctx, base, ambiente) {
-  let origem = "";
-  if (campoExplicitado(ctx, "destinatariosAge")) {
-    origem = String(valorConfiguracao(ctx, "destinatariosAge", "")).trim();
-  } else if (
-    base?.cifra?.tipo === "age" &&
-    typeof base.cifra.destinatario === "string" &&
-    base.cifra.destinatario
-  ) {
-    return base.cifra.destinatario;
-  } else {
-    origem =
-      valorEnv(ambiente, "BACKUP_AGE_DESTINATARIO", "") ||
-      valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS", "") ||
-      String(valorConfiguracao(ctx, "destinatariosAge", "")).trim();
-  }
+  const explicito = campoExplicitado(ctx, "destinatariosAge");
+  const arquivoLegado = valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS", "");
+  const anterior = base?.cifra?.tipo === "age" ? base.cifra.destinatario : "";
+  const origem = explicito
+    ? String(valorConfiguracao(ctx, "destinatariosAge", "")).trim()
+    : arquivoLegado || anterior || valorEnv(ambiente, "BACKUP_AGE_DESTINATARIO", "");
   if (!origem) {
     throw erroExecutor(
       "A cifra age exige um destinatário age1.",
       "Informe --destinatarios-age ou BACKUP_AGE_DESTINATARIOS com uma chave pública age.",
     );
   }
-  if (REGEX_AGE.test(origem)) return origem;
+  if ((explicito || !arquivoLegado) && REGEX_AGE.test(origem)) return origem;
   if (!path.isAbsolute(origem)) {
     throw erroExecutor(
       "O arquivo de destinatários age precisa usar caminho absoluto.",
       "Ajuste --destinatarios-age ou BACKUP_AGE_DESTINATARIOS.",
     );
   }
-  const recipiente = lerRecipienteAgeDeArquivo(origem);
-  if (!campoExplicitado(ctx, "destinatariosAge")) {
-    const pin = valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS_SHA256", "");
-    if (pin) {
-      if (!REGEX_SHA256.test(pin) || sha256Arquivo(origem) !== pin) {
-        throw erroExecutor(
-          "O arquivo de destinatários age diverge do pin SHA-256 do ops.env.",
-          "Confira BACKUP_AGE_DESTINATARIOS e BACKUP_AGE_DESTINATARIOS_SHA256.",
-        );
-      }
-    }
-  }
-  return recipiente;
+  const pin = !explicito ? valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS_SHA256", "") : "";
+  const destinatario = lerDestinatarioAgeDeArquivo(origem, pin);
+  return !explicito && anterior ? anterior : destinatario;
 }
 
 function normalizarDestinatarioGpg(valor) {
@@ -504,9 +496,9 @@ function destinatarioGpg(ctx, base, ambiente) {
       String(valorConfiguracao(ctx, "destinatarioGpg", "")).trim();
   }
   const destinatario = normalizarDestinatarioGpg(valor);
-  if (!destinatario || /[\u0000-\u001F\u007F]/.test(destinatario)) {
+  if (!/^(?:[A-F0-9]{40}|[A-F0-9]{64})$/.test(destinatario)) {
     throw erroExecutor(
-      "A cifra gpg exige um destinatário válido.",
+      "A cifra gpg exige o fingerprint completo do destinatário.",
       "Informe --destinatario-gpg ou BACKUP_GPG_DESTINATARIO com o fingerprint completo.",
     );
   }
@@ -702,94 +694,93 @@ function valorCaminhoAbsoluto(valor, rotulo) {
   return path.normalize(texto);
 }
 
-function lerConfiguracaoAtivaBruta(ctx) {
-  const caminhos = caminhosExecutor(ctx.raiz);
-  const infoAtual = lstatSeguro(caminhos.atual, "a referência atual do executor");
-  if (!infoAtual) return null;
-  if (!infoAtual.isSymbolicLink()) {
+function alvoBackupLegado(ctx, env) {
+  if (valorEnv(env, "BACKUP_MODO", "compose") !== "compose") {
     throw erroExecutor(
-      "A referência atual do executor precisa ser um link simbólico.",
-      "Preserve o diretório de versões e revise o caminho atual.",
+      "O executor só representa o backup legado em modo compose.",
+      "Mantenha o produtor anterior para o modo url; o instalador não troca o alvo por padrão.",
     );
   }
-  let real;
-  try {
-    real = fs.realpathSync(caminhos.atual);
-  } catch {
+  for (const [chave, esperado] of [
+    ["COMPOSE_DIR", ctx.caminhos.appDir],
+    ["APP_ENV_FILE", ctx.caminhos.appEnv],
+    ["OPS_ENV_FILE", ctx.caminhos.opsEnv],
+  ]) {
+    const valor = valorEnv(env, chave, esperado);
+    if (valor !== esperado) {
+      throw erroExecutor(
+        `O executor não representa a instalação com ${chave} divergente.`,
+        "Preserve a configuração legada e confira os caminhos efetivos do Compose.",
+      );
+    }
+  }
+  return {
+    projeto: valorEnv(env, "COMPOSE_PROJECT_NAME", ctx.caminhos.projetoCompose || "frequenciapp"),
+    servicoBanco: valorEnv(env, "SERVIDOR_SERVICO_DB", "db"),
+    nomeBanco: valorEnv(env, "POSTGRES_DB", "frequencia"),
+    usuarioBanco: valorEnv(env, "POSTGRES_USER", "frequencia"),
+  };
+}
+
+function conferirAlvoLegado(alvo, configuracao) {
+  if (
+    Object.keys(alvo).some(
+      (chave) => Object.hasOwn(configuracao, chave) && alvo[chave] !== configuracao[chave],
+    )
+  ) {
     throw erroExecutor(
-      "A referência atual do executor está quebrada.",
-      "Preserve o diretório de versões e revise o par ativo.",
+      "O par diverge da identidade do backup legado (projeto, serviço, banco ou usuário).",
+      "Preserve o par anterior, confira o produtor efetivo e não redirecione o backup automaticamente.",
     );
   }
-  const info = lstatSeguro(real, "o diretório do par ativo");
-  if (!info || info.isSymbolicLink() || !info.isDirectory()) {
+}
+
+function conferirPoliticaRemota(env, remoto, arquivoRclone) {
+  if (!booleanoEnv(env, "BACKUP_EXIGIR_REMOTO", false)) return;
+  if (!remoto || !arquivoRclone) {
     throw erroExecutor(
-      "O par ativo do executor não é um diretório regular.",
-      "Preserve o diretório de versões e revise o link atual.",
+      "A política legada define um destino remoto obrigatório, mas ele não está configurado no par.",
+      "Mantenha BACKUP_REMOTO e BACKUP_RCLONE_CONFIG válidos antes de repetir.",
     );
   }
-  const configCaminho = path.join(real, NOME_CONFIG_EXECUTOR);
-  const config = lerJsonRegular(configCaminho, "A configuração do executor ativo", {
-    modoPrivado: true,
-    maxBytes: LIMITE_CONFIG_MANUTENCAO,
-  });
-  if (!config || typeof config !== "object" || Array.isArray(config)) {
+  if (!booleanoEnv(env, "BACKUP_VERIFICAR_REMOTO", true)) {
     throw erroExecutor(
-      "A configuração do executor ativo é inválida.",
-      "Preserve o par anterior e revise o diretório de versões.",
+      "A política legada exige verificação do remoto obrigatório.",
+      "Preserve BACKUP_VERIFICAR_REMOTO=true para preparar o par.",
     );
   }
-  if (config.esquema !== undefined && config.esquema !== 0 && config.esquema !== 1) {
-    throw erroExecutor(
-      "A configuração do executor ativo usa um esquema desconhecido.",
-      "Atualize o instalador ou preserve o par anterior.",
-    );
-  }
-  return config;
 }
 
 export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
   const env = ambiente ?? lerAmbienteInstalacao(ctx);
-  const baseAtiva = base === undefined ? lerConfiguracaoAtivaBruta(ctx) : base;
+  const baseAtiva = base === undefined ? lerParAtivo(ctx)?.configuracao : base;
   const baseObjeto =
     baseAtiva && typeof baseAtiva === "object" && !Array.isArray(baseAtiva) ? baseAtiva : {};
   const appDir = path.resolve(ctx.caminhos.appDir);
   exigirDiretorioCanonico(appDir, "O diretório Compose");
   const configDir = path.dirname(path.resolve(ctx.caminhos.appEnv));
 
-  const projeto = String(
-    baseObjeto.projeto ||
-      valorEnv(env, "COMPOSE_PROJECT_NAME", "") ||
-      ctx.caminhos.projetoCompose ||
-      "frequenciapp",
-  ).trim();
+  const alvo = alvoBackupLegado(ctx, env);
+  conferirAlvoLegado(alvo, baseObjeto);
+  const { projeto, servicoBanco, nomeBanco, usuarioBanco } = alvo;
   if (!REGEX_PROJETO.test(projeto)) {
     throw erroExecutor(
       "O projeto Compose gerado é inválido.",
       "Defina COMPOSE_PROJECT_NAME compatível com o Compose.",
     );
   }
-  const servicoBanco = String(
-    baseObjeto.servicoBanco || valorEnv(env, "SERVIDOR_SERVICO_DB", "") || "db",
-  ).trim();
   if (!REGEX_SERVICO.test(servicoBanco)) {
     throw erroExecutor(
       "O serviço do banco gerado é inválido.",
       "Confira SERVIDOR_SERVICO_DB antes de repetir.",
     );
   }
-  const nomeBanco = String(
-    baseObjeto.nomeBanco || valorEnv(env, "POSTGRES_DB", "") || "frequencia",
-  ).trim();
   if (!REGEX_IDENTIFICADOR.test(nomeBanco)) {
     throw erroExecutor(
       "O nome do banco gerado é inválido.",
       "Confira POSTGRES_DB antes de repetir.",
     );
   }
-  const usuarioBanco = String(
-    baseObjeto.usuarioBanco || valorEnv(env, "POSTGRES_USER", "") || "frequencia",
-  ).trim();
   if (!REGEX_IDENTIFICADOR.test(usuarioBanco)) {
     throw erroExecutor(
       "O usuário do banco gerado é inválido.",
@@ -857,6 +848,7 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
   ) {
     arquivoRclone = "";
   }
+  conferirPoliticaRemota(env, remoto, arquivoRclone);
 
   const caminhoTrava = baseObjeto.caminhoTrava
     ? valorCaminhoAbsoluto(baseObjeto.caminhoTrava, "caminhoTrava")
@@ -1151,6 +1143,49 @@ function ambienteDockerExecutor(ctx) {
   };
 }
 
+function conferirBancoDoCompose(ctx, cfg) {
+  const args = [
+    "compose",
+    "--project-name",
+    cfg.projeto,
+    "--project-directory",
+    cfg.diretorioCompose,
+    "--env-file",
+    cfg.arquivoEnvCompose,
+    "--env-file",
+    cfg.arquivoEnvOperacao,
+    ...cfg.arquivosCompose.flatMap((arquivo) => ["-f", path.join(cfg.diretorioCompose, arquivo)]),
+    "config",
+    "--format",
+    "json",
+  ];
+  const lido = executarEtapa(ctx, "docker", args, {
+    cwd: cfg.diretorioCompose,
+    timeout: 30000,
+    env: ambienteDockerExecutor(ctx),
+    ambienteExclusivo: true,
+  });
+  let modelo;
+  if (lido.status === 0) {
+    try {
+      modelo = JSON.parse(lido.stdout);
+    } catch {}
+  }
+  if (modelo?.name !== cfg.projeto || !Object.hasOwn(modelo?.services ?? {}, cfg.servicoBanco)) {
+    throw erroExecutor(
+      "Não foi possível identificar o projeto e o serviço do banco no Compose efetivo.",
+      "Confira os arquivos, os env-files e o nome do serviço no daemon local.",
+    );
+  }
+  const ambiente = modelo.services[cfg.servicoBanco]?.environment;
+  if (ambiente?.POSTGRES_DB !== cfg.nomeBanco || ambiente?.POSTGRES_USER !== cfg.usuarioBanco) {
+    throw erroExecutor(
+      "O nome ou usuário do banco diverge dos valores explícitos no Compose efetivo.",
+      "Confira POSTGRES_DB e POSTGRES_USER; a publicação não redireciona o backup.",
+    );
+  }
+}
+
 function comandoAusente(resultado) {
   return (
     resultado?.status === 127 || resultado?.erro?.code === "ENOENT" || resultado?.erro === "ENOENT"
@@ -1349,25 +1384,25 @@ function executarCandidato(ctx, binario, argumentos) {
     env: ambienteMinimo(ctx),
     ambienteExclusivo: true,
   });
-  if (resultado.status !== 0) {
-    throw erroExecutor(
-      "O par candidato do executor não passou na validação.",
-      `Confira a saída de ${argumentos[0]} e o estado do host.`,
-    );
-  }
-  let corpo;
+  let corpo = null;
   try {
     corpo = JSON.parse(String(resultado.stdout ?? "").trim());
-  } catch {
+  } catch {}
+  const contrato = corpo?.esquema === 1 && corpo.comando === argumentos[0];
+  if (resultado.status !== 0 || !contrato || corpo.ok !== true) {
+    const motivos = new Map([
+      ["configuracao_invalida", "A configuração do par ou o Compose efetivo é inválido."],
+      ["instalacao_ausente", "O serviço do banco não está em execução."],
+      ["instalacao_incompativel", "O contêiner em execução diverge da configuração esperada."],
+      ["servico_ausente", "O serviço do banco está ausente no Compose efetivo."],
+      ["falha_banco", "O banco não respondeu à consulta somente leitura."],
+      ["falha_compose", "Não foi possível consultar o Docker Compose local."],
+      ["estado_incerto", "Há uma tentativa de manutenção cujo término não foi comprovado."],
+    ]);
     throw erroExecutor(
-      "O par candidato do executor devolveu JSON inválido.",
-      `Confira a saída de ${argumentos[0]}.`,
-    );
-  }
-  if (!corpo || corpo.ok !== true) {
-    throw erroExecutor(
-      "O par candidato do executor recusou a validação.",
-      `Motivo: ${String(corpo?.motivo ?? corpo?.mensagem ?? "desconhecido")}.`,
+      `O par candidato do executor não passou na validação de ${argumentos[0]}.`,
+      (contrato && motivos.get(corpo.motivo)) ||
+        "Confira o estado do host e a configuração protegida.",
     );
   }
   return corpo;
@@ -1384,6 +1419,19 @@ function validarParCandidato(ctx, binario, configCaminho, revisao) {
   }
   executarCandidato(ctx, binario, ["validar-config", "--config", configCaminho, "--json"]);
   executarCandidato(ctx, binario, ["situacao", "--config", configCaminho, "--json"]);
+  const simulacao = executarCandidato(ctx, binario, [
+    "backup",
+    "--simular",
+    "--config",
+    configCaminho,
+    "--json",
+  ]);
+  if (simulacao.dados?.simulado !== true) {
+    throw erroExecutor(
+      "O executor não confirmou a consulta ao banco em backup --simular.",
+      "Use um binário compatível com a verificação somente leitura.",
+    );
+  }
   return versao;
 }
 
@@ -2008,6 +2056,8 @@ export function executarParExecutor(ctx, opcoes = {}) {
         "Nada foi ativado; confira a agenda e repita o comando.",
       );
     }
+
+    conferirBancoDoCompose(ctx, configuracao);
 
     baseCriada = garantirDiretorioExecutor(ctx, caminhos.base, "o diretório do executor");
     versoesCriada = garantirDiretorioExecutor(ctx, caminhos.versoes, "o diretório de versões");
