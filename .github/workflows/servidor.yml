@@ -25,6 +25,7 @@ on:
       - "docs/backup-servidor.md"
       - "docs/kubernetes.md"
       - ".github/workflows/servidor.yml"
+      - ".github/workflows/manutencao.yml"
   workflow_dispatch:
 
 permissions:

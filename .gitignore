@@ -5,6 +5,7 @@ node_modules
 /.next/
 /out/
 /build
+/manutencao/frequenciapp-manutencao
 next-env.d.ts
 *.tsbuildinfo
 

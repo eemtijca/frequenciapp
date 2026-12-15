@@ -13,12 +13,13 @@ FrequenciApp: aplicativo de frequência escolar para a coordenação de uma esco
 
 ## Skills de manutenção
 
-As skills de manutenção em `.agents/skills/` estão suspensas até a publicação da
-nova CLI `frequenciapp-manutencao`. A CLI `frequenciapp-manutencao-lab` e o
-módulo Go antigo saíram do repositório; o agente reconhece a indisponibilidade e
-não inventa comando, não troca o formato de backup e não tenta outro executor.
-As skills não concedem privilégio; as guardas da CLI e as permissões do sistema
-operacional continuam valendo sem elas.
+A skill `frequenciapp-backup-restauracao` orienta a CLI nova
+`frequenciapp-manutencao` para backup, verificação e restauração em banco
+scratch. A skill `frequenciapp-manutencao` e a referência de comandos continuam
+suspensas até os comandos de atualização serem publicados. O produtor agendado
+em produção segue no caminho legado até o corte único. As skills não concedem
+privilégio; as guardas da CLI e as permissões do sistema operacional continuam
+valendo sem elas.
 
 ## Padrões de código
 

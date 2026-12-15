@@ -1,0 +1,95 @@
+// Ajuda curta em português, com exemplos copiáveis por comando.
+package main
+
+import "fmt"
+
+func comandosDisponiveis() []string {
+	return []string{"situacao", "backup", "verificar", "confirmar-remoto", "restaurar", "validar-config", "versao"}
+}
+
+func ajudaComando(comando string) string {
+	switch comando {
+	case "situacao":
+		return `Situação do backup e da configuração de manutenção.
+
+Uso:
+  frequenciapp-manutencao situacao [--config P] [--json]
+
+A leitura mostra o inventário local e o histórico de confirmações separado, sem consultar a rede, reler dumps ou alterar arquivos. Em --json, a saída é um único objeto.
+`
+	case "backup":
+		return `Cria um conjunto cifrado do banco e publica a cópia remota, quando configurada.
+
+Uso:
+  frequenciapp-manutencao backup [--config P] [--json]
+  frequenciapp-manutencao backup --simular [--config P] [--json]
+
+O backup usa streaming do pg_dump para o cifrador, sem arquivo em texto claro.
+--simular valida a configuração e o Compose sem criar conjunto, trava ou arquivo.
+`
+	case "verificar":
+		return `Confere o manifesto e os membros de um conjunto, sem escrever estado.
+
+Uso:
+  frequenciapp-manutencao verificar --conjunto NOME [--config P] [--json]
+  frequenciapp-manutencao verificar --conjunto NOME --remoto [--config P] [--json]
+
+A verificação é somente leitura e nunca grava confirmação. A origem remota exige remoto e arquivoRclone na configuração. Não há fallback entre local e remoto.
+`
+	case "confirmar-remoto":
+		return `Relê o conjunto remoto e grava a confirmação separada do manifesto.
+
+Uso:
+  frequenciapp-manutencao confirmar-remoto --conjunto NOME --confirmar [--config P] [--json]
+
+Use somente quando o manifesto remoto já tiver sido publicado e puder ser relido, com o manifesto espelho local presente. O comando não republica nem altera o manifesto.
+`
+	case "restaurar":
+		return `Restaura um conjunto em um banco scratch novo e vazio.
+
+Uso:
+  frequenciapp-manutencao restaurar --conjunto NOME --origem local --confirmar [--identidade ARQUIVO] [--config P] [--json]
+  frequenciapp-manutencao restaurar --conjunto NOME --origem remoto --confirmar [--identidade ARQUIVO] [--config P] [--json]
+
+A origem precisa de evidência do backup para o projeto e o banco configurados. Para origem remota, informe o conjunto exato e use também o manifesto espelho e a confirmação da custódia local.
+Use um papel dedicado com CREATEDB, acesso a postgres e sem CONNECT no banco protegido. Sem prova dessa separação no serviço em uso, use uma instância descartável isolada conforme o README.
+Não é solicitado descarte quando o vazio, a identidade ou o término não puderem ser comprovados. Se a resposta a um descarte se perdeu, o resultado é incerto. O runbook legado não vale para este formato.
+No ramo age, informe a identidade privada com --identidade.
+`
+	case "validar-config":
+		return `Valida a configuração, o estado local, o Compose efetivo e a instalação em execução no daemon, sem consultar o banco.
+
+Uso:
+  frequenciapp-manutencao validar-config [--config P] [--json]
+`
+	case "versao":
+		return `Mostra a versão, a revisão e os esquemas de configuração lidos.
+
+Uso:
+  frequenciapp-manutencao versao [--json]
+`
+	case "atualizar":
+		return "A atualização será publicada na etapa seguinte da manutenção.\n"
+	default:
+		return fmt.Sprintf(`frequenciapp-manutencao: backup e restauração do banco.
+
+Comandos:
+  situacao          Mostra o último conjunto e a configuração.
+  backup            Cria e publica um conjunto cifrado.
+  verificar         Confere um conjunto local ou remoto.
+  confirmar-remoto  Grava a confirmação de uma cópia remota conferida.
+  restaurar         Restaura em banco scratch, sem tocar no banco vivo.
+  validar-config    Valida a configuração e o Compose, sem banco.
+  versao            Mostra a versão e a revisão.
+
+Opções gerais:
+  --config P        Configuração explícita. Sem ela, usa manutencao.json ao lado do executável real.
+  --json            Emite um único objeto JSON.
+  --ajuda           Mostra esta ajuda. Use --ajuda depois do comando para ver as flags.
+
+Arquivos e códigos:
+  As mensagens em português e o código de saída distinguem sucesso (0), falha operacional (1),
+  uso ou configuração (2), trava ocupada (3) e recusa de segurança (4).
+`)
+	}
+}

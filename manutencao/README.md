@@ -1,0 +1,327 @@
+# Manutenção do banco
+
+Módulo próprio da manutenção mínima do FrequenciApp. Esta revisão entrega o
+executor `frequenciapp-manutencao` com backup do PostgreSQL, verificação,
+confirmação remota, restauração em banco scratch e leitura de situação. O
+produtor agendado em produção continua sendo o script legado até o corte único
+descrito no plano de manutenção. Nenhum comando de atualização é publicado
+nesta etapa.
+
+## Compilar
+
+O módulo usa apenas a biblioteca padrão do Go.
+
+```bash
+cd manutencao
+go test ./...
+go build -trimpath -buildvcs=false -o frequenciapp-manutencao ./cmd/frequenciapp-manutencao
+```
+
+O binário é estático quando compilado com `CGO_ENABLED=0`. O ensaio de
+integração usa PostgreSQL 17 em Compose, `rclone` local e `age` ou `gpg`.
+
+```bash
+MANUTENCAO_BIN=/caminho/frequenciapp-manutencao \
+  bash tests/servidor/manutencao/integracao.sh
+```
+
+## Comandos
+
+```text
+frequenciapp-manutencao situacao [--config P] [--json]
+frequenciapp-manutencao backup [--simular] [--config P] [--json]
+frequenciapp-manutencao verificar --conjunto NOME [--remoto] [--config P] [--json]
+frequenciapp-manutencao confirmar-remoto --conjunto NOME --confirmar [--config P] [--json]
+frequenciapp-manutencao restaurar --conjunto NOME --origem local|remoto --confirmar [--identidade ARQUIVO] [--config P] [--json]
+frequenciapp-manutencao validar-config [--config P] [--json]
+frequenciapp-manutencao versao [--json]
+frequenciapp-manutencao --ajuda | <comando> --ajuda
+```
+
+Sem `--config`, a execução resolve o caminho real do executável uma vez e lê
+`manutencao.json` ao lado dele. O `--config` explícito é o caminho de ensaio e
+de validação de um par candidato. O arquivo precisa ser regular, sem link, com
+modo privado e no máximo 1 MiB.
+
+O modo humano imprime uma mensagem curta. Em `--json`, a saída é um único
+objeto com `esquema`, `ok`, `comando`, `codigo`, `motivo`, `mensagem` e `dados`.
+Os códigos são `0` para sucesso, `1` para falha operacional, `2` para uso ou
+configuração, `3` para trava ocupada e `4` para recusa de segurança. Com
+`--json` ou sem terminal, nenhum comando pergunta; `restaurar` e
+`confirmar-remoto` exigem `--confirmar`.
+
+## Configuração
+
+O arquivo `manutencao.json` usa chaves em português, sem acentos, e um conjunto
+exato de chaves. Chave desconhecida, caminho fora do padrão, arquivo de
+ambiente com permissão coletiva ou seção incompleta recusam antes de qualquer
+efeito. O exemplo está em [manutencao.exemplo.json](manutencao.exemplo.json).
+
+Campos principais:
+
+- `diretorioCompose`, `arquivosCompose`, `arquivoEnvCompose`,
+  `arquivoEnvOperacao`, `projeto` e `servicoBanco`: montagem do Compose. A CLI
+  usa `--project-name`, `--project-directory` e os arquivos `-f` resolvidos a
+  partir de `diretorioCompose`. Os arquivos Compose precisam ficar nessa raiz.
+  A CLI executa com ambiente mínimo, sem herdar variáveis do
+  chamador. O daemon é fixado no socket local (`unix:///var/run/docker.sock`)
+  com contexto `default`. Os dois arquivos de ambiente são passados na ordem
+  `app.env`, `ops.env`, como no legado. A validação lê o Compose renderizado em
+  JSON, calcula o hash do serviço, exige um único contêiner em execução e
+  compara o hash e os rótulos de projeto e serviço com o contêiner real. A
+  execução e a conferência usam o ID completo desse contêiner, sem voltar a
+  selecionar o serviço. Os clientes PostgreSQL usam o socket interno
+  `/var/run/postgresql` e a porta `5432`. Serviço ausente, instalação
+  ausente ou contêiner divergente recusam com código `2` antes do banco.
+- `nomeBanco`, `usuarioBanco` e `usuarioRestauracao`: identificadores do
+  PostgreSQL. A senha não faz parte da configuração. `usuarioRestauracao` pode
+  ficar vazio e, nesse caso, usa `usuarioBanco`, que ainda precisa satisfazer
+  as guardas do restore. Configure um papel dedicado com `CREATEDB` e acesso
+  ao banco de controle `postgres`, sem `CONNECT` efetivo no `nomeBanco`.
+- `diretorioBackup`: diretório privado dos conjuntos, manifestos e checksums.
+- `diretorioEstado`: diretório privado das confirmações remotas e, nas etapas
+  seguintes, do estado da atualização. Esta chave separa o estado do diretório
+  dos conjuntos e permite o ensaio isolado. O diretório pai precisa existir e
+  ser canônico. Use armazenamento persistente; `tmpfs` e `ramfs` são recusados.
+  Se o estado ou `estado/conjuntos` já existir, precisa ser
+  diretório canônico, sem link e com modo `0700`; a CLI recusa o incompatível
+  com código `2` antes dos efeitos e não altera o modo de diretórios existentes.
+  O backup prepara o estado antes de iniciar o dump ou qualquer efeito remoto e
+  grava em `conjuntos/<conjunto>.origem.json` a evidência de origem emitida por
+  ele, ligada ao projeto, ao banco e aos hashes do manifesto e do membro.
+- `remoto` e `arquivoRclone`: destino `rclone` e configuração de transporte.
+  O backup passa o `rclone.conf` original diretamente ao `rclone`; as operações
+  remotas sem upload, como `verificar --remoto`, `confirmar-remoto` e a
+  restauração remota, usam uma cópia temporária privada para que uma leitura
+  não altere a configuração original. Sem `remoto`, o backup fica somente
+  local e o `verificar --remoto` recusa.
+- `caminhoTrava`: uma trava `flock` exclusiva para `backup`, `confirmar-remoto`
+  e `restaurar`. Leitura e simulação não adquirem a trava. Antes do primeiro
+  comando delegado, `backup` e `restaurar` gravam
+  `<diretorioEstado>/tentativa-pendente.json`,
+  vinculando operação, tentativa, contêiner e eventual scratch. Se faltar
+  prova de encerramento, o registro impede novas mutações mesmo depois que o
+  `flock` é liberado. `situacao` informa o registro sem tentar conciliá-lo.
+- `cifra.tipo`: `age` ou `gpg`. No `age`, o destinatário é a chave pública
+  `age1...`. No `gpg`, o destinatário é o fingerprint ou a identidade e
+  `arquivoChavePublica` aponta para o arquivo público. A chave privada não mora
+  na configuração.
+- `atualizacao`: bloco aceito e validado nesta revisão, mas ainda não consumido.
+  Os comandos de plano e aplicação entram nas etapas seguintes.
+
+Configuração inválida, serviço ausente ou incompatibilidade de instalação
+retornam código `2` antes de qualquer efeito. Caminhos relativos ou com links no
+percurso são recusados; os caminhos canônicos validados são os mesmos usados na
+execução.
+
+## Backup
+
+O nome do conjunto é `frequenciapp-AAAAMMDDTHHMMSSZ-xxxxxxxx`. O fluxo é:
+
+1. adquirir a trava, sem esperar;
+2. abrir uma transação `REPEATABLE READ` somente leitura e exportar o snapshot;
+3. executar `pg_dump -Fc --no-owner --no-privileges --snapshot=<id>` no serviço
+   do banco, com o stdout ligado diretamente ao cifrador;
+4. gravar no máximo um arquivo parcial cifrado, nunca um dump claro. Em caso
+   de falha, fechar o pipe, aguardar a outra ponta por prazo limitado e
+   distinguir a falha original do cancelamento. O cliente Docker sozinho não
+   prova término. Um recibo de saída no mesmo contêiner e a ausência da sessão
+   PostgreSQL identificada pelo token são obrigatórios para encerrar a
+   tentativa. Sem essa prova, devolver `estado_incerto` e manter a pendência
+   e os recibos observáveis;
+5. contar as tabelas do schema `public` e calcular o md5 da primeira tabela com
+   chave primária, no mesmo snapshot. A sessão fixa `DateStyle=ISO, YMD`,
+   `TimeZone=UTC`, `IntervalStyle=postgres` e `extra_float_digits=3`, de modo
+   que a representação textual seja determinística entre origens e sessões
+   diferentes;
+6. validar e serializar o manifesto v1 antes de publicar o nome final: no
+   máximo 1 MiB, exatamente um membro cujo nome é `<conjunto>.dump.age` ou
+   `<conjunto>.dump.gpg`, JSON estrito sem campos extras, fluxo vazio recusado.
+   Manifesto inválido ou grande demais recusa sem efeito. Com o manifesto
+   pronto, conferir o cancelamento antes de reservar o primeiro nome final
+   sem sobrescrever (link exclusivo do parcial,
+   remoção do parcial, `fsync` do diretório), gravar o `.sha256` e o manifesto
+   com reserva sem substituição. Colisão antes do link retorna
+   `conjunto_existente` sem efeito; falha depois do link retorna
+   `publicacao_parcial`. Nome final, checksum e manifesto nunca substituem
+   arquivo existente. Antes de qualquer efeito remoto, gravar a evidência de
+   origem local em `conjuntos/<conjunto>.origem.json`;
+7. publicar o membro e o checksum com `rclone copy --immutable`, conferir o
+   membro remoto em streaming, exigir que cada objeto remoto lido (membro,
+   checksum e manifesto) seja arquivo único, não diretório, com tamanho
+   esperado e limite de leitura, e publicar o manifesto por último;
+8. reler o manifesto remoto e gravar a confirmação separada em
+   `<diretorioEstado>/conjuntos/<conjunto>.confirmacao.json` com
+   `evidenciaOrigem: manifesto-local`.
+
+O manifesto não contém estado remoto. A confirmação guarda o hash do manifesto,
+o hash do membro, o destino, a evidência de origem local e os instantes da
+conferência e da releitura, registrados depois das respectivas provas. O
+`situacao` lista o inventário local e as confirmações históricas em campos
+separados, compara o hash do manifesto local quando o espelho existe e indica
+`espelhoLocal` como `corresponde`, `ausente`, `diverge`, `invalido` ou
+`inconclusivo` (erro de leitura); para o conjunto
+local, a cópia remota só é considerada conferida quando o registro existe, o
+destino confere e os hashes do manifesto e do membro correspondem ao espelho
+local. Não consulta a rede nem relê dumps.
+
+As contagens e a tabela-testemunha desta versão cobrem apenas o schema
+`public`; suporte multischema não faz parte deste formato. Se a publicação ou a
+releitura remota falhar, o comando retorna código `1`, preserva o conjunto
+local exato e informa que apenas a etapa remota falhou. A confirmação só é
+gravada depois da releitura do manifesto; nunca há confirmação de um conjunto
+incompleto.
+
+Em uma falha remota, `dados.faseRemota` distingue `antes_do_manifesto`,
+`publicacao_incerta` e `manifesto_relido`. Sem releitura comprovada, preserve o
+conjunto e use `verificar --remoto` com o mesmo ID antes de tentar confirmação.
+Se apenas o registro local falhou depois da releitura, `confirmar-remoto`
+relê e registra o mesmo conjunto. Nenhum desses comandos republica um manifesto
+ausente. A hierarquia do estado e a evidência local são sincronizadas antes
+do primeiro envio.
+
+`backup --simular` valida a configuração, o Compose e uma consulta de leitura
+ao banco, sem criar diretório, trava, parcial ou conjunto.
+
+## Verificação
+
+`verificar --conjunto NOME` relê o manifesto local, calcula o hash e o tamanho
+de cada membro e confere o `.sha256`. Com `--remoto`, relê o manifesto e os
+membros no destino, sem fallback para a cópia local, e confere o checksum
+remoto. Os dois leitores aplicam a mesma validação v1. A verificação não
+escreve estado, não decifra e não restaura.
+
+`confirmar-remoto` é a operação explícita que, sob a trava, relê o conjunto
+remoto e grava a confirmação separada do mesmo conjunto. Só oriente este comando
+quando o manifesto remoto já tiver sido publicado e puder ser relido. Ele exige
+o manifesto local como espelho de origem e compara o hash remoto com esse
+espelho; não republica nem altera o manifesto. Sem espelho local ou com
+manifesto remoto ausente ou divergente, a confirmação é recusada. O
+`verificar --remoto` continua somente leitura e nunca grava confirmação.
+
+## Restauração em banco scratch
+
+`restaurar` cria um banco novo a partir de `template0`, com nome
+`<nomeBanco>-restore-<8hex>`, usando `usuarioRestauracao` (ou `usuarioBanco`
+quando vazio). Antes de criar o scratch, a CLI prova em `postgres` que o
+papel tem `LOGIN` e `CREATEDB`, não é superusuário e não tem outros papéis,
+`CREATEROLE`, replicação ou `BYPASSRLS`. `nomeBanco` deve existir, ser distinto
+de `postgres` e não ser template. A conta não pode ser dona do banco, já ter
+sessão nele ou obter `CONNECT`, inclusive via `PUBLIC`. O teste também recusa
+`CONNECT` concedido ao papel implícito `pg_database_owner`. Assim a prova
+não depende de inventariar ACLs por tabela, coluna ou função. Não mude os
+papéis ou ACLs concorrendo com a restauração.
+
+A origem local exige a evidência em `conjuntos/<conjunto>.origem.json`,
+emitida pelo backup para esse projeto e banco. O manifesto também deve indicar
+o banco configurado. A origem remota exige confirmação local com
+`evidenciaOrigem: manifesto-local`,
+o manifesto espelho local íntegro, a evidência de origem do backup e hashes de
+manifesto e membro iguais; sem isso, a restauração recusa com
+`origem_remota_nao_confirmada` ou `origem_nao_comprovada`. O arquivo do dump é
+lido pelo mesmo descritor aberto com `O_NOFOLLOW` e copiado para um estágio
+privado com `O_EXCL` antes da conferência de hash; o download remoto já usa o
+mesmo tipo de estágio privado, de modo que mudanças no caminho de origem depois
+da conferência não alteram os bytes restaurados. A cifra do membro precisa ser
+a da configuração antes de criar o banco.
+
+Depois de criar o scratch, a CLI registra o OID do banco, prova que o schema
+`public` está vazio e só então executa
+`pg_restore --exit-on-error --single-transaction` com o dump decifrado em pipe
+pela cifra declarada no membro. Ao final, confere as contagens e a
+tabela-testemunha contra o manifesto. O papel de restauração é reservado à
+CLI: não o compartilhe nem crie, renomeie ou descarte os bancos scratch e os
+nomes reservados durante a operação.
+
+No ramo `age`, informe a chave privada com `--identidade`; o arquivo precisa ser
+regular, privado e sem link. No ramo `gpg`, o keyring do usuário que executa o
+comando precisa ter a chave privada. Age e GPG são executados em sessão sem
+terminal de controle e com decifração em lote, sem prompt. A identidade nunca é
+gravada no manifesto, no estado ou no log. Com `--json` ou sem terminal,
+`restaurar` exige `--confirmar` e não pergunta nada. Com `--origem remoto`,
+informe sempre `--conjunto` explicitamente; a lista interativa é de cópias locais.
+
+A recusa preserva o destino: se a prova de vazio falhar (código `1`) ou o
+destino não estiver vazio (código `4`), o comando recusa sem restaurar e sem
+solicitar descarte. Depois da prova de vazio e de término do trabalho, a
+limpeza reserva um nome exclusivo sob bloqueio do PostgreSQL e confere o
+mesmo OID antes de confirmar a reserva. O comando de descarte não usa o nome
+scratch original nem força a desconexão de outras sessões. Falha de
+decifração, restauração, contagem ou testemunha
+retorna código `1` ou `4`. Se o término ou a identidade não puderem ser
+comprovados, não é solicitado descarte. Se a solicitação de descarte já foi
+enviada e não pôde ser confirmada, o resultado é desconhecido. Ambos retornam
+`estado_incerto` com o nome do scratch. A restauração roda no serviço do banco
+configurado e aceita apenas conjunto local íntegro ou remoto com confirmação e
+espelho local, sempre com usuário limitado. Se não puder comprovar a separação
+do papel no serviço em uso, use uma instância descartável isolada. A CLI exige
+a mesma evidência de origem na instância isolada. Não use hashes lidos apenas
+do remoto como prova de procedência.
+
+A restauração em produção **não** é um comando desta CLI. O procedimento manual
+de troca de nomes e a autorização separada continuam com o mantenedor até a
+etapa de corte. O runbook legado do servidor (`baixar-backup.sh`,
+`restaurar.sh` e troca de nomes) vale para os conjuntos do produtor legado e
+não é alternativa para conjuntos do formato novo com manifesto `.json`. Use
+`restaurar` apenas para conferir uma cópia em banco descartável.
+
+### Recuperar após perder o host
+
+1. Enquanto a origem existir, guarde em custódia independente do destino rclone
+   o `<conjunto>.json` original e os dois registros de `estado/conjuntos`:
+   `<conjunto>.origem.json` e `<conjunto>.confirmacao.json`. Guarde também, em
+   custódia protegida fora do host, a chave de decifração, o acesso ao remoto e
+   os valores de perfil (`projeto`, `nomeBanco`, `remoto` e cifra). O upload do
+   dump não cria nem substitui essa custódia.
+2. Num daemon independente da produção, prepare um Compose só com PostgreSQL
+   17, volume novo, sem portas, sem montagens do host original e com
+   `network_mode: none`. Reconstitua a configuração com diretórios novos e
+   com o mesmo `projeto`, `nomeBanco`, `remoto` e cifra da custódia. Não use
+   um novo nome de projeto para atestar a origem de um conjunto antigo.
+3. Somente nessa instância descartável, inicialize `nomeBanco` vazio e crie o
+   papel dedicado `LOGIN CREATEDB`, sem grupos nem atributos especiais. Dê
+   acesso a `postgres` e retire `CONNECT` de `PUBLIC` no banco que representa
+   `nomeBanco`. Não altere as permissões do serviço em uso para fazer o ensaio.
+4. Instale o manifesto de custódia em `diretorioBackup` e os dois registros
+   em `diretorioEstado/conjuntos`, sob diretórios privados, com arquivos
+   `0600`. Não copie o dump para `diretorioBackup`. Confira a origem, o nome
+   do scratch, as contagens, a testemunha e a leitura dos dados.
+
+   ```bash
+   # age: indique a chave privada recuperada da custódia protegida
+   frequenciapp-manutencao restaurar --conjunto NOME --origem remoto \
+     --confirmar --config CAMINHO --identidade /caminho/identidade.txt --json
+
+   # GPG: use o keyring que já contém a chave privada correspondente
+   frequenciapp-manutencao restaurar --conjunto NOME --origem remoto \
+     --confirmar --config CAMINHO --json
+   ```
+
+Se a custódia estiver ausente, não a substitua com o manifesto do próprio
+remoto: `verificar --remoto` prova integridade, não autoriza restauração.
+O [manual do PostgreSQL](https://www.postgresql.org/docs/17/app-pgrestore.html)
+explica por que o banco scratch não torna confiável o código vindo de um dump.
+
+### Recuperar de uma tentativa incerta
+
+Não troque a trava nem repita a mutação para contornar a pendência. Com os
+gatilhos suspensos, use o contêiner e a tentativa do registro para conferir o
+trabalho delegado; os marcadores no contêiner e as sessões PostgreSQL têm
+esse prefixo. A observação não consome os recibos; a CLI tenta removê-los só
+após baixar a pendência de forma durável. Uma sondagem vazia, um cliente
+encerrado ou um serviço novo não provam que uma requisição anterior não possa
+iniciar. Se não houver prova do
+fim de cada efeito, mantenha o bloqueio. Só arquive o registro sob a mesma
+trava após comprovar quiescência e conciliar o scratch, o nome reservado para
+descarte ou os artefatos da tentativa. A CLI não remove pendências incertas
+automaticamente.
+
+## Limites desta revisão
+
+- O produtor legado continua sendo o escritor agendado em produção.
+- Não há retenção automática de conjuntos nesta etapa.
+- Não há comandos de atualização, `preparar`, `qualificar` ou `conciliar`.
+- A restauração em banco vivo e a troca de nomes não são automatizadas.
+- O ensaio usa I/O Docker real e `rclone` local; não comprova um provedor remoto
+  real, DNS, OAuth ou uma VPS de produção.
+- O ensaio não usa dados reais de alunos.

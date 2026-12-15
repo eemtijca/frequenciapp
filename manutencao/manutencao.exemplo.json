@@ -1,0 +1,29 @@
+{
+  "esquema": 1,
+  "diretorioCompose": "/opt/frequenciapp",
+  "arquivosCompose": ["compose.yml", "compose.servidor.yml", "compose.servidor-caddy.yml"],
+  "arquivoEnvCompose": "/etc/frequenciapp/app.env",
+  "arquivoEnvOperacao": "/etc/frequenciapp/ops.env",
+  "projeto": "frequenciapp",
+  "servicoBanco": "db",
+  "nomeBanco": "frequencia",
+  "usuarioBanco": "frequencia",
+  "usuarioRestauracao": "frequencia_restauracao",
+  "diretorioBackup": "/var/backups/frequenciapp/banco",
+  "diretorioEstado": "/var/lib/frequenciapp/manutencao",
+  "remoto": "destino:frequenciapp/banco",
+  "arquivoRclone": "/etc/frequenciapp/rclone.conf",
+  "caminhoTrava": "/var/lib/frequenciapp/manutencao.lock",
+  "cifra": {
+    "tipo": "age",
+    "destinatario": "age1exemplo000000000000000000000000000000000000000000000"
+  },
+  "atualizacao": {
+    "habilitada": false,
+    "canal": "release",
+    "release": "ultima",
+    "referenciaMain": "origin/main",
+    "permitirMigracoes": false,
+    "imagem": "ghcr.io/eemtijca/frequenciapp"
+  }
+}
