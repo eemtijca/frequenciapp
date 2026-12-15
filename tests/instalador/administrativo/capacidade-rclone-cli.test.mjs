@@ -96,7 +96,7 @@ function preparar(t, etapa = "dropbox") {
         HOME: f.raiz,
         TMPDIR: f.raiz,
         INSTALADOR_RAIZ: f.raiz,
-        INSTALADOR_LOCK_DIR: `${f.raiz}/locks`,
+        INSTALADOR_LOCK_DIR: `${f.raiz}/run/frequenciapp-instalador`,
         COMPOSE_PROJECT_NAME: "sintetico",
         BACKUP_GPG_CHAVE_PUBLICA: `${f.config}/publica.gpg`,
       },
