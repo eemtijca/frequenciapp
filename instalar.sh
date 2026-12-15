@@ -353,6 +353,16 @@ comando_altera_host() {
     aplicar | atualizar | backup | restaurar | desinstalar | --aplicar)
       return 0
       ;;
+    executor | manutencao)
+      shift
+      local argumento
+      for argumento in "$@"; do
+        case "$argumento" in
+          --simular | --ajuda | --help | -h | --versao | --version) return 1 ;;
+        esac
+      done
+      return 0
+      ;;
     canal)
       if [ "${2:-}" = "definir" ]; then
         return 0

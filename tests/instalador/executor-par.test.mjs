@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
 import { principal } from "../../scripts/instalador/cli.mjs";
+import { executarPadrao } from "../../scripts/instalador/detectar.mjs";
 import { ErroInstalador } from "../../scripts/instalador/json.mjs";
 import {
   IMAGEM_GO_PINADA,
@@ -20,6 +21,11 @@ import { caminhosOperacao } from "../../scripts/instalador/passos/contexto.mjs";
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const OUTRO_COMMIT = "fedcba9876543210fedcba9876543210fedcba98";
 const AGORA = "2026-12-15T12:00:00Z";
+const MODULO_GO = "module exemplo/manutencao\n";
+const OID_MODULO = crypto
+  .createHash("sha1")
+  .update(`blob ${Buffer.byteLength(MODULO_GO)}\0${MODULO_GO}`)
+  .digest("hex");
 const DIRETORIOS = [];
 
 function temporario() {
@@ -95,7 +101,8 @@ function prepararRaiz(extras = {}) {
   for (const arquivo of arquivos) {
     escrever(path.join(caminhos.appDir, arquivo), "services: {}\n", 0o644);
   }
-  escrever(path.join(caminhos.appDir, "manutencao/go.mod"), "module exemplo/manutencao\n", 0o644);
+  fs.mkdirSync(path.join(caminhos.appDir, ".git"));
+  escrever(path.join(caminhos.appDir, "manutencao/go.mod"), MODULO_GO, 0o644);
   escrever(
     caminhos.appEnv,
     ["POSTGRES_DB=frequencia", "POSTGRES_USER=frequencia", ""].join("\n"),
@@ -234,14 +241,15 @@ function simular(contexto, comando, argumentos) {
     return ok("");
   }
   if (nome === "git") {
-    if (argumentos.includes("--is-inside-work-tree")) return ok("true\n");
-    if (argumentos.some((item) => item.includes("HEAD^{commit}"))) {
-      return ok(`${cenario.gitCommit}\n`);
-    }
+    if (argumentos.includes("rev-parse")) return ok(`${cenario.gitCommit}\n`);
     if (argumentos.includes("status")) {
       return cenario.gitSujo ? ok(" M manutencao/cmd/main.go\n") : ok("");
     }
-    return ok("");
+    if (argumentos.includes("ls-tree")) {
+      return ok(Buffer.from(`100644 blob ${OID_MODULO}\tmanutencao/go.mod\0`));
+    }
+    if (argumentos.includes("cat-file")) return ok(Buffer.from(MODULO_GO));
+    assert.fail("comando Git não previsto no ensaio");
   }
   if (String(comando).endsWith("frequenciapp-manutencao")) {
     const args = argumentos;
@@ -564,11 +572,16 @@ describe("build e publicação do executor", () => {
       assert.ok(args.includes(env), `ambiente ausente: ${env}`);
     }
     const modulo = path.join(caminhos.appDir, "manutencao");
-    assert.ok(args.includes(`${modulo}:/src:ro`));
+    assert.ok(args.some((valor) => String(valor).endsWith(":/src:ro")));
+    assert.equal(args.includes(`${modulo}:/src:ro`), false);
     const saida = args.find((valor) => String(valor).endsWith(":/saida:rw"));
     assert.ok(saida);
-    assert.equal(String(saida).includes("/var/run/docker.sock"), false);
-    assert.equal(JSON.stringify(chamadas).includes("docker.sock"), false);
+    assert.equal(
+      args.some((valor) => String(valor).includes("docker.sock")),
+      false,
+    );
+    assert.equal(build.opcoes.env.DOCKER_HOST, "unix:///var/run/docker.sock");
+    assert.equal(build.opcoes.env.DOCKER_CONTEXT, "default");
     assert.ok(validacoes.length >= 2);
     assert.equal(fs.readFileSync(path.join(raiz, "etc/cron.d/frequenciapp"), "utf8"), cronAnterior);
 
@@ -588,6 +601,71 @@ describe("build e publicação do executor", () => {
       configuracaoAtualExecutor({ raiz }).config,
       path.join(ativo.diretorio, "manutencao.json"),
     );
+  });
+
+  it("recusa revisão declarada sem objetos Git antes de chamar Docker", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    fs.rmSync(path.join(caminhos.appDir, ".git"), { recursive: true, force: true });
+    const { deps, chamadas } = criarDeps({ raiz });
+    const resultado = executarCli(argumentosExecutor(), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /origem Git verificável/);
+    assert.equal(
+      chamadas.some(({ comando }) => comando === "docker"),
+      false,
+    );
+    assert.equal(fs.existsSync(caminhosExecutor(raiz).base), false);
+  });
+
+  it("compila os bytes do commit escolhido, sem trocar HEAD nem atualizar o índice na prévia", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const git = (...args) => {
+      const resultado = executarPadrao("git", ["-C", caminhos.appDir, ...args], {
+        env: { PATH: process.env.PATH, HOME: raiz, GIT_CONFIG_NOSYSTEM: "1" },
+      });
+      assert.equal(resultado.status, 0, resultado.stderr);
+      return resultado.stdout;
+    };
+    git("init", "-q");
+    git("config", "user.name", "Ensaio");
+    git("config", "user.email", "ensaio@example.invalid");
+    const arquivo = path.join(caminhos.appDir, "manutencao/go.mod");
+    git("add", "manutencao/go.mod");
+    git("commit", "-qm", "test: grava primeira fonte");
+    const escolhida = git("rev-parse", "HEAD");
+    escrever(arquivo, "module exemplo/outra-fonte\n", 0o644);
+    git("add", "manutencao/go.mod");
+    git("commit", "-qm", "test: grava segunda fonte");
+    const instalada = git("rev-parse", "HEAD");
+    const indice = path.join(caminhos.appDir, ".git/index");
+    const antes = fs.statSync(indice, { bigint: true });
+    const { deps } = criarDeps({ raiz, cenario: cenarios({ versaoRevisao: escolhida }) });
+    const executar = deps.executar;
+    let modulo;
+    deps.executar = (comando, argumentos, opcoes) => {
+      if (comando === "git") return executarPadrao(comando, argumentos, opcoes);
+      if (comando === "docker" && argumentos[0] === "run") {
+        const montagem = argumentos.find((valor) => valor.endsWith(":/src:ro"));
+        modulo = fs.readFileSync(
+          path.join(montagem.slice(0, -":/src:ro".length), "go.mod"),
+          "utf8",
+        );
+      }
+      return executar(comando, argumentos, opcoes);
+    };
+    const args = ["executor", "--modo-teste", "--json", "--ref", escolhida.slice(0, 12)];
+    const previa = executarCli([...args, "--simular"], deps);
+    assert.equal(previa.codigo, 0, JSON.stringify(previa.json?.erros));
+    assert.equal(previa.json.etapas[0].detalhes.revisao, escolhida);
+    const depois = fs.statSync(indice, { bigint: true });
+    assert.deepEqual([depois.ino, depois.mtimeNs], [antes.ino, antes.mtimeNs]);
+    assert.equal(modulo, undefined);
+    const publicacao = executarCli([...args, "--sim"], deps);
+    assert.equal(publicacao.codigo, 0, JSON.stringify(publicacao.json?.erros));
+    assert.equal(estadoAtivo(raiz).manifesto.revisao, escolhida);
+    assert.equal(modulo, MODULO_GO);
+    assert.equal(git("rev-parse", "HEAD"), instalada);
+    assert.equal(fs.readFileSync(arquivo, "utf8"), "module exemplo/outra-fonte\n");
   });
 
   it("falha no pull sem fallback e sem publicar par", () => {
@@ -660,7 +738,7 @@ describe("build e publicação do executor", () => {
       path.join(raiz, "opt/frequenciapp"),
     );
     assert.equal(
-      chamadas.some(({ comando }) => ["docker", "git", "trava"].includes(comando)),
+      chamadas.some(({ comando }) => ["docker", "trava"].includes(comando)),
       false,
     );
     assert.equal(fs.existsSync(caminhosExecutor(raiz).base), false);

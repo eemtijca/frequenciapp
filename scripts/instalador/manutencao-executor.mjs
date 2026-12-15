@@ -1134,8 +1134,20 @@ function ambienteGit(ctx) {
     ...ambienteMinimo(ctx),
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_OPTIONAL_LOCKS: "0",
+    GIT_NO_LAZY_FETCH: "1",
+    GIT_NO_REPLACE_OBJECTS: "1",
+    GIT_TERMINAL_PROMPT: "0",
     LC_ALL: "C",
     LANG: "C",
+  };
+}
+
+function ambienteDockerExecutor(ctx) {
+  return {
+    ...ambienteMinimo(ctx),
+    DOCKER_HOST: "unix:///var/run/docker.sock",
+    DOCKER_CONTEXT: "default",
   };
 }
 
@@ -1408,93 +1420,147 @@ export function verificarExecutorAtivoBackup(ctx) {
   };
 }
 
-function resolverRevisaoCheckout(ctx, exigirModulo = true) {
+function resolverFonteExecutor(ctx) {
   const appDir = path.resolve(ctx.caminhos.appDir);
-  exigirDiretorioCanonico(appDir, "O diretório do checkout operacional");
-  const informada = String(ctx.estado?.commit || ctx.configuracao?.commit || "").trim();
-  const gitDir = path.join(appDir, ".git");
-  const infoGit = lstatSeguro(gitDir, "os metadados Git do checkout");
-  let revisao = "";
-  if (infoGit) {
-    if (infoGit.isSymbolicLink()) {
+  const checkout = exigirDiretorioCanonico(appDir, "O diretório do checkout operacional");
+  const infoGit = lstatSeguro(path.join(appDir, ".git"), "os metadados Git do checkout");
+  if (!infoGit || (!infoGit.isDirectory() && !infoGit.isFile()) || infoGit.uid !== checkout.uid) {
+    throw erroExecutor(
+      "O checkout não oferece origem Git verificável para compilar o executor.",
+      "Use um checkout Git regular com os objetos da revisão; o SHA declarado não basta.",
+    );
+  }
+
+  const ambiente = ambienteGit(ctx);
+  let prefixo = [];
+  if (checkout.uid !== process.geteuid()) {
+    const conta = String(ctx.usuarioServico ?? "");
+    if (process.geteuid() !== 0 || !/^[a-z_][a-z0-9_-]*[$]?$/.test(conta)) {
       throw erroExecutor(
-        "Os metadados Git do checkout precisam ser um arquivo ou diretório regular.",
-        "Corrija o checkout antes de compilar o executor.",
+        "Não foi possível identificar a conta do checkout.",
+        "Confira a conta de serviço do instalador.",
       );
     }
-    const ambiente = ambienteGit(ctx);
-    const dentro = executarEtapa(ctx, "git", ["-C", appDir, "rev-parse", "--is-inside-work-tree"], {
-      timeout: 15000,
-      env: ambiente,
-      ambienteExclusivo: true,
-    });
-    if (comandoAusente(dentro)) {
-      throw erroExecutor(
-        "O Git não foi encontrado para resolver a revisão do executor.",
-        "Instale o Git e repita o comando.",
-      );
-    }
-    if (dentro.status !== 0 || String(dentro.stdout ?? "").trim() !== "true") {
-      throw erroExecutor(
-        "Não foi possível resolver a revisão exata do checkout operacional.",
-        "Confira os metadados Git do checkout.",
-      );
-    }
-    const cabeca = executarEtapa(
-      ctx,
-      "git",
-      ["-C", appDir, "rev-parse", "--verify", "HEAD^{commit}"],
-      {
-        timeout: 15000,
+    const consultarConta = (flag) =>
+      executarEtapa(ctx, "id", [flag, "--", conta], {
+        timeout: 5000,
         env: ambiente,
         ambienteExclusivo: true,
-      },
-    );
-    const textoCabeca = String(cabeca.stdout ?? "").trim();
-    if (cabeca.status !== 0 || !REGEX_REVISAO.test(textoCabeca)) {
-      throw erroExecutor(
-        "Não foi possível resolver a revisão exata do checkout operacional.",
-        "Confira os metadados Git do checkout.",
-      );
-    }
-    const sujo = executarEtapa(
-      ctx,
-      "git",
-      ["-C", appDir, "status", "--porcelain", "--", "manutencao"],
-      { timeout: 30000, env: ambiente, ambienteExclusivo: true },
-    );
-    if (sujo.status !== 0 || String(sujo.stdout ?? "").trim() !== "") {
-      throw erroExecutor(
-        "A árvore do módulo manutencao tem alterações locais.",
-        "Compile somente a partir de um checkout limpo na revisão exata.",
-      );
-    }
+      });
+    const uid = consultarConta("-u");
+    const gid = consultarConta("-g");
     if (
-      informada &&
-      informada !== textoCabeca &&
-      !(informada.length >= 7 && textoCabeca.startsWith(informada))
+      uid.status !== 0 ||
+      uid.stdout.trim() !== String(checkout.uid) ||
+      gid.status !== 0 ||
+      !/^\d+$/.test(gid.stdout.trim())
     ) {
       throw erroExecutor(
-        "A revisão do checkout diverge do estado ou do plano.",
-        "Atualize o checkout para a revisão exata antes de repetir.",
+        "O checkout não pertence à conta autorizada a fornecer o código do executor.",
+        "Confira a conta operacional e a origem do checkout; não libere safe.directory globalmente.",
       );
     }
-    revisao = textoCabeca;
-  } else {
-    revisao = informada;
+    prefixo = [
+      "--reuid",
+      uid.stdout.trim(),
+      "--regid",
+      gid.stdout.trim(),
+      "--clear-groups",
+      "--",
+      "git",
+    ];
   }
-  if (!REGEX_REVISAO.test(revisao)) {
+  const git = (args, binario = false) =>
+    ctx.executar(
+      prefixo.length ? "setpriv" : "git",
+      [...prefixo, "-c", "core.fsmonitor=false", "-C", appDir, ...args],
+      {
+        timeout: 30000,
+        env: ambiente,
+        maxBuffer: 4 * 1024 * 1024,
+        ...(binario ? { encoding: null } : {}),
+      },
+    );
+  const estado = git(["status", "--porcelain", "--", "manutencao"]);
+  if (estado.status !== 0 || String(estado.stdout ?? "").trim() !== "") {
     throw erroExecutor(
-      "A revisão exata do checkout é necessária para compilar o executor.",
-      "Use um checkout Git na revisão exata ou registre a revisão completa no estado.",
+      "Não foi possível conferir o checkout ou a árvore do módulo manutencao tem alterações locais.",
+      "Use a conta esperada e um checkout limpo com os objetos da revisão.",
     );
   }
-  if (exigirModulo) {
-    const moduloDir = path.join(appDir, "manutencao");
-    exigirDiretorioCanonico(moduloDir, "O módulo manutencao do checkout");
-    exigirArquivoRegular(path.join(moduloDir, "go.mod"), "O arquivo manutencao/go.mod");
+  const informada = ctx.definidos?.has("ref") ? String(ctx.configuracao?.ref ?? "") : "";
+  if (informada && !/^[0-9a-f]{7,64}$/.test(informada)) {
+    throw erroExecutor(
+      "A opção --ref do executor exige um SHA Git.",
+      "Informe o commit ou seu prefixo inequívoco.",
+    );
   }
-  return revisao;
+  const alvo = git(["rev-parse", "--verify", `${informada || "HEAD"}^{commit}`]);
+  const revisao = String(alvo.stdout ?? "").trim();
+  if (
+    alvo.status !== 0 ||
+    !REGEX_REVISAO.test(revisao) ||
+    (informada && !revisao.startsWith(informada))
+  ) {
+    throw erroExecutor(
+      "Não foi possível resolver a revisão exata do executor no checkout.",
+      "Confira se os objetos do commit estão presentes. O instalador não altera o checkout da aplicação.",
+    );
+  }
+  const arvore = git(["ls-tree", "-r", "-z", revisao, "--", "manutencao"], true);
+  const registros = String(arvore.stdout ?? "")
+    .split("\0")
+    .filter(Boolean);
+  const membros = registros.map((linha) => {
+    const membro = /^100(?:644|755) blob ([0-9a-f]{40}|[0-9a-f]{64})\tmanutencao\/(.+)$/.exec(
+      linha,
+    );
+    if (
+      !membro ||
+      membro[1].length !== revisao.length ||
+      membro[2]
+        .split("/")
+        .some((parte) => !parte || parte === "." || parte === ".." || parte === ".git") ||
+      /[\\\u0000-\u001f\ufffd]/.test(membro[2])
+    ) {
+      throw erroExecutor(
+        "A revisão contém um membro não regular no módulo manutencao.",
+        "Publique uma revisão com os arquivos do módulo versionados diretamente no Git.",
+      );
+    }
+    return { oid: membro[1], nome: membro[2] };
+  });
+  if (arvore.status !== 0 || !membros.some(({ nome }) => nome === "go.mod")) {
+    throw erroExecutor(
+      "A revisão do executor não contém manutencao/go.mod.",
+      "Confira os arquivos versionados do módulo.",
+    );
+  }
+  return { revisao, git, membros };
+}
+
+function materializarFonteExecutor(fonte, destino) {
+  const algoritmo = fonte.revisao.length === 40 ? "sha1" : "sha256";
+  let total = 0;
+  for (const { oid, nome } of fonte.membros) {
+    const lido = fonte.git(["cat-file", "blob", oid], true);
+    const bytes = Buffer.from(lido.stdout ?? "");
+    const hash = crypto
+      .createHash(algoritmo)
+      .update(`blob ${bytes.length}\0`)
+      .update(bytes)
+      .digest("hex");
+    total += bytes.length;
+    if (lido.status !== 0 || hash !== oid || total > 32 * 1024 * 1024) {
+      throw erroExecutor(
+        "Os bytes da fonte do executor não correspondem à revisão indicada ou excedem o limite.",
+        "Confira os objetos Git locais; nenhuma fonte do checkout mutável será usada.",
+      );
+    }
+    const arquivo = path.join(destino, nome);
+    fs.mkdirSync(path.dirname(arquivo), { mode: 0o700, recursive: true });
+    fs.writeFileSync(arquivo, bytes, { mode: 0o400, flag: "wx" });
+  }
 }
 
 function arquiteturaGo(ctx) {
@@ -1545,10 +1611,11 @@ function verificarElf(bytes, esperado) {
 }
 
 function prepararImagemGo(ctx) {
-  const ambiente = ambienteMinimo(ctx);
+  const ambiente = ambienteDockerExecutor(ctx);
   const inspecao = executarEtapa(ctx, "docker", ["image", "inspect", IMAGEM_GO_PINADA], {
     timeout: 30000,
     env: ambiente,
+    ambienteExclusivo: true,
   });
   if (comandoAusente(inspecao)) {
     throw erroExecutor(
@@ -1560,6 +1627,7 @@ function prepararImagemGo(ctx) {
   const pull = executarEtapa(ctx, "docker", ["pull", IMAGEM_GO_PINADA], {
     timeout: 900000,
     env: ambiente,
+    ambienteExclusivo: true,
   });
   if (comandoAusente(pull)) {
     throw erroExecutor(
@@ -1576,15 +1644,15 @@ function prepararImagemGo(ctx) {
   }
 }
 
-function compilarExecutor(ctx, revisao, arquitetura) {
-  const appDir = path.resolve(ctx.caminhos.appDir);
-  const moduloDir = path.join(appDir, "manutencao");
-  exigirDiretorioCanonico(moduloDir, "O módulo manutencao do checkout");
-  exigirArquivoRegular(path.join(moduloDir, "go.mod"), "O arquivo manutencao/go.mod");
-  prepararImagemGo(ctx);
+function compilarExecutor(ctx, fonte, arquitetura) {
   const estagio = fs.mkdtempSync(path.join(os.tmpdir(), "frequenciapp-executor-build-"));
   fs.chmodSync(estagio, 0o700);
   try {
+    const moduloDir = path.join(estagio, "fonte");
+    const saida = path.join(estagio, "saida");
+    fs.mkdirSync(saida, { mode: 0o700 });
+    materializarFonteExecutor(fonte, moduloDir);
+    prepararImagemGo(ctx);
     const argumentos = [
       "run",
       "--rm",
@@ -1612,7 +1680,7 @@ function compilarExecutor(ctx, revisao, arquitetura) {
       "-v",
       `${moduloDir}:/src:ro`,
       "-v",
-      `${estagio}:/saida:rw`,
+      `${saida}:/saida:rw`,
       "-e",
       "CGO_ENABLED=0",
       "-e",
@@ -1643,27 +1711,23 @@ function compilarExecutor(ctx, revisao, arquitetura) {
       "-trimpath",
       "-buildvcs=false",
       "-ldflags",
-      `-X main.revisao=${revisao}`,
+      `-X main.revisao=${fonte.revisao}`,
       "-o",
       `/saida/${NOME_BINARIO_EXECUTOR}`,
       "./cmd/frequenciapp-manutencao",
     ];
     const resultado = executarEtapa(ctx, "docker", argumentos, {
       timeout: 1800000,
-      env: ambienteMinimo(ctx),
+      env: ambienteDockerExecutor(ctx),
+      ambienteExclusivo: true,
     });
     if (resultado.status !== 0) {
-      const detalhe = String(resultado.stderr || resultado.stdout || "")
-        .trim()
-        .slice(0, 300);
       throw erroExecutor(
         "A compilação do executor no contêiner Go pinado falhou.",
-        detalhe
-          ? `Saída: ${detalhe}`
-          : "Confira o módulo manutencao, a imagem Go pinada e o daemon Docker.",
+        "Confira o módulo versionado, a imagem Go pinada e o daemon Docker local.",
       );
     }
-    const caminhoBinario = path.join(estagio, NOME_BINARIO_EXECUTOR);
+    const caminhoBinario = path.join(saida, NOME_BINARIO_EXECUTOR);
     const info = exigirArquivoRegular(caminhoBinario, "O binário compilado do executor", {
       executavel: true,
     });
@@ -1854,6 +1918,7 @@ export function executarParExecutor(ctx, opcoes = {}) {
     });
     verificarCaminhosDoEstado(ctx, configuracao);
     let revisao;
+    let fonte;
     let binarioBytes;
     let binarioSha;
     if (somenteConfig) {
@@ -1868,7 +1933,8 @@ export function executarParExecutor(ctx, opcoes = {}) {
       }
       acoes.push(acao("Reutiliza o binário do par ativo sem recompilar", null, false));
     } else {
-      revisao = resolverRevisaoCheckout(ctx, !simular);
+      fonte = resolverFonteExecutor(ctx);
+      revisao = fonte.revisao;
     }
     const configBytes = Buffer.from(serializarJson(configuracao));
     const configSha = hashConteudo(configBytes);
@@ -1891,7 +1957,7 @@ export function executarParExecutor(ctx, opcoes = {}) {
     }
     const cronInicial = snapshotCron(ctx);
     if (!somenteConfig) {
-      binarioBytes = compilarExecutor(ctx, revisao, arquiteturaGo(ctx));
+      binarioBytes = compilarExecutor(ctx, fonte, arquiteturaGo(ctx));
       binarioSha = hashConteudo(binarioBytes);
       acoes.push(
         acao(
