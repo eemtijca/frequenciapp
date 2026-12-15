@@ -25,7 +25,9 @@ export default function RegistroPwa() {
           const novo = registro.installing;
           if (!novo) return;
           novo.addEventListener("statechange", () => {
-            if (novo.state === "installed" && navigator.serviceWorker.controller) {
+            // No WebKit a ativação pode definir o controlador antes deste evento;
+            // sem controle anterior, trata-se da primeira instalação, não de atualização.
+            if (novo.state === "installed" && controladoAntes) {
               setAtualizacao(novo);
             }
           });
