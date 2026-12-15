@@ -4,6 +4,7 @@ name: Manutenção
 on:
   pull_request:
     paths:
+      - "instalar.sh"
       - "manutencao/**"
       - "tests/servidor/manutencao/**"
       - "scripts/instalador/**"

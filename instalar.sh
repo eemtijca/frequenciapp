@@ -157,7 +157,40 @@ definir_node_privado() {
   else
     base="${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/frequenciapp/node"
   fi
+  [[ "$base" == /* ]] || base="$PWD/$base"
+  base="${base%/}"
   NODE_PRIVADO="$base/${NODE_VERSAO}-${PLATAFORMA_NODE}"
+}
+
+cache_node_custodiado() {
+  local caminho="$1" cache="${NODE_PRIVADO%/*}" uid dono modo links dados
+  [ -n "$cache" ] || return 1
+  uid="$(id -u)" || return 1
+  while [ -n "$caminho" ]; do
+    [[ ! -L "$caminho" ]] || return 1
+    dados="$(stat -c '%u:%a:%h' -- "$caminho")" || return 1
+    IFS=: read -r dono modo links <<< "$dados"
+    [[ ( "$dono" == 0 || "$dono" == "$uid" ) && "$modo" =~ ^[0-7]{1,4}$ ]] || return 1
+    case "$caminho" in
+      "$NODE_PRIVADO/bin/node")
+        [[ -f "$caminho" && "$dono" == "$uid" && "$links" == 1 ]] || return 1
+        (( (8#$modo & 06022) == 0 )) || return 1
+        ;;
+      "$NODE_PRIVADO" | "$NODE_PRIVADO/bin")
+        [[ -d "$caminho" && "$dono" == "$uid" ]] || return 1
+        (( (8#$modo & 022) == 0 )) || return 1
+        ;;
+      "$cache")
+        [[ -d "$caminho" && "$dono" == "$uid" && "$modo" == 700 ]] || return 1
+        ;;
+      *)
+        [[ -d "$caminho" ]] || return 1
+        # Pais públicos como /tmp só são aceitos com sticky bit e dono confiável.
+        (( (8#$modo & 022) == 0 || (8#$modo & 01000) != 0 )) || return 1
+        ;;
+    esac
+    caminho="${caminho%/*}"
+  done
 }
 
 resolver_node() {
@@ -172,6 +205,8 @@ resolver_node() {
     candidatos=("$INSTALADOR_NODE")
   else
     if [ -x "$NODE_PRIVADO/bin/node" ]; then
+      cache_node_custodiado "$NODE_PRIVADO/bin/node" ||
+        falhar E_VALIDACAO 7 "O Node em cache não está sob custódia privada."
       candidatos+=("$NODE_PRIVADO/bin/node")
     fi
     if existe node; then
@@ -241,9 +276,7 @@ garantir_utilitarios() {
   if ! existe sha256sum && ! existe openssl && ! existe shasum; then
     pacotes+=("coreutils")
   fi
-  if ! existe flock; then
-    pacotes+=("util-linux")
-  fi
+
   if [ "$PLATAFORMA_NODE" = "linux-x64-musl" ] && [ ! -e /usr/lib/libstdc++.so.6 ]; then
     pacotes+=("libstdc++")
   fi
@@ -308,6 +341,8 @@ verificar_sha256() {
 }
 
 instalar_node() {
+  local cache="$1"
+  local destino="$cache/${NODE_PRIVADO##*/}"
   if [ "$NODE_MUSL_ARM64" = "true" ]; then
     falhar E_DISTRO 3 "Node.js 24 oficial não publica build musl para arm64."
   fi
@@ -315,10 +350,8 @@ instalar_node() {
     falhar E_DISTRO 3 "Plataforma Node.js não suportada: $PLATAFORMA_NODE."
   fi
   garantir_utilitarios
-  if ! mkdir -p "$(dirname "$NODE_PRIVADO")"; then
-    falhar E_VALIDACAO 5 "Sem permissão para criar o diretório do Node privado."
-  fi
-  TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/frequenciapp-node.XXXXXX")" ||
+
+  TMP_DIR="$(mktemp -d "$cache/.preparo.XXXXXX")" ||
     falhar E_VALIDACAO 7 "Não foi possível criar o diretório temporário."
   local url="https://nodejs.org/dist/${NODE_VERSAO}/node-${NODE_VERSAO}-${PLATAFORMA_NODE}.tar.gz"
   local pacote="$TMP_DIR/node.tar.gz"
@@ -327,48 +360,45 @@ instalar_node() {
   if ! mkdir -p "$TMP_DIR/extraido"; then
     falhar E_VALIDACAO 7 "Não foi possível preparar a extração do Node."
   fi
-  if ! tar -xzf "$pacote" -C "$TMP_DIR/extraido" --strip-components=1; then
+  # A conta que prepara o cache é dona da extração, não o UID do pacote.
+  if ! tar -xozf "$pacote" -C "$TMP_DIR/extraido" --strip-components=1; then
     falhar E_VALIDACAO 7 "Não foi possível extrair o Node.js oficial."
   fi
   if [ ! -x "$TMP_DIR/extraido/bin/node" ]; then
     falhar E_VALIDACAO 7 "O tarball do Node.js não contém o executável esperado."
   fi
-  if [ -e "$NODE_PRIVADO" ]; then
+  if [ -e "$destino" ] || [ -L "$destino" ]; then
     falhar E_VALIDACAO 7 "O runtime Node privado existente não é válido. Remova $NODE_PRIVADO."
   fi
-  if ! mv "$TMP_DIR/extraido" "$NODE_PRIVADO"; then
+  if ! mv -T -- "$TMP_DIR/extraido" "$destino"; then
     falhar E_VALIDACAO 5 "Não foi possível instalar o Node privado em $NODE_PRIVADO."
   fi
   NODE_BIN="$NODE_PRIVADO/bin/node"
 }
 
-comando_altera_host() {
-  local primeiro="${1:-}"
-  case "$primeiro" in
-    aplicar | atualizar | backup | restaurar | desinstalar | --aplicar)
-      return 0
-      ;;
-    executor | manutencao)
-      shift
-      local argumento
-      local confirmacao=false
-      for argumento in "$@"; do
-        case "$argumento" in
-          --simular | --dry-run | --ajuda | --help | -h | --versao | --version) return 1 ;;
-          --sim | --yes) confirmacao=true ;;
-          --) break ;;
-        esac
-      done
-      [ "$confirmacao" = "true" ]
-      return
-      ;;
-    canal)
-      if [ "${2:-}" = "definir" ]; then
-        return 0
-      fi
-      ;;
-  esac
-  return 1
+preparar_runtime() {
+  if [ "$#" -ne 1 ] || [ "${INSTALADOR_PERMITIR_BOOTSTRAP:-0}" != "1" ]; then
+    falhar E_USO 2 "Use INSTALADOR_PERMITIR_BOOTSTRAP=1 ./instalar.sh preparar-runtime sem outras opções."
+  fi
+  if ! resolver_node; then
+    local cache="${NODE_PRIVADO%/*}"
+    local descritor
+    existe flock || falhar E_VALIDACAO 4 "Instale flock (util-linux) antes de preparar o runtime."
+    mkdir -p -- "$cache" || falhar E_VALIDACAO 5 "Sem permissão para criar o cache do Node."
+    if ! cache_node_custodiado "$cache"; then
+      falhar E_VALIDACAO 7 "O cache do Node precisa ser um diretório privado, de modo 700."
+    fi
+    # A preparação nunca substitui esse diretório nem reabre a trava pelo nome.
+    exec {descritor}<"$cache" || falhar E_VALIDACAO 5 "Não foi possível abrir o cache do Node."
+    flock -xn "$descritor" || falhar E_VALIDACAO 7 "Outra preparação do Node está em andamento."
+    [[ "$cache" -ef "/proc/self/fd/$descritor" ]] ||
+      falhar E_VALIDACAO 7 "O diretório do cache do Node mudou durante a preparação."
+    if ! resolver_node; then
+      instalar_node "/proc/self/fd/$descritor"
+      resolver_node || falhar E_VALIDACAO 4 "Node.js 24 não encontrado após a preparação do runtime."
+    fi
+  fi
+  printf '%s\n' "Node.js 24 ou superior disponível para o instalador."
 }
 
 verificar_plataforma
@@ -377,24 +407,12 @@ detectar_arquitetura
 detectar_gerenciador_bootstrap
 definir_node_privado
 
-if ! resolver_node; then
-  if [ -n "${INSTALADOR_NODE:-}" ]; then
-    falhar E_VALIDACAO 4 "INSTALADOR_NODE não aponta para Node.js 24."
-  fi
-  if [ "${INSTALADOR_PERMITIR_BOOTSTRAP:-0}" = "1" ] && comando_altera_host "$@"; then
-    instalar_node
-    if ! resolver_node; then
-      falhar E_VALIDACAO 4 "Node.js 24 não encontrado após a preparação do runtime."
-    fi
-  else
-    falhar E_VALIDACAO 4 \
-      "Node.js 24 não encontrado. Instale Node.js 24 ou use INSTALADOR_PERMITIR_BOOTSTRAP=1 em um comando que altera o host."
-  fi
+if [ "${1:-}" = "preparar-runtime" ]; then
+  preparar_runtime "$@"
+  exit 0
 fi
 
-if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then
-  rm -rf -- "$TMP_DIR"
-  TMP_DIR=""
-fi
+resolver_node || falhar E_VALIDACAO 4 \
+  "Node.js 24 não encontrado. Instale o Node ou use INSTALADOR_PERMITIR_BOOTSTRAP=1 ./instalar.sh preparar-runtime."
 
 exec "$NODE_BIN" "$RAIZ_INSTALADOR/scripts/instalador/cli.mjs" "$@"
