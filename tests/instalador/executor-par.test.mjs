@@ -615,6 +615,49 @@ describe("configuração pt-BR do executor", () => {
     assert.equal(fs.existsSync(dedicado), false);
   });
 
+  it("recusa divergência de APP_DIR e SERVIDOR_CONFIG_DIR antes de Docker", () => {
+    for (const [chave, valor] of [
+      ["APP_DIR", "outro-app"],
+      ["SERVIDOR_CONFIG_DIR", "outro-config"],
+    ]) {
+      const { raiz, caminhos } = prepararRaiz();
+      const divergente = path.join(raiz, valor);
+      fs.appendFileSync(caminhos.opsEnv, `${chave}=${divergente}\n`);
+      const chamadas = [];
+      const deps = criarDeps({ raiz, chamadas }).deps;
+      const resultado = executarCli(argumentosExecutor(), deps);
+      assert.equal(resultado.codigo, 7);
+      assert.match(JSON.stringify(resultado.json.erros), new RegExp(`${chave} divergente`));
+      assert.equal(
+        chamadas.some(({ comando }) => comando === "docker"),
+        false,
+      );
+    }
+  });
+
+  it("recusa par existente com diretorioBackup divergente do destino legado antes de Docker", () => {
+    const { raiz, caminhos } = prepararRaiz({ cron: "# cron anterior\n" });
+    publicarInicial({ raiz });
+    const ativo = estadoAtivo(raiz);
+    const outro = path.join(raiz, "outro-backup");
+    fs.appendFileSync(caminhos.opsEnv, `BACKUP_BANCO_DIR=${outro}\n`);
+    const chamadas = [];
+    const deps = criarDeps({ raiz, chamadas }).deps;
+    const resultado = executarCli(argumentosExecutor(), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(
+      JSON.stringify(resultado.json.erros),
+      /diretório de backup do par diverge do destino legado efetivo/,
+    );
+    assert.equal(
+      chamadas.some(({ comando }) => comando === "docker"),
+      false,
+    );
+    assert.equal(estadoAtivo(raiz).versaoId, ativo.versaoId);
+    assert.deepEqual(fs.readdirSync(ativo.caminhos.versoes), [ativo.versaoId]);
+    assert.equal(fs.readFileSync(caminhos.cronFrequenciapp, "utf8"), "# cron anterior\n");
+  });
+
   it("recusa seletor GPG sem fingerprint completo", () => {
     const { raiz, caminhos } = prepararRaiz({
       ops: ["BACKUP_CRIPTOGRAFIA=gpg", "BACKUP_GPG_DESTINATARIO=operador@example.invalid"],

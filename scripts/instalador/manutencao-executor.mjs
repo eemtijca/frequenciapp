@@ -801,6 +801,8 @@ function alvoBackupLegado(ctx, env) {
     );
   }
   for (const [chave, esperado] of [
+    ["APP_DIR", ctx.caminhos.appDir],
+    ["SERVIDOR_CONFIG_DIR", ctx.caminhos.configDir],
     ["COMPOSE_DIR", ctx.caminhos.appDir],
     ["APP_ENV_FILE", ctx.caminhos.appEnv],
     ["OPS_ENV_FILE", ctx.caminhos.opsEnv],
@@ -820,6 +822,16 @@ function alvoBackupLegado(ctx, env) {
     nomeBanco: valorEnv(env, "POSTGRES_DB", "frequencia"),
     usuarioBanco: valorEnv(env, "POSTGRES_USER", "frequencia"),
   };
+}
+
+function diretorioBackupLegadoEfetivo(ctx, env) {
+  const backupBancoLegado = valorEnv(env, "BACKUP_BANCO_DIR");
+  if (backupBancoLegado) return valorCaminhoAbsoluto(backupBancoLegado, "BACKUP_BANCO_DIR");
+  const backupLegado = valorEnv(env, "BACKUP_DIR");
+  if (backupLegado) {
+    return path.join(valorCaminhoAbsoluto(backupLegado, "BACKUP_DIR"), "banco");
+  }
+  return path.resolve(ctx.caminhos.backupBancoDir);
 }
 
 function conferirAlvoLegado(alvo, configuracao) {
@@ -926,15 +938,17 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
       "Use até 63 caracteres iniciando por letra ou sublinhado, com letras, números e sublinhado.",
     );
   }
-  const backupBancoLegado = valorEnv(env, "BACKUP_BANCO_DIR");
-  const backupLegado = valorEnv(env, "BACKUP_DIR");
-  const diretorioBackup = baseObjeto.diretorioBackup
+  const backupLegadoEfetivo = diretorioBackupLegadoEfetivo(ctx, env);
+  const backupBase = baseObjeto.diretorioBackup
     ? valorCaminhoAbsoluto(baseObjeto.diretorioBackup, "diretorioBackup")
-    : backupBancoLegado
-      ? valorCaminhoAbsoluto(backupBancoLegado, "BACKUP_BANCO_DIR")
-      : backupLegado
-        ? path.join(valorCaminhoAbsoluto(backupLegado, "BACKUP_DIR"), "banco")
-        : path.resolve(ctx.caminhos.backupBancoDir);
+    : "";
+  if (backupBase && backupBase !== backupLegadoEfetivo) {
+    throw erroExecutor(
+      "O diretório de backup do par diverge do destino legado efetivo.",
+      "Preserve o par anterior, ajuste o produtor legado e não redirecione o backup automaticamente.",
+    );
+  }
+  const diretorioBackup = backupBase || backupLegadoEfetivo;
   const diretorioEstado = baseObjeto.diretorioEstado
     ? valorCaminhoAbsoluto(baseObjeto.diretorioEstado, "diretorioEstado")
     : sobRaiz(ctx.raiz, DIRETORIO_ESTADO_EXECUTOR);
@@ -1679,8 +1693,10 @@ export function verificarExecutorAtivoBackup(ctx) {
   if (listaAge) arquivoCustodiado(ctx, listaAge, "A lista de destinatários do laboratório");
   const alvo = arquivosComposeEfetivos(ctx, ambiente);
   const cifraLegada = montarCifra({ ...ctx, configuracao: {}, definidos: new Set() }, ambiente, {});
+  const backupLegadoEfetivo = diretorioBackupLegadoEfetivo(ctx, ambiente);
   if (
     cfg.diretorioCompose !== ctx.caminhos.appDir ||
+    cfg.diretorioBackup !== backupLegadoEfetivo ||
     cfg.arquivoEnvCompose !== ctx.caminhos.appEnv ||
     cfg.arquivoEnvOperacao !== ctx.caminhos.opsEnv ||
     cfg.remoto !== valorEnv(ambiente, "BACKUP_REMOTO") ||
