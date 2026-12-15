@@ -18,6 +18,23 @@ import { ATRIBUTO_ANIMACOES } from "./preferencia-animacoes";
 
 const temaSemMovimento: Theme = { ...tema, motion: { reducedMotion: "always" } };
 
+// Teclas que movem ou acionam o foco: só elas devolvem o anel visível no WebKit,
+// que marca como :focus-visible o foco programático logo após um toque.
+const TECLAS_DE_FOCO = new Set([
+  "Tab",
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+  "Enter",
+  " ",
+  "Escape",
+]);
+
 // O seletor na raiz cobre conteúdo portado e vale antes da hidratação.
 const estilosSemMovimento = {
   "&, *, *::before, *::after": {
@@ -102,9 +119,18 @@ const estilosGlobais = (temaAtual: Theme) => ({
     backgroundColor: temaAtual.vars.palette.primary.main,
     color: temaAtual.vars.palette.primary.contrastText,
   },
-  ":focus-visible": {
+  'html[data-foco-teclado="true"] :focus-visible': {
     outline: `2px solid ${temaAtual.vars.palette.sd.primaria}`,
     outlineOffset: 2,
+  },
+  // O WebKit considera visível o foco programático aberto por toque. Sem esta
+  // limpeza, o anel apareceria antes de qualquer navegação por teclado.
+  'html:not([data-foco-teclado="true"]) :focus-visible': {
+    outline: "none !important",
+  },
+  'html:not([data-foco-teclado="true"]) .Mui-focusVisible': {
+    outline: "none !important",
+    boxShadow: "none !important",
   },
   ".numerais-tabulares": {
     fontVariantNumeric: "tabular-nums",
@@ -127,10 +153,6 @@ const estilosGlobais = (temaAtual: Theme) => ({
   "@media (forced-colors: active)": {
     "*": {
       forcedColorAdjust: "auto",
-    },
-    ":focus-visible": {
-      outline: "3px solid Highlight",
-      outlineOffset: 2,
     },
     'html[data-foco-teclado="true"] :focus-visible': {
       outline: "3px solid Highlight",
@@ -163,16 +185,19 @@ export function ProvedorTema({ children, nonce }: { children: ReactNode; nonce?:
   useEffect(() => {
     const raiz = document.documentElement;
     const aoTeclar = (evento: KeyboardEvent) => {
-      if (evento.key === "Tab") raiz.dataset.focoTeclado = "true";
+      if (TECLAS_DE_FOCO.has(evento.key)) raiz.dataset.focoTeclado = "true";
     };
     const aoApontar = () => {
       delete raiz.dataset.focoTeclado;
     };
     window.addEventListener("keydown", aoTeclar, true);
     window.addEventListener("pointerdown", aoApontar, true);
+    // Fallback para navegadores antigos que ainda não emitem pointerdown.
+    window.addEventListener("touchstart", aoApontar, true);
     return () => {
       window.removeEventListener("keydown", aoTeclar, true);
       window.removeEventListener("pointerdown", aoApontar, true);
+      window.removeEventListener("touchstart", aoApontar, true);
     };
   }, []);
 

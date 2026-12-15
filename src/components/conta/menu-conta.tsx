@@ -97,10 +97,11 @@ function Identificacao({
 }
 
 const FOCO_ITEM = {
-  "&.Mui-focusVisible, &:focus-visible": {
-    bgcolor: cor.fundoRealce,
-    boxShadow: `inset 0 0 0 2px ${cor.primaria}`,
-  },
+  'html[data-foco-teclado="true"] &.Mui-focusVisible, html[data-foco-teclado="true"] &:focus-visible':
+    {
+      bgcolor: cor.fundoRealce,
+      boxShadow: `inset 0 0 0 2px ${cor.primaria}`,
+    },
 } as const;
 
 /** Item do menu da conta: compacto no desktop e em título médio na folha do celular. */
@@ -247,9 +248,10 @@ function ConteudoDoMenu({
               color: cor.erro,
               "@media (hover: hover)": { "&:hover": { bgcolor: cor.erroContainer } },
             }),
-        "&.Mui-focusVisible, &:focus-visible": {
-          boxShadow: `inset 0 0 0 2px ${cor.primaria}`,
-        },
+        'html[data-foco-teclado="true"] &.Mui-focusVisible, html[data-foco-teclado="true"] &:focus-visible':
+          {
+            boxShadow: `inset 0 0 0 2px ${cor.primaria}`,
+          },
       }}
     >
       <Simbolo nome="logout" tamanho={18} peso={600} sx={{ flexShrink: 0 }} />
