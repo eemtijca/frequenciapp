@@ -2,8 +2,10 @@
 package main
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,13 +113,19 @@ func escreverSha(caminho, hash, nome string) error {
 }
 
 func lerSha(caminho string, nome string) (string, error) {
-	info, err := os.Lstat(caminho)
-	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() > 4096 {
-		return "", novaFalha(codigoRecusa, "divergencia_hash", "O checksum auxiliar do membro não é um arquivo regular privado.")
-	}
-	dados, err := os.ReadFile(caminho)
+	arquivo, err := abrirArquivoLocal(caminho)
 	if err != nil {
 		return "", novaFalha(codigoRecusa, "divergencia_hash", "O checksum auxiliar do membro não foi encontrado.")
+	}
+	defer arquivo.Close()
+	info, err := arquivo.Stat()
+	const limiteSha = 4096
+	if err != nil || !info.Mode().IsRegular() || info.Size() > limiteSha {
+		return "", novaFalha(codigoRecusa, "divergencia_hash", "O checksum auxiliar do membro não é um arquivo regular privado.")
+	}
+	dados, err := io.ReadAll(io.LimitReader(arquivo, limiteSha+1))
+	if err != nil || len(dados) > limiteSha {
+		return "", novaFalha(codigoRecusa, "divergencia_hash", "Não foi possível ler o checksum dentro do limite.")
 	}
 	texto := strings.TrimRight(string(dados), "\n")
 	partes := strings.SplitN(texto, "  ", 2)
@@ -128,12 +136,13 @@ func lerSha(caminho string, nome string) (string, error) {
 }
 
 func verificarMembroLocal(diretorio string, membro membroManifesto) error {
-	caminho := filepath.Join(diretorio, membro.Nome)
-	hash, bytes, err := hashArquivo(caminho)
+	arquivo, err := abrirMembroLocal(diretorio, membro)
 	if err != nil {
-		return novaFalha(codigoRecusa, "divergencia_hash", fmt.Sprintf("O membro %s não foi encontrado.", membro.Nome))
+		return err
 	}
-	if hash != membro.Sha256 || bytes != membro.Bytes {
+	defer arquivo.Close()
+	hasher := sha256.New()
+	if err := copiarMembroExato(hasher, arquivo, membro.Bytes); err != nil || fmt.Sprintf("%x", hasher.Sum(nil)) != membro.Sha256 {
 		return novaFalha(codigoRecusa, "divergencia_hash", fmt.Sprintf("O membro %s diverge do manifesto.", membro.Nome))
 	}
 	sha, err := lerSha(caminhoShaMembro(diretorio, membro.Nome), membro.Nome)
@@ -142,6 +151,33 @@ func verificarMembroLocal(diretorio string, membro membroManifesto) error {
 	}
 	if sha != membro.Sha256 {
 		return novaFalha(codigoRecusa, "divergencia_hash", fmt.Sprintf("O checksum auxiliar de %s diverge do manifesto.", membro.Nome))
+	}
+	return nil
+}
+
+func abrirArquivoLocal(caminho string) (*os.File, error) {
+	return os.OpenFile(caminho, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+}
+
+func abrirMembroLocal(diretorio string, membro membroManifesto) (*os.File, error) {
+	arquivo, err := abrirArquivoLocal(filepath.Join(diretorio, membro.Nome))
+	if err == nil {
+		info, erroInfo := arquivo.Stat()
+		if erroInfo == nil && info.Mode().IsRegular() && info.Size() == membro.Bytes {
+			return arquivo, nil
+		}
+		_ = arquivo.Close()
+	}
+	return nil, novaFalha(codigoRecusa, "divergencia_hash", fmt.Sprintf("O membro %s não é um arquivo regular com o tamanho declarado.", membro.Nome))
+}
+
+func copiarMembroExato(destino io.Writer, origem io.Reader, tamanho int64) error {
+	if _, err := io.CopyN(destino, origem, tamanho); err != nil {
+		return err
+	}
+	var extra [1]byte
+	if _, err := io.ReadFull(origem, extra[:]); err != io.EOF {
+		return errors.New("Não foi possível comprovar o fim do membro no tamanho declarado.")
 	}
 	return nil
 }

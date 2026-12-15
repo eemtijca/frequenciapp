@@ -233,7 +233,7 @@ func comandoConfirmarRemoto(ctx context.Context, ex Executor, op *opcoes, entrad
 			codigoRecusa,
 			"origem_remota_sem_espelho",
 			"A confirmação remota exige o manifesto local como evidência de origem.",
-			"Preserve o manifesto local ou use uma instância descartável isolada.",
+			"Recupere o manifesto original e a evidência de origem da custódia independente.",
 		)
 	}
 	if err := verificarOrigemLocal(cfg, op.conjunto, espelho, hashBytes(bytesEspelho)); err != nil {
@@ -245,9 +245,6 @@ func comandoConfirmarRemoto(ctx context.Context, ex Executor, op *opcoes, entrad
 	membro := membroDump(espelho)
 	if membro == nil {
 		return resposta{}, novaFalha(codigoRecusa, "formato_invalido", "O manifesto não informa o membro do dump.")
-	}
-	if err := prepararDiretorioEstado(cfg); err != nil {
-		return resposta{}, err
 	}
 	confirmacaoAtual := &confirmacao{
 		Conjunto:        resultado.Manifesto.Conjunto,

@@ -113,12 +113,34 @@ func TestSituacaoDistingueAusenciaDeEspelhoInvalido(t *testing.T) {
 		}
 	}
 	conferir("corresponde")
+	dados, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	escreverTeste(t, p, strings.ReplaceAll(string(dados), m.Conjunto, "frequenciapp-20261211T010101Z-deadbeef"), 0o600)
+	conferir("diverge")
 	escreverTeste(t, p, "{\n", 0o600)
 	conferir("invalido")
 	if err := os.Remove(p); err != nil {
 		t.Fatal(err)
 	}
 	conferir("ausente")
+}
+
+func TestVerificarLocalRecusaMembroSimbolico(t *testing.T) {
+	a := criarAmbienteTeste(t)
+	m := criarManifestoTeste(t, a.CFG.DiretorioBackup)
+	p := filepath.Join(a.CFG.DiretorioBackup, m.Membros[0].Nome)
+	if err := os.Rename(p, p+".reserva"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(p+".reserva", p); err != nil {
+		t.Fatal(err)
+	}
+	_, err := comandoVerificar(t.Context(), executorVazio{}, &opcoes{config: a.Caminho, conjunto: m.Conjunto}, io.Discard)
+	if f := exigirFalhaTeste(t, err, codigoRecusa); f.motivo != "divergencia_hash" {
+		t.Fatalf("motivo: %s", f.motivo)
+	}
 }
 
 type sessaoContratoBackup struct{ processoVazio }

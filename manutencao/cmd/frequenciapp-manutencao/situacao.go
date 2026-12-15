@@ -207,6 +207,8 @@ func listarConfirmacoes(cfg *config) ([]resumoConfirmacao, error) {
 			switch comoFalha(errLocal).motivo {
 			case "conjunto_nao_encontrado":
 				resumo.EspelhoLocal = "ausente"
+			case "divergencia_hash":
+				resumo.EspelhoLocal = "diverge"
 			case "formato_invalido":
 				resumo.EspelhoLocal = "invalido"
 			}
