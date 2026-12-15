@@ -852,25 +852,13 @@ function removerContainers(ctx, removerDados, acoes, avisos) {
 
 function executarDesinstalacao(ctx, avisosBase) {
   const removerDados = Boolean(ctx.opcoes.booleanos.get("--remover-dados"));
-  if (removerDados && !ctx.sim) {
-    throw erroUso("A remoção de dados exige confirmação explícita com --sim.", {
-      dica: "Revise a instalação e repita com --remover-dados --sim.",
-      documentacao: `${DOCUMENTACAO}#desinstalar`,
-    });
-  }
   if (ctx.modoTeste && path.resolve(ctx.raiz) === path.parse(path.resolve(ctx.raiz)).root) {
     throw erroValidacao("O modo de teste exige uma raiz sintética para desinstalar.", {
       dica: "Defina INSTALADOR_RAIZ ou a raiz de teste antes de repetir.",
       documentacao: `${DOCUMENTACAO}#desinstalar`,
     });
   }
-  if (!ctx.modoTeste && !ctx.simular && ctx.uid !== 0) {
-    throw erroValidacao("O comando desinstalar exige root ou a conta de implantação com sudo.", {
-      dica: "Execute o comando com sudo.",
-      documentacao: `${DOCUMENTACAO}#desinstalar`,
-      saida: 5,
-    });
-  }
+
   const alvos = alvosDeDados(ctx);
   if (removerDados) {
     for (const alvo of alvos) validarRemocao(ctx.raiz, alvo.caminho, alvo.rotulo);
@@ -1053,7 +1041,14 @@ export function executarOperacao(opcoes, deps, dados) {
       throw erroUso("Comando de operação desconhecido.");
     }
     validarOperandos(opcoes, comando);
-    if (comando !== "desinstalar") exigirConfirmacao(ctx, comando);
+    if (comando !== "desinstalar") {
+      exigirConfirmacao(ctx, comando);
+    } else if (ctx.opcoes.booleanos.get("--remover-dados") && !ctx.sim) {
+      throw erroUso("A remoção de dados exige confirmação explícita com --sim.", {
+        dica: "Revise a instalação e repita com --remover-dados --sim.",
+        documentacao: `${DOCUMENTACAO}#desinstalar`,
+      });
+    }
     exigirRoot(ctx, comando);
     if (!ctx.simular) trava = adquirirTravaInstalador(ctx, deps);
     if (comando === "backup") return executarBackup(ctx, avisosBase);

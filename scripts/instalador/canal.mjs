@@ -394,7 +394,7 @@ function validarArquivosDaInstalacao(ctx) {
   }
 }
 
-function definirCanal(ctx, base, deps, opcoes, canal) {
+function validarPedidoCanal(opcoes, canal) {
   if (!CANAIS.has(canal)) {
     throw erroUso("O comando canal definir exige release ou main.", {
       dica: "Use canal definir release ou canal definir main.",
@@ -445,6 +445,10 @@ function definirCanal(ctx, base, deps, opcoes, canal) {
       documentacao: `${DOCUMENTACAO}#troca-de-canal`,
     });
   }
+  return { aplicar, planejar };
+}
+
+function definirCanal(ctx, base, deps, opcoes, canal, { aplicar, planejar }) {
   if (!ctx.estado) {
     throw erroValidacao("Nenhuma instalação registrada foi encontrada.", {
       dica: "Execute o aplicar do perfil antes de trocar o canal.",
@@ -873,10 +877,9 @@ export function executarCanal(opcoes, deps, dados) {
       return mostrarCanal(ctx, base).documento;
     }
     const canal = opcoes.operandos[2];
-    if (!opcoes.booleanas.has("--planejar") && !opcoes.booleanas.has("--simular")) {
-      trava = adquirirTravaInstalador(ctx, deps);
-    }
-    return definirCanal(ctx, base, deps, opcoes, canal).documento;
+    const modo = validarPedidoCanal(opcoes, canal);
+    if (!modo.planejar && ctx.estado) trava = adquirirTravaInstalador(ctx, deps);
+    return definirCanal(ctx, base, deps, opcoes, canal, modo).documento;
   } catch (erro) {
     if (!(erro instanceof ErroInstalador)) throw erro;
     const estado = ctx.estado;

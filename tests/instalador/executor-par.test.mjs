@@ -992,6 +992,8 @@ describe("atomicidade, trava e interrupções", () => {
     const { raiz } = prepararRaiz();
     publicarInicial({ raiz });
     const { deps } = criarDeps({ raiz });
+    // Isola a rechecagem da base na trava Go. A trava externa da CLI tem ensaio próprio.
+    deps.adquirirTrava = () => ({ liberar() {} });
     deps.adquirirTravaManutencao = () => {
       const concorrente = executarCli(
         argumentosExecutor(["--somente-config", "--ref-atualizacao", "origin/concorrente"]),
