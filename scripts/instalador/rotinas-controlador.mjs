@@ -38,7 +38,10 @@ export function reconfigurarControlador(ctx, simular = false) {
   for (const [flag, valor] of ctx.opcoes.valores) {
     if (escolhas.has(flag) || comuns.has(flag)) continue;
     const campo = flag.slice(2).replace(/-([a-z])/g, (_, letra) => letra.toUpperCase());
-    if (ctx.opcoes.origem?.get(flag) === "config" && String(anterior[campo]) === String(valor))
+    if (
+      ["config", "config-padrao"].includes(ctx.opcoes.origem?.get(flag)) &&
+      String(anterior[campo]) === String(valor)
+    )
       continue;
     if (flag === "--operador-controlador" && valor === p.operador) continue;
     if (flag === "--canal" && valor === ctx.estado?.canal) continue;

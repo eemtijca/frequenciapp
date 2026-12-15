@@ -1720,6 +1720,102 @@ describe("aplicar do perfil simples", () => {
     assert.equal(spawnSync("flock", ["-n", trava, "true"]).status, 0);
   });
 
+  it("reconfigura rotinas com o JSON padrão persistido sem reaplicar os demais campos", () => {
+    const { raiz, appDir } = prepararRaiz();
+    const prefixo = path.join(raiz, "opt/frequenciapp-controlador");
+    const configDir = path.join(raiz, "etc/frequenciapp");
+    fs.mkdirSync(prefixo);
+    fs.mkdirSync(configDir, { recursive: true });
+    const perfil = path.join(prefixo, "perfil.json");
+    const configPadrao = path.join(configDir, "instalador.json");
+    fs.writeFileSync(
+      perfil,
+      JSON.stringify({ app: appDir, config: configDir, prefixo, operador: "operadorqa" }),
+      { mode: 0o600 },
+    );
+    const persistido = {
+      perfil: "controlador",
+      canal: "release",
+      tag: "v1.0.0",
+      dominio: "frequencia.teste",
+      emailAcme: "admin@escola.teste",
+      emailAdmin: "direcao@escola.teste",
+      destinatarioGpg: "A".repeat(40),
+      agendaPlanilhas: true,
+    };
+    fs.writeFileSync(configPadrao, `${JSON.stringify(persistido, null, 2)}\n`, { mode: 0o600 });
+    const antesConfig = fs.readFileSync(configPadrao, "utf8");
+    const antesPerfil = fs.readFileSync(perfil, "utf8");
+    const chamadas = [];
+    const deps = criarDeps({ raiz, cenario: cenarioPadrao(), chamadas: [] });
+    deps.executar = (comando, args, opcoes) => {
+      assert.equal(comando, process.execPath);
+      assert.equal(args[1], "reconfigurar-rotinas");
+      const pedido = JSON.parse(opcoes.input);
+      chamadas.push({ fase: args.at(-1), seletores: pedido.seletores });
+      return ok(JSON.stringify({ seletores: pedido.seletores, semMudancas: true }));
+    };
+    const args = [
+      "aplicar",
+      "--json",
+      "--modo-teste",
+      "--sim",
+      "--perfil",
+      "controlador",
+      "--agenda-planilhas",
+      "false",
+    ];
+    const previa = executar([...args.filter((arg) => arg !== "--sim"), "--simular"], deps);
+    assert.equal(previa.codigo, 0, previa.stdout + previa.stderr);
+    assert.deepEqual(
+      chamadas.splice(0).map(({ fase }) => fase),
+      ["--plano"],
+    );
+    assert.equal(fs.readFileSync(configPadrao, "utf8"), antesConfig);
+    assert.equal(fs.readFileSync(perfil, "utf8"), antesPerfil);
+    assert.equal(fs.existsSync(estadoDaRaiz(raiz)), false);
+
+    const confirmado = executar(args, deps);
+    assert.equal(confirmado.codigo, 0, confirmado.stdout + confirmado.stderr);
+    assert.deepEqual(
+      chamadas.map(({ fase }) => fase),
+      ["--plano", "--confirmar", "--plano"],
+    );
+    for (const { seletores } of chamadas) {
+      assert.equal(seletores.AGENDA_PLANILHAS, "false");
+    }
+    assert.equal(fs.readFileSync(configPadrao, "utf8"), antesConfig);
+    assert.equal(fs.readFileSync(perfil, "utf8"), antesPerfil);
+
+    const alterado = executar([...args, "--dominio", "outro.teste"], deps);
+    assert.notEqual(alterado.codigo, 0);
+    assert.equal(alterado.json.codigo, "E_CONTROLADOR");
+    assert.match(JSON.stringify(alterado.json.erros), /não permite alterar --dominio/);
+
+    const arquivoAlterado = path.join(raiz, "config-alterada.json");
+    fs.writeFileSync(
+      arquivoAlterado,
+      `${JSON.stringify({ ...persistido, dominio: "outro.teste" }, null, 2)}\n`,
+      { mode: 0o600 },
+    );
+    const outroArquivo = executar(
+      [
+        "aplicar",
+        "--json",
+        "--modo-teste",
+        "--sim",
+        "--perfil",
+        "controlador",
+        "--config",
+        arquivoAlterado,
+      ],
+      deps,
+    );
+    assert.notEqual(outroArquivo.codigo, 0);
+    assert.equal(outroArquivo.json.codigo, "E_CONTROLADOR");
+    assert.match(JSON.stringify(outroArquivo.json.erros), /não permite alterar --dominio/);
+  });
+
   it("recusa trava legada em árvore protegida antes de reconfigurar a instalação", () => {
     const { raiz, senhaAdmin } = prepararRaiz();
     const config = path.join(raiz, "etc/frequenciapp");
