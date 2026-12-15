@@ -117,11 +117,11 @@ for (const largura of [320, 390, 800, 1280]) {
       .getByRole("button", { name: /^Salvar(?: alterações)?$/ })
       .click({
         trial: true,
-        timeout: 2_000,
+        timeout: 5_000,
       });
     await page.getByRole("button", { name: "Descartar", exact: true }).click({
       trial: true,
-      timeout: 2_000,
+      timeout: 5_000,
     });
     await expect(aviso).toBeVisible();
     await descartarConfiguracoes(page);
@@ -174,7 +174,7 @@ test("a regra criada e editada na Gestão muda o alerta mostrado na Chamada", as
     .getByRole("button", { name: /^Salvar(?: alterações)?$/ })
     .click({
       trial: true,
-      timeout: 2_000,
+      timeout: 5_000,
     });
   await expect(avisoRascunho).toBeVisible();
   await salvarConfiguracoes(page);

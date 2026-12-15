@@ -93,7 +93,7 @@ async function prepararA(page: Page) {
     headers: { Origin: new URL(page.url()).origin },
     data: { turmaOriginalId: turmaA, mes },
   });
-  expect(preparada.status()).toBe(200);
+  expect(preparada.status(), await preparada.text()).toBe(200);
 }
 
 async function abrirAssistente(page: Page, cartao: Locator) {
