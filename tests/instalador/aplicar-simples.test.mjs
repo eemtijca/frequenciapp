@@ -1816,6 +1816,40 @@ describe("aplicar do perfil simples", () => {
     assert.match(JSON.stringify(outroArquivo.json.erros), /não permite alterar --dominio/);
   });
 
+  it("revalida saídas depois da trava e antes do primeiro efeito", () => {
+    const { raiz, senhaAdmin } = prepararRaiz();
+    const saida = path.join(raiz, "saida");
+    fs.mkdirSync(saida, { recursive: true });
+    const relatorio = path.join(saida, "relatorio.json");
+    fs.writeFileSync(relatorio, "relatório anterior\n", { mode: 0o600 });
+    const chamadas = [];
+    const deps = criarDeps({ raiz, cenario: cenarioPadrao(), chamadas });
+    let liberado = false;
+    deps.adquirirTrava = () => {
+      chamadas.push({ comando: "trava" });
+      fs.mkdirSync(path.join(raiz, "etc", "frequenciapp"), { recursive: true });
+      fs.writeFileSync(
+        path.join(raiz, "etc", "frequenciapp", "ops.env"),
+        `BACKUP_BANCO_DIR=${saida}\n`,
+        { mode: 0o600 },
+      );
+      return {
+        liberar() {
+          liberado = true;
+        },
+      };
+    };
+    const resultado = executar([...argumentos(raiz, senhaAdmin), "--relatorio", relatorio], deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json?.erros), /coincide com um recurso gerenciado/);
+    assert.equal(liberado, true);
+    assert.equal(fs.readFileSync(relatorio, "utf8"), "relatório anterior\n");
+    assert.equal(
+      chamadas.some(({ comando }) => comando !== "trava"),
+      false,
+    );
+  });
+
   it("recusa trava legada em árvore protegida antes de reconfigurar a instalação", () => {
     const { raiz, senhaAdmin } = prepararRaiz();
     const config = path.join(raiz, "etc/frequenciapp");

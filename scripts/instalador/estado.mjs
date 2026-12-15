@@ -554,6 +554,44 @@ function abrirTravaProtegida(arquivo) {
   }
 }
 
+function areasDoParAtivo(raiz) {
+  const arquivo = path.join(
+    path.resolve(raiz),
+    "opt/frequenciapp-executor",
+    "atual",
+    "manutencao.json",
+  );
+  let info;
+  try {
+    info = fs.lstatSync(arquivo);
+  } catch (erro) {
+    if (erro.code === "ENOENT" || erro.code === "ENOTDIR") return [];
+    throw erroTrava("Não foi possível consultar os diretórios do par ativo.");
+  }
+  if (info.isSymbolicLink() || !info.isFile() || info.size > 1024 * 1024) {
+    throw erroTrava("O par ativo não pôde ser lido para conferir as áreas protegidas.");
+  }
+  let dados;
+  try {
+    dados = JSON.parse(fs.readFileSync(arquivo, "utf8"));
+  } catch {
+    throw erroTrava("O par ativo não pôde ser lido para conferir as áreas protegidas.");
+  }
+  if (!dados || typeof dados !== "object" || Array.isArray(dados)) {
+    throw erroTrava("O par ativo não pôde ser lido para conferir as áreas protegidas.");
+  }
+  const areas = [];
+  for (const campo of ["diretorioBackup", "diretorioEstado"]) {
+    const valor = dados[campo];
+    if (valor === undefined) continue;
+    if (typeof valor !== "string" || !path.isAbsolute(valor) || /[\r\n\u0000]/.test(valor)) {
+      throw erroTrava("O par ativo não pôde ser lido para conferir as áreas protegidas.");
+    }
+    areas.push(valor);
+  }
+  return areas;
+}
+
 // Retém o descritor que recebeu flock, sem confiar em descritores do chamador.
 export function adquirirTravaInstalador(ctx, deps) {
   const raiz = ctx.raiz ?? "/";
@@ -569,6 +607,7 @@ export function adquirirTravaInstalador(ctx, deps) {
     ctx.caminhos.controladorPrefixo,
     path.join(raiz, "opt/frequenciapp-executor"),
     path.join(raiz, "var/lib/frequenciapp-manutencao"),
+    ...areasDoParAtivo(raiz),
   ];
   for (const caminho of areas.filter(Boolean)) {
     let alvo = path.resolve(caminho);
@@ -584,7 +623,16 @@ export function adquirirTravaInstalador(ctx, deps) {
       );
     }
   }
-  if (deps.adquirirTrava) return compartilharTravaComFilhos(ctx, deps.adquirirTrava(diretorio));
+  if (deps.adquirirTrava) {
+    const trava = deps.adquirirTrava(diretorio);
+    try {
+      ctx.opcoes?.revalidarSaidas?.();
+    } catch (erro) {
+      trava?.liberar?.();
+      throw erro;
+    }
+    return compartilharTravaComFilhos(ctx, trava);
+  }
   const trava = abrirTravaProtegida(arquivo);
   try {
     const resultado = spawnSync("flock", ["-w", "30", "-x", "3"], {
@@ -606,6 +654,7 @@ export function adquirirTravaInstalador(ctx, deps) {
         );
       }
     }
+    ctx.opcoes?.revalidarSaidas?.();
     return compartilharTravaComFilhos(ctx, trava);
   } catch (erro) {
     trava.liberar();

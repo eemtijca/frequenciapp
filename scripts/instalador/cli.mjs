@@ -730,7 +730,7 @@ function salvarConfig(opcoes, configuracao, deps, ctx) {
     });
   }
   const conteudo = `${JSON.stringify(configuracaoParaArquivo(configuracao), null, 2)}\n`;
-  const trava = adquirirTravaInstalador(ctx, deps);
+  const trava = adquirirTravaInstalador({ ...ctx, opcoes }, deps);
   try {
     usarDestino(destino, (arquivo, conferir) => {
       gravarArquivoAtomico(arquivo, conteudo, {
@@ -1715,6 +1715,7 @@ function protecaoSaidas(opcoes, raiz, configPadrao, configuracao, estadoResultad
 
 function prepararSaidas(opcoes, raiz, configuracao = PADROES, estadoResultado) {
   opcoes.saidas = new Map();
+  opcoes.revalidarSaidas = () => {};
   const flags = ["--salvar-config", "--relatorio", "--arquivo-log"].filter((flag) =>
     opcoes.valores.has(flag),
   );
@@ -1756,6 +1757,9 @@ function prepararSaidas(opcoes, raiz, configuracao = PADROES, estadoResultado) {
       throw erroDestino(flag, "não pôde ser validado; confira o caminho e o diretório pai", erro);
     }
   }
+  opcoes.revalidarSaidas = () => {
+    for (const destino of opcoes.saidas.values()) destino.revalidar();
+  };
 }
 
 function usarDestino(destino, acao) {
@@ -1777,6 +1781,7 @@ function usarDestino(destino, acao) {
       }
     };
     conferir();
+    destino.revalidar();
     acao(arquivo, conferir);
   } catch (erro) {
     if (erro instanceof ErroInstalador) throw erro;

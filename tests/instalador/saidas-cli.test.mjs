@@ -196,6 +196,23 @@ for (const nome of [
   });
 }
 
+for (const diretorio of ["par-backups", "par-estado"]) {
+  it(`recusa trava dentro do diretório efetivo ${diretorio} do par`, (t) => {
+    const { alvo, gravar, executar, marcador } = cenario(t);
+    publicarParSintetico(alvo, gravar);
+    const entrada = gravar(`${diretorio}/entrada.json`, "entrada sintética\n");
+    const resultado = executar(["atualizar", "--tag", TAG, "--sim"], {
+      INSTALADOR_LOCK_DIR: alvo(diretorio),
+    });
+    assert.notEqual(resultado.status, 0, resultado.stdout);
+    const documento = JSON.parse(resultado.stdout);
+    assert.equal(documento.codigo, "E_VALIDACAO");
+    assert.match(documento.erros[0].mensagem, /trava do instalador.*fora/);
+    assert.equal(fs.existsSync(marcador), false);
+    assert.equal(fs.readFileSync(entrada, "utf8"), "entrada sintética\n");
+  });
+}
+
 it("revalida o par ativo antes de publicar a saída", (t) => {
   const { alvo, gravar, executar, marcador } = cenario(t);
   const atual = publicarParSintetico(alvo, gravar);
