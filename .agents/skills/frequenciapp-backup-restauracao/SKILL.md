@@ -139,9 +139,10 @@ Se a prova de vazio falhar ou o destino não estiver vazio, a CLI recusa sem
 restaurar e sem descartar o banco existente. Depois da prova de vazio, a
 limpeza só começa depois de comprovado o término dos processos, o OID do scratch
 da própria tentativa e a ausência de sessões ativas nele; então usa prazo próprio
-e descarta só esse scratch. Se término, identidade ou descarte forem incertos, o
-scratch é preservado, o motivo é `estado_incerto` e o comando não declara
-sucesso. Age e GPG rodam sem terminal de controle, sem prompt.
+e descarta só esse scratch. Se término ou identidade forem incertos, a CLI não
+solicita descarte. Quando a solicitação foi enviada mas não confirmada, o
+resultado do descarte é desconhecido. Ambos retornam `estado_incerto`.
+Age e GPG rodam sem terminal de controle, sem prompt.
 
 A restauração no mesmo serviço do banco é uma fronteira de confiança: só aceite
 conjunto local íntegro ou remoto com confirmação e espelho local, com privilégio
@@ -154,8 +155,9 @@ formato novo com manifesto `.json`.
 ## Parada e recusas
 
 - Código `1`: falha operacional. Pare, preserve o estado e relate a mensagem.
-  Em `estado_incerto`, não repita nem remova banco, scratch ou temporário por
-  conta própria; relate o que ficou preservado.
+  Em `estado_incerto`, preserve o registro de pendência que bloqueia novas
+  mutações. Não repita, troque a trava nem remova banco, scratch ou temporário
+  por conta própria. Relate o alvo, a tentativa e o que não pôde ser confirmado.
 - Código `2`: uso, configuração ou confirmação ausente. Corrija os argumentos ou
   a configuração com o humano.
 - Código `3`: outra operação está em curso. Não contorne a trava; aguarde.

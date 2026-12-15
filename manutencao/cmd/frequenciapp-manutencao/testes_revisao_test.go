@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,10 @@ type executorFalso struct {
 
 func (e *executorFalso) Executar(_ context.Context, c Comando) error {
 	e.chamadas = append(e.chamadas, c)
+	if slices.Contains(c.Args, scriptConferirTerminoNoBanco) {
+		_, err := io.WriteString(c.Stdout, "0\n")
+		return err
+	}
 	juntos := strings.Join(c.Args, " ")
 	for chave, resposta := range e.respostas {
 		if strings.Contains(juntos, chave) {
@@ -93,8 +98,8 @@ func respostasComposeValido() map[string]string {
 	return map[string]string{
 		"config --format json": `{"name":"frequenciapp-teste","services":{"db":{}}}`,
 		"config --hash":        "db " + hashComposeTeste + "\n",
-		"ps -q":                "cid-teste\n",
-		"inspect --format":     hashComposeTeste + "|frequenciapp-teste|db\n",
+		"ps -q":                hashComposeTeste + "\n",
+		"inspect --format":     hashComposeTeste + "|frequenciapp-teste|db|" + hashComposeTeste + "|true\n",
 	}
 }
 
@@ -113,7 +118,7 @@ func TestRestaurarDestinoNaoVazioNaoDescarta(t *testing.T) {
 		"SELECT oid::text":               "12345\n",
 		"SELECT count(*) FROM pg_tables": "1\n",
 	}}
-	_, _, _, err = restaurarScratch(context.Background(), falso, ambiente.CFG, manifestoAtual, membro, arquivo, "")
+	_, _, _, err = restaurarScratch(context.Background(), falso, ambiente.CFG, "frequencia-restore-12345678", manifestoAtual, membro, arquivo, "")
 	f := exigirFalhaTeste(t, err, codigoRecusa)
 	if f.motivo != "destino_nao_vazio" {
 		t.Fatalf("motivo: %s", f.motivo)
@@ -133,9 +138,9 @@ func TestRestaurarUsuarioSuperusuario(t *testing.T) {
 	}
 	defer arquivo.Close()
 	falso := &executorFalso{respostas: map[string]string{"privilegio_restauracao": privilegioSuperJSON}}
-	_, _, _, err = restaurarScratch(context.Background(), falso, ambiente.CFG, manifestoAtual, membro, arquivo, "")
+	_, _, _, err = restaurarScratch(context.Background(), falso, ambiente.CFG, "frequencia-restore-12345678", manifestoAtual, membro, arquivo, "")
 	exigirFalhaTeste(t, err, codigoRecusa)
-	if falso.contem("createdb -U") {
+	if falso.contem("createdb -w") {
 		t.Fatal("o scratch foi criado antes da prova de privilégio")
 	}
 }
@@ -150,12 +155,12 @@ func TestRestaurarUsuarioComEscrita(t *testing.T) {
 	}
 	defer arquivo.Close()
 	falso := &executorFalso{respostas: map[string]string{"privilegio_restauracao": privilegioEscritaJSON}}
-	_, _, _, err = restaurarScratch(context.Background(), falso, ambiente.CFG, manifestoAtual, membro, arquivo, "")
+	_, _, _, err = restaurarScratch(context.Background(), falso, ambiente.CFG, "frequencia-restore-12345678", manifestoAtual, membro, arquivo, "")
 	f := exigirFalhaTeste(t, err, codigoRecusa)
 	if f.motivo != "privilegio_excessivo" {
 		t.Fatalf("motivo: %s", f.motivo)
 	}
-	if falso.contem("createdb -U") {
+	if falso.contem("createdb -w") {
 		t.Fatal("o scratch foi criado antes da prova de escrita no banco vivo")
 	}
 }
@@ -276,7 +281,13 @@ func (processoVazio) Wait() error       { return nil }
 
 type executorVazio struct{}
 
-func (executorVazio) Executar(context.Context, Comando) error            { return nil }
+func (executorVazio) Executar(_ context.Context, c Comando) error {
+	if slices.Contains(c.Args, scriptConferirTerminoNoBanco) {
+		_, err := io.WriteString(c.Stdout, "0\n")
+		return err
+	}
+	return nil
+}
 func (executorVazio) Iniciar(context.Context, Comando) (Processo, error) { return processoVazio{}, nil }
 
 func TestCriarConjuntoFluxoVazioNaoPublica(t *testing.T) {

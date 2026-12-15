@@ -210,7 +210,10 @@ SQL
 
 printf '%s\n' '== validar-config e primeiro backup =='
 exigir_ok "$(manutencao validar-config --json)" 'validar-config falhou'
-SAIDA=$(manutencao backup --json)
+if ! SAIDA=$(manutencao backup --json); then
+  printf '%s\n' "$SAIDA" >&2
+  falhar 'backup inicial não concluiu'
+fi
 exigir_ok "$SAIDA" 'backup inicial falhou'
 CONJUNTO=$(printf '%s' "$SAIDA" | jq -er '.dados.conjunto')
 [ "$(printf '%s' "$SAIDA" | jq -r '.dados.remotoConfirmado')" = true ] || falhar 'cópia remota inicial não confirmada'
@@ -507,7 +510,8 @@ esperar_processo "$PID_BACKUP" 300
 CODIGO=$?
 set -e
 [ "$CODIGO" -eq 1 ] || falhar "backup após SIGKILL retornou $CODIGO"
-jq -e '.motivo == "falha_dump"' "$TMP/sigkill-saida.json" >/dev/null || falhar 'SIGKILL não produziu falha_dump'
+jq -e '.motivo == "falha_dump" and .dados.statusProdutor == 137' "$TMP/sigkill-saida.json" >/dev/null ||
+  falhar 'SIGKILL não produziu falha_dump com o estado de saída do produtor sinalizado'
 [ "$(find "$TMP/backup" -maxdepth 1 -name '*.json' | wc -l)" -eq "$ANTES_MANIFESTOS" ] || falhar 'SIGKILL criou manifesto'
 [ "$(find "$TMP/backup" -maxdepth 1 -name "*.dump.$EXT" | wc -l)" -eq "$ANTES_DUMPS" ] || falhar 'SIGKILL criou dump final'
 [ "$(find "$TMP/estado/conjuntos" -maxdepth 1 -name '*.confirmacao.json' | wc -l)" -eq "$ANTES_CONFIRMACOES" ] || falhar 'SIGKILL criou confirmação'
@@ -517,9 +521,73 @@ fi
 if "${COMPOSE[@]}" exec -T db sh -c 'pgrep -x pg_dump >/dev/null || pgrep -x psql >/dev/null'; then
   falhar 'processos do backup permaneceram no contêiner após o SIGKILL'
 fi
+[ "$("${COMPOSE[@]}" exec -T db psql -U frequencia -d frequencia -Atc "SELECT count(*) FROM pg_stat_activity WHERE application_name LIKE 'frequenciapp-man-%';")" = 0 ] ||
+  falhar 'uma sessão PostgreSQL da manutenção permaneceu após o SIGKILL'
 if find "$TMP/backup" -maxdepth 1 -type f -exec sh -c 'head -c 5 "$1" 2>/dev/null | grep -q PGDMP' _ {} \; -print | grep -q .; then
   falhar 'SIGKILL deixou dump claro'
 fi
 exigir_ok "$(manutencao confirmar-remoto --conjunto "$CONJUNTO_FALHA" --confirmar --json)" 'trava não foi liberada após o SIGKILL'
+
+printf '%s\n' '== despacho do restore não observável mantém scratch e pendência =='
+# O dublê perde um único despacho antes de confirmar início. A consulta de
+# término, a criação do scratch e as sondas continuam no PostgreSQL real.
+REAL_DOCKER=$(command -v docker)
+CID=$("${COMPOSE[@]}" ps -q --no-trunc db)
+mkdir -m 700 "$TMP/bin-despacho"
+printf '%s\n' "$REAL_DOCKER" "$CID" >"$TMP/bin-despacho/alvo"
+cat >"$TMP/bin-despacho/docker" <<'BASH'
+#!/usr/bin/env bash
+set -euo pipefail
+pasta=${0%/*}
+{
+  read -r real
+  read -r alvo
+} <"$pasta/alvo"
+if [ "$1" = exec ]; then
+  token=''
+  cid=''
+  for arg; do
+    case "$arg" in
+      PGAPPNAME=*) token=${arg#PGAPPNAME=} ;;
+      "$alvo") cid=$arg ;;
+      pg_restore)
+        printf '%s %s\n' "$cid" "$token" >"$pasta/despacho"
+        exit 74
+        ;;
+    esac
+  done
+fi
+exec "$real" "$@"
+BASH
+chmod 700 "$TMP/bin-despacho/docker"
+if PATH="$TMP/bin-despacho:$PATH" \
+  manutencao restaurar --conjunto "$CONJUNTO_FALHA" --origem remoto "${ID_ARGS[@]}" --confirmar --json >"$TMP/despacho.json"; then
+  falhar 'restore aceitou despacho sem confirmação'
+else
+  [ "$?" -eq 1 ] || {
+    jq -c '{codigo, motivo, mensagem}' "$TMP/despacho.json" >&2
+    falhar 'restore sem prova não retornou código operacional'
+  }
+fi
+PENDENCIA=$(jq -er '.dados.pendencia' "$TMP/despacho.json")
+SCRATCH=$(jq -er '.dados.scratch' "$TMP/despacho.json")
+TENTATIVA=$(jq -er '.dados.tentativa' "$TMP/despacho.json")
+jq -e --arg cid "$CID" '.motivo == "estado_incerto" and .dados.conteiner == $cid' "$TMP/despacho.json" >/dev/null ||
+  falhar 'resultado incerto sem vínculo ao contêiner'
+read -r CID_DESPACHO TOKEN_DESPACHO <"$TMP/bin-despacho/despacho"
+[[ "$CID_DESPACHO" == "$CID" && "$TOKEN_DESPACHO" == "$TENTATIVA-"* ]] || falhar 'o despacho não usou a identidade da tentativa'
+jq -e --arg tentativa "$TENTATIVA" --arg scratch "$SCRATCH" '.tentativa == $tentativa and .scratch == $scratch' "$PENDENCIA" >/dev/null ||
+  falhar 'registro durável não correlaciona tentativa e scratch'
+[ "$("${COMPOSE[@]}" exec -T db psql -U qa_restaurador -d "$SCRATCH" -Atc "SELECT count(*) FROM pg_tables WHERE schemaname = 'public';")" = 0 ] ||
+  falhar 'scratch da tentativa incerta não permaneceu vazio e acessível'
+if manutencao backup --json >"$TMP/repeticao.json"; then
+  falhar 'pendência não impediu novo backup'
+else
+  [ "$?" -eq 1 ] || falhar 'pendência não retornou código operacional'
+fi
+jq -e --arg pendencia "$PENDENCIA" '.motivo == "estado_incerto" and .dados.pendencia == $pendencia' "$TMP/repeticao.json" >/dev/null ||
+  falhar 'novo backup não informou a mesma pendência'
+jq -e --arg pendencia "$PENDENCIA" '.dados.pendencia == $pendencia' <<<"$(manutencao situacao --json)" >/dev/null ||
+  falhar 'situação não informou a pendência de manutenção'
 
 printf '%s\n' 'Ensaio de manutenção concluído.'

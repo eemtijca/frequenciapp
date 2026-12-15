@@ -39,16 +39,3 @@ func comoFalha(erro error) *falha {
 func falhaEstadoIncerto(mensagem, dica string) *falha {
 	return falhaComDica(codigoOperacional, "estado_incerto", mensagem, dica)
 }
-
-func combinarFalha(principal, limpeza error) error {
-	if limpeza == nil {
-		return principal
-	}
-	if f, ok := limpeza.(*falha); ok && f.motivo == "estado_incerto" {
-		return f
-	}
-	if principal == nil {
-		return limpeza
-	}
-	return principal
-}

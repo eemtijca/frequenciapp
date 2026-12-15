@@ -18,6 +18,7 @@ type sessaoSQL struct {
 	ex       Executor
 	processo Processo
 	controle *controleProcesso
+	cancelar context.CancelFunc
 	entrada  *bufio.Writer
 	saida    *bufio.Scanner
 	snapshot string
@@ -26,11 +27,13 @@ type sessaoSQL struct {
 }
 
 func iniciarSessaoSQL(ctx context.Context, ex Executor, cfg *config) (*sessaoSQL, error) {
-	processo, controle, err := cfg.iniciarNoBanco(ctx, ex,
-		"psql", "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1",
+	ctxSessao, cancelar := context.WithCancel(ctx)
+	processo, controle, err := cfg.iniciarNoBanco(ctxSessao, ex,
+		"psql", "-X", "-w", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1",
 		"-U", cfg.UsuarioBanco, "-d", cfg.NomeBanco,
 	)
 	if err != nil {
+		cancelar()
 		return nil, falhaComDica(codigoOperacional, "falha_banco", "Não foi possível abrir a sessão de leitura do banco.", "Confira o serviço do banco e o Compose.")
 	}
 	sessao := &sessaoSQL{
@@ -38,6 +41,7 @@ func iniciarSessaoSQL(ctx context.Context, ex Executor, cfg *config) (*sessaoSQL
 		ex:       ex,
 		processo: processo,
 		controle: controle,
+		cancelar: cancelar,
 		entrada:  bufio.NewWriter(processo.Stdin()),
 		saida:    bufio.NewScanner(processo.Stdout()),
 	}
@@ -107,43 +111,22 @@ func (s *sessaoSQL) fechar() error {
 		return nil
 	}
 	s.fechada = true
-	if !s.quebrada {
-		_, _ = s.entrada.WriteString("\\q\n")
-		_ = s.entrada.Flush()
-	}
-	if fechavel, ok := s.processo.Stdin().(io.Closer); ok {
-		_ = fechavel.Close()
-	}
-	if s.quebrada {
-		if err := s.cfg.encerrarProcesso(s.ex, s.controle); err != nil {
-			_ = s.processo.Stdout().Close()
-			return err
-		}
-		_ = s.processo.Stdout().Close()
-		return s.esperarTermino(5 * time.Second)
-	}
+	defer s.cancelar()
+	_ = s.processo.Stdin().Close()
 	resultado := make(chan error, 1)
 	go func() {
 		_, _ = io.Copy(io.Discard, s.processo.Stdout())
 		resultado <- s.processo.Wait()
 	}()
+	var erroCliente error
 	select {
-	case err := <-resultado:
-		if err == nil {
-			return nil
-		}
-		if erroLimpeza := s.cfg.encerrarProcesso(s.ex, s.controle); erroLimpeza != nil {
-			return erroLimpeza
-		}
-		return err
+	case erroCliente = <-resultado:
 	case <-time.After(10 * time.Second):
+		s.cancelar()
 		_ = s.processo.Stdout().Close()
-		if erroLimpeza := s.cfg.encerrarProcesso(s.ex, s.controle); erroLimpeza != nil {
-			return erroLimpeza
-		}
 		select {
 		case <-resultado:
-			return novaFalha(codigoOperacional, "falha_banco", "A sessão de leitura do banco não encerrou no prazo.")
+			erroCliente = novaFalha(codigoOperacional, "falha_banco", "O cliente da sessão excedeu o prazo de encerramento normal.")
 		case <-time.After(5 * time.Second):
 			return falhaEstadoIncerto(
 				"A sessão de leitura do banco não encerrou no prazo; o estado é incerto.",
@@ -151,22 +134,14 @@ func (s *sessaoSQL) fechar() error {
 			)
 		}
 	}
-}
-
-func (s *sessaoSQL) esperarTermino(prazo time.Duration) error {
-	resultado := make(chan error, 1)
-	go func() {
-		resultado <- s.processo.Wait()
-	}()
-	select {
-	case <-resultado:
-		return nil
-	case <-time.After(prazo):
-		return falhaEstadoIncerto(
-			"O cliente da sessão SQL não encerrou depois da interrupção; o estado é incerto.",
-			"Inspecione o serviço do banco antes de repetir a operação.",
-		)
+	status, err := s.cfg.confirmarTermino(s.ex, s.controle)
+	if err != nil {
+		return err
 	}
+	if erroCliente == nil && status != 0 {
+		return novaFalha(codigoOperacional, "falha_banco", "A sessão do PostgreSQL terminou com erro.")
+	}
+	return erroCliente
 }
 
 type tabelaInfo struct {
@@ -245,7 +220,7 @@ FROM (
 func consultaOneShot(ctx context.Context, ex Executor, cfg *config, banco, sql string) (string, error) {
 	var stdout, stderr bytes.Buffer
 	err := cfg.executarNoBanco(ctx, ex, nil, &stdout, &stderr,
-		"psql", "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1",
+		"psql", "-X", "-w", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1",
 		"-U", cfg.UsuarioBanco, "-d", banco, "-c", sqlSessaoDeterministica+sql,
 	)
 	if err != nil {

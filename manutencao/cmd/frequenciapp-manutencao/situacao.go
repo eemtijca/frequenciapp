@@ -101,6 +101,10 @@ func comandoSituacao(op *opcoes) (resposta, error) {
 		dados["ultimoConfirmado"] = ultimoConfirmado
 	}
 	mensagem := montarMensagemSituacao(cfg, conjuntos, ultimo, ultimoDisponivel, confirmacoes, total, disponiveis, incompletos)
+	if pendencia := verificarPendencia(cfg); pendencia != nil {
+		dados["pendencia"] = pendencia.dados["pendencia"]
+		mensagem += "\n" + pendencia.mensagem
+	}
 	return respostaOk("situacao", mensagem, dados), nil
 }
 

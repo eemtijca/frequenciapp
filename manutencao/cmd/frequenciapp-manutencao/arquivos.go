@@ -28,7 +28,12 @@ func travar(cfg *config) (*trava, error) {
 		}
 		return nil, novaFalha(codigoOperacional, "falha_trava", "Não foi possível adquirir a trava de manutenção.")
 	}
-	return &trava{arquivo: arquivo}, nil
+	guarda := &trava{arquivo: arquivo}
+	if pendencia := verificarPendencia(cfg); pendencia != nil {
+		guarda.liberar()
+		return nil, pendencia
+	}
+	return guarda, nil
 }
 
 func (t *trava) liberar() {

@@ -136,8 +136,16 @@ func comandoRestaurar(ctx context.Context, ex Executor, op *opcoes, entrada io.R
 	if err != nil {
 		return resposta{}, err
 	}
-	scratch, contagens, testemunha, err := restaurarScratch(ctx, ex, &cfgRestauracao, manifestoAtual, membro, arquivoDump, op.identidade)
+	scratch, err := nomeScratch(cfg.NomeBanco)
 	if err != nil {
+		return resposta{}, err
+	}
+	finalizarPendencia, err := iniciarPendencia(&cfgRestauracao, "restaurar", scratch)
+	if err != nil {
+		return resposta{}, err
+	}
+	_, contagens, testemunha, err := restaurarScratch(ctx, ex, &cfgRestauracao, scratch, manifestoAtual, membro, arquivoDump, op.identidade)
+	if err := finalizarPendencia(err); err != nil {
 		return resposta{}, err
 	}
 	return respostaOk("restaurar", fmt.Sprintf("Restauração concluída no banco scratch %s; contagens e testemunha conferidas.", scratch), map[string]any{
@@ -416,27 +424,23 @@ func verificarPrivilegioRestauracao(ctx context.Context, ex Executor, cfg *confi
 
 func preservarScratchIncerto(scratch, mensagem string) (string, map[string]int64, *testemunha, error) {
 	return "", nil, nil, falhaEstadoIncerto(
-		mensagem+" O banco scratch "+scratch+" foi preservado e o estado é incerto.",
+		mensagem+" Nenhum descarte do scratch "+scratch+" foi solicitado.",
 		"Inspecione o banco scratch "+scratch+" e o serviço do banco antes de removê-lo.",
 	)
 }
 
-func restaurarScratch(ctx context.Context, ex Executor, cfg *config, manifestoAtual *manifesto, membro membroManifesto, arquivoCifrado *os.File, identidade string) (string, map[string]int64, *testemunha, error) {
-	scratch, err := nomeScratch(cfg.NomeBanco)
-	if err != nil {
-		return "", nil, nil, err
-	}
+func restaurarScratch(ctx context.Context, ex Executor, cfg *config, scratch string, manifestoAtual *manifesto, membro membroManifesto, arquivoCifrado *os.File, identidade string) (string, map[string]int64, *testemunha, error) {
 	if err := verificarPrivilegioRestauracao(ctx, ex, cfg); err != nil {
 		return "", nil, nil, err
 	}
+	if ctx.Err() != nil {
+		return "", nil, nil, novaFalha(codigoOperacional, "operacao_cancelada", "A restauração foi interrompida antes de criar o banco scratch.")
+	}
 	var stdout, stderr bytes.Buffer
 	if err := cfg.executarNoBanco(ctx, ex, nil, &stdout, &stderr,
-		"createdb", "-U", cfg.UsuarioBanco, "-O", cfg.UsuarioBanco, "-T", "template0", scratch,
+		"createdb", "-w", "-U", cfg.UsuarioBanco, "-O", cfg.UsuarioBanco, "-T", "template0", scratch,
 	); err != nil {
-		if f, ok := err.(*falha); ok && f.motivo == "estado_incerto" {
-			return preservarScratchIncerto(scratch, "O término do comando de criação do banco scratch não pôde ser comprovado.")
-		}
-		return "", nil, nil, falhaComDica(codigoOperacional, "falha_restauracao", "Não foi possível criar o banco scratch.", "Confira o PostgreSQL e o usuário de restauração.")
+		return preservarScratchIncerto(scratch, "O resultado da criação do banco scratch não pôde ser comprovado.")
 	}
 	oidSaida, err := consultaOneShot(ctx, ex, cfg, cfg.NomeBanco, "SELECT oid::text FROM pg_database WHERE datname = '"+scratch+"';")
 	if err != nil || strings.TrimSpace(oidSaida) == "" {
@@ -482,7 +486,7 @@ func restaurarScratch(ctx context.Context, ex Executor, cfg *config, manifestoAt
 		return descartar(novaFalha(codigoOperacional, "falha_restauracao", "Não foi possível reposicionar o dump cifrado."))
 	}
 	nomeDecifra, argsDecifra := prepararDecifra(cfg, identidade)
-	controleRestaura, err := novoControleProcesso()
+	controleRestaura, err := cfg.novoControleProcesso()
 	if err != nil {
 		return descartar(novaFalha(codigoOperacional, "falha_restauracao", "Não foi possível preparar o controle do pg_restore."))
 	}
@@ -497,16 +501,17 @@ func restaurarScratch(ctx context.Context, ex Executor, cfg *config, manifestoAt
 	consumidor := Comando{
 		Nome: "docker",
 		Args: cfg.argumentosNoBanco(controleRestaura,
-			"pg_restore", "-U", cfg.UsuarioBanco, "--exit-on-error", "--single-transaction", "--no-owner", "--no-privileges",
+			"pg_restore", "-w", "-U", cfg.UsuarioBanco, "--exit-on-error", "--single-transaction", "--no-owner", "--no-privileges",
 			"--dbname", scratch,
 		),
 		Dir:    cfg.DiretorioCompose,
 		Env:    ambienteCompose(),
 		Stdout: &stdout,
-		Stderr: &stderrRestaura,
+		Stderr: &stderrRestaura, SemTerminal: true,
 	}
 	resultado := executarFluxo(ctx, ex, produtor, consumidor)
-	if erroEncerramento := cfg.encerrarProcesso(ex, controleRestaura); erroEncerramento != nil {
+	statusRestaura, erroEncerramento := cfg.confirmarTermino(ex, controleRestaura)
+	if erroEncerramento != nil {
 		return preservarScratchIncerto(scratch, "Não foi possível confirmar o término do pg_restore.")
 	}
 	if resultado.CanceladoExternamente {
@@ -521,7 +526,7 @@ func restaurarScratch(ctx context.Context, ex Executor, cfg *config, manifestoAt
 		if resultado.ErroProdutor != nil {
 			return descartar(novaFalha(codigoOperacional, "falha_cifra", "A decifração do dump falhou."))
 		}
-		if resultado.ErroConsumidor != nil {
+		if resultado.ErroConsumidor != nil || statusRestaura != 0 {
 			return descartar(falhaComDica(codigoOperacional, "falha_restauracao", "O pg_restore falhou.", "O descarte do scratch só ocorre após a prova de identidade e ausência de trabalho."))
 		}
 	}
@@ -562,7 +567,7 @@ func nomeScratch(nomeBanco string) (string, error) {
 
 func descartarScratch(ctx context.Context, ex Executor, cfg *config, scratch string) error {
 	var stdout, stderr bytes.Buffer
-	if err := cfg.executarNoBanco(ctx, ex, nil, &stdout, &stderr, "dropdb", "-U", cfg.UsuarioBanco, "--if-exists", scratch); err != nil {
+	if err := cfg.executarNoBanco(ctx, ex, nil, &stdout, &stderr, "dropdb", "-w", "-U", cfg.UsuarioBanco, "--if-exists", scratch); err != nil {
 		return novaFalha(codigoOperacional, "falha_restauracao", "Não foi possível descartar o banco scratch.")
 	}
 	return nil

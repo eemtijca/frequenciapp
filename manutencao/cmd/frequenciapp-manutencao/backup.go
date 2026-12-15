@@ -40,8 +40,12 @@ func comandoBackup(ctx context.Context, ex Executor, op *opcoes, entrada io.Read
 	if err := prepararDiretorioEstado(cfg); err != nil {
 		return resposta{}, err
 	}
-	resp, err := criarConjunto(ctx, ex, cfg, erros)
+	finalizarPendencia, err := iniciarPendencia(cfg, "backup", "")
 	if err != nil {
+		return resposta{}, err
+	}
+	resp, err := criarConjunto(ctx, ex, cfg, erros)
+	if err := finalizarPendencia(err); err != nil {
 		return resposta{}, err
 	}
 	return resp, nil
@@ -51,11 +55,19 @@ func backupSimulado(ctx context.Context, ex Executor, cfg *config) (resposta, er
 	if err := cfg.validarCompose(ctx, ex); err != nil {
 		return resposta{}, err
 	}
-	valor, err := consultaOneShot(ctx, ex, cfg, cfg.NomeBanco, "SELECT 1;")
+	ctx, cancelar := context.WithTimeout(ctx, 10*time.Second)
+	defer cancelar()
+	var saida bytes.Buffer
+	err := ex.Executar(ctx, Comando{
+		Nome: "docker",
+		Args: cfg.argumentosExecFixado("frequenciapp-man-simulacao", "psql", "-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1",
+			"-U", cfg.UsuarioBanco, "-d", cfg.NomeBanco, "-c", "BEGIN READ ONLY; SELECT 1; ROLLBACK;"),
+		Dir: cfg.DiretorioCompose, Env: ambienteCompose(), Stdout: &saida, SemTerminal: true,
+	})
 	if err != nil {
-		return resposta{}, err
+		return resposta{}, novaFalha(codigoOperacional, "falha_banco", "Não foi possível consultar o banco na simulação.")
 	}
-	if strings.TrimSpace(valor) != "1" {
+	if strings.TrimSpace(saida.String()) != "1" {
 		return resposta{}, novaFalha(codigoOperacional, "falha_banco", "O banco não respondeu à consulta de simulação.")
 	}
 	return respostaOk("backup", "Simulação concluída; nenhum arquivo foi criado.", map[string]any{
@@ -117,7 +129,7 @@ func criarConjunto(ctx context.Context, ex Executor, cfg *config, erros io.Write
 	}
 	defer limparCifra()
 
-	controleDump, err := novoControleProcesso()
+	controleDump, err := cfg.novoControleProcesso()
 	if err != nil {
 		return resposta{}, novaFalha(codigoOperacional, "falha_operacional", "Não foi possível preparar o controle do dump.")
 	}
@@ -129,12 +141,10 @@ func criarConjunto(ctx context.Context, ex Executor, cfg *config, erros io.Write
 		Comando{
 			Nome: "docker",
 			Args: cfg.argumentosNoBanco(controleDump, "pg_dump",
-				"-U", cfg.UsuarioBanco, "-d", cfg.NomeBanco,
+				"-w", "-U", cfg.UsuarioBanco, "-d", cfg.NomeBanco,
 				"-Fc", "--no-owner", "--no-privileges", "--snapshot="+sessao.snapshot,
 			),
-			Dir:    cfg.DiretorioCompose,
-			Env:    ambienteCompose(),
-			Stderr: &stderrDump,
+			Dir: cfg.DiretorioCompose, Env: ambienteCompose(), Stderr: &stderrDump, SemTerminal: true,
 		},
 		Comando{
 			Nome:        nomeCifra,
@@ -144,23 +154,28 @@ func criarConjunto(ctx context.Context, ex Executor, cfg *config, erros io.Write
 			SemTerminal: true,
 		},
 	)
-	if erroEncerramento := cfg.encerrarProcesso(ex, controleDump); erroEncerramento != nil {
+	statusDump, erroEncerramento := cfg.confirmarTermino(ex, controleDump)
+	if erroEncerramento != nil {
 		return resposta{}, erroEncerramento
 	}
+	falhaDump := func() *falha {
+		diagnosticar(erros, "pg_dump", stderrDump.Bytes())
+		f := falhaComDica(codigoOperacional, "falha_dump", "O dump do banco falhou.", "Confira o estado do PostgreSQL e o espaço em disco.")
+		f.dados = map[string]any{"statusProdutor": statusDump}
+		return f
+	}
 	if resultado.CanceladoExternamente {
-		return resposta{}, falhaComDica(codigoOperacional, "operacao_cancelada", "A operação foi interrompida antes de publicar o conjunto.", "Nada foi publicado; repita depois de revisar o estado.")
+		return resposta{}, backupCancelado()
 	}
 	switch resultado.LadoPrincipal {
 	case "produtor":
-		diagnosticar(erros, "pg_dump", stderrDump.Bytes())
-		return resposta{}, falhaComDica(codigoOperacional, "falha_dump", "O dump do banco falhou.", "Confira o estado do PostgreSQL e o espaço em disco.")
+		return resposta{}, falhaDump()
 	case "consumidor":
 		diagnosticar(erros, "cifrador", stderrCifra.Bytes())
 		return resposta{}, falhaComDica(codigoOperacional, "falha_cifra", "A cifra do dump falhou.", "Confira a chave pública e a ferramenta de cifra.")
 	default:
-		if resultado.ErroProdutor != nil {
-			diagnosticar(erros, "pg_dump", stderrDump.Bytes())
-			return resposta{}, falhaComDica(codigoOperacional, "falha_dump", "O dump do banco falhou.", "Confira o estado do PostgreSQL e o espaço em disco.")
+		if resultado.ErroProdutor != nil || statusDump != 0 {
+			return resposta{}, falhaDump()
 		}
 		if resultado.ErroConsumidor != nil {
 			diagnosticar(erros, "cifrador", stderrCifra.Bytes())
@@ -219,6 +234,9 @@ func criarConjunto(ctx context.Context, ex Executor, cfg *config, erros io.Write
 	if err != nil {
 		return resposta{}, err
 	}
+	if ctx.Err() != nil {
+		return resposta{}, backupCancelado()
+	}
 	if err := publicarLinkExclusivo(caminhoParcial, caminhoFinal); err != nil {
 		return resposta{}, err
 	}
@@ -264,6 +282,10 @@ func criarConjunto(ctx context.Context, ex Executor, cfg *config, erros io.Write
 		mensagem += " Destino remoto não configurado."
 	}
 	return respostaOk("backup", mensagem, dados), nil
+}
+
+func backupCancelado() *falha {
+	return falhaComDica(codigoOperacional, "operacao_cancelada", "A operação foi interrompida antes de publicar o conjunto.", "Nenhum conjunto final foi publicado.")
 }
 
 func gerarNomeConjunto() (string, error) {

@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -173,6 +174,7 @@ func executarFluxo(ctx context.Context, ex Executor, produtor, consumidor Comand
 		espera    sync.WaitGroup
 		mu        sync.Mutex
 		principal string
+		prazo     *time.Timer
 		resultado resultadoFluxo
 	)
 	marcarPrincipal := func(lado string) {
@@ -180,6 +182,9 @@ func executarFluxo(ctx context.Context, ex Executor, produtor, consumidor Comand
 		defer mu.Unlock()
 		if principal == "" && ctx.Err() == nil {
 			principal = lado
+			// O fechamento do pipe vem primeiro: EOF permite que o Docker conclua
+			// o trabalho delegado e o wrapper grave o recibo, inclusive sem bytes.
+			prazo = time.AfterFunc(2*time.Second, cancelar)
 		}
 	}
 	espera.Add(2)
@@ -190,9 +195,6 @@ func executarFluxo(ctx context.Context, ex Executor, produtor, consumidor Comand
 			marcarPrincipal("produtor")
 		}
 		_ = escrita.CloseWithError(resultado.ErroProdutor)
-		if resultado.ErroProdutor != nil {
-			cancelar()
-		}
 	}()
 	go func() {
 		defer espera.Done()
@@ -201,14 +203,12 @@ func executarFluxo(ctx context.Context, ex Executor, produtor, consumidor Comand
 			marcarPrincipal("consumidor")
 		}
 		_ = leitura.CloseWithError(resultado.ErroConsumidor)
-		if resultado.ErroConsumidor != nil {
-			cancelar()
-		}
 	}()
 	espera.Wait()
-	mu.Lock()
+	if prazo != nil {
+		prazo.Stop()
+	}
 	resultado.LadoPrincipal = principal
-	mu.Unlock()
 	if resultado.LadoPrincipal == "" && ctx.Err() != nil {
 		resultado.CanceladoExternamente = true
 	}
@@ -216,91 +216,91 @@ func executarFluxo(ctx context.Context, ex Executor, produtor, consumidor Comand
 }
 
 type controleProcesso struct {
-	token   string
-	pidfile string
+	token string
+	pasta string
 }
 
 const (
 	scriptExecucaoNoBanco = `umask 077
-pidfile="$1"
-token="$2"
-shift 2
-export FREQUENCIAPP_MANUTENCAO_TOKEN="$token"
-printf '%s\n' "$$" > "$pidfile"
-trap 'rm -f "$pidfile"' EXIT
+pasta="$1"
+shift
+mkdir "$pasta" || exit 1
 "$@"
 status=$?
+printf '%s\n' "$status" > "$pasta/.fim" && mv "$pasta/.fim" "$pasta/fim" || exit 1
 exit "$status"`
-	scriptEncerrarNoBanco = `token="$1"
-pidfile="$2"
-procurar() {
-  achados=""
-  for arq in /proc/[0-9]*/environ; do
-    [ -r "$arq" ] || continue
-    pid=${arq#/proc/}
-    pid=${pid%/environ}
-    if tr '\0' '\n' < "$arq" 2>/dev/null | grep -Fxq "FREQUENCIAPP_MANUTENCAO_TOKEN=$token"; then
-      achados="$achados $pid"
+	scriptConferirTerminoNoBanco = `pasta="$1"
+token="$2"
+usuario="$3"
+banco="$4"
+i=0
+while [ "$i" -lt 50 ]; do
+  if [ -f "$pasta/fim" ]; then
+    sessoes=$(psql -X -w -At -U "$usuario" -d "$banco" -v ON_ERROR_STOP=1 -v token="$token" <<'SQL'
+SELECT count(*) FROM pg_catalog.pg_stat_activity WHERE application_name = :'token';
+SQL
+    ) || exit 1
+    if [ "$sessoes" = 0 ]; then
+      IFS= read -r status < "$pasta/fim" || exit 1
+      case "$status" in ''|*[!0-9]*) exit 1 ;; esac
+      rm -- "$pasta/fim" && rmdir -- "$pasta" || exit 1
+      printf '%s\n' "$status"
+      exit 0
     fi
-  done
-  printf '%s' "$achados"
-}
-pids=$(procurar)
-if [ -n "$pids" ]; then
-  kill -TERM $pids 2>/dev/null || true
-  i=0
-  while [ "$i" -lt 50 ]; do
-    sleep 0.1
-    pids=$(procurar)
-    [ -z "$pids" ] && break
-    i=$((i + 1))
-  done
-  if [ -n "$pids" ]; then
-    kill -KILL $pids 2>/dev/null || true
-    sleep 0.2
   fi
-fi
-pids=$(procurar)
-rm -f "$pidfile" 2>/dev/null || true
-[ -z "$pids" ] || exit 1
-exit 0`
+  i=$((i+1))
+  sleep 0.1
+done
+exit 1`
 )
 
-func novoControleProcesso() (*controleProcesso, error) {
+func novoTokenControle() (string, error) {
 	var aleatorio [8]byte
 	if _, err := rand.Read(aleatorio[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(aleatorio[:]), nil
+}
+
+const prefixoControleBanco = "frequenciapp-man-"
+
+func (c *config) novoControleProcesso() (*controleProcesso, error) {
+	sufixo, err := novoTokenControle()
+	if err != nil {
 		return nil, err
 	}
-	token := hex.EncodeToString(aleatorio[:])
+	token := prefixoControleBanco + sufixo
+	if c.tentativaBanco != "" {
+		token = c.tentativaBanco + "-" + sufixo
+	}
 	return &controleProcesso{
-		token:   token,
-		pidfile: "/tmp/frequenciapp-manutencao-" + token + ".pid",
+		token: token,
+		pasta: "/tmp/" + token,
 	}, nil
 }
 
-func (c *config) argumentosNoBanco(controle *controleProcesso, programa string, args ...string) []string {
-	internos := []string{
-		"exec", "-T", c.ServicoBanco,
-		"sh", "-c", scriptExecucaoNoBanco, "sh",
-		controle.pidfile, controle.token, programa,
+func (c *config) argumentosExecFixado(aplicacao string, args ...string) []string {
+	base := []string{
+		"exec", "-i", "--env", "PGHOST=/var/run/postgresql",
+		"--env", "PGPORT=5432", "--env", "PGOPTIONS=", "--env", "PGCONNECT_TIMEOUT=5", "--env", "PGAPPNAME=" + aplicacao, c.alvoBanco,
+		"env", "-u", "PGSERVICE", "-u", "PGHOSTADDR",
 	}
-	internos = append(internos, args...)
-	return c.argumentosCompose(internos...)
+	return append(base, args...)
 }
 
-func (c *config) encerrarProcesso(ex Executor, controle *controleProcesso) error {
-	if controle == nil {
-		return nil
-	}
+func (c *config) argumentosNoBanco(controle *controleProcesso, programa string, args ...string) []string {
+	internos := []string{"sh", "-c", scriptExecucaoNoBanco, "sh", controle.pasta, programa}
+	return c.argumentosExecFixado(controle.token, append(internos, args...)...)
+}
+
+func (c *config) confirmarTermino(ex Executor, controle *controleProcesso) (int, error) {
 	ctx, cancelar := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancelar()
 	var stdout, stderr bytes.Buffer
 	err := ex.Executar(ctx, Comando{
 		Nome: "docker",
-		Args: c.argumentosCompose(
-			"exec", "-T", c.ServicoBanco,
-			"sh", "-c", scriptEncerrarNoBanco, "sh",
-			controle.token, controle.pidfile,
+		Args: c.argumentosExecFixado("frequenciapp-man-observador",
+			"sh", "-c", scriptConferirTerminoNoBanco, "sh", controle.pasta, controle.token, c.UsuarioBanco, c.NomeBanco,
 		),
 		Dir:         c.DiretorioCompose,
 		Env:         ambienteCompose(),
@@ -308,17 +308,18 @@ func (c *config) encerrarProcesso(ex Executor, controle *controleProcesso) error
 		Stderr:      &stderr,
 		SemTerminal: true,
 	})
-	if err != nil {
-		return falhaEstadoIncerto(
-			"Não foi possível confirmar o término do processo no contêiner; o estado é incerto.",
-			"Inspecione o serviço do banco antes de repetir a operação.",
+	status, erroCodigo := strconv.Atoi(strings.TrimSpace(stdout.String()))
+	if err != nil || erroCodigo != nil || status < 0 || status > 255 {
+		return 0, falhaEstadoIncerto(
+			"Não foi possível comprovar o término do comando e de suas sessões no banco.",
+			"Verifique a tentativa no contêiner conferido antes de repetir a operação.",
 		)
 	}
-	return nil
+	return status, nil
 }
 
 func (c *config) executarNoBanco(ctx context.Context, ex Executor, stdin io.Reader, stdout, stderr io.Writer, programa string, args ...string) error {
-	controle, err := novoControleProcesso()
+	controle, err := c.novoControleProcesso()
 	if err != nil {
 		return novaFalha(codigoOperacional, "falha_operacional", "Não foi possível preparar o controle do processo no contêiner.")
 	}
@@ -332,15 +333,18 @@ func (c *config) executarNoBanco(ctx context.Context, ex Executor, stdin io.Read
 		Stderr:      stderr,
 		SemTerminal: true,
 	})
-	if erro == nil {
-		return nil
+	status, erroProva := c.confirmarTermino(ex, controle)
+	if erroProva != nil {
+		return erroProva
 	}
-	erroLimpeza := c.encerrarProcesso(ex, controle)
-	return combinarFalha(erro, erroLimpeza)
+	if erro != nil || status == 0 {
+		return erro
+	}
+	return &erroExecucao{nome: programa, err: fmt.Errorf("estado de saída %d", status)}
 }
 
 func (c *config) iniciarNoBanco(ctx context.Context, ex Executor, programa string, args ...string) (Processo, *controleProcesso, error) {
-	controle, err := novoControleProcesso()
+	controle, err := c.novoControleProcesso()
 	if err != nil {
 		return nil, nil, novaFalha(codigoOperacional, "falha_operacional", "Não foi possível preparar o controle do processo no contêiner.")
 	}
@@ -417,6 +421,7 @@ func classificarErroCompose(err error, stderr, mensagemConfig string) error {
 }
 
 func (c *config) validarCompose(ctx context.Context, ex Executor) error {
+	c.alvoBanco = ""
 	var modeloBuf, stderr bytes.Buffer
 	if err := c.executarCompose(ctx, ex, nil, &modeloBuf, &stderr, "config", "--format", "json"); err != nil {
 		return classificarErroCompose(err, stderr.String(), "A configuração do Compose não é válida.")
@@ -444,7 +449,7 @@ func (c *config) validarCompose(ctx context.Context, ex Executor) error {
 	}
 	hashEsperado := camposHash[len(camposHash)-1]
 	var psBuf, psErr bytes.Buffer
-	if err := c.executarCompose(ctx, ex, nil, &psBuf, &psErr, "ps", "-q", "--status", "running", c.ServicoBanco); err != nil {
+	if err := c.executarCompose(ctx, ex, nil, &psBuf, &psErr, "ps", "-q", "--no-trunc", "--status", "running", c.ServicoBanco); err != nil {
 		return classificarErroCompose(err, psErr.String(), "Não foi possível consultar a instalação Compose no daemon.")
 	}
 	ids := strings.Fields(psBuf.String())
@@ -455,7 +460,7 @@ func (c *config) validarCompose(ctx context.Context, ex Executor) error {
 		return novaFalha(codigoUso, "instalacao_incompativel", "Há mais de um contêiner em execução para o serviço configurado.")
 	}
 	var inspectBuf, inspectErr bytes.Buffer
-	formato := `{{index .Config.Labels "com.docker.compose.config-hash"}}|{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.service"}}`
+	formato := `{{index .Config.Labels "com.docker.compose.config-hash"}}|{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.service"}}|{{.Id}}|{{.State.Running}}`
 	if err := ex.Executar(ctx, Comando{
 		Nome:        "docker",
 		Args:        []string{"inspect", "--format", formato, ids[0]},
@@ -468,14 +473,16 @@ func (c *config) validarCompose(ctx context.Context, ex Executor) error {
 		return classificarErroCompose(err, inspectErr.String(), "Não foi possível inspecionar o contêiner em execução.")
 	}
 	partes := strings.Split(strings.TrimSpace(inspectBuf.String()), "|")
-	if len(partes) != 3 || partes[0] != hashEsperado || partes[1] != c.Projeto || partes[2] != c.ServicoBanco {
+	if len(partes) != 5 || partes[0] != hashEsperado || partes[1] != c.Projeto || partes[2] != c.ServicoBanco ||
+		!regexSha256.MatchString(partes[3]) || partes[3] != ids[0] || partes[4] != "true" {
 		return novaFalha(codigoUso, "instalacao_incompativel", "O contêiner em execução não corresponde ao Compose efetivo e ao serviço configurado.")
 	}
+	c.alvoBanco = partes[3]
 	return nil
 }
 
 func (c *config) argumentosRclone(subcomando ...string) []string {
-	args := []string{}
+	args := []string{"--ask-password=false"}
 	if c.ArquivoRclone != "" {
 		args = append(args, "--config", c.ArquivoRclone)
 	}
@@ -484,10 +491,11 @@ func (c *config) argumentosRclone(subcomando ...string) []string {
 
 func (c *config) executarRclone(ctx context.Context, ex Executor, stdin io.Reader, stdout, stderr io.Writer, subcomando ...string) error {
 	return ex.Executar(ctx, Comando{
-		Nome:   "rclone",
-		Args:   c.argumentosRclone(subcomando...),
-		Stdin:  stdin,
-		Stdout: stdout,
-		Stderr: stderr,
+		Nome:        "rclone",
+		Args:        c.argumentosRclone(subcomando...),
+		Stdin:       stdin,
+		Stdout:      stdout,
+		Stderr:      stderr,
+		SemTerminal: true,
 	})
 }

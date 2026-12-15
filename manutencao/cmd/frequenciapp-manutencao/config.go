@@ -34,6 +34,8 @@ type config struct {
 
 	arquivosComposeResolvidos []string
 	caminhoConfig             string
+	alvoBanco                 string
+	tentativaBanco            string
 }
 
 type cifraConfig struct {

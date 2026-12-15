@@ -62,13 +62,16 @@ Campos principais:
 - `diretorioCompose`, `arquivosCompose`, `arquivoEnvCompose`,
   `arquivoEnvOperacao`, `projeto` e `servicoBanco`: montagem do Compose. A CLI
   usa `--project-name`, `--project-directory` e os arquivos `-f` resolvidos a
-  partir de `diretorioCompose`, com ambiente mínimo, sem herdar variáveis do
+  partir de `diretorioCompose`. Os arquivos Compose precisam ficar nessa raiz.
+  A CLI executa com ambiente mínimo, sem herdar variáveis do
   chamador. O daemon é fixado no socket local (`unix:///var/run/docker.sock`)
   com contexto `default`. Os dois arquivos de ambiente são passados na ordem
   `app.env`, `ops.env`, como no legado. A validação lê o Compose renderizado em
   JSON, calcula o hash do serviço, exige um único contêiner em execução e
-  compara o hash e os rótulos de projeto e serviço com o contêiner real; a
-  execução usa os mesmos arquivos e argumentos. Serviço ausente, instalação
+  compara o hash e os rótulos de projeto e serviço com o contêiner real. A
+  execução e a conferência usam o ID completo desse contêiner, sem voltar a
+  selecionar o serviço. Os clientes PostgreSQL usam o socket interno
+  `/var/run/postgresql` e a porta `5432`. Serviço ausente, instalação
   ausente ou contêiner divergente recusam com código `2` antes do banco.
 - `nomeBanco`, `usuarioBanco` e `usuarioRestauracao`: identificadores do
   PostgreSQL. A senha não faz parte da configuração. `usuarioRestauracao` pode
@@ -94,7 +97,11 @@ Campos principais:
   não altere a configuração original. Sem `remoto`, o backup fica somente
   local e o `verificar --remoto` recusa.
 - `caminhoTrava`: uma trava `flock` exclusiva para `backup`, `confirmar-remoto`
-  e `restaurar`. Leitura e simulação não adquirem a trava.
+  e `restaurar`. Leitura e simulação não adquirem a trava. Antes do primeiro
+  comando delegado, `backup` e `restaurar` gravam `<caminhoTrava>.pendente.json`,
+  vinculando operação, tentativa, contêiner e eventual scratch. Se faltar
+  prova de encerramento, o registro impede novas mutações mesmo depois que o
+  `flock` é liberado. `situacao` informa o registro sem tentar conciliá-lo.
 - `cifra.tipo`: `age` ou `gpg`. No `age`, o destinatário é a chave pública
   `age1...`. No `gpg`, o destinatário é o fingerprint ou a identidade e
   `arquivoChavePublica` aponta para o arquivo público. A chave privada não mora
@@ -115,12 +122,12 @@ O nome do conjunto é `frequenciapp-AAAAMMDDTHHMMSSZ-xxxxxxxx`. O fluxo é:
 2. abrir uma transação `REPEATABLE READ` somente leitura e exportar o snapshot;
 3. executar `pg_dump -Fc --no-owner --no-privileges --snapshot=<id>` no serviço
    do banco, com o stdout ligado diretamente ao cifrador;
-4. gravar no máximo um arquivo parcial cifrado, nunca um dump claro. Falha de
-   qualquer lado do pipeline distingue o erro original do cancelamento da outra
-   ponta, cancela o outro lado, comprova no contêiner o término de `pg_dump`,
-   `pg_restore` e da sessão SQL (por token de processo e verificação no
-   `/proc`) e aguarda os subprocessos antes de liberar a trava ou descartar.
-   Término não comprovado retorna `estado_incerto` e preserva o scratch;
+4. gravar no máximo um arquivo parcial cifrado, nunca um dump claro. Em caso
+   de falha, fechar o pipe, aguardar a outra ponta por prazo limitado e
+   distinguir a falha original do cancelamento. O cliente Docker sozinho não
+   prova término. Um recibo de saída no mesmo contêiner e a ausência da sessão
+   PostgreSQL identificada pelo token são obrigatórios para encerrar a
+   tentativa. Sem essa prova, devolver `estado_incerto` e manter a pendência;
 5. contar as tabelas do schema `public` e calcular o md5 da primeira tabela com
    chave primária, no mesmo snapshot. A sessão fixa `DateStyle=ISO, YMD`,
    `TimeZone=UTC`, `IntervalStyle=postgres` e `extra_float_digits=3`, de modo
@@ -130,7 +137,8 @@ O nome do conjunto é `frequenciapp-AAAAMMDDTHHMMSSZ-xxxxxxxx`. O fluxo é:
    máximo 1 MiB, exatamente um membro cujo nome é `<conjunto>.dump.age` ou
    `<conjunto>.dump.gpg`, JSON estrito sem campos extras, fluxo vazio recusado.
    Manifesto inválido ou grande demais recusa sem efeito. Com o manifesto
-   pronto, reservar o nome final sem sobrescrever (link exclusivo do parcial,
+   pronto, conferir o cancelamento antes de reservar o primeiro nome final
+   sem sobrescrever (link exclusivo do parcial,
    remoção do parcial, `fsync` do diretório), gravar o `.sha256` e o manifesto
    com reserva sem substituição. Colisão antes do link retorna
    `conjunto_existente` sem efeito; falha depois do link retorna
@@ -228,9 +236,10 @@ chamar `dropdb`. Depois da prova de vazio, a limpeza só começa quando o térmi
 dos processos foi comprovado, o OID ainda corresponde ao scratch da própria
 tentativa e não há sessões ativas nele; então usa prazo próprio e descarta
 apenas esse scratch. Falha de decifração, restauração, contagem ou testemunha
-retorna código `1` ou `4`. Se o término, a identidade ou o descarte não puderem
-ser comprovados, o scratch é preservado, o motivo é `estado_incerto` e o
-comando não declara sucesso. A restauração roda no mesmo serviço do banco
+retorna código `1` ou `4`. Se o término ou a identidade não puderem ser
+comprovados, não é solicitado descarte. Se a solicitação de descarte já foi
+enviada e não pôde ser confirmada, o resultado é desconhecido. Ambos retornam
+`estado_incerto` com o nome do scratch. A restauração roda no serviço do banco
 configurado e aceita apenas conjunto local íntegro ou remoto com confirmação e
 espelho local, sempre com usuário limitado. Material sem essa prova de origem
 precisa de instância descartável isolada, fora deste serviço.
@@ -241,6 +250,17 @@ etapa de corte. O runbook legado do servidor (`baixar-backup.sh`,
 `restaurar.sh` e troca de nomes) vale para os conjuntos do produtor legado e
 não é alternativa para conjuntos do formato novo com manifesto `.json`. Use
 `restaurar` apenas para conferir uma cópia em banco descartável.
+
+### Recuperar de uma tentativa incerta
+
+Não troque a trava nem repita a mutação para contornar a pendência. Com os
+gatilhos suspensos, use o contêiner e a tentativa do registro para conferir o
+trabalho delegado; os marcadores no contêiner e as sessões PostgreSQL têm
+esse prefixo. Uma sondagem vazia, um cliente encerrado ou um serviço novo não
+provam que uma requisição anterior não possa iniciar. Se não houver prova do
+fim de cada efeito, mantenha o bloqueio. Só arquive o registro sob a mesma
+trava após comprovar quiescência e conciliar o scratch ou os artefatos da
+tentativa. A CLI não remove pendências automaticamente.
 
 ## Limites desta revisão
 

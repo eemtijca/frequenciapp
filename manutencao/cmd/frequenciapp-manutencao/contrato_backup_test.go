@@ -135,6 +135,9 @@ func (executorPrimeiroEnvioFalha) Iniciar(context.Context, Comando) (Processo, e
 
 func (executorPrimeiroEnvioFalha) Executar(_ context.Context, c Comando) error {
 	switch {
+	case slices.Contains(c.Args, scriptConferirTerminoNoBanco):
+		_, err := io.WriteString(c.Stdout, "0\n")
+		return err
 	case c.Nome == "rclone":
 		return errors.New("primeiro envio indisponível")
 	case c.Nome == "age":
