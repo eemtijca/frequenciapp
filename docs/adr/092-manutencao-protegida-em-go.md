@@ -2,7 +2,7 @@
 
 ## Estado
 
-Implementada para revisão. A entrega fica inativa por padrão e não autoriza escrita na instalação existente.
+Substituída. O módulo Go de manutenção descrito nesta ADR foi removido do repositório; a direção vigente é a manutenção mínima em três módulos (`agenda/`, `manutencao/` e `backup-planilhas/`).
 
 ## Contexto
 
@@ -53,6 +53,5 @@ O [ADR-071](071-agendas-independentes-e-timeout.md) separa as rotinas da agenda.
 ## Referências
 
 - [CONTRIBUTING.md](../../CONTRIBUTING.md)
-- [README da manutenção](../../infra/servidor/manutencao/README.md)
 - [Controlador de manutenção](../controlador-manutencao.md)
 - [Backup do servidor](../backup-servidor.md)

@@ -66,4 +66,4 @@ A retirada definitiva do arquivo de compatibilidade exige uma versão mínima de
   ```
 
 - `tests/kubernetes/validar.sh` renderiza as oito combinações, valida o timeout, a URL e o fuso, além das recusas de backup sem persistência.
-- O job comum de manutenção em Go do workflow `Servidor` compila o binário e executa a paridade HTTP e o ensaio da ponte em loopback. O mesmo workflow também executa o ensaio do chart e o `actionlint`.
+- O job `agenda-paridade` do workflow `Servidor` compila o binário da agenda e executa a paridade HTTP e o ensaio da ponte em loopback. O mesmo workflow executa o ensaio do chart e o `actionlint` no job `validar`.

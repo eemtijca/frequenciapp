@@ -619,11 +619,13 @@ Ver [backup-servidor.md](backup-servidor.md) para:
 
 ## Cron e logrotate
 
-Instalar as rotinas como root:
+Instalar as rotinas do caminho simples como root, em instalação sem controlador adotado:
 
 ```bash
 sudo scripts/servidor/instalar-rotinas.sh
 ```
+
+Esse exemplo é a entrada Bash direta do caminho simples, sem modo `--plano`: ajusta donos, grupos e modos de diretórios compartilhados, grava os arquivos listados abaixo e recarrega o cron. Não é o cron de transição gerado pelo passo `agendador` do instalador nem prévia de troca de perfil. Trocas de perfil ou de agenda seguem o Procedimento de adoção e troca da agenda descrito em [controlador-manutencao.md](controlador-manutencao.md#procedimento-de-adoção-e-troca-da-agenda).
 
 O instalador grava:
 

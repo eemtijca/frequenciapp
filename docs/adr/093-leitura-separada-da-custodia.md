@@ -2,7 +2,7 @@
 
 ## Estado
 
-Implementada para revisão. Não habilita escrita na instalação existente.
+Substituída. O módulo Go de manutenção foi removido do repositório.
 
 ## Contexto
 

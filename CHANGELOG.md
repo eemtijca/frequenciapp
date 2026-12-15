@@ -13,12 +13,6 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 - A compatibilidade de leitura do backup separa `legado` e `go` em um arquivo protegido, com prova comum por catálogo de recibos e sem fallback. Instalador, atualizador e controlador usam a prova apenas no legado neste recorte e recusam Go antes de executar a CLI. O produtor legado continua sendo o único escritor.
 - Download, restauração, Dropbox e retenção remota recusam o formato `go` até os PRs 08/09/11; o instalador não recria o agendador de backup legado quando o formato configurado é `go`. O pin guarda o conjunto e o hash do recibo validados e é conferido contra os artefatos declarados; o marcador de formato é entregue à conta de serviço. Consumidores legados recusam Go antes de executar a CLI, e a prova Go desce para o dono do binário. Controlador e recuperação de migrações recusam Go até comprovar identidade, destino e origem física.
 
-- Módulo Go de manutenção da instalação Compose, com diagnóstico somente leitura, rotinas protegidas de cópia e restauração e ensaios de atualização e migração. O serviço e o timer ficam inativos; o executável estável não ganha autoridade de escrita nem substitui o agendamento existente.
-
-- A CLI de laboratório `frequenciapp-manutencao-lab` ganha `situacao`, `backup criar/listar/verificar/conciliar`, `restaurar` de laboratório e `versao`, com perfil protegido, estado durável de intenção e efeito, trava compartilhada com o motor de cópia e skills operacionais. Nada é ativado na VPS.
-
-- O candidato inativo do backup agendado ganha verificações separadas de autorização para publicar o catálogo e gravar o desfecho no journal, exercitadas com uma autoridade sintética. Não habilita o backup em instalações existentes.
-
 - Pacote Compose opcional para OSRM e Nominatim privados, com importação de extrato local e configuração explícita no FrequenciApp.
 
 - A fila de processamento ganha Redis com BullMQ, um worker dedicado, a tabela `trabalhos` e o overlay `compose.fila.yml`. A fila FIFO de planilhas mantém a tabela, a ordem, a reserva e a conferência; o PostgreSQL continua sendo a fonte da verdade. A Vercel e os previews permanecem no caminho PostgreSQL mais cron.
@@ -29,17 +23,13 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - A retomada da reconfiguração do cron recusa uma agenda de backup incompatível com o formato vigente e preserva a intenção para revisão administrativa. As sondas do cron Go usam o cliente de sistema com ambiente mínimo, sem mudar a recarga do cron legado.
 
-- O comando de diagnóstico da manutenção em Go passa a ficar em `cmd/frequenciapp-manutencao`, com a leitura dos retratos em `internal/diagnostico`. A saída, os códigos de saída e o comportamento não mudam.
-
 - A agenda periódica em Go passa a ter módulo próprio em `agenda/`, fora do módulo de manutenção Compose. A imagem, o comando e o comportamento não mudam. O transporte HTTP é copiado temporariamente para o módulo novo e a cópia antiga permanece para o notificador de falhas até a remoção do agendamento systemd.
 
 - O backup externo das planilhas passa a ter módulo próprio em `backup-planilhas/`, com o pacote, a rotina de transporte, o entrypoint do contêiner e o adaptador de CI reunidos por responsabilidade. O formato do pacote, os destinos, a retenção local e o comportamento não mudam. A imagem de backup passa a copiar os scripts do módulo pelo contexto da raiz do repositório, sem depender dos scripts carregados pela imagem do aplicativo.
 
 - A imagem passa a executar a agenda periódica em Go. Compose e Helm mantêm a entrada anterior para aceitar imagens das duas versões durante a atualização e o retorno. Na imagem nova, essa entrada só delega ao binário Go, sem fallback.
 
-- **Rede dos clientes Go:** agenda e notificador não usam proxy implícito. `NODE_EXTRA_CA_CERTS`, quando definido no ambiente do serviço, é acrescentado às raízes do sistema; a CA do sistema continua valendo.
-
-- O diagnóstico administrativo do controlador Compose passa a ler o perfil e o journal diretamente em Go, sem executar o controlador legado. As rotinas agendadas e a autorização de escrita não mudam.
+- **Rede do cliente Go da agenda:** não usa proxy implícito. `NODE_EXTRA_CA_CERTS`, quando definido no ambiente do serviço, é acrescentado às raízes do sistema; a CA do sistema continua valendo.
 
 - A gaveta da administração deixa de mostrar Alunos, que já existe como cadastro dentro de Gestão; a coordenação mantém a consulta. Um link antigo com `visao=alunos` aberto pela administração leva ao cadastro de Alunos na Gestão.
 
@@ -173,6 +163,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 - A Chamada mostra somente o nome da justificativa, sem sigla ou repetição. Após salvar, a linha exibe o nome; ao desbloquear, o seletor e a observação voltam a ficar disponíveis.
 
 ### Removido
+
+- O módulo Go de manutenção em `infra/servidor/manutencao`, os ensaios em `tests/servidor/manutencao-go` e os jobs correspondentes do workflow `Servidor` saem do repositório. A CLI de laboratório, os binários candidatos e o diagnóstico Go deixam de ser construídos; o produtor legado do backup e o controlador existente continuam como estavam. As ADRs 092 a 097 ficam marcadas como substituídas.
 
 - O caminho versionado de implantação e migração Vercel sai do repositório: workflows, orquestrador, `vercel.json` e testes exclusivos. A produção fica no VPS. A publicação de imagens, os checks obrigatórios, os ensaios com PostgreSQL descartável e as agendas externas opcionais permanecem. A decisão está na [ADR-098](docs/adr/098-retirada-do-caminho-vercel.md).
 

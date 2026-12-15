@@ -55,7 +55,7 @@ O instalador precisa de um estado que diferencie a preferência de canal da inst
 - O estado registra `controlador.adotado`, `controlador.migradorSha256` e `controlador.readocaoPendente`.
 - Quando o `migradorSha256` muda, o marcador do controlador é invalidado, o controlador fica parado e journal e pins são preservados.
 - `situacao` e `diagnosticar` mostram `E_CONTROLADOR` até a readoção.
-- A readoção usa `aplicar --perfil controlador`, depois da revisão do journal, do backup, do novo hash e dos pins.
+- A readoção ampla após mudança do migrador é uma revisão administrativa separada que segue o roteiro de [controlador-manutencao.md](../controlador-manutencao.md), depois da revisão do journal, do backup, do novo hash e dos pins. O `aplicar --perfil controlador` recusa readoção pendente e não move prefixo nem trava.
 - O `--forcar` não dispensa a readoção e não ignora journal incerto.
 - O controlador é proteção cooperativa, não barreira contra root, DBA ou acesso direto ao daemon do Docker.
 
@@ -74,7 +74,7 @@ O instalador precisa de um estado que diferencie a preferência de canal da inst
 3. Confirmar que o release contém todas as migrações aplicadas.
 4. Executar `canal definir release --tag vX.Y.Z --aplicar --sim`.
 5. Conferir a saúde, a versão e o estado.
-6. Revisar o controlador e executar a readoção quando o hash tiver mudado.
+6. Revisar o controlador e, quando o hash tiver mudado, seguir a readoção administrativa separada descrita em [controlador-manutencao.md](../controlador-manutencao.md); o `aplicar` não executa readoção ampla.
 
 ## Alternativas consideradas
 

@@ -1,15 +1,17 @@
-<!-- Inventaria os consumidores de backup durante a transição legado/Go. -->
+<!-- Inventaria os consumidores de backup e o estado atual do formato legado. -->
 
 # Consumidores do backup
 
-O PR 03 lê o formato em `ESTADO_DIR/formato-backup.json`, arquivo privado com
-`{"versao":1,"formato":"legado"}` ou `{"versao":1,"formato":"go","binario":"..."}`.
-No formato Go, o conjunto vive em `BACKUP_BANCO_DIR/<conjunto>/<arquivo>` e o
-inventário da CLI entrega `reciboSha256`; a prova confere esse hash e o layout.
-O instalador cria o formato legado quando o arquivo ainda não existe. O produtor
-legado também semeia esse arquivo na primeira geração que encontra o estado sem
-formato, para que uma atualização direta sem reinstalação não fique sem
-configuração. O produtor legado continua sendo o único escritor até o PR 04.
+O formato de leitura é declarado no arquivo protegido
+`ESTADO_DIR/formato-backup.json`: `{"versao":1,"formato":"legado"}` ou
+`{"versao":1,"formato":"go","binario":"..."}`. O formato Go descrevia conjuntos
+em `BACKUP_BANCO_DIR/<conjunto>/<arquivo>` e uma CLI própria de laboratório. O
+módulo Go, a CLI de laboratório e os ensaios dedicados saíram do repositório.
+Nesta revisão, o produtor legado é o único escritor e os consumidores recusam
+`go` sem tentar o formato legado. O instalador cria o formato legado quando o
+arquivo ainda não existe, e o produtor legado semeia esse arquivo na primeira
+geração que encontra o estado sem formato, para que uma atualização direta sem
+reinstalação não fique sem configuração.
 
 A prova comum é `scripts/servidor/backup-compat.mjs provar`. Ela lê o catálogo
 de recibos do formato configurado, confere o escopo e os artefatos e devolve um
@@ -19,18 +21,18 @@ o remoto por padrão; `provar --remoto` faz a conferência ativa quando o
 consumidor precisa dela. O campo `remotoRegistrado` preserva a confirmação
 histórica do recibo para o atualizador.
 
-| Consumidor                       | Entrada                                                           | Formato lido                                    | Situação no PR 03                                                             |
-| -------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------- |
-| Instalação inicial e revalidação | `scripts/instalador/passos/backup-inicial.mjs`                    | Prova comum com `--legado` e verificador legado | Legado neste recorte; Go recusado antes do produtor                           |
-| Recuperação do instalador        | `scripts/instalador/operacao.mjs`                                 | Prova comum com `--legado` e verificador legado | Legado neste recorte; Go recusado antes do produtor                           |
-| Agendador do instalador          | `scripts/instalador/passos/agendador.mjs` + `instalar-rotinas.sh` | `backup-banco.sh`                               | Legado; systemd e cron não recriam o produtor quando o formato é Go           |
-| Controlador, atualização         | `scripts/servidor/controlador/cli.mjs` (`fixar`)                  | Prova comum + conjunto/hash da tentativa        | Legado neste recorte; Go recusado até vínculo independente com o alvo Compose |
-| Atualizador                      | `scripts/servidor/atualizar.sh` (`validar_backup_obrigatorio`)    | Prova comum com `--legado` e registro remoto    | Legado neste recorte; Go recusado antes da CLI                                |
-| Recuperação de migrações         | `scripts/servidor/recuperacao-migracoes-auto.mjs`                 | Prova comum, pin e intenção                     | Legado neste recorte; Go é recusado até prova de origem física                |
-| Restauração                      | `scripts/servidor/restaurar.sh`                                   | Dump e ponteiro                                 | Legado; Go será o PR 08/11                                                    |
-| Download                         | `scripts/servidor/baixar-backup.sh`                               | Dump e ponteiro                                 | Legado; Go será o PR 08/11                                                    |
-| Dropbox                          | `scripts/servidor/dropbox-autoridade.mjs`                         | Recibo e ponteiro                               | Legado; Go será o PR 08/09                                                    |
-| Catálogo e recibos               | `scripts/servidor/recibos.mjs`                                    | Recibo v1                                       | Preservado; não converte nem promove conjunto                                 |
+| Consumidor                       | Entrada                                                           | Formato lido                                    | Situação atual                                         |
+| -------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------ |
+| Instalação inicial e revalidação | `scripts/instalador/passos/backup-inicial.mjs`                    | Prova comum com `--legado` e verificador legado | Legado; Go recusado antes do produtor                  |
+| Recuperação do instalador        | `scripts/instalador/operacao.mjs`                                 | Prova comum com `--legado` e verificador legado | Legado; Go recusado antes do produtor                  |
+| Agendador do instalador          | `scripts/instalador/passos/agendador.mjs` + `instalar-rotinas.sh` | `backup-banco.sh`                               | Legado; o cron de transição recusa o formato Go        |
+| Controlador, atualização         | `scripts/servidor/controlador/cli.mjs` (`fixar`)                  | Prova comum + conjunto/hash da tentativa        | Legado; Go recusado antes da intenção                  |
+| Atualizador                      | `scripts/servidor/atualizar.sh` (`validar_backup_obrigatorio`)    | Prova comum com `--legado` e registro remoto    | Legado; Go recusado antes de executar a rotina         |
+| Recuperação de migrações         | `scripts/servidor/recuperacao-migracoes-auto.mjs`                 | Prova comum, pin e intenção                     | Legado; Go recusado sem prova e sem produtor publicado |
+| Restauração                      | `scripts/servidor/restaurar.sh`                                   | Dump e ponteiro                                 | Legado; Go recusado nesta revisão                      |
+| Download                         | `scripts/servidor/baixar-backup.sh`                               | Dump e ponteiro                                 | Legado; Go recusado nesta revisão                      |
+| Dropbox                          | `scripts/servidor/dropbox-autoridade.mjs`                         | Recibo e ponteiro                               | Legado; Go recusado nesta revisão                      |
+| Catálogo e recibos               | `scripts/servidor/recibos.mjs`                                    | Recibo v1                                       | Preservado; não converte nem promove conjunto          |
 
 ## Regras de recusa
 
@@ -61,21 +63,32 @@ histórica do recibo para o atualizador.
   antigos sem `conjunto` mantêm a guarda legada de quatro membros. A recuperação
   com pin novo ignora o ponteiro atual/avançado e valida o par fixado pelo
   catálogo e pela intenção.
-- Consumidores legados recusam `go` antes de iniciar a CLI. A prova Go executa
-  o binário com o UID/GID do dono do executável quando o leitor é root; assim a
-  autoridade do marcador não vira execução root.
+- Consumidores legados recusam `go` antes de executar qualquer comando; não há
+  CLI Go publicada nesta revisão nem fallback para o formato legado.
 - O instalador mantém o verificador legado depois da prova quando o formato é
   `legado`, para preservar a conferência de banco, ambiente e remoto.
-- Download, restauração, Dropbox e retenção remota recusam formato `go` com
-  mensagem de comando ainda não disponível; a ausência do arquivo mantém o
-  caminho legado de instalações anteriores.
-- O CLI Go só é aceito com perfil de laboratório e binário absoluto indicado no
-  arquivo de formato.
+- O marcador `go` é reconhecido apenas para recusa; não há binário Go publicado
+  para adotá-lo.
 
-## Próximos cortes
+## Estado atual
 
-O PR 04 só pode cortar o produtor quando o formato `go` estiver provisionado e
-os consumidores indispensáveis tiverem prova Go com autoridade administrativa
-para o binário. Neste recorte, instalador, atualizador, controlador e recuperação
-recusam Go antes de qualquer execução; o adaptador Go permanece apenas em teste
-de laboratório. O pin e a intenção do journal já fixam o conjunto exato do legado.
+O módulo Go, a CLI de laboratório e os ensaios dedicados saíram do repositório.
+O formato `go` continua sendo recusado por instalador, atualizador, controlador
+e recuperação antes de executar qualquer produtor ou verificador legado. O
+controlador mantém apenas a compatibilidade de leitura do marcador e o ramo de
+cron externo condicionado às dependências já provisionadas fora do checkout
+(systemd efetivo, unidades carregadas e notificador). A prévia `--plano` só
+renderiza a linha e não atesta essas dependências; a guarda delas ocorre antes
+da publicação em `--confirmar` e confere o cliente systemd efetivo, as unidades
+carregadas, o fragmento e o executável do notificador e os timers concorrentes.
+Essa guarda não executa nem comprova a presença ou a saúde do executável de
+backup: a prova do produtor é independente e obrigatória antes de qualquer
+troca; sem ela, a troca não pode ser iniciada mesmo que a guarda aceite as
+unidades. Sem os artefatos externos que a guarda verifica, a confirmação recusa
+antes de criar diretórios ou arquivos; em instalação sem colisão, nada é
+publicado. Numa troca no mesmo destino, a agenda anterior já pode ter sido
+retirada conforme o procedimento do guia do controlador; uma falha parcial pode
+deixar cron, logrotate, perfil ou recibo escritos, e os resíduos devem ser
+reconciliados e restaurados conforme esse procedimento. Esta revisão não cria
+nem adota unidades Go. O produtor legado segue como único escritor e não há
+fallback automático entre formatos.

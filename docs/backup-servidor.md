@@ -6,7 +6,7 @@ O banco é a fonte de verdade do aplicativo. As planilhas contêm fórmulas e ed
 
 A decisão está na [ADR-064](adr/064-auto-hospedagem-servidor.md). A instalação do servidor está em [auto-hospedagem.md](auto-hospedagem.md). O perfil Dropbox opt-in, com token, pasta exclusiva, autoridade e journal próprios, está em [dropbox-retencao.md](dropbox-retencao.md).
 
-O formato de leitura do backup é declarado no arquivo protegido `ESTADO_DIR/formato-backup.json` como `legado` ou `go`, sem fallback automático. A conferência remota explícita usa `BACKUP_TIMEOUT_DUMP_SEGUNDOS` e `BACKUP_LIMITE_MEMBRO_REMOTO_MB` (padrão 65536) como prazo e teto por membro. A prova comum, os consumidores compatíveis e os que ainda permanecem legados estão em [inventario-consumidores-backup.md](inventario-consumidores-backup.md). O produtor legado continua sendo o único escritor até o PR 04.
+O formato de leitura do backup é declarado no arquivo protegido `ESTADO_DIR/formato-backup.json` como `legado` ou `go`, sem fallback automático. Nesta revisão, o formato `go` é recusado pelos consumidores legados e o produtor legado é o único escritor. A conferência remota explícita usa `BACKUP_TIMEOUT_DUMP_SEGUNDOS` e `BACKUP_LIMITE_MEMBRO_REMOTO_MB` (padrão 65536) como prazo e teto por membro. A prova comum, os consumidores compatíveis e os que ainda permanecem legados estão em [inventario-consumidores-backup.md](inventario-consumidores-backup.md).
 
 ## Proteções
 
@@ -341,16 +341,17 @@ Sem `--destino`, o estágio é mantido após o sucesso e o caminho é impresso. 
 
 ### Conferência independente de um conjunto local
 
-Para verificar um conjunto plano já disponível localmente, use diretamente o [binário de diagnóstico Go](../infra/servidor/manutencao/README.md). Ele confere todos os membros do recibo e os checksums sem conectar ao banco, decifrar ou restaurar:
+A verificação offline de um conjunto local específico contra o hash do recibo
+obtido de fonte independente está temporariamente indisponível: o binário Go de
+diagnóstico saiu com o módulo antigo e a nova CLI ainda não foi publicada.
 
-```bash
-/usr/local/libexec/frequenciapp/frequenciapp-manutencao verificar-backup \
-  --diretorio "$DIRETORIO_DO_CONJUNTO" --recibo "$RECIBO" \
-  --sha256 "$RECIBO_SHA256_CONFIAVEL" --alvo "$ALVO_ADOTADO" \
-  --banco "$BANCO_ESPERADO" --schema "$SCHEMA_ESPERADO"
-```
-
-Obtenha o hash esperado do recibo no catálogo protegido da origem ou num registro independente. Não o calcule sobre o recibo do conjunto em verificação. O resultado local não comprova disponibilidade no destino remoto ou recuperação, nem substitui a conferência vinculada à atualização.
+O download remoto legado (`baixar-backup.sh`) é outro procedimento: ele escolhe o
+conjunto pelo `ultimo-backup.json`, baixa recibo e artefatos para um estágio
+privado e confere o conjunto baixado. Ele não recebe um conjunto já disponível
+localmente nem substitui a conferência independente do conjunto escolhido pelo
+operador. O resultado de uma conferência local, quando existir, não comprova
+disponibilidade no destino remoto ou recuperação, nem substitui a conferência
+vinculada à atualização.
 
 ### Compose
 

@@ -556,7 +556,6 @@ describe("atualizar", () => {
   ];
 
   function instalacaoLegada({
-    compilarFalha = false,
     recargaFalha = false,
     alterarObservacao = (campos) => campos,
     alterarComando = (comando) => [comando],
@@ -674,13 +673,6 @@ ReadWritePaths=${estado} ${log}
           return ok(`${nome}:x:${uidObservado}:${gidObservado}::/:/bin/false\n`);
         assert.equal(base, "group");
         return ok(`${nome}:x:${gidObservado}:\n`);
-      }
-      if (comando === "go") {
-        if (argumentos[0] === "version") return ok("go version go1.26.11 linux/amd64\n");
-        if (compilarFalha) return falha("compilação simulada falhou");
-        assert.ok(argumentos[1].endsWith("infra/servidor/manutencao"));
-        assert.ok(!argumentos[1].startsWith(path.join(raiz, "opt")));
-        escrever(argumentos[argumentos.indexOf("-o") + 1], bytes, 0o755);
       }
       if (nomeComando === "systemctl" && argumentos[0] === "daemon-reload") {
         assert.deepEqual(fs.readFileSync(binario), bytes);

@@ -2,7 +2,7 @@
 
 ## Estado
 
-Implementada para revisão. Os renomes de R1 a R3 estão aplicados e o módulo continua inativo por padrão.
+Substituída. O módulo Go de manutenção foi removido do repositório.
 
 ## Contexto
 
@@ -19,7 +19,7 @@ O módulo é organizado por contexto de domínio, não por camada técnica:
 - `lote` permanece uma folha compartilhada.
 - `compose` concentra a produção e os ensaios de runtime.
 
-O mapa completo está em [ARQUITETURA.md](../../infra/servidor/manutencao/ARQUITETURA.md).
+O mapa completo estava em `ARQUITETURA.md`, removido junto com o módulo.
 
 ## Alternativas
 
@@ -35,4 +35,3 @@ Os PRs de estrutura passam a ser pequenos e empilhados. A documentação e o tes
 
 - [Organizing a Go module](https://go.dev/doc/modules/layout)
 - [Package names](https://go.dev/blog/package-names)
-- [Pesquisa complementar](../../infra/servidor/manutencao/docs/pesquisa-go-refatoracao.md)

@@ -54,7 +54,9 @@ Substituir `conta-de-operacao` pela conta existente. O campo `--fonte` aponta pa
 
 O plano imprime um JSON com prefixo, aplicação, operador, alvo da identidade, quantidade de arquivos do snapshot e a indicação de que cron e `sudo` não serão instalados. Depois da revisão, repetir o comando com `--confirmar`.
 
-O instalador pode executar a mesma adoção com `sudo ./instalar.sh aplicar --perfil controlador --operador-controlador conta-de-operacao --sim`. Ele valida a conta, adota o snapshot, confere o hash do migrador e instala as rotinas estáveis em cron. A etapa `agendador` é pulada nesse perfil.
+A instalação do perfil não publica cron. A publicação ou troca da agenda em adoção, readoção, troca de perfil ou volta ao simples segue o Procedimento de adoção e troca da agenda antes de qualquer passo mutante.
+
+O instalador pode executar a mesma adoção com `sudo ./instalar.sh aplicar --perfil controlador --operador-controlador conta-de-operacao --sim`. Ele valida a conta, adota o snapshot, confere o hash do migrador e instala as rotinas estáveis em cron. A etapa `agendador` é pulada nesse perfil. Se já houver agenda no mesmo destino, a criação exclusiva recusa a colisão; o procedimento central define a prova, as cópias reversíveis e a retirada. A criação do perfil pode ocorrer antes da recusa ou da falha do cron; nesse caso, reconciliar os resíduos conforme o procedimento central.
 
 Depois de uma troca de canal que mude o `migradorSha256`, a readoção ampla exige revisão administrativa. O instalador recusa essa readoção automática e não move o prefixo, o cron nem a trava ativa. A reconfiguração restrita de seletores descrita abaixo não troca o migrador nem substitui essa revisão.
 
@@ -81,6 +83,8 @@ A continuidade do armazenamento e da trava é exercitada com produtor Bash, GPG,
 
 Na derivação inicial pelo instalador, o alias usual `/var/lock` para `/run/lock` produz o caminho canônico `/run/lock/frequenciapp` antes do primeiro produtor. O literal já configurado em `ops.env` não é remapeado. Adoção legada por caminho simbólico continua recusada e exige revisão administrativa; a mudança não migra autoridades nem permite links arbitrários.
 
+O caminho simples pela entrada Bash direta (`instalar-rotinas.sh`) pode executar `chown -R` e ajustar modos de `ESTADO_DIR`, `BACKUP_DIR` e `LOG_DIR`, além de `chmod +x` nos scripts do checkout, antes de publicar a agenda. Antes de uma volta ao simples, registrar os metadados originais afetados (dono, grupo e modo das raízes, de seu conteúdo existente e dos scripts alcançados) e o plano de recomposição, conforme o Procedimento de adoção e troca da agenda. A restauração reaplica somente os metadados preservados, entrada por entrada, sem `chown -R` genérico e sem substituir uma trava em uso.
+
 O perfil guarda `versao`, `tipo` `compose-host`, caminhos absolutos, o caminho absoluto do Node usado na entrada, a lista de arquivos Compose, o `migradorSha256`, o SHA-256 do manifesto, o SHA-256 de `app.env`, de `ops.env` e de `identidade.json`, e o estado legado conferido. O `migradorSha256` é o hash de `docker/app/migrar.mjs` no momento da adoção.
 
 A lista de arquivos Compose é resolvida pela mesma função `listar_compose_em` de `scripts/servidor/comum.sh` usada pelas rotinas simples. Caminhos relativos são normalizados para absolutos, duplicatas por caminho relativo, absoluto ou link simbólico são removidas por `readlink -f` e o overlay só entra na lista efetiva quando está citado em `COMPOSE_ARQUIVOS` ou quando a lista é implícita e a flag correspondente está ligada. `OBSERVABILIDADE_HABILITADA=true` inclui `compose.observabilidade.yml`; `FILA_HABILITADA=true` inclui `compose.fila.yml`. Com lista explícita e a flag ligada, a ausência do overlay é recusada antes de qualquer mutação. Com a flag desligada, citar o overlay na lista explícita é uma escolha respeitada e documentada.
@@ -101,7 +105,7 @@ O prefixo é imutável do ponto de vista operacional, não por atributo do siste
 
 ### Rotinas estáveis
 
-O instalador do controlador não instala cron nem `sudo`. As rotinas são instaladas em etapa separada:
+O instalador do controlador não instala cron nem `sudo`. A publicação, a troca e a reconfiguração restrita da agenda seguem o Procedimento de adoção e troca da agenda; a prévia e a guarda abaixo não substituem esse procedimento. As rotinas são instaladas em etapa separada:
 
 ```bash
 sudo scripts/servidor/instalar-rotinas.sh \
@@ -110,7 +114,9 @@ sudo scripts/servidor/instalar-rotinas.sh \
   --plano
 ```
 
-O plano imprime as linhas de cron. Depois da revisão, repetir com `--confirmar`. O modo controlador grava `/etc/cron.d/frequenciapp` e `/etc/logrotate.d/frequenciapp` com criação exclusiva: se os arquivos já existirem, inclusive os do caminho simples, a instalação recusa em vez de sobrescrever. Remover ou arquivar os arquivos antigos depois de conferir o novo plano.
+O plano (`--plano`) apenas renderiza a prévia das linhas de cron, sem validar dependências externas nem alterar os artefatos da agenda; outros artefatos auxiliares do wrapper não são prometidos por essa leitura. A prévia nunca autoriza retirada da agenda vigente. Depois da revisão, repetir com `--confirmar`; antes de confirmar em qualquer dos caminhos, seguir o Procedimento de adoção e troca da agenda. O modo controlador grava `/etc/cron.d/frequenciapp` e `/etc/logrotate.d/frequenciapp` com criação exclusiva: se os arquivos já existirem, inclusive os do caminho simples, a instalação recusa em vez de sobrescrever. A guarda de `--confirmar` roda antes de criar diretórios e arquivos: confere a compatibilidade do cron com o formato vigente e, havendo linha `go`, o cliente systemd efetivo, as unidades carregadas, o fragmento e o executável do notificador e os timers concorrentes; não executa nem comprova a presença ou a saúde do produtor de backup, cuja prova é independente. Nem a prévia nem essa guarda substituem a prova independente dos demais pré-requisitos do destino. Se a guarda recusar, nada é publicado; se a gravação falhar depois de parte dos arquivos ser criada, conferir os resíduos e seguir o procedimento central. O `--destino` só redireciona os arquivos de cron e logrotate e não é prévia: com `--confirmar`, o recibo `dados/rotinas.json` ainda é gravado no perfil. Sem a prova independente dos pré-requisitos, manter a agenda vigente e não iniciar a troca.
+
+A entrada Bash direta (`instalar-rotinas.sh` sem `--controlador` nem `--perfil`) não tem modo `--plano`: cria diretórios, ajusta donos, grupos e modos de raízes compartilhadas, ajusta a execução dos scripts do checkout, grava cron e logrotate e recarrega o cron. Ela não é o cron de transição gerado pelo passo `agendador` do instalador e não serve como prévia de troca de perfil.
 
 O cron do controlador usa a entrada `executar` e as ações estáveis `agenda`, `backup-banco`, `backup-planilhas`, `atualizar` e `renovar-certificado`. Os padrões são:
 
@@ -122,7 +128,7 @@ O cron do controlador usa a entrada `executar` e as ações estáveis `agenda`, 
 | Atualização          | `atualizar`                                                                                      | `30 4 * * *`, desabilitada por `ATUALIZAR_HABILITADO=false`.    |
 | Certificado          | `renovar-certificado`                                                                            | Nginx com ACME, horário de `CERTBOT_RENOVAR_HORARIO`.           |
 
-Com `formato-backup.json` em `go`, a rotina de backup do banco não chama a entrada estável: o cron gerado tem uma única linha, no horário de `BACKUP_HORARIO`, executando como root `/usr/bin/systemctl start --wait frequenciapp-manutencao-backup-entrada.service`, com log em `backup.log` do perfil. Nenhuma linha chama `backup-banco` nem `backup-banco.sh` nesse formato. O plano (`--plano`) continua somente leitura. A ativação da entrada candidata depende do marcador, dos binários provisionados fora do checkout e das unidades companheiras; nenhum deles é criado por esta geração de cron. O ensaio agendado, a matriz de consumidores e a janela do corte permanecem no gate operacional.
+Com `formato-backup.json` em `go`, a rotina de backup do banco não chama a entrada estável: o cron gerado tem uma única linha, no horário de `BACKUP_HORARIO`, executando como root `/usr/bin/systemctl start --wait frequenciapp-manutencao-backup-entrada.service`, com log em `backup.log` do perfil. Nenhuma linha chama `backup-banco` nem `backup-banco.sh` nesse formato. O plano (`--plano`) continua somente leitura. Os artefatos desse ramo (executável, unidades companheiras, serviço de entrada e notificador) saíram do checkout com o módulo Go antigo e não são provisionados nem adotados por esta revisão; a compatibilidade remanescente só verifica os pré-requisitos externos já provisionados antes da publicação, e a prévia `--plano` não executa essa guarda. A guarda de `--confirmar` roda antes de criar diretórios ou arquivos e confere o cliente systemd efetivo, as unidades carregadas, o fragmento e o executável do notificador e os timers concorrentes parados ou desabilitados; ela não executa nem comprova a saúde ou a presença do executável de backup. A prova desses componentes externos, inclusive do produtor de backup, é independente e obrigatória antes de qualquer troca; sem a prova do produtor, a troca não pode ser iniciada mesmo que a guarda aceite as unidades. Sem os artefatos externos que a guarda verifica, a confirmação recusa antes de criar diretórios ou arquivos; em instalação sem colisão, nada é publicado, e numa troca no mesmo destino a agenda anterior já pode ter sido retirada conforme o procedimento central, que orienta reconciliar resíduos e restaurar. O ensaio agendado, a matriz de consumidores e a janela do corte permanecem no gate operacional.
 
 O instalador exige confirmação do fuso. `CRON_FUSO_SISTEMA` precisa ser igual a `TZ_APP`, ou `CRON_TZ` precisa ser aceito com `CRON_SUPORTA_TZ=true`. O cron do controlador não recarrega serviço nenhum; o daemon lê `/etc/cron.d`. O logrotate também não é recarregado.
 
@@ -275,7 +281,29 @@ A restrição impede que uma mutação arbitrária contorne o journal, a trava e
 | `--controlador` ou `--perfil`                        | Exige o perfil, delega à entrada estável e usa `--plano` ou `--confirmar`. Não sobrescreve cron existente e não recarrega serviço.   |
 | Perfil indicado, mas ausente                         | Recusa com código 78.                                                                                                                |
 
-A transição entre os modos exige atenção ao cron. O caminho simples grava os arquivos diretamente; o controlador usa criação exclusiva. Para adotar o controlador, gerar o plano, remover ou arquivar os arquivos do cron simples e confirmar a instalação do controlador. Para voltar ao simples, remover os arquivos do controlador antes de executar o instalador simples. O perfil precisa estar fora do caminho padrão para o instalador simples aceitar a operação.
+A transição entre os modos exige atenção ao cron. O caminho simples grava os arquivos diretamente; o controlador usa criação exclusiva. A instalação sem colisão e a troca no mesmo destino seguem o Procedimento de adoção e troca da agenda abaixo. O perfil precisa estar fora do caminho padrão para o instalador simples aceitar a operação.
+
+#### Procedimento de adoção e troca da agenda
+
+Este procedimento vale para adoção, readoção e volta ao caminho simples. A reconfiguração restrita de um controlador já adotado é outro caminho: altera apenas os cinco seletores e o cron correspondente, conforme a seção de reconfiguração, sem mover prefixo, retirar agenda ou trocar perfil.
+
+**Admissão e provas.** O `--plano` renderiza a prévia e não valida as dependências externas; a prévia sozinha nunca autoriza retirar a agenda em uso. Quando há linha `go`, a guarda de `--confirmar` roda antes de criar diretórios ou arquivos e verifica o cliente systemd efetivo, as unidades carregadas, o fragmento e o executável do notificador e os timers concorrentes parados ou desabilitados; ela não executa nem comprova a presença ou a saúde do produtor de backup. A prova do produtor de backup é independente e obrigatória: sem ela, não iniciar a troca para esse ramo. Antes de publicar, conferir o estado de `/etc/cron.d/frequenciapp`, `/etc/logrotate.d/frequenciapp` e do recibo de rotinas do perfil de destino (`dados/rotinas.json`), além de `--destino` quando informado; esse parâmetro só redireciona cron e logrotate e não é prévia, pois `--confirmar` ainda grava o recibo no perfil. A entrada Bash direta (`instalar-rotinas.sh` sem `--controlador` nem `--perfil`) não tem `--plano` e executa efeitos próprios: ajusta diretórios, donos, grupos e modos, aplica `chmod +x` nos scripts do checkout, grava cron e logrotate e recarrega o cron. Ela não é o cron de transição gerado pelo passo `agendador` do instalador e não serve como prévia de troca de perfil; só pode ser usada depois de cumprir este procedimento.
+
+**Caminhos:**
+
+1. **Instalação sem colisão:** o destino ainda não tem `/etc/cron.d/frequenciapp`, `/etc/logrotate.d/frequenciapp` nem o recibo de rotinas do perfil de destino. Revisar a prévia, provar os pré-requisitos externos aplicáveis e executar `--confirmar` ou o instalador do destino. A criação é exclusiva e não há agenda anterior para retirar.
+2. **Troca no mesmo destino:** quando já existe agenda simples ou do controlador no destino, `--confirmar` recusa a criação exclusiva enquanto os arquivos atuais estiverem lá e não substitui a agenda. Antes de qualquer mutação, revisar `--plano` apenas como prévia, provar de forma independente os pré-requisitos externos do destino, preservar as cópias reversíveis e manter o prefixo atual recuperável. A prova independente inclui o executável e a saúde do backup quando o formato for `go`, o cliente systemd efetivo, as unidades e o notificador provisionados, os timers concorrentes parados e desabilitados, o fuso, a conta do cron, a possibilidade de usar, pelo caminho ativado, os destinos de estado, backup e log e a trava existente (logs graváveis pela conta, sem substituir a trava em uso) e a ausência de operação em curso. Sem essa prova, não iniciar a troca e manter a agenda vigente.
+3. **Reconfiguração restrita:** em controlador já adotado, só os cinco seletores e o cron correspondente mudam pelo caminho restrito, sem troca de perfil e sem retirar a agenda para outra publicação.
+
+**Preparo e drenagem da troca no mesmo destino.** Antes da primeira mutação, preservar em diretório protegido fora de `/etc/cron.d` e `/etc/logrotate.d` cópias reversíveis com bytes e hashes conferidos de `/etc/cron.d/frequenciapp`, `/etc/logrotate.d/frequenciapp`, do recibo de rotinas quando existente e dos arquivos de ambiente que definem a delegação e os cinco seletores, inclusive `/etc/frequenciapp/ops.env` (modo 600) e o arquivo que contiver `SERVIDOR_CONTROLADOR_PERFIL` ou os seletores; registrar também os valores efetivos de delegação e dos seletores. Registrar os metadados originais de dono, grupo e modo das raízes compartilhadas (`ESTADO_DIR`, `BACKUP_DIR`, `LOG_DIR`), de seu conteúdo existente e dos scripts alcançados pelo `chmod +x` que o instalador do destino possa alterar, com um plano de recomposição que reaplique somente os metadados preservados, entrada por entrada, sem `chown -R` genérico e sem substituir a trava em uso. Preservar o prefixo atual recuperável, anotando o caminho exato de arquivamento quando ele for movido e conferindo que a restauração permanece possível. Só depois das cópias e da prova, suspender novos disparos retirando os arquivos da agenda ativa do destino e aguardar a conclusão dos disparos já iniciados, incluindo processos filhos, trabalhos delegados ao Docker, operações do controlador, journal e travas; uma verificação pontual com `pgrep` não basta. Só então mover o prefixo, alterar o ambiente ou a delegação e executar a confirmação ou o instalador do destino.
+
+**Recusa, falha parcial e sucesso.** A guarda de `--confirmar` (compatibilidade do cron com o formato vigente e, havendo linha `go`, cliente systemd, unidades, notificador e timers) roda antes de criar diretórios e arquivos. A criação exclusiva do controlador é por arquivo, na ordem `/etc/cron.d/frequenciapp`, `/etc/logrotate.d/frequenciapp` e `dados/rotinas.json`. O `instalar.sh aplicar --perfil controlador` pode já ter criado o perfil antes de recusar o cron.
+
+Em caso de recusa ou falha, não repetir às cegas. Conferir quais arquivos, perfil e recibo foram escritos. Se um cron candidato já foi publicado no destino ativo, mesmo em instalação sem agenda anterior, suspender os disparos da agenda candidata retirando esse cron do destino e aguardar a conclusão das execuções já iniciadas antes de reconciliar os resíduos. Se nada foi publicado e a agenda anterior continua intacta, preservá-la. Se a agenda anterior já tiver sido retirada, manter os disparos suspensos durante a recuperação. Reconciliar os resíduos sem descartar o recibo anterior, quando houver.
+
+Se a troca afetou o caminho anterior, recompor o prefixo, a delegação e os metadados preservados antes de reativar a agenda. Quando a agenda anterior era do controlador, validar `executar estado` antes de recolocar o cron. Se a recuperação estiver comprovada, restaurar as cópias da agenda que foi retirada e conferir que ela voltou a ser a efetiva. Se o resultado for incerto, manter o bloqueio.
+
+No sucesso, conferir a agenda efetiva, as rotinas e seletores esperados, uma única fonte de agendamento ativa (sem cron antigo nem timer concorrente) e o recibo aplicável antes de descartar as cópias reversíveis.
 
 ## Readoção
 
@@ -295,15 +323,16 @@ A readoção é necessária quando o perfil deixou de corresponder ao ambiente. 
 
 Na atualização, as mensagens `Migrador alvo diverge do guard aprovado; adoção administrativa necessária` e `Imagem não contém o guard de migração aprovado` indicam que a readoção é necessária. A falta de readoção também aparece como `Configuração mudou; adoção explícita necessária`, `Snapshot operacional alterado`, `Identidade adotada mudou` ou `Perfil do controlador não existe`. Nenhuma dessas mensagens autoriza editar o perfil; a saída é uma nova adoção ou a volta ao caminho simples.
 
-O prefixo existente não é sobrescrito. A readoção usa um novo prefixo, por exemplo com sufixo de data, e um novo snapshot. O procedimento é:
+O prefixo existente não é sobrescrito. A readoção usa um novo prefixo, por exemplo com sufixo de data, e um novo snapshot. Antes de qualquer passo mutante, cumprir o Procedimento de adoção e troca da agenda para a troca de perfil: provar os pré-requisitos do destino, preservar as cópias reversíveis e os metadados e manter o prefixo antigo recuperável. Só então criar o novo prefixo e concluir a troca da agenda. O procedimento é:
 
 1. Preservar o prefixo antigo e o journal, sem apagar pins ou backups.
 2. Conferir que o journal antigo está conclusivo ou reconciliado.
-3. Instalar o novo prefixo com `--plano` e `--confirmar`.
-4. Executar `estado` na nova entrada e conferir a identidade.
-5. Gerar o plano de cron do novo perfil, remover os arquivos de cron antigos e confirmar a instalação.
-6. Executar uma simulação de atualização e uma leitura de `compose.sh`.
-7. Manter o prefixo antigo arquivado até a nova instalação passar por uma atualização real e por uma restauração ensaiada.
+3. Cumprir a preparação do Procedimento de adoção e troca da agenda: provar os pré-requisitos, preservar as cópias reversíveis e os metadados e manter o prefixo antigo recuperável.
+4. Instalar o novo prefixo com `--plano` e `--confirmar`.
+5. Executar `estado` na nova entrada e conferir a identidade.
+6. Concluir a troca da agenda conforme o Procedimento de adoção e troca da agenda: suspender novos disparos retirando a agenda antiga, aguardar a drenagem, publicar a agenda do novo perfil e conferir a agenda efetiva, as rotinas, os seletores e o recibo aplicável.
+7. Executar uma simulação de atualização e uma leitura de `compose.sh`.
+8. Manter o prefixo antigo arquivado até a nova instalação passar por uma atualização real e por uma restauração ensaiada.
 
 Na transição para a agenda em Go, o comando usado pelos snapshots não muda. A imagem nova mantém a entrada histórica apenas para delegar ao executável Go; não é necessário readotar o controlador só para trocar essa imagem. A troca de imagem e a reconfiguração de seletores não alteram os bytes dos wrappers já fixados. A retirada posterior da entrada depende da verificação dos snapshots ativos e elegíveis para retorno, conforme a [ADR-071](adr/071-agendas-independentes-e-timeout.md#transição-da-imagem).
 
@@ -313,65 +342,78 @@ Não copiar `perfil.json` entre prefixos. Não editar `migradorSha256` para for�
 
 Um estado incerto aparece quando existe `incerta.json`, uma intenção sem `concluida.json`, uma conclusão com hash divergente, um pin ausente ou inválido, ou uma falha de observação. A mensagem `Operação incerta bloqueia mutações. Revisão administrativa obrigatória` confirma o bloqueio. A partir daí, o controlador recusa atualização, backup, restauração, retenção, instalação de rotinas e até a leitura de `estado`, porque a autorização valida o journal antes de qualquer ação.
 
-Para a primeira leitura, use o [diagnóstico em Go](../infra/servidor/manutencao/README.md), inclusive enquanto a trava de operações estiver ocupada. Após provisionar o binário estático revisado em caminho administrativo fora do checkout, execute diretamente:
+O diagnóstico independente pelo binário Go foi retirado com o módulo antigo. Até a nova CLI de manutenção ser publicada, a inspeção de um estado incerto é feita diretamente nos arquivos do prefixo, sem executar mutações e sem editar o journal.
 
-```bash
-sudo /usr/local/libexec/frequenciapp/frequenciapp-manutencao estado --alvo "$ALVO_ADOTADO"
-```
-
-`ALVO_ADOTADO` é o hash registrado na adoção, obtido de uma fonte confiável separada do perfil examinado. Use `--prefixo` se o controlador não estiver em `/opt/frequenciapp-controlador`. O diagnóstico não executa Bash, Node ou Docker e informa pendências sem obter a trava ou sincronizar conclusões. A leitura não é atômica. Código `0` significa somente que não encontrou pendência no recorte. Código `3` indica estado incerto, inclusive conclusões com aprovação automática de migração que este leitor ainda não qualifica. Código `2` indica entrada inválida ou journal ilegível. A saída não libera uma operação: `executar estado` ainda é necessário onde o procedimento pede a conferência operacional do perfil, da identidade e do journal sob a trava.
-
-O procedimento de diagnóstico é:
+Se em qualquer passo a recuperação exigir retirar o perfil, a variável de delegação ou a agenda, cumprir o Procedimento de adoção e troca da agenda antes de qualquer mutação. O procedimento de diagnóstico é:
 
 1. Não iniciar outra atualização e não apagar o journal.
-2. Consultar `frequenciapp-manutencao estado` e localizar as intenções e conclusões sinalizadas em `dados/journal/*/`.
+2. Listar as intenções e conclusões em `dados/journal/*/` e localizar os registros sinalizados.
 3. Conferir `dados/estado/estado.json`, `falha.json`, `ultimo-backup.json` e o marcador.
 4. Conferir o estado dos containers e do banco. A leitura por `compose.sh` também passa pela autorização e pode estar bloqueada pelo journal; nesse caso, a inspeção direta com Docker é diagnóstico fora da garantia do controlador.
 5. Identificar se há processo filho remanescente e se a trava continua presa.
 6. Se a operação terminou e os dados estão consistentes, arquivar a entrada incerta em uma pasta de revisão fora de `journal/`, com registro do que foi conferido. Não editar `concluida.json` para simular sucesso.
-7. Se os dados não estão consistentes, preservar o prefixo e restaurar a partir do pin ou de um backup confirmado. Como o controlador bloqueia a restauração enquanto o journal estiver incerto, a recuperação pode exigir a retirada temporária do perfil e de `SERVIDOR_CONTROLADOR_PERFIL` para usar o caminho simples, seguida de nova adoção ou da volta definitiva ao simples.
+7. Se os dados não estão consistentes, preservar o prefixo e restaurar a partir do pin ou de um backup confirmado. Como o controlador bloqueia a restauração enquanto o journal estiver incerto, a recuperação pode exigir a retirada temporária do perfil e de `SERVIDOR_CONTROLADOR_PERFIL` para usar o caminho simples; antes de retirar perfil ou variável, cumprir o Procedimento de adoção e troca da agenda, seguido de nova adoção ou da volta definitiva ao simples.
 8. Depois da reconciliação, validar `estado`, `compose.sh ps`, a saúde e uma simulação de atualização.
 
 A remoção de uma entrada incerta é uma decisão administrativa. O controlador não tem comando de aprovação, de rollback ou de limpeza automática. O journal preserva a evidência; apagá-lo elimina a possibilidade de auditoria.
 
 ## Volta ao caminho simples
 
-A volta ao caminho simples desativa a delegação e restaura o comportamento anterior. O comando mínimo é retirar o perfil do caminho padrão; a forma recomendada é arquivar o prefixo inteiro, preservando journal, pins e backups. Executar fora da janela de agenda e somente depois de confirmar que não há operação em curso.
+A volta ao caminho simples desativa a delegação e restaura o comportamento anterior. Antes do primeiro passo mutante, seguir o Procedimento de adoção e troca da agenda: provar de forma independente os pré-requisitos do caminho simples, preservar as cópias reversíveis, registrar os metadados originais afetados e manter o prefixo recuperável. A troca no mesmo destino só pode começar com essa prova concluída e com as cópias conferidas; se a volta não puder ser preparada, manter a agenda vigente e não iniciar a volta.
+
+A prova independente do destino inclui a conta de serviço existente e pertencente ao grupo `docker`, o Node.js 22.12 ou superior no `PATH` do cron, o daemon de cron ativo, os scripts operacionais presentes e executáveis pela conta, os ambientes válidos, o fuso coerente, o estado íntegro, a possibilidade de usar, pelo caminho simples, os destinos de estado, backup e log e a trava existente (logs graváveis pela conta, sem substituir a trava em uso), e a ausência de operação em curso. O prefixo do controlador também precisa permanecer recuperável em seu caminho de arquivamento.
+
+Antes da primeira mutação, preservar em diretório protegido fora de `/etc/cron.d` e `/etc/logrotate.d` cópias reversíveis com bytes e hashes conferidos de `/etc/cron.d/frequenciapp`, `/etc/logrotate.d/frequenciapp`, do recibo de rotinas do perfil quando existente (`dados/rotinas.json`) e dos arquivos de ambiente que definem a delegação e os cinco seletores, inclusive `/etc/frequenciapp/ops.env` e o arquivo que contiver `SERVIDOR_CONTROLADOR_PERFIL` ou os seletores, mantendo modo 600 nos arquivos de ambiente. Registrar os valores efetivos de `SERVIDOR_CONTROLADOR_PERFIL` e dos cinco seletores de rotina e os metadados originais de dono, grupo e modo de `ESTADO_DIR`, `BACKUP_DIR`, `LOG_DIR`, de seu conteúdo existente e dos scripts alcançados pelo `chmod +x`, sem substituir a trava em uso. A entrada Bash direta do instalador simples pode executar `chown -R` e `chmod` nessas raízes antes de publicar; a recomposição em falha deve reaplicar somente os metadados preservados, entrada por entrada, sem `chown -R` genérico e sem substituir uma trava em uso.
 
 ```bash
+# 0. Antes de qualquer mutação: seguir o Procedimento de adoção e troca da agenda,
+# provar os pré-requisitos do caminho simples, preservar em diretório protegido
+# as cópias reversíveis de cron, logrotate, recibo, ops.env e seletores, registrar
+# os metadados originais das raízes compartilhadas e da trava, e anotar o caminho
+# de arquivamento recuperável do prefixo.
+
 # 1. Conferir o journal e o estado antes de mexer no perfil.
 sudo /opt/frequenciapp-controlador/executar estado
 
-# 2. Confirmar que não há processo do controlador em execução.
+# 2. Suspender novos disparos retirando do destino ativo o cron e o logrotate
+# do controlador, já preservados na cópia reversível.
+sudo rm -f /etc/cron.d/frequenciapp /etc/logrotate.d/frequenciapp
+
+# 3. Aguardar e comprovar a conclusão dos disparos já iniciados, incluindo
+# processos filhos, trabalhos delegados ao Docker, operações do controlador,
+# journal e travas. Repetir a verificação até a quiescência; uma consulta pontual
+# com pgrep é apenas complementar e não basta como prova.
 pgrep -af 'frequenciapp-controlador' || true
 
-# 3. Arquivar o prefixo inteiro, sem apagar dados.
+# 4. Arquivar o prefixo inteiro em diretório recuperável, sem apagar dados.
+# Anotar o caminho exato do arquivamento para a restauração.
 sudo mv /opt/frequenciapp-controlador \
   "/var/backups/frequenciapp-controlador-$(date -u +%Y%m%dT%H%M%SZ)"
 
-# 4. Remover os arquivos de cron do controlador.
-sudo rm -f /etc/cron.d/frequenciapp /etc/logrotate.d/frequenciapp
-
-# 5. Remover a variável do ambiente de operação, se existir.
+# 5. Remover a variável do ambiente de operação da cópia ativa, preservando a cópia reversível.
 sudo sed -i '/^SERVIDOR_CONTROLADOR_PERFIL=/d' /etc/frequenciapp/ops.env
 
-# 6. Instalar o cron simples.
+# 6. Instalar o cron simples somente depois dos pré-requisitos provados e da drenagem.
 sudo scripts/servidor/instalar-rotinas.sh
 ```
 
 O `sed` altera `ops.env`; revisar o arquivo antes e depois, mantendo modo 600. Se a variável estiver definida no shell, em um script ou em outro arquivo de ambiente, removê-la também. O `atualizar.sh` relê a configuração depois de carregar o ambiente e voltaria a delegar se `SERVIDOR_CONTROLADOR_PERFIL` permanecesse.
 
-O que remover:
+Se a instalação simples recusar ou falhar, inclusive depois de gravar apenas um dos arquivos ou alterar metadados das raízes, seguir o tratamento de falha do [procedimento central](#procedimento-de-adoção-e-troca-da-agenda) antes de repetir o instalador. Se o cron simples chegou ao destino ativo, suspender seus disparos e aguardar as execuções iniciadas antes de reconciliar os resíduos. Conferir quais arquivos, perfil, recibo e metadados foram alterados, sem descartar o recibo anterior preservado. Restaurar primeiro o prefixo arquivado para `/opt/frequenciapp-controlador` e a configuração de delegação, reaplicando somente os metadados originais preservados, entrada por entrada, sem `chown -R` genérico e sem substituir a trava em uso. Validar `executar estado` com o controlador anterior restaurado antes de reativar seu cron; se o resultado for incerto, manter o bloqueio. Só então restaurar as cópias de `/etc/cron.d/frequenciapp` e `/etc/logrotate.d/frequenciapp` e conferir que a agenda anterior voltou a funcionar.
+
+O que retirar, na ordem do [procedimento central](#procedimento-de-adoção-e-troca-da-agenda):
 
 - Os arquivos `/etc/cron.d/frequenciapp` e `/etc/logrotate.d/frequenciapp` do controlador, que são substituídos pelo instalador simples.
-- O perfil do caminho padrão, por arquivamento do prefixo ou remoção de `perfil.json`.
+- O perfil do caminho padrão, por arquivamento recuperável do prefixo ou remoção de `perfil.json`.
 - O marcador `atualizacao-em-andamento.json` somente depois de reconciliar a operação. O caminho simples o ignora, mas uma adoção futura o recusaria.
 
 O que preservar:
 
+- As cópias reversíveis de `/etc/cron.d/frequenciapp`, `/etc/logrotate.d/frequenciapp`, do recibo de rotinas quando existente e dos arquivos de ambiente que definem a delegação e os seletores, mantidas até a validação da volta.
+- Os metadados originais de dono, grupo e modo das raízes compartilhadas, de seu conteúdo existente, dos scripts alcançados e da trava em uso, até a validação da volta.
 - `/etc/frequenciapp`, incluindo `app.env`, `ops.env` e `identidade.json`.
 - O estado simples em `/var/lib/frequenciapp`, quando existir.
-- O estado do controlador dentro do prefixo arquivado, incluindo `estado`, `journal`, `pins`, `backups` e `logs`.
+- O estado do controlador dentro do prefixo arquivado, incluindo `estado`, `journal`, `pins`, `backups`, `logs` e `dados/rotinas.json`.
 - Os backups em `/var/backups/frequenciapp`, os recibos, o catálogo e o último backup confirmado.
 - O prefixo antigo, pelo menos até a nova instalação e uma restauração ensaiada.
 
@@ -383,7 +425,7 @@ sudo scripts/servidor/compose.sh ps
 curl -fsS https://exemplo.invalid/api/saude
 ```
 
-Substituir `https://exemplo.invalid/api/saude` pelo endereço real de saúde da instalação. Conferir também se `/etc/cron.d/frequenciapp` aponta para os scripts do checkout, e não para a entrada arquivada. Se o cron simples não instalar porque o usuário de serviço não existe, corrigir a conta antes de repetir.
+Substituir `https://exemplo.invalid/api/saude` pelo endereço real de saúde da instalação. Conferir também se `/etc/cron.d/frequenciapp` aponta para os scripts do checkout, e não para a entrada arquivada, se as rotinas e os seletores esperados estão presentes, se há uma única fonte de agendamento ativa, sem o cron do controlador nem timer concorrente, e se o recibo do controlador permanece preservado no prefixo arquivado antes de descartar as cópias reversíveis. A ausência da conta de serviço é um pré-requisito que precisa ser corrigido antes de iniciar a troca; depois de uma falha, seguir a restauração descrita acima em vez de repetir o instalador simples.
 
 ## Limites
 
@@ -402,6 +444,7 @@ O controlador também não é um sistema de alta disponibilidade. A trava é loc
 
 ### Adoção
 
+- [ ] O [procedimento de adoção e troca da agenda](#procedimento-de-adoção-e-troca-da-agenda) foi seguido antes de qualquer mutação: o caminho aplicável foi identificado, os pré-requisitos foram provados de forma independente e as cópias e os metadados foram preservados. Na troca no mesmo destino, os novos disparos foram suspensos, as execuções já iniciadas foram drenadas e só então o prefixo ou o ambiente mudou, quando necessário.
 - [ ] A identidade Compose foi adotada e confere com os recursos atuais.
 - [ ] O checkout, os metadados Git e a configuração pertencem a root e não têm escrita de grupo ou de outras contas.
 - [ ] `app.env`, `ops.env` e `identidade.json` estão em modo 600.
@@ -413,7 +456,7 @@ O controlador também não é um sistema de alta disponibilidade. A trava é loc
 - [ ] Há Node.js, Docker, Git, `flock`, `jq` e espaço para snapshot, worktree e pins.
 - [ ] O plano do `instalar-controlador.sh` foi revisado e o prefixo ainda não existe.
 - [ ] A entrada `executar estado` responde.
-- [ ] O plano de cron foi revisado, os arquivos antigos foram arquivados e a confirmação foi aplicada.
+- [ ] A confirmação do destino foi aplicada ou, em caso de falha, os resíduos foram reconciliados e a agenda anterior restaurada quando existente, com validação de `executar estado`; a agenda efetiva, as rotinas e seletores esperados, a fonte ativa única e o recibo aplicável foram conferidos.
 - [ ] Uma simulação de atualização e uma leitura de `compose.sh` funcionam.
 
 ### Operação
@@ -429,7 +472,8 @@ O controlador também não é um sistema de alta disponibilidade. A trava é loc
 
 ### Diagnóstico
 
-- [ ] `frequenciapp-manutencao estado` foi executado diretamente e o código de saída foi registrado.
+- [ ] Antes de retirar perfil, variável de delegação ou agenda, o Procedimento de adoção e troca da agenda foi seguido.
+- [ ] O journal e os arquivos de estado foram conferidos diretamente, sem executar mutação.
 - [ ] As entradas de `dados/journal/*/` foram listadas, com `intencao.json`, `concluida.json` e `incerta.json`.
 - [ ] O marcador `atualizacao-em-andamento.json` foi localizado no estado efetivo e no estado legado.
 - [ ] `compose.sh ps`, a saúde, os logs e o estado do banco foram conferidos.
@@ -440,10 +484,12 @@ O controlador também não é um sistema de alta disponibilidade. A trava é loc
 
 ### Reversão
 
-- [ ] Não há operação em curso e o journal foi lido.
+- [ ] O Procedimento de adoção e troca da agenda foi seguido antes da primeira mutação: pré-requisitos do caminho simples provados, cópias reversíveis de cron, logrotate, recibo, ambiente e seletores conferidas, metadados originais das raízes compartilhadas, do conteúdo existente, dos scripts alcançados e da trava registrados, e novos disparos suspensos com drenagem comprovada.
+- [ ] O journal foi lido e não há operação em curso.
 - [ ] O prefixo inteiro foi arquivado, sem apagar journal, pins ou backups.
+- [ ] Em falha, os resíduos foram reconciliados, o prefixo, a delegação, os metadados e a agenda anterior foram restaurados, e `executar estado` foi validado antes de reativar o cron.
 - [ ] `SERVIDOR_CONTROLADOR_PERFIL` foi removido de `ops.env`, do shell e dos scripts.
-- [ ] O cron do controlador foi substituído pelo cron simples.
+- [ ] O cron do controlador foi substituído pelo cron simples seguindo o Procedimento de adoção e troca da agenda, com cópia reversível da agenda anterior conferida antes da retirada.
 - [ ] O marcador foi reconciliado ou preservado para revisão.
 - [ ] `atualizar.sh --simular`, `compose.sh ps` e a saúde pública funcionam sem o perfil.
 - [ ] O prefixo arquivado continua disponível para auditoria e restauração.

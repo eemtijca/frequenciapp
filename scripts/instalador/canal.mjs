@@ -590,7 +590,6 @@ function definirCanal(ctx, base, deps, opcoes, canal) {
   );
 
   if (planejar) {
-    acoes.push(acao("Migra o notificador Go se a unidade systemd estiver instalada", null, true));
     acoes.push(acao("Executa backup confirmado antes da atualização", null, true));
     acoes.push(acao("Delega a atualização ao atualizar.sh no modo do canal", null, true));
     acoes.push(acao("Atualiza o estado, o ops.env e confere o controlador", null, true));
