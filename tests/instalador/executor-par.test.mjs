@@ -167,12 +167,7 @@ function criarDeps({
     },
     executar: (comando, argumentos = [], opcoes = {}) => {
       chamadas.push({ comando, argumentos, opcoes });
-      return simular(
-        { raiz, cenario, chamadas, validacoes, revisoes },
-        comando,
-        argumentos,
-        opcoes,
-      );
+      return simular({ raiz, cenario, validacoes, revisoes }, comando, argumentos);
     },
   };
   return { deps, chamadas, validacoes, revisoes };

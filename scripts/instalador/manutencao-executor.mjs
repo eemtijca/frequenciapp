@@ -550,7 +550,7 @@ function montarAtualizacao(ctx, ambiente, base) {
     );
   }
 
-  let referenciaMain = "origin/main";
+  let referenciaMain;
   if (
     campoExplicitado(ctx, "refAtualizacao") &&
     String(valorConfiguracao(ctx, "refAtualizacao", "")).trim()
