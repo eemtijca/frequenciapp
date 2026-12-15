@@ -931,10 +931,7 @@ describe("build e publicação do executor", () => {
     assert.equal(args.at(-1), "./cmd/frequenciapp-manutencao");
     assert.ok(args.includes("-trimpath"));
     assert.ok(args.includes("-buildvcs=false"));
-    assert.equal(
-      args[args.indexOf("-ldflags") + 1],
-      `-X main.revisao=${COMMIT} -X main.revisaoBinaria=${COMMIT}`,
-    );
+    assert.equal(args[args.indexOf("-ldflags") + 1], `-X main.revisao=${COMMIT}`);
     assert.equal(args[args.indexOf("-e", 0) + 1], "CGO_ENABLED=0");
     for (const env of [
       "CGO_ENABLED=0",

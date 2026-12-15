@@ -2129,7 +2129,7 @@ function compilarExecutor(ctx, fonte, arquitetura) {
       "-trimpath",
       "-buildvcs=false",
       "-ldflags",
-      `-X main.revisao=${fonte.revisao} -X main.revisaoBinaria=${fonte.revisao}`,
+      `-X main.revisao=${fonte.revisao}`,
       "-o",
       `/saida/${NOME_BINARIO_EXECUTOR}`,
       "./cmd/frequenciapp-manutencao",
