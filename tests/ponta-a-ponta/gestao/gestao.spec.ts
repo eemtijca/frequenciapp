@@ -56,6 +56,7 @@ test.describe("navegação da Gestão", () => {
   for (const retorno of retornosGoogle) {
     test(`retorno do Google ${retorno.finalidade || "antigo"} abre a planilha correspondente`, async ({
       page,
+      isMobile,
     }) => {
       const finalidade = retorno.finalidade ? `&googleFinalidade=${retorno.finalidade}` : "";
       await page.goto(`/?visao=gestao&google=conectado${finalidade}`);
@@ -64,7 +65,8 @@ test.describe("navegação da Gestão", () => {
       await expect(page.getByText("Conta Google conectada. Escolha a planilha.")).toBeVisible();
       await conferirCategoriaConfiguracoes(page, "Planilhas");
       const nav = await exporConfiguracoes(page);
-      await expect(nav.getByRole("button", { name: "Planilhas", exact: true })).toHaveAttribute(
+      const rotuloPlanilhas = isMobile ? "Configurações: Planilhas" : "Planilhas";
+      await expect(nav.getByRole("button", { name: rotuloPlanilhas, exact: true })).toHaveAttribute(
         "aria-current",
         "page",
       );

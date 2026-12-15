@@ -158,9 +158,7 @@ test.describe("folha Mais", () => {
 
     await abrir.click();
     await expect(menu).toBeVisible();
-    await page
-      .getByRole("dialog", { name: "Mais", exact: true })
-      .click({ position: { x: 195, y: 8 } });
+    await page.mouse.click(195, 8);
     await expect(menu).toBeHidden();
     await expect(abrir).toBeFocused();
   });
@@ -191,6 +189,7 @@ test.describe("folha Mais", () => {
 
   test("abre e fecha sem trava de rolagem, desfoque ou bloqueio herdado pela tela", async ({
     page,
+    browserName,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
@@ -217,15 +216,17 @@ test.describe("folha Mais", () => {
       .locator('section[data-distante]:not([hidden]), section[role="group"]:not([hidden])')
       .first();
     const antes = await painel.evaluate((el) => el.scrollTop);
-    await page.mouse.move(195, 8);
-    await page.mouse.wheel(0, 380);
-    await expect.poll(() => painel.evaluate((el) => el.scrollTop)).toBe(antes);
+    // O Playwright não oferece roda do mouse no WebKit móvel; a ausência de
+    // trava já foi conferida pelas propriedades de overflow acima.
+    if (browserName !== "webkit") {
+      await page.mouse.move(195, 8);
+      await page.mouse.wheel(0, 380);
+      await expect.poll(() => painel.evaluate((el) => el.scrollTop)).toBe(antes);
+    }
     await expect(raiz).toHaveAttribute("data-gaveta-aberta", "");
     await expect(raiz).toHaveCSS("pointer-events", "auto");
 
-    await page
-      .getByRole("dialog", { name: "Mais", exact: true })
-      .click({ position: { x: 195, y: 8 } });
+    await page.mouse.click(195, 8);
     await expect(menu).toBeHidden();
     await expect(raiz).not.toHaveAttribute("data-gaveta-aberta");
     expect(await page.evaluate(() => document.body.style.pointerEvents)).toBe("");

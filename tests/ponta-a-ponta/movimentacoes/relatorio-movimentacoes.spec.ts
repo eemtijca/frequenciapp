@@ -582,6 +582,10 @@ test("agrupa por aluno, escolhe o aluno na relação da turma e filtra duas ou m
   await seletor.click();
   await busca.fill("Todos os alunos");
   await busca.press("Enter");
+  // No WebKit móvel o popover pode ser reaberto pelo foco depois da escolha;
+  // Escape o fecha sem desfazer o aluno selecionado.
+  await busca.press("Escape");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
   await expect(grupoAna).toBeVisible();
 
   await painel.getByRole("combobox", { name: "Filtro de alunos do relatório" }).click();

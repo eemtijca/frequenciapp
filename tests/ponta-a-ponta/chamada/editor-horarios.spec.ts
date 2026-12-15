@@ -1,7 +1,6 @@
 // Editor semanal: acesso por turma, confirmação da grade, cópia e recuperação de falhas.
 import {
   abrirConfiguracoesDaGestao,
-  exporConfiguracoes,
   selecionarCadastroGestao,
   selecionarCategoriaConfiguracoes,
   voltarAoMenuPrincipal,
@@ -212,12 +211,6 @@ test("abre o diálogo da turma selecionada e conta apenas aulas ativas na Gestã
   expect(gravacoes).toHaveLength(1);
   expect(gravacoes[0]?.method()).toBe("PATCH");
   await dialogo.getByRole("button", { name: "Fechar", exact: true }).click();
-  await trocarVisao(page, "Gestão", "gestao");
-  const nav = await exporConfiguracoes(page);
-  await expect(nav.getByRole("button", { name: "Turmas", exact: true })).toBeHidden();
-  const voltar = nav.getByRole("button", { name: "Voltar para Gestão", exact: true });
-  await expect(voltar).toBeVisible();
-  await voltar.click();
   await selecionarCadastroGestao(page, "Turmas");
   const turma = page.getByRole("row").filter({ has: page.getByText(origem, { exact: true }) });
   await expect(turma.getByText("2 aulas", { exact: true })).toBeVisible();

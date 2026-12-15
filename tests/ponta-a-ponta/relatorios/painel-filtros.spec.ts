@@ -377,6 +377,9 @@ test("no celular, as setas acima dos cartões percorrem os gráficos e respeitam
     (caixaFaixa?.y ?? 0) + 1,
   );
   expect((caixaProximo?.x ?? -1) + (caixaProximo?.width ?? Infinity)).toBeLessThanOrEqual(largura);
+  // A faixa pode começar abaixo da dobra; o teste verifica a navegação horizontal,
+  // não a posição vertical da página.
+  await faixa.scrollIntoViewIfNeeded();
   for (let posicao = 2; posicao <= total; posicao += 1) {
     await proximo.click();
     await expect(

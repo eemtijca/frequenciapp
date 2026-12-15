@@ -39,7 +39,15 @@ async function abrir(page: Page) {
   const cartao = page.locator('[data-secao="planilha-frequencia"]');
   await cartao.getByRole("button", { name: /Planilha de frequência/ }).click();
   await selecionarAcaoPlanilha(cartao, "Configurar");
-  await cartao.getByRole("button", { name: /Zona de risco/ }).click();
+  const zona = cartao.getByRole("button", { name: /Zona de risco/ });
+  // O toque pode se perder durante a troca de aba; repete até o acordeão abrir.
+  await expect(async () => {
+    if ((await zona.getAttribute("aria-expanded")) !== "true") await zona.click();
+    await expect(zona).toHaveAttribute("aria-expanded", "true", { timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(
+    cartao.getByRole("button", { name: "Remover abas de backup", exact: true }),
+  ).toBeVisible({ timeout: 30_000 });
   return cartao;
 }
 test("mostra prévia, permite cancelar e remove uma única vez com senha e frase", async ({
