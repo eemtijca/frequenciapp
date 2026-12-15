@@ -14,7 +14,7 @@ docker compose version >/dev/null 2>&1 || {
   exit 2
 }
 
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/frequenciapp-instalador-par.XXXXXXXX")
+TMP=$(mktemp -d "${TMPDIR:-${RUNNER_TEMP:-/tmp}}/frequenciapp-instalador-par.XXXXXXXX")
 PROJ="frequenciapp-instalador-par-$(date -u +%H%M%S)-$$"
 APP="$TMP/opt/frequenciapp"
 CONFIG="$TMP/etc/frequenciapp"
@@ -22,6 +22,10 @@ ESTADO="$TMP/var/lib/frequenciapp"
 BACKUP="$TMP/var/backups/frequenciapp/banco"
 LOCK="$TMP/var/lock/frequenciapp"
 CRON="$TMP/etc/cron.d/frequenciapp"
+export INSTALADOR_RAIZ="$TMP"
+export INSTALADOR_LOCK_DIR="$TMP/run/instalador"
+INSTALADOR_NODE=$(command -v node)
+export INSTALADOR_NODE
 COMPOSE=(docker compose --project-name "$PROJ" --project-directory "$APP"
   --env-file "$CONFIG/app.env" --env-file "$CONFIG/ops.env"
   -f "$APP/compose.yml" -f "$APP/compose.servidor.yml" -f "$APP/compose.servidor-caddy.yml")
@@ -47,6 +51,9 @@ cat >"$APP/compose.yml" <<'YAML'
 services:
   db:
     image: postgres:17-alpine
+    network_mode: none
+    volumes:
+      - pgdata:/var/lib/postgresql/data
     environment:
       POSTGRES_DB: frequencia
       POSTGRES_USER: frequencia
@@ -56,6 +63,8 @@ services:
       interval: 1s
       timeout: 3s
       retries: 30
+volumes:
+  pgdata:
 YAML
 printf 'services: {}\n' >"$APP/compose.servidor.yml"
 printf 'services: {}\n' >"$APP/compose.servidor-caddy.yml"
@@ -78,8 +87,10 @@ BACKUP_BANCO_DIR=$BACKUP
 SERVIDOR_LOCK_DIR=$LOCK
 BACKUP_CRIPTOGRAFIA=age
 BACKUP_AGE_DESTINATARIOS=$CONFIG/age-destinatarios.txt
+BACKUP_AGE_DESTINATARIOS_SHA256=$(sha256sum "$CONFIG/age-destinatarios.txt" | cut -d' ' -f1)
 BACKUP_REMOTO=destino:$TMP/remoto/banco
 BACKUP_RCLONE_CONFIG=$CONFIG/rclone.conf
+BACKUP_EXIGIR_REMOTO=true
 MANUTENCAO_USUARIO_RESTAURACAO=qa_restaurador
 ATUALIZAR_HABILITADO=false
 ATUALIZAR_MODO=main
@@ -109,7 +120,7 @@ INSERT INTO qa_alunos VALUES (1, 'QA Ana'), (2, 'QA Bruno');
 SQL
 
 printf '%s\n' '== Compilando e publicando o par pelo instalador =='
-INSTALADOR_RAIZ="$TMP" node "$RAIZ/scripts/instalador/cli.mjs" executor \
+bash "$RAIZ/instalar.sh" executor \
   --config "$TMP/instalador.json" --modo-teste --sim --json --ref "$COMMIT" \
   --habilitar-atualizacoes --canal-atualizacao main --permitir-instavel \
   --ref-atualizacao origin/main >"$TMP/executor.json"
@@ -152,7 +163,7 @@ SCRATCH=$(jq -er '.dados.scratch' "$TMP/restore.json")
 
 printf '%s\n' '== Somente configuração preserva versão anterior e é idempotente =='
 ANTES=$(readlink -f "$TMP/opt/frequenciapp-executor/atual")
-INSTALADOR_RAIZ="$TMP" node "$RAIZ/scripts/instalador/cli.mjs" executor \
+bash "$RAIZ/instalar.sh" executor \
   --config "$TMP/instalador.json" --modo-teste --sim --somente-config --json --ref "$COMMIT" \
   --ref-atualizacao origin/develop >"$TMP/config-only.json"
 jq -e '.ok == true and .etapas[0].detalhes.somenteConfig == true' "$TMP/config-only.json" >/dev/null ||
@@ -163,7 +174,7 @@ DEPOIS=$(readlink -f "$TMP/opt/frequenciapp-executor/atual")
 jq -e '.atualizacao.referenciaMain == "origin/develop" and .atualizacao.habilitada == true' \
   "$DEPOIS/manutencao.json" >/dev/null || falhar 'referência da configuração não foi atualizada'
 [ "$(cat "$CRON")" = '# cron sintetico preservado' ] || falhar 'somente configuração alterou o cron'
-INSTALADOR_RAIZ="$TMP" node "$RAIZ/scripts/instalador/cli.mjs" executor \
+bash "$RAIZ/instalar.sh" manutencao \
   --config "$TMP/instalador.json" --modo-teste --sim --somente-config --json --ref "$COMMIT" \
   --ref-atualizacao origin/develop >"$TMP/idempotente.json"
 jq -e '.ok == true and .etapas[0].detalhes.semMudancas == true' "$TMP/idempotente.json" >/dev/null ||
