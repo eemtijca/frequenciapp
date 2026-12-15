@@ -1774,7 +1774,7 @@ function textoAjuda() {
     "  --ref-atualizacao <ref>             Referência da atualização no canal main",
     "  --nao-permitir-migracoes            Revoga a permissão de migrações no executor",
     "  --somente-config                    Publica somente uma configuração nova com o binário ativo",
-    "  --estagio-cron <nome>               Estágio do cron: transicao (padrão) ou par-ativo",
+    "  --estagio-cron transicao            Usa o cron de transição; par-ativo é interno ao ensaio",
     "",
     "Exemplos:",
     "  ./instalar.sh planejar --json --nao-interativo",

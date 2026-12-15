@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# Qualifica o disparo real do cron de laboratório sobre uma agenda sintética já gerada.
+set -Eeuo pipefail
+umask 077
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Somente dentro de bwrap rootless: --unshare-all --uid 0 --gid 0 --proc /proc,
+# tmpfs próprios em /etc, /run, /var/spool/cron e /lab. Projete só ferramentas e
+# arquivos sintéticos de conta/PAM. Não monte a raiz, homes, sockets ou dados do host.
+# Prepare a massa de instalador-par.sh até antes do primeiro backup (PG 17, age e
+# rclone local). Sem socket do Engine: no recorte PG, use apenas transporte dublê
+# ligado ao PostgreSQL sintético por Unix; sem listeners IP. Chame agendador.executar
+# na raiz /lab/<fixture>, como root interno, fuso UTC, com os quatro horários no mesmo
+# minuto futuro ou a cada minuto. Os scripts auxiliares são sentinelas sem efeitos:
+# escrevem cron-par:agenda:0, cron-par:planilhas:0 e cron-par:certificado:0 em stdout.
+# O modo marcador espera cron-par:backup:0 de um binário sentinela; não prova PG.
+# No modo postgres, forneça compose-renderizado.json do preparo separado. O ensaio
+# não aplica, sobe app nem chama o migrador. Compare dados, volume e histórico antes
+# e depois no mesmo ensaio de PG, conforme a sonda de restauração já existente.
+
+falhar() { printf 'FALHA: %s\n' "$1" >&2; exit 1; }
+tmpfs_proprio() {
+  awk -v alvo="$1" '$4 == "/" && $5 == alvo {
+    for (i = 7; i < NF; i++) if ($i == "-" && $(i+1) == "tmpfs") ok=1
+  } END { exit !ok }' /proc/self/mountinfo
+}
+
+[[ $# == 2 && ( $2 == marcador || $2 == postgres ) ]] ||
+  falhar 'Uso: cron-par-laboratorio.sh /lab/<fixture> marcador|postgres.'
+RAIZ=$1
+MODO=$2
+[[ $EUID == 0 ]] || falhar 'Exige root interno de um namespace de usuário sem privilégios.'
+read -r interno externo faixa </proc/self/uid_map
+[[ $interno == 0 && $externo != 0 && $faixa == 1 ]] || falhar 'Mapeamento de UID não descartável.'
+for alvo in / /etc /run /var/spool/cron /lab; do
+  tmpfs_proprio "$alvo" || falhar "Falta tmpfs próprio para $alvo."
+done
+awk -F: 'NR > 2 { gsub(/ /, "", $1); if ($1 != "lo") exit 1 }' /proc/net/dev ||
+  falhar 'A rede do namespace não é isolada.'
+for tabela in /proc/net/{tcp,tcp6,udp,udp6}; do
+  if [[ -e $tabela ]]; then
+    awk 'NR > 1 { exit 1 }' "$tabela" || falhar 'Há sockets IP no namespace de ensaio.'
+  fi
+done
+[[ ! -e /run/docker.sock && ! -e /var/run/docker.sock && ! -e /etc/crontab ]] ||
+  falhar 'Foi encontrado um socket Docker ou crontab global.'
+[[ -d /etc/cron.d && ! -L /etc/cron.d && -x /usr/sbin/cron ]] ||
+  falhar 'Falta o cron Debian ou seu diretório sintético.'
+for alvo in /etc/cron.d /var/spool/cron; do
+  entrada=$(find "$alvo" -mindepth 1 -type f -print -quit)
+  [[ -z $entrada ]] || falhar 'O spool de cron não está vazio.'
+done
+[[ $RAIZ =~ ^/lab/[a-zA-Z0-9_.-]+$ && $(realpath -e -- "$RAIZ") == "$RAIZ" &&
+  $(stat -c '%u:%a' -- "$RAIZ") == 0:700 ]] || falhar 'Raiz da fixture inválida.'
+
+CRON="$RAIZ/etc/cron.d/frequenciapp"
+BIN="$RAIZ/opt/frequenciapp-executor/atual/frequenciapp-manutencao"
+LOG="$RAIZ/var/log/frequenciapp-backup.log"
+LOG_SERVICO="$RAIZ/var/log/frequenciapp"
+[[ -f $CRON && $(realpath -e -- "$CRON") == "$CRON" && $(stat -c '%u:%a' -- "$CRON") == 0:644 ]] ||
+  falhar 'Agenda gerada ausente ou com metadados inválidos.'
+[[ -L ${BIN%/*} && -x $BIN ]] || falhar 'A referência atual não identifica um executável.'
+
+# Confira os comandos literalmente antes de o daemon interpretá-los.
+esperados=(
+  "umask 077 && \"$BIN\" backup >>\"$LOG\" 2>&1"
+  "\"$RAIZ/opt/frequenciapp/scripts/servidor/agenda.sh\" >>\"$LOG_SERVICO/agenda.log\" 2>&1"
+  "\"$RAIZ/opt/frequenciapp/scripts/servidor/backup-planilhas.sh\" >>\"$LOG_SERVICO/backup-planilhas.log\" 2>&1"
+  "\"$RAIZ/opt/frequenciapp/scripts/servidor/renovar-certificado.sh\" >>\"$LOG_SERVICO/certificado.log\" 2>&1"
+)
+vistos=(0 0 0 0)
+regra='^([0-9]{1,2}|[*]) ([0-9]{1,2}|[*]) [*] [*] [*] root (.+)$'
+horario=''
+while IFS= read -r linha || [[ -n $linha ]]; do
+  case "$linha" in
+    ''|'#'*|'SHELL=/bin/bash'|"PATH=$PATH"|'MAILTO=""') continue ;;
+  esac
+  [[ $linha =~ $regra ]] || falhar 'Linha inesperada na agenda de laboratório.'
+  momento="${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
+  comando=${BASH_REMATCH[3]}
+  [[ $momento == "${horario:-$momento}" ]] || falhar 'Horários distintos na agenda.'
+  horario=$momento
+  encontrado=0
+  for indice in "${!esperados[@]}"; do
+    [[ $comando == "${esperados[indice]}" ]] || continue
+    [[ ${vistos[indice]} == 0 ]] || falhar 'Rotina duplicada na agenda.'
+    vistos[indice]=1
+    encontrado=1
+    break
+  done
+  [[ $encontrado == 1 ]] || falhar 'Comando não autorizado na agenda.'
+done <"$CRON"
+for visto in "${vistos[@]}"; do
+  [[ $visto == 1 ]] || falhar 'Uma rotina esperada não foi agendada.'
+done
+for arquivo in "$LOG" "$LOG_SERVICO/"{agenda,backup-planilhas,certificado}.log "$RAIZ/daemon-cron.log"; do
+  [[ ! -e $arquivo && ! -L $arquivo ]] || falhar 'A fixture precisa começar sem logs anteriores.'
+done
+
+limpo=(env -i "PATH=$PATH" "HOME=$RAIZ" TZ=UTC LC_ALL=C)
+if [[ $MODO == postgres ]]; then
+  jq -e '.services.app.environment.MIGRAR_NA_PARTIDA == "false" and
+    ([.services[] | (.ports // [])[]] | length == 0)' "$RAIZ/compose-renderizado.json" >/dev/null ||
+    falhar 'Falta a prova do Compose renderizado sem migração na partida e sem portas.'
+  "${limpo[@]}" "$BIN" situacao --json |
+    jq -e '.ok and .dados.quantidade == 0 and (.dados | has("pendencia") | not)' >/dev/null ||
+    falhar 'O banco de ensaio precisa começar sem publicação anterior ou pendência.'
+fi
+
+install -m 0644 -- "$CRON" /etc/cron.d/frequenciapp
+pid=''
+finalizar() {
+  if [[ -n $pid ]]; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+  rm -f -- /etc/cron.d/frequenciapp
+}
+trap finalizar EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+"${limpo[@]}" /usr/sbin/cron -f >"$RAIZ/daemon-cron.log" 2>&1 &
+pid=$!
+
+sucesso='^cron-par:backup:0$'
+if [[ $MODO == postgres ]]; then
+  sucesso='^Conjunto frequenciapp-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8} criado e cópia remota conferida\.$'
+fi
+limite=$((SECONDS + 115))
+while ! grep -Eq "$sucesso" "$LOG" 2>/dev/null ||
+      ! grep -Fxq 'cron-par:agenda:0' "$LOG_SERVICO/agenda.log" 2>/dev/null ||
+      ! grep -Fxq 'cron-par:planilhas:0' "$LOG_SERVICO/backup-planilhas.log" 2>/dev/null ||
+      ! grep -Fxq 'cron-par:certificado:0' "$LOG_SERVICO/certificado.log" 2>/dev/null; do
+  if ((SECONDS >= limite)) || ! kill -0 "$pid" 2>/dev/null; then
+    falhar 'Despacho não confirmado no prazo.'
+  fi
+  sleep 1
+done
+finalizar
+pid=''
+trap - EXIT
+[[ $(grep -Ec "$sucesso" "$LOG") == 1 && $(stat -c '%u:%a' -- "$LOG") == 0:600 ]] ||
+  falhar 'O cron não produziu uma única execução em log privado.'
+
+if [[ $MODO == postgres ]]; then
+  conjunto=$(awk '/^Conjunto / { print $2 }' "$LOG")
+  [[ $conjunto =~ ^frequenciapp-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$ ]] || falhar 'Conjunto inválido.'
+  "${limpo[@]}" "$BIN" verificar --conjunto "$conjunto" --json | jq -e '.ok' >/dev/null
+  "${limpo[@]}" "$BIN" verificar --conjunto "$conjunto" --remoto --json | jq -e '.ok' >/dev/null
+  "${limpo[@]}" "$BIN" restaurar --conjunto "$conjunto" --origem remoto \
+    --identidade "$RAIZ/etc/frequenciapp/age.txt" --confirmar --json |
+    jq -er 'select(.ok and .dados.usuarioRestauracao == "qa_restaurador") | .dados.scratch' ||
+    falhar 'A restauração da cópia remota não foi confirmada.'
+fi
+printf 'Despacho do cron confirmado (modo %s).\n' "$MODO"

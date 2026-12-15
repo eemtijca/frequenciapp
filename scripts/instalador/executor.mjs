@@ -650,10 +650,29 @@ export function executarAplicacao(opcoes, deps, dados) {
   validarFlagsAplicacao(opcoes);
   const raiz = dados.raiz ?? "/";
   const configuracao = dados.configuracao;
-  resolverProxy(configuracao);
   const deteccao = dados.deteccao;
   const auditoria = dados.auditoria;
   const estadoResultado = dados.estadoResultado ?? { presente: false, estado: null, avisos: [] };
+  // Nem a abertura da trava nem o atalho do controlador pertencem ao ensaio de cron.
+  const simular = opcoes.booleanas.has("--simular");
+  try {
+    preflight.validarEstagioAplicacao({ configuracao, opcoes });
+  } catch (erro) {
+    if (!(erro instanceof ErroInstalador)) throw erro;
+    const etapa = etapaVazia("preflight", "falhou");
+    etapa.inicio = etapa.fim = (deps.agora ?? agoraPadrao)();
+    etapa.codigo = erro.codigo;
+    etapa.detalhes = { falha: erro.codigo };
+    return documentoAplicacao(
+      { configuracao, deteccao },
+      estadoResultado.estado,
+      [etapa],
+      [erroObjeto(erro)],
+      [],
+      simular,
+    );
+  }
+  resolverProxy(configuracao);
   const ctx = prepararContexto(
     deps,
     configuracao,
@@ -667,7 +686,6 @@ export function executarAplicacao(opcoes, deps, dados) {
     !opcoes.booleanas.has("--autoteste") &&
     (fs.existsSync(ctx.caminhos.controladorPerfil) || ctx.estado?.controlador?.adotado === true)
   ) {
-    const simular = opcoes.booleanas.has("--simular");
     const etapa = etapaVazia("controlador", "executando");
     etapa.inicio = ctx.agora();
     try {

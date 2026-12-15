@@ -132,8 +132,9 @@ execução.
 
 O comando `instalar.sh executor` gera a configuração, compila o módulo em
 contêiner Go pinado e valida o par candidato antes da publicação atômica. O
-estágio `par-ativo` do cron é uma escolha explícita do agendador e não é
-ativado pela instalação do par. O par ativo fica em
+estágio `par-ativo` do cron é interno ao ensaio de laboratório e é recusado
+pelo `aplicar`, inclusive na retomada. A instalação do par não troca a agenda.
+O par ativo fica em
 `/opt/frequenciapp-executor/atual` e as versões anteriores são preservadas.
 
 ## Backup

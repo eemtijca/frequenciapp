@@ -2,7 +2,11 @@
 import { erroUso, erroValidacao } from "../json.mjs";
 import { acao, avisoEtapa, falha } from "./contexto.mjs";
 import { validarConfiguracaoEstatica } from "../validacao.mjs";
-import { verificarPrecondicoesDaTroca, verificarRuntimeCron } from "./agendador.mjs";
+import {
+  estagioCronDeclarado,
+  verificarPrecondicoesDaTroca,
+  verificarRuntimeCron,
+} from "./agendador.mjs";
 import { iniciadorCron, observarCron, servicosCron } from "./cron-host.mjs";
 
 export const id = "preflight";
@@ -126,7 +130,17 @@ function verificarPortas(ctx, estadoPresente) {
   return { avisos: [], ocupadas, verificado: true };
 }
 
+export function validarEstagioAplicacao(ctx) {
+  if (estagioCronDeclarado(ctx) === "par-ativo") {
+    throw erroValidacao("O estágio par-ativo é exclusivo da etapa direta em laboratório.", {
+      dica: "O aplicar e a retomada usam somente o cron de transição. Remova a escolha também de um instalador.json anterior.",
+      documentacao: "docs/instalador.md#agendador",
+    });
+  }
+}
+
 export function executar(ctx, { incluiAgendador = true } = {}) {
+  validarEstagioAplicacao(ctx);
   const configuracao = ctx.configuracao;
   const deteccao = ctx.deteccao;
   const estadoResultado = ctx.estadoResultado ?? { presente: false, estado: null, avisos: [] };

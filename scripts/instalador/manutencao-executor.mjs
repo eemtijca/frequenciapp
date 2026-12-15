@@ -1416,8 +1416,25 @@ function validarParCandidato(ctx, binario, configCaminho, revisao) {
       "Reconstrua o binário a partir da revisão exata.",
     );
   }
+  if (!Array.isArray(versao.dados?.comandos) || !versao.dados.comandos.includes("backup")) {
+    throw erroExecutor(
+      "O executor precisa oferecer o comando backup.",
+      "Publique um binário compatível com o par de manutenção.",
+    );
+  }
   executarCandidato(ctx, binario, ["validar-config", "--config", configCaminho, "--json"]);
-  executarCandidato(ctx, binario, ["situacao", "--config", configCaminho, "--json"]);
+  const situacao = executarCandidato(ctx, binario, [
+    "situacao",
+    "--config",
+    configCaminho,
+    "--json",
+  ]);
+  if (Object.hasOwn(situacao.dados ?? {}, "pendencia")) {
+    throw erroExecutor(
+      "O executor anunciou uma pendência de manutenção.",
+      "Confira o término da tentativa e preserve o par e a agenda anteriores.",
+    );
+  }
   const simulacao = executarCandidato(ctx, binario, [
     "backup",
     "--simular",
@@ -1442,20 +1459,50 @@ export function verificarExecutorAtivoBackup(ctx) {
       "Publique o par versionado antes de gerar esse estágio.",
     );
   }
-  const versao = executarCandidato(ctx, par.binarioCaminho, ["versao", "--json"]);
-  if (versao?.dados?.revisao !== par.manifesto.revisao) {
+  const cfg = validarConfiguracaoManutencao(par.configuracao);
+  verificarCaminhosDoEstado(ctx, cfg);
+  impedirPendencia(ctx, cfg);
+  arquivoCustodiado(ctx, cfg.caminhoTrava, "A trava do par ativo", { modoPrivado: true });
+
+  for (const arquivo of [
+    ctx.caminhos.appEnv,
+    ctx.caminhos.opsEnv,
+    cfg.arquivoRclone,
+    cfg.cifra.arquivoChavePublica,
+  ].filter(Boolean)) {
+    arquivoCustodiado(ctx, arquivo, "O insumo do backup de laboratório");
+  }
+  diretorioCustodiado(ctx, cfg.diretorioBackup);
+  const ambiente = lerAmbienteInstalacao(ctx);
+  conferirAlvoLegado(alvoBackupLegado(ctx, ambiente), cfg);
+  conferirPoliticaRemota(ambiente, cfg.remoto, cfg.arquivoRclone);
+  const listaAge = valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS");
+  if (listaAge) arquivoCustodiado(ctx, listaAge, "A lista de destinatários do laboratório");
+  const alvo = arquivosComposeEfetivos(ctx, ambiente);
+  const cifraLegada = montarCifra({ ...ctx, configuracao: {}, definidos: new Set() }, ambiente, {});
+  if (
+    cfg.diretorioCompose !== ctx.caminhos.appDir ||
+    cfg.arquivoEnvCompose !== ctx.caminhos.appEnv ||
+    cfg.arquivoEnvOperacao !== ctx.caminhos.opsEnv ||
+    cfg.remoto !== valorEnv(ambiente, "BACKUP_REMOTO") ||
+    (cfg.remoto &&
+      cfg.arquivoRclone !==
+        valorEnv(
+          ambiente,
+          "BACKUP_RCLONE_CONFIG",
+          path.join(ctx.caminhos.configDir, "rclone.conf"),
+        )) ||
+    serializarJson(cfg.arquivosCompose) !== serializarJson(alvo) ||
+    Object.keys(cifraLegada).some((chave) => cfg.cifra[chave] !== cifraLegada[chave])
+  ) {
     throw erroExecutor(
-      "O binário do par ativo diverge da revisão do manifesto.",
-      "Publique novamente o par versionado antes de repetir.",
+      "O par ativo diverge do destino, dos arquivos Compose ou da cifra de laboratório.",
+      "Preserve a agenda anterior e prepare o par com a configuração efetiva do laboratório.",
     );
   }
-  const comandos = versao?.dados?.comandos;
-  if (!Array.isArray(comandos) || !comandos.includes("backup")) {
-    throw erroExecutor(
-      "O estágio par-ativo exige um executor ativo com o comando backup.",
-      "Publique um par cujo binário anuncie o comando backup.",
-    );
-  }
+  conferirBancoDoCompose(ctx, cfg);
+  validarParCandidato(ctx, par.binarioCaminho, par.configCaminho, par.manifesto.revisao);
+  impedirPendencia(ctx, cfg);
   return {
     diretorio: par.diretorio,
     versaoId: par.versaoId,
