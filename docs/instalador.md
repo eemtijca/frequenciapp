@@ -204,7 +204,7 @@ A etapa `agendador` roda entre `backup-inicial` e `firewall` e agenda somente em
 
 **Cron de transição.** Esta etapa permite testar a instalação limpa antes do corte; não exige reinstalar a VPS em uma versão intermediária. O estágio padrão é `transicao`, declarado por `--estagio-cron transicao` ou pela ausência de estágio. O arquivo gerado agenda apenas executáveis que já existem no host: a agenda (`scripts/servidor/agenda.sh`), o backup legado do banco (`scripts/servidor/backup-banco.sh`), o backup das planilhas (`scripts/servidor/backup-planilhas.sh`, quando habilitado) e a renovação do certificado (`scripts/servidor/renovar-certificado.sh`, somente com proxy Nginx e TLS `acme`). A atualização automática não ganha linha neste estágio: `--habilitar-atualizacoes` gera apenas um aviso. Nenhum binário novo é agendado pelo instalador neste estágio.
 
-**Estágio `par-ativo`.** A geração desse estágio é interna ao laboratório, para os perfis `simples` e `dropbox`, em raiz sintética privada, sem rede externa nem socket Docker do host. `aplicar` e `aplicar --retomar` recusam `--estagio-cron par-ativo`, inclusive se o valor vier do JSON, antes das etapas que alteram a pilha. Nenhuma seleção é persistida, e publicar o par não troca a agenda.
+**Estágio `par-ativo`.** A geração desse estágio é interna ao laboratório, para os perfis `simples` e `dropbox`, em raiz sintética privada, sem rede externa nem socket Docker do host. `aplicar` e `aplicar --retomar` recusam `--estagio-cron par-ativo`, inclusive se o valor vier do JSON, antes das etapas que alteram a pilha. A seleção `par-ativo` não é persistida, e publicar o par não troca a agenda.
 
 No laboratório, a linha de backup usa `BACKUP_HORARIO` e passa por `atual/frequenciapp-manutencao backup`, sem `--config`, como `root` interno. O log elimina a escrita por terceiros e é criado com modo `0600`. Agenda, planilhas e renovação de certificado mantêm as escolhas e os horários da massa sintética. Não há linha de atualização automática. O agendador confere a custódia, os hashes, a revisão, o alvo e a ausência de pendência e exige `backup --simular` bem-sucedido antes de substituir a agenda. Não muda o marcador de formato.
 
@@ -408,6 +408,8 @@ O Caddy mantém os certificados em seu volume persistente e gerencia a renovaç�
 ### Arquivo de configuração
 
 O `--config` aponta para um JSON com as chaves longas em camelCase. O padrão é `/etc/frequenciapp/instalador.json`, lido quando existe. O `--salvar-config [arquivo]` grava a configuração efetiva com modo 600, sem segredos, e só sobrescreve com `--forcar`. O diretório pai precisa existir; o `planejar` não cria `/etc/frequenciapp`. O `aplicar` grava uma cópia da configuração efetiva em `/etc/frequenciapp/instalador.json` depois de criar os diretórios de operação.
+
+`--salvar-config`, `--relatorio` e `--arquivo-log` não podem apontar para o mesmo arquivo, para entradas explícitas nem para recursos gerenciados, incluindo o ambiente do backup legado e os caminhos efetivos do par ativo. O instalador valida esses destinos antes da operação e novamente antes de gravar a saída. `--forcar` não libera colisões com `--config` explícito. `--salvar-config` ainda pode atualizar o arquivo padrão lido implicitamente.
 
 ```json
 {
@@ -741,7 +743,9 @@ A trava dos comandos do instalador usa `flock` exclusivo e fica em `/run/frequen
 
 As rotinas legadas continuam usando `SERVIDOR_LOCK_DIR`, da conta de serviço. Na instalação nova, quando `/var/lock` é o alias simbólico usual para `/run/lock`, o valor inicial é `/run/lock/frequenciapp`; sem esse alias, usa `/var/lock/frequenciapp`. Um caminho personalizado em `ops.env` deve estar previamente provisionado com modo `0700` e pertencer à conta das rotinas. O instalador não altera sua posse, nem aceita sobreposição com as árvores de instalação e manutenção. O executor Go tem sua própria trava no diretório de estado persistente. Não há migração automática de nenhuma dessas travas.
 
-A trava é local ao host. Ela serializa as operações de escrita de `aplicar`, `executor` (e seu alias), `atualizar`, `backup`, `restaurar`, `desinstalar` e `canal definir`. `INSTALADOR_LOCK_DIR` altera apenas essa trava e não pode apontar para uma árvore operacional. As prévias não adquirem a trava para executar comandos de manutenção.
+A trava é local ao host. Ela serializa as operações de escrita de `aplicar`, `executor` (e seu alias), `atualizar`, `backup`, `restaurar`, `desinstalar` e `canal definir`. `INSTALADOR_LOCK_DIR` só seleciona a trava em raízes sintéticas de teste, fora das árvores operacionais. Na raiz `/`, o caminho do instalador é fixo. As prévias não adquirem a trava para executar comandos de manutenção.
+
+`planejar --salvar-config` usa a mesma trava na gravação, sob a raiz efetiva de teste quando aplicável. Nos comandos de mutação, os filhos locais iniciados pelo executor compartilham o descritor da trava para conservá-la se a CLI terminar antes deles. O fim do cliente local não confirma o fim de uma ação já entregue ao Docker ou a outro daemon. Antes de repetir uma operação interrompida, confira o estado observado no destino.
 
 ### Retentativas e tempo limite
 
@@ -762,6 +766,8 @@ O instalador redige antes de gravar ou imprimir:
 - arquivos de senha de administração e coordenação.
 
 O marcador é `[REDIGIDO]`. Nenhum processo filho recebe segredo em `argv`. A redação cobre stdout, stderr, `--json`, `--relatorio`, `--arquivo-log`, estado e nome de etapa. O log padrão é `/var/log/frequenciapp/instalador.log`, modo 600, para comandos que alteram o sistema. `planejar`, `situacao`, `diagnosticar`, `versao` e `esquema` só gravam log quando `--arquivo-log` é informado.
+
+Informe caminhos distintos para relatório, log e configuração exportada. As saídas auxiliares são recusadas antes da operação se coincidirem com caminhos gerenciados, como cron, par do executor, ambiente, estado, backup ou trava, inclusive por alias no diretório pai. O arquivo de saída existente deve ser regular, sem link simbólico nem hard link. Entre as opções de saída, só `planejar --salvar-config` pode gravar o `instalador.json` padrão; `--forcar` não libera os demais destinos protegidos.
 
 Segredos entram por arquivo 600 ou entrada padrão. `AUTH_SECRET` e a senha do banco são gerados quando ausentes. Senhas administrativas são lidas uma vez do arquivo indicado ou geradas e gravadas em arquivo 600, e não são copiadas para o estado. O arquivo de senha deve ser removido depois da criação das contas.
 

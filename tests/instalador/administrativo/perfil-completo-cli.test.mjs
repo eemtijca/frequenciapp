@@ -112,8 +112,18 @@ test("A: o perfil completo mantém diretórios administrativos fora da conta de 
   assert.equal(r.signal, null);
   const doc = JSON.parse(r.stdout);
   f.ok(r);
-  for (const n of ["etc/frequenciapp", "var/lib/frequenciapp", "var/backups/frequenciapp", "locks"])
+  for (const n of [
+    "etc/frequenciapp",
+    "var/lib/frequenciapp",
+    "var/backups/frequenciapp",
+    "var/lock/frequenciapp",
+    "run/frequenciapp-instalador",
+  ])
     assert.equal(fs.statSync(`${f.raiz}/${n}`).uid, 0, `Propriedade administrativa: ${n}`);
+  const trava = fs.statSync(`${f.raiz}/run/frequenciapp-instalador/instalador.lock`);
+  assert.equal(trava.uid, 0);
+  assert.equal(trava.mode & 0o777, 0o600);
+  assert.equal(fs.existsSync(`${f.raiz}/locks`), false);
   assert.equal(
     doc.etapas.find((e) => e.id === "diretorios")?.estado,
     "concluida",

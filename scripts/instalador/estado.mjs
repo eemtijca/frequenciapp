@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { ErroInstalador, SCHEMA_ESTADO, erroUso, erroValidacao } from "./json.mjs";
+import { ErroInstalador, SCHEMA_ESTADO, erroValidacao } from "./json.mjs";
 import { contemSegredo } from "./redigir.mjs";
 
 export const CAMINHO_ESTADO = "/var/lib/frequenciapp/instalacao.json";
@@ -36,45 +36,6 @@ const CHAVES_ESTADO = new Set([
   "backup",
   "origem",
 ]);
-
-const SCRIPT_ESCRITA_ATOMICA = String.raw`
-const fs = require("node:fs");
-const path = require("node:path");
-const alvo = process.argv[1];
-const sobrescrever = process.argv[2] === "1";
-if (!sobrescrever && fs.existsSync(alvo)) process.exit(3);
-const diretorio = path.dirname(alvo);
-const temporario = path.join(
-  diretorio,
-  "." + path.basename(alvo) + "." + process.pid + "." + Date.now() + ".tmp",
-);
-let descritor = null;
-try {
-  descritor = fs.openSync(temporario, "wx", 0o600);
-  fs.writeFileSync(descritor, fs.readFileSync(0));
-  fs.fsyncSync(descritor);
-  fs.closeSync(descritor);
-  descritor = null;
-  fs.renameSync(temporario, alvo);
-  fs.chmodSync(alvo, 0o600);
-  const diretorioFd = fs.openSync(diretorio, "r");
-  try {
-    fs.fsyncSync(diretorioFd);
-  } finally {
-    fs.closeSync(diretorioFd);
-  }
-} catch {
-  if (descritor !== null) {
-    try {
-      fs.closeSync(descritor);
-    } catch {}
-  }
-  try {
-    fs.unlinkSync(temporario);
-  } catch {}
-  process.exit(4);
-}
-`;
 
 // Resolve o caminho do estado, opcionalmente dentro de uma raiz de teste.
 export function caminhoEstado(raiz = "/") {
@@ -161,6 +122,8 @@ export function lerEstadoAtualizador(opcoes = {}) {
 
 // A trava do instalador não pertence à árvore entregue à conta das rotinas.
 export function caminhoTrava(raiz = "/") {
+  raiz = path.resolve(raiz);
+  if (raiz === "/") return CAMINHO_TRAVA;
   const dir = process.env.INSTALADOR_LOCK_DIR || path.join(raiz, path.dirname(CAMINHO_TRAVA));
   return path.resolve(dir, path.basename(CAMINHO_TRAVA));
 }
@@ -435,7 +398,13 @@ export function gravarArquivoAtomico(caminho, conteudo, opcoes = {}) {
     fs.fsyncSync(descritor);
     fs.closeSync(descritor);
     descritor = null;
-    fs.renameSync(temporario, caminho);
+    opcoes.antesDePublicar?.();
+    if (opcoes.sobrescrever === false) {
+      fs.linkSync(temporario, caminho);
+      fs.unlinkSync(temporario);
+    } else {
+      fs.renameSync(temporario, caminho);
+    }
     criado = false;
     sincronizarDiretorio(diretorio, { estrita: opcoes.sincronizacaoEstrita });
   } catch (erro) {
@@ -485,10 +454,11 @@ function primeiroPid(texto) {
   return null;
 }
 
-function lerPidTrava(caminhoTrava) {
+function lerPidTrava(caminhoTrava, descritor) {
   try {
-    const conteudo = fs.readFileSync(caminhoTrava, "utf8").slice(0, 4096).trim();
-    const exato = primeiroPid(conteudo);
+    const buffer = Buffer.alloc(4096);
+    const lidos = fs.readSync(descritor, buffer, 0, buffer.length, 0);
+    const exato = primeiroPid(buffer.toString("utf8", 0, lidos));
     if (exato) return exato;
   } catch {}
   for (const [comando, argumentos] of [
@@ -548,19 +518,22 @@ function prepararDiretorioTrava(arquivo, uid) {
 function abrirTravaProtegida(arquivo) {
   const uid = process.geteuid();
   const valido = (info) =>
-    info?.isFile() && info.uid === uid && info.nlink === 1 && (info.mode & 0o7777) === 0o600;
+    info?.isFile() &&
+    info.uid === BigInt(uid) &&
+    info.nlink === 1n &&
+    (info.mode & 0o7777n) === 0o600n;
   const recusa = () =>
     erroTrava("A trava do instalador precisa ser um arquivo regular, exclusivo e privado.");
   let descritor;
   try {
     prepararDiretorioTrava(arquivo, uid);
-    const anterior = fs.lstatSync(arquivo, { throwIfNoEntry: false });
+    const anterior = fs.lstatSync(arquivo, { bigint: true, throwIfNoEntry: false });
     if (anterior && !valido(anterior)) throw recusa();
     const { O_CREAT, O_RDWR, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
     descritor = fs.openSync(arquivo, O_CREAT | O_RDWR | O_NOFOLLOW | O_NONBLOCK, 0o600);
     const verificar = () => {
-      const aberto = fs.fstatSync(descritor);
-      const atual = fs.lstatSync(arquivo, { throwIfNoEntry: false });
+      const aberto = fs.fstatSync(descritor, { bigint: true });
+      const atual = fs.lstatSync(arquivo, { bigint: true, throwIfNoEntry: false });
       if (
         !valido(aberto) ||
         !valido(atual) ||
@@ -583,10 +556,21 @@ function abrirTravaProtegida(arquivo) {
 
 // Retém o descritor que recebeu flock, sem confiar em descritores do chamador.
 export function adquirirTravaInstalador(ctx, deps) {
-  const arquivo = caminhoTrava(ctx.raiz);
+  const raiz = ctx.raiz ?? "/";
+  const arquivo = caminhoTrava(raiz);
   const diretorio = path.dirname(arquivo);
-  for (const chave of ["lockDir", "appDir", "configDir", "estadoDir", "logDir", "backupDir"]) {
-    const caminho = ctx.caminhos[chave];
+  const areas = [
+    ctx.caminhos.lockDir,
+    ctx.caminhos.appDir,
+    ctx.caminhos.configDir,
+    ctx.caminhos.estadoDir,
+    ctx.caminhos.logDir,
+    ctx.caminhos.backupDir,
+    ctx.caminhos.controladorPrefixo,
+    path.join(raiz, "opt/frequenciapp-executor"),
+    path.join(raiz, "var/lib/frequenciapp-manutencao"),
+  ];
+  for (const caminho of areas.filter(Boolean)) {
     let alvo = path.resolve(caminho);
     try {
       alvo = fs.realpathSync(alvo);
@@ -600,14 +584,14 @@ export function adquirirTravaInstalador(ctx, deps) {
       );
     }
   }
-  if (deps.adquirirTrava) return deps.adquirirTrava(diretorio);
+  if (deps.adquirirTrava) return compartilharTravaComFilhos(ctx, deps.adquirirTrava(diretorio));
   const trava = abrirTravaProtegida(arquivo);
   try {
     const resultado = spawnSync("flock", ["-w", "30", "-x", "3"], {
       stdio: ["ignore", "ignore", "ignore", trava.descritor],
       timeout: 40000,
     });
-    verificarFlock(resultado, arquivo);
+    verificarFlock(resultado, arquivo, trava.descritor);
     if (resultado.status !== 0) throw erroTrava("Não foi possível adquirir a trava do instalador.");
     trava.verificar();
     const anterior = ctx.estadoResultado;
@@ -622,34 +606,28 @@ export function adquirirTravaInstalador(ctx, deps) {
         );
       }
     }
-    return trava;
+    return compartilharTravaComFilhos(ctx, trava);
   } catch (erro) {
     trava.liberar();
     throw erro;
   }
 }
 
-// Executa um comando sob a trava exclusiva do instalador.
-export function executarSobTrava(arquivo, comando, argumentos = [], opcoes = {}) {
-  // O caminho fica protegido antes de a variante de flock com comando reabri-lo.
-  const trava = abrirTravaProtegida(arquivo);
-  try {
-    const executar = opcoes.executar ?? spawnSync;
-    const resultado = executar("flock", ["-w", "30", "-x", arquivo, comando, ...argumentos], {
-      encoding: "utf8",
-      input: opcoes.input,
-      timeout: opcoes.timeout ?? 60000,
-      maxBuffer: 1024 * 1024,
-      windowsHide: true,
+// O filho local herda a mesma descrição aberta. Não estima o término de ações no daemon.
+function compartilharTravaComFilhos(ctx, trava) {
+  if (trava?.descritor === undefined || typeof ctx.executar !== "function") return trava;
+  const executar = ctx.executar;
+  ctx.executar = (comando, argumentos, opcoes) => {
+    trava.verificar();
+    return executar(comando, argumentos, {
+      ...opcoes,
+      stdio: ["pipe", "pipe", "pipe", trava.descritor],
     });
-    verificarFlock(resultado, arquivo, opcoes.lerPid);
-    return resultado;
-  } finally {
-    trava.liberar();
-  }
+  };
+  return trava;
 }
 
-function verificarFlock(resultado, arquivo, lerPid = lerPidTrava) {
+function verificarFlock(resultado, arquivo, descritor) {
   if (resultado.error?.code === "ENOENT") {
     throw erroTrava("O utilitário flock não foi encontrado.", {
       dica: "Instale util-linux e repita o comando.",
@@ -657,38 +635,12 @@ function verificarFlock(resultado, arquivo, lerPid = lerPidTrava) {
     });
   }
   if (resultado.status === 1) {
-    let pid = null;
-    try {
-      pid = lerPid(arquivo);
-    } catch {}
+    const pid = lerPidTrava(arquivo, descritor);
     const detalhe = pid ? ` Processo detentor: ${pid}.` : "";
     throw erroTrava(`A trava do instalador está ocupada por outro processo.${detalhe}`, {
       dica: "Aguarde a operação em andamento e repita o comando.",
     });
   }
-}
-
-// Grava configuração ou outro arquivo sob trava, sem segredo em argv.
-export function gravarArquivoComTrava(caminhoTrava, destino, conteudo, opcoes = {}) {
-  const resultado = executarSobTrava(
-    caminhoTrava,
-    process.execPath,
-    ["-e", SCRIPT_ESCRITA_ATOMICA, destino, opcoes.sobrescrever ? "1" : "0"],
-    { input: conteudo, executar: opcoes.executar, timeout: opcoes.timeout ?? 60000 },
-  );
-  if (resultado.status === 3) {
-    throw erroUso("O arquivo de destino já existe. Use --forcar para sobrescrever.", {
-      dica: "Escolha outro caminho ou confirme a sobrescrita com --forcar.",
-      documentacao: "docs/instalador.md#arquivo-de-configuração",
-    });
-  }
-  if (resultado.status !== 0) {
-    throw erroValidacao("Não foi possível gravar o arquivo com segurança.", {
-      dica: "Confira o caminho, a permissão do diretório e o espaço em disco.",
-      documentacao: "docs/instalador.md#arquivo-de-configuração",
-    });
-  }
-  return destino;
 }
 
 export const CONSTANTES = {

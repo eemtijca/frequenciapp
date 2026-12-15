@@ -17,18 +17,20 @@ import {
   erroValidacao,
 } from "./json.mjs";
 import {
+  adquirirTravaInstalador,
+  caminhoEstado,
   caminhoTrava,
   gravarArquivoAtomico,
-  gravarArquivoComTrava,
   gravarEstado,
   lerEstado,
 } from "./estado.mjs";
 import { executarAplicacao, ORDEM_ETAPAS } from "./executor.mjs";
-import { caminhosOperacao, sobRaiz } from "./passos/contexto.mjs";
+import { caminhosOperacao, lerEnv, sobRaiz } from "./passos/contexto.mjs";
 import { rotinasPrevistas } from "./passos/ambiente.mjs";
 import { resolverProxy } from "./configuracao-proxy.mjs";
 import { executarCanal } from "./canal.mjs";
 import { COMANDOS_OPERACAO, executarOperacao } from "./operacao.mjs";
+import { caminhosExecutor, lerParAtivo } from "./manutencao-executor.mjs";
 import {
   DOCUMENTACAO,
   VERSAO_INSTALADOR,
@@ -626,6 +628,10 @@ function carregarConfig(opcoes, { raiz = "/", executor = false } = {}) {
   return [];
 }
 
+function raizDaConfig(opcoes, raiz) {
+  return opcoes.booleanas.has("--modo-teste") ? raiz : "/";
+}
+
 function converterValor(chave, valor) {
   if (["retencaoDias", "retencaoMinimo", "portaSsh", "portaHttp", "portaHttps"].includes(chave)) {
     return Number(valor);
@@ -675,6 +681,7 @@ function configuracaoParaArquivo(configuracao) {
   for (const chave of CAMPOS_CONFIG) {
     const valor = configuracao[chave];
     if (valor === undefined || valor === null || valor === "") continue;
+    if (chave === "estagioCron" && valor === "par-ativo") continue;
     if (typeof valor === "string" && contemSegredo(valor)) {
       throw erroUso("A configuração efetiva contém um valor que parece segredo.");
     }
@@ -713,53 +720,32 @@ function auditarSeguro(deps, deteccao) {
   }
 }
 
-function salvarConfig(opcoes, configuracao, deps) {
-  const caminho = opcoes.valores.get("--salvar-config") || CAMINHO_CONFIG_PADRAO;
-  const absoluto = path.resolve(caminho);
-  const diretorio = path.dirname(absoluto);
-  let informacao;
-  try {
-    informacao = fs.statSync(diretorio);
-  } catch (erro) {
-    if (erro.code === "EACCES" || erro.code === "EPERM") {
-      throw erroValidacao("Sem permissão para preparar o diretório da configuração.", {
-        dica: "Confira a permissão do diretório indicado em --salvar-config.",
-        documentacao: `${DOCUMENTACAO}#arquivo-de-configuração`,
-        saida: 5,
-      });
-    }
-    throw erroValidacao("O diretório da configuração não existe.", {
-      dica: "Crie o diretório antes de repetir o comando.",
-      documentacao: `${DOCUMENTACAO}#arquivo-de-configuração`,
-    });
-  }
-  if (!informacao.isDirectory()) {
-    throw erroValidacao("O destino da configuração não é um diretório.", {
-      documentacao: `${DOCUMENTACAO}#arquivo-de-configuração`,
-    });
-  }
-  let existente = null;
-  try {
-    existente = fs.lstatSync(absoluto);
-  } catch {
-    existente = null;
-  }
-  if (existente?.isSymbolicLink() || (existente && !existente.isFile())) {
-    throw erroValidacao("O arquivo de configuração precisa ser um arquivo regular.", {
-      documentacao: `${DOCUMENTACAO}#arquivo-de-configuração`,
-    });
-  }
-  if (existente && !opcoes.booleanos.get("--forcar")) {
+function salvarConfig(opcoes, configuracao, deps, ctx) {
+  const destino = opcoes.saidas.get("--salvar-config");
+  const sobrescrever = Boolean(opcoes.booleanos.get("--forcar"));
+  if (destino.info && !sobrescrever) {
     throw erroUso("O arquivo de configuração já existe. Use --forcar para sobrescrever.", {
       dica: "Escolha outro caminho ou confirme a sobrescrita com --forcar.",
       documentacao: `${DOCUMENTACAO}#arquivo-de-configuração`,
     });
   }
   const conteudo = `${JSON.stringify(configuracaoParaArquivo(configuracao), null, 2)}\n`;
-  deps.gravarConfig(deps.caminhoTrava(), absoluto, conteudo, {
-    sobrescrever: Boolean(opcoes.booleanos.get("--forcar")),
-  });
-  return absoluto;
+  const trava = adquirirTravaInstalador(ctx, deps);
+  try {
+    usarDestino(destino, (arquivo, conferir) => {
+      gravarArquivoAtomico(arquivo, conteudo, {
+        sobrescrever,
+        antesDePublicar: () => {
+          destino.revalidar();
+          conferir();
+          trava?.verificar?.();
+        },
+      });
+    });
+  } finally {
+    trava?.liberar();
+  }
+  return destino.absoluto;
 }
 
 function etapaVersao(deteccao, avisos, agora) {
@@ -786,20 +772,19 @@ function etapaVersao(deteccao, avisos, agora) {
 }
 
 function processarPlanejar(opcoes, io, deps) {
-  const avisosConfig = carregarConfig(opcoes);
+  const modoTeste = opcoes.booleanas.has("--modo-teste");
+  const raiz = deps.raiz;
+  const avisosConfig = carregarConfig(opcoes, { raiz: raizDaConfig(opcoes, raiz) });
+  const estadoResultado = lerEstadoSeguro(deps);
+  const { valores } = resolverConfiguracao(opcoes, estadoResultado);
+  prepararSaidas(opcoes, raiz, valores, estadoResultado);
   const deteccao = deps.detectar({
     raiz: deps.raiz,
     executar: deps.executar,
     comandoExiste: deps.comandoExiste,
   });
-  const estadoResultado = lerEstadoSeguro(deps);
-  const { valores } = resolverConfiguracao(opcoes, estadoResultado);
   const { auditoria } = auditarSeguro(deps, deteccao);
-  const caminhos = caminhosOperacao(
-    deps.raiz ?? "/",
-    valores,
-    Boolean(opcoes.booleanas.has("--modo-teste")),
-  );
+  const caminhos = caminhosOperacao(raiz, valores, modoTeste);
   const rotinas = rotinasPrevistas({ caminhos, configuracao: valores });
   const documento = montarPlano({
     configuracao: valores,
@@ -827,7 +812,7 @@ function processarPlanejar(opcoes, io, deps) {
         ),
       ]);
     } else {
-      const caminho = salvarConfig(opcoes, valores, deps);
+      const caminho = salvarConfig(opcoes, valores, deps, { raiz, caminhos, estadoResultado });
       documento.avisos = deduplicarAvisos([
         ...documento.avisos,
         aviso(
@@ -853,7 +838,6 @@ function processarAplicar(opcoes, io, deps) {
     });
   }
   recusarSalvarConfig(opcoes);
-  const avisosConfig = carregarConfig(opcoes);
   const raiz =
     deps.raiz && deps.raiz !== "/"
       ? deps.raiz
@@ -867,13 +851,15 @@ function processarAplicar(opcoes, io, deps) {
   ) {
     exigirRaizDeTeste(raiz);
   }
+  const avisosConfig = carregarConfig(opcoes, { raiz: raizDaConfig(opcoes, raiz) });
+  const estadoResultado = lerEstadoSeguro({ ...deps, raiz });
+  const { valores } = resolverConfiguracao(opcoes, estadoResultado);
+  prepararSaidas(opcoes, raiz, valores, estadoResultado);
   const deteccao = deps.detectar({
     raiz,
     executar: deps.executar,
     comandoExiste: deps.comandoExiste,
   });
-  const estadoResultado = lerEstadoSeguro({ ...deps, raiz });
-  const { valores } = resolverConfiguracao(opcoes, estadoResultado);
   const { auditoria } = auditarSeguro(deps, deteccao);
   const documento = executarAplicacao(
     opcoes,
@@ -895,10 +881,11 @@ function recusarSalvarConfig(opcoes) {
 
 function processarVersao(opcoes, io, deps) {
   recusarSalvarConfig(opcoes);
-  const avisosConfig = carregarConfig(opcoes);
+  const avisosConfig = carregarConfig(opcoes, { raiz: raizDaConfig(opcoes, deps.raiz) });
   const deteccao = deps.detectarBasico(deps.raiz);
   const estadoResultado = lerEstadoSeguro(deps);
   const { valores } = resolverConfiguracao(opcoes, estadoResultado);
+  prepararSaidas(opcoes, deps.raiz, valores, estadoResultado);
   const avisos = [...avisosConfig, ...(estadoResultado.avisos ?? [])];
   if (estadoResultado.erro) {
     avisos.push(
@@ -924,7 +911,7 @@ function processarSituacao(opcoes, io, deps) {
     throw erroUso("O comando situacao não aceita argumentos posicionais.");
   }
   recusarSalvarConfig(opcoes);
-  const avisosConfig = carregarConfig(opcoes);
+  const avisosConfig = carregarConfig(opcoes, { raiz: raizDaConfig(opcoes, deps.raiz) });
   const deteccao = deps.detectar({
     raiz: deps.raiz,
     executar: deps.executar,
@@ -932,6 +919,7 @@ function processarSituacao(opcoes, io, deps) {
   });
   const estadoResultado = lerEstadoSeguro(deps);
   const { valores } = resolverConfiguracao(opcoes, estadoResultado);
+  prepararSaidas(opcoes, deps.raiz, valores, estadoResultado);
   const documento = montarSituacao({
     configuracao: valores,
     deteccao,
@@ -951,7 +939,7 @@ function processarDiagnosticar(opcoes, io, deps) {
     throw erroUso("O comando diagnosticar não aceita argumentos posicionais.");
   }
   recusarSalvarConfig(opcoes);
-  const avisosConfig = carregarConfig(opcoes);
+  const avisosConfig = carregarConfig(opcoes, { raiz: raizDaConfig(opcoes, deps.raiz) });
   const deteccao = deps.detectar({
     raiz: deps.raiz,
     executar: deps.executar,
@@ -959,6 +947,7 @@ function processarDiagnosticar(opcoes, io, deps) {
   });
   const estadoResultado = lerEstadoSeguro(deps);
   const { valores } = resolverConfiguracao(opcoes, estadoResultado);
+  prepararSaidas(opcoes, deps.raiz, valores, estadoResultado);
   const { auditoria } = auditarSeguro(deps, deteccao);
   const documento = montarDiagnostico({
     configuracao: valores,
@@ -976,10 +965,12 @@ function processarDiagnosticar(opcoes, io, deps) {
 }
 
 function processarCanal(opcoes, io, deps) {
-  const avisosConfig = carregarConfig(opcoes);
+  recusarSalvarConfig(opcoes);
+  const avisosConfig = carregarConfig(opcoes, { raiz: raizDaConfig(opcoes, deps.raiz) });
   const deteccao = deps.detectarBasico(deps.raiz);
   const estadoResultado = lerEstadoSeguro(deps);
   const { valores } = resolverConfiguracao(opcoes, estadoResultado);
+  prepararSaidas(opcoes, deps.raiz, valores, estadoResultado);
   const documento = executarCanal(
     opcoes,
     { ...deps, detectarBasico: deps.detectarBasico },
@@ -1106,7 +1097,7 @@ function processarOperacao(comando, opcoes, io, deps, argv) {
   const raiz = modoTeste ? deps.raiz || process.env.INSTALADOR_RAIZ || "/" : "/";
   const executor = comando === "executor";
   if (modoTeste) exigirRaizDeTeste(raiz);
-  const avisosConfig = carregarConfig(opcoes, { raiz: executor ? raiz : "/", executor });
+  const avisosConfig = carregarConfig(opcoes, { raiz, executor });
   let escolhas = [];
   if (
     executor &&
@@ -1124,6 +1115,7 @@ function processarOperacao(comando, opcoes, io, deps, argv) {
   const { valores, definidos } = resolverConfiguracao(opcoes, estadoResultado, {
     explicitarPadrao: !executor,
   });
+  prepararSaidas(opcoes, raiz, valores, estadoResultado);
   const documento = executarOperacao(opcoes, deps, {
     raiz,
     configuracao: valores,
@@ -1137,22 +1129,22 @@ function processarOperacao(comando, opcoes, io, deps, argv) {
   return emitir(documento, opcoes, io);
 }
 
-function processarEsquema(opcoes, io) {
+function processarEsquema(opcoes, io, deps) {
   if (opcoes.valores.has("--salvar-config")) {
     throw erroUso("A opção --salvar-config não se aplica ao comando esquema.", {
       dica: "Use --salvar-config apenas com planejar.",
     });
   }
+  prepararSaidas(opcoes, deps.raiz);
   const esquema = construirEsquema();
   const conteudo = `${JSON.stringify(esquema, null, 2)}\n`;
-  if (opcoes.valores.has("--relatorio")) {
-    escreverArquivo(opcoes.valores.get("--relatorio"), conteudo, "esquema");
+  if (opcoes.saidas.has("--relatorio")) {
+    escreverArquivo(opcoes.saidas.get("--relatorio"), conteudo);
   }
-  if (opcoes.valores.has("--arquivo-log")) {
+  if (opcoes.saidas.has("--arquivo-log")) {
     escreverArquivo(
-      opcoes.valores.get("--arquivo-log"),
+      opcoes.saidas.get("--arquivo-log"),
       `${agoraPadrao()} comando=esquema ok=true\n`,
-      "log",
     );
   }
   io.stdout.write(conteudo);
@@ -1578,57 +1570,257 @@ function formatarHumano(documentoFinal) {
   return formatarPlanoHumano(documentoFinal);
 }
 
-function escreverArquivo(caminho, conteudo, descricao) {
-  const absoluto = path.resolve(caminho);
-  const diretorio = path.dirname(absoluto);
-  let informacao;
+const INFO_SAIDA = { bigint: true, throwIfNoEntry: false };
+const mesmoInode = (a, b) => a && b && a.dev === b.dev && a.ino === b.ino;
+const arquivoExclusivo = (info) => info?.isFile() && info.nlink === 1n;
+const dentroDe = (alvo, dir) => alvo === dir || alvo.startsWith(dir === "/" ? dir : `${dir}/`);
+
+function erroDestino(flag, motivo, causa) {
+  return erroValidacao(`O destino de ${flag} ${motivo}.`, {
+    documentacao: `${DOCUMENTACAO}#flags`,
+    ...(flag === "--salvar-config" && ["EACCES", "EPERM"].includes(causa?.code)
+      ? { saida: 5 }
+      : {}),
+  });
+}
+
+function caminhoProtegido(absoluto) {
   try {
-    informacao = fs.statSync(diretorio);
-  } catch {
-    throw erroValidacao(`O diretório de ${descricao} não existe.`, {
-      dica: "Crie o diretório antes de repetir o comando.",
-      documentacao: `${DOCUMENTACAO}#flags`,
-    });
+    return fs.realpathSync(absoluto);
+  } catch (erro) {
+    // Um recurso pode ainda não existir ou estar atrás de um diretório privado.
+    const pai = path.dirname(absoluto);
+    if (pai === absoluto || !["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes(erro.code)) {
+      throw erro;
+    }
+    return path.join(caminhoProtegido(pai), path.basename(absoluto));
   }
-  if (!informacao.isDirectory()) {
-    throw erroValidacao(`O destino de ${descricao} não é um diretório.`, {
-      documentacao: `${DOCUMENTACAO}#flags`,
-    });
+}
+
+function protecaoSaidas(opcoes, raiz, configPadrao, configuracao, estadoResultado) {
+  const configDir = path.dirname(configPadrao);
+  const trava = caminhoTrava(raiz);
+  const estado = caminhoEstado(raiz);
+  const par = caminhosExecutor(raiz);
+  const ativo = fs.lstatSync(par.atual, INFO_SAIDA) ? lerParAtivo({ raiz })?.configuracao : null;
+  const areas = [
+    configDir,
+    path.dirname(estado),
+    path.dirname(trava),
+    par.base,
+    ...[
+      "/etc/cron.d",
+      "/opt/frequenciapp-controlador",
+      "/var/lib/frequenciapp-manutencao",
+      "/var/lock/frequenciapp",
+      "/var/log/frequenciapp",
+      "/var/backups/frequenciapp",
+      configuracao.diretorioFonte,
+      estadoResultado?.estado?.origem?.diretorioFonte,
+    ]
+      .filter(Boolean)
+      .map((dir) => sobRaiz(raiz, dir)),
+  ];
+  const ambiente = new Map();
+  for (const nome of ["app.env", "ops.env"]) {
+    try {
+      const arquivo = path.join(configDir, nome);
+      const info = fs.lstatSync(arquivo, INFO_SAIDA);
+      if (info?.isFile() && info.size <= BigInt(LIMITE_CONFIG)) {
+        for (const [chave, valor] of lerEnv(fs.readFileSync(arquivo, "utf8")).mapa) {
+          ambiente.set(chave, valor);
+        }
+      }
+    } catch (erro) {
+      if (!["ENOENT", "EACCES", "EPERM"].includes(erro.code)) throw erro;
+    }
   }
-  let descritor = null;
+  const caminhoDoAmbiente = (chave) => {
+    const caminho = ambiente.get(chave);
+    if (!caminho || !path.isAbsolute(caminho)) return null;
+    return dentroDe(caminho, raiz) ? caminho : sobRaiz(raiz, caminho);
+  };
+  for (const chave of [
+    "APP_DIR",
+    "ESTADO_DIR",
+    "SERVIDOR_LOCK_DIR",
+    "LOG_DIR",
+    "BACKUP_DIR",
+    "BACKUP_BANCO_DIR",
+  ]) {
+    const diretorio = caminhoDoAmbiente(chave);
+    if (diretorio) areas.push(diretorio);
+  }
+  areas.push(...[ativo?.diretorioBackup, ativo?.diretorioEstado].filter(Boolean));
+  const reservadas = areas.map((dir) => caminhoProtegido(path.resolve(dir)));
+  const arquivos = [
+    trava,
+    estado,
+    sobRaiz(raiz, "/etc/crontab"),
+    sobRaiz(raiz, "/etc/cron.d/frequenciapp"),
+    sobRaiz(raiz, "/etc/logrotate.d/frequenciapp"),
+    path.join(configDir, "app.env"),
+    path.join(configDir, "ops.env"),
+    par.atualBinario,
+    par.atualConfig,
+    par.atualManifesto,
+    ativo?.arquivoEnvCompose,
+    ativo?.arquivoEnvOperacao,
+    ativo?.arquivoRclone,
+    ativo?.caminhoTrava,
+    ativo?.cifra?.arquivoChavePublica,
+    ...(ativo?.arquivosCompose ?? []).map((arquivo) =>
+      path.resolve(ativo.diretorioCompose, arquivo),
+    ),
+    opcoes.valores.get("--config"),
+    opcoes.valores.get("--arquivo"),
+    configuracao.arquivoSenhaAdmin,
+    configuracao.arquivoSenhaCoordenacao,
+    configuracao.arquivoGoogle,
+    configuracao.configRclone,
+    configuracao.configDropbox,
+    configuracao.arquivoTokenDropbox,
+    ...["BACKUP_RCLONE_CONFIG", "BACKUP_GPG_CHAVE_PUBLICA", "BACKUP_AGE_DESTINATARIOS"].map(
+      caminhoDoAmbiente,
+    ),
+    ambiente.get("BACKUP_AMBIENTE_ARQUIVO") ?? process.env.BACKUP_AMBIENTE_ARQUIVO,
+  ].filter(Boolean);
+  const saidaCoincide = (destino, caminho) => {
+    const canonico = caminhoProtegido(path.resolve(caminho));
+    if (destino.canonico === canonico) return true;
+    if (!destino.info) return false;
+    try {
+      return mesmoInode(destino.info, fs.statSync(canonico, INFO_SAIDA));
+    } catch (erro) {
+      if (["ENOTDIR", "EACCES", "EPERM"].includes(erro.code)) return false;
+      throw erro;
+    }
+  };
+  return (destino) => {
+    const { flag, absoluto, canonico } = destino;
+    const salvaConfigPadrao = flag === "--salvar-config" && absoluto === configPadrao;
+    if (
+      areas.some(
+        (dir, i) =>
+          !(salvaConfigPadrao && dir === configDir) &&
+          (dentroDe(absoluto, path.resolve(dir)) || dentroDe(canonico, reservadas[i])),
+      ) ||
+      arquivos.some((arquivo) => saidaCoincide(destino, arquivo)) ||
+      (!salvaConfigPadrao && saidaCoincide(destino, configPadrao))
+    ) {
+      throw erroDestino(flag, "coincide com um recurso gerenciado ou uma entrada");
+    }
+  };
+}
+
+function prepararSaidas(opcoes, raiz, configuracao = PADROES, estadoResultado) {
+  opcoes.saidas = new Map();
+  const flags = ["--salvar-config", "--relatorio", "--arquivo-log"].filter((flag) =>
+    opcoes.valores.has(flag),
+  );
+  if (!flags.length) return;
+  raiz = path.resolve(raiz ?? "/");
+  if (opcoes.booleanas.has("--modo-teste")) exigirRaizDeTeste(raiz);
+  const configPadrao = sobRaiz(raiz, CAMINHO_CONFIG_PADRAO);
+  const consultarProtecao = () =>
+    protecaoSaidas(opcoes, raiz, configPadrao, configuracao, estadoResultado);
+  let conferirRecursos;
+  for (const flag of flags) {
+    try {
+      const absoluto = path.resolve(opcoes.valores.get(flag) ?? configPadrao);
+      const pai = fs.realpathSync(path.dirname(absoluto));
+      const infoPai = fs.statSync(pai, INFO_SAIDA);
+      if (!infoPai?.isDirectory()) throw erroDestino(flag, "exige um diretório pai existente");
+      const canonico = path.join(pai, path.basename(absoluto));
+      const info = fs.lstatSync(canonico, INFO_SAIDA);
+      if (info && !arquivoExclusivo(info)) {
+        throw erroDestino(
+          flag,
+          "precisa ser um arquivo regular não compartilhado e sem link simbólico",
+        );
+      }
+      const destino = { flag, absoluto, pai, infoPai, canonico, info };
+      conferirRecursos ??= consultarProtecao();
+      conferirRecursos(destino);
+      if (
+        [...opcoes.saidas.values()].some(
+          (outro) => canonico === outro.canonico || mesmoInode(info, outro.info),
+        )
+      ) {
+        throw erroDestino(flag, "coincide com outra saída");
+      }
+      destino.revalidar = () => consultarProtecao()(destino);
+      opcoes.saidas.set(flag, destino);
+    } catch (erro) {
+      if (erro instanceof ErroInstalador) throw erro;
+      throw erroDestino(flag, "não pôde ser validado; confira o caminho e o diretório pai", erro);
+    }
+  }
+}
+
+function usarDestino(destino, acao) {
+  const { flag, absoluto, pai, infoPai, info } = destino;
+  let fdPai;
   try {
-    const semSeguirLink = fs.constants.O_NOFOLLOW ?? 0;
-    descritor = fs.openSync(
-      absoluto,
-      fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | semSeguirLink,
-      0o600,
-    );
-    fs.fchmodSync(descritor, 0o600);
-    fs.writeFileSync(descritor, conteudo, "utf8");
-    fs.fsyncSync(descritor);
-  } catch {
-    throw erroValidacao(`Não foi possível gravar ${descricao}.`, {
-      dica: "Confira o caminho e a permissão do diretório.",
-      documentacao: `${DOCUMENTACAO}#flags`,
-    });
+    const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW } = fs.constants;
+    fdPai = fs.openSync(pai, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    const arquivo = `/proc/self/fd/${fdPai}/${path.basename(absoluto)}`;
+    const conferir = (esperado = info) => {
+      const atual = fs.lstatSync(arquivo, INFO_SAIDA);
+      if (
+        !mesmoInode(infoPai, fs.fstatSync(fdPai, INFO_SAIDA)) ||
+        !mesmoInode(infoPai, fs.statSync(path.dirname(absoluto), INFO_SAIDA)) ||
+        fs.realpathSync(path.dirname(absoluto)) !== pai ||
+        (esperado ? !arquivoExclusivo(atual) || !mesmoInode(esperado, atual) : atual)
+      ) {
+        throw erroDestino(flag, "mudou após a validação");
+      }
+    };
+    conferir();
+    acao(arquivo, conferir);
+  } catch (erro) {
+    if (erro instanceof ErroInstalador) throw erro;
+    throw erroDestino(flag, "não pôde ser gravado com segurança", erro);
   } finally {
-    if (descritor !== null) fs.closeSync(descritor);
+    if (fdPai !== undefined) fs.closeSync(fdPai);
   }
-  return absoluto;
+}
+
+function escreverArquivo(destino, conteudo) {
+  usarDestino(destino, (arquivo, conferir) => {
+    destino.revalidar();
+    const { O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+    const criar = destino.info ? 0 : O_CREAT | O_EXCL;
+    const descritor = fs.openSync(arquivo, O_WRONLY | O_NOFOLLOW | O_NONBLOCK | criar, 0o600);
+    try {
+      const aberto = fs.fstatSync(descritor, INFO_SAIDA);
+      if (!arquivoExclusivo(aberto) || (destino.info && !mesmoInode(destino.info, aberto))) {
+        throw erroDestino(destino.flag, "mudou após a validação");
+      }
+      conferir(aberto);
+      fs.fchmodSync(descritor, 0o600);
+      fs.ftruncateSync(descritor, 0);
+      fs.writeFileSync(descritor, conteudo, "utf8");
+      fs.fsyncSync(descritor);
+    } finally {
+      fs.closeSync(descritor);
+    }
+  });
 }
 
 function emitir(documento, opcoes, io) {
   let relatorio = null;
   try {
-    if (opcoes.valores.has("--relatorio")) {
-      relatorio = path.resolve(opcoes.valores.get("--relatorio"));
+    if (opcoes.saidas.has("--relatorio")) {
+      const destino = opcoes.saidas.get("--relatorio");
+      relatorio = destino.absoluto;
       documento.relatorio = relatorio;
       const conteudo = relatorio.toLowerCase().endsWith(".json")
         ? `${JSON.stringify(redigirObjeto(documento), null, 2)}\n`
         : formatarHumano(documento);
-      escreverArquivo(relatorio, conteudo, "relatório");
+      escreverArquivo(destino, conteudo);
     }
-    if (opcoes.valores.has("--arquivo-log")) {
+    if (opcoes.saidas.has("--arquivo-log")) {
       const conteudo = redigir(
         `${agoraPadrao()} comando=${documento.comando} ok=${documento.ok} codigo=${
           documento.codigo ?? ""
@@ -1636,7 +1828,7 @@ function emitir(documento, opcoes, io) {
           documento.avisos.length
         } erros=${documento.erros.length}\n`,
       );
-      escreverArquivo(opcoes.valores.get("--arquivo-log"), conteudo, "log");
+      escreverArquivo(opcoes.saidas.get("--arquivo-log"), conteudo);
     }
   } catch (erro) {
     if (erro instanceof ErroInstalador) {
@@ -1748,6 +1940,9 @@ function textoAjuda() {
     "  canal definir Troca o canal, com backup e validação",
     "  versao        Mostra a versão do instalador, do projeto e a detecção básica",
     "  esquema       Mostra o JSON Schema da saída",
+    "",
+    "Preparo separado (apenas no launcher):",
+    "  INSTALADOR_PERMITIR_BOOTSTRAP=1 ./instalar.sh preparar-runtime",
     "",
     "Opções gerais:",
     "  --ajuda, -h, --help                 Mostra esta ajuda",
@@ -1878,8 +2073,6 @@ export function principal(
     lerEstado,
     gravarEstado,
     gravarArquivoAtomico,
-    gravarConfig: gravarArquivoComTrava,
-    caminhoTrava: () => caminhoTrava(),
     agora: agoraPadrao,
     executar: executarPadrao,
     comandoExiste: null,
@@ -1912,7 +2105,7 @@ export function principal(
     if (comando === "planejar") return processarPlanejar(opcoes, io, deps);
     if (comando === "aplicar") return processarAplicar(opcoes, io, deps);
     if (comando === "versao") return processarVersao(opcoes, io, deps);
-    if (comando === "esquema") return processarEsquema(opcoes, io);
+    if (comando === "esquema") return processarEsquema(opcoes, io, deps);
     if (comando === "situacao") return processarSituacao(opcoes, io, deps);
     if (comando === "diagnosticar") return processarDiagnosticar(opcoes, io, deps);
     if (COMANDOS_OPERACAO.has(comando)) return processarOperacao(comando, opcoes, io, deps, argv);

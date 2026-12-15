@@ -1668,6 +1668,58 @@ describe("aplicar do perfil simples", () => {
     assert.equal("agendador" in regravada, false);
   });
 
+  it("o filho local da reconfiguração confirmada herda a trava física", (t) => {
+    const { raiz, appDir } = prepararRaiz();
+    const dirTrava = path.join(raiz, "trava-instalador");
+    const trava = path.join(dirTrava, "instalador.lock");
+    const travaAnterior = process.env.INSTALADOR_LOCK_DIR;
+    process.env.INSTALADOR_LOCK_DIR = dirTrava;
+    t.after(() => {
+      if (travaAnterior === undefined) delete process.env.INSTALADOR_LOCK_DIR;
+      else process.env.INSTALADOR_LOCK_DIR = travaAnterior;
+    });
+    const prefixo = path.join(raiz, "opt/frequenciapp-controlador");
+    fs.mkdirSync(prefixo);
+    fs.writeFileSync(
+      path.join(prefixo, "perfil.json"),
+      JSON.stringify({ app: appDir, config: path.join(raiz, "etc/frequenciapp"), prefixo }),
+      { mode: 0o600 },
+    );
+    const chamadas = [];
+    const deps = criarDeps({ raiz, cenario: cenarioPadrao(), chamadas: [] });
+    delete deps.adquirirTrava;
+    deps.executar = (comando, args, opcoes) => {
+      assert.equal(comando, process.execPath);
+      assert.equal(args[1], "reconfigurar-rotinas");
+      const observacao = spawnSync(
+        "/bin/sh",
+        ["-c", 'test "$1" -ef /proc/self/fd/3', "qa", trava],
+        {
+          stdio: opcoes.stdio,
+        },
+      );
+      assert.ifError(observacao.error);
+      chamadas.push([args.at(-1), observacao.status]);
+      return ok(
+        JSON.stringify({ seletores: JSON.parse(opcoes.input).seletores, semMudancas: true }),
+      );
+    };
+    const args = ["aplicar", "--json", "--modo-teste", "--perfil", "controlador"];
+    const previa = executar([...args, "--simular"], deps);
+    assert.equal(previa.codigo, 0, previa.stdout + previa.stderr);
+    assert.equal(fs.existsSync(trava), false);
+    assert.deepEqual(chamadas.splice(0), [["--plano", 1]]);
+
+    const confirmado = executar([...args, "--sim"], deps);
+    assert.equal(confirmado.codigo, 0, confirmado.stdout + confirmado.stderr);
+    assert.deepEqual(chamadas, [
+      ["--plano", 0],
+      ["--confirmar", 0],
+      ["--plano", 0],
+    ]);
+    assert.equal(spawnSync("flock", ["-n", trava, "true"]).status, 0);
+  });
+
   it("recusa trava legada em árvore protegida antes de reconfigurar a instalação", () => {
     const { raiz, senhaAdmin } = prepararRaiz();
     const config = path.join(raiz, "etc/frequenciapp");

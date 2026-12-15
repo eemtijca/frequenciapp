@@ -1,10 +1,12 @@
 // Exercita o launcher público e a separação entre a trava do instalador e as rotinas.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { it } from "node:test";
+import { setTimeout as esperar } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const LAUNCHER = fileURLToPath(new URL("../../instalar.sh", import.meta.url));
@@ -93,6 +95,16 @@ it("recusa um diretório de trava sem custódia sem modificar seus metadados", (
   assert.deepEqual(fs.readdirSync(diretorio), []);
 });
 
+it("recusa colocar a trava do instalador na árvore do par", (t) => {
+  const { raiz, invocar } = cenario(t);
+  const diretorio = path.join(raiz, "opt/frequenciapp-executor");
+  assert.match(
+    invocar(["executor", "--somente-config", "--sim"], { INSTALADOR_LOCK_DIR: diretorio }),
+    /trava.*fora dos diretórios/,
+  );
+  assert.equal(fs.existsSync(diretorio), false);
+});
+
 it("aplicar e retomar par-ativo recusam no launcher público sem criar trava", (t) => {
   const { raiz, invocar, trava } = cenario(t);
   const diretorio = path.join(raiz, "trava-publica");
@@ -106,4 +118,73 @@ it("aplicar e retomar par-ativo recusam no launcher público sem criar trava", (
     assert.equal(fs.existsSync(diretorio), false);
     assert.equal(fs.existsSync(trava), false);
   }
+});
+
+it("a trava continua ocupada pelo filho local após a morte do instalador", async (t) => {
+  const { raiz, trava } = cenario(t);
+  const script = path.join(raiz, "opt/frequenciapp/scripts/servidor/atualizar.sh");
+  const iniciou = path.join(raiz, "filho-iniciou");
+  const continuar = path.join(raiz, "continuar");
+  const concluiu = path.join(raiz, "filho-concluiu");
+  fs.mkdirSync(path.dirname(script), { recursive: true });
+  fs.writeFileSync(
+    script,
+    `set -eu
+printf '%s\n' "$BASHPID" > "$INICIO"
+for ((i=0; i<200; i++)); do
+  if [[ -e "$CONTINUAR" ]]; then
+    printf '%s\n' concluido > "$FIM"
+    exit 0
+  fi
+  sleep 0.05
+done
+exit 2
+`,
+  );
+  const instalador = spawn(
+    "/bin/bash",
+    [LAUNCHER, "atualizar", "--tag", "v1.0.0", "--sim", "--modo-teste", "--json"],
+    {
+      cwd: raiz,
+      env: {
+        PATH: "/usr/bin:/bin",
+        HOME: raiz,
+        TMPDIR: raiz,
+        INSTALADOR_NODE: process.execPath,
+        INSTALADOR_RAIZ: raiz,
+        INICIO: iniciou,
+        CONTINUAR: continuar,
+        FIM: concluiu,
+      },
+      stdio: "ignore",
+    },
+  );
+  const terminou = once(instalador, "exit");
+  const disputar = (opcao) => spawnSync("flock", [...opcao, trava, "true"], { timeout: 5000 });
+  let inicial;
+  let semPai;
+  let final;
+  try {
+    for (let i = 0; i < 100 && !fs.existsSync(iniciou) && instalador.exitCode === null; i += 1) {
+      await esperar(25);
+    }
+    assert.ok(Number(fs.readFileSync(iniciou, "utf8")) > 0, "o filho sintético iniciou");
+    assert.equal(disputar(["-n"]).status, 1);
+    inicial = fs.statSync(trava, { bigint: true });
+    assert.equal(instalador.kill("SIGKILL"), true);
+    assert.deepEqual(await terminou, [null, "SIGKILL"]);
+    semPai = disputar(["-n"]);
+    assert.equal(fs.existsSync(concluiu), false);
+  } finally {
+    fs.writeFileSync(continuar, "");
+    await terminou;
+    if (fs.existsSync(iniciou)) {
+      for (let i = 0; i < 100 && !fs.existsSync(concluiu); i += 1) await esperar(25);
+      final = disputar(["-w", "3"]);
+    }
+  }
+  assert.equal(fs.readFileSync(concluiu, "utf8"), "concluido\n");
+  assert.equal(semPai.status, 1, "o filho ainda está ativo e retém a mesma trava");
+  assert.equal(final.status, 0);
+  assert.equal(fs.statSync(trava, { bigint: true }).ino, inicial.ino);
 });

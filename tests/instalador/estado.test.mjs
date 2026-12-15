@@ -10,8 +10,6 @@ import {
   caminhoEstado,
   caminhoTrava,
   estadoInicial,
-  executarSobTrava,
-  gravarArquivoComTrava,
   gravarEstado,
   lerEstado,
 } from "../../scripts/instalador/estado.mjs";
@@ -179,6 +177,19 @@ describe("estado corrompido e segredo", () => {
 });
 
 describe("trava local", () => {
+  it("mantém a trava de produção única e permite seletor apenas em raiz sintética", (t) => {
+    const raiz = temporario();
+    const anterior = process.env.INSTALADOR_LOCK_DIR;
+    const selecionada = path.join(raiz, "trava");
+    process.env.INSTALADOR_LOCK_DIR = selecionada;
+    t.after(() => {
+      if (anterior === undefined) delete process.env.INSTALADOR_LOCK_DIR;
+      else process.env.INSTALADOR_LOCK_DIR = anterior;
+    });
+    assert.equal(caminhoTrava("/"), "/run/frequenciapp-instalador/instalador.lock");
+    assert.equal(caminhoTrava(raiz), path.join(selecionada, "instalador.lock"));
+  });
+
   it("retém a mesma trava física do instalador até o fim da operação", () => {
     const raiz = temporario();
     const anterior = process.env.INSTALADOR_LOCK_DIR;
@@ -200,74 +211,5 @@ describe("trava local", () => {
       trava?.liberar();
       if (anterior !== undefined) process.env.INSTALADOR_LOCK_DIR = anterior;
     }
-  });
-
-  it("executa o comando sob flock com espera de 30 segundos", () => {
-    const diretorio = temporario();
-    const trava = path.join(diretorio, "trava/instalador.lock");
-    const chamadas = [];
-    const resultado = executarSobTrava(trava, "comando", ["--teste"], {
-      executar: (comando, argumentos, opcoes) => {
-        chamadas.push({ comando, argumentos, opcoes });
-        return { status: 0, stdout: "", stderr: "", erro: null };
-      },
-    });
-    assert.equal(resultado.status, 0);
-    assert.equal(chamadas.length, 1);
-    assert.equal(chamadas[0].comando, "flock");
-    assert.deepEqual(chamadas[0].argumentos.slice(0, 5), ["-w", "30", "-x", trava, "comando"]);
-    assert.equal(fs.statSync(path.dirname(trava)).mode & 0o777, 0o700);
-    assert.equal(fs.statSync(trava).mode & 0o777, 0o600);
-  });
-
-  it("grava arquivo pela trava sem colocar o conteúdo em argv", () => {
-    const diretorio = temporario();
-    const trava = path.join(diretorio, "trava/instalador.lock");
-    const destino = path.join(diretorio, "config.json");
-    const chamadas = [];
-    gravarArquivoComTrava(trava, destino, '{"perfil":"simples"}\n', {
-      sobrescrever: false,
-      executar: (comando, argumentos, opcoes) => {
-        chamadas.push({ comando, argumentos, opcoes });
-        return { status: 0, stdout: "", stderr: "", erro: null };
-      },
-    });
-    assert.equal(chamadas[0].comando, "flock");
-    assert.equal(chamadas[0].opcoes.input, '{"perfil":"simples"}\n');
-    assert.equal(
-      chamadas[0].argumentos.some((argumento) => argumento.includes("perfil")),
-      false,
-    );
-  });
-
-  it("informa o PID detentor quando o arquivo da trava o contém", () => {
-    const diretorio = temporario();
-    const trava = path.join(diretorio, "trava/instalador.lock");
-    fs.mkdirSync(path.dirname(trava), { mode: 0o700 });
-    fs.writeFileSync(trava, "4321\n", { mode: 0o600 });
-    const erro = capturarErro(() =>
-      executarSobTrava(trava, "comando", [], {
-        executar: () => ({ status: 1, stdout: "", stderr: "", erro: null }),
-      }),
-    );
-    assert.equal(erro.codigo, "E_VALIDACAO");
-    assert.match(erro.message, /4321/);
-  });
-
-  it("não falha quando o PID detentor não pode ser lido", () => {
-    const diretorio = temporario();
-    const trava = path.join(diretorio, "trava/instalador.lock");
-    fs.mkdirSync(path.dirname(trava), { mode: 0o700 });
-    fs.writeFileSync(trava, "", { mode: 0o600 });
-    const erro = capturarErro(() =>
-      executarSobTrava(trava, "comando", [], {
-        executar: () => ({ status: 1, stdout: "", stderr: "", erro: null }),
-        lerPid: () => {
-          throw new Error("falha simulada");
-        },
-      }),
-    );
-    assert.equal(erro.codigo, "E_VALIDACAO");
-    assert.doesNotMatch(erro.message, /Processo detentor/);
   });
 });
