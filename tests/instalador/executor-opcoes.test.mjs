@@ -143,6 +143,10 @@ function rodar(raiz, argv, { tty = false, confirmar = false, respostas = [] } = 
             }),
           };
         }
+        if (comando === "docker" && args[0] === "compose" && args.includes("exec")) {
+          assert.deepEqual(args.slice(args.indexOf("exec"), -1), ["exec", "-T", "db", "sh", "-c"]);
+          return { status: 0, stdout: "" };
+        }
         assert.ok(comando.startsWith(`${raiz}${path.sep}`));
         assert.equal(path.basename(comando), "frequenciapp-manutencao");
         const [subcomando] = args;

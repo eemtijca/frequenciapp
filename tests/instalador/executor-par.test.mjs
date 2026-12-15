@@ -120,6 +120,7 @@ function prepararRaiz(extras = {}) {
     `SERVIDOR_LOCK_DIR=${caminhos.lockDir}`,
     "BACKUP_CRIPTOGRAFIA=age",
     `BACKUP_AGE_DESTINATARIOS=${ageKey}`,
+    `BACKUP_AGE_DESTINATARIOS_SHA256=${hash(fs.readFileSync(ageKey))}`,
     "BACKUP_REMOTO=destino:copias/banco",
     `BACKUP_RCLONE_CONFIG=${rclone}`,
     "ATUALIZAR_HABILITADO=false",
@@ -397,6 +398,85 @@ after(() => {
 });
 
 describe("configuração pt-BR do executor", () => {
+  it("recusa seleção Docker que o produtor Go não preserva", () => {
+    for (const selecao of [
+      "DOCKER_HOST=unix:///tmp/sintetico.sock",
+      "DOCKER_CONTEXT=sintetico",
+      "DOCKER_CONFIG=/tmp/config-docker-sintetico",
+    ]) {
+      const { raiz } = prepararRaiz({ ops: [selecao] });
+      const { deps, chamadas } = criarDeps({ raiz });
+      const resultado = executarCli(argumentosExecutor(["--simular"]), deps);
+      assert.equal(resultado.codigo, 7);
+      assert.match(JSON.stringify(resultado.json.erros), /seleção Docker.*produtor legado/);
+      assert.deepEqual(chamadas, []);
+    }
+  });
+
+  it("recusa destino inline e perfil rclone ausente sem revelar a origem", () => {
+    for (const destino of ["destino,opcao=marcadorprivado:copias", "inexistente:copias"]) {
+      const { raiz } = prepararRaiz({ ops: [`BACKUP_REMOTO=${destino}`] });
+      const { deps, chamadas } = criarDeps({ raiz });
+      const resultado = executarCli(argumentosExecutor(["--simular"]), deps);
+      const erro = JSON.stringify(resultado.json.erros);
+      assert.equal(resultado.codigo, 7);
+      assert.match(erro, /perfil.*rclone/);
+      assert.doesNotMatch(erro, /marcadorprivado/);
+      assert.deepEqual(chamadas, []);
+    }
+  });
+
+  it("recusa adaptar arquivo age legado sem pin independente", () => {
+    const { raiz } = prepararRaiz({ ops: ["BACKUP_AGE_DESTINATARIOS_SHA256="] });
+    const { deps, chamadas } = criarDeps({ raiz });
+    const resultado = executarCli(argumentosExecutor(["--simular"]), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /pin SHA-256.*age/);
+    assert.deepEqual(chamadas, []);
+  });
+
+  it("grava no par GPG somente a chave de cifra conferida contra o pin legado", () => {
+    const primario = "A".repeat(40);
+    const cifra = "B".repeat(40);
+    for (const pin of [primario, "C".repeat(40)]) {
+      const { raiz, caminhos } = prepararRaiz();
+      const arquivo = path.join(caminhos.configDir, "publica-teste.asc");
+      escrever(arquivo, "chave pública sintética\n", 0o600);
+      fs.appendFileSync(
+        caminhos.opsEnv,
+        `BACKUP_CRIPTOGRAFIA=gpg\nBACKUP_GPG_DESTINATARIO=${primario}\nBACKUP_GPG_FINGERPRINT=${pin}\nBACKUP_GPG_CHAVE_PUBLICA=${arquivo}\n`,
+      );
+      const { deps } = criarDeps({ raiz });
+      const executar = deps.executar;
+      deps.executar = (cmd, args, opcoes) => {
+        if (path.basename(cmd) !== "gpg") return executar(cmd, args, opcoes);
+        assert.ok(args.includes("--show-keys"));
+        assert.ok(args.includes("--no-autostart"));
+        const chave = (tipo, capacidades) =>
+          [tipo, "u", "", "", "", "", "0", "", "", "", "", capacidades].join(":");
+        return ok(
+          [
+            chave("pub", "sc"),
+            `fpr:::::::::${primario}:`,
+            chave("sub", "e"),
+            `fpr:::::::::${cifra}:`,
+          ].join("\n"),
+        );
+      };
+      const resultado = executarCli(argumentosExecutor(["--simular"]), deps);
+      if (pin === primario) {
+        assert.equal(resultado.codigo, 0, JSON.stringify(resultado.json.erros));
+        assert.equal(
+          resultado.json.etapas[0].detalhes.configuracao.cifra.destinatario,
+          `${cifra}!`,
+        );
+      } else {
+        assert.equal(resultado.codigo, 7);
+        assert.match(JSON.stringify(resultado.json.erros), /destinatário de cifra GPG.*pin/);
+      }
+    }
+  });
+
   it("recusa o modo URL ou a perda de uma cópia externa obrigatória", () => {
     for (const [ops, motivo] of [
       [["BACKUP_MODO=url"], /modo.*compose/],
@@ -414,7 +494,9 @@ describe("configuração pt-BR do executor", () => {
 
   it("não reduz a lista de destinatários de um arquivo age", () => {
     const { raiz, caminhos } = prepararRaiz();
-    escrever(path.join(caminhos.configDir, "age.txt"), "age1destinoum\nage1destinodois\n");
+    const lista = "age1destinoum\nage1destinodois\n";
+    escrever(path.join(caminhos.configDir, "age.txt"), lista);
+    fs.appendFileSync(caminhos.opsEnv, `BACKUP_AGE_DESTINATARIOS_SHA256=${hash(lista)}\n`);
     const { deps } = criarDeps({ raiz });
     const resultado = executarCli(argumentosExecutor(["--simular"]), deps);
     assert.equal(resultado.codigo, 7);
@@ -514,10 +596,12 @@ describe("configuração pt-BR do executor", () => {
   });
 
   it("mapeia gpg, destinatários e remove tag da imagem", () => {
+    const primario = "ABCDEF0123456789ABCDEF0123456789ABCDEF01";
     const { raiz, caminhos } = prepararRaiz({
       ops: [
         "BACKUP_CRIPTOGRAFIA=gpg",
-        "BACKUP_GPG_DESTINATARIO=abcdef0123456789abcdef0123456789abcdef01",
+        `BACKUP_GPG_DESTINATARIO=${primario.toLowerCase()}`,
+        `BACKUP_GPG_FINGERPRINT=${primario}`,
         "BACKUP_REMOTO=",
         "ATUALIZAR_MODO=auto",
       ],
@@ -528,10 +612,14 @@ describe("configuração pt-BR do executor", () => {
       0o600,
     );
     const ctx = opcoesContextoConfiguracao(raiz, caminhos);
+    ctx.executar = (cmd) => {
+      assert.equal(cmd, "gpg");
+      return ok(`pub:u:::::0:::::e:\nfpr:::::::::${primario}:\n`);
+    };
     const config = montarConfiguracaoManutencao(ctx, { base: null });
     assert.deepEqual(config.cifra, {
       tipo: "gpg",
-      destinatario: "ABCDEF0123456789ABCDEF0123456789ABCDEF01",
+      destinatario: `${primario}!`,
       arquivoChavePublica: path.join(caminhos.configDir, "backup-publica.asc"),
     });
     assert.equal(config.remoto, "");
@@ -546,7 +634,9 @@ describe("configuração pt-BR do executor", () => {
     ctx.estado = { canal: "main", tag: "" };
     const config = montarConfiguracaoManutencao(ctx, { base: null });
     assert.equal(config.atualizacao.canal, "main");
-    fs.writeFileSync(path.join(caminhos.configDir, "age.txt"), "chave-invalida\n");
+    const invalida = "chave-invalida\n";
+    fs.writeFileSync(path.join(caminhos.configDir, "age.txt"), invalida);
+    fs.appendFileSync(caminhos.opsEnv, `BACKUP_AGE_DESTINATARIOS_SHA256=${hash(invalida)}\n`);
     assert.throws(() => montarConfiguracaoManutencao(ctx, { base: null }), /age1/);
   });
 
@@ -818,6 +908,61 @@ describe("build e publicação do executor", () => {
 });
 
 describe("par versionado e somente configuração", () => {
+  it("recusa o daemon Docker local se divergir do registro legado", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(
+      caminhos.identidade,
+      '{"versao":1,"daemon":"daemon-legado-qa","projeto":"frequenciapp"}\n',
+      0o600,
+    );
+    const { deps, chamadas, validacoes } = criarDeps({ raiz });
+    const executar = deps.executar;
+    deps.executar = (cmd, args, opcoes) => {
+      if (cmd === "docker" && args[0] === "info") {
+        assert.equal(opcoes.env.DOCKER_HOST, "unix:///var/run/docker.sock");
+        chamadas.push({ comando: cmd, argumentos: args, opcoes });
+        return ok("daemon-local-qa\n");
+      }
+      return executar(cmd, args, opcoes);
+    };
+    const resultado = executarCli(argumentosExecutor(), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /daemon Docker local.*identidade legada/);
+    assert.equal(chamadas.filter(({ argumentos }) => argumentos[0] === "info").length, 1);
+    assert.deepEqual(validacoes, []);
+    assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+  });
+
+  it("recusa seletores libpq legados do contêiner apesar de nome e usuário iguais", () => {
+    const { raiz } = prepararRaiz();
+    const { deps, validacoes } = criarDeps({ raiz });
+    const executar = deps.executar;
+    deps.executar = (cmd, args, opcoes) => {
+      if (cmd === "docker" && args[0] === "compose" && args.includes("exec")) {
+        assert.equal(args[args.indexOf("exec") + 1], "-T");
+        assert.deepEqual(args.slice(-3, -1), ["sh", "-c"]);
+        const verificar = (env) => spawnSync("/bin/sh", ["-c", args.at(-1)], { env }).status;
+        assert.equal(verificar({}), 0);
+        assert.equal(verificar({ PGHOST: "/var/run/postgresql", PGPORT: "5432" }), 0);
+        for (const env of [
+          { PGHOST: "/tmp/postgres-sintetico" },
+          { PGHOSTADDR: "127.0.0.2" },
+          { PGPORT: "6543" },
+          { PGSERVICE: "" },
+          { PGOPTIONS: "-c application_name=sintetico" },
+        ])
+          assert.equal(verificar(env), 1);
+        return { ...ok(), status: verificar({ PGPORT: "6543" }) };
+      }
+      return executar(cmd, args, opcoes);
+    };
+    const resultado = executarCli(argumentosExecutor(), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /seletores libpq.*backup legado/);
+    assert.deepEqual(validacoes, []);
+    assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+  });
+
   it("recusa nome ou usuário divergente do serviço Compose renderizado", () => {
     for (const modeloBanco of [
       { POSTGRES_DB: "outra_base", POSTGRES_USER: "frequencia" },

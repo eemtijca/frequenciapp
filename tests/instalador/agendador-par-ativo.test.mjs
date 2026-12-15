@@ -118,6 +118,7 @@ function criarParAtivo(
       "COMPOSE_ARQUIVOS=compose.yml",
       "BACKUP_CRIPTOGRAFIA=age",
       `BACKUP_AGE_DESTINATARIOS=${arquivoAge}`,
+      `BACKUP_AGE_DESTINATARIOS_SHA256=${hash(fs.readFileSync(arquivoAge))}`,
       `BACKUP_REMOTO=${remoto}`,
       `BACKUP_RCLONE_CONFIG=${arquivoRclone}`,
       "BACKUP_EXIGIR_REMOTO=true",

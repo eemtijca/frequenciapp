@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { destinatarioGpg as selecionarChaveDeCifra } from "../servidor/destinatario.mjs";
 import { sincronizarDiretorio } from "./estado.mjs";
 import { ErroInstalador } from "./json.mjs";
 import { acao, executarEtapa, falha, lerEnv, sha256Arquivo, sobRaiz } from "./passos/contexto.mjs";
@@ -465,7 +466,13 @@ function destinatarioAge(ctx, base, ambiente) {
       "Ajuste --destinatarios-age ou BACKUP_AGE_DESTINATARIOS.",
     );
   }
-  const pin = !explicito ? valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS_SHA256", "") : "";
+  const pin = origem === arquivoLegado ? valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS_SHA256") : "";
+  if (origem === arquivoLegado && !REGEX_SHA256.test(pin)) {
+    throw erroExecutor(
+      "Informe o pin SHA-256 independente do arquivo de destinatários age.",
+      "Confira BACKUP_AGE_DESTINATARIOS_SHA256 antes de preparar o par.",
+    );
+  }
   const destinatario = lerDestinatarioAgeDeArquivo(origem, pin);
   return !explicito && anterior ? anterior : destinatario;
 }
@@ -495,7 +502,7 @@ function destinatarioGpg(ctx, base, ambiente) {
       valorEnv(ambiente, "BACKUP_GPG_FINGERPRINT", "") ||
       String(valorConfiguracao(ctx, "destinatarioGpg", "")).trim();
   }
-  const destinatario = normalizarDestinatarioGpg(valor);
+  const destinatario = normalizarDestinatarioGpg(valor.replace(/!$/, ""));
   if (!/^(?:[A-F0-9]{40}|[A-F0-9]{64})$/.test(destinatario)) {
     throw erroExecutor(
       "A cifra gpg exige o fingerprint completo do destinatário.",
@@ -544,7 +551,45 @@ function montarCifra(ctx, ambiente, base) {
       "Ajuste BACKUP_GPG_CHAVE_PUBLICA antes de repetir.",
     );
   }
-  return { tipo, destinatario, arquivoChavePublica };
+  exigirArquivoRegular(arquivoChavePublica, "A chave pública GPG", { maxBytes: 1024 * 1024 });
+  const lido = executarEtapa(
+    ctx,
+    "gpg",
+    [
+      "--homedir",
+      "/dev/null",
+      "--no-options",
+      "--batch",
+      "--no-autostart",
+      "--no-keyring",
+      "--no-auto-check-trustdb",
+      "--trust-model",
+      "always",
+      "--with-colons",
+      "--with-fingerprint",
+      "--with-subkey-fingerprint",
+      "--show-keys",
+      "--",
+      arquivoChavePublica,
+    ],
+    { ambienteExclusivo: true, env: ambienteMinimo(ctx), timeout: 5000 },
+  );
+  try {
+    if (lido.status === 0) {
+      const chave = selecionarChaveDeCifra(
+        lido.stdout,
+        valorEnv(ambiente, "BACKUP_GPG_FINGERPRINT"),
+        destinatario,
+      );
+      return { tipo, destinatario: `${chave}!`, arquivoChavePublica };
+    }
+  } catch {
+    // O diagnóstico não inclui material ou saída da ferramenta de cifra.
+  }
+  throw erroExecutor(
+    "Não foi possível conferir o destinatário de cifra GPG contra o pin independente.",
+    "Confira BACKUP_GPG_FINGERPRINT, a chave pública e o fingerprint do destinatário.",
+  );
 }
 
 function limparImagem(valor) {
@@ -700,10 +745,21 @@ function alvoBackupLegado(ctx, env) {
       "Mantenha o produtor anterior para o modo url; o instalador não troca o alvo por padrão.",
     );
   }
+  if (
+    valorEnv(env, "DOCKER_HOST", "unix:///var/run/docker.sock") !== "unix:///var/run/docker.sock" ||
+    valorEnv(env, "DOCKER_CONTEXT", "default") !== "default" ||
+    valorEnv(env, "DOCKER_CONFIG")
+  ) {
+    throw erroExecutor(
+      "A seleção Docker do produtor legado não corresponde ao daemon local fixado pelo par.",
+      "Preserve o produtor anterior nessa instalação.",
+    );
+  }
   for (const [chave, esperado] of [
     ["COMPOSE_DIR", ctx.caminhos.appDir],
     ["APP_ENV_FILE", ctx.caminhos.appEnv],
     ["OPS_ENV_FILE", ctx.caminhos.opsEnv],
+    ["SERVIDOR_IDENTIDADE_ARQUIVO", ctx.caminhos.identidade],
   ]) {
     const valor = valorEnv(env, chave, esperado);
     if (valor !== esperado) {
@@ -735,18 +791,39 @@ function conferirAlvoLegado(alvo, configuracao) {
 }
 
 function conferirPoliticaRemota(env, remoto, arquivoRclone) {
-  if (!booleanoEnv(env, "BACKUP_EXIGIR_REMOTO", false)) return;
-  if (!remoto || !arquivoRclone) {
+  const obrigatorio = booleanoEnv(env, "BACKUP_EXIGIR_REMOTO", false);
+  if (obrigatorio && (!remoto || !arquivoRclone)) {
     throw erroExecutor(
       "A política legada define um destino remoto obrigatório, mas ele não está configurado no par.",
       "Mantenha BACKUP_REMOTO e BACKUP_RCLONE_CONFIG válidos antes de repetir.",
     );
   }
-  if (!booleanoEnv(env, "BACKUP_VERIFICAR_REMOTO", true)) {
+  if (obrigatorio && !booleanoEnv(env, "BACKUP_VERIFICAR_REMOTO", true)) {
     throw erroExecutor(
       "A política legada exige verificação do remoto obrigatório.",
       "Preserve BACKUP_VERIFICAR_REMOTO=true para preparar o par.",
     );
+  }
+  if (!remoto) return;
+  const erroPerfil = () =>
+    erroExecutor(
+      "O destino precisa nomear um perfil definido no arquivo privado do rclone, sem opções inline.",
+      "Confira o nome do perfil no rclone.conf. Não coloque credenciais no destino.",
+    );
+  const perfil = /^([\w][\w. -]*):[^\r\n\u0000]*$/.exec(remoto)?.[1];
+  if (!perfil || !arquivoRclone) throw erroPerfil();
+  exigirArquivoRegular(arquivoRclone, "O arquivo do rclone", {
+    modoPrivado: true,
+    maxBytes: 1024 * 1024,
+  });
+  let conteudo;
+  try {
+    conteudo = fs.readFileSync(arquivoRclone, "utf8");
+  } catch {
+    throw erroPerfil();
+  }
+  if (!conteudo.split(/\r?\n/).some((linha) => linha.trim() === `[${perfil}]`)) {
+    throw erroPerfil();
   }
 }
 
@@ -1143,6 +1220,33 @@ function ambienteDockerExecutor(ctx) {
 }
 
 function conferirBancoDoCompose(ctx, cfg) {
+  const opcoes = {
+    cwd: cfg.diretorioCompose,
+    timeout: 30000,
+    env: ambienteDockerExecutor(ctx),
+    ambienteExclusivo: true,
+  };
+  // Instalações reais devem ter a identidade que o produtor legado também confere.
+  const identidade = ctx.caminhos.identidade;
+  if (ctx.raiz === "/" || lstatSeguro(identidade, "O registro da instalação")) {
+    const rotulo = "O registro da identidade legada";
+    const limites = { privado: true, maxBytes: 64 * 1024 };
+    arquivoCustodiado(ctx, identidade, rotulo, limites);
+    const registrado = lerJsonRegular(identidade, rotulo, limites);
+    const daemon = executarEtapa(ctx, "docker", ["info", "--format", "{{.ID}}"], opcoes);
+    if (
+      registrado?.versao !== 1 ||
+      registrado?.projeto !== cfg.projeto ||
+      daemon.status !== 0 ||
+      !daemon.stdout.trim() ||
+      daemon.stdout.trim() !== registrado.daemon
+    ) {
+      throw erroExecutor(
+        "O daemon Docker local diverge da identidade legada registrada.",
+        "Preserve o par anterior e confira o daemon e o projeto efetivos.",
+      );
+    }
+  }
   const args = [
     "compose",
     "--project-name",
@@ -1154,16 +1258,8 @@ function conferirBancoDoCompose(ctx, cfg) {
     "--env-file",
     cfg.arquivoEnvOperacao,
     ...cfg.arquivosCompose.flatMap((arquivo) => ["-f", path.join(cfg.diretorioCompose, arquivo)]),
-    "config",
-    "--format",
-    "json",
   ];
-  const lido = executarEtapa(ctx, "docker", args, {
-    cwd: cfg.diretorioCompose,
-    timeout: 30000,
-    env: ambienteDockerExecutor(ctx),
-    ambienteExclusivo: true,
-  });
+  const lido = executarEtapa(ctx, "docker", [...args, "config", "--format", "json"], opcoes);
   let modelo;
   if (lido.status === 0) {
     try {
@@ -1181,6 +1277,28 @@ function conferirBancoDoCompose(ctx, cfg) {
     throw erroExecutor(
       "O nome ou usuário do banco diverge dos valores explícitos no Compose efetivo.",
       "Confira POSTGRES_DB e POSTGRES_USER; a publicação não redireciona o backup.",
+    );
+  }
+  const conexao = executarEtapa(
+    ctx,
+    "docker",
+    [
+      ...args,
+      "exec",
+      "-T",
+      cfg.servicoBanco,
+      "sh",
+      "-c",
+      'test "${PGHOST:-/var/run/postgresql}" = /var/run/postgresql && ' +
+        'test "${PGPORT:-5432}" = 5432 && ' +
+        'test -z "${PGHOSTADDR-}${PGSERVICE+x}${PGOPTIONS-}"',
+    ],
+    opcoes,
+  );
+  if (conexao.status !== 0) {
+    throw erroExecutor(
+      "Não foi possível confirmar que os seletores libpq do backup legado usam o socket e a porta do par.",
+      "Confira a conexão efetiva no contêiner do banco; não altere o destino para publicar.",
     );
   }
 }
