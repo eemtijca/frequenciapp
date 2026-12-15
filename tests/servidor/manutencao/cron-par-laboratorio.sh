@@ -67,19 +67,23 @@ done
 [[ -d /etc/cron.d && ! -L /etc/cron.d && -x /usr/sbin/cron ]] ||
   falhar 'Falta o cron Debian ou seu diretório sintético.'
 for alvo in /etc/cron.d /var/spool/cron; do
-  entrada=$(find "$alvo" -mindepth 1 -type f -print -quit)
+  entrada=$(find "$alvo" -mindepth 1 -print -quit)
   [[ -z $entrada ]] || falhar 'O spool de cron não está vazio.'
 done
 [[ $RAIZ =~ ^/lab/[a-zA-Z0-9_.-]+$ && $(realpath -e -- "$RAIZ") == "$RAIZ" &&
   $(stat -c '%u:%a' -- "$RAIZ") == 0:700 ]] || falhar 'Raiz da fixture inválida.'
 
 CRON="$RAIZ/etc/cron.d/frequenciapp"
-BIN="$RAIZ/opt/frequenciapp-executor/atual/frequenciapp-manutencao"
+BASE_EXECUTOR="$RAIZ/opt/frequenciapp-executor"
+BIN="$BASE_EXECUTOR/atual/frequenciapp-manutencao"
 LOG="$RAIZ/var/log/frequenciapp-backup.log"
 LOG_SERVICO="$RAIZ/var/log/frequenciapp"
 [[ -f $CRON && $(realpath -e -- "$CRON") == "$CRON" && $(stat -c '%u:%a' -- "$CRON") == 0:644 ]] ||
   falhar 'Agenda gerada ausente ou com metadados inválidos.'
-[[ -L ${BIN%/*} && -x $BIN ]] || falhar 'A referência atual não identifica um executável.'
+versao=$(readlink -- "$BASE_EXECUTOR/atual") || versao=''
+[[ $versao =~ ^versoes/[a-zA-Z0-9][a-zA-Z0-9_.-]*$ && -f $BIN && -x $BIN &&
+  $(realpath -e -- "$BIN") == "$BASE_EXECUTOR/$versao/${BIN##*/}" ]] ||
+  falhar 'A referência atual precisa identificar um executável da versão na fixture.'
 
 # Confira os comandos literalmente antes de o daemon interpretá-los.
 esperados=(
