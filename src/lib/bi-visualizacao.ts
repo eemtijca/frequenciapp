@@ -2,8 +2,8 @@
 import type { GraficoBi, PontoBi } from "@/domain/bi-analise";
 
 export const CORES_BI = {
-  escola: ["#37ad84", "#c84b50", "#559cd6", "#ab81d0", "#d7ab51", "#7fac9b"],
-  verde: ["#37ad84", "#258263", "#66c4a2", "#467f68", "#9bd7c2", "#6f9986"],
+  escola: ["#2b956f", "#c84b50", "#559cd6", "#ab81d0", "#d7ab51", "#7fac9b"],
+  verde: ["#2b956f", "#258263", "#66c4a2", "#467f68", "#9bd7c2", "#6f9986"],
   azul: ["#559cd6", "#3678ad", "#83b7df", "#596eac", "#a1c8e6", "#6c91b1"],
   vermelho: ["#d6666b", "#aa4049", "#e69599", "#b47863", "#efb4b6", "#c68a91"],
   violeta: ["#ab81d0", "#8258a9", "#c5a4e0", "#8772af", "#d8bfe8", "#a08dbd"],
@@ -15,9 +15,44 @@ export function formatarValorBi(valor: number | null, medida: GraficoBi["medida"
   return `${valor.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}${percentual ? "%" : ""}`;
 }
 
+const MESES_CURTOS = [
+  "jan",
+  "fev",
+  "mar",
+  "abr",
+  "mai",
+  "jun",
+  "jul",
+  "ago",
+  "set",
+  "out",
+  "nov",
+  "dez",
+] as const;
+
+/** Mês agregado (`aaaa-mm`) como "out/2026", em vez do formato técnico. */
+function mesBi(texto: string): string | null {
+  const mes = /^(\d{4})-(\d{2})$/.exec(texto);
+  const nome = mes ? MESES_CURTOS[Number(mes[2]) - 1] : undefined;
+  return mes && nome ? `${nome}/${mes[1]}` : null;
+}
+
 export function rotuloEixoBi(texto: string) {
   const data = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
-  return data ? `${data[3]}/${data[2]}` : texto.length > 18 ? `${texto.slice(0, 15)}...` : texto;
+  if (data) return `${data[3]}/${data[2]}`;
+  return mesBi(texto) ?? (texto.length > 18 ? `${texto.slice(0, 15)}...` : texto);
+}
+
+/** Rótulo inteiro para dicas: data completa, mês por extenso curto e nomes sem corte. */
+export function rotuloCompletoBi(texto: string) {
+  const data = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
+  if (data) return `${data[3]}/${data[2]}/${data[1]}`;
+  return mesBi(texto) ?? texto;
+}
+
+/** Período do recorte no formato dos campos de data. */
+export function periodoBi(inicio: string, fim: string) {
+  return `${rotuloCompletoBi(inicio)} a ${rotuloCompletoBi(fim)}`;
 }
 
 export function rotularPontosBi(originais: PontoBi[]) {

@@ -2,12 +2,6 @@
 
 // Conexão OAuth e seleção explícita da planilha pelo Google Picker.
 import { useEffect, useRef, useState } from "react";
-import AccountCircleRoundedIcon from "@mui/icons-material/AccountCircleRounded";
-import FolderOpenRoundedIcon from "@mui/icons-material/FolderOpenRounded";
-import GridOnRoundedIcon from "@mui/icons-material/GridOnRounded";
-import LaunchRoundedIcon from "@mui/icons-material/LaunchRounded";
-import LinkRoundedIcon from "@mui/icons-material/LinkRounded";
-import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
 import Box from "@mui/material/Box";
 import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
@@ -16,6 +10,7 @@ import { corpoJson, ErroApi, pedir } from "@/lib/api-cliente";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { Acordeao } from "@/components/ui/mui/acordeao";
 import { Botao } from "@/components/ui/mui/botao";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface DocumentoEscolhido {
   id?: string;
@@ -230,7 +225,7 @@ export function SeletorPlanilhaGoogle({
       })}
     >
       <Stack direction="row" spacing={1} sx={{ alignItems: "center", minWidth: 0 }}>
-        <GridOnRoundedIcon color="primary" aria-hidden="true" />
+        <Simbolo nome="grid_view" sx={{ color: "primary.main" }} />
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>
             {planilha ? (planilha.nome ?? "Planilha selecionada") : "Nenhuma planilha escolhida"}
@@ -254,7 +249,7 @@ export function SeletorPlanilhaGoogle({
               flexShrink: 0,
             }}
           >
-            <LaunchRoundedIcon fontSize="small" aria-hidden="true" />
+            <Simbolo nome="open_in_new" tamanho={18} />
             Abrir
           </Link>
         ) : null}
@@ -267,7 +262,7 @@ export function SeletorPlanilhaGoogle({
             onClick={() => void escolher()}
             disabled={ocupado}
             carregando={ocupado}
-            icone={<FolderOpenRoundedIcon />}
+            icone={<Simbolo nome="folder_open" />}
           >
             Escolher planilha
           </Botao>
@@ -278,7 +273,7 @@ export function SeletorPlanilhaGoogle({
             onClick={() => void conectar()}
             disabled={ocupado}
             carregando={ocupado}
-            icone={<LinkRoundedIcon />}
+            icone={<Simbolo nome="link" />}
           >
             Conectar conta Google
           </Botao>
@@ -289,7 +284,7 @@ export function SeletorPlanilhaGoogle({
             variante="contorno"
             onClick={() => void conectar(true)}
             disabled={ocupado}
-            icone={<RefreshRoundedIcon />}
+            icone={<Simbolo nome="refresh" />}
           >
             Reconectar conta Google
           </Botao>
@@ -314,7 +309,7 @@ export function SeletorPlanilhaGoogle({
               variante="contorno"
               onClick={() => void conectar()}
               disabled={ocupado}
-              icone={<AccountCircleRoundedIcon />}
+              icone={<Simbolo nome="account_circle" />}
               sx={{ alignSelf: "flex-start" }}
             >
               Trocar conta Google

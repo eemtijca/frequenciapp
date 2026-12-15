@@ -223,17 +223,20 @@ for (const [motor, tipo] of [
       const gatilho = await abrirFixture(page, "dia");
       const estado = page.getByLabel("Estado do calendário");
       await page.keyboard.press("Enter");
-      await expect.poll(() => estado.textContent()).toBe("aberto");
-      await page.getByRole("button", { name: "Fechar", exact: true }).focus();
+      await verificar(estado).toHaveText("aberto");
+      const fechar = page.getByRole("button", { name: "Fechar", exact: true });
+      await fechar.focus();
+      await verificar(fechar).toBeFocused();
       await page.keyboard.press("Space");
-      await expect.poll(() => estado.textContent()).toBe("fechado");
-      await expect
-        .poll(() => gatilho.evaluate((el) => el === document.activeElement), ESPERA_FOCO)
-        .toBe(true);
+      // O estado público e a notificação da fixture são leituras distintas.
+      // Cada uma é observada pelo navegador, sem encadear dois relógios de espera.
+      await verificar(gatilho).toHaveAttribute("aria-expanded", "false");
+      await verificar(estado).toHaveText("fechado");
+      await verificar(gatilho).toBeFocused(ESPERA_FOCO);
       await gatilho.click();
-      await expect.poll(() => gatilho.getAttribute("aria-expanded")).toBe("true");
+      await verificar(gatilho).toHaveAttribute("aria-expanded", "true");
       await gatilho.click();
-      await expect.poll(() => gatilho.getAttribute("aria-expanded")).toBe("false");
+      await verificar(gatilho).toHaveAttribute("aria-expanded", "false");
     } finally {
       await browser.close();
     }

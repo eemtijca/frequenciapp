@@ -15,7 +15,6 @@ import { erroSenhaZip, MAXIMO_SENHA_ZIP } from "@/domain/downloads";
 import { baixarArquivo, protegerArquivo, type ArquivoDownload } from "@/lib/downloads";
 import { useAcaoUnica } from "@/lib/use-acao-unica";
 import { corpoJson, ErroApi, pedir } from "@/lib/api-cliente";
-import { useAvisosDaSessao } from "@/lib/avisos";
 import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
 import { CampoSenha } from "@/components/ui/mui/campo-senha";
@@ -38,7 +37,6 @@ function ConteudoDownload({
   onConcluido,
   confirmarAdmin,
 }: Omit<Props, "aberto">) {
-  const { avisarErro } = useAvisosDaSessao();
   const id = useId();
   const idFormulario = `${id}-formulario`;
   const [formato, setFormato] = useState<Formato>("protegido");
@@ -94,10 +92,6 @@ function ConteudoDownload({
       const mensagem =
         excecao instanceof ErroApi ? excecao.message : "Não foi possível preparar o download.";
       setErro(mensagem);
-      avisarErro(excecao, {
-        contexto: "Não foi possível preparar o download.",
-        descricao: "Tente novamente. Se o problema persistir, procure a administração.",
-      });
     }
   });
 

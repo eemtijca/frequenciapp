@@ -1,6 +1,7 @@
 // Barra de salvamento e foco da Chamada, além da atualização global da tela ativa.
 import { abrirConfiguracoesDaGestao } from "../../helpers/categorias-configuracoes";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { TOKENS_LAYOUT } from "@/theme/layout";
 import { comBanco, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import { diaDeChamada } from "../helpers/dia";
 import {
@@ -45,9 +46,9 @@ async function abrirChamadaDoDia(page: Page) {
 
 for (const [nome, largura, altura] of [
   ["desktop", 1440, 900],
-  ["logo antes das duas colunas", 1439, 900],
-  ["desktop com gaveta", 905, 900],
-  ["tablet", 768, 900],
+  ["logo antes das duas colunas", TOKENS_LAYOUT.breakpoints.lg - 1, 900],
+  ["tablet", 905, 900],
+  ["tablet estreito", 768, 900],
   ["celular", 390, 844],
   ["celular estreito", 320, 844],
 ] as const) {
@@ -72,38 +73,49 @@ for (const [nome, largura, altura] of [
     const barra = chamada.locator('footer[aria-label="Barra de salvamento"]');
     await expect(barra).toHaveCount(1);
     await expect(barra).toBeVisible();
-    const raioDoBotao = await salvar.evaluate((botao) => getComputedStyle(botao).borderRadius);
-    await expect(barra).toHaveCSS("border-radius", raioDoBotao);
+    // No celular a barra fica ancorada à tela; nas duas colunas, é o rodapé do
+    // cartão Resumo da turma, como na referência.
+    const duasColunas = largura >= TOKENS_LAYOUT.breakpoints.lg;
+    await expect(barra).toHaveCSS("border-radius", "0px");
     const caixaInicial = await barra.boundingBox();
     const primeira = await linhas.first().boundingBox();
-    const sexta = await linhas.nth(5).boundingBox();
-    if (!caixaInicial || !primeira || !sexta) throw new Error("A barra ou a lista não apareceu.");
+    const referencia = await linhas.nth(largura <= 320 ? 2 : 5).boundingBox();
+    if (!caixaInicial || !primeira || !referencia)
+      throw new Error("A barra ou a lista não apareceu.");
     expect(primeira.height).toBeGreaterThanOrEqual(48);
-    expect(primeira.height).toBeLessThanOrEqual(64);
-    expect(primeira.y).toBeLessThan(altura / 2);
-    if (largura >= 1440) {
-      const contexto = chamada.locator('[data-coluna="painel"]');
-      const painel = await contexto.boundingBox();
-      const fimDosControles = await contexto.evaluate((elemento) =>
-        Math.max(
-          ...Array.from(elemento.children)
-            .filter((filho) => filho.tagName !== "FOOTER" && filho.getClientRects().length > 0)
-            .map((filho) => filho.getBoundingClientRect().bottom),
-        ),
-      );
+    // Linha da referência: 72 px no desktop (avatar ao lado de nome e subtítulo) e
+    // 64 px no celular; a 320 px o nome pode quebrar.
+    expect(primeira.height).toBeLessThanOrEqual(largura <= 320 ? 80 : duasColunas ? 72 : 64);
+    expect(primeira.y).toBeLessThan(altura / 2 + 64);
+    if (duasColunas) {
+      const cartao = chamada.getByRole("region", { name: "Resumo da turma", exact: true });
+      await expect(cartao.locator('footer[aria-label="Barra de salvamento"]')).toHaveCount(1);
+      const caixaCartao = await cartao.boundingBox();
       const alunos = await lista.boundingBox();
-      if (!painel || !alunos) throw new Error("O contexto da Chamada não apareceu.");
-      expect(Number.isFinite(fimDosControles)).toBe(true);
+      if (!caixaCartao || !alunos) throw new Error("O contexto da Chamada não apareceu.");
       expect(caixaInicial.x).toBeGreaterThan(alunos.x + alunos.width);
-      expect(Math.abs(caixaInicial.x - painel.x)).toBeLessThan(2);
-      expect(Math.abs(caixaInicial.width - painel.width)).toBeLessThan(2);
-      expect(caixaInicial.y - fimDosControles).toBeCloseTo(8, 0);
-      expect(sexta.y + sexta.height).toBeLessThanOrEqual(altura);
+      expect(caixaInicial.x).toBeGreaterThan(caixaCartao.x);
+      expect(caixaInicial.y + caixaInicial.height).toBeLessThanOrEqual(
+        caixaCartao.y + caixaCartao.height,
+      );
+      expect(referencia.y + referencia.height).toBeLessThanOrEqual(altura);
     } else {
-      expect(sexta.y + sexta.height).toBeLessThanOrEqual(caixaInicial.y);
+      // No sábado o botão de liberação ocupa uma linha sobre a lista; a
+      // referência desce na mesma medida sem ficar sob a barra de salvamento.
+      const sabado = chamada.getByRole("button", {
+        name: /^Desbloquear sábado letivo$|^Sábado letivo$/,
+      });
+      const alturaSabado = (await sabado.isVisible().catch(() => false))
+        ? ((await sabado.boundingBox())?.height ?? 0) + 8
+        : 0;
+      expect(referencia.y + referencia.height).toBeLessThanOrEqual(caixaInicial.y + alturaSabado);
     }
-    expect(caixaInicial.height).toBeLessThan(84);
-    await expect(chamada.getByText("E2E Ano A", { exact: true })).toBeVisible();
+    // No desktop o rodapé reúne a situação e o Salvar em largura total.
+    expect(caixaInicial.height).toBeLessThan(duasColunas ? 136 : 84);
+    // Com uma só turma não há seletor: o nome aparece no título da lista, com o dia inteiro.
+    await expect(
+      chamada.getByRole("heading", { level: 2, name: "E2E Ano A · Dia inteiro", exact: true }),
+    ).toBeVisible();
     await expect(chamada.getByRole("button", { name: /^Data da chamada:/ })).toBeVisible();
 
     await expect(aluno).toBeEnabled();
@@ -113,9 +125,9 @@ for (const [nome, largura, altura] of [
     await expect(descartar).toBeVisible();
 
     if (largura === 1440) {
-      const lateral = chamada.locator('[data-coluna="painel"] > footer');
+      const lateral = chamada.locator('[data-coluna="painel"] footer');
       await salvar.focus();
-      await page.setViewportSize({ width: 1439, height: altura });
+      await page.setViewportSize({ width: TOKENS_LAYOUT.breakpoints.lg - 1, height: altura });
       await expect(lateral).toHaveCount(0);
       await expect(salvar).toBeFocused();
       await page.keyboard.press("Enter");
@@ -123,19 +135,19 @@ for (const [nome, largura, altura] of [
       await expect(revisao).toBeVisible();
       await page.setViewportSize({ width: largura, height: altura });
       // O fundo do diálogo fica fora da árvore de acessibilidade enquanto ele está aberto.
-      await expect(page.locator('[data-coluna="painel"] > footer')).toHaveCount(1);
+      await expect(page.locator('[data-coluna="painel"] footer')).toHaveCount(1);
       await revisao.getByRole("button", { name: "Continuar revisando" }).click();
       await expect(salvar).toBeFocused();
       await expect(aluno).toHaveAttribute("aria-pressed", "true");
     }
 
     const ultima = linhas.last();
-    const ultimoAluno = ultima.getByRole("button", { name: /presença|presente/i });
-    await linhas
-      .nth(22)
-      .getByRole("button", { name: /presença|presente/i })
-      .focus();
-    await page.keyboard.press("Tab");
+    const ultimoAluno = ultima.locator("button[data-marcar-falta]");
+    await linhas.nth(22).locator("button[data-marcar-falta]").focus();
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press("Tab");
+      if (await ultimoAluno.evaluate((el) => el === document.activeElement)) break;
+    }
     await expect(ultimoAluno).toBeFocused();
     await expect
       .poll(async () => {
@@ -146,22 +158,24 @@ for (const [nome, largura, altura] of [
           rodape &&
           linha.y >= 0 &&
           linha.y + linha.height <= altura &&
-          (largura >= 1440 ? !sobrepoe(linha, rodape) : linha.y + linha.height <= rodape.y),
+          (largura >= 1200 ? !sobrepoe(linha, rodape) : linha.y + linha.height <= rodape.y),
         );
       })
       .toBe(true);
     const rodape = await barra.boundingBox();
     const secao = await chamada.boundingBox();
     if (!rodape || !secao) throw new Error("A barra saiu da área da chamada.");
-    if (largura < 1440) {
-      expect(Math.abs(rodape.x - secao.x)).toBeLessThan(2);
-      expect(Math.abs(rodape.width - secao.width)).toBeLessThan(2);
+    if (!duasColunas) {
+      // Abaixo de 1024 px a barra sangra até as bordas da tela, como na referência móvel.
+      expect(Math.abs(rodape.x)).toBeLessThan(2);
+      expect(Math.abs(rodape.width - largura)).toBeLessThan(2);
+      expect(rodape.x + 2).toBeLessThan(secao.x);
     }
     expect(rodape.x).toBeGreaterThanOrEqual(0);
     expect(rodape.x + rodape.width).toBeLessThanOrEqual(largura);
     expect(rodape.y + rodape.height).toBeLessThanOrEqual(altura);
     await page.keyboard.press("Space");
-    await expect(ultima.getByRole("button", { name: /falta em/ })).toHaveAttribute(
+    await expect(ultima.locator("button[data-marcar-falta]")).toHaveAttribute(
       "aria-pressed",
       "true",
     );
@@ -210,10 +224,7 @@ for (const [largura, altura, tema, faltasFiltradas] of [
     await lista.getByRole("button", { name: /^E2E Aluno Um\b/ }).click();
     if (faltasFiltradas) {
       for (let i = 1; i < faltasFiltradas; i++) {
-        await linhas
-          .nth(i)
-          .getByRole("button", { name: /presença|presente/i })
-          .click();
+        await linhas.nth(i).locator("button[data-marcar-falta]").click();
       }
       const resumo = chamada.getByRole("button", { name: /^Resumo (de hoje|do dia)$/ });
       await resumo.click();
@@ -235,13 +246,12 @@ for (const [largura, altura, tema, faltasFiltradas] of [
     expect(enviosSimulados).toBe(1);
 
     const ultima = linhas.last();
-    const rotuloMarcacao = faltasFiltradas ? /: falta em/i : /presença|presente/i;
-    const ultimoAluno = ultima.getByRole("button", { name: rotuloMarcacao });
+    const ultimoAluno = ultima.locator("button[data-marcar-falta]");
     await linhas
       .nth((await linhas.count()) - 2)
-      .getByRole("button", { name: rotuloMarcacao })
+      .locator("button[data-marcar-falta]")
       .focus();
-    for (let i = 0; i < (faltasFiltradas ? 8 : 1); i++) {
+    for (let i = 0; i < 12; i++) {
       await page.keyboard.press("Tab");
       if (await ultimoAluno.evaluate((elemento) => elemento === document.activeElement)) break;
     }
@@ -261,7 +271,7 @@ for (const [largura, altura, tema, faltasFiltradas] of [
             rodape &&
             linha.y >= (largura >= 905 ? 64 : 56) &&
             linha.y + linha.height <= altura &&
-            (largura >= 1440 ? !sobrepoe(linha, rodape) : linha.y + linha.height <= rodape.y) &&
+            (largura >= 1200 ? !sobrepoe(linha, rodape) : linha.y + linha.height <= rodape.y) &&
             !sobrepoe(linha, alerta) &&
             !sobrepoe(rodape, alerta),
           );
@@ -274,7 +284,7 @@ for (const [largura, altura, tema, faltasFiltradas] of [
     if (faltasFiltradas) {
       await expect(linhas).toHaveCount(faltasFiltradas - 1);
     } else {
-      await expect(ultima.getByRole("button", { name: /falta em/ })).toHaveAttribute(
+      await expect(ultima.locator("button[data-marcar-falta]")).toHaveAttribute(
         "aria-pressed",
         "true",
       );

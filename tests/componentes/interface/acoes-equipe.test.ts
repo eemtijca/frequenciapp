@@ -1,5 +1,5 @@
 // Verifica a apresentação e a confirmação das ações da equipe no navegador.
-import { chromium, type Browser } from "@playwright/test";
+import { chromium, expect as expectTela, type Browser } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { conferirRegistrosEmpilhados } from "../../apoio/linhas-cadastros";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
@@ -39,7 +39,10 @@ it.each([320, 390])("Revisão 5C: registros consecutivos da Equipe a %i px", asy
       const linha = page.getByRole("row").filter({ hasText: email });
       return {
         linha,
-        editar: linha.getByRole("button", { name: `Editar conta de ${nome}`, exact: true }),
+        editar: linha.getByRole("button", {
+          name: nome === "Direção" ? `Editar conta de ${nome}` : `Ações de ${nome}`,
+          exact: true,
+        }),
       };
     });
     for (const { editar } of registros) await editar.waitFor();
@@ -79,16 +82,18 @@ it("5C: a 320 px a conta longa e suas ações cabem e cancelar não grava", asyn
       });
     });
     await page.goto(servidor.url);
-    const editar = page.getByRole("button", { name: `Editar conta de ${nome}`, exact: true });
-    await editar.waitFor();
+    const gatilho = page.getByRole("button", { name: `Ações de ${nome}`, exact: true });
+    await expectTela(gatilho).toBeVisible();
     const painel = page.getByRole("main");
     const conta = page.getByRole("row").filter({ hasText: email });
     expect(await conta.getByText("Coordenação", { exact: true }).isVisible()).toBe(true);
     expect(await conta.getByText("desativada", { exact: true }).isVisible()).toBe(true);
     expect(await page.getByText("Você", { exact: true }).isVisible()).toBe(true);
-    expect(
-      await page.getByRole("button", { name: /(?:Desativar|Excluir) conta de Direção/ }).count(),
-    ).toBe(0);
+    const propria = page.getByRole("row").filter({ hasText: "direcao@escola.exemplo" });
+    await expectTela(propria.getByRole("button")).toHaveCount(1);
+    await expectTela(
+      propria.getByRole("button", { name: "Editar conta de Direção" }),
+    ).toBeVisible();
     for (const texto of [nome, email]) {
       const leitura = await conta.getByText(texto, { exact: true }).evaluate((el) => {
         const faixa = document.createRange();
@@ -112,24 +117,32 @@ it("5C: a 320 px a conta longa e suas ações cabem e cancelar não grava", asyn
       }),
     ).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
-    for (const botao of [
-      editar,
-      ...(await conta.getByRole("button", { name: /^(Reativar|Excluir) conta/ }).all()),
-    ]) {
-      const caixa = await botao.boundingBox();
-      expect(caixa?.width).toBeGreaterThanOrEqual(48);
-      expect(caixa?.height).toBeGreaterThanOrEqual(48);
-      expect(caixa && caixa.x >= 0 && caixa.x + caixa.width <= 320).toBe(true);
+    await expectTela(conta.getByRole("button")).toHaveCount(1);
+    const caixa = await gatilho.boundingBox();
+    expect(caixa?.width).toBeGreaterThanOrEqual(48);
+    expect(caixa?.height).toBeGreaterThanOrEqual(48);
+    expect(caixa && caixa.x >= 0 && caixa.x + caixa.width <= 320).toBe(true);
+    await gatilho.focus();
+    expect(await gatilho.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+    await page.keyboard.press("Enter");
+    const menu = page.getByRole("menu", { name: `Ações de ${nome}`, exact: true });
+    const itens = menu.getByRole("menuitem");
+    await expectTela(itens).toHaveCount(3);
+    for (const [i, nome] of ["Editar", "Reativar", "Excluir"].entries()) {
+      await expectTela(itens.nth(i)).toHaveAccessibleName(nome);
     }
-    await editar.focus();
-    expect(await editar.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+    await expectTela(menu.getByRole("menuitem", { name: "Editar", exact: true })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expectTela(gatilho).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expectTela(menu.getByRole("menuitem", { name: "Editar", exact: true })).toBeFocused();
     await page.keyboard.press("Enter");
     const dialogo = page.getByRole("dialog", { name: `Editar ${nome}` });
     const campo = dialogo.getByLabel("E-mail de acesso");
     expect(await campo.inputValue()).toBe(email);
     await campo.fill("mudanca@escola.exemplo");
     await page.keyboard.press("Escape");
-    await expect.poll(() => editar.evaluate((el) => document.activeElement === el)).toBe(true);
+    await expectTela(gatilho).toBeFocused();
     expect(chamadas).toEqual(["GET /api/usuarios"]);
   } finally {
     await page.close();
@@ -168,35 +181,114 @@ for (const tema of ["light", "dark"] as const) {
         (valor) => document.documentElement.setAttribute("data-mui-color-scheme", valor),
         tema,
       );
-      const excluir = page.getByRole("button", { name: "Excluir conta de Demo" });
-      await excluir.waitFor({ timeout: 90000 });
+      const gatilho = page.getByRole("button", { name: "Ações de Demo", exact: true });
+      await gatilho.waitFor({ timeout: 90000 });
       await page.mouse.move(0, 0);
-      const acoes = [
-        page.getByRole("button", { name: "Editar conta de Demo" }),
-        page.getByRole("button", { name: "Desativar conta de Demo" }),
-        excluir,
-      ];
-      for (const botao of acoes) {
-        expect(await botao.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(
-          "rgba(0, 0, 0, 0)",
-        );
-        const caixa = await botao.boundingBox();
-        expect(caixa?.width).toBeGreaterThanOrEqual(44);
-        expect(caixa?.height).toBeGreaterThanOrEqual(44);
-      }
+      await expectTela(gatilho).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      const caixa = await gatilho.boundingBox();
+      expect(caixa?.width).toBeGreaterThanOrEqual(48);
+      expect(caixa?.height).toBeGreaterThanOrEqual(48);
       const principal = page.getByRole("button", { name: "Nova conta" });
       expect(await principal.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(
         "rgba(0, 0, 0, 0)",
       );
-      await excluir.focus();
-      expect(await excluir.evaluate((el) => document.activeElement === el)).toBe(true);
+      await gatilho.focus();
       await page.keyboard.press("Enter");
-      const dialogo = page.getByRole("alertdialog");
-      await dialogo.getByRole("button", { name: "Cancelar" }).click();
+      const menu = page.getByRole("menu", { name: "Ações de Demo", exact: true });
+      const itens = menu.getByRole("menuitem");
+      await expectTela(itens).toHaveCount(3);
+      for (const [i, nome] of ["Editar", "Desativar", "Excluir"].entries()) {
+        await expectTela(itens.nth(i)).toHaveAccessibleName(nome);
+      }
+      const excluir = menu.getByRole("menuitem", { name: "Excluir", exact: true });
+      await page.keyboard.press("End");
+      await expectTela(excluir).toBeFocused();
+      await page.keyboard.press("Enter");
+      const dialogo = page.getByRole("alertdialog", { name: "Excluir a conta de Demo?" });
+      const cancelar = dialogo.getByRole("button", { name: "Cancelar" });
+      await expectTela(cancelar).toBeFocused();
+      await cancelar.click();
       expect(alteracoes).toBe(0);
-      await expect.poll(() => excluir.isVisible()).toBe(true);
+      await expectTela(gatilho).toBeFocused();
     } finally {
       await page.close();
     }
   }, 120000);
 }
+
+it("o último administrador ativo não pode ser desativado ou excluído pelo menu", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.route("**/api/usuarios", (rota) =>
+      rota.fulfill({
+        json: {
+          usuarios: [
+            {
+              id: "outro-admin",
+              nome: "Outro admin",
+              email: "outro@escola.exemplo",
+              papel: "ADMIN",
+              ativo: true,
+            },
+          ],
+        },
+      }),
+    );
+    await page.goto(servidor.url);
+    await page.getByRole("button", { name: "Ações de Outro admin", exact: true }).click();
+    const menu = page.getByRole("menu", { name: "Ações de Outro admin", exact: true });
+    await expectTela(menu.getByRole("menuitem", { name: "Editar", exact: true })).toBeEnabled();
+    for (const nome of ["Desativar", "Excluir"]) {
+      const item = menu.getByRole("menuitem", { name: nome, exact: true });
+      await expectTela(item).toBeDisabled();
+      await expectTela(item).toHaveAccessibleDescription(
+        "A escola precisa de ao menos um administrador ativo.",
+      );
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+it("bloqueia as ações de estado da conta ocupada e preserva o foco na releitura", async () => {
+  const page = await browser.newPage();
+  const pausa = Promise.withResolvers<void>();
+  const conta = { id: "coord", nome: "Demo", email: "demo@escola.exemplo", papel: "COORDENACAO" };
+  let ativo = true;
+  const alteracoes: unknown[] = [];
+  try {
+    await page.route("**/api/usuarios", (rota) =>
+      rota.fulfill({ json: { usuarios: [{ ...conta, ativo }] } }),
+    );
+    await page.route("**/api/usuarios/coord", async (rota) => {
+      const pedido = rota.request();
+      alteracoes.push({ metodo: pedido.method(), corpo: pedido.postDataJSON() });
+      await pausa.promise;
+      ativo = false;
+      await rota.fulfill({ json: { usuario: { ...conta, ativo } } });
+    });
+    await page.goto(servidor.url);
+    const gatilho = page.getByRole("button", { name: "Ações de Demo", exact: true });
+    const menu = page.getByRole("menu", { name: "Ações de Demo", exact: true });
+    await gatilho.click();
+    await menu.getByRole("menuitem", { name: "Desativar", exact: true }).click();
+    await expect.poll(() => alteracoes).toEqual([{ metodo: "PATCH", corpo: { ativo: false } }]);
+    await expectTela(gatilho).toBeFocused();
+    await page.keyboard.press("Enter");
+    for (const nome of ["Desativar", "Excluir"]) {
+      await expectTela(menu.getByRole("menuitem", { name: nome, exact: true })).toBeDisabled();
+    }
+    await expectTela(menu.getByRole("menuitem", { name: "Editar", exact: true })).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expectTela(gatilho).toBeFocused();
+    pausa.resolve();
+    await expectTela(page.getByText("desativada", { exact: true })).toBeVisible();
+    await expectTela(gatilho).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expectTela(menu.getByRole("menuitem", { name: "Reativar", exact: true })).toBeEnabled();
+    expect(alteracoes).toHaveLength(1);
+  } finally {
+    pausa.resolve();
+    await page.close();
+  }
+});

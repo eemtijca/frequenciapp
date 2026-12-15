@@ -2,12 +2,12 @@
 
 // Botão único para reorganizar a chamada de todas as turmas, com confirmação.
 import { useState } from "react";
-import SortByAlphaRoundedIcon from "@mui/icons-material/SortByAlphaRounded";
 import { Botao } from "@/components/ui/mui/botao";
 import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
 import { corpoJson, pedir } from "@/lib/api-cliente";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { useAcaoUnica } from "@/lib/use-acao-unica";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 export function DialogoOrdenarTurmas({
   disabled,
@@ -46,7 +46,7 @@ export function DialogoOrdenarTurmas({
     <>
       <Botao
         variante="contorno"
-        icone={<SortByAlphaRoundedIcon />}
+        icone={<Simbolo nome="sort_by_alpha" />}
         disabled={disabled || executando}
         onClick={() => setAberto(true)}
       >

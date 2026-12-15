@@ -114,7 +114,7 @@ export function Selecionar({
       sx={(tema) => ({
         minHeight: TOKENS_LAYOUT.campo.medio,
         borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
-        "& .MuiSelect-select": { minHeight: 0, py: 2 },
+        "& .MuiSelect-select": { minHeight: 0, paddingBlock: "8px" },
         ...((quebrarRotuloSelecionado || rotuloEmUmaLinha) && {
           // A especificidade extra reserva o espaço do indicador no Select outlined.
           "&& .MuiSelect-select.MuiSelect-select": {

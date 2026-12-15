@@ -91,7 +91,7 @@ test("cada cartão do Painel mostra o gráfico e a cobertura do próprio escopo"
   await expect(pendente("E2E Painel Dois A")).toBeVisible();
 
   await rolarAteGrafico(page, "E2E Painel Um");
-  await expect(page.getByRole("heading", { name: "E2E Painel Um", exact: true })).toBeVisible();
+  await expect(page.getByRole("article", { name: /: E2E Painel Um$/ })).toBeVisible();
   // Série com aluno remanejado: o gráfico pela turma original vem logo abaixo.
   await expect(
     page.getByRole("heading", { name: "E2E Painel Um por turma original" }),
@@ -103,7 +103,7 @@ test("cada cartão do Painel mostra o gráfico e a cobertura do próprio escopo"
 
   // Série sem remanejamento: um gráfico só.
   await rolarAteGrafico(page, "E2E Painel Dois");
-  await expect(page.getByRole("heading", { name: "E2E Painel Dois", exact: true })).toBeVisible();
+  await expect(page.getByRole("article", { name: /: E2E Painel Dois$/ })).toBeVisible();
   await expect(page.getByRole("article").getByText("por turma original")).toHaveCount(0);
 
   await rolarAteGrafico(page, "Desistentes");
@@ -258,7 +258,7 @@ test("a faixa aceita teclado e mantém o cartão ao mudar a largura", async ({ p
   await expect(cartao).toBeVisible();
   await faixa.focus();
   await faixa.press("Home");
-  await expect(page.getByRole("heading", { name: "Toda a escola", exact: true })).toBeVisible();
+  await expect(page.getByRole("article", { name: /: Toda a escola$/ })).toBeVisible();
   await faixa.press("ArrowRight");
   await expect(page.getByRole("article", { name: /: Toda a escola$/ })).toHaveCount(0);
 });
@@ -354,10 +354,14 @@ test("no celular, as setas acima dos cartões percorrem os gráficos e respeitam
   await aguardarHidratacao(page);
   await trocarVisao(page, "Painel", "painel");
   const painelAtivo = page.locator('[data-pager="principal"] > section:not([hidden])');
-  const total = await painelAtivo.getByRole("article", { includeHidden: true }).count();
   const anterior = painelAtivo.getByRole("button", { name: "Gráfico anterior", exact: true });
   const proximo = painelAtivo.getByRole("button", { name: "Próximo gráfico", exact: true });
   const faixa = painelAtivo.getByRole("group", { name: "Cartões de gráficos" });
+  // A faixa anuncia o total; os cartões ainda não visitados não montam no DOM.
+  const primeiro = faixa.getByRole("article", { name: /^1 de \d+: Toda a escola$/ });
+  await expect(primeiro).toBeVisible();
+  const total = Number(/^1 de (\d+):/.exec((await primeiro.getAttribute("aria-label")) ?? "")?.[1]);
+  expect(total).toBeGreaterThan(1);
   await expect(anterior).toBeDisabled();
   // Ficam acima dos cartões e dentro da tela, sem cobrir os textos.
   const [caixaAnterior, caixaProximo, caixaFaixa] = await Promise.all([
@@ -373,6 +377,9 @@ test("no celular, as setas acima dos cartões percorrem os gráficos e respeitam
     (caixaFaixa?.y ?? 0) + 1,
   );
   expect((caixaProximo?.x ?? -1) + (caixaProximo?.width ?? Infinity)).toBeLessThanOrEqual(largura);
+  // A faixa pode começar abaixo da dobra; o teste verifica a navegação horizontal,
+  // não a posição vertical da página.
+  await faixa.scrollIntoViewIfNeeded();
   for (let posicao = 2; posicao <= total; posicao += 1) {
     await proximo.click();
     await expect(
@@ -493,7 +500,10 @@ test.describe("infrequência do dia", () => {
     await expect(resumo.getByText("Sem dados", { exact: true })).toHaveCount(0);
     await expect(barra).toHaveAttribute("aria-valuenow", "0");
     await expect(barra).toHaveAttribute("aria-valuetext", /0% de infrequência, dentro do esperado/);
+    await expect(resumo.getByText("Esperado", { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 900 });
     await expect(resumo.getByText("Dentro do esperado", { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 780 });
 
     estado = "feriado";
     await page.getByRole("button", { name: "Dia seguinte", exact: true }).click();
@@ -501,8 +511,8 @@ test.describe("infrequência do dia", () => {
     await expect(resumo.getByText(nomeFeriado, { exact: true })).toBeVisible();
     const cobertura = page.getByRole("group", { name: "Cobertura do dia" });
     await expect(cobertura.getByText(nomeFeriado, { exact: true })).toBeVisible();
-    const iconeInfrequencia = resumo.locator("svg").first().locator("xpath=..");
-    const iconeCobertura = cobertura.locator("svg").first().locator("xpath=..");
+    const iconeInfrequencia = resumo.locator("[data-simbolo]").first();
+    const iconeCobertura = cobertura.locator("[data-simbolo]").first();
     const [estiloInfrequencia, estiloCobertura] = await Promise.all(
       [iconeInfrequencia, iconeCobertura].map((elemento) =>
         elemento.evaluate((no) => {

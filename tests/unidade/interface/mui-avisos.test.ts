@@ -143,16 +143,17 @@ describe("restrições estáticas dos avisos", () => {
     expect(fonte).toContain("export function limparAvisos");
   });
 
-  it("limita a fila, posiciona acima da barra de ações e não usa o Sonner", () => {
+  it("limita a fila, posiciona os toasts e não usa o Sonner", () => {
     expect(fonte).toContain("LIMITE_AVISOS = 3");
-    expect(fonte).toContain('anchorOrigin={{ vertical: "bottom", horizontal: "right" }}');
-    expect(fonte).toContain("DESLOCAMENTO_CELULAR = 84");
+    expect(fonte).toContain('position="bottom-right"');
+    expect(fonte).toContain("react-toastify");
+    expect(fonte).toContain("ToastContainer");
     expect(fonte).toContain("aria-live");
     expect(fonte).toContain("Tentar novamente");
-    expect(fonte).toContain("Snackbar");
+    expect(fonte).not.toContain("Snackbar");
     expect(fonte).toContain("Alert");
     expect(fonte).not.toContain("sonner");
-    expect(fonte).not.toContain("className=");
+    expect(fonte).not.toContain('className="');
     expect(fonte).not.toContain("@ts-ignore");
     expect(fonte).not.toMatch(/\bany\b/);
   });

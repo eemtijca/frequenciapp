@@ -300,8 +300,10 @@ it.each([
       await esperar(botaoSalvar).toBeDisabled();
       await esperar(marca).toHaveAttribute("aria-pressed", "false");
       expect(await lerRascunho()).toEqual([[]]);
-      await page.getByRole("button", { name: "Recarregar versão salva" }).click();
-      await esperar(marca).toHaveAttribute("aria-pressed", "true");
+      const recarregar = page.getByRole("button", { name: "Recarregar versão salva" });
+      await esperar(recarregar).toBeEnabled();
+      await recarregar.click();
+      await esperar(marca).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
       expect(leiturasDaChamada).toBe(2);
     } else {
       await esperar(page.getByRole("button", { name: /^Desbloquear chamada/ })).toBeVisible();
@@ -379,7 +381,7 @@ it("verifica antes de gravar, mantém o rascunho ao cancelar e confirma sem moti
         const range = document.createRange();
         range.selectNodeContents(botao);
         const limites = botao.getBoundingClientRect();
-        const dialogo = botao.closest(".MuiDialog-paper")?.getBoundingClientRect();
+        const dialogo = botao.closest("dialog:modal")?.getBoundingClientRect();
         if (!dialogo) throw new Error("Revisão ausente");
         const caixas = Array.from(range.getClientRects());
         return {
@@ -517,7 +519,8 @@ function conferirMedidaControle(medida: MedidaControle) {
 
 async function conferirDesenhoControle(botao: Locator) {
   await botao.waitFor({ state: "visible" });
-  conferirMedidaControle(await medirControle(botao));
+  const medida = await medirControle(botao);
+  conferirMedidaControle(medida);
 }
 
 /** Mantém o texto e os ícones do gatilho com contraste AA contra a superfície efetiva. */

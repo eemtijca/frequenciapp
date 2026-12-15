@@ -104,11 +104,11 @@ describe("testemunha do aviso", () => {
     expect(teste.resultado.avisoVisivel).toBe(false);
   });
 
-  it("exige o texto exato do aviso", () => {
+  it("aceita o aviso dentro do texto do toast", () => {
     const teste = montarTestemunha({ left: 10, top: 10, right: 90, bottom: 90 });
-    teste.aviso.textContent = "Configurações salvas. Outro aviso";
+    teste.aviso.textContent = "Configurações salvas.close";
     teste.emitir();
-    expect(teste.resultado.avisoVisivel).toBe(false);
+    expect(teste.resultado.avisoVisivel).toBe(true);
   });
 
   it.each(["touchstart", "pointerdown"])("registra evento confiável %s em Gestão", (tipo) => {

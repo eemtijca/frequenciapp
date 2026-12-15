@@ -111,6 +111,9 @@ test("migra a saída, confirma na Seduc e preserva a edição após remover a or
   await confirmar.click();
   await expect(confirmar).toBeChecked();
   await expect(linha.getByRole("status")).toContainText("Confirmado por");
+  await expect(
+    linha.getByRole("button", { name: `Ações de ${prefixo} Um`, exact: true }),
+  ).toHaveCount(0);
   await linha
     .getByRole("button", { name: `Editar frequência parcial de ${prefixo} Um`, exact: true })
     .click();
@@ -129,7 +132,10 @@ test("migra a saída, confirma na Seduc e preserva a edição após remover a or
   await turma.click();
   await page.getByRole("option", { name: `${prefixo} A`, exact: true }).click();
   await expect(linha.getByText("Presente · 1ª à 2ª aula", { exact: true })).toBeVisible();
+  await linha.getByRole("button", { name: `Ações de ${prefixo} Um`, exact: true }).click();
   await expect(
-    linha.getByRole("button", { name: `Remover frequência parcial de ${prefixo} Um`, exact: true }),
+    page
+      .getByRole("menu", { name: `Ações de ${prefixo} Um`, exact: true })
+      .getByRole("menuitem", { name: "Remover", exact: true }),
   ).toBeVisible();
 });

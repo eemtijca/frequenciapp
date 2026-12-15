@@ -11,7 +11,12 @@ export async function observarPortaoBi(page: Page) {
   return {
     rotulo: await alternar.getAttribute("aria-label"),
     controlaCampo: Boolean(id && (await alternar.getAttribute("aria-controls")) === id),
-    instrucaoGestao: await page.getByText("Use a chave criada na Gestão.", exato).isVisible(),
+    instrucaoGestao: await page
+      .getByText(
+        "Use a chave criada em Gestão › Configurações › Acesso e avisos › FrequenciBI.",
+        exato,
+      )
+      .isVisible(),
     repeticaoConta: await page
       .getByText(/Não é necessário entrar na conta do FrequenciApp/)
       .isVisible(),

@@ -3,14 +3,10 @@
 // Parâmetros de acesso no rascunho: validade da palavra-chave, sessão do
 // diretor, limites de tentativa, o que o diretor vê e o limite de risco.
 import { useState } from "react";
-import AccessTimeRoundedIcon from "@mui/icons-material/AccessTimeRounded";
-import LockRoundedIcon from "@mui/icons-material/LockRounded";
-import RemoveRedEyeRoundedIcon from "@mui/icons-material/RemoveRedEyeRounded";
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import Typography from "@mui/material/Typography";
-import type { SvgIconComponent } from "@mui/icons-material";
 import {
   CATEGORIAS_DIRETOR,
   FAIXAS_PARAMETROS,
@@ -24,21 +20,22 @@ import { Campo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
 import { Selo } from "@/components/ui/mui/selo";
 import SecaoConfiguracao from "./secao-configuracao";
+import { Simbolo, iconeSimbolo, type ComponenteSimbolo } from "../../ui/mui/simbolo";
 
 const GRUPOS = [
   {
     titulo: "Sessão e validade",
-    icone: AccessTimeRoundedIcon,
+    icone: iconeSimbolo("schedule"),
     campos: ["validadePalavraDias", "sessaoDiretorHoras"],
   },
   {
     titulo: "Segurança da entrada",
-    icone: LockRoundedIcon,
+    icone: iconeSimbolo("lock"),
     campos: ["tentativasPorOrigem", "tentativasPorLogin", "janelaMinutos"],
   },
 ] as const satisfies readonly {
   titulo: string;
-  icone: SvgIconComponent;
+  icone: ComponenteSimbolo;
   campos: readonly ParametroNumerico[];
 }[];
 
@@ -166,7 +163,7 @@ export default function SecaoAcessoDiretores({
         ))}
         <Box component="fieldset" sx={GRUPO}>
           <Typography component="legend" variant="subtitle2" sx={LEGENDA}>
-            <RemoveRedEyeRoundedIcon fontSize="small" aria-hidden="true" /> O que o diretor vê
+            <Simbolo nome="visibility" tamanho={18} /> O que o diretor vê
           </Typography>
           <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: { sm: "1fr 1fr" } }}>
             {CATEGORIAS_DIRETOR.map((categoria) => (

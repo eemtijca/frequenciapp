@@ -1,5 +1,6 @@
 // Customizações de componentes do tema, adaptadas dos templates oficiais
 // shared-theme e dashboard do MUI v9.5.0, sem nenhum pacote Pro.
+import type { KeyboardEvent } from "react";
 import { alpha, type Components, type Theme } from "@mui/material/styles";
 import { buttonBaseClasses } from "@mui/material/ButtonBase";
 import { chipClasses } from "@mui/material/Chip";
@@ -13,16 +14,26 @@ import { switchClasses } from "@mui/material/Switch";
 import { tabClasses } from "@mui/material/Tab";
 import { toggleButtonClasses } from "@mui/material/ToggleButton";
 import { toggleButtonGroupClasses } from "@mui/material/ToggleButtonGroup";
-import UnfoldMoreRoundedIcon from "@mui/icons-material/UnfoldMoreRounded";
 import { axisClasses, chartsGridClasses, legendClasses } from "@mui/x-charts";
 import type { ChartsComponents } from "@mui/x-charts/themeAugmentation";
-import { monthCalendarClasses, pickerDayClasses, yearCalendarClasses } from "@mui/x-date-pickers";
+import {
+  monthCalendarClasses,
+  pickerDayClasses,
+  pickersOutlinedInputClasses,
+  yearCalendarClasses,
+} from "@mui/x-date-pickers";
 import type { PickerComponents } from "@mui/x-date-pickers/themeAugmentation";
 import { azul, brand, cinza, laranja, verde, vermelho } from "./paleta";
 import { RAIOS, TOKENS_LAYOUT } from "./layout";
+import { obterRaizFlutuante } from "./camada-modal";
+import { cor } from "./sistema";
+import { ESPACO_PALAVRAS_PEQUENO } from "./tipografia";
+import { elementoSimbolo, iconeSimbolo } from "@/components/ui/mui/simbolo";
 
 const ANEL_FOCO = (tema: Theme) =>
   `${TOKENS_LAYOUT.campo.foco}px solid ${tema.vars.palette.primary.main}`;
+/** Em cores forçadas, o anel usa a cor de destaque do sistema e fica mais espesso. */
+const ANEL_FOCO_FORCADO = "3px solid Highlight";
 
 const inputs: Components<Theme> = {
   MuiButtonBase: {
@@ -39,10 +50,12 @@ const inputs: Components<Theme> = {
         [`&.${buttonBaseClasses.focusVisible}`]: {
           outline: ANEL_FOCO(theme),
           outlineOffset: 2,
+          "@media (forced-colors: active)": { outline: ANEL_FOCO_FORCADO },
         },
         "&[data-dia]:focus-visible": {
           outline: ANEL_FOCO(theme),
           outlineOffset: 2,
+          "@media (forced-colors: active)": { outline: ANEL_FOCO_FORCADO },
         },
       }),
     },
@@ -118,7 +131,7 @@ const inputs: Components<Theme> = {
             props: { variant: "outlined" },
             style: {
               color: theme.vars.palette.text.primary,
-              border: `1px solid ${cinza[200]}`,
+              border: `1px solid ${theme.vars.palette.bordaControle}`,
               backgroundColor: alpha(cinza[50], 0.3),
               "&:hover": {
                 backgroundColor: cinza[100],
@@ -297,7 +310,15 @@ const inputs: Components<Theme> = {
         },
         "&.MuiInputBase-multiline": { height: "auto", padding: 0 },
         [`&.${inputBaseClasses.sizeSmall} .${outlinedInputClasses.input}`]: {
-          padding: "9px 12px",
+          paddingBlock: "7px",
+        },
+        // Em telas de toque, a caixa inteira vira alvo de 48 dp; com ponteiro fino, vale a medida da referência.
+        // O próprio controle (entrada ou combobox) chega a 48 px; a borda fica por fora.
+        "@media (pointer: coarse)": {
+          "&&:not(.MuiInputBase-multiline)": { minHeight: TOKENS_LAYOUT.alvoToque },
+          [`&&:not(.MuiInputBase-multiline) .${outlinedInputClasses.input}`]: {
+            paddingBlock: "13px",
+          },
         },
         ...theme.applyStyles("dark", {
           "&:hover:not(.Mui-error, .Mui-focused, .Mui-disabled) .MuiOutlinedInput-notchedOutline": {
@@ -323,7 +344,7 @@ const inputs: Components<Theme> = {
         ],
       }),
       input: ({ theme }) => ({
-        padding: "16px 16px",
+        padding: "8px 12px",
         ...theme.typography.body1,
       }),
       notchedOutline: { borderWidth: 1 },
@@ -341,6 +362,7 @@ const inputs: Components<Theme> = {
     styleOverrides: {
       root: ({ theme }) => ({
         ...theme.typography.caption,
+        fontWeight: 600,
         "&:not(.MuiInputLabel-root)": { marginBottom: 8 },
       }),
     },
@@ -363,7 +385,8 @@ const inputs: Components<Theme> = {
   },
   MuiSelect: {
     defaultProps: {
-      IconComponent: UnfoldMoreRoundedIcon,
+      // Seta para baixo, como nos seletores da referência.
+      IconComponent: iconeSimbolo("expand_more"),
     },
     styleOverrides: {
       root: ({ theme }) => ({
@@ -380,7 +403,35 @@ const inputs: Components<Theme> = {
     },
   },
   MuiAutocomplete: {
+    defaultProps: {
+      clearIcon: elementoSimbolo("close", { tamanho: 20 }),
+      popupIcon: elementoSimbolo("expand_more"),
+    },
     styleOverrides: {
+      // Mesmo recuo do texto, seta e cor do Select, para os dois lado a lado não destoarem.
+      // Sem o respiro vertical extra, a altura sai da mesma regra dos demais campos (40 px; 48 no toque).
+      root: {
+        "& .MuiOutlinedInput-root": { paddingLeft: 12, paddingBlock: 0 },
+        "& .MuiOutlinedInput-root .MuiAutocomplete-input": { paddingLeft: 0 },
+        // A seta fica a 7 px da borda, como o ícone do Select; os botões de ícone
+        // do tema (40 px) afastavam a seta 10 px para dentro.
+        "& .MuiOutlinedInput-root .MuiAutocomplete-endAdornment": { right: 7 },
+      },
+      popupIndicator: {
+        color: cinza[500],
+        width: "auto",
+        height: "auto",
+        minWidth: 0,
+        minHeight: 0,
+        padding: 2,
+      },
+      clearIndicator: {
+        width: "auto",
+        height: "auto",
+        minWidth: 0,
+        minHeight: 0,
+        padding: 4,
+      },
       paper: ({ theme }) => ({
         marginTop: 4,
         borderRadius: theme.shape.borderRadius,
@@ -436,12 +487,18 @@ const dataDisplay: Components<Theme> = {
         minHeight: TOKENS_LAYOUT.navegacao,
         borderRadius: theme.shape.borderRadius,
         gap: 8,
-        opacity: 0.82,
+        opacity: 0.92,
         [`&.${listItemButtonClasses.selected}`]: {
           opacity: 1,
-          backgroundColor: alpha(brand[500], 0.14),
-          "&:hover": { backgroundColor: alpha(brand[500], 0.2) },
+          backgroundColor: "#D9F9E1",
+          "&:hover": { backgroundColor: "#C9F2D4" },
         },
+        ...theme.applyStyles("dark", {
+          [`&.${listItemButtonClasses.selected}`]: {
+            backgroundColor: "#314D3C",
+            "&:hover": { backgroundColor: "#3A5A46" },
+          },
+        }),
       }),
     },
   },
@@ -481,6 +538,9 @@ const dataDisplay: Components<Theme> = {
         [`& .${chipClasses.label}`]: {
           fontWeight: 600,
           fontSize: theme.typography.caption.fontSize,
+          // Mesmo acréscimo entre palavras dos papéis pequenos: em 12 px e peso 600,
+          // "Sem conexão" parecia uma palavra só.
+          wordSpacing: ESPACO_PALAVRAS_PEQUENO,
           paddingLeft: 10,
           paddingRight: 10,
         },
@@ -488,15 +548,15 @@ const dataDisplay: Components<Theme> = {
           {
             props: { color: "default" },
             style: {
-              borderColor: cinza[200],
-              backgroundColor: cinza[100],
-              [`& .${chipClasses.label}`]: { color: cinza[500] },
-              [`& .${chipClasses.icon}`]: { color: cinza[500] },
+              borderColor: "#C4C7C2",
+              backgroundColor: "#F1F5EF",
+              [`& .${chipClasses.label}`]: { color: "#3F4942" },
+              [`& .${chipClasses.icon}`]: { color: "#3F4942" },
               ...theme.applyStyles("dark", {
-                borderColor: cinza[700],
-                backgroundColor: cinza[800],
-                [`& .${chipClasses.label}`]: { color: cinza[300] },
-                [`& .${chipClasses.icon}`]: { color: cinza[300] },
+                borderColor: "#3F4942",
+                backgroundColor: "#1C211D",
+                [`& .${chipClasses.label}`]: { color: "#BFC9C0" },
+                [`& .${chipClasses.icon}`]: { color: "#BFC9C0" },
               }),
             },
           },
@@ -504,14 +564,14 @@ const dataDisplay: Components<Theme> = {
             props: { color: "success" },
             style: {
               borderColor: verde[200],
-              backgroundColor: verde[50],
-              [`& .${chipClasses.label}`]: { color: verde[500] },
-              [`& .${chipClasses.icon}`]: { color: verde[500] },
+              backgroundColor: verde[100],
+              [`& .${chipClasses.label}`]: { color: verde[800] },
+              [`& .${chipClasses.icon}`]: { color: verde[700] },
               ...theme.applyStyles("dark", {
                 borderColor: verde[800],
                 backgroundColor: verde[900],
-                [`& .${chipClasses.label}`]: { color: verde[300] },
-                [`& .${chipClasses.icon}`]: { color: verde[300] },
+                [`& .${chipClasses.label}`]: { color: verde[200] },
+                [`& .${chipClasses.icon}`]: { color: verde[400] },
               }),
             },
           },
@@ -519,14 +579,14 @@ const dataDisplay: Components<Theme> = {
             props: { color: "error" },
             style: {
               borderColor: vermelho[200],
-              backgroundColor: vermelho[50],
-              [`& .${chipClasses.label}`]: { color: vermelho[700] },
-              [`& .${chipClasses.icon}`]: { color: vermelho[700] },
+              backgroundColor: vermelho[100],
+              [`& .${chipClasses.label}`]: { color: vermelho[800] },
+              [`& .${chipClasses.icon}`]: { color: vermelho[600] },
               ...theme.applyStyles("dark", {
                 borderColor: vermelho[800],
                 backgroundColor: vermelho[900],
                 [`& .${chipClasses.label}`]: { color: vermelho[200] },
-                [`& .${chipClasses.icon}`]: { color: vermelho[200] },
+                [`& .${chipClasses.icon}`]: { color: vermelho[300] },
               }),
             },
           },
@@ -534,14 +594,14 @@ const dataDisplay: Components<Theme> = {
             props: { color: "warning" },
             style: {
               borderColor: laranja[200],
-              backgroundColor: laranja[50],
-              [`& .${chipClasses.label}`]: { color: laranja[700] },
+              backgroundColor: laranja[100],
+              [`& .${chipClasses.label}`]: { color: laranja[800] },
               [`& .${chipClasses.icon}`]: { color: laranja[700] },
               ...theme.applyStyles("dark", {
                 borderColor: laranja[800],
                 backgroundColor: laranja[900],
                 [`& .${chipClasses.label}`]: { color: laranja[200] },
-                [`& .${chipClasses.icon}`]: { color: laranja[200] },
+                [`& .${chipClasses.icon}`]: { color: laranja[300] },
               }),
             },
           },
@@ -549,14 +609,14 @@ const dataDisplay: Components<Theme> = {
             props: { color: "info" },
             style: {
               borderColor: azul[200],
-              backgroundColor: azul[50],
-              [`& .${chipClasses.label}`]: { color: azul[700] },
-              [`& .${chipClasses.icon}`]: { color: azul[700] },
+              backgroundColor: azul[100],
+              [`& .${chipClasses.label}`]: { color: azul[800] },
+              [`& .${chipClasses.icon}`]: { color: azul[600] },
               ...theme.applyStyles("dark", {
                 borderColor: azul[800],
                 backgroundColor: azul[900],
                 [`& .${chipClasses.label}`]: { color: azul[200] },
-                [`& .${chipClasses.icon}`]: { color: azul[200] },
+                [`& .${chipClasses.icon}`]: { color: azul[300] },
               }),
             },
           },
@@ -564,7 +624,7 @@ const dataDisplay: Components<Theme> = {
             props: { color: "primary" },
             style: {
               borderColor: brand[200],
-              backgroundColor: brand[50],
+              backgroundColor: brand[100],
               [`& .${chipClasses.label}`]: { color: brand[700] },
               ...theme.applyStyles("dark", {
                 borderColor: brand[800],
@@ -609,10 +669,13 @@ const dataDisplay: Components<Theme> = {
         "& .MuiTableCell-root": {
           height: TOKENS_LAYOUT.tabela.cabecalho,
           color: theme.vars.palette.text.secondary,
-          backgroundColor: theme.vars.palette.background.paper,
+          backgroundColor: "#F1F5EF",
           fontWeight: 600,
           whiteSpace: "nowrap",
         },
+        ...theme.applyStyles("dark", {
+          "& .MuiTableCell-root": { backgroundColor: "#181D19" },
+        }),
       }),
     },
   },
@@ -625,21 +688,39 @@ const dataDisplay: Components<Theme> = {
   },
   MuiTableRow: {
     styleOverrides: {
-      root: ({ theme }) => ({
-        "&:hover": { backgroundColor: theme.vars.palette.action.hover },
-        "&.Mui-selected": { backgroundColor: theme.vars.palette.action.selected },
-      }),
+      root: ({ theme }) => {
+        const camada = (cor: string) => ({ backgroundImage: `linear-gradient(${cor}, ${cor})` });
+        // O realce pinta as células por cima do fundo de cada uma: a coluna fixa, opaca,
+        // acompanha o resto da linha em vez de destoar dela.
+        return {
+          ".MuiTableBody-root > &:hover > .MuiTableCell-root": camada(
+            theme.vars.palette.action.hover,
+          ),
+          // O MUI pinta a própria linha com hover e seleção; aqui a cor fica só nas células.
+          "&.MuiTableRow-hover:hover, &.Mui-selected, &.Mui-selected:hover": {
+            backgroundColor: "transparent",
+          },
+          "&.Mui-selected > .MuiTableCell-root": camada(theme.vars.palette.action.selected),
+        };
+      },
     },
   },
   MuiTableCell: {
     styleOverrides: {
       root: ({ theme }) => ({
-        padding: TOKENS_LAYOUT.tabela.padding,
+        // No celular a célula segue a margem de 16 px da página. Só a variável muda por faixa,
+        // para o padding próprio de cada tabela, inclusive o das compactas, prevalecer.
+        "--tabela-padding-lateral": `${TOKENS_LAYOUT.tabela.padding}px`,
+        [theme.breakpoints.down("sm")]: {
+          "--tabela-padding-lateral": `${TOKENS_LAYOUT.tabela.paddingCelular}px`,
+        },
+        paddingBlock: TOKENS_LAYOUT.tabela.paddingVertical,
+        paddingInline: "var(--tabela-padding-lateral)",
         borderBottom: `1px solid ${theme.vars.palette.divider}`,
         fontSize: theme.typography.body1.fontSize,
         lineHeight: 1.45,
       }),
-      head: { fontWeight: 600 },
+      head: { fontWeight: 600, paddingBlock: TOKENS_LAYOUT.tabela.paddingCabecalho },
       sizeSmall: { padding: "8px 12px" },
     },
   },
@@ -673,6 +754,15 @@ const dataDisplay: Components<Theme> = {
 
 const feedback: Components<Theme> = {
   MuiAlert: {
+    defaultProps: {
+      iconMapping: {
+        success: elementoSimbolo("check_circle"),
+        error: elementoSimbolo("error"),
+        warning: elementoSimbolo("warning"),
+        info: elementoSimbolo("info"),
+      },
+      slots: { closeIcon: iconeSimbolo("close") },
+    },
     styleOverrides: {
       root: ({ theme }) => ({
         borderRadius: RAIOS.dialogo,
@@ -681,10 +771,10 @@ const feedback: Components<Theme> = {
           {
             props: { color: "success", variant: "standard" },
             style: {
-              backgroundColor: verde[50],
-              color: verde[700],
+              backgroundColor: verde[100],
+              color: verde[800],
               border: `1px solid ${verde[200]}`,
-              "& .MuiAlert-icon": { color: verde[600] },
+              "& .MuiAlert-icon": { color: verde[700] },
               ...theme.applyStyles("dark", {
                 backgroundColor: verde[900],
                 color: verde[200],
@@ -696,10 +786,10 @@ const feedback: Components<Theme> = {
           {
             props: { color: "error", variant: "standard" },
             style: {
-              backgroundColor: vermelho[50],
-              color: vermelho[700],
+              backgroundColor: vermelho[100],
+              color: vermelho[800],
               border: `1px solid ${vermelho[200]}`,
-              "& .MuiAlert-icon": { color: vermelho[500] },
+              "& .MuiAlert-icon": { color: vermelho[600] },
               ...theme.applyStyles("dark", {
                 backgroundColor: vermelho[900],
                 color: vermelho[200],
@@ -711,10 +801,10 @@ const feedback: Components<Theme> = {
           {
             props: { color: "warning", variant: "standard" },
             style: {
-              backgroundColor: laranja[50],
-              color: laranja[700],
+              backgroundColor: laranja[100],
+              color: laranja[800],
               border: `1px solid ${laranja[200]}`,
-              "& .MuiAlert-icon": { color: laranja[500] },
+              "& .MuiAlert-icon": { color: laranja[700] },
               ...theme.applyStyles("dark", {
                 backgroundColor: laranja[900],
                 color: laranja[200],
@@ -726,8 +816,8 @@ const feedback: Components<Theme> = {
           {
             props: { color: "info", variant: "standard" },
             style: {
-              backgroundColor: azul[50],
-              color: azul[700],
+              backgroundColor: azul[100],
+              color: azul[800],
               border: `1px solid ${azul[200]}`,
               "& .MuiAlert-icon": { color: azul[600] },
               ...theme.applyStyles("dark", {
@@ -779,27 +869,14 @@ const feedback: Components<Theme> = {
       },
     },
   },
-  MuiSnackbarContent: {
-    styleOverrides: {
-      root: ({ theme }) => ({
-        borderRadius: theme.shape.borderRadius,
-        backgroundColor: cinza[900],
-        color: cinza[50],
-        boxShadow: "var(--template-palette-baseShadow)",
-        ...theme.applyStyles("dark", {
-          backgroundColor: cinza[50],
-          color: cinza[900],
-        }),
-      }),
-    },
-  },
   MuiLinearProgress: {
     styleOverrides: {
       root: ({ theme }) => ({
         height: 8,
         borderRadius: 8,
         backgroundColor: cinza[200],
-        ...theme.applyStyles("dark", { backgroundColor: cinza[800] }),
+        // No escuro, cinza 800 é a própria cor do cartão e o trilho sumia.
+        ...theme.applyStyles("dark", { backgroundColor: cor.containerMaximo }),
       }),
     },
   },
@@ -810,16 +887,24 @@ const navigation: Components<Theme> = {
     styleOverrides: {
       root: ({ theme }) => ({
         minHeight: TOKENS_LAYOUT.botao.medio,
-        "@media (min-width: 600px)": { minHeight: TOKENS_LAYOUT.alvoToque },
+        [theme.breakpoints.up("sm")]: { minHeight: TOKENS_LAYOUT.alvoToque },
         borderRadius: theme.shape.borderRadius,
         padding: "6px 8px",
         [`&.${menuItemClasses.focusVisible}`]: { backgroundColor: "transparent" },
         [`&.${menuItemClasses.selected}`]: {
-          backgroundColor: alpha(brand[500], 0.14),
+          backgroundColor: "#D9F9E1",
           [`&.${menuItemClasses.focusVisible}`]: {
-            backgroundColor: alpha(brand[500], 0.2),
+            backgroundColor: "#C9F2D4",
           },
         },
+        ...theme.applyStyles("dark", {
+          [`&.${menuItemClasses.selected}`]: {
+            backgroundColor: "#314D3C",
+            [`&.${menuItemClasses.focusVisible}`]: {
+              backgroundColor: "#3A5A46",
+            },
+          },
+        }),
       }),
     },
   },
@@ -857,7 +942,7 @@ const navigation: Components<Theme> = {
         },
         "&:hover::before": { width: 0 },
         "&:focus-visible": {
-          outline: `3px solid ${brand[500]}`,
+          outline: ANEL_FOCO(theme),
           outlineOffset: 4,
           borderRadius: 2,
         },
@@ -868,8 +953,9 @@ const navigation: Components<Theme> = {
     styleOverrides: {
       paper: ({ theme }) => ({
         width: TOKENS_LAYOUT.gaveta,
-        backgroundColor: theme.vars.palette.background.default,
+        backgroundColor: "#F1F5EF",
         borderRight: `1px solid ${theme.vars.palette.divider}`,
+        ...theme.applyStyles("dark", { backgroundColor: "#181D19" }),
       }),
     },
   },
@@ -906,9 +992,9 @@ const navigation: Components<Theme> = {
       root: { minHeight: TOKENS_LAYOUT.alvoToque },
       indicator: ({ theme }) => ({
         height: 3,
-        backgroundColor: theme.vars.palette.grey[800],
+        backgroundColor: theme.vars.palette.primary.main,
         ...theme.applyStyles("dark", {
-          backgroundColor: theme.vars.palette.grey[200],
+          backgroundColor: theme.vars.palette.primary.main,
         }),
       }),
     },
@@ -929,14 +1015,14 @@ const navigation: Components<Theme> = {
           backgroundColor: cinza[100],
           borderColor: cinza[200],
         },
-        [`&.${tabClasses.selected}`]: { color: cinza[900] },
+        [`&.${tabClasses.selected}`]: { color: "#005232" },
         ...theme.applyStyles("dark", {
           "&:hover": {
             color: theme.vars.palette.text.primary,
             backgroundColor: cinza[800],
             borderColor: cinza[700],
           },
-          [`&.${tabClasses.selected}`]: { color: "#fff" },
+          [`&.${tabClasses.selected}`]: { color: "#8AD7A9" },
         }),
       }),
     },
@@ -953,14 +1039,13 @@ const surfaces: Components<Theme> = {
         backgroundColor: theme.vars.palette.background.default,
         border: `1px solid ${theme.vars.palette.divider}`,
         "&:before": { backgroundColor: "transparent" },
-        "&:not(:last-of-type)": { borderBottom: "none" },
-        "&:first-of-type": {
-          borderTopLeftRadius: theme.shape.borderRadius,
-          borderTopRightRadius: theme.shape.borderRadius,
-        },
-        "&:last-of-type": {
-          borderBottomLeftRadius: theme.shape.borderRadius,
-          borderBottomRightRadius: theme.shape.borderRadius,
+        // Só acordeões vizinhos formam grupo; um bloco seguinte de outro tipo não abre a borda.
+        borderRadius: theme.shape.borderRadius,
+        ".MuiAccordion-root + &": { borderTopLeftRadius: 0, borderTopRightRadius: 0 },
+        "&:has(+ .MuiAccordion-root)": {
+          borderBottom: "none",
+          borderBottomLeftRadius: 0,
+          borderBottomRightRadius: 0,
         },
       }),
     },
@@ -970,10 +1055,12 @@ const surfaces: Components<Theme> = {
       root: ({ theme }) => ({
         border: "none",
         borderRadius: theme.shape.borderRadius,
-        "&:hover": { backgroundColor: cinza[50] },
+        // Só com ponteiro que paira: no toque, o realce ficava preso depois do toque
+        // e parecia uma caixa dentro do cartão.
+        "@media (hover: hover)": { "&:hover": { backgroundColor: cinza[50] } },
         "&:focus-visible": { backgroundColor: "transparent" },
         ...theme.applyStyles("dark", {
-          "&:hover": { backgroundColor: cinza[800] },
+          "@media (hover: hover)": { "&:hover": { backgroundColor: cinza[800] } },
         }),
       }),
     },
@@ -992,7 +1079,10 @@ const surfaces: Components<Theme> = {
   MuiCard: {
     styleOverrides: {
       root: ({ theme }) => ({
-        padding: TOKENS_LAYOUT.cartao.padding,
+        // Só a variável muda por faixa, para o `padding` de cada tela prevalecer.
+        "--cartao-padding": `${TOKENS_LAYOUT.cartao.paddingCelular}px`,
+        [theme.breakpoints.up("sm")]: { "--cartao-padding": `${TOKENS_LAYOUT.cartao.padding}px` },
+        padding: "var(--cartao-padding)",
         borderRadius: TOKENS_LAYOUT.cartao.raio,
         backgroundColor: theme.vars.palette.background.paper,
         border: `1px solid ${theme.vars.palette.divider}`,
@@ -1020,20 +1110,34 @@ const surfaces: Components<Theme> = {
   },
   MuiSwitch: {
     styleOverrides: {
+      // Trilho de 44×24 com polegar de 20 px. Só o polegar se move;
+      // a área acionável fica contida nos 48×48 px do controle.
       root: {
-        width: 58,
+        width: 48,
         height: TOKENS_LAYOUT.alvoToque,
-        padding: "17px 12px",
+        padding: "12px 2px",
         overflow: "visible",
       },
       switchBase: ({ theme }) => ({
+        top: 0,
+        left: 0,
         padding: 14,
-        color: cinza[50],
+        // Desligado, como no Material 3: polegar e contorno do trilho na cor de contorno,
+        // com contraste de pelo menos 3:1 sobre o cartão. O polegar claro sobre o
+        // trilho cinza ficava abaixo de 1,3:1.
+        color: cor.contorno,
+        transitionDuration: "120ms",
+        "&:hover": { backgroundColor: "transparent" },
+        [`& .${switchClasses.input}`]: { left: 0, width: "100%" },
+        [`& + .${switchClasses.track}`]: { boxShadow: `inset 0 0 0 2px ${cor.contorno}` },
         [`&.${switchClasses.checked}`]: {
-          color: cinza[50],
-          transform: "translateX(20px)",
+          color: cor.containerMinimo,
+          transform: "none",
+          [`& .${switchClasses.thumb}`]: { transform: "translateX(10px)" },
+          ...theme.applyStyles("dark", { color: cor.naPrimaria }),
           [`& + .${switchClasses.track}`]: {
-            backgroundColor: theme.vars.palette.primary.main,
+            backgroundColor: cor.primaria,
+            boxShadow: "none",
             opacity: 1,
             border: 0,
           },
@@ -1041,16 +1145,33 @@ const surfaces: Components<Theme> = {
             opacity: 0.5,
           },
         },
+        [`&.${switchClasses.disabled}:not(.${switchClasses.checked})`]: { opacity: 0.6 },
+        // O MUI baixa o trilho desligado e desabilitado a 12%, quase sumindo no cartão;
+        // metade da opacidade ainda indica o controle, sem parecer disponível.
+        [`&.${switchClasses.disabled}:not(.${switchClasses.checked}) + .${switchClasses.track}`]: {
+          opacity: 0.5,
+        },
+        // O anel contorna o trilho inteiro, não só o polegar.
+        [`&.${buttonBaseClasses.focusVisible}`]: { outline: "none" },
+        [`&.${buttonBaseClasses.focusVisible} + .${switchClasses.track}`]: {
+          outline: ANEL_FOCO(theme),
+          outlineOffset: 2,
+          "@media (forced-colors: active)": { outline: ANEL_FOCO_FORCADO },
+        },
       }),
       thumb: {
         width: 20,
         height: 20,
-        boxShadow: "0 1px 3px hsla(220, 30%, 5%, 0.3)",
+        // Desligado, o polegar encolhe a 16 px para caber dentro do contorno de 2 px.
+        transform: "translateX(-10px) scale(0.8)",
+        transition: "transform 120ms ease-out",
+        boxShadow: "0 1px 3px rgba(0, 0, 0, 0.1), 0 1px 2px -1px rgba(0, 0, 0, 0.1)",
       },
       track: {
-        borderRadius: 7,
-        backgroundColor: cinza[300],
+        borderRadius: 12,
+        backgroundColor: cor.containerMaximo,
         opacity: 1,
+        transition: "background-color 120ms ease-out",
       },
     },
   },
@@ -1150,7 +1271,68 @@ const datePickersCustomizations: PickerComponents<Theme> = {
       }),
     },
   },
+  // Campos de data e hora na mesma altura de 40 px dos selects e textos ao lado.
+  MuiPickersTextField: { defaultProps: { size: "small" } },
+  // Data e hora com o mesmo fio, fundo, foco e estado desabilitado do OutlinedInput.
+  // O padrão do MUI X usava 23% do texto, mais fraco que os selects vizinhos, e
+  // `action.disabled`, que no claro coincide com o fio ativo.
+  MuiPickersOutlinedInput: {
+    styleOverrides: {
+      root: ({ theme }) => ({
+        paddingInline: 12,
+        borderRadius: TOKENS_LAYOUT.campo.raio,
+        backgroundColor: theme.vars.palette.background.paper,
+        [`& .${pickersOutlinedInputClasses.notchedOutline}`]: {
+          borderColor: theme.vars.palette.bordaControle,
+          borderRadius: TOKENS_LAYOUT.campo.raio,
+          borderWidth: 1,
+        },
+        [`&:hover:not(.${pickersOutlinedInputClasses.error}, .${pickersOutlinedInputClasses.focused}, .${pickersOutlinedInputClasses.disabled}) .${pickersOutlinedInputClasses.notchedOutline}`]:
+          { borderColor: cinza[600] },
+        [`&.${pickersOutlinedInputClasses.focused}`]: {
+          outline: ANEL_FOCO(theme),
+          outlineOffset: 2,
+          [`& .${pickersOutlinedInputClasses.notchedOutline}`]: {
+            borderColor: theme.vars.palette.primary.main,
+            borderWidth: 1,
+          },
+        },
+        [`&.${pickersOutlinedInputClasses.error} .${pickersOutlinedInputClasses.notchedOutline}`]: {
+          borderColor: theme.vars.palette.error.main,
+        },
+        [`&.${pickersOutlinedInputClasses.disabled} .${pickersOutlinedInputClasses.notchedOutline}`]:
+          { borderColor: cinza[300] },
+        ...theme.applyStyles("dark", {
+          [`&:hover:not(.${pickersOutlinedInputClasses.error}, .${pickersOutlinedInputClasses.focused}, .${pickersOutlinedInputClasses.disabled}) .${pickersOutlinedInputClasses.notchedOutline}`]:
+            { borderColor: cinza[400] },
+          [`&.${pickersOutlinedInputClasses.error} .${pickersOutlinedInputClasses.notchedOutline}`]:
+            { borderColor: theme.vars.palette.error.light },
+          [`&.${pickersOutlinedInputClasses.disabled} .${pickersOutlinedInputClasses.notchedOutline}`]:
+            { borderColor: theme.vars.palette.action.disabled },
+        }),
+        "@media (forced-colors: active)": {
+          [`&.${pickersOutlinedInputClasses.focused}`]: { outline: ANEL_FOCO_FORCADO },
+        },
+      }),
+    },
+  },
+  MuiDatePicker: {
+    defaultProps: {
+      slots: { openPickerIcon: iconeSimbolo("calendar_month"), clearIcon: iconeSimbolo("close") },
+    },
+  },
+  MuiTimePicker: {
+    defaultProps: {
+      slots: { openPickerIcon: iconeSimbolo("schedule"), clearIcon: iconeSimbolo("close") },
+    },
+  },
   MuiPickersArrowSwitcher: {
+    defaultProps: {
+      slots: {
+        leftArrowIcon: iconeSimbolo("chevron_left"),
+        rightArrowIcon: iconeSimbolo("chevron_right"),
+      },
+    },
     styleOverrides: {
       spacer: { width: 16 },
       button: ({ theme }) => ({
@@ -1161,6 +1343,7 @@ const datePickersCustomizations: PickerComponents<Theme> = {
     },
   },
   MuiPickersCalendarHeader: {
+    defaultProps: { slots: { switchViewIcon: iconeSimbolo("arrow_drop_down") } },
     styleOverrides: {
       switchViewButton: { padding: 0, border: "none" },
     },
@@ -1250,6 +1433,22 @@ const datePickersCustomizations: PickerComponents<Theme> = {
 };
 
 export const componentes: Components<Theme> = {
+  MuiPopper: { defaultProps: { container: obterRaizFlutuante } },
+  MuiPopover: {
+    defaultProps: {
+      container: obterRaizFlutuante,
+      slotProps: {
+        root: {
+          onKeyDown: (evento: KeyboardEvent<HTMLElement>) => {
+            // O menu consome Escape antes do diálogo que o contém.
+            if (evento.key === "Escape" && evento.currentTarget.closest("dialog:modal")) {
+              evento.preventDefault();
+            }
+          },
+        },
+      },
+    },
+  },
   ...inputs,
   ...dataDisplay,
   ...feedback,

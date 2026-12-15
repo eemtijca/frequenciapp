@@ -1,6 +1,4 @@
 // Próximas provas bimestrais da turma consultada em Horários, agrupadas por data.
-import EventNoteRoundedIcon from "@mui/icons-material/EventNoteRounded";
-import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
 import Stack from "@mui/material/Stack";
@@ -13,6 +11,7 @@ import {
 } from "@/domain/provas-bimestrais";
 import { Cartao, CartaoCabecalho, CartaoTitulo } from "@/components/ui/mui/cartao";
 import { Selo } from "@/components/ui/mui/selo";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   provas: readonly ProvaBimestral[];
@@ -53,7 +52,7 @@ export default function CartaoProvasBimestrais({
           borderColor: "divider",
         }}
       >
-        <EventNoteRoundedIcon fontSize="small" aria-hidden="true" />
+        <Simbolo nome="event_note" tamanho={18} />
         <CartaoTitulo>Provas bimestrais</CartaoTitulo>
       </CartaoCabecalho>
       <List disablePadding>
@@ -93,10 +92,7 @@ export default function CartaoProvasBimestrais({
                     {prova.disciplina}
                   </Typography>
                   <Stack direction="row" spacing={0.5} sx={{ alignItems: "center", flexShrink: 0 }}>
-                    <ScheduleRoundedIcon
-                      aria-hidden="true"
-                      sx={{ fontSize: 14, color: "text.secondary" }}
-                    />
+                    <Simbolo nome="schedule" tamanho={14} sx={{ color: "text.secondary" }} />
                     <Typography
                       variant="caption"
                       sx={{

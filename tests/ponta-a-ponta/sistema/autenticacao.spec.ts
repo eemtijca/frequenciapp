@@ -12,7 +12,9 @@ async function sairDaConta(page: Page): Promise<void> {
   const navegacao = await abrirNavegacao(page);
   const conta = await abrirMenuConta(page, navegacao);
   await conta.getByRole("menuitem", { name: "Sair da conta", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Entrar" })).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByRole("button", { name: "Entrar no sistema" })).toBeVisible({
+    timeout: 25_000,
+  });
 }
 
 test.describe("autenticação", () => {
@@ -21,7 +23,7 @@ test.describe("autenticação", () => {
     await aguardarHidratacao(page);
     await page.getByLabel("E-mail").fill(ADMIN_E2E.email);
     await page.getByLabel("Senha", { exact: true }).fill("senha-errada-123");
-    await page.getByRole("button", { name: "Entrar" }).click();
+    await page.getByRole("button", { name: "Entrar no sistema" }).click();
     await expect(page.getByText("E-mail, identificador ou senha incorretos.")).toBeVisible();
   });
 
@@ -30,15 +32,19 @@ test.describe("autenticação", () => {
     await aguardarHidratacao(page);
     await page.getByLabel("E-mail").fill(ADMIN_E2E.email);
     await page.getByLabel("Senha", { exact: true }).fill(ADMIN_E2E.senha);
-    await page.getByRole("button", { name: "Entrar" }).click();
-    await expect(page.getByRole("heading", { name: "Painel" })).toBeVisible();
+    await page.getByRole("button", { name: "Entrar no sistema" }).click();
+    await expect(
+      page.getByRole("heading", { name: /^(?:Painel|Resumo da escola)$/, level: 1 }),
+    ).toBeVisible();
     await expect(page.getByText("Entrada confirmada.", { exact: true })).toBeVisible();
     const ativa = await page.request.get("/api/auth/sessao");
     expect(ativa.ok()).toBe(true);
     expect(await ativa.json()).toMatchObject({ usuario: { papel: "ADMIN" } });
 
     await sairDaConta(page);
-    await expect(page.getByRole("heading", { name: "Painel" })).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", { name: /^(?:Painel|Resumo da escola)$/, level: 1 }),
+    ).toHaveCount(0);
     await expect(page.getByText("Sessão encerrada.", { exact: true })).toBeVisible();
     const encerrada = await page.request.get("/api/auth/sessao");
     expect(encerrada.ok()).toBe(true);
@@ -52,8 +58,10 @@ test.describe("autenticação", () => {
     await expect(manter).toBeChecked();
     await page.getByLabel("E-mail").fill(ADMIN_E2E.email);
     await page.getByLabel("Senha", { exact: true }).fill(ADMIN_E2E.senha);
-    await page.getByRole("button", { name: "Entrar" }).click();
-    await expect(page.getByRole("heading", { name: "Painel" })).toBeVisible();
+    await page.getByRole("button", { name: "Entrar no sistema" }).click();
+    await expect(
+      page.getByRole("heading", { name: /^(?:Painel|Resumo da escola)$/, level: 1 }),
+    ).toBeVisible();
 
     const salvo = await page.evaluate(() => window.localStorage.getItem("frequenciapp:email"));
     expect(salvo).toBe(ADMIN_E2E.email);
@@ -75,8 +83,10 @@ test.describe("autenticação", () => {
     await page.getByRole("checkbox", { name: /Manter conectado/ }).uncheck();
     await page.getByLabel("E-mail").fill(ADMIN_E2E.email);
     await page.getByLabel("Senha", { exact: true }).fill(ADMIN_E2E.senha);
-    await page.getByRole("button", { name: "Entrar" }).click();
-    await expect(page.getByRole("heading", { name: "Painel" })).toBeVisible();
+    await page.getByRole("button", { name: "Entrar no sistema" }).click();
+    await expect(
+      page.getByRole("heading", { name: /^(?:Painel|Resumo da escola)$/, level: 1 }),
+    ).toBeVisible();
 
     const salvo = await page.evaluate(() => window.localStorage.getItem("frequenciapp:email"));
     expect(salvo).toBeNull();
@@ -90,12 +100,17 @@ test.describe("autenticação", () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");
     const lateral = page.locator("aside");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      "A frequência da escola em um só lugar.",
+    );
     for (const titulo of [
       "Chamada em poucos toques",
-      "Resumo semanal da escola",
-      "Funciona offline",
+      "Resumo diário e semanal",
+      "Rascunho local sem internet",
     ]) {
-      await expect(lateral.getByText(titulo, { exact: true })).toBeVisible();
+      await expect(
+        lateral.getByRole("heading", { name: titulo, level: 2, exact: true }),
+      ).toBeVisible();
     }
   });
 
@@ -103,6 +118,10 @@ test.describe("autenticação", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
     await expect(page.locator("aside")).toBeHidden();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      "A frequência da escola em um só lugar.",
+    );
+    await expect(page.getByRole("region", { name: "Acessar painel", exact: true })).toBeVisible();
     await expect(page.getByText("Chamada em poucos toques", { exact: true })).toBeHidden();
   });
 

@@ -1,71 +1,88 @@
-// Tokens de layout do Material Design 2: breakpoints, larguras, barras,
-// gaveta, tabelas, diálogos, cartões, campos, botões, ícones e listas.
+// Tokens de layout do sistema de design: breakpoints, larguras, barras,
+// trilho, barra inferior, tabelas, diálogos, cartões, campos, botões, ícones e listas.
+/**
+ * Faixas da interface: celular abaixo de 640, tablet a partir de 640 e 768,
+ * trilho lateral e colunas a partir de 1024 e conteúdo amplo a partir de 1280.
+ */
 export const BREAKPOINTS = {
   xs: 0,
-  sm: 600,
-  md: 905,
-  lg: 1240,
-  xl: 1440,
+  sm: 640,
+  md: 768,
+  lg: 1024,
+  xl: 1280,
 } as const;
 
 export const TOKENS_LAYOUT = {
   breakpoints: BREAKPOINTS,
   largura: {
-    leitura: 840,
-    gestao: 1040,
+    /** Configurações e leitura concentrada (5xl). */
+    leitura: 1024,
+    /** Telas operacionais, Gestão e Relatórios (6xl). */
+    gestao: 1152,
+    /** Grade, Relatórios largos e FrequenciBI (7xl). */
     excepcional: 1280,
   },
-  gaveta: 256,
+  /** Trilho lateral permanente do desktop. */
+  gaveta: 240,
   barra: {
     celular: 56,
     desktop: 64,
+    /** Barra inferior: 40 px de destinos, 4 px de folga e a borda superior. */
+    inferior: 49,
   },
   navegacao: 48,
   tabela: {
-    cabecalho: 56,
+    cabecalho: 40,
     linha: 52,
-    padding: 16,
+    /** Padding horizontal da célula; no celular, abaixo de `sm`, cai para `paddingCelular`. */
+    padding: 24,
+    paddingCelular: 16,
+    /** Padding vertical do corpo e do cabeçalho, como nas tabelas da referência. */
+    paddingVertical: 16,
+    paddingCabecalho: 12,
   },
   dialogo: {
     larguraMaxima: 560,
     padding: 24,
-    raio: 10,
+    raio: 24,
   },
   cartao: {
-    padding: 16,
+    /** Padding do cartão a partir de `sm`; no celular, `paddingCelular`, como na referência. */
+    padding: 24,
+    paddingCelular: 16,
     raio: 16,
   },
   campo: {
-    medio: 56,
-    pequeno: 40,
-    raio: 12,
-    foco: 3,
+    medio: 40,
+    pequeno: 36,
+    raio: 8,
+    foco: 2,
   },
   botao: {
     pequeno: 36,
     medio: 40,
   },
-  icone: 24,
+  icone: 18,
   alvoToque: 48,
   lista: {
     umaLinha: 48,
     duasLinhas: 64,
     tresLinhas: 72,
   },
-  espacamentos: [4, 8, 12, 16, 24, 32, 40, 48],
+  espacamentos: [4, 8, 12, 16, 24, 32],
 } as const;
 
 // Folgas em pixels entre blocos, sem alterar a escala interna dos controles.
 export const ESPACO_COMPOSICAO = {
-  tituloDescricao: "8px",
-  aposAbas: "12px",
+  tituloDescricao: "0px",
+  aposAbas: "16px",
   textoAcaoEmpilhada: "12px",
 } as const;
 
 export const RAIOS = {
   controle: TOKENS_LAYOUT.campo.raio,
   dialogo: TOKENS_LAYOUT.dialogo.raio,
-  pilula: 999,
+  pilula: 9999,
 } as const;
 
 export type TokensLayout = typeof TOKENS_LAYOUT;

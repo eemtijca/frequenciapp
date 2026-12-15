@@ -1,9 +1,17 @@
 // Verifica a consulta de Horários em Chromium com dados sintéticos e sem escritas HTTP.
-import { chromium, type Browser, type Locator, type Page } from "@playwright/test";
+import {
+  chromium,
+  expect as expectTela,
+  type Browser,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import type { ProvaBimestral } from "@/domain/provas-bimestrais";
+import { TOKENS_LAYOUT } from "@/theme/layout";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
+import { carregarFontesDaInterface } from "./fontes-horarios-grade";
 
 let servidor: ServidorFixture;
 let navegador: Browser;
@@ -70,16 +78,19 @@ async function consultar(
   largura: number,
   tema: "light" | "dark",
   conferir: (page: Page, vista: Locator) => Promise<void>,
+  comFontes = false,
+  edicao = false,
 ) {
-  const url = servidor.url;
+  const url = new URL(servidor.url);
+  if (edicao) url.searchParams.set("edicao", "1");
   const page = await navegador.newPage({
-    viewport: { width: largura, height: largura < 600 ? 844 : 900 },
+    viewport: { width: largura, height: largura < TOKENS_LAYOUT.breakpoints.sm ? 844 : 900 },
     locale: "pt-BR",
     timezoneId: "America/Fortaleza",
     colorScheme: tema,
     serviceWorkers: "block",
-    isMobile: largura < 600,
-    hasTouch: largura < 600,
+    isMobile: largura < TOKENS_LAYOUT.breakpoints.sm,
+    hasTouch: largura < TOKENS_LAYOUT.breakpoints.sm,
   });
   const erros: string[] = [];
   page.on("pageerror", (erro) => erros.push(erro.message));
@@ -104,16 +115,35 @@ async function consultar(
       erros.push(`Pedido inesperado: ${pedido.method()} ${endereco.pathname}`);
       return route.abort();
     });
-    await page.goto(url);
-    const vista = page.getByRole("region", { name: "Horários semanais", exact: true });
-    await vista.getByText(TURMA, { exact: true }).filter({ visible: true }).first().waitFor();
-    await vista.getByText("Matemática (prova sintética)", { exact: true }).waitFor();
+    if (comFontes) await carregarFontesDaInterface(page, url.href);
+    else await page.goto(url.href);
+    const vista = page.getByRole("region", {
+      name: edicao ? "Edição de horários" : "Horários semanais",
+      exact: true,
+    });
+    if (edicao) {
+      await expectTela(vista.getByRole("combobox", { name: "Turma", exact: true })).toHaveValue(
+        TURMA,
+      );
+    } else {
+      await vista.getByText(TURMA, { exact: true }).filter({ visible: true }).first().waitFor();
+    }
+    expect(await page.locator("html").getAttribute("data-mui-color-scheme")).toBe(tema);
+    if (!edicao) await vista.getByText("Matemática (prova sintética)", { exact: true }).waitFor();
     await page.evaluate(() => document.fonts.ready);
     await conferir(page, vista);
+  } catch (erro) {
+    if (erros.length > 0) {
+      throw new AggregateError(
+        [erro, ...erros.map((mensagem) => new Error(mensagem))],
+        "Falha na fixture de Horários",
+      );
+    }
+    throw erro;
   } finally {
     await page.close();
-    expect(erros).toEqual([]);
   }
+  expect(erros).toEqual([]);
 }
 
 async function escolher(page: Page, campo: Locator, opcao: string) {
@@ -122,6 +152,69 @@ async function escolher(page: Page, campo: Locator, opcao: string) {
   // O fundo invisível do menu intercepta o hit-test até a saída terminar.
   await page.getByRole("listbox", { includeHidden: true }).waitFor({ state: "detached" });
 }
+
+it.each(["light", "dark"] as const)(
+  "reúne na linha da grade editável as ações de horário e disciplina (%s)",
+  async (tema) => {
+    await consultar(
+      1440,
+      tema,
+      async (page, vista) => {
+        await escolher(
+          page,
+          vista.getByRole("combobox", { name: /^Dia da semana/ }),
+          "Semana completa",
+        );
+        const grade = vista.getByRole("table", { name: `Grade semanal de ${TURMA}`, exact: true });
+        const linha = grade.getByRole("row").filter({ hasText: "Matemática" });
+        const name = "Ações da 1ª aula";
+        const botao = linha.getByRole("button", { name, exact: true });
+        const menu = page.getByRole("menu", { name, exact: true });
+        await expectTela(linha.getByRole("button")).toHaveCount(1);
+        await expectTela(botao).toBeVisible();
+        const caixa = await botao.boundingBox();
+        expect(caixa?.width).toBeGreaterThanOrEqual(48);
+        expect(caixa?.height).toBeGreaterThanOrEqual(48);
+        await botao.focus();
+        await page.keyboard.press("Enter");
+        const horario = menu.getByRole("menuitem", { name: "Editar horário", exact: true });
+        await expectTela(horario).toBeFocused();
+        await expectTela(menu.getByRole("menuitem")).toHaveCount(3);
+        await expectTela(
+          menu.getByRole("menuitem", { name: "Editar disciplina de Segunda-feira", exact: true }),
+        ).toBeVisible();
+        await page.keyboard.press("ArrowDown");
+        await page.keyboard.press("ArrowDown");
+        await expectTela(
+          menu.getByRole("menuitem", { name: "Editar disciplina de Quarta-feira", exact: true }),
+        ).toBeFocused();
+        await page.keyboard.press("Enter");
+        const editorDisciplina = grade.getByRole("form", {
+          name: "Editar 1ª aula de Quarta-feira",
+          exact: true,
+        });
+        await expectTela(
+          editorDisciplina.getByRole("textbox", { name: "Disciplina", exact: true }),
+        ).toHaveValue("História");
+        await expectTela(botao).toBeDisabled();
+        await editorDisciplina.getByRole("button", { name: "Cancelar", exact: true }).click();
+        await expectTela(botao).toBeFocused();
+        await page.keyboard.press("Enter");
+        await expectTela(horario).toBeFocused();
+        await page.keyboard.press("Enter");
+        const editorHorario = grade.getByRole("form", { name: "Editar 1ª aula", exact: true });
+        await expectTela(editorHorario).toBeVisible();
+        await expectTela(
+          editorHorario.getByRole("textbox", { name: "Disciplina", exact: true }),
+        ).toHaveCount(0);
+        await editorHorario.getByRole("button", { name: "Cancelar", exact: true }).click();
+        await expectTela(botao).toBeFocused();
+      },
+      false,
+      true,
+    );
+  },
+);
 
 it.each([
   [320, "light"],
@@ -213,47 +306,100 @@ it.each([
 });
 
 it.each(["light", "dark"] as const)(
-  "alinha as faixas de pausa às bordas internas do cartão somente no celular (%s)",
+  "alinha as faixas diárias de pausa às bordas internas do cartão (%s)",
   async (tema) => {
-    await consultar(320, tema, async (page, vista) => {
-      async function conferir(turno: "Manhã" | "Tarde", pausa: string, largura: number) {
-        const nome = `Aulas de Segunda-feira · ${turno}`;
-        const cartao = vista.getByRole("region", { name: nome, exact: true });
-        const lista = cartao.getByRole("list", { name: nome, exact: true });
-        const item = lista
-          .getByRole("listitem")
-          .filter({ has: page.getByText(pausa, { exact: true }) });
-        await item.waitFor();
-        const medidas = await item.evaluate((linha) => {
-          const cartao = linha.closest("section");
-          const texto = linha.querySelector("p");
-          if (!cartao || !texto) throw new Error("Lista de aulas incompleta");
-          const borda = getComputedStyle(cartao);
-          const caixa = cartao.getBoundingClientRect();
-          const faixa = linha.getBoundingClientRect();
-          return {
-            esquerda: faixa.left - caixa.left - parseFloat(borda.borderLeftWidth),
-            direita: caixa.right - faixa.right - parseFloat(borda.borderRightWidth),
-            recuoDoTexto:
-              texto.getBoundingClientRect().left - caixa.left - parseFloat(borda.borderLeftWidth),
-            larguraDocumento: document.documentElement.scrollWidth,
-          };
-        });
-        const recuo = largura < 600 ? 0 : 8;
-        expect.soft(medidas.esquerda, `${pausa} à esquerda, ${largura} px`).toBeCloseTo(recuo, 0);
-        expect.soft(medidas.direita, `${pausa} à direita, ${largura} px`).toBeCloseTo(recuo, 0);
-        expect.soft(medidas.recuoDoTexto).toBeCloseTo(68, 0);
-        expect(medidas.larguraDocumento).toBeLessThanOrEqual(largura);
-      }
-      for (const largura of [320, 390, 599, 600, 1440]) {
-        await page.setViewportSize({ width: largura, height: 844 });
-        await conferir("Manhã", "Intervalo", largura);
-      }
-      await page.setViewportSize({ width: 390, height: 844 });
-      await vista.getByRole("tab", { name: "Tarde", exact: true }).click();
-      await conferir("Tarde", "Almoço", 390);
-      await conferir("Tarde", "Intervalo", 390);
-    });
+    await consultar(
+      320,
+      tema,
+      async (page, vista) => {
+        for (const largura of [320, 390, 639, 640, 1024, 1440]) {
+          await page.setViewportSize({ width: largura, height: 844 });
+          for (const [turno, intervalo, vizinhas] of [
+            [
+              "Manhã",
+              "09:00 às 09:20",
+              ["Língua Portuguesa", "Ciências e Projetos de Investigação Interdisciplinar"],
+            ],
+            ["Tarde", "14:40 às 14:55", ["Física", "Artes"]],
+          ] as const) {
+            await vista.getByRole("tab", { name: turno, exact: true }).click();
+            const nome = `Aulas de Segunda-feira · ${turno}`;
+            const cartao = vista.getByRole("region", { name: nome, exact: true });
+            const itens = cartao
+              .getByRole("list", { name: nome, exact: true })
+              .getByRole("listitem");
+            const intervaloDoTurno = itens.filter({
+              has: page.getByText("Intervalo", { exact: true }),
+            });
+            const almoco = itens.filter({ has: page.getByText("Almoço", { exact: true }) });
+            await intervaloDoTurno.getByText(intervalo, { exact: true }).waitFor();
+            await almoco.getByText("11:50 às 13:00", { exact: true }).waitFor();
+            const aulas = itens
+              .filter({ has: page.getByText(vizinhas[0], { exact: true }) })
+              .or(itens.filter({ has: page.getByText(vizinhas[1], { exact: true }) }));
+            expect(await aulas.count()).toBe(2);
+            for (const aula of await aulas.all()) {
+              const recuos = await aula.evaluate((linha) => {
+                const cartao = linha.closest("section");
+                if (!cartao) throw new Error("Cartão de aulas ausente");
+                const caixa = cartao.getBoundingClientRect();
+                const borda = getComputedStyle(cartao);
+                const aula = linha.getBoundingClientRect();
+                return [
+                  aula.left - caixa.left - parseFloat(borda.borderLeftWidth),
+                  caixa.right - aula.right - parseFloat(borda.borderRightWidth),
+                ];
+              });
+              expect.soft(recuos, `recuos da aula às ${largura} px em ${turno}`).toEqual([8, 8]);
+            }
+            const chave = `pausas-${turno === "Manhã" ? "manha" : "tarde"}-${largura}-${tema}`;
+            const medidas = [];
+            for (const [nomePausa, item] of [
+              ["Intervalo", intervaloDoTurno],
+              ["Almoço", almoco],
+            ] as const) {
+              const medida = await item.evaluate((linha, nomePausa) => {
+                const cartao = linha.closest("section");
+                const texto = [...linha.children].find((filho) => filho.textContent === nomePausa);
+                if (!cartao || !texto) throw new Error("Faixa de pausa incompleta");
+                const borda = getComputedStyle(cartao);
+                const caixa = cartao.getBoundingClientRect();
+                const faixa = linha.getBoundingClientRect();
+                return {
+                  esquerda: faixa.left - caixa.left - parseFloat(borda.borderLeftWidth),
+                  direita: caixa.right - faixa.right - parseFloat(borda.borderRightWidth),
+                  recuoDoTexto:
+                    texto.getBoundingClientRect().left -
+                    caixa.left -
+                    parseFloat(borda.borderLeftWidth),
+                  fundo: getComputedStyle(linha).backgroundColor,
+                  centroY: Math.round(faixa.top - caixa.top + faixa.height / 2),
+                  larguraDocumento: document.documentElement.scrollWidth,
+                };
+              }, nomePausa);
+              medidas.push({ nomePausa, ...medida });
+              expect.soft(medida.esquerda, `${chave}: ${nomePausa} à esquerda`).toBeCloseTo(0, 0);
+              expect.soft(medida.direita, `${chave}: ${nomePausa} à direita`).toBeCloseTo(0, 0);
+              expect
+                .soft(medida.recuoDoTexto, `${chave}: texto de ${nomePausa}`)
+                .toBeCloseTo(68, 0);
+              expect.soft(medida.fundo).not.toBe("rgba(0, 0, 0, 0)");
+              expect(medida.larguraDocumento).toBeLessThanOrEqual(largura);
+            }
+            if (process.env.CAPTURAS_AJUSTES_UI && (largura === 390 || largura === 1440)) {
+              await page.mouse.move(0, 0);
+              await cartao.screenshot({
+                path: join(process.env.CAPTURAS_AJUSTES_UI, `${chave}.png`),
+              });
+            }
+            process.stdout.write(
+              `${JSON.stringify({ chave, motor: navegador.version(), medidas })}\n`,
+            );
+          }
+        }
+      },
+      true,
+    );
   },
 );
 
@@ -268,7 +414,7 @@ it.each(["light", "dark"] as const)(
         exact: true,
       });
       const dimensoes = await turma.evaluate((controle) => {
-        const indicador = controle.parentElement?.querySelector("svg");
+        const indicador = controle.parentElement?.querySelector("[data-simbolo]");
         if (!indicador) throw new Error("Indicador do seletor ausente");
         const texto = document.createRange();
         texto.selectNodeContents(controle);
@@ -371,12 +517,12 @@ it.each(["light", "dark"] as const)(
         path: `test-results/horarios-semana-1440-${tema}.png`,
         fullPage: true,
       });
-      await page.setViewportSize({ width: 1239, height: 900 });
+      await page.setViewportSize({ width: 1023, height: 900 });
       await grade.waitFor({ state: "hidden" });
       expect(await vista.getByRole("heading", { name: "Sábado", exact: true }).isVisible()).toBe(
         true,
       );
-      await page.setViewportSize({ width: 1240, height: 900 });
+      await page.setViewportSize({ width: 1024, height: 900 });
       await grade.waitFor();
       const medidas = await grade.evaluate((tabela) => {
         const contenedor = tabela.parentElement;
@@ -410,7 +556,7 @@ it.each(["light", "dark"] as const)(
         .soft(medidas.segunda, "Segunda não pode ficar fixa junto de Aula")
         .toBeCloseTo(medidas.rolagem, 0);
       expect.soft(medidas.sabadoAlcancavel, "a última coluna deve receber hit-test").toBe(true);
-      expect(medidas.pagina).toBe(1240);
+      expect(medidas.pagina).toBe(1024);
     });
   },
 );
@@ -420,8 +566,8 @@ it.each(["light", "dark"] as const)(
   async (tema) => {
     await consultar(320, tema, async (page, vista) => {
       const titulo = vista.getByRole("heading", { level: 1, name: "Horários", exact: true });
-      const atualizacao = vista.getByText(/^Atualizado em /);
-      for (const largura of [320, 904, 905, 1440]) {
+      const atualizacao = vista.getByText(/Atualizado em /);
+      for (const largura of [320, 639, 640, 767, 768, 1023, 1024, 1440]) {
         await page.setViewportSize({ width: largura, height: 844 });
         expect.soft(await atualizacao.count(), `metadado único a ${largura} px`).toBe(1);
         expect(await atualizacao.filter({ visible: true }).count()).toBe(1);
@@ -507,7 +653,7 @@ it.each(["light", "dark"] as const)(
       expect(await turma.textContent()).toBe(ROTULOS_LONGOS[1]);
       expect(await turma.evaluate((el) => el === document.activeElement)).toBe(true);
       const selecionada = await turma.evaluate((el) => {
-        const indicador = el.parentElement?.querySelector("svg");
+        const indicador = el.parentElement?.querySelector("[data-simbolo]");
         if (!indicador) throw new Error("Indicador ausente");
         const texto = document.createRange();
         texto.selectNodeContents(el);
@@ -528,7 +674,7 @@ it.each(["light", "dark"] as const)(
 it.each(["light", "dark"] as const)(
   "alcança o fim da região da semana pelo teclado sem mover Aula nem a página (%s)",
   async (tema) => {
-    await consultar(1240, tema, async (page, vista) => {
+    await consultar(1024, tema, async (page, vista) => {
       const dia = vista.getByRole("combobox", { name: /^Dia da semana/ });
       await escolher(page, dia, "Semana completa");
       const grade = vista.getByRole("table", { name: `Grade semanal de ${TURMA}`, exact: true });
@@ -538,7 +684,9 @@ it.each(["light", "dark"] as const)(
       expect.soft(await rolagem.getAttribute("tabindex"), "foco explícito").toBe("0");
       await dia.press("Tab");
       expect(await rolagem.evaluate((el) => el === document.activeElement)).toBe(true);
-      expect.soft(await rolagem.evaluate((el) => getComputedStyle(el).outlineWidth)).toBe("3px");
+      expect
+        .soft(await rolagem.evaluate((el) => getComputedStyle(el).outlineWidth))
+        .toBe(`${TOKENS_LAYOUT.campo.foco}px`);
       const aula = grade.getByRole("columnheader", { name: "Aula", exact: true });
       const ultima = grade.getByRole("columnheader", { name: /Sábado/ });
       const esquerda = await aula.evaluate((el) => el.getBoundingClientRect().left);
@@ -556,7 +704,7 @@ it.each(["light", "dark"] as const)(
       expect(await aula.evaluate((el) => el.getBoundingClientRect().left)).toBeCloseTo(esquerda, 0);
       expect(
         await page.evaluate(() => [window.scrollX, document.documentElement.scrollWidth]),
-      ).toEqual([0, 1240]);
+      ).toEqual([0, 1024]);
     });
   },
 );

@@ -1,5 +1,5 @@
 // Chamada parcial independente, confirmação manual na Seduc e revisão de conflitos.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { comBanco } from "../helpers/banco";
 import { diaCorrente, diaDeChamada } from "../helpers/dia";
 import {
@@ -59,6 +59,18 @@ async function abrirRegistro(page: Page) {
   const dialogo = page.getByRole("dialog", { name: "Registrar frequência parcial", exact: true });
   await expect(dialogo.locator("#parcial-aluno")).toHaveText("E2E Parcial Um");
   return { secao, dialogo };
+}
+
+function menuDoPrimeiroAluno(linha: Locator) {
+  return linha.getByRole("button", { name: "Ações de E2E Parcial Um", exact: true });
+}
+
+async function escolherAcaoParcial(page: Page, linha: Locator, acao: "Editar" | "Remover") {
+  await menuDoPrimeiroAluno(linha).click();
+  await page
+    .getByRole("menu", { name: "Ações de E2E Parcial Um", exact: true })
+    .getByRole("menuitem", { name: acao, exact: true })
+    .click();
 }
 
 async function registrosDoDia(page: Page) {
@@ -180,6 +192,12 @@ test("mostra a turma na ordem da chamada antes de salvar e registra diretamente 
 }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   const secao = await abrirParcial(page);
+  const painel = secao.getByRole("region", { name: "Filtros da chamada parcial" });
+  const filtro = painel.getByRole("combobox", { name: /^Status Seduc\b/ });
+  await expect(filtro).toBeVisible();
+  await expect(
+    painel.getByText(/^Atualizado em \d{2}\/\d{2}\/\d{4} às \d{2}:\d{2}$/),
+  ).toBeVisible();
   const linhas = secao.getByRole("listitem");
   await expect(linhas).toHaveCount(3);
   await expect(linhas.nth(0).getByRole("heading")).toHaveText("E2E Parcial Um");
@@ -201,7 +219,7 @@ test("mostra a turma na ordem da chamada antes de salvar e registra diretamente 
   await expect(secao.getByText("E2E Parcial Outra Turma", { exact: true })).toHaveCount(0);
   expect((await registrosDoDia(page)).registros).toHaveLength(0);
   await page.screenshot({
-    path: `docs/imagens/locais/chamada-parcial-lista-${test.info().project.name}.png`,
+    path: test.info().outputPath("chamada-parcial-lista.png"),
     fullPage: true,
   });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
@@ -224,7 +242,7 @@ test("mostra a turma na ordem da chamada antes de salvar e registra diretamente 
   await expect(linhas).toHaveCount(3);
   expect((await registrosDoDia(page)).registros).toHaveLength(1);
 
-  await secao.locator("#parcial-filtro").click();
+  await filtro.click();
   await page.getByRole("option", { name: "Sem registro", exact: true }).click();
   await expect(primeiro).toBeHidden();
   await expect(segundo).toBeVisible();
@@ -233,9 +251,7 @@ test("mostra a turma na ordem da chamada antes de salvar e registra diretamente 
   await expect(linhas).toHaveCount(1);
   await secao.locator("#parcial-filtro").click();
   await page.getByRole("option", { name: "Todos os alunos", exact: true }).click();
-  await primeiro
-    .getByRole("button", { name: "Editar frequência parcial de E2E Parcial Um" })
-    .click();
+  await escolherAcaoParcial(page, primeiro, "Editar");
   const editar = page.getByRole("dialog", { name: "Editar frequência parcial", exact: true });
   await editar.getByRole("radio", { name: "Justificativa", exact: true }).click();
   await editar.locator("#parcial-justificativa").click();
@@ -292,12 +308,10 @@ test("preserva a linha histórica após transferência e desativação do aluno"
   const secao = await abrirParcial(page);
   const linha = secao.getByTestId(`parcial-aluno-${alunoId}`);
   await expect(linha.getByText("E2E Parcial Um", { exact: true })).toBeVisible();
-  await expect(
-    linha.getByRole("button", { name: "Editar frequência parcial de E2E Parcial Um" }),
-  ).toBeEnabled();
+  await expect(menuDoPrimeiroAluno(linha)).toBeEnabled();
   await expect(linha.getByRole("switch")).toBeVisible();
   await expect(secao.getByTestId(`parcial-aluno-${segundoAlunoId}`)).toBeVisible();
-  await linha.getByRole("button", { name: "Editar frequência parcial de E2E Parcial Um" }).click();
+  await escolherAcaoParcial(page, linha, "Editar");
   await expect(page.getByRole("dialog").locator("#parcial-aluno")).toHaveText("E2E Parcial Um");
 });
 
@@ -335,7 +349,7 @@ test("confirma presença por turno e por aulas, filtra a pendência e invalida a
       // Emula um aparelho sem cursor sobre a pilha, preservando a saída natural dos avisos.
       await page.mouse.move(0, 0);
       // Testa o fluxo após os avisos sumirem naturalmente, não o acesso enquanto visíveis.
-      await expect(page.locator(".MuiSnackbar-root")).toHaveCount(0, { timeout: 15_000 });
+      await expect(page.locator(".Toastify__toast")).toHaveCount(0, { timeout: 15_000 });
       await controle.tap();
     } else {
       await controle.click();
@@ -357,7 +371,7 @@ test("confirma presença por turno e por aulas, filtra a pendência e invalida a
   await page.reload();
   await abrirParcial(page);
   await expect(controle).toBeChecked();
-  await linha.getByRole("button", { name: "Editar frequência parcial de E2E Parcial Um" }).click();
+  await escolherAcaoParcial(page, linha, "Editar");
   const editar = page.getByRole("dialog", { name: "Editar frequência parcial" });
   await editar.getByRole("radio", { name: "Por aulas" }).click();
   for (const aula of [3, 4, 6])
@@ -417,7 +431,7 @@ test("registra o dia inteiro sem controle da Seduc e invalida confirmação anti
   await abrirParcial(page);
   await expect(linha.getByText("Presente", { exact: true })).toBeVisible();
   await expect(confirmacao).toHaveCount(0);
-  await linha.getByRole("button", { name: "Editar frequência parcial de E2E Parcial Um" }).click();
+  await escolherAcaoParcial(page, linha, "Editar");
   const editar = page.getByRole("dialog", { name: "Editar frequência parcial", exact: true });
   await expect(editar.getByRole("radio", { name: "Dia inteiro", exact: true })).toBeChecked();
   await editar.getByRole("radio", { name: "Por aulas", exact: true }).click();
@@ -486,11 +500,13 @@ test("pede confirmação para descartar o rascunho e para remover um registro", 
   await expect(dialogo.locator("#parcial-aluno")).toHaveText("E2E Parcial Um");
   await salvarFrequenciaParcial(dialogo);
   const linha = secao.getByTestId(`parcial-aluno-${alunoId}`);
-  await linha.getByRole("button", { name: "Remover frequência parcial de E2E Parcial Um" }).click();
+  await escolherAcaoParcial(page, linha, "Remover");
   const remover = page.getByRole("alertdialog", { name: "Remover a frequência parcial?" });
-  await remover.getByRole("button", { name: "Cancelar" }).click();
-  await expect(linha).toBeVisible();
-  await linha.getByRole("button", { name: "Remover frequência parcial de E2E Parcial Um" }).click();
+  const cancelar = remover.getByRole("button", { name: "Cancelar", exact: true });
+  await expect(cancelar).toBeFocused();
+  await cancelar.click();
+  await expect(menuDoPrimeiroAluno(linha)).toBeFocused();
+  await escolherAcaoParcial(page, linha, "Remover");
   await remover.getByRole("button", { name: "Remover", exact: true }).click();
   await expect(linha).toBeVisible();
   await expect(
@@ -506,7 +522,7 @@ test("mantém a edição local em um conflito e carrega a versão salva antes de
   const { secao, dialogo } = await abrirRegistro(page);
   await salvarFrequenciaParcial(dialogo);
   const linha = secao.getByTestId(`parcial-aluno-${alunoId}`);
-  await linha.getByRole("button", { name: "Editar frequência parcial de E2E Parcial Um" }).click();
+  await escolherAcaoParcial(page, linha, "Editar");
   const editar = page.getByRole("dialog", { name: "Editar frequência parcial" });
   await editar.locator("#parcial-observacao").fill("Edição deste aparelho");
   const vigente = (await registrosDoDia(page)).registros[0];

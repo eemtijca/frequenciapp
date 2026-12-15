@@ -2,9 +2,6 @@
 
 // Resumo mensal com comparação de séries e turmas, evolução diária e rankings de faltas.
 import { useMemo, useState } from "react";
-import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
 import Box from "@mui/material/Box";
 import CircularProgress from "@mui/material/CircularProgress";
 import Grid from "@mui/material/Grid";
@@ -44,6 +41,7 @@ import { TabelaPadrao } from "@/components/layout/tabela-padrao";
 import { GraficoEvolucao } from "@/components/graficos/graficos-sob-demanda";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   mes: string;
@@ -194,7 +192,7 @@ export default function ResumoRelatorios({
             <BotaoIcone
               rotulo="Mês anterior do resumo"
               variante="contorno"
-              icone={<ChevronLeftRoundedIcon />}
+              icone={<Simbolo nome="chevron_left" />}
               disabled={bloqueado || ocupado}
               onClick={() => onMes(mesSeguinte(mes, -1))}
               sx={{ width: 48, height: 48 }}
@@ -214,7 +212,7 @@ export default function ResumoRelatorios({
             <BotaoIcone
               rotulo="Mês seguinte do resumo"
               variante="contorno"
-              icone={<ChevronRightRoundedIcon />}
+              icone={<Simbolo nome="chevron_right" />}
               disabled={bloqueado || ocupado || mes >= mesCorrente}
               onClick={() => onMes(mesSeguinte(mes, 1))}
               sx={{ width: 48, height: 48 }}
@@ -225,7 +223,14 @@ export default function ResumoRelatorios({
           direction="row"
           spacing={1}
           useFlexGap
-          sx={{ flex: "2 1 336px", flexWrap: "wrap", minWidth: 0 }}
+          sx={{
+            flex: "2 1 336px",
+            flexWrap: "wrap",
+            minWidth: 0,
+            // Centraliza os campos de 40 px na linha do mês, que tem setas de 48 px; no toque os campos já têm 48 px.
+            pb: `${(TOKENS_LAYOUT.alvoToque - TOKENS_LAYOUT.campo.medio) / 2}px`,
+            "@media (pointer: coarse)": { pb: 0 },
+          }}
         >
           <Box sx={{ flex: "1 1 164px", minWidth: 0 }}>
             <Campo id="serie-resumo" rotulo="Série">
@@ -300,7 +305,7 @@ export default function ResumoRelatorios({
           </Cartao>
           {dados.total.registrados === 0 ? (
             <EstadoVazio
-              icone={<InsightsRoundedIcon />}
+              icone={<Simbolo nome="monitoring" />}
               titulo="Nenhuma chamada registrada para este filtro no mês."
               descricao="Escolha outro mês, série ou turma para consultar os indicadores."
             />
@@ -516,7 +521,14 @@ export default function ResumoRelatorios({
                     </Typography>
                   ) : (
                     <>
-                      <Grid container component="ol" spacing={2} sx={{ mt: 0, p: 0 }}>
+                      {/* A posição aparece no cartão; role mantém a lista no Safari sem marcador. */}
+                      <Grid
+                        container
+                        component="ol"
+                        role="list"
+                        spacing={2}
+                        sx={{ mt: 2, p: 0, listStyle: "none" }}
+                      >
                         {(mostrarTodos ? ranking : ranking.slice(0, 10)).map((item, indice) => (
                           <Grid key={item.aluno.id} size={{ xs: 12, md: 6 }} component="li">
                             <Stack
@@ -534,7 +546,12 @@ export default function ResumoRelatorios({
                               <Typography
                                 aria-hidden="true"
                                 variant="caption"
-                                sx={{ color: "text.secondary", fontVariantNumeric: "tabular-nums" }}
+                                sx={{
+                                  minWidth: "2ch",
+                                  textAlign: "end",
+                                  color: "text.secondary",
+                                  fontVariantNumeric: "tabular-nums",
+                                }}
                               >
                                 {indice + 1}
                               </Typography>

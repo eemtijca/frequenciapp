@@ -1,6 +1,7 @@
 // Exercita o formulário, a revisão e o histórico de movimentações em Chromium sem banco.
 import { chromium, expect, type Browser, type Locator, type Page } from "@playwright/test";
 import { afterAll, beforeAll, it } from "vitest";
+import { TOKENS_LAYOUT } from "@/theme/layout";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 import { DIA, ENTRADAS, NOME, RESPONSAVEL, SAIDAS, TURMA } from "./movimentacoes-dados";
 
@@ -46,8 +47,8 @@ async function comVista(
     timezoneId: "America/Fortaleza",
     colorScheme: tema,
     serviceWorkers: "block",
-    isMobile: largura < 600,
-    hasTouch: largura < 600,
+    isMobile: largura < TOKENS_LAYOUT.breakpoints.sm,
+    hasTouch: largura < TOKENS_LAYOUT.breakpoints.sm,
   });
   const erros: string[] = [];
   const escritas: string[] = [];
@@ -131,7 +132,7 @@ it.each([
     await expect(revisar).toBeFocused();
     const valor = dialogo.getByText(NOME, { exact: true });
     await expect(valor).toBeVisible();
-    for (const largura of [320, 390, 599, 600, 1440]) {
+    for (const largura of [320, 390, 639, 640, 1440]) {
       await page.setViewportSize({ width: largura, height: 844 });
       const medidas = await valor.evaluate((el) => {
         const rotulo = el.previousElementSibling;
@@ -150,8 +151,12 @@ it.each([
           ),
         };
       });
-      expect.soft(medidas.empilhado, `rótulo junto do valor a ${largura} px`).toBe(largura < 600);
-      expect.soft(medidas.usaLargura, `largura do valor a ${largura} px`).toBe(largura < 600);
+      expect
+        .soft(medidas.empilhado, `rótulo junto do valor a ${largura} px`)
+        .toBe(largura < TOKENS_LAYOUT.breakpoints.sm);
+      expect
+        .soft(medidas.usaLargura, `largura do valor a ${largura} px`)
+        .toBe(largura < TOKENS_LAYOUT.breakpoints.sm);
       expect(medidas.cabe).toBe(true);
       await expect(
         dialogo.getByRole("button", { name: `Registrar ${fluxo}`, exact: true }),
@@ -214,7 +219,7 @@ it.each([
         if (!caixa) throw new Error(`Controle não renderizado: ${alvo}`);
         return caixa;
       };
-      for (const largura of [320, 390, 904, 905, 1440]) {
+      for (const largura of [320, 390, 767, 768, 1440]) {
         await page.setViewportSize({ width: largura, height: 844 });
         const [d, a, t, l, m, h, s, p, r] = await Promise.all([
           medir(data),
@@ -230,7 +235,11 @@ it.each([
         expect.soft(a.y - d.y - d.height, `folga após a data a ${largura} px`).toBeCloseTo(8, 0);
         expect(s.x + s.width).toBeCloseTo(p.x + p.width, 0);
         expect(a.x + a.width).toBeCloseTo(p.x + p.width, 0);
-        expect(largura < 905 ? l.y > t.y && h.y > m.y : l.y === t.y && h.y === m.y).toBe(true);
+        expect(
+          largura < TOKENS_LAYOUT.breakpoints.md
+            ? l.y > t.y && h.y > m.y
+            : l.y === t.y && h.y === m.y,
+        ).toBe(true);
         for (const [nome, campo] of [
           ["Turma", t],
           ["Aluno", l],
@@ -239,7 +248,7 @@ it.each([
         ] as const) {
           expect(campo.height, `altura de ${nome} a ${largura} px`).toBeGreaterThanOrEqual(48);
         }
-        if (largura < 600) {
+        if (largura < TOKENS_LAYOUT.breakpoints.sm) {
           // A observação do catálogo em Entradas acrescenta um campo no estado inicial.
           const limite = aba === "saidas" ? 860 : 940;
           expect(r.y - d.y, `distância entre data e registro a ${largura} px`).toBeLessThan(limite);

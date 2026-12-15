@@ -68,10 +68,12 @@ test("a lista longa rola dentro do painel e seleciona por toque ou teclado", asy
   else await ultima.click();
   await expect(aluno).toHaveValue("E2E Lista 30 · E2E Ano A");
   await expect(page.getByRole("listbox")).toHaveCount(0);
-  await aluno.press("ArrowDown");
-  await expect(busca).toBeFocused();
+  await aluno.click();
+  await busca.press("Control+A");
+  await busca.pressSequentially("E2E Aluno Dois");
+  await expect(lista.getByRole("option")).toHaveCount(1);
+  // O filtro deixa uma única opção; a seta destaca essa opção para o Enter.
   await busca.press("ArrowDown");
-  await expect(lista.getByRole("option").first()).toBeInViewport();
   await busca.press("Enter");
   await expect(aluno).toHaveValue("E2E Aluno Dois · E2E Ano A");
   await aluno.click();

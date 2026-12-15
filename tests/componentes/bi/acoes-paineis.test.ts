@@ -2,7 +2,13 @@
 import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import { chromium, type Browser, type Locator, type Page } from "@playwright/test";
+import {
+  chromium,
+  expect as verificar,
+  type Browser,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { contraste, type Rgb } from "../../helpers/cor";
 
@@ -32,6 +38,62 @@ afterAll(async () => {
   await browser?.close();
   await servidor?.close();
 });
+
+it.each(["light", "dark"] as const)(
+  "mantém a coluna focada inteira na tabela de faltas a 320 px (%s)",
+  async (tema) => {
+    const page = await browser.newPage({
+      viewport: { width: 320, height: 900 },
+      isMobile: true,
+      hasTouch: true,
+      reducedMotion: "reduce",
+    });
+    try {
+      await page.goto(`${url}?tela=tabela&tema=${tema}`);
+      await aguardarEsquema(page, tema);
+      const tabela = page.getByRole("region", { name: "Tabela de Faltas por aluno" });
+      const referencia = tabela.getByRole("button", { name: "Ordenar por Referência do grupo" });
+      await verificar(referencia).toBeAttached();
+      await tabela.focus();
+      const posicao = () =>
+        page.evaluate(() => [scrollX, scrollY, document.documentElement.scrollWidth]);
+      const antes = await posicao();
+      const conferir = async () => {
+        await verificar(referencia).toBeFocused();
+        await expect
+          .poll(() =>
+            referencia.evaluate((botao) => {
+              const janela = botao.closest<HTMLElement>("[role=region]");
+              const celula = botao.closest("th");
+              if (!janela || !celula) throw new Error("Tabela sem região de rolagem");
+              const esquerda = janela.getBoundingClientRect().left + janela.clientLeft;
+              const caixa = celula.getBoundingClientRect();
+              return Math.max(esquerda - caixa.left, caixa.right - (esquerda + janela.clientWidth));
+            }),
+          )
+          .toBeLessThanOrEqual(0.5);
+        expect(await posicao()).toEqual(antes);
+      };
+      for (let passo = 0; passo < 4; passo++) await page.keyboard.press("Tab");
+      await conferir();
+      await page.keyboard.press("Tab");
+      await verificar(tabela.getByRole("button", { name: "Ordenar por Valor" })).toBeFocused();
+      await page.keyboard.press("Shift+Tab");
+      await conferir();
+      const coluna = tabela.getByRole("columnheader", { name: "Ordenar por Referência do grupo" });
+      for (const ordem of ["ascending", "descending"]) {
+        await page.keyboard.press("Enter");
+        await verificar(coluna).toHaveAttribute("aria-sort", ordem);
+        await conferir();
+      }
+      await verificar(
+        tabela.getByRole("cell", { name: "aluna-qa-sintetica-01", exact: true }),
+      ).toHaveCount(1);
+    } finally {
+      await page.close();
+    }
+  },
+);
 
 async function aguardarEsquema(page: Page, tema: "light" | "dark") {
   await expect

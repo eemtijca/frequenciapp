@@ -81,7 +81,9 @@ async function comPagina(
 async function autenticar(pagina: Page) {
   await pagina.getByLabel("E-mail ou identificador").fill("diretor-teste");
   await pagina.getByLabel("Senha", { exact: true }).fill("valor-exclusivo-da-fixture");
-  await pagina.getByRole("button", { name: "Entrar", exact: true }).click({ clickCount: 2 });
+  await pagina
+    .getByRole("button", { name: "Entrar no sistema", exact: true })
+    .click({ clickCount: 2 });
 }
 
 async function reterPost(
@@ -128,9 +130,9 @@ it.each([
                   const alinhadas =
                     navegacao &&
                     conteudo &&
-                    (innerWidth < 905
+                    (innerWidth < 1024
                       ? navegacao.width === innerWidth && navegacao.bottom === conteudo.top
-                      : navegacao.width === 256 && navegacao.right === conteudo.left);
+                      : navegacao.width === 240 && navegacao.right === conteudo.left);
                   const preenchidas = elementos.every(
                     (regiao) =>
                       regiao?.getBoundingClientRect().width &&
@@ -156,10 +158,16 @@ it.each([
           await autenticar(pagina);
           const toast = pagina.getByText("Entrada confirmada.", { exact: true });
           await esperar.poll(post.pedidos).toBe(1);
-          await esperar(pagina.locator("html")).toHaveAttribute("data-primeiro-quadro", "completo");
+          await esperar(pagina.locator("html")).toHaveAttribute(
+            "data-primeiro-quadro",
+            "completo",
+            {
+              timeout: 10_000,
+            },
+          );
           const esqueleto = pagina.locator("[data-primeiro-esqueleto]");
           await esperar(esqueleto).toBeVisible();
-          if (largura < 905) {
+          if (largura < 1024) {
             const faixa = esqueleto.locator('[aria-label="Navegação em carregamento"]');
             await esperar(faixa).toHaveCSS("border-bottom-width", "0px");
           }
@@ -245,7 +253,9 @@ it("saída retira o painel após o POST, mesmo com o BI e a entrada retidos", as
       await esperar(toast).toHaveCount(0);
       expect(await pagina.evaluate(() => localStorage.getItem("frequencibi:chave"))).toBeNull();
       await pagina.evaluate(() => window.dispatchEvent(new Event("fixture-entrada")));
-      await esperar(pagina.getByRole("button", { name: "Entrar", exact: true })).toBeVisible();
+      await esperar(
+        pagina.getByRole("button", { name: "Entrar no sistema", exact: true }),
+      ).toBeVisible();
       await esperar(toast).toHaveCount(1);
       expect(post.pedidos()).toBe(1);
     } finally {
@@ -284,7 +294,9 @@ it("expiração da sessão do diretor volta à entrada sem simular saída volunt
       await esperar(sair).toHaveCount(0);
       await esperar(pagina.getByText("Sessão expirada", { exact: true })).toHaveCount(0);
       await pagina.evaluate(() => window.dispatchEvent(new Event("fixture-entrada")));
-      await esperar(pagina.getByRole("button", { name: "Entrar", exact: true })).toBeVisible();
+      await esperar(
+        pagina.getByRole("button", { name: "Entrar no sistema", exact: true }),
+      ).toBeVisible();
       await esperar(pagina.getByText("Sessão expirada", { exact: true })).toHaveCount(1);
       await esperar(pagina.getByText("Sessão encerrada.", { exact: true })).toHaveCount(0);
       expect(leituras).toBe(1);
@@ -311,7 +323,9 @@ it.each([
       await autenticar(pagina);
       await esperar(pagina.getByText(error, { exact: true })).toBeVisible();
       if (titulo) await esperar(pagina.getByText(titulo, { exact: true })).toBeVisible();
-      await esperar(pagina.getByRole("button", { name: "Entrar", exact: true })).toBeEnabled();
+      await esperar(
+        pagina.getByRole("button", { name: "Entrar no sistema", exact: true }),
+      ).toBeEnabled();
       await esperar(pagina.getByLabel("Senha", { exact: true })).toBeFocused();
       await esperar(pagina.getByText("Entrada confirmada.")).toHaveCount(0);
       await esperar(pagina.getByText("Sessão expirada", { exact: true })).toHaveCount(0);
@@ -336,7 +350,9 @@ it("recupera entrada não reconhecida pelo refresh sem repetir autenticação", 
       await pagina.clock.fastForward(11_000);
       const tentar = pagina.getByRole("button", { name: "Tentar novamente" });
       await esperar(tentar).toBeVisible();
-      await esperar(pagina.getByRole("button", { name: "Entrar", exact: true })).toHaveCount(0);
+      await esperar(
+        pagina.getByRole("button", { name: "Entrar no sistema", exact: true }),
+      ).toHaveCount(0);
       await esperar(pagina.getByText("Entrada confirmada.")).toHaveCount(0);
       await tentar.click({ clickCount: 2 });
       await esperar.poll(atualizacoes).toBe(2);
@@ -353,11 +369,20 @@ it("só recupera e protege o rascunho da Chamada na sessão que o criou", async 
   await comPagina(async (pagina) => {
     const painel = `${url}?autenticada&com-chamada`;
     const marca = pagina.getByRole("button", { name: /^Aluno sintético:/ });
+    const esperarChamada = () => marca.waitFor({ state: "visible", timeout: 15_000 });
+    const recarregarChamada = async () => {
+      await pagina.reload();
+      // O documento pode terminar de carregar antes dos módulos da visão importada sob demanda.
+      await esperarChamada();
+    };
     const bloqueiaSaida = () =>
       pagina.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })));
     const abrirPainel = async (sufixo: string) => {
       await pagina.goto(`${painel}${sufixo}`);
-      await esperar(pagina.getByRole("group", { name: "Painel", exact: true })).toBeVisible();
+      await pagina.getByRole("region", { name: "Painel de frequência", exact: true }).waitFor({
+        state: "visible",
+        timeout: 15_000,
+      });
       await esperar(marca).toHaveCount(0);
     };
     await pagina.route("**/api/frequencias?*", (rota) =>
@@ -367,7 +392,7 @@ it("só recupera e protege o rascunho da Chamada na sessão que o criou", async 
     await marca.click();
     await esperar(marca).toHaveAttribute("aria-pressed", "true");
     await esperar.poll(bloqueiaSaida).toBe(true);
-    await pagina.reload();
+    await recarregarChamada();
     await esperar(marca).toHaveAttribute("aria-pressed", "true");
 
     await abrirPainel("");
@@ -376,6 +401,7 @@ it("só recupera e protege o rascunho da Chamada na sessão que o criou", async 
       await abrirPainel(sufixo);
       expect(await bloqueiaSaida()).toBe(false);
       await pagina.goto(`${painel}${sufixo}&visao=chamada`);
+      await esperarChamada();
       await esperar(marca).toBeEnabled();
       await esperar(marca).toHaveAttribute("aria-pressed", "false");
     }
@@ -389,14 +415,16 @@ it("só recupera e protege o rascunho da Chamada na sessão que o criou", async 
     await abrirPainel("&nova-sessao");
     expect(await bloqueiaSaida()).toBe(false);
     await pagina.goto(`${painel}&nova-sessao&visao=chamada`);
+    await esperarChamada();
     await esperar(marca).toBeEnabled();
     await esperar(marca).toHaveAttribute("aria-pressed", "false");
     await marca.click();
     await esperar.poll(bloqueiaSaida).toBe(true);
-    await pagina.reload();
+    await recarregarChamada();
     await esperar(marca).toHaveAttribute("aria-pressed", "true");
   });
-});
+  // As três fronteiras de sessão são verificadas em documentos novos, sem cache HTTP.
+}, 120_000);
 
 it("espera o destino de outra sessão da mesma conta depois de expurgar o BI", async () => {
   await comPagina(async (pagina, atualizacoes) => {
@@ -586,7 +614,10 @@ it("reabrir após entrada não reconhecida carrega novo documento anônimo sem o
       },
     );
     await Promise.all([documento, reabrir.click()]);
-    await esperar(pagina.getByRole("button", { name: "Entrar", exact: true })).toBeEnabled();
+    const entrada = pagina.getByRole("button", { name: "Entrar no sistema", exact: true });
+    // A resposta do HTML precede o carregamento dos módulos da fixture.
+    await entrada.waitFor({ state: "visible", timeout: 15_000 });
+    await esperar(entrada).toBeEnabled();
     await esperar(pagina.locator("html[data-documento-anterior]")).toHaveCount(0);
     await esperar(pagina.getByText("Entrada confirmada.")).toHaveCount(0);
     expect(post.pedidos()).toBe(1);
@@ -612,6 +643,7 @@ it("retira avisos privados e suas ações na saída sem retirar o aviso público
     await esperar.poll(atualizacoes).toBe(1);
     await esperar(privado).toHaveCount(0);
     await esperar(pagina.getByRole("button", { name: "Tentar novamente" })).toHaveCount(0);
+    expect(atualizacoes()).toBe(1);
     await pagina.evaluate(() => window.dispatchEvent(new Event("fixture-entrada")));
     await esperar(pagina.getByText("Sessão encerrada.")).toHaveCount(1);
     await esperar(publico).toBeVisible();
@@ -772,7 +804,9 @@ it("recupera falha no expurgo original sem repetir o POST nem expor o painel", a
     expect(await lerRetratos()).toEqual(["outro:retrato", retrato].sort());
     expect(await pagina.evaluate(() => localStorage.getItem("frequencibi:chave"))).toBeNull();
     expect(atualizacoes()).toBe(0);
-    await esperar(pagina.getByRole("button", { name: "Entrar", exact: true })).toHaveCount(0);
+    await esperar(
+      pagina.getByRole("button", { name: "Entrar no sistema", exact: true }),
+    ).toHaveCount(0);
     const tentar = pagina.getByRole("button", { name: "Tentar novamente" });
     await tentar.click();
     await esperar(tentar).toBeVisible();

@@ -16,7 +16,7 @@ describe("rótulo de atualização", () => {
           createElement(AtualizadoEm, { instante, fuso: "America/Fortaleza" }),
         ),
       );
-      expect(html).toContain("</svg>Ainda não atualizado</span>");
+      expect(html).toContain("<span>Ainda não atualizado</span>");
     }
   });
 
@@ -31,6 +31,6 @@ describe("rótulo de atualização", () => {
         }),
       ),
     );
-    expect(html).toContain("</svg>Atualizado em 31/12/2025 às 22:30</span>");
+    expect(html).toContain("<span>Atualizado em 31/12/2025 às 22:30</span>");
   });
 });

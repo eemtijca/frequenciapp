@@ -2,8 +2,6 @@
 
 // Acesso direto aos meses preparados e transferência conferida das abas antigas.
 import { useState } from "react";
-import CalendarMonthRoundedIcon from "@mui/icons-material/CalendarMonthRounded";
-import LaunchRoundedIcon from "@mui/icons-material/LaunchRounded";
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -29,6 +27,7 @@ import { CampoSenha } from "@/components/ui/mui/campo-senha";
 import { Dialogo } from "@/components/ui/mui/dialogo";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { Selecionar } from "@/components/ui/mui/selecionar";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Catalogo {
   abas: { aba: string; mes: string; url: string; oculta: boolean }[];
@@ -253,7 +252,7 @@ export function DialogoMostrarMes({
         type="button"
         variante="contorno"
         disabled={disabled || ocupado}
-        icone={<CalendarMonthRoundedIcon />}
+        icone={<Simbolo nome="calendar_month" />}
         sx={{ minWidth: 0, whiteSpace: "normal" }}
         onClick={() => void executar("abrir")}
       >
@@ -346,7 +345,7 @@ export function DialogoMostrarMes({
                           >
                             {item.aba}
                           </Typography>
-                          <LaunchRoundedIcon fontSize="small" aria-hidden="true" />
+                          <Simbolo nome="open_in_new" tamanho={18} />
                         </Link>
                       ))}
                   </Box>

@@ -1,5 +1,5 @@
 // Cartão do Material UI com cabeçalho, título, conteúdo e ações, sem sombra,
-// com padding de 16 px e raio de 8 px; as partes internas não criam outro cartão.
+// com padding de 16 px no celular e 24 px a partir de 640 px; as partes internas não criam outro cartão.
 import Card, { type CardProps } from "@mui/material/Card";
 import CardActions, { type CardActionsProps } from "@mui/material/CardActions";
 import CardContent, { type CardContentProps } from "@mui/material/CardContent";
@@ -17,7 +17,10 @@ export function Cartao({ sx, ...props }: CartaoProps) {
       {...props}
       sx={[
         (theme) => ({
-          padding: `${TOKENS_LAYOUT.cartao.padding}px`,
+          // A faixa muda só a variável: um `padding` do consumidor continua valendo em qualquer largura.
+          "--cartao-padding": `${TOKENS_LAYOUT.cartao.paddingCelular}px`,
+          [theme.breakpoints.up("sm")]: { "--cartao-padding": `${TOKENS_LAYOUT.cartao.padding}px` },
+          padding: "var(--cartao-padding)",
           borderRadius: `${TOKENS_LAYOUT.cartao.raio}px`,
           boxShadow: "none",
           backgroundImage: "none",

@@ -2,11 +2,6 @@
 
 // Horários da turma: janelas das aulas e disciplinas por dia, com preservação do histórico.
 import { useEffect, useMemo, useRef, useState } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
-import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
-import PowerSettingsNewRoundedIcon from "@mui/icons-material/PowerSettingsNewRounded";
 import Box from "@mui/material/Box";
 import FormControl from "@mui/material/FormControl";
 import FormLabel from "@mui/material/FormLabel";
@@ -32,6 +27,7 @@ import { Selo } from "@/components/ui/mui/selo";
 import { AlertaCompacto, type VarianteEstado } from "@/components/ui/mui/tela-estado";
 import { SeletorHorario } from "@/components/ui/mui/seletor-horario";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Formulario {
   id?: string;
@@ -79,7 +75,7 @@ interface CopiarGradeProps {
 }
 
 function CopiarGrade({ destino, turmas, disabled, onOcupado, onMudanca }: CopiarGradeProps) {
-  const { avisarErro, avisarInfo, avisarSucesso } = useAvisosDaSessao();
+  const { avisarInfo, avisarSucesso } = useAvisosDaSessao();
   const [aberto, setAberto] = useState(false);
   const [origemId, setOrigemId] = useState("");
   const [confirmando, setConfirmando] = useState(false);
@@ -123,7 +119,6 @@ function CopiarGrade({ destino, turmas, disabled, onOcupado, onMudanca }: Copiar
       setConfirmando(false);
       setErro(excecao instanceof ErroApi ? excecao.message : "Não foi possível copiar a grade.");
       setErroVariante(estadoDeErro(excecao));
-      avisarErro(excecao, { contexto: "Não foi possível copiar a grade." });
     } finally {
       onOcupado(false);
     }
@@ -136,7 +131,7 @@ function CopiarGrade({ destino, turmas, disabled, onOcupado, onMudanca }: Copiar
         type="button"
         disabled={disabled || opcoes.length === 0}
         onClick={() => setAberto(true)}
-        icone={<ContentCopyRoundedIcon />}
+        icone={<Simbolo nome="content_copy" />}
       >
         Copiar de outra turma
       </Botao>
@@ -264,9 +259,15 @@ function CopiarGrade({ destino, turmas, disabled, onOcupado, onMudanca }: Copiar
 }
 
 export default function DialogoAulas(props: Props) {
-  return (
-    <ConteudoDialogoAulas key={`${props.turma?.id ?? "nenhuma"}-${props.aberto}`} {...props} />
-  );
+  // Cada abertura recomeça o conteúdo. Fechar mantém a mesma instância, para a saída
+  // terminar e o foco voltar ao botão que abriu o diálogo.
+  const [abertura, setAbertura] = useState(0);
+  const [abertoAntes, setAbertoAntes] = useState(props.aberto);
+  if (props.aberto !== abertoAntes) {
+    setAbertoAntes(props.aberto);
+    if (props.aberto) setAbertura((valor) => valor + 1);
+  }
+  return <ConteudoDialogoAulas key={`${props.turma?.id ?? "nenhuma"}-${abertura}`} {...props} />;
 }
 
 function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Props) {
@@ -365,7 +366,6 @@ function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Pro
     } catch (excecao) {
       setErro(excecao instanceof ErroApi ? excecao.message : "Não foi possível salvar a aula.");
       setErroVariante(estadoDeErro(excecao));
-      avisarErro(excecao, { contexto: "Não foi possível salvar a aula." });
       return;
     }
     avisarSucesso(formulario.id ? "Horário atualizado." : "Horário criado.");
@@ -511,7 +511,7 @@ function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Pro
                       aria-label={`Editar aula ${aula.ordem}`}
                       onClick={() => abrirEdicao(aula)}
                       disabled={ocupado}
-                      icone={<EditRoundedIcon />}
+                      icone={<Simbolo nome="edit" />}
                       sx={ESTILO_BOTAO_ICONE}
                     />
                     <Botao
@@ -521,7 +521,7 @@ function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Pro
                         aula.ativo ? `Desativar aula ${aula.ordem}` : `Ativar aula ${aula.ordem}`
                       }
                       disabled={ocupado}
-                      icone={<PowerSettingsNewRoundedIcon />}
+                      icone={<Simbolo nome="power_settings_new" />}
                       onClick={(evento) => {
                         gatilhoConfirmacao.current = evento.currentTarget;
                         setConfirmacao({ tipo: "ativar", aula });
@@ -533,7 +533,7 @@ function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Pro
                       type="button"
                       aria-label={`Excluir aula ${aula.ordem}`}
                       disabled={ocupado}
-                      icone={<DeleteOutlineRoundedIcon />}
+                      icone={<Simbolo nome="delete" />}
                       onClick={(evento) => {
                         gatilhoConfirmacao.current = evento.currentTarget;
                         setConfirmacao({ tipo: "excluir", aula });
@@ -561,7 +561,7 @@ function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Pro
               type="button"
               onClick={abrirNova}
               disabled={aulas.length >= 99 || ocupado}
-              icone={<AddRoundedIcon />}
+              icone={<Simbolo nome="add" />}
               sx={{
                 alignSelf: "flex-start",
                 minHeight: TOKENS_LAYOUT.alvoToque,
@@ -571,9 +571,15 @@ function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Pro
                   minHeight: TOKENS_LAYOUT.alvoToque,
                   height: TOKENS_LAYOUT.alvoToque,
                   border: "1px solid currentColor",
-                  "&:focus-visible": { outline: "3px solid currentColor", outlineOffset: 2 },
+                  "&:focus-visible": {
+                    outline: `${TOKENS_LAYOUT.campo.foco}px solid currentColor`,
+                    outlineOffset: 2,
+                  },
                 },
-                "&:focus-visible": { outline: "3px solid currentColor", outlineOffset: 2 },
+                "&:focus-visible": {
+                  outline: `${TOKENS_LAYOUT.campo.foco}px solid currentColor`,
+                  outlineOffset: 2,
+                },
               }}
             >
               Nova aula

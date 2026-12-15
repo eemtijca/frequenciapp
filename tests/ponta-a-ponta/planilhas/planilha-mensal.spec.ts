@@ -538,9 +538,10 @@ test("abre turmas por mês sem esconder o histórico", async ({ page }, testInfo
     (elemento as HTMLButtonElement).click();
     (elemento as HTMLButtonElement).click();
   });
-  await expect(dialogo.getByRole("status")).toContainText(
-    "Todos os meses preparados estão acessíveis",
-  );
+  // Avisos de etapas anteriores também sobem ao diálogo do topo; filtra a mensagem do próprio diálogo.
+  await expect(
+    dialogo.getByRole("status").filter({ hasText: "Todos os meses preparados" }),
+  ).toContainText("Todos os meses preparados estão acessíveis");
   expect(google.abasVisiveis()).toEqual(
     expect.arrayContaining([nomeAbaMensal("E2E Ano A", mes), nomeAbaMensal("E2E Ano A", anterior)]),
   );
@@ -578,9 +579,9 @@ test("mantém o preparo quando a organização das abas falha e permite concluí
   await cartao.getByRole("button", { name: "Meses da frequência", exact: true }).click();
   const acesso = page.getByRole("dialog", { name: "Meses da frequência", exact: true });
   await acesso.getByRole("button", { name: "Liberar meses", exact: true }).click();
-  await expect(acesso.getByRole("status")).toContainText(
-    "Todos os meses preparados estão acessíveis",
-  );
+  await expect(
+    acesso.getByRole("status").filter({ hasText: "Todos os meses preparados" }),
+  ).toContainText("Todos os meses preparados estão acessíveis");
   expect(google.abasVisiveis().sort()).toEqual(["E2E Ano A", ...abasMensais].sort());
 });
 

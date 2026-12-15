@@ -2,11 +2,6 @@
 
 // Resumo semanal de uma aba de Saídas e Entradas, com todas as turmas da área.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import CalendarMonthRoundedIcon from "@mui/icons-material/CalendarMonthRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import PeopleRoundedIcon from "@mui/icons-material/PeopleRounded";
-import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
 import Accordion from "@mui/material/Accordion";
 import AccordionDetails from "@mui/material/AccordionDetails";
 import AccordionSummary from "@mui/material/AccordionSummary";
@@ -16,7 +11,7 @@ import Divider from "@mui/material/Divider";
 import Grid from "@mui/material/Grid";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
-import { ESPACO_COMPOSICAO } from "@/theme/layout";
+import { ESPACO_COMPOSICAO, TOKENS_LAYOUT } from "@/theme/layout";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
@@ -34,7 +29,9 @@ import { AtualizadoEm } from "@/components/ui/mui/atualizado-em";
 import { Botao } from "@/components/ui/mui/botao";
 import { Selo } from "@/components/ui/mui/selo";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
+import { rotuloContagem } from "@/components/resumo-semanal/base";
 import { useResumoSemanal } from "@/components/resumo-semanal/use-resumo-semanal";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   tipo: "saida" | "entrada";
@@ -165,64 +162,68 @@ function SecaoResumo({
   children: ReactNode;
 }) {
   return (
-    <Accordion
-      expanded={aberto}
-      onChange={(_evento, expandido) => onAbertoChange(expandido)}
-      data-secao={`resumo-movimentacoes-${id}`}
-      data-state={aberto ? "open" : "closed"}
-      sx={{ "&:before": { display: "none" } }}
-    >
-      <AccordionSummary
-        expandIcon={<ExpandMoreRoundedIcon />}
-        id={`resumo-movimentacoes-${id}-cabecalho`}
-        aria-controls={`resumo-movimentacoes-${id}-conteudo`}
+    // Cada seção fica em caixa própria, separada pelo espaçamento da lista: como
+    // vizinhos diretos, os acordeões perdiam a borda inferior do grupo.
+    <Box>
+      <Accordion
+        expanded={aberto}
+        onChange={(_evento, expandido) => onAbertoChange(expandido)}
+        data-secao={`resumo-movimentacoes-${id}`}
+        data-state={aberto ? "open" : "closed"}
+        sx={{ "&:before": { display: "none" } }}
       >
-        <Stack
-          direction="row"
-          spacing={1.5}
-          sx={{ alignItems: "flex-start", minWidth: 0, flex: 1 }}
+        <AccordionSummary
+          expandIcon={<Simbolo nome="keyboard_arrow_down" />}
+          id={`resumo-movimentacoes-${id}-cabecalho`}
+          aria-controls={`resumo-movimentacoes-${id}-conteudo`}
         >
-          <Box
-            sx={{
-              width: 36,
-              height: 36,
-              flexShrink: 0,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 1,
-              backgroundColor: "action.hover",
-              color: "text.secondary",
-            }}
+          <Stack
+            direction="row"
+            spacing={1.5}
+            sx={{ alignItems: "flex-start", minWidth: 0, flex: 1 }}
           >
-            {icone}
-          </Box>
-          <Box sx={{ minWidth: 0 }}>
-            <Typography component="span" sx={{ display: "block", fontWeight: 600 }}>
-              {titulo}
-            </Typography>
-            <Typography
-              component="span"
-              variant="body2"
-              sx={{ display: "block", color: "text.secondary" }}
+            <Box
+              sx={{
+                width: 36,
+                height: 36,
+                flexShrink: 0,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                borderRadius: 1,
+                backgroundColor: "action.hover",
+                color: "text.secondary",
+              }}
             >
-              {descricao}
-            </Typography>
-            <Stack
-              direction="row"
-              spacing={0.5}
-              useFlexGap
-              sx={{ display: "flex", flexWrap: "wrap", mt: 1 }}
-            >
-              {resumo}
-            </Stack>
-          </Box>
-        </Stack>
-      </AccordionSummary>
-      <AccordionDetails id={`resumo-movimentacoes-${id}-conteudo`} sx={{ px: 2, pb: 2, pt: 0 }}>
-        {children}
-      </AccordionDetails>
-    </Accordion>
+              {icone}
+            </Box>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography component="span" sx={{ display: "block", fontWeight: 600 }}>
+                {titulo}
+              </Typography>
+              <Typography
+                component="span"
+                variant="body2"
+                sx={{ display: "block", color: "text.secondary" }}
+              >
+                {descricao}
+              </Typography>
+              <Stack
+                direction="row"
+                spacing={0.5}
+                useFlexGap
+                sx={{ display: "flex", flexWrap: "wrap", mt: 1 }}
+              >
+                {resumo}
+              </Stack>
+            </Box>
+          </Stack>
+        </AccordionSummary>
+        <AccordionDetails id={`resumo-movimentacoes-${id}-conteudo`} sx={{ px: 2, pb: 2, pt: 0 }}>
+          {children}
+        </AccordionDetails>
+      </Accordion>
+    </Box>
   );
 }
 
@@ -361,10 +362,11 @@ export function VistaResumoMovimentacoes({
           justifyContent: "space-between",
         }}
       >
+        {/* A base mínima faz o selo descer de linha antes de espremer o título no celular. */}
         <Stack
           direction="row"
           spacing={1.5}
-          sx={{ alignItems: "flex-start", minWidth: 0, flex: 1 }}
+          sx={{ alignItems: "flex-start", minWidth: 0, flex: "1 1 16rem" }}
         >
           <Box
             sx={{
@@ -379,7 +381,7 @@ export function VistaResumoMovimentacoes({
               color: "text.secondary",
             }}
           >
-            <CalendarMonthRoundedIcon fontSize="small" aria-hidden="true" />
+            <Simbolo nome="calendar_month" tamanho={18} />
           </Box>
           <Stack spacing={ESPACO_COMPOSICAO.tituloDescricao} useFlexGap sx={{ minWidth: 0 }}>
             <Typography component="h2" variant="h6">
@@ -420,7 +422,7 @@ export function VistaResumoMovimentacoes({
               spacing={0.5}
               sx={{ alignItems: "center", color: "text.secondary" }}
             >
-              <CalendarMonthRoundedIcon fontSize="small" aria-hidden="true" />
+              <Simbolo nome="calendar_month" tamanho={18} />
               <Typography variant="caption">Resumo de todas as turmas.</Typography>
             </Stack>
             {domingo && onVerDomingo && temDomingo ? (
@@ -463,7 +465,7 @@ export function VistaResumoMovimentacoes({
                 id="visao"
                 titulo="Visão geral"
                 descricao="Totais e distribuição diária."
-                icone={<ScheduleRoundedIcon fontSize="small" aria-hidden="true" />}
+                icone={<Simbolo nome="schedule" tamanho={18} />}
                 aberto={aberta("visao")}
                 onAbertoChange={(valor) => alternar("visao", valor)}
                 resumo={
@@ -568,7 +570,7 @@ export function VistaResumoMovimentacoes({
                             }),
                             "&:hover": { backgroundColor: "action.selected" },
                             "&:focus-visible": {
-                              outline: `3px solid ${tema.vars.palette.primary.main}`,
+                              outline: `${TOKENS_LAYOUT.campo.foco}px solid ${tema.vars.palette.primary.main}`,
                               outlineOffset: 2,
                             },
                           })}
@@ -601,9 +603,9 @@ export function VistaResumoMovimentacoes({
                                 {rotuloDataCurta(dia.dia)}
                               </Typography>
                             </Box>
-                            <ChevronRightRoundedIcon
-                              fontSize="small"
-                              aria-hidden="true"
+                            <Simbolo
+                              nome="chevron_right"
+                              tamanho={18}
                               sx={{ color: "text.secondary", flexShrink: 0 }}
                             />
                           </Box>
@@ -635,7 +637,7 @@ export function VistaResumoMovimentacoes({
                     ? "Total por referência histórica; turma desconhecida separada."
                     : "Total por turma na semana."
                 }
-                icone={<CalendarMonthRoundedIcon fontSize="small" aria-hidden="true" />}
+                icone={<Simbolo nome="calendar_month" tamanho={18} />}
                 aberto={aberta("turmas")}
                 onAbertoChange={(valor) => alternar("turmas", valor)}
                 resumo={
@@ -686,10 +688,10 @@ export function VistaResumoMovimentacoes({
                 id="alunos"
                 titulo="Alunos"
                 descricao="Alunos com mais registros na semana."
-                icone={<PeopleRoundedIcon fontSize="small" aria-hidden="true" />}
+                icone={<Simbolo nome="group" tamanho={18} />}
                 aberto={aberta("alunos")}
                 onAbertoChange={(valor) => alternar("alunos", valor)}
-                resumo={<Selo rotulo={`${resumo.alunos.length} alunos`} />}
+                resumo={<Selo rotulo={rotuloContagem(resumo.alunos.length, "aluno", "alunos")} />}
               >
                 {resumo.alunos.length === 0 ? (
                   <Typography variant="body2" sx={{ color: "text.secondary" }}>

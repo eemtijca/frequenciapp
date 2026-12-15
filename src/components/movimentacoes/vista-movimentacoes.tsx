@@ -3,9 +3,6 @@
 // Área compartilhada de saídas e entradas, em abas, com registros independentes.
 // A aba ativa vai para a URL (?visao=saidas&aba=entradas) enquanto a área está aberta.
 import { useCallback, useEffect, useState, type ComponentProps } from "react";
-import LoginRoundedIcon from "@mui/icons-material/LoginRounded";
-import LogoutRoundedIcon from "@mui/icons-material/LogoutRounded";
-import TableChartOutlinedIcon from "@mui/icons-material/TableChartOutlined";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import VistaSaidas from "./vista-saidas";
@@ -18,6 +15,7 @@ import DialogoEnvioSaidas, {
 } from "@/components/movimentacoes/dialogo-envio-saidas";
 import { useAtualizacaoTela } from "@/components/atualizacao/contexto-atualizacao";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../ui/mui/simbolo";
 
 export type AbaMovimentacao = "saidas" | "entradas";
 
@@ -84,7 +82,7 @@ export default function VistaMovimentacoes({
     {
       valor: "saidas",
       rotulo: "Saídas",
-      icone: <LogoutRoundedIcon fontSize="small" />,
+      icone: <Simbolo nome="logout" tamanho={18} />,
       conteudo: (
         <VistaSaidas
           {...props}
@@ -97,7 +95,7 @@ export default function VistaMovimentacoes({
     {
       valor: "entradas",
       rotulo: "Entradas",
-      icone: <LoginRoundedIcon fontSize="small" />,
+      icone: <Simbolo nome="login" tamanho={18} />,
       conteudo: (
         <VistaEntradas
           diaCorrente={props.diaCorrente}
@@ -154,7 +152,7 @@ export default function VistaMovimentacoes({
               },
             })}
           >
-            <TableChartOutlinedIcon sx={{ fontSize: 20 }} />
+            <Simbolo nome="table_view" tamanho={20} />
             <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
               Planilha
             </Box>

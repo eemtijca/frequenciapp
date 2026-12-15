@@ -6,6 +6,7 @@ import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import type { SxProps, Theme } from "@mui/material/styles";
 import { RAIOS, TOKENS_LAYOUT } from "@/theme/layout";
+import { cor } from "@/theme/sistema";
 
 export interface OpcaoGrupo<T extends string> {
   valor: T;
@@ -75,13 +76,30 @@ export function GrupoOpcoes<T extends string>({
       disabled={disabled}
       sx={[
         (theme) => ({
+          // Cada opção tem contorno próprio; sem a sombra do grupo, que formava uma trilha
+          // solta até a borda do formulário, e na largura do conteúdo.
+          alignSelf: "flex-start",
+          maxWidth: "100%",
           flexWrap: "wrap",
           gap: 1,
+          boxShadow: "none",
+          ...theme.applyStyles("dark", { boxShadow: "none" }),
           "& .MuiToggleButtonGroup-grouped": {
             minHeight: TOKENS_LAYOUT.alvoToque,
-            border: `1px solid ${theme.vars.palette.divider}`,
+            border: "1px solid",
             borderRadius: `${RAIOS.controle}px`,
             "&:not(:first-of-type)": { marginLeft: 0 },
+            // Como no botão segmentado do Material 3: opção livre em contorno com o texto da
+            // superfície; a escolhida no contêiner secundário, com contorno primário.
+            color: cor.naSuperficie,
+            borderColor: cor.contorno,
+            ...theme.applyStyles("dark", { boxShadow: "none", color: cor.naSuperficie }),
+            "&.Mui-selected, &.Mui-selected:hover": {
+              color: cor.naSecundariaContainer,
+              borderColor: cor.primaria,
+              backgroundColor: cor.secundariaContainer,
+            },
+            "&.Mui-disabled": { color: theme.vars.palette.text.disabled },
           },
         }),
         ...(Array.isArray(sx) ? sx : [sx]),

@@ -1,19 +1,17 @@
-// Destinos de Relatórios no painel lateral, com os mesmos controles da Gestão.
-import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
-import HistoryRoundedIcon from "@mui/icons-material/HistoryRounded";
-import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
-import PersonRoundedIcon from "@mui/icons-material/PersonRounded";
-import SwapHorizRoundedIcon from "@mui/icons-material/SwapHorizRounded";
-import TableViewRoundedIcon from "@mui/icons-material/TableViewRounded";
-import ListItem from "@mui/material/ListItem";
-import { OpcaoGaveta } from "@/components/gestao/navegacao-gestao";
+// Destinos de Relatórios no trilho lateral, com os mesmos controles da Gestão.
+import {
+  GrupoGaveta,
+  ItemGaveta,
+  OpcaoGaveta,
+  VoltarGaveta,
+} from "@/components/gestao/navegacao-gestao";
 
 const DESTINOS = [
-  { valor: "resumo", rotulo: "Resumo", icone: InsightsRoundedIcon },
-  { valor: "historico", rotulo: "Histórico", icone: HistoryRoundedIcon },
-  { valor: "grade", rotulo: "Grade", icone: TableViewRoundedIcon },
-  { valor: "aluno", rotulo: "Por aluno", icone: PersonRoundedIcon },
-  { valor: "movimentacoes", rotulo: "Saídas e Entradas", icone: SwapHorizRoundedIcon },
+  { valor: "resumo", rotulo: "Resumo", simbolo: "monitoring" },
+  { valor: "historico", rotulo: "Histórico", simbolo: "history" },
+  { valor: "grade", rotulo: "Grade", simbolo: "table_view" },
+  { valor: "aluno", rotulo: "Por aluno", simbolo: "person" },
+  { valor: "movimentacoes", rotulo: "Saídas e Entradas", simbolo: "swap_horiz" },
 ] as const;
 
 export type DestinoRelatorios = (typeof DESTINOS)[number]["valor"];
@@ -35,26 +33,21 @@ export function OpcoesRelatorios({
 }) {
   return (
     <>
-      <ListItem disablePadding>
-        <OpcaoGaveta
-          rotulo="Voltar ao menu principal"
-          icone={ArrowBackRoundedIcon}
-          foco="voltar"
-          onEscolher={onVoltar}
-        />
-      </ListItem>
-      {DESTINOS.filter(({ valor }) => !destinos || destinos.includes(valor)).map(
-        ({ valor, rotulo, icone }) => (
-          <ListItem key={valor} disablePadding>
-            <OpcaoGaveta
-              rotulo={rotulo}
-              icone={icone}
-              atual={atual === valor}
-              onEscolher={() => onEscolher(valor)}
-            />
-          </ListItem>
-        ),
-      )}
+      <VoltarGaveta rotulo="Voltar ao menu principal" onVoltar={onVoltar} />
+      <GrupoGaveta rotulo="Relatórios">
+        {DESTINOS.filter(({ valor }) => !destinos || destinos.includes(valor)).map(
+          ({ valor, rotulo, simbolo }) => (
+            <ItemGaveta key={valor}>
+              <OpcaoGaveta
+                rotulo={rotulo}
+                simbolo={simbolo}
+                atual={atual === valor}
+                onEscolher={() => onEscolher(valor)}
+              />
+            </ItemGaveta>
+          ),
+        )}
+      </GrupoGaveta>
     </>
   );
 }

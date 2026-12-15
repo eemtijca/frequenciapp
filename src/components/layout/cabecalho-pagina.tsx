@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { ESPACO_COMPOSICAO } from "@/theme/layout";
+import { cor, tipo } from "@/theme/sistema";
 
 interface CabecalhoPaginaProps {
   titulo: string;
@@ -34,11 +35,11 @@ export function CabecalhoPagina({
       }}
     >
       <Stack spacing={ESPACO_COMPOSICAO.tituloDescricao} useFlexGap sx={{ minWidth: 0 }}>
-        <Typography component="h1" variant="h4">
+        <Typography component="h1" sx={tipo.mancheteGrande}>
           {titulo}
         </Typography>
         {descricao ? (
-          <Typography variant="body2" sx={{ color: "text.secondary" }}>
+          <Typography sx={{ ...tipo.corpoMedio, color: cor.naSuperficieVariante }}>
             {descricao}
           </Typography>
         ) : null}

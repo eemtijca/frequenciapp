@@ -2,7 +2,6 @@
 
 // Diálogo do mapa do local da prova: marcador por toque, GPS do aparelho e coordenadas digitadas.
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import MyLocationRoundedIcon from "@mui/icons-material/MyLocationRounded";
 import Box from "@mui/material/Box";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
@@ -30,6 +29,7 @@ import { Campo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
 import { DialogoPadrao } from "@/components/layout/dialogo-padrao";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../ui/mui/simbolo";
 
 const MapaDoLocal = lazy(() => import("@/components/provas/mapa-do-local"));
 
@@ -194,7 +194,7 @@ export function DialogoMapaLocal({
         >
           <Botao
             variante="contorno"
-            icone={<MyLocationRoundedIcon />}
+            icone={<Simbolo nome="my_location" />}
             carregando={buscando}
             disabled={buscando}
             onClick={() => void usarGps()}

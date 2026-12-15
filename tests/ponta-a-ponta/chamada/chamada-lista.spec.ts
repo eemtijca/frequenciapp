@@ -131,9 +131,12 @@ test("simplifica a chamada bloqueada, destaca os estados e atualiza o mês após
   ).toBeVisible();
   const corF = await falta.evaluate((e) => getComputedStyle(e).backgroundColor);
   const corFj = await justificada.evaluate((e) => getComputedStyle(e).backgroundColor);
-  expect(corF).toBe(corFj);
-  const marcaF = falta.locator('[data-estado="F"]');
-  const marcaFj = justificada.locator('[data-estado="FJ"]');
+  // Como na referência: tom de status a 25% no desktop e a 20% no celular.
+  const desktop = info.project.name === "chromium";
+  expect(corF).toBe(desktop ? "rgb(255, 248, 248)" : "rgb(255, 249, 249)");
+  expect(corFj).toBe(desktop ? "rgb(246, 250, 255)" : "rgb(248, 251, 255)");
+  const marcaF = falta.getByRole("button", { name: /^Falta:/ });
+  const marcaFj = justificada.getByRole("button", { name: /^Falta justificada:/ });
   expect(await marcaF.evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe(
     await marcaFj.evaluate((e) => getComputedStyle(e).backgroundColor),
   );
@@ -153,14 +156,26 @@ test("simplifica a chamada bloqueada, destaca os estados e atualiza o mês após
     if (!caixa) throw new Error("Faixa de marcação sem posição.");
     expect(caixa.height).toBeGreaterThanOrEqual(48);
     expect(caixa.width).toBeGreaterThanOrEqual(48);
-    // O selo é decorativo. As extremidades da faixa acionam o botão do aluno.
+    // O selo é decorativo. As extremidades dos botões recebem o toque na faixa.
+    const caixaBotao = await botao.boundingBox();
+    if (!caixaBotao) throw new Error("Botão do aluno sem posição.");
     expect(
       await botao.evaluate(
         (elemento, area) =>
-          [area.y + 2, area.y + area.height - 2].every((y) =>
-            elemento.contains(document.elementFromPoint(area.x + area.width - 4, y)),
+          elemento.contains(document.elementFromPoint(area.x + 2, area.y + area.height / 2)),
+        caixaBotao,
+      ),
+    ).toBe(true);
+    const segmentado = linha.getByRole("button", { name: /^Falta justificada:/ });
+    const caixaSegmentado = await segmentado.boundingBox();
+    if (!caixaSegmentado) throw new Error("Marca segmentada sem posição.");
+    expect(
+      await segmentado.evaluate(
+        (elemento, area) =>
+          elemento.contains(
+            document.elementFromPoint(area.x + area.width - 2, area.y + area.height / 2),
           ),
-        caixa,
+        caixaSegmentado,
       ),
     ).toBe(true);
   }

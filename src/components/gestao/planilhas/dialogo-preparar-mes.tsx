@@ -2,8 +2,6 @@
 
 // Prepara as abas mensais das turmas em sequência, com confirmação e resultado por turma.
 import { useState } from "react";
-import CalendarMonthRoundedIcon from "@mui/icons-material/CalendarMonthRounded";
-import RestartAltRoundedIcon from "@mui/icons-material/RestartAltRounded";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -16,6 +14,7 @@ import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { Botao } from "@/components/ui/mui/botao";
 import { Dialogo } from "@/components/ui/mui/dialogo";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface ResultadoTurma {
   turmaOriginalId: string;
@@ -179,7 +178,7 @@ export function DialogoPrepararMes({
         type="button"
         variante="contorno"
         disabled={disabled || ocupada || turmas.length === 0}
-        icone={<CalendarMonthRoundedIcon />}
+        icone={<Simbolo nome="calendar_month" />}
         sx={{ minWidth: 0, whiteSpace: "normal" }}
         onClick={() => {
           setResultados(null);
@@ -283,7 +282,7 @@ export function DialogoPrepararMes({
                 variante="secundario"
                 disabled={disabled || ocupada || turmas.length === 0}
                 carregando={executando}
-                icone={<RestartAltRoundedIcon />}
+                icone={<Simbolo nome="restart_alt" />}
                 onClick={() => void executar()}
               >
                 {resultados === null ? `Preparar ${turmas.length} turmas` : "Tentar pendentes"}

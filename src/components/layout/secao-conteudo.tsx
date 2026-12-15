@@ -6,6 +6,7 @@ import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { ESPACO_COMPOSICAO } from "@/theme/layout";
+import { cor, espaco, raio, sombraSoNoClaro, tipo } from "@/theme/sistema";
 
 interface SecaoConteudoProps {
   titulo?: ReactNode;
@@ -31,7 +32,13 @@ export function SecaoConteudo({
       variant="outlined"
       aria-label={rotuloAcessivel}
       aria-labelledby={titulo && !rotuloAcessivel ? tituloId : undefined}
-      sx={{ p: { xs: 2, sm: 3 }, boxShadow: "none" }}
+      sx={{
+        p: { xs: espaco.lg, sm: espaco.xl },
+        borderRadius: raio.lg,
+        borderColor: cor.contornoVariante,
+        bgcolor: cor.fundoCartao,
+        ...sombraSoNoClaro,
+      }}
     >
       {temCabecalho ? (
         <Stack
@@ -45,7 +52,7 @@ export function SecaoConteudo({
         >
           <Stack spacing={ESPACO_COMPOSICAO.tituloDescricao} useFlexGap sx={{ minWidth: 0 }}>
             {titulo ? (
-              <Typography id={tituloId} component="h2" variant="h6">
+              <Typography id={tituloId} component="h2" sx={tipo.mancheteMedia}>
                 {titulo}
               </Typography>
             ) : null}

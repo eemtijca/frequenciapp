@@ -18,32 +18,14 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import AssignmentRoundedIcon from "@mui/icons-material/AssignmentRounded";
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
-import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import CloudDoneRoundedIcon from "@mui/icons-material/CloudDoneRounded";
-import DescriptionRoundedIcon from "@mui/icons-material/DescriptionRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
-import EventBusyRoundedIcon from "@mui/icons-material/EventBusyRounded";
-import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
-import LockOpenRoundedIcon from "@mui/icons-material/LockOpenRounded";
-import LockRoundedIcon from "@mui/icons-material/LockRounded";
-import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
-import RestartAltRoundedIcon from "@mui/icons-material/RestartAltRounded";
-import SaveRoundedIcon from "@mui/icons-material/SaveRounded";
-import SchoolRoundedIcon from "@mui/icons-material/SchoolRounded";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Collapse from "@mui/material/Collapse";
 import Fade from "@mui/material/Fade";
 import Grid from "@mui/material/Grid";
-import Grow from "@mui/material/Grow";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
 import Paper from "@mui/material/Paper";
-import { snackbarClasses } from "@mui/material/Snackbar";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -93,7 +75,7 @@ import { Selecionar } from "@/components/ui/mui/selecionar";
 import { Selo } from "@/components/ui/mui/selo";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { EstadoVazio } from "@/components/layout/estado-vazio";
-import { ESPACAMENTO_LATERAL_CONTEUDO, LayoutConteudo } from "@/components/layout/layout-conteudo";
+import { LayoutConteudo } from "@/components/layout/layout-conteudo";
 import { useLeituraDaVisao } from "@/components/layout/quadro-das-visoes";
 import { VistaResumoSemana } from "@/components/chamada/resumo-semana";
 import { SeletorTurmaChamada } from "@/components/chamada/seletor-turma-chamada";
@@ -105,6 +87,18 @@ import { AvisoBeneficioFrequencia } from "@/components/chamada/aviso-beneficio-f
 import { useAtualizacaoTela } from "@/components/atualizacao/contexto-atualizacao";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { verde } from "@/theme/paleta";
+import {
+  cor,
+  espaco,
+  noEscuro,
+  raio,
+  sombraSoNoClaro,
+  tipo,
+  transicaoCores,
+} from "@/theme/sistema";
+import { PilulaCabecalho, SeloDoCabecalho } from "@/components/layout/cabecalho";
+import { Simbolo } from "../ui/mui/simbolo";
 
 type FaseDaRevisao = "fechada" | "revisao" | "verificando" | "transicao" | "historica";
 
@@ -171,6 +165,71 @@ const VISUALMENTE_OCULTO = {
   border: 0,
 } as const;
 
+/**
+ * Tom da linha da chamada, já composto sobre o cartão: falta e falta justificada
+ * a 20% no celular e 25% no desktop; no escuro, contêiner de erro a 25%.
+ */
+const TOM_LINHA = {
+  F: { celular: "#FFF9F9", desktop: "#FFF8F8", escuro: "#371615" },
+  FJ: { celular: "#F8FBFF", desktop: "#F6FAFF" },
+} as const;
+
+/** Recuo do subtítulo da linha: avatar de 36 px mais o espaço de 12 px até o nome. */
+const RECUO_SUBTITULO = "48px";
+
+/** Setas da data: 36 px no desktop, como na referência, e o alvo de toque no celular. */
+const TAMANHO_SETA_DATA = { xs: TOKENS_LAYOUT.alvoToque, lg: 36 } as const;
+
+/**
+ * Filtros Todos/Faltas: pílula de 32 px como na referência, com a área de toque
+ * estendida a 48 px no celular sem aumentar o desenho.
+ */
+const ALVO_FILTRO = {
+  position: "relative",
+  [`@media (max-width: ${TOKENS_LAYOUT.breakpoints.lg - 0.05}px)`]: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      left: 0,
+      right: 0,
+      top: -(TOKENS_LAYOUT.alvoToque - 32) / 2,
+      bottom: -(TOKENS_LAYOUT.alvoToque - 32) / 2,
+    },
+  },
+} as const;
+
+/** Pílula de contagem do mês ("1 F", "0 FJ") com a leitura por extenso no leitor de tela. */
+function PilulaMes({ valor, falta }: { valor: number; falta: "F" | "FJ" }) {
+  const legenda =
+    falta === "F"
+      ? `${valor} ${valor === 1 ? "falta" : "faltas"}`
+      : `${valor} ${valor === 1 ? "falta justificada" : "faltas justificadas"}`;
+  return (
+    <Box
+      component="span"
+      role="img"
+      aria-label={legenda}
+      title={legenda}
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        px: { xs: "6px", lg: espaco.sm },
+        py: "2px",
+        borderRadius: raio.pilula,
+        bgcolor: falta === "F" ? cor.falta : cor.justificada,
+        color: falta === "F" ? cor.naFalta : cor.naJustificada,
+        ...tipo.rotuloPequeno,
+        fontVariantNumeric: "tabular-nums",
+        whiteSpace: "nowrap",
+      }}
+    >
+      <span aria-hidden="true">
+        {valor} {falta}
+      </span>
+    </Box>
+  );
+}
+
 function estilosMarca(theme: Theme, estado: "P" | "F" | "FJ" | "D") {
   const palette = theme.vars.palette;
   const base = {
@@ -181,7 +240,7 @@ function estilosMarca(theme: Theme, estado: "P" | "F" | "FJ" | "D") {
     alignItems: "center",
     justifyContent: "center",
     gap: 0.5,
-    borderRadius: 2,
+    borderRadius: 999,
     paddingX: 1,
     fontSize: "0.875rem",
     fontWeight: 600,
@@ -192,17 +251,23 @@ function estilosMarca(theme: Theme, estado: "P" | "F" | "FJ" | "D") {
     const cor = estado === "F" ? palette.falta : palette.justificada;
     return {
       ...base,
-      backgroundColor: cor.main,
-      color: cor.contrastText,
+      backgroundColor: cor.fraco,
+      color: cor.texto,
     };
   }
   if (estado === "D") {
     return { ...base, backgroundColor: palette.action.hover, color: palette.text.secondary };
   }
-  return { ...base, color: palette.text.secondary };
+  return {
+    ...base,
+    backgroundColor: "#DCFCE7",
+    color: "#14532D",
+    ...theme.applyStyles("dark", { backgroundColor: "#052E16", color: "#BBF7D0" }),
+  };
 }
 
 function BarraSalvamento({ children, ref }: { children: ReactNode; ref: Ref<HTMLElement> }) {
+  // No celular, barra ancorada acima da navegação; no desktop, rodapé do cartão Resumo da turma.
   return (
     <Paper
       component="footer"
@@ -210,18 +275,26 @@ function BarraSalvamento({ children, ref }: { children: ReactNode; ref: Ref<HTML
       aria-label="Barra de salvamento"
       elevation={0}
       sx={(theme) => ({
-        position: { xs: "sticky", xl: "static" },
-        bottom: { xs: 0, xl: "auto" },
+        position: { xs: "sticky", lg: "static" },
+        bottom: {
+          xs: `calc(var(--reserva-aviso-chamada, 0px) + ${TOKENS_LAYOUT.barra.inferior}px + env(safe-area-inset-bottom, 0px))`,
+          lg: "auto",
+        },
         zIndex: theme.zIndex.appBar,
         display: "flex",
+        flexWrap: { lg: "wrap" },
         alignItems: "center",
-        gap: 1,
-        paddingTop: 0.5,
-        paddingLeft: "calc(8px + env(safe-area-inset-left, 0px))",
-        paddingRight: "calc(8px + env(safe-area-inset-right, 0px))",
-        paddingBottom: "calc(4px + env(safe-area-inset-bottom, 0px))",
-        border: `1px solid ${theme.vars.palette.divider}`,
-        backgroundColor: theme.vars.palette.background.paper,
+        gap: espaco.sm,
+        mx: { xs: "-16px", sm: "-24px", lg: 0 },
+        borderRadius: 0,
+        paddingTop: { xs: "4px", lg: espaco.md },
+        paddingLeft: { xs: "calc(8px + env(safe-area-inset-left, 0px))", lg: 0 },
+        paddingRight: { xs: "calc(8px + env(safe-area-inset-right, 0px))", lg: 0 },
+        paddingBottom: { xs: "calc(4px + env(safe-area-inset-bottom, 0px))", lg: 0 },
+        border: 0,
+        borderTop: `1px solid ${cor.contornoVariante}`,
+        backgroundColor: { xs: cor.fundoCartao, lg: "transparent" },
+        [theme.breakpoints.down("lg")]: sombraSoNoClaro,
       })}
     >
       {children}
@@ -303,7 +376,7 @@ export default function VistaFrequencia({
   const [motivoHistorico, setMotivoHistorico] = useState("");
   const [erroHistorico, setErroHistorico] = useState("");
   const semMovimento = !useAnimacoesDaInterface().animacoesAtivas;
-  const painelLateral = useMediaQuery((tema: Theme) => tema.breakpoints.up("xl"));
+  const painelLateral = useMediaQuery((tema: Theme) => tema.breakpoints.up("lg"));
 
   const restaurarFocoDaBarra = useCallback((acao: string | null | undefined) => {
     if (acao !== "salvar" && acao !== "descartar") return;
@@ -358,13 +431,15 @@ export default function VistaFrequencia({
       const rodape = barra.getBoundingClientRect();
       const sobreposicao = aviso?.getBoundingClientRect();
       const caixaColuna = coluna.getBoundingClientRect();
-      // A barra só reduz a altura disponível na coluna que ela cruza.
-      const alturaSobreALista = cruzaNaHorizontal(caixaColuna, rodape) ? rodape.height : 0;
+      // A reserva eleva a barra sobre o aviso; a base é o fundo sem a elevação atual.
+      const elevacaoAtual = Number.parseFloat(rolagem.style.getPropertyValue(reserva)) || 0;
       const espaco =
-        sobreposicao?.height && cruzaNaHorizontal(caixaColuna, sobreposicao)
-          ? Math.max(0, limites.bottom - alturaSobreALista - sobreposicao.top + folga)
+        sobreposicao?.height &&
+        cruzaNaHorizontal(caixaColuna, sobreposicao) &&
+        cruzaNaHorizontal(rodape, sobreposicao)
+          ? Math.max(0, rodape.bottom + elevacaoAtual - sobreposicao.top + folga)
           : 0;
-      grade.style.setProperty(reserva, `${espaco}px`);
+      rolagem.style.setProperty(reserva, `${espaco}px`);
 
       const foco = document.activeElement;
       if (
@@ -405,8 +480,8 @@ export default function VistaFrequencia({
     };
     const tamanhos = new ResizeObserver(agendar);
     const acompanharAviso = () => {
-      // O aviso global é filho do body; só a Chamada em uso reserva espaço para ele.
-      const atual = document.body.querySelector<HTMLElement>(`:scope > .${snackbarClasses.root}`);
+      // O aviso global vive na árvore do aplicativo; só a Chamada em uso reserva espaço para ele.
+      const atual = document.querySelector<HTMLElement>(".Toastify__toast-container");
       if (aviso !== atual) {
         if (aviso) tamanhos.unobserve(aviso);
         aviso = atual;
@@ -415,7 +490,7 @@ export default function VistaFrequencia({
       agendar();
     };
     const montagem = new MutationObserver(acompanharAviso);
-    montagem.observe(document.body, { childList: true });
+    montagem.observe(document.body, { childList: true, subtree: true });
     tamanhos.observe(rolagem);
     tamanhos.observe(barra);
     tamanhos.observe(coluna);
@@ -428,7 +503,7 @@ export default function VistaFrequencia({
       grade.removeEventListener("focusin", agendar);
       window.removeEventListener("resize", agendar);
       cancelAnimationFrame(quadro);
-      grade.style.removeProperty(reserva);
+      rolagem.style.removeProperty(reserva);
     };
   }, [ativo, nav.resumo, temTurmas, painelLateral]);
 
@@ -974,6 +1049,10 @@ export default function VistaFrequencia({
     [aulasDoDia, ausencias, bloqueado, chave, desistentesDaTurma],
   );
 
+  function focarJustificativa(alunoId: string) {
+    requestAnimationFrame(() => document.getElementById(`justificativa-${alunoId}`)?.focus());
+  }
+
   const definirJustificativa = useCallback(
     (alunoId: string, codigo: string) => {
       if (bloqueado || desistentesDaTurma.has(alunoId) || chaveCarregada.current !== chave) return;
@@ -1353,19 +1432,51 @@ export default function VistaFrequencia({
     return justificativas.get(alunoId) ? "FJ" : "F";
   };
 
+  // Bloquear fica no rodapé do Resumo da turma no desktop e ao lado do Resumo no celular.
+  const botaoBloquear =
+    revisaoSalva > 0 ? (
+      <Botao
+        type="button"
+        variante="contorno"
+        aria-label={`${chamadaBloqueada ? "Desbloquear" : "Bloquear"} chamada de ${turma?.rotulo ?? ""} em ${rotuloDia}${chamadaBloqueada ? ", editar chamada" : ""}`}
+        disabled={ocupado || (edicaoLiberada && sujo)}
+        onClick={() => {
+          if (ocupado || (edicaoLiberada && sujo)) return;
+          if (chamadaBloqueada) {
+            setDesbloqueio("chamada");
+          } else {
+            setEdicaoLiberada(false);
+            setAulasAbertas(null);
+          }
+        }}
+        icone={
+          chamadaBloqueada ? (
+            <Simbolo nome="edit" tamanho={18} />
+          ) : (
+            <Simbolo nome="lock" tamanho={18} />
+          )
+        }
+        sx={{ flexBasis: { lg: "100%" }, order: { lg: 4 }, minHeight: TOKENS_LAYOUT.alvoToque }}
+      >
+        {chamadaBloqueada ? "Editar" : "Bloquear"}
+      </Botao>
+    ) : null;
+
   const barraSalvamento = nav.resumo ? null : (
     <BarraSalvamento ref={registrarBarraSalvamento}>
       <Typography
         component="p"
         aria-live="polite"
-        variant="body2"
-        title={feriado?.nome}
+        variant="caption"
+        title={typeof tituloEstado === "string" ? tituloEstado : feriado?.nome}
         sx={{
           minWidth: 0,
           flex: 1,
           color: "text.secondary",
           fontWeight: 500,
-          overflowWrap: "anywhere",
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
         }}
       >
         {feriado ? (
@@ -1381,7 +1492,7 @@ export default function VistaFrequencia({
           rotulo="Descartar"
           title="Descartar alterações"
           variante="texto"
-          icone={<RestartAltRoundedIcon fontSize="small" />}
+          icone={<Simbolo nome="restart_alt" tamanho={18} />}
           disabled={salvando}
           data-acao-barra="descartar"
           onClick={(evento) => {
@@ -1411,20 +1522,42 @@ export default function VistaFrequencia({
         carregando={salvando}
         icone={
           atualizadoEm && !sujo ? (
-            <CloudDoneRoundedIcon fontSize="small" />
+            <Simbolo nome="cloud_done" tamanho={18} />
           ) : (
-            <SaveRoundedIcon fontSize="small" />
+            <Simbolo nome="cloud_upload" tamanho={18} />
           )
         }
-        sx={{ flexShrink: 0, minHeight: TOKENS_LAYOUT.alvoToque }}
+        sx={{
+          flexShrink: 0,
+          minWidth: 96,
+          minHeight: 44,
+          ...tipo.rotuloMedio,
+          fontSize: "13px",
+          borderRadius: raio.md,
+          // No desktop, o Salvar ocupa a largura do cartão, como na referência.
+          flexBasis: { lg: "100%" },
+          order: { lg: 3 },
+        }}
       >
         {salvando ? "Salvando..." : "Salvar"}
       </Botao>
+      {painelLateral ? botaoBloquear : null}
     </BarraSalvamento>
   );
 
   return (
-    <Box sx={{ p: nav.resumo ? ESPACAMENTO_LATERAL_CONTEUDO : 0 }}>
+    <Box>
+      {!nav.resumo && mostrarSituacao && !chamadaNaoIniciada && (
+        <SeloDoCabecalho visao="chamada">
+          <PilulaCabecalho
+            tom={sujo ? "aviso" : "presente"}
+            titulo={tituloEstado}
+            icone={<Simbolo nome={sujo ? "edit" : "cloud_done"} tamanho={14} />}
+          >
+            {salvando ? "Salvando..." : sujo ? "Rascunho" : "Salva"}
+          </PilulaCabecalho>
+        </SeloDoCabecalho>
+      )}
       <Box
         component="section"
         aria-label="Fazer chamada"
@@ -1444,129 +1577,188 @@ export default function VistaFrequencia({
           ref={gradeDiariaRef}
           container
           columns={{ xs: 4, sm: 8, md: 12 }}
-          columnSpacing={nav.resumo ? 2 : { xs: 2, sm: 3 }}
-          rowSpacing={nav.resumo ? 2 : 1}
+          columnSpacing={{ xs: 2, sm: 3 }}
+          rowSpacing={nav.resumo ? 2 : 1.5}
           sx={{ alignItems: "flex-start", paddingBottom: "var(--reserva-aviso-chamada, 0px)" }}
         >
           <Grid
-            size={{ xs: 4, sm: 8, md: 12, xl: nav.resumo ? "auto" : 5 }}
+            // Entre 1024 e 1279 px, a coluna lateral ganha 5/12 para a data e o resumo
+            // caberem inteiros; a partir de 1280 px volta à proporção 8/4 da referência.
+            size={{ xs: 4, sm: 8, md: 12, lg: 5, xl: 4 }}
             data-coluna="painel"
             sx={{
               display: "flex",
               flexDirection: "column",
               gap: nav.resumo ? 2 : 1,
               minWidth: 0,
-              order: { xs: 1, xl: 2 },
-              position: { xl: "sticky" },
-              top: { xl: 16 },
-              ...(nav.resumo ? { width: { xl: "20rem" } } : {}),
+              order: { xs: 1, lg: 2 },
+              position: { lg: "sticky" },
+              top: { lg: 16 },
             }}
           >
-            {turmas.length > 1 && (
-              <SeletorTurmaChamada
-                turmas={turmas}
-                alunos={alunos}
-                turmaId={turmaId}
-                dia={dia}
-                feriado={feriado?.nome}
-                frequencias={frequenciasDoDia?.chave === chave ? frequenciasDoDia.frequencias : []}
-                coberturaDisponivel={frequenciasDoDia?.chave === chave}
-                carregando={carregando}
-                temAlteracoes={sujo || conflito}
-                travado={travado}
-                semCobertura={nav.resumo}
-                onEscolher={setTurmaId}
-              />
-            )}
-
-            <Stack direction="row" spacing={1} sx={{ alignItems: "center", minWidth: 0 }}>
-              <BotaoIcone
-                rotulo="Dia anterior"
-                variante="contorno"
-                icone={<ChevronLeftRoundedIcon />}
-                disabled={travado || !dia}
-                onClick={() => nav.anterior()}
-                sx={(tema) => ({
-                  width: 48,
-                  height: 48,
-                  flexShrink: 0,
-                  border: `1px solid ${tema.vars.palette.divider}`,
-                  backgroundColor: tema.vars.palette.background.paper,
-                  "&:hover": { backgroundColor: tema.vars.palette.action.hover },
-                })}
-              />
-              <Box sx={{ minWidth: 0, flex: 1 }}>
-                <SeletorPeriodo
-                  id="dia-frequencia"
-                  modo="dia"
-                  valor={nav.resumo ? (nav.domingo ?? "") : dia}
-                  max={diaCorrente}
-                  calendarioSemanal
-                  mostrarSelo={!nav.resumo}
-                  disabled={travado}
-                  rotuloAcessivel={nav.resumo ? "Resumo da semana" : "Data da chamada"}
-                  rotulo={nav.resumo ? (nav.rotuloResumo ?? "") : rotuloDia}
-                  detalhe={nav.resumo ? "semana" : diaDaSemana}
-                  aoHoje={() => {
-                    setCarregando(false);
-                    nav.voltarParaHoje();
-                  }}
-                  hojeAtivo={nav.hojeAtivo}
-                  onAbertoChange={setCalendarioAberto}
-                  onValor={(proximo) => nav.escolherDia(proximo)}
-                />
-              </Box>
-              <BotaoIcone
-                rotulo="Dia seguinte"
-                variante="contorno"
-                icone={<ChevronRightRoundedIcon />}
-                disabled={travado || !dia || nav.seguinteDesabilitado}
-                onClick={() => nav.seguinte()}
-                sx={(tema) => ({
-                  width: 48,
-                  height: 48,
-                  flexShrink: 0,
-                  border: `1px solid ${tema.vars.palette.divider}`,
-                  backgroundColor: tema.vars.palette.background.paper,
-                  "&:hover": { backgroundColor: tema.vars.palette.action.hover },
-                })}
-              />
-            </Stack>
-
-            {!nav.resumo && (
-              <Stack
-                direction="row"
-                sx={{
-                  alignItems: "baseline",
-                  justifyContent: "space-between",
-                  flexWrap: "wrap",
-                  columnGap: 1,
-                  rowGap: 0.5,
-                }}
-              >
-                {turma && (
-                  <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>
-                    {turma.rotulo}
-                  </Typography>
+            <Paper
+              variant="outlined"
+              elevation={0}
+              sx={{
+                p: { xs: espaco.md, lg: espaco.xl },
+                borderRadius: raio.lg,
+                bgcolor: cor.fundoCartao,
+                borderColor: cor.contornoVariante,
+                ...sombraSoNoClaro,
+              }}
+            >
+              <Stack spacing={{ xs: espaco.sm, lg: espaco.lg }}>
+                {turmas.length > 1 && (
+                  <SeletorTurmaChamada
+                    turmas={turmas}
+                    alunos={alunos}
+                    turmaId={turmaId}
+                    dia={dia}
+                    feriado={feriado?.nome}
+                    frequencias={
+                      frequenciasDoDia?.chave === chave ? frequenciasDoDia.frequencias : []
+                    }
+                    coberturaDisponivel={frequenciasDoDia?.chave === chave}
+                    carregando={carregando}
+                    temAlteracoes={sujo || conflito}
+                    travado={travado}
+                    semCobertura={nav.resumo}
+                    onEscolher={setTurmaId}
+                  />
                 )}
-                <AtualizadoDaVisao fuso={fuso} sx={{ whiteSpace: "normal" }} />
-              </Stack>
-            )}
 
-            {nav.mostrarVoltar && (
-              <Botao
-                variante="texto"
-                tamanho="pequeno"
-                disabled={travado}
-                onClick={() => {
-                  setCarregando(false);
-                  nav.voltarParaHoje();
-                }}
-                sx={{ alignSelf: "flex-start", px: 0 }}
-              >
-                Voltar para hoje
-              </Botao>
-            )}
+                <Stack
+                  direction="row"
+                  spacing={espaco.xs}
+                  sx={{ alignItems: "center", minWidth: 0 }}
+                >
+                  <BotaoIcone
+                    rotulo="Dia anterior"
+                    variante="contorno"
+                    icone={<Simbolo nome="chevron_left" />}
+                    disabled={travado || !dia}
+                    onClick={() => nav.anterior()}
+                    sx={{ width: TAMANHO_SETA_DATA, height: TAMANHO_SETA_DATA }}
+                  />
+                  <Box sx={{ minWidth: 0, flex: 1 }}>
+                    <SeletorPeriodo
+                      id="dia-frequencia"
+                      alturaDesktop={36}
+                      modo="dia"
+                      valor={nav.resumo ? (nav.domingo ?? "") : dia}
+                      max={diaCorrente}
+                      calendarioSemanal
+                      mostrarSelo={!nav.resumo}
+                      disabled={travado}
+                      rotuloAcessivel={nav.resumo ? "Resumo da semana" : "Data da chamada"}
+                      rotulo={nav.resumo ? (nav.rotuloResumo ?? "") : rotuloDia}
+                      detalhe={nav.resumo ? "semana" : diaDaSemana}
+                      aoHoje={() => {
+                        setCarregando(false);
+                        nav.voltarParaHoje();
+                      }}
+                      hojeAtivo={nav.hojeAtivo}
+                      onAbertoChange={setCalendarioAberto}
+                      onValor={(proximo) => nav.escolherDia(proximo)}
+                    />
+                  </Box>
+                  <BotaoIcone
+                    rotulo="Dia seguinte"
+                    variante="contorno"
+                    icone={<Simbolo nome="chevron_right" />}
+                    disabled={travado || !dia || nav.seguinteDesabilitado}
+                    onClick={() => nav.seguinte()}
+                    sx={{ width: TAMANHO_SETA_DATA, height: TAMANHO_SETA_DATA }}
+                  />
+                </Stack>
+
+                {nav.mostrarVoltar && (
+                  <Botao
+                    variante="texto"
+                    tamanho="pequeno"
+                    disabled={travado}
+                    onClick={() => {
+                      setCarregando(false);
+                      nav.voltarParaHoje();
+                    }}
+                    sx={{ alignSelf: "flex-start", px: 0 }}
+                  >
+                    Voltar para hoje
+                  </Botao>
+                )}
+                {!nav.resumo && (
+                  <Stack
+                    direction="row"
+                    spacing={1}
+                    useFlexGap
+                    sx={{
+                      flexWrap: "wrap",
+                      "& > button": {
+                        // No sábado, Resumo e o desbloqueio dividem a linha quando cabem,
+                        // como Resumo e Bloquear; na coluna estreita, cada um ocupa uma linha.
+                        flex: ehSabado ? "1 1 150px" : "1 1 0",
+                        minWidth: 0,
+                        minHeight: TOKENS_LAYOUT.alvoToque,
+                      },
+                    }}
+                  >
+                    <Botao
+                      type="button"
+                      variante="contorno"
+                      aria-label={tituloResumo}
+                      aria-expanded={resumoAberto}
+                      aria-controls={idResumo}
+                      onClick={() => setResumoAberto((atual) => !atual)}
+                      icone={<Simbolo nome="monitoring" tamanho={18} />}
+                    >
+                      Resumo
+                      <Simbolo
+                        nome="keyboard_arrow_down"
+                        tamanho={18}
+                        sx={{
+                          ml: 1,
+                          transform: resumoAberto ? "rotate(180deg)" : "rotate(0deg)",
+                          transition: semMovimento ? "none" : "transform 150ms ease",
+                        }}
+                      />
+                    </Botao>
+                    {ehSabado && !feriado && (
+                      <Botao
+                        type="button"
+                        variante="contorno"
+                        aria-pressed={sabadoLiberado}
+                        disabled={
+                          ocupado || !leituraConfirmada || sabadoLiberado || !temAulasAtivas
+                        }
+                        title={
+                          !temAulasAtivas
+                            ? "Cadastre aulas ativas na Gestão."
+                            : !leituraConfirmada
+                              ? "Aguarde a leitura da chamada. Em caso de falha, tente novamente."
+                              : "Libera a chamada somente para esta turma e este sábado."
+                        }
+                        onClick={() => {
+                          if (ocupado || !leituraConfirmada || sabadoLiberado || !temAulasAtivas)
+                            return;
+                          setDesbloqueio("sabado");
+                        }}
+                        icone={
+                          sabadoLiberado ? (
+                            <Simbolo nome="check_circle" tamanho={18} />
+                          ) : (
+                            <Simbolo nome="lock_open" tamanho={18} />
+                          )
+                        }
+                        sx={{ whiteSpace: "normal", px: 2 }}
+                      >
+                        {sabadoLiberado ? "Sábado letivo" : "Desbloquear sábado letivo"}
+                      </Botao>
+                    )}
+                    {!painelLateral ? botaoBloquear : null}
+                  </Stack>
+                )}
+              </Stack>
+            </Paper>
 
             {!nav.resumo && feriado && (
               <Paper
@@ -1582,7 +1774,7 @@ export default function VistaFrequencia({
                   color: "text.secondary",
                 }}
               >
-                <EventBusyRoundedIcon fontSize="small" aria-hidden="true" />
+                <Simbolo nome="event_busy" tamanho={18} />
                 <Typography variant="body2" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
                   Feriado · {feriado.nome}
                 </Typography>
@@ -1630,94 +1822,105 @@ export default function VistaFrequencia({
                   </Typography>
                 )}
 
-                <Stack
-                  direction={ehSabado ? "column" : "row"}
-                  spacing={1}
-                  sx={{
-                    "& > button": {
-                      flex: "1 1 0",
-                      minWidth: 0,
-                      minHeight: TOKENS_LAYOUT.alvoToque,
-                    },
-                  }}
-                >
-                  <Botao
-                    type="button"
-                    variante="contorno"
-                    aria-label={tituloResumo}
-                    aria-expanded={resumoAberto}
-                    aria-controls={idResumo}
-                    onClick={() => setResumoAberto((atual) => !atual)}
-                    icone={<InsightsRoundedIcon fontSize="small" />}
+                {painelLateral && !nav.resumo && (
+                  // Cartão de ação da referência: resumo ao vivo, Salvar e Bloquear no rodapé.
+                  <Paper
+                    component="section"
+                    aria-label="Resumo da turma"
+                    variant="outlined"
+                    elevation={0}
+                    sx={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: espaco.lg,
+                      p: espaco.xl,
+                      borderRadius: raio.lg,
+                      bgcolor: cor.fundoCartao,
+                      borderColor: cor.contornoVariante,
+                      ...sombraSoNoClaro,
+                    }}
                   >
-                    Resumo
-                    <ExpandMoreRoundedIcon
-                      aria-hidden="true"
-                      fontSize="small"
+                    <Stack
+                      direction="row"
+                      sx={{ gap: espaco.sm, alignItems: "center", justifyContent: "space-between" }}
+                    >
+                      <Typography
+                        component="h2"
+                        sx={{ ...tipo.tituloMedio, color: cor.naSuperficie }}
+                      >
+                        Resumo da turma
+                      </Typography>
+                      <AtualizadoDaVisao fuso={fuso} compacto />
+                    </Stack>
+                    <Box
                       sx={{
-                        ml: 1,
-                        transform: resumoAberto ? "rotate(180deg)" : "rotate(0deg)",
-                        transition: semMovimento ? "none" : "transform 150ms ease",
+                        display: "grid",
+                        gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                        gap: espaco.sm,
+                        textAlign: "center",
                       }}
-                    />
-                  </Botao>
-                  {ehSabado && !feriado && (
-                    <Botao
-                      type="button"
-                      variante="contorno"
-                      aria-pressed={sabadoLiberado}
-                      disabled={ocupado || !leituraConfirmada || sabadoLiberado || !temAulasAtivas}
-                      title={
-                        !temAulasAtivas
-                          ? "Cadastre aulas ativas na Gestão."
-                          : !leituraConfirmada
-                            ? "Aguarde a leitura da chamada. Em caso de falha, tente novamente."
-                            : "Libera a chamada somente para esta turma e este sábado."
-                      }
-                      onClick={() => {
-                        if (ocupado || !leituraConfirmada || sabadoLiberado || !temAulasAtivas)
-                          return;
-                        setDesbloqueio("sabado");
-                      }}
-                      icone={
-                        sabadoLiberado ? (
-                          <CheckCircleRoundedIcon fontSize="small" />
-                        ) : (
-                          <LockOpenRoundedIcon fontSize="small" />
-                        )
-                      }
-                      sx={{ whiteSpace: "normal", px: 2 }}
                     >
-                      {sabadoLiberado ? "Sábado letivo" : "Desbloquear sábado letivo"}
-                    </Botao>
-                  )}
-                  {revisaoSalva > 0 && (
-                    <Botao
-                      type="button"
-                      variante="contorno"
-                      aria-label={`${chamadaBloqueada ? "Desbloquear" : "Bloquear"} chamada de ${turma?.rotulo ?? ""} em ${rotuloDia}${chamadaBloqueada ? ", editar chamada" : ""}`}
-                      disabled={ocupado || (edicaoLiberada && sujo)}
-                      onClick={() => {
-                        if (ocupado || (edicaoLiberada && sujo)) return;
-                        if (chamadaBloqueada) {
-                          setDesbloqueio("chamada");
-                        } else {
-                          setEdicaoLiberada(false);
-                          setAulasAbertas(null);
-                        }
-                      }}
-                      icone={
-                        chamadaBloqueada ? (
-                          <EditRoundedIcon fontSize="small" />
-                        ) : (
-                          <LockRoundedIcon fontSize="small" />
-                        )
-                      }
-                    >
-                      {chamadaBloqueada ? "Editar" : "Bloquear"}
-                    </Botao>
-                  )}
-                </Stack>
+                      {(
+                        [
+                          [
+                            "Presentes",
+                            "Presentes",
+                            contagemPresencas,
+                            cor.presente,
+                            cor.naPresente,
+                          ],
+                          ["Faltas", "Faltas", contagemFaltas, cor.falta, cor.naFalta],
+                          [
+                            "Justificadas",
+                            "Justif.",
+                            contagemJustificadas,
+                            cor.justificada,
+                            cor.naJustificada,
+                          ],
+                        ] as const
+                      ).map(([rotulo, curto, valor, fundo, texto]) => (
+                        <Box
+                          key={rotulo}
+                          sx={{
+                            minWidth: 0,
+                            borderRadius: raio.md,
+                            p: espaco.md,
+                            bgcolor: fundo,
+                            color: texto,
+                            "@media (forced-colors: active)": { border: "1px solid CanvasText" },
+                          }}
+                        >
+                          <Typography
+                            component="p"
+                            sx={{
+                              ...tipo.mancheteMedia,
+                              fontVariantNumeric: "tabular-nums",
+                              color: "inherit",
+                            }}
+                          >
+                            {valor}
+                          </Typography>
+                          <Typography
+                            component="p"
+                            sx={{ ...tipo.rotuloPequeno, color: "inherit", position: "relative" }}
+                          >
+                            {/* Rótulo curto da referência; o leitor de tela ouve a palavra inteira. */}
+                            <span aria-hidden="true">{curto}</span>
+                            <Box component="span" sx={VISUALMENTE_OCULTO}>
+                              {rotulo}
+                            </Box>
+                          </Typography>
+                        </Box>
+                      ))}
+                    </Box>
+                    {contagemJustificadas > 0 && (
+                      <Typography variant="caption" color="text.secondary">
+                        O total de faltas inclui as justificadas.
+                      </Typography>
+                    )}
+                    {barraSalvamento}
+                  </Paper>
+                )}
 
                 {erro || conflito ? (
                   <Fade in appear={!semMovimento} timeout={semMovimento ? 0 : 180}>
@@ -1750,19 +1953,18 @@ export default function VistaFrequencia({
                 ) : null}
               </>
             )}
-            {painelLateral && barraSalvamento}
           </Grid>
 
           <Grid
             ref={colunaAlunosRef}
-            size={{ xs: 4, sm: 8, md: 12, xl: nav.resumo ? "grow" : 7 }}
+            size={{ xs: 4, sm: 8, md: 12, lg: 7, xl: 8 }}
             data-coluna="lista"
             sx={{
               display: "flex",
               flexDirection: "column",
               gap: nav.resumo ? 2 : 1,
               minWidth: 0,
-              order: { xs: 2, xl: 1 },
+              order: { xs: 2, lg: 1 },
             }}
           >
             {nav.resumo && nav.semana ? (
@@ -1983,499 +2185,782 @@ export default function VistaFrequencia({
                   </Paper>
                 </Collapse>
 
-                <Paper variant="outlined" elevation={0} sx={{ overflow: "hidden" }}>
-                  {mostrarSituacao && (
-                    <Box
-                      role="region"
-                      aria-label="Situação da chamada"
+                <Box sx={{ minWidth: 0 }}>
+                  <Box
+                    sx={{
+                      display: "flex",
+                      // Título e filtros dividem a mesma faixa; o subtítulo desce para uma
+                      // linha inteira, para o título não quebrar ao lado dos filtros.
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      columnGap: { xs: espaco.md, lg: 2 },
+                      rowGap: espaco.xs,
+                      flexWrap: "wrap",
+                      pb: espaco.md,
+                    }}
+                  >
+                    <Typography
+                      component="h2"
                       sx={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: 1,
-                        borderBottom: 1,
-                        borderColor: "divider",
-                        px: 2,
-                        py: 0.5,
-                        ...(chamadaNaoIniciada && { "@media (width < 360px)": { px: 1 } }),
+                        ...tipo.mancheteGrande,
+                        fontSize: { xs: "18px", lg: "28px" },
+                        lineHeight: { xs: "24px", lg: "34px" },
+                        flex: "1 1 0",
+                        minWidth: 0,
                       }}
                     >
-                      {chamadaNaoIniciada ? (
-                        <AssignmentRoundedIcon
-                          fontSize="small"
-                          aria-hidden="true"
-                          sx={{
-                            color: "text.secondary",
-                            flexShrink: 0,
-                            "@media (width < 360px)": { display: "none" },
-                          }}
-                        />
-                      ) : sujo ? (
-                        <EditRoundedIcon
-                          fontSize="small"
-                          aria-hidden="true"
-                          sx={{ color: "alerta.texto", flexShrink: 0 }}
-                        />
-                      ) : (
-                        <CloudDoneRoundedIcon
-                          fontSize="small"
-                          aria-hidden="true"
-                          sx={{ color: "primary.main", flexShrink: 0 }}
-                        />
-                      )}
-                      <Stack spacing={0.5} useFlexGap sx={{ minWidth: 0, flex: 1 }}>
-                        <Typography component="h2" variant="subtitle2" sx={{ fontWeight: 600 }}>
-                          {salvando ? "Salvando..." : tituloSituacao}
-                        </Typography>
-                        {(chamadaNaoIniciada || sujo) && (
-                          <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                            {chamadaNaoIniciada
-                              ? "Confira os alunos e salve."
-                              : "Salve para confirmar."}
-                          </Typography>
+                      {turma?.rotulo} · Dia inteiro
+                    </Typography>
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      // Na ordem do DOM fica junto ao título; na tela, abaixo dos filtros.
+                      sx={{ order: 1, flexBasis: "100%" }}
+                    >
+                      {visiveis.length}{" "}
+                      {visiveis.length === 1 ? "aluno exibido" : "alunos exibidos"}
+                      {contagemFaltas === 0 ? " · Todos começam presentes" : ""}
+                    </Typography>
+                    <Box
+                      sx={(tema) => ({
+                        display: "flex",
+                        gap: 0.5,
+                        p: 0.5,
+                        borderRadius: 999,
+                        backgroundColor: "#EBEFE9",
+                        flexShrink: 0,
+                        ...tema.applyStyles("dark", { backgroundColor: "#272B28" }),
+                      })}
+                    >
+                      <ButtonBase
+                        type="button"
+                        aria-pressed={filtro === "todos"}
+                        aria-label="Todos os alunos"
+                        onClick={() => setFiltro("todos")}
+                        sx={{
+                          ...ALVO_FILTRO,
+                          minHeight: 32,
+                          px: 1.5,
+                          borderRadius: 999,
+                          fontWeight: 600,
+                          fontSize: 13,
+                          backgroundColor: filtro === "todos" ? "primary.main" : "transparent",
+                          color: filtro === "todos" ? "primary.contrastText" : "text.secondary",
+                        }}
+                      >
+                        Todos ({participantes.length})
+                      </ButtonBase>
+                      <ButtonBase
+                        type="button"
+                        aria-pressed={filtro === "faltas"}
+                        aria-label="Somente faltas"
+                        onClick={() => setFiltro("faltas")}
+                        sx={{
+                          ...ALVO_FILTRO,
+                          minHeight: 32,
+                          px: 1.5,
+                          borderRadius: 999,
+                          fontWeight: 600,
+                          fontSize: 13,
+                          backgroundColor: filtro === "faltas" ? "primary.main" : "transparent",
+                          color: filtro === "faltas" ? "primary.contrastText" : "text.secondary",
+                        }}
+                      >
+                        Faltas ({contagemFaltas})
+                      </ButtonBase>
+                    </Box>
+                  </Box>
+                  <Paper
+                    variant="outlined"
+                    elevation={0}
+                    sx={{
+                      overflow: "hidden",
+                      borderRadius: raio.lg,
+                      borderColor: cor.contornoVariante,
+                      ...sombraSoNoClaro,
+                    }}
+                  >
+                    {mostrarSituacao && (
+                      <Box
+                        role="region"
+                        aria-label="Situação da chamada"
+                        sx={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 1,
+                          borderBottom: 1,
+                          borderColor: "divider",
+                          px: 2,
+                          py: 0.5,
+                          ...(chamadaNaoIniciada && { "@media (width < 360px)": { px: 1 } }),
+                        }}
+                      >
+                        {chamadaNaoIniciada ? (
+                          <Simbolo
+                            nome="assignment"
+                            tamanho={18}
+                            sx={{
+                              color: "text.secondary",
+                              flexShrink: 0,
+                              "@media (width < 360px)": { display: "none" },
+                            }}
+                          />
+                        ) : sujo ? (
+                          <Simbolo
+                            nome="edit"
+                            tamanho={18}
+                            sx={{ color: "alerta.texto", flexShrink: 0 }}
+                          />
+                        ) : (
+                          <Simbolo
+                            nome="cloud_done"
+                            tamanho={18}
+                            sx={{ color: "primary.main", flexShrink: 0 }}
+                          />
                         )}
-                      </Stack>
-                      {chamadaNaoIniciada && (
+                        <Stack spacing={0.5} useFlexGap sx={{ minWidth: 0, flex: 1 }}>
+                          <Typography component="h2" variant="subtitle2" sx={{ fontWeight: 600 }}>
+                            {salvando ? "Salvando..." : tituloSituacao}
+                          </Typography>
+                          {(chamadaNaoIniciada || sujo) && (
+                            <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                              {chamadaNaoIniciada
+                                ? "Confira os alunos e salve."
+                                : "Salve para confirmar."}
+                            </Typography>
+                          )}
+                        </Stack>
+                        {chamadaNaoIniciada && (
+                          <Botao
+                            variante="texto"
+                            tamanho="pequeno"
+                            disabled={bloqueado}
+                            onClick={iniciarChamada}
+                            icone={<Simbolo nome="play_arrow" tamanho={18} />}
+                            sx={{ minHeight: TOKENS_LAYOUT.alvoToque, flexShrink: 0 }}
+                          >
+                            Iniciar
+                          </Botao>
+                        )}
+                      </Box>
+                    )}
+
+                    {filtro !== "todos" && (
+                      <Box sx={{ display: "flex", justifyContent: "flex-end", px: 2, py: 0.5 }}>
                         <Botao
                           variante="texto"
                           tamanho="pequeno"
-                          disabled={bloqueado}
-                          onClick={iniciarChamada}
-                          icone={<PlayArrowRoundedIcon fontSize="small" />}
-                          sx={{ minHeight: TOKENS_LAYOUT.alvoToque, flexShrink: 0 }}
+                          onClick={() => setFiltro("todos")}
+                          sx={{ px: 0 }}
                         >
-                          Iniciar
+                          Ver todos
                         </Botao>
-                      )}
-                    </Box>
-                  )}
+                      </Box>
+                    )}
 
-                  {filtro !== "todos" && (
-                    <Box sx={{ display: "flex", justifyContent: "flex-end", px: 2, py: 0.5 }}>
-                      <Botao
-                        variante="texto"
-                        tamanho="pequeno"
-                        onClick={() => setFiltro("todos")}
-                        sx={{ px: 0 }}
+                    {carregando ? (
+                      <Stack role="status" spacing={1} sx={{ minHeight: 160, p: 2 }}>
+                        <TextoDeCarregamento>Carregando chamada...</TextoDeCarregamento>
+                        {[0, 1, 2].map((linha) => (
+                          <Skeleton
+                            key={linha}
+                            variant="rounded"
+                            height={TOKENS_LAYOUT.tabela.linha}
+                          />
+                        ))}
+                      </Stack>
+                    ) : ativosDaTurma.length === 0 ? (
+                      <EstadoVazio
+                        icone={<Simbolo nome="school" />}
+                        titulo="Nenhum aluno ativo nesta turma"
+                        descricao={
+                          podeAdministrar
+                            ? "Cadastre alunos na área de Gestão."
+                            : "Peça ao administrador para cadastrar os alunos desta turma."
+                        }
+                      />
+                    ) : visiveis.length === 0 ? (
+                      <EstadoVazio
+                        icone={<Simbolo nome="assignment" />}
+                        titulo={
+                          filtro === "faltas"
+                            ? "Nenhuma falta nesta chamada."
+                            : "Nenhum aluno neste filtro."
+                        }
+                        descricao="O filtro atual não tem alunos para mostrar."
+                        acao={
+                          <Botao variante="texto" onClick={() => setFiltro("todos")}>
+                            Mostrar todos
+                          </Botao>
+                        }
+                      />
+                    ) : (
+                      <List
+                        ref={listaAlunosRef}
+                        aria-label="Alunos da chamada"
+                        disablePadding
+                        sx={{ py: 0 }}
                       >
-                        Ver todos
-                      </Botao>
-                    </Box>
-                  )}
-
-                  {carregando ? (
-                    <Stack role="status" spacing={1} sx={{ minHeight: 160, p: 2 }}>
-                      <TextoDeCarregamento>Carregando chamada...</TextoDeCarregamento>
-                      {[0, 1, 2].map((linha) => (
-                        <Skeleton
-                          key={linha}
-                          variant="rounded"
-                          height={TOKENS_LAYOUT.tabela.linha}
-                        />
-                      ))}
-                    </Stack>
-                  ) : ativosDaTurma.length === 0 ? (
-                    <EstadoVazio
-                      icone={<SchoolRoundedIcon />}
-                      titulo="Nenhum aluno ativo nesta turma"
-                      descricao={
-                        podeAdministrar
-                          ? "Cadastre alunos na área de Gestão."
-                          : "Peça ao administrador para cadastrar os alunos desta turma."
-                      }
-                    />
-                  ) : visiveis.length === 0 ? (
-                    <EstadoVazio
-                      icone={<AssignmentRoundedIcon />}
-                      titulo={
-                        filtro === "faltas"
-                          ? "Nenhuma falta nesta chamada."
-                          : "Nenhum aluno neste filtro."
-                      }
-                      descricao="O filtro atual não tem alunos para mostrar."
-                      acao={
-                        <Botao variante="texto" onClick={() => setFiltro("todos")}>
-                          Mostrar todos
-                        </Botao>
-                      }
-                    />
-                  ) : (
-                    <List
-                      ref={listaAlunosRef}
-                      aria-label="Alunos da chamada"
-                      disablePadding
-                      sx={{ py: 0 }}
-                    >
-                      {visiveis.map((aluno) => {
-                        const nomeExibido = nomeNaChamada(
-                          aluno.nome,
-                          mostrarOrigem,
-                          aluno.turmaOriginalId !== turmaId,
-                        );
-                        const desistente = desistentesDaTurma.has(aluno.id);
-                        const faltando = !desistente && ausencias.has(aluno.id);
-                        const marcadas = ausencias.get(aluno.id)?.size ?? 0;
-                        const parcial =
-                          faltando && totalAulasDoDia > 0 && marcadas < totalAulasDoDia;
-                        const codigo = justificativas.get(aluno.id) ?? "";
-                        const mostrarJustificativa = faltando && !chamadaBloqueada;
-                        const justificativaSalva = faltando && chamadaBloqueada && Boolean(codigo);
-                        const mostrarAulas =
-                          faltando &&
-                          configuracoes.frequenciaPorAula &&
-                          aulasAbertas === aluno.id &&
-                          aulasDoDia.length > 1;
-                        const acumulado = acumuladoDe(aluno.id);
-                        const temAcumulado = Boolean(
-                          acumulado && (acumulado.faltas > 0 || acumulado.faltasJustificadas > 0),
-                        );
-                        const alertasBeneficios = alertasDoAluno(aluno.id);
-                        const esmaecida = desistente || (bloqueado && !chamadaBloqueada);
-                        const estado = estadoMarca(aluno.id);
-                        return (
-                          <ListItem
-                            key={aluno.id}
-                            disablePadding
-                            divider
-                            sx={{ display: "block", backgroundColor: "background.paper" }}
-                          >
-                            <Box
+                        {visiveis.map((aluno) => {
+                          const nomeExibido = nomeNaChamada(
+                            aluno.nome,
+                            mostrarOrigem,
+                            aluno.turmaOriginalId !== turmaId,
+                          );
+                          const partesNome = nomeExibido.trim().split(/\s+/);
+                          const iniciais = (
+                            (partesNome[0]?.charAt(0) ?? "") +
+                            (partesNome.length > 1
+                              ? (partesNome[partesNome.length - 1]?.charAt(0) ?? "")
+                              : "")
+                          ).toUpperCase();
+                          const desistente = desistentesDaTurma.has(aluno.id);
+                          const faltando = !desistente && ausencias.has(aluno.id);
+                          const marcadas = ausencias.get(aluno.id)?.size ?? 0;
+                          const parcial =
+                            faltando && totalAulasDoDia > 0 && marcadas < totalAulasDoDia;
+                          const codigo = justificativas.get(aluno.id) ?? "";
+                          const mostrarJustificativa = faltando && !chamadaBloqueada;
+                          const justificativaSalva =
+                            faltando && chamadaBloqueada && Boolean(codigo);
+                          const mostrarAulas =
+                            faltando &&
+                            configuracoes.frequenciaPorAula &&
+                            aulasAbertas === aluno.id &&
+                            aulasDoDia.length > 1;
+                          const acumulado = acumuladoDe(aluno.id);
+                          const temAcumulado = Boolean(
+                            acumulado && (acumulado.faltas > 0 || acumulado.faltasJustificadas > 0),
+                          );
+                          const alertasBeneficios = alertasDoAluno(aluno.id);
+                          const esmaecida = desistente || (bloqueado && !chamadaBloqueada);
+                          const estado = estadoMarca(aluno.id);
+                          return (
+                            <ListItem
+                              key={aluno.id}
+                              disablePadding
+                              divider
                               sx={{
-                                display: "flex",
-                                alignItems: "stretch",
+                                display: "block",
+                                // Status sobre o cartão: 20% no celular e 25% no desktop, como na referência.
+                                bgcolor:
+                                  estado === "FJ"
+                                    ? { xs: TOM_LINHA.FJ.celular, lg: TOM_LINHA.FJ.desktop }
+                                    : estado === "F"
+                                      ? { xs: TOM_LINHA.F.celular, lg: TOM_LINHA.F.desktop }
+                                      : cor.fundoCartao,
+                                [noEscuro]: {
+                                  bgcolor:
+                                    estado === "FJ"
+                                      ? cor.container
+                                      : estado === "F"
+                                        ? TOM_LINHA.F.escuro
+                                        : cor.fundoCartao,
+                                },
+                                ...transicaoCores,
+                                "&:last-of-type": { borderBottom: 0 },
                               }}
                             >
                               <Box
-                                data-faixa-toque
-                                data-aluno={aluno.id}
                                 sx={{
                                   display: "flex",
-                                  minHeight: TOKENS_LAYOUT.tabela.linha,
-                                  minWidth: 0,
-                                  flex: 1,
-                                  alignItems: "center",
-                                  gap: 1,
-                                  px: { xs: 1, sm: 2 },
-                                  py: 0.5,
-                                  position: "relative",
-                                  ...(bloqueado || desistente
-                                    ? {}
-                                    : { "&:hover": { backgroundColor: "action.hover" } }),
+                                  alignItems: "stretch",
                                 }}
                               >
-                                <Box sx={{ minWidth: 0, flex: 1 }}>
-                                  <Box
-                                    sx={{
-                                      display: "flex",
-                                      minWidth: 0,
-                                      alignItems: "center",
-                                      gap: 1,
-                                      opacity: esmaecida ? 0.6 : 1,
-                                    }}
-                                  >
-                                    <ButtonBase
-                                      type="button"
-                                      data-marcar-falta
-                                      aria-pressed={faltando}
-                                      disabled={bloqueado || desistente}
-                                      aria-label={`${nomeExibido}${
-                                        mostrarOrigem
-                                          ? `, turma original ${rotuloOrigemDe(aluno.turmaOriginalId)}`
-                                          : ""
-                                      }: ${
-                                        desistente
-                                          ? "desistente. Marcação bloqueada."
-                                          : faltando
-                                            ? `${codigo ? `falta justificada, ${rotuloJustificativa(codigo, catalogoJustificativas)}` : "falta"} em ${marcadas} de ${totalAulasDoDia} aulas. Toque para voltar a presente.`
-                                            : chamadaNaoIniciada
-                                              ? "presença inicial, chamada não iniciada. Toque para marcar falta."
-                                              : "presente. Toque para marcar falta."
-                                      }${
-                                        temAcumulado && acumulado
-                                          ? ` No mês. ${fraseAcumulado(acumulado.faltas, acumulado.faltasJustificadas)}`
-                                          : ""
-                                      }`}
-                                      onClick={() => alternarFalta(aluno.id)}
-                                      sx={(tema) => ({
-                                        position: "static",
+                                <Box
+                                  data-faixa-toque
+                                  data-aluno={aluno.id}
+                                  sx={{
+                                    display: "flex",
+                                    minHeight: TOKENS_LAYOUT.tabela.linha,
+                                    minWidth: 0,
+                                    flex: 1,
+                                    alignItems: "center",
+                                    gap: { xs: espaco.sm, lg: espaco.md },
+                                    px: { xs: espaco.md, lg: espaco.lg },
+                                    py: { xs: espaco.md, lg: espaco.lg },
+                                    position: "relative",
+                                    borderRadius: 1,
+                                    // O anel de foco do nome contorna a faixa inteira, com o avatar,
+                                    // em vez de cruzar o avatar centrado na linha.
+                                    "&:has([data-marcar-falta]:focus-visible)": {
+                                      outline: `${TOKENS_LAYOUT.campo.foco}px solid ${cor.primaria}`,
+                                      outlineOffset: -TOKENS_LAYOUT.campo.foco,
+                                    },
+                                    ...(bloqueado || desistente
+                                      ? {}
+                                      : { "&:hover": { backgroundColor: "action.hover" } }),
+                                  }}
+                                >
+                                  <Box sx={{ minWidth: 0, flex: 1 }}>
+                                    <Box
+                                      sx={{
                                         display: "flex",
                                         minWidth: 0,
                                         alignItems: "center",
-                                        flexWrap: "wrap",
-                                        gap: 1,
-                                        borderRadius: 1,
-                                        color: "text.primary",
-                                        textAlign: "left",
-                                        "&::after": {
-                                          content: '""',
-                                          position: "absolute",
-                                          inset: 0,
-                                        },
-                                        "&.Mui-focusVisible::after": {
-                                          outline: `3px solid ${tema.vars.palette.primary.main}`,
-                                          outlineOffset: -3,
-                                        },
-                                        "&.Mui-disabled": {
-                                          color: "text.primary",
-                                          cursor: "not-allowed",
-                                        },
-                                      })}
+                                        gap: espaco.md,
+                                        opacity: esmaecida ? 0.6 : 1,
+                                      }}
                                     >
-                                      <Typography
-                                        component="span"
-                                        variant="body2"
-                                        sx={{
+                                      <ButtonBase
+                                        type="button"
+                                        data-marcar-falta
+                                        aria-pressed={faltando}
+                                        disabled={bloqueado || desistente}
+                                        aria-label={`${nomeExibido}${
+                                          mostrarOrigem
+                                            ? `, turma original ${rotuloOrigemDe(aluno.turmaOriginalId)}`
+                                            : ""
+                                        }: ${
+                                          desistente
+                                            ? "desistente. Marcação bloqueada."
+                                            : faltando
+                                              ? codigo
+                                                ? `falta justificada, ${rotuloJustificativa(codigo, catalogoJustificativas)} em ${marcadas} de ${totalAulasDoDia} aulas. Toque para conferir a justificativa.`
+                                                : `falta em ${marcadas} de ${totalAulasDoDia} aulas. Toque para voltar a presente.`
+                                              : chamadaNaoIniciada
+                                                ? "presença inicial, chamada não iniciada. Toque para marcar falta."
+                                                : "presente. Toque para marcar falta."
+                                        }${
+                                          temAcumulado && acumulado
+                                            ? ` No mês. ${fraseAcumulado(acumulado.faltas, acumulado.faltasJustificadas)}`
+                                            : ""
+                                        }`}
+                                        onClick={() => {
+                                          if (estado === "FJ") focarJustificativa(aluno.id);
+                                          else alternarFalta(aluno.id);
+                                        }}
+                                        sx={(tema) => ({
+                                          position: "static",
+                                          display: "flex",
                                           minWidth: 0,
-                                          overflowWrap: "anywhere",
-                                          fontWeight: faltando ? 600 : 500,
+                                          alignItems: "center",
+                                          justifyContent: "flex-start",
+                                          gap: espaco.md,
+                                          // O avatar fica fora do fluxo; o nome começa no mesmo recuo do subtítulo.
+                                          pl: { sm: RECUO_SUBTITULO },
+                                          borderRadius: 1,
+                                          color: "text.primary",
+                                          textAlign: "left",
+                                          // Amplia o alvo sem cobrir os segmentos nem o aviso de benefício.
+                                          ...(!bloqueado && !desistente && estado !== "FJ"
+                                            ? {
+                                                "&::after": {
+                                                  content: '""',
+                                                  position: "absolute",
+                                                  inset: 0,
+                                                },
+                                              }
+                                            : {}),
+                                          "&:focus-visible": {
+                                            outline: `${TOKENS_LAYOUT.campo.foco}px solid ${tema.vars.palette.primary.main}`,
+                                            outlineOffset: -TOKENS_LAYOUT.campo.foco,
+                                          },
+                                          // Com :has(), a faixa desenha o anel; sem suporte, fica no nome.
+                                          "@supports selector(:has(*))": {
+                                            "&:focus-visible": { outline: "none" },
+                                          },
+                                          "&.Mui-disabled": {
+                                            color: "text.primary",
+                                            cursor: "not-allowed",
+                                          },
+                                        })}
+                                      >
+                                        <Box
+                                          aria-hidden="true"
+                                          sx={{
+                                            // Como na referência, o avatar fica centrado na altura da
+                                            // linha, ao lado do nome e do subtítulo.
+                                            position: "absolute",
+                                            left: { sm: espaco.md, lg: espaco.lg },
+                                            top: "50%",
+                                            transform: "translateY(-50%)",
+                                            width: 36,
+                                            height: 36,
+                                            borderRadius: "50%",
+                                            display: { xs: "none", sm: "grid" },
+                                            placeItems: "center",
+                                            flexShrink: 0,
+                                            ...tipo.rotuloMedio,
+                                            // Como na referência, o avatar acompanha a marcação.
+                                            bgcolor:
+                                              estado === "F"
+                                                ? cor.falta
+                                                : estado === "FJ"
+                                                  ? cor.justificada
+                                                  : cor.container,
+                                            color:
+                                              estado === "F"
+                                                ? cor.naFalta
+                                                : estado === "FJ"
+                                                  ? cor.naJustificada
+                                                  : cor.naSuperficieVariante,
+                                            ...(estado === "F" || estado === "FJ"
+                                              ? {}
+                                              : { [noEscuro]: { bgcolor: cor.containerAlto } }),
+                                          }}
+                                        >
+                                          {iniciais}
+                                        </Box>
+                                        <Typography
+                                          component="span"
+                                          variant="body2"
+                                          sx={{
+                                            minWidth: 0,
+                                            overflowWrap: "anywhere",
+                                            ...tipo.tituloMedio,
+                                            fontWeight: 600,
+                                          }}
+                                        >
+                                          {nomeExibido}
+                                        </Typography>
+                                        {desistente && (
+                                          <Selo component="span" rotulo="DESISTENTE" tom="neutro" />
+                                        )}
+                                      </ButtonBase>
+                                    </Box>
+                                    {justificativaSalva && (
+                                      <Typography
+                                        variant="caption"
+                                        sx={{
+                                          mt: 0.5,
+                                          // Alinha com o nome, depois do avatar de 36 px.
+                                          pl: { sm: RECUO_SUBTITULO },
+                                          display: "block",
+                                          color: "justificada.texto",
+                                          fontWeight: 500,
                                         }}
                                       >
-                                        {nomeExibido}
+                                        {rotuloJustificativa(codigo, catalogoJustificativas)}
                                       </Typography>
-                                      {desistente && (
-                                        <Selo component="span" rotulo="DESISTENTE" tom="neutro" />
-                                      )}
-                                    </ButtonBase>
-                                  </Box>
-                                  {justificativaSalva && (
-                                    <Typography
-                                      variant="caption"
-                                      sx={{
-                                        mt: 0.5,
-                                        display: "block",
-                                        color: "justificada.texto",
-                                        fontWeight: 500,
-                                      }}
-                                    >
-                                      {rotuloJustificativa(codigo, catalogoJustificativas)}
-                                    </Typography>
-                                  )}
-                                  {parcial ||
-                                  (temAcumulado && acumulado) ||
-                                  alertasBeneficios.length > 0 ? (
-                                    <Stack
-                                      direction="row"
-                                      spacing={0.75}
-                                      useFlexGap
-                                      sx={{
-                                        mt: 0.5,
-                                        flexWrap: "wrap",
-                                        alignItems: "center",
-                                      }}
-                                    >
-                                      {parcial ? (
-                                        <Typography
-                                          variant="caption"
-                                          sx={{
-                                            color: "falta.texto",
-                                            opacity: esmaecida ? 0.6 : 1,
-                                          }}
-                                        >
-                                          saiu em parte das aulas
-                                        </Typography>
-                                      ) : temAcumulado && acumulado ? (
-                                        <Stack
-                                          direction="row"
-                                          spacing={0.5}
-                                          sx={{
-                                            alignItems: "center",
-                                            opacity: esmaecida ? 0.6 : 1,
-                                          }}
-                                        >
+                                    )}
+                                    {parcial ||
+                                    acumulado ||
+                                    resumo ||
+                                    alertasBeneficios.length > 0 ? (
+                                      <Stack
+                                        direction="row"
+                                        spacing={0.75}
+                                        useFlexGap
+                                        sx={{
+                                          mt: "2px",
+                                          pl: { sm: RECUO_SUBTITULO },
+                                          flexWrap: "wrap",
+                                          alignItems: "center",
+                                        }}
+                                      >
+                                        {parcial ? (
                                           <Typography
                                             variant="caption"
-                                            sx={{ color: "text.secondary" }}
+                                            sx={{
+                                              color: "falta.texto",
+                                              opacity: esmaecida ? 0.6 : 1,
+                                            }}
                                           >
-                                            No mês
+                                            saiu em parte das aulas
                                           </Typography>
-                                          <CirculosAcumulado
-                                            faltas={acumulado.faltas}
-                                            justificadas={acumulado.faltasJustificadas}
+                                        ) : acumulado || resumo ? (
+                                          // Subtítulo da referência: "No mês:" com as pílulas ou "Sem faltas no mês".
+                                          <Stack
+                                            direction="row"
+                                            spacing={espaco.xs}
+                                            sx={{
+                                              alignItems: "center",
+                                              opacity: esmaecida ? 0.6 : 1,
+                                            }}
+                                          >
+                                            <Typography
+                                              component="span"
+                                              sx={{
+                                                ...tipo.corpoPequeno,
+                                                color: cor.naSuperficieVariante,
+                                              }}
+                                            >
+                                              {temAcumulado ? "No mês:" : "Sem faltas no mês"}
+                                            </Typography>
+                                            {temAcumulado && acumulado ? (
+                                              <>
+                                                <PilulaMes valor={acumulado.faltas} falta="F" />
+                                                <PilulaMes
+                                                  valor={acumulado.faltasJustificadas}
+                                                  falta="FJ"
+                                                />
+                                              </>
+                                            ) : null}
+                                          </Stack>
+                                        ) : null}
+                                        {alertasBeneficios.length > 0 && (
+                                          <AvisoBeneficioFrequencia
+                                            nome={nomeExibido}
+                                            alertas={alertasBeneficios}
                                           />
-                                        </Stack>
-                                      ) : null}
-                                      {alertasBeneficios.length > 0 && (
-                                        <AvisoBeneficioFrequencia
-                                          nome={nomeExibido}
-                                          alertas={alertasBeneficios}
-                                        />
-                                      )}
-                                    </Stack>
-                                  ) : null}
-                                </Box>
-                                <Grow
-                                  key={estado}
-                                  in
-                                  appear={!semMovimento}
-                                  timeout={semMovimento ? 0 : 160}
-                                >
-                                  <Box
-                                    component="span"
-                                    aria-hidden="true"
-                                    data-estado={estado}
-                                    data-nao-iniciada={
-                                      chamadaNaoIniciada && !desistente && !faltando
-                                    }
-                                    sx={(tema) => estilosMarca(tema, estado)}
-                                  >
-                                    {estado === "FJ" && (
-                                      <DescriptionRoundedIcon
-                                        fontSize="small"
-                                        sx={{ fill: "#fff" }}
-                                      />
-                                    )}
-                                    {estado === "D"
-                                      ? "D"
-                                      : estado === "FJ"
-                                        ? "FJ"
-                                        : estado === "F"
-                                          ? "F"
-                                          : "P"}
+                                        )}
+                                      </Stack>
+                                    ) : null}
                                   </Box>
-                                </Grow>
-                              </Box>
-                              {faltando &&
-                                configuracoes.frequenciaPorAula &&
-                                aulasDoDia.length > 1 && (
-                                  <Botao
-                                    type="button"
-                                    variante="contorno"
-                                    tamanho="pequeno"
-                                    aria-expanded={aulasAbertas === aluno.id}
-                                    aria-label={`Aulas em que ${nomeExibido} faltou`}
-                                    disabled={bloqueado}
-                                    onClick={() =>
-                                      setAulasAbertas((atual) =>
-                                        atual === aluno.id ? null : aluno.id,
-                                      )
-                                    }
-                                    sx={{ alignSelf: "center", mr: 2, my: 1, flexShrink: 0 }}
-                                  >
-                                    Aulas
-                                  </Botao>
-                                )}
-                            </Box>
-                            {(mostrarJustificativa || mostrarAulas) && (
-                              <Box sx={{ borderTop: 1, borderColor: "divider", px: 2, py: 1.5 }}>
-                                {mostrarJustificativa && (
-                                  <Stack
-                                    direction="row"
-                                    spacing={1}
-                                    useFlexGap
-                                    sx={{ flexWrap: "wrap", alignItems: "center" }}
-                                  >
-                                    <Box sx={{ width: { xs: "100%", sm: 256 } }}>
-                                      <Selecionar
-                                        id={`justificativa-${aluno.id}`}
-                                        valor={codigo}
-                                        onValor={(valor) => definirJustificativa(aluno.id, valor)}
-                                        disabled={bloqueado}
-                                        ariaLabel={`Justificativa da falta de ${nomeExibido}`}
-                                        opcoes={opcoesJustificativa}
-                                      />
+                                  {desistente ? (
+                                    <Box
+                                      component="span"
+                                      aria-hidden="true"
+                                      data-estado="D"
+                                      sx={(tema) => estilosMarca(tema, "D")}
+                                    >
+                                      D
                                     </Box>
-                                    {codigo === JUSTIFICATIVA_OUTROS && (
-                                      <Box sx={{ width: { xs: "100%", sm: 256 } }}>
-                                        <CampoTexto
-                                          id={`observacao-${aluno.id}`}
-                                          valor={observacoes.get(aluno.id) ?? ""}
-                                          onValor={(texto) => definirObservacao(aluno.id, texto)}
-                                          maxLength={200}
+                                  ) : (
+                                    <Box
+                                      data-estado={estado}
+                                      sx={{
+                                        display: "flex",
+                                        gap: "2px",
+                                        p: "2px",
+                                        borderRadius: raio.md,
+                                        bgcolor: cor.fundoNeutro,
+                                        alignSelf: "center",
+                                        flexShrink: 0,
+                                      }}
+                                    >
+                                      {(
+                                        [
+                                          {
+                                            letra: "P",
+                                            nome: "Presente",
+                                            pressionado: !faltando,
+                                            fundoClaro: "#DCFCE7",
+                                            textoClaro: "#14532D",
+                                            fundoEscuro: cor.presente,
+                                            textoEscuro: cor.naPresente,
+                                          },
+                                          {
+                                            letra: "F",
+                                            nome: "Falta",
+                                            pressionado: faltando && !codigo,
+                                            fundoClaro: "#B91C1C",
+                                            textoClaro: "#FFFFFF",
+                                            fundoEscuro: "#F87171",
+                                            textoEscuro: "#450A0A",
+                                          },
+                                          {
+                                            letra: "FJ",
+                                            nome: "Falta justificada",
+                                            pressionado: faltando && Boolean(codigo),
+                                            fundoClaro: "justificada.main",
+                                            textoClaro: "justificada.contrastText",
+                                            fundoEscuro: cor.justificada,
+                                            textoEscuro: cor.naJustificada,
+                                          },
+                                        ] as const
+                                      ).map((opcao) => (
+                                        <ButtonBase
+                                          key={opcao.letra}
+                                          type="button"
+                                          aria-pressed={opcao.pressionado}
+                                          aria-label={`${opcao.nome}: ${nomeExibido}`}
                                           disabled={bloqueado}
-                                          placeholder="Observação"
-                                          ariaLabel={`Observação da falta de ${nomeExibido}`}
-                                          tamanho="pequeno"
+                                          onClick={() => {
+                                            if (opcao.letra === "P") {
+                                              if (faltando) alternarFalta(aluno.id);
+                                            } else if (opcao.letra === "F") {
+                                              if (!faltando) alternarFalta(aluno.id);
+                                              else if (codigo) definirJustificativa(aluno.id, "");
+                                            } else {
+                                              if (!faltando) alternarFalta(aluno.id);
+                                              focarJustificativa(aluno.id);
+                                            }
+                                          }}
+                                          sx={(tema) => ({
+                                            zIndex: 1,
+                                            minWidth: 32,
+                                            minHeight: 32,
+                                            px: "6px",
+                                            borderRadius: raio.padrao,
+                                            ...tipo.rotuloMedio,
+                                            ...transicaoCores,
+                                            fontVariantNumeric: "tabular-nums",
+                                            "&:focus-visible": {
+                                              outline: `2px solid ${cor.primaria}`,
+                                              outlineOffset: "-2px",
+                                            },
+                                            // O fundo suave de P no claro não distingue a seleção sozinho.
+                                            border: "1px solid transparent",
+                                            ...(opcao.letra === "P" &&
+                                              opcao.pressionado &&
+                                              tema.applyStyles("light", {
+                                                "@media (forced-colors: none)": {
+                                                  borderColor: verde[700],
+                                                },
+                                              })),
+                                            "@media (forced-colors: active)": {
+                                              borderColor: opcao.pressionado
+                                                ? "Highlight"
+                                                : "ButtonText",
+                                            },
+                                            backgroundColor: opcao.pressionado
+                                              ? opcao.fundoClaro
+                                              : "transparent",
+                                            color: opcao.pressionado
+                                              ? opcao.textoClaro
+                                              : tema.vars.palette.text.secondary,
+                                            ...tema.applyStyles("dark", {
+                                              backgroundColor: opcao.pressionado
+                                                ? opcao.fundoEscuro
+                                                : "transparent",
+                                              color: opcao.pressionado
+                                                ? opcao.textoEscuro
+                                                : tema.vars.palette.text.secondary,
+                                            }),
+                                          })}
+                                        >
+                                          {opcao.letra}
+                                        </ButtonBase>
+                                      ))}
+                                    </Box>
+                                  )}
+                                </Box>
+                                {faltando &&
+                                  configuracoes.frequenciaPorAula &&
+                                  aulasDoDia.length > 1 && (
+                                    <Botao
+                                      type="button"
+                                      variante="contorno"
+                                      tamanho="pequeno"
+                                      aria-expanded={aulasAbertas === aluno.id}
+                                      aria-label={`Aulas em que ${nomeExibido} faltou`}
+                                      disabled={bloqueado}
+                                      onClick={() =>
+                                        setAulasAbertas((atual) =>
+                                          atual === aluno.id ? null : aluno.id,
+                                        )
+                                      }
+                                      sx={{ alignSelf: "center", mr: 2, my: 1, flexShrink: 0 }}
+                                    >
+                                      Aulas
+                                    </Botao>
+                                  )}
+                              </Box>
+                              {(mostrarJustificativa || mostrarAulas) && (
+                                <Box sx={{ borderTop: 1, borderColor: "divider", px: 2, py: 1.5 }}>
+                                  {mostrarJustificativa && (
+                                    <Stack
+                                      direction="row"
+                                      spacing={1}
+                                      useFlexGap
+                                      sx={{ flexWrap: "wrap", alignItems: "center" }}
+                                    >
+                                      <Box sx={{ width: "100%" }}>
+                                        <Selecionar
+                                          id={`justificativa-${aluno.id}`}
+                                          valor={codigo}
+                                          onValor={(valor) => definirJustificativa(aluno.id, valor)}
+                                          disabled={bloqueado}
+                                          ariaLabel={`Justificativa da falta de ${nomeExibido}`}
+                                          opcoes={opcoesJustificativa}
                                         />
                                       </Box>
-                                    )}
-                                  </Stack>
-                                )}
-                                {mostrarAulas && (
-                                  <Box sx={{ mt: 1.5 }}>
-                                    <Stack
-                                      direction="row"
-                                      spacing={0.75}
-                                      useFlexGap
-                                      sx={{ flexWrap: "wrap" }}
-                                    >
-                                      {aulasDoDia.map((aula) => {
-                                        const marcada =
-                                          ausencias.get(aluno.id)?.has(aula.id) ?? false;
-                                        return (
-                                          <ButtonBase
-                                            key={aula.id}
-                                            type="button"
-                                            aria-pressed={marcada}
+                                      {codigo === JUSTIFICATIVA_OUTROS && (
+                                        <Box sx={{ width: "100%" }}>
+                                          <CampoTexto
+                                            id={`observacao-${aluno.id}`}
+                                            valor={observacoes.get(aluno.id) ?? ""}
+                                            onValor={(texto) => definirObservacao(aluno.id, texto)}
+                                            maxLength={200}
                                             disabled={bloqueado}
-                                            onClick={() => alternarAula(aluno.id, aula.id)}
-                                            sx={(tema) => ({
-                                              minHeight: 48,
-                                              borderRadius: 2,
-                                              px: 1.5,
-                                              fontVariantNumeric: "tabular-nums",
-                                              fontSize: "0.75rem",
-                                              fontWeight: 500,
-                                              border: `1px solid ${
-                                                marcada
-                                                  ? tema.vars.palette.falta.main
-                                                  : "transparent"
-                                              }`,
-                                              backgroundColor: marcada
-                                                ? tema.vars.palette.falta.fraco
-                                                : tema.vars.palette.action.hover,
-                                              color: marcada
-                                                ? tema.vars.palette.falta.texto
-                                                : tema.vars.palette.text.primary,
-                                              "&.Mui-disabled": {
-                                                backgroundColor:
-                                                  tema.vars.palette.action.disabledBackground,
-                                                color: tema.vars.palette.text.disabled,
-                                              },
-                                            })}
-                                          >
-                                            {aula.ordem}ª {aula.inicio}
-                                          </ButtonBase>
-                                        );
-                                      })}
+                                            placeholder="Observação"
+                                            ariaLabel={`Observação da falta de ${nomeExibido}`}
+                                            tamanho="pequeno"
+                                          />
+                                        </Box>
+                                      )}
                                     </Stack>
-                                    <Stack
-                                      direction="row"
-                                      spacing={1.5}
-                                      sx={{ mt: 1, alignItems: "center", flexWrap: "wrap" }}
-                                    >
-                                      <Botao
-                                        variante="texto"
-                                        tamanho="pequeno"
-                                        disabled={bloqueado}
-                                        onClick={() =>
-                                          definirAulas(
-                                            aluno.id,
-                                            aulasDoDia.map((aula) => aula.id),
-                                          )
-                                        }
-                                        sx={{ px: 0 }}
+                                  )}
+                                  {mostrarAulas && (
+                                    <Box sx={{ mt: 1.5 }}>
+                                      <Stack
+                                        direction="row"
+                                        spacing={0.75}
+                                        useFlexGap
+                                        sx={{ flexWrap: "wrap" }}
                                       >
-                                        Todas
-                                      </Botao>
-                                      <Botao
-                                        variante="texto"
-                                        tamanho="pequeno"
-                                        disabled={bloqueado}
-                                        onClick={() => definirAulas(aluno.id, [])}
-                                        sx={{ px: 0 }}
+                                        {aulasDoDia.map((aula) => {
+                                          const marcada =
+                                            ausencias.get(aluno.id)?.has(aula.id) ?? false;
+                                          return (
+                                            <ButtonBase
+                                              key={aula.id}
+                                              type="button"
+                                              aria-pressed={marcada}
+                                              disabled={bloqueado}
+                                              onClick={() => alternarAula(aluno.id, aula.id)}
+                                              sx={(tema) => ({
+                                                minHeight: 48,
+                                                borderRadius: 2,
+                                                px: 1.5,
+                                                fontVariantNumeric: "tabular-nums",
+                                                fontSize: "0.75rem",
+                                                fontWeight: 500,
+                                                border: `1px solid ${
+                                                  marcada
+                                                    ? tema.vars.palette.falta.main
+                                                    : "transparent"
+                                                }`,
+                                                backgroundColor: marcada
+                                                  ? tema.vars.palette.falta.fraco
+                                                  : tema.vars.palette.action.hover,
+                                                color: marcada
+                                                  ? tema.vars.palette.falta.texto
+                                                  : tema.vars.palette.text.primary,
+                                                "&.Mui-disabled": {
+                                                  backgroundColor:
+                                                    tema.vars.palette.action.disabledBackground,
+                                                  color: tema.vars.palette.text.disabled,
+                                                },
+                                              })}
+                                            >
+                                              {aula.ordem}ª {aula.inicio}
+                                            </ButtonBase>
+                                          );
+                                        })}
+                                      </Stack>
+                                      <Stack
+                                        direction="row"
+                                        spacing={1.5}
+                                        sx={{ mt: 1, alignItems: "center", flexWrap: "wrap" }}
                                       >
-                                        Nenhuma
-                                      </Botao>
-                                    </Stack>
-                                  </Box>
-                                )}
-                              </Box>
-                            )}
-                          </ListItem>
-                        );
-                      })}
-                    </List>
-                  )}
-                </Paper>
+                                        <Botao
+                                          variante="texto"
+                                          tamanho="pequeno"
+                                          disabled={bloqueado}
+                                          onClick={() =>
+                                            definirAulas(
+                                              aluno.id,
+                                              aulasDoDia.map((aula) => aula.id),
+                                            )
+                                          }
+                                          sx={{ px: 0 }}
+                                        >
+                                          Todas
+                                        </Botao>
+                                        <Botao
+                                          variante="texto"
+                                          tamanho="pequeno"
+                                          disabled={bloqueado}
+                                          onClick={() => definirAulas(aluno.id, [])}
+                                          sx={{ px: 0 }}
+                                        >
+                                          Nenhuma
+                                        </Botao>
+                                      </Stack>
+                                    </Box>
+                                  )}
+                                </Box>
+                              )}
+                            </ListItem>
+                          );
+                        })}
+                      </List>
+                    )}
+                  </Paper>
+                </Box>
               </>
             )}
           </Grid>
@@ -2549,6 +3034,11 @@ export default function VistaFrequencia({
                 </Box>
               ))}
             </Stack>
+            {contagemJustificadas > 0 && (
+              <Typography variant="caption" color="text.secondary">
+                O total de faltas inclui as justificadas.
+              </Typography>
+            )}
             {sabadoLiberado && (
               <Typography variant="caption" sx={{ color: "text.secondary" }}>
                 Sábado letivo liberado para esta turma e data.

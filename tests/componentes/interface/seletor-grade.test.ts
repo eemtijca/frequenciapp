@@ -52,7 +52,7 @@ async function abrirGrade(page: Page, tema: "light" | "dark") {
 
 async function medirCampo(campo: Locator, rotulo: string) {
   return campo.evaluate((el, texto) => {
-    const indicador = el.parentElement?.querySelector("svg");
+    const indicador = el.parentElement?.querySelector("[data-simbolo]");
     const cursor = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let no = cursor.nextNode();
     while (no && no.textContent !== texto) no = cursor.nextNode();
@@ -120,10 +120,12 @@ async function conferirOpcoes(listagem: Locator) {
 }
 
 for (const tema of ["light", "dark"] as const) {
-  it.each([320, 390, 599])(`rótulo fechado sem colisão a %i px em ${tema}`, async (width) => {
+  it.each([320, 390, 639])(`rótulo fechado sem colisão a %i px em ${tema}`, async (width) => {
+    // Larguras de celular com toque: o campo usa o alvo de 48 dp, como em um aparelho real.
     const page = await navegador.newPage({
       viewport: { width, height: 844 },
       colorScheme: tema,
+      hasTouch: true,
       reducedMotion: "reduce",
       serviceWorkers: "block",
     });
@@ -200,9 +202,9 @@ for (const tema of ["light", "dark"] as const) {
     }
   });
 
-  it(`a 600 px preserva os botões e a turma escolhida em ${tema}`, async () => {
+  it(`a 640 px preserva os botões e a turma escolhida em ${tema}`, async () => {
     const page = await navegador.newPage({
-      viewport: { width: 599, height: 844 },
+      viewport: { width: 639, height: 844 },
       colorScheme: tema,
       reducedMotion: "reduce",
       serviceWorkers: "block",
@@ -210,7 +212,7 @@ for (const tema of ["light", "dark"] as const) {
     try {
       const { grade, campo } = await abrirGrade(page, tema);
       await esperar(campo).toBeVisible();
-      await page.setViewportSize({ width: 600, height: 844 });
+      await page.setViewportSize({ width: 640, height: 844 });
       await esperar(campo).toBeHidden();
       const botaoA = grade.getByRole("button", { name: `${ROTULO_A} 1`, exact: true });
       const botaoB = grade.getByRole("button", { name: `${ROTULO_B} 2`, exact: true });
@@ -218,7 +220,7 @@ for (const tema of ["light", "dark"] as const) {
       await botaoB.click();
       await esperar(botaoB).toHaveAttribute("aria-pressed", "true");
       await esperar(botaoA).toHaveAttribute("aria-pressed", "false");
-      await page.setViewportSize({ width: 599, height: 844 });
+      await page.setViewportSize({ width: 639, height: 844 });
       await esperar(campo).toHaveText(TURMA_B);
     } finally {
       await page.close();

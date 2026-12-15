@@ -2,14 +2,8 @@
 
 // Diálogo institucional: privacidade, projeto e licença em cartões, com folha no celular.
 import { useId } from "react";
-import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
-import CodeRoundedIcon from "@mui/icons-material/CodeRounded";
-import GavelRoundedIcon from "@mui/icons-material/GavelRounded";
-import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
-import ShieldRoundedIcon from "@mui/icons-material/ShieldRounded";
 import Box from "@mui/material/Box";
-import Dialog from "@mui/material/Dialog";
+import { SuperficieModal } from "@/components/ui/mui/superficie-modal";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import Divider from "@mui/material/Divider";
@@ -23,6 +17,7 @@ import useMediaQuery from "@mui/material/useMediaQuery";
 import pacote from "../../package.json";
 import { Logotipo } from "@/components/ui/mui/logotipo";
 import { ROTA_PRIVACIDADE } from "@/lib/rotas-publicas";
+import { Simbolo } from "./ui/mui/simbolo";
 
 interface Props {
   aberto: boolean;
@@ -73,42 +68,14 @@ export default function DialogoSobre({ aberto, onAbrir, onDevolverFoco }: Props)
   }
 
   return (
-    <Dialog
-      open={aberto}
-      onClose={fechar}
-      fullWidth
-      maxWidth="sm"
-      scroll="paper"
-      role="dialog"
-      aria-labelledby={tituloId}
-      aria-describedby={descricaoId}
-      slotProps={{
-        paper: {
-          elevation: 0,
-          sx: [
-            { boxShadow: "none" },
-            telaPequena
-              ? {
-                  position: "fixed",
-                  top: "auto",
-                  right: 0,
-                  bottom: 0,
-                  left: 0,
-                  width: "100%",
-                  maxWidth: "100%",
-                  maxHeight: "90dvh",
-                  margin: 0,
-                  borderRadius: "16px 16px 0 0",
-                }
-              : {},
-          ],
-        },
-        transition: {
-          onExited: () => {
-            onDevolverFoco?.();
-          },
-        },
-      }}
+    <SuperficieModal
+      aberto={aberto}
+      onFechar={fechar}
+      onFechado={onDevolverFoco}
+      devolverFoco={!onDevolverFoco}
+      formato={telaPequena ? "folha" : "central"}
+      rotuloId={tituloId}
+      descricaoId={descricaoId}
     >
       <DialogTitle
         component="div"
@@ -139,7 +106,7 @@ export default function DialogoSobre({ aberto, onAbrir, onDevolverFoco }: Props)
           onClick={fechar}
           sx={{ width: 48, height: 48, flexShrink: 0 }}
         >
-          <CloseRoundedIcon />
+          <Simbolo nome="close" />
         </IconButton>
       </DialogTitle>
 
@@ -161,7 +128,7 @@ export default function DialogoSobre({ aberto, onAbrir, onDevolverFoco }: Props)
           >
             <Stack spacing={1.5}>
               <Box sx={TITULO_SECAO}>
-                <ShieldRoundedIcon color="primary" aria-hidden="true" />
+                <Simbolo nome="shield" sx={{ color: "primary.main" }} />
                 <Typography
                   id="sobre-privacidade"
                   component="h3"
@@ -181,11 +148,10 @@ export default function DialogoSobre({ aberto, onAbrir, onDevolverFoco }: Props)
               >
                 {SALVAGUARDAS.map((texto) => (
                   <Stack component="li" key={texto} direction="row" spacing={1}>
-                    <CheckRoundedIcon
-                      color="primary"
-                      fontSize="small"
-                      aria-hidden="true"
-                      sx={{ flexShrink: 0, mt: 0.25 }}
+                    <Simbolo
+                      nome="check"
+                      tamanho={18}
+                      sx={{ color: "primary.main", flexShrink: 0, mt: 0.25 }}
                     />
                     <Typography variant="body2" component="span">
                       {texto}
@@ -210,7 +176,7 @@ export default function DialogoSobre({ aberto, onAbrir, onDevolverFoco }: Props)
           >
             <Stack spacing={1.5}>
               <Box sx={TITULO_SECAO}>
-                <CodeRoundedIcon color="primary" aria-hidden="true" />
+                <Simbolo nome="code" sx={{ color: "primary.main" }} />
                 <Typography
                   id="sobre-projeto"
                   component="h3"
@@ -232,7 +198,7 @@ export default function DialogoSobre({ aberto, onAbrir, onDevolverFoco }: Props)
                 sx={ACAO}
               >
                 Repositório no GitHub
-                <OpenInNewRoundedIcon fontSize="small" aria-hidden="true" />
+                <Simbolo nome="open_in_new" tamanho={18} />
               </Link>
               <Box>
                 <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 500 }}>
@@ -261,11 +227,7 @@ export default function DialogoSobre({ aberto, onAbrir, onDevolverFoco }: Props)
                       }}
                     >
                       {nome}
-                      <OpenInNewRoundedIcon
-                        fontSize="small"
-                        aria-hidden="true"
-                        sx={{ color: "text.secondary" }}
-                      />
+                      <Simbolo nome="open_in_new" tamanho={18} sx={{ color: "text.secondary" }} />
                     </Link>
                   ))}
                 </Stack>
@@ -281,7 +243,7 @@ export default function DialogoSobre({ aberto, onAbrir, onDevolverFoco }: Props)
           >
             <Stack spacing={1.5}>
               <Box sx={TITULO_SECAO}>
-                <GavelRoundedIcon color="primary" aria-hidden="true" />
+                <Simbolo nome="gavel" sx={{ color: "primary.main" }} />
                 <Typography
                   id="sobre-licenca"
                   component="h3"
@@ -322,7 +284,7 @@ export default function DialogoSobre({ aberto, onAbrir, onDevolverFoco }: Props)
                 sx={ACAO}
               >
                 Ler a licença
-                <OpenInNewRoundedIcon fontSize="small" aria-hidden="true" />
+                <Simbolo nome="open_in_new" tamanho={18} />
               </Link>
             </Stack>
           </Paper>
@@ -347,6 +309,6 @@ export default function DialogoSobre({ aberto, onAbrir, onDevolverFoco }: Props)
           </Stack>
         </Stack>
       </DialogContent>
-    </Dialog>
+    </SuperficieModal>
   );
 }

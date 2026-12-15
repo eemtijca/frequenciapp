@@ -12,6 +12,7 @@
 | [api.md](api.md)                                                       | Contratos das rotas HTTP e Swagger UI em /api/docs.                    |
 | [llms.txt](../public/llms.txt)                                         | Índice da documentação para agentes de IA.                             |
 | [interface.md](interface.md)                                           | Interface, movimento, PWA e acessibilidade.                            |
+| [design-system.md](design-system.md)                                   | Tokens, composição, navegação e sobreposições.                         |
 | [textos.md](textos.md)                                                 | Regras de texto, glossário e exemplos antes e depois.                  |
 | [planilha.md](planilha.md)                                             | Integração com Planilhas por OAuth e Sheets API.                       |
 | [fila-processamento.md](fila-processamento.md)                         | Fila genérica, worker, Redis, BullMQ e operação.                       |
@@ -118,3 +119,5 @@ A organização do histórico mensal e a retirada conferida de abas antigas est�
 - [ADR-097](adr/097-remocao-do-legado-por-consumidor.md): substituída; retirada do legado por consumidor qualificado.
 - [ADR-098](adr/098-retirada-do-caminho-vercel.md): retirada do caminho Vercel, com a VPS como único destino de produção.
 - [ADR-099](adr/099-agendamento-somente-em-cron.md): agenda somente em cron de transição, com daemon ativo comprovado pelo iniciador efetivo e sem remoção automática de unidades legadas.
+- [ADR-100](adr/100-avisos-em-toast-e-icones-de-simbolos.md): fila de avisos e fonte de símbolos.
+- [ADR-101](adr/101-dialogos-nativos-e-navegacao-responsiva.md): camada modal nativa, portais e navegação responsiva.

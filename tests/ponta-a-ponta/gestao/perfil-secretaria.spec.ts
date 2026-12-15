@@ -5,7 +5,13 @@ import { selecionarCadastroGestao } from "../../helpers/categorias-configuracoes
 import { comBanco, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import { escolherDomingo, ultimoDomingo } from "../helpers/calendario-historico";
 import { hashearSenha } from "../../../src/infra/auth/hash";
-import { abrirMenuConta, abrirNavegacao, aguardarHidratacao, trocarVisao } from "../helpers/pagina";
+import {
+  abrirFolhaMais,
+  abrirMenuConta,
+  abrirNavegacao,
+  aguardarHidratacao,
+  trocarVisao,
+} from "../helpers/pagina";
 
 test.use({ serviceWorkers: "block" });
 
@@ -281,9 +287,11 @@ test.describe("aplicativo reduzido da Secretaria", () => {
     await page.goto("/");
     const nav = await abrirNavegacao(page);
     await expect(nav.getByRole("button", { name: "Painel", exact: true })).toBeVisible();
-    await expect(nav.getByRole("button", { name: "Relatórios", exact: true })).toBeVisible();
-    await expect(nav.getByRole("button", { name: "Provas", exact: true })).toBeVisible();
+    const folha = await abrirFolhaMais(page);
+    await expect(folha.getByRole("button", { name: "Grade", exact: true })).toBeVisible();
+    await expect(folha.getByRole("button", { name: "Provas", exact: true })).toBeVisible();
     await expect(nav.getByRole("button", { name: "Chamada", exact: true })).toHaveCount(0);
-    await expect(nav.getByRole("button", { name: "Gestão", exact: true })).toHaveCount(0);
+    await expect(folha.getByRole("button", { name: "Chamada", exact: true })).toHaveCount(0);
+    await expect(folha.getByRole("button", { name: "Gestão", exact: true })).toHaveCount(0);
   });
 });

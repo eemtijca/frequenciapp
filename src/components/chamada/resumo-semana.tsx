@@ -2,11 +2,6 @@
 
 // Resumo semanal de frequência, com seções recolhíveis e atualização silenciosa.
 import { useCallback, useMemo, useState } from "react";
-import AssignmentRoundedIcon from "@mui/icons-material/AssignmentRounded";
-import CalendarMonthRoundedIcon from "@mui/icons-material/CalendarMonthRounded";
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
-import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
-import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import Box from "@mui/material/Box";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
@@ -18,6 +13,7 @@ import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
+import { useTheme } from "@mui/material/styles";
 import Typography from "@mui/material/Typography";
 import type { Feriado } from "@/domain/calendario-letivo";
 import type { Aluno, Configuracoes, Frequencia, SaidaAntecipada, Turma } from "@/domain/frequencia";
@@ -41,10 +37,12 @@ import {
   CartaoDia,
   CorpoResumo,
   ResumoVazio,
+  rotuloContagem,
   SecaoResumo,
 } from "@/components/resumo-semanal/base";
 import { useResumoSemanal } from "@/components/resumo-semanal/use-resumo-semanal";
 import { GraficoEvolucao, GraficoRosca } from "@/components/graficos/graficos-sob-demanda";
+import { Simbolo, iconeSimbolo } from "../ui/mui/simbolo";
 
 interface Props {
   turmas: Turma[];
@@ -274,6 +272,7 @@ export function VistaResumoSemana({
   onRecarregarConfiguracoes,
   onAbrirDia,
 }: Props) {
+  const tema = useTheme();
   const de = dias[0] ?? "";
   const ate = dias[dias.length - 1] ?? "";
   const turmasChave = useMemo(() => turmas.map((turma) => turma.id).join(","), [turmas]);
@@ -580,9 +579,9 @@ export function VistaResumoSemana({
                       sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}
                     >
                       {totalPendencias === 0 ? (
-                        <CheckCircleRoundedIcon aria-hidden="true" sx={{ fontSize: 14 }} />
+                        <Simbolo nome="check_circle" tamanho={14} />
                       ) : (
-                        <WarningAmberRoundedIcon aria-hidden="true" sx={{ fontSize: 14 }} />
+                        <Simbolo nome="warning" tamanho={14} />
                       )}
                       <span>
                         {totalPendencias === 0
@@ -598,7 +597,7 @@ export function VistaResumoSemana({
                 id={`${item.turmaId}-visao`}
                 titulo="Visão geral"
                 descricao="Totais, evolução e dias da semana."
-                icone={CalendarMonthRoundedIcon}
+                icone={iconeSimbolo("calendar_month")}
                 aberto={aberta(`${item.turmaId}:visao`)}
                 onAbertoChange={(valor) => alternar(`${item.turmaId}:visao`, valor)}
                 resumo={
@@ -668,17 +667,32 @@ export function VistaResumoSemana({
                   const cobertura = previstos > 0 ? Math.round((salvos / previstos) * 100) : 100;
                   return (
                     <Stack spacing={0.5}>
+                      {/* Sem espaço para os dois na mesma linha, o valor desce inteiro e
+                          continua alinhado à direita, sobre o fim da barra. */}
                       <Stack
                         direction="row"
-                        spacing={1}
-                        sx={{ alignItems: "center", justifyContent: "space-between" }}
+                        useFlexGap
+                        sx={{
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          flexWrap: "wrap",
+                          columnGap: 1,
+                        }}
                       >
-                        <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                        <Typography
+                          variant="caption"
+                          sx={{ color: "text.secondary", whiteSpace: "nowrap" }}
+                        >
                           Cobertura da semana
                         </Typography>
                         <Typography
                           variant="caption"
-                          sx={{ fontWeight: 500, fontVariantNumeric: "tabular-nums" }}
+                          sx={{
+                            ml: "auto",
+                            fontWeight: 500,
+                            fontVariantNumeric: "tabular-nums",
+                            whiteSpace: "nowrap",
+                          }}
                         >
                           {salvos} de {previstos} dias com chamada
                         </Typography>
@@ -702,19 +716,29 @@ export function VistaResumoSemana({
                     tomValores="falta"
                     titulo={`Faltas, justificadas e presentes de ${item.rotulo}: ${totalMarcas} ${totalMarcas === 1 ? "registro" : "registros"} (F + FJ + P)`}
                     rotuloTotal="F + FJ + P"
+                    // Cores semânticas da Chamada: F em vermelho, FJ em azul e P em verde.
                     fatias={[
-                      { nome: "Faltas", valor: item.totais.faltas },
+                      {
+                        nome: "Faltas",
+                        valor: item.totais.faltas,
+                        cor: tema.vars.palette.falta.main,
+                        tomValor: "falta",
+                      },
                       {
                         nome: "Justificadas",
                         valor: item.totais.justificadas,
                         unidadeSingular: "falta justificada",
                         unidadePlural: "faltas justificadas",
+                        cor: tema.vars.palette.justificada.main,
+                        tomValor: "justificada",
                       },
                       {
                         nome: "Presentes",
                         valor: item.totais.presentes,
                         unidadeSingular: "presença",
                         unidadePlural: "presenças",
+                        cor: tema.vars.palette.primary.main,
+                        tomValor: "presente",
                       },
                     ]}
                     vazio={
@@ -733,7 +757,8 @@ export function VistaResumoSemana({
                   component="ul"
                   sx={{
                     display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 7rem), 1fr))",
+                    // A largura mínima cabe o selo de situação e as contagens sem cortá-los.
+                    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr))",
                     gap: 1,
                     listStyle: "none",
                     m: 0,
@@ -826,7 +851,7 @@ export function VistaResumoSemana({
                 id={`${item.turmaId}-pendencias`}
                 titulo="Pendências"
                 descricao="Dias letivos sem chamada nesta semana."
-                icone={WarningAmberRoundedIcon}
+                icone={iconeSimbolo("warning")}
                 aberto={aberta(`${item.turmaId}:pendencias`)}
                 onAbertoChange={(valor) => alternar(`${item.turmaId}:pendencias`, valor)}
                 resumo={
@@ -875,11 +900,15 @@ export function VistaResumoSemana({
                 id={`${item.turmaId}-alunos`}
                 titulo="Alunos"
                 descricao="Ranking de faltas e faltas justificadas."
-                icone={AssignmentRoundedIcon}
+                icone={iconeSimbolo("assignment")}
                 aberto={aberta(`${item.turmaId}:alunos`)}
                 onAbertoChange={(valor) => alternar(`${item.turmaId}:alunos`, valor)}
                 resumo={
-                  <Selo component="span" rotulo={`${item.alunos.length} alunos`} tom="neutro" />
+                  <Selo
+                    component="span"
+                    rotulo={rotuloContagem(item.alunos.length, "aluno", "alunos")}
+                    tom="neutro"
+                  />
                 }
               >
                 <RankingAlunos resumo={item} />
@@ -890,11 +919,15 @@ export function VistaResumoSemana({
                   id={`${item.turmaId}-saidas`}
                   titulo="Saídas"
                   descricao="Saídas antecipadas da semana."
-                  icone={ScheduleRoundedIcon}
+                  icone={iconeSimbolo("schedule")}
                   aberto={aberta(`${item.turmaId}:saidas`)}
                   onAbertoChange={(valor) => alternar(`${item.turmaId}:saidas`, valor)}
                   resumo={
-                    <Selo component="span" rotulo={`${item.saidas.length} saídas`} tom="neutro" />
+                    <Selo
+                      component="span"
+                      rotulo={rotuloContagem(item.saidas.length, "saída", "saídas")}
+                      tom="neutro"
+                    />
                   }
                 >
                   {dados?.avisoSaidas ? (
@@ -934,11 +967,15 @@ export function VistaResumoSemana({
             id="movimentacoes"
             titulo="Movimentações"
             descricao="Saídas e entradas da semana, com a turma gravada em cada registro."
-            icone={ScheduleRoundedIcon}
+            icone={iconeSimbolo("schedule")}
             aberto={aberta("movimentacoes")}
             onAbertoChange={(valor) => alternar("movimentacoes", valor)}
             resumo={
-              <Selo component="span" rotulo={`${movimentacoes.length} registros`} tom="neutro" />
+              <Selo
+                component="span"
+                rotulo={rotuloContagem(movimentacoes.length, "registro", "registros")}
+                tom="neutro"
+              />
             }
           >
             {dados?.avisoSaidas ? (
@@ -1005,7 +1042,7 @@ export function VistaResumoSemana({
             id="pendenciasSeduc"
             titulo="Pendentes na Seduc"
             descricao="Registros efetivos que exigem conferência na Seduc."
-            icone={AssignmentRoundedIcon}
+            icone={iconeSimbolo("assignment")}
             aberto={aberta("pendenciasSeduc")}
             onAbertoChange={(valor) => alternar("pendenciasSeduc", valor)}
             resumo={

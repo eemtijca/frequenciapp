@@ -4,7 +4,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
-import { chromium, type Browser, type Locator, type Page } from "@playwright/test";
+import {
+  chromium,
+  expect as verificar,
+  type Browser,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
 
 const requireVitest = createRequire(import.meta.url);
@@ -150,6 +156,33 @@ it("mantém a mensagem semanal vazia e os padrões das roscas de faltas", async 
       .poll(async () => ((await dica.isVisible()) ? dica.innerText() : ""), { timeout: 5000 })
       .toContain("Turma B");
     expect(await antiga.getByRole("img", { name: "2 faltas", exact: true }).isVisible()).toBe(true);
+  } finally {
+    await page.close();
+  }
+}, 120000);
+
+it("mantém a rosca dentro de uma coluna estreita, sem invadir a legenda", async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await abrir(page, "vazio");
+    const quadro = page.getByRole("region", { name: "Rosca de faltas existente" });
+    await quadro.evaluate((elemento) => {
+      elemento.style.width = "384px";
+    });
+    const rosca = quadro.getByRole("img", { name: "Faltas por turma", exact: true });
+    const legenda = quadro.getByRole("list", { name: "Legenda de Faltas por turma" });
+    await verificar(rosca).toBeVisible();
+    await verificar(legenda).toBeVisible();
+    const [a, b, c] = await Promise.all([
+      rosca.boundingBox(),
+      legenda.boundingBox(),
+      quadro.boundingBox(),
+    ]);
+    if (!a || !b || !c) throw new Error("Rosca, legenda ou coluna sem dimensões");
+    expect(a.x).toBeGreaterThanOrEqual(c.x - 0.5);
+    expect(a.x + a.width).toBeLessThanOrEqual(c.x + c.width + 0.5);
+    expect(b.x + b.width).toBeLessThanOrEqual(c.x + c.width + 0.5);
+    expect(a.x + a.width <= b.x + 0.5 || a.y + a.height <= b.y + 0.5).toBe(true);
   } finally {
     await page.close();
   }

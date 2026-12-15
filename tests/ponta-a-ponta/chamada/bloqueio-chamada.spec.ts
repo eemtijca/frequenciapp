@@ -122,26 +122,21 @@ test("salva, bloqueia, libera correção e bloqueia novamente", async ({ page },
   await expect(aluno).toBeDisabled();
   await expect(secao.getByRole("button", { name: "Salvar" })).toBeDisabled();
 
-  // Aos sábados o resumo divide a linha com a liberação; a correção fica abaixo.
+  // No desktop, Editar fica no rodapé do resumo da turma, abaixo do botão Salvar.
   const resumo = secao.getByRole("button", { name: /^Resumo d/ });
-  const botaoBloqueio = secao.getByRole("button", { name: /^Desbloquear chamada de/ });
-  const [caixaResumo, caixaBloqueio] = await Promise.all([
+  const botaoBloqueio = barra.getByRole("button", { name: /^Desbloquear chamada de/ });
+  const [caixaResumo, caixaSalvar, caixaBloqueio] = await Promise.all([
     resumo.boundingBox(),
+    barra.getByRole("button", { name: "Salvar", exact: true }).boundingBox(),
     botaoBloqueio.boundingBox(),
   ]);
-  expect(caixaResumo).not.toBeNull();
-  expect(caixaBloqueio).not.toBeNull();
-  if (caixaResumo && caixaBloqueio) {
-    const empilhado =
-      Boolean(await secao.getByRole("button", { name: "Sábado letivo", exact: true }).count()) ||
-      (page.viewportSize()?.width ?? 1280) < 640;
-    if (empilhado) {
-      expect(caixaBloqueio.y).toBeGreaterThanOrEqual(caixaResumo.y + caixaResumo.height);
-    } else {
-      expect(Math.abs(caixaResumo.y - caixaBloqueio.y)).toBeLessThan(8);
-      expect(caixaBloqueio.x).toBeGreaterThan(caixaResumo.x + caixaResumo.width);
-    }
+  if (!caixaResumo || !caixaSalvar || !caixaBloqueio) {
+    throw new Error("Resumo, Salvar ou Editar fora do painel de Chamada.");
   }
+  expect(caixaSalvar.y).toBeGreaterThanOrEqual(caixaResumo.y + caixaResumo.height);
+  expect(caixaBloqueio.y).toBeGreaterThanOrEqual(caixaSalvar.y + caixaSalvar.height);
+  expect(caixaBloqueio.x).toBeCloseTo(caixaSalvar.x, 0);
+  expect(caixaBloqueio.width).toBeCloseTo(caixaSalvar.width, 0);
   await expect(secao.getByText("Desbloqueie para corrigir a frequência.")).toHaveCount(0);
   await page.setViewportSize({ width: 360, height: 780 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

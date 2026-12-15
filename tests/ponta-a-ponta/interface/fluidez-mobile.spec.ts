@@ -3,6 +3,7 @@ import { selecionarCadastroGestao } from "../../helpers/categorias-configuracoes
 import { randomUUID } from "node:crypto";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { nomeDoMes, rotuloMes } from "@/domain/frequencia";
+import { escolherAcaoAluno, gatilhoAcoesAluno } from "../../helpers/acoes-aluno";
 import { comBanco } from "../helpers/banco";
 import { diasEscolaresDaFixture } from "../helpers/dias-escolares-fixture";
 import {
@@ -18,7 +19,7 @@ const alvaro = "E2E Fluidez Álvaro";
 const bruna = "E2E Fluidez Bruna";
 const caio = "E2E Fluidez Caio";
 let mesFixture: string;
-let diasFixture: string[];
+let diasFixture: [string, string];
 let serieId: string | undefined;
 
 test.use({ viewport: { width: 360, height: 740 }, serviceWorkers: "block" });
@@ -45,8 +46,11 @@ async function limpar(): Promise<void> {
 
 test.beforeEach(async () => {
   serieId = undefined;
-  diasFixture = await diasEscolaresDaFixture(2);
-  mesFixture = diasFixture[0].slice(0, 7);
+  const [primeiroDia, segundoDia] = await diasEscolaresDaFixture(2);
+  if (!primeiroDia || !segundoDia)
+    throw new Error("A fixture de Alunos exige dois dias escolares.");
+  diasFixture = [primeiroDia, segundoDia];
+  mesFixture = primeiroDia.slice(0, 7);
   await comBanco(async (banco) => {
     const existente = await banco.query("select 1 from series where nome = $1", [serie]);
     if (existente.rowCount)
@@ -142,7 +146,7 @@ test("buscar sem acento e limpar conserva a ordem do cadastro e permite editar",
   await expect(painel.getByRole("button", { name: "Limpar busca", exact: true })).toHaveCount(1);
   await painel.getByRole("button", { name: "Limpar busca", exact: true }).click();
   await expect(nomes).toHaveText([bruna, caio, alvaro]);
-  await grupo.getByRole("button", { name: `Editar ${alvaro}`, exact: true }).click();
+  await escolherAcaoAluno(grupo, alvaro, "Editar");
   const dialogo = page.getByRole("dialog", {
     name: `Editar ${alvaro}`,
     exact: true,
@@ -159,7 +163,7 @@ test("buscar sem acento e limpar conserva a ordem do cadastro e permite editar",
   await expect(dialogo.getByRole("combobox", { name: "Turma atual", exact: true })).toBeFocused();
   await dialogo.getByRole("button", { name: "Salvar", exact: true }).click();
   await expect(page.getByText("Aluno atualizado.", { exact: true })).toBeVisible();
-  await expect(painel.getByRole("button", { name: `Editar ${alvaro}`, exact: true })).toBeVisible();
+  await expect(gatilhoAcoesAluno(painel, alvaro)).toBeVisible();
 });
 
 test("selecionar todos respeita a busca e a edição usa os dados atuais da linha", async ({
@@ -211,14 +215,14 @@ test("selecionar todos respeita a busca e a edição usa os dados atuais da linh
   ).toHaveCount(1);
   await painel.getByRole("button", { name: "Cancelar", exact: true }).click();
 
-  await painel.getByRole("button", { name: `Editar ${alvaro}`, exact: true }).click();
+  await escolherAcaoAluno(painel, alvaro, "Editar");
   const primeiro = page.getByRole("dialog", {
     name: `Editar ${alvaro}`,
     exact: true,
   });
   await expect(primeiro.getByRole("textbox", { name: "Nome", exact: true })).toHaveValue(alvaro);
   await primeiro.getByRole("button", { name: "Cancelar", exact: true }).click();
-  await painel.getByRole("button", { name: `Editar ${bruna}`, exact: true }).click();
+  await escolherAcaoAluno(painel, bruna, "Editar");
   const dialogo = page.getByRole("dialog", {
     name: `Editar ${bruna}`,
     exact: true,
@@ -229,7 +233,7 @@ test("selecionar todos respeita a busca e a edição usa os dados atuais da linh
   await nome.fill(atualizado);
   await dialogo.getByRole("button", { name: "Salvar", exact: true }).click();
   await expect(page.getByText("Aluno atualizado.", { exact: true })).toBeVisible();
-  await painel.getByRole("button", { name: `Editar ${atualizado}`, exact: true }).click();
+  await escolherAcaoAluno(painel, atualizado, "Editar");
   const reaberto = page.getByRole("dialog", {
     name: `Editar ${atualizado}`,
     exact: true,
@@ -513,7 +517,7 @@ test("a confirmação de exclusão permite alcançar as ações na tela baixa e 
     ),
   );
   const painel = await abrirGestaoAlunos(page);
-  await painel.getByRole("button", { name: `Excluir ${nomeCompleto}`, exact: true }).click();
+  await escolherAcaoAluno(painel, nomeCompleto, "Excluir");
   const confirmacao = page.getByRole("alertdialog", {
     name: `Excluir ${nomeCompleto}?`,
     exact: true,
@@ -544,7 +548,5 @@ test("a confirmação de exclusão permite alcançar as ações na tela baixa e 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await cancelar.click();
   await expect(confirmacao).toHaveCount(0);
-  await expect(
-    painel.getByRole("button", { name: `Editar ${nomeCompleto}`, exact: true }),
-  ).toBeVisible();
+  await expect(gatilhoAcoesAluno(painel, nomeCompleto)).toBeVisible();
 });

@@ -2,11 +2,6 @@
 
 // Aba de séries: criar, renomear, reordenar e excluir.
 import { useState } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import DeleteRoundedIcon from "@mui/icons-material/DeleteRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
-import SchoolRoundedIcon from "@mui/icons-material/SchoolRounded";
-import SearchOffRoundedIcon from "@mui/icons-material/SearchOffRounded";
 import Stack from "@mui/material/Stack";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
@@ -15,7 +10,8 @@ import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
 import { TabelaPadrao } from "@/components/layout/tabela-padrao";
 import { EstadoVazio } from "@/components/layout/estado-vazio";
-import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
+import { Botao } from "@/components/ui/mui/botao";
+import { MenuAcoesLinha } from "@/components/ui/mui/menu-acoes-linha";
 import { BarraBusca } from "@/components/ui/mui/barra-busca";
 import { Campo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
@@ -29,6 +25,7 @@ import { estadoDeErro } from "@/lib/estado-http";
 import { useAcoesPorChave } from "@/lib/use-acao-unica";
 import { pedir, corpoJson, corpoAlteracao, ErroApi } from "@/lib/api-cliente";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
   series: Serie[];
@@ -41,12 +38,6 @@ interface Formulario {
 }
 
 const VAZIO: Formulario = { nome: "", ordem: "1" };
-
-const ESPACO_ACOES = 0.5;
-const ALVO_ACAO = {
-  width: TOKENS_LAYOUT.alvoToque,
-  height: TOKENS_LAYOUT.alvoToque,
-} as const;
 
 export default function AbaSeries({ series, onMudanca }: Props) {
   const { avisarErro, avisarSucesso } = useAvisosDaSessao();
@@ -100,7 +91,6 @@ export default function AbaSeries({ series, onMudanca }: Props) {
     } catch (excecao) {
       setErro(excecao instanceof ErroApi ? excecao.message : "Não foi possível salvar a série.");
       setErroVariante(estadoDeErro(excecao));
-      avisarErro(excecao, { contexto: "Não foi possível salvar a série." });
     } finally {
       setEnviando(false);
     }
@@ -129,7 +119,7 @@ export default function AbaSeries({ series, onMudanca }: Props) {
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
           {series.length} {series.length === 1 ? "série" : "séries"}
         </Typography>
-        <Botao variante="secundario" icone={<AddRoundedIcon />} onClick={abrirNovo}>
+        <Botao variante="secundario" icone={<Simbolo nome="add" />} onClick={abrirNovo}>
           Nova série
         </Botao>
       </Stack>
@@ -140,18 +130,18 @@ export default function AbaSeries({ series, onMudanca }: Props) {
 
       {series.length === 0 ? (
         <EstadoVazio
-          icone={<SchoolRoundedIcon />}
+          icone={<Simbolo nome="school" />}
           titulo="Nenhuma série cadastrada"
           descricao="Comece pelas séries (por exemplo, 1º ano) e depois crie as turmas."
           acao={
-            <Botao variante="contorno" icone={<AddRoundedIcon />} onClick={abrirNovo}>
+            <Botao variante="contorno" icone={<Simbolo nome="add" />} onClick={abrirNovo}>
               Criar série
             </Botao>
           }
         />
       ) : filtradas.length === 0 ? (
         <EstadoVazio
-          icone={<SearchOffRoundedIcon />}
+          icone={<Simbolo nome="search_off" />}
           titulo="Nenhuma série encontrada"
           descricao="Tente outro termo de busca."
         />
@@ -166,11 +156,7 @@ export default function AbaSeries({ series, onMudanca }: Props) {
               <TableCell
                 scope="col"
                 align="right"
-                sx={(tema) => ({
-                  width: {
-                    sm: `calc(${2 * TOKENS_LAYOUT.alvoToque + 2 * TOKENS_LAYOUT.tabela.padding}px + ${tema.spacing(ESPACO_ACOES)})`,
-                  },
-                })}
+                sx={{ width: { sm: TOKENS_LAYOUT.alvoToque + 2 * TOKENS_LAYOUT.tabela.padding } }}
               >
                 Ações
               </TableCell>
@@ -179,35 +165,40 @@ export default function AbaSeries({ series, onMudanca }: Props) {
           <TableBody>
             {filtradas.map((serie) => (
               <TableRow key={serie.id}>
-                <TableCell component="th" scope="row" sx={{ overflowWrap: "anywhere" }}>
+                <TableCell
+                  component="th"
+                  scope="row"
+                  // Nomes curtos como "3º ano" ficam numa linha; os longos ainda quebram.
+                  sx={{
+                    overflowWrap: "anywhere",
+                    minWidth: "calc(7ch + 2 * var(--tabela-padding-lateral))",
+                  }}
+                >
                   <Typography component="span" variant="body1" sx={{ fontWeight: 500 }}>
                     {serie.nome}
                   </Typography>
                 </TableCell>
                 <TableCell data-numero="true">{String(serie.ordem).padStart(2, "0")}</TableCell>
                 <TableCell align="right">
-                  <Stack
-                    direction="row"
-                    spacing={ESPACO_ACOES}
-                    useFlexGap
-                    sx={{ justifyContent: "flex-end", flexWrap: { xs: "wrap", sm: "nowrap" } }}
-                  >
-                    <BotaoIcone
-                      rotulo={`Editar série ${serie.nome}`}
-                      icone={<EditRoundedIcon fontSize="small" />}
-                      variante="texto"
-                      sx={ALVO_ACAO}
-                      onClick={() => abrirEdicao(serie)}
-                    />
-                    <BotaoIcone
-                      rotulo={`Excluir série ${serie.nome}`}
-                      icone={<DeleteRoundedIcon fontSize="small" />}
-                      variante="texto"
-                      sx={[ALVO_ACAO, (tema) => ({ color: tema.vars.palette.falta.texto })]}
-                      disabled={chaveAtiva === serie.id}
-                      onClick={() => setExcluirAlvo(serie)}
-                    />
-                  </Stack>
+                  <MenuAcoesLinha
+                    rotulo={`Ações de ${serie.nome}`}
+                    itens={[
+                      {
+                        chave: "editar",
+                        rotulo: "Editar",
+                        icone: "edit",
+                        executar: () => abrirEdicao(serie),
+                      },
+                      {
+                        chave: "excluir",
+                        rotulo: "Excluir",
+                        icone: "delete",
+                        perigo: true,
+                        desabilitado: chaveAtiva === serie.id,
+                        executar: () => setExcluirAlvo(serie),
+                      },
+                    ]}
+                  />
                 </TableCell>
               </TableRow>
             ))}

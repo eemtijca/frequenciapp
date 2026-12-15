@@ -926,9 +926,9 @@ it("alinha a borda de Meta ou limiar à de Visualização no explorador", async 
 it.each([
   { campo: "Início", original: "01", editado: "02", direcao: "ArrowRight" },
   { campo: "Fim", original: "09", editado: "08", direcao: "ArrowLeft" },
-])("fecha o calendário de $campo a 599 px sem perder o rascunho", async (caso) => {
+])("fecha o calendário de $campo a 639 px sem perder o rascunho", async (caso) => {
   const page = await abrir(false, "UTC", {
-    viewport: { width: 600, height: 900 },
+    viewport: { width: 640, height: 900 },
     reducedMotion: "reduce",
     antesDaNavegacao: async (pagina) => {
       await pagina.clock.setFixedTime(new Date("2026-10-09T12:00:00Z"));
@@ -979,7 +979,7 @@ it.each([
     await page.keyboard.press("Enter");
     await expectUi(dia(caso.editado)).toBeFocused();
 
-    await page.setViewportSize({ width: 599, height: 900 });
+    await page.setViewportSize({ width: 639, height: 900 });
     await expectUi(expansor).toBeVisible();
     await expectUi(expansor).toHaveAttribute("aria-expanded", "false");
     await expectUi(gatilho).toBeHidden();
@@ -995,10 +995,10 @@ it.each([
     await expectUi(painel).toBeHidden();
 
     // Atravessar o mesmo limite com os filtros abertos não oculta o gatilho.
-    await page.setViewportSize({ width: 600, height: 900 });
+    await page.setViewportSize({ width: 640, height: 900 });
     await gatilho.press("Enter");
     await expectUi(dia(caso.editado)).toBeFocused();
-    await page.setViewportSize({ width: 599, height: 900 });
+    await page.setViewportSize({ width: 639, height: 900 });
     await expectUi(expansor).toHaveAttribute("aria-expanded", "true");
     await expectUi(gatilho).toBeVisible();
     await expectUi(dia(caso.editado)).toBeFocused();

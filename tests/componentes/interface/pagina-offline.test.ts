@@ -102,8 +102,8 @@ test("ação sem conexão tem alvo de toque, foco visível e tenta a mesma URL p
       expect(medidas.semCorte).toBe(true);
       expect(contraste(medidas.cores.texto, medidas.cores.fundo)).toBeGreaterThanOrEqual(4.5);
       expect(contraste(medidas.cores.foco, medidas.cores.cartao)).toBeGreaterThanOrEqual(3);
-      expect(medidas.cores.corpo).toBe("rgb(20, 20, 19)");
-      expect(medidas.cores.fundo).toBe("rgb(129, 207, 179)");
+      expect(medidas.cores.corpo).toBe("rgb(11, 15, 12)");
+      expect(medidas.cores.fundo).toBe("rgb(138, 215, 169)");
       const [resposta] = await Promise.all([
         pagina.waitForNavigation({ url, waitUntil: "load" }),
         pagina.keyboard.press("Enter"),
@@ -129,8 +129,8 @@ test("ação sem conexão tem alvo de toque, foco visível e tenta a mesma URL p
         };
       });
       expect(coresClaras).toEqual({
-        corpo: "rgb(246, 246, 246)",
-        fundo: "rgb(29, 114, 83)",
+        corpo: "rgb(247, 250, 245)",
+        fundo: "rgb(0, 82, 50)",
       });
     } finally {
       await navegador.close();

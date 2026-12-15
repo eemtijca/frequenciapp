@@ -2,7 +2,7 @@
 import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import { chromium, type Browser, type Locator } from "@playwright/test";
+import { chromium, expect as expectTela, type Browser, type Locator } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { conferirSuperficieAcao } from "../superficie-acao";
 
@@ -48,14 +48,15 @@ async function conferirAcao(botao: Locator) {
 }
 for (const tema of ["light", "dark"] as const) {
   for (const largura of [390, 1280]) {
-    it(`ações de turma sem fundo em ${tema} e ${largura}px`, async () => {
+    it(`menu de turma sem fundo em ${tema} e ${largura}px`, async () => {
       const page = await browser.newPage({
         viewport: { width: largura, height: 900 },
         reducedMotion: "reduce",
       });
       try {
         await page.goto(url);
-        await page.getByRole("button", { name: "Horários de 1º ano A" }).waitFor();
+        const gatilho = page.getByRole("button", { name: "Ações de 1º ano A", exact: true });
+        await gatilho.waitFor({ timeout: 8000 });
         await page.evaluate(
           (escuro) =>
             document.documentElement.setAttribute(
@@ -69,13 +70,21 @@ for (const tema of ["light", "dark"] as const) {
             () => document.documentElement.getAttribute("data-mui-color-scheme") === "dark",
           ),
         ).toBe(tema === "dark");
-        for (const nome of [
-          "Horários de 1º ano A",
-          "Editar turma 1º ano A",
-          "Excluir turma 1º ano A",
-        ]) {
-          await conferirAcao(page.getByRole("button", { name: nome, exact: true }));
+        await conferirAcao(gatilho);
+        await gatilho.click();
+        const menu = page.getByRole("menu", { name: "Ações de 1º ano A", exact: true });
+        const itens = menu.getByRole("menuitem");
+        await expectTela(itens).toHaveCount(3);
+        for (const [indice, nome] of ["Horários", "Editar", "Excluir"].entries()) {
+          await expectTela(itens.nth(indice)).toHaveAccessibleName(nome);
         }
+        for (const item of await itens.all()) {
+          await expect
+            .poll(async () => (await item.boundingBox())?.height ?? 0)
+            .toBeGreaterThanOrEqual(48);
+        }
+        await page.keyboard.press("Escape");
+        await expectTela(gatilho).toBeFocused();
         expect(
           await page
             .getByRole("button", { name: "Nova turma" })
@@ -92,7 +101,7 @@ for (const tema of ["light", "dark"] as const) {
       });
       try {
         await page.goto(url);
-        await page.getByRole("button", { name: "Horários de 1º ano A" }).waitFor();
+        await page.getByRole("button", { name: "Ações de 1º ano A", exact: true }).waitFor();
         await page.evaluate(
           (escuro) =>
             document.documentElement.setAttribute(
@@ -106,7 +115,11 @@ for (const tema of ["light", "dark"] as const) {
             () => document.documentElement.getAttribute("data-mui-color-scheme") === "dark",
           ),
         ).toBe(tema === "dark");
-        await page.getByRole("button", { name: "Horários de 1º ano A" }).click();
+        await page.getByRole("button", { name: "Ações de 1º ano A", exact: true }).click();
+        await page
+          .getByRole("menu", { name: "Ações de 1º ano A", exact: true })
+          .getByRole("menuitem", { name: "Horários", exact: true })
+          .click();
         await page.mouse.move(0, 0);
         for (const nome of ["Editar aula 1", "Desativar aula 1", "Excluir aula 1"]) {
           await conferirAcao(page.getByRole("button", { name: nome, exact: true }));
@@ -146,15 +159,18 @@ it("teclado, seleção e confirmações preservam ações e exclusões", async (
       await route.fulfill({ json: { ok: true } });
     });
     await page.goto(url);
-    const horarios = page.getByRole("button", { name: "Horários de 1º ano A" });
-    await horarios.focus();
-    expect(await horarios.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+    const gatilho = page.getByRole("button", { name: "Ações de 1º ano A", exact: true });
+    const menu = page.getByRole("menu", { name: "Ações de 1º ano A", exact: true });
+    await gatilho.focus();
+    expect(await gatilho.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
     expect(
-      await horarios.evaluate((el) => {
+      await gatilho.evaluate((el) => {
         const estilo = getComputedStyle(el);
         return estilo.outlineStyle !== "none" || estilo.boxShadow !== "none";
       }),
     ).toBe(true);
+    await page.keyboard.press("Enter");
+    await expectTela(menu.getByRole("menuitem", { name: "Horários", exact: true })).toBeFocused();
     await page.keyboard.press("Enter");
     const editar = page.getByRole("button", { name: "Editar aula 1" });
     await editar.click();
@@ -185,10 +201,18 @@ it("teclado, seleção e confirmações preservam ações e exclusões", async (
       .click();
     await expect.poll(() => desativar.evaluate((el) => el === document.activeElement)).toBe(true);
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Excluir turma 1º ano A" }).click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "Cancelar" }).click();
+    await expectTela(gatilho).toBeFocused();
+    const excluirTurma = menu.getByRole("menuitem", { name: "Excluir", exact: true });
+    await gatilho.click();
+    await excluirTurma.click();
+    const confirmar = page.getByRole("alertdialog", { name: "Excluir a turma 1º ano A?" });
+    const cancelar = confirmar.getByRole("button", { name: "Cancelar", exact: true });
+    await expectTela(cancelar).toBeFocused();
+    await cancelar.click();
+    await expectTela(gatilho).toBeFocused();
     expect(exclusoes).toEqual(["/api/horarios/aula-1"]);
-    await page.getByRole("button", { name: "Excluir turma 1º ano A" }).click();
+    await gatilho.click();
+    await excluirTurma.click();
     await page
       .getByRole("alertdialog")
       .getByRole("button", { name: "Excluir", exact: true })

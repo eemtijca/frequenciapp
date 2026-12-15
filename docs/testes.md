@@ -124,7 +124,9 @@ A integração do terceiro arquivo é testada contra OAuth e Sheets API simulado
 
 A execução usa a imagem oficial da Microsoft, sem instalar navegadores no host: rode `pnpm run test:e2e:docker` com o aplicativo no ar. O script e a alternativa no host estão em [tests/README.md](../tests/README.md).
 
-A suíte exige `E2E_BANCO_SINTETICO=true`, `DATABASE_URL` e `DIRECT_URL` idênticas e um host local. O setup global e o helper de banco recusam banco ou aplicação fora de `localhost`, `127.0.0.1`, `::1`, `db` e `app` antes de qualquer conexão.
+A suíte exige `E2E_BANCO_SINTETICO=true`, `DATABASE_URL` e `DIRECT_URL` idênticas e um host local. O wrapper Docker recusa as duas variáveis de banco quando ausentes, vazias ou diferentes, antes de chamar Docker. O setup global e o helper de banco mantêm as guardas de confirmação, protocolo, URLs e host local antes de qualquer conexão.
+
+A igualdade das URLs da suíte não prova a configuração do aplicativo em execução. Antes do setup ou da carga da massa, confirme por inspeção independente a identidade da instância de QA e da conexão efetiva do aplicativo: confira o processo ou contêiner servido e associe sua conexão no PostgreSQL, por endereço, porta e `application_name` em `pg_stat_activity`, ao socket desse processo. Compare com a conexão destinada à fixture, incluindo instância, banco e esquema, sem expor credenciais. Uma conexão aberta apenas para consultar o banco não comprova o destino usado pelo aplicativo. Interrompa se a identidade não puder ser comprovada ou se a instância ou a base não forem descartáveis e exclusivamente sintéticas.
 
 As massas de chamada criam turmas e alunos com cadastro compatível com o dia de referência da suíte. No domingo, esse dia é o sábado anterior; usar o instante corrente do banco tornaria a composição histórica não comprovada pela política da ADR-066. `chamada/massa-dia-letivo.spec.ts` fixa somente o relógio da geração da massa em um domingo passado e verifica o salvamento real do sábado sem confirmação histórica. O aplicativo e o PostgreSQL mantêm o tempo real, e as guardas da aplicação não são dispensadas.
 
@@ -161,18 +163,26 @@ A navegação desktop dos gráficos é coberta em `painel-filtros.spec.ts`: sele
 
 O Resumo dos Relatórios verifica filtros, comparação entre séries e turmas, os três rankings de alunos (F + FJ, só F e só FJ) com empate por nome e mensagem própria quando vazios, taxas calculadas sobre registros salvos, dias sem chamada, respostas fora de ordem e falha recuperável ao mudar de mês. O período permanece legível em 360 pixels. A evolução diária reutiliza as regras de lista histórica, desistência por data e ausência parcial do domínio.
 
+## Regressão visual e de navegação
+
+Compare as cenas correspondentes com o mesmo tema, viewport, escala de pixel e estado de dados. Execute a navegação nas duas faixas, incluindo 1023 e 1024 px; verifique também 320 px, a largura intermediária e o zoom. Mantenha capturas comparativas fora dos arquivos versionados e use somente massa sintética. Separe divergências de conteúdo intencionais de diferenças de geometria e estilo.
+
+Em diálogos, use os papéis acessíveis para verificar o nome, o primeiro foco, Escape, a devolução do foco e a inércia do fundo. Teste menus, calendários e avisos acionáveis quando há um diálogo pai e um filho. O estado `:modal` comprova a camada nativa; a presença de uma classe do Material UI não comprova modalidade.
+
 ## Capturas do README
 
-As imagens do README são geradas por `tests/ponta-a-ponta/interface/imagens.spec.ts` e gravadas em `docs/imagens/`, com o aplicativo no ar e a semente de desenvolvimento aplicada. O spec usa o estado de sessão criado pelo setup global e captura o Painel em 1440x900 no Chromium (claro e escuro), a Chamada em 390x844 no mobile-chrome (claro e escuro) e, no desktop, o Resumo dos Relatórios, as Saídas e entradas e a aba Turmas da Gestão, sem dados reais. Aplique a semente antes de capturar; sem ela o spec falha com a orientação para rodar `pnpm run seed`. Para regenerar:
+As imagens do README são geradas por `tests/ponta-a-ponta/interface/imagens.spec.ts` e gravadas em `docs/imagens/`. O spec usa o estado de sessão criado pelo setup global e captura o Painel em 1440x900 no Chromium e a Chamada em 390x844 no mobile-chrome, ambos em claro e escuro. São as únicas imagens versionadas da pasta.
+
+Use uma instância de QA descartável, separada da base limpa dos demais testes. Antes de rodar `pnpm run seed`, confirme que o aplicativo e a fixture usam a mesma base sintética migrada, conforme [Ponta a ponta](#ponta-a-ponta). Exporte `E2E_BANCO_SINTETICO=true`, `DATABASE_URL` e `DIRECT_URL` idênticas, `TEST_BASE_URL` para essa instância e `PLAYWRIGHT_SKIP_WEBSERVER=1` se o aplicativo já estiver no ar. Aplique a semente padrão com o ano de referência e o fuso alinhados ao aplicativo. A amostra precisa ter alunos e chamadas salvas recentes, inclusive na turma que abre por padrão na Chamada. Sem semente ou sem o estado salvo nos dias consultados, o projeto designado falha; os outros dois projetos pulam essa captura. A suíte comum não gera capturas. Para regenerar:
 
 ```bash
 pnpm run capturas:readme         # Playwright local, com o aplicativo no ar
 pnpm run capturas:readme:docker  # imagem oficial da Microsoft, com o aplicativo no ar
 ```
 
-Quando o dia corrente é feriado ou fim de semana, o spec volta ao último dia letivo com chamada para a captura sair com dados.
+Quando o dia corrente não tem chamada salva, o spec procura nos dias anteriores. O Painel precisa mostrar alunos com chamada salva e o gráfico carregado. Na Chamada, o spec exige a indicação de salvamento da turma no dia aberto, confirma o desbloqueio para exibir a edição e verifica a lista não vazia. A busca não cria chamadas.
 
-Os PNGs versionados em `docs/imagens/` não são editados à mão. Quando a interface mudar, regenere as capturas e confira o diff das imagens no pull request. A galeria fica em `docs/imagens/README.md` e o teste `tests/unidade/interface/readme-imagens.test.ts` limita a largura e o peso das imagens exibidas no README.
+Os PNGs versionados em `docs/imagens/` não são editados à mão. Quando a interface mudar, regenere as capturas e confira o diff das imagens no pull request. O teste `tests/unidade/interface/readme-imagens.test.ts` limita a largura e o peso das imagens exibidas no README.
 
 ## Convenções
 

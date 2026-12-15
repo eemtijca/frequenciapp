@@ -3,10 +3,6 @@
 // Calendário anual de feriados no rascunho das configurações, com
 // sincronização externa imediata e remoção confirmada.
 import { useState } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import CalendarMonthRoundedIcon from "@mui/icons-material/CalendarMonthRounded";
-import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
-import HelpOutlineRoundedIcon from "@mui/icons-material/HelpOutlineRounded";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -23,6 +19,7 @@ import { SeletorAno } from "@/components/ui/mui/seletor-ano";
 import { Selo } from "@/components/ui/mui/selo";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import ControleSincronizarFeriados from "@/components/gestao/configuracoes/controle-sincronizar-feriados";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
   feriados: Feriado[];
@@ -189,7 +186,7 @@ export default function SecaoCalendarioLetivo({
               type="submit"
               variante="primario"
               disabled={bloqueado || !anoValido || !nome.trim()}
-              icone={<AddRoundedIcon />}
+              icone={<Simbolo nome="add" />}
               sx={{ gridColumn: { sm: "1 / -1" }, justifySelf: { sm: "end" } }}
             >
               Adicionar feriado
@@ -255,7 +252,7 @@ export default function SecaoCalendarioLetivo({
                       rotulo={`Remover feriado ${feriado.nome}`}
                       variante="destrutivo"
                       disabled={bloqueado}
-                      icone={<DeleteOutlineRoundedIcon />}
+                      icone={<Simbolo nome="delete" />}
                       onClick={() => {
                         setErro("");
                         setParaRemover(feriado);
@@ -280,7 +277,7 @@ export default function SecaoCalendarioLetivo({
                 variant="body2"
                 sx={{ display: "flex", alignItems: "center", gap: 1 }}
               >
-                <HelpOutlineRoundedIcon fontSize="inherit" aria-hidden="true" />
+                <Simbolo nome="help" tamanho="1em" />
                 Como os feriados afetam a chamada
               </Typography>
             }
@@ -296,7 +293,7 @@ export default function SecaoCalendarioLetivo({
           </Acordeao>
 
           <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-            <CalendarMonthRoundedIcon fontSize="small" aria-hidden="true" />
+            <Simbolo nome="calendar_month" tamanho={18} />
             <Typography variant="caption" sx={{ color: "text.secondary" }}>
               Os feriados são compartilhados por todas as turmas da escola.
             </Typography>

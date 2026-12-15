@@ -2,7 +2,6 @@
 
 // Cópia da grade entre turmas, com prévia e confirmação antes da gravação.
 import { useMemo, useState } from "react";
-import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
 import Box from "@mui/material/Box";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
@@ -19,6 +18,7 @@ import { corpoJson, ErroApi, pedir } from "@/lib/api-cliente";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { estadoDeErro } from "@/lib/estado-http";
 import { useAcaoUnica } from "@/lib/use-acao-unica";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
   destino: Turma;
@@ -29,7 +29,7 @@ interface Props {
 }
 
 export function DialogoCopiarHorarios({ destino, turmas, disabled, onOcupado, onMudanca }: Props) {
-  const { avisarErro, avisarInfo, avisarSucesso } = useAvisosDaSessao();
+  const { avisarInfo, avisarSucesso } = useAvisosDaSessao();
   const [aberto, setAberto] = useState(false);
   const [origemId, setOrigemId] = useState("");
   const [confirmando, setConfirmando] = useState(false);
@@ -73,7 +73,6 @@ export function DialogoCopiarHorarios({ destino, turmas, disabled, onOcupado, on
       setConfirmando(false);
       setErro(excecao instanceof ErroApi ? excecao.message : "Não foi possível copiar a grade.");
       setErroVariante(estadoDeErro(excecao));
-      avisarErro(excecao, { contexto: "Não foi possível copiar a grade." });
     } finally {
       onOcupado(false);
     }
@@ -83,7 +82,7 @@ export function DialogoCopiarHorarios({ destino, turmas, disabled, onOcupado, on
     return (
       <Botao
         variante="contorno"
-        icone={<ContentCopyRoundedIcon />}
+        icone={<Simbolo nome="content_copy" />}
         disabled={disabled || opcoes.length === 0}
         onClick={() => setAberto(true)}
       >

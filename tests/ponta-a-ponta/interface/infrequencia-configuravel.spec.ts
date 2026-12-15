@@ -29,7 +29,10 @@ test("a Gestão grava os limites de infrequência e a API devolve os valores", a
     await page.locator("#infrequencia-atencao").fill("5");
     await page.locator("#infrequencia-critica").fill("15");
 
-    await page.getByRole("button", { name: "Revisar alterações", exact: true }).first().click();
+    await page
+      .getByRole("banner")
+      .getByRole("button", { name: /^Salvar(?: alterações)?$/ })
+      .click();
     const dialogo = page.getByRole("alertdialog");
     await expect(dialogo).toBeVisible();
     await dialogo.getByRole("button", { name: "Salvar configurações", exact: true }).click();

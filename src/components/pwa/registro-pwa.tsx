@@ -3,8 +3,7 @@
 // Registro do service worker e aviso de atualização. Também detecta
 // perda de conexão para orientar enquanto o aplicativo está offline.
 import { useEffect, useState } from "react";
-import Snackbar from "@mui/material/Snackbar";
-import { AvisoFlutuante } from "@/components/ui/mui/avisos";
+import { AvisoFlutuante, AvisoPersistente } from "@/components/ui/mui/avisos";
 import { avisosPublicos } from "@/lib/avisos";
 
 export default function RegistroPwa() {
@@ -26,7 +25,9 @@ export default function RegistroPwa() {
           const novo = registro.installing;
           if (!novo) return;
           novo.addEventListener("statechange", () => {
-            if (novo.state === "installed" && navigator.serviceWorker.controller) {
+            // No WebKit a ativação pode definir o controlador antes deste evento;
+            // sem controle anterior, trata-se da primeira instalação, não de atualização.
+            if (novo.state === "installed" && controladoAntes) {
               setAtualizacao(novo);
             }
           });
@@ -71,22 +72,17 @@ export default function RegistroPwa() {
     setAtualizacao(null);
   }
 
+  if (!atualizacao) return null;
+
   return (
-    <Snackbar
-      open={atualizacao !== null}
-      anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-      onClose={() => setAtualizacao(null)}
-    >
-      {/* A transição do Snackbar precisa de um nó que aceite ref e style. */}
-      <div>
-        <AvisoFlutuante
-          severidade="info"
-          aoFechar={() => setAtualizacao(null)}
-          acao={{ rotulo: "Atualizar", executar: aplicarAtualizacao }}
-        >
-          Versão nova do aplicativo disponível. Toque em Atualizar para recarregar.
-        </AvisoFlutuante>
-      </div>
-    </Snackbar>
+    <AvisoPersistente>
+      <AvisoFlutuante
+        severidade="info"
+        aoFechar={() => setAtualizacao(null)}
+        acao={{ rotulo: "Atualizar", executar: aplicarAtualizacao }}
+      >
+        Versão nova do aplicativo disponível. Toque em Atualizar para recarregar.
+      </AvisoFlutuante>
+    </AvisoPersistente>
   );
 }

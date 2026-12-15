@@ -3,14 +3,6 @@
 // Grade de frequência por turma de origem, com P, F, FJ e S, coluna fixa,
 // totais do período, detalhe expansível e relatório em PDF.
 import { Fragment, useDeferredValue, useEffect, useMemo, useState } from "react";
-import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
-import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import PictureAsPdfRoundedIcon from "@mui/icons-material/PictureAsPdfRounded";
-import ReplayRoundedIcon from "@mui/icons-material/ReplayRounded";
-import SendRoundedIcon from "@mui/icons-material/SendRounded";
-import TableViewRoundedIcon from "@mui/icons-material/TableViewRounded";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -67,6 +59,7 @@ import { Selecionar } from "@/components/ui/mui/selecionar";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { TabelaPadrao } from "@/components/layout/tabela-padrao";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   alunos: Aluno[];
@@ -87,6 +80,13 @@ interface Props {
 
 // Fixa somente as células de identidade da Grade, que mistura th e td na mesma linha.
 const colunaAlunoFixa = { position: "sticky", left: 0, bgcolor: "background.paper" } as const;
+
+const CABECALHO_EM_DUAS_FAIXAS = {
+  // Sobrescreve localmente a altura de uma linha do MuiTableHead para cada faixa do resumo.
+  "&&": { height: "auto" },
+  py: 0.25,
+  lineHeight: "16px",
+} as const;
 
 const MODOS: { valor: ModoPeriodo; rotulo: string }[] = [
   { valor: "mes", rotulo: "Mês" },
@@ -335,7 +335,7 @@ export default function VistaGrade({
           {estadoPlanilha?.podeEnviar ? (
             <Botao
               variante="contorno"
-              icone={<SendRoundedIcon />}
+              icone={<Simbolo nome="send" />}
               aria-label="Enviar para a planilha"
               onClick={() => setEnvioAberto(true)}
               disabled={grade.linhas.length === 0 || carregandoPeriodo}
@@ -347,7 +347,7 @@ export default function VistaGrade({
           ) : null}
           <Botao
             variante="contorno"
-            icone={<PictureAsPdfRoundedIcon />}
+            icone={<Simbolo nome="picture_as_pdf" />}
             aria-label="Emitir relatório em PDF da turma de origem"
             title="Emitir relatório em PDF da turma de origem"
             onClick={() => setRelatorioAberto(true)}
@@ -361,7 +361,7 @@ export default function VistaGrade({
           <BotaoIcone
             rotulo="Baixar planilha (CSV)"
             variante="secundario"
-            icone={<DownloadRoundedIcon />}
+            icone={<Simbolo nome="download" />}
             title="Baixar planilha (CSV) da turma de origem"
             onClick={() => setDownloadAberto(true)}
             disabled={grade.linhas.length === 0 || carregandoPeriodo}
@@ -439,7 +439,7 @@ export default function VistaGrade({
             <BotaoIcone
               rotulo="Mês anterior"
               variante="contorno"
-              icone={<ChevronLeftRoundedIcon />}
+              icone={<Simbolo nome="chevron_left" />}
               onClick={() => onMes(mesSeguinte(mes, -1))}
               sx={{ width: 48, height: 48 }}
             />
@@ -457,7 +457,7 @@ export default function VistaGrade({
             <BotaoIcone
               rotulo="Mês seguinte"
               variante="contorno"
-              icone={<ChevronRightRoundedIcon />}
+              icone={<Simbolo nome="chevron_right" />}
               disabled={mes >= mesCorrente}
               onClick={() => onMes(mesSeguinte(mes, 1))}
               sx={{ width: 48, height: 48 }}
@@ -516,7 +516,7 @@ export default function VistaGrade({
           <Box sx={{ display: "flex" }}>
             <Botao
               variante="secundario"
-              icone={<ReplayRoundedIcon />}
+              icone={<Simbolo nome="replay" />}
               onClick={() => onMes(mesCorrente)}
             >
               Voltar para este mês
@@ -529,7 +529,7 @@ export default function VistaGrade({
 
       {turmasOriginais.length === 0 ? (
         <EstadoVazio
-          icone={<TableViewRoundedIcon />}
+          icone={<Simbolo nome="table_view" />}
           titulo="Sem alunos ativos"
           descricao="Quando houver alunos nas suas turmas, a consulta aparece aqui."
         />
@@ -568,6 +568,7 @@ export default function VistaGrade({
               <TabelaPadrao
                 larguraIntrinseca
                 arrastarHorizontalComMouse
+                legendaNaLarguraVisivel
                 rotuloRolagem="Rolagem da Grade de frequência"
                 caption={`Frequência dos alunos da turma original ${rotuloDe(turmaEfetiva)} no período`}
               >
@@ -614,10 +615,10 @@ export default function VistaGrade({
                       align="center"
                       data-resumo="periodo"
                       sx={{
+                        ...CABECALHO_EM_DUAS_FAIXAS,
                         borderLeft: 1,
                         borderColor: "divider",
                         px: 0.5,
-                        py: 0.75,
                         fontSize: 11,
                         fontWeight: 500,
                         color: "text.secondary",
@@ -671,11 +672,11 @@ export default function VistaGrade({
                         title={item.titulo}
                         aria-label={item.titulo}
                         sx={{
+                          ...CABECALHO_EM_DUAS_FAIXAS,
                           width: 36,
                           borderLeft: 1,
                           borderColor: "divider",
                           px: 0.5,
-                          py: 0.5,
                           fontSize: 10,
                           fontWeight: 600,
                           color: "text.secondary",
@@ -732,8 +733,8 @@ export default function VistaGrade({
                                 "&:hover": { bgcolor: "action.hover" },
                               }}
                             >
-                              <ExpandMoreRoundedIcon
-                                aria-hidden="true"
+                              <Simbolo
+                                nome="keyboard_arrow_down"
                                 sx={{
                                   flexShrink: 0,
                                   color: "text.secondary",
@@ -743,7 +744,10 @@ export default function VistaGrade({
                                 }}
                               />
                               <Box sx={{ minWidth: 0, flex: 1 }}>
-                                <Typography noWrap data-nome-aluno sx={{ fontSize: "0.875rem" }}>
+                                <Typography
+                                  data-nome-aluno
+                                  sx={{ fontSize: "0.875rem", overflowWrap: "anywhere" }}
+                                >
                                   {linha.aluno.nome}
                                 </Typography>
                                 <Typography

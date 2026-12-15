@@ -3,13 +3,6 @@
 // Benefícios e frequência mínima no rascunho: a administração cria, edita,
 // desativa e remove as regras que alimentam o alerta da Chamada.
 import { useState } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
-import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
-import HelpOutlineRoundedIcon from "@mui/icons-material/HelpOutlineRounded";
-import PowerSettingsNewRoundedIcon from "@mui/icons-material/PowerSettingsNewRounded";
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -29,6 +22,7 @@ import { Dialogo } from "@/components/ui/mui/dialogo";
 import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
 import { Interruptor } from "@/components/ui/mui/interruptor";
 import { Selo } from "@/components/ui/mui/selo";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Formulario {
   /** Nulo ao criar um benefício novo. */
@@ -173,7 +167,7 @@ export default function SecaoBeneficiosFrequencia({
             <Botao
               variante="primario"
               type="button"
-              icone={<AddRoundedIcon />}
+              icone={<Simbolo nome="add" />}
               onClick={() => abrirFormulario(null)}
             >
               Novo benefício
@@ -198,9 +192,11 @@ export default function SecaoBeneficiosFrequencia({
             >
               {beneficios.map((beneficio) => (
                 <Box component="li" key={beneficio.id} sx={CARTAO_BENEFICIO}>
+                  {/* Com gap, o item que desce de linha não herda o recuo lateral da margem. */}
                   <Stack
                     direction="row"
                     spacing={1}
+                    useFlexGap
                     sx={{ flexWrap: "wrap", alignItems: "center" }}
                   >
                     <Typography
@@ -217,6 +213,7 @@ export default function SecaoBeneficiosFrequencia({
                   <Stack
                     direction="row"
                     spacing={1}
+                    useFlexGap
                     sx={{ flexWrap: "wrap", alignItems: "center" }}
                   >
                     <Selo>Mínimo de {beneficio.percentualMinimoFrequencia}% de frequência</Selo>
@@ -241,7 +238,7 @@ export default function SecaoBeneficiosFrequencia({
                       type="button"
                       variante="contorno"
                       tamanho="pequeno"
-                      icone={<EditRoundedIcon />}
+                      icone={<Simbolo nome="edit" />}
                       aria-label={`Editar ${beneficio.nome}`}
                       onClick={() => abrirFormulario(beneficio)}
                     >
@@ -251,7 +248,7 @@ export default function SecaoBeneficiosFrequencia({
                       type="button"
                       variante="contorno"
                       tamanho="pequeno"
-                      icone={<PowerSettingsNewRoundedIcon />}
+                      icone={<Simbolo nome="power_settings_new" />}
                       aria-label={`${beneficio.ativo ? "Desativar" : "Ativar"} ${beneficio.nome}`}
                       onClick={() => alternarSituacao(beneficio)}
                     >
@@ -261,7 +258,7 @@ export default function SecaoBeneficiosFrequencia({
                       type="button"
                       variante="texto"
                       tamanho="pequeno"
-                      icone={<DeleteOutlineRoundedIcon />}
+                      icone={<Simbolo nome="delete" />}
                       aria-label={`Excluir ${beneficio.nome}`}
                       onClick={() => setParaExcluir(beneficio)}
                     >
@@ -282,7 +279,7 @@ export default function SecaoBeneficiosFrequencia({
                 variant="body2"
                 sx={{ display: "flex", alignItems: "center", gap: 1 }}
               >
-                <HelpOutlineRoundedIcon fontSize="inherit" aria-hidden="true" />
+                <Simbolo nome="help" tamanho="1em" />
                 Mínimo de frequência por mês
               </Typography>
             }
@@ -373,7 +370,7 @@ export default function SecaoBeneficiosFrequencia({
               <Botao
                 type="button"
                 variante="contorno"
-                icone={<CloseRoundedIcon />}
+                icone={<Simbolo nome="close" />}
                 onClick={() => setFormulario(null)}
               >
                 Cancelar
@@ -381,7 +378,7 @@ export default function SecaoBeneficiosFrequencia({
               <Botao
                 type="submit"
                 variante="secundario"
-                icone={<CheckRoundedIcon />}
+                icone={<Simbolo nome="check" />}
                 disabled={formulario.nome.trim().length < 2 || formulario.percentual.trim() === ""}
               >
                 Aplicar ao rascunho

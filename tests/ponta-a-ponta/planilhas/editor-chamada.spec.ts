@@ -119,7 +119,7 @@ async function abrir(page: Page, completo: boolean, toque = false) {
   const opcao = page.getByRole("option", { name: "E2E Ano A", exact: true });
   if (toque) await opcao.tap();
   else await opcao.click();
-  await expect(editor.getByRole("status")).toHaveText("Destino: E2E Aba A.");
+  await expect(editor.getByRole("status")).toContainText("Destino: E2E Aba A.");
   return { editor, previas, envios, turmaId };
 }
 

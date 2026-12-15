@@ -3,11 +3,11 @@
 // Cabeçalho de etapa dos cards de planilha: número quando pendente, check
 // quando concluída, com resumo e ações ao lado.
 import type { ReactNode } from "react";
-import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { ESPACO_COMPOSICAO } from "@/theme/layout";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 export type EstadoEtapa = "pendente" | "atual" | "concluida";
 
@@ -71,7 +71,7 @@ export function EtapaPlanilha({
                       }),
               })}
             >
-              {concluida ? <CheckRoundedIcon sx={{ fontSize: 16 }} /> : numero}
+              {concluida ? <Simbolo nome="check" tamanho={16} /> : numero}
             </Box>
           ) : null}
           <Stack

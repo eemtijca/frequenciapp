@@ -2,7 +2,6 @@
 
 // Rascunho de uma aula na grade, com campos acessíveis e gravação solicitada pelo formulário.
 import { useEffect, useRef } from "react";
-import SaveRoundedIcon from "@mui/icons-material/SaveRounded";
 import Box from "@mui/material/Box";
 import Grid from "@mui/material/Grid";
 import Stack from "@mui/material/Stack";
@@ -12,6 +11,7 @@ import { Campo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
 import { SeletorHorario } from "@/components/ui/mui/seletor-horario";
 import { AlertaCompacto, type VarianteEstado } from "@/components/ui/mui/tela-estado";
+import { Simbolo } from "../ui/mui/simbolo";
 
 export interface RascunhoAula {
   aulaId: string;
@@ -150,7 +150,7 @@ export function EditorAula({
           type="submit"
           carregando={ocupado}
           disabled={somenteLeitura || !alterado}
-          icone={<SaveRoundedIcon />}
+          icone={<Simbolo nome="save" />}
         >
           Salvar alterações
         </Botao>
