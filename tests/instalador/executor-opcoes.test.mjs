@@ -414,3 +414,23 @@ it("recusa polaridades conflitantes e a escolha explícita de main sem autoriza�
   assert.equal(JSON.parse(semAutorizacao.stdout).codigo, "E_CANAL");
   assert.deepEqual(semAutorizacao.efeitos, []);
 });
+
+it("recusa combinar executor ou manutencao com aplicação ou planejamento", (t) => {
+  const { raiz, atual } = preparar(t);
+  const alvo = fs.readlinkSync(atual);
+  for (const comando of ["executor", "manutencao"]) {
+    for (const flag of ["--aplicar", "--planejar"]) {
+      const resultado = rodar(raiz, [comando, "--modo-teste", "--json", flag]);
+      assert.equal(resultado.codigo, 2, resultado.stderr || resultado.stdout);
+      const documento = JSON.parse(resultado.stdout);
+      assert.equal(documento.comando, "executor");
+      assert.equal(documento.codigo, "E_USO");
+      assert.match(documento.erros[0].mensagem, /não aceita --planejar nem --aplicar/);
+      assert.deepEqual(resultado.efeitos, []);
+      assert.deepEqual(resultado.perguntas, 0);
+    }
+    const previa = lerPrevia(rodar(raiz, [comando, ...PREVIA_JSON.slice(1)]));
+    assert.equal(previa.etapas[0].detalhes.somenteConfig, true);
+  }
+  assert.equal(fs.readlinkSync(atual), alvo);
+});

@@ -1878,6 +1878,17 @@ function determinarComando(opcoes) {
     }
     return `canal ${subcomando}`;
   }
+  if (primeiro === "executor" || primeiro === "manutencao") {
+    if (opcoes.booleanas.has("--planejar") || opcoes.booleanas.has("--aplicar")) {
+      throw erroUso(
+        `O comando ${primeiro} não aceita --planejar nem --aplicar; use --simular ou --sim.`,
+        {
+          dica: "O executor apenas prepara o par versionado, sem executar o pipeline de instalação.",
+          documentacao: `${DOCUMENTACAO}#executor`,
+        },
+      );
+    }
+  }
   if (opcoes.booleanas.has("--planejar") && opcoes.booleanas.has("--aplicar")) {
     throw erroUso("As opções --planejar e --aplicar são mutuamente exclusivas.");
   }
@@ -1906,12 +1917,12 @@ function comandoParaErro(argv) {
   if (argv.includes("esquema")) return "esquema";
   if (argv.includes("situacao")) return "situacao";
   if (argv.includes("diagnosticar")) return "diagnosticar";
+  if (argv.includes("executor") || argv.includes("manutencao")) return "executor";
   if (argv.includes("--aplicar") || argv.includes("aplicar")) return "aplicar";
   if (argv.includes("atualizar")) return "atualizar";
   if (argv.includes("backup")) return "backup";
   if (argv.includes("restaurar")) return "restaurar";
   if (argv.includes("desinstalar")) return "desinstalar";
-  if (argv.includes("executor") || argv.includes("manutencao")) return "executor";
   if (argv.includes("canal")) {
     return argv.includes("definir") ? "canal definir" : "canal mostrar";
   }
