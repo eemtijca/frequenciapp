@@ -119,7 +119,8 @@ const estilosGlobais = (temaAtual: Theme) => ({
     backgroundColor: temaAtual.vars.palette.primary.main,
     color: temaAtual.vars.palette.primary.contrastText,
   },
-  'html[data-foco-teclado="true"] :focus-visible': {
+  // :where mantém a especificidade original para componentes ajustarem o deslocamento.
+  ':where(html[data-foco-teclado="true"]) :focus-visible': {
     outline: `2px solid ${temaAtual.vars.palette.sd.primaria}`,
     outlineOffset: 2,
   },
