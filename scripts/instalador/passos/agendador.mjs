@@ -345,11 +345,9 @@ function validarRaizLaboratorio(ctx) {
       privado ||= (pai.mode & 0o077) === 0;
       atual = path.join(atual, parte);
     }
-    // realpath não identifica bind mounts que reintroduzem destinos do host.
+    // A raiz já aceita só caracteres que o mountinfo não escapa.
     for (const linha of fs.readFileSync("/proc/self/mountinfo", "utf8").trim().split("\n")) {
-      const ponto = linha
-        .split(" ")[4]
-        ?.replace(/\\([0-7]{3})/g, (_, octal) => String.fromCharCode(Number.parseInt(octal, 8)));
+      const ponto = linha.split(" ")[4];
       if (!ponto || ponto === raiz || ponto.startsWith(`${raiz}/`)) throw recusa();
     }
   } catch {
