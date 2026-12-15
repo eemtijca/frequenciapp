@@ -1150,6 +1150,108 @@ describe("atomicidade, trava e interrupções", () => {
     assert.equal(sincronizacoes, 2, "a retomada precisa tornar durável a referência já visível");
   });
 
+  it("sincroniza de novo a versão visível após falha anterior à troca de atual", (t) => {
+    const { raiz } = prepararRaiz();
+    publicarInicial({ raiz });
+    const anterior = estadoAtivo(raiz);
+    const pasta = fs.statSync(anterior.caminhos.versoes);
+    const original = fs.fsyncSync;
+    let sincronizacoes = 0;
+    t.mock.method(fs, "fsyncSync", (descritor) => {
+      const info = fs.fstatSync(descritor);
+      if (info.dev === pasta.dev && info.ino === pasta.ino && ++sincronizacoes === 1) {
+        throw Object.assign(new Error("falha sintética no diretório de versões"), { code: "EIO" });
+      }
+      return original(descritor);
+    });
+    const { deps } = criarDeps({ raiz });
+    const args = argumentosExecutor(["--somente-config", "--ref-atualizacao", "origin/retomada"]);
+    const falhou = executarCli(args, deps);
+    assert.equal(falhou.codigo, 7);
+    assert.match(JSON.stringify(falhou.json.erros), /diretório versionado.*não foi sincronizado/);
+    assert.equal(estadoAtivo(raiz).versaoId, anterior.versaoId);
+    const versoes = fs.readdirSync(anterior.caminhos.versoes).sort();
+    assert.equal(versoes.length, 2);
+    const repeticao = executarCli(args, deps);
+    assert.equal(repeticao.codigo, 0, JSON.stringify(repeticao.json?.erros));
+    assert.equal(sincronizacoes, 2);
+    assert.equal(estadoAtivo(raiz).config.atualizacao.referenciaMain, "origin/retomada");
+    assert.deepEqual(fs.readdirSync(anterior.caminhos.versoes).sort(), versoes);
+  });
+
+  it("retoma após SIGKILL do instalador antes e depois da troca de atual", () => {
+    const caminhoExecutor = new URL(
+      "../../scripts/instalador/manutencao-executor.mjs",
+      import.meta.url,
+    ).href;
+    const caminhoContexto = new URL("../../scripts/instalador/passos/contexto.mjs", import.meta.url)
+      .href;
+    const programa = `
+      import fs from "node:fs";
+      import { caminhosExecutor, executarParExecutor } from ${JSON.stringify(caminhoExecutor)};
+      import { caminhosOperacao } from ${JSON.stringify(caminhoContexto)};
+      const [raiz, fase, revisao] = process.argv.slice(1);
+      const { atual } = caminhosExecutor(raiz);
+      const renomear = fs.renameSync;
+      fs.renameSync = (antigo, novo) => {
+        if (novo !== atual) return renomear(antigo, novo);
+        if (fase === "depois") renomear(antigo, novo);
+        process.kill(process.pid, "SIGKILL");
+      };
+      const caminhos = caminhosOperacao(raiz, { diretorioFonte: "/opt/frequenciapp" }, true);
+      const executar = (comando, args) => {
+        if (comando === "docker" && args[0] === "compose") {
+          return { status: 0, stdout: JSON.stringify({ name: "frequenciapp", services: {
+            db: { environment: { POSTGRES_DB: "frequencia", POSTGRES_USER: "frequencia" } }
+          } }) };
+        }
+        if (!comando.endsWith("frequenciapp-manutencao")) throw new Error("Comando fora do ensaio.");
+        return { status: 0, stdout: JSON.stringify({ esquema: 1, ok: true, comando: args[0], dados: {
+          revisao, simulado: true, comandos: ["backup"]
+        } }) };
+      };
+      const ctx = { raiz, caminhos, executar, modoTeste: true, definidos: new Set(["refAtualizacao"]),
+        configuracao: { refAtualizacao: "origin/retomada" } };
+      const resultado = executarParExecutor(ctx, { somenteConfig: true });
+      process.stderr.write(JSON.stringify(resultado.erros ?? resultado));
+      process.exitCode = 1;
+    `;
+    for (const fase of ["antes", "depois"]) {
+      const { raiz } = prepararRaiz({ cron: "# intacto\n" });
+      publicarInicial({ raiz });
+      const anterior = estadoAtivo(raiz);
+      const filho = spawnSync(
+        process.execPath,
+        ["--input-type=module", "-e", programa, raiz, fase, COMMIT],
+        {
+          env: { PATH: process.env.PATH, HOME: raiz },
+          encoding: "utf8",
+          timeout: 15000,
+        },
+      );
+      assert.ifError(filho.error);
+      assert.equal(filho.signal, "SIGKILL", filho.stderr);
+      assert.equal(estadoAtivo(raiz).versaoId === anterior.versaoId, fase === "antes");
+      const { deps } = criarDeps({ raiz });
+      const repeticao = executarCli(
+        argumentosExecutor(["--somente-config", "--ref-atualizacao", "origin/retomada"]),
+        deps,
+      );
+      assert.equal(repeticao.codigo, 0, JSON.stringify(repeticao.json?.erros));
+      const atual = estadoAtivo(raiz);
+      assert.equal(atual.config.atualizacao.referenciaMain, "origin/retomada");
+      assert.equal(
+        hash(fs.readFileSync(path.join(atual.diretorio, "manutencao.json"))),
+        atual.manifesto.config.sha256,
+      );
+      assert.equal(
+        fs.readFileSync(path.join(raiz, "etc/cron.d/frequenciapp"), "utf8"),
+        "# intacto\n",
+      );
+      assert.equal(fs.readdirSync(anterior.caminhos.versoes).length, 2);
+    }
+  });
+
   it("recusa mudança do cron durante a preparação sem ativar", () => {
     const { raiz } = prepararRaiz({ cron: "# cron inicial\n" });
     const chamadas = [];
