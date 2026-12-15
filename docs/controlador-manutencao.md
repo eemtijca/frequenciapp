@@ -401,7 +401,7 @@ O `sed` altera `ops.env`; revisar o arquivo antes e depois, mantendo modo 600. S
 
 Se a instalação simples recusar ou falhar, inclusive depois de gravar apenas um dos arquivos ou alterar metadados das raízes, seguir o tratamento de falha do [procedimento central](#procedimento-de-adoção-e-troca-da-agenda) antes de repetir o instalador. Se o cron simples chegou ao destino ativo, suspender seus disparos e aguardar as execuções iniciadas antes de reconciliar os resíduos. Conferir quais arquivos, perfil, recibo e metadados foram alterados, sem descartar o recibo anterior preservado. Restaurar primeiro o prefixo arquivado para `/opt/frequenciapp-controlador` e a configuração de delegação, reaplicando somente os metadados originais preservados, entrada por entrada, sem `chown -R` genérico e sem substituir a trava em uso. Validar `executar estado` com o controlador anterior restaurado antes de reativar seu cron; se o resultado for incerto, manter o bloqueio. Só então restaurar as cópias de `/etc/cron.d/frequenciapp` e `/etc/logrotate.d/frequenciapp` e conferir que a agenda anterior voltou a funcionar.
 
-O que remover, somente depois da prova, das cópias reversíveis e da drenagem:
+O que retirar, na ordem do [procedimento central](#procedimento-de-adoção-e-troca-da-agenda):
 
 - Os arquivos `/etc/cron.d/frequenciapp` e `/etc/logrotate.d/frequenciapp` do controlador, que são substituídos pelo instalador simples.
 - O perfil do caminho padrão, por arquivamento recuperável do prefixo ou remoção de `perfil.json`.
@@ -444,7 +444,7 @@ O controlador também não é um sistema de alta disponibilidade. A trava é loc
 
 ### Adoção
 
-- [ ] O Procedimento de adoção e troca da agenda foi seguido antes de qualquer mutação da agenda: o caminho aplicável (instalação sem colisão, troca no mesmo destino ou reconfiguração restrita) foi identificado, os pré-requisitos externos foram provados de forma independente quando aplicáveis, as cópias reversíveis e os metadados originais foram preservados, e a agenda anterior só foi retirada depois da drenagem.
+- [ ] O [procedimento de adoção e troca da agenda](#procedimento-de-adoção-e-troca-da-agenda) foi seguido antes de qualquer mutação: o caminho aplicável foi identificado, os pré-requisitos foram provados de forma independente e as cópias e os metadados foram preservados. Na troca no mesmo destino, os novos disparos foram suspensos, as execuções já iniciadas foram drenadas e só então o prefixo ou o ambiente mudou, quando necessário.
 - [ ] A identidade Compose foi adotada e confere com os recursos atuais.
 - [ ] O checkout, os metadados Git e a configuração pertencem a root e não têm escrita de grupo ou de outras contas.
 - [ ] `app.env`, `ops.env` e `identidade.json` estão em modo 600.

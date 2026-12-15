@@ -198,7 +198,7 @@ Nos perfis `controlador` e `completo`, a etapa `ambiente` grava em `CRON_FUSO_SI
 
 `scripts/servidor/instalar-rotinas.sh` permanece como caminho de reversão congelado, gerando o cron legado para instalações existentes, até a remoção final. Antes da reaplicação, guarde em local protegido os valores de `ATUALIZAR_HABILITADO`, `ATUALIZAR_MODO`, `ATUALIZAR_REF`, `ATUALIZAR_REMOTO` e `ATUALIZAR_HORARIO` do ambiente anterior. O cron de transição não guarda essas escolhas em `cron-anterior.txt` e a etapa `ambiente` redefine os seletores de atualização.
 
-Na reversão autorizada, ensaie primeiro com configuração sintética em host descartável: a entrada Bash direta não tem modo `--plano` e faz alterações, portanto não é prévia nem serve para trocar perfil ou agenda; para essa troca, seguir o Procedimento de adoção e troca da agenda em [controlador-manutencao.md](controlador-manutencao.md#procedimento-de-adoção-e-troca-da-agenda). Confira os horários, o canal e se o arquivo gerado contém zero ou uma linha legada de atualização, conforme a escolha restaurada. Na janela de reversão, confirme que não há atualização pendente e desarme a agenda em uso antes de aplicar a anterior. Restaure somente as escolhas aprovadas no `ops.env`, sem sobrescrever os demais valores. Não reative atualização automática se o estado estiver incerto. A saída das rotinas vai para os arquivos de log; `MAILTO` só envia a saída capturada pelo daemon, não notifica apenas pelo código de saída.
+Na reversão autorizada, ensaie primeiro com configuração sintética em host descartável. A entrada Bash direta não tem modo `--plano` e faz alterações; ela não é prévia nem substitui o [procedimento de adoção e troca da agenda](controlador-manutencao.md#procedimento-de-adoção-e-troca-da-agenda). Na troca de perfil ou agenda, use essa entrada apenas na etapa prevista no procedimento. Confira os horários, o canal e se o arquivo gerado contém zero ou uma linha legada de atualização, conforme a escolha restaurada. Na janela de reversão, confirme que não há atualização pendente e desarme a agenda em uso antes de aplicar a anterior. Restaure somente as escolhas aprovadas no `ops.env`, sem sobrescrever os demais valores. Não reative atualização automática se o estado estiver incerto. A saída das rotinas vai para os arquivos de log; `MAILTO` só envia a saída capturada pelo daemon, não notifica apenas pelo código de saída.
 
 #### Seleção das rotinas
 
@@ -609,7 +609,7 @@ Uma troca de canal que muda o `migradorSha256` invalida o marcador do controlado
 2. confirmar o backup e o recibo;
 3. validar o novo hash do migrador;
 4. revisar os pins do release alvo;
-5. reativar a entrada estável do agendador.
+5. seguir o [procedimento de adoção e troca da agenda](controlador-manutencao.md#procedimento-de-adoção-e-troca-da-agenda) para publicar e conferir a entrada estável do novo perfil.
 
 O `--forcar` não dispensa a readoção e não ignora journal incerto. O controlador é proteção cooperativa, não barreira contra root, DBA ou acesso direto ao daemon do Docker.
 
