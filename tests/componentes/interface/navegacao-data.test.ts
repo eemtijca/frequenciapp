@@ -302,8 +302,7 @@ it.each([
       expect(await lerRascunho()).toEqual([[]]);
       const recarregar = page.getByRole("button", { name: "Recarregar versão salva" });
       await esperar(recarregar).toBeEnabled();
-      // O acionamento foca o botão no próprio turno, sem perder o foco para a restauração do diálogo.
-      await recarregar.press("Enter");
+      await recarregar.click();
       await esperar(marca).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
       expect(leiturasDaChamada).toBe(2);
     } else {
