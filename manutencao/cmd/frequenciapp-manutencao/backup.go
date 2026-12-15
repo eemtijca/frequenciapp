@@ -253,7 +253,6 @@ func criarConjunto(ctx context.Context, ex Executor, cfg *config, erros io.Write
 			f.dados["copiaLocal"] = true
 			f.dados["etapaRemota"] = "falhou"
 			f.mensagem = fmt.Sprintf("%s O conjunto local %s foi preservado; apenas a etapa remota falhou.", f.mensagem, nome)
-			f.dica = "Use confirmar-remoto --conjunto " + nome + " --confirmar para reconciliar a cópia remota."
 			return resposta{}, f
 		}
 		dados["remotoConfirmado"] = true
@@ -325,7 +324,24 @@ func diagnosticar(erros io.Writer, prefixo string, conteudo []byte) {
 	fmt.Fprintf(erros, "%s: %s\n", prefixo, texto)
 }
 
-func publicarRemoto(ctx context.Context, ex Executor, cfg *config, manifestoAtual *manifesto, membro membroManifesto, hashManifesto string) (string, string, error) {
+func publicarRemoto(ctx context.Context, ex Executor, cfg *config, manifestoAtual *manifesto, membro membroManifesto, hashManifesto string) (conferido, relido string, retErr error) {
+	fase := "antes_do_manifesto"
+	defer func() {
+		if retErr == nil {
+			return
+		}
+		f := comoFalha(retErr)
+		if f.dados == nil {
+			f.dados = map[string]any{}
+		}
+		f.dados["faseRemota"] = fase
+		nome := manifestoAtual.Conjunto
+		f.dica = "Preserve o conjunto local; confira o transporte e use verificar --remoto --conjunto " + nome + " para diagnosticar o mesmo ID."
+		if fase == "manifesto_relido" {
+			f.dica = "Após corrigir a gravação do estado, use confirmar-remoto --conjunto " + nome + " --confirmar para reler e registrar a cópia."
+		}
+		retErr = f
+	}()
 	destino := strings.TrimRight(cfg.Remoto, "/")
 	caminhoMembro := filepath.Join(cfg.DiretorioBackup, membro.Nome)
 	caminhoSha := caminhoShaMembro(cfg.DiretorioBackup, membro.Nome)
@@ -368,6 +384,7 @@ func publicarRemoto(ctx context.Context, ex Executor, cfg *config, manifestoAtua
 		return "", "", novaFalha(codigoOperacional, "falha_envio", "O checksum remoto diverge do manifesto.")
 	}
 	conferidoEm := time.Now().UTC()
+	fase = "publicacao_incerta"
 	if err := cfg.executarRclone(ctx, ex, nil, io.Discard, &stderr, "copy", "--immutable", "--checksum", caminhoManifestoLocal, destino); err != nil {
 		return "", "", falhaComDica(codigoOperacional, "falha_envio", "A publicação remota do manifesto falhou.", "Confira o destino rclone e a configuração de transporte.")
 	}
@@ -392,7 +409,8 @@ func publicarRemoto(ctx context.Context, ex Executor, cfg *config, manifestoAtua
 	if hashBytes(manifestoRemoto.buffer.Bytes()) != hashManifesto {
 		return "", "", novaFalha(codigoOperacional, "falha_envio", "O manifesto remoto diverge do manifesto local.")
 	}
-	if err := prepararDiretorioEstado(cfg); err != nil {
+	fase = "manifesto_relido"
+	if err := verificarOrigemLocal(cfg, manifestoAtual.Conjunto, manifestoAtual, hashManifesto); err != nil {
 		return "", "", err
 	}
 	confirmacaoAtual := &confirmacao{

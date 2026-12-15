@@ -70,7 +70,11 @@ func prepararDiretorioEstado(cfg *config) error {
 			return err
 		}
 	}
-	return nil
+	// Sincroniza também a entrada de um diretório já visível após tentativa interrompida.
+	if err := sincronizarDiretorio(cfg.DiretorioEstado); err != nil {
+		return err
+	}
+	return sincronizarDiretorio(filepath.Dir(cfg.DiretorioEstado))
 }
 
 func sincronizarArquivo(caminho string) error {

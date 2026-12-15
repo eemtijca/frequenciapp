@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -119,8 +118,12 @@ func verificarRemoto(ctx context.Context, ex Executor, cfg *config, conjunto str
 }
 
 func lerManifestoRemoto(ctx context.Context, ex Executor, cfg *config, conjunto string) (*manifesto, []byte, error) {
-	if _, err := cfg.obterObjetoRemoto(ctx, ex, caminhoNoRemoto(cfg, conjunto+".json"), 0); err != nil {
+	objeto, err := cfg.obterObjetoRemoto(ctx, ex, caminhoNoRemoto(cfg, conjunto+".json"), 0)
+	if err != nil {
 		return nil, nil, err
+	}
+	if objeto.Size > limiteManifestoBytes {
+		return nil, nil, novaFalha(codigoRecusa, "formato_invalido", "O manifesto excede o limite de 1 MiB.")
 	}
 	var saida bufferLimitado
 	saida.limite = limiteManifestoBytes
@@ -131,14 +134,12 @@ func lerManifestoRemoto(ctx context.Context, ex Executor, cfg *config, conjunto 
 		}
 		return nil, nil, falhaComDica(codigoOperacional, "falha_envio", "Não foi possível ler o manifesto remoto.", "Confira o destino rclone e a configuração de transporte.")
 	}
-	var manifestoAtual manifesto
-	if err := json.Unmarshal(saida.buffer.Bytes(), &manifestoAtual); err != nil {
-		return nil, nil, novaFalha(codigoRecusa, "formato_invalido", "O manifesto remoto não é um JSON válido.")
-	}
-	if err := manifestoAtual.validar(conjunto); err != nil {
+	dados := saida.buffer.Bytes()
+	manifestoAtual, err := decodificarManifestoV1(dados, conjunto)
+	if err != nil {
 		return nil, nil, err
 	}
-	return &manifestoAtual, saida.buffer.Bytes(), nil
+	return manifestoAtual, dados, nil
 }
 
 func conferirChecksumRemoto(ctx context.Context, ex Executor, cfg *config, caminho, esperado string) error {

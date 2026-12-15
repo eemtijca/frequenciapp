@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -120,35 +121,57 @@ func (m *manifesto) validar(nome string) error {
 }
 
 func lerManifesto(caminho string) (*manifesto, []byte, error) {
-	info, err := os.Lstat(caminho)
-	if err != nil {
+	arquivo, err := os.OpenFile(caminho, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil, novaFalha(codigoRecusa, "conjunto_nao_encontrado", "O manifesto do conjunto não foi encontrado.")
 	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() > limiteManifestoBytes {
+	if errors.Is(err, syscall.ELOOP) {
+		return nil, nil, novaFalha(codigoRecusa, "formato_invalido", "O manifesto não pode ser um link simbólico.")
+	}
+	if err != nil {
+		return nil, nil, novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível abrir o manifesto.")
+	}
+	defer arquivo.Close()
+	info, err := arquivo.Stat()
+	if err != nil {
+		return nil, nil, novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível consultar o manifesto aberto.")
+	}
+	if !info.Mode().IsRegular() || info.Size() > limiteManifestoBytes {
 		return nil, nil, novaFalha(codigoRecusa, "formato_invalido", "O manifesto precisa ser um arquivo regular de até 1 MiB.")
 	}
-	dados, err := os.ReadFile(caminho)
+	dados, err := io.ReadAll(io.LimitReader(arquivo, limiteManifestoBytes+1))
 	if err != nil {
-		return nil, nil, novaFalha(codigoRecusa, "formato_invalido", "Não foi possível ler o manifesto.")
+		return nil, nil, novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível ler o manifesto.")
+	}
+	base := strings.TrimSuffix(filepath.Base(caminho), ".json")
+	m, err := decodificarManifestoV1(dados, base)
+	if err != nil {
+		return nil, nil, err
+	}
+	return m, dados, nil
+}
+
+func decodificarManifestoV1(dados []byte, conjunto string) (*manifesto, error) {
+	if len(dados) > limiteManifestoBytes {
+		return nil, novaFalha(codigoRecusa, "formato_invalido", "O manifesto excede o limite de 1 MiB.")
 	}
 	decodificador := json.NewDecoder(bytes.NewReader(dados))
 	decodificador.DisallowUnknownFields()
 	var m manifesto
 	if err := decodificador.Decode(&m); err != nil {
-		return nil, nil, novaFalha(codigoRecusa, "formato_invalido", "O manifesto não é um JSON v1 válido.")
+		return nil, novaFalha(codigoRecusa, "formato_invalido", "O manifesto não é um JSON v1 válido.")
 	}
 	var extra any
 	if err := decodificador.Decode(&extra); err != io.EOF {
-		return nil, nil, novaFalha(codigoRecusa, "formato_invalido", "O manifesto contém conteúdo extra.")
+		return nil, novaFalha(codigoRecusa, "formato_invalido", "O manifesto contém conteúdo extra.")
 	}
-	base := strings.TrimSuffix(filepath.Base(caminho), ".json")
-	if err := validarNomeConjunto(base); err != nil {
-		return nil, nil, err
+	if err := validarNomeConjunto(conjunto); err != nil {
+		return nil, err
 	}
-	if err := m.validar(base); err != nil {
-		return nil, nil, err
+	if err := m.validar(conjunto); err != nil {
+		return nil, err
 	}
-	return &m, dados, nil
+	return &m, nil
 }
 
 func caminhoManifesto(diretorio, conjunto string) string {

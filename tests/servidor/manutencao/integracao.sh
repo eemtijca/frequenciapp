@@ -275,7 +275,7 @@ CODIGO=$?
 set -e
 [ "$CODIGO" -eq 1 ] || falhar "falha de publicação do manifesto retornou código $CODIGO"
 CONJUNTO_PUBLICACAO=$(jq -er '.dados.conjunto' "$TMP/falha-copia.json")
-jq -e '.dados.copiaLocal == true and .dados.etapaRemota == "falhou"' "$TMP/falha-copia.json" >/dev/null ||
+jq -e '.dados.copiaLocal == true and .dados.etapaRemota == "falhou" and .dados.faseRemota == "publicacao_incerta"' "$TMP/falha-copia.json" >/dev/null ||
   falhar 'falha de publicação não preservou o conjunto local'
 [ -f "$TMP/backup/$CONJUNTO_PUBLICACAO.json" ] || falhar 'manifesto local ausente após falha de publicação'
 [ ! -f "$TMP/estado/conjuntos/$CONJUNTO_PUBLICACAO.confirmacao.json" ] || falhar 'confirmação gravada apesar da falha de publicação'
@@ -307,7 +307,7 @@ CODIGO=$?
 set -e
 [ "$CODIGO" -eq 1 ] || falhar "falha de releitura retornou código $CODIGO"
 CONJUNTO_FALHA=$(jq -er '.dados.conjunto' "$TMP/falha-publicacao.json")
-printf '%s' "$(cat "$TMP/falha-publicacao.json")" | jq -e '.dados.copiaLocal == true and .dados.etapaRemota == "falhou"' >/dev/null ||
+jq -e '.dados.copiaLocal == true and .dados.etapaRemota == "falhou" and .dados.faseRemota == "publicacao_incerta"' "$TMP/falha-publicacao.json" >/dev/null ||
   falhar 'falha de releitura não preservou o conjunto local'
 [ -f "$TMP/backup/$CONJUNTO_FALHA.json" ] || falhar 'manifesto do conjunto local ausente'
 [ ! -f "$TMP/estado/conjuntos/$CONJUNTO_FALHA.confirmacao.json" ] || falhar 'confirmação gravada apesar da falha'

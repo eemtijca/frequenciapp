@@ -47,8 +47,9 @@ frequenciapp-manutencao verificar --conjunto <nome> --remoto --json
 ```
 
 O `situacao` mostra o inventário local e as confirmações históricas em campos
-separados, inclusive quando o manifesto local faltar, e informa se o espelho
-local corresponde, diverge ou está ausente. Ele só lê manifestos e confirmações,
+separados, inclusive quando o manifesto local faltar. Distingue espelho
+correspondente, divergente, ausente, inválido ou de leitura inconclusiva.
+Ele só lê manifestos e confirmações,
 sem reler dumps nem consultar a rede. As contagens e a testemunha cobrem apenas
 o schema `public`. O `verificar` calcula os hashes e tamanhos, confere o
 `.sha256`, exige objetos remotos como arquivos únicos e não escreve estado,
@@ -98,7 +99,10 @@ frequenciapp-manutencao confirmar-remoto --conjunto <nome> --confirmar --json
 ```
 
 Use somente quando o manifesto remoto já tiver sido publicado e puder ser
-relido, como após falha na releitura ou queda do processo. O comando exige o
+relido. Em `dados.faseRemota` igual a `antes_do_manifesto` ou
+`publicacao_incerta`, preserve o conjunto e faça primeiro `verificar --remoto`
+com o mesmo ID; só considere a confirmação após resultado compatível com o
+espelho local. O comando exige o
 manifesto local como espelho de origem, sob a trava relê o manifesto e o membro
 remotos, compara o hash do manifesto remoto com o espelho local, confere o
 membro e grava o registro separado do mesmo conjunto. Ele não republica nem

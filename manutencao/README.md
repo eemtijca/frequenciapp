@@ -150,7 +150,8 @@ o hash do membro, o destino, a evidência de origem local e os instantes da
 conferência e da releitura, registrados depois das respectivas provas. O
 `situacao` lista o inventário local e as confirmações históricas em campos
 separados, compara o hash do manifesto local quando o espelho existe e indica
-`espelhoLocal` como `corresponde`, `ausente` ou `diverge`; para o conjunto
+`espelhoLocal` como `corresponde`, `ausente`, `diverge`, `invalido` ou
+`inconclusivo` (erro de leitura); para o conjunto
 local, a cópia remota só é considerada conferida quando o registro existe, o
 destino confere e os hashes do manifesto e do membro correspondem ao espelho
 local. Não consulta a rede nem relê dumps.
@@ -162,6 +163,14 @@ local exato e informa que apenas a etapa remota falhou. A confirmação só é
 gravada depois da releitura do manifesto; nunca há confirmação de um conjunto
 incompleto.
 
+Em uma falha remota, `dados.faseRemota` distingue `antes_do_manifesto`,
+`publicacao_incerta` e `manifesto_relido`. Sem releitura comprovada, preserve o
+conjunto e use `verificar --remoto` com o mesmo ID antes de tentar confirmação.
+Se apenas o registro local falhou depois da releitura, `confirmar-remoto`
+relê e registra o mesmo conjunto. Nenhum desses comandos republica um manifesto
+ausente. A hierarquia do estado e a evidência local são sincronizadas antes
+do primeiro envio.
+
 `backup --simular` valida a configuração, o Compose e uma consulta de leitura
 ao banco, sem criar diretório, trava, parcial ou conjunto.
 
@@ -170,7 +179,8 @@ ao banco, sem criar diretório, trava, parcial ou conjunto.
 `verificar --conjunto NOME` relê o manifesto local, calcula o hash e o tamanho
 de cada membro e confere o `.sha256`. Com `--remoto`, relê o manifesto e os
 membros no destino, sem fallback para a cópia local, e confere o checksum
-remoto. A verificação não escreve estado, não decifra e não restaura.
+remoto. Os dois leitores aplicam a mesma validação v1. A verificação não
+escreve estado, não decifra e não restaura.
 
 `confirmar-remoto` é a operação explícita que, sob a trava, relê o conjunto
 remoto e grava a confirmação separada do mesmo conjunto. Só oriente este comando

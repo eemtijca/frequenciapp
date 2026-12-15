@@ -187,21 +187,24 @@ func listarConfirmacoes(cfg *config) ([]resumoConfirmacao, error) {
 			EvidenciaOrigem: confirmacaoAtual.EvidenciaOrigem,
 			ManifestoSha256: confirmacaoAtual.ManifestoSha256,
 			MembroSha256:    confirmacaoAtual.MembroSha256,
-			EspelhoLocal:    "ausente",
+			EspelhoLocal:    "inconclusivo",
 			ConferidoEm:     confirmacaoAtual.ConferidoEm,
 			RelidoEm:        confirmacaoAtual.RelidoEm,
 			ConfirmadoEm:    confirmacaoAtual.RelidoEm,
 		}
 		manifestoLocal, bytesLocais, errLocal := lerManifesto(caminhoManifesto(cfg.DiretorioBackup, nome))
 		if errLocal == nil {
-			if hashBytes(bytesLocais) == confirmacaoAtual.ManifestoSha256 {
-				if membro := membroDump(manifestoLocal); membro != nil && membro.Sha256 == confirmacaoAtual.MembroSha256 {
-					resumo.EspelhoLocal = "corresponde"
-				} else {
-					resumo.EspelhoLocal = "diverge"
-				}
-			} else {
-				resumo.EspelhoLocal = "diverge"
+			resumo.EspelhoLocal = "diverge"
+			if membro := membroDump(manifestoLocal); membro != nil && membro.Sha256 == confirmacaoAtual.MembroSha256 &&
+				hashBytes(bytesLocais) == confirmacaoAtual.ManifestoSha256 {
+				resumo.EspelhoLocal = "corresponde"
+			}
+		} else {
+			switch comoFalha(errLocal).motivo {
+			case "conjunto_nao_encontrado":
+				resumo.EspelhoLocal = "ausente"
+			case "formato_invalido":
+				resumo.EspelhoLocal = "invalido"
 			}
 		}
 		confirmacoes = append(confirmacoes, resumo)
@@ -246,6 +249,10 @@ func montarMensagemSituacao(cfg *config, conjuntos []resumoConjunto, ultimo, ult
 				fmt.Fprintf(&texto, "Confirmação histórica %s sem espelho local; não autoriza restauração no serviço em uso.\n", confirmacao.Nome)
 			case "diverge":
 				fmt.Fprintf(&texto, "O manifesto local diverge da confirmação histórica %s.\n", confirmacao.Nome)
+			case "invalido":
+				fmt.Fprintf(&texto, "O manifesto local da confirmação histórica %s está inválido.\n", confirmacao.Nome)
+			case "inconclusivo":
+				fmt.Fprintf(&texto, "Não foi possível conferir o manifesto local da confirmação histórica %s.\n", confirmacao.Nome)
 			}
 		}
 	} else {
