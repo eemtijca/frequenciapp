@@ -140,13 +140,10 @@ export function validarEstagioAplicacao(ctx) {
   }
 }
 
-export function executar(ctx, { incluiAgendador = true } = {}) {
+export function validarPedido(ctx) {
   validarEstagioAplicacao(ctx);
   const configuracao = ctx.configuracao;
-  const deteccao = ctx.deteccao;
-  const estadoResultado = ctx.estadoResultado ?? { presente: false, estado: null, avisos: [] };
-  const acoes = [];
-  const avisos = [...(estadoResultado.avisos ?? [])];
+  const avisos = [];
   const validacao = validarConfiguracaoEstatica(configuracao, {
     permitirInstavel: ctx.permitirInstavel,
     modoTeste: ctx.modoTeste,
@@ -175,6 +172,15 @@ export function executar(ctx, { incluiAgendador = true } = {}) {
       saida: 5,
     });
   }
+  return avisos;
+}
+
+export function executar(ctx, { incluiAgendador = true } = {}) {
+  const configuracao = ctx.configuracao;
+  const deteccao = ctx.deteccao;
+  const estadoResultado = ctx.estadoResultado ?? { presente: false, estado: null, avisos: [] };
+  const acoes = [];
+  const avisos = [...(estadoResultado.avisos ?? []), ...validarPedido(ctx)];
   validarTravaDasRotinas(ctx);
   if (deteccao.tier === 3) {
     throw falha("E_DISTRO", `A distribuição ${deteccao.distro} não é suportada.`, {

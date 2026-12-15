@@ -659,6 +659,22 @@ export function executarAplicacao(opcoes, deps, dados) {
   if (opcoes.booleanas.has("--simular")) {
     return montarSimulacao(ctx, configuracao);
   }
+  try {
+    preflight.validarPedido(ctx);
+  } catch (erro) {
+    const classificado =
+      erro instanceof ErroInstalador
+        ? erro
+        : erroValidacao("Falha interna no preflight do aplicar.", {
+            dica: "Confira o log do instalador e o estado da instalação.",
+            documentacao: "docs/instalador.md#aplicar",
+          });
+    const etapa = etapaVazia("preflight", "falhou");
+    etapa.inicio = etapa.fim = ctx.agora();
+    etapa.codigo = classificado.codigo;
+    etapa.detalhes = { falha: classificado.codigo };
+    return documentoAplicacao(ctx, ctx.estado, [etapa], [erroObjeto(classificado)], [], false);
+  }
   let trava = null;
   try {
     trava = adquirirTravaInstalador(ctx, deps);
