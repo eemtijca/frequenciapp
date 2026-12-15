@@ -89,6 +89,7 @@ const FLAGS_BOOLEANAS = new Set([
   "--seed",
   "--acme-staging",
   "--habilitar-atualizacoes",
+  "--somente-config",
 ]);
 
 const FLAGS_VALOR = new Map([
@@ -131,6 +132,7 @@ const FLAGS_VALOR = new Map([
   ["--fuso", "fuso"],
   ["--canal-atualizacao", "canalAtualizacao"],
   ["--ref-atualizacao", "refAtualizacao"],
+  ["--estagio-cron", "estagioCron"],
   ["--firewall", "firewall"],
   ["--porta-ssh", "portaSsh"],
   ["--porta-http", "portaHttp"],
@@ -183,6 +185,7 @@ const CHAVES_CONFIG = new Map([
   ["habilitarAtualizacoes", "--habilitar-atualizacoes"],
   ["canalAtualizacao", "--canal-atualizacao"],
   ["refAtualizacao", "--ref-atualizacao"],
+  ["estagioCron", "--estagio-cron"],
   ["firewall", "--firewall"],
   ["portaSsh", "--porta-ssh"],
   ["portaHttp", "--porta-http"],
@@ -205,6 +208,7 @@ const VALORES_ACEITOS = new Map([
   ["--criptografia", ["gpg", "age"]],
   ["--firewall", ["auto", "sim", "nao"]],
   ["--canal-atualizacao", ["release", "main"]],
+  ["--estagio-cron", ["transicao", "par-ativo"]],
   ["--desde-etapa", ORDEM_ETAPAS],
 ]);
 
@@ -242,6 +246,7 @@ const PADROES = {
   habilitarAtualizacoes: false,
   canalAtualizacao: "release",
   refAtualizacao: "",
+  estagioCron: "",
   firewall: "nao",
   portaSsh: 22,
   portaHttp: 80,
@@ -289,6 +294,7 @@ const CAMPOS_CONFIG = [
   "habilitarAtualizacoes",
   "canalAtualizacao",
   "refAtualizacao",
+  "estagioCron",
   "firewall",
   "portaSsh",
   "portaHttp",
@@ -306,6 +312,8 @@ const COMANDOS_CONHECIDOS = new Set([
   "backup",
   "restaurar",
   "desinstalar",
+  "executor",
+  "manutencao",
   "canal mostrar",
   "canal definir",
   "versao",
@@ -323,6 +331,8 @@ const COMANDOS_DISPONIVEIS = new Set([
   "backup",
   "restaurar",
   "desinstalar",
+  "executor",
+  "manutencao",
   "canal mostrar",
   "canal definir",
 ]);
@@ -968,10 +978,11 @@ function processarOperacao(opcoes, io, deps) {
   const raiz = modoTeste ? deps.raiz || process.env.INSTALADOR_RAIZ || "/" : "/";
   const deteccao = deps.detectarBasico(raiz);
   const estadoResultado = lerEstadoSeguro({ ...deps, raiz });
-  const { valores } = resolverConfiguracao(opcoes, estadoResultado);
+  const { valores, definidos } = resolverConfiguracao(opcoes, estadoResultado);
   const documento = executarOperacao(opcoes, deps, {
     raiz,
     configuracao: valores,
+    definidos,
     deteccao,
     estadoResultado,
     avisosConfig,
@@ -1520,7 +1531,7 @@ function determinarComando(opcoes) {
     if (opcoes.booleanas.has("--autoteste")) return "aplicar";
     if (opcoes.booleanas.has("--simular")) return "planejar";
     throw erroUso(
-      "Comando ausente. Use planejar, aplicar, situacao, diagnosticar, atualizar, backup, restaurar, desinstalar, canal, versao ou esquema.",
+      "Comando ausente. Use planejar, aplicar, situacao, diagnosticar, atualizar, backup, restaurar, desinstalar, executor, canal, versao ou esquema.",
     );
   }
   if (!COMANDOS_CONHECIDOS.has(primeiro)) {
@@ -1529,7 +1540,7 @@ function determinarComando(opcoes) {
   if (!COMANDOS_DISPONIVEIS.has(primeiro)) {
     throw erroUso(`O comando ${primeiro} ainda não está disponível nesta versão.`);
   }
-  return primeiro;
+  return primeiro === "manutencao" ? "executor" : primeiro;
 }
 
 function comandoParaErro(argv) {
@@ -1544,6 +1555,7 @@ function comandoParaErro(argv) {
   if (argv.includes("backup")) return "backup";
   if (argv.includes("restaurar")) return "restaurar";
   if (argv.includes("desinstalar")) return "desinstalar";
+  if (argv.includes("executor") || argv.includes("manutencao")) return "executor";
   if (argv.includes("canal")) {
     return argv.includes("definir") ? "canal definir" : "canal mostrar";
   }
@@ -1566,6 +1578,8 @@ function textoAjuda() {
     "  backup        Executa e confere um backup do banco",
     "  restaurar     Restaura um backup local ou baixado do remoto",
     "  desinstalar   Remove serviços e preserva dados por padrão",
+    "  executor      Compila e publica o par versionado do executor de manutenção",
+    "  manutencao    Alias de executor",
     "  canal mostrar Mostra a preferência, a instalação e o controlador",
     "  canal definir Troca o canal, com backup e validação",
     "  versao        Mostra a versão do instalador, do projeto e a detecção básica",
@@ -1606,9 +1620,11 @@ function textoAjuda() {
     "  --agenda-indicadores <true|false>    Seleciona a rotina de indicadores",
     "  --backup-planilhas-habilitado <true|false>  Autoriza o backup separado das planilhas",
     "  --fuso <zona>                       Fuso do host e da aplicação (padrão: America/Fortaleza)",
-    "  --habilitar-atualizacoes            Reserva a atualização agendada para etapa posterior (padrão: não)",
-    "  --canal-atualizacao <nome>          Canal da atualização agendada: release ou main",
-    "  --ref-atualizacao <ref>             Referência da atualização agendada no canal main",
+    "  --habilitar-atualizacoes            Habilita a atualização automática no executor (padrão: não)",
+    "  --canal-atualizacao <nome>          Canal da atualização automática: release ou main",
+    "  --ref-atualizacao <ref>             Referência da atualização no canal main",
+    "  --somente-config                    Publica somente uma configuração nova com o binário ativo",
+    "  --estagio-cron <nome>               Estágio do cron: transicao (padrão) ou par-ativo",
     "",
     "Exemplos:",
     "  ./instalar.sh planejar --json --nao-interativo",
@@ -1620,6 +1636,8 @@ function textoAjuda() {
     "  sudo ./instalar.sh backup --json",
     "  sudo ./instalar.sh restaurar --do-remoto --sim",
     "  sudo ./instalar.sh desinstalar --remover-dados --sim",
+    "  sudo ./instalar.sh executor --sim --json",
+    "  sudo ./instalar.sh executor --somente-config --habilitar-atualizacoes --sim",
     "  ./instalar.sh canal mostrar --json",
     "  sudo ./instalar.sh canal definir release --tag v1.0.0 --aplicar --sim",
     "  ./instalar.sh versao --json",

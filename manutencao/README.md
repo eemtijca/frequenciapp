@@ -17,12 +17,25 @@ go test ./...
 go build -trimpath -buildvcs=false -o frequenciapp-manutencao ./cmd/frequenciapp-manutencao
 ```
 
-O binário é estático quando compilado com `CGO_ENABLED=0`. O ensaio de
-integração usa PostgreSQL 17 em Compose, `rclone` local e `age` ou `gpg`.
+O binário é estático quando compilado com `CGO_ENABLED=0`. O instalador do
+produto gera o `manutencao.json` em português a partir do ambiente do host e
+publica o binário e a configuração como um par versionado em
+`/opt/frequenciapp-executor/versoes/<revisao>-<hash>/`, atrás da referência
+única `/opt/frequenciapp-executor/atual`. A compilação no host usa a imagem Go
+pinada por digest e injeta a revisão com `-ldflags "-X main.revisao=<commit>"`.
+O ensaio de integração usa PostgreSQL 17 em Compose, `rclone` local e `age` ou
+`gpg`.
 
 ```bash
 MANUTENCAO_BIN=/caminho/frequenciapp-manutencao \
   bash tests/servidor/manutencao/integracao.sh
+```
+
+O ensaio do instalador compila o par na imagem Go pinada e exercita a
+publicação atômica, o backup remoto e a restauração remota em scratch:
+
+```bash
+bash tests/servidor/manutencao/instalador-par.sh
 ```
 
 ## Comandos
@@ -106,13 +119,22 @@ Campos principais:
   `age1...`. No `gpg`, o destinatário é o fingerprint ou a identidade e
   `arquivoChavePublica` aponta para o arquivo público. A chave privada não mora
   na configuração.
-- `atualizacao`: bloco aceito e validado nesta revisão, mas ainda não consumido.
-  Os comandos de plano e aplicação entram nas etapas seguintes.
+- `atualizacao`: bloco validado nesta revisão e preservado pelo instalador com
+  as respostas de habilitação, canal, referência e migrações. Os comandos de
+  plano e aplicação entram nas etapas seguintes, sem autoatualização do par.
 
 Configuração inválida, serviço ausente ou incompatibilidade de instalação
 retornam código `2` antes de qualquer efeito. Caminhos relativos ou com links no
 percurso são recusados; os caminhos canônicos validados são os mesmos usados na
 execução.
+
+## Par versionado
+
+O comando `instalar.sh executor` gera a configuração, compila o módulo em
+contêiner Go pinado e valida o par candidato antes da publicação atômica. O
+estágio `par-ativo` do cron é uma escolha explícita do agendador e não é
+ativado pela instalação do par. O par ativo fica em
+`/opt/frequenciapp-executor/atual` e as versões anteriores são preservadas.
 
 ## Backup
 

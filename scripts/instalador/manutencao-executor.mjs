@@ -1,0 +1,2061 @@
+// Gera a config pt-BR, compila o executor em contêiner pinado e publica o par versionado.
+import crypto from "node:crypto";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { sincronizarDiretorio } from "./estado.mjs";
+import { ErroInstalador } from "./json.mjs";
+import { acao, executarEtapa, falha, lerEnv, sha256Arquivo, sobRaiz } from "./passos/contexto.mjs";
+
+export const IMAGEM_GO_PINADA =
+  "golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52";
+export const NOME_BINARIO_EXECUTOR = "frequenciapp-manutencao";
+export const NOME_CONFIG_EXECUTOR = "manutencao.json";
+export const NOME_MANIFESTO_EXECUTOR = "manifesto.json";
+export const ESQUEMA_MANIFESTO_EXECUTOR = 1;
+export const LIMITE_CONFIG_MANUTENCAO = 1024 * 1024;
+
+const CHAVES_CONFIG = [
+  "esquema",
+  "diretorioCompose",
+  "arquivosCompose",
+  "arquivoEnvCompose",
+  "arquivoEnvOperacao",
+  "projeto",
+  "servicoBanco",
+  "nomeBanco",
+  "usuarioBanco",
+  "usuarioRestauracao",
+  "diretorioBackup",
+  "diretorioEstado",
+  "remoto",
+  "arquivoRclone",
+  "caminhoTrava",
+  "cifra",
+  "atualizacao",
+];
+
+const CHAVES_ATUALIZACAO = [
+  "habilitada",
+  "canal",
+  "release",
+  "referenciaMain",
+  "permitirMigracoes",
+  "imagem",
+];
+
+const PADROES_CAMPOS = new Map([
+  ["criptografia", "gpg"],
+  ["destinatarioGpg", ""],
+  ["destinatariosAge", ""],
+  ["configRclone", ""],
+  ["destino", ""],
+  ["habilitarAtualizacoes", false],
+  ["canalAtualizacao", "release"],
+  ["refAtualizacao", ""],
+  ["imagem", "ghcr.io/eemtijca/frequenciapp"],
+]);
+
+const REGEX_IDENTIFICADOR = /^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/;
+const REGEX_PROJETO = /^[a-z0-9][a-z0-9_-]*$/;
+const REGEX_SERVICO = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
+const REGEX_REVISAO = /^[a-f0-9]{40}$|^[a-f0-9]{64}$/;
+const REGEX_SHA256 = /^[a-f0-9]{64}$/;
+const REGEX_RELEASE = /^v\d+\.\d+\.\d+$/;
+const REGEX_AGE = /^age1[0-9a-z]+$/;
+
+export function caminhosExecutor(raiz = "/") {
+  const base = path.resolve(sobRaiz(raiz, "/opt/frequenciapp-executor"));
+  const versoes = path.join(base, "versoes");
+  const atual = path.join(base, "atual");
+  return {
+    base,
+    versoes,
+    atual,
+    atualBinario: path.join(atual, NOME_BINARIO_EXECUTOR),
+    atualConfig: path.join(atual, NOME_CONFIG_EXECUTOR),
+    atualManifesto: path.join(atual, NOME_MANIFESTO_EXECUTOR),
+  };
+}
+
+function erroExecutor(mensagem, dica, opcoes = {}) {
+  return falha(opcoes.codigo ?? "E_VALIDACAO", mensagem, {
+    dica,
+    documentacao: "docs/instalador.md#executor",
+    ...opcoes,
+  });
+}
+
+function lstatSeguro(caminho, rotulo) {
+  try {
+    return fs.lstatSync(caminho);
+  } catch (erro) {
+    if (erro.code === "ENOENT") return null;
+    throw erroExecutor(
+      `Não foi possível consultar ${rotulo}.`,
+      "Confira as permissões do caminho.",
+    );
+  }
+}
+
+function exigirDiretorioCanonico(caminho, rotulo) {
+  const info = lstatSeguro(caminho, rotulo);
+  if (!info || info.isSymbolicLink() || !info.isDirectory()) {
+    throw erroExecutor(
+      `${rotulo} precisa ser um diretório regular.`,
+      "Confira o caminho antes de repetir.",
+    );
+  }
+  let real;
+  try {
+    real = fs.realpathSync(caminho);
+  } catch {
+    throw erroExecutor(
+      `Não foi possível resolver ${rotulo}.`,
+      "Confira o caminho antes de repetir.",
+    );
+  }
+  if (real !== caminho) {
+    throw erroExecutor(
+      `${rotulo} precisa usar caminho canônico.`,
+      "Remova links simbólicos do caminho.",
+    );
+  }
+  return info;
+}
+
+function exigirArquivoRegular(caminho, rotulo, opcoes = {}) {
+  const info = lstatSeguro(caminho, rotulo);
+  if (!info || info.isSymbolicLink() || !info.isFile()) {
+    throw erroExecutor(
+      `${rotulo} precisa ser um arquivo regular.`,
+      "Confira o caminho antes de repetir.",
+    );
+  }
+  let real;
+  try {
+    real = fs.realpathSync(caminho);
+  } catch {
+    throw erroExecutor(
+      `Não foi possível resolver ${rotulo}.`,
+      "Confira o caminho antes de repetir.",
+    );
+  }
+  if (real !== caminho) {
+    throw erroExecutor(
+      `${rotulo} precisa usar caminho canônico.`,
+      "Remova links simbólicos do caminho.",
+    );
+  }
+  if (opcoes.privado && (info.mode & 0o027) !== 0) {
+    throw erroExecutor(
+      `${rotulo} não pode ter escrita ou execução de grupo nem acesso de outros.`,
+      "Ajuste as permissões para modo restrito antes de repetir.",
+    );
+  }
+  if (opcoes.modoPrivado && (info.mode & 0o077) !== 0) {
+    throw erroExecutor(
+      `${rotulo} não pode ter permissões para grupo ou outros.`,
+      "Ajuste as permissões para modo 600 antes de repetir.",
+    );
+  }
+  if (opcoes.executavel && (info.mode & 0o111) === 0) {
+    throw erroExecutor(`${rotulo} precisa ser executável.`, "Confira a compilação do executor.");
+  }
+  if (opcoes.maxBytes !== undefined && info.size > opcoes.maxBytes) {
+    throw erroExecutor(
+      `${rotulo} excede o limite permitido.`,
+      "Confira o arquivo antes de repetir.",
+    );
+  }
+  return info;
+}
+
+function lerJsonRegular(caminho, rotulo, opcoes = {}) {
+  exigirArquivoRegular(caminho, rotulo, opcoes);
+  let texto;
+  try {
+    texto = fs.readFileSync(caminho, "utf8");
+  } catch {
+    throw erroExecutor(`Não foi possível ler ${rotulo}.`, "Confira a permissão do arquivo.");
+  }
+  try {
+    return JSON.parse(texto);
+  } catch {
+    throw erroExecutor(
+      `${rotulo} não contém JSON válido.`,
+      "Corrija o arquivo ou preserve o par anterior.",
+    );
+  }
+}
+
+function valorEnv(mapa, chave, padrao = "") {
+  if (!mapa.has(chave)) return padrao;
+  const valor = String(mapa.get(chave) ?? "").trim();
+  return valor || padrao;
+}
+
+function booleanoEnv(mapa, chave, padrao = false) {
+  if (!mapa.has(chave)) return padrao;
+  const valor = String(mapa.get(chave) ?? "").trim();
+  if (!valor) return padrao;
+  if (valor === "true") return true;
+  if (valor === "false") return false;
+  throw erroExecutor(
+    `A variável ${chave} precisa ser true ou false.`,
+    "Corrija o arquivo de ambiente antes de repetir.",
+  );
+}
+
+function campoExplicitado(ctx, campo) {
+  if (ctx.definidos instanceof Set) return ctx.definidos.has(campo);
+  if (ctx.explicitos instanceof Set) return ctx.explicitos.has(campo);
+  const valor = ctx.configuracao?.[campo];
+  if (valor === undefined || valor === null || valor === "") return false;
+  if (PADROES_CAMPOS.has(campo) && valor === PADROES_CAMPOS.get(campo)) return false;
+  return true;
+}
+
+function valorConfiguracao(ctx, campo, padrao = "") {
+  const valor = ctx.configuracao?.[campo];
+  if (valor === undefined || valor === null) return padrao;
+  return valor;
+}
+
+function lerArquivoAmbiente(caminho, rotulo) {
+  exigirArquivoRegular(caminho, rotulo, { privado: true, maxBytes: 1024 * 1024 });
+  let texto;
+  try {
+    texto = fs.readFileSync(caminho, "utf8");
+  } catch {
+    throw erroExecutor(
+      `Não foi possível ler ${rotulo}.`,
+      "Confira a permissão do arquivo de ambiente.",
+    );
+  }
+  return lerEnv(texto).mapa;
+}
+
+export function lerAmbienteInstalacao(ctx) {
+  const app = lerArquivoAmbiente(ctx.caminhos.appEnv, "app.env");
+  const ops = lerArquivoAmbiente(ctx.caminhos.opsEnv, "ops.env");
+  return new Map([...app, ...ops]);
+}
+
+function caminhoDentroDeApp(ctx, item, rotulo) {
+  const appDir = path.resolve(ctx.caminhos.appDir);
+  const absoluto = path.resolve(path.isAbsolute(item) ? item : path.join(appDir, item));
+  let real;
+  try {
+    real = fs.realpathSync(absoluto);
+  } catch {
+    throw erroExecutor(
+      `${rotulo} não foi encontrado no checkout operacional.`,
+      "Confira o checkout e a lista efetiva de arquivos Compose.",
+    );
+  }
+  const relativo = path.relative(appDir, real);
+  if (!relativo || relativo.startsWith("..") || path.isAbsolute(relativo)) {
+    throw erroExecutor(
+      `${rotulo} precisa ficar dentro de diretorioCompose.`,
+      "Ajuste a lista efetiva de arquivos Compose antes de repetir.",
+    );
+  }
+  const info = lstatSeguro(real, rotulo);
+  if (!info || info.isSymbolicLink() || !info.isFile()) {
+    throw erroExecutor(
+      `${rotulo} precisa ser um arquivo regular dentro de diretorioCompose.`,
+      "Confira o checkout operacional antes de repetir.",
+    );
+  }
+  return { absoluto: real, relativo };
+}
+
+export function arquivosComposeEfetivos(ctx, ambiente) {
+  const appDir = path.resolve(ctx.caminhos.appDir);
+  exigirDiretorioCanonico(appDir, "O diretório Compose");
+  const proxy = String(valorEnv(ambiente, "PROXY_TIPO", "") || ctx.configuracao?.proxy || "caddy");
+  if (!["caddy", "nginx"].includes(proxy)) {
+    throw erroExecutor(
+      "O tipo de proxy no ambiente não é válido.",
+      "Use PROXY_TIPO caddy ou nginx no ops.env.",
+    );
+  }
+  const explicito = valorEnv(ambiente, "COMPOSE_ARQUIVOS", "");
+  const lista = [];
+  if (explicito) {
+    for (const item of explicito.split(":")) {
+      if (!item) {
+        throw erroExecutor(
+          "COMPOSE_ARQUIVOS contém item vazio.",
+          "Corrija a lista de arquivos Compose no ops.env.",
+        );
+      }
+      lista.push(item);
+    }
+  } else {
+    lista.push("compose.yml", "compose.servidor.yml", `compose.servidor-${proxy}.yml`);
+    if (valorEnv(ambiente, "OBSERVABILIDADE_HABILITADA", "false") === "true") {
+      lista.push("compose.observabilidade.yml");
+    }
+    if (valorEnv(ambiente, "FILA_HABILITADA", "false") === "true") {
+      lista.push("compose.fila.yml");
+    }
+  }
+  const resolvidos = [];
+  const vistos = new Set();
+  const relativos = new Set();
+  for (const item of lista) {
+    const resolvido = caminhoDentroDeApp(ctx, item, "O arquivo Compose");
+    relativos.add(resolvido.relativo);
+    if (vistos.has(resolvido.absoluto)) continue;
+    vistos.add(resolvido.absoluto);
+    resolvidos.push(resolvido.relativo);
+  }
+  if (
+    explicito &&
+    valorEnv(ambiente, "OBSERVABILIDADE_HABILITADA", "false") === "true" &&
+    !relativos.has("compose.observabilidade.yml")
+  ) {
+    throw erroExecutor(
+      "OBSERVABILIDADE_HABILITADA=true exige compose.observabilidade.yml em COMPOSE_ARQUIVOS.",
+      "Inclua o overlay na lista explícita de arquivos Compose.",
+    );
+  }
+  if (
+    explicito &&
+    valorEnv(ambiente, "FILA_HABILITADA", "false") === "true" &&
+    !relativos.has("compose.fila.yml")
+  ) {
+    throw erroExecutor(
+      "FILA_HABILITADA=true exige compose.fila.yml em COMPOSE_ARQUIVOS.",
+      "Inclua o overlay da fila na lista explícita de arquivos Compose.",
+    );
+  }
+  return resolvidos;
+}
+
+function lerRecipienteAgeDeArquivo(caminho) {
+  exigirArquivoRegular(caminho, "O arquivo de destinatários age", { maxBytes: 1024 * 1024 });
+  let conteudo;
+  try {
+    conteudo = fs.readFileSync(caminho, "utf8");
+  } catch {
+    throw erroExecutor(
+      "Não foi possível ler o arquivo de destinatários age.",
+      "Confira a permissão do arquivo indicado em BACKUP_AGE_DESTINATARIOS.",
+    );
+  }
+  const linhas = conteudo.split(/\r?\n/);
+  for (const linha of linhas) {
+    const valor = linha.trim();
+    if (!valor || valor.startsWith("#")) continue;
+    if (REGEX_AGE.test(valor)) return valor;
+  }
+  throw erroExecutor(
+    "O arquivo de destinatários age não contém uma chave pública age1 válida.",
+    "Informe um arquivo com a chave pública age antes de repetir.",
+  );
+}
+
+function destinatarioAge(ctx, base, ambiente) {
+  let origem = "";
+  if (campoExplicitado(ctx, "destinatariosAge")) {
+    origem = String(valorConfiguracao(ctx, "destinatariosAge", "")).trim();
+  } else if (
+    base?.cifra?.tipo === "age" &&
+    typeof base.cifra.destinatario === "string" &&
+    base.cifra.destinatario
+  ) {
+    return base.cifra.destinatario;
+  } else {
+    origem =
+      valorEnv(ambiente, "BACKUP_AGE_DESTINATARIO", "") ||
+      valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS", "") ||
+      String(valorConfiguracao(ctx, "destinatariosAge", "")).trim();
+  }
+  if (!origem) {
+    throw erroExecutor(
+      "A cifra age exige um destinatário age1.",
+      "Informe --destinatarios-age ou BACKUP_AGE_DESTINATARIOS com uma chave pública age.",
+    );
+  }
+  if (REGEX_AGE.test(origem)) return origem;
+  if (!path.isAbsolute(origem)) {
+    throw erroExecutor(
+      "O arquivo de destinatários age precisa usar caminho absoluto.",
+      "Ajuste --destinatarios-age ou BACKUP_AGE_DESTINATARIOS.",
+    );
+  }
+  const recipiente = lerRecipienteAgeDeArquivo(origem);
+  if (!campoExplicitado(ctx, "destinatariosAge")) {
+    const pin = valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS_SHA256", "");
+    if (pin) {
+      if (!REGEX_SHA256.test(pin) || sha256Arquivo(origem) !== pin) {
+        throw erroExecutor(
+          "O arquivo de destinatários age diverge do pin SHA-256 do ops.env.",
+          "Confira BACKUP_AGE_DESTINATARIOS e BACKUP_AGE_DESTINATARIOS_SHA256.",
+        );
+      }
+    }
+  }
+  return recipiente;
+}
+
+function normalizarDestinatarioGpg(valor) {
+  const texto = String(valor ?? "").trim();
+  if (!texto) return "";
+  if (/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(texto)) return texto.toUpperCase();
+  return texto;
+}
+
+function destinatarioGpg(ctx, base, ambiente) {
+  let valor = "";
+  if (campoExplicitado(ctx, "destinatarioGpg")) {
+    valor = String(valorConfiguracao(ctx, "destinatarioGpg", "")).trim();
+  } else if (
+    base?.cifra?.tipo === "gpg" &&
+    typeof base.cifra.destinatario === "string" &&
+    base.cifra.destinatario
+  ) {
+    valor = base.cifra.destinatario;
+  } else if (campoExplicitado(ctx, "destinatariosAge")) {
+    valor = "";
+  } else {
+    valor =
+      valorEnv(ambiente, "BACKUP_GPG_DESTINATARIO", "") ||
+      valorEnv(ambiente, "BACKUP_GPG_FINGERPRINT", "") ||
+      String(valorConfiguracao(ctx, "destinatarioGpg", "")).trim();
+  }
+  const destinatario = normalizarDestinatarioGpg(valor);
+  if (!destinatario || /[\u0000-\u001F\u007F]/.test(destinatario)) {
+    throw erroExecutor(
+      "A cifra gpg exige um destinatário válido.",
+      "Informe --destinatario-gpg ou BACKUP_GPG_DESTINATARIO com o fingerprint completo.",
+    );
+  }
+  return destinatario;
+}
+
+function montarCifra(ctx, ambiente, base) {
+  let tipo = "";
+  if (campoExplicitado(ctx, "criptografia")) {
+    tipo = String(valorConfiguracao(ctx, "criptografia", "")).trim();
+  } else if (base?.cifra && typeof base.cifra.tipo === "string" && base.cifra.tipo) {
+    tipo = base.cifra.tipo;
+  } else {
+    tipo =
+      valorEnv(ambiente, "BACKUP_CRIPTOGRAFIA", "") ||
+      String(valorConfiguracao(ctx, "criptografia", "gpg"));
+  }
+  if (!["age", "gpg"].includes(tipo)) {
+    throw erroExecutor(
+      "A criptografia do backup precisa ser age ou gpg.",
+      "Confira BACKUP_CRIPTOGRAFIA e --criptografia antes de repetir.",
+    );
+  }
+  if (tipo === "age") {
+    return { tipo, destinatario: destinatarioAge(ctx, base, ambiente) };
+  }
+  const destinatario = destinatarioGpg(ctx, base, ambiente);
+  let arquivoChavePublica = "";
+  if (
+    base?.cifra?.tipo === "gpg" &&
+    typeof base.cifra.arquivoChavePublica === "string" &&
+    base.cifra.arquivoChavePublica
+  ) {
+    arquivoChavePublica = base.cifra.arquivoChavePublica;
+  } else {
+    arquivoChavePublica =
+      valorEnv(ambiente, "BACKUP_GPG_CHAVE_PUBLICA", "") ||
+      path.join(path.dirname(ctx.caminhos.appEnv), "backup-publica.asc");
+  }
+  if (!path.isAbsolute(arquivoChavePublica)) {
+    throw erroExecutor(
+      "A chave pública GPG precisa usar caminho absoluto.",
+      "Ajuste BACKUP_GPG_CHAVE_PUBLICA antes de repetir.",
+    );
+  }
+  return { tipo, destinatario, arquivoChavePublica };
+}
+
+function limparImagem(valor) {
+  let imagem = String(valor ?? "").trim();
+  if (!imagem) return "";
+  imagem = imagem.replace(/@sha256:[a-f0-9]{64}$/i, "");
+  const barra = imagem.lastIndexOf("/");
+  const doisPontos = imagem.lastIndexOf(":");
+  if (doisPontos > barra) imagem = imagem.slice(0, doisPontos);
+  return imagem;
+}
+
+function canalLegado(ctx, ambiente) {
+  const modo = String(ambiente.get("ATUALIZAR_MODO") ?? "").trim();
+  if (modo === "main") return "main";
+  if (modo === "release") return "release";
+  if (modo && modo !== "auto") {
+    throw erroExecutor(
+      "ATUALIZAR_MODO contém um canal inválido.",
+      "Use release, main ou auto no ops.env legado.",
+    );
+  }
+  const registrado = String(
+    ctx.estado?.canal || (ctx.configuracao?.canal === "main" ? "main" : ""),
+  ).trim();
+  return registrado === "main" ? "main" : "release";
+}
+
+function montarAtualizacao(ctx, ambiente, base) {
+  const baseAtualizacao =
+    base?.atualizacao && typeof base.atualizacao === "object" && !Array.isArray(base.atualizacao)
+      ? base.atualizacao
+      : {};
+  const habilitadaExplicita = campoExplicitado(ctx, "habilitarAtualizacoes");
+  const habilitada = habilitadaExplicita
+    ? Boolean(valorConfiguracao(ctx, "habilitarAtualizacoes", false))
+    : typeof baseAtualizacao.habilitada === "boolean"
+      ? baseAtualizacao.habilitada
+      : booleanoEnv(ambiente, "ATUALIZAR_HABILITADO", false);
+
+  let canal;
+  if (campoExplicitado(ctx, "canalAtualizacao")) {
+    canal = String(valorConfiguracao(ctx, "canalAtualizacao", "release")).trim();
+  } else if (typeof baseAtualizacao.canal === "string" && baseAtualizacao.canal) {
+    canal = baseAtualizacao.canal;
+  } else {
+    canal = canalLegado(ctx, ambiente);
+  }
+  if (!["release", "main"].includes(canal)) {
+    throw erroExecutor(
+      "O canal de atualização precisa ser release ou main.",
+      "Ajuste --canal-atualizacao antes de repetir.",
+    );
+  }
+
+  let release = "ultima";
+  if (campoExplicitado(ctx, "tag")) {
+    const tag = String(valorConfiguracao(ctx, "tag", "")).trim();
+    if (REGEX_RELEASE.test(tag)) release = tag;
+  } else if (typeof baseAtualizacao.release === "string" && baseAtualizacao.release) {
+    release = baseAtualizacao.release;
+  } else {
+    const tag = String(ctx.estado?.tag || valorConfiguracao(ctx, "tag", "")).trim();
+    if (REGEX_RELEASE.test(tag)) release = tag;
+  }
+  if (release !== "ultima" && !REGEX_RELEASE.test(release)) {
+    throw erroExecutor(
+      "A release da configuração precisa ser ultima ou vX.Y.Z.",
+      "Ajuste a tag ou a configuração do host antes de repetir.",
+    );
+  }
+
+  let referenciaMain = "origin/main";
+  if (
+    campoExplicitado(ctx, "refAtualizacao") &&
+    String(valorConfiguracao(ctx, "refAtualizacao", "")).trim()
+  ) {
+    referenciaMain = String(valorConfiguracao(ctx, "refAtualizacao", "")).trim();
+  } else if (
+    typeof baseAtualizacao.referenciaMain === "string" &&
+    baseAtualizacao.referenciaMain.trim()
+  ) {
+    referenciaMain = baseAtualizacao.referenciaMain.trim();
+  } else {
+    referenciaMain = valorEnv(ambiente, "ATUALIZAR_REF", "origin/main");
+  }
+  if (!referenciaMain || /[\s\u0000-\u001F\u007F]/.test(referenciaMain)) {
+    throw erroExecutor(
+      "A referência main da atualização é inválida.",
+      "Ajuste --ref-atualizacao ou ATUALIZAR_REF antes de repetir.",
+    );
+  }
+
+  const permitirExplicito = Boolean(
+    ctx.opcoes?.booleanos?.get?.("--permitir-migracoes") ??
+    ctx.opcoes?.booleanas?.has?.("--permitir-migracoes"),
+  );
+  let permitirMigracoes;
+  if (permitirExplicito) {
+    permitirMigracoes = true;
+  } else if (typeof baseAtualizacao.permitirMigracoes === "boolean") {
+    permitirMigracoes = baseAtualizacao.permitirMigracoes;
+  } else {
+    const permitir = booleanoEnv(ambiente, "ATUALIZAR_PERMITIR_MIGRACOES", false);
+    const aprovar =
+      booleanoEnv(ambiente, "ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE", false) ||
+      booleanoEnv(ambiente, "ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAS", false);
+    permitirMigracoes = permitir && aprovar;
+  }
+
+  let imagem = "";
+  if (campoExplicitado(ctx, "imagem")) {
+    imagem = limparImagem(valorConfiguracao(ctx, "imagem", ""));
+  } else if (typeof baseAtualizacao.imagem === "string" && baseAtualizacao.imagem.trim()) {
+    imagem = limparImagem(baseAtualizacao.imagem);
+  } else {
+    imagem =
+      limparImagem(valorEnv(ambiente, "APP_IMAGEM_REPOSITORIO", "")) ||
+      limparImagem(valorEnv(ambiente, "APP_IMAGEM", "")) ||
+      limparImagem(valorConfiguracao(ctx, "imagem", "")) ||
+      "ghcr.io/eemtijca/frequenciapp";
+  }
+  if (!imagem) {
+    throw erroExecutor(
+      "A imagem da atualização precisa ser informada.",
+      "Confira APP_IMAGEM_REPOSITORIO ou --imagem antes de repetir.",
+    );
+  }
+  return {
+    habilitada,
+    canal,
+    release,
+    referenciaMain,
+    permitirMigracoes,
+    imagem,
+  };
+}
+
+function valorCaminhoAbsoluto(valor, rotulo) {
+  const texto = String(valor ?? "").trim();
+  if (!texto || /[\r\n\u0000]/.test(texto) || !path.isAbsolute(texto)) {
+    throw erroExecutor(
+      `${rotulo} precisa ser um caminho absoluto.`,
+      "Corrija o caminho no ambiente ou na configuração antes de repetir.",
+    );
+  }
+  return path.normalize(texto);
+}
+
+function lerConfiguracaoAtivaBruta(ctx) {
+  const caminhos = caminhosExecutor(ctx.raiz);
+  const infoAtual = lstatSeguro(caminhos.atual, "a referência atual do executor");
+  if (!infoAtual) return null;
+  if (!infoAtual.isSymbolicLink()) {
+    throw erroExecutor(
+      "A referência atual do executor precisa ser um link simbólico.",
+      "Preserve o diretório de versões e revise o caminho atual.",
+    );
+  }
+  let real;
+  try {
+    real = fs.realpathSync(caminhos.atual);
+  } catch {
+    throw erroExecutor(
+      "A referência atual do executor está quebrada.",
+      "Preserve o diretório de versões e revise o par ativo.",
+    );
+  }
+  const info = lstatSeguro(real, "o diretório do par ativo");
+  if (!info || info.isSymbolicLink() || !info.isDirectory()) {
+    throw erroExecutor(
+      "O par ativo do executor não é um diretório regular.",
+      "Preserve o diretório de versões e revise o link atual.",
+    );
+  }
+  const configCaminho = path.join(real, NOME_CONFIG_EXECUTOR);
+  const config = lerJsonRegular(configCaminho, "A configuração do executor ativo", {
+    modoPrivado: true,
+    maxBytes: LIMITE_CONFIG_MANUTENCAO,
+  });
+  if (!config || typeof config !== "object" || Array.isArray(config)) {
+    throw erroExecutor(
+      "A configuração do executor ativo é inválida.",
+      "Preserve o par anterior e revise o diretório de versões.",
+    );
+  }
+  if (config.esquema !== undefined && config.esquema !== 0 && config.esquema !== 1) {
+    throw erroExecutor(
+      "A configuração do executor ativo usa um esquema desconhecido.",
+      "Atualize o instalador ou preserve o par anterior.",
+    );
+  }
+  return config;
+}
+
+export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
+  const env = ambiente ?? lerAmbienteInstalacao(ctx);
+  const baseAtiva = base === undefined ? lerConfiguracaoAtivaBruta(ctx) : base;
+  const baseObjeto =
+    baseAtiva && typeof baseAtiva === "object" && !Array.isArray(baseAtiva) ? baseAtiva : {};
+  const appDir = path.resolve(ctx.caminhos.appDir);
+  exigirDiretorioCanonico(appDir, "O diretório Compose");
+  const configDir = path.dirname(path.resolve(ctx.caminhos.appEnv));
+
+  const projeto = String(
+    baseObjeto.projeto ||
+      valorEnv(env, "COMPOSE_PROJECT_NAME", "") ||
+      ctx.caminhos.projetoCompose ||
+      "frequenciapp",
+  ).trim();
+  if (!REGEX_PROJETO.test(projeto)) {
+    throw erroExecutor(
+      "O projeto Compose gerado é inválido.",
+      "Defina COMPOSE_PROJECT_NAME compatível com o Compose.",
+    );
+  }
+  const servicoBanco = String(
+    baseObjeto.servicoBanco || valorEnv(env, "SERVIDOR_SERVICO_DB", "") || "db",
+  ).trim();
+  if (!REGEX_SERVICO.test(servicoBanco)) {
+    throw erroExecutor(
+      "O serviço do banco gerado é inválido.",
+      "Confira SERVIDOR_SERVICO_DB antes de repetir.",
+    );
+  }
+  const nomeBanco = String(
+    baseObjeto.nomeBanco || valorEnv(env, "POSTGRES_DB", "") || "frequencia",
+  ).trim();
+  if (!REGEX_IDENTIFICADOR.test(nomeBanco)) {
+    throw erroExecutor(
+      "O nome do banco gerado é inválido.",
+      "Confira POSTGRES_DB antes de repetir.",
+    );
+  }
+  const usuarioBanco = String(
+    baseObjeto.usuarioBanco || valorEnv(env, "POSTGRES_USER", "") || "frequencia",
+  ).trim();
+  if (!REGEX_IDENTIFICADOR.test(usuarioBanco)) {
+    throw erroExecutor(
+      "O usuário do banco gerado é inválido.",
+      "Confira POSTGRES_USER antes de repetir.",
+    );
+  }
+  let usuarioRestauracao;
+  if (
+    Object.hasOwn(baseObjeto, "usuarioRestauracao") &&
+    typeof baseObjeto.usuarioRestauracao === "string"
+  ) {
+    usuarioRestauracao = baseObjeto.usuarioRestauracao;
+  } else {
+    usuarioRestauracao =
+      valorEnv(env, "MANUTENCAO_USUARIO_RESTAURACAO", "") || `${usuarioBanco}_restauracao`;
+  }
+  if (usuarioRestauracao && !REGEX_IDENTIFICADOR.test(usuarioRestauracao)) {
+    throw erroExecutor(
+      "O usuário de restauração gerado é inválido.",
+      "Use até 63 caracteres iniciando por letra ou sublinhado, com letras, números e sublinhado.",
+    );
+  }
+  const diretorioBackup = baseObjeto.diretorioBackup
+    ? valorCaminhoAbsoluto(baseObjeto.diretorioBackup, "diretorioBackup")
+    : valorEnv(env, "BACKUP_BANCO_DIR", "")
+      ? valorCaminhoAbsoluto(valorEnv(env, "BACKUP_BANCO_DIR", ""), "BACKUP_BANCO_DIR")
+      : path.resolve(ctx.caminhos.backupBancoDir);
+  const estadoDirBase = baseObjeto.diretorioEstado
+    ? path.dirname(valorCaminhoAbsoluto(baseObjeto.diretorioEstado, "diretorioEstado"))
+    : valorEnv(env, "ESTADO_DIR", "")
+      ? valorCaminhoAbsoluto(valorEnv(env, "ESTADO_DIR", ""), "ESTADO_DIR")
+      : path.resolve(ctx.caminhos.estadoDir);
+  const diretorioEstado = baseObjeto.diretorioEstado
+    ? valorCaminhoAbsoluto(baseObjeto.diretorioEstado, "diretorioEstado")
+    : path.join(estadoDirBase, "manutencao");
+
+  let remoto;
+  if (campoExplicitado(ctx, "destino")) {
+    remoto = String(valorConfiguracao(ctx, "destino", "")).trim();
+  } else if (typeof baseObjeto.remoto === "string") {
+    remoto = baseObjeto.remoto.trim();
+  } else {
+    remoto = valorEnv(env, "BACKUP_REMOTO", "");
+  }
+  if (/[\r\n\u0000]/.test(remoto) || remoto.startsWith("-")) {
+    throw erroExecutor(
+      "O destino remoto gerado é inválido.",
+      "Confira BACKUP_REMOTO ou --destino antes de repetir.",
+    );
+  }
+
+  let arquivoRclone;
+  if (campoExplicitado(ctx, "configRclone")) {
+    arquivoRclone = String(valorConfiguracao(ctx, "configRclone", "")).trim();
+  } else if (typeof baseObjeto.arquivoRclone === "string" && baseObjeto.arquivoRclone) {
+    arquivoRclone = baseObjeto.arquivoRclone;
+  } else {
+    arquivoRclone =
+      valorEnv(env, "BACKUP_RCLONE_CONFIG", "") || path.join(configDir, "rclone.conf");
+  }
+  if (arquivoRclone) {
+    arquivoRclone = valorCaminhoAbsoluto(arquivoRclone, "arquivoRclone");
+  }
+  if (
+    !remoto &&
+    arquivoRclone &&
+    !baseObjeto.arquivoRclone &&
+    !campoExplicitado(ctx, "configRclone") &&
+    !fs.existsSync(arquivoRclone)
+  ) {
+    arquivoRclone = "";
+  }
+
+  let caminhoTrava;
+  if (typeof baseObjeto.caminhoTrava === "string" && baseObjeto.caminhoTrava) {
+    caminhoTrava = valorCaminhoAbsoluto(baseObjeto.caminhoTrava, "caminhoTrava");
+  } else {
+    const lockDir = valorEnv(env, "SERVIDOR_LOCK_DIR", "")
+      ? valorCaminhoAbsoluto(valorEnv(env, "SERVIDOR_LOCK_DIR", ""), "SERVIDOR_LOCK_DIR")
+      : path.resolve(ctx.caminhos.lockDir);
+    caminhoTrava = path.join(lockDir, "manutencao.lock");
+  }
+
+  const config = {
+    esquema: 1,
+    diretorioCompose: appDir,
+    arquivosCompose: arquivosComposeEfetivos(ctx, env),
+    arquivoEnvCompose: valorCaminhoAbsoluto(ctx.caminhos.appEnv, "arquivoEnvCompose"),
+    arquivoEnvOperacao: valorCaminhoAbsoluto(ctx.caminhos.opsEnv, "arquivoEnvOperacao"),
+    projeto,
+    servicoBanco,
+    nomeBanco,
+    usuarioBanco,
+    usuarioRestauracao,
+    diretorioBackup,
+    diretorioEstado,
+    remoto,
+    arquivoRclone,
+    caminhoTrava,
+    cifra: montarCifra(ctx, env, baseObjeto),
+    atualizacao: montarAtualizacao(ctx, env, baseObjeto),
+  };
+  validarConfiguracaoManutencao(config);
+  return config;
+}
+
+export function validarConfiguracaoManutencao(config) {
+  if (!config || typeof config !== "object" || Array.isArray(config)) {
+    throw erroExecutor(
+      "A configuração do executor não é um objeto.",
+      "Revise os dados do host antes de repetir.",
+    );
+  }
+  const chavesOrdenadas = Object.keys(config).sort();
+  if (chavesOrdenadas.join(",") !== [...CHAVES_CONFIG].sort().join(",")) {
+    throw erroExecutor(
+      "A configuração do executor tem chaves divergentes.",
+      "Revise o gerador de configuração antes de repetir.",
+    );
+  }
+  if (config.esquema !== 1) {
+    throw erroExecutor(
+      "A configuração do executor precisa usar o esquema 1.",
+      "Atualize o instalador antes de repetir.",
+    );
+  }
+  if (!Array.isArray(config.arquivosCompose) || !config.arquivosCompose.length) {
+    throw erroExecutor(
+      "A configuração do executor não lista arquivos Compose.",
+      "Confira o checkout e a lista efetiva de arquivos Compose.",
+    );
+  }
+  for (const item of config.arquivosCompose) {
+    if (typeof item !== "string" || !item.trim() || /[\r\n\u0000]/.test(item)) {
+      throw erroExecutor(
+        "A configuração do executor contém um arquivo Compose inválido.",
+        "Revise a lista efetiva de arquivos Compose.",
+      );
+    }
+  }
+  for (const campo of [
+    "diretorioCompose",
+    "arquivoEnvCompose",
+    "arquivoEnvOperacao",
+    "diretorioBackup",
+    "diretorioEstado",
+    "caminhoTrava",
+  ]) {
+    if (
+      typeof config[campo] !== "string" ||
+      !config[campo].trim() ||
+      /[\r\n\u0000]/.test(config[campo]) ||
+      !path.isAbsolute(config[campo])
+    ) {
+      throw erroExecutor(
+        `O campo ${campo} precisa ser um caminho absoluto.`,
+        "Revise a configuração gerada antes de repetir.",
+      );
+    }
+  }
+  if (!REGEX_PROJETO.test(config.projeto || "")) {
+    throw erroExecutor(
+      "O projeto Compose gerado é inválido.",
+      "Defina COMPOSE_PROJECT_NAME compatível com o Compose.",
+    );
+  }
+  if (!REGEX_SERVICO.test(config.servicoBanco || "")) {
+    throw erroExecutor("O serviço do banco gerado é inválido.", "Confira SERVIDOR_SERVICO_DB.");
+  }
+  for (const campo of ["nomeBanco", "usuarioBanco"]) {
+    if (!REGEX_IDENTIFICADOR.test(config[campo] || "")) {
+      throw erroExecutor(
+        `O campo ${campo} precisa ser um identificador PostgreSQL válido.`,
+        "Revise a configuração do host.",
+      );
+    }
+  }
+  if (
+    config.usuarioRestauracao !== "" &&
+    !REGEX_IDENTIFICADOR.test(config.usuarioRestauracao || "")
+  ) {
+    throw erroExecutor(
+      "O usuário de restauração precisa ser um identificador PostgreSQL válido.",
+      "Revise a configuração do host.",
+    );
+  }
+  if (
+    typeof config.remoto !== "string" ||
+    /[\r\n\u0000]/.test(config.remoto) ||
+    config.remoto.startsWith("-")
+  ) {
+    throw erroExecutor(
+      "O destino remoto gerado é inválido.",
+      "Confira BACKUP_REMOTO ou --destino.",
+    );
+  }
+  if (
+    typeof config.arquivoRclone !== "string" ||
+    (config.arquivoRclone !== "" && !path.isAbsolute(config.arquivoRclone)) ||
+    /[\r\n\u0000]/.test(config.arquivoRclone)
+  ) {
+    throw erroExecutor(
+      "O arquivo do rclone precisa ser um caminho absoluto.",
+      "Confira BACKUP_RCLONE_CONFIG ou --config-rclone.",
+    );
+  }
+  if (config.remoto && !config.arquivoRclone) {
+    throw erroExecutor(
+      "O destino remoto exige o arquivo de configuração do rclone.",
+      "Informe BACKUP_RCLONE_CONFIG ou --config-rclone.",
+    );
+  }
+  const cifra = config.cifra;
+  if (!cifra || typeof cifra !== "object" || Array.isArray(cifra)) {
+    throw erroExecutor("A cifra gerada é inválida.", "Revise a configuração de criptografia.");
+  }
+  if (!["age", "gpg"].includes(cifra.tipo)) {
+    throw erroExecutor(
+      "O tipo de criptografia precisa ser age ou gpg.",
+      "Confira BACKUP_CRIPTOGRAFIA.",
+    );
+  }
+  if (
+    typeof cifra.destinatario !== "string" ||
+    !cifra.destinatario.trim() ||
+    /[\r\n\u0000]/.test(cifra.destinatario)
+  ) {
+    throw erroExecutor(
+      "O destinatário da cifra precisa ser informado.",
+      "Revise a configuração de criptografia.",
+    );
+  }
+  if (cifra.tipo === "age") {
+    if (Object.keys(cifra).sort().join(",") !== ["destinatario", "tipo"].join(",")) {
+      throw erroExecutor(
+        "O ramo age aceita somente tipo e destinatario.",
+        "Informe apenas o destinatário age1.",
+      );
+    }
+    if (!REGEX_AGE.test(cifra.destinatario)) {
+      throw erroExecutor(
+        "O destinatário age precisa começar por age1.",
+        "Informe uma chave pública age válida.",
+      );
+    }
+  } else {
+    if (
+      Object.keys(cifra).sort().join(",") !==
+      ["arquivoChavePublica", "destinatario", "tipo"].join(",")
+    ) {
+      throw erroExecutor(
+        "O ramo gpg aceita somente tipo, destinatario e arquivoChavePublica.",
+        "Revise a configuração de criptografia.",
+      );
+    }
+    if (
+      typeof cifra.arquivoChavePublica !== "string" ||
+      !cifra.arquivoChavePublica.trim() ||
+      !path.isAbsolute(cifra.arquivoChavePublica) ||
+      /[\r\n\u0000]/.test(cifra.arquivoChavePublica)
+    ) {
+      throw erroExecutor(
+        "A chave pública GPG precisa ser um caminho absoluto.",
+        "Confira BACKUP_GPG_CHAVE_PUBLICA.",
+      );
+    }
+  }
+  const atualizacao = config.atualizacao;
+  if (!atualizacao || typeof atualizacao !== "object" || Array.isArray(atualizacao)) {
+    throw erroExecutor(
+      "O bloco de atualização gerado é inválido.",
+      "Revise as respostas de atualização.",
+    );
+  }
+  if (Object.keys(atualizacao).sort().join(",") !== [...CHAVES_ATUALIZACAO].sort().join(",")) {
+    throw erroExecutor(
+      "O bloco de atualização gerado tem chaves divergentes.",
+      "Revise o gerador de configuração.",
+    );
+  }
+  if (
+    typeof atualizacao.habilitada !== "boolean" ||
+    typeof atualizacao.permitirMigracoes !== "boolean" ||
+    !["release", "main"].includes(atualizacao.canal) ||
+    (atualizacao.release !== "ultima" && !REGEX_RELEASE.test(String(atualizacao.release))) ||
+    typeof atualizacao.referenciaMain !== "string" ||
+    !atualizacao.referenciaMain.trim() ||
+    /[\s\u0000-\u001F\u007F]/.test(atualizacao.referenciaMain) ||
+    typeof atualizacao.imagem !== "string" ||
+    !atualizacao.imagem.trim() ||
+    /[\s\u0000-\u001F\u007F]/.test(atualizacao.imagem)
+  ) {
+    throw erroExecutor(
+      "O bloco de atualização gerado é inválido.",
+      "Revise as respostas de atualização e o ops.env.",
+    );
+  }
+  return config;
+}
+
+function serializarJson(objeto) {
+  return `${JSON.stringify(objeto, null, 2)}\n`;
+}
+
+function hashConteudo(bytes) {
+  return crypto.createHash("sha256").update(bytes).digest("hex");
+}
+
+function escreverArquivoSincrono(caminho, bytes, modo) {
+  let descritor;
+  try {
+    descritor = fs.openSync(
+      caminho,
+      fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL,
+      modo,
+    );
+    fs.writeFileSync(descritor, bytes);
+    fs.fchmodSync(descritor, modo);
+    fs.fsyncSync(descritor);
+  } catch {
+    if (descritor !== undefined) {
+      try {
+        fs.closeSync(descritor);
+      } catch {}
+    }
+    throw erroExecutor(
+      "Não foi possível gravar um arquivo do par versionado do executor.",
+      "Confira o espaço em disco e a permissão do diretório de versões.",
+    );
+  } finally {
+    if (descritor !== undefined) {
+      try {
+        fs.closeSync(descritor);
+      } catch {}
+    }
+  }
+}
+
+function ambienteMinimo(ctx) {
+  const base = ctx.ambienteBase ?? {};
+  return {
+    PATH:
+      base.PATH ??
+      process.env.PATH ??
+      "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    HOME: base.HOME ?? process.env.HOME ?? "/tmp",
+    TMPDIR: base.TMPDIR ?? process.env.TMPDIR ?? "/tmp",
+  };
+}
+
+function ambienteGit(ctx) {
+  return {
+    ...ambienteMinimo(ctx),
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    LC_ALL: "C",
+    LANG: "C",
+  };
+}
+
+function comandoAusente(resultado) {
+  return (
+    resultado?.status === 127 || resultado?.erro?.code === "ENOENT" || resultado?.erro === "ENOENT"
+  );
+}
+
+function manifestoEsperado(revisao, binarioSha, configSha) {
+  return {
+    esquema: ESQUEMA_MANIFESTO_EXECUTOR,
+    revisao,
+    binario: { arquivo: NOME_BINARIO_EXECUTOR, sha256: binarioSha },
+    config: { arquivo: NOME_CONFIG_EXECUTOR, sha256: configSha },
+  };
+}
+
+function validarManifesto(dados, rotulo = "O manifesto do par do executor") {
+  if (!dados || typeof dados !== "object" || Array.isArray(dados)) {
+    throw erroExecutor(
+      `${rotulo} precisa ser um objeto JSON.`,
+      "Preserve o par anterior e revise o diretório de versões.",
+    );
+  }
+  if (
+    Object.keys(dados).sort().join(",") !==
+    ["binario", "config", "esquema", "revisao"].sort().join(",")
+  ) {
+    throw erroExecutor(
+      `${rotulo} contém chaves divergentes.`,
+      "Preserve o par anterior e revise o diretório de versões.",
+    );
+  }
+  if (dados.esquema !== ESQUEMA_MANIFESTO_EXECUTOR) {
+    throw erroExecutor(
+      `${rotulo} usa um esquema desconhecido.`,
+      "Preserve o par anterior e revise o diretório de versões.",
+    );
+  }
+  if (typeof dados.revisao !== "string" || !REGEX_REVISAO.test(dados.revisao)) {
+    throw erroExecutor(
+      `${rotulo} não tem uma revisão exata.`,
+      "Preserve o par anterior e revise o diretório de versões.",
+    );
+  }
+  for (const [campo, nomeEsperado] of [
+    ["binario", NOME_BINARIO_EXECUTOR],
+    ["config", NOME_CONFIG_EXECUTOR],
+  ]) {
+    const valor = dados[campo];
+    if (
+      !valor ||
+      typeof valor !== "object" ||
+      Array.isArray(valor) ||
+      Object.keys(valor).sort().join(",") !== ["arquivo", "sha256"].join(",") ||
+      valor.arquivo !== nomeEsperado ||
+      typeof valor.sha256 !== "string" ||
+      !REGEX_SHA256.test(valor.sha256)
+    ) {
+      throw erroExecutor(
+        `${rotulo} tem a seção ${campo} inválida.`,
+        "Preserve o par anterior e revise o diretório de versões.",
+      );
+    }
+  }
+  return dados;
+}
+
+function lerParAtivo(ctx) {
+  const caminhos = caminhosExecutor(ctx.raiz);
+  const infoAtual = lstatSeguro(caminhos.atual, "a referência atual do executor");
+  if (!infoAtual) return null;
+  if (!infoAtual.isSymbolicLink()) {
+    throw erroExecutor(
+      "A referência atual do executor precisa ser um link simbólico.",
+      "Preserve o diretório de versões e revise o caminho atual.",
+    );
+  }
+  let real;
+  try {
+    real = fs.realpathSync(caminhos.atual);
+  } catch {
+    throw erroExecutor(
+      "A referência atual do executor está quebrada.",
+      "Preserve o diretório de versões e revise o par ativo.",
+    );
+  }
+  const versoesReal = fs.realpathSync(caminhos.versoes);
+  const relativo = path.relative(versoesReal, real);
+  if (
+    !relativo ||
+    relativo === "." ||
+    relativo.startsWith("..") ||
+    path.isAbsolute(relativo) ||
+    relativo.includes(path.sep)
+  ) {
+    throw erroExecutor(
+      "A referência atual do executor aponta para fora do diretório de versões.",
+      "Preserve o diretório de versões e revise o link atual.",
+    );
+  }
+  const infoDir = exigirDiretorioCanonico(real, "O diretório do par ativo");
+  if (infoDir.mode & 0o022) {
+    throw erroExecutor(
+      "O diretório do par ativo não pode permitir escrita para grupo ou outros.",
+      "Preserve o par anterior e revise as permissões do diretório de versões.",
+    );
+  }
+  const manifestoCaminho = path.join(real, NOME_MANIFESTO_EXECUTOR);
+  const manifesto = validarManifesto(
+    lerJsonRegular(manifestoCaminho, "O manifesto do par ativo", {
+      maxBytes: 64 * 1024,
+    }),
+  );
+  const binarioCaminho = path.join(real, NOME_BINARIO_EXECUTOR);
+  const configCaminho = path.join(real, NOME_CONFIG_EXECUTOR);
+  exigirArquivoRegular(binarioCaminho, "O binário do par ativo", { executavel: true });
+  const infoConfig = exigirArquivoRegular(configCaminho, "A configuração do par ativo", {
+    modoPrivado: true,
+    maxBytes: LIMITE_CONFIG_MANUTENCAO,
+  });
+  if (sha256Arquivo(binarioCaminho) !== manifesto.binario.sha256) {
+    throw erroExecutor(
+      "O binário do par ativo diverge do manifesto.",
+      "Preserve o par anterior e revise o diretório de versões.",
+    );
+  }
+  if (sha256Arquivo(configCaminho) !== manifesto.config.sha256) {
+    throw erroExecutor(
+      "A configuração do par ativo diverge do manifesto.",
+      "Preserve o par anterior e revise o diretório de versões.",
+    );
+  }
+  if (infoConfig.size > LIMITE_CONFIG_MANUTENCAO) {
+    throw erroExecutor(
+      "A configuração do par ativo excede o limite de 1 MiB.",
+      "Preserve o par anterior e revise o diretório de versões.",
+    );
+  }
+  const configuracao = lerJsonRegular(configCaminho, "A configuração do par ativo", {
+    modoPrivado: true,
+    maxBytes: LIMITE_CONFIG_MANUTENCAO,
+  });
+  return {
+    diretorio: real,
+    versaoId: relativo,
+    manifesto,
+    binarioCaminho,
+    configCaminho,
+    configuracao,
+  };
+}
+
+function validarVersaoPublicada(diretorio, revisao, binarioSha, configSha) {
+  exigirDiretorioCanonico(diretorio, "O diretório de versão do executor");
+  const manifesto = validarManifesto(
+    lerJsonRegular(
+      path.join(diretorio, NOME_MANIFESTO_EXECUTOR),
+      "O manifesto do par do executor",
+      {
+        maxBytes: 64 * 1024,
+      },
+    ),
+  );
+  const esperado = manifestoEsperado(revisao, binarioSha, configSha);
+  if (
+    manifesto.esquema !== esperado.esquema ||
+    manifesto.revisao !== esperado.revisao ||
+    manifesto.binario.arquivo !== esperado.binario.arquivo ||
+    manifesto.binario.sha256 !== esperado.binario.sha256 ||
+    manifesto.config.arquivo !== esperado.config.arquivo ||
+    manifesto.config.sha256 !== esperado.config.sha256
+  ) {
+    throw erroExecutor(
+      "O manifesto da versão do executor diverge do par candidato.",
+      "Preserve o diretório existente e revise a origem do artefato.",
+    );
+  }
+  const binario = path.join(diretorio, NOME_BINARIO_EXECUTOR);
+  const config = path.join(diretorio, NOME_CONFIG_EXECUTOR);
+  exigirArquivoRegular(binario, "O binário da versão do executor", { executavel: true });
+  exigirArquivoRegular(config, "A configuração da versão do executor", {
+    modoPrivado: true,
+    maxBytes: LIMITE_CONFIG_MANUTENCAO,
+  });
+  if (sha256Arquivo(binario) !== binarioSha) {
+    throw erroExecutor(
+      "O binário da versão existente diverge do manifesto.",
+      "Preserve o diretório existente e revise o conteúdo.",
+    );
+  }
+  if (sha256Arquivo(config) !== configSha) {
+    throw erroExecutor(
+      "A configuração da versão existente diverge do manifesto.",
+      "Preserve o diretório existente e revise o conteúdo.",
+    );
+  }
+  return manifesto;
+}
+
+function executarCandidato(ctx, binario, argumentos) {
+  const resultado = executarEtapa(ctx, binario, argumentos, {
+    timeout: 120000,
+    env: ambienteMinimo(ctx),
+    ambienteExclusivo: true,
+  });
+  if (resultado.status !== 0) {
+    throw erroExecutor(
+      "O par candidato do executor não passou na validação.",
+      `Confira a saída de ${argumentos[0]} e o estado do host.`,
+    );
+  }
+  let corpo;
+  try {
+    corpo = JSON.parse(String(resultado.stdout ?? "").trim());
+  } catch {
+    throw erroExecutor(
+      "O par candidato do executor devolveu JSON inválido.",
+      `Confira a saída de ${argumentos[0]}.`,
+    );
+  }
+  if (!corpo || corpo.ok !== true) {
+    throw erroExecutor(
+      "O par candidato do executor recusou a validação.",
+      `Motivo: ${String(corpo?.motivo ?? corpo?.mensagem ?? "desconhecido")}.`,
+    );
+  }
+  return corpo;
+}
+
+function validarParCandidato(ctx, binario, configCaminho, revisao) {
+  exigirArquivoRegular(binario, "O binário candidato do executor", { executavel: true });
+  const versao = executarCandidato(ctx, binario, ["versao", "--json"]);
+  if (revisao && versao?.dados?.revisao !== revisao) {
+    throw erroExecutor(
+      "A revisão do binário candidato diverge da revisão do checkout.",
+      "Reconstrua o binário a partir da revisão exata.",
+    );
+  }
+  executarCandidato(ctx, binario, ["validar-config", "--config", configCaminho, "--json"]);
+  executarCandidato(ctx, binario, ["situacao", "--config", configCaminho, "--json"]);
+  return versao;
+}
+
+export function verificarExecutorAtivoBackup(ctx) {
+  const par = lerParAtivo(ctx);
+  if (!par) {
+    throw erroExecutor(
+      "O estágio par-ativo exige um executor ativo com o comando backup.",
+      "Publique o par versionado antes de gerar esse estágio.",
+    );
+  }
+  const versao = executarCandidato(ctx, par.binarioCaminho, ["versao", "--json"]);
+  if (versao?.dados?.revisao !== par.manifesto.revisao) {
+    throw erroExecutor(
+      "O binário do par ativo diverge da revisão do manifesto.",
+      "Publique novamente o par versionado antes de repetir.",
+    );
+  }
+  const comandos = versao?.dados?.comandos;
+  if (!Array.isArray(comandos) || !comandos.includes("backup")) {
+    throw erroExecutor(
+      "O estágio par-ativo exige um executor ativo com o comando backup.",
+      "Publique um par cujo binário anuncie o comando backup.",
+    );
+  }
+  return {
+    diretorio: par.diretorio,
+    versaoId: par.versaoId,
+    revisao: par.manifesto.revisao,
+    binarioSha256: par.manifesto.binario.sha256,
+    configSha256: par.manifesto.config.sha256,
+    binario: par.binarioCaminho,
+    configuracao: par.configuracao,
+  };
+}
+
+function resolverRevisaoCheckout(ctx, exigirModulo = true) {
+  const appDir = path.resolve(ctx.caminhos.appDir);
+  exigirDiretorioCanonico(appDir, "O diretório do checkout operacional");
+  const informada = String(ctx.estado?.commit || ctx.configuracao?.commit || "").trim();
+  const gitDir = path.join(appDir, ".git");
+  const infoGit = lstatSeguro(gitDir, "os metadados Git do checkout");
+  let revisao = "";
+  if (infoGit) {
+    if (infoGit.isSymbolicLink()) {
+      throw erroExecutor(
+        "Os metadados Git do checkout precisam ser um arquivo ou diretório regular.",
+        "Corrija o checkout antes de compilar o executor.",
+      );
+    }
+    const ambiente = ambienteGit(ctx);
+    const dentro = executarEtapa(ctx, "git", ["-C", appDir, "rev-parse", "--is-inside-work-tree"], {
+      timeout: 15000,
+      env: ambiente,
+      ambienteExclusivo: true,
+    });
+    if (comandoAusente(dentro)) {
+      throw erroExecutor(
+        "O Git não foi encontrado para resolver a revisão do executor.",
+        "Instale o Git e repita o comando.",
+      );
+    }
+    if (dentro.status !== 0 || String(dentro.stdout ?? "").trim() !== "true") {
+      throw erroExecutor(
+        "Não foi possível resolver a revisão exata do checkout operacional.",
+        "Confira os metadados Git do checkout.",
+      );
+    }
+    const cabeca = executarEtapa(
+      ctx,
+      "git",
+      ["-C", appDir, "rev-parse", "--verify", "HEAD^{commit}"],
+      {
+        timeout: 15000,
+        env: ambiente,
+        ambienteExclusivo: true,
+      },
+    );
+    const textoCabeca = String(cabeca.stdout ?? "").trim();
+    if (cabeca.status !== 0 || !REGEX_REVISAO.test(textoCabeca)) {
+      throw erroExecutor(
+        "Não foi possível resolver a revisão exata do checkout operacional.",
+        "Confira os metadados Git do checkout.",
+      );
+    }
+    const sujo = executarEtapa(
+      ctx,
+      "git",
+      ["-C", appDir, "status", "--porcelain", "--", "manutencao"],
+      { timeout: 30000, env: ambiente, ambienteExclusivo: true },
+    );
+    if (sujo.status !== 0 || String(sujo.stdout ?? "").trim() !== "") {
+      throw erroExecutor(
+        "A árvore do módulo manutencao tem alterações locais.",
+        "Compile somente a partir de um checkout limpo na revisão exata.",
+      );
+    }
+    if (
+      informada &&
+      informada !== textoCabeca &&
+      !(informada.length >= 7 && textoCabeca.startsWith(informada))
+    ) {
+      throw erroExecutor(
+        "A revisão do checkout diverge do estado ou do plano.",
+        "Atualize o checkout para a revisão exata antes de repetir.",
+      );
+    }
+    revisao = textoCabeca;
+  } else {
+    revisao = informada;
+  }
+  if (!REGEX_REVISAO.test(revisao)) {
+    throw erroExecutor(
+      "A revisão exata do checkout é necessária para compilar o executor.",
+      "Use um checkout Git na revisão exata ou registre a revisão completa no estado.",
+    );
+  }
+  if (exigirModulo) {
+    const moduloDir = path.join(appDir, "manutencao");
+    exigirDiretorioCanonico(moduloDir, "O módulo manutencao do checkout");
+    exigirArquivoRegular(path.join(moduloDir, "go.mod"), "O arquivo manutencao/go.mod");
+  }
+  return revisao;
+}
+
+function arquiteturaGo(ctx) {
+  const arquitetura = String(ctx.deteccao?.arquitetura || "");
+  if (arquitetura === "amd64") return { goarch: "amd64", elf: 62 };
+  if (arquitetura === "arm64") return { goarch: "arm64", elf: 183 };
+  throw erroExecutor(
+    "A arquitetura do host não é suportada para o executor.",
+    "Use uma arquitetura amd64 ou arm64.",
+  );
+}
+
+function verificarElf(bytes, esperado) {
+  if (
+    !bytes ||
+    bytes.length < 64 ||
+    bytes[0] !== 0x7f ||
+    bytes[1] !== 0x45 ||
+    bytes[2] !== 0x4c ||
+    bytes[3] !== 0x46
+  ) {
+    throw erroExecutor(
+      "O artefato compilado não é um binário ELF válido.",
+      "Confira a compilação no contêiner Go pinado.",
+    );
+  }
+  if (bytes[4] !== 2) {
+    throw erroExecutor(
+      "O artefato compilado precisa ser ELF de 64 bits.",
+      "Confira a arquitetura do host e do contêiner.",
+    );
+  }
+  const little = bytes[5] === 1;
+  const big = bytes[5] === 2;
+  if (!little && !big) {
+    throw erroExecutor(
+      "O artefato compilado tem ordem de bytes desconhecida.",
+      "Confira a compilação no contêiner Go pinado.",
+    );
+  }
+  const maquina = little ? bytes.readUInt16LE(18) : bytes.readUInt16BE(18);
+  if (maquina !== esperado) {
+    throw erroExecutor(
+      "A arquitetura do binário compilado diverge do host.",
+      "Recompile para a arquitetura correta.",
+    );
+  }
+}
+
+function prepararImagemGo(ctx) {
+  const ambiente = ambienteMinimo(ctx);
+  const inspecao = executarEtapa(ctx, "docker", ["image", "inspect", IMAGEM_GO_PINADA], {
+    timeout: 30000,
+    env: ambiente,
+  });
+  if (comandoAusente(inspecao)) {
+    throw erroExecutor(
+      "O Docker não foi encontrado para compilar o executor.",
+      "Instale o Docker Engine e repita o comando.",
+    );
+  }
+  if (inspecao.status === 0) return;
+  const pull = executarEtapa(ctx, "docker", ["pull", IMAGEM_GO_PINADA], {
+    timeout: 900000,
+    env: ambiente,
+  });
+  if (comandoAusente(pull)) {
+    throw erroExecutor(
+      "O Docker não foi encontrado para obter a imagem Go pinada.",
+      "Instale o Docker Engine e repita o comando.",
+    );
+  }
+  if (pull.status !== 0) {
+    throw erroExecutor(
+      "Não foi possível obter a imagem Go pinada para compilar o executor.",
+      "Confira a rede e o daemon Docker. A imagem é obtida somente pelo digest fixado, sem tag alternativa e sem fallback.",
+      { codigo: "E_REDE" },
+    );
+  }
+}
+
+function compilarExecutor(ctx, revisao, arquitetura) {
+  const appDir = path.resolve(ctx.caminhos.appDir);
+  const moduloDir = path.join(appDir, "manutencao");
+  exigirDiretorioCanonico(moduloDir, "O módulo manutencao do checkout");
+  exigirArquivoRegular(path.join(moduloDir, "go.mod"), "O arquivo manutencao/go.mod");
+  prepararImagemGo(ctx);
+  const estagio = fs.mkdtempSync(path.join(os.tmpdir(), "frequenciapp-executor-build-"));
+  fs.chmodSync(estagio, 0o700);
+  try {
+    const argumentos = [
+      "run",
+      "--rm",
+      "--pull",
+      "never",
+      "--network",
+      "none",
+      "--read-only",
+      "--cap-drop",
+      "ALL",
+      "--security-opt",
+      "no-new-privileges",
+      "--user",
+      `${typeof process.getuid === "function" ? process.getuid() : 0}:${
+        typeof process.getgid === "function" ? process.getgid() : 0
+      }`,
+      "--pids-limit",
+      "256",
+      "--memory",
+      "2g",
+      "--cpus",
+      "2",
+      "--tmpfs",
+      "/tmp:rw,nosuid,nodev,size=1g",
+      "-v",
+      `${moduloDir}:/src:ro`,
+      "-v",
+      `${estagio}:/saida:rw`,
+      "-e",
+      "CGO_ENABLED=0",
+      "-e",
+      "GOOS=linux",
+      "-e",
+      `GOARCH=${arquitetura.goarch}`,
+      "-e",
+      "GOENV=off",
+      "-e",
+      "GOPROXY=off",
+      "-e",
+      "GOSUMDB=off",
+      "-e",
+      "GOTOOLCHAIN=local",
+      "-e",
+      "GOWORK=off",
+      "-e",
+      "HOME=/tmp",
+      "-e",
+      "GOCACHE=/tmp/go-cache",
+      "-e",
+      "GOMODCACHE=/tmp/go-mod",
+      "-w",
+      "/src",
+      IMAGEM_GO_PINADA,
+      "go",
+      "build",
+      "-trimpath",
+      "-buildvcs=false",
+      "-ldflags",
+      `-X main.revisao=${revisao}`,
+      "-o",
+      `/saida/${NOME_BINARIO_EXECUTOR}`,
+      "./cmd/frequenciapp-manutencao",
+    ];
+    const resultado = executarEtapa(ctx, "docker", argumentos, {
+      timeout: 1800000,
+      env: ambienteMinimo(ctx),
+    });
+    if (resultado.status !== 0) {
+      const detalhe = String(resultado.stderr || resultado.stdout || "")
+        .trim()
+        .slice(0, 300);
+      throw erroExecutor(
+        "A compilação do executor no contêiner Go pinado falhou.",
+        detalhe
+          ? `Saída: ${detalhe}`
+          : "Confira o módulo manutencao, a imagem Go pinada e o daemon Docker.",
+      );
+    }
+    const caminhoBinario = path.join(estagio, NOME_BINARIO_EXECUTOR);
+    const info = exigirArquivoRegular(caminhoBinario, "O binário compilado do executor", {
+      executavel: true,
+    });
+    if (info.size < 1) {
+      throw erroExecutor(
+        "A compilação produziu um binário vazio.",
+        "Confira o módulo manutencao e a revisão do checkout.",
+      );
+    }
+    if (info.size > 512 * 1024 * 1024) {
+      throw erroExecutor(
+        "O binário compilado excede o limite permitido.",
+        "Confira o módulo manutencao e a saída da compilação.",
+      );
+    }
+    const bytes = fs.readFileSync(caminhoBinario);
+    verificarElf(bytes, arquitetura.elf);
+    return bytes;
+  } catch (erro) {
+    if (erro instanceof ErroInstalador) throw erro;
+    throw erroExecutor(
+      "Não foi possível preparar a compilação do executor.",
+      "Confira o diretório temporário, o Docker e o módulo manutencao.",
+    );
+  } finally {
+    try {
+      fs.rmSync(estagio, { recursive: true, force: true });
+    } catch {}
+  }
+}
+
+function idVersao(revisao, binarioSha, configSha) {
+  const sufixo = hashConteudo(Buffer.from(`${binarioSha}:${configSha}`)).slice(0, 16);
+  return `${revisao}-${sufixo}`;
+}
+
+function garantirDiretorioExecutor(caminho, rotulo) {
+  const existente = lstatSeguro(caminho, rotulo);
+  if (existente) {
+    if (existente.isSymbolicLink() || !existente.isDirectory()) {
+      throw erroExecutor(
+        `${rotulo} precisa ser um diretório regular.`,
+        "Confira o caminho antes de repetir.",
+      );
+    }
+    const versoes = exigirDiretorioCanonico(caminho, rotulo);
+    if (versoes.mode & 0o022) {
+      throw erroExecutor(
+        `${rotulo} não pode permitir escrita para grupo ou outros.`,
+        "Ajuste as permissões do diretório e repita.",
+      );
+    }
+    return false;
+  }
+  try {
+    fs.mkdirSync(caminho, { mode: 0o755 });
+    fs.chmodSync(caminho, 0o755);
+  } catch {
+    throw erroExecutor(
+      `Não foi possível criar ${rotulo}.`,
+      "Confira a permissão do diretório pai e o espaço em disco.",
+    );
+  }
+  exigirDiretorioCanonico(caminho, rotulo);
+  return true;
+}
+
+function snapshotCron(ctx) {
+  const caminho = ctx.caminhos.cronFrequenciapp;
+  const info = lstatSeguro(caminho, "o cron do FrequenciApp");
+  if (!info) return "ausente";
+  if (info.isSymbolicLink() || !info.isFile()) {
+    throw erroExecutor(
+      "O cron do FrequenciApp precisa ser um arquivo regular.",
+      "Confira /etc/cron.d/frequenciapp antes de repetir.",
+    );
+  }
+  try {
+    return sha256Arquivo(caminho);
+  } catch {
+    throw erroExecutor(
+      "Não foi possível conferir o cron do FrequenciApp.",
+      "Confira a permissão de /etc/cron.d/frequenciapp.",
+    );
+  }
+}
+
+function adquirirTravaManutencao(ctx, caminho) {
+  if (typeof ctx.deps?.adquirirTravaManutencao === "function") {
+    return ctx.deps.adquirirTravaManutencao(caminho);
+  }
+  const existente = lstatSeguro(caminho, "a trava de manutenção");
+  if (existente?.isSymbolicLink() || (existente && !existente.isFile())) {
+    throw erroExecutor(
+      "A trava de manutenção precisa ser um arquivo regular.",
+      "Remova links simbólicos do caminho da trava.",
+    );
+  }
+  if ((existente?.mode ?? 0) & 0o077) {
+    throw erroExecutor(
+      "A trava de manutenção precisa ter permissões privadas.",
+      "Ajuste o modo do arquivo da trava para 600.",
+    );
+  }
+  let descritor;
+  try {
+    descritor = fs.openSync(caminho, fs.constants.O_CREAT | fs.constants.O_RDWR, 0o600);
+    fs.fchmodSync(descritor, 0o600);
+  } catch {
+    throw erroExecutor(
+      "Não foi possível abrir a trava de manutenção.",
+      "Confira o diretório da trava e a permissão de root.",
+    );
+  }
+  const resultado = spawnSync("flock", ["-w", "30", "-x", String(descritor)], {
+    encoding: "utf8",
+    timeout: 40000,
+    stdio: (() => {
+      const lista = ["ignore", "ignore", "pipe"];
+      while (lista.length < descritor) lista.push("ignore");
+      lista[descritor] = descritor;
+      return lista;
+    })(),
+  });
+  if (resultado.error?.code === "ENOENT") {
+    try {
+      fs.closeSync(descritor);
+    } catch {}
+    throw erroExecutor(
+      "O utilitário flock não foi encontrado.",
+      "Instale util-linux e repita o comando.",
+    );
+  }
+  if (resultado.status === 1) {
+    try {
+      fs.closeSync(descritor);
+    } catch {}
+    throw erroExecutor(
+      "A trava dos comandos de manutenção está ocupada.",
+      "Aguarde a operação em andamento e repita o comando.",
+    );
+  }
+  if (resultado.status !== 0) {
+    try {
+      fs.closeSync(descritor);
+    } catch {}
+    throw erroExecutor(
+      "Não foi possível adquirir a trava dos comandos de manutenção.",
+      "Confira permissão e disponibilidade do flock.",
+    );
+  }
+  return {
+    liberar() {
+      try {
+        fs.closeSync(descritor);
+      } catch {}
+    },
+  };
+}
+
+export function executarParExecutor(ctx, opcoes = {}) {
+  const somenteConfig = Boolean(opcoes.somenteConfig);
+  const simular = Boolean(ctx.simular || opcoes.simular);
+  const caminhos = caminhosExecutor(ctx.raiz);
+  const avisos = [];
+  const acoes = [];
+  let estagio = null;
+  let trava = null;
+  let baseCriada = false;
+  let versoesCriada = false;
+  try {
+    const ambiente = lerAmbienteInstalacao(ctx);
+    const parAtivo = lerParAtivo(ctx);
+    if (somenteConfig && !parAtivo) {
+      throw erroExecutor(
+        "Não há par ativo para gerar somente a configuração.",
+        "Publique o par completo antes de usar --somente-config.",
+      );
+    }
+    const configuracao = montarConfiguracaoManutencao(ctx, {
+      ambiente,
+      base: parAtivo ? parAtivo.configuracao : null,
+    });
+    let revisao;
+    let binarioBytes;
+    let binarioSha;
+    if (somenteConfig) {
+      revisao = parAtivo.manifesto.revisao;
+      binarioBytes = fs.readFileSync(parAtivo.binarioCaminho);
+      binarioSha = hashConteudo(binarioBytes);
+      if (binarioSha !== parAtivo.manifesto.binario.sha256) {
+        throw erroExecutor(
+          "O binário do par ativo diverge do manifesto.",
+          "Preserve o par anterior e revise o diretório de versões.",
+        );
+      }
+      acoes.push(acao("Reutiliza o binário do par ativo sem recompilar", null, false));
+    } else {
+      revisao = resolverRevisaoCheckout(ctx, !simular);
+    }
+    const configBytes = Buffer.from(serializarJson(configuracao));
+    const configSha = hashConteudo(configBytes);
+    if (simular) {
+      const detalhes = {
+        simulado: true,
+        revisao,
+        somenteConfig,
+        diretorioCompose: configuracao.diretorioCompose,
+        projeto: configuracao.projeto,
+        servicoBanco: configuracao.servicoBanco,
+        arquivosCompose: configuracao.arquivosCompose,
+        idPrevisto: somenteConfig ? idVersao(revisao, binarioSha, configSha) : null,
+        configuracao,
+      };
+      acoes.push(
+        acao("Simula a publicação do par versionado do executor sem alterar o host", null, false),
+      );
+      return { acoes, avisos, detalhes };
+    }
+    const cronInicial = snapshotCron(ctx);
+    if (!somenteConfig) {
+      binarioBytes = compilarExecutor(ctx, revisao, arquiteturaGo(ctx));
+      binarioSha = hashConteudo(binarioBytes);
+      acoes.push(
+        acao(
+          "Compila o executor na revisão exata em contêiner Go pinado, sem rede e sem socket Docker",
+          null,
+          true,
+        ),
+      );
+    }
+    const versaoId = idVersao(revisao, binarioSha, configSha);
+    const versaoDir = path.join(caminhos.versoes, versaoId);
+    let existente = lstatSeguro(versaoDir, "O diretório de versão do executor");
+    if (existente) {
+      if (existente.isSymbolicLink() || !existente.isDirectory()) {
+        throw erroExecutor(
+          "O diretório de versão do executor não é um diretório regular.",
+          "Confira /opt/frequenciapp-executor/versoes.",
+        );
+      }
+      validarVersaoPublicada(versaoDir, revisao, binarioSha, configSha);
+      acoes.push(acao("Reutiliza a versão já publicada e íntegra do par do executor", null, false));
+    } else {
+      baseCriada = garantirDiretorioExecutor(caminhos.base, "O diretório do executor");
+      versoesCriada = garantirDiretorioExecutor(
+        caminhos.versoes,
+        "O diretório de versões do executor",
+      );
+      try {
+        estagio = fs.mkdtempSync(path.join(caminhos.versoes, `.staging-${versaoId}-`));
+        fs.chmodSync(estagio, 0o700);
+      } catch {
+        throw erroExecutor(
+          "Não foi possível preparar o diretório de staging do executor.",
+          "Confira o espaço em disco e a permissão do diretório de versões.",
+        );
+      }
+      const binarioEstagio = path.join(estagio, NOME_BINARIO_EXECUTOR);
+      const configEstagio = path.join(estagio, NOME_CONFIG_EXECUTOR);
+      const manifestoEstagio = path.join(estagio, NOME_MANIFESTO_EXECUTOR);
+      escreverArquivoSincrono(binarioEstagio, binarioBytes, 0o555);
+      escreverArquivoSincrono(configEstagio, configBytes, 0o600);
+      const manifesto = manifestoEsperado(revisao, binarioSha, configSha);
+      escreverArquivoSincrono(manifestoEstagio, Buffer.from(serializarJson(manifesto)), 0o600);
+      try {
+        sincronizarDiretorio(estagio, { estrita: true });
+      } catch {
+        throw erroExecutor(
+          "Não foi possível sincronizar o diretório de staging do executor.",
+          "Confira o sistema de arquivos e repita o comando.",
+        );
+      }
+      validarParCandidato(ctx, binarioEstagio, configEstagio, revisao);
+      acoes.push(
+        acao(
+          "Prepara e valida o par candidato em diretório versionado, sem sobrescrever versões anteriores",
+          null,
+          true,
+        ),
+      );
+    }
+    if (snapshotCron(ctx) !== cronInicial) {
+      throw erroExecutor(
+        "O arquivo de cron mudou durante a preparação do executor.",
+        "Nada foi ativado; confira a agenda e repita o comando.",
+      );
+    }
+    trava = adquirirTravaManutencao(ctx, configuracao.caminhoTrava);
+    if (snapshotCron(ctx) !== cronInicial) {
+      throw erroExecutor(
+        "O arquivo de cron mudou durante a publicação do executor.",
+        "Nada foi ativado; confira a agenda e repita o comando.",
+      );
+    }
+    existente = lstatSeguro(versaoDir, "O diretório de versão do executor");
+    if (existente) {
+      if (existente.isSymbolicLink() || !existente.isDirectory()) {
+        throw erroExecutor(
+          "O diretório de versão do executor não é um diretório regular.",
+          "Confira /opt/frequenciapp-executor/versoes.",
+        );
+      }
+      validarVersaoPublicada(versaoDir, revisao, binarioSha, configSha);
+      if (estagio) {
+        try {
+          fs.rmSync(estagio, { recursive: true, force: true });
+        } catch {}
+        estagio = null;
+      }
+    } else {
+      if (!estagio) {
+        throw erroExecutor(
+          "O staging do par candidato não está disponível para publicação.",
+          "Repita o comando para preparar a versão.",
+        );
+      }
+      try {
+        fs.renameSync(estagio, versaoDir);
+        estagio = null;
+        sincronizarDiretorio(caminhos.versoes, { estrita: true });
+      } catch {
+        throw erroExecutor(
+          "Não foi possível publicar o diretório versionado do executor.",
+          "Confira o espaço em disco e a permissão do diretório de versões.",
+        );
+      }
+      acoes.push(acao("Publica a versão do par no diretório de versões", null, true));
+    }
+    validarVersaoPublicada(versaoDir, revisao, binarioSha, configSha);
+    const infoAtual = lstatSeguro(caminhos.atual, "a referência atual do executor");
+    if (infoAtual && !infoAtual.isSymbolicLink()) {
+      throw erroExecutor(
+        "A referência atual do executor precisa ser um link simbólico.",
+        "Preserve o diretório de versões e revise o caminho atual.",
+      );
+    }
+    let alvoAnterior = null;
+    try {
+      alvoAnterior = fs.readlinkSync(caminhos.atual);
+    } catch {
+      alvoAnterior = null;
+    }
+    const alvoRelativo = path.join("versoes", versaoId);
+    let semMudancas = alvoAnterior === alvoRelativo;
+    if (alvoAnterior !== alvoRelativo) {
+      const temporario = path.join(
+        caminhos.base,
+        `.atual.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`,
+      );
+      try {
+        fs.symlinkSync(alvoRelativo, temporario);
+        fs.renameSync(temporario, caminhos.atual);
+      } catch {
+        try {
+          fs.unlinkSync(temporario);
+        } catch {}
+        throw erroExecutor(
+          "Não foi possível trocar a referência atual do executor.",
+          "Confira o diretório do executor e tente novamente.",
+        );
+      }
+      try {
+        sincronizarDiretorio(caminhos.base, { estrita: true });
+      } catch {
+        throw erroExecutor(
+          "A referência atual foi trocada, mas o diretório pai não foi sincronizado.",
+          "Confira o par ativo e o estado do sistema de arquivos antes de repetir.",
+        );
+      }
+      acoes.push(
+        acao(
+          "Publica o par sob a trava comum, troca o symlink atual com rename e sincroniza o diretório pai",
+          null,
+          true,
+        ),
+      );
+      semMudancas = false;
+    }
+    if (snapshotCron(ctx) !== cronInicial) {
+      throw erroExecutor(
+        "O arquivo de cron mudou durante a troca do par do executor.",
+        "Confira a agenda e o par ativo antes de repetir.",
+      );
+    }
+    acoes.push(acao("Confere que o arquivo e o hash do cron permaneceram intactos", null, false));
+    if (semMudancas) {
+      acoes.push(acao("O par ativo já correspondia à versão validada", null, false));
+    }
+    return {
+      acoes,
+      avisos,
+      detalhes: {
+        revisao,
+        versaoId,
+        diretorio: versaoDir,
+        binarioSha256: binarioSha,
+        configSha256: configSha,
+        esquema: ESQUEMA_MANIFESTO_EXECUTOR,
+        anterior: alvoAnterior,
+        cronIntacto: true,
+        somenteConfig,
+        simulado: false,
+        criada: !existente,
+        semMudancas,
+        configuracao,
+      },
+    };
+  } catch (erro) {
+    if (erro instanceof ErroInstalador) throw erro;
+    throw erroExecutor(
+      "Não foi possível publicar o par versionado do executor.",
+      "Confira o espaço em disco, a permissão dos diretórios e o estado do host.",
+    );
+  } finally {
+    if (estagio) {
+      try {
+        fs.rmSync(estagio, { recursive: true, force: true });
+      } catch {}
+    }
+    if (trava) {
+      try {
+        trava.liberar();
+      } catch {}
+    }
+    if (versoesCriada) {
+      try {
+        if (fs.readdirSync(caminhos.versoes).length === 0) fs.rmdirSync(caminhos.versoes);
+      } catch {}
+    }
+    if (baseCriada) {
+      try {
+        if (fs.readdirSync(caminhos.base).length === 0) fs.rmdirSync(caminhos.base);
+      } catch {}
+    }
+  }
+}
+
+export function configuracaoAtualExecutor(ctx) {
+  try {
+    const par = lerParAtivo(ctx);
+    if (!par) return null;
+    return {
+      diretorio: par.diretorio,
+      binario: par.binarioCaminho,
+      config: par.configCaminho,
+      manifesto: path.join(par.diretorio, NOME_MANIFESTO_EXECUTOR),
+      revisao: par.manifesto.revisao,
+    };
+  } catch {
+    return null;
+  }
+}

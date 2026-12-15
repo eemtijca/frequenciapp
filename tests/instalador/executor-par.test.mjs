@@ -1,0 +1,925 @@
+// Testa configuração pt-BR, build pinado, publicação atômica e operação do executor.
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, describe, it } from "node:test";
+import { principal } from "../../scripts/instalador/cli.mjs";
+import { ErroInstalador } from "../../scripts/instalador/json.mjs";
+import {
+  IMAGEM_GO_PINADA,
+  caminhosExecutor,
+  configuracaoAtualExecutor,
+  executarParExecutor,
+  montarConfiguracaoManutencao,
+} from "../../scripts/instalador/manutencao-executor.mjs";
+import { caminhosOperacao } from "../../scripts/instalador/passos/contexto.mjs";
+
+const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+const OUTRO_COMMIT = "fedcba9876543210fedcba9876543210fedcba98";
+const AGORA = "2026-12-15T12:00:00Z";
+const DIRETORIOS = [];
+
+function temporario() {
+  const diretorio = fs.mkdtempSync(path.join(os.tmpdir(), "frequenciapp-executor-"));
+  DIRETORIOS.push(diretorio);
+  return diretorio;
+}
+
+function escrever(caminho, conteudo, modo = 0o600) {
+  fs.mkdirSync(path.dirname(caminho), { recursive: true });
+  fs.writeFileSync(caminho, conteudo);
+  fs.chmodSync(caminho, modo);
+}
+
+function hash(bytes) {
+  return crypto.createHash("sha256").update(bytes).digest("hex");
+}
+
+function elf(machine = 62) {
+  const bytes = Buffer.alloc(64);
+  bytes[0] = 0x7f;
+  bytes[1] = 0x45;
+  bytes[2] = 0x4c;
+  bytes[3] = 0x46;
+  bytes[4] = 2;
+  bytes[5] = 1;
+  bytes.writeUInt16LE(machine, 18);
+  return bytes;
+}
+
+function cenarios(extras = {}) {
+  return {
+    imagemPresente: true,
+    pullFalha: false,
+    buildFalha: false,
+    maquinaElf: 62,
+    versaoRevisao: null,
+    versaoFalha: false,
+    comandos: ["situacao", "backup", "verificar", "restaurar", "validar-config", "versao"],
+    validarFalha: false,
+    situacaoFalha: false,
+    gitSujo: false,
+    gitCommit: COMMIT,
+    travaFalha: false,
+    mutarCronNoBuild: false,
+    ...extras,
+  };
+}
+
+function prepararRaiz(extras = {}) {
+  const raiz = temporario();
+  const caminhos = caminhosOperacao(raiz, { diretorioFonte: "/opt/frequenciapp" }, true);
+  caminhos.lockDir = path.join(raiz, "var/lock/frequenciapp");
+  for (const [caminho, modo] of [
+    [caminhos.configDir, 0o700],
+    [caminhos.estadoDir, 0o700],
+    [caminhos.backupDir, 0o700],
+    [caminhos.backupBancoDir, 0o700],
+    [caminhos.lockDir, 0o700],
+    [caminhos.logDir, 0o750],
+    [caminhos.appDir, 0o755],
+    [path.join(raiz, "etc/cron.d"), 0o755],
+    [path.join(raiz, "etc/logrotate.d"), 0o755],
+  ]) {
+    fs.mkdirSync(caminho, { recursive: true });
+    fs.chmodSync(caminho, modo);
+  }
+  const arquivos = extras.arquivos ?? [
+    "compose.yml",
+    "compose.servidor.yml",
+    "compose.servidor-caddy.yml",
+  ];
+  for (const arquivo of arquivos) {
+    escrever(path.join(caminhos.appDir, arquivo), "services: {}\n", 0o644);
+  }
+  escrever(path.join(caminhos.appDir, "manutencao/go.mod"), "module exemplo/manutencao\n", 0o644);
+  escrever(
+    caminhos.appEnv,
+    ["POSTGRES_DB=frequencia", "POSTGRES_USER=frequencia", ""].join("\n"),
+    0o600,
+  );
+  const ageKey = path.join(caminhos.configDir, "age.txt");
+  escrever(ageKey, "# destinatário sintético\nage1teste000000000000000000\n", 0o600);
+  const rclone = path.join(caminhos.configDir, "rclone.conf");
+  escrever(rclone, "[destino]\ntype = local\n", 0o600);
+  const opsLinhas = [
+    "PROXY_TIPO=caddy",
+    "COMPOSE_PROJECT_NAME=frequenciapp",
+    `BACKUP_BANCO_DIR=${caminhos.backupBancoDir}`,
+    `SERVIDOR_LOCK_DIR=${caminhos.lockDir}`,
+    "BACKUP_CRIPTOGRAFIA=age",
+    `BACKUP_AGE_DESTINATARIOS=${ageKey}`,
+    "BACKUP_REMOTO=destino:copias/banco",
+    `BACKUP_RCLONE_CONFIG=${rclone}`,
+    "ATUALIZAR_HABILITADO=false",
+    "ATUALIZAR_MODO=auto",
+    "ATUALIZAR_REF=origin/main",
+    "ATUALIZAR_PERMITIR_MIGRACOES=false",
+    "ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE=false",
+    "APP_IMAGEM_REPOSITORIO=ghcr.io/escola/frequenciapp",
+    ...(extras.ops ?? []),
+  ];
+  escrever(caminhos.opsEnv, `${opsLinhas.join("\n")}\n`, 0o600);
+  const cron = path.join(raiz, "etc/cron.d/frequenciapp");
+  if (extras.cron !== undefined) escrever(cron, extras.cron, 0o644);
+  return { raiz, caminhos };
+}
+
+function criarDeps({
+  raiz,
+  cenario = cenarios(),
+  chamadas = [],
+  validacoes = [],
+  revisoes = new Map(),
+}) {
+  const deps = {
+    raiz,
+    uid: () => 0,
+    agora: () => AGORA,
+    detectarBasico: () => ({
+      distro: "ubuntu",
+      versaoDistro: "26.04",
+      codename: "sintetico",
+      familia: "debian",
+      tier: 1,
+      gerenciador: "apt",
+      iniciador: "systemd",
+      iniciadorOrigem: "sistema",
+      arquitetura: "amd64",
+      firewall: "nenhum",
+      selinux: "ausente",
+      apparmor: "ausente",
+    }),
+    adquirirTravaManutencao: (caminho) => {
+      chamadas.push({ comando: "trava", argumentos: [caminho], opcoes: {} });
+      if (cenario.travaFalha) {
+        throw new ErroInstalador(
+          "E_VALIDACAO",
+          "A trava dos comandos de manutenção está ocupada.",
+          {
+            dica: "Aguarde a operação em andamento.",
+          },
+        );
+      }
+      return { liberar() {} };
+    },
+    executar: (comando, argumentos = [], opcoes = {}) => {
+      chamadas.push({ comando, argumentos, opcoes });
+      return simular(
+        { raiz, cenario, chamadas, validacoes, revisoes },
+        comando,
+        argumentos,
+        opcoes,
+      );
+    },
+  };
+  return { deps, chamadas, validacoes, revisoes };
+}
+
+function ok(stdout = "") {
+  return { status: 0, stdout, stderr: "", erro: null };
+}
+
+function falha(stderr = "") {
+  return { status: 1, stdout: "", stderr, erro: null };
+}
+
+function respostaJson(comando, dados = {}) {
+  return ok(
+    `${JSON.stringify({
+      esquema: 1,
+      ok: true,
+      comando,
+      codigo: 0,
+      motivo: "ok",
+      mensagem: "ok",
+      dados,
+    })}\n`,
+  );
+}
+
+function simular(contexto, comando, argumentos) {
+  const { raiz, cenario, validacoes, revisoes } = contexto;
+  const nome = path.basename(String(comando));
+  if (nome === "docker") {
+    if (argumentos[0] === "image" && argumentos[1] === "inspect") {
+      return cenario.imagemPresente ? ok("[]\n") : falha("imagem ausente");
+    }
+    if (argumentos[0] === "pull") {
+      if (cenario.pullFalha) return falha("pull recusado");
+      cenario.imagemPresente = true;
+      return ok("pulled\n");
+    }
+    if (argumentos[0] === "run") {
+      if (cenario.buildFalha) return falha("falha sintética de compilação");
+      const volumes = [];
+      for (let i = 0; i < argumentos.length; i += 1) {
+        if (argumentos[i] === "-v") volumes.push(String(argumentos[i + 1] ?? ""));
+      }
+      const saida = volumes.find((valor) => valor.endsWith(":/saida:rw"));
+      assert.ok(saida, "montagem de saída ausente");
+      const host = saida.slice(0, -":/saida:rw".length);
+      const indiceLd = argumentos.indexOf("-ldflags");
+      const ld = indiceLd >= 0 ? String(argumentos[indiceLd + 1] ?? "") : "";
+      const revisao = /-X main\.revisao=([a-f0-9]{40}|[a-f0-9]{64})/.exec(ld)?.[1] ?? "";
+      const destino = path.join(host, "frequenciapp-manutencao");
+      fs.writeFileSync(destino, elf(cenario.maquinaElf), { mode: 0o755 });
+      fs.chmodSync(destino, 0o755);
+      revisoes.set(destino, revisao);
+      if (cenario.mutarCronNoBuild) {
+        const cron = path.join(raiz, "etc/cron.d/frequenciapp");
+        fs.mkdirSync(path.dirname(cron), { recursive: true });
+        fs.appendFileSync(cron, "# alterado durante o build\n");
+      }
+      return ok("");
+    }
+    return ok("");
+  }
+  if (nome === "git") {
+    if (argumentos.includes("--is-inside-work-tree")) return ok("true\n");
+    if (argumentos.some((item) => item.includes("HEAD^{commit}"))) {
+      return ok(`${cenario.gitCommit}\n`);
+    }
+    if (argumentos.includes("status")) {
+      return cenario.gitSujo ? ok(" M manutencao/cmd/main.go\n") : ok("");
+    }
+    return ok("");
+  }
+  if (String(comando).endsWith("frequenciapp-manutencao")) {
+    const args = argumentos;
+    if (args[0] === "versao" && args.includes("--json")) {
+      if (cenario.versaoFalha) return falha("versão recusada");
+      const revisao = cenario.versaoRevisao ?? revisoes.get(String(comando)) ?? COMMIT;
+      return respostaJson("versao", {
+        versao: "0.2.0-dev",
+        revisao,
+        esquema: 1,
+        go: "go1.26.11",
+        comandos: cenario.comandos,
+      });
+    }
+    if (args[0] === "validar-config" && args.includes("--json")) {
+      if (cenario.validarFalha) return falha("configuração inválida");
+      validacoes.push({ comando: args[0], config: args[args.indexOf("--config") + 1] });
+      return respostaJson("validar-config", { config: args[args.indexOf("--config") + 1] });
+    }
+    if (args[0] === "situacao" && args.includes("--json")) {
+      if (cenario.situacaoFalha) return falha("situação recusada");
+      validacoes.push({ comando: args[0], config: args[args.indexOf("--config") + 1] });
+      return respostaJson("situacao", { quantidade: 0 });
+    }
+  }
+  return ok("");
+}
+
+function executarCli(argv, deps) {
+  let stdout = "";
+  let stderr = "";
+  const codigo = principal(
+    argv,
+    {
+      stdout: { write: (texto) => (stdout += texto) },
+      stderr: { write: (texto) => (stderr += texto) },
+    },
+    deps,
+  );
+  let json = null;
+  try {
+    json = JSON.parse(stdout);
+  } catch {
+    json = null;
+  }
+  return { codigo, stdout, stderr, json };
+}
+
+function argumentosExecutor(extras = []) {
+  return ["executor", "--json", "--modo-teste", "--sim", "--ref", COMMIT, ...extras];
+}
+
+function publicarInicial({ raiz, cenario = cenarios(), extras = [] } = {}) {
+  const chamadas = [];
+  const validacoes = [];
+  const revisoes = new Map();
+  const { deps } = criarDeps({ raiz, cenario, chamadas, validacoes, revisoes });
+  const resultado = executarCli(argumentosExecutor(extras), deps);
+  assert.equal(resultado.codigo, 0, resultado.stderr || JSON.stringify(resultado.json?.erros));
+  return { resultado, chamadas, validacoes, revisoes, deps };
+}
+
+function estadoAtivo(raiz) {
+  const caminhos = caminhosExecutor(raiz);
+  const diretorio = fs.realpathSync(caminhos.atual);
+  return {
+    caminhos,
+    diretorio,
+    versaoId: path.basename(diretorio),
+    manifesto: JSON.parse(fs.readFileSync(path.join(diretorio, "manifesto.json"), "utf8")),
+    config: JSON.parse(fs.readFileSync(path.join(diretorio, "manutencao.json"), "utf8")),
+  };
+}
+
+function criarParAtivoSintetico(raiz, { comandos, versaoFalha, revisao = COMMIT } = {}) {
+  const caminhos = caminhosExecutor(raiz);
+  const versaoId = `${revisao}-sintetico0000000`;
+  const diretorio = path.join(caminhos.versoes, versaoId);
+  fs.mkdirSync(diretorio, { recursive: true, mode: 0o755 });
+  fs.chmodSync(diretorio, 0o755);
+  const binario = Buffer.from("#!/bin/sh\necho binario ativo\n");
+  const config = Buffer.from(`${JSON.stringify({ esquema: 1 }, null, 2)}\n`);
+  escrever(path.join(diretorio, "frequenciapp-manutencao"), binario, 0o555);
+  escrever(path.join(diretorio, "manutencao.json"), config, 0o600);
+  const manifesto = {
+    esquema: 1,
+    revisao,
+    binario: { arquivo: "frequenciapp-manutencao", sha256: hash(binario) },
+    config: { arquivo: "manutencao.json", sha256: hash(config) },
+  };
+  escrever(
+    path.join(diretorio, "manifesto.json"),
+    `${JSON.stringify(manifesto, null, 2)}\n`,
+    0o600,
+  );
+  fs.mkdirSync(caminhos.base, { recursive: true, mode: 0o755 });
+  fs.symlinkSync(path.join("versoes", versaoId), caminhos.atual);
+  return {
+    diretorio,
+    versaoId,
+    binario: path.join(diretorio, "frequenciapp-manutencao"),
+    comandos,
+    versaoFalha,
+  };
+}
+
+function opcoesContextoConfiguracao(raiz, caminhos, configuracao = {}, definidos = new Set()) {
+  return {
+    raiz,
+    caminhos,
+    configuracao,
+    definidos,
+    estado: { canal: "release", tag: "" },
+    deteccao: { arquitetura: "amd64" },
+    opcoes: { booleanos: new Map(), booleanas: new Set(), valores: new Map() },
+    ambienteBase: { PATH: process.env.PATH ?? "", HOME: "/tmp", TMPDIR: "/tmp" },
+  };
+}
+
+after(() => {
+  for (const diretorio of DIRETORIOS) fs.rmSync(diretorio, { recursive: true, force: true });
+});
+
+describe("configuração pt-BR do executor", () => {
+  it("mapeia o ambiente legado, composição efetiva, cifra age e atualização", () => {
+    const { raiz, caminhos } = prepararRaiz({
+      arquivos: [
+        "compose.yml",
+        "compose.servidor.yml",
+        "compose.servidor-nginx.yml",
+        "compose.observabilidade.yml",
+        "compose.fila.yml",
+      ],
+      ops: [
+        "PROXY_TIPO=nginx",
+        "OBSERVABILIDADE_HABILITADA=true",
+        "FILA_HABILITADA=true",
+        "COMPOSE_PROJECT_NAME=escola",
+        "SERVIDOR_SERVICO_DB=postgres",
+        "ATUALIZAR_HABILITADO=true",
+        "ATUALIZAR_MODO=main",
+        "ATUALIZAR_REF=origin/producao",
+        "ATUALIZAR_PERMITIR_MIGRACOES=true",
+        "ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE=true",
+        "APP_IMAGEM_REPOSITORIO=ghcr.io/escola/app:v9.9.9",
+      ],
+    });
+    escrever(
+      caminhos.appEnv,
+      "POSTGRES_DB=escola_db\nPOSTGRES_USER=coord\nPOSTGRES_PASSWORD=sintetica\n",
+      0o600,
+    );
+    const ctx = opcoesContextoConfiguracao(raiz, caminhos, { tag: "" });
+    ctx.estado = { canal: "main", tag: "v1.2.3" };
+    const config = montarConfiguracaoManutencao(ctx, { ambiente: undefined, base: null });
+    assert.deepEqual(Object.keys(config).sort(), [
+      "arquivoEnvCompose",
+      "arquivoEnvOperacao",
+      "arquivoRclone",
+      "arquivosCompose",
+      "atualizacao",
+      "caminhoTrava",
+      "cifra",
+      "diretorioBackup",
+      "diretorioCompose",
+      "diretorioEstado",
+      "esquema",
+      "nomeBanco",
+      "projeto",
+      "remoto",
+      "servicoBanco",
+      "usuarioBanco",
+      "usuarioRestauracao",
+    ]);
+    assert.equal(config.diretorioCompose, caminhos.appDir);
+    assert.deepEqual(config.arquivosCompose, [
+      "compose.yml",
+      "compose.servidor.yml",
+      "compose.servidor-nginx.yml",
+      "compose.observabilidade.yml",
+      "compose.fila.yml",
+    ]);
+    assert.equal(config.projeto, "escola");
+    assert.equal(config.servicoBanco, "postgres");
+    assert.equal(config.nomeBanco, "escola_db");
+    assert.equal(config.usuarioBanco, "coord");
+    assert.equal(config.usuarioRestauracao, "coord_restauracao");
+    assert.equal(config.diretorioEstado, path.join(caminhos.estadoDir, "manutencao"));
+    assert.equal(config.caminhoTrava, path.join(caminhos.lockDir, "manutencao.lock"));
+    assert.equal(config.remoto, "destino:copias/banco");
+    assert.equal(config.arquivoRclone, path.join(caminhos.configDir, "rclone.conf"));
+    assert.deepEqual(config.cifra, {
+      tipo: "age",
+      destinatario: "age1teste000000000000000000",
+    });
+    assert.deepEqual(config.atualizacao, {
+      habilitada: true,
+      canal: "main",
+      release: "v1.2.3",
+      referenciaMain: "origin/producao",
+      permitirMigracoes: true,
+      imagem: "ghcr.io/escola/app",
+    });
+  });
+
+  it("mapeia gpg, destinatários e remove tag da imagem", () => {
+    const { raiz, caminhos } = prepararRaiz({
+      ops: [
+        "BACKUP_CRIPTOGRAFIA=gpg",
+        "BACKUP_GPG_DESTINATARIO=abcdef0123456789abcdef0123456789abcdef01",
+        "BACKUP_REMOTO=",
+        "ATUALIZAR_MODO=auto",
+      ],
+    });
+    escrever(
+      path.join(caminhos.configDir, "backup-publica.asc"),
+      "-----BEGIN PGP PUBLIC KEY BLOCK-----\n",
+      0o600,
+    );
+    const ctx = opcoesContextoConfiguracao(raiz, caminhos);
+    const config = montarConfiguracaoManutencao(ctx, { base: null });
+    assert.deepEqual(config.cifra, {
+      tipo: "gpg",
+      destinatario: "ABCDEF0123456789ABCDEF0123456789ABCDEF01",
+      arquivoChavePublica: path.join(caminhos.configDir, "backup-publica.asc"),
+    });
+    assert.equal(config.remoto, "");
+    assert.equal(config.arquivoRclone, path.join(caminhos.configDir, "rclone.conf"));
+    assert.equal(config.atualizacao.canal, "release");
+    assert.equal(config.atualizacao.imagem, "ghcr.io/escola/frequenciapp");
+  });
+
+  it("mapeia auto pelo canal registrado e recusa destinatários sem age1", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const ctx = opcoesContextoConfiguracao(raiz, caminhos);
+    ctx.estado = { canal: "main", tag: "" };
+    const config = montarConfiguracaoManutencao(ctx, { base: null });
+    assert.equal(config.atualizacao.canal, "main");
+    fs.writeFileSync(path.join(caminhos.configDir, "age.txt"), "chave-invalida\n");
+    assert.throws(() => montarConfiguracaoManutencao(ctx, { base: null }), /age1/);
+  });
+
+  it("recusa lista Compose explícita sem overlay obrigatório", () => {
+    const { raiz, caminhos } = prepararRaiz({
+      arquivos: [
+        "compose.yml",
+        "compose.servidor.yml",
+        "compose.servidor-caddy.yml",
+        "compose.observabilidade.yml",
+      ],
+      ops: [
+        "COMPOSE_ARQUIVOS=compose.yml:compose.servidor.yml:compose.servidor-caddy.yml",
+        "OBSERVABILIDADE_HABILITADA=true",
+      ],
+    });
+    const ctx = opcoesContextoConfiguracao(raiz, caminhos);
+    assert.throws(
+      () => montarConfiguracaoManutencao(ctx, { base: null }),
+      /compose\.observabilidade\.yml/,
+    );
+  });
+});
+
+describe("build e publicação do executor", () => {
+  it("compila na imagem pinada, valida o par e publica sem tocar o cron", () => {
+    const cronAnterior = "# cron anterior sintético\n";
+    const { raiz, caminhos } = prepararRaiz({ cron: cronAnterior });
+    const cenario = cenarios({ imagemPresente: false });
+    const chamadas = [];
+    const validacoes = [];
+    const revisoes = new Map();
+    const deps = criarDeps({ raiz, cenario, chamadas, validacoes, revisoes }).deps;
+    const resultado = executarCli(
+      argumentosExecutor([
+        "--habilitar-atualizacoes",
+        "--canal-atualizacao",
+        "main",
+        "--permitir-instavel",
+      ]),
+      deps,
+    );
+    assert.equal(resultado.codigo, 0, resultado.stderr || JSON.stringify(resultado.json?.erros));
+    assert.equal(resultado.json.comando, "executor");
+    assert.equal(resultado.json.ok, true);
+    assert.equal(resultado.json.etapas[0].detalhes.revisao, COMMIT);
+    assert.equal(resultado.json.etapas[0].detalhes.cronIntacto, true);
+    assert.equal(resultado.json.etapas[0].detalhes.simulado, false);
+
+    const pull = chamadas.find(
+      ({ comando, argumentos }) => comando === "docker" && argumentos[0] === "pull",
+    );
+    assert.ok(pull);
+    assert.deepEqual(pull.argumentos, ["pull", IMAGEM_GO_PINADA]);
+    const build = chamadas.find(
+      ({ comando, argumentos }) => comando === "docker" && argumentos[0] === "run",
+    );
+    assert.ok(build);
+    const args = build.argumentos;
+    assert.equal(args[args.indexOf("--network") + 1], "none");
+    assert.equal(args[args.indexOf("--cap-drop") + 1], "ALL");
+    assert.equal(args[args.indexOf("--security-opt") + 1], "no-new-privileges");
+    assert.ok(args.includes("--read-only"));
+    assert.ok(args.includes("--pull"));
+    assert.equal(args[args.indexOf("--pull") + 1], "never");
+    assert.equal(args.at(-1), "./cmd/frequenciapp-manutencao");
+    assert.ok(args.includes("-trimpath"));
+    assert.ok(args.includes("-buildvcs=false"));
+    assert.equal(args[args.indexOf("-ldflags") + 1], `-X main.revisao=${COMMIT}`);
+    assert.equal(args[args.indexOf("-e", 0) + 1], "CGO_ENABLED=0");
+    for (const env of [
+      "CGO_ENABLED=0",
+      "GOOS=linux",
+      "GOARCH=amd64",
+      "GOENV=off",
+      "GOPROXY=off",
+      "GOSUMDB=off",
+      "GOTOOLCHAIN=local",
+      "GOWORK=off",
+    ]) {
+      assert.ok(args.includes(env), `ambiente ausente: ${env}`);
+    }
+    const modulo = path.join(caminhos.appDir, "manutencao");
+    assert.ok(args.includes(`${modulo}:/src:ro`));
+    const saida = args.find((valor) => String(valor).endsWith(":/saida:rw"));
+    assert.ok(saida);
+    assert.equal(String(saida).includes("/var/run/docker.sock"), false);
+    assert.equal(JSON.stringify(chamadas).includes("docker.sock"), false);
+    assert.ok(validacoes.length >= 2);
+    assert.equal(fs.readFileSync(path.join(raiz, "etc/cron.d/frequenciapp"), "utf8"), cronAnterior);
+
+    const ativo = estadoAtivo(raiz);
+    assert.equal(ativo.versaoId, resultado.json.etapas[0].detalhes.versaoId);
+    assert.equal(ativo.manifesto.revisao, COMMIT);
+    assert.equal(ativo.config.diretorioCompose, caminhos.appDir);
+    assert.equal(ativo.config.atualizacao.habilitada, true);
+    assert.equal(ativo.config.atualizacao.canal, "main");
+    assert.equal(fs.statSync(path.join(ativo.diretorio, "manutencao.json")).mode & 0o777, 0o600);
+    assert.equal(
+      fs.statSync(path.join(ativo.diretorio, "frequenciapp-manutencao")).mode & 0o111,
+      0o111,
+    );
+    assert.equal(fs.readlinkSync(ativo.caminhos.atual), path.join("versoes", ativo.versaoId));
+    assert.equal(
+      configuracaoAtualExecutor({ raiz }).config,
+      path.join(ativo.diretorio, "manutencao.json"),
+    );
+  });
+
+  it("falha no pull sem fallback e sem publicar par", () => {
+    const { raiz } = prepararRaiz();
+    const cenario = cenarios({ imagemPresente: false, pullFalha: true });
+    const chamadas = [];
+    const deps = criarDeps({ raiz, cenario, chamadas }).deps;
+    const resultado = executarCli(argumentosExecutor(), deps);
+    assert.equal(resultado.codigo, 6);
+    assert.equal(resultado.json.codigo, "E_REDE");
+    assert.equal(
+      chamadas.some(({ comando, argumentos }) => comando === "docker" && argumentos[0] === "run"),
+      false,
+    );
+    assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+    assert.deepEqual(
+      fs.existsSync(caminhosExecutor(raiz).versoes)
+        ? fs.readdirSync(caminhosExecutor(raiz).versoes)
+        : [],
+      [],
+    );
+  });
+
+  it("recusa divergência de revisão, ELF incorreto e árvore suja sem ativar", () => {
+    for (const [ajuste, motivo] of [
+      [{ versaoRevisao: OUTRO_COMMIT }, /revisão do binário candidato/],
+      [{ maquinaElf: 183 }, /arquitetura do binário/],
+    ]) {
+      const { raiz } = prepararRaiz();
+      const chamadas = [];
+      const deps = criarDeps({ raiz, cenario: cenarios(ajuste), chamadas }).deps;
+      const resultado = executarCli(argumentosExecutor(), deps);
+      assert.equal(resultado.codigo, 7);
+      assert.match(JSON.stringify(resultado.json.erros), motivo);
+      assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+      assert.deepEqual(
+        fs.existsSync(caminhosExecutor(raiz).versoes)
+          ? fs.readdirSync(caminhosExecutor(raiz).versoes)
+          : [],
+        [],
+      );
+    }
+    const { raiz, caminhos } = prepararRaiz();
+    fs.mkdirSync(path.join(caminhos.appDir, ".git"), { recursive: true });
+    const chamadas = [];
+    const deps = criarDeps({ raiz, cenario: cenarios({ gitSujo: true }), chamadas }).deps;
+    const resultado = executarCli(argumentosExecutor(), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /alterações locais/);
+    assert.equal(
+      chamadas.some(({ comando }) => comando === "docker"),
+      false,
+    );
+  });
+
+  it("simula sem compilar nem publicar e aceita alias manutencao", () => {
+    const { raiz } = prepararRaiz();
+    const chamadas = [];
+    const deps = criarDeps({ raiz, chamadas }).deps;
+    const resultado = executarCli(
+      ["manutencao", "--json", "--modo-teste", "--simular", "--ref", COMMIT],
+      deps,
+    );
+    assert.equal(resultado.codigo, 0, resultado.stderr || JSON.stringify(resultado.json?.erros));
+    assert.equal(resultado.json.comando, "executor");
+    assert.equal(resultado.json.dry_run, true);
+    assert.equal(resultado.json.etapas[0].detalhes.simulado, true);
+    assert.equal(
+      resultado.json.etapas[0].detalhes.configuracao.diretorioCompose,
+      path.join(raiz, "opt/frequenciapp"),
+    );
+    assert.equal(
+      chamadas.some(({ comando }) => ["docker", "git", "trava"].includes(comando)),
+      false,
+    );
+    assert.equal(fs.existsSync(caminhosExecutor(raiz).base), false);
+  });
+
+  it("recusa somente configuração sem par ativo e não cria diretórios", () => {
+    const { raiz } = prepararRaiz();
+    const chamadas = [];
+    const deps = criarDeps({ raiz, chamadas }).deps;
+    const resultado = executarCli(argumentosExecutor(["--somente-config"]), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /Não há par ativo/);
+    assert.equal(fs.existsSync(caminhosExecutor(raiz).base), false);
+    assert.equal(
+      chamadas.some(({ comando }) => comando === "docker"),
+      false,
+    );
+  });
+});
+
+describe("par versionado e somente configuração", () => {
+  it("preserva versões, aplica respostas explícitas e conserva valores do operador", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const inicial = publicarInicial({ raiz });
+    const ativoInicial = estadoAtivo(raiz);
+    assert.equal(ativoInicial.config.atualizacao.habilitada, false);
+    assert.equal(ativoInicial.config.atualizacao.canal, "release");
+    assert.equal(ativoInicial.config.usuarioRestauracao, "frequencia_restauracao");
+
+    // O ambiente legado muda, mas a configuração já publicada prevalece sem
+    // escolha explícita correspondente.
+    fs.appendFileSync(
+      caminhos.opsEnv,
+      `\nBACKUP_REMOTO=outro:destino\nATUALIZAR_HABILITADO=true\nATUALIZAR_MODO=main\n`,
+    );
+    const chamadas = [];
+    const cenario = cenarios();
+    const deps = criarDeps({ raiz, cenario, chamadas }).deps;
+    const resultado = executarCli(
+      argumentosExecutor([
+        "--somente-config",
+        "--habilitar-atualizacoes",
+        "--canal-atualizacao",
+        "main",
+        "--permitir-instavel",
+        "--ref-atualizacao",
+        "origin/develop",
+      ]),
+      deps,
+    );
+    assert.equal(resultado.codigo, 0, resultado.stderr || JSON.stringify(resultado.json?.erros));
+    assert.equal(
+      chamadas.some(({ comando, argumentos }) => comando === "docker" && argumentos[0] === "run"),
+      false,
+    );
+    const ativoNovo = estadoAtivo(raiz);
+    assert.notEqual(ativoNovo.versaoId, ativoInicial.versaoId);
+    assert.equal(fs.existsSync(ativoInicial.diretorio), true);
+    assert.equal(ativoNovo.config.atualizacao.habilitada, true);
+    assert.equal(ativoNovo.config.atualizacao.canal, "main");
+    assert.equal(ativoNovo.config.atualizacao.referenciaMain, "origin/develop");
+    assert.equal(ativoNovo.config.atualizacao.release, ativoInicial.config.atualizacao.release);
+    assert.equal(ativoNovo.config.remoto, ativoInicial.config.remoto);
+    assert.equal(ativoNovo.config.cifra.destinatario, ativoInicial.config.cifra.destinatario);
+    assert.equal(ativoNovo.config.usuarioRestauracao, ativoInicial.config.usuarioRestauracao);
+    assert.equal(ativoNovo.manifesto.revisao, inicial.resultado.json.etapas[0].detalhes.revisao);
+    assert.deepEqual(
+      fs.readdirSync(caminhosExecutor(raiz).versoes).sort(),
+      [ativoInicial.versaoId, ativoNovo.versaoId].sort(),
+    );
+  });
+
+  it("migra configuração sem chave nova preservando os valores existentes", () => {
+    const { raiz } = prepararRaiz();
+    publicarInicial({ raiz });
+    const ativo = estadoAtivo(raiz);
+    const configCaminho = path.join(ativo.diretorio, "manutencao.json");
+    const migrada = { ...ativo.config, esquema: 0 };
+    delete migrada.usuarioRestauracao;
+    migrada.usuarioBanco = "coordenacao";
+    escrever(configCaminho, `${JSON.stringify(migrada, null, 2)}\n`, 0o600);
+    const manifesto = {
+      ...ativo.manifesto,
+      config: { arquivo: "manutencao.json", sha256: hash(fs.readFileSync(configCaminho)) },
+    };
+    escrever(
+      path.join(ativo.diretorio, "manifesto.json"),
+      `${JSON.stringify(manifesto, null, 2)}\n`,
+      0o600,
+    );
+    const chamadas = [];
+    const deps = criarDeps({ raiz, chamadas }).deps;
+    const resultado = executarCli(
+      argumentosExecutor(["--somente-config", "--habilitar-atualizacoes"]),
+      deps,
+    );
+    assert.equal(resultado.codigo, 0, resultado.stderr || JSON.stringify(resultado.json?.erros));
+    const novo = estadoAtivo(raiz);
+    assert.equal(novo.config.esquema, 1);
+    assert.equal(novo.config.usuarioBanco, "coordenacao");
+    assert.equal(novo.config.usuarioRestauracao, "coordenacao_restauracao");
+    assert.equal(novo.config.atualizacao.habilitada, true);
+  });
+
+  it("recusa par ativo adulterado antes de compilar", () => {
+    const { raiz } = prepararRaiz();
+    publicarInicial({ raiz });
+    const ativo = estadoAtivo(raiz);
+    fs.appendFileSync(path.join(ativo.diretorio, "manutencao.json"), "\n");
+    const chamadas = [];
+    const deps = criarDeps({ raiz, chamadas }).deps;
+    const resultado = executarCli(argumentosExecutor(), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /diverge do manifesto/);
+    assert.equal(
+      chamadas.some(({ comando }) => comando === "docker"),
+      false,
+    );
+  });
+});
+
+describe("atomicidade, trava e interrupções", () => {
+  it("recusa trava ocupada sem trocar a referência ativa", () => {
+    const { raiz } = prepararRaiz();
+    publicarInicial({ raiz });
+    const ativoAntes = estadoAtivo(raiz);
+    const chamadas = [];
+    const deps = criarDeps({ raiz, cenario: cenarios({ travaFalha: true }), chamadas }).deps;
+    const resultado = executarCli(
+      argumentosExecutor(["--somente-config", "--ref-atualizacao", "origin/develop"]),
+      deps,
+    );
+    assert.equal(resultado.codigo, 7);
+    assert.match(
+      JSON.stringify(resultado.json.erros),
+      /trava dos comandos de manutenção está ocupada/,
+    );
+    const ativoDepois = estadoAtivo(raiz);
+    assert.equal(ativoDepois.versaoId, ativoAntes.versaoId);
+    assert.equal(ativoDepois.config.atualizacao.referenciaMain, "origin/main");
+    assert.deepEqual(fs.readdirSync(caminhosExecutor(raiz).versoes), [ativoAntes.versaoId]);
+  });
+
+  it("interrupção antes do rename preserva o par ativo e remove temporários", (t) => {
+    const { raiz } = prepararRaiz();
+    publicarInicial({ raiz });
+    const ativoAntes = estadoAtivo(raiz);
+    const chamadas = [];
+    const deps = criarDeps({ raiz, chamadas }).deps;
+    t.mock.method(fs, "symlinkSync", () => {
+      throw Object.assign(new Error("falha sintética de symlink"), { code: "EIO" });
+    });
+    const resultado = executarCli(
+      argumentosExecutor(["--somente-config", "--ref-atualizacao", "origin/develop"]),
+      deps,
+    );
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /trocar a referência atual/);
+    const ativoDepois = estadoAtivo(raiz);
+    assert.equal(ativoDepois.versaoId, ativoAntes.versaoId);
+    assert.equal(ativoDepois.config.atualizacao.referenciaMain, "origin/main");
+    assert.equal(
+      fs.readdirSync(caminhosExecutor(raiz).base).some((nome) => nome.startsWith(".atual.tmp-")),
+      false,
+    );
+    assert.equal(
+      fs.readdirSync(caminhosExecutor(raiz).versoes).some((nome) => nome.startsWith(".staging-")),
+      false,
+    );
+  });
+
+  it("interrupção depois do rename deixa o par novo íntegro e ativo", (t) => {
+    const { raiz } = prepararRaiz();
+    publicarInicial({ raiz });
+    const ativoAntes = estadoAtivo(raiz);
+    const base = fs.statSync(caminhosExecutor(raiz).base);
+    let falhou = false;
+    const original = fs.fsyncSync;
+    t.mock.method(fs, "fsyncSync", (descritor) => {
+      const info = fs.fstatSync(descritor);
+      if (!falhou && info.isDirectory() && info.dev === base.dev && info.ino === base.ino) {
+        falhou = true;
+        throw Object.assign(new Error("falha sintética de fsync"), { code: "EIO" });
+      }
+      return original(descritor);
+    });
+    const chamadas = [];
+    const deps = criarDeps({ raiz, chamadas }).deps;
+    const resultado = executarCli(
+      argumentosExecutor(["--somente-config", "--ref-atualizacao", "origin/develop"]),
+      deps,
+    );
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /não foi sincronizado/);
+    const ativoDepois = estadoAtivo(raiz);
+    assert.notEqual(ativoDepois.versaoId, ativoAntes.versaoId);
+    assert.equal(fs.existsSync(ativoAntes.diretorio), true);
+    assert.equal(ativoDepois.config.atualizacao.referenciaMain, "origin/develop");
+    const binario = fs.readFileSync(path.join(ativoDepois.diretorio, "frequenciapp-manutencao"));
+    assert.equal(hash(binario), ativoDepois.manifesto.binario.sha256);
+    assert.equal(
+      hash(fs.readFileSync(path.join(ativoDepois.diretorio, "manutencao.json"))),
+      ativoDepois.manifesto.config.sha256,
+    );
+  });
+
+  it("recusa mudança do cron durante a preparação sem ativar", () => {
+    const { raiz } = prepararRaiz({ cron: "# cron inicial\n" });
+    const chamadas = [];
+    const deps = criarDeps({ raiz, cenario: cenarios({ mutarCronNoBuild: true }), chamadas }).deps;
+    const resultado = executarCli(argumentosExecutor(), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /cron mudou durante a preparação/);
+    assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+    assert.equal(fs.existsSync(caminhosExecutor(raiz).versoes), false);
+    assert.equal(fs.existsSync(caminhosExecutor(raiz).base), false);
+  });
+});
+
+describe("contrato JSON e ajuda do executor", () => {
+  it("inclui executor no esquema e na ajuda", () => {
+    const { raiz } = prepararRaiz();
+    const deps = criarDeps({ raiz }).deps;
+    const esquema = executarCli(["esquema"], deps);
+    assert.equal(esquema.codigo, 0);
+    assert.ok(JSON.parse(esquema.stdout).properties.comando.enum.includes("executor"));
+    const ajuda = executarCli(["--ajuda"], deps);
+    assert.equal(ajuda.codigo, 0);
+    assert.match(ajuda.stdout, /executor/);
+    assert.match(ajuda.stdout, /--somente-config/);
+    assert.match(ajuda.stdout, /--estagio-cron/);
+  });
+
+  it("executa o handler direto e devolve detalhes do par", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const chamadas = [];
+    const cenario = cenarios();
+    const deps = criarDeps({ raiz, cenario, chamadas }).deps;
+    const ativo = criarParAtivoSintetico(raiz);
+    const configCaminho = path.join(ativo.diretorio, "manutencao.json");
+    const config = JSON.parse(fs.readFileSync(configCaminho, "utf8"));
+    const ctx = opcoesContextoConfiguracao(raiz, caminhos);
+    ctx.estado = { canal: "release", tag: "", commit: COMMIT };
+    ctx.configuracao = { canalAtualizacao: "release", refAtualizacao: "origin/main" };
+    ctx.definidos = new Set();
+    ctx.deps = deps;
+    ctx.executar = deps.executar;
+    ctx.opcoes = {
+      booleanos: new Map(),
+      booleanas: new Set(["--somente-config"]),
+      valores: new Map(),
+    };
+    const resultado = executarParExecutor(ctx, { somenteConfig: true });
+    assert.equal(resultado.detalhes.somenteConfig, true);
+    assert.equal(resultado.detalhes.cronIntacto, true);
+    assert.equal(config.esquema, 1);
+  });
+});

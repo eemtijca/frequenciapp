@@ -10,6 +10,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Adicionado
 
+- O instalador ganha o comando `executor` (alias `manutencao`) para gerar o `manutencao.json` em português a partir do ambiente do host, compilar o executor no próprio host com a imagem Go pinada por digest e publicar binário e configuração como par versionado em `/opt/frequenciapp-executor/versoes`, atrás da referência atômica `atual`. O comando valida revisão, arquitetura ELF, configuração e `situacao`, preserva versões anteriores, aceita `--somente-config` e confere o hash do cron sem alterar a aplicação, as migrações ou a agenda. O agendador passa a aceitar o estágio explícito `par-ativo`, que agenda o backup do novo executor sem atualização automática e exige um par ativo com o comando `backup`; o padrão continua sendo o cron de transição e a produção não é ativada.
+
 - O módulo `manutencao/` entrega a CLI `frequenciapp-manutencao` com `situacao`, `backup`, `verificar`, `confirmar-remoto`, `restaurar`, `validar-config` e `versao`. O backup usa dump cifrado em streaming, manifesto imutável, confirmação remota separada e restauração apenas em banco scratch. O produtor agendado em produção continua no caminho legado até o corte único.
 
 - A compatibilidade de leitura do backup separa `legado` e `go` em um arquivo protegido, com prova comum por catálogo de recibos e sem fallback. Instalador, atualizador e controlador usam a prova apenas no legado neste recorte e recusam Go antes de executar a CLI. O produtor legado continua sendo o único escritor.

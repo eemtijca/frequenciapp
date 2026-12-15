@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { adquirirTravaPadrao } from "./executor.mjs";
+import { executarParExecutor } from "./manutencao-executor.mjs";
 import { ErroInstalador, aviso, erroObjeto, erroUso, erroValidacao } from "./json.mjs";
 import { DOCUMENTACAO, agoraPadrao, deduplicarAvisos, montarDocumento } from "./plano.mjs";
 import { gravarArquivoAtomico } from "./estado.mjs";
@@ -22,7 +23,13 @@ import {
   sobRaiz,
 } from "./passos/contexto.mjs";
 
-export const COMANDOS_OPERACAO = new Set(["atualizar", "backup", "restaurar", "desinstalar"]);
+export const COMANDOS_OPERACAO = new Set([
+  "atualizar",
+  "backup",
+  "restaurar",
+  "desinstalar",
+  "executor",
+]);
 
 const PADRAO_RECIBO = /^frequenciapp-\d{8}T\d{6}Z-[a-f0-9]{8}\.confirmado\.json$/;
 const CAMINHOS_PROTEGIDOS = new Set([
@@ -72,7 +79,15 @@ function mapaAmbiente(valor) {
   return {};
 }
 
-function prepararContexto(deps, configuracao, estadoResultado, deteccao, opcoes, raizInformada) {
+function prepararContexto(
+  deps,
+  configuracao,
+  estadoResultado,
+  deteccao,
+  opcoes,
+  raizInformada,
+  dados = {},
+) {
   const modoTeste = Boolean(opcoes.booleanas.has("--modo-teste"));
   const raiz = modoTeste
     ? path.resolve(raizInformada || deps.raiz || process.env.INSTALADOR_RAIZ || "/")
@@ -106,6 +121,7 @@ function prepararContexto(deps, configuracao, estadoResultado, deteccao, opcoes,
     deps,
     raiz,
     configuracao,
+    definidos: dados.definidos ?? new Set(),
     deteccao,
     estadoResultado,
     estado,
@@ -970,9 +986,64 @@ function executarDesinstalacao(ctx, avisosBase) {
   );
 }
 
+function executarExecutor(ctx, avisosBase) {
+  exigirConfirmacao(ctx, "executor");
+  exigirRoot(ctx, "executor");
+  if (
+    ctx.definidos instanceof Set &&
+    ctx.definidos.has("canalAtualizacao") &&
+    ctx.configuracao.canalAtualizacao === "main" &&
+    !ctx.opcoes.booleanos.get("--permitir-instavel")
+  ) {
+    throw falha("E_CANAL", "O canal de atualização main exige confirmação explícita.", {
+      dica: "Repita o comando com --permitir-instavel.",
+      documentacao: `${DOCUMENTACAO}#executor`,
+    });
+  }
+  const inicio = ctx.agora();
+  let resultado;
+  try {
+    resultado = executarParExecutor(ctx, {
+      somenteConfig: Boolean(ctx.opcoes.booleanas.has("--somente-config")),
+    });
+  } catch (erro) {
+    if (erro instanceof ErroInstalador) throw erro;
+    throw falha("E_VALIDACAO", "Não foi possível publicar o par versionado do executor.", {
+      dica: "Confira o espaço em disco, a permissão dos diretórios e o estado do host.",
+      documentacao: `${DOCUMENTACAO}#executor`,
+    });
+  }
+  const fim = ctx.agora();
+  const avisos = [...avisosBase, ...(resultado.avisos ?? [])];
+  const detalhes = { ...(resultado.detalhes ?? {}) };
+  const proximos = ctx.simular
+    ? [`sudo ./instalar.sh executor --sim`]
+    : ["sudo ./instalar.sh executor --simular", "sudo ./instalar.sh situacao --json"];
+  return documentoOperacao(
+    ctx,
+    "executor",
+    ctx.simular,
+    [
+      etapaOperacao(
+        "executor",
+        "concluida",
+        inicio,
+        fim,
+        null,
+        resultado.acoes ?? [],
+        [],
+        detalhes,
+      ),
+    ],
+    avisos,
+    proximos,
+  );
+}
+
 // Executa um comando de operação e devolve o documento do contrato.
 export function executarOperacao(opcoes, deps, dados) {
-  const comando = opcoes.operandos[0];
+  const comandoBruto = opcoes.operandos[0];
+  const comando = comandoBruto === "manutencao" ? "executor" : comandoBruto;
   const configuracao = dados.configuracao ?? {};
   const estadoResultado = dados.estadoResultado ?? {
     presente: false,
@@ -987,6 +1058,7 @@ export function executarOperacao(opcoes, deps, dados) {
     dados.deteccao,
     opcoes,
     dados.raiz,
+    dados,
   );
   const avisosBase = [...(dados.avisosConfig ?? []), ...avisosDoEstado(ctx)];
   try {
@@ -997,6 +1069,7 @@ export function executarOperacao(opcoes, deps, dados) {
     if (comando === "backup") return executarBackup(ctx, avisosBase);
     if (comando === "atualizar") return executarAtualizacao(ctx, avisosBase);
     if (comando === "restaurar") return executarRestauracao(ctx, avisosBase);
+    if (comando === "executor") return executarExecutor(ctx, avisosBase);
     return executarDesinstalacao(ctx, avisosBase);
   } catch (erro) {
     if (!(erro instanceof ErroInstalador)) throw erro;

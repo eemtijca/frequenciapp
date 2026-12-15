@@ -202,6 +202,7 @@ export function construirEsquema() {
           "backup",
           "restaurar",
           "desinstalar",
+          "executor",
           "canal mostrar",
           "canal definir",
           "versao",

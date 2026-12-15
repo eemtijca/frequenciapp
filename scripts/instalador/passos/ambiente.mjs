@@ -485,6 +485,7 @@ export function executar(ctx) {
     "habilitarAtualizacoes",
     "canalAtualizacao",
     "refAtualizacao",
+    "estagioCron",
     "firewall",
     "portaSsh",
     "portaHttp",

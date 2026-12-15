@@ -14,6 +14,7 @@ import {
   sobRaiz,
 } from "./contexto.mjs";
 import { CAMINHO_CRON, iniciadorCron, metadadosCronValidos, observarCron } from "./cron-host.mjs";
+import { caminhosExecutor, verificarExecutorAtivoBackup } from "../manutencao-executor.mjs";
 
 export const id = "agendador";
 export const titulo = "Agenda as rotinas em cron";
@@ -280,16 +281,36 @@ function caminhoModeloCron(ctx) {
   return path.join(RAIZ_MODELOS, relativo);
 }
 
-function linhaRota(ctx, horario, script, log) {
-  if (!/^\S+$/.test(String(ctx.usuarioServico ?? ""))) {
+function estagioCronDeclarado(ctx) {
+  const candidatos = [
+    ctx.configuracao?.estagioCron,
+    ctx.configuracao?.estagioAgendador,
+    ctx.configuracao?.estagio,
+    ctx.estagioCron,
+    ctx.estagio,
+    ctx.opcoes?.valores?.get?.("--estagio-cron"),
+  ];
+  const bruto = candidatos.find((valor) => typeof valor === "string" && valor.trim()) ?? "";
+  const valor = String(bruto).trim();
+  if (!valor || valor === "transicao") return "transicao";
+  if (valor === "par-ativo") return "par-ativo";
+  throw falha("E_VALIDACAO", "O estágio de cron declarado é inválido.", {
+    dica: "Use transicao ou par-ativo no estágio do cron.",
+    documentacao: "docs/instalador.md#agendador",
+  });
+}
+
+function linhaRota(ctx, rotina) {
+  const usuario = rotina.usuario ?? ctx.usuarioServico;
+  if (!/^\S+$/.test(String(usuario ?? ""))) {
     throw falha("E_VALIDACAO", "A conta de serviço do cron é inválida.", {
       documentacao: "docs/instalador.md#agendador",
     });
   }
-  if ([script, log].some((caminho) => /[%"$`\\\r\n]/.test(caminho))) {
+  if ([rotina.script, rotina.log].some((caminho) => /[%"$`\\\r\n]/.test(caminho))) {
     throw falhaPublicacao("O caminho de uma rotina ou log tem caractere incompatível com o cron.");
   }
-  return `${horario} ${ctx.usuarioServico} "${script}" >>"${log}" 2>&1`;
+  return `${rotina.horario} ${usuario} "${rotina.script}"${rotina.argumentos ?? ""} >>"${rotina.log}" 2>&1`;
 }
 
 function validarHorario(rotulo, valor) {
@@ -303,22 +324,39 @@ function validarHorario(rotulo, valor) {
   return normalizado;
 }
 
-function rotinasAtivas(ctx, ambiente) {
+function rotinasAtivas(ctx, ambiente, estagio) {
   const ativas = [];
-  const incluir = (marcador, nome, chaveHorario, script, log) => {
-    ativas.push({
+  const incluir = (marcador, nome, chaveHorario, script, log, extras = {}) => {
+    const rotina = {
       marcador,
+      nome,
       horario: validarHorario(nome, ambiente[chaveHorario] || HORARIOS_PADRAO.get(nome)),
-      script: path.join(ctx.caminhos.appDir, "scripts", "servidor", script),
-      log: path.join(ctx.caminhos.logDir, log),
-    });
+      script:
+        extras.scriptAbsoluto ?? path.join(ctx.caminhos.appDir, "scripts", "servidor", script),
+      log: extras.logAbsoluto ?? path.join(ctx.caminhos.logDir, log),
+      usuario: extras.usuario ?? ctx.usuarioServico,
+      argumentos: extras.argumentos ?? "",
+      tipo: extras.tipo ?? "servico",
+    };
+    ativas.push(rotina);
   };
   if (ambiente.AGENDA_HABILITADA !== "false") {
     incluir("@LINHA_AGENDA@", "agenda", "AGENDA_HORARIO", "agenda.sh", "agenda.log");
   }
   if ((ambiente.BACKUP_HABILITADO ?? "true") === "true") {
-    // Na transição o produtor do banco ainda é o script já existente.
-    incluir("@LINHA_BACKUP@", "backup-banco", "BACKUP_HORARIO", "backup-banco.sh", "backup.log");
+    if (estagio === "par-ativo") {
+      const executor = caminhosExecutor(ctx.raiz);
+      incluir("@LINHA_BACKUP@", "backup-banco", "BACKUP_HORARIO", null, null, {
+        tipo: "executor",
+        scriptAbsoluto: executor.atualBinario,
+        logAbsoluto: sobRaiz(ctx.raiz, "/var/log/frequenciapp-backup.log"),
+        usuario: "root",
+        argumentos: " backup",
+      });
+    } else {
+      // Na transição o produtor do banco ainda é o script já existente.
+      incluir("@LINHA_BACKUP@", "backup-banco", "BACKUP_HORARIO", "backup-banco.sh", "backup.log");
+    }
   }
   if (ambiente.BACKUP_PLANILHAS_HABILITADO === "true") {
     incluir(
@@ -362,8 +400,8 @@ function renderizarCron(ctx, ambiente, linhaTz, rotinas) {
     "@LINHA_ATUALIZAR@": "",
     "@LINHA_CERTBOT@": "",
   };
-  for (const { marcador, horario, script, log } of rotinas) {
-    valores[marcador] = linhaRota(ctx, horario, script, log);
+  for (const rotina of rotinas) {
+    valores[rotina.marcador] = linhaRota(ctx, rotina);
   }
   let saida = lerModeloCron(ctx);
   for (const [marcador, valor] of Object.entries(valores)) {
@@ -560,11 +598,57 @@ export function verificarRuntimeCron(ctx) {
   validarNodeCron(ctx, lerModeloCron(ctx));
 }
 
-// Valida os scripts habilitados e o marcador lido pelo produtor legado.
-function validarDestino(ctx, ambiente, cron, rotinas) {
-  if (rotinas.length) {
+function validarRotinaExecutorRoot(ctx, rotina) {
+  let executor;
+  try {
+    executor = verificarExecutorAtivoBackup(ctx);
+  } catch {
+    throw falha(
+      "E_VALIDACAO",
+      "O estágio par-ativo exige um executor ativo com o comando backup.",
+      {
+        dica: "Publique e valide o par versionado antes de gerar esse estágio; a agenda anterior foi preservada.",
+        documentacao: "docs/instalador.md#agendador",
+      },
+    );
+  }
+  const infoBinario = fs.lstatSync(rotina.script, { throwIfNoEntry: false });
+  if (!infoBinario?.isFile() || (infoBinario.mode & 0o111) === 0) {
+    throw falha(
+      "E_VALIDACAO",
+      "O binário do executor ativo precisa ser um arquivo executável regular.",
+      {
+        dica: "Publique novamente o par versionado; a agenda anterior foi preservada.",
+        documentacao: "docs/instalador.md#agendador",
+      },
+    );
+  }
+  const infoLog = fs.lstatSync(rotina.log, { throwIfNoEntry: false });
+  if (infoLog) {
+    if (infoLog.isSymbolicLink() || !infoLog.isFile()) {
+      throw falhaPublicacao("O log do backup novo precisa ser um arquivo regular.");
+    }
+  } else {
+    const pai = fs.lstatSync(path.dirname(rotina.log), { throwIfNoEntry: false });
+    if (!pai || pai.isSymbolicLink() || !pai.isDirectory()) {
+      throw falhaPublicacao("O diretório de log do backup novo não existe ou não é regular.");
+    }
+  }
+  try {
+    fs.accessSync(infoLog ? rotina.log : path.dirname(rotina.log), fs.constants.W_OK);
+  } catch {
+    throw falhaPublicacao("O log do backup novo não é gravável.");
+  }
+  return executor;
+}
+
+// Valida os scripts habilitados, o executor do estágio e o marcador do formato.
+function validarDestino(ctx, ambiente, cron, rotinas, estagio) {
+  const rotinasServico = rotinas.filter((rotina) => rotina.tipo !== "executor");
+  const rotinasExecutor = rotinas.filter((rotina) => rotina.tipo === "executor");
+  if (rotinasServico.length) {
     const identidade = identidadeServico(ctx);
-    for (const { script: caminho } of rotinas) {
+    for (const { script: caminho } of rotinasServico) {
       const script = path.basename(caminho);
       const info = fs.lstatSync(caminho, { throwIfNoEntry: false });
       if (!info?.isFile()) {
@@ -584,7 +668,28 @@ function validarDestino(ctx, ambiente, cron, rotinas) {
         );
       }
     }
-    validarNodeCron(ctx, cron, identidade, rotinas, [ctx.caminhos.appEnv, ctx.caminhos.opsEnv]);
+    validarNodeCron(ctx, cron, identidade, rotinasServico, [
+      ctx.caminhos.appEnv,
+      ctx.caminhos.opsEnv,
+    ]);
+  }
+  let executor = null;
+  if (estagio === "par-ativo" && rotinasExecutor.length === 0) {
+    try {
+      executor = verificarExecutorAtivoBackup(ctx);
+    } catch {
+      throw falha(
+        "E_VALIDACAO",
+        "O estágio par-ativo exige um executor ativo com o comando backup.",
+        {
+          dica: "Publique e valide o par versionado antes de gerar esse estágio; a agenda anterior foi preservada.",
+          documentacao: "docs/instalador.md#agendador",
+        },
+      );
+    }
+  }
+  for (const rotina of rotinasExecutor) {
+    executor = validarRotinaExecutorRoot(ctx, rotina);
   }
   if (
     rotinas.some(({ marcador }) => marcador === "@LINHA_BACKUP@") &&
@@ -599,6 +704,7 @@ function validarDestino(ctx, ambiente, cron, rotinas) {
       },
     );
   }
+  return { executor };
 }
 
 function falhaPublicacao(mensagem) {
@@ -684,8 +790,12 @@ function gravarSeMudou(ctx, caminho, conteudo) {
   return true;
 }
 
-function conteudoLogrotate(ctx) {
-  return `${ctx.caminhos.logDir}/*.log {\n    weekly\n    rotate 12\n    compress\n    delaycompress\n    missingok\n    notifempty\n    copytruncate\n}\n`;
+function conteudoLogrotate(ctx, estagio) {
+  const alvos = [`${ctx.caminhos.logDir}/*.log`];
+  if (estagio === "par-ativo") {
+    alvos.push(sobRaiz(ctx.raiz, "/var/log/frequenciapp-backup.log"));
+  }
+  return `${alvos.join("\n")} {\n    weekly\n    rotate 12\n    compress\n    delaycompress\n    missingok\n    notifempty\n    copytruncate\n}\n`;
 }
 
 export function executar(ctx) {
@@ -704,6 +814,7 @@ export function executar(ctx) {
     };
   }
   if (ctx.configuracao?.agendador !== undefined) throw erroAgendadorRemovido();
+  const estagio = estagioCronDeclarado(ctx);
   const ambiente = verificarPrecondicoesDaTroca(ctx);
   validarCron(ctx);
   const iniciador = iniciadorCron(ctx);
@@ -722,9 +833,9 @@ export function executar(ctx) {
   }
 
   const caminhoCron = caminhoCronGerenciado(ctx);
-  const rotinas = rotinasAtivas(ctx, ambiente);
+  const rotinas = rotinasAtivas(ctx, ambiente, estagio);
   const conteudoCron = renderizarCron(ctx, ambiente, linhaTz, rotinas);
-  validarDestino(ctx, ambiente, conteudoCron, rotinas);
+  const validacaoDestino = validarDestino(ctx, ambiente, conteudoCron, rotinas, estagio);
   validarDiretorioGerenciado(path.dirname(caminhoCron));
   const { texto: anteriorCron } = lerArquivoGerenciado(caminhoCron);
   const caminhoLogrotate = sobRaiz(ctx.raiz, DIRETORIO_LOGROTATE);
@@ -738,7 +849,7 @@ export function executar(ctx) {
     ctx.gravarArquivoAtomico(recibo, anteriorCron, { modo: 0o600 });
   }
 
-  const alterouLogrotate = gravarSeMudou(ctx, caminhoLogrotate, conteudoLogrotate(ctx));
+  const alterouLogrotate = gravarSeMudou(ctx, caminhoLogrotate, conteudoLogrotate(ctx, estagio));
   let alterouCron;
   try {
     alterouCron = gravarSeMudou(ctx, caminhoCron, conteudoCron);
@@ -755,7 +866,13 @@ export function executar(ctx) {
   }
   const alterou = alterouCron || alterouLogrotate;
   const acoes = [
-    acao("Instala as rotinas do FrequenciApp no cron de transição", null, alterouCron),
+    acao(
+      estagio === "par-ativo"
+        ? "Instala as rotinas do FrequenciApp no cron com o backup do executor"
+        : "Instala as rotinas do FrequenciApp no cron de transição",
+      null,
+      alterouCron,
+    ),
   ];
   if (alterouLogrotate) {
     acoes.push(acao("Instala a rotação de logs das rotinas", null, true));
@@ -771,7 +888,16 @@ export function executar(ctx) {
     detalhes: {
       semMudancas: !alterou,
       agendador: "cron",
-      estagio: "transicao",
+      estagio,
+      backup: estagio === "par-ativo" ? "executor" : "legado",
+      executor: validacaoDestino.executor
+        ? {
+            diretorio: validacaoDestino.executor.diretorio,
+            versaoId: validacaoDestino.executor.versaoId,
+            revisao: validacaoDestino.executor.revisao,
+            binario: validacaoDestino.executor.binario,
+          }
+        : null,
       fuso,
       atualizacoes: false,
       certificado: ctx.configuracao.proxy === "nginx" && ctx.configuracao.tls === "acme",
