@@ -10,6 +10,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Adicionado
 
+- O módulo `manutencao/` entrega a CLI `frequenciapp-manutencao` com `situacao`, `backup`, `verificar`, `confirmar-remoto`, `restaurar`, `validar-config` e `versao`. O backup usa dump cifrado em streaming, manifesto imutável, confirmação remota separada e restauração apenas em banco scratch. O produtor agendado em produção continua no caminho legado até o corte único.
+
 - A compatibilidade de leitura do backup separa `legado` e `go` em um arquivo protegido, com prova comum por catálogo de recibos e sem fallback. Instalador, atualizador e controlador usam a prova apenas no legado neste recorte e recusam Go antes de executar a CLI. O produtor legado continua sendo o único escritor.
 - Download, restauração, Dropbox e retenção remota recusam o formato `go` até os PRs 08/09/11; o instalador não recria o agendador de backup legado quando o formato configurado é `go`. O pin guarda o conjunto e o hash do recibo validados e é conferido contra os artefatos declarados; o marcador de formato é entregue à conta de serviço. Consumidores legados recusam Go antes de executar a CLI, e a prova Go desce para o dono do binário. Controlador e recuperação de migrações recusam Go até comprovar identidade, destino e origem física.
 
@@ -18,6 +20,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 - A fila de processamento ganha Redis com BullMQ, um worker dedicado, a tabela `trabalhos` e o overlay `compose.fila.yml`. A fila FIFO de planilhas mantém a tabela, a ordem, a reserva e a conferência; o PostgreSQL continua sendo a fonte da verdade. A Vercel e os previews permanecem no caminho PostgreSQL mais cron.
 
 ### Alterado
+
+- A skill de backup e restauração volta a orientar a CLI nova; a skill de manutenção e a referência de comandos continuam suspensas até os comandos de atualização. O ensaio de integração do módulo sobe PostgreSQL 17, exercita `rclone` local e cobre backup, verificação, corrupção detectada, restauração local e remota, confirmação explícita, trava ocupada e interrupção do `pg_dump` em voo.
 
 - O instalador agenda somente em cron: a etapa `agendador` gera o cron de transição (`/etc/cron.d/frequenciapp`) apenas com executáveis já existentes (agenda, backup legado do banco, planilhas e certificado), sem linha de atualização automática e sem binário novo. A opção `--agendador` foi removida e passou a erro de uso com instrução em português; os templates systemd e a compilação do notificador Go foram deletados, e a reaplicação recusa unidades antigas conhecidas sem removê-las. A troca de canal e a atualização delegada não migram mais a unidade de falha do systemd. O diagnóstico distingue agendamento ausente de inventário ou atividade inconclusivos.
 

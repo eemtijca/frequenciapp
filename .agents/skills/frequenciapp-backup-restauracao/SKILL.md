@@ -1,30 +1,166 @@
 ---
 name: frequenciapp-backup-restauracao
-description: Suspensa até a publicação da CLI frequenciapp-manutencao. A CLI frequenciapp-manutencao-lab e o módulo Go antigo saíram do repositório; reconhecer a indisponibilidade e não inventar comandos nem outro executor.
-compatibility: Indisponível nesta revisão. A CLI nova será definida nas etapas seguintes da manutenção mínima.
+description: Opera a CLI frequenciapp-manutencao para backup, verificação e restauração em banco scratch no FrequenciApp. Use quando o pedido envolver criar ou conferir um conjunto de backup, confirmar uma cópia remota ou restaurar uma cópia descartável.
+compatibility: Linux com Docker Compose, rclone e age ou gpg. A CLI nova está publicada; o produtor agendado em produção continua no caminho legado até o corte único.
 metadata:
-  versao: "2"
-  estado: "suspensa"
+  versao: "4"
+  estado: "ativa"
+  cli-minima: "0.2.0-dev"
 ---
 
-# Backup e restauração (suspensa)
+# Backup e restauração
 
-Esta skill está suspensa. A CLI `frequenciapp-manutencao-lab` e o módulo Go
-antigo de manutenção foram removidos do repositório, e a nova CLI
-`frequenciapp-manutencao` ainda não foi publicada.
+Esta skill orienta o agente a usar a CLI `frequenciapp-manutencao` do módulo
+`manutencao/`. A interface completa está em
+[manutencao/README.md](../../../manutencao/README.md). A CLI ainda não substitui
+o produtor agendado em produção, que continua no caminho legado até o corte
+único autorizado pelo mantenedor.
 
-## Regra para o agente
+## Ordem humana
 
-- Reconhecer que não há CLI de backup e restauração disponível nesta revisão.
-- Não executar `frequenciapp-manutencao-lab`, não inventar comandos de
-  `frequenciapp-manutencao` e não tentar outro executor, script ou mudança de
-  formato de backup como substituto.
-- Não selecionar o último backup, não restaurar produção e não executar backup,
-  verificação ou restauração por caminho alternativo.
-- Se o pedido depender dessas operações, informar a indisponibilidade e aguardar
-  a publicação da nova CLI e a reescrita desta skill.
-- Não contornar as guardas com `docker`, `psql`, `pg_dump`, `pg_restore` ou
-  `rclone`.
-- A skill não concede privilégio.
+1. Uma ordem genérica autoriza apenas leitura: `situacao`, `verificar` e
+   `versao`.
+2. `backup`, `confirmar-remoto` e `restaurar` são mutações. Exija ordem humana
+   explícita nesta conversa, com a ação e o conjunto exato, quando aplicável.
+   Nunca trate uma leitura como autorização para criar, confirmar ou restaurar.
+3. Antes da mutação, apresente ao humano:
+   - o comando exato que será executado;
+   - o conjunto, a origem e o destino remoto, quando houver;
+   - o banco scratch previsto para a restauração;
+   - o caminho da identidade age, quando o tipo de cifra for age;
+   - os riscos e o que não será alterado.
+   Depois pare e aguarde a ordem.
+4. Execute uma vez, em modo máquina, com `--json`. Para `confirmar-remoto` e
+   `restaurar`, use `--confirmar`. Para `backup`, não existe prompt de
+   confirmação, mas a ordem explícita continua obrigatória.
+5. Faça a pós-checagem somente leitura: `situacao --json`, o `verificar`
+   aplicável e, na restauração, a conferência do banco scratch. Relate o
+   conjunto, o destino, o scratch e o resultado.
 
-Detalhes da futura interface em [../frequenciapp-manutencao/references/comandos.md](../frequenciapp-manutencao/references/comandos.md).
+## Leituras
+
+```bash
+frequenciapp-manutencao versao --json
+frequenciapp-manutencao situacao --json
+frequenciapp-manutencao verificar --conjunto <nome> --json
+frequenciapp-manutencao verificar --conjunto <nome> --remoto --json
+```
+
+O `situacao` mostra o inventário local e as confirmações históricas em campos
+separados, inclusive quando o manifesto local faltar, e informa se o espelho
+local corresponde, diverge ou está ausente. Ele só lê manifestos e confirmações,
+sem reler dumps nem consultar a rede. As contagens e a testemunha cobrem apenas
+o schema `public`. O `verificar` calcula os hashes e tamanhos, confere o
+`.sha256`, exige objetos remotos como arquivos únicos e não escreve estado,
+inclusive em `verificar --remoto`, que nunca grava confirmação. Não há fallback
+entre a origem local e a remota.
+
+O backup passa o `rclone.conf` original diretamente ao `rclone`; as operações
+remotas sem upload (`verificar --remoto`, `confirmar-remoto` e restauração
+remota) usam uma cópia temporária privada da configuração, e o original não é
+alterado pela CLI.
+
+## Backup
+
+```bash
+frequenciapp-manutencao backup --json
+frequenciapp-manutencao backup --simular --json
+```
+
+O backup cria um conjunto novo, com dump cifrado em streaming, manifesto
+imutável e confirmação remota separada. Ele não pede confirmação e não remove
+conjuntos antigos. Use `--simular` para validar configuração, Compose e uma
+consulta de leitura, sem criar arquivo ou trava. A testemunha usa representação
+determinística em `DateStyle=ISO, YMD`, `TimeZone=UTC`, `IntervalStyle=postgres`
+e `extra_float_digits=3`. O manifesto v1 tem no máximo 1 MiB, exatamente um
+dump `<conjunto>.dump.age` ou `<conjunto>.dump.gpg`, sem campos extras, e é
+validado antes de publicar o nome final. Fluxo vazio, manifesto inválido ou
+colisão sem efeito não publicam; falha depois do link é `publicacao_parcial`.
+
+Falha na publicação ou na releitura remota retorna código `1`, preserva o
+conjunto local e informa o identificador exato; a confirmação não é gravada. O
+manifesto só é publicado depois do membro e do checksum, e a confirmação só
+depois da releitura do manifesto. Antes de qualquer efeito remoto, o backup
+grava em `conjuntos/<conjunto>.origem.json` a evidência de origem local emitida
+por ele, ligada ao manifesto e ao membro. A confirmação registra
+`evidenciaOrigem: manifesto-local`. Cada objeto remoto lido precisa ser arquivo
+único, não diretório, com tamanho esperado e leitura limitada.
+
+Nunca escolha o formato de backup, troque a cifra ou edite o arquivo de
+configuração por conta própria. Uma mudança de cifra, destino ou caminho é
+decisão do operador e publicação de um par novo pelo instalador nas etapas
+seguintes.
+
+## Confirmação remota
+
+```bash
+frequenciapp-manutencao confirmar-remoto --conjunto <nome> --confirmar --json
+```
+
+Use somente quando o manifesto remoto já tiver sido publicado e puder ser
+relido, como após falha na releitura ou queda do processo. O comando exige o
+manifesto local como espelho de origem, sob a trava relê o manifesto e o membro
+remotos, compara o hash do manifesto remoto com o espelho local, confere o
+membro e grava o registro separado do mesmo conjunto. Ele não republica nem
+altera o manifesto; sem espelho local ou com manifesto remoto ausente ou
+divergente, a confirmação é recusada. Nunca repita o backup para "corrigir" uma
+publicação sem antes revisar o conjunto local preservado.
+
+## Restauração em banco scratch
+
+```bash
+frequenciapp-manutencao restaurar --conjunto <nome> --origem local --confirmar --json
+frequenciapp-manutencao restaurar --conjunto <nome> --origem remoto --confirmar --json
+```
+
+No ramo age, acrescente `--identidade <arquivo>`. O caminho é fornecido pelo
+humano na ordem; o agente nunca lê, copia, imprime ou registra o conteúdo da
+chave privada. No ramo gpg, a chave privada precisa estar no keyring do usuário
+que executa o comando; não exporte, importe ou mova a chave por conta própria.
+
+A CLI usa `usuarioRestauracao` (ou `usuarioBanco` quando vazio) e prova no banco
+vivo, antes de criar o scratch, que o papel tem `CREATEDB` e não é superusuário
+nem pode escrever ou possuir o banco, schemas ou relações. A origem local exige
+a evidência de origem emitida pelo backup em `conjuntos/<conjunto>.origem.json`;
+a origem remota exige confirmação local com `evidenciaOrigem: manifesto-local`,
+o manifesto espelho local íntegro, a evidência de origem do backup e hashes de
+manifesto e membro iguais. O dump é lido pelo mesmo
+descritor sem link e copiado para estágio privado exclusivo antes do hash; o
+download remoto também usa estágio privado. Depois de criar o banco scratch a
+partir de `template0`, a CLI registra o OID, prova que o schema público está
+vazio, restaura o dump conferido e compara as contagens e a testemunha do schema
+`public`. O banco vivo não é alterado.
+
+Se a prova de vazio falhar ou o destino não estiver vazio, a CLI recusa sem
+restaurar e sem descartar o banco existente. Depois da prova de vazio, a
+limpeza só começa depois de comprovado o término dos processos, o OID do scratch
+da própria tentativa e a ausência de sessões ativas nele; então usa prazo próprio
+e descarta só esse scratch. Se término, identidade ou descarte forem incertos, o
+scratch é preservado, o motivo é `estado_incerto` e o comando não declara
+sucesso. Age e GPG rodam sem terminal de controle, sem prompt.
+
+A restauração no mesmo serviço do banco é uma fronteira de confiança: só aceite
+conjunto local íntegro ou remoto com confirmação e espelho local, com privilégio
+limitado; material sem essa prova exige instância descartável isolada. A
+restauração em produção não é um comando desta CLI e não pode ser feita pelo
+agente. O procedimento manual de troca de nomes e a autorização separada
+continuam com o mantenedor, e o runbook legado não vale para conjuntos do
+formato novo com manifesto `.json`.
+
+## Parada e recusas
+
+- Código `1`: falha operacional. Pare, preserve o estado e relate a mensagem.
+  Em `estado_incerto`, não repita nem remova banco, scratch ou temporário por
+  conta própria; relate o que ficou preservado.
+- Código `2`: uso, configuração ou confirmação ausente. Corrija os argumentos ou
+  a configuração com o humano.
+- Código `3`: outra operação está em curso. Não contorne a trava; aguarde.
+- Código `4`: recusa de segurança, como divergência de hash, conjunto ausente
+  ou destino não vazio. Pare e relate o motivo.
+
+Não use `docker`, `psql`, `pg_dump`, `pg_restore`, `rclone`, `age`, `gpg` ou
+`git` diretamente para contornar a CLI. Não selecione o último conjunto, não
+apague conjuntos, não altere o estado à mão, não troque o formato de backup e
+não use o runbook legado para conjuntos do formato novo.
+A skill não concede privilégio; as guardas da CLI e as permissões do sistema
+operacional continuam valendo.

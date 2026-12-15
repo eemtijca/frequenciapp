@@ -295,6 +295,14 @@ O expurgo local mantém o comportamento conservador anterior: erro interrompe a 
 
 ## Restauração
 
+O procedimento desta seção pertence ao produtor legado e aos conjuntos do
+formato legado. Conjuntos do executor `frequenciapp-manutencao` têm manifesto
+`<conjunto>.json` e confirmação separada em estado; não use `baixar-backup.sh`,
+`restaurar.sh` nem a troca de nomes com eles. Essa CLI oferece apenas
+restauração em banco scratch; recusa de vazio preserva o banco e término ou
+descarte incerto preserva o scratch sem declarar sucesso. A troca em produção
+continua sendo decisão separada do mantenedor.
+
 ### Registro de recuperação para migrações automáticas
 
 O backup não cria nem atualiza essa prova. Para o modo opt-in de migrações agendadas com controlador adotado, um administrador registra o resultado somente depois de uma verificação independente:
