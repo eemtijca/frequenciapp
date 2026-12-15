@@ -88,9 +88,9 @@ func TestExecutarFluxoFalhaProdutor(t *testing.T) {
 }
 
 const (
-	privilegioLimitadoJSON = `{"super":false,"criaPapel":false,"replica":false,"bypass":false,"criaBanco":true,"donoBanco":false,"criaNoBanco":false,"papelEscrita":false,"schemas":0,"relacoes":0}`
-	privilegioSuperJSON    = `{"super":true,"criaPapel":true,"replica":true,"bypass":true,"criaBanco":true,"donoBanco":true,"criaNoBanco":true,"papelEscrita":true,"schemas":1,"relacoes":1}`
-	privilegioEscritaJSON  = `{"super":false,"criaPapel":false,"replica":false,"bypass":false,"criaBanco":true,"donoBanco":false,"criaNoBanco":false,"papelEscrita":false,"schemas":0,"relacoes":1}`
+	privilegioLimitadoJSON = `{"papel":"frequencia","criaBanco":true,"limitado":true,"isolado":true}`
+	privilegioSuperJSON    = `{"papel":"frequencia","criaBanco":true,"limitado":false,"isolado":false}`
+	privilegioAcessoJSON   = `{"papel":"frequencia","criaBanco":true,"limitado":true,"isolado":false}`
 	hashComposeTeste       = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 )
 
@@ -105,6 +105,7 @@ func respostasComposeValido() map[string]string {
 
 func TestRestaurarDestinoNaoVazioNaoDescarta(t *testing.T) {
 	ambiente := criarAmbienteTeste(t)
+	ambiente.CFG.tentativaBanco = &tentativaBanco{token: "frequenciapp-man-teste", scratchDescarte: "frequenciapp-descarte-teste"}
 	manifestoAtual := criarManifestoTeste(t, ambiente.CFG.DiretorioBackup)
 	membro := *membroDump(manifestoAtual)
 	arquivo, err := os.Open(filepath.Join(ambiente.CFG.DiretorioBackup, membro.Nome))
@@ -114,7 +115,6 @@ func TestRestaurarDestinoNaoVazioNaoDescarta(t *testing.T) {
 	defer arquivo.Close()
 	falso := &executorFalso{respostas: map[string]string{
 		"privilegio_restauracao":         privilegioLimitadoJSON,
-		"createdb":                       "",
 		"SELECT oid::text":               "12345\n",
 		"SELECT count(*) FROM pg_tables": "1\n",
 	}}
@@ -123,8 +123,8 @@ func TestRestaurarDestinoNaoVazioNaoDescarta(t *testing.T) {
 	if f.motivo != "destino_nao_vazio" {
 		t.Fatalf("motivo: %s", f.motivo)
 	}
-	if falso.contem("dropdb") {
-		t.Fatal("o banco scratch não comprovado foi descartado")
+	if falso.contem("reserva=") || falso.contem("pg_restore") || falso.contem("dropdb") {
+		t.Fatal("o banco scratch não comprovado chegou a ser restaurado ou reservado para descarte")
 	}
 }
 
@@ -145,7 +145,7 @@ func TestRestaurarUsuarioSuperusuario(t *testing.T) {
 	}
 }
 
-func TestRestaurarUsuarioComEscrita(t *testing.T) {
+func TestRestaurarUsuarioComAcessoAoBancoProtegido(t *testing.T) {
 	ambiente := criarAmbienteTeste(t)
 	manifestoAtual := criarManifestoTeste(t, ambiente.CFG.DiretorioBackup)
 	membro := *membroDump(manifestoAtual)
@@ -154,14 +154,14 @@ func TestRestaurarUsuarioComEscrita(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer arquivo.Close()
-	falso := &executorFalso{respostas: map[string]string{"privilegio_restauracao": privilegioEscritaJSON}}
+	falso := &executorFalso{respostas: map[string]string{"privilegio_restauracao": privilegioAcessoJSON}}
 	_, _, _, err = restaurarScratch(context.Background(), falso, ambiente.CFG, "frequencia-restore-12345678", manifestoAtual, membro, arquivo, "")
 	f := exigirFalhaTeste(t, err, codigoRecusa)
 	if f.motivo != "privilegio_excessivo" {
 		t.Fatalf("motivo: %s", f.motivo)
 	}
 	if falso.contem("createdb -w") {
-		t.Fatal("o scratch foi criado antes da prova de escrita no banco vivo")
+		t.Fatal("o scratch foi criado apesar do acesso ao banco protegido")
 	}
 }
 

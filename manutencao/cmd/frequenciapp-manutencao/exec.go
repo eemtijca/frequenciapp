@@ -74,7 +74,7 @@ func (e executorReal) Executar(ctx context.Context, c Comando) error {
 		var err error
 		leitura, escrita, err = os.Pipe()
 		if err != nil {
-			return &erroExecucao{nome: c.Nome, err: err}
+			return &erroExecucao{nome: c.Nome, err: err, semInicio: true}
 		}
 		cmd.Stdin = leitura
 		espera.Add(1)
@@ -95,7 +95,7 @@ func (e executorReal) Executar(ctx context.Context, c Comando) error {
 	}
 	espera.Wait()
 	if err != nil {
-		return &erroExecucao{nome: c.Nome, err: err}
+		return &erroExecucao{nome: c.Nome, err: err, semInicio: cmd.Process == nil}
 	}
 	return nil
 }
@@ -127,8 +127,9 @@ func (e executorReal) Iniciar(ctx context.Context, c Comando) (Processo, error) 
 }
 
 type erroExecucao struct {
-	nome string
-	err  error
+	nome      string
+	err       error
+	semInicio bool
 }
 
 func (e *erroExecucao) Error() string {
@@ -137,6 +138,11 @@ func (e *erroExecucao) Error() string {
 
 func (e *erroExecucao) Unwrap() error {
 	return e.err
+}
+
+func comandoNaoIniciado(err error) bool {
+	var exec *erroExecucao
+	return errors.As(err, &exec) && exec.semInicio
 }
 
 type processoReal struct {
@@ -243,7 +249,6 @@ SQL
     if [ "$sessoes" = 0 ]; then
       IFS= read -r status < "$pasta/fim" || exit 1
       case "$status" in ''|*[!0-9]*) exit 1 ;; esac
-      rm -- "$pasta/fim" && rmdir -- "$pasta" || exit 1
       printf '%s\n' "$status"
       exit 0
     fi
@@ -270,8 +275,9 @@ func (c *config) novoControleProcesso() (*controleProcesso, error) {
 		return nil, err
 	}
 	token := prefixoControleBanco + sufixo
-	if c.tentativaBanco != "" {
-		token = c.tentativaBanco + "-" + sufixo
+	if c.tentativaBanco != nil {
+		token = c.tentativaBanco.token + "-" + sufixo
+		c.tentativaBanco.recibos = append(c.tentativaBanco.recibos, "/tmp/"+token)
 	}
 	return &controleProcesso{
 		token: token,
@@ -319,6 +325,9 @@ func (c *config) confirmarTermino(ex Executor, controle *controleProcesso) (int,
 }
 
 func (c *config) executarNoBanco(ctx context.Context, ex Executor, stdin io.Reader, stdout, stderr io.Writer, programa string, args ...string) error {
+	if err := ctx.Err(); err != nil {
+		return &erroExecucao{nome: programa, err: err, semInicio: true}
+	}
 	controle, err := c.novoControleProcesso()
 	if err != nil {
 		return novaFalha(codigoOperacional, "falha_operacional", "Não foi possível preparar o controle do processo no contêiner.")
@@ -333,6 +342,9 @@ func (c *config) executarNoBanco(ctx context.Context, ex Executor, stdin io.Read
 		Stderr:      stderr,
 		SemTerminal: true,
 	})
+	if comandoNaoIniciado(erro) {
+		return erro
+	}
 	status, erroProva := c.confirmarTermino(ex, controle)
 	if erroProva != nil {
 		return erroProva

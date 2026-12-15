@@ -26,7 +26,7 @@ o produtor agendado em produção, que continua no caminho legado até o corte
 3. Antes da mutação, apresente ao humano:
    - o comando exato que será executado;
    - o conjunto, a origem e o destino remoto, quando houver;
-   - o banco scratch previsto para a restauração;
+   - o alvo da restauração e a regra de nome do banco scratch que será gerado;
    - o caminho da identidade age, quando o tipo de cifra for age;
    - os riscos e o que não será alterado.
    Depois pare e aguarde a ordem.
@@ -122,10 +122,11 @@ humano na ordem; o agente nunca lê, copia, imprime ou registra o conteúdo da
 chave privada. No ramo gpg, a chave privada precisa estar no keyring do usuário
 que executa o comando; não exporte, importe ou mova a chave por conta própria.
 
-A CLI usa `usuarioRestauracao` (ou `usuarioBanco` quando vazio) e prova no banco
-vivo, antes de criar o scratch, que o papel tem `CREATEDB` e não é superusuário
-nem pode escrever ou possuir o banco, schemas ou relações. A origem local exige
-a evidência de origem emitida pelo backup em `conjuntos/<conjunto>.origem.json`;
+A CLI prova em `postgres`, antes de criar o scratch, que o papel dedicado
+tem `CREATEDB`, não pertence a outros papéis, não tem privilégios especiais,
+não possui o banco protegido e não tem `CONNECT` efetivo ou sessão nele.
+A origem local exige a evidência do backup em `conjuntos/<conjunto>.origem.json`
+para o projeto e o banco configurados;
 a origem remota exige confirmação local com `evidenciaOrigem: manifesto-local`,
 o manifesto espelho local íntegro, a evidência de origem do backup e hashes de
 manifesto e membro iguais. O dump é lido pelo mesmo
@@ -136,21 +137,22 @@ vazio, restaura o dump conferido e compara as contagens e a testemunha do schema
 `public`. O banco vivo não é alterado.
 
 Se a prova de vazio falhar ou o destino não estiver vazio, a CLI recusa sem
-restaurar e sem descartar o banco existente. Depois da prova de vazio, a
-limpeza só começa depois de comprovado o término dos processos, o OID do scratch
-da própria tentativa e a ausência de sessões ativas nele; então usa prazo próprio
-e descarta só esse scratch. Se término ou identidade forem incertos, a CLI não
+restaurar e sem descartar o banco existente. Só depois de comprovar o término
+dos processos, a limpeza reserva um novo nome sob bloqueio do PostgreSQL,
+confere o OID e descarta apenas o banco reservado, sem forçar desconexões.
+Se término ou identidade forem incertos, a CLI não
 solicita descarte. Quando a solicitação foi enviada mas não confirmada, o
 resultado do descarte é desconhecido. Ambos retornam `estado_incerto`.
 Age e GPG rodam sem terminal de controle, sem prompt.
 
-A restauração no mesmo serviço do banco é uma fronteira de confiança: só aceite
-conjunto local íntegro ou remoto com confirmação e espelho local, com privilégio
-limitado; material sem essa prova exige instância descartável isolada. A
-restauração em produção não é um comando desta CLI e não pode ser feita pelo
-agente. O procedimento manual de troca de nomes e a autorização separada
-continuam com o mantenedor, e o runbook legado não vale para conjuntos do
-formato novo com manifesto `.json`.
+Se o serviço em uso não comprovar o isolamento do papel, use uma instância
+PostgreSQL descartável e isolada. Na perda do host, siga a
+[recuperação após perder o host](../../../manutencao/README.md#recuperar-após-perder-o-host):
+recupere manifesto, origem e confirmação de custódia independente do remoto,
+além da chave e do acesso ao transporte. Não crie prova de origem a partir
+dos arquivos remotos. Informe sempre `--conjunto` na restauração remota.
+A restauração em produção não é um comando desta CLI; a troca de nomes
+continua com o mantenedor. O runbook legado não vale para este formato.
 
 ## Parada e recusas
 

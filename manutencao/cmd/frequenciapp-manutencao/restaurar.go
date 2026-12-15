@@ -12,8 +12,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -29,6 +29,9 @@ func comandoRestaurar(ctx context.Context, ex Executor, op *opcoes, entrada io.R
 	leitor := bufio.NewReader(entrada)
 	interativo := ehTerminal(entrada)
 	if op.conjunto == "" {
+		if strings.EqualFold(strings.TrimSpace(op.origem), "remoto") {
+			return resposta{}, novaFalha(codigoUso, "uso_invalido", "Para restauração remota, informe o ID exato com --conjunto.")
+		}
 		if op.json || !interativo {
 			return resposta{}, falhaComDica(codigoUso, "uso_invalido", "restaurar exige --conjunto em modo máquina.", "Informe o nome exato do conjunto.")
 		}
@@ -77,7 +80,7 @@ func comandoRestaurar(ctx context.Context, ex Executor, op *opcoes, entrada io.R
 		if op.origem == "remoto" {
 			fmt.Fprintf(erros, "Destino: %s\n", cfg.Remoto)
 		}
-		fmt.Fprintf(erros, "Usuário de restauração: %s\nO banco vivo não será alterado.\n", cfgRestauracao.UsuarioBanco)
+		fmt.Fprintf(erros, "Contêiner: %s\nUsuário de restauração: %s\nO destino será um novo banco scratch.\n", cfg.alvoBanco, cfgRestauracao.UsuarioBanco)
 	}
 	if !op.confirmar {
 		if op.json || !interativo {
@@ -104,6 +107,9 @@ func comandoRestaurar(ctx context.Context, ex Executor, op *opcoes, entrada io.R
 		if err := validarIdentidadeAge(op.identidade); err != nil {
 			return resposta{}, err
 		}
+	}
+	if ctx.Err() != nil {
+		return resposta{}, restauracaoCanceladaAntesDoScratch()
 	}
 	guarda, err := travar(cfg)
 	if err != nil {
@@ -136,11 +142,14 @@ func comandoRestaurar(ctx context.Context, ex Executor, op *opcoes, entrada io.R
 	if err != nil {
 		return resposta{}, err
 	}
+	if ctx.Err() != nil {
+		return resposta{}, restauracaoCanceladaAntesDoScratch()
+	}
 	scratch, err := nomeScratch(cfg.NomeBanco)
 	if err != nil {
 		return resposta{}, err
 	}
-	finalizarPendencia, err := iniciarPendencia(&cfgRestauracao, "restaurar", scratch)
+	finalizarPendencia, err := iniciarPendencia(ex, &cfgRestauracao, "restaurar", scratch)
 	if err != nil {
 		return resposta{}, err
 	}
@@ -214,15 +223,9 @@ func obterConjuntoLocal(cfg *config, conjunto string) (*manifesto, membroManifes
 	if err := conferirCifraDoMembro(cfg, *membro); err != nil {
 		return nil, membroManifesto{}, nil, nil, err
 	}
-	caminhoDump := filepath.Join(cfg.DiretorioBackup, membro.Nome)
-	origem, err := os.OpenFile(caminhoDump, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	origem, err := abrirMembroLocal(cfg.DiretorioBackup, *membro)
 	if err != nil {
-		return nil, membroManifesto{}, nil, nil, novaFalha(codigoRecusa, "divergencia_hash", "O membro do conjunto não foi encontrado.")
-	}
-	info, err := origem.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() != membro.Bytes {
-		_ = origem.Close()
-		return nil, membroManifesto{}, nil, nil, novaFalha(codigoRecusa, "divergencia_hash", "O membro do conjunto diverge do manifesto.")
+		return nil, membroManifesto{}, nil, nil, err
 	}
 	sha, err := lerSha(caminhoShaMembro(cfg.DiretorioBackup, membro.Nome), membro.Nome)
 	if err != nil || sha != membro.Sha256 {
@@ -250,7 +253,7 @@ func obterConjuntoLocal(cfg *config, conjunto string) (*manifesto, membroManifes
 		}
 		return nil, membroManifesto{}, nil, nil, erro
 	}
-	if _, err := io.Copy(estagio, io.LimitReader(origem, membro.Bytes+1)); err != nil {
+	if err := copiarMembroExato(estagio, origem, membro.Bytes); err != nil {
 		return falharCopia(novaFalha(codigoRecusa, "divergencia_hash", "Não foi possível copiar o membro do conjunto para o estágio privado."))
 	}
 	if erroFechar := origem.Close(); erroFechar != nil {
@@ -275,20 +278,20 @@ func obterConjuntoRemoto(ctx context.Context, ex Executor, cfg *config, conjunto
 	}
 	confirmacaoAtual, err := lerConfirmacao(caminhoConfirmacao(cfg, conjunto), cfg, conjunto)
 	if err != nil {
-		return nil, membroManifesto{}, nil, nil, falhaComDica(codigoRecusa, "origem_remota_nao_confirmada", "A cópia remota não tem confirmação local com evidência de origem; a restauração no serviço em uso foi recusada.", "Preserve o espelho local e confirme o conjunto, ou use uma instância descartável isolada.")
+		return nil, membroManifesto{}, nil, nil, falhaComDica(codigoRecusa, "origem_remota_nao_confirmada", "A cópia remota não tem confirmação local válida; a restauração foi recusada.", "Recupere a confirmação da custódia ou confirme usando o manifesto e a evidência originais.")
 	}
 	espelho, bytesEspelho, err := lerManifesto(caminhoManifesto(cfg.DiretorioBackup, conjunto))
 	if err != nil {
-		return nil, membroManifesto{}, nil, nil, falhaComDica(codigoRecusa, "origem_nao_comprovada", "O manifesto local de origem está ausente; a restauração remota no serviço em uso foi recusada.", "Preserve o espelho local do conjunto ou use uma instância descartável isolada.")
+		return nil, membroManifesto{}, nil, nil, falhaComDica(codigoRecusa, "origem_nao_comprovada", "Não foi possível conferir o manifesto de origem local; a restauração remota foi recusada.", "Recupere o manifesto original da custódia independente.")
 	}
 	if err := verificarOrigemLocal(cfg, conjunto, espelho, hashBytes(bytesEspelho)); err != nil {
 		return nil, membroManifesto{}, nil, nil, err
 	}
 	if hashBytes(bytesEspelho) != confirmacaoAtual.ManifestoSha256 {
-		return nil, membroManifesto{}, nil, nil, falhaComDica(codigoRecusa, "divergencia_hash", "O espelho local diverge da confirmação remota.", "Preserve o espelho original ou use uma instância descartável isolada.")
+		return nil, membroManifesto{}, nil, nil, falhaComDica(codigoRecusa, "divergencia_hash", "O espelho local diverge da confirmação remota.", "Preserve os arquivos e confira o manifesto original e a confirmação.")
 	}
 	if membroEspelho := membroDump(espelho); membroEspelho == nil || membroEspelho.Sha256 != confirmacaoAtual.MembroSha256 {
-		return nil, membroManifesto{}, nil, nil, falhaComDica(codigoRecusa, "divergencia_hash", "O membro do espelho local diverge da confirmação remota.", "Preserve o espelho original ou use uma instância descartável isolada.")
+		return nil, membroManifesto{}, nil, nil, falhaComDica(codigoRecusa, "divergencia_hash", "O membro do espelho local diverge da confirmação remota.", "Confira o manifesto e a confirmação da custódia independente.")
 	}
 	cfgRclone, limparRclone, err := prepararRcloneTemporario(cfg)
 	if err != nil {
@@ -372,52 +375,48 @@ func obterConjuntoRemoto(ctx context.Context, ex Executor, cfg *config, conjunto
 	return manifestoAtual, *membro, arquivo, limpar, nil
 }
 
-type privilegioRestauracao struct {
-	Super        bool `json:"super"`
-	CriaPapel    bool `json:"criaPapel"`
-	Replica      bool `json:"replica"`
-	Bypass       bool `json:"bypass"`
-	CriaBanco    bool `json:"criaBanco"`
-	DonoBanco    bool `json:"donoBanco"`
-	CriaNoBanco  bool `json:"criaNoBanco"`
-	PapelEscrita bool `json:"papelEscrita"`
-	Schemas      int  `json:"schemas"`
-	Relacoes     int  `json:"relacoes"`
-}
+const bancoControleRestauracao = "postgres"
 
-func verificarPrivilegioRestauracao(ctx context.Context, ex Executor, cfg *config) error {
-	const consulta = `/* privilegio_restauracao */ SELECT json_build_object(
-  'super', r.rolsuper,
-  'criaPapel', r.rolcreaterole,
-  'replica', r.rolreplication,
-  'bypass', r.rolbypassrls,
+func verificarPrivilegioRestauracao(ctx context.Context, ex Executor, cfg *config, bancoOriginal string) error {
+	if !regexIdentificador.MatchString(bancoOriginal) || bancoOriginal == bancoControleRestauracao {
+		return novaFalha(codigoUso, "uso_invalido", "A restauração exige que o banco protegido seja distinto do banco de controle postgres.")
+	}
+	// Impede admissão no banco vivo em vez de tentar enumerar todas as ACLs de escrita.
+	consulta := fmt.Sprintf(`/* privilegio_restauracao */ SELECT pg_catalog.json_build_object(
+  'papel', current_user,
   'criaBanco', r.rolcreatedb,
-  'donoBanco', EXISTS (SELECT 1 FROM pg_database d WHERE d.datname = current_database() AND pg_has_role(current_user, d.datdba, 'MEMBER')),
-  'criaNoBanco', has_database_privilege(current_user, current_database(), 'CREATE'),
-  'papelEscrita', pg_has_role(current_user, 'pg_write_all_data', 'MEMBER'),
-  'schemas', (SELECT count(*) FROM pg_namespace n WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema' AND (pg_has_role(current_user, n.nspowner, 'MEMBER') OR has_schema_privilege(current_user, n.oid, 'CREATE'))),
-  'relacoes', (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema' AND c.relkind IN ('r','p','v','m','f','S') AND (pg_has_role(current_user, c.relowner, 'MEMBER') OR CASE WHEN c.relkind = 'S' THEN has_sequence_privilege(current_user, c.oid, 'USAGE, UPDATE') ELSE has_table_privilege(current_user, c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') END))
-)::text FROM pg_roles r WHERE r.rolname = current_user;`
-	saida, err := consultaOneShot(ctx, ex, cfg, cfg.NomeBanco, consulta)
+  'limitado', r.rolcanlogin AND NOT (r.rolsuper OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls)
+    AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m WHERE m.member = r.oid),
+  'isolado', NOT d.datistemplate AND d.datdba <> r.oid
+    AND NOT pg_catalog.has_database_privilege(r.oid, d.oid, 'CONNECT')
+    AND NOT pg_catalog.has_database_privilege('pg_database_owner', d.oid, 'CONNECT')
+    AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_stat_activity a WHERE a.datid = d.oid AND a.usesysid = r.oid)
+)::text FROM pg_catalog.pg_roles r CROSS JOIN pg_catalog.pg_database d
+WHERE r.rolname = current_user AND current_user = session_user AND d.datname = '%s';`, bancoOriginal)
+	saida, err := consultaOneShot(ctx, ex, cfg, bancoControleRestauracao, consulta)
 	if err != nil {
 		if f, ok := err.(*falha); ok && f.motivo == "estado_incerto" {
 			return f
 		}
-		return falhaComDica(codigoUso, "usuario_restauracao_inacessivel", "Não foi possível comprovar o privilégio do usuário de restauração.", "Informe usuarioRestauracao com uma conta capaz de acessar o banco e criar o scratch.")
+		if ctx.Err() != nil {
+			return restauracaoCanceladaAntesDoScratch()
+		}
+		return falhaComDica(codigoUso, "usuario_restauracao_inacessivel", "Não foi possível consultar o papel de restauração no banco de controle postgres.", "Confira o papel dedicado e seu acesso ao banco de controle.")
 	}
-	var privilegios privilegioRestauracao
-	if err := json.Unmarshal([]byte(strings.TrimSpace(saida)), &privilegios); err != nil {
-		return falhaComDica(codigoUso, "usuario_restauracao_inacessivel", "Não foi possível interpretar o privilégio do usuário de restauração.", "Informe usuarioRestauracao com uma conta capaz de acessar o banco e criar o scratch.")
+	var prova struct {
+		Papel     string `json:"papel"`
+		CriaBanco bool   `json:"criaBanco"`
+		Limitado  bool   `json:"limitado"`
+		Isolado   bool   `json:"isolado"`
 	}
-	if privilegios.Super {
-		return falhaComDica(codigoRecusa, "privilegio_excessivo", "A restauração exige um usuário sem superusuário.", "Configure usuarioRestauracao com uma conta de privilégio limitado.")
+	if err := json.Unmarshal([]byte(saida), &prova); err != nil || prova.Papel != cfg.UsuarioBanco {
+		return novaFalha(codigoUso, "usuario_restauracao_inacessivel", "Não foi possível identificar o papel e o banco protegido no PostgreSQL.")
 	}
-	if privilegios.CriaPapel || privilegios.Replica || privilegios.Bypass || privilegios.DonoBanco ||
-		privilegios.CriaNoBanco || privilegios.PapelEscrita || privilegios.Schemas > 0 || privilegios.Relacoes > 0 {
-		return falhaComDica(codigoRecusa, "privilegio_excessivo", "O usuário de restauração não pode ter escrita ou propriedade no banco vivo.", "Configure usuarioRestauracao com uma conta sem escrita no banco vivo; material sem essa prova exige instância descartável isolada.")
+	if !prova.Limitado || !prova.Isolado {
+		return falhaComDica(codigoRecusa, "privilegio_excessivo", "O papel de restauração precisa ser dedicado, sem privilégios especiais, sem outros papéis e sem acesso ao banco protegido.", "Se não puder comprovar essa separação no serviço em uso, use uma instância descartável isolada.")
 	}
-	if !privilegios.CriaBanco {
-		return falhaComDica(codigoUso, "usuario_restauracao_sem_createdb", "O usuário de restauração precisa ter CREATEDB.", "Conceda CREATEDB à conta de restauração sem privilégios de escrita no banco vivo.")
+	if !prova.CriaBanco {
+		return novaFalha(codigoUso, "usuario_restauracao_sem_createdb", "O papel de restauração precisa ter CREATEDB.")
 	}
 	return nil
 }
@@ -429,24 +428,38 @@ func preservarScratchIncerto(scratch, mensagem string) (string, map[string]int64
 	)
 }
 
+func restauracaoCanceladaAntesDoScratch() *falha {
+	return novaFalha(codigoOperacional, "operacao_cancelada", "A restauração foi interrompida antes de criar o banco scratch.")
+}
+
 func restaurarScratch(ctx context.Context, ex Executor, cfg *config, scratch string, manifestoAtual *manifesto, membro membroManifesto, arquivoCifrado *os.File, identidade string) (string, map[string]int64, *testemunha, error) {
-	if err := verificarPrivilegioRestauracao(ctx, ex, cfg); err != nil {
+	bancoOriginal := cfg.NomeBanco
+	controle := *cfg
+	controle.NomeBanco = bancoControleRestauracao
+	cfg = &controle
+	if err := verificarPrivilegioRestauracao(ctx, ex, cfg, bancoOriginal); err != nil {
 		return "", nil, nil, err
 	}
 	if ctx.Err() != nil {
-		return "", nil, nil, novaFalha(codigoOperacional, "operacao_cancelada", "A restauração foi interrompida antes de criar o banco scratch.")
+		return "", nil, nil, restauracaoCanceladaAntesDoScratch()
 	}
 	var stdout, stderr bytes.Buffer
 	if err := cfg.executarNoBanco(ctx, ex, nil, &stdout, &stderr,
-		"createdb", "-w", "-U", cfg.UsuarioBanco, "-O", cfg.UsuarioBanco, "-T", "template0", scratch,
+		"createdb", "-w", "-U", cfg.UsuarioBanco, "--maintenance-db", cfg.NomeBanco, "-O", cfg.UsuarioBanco, "-T", "template0", scratch,
 	); err != nil {
+		if comandoNaoIniciado(err) {
+			if ctx.Err() != nil {
+				return "", nil, nil, restauracaoCanceladaAntesDoScratch()
+			}
+			return "", nil, nil, novaFalha(codigoOperacional, "falha_restauracao", "O cliente de criação do scratch não chegou a iniciar.")
+		}
 		return preservarScratchIncerto(scratch, "O resultado da criação do banco scratch não pôde ser comprovado.")
 	}
 	oidSaida, err := consultaOneShot(ctx, ex, cfg, cfg.NomeBanco, "SELECT oid::text FROM pg_database WHERE datname = '"+scratch+"';")
-	if err != nil || strings.TrimSpace(oidSaida) == "" {
+	oidScratch, erroOID := strconv.ParseUint(oidSaida, 10, 32)
+	if err != nil || erroOID != nil || oidScratch == 0 {
 		return preservarScratchIncerto(scratch, "Não foi possível comprovar a identidade do banco scratch recém-criado.")
 	}
-	oidScratch := strings.TrimSpace(oidSaida)
 	vazio, err := consultaOneShot(ctx, ex, cfg, scratch, "SELECT count(*) FROM pg_tables WHERE schemaname = 'public';")
 	if err != nil {
 		return preservarScratchIncerto(scratch, "Não foi possível provar que o banco scratch está vazio.")
@@ -455,30 +468,17 @@ func restaurarScratch(ctx context.Context, ex Executor, cfg *config, scratch str
 		return "", nil, nil, falhaComDica(codigoRecusa, "destino_nao_vazio", "O banco scratch não estava vazio; a restauração foi recusada e o banco foi preservado.", "Inspecione o banco scratch "+scratch+" antes de removê-lo.")
 	}
 	descartar := func(erroOriginal error) (string, map[string]int64, *testemunha, error) {
-		ctxVerificacao, cancelarVerificacao := context.WithTimeout(context.Background(), 15*time.Second)
-		consulta := fmt.Sprintf(
-			"SELECT json_build_object('oid', (SELECT oid::text FROM pg_database WHERE datname = '%s'), 'sessoes', (SELECT count(*) FROM pg_stat_activity WHERE datname = '%s' AND pid <> pg_backend_pid()))::text;",
-			scratch, scratch,
-		)
-		saida, err := consultaOneShot(ctxVerificacao, ex, cfg, cfg.NomeBanco, consulta)
-		cancelarVerificacao()
-		if err != nil {
-			return preservarScratchIncerto(scratch, "Não foi possível verificar a identidade e as sessões do banco scratch antes do descarte.")
-		}
-		var estado struct {
-			Oid     string `json:"oid"`
-			Sessoes int64  `json:"sessoes"`
-		}
-		if err := json.Unmarshal([]byte(strings.TrimSpace(saida)), &estado); err != nil || estado.Oid != oidScratch || estado.Sessoes != 0 {
-			return preservarScratchIncerto(scratch, "O banco scratch não pôde ser confirmado como o da própria tentativa sem trabalho ativo.")
-		}
 		ctxLimpeza, cancelarLimpeza := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancelarLimpeza()
-		if err := descartarScratch(ctxLimpeza, ex, cfg, scratch); err != nil {
+		descartado, err := descartarScratch(ctxLimpeza, ex, cfg, scratch, oidScratch)
+		if err != nil {
 			return "", nil, nil, falhaEstadoIncerto(
-				"O descarte do banco scratch "+scratch+" não pôde ser confirmado; o estado é incerto.",
-				"Inspecione o banco scratch "+scratch+" e o serviço do banco antes de repetir.",
+				"Não foi possível confirmar o resultado da reserva e do descarte do scratch "+scratch+".",
+				"Inspecione o contêiner, o scratch e o nome reservado no registro antes de repetir.",
 			)
+		}
+		if !descartado {
+			return preservarScratchIncerto(scratch, "Não foi possível reservar o banco scratch com o OID da tentativa.")
 		}
 		return "", nil, nil, erroOriginal
 	}
@@ -510,9 +510,13 @@ func restaurarScratch(ctx context.Context, ex Executor, cfg *config, scratch str
 		Stderr: &stderrRestaura, SemTerminal: true,
 	}
 	resultado := executarFluxo(ctx, ex, produtor, consumidor)
-	statusRestaura, erroEncerramento := cfg.confirmarTermino(ex, controleRestaura)
-	if erroEncerramento != nil {
-		return preservarScratchIncerto(scratch, "Não foi possível confirmar o término do pg_restore.")
+	statusRestaura := 0
+	if !comandoNaoIniciado(resultado.ErroConsumidor) {
+		var erroEncerramento error
+		statusRestaura, erroEncerramento = cfg.confirmarTermino(ex, controleRestaura)
+		if erroEncerramento != nil {
+			return preservarScratchIncerto(scratch, "Não foi possível confirmar o término do pg_restore.")
+		}
 	}
 	if resultado.CanceladoExternamente {
 		return descartar(falhaComDica(codigoOperacional, "operacao_cancelada", "A restauração foi interrompida antes de concluir.", "O scratch só é descartado se a própria tentativa e a ausência de trabalho forem comprovadas."))
@@ -565,10 +569,41 @@ func nomeScratch(nomeBanco string) (string, error) {
 	return base + sufixo, nil
 }
 
-func descartarScratch(ctx context.Context, ex Executor, cfg *config, scratch string) error {
-	var stdout, stderr bytes.Buffer
-	if err := cfg.executarNoBanco(ctx, ex, nil, &stdout, &stderr, "dropdb", "-w", "-U", cfg.UsuarioBanco, "--if-exists", scratch); err != nil {
-		return novaFalha(codigoOperacional, "falha_restauracao", "Não foi possível descartar o banco scratch.")
+func descartarScratch(ctx context.Context, ex Executor, cfg *config, scratch string, oid uint64) (bool, error) {
+	if cfg.tentativaBanco == nil || cfg.tentativaBanco.scratchDescarte == "" {
+		return false, nil
 	}
-	return nil
+	// O RENAME bloqueia o banco até o fim da transação. Só confirma a reserva
+	// se o objeto renomeado ainda tiver o OID esperado. DROP nunca usa o nome antigo.
+	const sql = `SET lock_timeout = '5s';
+BEGIN;
+SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE oid = :'oid'::oid AND datname = :'scratch') AS proprio \gset
+\if :proprio
+  ALTER DATABASE :"scratch" RENAME TO :"reserva";
+  SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE oid = :'oid'::oid AND datname = :'reserva') AS proprio \gset
+\endif
+\if :proprio
+  COMMIT;
+  DROP DATABASE :"reserva";
+  \echo descartado
+\else
+  ROLLBACK;
+  \echo preservado
+\endif
+`
+	var stdout, stderr bytes.Buffer
+	if err := cfg.executarNoBanco(ctx, ex, strings.NewReader(sql), &stdout, &stderr,
+		"psql", "-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1", "-U", cfg.UsuarioBanco, "-d", cfg.NomeBanco, "-f", "-",
+		"-v", "scratch="+scratch, "-v", "reserva="+cfg.tentativaBanco.scratchDescarte, "-v", "oid="+strconv.FormatUint(oid, 10),
+	); err != nil {
+		return false, err
+	}
+	switch strings.TrimSpace(stdout.String()) {
+	case "descartado":
+		return true, nil
+	case "preservado":
+		return false, nil
+	default:
+		return false, novaFalha(codigoOperacional, "falha_restauracao", "O descarte não devolveu um resultado reconhecido.")
+	}
 }

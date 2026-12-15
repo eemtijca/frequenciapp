@@ -151,6 +151,16 @@ func imprimirFalhaHumana(erros io.Writer, op *opcoes, f *falha) {
 		return
 	}
 	fmt.Fprintf(erros, "Erro: %s\n", f.mensagem)
+	if f.motivo == "estado_incerto" {
+		for _, campo := range []struct{ chave, rotulo string }{
+			{"pendencia", "Pendência"}, {"tentativa", "Tentativa"}, {"conteiner", "Contêiner"},
+			{"scratch", "Scratch"}, {"scratchDescarte", "Nome reservado para descarte"},
+		} {
+			if valor, ok := f.dados[campo.chave].(string); ok && valor != "" {
+				fmt.Fprintf(erros, "%s: %s\n", campo.rotulo, valor)
+			}
+		}
+	}
 	if f.dica != "" {
 		fmt.Fprintf(erros, "Dica: %s\n", f.dica)
 	}

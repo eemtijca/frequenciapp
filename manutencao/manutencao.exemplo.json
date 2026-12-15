@@ -13,7 +13,7 @@
   "diretorioEstado": "/var/lib/frequenciapp/manutencao",
   "remoto": "destino:frequenciapp/banco",
   "arquivoRclone": "/etc/frequenciapp/rclone.conf",
-  "caminhoTrava": "/var/lock/frequenciapp/manutencao.lock",
+  "caminhoTrava": "/var/lib/frequenciapp/manutencao.lock",
   "cifra": {
     "tipo": "age",
     "destinatario": "age1exemplo000000000000000000000000000000000000000000000"

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 )
 
 const limiteConfigBytes = 1 << 20
@@ -35,7 +36,7 @@ type config struct {
 	arquivosComposeResolvidos []string
 	caminhoConfig             string
 	alvoBanco                 string
-	tentativaBanco            string
+	tentativaBanco            *tentativaBanco
 }
 
 type cifraConfig struct {
@@ -245,6 +246,9 @@ func (c *config) validar() error {
 			}
 			return err
 		}
+		if err := exigirEstadoPersistente("diretório pai do estado", filepath.Dir(estado)); err != nil {
+			return err
+		}
 	} else if err := exigirDiretorioEstadoPrivado("estado/conjuntos", filepath.Join(estado, "conjuntos")); err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -381,6 +385,19 @@ func exigirDiretorioEstadoPrivado(nome, caminho string) error {
 	}
 	if info.Mode().Perm() != 0o700 {
 		return novaFalha(codigoUso, "configuracao_invalida", fmt.Sprintf("%s precisa ter modo 0700.", nome))
+	}
+	return exigirEstadoPersistente(nome, caminho)
+}
+
+func exigirEstadoPersistente(nome, caminho string) error {
+	var sistema syscall.Statfs_t
+	if err := syscall.Statfs(caminho, &sistema); err != nil {
+		return novaFalha(codigoUso, "configuracao_invalida", fmt.Sprintf("Não foi possível identificar o sistema de arquivos de %s.", nome))
+	}
+	const tmpfs, ramfs = 0x01021994, 0x858458f6
+	switch uint32(sistema.Type) {
+	case tmpfs, ramfs:
+		return novaFalha(codigoUso, "configuracao_invalida", fmt.Sprintf("%s precisa estar em armazenamento persistente, não em tmpfs ou ramfs.", nome))
 	}
 	return nil
 }

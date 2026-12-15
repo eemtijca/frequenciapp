@@ -51,7 +51,9 @@ Uso:
   frequenciapp-manutencao restaurar --conjunto NOME --origem local --confirmar [--identidade ARQUIVO] [--config P] [--json]
   frequenciapp-manutencao restaurar --conjunto NOME --origem remoto --confirmar [--identidade ARQUIVO] [--config P] [--json]
 
-A restauração no serviço em uso exige origem local com evidência emitida pelo backup ou remota com confirmação, evidência e manifesto espelho local, e usuário de restauração sem escrita no banco vivo. A recusa de vazio incerto ou destino não vazio preserva o banco. Depois da prova de vazio, falhas descartam somente o scratch da própria tentativa; término incerto preserva o scratch e não é sucesso. Conjuntos sem essa prova exigem instância descartável isolada; o runbook legado não vale para este formato.
+A origem precisa de evidência do backup para o projeto e o banco configurados. Para origem remota, informe o conjunto exato e use também o manifesto espelho e a confirmação da custódia local.
+Use um papel dedicado com CREATEDB, acesso a postgres e sem CONNECT no banco protegido. Sem prova dessa separação no serviço em uso, use uma instância descartável isolada conforme o README.
+Não é solicitado descarte quando o vazio, a identidade ou o término não puderem ser comprovados. Se a resposta a um descarte se perdeu, o resultado é incerto. O runbook legado não vale para este formato.
 No ramo age, informe a identidade privada com --identidade.
 `
 	case "validar-config":

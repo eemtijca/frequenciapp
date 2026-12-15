@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -72,7 +74,8 @@ func TestSimulacaoUsaAlvoConferidoSemArquivoDeControle(t *testing.T) {
 
 func TestBackupRecusaNovaTentativaComPendencia(t *testing.T) {
 	a := criarAmbienteTeste(t)
-	pendencia := a.CFG.CaminhoTrava + ".pendente.json"
+	criarDiretorioTeste(t, a.CFG.DiretorioEstado, 0o700)
+	pendencia := filepath.Join(a.CFG.DiretorioEstado, "tentativa-pendente.json")
 	original := "registro incompleto ainda exige inspeção\n"
 	escreverTeste(t, pendencia, original, 0o600)
 	ex := &executorFalso{respostas: respostasComposeValido()}
@@ -81,12 +84,39 @@ func TestBackupRecusaNovaTentativaComPendencia(t *testing.T) {
 	if f.motivo != "estado_incerto" || ex.contem("pg_dump") || ex.contem("psql") {
 		t.Fatalf("nova tentativa não bloqueada: %v", f)
 	}
+	if f.dados["pendencia"] != pendencia {
+		t.Fatalf("diagnóstico não aponta para o estado persistente: %v", f.dados)
+	}
 	depois, err := os.ReadFile(pendencia)
 	if err != nil || string(depois) != original {
 		t.Fatalf("pendência alterada: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(a.CFG.DiretorioEstado, "conjuntos")); !os.IsNotExist(err) {
 		t.Fatalf("recusa inicial alterou o estado: %v", err)
+	}
+}
+
+func TestEstadoRecusaSistemaDeArquivosVolatil(t *testing.T) {
+	const caminho = "/dev/shm"
+	var fs syscall.Statfs_t
+	if err := syscall.Statfs(caminho, &fs); err != nil || uint32(fs.Type) != 0x01021994 {
+		t.Skip("o ambiente de teste não fornece tmpfs em /dev/shm")
+	}
+	f := exigirFalhaTeste(t, exigirEstadoPersistente("estado", caminho), codigoUso)
+	if f.motivo != "configuracao_invalida" {
+		t.Fatalf("estado volátil: %s", f.motivo)
+	}
+}
+
+func TestDiagnosticoHumanoIdentificaTentativaIncerta(t *testing.T) {
+	f := falhaEstadoIncerto("Encerramento incerto.", "Consulte a pendência.")
+	f.dados = map[string]any{"pendencia": "/estado/tentativa-pendente.json", "tentativa": "tentativa-teste", "conteiner": hashComposeTeste, "scratch": "scratch-teste"}
+	var saida bytes.Buffer
+	imprimirFalhaHumana(&saida, &opcoes{comando: "restaurar"}, f)
+	for _, literal := range []string{"/estado/tentativa-pendente.json", "tentativa-teste", hashComposeTeste, "scratch-teste"} {
+		if !strings.Contains(saida.String(), literal) {
+			t.Fatalf("o operador não recebeu %s", literal)
+		}
 	}
 }
 

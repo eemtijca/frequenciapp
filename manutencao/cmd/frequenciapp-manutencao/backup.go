@@ -32,6 +32,9 @@ func comandoBackup(ctx context.Context, ex Executor, op *opcoes, entrada io.Read
 	if err := cfg.validarCompose(ctx, ex); err != nil {
 		return resposta{}, err
 	}
+	if ctx.Err() != nil {
+		return resposta{}, backupCancelado()
+	}
 	guarda, err := travar(cfg)
 	if err != nil {
 		return resposta{}, err
@@ -40,7 +43,7 @@ func comandoBackup(ctx context.Context, ex Executor, op *opcoes, entrada io.Read
 	if err := prepararDiretorioEstado(cfg); err != nil {
 		return resposta{}, err
 	}
-	finalizarPendencia, err := iniciarPendencia(cfg, "backup", "")
+	finalizarPendencia, err := iniciarPendencia(ex, cfg, "backup", "")
 	if err != nil {
 		return resposta{}, err
 	}
@@ -154,14 +157,20 @@ func criarConjunto(ctx context.Context, ex Executor, cfg *config, erros io.Write
 			SemTerminal: true,
 		},
 	)
-	statusDump, erroEncerramento := cfg.confirmarTermino(ex, controleDump)
-	if erroEncerramento != nil {
-		return resposta{}, erroEncerramento
+	statusDump := -1
+	if !comandoNaoIniciado(resultado.ErroProdutor) {
+		var erroEncerramento error
+		statusDump, erroEncerramento = cfg.confirmarTermino(ex, controleDump)
+		if erroEncerramento != nil {
+			return resposta{}, erroEncerramento
+		}
 	}
 	falhaDump := func() *falha {
 		diagnosticar(erros, "pg_dump", stderrDump.Bytes())
 		f := falhaComDica(codigoOperacional, "falha_dump", "O dump do banco falhou.", "Confira o estado do PostgreSQL e o espaço em disco.")
-		f.dados = map[string]any{"statusProdutor": statusDump}
+		if statusDump >= 0 {
+			f.dados = map[string]any{"statusProdutor": statusDump}
+		}
 		return f
 	}
 	if resultado.CanceladoExternamente {

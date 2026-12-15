@@ -75,21 +75,20 @@ Campos principais:
   ausente ou contêiner divergente recusam com código `2` antes do banco.
 - `nomeBanco`, `usuarioBanco` e `usuarioRestauracao`: identificadores do
   PostgreSQL. A senha não faz parte da configuração. `usuarioRestauracao` pode
-  ficar vazio e, nesse caso, usa `usuarioBanco`. A restauração exige `CREATEDB`
-  e recusa superusuário, criação de papéis, replicação, `BYPASSRLS`, escrita ou
-  propriedade no banco vivo, nos schemas ou nas relações, além de participação
-  em `pg_write_all_data`. A prova é feita no banco configurado antes de criar o
-  scratch.
+  ficar vazio e, nesse caso, usa `usuarioBanco`, que ainda precisa satisfazer
+  as guardas do restore. Configure um papel dedicado com `CREATEDB` e acesso
+  ao banco de controle `postgres`, sem `CONNECT` efetivo no `nomeBanco`.
 - `diretorioBackup`: diretório privado dos conjuntos, manifestos e checksums.
 - `diretorioEstado`: diretório privado das confirmações remotas e, nas etapas
   seguintes, do estado da atualização. Esta chave separa o estado do diretório
   dos conjuntos e permite o ensaio isolado. O diretório pai precisa existir e
-  ser canônico. Se o estado ou `estado/conjuntos` já existir, precisa ser
+  ser canônico. Use armazenamento persistente; `tmpfs` e `ramfs` são recusados.
+  Se o estado ou `estado/conjuntos` já existir, precisa ser
   diretório canônico, sem link e com modo `0700`; a CLI recusa o incompatível
   com código `2` antes dos efeitos e não altera o modo de diretórios existentes.
   O backup prepara o estado antes de iniciar o dump ou qualquer efeito remoto e
   grava em `conjuntos/<conjunto>.origem.json` a evidência de origem emitida por
-  ele, ligada ao hash do manifesto e ao hash do membro.
+  ele, ligada ao projeto, ao banco e aos hashes do manifesto e do membro.
 - `remoto` e `arquivoRclone`: destino `rclone` e configuração de transporte.
   O backup passa o `rclone.conf` original diretamente ao `rclone`; as operações
   remotas sem upload, como `verificar --remoto`, `confirmar-remoto` e a
@@ -98,7 +97,8 @@ Campos principais:
   local e o `verificar --remoto` recusa.
 - `caminhoTrava`: uma trava `flock` exclusiva para `backup`, `confirmar-remoto`
   e `restaurar`. Leitura e simulação não adquirem a trava. Antes do primeiro
-  comando delegado, `backup` e `restaurar` gravam `<caminhoTrava>.pendente.json`,
+  comando delegado, `backup` e `restaurar` gravam
+  `<diretorioEstado>/tentativa-pendente.json`,
   vinculando operação, tentativa, contêiner e eventual scratch. Se faltar
   prova de encerramento, o registro impede novas mutações mesmo depois que o
   `flock` é liberado. `situacao` informa o registro sem tentar conciliá-lo.
@@ -127,7 +127,8 @@ O nome do conjunto é `frequenciapp-AAAAMMDDTHHMMSSZ-xxxxxxxx`. O fluxo é:
    distinguir a falha original do cancelamento. O cliente Docker sozinho não
    prova término. Um recibo de saída no mesmo contêiner e a ausência da sessão
    PostgreSQL identificada pelo token são obrigatórios para encerrar a
-   tentativa. Sem essa prova, devolver `estado_incerto` e manter a pendência;
+   tentativa. Sem essa prova, devolver `estado_incerto` e manter a pendência
+   e os recibos observáveis;
 5. contar as tabelas do schema `public` e calcular o md5 da primeira tabela com
    chave primária, no mesmo snapshot. A sessão fixa `DateStyle=ISO, YMD`,
    `TimeZone=UTC`, `IntervalStyle=postgres` e `extra_float_digits=3`, de modo
@@ -202,12 +203,19 @@ manifesto remoto ausente ou divergente, a confirmação é recusada. O
 
 `restaurar` cria um banco novo a partir de `template0`, com nome
 `<nomeBanco>-restore-<8hex>`, usando `usuarioRestauracao` (ou `usuarioBanco`
-quando vazio). A prova de privilégio consulta o banco vivo antes de criar o
-scratch, exige `CREATEDB` e recusa superusuário, escrita ou propriedade no banco,
-schemas ou relações, criação de papéis, replicação, `BYPASSRLS` e o papel
-`pg_write_all_data`. A origem local exige a evidência de origem emitida pelo
-backup em `conjuntos/<conjunto>.origem.json`, ligada ao manifesto e ao membro.
-A origem remota exige confirmação local com `evidenciaOrigem: manifesto-local`,
+quando vazio). Antes de criar o scratch, a CLI prova em `postgres` que o
+papel tem `LOGIN` e `CREATEDB`, não é superusuário e não tem outros papéis,
+`CREATEROLE`, replicação ou `BYPASSRLS`. `nomeBanco` deve existir, ser distinto
+de `postgres` e não ser template. A conta não pode ser dona do banco, já ter
+sessão nele ou obter `CONNECT`, inclusive via `PUBLIC`. O teste também recusa
+`CONNECT` concedido ao papel implícito `pg_database_owner`. Assim a prova
+não depende de inventariar ACLs por tabela, coluna ou função. Não mude os
+papéis ou ACLs concorrendo com a restauração.
+
+A origem local exige a evidência em `conjuntos/<conjunto>.origem.json`,
+emitida pelo backup para esse projeto e banco. O manifesto também deve indicar
+o banco configurado. A origem remota exige confirmação local com
+`evidenciaOrigem: manifesto-local`,
 o manifesto espelho local íntegro, a evidência de origem do backup e hashes de
 manifesto e membro iguais; sem isso, a restauração recusa com
 `origem_remota_nao_confirmada` ou `origem_nao_comprovada`. O arquivo do dump é
@@ -220,29 +228,35 @@ a da configuração antes de criar o banco.
 Depois de criar o scratch, a CLI registra o OID do banco, prova que o schema
 `public` está vazio e só então executa
 `pg_restore --exit-on-error --single-transaction` com o dump decifrado em pipe
-pela cifra declarada no membro. O banco vivo não é alterado. Ao final, confere
-as contagens e a tabela-testemunha contra o manifesto.
+pela cifra declarada no membro. Ao final, confere as contagens e a
+tabela-testemunha contra o manifesto. O papel de restauração é reservado à
+CLI: não o compartilhe nem crie, renomeie ou descarte os bancos scratch e os
+nomes reservados durante a operação.
 
 No ramo `age`, informe a chave privada com `--identidade`; o arquivo precisa ser
 regular, privado e sem link. No ramo `gpg`, o keyring do usuário que executa o
 comando precisa ter a chave privada. Age e GPG são executados em sessão sem
 terminal de controle e com decifração em lote, sem prompt. A identidade nunca é
 gravada no manifesto, no estado ou no log. Com `--json` ou sem terminal,
-`restaurar` exige `--confirmar` e não pergunta nada.
+`restaurar` exige `--confirmar` e não pergunta nada. Com `--origem remoto`,
+informe sempre `--conjunto` explicitamente; a lista interativa é de cópias locais.
 
 A recusa preserva o destino: se a prova de vazio falhar (código `1`) ou o
 destino não estiver vazio (código `4`), o comando recusa sem restaurar e sem
-chamar `dropdb`. Depois da prova de vazio, a limpeza só começa quando o término
-dos processos foi comprovado, o OID ainda corresponde ao scratch da própria
-tentativa e não há sessões ativas nele; então usa prazo próprio e descarta
-apenas esse scratch. Falha de decifração, restauração, contagem ou testemunha
+solicitar descarte. Depois da prova de vazio e de término do trabalho, a
+limpeza reserva um nome exclusivo sob bloqueio do PostgreSQL e confere o
+mesmo OID antes de confirmar a reserva. O comando de descarte não usa o nome
+scratch original nem força a desconexão de outras sessões. Falha de
+decifração, restauração, contagem ou testemunha
 retorna código `1` ou `4`. Se o término ou a identidade não puderem ser
 comprovados, não é solicitado descarte. Se a solicitação de descarte já foi
 enviada e não pôde ser confirmada, o resultado é desconhecido. Ambos retornam
 `estado_incerto` com o nome do scratch. A restauração roda no serviço do banco
 configurado e aceita apenas conjunto local íntegro ou remoto com confirmação e
-espelho local, sempre com usuário limitado. Material sem essa prova de origem
-precisa de instância descartável isolada, fora deste serviço.
+espelho local, sempre com usuário limitado. Se não puder comprovar a separação
+do papel no serviço em uso, use uma instância descartável isolada. A CLI exige
+a mesma evidência de origem na instância isolada. Não use hashes lidos apenas
+do remoto como prova de procedência.
 
 A restauração em produção **não** é um comando desta CLI. O procedimento manual
 de troca de nomes e a autorização separada continuam com o mantenedor até a
@@ -251,16 +265,56 @@ etapa de corte. O runbook legado do servidor (`baixar-backup.sh`,
 não é alternativa para conjuntos do formato novo com manifesto `.json`. Use
 `restaurar` apenas para conferir uma cópia em banco descartável.
 
+### Recuperar após perder o host
+
+1. Enquanto a origem existir, guarde em custódia independente do destino rclone
+   o `<conjunto>.json` original e os dois registros de `estado/conjuntos`:
+   `<conjunto>.origem.json` e `<conjunto>.confirmacao.json`. Guarde também, em
+   custódia protegida fora do host, a chave de decifração, o acesso ao remoto e
+   os valores de perfil (`projeto`, `nomeBanco`, `remoto` e cifra). O upload do
+   dump não cria nem substitui essa custódia.
+2. Num daemon independente da produção, prepare um Compose só com PostgreSQL
+   17, volume novo, sem portas, sem montagens do host original e com
+   `network_mode: none`. Reconstitua a configuração com diretórios novos e
+   com o mesmo `projeto`, `nomeBanco`, `remoto` e cifra da custódia. Não use
+   um novo nome de projeto para atestar a origem de um conjunto antigo.
+3. Somente nessa instância descartável, inicialize `nomeBanco` vazio e crie o
+   papel dedicado `LOGIN CREATEDB`, sem grupos nem atributos especiais. Dê
+   acesso a `postgres` e retire `CONNECT` de `PUBLIC` no banco que representa
+   `nomeBanco`. Não altere as permissões do serviço em uso para fazer o ensaio.
+4. Instale o manifesto de custódia em `diretorioBackup` e os dois registros
+   em `diretorioEstado/conjuntos`, sob diretórios privados, com arquivos
+   `0600`. Não copie o dump para `diretorioBackup`. Confira a origem, o nome
+   do scratch, as contagens, a testemunha e a leitura dos dados.
+
+   ```bash
+   # age: indique a chave privada recuperada da custódia protegida
+   frequenciapp-manutencao restaurar --conjunto NOME --origem remoto \
+     --confirmar --config CAMINHO --identidade /caminho/identidade.txt --json
+
+   # GPG: use o keyring que já contém a chave privada correspondente
+   frequenciapp-manutencao restaurar --conjunto NOME --origem remoto \
+     --confirmar --config CAMINHO --json
+   ```
+
+Se a custódia estiver ausente, não a substitua com o manifesto do próprio
+remoto: `verificar --remoto` prova integridade, não autoriza restauração.
+O [manual do PostgreSQL](https://www.postgresql.org/docs/17/app-pgrestore.html)
+explica por que o banco scratch não torna confiável o código vindo de um dump.
+
 ### Recuperar de uma tentativa incerta
 
 Não troque a trava nem repita a mutação para contornar a pendência. Com os
 gatilhos suspensos, use o contêiner e a tentativa do registro para conferir o
 trabalho delegado; os marcadores no contêiner e as sessões PostgreSQL têm
-esse prefixo. Uma sondagem vazia, um cliente encerrado ou um serviço novo não
-provam que uma requisição anterior não possa iniciar. Se não houver prova do
+esse prefixo. A observação não consome os recibos; a CLI tenta removê-los só
+após baixar a pendência de forma durável. Uma sondagem vazia, um cliente
+encerrado ou um serviço novo não provam que uma requisição anterior não possa
+iniciar. Se não houver prova do
 fim de cada efeito, mantenha o bloqueio. Só arquive o registro sob a mesma
-trava após comprovar quiescência e conciliar o scratch ou os artefatos da
-tentativa. A CLI não remove pendências automaticamente.
+trava após comprovar quiescência e conciliar o scratch, o nome reservado para
+descarte ou os artefatos da tentativa. A CLI não remove pendências incertas
+automaticamente.
 
 ## Limites desta revisão
 

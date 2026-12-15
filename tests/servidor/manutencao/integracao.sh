@@ -23,15 +23,18 @@ PROJETO="frequenciapp-manutencao-qa-$(date -u +%H%M%S)-$$"
 COMPOSE=()
 REAL_RCLONE=$(command -v rclone)
 GNUPGHOME_ENSAIO=""
+GNUPGHOME_RECUPERACAO=""
 limpar() {
   status=$?
   set +e
-  if [ -f "$TMP/compose.yml" ]; then
+  if [ "${#COMPOSE[@]}" -gt 0 ]; then
     "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1
   fi
-  if [ -n "$GNUPGHOME_ENSAIO" ] && [ -d "$GNUPGHOME_ENSAIO" ]; then
-    gpgconf --homedir "$GNUPGHOME_ENSAIO" --kill all >/dev/null 2>&1
-  fi
+  for keyring in "$GNUPGHOME_ENSAIO" "$GNUPGHOME_RECUPERACAO"; do
+    if [ -n "$keyring" ] && [ -d "$keyring" ]; then
+      gpgconf --homedir "$keyring" --kill all >/dev/null 2>&1
+    fi
+  done
   rm -rf "$TMP"
   exit "$status"
 }
@@ -43,6 +46,7 @@ cat >"$TMP/compose.yml" <<'YAML'
 services:
   db:
     image: postgres:17-alpine
+    network_mode: none
     environment:
       POSTGRES_DB: frequencia
       POSTGRES_USER: frequencia
@@ -103,6 +107,7 @@ else
   ENV_ERRADA=(env "GNUPGHOME=$TMP/gnupg-vazio")
 fi
 EXT="$TIPO"
+printf 'Cifra do ensaio: %s\n' "$TIPO"
 
 jq -n \
   --arg dir "$TMP" \
@@ -328,6 +333,21 @@ exigir_ok "$(manutencao verificar --conjunto "$CONJUNTO_FALHA" --remoto --json)"
 [ ! -f "$TMP/estado/conjuntos/$CONJUNTO_FALHA.confirmacao.json" ] || falhar 'verificar gravou confirmação'
 exigir_ok "$(manutencao confirmar-remoto --conjunto "$CONJUNTO_FALHA" --confirmar --json)" 'confirmação explícita final falhou'
 
+printf '%s\n' '== restauração recusa conexão ao banco vivo mesmo sem ACL de tabela =='
+if SAIDA=$(manutencao restaurar --conjunto "$CONJUNTO_FALHA" --origem remoto "${ID_ARGS[@]}" --confirmar --json); then
+  falhar 'papel com CONNECT herdado de PUBLIC não foi recusado'
+else
+  [ "$?" -eq 4 ] || falhar "recusa de CONNECT retornou resultado inesperado: $SAIDA"
+fi
+jq -e '.motivo == "privilegio_excessivo"' <<<"$SAIDA" >/dev/null || falhar 'recusa de CONNECT sem motivo esperado'
+"${COMPOSE[@]}" exec -T db psql -U frequencia -d postgres -v ON_ERROR_STOP=1 \
+  -c 'REVOKE CONNECT ON DATABASE frequencia FROM PUBLIC;' >/dev/null
+if "${COMPOSE[@]}" exec -T db psql -w -U qa_restaurador -d frequencia -tAc 'SELECT 1;' >/dev/null 2>"$TMP/sem-connect.log"; then
+  falhar 'o papel de restauração ainda conecta ao banco vivo'
+fi
+grep -F 'User does not have CONNECT privilege.' "$TMP/sem-connect.log" >/dev/null ||
+  falhar 'conexão recusada por motivo diferente de CONNECT'
+
 printf '%s\n' '== restauração local, remota e usuário limitado =='
 for origem in local remoto; do
   if ! SAIDA=$(manutencao restaurar --conjunto "$CONJUNTO_FALHA" --origem "$origem" "${ID_ARGS[@]}" --confirmar --json 2>"$TMP/restauracao-$origem.log"); then
@@ -369,17 +389,35 @@ mv "$TMP/origem-reserva.json" "$TMP/estado/conjuntos/$CONJUNTO_FALHA.origem.json
 [ "$CODIGO" -eq 4 ] || falhar "restauração sem evidência de origem retornou $CODIGO"
 printf '%s' "$SAIDA" | jq -e '.motivo == "origem_nao_comprovada"' >/dev/null || falhar 'restauração sem evidência de origem sem motivo esperado'
 
-printf '%s\n' '== restauração recusa papel com escrita no banco vivo =='
+printf '%s\n' '== restauração recusa papel com escrita por coluna no banco vivo =='
 "${COMPOSE[@]}" exec -T db psql -U frequencia -d frequencia -v ON_ERROR_STOP=1 \
-  -c "GRANT INSERT ON public.qa_alunos TO qa_restaurador;" >/dev/null
+  -c 'GRANT UPDATE (nome) ON public.qa_alunos TO qa_restaurador; GRANT CONNECT ON DATABASE frequencia TO qa_restaurador;' >/dev/null
 set +e
 SAIDA=$(manutencao restaurar --conjunto "$CONJUNTO_FALHA" --origem remoto "${ID_ARGS[@]}" --confirmar --json 2>/dev/null)
 CODIGO=$?
 set -e
 "${COMPOSE[@]}" exec -T db psql -U frequencia -d frequencia -v ON_ERROR_STOP=1 \
-  -c "REVOKE INSERT ON public.qa_alunos FROM qa_restaurador;" >/dev/null
+  -c 'REVOKE UPDATE (nome) ON public.qa_alunos FROM qa_restaurador; REVOKE CONNECT ON DATABASE frequencia FROM qa_restaurador;' >/dev/null
 [ "$CODIGO" -eq 4 ] || falhar "restauração com papel de escrita retornou $CODIGO"
 printf '%s' "$SAIDA" | jq -e '.motivo == "privilegio_excessivo"' >/dev/null || falhar 'papel com escrita não recusado'
+
+printf '%s\n' '== restauração recusa papel assumível sem herança =='
+"${COMPOSE[@]}" exec -T db psql -U frequencia -d frequencia -v ON_ERROR_STOP=1 <<'SQL' >/dev/null
+CREATE ROLE qa_grupo NOLOGIN;
+GRANT CONNECT ON DATABASE frequencia TO qa_grupo;
+GRANT UPDATE (nome) ON public.qa_alunos TO qa_grupo;
+GRANT qa_grupo TO qa_restaurador WITH INHERIT FALSE;
+SQL
+[ "$("${COMPOSE[@]}" exec -T db psql -U frequencia -d postgres -tAc "SELECT pg_has_role('qa_restaurador', 'qa_grupo', 'SET') AND NOT pg_has_role('qa_restaurador', 'qa_grupo', 'USAGE');")" = t ] ||
+  falhar 'a fixture não configurou um papel assumível sem herança'
+if SAIDA=$(manutencao restaurar --conjunto "$CONJUNTO_FALHA" --origem remoto "${ID_ARGS[@]}" --confirmar --json); then
+  falhar 'papel assumível não foi recusado'
+else
+  [ "$?" -eq 4 ] || falhar "recusa de papel assumível retornou resultado inesperado: $SAIDA"
+fi
+jq -e '.motivo == "privilegio_excessivo"' <<<"$SAIDA" >/dev/null || falhar 'recusa de papel assumível sem motivo esperado'
+"${COMPOSE[@]}" exec -T db psql -U frequencia -d postgres -v ON_ERROR_STOP=1 \
+  -c 'REVOKE qa_grupo FROM qa_restaurador;' >/dev/null
 
 printf '%s\n' '== restauração recusa superusuário =='
 jq '.usuarioRestauracao = "frequencia"' "$TMP/manutencao.json" >"$TMP/manutencao-super.json"
@@ -543,6 +581,18 @@ pasta=${0%/*}
   read -r real
   read -r alvo
 } <"$pasta/alvo"
+if [ -f "$pasta/oid-divergente" ]; then
+  argumentos=("$@")
+  if [ "$1" = exec ]; then
+    for i in "${!argumentos[@]}"; do
+      if [[ "${argumentos[$i]}" == oid=* ]]; then
+        printf '%s\n' "${argumentos[$i]#oid=}" >"$pasta/oid-observado"
+        argumentos[$i]=oid=1
+      fi
+    done
+  fi
+  exec "$real" "${argumentos[@]}"
+fi
 if [ "$1" = exec ]; then
   token=''
   cid=''
@@ -572,12 +622,22 @@ fi
 PENDENCIA=$(jq -er '.dados.pendencia' "$TMP/despacho.json")
 SCRATCH=$(jq -er '.dados.scratch' "$TMP/despacho.json")
 TENTATIVA=$(jq -er '.dados.tentativa' "$TMP/despacho.json")
+[ "$PENDENCIA" = "$TMP/estado/tentativa-pendente.json" ] || falhar 'pendência não reside no estado persistente'
 jq -e --arg cid "$CID" '.motivo == "estado_incerto" and .dados.conteiner == $cid' "$TMP/despacho.json" >/dev/null ||
   falhar 'resultado incerto sem vínculo ao contêiner'
 read -r CID_DESPACHO TOKEN_DESPACHO <"$TMP/bin-despacho/despacho"
 [[ "$CID_DESPACHO" == "$CID" && "$TOKEN_DESPACHO" == "$TENTATIVA-"* ]] || falhar 'o despacho não usou a identidade da tentativa'
 jq -e --arg tentativa "$TENTATIVA" --arg scratch "$SCRATCH" '.tentativa == $tentativa and .scratch == $scratch' "$PENDENCIA" >/dev/null ||
   falhar 'registro durável não correlaciona tentativa e scratch'
+if ! "${COMPOSE[@]}" exec -T db sh -es -- "$TENTATIVA" <<'SH'
+for arquivo in /tmp/"$1"-*/fim; do
+  [ ! -f "$arquivo" ] || exit 0
+done
+exit 1
+SH
+then
+  falhar 'uma tentativa incerta perdeu os recibos dos comandos já observados'
+fi
 [ "$("${COMPOSE[@]}" exec -T db psql -U qa_restaurador -d "$SCRATCH" -Atc "SELECT count(*) FROM pg_tables WHERE schemaname = 'public';")" = 0 ] ||
   falhar 'scratch da tentativa incerta não permaneceu vazio e acessível'
 if manutencao backup --json >"$TMP/repeticao.json"; then
@@ -589,5 +649,92 @@ jq -e --arg pendencia "$PENDENCIA" '.motivo == "estado_incerto" and .dados.pende
   falhar 'novo backup não informou a mesma pendência'
 jq -e --arg pendencia "$PENDENCIA" '.dados.pendencia == $pendencia' <<<"$(manutencao situacao --json)" >/dev/null ||
   falhar 'situação não informou a pendência de manutenção'
+
+printf '%s\n' '== recuperação em instância nova sem o banco e os arquivos da origem =='
+CUSTODIA="$TMP/custodia"
+RECUPERACAO="$TMP/recuperacao"
+mkdir -m 700 "$CUSTODIA" "$RECUPERACAO" "$RECUPERACAO/backup" "$RECUPERACAO/lock" \
+  "$RECUPERACAO/estado" "$RECUPERACAO/estado/conjuntos"
+# A custódia é independente do rclone: recebe só metadados locais e a chave.
+install -m 600 "$TMP/backup/$CONJUNTO_FALHA.json" "$CUSTODIA/"
+install -m 600 "$TMP/estado/conjuntos/$CONJUNTO_FALHA.origem.json" "$TMP/estado/conjuntos/$CONJUNTO_FALHA.confirmacao.json" "$CUSTODIA/"
+install -m 600 "$TMP/rclone.conf" "$RECUPERACAO/rclone.conf"
+install -m 600 "$TMP/compose.yml" "$TMP/app.env" "$TMP/ops.env" "$RECUPERACAO/"
+if [ "$TIPO" = age ]; then
+  install -m 600 "$IDENTIDADE" "$CUSTODIA/age.txt"
+  ID_ARGS=(--identidade "$CUSTODIA/age.txt")
+  rm -- "$IDENTIDADE"
+else
+  GNUPGHOME_RECUPERACAO="$CUSTODIA/gnupg"
+  mkdir -m 700 "$GNUPGHOME_RECUPERACAO"
+  gpg --batch --export-secret-keys "$DESTINATARIO" |
+    gpg --batch --homedir "$GNUPGHOME_RECUPERACAO" --import >/dev/null 2>"$TMP/gpg-recuperacao.log"
+  install -m 644 "$CHAVE_PUBLICA" "$RECUPERACAO/publica.asc"
+  gpgconf --homedir "$GNUPGHOME_ENSAIO" --kill all
+  rm -r -- "$GNUPGHOME_ENSAIO"
+  export GNUPGHOME="$GNUPGHOME_RECUPERACAO"
+fi
+jq --arg dir "$RECUPERACAO" '
+  .diretorioCompose = $dir | .arquivoEnvCompose = ($dir + "/app.env") | .arquivoEnvOperacao = ($dir + "/ops.env") |
+  .diretorioBackup = ($dir + "/backup") | .diretorioEstado = ($dir + "/estado") |
+  .caminhoTrava = ($dir + "/lock/manutencao.lock") | .arquivoRclone = ($dir + "/rclone.conf") |
+  if .cifra.tipo == "gpg" then .cifra.arquivoChavePublica = ($dir + "/publica.asc") else . end
+' "$TMP/manutencao.json" >"$RECUPERACAO/manutencao.json"
+chmod 600 "$RECUPERACAO/manutencao.json"
+
+"${COMPOSE[@]}" down -v --remove-orphans
+[ -z "$(docker ps -aq --no-trunc --filter "label=com.docker.compose.project=$PROJETO")" ] || falhar 'a origem não saiu do daemon'
+[ -z "$(docker volume ls -q --filter "label=com.docker.compose.project=$PROJETO")" ] || falhar 'o volume de origem continua acessível'
+rm -r -- "$TMP/backup" "$TMP/estado" "$TMP/lock"
+rm -- "$TMP/manutencao.json" "$TMP/compose.yml" "$TMP/app.env" "$TMP/ops.env" "$TMP/rclone.conf"
+COMPOSE=(docker compose --project-name "$PROJETO" --project-directory "$RECUPERACAO" \
+  --env-file "$RECUPERACAO/app.env" --env-file "$RECUPERACAO/ops.env" -f "$RECUPERACAO/compose.yml")
+"${COMPOSE[@]}" up -d --wait
+CID_RECUPERACAO=$("${COMPOSE[@]}" ps -q --no-trunc db)
+[[ -n "$CID_RECUPERACAO" && "$CID_RECUPERACAO" != "$CID" ]] || falhar 'o destino não é um contêiner novo'
+[ "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$CID_RECUPERACAO")" = none ] || falhar 'o destino não está isolado da rede'
+"${COMPOSE[@]}" exec -T db psql -U frequencia -d postgres -v ON_ERROR_STOP=1 \
+  -c 'CREATE ROLE qa_restaurador LOGIN CREATEDB; REVOKE CONNECT ON DATABASE frequencia FROM PUBLIC;' >/dev/null
+[ "$("${COMPOSE[@]}" exec -T db psql -U frequencia -d frequencia -Atc "SELECT count(*) FROM pg_tables WHERE schemaname = 'public';")" = 0 ] ||
+  falhar 'o volume novo já contém dados de origem'
+RECUPERAR=("$BINARIO" --config "$RECUPERACAO/manutencao.json")
+exigir_ok "$("${RECUPERAR[@]}" verificar --remoto --conjunto "$CONJUNTO_FALHA" --json)" 'transporte remoto indisponível na recuperação'
+[ -z "$(find "$RECUPERACAO/backup" "$RECUPERACAO/estado" -type f -print)" ] || falhar 'verificar materializou arquivos locais'
+if SAIDA=$("${RECUPERAR[@]}" restaurar --conjunto "$CONJUNTO_FALHA" --origem remoto "${ID_ARGS[@]}" --confirmar --json); then
+  falhar 'integridade remota sem custódia foi confundida com procedência'
+else
+  [ "$?" -eq 4 ] || falhar "recusa de ausência de custódia retornou resultado inesperado: $SAIDA"
+fi
+jq -e '.motivo == "origem_remota_nao_confirmada"' <<<"$SAIDA" >/dev/null || falhar 'ausência de custódia sem motivo esperado'
+install -m 600 "$CUSTODIA/$CONJUNTO_FALHA.json" "$RECUPERACAO/backup/"
+install -m 600 "$CUSTODIA/$CONJUNTO_FALHA.origem.json" "$CUSTODIA/$CONJUNTO_FALHA.confirmacao.json" "$RECUPERACAO/estado/conjuntos/"
+SAIDA=$("${RECUPERAR[@]}" restaurar --conjunto "$CONJUNTO_FALHA" --origem remoto "${ID_ARGS[@]}" --confirmar --json) ||
+  falhar "restauração com custódia independente falhou: $SAIDA"
+jq -e --slurpfile espelho "$CUSTODIA/$CONJUNTO_FALHA.json" '
+  .ok and .dados.origem == "remoto" and .dados.tabelas == $espelho[0].tabelas and
+  .dados.tabelaTestemunha == $espelho[0].tabelaTestemunha and .dados.tabelaTestemunha != null
+' <<<"$SAIDA" >/dev/null || falhar 'contagens ou testemunha da recuperação não conferem com a custódia'
+SCRATCH=$(jq -er '.dados.scratch' <<<"$SAIDA")
+[ "$("${COMPOSE[@]}" exec -T db psql -U qa_restaurador -d "$SCRATCH" -Atc "SELECT nome = 'QA Ana' AND criado_em = TIMESTAMPTZ '2026-12-02T10:00:00Z' FROM public.qa_alunos WHERE id = 1;")" = t ] ||
+  falhar 'o scratch do contêiner novo não contém o dado esperado'
+[ -z "$(find "$RECUPERACAO/backup" -type f -name '*.dump.*' -print)" ] || falhar 'a recuperação usou um dump local'
+
+printf '%s\n' '== descarte com identidade inconclusiva preserva o scratch =='
+: >"$TMP/bin-despacho/oid-divergente"
+if SAIDA=$(PATH="$TMP/bin-despacho:$PATH" "${ENV_ERRADA[@]}" "${RECUPERAR[@]}" \
+  restaurar --conjunto "$CONJUNTO_FALHA" --origem remoto "${ID_ERRADA_ARGS[@]}" --confirmar --json); then
+  falhar 'descarte com OID divergente foi tratado como sucesso'
+else
+  [ "$?" -eq 1 ] || falhar "descarte inconclusivo retornou resultado inesperado: $SAIDA"
+fi
+jq -e '.motivo == "estado_incerto"' <<<"$SAIDA" >/dev/null || falhar 'identidade inconclusiva sem motivo esperado'
+SCRATCH=$(jq -er '.dados.scratch' <<<"$SAIDA")
+RESERVA=$(jq -er '.dados.scratchDescarte' <<<"$SAIDA")
+OID_OBSERVADO=$(<"$TMP/bin-despacho/oid-observado")
+[[ "$OID_OBSERVADO" =~ ^[0-9]+$ && "$OID_OBSERVADO" != 1 ]] || falhar 'a divergência de OID não foi injetada'
+[ "$("${COMPOSE[@]}" exec -T db psql -U frequencia -d postgres -Atc "SELECT oid FROM pg_database WHERE datname = '$SCRATCH';")" = "$OID_OBSERVADO" ] ||
+  falhar 'a recusa alterou ou apagou o scratch original'
+[ "$("${COMPOSE[@]}" exec -T db psql -U frequencia -d postgres -Atc "SELECT count(*) FROM pg_database WHERE datname = '$RESERVA';")" = 0 ] ||
+  falhar 'a recusa deixou um banco renomeado para descarte'
 
 printf '%s\n' 'Ensaio de manutenção concluído.'

@@ -34,6 +34,9 @@ func iniciarSessaoSQL(ctx context.Context, ex Executor, cfg *config) (*sessaoSQL
 	)
 	if err != nil {
 		cancelar()
+		if ctx.Err() != nil {
+			return nil, backupCancelado()
+		}
 		return nil, falhaComDica(codigoOperacional, "falha_banco", "Não foi possível abrir a sessão de leitura do banco.", "Confira o serviço do banco e o Compose.")
 	}
 	sessao := &sessaoSQL{
