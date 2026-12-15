@@ -192,6 +192,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Corrigido
 
+- Os alertas e botões deixam de incluir o nome da ligadura do ícone no texto do DOM, preservando a cópia e a leitura do conteúdo.
+- Descartar a edição de uma aula devolve o foco ao menu da aula, e as ações de Alunos cabem em uma linha com 48 px a 360 px.
 - A Chamada em telas estreitas preserva o espaço para a primeira linha de alunos sem reduzir o alvo de toque de Iniciar.
 
 - A fila de processamento corrige a topologia do worker, a recuperação de reservas vencidas, a indisponibilidade do Redis, o rollback por flags, o contrato de Processar agora, o identificador de reserva no BullMQ, as agendas de indicadores e expurgo, o timeout, as mensagens públicas de erro, a validação de mês e o isolamento do prefixo Redis nos testes.
