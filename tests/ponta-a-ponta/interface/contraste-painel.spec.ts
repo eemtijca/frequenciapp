@@ -56,7 +56,7 @@ function rgb(cor: number[]): Rgb {
 // Na referência, setas e período do Painel são controles de cartão sobre o fundo da página.
 const FUNDO_CARTAO = { light: [255, 255, 255, 255], dark: [24, 29, 25, 255] } as const;
 
-test("os cartões de indicadores ficam lado a lado com respiro em todas as larguras", async ({
+test("os cartões de indicadores empilham no celular e ficam lado a lado com respiro", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -74,16 +74,23 @@ test("os cartões de indicadores ficam lado a lado com respiro em todas as largu
 
   for (const largura of [320, 390, 768, 904, 905, 1440]) {
     await page.setViewportSize({ width: largura, height: 900 });
+    const celular = largura < 600;
     await expect
       .poll(async () => {
         const [a, b] = await Promise.all([resumo.boundingBox(), cobertura.boundingBox()]);
         if (!a || !b) return "indefinido";
-        if (Math.abs(a.y - b.y) >= 1 || b.x <= a.x) return "empilhados";
+        if (celular) {
+          if (Math.abs(a.x - b.x) > 1 || b.y <= a.y) return "não empilhados";
+          if (b.y - (a.y + a.height) < 15) return "espaçamento insuficiente";
+          if (Math.abs(a.width - b.width) > 2) return "larguras diferentes";
+          return "empilhados";
+        }
+        if (Math.abs(a.y - b.y) >= 1 || b.x <= a.x) return "não estão lado a lado";
         if (b.x - (a.x + a.width) < 15) return "espaçamento insuficiente";
         if (Math.abs(a.width - b.width) > 2) return "larguras diferentes";
         return "lado a lado";
       })
-      .toBe("lado a lado");
+      .toBe(celular ? "empilhados" : "lado a lado");
   }
 });
 

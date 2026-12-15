@@ -655,7 +655,7 @@ export default function VistaPainel({
             ) : null}
 
             <Grid container spacing={2}>
-              <Grid size={{ xs: 6, lg: temPendenciasSeduc ? 4 : 6 }}>
+              <Grid size={{ xs: 12, sm: 6, lg: temPendenciasSeduc ? 4 : 6 }}>
                 <Cartao
                   component="section"
                   aria-label="Infrequência do dia"
@@ -764,7 +764,7 @@ export default function VistaPainel({
                   </CartaoConteudo>
                 </Cartao>
               </Grid>
-              <Grid size={{ xs: 6, lg: temPendenciasSeduc ? 4 : 6 }}>
+              <Grid size={{ xs: 12, sm: 6, lg: temPendenciasSeduc ? 4 : 6 }}>
                 <Cartao
                   component="section"
                   aria-label="Cobertura do dia"
