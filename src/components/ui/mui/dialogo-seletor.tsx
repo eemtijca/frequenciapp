@@ -35,7 +35,9 @@ export function DialogoSeletor({
       onFechar={() => onClose?.(new Event("cancel"), "escapeKeyDown")}
       id={id}
       rotulo={rotulo}
-      rotuloId={rotuloId ?? propsDoPapel?.["aria-labelledby"]}
+      // O título interno do MUI ("Selecione a hora") é genérico; o campo define
+      // o nome acessível para diferenciar os vários seletores na mesma tela.
+      rotuloId={rotulo ? undefined : (rotuloId ?? propsDoPapel?.["aria-labelledby"])}
       descricaoId={descricaoId ?? propsDoPapel?.["aria-describedby"]}
       focoInicial={(dialogo) =>
         dialogo.querySelector<HTMLElement>(
