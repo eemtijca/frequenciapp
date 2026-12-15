@@ -645,10 +645,19 @@ describe("configuração pt-BR do executor", () => {
         "ATUALIZAR_MODO=main",
         "ATUALIZAR_REF=origin/producao",
         "ATUALIZAR_PERMITIR_MIGRACOES=true",
-        "ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE=true",
         "APP_IMAGEM_REPOSITORIO=ghcr.io/escola/app:v9.9.9",
       ],
     });
+    fs.writeFileSync(
+      caminhos.opsEnv,
+      fs
+        .readFileSync(caminhos.opsEnv, "utf8")
+        .replace(
+          "ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE=false",
+          "ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE=true",
+        ),
+      { mode: 0o600 },
+    );
     escrever(
       caminhos.appEnv,
       "POSTGRES_DB=escola_db\nPOSTGRES_USER=coord\nPOSTGRES_PASSWORD=sintetica\n",
@@ -774,6 +783,32 @@ describe("configuração pt-BR do executor", () => {
     assert.equal(config.arquivoRclone, path.join(caminhos.configDir, "rclone.conf"));
     assert.equal(config.atualizacao.canal, "release");
     assert.equal(config.atualizacao.imagem, "ghcr.io/escola/frequenciapp");
+  });
+
+  it("não deixa JSON implícito escolher main e vincula autorização de migrações ao ops.env", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const ctx = opcoesContextoConfiguracao(raiz, caminhos);
+    ctx.configuracao = { canal: "main" };
+    ctx.estado = { canal: "", tag: "" };
+    const config = montarConfiguracaoManutencao(ctx, { base: null });
+    assert.equal(config.atualizacao.canal, "release");
+
+    ctx.configuracao = { canalAtualizacao: "main" };
+    ctx.definidos = new Set(["canalAtualizacao"]);
+    const explicito = montarConfiguracaoManutencao(ctx, { base: null });
+    assert.equal(explicito.atualizacao.canal, "main");
+
+    const appAnterior = fs.readFileSync(caminhos.appEnv, "utf8");
+    fs.writeFileSync(
+      caminhos.appEnv,
+      `${appAnterior}ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE=true\n`,
+      { mode: 0o600 },
+    );
+    assert.throws(
+      () =>
+        montarConfiguracaoManutencao(opcoesContextoConfiguracao(raiz, caminhos), { base: null }),
+      /migrações automáticas.*ambiente|somente no ops\.env/,
+    );
   });
 
   it("mapeia auto pelo canal registrado e recusa destinatários sem age1", () => {

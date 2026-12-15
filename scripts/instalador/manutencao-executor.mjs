@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { politicaMigracoesAuto } from "../servidor/ambiente-seguro.mjs";
 import { destinatarioGpg as selecionarChaveDeCifra } from "../servidor/destinatario.mjs";
 import { sincronizarDiretorio } from "./estado.mjs";
 import { ErroInstalador } from "./json.mjs";
@@ -299,24 +300,58 @@ function valorConfiguracao(ctx, campo, padrao = "") {
   return valor;
 }
 
-function lerArquivoAmbiente(caminho, rotulo) {
+function lerTextoAmbiente(caminho, rotulo) {
   exigirArquivoRegular(caminho, rotulo, { privado: true, maxBytes: 1024 * 1024 });
-  let texto;
   try {
-    texto = fs.readFileSync(caminho, "utf8");
+    return fs.readFileSync(caminho, "utf8");
   } catch {
     throw erroExecutor(
       `Não foi possível ler ${rotulo}.`,
       "Confira a permissão do arquivo de ambiente.",
     );
   }
-  return lerEnv(texto).mapa;
+}
+
+function lerAmbientesInstalacao(ctx) {
+  const appTexto = lerTextoAmbiente(ctx.caminhos.appEnv, "app.env");
+  const opsTexto = lerTextoAmbiente(ctx.caminhos.opsEnv, "ops.env");
+  const app = lerEnv(appTexto).mapa;
+  const ops = lerEnv(opsTexto).mapa;
+  let migracoesAuto;
+  try {
+    migracoesAuto = politicaMigracoesAuto(appTexto, opsTexto);
+  } catch {
+    throw erroExecutor(
+      "A política de migrações automáticas do ambiente é inválida.",
+      "Mantenha ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE somente no ops.env privado, com true ou false.",
+    );
+  }
+  return {
+    app,
+    ops,
+    mapa: new Map([...app, ...ops]),
+    migracoesAuto,
+  };
 }
 
 export function lerAmbienteInstalacao(ctx) {
-  const app = lerArquivoAmbiente(ctx.caminhos.appEnv, "app.env");
-  const ops = lerArquivoAmbiente(ctx.caminhos.opsEnv, "ops.env");
-  return new Map([...app, ...ops]);
+  return lerAmbientesInstalacao(ctx).mapa;
+}
+
+function fontesAmbiente(ctx, ambiente) {
+  if (ambiente === undefined) return lerAmbientesInstalacao(ctx);
+  if (ambiente instanceof Map) {
+    return { app: ambiente, ops: ambiente, mapa: ambiente, migracoesAuto: false };
+  }
+  if (
+    ambiente &&
+    typeof ambiente === "object" &&
+    ambiente.ops instanceof Map &&
+    ambiente.mapa instanceof Map
+  ) {
+    return ambiente;
+  }
+  return lerAmbientesInstalacao(ctx);
 }
 
 function caminhoDentroDeApp(ctx, item, rotulo) {
@@ -613,8 +648,8 @@ function limparImagem(valor) {
   return imagem;
 }
 
-function canalLegado(ctx, ambiente) {
-  const modo = String(ambiente.get("ATUALIZAR_MODO") ?? "").trim();
+function canalLegado(ctx, ambienteOps) {
+  const modo = String(ambienteOps.get("ATUALIZAR_MODO") ?? "").trim();
   if (modo === "main") return "main";
   if (modo === "release") return "release";
   if (modo && modo !== "auto") {
@@ -623,13 +658,12 @@ function canalLegado(ctx, ambiente) {
       "Use release, main ou auto no ops.env legado.",
     );
   }
-  const registrado = String(
-    ctx.estado?.canal || (ctx.configuracao?.canal === "main" ? "main" : ""),
-  ).trim();
+  const registrado = String(ctx.estado?.canal ?? "").trim();
   return registrado === "main" ? "main" : "release";
 }
 
-function montarAtualizacao(ctx, ambiente, base) {
+function montarAtualizacao(ctx, fontes, base) {
+  const ambienteOps = fontes.ops;
   const baseAtualizacao =
     base?.atualizacao && typeof base.atualizacao === "object" && !Array.isArray(base.atualizacao)
       ? base.atualizacao
@@ -639,7 +673,7 @@ function montarAtualizacao(ctx, ambiente, base) {
     ? Boolean(valorConfiguracao(ctx, "habilitarAtualizacoes", false))
     : typeof baseAtualizacao.habilitada === "boolean"
       ? baseAtualizacao.habilitada
-      : booleanoEnv(ambiente, "ATUALIZAR_HABILITADO", false);
+      : booleanoEnv(ambienteOps, "ATUALIZAR_HABILITADO", false);
 
   let canal;
   if (campoExplicitado(ctx, "canalAtualizacao")) {
@@ -647,7 +681,7 @@ function montarAtualizacao(ctx, ambiente, base) {
   } else if (typeof baseAtualizacao.canal === "string" && baseAtualizacao.canal) {
     canal = baseAtualizacao.canal;
   } else {
-    canal = canalLegado(ctx, ambiente);
+    canal = canalLegado(ctx, ambienteOps);
   }
   if (!["release", "main"].includes(canal)) {
     throw erroExecutor(
@@ -685,7 +719,7 @@ function montarAtualizacao(ctx, ambiente, base) {
   ) {
     referenciaMain = baseAtualizacao.referenciaMain.trim();
   } else {
-    referenciaMain = valorEnv(ambiente, "ATUALIZAR_REF", "origin/main");
+    referenciaMain = valorEnv(ambienteOps, "ATUALIZAR_REF", "origin/main");
   }
   if (!referenciaMain || /[\s\u0000-\u001F\u007F]/.test(referenciaMain)) {
     throw erroExecutor(
@@ -703,11 +737,10 @@ function montarAtualizacao(ctx, ambiente, base) {
   } else if (typeof baseAtualizacao.permitirMigracoes === "boolean") {
     permitirMigracoes = baseAtualizacao.permitirMigracoes;
   } else {
-    const permitir = booleanoEnv(ambiente, "ATUALIZAR_PERMITIR_MIGRACOES", false);
-    const chaveAprovacao = ambiente.has("ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE")
-      ? "ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE"
-      : "ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAS";
-    const aprovar = booleanoEnv(ambiente, chaveAprovacao, false);
+    const permitir = booleanoEnv(ambienteOps, "ATUALIZAR_PERMITIR_MIGRACOES", false);
+    const aprovar = ambienteOps.has("ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE")
+      ? Boolean(fontes.migracoesAuto)
+      : booleanoEnv(ambienteOps, "ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAS", false);
     permitirMigracoes = permitir && aprovar;
   }
 
@@ -718,8 +751,8 @@ function montarAtualizacao(ctx, ambiente, base) {
     imagem = limparImagem(baseAtualizacao.imagem);
   } else {
     imagem =
-      limparImagem(valorEnv(ambiente, "APP_IMAGEM_REPOSITORIO", "")) ||
-      limparImagem(valorEnv(ambiente, "APP_IMAGEM", "")) ||
+      limparImagem(valorEnv(ambienteOps, "APP_IMAGEM_REPOSITORIO", "")) ||
+      limparImagem(valorEnv(ambienteOps, "APP_IMAGEM", "")) ||
       limparImagem(valorConfiguracao(ctx, "imagem", "")) ||
       "ghcr.io/eemtijca/frequenciapp";
   }
@@ -841,7 +874,8 @@ function conferirPoliticaRemota(ctx, env, remoto, arquivoRclone) {
 }
 
 export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
-  const env = ambiente ?? lerAmbienteInstalacao(ctx);
+  const fontes = fontesAmbiente(ctx, ambiente);
+  const env = fontes.mapa;
   const baseAtiva = base === undefined ? lerParAtivo(ctx)?.configuracao : base;
   const baseObjeto =
     baseAtiva && typeof baseAtiva === "object" && !Array.isArray(baseAtiva) ? baseAtiva : {};
@@ -965,7 +999,7 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
     arquivoRclone,
     caminhoTrava,
     cifra,
-    atualizacao: montarAtualizacao(ctx, env, baseObjeto),
+    atualizacao: montarAtualizacao(ctx, fontes, baseObjeto),
   };
   validarConfiguracaoManutencao(config);
   return config;
@@ -2302,7 +2336,7 @@ export function executarParExecutor(ctx, opcoes = {}) {
   let versoesCriada = false;
   try {
     autoridadeExecutor(ctx);
-    const ambiente = lerAmbienteInstalacao(ctx);
+    const ambiente = lerAmbientesInstalacao(ctx);
     const parAtivo = lerParAtivo(ctx);
     if (somenteConfig && !parAtivo) {
       throw erroExecutor(
