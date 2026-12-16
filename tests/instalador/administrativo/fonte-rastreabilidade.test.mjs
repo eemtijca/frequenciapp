@@ -81,6 +81,12 @@ function preparar() {
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), "fonte-cli-"));
   fs.chmodSync(raiz, 0o755);
   criarDaemonCron(raiz);
+  // O chown simulado das etapas seguintes não altera o sistema; a trava já nasce
+  // com a custódia da conta de serviço, como depois de um aplicar real.
+  const travaRotinas = path.join(raiz, "var/lock/frequenciapp");
+  fs.mkdirSync(travaRotinas, { recursive: true, mode: 0o700 });
+  fs.chmodSync(travaRotinas, 0o700);
+  fs.chownSync(travaRotinas, SERVICO.uid, SERVICO.gid);
   const origem = path.join(raiz, "operador");
   fs.cpSync(FIXTURE, origem, { recursive: true });
   arvore(origem, OPERADOR.uid, OPERADOR.gid);

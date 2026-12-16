@@ -85,3 +85,21 @@ test("recusa modo incompatível da trava legada sem ajustar metadados", (t) => {
   assert.equal(fs.statSync(f.trava).mode, antes.mode);
   assert.equal(fs.statSync(f.trava).ino, antes.ino);
 });
+
+test("recusa dono incompatível da trava legada sem ajustar metadados", (t) => {
+  const f = preparar(t, "dados/travas-das-rotinas");
+  fs.mkdirSync(f.trava, { recursive: true, mode: 0o700 });
+  const antes = fs.statSync(f.trava);
+  const executarOriginal = f.ctx.executar;
+  f.ctx.executar = (comando, argumentos, opcoes) => {
+    if (comando === "id") {
+      f.chamadas.push([comando, argumentos]);
+      return { status: 0, stdout: `${antes.uid + 1}\n`, stderr: "" };
+    }
+    return executarOriginal(comando, argumentos, opcoes);
+  };
+  assert.throws(() => executar(f.ctx), /trava.*pertencer/);
+  assert.deepEqual(f.chamadas, [["id", ["-u", "--", "frequenciapp"]]]);
+  assert.equal(fs.statSync(f.trava).mode, antes.mode);
+  assert.equal(fs.statSync(f.trava).ino, antes.ino);
+});
