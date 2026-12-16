@@ -451,35 +451,85 @@ function erroTrava(mensagem, opcoes = {}) {
   return erroValidacao(mensagem, { documentacao: "docs/instalador.md#trava", ...opcoes });
 }
 
+function validarDiretorioTrava(diretorio, uid) {
+  const partes = diretorio.slice(1).split(path.sep).filter(Boolean);
+  let atual = "/";
+  for (const parte of partes) {
+    atual = path.join(atual, parte);
+    let info = fs.lstatSync(atual, { throwIfNoEntry: false });
+    if (!info) {
+      fs.mkdirSync(atual, { mode: 0o700 });
+      info = fs.lstatSync(atual);
+      if (info.uid !== uid || info.isSymbolicLink() || !info.isDirectory()) {
+        throw erroTrava("Não foi possível preparar o diretório da trava do instalador.");
+      }
+    }
+    const modo = info.mode & 0o7777;
+    const final = atual === diretorio;
+    if (
+      info.isSymbolicLink() ||
+      !info.isDirectory() ||
+      (!final && info.uid !== 0 && info.uid !== uid) ||
+      (!final && (modo & 0o022) !== 0 && (modo & 0o1000) === 0) ||
+      (final && (info.uid !== uid || modo !== 0o700))
+    ) {
+      throw erroTrava("O diretório da trava do instalador não está sob custódia privada.");
+    }
+  }
+}
+
 function prepararDiretorioTrava(arquivo) {
   const diretorio = path.dirname(arquivo);
   if (diretorio === "/" || arquivo !== path.resolve(arquivo)) {
     throw erroTrava("O diretório da trava do instalador precisa ser absoluto e privado.");
   }
   try {
-    fs.mkdirSync(diretorio, { recursive: true, mode: 0o700 });
-    const info = fs.lstatSync(diretorio);
-    if (!info.isDirectory() || info.isSymbolicLink()) {
-      throw new Error("diretório inválido");
-    }
+    validarDiretorioTrava(diretorio, process.geteuid());
   } catch (erro) {
+    if (erro instanceof ErroInstalador) throw erro;
     throw erroTrava("Não foi possível preparar o diretório da trava do instalador.", {
       ...(erro.code === "EACCES" || erro.code === "EPERM" ? { saida: 5 } : {}),
     });
   }
 }
 
+function arquivoTravaValido(info) {
+  return (
+    info?.isFile() &&
+    !info.isSymbolicLink() &&
+    info.uid === BigInt(process.geteuid()) &&
+    info.nlink === 1n &&
+    (info.mode & 0o7777n) === 0o600n
+  );
+}
+
 function abrirTravaProtegida(arquivo) {
   prepararDiretorioTrava(arquivo);
   let descritor;
   try {
-    const anterior = fs.lstatSync(arquivo, { throwIfNoEntry: false });
-    if (anterior && (anterior.isSymbolicLink() || !anterior.isFile())) {
-      throw erroTrava("A trava do instalador precisa ser um arquivo regular.");
+    const anterior = fs.lstatSync(arquivo, { bigint: true, throwIfNoEntry: false });
+    if (anterior && !arquivoTravaValido(anterior)) {
+      throw erroTrava(
+        "A trava do instalador precisa ser um arquivo regular, exclusivo e privado, com modo 0600.",
+      );
     }
-    const { O_CREAT, O_RDWR, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
-    descritor = fs.openSync(arquivo, O_CREAT | O_RDWR | O_NOFOLLOW | O_NONBLOCK, 0o600);
-    fs.fchmodSync(descritor, 0o600);
+    const { O_CREAT, O_EXCL, O_RDWR, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+    if (anterior) {
+      descritor = fs.openSync(arquivo, O_RDWR | O_NOFOLLOW | O_NONBLOCK);
+    } else {
+      descritor = fs.openSync(arquivo, O_CREAT | O_EXCL | O_RDWR | O_NOFOLLOW | O_NONBLOCK, 0o600);
+      fs.fchmodSync(descritor, 0o600);
+    }
+    const aberto = fs.fstatSync(descritor, { bigint: true });
+    const atual = fs.lstatSync(arquivo, { bigint: true, throwIfNoEntry: false });
+    if (
+      !arquivoTravaValido(aberto) ||
+      !arquivoTravaValido(atual) ||
+      aberto.dev !== atual.dev ||
+      aberto.ino !== atual.ino
+    ) {
+      throw erroTrava("A trava do instalador precisa ser um arquivo regular, exclusivo e privado.");
+    }
     return { descritor, liberar: () => fs.closeSync(descritor) };
   } catch (erro) {
     if (descritor !== undefined) fs.closeSync(descritor);

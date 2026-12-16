@@ -8,6 +8,7 @@ import {
   verificarRuntimeCron,
 } from "./agendador.mjs";
 import { iniciadorCron, observarCron, servicosCron } from "./cron-host.mjs";
+import { validarTravaDasRotinas } from "./diretorios.mjs";
 
 export const id = "preflight";
 export const titulo = "Confere distro, arquitetura, dependências, estado e portas";
@@ -180,6 +181,7 @@ export function executar(ctx, { incluiAgendador = true } = {}) {
   const estadoResultado = ctx.estadoResultado ?? { presente: false, estado: null, avisos: [] };
   const acoes = [];
   const avisos = [...(estadoResultado.avisos ?? []), ...validarPedido(ctx)];
+  validarTravaDasRotinas(ctx);
   if (deteccao.tier === 3) {
     throw falha("E_DISTRO", `A distribuição ${deteccao.distro} não é suportada.`, {
       dica: "Use uma distribuição Tier 1 ou Tier 2 da matriz do instalador.",

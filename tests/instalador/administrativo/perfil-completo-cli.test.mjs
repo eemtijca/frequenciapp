@@ -349,6 +349,40 @@ test("C: default sob var/lock simbólico preserva a trava do produtor na adoçã
   assert.equal(fs.statSync(trava).ino, antes.ino);
 });
 
+test("C: aplicar recusa alias arbitrário e não migra o literal legado conhecido", (t) => {
+  for (const legado of [false, true]) {
+    const f = preparar(t);
+    f.gravar(`${f.raiz}/${legado ? "run/lock/frequenciapp" : "outro"}/.fixture`, "");
+    fs.mkdirSync(`${f.raiz}/var`, { recursive: true });
+    fs.symlinkSync(legado ? "../run/lock" : "../outro", `${f.raiz}/var/lock`);
+    if (legado)
+      fs.appendFileSync(
+        `${f.config}/ops.env`,
+        `SERVIDOR_LOCK_DIR=${f.raiz}/var/lock/frequenciapp\n`,
+      );
+    f.inicio("ambiente");
+    const anterior = fs.readFileSync(`${f.config}/ops.env`);
+    const aplicacao = f.aplicar(["--desde-etapa", "ambiente"], { INSTALADOR_LOCK_DIR: "" });
+    if (!legado) {
+      assert.equal(aplicacao.status, 7, aplicacao.stderr);
+      assert.match(aplicacao.stdout, /trava das rotinas.*caminho canônico/);
+      assert.deepEqual(fs.readFileSync(`${f.config}/ops.env`), anterior);
+      assert.equal(fs.existsSync(f.prefixo), false);
+      continue;
+    }
+    f.ok(aplicacao);
+    const ops = fs.readFileSync(`${f.config}/ops.env`);
+    assert.ok(ops.toString().includes(`SERVIDOR_LOCK_DIR=${f.raiz}/var/lock/frequenciapp\n`));
+    const r = f.adocao();
+    assert.equal(r.error, undefined);
+    assert.equal(r.signal, null);
+    assert.equal(r.status, 78);
+    assert.match(r.stderr, /root e não conter links/);
+    assert.equal(fs.existsSync(f.prefixo), false);
+    assert.deepEqual(fs.readFileSync(`${f.config}/ops.env`), ops);
+  }
+});
+
 test("A: adoção exige operador separado não administrativo", (t) => {
   const f = preparar(t);
   const r2 = f.executar(process.execPath, [

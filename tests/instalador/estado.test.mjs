@@ -235,6 +235,38 @@ describe("trava local", () => {
     }
   });
 
+  it("recusa diretório ou arquivo de trava incompatível sem corrigir metadados", () => {
+    const raiz = temporario();
+    const anterior = process.env.INSTALADOR_LOCK_DIR;
+    const diretorio = path.join(raiz, "trava");
+    process.env.INSTALADOR_LOCK_DIR = diretorio;
+    try {
+      const ctx = { raiz, caminhos: caminhosOperacao(raiz) };
+      fs.mkdirSync(diretorio, { mode: 0o700 });
+      fs.chmodSync(diretorio, 0o770);
+      const antesDiretorio = fs.statSync(diretorio);
+      assert.throws(
+        () => adquirirTravaInstalador(ctx, {}),
+        /diretório da trava do instalador não está sob custódia privada/,
+      );
+      assert.equal(fs.statSync(diretorio).mode, antesDiretorio.mode);
+      assert.equal(fs.statSync(diretorio).ino, antesDiretorio.ino);
+
+      fs.chmodSync(diretorio, 0o700);
+      const arquivo = path.join(diretorio, "instalador.lock");
+      fs.writeFileSync(arquivo, "trava sintética\n", { mode: 0o600 });
+      fs.chmodSync(arquivo, 0o644);
+      const antesArquivo = fs.statSync(arquivo);
+      assert.throws(() => adquirirTravaInstalador(ctx, {}), /modo 0600/);
+      assert.equal(fs.statSync(arquivo).mode, antesArquivo.mode);
+      assert.equal(fs.statSync(arquivo).ino, antesArquivo.ino);
+      assert.equal(fs.readFileSync(arquivo, "utf8"), "trava sintética\n");
+    } finally {
+      if (anterior === undefined) delete process.env.INSTALADOR_LOCK_DIR;
+      else process.env.INSTALADOR_LOCK_DIR = anterior;
+    }
+  });
+
   it("filho local conserva a trava depois da morte do instalador", async (t) => {
     const raiz = temporario();
     const travaDir = path.join(raiz, "trava-instalador");
