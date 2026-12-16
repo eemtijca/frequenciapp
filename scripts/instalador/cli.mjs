@@ -733,16 +733,15 @@ function salvarConfig(opcoes, configuracao, deps, ctx) {
   const trava = adquirirTravaInstalador({ ...ctx, opcoes }, deps);
   const gravarAtomico = deps.gravarArquivoAtomico ?? gravarArquivoAtomico;
   try {
-    usarDestino(destino, (arquivo, conferir) => {
-      gravarAtomico(arquivo, conteudo, {
-        sobrescrever,
-        sincronizacaoEstrita: true,
-        antesDePublicar: () => {
-          destino.revalidar();
-          conferir();
-        },
-      });
+    destino.revalidar();
+    gravarAtomico(destino.canonico, conteudo, {
+      sobrescrever,
+      sincronizacaoEstrita: true,
+      antesDePublicar: () => destino.revalidar(),
     });
+  } catch (erro) {
+    if (erro instanceof ErroInstalador) throw erro;
+    throw erroDestino(destino.flag, "não pôde ser gravado com segurança", erro);
   } finally {
     trava?.liberar();
   }
@@ -1741,7 +1740,7 @@ function prepararSaidas(opcoes, raiz, configuracao = PADROES, estadoResultado) {
           "precisa ser um arquivo regular não compartilhado e sem link simbólico",
         );
       }
-      const destino = { flag, absoluto, pai, infoPai, canonico, info };
+      const destino = { flag, absoluto, pai, canonico, info };
       conferirRecursos ??= consultarProtecao();
       conferirRecursos(destino);
       if (
@@ -1751,7 +1750,10 @@ function prepararSaidas(opcoes, raiz, configuracao = PADROES, estadoResultado) {
       ) {
         throw erroDestino(flag, "coincide com outra saída");
       }
-      destino.revalidar = () => consultarProtecao()(destino);
+      destino.revalidar = () => {
+        consultarProtecao()(destino);
+        conferirAlvo(destino);
+      };
       opcoes.saidas.set(flag, destino);
     } catch (erro) {
       if (erro instanceof ErroInstalador) throw erro;
@@ -1763,47 +1765,37 @@ function prepararSaidas(opcoes, raiz, configuracao = PADROES, estadoResultado) {
   };
 }
 
-function usarDestino(destino, acao) {
-  const { flag, absoluto, pai, infoPai, info } = destino;
-  let fdPai;
+function conferirAlvo(destino) {
+  let paiAtual;
   try {
-    const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW } = fs.constants;
-    fdPai = fs.openSync(pai, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
-    const arquivo = `/proc/self/fd/${fdPai}/${path.basename(absoluto)}`;
-    const conferir = (esperado = info) => {
-      const atual = fs.lstatSync(arquivo, INFO_SAIDA);
-      if (
-        !mesmoInode(infoPai, fs.fstatSync(fdPai, INFO_SAIDA)) ||
-        !mesmoInode(infoPai, fs.statSync(path.dirname(absoluto), INFO_SAIDA)) ||
-        fs.realpathSync(path.dirname(absoluto)) !== pai ||
-        (esperado ? !arquivoExclusivo(atual) || !mesmoInode(esperado, atual) : atual)
-      ) {
-        throw erroDestino(flag, "mudou após a validação");
-      }
-    };
-    conferir();
-    destino.revalidar();
-    acao(arquivo, conferir);
+    paiAtual = fs.realpathSync(path.dirname(destino.absoluto));
   } catch (erro) {
-    if (erro instanceof ErroInstalador) throw erro;
-    throw erroDestino(flag, "não pôde ser gravado com segurança", erro);
-  } finally {
-    if (fdPai !== undefined) fs.closeSync(fdPai);
+    throw erroDestino(destino.flag, "mudou após a validação", erro);
+  }
+  const atual = fs.lstatSync(destino.canonico, INFO_SAIDA);
+  if (
+    paiAtual !== destino.pai ||
+    (destino.info ? !arquivoExclusivo(atual) || !mesmoInode(destino.info, atual) : Boolean(atual))
+  ) {
+    throw erroDestino(destino.flag, "mudou após a validação");
   }
 }
 
 function escreverArquivo(destino, conteudo) {
-  usarDestino(destino, (arquivo, conferir) => {
+  try {
     destino.revalidar();
     const { O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
     const criar = destino.info ? 0 : O_CREAT | O_EXCL;
-    const descritor = fs.openSync(arquivo, O_WRONLY | O_NOFOLLOW | O_NONBLOCK | criar, 0o600);
+    const descritor = fs.openSync(
+      destino.canonico,
+      O_WRONLY | O_NOFOLLOW | O_NONBLOCK | criar,
+      0o600,
+    );
     try {
       const aberto = fs.fstatSync(descritor, INFO_SAIDA);
       if (!arquivoExclusivo(aberto) || (destino.info && !mesmoInode(destino.info, aberto))) {
         throw erroDestino(destino.flag, "mudou após a validação");
       }
-      conferir(aberto);
       fs.fchmodSync(descritor, 0o600);
       fs.ftruncateSync(descritor, 0);
       fs.writeFileSync(descritor, conteudo, "utf8");
@@ -1811,7 +1803,10 @@ function escreverArquivo(destino, conteudo) {
     } finally {
       fs.closeSync(descritor);
     }
-  });
+  } catch (erro) {
+    if (erro instanceof ErroInstalador) throw erro;
+    throw erroDestino(destino.flag, "não pôde ser gravado com segurança", erro);
+  }
 }
 
 function emitir(documento, opcoes, io) {
