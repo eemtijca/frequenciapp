@@ -10,15 +10,7 @@ As decisões estão na [ADR-076](adr/076-instalador-cross-distro.md) e na [ADR-0
 
 O entry point é `instalar.sh`, um bootstrap Bash pequeno. Ele confere o host, instala apenas o mínimo para executar a CLI Node interna e delega o trabalho a `scripts/instalador/`. A CLI não usa dependências externas de npm, para que a instalação não dependa de rede de pacotes JavaScript.
 
-Sem Node.js 24 ou superior, os comandos da CLI encerram com `E_VALIDACAO` e saída 4, sem preparar o host. Mesmo `INSTALADOR_PERMITIR_BOOTSTRAP=1` não transforma `aplicar`, a ajuda, uma simulação ou uma retomada em pedido de preparo. A variável `INSTALADOR_NODE` pode apontar para um runtime já presente. Uma falha anterior à CLI usa o stderr e o código de saída do contrato, sem produzir JSON.
-
-Em um host limpo com `flock` (util-linux), a preparação automática é uma chamada separada, sem opções da CLI:
-
-```bash
-sudo env INSTALADOR_PERMITIR_BOOTSTRAP=1 ./instalar.sh preparar-runtime
-```
-
-O launcher serializa a preparação no cache privado, instala apenas os utilitários ausentes e confere o SHA-256 do tarball oficial. Antes de sondar o Node em cache, confere posse, modos e ausência de links no caminho do executável. O comando não instala a aplicação nem lê `--config`. Depois do preparo, `planejar` e `aplicar` são chamados normalmente, sem a variável de autorização. Use o cache privado da mesma conta ou aponte `INSTALADOR_NODE` para outro executável de confiança.
+O bootstrap não instala nada durante `planejar`, `versao` ou `esquema`. Quando falta Node.js 24 no PATH, ele encerra com `E_VALIDACAO` e saída 4, sem preparar o host. A instalação automática de utilitários e do runtime Node só ocorre em comando que altera o host e com `INSTALADOR_PERMITIR_BOOTSTRAP=1`; o runtime vem do tarball oficial com SHA-256. A variável `INSTALADOR_NODE` aponta um runtime já presente. Uma falha anterior à CLI, como Node ausente, usa o stderr e o código de saída do contrato, sem produzir JSON.
 
 ```text
 instalar.sh
@@ -84,7 +76,7 @@ O único destino de produção deste contrato é um VPS Linux. O caminho Vercel 
 
 ## Comandos
 
-Os comandos da CLI aceitam `--json`, `--config`, `--relatorio`, `--arquivo-log`, `--sem-cor`, `--silencioso`, `--verboso` e `--nao-interativo`. A tabela indica o efeito padrão e não inclui `preparar-runtime`, que pertence ao launcher.
+Os comandos da CLI aceitam `--json`, `--config`, `--relatorio`, `--arquivo-log`, `--sem-cor`, `--silencioso`, `--verboso` e `--nao-interativo`. A tabela indica o efeito padrão.
 
 | Comando        | Papel                                                              | Altera o sistema |
 | -------------- | ------------------------------------------------------------------ | ---------------- |
@@ -1027,7 +1019,7 @@ docker run --rm \
   bash -lc 'PATH=/node/bin:$PATH bash instalar.sh planejar --json --nao-interativo'
 ```
 
-O `planejar` exige Node.js 24 no PATH. A suíte prepara o runtime oficial fora do worktree e monta o diretório somente para leitura; o worktree também fica somente para leitura, o que comprova que o plano não escreve nele. O runtime é apontado por `INSTALADOR_NODE` e fica em volume próprio, fora do worktree. Sem Node.js 24, o launcher encerra com `E_VALIDACAO` e saída 4, sem instalar pacote. O preparo automático é separado, por `INSTALADOR_PERMITIR_BOOTSTRAP=1 ./instalar.sh preparar-runtime`. Imagens mínimas sem `tar` ou `gzip` recebem esses utilitários antes da chamada de teste, sem alterar o worktree.
+O `planejar` exige Node.js 24 no PATH. A suíte prepara o runtime oficial fora do worktree e monta o diretório somente para leitura; o worktree também fica somente para leitura, o que comprova que o plano não escreve nele. O runtime é apontado por `INSTALADOR_NODE` e fica em volume próprio, fora do worktree. Sem Node.js 24, o bootstrap encerra com `E_VALIDACAO` e saída 4, sem instalar pacote. A preparação automática de Node e utilitários ocorre apenas em comando que altera o host e com `INSTALADOR_PERMITIR_BOOTSTRAP=1`. Imagens mínimas sem `tar` ou `gzip` recebem esses utilitários antes da chamada, sem alterar o worktree.
 
 Imagens Tier 1:
 
