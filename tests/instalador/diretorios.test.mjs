@@ -114,10 +114,10 @@ test("recusa dono incompatível da trava legada sem ajustar metadados", (t) => {
 });
 
 test("recusa trava sobre BACKUP_BANCO_DIR efetivo fora dos padrões", (t) => {
-  const f = preparar(t, "dados/travas-das-rotinas", {
+  const f = preparar(t, "dados/travas-das-rotinas ", {
     ops: (raiz) =>
-      `SERVIDOR_LOCK_DIR=${path.join(raiz, "dados/travas-das-rotinas")}\n` +
-      `BACKUP_BANCO_DIR=${path.join(raiz, "dados/travas-das-rotinas")}\n`,
+      `SERVIDOR_LOCK_DIR='${raiz}/dados/travas-das-rotinas '\n` +
+      `BACKUP_BANCO_DIR='${raiz}/dados/travas-das-rotinas '\n`,
   });
   fs.mkdirSync(f.trava, { recursive: true, mode: 0o700 });
   const antes = fs.statSync(f.trava);
@@ -128,8 +128,9 @@ test("recusa trava sobre BACKUP_BANCO_DIR efetivo fora dos padrões", (t) => {
 });
 
 test("recusa trava sobre o backup derivado de BACKUP_DIR sem BACKUP_BANCO_DIR", (t) => {
-  const f = preparar(t, "dados/banco", {
-    app: (raiz) => `BACKUP_DIR=${path.join(raiz, "dados")}\n`,
+  const f = preparar(t, "dados /banco", {
+    ops: (raiz) => `SERVIDOR_LOCK_DIR='${raiz}/dados /banco'\n`,
+    app: (raiz) => `BACKUP_DIR='${raiz}/dados '\n`,
   });
   fs.mkdirSync(f.trava, { recursive: true, mode: 0o700 });
   const antes = fs.statSync(f.trava);
@@ -137,6 +138,16 @@ test("recusa trava sobre o backup derivado de BACKUP_DIR sem BACKUP_BANCO_DIR", 
   assert.deepEqual(f.chamadas, []);
   assert.equal(fs.statSync(f.trava).mode, antes.mode);
   assert.equal(fs.statSync(f.trava).ino, antes.ino);
+});
+
+test("recusa BACKUP_DIR com componente .. antes de ajustar as áreas protegidas", (t) => {
+  const f = preparar(t, "dados/rotinas", {
+    app: (raiz) => `BACKUP_DIR=${raiz}/dados/../copias\n`,
+  });
+  fs.mkdirSync(f.trava, { recursive: true, mode: 0o700 });
+  assert.throws(() => executar(f.ctx), /BACKUP_DIR.*componente/);
+  assert.deepEqual(f.chamadas, []);
+  assert.equal(fs.existsSync(f.ctx.caminhos.logDir), false);
 });
 
 test("recusa trava sobre área personalizada do par ativo antes de ajustar metadados", (t) => {

@@ -47,7 +47,7 @@ function areasDoAmbienteEfetivo(ctx, recusar) {
       throw recusar(`O arquivo ${rotulo} precisa ser regular para conferir os caminhos da trava.`);
     }
     for (const [chave, valor] of lerEnv(fs.readFileSync(caminho, "utf8")).mapa) {
-      mapa.set(chave, String(valor ?? "").trim());
+      mapa.set(chave, valor);
     }
   }
   const areas = [];
@@ -55,6 +55,14 @@ function areasDoAmbienteEfetivo(ctx, recusar) {
     if (!valor) return;
     if (!path.isAbsolute(valor) || /[\r\n\u0000]/.test(valor)) {
       throw recusar(`O caminho efetivo de ${chave} precisa ser absoluto e sem controle.`);
+    }
+    if (
+      (chave === "BACKUP_DIR" || chave === "BACKUP_BANCO_DIR") &&
+      valor.split("/").includes("..")
+    ) {
+      throw recusar(
+        `O caminho efetivo de ${chave} não pode conter o componente de diretório pai (..).`,
+      );
     }
     areas.push(path.normalize(valor));
   };
@@ -69,8 +77,9 @@ function areasDoAmbienteEfetivo(ctx, recusar) {
   ]) {
     adicionar(mapa.get(chave), chave);
   }
-  if (!mapa.get("BACKUP_BANCO_DIR") && mapa.get("BACKUP_DIR")) {
-    adicionar(path.join(mapa.get("BACKUP_DIR"), "banco"), "BACKUP_BANCO_DIR efetivo");
+  const backup = mapa.get("BACKUP_DIR");
+  if (!mapa.get("BACKUP_BANCO_DIR") && backup !== undefined) {
+    adicionar(`${backup}/banco`, "BACKUP_BANCO_DIR efetivo");
   }
   return areas;
 }

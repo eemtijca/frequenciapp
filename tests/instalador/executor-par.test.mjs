@@ -714,6 +714,61 @@ describe("configuração pt-BR do executor", () => {
     assert.equal(fs.existsSync(dedicado), false);
   });
 
+  for (const [chave, sufixo] of [
+    ["BACKUP_BANCO_DIR", ""],
+    ["BACKUP_DIR", "/banco"],
+  ]) {
+    it(`preserva espaços de ${chave} ao publicar e reutilizar o par`, () => {
+      const { raiz, caminhos } = prepararRaiz();
+      const base = path.join(raiz, "copias");
+      const esperado = `${base} ${sufixo}`;
+      for (const destino of [esperado, `${base}${sufixo}`]) {
+        fs.mkdirSync(destino, { recursive: true, mode: 0o700 });
+      }
+      fs.appendFileSync(caminhos.opsEnv, `BACKUP_BANCO_DIR=\n${chave}='${base} '\n`);
+      publicarInicial({ raiz });
+      const ativo = estadoAtivo(raiz);
+      assert.equal(ativo.config.diretorioBackup, esperado);
+
+      publicarInicial({ raiz });
+      assert.equal(estadoAtivo(raiz).versaoId, ativo.versaoId);
+    });
+  }
+
+  it("recusa BACKUP_DIR vazio definido no ambiente quando o destino é derivado", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    fs.appendFileSync(caminhos.opsEnv, "BACKUP_BANCO_DIR=\nBACKUP_DIR=''\n");
+    const chamadas = [];
+    const { deps } = criarDeps({ raiz, chamadas });
+    const resultado = executarCli(argumentosExecutor(), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(
+      JSON.stringify(resultado.json.erros),
+      /BACKUP_DIR precisa ser um caminho absoluto/,
+    );
+    assert.equal(
+      chamadas.some(({ comando }) => comando === "docker"),
+      false,
+    );
+    assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+  });
+
+  it("recusa BACKUP_BANCO_DIR com componente .. antes do build", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    fs.mkdirSync(path.join(raiz, "copias"), { mode: 0o700 });
+    fs.appendFileSync(caminhos.opsEnv, `BACKUP_BANCO_DIR=${raiz}/dados/../copias\n`);
+    const chamadas = [];
+    const { deps } = criarDeps({ raiz, chamadas });
+    const resultado = executarCli(argumentosExecutor(), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /BACKUP_BANCO_DIR.*componente/);
+    assert.equal(
+      chamadas.some(({ comando }) => comando === "docker"),
+      false,
+    );
+    assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+  });
+
   it("recusa divergência de APP_DIR e SERVIDOR_CONFIG_DIR antes de Docker", () => {
     for (const [chave, valor] of [
       ["APP_DIR", "outro-app"],
@@ -738,8 +793,9 @@ describe("configuração pt-BR do executor", () => {
     const { raiz, caminhos } = prepararRaiz({ cron: "# cron anterior\n" });
     publicarInicial({ raiz });
     const ativo = estadoAtivo(raiz);
-    const outro = path.join(raiz, "outro-backup");
-    fs.appendFileSync(caminhos.opsEnv, `BACKUP_BANCO_DIR=${outro}\n`);
+    const outro = `${caminhos.backupBancoDir} `;
+    fs.mkdirSync(outro, { mode: 0o700 });
+    fs.appendFileSync(caminhos.opsEnv, `BACKUP_BANCO_DIR='${outro}'\n`);
     const chamadas = [];
     const deps = criarDeps({ raiz, chamadas }).deps;
     const resultado = executarCli(argumentosExecutor(), deps);

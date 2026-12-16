@@ -797,12 +797,18 @@ function montarAtualizacao(ctx, fontes, base) {
   };
 }
 
-function valorCaminhoAbsoluto(valor, rotulo) {
-  const texto = String(valor ?? "").trim();
-  if (!texto || /[\r\n\u0000]/.test(texto) || !path.isAbsolute(texto)) {
+function valorCaminhoAbsoluto(valor, rotulo, { literal = false } = {}) {
+  const texto = literal ? valor : String(valor ?? "").trim();
+  if (typeof texto !== "string" || /[\r\n\u0000]/.test(texto) || !path.isAbsolute(texto)) {
     throw erroExecutor(
       `${rotulo} precisa ser um caminho absoluto.`,
       "Corrija o caminho no ambiente ou na configuração antes de repetir.",
+    );
+  }
+  if (literal && texto.split("/").includes("..")) {
+    throw erroExecutor(
+      `${rotulo} não pode conter o componente de diretório pai (..).`,
+      "Informe o caminho absoluto do destino efetivo sem subir pelo diretório pai.",
     );
   }
   return path.normalize(texto);
@@ -850,11 +856,13 @@ function alvoBackupLegado(ctx, env) {
 }
 
 function diretorioBackupLegadoEfetivo(ctx, env) {
-  const backupBancoLegado = valorEnv(env, "BACKUP_BANCO_DIR");
-  if (backupBancoLegado) return valorCaminhoAbsoluto(backupBancoLegado, "BACKUP_BANCO_DIR");
-  const backupLegado = valorEnv(env, "BACKUP_DIR");
-  if (backupLegado) {
-    return path.join(valorCaminhoAbsoluto(backupLegado, "BACKUP_DIR"), "banco");
+  const backupBancoLegado = env.get("BACKUP_BANCO_DIR");
+  if (backupBancoLegado) {
+    return valorCaminhoAbsoluto(backupBancoLegado, "BACKUP_BANCO_DIR", { literal: true });
+  }
+  const backupLegado = env.get("BACKUP_DIR");
+  if (backupLegado !== undefined) {
+    return path.join(valorCaminhoAbsoluto(backupLegado, "BACKUP_DIR", { literal: true }), "banco");
   }
   return path.resolve(ctx.caminhos.backupBancoDir);
 }
@@ -965,7 +973,7 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
   }
   const backupLegadoEfetivo = diretorioBackupLegadoEfetivo(ctx, env);
   const backupBase = baseObjeto.diretorioBackup
-    ? valorCaminhoAbsoluto(baseObjeto.diretorioBackup, "diretorioBackup")
+    ? valorCaminhoAbsoluto(baseObjeto.diretorioBackup, "diretorioBackup", { literal: true })
     : "";
   if (backupBase && backupBase !== backupLegadoEfetivo) {
     throw erroExecutor(

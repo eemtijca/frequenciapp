@@ -409,7 +409,8 @@ describe("agendador com estágio par-ativo", () => {
     const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
     const anterior = "# agenda anterior preservada\n";
     escrever(caminhos.cronFrequenciapp, anterior, 0o644);
-    fs.appendFileSync(caminhos.opsEnv, `BACKUP_BANCO_DIR=${path.join(raiz, "outro-backup")}\n`);
+    fs.mkdirSync(`${caminhos.backupBancoDir} `, { mode: 0o700 });
+    fs.appendFileSync(caminhos.opsEnv, `BACKUP_BANCO_DIR='${caminhos.backupBancoDir} '\n`);
     assert.throws(() => agendador.executar(ctx), /par ativo diverge do destino/);
     assert.equal(lerCron(raiz), anterior);
     assert.equal(
