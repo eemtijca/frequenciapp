@@ -158,3 +158,48 @@ test("recusa trava sobre área personalizada do par ativo antes de ajustar metad
   assert.equal(fs.statSync(f.trava).mode, antes.mode);
   assert.equal(fs.statSync(f.trava).ino, antes.ino);
 });
+
+test("recusa sobreposição com a trava Go personalizada fora de diretorioEstado", (t) => {
+  const f = preparar(t, "dados/go-externo");
+  const par = path.join(f.raiz, "opt/frequenciapp-executor/atual");
+  fs.mkdirSync(par, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(
+    path.join(par, "manutencao.json"),
+    `${JSON.stringify({
+      diretorioBackup: path.join(f.raiz, "backup-par"),
+      diretorioEstado: path.join(f.raiz, "estado-par"),
+      caminhoTrava: path.join(f.trava, "manutencao.lock"),
+    })}\n`,
+    { mode: 0o600 },
+  );
+  fs.mkdirSync(f.trava, { recursive: true, mode: 0o700 });
+  const antes = fs.statSync(f.trava);
+  assert.throws(() => executar(f.ctx), /trava.*custódia/);
+  assert.deepEqual(f.chamadas, []);
+  assert.equal(fs.statSync(f.trava).mode, antes.mode);
+  assert.equal(fs.statSync(f.trava).ino, antes.ino);
+});
+
+test("preserva trava Go personalizada separada da trava legada", (t) => {
+  const f = preparar(t, "dados/travas-das-rotinas");
+  const par = path.join(f.raiz, "opt/frequenciapp-executor/atual");
+  const goDir = path.join(f.raiz, "dados/go-externo");
+  fs.mkdirSync(par, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(goDir, { recursive: true, mode: 0o700 });
+  const goLock = path.join(goDir, "manutencao.lock");
+  fs.writeFileSync(goLock, "trava sintética\n", { mode: 0o600 });
+  fs.writeFileSync(
+    path.join(par, "manutencao.json"),
+    `${JSON.stringify({
+      diretorioBackup: path.join(f.raiz, "backup-par"),
+      diretorioEstado: path.join(f.raiz, "estado-par"),
+      caminhoTrava: goLock,
+    })}\n`,
+    { mode: 0o600 },
+  );
+  fs.mkdirSync(f.trava, { recursive: true, mode: 0o700 });
+  const antes = fs.statSync(goLock);
+  assert.equal(executar(f.ctx).estado, "concluida");
+  assert.equal(fs.statSync(goLock).mode, antes.mode);
+  assert.equal(fs.statSync(goLock).ino, antes.ino);
+});

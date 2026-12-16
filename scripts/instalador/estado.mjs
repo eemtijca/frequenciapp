@@ -567,7 +567,7 @@ export function areasDoParAtivo(raiz) {
     throw erroTrava("O par ativo não pôde ser lido para conferir as áreas protegidas.");
   }
   const areas = [];
-  for (const campo of ["diretorioBackup", "diretorioEstado"]) {
+  for (const campo of ["diretorioBackup", "diretorioEstado", "caminhoTrava"]) {
     const valor = dados[campo];
     if (valor === undefined) continue;
     if (typeof valor !== "string" || !path.isAbsolute(valor) || /[\r\n\u0000]/.test(valor)) {
