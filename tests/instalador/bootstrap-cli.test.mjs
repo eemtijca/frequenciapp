@@ -71,7 +71,7 @@ function cenario(t, preparo = null) {
     assert.ifError(resultado.error);
     return resultado;
   };
-  return { bin, cache, observacao, observacaoTar, observacaoNode, invocar };
+  return { bin, cache, observacao, observacaoTar, observacaoNode, invocar, raiz };
 }
 
 function plataformaNode() {
@@ -132,6 +132,8 @@ for (const args of [
   ["aplicar", "--sim", "--opcao-desconhecida"],
   ["aplicar", "--sim", "--somente-config"],
   ["aplicar", "--sim", "--autoteste"],
+  ["executor", "--sim", "--habilitar-atualizacoes", "--desabilitar-atualizacoes"],
+  ["manutencao", "--sim", "--desabilitar-atualizacoes", "--habilitar-atualizacoes"],
   ["--autoteste"],
   ["canal", "definir", "release", "--planejar"],
   ["canal", "definir", "release", "--sim"],
@@ -191,6 +193,23 @@ it("não publica o runtime quando o SHA-256 do artefato diverge", (t) => {
   assert.match(resultado.stderr, /SHA-256 do Node\.js/);
   assert.equal(fs.existsSync(cache), false);
   assert.equal(fs.existsSync(observacaoTar), false);
+});
+
+it("recusa cache sob ancestral com link antes de publicar o runtime", (t) => {
+  const plataforma = plataformaNode();
+  const artefato = artefatoNode(t, plataforma.nome);
+  const { raiz, observacaoNode, invocar } = cenario(t, { artefato, sha: plataforma.sha });
+  const real = path.join(raiz, "real");
+  const alias = path.join(raiz, "alias");
+  fs.mkdirSync(real, { mode: 0o700 });
+  fs.symlinkSync(real, alias);
+  const resultado = invocar(["executor", "--sim"], {
+    INSTALADOR_NODE_DIR: path.join(alias, "cache"),
+  });
+  assert.equal(resultado.status, 7, resultado.stderr);
+  assert.match(resultado.stderr, /caminho do cache do Node.*custódia/);
+  assert.equal(fs.existsSync(path.join(real, "cache")), false);
+  assert.equal(fs.existsSync(observacaoNode), false);
 });
 
 it("confere a custódia do cache antes de sondar o Node privado", (t) => {

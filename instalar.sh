@@ -156,38 +156,94 @@ definir_node_privado() {
   else
     base="${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/frequenciapp/node"
   fi
-  NODE_PRIVADO="$base/${NODE_VERSAO}-${PLATAFORMA_NODE}"
+  case "$base" in
+    /*) ;;
+    *) base="$PWD/$base" ;;
+  esac
+  while [ "$base" != "/" ] && [ "${base%/}" != "$base" ]; do
+    base="${base%/}"
+  done
+  if [ "$base" = "/" ]; then
+    NODE_PRIVADO="/${NODE_VERSAO}-${PLATAFORMA_NODE}"
+  else
+    NODE_PRIVADO="$base/${NODE_VERSAO}-${PLATAFORMA_NODE}"
+  fi
+}
+
+validar_runtime_node() {
+  local base="$1" uid="$2" alvo dono modo links dados
+  for alvo in "$base/bin/node" "$base/bin" "$base"; do
+    [ ! -L "$alvo" ] || return 1
+    dados="$(stat -c '%u:%a:%h' -- "$alvo")" || return 1
+    IFS=: read -r dono modo links <<<"$dados"
+    [ "$dono" = "$uid" ] || return 1
+    [[ "$modo" =~ ^[0-7]{1,4}$ ]] || return 1
+    if [ "$alvo" = "$base/bin/node" ]; then
+      [ -f "$alvo" ] && [ "$links" = 1 ] || return 1
+      (( (8#$modo & 06022) == 0 )) || return 1
+    else
+      [ -d "$alvo" ] || return 1
+      (( (8#$modo & 022) == 0 )) || return 1
+    fi
+  done
+}
+
+validar_diretorio_cache_node() {
+  local cache="$1" uid="$2" caminho="$1" dono modo links dados
+  [ -n "$cache" ] || return 1
+  while [ -n "$caminho" ]; do
+    [ ! -L "$caminho" ] || return 1
+    [ -d "$caminho" ] || return 1
+    dados="$(stat -c '%u:%a:%h' -- "$caminho")" || return 1
+    IFS=: read -r dono modo links <<<"$dados"
+    [[ "$modo" =~ ^[0-7]{1,4}$ ]] || return 1
+    if [ "$caminho" = "$cache" ]; then
+      [ "$dono" = "$uid" ] && [ "$modo" = 700 ] || return 1
+    else
+      [ "$dono" = 0 ] || [ "$dono" = "$uid" ] || return 1
+      (( (8#$modo & 022) == 0 || (8#$modo & 01000) != 0 )) || return 1
+    fi
+    caminho="${caminho%/*}"
+  done
+}
+
+validar_prefixo_cache_node() {
+  local destino="$1" uid="$2" caminho="" parte dono modo dados
+  local -a partes
+  case "$destino" in
+    /*) ;;
+    *) return 1 ;;
+  esac
+  IFS=/ read -r -a partes <<<"${destino#/}"
+  for parte in "${partes[@]}"; do
+    [ -n "$parte" ] || continue
+    case "$parte" in
+      . | ..) return 1 ;;
+    esac
+    caminho="$caminho/$parte"
+    if [ ! -e "$caminho" ] && [ ! -L "$caminho" ]; then
+      break
+    fi
+    [ ! -L "$caminho" ] && [ -d "$caminho" ] || return 1
+    dados="$(stat -c '%u:%a' -- "$caminho")" || return 1
+    IFS=: read -r dono modo <<<"$dados"
+    [ "$dono" = 0 ] || [ "$dono" = "$uid" ] || return 1
+    [[ "$modo" =~ ^[0-7]{1,4}$ ]] || return 1
+    if [ "$caminho" = "$destino" ]; then
+      [ "$dono" = "$uid" ] && [ "$modo" = 700 ] || return 1
+    else
+      (( (8#$modo & 022) == 0 || (8#$modo & 01000) != 0 )) || return 1
+    fi
+  done
 }
 
 cache_node_custodiado() {
-  local caminho="$1" cache="${NODE_PRIVADO%/*}" uid dono modo links dados
+  local caminho="$1" cache="${NODE_PRIVADO%/*}" uid
+  [ "$caminho" = "$NODE_PRIVADO/bin/node" ] || return 1
   [ -n "$cache" ] || return 1
   uid="$(id -u)" || return 1
-  while [ -n "$caminho" ]; do
-    [ ! -L "$caminho" ] || return 1
-    dados="$(stat -c '%u:%a:%h' -- "$caminho")" || return 1
-    IFS=: read -r dono modo links <<<"$dados"
-    [ "$dono" = 0 ] || [ "$dono" = "$uid" ] || return 1
-    [[ "$modo" =~ ^[0-7]{1,4}$ ]] || return 1
-    case "$caminho" in
-      "$NODE_PRIVADO/bin/node")
-        [ -f "$caminho" ] && [ "$dono" = "$uid" ] && [ "$links" = 1 ] || return 1
-        (( (8#$modo & 06022) == 0 )) || return 1
-        ;;
-      "$NODE_PRIVADO" | "$NODE_PRIVADO/bin")
-        [ -d "$caminho" ] && [ "$dono" = "$uid" ] || return 1
-        (( (8#$modo & 022) == 0 )) || return 1
-        ;;
-      "$cache")
-        [ -d "$caminho" ] && [ "$dono" = "$uid" ] && [ "$modo" = 700 ] || return 1
-        ;;
-      *)
-        [ -d "$caminho" ] || return 1
-        (( (8#$modo & 022) == 0 || (8#$modo & 01000) != 0 )) || return 1
-        ;;
-    esac
-    caminho="${caminho%/*}"
-  done
+  validar_runtime_node "$NODE_PRIVADO" "$uid" || return 1
+  validar_diretorio_cache_node "$cache" "$uid"
 }
 
 resolver_node() {
@@ -363,25 +419,32 @@ instalar_node() {
   if [ ! -x "$TMP_DIR/extraido/bin/node" ]; then
     falhar E_VALIDACAO 7 "O tarball do Node.js não contém o executável esperado."
   fi
-  if [ -e "$NODE_PRIVADO" ]; then
+  if [ -e "$NODE_PRIVADO" ] || [ -L "$NODE_PRIVADO" ]; then
     falhar E_VALIDACAO 7 "O runtime Node privado existente não é válido. Remova $NODE_PRIVADO."
   fi
   local cache="${NODE_PRIVADO%/*}"
   if [ -z "$cache" ] || [ "$cache" = "$NODE_PRIVADO" ]; then
     falhar E_VALIDACAO 7 "O caminho do Node privado é inválido."
   fi
+  local uid=""
+  uid="$(id -u)" || falhar E_VALIDACAO 7 "Não foi possível identificar a conta do cache do Node."
+  if ! validar_runtime_node "$TMP_DIR/extraido" "$uid"; then
+    falhar E_VALIDACAO 7 "O runtime Node em preparo não está sob custódia privada."
+  fi
+  if ! validar_diretorio_cache_node "$TMP_DIR" "$uid"; then
+    falhar E_VALIDACAO 7 "O diretório temporário do Node não está sob custódia privada."
+  fi
+  if ! validar_prefixo_cache_node "$cache" "$uid"; then
+    falhar E_VALIDACAO 7 "O caminho do cache do Node não está sob custódia privada."
+  fi
   local cache_existia=0
   if [ -e "$cache" ]; then
     cache_existia=1
   fi
-  local uid=""
-  local dados=""
-  uid="$(id -u)" || falhar E_VALIDACAO 7 "Não foi possível identificar a conta do cache do Node."
   if ! mkdir -p "$cache"; then
     falhar E_VALIDACAO 5 "Sem permissão para criar o diretório do Node privado."
   fi
-  dados="$(stat -c '%u:%a' -- "$cache" 2>/dev/null || true)"
-  if [ -L "$cache" ] || [ ! -d "$cache" ] || [ "$dados" != "$uid:700" ]; then
+  if ! validar_diretorio_cache_node "$cache" "$uid"; then
     if [ "$cache_existia" = 0 ]; then
       rmdir -- "$cache" 2>/dev/null || true
     fi
@@ -405,7 +468,7 @@ instalar_node() {
 
 pedido_prepara_node() {
   local comando="" confirmado=0 tem_aplicar=0 tem_remover_dados=0 tem_opcao_executor=0
-  local posicionais=0 arg
+  local tem_habilitar=0 tem_desabilitar=0 posicionais=0 arg
   local -a args=("$@")
   local i
   for ((i = 0; i < ${#args[@]}; i++)); do
@@ -422,7 +485,15 @@ pedido_prepara_node() {
       --remover-dados)
         tem_remover_dados=1
         ;;
-      --somente-config | --habilitar-atualizacoes | --desabilitar-atualizacoes)
+      --somente-config)
+        tem_opcao_executor=1
+        ;;
+      --habilitar-atualizacoes)
+        tem_habilitar=1
+        tem_opcao_executor=1
+        ;;
+      --desabilitar-atualizacoes)
+        tem_desabilitar=1
         tem_opcao_executor=1
         ;;
       -*)
@@ -436,6 +507,7 @@ pedido_prepara_node() {
         ;;
     esac
   done
+  [ "$tem_habilitar" = 0 ] || [ "$tem_desabilitar" = 0 ] || return 1
   if [ "$tem_aplicar" = 1 ]; then
     [ -z "$comando" ] || return 1
     comando="aplicar"
