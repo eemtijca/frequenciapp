@@ -1,7 +1,8 @@
 // Delega a reconfiguração restrita do perfil adotado antes de qualquer etapa mutante.
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { rotinasPrevistas } from "./passos/ambiente.mjs";
+import { seletoresDasRotinas } from "./passos/ambiente.mjs";
 import { acao, executarEtapa, falha } from "./passos/contexto.mjs";
 
 const escolhas = new Set([
@@ -37,6 +38,106 @@ function recusar(mensagem) {
 }
 function campoDaFlag(flag) {
   return flag.slice(2).replace(/-([a-z])/g, (_, letra) => letra.toUpperCase());
+}
+const CAMPOS_SELETORES = [
+  ["agendaHabilitada", "--agenda-habilitada"],
+  ["agendaNotificacoes", "--agenda-notificacoes"],
+  ["agendaPlanilhas", "--agenda-planilhas"],
+  ["agendaIndicadores", "--agenda-indicadores"],
+  ["backupPlanilhasHabilitado", "--backup-planilhas-habilitado"],
+];
+function hashBytes(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+function lerBytesRotinas(caminho, rotulo) {
+  try {
+    const info = fs.lstatSync(caminho);
+    if (info.isSymbolicLink() || !info.isFile()) {
+      throw falha("E_VALIDACAO", `O arquivo de ${rotulo} precisa ser um arquivo regular.`, {
+        documentacao: "docs/instalador.md#segurança",
+      });
+    }
+    return fs.readFileSync(caminho);
+  } catch (erro) {
+    if (erro.code === "ENOENT") return Buffer.alloc(0);
+    throw erro;
+  }
+}
+function lerConfiguracaoInstalador(caminho) {
+  let info;
+  try {
+    info = fs.lstatSync(caminho, { throwIfNoEntry: false });
+  } catch {
+    recusar("Não foi possível consultar a configuração do instalador.");
+  }
+  if (!info) return { bytes: null, dados: {} };
+  if (info.isSymbolicLink() || !info.isFile() || info.size > 4 * 1024 * 1024) {
+    recusar("A configuração do instalador precisa ser um arquivo regular protegido.");
+  }
+  let bytes;
+  try {
+    bytes = fs.readFileSync(caminho);
+  } catch {
+    recusar("Não foi possível ler a configuração do instalador.");
+  }
+  let dados;
+  try {
+    dados = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    recusar("A configuração do instalador não contém JSON válido.");
+  }
+  if (!dados || typeof dados !== "object" || Array.isArray(dados)) {
+    recusar("A configuração do instalador precisa conter um objeto JSON.");
+  }
+  return { bytes, dados };
+}
+function pedidoSeletores(ctx, p) {
+  const arquivoConfig = path.join(p.config, "instalador.json");
+  const bytesApp = lerBytesRotinas(ctx.caminhos.appEnv, "app.env");
+  const bytesOps = lerBytesRotinas(ctx.caminhos.opsEnv, "ops.env");
+  const configInstalador = lerConfiguracaoInstalador(arquivoConfig);
+  const configuracao = { ...(ctx.configuracao ?? {}) };
+  const configInformado = ctx.opcoes?.valores?.get("--config");
+  const usaConfigInstalado =
+    !configInformado || path.resolve(String(configInformado)) === path.resolve(arquivoConfig);
+  if (usaConfigInstalado) {
+    for (const [campo, flag] of CAMPOS_SELETORES) {
+      if (ctx.opcoes?.origem?.get(flag) === "flag") continue;
+      if (!Object.hasOwn(configInstalador.dados, campo)) {
+        delete configuracao[campo];
+        continue;
+      }
+      const bruto = configInstalador.dados[campo];
+      if (typeof bruto !== "string" && typeof bruto !== "boolean") {
+        recusar(`O seletor ${campo} da configuração do instalador precisa ser booleano.`);
+      }
+      const valor = String(bruto);
+      if (!["true", "false"].includes(valor)) {
+        recusar(`O seletor ${campo} da configuração do instalador precisa ser true ou false.`);
+      }
+      configuracao[campo] = valor;
+    }
+  }
+  const rotinas = seletoresDasRotinas(
+    bytesApp.toString("utf8"),
+    bytesOps.toString("utf8"),
+    configuracao,
+  );
+  const seletores = {
+    AGENDA_HABILITADA: String(rotinas.agenda),
+    AGENDA_NOTIFICACOES: String(rotinas.notificacoes),
+    AGENDA_PLANILHAS: String(rotinas.planilhas),
+    AGENDA_INDICADORES: String(rotinas.indicadores),
+    BACKUP_PLANILHAS_HABILITADO: String(rotinas.backupPlanilhas),
+  };
+  return {
+    seletores,
+    hashes: {
+      appEnv: hashBytes(bytesApp),
+      opsEnv: hashBytes(bytesOps),
+      config: configInstalador.bytes === null ? null : hashBytes(configInstalador.bytes),
+    },
+  };
 }
 export function validarReconfiguracaoControlador(ctx, simular = false) {
   if (ctx.estadoInvalido || ctx.estado?.controlador?.readocaoPendente)
@@ -87,17 +188,11 @@ export function validarReconfiguracaoControlador(ctx, simular = false) {
 }
 export function reconfigurarControlador(ctx, simular = false) {
   const p = validarReconfiguracaoControlador(ctx, simular);
-  const rotinas = rotinasPrevistas(ctx);
-  const seletores = {
-    AGENDA_HABILITADA: String(rotinas.agenda),
-    AGENDA_NOTIFICACOES: String(rotinas.notificacoes),
-    AGENDA_PLANILHAS: String(rotinas.planilhas),
-    AGENDA_INDICADORES: String(rotinas.indicadores),
-    BACKUP_PLANILHAS_HABILITADO: String(rotinas.backupPlanilhas),
-  };
+  const { seletores, hashes } = pedidoSeletores(ctx, p);
   const input = JSON.stringify({
     seletores,
     destino: path.dirname(path.dirname(ctx.caminhos.cronFrequenciapp)),
+    hashes,
   });
   const argumentos = [
     path.join(ctx.raizRepositorio, "scripts/servidor/controlador/cli.mjs"),

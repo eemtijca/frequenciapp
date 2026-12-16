@@ -249,9 +249,23 @@ export function reconfigurarRotinas(arquivo, args) {
   const { plano, adotar } = opcoes([...args]);
   const pedido = pedidoAdministrativo();
   exigir(
-    pedido && Object.keys(pedido).every((n) => ["seletores", "destino"].includes(n)),
+    pedido && Object.keys(pedido).every((n) => ["seletores", "destino", "hashes"].includes(n)),
     "Pedido de reconfiguração contém campos desconhecidos.",
   );
+  if (Object.hasOwn(pedido, "hashes")) {
+    const hashes = pedido.hashes;
+    const hexadecimal = (valor) => typeof valor === "string" && /^[a-f0-9]{64}$/.test(valor);
+    exigir(
+      hashes &&
+        typeof hashes === "object" &&
+        !Array.isArray(hashes) &&
+        Object.keys(hashes).sort().join(",") === "appEnv,config,opsEnv" &&
+        hexadecimal(hashes.appEnv) &&
+        hexadecimal(hashes.opsEnv) &&
+        (hashes.config === null || hexadecimal(hashes.config)),
+      "Hashes do pedido de reconfiguração inválidos.",
+    );
+  }
   atualizarSeletores(Buffer.alloc(0), pedido.seletores);
   const destino = pedido.destino ?? "/etc";
   let retomada = retomadaRotinas(arquivo);
@@ -281,17 +295,27 @@ export function reconfigurarRotinas(arquivo, args) {
         "Retomada exige as mesmas escolhas da intenção durável.",
       );
     else rotinas = reconhecer(p, destino, adotar);
-    const app = atualizarSeletores(ler(p.appEnv, true), pedido.seletores),
-      ops = atualizarSeletores(ler(p.opsEnv, true), pedido.seletores);
-    const desejado = gerarRotinas(p, { ...lerAmbiente(p), ...pedido.seletores });
+    const appAntes = ler(p.appEnv, true);
+    const opsAntes = ler(p.opsEnv, true);
     const configCaminho = `${p.config}/instalador.json`;
     const configAntes = existe(configCaminho) ? ler(configCaminho, true) : null;
+    if (!plano && !retomada && pedido.hashes) {
+      exigir(
+        hash(appAntes) === pedido.hashes.appEnv &&
+          hash(opsAntes) === pedido.hashes.opsEnv &&
+          (configAntes === null ? null : hash(configAntes)) === pedido.hashes.config,
+        "A configuração de rotinas mudou durante a confirmação; refaça a prévia.",
+      );
+    }
+    const app = atualizarSeletores(appAntes, pedido.seletores),
+      ops = atualizarSeletores(opsAntes, pedido.seletores);
+    const desejado = gerarRotinas(p, { ...lerAmbiente(p), ...pedido.seletores });
     const configDepois = configuracaoRotinas(configAntes, pedido.seletores);
     const semMudancas =
       !retomada &&
       p.versao === 2 &&
-      app.equals(ler(p.appEnv, true)) &&
-      ops.equals(ler(p.opsEnv, true)) &&
+      app.equals(appAntes) &&
+      ops.equals(opsAntes) &&
       configAntes?.equals(configDepois) &&
       rotinas.cron.equals(Buffer.from(desejado.cron)) &&
       rotinas.logrotate.equals(Buffer.from(desejado.logrotate));

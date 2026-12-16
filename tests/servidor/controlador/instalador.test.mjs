@@ -207,6 +207,33 @@ test("aplicar público retoma o journal depois da interrupção da publicação 
   }
 });
 
+test("aplicar público recusa confirmação concorrente sem sobrescrever a escolha alheia", () => {
+  const f = fixture({ instalador: true });
+  try {
+    prepararInstalador(f);
+    const hook = path.join(import.meta.dirname, "hooks/concorrente-confirmar.mjs");
+    const falha = instalador(f, ["--agenda-notificacoes", "false"], ["--import", hook], {
+      HOOK_PERFIL: f.perfil,
+      HOOK_DESTINO: f.destino,
+    });
+    assert.equal(falha.error, undefined);
+    assert.equal(falha.signal, null);
+    assert.ok(Number.isInteger(falha.status) && falha.status !== 0, falha.stdout);
+    const documento = JSON.parse(falha.stdout);
+    assert.equal(documento.ok, false, falha.stdout);
+    assert.equal(documento.codigo, "E_CONTROLADOR", falha.stdout);
+    const app = fs.readFileSync(`${f.config}/app.env`, "utf8");
+    assert.match(app, /^(?:export )?AGENDA_PLANILHAS=false$/m);
+    assert.doesNotMatch(app, /^(?:export )?AGENDA_NOTIFICACOES=false$/m);
+    f.ok(instalador(f, ["--agenda-notificacoes", "false"]));
+    const depois = fs.readFileSync(`${f.config}/app.env`, "utf8");
+    assert.match(depois, /^(?:export )?AGENDA_PLANILHAS=false$/m);
+    assert.match(depois, /^(?:export )?AGENDA_NOTIFICACOES=false$/m);
+  } finally {
+    f.limpar();
+  }
+});
+
 test("aplicar público recusa cron alheio e journal incerto sem sobrescrever ambiente", () => {
   for (const caso of ["cron", "journal"]) {
     const f = fixture({ instalador: true });
