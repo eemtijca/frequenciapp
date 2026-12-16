@@ -347,9 +347,6 @@ instalar_node() {
     falhar E_DISTRO 3 "Plataforma Node.js não suportada: $PLATAFORMA_NODE."
   fi
   garantir_utilitarios
-  if ! mkdir -p "$(dirname "$NODE_PRIVADO")"; then
-    falhar E_VALIDACAO 5 "Sem permissão para criar o diretório do Node privado."
-  fi
   TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/frequenciapp-node.XXXXXX")" ||
     falhar E_VALIDACAO 7 "Não foi possível criar o diretório temporário."
   local url="https://nodejs.org/dist/${NODE_VERSAO}/node-${NODE_VERSAO}-${PLATAFORMA_NODE}.tar.gz"
@@ -359,7 +356,8 @@ instalar_node() {
   if ! mkdir -p "$TMP_DIR/extraido"; then
     falhar E_VALIDACAO 7 "Não foi possível preparar a extração do Node."
   fi
-  if ! tar -xzf "$pacote" -C "$TMP_DIR/extraido" --strip-components=1; then
+  # A extração pertence à conta que prepara o cache, não aos UIDs do tarball.
+  if ! tar --no-same-owner -xzf "$pacote" -C "$TMP_DIR/extraido" --strip-components=1; then
     falhar E_VALIDACAO 7 "Não foi possível extrair o Node.js oficial."
   fi
   if [ ! -x "$TMP_DIR/extraido/bin/node" ]; then
@@ -368,73 +366,96 @@ instalar_node() {
   if [ -e "$NODE_PRIVADO" ]; then
     falhar E_VALIDACAO 7 "O runtime Node privado existente não é válido. Remova $NODE_PRIVADO."
   fi
+  local cache="${NODE_PRIVADO%/*}"
+  if [ -z "$cache" ] || [ "$cache" = "$NODE_PRIVADO" ]; then
+    falhar E_VALIDACAO 7 "O caminho do Node privado é inválido."
+  fi
+  local cache_existia=0
+  if [ -e "$cache" ]; then
+    cache_existia=1
+  fi
+  local uid=""
+  local dados=""
+  uid="$(id -u)" || falhar E_VALIDACAO 7 "Não foi possível identificar a conta do cache do Node."
+  if ! mkdir -p "$cache"; then
+    falhar E_VALIDACAO 5 "Sem permissão para criar o diretório do Node privado."
+  fi
+  dados="$(stat -c '%u:%a' -- "$cache" 2>/dev/null || true)"
+  if [ -L "$cache" ] || [ ! -d "$cache" ] || [ "$dados" != "$uid:700" ]; then
+    if [ "$cache_existia" = 0 ]; then
+      rmdir -- "$cache" 2>/dev/null || true
+    fi
+    falhar E_VALIDACAO 7 "O cache do Node precisa ser um diretório privado da conta com modo 700."
+  fi
   if ! mv "$TMP_DIR/extraido" "$NODE_PRIVADO"; then
+    if [ "$cache_existia" = 0 ]; then
+      rmdir -- "$cache" 2>/dev/null || true
+    fi
     falhar E_VALIDACAO 5 "Não foi possível instalar o Node privado em $NODE_PRIVADO."
+  fi
+  if ! cache_node_custodiado "$NODE_PRIVADO/bin/node"; then
+    rm -rf -- "$NODE_PRIVADO" 2>/dev/null || true
+    if [ "$cache_existia" = 0 ]; then
+      rmdir -- "$cache" 2>/dev/null || true
+    fi
+    falhar E_VALIDACAO 7 "O cache do Node preparado não está sob custódia privada."
   fi
   NODE_BIN="$NODE_PRIVADO/bin/node"
 }
 
 pedido_prepara_node() {
-  local comando="" confirmado=0 tem_aplicar=0 tem_planejar=0
-  local posicionais=0 arg proximo=""
+  local comando="" confirmado=0 tem_aplicar=0 tem_remover_dados=0 tem_opcao_executor=0
+  local posicionais=0 arg
   local -a args=("$@")
   local i
   for ((i = 0; i < ${#args[@]}; i++)); do
     arg="${args[i]}"
     case "$arg" in
-      --help | -h | --ajuda | --version | --versao | --simular | --dry-run | --modo-teste)
-        return 1
-        ;;
       --sim | --yes)
         confirmado=1
+        ;;
+      --json | --nao-interativo | --non-interactive | --sem-cor | --silencioso | --verboso)
         ;;
       --aplicar)
         tem_aplicar=1
         ;;
-      --planejar)
-        tem_planejar=1
+      --remover-dados)
+        tem_remover_dados=1
         ;;
-      --estagio-cron=par-ativo)
-        return 1
-        ;;
-      --estagio-cron)
-        i=$((i + 1))
-        [ "${args[i]:-}" != "par-ativo" ] || return 1
-        ;;
-      --config)
-        i=$((i + 1))
-        proximo="${args[i]:-}"
-        [ -n "$proximo" ] && [ -r "$proximo" ] || return 1
+      --somente-config | --habilitar-atualizacoes | --desabilitar-atualizacoes)
+        tem_opcao_executor=1
         ;;
       -*)
+        # Opções de valor, prévias, ajuda, autoteste e desconhecidas exigem a CLI Node.
+        return 1
         ;;
       *)
-        if [ $posicionais -eq 0 ]; then
-          comando="$arg"
-          posicionais=1
-        elif [ "$comando" = canal ] && [ $posicionais -eq 1 ]; then
-          proximo="$arg"
-          posicionais=2
-        fi
+        [ "$posicionais" = 0 ] || return 1
+        comando="$arg"
+        posicionais=1
         ;;
     esac
   done
-  [ "$comando" != "canal" ] || comando="canal $proximo"
-  [ "$tem_planejar" = 0 ] || return 1
-  if [ "$comando" = executor ] || [ "$comando" = manutencao ]; then
-    [ "$tem_aplicar" = 0 ] || return 1
-    [ "$confirmado" = 1 ]
-    return
+  if [ "$tem_aplicar" = 1 ]; then
+    [ -z "$comando" ] || return 1
+    comando="aplicar"
   fi
-  [ "$tem_aplicar" = 0 ] || comando="aplicar"
   case "$comando" in
-    aplicar | atualizar | backup | restaurar | desinstalar | "canal definir")
-      [ "$confirmado" = 1 ]
-      ;;
+    aplicar | backup | desinstalar) ;;
+    executor | manutencao) ;;
     *)
       return 1
       ;;
   esac
+  if [ "$comando" = desinstalar ]; then
+    :
+  elif [ "$tem_remover_dados" = 1 ]; then
+    return 1
+  fi
+  if [ "$comando" != executor ] && [ "$comando" != manutencao ] && [ "$tem_opcao_executor" = 1 ]; then
+    return 1
+  fi
+  [ "$confirmado" = 1 ]
 }
 
 verificar_plataforma
