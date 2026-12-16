@@ -281,6 +281,7 @@ function simular(contexto, comando, argumentos, opcoes) {
     if (cenario.gitSujo && argumentos.includes("status")) return ok(" M manutencao/cmd/main.go\n");
     return executarPadrao(comando, argumentos, opcoes);
   }
+  if (nome === "tar") return executarPadrao(comando, argumentos, opcoes);
   if (nome === "rclone") {
     assert.equal(argumentos.at(-1), "listremotes");
     return ok("destino:\n");
@@ -982,11 +983,15 @@ describe("build e publicação do executor", () => {
     assert.equal(fs.existsSync(caminhosExecutor(raiz).base), false);
   });
 
-  it("compila o módulo do checkout sem trocar HEAD nem atualizar o índice na prévia", () => {
+  it("compila os bytes da revisão sem incluir arquivo ignorado nem alterar o índice", () => {
     const { raiz, caminhos } = prepararRaiz();
     const arquivo = path.join(caminhos.appDir, "manutencao/go.mod");
     const instalada = gitDaFixture(caminhos.appDir, "rev-parse", "HEAD");
     assert.equal(instalada, COMMIT);
+    fs.mkdirSync(path.join(caminhos.appDir, ".git/info"), { recursive: true });
+    fs.writeFileSync(path.join(caminhos.appDir, ".git/info/exclude"), "manutencao/ignorado.bin\n");
+    const ignorado = path.join(caminhos.appDir, "manutencao/ignorado.bin");
+    fs.writeFileSync(ignorado, "ignorado\n");
     const indice = path.join(caminhos.appDir, ".git/index");
     const hashIndice = hash(fs.readFileSync(indice));
     const antes = fs.statSync(indice, { bigint: true });
@@ -995,12 +1000,14 @@ describe("build e publicação do executor", () => {
     let modulo;
     let membro;
     let montagemVista;
+    let ignoradoNaFonte;
     deps.executar = (comando, argumentos, opcoes) => {
       if (comando === "docker" && argumentos[0] === "run") {
         const montagem = argumentos.find((valor) => valor.endsWith(":/src:ro"));
         montagemVista = montagem.slice(0, -":/src:ro".length);
         modulo = fs.readFileSync(path.join(montagemVista, "go.mod"), "utf8");
         membro = fs.readFileSync(path.join(montagemVista, MEMBRO));
+        ignoradoNaFonte = fs.existsSync(path.join(montagemVista, "ignorado.bin"));
       }
       return executar(comando, argumentos, opcoes);
     };
@@ -1015,9 +1022,10 @@ describe("build e publicação do executor", () => {
     const publicacao = executarCli([...args, "--sim"], deps);
     assert.equal(publicacao.codigo, 0, JSON.stringify(publicacao.json?.erros));
     assert.equal(estadoAtivo(raiz).manifesto.revisao, COMMIT);
-    assert.equal(montagemVista, path.join(caminhos.appDir, "manutencao"));
+    assert.notEqual(montagemVista, path.join(caminhos.appDir, "manutencao"));
     assert.equal(modulo, MODULO_GO);
     assert.deepEqual(membro, BYTES_MEMBRO);
+    assert.equal(ignoradoNaFonte, false);
     assert.equal(gitDaFixture(caminhos.appDir, "rev-parse", "HEAD"), instalada);
     assert.equal(fs.readFileSync(arquivo, "utf8"), MODULO_GO);
   });

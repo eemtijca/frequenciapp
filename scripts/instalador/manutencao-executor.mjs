@@ -1751,9 +1751,6 @@ function resolverRevisaoExecutor(ctx) {
       "Atualize o checkout para a revisão exata antes de repetir.",
     );
   }
-  const moduloDir = path.join(appDir, "manutencao");
-  exigirDiretorioCanonico(moduloDir, "O módulo manutencao do checkout");
-  exigirArquivoRegular(path.join(moduloDir, "go.mod"), "O arquivo manutencao/go.mod");
   return revisao;
 }
 
@@ -1838,15 +1835,71 @@ function prepararImagemGo(ctx) {
   }
 }
 
-function compilarExecutor(ctx, revisao, arquitetura) {
-  const moduloDir = path.join(path.resolve(ctx.caminhos.appDir), "manutencao");
-  exigirDiretorioCanonico(moduloDir, "O módulo manutencao do checkout");
+function extrairFonteExecutor(ctx, revisao, destino) {
+  const appDir = path.resolve(ctx.caminhos.appDir);
+  const arquivo = path.join(destino, "fonte.tar");
+  const git = executarEtapa(
+    ctx,
+    "git",
+    [
+      "-c",
+      `safe.directory=${appDir}`,
+      "-c",
+      "core.fsmonitor=false",
+      "-c",
+      "core.attributesFile=/dev/null",
+      "-C",
+      appDir,
+      "archive",
+      "--format=tar",
+      `--output=${arquivo}`,
+      revisao,
+      "--",
+      "manutencao",
+    ],
+    {
+      timeout: 120000,
+      env: ambienteGit(ctx),
+      ambienteExclusivo: true,
+    },
+  );
+  if (git.status !== 0) {
+    throw erroExecutor(
+      "Não foi possível materializar a fonte da revisão declarada.",
+      "Confira os objetos Git e o módulo manutencao no checkout operacional.",
+    );
+  }
+  const tar = executarEtapa(
+    ctx,
+    "tar",
+    ["--no-same-owner", "--no-same-permissions", "-xf", arquivo, "-C", destino],
+    {
+      timeout: 120000,
+      env: ambienteMinimo(ctx),
+      ambienteExclusivo: true,
+    },
+  );
+  if (tar.status !== 0) {
+    throw erroExecutor(
+      "Não foi possível extrair a fonte da revisão declarada.",
+      "Confira o arquivo temporário e o módulo manutencao no checkout operacional.",
+    );
+  }
+  const moduloDir = path.join(destino, "manutencao");
+  exigirDiretorioCanonico(moduloDir, "O módulo manutencao da revisão declarada");
   exigirArquivoRegular(path.join(moduloDir, "go.mod"), "O arquivo manutencao/go.mod");
+  return moduloDir;
+}
+
+function compilarExecutor(ctx, revisao, arquitetura) {
   const estagio = fs.mkdtempSync(path.join(os.tmpdir(), "frequenciapp-executor-build-"));
   fs.chmodSync(estagio, 0o700);
   try {
+    const fonte = path.join(estagio, "fonte");
     const saida = path.join(estagio, "saida");
+    fs.mkdirSync(fonte, { mode: 0o700 });
     fs.mkdirSync(saida, { mode: 0o700 });
+    const moduloDir = extrairFonteExecutor(ctx, revisao, fonte);
     prepararImagemGo(ctx);
     const argumentos = [
       "run",
@@ -1945,7 +1998,7 @@ function compilarExecutor(ctx, revisao, arquitetura) {
     if (erro instanceof ErroInstalador) throw erro;
     throw erroExecutor(
       "Não foi possível preparar a compilação do executor.",
-      "Confira o diretório temporário, o Docker e o módulo manutencao.",
+      "Confira o diretório temporário, o repositório Git, o Docker e o módulo manutencao.",
     );
   } finally {
     try {
