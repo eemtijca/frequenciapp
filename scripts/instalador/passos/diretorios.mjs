@@ -1,8 +1,16 @@
 // Etapa de diretórios: cria estado, backup, log e configuração com modo restrito.
 import fs from "node:fs";
 import path from "node:path";
-import { caminhoTrava } from "../estado.mjs";
-import { acao, avisoEtapa, executarEtapa, falha, garantirDiretorio, sobRaiz } from "./contexto.mjs";
+import { areasDoParAtivo, caminhoTrava } from "../estado.mjs";
+import {
+  acao,
+  avisoEtapa,
+  executarEtapa,
+  falha,
+  garantirDiretorio,
+  lerEnv,
+  sobRaiz,
+} from "./contexto.mjs";
 
 export const id = "diretorios";
 export const titulo = "Cria estado, backup, log e configuração com modo restrito";
@@ -25,6 +33,46 @@ function resolverDestino(caminho) {
   const info = fs.lstatSync(caminho, { throwIfNoEntry: false });
   if (info) return fs.realpathSync(caminho);
   return path.join(resolverDestino(path.dirname(caminho)), path.basename(caminho));
+}
+
+function areasDoAmbienteEfetivo(ctx, recusar) {
+  const mapa = new Map();
+  for (const [caminho, rotulo] of [
+    [ctx.caminhos.appEnv, "app.env"],
+    [ctx.caminhos.opsEnv, "ops.env"],
+  ]) {
+    const info = fs.lstatSync(caminho, { throwIfNoEntry: false });
+    if (!info) continue;
+    if (info.isSymbolicLink() || !info.isFile()) {
+      throw recusar(`O arquivo ${rotulo} precisa ser regular para conferir os caminhos da trava.`);
+    }
+    for (const [chave, valor] of lerEnv(fs.readFileSync(caminho, "utf8")).mapa) {
+      mapa.set(chave, String(valor ?? "").trim());
+    }
+  }
+  const areas = [];
+  const adicionar = (valor, chave) => {
+    if (!valor) return;
+    if (!path.isAbsolute(valor) || /[\r\n\u0000]/.test(valor)) {
+      throw recusar(`O caminho efetivo de ${chave} precisa ser absoluto e sem controle.`);
+    }
+    areas.push(path.normalize(valor));
+  };
+  for (const chave of [
+    "APP_DIR",
+    "SERVIDOR_CONFIG_DIR",
+    "ESTADO_DIR",
+    "LOG_DIR",
+    "BACKUP_DIR",
+    "BACKUP_BANCO_DIR",
+    "BACKUP_PLANILHAS_DIR",
+  ]) {
+    adicionar(mapa.get(chave), chave);
+  }
+  if (!mapa.get("BACKUP_BANCO_DIR") && mapa.get("BACKUP_DIR")) {
+    adicionar(path.join(mapa.get("BACKUP_DIR"), "banco"), "BACKUP_BANCO_DIR efetivo");
+  }
+  return areas;
 }
 
 export function validarTravaDasRotinas(ctx) {
@@ -53,6 +101,12 @@ export function validarTravaDasRotinas(ctx) {
   } catch {
     throw recusar("Não foi possível conferir o caminho da trava das rotinas.");
   }
+  let areasPar;
+  try {
+    areasPar = areasDoParAtivo(ctx.raiz);
+  } catch {
+    throw recusar("O par ativo não pôde ser lido para conferir os caminhos da trava.");
+  }
   const protegidos = [
     path.dirname(caminhoTrava(ctx.raiz)),
     sobRaiz(ctx.raiz, "/opt/frequenciapp-executor"),
@@ -60,8 +114,17 @@ export function validarTravaDasRotinas(ctx) {
     ctx.caminhos.appDir,
     ctx.caminhos.controladorPrefixo,
     ...DIRETORIOS.map(([chave]) => ctx.caminhos[chave]),
+    ...areasDoAmbienteEfetivo(ctx, recusar),
+    ...areasPar,
   ];
-  if (protegidos.filter(Boolean).some((p) => contem(p, resolvido) || contem(resolvido, p))) {
+  const protegidosResolvidos = protegidos.filter(Boolean).map((p) => {
+    try {
+      return resolverDestino(path.resolve(p));
+    } catch {
+      throw recusar("Não foi possível conferir uma área protegida da trava das rotinas.");
+    }
+  });
+  if (protegidosResolvidos.some((p) => contem(p, resolvido) || contem(resolvido, p))) {
     throw recusar("O destino da trava das rotinas sobrepõe uma árvore sob outra custódia.");
   }
   if (

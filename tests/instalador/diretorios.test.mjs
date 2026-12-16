@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { caminhosOperacao } from "../../scripts/instalador/passos/contexto.mjs";
 import { executar } from "../../scripts/instalador/passos/diretorios.mjs";
 
-function preparar(t, caminhoRelativo) {
+function preparar(t, caminhoRelativo, extras = {}) {
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), "diretorios-instalador-"));
   t.after(() => fs.rmSync(raiz, { recursive: true, force: true }));
   const ops = path.join(raiz, "etc/frequenciapp/ops.env");
@@ -16,6 +16,15 @@ function preparar(t, caminhoRelativo) {
     trava = path.join(raiz, caminhoRelativo);
     fs.mkdirSync(path.dirname(ops), { recursive: true });
     fs.writeFileSync(ops, `SERVIDOR_LOCK_DIR=${trava}\n`, { mode: 0o600 });
+  }
+  if (extras.ops !== undefined) {
+    fs.mkdirSync(path.dirname(ops), { recursive: true });
+    fs.writeFileSync(ops, extras.ops(raiz), { mode: 0o600 });
+  }
+  if (extras.app !== undefined) {
+    const app = path.join(raiz, "etc/frequenciapp/app.env");
+    fs.mkdirSync(path.dirname(app), { recursive: true });
+    fs.writeFileSync(app, extras.app(raiz), { mode: 0o600 });
   }
   const chamadas = [];
   const ctx = {
@@ -100,6 +109,52 @@ test("recusa dono incompatível da trava legada sem ajustar metadados", (t) => {
   };
   assert.throws(() => executar(f.ctx), /trava.*pertencer/);
   assert.deepEqual(f.chamadas, [["id", ["-u", "--", "frequenciapp"]]]);
+  assert.equal(fs.statSync(f.trava).mode, antes.mode);
+  assert.equal(fs.statSync(f.trava).ino, antes.ino);
+});
+
+test("recusa trava sobre BACKUP_BANCO_DIR efetivo fora dos padrões", (t) => {
+  const f = preparar(t, "dados/travas-das-rotinas", {
+    ops: (raiz) =>
+      `SERVIDOR_LOCK_DIR=${path.join(raiz, "dados/travas-das-rotinas")}\n` +
+      `BACKUP_BANCO_DIR=${path.join(raiz, "dados/travas-das-rotinas")}\n`,
+  });
+  fs.mkdirSync(f.trava, { recursive: true, mode: 0o700 });
+  const antes = fs.statSync(f.trava);
+  assert.throws(() => executar(f.ctx), /trava.*custódia/);
+  assert.deepEqual(f.chamadas, []);
+  assert.equal(fs.statSync(f.trava).mode, antes.mode);
+  assert.equal(fs.statSync(f.trava).ino, antes.ino);
+});
+
+test("recusa trava sobre o backup derivado de BACKUP_DIR sem BACKUP_BANCO_DIR", (t) => {
+  const f = preparar(t, "dados/banco", {
+    app: (raiz) => `BACKUP_DIR=${path.join(raiz, "dados")}\n`,
+  });
+  fs.mkdirSync(f.trava, { recursive: true, mode: 0o700 });
+  const antes = fs.statSync(f.trava);
+  assert.throws(() => executar(f.ctx), /trava.*custódia/);
+  assert.deepEqual(f.chamadas, []);
+  assert.equal(fs.statSync(f.trava).mode, antes.mode);
+  assert.equal(fs.statSync(f.trava).ino, antes.ino);
+});
+
+test("recusa trava sobre área personalizada do par ativo antes de ajustar metadados", (t) => {
+  const f = preparar(t, "dados/travas-das-rotinas");
+  const par = path.join(f.raiz, "opt/frequenciapp-executor/atual");
+  fs.mkdirSync(par, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(
+    path.join(par, "manutencao.json"),
+    `${JSON.stringify({
+      diretorioBackup: f.trava,
+      diretorioEstado: path.join(f.raiz, "estado-par"),
+    })}\n`,
+    { mode: 0o600 },
+  );
+  fs.mkdirSync(f.trava, { recursive: true, mode: 0o700 });
+  const antes = fs.statSync(f.trava);
+  assert.throws(() => executar(f.ctx), /trava.*custódia/);
+  assert.deepEqual(f.chamadas, []);
   assert.equal(fs.statSync(f.trava).mode, antes.mode);
   assert.equal(fs.statSync(f.trava).ino, antes.ino);
 });

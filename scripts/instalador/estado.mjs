@@ -540,7 +540,7 @@ function abrirTravaProtegida(arquivo) {
   }
 }
 
-function areasDoParAtivo(raiz) {
+export function areasDoParAtivo(raiz) {
   const arquivo = path.join(
     path.resolve(raiz),
     "opt/frequenciapp-executor",
