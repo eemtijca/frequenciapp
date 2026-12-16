@@ -732,9 +732,12 @@ function salvarConfig(opcoes, configuracao, deps, ctx) {
   const conteudo = `${JSON.stringify(configuracaoParaArquivo(configuracao), null, 2)}\n`;
   const trava = adquirirTravaInstalador({ ...ctx, opcoes }, deps);
   const gravarAtomico = deps.gravarArquivoAtomico ?? gravarArquivoAtomico;
+  let fdPai;
   try {
     destino.revalidar();
-    gravarAtomico(destino.canonico, conteudo, {
+    fdPai = abrirPaiValidado(destino);
+    const arquivo = `/proc/self/fd/${fdPai}/${path.basename(destino.canonico)}`;
+    gravarAtomico(arquivo, conteudo, {
       sobrescrever,
       sincronizacaoEstrita: true,
       antesDePublicar: () => destino.revalidar(),
@@ -743,6 +746,7 @@ function salvarConfig(opcoes, configuracao, deps, ctx) {
     if (erro instanceof ErroInstalador) throw erro;
     throw erroDestino(destino.flag, "não pôde ser gravado com segurança", erro);
   } finally {
+    if (fdPai !== undefined) fs.closeSync(fdPai);
     trava?.liberar();
   }
   return destino.absoluto;
@@ -861,13 +865,17 @@ function processarAplicar(opcoes, io, deps) {
     comandoExiste: deps.comandoExiste,
   });
   const { auditoria } = auditarSeguro(deps, deteccao);
-  const documento = executarAplicacao(
+  const emitirDocumento = (documento) => {
+    documento.avisos = deduplicarAvisos([...avisosConfig, ...documento.avisos]);
+    return emitir(documento, opcoes, io);
+  };
+  const resultado = executarAplicacao(
     opcoes,
     { ...deps, raiz },
-    { raiz, configuracao: valores, deteccao, auditoria, estadoResultado },
+    { raiz, configuracao: valores, deteccao, auditoria, estadoResultado, emitir: emitirDocumento },
   );
-  documento.avisos = deduplicarAvisos([...avisosConfig, ...documento.avisos]);
-  return emitir(documento, opcoes, io);
+  if (typeof resultado === "number") return resultado;
+  return emitirDocumento(resultado);
 }
 
 function recusarSalvarConfig(opcoes) {
@@ -971,7 +979,11 @@ function processarCanal(opcoes, io, deps) {
   const estadoResultado = lerEstadoSeguro(deps);
   const { valores } = resolverConfiguracao(opcoes, estadoResultado);
   prepararSaidas(opcoes, deps.raiz, valores, estadoResultado);
-  const documento = executarCanal(
+  const emitirDocumento = (documento) => {
+    documento.avisos = deduplicarAvisos([...avisosConfig, ...documento.avisos]);
+    return emitir(documento, opcoes, io);
+  };
+  const resultado = executarCanal(
     opcoes,
     { ...deps, detectarBasico: deps.detectarBasico },
     {
@@ -980,10 +992,11 @@ function processarCanal(opcoes, io, deps) {
       deteccao,
       estadoResultado,
       avisosConfig,
+      emitir: emitirDocumento,
     },
   );
-  documento.avisos = deduplicarAvisos([...avisosConfig, ...documento.avisos]);
-  return emitir(documento, opcoes, io);
+  if (typeof resultado === "number") return resultado;
+  return emitirDocumento(resultado);
 }
 
 function lerLinhaTerminal(fd) {
@@ -1116,7 +1129,11 @@ function processarOperacao(comando, opcoes, io, deps, argv) {
     explicitarPadrao: !executor,
   });
   prepararSaidas(opcoes, raiz, valores, estadoResultado);
-  const documento = executarOperacao(opcoes, deps, {
+  const emitirDocumento = (documento) => {
+    documento.avisos = deduplicarAvisos([...avisosConfig, ...documento.avisos]);
+    return emitir(documento, opcoes, io);
+  };
+  const resultado = executarOperacao(opcoes, deps, {
     raiz,
     configuracao: valores,
     definidos,
@@ -1124,9 +1141,10 @@ function processarOperacao(comando, opcoes, io, deps, argv) {
     estadoResultado,
     avisosConfig,
     proximoExecutor: executor ? proximoComandoExecutor(argv, opcoes, raiz, escolhas) : null,
+    emitir: emitirDocumento,
   });
-  documento.avisos = deduplicarAvisos([...avisosConfig, ...documento.avisos]);
-  return emitir(documento, opcoes, io);
+  if (typeof resultado === "number") return resultado;
+  return emitirDocumento(resultado);
 }
 
 function processarEsquema(opcoes, io, deps) {
@@ -1726,6 +1744,7 @@ function prepararSaidas(opcoes, raiz, configuracao = PADROES, estadoResultado) {
   const consultarProtecao = () =>
     protecaoSaidas(opcoes, raiz, configPadrao, configuracao, estadoResultado);
   let conferirRecursos;
+  const novos = [];
   for (const flag of flags) {
     try {
       const absoluto = path.resolve(opcoes.valores.get(flag) ?? configPadrao);
@@ -1740,57 +1759,84 @@ function prepararSaidas(opcoes, raiz, configuracao = PADROES, estadoResultado) {
           "precisa ser um arquivo regular não compartilhado e sem link simbólico",
         );
       }
-      const destino = { flag, absoluto, pai, canonico, info };
+      const destino = { flag, absoluto, pai, infoPai, canonico, info };
       conferirRecursos ??= consultarProtecao();
       conferirRecursos(destino);
-      if (
-        [...opcoes.saidas.values()].some(
-          (outro) => canonico === outro.canonico || mesmoInode(info, outro.info),
-        )
-      ) {
+      if (novos.some((outro) => canonico === outro.canonico || mesmoInode(info, outro.info))) {
         throw erroDestino(flag, "coincide com outra saída");
       }
       destino.revalidar = () => {
         consultarProtecao()(destino);
         conferirAlvo(destino);
       };
-      opcoes.saidas.set(flag, destino);
+      novos.push(destino);
     } catch (erro) {
       if (erro instanceof ErroInstalador) throw erro;
       throw erroDestino(flag, "não pôde ser validado; confira o caminho e o diretório pai", erro);
     }
   }
+  opcoes.saidas = new Map(novos.map((destino) => [destino.flag, destino]));
   opcoes.revalidarSaidas = () => {
     for (const destino of opcoes.saidas.values()) destino.revalidar();
   };
 }
 
 function conferirAlvo(destino) {
-  let paiAtual;
   try {
-    paiAtual = fs.realpathSync(path.dirname(destino.absoluto));
+    const paiAtual = fs.statSync(destino.pai, INFO_SAIDA);
+    if (!mesmoInode(destino.infoPai, paiAtual)) {
+      throw erroDestino(destino.flag, "mudou após a validação");
+    }
+    const atual = fs.lstatSync(destino.canonico, INFO_SAIDA);
+    if (
+      destino.info ? !arquivoExclusivo(atual) || !mesmoInode(destino.info, atual) : Boolean(atual)
+    ) {
+      throw erroDestino(destino.flag, "mudou após a validação");
+    }
   } catch (erro) {
+    if (erro instanceof ErroInstalador) throw erro;
     throw erroDestino(destino.flag, "mudou após a validação", erro);
   }
-  const atual = fs.lstatSync(destino.canonico, INFO_SAIDA);
-  if (
-    paiAtual !== destino.pai ||
-    (destino.info ? !arquivoExclusivo(atual) || !mesmoInode(destino.info, atual) : Boolean(atual))
-  ) {
-    throw erroDestino(destino.flag, "mudou após a validação");
+}
+
+function abrirPaiValidado(destino) {
+  let fdPai;
+  try {
+    const { O_RDONLY, O_DIRECTORY, O_NOFOLLOW } = fs.constants;
+    const paiAtual = fs.statSync(destino.pai, INFO_SAIDA);
+    if (!mesmoInode(destino.infoPai, paiAtual)) {
+      throw erroDestino(destino.flag, "mudou após a validação");
+    }
+    fdPai = fs.openSync(destino.pai, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    if (
+      !mesmoInode(destino.infoPai, fs.fstatSync(fdPai, INFO_SAIDA)) ||
+      !mesmoInode(destino.infoPai, fs.statSync(destino.pai, INFO_SAIDA))
+    ) {
+      throw erroDestino(destino.flag, "mudou após a validação");
+    }
+    return fdPai;
+  } catch (erro) {
+    if (fdPai !== undefined) fs.closeSync(fdPai);
+    if (erro instanceof ErroInstalador) throw erro;
+    throw erroDestino(destino.flag, "mudou após a validação", erro);
   }
 }
 
 function escreverArquivo(destino, conteudo) {
+  let fdPai;
   try {
     destino.revalidar();
+    fdPai = abrirPaiValidado(destino);
+    const arquivo = `/proc/self/fd/${fdPai}/${path.basename(destino.canonico)}`;
+    const atual = fs.lstatSync(arquivo, INFO_SAIDA);
+    if (
+      destino.info ? !arquivoExclusivo(atual) || !mesmoInode(destino.info, atual) : Boolean(atual)
+    ) {
+      throw erroDestino(destino.flag, "mudou após a validação");
+    }
     const { O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
     const criar = destino.info ? 0 : O_CREAT | O_EXCL;
-    const descritor = fs.openSync(
-      destino.canonico,
-      O_WRONLY | O_NOFOLLOW | O_NONBLOCK | criar,
-      0o600,
-    );
+    const descritor = fs.openSync(arquivo, O_WRONLY | O_NOFOLLOW | O_NONBLOCK | criar, 0o600);
     try {
       const aberto = fs.fstatSync(descritor, INFO_SAIDA);
       if (!arquivoExclusivo(aberto) || (destino.info && !mesmoInode(destino.info, aberto))) {
@@ -1806,12 +1852,15 @@ function escreverArquivo(destino, conteudo) {
   } catch (erro) {
     if (erro instanceof ErroInstalador) throw erro;
     throw erroDestino(destino.flag, "não pôde ser gravado com segurança", erro);
+  } finally {
+    if (fdPai !== undefined) fs.closeSync(fdPai);
   }
 }
 
 function emitir(documento, opcoes, io) {
   let relatorio = null;
   try {
+    const escritas = [];
     if (opcoes.saidas.has("--relatorio")) {
       const destino = opcoes.saidas.get("--relatorio");
       relatorio = destino.absoluto;
@@ -1819,7 +1868,7 @@ function emitir(documento, opcoes, io) {
       const conteudo = relatorio.toLowerCase().endsWith(".json")
         ? `${JSON.stringify(redigirObjeto(documento), null, 2)}\n`
         : formatarHumano(documento);
-      escreverArquivo(destino, conteudo);
+      escritas.push({ destino, conteudo });
     }
     if (opcoes.saidas.has("--arquivo-log")) {
       const conteudo = redigir(
@@ -1829,8 +1878,10 @@ function emitir(documento, opcoes, io) {
           documento.avisos.length
         } erros=${documento.erros.length}\n`,
       );
-      escreverArquivo(opcoes.saidas.get("--arquivo-log"), conteudo);
+      escritas.push({ destino: opcoes.saidas.get("--arquivo-log"), conteudo });
     }
+    for (const { destino } of escritas) destino.revalidar();
+    for (const { destino, conteudo } of escritas) escreverArquivo(destino, conteudo);
   } catch (erro) {
     if (erro instanceof ErroInstalador) {
       documento.relatorio = null;

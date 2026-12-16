@@ -865,53 +865,58 @@ export function executarCanal(opcoes, deps, dados) {
   };
   let trava;
   try {
-    if (estadoResultado.erro) {
-      throw estadoResultado.erro;
-    }
-    if (comando === "canal mostrar") {
-      if (opcoes.operandos.length > 2) {
-        throw erroUso("O comando canal mostrar não aceita argumentos posicionais.", {
-          documentacao: `${DOCUMENTACAO}#troca-de-canal`,
-        });
+    let documento;
+    try {
+      if (estadoResultado.erro) {
+        throw estadoResultado.erro;
       }
-      return mostrarCanal(ctx, base).documento;
+      if (comando === "canal mostrar") {
+        if (opcoes.operandos.length > 2) {
+          throw erroUso("O comando canal mostrar não aceita argumentos posicionais.", {
+            documentacao: `${DOCUMENTACAO}#troca-de-canal`,
+          });
+        }
+        documento = mostrarCanal(ctx, base).documento;
+      } else {
+        const canal = opcoes.operandos[2];
+        const modo = validarPedidoCanal(opcoes, canal);
+        if (!modo.planejar && ctx.estado) trava = adquirirTravaInstalador(ctx, deps);
+        documento = definirCanal(ctx, base, deps, opcoes, canal, modo).documento;
+      }
+    } catch (erro) {
+      if (!(erro instanceof ErroInstalador)) throw erro;
+      const estado = ctx.estado;
+      const agora = ctx.agora();
+      documento = montarDocumento({
+        comando,
+        configuracao: {
+          ...configuracao,
+          canal: estado?.canal ?? configuracao.canal,
+          tag: estado?.tag ?? configuracao.tag,
+        },
+        estado,
+        deteccao,
+        dryRun: Boolean(opcoes.booleanas.has("--planejar") || opcoes.booleanas.has("--simular")),
+        etapas: [
+          etapa("canal", "falhou", agora, agora, erro.codigo, [], [], {
+            codigo: erro.codigo,
+          }),
+        ],
+        avisos: base.avisos,
+        erros: [erroObjeto(erro)],
+        proximos:
+          erro.codigo === "E_CONTROLADOR"
+            ? [
+                "sudo ./instalar.sh aplicar --perfil controlador --sim",
+                "sudo ./instalar.sh canal mostrar --json",
+              ]
+            : [
+                "sudo ./instalar.sh canal mostrar --json",
+                "sudo ./instalar.sh diagnosticar --json --nao-interativo",
+              ],
+      });
     }
-    const canal = opcoes.operandos[2];
-    const modo = validarPedidoCanal(opcoes, canal);
-    if (!modo.planejar && ctx.estado) trava = adquirirTravaInstalador(ctx, deps);
-    return definirCanal(ctx, base, deps, opcoes, canal, modo).documento;
-  } catch (erro) {
-    if (!(erro instanceof ErroInstalador)) throw erro;
-    const estado = ctx.estado;
-    const agora = ctx.agora();
-    return montarDocumento({
-      comando,
-      configuracao: {
-        ...configuracao,
-        canal: estado?.canal ?? configuracao.canal,
-        tag: estado?.tag ?? configuracao.tag,
-      },
-      estado,
-      deteccao,
-      dryRun: Boolean(opcoes.booleanas.has("--planejar") || opcoes.booleanas.has("--simular")),
-      etapas: [
-        etapa("canal", "falhou", agora, agora, erro.codigo, [], [], {
-          codigo: erro.codigo,
-        }),
-      ],
-      avisos: base.avisos,
-      erros: [erroObjeto(erro)],
-      proximos:
-        erro.codigo === "E_CONTROLADOR"
-          ? [
-              "sudo ./instalar.sh aplicar --perfil controlador --sim",
-              "sudo ./instalar.sh canal mostrar --json",
-            ]
-          : [
-              "sudo ./instalar.sh canal mostrar --json",
-              "sudo ./instalar.sh diagnosticar --json --nao-interativo",
-            ],
-    });
+    return typeof dados.emitir === "function" ? dados.emitir(documento) : documento;
   } finally {
     trava?.liberar();
   }

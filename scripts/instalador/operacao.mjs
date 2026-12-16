@@ -1037,28 +1037,33 @@ export function executarOperacao(opcoes, deps, dados) {
   const avisosBase = [...(dados.avisosConfig ?? []), ...avisosDoEstado(ctx)];
   let trava;
   try {
-    if (!COMANDOS_OPERACAO.has(comando)) {
-      throw erroUso("Comando de operação desconhecido.");
+    let documento;
+    try {
+      if (!COMANDOS_OPERACAO.has(comando)) {
+        throw erroUso("Comando de operação desconhecido.");
+      }
+      validarOperandos(opcoes, comando);
+      if (comando !== "desinstalar") {
+        exigirConfirmacao(ctx, comando);
+      } else if (ctx.opcoes.booleanos.get("--remover-dados") && !ctx.sim) {
+        throw erroUso("A remoção de dados exige confirmação explícita com --sim.", {
+          dica: "Revise a instalação e repita com --remover-dados --sim.",
+          documentacao: `${DOCUMENTACAO}#desinstalar`,
+        });
+      }
+      exigirRoot(ctx, comando);
+      if (!ctx.simular) trava = adquirirTravaInstalador(ctx, deps);
+      if (comando === "backup") documento = executarBackup(ctx, avisosBase);
+      else if (comando === "atualizar") documento = executarAtualizacao(ctx, avisosBase);
+      else if (comando === "restaurar") documento = executarRestauracao(ctx, avisosBase);
+      else if (comando === "executor")
+        documento = executarExecutor(ctx, avisosBase, dados.proximoExecutor);
+      else documento = executarDesinstalacao(ctx, avisosBase);
+    } catch (erro) {
+      if (!(erro instanceof ErroInstalador)) throw erro;
+      documento = documentoFalha(ctx, comando, erro, opcoes, avisosBase);
     }
-    validarOperandos(opcoes, comando);
-    if (comando !== "desinstalar") {
-      exigirConfirmacao(ctx, comando);
-    } else if (ctx.opcoes.booleanos.get("--remover-dados") && !ctx.sim) {
-      throw erroUso("A remoção de dados exige confirmação explícita com --sim.", {
-        dica: "Revise a instalação e repita com --remover-dados --sim.",
-        documentacao: `${DOCUMENTACAO}#desinstalar`,
-      });
-    }
-    exigirRoot(ctx, comando);
-    if (!ctx.simular) trava = adquirirTravaInstalador(ctx, deps);
-    if (comando === "backup") return executarBackup(ctx, avisosBase);
-    if (comando === "atualizar") return executarAtualizacao(ctx, avisosBase);
-    if (comando === "restaurar") return executarRestauracao(ctx, avisosBase);
-    if (comando === "executor") return executarExecutor(ctx, avisosBase, dados.proximoExecutor);
-    return executarDesinstalacao(ctx, avisosBase);
-  } catch (erro) {
-    if (!(erro instanceof ErroInstalador)) throw erro;
-    return documentoFalha(ctx, comando, erro, opcoes, avisosBase);
+    return typeof dados.emitir === "function" ? dados.emitir(documento) : documento;
   } finally {
     trava?.liberar();
   }

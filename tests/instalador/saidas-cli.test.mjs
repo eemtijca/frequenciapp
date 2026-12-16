@@ -239,6 +239,55 @@ it("revalida o par ativo antes de publicar a saída", (t) => {
   assert.equal(fs.readFileSync(relatorio, "utf8"), permitido.stdout);
 });
 
+it("recusa relatório válido com log inválido sem iniciar a operação nem gravar saída", (t) => {
+  const { gravar, executar, marcador } = cenario(t);
+  const relatorio = gravar("saida/relatorio.json", "relatório anterior\n");
+  const cron = gravar("etc/cron.d/frequenciapp", "cron sintético\n");
+  recusado(
+    executar(["atualizar", "--tag", TAG, "--sim", "--relatorio", relatorio, "--arquivo-log", cron]),
+    /coincide com um recurso gerenciado/,
+  );
+  assert.equal(fs.existsSync(marcador), false);
+  assert.equal(fs.readFileSync(relatorio, "utf8"), "relatório anterior\n");
+  assert.equal(fs.readFileSync(cron, "utf8"), "cron sintético\n");
+});
+
+it("não grava relatório quando o log é invalidado antes da emissão", (t) => {
+  const { alvo, gravar, executar, marcador } = cenario(t);
+  const relatorio = gravar("relatorio.json", "relatório anterior\n");
+  const log = alvo("saida.log");
+  gravar(
+    "opt/frequenciapp/scripts/servidor/atualizar.sh",
+    'printf "iniciou\\n" > "$MARCADOR"\nrm -f "$LOG_ALVO"\nmkdir "$LOG_ALVO"\n',
+  );
+  recusado(
+    executar(["atualizar", "--tag", TAG, "--sim", "--relatorio", relatorio, "--arquivo-log", log], {
+      LOG_ALVO: log,
+    }),
+  );
+  assert.equal(fs.readFileSync(marcador, "utf8"), "iniciou\n");
+  assert.equal(fs.readFileSync(relatorio, "utf8"), "relatório anterior\n");
+  assert.equal(fs.statSync(log).isDirectory(), true);
+});
+
+it("recusa saída inédita quando o pai é substituído durante a operação", (t) => {
+  const { alvo, gravar, executar, marcador } = cenario(t);
+  const pai = alvo("saida");
+  fs.mkdirSync(pai, { mode: 0o700 });
+  const relatorio = path.join(pai, "relatorio.json");
+  gravar(
+    "opt/frequenciapp/scripts/servidor/atualizar.sh",
+    'printf "iniciou\\n" > "$MARCADOR"\nmv "$PAI" "$PAI.antigo"\nmkdir "$PAI"\n',
+  );
+  recusado(
+    executar(["atualizar", "--tag", TAG, "--sim", "--relatorio", relatorio], { PAI: pai }),
+    /mudou após a validação/,
+  );
+  assert.equal(fs.readFileSync(marcador, "utf8"), "iniciou\n");
+  assert.equal(fs.existsSync(path.join(`${pai}.antigo`, "relatorio.json")), false);
+  assert.equal(fs.existsSync(path.join(pai, "relatorio.json")), false);
+});
+
 it("não trunca um relatório substituído durante a operação local", (t) => {
   const { alvo, gravar, executar, marcador } = cenario(t);
   const relatorio = gravar("relatorio.json", "relatório anterior\n");

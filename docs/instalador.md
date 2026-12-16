@@ -401,7 +401,7 @@ O Caddy mantém os certificados em seu volume persistente e gerencia a renovaç�
 
 O `--config` aponta para um JSON com as chaves longas em camelCase. O padrão é `/etc/frequenciapp/instalador.json`, lido quando existe. O `--salvar-config [arquivo]` grava a configuração efetiva com modo 600, sem segredos, e só sobrescreve com `--forcar`. O diretório pai precisa existir; o `planejar` não cria `/etc/frequenciapp`. O `aplicar` grava uma cópia da configuração efetiva em `/etc/frequenciapp/instalador.json` depois de criar os diretórios de operação.
 
-`--salvar-config`, `--relatorio` e `--arquivo-log` não podem apontar para o mesmo arquivo, para entradas explícitas nem para recursos gerenciados, incluindo o ambiente do backup legado e os caminhos efetivos do par ativo. O instalador valida esses destinos antes da operação e novamente antes de gravar a saída. `--forcar` não libera colisões com `--config` explícito. `--salvar-config` ainda pode atualizar o arquivo padrão lido implicitamente.
+`--salvar-config`, `--relatorio` e `--arquivo-log` não podem apontar para o mesmo arquivo, para entradas explícitas nem para recursos gerenciados, incluindo o ambiente do backup legado e os caminhos efetivos do par ativo. O instalador valida todos esses destinos antes da operação, novamente antes de gravar qualquer saída, e vincula a gravação ao diretório pai validado. Uma recusa de destino não inicia a operação nem grava saída parcial. `--forcar` não libera colisões com `--config` explícito. `--salvar-config` ainda pode atualizar o arquivo padrão lido implicitamente.
 
 ```json
 {
