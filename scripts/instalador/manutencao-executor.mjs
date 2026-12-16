@@ -799,6 +799,15 @@ function valorCaminhoAbsoluto(valor, rotulo) {
   return valor;
 }
 
+function normalizarCaminhoRclone(valor) {
+  if (valor === "") return "";
+  const caminho = valorCaminhoAbsoluto(valor, "arquivoRclone");
+  const normalizado = path.normalize(caminho);
+  // A grafia original precisa resolver no sistema de arquivos antes de encurtar o caminho.
+  if (normalizado !== caminho && fs.existsSync(caminho)) return normalizado;
+  return caminho;
+}
+
 function alvoBackupLegado(ctx, env) {
   if (valorEnv(env, "BACKUP_MODO", "compose") !== "compose") {
     throw erroExecutor(
@@ -1009,9 +1018,7 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
   } else {
     arquivoRclone = rcloneLegado;
   }
-  if (arquivoRclone) {
-    arquivoRclone = valorCaminhoAbsoluto(arquivoRclone, "arquivoRclone");
-  }
+  arquivoRclone = normalizarCaminhoRclone(arquivoRclone);
   if (
     !remoto &&
     arquivoRclone &&
@@ -1025,7 +1032,7 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
     remoto &&
     !rcloneExplicito &&
     (remotoLegado || env.has("BACKUP_RCLONE_CONFIG")) &&
-    arquivoRclone !== rcloneLegado
+    arquivoRclone !== normalizarCaminhoRclone(rcloneLegado)
   ) {
     throw erroExecutor(
       "O arquivo do rclone do par diverge do ambiente legado.",
@@ -1846,7 +1853,8 @@ export function verificarExecutorAtivoBackup(ctx) {
     cfg.arquivoEnvCompose !== ctx.caminhos.appEnv ||
     cfg.arquivoEnvOperacao !== ctx.caminhos.opsEnv ||
     cfg.remoto !== valorEnv(ambiente, "BACKUP_REMOTO") ||
-    (cfg.remoto && cfg.arquivoRclone !== valorEnv(ambiente, "BACKUP_RCLONE_CONFIG")) ||
+    (cfg.remoto &&
+      cfg.arquivoRclone !== normalizarCaminhoRclone(valorEnv(ambiente, "BACKUP_RCLONE_CONFIG"))) ||
     serializarJson(cfg.arquivosCompose) !== serializarJson(alvo) ||
     Object.keys(cifraLegada).some((chave) => cfg.cifra[chave] !== cifraLegada[chave])
   ) {

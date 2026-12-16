@@ -449,6 +449,39 @@ describe("agendador com estágio par-ativo", () => {
     });
   }
 
+  it("preserva o cron quando o legado usa uma grafia equivalente do arquivo rclone", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz);
+    const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+    assert.equal(agendador.executar(ctx).estado, "concluida");
+    const cron = lerCron(raiz);
+    const seletor = fs.readlinkSync(par.caminhos.atual);
+    const arquivo = path.join(caminhos.configDir, "rclone.conf");
+    const inacessivel = `${caminhos.configDir}${"/".repeat(4096)}rclone.conf`;
+    assert.throws(() => fs.lstatSync(inacessivel), { code: "ENAMETOOLONG" });
+    fs.appendFileSync(caminhos.opsEnv, `BACKUP_RCLONE_CONFIG=${inacessivel}\n`);
+    assert.throws(() => agendador.executar(ctx), /par ativo diverge do destino/);
+    assert.equal(lerCron(raiz), cron);
+    assert.equal(fs.readlinkSync(par.caminhos.atual), seletor);
+
+    const equivalente = `${caminhos.configDir}//./rclone.conf`;
+    assert.equal(fs.statSync(equivalente).ino, fs.statSync(arquivo).ino);
+    fs.appendFileSync(caminhos.opsEnv, `BACKUP_RCLONE_CONFIG=${equivalente}\n`);
+    chamadas.length = 0;
+
+    const resultado = agendador.executar(ctx);
+    assert.equal(resultado.estado, "concluida");
+    assert.equal(resultado.detalhes.semMudancas, true);
+    assert.ok(
+      chamadas.some(
+        ({ comando, argumentos }) =>
+          comando === "rclone" && argumentos[argumentos.indexOf("--config") + 1] === arquivo,
+      ),
+    );
+    assert.equal(lerCron(raiz), cron);
+    assert.equal(fs.readlinkSync(par.caminhos.atual), seletor);
+  });
+
   it("recusa destino rclone local relativo antes de gravar o cron", () => {
     const { raiz, caminhos } = prepararRaiz();
     const par = criarParAtivo(raiz, { destino: "remoto/banco" });

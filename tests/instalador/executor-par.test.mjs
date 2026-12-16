@@ -775,6 +775,75 @@ describe("configuração pt-BR do executor", () => {
     }
   });
 
+  for (const reuso of [false, true]) {
+    it(`${reuso ? "reutiliza" : "publica"} o par com uma grafia equivalente do arquivo rclone`, () => {
+      const cron = "# cron anterior sintético\n";
+      const { raiz, caminhos } = prepararRaiz({ cron });
+      const arquivo = path.join(caminhos.configDir, "rclone.conf ");
+      escrever(arquivo, "[destino]\ntype = local\n");
+      fs.appendFileSync(caminhos.opsEnv, `BACKUP_RCLONE_CONFIG='${arquivo}'\n`);
+      let versaoAnterior;
+      if (reuso) {
+        publicarInicial({ raiz });
+        versaoAnterior = estadoAtivo(raiz).versaoId;
+      }
+
+      const extras = reuso ? ["--somente-config"] : [];
+      const inacessivel = `${caminhos.configDir}${"/".repeat(4096)}rclone.conf `;
+      assert.throws(() => fs.lstatSync(inacessivel), { code: "ENAMETOOLONG" });
+      fs.appendFileSync(caminhos.opsEnv, `BACKUP_RCLONE_CONFIG='${inacessivel}'\n`);
+      const tentativa = criarDeps({ raiz });
+      const recusado = executarCli(argumentosExecutor(extras), tentativa.deps);
+      assert.equal(recusado.codigo, 7);
+      assert.match(
+        JSON.stringify(recusado.json.erros),
+        reuso ? /arquivo do rclone do par diverge/ : /consultar O arquivo do rclone/,
+      );
+      assert.deepEqual(tentativa.chamadas, []);
+      if (reuso) assert.equal(estadoAtivo(raiz).versaoId, versaoAnterior);
+      else assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+      assert.equal(fs.readFileSync(caminhos.cronFrequenciapp, "utf8"), cron);
+
+      const equivalente = `${caminhos.configDir}//${reuso ? "./" : ""}rclone.conf `;
+      assert.equal(fs.statSync(equivalente).ino, fs.statSync(arquivo).ino);
+      fs.appendFileSync(caminhos.opsEnv, `BACKUP_RCLONE_CONFIG='${equivalente}'\n`);
+      const { chamadas } = publicarInicial({ raiz, extras });
+      const ativo = estadoAtivo(raiz);
+      assert.equal(ativo.config.arquivoRclone, arquivo);
+      assert.ok(
+        chamadas.some(
+          ({ comando, argumentos }) =>
+            comando === "rclone" && argumentos[argumentos.indexOf("--config") + 1] === arquivo,
+        ),
+      );
+      if (reuso) assert.equal(ativo.versaoId, versaoAnterior);
+      assert.equal(fs.readFileSync(caminhos.cronFrequenciapp, "utf8"), cron);
+    });
+  }
+
+  it("recusa caminhos de rclone com link, pai ou sufixo de diretório", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const arquivo = path.join(caminhos.configDir, "rclone.conf");
+    const alias = path.join(raiz, "config-alias");
+    fs.symlinkSync(caminhos.configDir, alias);
+    for (const [caminho, mensagem] of [
+      [`${alias}//rclone.conf`, /arquivo do rclone precisa usar caminho canônico/],
+      [
+        `${caminhos.configDir}/../${path.basename(caminhos.configDir)}/rclone.conf`,
+        /diretório pai/,
+      ],
+      [`${arquivo}/.`, /consultar O arquivo do rclone/],
+    ]) {
+      fs.appendFileSync(caminhos.opsEnv, `BACKUP_RCLONE_CONFIG='${caminho}'\n`);
+      const { deps, chamadas } = criarDeps({ raiz });
+      const resultado = executarCli(argumentosExecutor(), deps);
+      assert.equal(resultado.codigo, 7, JSON.stringify(resultado.json?.erros));
+      assert.match(JSON.stringify(resultado.json.erros), mensagem);
+      assert.deepEqual(chamadas, []);
+      assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+    }
+  });
+
   it("usa o proxy padrão do legado quando o ambiente não escolhe a sobreposição", () => {
     const arquivos = ["compose.yml", "compose.servidor.yml", "compose.servidor-caddy.yml"];
     const { raiz, caminhos } = prepararRaiz({
