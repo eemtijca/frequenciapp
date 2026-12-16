@@ -49,7 +49,10 @@ import * as agendador from "./passos/agendador.mjs";
 import * as firewall from "./passos/firewall.mjs";
 import * as dropbox from "./passos/dropbox.mjs";
 import * as controlador from "./passos/controlador.mjs";
-import { reconfigurarControlador } from "./rotinas-controlador.mjs";
+import {
+  reconfigurarControlador,
+  validarReconfiguracaoControlador,
+} from "./rotinas-controlador.mjs";
 import { resolverProxy } from "./configuracao-proxy.mjs";
 
 const RAIZ_INSTALADOR = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -608,6 +611,7 @@ export function executarAplicacao(opcoes, deps, dados) {
         throw erroValidacao(
           "O controlador adotado exige o perfil controlador para reconfigurar rotinas.",
         );
+      validarReconfiguracaoControlador(ctx, simular);
       if (!simular) trava = adquirirTravaInstalador(ctx, deps);
       Object.assign(etapa, reconfigurarControlador(ctx, simular));
       etapa.fim = ctx.agora();

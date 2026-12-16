@@ -1762,6 +1762,23 @@ describe("aplicar do perfil simples", () => {
     assert.notEqual(outroArquivo.codigo, 0);
     assert.equal(outroArquivo.json.codigo, "E_CONTROLADOR");
     assert.match(JSON.stringify(outroArquivo.json.erros), /não permite alterar --dominio/);
+
+    let travou = false;
+    const adquirirOriginal = deps.adquirirTrava;
+    deps.adquirirTrava = (...parametros) => {
+      travou = true;
+      return adquirirOriginal(...parametros);
+    };
+    const semConfirmacao = executar(
+      args.filter((arg) => arg !== "--sim"),
+      deps,
+    );
+    assert.equal(semConfirmacao.json.codigo, "E_CONTROLADOR");
+    assert.equal(travou, false);
+    const negativa = executar([...args, "--nao-permitir-migracoes"], deps);
+    assert.equal(negativa.json.codigo, "E_CONTROLADOR");
+    assert.equal(travou, false);
+    assert.equal(fs.readFileSync(configPadrao, "utf8"), antesConfig);
   });
 
   it("usa fsync estrito somente ao salvar configuração e não retorna sucesso na falha", () => {

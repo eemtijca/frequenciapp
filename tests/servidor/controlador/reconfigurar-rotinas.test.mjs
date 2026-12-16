@@ -493,6 +493,24 @@ function marcarFormatoGo(f) {
   );
 }
 
+test("plano não cria a trava física quando ela ainda não existe", () => {
+  const f = fixture();
+  try {
+    const p = JSON.parse(fs.readFileSync(f.perfil, "utf8"));
+    const lock = `${p.locks}/operacoes-${p.alvo}.lock`;
+    fs.unlinkSync(lock);
+    const plano = f.ok(
+      f.executar(process.execPath, [f.cli, "reconfigurar-rotinas", f.perfil, "--plano"], {
+        input: JSON.stringify({ seletores, destino: f.raiz }),
+      }),
+    );
+    assert.equal(JSON.parse(plano.stdout).plano, true);
+    assert.equal(fs.existsSync(lock), false);
+  } finally {
+    f.limpar();
+  }
+});
+
 test("confirmação em formato Go sem cliente efetivo recusa antes de criar geração ou intenção", () => {
   const f = fixture();
   try {

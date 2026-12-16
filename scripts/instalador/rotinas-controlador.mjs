@@ -18,13 +18,27 @@ const comuns = new Set([
   "--perfil",
   "--adotar-cron-sha256",
 ]);
+const booleanasPermitidas = new Set([
+  "--json",
+  "--sim",
+  "--retomar",
+  "--simular",
+  "--modo-teste",
+  "--nao-interativo",
+  "--sem-cor",
+  "--silencioso",
+  "--verboso",
+]);
 function recusar(mensagem) {
   throw falha("E_CONTROLADOR", mensagem, {
     dica: "Use apenas escolhas de rotinas; outras mudanças exigem adoção administrativa separada.",
     documentacao: "docs/controlador-manutencao.md",
   });
 }
-export function reconfigurarControlador(ctx, simular = false) {
+function campoDaFlag(flag) {
+  return flag.slice(2).replace(/-([a-z])/g, (_, letra) => letra.toUpperCase());
+}
+export function validarReconfiguracaoControlador(ctx, simular = false) {
   if (ctx.estadoInvalido || ctx.estado?.controlador?.readocaoPendente)
     recusar("O estado do controlador exige revisão antes da reconfiguração.");
   const info = fs.lstatSync(ctx.caminhos.controladorPerfil);
@@ -37,7 +51,7 @@ export function reconfigurarControlador(ctx, simular = false) {
     : {};
   for (const [flag, valor] of ctx.opcoes.valores) {
     if (escolhas.has(flag) || comuns.has(flag)) continue;
-    const campo = flag.slice(2).replace(/-([a-z])/g, (_, letra) => letra.toUpperCase());
+    const campo = campoDaFlag(flag);
     if (
       ["config", "config-padrao"].includes(ctx.opcoes.origem?.get(flag)) &&
       String(anterior[campo]) === String(valor)
@@ -48,20 +62,18 @@ export function reconfigurarControlador(ctx, simular = false) {
     if (flag === "--diretorio-fonte" && ctx.caminhos.appDir === p.app) continue;
     recusar(`O controlador adotado não permite alterar ${flag} junto das rotinas.`);
   }
-  for (const flag of ctx.opcoes.booleanas) {
+  for (const [flag, valor] of ctx.opcoes.booleanos ?? []) {
+    if (booleanasPermitidas.has(flag)) continue;
+    const campo = campoDaFlag(flag);
     if (
-      ![
-        "--json",
-        "--sim",
-        "--retomar",
-        "--simular",
-        "--modo-teste",
-        "--nao-interativo",
-        "--sem-cor",
-        "--silencioso",
-        "--verboso",
-      ].includes(flag)
+      ["config", "config-padrao"].includes(ctx.opcoes.origem?.get(flag)) &&
+      String(anterior[campo]) === String(valor)
     )
+      continue;
+    recusar(`A opção ${flag} não se aplica à reconfiguração adotada.`);
+  }
+  for (const flag of ctx.opcoes.booleanas ?? []) {
+    if (!booleanasPermitidas.has(flag))
       recusar(`A opção ${flag} não se aplica à reconfiguração adotada.`);
   }
   if (
@@ -71,6 +83,10 @@ export function reconfigurarControlador(ctx, simular = false) {
   )
     recusar("Os caminhos solicitados divergem do perfil adotado.");
   if (!simular && !ctx.sim) recusar("A reconfiguração do controlador exige --sim.");
+  return p;
+}
+export function reconfigurarControlador(ctx, simular = false) {
+  const p = validarReconfiguracaoControlador(ctx, simular);
   const rotinas = rotinasPrevistas(ctx);
   const seletores = {
     AGENDA_HABILITADA: String(rotinas.agenda),

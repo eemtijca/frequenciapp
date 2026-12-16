@@ -265,7 +265,7 @@ export function reconfigurarRotinas(arquivo, args) {
       "Retomada exige as mesmas escolhas da intenção durável.",
     );
   else reconhecer(p, destino, adotar);
-  comTrava(p, () => {
+  const executar = () => {
     const anterior = p;
     // Nenhum dado pré-trava confere autoridade depois de adquiri-la.
     retomada = retomadaRotinas(arquivo);
@@ -375,7 +375,9 @@ export function reconfigurarRotinas(arquivo, args) {
         seletores: pedido.seletores,
       }),
     );
-  });
+  };
+  if (plano) return executar();
+  comTrava(p, executar);
 }
 
 function comTrava(p, executar) {
