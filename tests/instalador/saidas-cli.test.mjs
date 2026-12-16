@@ -288,6 +288,31 @@ it("recusa saída inédita quando o pai é substituído durante a operação", (
   assert.equal(fs.existsSync(path.join(pai, "relatorio.json")), false);
 });
 
+it("recusa saída quando o link do pai apresentado muda para outro diretório intacto", (t) => {
+  const { alvo, gravar, executar, marcador } = cenario(t);
+  const primeiro = alvo("externo-primeiro");
+  const segundo = alvo("externo-segundo");
+  fs.mkdirSync(primeiro, { mode: 0o700 });
+  fs.mkdirSync(segundo, { mode: 0o700 });
+  const alias = alvo("alias");
+  fs.symlinkSync(primeiro, alias);
+  const relatorio = path.join(alias, "relatorio.json");
+  gravar(
+    "opt/frequenciapp/scripts/servidor/atualizar.sh",
+    'printf "iniciou\\n" > "$MARCADOR"\nrm "$ALIAS"\nln -s "$DESTINO" "$ALIAS"\n',
+  );
+  recusado(
+    executar(["atualizar", "--tag", TAG, "--sim", "--relatorio", relatorio], {
+      ALIAS: alias,
+      DESTINO: segundo,
+    }),
+    /mudou após a validação/,
+  );
+  assert.equal(fs.readFileSync(marcador, "utf8"), "iniciou\n");
+  assert.equal(fs.existsSync(path.join(primeiro, "relatorio.json")), false);
+  assert.equal(fs.existsSync(path.join(segundo, "relatorio.json")), false);
+});
+
 it("não trunca um relatório substituído durante a operação local", (t) => {
   const { alvo, gravar, executar, marcador } = cenario(t);
   const relatorio = gravar("relatorio.json", "relatório anterior\n");

@@ -743,13 +743,22 @@ function salvarConfig(opcoes, configuracao, deps, ctx) {
       antesDePublicar: () => destino.revalidar(),
     });
   } catch (erro) {
+    try {
+      trava?.liberar();
+    } catch {}
     if (erro instanceof ErroInstalador) throw erro;
     throw erroDestino(destino.flag, "não pôde ser gravado com segurança", erro);
   } finally {
     if (fdPai !== undefined) fs.closeSync(fdPai);
-    trava?.liberar();
   }
-  return destino.absoluto;
+  return {
+    caminho: destino.absoluto,
+    liberar: () => {
+      try {
+        trava?.liberar();
+      } catch {}
+    },
+  };
 }
 
 function etapaVersao(deteccao, avisos, agora) {
@@ -805,33 +814,40 @@ function processarPlanejar(opcoes, io, deps) {
   if (documento.ok && valores.dominio) {
     documento.etapas[0].detalhes.proxy = resolverProxy(valores);
   }
-  if (opcoes.valores.has("--salvar-config")) {
-    if (!documento.ok) {
-      documento.avisos = deduplicarAvisos([
-        ...documento.avisos,
-        aviso(
-          "A_CONFIG_NAO_SALVA",
-          "A configuração não foi gravada porque o plano tem erros bloqueantes.",
-          `${DOCUMENTACAO}#arquivo-de-configuração`,
-        ),
-      ]);
-    } else {
-      const caminho = salvarConfig(opcoes, valores, deps, { raiz, caminhos, estadoResultado });
-      documento.avisos = deduplicarAvisos([
-        ...documento.avisos,
-        aviso(
-          "A_CONFIG_SALVA",
-          `A configuração efetiva foi gravada em ${caminho}.`,
-          `${DOCUMENTACAO}#arquivo-de-configuração`,
-        ),
-      ]);
-      documento.proximos = [
-        `sudo ./instalar.sh aplicar --config ${caminho} --sim`,
-        ...documento.proximos.slice(1),
-      ];
+  let liberarTravaSaida = null;
+  try {
+    if (opcoes.valores.has("--salvar-config")) {
+      if (!documento.ok) {
+        documento.avisos = deduplicarAvisos([
+          ...documento.avisos,
+          aviso(
+            "A_CONFIG_NAO_SALVA",
+            "A configuração não foi gravada porque o plano tem erros bloqueantes.",
+            `${DOCUMENTACAO}#arquivo-de-configuração`,
+          ),
+        ]);
+      } else {
+        const salvo = salvarConfig(opcoes, valores, deps, { raiz, caminhos, estadoResultado });
+        liberarTravaSaida = salvo.liberar;
+        const caminho = salvo.caminho;
+        documento.avisos = deduplicarAvisos([
+          ...documento.avisos,
+          aviso(
+            "A_CONFIG_SALVA",
+            `A configuração efetiva foi gravada em ${caminho}.`,
+            `${DOCUMENTACAO}#arquivo-de-configuração`,
+          ),
+        ]);
+        documento.proximos = [
+          `sudo ./instalar.sh aplicar --config ${caminho} --sim`,
+          ...documento.proximos.slice(1),
+        ];
+      }
     }
+    return emitir(documento, opcoes, io);
+  } finally {
+    liberarTravaSaida?.();
   }
-  return emitir(documento, opcoes, io);
 }
 
 function processarAplicar(opcoes, io, deps) {
@@ -1783,8 +1799,14 @@ function prepararSaidas(opcoes, raiz, configuracao = PADROES, estadoResultado) {
 
 function conferirAlvo(destino) {
   try {
+    const paiApresentado = path.dirname(destino.absoluto);
+    const paiResolvido = fs.realpathSync(paiApresentado);
     const paiAtual = fs.statSync(destino.pai, INFO_SAIDA);
-    if (!mesmoInode(destino.infoPai, paiAtual)) {
+    if (
+      paiResolvido !== destino.pai ||
+      !mesmoInode(destino.infoPai, paiAtual) ||
+      !mesmoInode(destino.infoPai, fs.statSync(paiApresentado, INFO_SAIDA))
+    ) {
       throw erroDestino(destino.flag, "mudou após a validação");
     }
     const atual = fs.lstatSync(destino.canonico, INFO_SAIDA);

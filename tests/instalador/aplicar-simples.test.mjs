@@ -1810,6 +1810,57 @@ describe("aplicar do perfil simples", () => {
     assert.equal(fs.existsSync(falha), false);
   });
 
+  it("mantém a trava do instalador até gravar relatório e log depois da configuração", (t) => {
+    const { raiz, senhaAdmin } = prepararRaiz();
+    const saida = path.join(raiz, "saida-plano");
+    fs.mkdirSync(saida, { recursive: true, mode: 0o700 });
+    const planejada = path.join(saida, "planejada.json");
+    const relatorio = path.join(saida, "relatorio.json");
+    const log = path.join(saida, "instalador.log");
+    const args = argumentos(raiz, senhaAdmin, [
+      "--salvar-config",
+      planejada,
+      "--relatorio",
+      relatorio,
+      "--arquivo-log",
+      log,
+    ]);
+    args[0] = "planejar";
+    const deps = criarDeps({ raiz, cenario: cenarioPadrao(), chamadas: [] });
+    let liberado = false;
+    deps.adquirirTrava = () => {
+      assert.equal(liberado, false);
+      return {
+        liberar() {
+          liberado = true;
+        },
+      };
+    };
+    deps.gravarArquivoAtomico = (arquivo, conteudo) => {
+      fs.writeFileSync(arquivo, conteudo, { mode: 0o600 });
+      return arquivo;
+    };
+    const observacoes = [];
+    const originalOpen = fs.openSync;
+    t.mock.method(fs, "openSync", (caminho, ...resto) => {
+      if (typeof caminho === "string" && caminho.startsWith("/proc/self/fd/")) {
+        observacoes.push({ basename: path.basename(caminho), liberado });
+      }
+      return originalOpen(caminho, ...resto);
+    });
+    const resultado = executar(args, deps);
+    assert.equal(resultado.codigo, 0, resultado.stdout + resultado.stderr);
+    assert.equal(liberado, true);
+    assert.deepEqual(
+      observacoes.map(({ basename }) => basename),
+      ["planejada.json", "relatorio.json", "instalador.log"],
+    );
+    assert.ok(observacoes.every(({ liberado: estado }) => estado === false));
+    assert.equal(fs.existsSync(planejada), true);
+    assert.equal(fs.existsSync(relatorio), true);
+    assert.equal(fs.existsSync(log), true);
+  });
+
   it("revalida saídas depois da trava e antes do primeiro efeito", () => {
     const { raiz, senhaAdmin } = prepararRaiz();
     const saida = path.join(raiz, "saida");
