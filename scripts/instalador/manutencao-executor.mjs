@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { politicaMigracoesAuto } from "../servidor/ambiente-seguro.mjs";
+import { politicaMigracoesAuto, validarConteudoAmbiente } from "../servidor/ambiente-seguro.mjs";
 import { destinatarioGpg as selecionarChaveDeCifra } from "../servidor/destinatario.mjs";
 import { compararRegistro, identidadeCompose } from "../servidor/identidade.mjs";
 import { sincronizarDiretorio } from "./estado.mjs";
@@ -226,9 +226,9 @@ function exigirArquivoRegular(caminho, rotulo, opcoes = {}) {
       "Remova links simbólicos do caminho.",
     );
   }
-  if (opcoes.privado && (info.mode & 0o027) !== 0) {
+  if (opcoes.privado && (info.mode & 0o037) !== 0) {
     throw erroExecutor(
-      `${rotulo} não pode ter escrita ou execução de grupo nem acesso de outros.`,
+      `${rotulo} não pode ter execução ou escrita de grupo nem acesso de outros.`,
       "Ajuste as permissões para modo restrito antes de repetir.",
     );
   }
@@ -316,6 +316,15 @@ function lerTextoAmbiente(caminho, rotulo) {
 function lerAmbientesInstalacao(ctx) {
   const appTexto = lerTextoAmbiente(ctx.caminhos.appEnv, "app.env");
   const opsTexto = lerTextoAmbiente(ctx.caminhos.opsEnv, "ops.env");
+  try {
+    validarConteudoAmbiente(appTexto, "app.env");
+    validarConteudoAmbiente(opsTexto, "ops.env");
+  } catch {
+    throw erroExecutor(
+      "Os arquivos de ambiente da instalação contêm sintaxe inválida.",
+      "Confira app.env e ops.env com o validador privado antes de repetir.",
+    );
+  }
   const app = lerEnv(appTexto).mapa;
   const ops = lerEnv(opsTexto).mapa;
   for (const [rotulo, mapa] of [
@@ -326,7 +335,7 @@ function lerAmbientesInstalacao(ctx) {
       ["APP_ENV_FILE", ctx.caminhos.appEnv],
       ["OPS_ENV_FILE", ctx.caminhos.opsEnv],
     ]) {
-      if (mapa.has(chave) && String(mapa.get(chave) ?? "").trim() !== esperado) {
+      if (mapa.has(chave) && String(mapa.get(chave) ?? "") !== esperado) {
         throw erroExecutor(
           `O arquivo ${rotulo} redireciona ${chave} para fora do par validado.`,
           "Confira APP_ENV_FILE e OPS_ENV_FILE nos arquivos privados antes de repetir.",

@@ -1034,6 +1034,41 @@ describe("configuração pt-BR do executor", () => {
       );
     }
   });
+
+  it("compara o valor literal do env-file sem trim e aceita aspas no caminho esperado", () => {
+    {
+      const { raiz, caminhos } = prepararRaiz();
+      fs.appendFileSync(caminhos.appEnv, `OPS_ENV_FILE="${caminhos.opsEnv} "\n`);
+      assert.throws(
+        () =>
+          montarConfiguracaoManutencao(opcoesContextoConfiguracao(raiz, caminhos), { base: null }),
+        /redireciona OPS_ENV_FILE/,
+      );
+    }
+    {
+      const { raiz, caminhos } = prepararRaiz();
+      fs.appendFileSync(caminhos.appEnv, `OPS_ENV_FILE='${caminhos.opsEnv}'\n`);
+      assert.doesNotThrow(() =>
+        montarConfiguracaoManutencao(opcoesContextoConfiguracao(raiz, caminhos), { base: null }),
+      );
+    }
+  });
+
+  it("recusa sintaxe e modo de env-file fora da regra do produtor legado", () => {
+    for (const [ajuste, motivo] of [
+      [(caminhos) => fs.appendFileSync(caminhos.opsEnv, "linha inválida\n"), /sintaxe inválida/],
+      [(caminhos) => fs.chmodSync(caminhos.appEnv, 0o710), /execução ou escrita de grupo/],
+      [(caminhos) => fs.chmodSync(caminhos.opsEnv, 0o720), /execução ou escrita de grupo/],
+    ]) {
+      const { raiz, caminhos } = prepararRaiz();
+      ajuste(caminhos);
+      assert.throws(
+        () =>
+          montarConfiguracaoManutencao(opcoesContextoConfiguracao(raiz, caminhos), { base: null }),
+        motivo,
+      );
+    }
+  });
 });
 
 describe("build e publicação do executor", () => {
