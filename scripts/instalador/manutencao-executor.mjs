@@ -697,7 +697,7 @@ function montarAtualizacao(ctx, fontes, base) {
   } else if (typeof baseAtualizacao.release === "string" && baseAtualizacao.release) {
     release = baseAtualizacao.release;
   } else {
-    const tag = String(ctx.estado?.tag || valorConfiguracao(ctx, "tag", "")).trim();
+    const tag = String(ctx.estado?.tag || "").trim();
     if (REGEX_RELEASE.test(tag)) release = tag;
   }
   if (release !== "ultima" && !REGEX_RELEASE.test(release)) {
@@ -753,7 +753,6 @@ function montarAtualizacao(ctx, fontes, base) {
     imagem =
       limparImagem(valorEnv(ambienteOps, "APP_IMAGEM_REPOSITORIO", "")) ||
       limparImagem(valorEnv(ambienteOps, "APP_IMAGEM", "")) ||
-      limparImagem(valorConfiguracao(ctx, "imagem", "")) ||
       "ghcr.io/eemtijca/frequenciapp";
   }
   if (!imagem) {

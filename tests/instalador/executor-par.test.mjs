@@ -847,6 +847,39 @@ describe("configuração pt-BR do executor", () => {
     );
   });
 
+  it("não deixa JSON implícito escolher tag ou imagem na primeira geração", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const implicito = { tag: "v9.9.9", imagem: "exemplo/implicito" };
+    const ctx = opcoesContextoConfiguracao(raiz, caminhos, implicito);
+    ctx.estado = { canal: "release", tag: "" };
+    const config = montarConfiguracaoManutencao(ctx, { base: null });
+    assert.equal(config.atualizacao.release, "ultima");
+    assert.equal(config.atualizacao.imagem, "ghcr.io/escola/frequenciapp");
+
+    ctx.definidos = new Set(["tag", "imagem"]);
+    const explicito = montarConfiguracaoManutencao(ctx, { base: null });
+    assert.equal(explicito.atualizacao.release, "v9.9.9");
+    assert.equal(explicito.atualizacao.imagem, "exemplo/implicito");
+
+    const preservado = montarConfiguracaoManutencao(
+      opcoesContextoConfiguracao(raiz, caminhos, implicito),
+      {
+        base: {
+          atualizacao: {
+            habilitada: false,
+            canal: "release",
+            release: "v1.0.0",
+            referenciaMain: "origin/main",
+            permitirMigracoes: false,
+            imagem: "ghcr.io/escola/antiga",
+          },
+        },
+      },
+    );
+    assert.equal(preservado.atualizacao.release, "v1.0.0");
+    assert.equal(preservado.atualizacao.imagem, "ghcr.io/escola/antiga");
+  });
+
   it("mapeia auto pelo canal registrado e recusa destinatários sem age1", () => {
     const { raiz, caminhos } = prepararRaiz();
     const ctx = opcoesContextoConfiguracao(raiz, caminhos);
