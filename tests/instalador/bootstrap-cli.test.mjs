@@ -156,16 +156,19 @@ for (const args of [
   });
 }
 
-it("prepara uma vez e reutiliza o cache custodiado para executor e manutencao", (t) => {
+it("prepara uma vez e reutiliza o cache custodiado com TMPDIR absoluto ou relativo", (t) => {
   const plataforma = plataformaNode();
-  for (const comando of ["executor", "manutencao"]) {
+  for (const [comando, ambiente] of [
+    ["executor", {}],
+    ["manutencao", { TMPDIR: "." }],
+  ]) {
     const artefato = artefatoNode(t, plataforma.nome);
     const { cache, observacaoTar, observacaoNode, invocar } = cenario(t, {
       artefato,
       sha: plataforma.sha,
     });
     const args = [comando, "--sim", "--json"];
-    const primeiro = invocar(args);
+    const primeiro = invocar(args, ambiente);
     assert.equal(primeiro.status, 0, primeiro.stderr);
     assert.equal(fs.existsSync(cache), true);
     assert.equal(fs.statSync(cache).mode & 0o777, 0o700);
@@ -177,7 +180,7 @@ it("prepara uma vez e reutiliza o cache custodiado para executor e manutencao", 
       fs.readFileSync(observacaoNode, "utf8"),
       new RegExp(`exec:.*scripts/instalador/cli\\.mjs ${comando} --sim --json`),
     );
-    const segundo = invocar(args, { INSTALADOR_PERMITIR_BOOTSTRAP: "0" });
+    const segundo = invocar(args, { ...ambiente, INSTALADOR_PERMITIR_BOOTSTRAP: "0" });
     assert.equal(segundo.status, 0, segundo.stderr);
     assert.equal(fs.readFileSync(observacaoTar, "utf8").trim().split("\n").length, 1);
     assert.equal(fs.readFileSync(observacaoNode, "utf8").trim().split("\n").length, 2);

@@ -190,7 +190,7 @@ validar_runtime_node() {
 
 validar_diretorio_cache_node() {
   local cache="$1" uid="$2" caminho="$1" dono modo links dados
-  [ -n "$cache" ] || return 1
+  [[ "$caminho" = /* ]] || return 1
   while [ -n "$caminho" ]; do
     [ ! -L "$caminho" ] || return 1
     [ -d "$caminho" ] || return 1
@@ -403,7 +403,9 @@ instalar_node() {
     falhar E_DISTRO 3 "Plataforma Node.js não suportada: $PLATAFORMA_NODE."
   fi
   garantir_utilitarios
-  TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/frequenciapp-node.XXXXXX")" ||
+  local base_temporaria="${TMPDIR:-/tmp}"
+  [[ "$base_temporaria" = /* ]] || base_temporaria="$PWD/$base_temporaria"
+  TMP_DIR="$(mktemp -d "$base_temporaria/frequenciapp-node.XXXXXX")" ||
     falhar E_VALIDACAO 7 "Não foi possível criar o diretório temporário."
   local url="https://nodejs.org/dist/${NODE_VERSAO}/node-${NODE_VERSAO}-${PLATAFORMA_NODE}.tar.gz"
   local pacote="$TMP_DIR/node.tar.gz"
