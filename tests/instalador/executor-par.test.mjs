@@ -479,14 +479,17 @@ function estadoAtivo(raiz) {
   };
 }
 
-function criarParAtivoSintetico(raiz, { comandos, versaoFalha, revisao = COMMIT } = {}) {
+function criarParAtivoSintetico(
+  raiz,
+  { comandos, versaoFalha, revisao = COMMIT, configuracao = { esquema: 1 } } = {},
+) {
   const caminhos = caminhosExecutor(raiz);
   const versaoId = `${revisao}-sintetico0000000`;
   const diretorio = path.join(caminhos.versoes, versaoId);
   fs.mkdirSync(diretorio, { recursive: true, mode: 0o755 });
   fs.chmodSync(diretorio, 0o755);
   const binario = elf();
-  const config = Buffer.from(`${JSON.stringify({ esquema: 1 }, null, 2)}\n`);
+  const config = Buffer.from(`${JSON.stringify(configuracao, null, 2)}\n`);
   escrever(path.join(diretorio, "frequenciapp-manutencao"), binario, 0o555);
   escrever(path.join(diretorio, "manutencao.json"), config, 0o600);
   const manifesto = {
@@ -614,11 +617,12 @@ describe("configuração pt-BR do executor", () => {
     const cifra = "B".repeat(40);
     for (const pin of [primario, "C".repeat(40)]) {
       const { raiz, caminhos } = prepararRaiz();
-      const arquivo = path.join(caminhos.configDir, "publica-teste.asc");
+      const arquivo = path.join(caminhos.configDir, "publica-teste.asc ");
+      escrever(arquivo.trimEnd(), "outro arquivo de chave pública sintético\n");
       escrever(arquivo, "chave pública sintética\n", 0o600);
       fs.appendFileSync(
         caminhos.opsEnv,
-        `BACKUP_CRIPTOGRAFIA=gpg\nBACKUP_GPG_DESTINATARIO=${primario}\nBACKUP_GPG_FINGERPRINT=${pin}\nBACKUP_GPG_CHAVE_PUBLICA=${arquivo}\n`,
+        `BACKUP_CRIPTOGRAFIA=gpg\nBACKUP_GPG_DESTINATARIO=${primario}\nBACKUP_GPG_FINGERPRINT=${pin}\nBACKUP_GPG_CHAVE_PUBLICA='${arquivo}'\n`,
       );
       const { deps } = criarDeps({ raiz });
       const executar = deps.executar;
@@ -626,6 +630,7 @@ describe("configuração pt-BR do executor", () => {
         if (path.basename(cmd) !== "gpg") return executar(cmd, args, opcoes);
         assert.ok(args.includes("--show-keys"));
         assert.ok(args.includes("--no-autostart"));
+        assert.equal(args.at(-1), arquivo);
         const chave = (tipo, capacidades) =>
           [tipo, "u", "", "", "", "", "0", "", "", "", "", capacidades].join(":");
         return ok(
@@ -735,6 +740,124 @@ describe("configuração pt-BR do executor", () => {
     });
   }
 
+  it("preserva os caminhos efetivos do Compose e do rclone na publicação e no reuso", () => {
+    const adicional = "compose.local.yml ";
+    const arquivos = ["compose.yml", "compose.local.yml", adicional];
+    const { raiz, caminhos } = prepararRaiz({ arquivos });
+    const arquivoRclone = path.join(caminhos.configDir, "rclone.conf ");
+    const remoto = "destino:copias/banco ";
+    escrever(arquivoRclone, "[destino]\ntype = local\n");
+    fs.appendFileSync(
+      caminhos.opsEnv,
+      `COMPOSE_ARQUIVOS='compose.yml:${adicional}'\nBACKUP_RCLONE_CONFIG='${arquivoRclone}'\nBACKUP_REMOTO='${remoto}'\n`,
+    );
+
+    for (const extras of [[], ["--somente-config"]]) {
+      const { chamadas } = publicarInicial({ raiz, extras });
+      const config = estadoAtivo(raiz).config;
+      assert.deepEqual(
+        [config.arquivosCompose, config.arquivoRclone, config.remoto],
+        [["compose.yml", adicional], arquivoRclone, remoto],
+      );
+      assert.ok(
+        chamadas.some(
+          ({ comando, argumentos }) =>
+            comando === "docker" && argumentos.includes(path.join(caminhos.appDir, adicional)),
+        ),
+      );
+      assert.ok(
+        chamadas.some(
+          ({ comando, argumentos }) =>
+            comando === "rclone" &&
+            argumentos[argumentos.indexOf("--config") + 1] === arquivoRclone,
+        ),
+      );
+    }
+  });
+
+  it("usa o proxy padrão do legado quando o ambiente não escolhe a sobreposição", () => {
+    const arquivos = ["compose.yml", "compose.servidor.yml", "compose.servidor-caddy.yml"];
+    const { raiz, caminhos } = prepararRaiz({
+      arquivos: [...arquivos, "compose.servidor-nginx.yml"],
+      ops: ["PROXY_TIPO=", "BACKUP_REMOTO="],
+    });
+    const ctx = opcoesContextoConfiguracao(raiz, caminhos, { proxy: "nginx" });
+    assert.deepEqual(montarConfiguracaoManutencao(ctx, { base: null }).arquivosCompose, arquivos);
+  });
+
+  it("usa a lista Compose explícita sem derivar sobreposição pelo proxy", () => {
+    const { raiz, caminhos } = prepararRaiz({
+      ops: ["COMPOSE_ARQUIVOS=compose.yml", "PROXY_TIPO='caddy '", "SERVIDOR_SERVICO_PROXY=caddy"],
+    });
+    const ctx = opcoesContextoConfiguracao(raiz, caminhos);
+    assert.deepEqual(montarConfiguracaoManutencao(ctx, { base: null }).arquivosCompose, [
+      "compose.yml",
+    ]);
+  });
+
+  it("recusa lista Compose com um diretório intermediário ausente", () => {
+    const { raiz, caminhos } = prepararRaiz({
+      ops: ["COMPOSE_ARQUIVOS=ausente/../compose.yml"],
+    });
+    assert.equal(fs.existsSync(path.join(caminhos.appDir, "compose.yml")), true);
+    const { deps, chamadas } = criarDeps({ raiz });
+    const resultado = executarCli(argumentosExecutor(), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /arquivo Compose não foi encontrado/);
+    assert.equal(
+      chamadas.some(({ comando }) => comando === "docker"),
+      false,
+    );
+    assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+  });
+
+  it("recusa remoto legado sem arquivo rclone em vez de usar o arquivo padrão", () => {
+    const { raiz, caminhos } = prepararRaiz({
+      ops: ["BACKUP_RCLONE_CONFIG=", "BACKUP_EXIGIR_REMOTO=true"],
+    });
+    assert.equal(fs.existsSync(path.join(caminhos.configDir, "rclone.conf")), true);
+    const { deps, chamadas } = criarDeps({ raiz });
+    const resultado = executarCli(argumentosExecutor(), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /destino remoto obrigatório/);
+    assert.deepEqual(chamadas, []);
+
+    const arquivo = path.join(caminhos.configDir, "rclone.conf ");
+    escrever(arquivo, "[destino]\ntype = local\n");
+    const explicito = executarCli(
+      argumentosExecutor(["--simular", "--config-rclone", arquivo]),
+      deps,
+    );
+    assert.equal(explicito.codigo, 0, JSON.stringify(explicito.json?.erros));
+    assert.equal(explicito.json.etapas[0].detalhes.configuracao.arquivoRclone, arquivo);
+  });
+
+  it("reutiliza o mesmo diretório de backup com barras repetidas no legado", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    publicarInicial({ raiz });
+    const anterior = estadoAtivo(raiz);
+    fs.appendFileSync(caminhos.opsEnv, `BACKUP_BANCO_DIR=${caminhos.backupDir}//banco\n`);
+    publicarInicial({ raiz, extras: ["--somente-config"] });
+    assert.equal(estadoAtivo(raiz).versaoId, anterior.versaoId);
+    assert.equal(estadoAtivo(raiz).config.diretorioBackup, caminhos.backupBancoDir);
+  });
+
+  it("recusa o diretório de backup simbólico antes de Docker", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const outro = path.join(caminhos.backupDir, "outro-banco");
+    fs.renameSync(caminhos.backupBancoDir, outro);
+    fs.symlinkSync(outro, caminhos.backupBancoDir);
+    const { deps, chamadas } = criarDeps({ raiz });
+    const resultado = executarCli(argumentosExecutor(), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /diretório de backup.*diretório regular/);
+    assert.equal(
+      chamadas.some(({ comando }) => comando === "docker"),
+      false,
+    );
+    assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+  });
+
   it("recusa BACKUP_DIR vazio definido no ambiente quando o destino é derivado", () => {
     const { raiz, caminhos } = prepararRaiz();
     fs.appendFileSync(caminhos.opsEnv, "BACKUP_BANCO_DIR=\nBACKUP_DIR=''\n");
@@ -767,6 +890,24 @@ describe("configuração pt-BR do executor", () => {
       false,
     );
     assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+  });
+
+  it("recusa seletores de Compose e de identidade apontando para outros caminhos", () => {
+    for (const [chave, campo] of [
+      ["COMPOSE_DIR", "appDir"],
+      ["SERVIDOR_IDENTIDADE_ARQUIVO", "identidade"],
+    ]) {
+      const { raiz, caminhos } = prepararRaiz();
+      const divergente = `${caminhos[campo]} `;
+      if (campo === "appDir") fs.mkdirSync(divergente, { mode: 0o700 });
+      else escrever(divergente, "{}\n");
+      fs.appendFileSync(caminhos.opsEnv, `${chave}='${divergente}'\n`);
+      const { deps, chamadas } = criarDeps({ raiz });
+      const resultado = executarCli(argumentosExecutor(), deps);
+      assert.equal(resultado.codigo, 7);
+      assert.match(JSON.stringify(resultado.json.erros), new RegExp(`${chave} divergente`));
+      assert.deepEqual(chamadas, []);
+    }
   });
 
   it("recusa divergência de APP_DIR e SERVIDOR_CONFIG_DIR antes de Docker", () => {
@@ -971,6 +1112,14 @@ describe("configuração pt-BR do executor", () => {
       assert.equal(cmd, "gpg");
       return ok(`pub:u:::::0:::::e:\nfpr:::::::::${primario}:\n`);
     };
+    assert.throws(
+      () => montarConfiguracaoManutencao(ctx, { base: null }),
+      /BACKUP_GPG_CHAVE_PUBLICA/,
+    );
+    fs.appendFileSync(
+      caminhos.opsEnv,
+      `BACKUP_GPG_CHAVE_PUBLICA=${path.join(caminhos.configDir, "backup-publica.asc")}\n`,
+    );
     const config = montarConfiguracaoManutencao(ctx, { base: null });
     assert.deepEqual(config.cifra, {
       tipo: "gpg",
@@ -1503,7 +1652,10 @@ describe("par versionado e somente configuração", () => {
       const commit = "c".repeat(40);
       const imagem = `sha256:${"d".repeat(64)}`;
       const operacao = "f919f937-d074-4b17-8ffc-ae945728ec90";
-      const origem = path.join(caminhos.estadoDir, "migracao-partida.abcdefghijkl", "entrada");
+      const estadoLegado = `${caminhos.estadoDir} `;
+      fs.mkdirSync(estadoLegado, { mode: 0o700 });
+      fs.appendFileSync(caminhos.opsEnv, `ESTADO_DIR='${estadoLegado}'\n`);
+      const origem = path.join(estadoLegado, "migracao-partida.abcdefghijkl", "entrada");
       fs.mkdirSync(path.dirname(origem), { recursive: true, mode: 0o700 });
       fs.chmodSync(path.dirname(origem), 0o700);
       fs.mkdirSync(origem, { mode: 0o755 });
@@ -1521,7 +1673,7 @@ describe("par versionado e somente configuração", () => {
       ];
       if (comprovada) {
         escrever(
-          path.join(caminhos.estadoDir, "estado.json"),
+          path.join(estadoLegado, "estado.json"),
           `${JSON.stringify({
             commit,
             partidaManual: {
@@ -1827,6 +1979,83 @@ describe("atomicidade, trava e interrupções", () => {
     );
     assert.equal(estadoAtivo(raiz).versaoId, ativo.versaoId);
     assert.equal(fs.readFileSync(pendencia, "utf8"), "{}\n");
+  });
+
+  for (const [impedimento, mensagem] of [
+    ["pendência", /pendência de manutenção/],
+    ["trava", /trava dos comandos de manutenção está ocupada/],
+  ]) {
+    it(`preserva estado e trava literais do par com ${impedimento}`, () => {
+      const anterior = "# cron anterior sintético\n";
+      const { raiz, caminhos } = prepararRaiz({ cron: anterior });
+      const diretorioEstado = path.join(raiz, "estado-do-executor ");
+      const caminhoTrava = path.join(raiz, "exclusao", "manutencao.lock ");
+      for (const pasta of [
+        diretorioEstado,
+        diretorioEstado.trimEnd(),
+        path.dirname(caminhoTrava),
+      ]) {
+        fs.mkdirSync(pasta, { mode: 0o700 });
+      }
+      escrever(caminhoTrava, "");
+      escrever(caminhoTrava.trimEnd(), "");
+      const ativo = criarParAtivoSintetico(raiz, {
+        configuracao: { esquema: 1, diretorioEstado, caminhoTrava },
+      });
+      const pendencia = path.join(diretorioEstado, "tentativa-pendente.json");
+      const extras = ["--somente-config", "--ref-atualizacao", "origin/novo"];
+      const { deps } = criarDeps({ raiz });
+      delete deps.adquirirTravaManutencao;
+      let fd;
+      try {
+        if (impedimento === "pendência") {
+          escrever(pendencia, "{}\n");
+        } else {
+          fd = fs.openSync(caminhoTrava, "r+");
+          const ocupada = spawnSync("flock", ["-n", "3"], {
+            stdio: ["ignore", "ignore", "pipe", fd],
+          });
+          assert.ifError(ocupada.error);
+          assert.equal(ocupada.status, 0, String(ocupada.stderr));
+        }
+        const resultado = executarCli(argumentosExecutor(extras), deps);
+        assert.equal(resultado.codigo, 7, JSON.stringify(resultado.json?.erros));
+        assert.match(JSON.stringify(resultado.json.erros), mensagem);
+        assert.equal(estadoAtivo(raiz).versaoId, ativo.versaoId);
+        assert.equal(fs.readFileSync(caminhos.cronFrequenciapp, "utf8"), anterior);
+      } finally {
+        if (fd !== undefined) fs.closeSync(fd);
+      }
+      if (impedimento === "pendência") {
+        assert.equal(fs.readFileSync(pendencia, "utf8"), "{}\n");
+        fs.unlinkSync(pendencia);
+      }
+      const liberado = executarCli(argumentosExecutor(extras), deps);
+      assert.equal(liberado.codigo, 0, JSON.stringify(liberado.json?.erros));
+      const novo = estadoAtivo(raiz);
+      assert.notEqual(novo.versaoId, ativo.versaoId);
+      assert.equal(novo.config.diretorioEstado, diretorioEstado);
+      assert.equal(novo.config.caminhoTrava, caminhoTrava);
+    });
+  }
+
+  it("recusa reuso do arquivo rclone que diverge do ambiente", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    publicarInicial({ raiz });
+    const anterior = estadoAtivo(raiz);
+    const arquivoLegado = `${anterior.config.arquivoRclone} `;
+    escrever(arquivoLegado, "[destino]\ntype = local\n");
+    fs.appendFileSync(caminhos.opsEnv, `BACKUP_RCLONE_CONFIG='${arquivoLegado}'\n`);
+    const { deps, chamadas } = criarDeps({ raiz });
+    const extras = ["--somente-config", "--ref-atualizacao", "origin/novo"];
+    const resultado = executarCli(argumentosExecutor(extras), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /rclone do par diverge/);
+    assert.deepEqual(chamadas, []);
+    assert.equal(estadoAtivo(raiz).versaoId, anterior.versaoId);
+
+    publicarInicial({ raiz, extras: [...extras, "--config-rclone", arquivoLegado] });
+    assert.equal(estadoAtivo(raiz).config.arquivoRclone, arquivoLegado);
   });
 
   it("recusa base anterior que mudou durante o preparo da publicação", () => {

@@ -269,9 +269,8 @@ function lerJsonRegular(caminho, rotulo, opcoes = {}) {
 }
 
 function valorEnv(mapa, chave, padrao = "") {
-  if (!mapa.has(chave)) return padrao;
-  const valor = String(mapa.get(chave) ?? "").trim();
-  return valor || padrao;
+  // Valores do ambiente podem nomear arquivos com espaços significativos.
+  return mapa.get(chave) || padrao;
 }
 
 function booleanoEnv(mapa, chave, padrao = false) {
@@ -382,10 +381,11 @@ function fontesAmbiente(ctx, ambiente) {
 
 function caminhoDentroDeApp(ctx, item, rotulo) {
   const appDir = path.resolve(ctx.caminhos.appDir);
-  const absoluto = path.resolve(path.isAbsolute(item) ? item : path.join(appDir, item));
+  // Resolve pelo sistema de arquivos antes de cancelar um componente de diretório pai.
+  const absoluto = path.isAbsolute(item) ? item : `${appDir}/${item}`;
   let real;
   try {
-    real = fs.realpathSync(absoluto);
+    real = fs.realpathSync.native(absoluto);
   } catch {
     throw erroExecutor(
       `${rotulo} não foi encontrado no checkout operacional.`,
@@ -412,13 +412,6 @@ function caminhoDentroDeApp(ctx, item, rotulo) {
 export function arquivosComposeEfetivos(ctx, ambiente) {
   const appDir = path.resolve(ctx.caminhos.appDir);
   exigirDiretorioCanonico(appDir, "O diretório Compose");
-  const proxy = String(valorEnv(ambiente, "PROXY_TIPO", "") || ctx.configuracao?.proxy || "caddy");
-  if (!["caddy", "nginx"].includes(proxy)) {
-    throw erroExecutor(
-      "O tipo de proxy no ambiente não é válido.",
-      "Use PROXY_TIPO caddy ou nginx no ops.env.",
-    );
-  }
   const explicito = valorEnv(ambiente, "COMPOSE_ARQUIVOS", "");
   const lista = [];
   if (explicito) {
@@ -432,6 +425,13 @@ export function arquivosComposeEfetivos(ctx, ambiente) {
       lista.push(item);
     }
   } else {
+    const proxy = valorEnv(ambiente, "PROXY_TIPO", "caddy");
+    if (!["caddy", "nginx"].includes(proxy)) {
+      throw erroExecutor(
+        "O tipo de proxy no ambiente não é válido.",
+        "Use PROXY_TIPO caddy ou nginx no ops.env.",
+      );
+    }
     lista.push("compose.yml", "compose.servidor.yml", `compose.servidor-${proxy}.yml`);
     if (valorEnv(ambiente, "OBSERVABILIDADE_HABILITADA", "false") === "true") {
       lista.push("compose.observabilidade.yml");
@@ -526,7 +526,7 @@ function destinatarioAge(ctx, base, ambiente) {
   }
   const legado = arquivoLegado ? lerDestinatarioAgeDeArquivo(arquivoLegado, pin) : "";
   const origem = explicito
-    ? String(valorConfiguracao(ctx, "destinatariosAge", "")).trim()
+    ? String(valorConfiguracao(ctx, "destinatariosAge", ""))
     : anterior || legado || valorEnv(ambiente, "BACKUP_AGE_DESTINATARIO", "");
   if (!origem) {
     throw erroExecutor(
@@ -605,24 +605,10 @@ function montarCifra(ctx, ambiente, base) {
     return { tipo, destinatario: destinatarioAge(ctx, base, ambiente) };
   }
   const destinatario = destinatarioGpg(ctx, base, ambiente);
-  let arquivoChavePublica = "";
-  if (
-    base?.cifra?.tipo === "gpg" &&
-    typeof base.cifra.arquivoChavePublica === "string" &&
-    base.cifra.arquivoChavePublica
-  ) {
-    arquivoChavePublica = base.cifra.arquivoChavePublica;
-  } else {
-    arquivoChavePublica =
-      valorEnv(ambiente, "BACKUP_GPG_CHAVE_PUBLICA", "") ||
-      path.join(path.dirname(ctx.caminhos.appEnv), "backup-publica.asc");
-  }
-  if (!path.isAbsolute(arquivoChavePublica)) {
-    throw erroExecutor(
-      "A chave pública GPG precisa usar caminho absoluto.",
-      "Ajuste BACKUP_GPG_CHAVE_PUBLICA antes de repetir.",
-    );
-  }
+  const arquivoChavePublica = valorCaminhoAbsoluto(
+    valorEnv(ambiente, "BACKUP_GPG_CHAVE_PUBLICA"),
+    "BACKUP_GPG_CHAVE_PUBLICA",
+  );
   exigirArquivoRegular(arquivoChavePublica, "A chave pública GPG", { maxBytes: 1024 * 1024 });
   const lido = executarEtapa(
     ctx,
@@ -745,7 +731,7 @@ function montarAtualizacao(ctx, fontes, base) {
   ) {
     referenciaMain = baseAtualizacao.referenciaMain.trim();
   } else {
-    referenciaMain = valorEnv(ambienteOps, "ATUALIZAR_REF", "origin/main");
+    referenciaMain = valorEnv(ambienteOps, "ATUALIZAR_REF").trim() || "origin/main";
   }
   if (!referenciaMain || /[\s\u0000-\u001F\u007F]/.test(referenciaMain)) {
     throw erroExecutor(
@@ -797,21 +783,20 @@ function montarAtualizacao(ctx, fontes, base) {
   };
 }
 
-function valorCaminhoAbsoluto(valor, rotulo, { literal = false } = {}) {
-  const texto = literal ? valor : String(valor ?? "").trim();
-  if (typeof texto !== "string" || /[\r\n\u0000]/.test(texto) || !path.isAbsolute(texto)) {
+function valorCaminhoAbsoluto(valor, rotulo) {
+  if (typeof valor !== "string" || /[\r\n\u0000]/.test(valor) || !path.isAbsolute(valor)) {
     throw erroExecutor(
       `${rotulo} precisa ser um caminho absoluto.`,
       "Corrija o caminho no ambiente ou na configuração antes de repetir.",
     );
   }
-  if (literal && texto.split("/").includes("..")) {
+  if (valor.split("/").includes("..")) {
     throw erroExecutor(
       `${rotulo} não pode conter o componente de diretório pai (..).`,
       "Informe o caminho absoluto do destino efetivo sem subir pelo diretório pai.",
     );
   }
-  return path.normalize(texto);
+  return valor;
 }
 
 function alvoBackupLegado(ctx, env) {
@@ -839,8 +824,10 @@ function alvoBackupLegado(ctx, env) {
     ["OPS_ENV_FILE", ctx.caminhos.opsEnv],
     ["SERVIDOR_IDENTIDADE_ARQUIVO", ctx.caminhos.identidade],
   ]) {
-    const valor = valorEnv(env, chave, esperado);
-    if (valor !== esperado) {
+    const valor = env.get(chave) ?? esperado;
+    const usaPadrao =
+      valor === "" && ["COMPOSE_DIR", "SERVIDOR_IDENTIDADE_ARQUIVO"].includes(chave);
+    if (!usaPadrao && valor !== esperado) {
       throw erroExecutor(
         `O executor não representa a instalação com ${chave} divergente.`,
         "Preserve a configuração legada e confira os caminhos efetivos do Compose.",
@@ -858,11 +845,11 @@ function alvoBackupLegado(ctx, env) {
 function diretorioBackupLegadoEfetivo(ctx, env) {
   const backupBancoLegado = env.get("BACKUP_BANCO_DIR");
   if (backupBancoLegado) {
-    return valorCaminhoAbsoluto(backupBancoLegado, "BACKUP_BANCO_DIR", { literal: true });
+    return path.resolve(valorCaminhoAbsoluto(backupBancoLegado, "BACKUP_BANCO_DIR"));
   }
   const backupLegado = env.get("BACKUP_DIR");
   if (backupLegado !== undefined) {
-    return path.join(valorCaminhoAbsoluto(backupLegado, "BACKUP_DIR", { literal: true }), "banco");
+    return path.join(valorCaminhoAbsoluto(backupLegado, "BACKUP_DIR"), "banco");
   }
   return path.resolve(ctx.caminhos.backupBancoDir);
 }
@@ -880,7 +867,7 @@ function conferirAlvoLegado(alvo, configuracao) {
   }
 }
 
-function conferirPoliticaRemota(ctx, env, remoto, arquivoRclone) {
+function conferirPoliticaRemota(ctx, env, remoto, arquivoRclone, { agendado = false } = {}) {
   const obrigatorio = booleanoEnv(env, "BACKUP_EXIGIR_REMOTO", false);
   if (obrigatorio && (!remoto || !arquivoRclone)) {
     throw erroExecutor(
@@ -900,21 +887,32 @@ function conferirPoliticaRemota(ctx, env, remoto, arquivoRclone) {
       "O destino precisa nomear um perfil definido no arquivo privado do rclone, sem opções inline.",
       "Confira o nome do perfil no rclone.conf. Não coloque credenciais no destino.",
     );
-  const perfil = /^([\w][\w. -]*):[^\r\n\u0000]*$/.exec(remoto)?.[1];
+  const [, perfil, destino] = /^([\w][\w. -]*):([^\r\n\u0000]*)$/.exec(remoto) ?? [];
   if (!perfil || !arquivoRclone) throw erroPerfil();
   exigirArquivoRegular(arquivoRclone, "O arquivo do rclone", {
     modoPrivado: true,
     maxBytes: 1024 * 1024,
   });
   // listremotes consulta só a configuração. O par validado não recebe opções ou senha do shell.
-  const lido = executarEtapa(
-    ctx,
-    "rclone",
-    ["--config", arquivoRclone, "--ask-password=false", "listremotes"],
-    { ambienteExclusivo: true, env: ambienteMinimo(ctx), timeout: 5000 },
-  );
-  if (lido.status !== 0 || !lido.stdout.split(/\r?\n/).includes(`${perfil}:`)) {
-    throw erroPerfil();
+  const argumentos = ["--config", arquivoRclone, "--ask-password=false", "listremotes"];
+  if (agendado) argumentos.push("--long");
+  const lido = executarEtapa(ctx, "rclone", argumentos, {
+    ambienteExclusivo: true,
+    env: ambienteMinimo(ctx),
+    timeout: 5000,
+  });
+  if (lido.status !== 0) throw erroPerfil();
+  const prefixo = `${perfil}:`;
+  const linha = lido.stdout
+    .split(/\r?\n/)
+    .find((texto) => (agendado ? texto.startsWith(`${prefixo} `) : texto === prefixo));
+  if (!linha) throw erroPerfil();
+  const tipo = linha.slice(prefixo.length).trimStart().split(/\s+/, 1)[0];
+  if (agendado && tipo === "local" && !path.isAbsolute(destino)) {
+    throw erroExecutor(
+      "O destino local do rclone precisa ser absoluto para agendar o par.",
+      "Use um caminho que não dependa do diretório de trabalho da conta do cron.",
+    );
   }
 }
 
@@ -926,7 +924,6 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
     baseAtiva && typeof baseAtiva === "object" && !Array.isArray(baseAtiva) ? baseAtiva : {};
   const appDir = path.resolve(ctx.caminhos.appDir);
   exigirDiretorioCanonico(appDir, "O diretório Compose");
-  const configDir = path.dirname(path.resolve(ctx.caminhos.appEnv));
 
   const alvo = alvoBackupLegado(ctx, env);
   conferirAlvoLegado(alvo, baseObjeto);
@@ -963,7 +960,7 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
     usuarioRestauracao = baseObjeto.usuarioRestauracao;
   } else {
     usuarioRestauracao =
-      valorEnv(env, "MANUTENCAO_USUARIO_RESTAURACAO", "") || `${usuarioBanco}_restauracao`;
+      valorEnv(env, "MANUTENCAO_USUARIO_RESTAURACAO").trim() || `${usuarioBanco}_restauracao`;
   }
   if (usuarioRestauracao && !REGEX_IDENTIFICADOR.test(usuarioRestauracao)) {
     throw erroExecutor(
@@ -973,7 +970,7 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
   }
   const backupLegadoEfetivo = diretorioBackupLegadoEfetivo(ctx, env);
   const backupBase = baseObjeto.diretorioBackup
-    ? valorCaminhoAbsoluto(baseObjeto.diretorioBackup, "diretorioBackup", { literal: true })
+    ? path.resolve(valorCaminhoAbsoluto(baseObjeto.diretorioBackup, "diretorioBackup"))
     : "";
   if (backupBase && backupBase !== backupLegadoEfetivo) {
     throw erroExecutor(
@@ -986,13 +983,16 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
     ? valorCaminhoAbsoluto(baseObjeto.diretorioEstado, "diretorioEstado")
     : sobRaiz(ctx.raiz, DIRETORIO_ESTADO_EXECUTOR);
 
+  const rcloneExplicito = campoExplicitado(ctx, "configRclone");
+  const remotoLegado = valorEnv(env, "BACKUP_REMOTO");
+  const rcloneLegado = valorEnv(env, "BACKUP_RCLONE_CONFIG");
   let remoto;
   if (campoExplicitado(ctx, "destino")) {
-    remoto = String(valorConfiguracao(ctx, "destino", "")).trim();
+    remoto = String(valorConfiguracao(ctx, "destino", ""));
   } else if (typeof baseObjeto.remoto === "string") {
-    remoto = baseObjeto.remoto.trim();
+    remoto = baseObjeto.remoto;
   } else {
-    remoto = valorEnv(env, "BACKUP_REMOTO", "");
+    remoto = remotoLegado;
   }
   if (/[\r\n\u0000]/.test(remoto) || remoto.startsWith("-")) {
     throw erroExecutor(
@@ -1002,13 +1002,12 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
   }
 
   let arquivoRclone;
-  if (campoExplicitado(ctx, "configRclone")) {
-    arquivoRclone = String(valorConfiguracao(ctx, "configRclone", "")).trim();
+  if (rcloneExplicito) {
+    arquivoRclone = String(valorConfiguracao(ctx, "configRclone", ""));
   } else if (typeof baseObjeto.arquivoRclone === "string" && baseObjeto.arquivoRclone) {
     arquivoRclone = baseObjeto.arquivoRclone;
   } else {
-    arquivoRclone =
-      valorEnv(env, "BACKUP_RCLONE_CONFIG", "") || path.join(configDir, "rclone.conf");
+    arquivoRclone = rcloneLegado;
   }
   if (arquivoRclone) {
     arquivoRclone = valorCaminhoAbsoluto(arquivoRclone, "arquivoRclone");
@@ -1017,10 +1016,21 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
     !remoto &&
     arquivoRclone &&
     !baseObjeto.arquivoRclone &&
-    !campoExplicitado(ctx, "configRclone") &&
+    !rcloneExplicito &&
     !fs.existsSync(arquivoRclone)
   ) {
     arquivoRclone = "";
+  }
+  if (
+    remoto &&
+    !rcloneExplicito &&
+    (remotoLegado || env.has("BACKUP_RCLONE_CONFIG")) &&
+    arquivoRclone !== rcloneLegado
+  ) {
+    throw erroExecutor(
+      "O arquivo do rclone do par diverge do ambiente legado.",
+      "Confira o arquivo efetivo ou indique --config-rclone explicitamente.",
+    );
   }
   const cifra = montarCifra(ctx, env, baseObjeto);
   conferirPoliticaRemota(ctx, env, remoto, arquivoRclone);
@@ -1450,7 +1460,7 @@ function conferirMontagensDoBanco(ctx, cfg, ambiente, modelo, registrado, opcoes
           db: cfg.servicoBanco,
         },
       },
-      valorEnv(ambiente, "ESTADO_DIR", ctx.caminhos.estadoDir),
+      valorCaminhoAbsoluto(ambiente.get("ESTADO_DIR") ?? ctx.caminhos.estadoDir, "ESTADO_DIR"),
       null,
     );
   } catch {
@@ -1819,8 +1829,13 @@ export function verificarExecutorAtivoBackup(ctx) {
   diretorioCustodiado(ctx, cfg.diretorioBackup);
   const ambiente = lerAmbienteInstalacao(ctx);
   conferirAlvoLegado(alvoBackupLegado(ctx, ambiente), cfg);
-  conferirPoliticaRemota(ctx, ambiente, cfg.remoto, cfg.arquivoRclone);
   const listaAge = valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS");
+  if (cfg.cifra.tipo === "age" && !listaAge) {
+    throw erroExecutor(
+      "A lista de destinatários age do legado precisa estar declarada para agendar o par.",
+      "Confira BACKUP_AGE_DESTINATARIOS no ops.env privado.",
+    );
+  }
   if (listaAge) arquivoCustodiado(ctx, listaAge, "A lista de destinatários do laboratório");
   const alvo = arquivosComposeEfetivos(ctx, ambiente);
   const cifraLegada = montarCifra({ ...ctx, configuracao: {}, definidos: new Set() }, ambiente, {});
@@ -1831,13 +1846,7 @@ export function verificarExecutorAtivoBackup(ctx) {
     cfg.arquivoEnvCompose !== ctx.caminhos.appEnv ||
     cfg.arquivoEnvOperacao !== ctx.caminhos.opsEnv ||
     cfg.remoto !== valorEnv(ambiente, "BACKUP_REMOTO") ||
-    (cfg.remoto &&
-      cfg.arquivoRclone !==
-        valorEnv(
-          ambiente,
-          "BACKUP_RCLONE_CONFIG",
-          path.join(ctx.caminhos.configDir, "rclone.conf"),
-        )) ||
+    (cfg.remoto && cfg.arquivoRclone !== valorEnv(ambiente, "BACKUP_RCLONE_CONFIG")) ||
     serializarJson(cfg.arquivosCompose) !== serializarJson(alvo) ||
     Object.keys(cifraLegada).some((chave) => cfg.cifra[chave] !== cifraLegada[chave])
   ) {
@@ -1846,6 +1855,8 @@ export function verificarExecutorAtivoBackup(ctx) {
       "Preserve a agenda anterior e prepare o par com a configuração efetiva do laboratório.",
     );
   }
+  if (cfg.remoto) valorCaminhoAbsoluto(cfg.arquivoRclone, "arquivoRclone");
+  conferirPoliticaRemota(ctx, ambiente, cfg.remoto, cfg.arquivoRclone, { agendado: true });
   conferirBancoDoCompose(ctx, cfg);
   validarParCandidato(ctx, par.binarioCaminho, par.configCaminho, par.manifesto.revisao);
   impedirPendencia(ctx, cfg);
@@ -2511,6 +2522,7 @@ export function executarParExecutor(ctx, opcoes = {}) {
       );
       return { acoes, avisos, detalhes };
     }
+    exigirDiretorioCanonico(configuracao.diretorioBackup, "O diretório de backup");
     const cronInicial = snapshotCron(ctx);
     if (!somenteConfig) {
       conferirBancoDoCompose(ctx, configuracao);

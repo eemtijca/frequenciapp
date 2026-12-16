@@ -97,7 +97,11 @@ function prepararRaiz() {
 
 function criarParAtivo(
   raiz,
-  { comandos = ["versao", "backup", "validar-config", "situacao"], versaoFalha = false } = {},
+  {
+    comandos = ["versao", "backup", "validar-config", "situacao"],
+    versaoFalha = false,
+    destino = path.join(raiz, "remoto/banco"),
+  } = {},
 ) {
   const caminhos = caminhosExecutor(raiz);
   const app = caminhosOperacao(raiz, { diretorioFonte: "/opt/frequenciapp" }, true);
@@ -106,7 +110,7 @@ function criarParAtivo(
   const caminhoTrava = path.join(estadoExecutor, "manutencao.lock");
   escrever(caminhoTrava, "");
   escrever(path.join(app.appDir, "compose.yml"), "services: {}\n");
-  const remoto = `destino:${path.join(raiz, "remoto/banco")}`;
+  const remoto = `destino:${destino}`;
   const arquivoRclone = path.join(app.configDir, "rclone.conf");
   const destinatario = "age1exemplo000000000000000000000000000000000000000000000";
   const arquivoAge = path.join(app.configDir, "age.pub");
@@ -239,7 +243,9 @@ function criarCtx(raiz, { configuracao = {}, par = null, estagioCron } = {}) {
         return ok("1000\n");
       }
       if (nome === "setpriv") return ok();
-      if (nome === "rclone" && argumentos.at(-1) === "listremotes") return ok("destino:\n");
+      if (nome === "rclone" && argumentos.includes("listremotes")) {
+        return ok(argumentos.includes("--long") ? "destino: local\n" : "destino:\n");
+      }
       if (nome === "docker" && argumentos[0] === "compose" && argumentos.includes("--format")) {
         return ok(
           JSON.stringify({
@@ -417,6 +423,59 @@ describe("agendador com estágio par-ativo", () => {
       chamadas.some(({ comando }) => String(comando).endsWith("frequenciapp-manutencao")),
       false,
     );
+  });
+
+  for (const chave of ["COMPOSE_ARQUIVOS", "BACKUP_RCLONE_CONFIG", "BACKUP_REMOTO"]) {
+    it(`recusa ${chave} divergente antes de gravar o cron`, () => {
+      const { raiz, caminhos } = prepararRaiz();
+      const par = criarParAtivo(raiz);
+      const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+      const anterior = "# agenda anterior preservada\n";
+      escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+      escrever(path.join(caminhos.appDir, "compose.yml "), "services: {}\n");
+      escrever(path.join(caminhos.configDir, "rclone.conf "), "[destino]\ntype=local\n");
+      const valores = {
+        COMPOSE_ARQUIVOS: "compose.yml ",
+        BACKUP_RCLONE_CONFIG: path.join(caminhos.configDir, "rclone.conf "),
+        BACKUP_REMOTO: `destino:${path.join(raiz, "remoto/banco ")}`,
+      };
+      fs.appendFileSync(caminhos.opsEnv, `${chave}='${valores[chave]}'\n`);
+      assert.throws(() => agendador.executar(ctx), /par ativo diverge do destino/);
+      assert.equal(lerCron(raiz), anterior);
+      assert.equal(
+        chamadas.some(({ comando }) => String(comando).endsWith("frequenciapp-manutencao")),
+        false,
+      );
+    });
+  }
+
+  it("recusa destino rclone local relativo antes de gravar o cron", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz, { destino: "remoto/banco" });
+    const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+    const anterior = "# cron anterior preservado\n";
+    escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+    assert.throws(() => agendador.executar(ctx), /destino local do rclone precisa ser absoluto/);
+    assert.equal(lerCron(raiz), anterior);
+    assert.equal(
+      chamadas.some(({ comando }) => comando === par.binario),
+      false,
+    );
+  });
+
+  it("recusa a cifra age do cron quando o legado não declara a lista de destinatários", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz);
+    const { ctx } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+    const config = JSON.parse(fs.readFileSync(path.join(par.diretorio, "manutencao.json"), "utf8"));
+    const anterior = "# cron anterior preservado\n";
+    escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+    fs.appendFileSync(
+      caminhos.opsEnv,
+      `BACKUP_AGE_DESTINATARIOS=\nBACKUP_AGE_DESTINATARIO=${config.cifra.destinatario}\n`,
+    );
+    assert.throws(() => agendador.executar(ctx), /lista de destinatários age do legado/);
+    assert.equal(lerCron(raiz), anterior);
   });
 
   it("mantém o marcador go e o cron anterior ao selecionar só o produtor de laboratório", () => {
