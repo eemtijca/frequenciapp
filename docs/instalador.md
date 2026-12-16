@@ -737,7 +737,7 @@ As rotinas legadas continuam usando `SERVIDOR_LOCK_DIR`, da conta de serviço. N
 
 A trava é local ao host. Ela serializa as operações de escrita de `aplicar`, `executor` (e seu alias), `atualizar`, `backup`, `restaurar`, `desinstalar` e `canal definir`. `INSTALADOR_LOCK_DIR` só seleciona a trava em raízes sintéticas de teste, fora das árvores operacionais. Na raiz `/`, o caminho do instalador é fixo. As prévias não adquirem a trava para executar comandos de manutenção.
 
-`planejar --salvar-config` usa a mesma trava na gravação, sob a raiz efetiva de teste quando aplicável. O fim do cliente local não confirma o fim de uma ação já entregue ao Docker ou a outro daemon. Antes de repetir uma operação interrompida, confira o estado observado no destino.
+`planejar --salvar-config` usa a mesma trava na gravação, sob a raiz efetiva de teste quando aplicável. Nos comandos de mutação, os filhos locais herdam o descritor da trava e a conservam até terminar, inclusive se a CLI morrer antes deles. O fim do cliente local não confirma o fim de uma ação já entregue ao Docker ou a outro daemon. Antes de repetir uma operação interrompida, confira o estado observado no destino.
 
 ### Retentativas e tempo limite
 

@@ -568,7 +568,7 @@ export function adquirirTravaInstalador(ctx, deps) {
       trava?.liberar?.();
       throw erro;
     }
-    return trava;
+    return compartilharTravaComFilhos(ctx, trava);
   }
   const trava = abrirTravaProtegida(arquivo);
   try {
@@ -603,11 +603,24 @@ export function adquirirTravaInstalador(ctx, deps) {
       }
     }
     ctx.opcoes?.revalidarSaidas?.();
-    return trava;
+    return compartilharTravaComFilhos(ctx, trava);
   } catch (erro) {
     trava.liberar();
     throw erro;
   }
+}
+
+// O filho local herda a descrição aberta da trava e a conserva até terminar.
+function compartilharTravaComFilhos(ctx, trava) {
+  if (trava?.descritor === undefined || typeof ctx.executar !== "function") return trava;
+  const executar = ctx.executar;
+  ctx.executar = (comando, argumentos, opcoes = {}) => {
+    const stdio = Array.isArray(opcoes.stdio) ? [...opcoes.stdio] : ["pipe", "pipe", "pipe"];
+    while (stdio.length < 3) stdio.push("pipe");
+    stdio[3] = trava.descritor;
+    return executar(comando, argumentos, { ...opcoes, stdio });
+  };
+  return trava;
 }
 
 export const CONSTANTES = {

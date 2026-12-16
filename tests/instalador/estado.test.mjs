@@ -1,6 +1,7 @@
 // Testa o estado durável: schema, modo 600, escrita atômica, corrupção e trava.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -232,5 +233,53 @@ describe("trava local", () => {
       trava?.liberar();
       if (anterior !== undefined) process.env.INSTALADOR_LOCK_DIR = anterior;
     }
+  });
+
+  it("filho local conserva a trava depois da morte do instalador", async (t) => {
+    const raiz = temporario();
+    const travaDir = path.join(raiz, "trava-instalador");
+    const marcador = path.join(raiz, "filho-ativo");
+    const script = path.join(raiz, "filho.mjs");
+    const estadoUrl = new URL("../../scripts/instalador/estado.mjs", import.meta.url).href;
+    const contextoUrl = new URL("../../scripts/instalador/passos/contexto.mjs", import.meta.url)
+      .href;
+    fs.writeFileSync(
+      script,
+      `import { spawnSync } from "node:child_process";
+import { adquirirTravaInstalador } from ${JSON.stringify(estadoUrl)};
+import { caminhosOperacao } from ${JSON.stringify(contextoUrl)};
+const [raiz, marcador] = process.argv.slice(2);
+const ctx = {
+  raiz,
+  caminhos: caminhosOperacao(raiz),
+  executar: (comando, args, opcoes = {}) => spawnSync(comando, args, { encoding: "utf8", ...opcoes }),
+};
+const trava = adquirirTravaInstalador(ctx, {});
+ctx.executar("sh", ["-c", \`printf ativo > "\${marcador}"; sleep 3\`], { timeout: 10000 });
+trava.liberar();
+`,
+    );
+    const filho = spawn(process.execPath, [script, raiz, marcador], {
+      env: { ...process.env, INSTALADOR_LOCK_DIR: travaDir },
+      stdio: "ignore",
+    });
+    t.after(() => {
+      if (filho.exitCode === null) filho.kill("SIGKILL");
+    });
+    let limite = Date.now() + 3000;
+    while (!fs.existsSync(marcador) && Date.now() < limite) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(fs.existsSync(marcador), true);
+    const trava = path.join(travaDir, "instalador.lock");
+    assert.equal(spawnSync("flock", ["-n", trava, "true"]).status, 1);
+    filho.kill("SIGKILL");
+    await once(filho, "exit");
+    assert.equal(spawnSync("flock", ["-n", trava, "true"]).status, 1);
+    limite = Date.now() + 5000;
+    while (spawnSync("flock", ["-n", trava, "true"]).status !== 0 && Date.now() < limite) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.equal(spawnSync("flock", ["-n", trava, "true"]).status, 0);
   });
 });
