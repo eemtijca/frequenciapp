@@ -17,6 +17,7 @@ import {
   montarConfiguracaoManutencao,
 } from "../../scripts/instalador/manutencao-executor.mjs";
 import { caminhosOperacao } from "../../scripts/instalador/passos/contexto.mjs";
+import { identidadeCompose } from "../../scripts/servidor/identidade.mjs";
 
 const AGORA = "2026-12-15T12:00:00Z";
 const MODULO_GO = "module exemplo/manutencao\n";
@@ -162,6 +163,111 @@ function prepararRaiz(extras = {}) {
   const cron = path.join(raiz, "etc/cron.d/frequenciapp");
   if (extras.cron !== undefined) escrever(cron, extras.cron, 0o644);
   return { raiz, caminhos };
+}
+
+function modeloComposeLegado() {
+  return {
+    name: "frequenciapp",
+    services: {
+      app: {},
+      db: {
+        environment: { POSTGRES_DB: "frequencia", POSTGRES_USER: "frequencia" },
+        volumes: [{ type: "volume", source: "dados", target: "/var/lib/postgresql/data" }],
+      },
+    },
+    volumes: { dados: { name: "frequenciapp_dados" } },
+  };
+}
+
+function containersLegado(origem = "/var/lib/docker/volumes/frequenciapp_dados/_data") {
+  return [
+    {
+      Id: "container-app",
+      Config: {
+        Labels: {
+          "com.docker.compose.service": "app",
+          "com.docker.compose.project": "frequenciapp",
+        },
+      },
+      Mounts: [],
+    },
+    {
+      Id: "container-db",
+      Config: {
+        Labels: {
+          "com.docker.compose.service": "db",
+          "com.docker.compose.project": "frequenciapp",
+        },
+      },
+      Mounts: [
+        {
+          Type: "volume",
+          Name: "frequenciapp_dados",
+          Source: origem,
+          Destination: "/var/lib/postgresql/data",
+        },
+      ],
+    },
+  ];
+}
+
+function identidadeLegada(
+  daemon = "daemon-local-qa",
+  containers = containersLegado(),
+  modelo = modeloComposeLegado(),
+) {
+  return identidadeCompose(
+    modelo,
+    { ID: daemon },
+    containers,
+    { projeto: "frequenciapp", app: "app", db: "db" },
+    "conferir",
+  );
+}
+
+function dublarLegado(
+  deps,
+  {
+    uid = process.getuid(),
+    daemon = "daemon-local-qa",
+    modelo = modeloComposeLegado(),
+    containers = containersLegado(),
+  } = {},
+  chamadas,
+) {
+  const executar = deps.executar;
+  const registrar = (comando, argumentos, opcoes) => {
+    if (chamadas) chamadas.push({ comando, argumentos, opcoes });
+  };
+  deps.executar = (comando, argumentos = [], opcoes = {}) => {
+    if (comando === "id") {
+      registrar(comando, argumentos, opcoes);
+      return ok(`${uid}\n`);
+    }
+    if (path.basename(String(comando)) === "docker") {
+      if (argumentos[0] === "info") {
+        registrar(comando, argumentos, opcoes);
+        return ok(`${daemon}\n`);
+      }
+      if (argumentos[0] === "compose" && argumentos.includes("config")) {
+        registrar(comando, argumentos, opcoes);
+        return ok(JSON.stringify(modelo));
+      }
+      if (argumentos[0] === "compose" && argumentos.includes("ps")) {
+        registrar(comando, argumentos, opcoes);
+        return ok(`${containers.map(({ Id }) => Id).join("\n")}\n`);
+      }
+      if (argumentos[0] === "compose" && argumentos.includes("exec")) {
+        registrar(comando, argumentos, opcoes);
+        return ok("");
+      }
+      if (argumentos[0] === "inspect") {
+        registrar(comando, argumentos, opcoes);
+        return ok(JSON.stringify(containers));
+      }
+    }
+    return executar(comando, argumentos, opcoes);
+  };
 }
 
 function criarDeps({
@@ -972,7 +1078,9 @@ describe("build e publicação do executor", () => {
       assert.ok(args.includes(env), `ambiente ausente: ${env}`);
     }
     const modulo = path.join(caminhos.appDir, "manutencao");
-    assert.ok(args.includes(`${modulo}:/src:ro`));
+    const fonte = args.find((valor) => String(valor).endsWith(":/src:ro"));
+    assert.ok(fonte);
+    assert.notEqual(fonte, `${modulo}:/src:ro`);
     const saida = args.find((valor) => String(valor).endsWith(":/saida:rw"));
     assert.ok(saida);
     assert.equal(
@@ -1160,25 +1268,21 @@ describe("par versionado e somente configuração", () => {
     const { raiz, caminhos } = prepararRaiz({ cron: "# cron anterior\n" });
     escrever(
       caminhos.identidade,
-      '{"versao":1,"daemon":"daemon-legado-qa","projeto":"frequenciapp"}\n',
+      `${JSON.stringify(identidadeLegada("daemon-legado-qa"))}\n`,
       0o600,
     );
     const { deps, chamadas, validacoes } = criarDeps({
       raiz,
       cenario: cenarios({ imagemPresente: false }),
     });
-    const executar = deps.executar;
-    deps.executar = (cmd, args, opcoes) => {
-      if (cmd === "docker" && args[0] === "info") {
-        assert.equal(opcoes.env.DOCKER_HOST, "unix:///var/run/docker.sock");
-        chamadas.push({ comando: cmd, argumentos: args, opcoes });
-        return ok("daemon-local-qa\n");
-      }
-      return executar(cmd, args, opcoes);
-    };
+    dublarLegado(deps, { daemon: "daemon-local-qa" }, chamadas);
     const resultado = executarCli(argumentosExecutor(), deps);
     assert.equal(resultado.codigo, 7);
     assert.match(JSON.stringify(resultado.json.erros), /daemon Docker local.*identidade legada/);
+    const info = chamadas.find(
+      ({ comando, argumentos }) => comando === "docker" && argumentos[0] === "info",
+    );
+    assert.equal(info.opcoes.env.DOCKER_HOST, "unix:///var/run/docker.sock");
     assert.deepEqual(
       chamadas.filter(({ comando }) => comando === "docker").map(({ argumentos }) => argumentos),
       [["info", "--format", "{{.ID}}"]],
@@ -1193,15 +1297,11 @@ describe("par versionado e somente configuração", () => {
     const { raiz, caminhos } = prepararRaiz();
     publicarInicial({ raiz });
     const anterior = estadoAtivo(raiz);
-    const registro = '{"versao":1,"daemon":"daemon-local-qa","projeto":"frequenciapp"}\n';
+    const registro = `${JSON.stringify(identidadeLegada())}\n`;
     escrever(caminhos.identidade, registro);
     const chamadas = [];
     const { deps } = criarDeps({ raiz, chamadas });
-    const executar = deps.executar;
-    deps.executar = (comando, args, opcoes) => {
-      if (comando === "docker" && args[0] === "info") return ok("daemon-local-qa\n");
-      return executar(comando, args, opcoes);
-    };
+    dublarLegado(deps, {}, chamadas);
     const args = argumentosExecutor(["--somente-config", "--ref-atualizacao", "origin/novo"]);
     const aceito = executarCli(args, deps);
     assert.equal(aceito.codigo, 0, JSON.stringify(aceito.json?.erros));
@@ -1209,6 +1309,60 @@ describe("par versionado e somente configuração", () => {
     assert.ok(chamadas.every(({ comando }) => !["chmod", "chown"].includes(comando)));
     assert.equal(fs.readFileSync(caminhos.identidade, "utf8"), registro);
     assert.equal(fs.statSync(caminhos.identidade).mode & 0o777, 0o600);
+  });
+
+  it("recusa conta operacional divergente antes de pull ou run", () => {
+    const { raiz, caminhos } = prepararRaiz({ cron: "# cron anterior\n" });
+    const registro = `${JSON.stringify(identidadeLegada())}\n`;
+    escrever(caminhos.identidade, registro);
+    const { deps, chamadas } = criarDeps({
+      raiz,
+      cenario: cenarios({ imagemPresente: false }),
+    });
+    const outroUid = process.getuid() === 65534 ? 0 : 65534;
+    dublarLegado(deps, { uid: outroUid }, chamadas);
+    const resultado = executarCli(argumentosExecutor(), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /conta operacional diverge/);
+    assert.equal(
+      chamadas.some(
+        ({ comando, argumentos }) =>
+          comando === "docker" && ["pull", "run"].includes(argumentos[0]),
+      ),
+      false,
+    );
+    assert.equal(fs.readFileSync(caminhos.identidade, "utf8"), registro);
+    assert.equal(fs.statSync(caminhos.identidade).mode & 0o777, 0o600);
+    assert.equal(fs.readFileSync(caminhos.cronFrequenciapp, "utf8"), "# cron anterior\n");
+    assert.equal(fs.existsSync(caminhosExecutor(raiz).base), false);
+  });
+
+  it("recusa montagens do banco divergentes antes de pull ou run", () => {
+    const { raiz, caminhos } = prepararRaiz({ cron: "# cron anterior\n" });
+    const registro = `${JSON.stringify(identidadeLegada())}\n`;
+    escrever(caminhos.identidade, registro);
+    const { deps, chamadas } = criarDeps({
+      raiz,
+      cenario: cenarios({ imagemPresente: false }),
+    });
+    dublarLegado(
+      deps,
+      { containers: containersLegado("/var/lib/docker/volumes/frequenciapp_dados-outro/_data") },
+      chamadas,
+    );
+    const resultado = executarCli(argumentosExecutor(), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /alvo físico do banco diverge/);
+    assert.equal(
+      chamadas.some(
+        ({ comando, argumentos }) =>
+          comando === "docker" && ["pull", "run"].includes(argumentos[0]),
+      ),
+      false,
+    );
+    assert.equal(fs.readFileSync(caminhos.identidade, "utf8"), registro);
+    assert.equal(fs.readFileSync(caminhos.cronFrequenciapp, "utf8"), "# cron anterior\n");
+    assert.equal(fs.existsSync(caminhosExecutor(raiz).base), false);
   });
 
   it("recusa seletores libpq legados do contêiner apesar de nome e usuário iguais", () => {

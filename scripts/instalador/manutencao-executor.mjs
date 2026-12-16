@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { politicaMigracoesAuto } from "../servidor/ambiente-seguro.mjs";
 import { destinatarioGpg as selecionarChaveDeCifra } from "../servidor/destinatario.mjs";
+import { identidadeCompose } from "../servidor/identidade.mjs";
 import { sincronizarDiretorio } from "./estado.mjs";
 import { ErroInstalador } from "./json.mjs";
 import { acao, executarEtapa, falha, lerEnv, sha256Arquivo, sobRaiz } from "./passos/contexto.mjs";
@@ -1285,12 +1286,49 @@ function ambienteDockerExecutor(ctx) {
   };
 }
 
+function conferirContaOperacional(ctx, cfg, ambiente) {
+  const conta = String(ambiente.get("SERVIDOR_USUARIO") ?? ctx.usuarioServico ?? "").trim();
+  if (!/^[a-z_][a-z0-9_-]*[$]?$/.test(conta)) {
+    throw erroExecutor(
+      "Não foi possível identificar a conta operacional da instalação.",
+      "Confira SERVIDOR_USUARIO no ops.env privado.",
+    );
+  }
+  const resultado = executarEtapa(ctx, "id", ["-u", "--", conta], {
+    timeout: 5000,
+    env: ambienteMinimo(ctx),
+    ambienteExclusivo: true,
+  });
+  const uid = Number(String(resultado.stdout ?? "").trim());
+  if (resultado.status !== 0 || !Number.isInteger(uid) || uid < 0) {
+    throw erroExecutor(
+      "Não foi possível confirmar a conta operacional da instalação.",
+      "Confira SERVIDOR_USUARIO e a existência da conta no host.",
+    );
+  }
+  const identidade = lstatSeguro(ctx.caminhos.identidade, "O registro da identidade legada");
+  const checkout = exigirDiretorioCanonico(
+    cfg.diretorioCompose,
+    "O diretório do checkout operacional",
+  );
+  if (!identidade || identidade.uid !== uid || checkout.uid !== uid) {
+    throw erroExecutor(
+      "A conta operacional diverge do registro ou do checkout da instalação.",
+      "Preserve o alvo físico e confira SERVIDOR_USUARIO, a posse do registro e a origem do checkout.",
+    );
+  }
+}
+
 function conferirDaemonDoCompose(ctx, cfg) {
   const identidade = ctx.caminhos.identidade;
   const rotulo = "O registro da identidade legada";
-  if (ctx.raiz !== "/" && !lstatSeguro(identidade, rotulo)) return;
+  if (ctx.raiz !== "/" && !lstatSeguro(identidade, rotulo)) {
+    return { registrado: null, ambiente: null };
+  }
   const limites = { privado: true, maxBytes: 64 * 1024 };
   const registrado = lerJsonRegular(identidade, rotulo, limites);
+  const ambiente = lerAmbienteInstalacao(ctx);
+  conferirContaOperacional(ctx, cfg, ambiente);
   const daemon = executarEtapa(ctx, "docker", ["info", "--format", "{{.ID}}"], {
     cwd: cfg.diretorioCompose,
     timeout: 30000,
@@ -1309,10 +1347,77 @@ function conferirDaemonDoCompose(ctx, cfg) {
       "Preserve o par anterior e confira o daemon e o projeto efetivos.",
     );
   }
+  return { registrado, ambiente };
+}
+
+function conferirMontagensDoBanco(ctx, cfg, ambiente, modelo, registrado, opcoes) {
+  const args = [
+    "compose",
+    "--project-name",
+    cfg.projeto,
+    "--project-directory",
+    cfg.diretorioCompose,
+    "--env-file",
+    cfg.arquivoEnvCompose,
+    "--env-file",
+    cfg.arquivoEnvOperacao,
+    ...cfg.arquivosCompose.flatMap((arquivo) => ["-f", path.join(cfg.diretorioCompose, arquivo)]),
+  ];
+  const ps = executarEtapa(ctx, "docker", [...args, "ps", "-aq"], opcoes);
+  const ids = String(ps.stdout ?? "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (ps.status !== 0 || ids.length === 0) {
+    throw erroExecutor(
+      "Não foi possível confirmar os containers do projeto para a identidade legada.",
+      "Preserve o par anterior e confira a pilha e o alvo físico do banco.",
+    );
+  }
+  const inspecao = executarEtapa(ctx, "docker", ["inspect", ...ids], opcoes);
+  let containers;
+  try {
+    containers = JSON.parse(inspecao.stdout);
+  } catch {}
+  if (inspecao.status !== 0 || !Array.isArray(containers)) {
+    throw erroExecutor(
+      "Não foi possível inspecionar os containers do projeto para a identidade legada.",
+      "Preserve o par anterior e confira o alvo físico do banco.",
+    );
+  }
+  let atual;
+  try {
+    atual = identidadeCompose(
+      modelo,
+      { ID: registrado.daemon },
+      containers,
+      {
+        projeto: cfg.projeto,
+        app: valorEnv(ambiente, "SERVIDOR_SERVICO_APP", "app"),
+        db: cfg.servicoBanco,
+      },
+      "conferir",
+    );
+  } catch {
+    throw erroExecutor(
+      "O alvo físico do banco diverge da identidade legada registrada.",
+      "Preserve o par anterior e confira projeto, volumes, conta e containers efetivos.",
+    );
+  }
+  if (
+    JSON.stringify(atual.recursos) !== JSON.stringify(registrado.recursos) ||
+    atual.chave !== registrado.chave ||
+    atual.trava !== registrado.trava
+  ) {
+    throw erroExecutor(
+      "O alvo físico do banco diverge da identidade legada registrada.",
+      "Preserve o par anterior e confira projeto, volumes, conta e containers efetivos.",
+    );
+  }
 }
 
 function conferirBancoDoCompose(ctx, cfg) {
-  conferirDaemonDoCompose(ctx, cfg);
+  const { registrado, ambiente } = conferirDaemonDoCompose(ctx, cfg);
   const opcoes = {
     cwd: cfg.diretorioCompose,
     timeout: 30000,
@@ -1344,8 +1449,12 @@ function conferirBancoDoCompose(ctx, cfg) {
       "Confira os arquivos, os env-files e o nome do serviço no daemon local.",
     );
   }
-  const ambiente = modelo.services[cfg.servicoBanco]?.environment;
-  if (ambiente?.POSTGRES_DB !== cfg.nomeBanco || ambiente?.POSTGRES_USER !== cfg.usuarioBanco) {
+  if (registrado) conferirMontagensDoBanco(ctx, cfg, ambiente, modelo, registrado, opcoes);
+  const ambienteBanco = modelo.services[cfg.servicoBanco]?.environment;
+  if (
+    ambienteBanco?.POSTGRES_DB !== cfg.nomeBanco ||
+    ambienteBanco?.POSTGRES_USER !== cfg.usuarioBanco
+  ) {
     throw erroExecutor(
       "O nome ou usuário do banco diverge dos valores explícitos no Compose efetivo.",
       "Confira POSTGRES_DB e POSTGRES_USER; a publicação não redireciona o backup.",
@@ -2245,7 +2354,7 @@ export function executarParExecutor(ctx, opcoes = {}) {
     }
     const cronInicial = snapshotCron(ctx);
     if (!somenteConfig) {
-      conferirDaemonDoCompose(ctx, configuracao);
+      conferirBancoDoCompose(ctx, configuracao);
       binarioBytes = compilarExecutor(ctx, revisao, arquiteturaGo(ctx));
       binarioSha = hashConteudo(binarioBytes);
       acoes.push(
@@ -2303,8 +2412,7 @@ export function executarParExecutor(ctx, opcoes = {}) {
         "Nada foi ativado; confira a agenda e repita o comando.",
       );
     }
-
-    conferirBancoDoCompose(ctx, configuracao);
+    if (somenteConfig) conferirBancoDoCompose(ctx, configuracao);
 
     baseCriada = garantirDiretorioExecutor(ctx, caminhos.base, "o diretório do executor");
     versoesCriada = garantirDiretorioExecutor(ctx, caminhos.versoes, "o diretório de versões");
