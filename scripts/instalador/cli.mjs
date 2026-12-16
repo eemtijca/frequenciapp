@@ -740,7 +740,6 @@ function salvarConfig(opcoes, configuracao, deps, ctx) {
         antesDePublicar: () => {
           destino.revalidar();
           conferir();
-          trava?.verificar?.();
         },
       });
     });

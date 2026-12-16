@@ -1668,58 +1668,6 @@ describe("aplicar do perfil simples", () => {
     assert.equal("agendador" in regravada, false);
   });
 
-  it("o filho local da reconfiguração confirmada herda a trava física", (t) => {
-    const { raiz, appDir } = prepararRaiz();
-    const dirTrava = path.join(raiz, "trava-instalador");
-    const trava = path.join(dirTrava, "instalador.lock");
-    const travaAnterior = process.env.INSTALADOR_LOCK_DIR;
-    process.env.INSTALADOR_LOCK_DIR = dirTrava;
-    t.after(() => {
-      if (travaAnterior === undefined) delete process.env.INSTALADOR_LOCK_DIR;
-      else process.env.INSTALADOR_LOCK_DIR = travaAnterior;
-    });
-    const prefixo = path.join(raiz, "opt/frequenciapp-controlador");
-    fs.mkdirSync(prefixo);
-    fs.writeFileSync(
-      path.join(prefixo, "perfil.json"),
-      JSON.stringify({ app: appDir, config: path.join(raiz, "etc/frequenciapp"), prefixo }),
-      { mode: 0o600 },
-    );
-    const chamadas = [];
-    const deps = criarDeps({ raiz, cenario: cenarioPadrao(), chamadas: [] });
-    delete deps.adquirirTrava;
-    deps.executar = (comando, args, opcoes) => {
-      assert.equal(comando, process.execPath);
-      assert.equal(args[1], "reconfigurar-rotinas");
-      const observacao = spawnSync(
-        "/bin/sh",
-        ["-c", 'test "$1" -ef /proc/self/fd/3', "qa", trava],
-        {
-          stdio: opcoes.stdio,
-        },
-      );
-      assert.ifError(observacao.error);
-      chamadas.push([args.at(-1), observacao.status]);
-      return ok(
-        JSON.stringify({ seletores: JSON.parse(opcoes.input).seletores, semMudancas: true }),
-      );
-    };
-    const args = ["aplicar", "--json", "--modo-teste", "--perfil", "controlador"];
-    const previa = executar([...args, "--simular"], deps);
-    assert.equal(previa.codigo, 0, previa.stdout + previa.stderr);
-    assert.equal(fs.existsSync(trava), false);
-    assert.deepEqual(chamadas.splice(0), [["--plano", 1]]);
-
-    const confirmado = executar([...args, "--sim"], deps);
-    assert.equal(confirmado.codigo, 0, confirmado.stdout + confirmado.stderr);
-    assert.deepEqual(chamadas, [
-      ["--plano", 0],
-      ["--confirmar", 0],
-      ["--plano", 0],
-    ]);
-    assert.equal(spawnSync("flock", ["-n", trava, "true"]).status, 0);
-  });
-
   it("reconfigura rotinas com o JSON padrão persistido sem reaplicar os demais campos", () => {
     const { raiz, appDir } = prepararRaiz();
     const prefixo = path.join(raiz, "opt/frequenciapp-controlador");
@@ -1877,34 +1825,6 @@ describe("aplicar do perfil simples", () => {
       chamadas.some(({ comando }) => comando !== "trava"),
       false,
     );
-  });
-
-  it("recusa trava legada em árvore protegida antes de reconfigurar a instalação", () => {
-    const { raiz, senhaAdmin } = prepararRaiz();
-    const config = path.join(raiz, "etc/frequenciapp");
-    const protegido = path.join(raiz, "var/lib/frequenciapp-manutencao");
-    fs.mkdirSync(config, { recursive: true });
-    fs.mkdirSync(protegido, { recursive: true, mode: 0o700 });
-    const pendencia = path.join(protegido, "tentativa-pendente.json");
-    fs.writeFileSync(pendencia, '{"sintetico":true}\n', { mode: 0o600 });
-    fs.writeFileSync(path.join(config, "ops.env"), `SERVIDOR_LOCK_DIR=${protegido}\n`, {
-      mode: 0o600,
-    });
-    const inode = fs.statSync(pendencia).ino;
-    const chamadas = [];
-    const resultado = executar(
-      argumentos(raiz, senhaAdmin),
-      criarDeps({ raiz, cenario: cenarioPadrao(), chamadas }),
-    );
-    assert.equal(resultado.codigo, 7);
-    assert.match(JSON.stringify(resultado.json.erros), /trava.*outra custódia/);
-    assert.deepEqual(
-      resultado.json.etapas.map(({ id }) => id),
-      ["preflight"],
-    );
-    assert.equal(fs.statSync(pendencia).ino, inode);
-    assert.equal(fs.readFileSync(pendencia, "utf8"), '{"sintetico":true}\n');
-    assert.equal(fs.existsSync(path.join(raiz, "var/log/frequenciapp")), false);
   });
 
   it("recusa cron de atualização armado antes de Compose e preserva a agenda", () => {

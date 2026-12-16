@@ -731,13 +731,13 @@ Estado corrompido, etapa desconhecida ou estado de instalação divergente produ
 
 ### Trava
 
-A trava dos comandos do instalador usa `flock` exclusivo e fica em `/run/frequenciapp-instalador/instalador.lock`, modo `0600`, em diretório `0700` da conta que executa o instalador. A CLI mantém a trava durante a operação e espera até 30 segundos. Recusa caminhos sem custódia, em vez de corrigir sua posse ou modo. Use a mesma revisão do instalador para todos os comandos e não execute a versão anterior em paralelo com a nova. A troca de caminho não move nem remove o arquivo antigo.
+A trava dos comandos do instalador usa `flock` exclusivo e fica em `/run/frequenciapp-instalador/instalador.lock`, modo `0600`, em diretório `0700` da conta que executa o instalador. A CLI mantém a trava durante a operação e espera até 30 segundos. O diretório é criado com modo `0700` quando ausente; o arquivo precisa ser regular e não pode ser link simbólico. Use a mesma revisão do instalador para todos os comandos e não execute a versão anterior em paralelo com a nova. A troca de caminho não move nem remove o arquivo antigo.
 
 As rotinas legadas continuam usando `SERVIDOR_LOCK_DIR`, da conta de serviço. Na instalação nova, quando `/var/lock` é o alias simbólico usual para `/run/lock`, o valor inicial é `/run/lock/frequenciapp`; sem esse alias, usa `/var/lock/frequenciapp`. Um caminho personalizado em `ops.env` deve estar previamente provisionado com modo `0700` e pertencer à conta das rotinas. O instalador não altera sua posse, nem aceita sobreposição com as árvores de instalação e manutenção. O executor Go tem sua própria trava no diretório de estado persistente. Não há migração automática de nenhuma dessas travas.
 
 A trava é local ao host. Ela serializa as operações de escrita de `aplicar`, `executor` (e seu alias), `atualizar`, `backup`, `restaurar`, `desinstalar` e `canal definir`. `INSTALADOR_LOCK_DIR` só seleciona a trava em raízes sintéticas de teste, fora das árvores operacionais. Na raiz `/`, o caminho do instalador é fixo. As prévias não adquirem a trava para executar comandos de manutenção.
 
-`planejar --salvar-config` usa a mesma trava na gravação, sob a raiz efetiva de teste quando aplicável. Nos comandos de mutação, os filhos locais iniciados pelo executor compartilham o descritor da trava para conservá-la se a CLI terminar antes deles. O fim do cliente local não confirma o fim de uma ação já entregue ao Docker ou a outro daemon. Antes de repetir uma operação interrompida, confira o estado observado no destino.
+`planejar --salvar-config` usa a mesma trava na gravação, sob a raiz efetiva de teste quando aplicável. O fim do cliente local não confirma o fim de uma ação já entregue ao Docker ou a outro daemon. Antes de repetir uma operação interrompida, confira o estado observado no destino.
 
 ### Retentativas e tempo limite
 

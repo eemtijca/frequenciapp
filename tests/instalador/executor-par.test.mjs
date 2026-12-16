@@ -938,8 +938,7 @@ describe("build e publicação do executor", () => {
       assert.ok(args.includes(env), `ambiente ausente: ${env}`);
     }
     const modulo = path.join(caminhos.appDir, "manutencao");
-    assert.ok(args.some((valor) => String(valor).endsWith(":/src:ro")));
-    assert.equal(args.includes(`${modulo}:/src:ro`), false);
+    assert.ok(args.includes(`${modulo}:/src:ro`));
     const saida = args.find((valor) => String(valor).endsWith(":/saida:rw"));
     assert.ok(saida);
     assert.equal(

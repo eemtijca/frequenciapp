@@ -1,8 +1,6 @@
 // Etapa de diretórios: cria estado, backup, log e configuração com modo restrito.
 import fs from "node:fs";
-import path from "node:path";
-import { caminhoTrava } from "../estado.mjs";
-import { acao, avisoEtapa, executarEtapa, falha, garantirDiretorio, sobRaiz } from "./contexto.mjs";
+import { acao, avisoEtapa, executarEtapa, falha, garantirDiretorio } from "./contexto.mjs";
 
 export const id = "diretorios";
 export const titulo = "Cria estado, backup, log e configuração com modo restrito";
@@ -15,83 +13,13 @@ const DIRETORIOS = [
   ["backupDir", 0o700, "backup"],
   ["backupBancoDir", 0o700, "backup do banco"],
   ["backupPlanilhasDir", 0o700, "backup das planilhas"],
+  ["lockDir", 0o700, "trava"],
 ];
 
-function contem(diretorio, caminho) {
-  return caminho === diretorio || caminho.startsWith(`${diretorio.replace(/\/$/, "")}/`);
-}
-
-function resolverDestino(caminho) {
-  const info = fs.lstatSync(caminho, { throwIfNoEntry: false });
-  if (info) return fs.realpathSync(caminho);
-  return path.join(resolverDestino(path.dirname(caminho)), path.basename(caminho));
-}
-
-export function validarTravaDasRotinas(ctx) {
-  const trava = ctx.caminhos.lockDir;
-  const recusar = (mensagem) =>
-    falha("E_VALIDACAO", mensagem, { documentacao: "docs/instalador.md#trava" });
-  if (
-    !path.isAbsolute(trava) ||
-    path.resolve(trava) !== trava ||
-    /[\r\n\u0000]/.test(trava) ||
-    !contem(ctx.raiz, trava) ||
-    trava === ctx.raiz
-  ) {
-    throw recusar(
-      "O diretório da trava das rotinas precisa ser absoluto e ficar na raiz indicada.",
-    );
-  }
-  const varLock = sobRaiz(ctx.raiz, "/var/lock/frequenciapp");
-  const runLock = sobRaiz(ctx.raiz, "/run/lock/frequenciapp");
-  const padrao = [varLock, runLock].includes(trava);
-  let info;
-  let resolvido;
-  try {
-    info = fs.lstatSync(trava, { throwIfNoEntry: false });
-    resolvido = resolverDestino(trava);
-  } catch {
-    throw recusar("Não foi possível conferir o caminho da trava das rotinas.");
-  }
-  const protegidos = [
-    path.dirname(caminhoTrava(ctx.raiz)),
-    sobRaiz(ctx.raiz, "/opt/frequenciapp-executor"),
-    sobRaiz(ctx.raiz, "/var/lib/frequenciapp-manutencao"),
-    ctx.caminhos.appDir,
-    ctx.caminhos.controladorPrefixo,
-    ...DIRETORIOS.map(([chave]) => ctx.caminhos[chave]),
-  ];
-  if (protegidos.filter(Boolean).some((p) => contem(p, resolvido) || contem(resolvido, p))) {
-    throw recusar("O destino da trava das rotinas sobrepõe uma árvore sob outra custódia.");
-  }
-  if (
-    (info && !info.isDirectory()) ||
-    (resolvido !== trava && !(trava === varLock && resolvido === runLock))
-  ) {
-    throw recusar("O diretório da trava das rotinas precisa ter caminho canônico.");
-  }
-  if (padrao) return true;
-
-  if (!info || (info.mode & 0o7777) !== 0o700) {
-    throw recusar(
-      "O diretório personalizado da trava precisa ser preparado previamente com modo 0700.",
-    );
-  }
-  if (!ctx.modoTeste && ctx.uid === 0) {
-    const dono = executarEtapa(ctx, "id", ["-u", "--", ctx.usuarioServico], { timeout: 5000 });
-    if (dono.status !== 0 || dono.stdout.trim() !== String(info.uid)) {
-      throw recusar("O diretório personalizado da trava precisa pertencer à conta das rotinas.");
-    }
-  }
-  return false;
-}
-
 export function executar(ctx) {
-  const prepararTrava = validarTravaDasRotinas(ctx);
   const acoes = [];
   const criados = [];
-  const diretorios = prepararTrava ? [...DIRETORIOS, ["lockDir", 0o700, "trava"]] : DIRETORIOS;
-  for (const [chave, modo, rotulo] of diretorios) {
+  for (const [chave, modo, rotulo] of DIRETORIOS) {
     const caminho = ctx.caminhos[chave];
     let existia = true;
     try {
@@ -140,19 +68,14 @@ export function executar(ctx) {
       ctx.caminhos.estadoDir,
       ctx.caminhos.logDir,
       ctx.caminhos.backupDir,
+      ctx.caminhos.lockDir,
       recibos,
       expurgos,
     ];
-    const dono = `${usuario}:${usuario}`;
-    const resultado = executarEtapa(ctx, "chown", ["-R", dono, "--", ...caminhos], {
+    const resultado = executarEtapa(ctx, "chown", ["-R", `${usuario}:${usuario}`, ...caminhos], {
       timeout: 60000,
     });
-    if (
-      resultado.status !== 0 ||
-      (prepararTrava &&
-        executarEtapa(ctx, "chown", [dono, "--", ctx.caminhos.lockDir], { timeout: 5000 })
-          .status !== 0)
-    ) {
+    if (resultado.status !== 0) {
       throw falha("E_VALIDACAO", "Não foi possível ajustar o proprietário dos diretórios.", {
         dica: "Confira a conta de implantação e a permissão de root.",
         documentacao: "docs/instalador.md#segurança",
