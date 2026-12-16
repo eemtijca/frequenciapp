@@ -10,7 +10,7 @@ As decisões estão na [ADR-076](adr/076-instalador-cross-distro.md) e na [ADR-0
 
 O entry point é `instalar.sh`, um bootstrap Bash pequeno. Ele confere o host, instala apenas o mínimo para executar a CLI Node interna e delega o trabalho a `scripts/instalador/`. A CLI não usa dependências externas de npm, para que a instalação não dependa de rede de pacotes JavaScript.
 
-O bootstrap não instala nada durante `planejar`, `versao` ou `esquema`. Quando falta Node.js 24 no PATH, ele encerra com `E_VALIDACAO` e saída 4, sem preparar o host. A instalação automática de utilitários e do runtime Node só ocorre em comando que altera o host e com `INSTALADOR_PERMITIR_BOOTSTRAP=1`; o runtime vem do tarball oficial com SHA-256. A variável `INSTALADOR_NODE` aponta um runtime já presente. Uma falha anterior à CLI, como Node ausente, usa o stderr e o código de saída do contrato, sem produzir JSON.
+O bootstrap não instala nada durante `planejar`, `versao`, `esquema`, ajuda, prévia, pedido recusado ou ausência de confirmação. Quando falta Node.js 24 no PATH, ele encerra com `E_VALIDACAO` e saída 4, sem preparar o host. A instalação automática de utilitários e do runtime Node só ocorre em mutação confirmada com `INSTALADOR_PERMITIR_BOOTSTRAP=1`, incluindo `executor` e `manutencao` com `--sim`; o runtime vem do tarball oficial com SHA-256. Um cache privado existente só é reutilizado sob custódia esperada, sem links e com dono e modos privados. A variável `INSTALADOR_NODE` aponta um runtime já presente. Uma falha anterior à CLI, como Node ausente, usa o stderr e o código de saída do contrato, sem produzir JSON.
 
 ```text
 instalar.sh
@@ -1019,7 +1019,7 @@ docker run --rm \
   bash -lc 'PATH=/node/bin:$PATH bash instalar.sh planejar --json --nao-interativo'
 ```
 
-O `planejar` exige Node.js 24 no PATH. A suíte prepara o runtime oficial fora do worktree e monta o diretório somente para leitura; o worktree também fica somente para leitura, o que comprova que o plano não escreve nele. O runtime é apontado por `INSTALADOR_NODE` e fica em volume próprio, fora do worktree. Sem Node.js 24, o bootstrap encerra com `E_VALIDACAO` e saída 4, sem instalar pacote. A preparação automática de Node e utilitários ocorre apenas em comando que altera o host e com `INSTALADOR_PERMITIR_BOOTSTRAP=1`. Imagens mínimas sem `tar` ou `gzip` recebem esses utilitários antes da chamada, sem alterar o worktree.
+O `planejar` exige Node.js 24 no PATH. A suíte prepara o runtime oficial fora do worktree e monta o diretório somente para leitura; o worktree também fica somente para leitura, o que comprova que o plano não escreve nele. O runtime é apontado por `INSTALADOR_NODE` e fica em volume próprio, fora do worktree. Sem Node.js 24, o bootstrap encerra com `E_VALIDACAO` e saída 4, sem instalar pacote. A preparação automática de Node e utilitários ocorre apenas em mutação confirmada, inclusive `executor` e `manutencao` com `--sim`, e com `INSTALADOR_PERMITIR_BOOTSTRAP=1`; prévia, ajuda, recusa e cache sem custódia não alteram o host. Imagens mínimas sem `tar` ou `gzip` recebem esses utilitários antes da chamada, sem alterar o worktree.
 
 Imagens Tier 1:
 

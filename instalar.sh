@@ -159,6 +159,37 @@ definir_node_privado() {
   NODE_PRIVADO="$base/${NODE_VERSAO}-${PLATAFORMA_NODE}"
 }
 
+cache_node_custodiado() {
+  local caminho="$1" cache="${NODE_PRIVADO%/*}" uid dono modo links dados
+  [ -n "$cache" ] || return 1
+  uid="$(id -u)" || return 1
+  while [ -n "$caminho" ]; do
+    [ ! -L "$caminho" ] || return 1
+    dados="$(stat -c '%u:%a:%h' -- "$caminho")" || return 1
+    IFS=: read -r dono modo links <<<"$dados"
+    [ "$dono" = 0 ] || [ "$dono" = "$uid" ] || return 1
+    [[ "$modo" =~ ^[0-7]{1,4}$ ]] || return 1
+    case "$caminho" in
+      "$NODE_PRIVADO/bin/node")
+        [ -f "$caminho" ] && [ "$dono" = "$uid" ] && [ "$links" = 1 ] || return 1
+        (( (8#$modo & 06022) == 0 )) || return 1
+        ;;
+      "$NODE_PRIVADO" | "$NODE_PRIVADO/bin")
+        [ -d "$caminho" ] && [ "$dono" = "$uid" ] || return 1
+        (( (8#$modo & 022) == 0 )) || return 1
+        ;;
+      "$cache")
+        [ -d "$caminho" ] && [ "$dono" = "$uid" ] && [ "$modo" = 700 ] || return 1
+        ;;
+      *)
+        [ -d "$caminho" ] || return 1
+        (( (8#$modo & 022) == 0 || (8#$modo & 01000) != 0 )) || return 1
+        ;;
+    esac
+    caminho="${caminho%/*}"
+  done
+}
+
 resolver_node() {
   local -a candidatos=()
   local candidato
@@ -170,7 +201,9 @@ resolver_node() {
     fi
     candidatos=("$INSTALADOR_NODE")
   else
-    if [ -x "$NODE_PRIVADO/bin/node" ]; then
+    if [ -e "$NODE_PRIVADO/bin/node" ] || [ -L "$NODE_PRIVADO/bin/node" ]; then
+      cache_node_custodiado "$NODE_PRIVADO/bin/node" ||
+        falhar E_VALIDACAO 7 "O Node em cache não está sob custódia privada."
       candidatos+=("$NODE_PRIVADO/bin/node")
     fi
     if existe node; then
@@ -341,19 +374,67 @@ instalar_node() {
   NODE_BIN="$NODE_PRIVADO/bin/node"
 }
 
-comando_altera_host() {
-  local primeiro="${1:-}"
-  case "$primeiro" in
-    aplicar | atualizar | backup | restaurar | desinstalar | --aplicar)
-      return 0
+pedido_prepara_node() {
+  local comando="" confirmado=0 tem_aplicar=0 tem_planejar=0
+  local posicionais=0 arg proximo=""
+  local -a args=("$@")
+  local i
+  for ((i = 0; i < ${#args[@]}; i++)); do
+    arg="${args[i]}"
+    case "$arg" in
+      --help | -h | --ajuda | --version | --versao | --simular | --dry-run | --modo-teste)
+        return 1
+        ;;
+      --sim | --yes)
+        confirmado=1
+        ;;
+      --aplicar)
+        tem_aplicar=1
+        ;;
+      --planejar)
+        tem_planejar=1
+        ;;
+      --estagio-cron=par-ativo)
+        return 1
+        ;;
+      --estagio-cron)
+        i=$((i + 1))
+        [ "${args[i]:-}" != "par-ativo" ] || return 1
+        ;;
+      --config)
+        i=$((i + 1))
+        proximo="${args[i]:-}"
+        [ -n "$proximo" ] && [ -r "$proximo" ] || return 1
+        ;;
+      -*)
+        ;;
+      *)
+        if [ $posicionais -eq 0 ]; then
+          comando="$arg"
+          posicionais=1
+        elif [ "$comando" = canal ] && [ $posicionais -eq 1 ]; then
+          proximo="$arg"
+          posicionais=2
+        fi
+        ;;
+    esac
+  done
+  [ "$comando" != "canal" ] || comando="canal $proximo"
+  [ "$tem_planejar" = 0 ] || return 1
+  if [ "$comando" = executor ] || [ "$comando" = manutencao ]; then
+    [ "$tem_aplicar" = 0 ] || return 1
+    [ "$confirmado" = 1 ]
+    return
+  fi
+  [ "$tem_aplicar" = 0 ] || comando="aplicar"
+  case "$comando" in
+    aplicar | atualizar | backup | restaurar | desinstalar | "canal definir")
+      [ "$confirmado" = 1 ]
       ;;
-    canal)
-      if [ "${2:-}" = "definir" ]; then
-        return 0
-      fi
+    *)
+      return 1
       ;;
   esac
-  return 1
 }
 
 verificar_plataforma
@@ -366,14 +447,14 @@ if ! resolver_node; then
   if [ -n "${INSTALADOR_NODE:-}" ]; then
     falhar E_VALIDACAO 4 "INSTALADOR_NODE não aponta para Node.js 24."
   fi
-  if [ "${INSTALADOR_PERMITIR_BOOTSTRAP:-0}" = "1" ] && comando_altera_host "$@"; then
+  if [ "${INSTALADOR_PERMITIR_BOOTSTRAP:-0}" = "1" ] && pedido_prepara_node "$@"; then
     instalar_node
     if ! resolver_node; then
       falhar E_VALIDACAO 4 "Node.js 24 não encontrado após a preparação do runtime."
     fi
   else
     falhar E_VALIDACAO 4 \
-      "Node.js 24 não encontrado. Instale Node.js 24 ou use INSTALADOR_PERMITIR_BOOTSTRAP=1 em um comando que altera o host."
+      "Node.js 24 não encontrado. Instale Node.js 24 ou use INSTALADOR_PERMITIR_BOOTSTRAP=1 em uma mutação confirmada, inclusive executor e manutencao com --sim."
   fi
 fi
 
