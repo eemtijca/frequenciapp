@@ -53,13 +53,13 @@ limpar() {
   local status=$?
   trap - EXIT INT TERM
   if [ -n "${CID_TEMP:-}" ]; then
-    docker rm "$CID_TEMP" >/dev/null 2>&1 || true
+    docker rm -v "$CID_TEMP" >/dev/null 2>&1 || true
   fi
   if docker inspect "$PGNAME" >/dev/null 2>&1; then
     docker exec "$PGNAME" rm -f /var/run/postgresql/.s.PGSQL.5432 \
       /var/run/postgresql/.s.PGSQL.5432.lock >/dev/null 2>&1 || true
   fi
-  docker rm -f "$PGNAME" >/dev/null 2>&1 || true
+  docker rm -fv "$PGNAME" >/dev/null 2>&1 || true
   rm -rf -- "$BASE" 2>/dev/null || true
   exit "$status"
 }
@@ -75,7 +75,7 @@ if [ -z "$image" ]; then
 fi
 CID_TEMP=$(docker create postgres:17-alpine)
 docker export "$CID_TEMP" | tar -x -C "$PGROOT"
-docker rm "$CID_TEMP" >/dev/null
+docker rm -v "$CID_TEMP" >/dev/null
 CID_TEMP=""
 
 for binario in "$PGROOT"/usr/local/bin/*; do
