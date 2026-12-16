@@ -1017,6 +1017,23 @@ describe("configuração pt-BR do executor", () => {
       /compose\.observabilidade\.yml/,
     );
   });
+
+  it("recusa redirecionamento dos env-files em qualquer arquivo da instalação", () => {
+    for (const [arquivo, chave] of [
+      ["appEnv", "OPS_ENV_FILE"],
+      ["appEnv", "APP_ENV_FILE"],
+      ["opsEnv", "OPS_ENV_FILE"],
+      ["opsEnv", "APP_ENV_FILE"],
+    ]) {
+      const { raiz, caminhos } = prepararRaiz();
+      fs.appendFileSync(caminhos[arquivo], `${chave}=/outro/arquivo.env\n`);
+      assert.throws(
+        () =>
+          montarConfiguracaoManutencao(opcoesContextoConfiguracao(raiz, caminhos), { base: null }),
+        new RegExp(`redireciona ${chave}`),
+      );
+    }
+  });
 });
 
 describe("build e publicação do executor", () => {
@@ -1122,6 +1139,50 @@ describe("build e publicação do executor", () => {
       false,
     );
     assert.equal(fs.existsSync(caminhosExecutor(raiz).base), false);
+  });
+
+  it("recusa membros omitidos ou alterados por atributos locais do repositório", () => {
+    for (const modo of ["omitir", "alterar"]) {
+      const { raiz, caminhos } = prepararRaiz();
+      let revisao = COMMIT;
+      fs.mkdirSync(path.join(caminhos.appDir, ".git/info"), { recursive: true });
+      if (modo === "omitir") {
+        fs.writeFileSync(
+          path.join(caminhos.appDir, ".git/info/attributes"),
+          "manutencao/cmd/dados.bin export-ignore\n",
+        );
+      } else {
+        const arquivo = path.join(caminhos.appDir, "manutencao/cmd/format.txt");
+        escrever(arquivo, "$Format:%H$\n", 0o644);
+        gitDaFixture(caminhos.appDir, "add", "manutencao/cmd/format.txt");
+        gitDaFixture(
+          caminhos.appDir,
+          "-c",
+          "user.name=Ensaio",
+          "-c",
+          "user.email=ensaio@example.invalid",
+          "-c",
+          "commit.gpgsign=false",
+          "commit",
+          "-qm",
+          "test: acrescenta membro com marcador de atributo",
+        );
+        revisao = gitDaFixture(caminhos.appDir, "rev-parse", "HEAD");
+        fs.writeFileSync(
+          path.join(caminhos.appDir, ".git/info/attributes"),
+          "manutencao/cmd/format.txt export-subst\n",
+        );
+      }
+      const { deps } = criarDeps({ raiz });
+      const resultado = executarCli(
+        ["executor", "--json", "--modo-teste", "--sim", "--ref", revisao],
+        deps,
+      );
+      assert.equal(resultado.codigo, 7);
+      assert.match(JSON.stringify(resultado.json.erros), /fonte do executor diverge da árvore/);
+      assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+      assert.equal(fs.existsSync(caminhosExecutor(raiz).versoes), false);
+    }
   });
 
   it("compila os bytes da revisão sem incluir arquivo ignorado nem alterar o índice", () => {
@@ -1331,10 +1392,98 @@ describe("par versionado e somente configuração", () => {
       ),
       false,
     );
+    assert.equal(
+      chamadas.some(({ comando }) => comando === "git"),
+      false,
+    );
     assert.equal(fs.readFileSync(caminhos.identidade, "utf8"), registro);
     assert.equal(fs.statSync(caminhos.identidade).mode & 0o777, 0o600);
     assert.equal(fs.readFileSync(caminhos.cronFrequenciapp, "utf8"), "# cron anterior\n");
     assert.equal(fs.existsSync(caminhosExecutor(raiz).base), false);
+  });
+
+  it("aceita bind residual de partida manual somente com revogação comprovada", () => {
+    for (const comprovada of [true, false]) {
+      const { raiz, caminhos } = prepararRaiz({ cron: "# cron anterior\n" });
+      const registro = `${JSON.stringify(identidadeLegada())}\n`;
+      escrever(caminhos.identidade, registro);
+      const containers = containersLegado();
+      const app = containers[0];
+      const commit = "c".repeat(40);
+      const imagem = `sha256:${"d".repeat(64)}`;
+      const operacao = "f919f937-d074-4b17-8ffc-ae945728ec90";
+      const origem = path.join(caminhos.estadoDir, "migracao-partida.abcdefghijkl", "entrada");
+      fs.mkdirSync(path.dirname(origem), { recursive: true, mode: 0o700 });
+      fs.chmodSync(path.dirname(origem), 0o700);
+      fs.mkdirSync(origem, { mode: 0o755 });
+      fs.chmodSync(origem, 0o755);
+      const stat = fs.statSync(origem, { bigint: true });
+      app.Id = "a".repeat(64);
+      app.Image = imagem;
+      app.Mounts = [
+        {
+          Type: "bind",
+          Source: origem,
+          Destination: "/run/frequenciapp-migracao",
+          RW: false,
+        },
+      ];
+      if (comprovada) {
+        escrever(
+          path.join(caminhos.estadoDir, "estado.json"),
+          `${JSON.stringify({
+            commit,
+            partidaManual: {
+              versao: 1,
+              operacao,
+              revisao: commit,
+              container: app.Id,
+              imagem,
+              origem,
+              inode: `${stat.dev}:${stat.ino}`,
+            },
+          })}\n`,
+          0o600,
+        );
+      }
+      const { deps, chamadas } = criarDeps({ raiz });
+      dublarLegado(deps, { containers }, chamadas);
+      const resultado = executarCli(argumentosExecutor(), deps);
+      if (comprovada) {
+        assert.equal(resultado.codigo, 0, JSON.stringify(resultado.json?.erros));
+        assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), true);
+      } else {
+        assert.equal(resultado.codigo, 7);
+        assert.match(JSON.stringify(resultado.json.erros), /alvo físico do banco diverge/);
+        assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+      }
+      assert.equal(fs.readFileSync(caminhos.cronFrequenciapp, "utf8"), "# cron anterior\n");
+    }
+  });
+
+  it("recusa mudança da identidade legada durante o build antes de selecionar atual", () => {
+    const { raiz, caminhos } = prepararRaiz({ cron: "# cron anterior\n" });
+    const registro = `${JSON.stringify(identidadeLegada())}\n`;
+    escrever(caminhos.identidade, registro);
+    const { deps, chamadas } = criarDeps({ raiz });
+    dublarLegado(deps, {}, chamadas);
+    const executar = deps.executar;
+    deps.executar = (comando, argumentos, opcoes) => {
+      if (comando === "docker" && argumentos[0] === "run") {
+        fs.writeFileSync(
+          caminhos.identidade,
+          `${JSON.stringify(identidadeLegada("daemon-legado-outro"))}\n`,
+          { mode: 0o600 },
+        );
+      }
+      return executar(comando, argumentos, opcoes);
+    };
+    const resultado = executarCli(argumentosExecutor(), deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /daemon Docker local diverge/);
+    assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+    assert.equal(fs.existsSync(caminhosExecutor(raiz).versoes), false);
+    assert.equal(fs.readFileSync(caminhos.cronFrequenciapp, "utf8"), "# cron anterior\n");
   });
 
   it("recusa montagens do banco divergentes antes de pull ou run", () => {

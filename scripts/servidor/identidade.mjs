@@ -324,7 +324,7 @@ function recursosSemPartidaRevogada(atual, entrada, container, dirEstado, troca)
   );
 }
 
-function compararRegistro(anterior, atual, entrada, dirEstado, transicao) {
+export function compararRegistro(anterior, atual, entrada, dirEstado, transicao) {
   exigir(
     anterior.versao === atual.versao &&
       anterior.projeto === atual.projeto &&

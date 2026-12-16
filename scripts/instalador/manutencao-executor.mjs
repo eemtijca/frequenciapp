@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { politicaMigracoesAuto } from "../servidor/ambiente-seguro.mjs";
 import { destinatarioGpg as selecionarChaveDeCifra } from "../servidor/destinatario.mjs";
-import { identidadeCompose } from "../servidor/identidade.mjs";
+import { compararRegistro, identidadeCompose } from "../servidor/identidade.mjs";
 import { sincronizarDiretorio } from "./estado.mjs";
 import { ErroInstalador } from "./json.mjs";
 import { acao, executarEtapa, falha, lerEnv, sha256Arquivo, sobRaiz } from "./passos/contexto.mjs";
@@ -318,6 +318,22 @@ function lerAmbientesInstalacao(ctx) {
   const opsTexto = lerTextoAmbiente(ctx.caminhos.opsEnv, "ops.env");
   const app = lerEnv(appTexto).mapa;
   const ops = lerEnv(opsTexto).mapa;
+  for (const [rotulo, mapa] of [
+    ["app.env", app],
+    ["ops.env", ops],
+  ]) {
+    for (const [chave, esperado] of [
+      ["APP_ENV_FILE", ctx.caminhos.appEnv],
+      ["OPS_ENV_FILE", ctx.caminhos.opsEnv],
+    ]) {
+      if (mapa.has(chave) && String(mapa.get(chave) ?? "").trim() !== esperado) {
+        throw erroExecutor(
+          `O arquivo ${rotulo} redireciona ${chave} para fora do par validado.`,
+          "Confira APP_ENV_FILE e OPS_ENV_FILE nos arquivos privados antes de repetir.",
+        );
+      }
+    }
+  }
   let migracoesAuto;
   try {
     migracoesAuto = politicaMigracoesAuto(appTexto, opsTexto);
@@ -1404,11 +1420,23 @@ function conferirMontagensDoBanco(ctx, cfg, ambiente, modelo, registrado, opcoes
       "Preserve o par anterior e confira projeto, volumes, conta e containers efetivos.",
     );
   }
-  if (
-    JSON.stringify(atual.recursos) !== JSON.stringify(registrado.recursos) ||
-    atual.chave !== registrado.chave ||
-    atual.trava !== registrado.trava
-  ) {
+  try {
+    compararRegistro(
+      registrado,
+      atual,
+      {
+        config: modelo,
+        containers,
+        parametros: {
+          projeto: cfg.projeto,
+          app: valorEnv(ambiente, "SERVIDOR_SERVICO_APP", "app"),
+          db: cfg.servicoBanco,
+        },
+      },
+      valorEnv(ambiente, "ESTADO_DIR", ctx.caminhos.estadoDir),
+      null,
+    );
+  } catch {
     throw erroExecutor(
       "O alvo físico do banco diverge da identidade legada registrada.",
       "Preserve o par anterior e confira projeto, volumes, conta e containers efetivos.",
@@ -1815,11 +1843,18 @@ export function verificarExecutorAtivoBackup(ctx) {
   };
 }
 
-function resolverRevisaoExecutor(ctx) {
+function conferirAutoridadeCheckout(ctx, cfg, ambiente) {
+  const identidade = ctx.caminhos.identidade;
+  if (ctx.raiz !== "/" && !lstatSeguro(identidade, "O registro da identidade legada")) return;
+  conferirContaOperacional(ctx, cfg, ambiente);
+}
+
+function resolverRevisaoExecutor(ctx, cfg, ambiente) {
   const appDir = path.resolve(ctx.caminhos.appDir);
-  exigirDiretorioCanonico(appDir, "O diretório do checkout operacional");
+  const checkout = exigirDiretorioCanonico(appDir, "O diretório do checkout operacional");
+  conferirAutoridadeCheckout(ctx, cfg, ambiente);
   const infoGit = lstatSeguro(path.join(appDir, ".git"), "os metadados Git do checkout");
-  if (!infoGit || (!infoGit.isDirectory() && !infoGit.isFile())) {
+  if (!infoGit || (!infoGit.isDirectory() && !infoGit.isFile()) || infoGit.uid !== checkout.uid) {
     throw erroExecutor(
       "O checkout não oferece origem Git verificável para compilar o executor.",
       "Use um checkout Git regular com o módulo manutencao versionado.",
@@ -1943,9 +1978,115 @@ function prepararImagemGo(ctx) {
   }
 }
 
+function membrosDaRevisaoExecutor(ctx, appDir, revisao) {
+  const listagem = executarEtapa(
+    ctx,
+    "git",
+    [
+      "-c",
+      `safe.directory=${appDir}`,
+      "-c",
+      "core.fsmonitor=false",
+      "-c",
+      "core.attributesFile=/dev/null",
+      "-C",
+      appDir,
+      "ls-tree",
+      "-r",
+      "-z",
+      "--full-tree",
+      revisao,
+      "--",
+      "manutencao",
+    ],
+    {
+      timeout: 30000,
+      env: ambienteGit(ctx),
+      ambienteExclusivo: true,
+    },
+  );
+  if (listagem.status !== 0 || !listagem.stdout || !listagem.stdout.endsWith("\0")) {
+    throw erroExecutor(
+      "Não foi possível materializar a fonte da revisão declarada.",
+      "Confira os objetos Git e o módulo manutencao no checkout operacional.",
+    );
+  }
+  const membros = [];
+  const vistos = new Set();
+  for (const registro of listagem.stdout.slice(0, -1).split("\0")) {
+    const membro = /^(100644|100755) blob ([a-f0-9]{40}|[a-f0-9]{64})\tmanutencao\/(.+)$/.exec(
+      registro,
+    );
+    const nome = membro?.[3];
+    if (
+      !membro ||
+      membro[2].length !== revisao.length ||
+      !nome ||
+      nome
+        .split("/")
+        .some((parte) => !parte || parte === "." || parte === ".." || parte === ".git") ||
+      /[\\\u0000-\u001f\u007f\ufffd]/.test(nome) ||
+      vistos.has(nome)
+    ) {
+      throw erroExecutor(
+        "A revisão contém um membro não regular no módulo manutencao.",
+        "Publique uma revisão com os arquivos do módulo versionados diretamente no Git.",
+      );
+    }
+    vistos.add(nome);
+    membros.push({ nome, oid: membro[2] });
+  }
+  if (!vistos.has("go.mod")) {
+    throw erroExecutor(
+      "A revisão do executor não contém manutencao/go.mod.",
+      "Confira os arquivos versionados do módulo.",
+    );
+  }
+  return membros;
+}
+
+function conferirFonteExtraida(moduloDir, membros, revisao) {
+  const esperados = new Map(membros.map(({ nome, oid }) => [nome, oid]));
+  const vistos = new Set();
+  const algoritmo = revisao.length === 40 ? "sha1" : "sha256";
+  let total = 0;
+  const pilha = [{ diretorio: moduloDir, prefixo: "" }];
+  const recusar = () =>
+    erroExecutor(
+      "A fonte do executor diverge da árvore verificada da revisão.",
+      "Confira os objetos Git locais e os atributos do repositório; nenhum par foi alterado.",
+    );
+  while (pilha.length) {
+    const { diretorio, prefixo } = pilha.pop();
+    for (const nome of fs.readdirSync(diretorio)) {
+      const relativo = prefixo ? `${prefixo}/${nome}` : nome;
+      const caminho = path.join(diretorio, nome);
+      const info = fs.lstatSync(caminho);
+      if (info.isDirectory()) {
+        pilha.push({ diretorio: caminho, prefixo: relativo });
+        continue;
+      }
+      const oid = esperados.get(relativo);
+      if (!info.isFile() || info.isSymbolicLink() || !oid || vistos.has(relativo)) throw recusar();
+      const bytes = fs.readFileSync(caminho);
+      total += bytes.length;
+      if (total > 32 * 1024 * 1024) throw recusar();
+      const hash = crypto
+        .createHash(algoritmo)
+        .update(`blob ${bytes.length}\0`)
+        .update(bytes)
+        .digest("hex");
+      if (hash !== oid) throw recusar();
+      vistos.add(relativo);
+    }
+  }
+  if (vistos.size !== esperados.size) throw recusar();
+}
+
 function extrairFonteExecutor(ctx, revisao, destino) {
   const appDir = path.resolve(ctx.caminhos.appDir);
   const arquivo = path.join(destino, "fonte.tar");
+  const membros = membrosDaRevisaoExecutor(ctx, appDir, revisao);
   const git = executarEtapa(
     ctx,
     "git",
@@ -1995,6 +2136,7 @@ function extrairFonteExecutor(ctx, revisao, destino) {
   }
   const moduloDir = path.join(destino, "manutencao");
   exigirDiretorioCanonico(moduloDir, "O módulo manutencao da revisão declarada");
+  conferirFonteExtraida(moduloDir, membros, revisao);
   exigirArquivoRegular(path.join(moduloDir, "go.mod"), "O arquivo manutencao/go.mod");
   return moduloDir;
 }
@@ -2331,7 +2473,7 @@ export function executarParExecutor(ctx, opcoes = {}) {
       verificarElf(binarioBytes, arquiteturaGo(ctx).elf);
       acoes.push(acao("Reutiliza o binário do par ativo sem recompilar", null, false));
     } else {
-      revisao = resolverRevisaoExecutor(ctx);
+      revisao = resolverRevisaoExecutor(ctx, configuracao, ambiente.mapa);
     }
     const configBytes = Buffer.from(serializarJson(configuracao));
     const configSha = hashConteudo(configBytes);
@@ -2412,7 +2554,7 @@ export function executarParExecutor(ctx, opcoes = {}) {
         "Nada foi ativado; confira a agenda e repita o comando.",
       );
     }
-    if (somenteConfig) conferirBancoDoCompose(ctx, configuracao);
+    conferirBancoDoCompose(ctx, configuracao);
 
     baseCriada = garantirDiretorioExecutor(ctx, caminhos.base, "o diretório do executor");
     versoesCriada = garantirDiretorioExecutor(ctx, caminhos.versoes, "o diretório de versões");
