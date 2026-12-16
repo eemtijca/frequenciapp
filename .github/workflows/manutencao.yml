@@ -123,14 +123,19 @@ jobs:
       - name: Instalar ferramentas do ensaio
         run: |
           sudo apt-get update
-          sudo apt-get install -y age rclone jq shellcheck
+          sudo apt-get install -y age rclone jq shellcheck bubblewrap cron gcc libc6-dev
 
-      - name: ShellCheck do ensaio
-        run: shellcheck -x tests/servidor/manutencao/instalador-par.sh
+      - name: ShellCheck dos ensaios
+        run: shellcheck -x tests/servidor/manutencao/instalador-par.sh tests/servidor/manutencao/cron-par-instalador.sh tests/servidor/manutencao/cron-par-laboratorio.sh
 
       - name: Ensaiar instalador, par versionado, backup e restauração remota
         run: bash tests/servidor/manutencao/instalador-par.sh
 
+      - name: Ensaiar cron par-ativo, backup único e recuperação remota no mesmo candidato
+        run: bash tests/servidor/manutencao/cron-par-instalador.sh
+
       - name: Derrubar contêineres remanescentes
         if: always()
-        run: docker ps -aq --filter "name=frequenciapp-instalador-par" | xargs -r docker rm -f
+        run: |
+          docker ps -aq --filter "name=frequenciapp-instalador-par" | xargs -r docker rm -f
+          docker ps -aq --filter "name=frequenciapp-cron-par" | xargs -r docker rm -f

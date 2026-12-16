@@ -8,7 +8,8 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # descartáveis e tmpfs próprios em /etc, /run e /var/spool/cron. Projete só ferramentas
 # e arquivos sintéticos de conta/PAM. Não monte a raiz, homes, sockets ou dados do host.
 # No modo marcador, /lab é tmpfs. No modo postgres, crie um diretório descartável
-# privado (0700) e vazio em disco e monte-o em /lab com bind privado, rw,nodev,nosuid.
+# privado (0700) e vazio em disco e monte-o em /lab com bind rw,nodev,nosuid, sem
+# propagação compartilhada de volta; um bind escravo do host é aceito pelo bwrap.
 # O Go exige estado persistente. Não faça montagens dentro de /lab.
 # Prepare a massa de instalador-par.sh até antes do primeiro backup (PG 17, age e
 # rclone local). Sem socket do Engine: no recorte PG, use apenas transporte dublê
@@ -35,7 +36,7 @@ lab_persistente() {
         if ($4 == "/" || $6 !~ /(^|,)rw(,|$)/ || $6 !~ /(^|,)nodev(,|$)/ ||
           $6 !~ /(^|,)nosuid(,|$)/) invalido=1
         for (i = 7; i < NF && $i != "-"; i++)
-          if ($i ~ /^(shared|master|propagate_from):/) invalido=1
+          if ($i ~ /^(shared|propagate_from):/) invalido=1
         if ($i == "-" && $(i+1) != "tmpfs" && $(i+1) != "ramfs") disco=1
       } END { exit (n != 1 || !disco || invalido) }' /proc/self/mountinfo
 }
@@ -165,15 +166,42 @@ pid=''
 trap - EXIT
 [[ $(grep -Ec "$sucesso" "$LOG") == 1 && $(stat -c '%u:%a' -- "$LOG") == 0:600 ]] ||
   falhar 'O cron não produziu uma única execução em log privado.'
+for par in "agenda.log:cron-par:agenda:0" \
+  "backup-planilhas.log:cron-par:planilhas:0" \
+  "certificado.log:cron-par:certificado:0"; do
+  arquivo=${par%%:*}
+  esperado=${par#*:}
+  [[ $(grep -Fxc -- "$esperado" "$LOG_SERVICO/$arquivo") == 1 ]] ||
+    falhar "O cron não despachou uma única vez a sentinela $arquivo."
+done
 
 if [[ $MODO == postgres ]]; then
   conjunto=$(awk '/^Conjunto / { print $2 }' "$LOG")
   [[ $conjunto =~ ^frequenciapp-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$ ]] || falhar 'Conjunto inválido.'
+  "${limpo[@]}" "$BIN" situacao --json |
+    jq -e --arg conjunto "$conjunto" '
+      .ok == true and .dados.quantidade == 1 and
+      (.dados.conjuntos | length) == 1 and
+      (.dados.confirmacoes | length) == 1 and
+      .dados.ultimoDisponivel.nome == $conjunto and
+      .dados.ultimoConfirmado.nome == $conjunto
+    ' >/dev/null || falhar 'A situação não registra um único conjunto confirmado.'
   "${limpo[@]}" "$BIN" verificar --conjunto "$conjunto" --json | jq -e '.ok' >/dev/null
   "${limpo[@]}" "$BIN" verificar --conjunto "$conjunto" --remoto --json | jq -e '.ok' >/dev/null
-  "${limpo[@]}" "$BIN" restaurar --conjunto "$conjunto" --origem remoto \
+  backup_dir="$RAIZ/var/backups/frequenciapp/banco"
+  membro=$(jq -er '.membros[0].nome' "$backup_dir/$conjunto.json") ||
+    falhar 'O manifesto local não informa o membro do conjunto.'
+  [[ $membro =~ ^frequenciapp-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}\.dump\.age$ ]] ||
+    falhar 'O membro local do conjunto tem nome inesperado.'
+  rm -f -- "$backup_dir/$membro" "$backup_dir/$membro.sha256"
+  [[ ! -e $backup_dir/$membro && ! -e $backup_dir/$membro.sha256 &&
+    -z $(find "$backup_dir" -maxdepth 1 -name '*.dump.*' -print -quit) ]] ||
+    falhar 'Não foi possível remover o dump local antes da restauração remota.'
+  scratch=$("${limpo[@]}" "$BIN" restaurar --conjunto "$conjunto" --origem remoto \
     --identidade "$RAIZ/etc/frequenciapp/age.txt" --confirmar --json |
-    jq -er 'select(.ok and .dados.usuarioRestauracao == "qa_restaurador") | .dados.scratch' ||
+    jq -er 'select(.ok and .dados.origem == "remoto" and .dados.usuarioRestauracao == "qa_restaurador") | .dados.scratch') ||
     falhar 'A restauração da cópia remota não foi confirmada.'
+  [[ $scratch =~ ^frequencia-restore-[0-9a-f]{8}$ && ! -e $backup_dir/$membro ]] ||
+    falhar 'A restauração remota não reconheceu o banco scratch ou manteve o dump local.'
 fi
 printf 'Despacho do cron confirmado (modo %s).\n' "$MODO"
