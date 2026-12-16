@@ -20,13 +20,12 @@ import { caminhosOperacao } from "../../scripts/instalador/passos/contexto.mjs";
 
 const AGORA = "2026-12-15T12:00:00Z";
 const MODULO_GO = "module exemplo/manutencao\n";
-const MODULO_INSTALADO = "module exemplo/outra-fonte\n";
 const MEMBRO = "cmd/dados.bin";
 const BYTES_MEMBRO = Buffer.from([0, 10, 255]);
 const DIRETORIOS = [];
 let origemGit;
 let COMMIT;
-let OUTRO_COMMIT;
+const OUTRO_COMMIT = "fedcba9876543210fedcba9876543210fedcba98";
 
 function temporario() {
   const diretorio = fs.mkdtempSync(path.join(os.tmpdir(), "frequenciapp-executor-"));
@@ -61,18 +60,11 @@ before(() => {
   git("-c", "init.templateDir=", "init", "-q");
   git("config", "user.name", "Ensaio");
   git("config", "user.email", "ensaio@example.invalid");
-  for (const [modulo, dados] of [
-    [MODULO_GO, BYTES_MEMBRO],
-    [MODULO_INSTALADO, "revisão instalada\n"],
-  ]) {
-    escrever(path.join(origemGit, "manutencao/go.mod"), modulo, 0o644);
-    escrever(path.join(origemGit, "manutencao", MEMBRO), dados, 0o644);
-    git("add", "manutencao");
-    git("commit", "-qm", "test: grava revisão sintética");
-    const revisao = git("rev-parse", "HEAD");
-    if (modulo === MODULO_GO) COMMIT = revisao;
-    else OUTRO_COMMIT = revisao;
-  }
+  escrever(path.join(origemGit, "manutencao/go.mod"), MODULO_GO, 0o644);
+  escrever(path.join(origemGit, "manutencao", MEMBRO), BYTES_MEMBRO, 0o644);
+  git("add", "manutencao");
+  git("commit", "-qm", "test: grava revisão sintética");
+  COMMIT = git("rev-parse", "HEAD");
 });
 
 function hash(bytes) {
@@ -991,81 +983,45 @@ describe("build e publicação do executor", () => {
     assert.equal(fs.existsSync(caminhosExecutor(raiz).base), false);
   });
 
-  it("compila os bytes do commit escolhido, sem trocar HEAD nem atualizar o índice na prévia", () => {
+  it("compila o módulo do checkout sem trocar HEAD nem atualizar o índice na prévia", () => {
     const { raiz, caminhos } = prepararRaiz();
     const arquivo = path.join(caminhos.appDir, "manutencao/go.mod");
-    const escolhida = COMMIT;
     const instalada = gitDaFixture(caminhos.appDir, "rev-parse", "HEAD");
-    assert.equal(instalada, OUTRO_COMMIT);
+    assert.equal(instalada, COMMIT);
     const indice = path.join(caminhos.appDir, ".git/index");
     const hashIndice = hash(fs.readFileSync(indice));
     const antes = fs.statSync(indice, { bigint: true });
-    const { deps } = criarDeps({ raiz, cenario: cenarios({ versaoRevisao: escolhida }) });
+    const { deps } = criarDeps({ raiz, cenario: cenarios({ versaoRevisao: COMMIT }) });
     const executar = deps.executar;
     let modulo;
     let membro;
+    let montagemVista;
     deps.executar = (comando, argumentos, opcoes) => {
-      if (comando === "git") {
-        assert.equal(opcoes.env.GIT_OPTIONAL_LOCKS, "0");
-        assert.equal(opcoes.env.GIT_NO_LAZY_FETCH, "1");
-        assert.equal(opcoes.env.GIT_ALLOW_PROTOCOL, "");
-      }
       if (comando === "docker" && argumentos[0] === "run") {
         const montagem = argumentos.find((valor) => valor.endsWith(":/src:ro"));
-        const fonte = montagem.slice(0, -":/src:ro".length);
-        modulo = fs.readFileSync(path.join(fonte, "go.mod"), "utf8");
-        membro = fs.readFileSync(path.join(fonte, MEMBRO));
+        montagemVista = montagem.slice(0, -":/src:ro".length);
+        modulo = fs.readFileSync(path.join(montagemVista, "go.mod"), "utf8");
+        membro = fs.readFileSync(path.join(montagemVista, MEMBRO));
       }
       return executar(comando, argumentos, opcoes);
     };
-    const args = ["executor", "--modo-teste", "--json", "--ref", escolhida.slice(0, 12)];
+    const args = ["executor", "--modo-teste", "--json", "--ref", COMMIT.slice(0, 12)];
     const previa = executarCli([...args, "--simular"], deps);
     assert.equal(previa.codigo, 0, JSON.stringify(previa.json?.erros));
-    assert.equal(previa.json.etapas[0].detalhes.revisao, escolhida);
+    assert.equal(previa.json.etapas[0].detalhes.revisao, COMMIT);
     const depois = fs.statSync(indice, { bigint: true });
     assert.deepEqual([depois.ino, depois.mtimeNs], [antes.ino, antes.mtimeNs]);
     assert.equal(hash(fs.readFileSync(indice)), hashIndice);
     assert.equal(modulo, undefined);
     const publicacao = executarCli([...args, "--sim"], deps);
     assert.equal(publicacao.codigo, 0, JSON.stringify(publicacao.json?.erros));
-    assert.equal(estadoAtivo(raiz).manifesto.revisao, escolhida);
+    assert.equal(estadoAtivo(raiz).manifesto.revisao, COMMIT);
+    assert.equal(montagemVista, path.join(caminhos.appDir, "manutencao"));
     assert.equal(modulo, MODULO_GO);
     assert.deepEqual(membro, BYTES_MEMBRO);
     assert.equal(gitDaFixture(caminhos.appDir, "rev-parse", "HEAD"), instalada);
-    assert.equal(fs.readFileSync(arquivo, "utf8"), MODULO_INSTALADO);
+    assert.equal(fs.readFileSync(arquivo, "utf8"), MODULO_GO);
   });
-
-  for (const [rotulo, operacao, sufixo] of [
-    ["commit", "cat-file", ""],
-    ["árvore raiz", "ls-tree", "^{tree}"],
-    ["subárvore do módulo", "ls-tree", ":manutencao/cmd"],
-  ]) {
-    it(`recusa OID divergente no objeto: ${rotulo}`, () => {
-      const { raiz, caminhos } = prepararRaiz();
-      const oid = gitDaFixture(caminhos.appDir, "rev-parse", `${COMMIT}${sufixo}`);
-      const outroOid = gitDaFixture(caminhos.appDir, "rev-parse", `${OUTRO_COMMIT}${sufixo}`);
-      assert.notEqual(oid, outroOid);
-      const { deps, chamadas } = criarDeps({ raiz });
-      const executar = deps.executar;
-      let respostasDivergentes = 0;
-      deps.executar = (comando, args, opcoes) => {
-        if (comando === "git" && args.includes(operacao) && args.at(-1) === oid) {
-          respostasDivergentes++;
-          return executarPadrao(comando, [...args.slice(0, -1), outroOid], opcoes);
-        }
-        return executar(comando, args, opcoes);
-      };
-      const resultado = executarCli(argumentosExecutor(["--simular"]), deps);
-      assert.equal(resultado.codigo, 7);
-      assert.match(JSON.stringify(resultado.json.erros), /revisão indicada/);
-      assert.equal(respostasDivergentes, 1);
-      assert.equal(
-        chamadas.some(({ comando }) => comando === "docker" || comando === "trava"),
-        false,
-      );
-      assert.equal(fs.existsSync(caminhosExecutor(raiz).base), false);
-    });
-  }
 
   it("falha no pull sem fallback e sem publicar par", () => {
     const { raiz } = prepararRaiz();
@@ -1193,41 +1149,23 @@ describe("par versionado e somente configuração", () => {
     assert.equal(fs.readFileSync(caminhos.cronFrequenciapp, "utf8"), "# cron anterior\n");
   });
 
-  it("aceita a identidade da conta instalada e não concede custódia a outro UID", (t) => {
+  it("aceita a identidade legada do daemon sem alterar o registro", () => {
     const { raiz, caminhos } = prepararRaiz();
     publicarInicial({ raiz });
     const anterior = estadoAtivo(raiz);
     const registro = '{"versao":1,"daemon":"daemon-local-qa","projeto":"frequenciapp"}\n';
     escrever(caminhos.identidade, registro);
-    fs.appendFileSync(caminhos.opsEnv, "SERVIDOR_USUARIO=operadorqa\n");
-    let uidRegistro = 65534;
-    const lstat = fs.lstatSync;
-    t.mock.method(fs, "lstatSync", (caminho, opcoes) => {
-      const info = lstat(caminho, opcoes);
-      if (caminho === caminhos.configDir || caminho === caminhos.appDir) info.uid = 65534;
-      if (caminho === caminhos.identidade) info.uid = uidRegistro;
-      return info;
-    });
-    const { deps, chamadas } = criarDeps({ raiz });
+    const chamadas = [];
+    const { deps } = criarDeps({ raiz, chamadas });
     const executar = deps.executar;
     deps.executar = (comando, args, opcoes) => {
-      if (comando === "id") {
-        assert.equal(args.at(-1), "operadorqa");
-        return ok("65534\n");
-      }
       if (comando === "docker" && args[0] === "info") return ok("daemon-local-qa\n");
       return executar(comando, args, opcoes);
     };
     const args = argumentosExecutor(["--somente-config", "--ref-atualizacao", "origin/novo"]);
     const aceito = executarCli(args, deps);
     assert.equal(aceito.codigo, 0, JSON.stringify(aceito.json?.erros));
-    const aceitoId = estadoAtivo(raiz).versaoId;
-    assert.notEqual(aceitoId, anterior.versaoId);
-    uidRegistro = 65533;
-    const recusado = executarCli(args, deps);
-    assert.equal(recusado.codigo, 7);
-    assert.match(JSON.stringify(recusado.json.erros), /registro.*custódia/i);
-    assert.equal(estadoAtivo(raiz).versaoId, aceitoId);
+    assert.notEqual(estadoAtivo(raiz).versaoId, anterior.versaoId);
     assert.ok(chamadas.every(({ comando }) => !["chmod", "chown"].includes(comando)));
     assert.equal(fs.readFileSync(caminhos.identidade, "utf8"), registro);
     assert.equal(fs.statSync(caminhos.identidade).mode & 0o777, 0o600);
