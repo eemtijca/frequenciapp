@@ -228,7 +228,7 @@ func executarQualificacao(ctx context.Context, ex Executor, cfg *config, context
 		erroSaida.Reset()
 		extras := []string{"POSTGRES_PASSWORD=" + senha}
 		if err := cfg.executarDockerQualificacao(ctx, ex, extras, &saida, &erroSaida,
-			"run", "-d", "--name", nomeBanco, "--label", rotuloQualificacao+"="+token,
+			"run", "-d", "--pull=never", "--name", nomeBanco, "--label", rotuloQualificacao+"="+token,
 			"--network", nomeRede, "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 			"--pids-limit", "64", "--cpus", "1", "--memory", "512m", "--user", "999:999",
 			"--tmpfs", "/var/lib/postgresql/data:rw,nosuid,nodev,noexec,uid=999,gid=999,mode=0700,size=256m",
@@ -257,7 +257,7 @@ func executarQualificacao(ctx context.Context, ex Executor, cfg *config, context
 			imagemCandidata = baseRepositorioImagem(contexto.preparado.Imagem.Referencia) + "@" + contexto.preparado.Imagem.Identidade
 		}
 		if _, err := rodarMigradorQualificacao(ctx, ex, cfg, &log, "base", imagemBase, nomeRede, nomeBanco, usuario, senha, banco, token); err != nil {
-			return novaEtapa("base", "A aplicação das migrações da revisão instalada falhou no ensaio.")
+			return etapaQualificacaoComPadrao("base", "A aplicação das migrações da revisão instalada falhou no ensaio.", err)
 		}
 		ledgerBase, err := consultarLedgerQualificacao(ctx, ex, cfg, nomeBanco, usuario, banco)
 		if err != nil {
@@ -267,7 +267,7 @@ func executarQualificacao(ctx context.Context, ex Executor, cfg *config, context
 			return err
 		}
 		if _, err := rodarMigradorQualificacao(ctx, ex, cfg, &log, "intervalo", imagemCandidata, nomeRede, nomeBanco, usuario, senha, banco, token); err != nil {
-			return novaEtapa("intervalo", "A aplicação das migrações da candidata falhou no ensaio.")
+			return etapaQualificacaoComPadrao("intervalo", "A aplicação das migrações da candidata falhou no ensaio.", err)
 		}
 		ledgerDepois, err := consultarLedgerQualificacao(ctx, ex, cfg, nomeBanco, usuario, banco)
 		if err != nil {
@@ -278,7 +278,7 @@ func executarQualificacao(ctx context.Context, ex Executor, cfg *config, context
 		}
 		resultadoIdempotente, err := rodarMigradorQualificacao(ctx, ex, cfg, &log, "idempotencia", imagemCandidata, nomeRede, nomeBanco, usuario, senha, banco, token)
 		if err != nil {
-			return novaEtapa("idempotencia", "A segunda aplicação das migrações da candidata falhou no ensaio.")
+			return etapaQualificacaoComPadrao("idempotencia", "A segunda aplicação das migrações da candidata falhou no ensaio.", err)
 		}
 		if !strings.Contains(resultadoIdempotente, "Banco já está na última revisão.") {
 			return novaEtapa("idempotencia", "A segunda aplicação da candidata não confirmou a base já atualizada.")
@@ -353,11 +353,23 @@ func aguardarPostgresQualificacao(ctx context.Context, ex Executor, cfg *config,
 	}
 }
 
+func etapaQualificacaoComPadrao(fase, mensagem string, err error) error {
+	if etapa, ok := err.(*etapaQualificacao); ok {
+		return etapa
+	}
+	return novaEtapa(fase, mensagem)
+}
+
 func rodarMigradorQualificacao(ctx context.Context, ex Executor, cfg *config, log *bytes.Buffer, fase, imagem, nomeRede, nomePg, usuario, senha, banco, token string) (string, error) {
+	if _, existe, err := cfg.inspecionarImagem(ctx, ex, imagem); err != nil {
+		return "", novaEtapa(fase, "Não foi possível conferir a imagem do migrador antes do ensaio.")
+	} else if !existe {
+		return "", novaEtapa(fase, "A imagem do migrador não está disponível localmente; a obtenção automática não é permitida.")
+	}
 	urlBanco := fmt.Sprintf("postgresql://%s:%s@%s:5432/%s?schema=public", usuario, senha, nomePg, banco)
 	var saida, erroSaida bytes.Buffer
 	err := cfg.executarDockerQualificacao(ctx, ex, []string{"DIRECT_URL=" + urlBanco}, &saida, &erroSaida,
-		"run", "--rm", "--label", rotuloQualificacao+"="+token,
+		"run", "--rm", "--pull=never", "--label", rotuloQualificacao+"="+token,
 		"--network", nomeRede, "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--user", "node", "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,mode=1777,size=16m",
 		"--entrypoint", "node", "--env", "DIRECT_URL", imagem, "/app/docker/app/migrar.mjs")

@@ -7,10 +7,12 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 type alvoRevisao struct {
@@ -35,6 +37,17 @@ type tagRelease struct {
 	Revisao string
 }
 
+func parseUidGit(valor string) (uint32, bool) {
+	if !regexUidGit.MatchString(valor) {
+		return 0, false
+	}
+	numero, err := strconv.ParseUint(valor, 10, 64)
+	if err != nil || numero > 4294967294 {
+		return 0, false
+	}
+	return uint32(numero), true
+}
+
 func ambienteGitComEuid(euid int) []string {
 	ambiente := []string{
 		"PATH=" + valorAmbiente("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"),
@@ -49,8 +62,8 @@ func ambienteGitComEuid(euid int) []string {
 		}
 	}
 	if euid == 0 {
-		if sudoUid, presente := os.LookupEnv("SUDO_UID"); presente && regexUidGit.MatchString(sudoUid) {
-			if numero, err := strconv.ParseUint(sudoUid, 10, 64); err == nil && numero <= 4294967294 {
+		if sudoUid, presente := os.LookupEnv("SUDO_UID"); presente {
+			if _, valido := parseUidGit(sudoUid); valido {
 				ambiente = append(ambiente, "SUDO_UID="+sudoUid)
 			}
 		}
@@ -77,10 +90,55 @@ type resultadoGit struct {
 	executou bool
 }
 
+func credencialOperacionalGit(diretorio string) (*syscall.Credential, bool) {
+	if os.Geteuid() != 0 {
+		return nil, false
+	}
+	info, err := os.Lstat(diretorio)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return nil, false
+	}
+	dono, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || dono.Uid == 0 {
+		return nil, false
+	}
+	uid := dono.Uid
+	if sudoUid, presente := os.LookupEnv("SUDO_UID"); presente {
+		informado, valido := parseUidGit(sudoUid)
+		if !valido || informado != uid {
+			return nil, false
+		}
+	}
+	gitInfo, err := os.Lstat(filepath.Join(diretorio, ".git"))
+	if err != nil {
+		return nil, false
+	}
+	gitDono, ok := gitInfo.Sys().(*syscall.Stat_t)
+	if !ok || gitDono.Uid != uid {
+		return nil, false
+	}
+	gid := dono.Gid
+	if sudoGid, presente := os.LookupEnv("SUDO_GID"); presente {
+		if informado, valido := parseUidGit(sudoGid); valido {
+			gid = informado
+		}
+	}
+	return &syscall.Credential{Uid: uid, Gid: gid, Groups: []uint32{gid}}, true
+}
+
 func rodarGit(ctx context.Context, diretorio string, args ...string) resultadoGit {
-	argumentos := append([]string{"-c", "safe.directory=" + diretorio, "-C", diretorio}, args...)
+	credencial, operacional := credencialOperacionalGit(diretorio)
+	argumentos := make([]string, 0, len(args)+4)
+	if !operacional {
+		argumentos = append(argumentos, "-c", "safe.directory="+diretorio)
+	}
+	argumentos = append(argumentos, "-C", diretorio)
+	argumentos = append(argumentos, args...)
 	comando := exec.CommandContext(ctx, "git", argumentos...)
 	comando.Env = ambienteGit()
+	if operacional {
+		comando.SysProcAttr = &syscall.SysProcAttr{Credential: credencial}
+	}
 	var saida, stderr bytes.Buffer
 	comando.Stdout = &saida
 	comando.Stderr = &stderr

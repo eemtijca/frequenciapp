@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 )
 
@@ -22,37 +23,38 @@ type imagemFalsa struct {
 }
 
 type executorAtualizacaoFalso struct {
-	mu                  sync.Mutex
-	chamadas            []Comando
-	composicaoJSON      string
-	hashCompose         string
-	dbID                string
-	appID               string
-	workerID            string
-	workerAtivo         bool
-	imagemIDAtual       string
-	imagemRefAtual      string
-	revisaoAtual        string
-	imagens             map[string]imagemFalsa
-	pullImagens         map[string]imagemFalsa
-	digests             map[string]string
-	pullFalha           map[string]bool
-	buildFalha          bool
-	buildIDs            map[string]string
-	revisaoBuild        string
-	ledgerVivo          []ledgerEntrada
-	ledgerQualificacao  []ledgerEntrada
-	baseLedger          []ledgerEntrada
-	intervalo           []ledgerEntrada
-	baseImagemID        string
-	execucoesCandidata  int
-	falharMigrador      string
-	containers          map[string]string
-	redes               map[string]string
-	contador            int
-	falhasProntidao     int
-	redeRespostaPerdida bool
-	falhaRemocaoRede    bool
+	mu                    sync.Mutex
+	chamadas              []Comando
+	composicaoJSON        string
+	hashCompose           string
+	dbID                  string
+	appID                 string
+	workerID              string
+	workerAtivo           bool
+	imagemIDAtual         string
+	imagemRefAtual        string
+	revisaoAtual          string
+	imagens               map[string]imagemFalsa
+	pullImagens           map[string]imagemFalsa
+	digests               map[string]string
+	pullFalha             map[string]bool
+	buildFalha            bool
+	buildIDs              map[string]string
+	revisaoBuild          string
+	ledgerVivo            []ledgerEntrada
+	ledgerQualificacao    []ledgerEntrada
+	baseLedger            []ledgerEntrada
+	intervalo             []ledgerEntrada
+	baseImagemID          string
+	execucoesCandidata    int
+	falharMigrador        string
+	containers            map[string]string
+	redes                 map[string]string
+	contador              int
+	falhasProntidao       int
+	redeRespostaPerdida   bool
+	falhaRemocaoRede      bool
+	removerImagemAposBase string
 }
 
 func novoExecutorAtualizacaoFalso() *executorAtualizacaoFalso {
@@ -231,6 +233,17 @@ func (e *executorAtualizacaoFalso) executarImagemInspectFalsa(c Comando) error {
 	referencia := c.Args[len(c.Args)-1]
 	imagem, ok := e.imagens[referencia]
 	if !ok {
+		for _, candidata := range e.imagens {
+			if candidata.id == referencia {
+				imagem, ok = candidata, true
+				break
+			}
+		}
+	}
+	if !ok && referencia == e.imagemIDAtual && e.revisaoAtual != "" {
+		imagem, ok = imagemFalsa{id: e.imagemIDAtual, revisao: e.revisaoAtual}, true
+	}
+	if !ok {
 		escreverErro(c, "Error response from daemon: No such image: "+referencia)
 		return errors.New("exit status 1")
 	}
@@ -369,6 +382,9 @@ func (e *executorAtualizacaoFalso) executarMigradorFalso(c Comando) error {
 	}
 	if imagem == e.baseImagemID {
 		e.ledgerQualificacao = append([]ledgerEntrada(nil), e.baseLedger...)
+		if e.removerImagemAposBase != "" {
+			delete(e.imagens, e.removerImagemAposBase)
+		}
 		return escreverSaida(c, "[migrar] Aplicada: base\n")
 	}
 	e.execucoesCandidata++
@@ -708,6 +724,11 @@ func TestPlanoEPreparoReleaseQualificado(t *testing.T) {
 	if !plano.LedgerVivoCompativel {
 		t.Fatalf("ledger compatível não reconhecido: %+v", plano)
 	}
+	for _, chamada := range ex.comandosCom("/app/docker/app/migrar.mjs") {
+		if !contemSequencia(chamada.Args, "--pull=never") {
+			t.Fatalf("migrador lançado sem --pull=never: %v", chamada.Args)
+		}
+	}
 	hashAnterior := *plano.PlanoHash
 	dadosEvidencia, err := os.ReadFile(caminhoEvid)
 	if err != nil {
@@ -725,6 +746,9 @@ func TestPlanoEPreparoReleaseQualificado(t *testing.T) {
 	plano = planoDeRespostaTeste(t, resp)
 	if plano.Qualificacao.Estado != "invalida" || plano.Aplicavel || plano.LedgerVivoCompativel || !contains(plano.Impedimentos, "ledger_incompativel") {
 		t.Fatalf("drift do ledger deveria invalidar a qualificação e impedir a aplicação: %+v", plano)
+	}
+	if plano.ProximaAcao != "" {
+		t.Fatalf("plano não deveria orientar qualificar com ledger incompatível: %s", plano.ProximaAcao)
 	}
 	if plano.PlanoHash == nil || *plano.PlanoHash == hashAnterior {
 		t.Fatal("drift do ledger deveria mudar o planoHash")
@@ -986,6 +1010,135 @@ func TestAmbienteGitPassaIdentidadeAutorizada(t *testing.T) {
 	}
 }
 
+func chownRecursivoTeste(t *testing.T, raiz string, uid, gid int) {
+	t.Helper()
+	if err := filepath.WalkDir(raiz, func(caminho string, _ os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		return os.Lchown(caminho, uid, gid)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func gitComoUidTeste(t *testing.T, uid, gid uint32, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "HOME=/tmp")
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		Credential: &syscall.Credential{Uid: uid, Gid: gid, Groups: []uint32{gid}},
+	}
+	saida, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s como uid %d: %v\n%s", strings.Join(args, " "), uid, err, saida)
+	}
+	return strings.TrimSpace(string(saida))
+}
+
+func TestPreparoGitOperaComoContaOperacional(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("exige root para trocar a identidade do processo Git")
+	}
+	const uid, gid = uint32(1000), uint32(1000)
+	t.Setenv("HOME", "/tmp")
+	base, err := os.MkdirTemp("", "qa-git-operacional-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	origem := filepath.Join(base, "origem")
+	remoto := filepath.Join(base, "remoto.git")
+	if err := os.MkdirAll(origem, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(remoto, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitTeste(t, origem, "init", "-b", "main")
+	gitTeste(t, origem, "config", "user.email", "qa@escola.exemplo")
+	gitTeste(t, origem, "config", "user.name", "QA")
+	escreverArquivoRepo(t, origem, "base.txt", "base\n")
+	gitTeste(t, origem, "add", ".")
+	gitTeste(t, origem, "commit", "-m", "base")
+	baseRev := gitTeste(t, origem, "rev-parse", "HEAD")
+	gitTeste(t, origem, "tag", "v1.0.0", baseRev)
+	escreverArquivoRepo(t, origem, "app.txt", "nova\n")
+	gitTeste(t, origem, "add", ".")
+	gitTeste(t, origem, "commit", "-m", "candidata")
+	candidata := gitTeste(t, origem, "rev-parse", "HEAD")
+	gitTeste(t, origem, "tag", "v1.1.0", candidata)
+	gitTeste(t, base, "init", "--bare", "remoto.git")
+	gitTeste(t, remoto, "symbolic-ref", "HEAD", "refs/heads/main")
+	gitTeste(t, origem, "remote", "add", "origin", "file://"+remoto)
+	gitTeste(t, origem, "push", "origin", "main", "--tags")
+	clone := filepath.Join(base, "clone")
+	gitTeste(t, base, "clone", "--depth", "1", "--branch", "main", "file://"+remoto, clone)
+	chownRecursivoTeste(t, base, int(uid), int(gid))
+	t.Setenv("SUDO_UID", "1001")
+	t.Setenv("SUDO_GID", "1000")
+	if _, ok := credencialOperacionalGit(clone); ok {
+		t.Fatal("identidade divergente do SUDO_UID foi aceita")
+	}
+	t.Setenv("SUDO_UID", "1000")
+	credencial, ok := credencialOperacionalGit(clone)
+	if !ok || credencial.Uid != uid || credencial.Gid != gid {
+		t.Fatalf("credencial operacional não conferida: %+v, %v", credencial, ok)
+	}
+	if err := os.Chown(filepath.Join(clone, ".git"), 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := credencialOperacionalGit(clone); ok {
+		t.Fatal("metadados Git de outra conta foram aceitos")
+	}
+	if err := os.Chown(filepath.Join(clone, ".git"), int(uid), int(gid)); err != nil {
+		t.Fatal(err)
+	}
+	fetched := filepath.Join(clone, ".git", "FETCH_HEAD")
+	_ = os.Remove(fetched)
+	cfg := &config{DiretorioCompose: clone, Atualizacao: atualizacaoConfig{ReferenciaMain: "origin/main"}}
+	if _, err := prepararFetchReferencias(context.Background(), cfg); err != nil {
+		t.Fatalf("preparo Git: %v", err)
+	}
+	info, err := os.Lstat(fetched)
+	if err != nil {
+		t.Fatalf("FETCH_HEAD ausente: %v", err)
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || stat.Uid != uid {
+		t.Fatalf("FETCH_HEAD pertence ao uid %d, esperava %d", stat.Uid, uid)
+	}
+	if gitTeste(t, clone, "rev-parse", "--is-shallow-repository") != "false" {
+		t.Fatal("preparo não materializou o histórico raso")
+	}
+	gitComoUidTeste(t, uid, gid, clone, "fetch", "origin")
+	estado := filepath.Join(base, "estado")
+	if err := os.Mkdir(estado, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfgEstado := &config{DiretorioCompose: clone, DiretorioEstado: estado}
+	fonte, limpar, err := cfgEstado.criarWorktree(context.Background(), candidata)
+	if err != nil {
+		t.Fatalf("worktree operacional: %v", err)
+	}
+	pai := filepath.Dir(fonte)
+	paiInfo, err := os.Lstat(pai)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paiStat, ok := paiInfo.Sys().(*syscall.Stat_t)
+	if !ok || paiStat.Uid != uid {
+		t.Fatalf("diretório da worktree pertence ao uid %d, esperava %d", paiStat.Uid, uid)
+	}
+	if _, err := os.Stat(filepath.Join(fonte, "app.txt")); err != nil {
+		t.Fatalf("worktree sem a revisão candidata: %v", err)
+	}
+	limpar()
+	if _, err := os.Lstat(pai); !os.IsNotExist(err) {
+		t.Fatalf("worktree temporária deixada: %v", err)
+	}
+}
+
 func TestPlanoReleaseComparaPontaRemotaDaMain(t *testing.T) {
 	a := criarAmbienteTeste(t)
 	base, _ := prepararRepoAtualizacao(t, a, "20261216000000_base")
@@ -1193,6 +1346,74 @@ func TestPlanoUsaImagemBackupEfetivaDoLauncher(t *testing.T) {
 	plano = planoDeRespostaTeste(t, resp)
 	if plano.Atual.ImagemBackup != "" || plano.Atual.ImagemBackupID != "" {
 		t.Fatalf("imagem derivada não pode ser apresentada como observada: %+v", plano.Atual)
+	}
+}
+
+func TestPlanoUsaServicoBackupEfetivoDosEnvFiles(t *testing.T) {
+	a := criarAmbienteTeste(t)
+	base, _ := prepararRepoAtualizacao(t, a, "20261216000000_base")
+	fixarRevisaoTeste(t, base)
+	candidato := criarCommitCandidato(t, a.Dir, "app.txt", "nova\n", "20261217000000_nova")
+	gitTeste(t, a.Dir, "tag", "v1.0.0", candidato)
+	gitTeste(t, a.Dir, "push", "origin", "main", "--tags")
+	gitTeste(t, a.Dir, "fetch", "origin")
+	configurarReleaseTeste(t, a, "ultima")
+	escreverTeste(t, a.CFG.ArquivoEnvCompose, "SERVIDOR_SERVICO_BACKUP_PLANILHAS=planilhas-app\n", 0o600)
+	escreverTeste(t, a.CFG.ArquivoEnvOperacao, "SERVIDOR_SERVICO_BACKUP_PLANILHAS=planilhas-escola\n", 0o600)
+	t.Setenv("ESTADO_DIR", t.TempDir())
+	t.Setenv("APP_IMAGEM_BACKUP", "")
+	t.Setenv("SERVIDOR_SERVICO_BACKUP_PLANILHAS", "planilhas-processo")
+	ex := novoExecutorAtualizacaoFalso()
+	ex.revisaoAtual = base
+	ex.imagemRefAtual = "exemplo/frequenciapp:main-atual"
+	ex.ledgerVivo = []ledgerEntrada{{Nome: "20261216000000_base", Checksum: hashBytes([]byte("SELECT 1;\n")), Concluida: true}}
+	ex.digests["exemplo/frequenciapp:1.0.0"] = "sha256:" + strings.Repeat("1", 64)
+	ex.digests["exemplo/frequenciapp-backup:1.0.0"] = "sha256:" + strings.Repeat("2", 64)
+	ex.composicaoJSON = `{"name":"frequenciapp-teste","services":{"db":{"image":"postgres:17-alpine"},"app":{"image":"exemplo/frequenciapp:main-atual","environment":{"MIGRAR_NA_PARTIDA":"false","DIRECT_URL":"postgresql://frequencia:senha@db:5432/frequencia?schema=public"}},"backup-planilhas":{"image":"exemplo/backup-planilhas:padrao"},"planilhas-app":{"image":"exemplo/backup-planilhas:app"},"planilhas-escola":{"image":"exemplo/backup-planilhas:escola"}}}`
+	idEscola := "sha256:" + strings.Repeat("9", 64)
+	ex.imagens["exemplo/backup-planilhas:escola"] = imagemFalsa{id: idEscola, revisao: base}
+	ex.imagens["exemplo/backup-planilhas:padrao"] = imagemFalsa{id: "sha256:" + strings.Repeat("8", 64), revisao: base}
+	ex.imagens["exemplo/backup-planilhas:app"] = imagemFalsa{id: "sha256:" + strings.Repeat("7", 64), revisao: base}
+	resp, err := comandoAtualizarPlano(t.Context(), ex, &opcoes{config: a.Caminho})
+	if err != nil {
+		t.Fatalf("plano com serviço efetivo de backup: %v", err)
+	}
+	plano := planoDeRespostaTeste(t, resp)
+	if plano.Atual.ImagemBackup != "exemplo/backup-planilhas:escola" || plano.Atual.ImagemBackupID != idEscola {
+		t.Fatalf("serviço efetivo de backup não observado: %+v", plano.Atual)
+	}
+}
+
+func TestQualificarRecusaImagemMigradorAusenteSemPull(t *testing.T) {
+	a, ex, base, digestApp := prepararAmbienteQualificacaoTeste(t)
+	candidataRef := "exemplo/frequenciapp@" + digestApp
+	ex.removerImagemAposBase = candidataRef
+	pullsAntes := ex.contarVerbo("pull")
+	chamadasAntes := len(ex.chamadas)
+	_, err := comandoAtualizarQualificar(t.Context(), ex, &opcoes{config: a.Caminho})
+	f := exigirFalhaTeste(t, err, codigoOperacional)
+	if f.motivo != "qualificacao_reprovada" {
+		t.Fatalf("motivo: %s", f.motivo)
+	}
+	if ex.contarVerbo("pull") != pullsAntes+1 {
+		t.Fatal("imagem do migrador ausente provocou obtenção implícita")
+	}
+	for _, chamada := range ex.chamadas[chamadasAntes:] {
+		if len(chamada.Args) > 0 && chamada.Args[0] == "pull" && chamada.Args[len(chamada.Args)-1] == candidataRef {
+			t.Fatal("a imagem candidata foi baixada ao qualificar sem estar no cache")
+		}
+	}
+	for _, chamada := range ex.comandosCom("/app/docker/app/migrar.mjs") {
+		if !contemSequencia(chamada.Args, "--pull=never") {
+			t.Fatalf("migrador lançado sem --pull=never: %v", chamada.Args)
+		}
+	}
+	var evidencia evidenciaQualificacao
+	if _, err := lerJSONPrivado(caminhoEvidenciaQualificacao(a.CFG, base, digestApp), limiteManifestoBytes, &evidencia); err != nil {
+		t.Fatal(err)
+	}
+	if evidencia.Estado != "reprovada" || evidencia.Motivo != "intervalo" {
+		t.Fatalf("evidência inesperada: %+v", evidencia)
 	}
 }
 
@@ -1419,6 +1640,12 @@ func TestDestinoMigracaoConferido(t *testing.T) {
 		},
 		"schema repetido": {
 			"DIRECT_URL": "postgresql://frequencia:senha@db:5432/frequencia?schema=public&schema=escola",
+		},
+		"schema com separador rejeitado": {
+			"DIRECT_URL": "postgresql://frequencia:senha@db:5432/frequencia?schema=escola;turma",
+		},
+		"schema público com separador rejeitado": {
+			"DIRECT_URL": "postgresql://frequencia:senha@db:5432/frequencia?schema=public;turma",
 		},
 		"host divergente":    {"DIRECT_URL": "postgresql://frequencia:senha@outro:5432/frequencia"},
 		"banco divergente":   {"DIRECT_URL": "postgresql://frequencia:senha@db:5432/outro"},

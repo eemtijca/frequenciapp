@@ -507,6 +507,9 @@ func proximaAcaoPlano(plano *planoAtualizacao) string {
 	if plano.PreparacaoNecessaria || plano.MigracoesDesconhecidas {
 		return "atualizar preparar"
 	}
+	if !plano.LedgerVivoCompativel {
+		return ""
+	}
 	if plano.Qualificacao.Exigida && plano.Qualificacao.Estado != "aprovada" {
 		return "atualizar qualificar"
 	}

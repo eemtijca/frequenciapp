@@ -79,7 +79,7 @@ func lerSeletoresLauncher(caminho string, valores map[string]string) {
 			continue
 		}
 		chave := linha[:indice]
-		if chave != "APP_IMAGEM_BACKUP" && chave != "ESTADO_DIR" {
+		if chave != "APP_IMAGEM_BACKUP" && chave != "ESTADO_DIR" && chave != "SERVIDOR_SERVICO_BACKUP_PLANILHAS" {
 			continue
 		}
 		valor := linha[indice+1:]
@@ -134,15 +134,20 @@ func lerImagemBackupEstado(estadoDir string) (string, bool) {
 	return estado.ImagemBackup, true
 }
 
-func (c *config) overrideImagemBackupLauncher() (string, bool) {
+func (c *config) seletoresLauncher() map[string]string {
 	valores := make(map[string]string)
-	for _, chave := range []string{"APP_IMAGEM_BACKUP", "ESTADO_DIR"} {
-		if valor, presente := os.LookupEnv(chave); presente {
+	for _, chave := range []string{"APP_IMAGEM_BACKUP", "ESTADO_DIR", "SERVIDOR_SERVICO_BACKUP_PLANILHAS"} {
+		if valor, presente := os.LookupEnv(chave); presente && valor != "" {
 			valores[chave] = valor
 		}
 	}
 	lerSeletoresLauncher(c.ArquivoEnvCompose, valores)
 	lerSeletoresLauncher(c.ArquivoEnvOperacao, valores)
+	return valores
+}
+
+func (c *config) overrideImagemBackupLauncher() (string, bool) {
+	valores := c.seletoresLauncher()
 	override := valores["APP_IMAGEM_BACKUP"]
 	if override != "" {
 		if referenciaImagemValida(override) {
@@ -162,9 +167,25 @@ func (c *config) overrideImagemBackupLauncher() (string, bool) {
 	return lerImagemBackupEstado(c.DiretorioEstado)
 }
 
+func (c *config) servicoBackupLauncher() string {
+	valores := c.seletoresLauncher()
+	servico, presente := valores["SERVIDOR_SERVICO_BACKUP_PLANILHAS"]
+	if !presente {
+		return servicoBackupAtualizacao
+	}
+	if !regexServico.MatchString(servico) {
+		return ""
+	}
+	return servico
+}
+
 func (c *config) referenciaImagemBackupAtual(ctx context.Context, ex Executor) (string, error) {
 	override, observavel := c.overrideImagemBackupLauncher()
 	if !observavel {
+		return "", nil
+	}
+	servicoBackup := c.servicoBackupLauncher()
+	if servicoBackup == "" {
 		return "", nil
 	}
 	var extras []string
@@ -179,7 +200,7 @@ func (c *config) referenciaImagemBackupAtual(ctx context.Context, ex Executor) (
 	if err := json.Unmarshal(saida.Bytes(), &modelo); err != nil {
 		return "", nil
 	}
-	servico, existe := modelo.Services[servicoBackupAtualizacao]
+	servico, existe := modelo.Services[servicoBackup]
 	if !existe {
 		return "", nil
 	}
@@ -466,13 +487,24 @@ func (c *config) construirImagem(ctx context.Context, ex Executor, args ...strin
 }
 
 func (c *config) criarWorktree(ctx context.Context, revisao string) (string, func(), error) {
-	pai, err := os.MkdirTemp(c.DiretorioEstado, "preparacao-")
+	base := c.DiretorioEstado
+	credencial, operacional := credencialOperacionalGit(c.DiretorioCompose)
+	if operacional {
+		base = os.TempDir()
+	}
+	pai, err := os.MkdirTemp(base, "preparacao-")
 	if err != nil {
 		return "", nil, novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível preparar o diretório temporário da candidata.")
 	}
 	if err := os.Chmod(pai, 0o700); err != nil {
 		_ = os.RemoveAll(pai)
 		return "", nil, novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível ajustar o modo do diretório temporário.")
+	}
+	if operacional {
+		if err := os.Chown(pai, int(credencial.Uid), int(credencial.Gid)); err != nil {
+			_ = os.RemoveAll(pai)
+			return "", nil, novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível entregar o diretório temporário à conta operacional.")
+		}
 	}
 	fonte := filepath.Join(pai, "fonte")
 	if resultado := rodarGit(ctx, c.DiretorioCompose, "worktree", "add", "--detach", "--quiet", fonte, revisao); resultado.err != nil {
@@ -622,7 +654,11 @@ func schemaEfetivoMigrador(ambiente map[string]string, conexao *url.URL) (string
 		}
 		return valor, true
 	}
-	schemas := conexao.Query()["schema"]
+	valores, err := url.ParseQuery(conexao.RawQuery)
+	if err != nil {
+		return "", false
+	}
+	schemas := valores["schema"]
 	if len(schemas) > 1 {
 		return "", false
 	}
