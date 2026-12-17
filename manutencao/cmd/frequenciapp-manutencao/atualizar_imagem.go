@@ -506,7 +506,7 @@ func (c *config) destinoMigracaoConferido() bool {
 	if err != nil || (conexao.Scheme != "postgres" && conexao.Scheme != "postgresql") {
 		return false
 	}
-	if conexao.Hostname() != c.ServicoBanco {
+	if !strings.EqualFold(conexao.Hostname(), c.ServicoBanco) {
 		return false
 	}
 	if porta := conexao.Port(); porta != "" && porta != "5432" {
@@ -518,6 +518,13 @@ func (c *config) destinoMigracaoConferido() bool {
 	if strings.TrimPrefix(conexao.Path, "/") != c.NomeBanco {
 		return false
 	}
-	schema := conexao.Query().Get("schema")
+	schemas := conexao.Query()["schema"]
+	if len(schemas) > 1 {
+		return false
+	}
+	schema := ""
+	if len(schemas) == 1 {
+		schema = schemas[0]
+	}
 	return schema == "" || schema == "public"
 }

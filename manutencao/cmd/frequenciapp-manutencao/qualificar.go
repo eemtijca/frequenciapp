@@ -177,8 +177,9 @@ func executarQualificacao(ctx context.Context, ex Executor, cfg *config, context
 			}
 		}
 		if redeCriada {
-			if err := cfg.executarDockerQualificacao(ctxLimpeza, ex, nil, io.Discard, &stderr, "network", "rm", nomeRede); err != nil {
-				texto := strings.ToLower(stderr.String())
+			var stderrRede bytes.Buffer
+			if err := cfg.executarDockerQualificacao(ctxLimpeza, ex, nil, io.Discard, &stderrRede, "network", "rm", nomeRede); err != nil {
+				texto := strings.ToLower(stderrRede.String())
 				if !strings.Contains(texto, "not found") && !strings.Contains(texto, "no such network") {
 					problemas = append(problemas, "não foi possível remover a rede do ensaio")
 				}
