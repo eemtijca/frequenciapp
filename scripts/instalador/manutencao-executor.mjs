@@ -589,23 +589,30 @@ function destinatarioGpg(ctx, base, ambiente) {
   return destinatario;
 }
 
-function montarCifra(ctx, ambiente, base) {
-  let tipo = "";
-  if (campoExplicitado(ctx, "criptografia")) {
-    tipo = String(valorConfiguracao(ctx, "criptografia", "")).trim();
-  } else if (base?.cifra && typeof base.cifra.tipo === "string" && base.cifra.tipo) {
-    tipo = base.cifra.tipo;
-  } else {
-    tipo =
-      valorEnv(ambiente, "BACKUP_CRIPTOGRAFIA", "") ||
-      String(valorConfiguracao(ctx, "criptografia", "gpg"));
-  }
+function validarTipoCriptografia(tipo) {
   if (!["age", "gpg"].includes(tipo)) {
     throw erroExecutor(
       "A criptografia do backup precisa ser age ou gpg.",
       "Confira BACKUP_CRIPTOGRAFIA e --criptografia antes de repetir.",
     );
   }
+  return tipo;
+}
+
+function montarCifra(ctx, ambiente, base) {
+  let tipo = "";
+  const legado = valorEnv(ambiente, "BACKUP_CRIPTOGRAFIA", "");
+  if (campoExplicitado(ctx, "criptografia")) {
+    tipo = String(valorConfiguracao(ctx, "criptografia", "")).trim();
+  } else {
+    if (legado) validarTipoCriptografia(legado);
+    if (base?.cifra && typeof base.cifra.tipo === "string" && base.cifra.tipo) {
+      tipo = base.cifra.tipo;
+    } else {
+      tipo = legado || String(valorConfiguracao(ctx, "criptografia", "gpg"));
+    }
+  }
+  validarTipoCriptografia(tipo);
   if (tipo === "age") {
     return { tipo, destinatario: destinatarioAge(ctx, base, ambiente) };
   }

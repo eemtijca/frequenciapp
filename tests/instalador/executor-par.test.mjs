@@ -977,6 +977,28 @@ describe("configuração pt-BR do executor", () => {
     ]);
   });
 
+  it("recusa cifra legada declarada inválida no reuso sem publicar nova versão", () => {
+    const cron = "# cron anterior sintético\n";
+    const { raiz, caminhos } = prepararRaiz({ cron });
+    publicarInicial({ raiz });
+    const ativo = estadoAtivo(raiz);
+    fs.appendFileSync(caminhos.opsEnv, "BACKUP_CRIPTOGRAFIA='age '\n");
+    const { deps, chamadas } = criarDeps({ raiz });
+    const resultado = executarCli(
+      argumentosExecutor(["--somente-config", "--ref-atualizacao", "origin/novo"]),
+      deps,
+    );
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /criptografia/);
+    assert.equal(
+      chamadas.some(({ comando }) => ["docker", "trava"].includes(comando)),
+      false,
+    );
+    assert.equal(estadoAtivo(raiz).versaoId, ativo.versaoId);
+    assert.deepEqual(fs.readdirSync(ativo.caminhos.versoes), [ativo.versaoId]);
+    assert.equal(fs.readFileSync(caminhos.cronFrequenciapp, "utf8"), cron);
+  });
+
   it("mantém a seleção literal do Compose e as recusas do produtor legado", () => {
     const arquivos = [
       "compose.yml",
