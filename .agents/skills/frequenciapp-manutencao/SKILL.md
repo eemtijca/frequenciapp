@@ -81,7 +81,9 @@ frequenciapp-manutencao atualizar preparar --config CAMINHO --json
 `preparar` adquire a trava, materializa a imagem candidata e grava o último
 candidato em `diretorioEstado/atualizacao-preparado.json`, modo `0600`. As
 escritas Git no checkout usam a conta operacional dona do checkout e de
-`.git`, conferida antes da execução. No canal `release`, baixa exatamente o
+`.git`, conferida antes da execução, mesmo quando a conta administrativa é
+outra; se a autoridade não puder ser confirmada, a escrita é recusada em vez
+de usar root. No canal `release`, baixa exatamente o
 resumo de imagem resolvido no registro e confere a revisão. No canal `main`,
 faz o `fetch`, materializa uma worktree temporária do commit candidato e
 constrói as imagens do app e do backup. Em checkout raso, o `fetch` completa o
