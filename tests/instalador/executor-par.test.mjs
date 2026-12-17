@@ -740,6 +740,49 @@ describe("configuração pt-BR do executor", () => {
     });
   }
 
+  for (const chave of ["BACKUP_BANCO_DIR", "BACKUP_DIR"]) {
+    it(`recusa a grafia inacessível de ${chave} no preparo e no reuso`, () => {
+      const cron = "# cron anterior sintético\n";
+      const { raiz, caminhos } = prepararRaiz({ cron, ops: ["BACKUP_REMOTO="] });
+      const direto = chave === "BACKUP_BANCO_DIR";
+      const base = caminhos.backupDir;
+      const raizLonga = `${base}${"/".repeat(4095 - Buffer.byteLength(base))}`;
+      const inacessivel = direto ? `${raizLonga}banco` : raizLonga;
+      const equivalente = direto ? `${base}//./banco` : `${base}//.`;
+      assert.equal(fs.statSync(raizLonga).isDirectory(), true);
+      assert.throws(() => fs.statSync(direto ? inacessivel : `${inacessivel}/banco`), {
+        code: "ENAMETOOLONG",
+      });
+      assert.equal(
+        fs.statSync(direto ? equivalente : `${equivalente}/banco`).ino,
+        fs.statSync(caminhos.backupBancoDir).ino,
+      );
+
+      let versaoAnterior;
+      for (const extras of [[], ["--somente-config"]]) {
+        fs.appendFileSync(caminhos.opsEnv, `BACKUP_BANCO_DIR=\n${chave}='${inacessivel}'\n`);
+        const { deps, chamadas } = criarDeps({ raiz });
+        const recusado = executarCli(argumentosExecutor(extras), deps);
+        assert.equal(recusado.codigo, 7);
+        assert.match(JSON.stringify(recusado.json.erros), /diretório de backup/);
+        assert.equal(
+          chamadas.some(({ comando }) => ["docker", "trava"].includes(comando)),
+          false,
+        );
+        if (versaoAnterior) assert.equal(estadoAtivo(raiz).versaoId, versaoAnterior);
+        else assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+        assert.equal(fs.readFileSync(caminhos.cronFrequenciapp, "utf8"), cron);
+
+        fs.appendFileSync(caminhos.opsEnv, `${chave}='${equivalente}'\n`);
+        publicarInicial({ raiz, extras });
+        const ativo = estadoAtivo(raiz);
+        assert.equal(ativo.config.diretorioBackup, caminhos.backupBancoDir);
+        if (versaoAnterior) assert.equal(ativo.versaoId, versaoAnterior);
+        versaoAnterior = ativo.versaoId;
+      }
+    });
+  }
+
   it("preserva os caminhos efetivos do Compose e do rclone na publicação e no reuso", () => {
     const adicional = "compose.local.yml ";
     const arquivos = ["compose.yml", "compose.local.yml", adicional];
@@ -842,6 +885,66 @@ describe("configuração pt-BR do executor", () => {
       assert.deepEqual(chamadas, []);
       assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
     }
+  });
+
+  it("recusa arquivo explícito do rclone inacessível sem destino remoto", () => {
+    const cron = "# cron anterior sintético\n";
+    const { raiz, caminhos } = prepararRaiz({
+      cron,
+      ops: ["BACKUP_REMOTO=", "BACKUP_RCLONE_CONFIG="],
+    });
+    const arquivo = path.join(caminhos.configDir, "rclone.conf ");
+    escrever(arquivo, "[destino]\ntype = local\n");
+    for (const [grafia, code] of [
+      [`${arquivo}/.`, "ENOTDIR"],
+      [`${caminhos.configDir}${"/".repeat(4096)}rclone.conf `, "ENAMETOOLONG"],
+    ]) {
+      assert.throws(() => fs.statSync(grafia), { code });
+      const { deps, chamadas } = criarDeps({ raiz });
+      const recusado = executarCli(argumentosExecutor(["--config-rclone", grafia]), deps);
+      assert.equal(recusado.codigo, 7);
+      assert.match(JSON.stringify(recusado.json.erros), /custódia/);
+      assert.deepEqual(chamadas, []);
+      assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+      assert.equal(fs.readFileSync(caminhos.cronFrequenciapp, "utf8"), cron);
+    }
+
+    const semArquivo = publicarInicial({ raiz });
+    assert.equal(estadoAtivo(raiz).config.arquivoRclone, "");
+    const equivalente = `${caminhos.configDir}//./rclone.conf `;
+    const comArquivo = publicarInicial({
+      raiz,
+      extras: ["--somente-config", "--config-rclone", equivalente],
+    });
+    assert.equal(estadoAtivo(raiz).config.arquivoRclone, arquivo);
+    assert.equal(
+      [...semArquivo.chamadas, ...comArquivo.chamadas].some(({ comando }) => comando === "rclone"),
+      false,
+    );
+    assert.equal(fs.readFileSync(caminhos.cronFrequenciapp, "utf8"), cron);
+  });
+
+  it("recusa arquivo herdado do rclone inacessível sem destino remoto", () => {
+    const cron = "# cron anterior sintético\n";
+    const { raiz, caminhos } = prepararRaiz({ cron, ops: ["BACKUP_REMOTO="] });
+    const configuracao = montarConfiguracaoManutencao(opcoesContextoConfiguracao(raiz, caminhos), {
+      base: null,
+    });
+    const grafia = `${configuracao.arquivoRclone}/.`;
+    assert.throws(() => fs.statSync(grafia), { code: "ENOTDIR" });
+    const anterior = criarParAtivoSintetico(raiz, {
+      configuracao: { ...configuracao, arquivoRclone: grafia },
+    });
+    const { deps, chamadas } = criarDeps({ raiz });
+    const recusado = executarCli(argumentosExecutor(["--somente-config"]), deps);
+    assert.equal(recusado.codigo, 7);
+    assert.match(JSON.stringify(recusado.json.erros), /custódia/);
+    assert.deepEqual(chamadas, []);
+    const ativo = estadoAtivo(raiz);
+    assert.equal(ativo.versaoId, anterior.versaoId);
+    assert.equal(ativo.config.arquivoRclone, grafia);
+    assert.deepEqual(fs.readdirSync(ativo.caminhos.versoes), [anterior.versaoId]);
+    assert.equal(fs.readFileSync(caminhos.cronFrequenciapp, "utf8"), cron);
   });
 
   it("usa o proxy padrão do legado quando o ambiente não escolhe a sobreposição", () => {

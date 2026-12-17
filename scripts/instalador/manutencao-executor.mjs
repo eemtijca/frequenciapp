@@ -799,13 +799,15 @@ function valorCaminhoAbsoluto(valor, rotulo) {
   return valor;
 }
 
+function normalizarCaminhoExistente(caminho) {
+  const normalizado = path.resolve(caminho);
+  // A grafia original precisa resolver no sistema de arquivos antes de encurtar o caminho.
+  return normalizado !== caminho && fs.existsSync(caminho) ? normalizado : caminho;
+}
+
 function normalizarCaminhoRclone(valor) {
   if (valor === "") return "";
-  const caminho = valorCaminhoAbsoluto(valor, "arquivoRclone");
-  const normalizado = path.normalize(caminho);
-  // A grafia original precisa resolver no sistema de arquivos antes de encurtar o caminho.
-  if (normalizado !== caminho && fs.existsSync(caminho)) return normalizado;
-  return caminho;
+  return normalizarCaminhoExistente(valorCaminhoAbsoluto(valor, "arquivoRclone"));
 }
 
 function alvoBackupLegado(ctx, env) {
@@ -854,11 +856,11 @@ function alvoBackupLegado(ctx, env) {
 function diretorioBackupLegadoEfetivo(ctx, env) {
   const backupBancoLegado = env.get("BACKUP_BANCO_DIR");
   if (backupBancoLegado) {
-    return path.resolve(valorCaminhoAbsoluto(backupBancoLegado, "BACKUP_BANCO_DIR"));
+    return normalizarCaminhoExistente(valorCaminhoAbsoluto(backupBancoLegado, "BACKUP_BANCO_DIR"));
   }
   const backupLegado = env.get("BACKUP_DIR");
   if (backupLegado !== undefined) {
-    return path.join(valorCaminhoAbsoluto(backupLegado, "BACKUP_DIR"), "banco");
+    return normalizarCaminhoExistente(`${valorCaminhoAbsoluto(backupLegado, "BACKUP_DIR")}/banco`);
   }
   return path.resolve(ctx.caminhos.backupBancoDir);
 }
@@ -979,7 +981,9 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
   }
   const backupLegadoEfetivo = diretorioBackupLegadoEfetivo(ctx, env);
   const backupBase = baseObjeto.diretorioBackup
-    ? path.resolve(valorCaminhoAbsoluto(baseObjeto.diretorioBackup, "diretorioBackup"))
+    ? normalizarCaminhoExistente(
+        valorCaminhoAbsoluto(baseObjeto.diretorioBackup, "diretorioBackup"),
+      )
     : "";
   if (backupBase && backupBase !== backupLegadoEfetivo) {
     throw erroExecutor(
@@ -1041,6 +1045,9 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
   }
   const cifra = montarCifra(ctx, env, baseObjeto);
   conferirPoliticaRemota(ctx, env, remoto, arquivoRclone);
+  if (!remoto && arquivoRclone) {
+    arquivoCustodiado(ctx, arquivoRclone, "O arquivo do rclone");
+  }
 
   const caminhoTrava = baseObjeto.caminhoTrava
     ? valorCaminhoAbsoluto(baseObjeto.caminhoTrava, "caminhoTrava")

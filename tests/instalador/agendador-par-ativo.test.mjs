@@ -425,6 +425,37 @@ describe("agendador com estágio par-ativo", () => {
     );
   });
 
+  for (const chave of ["BACKUP_BANCO_DIR", "BACKUP_DIR"]) {
+    it(`preserva o cron quando a grafia de ${chave} é inacessível`, () => {
+      const { raiz, caminhos } = prepararRaiz();
+      const par = criarParAtivo(raiz);
+      const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+      const seletor = fs.readlinkSync(par.caminhos.atual);
+      const anterior = "# cron anterior sintético\n";
+      escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+      const base = caminhos.backupDir;
+      const direto = chave === "BACKUP_BANCO_DIR";
+      const raizLonga = `${base}${"/".repeat(4096)}`;
+      const inacessivel = direto ? `${raizLonga}banco` : raizLonga;
+      assert.throws(() => fs.statSync(direto ? inacessivel : `${inacessivel}/banco`), {
+        code: "ENAMETOOLONG",
+      });
+      fs.appendFileSync(caminhos.opsEnv, `BACKUP_BANCO_DIR=\n${chave}='${inacessivel}'\n`);
+      assert.throws(() => agendador.executar(ctx), /par ativo diverge do destino/);
+      assert.equal(lerCron(raiz), anterior);
+      assert.equal(fs.readlinkSync(par.caminhos.atual), seletor);
+      assert.equal(
+        chamadas.some(({ comando }) => comando === par.binario),
+        false,
+      );
+
+      const equivalente = direto ? `${base}//./banco` : `${base}//.`;
+      fs.appendFileSync(caminhos.opsEnv, `${chave}='${equivalente}'\n`);
+      assert.equal(agendador.executar(ctx).detalhes.backup, "executor");
+      assert.match(lerCron(raiz), /\/atual\/frequenciapp-manutencao" backup /);
+    });
+  }
+
   for (const chave of ["COMPOSE_ARQUIVOS", "BACKUP_RCLONE_CONFIG", "BACKUP_REMOTO"]) {
     it(`recusa ${chave} divergente antes de gravar o cron`, () => {
       const { raiz, caminhos } = prepararRaiz();
