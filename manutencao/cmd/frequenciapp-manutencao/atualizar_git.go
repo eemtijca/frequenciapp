@@ -162,6 +162,10 @@ func executarGit(ctx context.Context, diretorio string, credencial *syscall.Cred
 }
 
 func rodarGit(ctx context.Context, diretorio string, args ...string) resultadoGit {
+	credencial, err := confirmarIdentidadeGit(diretorio)
+	if err == nil {
+		return executarGit(ctx, diretorio, credencial, false, args...)
+	}
 	return executarGit(ctx, diretorio, nil, true, args...)
 }
 

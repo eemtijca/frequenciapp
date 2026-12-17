@@ -1104,6 +1104,31 @@ func TestPreparoGitOperaComoContaOperacional(t *testing.T) {
 	} else if _, ok := credencialOperacionalGit(clone); ok {
 		t.Fatal("troca de credencial foi tentada sem root")
 	}
+	if raiz {
+		cfgDescoberta := &config{DiretorioCompose: clone, Atualizacao: atualizacaoConfig{Canal: "main", Release: "ultima", ReferenciaMain: "origin/main"}}
+		alvo, err := resolverRevisaoAlvo(context.Background(), cfgDescoberta)
+		if err != nil || alvo.Revisao != candidata {
+			t.Fatalf("descoberta com a conta operacional: %+v, %v", alvo, err)
+		}
+		if _, err := os.Lstat(fetched); !os.IsNotExist(err) {
+			t.Fatalf("descoberta criou FETCH_HEAD: %v", err)
+		}
+		if err := os.Mkdir(filepath.Join(base, "privado"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		remotoPrivado := filepath.Join(base, "privado", "remoto.git")
+		if saida, err := exec.Command("cp", "-a", remoto, remotoPrivado).CombinedOutput(); err != nil {
+			t.Fatalf("cópia do remoto privado: %v\n%s", err, saida)
+		}
+		chownRecursivoTeste(t, remotoPrivado, 0, 0)
+		clonePrivado := filepath.Join(base, "clone-privado")
+		gitTeste(t, base, "clone", "file://"+remotoPrivado, clonePrivado)
+		chownRecursivoTeste(t, clonePrivado, int(uid), int(gid))
+		cfgPrivada := &config{DiretorioCompose: clonePrivado, Atualizacao: atualizacaoConfig{Canal: "main", Release: "ultima", ReferenciaMain: "origin/main"}}
+		if _, err := resolverRevisaoAlvo(context.Background(), cfgPrivada); err == nil {
+			t.Fatal("descoberta resolveu candidata de origem inacessível à conta operacional")
+		}
+	}
 	cfg := &config{DiretorioCompose: clone, Atualizacao: atualizacaoConfig{ReferenciaMain: "origin/main"}}
 	if _, err := prepararFetchReferencias(context.Background(), cfg); err != nil {
 		t.Fatalf("preparo Git: %v", err)
