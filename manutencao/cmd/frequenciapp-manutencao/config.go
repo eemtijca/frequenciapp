@@ -36,6 +36,7 @@ type config struct {
 	arquivosComposeResolvidos []string
 	caminhoConfig             string
 	alvoBanco                 string
+	modeloCompose             *modeloCompose
 	tentativaBanco            *tentativaBanco
 }
 

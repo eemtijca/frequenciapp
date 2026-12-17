@@ -1,4 +1,4 @@
-// Situação somente leitura dos conjuntos locais e da configuração.
+// Situação somente leitura dos conjuntos, da configuração e do candidato preparado.
 package main
 
 import (
@@ -101,6 +101,10 @@ func comandoSituacao(op *opcoes) (resposta, error) {
 		dados["ultimoConfirmado"] = ultimoConfirmado
 	}
 	mensagem := montarMensagemSituacao(cfg, conjuntos, ultimo, ultimoDisponivel, confirmacoes, total, disponiveis, incompletos)
+	if preparado := lerCandidatoPreparado(cfg); preparado != nil {
+		dados["atualizacaoPreparada"] = preparado
+		mensagem += fmt.Sprintf("\nCandidato preparado: %s, canal %s.", resumirRevisao(preparado.Revisao), preparado.Canal)
+	}
 	if pendencia := verificarPendencia(cfg); pendencia != nil {
 		dados["pendencia"] = pendencia.dados["pendencia"]
 		mensagem += "\n" + pendencia.mensagem

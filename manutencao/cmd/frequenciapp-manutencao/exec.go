@@ -432,16 +432,25 @@ func classificarErroCompose(err error, stderr, mensagemConfig string) error {
 	return novaFalha(codigoUso, "configuracao_invalida", mensagemConfig)
 }
 
+type servicoCompose struct {
+	Image       string         `json:"image"`
+	Environment map[string]any `json:"environment"`
+	Profiles    []string       `json:"profiles"`
+}
+
+type modeloCompose struct {
+	Nome     string                    `json:"name"`
+	Services map[string]servicoCompose `json:"services"`
+}
+
 func (c *config) validarCompose(ctx context.Context, ex Executor) error {
 	c.alvoBanco = ""
+	c.modeloCompose = nil
 	var modeloBuf, stderr bytes.Buffer
 	if err := c.executarCompose(ctx, ex, nil, &modeloBuf, &stderr, "config", "--format", "json"); err != nil {
 		return classificarErroCompose(err, stderr.String(), "A configuração do Compose não é válida.")
 	}
-	var modelo struct {
-		Nome     string                     `json:"name"`
-		Services map[string]json.RawMessage `json:"services"`
-	}
+	var modelo modeloCompose
 	if err := json.Unmarshal(modeloBuf.Bytes(), &modelo); err != nil {
 		return novaFalha(codigoUso, "configuracao_invalida", "A configuração renderizada do Compose não é um JSON válido.")
 	}
@@ -451,6 +460,7 @@ func (c *config) validarCompose(ctx context.Context, ex Executor) error {
 	if _, existe := modelo.Services[c.ServicoBanco]; !existe {
 		return novaFalha(codigoUso, "servico_ausente", fmt.Sprintf("O serviço %s não existe no Compose efetivo.", c.ServicoBanco))
 	}
+	c.modeloCompose = &modelo
 	var hashBuf, hashErr bytes.Buffer
 	if err := c.executarCompose(ctx, ex, nil, &hashBuf, &hashErr, "config", "--hash", c.ServicoBanco); err != nil {
 		return classificarErroCompose(err, hashErr.String(), "Não foi possível calcular o hash do Compose efetivo.")

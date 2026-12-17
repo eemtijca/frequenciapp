@@ -4,7 +4,7 @@ package main
 import "fmt"
 
 func comandosDisponiveis() []string {
-	return []string{"situacao", "backup", "verificar", "confirmar-remoto", "restaurar", "validar-config", "versao"}
+	return []string{"situacao", "backup", "verificar", "confirmar-remoto", "restaurar", "atualizar", "validar-config", "versao"}
 }
 
 func ajudaComando(comando string) string {
@@ -69,9 +69,19 @@ Uso:
   frequenciapp-manutencao versao [--json]
 `
 	case "atualizar":
-		return "A atualização será publicada na etapa seguinte da manutenção.\n"
+		return `Consulta o plano de atualização, prepara a imagem candidata e qualifica migrações.
+
+Uso:
+  frequenciapp-manutencao atualizar [plano] [--config P] [--json]
+  frequenciapp-manutencao atualizar preparar [--config P] [--json]
+  frequenciapp-manutencao atualizar qualificar [--config P] [--json]
+
+O plano é somente leitura: não busca referências Git, não constrói nem baixa imagens e não escreve estado. Sem a imagem candidata preparada, devolve preparacaoNecessaria e planoHash nulo.
+Preparar materializa a imagem exata no daemon, e qualificar executa o intervalo de migrações em PostgreSQL 17 descartável e grava a evidência local ligada ao resumo da imagem e ao histórico do banco.
+Aplicação, automação e conciliação entram na etapa seguinte.
+`
 	default:
-		return fmt.Sprintf(`frequenciapp-manutencao: backup e restauração do banco.
+		return fmt.Sprintf(`frequenciapp-manutencao: backup, restauração e atualização do banco.
 
 Comandos:
   situacao          Mostra o último conjunto e a configuração.
@@ -79,6 +89,7 @@ Comandos:
   verificar         Confere um conjunto local ou remoto.
   confirmar-remoto  Grava a confirmação de uma cópia remota conferida.
   restaurar         Restaura em banco scratch, sem tocar no banco vivo.
+  atualizar         Consulta, prepara e qualifica a atualização.
   validar-config    Valida a configuração e o Compose, sem banco.
   versao            Mostra a versão e a revisão.
 

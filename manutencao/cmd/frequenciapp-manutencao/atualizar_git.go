@@ -1,0 +1,361 @@
+// Resolução de referências Git, diffs de migrações e detecção de manutenção.
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+type alvoRevisao struct {
+	Canal      string
+	Tag        string
+	Referencia string
+	Revisao    string
+}
+
+var (
+	regexTagRelease = regexp.MustCompile(`^v([0-9]+)\.([0-9]+)\.([0-9]+)$`)
+	regexMigracao   = regexp.MustCompile(`^[0-9]{14}_[a-z0-9_]{1,120}$`)
+	regexRevisao    = regexp.MustCompile(`^[a-f0-9]{40}$`)
+)
+
+type tagRelease struct {
+	Nome    string
+	Maior   int
+	Menor   int
+	Patch   int
+	Revisao string
+}
+
+func ambienteGit() []string {
+	ambiente := []string{
+		"PATH=" + valorAmbiente("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"),
+		"HOME=" + valorAmbiente("HOME", "/root"),
+		"TMPDIR=" + valorAmbiente("TMPDIR", "/tmp"),
+		"LC_ALL=C",
+		"GIT_TERMINAL_PROMPT=0",
+	}
+	for _, chave := range []string{"SSH_AUTH_SOCK"} {
+		if valor, presente := os.LookupEnv(chave); presente {
+			ambiente = append(ambiente, chave+"="+valor)
+		}
+	}
+	return ambiente
+}
+
+func valorAmbiente(chave, padrao string) string {
+	if valor := os.Getenv(chave); valor != "" {
+		return valor
+	}
+	return padrao
+}
+
+type resultadoGit struct {
+	saida    []byte
+	stderr   []byte
+	err      error
+	codigo   int
+	executou bool
+}
+
+func rodarGit(ctx context.Context, diretorio string, args ...string) resultadoGit {
+	comando := exec.CommandContext(ctx, "git", append([]string{"-C", diretorio}, args...)...)
+	comando.Env = ambienteGit()
+	var saida, stderr bytes.Buffer
+	comando.Stdout = &saida
+	comando.Stderr = &stderr
+	err := comando.Run()
+	resultado := resultadoGit{saida: saida.Bytes(), stderr: stderr.Bytes(), err: err, executou: true}
+	if err == nil {
+		return resultado
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		resultado.codigo = exitErr.ExitCode()
+	} else {
+		resultado.codigo = -1
+	}
+	return resultado
+}
+
+func exigirGit(ctx context.Context, diretorio, motivo string, args ...string) (string, error) {
+	resultado := rodarGit(ctx, diretorio, args...)
+	if resultado.err != nil {
+		return "", falhaComDica(codigoOperacional, motivo, "Não foi possível consultar o repositório Git da instalação.", "Confira o checkout e as referências do repositório.")
+	}
+	return strings.TrimSpace(string(resultado.saida)), nil
+}
+
+func dividirReferenciaMain(referencia string) (string, string, error) {
+	partes := strings.SplitN(strings.TrimSpace(referencia), "/", 2)
+	if len(partes) != 2 || partes[0] == "" || partes[1] == "" || strings.ContainsAny(referencia, "\r\n\x00") {
+		return "", "", novaFalha(codigoUso, "configuracao_invalida", "A referência main precisa estar no formato remoto/ramo.")
+	}
+	return partes[0], partes[1], nil
+}
+
+func lerRemotas(ctx context.Context, diretorio, remoto string, padroes ...string) (map[string]string, error) {
+	args := []string{"ls-remote"}
+	if len(padroes) > 0 && strings.HasPrefix(padroes[0], "--tags") {
+		args = append(args, "--tags")
+		padroes = padroes[1:]
+	}
+	args = append(args, remoto)
+	args = append(args, padroes...)
+	saida, err := exigirGit(ctx, diretorio, "falha_git", args...)
+	if err != nil {
+		return nil, err
+	}
+	refs := make(map[string]string)
+	for _, linha := range strings.Split(saida, "\n") {
+		campos := strings.Fields(linha)
+		if len(campos) != 2 || !regexRevisao.MatchString(campos[0]) {
+			continue
+		}
+		refs[campos[1]] = campos[0]
+	}
+	return refs, nil
+}
+
+func commitExiste(ctx context.Context, diretorio, revisao string) bool {
+	if !regexRevisao.MatchString(revisao) {
+		return false
+	}
+	resultado := rodarGit(ctx, diretorio, "cat-file", "-e", revisao+"^{commit}")
+	return resultado.err == nil
+}
+
+func ehAncestral(ctx context.Context, diretorio, candidato, base string) (bool, error) {
+	resultado := rodarGit(ctx, diretorio, "merge-base", "--is-ancestor", candidato, base)
+	if resultado.err == nil {
+		return true, nil
+	}
+	if resultado.codigo == 1 {
+		return false, nil
+	}
+	return false, falhaComDica(codigoOperacional, "falha_git", "Não foi possível comparar a ancestralidade das referências Git.", "Confira os objetos locais do repositório da instalação.")
+}
+
+func listarTagsEstaveis(ctx context.Context, diretorio, remoto string) ([]tagRelease, error) {
+	refs, err := lerRemotas(ctx, diretorio, remoto, "--tags", "refs/tags/v*")
+	if err != nil {
+		return nil, err
+	}
+	diretos := make(map[string]string)
+	peelados := make(map[string]string)
+	for ref, sha := range refs {
+		if strings.HasSuffix(ref, "^{}") {
+			peelados[strings.TrimSuffix(ref, "^{}")] = sha
+		} else {
+			diretos[ref] = sha
+		}
+	}
+	tags := make([]tagRelease, 0)
+	for ref, sha := range diretos {
+		nome := strings.TrimPrefix(ref, "refs/tags/")
+		combinacao := regexTagRelease.FindStringSubmatch(nome)
+		if combinacao == nil {
+			continue
+		}
+		maior, errMaior := strconv.Atoi(combinacao[1])
+		menor, errMenor := strconv.Atoi(combinacao[2])
+		patch, errPatch := strconv.Atoi(combinacao[3])
+		if errMaior != nil || errMenor != nil || errPatch != nil {
+			continue
+		}
+		revisao := sha
+		if peelado := peelados[ref]; peelado != "" {
+			revisao = peelado
+		}
+		if !regexRevisao.MatchString(revisao) {
+			continue
+		}
+		tags = append(tags, tagRelease{Nome: nome, Maior: maior, Menor: menor, Patch: patch, Revisao: revisao})
+	}
+	sort.Slice(tags, func(i, j int) bool {
+		if tags[i].Maior != tags[j].Maior {
+			return tags[i].Maior > tags[j].Maior
+		}
+		if tags[i].Menor != tags[j].Menor {
+			return tags[i].Menor > tags[j].Menor
+		}
+		if tags[i].Patch != tags[j].Patch {
+			return tags[i].Patch > tags[j].Patch
+		}
+		return tags[i].Nome > tags[j].Nome
+	})
+	return tags, nil
+}
+
+func resolverRevisaoAlvo(ctx context.Context, cfg *config) (*alvoRevisao, error) {
+	diretorio := cfg.DiretorioCompose
+	if _, err := exigirGit(ctx, diretorio, "checkout_nao_git", "rev-parse", "--git-dir"); err != nil {
+		return nil, falhaComDica(codigoOperacional, "checkout_nao_git", "O diretório Compose não é um checkout Git.", "Use um diretório de instalação com histórico Git para consultar a atualização.")
+	}
+	remoto, ramo, err := dividirReferenciaMain(cfg.Atualizacao.ReferenciaMain)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Atualizacao.Canal == "main" {
+		refs, err := lerRemotas(ctx, diretorio, remoto, "refs/heads/"+ramo)
+		if err != nil {
+			return nil, err
+		}
+		revisao := refs["refs/heads/"+ramo]
+		if revisao == "" {
+			return nil, falhaComDica(codigoOperacional, "ref_nao_resolvida", "A referência main não foi encontrada no repositório remoto.", "Confira atualizacao.referenciaMain no par ativo.")
+		}
+		return &alvoRevisao{Canal: "main", Referencia: cfg.Atualizacao.ReferenciaMain, Revisao: revisao}, nil
+	}
+	if cfg.Atualizacao.Canal != "release" {
+		return nil, novaFalha(codigoUso, "configuracao_invalida", "O canal de atualização precisa ser release ou main.")
+	}
+	tags, err := listarTagsEstaveis(ctx, diretorio, remoto)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Atualizacao.Release != "ultima" {
+		procurada := cfg.Atualizacao.Release
+		for _, tag := range tags {
+			if tag.Nome == procurada {
+				return &alvoRevisao{Canal: "release", Tag: tag.Nome, Referencia: tag.Nome, Revisao: tag.Revisao}, nil
+			}
+		}
+		return nil, falhaComDica(codigoOperacional, "ref_nao_resolvida", "A release configurada não foi encontrada no repositório remoto.", "Confira atualizacao.release ou aguarde a publicação da tag.")
+	}
+	if len(tags) == 0 {
+		return nil, falhaComDica(codigoOperacional, "sem_release", "Nenhuma release estável foi publicada ainda.", "Escolha o canal main de forma explícita ou aguarde a primeira tag vX.Y.Z.")
+	}
+	referenciaLocal := cfg.Atualizacao.ReferenciaMain
+	if saida, err := exigirGit(ctx, diretorio, "ref_nao_resolvida", "rev-parse", "--verify", "--quiet", referenciaLocal+"^{commit}"); err != nil || !regexRevisao.MatchString(saida) {
+		return nil, falhaComDica(codigoOperacional, "ref_nao_resolvida", "A referência local da branch principal não existe no checkout.", "Atualize as referências Git da instalação antes de consultar releases.")
+	}
+	for _, tag := range tags {
+		if !commitExiste(ctx, diretorio, tag.Revisao) {
+			return nil, falhaComDica(codigoOperacional, "ref_nao_resolvida", "A tag estável "+tag.Nome+" ainda não tem objetos locais para conferir a ancestralidade.", "Execute atualizar preparar para buscar as referências ou atualize o repositório.")
+		}
+		ancestral, err := ehAncestral(ctx, diretorio, tag.Revisao, referenciaLocal+"^{commit}")
+		if err != nil {
+			return nil, err
+		}
+		if ancestral {
+			return &alvoRevisao{Canal: "release", Tag: tag.Nome, Referencia: tag.Nome, Revisao: tag.Revisao}, nil
+		}
+	}
+	return nil, falhaComDica(codigoOperacional, "sem_release", "Nenhuma tag estável disponível pertence à branch principal.", "Verifique as tags publicadas ou use o canal main de forma explícita.")
+}
+
+func prepararFetchReferencias(ctx context.Context, cfg *config) (string, error) {
+	remoto, ramo, err := dividirReferenciaMain(cfg.Atualizacao.ReferenciaMain)
+	if err != nil {
+		return "", err
+	}
+	diretorio := cfg.DiretorioCompose
+	_, err = exigirGit(ctx, diretorio, "falha_git",
+		"fetch", "--tags", "--prune", "--force", remoto,
+		"+refs/heads/"+ramo+":refs/remotes/"+remoto+"/"+ramo,
+	)
+	if err != nil {
+		return "", err
+	}
+	revisao, err := exigirGit(ctx, diretorio, "falha_git", "rev-parse", "--verify", "refs/remotes/"+remoto+"/"+ramo+"^{commit}")
+	if err != nil || !regexRevisao.MatchString(revisao) {
+		return "", falhaComDica(codigoOperacional, "falha_git", "Não foi possível resolver a branch principal depois do fetch.", "Confira a referência remota e os objetos do repositório.")
+	}
+	return revisao, nil
+}
+
+type migracaoEvidencia struct {
+	Nome   string `json:"nome"`
+	Sha256 string `json:"sha256"`
+}
+
+func migracoesDaRevisao(ctx context.Context, diretorio, revisao string) ([]migracaoEvidencia, error) {
+	saida, err := exigirGit(ctx, diretorio, "falha_git", "ls-tree", "-r", "--name-only", revisao, "--", "prisma/migrations")
+	if err != nil {
+		return nil, err
+	}
+	nomes := make([]string, 0)
+	for _, linha := range strings.Split(saida, "\n") {
+		linha = strings.TrimSpace(linha)
+		partes := strings.Split(linha, "/")
+		if len(partes) != 4 || partes[0] != "prisma" || partes[1] != "migrations" || partes[3] != "migration.sql" {
+			continue
+		}
+		if regexMigracao.MatchString(partes[2]) {
+			nomes = append(nomes, partes[2])
+		}
+	}
+	sort.Strings(nomes)
+	migracoes := make([]migracaoEvidencia, 0, len(nomes))
+	for _, nome := range nomes {
+		resultado := rodarGit(ctx, diretorio, "show", revisao+":prisma/migrations/"+nome+"/migration.sql")
+		if resultado.err != nil {
+			return nil, falhaComDica(codigoOperacional, "falha_git", "Não foi possível ler uma migração da revisão instalada.", "Confira os objetos Git da revisão instalada.")
+		}
+		migracoes = append(migracoes, migracaoEvidencia{Nome: nome, Sha256: hashBytes(resultado.saida)})
+	}
+	return migracoes, nil
+}
+
+func migracoesEntre(ctx context.Context, diretorio, base, alvo string) ([]migracaoEvidencia, bool, error) {
+	if !commitExiste(ctx, diretorio, base) || !commitExiste(ctx, diretorio, alvo) {
+		return nil, false, nil
+	}
+	saida, err := exigirGit(ctx, diretorio, "falha_git", "diff", "--name-only", base+".."+alvo, "--", "prisma/migrations")
+	if err != nil {
+		return nil, true, err
+	}
+	nomes := make(map[string]struct{})
+	for _, linha := range strings.Split(saida, "\n") {
+		linha = strings.TrimSpace(linha)
+		if linha == "" {
+			continue
+		}
+		const prefixo = "prisma/migrations/"
+		if !strings.HasPrefix(linha, prefixo) {
+			continue
+		}
+		resto := strings.TrimPrefix(linha, prefixo)
+		partes := strings.Split(resto, "/")
+		if len(partes) == 0 || !regexMigracao.MatchString(partes[0]) {
+			continue
+		}
+		nomes[partes[0]] = struct{}{}
+	}
+	lista := make([]string, 0, len(nomes))
+	for nome := range nomes {
+		lista = append(lista, nome)
+	}
+	sort.Strings(lista)
+	migracoes := make([]migracaoEvidencia, 0, len(lista))
+	for _, nome := range lista {
+		resultado := rodarGit(ctx, diretorio, "show", alvo+":prisma/migrations/"+nome+"/migration.sql")
+		if resultado.err != nil {
+			return nil, true, falhaComDica(codigoOperacional, "falha_git", "Não foi possível ler uma migração da revisão candidata.", "Confira os objetos Git da revisão candidata.")
+		}
+		migracoes = append(migracoes, migracaoEvidencia{Nome: nome, Sha256: hashBytes(resultado.saida)})
+	}
+	return migracoes, true, nil
+}
+
+func manutencaoDesatualizada(ctx context.Context, diretorio, revisaoBinario, revisaoCandidata string) bool {
+	if revisaoBinario == revisaoCandidata {
+		return false
+	}
+	if !regexRevisao.MatchString(revisaoBinario) || !commitExiste(ctx, diretorio, revisaoBinario) || !commitExiste(ctx, diretorio, revisaoCandidata) {
+		return true
+	}
+	saida, err := exigirGit(ctx, diretorio, "falha_git", "diff", "--name-only", revisaoBinario+".."+revisaoCandidata, "--", "manutencao")
+	if err != nil {
+		return true
+	}
+	return strings.TrimSpace(saida) != ""
+}
