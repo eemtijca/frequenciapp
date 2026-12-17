@@ -6,13 +6,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { principal } from "../../scripts/instalador/cli.mjs";
 import { executarPadrao } from "../../scripts/instalador/detectar.mjs";
 import { ErroInstalador } from "../../scripts/instalador/json.mjs";
 import {
   IMAGEM_GO_PINADA,
+  arquivosComposeEfetivos,
   caminhosExecutor,
   executarParExecutor,
+  lerAmbienteInstalacao,
   lerParAtivo,
   montarConfiguracaoManutencao,
 } from "../../scripts/instalador/manutencao-executor.mjs";
@@ -24,6 +27,7 @@ const MODULO_GO = "module exemplo/manutencao\n";
 const MEMBRO = "cmd/dados.bin";
 const BYTES_MEMBRO = Buffer.from([0, 10, 255]);
 const DIRETORIOS = [];
+const RAIZ = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
 let origemGit;
 let COMMIT;
 const OUTRO_COMMIT = "fedcba9876543210fedcba9876543210fedcba98";
@@ -971,6 +975,95 @@ describe("configuração pt-BR do executor", () => {
     assert.deepEqual(montarConfiguracaoManutencao(ctx, { base: null }).arquivosCompose, [
       "compose.yml",
     ]);
+  });
+
+  it("mantém a seleção literal do Compose e as recusas do produtor legado", () => {
+    const arquivos = [
+      "compose.yml",
+      "compose.servidor.yml",
+      "compose.servidor-caddy.yml",
+      "compose.observabilidade.yml",
+      "compose.fila.yml",
+    ];
+    for (const chave of ["FILA_HABILITADA", "OBSERVABILIDADE_HABILITADA"]) {
+      for (const valor of ["true", "true "]) {
+        const { raiz, caminhos } = prepararRaiz({
+          arquivos,
+          ops: [`${chave}='${valor}'`],
+        });
+        const ctx = opcoesContextoConfiguracao(raiz, caminhos);
+        const mapa = lerAmbienteInstalacao(ctx);
+        assert.equal(mapa.get(chave), valor);
+        const executor = arquivosComposeEfetivos(ctx, mapa).map((nome) => path.basename(nome));
+        const legado = spawnSync(
+          "/bin/bash",
+          [
+            "--noprofile",
+            "--norc",
+            "-ec",
+            '. "$1/scripts/servidor/comum.sh"; carregar_ambiente; listar_compose_em "$2"',
+            "sonda",
+            RAIZ,
+            caminhos.appDir,
+          ],
+          {
+            env: {
+              PATH: process.env.PATH,
+              HOME: raiz,
+              LC_ALL: "C",
+              APP_ENV_FILE: caminhos.appEnv,
+              OPS_ENV_FILE: caminhos.opsEnv,
+            },
+            encoding: "utf8",
+            timeout: 5000,
+          },
+        );
+        assert.equal(legado.status, 0, legado.stderr);
+        const lista = legado.stdout
+          .trimEnd()
+          .split("\n")
+          .map((nome) => path.basename(nome));
+        assert.deepEqual(executor, lista);
+        const overlay =
+          chave === "FILA_HABILITADA" ? "compose.fila.yml" : "compose.observabilidade.yml";
+        assert.equal(executor.includes(overlay), valor === "true");
+      }
+    }
+
+    for (const [chave, valor, motivo] of [
+      ["PROXY_TIPO", "'caddy '", /tipo de proxy/],
+      ["COMPOSE_PROJECT_NAME", "'frequenciapp '", /projeto Compose/],
+      ["BACKUP_MODO", "'compose '", /modo compose/],
+      ["BACKUP_CRIPTOGRAFIA", "'age '", /criptografia/],
+    ]) {
+      const { raiz } = prepararRaiz({ ops: [`${chave}=${valor}`] });
+      const { deps, chamadas } = criarDeps({ raiz });
+      const resultado = executarCli(argumentosExecutor(["--simular"]), deps);
+      assert.equal(resultado.codigo, 7, `${chave}: ${JSON.stringify(resultado.json?.erros)}`);
+      assert.match(JSON.stringify(resultado.json.erros), motivo);
+      assert.equal(
+        chamadas.some(({ comando }) => ["docker", "trava"].includes(comando)),
+        false,
+      );
+      assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+    }
+
+    {
+      const { raiz, caminhos } = prepararRaiz();
+      const age = path.join(caminhos.configDir, "age.txt");
+      fs.appendFileSync(
+        caminhos.opsEnv,
+        `BACKUP_AGE_DESTINATARIOS_SHA256='${hash(fs.readFileSync(age))} '\n`,
+      );
+      const { deps, chamadas } = criarDeps({ raiz });
+      const resultado = executarCli(argumentosExecutor(["--simular"]), deps);
+      assert.equal(resultado.codigo, 7, JSON.stringify(resultado.json?.erros));
+      assert.match(JSON.stringify(resultado.json.erros), /pin SHA-256/);
+      assert.equal(
+        chamadas.some(({ comando }) => ["docker", "trava"].includes(comando)),
+        false,
+      );
+    }
   });
 
   it("recusa lista Compose com um diretório intermediário ausente", () => {
