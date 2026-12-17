@@ -103,11 +103,13 @@ equivale a ausente.
 frequenciapp-manutencao atualizar preparar --config CAMINHO --json
 ```
 
-Materializa a candidata sem subir serviço nem migrar. As escritas Git no
-checkout usam a conta operacional dona do checkout e de `.git`, conferida
-antes da execução, mesmo quando a conta administrativa é outra; se a
-autoridade não puder ser confirmada, a escrita é recusada em vez de usar root.
-Em `release`, baixa os digests exatos do app e do backup e confere a revisão. Em
+Materializa a candidata sem subir serviço nem migrar. Quando checkout e
+`.git` confirmam a mesma conta, consultas e escritas Git usam a conta
+operacional dona do checkout, conferida antes da execução, mesmo quando a
+conta administrativa é outra; a descoberta é somente leitura, sem ampliar
+permissões, e recusa origem inacessível à conta operacional. Se a autoridade
+não puder ser confirmada, a escrita é recusada em vez de usar root. Em
+`release`, baixa os digests exatos do app e do backup e confere a revisão. Em
 `main`, faz o `fetch` da referência configurada, cria worktree temporária do
 commit e constrói as duas imagens. Em checkout raso, completa o histórico com
 `--unshallow`. Grava `atualizacao-preparado.json` em `diretorioEstado` com modo

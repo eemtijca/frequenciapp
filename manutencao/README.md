@@ -199,10 +199,12 @@ estado. Sem a identidade exata das duas imagens preparadas no daemon, devolve
 `atualizar preparar` exige ordem explícita, adquire a trava e atualiza as
 referências Git locais da tag e da branch principal configuradas antes de
 resolver o alvo; em checkout raso, materializa o histórico com `--unshallow`.
-As escritas Git no checkout rodam sob a conta operacional dona do checkout e
-dos metadados `.git`, conferida antes da execução, mesmo quando a conta
-administrativa é outra; quando a autoridade não pode ser confirmada, a escrita
-é recusada em vez de usar root. A descoberta continua somente leitura e a
+Quando checkout e `.git` confirmam a mesma conta, consultas e escritas Git
+rodam sob a conta operacional dona do checkout, conferida antes da execução,
+mesmo quando a conta administrativa é outra; uma origem inacessível à conta
+operacional é recusada na descoberta em vez de resolvida pelo administrador.
+Se a autoridade não pode ser confirmada, a escrita é recusada em vez de usar
+root. A descoberta continua somente leitura, sem ampliar permissões, e a
 worktree temporária não abre o estado privado à conta operacional. Em `release`, baixa exatamente os digests
 resolvidos para app e backup e confere a revisão das imagens. Em `main`, cria
 uma worktree temporária do commit candidato, constrói as imagens do app e do
