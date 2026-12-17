@@ -487,9 +487,12 @@ func (c *config) construirImagem(ctx context.Context, ex Executor, args ...strin
 }
 
 func (c *config) criarWorktree(ctx context.Context, revisao string) (string, func(), error) {
+	credencial, err := confirmarIdentidadeGit(c.DiretorioCompose)
+	if err != nil {
+		return "", nil, err
+	}
 	base := c.DiretorioEstado
-	credencial, operacional := credencialOperacionalGit(c.DiretorioCompose)
-	if operacional {
+	if credencial != nil {
 		base = os.TempDir()
 	}
 	pai, err := os.MkdirTemp(base, "preparacao-")
@@ -500,19 +503,24 @@ func (c *config) criarWorktree(ctx context.Context, revisao string) (string, fun
 		_ = os.RemoveAll(pai)
 		return "", nil, novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível ajustar o modo do diretório temporário.")
 	}
-	if operacional {
+	if credencial != nil {
 		if err := os.Chown(pai, int(credencial.Uid), int(credencial.Gid)); err != nil {
 			_ = os.RemoveAll(pai)
 			return "", nil, novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível entregar o diretório temporário à conta operacional.")
 		}
 	}
 	fonte := filepath.Join(pai, "fonte")
-	if resultado := rodarGit(ctx, c.DiretorioCompose, "worktree", "add", "--detach", "--quiet", fonte, revisao); resultado.err != nil {
+	resultado, err := rodarGitEscrita(ctx, c.DiretorioCompose, "worktree", "add", "--detach", "--quiet", fonte, revisao)
+	if err != nil {
+		_ = os.RemoveAll(pai)
+		return "", nil, err
+	}
+	if resultado.err != nil {
 		_ = os.RemoveAll(pai)
 		return "", nil, falhaComDica(codigoOperacional, "falha_git", "Não foi possível materializar a revisão candidata em worktree temporária.", "Confira o checkout e os objetos Git da revisão.")
 	}
 	limpar := func() {
-		_ = rodarGit(context.Background(), c.DiretorioCompose, "worktree", "remove", "--force", fonte)
+		_, _ = rodarGitEscrita(context.Background(), c.DiretorioCompose, "worktree", "remove", "--force", fonte)
 		_ = os.RemoveAll(pai)
 	}
 	return fonte, limpar, nil

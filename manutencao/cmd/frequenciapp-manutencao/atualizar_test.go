@@ -1075,23 +1075,28 @@ func TestPreparoGitOperaComoContaOperacional(t *testing.T) {
 	gitTeste(t, origem, "push", "origin", "main", "--tags")
 	clone := filepath.Join(base, "clone")
 	gitTeste(t, base, "clone", "--depth", "1", "--branch", "main", "file://"+remoto, clone)
+	fetched := filepath.Join(clone, ".git", "FETCH_HEAD")
+	_ = os.Remove(fetched)
 	if raiz {
 		chownRecursivoTeste(t, base, int(uid), int(gid))
 		t.Setenv("SUDO_UID", "1001")
-		t.Setenv("SUDO_GID", "1000")
-		if _, ok := credencialOperacionalGit(clone); ok {
-			t.Fatal("identidade divergente do SUDO_UID foi aceita")
-		}
-		t.Setenv("SUDO_UID", "1000")
+		t.Setenv("SUDO_GID", "1001")
 		credencial, ok := credencialOperacionalGit(clone)
 		if !ok || credencial.Uid != uid || credencial.Gid != gid {
-			t.Fatalf("credencial operacional não conferida: %+v, %v", credencial, ok)
+			t.Fatalf("credencial da conta dona do checkout não foi confirmada com administrador distinto: %+v, %v", credencial, ok)
 		}
+		cfgInvalida := &config{DiretorioCompose: clone, Atualizacao: atualizacaoConfig{ReferenciaMain: "origin/main"}}
 		if err := os.Chown(filepath.Join(clone, ".git"), 0, 0); err != nil {
 			t.Fatal(err)
 		}
 		if _, ok := credencialOperacionalGit(clone); ok {
 			t.Fatal("metadados Git de outra conta foram aceitos")
+		}
+		if _, err := prepararFetchReferencias(context.Background(), cfgInvalida); err == nil {
+			t.Fatal("escrita com metadados Git de outra conta foi aceita")
+		}
+		if _, err := os.Lstat(fetched); !os.IsNotExist(err) {
+			t.Fatalf("escrita recusada deixou FETCH_HEAD: %v", err)
 		}
 		if err := os.Chown(filepath.Join(clone, ".git"), int(uid), int(gid)); err != nil {
 			t.Fatal(err)
@@ -1099,8 +1104,6 @@ func TestPreparoGitOperaComoContaOperacional(t *testing.T) {
 	} else if _, ok := credencialOperacionalGit(clone); ok {
 		t.Fatal("troca de credencial foi tentada sem root")
 	}
-	fetched := filepath.Join(clone, ".git", "FETCH_HEAD")
-	_ = os.Remove(fetched)
 	cfg := &config{DiretorioCompose: clone, Atualizacao: atualizacaoConfig{ReferenciaMain: "origin/main"}}
 	if _, err := prepararFetchReferencias(context.Background(), cfg); err != nil {
 		t.Fatalf("preparo Git: %v", err)
@@ -1113,7 +1116,11 @@ func TestPreparoGitOperaComoContaOperacional(t *testing.T) {
 	if !ok || stat.Uid != uid {
 		t.Fatalf("FETCH_HEAD pertence ao uid %d, esperava %d", stat.Uid, uid)
 	}
-	if gitTeste(t, clone, "rev-parse", "--is-shallow-repository") != "false" {
+	if raiz {
+		if gitComoUidTeste(t, uid, gid, clone, "rev-parse", "--is-shallow-repository") != "false" {
+			t.Fatal("preparo não materializou o histórico raso")
+		}
+	} else if gitTeste(t, clone, "rev-parse", "--is-shallow-repository") != "false" {
 		t.Fatal("preparo não materializou o histórico raso")
 	}
 	if raiz {

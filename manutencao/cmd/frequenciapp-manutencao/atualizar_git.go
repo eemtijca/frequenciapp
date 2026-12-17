@@ -90,53 +90,58 @@ type resultadoGit struct {
 	executou bool
 }
 
-func credencialOperacionalGit(diretorio string) (*syscall.Credential, bool) {
-	if os.Geteuid() != 0 {
-		return nil, false
-	}
+func confirmarIdentidadeGit(diretorio string) (*syscall.Credential, error) {
 	info, err := os.Lstat(diretorio)
 	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return nil, false
+		return nil, falhaComDica(codigoOperacional, "falha_git", "O checkout não permite confirmar a conta operacional antes da escrita.", "Confira o diretório do checkout e as permissões de escrita.")
 	}
 	dono, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || dono.Uid == 0 {
-		return nil, false
-	}
-	uid := dono.Uid
-	if sudoUid, presente := os.LookupEnv("SUDO_UID"); presente {
-		informado, valido := parseUidGit(sudoUid)
-		if !valido || informado != uid {
-			return nil, false
-		}
+	if !ok {
+		return nil, falhaComDica(codigoOperacional, "falha_git", "Não foi possível confirmar a conta operacional do checkout.", "Confira a propriedade do checkout.")
 	}
 	gitInfo, err := os.Lstat(filepath.Join(diretorio, ".git"))
-	if err != nil {
-		return nil, false
+	if err != nil || gitInfo.Mode()&os.ModeSymlink != 0 || (!gitInfo.IsDir() && !gitInfo.Mode().IsRegular()) {
+		return nil, falhaComDica(codigoOperacional, "falha_git", "Os metadados Git do checkout não permitem confirmar a conta operacional.", "Confira a propriedade e o formato de .git.")
 	}
 	gitDono, ok := gitInfo.Sys().(*syscall.Stat_t)
-	if !ok || gitDono.Uid != uid {
-		return nil, false
+	if !ok || gitDono.Uid != dono.Uid {
+		return nil, falhaComDica(codigoOperacional, "falha_git", "O checkout e os metadados Git não pertencem à mesma conta operacional.", "Confira a propriedade do checkout e de .git antes de repetir.")
+	}
+	euid := os.Geteuid()
+	if euid != 0 {
+		if dono.Uid != uint32(euid) {
+			return nil, falhaComDica(codigoOperacional, "falha_git", "O checkout não pertence à conta que executa a escrita.", "Execute com a conta dona do checkout ou confira a instalação.")
+		}
+		return nil, nil
+	}
+	if dono.Uid == 0 {
+		return nil, nil
 	}
 	gid := dono.Gid
-	if sudoGid, presente := os.LookupEnv("SUDO_GID"); presente {
-		if informado, valido := parseUidGit(sudoGid); valido {
-			gid = informado
-		}
+	if gid == 0 {
+		gid = dono.Uid
 	}
-	return &syscall.Credential{Uid: uid, Gid: gid, Groups: []uint32{gid}}, true
+	return &syscall.Credential{Uid: dono.Uid, Gid: gid, Groups: []uint32{gid}}, nil
 }
 
-func rodarGit(ctx context.Context, diretorio string, args ...string) resultadoGit {
-	credencial, operacional := credencialOperacionalGit(diretorio)
+func credencialOperacionalGit(diretorio string) (*syscall.Credential, bool) {
+	credencial, err := confirmarIdentidadeGit(diretorio)
+	if err != nil || credencial == nil {
+		return nil, false
+	}
+	return credencial, true
+}
+
+func executarGit(ctx context.Context, diretorio string, credencial *syscall.Credential, safeDirectory bool, args ...string) resultadoGit {
 	argumentos := make([]string, 0, len(args)+4)
-	if !operacional {
+	if safeDirectory {
 		argumentos = append(argumentos, "-c", "safe.directory="+diretorio)
 	}
 	argumentos = append(argumentos, "-C", diretorio)
 	argumentos = append(argumentos, args...)
 	comando := exec.CommandContext(ctx, "git", argumentos...)
 	comando.Env = ambienteGit()
-	if operacional {
+	if credencial != nil {
 		comando.SysProcAttr = &syscall.SysProcAttr{Credential: credencial}
 	}
 	var saida, stderr bytes.Buffer
@@ -156,10 +161,33 @@ func rodarGit(ctx context.Context, diretorio string, args ...string) resultadoGi
 	return resultado
 }
 
+func rodarGit(ctx context.Context, diretorio string, args ...string) resultadoGit {
+	return executarGit(ctx, diretorio, nil, true, args...)
+}
+
+func rodarGitEscrita(ctx context.Context, diretorio string, args ...string) (resultadoGit, error) {
+	credencial, err := confirmarIdentidadeGit(diretorio)
+	if err != nil {
+		return resultadoGit{}, err
+	}
+	return executarGit(ctx, diretorio, credencial, false, args...), nil
+}
+
 func exigirGit(ctx context.Context, diretorio, motivo string, args ...string) (string, error) {
 	resultado := rodarGit(ctx, diretorio, args...)
 	if resultado.err != nil {
 		return "", falhaComDica(codigoOperacional, motivo, "Não foi possível consultar o repositório Git da instalação.", "Confira o checkout e as referências do repositório.")
+	}
+	return strings.TrimSpace(string(resultado.saida)), nil
+}
+
+func exigirGitEscrita(ctx context.Context, diretorio, motivo string, args ...string) (string, error) {
+	resultado, err := rodarGitEscrita(ctx, diretorio, args...)
+	if err != nil {
+		return "", err
+	}
+	if resultado.err != nil {
+		return "", falhaComDica(codigoOperacional, motivo, "Não foi possível atualizar o repositório Git da instalação.", "Confira o checkout e as referências do repositório.")
 	}
 	return strings.TrimSpace(string(resultado.saida)), nil
 }
@@ -375,7 +403,7 @@ func prepararFetchReferencias(ctx context.Context, cfg *config) (string, error) 
 		argumentos = append(argumentos, "--unshallow")
 	}
 	argumentos = append(argumentos, remoto, "+refs/heads/"+ramo+":refs/remotes/"+remoto+"/"+ramo)
-	_, err = exigirGit(ctx, diretorio, "falha_git", argumentos...)
+	_, err = exigirGitEscrita(ctx, diretorio, "falha_git", argumentos...)
 	if err != nil {
 		return "", err
 	}
