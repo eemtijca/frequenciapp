@@ -63,9 +63,11 @@ devolve `preparacaoNecessaria` verdadeiro, `buildNecessario` verdadeiro e
 e nunca troca de canal sozinho. Se faltarem objetos ou história para provar a
 ancestralidade da tag em relação à ponta remota da branch principal, retorna
 `ancestralidade_inconclusiva` e orienta `atualizar preparar`, que atualiza as
-referências e materializa o histórico antes de resolver o alvo. Histórico vivo
-incompatível aparece em `ledgerVivoCompativel: false` e `ledger_incompativel`,
-impedindo a aplicação.
+referências e materializa o histórico antes de resolver o alvo. A imagem atual
+do backup usa o serviço efetivo de `SERVIDOR_SERVICO_BACKUP_PLANILHAS`, o
+perfil `backup` e a precedência do lançador. Histórico vivo incompatível
+aparece em `ledgerVivoCompativel: false` e `ledger_incompativel`, impedindo a
+aplicação e a qualificação.
 
 Leia os campos de `dados.atualizacao` pelo token estável. Não compare
 mensagens, não trate `planoHash` nulo como falha nem escolha outro canal.
@@ -77,12 +79,14 @@ frequenciapp-manutencao atualizar preparar --config CAMINHO --json
 ```
 
 `preparar` adquire a trava, materializa a imagem candidata e grava o último
-candidato em `diretorioEstado/atualizacao-preparado.json`, modo `0600`. No
-canal `release`, baixa exatamente o resumo de imagem resolvido no registro e
-confere a revisão. No canal `main`, faz o `fetch`, materializa uma worktree
-temporária do commit candidato e constrói as imagens do app e do backup. Em
-checkout raso, o `fetch` completa o histórico com `--unshallow`. Não sobe
-serviço, não migra banco, não troca `atual` e não altera o cron.
+candidato em `diretorioEstado/atualizacao-preparado.json`, modo `0600`. As
+escritas Git no checkout usam a conta operacional dona do checkout e de
+`.git`, conferida antes da execução. No canal `release`, baixa exatamente o
+resumo de imagem resolvido no registro e confere a revisão. No canal `main`,
+faz o `fetch`, materializa uma worktree temporária do commit candidato e
+constrói as imagens do app e do backup. Em checkout raso, o `fetch` completa o
+histórico com `--unshallow`. Não sobe serviço, não migra banco, não troca
+`atual` e não altera o cron.
 
 ## Qualificação
 
@@ -97,7 +101,10 @@ ausente, mas recusa com `ledger_incompativel` se o histórico vivo não
 corresponder à revisão instalada. Executa o ensaio em PostgreSQL 17
 descartável com rede interna, aguarda conexão TCP real, aplica a revisão
 instalada, aplica o intervalo com a imagem exata da candidata, confere a
-idempotência e recolhe contêiner e rede por rótulo. Grava a evidência em
+idempotência e recolhe contêiner e rede por rótulo. As imagens do migrador são
+lançadas com `--pull=never`; imagem ausente é recusada sem baixar, e somente o
+PostgreSQL 17 auxiliar pode ser obtido explicitamente pelo digest. Grava a
+evidência em
 `diretorioEstado/qualificacoes/<revisao-instalada>-<identidade>.json`, modo
 `0600`, vinculada à revisão instalada, à identidade da candidata, às migrações
 e ao fingerprint do ledger vivo. Falha do ensaio grava o estado `reprovada`;

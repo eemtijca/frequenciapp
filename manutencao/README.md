@@ -158,18 +158,20 @@ estado. Sem a identidade exata das duas imagens preparadas no daemon, devolve
   `ls-remote`, sem `fetch` no plano. Sem os objetos locais das duas revisões,
   as migrações ficam desconhecidas e o plano não é aplicável.
 - A imagem atual do backup de planilhas vem da renderização do Compose com o
-  perfil `backup`, seguindo a precedência do lançador legado: `APP_IMAGEM_BACKUP`
-  do ambiente ou dos env-files e, sem override, `imagemBackup` do
-  `estado.json` do `ESTADO_DIR` efetivo. Se o serviço ou a imagem não puderem
-  ser conferidos, o plano não deriva a imagem do app nem a apresenta como
-  observada.
+  perfil `backup` para o serviço efetivo de
+  `SERVIDOR_SERVICO_BACKUP_PLANILHAS` (`backup-planilhas` por padrão),
+  seguindo a precedência do lançador legado: `APP_IMAGEM_BACKUP` do ambiente
+  ou dos env-files e, sem override, `imagemBackup` do `estado.json` do
+  `ESTADO_DIR` efetivo. Se o serviço ou a imagem não puderem ser conferidos, o
+  plano não deriva a imagem do app nem a apresenta como observada.
 - O histórico vivo de migrações é confrontado com nomes, checksums e conclusão
   da revisão instalada em `ledgerVivoCompativel`. Histórico incompleto,
   divergente ou ausente impede a aplicação e a aprovação de qualificação.
 - A imagem atual do backup e o destino do migrador usam os seletores
   renderizados; `DATABASE_SCHEMA` não vazio prevalece sobre o parâmetro
-  `schema` da URL, e o schema efetivo precisa coincidir com o ledger observado
-  em `public`.
+  `schema` da URL, cuja consulta é estrita, e o schema efetivo precisa
+  coincidir com o ledger observado em `public`. Parâmetro inválido ou repetido
+  não equivale a ausente.
 - `manutencaoDesatualizada` indica que o intervalo entre a revisão do binário
   do executor e a candidata toca `manutencao/**`.
 - `migracaoNaPartidaPersistente` lê `MIGRAR_NA_PARTIDA` no serviço `app` da
@@ -191,15 +193,18 @@ estado. Sem a identidade exata das duas imagens preparadas no daemon, devolve
   conferidas; sem mudança de revisão, `preparacaoNecessaria` e
   `buildNecessario` ficam falsos e o hash fica nulo se não houver as duas
   identidades. Sem comando de aplicação publicado, `proximaAcao` fica vazio
-  quando o plano está pronto.
+  quando o plano está pronto e também não indica `atualizar qualificar`
+  enquanto o ledger vivo incompatível impedir essa guarda.
 
 `atualizar preparar` exige ordem explícita, adquire a trava e atualiza as
 referências Git locais da tag e da branch principal configuradas antes de
 resolver o alvo; em checkout raso, materializa o histórico com `--unshallow`.
-Em `release`, baixa exatamente os digests resolvidos para app e backup e
-confere a revisão das imagens. Em `main`, cria uma worktree temporária do
-commit candidato, constrói as imagens do app e do backup e a remove ao final.
-O último candidato preparado fica em
+As escritas Git no checkout rodam sob a conta operacional dona do checkout e
+dos metadados `.git`, conferida antes da execução; `safe.directory` não é
+ampliado além do próprio checkout. Em `release`, baixa exatamente os digests
+resolvidos para app e backup e confere a revisão das imagens. Em `main`, cria
+uma worktree temporária do commit candidato, constrói as imagens do app e do
+backup e a remove ao final. O último candidato preparado fica em
 `<diretorioEstado>/atualizacao-preparado.json` com modo `0600`; o código `3`
 indica trava ocupada e a repetição é idempotente. Preparar não sobe serviço,
 não migra banco, não troca `atual` e não altera o cron.
@@ -213,8 +218,11 @@ ensaio usa PostgreSQL 17 fixado por digest em rede interna descartável, espera
 conexão TCP real ao servidor, aplica as migrações da revisão instalada a partir
 da imagem em execução, aplica o intervalo com a imagem exata da candidata,
 repete a aplicação para confirmar a idempotência e recolhe contêiner e rede
-pelo rótulo do ensaio mesmo que a criação perca a resposta. Se a limpeza
-falhar, a informação é acrescentada ao primeiro erro. A evidência fica em
+pelo rótulo do ensaio mesmo que a criação perca a resposta. As imagens do
+migrador são lançadas com `--pull=never`; ausência de imagem é recusada sem
+baixar, e somente o PostgreSQL 17 auxiliar pode ser obtido explicitamente pelo
+digest. Se a limpeza falhar, a informação é acrescentada ao primeiro erro. A
+evidência fica em
 `<diretorioEstado>/qualificacoes/<revisao-instalada>-<identidade>.json`, modo
 `0600`, com as revisões, origem e identidade da candidata, hashes das
 migrações, fingerprint do ledger vivo, hash do log e executor que gerou o

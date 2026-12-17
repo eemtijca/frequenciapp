@@ -29,10 +29,10 @@ decide o fluxo, nunca o texto de `mensagem`.
 | Código | Significado | Exemplos de motivo |
 | --- | --- | --- |
 | `0` | sucesso ou sem efeito intencional | `ok`, `nao_exigida` |
-| `1` | falha operacional | `sem_release`, `ref_nao_resolvida`, `ancestralidade_inconclusiva`, `checkout_nao_git`, `falha_git`, `falha_registro`, `falha_imagem`, `falha_banco`, `falha_dump`, `falha_cifra`, `falha_envio`, `qualificacao_reprovada` |
+| `1` | falha operacional | `sem_release`, `ref_nao_resolvida`, `ancestralidade_inconclusiva`, `checkout_nao_git`, `falha_git`, `falha_registro`, `falha_imagem`, `falha_banco`, `falha_dump`, `falha_cifra`, `falha_envio`, `qualificacao_reprovada`, `estado_incerto` |
 | `2` | uso, configuração ou confirmação ausente | `uso_invalido`, `configuracao_invalida`, `confirmacao_ausente`, `instalacao_ausente`, `instalacao_incompativel`, `servico_ausente` |
 | `3` | trava ocupada | `trava_ocupada` |
-| `4` | recusa de política ou segurança | `estado_incerto`, `preparacao_necessaria`, `ledger_incompativel`, `migracoes_desconhecidas`, `divergencia_hash`, `destino_nao_vazio`, `conjunto_nao_encontrado`, `formato_invalido`, `origem_nao_comprovada` |
+| `4` | recusa de política ou segurança | `preparacao_necessaria`, `ledger_incompativel`, `migracoes_desconhecidas`, `divergencia_hash`, `destino_nao_vazio`, `conjunto_nao_encontrado`, `formato_invalido`, `origem_nao_comprovada` |
 
 ## Comandos disponíveis
 
@@ -87,11 +87,15 @@ O plano não executa `fetch`, `pull`, `build` nem grava estado. No canal
 devolve `sem_release` se não houver tag estável; objetos ou história ausentes
 retornam `ancestralidade_inconclusiva` e orientam o preparo. No canal `main`,
 resolve a ponta de `atualizacao.referenciaMain` por `ls-remote` e usa somente
-objetos Git locais para os diffs. A imagem atual do backup considera o perfil
-`backup` e a precedência de `APP_IMAGEM_BACKUP` e `imagemBackup` do estado.
-Histórico vivo incompatível resulta em `ledgerVivoCompativel: false` e
-`ledger_incompativel`; `tentativa-pendente.json` resulta em `estado_incerto`
-sem adquirir a trava.
+objetos Git locais para os diffs. A imagem atual do backup considera o serviço
+efetivo de `SERVIDOR_SERVICO_BACKUP_PLANILHAS` nos env-files (`backup-planilhas`
+por padrão), o perfil `backup` e a precedência de `APP_IMAGEM_BACKUP` e
+`imagemBackup` do estado. Histórico vivo incompatível resulta em
+`ledgerVivoCompativel: false` e `ledger_incompativel`, sem indicar `qualificar`
+em `proximaAcao`; `tentativa-pendente.json` resulta em `estado_incerto` com
+código `1`, sem adquirir a trava. `DATABASE_SCHEMA` prevalece sobre o parâmetro
+`schema` da URL, cuja consulta é estrita: parâmetro inválido ou repetido não
+equivale a ausente.
 
 ### Preparar
 
@@ -99,12 +103,14 @@ sem adquirir a trava.
 frequenciapp-manutencao atualizar preparar --config CAMINHO --json
 ```
 
-Materializa a candidata sem subir serviço nem migrar. Em `release`, baixa os
-digests exatos do app e do backup e confere a revisão. Em `main`, faz o
-`fetch` da referência configurada, cria worktree temporária do commit e
-constrói as duas imagens. Em checkout raso, completa o histórico com
-`--unshallow`. Grava `atualizacao-preparado.json` em `diretorioEstado` com
-modo `0600`. Rebuild com image ID novo invalida plano e evidência anteriores.
+Materializa a candidata sem subir serviço nem migrar. As escritas Git no
+checkout usam a conta operacional dona do checkout e de `.git`, conferida
+antes da execução. Em `release`, baixa os digests exatos do app e do backup e
+confere a revisão. Em `main`, faz o `fetch` da referência configurada, cria
+worktree temporária do commit e constrói as duas imagens. Em checkout raso,
+completa o histórico com `--unshallow`. Grava
+`atualizacao-preparado.json` em `diretorioEstado` com modo `0600`. Rebuild com
+image ID novo invalida plano e evidência anteriores.
 
 ### Qualificar
 
@@ -114,16 +120,18 @@ frequenciapp-manutencao atualizar qualificar --config CAMINHO --json
 
 Exige o candidato preparado e as migrações conhecidas; recusa com
 `preparacao_necessaria` ou `migracoes_desconhecidas` sem construir nem baixar
-a imagem candidata. Pode obter a imagem PostgreSQL 17 fixada por digest quando
-ausente e recusa com `ledger_incompativel` se o histórico vivo divergir da
-revisão instalada, sem reescrever a evidência. O ensaio usa PostgreSQL 17
-fixado por digest em rede interna descartável, aguarda conexão TCP real,
-aplica a base da revisão instalada, aplica o intervalo com a imagem exata da
-candidata, repete para provar idempotência e recolhe contêiner e rede por
-rótulo, inclusive quando a resposta da criação da rede se perde. A evidência
-fica em `diretorioEstado/qualificacoes/<revisao-instalada>-<identidade>.json`,
-modo `0600`. Falha registra `estado: reprovada`; drift do ledger vivo ou
-mudança de identidade aparece no plano como `invalida`.
+a imagem candidata. Recusa com `ledger_incompativel` se o histórico vivo
+divergir da revisão instalada, sem reescrever a evidência. As imagens do
+migrador são lançadas com `--pull=never`: imagem ausente é recusada sem baixar,
+e somente a imagem PostgreSQL 17 auxiliar, fixada por digest, pode ser obtida
+explicitamente quando ausente. O ensaio usa PostgreSQL 17 fixado por digest em
+rede interna descartável, aguarda conexão TCP real, aplica a base da revisão
+instalada, aplica o intervalo com a imagem exata da candidata, repete para
+provar idempotência e recolhe contêiner e rede por rótulo, inclusive quando a
+resposta da criação da rede se perde. A evidência fica em
+`diretorioEstado/qualificacoes/<revisao-instalada>-<identidade>.json`, modo
+`0600`. Falha registra `estado: reprovada`; drift do ledger vivo ou mudança de
+identidade aparece no plano como `invalida`.
 
 ## Backup, verificação e restauração
 
