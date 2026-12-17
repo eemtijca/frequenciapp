@@ -60,9 +60,12 @@ qualificação, o modo de migração na partida, o worker esperado e a conferên
 do destino da migração. Quando a imagem candidata ainda não está preparada,
 devolve `preparacaoNecessaria` verdadeiro, `buildNecessario` verdadeiro e
 `planoHash` nulo. Sem release estável no canal `release`, retorna `sem_release`
-e nunca troca de canal sozinho. Se a tag remota ainda não tiver objetos locais
-para provar a ancestralidade, retorna `ref_nao_resolvida` e orienta
-`atualizar preparar`, que atualiza as referências antes de resolver o alvo.
+e nunca troca de canal sozinho. Se faltarem objetos ou história para provar a
+ancestralidade da tag em relação à ponta remota da branch principal, retorna
+`ancestralidade_inconclusiva` e orienta `atualizar preparar`, que atualiza as
+referências e materializa o histórico antes de resolver o alvo. Histórico vivo
+incompatível aparece em `ledgerVivoCompativel: false` e `ledger_incompativel`,
+impedindo a aplicação.
 
 Leia os campos de `dados.atualizacao` pelo token estável. Não compare
 mensagens, não trate `planoHash` nulo como falha nem escolha outro canal.
@@ -77,8 +80,9 @@ frequenciapp-manutencao atualizar preparar --config CAMINHO --json
 candidato em `diretorioEstado/atualizacao-preparado.json`, modo `0600`. No
 canal `release`, baixa exatamente o resumo de imagem resolvido no registro e
 confere a revisão. No canal `main`, faz o `fetch`, materializa uma worktree
-temporária do commit candidato e constrói as imagens do app e do backup. Não
-sobe serviço, não migra banco, não troca `atual` e não altera o cron.
+temporária do commit candidato e constrói as imagens do app e do backup. Em
+checkout raso, o `fetch` completa o histórico com `--unshallow`. Não sobe
+serviço, não migra banco, não troca `atual` e não altera o cron.
 
 ## Qualificação
 
@@ -87,10 +91,13 @@ frequenciapp-manutencao atualizar qualificar --config CAMINHO --json
 ```
 
 `qualificar` exige imagem candidata preparada e migrações conhecidas nos
-objetos Git locais; sem isso, recusa com código `4` e não constrói nem baixa
-nada. Executa o ensaio em PostgreSQL 17 descartável com rede interna, aplica a
-revisão instalada, aplica o intervalo com a imagem exata da candidata, confere
-a idempotência e limpa contêiner e rede por rótulo. Grava a evidência em
+objetos Git locais; sem isso, recusa com código `4` e não constrói nem baixa a
+imagem candidata. Pode obter a imagem PostgreSQL 17 fixada por digest quando
+ausente, mas recusa com `ledger_incompativel` se o histórico vivo não
+corresponder à revisão instalada. Executa o ensaio em PostgreSQL 17
+descartável com rede interna, aguarda conexão TCP real, aplica a revisão
+instalada, aplica o intervalo com a imagem exata da candidata, confere a
+idempotência e recolhe contêiner e rede por rótulo. Grava a evidência em
 `diretorioEstado/qualificacoes/<revisao-instalada>-<identidade>.json`, modo
 `0600`, vinculada à revisão instalada, à identidade da candidata, às migrações
 e ao fingerprint do ledger vivo. Falha do ensaio grava o estado `reprovada`;
