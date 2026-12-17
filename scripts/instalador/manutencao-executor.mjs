@@ -811,6 +811,8 @@ function normalizarCaminhoLegado(valor, rotulo) {
   if (normalizado === literal) return literal;
   let real;
   try {
+    // A consulta equivalente à do consumidor impede encurtar uma grafia que não abre.
+    fs.lstatSync(literal);
     real = fs.realpathSync.native(literal);
   } catch (erro) {
     if (erro.code === "ENOENT") return literal;

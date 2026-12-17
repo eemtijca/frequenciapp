@@ -778,6 +778,36 @@ describe("configuração pt-BR do executor", () => {
     });
   }
 
+  it("recusa grafia longa que o realpath nativo encurta mas o literal não abre", () => {
+    const cron = "# cron anterior sintético\n";
+    const { raiz, caminhos } = prepararRaiz({ cron, ops: ["BACKUP_REMOTO="] });
+    const consulta = spawnSync("getconf", ["PATH_MAX", caminhos.backupDir], { encoding: "utf8" });
+    assert.equal(consulta.status, 0, consulta.stderr);
+    const limite = Number(consulta.stdout.trim());
+    assert.ok(Number.isSafeInteger(limite) && limite > Buffer.byteLength(caminhos.backupDir));
+    const literal = `${caminhos.backupDir}${"/".repeat(limite)}banco`;
+    assert.equal(path.resolve(literal), caminhos.backupBancoDir);
+    assert.equal(fs.realpathSync.native(literal), caminhos.backupBancoDir);
+    assert.throws(() => fs.lstatSync(literal), { code: "ENAMETOOLONG" });
+
+    fs.appendFileSync(caminhos.opsEnv, `BACKUP_BANCO_DIR='${literal}'\n`);
+    const { deps, chamadas } = criarDeps({ raiz });
+    const recusado = executarCli(argumentosExecutor(), deps);
+    assert.equal(recusado.codigo, 7);
+    assert.match(JSON.stringify(recusado.json.erros), /consultar BACKUP_BANCO_DIR/);
+    assert.equal(
+      chamadas.some(({ comando }) => ["docker", "trava"].includes(comando)),
+      false,
+    );
+    assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+    assert.equal(fs.readFileSync(caminhos.cronFrequenciapp, "utf8"), cron);
+
+    const equivalente = `${caminhos.backupDir}//./banco`;
+    fs.appendFileSync(caminhos.opsEnv, `BACKUP_BANCO_DIR='${equivalente}'\n`);
+    publicarInicial({ raiz });
+    assert.equal(estadoAtivo(raiz).config.diretorioBackup, caminhos.backupBancoDir);
+  });
+
   it("preserva os caminhos efetivos do Compose e do rclone na publicação e no reuso", () => {
     const adicional = "compose.local.yml ";
     const arquivos = ["compose.yml", "compose.local.yml", adicional];
