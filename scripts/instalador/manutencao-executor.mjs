@@ -269,8 +269,14 @@ function lerJsonRegular(caminho, rotulo, opcoes = {}) {
 }
 
 function valorEnv(mapa, chave, padrao = "") {
-  // Valores do ambiente podem nomear arquivos com espaços significativos.
-  return mapa.get(chave) || padrao;
+  if (!mapa.has(chave)) return padrao;
+  const valor = String(mapa.get(chave) ?? "").trim();
+  return valor || padrao;
+}
+
+function valorEnvLiteral(mapa, chave, padrao = "") {
+  if (!mapa.has(chave)) return padrao;
+  return String(mapa.get(chave) ?? "") || padrao;
 }
 
 function booleanoEnv(mapa, chave, padrao = false) {
@@ -412,7 +418,7 @@ function caminhoDentroDeApp(ctx, item, rotulo) {
 export function arquivosComposeEfetivos(ctx, ambiente) {
   const appDir = path.resolve(ctx.caminhos.appDir);
   exigirDiretorioCanonico(appDir, "O diretório Compose");
-  const explicito = valorEnv(ambiente, "COMPOSE_ARQUIVOS", "");
+  const explicito = valorEnvLiteral(ambiente, "COMPOSE_ARQUIVOS", "");
   const lista = [];
   if (explicito) {
     for (const item of explicito.split(":")) {
@@ -515,7 +521,7 @@ function lerDestinatarioAgeDeArquivo(caminho, pin) {
 
 function destinatarioAge(ctx, base, ambiente) {
   const explicito = campoExplicitado(ctx, "destinatariosAge");
-  const arquivoLegado = valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS", "");
+  const arquivoLegado = valorEnvLiteral(ambiente, "BACKUP_AGE_DESTINATARIOS", "");
   const anterior = base?.cifra?.tipo === "age" ? base.cifra.destinatario : "";
   const pin = valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS_SHA256");
   if (arquivoLegado && !REGEX_SHA256.test(pin)) {
@@ -527,7 +533,7 @@ function destinatarioAge(ctx, base, ambiente) {
   const legado = arquivoLegado ? lerDestinatarioAgeDeArquivo(arquivoLegado, pin) : "";
   const origem = explicito
     ? String(valorConfiguracao(ctx, "destinatariosAge", ""))
-    : anterior || legado || valorEnv(ambiente, "BACKUP_AGE_DESTINATARIO", "");
+    : anterior || legado || valorEnvLiteral(ambiente, "BACKUP_AGE_DESTINATARIO", "");
   if (!origem) {
     throw erroExecutor(
       "A cifra age exige um destinatário age1.",
@@ -606,7 +612,7 @@ function montarCifra(ctx, ambiente, base) {
   }
   const destinatario = destinatarioGpg(ctx, base, ambiente);
   const arquivoChavePublica = valorCaminhoAbsoluto(
-    valorEnv(ambiente, "BACKUP_GPG_CHAVE_PUBLICA"),
+    valorEnvLiteral(ambiente, "BACKUP_GPG_CHAVE_PUBLICA"),
     "BACKUP_GPG_CHAVE_PUBLICA",
   );
   exigirArquivoRegular(arquivoChavePublica, "A chave pública GPG", { maxBytes: 1024 * 1024 });
@@ -731,7 +737,7 @@ function montarAtualizacao(ctx, fontes, base) {
   ) {
     referenciaMain = baseAtualizacao.referenciaMain.trim();
   } else {
-    referenciaMain = valorEnv(ambienteOps, "ATUALIZAR_REF").trim() || "origin/main";
+    referenciaMain = valorEnv(ambienteOps, "ATUALIZAR_REF", "origin/main");
   }
   if (!referenciaMain || /[\s\u0000-\u001F\u007F]/.test(referenciaMain)) {
     throw erroExecutor(
@@ -991,7 +997,7 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
     usuarioRestauracao = baseObjeto.usuarioRestauracao;
   } else {
     usuarioRestauracao =
-      valorEnv(env, "MANUTENCAO_USUARIO_RESTAURACAO").trim() || `${usuarioBanco}_restauracao`;
+      valorEnv(env, "MANUTENCAO_USUARIO_RESTAURACAO", "") || `${usuarioBanco}_restauracao`;
   }
   if (usuarioRestauracao && !REGEX_IDENTIFICADOR.test(usuarioRestauracao)) {
     throw erroExecutor(
@@ -1015,8 +1021,8 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
     : sobRaiz(ctx.raiz, DIRETORIO_ESTADO_EXECUTOR);
 
   const rcloneExplicito = campoExplicitado(ctx, "configRclone");
-  const remotoLegado = valorEnv(env, "BACKUP_REMOTO");
-  const rcloneLegado = valorEnv(env, "BACKUP_RCLONE_CONFIG");
+  const remotoLegado = valorEnvLiteral(env, "BACKUP_REMOTO", "");
+  const rcloneLegado = valorEnvLiteral(env, "BACKUP_RCLONE_CONFIG", "");
   let remoto;
   if (campoExplicitado(ctx, "destino")) {
     remoto = String(valorConfiguracao(ctx, "destino", ""));
@@ -1861,7 +1867,7 @@ export function verificarExecutorAtivoBackup(ctx) {
   diretorioCustodiado(ctx, cfg.diretorioBackup);
   const ambiente = lerAmbienteInstalacao(ctx);
   conferirAlvoLegado(alvoBackupLegado(ctx, ambiente), cfg);
-  const listaAge = valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS");
+  const listaAge = valorEnvLiteral(ambiente, "BACKUP_AGE_DESTINATARIOS", "");
   if (cfg.cifra.tipo === "age" && !listaAge) {
     throw erroExecutor(
       "A lista de destinatários age do legado precisa estar declarada para agendar o par.",
@@ -1877,9 +1883,10 @@ export function verificarExecutorAtivoBackup(ctx) {
     cfg.diretorioBackup !== backupLegadoEfetivo ||
     cfg.arquivoEnvCompose !== ctx.caminhos.appEnv ||
     cfg.arquivoEnvOperacao !== ctx.caminhos.opsEnv ||
-    cfg.remoto !== valorEnv(ambiente, "BACKUP_REMOTO") ||
+    cfg.remoto !== valorEnvLiteral(ambiente, "BACKUP_REMOTO", "") ||
     (cfg.remoto &&
-      cfg.arquivoRclone !== normalizarCaminhoRclone(valorEnv(ambiente, "BACKUP_RCLONE_CONFIG"))) ||
+      cfg.arquivoRclone !==
+        normalizarCaminhoRclone(valorEnvLiteral(ambiente, "BACKUP_RCLONE_CONFIG", ""))) ||
     serializarJson(cfg.arquivosCompose) !== serializarJson(alvo) ||
     Object.keys(cifraLegada).some((chave) => cfg.cifra[chave] !== cifraLegada[chave])
   ) {
