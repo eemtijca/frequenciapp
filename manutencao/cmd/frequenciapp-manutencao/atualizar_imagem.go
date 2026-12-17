@@ -64,18 +64,130 @@ func baseRepositorioImagem(imagem string) string {
 	return semDigest
 }
 
-func referenciaBackupDerivada(imagemApp string) string {
-	base := baseRepositorioImagem(imagemApp)
-	if base == "" {
-		return ""
+func lerSeletoresLauncher(caminho string, valores map[string]string) {
+	dados, err := os.ReadFile(caminho)
+	if err != nil {
+		return
 	}
-	semDigest := strings.SplitN(strings.TrimSpace(imagemApp), "@", 2)[0]
-	ultimaBarra := strings.LastIndex(semDigest, "/")
-	ultimoDoisPontos := strings.LastIndex(semDigest, ":")
-	if ultimoDoisPontos > ultimaBarra {
-		return base + "-backup:" + semDigest[ultimoDoisPontos+1:]
+	for _, linha := range strings.Split(string(dados), "\n") {
+		linha = strings.TrimLeft(linha, " \t")
+		if resto, ok := strings.CutPrefix(linha, "export "); ok {
+			linha = resto
+		}
+		indice := strings.IndexByte(linha, '=')
+		if indice <= 0 {
+			continue
+		}
+		chave := linha[:indice]
+		if chave != "APP_IMAGEM_BACKUP" && chave != "ESTADO_DIR" {
+			continue
+		}
+		valor := linha[indice+1:]
+		if len(valor) >= 2 && valor[0] == '\'' && valor[len(valor)-1] == '\'' {
+			valor = valor[1 : len(valor)-1]
+		} else if len(valor) >= 2 && valor[0] == '"' && valor[len(valor)-1] == '"' {
+			valor = strings.ReplaceAll(valor[1:len(valor)-1], `\"`, `"`)
+			valor = strings.ReplaceAll(valor, `\\`, `\`)
+		}
+		valores[chave] = valor
 	}
-	return base + "-backup"
+}
+
+func referenciaImagemValida(referencia string) bool {
+	if referencia == "" || strings.HasPrefix(referencia, "-") || strings.ContainsAny(referencia, " \t\r\n\x00\"'") {
+		return false
+	}
+	return true
+}
+
+func lerImagemBackupEstado(estadoDir string) (string, bool) {
+	if estadoDir == "" || !filepath.IsAbs(estadoDir) || strings.ContainsAny(estadoDir, "\r\n\x00") {
+		return "", false
+	}
+	caminho := filepath.Join(filepath.Clean(estadoDir), "estado.json")
+	info, err := os.Lstat(caminho)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", true
+		}
+		return "", false
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() > limiteConfigBytes {
+		return "", false
+	}
+	dados, err := os.ReadFile(caminho)
+	if err != nil {
+		return "", false
+	}
+	var estado struct {
+		ImagemBackup string `json:"imagemBackup"`
+	}
+	if err := json.Unmarshal(dados, &estado); err != nil {
+		return "", false
+	}
+	if estado.ImagemBackup == "" {
+		return "", true
+	}
+	if !referenciaImagemValida(estado.ImagemBackup) {
+		return "", false
+	}
+	return estado.ImagemBackup, true
+}
+
+func (c *config) overrideImagemBackupLauncher() (string, bool) {
+	valores := make(map[string]string)
+	for _, chave := range []string{"APP_IMAGEM_BACKUP", "ESTADO_DIR"} {
+		if valor, presente := os.LookupEnv(chave); presente {
+			valores[chave] = valor
+		}
+	}
+	lerSeletoresLauncher(c.ArquivoEnvCompose, valores)
+	lerSeletoresLauncher(c.ArquivoEnvOperacao, valores)
+	override := valores["APP_IMAGEM_BACKUP"]
+	if override != "" {
+		if referenciaImagemValida(override) {
+			return override, true
+		}
+		return "", false
+	}
+	estadoDir := valores["ESTADO_DIR"]
+	estadoDeclarado := estadoDir != ""
+	if estadoDir == "" {
+		estadoDir = "/var/lib/frequenciapp"
+	}
+	imagem, observavel := lerImagemBackupEstado(estadoDir)
+	if !observavel || imagem != "" || estadoDeclarado || estadoDir == c.DiretorioEstado {
+		return imagem, observavel
+	}
+	return lerImagemBackupEstado(c.DiretorioEstado)
+}
+
+func (c *config) referenciaImagemBackupAtual(ctx context.Context, ex Executor) (string, error) {
+	override, observavel := c.overrideImagemBackupLauncher()
+	if !observavel {
+		return "", nil
+	}
+	var extras []string
+	if override != "" {
+		extras = append(extras, "APP_IMAGEM_BACKUP="+override)
+	}
+	var saida, stderr bytes.Buffer
+	if err := c.executarComposeComAmbiente(ctx, ex, []string{"backup"}, extras, nil, &saida, &stderr, "config", "--format", "json"); err != nil {
+		return "", nil
+	}
+	var modelo modeloCompose
+	if err := json.Unmarshal(saida.Bytes(), &modelo); err != nil {
+		return "", nil
+	}
+	servico, existe := modelo.Services[servicoBackupAtualizacao]
+	if !existe {
+		return "", nil
+	}
+	referencia := strings.TrimSpace(servico.Image)
+	if !referenciaImagemValida(referencia) {
+		return "", nil
+	}
+	return referencia, nil
 }
 
 func (c *config) ambienteServico(servico string) map[string]string {
@@ -275,11 +387,9 @@ func (c *config) descobrirEstadoAtual(ctx context.Context, ex Executor) (*estado
 		Imagem:   container.Imagem,
 		ImagemID: container.ImageID,
 	}
-	referenciaBackup := ""
-	if servico, existe := c.modeloCompose.Services[servicoBackupAtualizacao]; existe && strings.TrimSpace(servico.Image) != "" {
-		referenciaBackup = strings.TrimSpace(servico.Image)
-	} else if container.Imagem != "" {
-		referenciaBackup = referenciaBackupDerivada(container.Imagem)
+	referenciaBackup, err := c.referenciaImagemBackupAtual(ctx, ex)
+	if err != nil {
+		return nil, err
 	}
 	if referenciaBackup != "" {
 		atual.ImagemBackup = referenciaBackup
@@ -493,6 +603,38 @@ func (c *config) workerEsperado(ctx context.Context, ex Executor) (bool, error) 
 	return true, nil
 }
 
+func schemaMigradorValido(valor string) bool {
+	if valor == "" || len(valor) > 63 || valor == "$user" || strings.ContainsRune(valor, '"') {
+		return false
+	}
+	for _, caractere := range valor {
+		if caractere < 0x20 || caractere == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+func schemaEfetivoMigrador(ambiente map[string]string, conexao *url.URL) (string, bool) {
+	if valor, existe := ambiente["DATABASE_SCHEMA"]; existe && valor != "" {
+		if !schemaMigradorValido(valor) {
+			return "", false
+		}
+		return valor, true
+	}
+	schemas := conexao.Query()["schema"]
+	if len(schemas) > 1 {
+		return "", false
+	}
+	if len(schemas) == 0 {
+		return "public", true
+	}
+	if !schemaMigradorValido(schemas[0]) {
+		return "", false
+	}
+	return schemas[0], true
+}
+
 func (c *config) destinoMigracaoConferido() bool {
 	ambiente := c.ambienteServico(servicoAppAtualizacao)
 	valor, existe := ambiente["DIRECT_URL"]
@@ -518,13 +660,6 @@ func (c *config) destinoMigracaoConferido() bool {
 	if strings.TrimPrefix(conexao.Path, "/") != c.NomeBanco {
 		return false
 	}
-	schemas := conexao.Query()["schema"]
-	if len(schemas) > 1 {
-		return false
-	}
-	schema := ""
-	if len(schemas) == 1 {
-		schema = schemas[0]
-	}
-	return schema == "" || schema == "public"
+	schema, ok := schemaEfetivoMigrador(ambiente, conexao)
+	return ok && schema == "public"
 }

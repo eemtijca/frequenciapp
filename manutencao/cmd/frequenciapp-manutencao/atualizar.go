@@ -58,6 +58,7 @@ type planoAtualizacao struct {
 	WorkerEsperado               bool              `json:"workerEsperado"`
 	DestinoMigracaoConferido     bool              `json:"destinoMigracaoConferido"`
 	LedgerFingerprint            string            `json:"ledgerFingerprint"`
+	LedgerVivoCompativel         bool              `json:"ledgerVivoCompativel"`
 	SemMudanca                   bool              `json:"semMudanca"`
 	Aplicavel                    bool              `json:"aplicavel"`
 	Impedimentos                 []string          `json:"impedimentos"`
@@ -92,17 +93,19 @@ type evidenciaQualificacao struct {
 }
 
 type contextoAtualizacao struct {
-	cfg                 *config
-	atual               estadoAtual
-	alvo                alvoAtualizacao
-	preparado           *candidatoPreparado
-	migracoes           []migracaoEvidencia
-	migracoesConhecidas bool
-	ledgerFingerprint   string
-	qualificacao        qualificacaoPlano
-	evidencia           *evidenciaQualificacao
-	caminhoEvidencia    string
-	plano               planoAtualizacao
+	cfg                  *config
+	atual                estadoAtual
+	alvo                 alvoAtualizacao
+	preparado            *candidatoPreparado
+	migracoes            []migracaoEvidencia
+	migracoesConhecidas  bool
+	ledgerVivo           []ledgerEntrada
+	ledgerVivoCompativel bool
+	ledgerFingerprint    string
+	qualificacao         qualificacaoPlano
+	evidencia            *evidenciaQualificacao
+	caminhoEvidencia     string
+	plano                planoAtualizacao
 }
 
 func caminhoPreparado(cfg *config) string {
@@ -275,6 +278,18 @@ func mesmaMigracao(a, b []migracaoEvidencia) bool {
 	return true
 }
 
+func ledgerCompativelComBase(ledger []ledgerEntrada, esperadas []migracaoEvidencia) bool {
+	if len(ledger) != len(esperadas) {
+		return false
+	}
+	for i, entrada := range ledger {
+		if !entrada.Concluida || entrada.Nome != esperadas[i].Nome || entrada.Checksum != esperadas[i].Sha256 {
+			return false
+		}
+	}
+	return true
+}
+
 func avaliarQualificacao(cfg *config, ctx *contextoAtualizacao) error {
 	qualificacao := qualificacaoPlano{Exigida: len(ctx.migracoes) > 0 || !ctx.migracoesConhecidas, Estado: "ausente"}
 	if ctx.migracoesConhecidas && len(ctx.migracoes) == 0 {
@@ -337,6 +352,9 @@ func avaliarQualificacao(cfg *config, ctx *contextoAtualizacao) error {
 }
 
 func descobrirContextoAtualizacao(ctx context.Context, ex Executor, cfg *config) (*contextoAtualizacao, error) {
+	if pendencia := verificarPendencia(cfg); pendencia != nil {
+		return nil, pendencia
+	}
 	if err := cfg.validarCompose(ctx, ex); err != nil {
 		return nil, err
 	}
@@ -377,13 +395,19 @@ func descobrirContextoAtualizacao(ctx context.Context, ex Executor, cfg *config)
 	}
 	contexto.migracoes = migracoes
 	contexto.migracoesConhecidas = conhecidas
-	_, fingerprint, err := cfg.consultarLedgerVivo(ctx, ex)
+	ledgerVivo, fingerprint, err := cfg.consultarLedgerVivo(ctx, ex)
 	if err != nil {
 		return nil, err
 	}
+	contexto.ledgerVivo = ledgerVivo
 	contexto.ledgerFingerprint = fingerprint
+	esperadasBase, erroBase := migracoesDaRevisao(ctx, cfg.DiretorioCompose, atual.Revisao)
+	contexto.ledgerVivoCompativel = erroBase == nil && ledgerCompativelComBase(ledgerVivo, esperadasBase)
 	if err := avaliarQualificacao(cfg, contexto); err != nil {
 		return nil, err
+	}
+	if !contexto.ledgerVivoCompativel && contexto.qualificacao.Exigida {
+		contexto.qualificacao.Estado = "invalida"
 	}
 	plano := planoAtualizacao{
 		Canal:                        alvo.Canal,
@@ -397,6 +421,7 @@ func descobrirContextoAtualizacao(ctx context.Context, ex Executor, cfg *config)
 		MigracaoNaPartidaPersistente: valorOuVazio(cfg, servicoAppAtualizacao, "MIGRAR_NA_PARTIDA"),
 		DestinoMigracaoConferido:     cfg.destinoMigracaoConferido(),
 		LedgerFingerprint:            fingerprint,
+		LedgerVivoCompativel:         contexto.ledgerVivoCompativel,
 		SemMudanca:                   atual.Revisao == alvo.Revisao,
 		Impedimentos:                 []string{},
 	}
@@ -405,12 +430,13 @@ func descobrirContextoAtualizacao(ctx context.Context, ex Executor, cfg *config)
 		return nil, err
 	}
 	plano.WorkerEsperado = worker
-	plano.PreparacaoNecessaria = !plano.SemMudanca && (!plano.Alvo.Imagem.Preparada || !plano.Alvo.ImagemBackup.Preparada)
+	identidadesConferidas := plano.Alvo.Imagem.Preparada && plano.Alvo.ImagemBackup.Preparada
+	plano.PreparacaoNecessaria = !plano.SemMudanca && !identidadesConferidas
 	plano.BuildNecessario = plano.PreparacaoNecessaria
 	plano.Impedimentos = impedimentosPlano(&plano)
 	plano.Aplicavel = len(plano.Impedimentos) == 0
 	plano.ProximaAcao = proximaAcaoPlano(&plano)
-	if !plano.PreparacaoNecessaria {
+	if identidadesConferidas {
 		copia := plano
 		copia.PlanoHash = nil
 		dados, err := json.Marshal(copia)
@@ -453,6 +479,9 @@ func impedimentosPlano(plano *planoAtualizacao) []string {
 	if plano.PreparacaoNecessaria {
 		adicionar("preparacao_necessaria")
 	}
+	if !plano.LedgerVivoCompativel {
+		adicionar("ledger_incompativel")
+	}
 	if plano.MigracoesDesconhecidas {
 		adicionar("migracoes_desconhecidas")
 	}
@@ -480,9 +509,6 @@ func proximaAcaoPlano(plano *planoAtualizacao) string {
 	}
 	if plano.Qualificacao.Exigida && plano.Qualificacao.Estado != "aprovada" {
 		return "atualizar qualificar"
-	}
-	if plano.Aplicavel {
-		return "atualizar aplicar"
 	}
 	return ""
 }
@@ -548,6 +574,9 @@ func montarMensagemPlano(plano *planoAtualizacao) string {
 	}
 	if plano.ProximaAcao != "" {
 		fmt.Fprintf(&texto, "Próxima ação: %s.\n", plano.ProximaAcao)
+	}
+	if plano.Aplicavel {
+		texto.WriteString("Aplicação da atualização: disponível somente na etapa seguinte.\n")
 	}
 	return strings.TrimRight(texto.String(), "\n")
 }

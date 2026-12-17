@@ -22,34 +22,37 @@ type imagemFalsa struct {
 }
 
 type executorAtualizacaoFalso struct {
-	mu                 sync.Mutex
-	chamadas           []Comando
-	composicaoJSON     string
-	hashCompose        string
-	dbID               string
-	appID              string
-	workerID           string
-	workerAtivo        bool
-	imagemIDAtual      string
-	imagemRefAtual     string
-	revisaoAtual       string
-	imagens            map[string]imagemFalsa
-	pullImagens        map[string]imagemFalsa
-	digests            map[string]string
-	pullFalha          map[string]bool
-	buildFalha         bool
-	buildIDs           map[string]string
-	revisaoBuild       string
-	ledgerVivo         []ledgerEntrada
-	ledgerQualificacao []ledgerEntrada
-	baseLedger         []ledgerEntrada
-	intervalo          []ledgerEntrada
-	baseImagemID       string
-	execucoesCandidata int
-	falharMigrador     string
-	containers         map[string]string
-	redes              map[string]string
-	contador           int
+	mu                  sync.Mutex
+	chamadas            []Comando
+	composicaoJSON      string
+	hashCompose         string
+	dbID                string
+	appID               string
+	workerID            string
+	workerAtivo         bool
+	imagemIDAtual       string
+	imagemRefAtual      string
+	revisaoAtual        string
+	imagens             map[string]imagemFalsa
+	pullImagens         map[string]imagemFalsa
+	digests             map[string]string
+	pullFalha           map[string]bool
+	buildFalha          bool
+	buildIDs            map[string]string
+	revisaoBuild        string
+	ledgerVivo          []ledgerEntrada
+	ledgerQualificacao  []ledgerEntrada
+	baseLedger          []ledgerEntrada
+	intervalo           []ledgerEntrada
+	baseImagemID        string
+	execucoesCandidata  int
+	falharMigrador      string
+	containers          map[string]string
+	redes               map[string]string
+	contador            int
+	falhasProntidao     int
+	redeRespostaPerdida bool
+	falhaRemocaoRede    bool
 }
 
 func novoExecutorAtualizacaoFalso() *executorAtualizacaoFalso {
@@ -166,7 +169,30 @@ func (e *executorAtualizacaoFalso) Iniciar(context.Context, Comando) (Processo, 
 func (e *executorAtualizacaoFalso) executarComposeFalso(c Comando) error {
 	args := c.Args
 	if contemSequencia(args, "config", "--format", "json") {
-		return escreverSaida(c, e.composicaoJSON)
+		texto := e.composicaoJSON
+		var modelo map[string]any
+		if json.Unmarshal([]byte(texto), &modelo) == nil {
+			servicos, _ := modelo["services"].(map[string]any)
+			if !contemSequencia(args, "--profile", "backup") {
+				delete(servicos, "backup-planilhas")
+			} else {
+				override := ""
+				for _, item := range c.Env {
+					if valor, ok := strings.CutPrefix(item, "APP_IMAGEM_BACKUP="); ok {
+						override = valor
+					}
+				}
+				if override != "" {
+					if backup, ok := servicos["backup-planilhas"].(map[string]any); ok {
+						backup["image"] = override
+					}
+				}
+			}
+			if ajustado, err := json.Marshal(modelo); err == nil {
+				texto = string(ajustado)
+			}
+		}
+		return escreverSaida(c, texto)
 	}
 	if index := indexDe(args, "--hash"); index >= 0 && index+1 < len(args) {
 		return escreverSaida(c, args[index+1]+" "+e.hashCompose+"\n")
@@ -266,12 +292,22 @@ func (e *executorAtualizacaoFalso) executarBuildFalso(c Comando) error {
 func (e *executorAtualizacaoFalso) executarNetworkFalso(c Comando) error {
 	switch c.Args[1] {
 	case "create":
-		nome := c.Args[len(c.Args)-1]
-		e.redes[valorLabel(c.Args)] = nome
+		token := valorLabel(c.Args)
+		e.contador++
+		id := fmt.Sprintf("%064x", 900000+e.contador)
+		e.redes[token] = id
+		if e.redeRespostaPerdida {
+			escreverErro(c, "resposta da criação da rede perdida")
+			return errors.New("exit status 1")
+		}
 		return nil
 	case "rm":
-		for label, nome := range e.redes {
-			if nome == c.Args[len(c.Args)-1] {
+		if e.falhaRemocaoRede {
+			escreverErro(c, "remocao proibida pelo dublê")
+			return errors.New("exit status 1")
+		}
+		for label, id := range e.redes {
+			if id == c.Args[len(c.Args)-1] {
 				delete(e.redes, label)
 				return nil
 			}
@@ -280,8 +316,8 @@ func (e *executorAtualizacaoFalso) executarNetworkFalso(c Comando) error {
 		return errors.New("exit status 1")
 	case "ls":
 		token := valorLabel(c.Args)
-		if nome, ok := e.redes[token]; ok {
-			return escreverSaida(c, nome+"\n")
+		if id, ok := e.redes[token]; ok {
+			return escreverSaida(c, id+"\n")
 		}
 		return nil
 	}
@@ -344,8 +380,16 @@ func (e *executorAtualizacaoFalso) executarMigradorFalso(c Comando) error {
 }
 
 func (e *executorAtualizacaoFalso) executarExecFalso(c Comando) error {
-	if contemSequencia(c.Args, "--user", "postgres", "pg_isready") {
-		return nil
+	if contemSequencia(c.Args, "psql") && contemSequencia(c.Args, "-h", "127.0.0.1") {
+		if e.falhasProntidao > 0 {
+			e.falhasProntidao--
+			escreverErro(c, "no response")
+			return errors.New("exit status 2")
+		}
+		if !strings.Contains(strings.Join(c.Env, "\n"), "PGPASSWORD=") {
+			return errors.New("PGPASSWORD ausente")
+		}
+		return escreverSaida(c, "1\n")
 	}
 	if contemSequencia(c.Args, "psql") {
 		if contemSequencia(c.Args, "--user", "postgres") {
@@ -408,6 +452,34 @@ func (e *executorAtualizacaoFalso) comandosCom(substring string) []Comando {
 
 func (e *executorAtualizacaoFalso) contemChamada(substring string) bool {
 	return len(e.comandosCom(substring)) > 0
+}
+
+func (e *executorAtualizacaoFalso) contarVerbo(verbo string) int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	total := 0
+	for _, chamada := range e.chamadas {
+		if len(chamada.Args) > 0 && chamada.Args[0] == verbo {
+			total++
+		}
+	}
+	return total
+}
+
+func (e *executorAtualizacaoFalso) contemVerbo(verbo string) bool {
+	return e.contarVerbo(verbo) > 0
+}
+
+func fotografiaFetchHead(t *testing.T, diretorio string) string {
+	t.Helper()
+	dados, err := os.ReadFile(filepath.Join(diretorio, ".git", "FETCH_HEAD"))
+	if os.IsNotExist(err) {
+		return "<ausente>"
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(dados)
 }
 
 func gitTeste(t *testing.T, dir string, args ...string) string {
@@ -527,6 +599,7 @@ func TestPlanoEPreparoReleaseQualificado(t *testing.T) {
 
 	antesMain := gitTeste(t, a.Dir, "rev-parse", "origin/main")
 	antesRefs := gitSemErroTeste(t, a.Dir, "show-ref")
+	antesFetchHead := fotografiaFetchHead(t, a.Dir)
 	resp, err := comandoAtualizarPlano(t.Context(), ex, &opcoes{config: a.Caminho})
 	if err != nil {
 		t.Fatalf("plano release: %v", err)
@@ -554,18 +627,22 @@ func TestPlanoEPreparoReleaseQualificado(t *testing.T) {
 	if _, err := os.Stat(a.CFG.DiretorioEstado); !os.IsNotExist(err) {
 		t.Fatalf("plano criou estado: %v", err)
 	}
-	if ex.contemChamada("pull ") || ex.contemChamada(" build ") {
-		t.Fatal("plano baixou ou construiu imagem")
+	for _, verbo := range []string{"pull", "build", "run", "network", "rm"} {
+		if ex.contemVerbo(verbo) {
+			t.Fatalf("plano executou verbo de escrita: %s", verbo)
+		}
 	}
-	if gitTeste(t, a.Dir, "rev-parse", "origin/main") != antesMain || gitSemErroTeste(t, a.Dir, "show-ref") != antesRefs {
-		t.Fatal("plano alterou refs Git")
+	if gitTeste(t, a.Dir, "rev-parse", "origin/main") != antesMain ||
+		gitSemErroTeste(t, a.Dir, "show-ref") != antesRefs ||
+		fotografiaFetchHead(t, a.Dir) != antesFetchHead {
+		t.Fatal("plano alterou refs ou FETCH_HEAD Git")
 	}
 
 	resp, err = comandoAtualizarPreparar(t.Context(), ex, &opcoes{config: a.Caminho})
 	if err != nil {
 		t.Fatalf("preparar release: %v", err)
 	}
-	if ex.contemChamada("build ") {
+	if ex.contemVerbo("build") {
 		t.Fatal("preparar release construiu imagem")
 	}
 	preparado := lerCandidatoPreparado(a.CFG)
@@ -601,6 +678,7 @@ func TestPlanoEPreparoReleaseQualificado(t *testing.T) {
 	ex.baseImagemID = ex.imagemIDAtual
 	ex.baseLedger = ex.ledgerVivo
 	ex.intervalo = []ledgerEntrada{{Nome: "20261217000000_nova", Checksum: hashBytes([]byte("SELECT 2;\n")), Concluida: true}}
+	ex.falhasProntidao = 2
 	resp, err = comandoAtualizarQualificar(t.Context(), ex, &opcoes{config: a.Caminho})
 	if err != nil {
 		t.Fatalf("qualificar release: %v", err)
@@ -624,26 +702,65 @@ func TestPlanoEPreparoReleaseQualificado(t *testing.T) {
 	if err := json.Unmarshal(dados, &plano); err != nil {
 		t.Fatal(err)
 	}
-	if !plano.Aplicavel || plano.Qualificacao.Estado != "aprovada" || plano.ProximaAcao != "atualizar aplicar" {
-		t.Fatalf("plano deveria estar aplicável: %+v", plano)
+	if !plano.Aplicavel || plano.Qualificacao.Estado != "aprovada" || plano.ProximaAcao != "" {
+		t.Fatalf("plano deveria estar aplicável sem indicar comando indisponível: %+v", plano)
+	}
+	if !plano.LedgerVivoCompativel {
+		t.Fatalf("ledger compatível não reconhecido: %+v", plano)
 	}
 	hashAnterior := *plano.PlanoHash
+	dadosEvidencia, err := os.ReadFile(caminhoEvid)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	ex.ledgerVivo = append(ex.ledgerVivo, ledgerEntrada{Nome: "20261218000000_manual", Checksum: hashBytes([]byte("SELECT 3;\n")), Concluida: true})
+	ex.ledgerVivo = []ledgerEntrada{
+		{Nome: "20261216000000_base", Checksum: hashBytes([]byte("SELECT 1;\n")), Concluida: true},
+		{Nome: "20261218000000_incompleta", Checksum: hashBytes([]byte("SELECT 3;\n")), Concluida: false},
+	}
 	resp, err = comandoAtualizarPlano(t.Context(), ex, &opcoes{config: a.Caminho})
 	if err != nil {
 		t.Fatalf("plano após drift: %v", err)
 	}
-	dados, _ = json.Marshal(resp.Dados["atualizacao"])
-	plano = planoAtualizacao{}
-	if err := json.Unmarshal(dados, &plano); err != nil {
-		t.Fatal(err)
-	}
-	if plano.Qualificacao.Estado != "invalida" || plano.Aplicavel {
-		t.Fatalf("drift do ledger deveria invalidar a qualificação: %+v", plano)
+	plano = planoDeRespostaTeste(t, resp)
+	if plano.Qualificacao.Estado != "invalida" || plano.Aplicavel || plano.LedgerVivoCompativel || !contains(plano.Impedimentos, "ledger_incompativel") {
+		t.Fatalf("drift do ledger deveria invalidar a qualificação e impedir a aplicação: %+v", plano)
 	}
 	if plano.PlanoHash == nil || *plano.PlanoHash == hashAnterior {
 		t.Fatal("drift do ledger deveria mudar o planoHash")
+	}
+	chamadasRunAntes := ex.contarVerbo("run")
+	_, err = comandoAtualizarQualificar(t.Context(), ex, &opcoes{config: a.Caminho})
+	fQual := exigirFalhaTeste(t, err, codigoRecusa)
+	if fQual.motivo != "ledger_incompativel" {
+		t.Fatalf("qualificar deveria recusar ledger vivo incompatível: %s", fQual.motivo)
+	}
+	if ex.contarVerbo("run") != chamadasRunAntes {
+		t.Fatal("qualificar executou ensaio mesmo com ledger vivo incompatível")
+	}
+	dadosDepois, err := os.ReadFile(caminhoEvid)
+	if err != nil || string(dadosDepois) != string(dadosEvidencia) {
+		t.Fatal("qualificar reescreveu a evidência diante de ledger vivo incompatível")
+	}
+	var evidenciaForjada evidenciaQualificacao
+	if err := json.Unmarshal(dadosEvidencia, &evidenciaForjada); err != nil {
+		t.Fatal(err)
+	}
+	evidenciaForjada.LedgerFingerprint = plano.LedgerFingerprint
+	dadosForjados, err := json.MarshalIndent(evidenciaForjada, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := escreverArquivoAtomico(caminhoEvid, append(dadosForjados, '\n'), 0o600, true); err != nil {
+		t.Fatal(err)
+	}
+	resp, err = comandoAtualizarPlano(t.Context(), ex, &opcoes{config: a.Caminho})
+	if err != nil {
+		t.Fatalf("plano com evidência de mesmo fingerprint: %v", err)
+	}
+	plano = planoDeRespostaTeste(t, resp)
+	if plano.Qualificacao.Estado != "invalida" || plano.Aplicavel || !contains(plano.Impedimentos, "ledger_incompativel") {
+		t.Fatalf("ledger vivo incompatível não pode aprovar evidência: %+v", plano)
 	}
 }
 
@@ -714,6 +831,7 @@ func TestPlanoMainDescobertaSemEscritaEPreparo(t *testing.T) {
 	ex.digests = map[string]string{}
 
 	antesMain := gitTeste(t, a.Dir, "rev-parse", "origin/main")
+	antesFetchHead := fotografiaFetchHead(t, a.Dir)
 	resp, err := comandoAtualizarPlano(t.Context(), ex, &opcoes{config: a.Caminho})
 	if err != nil {
 		t.Fatalf("plano main: %v", err)
@@ -725,11 +843,13 @@ func TestPlanoMainDescobertaSemEscritaEPreparo(t *testing.T) {
 	if !plano.PreparacaoNecessaria || plano.PlanoHash != nil || !plano.MigracoesDesconhecidas {
 		t.Fatalf("plano main antes do fetch: %+v", plano)
 	}
-	if gitTeste(t, a.Dir, "rev-parse", "origin/main") != antesMain {
-		t.Fatal("plano main alterou refs")
+	if gitTeste(t, a.Dir, "rev-parse", "origin/main") != antesMain || fotografiaFetchHead(t, a.Dir) != antesFetchHead {
+		t.Fatal("plano main alterou refs ou FETCH_HEAD")
 	}
-	if ex.contemChamada(" fetch ") || ex.contemChamada(" build ") || ex.contemChamada("pull ") {
-		t.Fatal("plano main executou escrita")
+	for _, verbo := range []string{"pull", "build", "run", "network", "rm"} {
+		if ex.contemVerbo(verbo) {
+			t.Fatalf("plano main executou verbo de escrita: %s", verbo)
+		}
 	}
 
 	ex.revisaoBuild = candidato
@@ -821,7 +941,7 @@ func TestPrepararReleaseBuscaReferenciasAusentes(t *testing.T) {
 
 	_, err := comandoAtualizarPlano(t.Context(), ex, &opcoes{config: a.Caminho})
 	f := exigirFalhaTeste(t, err, codigoOperacional)
-	if f.motivo != "ref_nao_resolvida" {
+	if f.motivo != "ancestralidade_inconclusiva" {
 		t.Fatalf("motivo antes do fetch: %s", f.motivo)
 	}
 	if _, err := comandoAtualizarPreparar(t.Context(), ex, &opcoes{config: a.Caminho}); err != nil {
@@ -833,6 +953,313 @@ func TestPrepararReleaseBuscaReferenciasAusentes(t *testing.T) {
 	preparado := lerCandidatoPreparado(a.CFG)
 	if preparado == nil || preparado.Revisao != candidato || preparado.Imagem.Identidade != digestApp {
 		t.Fatalf("preparado release: %+v", preparado)
+	}
+}
+
+func clonarMapaTeste(t *testing.T, original map[string]any) map[string]any {
+	t.Helper()
+	dados, err := json.Marshal(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var copia map[string]any
+	if err := json.Unmarshal(dados, &copia); err != nil {
+		t.Fatal(err)
+	}
+	return copia
+}
+
+func TestAmbienteGitPassaIdentidadeAutorizada(t *testing.T) {
+	t.Setenv("SUDO_UID", "1000")
+	if !strings.Contains(strings.Join(ambienteGitComEuid(0), "\n"), "SUDO_UID=1000") {
+		t.Fatal("SUDO_UID válido não foi repassado ao Git sob root")
+	}
+	for _, invalido := range []string{"01000", "-1", "4294967295", "abc"} {
+		t.Setenv("SUDO_UID", invalido)
+		if strings.Contains(strings.Join(ambienteGitComEuid(0), "\n"), "SUDO_UID=") {
+			t.Fatalf("SUDO_UID inválido foi repassado: %s", invalido)
+		}
+	}
+	t.Setenv("SUDO_UID", "1000")
+	if strings.Contains(strings.Join(ambienteGitComEuid(1000), "\n"), "SUDO_UID=") {
+		t.Fatal("SUDO_UID foi repassado fora de root")
+	}
+}
+
+func TestPlanoReleaseComparaPontaRemotaDaMain(t *testing.T) {
+	a := criarAmbienteTeste(t)
+	base, _ := prepararRepoAtualizacao(t, a, "20261216000000_base")
+	fixarRevisaoTeste(t, base)
+	candidata := criarCommitCandidato(t, a.Dir, "app.txt", "nova\n", "20261217000000_nova")
+	gitTeste(t, a.Dir, "tag", "v2.0.0", candidata)
+	gitTeste(t, a.Dir, "tag", "v1.0.0", base)
+	gitTeste(t, a.Dir, "push", "origin", "main", "--tags")
+	gitTeste(t, a.Dir, "fetch", "origin")
+	gitTeste(t, a.Dir, "update-ref", "refs/remotes/origin/main", base)
+	configurarReleaseTeste(t, a, "ultima")
+	ex := novoExecutorAtualizacaoFalso()
+	ex.revisaoAtual = base
+	ex.digests["exemplo/frequenciapp:2.0.0"] = "sha256:" + strings.Repeat("1", 64)
+	ex.digests["exemplo/frequenciapp-backup:2.0.0"] = "sha256:" + strings.Repeat("2", 64)
+	ex.ledgerVivo = []ledgerEntrada{{Nome: "20261216000000_base", Checksum: hashBytes([]byte("SELECT 1;\n")), Concluida: true}}
+	antesFetchHead := fotografiaFetchHead(t, a.Dir)
+	resp, err := comandoAtualizarPlano(t.Context(), ex, &opcoes{config: a.Caminho})
+	if err != nil {
+		t.Fatalf("plano com main remota mais nova: %v", err)
+	}
+	plano := planoDeRespostaTeste(t, resp)
+	if plano.Alvo.Tag != "v2.0.0" || plano.Alvo.Revisao != candidata {
+		t.Fatalf("plano deveria escolher a tag ancestral da ponta remota: %+v", plano.Alvo)
+	}
+	if gitTeste(t, a.Dir, "rev-parse", "origin/main") != base || fotografiaFetchHead(t, a.Dir) != antesFetchHead {
+		t.Fatal("plano alterou a referência local ou FETCH_HEAD")
+	}
+}
+
+func TestPlanoReleaseShallowInconclusivoEPreparoMaterializa(t *testing.T) {
+	a := criarAmbienteTeste(t)
+	base0, remoto := prepararRepoAtualizacao(t, a, "20261216000000_base")
+	fixarRevisaoTeste(t, base0)
+	base1 := criarCommitCandidato(t, a.Dir, "app.txt", "revisao 1\n", "")
+	gitTeste(t, a.Dir, "tag", "v1.0.0", base1)
+	criarCommitCandidato(t, a.Dir, "prisma/migrations/20261217000000_nova/migration.sql", "SELECT 2;\n", "")
+	gitTeste(t, a.Dir, "push", "origin", "main", "--tags")
+	raso := filepath.Join(t.TempDir(), "raso")
+	gitTeste(t, filepath.Dir(raso), "clone", "--depth", "1", "--branch", "main", "file://"+remoto, raso)
+	if gitTeste(t, raso, "rev-parse", "--is-shallow-repository") != "true" {
+		t.Fatal("clone de teste não ficou raso")
+	}
+	for _, nome := range []string{"app.env", "ops.env"} {
+		if err := os.Chmod(filepath.Join(raso, nome), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mapa := clonarMapaTeste(t, a.Mapa)
+	mapa["diretorioCompose"] = raso
+	mapa["arquivoEnvCompose"] = filepath.Join(raso, "app.env")
+	mapa["arquivoEnvOperacao"] = filepath.Join(raso, "ops.env")
+	mapa["diretorioEstado"] = filepath.Join(a.Dir, "estado-raso")
+	mapa["caminhoTrava"] = filepath.Join(a.Dir, "lock", "manutencao-raso.lock")
+	mapa["atualizacao"].(map[string]any)["canal"] = "release"
+	mapa["atualizacao"].(map[string]any)["release"] = "ultima"
+	caminhoConfig := filepath.Join(a.Dir, "manutencao-raso.json")
+	gravarMapaConfig(t, caminhoConfig, mapa)
+	cfg, err := carregarConfig(caminhoConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Caminho = caminhoConfig
+	a.Mapa = mapa
+	a.CFG = cfg
+	ex := novoExecutorAtualizacaoFalso()
+	ex.revisaoAtual = base0
+	ex.digests["exemplo/frequenciapp:1.0.0"] = "sha256:" + strings.Repeat("1", 64)
+	ex.digests["exemplo/frequenciapp-backup:1.0.0"] = "sha256:" + strings.Repeat("2", 64)
+	ex.pullImagens["exemplo/frequenciapp@sha256:"+strings.Repeat("1", 64)] = imagemFalsa{id: "sha256:" + strings.Repeat("3", 64), revisao: base1}
+	ex.pullImagens["exemplo/frequenciapp-backup@sha256:"+strings.Repeat("2", 64)] = imagemFalsa{id: "sha256:" + strings.Repeat("4", 64), revisao: base1}
+	ex.ledgerVivo = []ledgerEntrada{{Nome: "20261216000000_base", Checksum: hashBytes([]byte("SELECT 1;\n")), Concluida: true}}
+	_, err = comandoAtualizarPlano(t.Context(), ex, &opcoes{config: a.Caminho})
+	f := exigirFalhaTeste(t, err, codigoOperacional)
+	if f.motivo != "ancestralidade_inconclusiva" {
+		t.Fatalf("shallow deveria ser inconclusivo, não %s", f.motivo)
+	}
+	if _, err := comandoAtualizarPreparar(t.Context(), ex, &opcoes{config: a.Caminho}); err != nil {
+		t.Fatalf("preparar em checkout raso: %v", err)
+	}
+	if gitTeste(t, raso, "rev-parse", "--is-shallow-repository") != "false" {
+		t.Fatal("preparar não materializou o histórico raso")
+	}
+	if gitTeste(t, raso, "rev-parse", "v1.0.0^{commit}") != base1 {
+		t.Fatal("preparar não trouxe a tag estável ancestral")
+	}
+	preparado := lerCandidatoPreparado(cfg)
+	if preparado == nil || preparado.Revisao != base1 {
+		t.Fatalf("candidato preparado após materializar histórico: %+v", preparado)
+	}
+	resp, err := comandoAtualizarPlano(t.Context(), ex, &opcoes{config: a.Caminho})
+	if err != nil {
+		t.Fatalf("plano após materializar histórico: %v", err)
+	}
+	plano := planoDeRespostaTeste(t, resp)
+	if plano.Alvo.Tag != "v1.0.0" || plano.Alvo.Revisao != base1 || plano.PreparacaoNecessaria || plano.PlanoHash == nil {
+		t.Fatalf("plano deveria resolver a tag e fechar hash: %+v", plano)
+	}
+}
+
+func prepararAmbienteQualificacaoTeste(t *testing.T) (*ambienteTeste, *executorAtualizacaoFalso, string, string) {
+	t.Helper()
+	a := criarAmbienteTeste(t)
+	base, _ := prepararRepoAtualizacao(t, a, "20261216000000_base")
+	fixarRevisaoTeste(t, base)
+	candidato := criarCommitCandidato(t, a.Dir, "app.txt", "nova\n", "20261217000000_nova")
+	gitTeste(t, a.Dir, "tag", "v1.0.0", candidato)
+	gitTeste(t, a.Dir, "push", "origin", "main", "--tags")
+	gitTeste(t, a.Dir, "fetch", "origin")
+	configurarReleaseTeste(t, a, "ultima")
+	ex := novoExecutorAtualizacaoFalso()
+	ex.revisaoAtual = base
+	digestApp := "sha256:" + strings.Repeat("1", 64)
+	digestBackup := "sha256:" + strings.Repeat("2", 64)
+	ex.digests["exemplo/frequenciapp:1.0.0"] = digestApp
+	ex.digests["exemplo/frequenciapp-backup:1.0.0"] = digestBackup
+	ex.pullImagens["exemplo/frequenciapp@"+digestApp] = imagemFalsa{id: "sha256:" + strings.Repeat("3", 64), revisao: candidato}
+	ex.pullImagens["exemplo/frequenciapp-backup@"+digestBackup] = imagemFalsa{id: "sha256:" + strings.Repeat("4", 64), revisao: candidato}
+	ex.ledgerVivo = []ledgerEntrada{{Nome: "20261216000000_base", Checksum: hashBytes([]byte("SELECT 1;\n")), Concluida: true}}
+	ex.baseLedger = ex.ledgerVivo
+	ex.intervalo = []ledgerEntrada{{Nome: "20261217000000_nova", Checksum: hashBytes([]byte("SELECT 2;\n")), Concluida: true}}
+	if _, err := comandoAtualizarPreparar(t.Context(), ex, &opcoes{config: a.Caminho}); err != nil {
+		t.Fatalf("preparar: %v", err)
+	}
+	ex.baseImagemID = ex.imagemIDAtual
+	return a, ex, base, digestApp
+}
+
+func TestPlanoObservaPendenciaSemAdquirirTrava(t *testing.T) {
+	a, ex, _, _ := prepararAmbienteQualificacaoTeste(t)
+	pendencia := caminhoPendencia(a.CFG)
+	escreverTeste(t, pendencia, "{\"tentativa\":\"pendente\"}\n", 0o600)
+	antes := ex.contarVerbo("run")
+	_, err := comandoAtualizarPlano(t.Context(), ex, &opcoes{config: a.Caminho})
+	f := exigirFalhaTeste(t, err, codigoOperacional)
+	if f.motivo != "estado_incerto" || f.dados["pendencia"] != pendencia {
+		t.Fatalf("plano não observou a pendência: %+v", f)
+	}
+	dados, err := os.ReadFile(pendencia)
+	if err != nil || string(dados) != "{\"tentativa\":\"pendente\"}\n" {
+		t.Fatalf("pendência alterada: %v, %q", err, dados)
+	}
+	if ex.contarVerbo("run") != antes {
+		t.Fatal("plano em pendência executou comando de escrita")
+	}
+}
+
+func TestPlanoUsaImagemBackupEfetivaDoLauncher(t *testing.T) {
+	a := criarAmbienteTeste(t)
+	base, _ := prepararRepoAtualizacao(t, a, "20261216000000_base")
+	fixarRevisaoTeste(t, base)
+	candidato := criarCommitCandidato(t, a.Dir, "app.txt", "nova\n", "20261217000000_nova")
+	gitTeste(t, a.Dir, "tag", "v1.0.0", candidato)
+	gitTeste(t, a.Dir, "push", "origin", "main", "--tags")
+	gitTeste(t, a.Dir, "fetch", "origin")
+	configurarReleaseTeste(t, a, "ultima")
+	estadoLegado := t.TempDir()
+	if err := os.Chmod(estadoLegado, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	escreverTeste(t, filepath.Join(estadoLegado, "estado.json"), "{\"imagemBackup\":\"exemplo/frequenciapp-backup:1.0.0\"}\n", 0o600)
+	t.Setenv("ESTADO_DIR", estadoLegado)
+	t.Setenv("APP_IMAGEM_BACKUP", "")
+	ex := novoExecutorAtualizacaoFalso()
+	ex.revisaoAtual = base
+	ex.imagemRefAtual = "exemplo/frequenciapp:main-atual"
+	ex.ledgerVivo = []ledgerEntrada{{Nome: "20261216000000_base", Checksum: hashBytes([]byte("SELECT 1;\n")), Concluida: true}}
+	ex.digests["exemplo/frequenciapp:1.0.0"] = "sha256:" + strings.Repeat("1", 64)
+	ex.digests["exemplo/frequenciapp-backup:1.0.0"] = "sha256:" + strings.Repeat("2", 64)
+	idEfetivo := "sha256:" + strings.Repeat("9", 64)
+	idDerivado := "sha256:" + strings.Repeat("8", 64)
+	ex.imagens["exemplo/frequenciapp-backup:1.0.0"] = imagemFalsa{id: idEfetivo, revisao: base}
+	ex.imagens["exemplo/frequenciapp-backup:main-atual"] = imagemFalsa{id: idDerivado, revisao: base}
+	resp, err := comandoAtualizarPlano(t.Context(), ex, &opcoes{config: a.Caminho})
+	if err != nil {
+		t.Fatalf("plano com estado legado: %v", err)
+	}
+	plano := planoDeRespostaTeste(t, resp)
+	if !ex.contemChamada("--profile backup") {
+		t.Fatal("plano não renderizou o perfil backup")
+	}
+	if plano.Atual.ImagemBackup != "exemplo/frequenciapp-backup:1.0.0" || plano.Atual.ImagemBackupID != idEfetivo {
+		t.Fatalf("imagem de backup efetiva não observada: %+v", plano.Atual)
+	}
+
+	t.Setenv("APP_IMAGEM_BACKUP", "exemplo/frequenciapp-backup:override")
+	idOverride := "sha256:" + strings.Repeat("7", 64)
+	ex.imagens["exemplo/frequenciapp-backup:override"] = imagemFalsa{id: idOverride, revisao: base}
+	resp, err = comandoAtualizarPlano(t.Context(), ex, &opcoes{config: a.Caminho})
+	if err != nil {
+		t.Fatalf("plano com override: %v", err)
+	}
+	plano = planoDeRespostaTeste(t, resp)
+	if plano.Atual.ImagemBackup != "exemplo/frequenciapp-backup:override" || plano.Atual.ImagemBackupID != idOverride {
+		t.Fatalf("override da imagem de backup não prevaleceu: %+v", plano.Atual)
+	}
+
+	t.Setenv("APP_IMAGEM_BACKUP", "")
+	t.Setenv("ESTADO_DIR", t.TempDir())
+	ex.composicaoJSON = `{"name":"frequenciapp-teste","services":{"db":{"image":"postgres:17-alpine"},"app":{"image":"exemplo/frequenciapp:main-atual","environment":{"MIGRAR_NA_PARTIDA":"false","DIRECT_URL":"postgresql://frequencia:senha@db:5432/frequencia?schema=public"}}}}`
+	resp, err = comandoAtualizarPlano(t.Context(), ex, &opcoes{config: a.Caminho})
+	if err != nil {
+		t.Fatalf("plano sem perfil de backup: %v", err)
+	}
+	plano = planoDeRespostaTeste(t, resp)
+	if plano.Atual.ImagemBackup != "" || plano.Atual.ImagemBackupID != "" {
+		t.Fatalf("imagem derivada não pode ser apresentada como observada: %+v", plano.Atual)
+	}
+}
+
+func TestQualificarRecolheRedeComRespostaPerdida(t *testing.T) {
+	a, ex, base, digestApp := prepararAmbienteQualificacaoTeste(t)
+	ex.redeRespostaPerdida = true
+	_, err := comandoAtualizarQualificar(t.Context(), ex, &opcoes{config: a.Caminho})
+	f := exigirFalhaTeste(t, err, codigoOperacional)
+	if f.motivo != "qualificacao_reprovada" || !strings.Contains(f.mensagem, "rede") {
+		t.Fatalf("falha esperada da criação da rede: %+v", f)
+	}
+	if len(ex.redes) != 0 || len(ex.containers) != 0 {
+		t.Fatalf("recolhimento incompleto: contêineres=%v redes=%v", ex.containers, ex.redes)
+	}
+	var evidencia evidenciaQualificacao
+	if _, err := lerJSONPrivado(caminhoEvidenciaQualificacao(a.CFG, base, digestApp), limiteManifestoBytes, &evidencia); err != nil {
+		t.Fatal(err)
+	}
+	if evidencia.Estado != "reprovada" || evidencia.Motivo != "rede" {
+		t.Fatalf("evidência inesperada: %+v", evidencia)
+	}
+}
+
+func TestQualificarPreservaInfoDeLimpezaJuntoAoPrimeiroErro(t *testing.T) {
+	a, ex, base, digestApp := prepararAmbienteQualificacaoTeste(t)
+	ex.redeRespostaPerdida = true
+	ex.falhaRemocaoRede = true
+	_, err := comandoAtualizarQualificar(t.Context(), ex, &opcoes{config: a.Caminho})
+	f := exigirFalhaTeste(t, err, codigoOperacional)
+	if f.motivo != "qualificacao_reprovada" || !strings.Contains(f.mensagem, "rede isolada") || !strings.Contains(f.mensagem, "Limpeza:") {
+		t.Fatalf("erro de limpeza não foi preservado com o primeiro erro: %+v", f)
+	}
+	if len(ex.redes) != 1 {
+		t.Fatalf("rede remanescente deveria ser relatada: %v", ex.redes)
+	}
+	var evidencia evidenciaQualificacao
+	if _, err := lerJSONPrivado(caminhoEvidenciaQualificacao(a.CFG, base, digestApp), limiteManifestoBytes, &evidencia); err != nil {
+		t.Fatal(err)
+	}
+	if evidencia.Estado != "reprovada" || evidencia.Motivo != "rede" {
+		t.Fatalf("evidência inesperada: %+v", evidencia)
+	}
+}
+
+func TestPlanoSemMudancaNaoExigePreparoNemFechaHash(t *testing.T) {
+	a := criarAmbienteTeste(t)
+	base, _ := prepararRepoAtualizacao(t, a, "20261216000000_base")
+	fixarRevisaoTeste(t, base)
+	gitTeste(t, a.Dir, "tag", "v1.0.0", base)
+	gitTeste(t, a.Dir, "push", "origin", "main", "--tags")
+	gitTeste(t, a.Dir, "fetch", "origin")
+	configurarReleaseTeste(t, a, "ultima")
+	ex := novoExecutorAtualizacaoFalso()
+	ex.revisaoAtual = base
+	ex.digests["exemplo/frequenciapp:1.0.0"] = "sha256:" + strings.Repeat("1", 64)
+	ex.digests["exemplo/frequenciapp-backup:1.0.0"] = "sha256:" + strings.Repeat("2", 64)
+	ex.ledgerVivo = []ledgerEntrada{{Nome: "20261216000000_base", Checksum: hashBytes([]byte("SELECT 1;\n")), Concluida: true}}
+	resp, err := comandoAtualizarPlano(t.Context(), ex, &opcoes{config: a.Caminho})
+	if err != nil {
+		t.Fatalf("plano sem mudança: %v", err)
+	}
+	plano := planoDeRespostaTeste(t, resp)
+	if !plano.SemMudanca || plano.PreparacaoNecessaria || plano.BuildNecessario || plano.PlanoHash != nil || plano.Aplicavel || plano.ProximaAcao != "" {
+		t.Fatalf("plano sem mudança inesperado: %+v", plano)
+	}
+	if len(plano.Impedimentos) != 1 || plano.Impedimentos[0] != "sem_mudanca" {
+		t.Fatalf("impedimento sem mudança ausente: %v", plano.Impedimentos)
 	}
 }
 
@@ -854,7 +1281,7 @@ func TestQualificarSemPreparoRecusa(t *testing.T) {
 	if f.motivo != "preparacao_necessaria" {
 		t.Fatalf("motivo: %s", f.motivo)
 	}
-	if ex.contemChamada("pull ") || ex.contemChamada(" build ") || ex.contemChamada("run -d") {
+	if ex.contemVerbo("pull") || ex.contemVerbo("build") || ex.contemVerbo("run") || ex.contemVerbo("network") {
 		t.Fatal("qualificar tentou preparar ou executar o ensaio")
 	}
 	if _, err := os.Stat(a.CFG.DiretorioEstado); !os.IsNotExist(err) {
@@ -964,7 +1391,35 @@ func TestDestinoMigracaoConferido(t *testing.T) {
 	if !servico(map[string]any{"DATABASE_URL": "postgresql://frequencia:senha@db/frequencia"}).destinoMigracaoConferido() {
 		t.Fatal("fallback para DATABASE_URL correto recusado")
 	}
+	if !servico(map[string]any{
+		"DATABASE_URL":    "postgresql://frequencia:senha@db/frequencia",
+		"DATABASE_SCHEMA": "public",
+	}).destinoMigracaoConferido() {
+		t.Fatal("DATABASE_SCHEMA public correto recusado")
+	}
+	if !servico(map[string]any{
+		"DIRECT_URL":      "postgresql://frequencia:senha@db/frequencia?schema=outro",
+		"DATABASE_SCHEMA": "public",
+	}).destinoMigracaoConferido() {
+		t.Fatal("DATABASE_SCHEMA deveria prevalecer sobre o schema da URL")
+	}
+	if !servico(map[string]any{
+		"DIRECT_URL":      "postgresql://frequencia:senha@db:5432/frequencia?schema=public",
+		"DATABASE_SCHEMA": "",
+	}).destinoMigracaoConferido() {
+		t.Fatal("DATABASE_SCHEMA vazio deveria manter o schema da URL")
+	}
 	for nome, ambiente := range map[string]map[string]any{
+		"schema explícito divergente": {
+			"DIRECT_URL":      "postgresql://frequencia:senha@db:5432/frequencia",
+			"DATABASE_SCHEMA": "escola",
+		},
+		"schema da URL vazio": {
+			"DIRECT_URL": "postgresql://frequencia:senha@db:5432/frequencia?schema=",
+		},
+		"schema repetido": {
+			"DIRECT_URL": "postgresql://frequencia:senha@db:5432/frequencia?schema=public&schema=escola",
+		},
 		"host divergente":    {"DIRECT_URL": "postgresql://frequencia:senha@outro:5432/frequencia"},
 		"banco divergente":   {"DIRECT_URL": "postgresql://frequencia:senha@db:5432/outro"},
 		"usuário divergente": {"DIRECT_URL": "postgresql://outro:senha@db:5432/frequencia"},

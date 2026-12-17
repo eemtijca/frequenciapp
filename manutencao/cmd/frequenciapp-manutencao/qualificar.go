@@ -70,6 +70,9 @@ func comandoAtualizarQualificar(ctx context.Context, ex Executor, op *opcoes) (r
 	if err != nil {
 		return resposta{}, err
 	}
+	if !contexto.ledgerVivoCompativel {
+		return resposta{}, falhaComDica(codigoRecusa, "ledger_incompativel", "O histórico de migrações do banco não corresponde à revisão instalada.", "Confira o histórico do banco antes de repetir a qualificação.")
+	}
 	if contexto.plano.SemMudanca {
 		return respostaOk("atualizar qualificar", "A instalação já está na revisão candidata; qualificação não é necessária.", map[string]any{
 			"qualificacao": qualificacaoPlano{Exigida: false, Estado: "nao_exigida"},
@@ -154,7 +157,6 @@ func executarQualificacao(ctx context.Context, ex Executor, cfg *config, context
 		return nil, novaFalha(codigoOperacional, "falha_operacional", "Não foi possível preparar a credencial descartável do ensaio.")
 	}
 	banco := "qualificacao"
-	redeCriada := false
 	limpar := func() error {
 		ctxLimpeza, cancelar := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancelar()
@@ -176,12 +178,22 @@ func executarQualificacao(ctx context.Context, ex Executor, cfg *config, context
 				}
 			}
 		}
-		if redeCriada {
-			var stderrRede bytes.Buffer
-			if err := cfg.executarDockerQualificacao(ctxLimpeza, ex, nil, io.Discard, &stderrRede, "network", "rm", nomeRede); err != nil {
-				texto := strings.ToLower(stderrRede.String())
-				if !strings.Contains(texto, "not found") && !strings.Contains(texto, "no such network") {
-					problemas = append(problemas, "não foi possível remover a rede do ensaio")
+		var listaRedes, erroListaRedes bytes.Buffer
+		if err := cfg.executarDockerQualificacao(ctxLimpeza, ex, nil, &listaRedes, &erroListaRedes,
+			"network", "ls", "-q", "--no-trunc", "--filter", "label="+rotuloQualificacao+"="+token); err != nil {
+			problemas = append(problemas, "não foi possível listar as redes do ensaio")
+		} else {
+			for _, id := range strings.Fields(listaRedes.String()) {
+				if !regexSha256.MatchString(id) {
+					problemas = append(problemas, "identificador de rede do ensaio inválido")
+					continue
+				}
+				var stderrRede bytes.Buffer
+				if err := cfg.executarDockerQualificacao(ctxLimpeza, ex, nil, io.Discard, &stderrRede, "network", "rm", id); err != nil {
+					texto := strings.ToLower(stderrRede.String())
+					if !strings.Contains(texto, "not found") && !strings.Contains(texto, "no such network") {
+						problemas = append(problemas, "não foi possível remover uma rede do ensaio")
+					}
 				}
 			}
 		}
@@ -191,7 +203,7 @@ func executarQualificacao(ctx context.Context, ex Executor, cfg *config, context
 			problemas = append(problemas, "restaram contêineres do ensaio")
 		}
 		if err := cfg.executarDockerQualificacao(ctxLimpeza, ex, nil, &redes, io.Discard,
-			"network", "ls", "-q", "--filter", "label="+rotuloQualificacao+"="+token); err != nil || strings.TrimSpace(redes.String()) != "" {
+			"network", "ls", "-q", "--no-trunc", "--filter", "label="+rotuloQualificacao+"="+token); err != nil || strings.TrimSpace(redes.String()) != "" {
 			problemas = append(problemas, "restaram redes do ensaio")
 		}
 		if len(problemas) > 0 {
@@ -212,7 +224,6 @@ func executarQualificacao(ctx context.Context, ex Executor, cfg *config, context
 			"network", "create", "--internal", "--label", rotuloQualificacao+"="+token, nomeRede); err != nil {
 			return novaEtapa("rede", "Não foi possível criar a rede isolada do ensaio.")
 		}
-		redeCriada = true
 		saida.Reset()
 		erroSaida.Reset()
 		extras := []string{"POSTGRES_PASSWORD=" + senha}
@@ -230,7 +241,7 @@ func executarQualificacao(ctx context.Context, ex Executor, cfg *config, context
 		if !regexSha256.MatchString(strings.TrimSpace(saida.String())) {
 			return novaEtapa("postgres", "O PostgreSQL descartável não informou um identificador válido.")
 		}
-		if err := aguardarPostgresQualificacao(ctx, ex, cfg, nomeBanco, usuario, banco); err != nil {
+		if err := aguardarPostgresQualificacao(ctx, ex, cfg, nomeBanco, usuario, senha, banco); err != nil {
 			return err
 		}
 		imagemBase := contexto.atual.ImagemID
@@ -287,29 +298,48 @@ func executarQualificacao(ctx context.Context, ex Executor, cfg *config, context
 	evidencia.CriadoEm = time.Now().UTC().Format(time.RFC3339)
 	evidencia.HashLog = hashBytes(log.Bytes())
 	if erroEnsaio == nil && erroLimpeza != nil {
-		erroEnsaio = erroLimpeza
+		evidencia.Estado = "reprovada"
+		evidencia.Motivo = "limpeza"
+		mensagem := erroLimpeza.Error()
+		if etapa, ok := erroLimpeza.(*etapaQualificacao); ok {
+			mensagem = etapa.mensagem
+		}
+		return evidencia, falhaComDica(codigoOperacional, "qualificacao_reprovada", mensagem, "Confira os contêineres e as redes do ensaio antes de repetir.")
 	}
 	if erroEnsaio != nil {
 		evidencia.Estado = "reprovada"
+		motivo := "falha_operacional"
+		mensagem := erroEnsaio.Error()
 		if etapa, ok := erroEnsaio.(*etapaQualificacao); ok {
-			evidencia.Motivo = etapa.motivo
-			return evidencia, falhaComDica(codigoOperacional, "qualificacao_reprovada", etapa.mensagem, "Confira as migrações, as imagens e o log do ensaio; a aplicação continua retida.")
+			motivo = etapa.motivo
+			mensagem = etapa.mensagem
 		}
-		evidencia.Motivo = "falha_operacional"
-		return evidencia, erroEnsaio
+		evidencia.Motivo = motivo
+		if erroLimpeza != nil {
+			if etapaLimpeza, ok := erroLimpeza.(*etapaQualificacao); ok {
+				mensagem += " Limpeza: " + etapaLimpeza.mensagem
+			} else {
+				mensagem += " Limpeza: " + erroLimpeza.Error()
+			}
+		}
+		return evidencia, falhaComDica(codigoOperacional, "qualificacao_reprovada", mensagem, "Confira as migrações, as imagens e o log do ensaio; a aplicação continua retida.")
 	}
 	return evidencia, nil
 }
 
-func aguardarPostgresQualificacao(ctx context.Context, ex Executor, cfg *config, nome, usuario, banco string) error {
+func aguardarPostgresQualificacao(ctx context.Context, ex Executor, cfg *config, nome, usuario, senha, banco string) error {
 	prazo := time.Now().Add(60 * time.Second)
+	extras := []string{"PGPASSWORD=" + senha}
 	for {
 		if err := ctx.Err(); err != nil {
 			return novaEtapa("postgres", "O ensaio foi cancelado antes de o PostgreSQL ficar pronto.")
 		}
 		var saida, erroSaida bytes.Buffer
-		err := cfg.executarDockerQualificacao(ctx, ex, nil, &saida, &erroSaida, "exec", "--user", "postgres", nome, "pg_isready", "-U", usuario, "-d", banco)
-		if err == nil {
+		err := cfg.executarDockerQualificacao(ctx, ex, extras, &saida, &erroSaida,
+			"exec", "--user", "postgres", "--env", "PGPASSWORD", nome, "psql",
+			"-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-p", "5432",
+			"-U", usuario, "-d", banco, "-c", "SELECT 1")
+		if err == nil && strings.TrimSpace(saida.String()) == "1" {
 			return nil
 		}
 		if time.Now().After(prazo) {

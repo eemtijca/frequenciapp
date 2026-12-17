@@ -24,6 +24,7 @@ var (
 	regexTagRelease = regexp.MustCompile(`^v([0-9]+)\.([0-9]+)\.([0-9]+)$`)
 	regexMigracao   = regexp.MustCompile(`^[0-9]{14}_[a-z0-9_]{1,120}$`)
 	regexRevisao    = regexp.MustCompile(`^[a-f0-9]{40}$`)
+	regexUidGit     = regexp.MustCompile(`^(?:0|[1-9][0-9]*)$`)
 )
 
 type tagRelease struct {
@@ -34,7 +35,7 @@ type tagRelease struct {
 	Revisao string
 }
 
-func ambienteGit() []string {
+func ambienteGitComEuid(euid int) []string {
 	ambiente := []string{
 		"PATH=" + valorAmbiente("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"),
 		"HOME=" + valorAmbiente("HOME", "/root"),
@@ -47,7 +48,18 @@ func ambienteGit() []string {
 			ambiente = append(ambiente, chave+"="+valor)
 		}
 	}
+	if euid == 0 {
+		if sudoUid, presente := os.LookupEnv("SUDO_UID"); presente && regexUidGit.MatchString(sudoUid) {
+			if numero, err := strconv.ParseUint(sudoUid, 10, 64); err == nil && numero <= 4294967294 {
+				ambiente = append(ambiente, "SUDO_UID="+sudoUid)
+			}
+		}
+	}
 	return ambiente
+}
+
+func ambienteGit() []string {
+	return ambienteGitComEuid(os.Geteuid())
 }
 
 func valorAmbiente(chave, padrao string) string {
@@ -66,7 +78,8 @@ type resultadoGit struct {
 }
 
 func rodarGit(ctx context.Context, diretorio string, args ...string) resultadoGit {
-	comando := exec.CommandContext(ctx, "git", append([]string{"-C", diretorio}, args...)...)
+	argumentos := append([]string{"-c", "safe.directory=" + diretorio, "-C", diretorio}, args...)
+	comando := exec.CommandContext(ctx, "git", argumentos...)
 	comando.Env = ambienteGit()
 	var saida, stderr bytes.Buffer
 	comando.Stdout = &saida
@@ -132,15 +145,45 @@ func commitExiste(ctx context.Context, diretorio, revisao string) bool {
 	return resultado.err == nil
 }
 
-func ehAncestral(ctx context.Context, diretorio, candidato, base string) (bool, error) {
+type resultadoAncestralidade int
+
+const (
+	ancestralNao resultadoAncestralidade = iota
+	ancestralSim
+	ancestralInconclusiva
+)
+
+func repositorioRaso(ctx context.Context, diretorio string) (bool, error) {
+	saida, err := exigirGit(ctx, diretorio, "falha_git", "rev-parse", "--is-shallow-repository")
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(saida) == "true", nil
+}
+
+func verificarAncestralidade(ctx context.Context, diretorio, candidato, base string) (resultadoAncestralidade, error) {
+	if candidato == base {
+		return ancestralSim, nil
+	}
+	if !commitExiste(ctx, diretorio, candidato) || !commitExiste(ctx, diretorio, base) {
+		return ancestralInconclusiva, nil
+	}
+	raso, err := repositorioRaso(ctx, diretorio)
+	if err != nil {
+		return ancestralInconclusiva, nil
+	}
 	resultado := rodarGit(ctx, diretorio, "merge-base", "--is-ancestor", candidato, base)
 	if resultado.err == nil {
-		return true, nil
+		return ancestralSim, nil
 	}
-	if resultado.codigo == 1 {
-		return false, nil
+	if resultado.codigo == 1 && !raso {
+		return ancestralNao, nil
 	}
-	return false, falhaComDica(codigoOperacional, "falha_git", "Não foi possível comparar a ancestralidade das referências Git.", "Confira os objetos locais do repositório da instalação.")
+	return ancestralInconclusiva, nil
+}
+
+func erroAncestralidadeInconclusiva(nomeTag string) error {
+	return falhaComDica(codigoOperacional, "ancestralidade_inconclusiva", "A ancestralidade da tag estável "+nomeTag+" não pôde ser demonstrada com os objetos e o histórico locais.", "Execute atualizar preparar para materializar as referências e o histórico ou atualize o repositório e repita.")
 }
 
 func listarTagsEstaveis(ctx context.Context, diretorio, remoto string) ([]tagRelease, error) {
@@ -233,19 +276,26 @@ func resolverRevisaoAlvo(ctx context.Context, cfg *config) (*alvoRevisao, error)
 	if len(tags) == 0 {
 		return nil, falhaComDica(codigoOperacional, "sem_release", "Nenhuma release estável foi publicada ainda.", "Escolha o canal main de forma explícita ou aguarde a primeira tag vX.Y.Z.")
 	}
-	referenciaLocal := cfg.Atualizacao.ReferenciaMain
-	if saida, err := exigirGit(ctx, diretorio, "ref_nao_resolvida", "rev-parse", "--verify", "--quiet", referenciaLocal+"^{commit}"); err != nil || !regexRevisao.MatchString(saida) {
-		return nil, falhaComDica(codigoOperacional, "ref_nao_resolvida", "A referência local da branch principal não existe no checkout.", "Atualize as referências Git da instalação antes de consultar releases.")
+	refsMain, err := lerRemotas(ctx, diretorio, remoto, "refs/heads/"+ramo)
+	if err != nil {
+		return nil, err
+	}
+	revisaoMainRemota := refsMain["refs/heads/"+ramo]
+	if revisaoMainRemota == "" || !regexRevisao.MatchString(revisaoMainRemota) {
+		return nil, falhaComDica(codigoOperacional, "ref_nao_resolvida", "A branch principal não foi encontrada no repositório remoto.", "Confira atualizacao.referenciaMain no par ativo.")
 	}
 	for _, tag := range tags {
 		if !commitExiste(ctx, diretorio, tag.Revisao) {
-			return nil, falhaComDica(codigoOperacional, "ref_nao_resolvida", "A tag estável "+tag.Nome+" ainda não tem objetos locais para conferir a ancestralidade.", "Execute atualizar preparar para buscar as referências ou atualize o repositório.")
+			return nil, erroAncestralidadeInconclusiva(tag.Nome)
 		}
-		ancestral, err := ehAncestral(ctx, diretorio, tag.Revisao, referenciaLocal+"^{commit}")
+		resultado, err := verificarAncestralidade(ctx, diretorio, tag.Revisao, revisaoMainRemota)
 		if err != nil {
 			return nil, err
 		}
-		if ancestral {
+		if resultado == ancestralInconclusiva {
+			return nil, erroAncestralidadeInconclusiva(tag.Nome)
+		}
+		if resultado == ancestralSim {
 			return &alvoRevisao{Canal: "release", Tag: tag.Nome, Referencia: tag.Nome, Revisao: tag.Revisao}, nil
 		}
 	}
@@ -258,10 +308,16 @@ func prepararFetchReferencias(ctx context.Context, cfg *config) (string, error) 
 		return "", err
 	}
 	diretorio := cfg.DiretorioCompose
-	_, err = exigirGit(ctx, diretorio, "falha_git",
-		"fetch", "--tags", "--prune", "--force", remoto,
-		"+refs/heads/"+ramo+":refs/remotes/"+remoto+"/"+ramo,
-	)
+	raso, err := repositorioRaso(ctx, diretorio)
+	if err != nil {
+		return "", err
+	}
+	argumentos := []string{"fetch", "--tags", "--prune", "--force"}
+	if raso {
+		argumentos = append(argumentos, "--unshallow")
+	}
+	argumentos = append(argumentos, remoto, "+refs/heads/"+ramo+":refs/remotes/"+remoto+"/"+ramo)
+	_, err = exigirGit(ctx, diretorio, "falha_git", argumentos...)
 	if err != nil {
 		return "", err
 	}
