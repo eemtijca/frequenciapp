@@ -426,7 +426,7 @@ describe("agendador com estágio par-ativo", () => {
   });
 
   for (const chave of ["BACKUP_BANCO_DIR", "BACKUP_DIR"]) {
-    it(`preserva o cron quando a grafia de ${chave} é inacessível`, () => {
+    it(`recusa destino de backup ausente de ${chave} antes de gravar o cron`, () => {
       const { raiz, caminhos } = prepararRaiz();
       const par = criarParAtivo(raiz);
       const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
@@ -435,12 +435,8 @@ describe("agendador com estágio par-ativo", () => {
       escrever(caminhos.cronFrequenciapp, anterior, 0o644);
       const base = caminhos.backupDir;
       const direto = chave === "BACKUP_BANCO_DIR";
-      const raizLonga = `${base}${"/".repeat(4096)}`;
-      const inacessivel = direto ? `${raizLonga}banco` : raizLonga;
-      assert.throws(() => fs.statSync(direto ? inacessivel : `${inacessivel}/banco`), {
-        code: "ENAMETOOLONG",
-      });
-      fs.appendFileSync(caminhos.opsEnv, `BACKUP_BANCO_DIR=\n${chave}='${inacessivel}'\n`);
+      const ausente = path.join(base, "ausente");
+      fs.appendFileSync(caminhos.opsEnv, `BACKUP_BANCO_DIR=\n${chave}='${ausente}'\n`);
       assert.throws(() => agendador.executar(ctx), /par ativo diverge do destino/);
       assert.equal(lerCron(raiz), anterior);
       assert.equal(fs.readlinkSync(par.caminhos.atual), seletor);
@@ -488,10 +484,10 @@ describe("agendador com estágio par-ativo", () => {
     const cron = lerCron(raiz);
     const seletor = fs.readlinkSync(par.caminhos.atual);
     const arquivo = path.join(caminhos.configDir, "rclone.conf");
-    const inacessivel = `${caminhos.configDir}${"/".repeat(4096)}rclone.conf`;
-    assert.throws(() => fs.lstatSync(inacessivel), { code: "ENAMETOOLONG" });
+    const inacessivel = `${arquivo}/.`;
+    assert.throws(() => fs.statSync(inacessivel), { code: "ENOTDIR" });
     fs.appendFileSync(caminhos.opsEnv, `BACKUP_RCLONE_CONFIG=${inacessivel}\n`);
-    assert.throws(() => agendador.executar(ctx), /par ativo diverge do destino/);
+    assert.throws(() => agendador.executar(ctx), /consultar O arquivo do rclone/);
     assert.equal(lerCron(raiz), cron);
     assert.equal(fs.readlinkSync(par.caminhos.atual), seletor);
 

@@ -799,15 +799,32 @@ function valorCaminhoAbsoluto(valor, rotulo) {
   return valor;
 }
 
-function normalizarCaminhoExistente(caminho) {
-  const normalizado = path.resolve(caminho);
-  // A grafia original precisa resolver no sistema de arquivos antes de encurtar o caminho.
-  return normalizado !== caminho && fs.existsSync(caminho) ? normalizado : caminho;
+function normalizarCaminhoLegado(valor, rotulo) {
+  const literal = valorCaminhoAbsoluto(valor, rotulo);
+  const normalizado = path.resolve(literal);
+  if (normalizado === literal) return literal;
+  let real;
+  try {
+    real = fs.realpathSync.native(literal);
+  } catch (erro) {
+    if (erro.code === "ENOENT") return literal;
+    throw erroExecutor(
+      `Não foi possível consultar ${rotulo}.`,
+      "Confira o caminho e as permissões antes de repetir.",
+    );
+  }
+  if (real !== normalizado) {
+    throw erroExecutor(
+      `${rotulo} precisa usar caminho canônico.`,
+      "Remova links simbólicos do caminho antes de repetir.",
+    );
+  }
+  return real;
 }
 
 function normalizarCaminhoRclone(valor) {
   if (valor === "") return "";
-  return normalizarCaminhoExistente(valorCaminhoAbsoluto(valor, "arquivoRclone"));
+  return normalizarCaminhoLegado(valor, "O arquivo do rclone");
 }
 
 function alvoBackupLegado(ctx, env) {
@@ -856,11 +873,14 @@ function alvoBackupLegado(ctx, env) {
 function diretorioBackupLegadoEfetivo(ctx, env) {
   const backupBancoLegado = env.get("BACKUP_BANCO_DIR");
   if (backupBancoLegado) {
-    return normalizarCaminhoExistente(valorCaminhoAbsoluto(backupBancoLegado, "BACKUP_BANCO_DIR"));
+    return normalizarCaminhoLegado(backupBancoLegado, "BACKUP_BANCO_DIR");
   }
   const backupLegado = env.get("BACKUP_DIR");
   if (backupLegado !== undefined) {
-    return normalizarCaminhoExistente(`${valorCaminhoAbsoluto(backupLegado, "BACKUP_DIR")}/banco`);
+    return normalizarCaminhoLegado(
+      `${valorCaminhoAbsoluto(backupLegado, "BACKUP_DIR")}/banco`,
+      "BACKUP_DIR",
+    );
   }
   return path.resolve(ctx.caminhos.backupBancoDir);
 }
@@ -981,9 +1001,7 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
   }
   const backupLegadoEfetivo = diretorioBackupLegadoEfetivo(ctx, env);
   const backupBase = baseObjeto.diretorioBackup
-    ? normalizarCaminhoExistente(
-        valorCaminhoAbsoluto(baseObjeto.diretorioBackup, "diretorioBackup"),
-      )
+    ? normalizarCaminhoLegado(baseObjeto.diretorioBackup, "diretorioBackup")
     : "";
   if (backupBase && backupBase !== backupLegadoEfetivo) {
     throw erroExecutor(
@@ -1870,7 +1888,6 @@ export function verificarExecutorAtivoBackup(ctx) {
       "Preserve a agenda anterior e prepare o par com a configuração efetiva do laboratório.",
     );
   }
-  if (cfg.remoto) valorCaminhoAbsoluto(cfg.arquivoRclone, "arquivoRclone");
   conferirPoliticaRemota(ctx, ambiente, cfg.remoto, cfg.arquivoRclone, { agendado: true });
   conferirBancoDoCompose(ctx, cfg);
   validarParCandidato(ctx, par.binarioCaminho, par.configCaminho, par.manifesto.revisao);
