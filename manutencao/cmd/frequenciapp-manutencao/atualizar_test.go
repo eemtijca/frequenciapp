@@ -1037,10 +1037,11 @@ func gitComoUidTeste(t *testing.T, uid, gid uint32, dir string, args ...string) 
 }
 
 func TestPreparoGitOperaComoContaOperacional(t *testing.T) {
-	if os.Geteuid() != 0 {
-		t.Skip("exige root para trocar a identidade do processo Git")
+	raiz := os.Geteuid() == 0
+	uid, gid := uint32(os.Geteuid()), uint32(os.Getegid())
+	if raiz {
+		uid, gid = 1000, 1000
 	}
-	const uid, gid = uint32(1000), uint32(1000)
 	t.Setenv("HOME", "/tmp")
 	base, err := os.MkdirTemp("", "qa-git-operacional-")
 	if err != nil {
@@ -1074,25 +1075,29 @@ func TestPreparoGitOperaComoContaOperacional(t *testing.T) {
 	gitTeste(t, origem, "push", "origin", "main", "--tags")
 	clone := filepath.Join(base, "clone")
 	gitTeste(t, base, "clone", "--depth", "1", "--branch", "main", "file://"+remoto, clone)
-	chownRecursivoTeste(t, base, int(uid), int(gid))
-	t.Setenv("SUDO_UID", "1001")
-	t.Setenv("SUDO_GID", "1000")
-	if _, ok := credencialOperacionalGit(clone); ok {
-		t.Fatal("identidade divergente do SUDO_UID foi aceita")
-	}
-	t.Setenv("SUDO_UID", "1000")
-	credencial, ok := credencialOperacionalGit(clone)
-	if !ok || credencial.Uid != uid || credencial.Gid != gid {
-		t.Fatalf("credencial operacional não conferida: %+v, %v", credencial, ok)
-	}
-	if err := os.Chown(filepath.Join(clone, ".git"), 0, 0); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := credencialOperacionalGit(clone); ok {
-		t.Fatal("metadados Git de outra conta foram aceitos")
-	}
-	if err := os.Chown(filepath.Join(clone, ".git"), int(uid), int(gid)); err != nil {
-		t.Fatal(err)
+	if raiz {
+		chownRecursivoTeste(t, base, int(uid), int(gid))
+		t.Setenv("SUDO_UID", "1001")
+		t.Setenv("SUDO_GID", "1000")
+		if _, ok := credencialOperacionalGit(clone); ok {
+			t.Fatal("identidade divergente do SUDO_UID foi aceita")
+		}
+		t.Setenv("SUDO_UID", "1000")
+		credencial, ok := credencialOperacionalGit(clone)
+		if !ok || credencial.Uid != uid || credencial.Gid != gid {
+			t.Fatalf("credencial operacional não conferida: %+v, %v", credencial, ok)
+		}
+		if err := os.Chown(filepath.Join(clone, ".git"), 0, 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := credencialOperacionalGit(clone); ok {
+			t.Fatal("metadados Git de outra conta foram aceitos")
+		}
+		if err := os.Chown(filepath.Join(clone, ".git"), int(uid), int(gid)); err != nil {
+			t.Fatal(err)
+		}
+	} else if _, ok := credencialOperacionalGit(clone); ok {
+		t.Fatal("troca de credencial foi tentada sem root")
 	}
 	fetched := filepath.Join(clone, ".git", "FETCH_HEAD")
 	_ = os.Remove(fetched)
@@ -1111,7 +1116,11 @@ func TestPreparoGitOperaComoContaOperacional(t *testing.T) {
 	if gitTeste(t, clone, "rev-parse", "--is-shallow-repository") != "false" {
 		t.Fatal("preparo não materializou o histórico raso")
 	}
-	gitComoUidTeste(t, uid, gid, clone, "fetch", "origin")
+	if raiz {
+		gitComoUidTeste(t, uid, gid, clone, "fetch", "origin")
+	} else {
+		gitTeste(t, clone, "fetch", "origin")
+	}
 	estado := filepath.Join(base, "estado")
 	if err := os.Mkdir(estado, 0o700); err != nil {
 		t.Fatal(err)
