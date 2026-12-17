@@ -273,6 +273,11 @@ function valorEnv(mapa, chave, padrao = "") {
   return mapa.get(chave) || padrao;
 }
 
+function valorEnvDeclarado(mapa, chave, padrao = "") {
+  if (!mapa.has(chave)) return padrao;
+  return String(mapa.get(chave) ?? "");
+}
+
 function booleanoEnv(mapa, chave, padrao = false) {
   if (!mapa.has(chave)) return padrao;
   const valor = String(mapa.get(chave) ?? "").trim();
@@ -865,8 +870,12 @@ function alvoBackupLegado(ctx, env) {
     }
   }
   return {
-    projeto: valorEnv(env, "COMPOSE_PROJECT_NAME", ctx.caminhos.projetoCompose || "frequenciapp"),
-    servicoBanco: valorEnv(env, "SERVIDOR_SERVICO_DB", "db"),
+    projeto: valorEnvDeclarado(
+      env,
+      "COMPOSE_PROJECT_NAME",
+      ctx.caminhos.projetoCompose || "frequenciapp",
+    ),
+    servicoBanco: valorEnvDeclarado(env, "SERVIDOR_SERVICO_DB", "db"),
     nomeBanco: valorEnv(env, "POSTGRES_DB", "frequencia"),
     usuarioBanco: valorEnv(env, "POSTGRES_USER", "frequencia"),
   };

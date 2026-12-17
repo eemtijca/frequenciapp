@@ -452,6 +452,23 @@ describe("agendador com estágio par-ativo", () => {
     });
   }
 
+  for (const chave of ["COMPOSE_PROJECT_NAME", "SERVIDOR_SERVICO_DB"]) {
+    it(`recusa ${chave} vazio antes de gravar o cron`, () => {
+      const { raiz, caminhos } = prepararRaiz();
+      const par = criarParAtivo(raiz);
+      const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+      const anterior = "# agenda anterior preservada\n";
+      escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+      fs.appendFileSync(caminhos.opsEnv, `${chave}=''\n`);
+      assert.throws(() => agendador.executar(ctx), /diverge da identidade do backup legado/);
+      assert.equal(lerCron(raiz), anterior);
+      assert.equal(
+        chamadas.some(({ comando }) => String(comando).endsWith("frequenciapp-manutencao")),
+        false,
+      );
+    });
+  }
+
   for (const chave of ["COMPOSE_ARQUIVOS", "BACKUP_RCLONE_CONFIG", "BACKUP_REMOTO"]) {
     it(`recusa ${chave} divergente antes de gravar o cron`, () => {
       const { raiz, caminhos } = prepararRaiz();
