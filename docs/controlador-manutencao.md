@@ -136,7 +136,7 @@ Nos perfis com controlador, a etapa `ambiente` do instalador persiste em `CRON_F
 
 ### Reconfiguração dos seletores
 
-Com controlador adotado, o `aplicar` usa um caminho restrito antes das etapas de ambiente, Compose ou banco. Ele altera apenas os cinco seletores documentados em [instalador.md](instalador.md#seleção-das-rotinas), o cron correspondente e os metadados necessários. Não instala pacotes, recria o aplicativo, executa migração ou faz backup nessa operação. Os demais valores do JSON existente são preservados, não reaplicados; flags de outras mudanças são recusadas. Os seletores são persistidos em `instalador.json` na mesma transição recuperável.
+Com controlador adotado, o `aplicar` usa um caminho restrito antes das etapas de ambiente, Compose ou banco. Ele altera apenas os cinco seletores documentados em [instalador.md](instalador.md#seleção-das-rotinas), o cron correspondente e os metadados necessários. Não instala pacotes, recria o aplicativo, executa migração ou faz backup nessa operação. Os demais valores do JSON existente são preservados, não reaplicados; flags de outras mudanças são recusadas. Os seletores são persistidos em `instalador.json` na mesma transição recuperável. A confirmação compara os hashes de `app.env`, `ops.env` e `instalador.json` lidos pelo instalador antes da trava; se outro comando alterar esses arquivos no intervalo, a confirmação é recusada e a prévia deve ser repetida, preservando a escolha concorrente.
 
 ```bash
 sudo ./instalar.sh aplicar --perfil controlador \

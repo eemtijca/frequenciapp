@@ -571,9 +571,7 @@ describe("atualizar", () => {
     arquivosUnidade = [],
   } = {}) {
     const raiz = prepararRaiz();
-    const lockDir = process.env.INSTALADOR_LOCK_DIR
-      ? path.resolve(process.env.INSTALADOR_LOCK_DIR)
-      : path.join(raiz, "var", "lock", "frequenciapp");
+    const lockDir = path.join(raiz, "var", "lock", "frequenciapp");
     const unidade = path.join(raiz, "etc/systemd/system/frequenciapp-falha@.service");
     const app = path.join(raiz, "opt/frequenciapp");
     const config = path.join(raiz, "etc/frequenciapp");

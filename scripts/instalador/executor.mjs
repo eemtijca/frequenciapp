@@ -16,7 +16,12 @@ import {
   erroValidacao,
   aviso,
 } from "./json.mjs";
-import { estadoInicial, gravarArquivoAtomico, gravarEstado } from "./estado.mjs";
+import {
+  adquirirTravaInstalador,
+  estadoInicial,
+  gravarArquivoAtomico,
+  gravarEstado,
+} from "./estado.mjs";
 import {
   montarDocumento,
   agoraPadrao,
@@ -25,12 +30,7 @@ import {
   VERSAO_PROJETO,
 } from "./plano.mjs";
 import { criarRedator, redigirObjeto } from "./redigir.mjs";
-import {
-  acao as criarAcao,
-  caminhosOperacao,
-  garantirDiretorio,
-  USUARIO_PADRAO,
-} from "./passos/contexto.mjs";
+import { acao as criarAcao, caminhosOperacao, USUARIO_PADRAO } from "./passos/contexto.mjs";
 import * as preflight from "./passos/preflight.mjs";
 import * as pacotes from "./passos/pacotes.mjs";
 import * as docker from "./passos/docker.mjs";
@@ -49,7 +49,10 @@ import * as agendador from "./passos/agendador.mjs";
 import * as firewall from "./passos/firewall.mjs";
 import * as dropbox from "./passos/dropbox.mjs";
 import * as controlador from "./passos/controlador.mjs";
-import { reconfigurarControlador } from "./rotinas-controlador.mjs";
+import {
+  reconfigurarControlador,
+  validarReconfiguracaoControlador,
+} from "./rotinas-controlador.mjs";
 import { resolverProxy } from "./configuracao-proxy.mjs";
 
 const RAIZ_INSTALADOR = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -104,92 +107,6 @@ const MODULOS_POR_ID = new Map(MODULOS.map((modulo) => [modulo.id, modulo]));
 function dormir(segundos) {
   if (!segundos || segundos <= 0) return;
   spawnSync("sleep", [String(segundos)], { timeout: (segundos + 5) * 1000 });
-}
-
-function fstatSeguro(descritor) {
-  try {
-    return fs.fstatSync(descritor);
-  } catch {
-    return null;
-  }
-}
-
-function travaHerdada(caminho) {
-  const doDescritor = fstatSeguro(9);
-  if (!doDescritor) return false;
-  try {
-    const doArquivo = fs.statSync(caminho);
-    return doDescritor.dev === doArquivo.dev && doDescritor.ino === doArquivo.ino;
-  } catch {
-    return false;
-  }
-}
-
-// Adquire a trava exclusiva do instalador por flock, preservando a herança do bootstrap.
-export function adquirirTravaPadrao(caminho) {
-  garantirDiretorio(path.dirname(caminho), 0o700);
-  let informacao;
-  try {
-    informacao = fs.lstatSync(caminho);
-  } catch (erro) {
-    if (erro.code !== "ENOENT") {
-      throw erroValidacao("Não foi possível consultar a trava do instalador.", {
-        documentacao: "docs/instalador.md#trava",
-      });
-    }
-    informacao = null;
-  }
-  if (informacao?.isSymbolicLink() || (informacao && !informacao.isFile())) {
-    throw erroValidacao("A trava do instalador precisa ser um arquivo regular.", {
-      documentacao: "docs/instalador.md#trava",
-    });
-  }
-  const descritor = fs.openSync(caminho, fs.constants.O_CREAT | fs.constants.O_RDWR, 0o600);
-  fs.fchmodSync(descritor, 0o600);
-  if (travaHerdada(caminho)) {
-    fs.closeSync(descritor);
-    return { liberar() {} };
-  }
-  const resultado = spawnSync("flock", ["-w", "30", "-x", String(descritor)], {
-    encoding: "utf8",
-    timeout: 40000,
-    stdio: (() => {
-      const lista = ["ignore", "ignore", "pipe"];
-      while (lista.length < descritor) lista.push("ignore");
-      lista[descritor] = descritor;
-      return lista;
-    })(),
-  });
-  if (resultado.error?.code === "ENOENT") {
-    fs.closeSync(descritor);
-    throw erroValidacao("O utilitário flock não foi encontrado.", {
-      dica: "Instale util-linux e repita o comando.",
-      documentacao: "docs/instalador.md#trava",
-      saida: 4,
-    });
-  }
-  if (resultado.status === 1) {
-    fs.closeSync(descritor);
-    throw erroValidacao("A trava do instalador está ocupada por outro processo.", {
-      dica: "Aguarde a operação em andamento e repita o comando.",
-      documentacao: "docs/instalador.md#trava",
-    });
-  }
-  if (resultado.status !== 0) {
-    fs.closeSync(descritor);
-    throw erroValidacao("Não foi possível adquirir a trava do instalador.", {
-      documentacao: "docs/instalador.md#trava",
-    });
-  }
-  return {
-    liberar() {
-      try {
-        fs.closeSync(descritor);
-      } catch {
-        // O descritor pode ter sido fechado pelo encerramento do processo.
-      }
-    },
-  };
 }
 
 function etapaVazia(id, estado = "pendente") {
@@ -650,10 +567,31 @@ export function executarAplicacao(opcoes, deps, dados) {
   validarFlagsAplicacao(opcoes);
   const raiz = dados.raiz ?? "/";
   const configuracao = dados.configuracao;
-  resolverProxy(configuracao);
   const deteccao = dados.deteccao;
   const auditoria = dados.auditoria;
   const estadoResultado = dados.estadoResultado ?? { presente: false, estado: null, avisos: [] };
+  // Nem a abertura da trava nem o atalho do controlador pertencem ao ensaio de cron.
+  const simular = opcoes.booleanas.has("--simular");
+  const emitir = (documento) =>
+    typeof dados.emitir === "function" ? dados.emitir(documento) : documento;
+  try {
+    preflight.validarEstagioAplicacao({ configuracao, opcoes });
+  } catch (erro) {
+    if (!(erro instanceof ErroInstalador)) throw erro;
+    const etapa = etapaVazia("preflight", "falhou");
+    etapa.inicio = etapa.fim = (deps.agora ?? agoraPadrao)();
+    etapa.codigo = erro.codigo;
+    etapa.detalhes = { falha: erro.codigo };
+    return documentoAplicacao(
+      { configuracao, deteccao },
+      estadoResultado.estado,
+      [etapa],
+      [erroObjeto(erro)],
+      [],
+      simular,
+    );
+  }
+  resolverProxy(configuracao);
   const ctx = prepararContexto(
     deps,
     configuracao,
@@ -667,17 +605,19 @@ export function executarAplicacao(opcoes, deps, dados) {
     !opcoes.booleanas.has("--autoteste") &&
     (fs.existsSync(ctx.caminhos.controladorPerfil) || ctx.estado?.controlador?.adotado === true)
   ) {
-    const simular = opcoes.booleanas.has("--simular");
     const etapa = etapaVazia("controlador", "executando");
     etapa.inicio = ctx.agora();
+    let trava;
     try {
       if (!PERFIS_CONTROLADOR.has(configuracao.perfil))
         throw erroValidacao(
           "O controlador adotado exige o perfil controlador para reconfigurar rotinas.",
         );
+      validarReconfiguracaoControlador(ctx, simular);
+      if (!simular) trava = adquirirTravaInstalador(ctx, deps);
       Object.assign(etapa, reconfigurarControlador(ctx, simular));
       etapa.fim = ctx.agora();
-      return documentoAplicacao(ctx, ctx.estado, [etapa], [], [], simular);
+      return emitir(documentoAplicacao(ctx, ctx.estado, [etapa], [], [], simular));
     } catch (erro) {
       const classificado =
         erro instanceof ErroInstalador
@@ -686,7 +626,11 @@ export function executarAplicacao(opcoes, deps, dados) {
       etapa.estado = "falhou";
       etapa.fim = ctx.agora();
       etapa.codigo = classificado.codigo;
-      return documentoAplicacao(ctx, ctx.estado, [etapa], [erroObjeto(classificado)], [], simular);
+      return emitir(
+        documentoAplicacao(ctx, ctx.estado, [etapa], [erroObjeto(classificado)], [], simular),
+      );
+    } finally {
+      trava?.liberar();
     }
   }
   ambiente.rotinasPrevistas(ctx);
@@ -723,11 +667,25 @@ export function executarAplicacao(opcoes, deps, dados) {
   if (opcoes.booleanas.has("--simular")) {
     return montarSimulacao(ctx, configuracao);
   }
+  try {
+    preflight.validarPedido(ctx);
+  } catch (erro) {
+    const classificado =
+      erro instanceof ErroInstalador
+        ? erro
+        : erroValidacao("Falha interna no preflight do aplicar.", {
+            dica: "Confira o log do instalador e o estado da instalação.",
+            documentacao: "docs/instalador.md#aplicar",
+          });
+    const etapa = etapaVazia("preflight", "falhou");
+    etapa.inicio = etapa.fim = ctx.agora();
+    etapa.codigo = classificado.codigo;
+    etapa.detalhes = { falha: classificado.codigo };
+    return documentoAplicacao(ctx, ctx.estado, [etapa], [erroObjeto(classificado)], [], false);
+  }
   let trava = null;
   try {
-    trava = deps.adquirirTrava
-      ? deps.adquirirTrava(ctx.caminhos.lockDir)
-      : adquirirTravaPadrao(path.join(ctx.caminhos.lockDir, "instalador.lock"));
+    trava = adquirirTravaInstalador(ctx, deps);
   } catch (erro) {
     const classificado =
       erro instanceof ErroInstalador
@@ -738,212 +696,225 @@ export function executarAplicacao(opcoes, deps, dados) {
     return documentoAplicacao(ctx, ctx.estado, [], [erroObjeto(classificado)], []);
   }
   try {
-    if (ctx.estadoInvalido) {
-      const etapa = etapaVazia("preflight", "falhou");
-      etapa.inicio = ctx.agora();
-      etapa.fim = ctx.agora();
-      etapa.codigo = estadoResultado.erro?.codigo ?? "E_VALIDACAO";
-      etapa.acoes = [criarAcao("Recusa o estado corrompido sem sobrescrevê-lo", null, false)];
-      etapa.avisos = [];
-      etapa.detalhes = { falha: etapa.codigo, estadoInvalido: true };
-      return documentoAplicacao(
-        ctx,
-        null,
-        [etapa],
-        [erroObjeto(estadoResultado.erro ?? erroValidacao("Estado inválido."))],
-        [],
-      );
-    }
-    let inicio = selecionarInicio(ctx);
-    const etapaPreflight = etapaVazia("preflight", "executando");
-    etapaPreflight.inicio = ctx.agora();
-    ctx.etapaSelecionada = "preflight";
-    try {
-      fonte.resolverCommitAbreviado(ctx);
-      const incluiAgendador = inicio <= ctx.ordemEtapas.indexOf(agendador.id);
-      const resultado = preflight.executar(ctx, { incluiAgendador });
-      etapaPreflight.estado = resultado.estado ?? "concluida";
-      etapaPreflight.fim = ctx.agora();
-      etapaPreflight.codigo = null;
-      etapaPreflight.acoes = Array.isArray(resultado.acoes) ? resultado.acoes : [];
-      etapaPreflight.avisos = Array.isArray(resultado.avisos) ? resultado.avisos : [];
-      etapaPreflight.detalhes = resultado.detalhes ?? {};
-    } catch (erro) {
-      const classificado =
-        erro instanceof ErroInstalador
-          ? erro
-          : erroValidacao("Falha interna no preflight do aplicar.", {
-              dica: "Confira o log do instalador e o estado da instalação.",
-              documentacao: "docs/instalador.md#aplicar",
-            });
-      etapaPreflight.estado = "falhou";
-      etapaPreflight.fim = ctx.agora();
-      etapaPreflight.codigo = classificado.codigo;
-      etapaPreflight.detalhes = { falha: classificado.codigo };
-      return documentoAplicacao(ctx, ctx.estado, [etapaPreflight], [erroObjeto(classificado)], []);
-    }
-    ctx.estado = estadoInicialAplicacao(ctx);
-    if (inicio === 0) {
-      registrarEtapa(ctx.estado, etapaPreflight);
-      gravarEstadoAtual(ctx, deps);
-      ctx.registrarLog(`etapa=preflight estado=${etapaPreflight.estado}`);
-      inicio = 1;
-    }
-    const indiceFonte = ctx.ordemEtapas.indexOf(fonte.id);
-    if (indiceFonte >= 0 && inicio > indiceFonte && etapaAnteriorValida(ctx.estado, fonte.id)) {
-      const resultado = executarEtapaSelecionada(ctx, deps, {
-        ...fonte,
-        executar: fonte.revalidar,
-      });
-      if (resultado.erro) {
+    const documento = (() => {
+      if (ctx.estadoInvalido) {
+        const etapa = etapaVazia("preflight", "falhou");
+        etapa.inicio = ctx.agora();
+        etapa.fim = ctx.agora();
+        etapa.codigo = estadoResultado.erro?.codigo ?? "E_VALIDACAO";
+        etapa.acoes = [criarAcao("Recusa o estado corrompido sem sobrescrevê-lo", null, false)];
+        etapa.avisos = [];
+        etapa.detalhes = { falha: etapa.codigo, estadoInvalido: true };
         return documentoAplicacao(
           ctx,
-          ctx.estado,
-          ctx.estado.etapas,
-          [erroObjeto(resultado.erro)],
+          null,
+          [etapa],
+          [erroObjeto(estadoResultado.erro ?? erroValidacao("Estado inválido."))],
           [],
         );
       }
-    }
-    const indiceDropbox = ctx.ordemEtapas.indexOf(dropbox.id);
-    if (indiceDropbox >= 0 && inicio > indiceDropbox && !ctx.naoIniciar) {
-      const resultado = executarEtapaSelecionada(ctx, deps, {
-        ...dropbox,
-        executar: dropbox.revalidar,
-      });
-      if (resultado.erro)
+      let inicio = selecionarInicio(ctx);
+      const etapaPreflight = etapaVazia("preflight", "executando");
+      etapaPreflight.inicio = ctx.agora();
+      ctx.etapaSelecionada = "preflight";
+      try {
+        fonte.resolverCommitAbreviado(ctx);
+        const incluiAgendador = inicio <= ctx.ordemEtapas.indexOf(agendador.id);
+        const resultado = preflight.executar(ctx, { incluiAgendador });
+        etapaPreflight.estado = resultado.estado ?? "concluida";
+        etapaPreflight.fim = ctx.agora();
+        etapaPreflight.codigo = null;
+        etapaPreflight.acoes = Array.isArray(resultado.acoes) ? resultado.acoes : [];
+        etapaPreflight.avisos = Array.isArray(resultado.avisos) ? resultado.avisos : [];
+        etapaPreflight.detalhes = resultado.detalhes ?? {};
+      } catch (erro) {
+        const classificado =
+          erro instanceof ErroInstalador
+            ? erro
+            : erroValidacao("Falha interna no preflight do aplicar.", {
+                dica: "Confira o log do instalador e o estado da instalação.",
+                documentacao: "docs/instalador.md#aplicar",
+              });
+        etapaPreflight.estado = "falhou";
+        etapaPreflight.fim = ctx.agora();
+        etapaPreflight.codigo = classificado.codigo;
+        etapaPreflight.detalhes = { falha: classificado.codigo };
         return documentoAplicacao(
           ctx,
           ctx.estado,
-          ctx.estado.etapas,
-          [erroObjeto(resultado.erro)],
-          [],
-        );
-    }
-    const indiceBackup = ctx.ordemEtapas.indexOf(backupInicial.id);
-    const backupAnterior = ctx.estado.etapas.find((etapa) => etapa.id === backupInicial.id);
-    if (
-      indiceBackup >= 0 &&
-      inicio > indiceBackup &&
-      backupAnterior?.estado === "concluida" &&
-      (ctx.estado.backup?.verificadoEm || backupAnterior.detalhes?.backup === true)
-    ) {
-      const resultado = executarEtapaSelecionada(ctx, deps, {
-        ...backupInicial,
-        executar: backupInicial.revalidar,
-      });
-      if (resultado.erro) {
-        return documentoAplicacao(
-          ctx,
-          ctx.estado,
-          ctx.estado.etapas,
-          [erroObjeto(resultado.erro)],
+          [etapaPreflight],
+          [erroObjeto(classificado)],
           [],
         );
       }
-    }
-    if (inicio >= ctx.ordemEtapas.length) {
-      const documento = documentoAplicacao(
-        ctx,
-        ctx.estado,
-        ctx.estado.etapas,
-        [],
-        [
-          aviso(
-            "A_SEM_MUDANCAS",
-            "Nenhuma etapa pendente para retomar.",
-            "docs/instalador.md#retomada",
-          ),
-        ],
-      );
-      return documento;
-    }
-    for (let indice = 0; indice < ctx.ordemEtapas.length; indice += 1) {
-      const idEtapa = ctx.ordemEtapas[indice];
-      const modulo = MODULOS_POR_ID.get(idEtapa);
-      if (indice < inicio) {
-        if (!etapaAnteriorValida(ctx.estado, idEtapa)) {
-          const etapa = etapaVazia(idEtapa, "falhou");
-          etapa.inicio = ctx.agora();
-          etapa.fim = ctx.agora();
-          etapa.codigo = "E_VALIDACAO";
-          etapa.acoes = [criarAcao("Revalida a etapa anterior sem executá-la", null, false)];
-          etapa.detalhes = { falha: "E_VALIDACAO", revalidada: false };
-          registrarEtapa(ctx.estado, etapa);
-          gravarEstadoAtual(ctx, deps);
+      ctx.estado = estadoInicialAplicacao(ctx);
+      if (inicio === 0) {
+        registrarEtapa(ctx.estado, etapaPreflight);
+        gravarEstadoAtual(ctx, deps);
+        ctx.registrarLog(`etapa=preflight estado=${etapaPreflight.estado}`);
+        inicio = 1;
+      }
+      const indiceFonte = ctx.ordemEtapas.indexOf(fonte.id);
+      if (indiceFonte >= 0 && inicio > indiceFonte && etapaAnteriorValida(ctx.estado, fonte.id)) {
+        const resultado = executarEtapaSelecionada(ctx, deps, {
+          ...fonte,
+          executar: fonte.revalidar,
+        });
+        if (resultado.erro) {
           return documentoAplicacao(
             ctx,
             ctx.estado,
             ctx.estado.etapas,
-            [
-              {
-                codigo: "E_VALIDACAO",
-                mensagem: `A etapa anterior ${idEtapa} não está concluída no estado.`,
-                dica: "Execute o aplicar completo antes de retomar a partir de uma etapa.",
-                comando: null,
-                documentacao: "docs/instalador.md#retomada",
-              },
-            ],
+            [erroObjeto(resultado.erro)],
             [],
           );
         }
-        const registrada = ctx.estado.etapas.find((item) => item.id === idEtapa);
-        const ausente = artefatoAnteriorAusente(ctx, idEtapa);
-        if (ausente) {
-          const etapa = etapaVazia(idEtapa, "falhou");
-          etapa.inicio = ctx.agora();
-          etapa.fim = ctx.agora();
-          etapa.codigo = "E_VALIDACAO";
-          etapa.acoes = [criarAcao("Revalida a etapa anterior sem executá-la", null, false)];
-          etapa.detalhes = { falha: "E_VALIDACAO", revalidada: false, artefato: ausente };
-          const etapas = [...ctx.estado.etapas.filter((item) => item.id !== idEtapa), etapa];
+      }
+      const indiceDropbox = ctx.ordemEtapas.indexOf(dropbox.id);
+      if (indiceDropbox >= 0 && inicio > indiceDropbox && !ctx.naoIniciar) {
+        const resultado = executarEtapaSelecionada(ctx, deps, {
+          ...dropbox,
+          executar: dropbox.revalidar,
+        });
+        if (resultado.erro)
           return documentoAplicacao(
             ctx,
             ctx.estado,
-            ordenarEtapas(etapas),
-            [
-              {
-                codigo: "E_VALIDACAO",
-                mensagem: `A etapa anterior ${idEtapa} não tem ${ausente} no host.`,
-                dica: "Execute o aplicar completo antes de retomar a partir de uma etapa.",
-                comando: null,
-                documentacao: "docs/instalador.md#retomada",
-              },
-            ],
+            ctx.estado.etapas,
+            [erroObjeto(resultado.erro)],
+            [],
+          );
+      }
+      const indiceBackup = ctx.ordemEtapas.indexOf(backupInicial.id);
+      const backupAnterior = ctx.estado.etapas.find((etapa) => etapa.id === backupInicial.id);
+      if (
+        indiceBackup >= 0 &&
+        inicio > indiceBackup &&
+        backupAnterior?.estado === "concluida" &&
+        (ctx.estado.backup?.verificadoEm || backupAnterior.detalhes?.backup === true)
+      ) {
+        const resultado = executarEtapaSelecionada(ctx, deps, {
+          ...backupInicial,
+          executar: backupInicial.revalidar,
+        });
+        if (resultado.erro) {
+          return documentoAplicacao(
+            ctx,
+            ctx.estado,
+            ctx.estado.etapas,
+            [erroObjeto(resultado.erro)],
             [],
           );
         }
-        ctx.registrarLog(`etapa=${idEtapa} revalidada estado=${registrada.estado}`);
-        continue;
       }
-      const resultado = executarEtapaSelecionada(ctx, deps, modulo);
-      if (resultado.erro) {
-        return documentoAplicacao(
+      if (inicio >= ctx.ordemEtapas.length) {
+        const documento = documentoAplicacao(
           ctx,
           ctx.estado,
           ctx.estado.etapas,
-          [erroObjeto(resultado.erro)],
           [],
+          [
+            aviso(
+              "A_SEM_MUDANCAS",
+              "Nenhuma etapa pendente para retomar.",
+              "docs/instalador.md#retomada",
+            ),
+          ],
         );
+        return documento;
       }
-    }
-    gravarEstadoAtual(ctx, deps);
-    const avisos = [];
-    if (
-      ctx.estado.etapas.every((etapa) => etapa.estado === "concluida" || etapa.estado === "pulada")
-    ) {
-      const semMudancas = ctx.estado.etapas.every((etapa) => etapa.detalhes?.semMudancas !== false);
-      if (semMudancas) {
-        avisos.push(
-          aviso(
-            "A_SEM_MUDANCAS",
-            "A segunda execução não alterou o host.",
-            "docs/instalador.md#idempotência",
-          ),
+      for (let indice = 0; indice < ctx.ordemEtapas.length; indice += 1) {
+        const idEtapa = ctx.ordemEtapas[indice];
+        const modulo = MODULOS_POR_ID.get(idEtapa);
+        if (indice < inicio) {
+          if (!etapaAnteriorValida(ctx.estado, idEtapa)) {
+            const etapa = etapaVazia(idEtapa, "falhou");
+            etapa.inicio = ctx.agora();
+            etapa.fim = ctx.agora();
+            etapa.codigo = "E_VALIDACAO";
+            etapa.acoes = [criarAcao("Revalida a etapa anterior sem executá-la", null, false)];
+            etapa.detalhes = { falha: "E_VALIDACAO", revalidada: false };
+            registrarEtapa(ctx.estado, etapa);
+            gravarEstadoAtual(ctx, deps);
+            return documentoAplicacao(
+              ctx,
+              ctx.estado,
+              ctx.estado.etapas,
+              [
+                {
+                  codigo: "E_VALIDACAO",
+                  mensagem: `A etapa anterior ${idEtapa} não está concluída no estado.`,
+                  dica: "Execute o aplicar completo antes de retomar a partir de uma etapa.",
+                  comando: null,
+                  documentacao: "docs/instalador.md#retomada",
+                },
+              ],
+              [],
+            );
+          }
+          const registrada = ctx.estado.etapas.find((item) => item.id === idEtapa);
+          const ausente = artefatoAnteriorAusente(ctx, idEtapa);
+          if (ausente) {
+            const etapa = etapaVazia(idEtapa, "falhou");
+            etapa.inicio = ctx.agora();
+            etapa.fim = ctx.agora();
+            etapa.codigo = "E_VALIDACAO";
+            etapa.acoes = [criarAcao("Revalida a etapa anterior sem executá-la", null, false)];
+            etapa.detalhes = { falha: "E_VALIDACAO", revalidada: false, artefato: ausente };
+            const etapas = [...ctx.estado.etapas.filter((item) => item.id !== idEtapa), etapa];
+            return documentoAplicacao(
+              ctx,
+              ctx.estado,
+              ordenarEtapas(etapas),
+              [
+                {
+                  codigo: "E_VALIDACAO",
+                  mensagem: `A etapa anterior ${idEtapa} não tem ${ausente} no host.`,
+                  dica: "Execute o aplicar completo antes de retomar a partir de uma etapa.",
+                  comando: null,
+                  documentacao: "docs/instalador.md#retomada",
+                },
+              ],
+              [],
+            );
+          }
+          ctx.registrarLog(`etapa=${idEtapa} revalidada estado=${registrada.estado}`);
+          continue;
+        }
+        const resultado = executarEtapaSelecionada(ctx, deps, modulo);
+        if (resultado.erro) {
+          return documentoAplicacao(
+            ctx,
+            ctx.estado,
+            ctx.estado.etapas,
+            [erroObjeto(resultado.erro)],
+            [],
+          );
+        }
+      }
+      gravarEstadoAtual(ctx, deps);
+      const avisos = [];
+      if (
+        ctx.estado.etapas.every(
+          (etapa) => etapa.estado === "concluida" || etapa.estado === "pulada",
+        )
+      ) {
+        const semMudancas = ctx.estado.etapas.every(
+          (etapa) => etapa.detalhes?.semMudancas !== false,
         );
+        if (semMudancas) {
+          avisos.push(
+            aviso(
+              "A_SEM_MUDANCAS",
+              "A segunda execução não alterou o host.",
+              "docs/instalador.md#idempotência",
+            ),
+          );
+        }
       }
-    }
-    return documentoAplicacao(ctx, ctx.estado, ctx.estado.etapas, [], avisos);
+      return documentoAplicacao(ctx, ctx.estado, ctx.estado.etapas, [], avisos);
+    })();
+    return emitir(documento);
   } finally {
     if (trava) trava.liberar();
   }

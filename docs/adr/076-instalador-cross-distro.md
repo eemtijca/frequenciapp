@@ -46,7 +46,7 @@ As decisões consolidadas D10 a D14 do plano fixam o desenho: bootstrap Bash e C
 
 - O estado fica em `/var/lib/frequenciapp/instalacao.json`, modo 600, com escrita atômica por temporário, `fsync` e `rename`.
 - O estado guarda perfil, canal, tag, commit, imagem, digest, schema, hashes, etapas, versões e ponteiros de backup. Não guarda segredo.
-- A trava fica em `/var/lock/frequenciapp/instalador.lock`, modo 600, com `flock` exclusivo. A trava é local ao host.
+- A trava do instalador usa `flock` exclusivo em `/run/frequenciapp-instalador/instalador.lock`, modo `0600`, separada da trava da conta das rotinas. A trava é local ao host.
 - A segunda execução do mesmo plano termina sem mudanças e com saída 0.
 - O `--retomar`, o `--desde-etapa` e o `--forcar` retomam a execução sem limpeza destrutiva.
 - Rede, gerenciador de pacotes e saúde têm retentativa com espera exponencial. Validação, política e segredo ausente não são repetidos.

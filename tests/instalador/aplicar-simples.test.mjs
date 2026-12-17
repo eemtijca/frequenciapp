@@ -1668,6 +1668,261 @@ describe("aplicar do perfil simples", () => {
     assert.equal("agendador" in regravada, false);
   });
 
+  it("reconfigura rotinas com o JSON padrão persistido sem reaplicar os demais campos", () => {
+    const { raiz, appDir } = prepararRaiz();
+    const prefixo = path.join(raiz, "opt/frequenciapp-controlador");
+    const configDir = path.join(raiz, "etc/frequenciapp");
+    fs.mkdirSync(prefixo);
+    fs.mkdirSync(configDir, { recursive: true });
+    const perfil = path.join(prefixo, "perfil.json");
+    const configPadrao = path.join(configDir, "instalador.json");
+    fs.writeFileSync(
+      perfil,
+      JSON.stringify({ app: appDir, config: configDir, prefixo, operador: "operadorqa" }),
+      { mode: 0o600 },
+    );
+    const persistido = {
+      perfil: "controlador",
+      canal: "release",
+      tag: "v1.0.0",
+      dominio: "frequencia.teste",
+      emailAcme: "admin@escola.teste",
+      emailAdmin: "direcao@escola.teste",
+      destinatarioGpg: "A".repeat(40),
+      agendaPlanilhas: true,
+    };
+    fs.writeFileSync(configPadrao, `${JSON.stringify(persistido, null, 2)}\n`, { mode: 0o600 });
+    const antesConfig = fs.readFileSync(configPadrao, "utf8");
+    const antesPerfil = fs.readFileSync(perfil, "utf8");
+    const chamadas = [];
+    const deps = criarDeps({ raiz, cenario: cenarioPadrao(), chamadas: [] });
+    deps.executar = (comando, args, opcoes) => {
+      assert.equal(comando, process.execPath);
+      assert.equal(args[1], "reconfigurar-rotinas");
+      const pedido = JSON.parse(opcoes.input);
+      chamadas.push({ fase: args.at(-1), seletores: pedido.seletores });
+      return ok(JSON.stringify({ seletores: pedido.seletores, semMudancas: true }));
+    };
+    const args = [
+      "aplicar",
+      "--json",
+      "--modo-teste",
+      "--sim",
+      "--perfil",
+      "controlador",
+      "--agenda-planilhas",
+      "false",
+    ];
+    const previa = executar([...args.filter((arg) => arg !== "--sim"), "--simular"], deps);
+    assert.equal(previa.codigo, 0, previa.stdout + previa.stderr);
+    assert.deepEqual(
+      chamadas.splice(0).map(({ fase }) => fase),
+      ["--plano"],
+    );
+    assert.equal(fs.readFileSync(configPadrao, "utf8"), antesConfig);
+    assert.equal(fs.readFileSync(perfil, "utf8"), antesPerfil);
+    assert.equal(fs.existsSync(estadoDaRaiz(raiz)), false);
+
+    const confirmado = executar(args, deps);
+    assert.equal(confirmado.codigo, 0, confirmado.stdout + confirmado.stderr);
+    assert.deepEqual(
+      chamadas.map(({ fase }) => fase),
+      ["--plano", "--confirmar", "--plano"],
+    );
+    for (const { seletores } of chamadas) {
+      assert.equal(seletores.AGENDA_PLANILHAS, "false");
+    }
+    assert.equal(fs.readFileSync(configPadrao, "utf8"), antesConfig);
+    assert.equal(fs.readFileSync(perfil, "utf8"), antesPerfil);
+
+    const alterado = executar([...args, "--dominio", "outro.teste"], deps);
+    assert.notEqual(alterado.codigo, 0);
+    assert.equal(alterado.json.codigo, "E_CONTROLADOR");
+    assert.match(JSON.stringify(alterado.json.erros), /não permite alterar --dominio/);
+
+    const arquivoAlterado = path.join(raiz, "config-alterada.json");
+    fs.writeFileSync(
+      arquivoAlterado,
+      `${JSON.stringify({ ...persistido, dominio: "outro.teste" }, null, 2)}\n`,
+      { mode: 0o600 },
+    );
+    const outroArquivo = executar(
+      [
+        "aplicar",
+        "--json",
+        "--modo-teste",
+        "--sim",
+        "--perfil",
+        "controlador",
+        "--config",
+        arquivoAlterado,
+      ],
+      deps,
+    );
+    assert.notEqual(outroArquivo.codigo, 0);
+    assert.equal(outroArquivo.json.codigo, "E_CONTROLADOR");
+    assert.match(JSON.stringify(outroArquivo.json.erros), /não permite alterar --dominio/);
+
+    let travou = false;
+    const adquirirOriginal = deps.adquirirTrava;
+    deps.adquirirTrava = (...parametros) => {
+      travou = true;
+      return adquirirOriginal(...parametros);
+    };
+    const semConfirmacao = executar(
+      args.filter((arg) => arg !== "--sim"),
+      deps,
+    );
+    assert.equal(semConfirmacao.json.codigo, "E_CONTROLADOR");
+    assert.equal(travou, false);
+    const negativa = executar([...args, "--nao-permitir-migracoes"], deps);
+    assert.equal(negativa.json.codigo, "E_CONTROLADOR");
+    assert.equal(travou, false);
+    assert.equal(fs.readFileSync(configPadrao, "utf8"), antesConfig);
+  });
+
+  it("usa fsync estrito somente ao salvar configuração e não retorna sucesso na falha", () => {
+    const { raiz, senhaAdmin } = prepararRaiz();
+    const planejada = path.join(raiz, "planejada-fsync.json");
+    const args = argumentos(raiz, senhaAdmin, ["--salvar-config", planejada]);
+    args[0] = "planejar";
+    const deps = criarDeps({ raiz, cenario: cenarioPadrao(), chamadas: [] });
+    let opcoesVistas;
+    deps.gravarArquivoAtomico = (arquivo, conteudo, opcoes) => {
+      opcoesVistas = opcoes;
+      fs.writeFileSync(arquivo, conteudo, { mode: 0o600 });
+      return arquivo;
+    };
+    const salvo = executar(args, deps);
+    assert.equal(salvo.codigo, 0, salvo.stdout + salvo.stderr);
+    assert.equal(opcoesVistas.sincronizacaoEstrita, true);
+    assert.equal(fs.existsSync(planejada), true);
+
+    const falha = path.join(raiz, "planejada-falha.json");
+    deps.gravarArquivoAtomico = () => {
+      throw Object.assign(new Error("falha sintética de fsync"), { code: "EINVAL" });
+    };
+    const argsFalha = [...args];
+    argsFalha[argsFalha.indexOf("--salvar-config") + 1] = falha;
+    const resultado = executar(argsFalha, deps);
+    assert.notEqual(resultado.codigo, 0);
+    assert.equal(resultado.json.codigo, "E_VALIDACAO");
+    assert.equal(fs.existsSync(falha), false);
+  });
+
+  it("mantém a trava do instalador até gravar relatório e log depois da configuração", (t) => {
+    const { raiz, senhaAdmin } = prepararRaiz();
+    const saida = path.join(raiz, "saida-plano");
+    fs.mkdirSync(saida, { recursive: true, mode: 0o700 });
+    const planejada = path.join(saida, "planejada.json");
+    const relatorio = path.join(saida, "relatorio.json");
+    const log = path.join(saida, "instalador.log");
+    const args = argumentos(raiz, senhaAdmin, [
+      "--salvar-config",
+      planejada,
+      "--relatorio",
+      relatorio,
+      "--arquivo-log",
+      log,
+    ]);
+    args[0] = "planejar";
+    const deps = criarDeps({ raiz, cenario: cenarioPadrao(), chamadas: [] });
+    let liberado = false;
+    deps.adquirirTrava = () => {
+      assert.equal(liberado, false);
+      return {
+        liberar() {
+          liberado = true;
+        },
+      };
+    };
+    deps.gravarArquivoAtomico = (arquivo, conteudo) => {
+      fs.writeFileSync(arquivo, conteudo, { mode: 0o600 });
+      return arquivo;
+    };
+    const observacoes = [];
+    const originalOpen = fs.openSync;
+    t.mock.method(fs, "openSync", (caminho, ...resto) => {
+      if (typeof caminho === "string" && caminho.startsWith("/proc/self/fd/")) {
+        observacoes.push({ basename: path.basename(caminho), liberado });
+      }
+      return originalOpen(caminho, ...resto);
+    });
+    const resultado = executar(args, deps);
+    assert.equal(resultado.codigo, 0, resultado.stdout + resultado.stderr);
+    assert.equal(liberado, true);
+    assert.deepEqual(
+      observacoes.map(({ basename }) => basename),
+      ["planejada.json", "relatorio.json", "instalador.log"],
+    );
+    assert.ok(observacoes.every(({ liberado: estado }) => estado === false));
+    assert.equal(fs.existsSync(planejada), true);
+    assert.equal(fs.existsSync(relatorio), true);
+    assert.equal(fs.existsSync(log), true);
+  });
+
+  it("revalida saídas depois da trava e antes do primeiro efeito", () => {
+    const { raiz, senhaAdmin } = prepararRaiz();
+    const saida = path.join(raiz, "saida");
+    fs.mkdirSync(saida, { recursive: true });
+    const relatorio = path.join(saida, "relatorio.json");
+    fs.writeFileSync(relatorio, "relatório anterior\n", { mode: 0o600 });
+    const chamadas = [];
+    const deps = criarDeps({ raiz, cenario: cenarioPadrao(), chamadas });
+    let liberado = false;
+    deps.adquirirTrava = () => {
+      chamadas.push({ comando: "trava" });
+      fs.mkdirSync(path.join(raiz, "etc", "frequenciapp"), { recursive: true });
+      fs.writeFileSync(
+        path.join(raiz, "etc", "frequenciapp", "ops.env"),
+        `BACKUP_BANCO_DIR=${saida}\n`,
+        { mode: 0o600 },
+      );
+      return {
+        liberar() {
+          liberado = true;
+        },
+      };
+    };
+    const resultado = executar([...argumentos(raiz, senhaAdmin), "--relatorio", relatorio], deps);
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json?.erros), /coincide com um recurso gerenciado/);
+    assert.equal(liberado, true);
+    assert.equal(fs.readFileSync(relatorio, "utf8"), "relatório anterior\n");
+    assert.equal(
+      chamadas.some(({ comando }) => comando !== "trava"),
+      false,
+    );
+  });
+
+  it("recusa trava legada em árvore protegida antes de reconfigurar a instalação", () => {
+    const { raiz, senhaAdmin } = prepararRaiz();
+    const config = path.join(raiz, "etc/frequenciapp");
+    const protegido = path.join(raiz, "var/lib/frequenciapp-manutencao");
+    fs.mkdirSync(config, { recursive: true });
+    fs.mkdirSync(protegido, { recursive: true, mode: 0o700 });
+    const pendencia = path.join(protegido, "tentativa-pendente.json");
+    fs.writeFileSync(pendencia, '{"sintetico":true}\n', { mode: 0o600 });
+    fs.writeFileSync(path.join(config, "ops.env"), `SERVIDOR_LOCK_DIR=${protegido}\n`, {
+      mode: 0o600,
+    });
+    const inode = fs.statSync(pendencia).ino;
+    const chamadas = [];
+    const resultado = executar(
+      argumentos(raiz, senhaAdmin),
+      criarDeps({ raiz, cenario: cenarioPadrao(), chamadas }),
+    );
+    assert.equal(resultado.codigo, 7);
+    assert.match(JSON.stringify(resultado.json.erros), /trava.*outra custódia/);
+    assert.deepEqual(
+      resultado.json.etapas.map(({ id }) => id),
+      ["preflight"],
+    );
+    assert.equal(fs.statSync(pendencia).ino, inode);
+    assert.equal(fs.readFileSync(pendencia, "utf8"), '{"sintetico":true}\n');
+    assert.equal(fs.existsSync(path.join(raiz, "var/log/frequenciapp")), false);
+  });
+
   it("recusa cron de atualização armado antes de Compose e preserva a agenda", () => {
     const { raiz, senhaAdmin } = prepararRaiz();
     const cron = path.join(raiz, "etc/cron.d/frequenciapp");

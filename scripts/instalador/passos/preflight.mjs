@@ -2,8 +2,13 @@
 import { erroUso, erroValidacao } from "../json.mjs";
 import { acao, avisoEtapa, falha } from "./contexto.mjs";
 import { validarConfiguracaoEstatica } from "../validacao.mjs";
-import { verificarPrecondicoesDaTroca, verificarRuntimeCron } from "./agendador.mjs";
+import {
+  estagioCronDeclarado,
+  verificarPrecondicoesDaTroca,
+  verificarRuntimeCron,
+} from "./agendador.mjs";
 import { iniciadorCron, observarCron, servicosCron } from "./cron-host.mjs";
+import { validarTravaDasRotinas } from "./diretorios.mjs";
 
 export const id = "preflight";
 export const titulo = "Confere distro, arquitetura, dependências, estado e portas";
@@ -126,12 +131,19 @@ function verificarPortas(ctx, estadoPresente) {
   return { avisos: [], ocupadas, verificado: true };
 }
 
-export function executar(ctx, { incluiAgendador = true } = {}) {
+export function validarEstagioAplicacao(ctx) {
+  if (estagioCronDeclarado(ctx) === "par-ativo") {
+    throw erroValidacao("O estágio par-ativo é exclusivo da etapa direta em laboratório.", {
+      dica: "O aplicar e a retomada usam somente o cron de transição. Remova a escolha também de um instalador.json anterior.",
+      documentacao: "docs/instalador.md#agendador",
+    });
+  }
+}
+
+export function validarPedido(ctx) {
+  validarEstagioAplicacao(ctx);
   const configuracao = ctx.configuracao;
-  const deteccao = ctx.deteccao;
-  const estadoResultado = ctx.estadoResultado ?? { presente: false, estado: null, avisos: [] };
-  const acoes = [];
-  const avisos = [...(estadoResultado.avisos ?? [])];
+  const avisos = [];
   const validacao = validarConfiguracaoEstatica(configuracao, {
     permitirInstavel: ctx.permitirInstavel,
     modoTeste: ctx.modoTeste,
@@ -160,6 +172,16 @@ export function executar(ctx, { incluiAgendador = true } = {}) {
       saida: 5,
     });
   }
+  return avisos;
+}
+
+export function executar(ctx, { incluiAgendador = true } = {}) {
+  const configuracao = ctx.configuracao;
+  const deteccao = ctx.deteccao;
+  const estadoResultado = ctx.estadoResultado ?? { presente: false, estado: null, avisos: [] };
+  const acoes = [];
+  const avisos = [...(estadoResultado.avisos ?? []), ...validarPedido(ctx)];
+  validarTravaDasRotinas(ctx);
   if (deteccao.tier === 3) {
     throw falha("E_DISTRO", `A distribuição ${deteccao.distro} não é suportada.`, {
       dica: "Use uma distribuição Tier 1 ou Tier 2 da matriz do instalador.",

@@ -16,8 +16,8 @@ import (
 )
 
 var (
-	versaoBinario  = "0.2.0-dev"
-	revisaoBinaria = "desconhecida"
+	versaoBinario = "0.2.0-dev"
+	revisao       = "desconhecida"
 )
 
 type opcoes struct {
@@ -174,10 +174,10 @@ func imprimirJSON(saida io.Writer, resp resposta) {
 }
 
 func comandoVersao() resposta {
-	mensagem := fmt.Sprintf("frequenciapp-manutencao %s, revisão %s, esquema 1.", versaoBinario, revisaoBinaria)
+	mensagem := fmt.Sprintf("frequenciapp-manutencao %s, revisão %s, esquema 1.", versaoBinario, revisao)
 	return respostaOk("versao", mensagem, map[string]any{
 		"versao":   versaoBinario,
-		"revisao":  revisaoBinaria,
+		"revisao":  revisao,
 		"esquema":  1,
 		"go":       runtime.Version(),
 		"comandos": comandosDisponiveis(),

@@ -94,6 +94,35 @@ const (
 	hashComposeTeste       = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 )
 
+func TestRcloneNaoHerdaSeletores(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	t.Setenv("RCLONE_CONFIG", filepath.Join(bin, "outra.conf"))
+	t.Setenv("RCLONE_CONFIG_DESTINO_TYPE", "local")
+	t.Setenv("RCLONE_TRANSFERS", "2")
+	t.Setenv("RCLONE_CONFIG_PASS", "senha-sintetica")
+	if err := os.WriteFile(filepath.Join(bin, "rclone"), []byte(`#!/bin/sh
+set -eu
+test "$1" = --ask-password=false
+test "$2" = --config
+test "$3" = /rclone-qa.conf
+test "$4" = listremotes
+test -z "${RCLONE_CONFIG+x}${RCLONE_CONFIG_DESTINO_TYPE+x}${RCLONE_TRANSFERS+x}"
+test "$RCLONE_CONFIG_PASS" = senha-sintetica
+printf 'config local conferida'
+`), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var saida bytes.Buffer
+	cfg := config{ArquivoRclone: "/rclone-qa.conf"}
+	if err := cfg.executarRclone(t.Context(), executorReal{}, nil, &saida, io.Discard, "listremotes"); err != nil {
+		t.Fatal(err)
+	}
+	if saida.String() != "config local conferida" {
+		t.Fatalf("saída inesperada: %q", saida.String())
+	}
+}
+
 func respostasComposeValido() map[string]string {
 	return map[string]string{
 		"config --format json": `{"name":"frequenciapp-teste","services":{"db":{}}}`,

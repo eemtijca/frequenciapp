@@ -1,10 +1,10 @@
 // Comandos de operação do instalador: atualizar, backup, restaurar e desinstalar.
 import fs from "node:fs";
 import path from "node:path";
-import { adquirirTravaPadrao } from "./executor.mjs";
+import { executarParExecutor } from "./manutencao-executor.mjs";
 import { ErroInstalador, aviso, erroObjeto, erroUso, erroValidacao } from "./json.mjs";
 import { DOCUMENTACAO, agoraPadrao, deduplicarAvisos, montarDocumento } from "./plano.mjs";
-import { gravarArquivoAtomico } from "./estado.mjs";
+import { adquirirTravaInstalador, gravarArquivoAtomico } from "./estado.mjs";
 import {
   exigirContratoProdutorVerificador,
   exigirContratoVerificador,
@@ -22,7 +22,13 @@ import {
   sobRaiz,
 } from "./passos/contexto.mjs";
 
-export const COMANDOS_OPERACAO = new Set(["atualizar", "backup", "restaurar", "desinstalar"]);
+export const COMANDOS_OPERACAO = new Set([
+  "atualizar",
+  "backup",
+  "restaurar",
+  "desinstalar",
+  "executor",
+]);
 
 const PADRAO_RECIBO = /^frequenciapp-\d{8}T\d{6}Z-[a-f0-9]{8}\.confirmado\.json$/;
 const CAMINHOS_PROTEGIDOS = new Set([
@@ -72,7 +78,15 @@ function mapaAmbiente(valor) {
   return {};
 }
 
-function prepararContexto(deps, configuracao, estadoResultado, deteccao, opcoes, raizInformada) {
+function prepararContexto(
+  deps,
+  configuracao,
+  estadoResultado,
+  deteccao,
+  opcoes,
+  raizInformada,
+  dados = {},
+) {
   const modoTeste = Boolean(opcoes.booleanas.has("--modo-teste"));
   const raiz = modoTeste
     ? path.resolve(raizInformada || deps.raiz || process.env.INSTALADOR_RAIZ || "/")
@@ -106,6 +120,7 @@ function prepararContexto(deps, configuracao, estadoResultado, deteccao, opcoes,
     deps,
     raiz,
     configuracao,
+    definidos: dados.definidos ?? new Set(),
     deteccao,
     estadoResultado,
     estado,
@@ -187,9 +202,12 @@ function documentoFalha(ctx, comando, erro, opcoes, avisosBase) {
 }
 
 function exigirConfirmacao(ctx, comando) {
-  if (ctx.modoTeste || ctx.simular || ctx.sim) return;
+  if (ctx.simular || ctx.sim || (ctx.modoTeste && comando !== "executor")) return;
   throw erroUso(`O comando ${comando} exige confirmação explícita com --sim.`, {
-    dica: "Revise a operação e repita com --sim.",
+    dica:
+      comando === "executor"
+        ? "Revise com --simular antes de repetir com as mesmas opções e --sim."
+        : "Revise a operação e repita com --sim.",
     documentacao: `${DOCUMENTACAO}#${comando}`,
   });
 }
@@ -369,8 +387,6 @@ function conferirReciboBackup(ctx, produzido) {
 }
 
 function executarBackup(ctx, avisosBase) {
-  exigirConfirmacao(ctx, "backup");
-  exigirRoot(ctx, "backup");
   const inicio = ctx.agora();
   if (formatoBackup(ctx) === "go") {
     throw falha(
@@ -483,8 +499,6 @@ function falhaAtualizacao(resultado) {
 }
 
 function executarAtualizacao(ctx, avisosBase) {
-  exigirConfirmacao(ctx, "atualizar");
-  exigirRoot(ctx, "atualizar");
   const canal = ctx.configuracao.canal === "main" ? "main" : "release";
   const tag = String(ctx.configuracao.tag ?? "");
   const ref = String(ctx.configuracao.ref ?? "");
@@ -521,26 +535,15 @@ function executarAtualizacao(ctx, avisosBase) {
   if (ctx.forcar) argumentos.push("--forcar");
   const inicio = ctx.agora();
   const acoes = [];
-  let trava;
-  let resultado;
-  try {
-    if (!ctx.simular) {
-      trava = ctx.deps.adquirirTrava
-        ? ctx.deps.adquirirTrava(ctx.caminhos.lockDir)
-        : adquirirTravaPadrao(path.join(ctx.caminhos.lockDir, "instalador.lock"));
-    }
-    resultado = executarComando(ctx, "bash", argumentos, {
-      timeout: limiteMilissegundos(ctx.configuracao.tempoLimite, 7200000),
-      env: {
-        ATUALIZAR_MODO: canal,
-        ATUALIZAR_REF: refAlvo,
-        ATUALIZAR_PERMITIR_MIGRACOES: permitirMigracoes ? "true" : "false",
-        ATUALIZAR_BACKUP_ANTES: "true",
-      },
-    });
-  } finally {
-    trava?.liberar();
-  }
+  const resultado = executarComando(ctx, "bash", argumentos, {
+    timeout: limiteMilissegundos(ctx.configuracao.tempoLimite, 7200000),
+    env: {
+      ATUALIZAR_MODO: canal,
+      ATUALIZAR_REF: refAlvo,
+      ATUALIZAR_PERMITIR_MIGRACOES: permitirMigracoes ? "true" : "false",
+      ATUALIZAR_BACKUP_ANTES: "true",
+    },
+  });
   if (resultado.status !== 0) throw falhaAtualizacao(resultado);
   const fim = ctx.agora();
   const detalhes = {
@@ -586,8 +589,6 @@ function executarAtualizacao(ctx, avisosBase) {
 }
 
 function executarRestauracao(ctx, avisosBase) {
-  exigirConfirmacao(ctx, "restaurar");
-  exigirRoot(ctx, "restaurar");
   const arquivo = String(ctx.opcoes.valores.get("--arquivo") ?? "");
   const remoto = Boolean(ctx.opcoes.booleanos.get("--do-remoto"));
   if (Boolean(arquivo) === remoto) {
@@ -851,25 +852,13 @@ function removerContainers(ctx, removerDados, acoes, avisos) {
 
 function executarDesinstalacao(ctx, avisosBase) {
   const removerDados = Boolean(ctx.opcoes.booleanos.get("--remover-dados"));
-  if (removerDados && !ctx.sim) {
-    throw erroUso("A remoção de dados exige confirmação explícita com --sim.", {
-      dica: "Revise a instalação e repita com --remover-dados --sim.",
-      documentacao: `${DOCUMENTACAO}#desinstalar`,
-    });
-  }
   if (ctx.modoTeste && path.resolve(ctx.raiz) === path.parse(path.resolve(ctx.raiz)).root) {
     throw erroValidacao("O modo de teste exige uma raiz sintética para desinstalar.", {
       dica: "Defina INSTALADOR_RAIZ ou a raiz de teste antes de repetir.",
       documentacao: `${DOCUMENTACAO}#desinstalar`,
     });
   }
-  if (!ctx.modoTeste && !ctx.simular && ctx.uid !== 0) {
-    throw erroValidacao("O comando desinstalar exige root ou a conta de implantação com sudo.", {
-      dica: "Execute o comando com sudo.",
-      documentacao: `${DOCUMENTACAO}#desinstalar`,
-      saida: 5,
-    });
-  }
+
   const alvos = alvosDeDados(ctx);
   if (removerDados) {
     for (const alvo of alvos) validarRemocao(ctx.raiz, alvo.caminho, alvo.rotulo);
@@ -970,9 +959,65 @@ function executarDesinstalacao(ctx, avisosBase) {
   );
 }
 
+function executarExecutor(ctx, avisosBase, proximo) {
+  if (
+    ctx.definidos instanceof Set &&
+    ctx.definidos.has("canalAtualizacao") &&
+    ctx.configuracao.canalAtualizacao === "main" &&
+    !ctx.opcoes.booleanos.get("--permitir-instavel")
+  ) {
+    throw falha("E_CANAL", "O canal de atualização main exige confirmação explícita.", {
+      dica: "Repita o comando com --permitir-instavel.",
+      documentacao: `${DOCUMENTACAO}#executor`,
+    });
+  }
+  const inicio = ctx.agora();
+  let resultado;
+  try {
+    resultado = executarParExecutor(ctx, {
+      somenteConfig: Boolean(ctx.opcoes.booleanas.has("--somente-config")),
+    });
+  } catch (erro) {
+    if (erro instanceof ErroInstalador) throw erro;
+    throw falha("E_VALIDACAO", "Não foi possível publicar o par versionado do executor.", {
+      dica: "Confira o espaço em disco, a permissão dos diretórios e o estado do host.",
+      documentacao: `${DOCUMENTACAO}#executor`,
+    });
+  }
+  const fim = ctx.agora();
+  const avisos = [...avisosBase, ...(resultado.avisos ?? [])];
+  const detalhes = { ...(resultado.detalhes ?? {}) };
+  const proximos = ctx.simular
+    ? [proximo ?? "Repita o comando original com as escolhas da prévia e --sim, sem --simular."]
+    : [
+        ...(proximo ? [proximo] : []),
+        ...(ctx.modoTeste ? [] : ["sudo ./instalar.sh situacao --json"]),
+      ];
+  return documentoOperacao(
+    ctx,
+    "executor",
+    ctx.simular,
+    [
+      etapaOperacao(
+        "executor",
+        "concluida",
+        inicio,
+        fim,
+        null,
+        resultado.acoes ?? [],
+        [],
+        detalhes,
+      ),
+    ],
+    avisos,
+    proximos,
+  );
+}
+
 // Executa um comando de operação e devolve o documento do contrato.
 export function executarOperacao(opcoes, deps, dados) {
-  const comando = opcoes.operandos[0];
+  const comandoBruto = opcoes.operandos[0];
+  const comando = comandoBruto === "manutencao" ? "executor" : comandoBruto;
   const configuracao = dados.configuracao ?? {};
   const estadoResultado = dados.estadoResultado ?? {
     presente: false,
@@ -987,19 +1032,39 @@ export function executarOperacao(opcoes, deps, dados) {
     dados.deteccao,
     opcoes,
     dados.raiz,
+    dados,
   );
   const avisosBase = [...(dados.avisosConfig ?? []), ...avisosDoEstado(ctx)];
+  let trava;
   try {
-    if (!COMANDOS_OPERACAO.has(comando)) {
-      throw erroUso("Comando de operação desconhecido.");
+    let documento;
+    try {
+      if (!COMANDOS_OPERACAO.has(comando)) {
+        throw erroUso("Comando de operação desconhecido.");
+      }
+      validarOperandos(opcoes, comando);
+      if (comando !== "desinstalar") {
+        exigirConfirmacao(ctx, comando);
+      } else if (ctx.opcoes.booleanos.get("--remover-dados") && !ctx.sim) {
+        throw erroUso("A remoção de dados exige confirmação explícita com --sim.", {
+          dica: "Revise a instalação e repita com --remover-dados --sim.",
+          documentacao: `${DOCUMENTACAO}#desinstalar`,
+        });
+      }
+      exigirRoot(ctx, comando);
+      if (!ctx.simular) trava = adquirirTravaInstalador(ctx, deps);
+      if (comando === "backup") documento = executarBackup(ctx, avisosBase);
+      else if (comando === "atualizar") documento = executarAtualizacao(ctx, avisosBase);
+      else if (comando === "restaurar") documento = executarRestauracao(ctx, avisosBase);
+      else if (comando === "executor")
+        documento = executarExecutor(ctx, avisosBase, dados.proximoExecutor);
+      else documento = executarDesinstalacao(ctx, avisosBase);
+    } catch (erro) {
+      if (!(erro instanceof ErroInstalador)) throw erro;
+      documento = documentoFalha(ctx, comando, erro, opcoes, avisosBase);
     }
-    validarOperandos(opcoes, comando);
-    if (comando === "backup") return executarBackup(ctx, avisosBase);
-    if (comando === "atualizar") return executarAtualizacao(ctx, avisosBase);
-    if (comando === "restaurar") return executarRestauracao(ctx, avisosBase);
-    return executarDesinstalacao(ctx, avisosBase);
-  } catch (erro) {
-    if (!(erro instanceof ErroInstalador)) throw erro;
-    return documentoFalha(ctx, comando, erro, opcoes, avisosBase);
+    return typeof dados.emitir === "function" ? dados.emitir(documento) : documento;
+  } finally {
+    trava?.liberar();
   }
 }

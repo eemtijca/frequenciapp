@@ -298,7 +298,9 @@ O expurgo local mantém o comportamento conservador anterior: erro interrompe a 
 O procedimento desta seção pertence ao produtor legado e aos conjuntos do
 formato legado. Conjuntos do executor `frequenciapp-manutencao` têm manifesto
 `<conjunto>.json` e confirmação separada em estado; não use `baixar-backup.sh`,
-`restaurar.sh` nem a troca de nomes com eles. Essa CLI oferece apenas
+`restaurar.sh` nem a troca de nomes com eles. O instalador publica esse
+executor como par versionado em `/opt/frequenciapp-executor/atual`, com o
+`manutencao.json` em português ao lado do binário. Essa CLI oferece apenas
 restauração em banco scratch. Se o término for incerto, a CLI não solicita
 descarte; se o descarte já foi solicitado e não confirmado, informa resultado
 desconhecido. Siga o [guia da CLI nova](../manutencao/README.md). A troca em

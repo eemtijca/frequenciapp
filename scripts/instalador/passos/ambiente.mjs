@@ -26,7 +26,7 @@ export const limiteSegundos = 300;
 
 const FORMATO_METRICAS_TOKEN = /^[A-Za-z0-9_-]{32,200}$/;
 
-function textoExistente(caminho, rotulo) {
+export function lerTextoRotinas(caminho, rotulo) {
   try {
     const info = fs.lstatSync(caminho);
     if (info.isSymbolicLink() || !info.isFile()) {
@@ -46,9 +46,7 @@ function valor(mapa, chave, padrao) {
   return atual && atual.trim() ? atual : padrao;
 }
 
-export function rotinasPrevistas(ctx) {
-  const textoApp = textoExistente(ctx.caminhos.appEnv, "app.env");
-  const textoOps = textoExistente(ctx.caminhos.opsEnv, "ops.env");
+export function seletoresDasRotinas(textoApp, textoOps, configuracao = {}) {
   const app = lerEnv(textoApp).mapa;
   const ops = lerEnv(textoOps).mapa;
   const chaves = [
@@ -86,7 +84,7 @@ export function rotinasPrevistas(ctx) {
       }
     }
   }
-  const config = ctx.configuracao ?? {};
+  const config = configuracao ?? {};
   const seletor = (chave, campo, padrao = "true") =>
     config[campo] ??
     (app.get(chave) === "false" || ops.get(chave) === "false"
@@ -102,9 +100,15 @@ export function rotinasPrevistas(ctx) {
   };
 }
 
+export function rotinasPrevistas(ctx) {
+  const textoApp = lerTextoRotinas(ctx.caminhos.appEnv, "app.env");
+  const textoOps = lerTextoRotinas(ctx.caminhos.opsEnv, "ops.env");
+  return seletoresDasRotinas(textoApp, textoOps, ctx.configuracao ?? {});
+}
+
 // Impede que a retomada descarte uma seleção de proxy ainda não persistida.
 export function validarProxySemAmbiente(ctx) {
-  const ops = lerEnv(textoExistente(ctx.caminhos.opsEnv, "ops.env")).mapa;
+  const ops = lerEnv(lerTextoRotinas(ctx.caminhos.opsEnv, "ops.env")).mapa;
   const { ambiente } = resolverProxy(ctx.configuracao);
   for (const [chave, desejado] of Object.entries(ambiente)) {
     if (ops.get(chave) !== desejado) {
@@ -117,8 +121,8 @@ export function validarProxySemAmbiente(ctx) {
 }
 
 export function validarRotinasSemAmbiente(ctx) {
-  const app = lerEnv(textoExistente(ctx.caminhos.appEnv, "app.env")).mapa;
-  const ops = lerEnv(textoExistente(ctx.caminhos.opsEnv, "ops.env")).mapa;
+  const app = lerEnv(lerTextoRotinas(ctx.caminhos.appEnv, "app.env")).mapa;
+  const ops = lerEnv(lerTextoRotinas(ctx.caminhos.opsEnv, "ops.env")).mapa;
   const previsto = rotinasPrevistas(ctx);
   for (const [chave, campo] of [
     ["AGENDA_NOTIFICACOES", "notificacoes"],
@@ -211,8 +215,8 @@ function prepararSenha(ctx, email, arquivoInformado, rotulo, chave) {
 
 export function executar(ctx) {
   const configuracao = ctx.configuracao;
-  const appExistente = textoExistente(ctx.caminhos.appEnv, "app.env");
-  const opsExistente = textoExistente(ctx.caminhos.opsEnv, "ops.env");
+  const appExistente = lerTextoRotinas(ctx.caminhos.appEnv, "app.env");
+  const opsExistente = lerTextoRotinas(ctx.caminhos.opsEnv, "ops.env");
   const migracoesAuto = politicaMigracoesAuto(appExistente, opsExistente);
   const appAtual = lerEnv(appExistente).mapa;
   const opsAtual = lerEnv(opsExistente).mapa;

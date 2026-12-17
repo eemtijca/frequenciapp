@@ -10,7 +10,7 @@ As decisões estão na [ADR-076](adr/076-instalador-cross-distro.md) e na [ADR-0
 
 O entry point é `instalar.sh`, um bootstrap Bash pequeno. Ele confere o host, instala apenas o mínimo para executar a CLI Node interna e delega o trabalho a `scripts/instalador/`. A CLI não usa dependências externas de npm, para que a instalação não dependa de rede de pacotes JavaScript.
 
-O bootstrap não instala nada durante `planejar`, `versao` ou `esquema`. Quando falta Node.js 24 no PATH, ele encerra com `E_VALIDACAO` e saída 4, sem preparar o host. A instalação automática de utilitários e do runtime Node só ocorre em comando que altera o host e com `INSTALADOR_PERMITIR_BOOTSTRAP=1`; o runtime vem do tarball oficial com SHA-256. A variável `INSTALADOR_NODE` aponta um runtime já presente. Uma falha anterior à CLI, como Node ausente, usa o stderr e o código de saída do contrato, sem produzir JSON.
+O bootstrap não instala nada durante `planejar`, `versao`, `esquema`, ajuda, prévia, pedido recusado ou ausência de confirmação. Quando falta Node.js 24 no PATH, ele encerra com `E_VALIDACAO` e saída 4, sem preparar o host. A instalação automática de utilitários e do runtime Node só ocorre em mutação simples já confirmada com `INSTALADOR_PERMITIR_BOOTSTRAP=1`, incluindo `executor` e `manutencao` com `--sim` (e a opção `--somente-config`), além de `aplicar`, `backup` e `desinstalar`; entradas com opções de valor, opções contraditórias, `--config`, `atualizar`, `restaurar`, `canal definir`, `--autoteste` ou opções desconhecidas exigem Node.js 24 já disponível e não preparam o host. O runtime vem do tarball oficial com SHA-256, extraído sob a conta do cache com `--no-same-owner`. O caminho de destino e o runtime em estágio são conferidos sob custódia antes da publicação; um cache privado existente só é reutilizado sob a mesma custódia, sem links e com dono e modos privados. A variável `INSTALADOR_NODE` aponta um runtime já presente. Uma falha anterior à CLI, como Node ausente, usa o stderr e o código de saída do contrato, sem produzir JSON.
 
 ```text
 instalar.sh
@@ -23,6 +23,7 @@ scripts/instalador/
   json.mjs
   redigir.mjs
   executor.mjs
+  manutencao-executor.mjs
   canal.mjs
   passos/
 ```
@@ -75,7 +76,7 @@ O único destino de produção deste contrato é um VPS Linux. O caminho Vercel 
 
 ## Comandos
 
-Todos os comandos aceitam `--json`, `--config`, `--relatorio`, `--arquivo-log`, `--sem-cor`, `--silencioso`, `--verboso` e `--nao-interativo`. A tabela indica o efeito padrão.
+Os comandos da CLI aceitam `--json`, `--config`, `--relatorio`, `--arquivo-log`, `--sem-cor`, `--silencioso`, `--verboso` e `--nao-interativo`. A tabela indica o efeito padrão.
 
 | Comando        | Papel                                                              | Altera o sistema |
 | -------------- | ------------------------------------------------------------------ | ---------------- |
@@ -87,6 +88,7 @@ Todos os comandos aceitam `--json`, `--config`, `--relatorio`, `--arquivo-log`, 
 | `backup`       | Executa e verifica um backup                                       | sim              |
 | `restaurar`    | Baixa do remoto, valida checksum e chama `restaurar.sh`            | sim              |
 | `desinstalar`  | Remove serviços, preservando dados por padrão                      | sim              |
+| `executor`     | Compila e publica o par versionado do executor de manutenção       | sim              |
 | `canal`        | Mostra ou troca o canal                                            | condicional      |
 | `versao`       | Mostra a versão do instalador e do projeto                         | não              |
 | `esquema`      | Mostra o JSON Schema                                               | não              |
@@ -168,11 +170,45 @@ A etapa `backup-inicial` usa o produtor oficial e sua opção `--verificar`. A c
 
 Um destino remoto configurado é conferido novamente; uma confirmação antiga no ponteiro não comprova que os bytes ainda estejam disponíveis. Falhas preservam os artefatos e impedem o avanço ao agendador. Repetir a conferência não gera outro dump nem comprova que a restauração foi exercitada.
 
+### executor
+
+O comando `executor` publica o par versionado do executor de manutenção no host sem atualizar a aplicação, sem executar migrações e sem alterar `publicacao.yml`, releases ou a agenda. O alias `manutencao` aponta para o mesmo comando. A geração da configuração em português ocorre a partir dos valores do host em `app.env`, `ops.env` e da configuração do instalador; a publicação não substitui a aplicação em execução.
+
+As respostas de atualização podem ser informadas por `--habilitar-atualizacoes` ou `--desabilitar-atualizacoes`, `--canal-atualizacao`, `--ref-atualizacao` e `--permitir-migracoes` ou `--nao-permitir-migracoes`. As flags prevalecem sobre os campos de um arquivo indicado em `--config`. Um `instalador.json` descoberto por padrão não substitui as escolhas já publicadas nem seleciona canal `main`, tag ou imagem na primeira geração. Na primeira geração, o instalador usa somente as opções legadas de atualização em `ops.env`, inclusive o canal registrado para `ATUALIZAR_MODO=auto`, `release` se não houver registro, a imagem de `APP_IMAGEM_REPOSITORIO` ou `APP_IMAGEM` e o default; a tag inicial também pode vir do estado registrado da instalação, quando for uma release `vX.Y.Z`. A autorização canônica de migrações pertence somente ao `ops.env` privado e é recusada no `app.env`. Nenhuma dessas escolhas agenda a atualização automática neste marco.
+
+O arquivo `manutencao.json` tem as chaves descritas no [módulo de manutenção](../manutencao/README.md) e modo `0600`. São aceitos o backup em modo `compose` e os arquivos Compose internos ao checkout, na ordem de `COMPOSE_ARQUIVOS` ou das sobreposições de proxy, observabilidade e fila. A publicação confere projeto, serviço, banco, conta do produtor legado e o destino de backup efetivo, considerando os caminhos herdados de `APP_DIR` e `SERVIDOR_CONFIG_DIR`; os env-files consumidos precisam ser os mesmos conferidos, com a sintaxe e o modo aceitos pelo produtor legado, sem normalizar o valor literal de `APP_ENV_FILE` ou `OPS_ENV_FILE` e sem redirecionamento. O `diretorioBackup` do par precisa coincidir com esse destino; divergência é recusada, sem redirecionar o backup nem alterar permissões. A agenda `par-ativo` também exige essa coincidência antes de gravar o cron. A conferência do alvo físico legado ocorre antes de `pull`/`run` no caminho completo, novamente antes de selecionar `atual` e antes de gravar o cron no estágio `par-ativo`: exige a conta operacional coerente com o registro e o checkout, o daemon e o projeto do registro de identidade e as montagens do banco registradas iguais às atuais, aceitando somente a montagem residual de partida manual quando a revogação é comprovada e recusando sem prova. Divergência recusa sem mudar o destino, a posse ou a agenda anterior. Os seletores libpq no contêiner do banco não podem redirecionar a conexão legada para outro socket ou porta. O próprio binário confere o contêiner e consulta o banco sem gravar. A prévia não consulta o daemon.
+
+O destino usa `BACKUP_BANCO_DIR` quando a variável não está vazia. Caso contrário, usa o subdiretório `banco` sob `BACKUP_DIR`. O preparo do par e a publicação da agenda de laboratório só simplificam a grafia do destino se o sistema de arquivos resolver o caminho original. A seleção do par e a guarda da trava preservam espaços que fazem parte do caminho entre aspas e recusam caminhos de backup com o componente `..`. Se for necessário derivar o destino e `BACKUP_DIR` estiver definido com valor vazio, o executor recusa a configuração em vez de escolher outro diretório.
+
+A configuração recusa backup em modo `url`, sobreposições Compose externas ao checkout e um diretório de backup simbólico. Nomes de arquivos Compose, caminhos de identidade e de cifra, destino remoto e arquivo do `rclone` preservam espaços significativos.
+
+Se `BACKUP_EXIGIR_REMOTO=true`, a configuração exige destino e verificação remota, sem enviar arquivos durante a preparação. O destino precisa nomear um perfil no arquivo privado do `rclone`, sem credenciais ou opções na string do remoto. O preparo não escolhe um `rclone.conf` por padrão e recusa reutilizar um arquivo que diverge do declarado no legado, salvo escolha explícita de `--config-rclone`. Sem destino remoto, o preparo não chama o `rclone`, mas confere a custódia do arquivo se ele for mantido no par. A agenda de laboratório exige que o destino e o arquivo usados pelo par coincidam com os do legado. Se o perfil é `local`, o destino agendado precisa ser absoluto. Barras repetidas e componentes `.` intermediários não contam como divergência quando a grafia original encontra o mesmo arquivo. Espaços continuam significativos, e caminhos com links simbólicos ou com `..` são recusados.
+
+Para agendar o ramo age, declare a lista legada de destinatários. Ela precisa corresponder a `BACKUP_AGE_DESTINATARIOS_SHA256` e ter um único destinatário distinto. Para GPG, o instalador usa `BACKUP_GPG_CHAVE_PUBLICA`, confere a chave primária contra `BACKUP_GPG_FINGERPRINT` e fixa a chave de cifra selecionada no arquivo público. Mantenha o produtor anterior quando o par não puder representar a configuração.
+
+**Build pinado.** A fonte é o módulo `manutencao/` do commit verificado do checkout operacional, extraído com Git nativo para um staging privado e montado como `/src` somente leitura sem alterar o checkout ou atualizar o índice; arquivos ignorados ou não versionados não entram no build. A autoridade do checkout é conferida antes de consultar Git, e os membros e bytes extraídos são vinculados à árvore do commit verificado: atributos locais do repositório que omitam ou alterem membros divergem e são recusados sem trocar `atual`. `--ref <SHA>` é opcional e, quando informado, precisa coincidir com o commit `HEAD` verificado, completo ou por prefixo de pelo menos sete caracteres; outra revisão exige atualizar o checkout antes de repetir. Sem a opção, usa o `HEAD` verificado do checkout, não o commit que identifica a aplicação em execução.
+
+O Docker local usa a imagem Go pinada pelo mesmo digest do estágio `compilacao-agenda` no `Dockerfile`. Se necessário, obtém só a imagem desse digest, sem tag alternativa. O build usa o módulo extraído da revisão montado em `/src` somente leitura, saída isolada em `/saida`, sem rede e sem socket Docker dentro do contêiner. O instalador confere arquitetura ELF, SHA-256 e a revisão devolvida por `versao --json` antes de selecionar o par.
+
+**Publicação atômica do par.** Cada versão fica em `/opt/frequenciapp-executor/versoes/<revisao>-<hash>/` com binário, configuração e manifesto. Por padrão, o estado e a trava do Go ficam em `/var/lib/frequenciapp-manutencao`, fora dos diretórios da conta de serviço. Ao reutilizar um par, o instalador preserva os caminhos publicados de estado e trava, inclusive seus espaços. Confere a custódia, retém a mesma trava por descritor, reconfere a base e não troca o par se houver pendência. Antes de mover `atual`, valida a versão candidata, inclusive uma reutilizada, por `versao`, `validar-config`, `situacao` e `backup --simular`. Não roda um backup nessa validação.
+
+A publicação sincroniza os arquivos e diretórios e troca o seletor `atual` por `rename`. Ela preserva as versões anteriores e o cron. Se houver recusa antes do `rename`, permanece o par anterior. Se o novo seletor já estiver visível mas a sincronização falhar, a durabilidade não foi confirmada. Confira o estado apresentado e repita a mesma publicação para revalidar e sincronizar os nomes, sem regravar um par íntegro.
+
+Com `--somente-config`, o instalador reutiliza o binário do par ativo, valida um novo `manutencao.json` com a mesma revisão e publica outra versão sem recompilar. Sem par ativo, recusa sem criar diretórios do par. A publicação exige `--sim`, inclusive com `--modo-teste`, e root fora do teste. No terminal, sem confirmação, o comando pergunta somente as escolhas ainda não informadas e mostra a prévia e o comando de confirmação. Com `--json`, `--nao-interativo` ou sem terminal não faz perguntas. `--simular` não chama Docker nem adquire a trava. O executor publicado não altera a agenda por conta própria.
+
 ### Agendador
 
 A etapa `agendador` roda entre `backup-inicial` e `firewall` e agenda somente em cron. Ela gera `/etc/cron.d/frequenciapp` a partir de `infra/servidor/cron/servidor.template` e instala também a rotação de logs em `/etc/logrotate.d/frequenciapp`.
 
-**Cron de transição.** Esta etapa permite testar a instalação limpa antes do corte; não exige reinstalar a VPS em uma versão intermediária. O arquivo gerado agenda apenas executáveis que já existem no host: a agenda (`scripts/servidor/agenda.sh`), o backup legado do banco (`scripts/servidor/backup-banco.sh`), o backup das planilhas (`scripts/servidor/backup-planilhas.sh`, quando habilitado) e a renovação do certificado (`scripts/servidor/renovar-certificado.sh`, somente com proxy Nginx e TLS `acme`). A atualização automática não ganha linha neste estágio: `--habilitar-atualizacoes` fica reservado para etapa posterior e gera apenas um aviso. Nenhum binário novo é agendado pelo instalador neste estágio.
+**Cron de transição.** Esta etapa permite testar a instalação limpa antes do corte; não exige reinstalar a VPS em uma versão intermediária. O estágio padrão é `transicao`, declarado por `--estagio-cron transicao` ou pela ausência de estágio. O arquivo gerado agenda apenas executáveis que já existem no host: a agenda (`scripts/servidor/agenda.sh`), o backup legado do banco (`scripts/servidor/backup-banco.sh`), o backup das planilhas (`scripts/servidor/backup-planilhas.sh`, quando habilitado) e a renovação do certificado (`scripts/servidor/renovar-certificado.sh`, somente com proxy Nginx e TLS `acme`). A atualização automática não ganha linha neste estágio: `--habilitar-atualizacoes` gera apenas um aviso. Nenhum binário novo é agendado pelo instalador neste estágio.
+
+**Estágio `par-ativo`.** A geração desse estágio é interna ao laboratório, para os perfis `simples` e `dropbox`, em raiz sintética privada, sem rede externa nem socket Docker do host. `aplicar` e `aplicar --retomar` recusam `--estagio-cron par-ativo`, inclusive se o valor vier do JSON, antes das etapas que alteram a pilha. A seleção `par-ativo` não é persistida, e publicar o par não troca a agenda.
+
+No laboratório, a linha de backup usa `BACKUP_HORARIO` e passa por `atual/frequenciapp-manutencao backup`, sem `--config`, como `root` interno. O log elimina a escrita por terceiros e é criado com modo `0600`. Agenda, planilhas e renovação de certificado mantêm as escolhas e os horários da massa sintética. Não há linha de atualização automática. O agendador confere a custódia, os hashes, a revisão, o alvo e a ausência de pendência e exige `backup --simular` bem-sucedido antes de substituir a agenda. Não muda o marcador de formato.
+
+O roteiro `tests/servidor/manutencao/cron-par-laboratorio.sh` consome uma agenda sintética gerada pelo agendador e observa o despacho do cron Debian em namespace descartável. O modo `marcador` usa sentinelas e `/lab` em tmpfs, sem validar o banco. O modo `postgres` exige uma massa PostgreSQL 17, age e rclone local isolada e o Compose renderizado com `MIGRAR_NA_PARTIDA=false`. Nesse modo, monte em `/lab` um diretório descartável em disco, com bind `rw,nodev,nosuid` sem propagação compartilhada de volta. Não monte a raiz da fixture nem seus descendentes separadamente: o estado do Go precisa ser persistente. O ensaio da agenda não chama `aplicar` nem o migrador. O recorte com PostgreSQL nativo não valida o Engine nem um volume Docker. Nenhum dos modos é um roteiro de adoção na VPS.
+
+O ensaio integrado `tests/servidor/manutencao/cron-par-instalador.sh` publica o par pelo instalador, gera a agenda `par-ativo` e dispara o cron real pela entrada `atual` sem `--config`. Verifica que há um único conjunto de backup confirmado, sem contar tentativas, e o recupera da cópia rclone local depois de remover o dump local. Também confere os dados recuperados, a preservação da origem, as três sentinelas e o Compose renderizado com `MIGRAR_NA_PARTIDA=false` e sem portas. No disparo, o transporte Docker é dublado e o PostgreSQL real é iniciado separadamente, sem rede, aplicação ou migrador; o ensaio com Compose real usa chamada manual e é complementar. Esse ensaio usa o roteiro de laboratório no modo `postgres` e roda no job `instalador` do workflow `manutencao.yml`.
 
 Os horários vêm de `ops.env` quando presentes (`AGENDA_HORARIO`, `BACKUP_HORARIO`, `BACKUP_PLANILHAS_HORARIO` e `CERTBOT_RENOVAR_HORARIO`) e têm os padrões `*/5 * * * *`, `30 2 * * *`, `0 3 * * *` e `15 2 * * *`; a etapa `ambiente` preserva os horários já gravados em vez de sobrescrevê-los com os padrões. Cada horário é validado campo a campo (cinco campos, sem permitir que um valor altere a conta ou o comando) antes de publicar o arquivo de cron. As chaves `AGENDA_HABILITADA`, `BACKUP_HABILITADO` e `BACKUP_PLANILHAS_HABILITADO` desligam as linhas correspondentes. Para o backup do banco, a ausência de `BACKUP_HABILITADO` mantém o padrão ligado; um valor explícito diferente de `true` ou `false` é recusado.
 
@@ -313,11 +349,12 @@ As flags de domínio são em português. As flags universais têm alias em ingl�
 | Proxy e TLS     | `--proxy`, `--tls`, `--dominio`, `--email-acme`, `--acme-staging`                                                                                                                                     | Caddy ou Nginx, TLS público ou interno                              |
 | Contas e Google | `--email-admin`, `--arquivo-senha-admin`, `--email-coordenacao`, `--arquivo-senha-coordenacao`, `--arquivo-google`, `--pular-contas`, `--seed`                                                        | Contas iniciais e credencial do Google                              |
 | Backup          | `--modo-backup`, `--criptografia`, `--destinatario-gpg`, `--destinatarios-age`, `--config-rclone`, `--destino`, `--retencao-dias`, `--retencao-minimo`, `--config-dropbox`, `--arquivo-token-dropbox` | Banco, cifra, transporte, retenção e Dropbox                        |
-| Agendador       | `--fuso`, `--habilitar-atualizacoes`, `--canal-atualizacao`, `--ref-atualizacao`                                                                                                                      | cron de transição, fuso e atualização agendada reservada            |
+| Agendador       | `--fuso`, `--estagio-cron transicao`                                                                                                                                                                  | Cron de transição e fuso                                            |
 | Rede            | `--firewall`, `--porta-ssh`, `--porta-http`, `--porta-https`                                                                                                                                          | Firewall e portas públicas                                          |
 | Saída           | `--json`, `--relatorio`, `--arquivo-log`, `--sem-cor`, `--silencioso`, `--verboso`                                                                                                                    | Formato, relatório, log e verbosidade                               |
 | Execução        | `--nao-interativo`, `--sim`, `--forcar`, `--retomar`, `--desde-etapa`, `--tempo-limite`, `--config`, `--salvar-config [arquivo]`                                                                      | Confirmação, retomada, tempo e configuração                         |
 | Teste           | `--autoteste`, `--nao-iniciar`, `--pular-saude`, `--modo-teste`                                                                                                                                       | Validação isolada e execução sem subir a pilha                      |
+| Executor        | `--somente-config`, `--habilitar-atualizacoes`, `--desabilitar-atualizacoes`, `--canal-atualizacao`, `--ref-atualizacao`, `--nao-permitir-migracoes`                                                  | Par versionado e política de atualização, sem trocar o cron         |
 | Canal e risco   | `--permitir-instavel`, `--permitir-downgrade`, `--permitir-migracoes`                                                                                                                                 | Uso consciente de `main`, descida e migração                        |
 | Pacotes         | `--forcar-pacotes`                                                                                                                                                                                    | Reinstalação explícita de pacote                                    |
 | Restauração     | `--do-remoto`, `--arquivo`                                                                                                                                                                            | Origem do dump                                                      |
@@ -326,7 +363,7 @@ As flags de domínio são em português. As flags universais têm alias em ingl�
 
 Valores aceitos: `--perfil` aceita `simples`, `controlador`, `dropbox` ou `completo`; `--canal` aceita `release` ou `main`; `--proxy` aceita `caddy` ou `nginx`; `--tls` aceita `acme` ou `interno`; `--modo-backup` aceita `compose` ou `url`; `--criptografia` aceita `gpg` ou `age`; `--firewall` aceita `auto`, `sim` ou `nao`, com padrão `nao`. O `--sem-firewall` equivale a `--firewall nao`. O `--dominio` é obrigatório nos dois modos de TLS e o `--email-acme` é obrigatório no modo `acme`. O `--pular-contas` deixa a criação das contas para o operador. O `--seed` cria massa sintética e não deve ser usado em produção. O `--acme-staging` usa a autoridade de teste. O `--operador-controlador` é obrigatório nos perfis `controlador` e `completo`. As flags `--config-dropbox`, `--arquivo-token-dropbox`, `--config-rclone` e `--destino` são obrigatórias nos perfis `dropbox` e `completo`.
 
-Padrões: perfil `simples`, canal `release`, canal de atualização `release`, proxy `caddy`, TLS `acme`, atualização agendada desabilitada, modo de backup `compose`, criptografia `gpg`, retenção de 30 dias com mínimo de 5 cópias confirmadas, firewall `nao`, fuso `America/Fortaleza`, porta SSH 22, portas HTTP e HTTPS 80 e 443. O `--canal-atualizacao main` exige `--permitir-instavel`.
+Padrões: perfil `simples`, canal `release`, canal de atualização `release`, proxy `caddy`, TLS `acme`, atualização agendada desabilitada, modo de backup `compose`, criptografia `gpg`, retenção de 30 dias com mínimo de 5 cópias confirmadas, firewall `nao`, fuso `America/Fortaleza`, porta SSH 22, portas HTTP e HTTPS 80 e 443. O `--canal-atualizacao main` exige `--permitir-instavel`. `aplicar` aceita apenas o estágio `transicao`, que também é o padrão. O `--somente-config` é aceito pelo comando `executor`.
 
 ### HTTPS público por IPv4
 
@@ -371,6 +408,8 @@ O Caddy mantém os certificados em seu volume persistente e gerencia a renovaç�
 ### Arquivo de configuração
 
 O `--config` aponta para um JSON com as chaves longas em camelCase. O padrão é `/etc/frequenciapp/instalador.json`, lido quando existe. O `--salvar-config [arquivo]` grava a configuração efetiva com modo 600, sem segredos, e só sobrescreve com `--forcar`. O diretório pai precisa existir; o `planejar` não cria `/etc/frequenciapp`. O `aplicar` grava uma cópia da configuração efetiva em `/etc/frequenciapp/instalador.json` depois de criar os diretórios de operação.
+
+`--salvar-config`, `--relatorio` e `--arquivo-log` não podem apontar para o mesmo arquivo, para entradas explícitas nem para recursos gerenciados, incluindo o ambiente do backup legado e os caminhos efetivos do par ativo. O instalador valida todos esses destinos antes da operação, novamente antes de gravar qualquer saída, e vincula a gravação ao diretório pai validado. Uma recusa de destino não inicia a operação nem grava saída parcial. `--forcar` não libera colisões com `--config` explícito. `--salvar-config` ainda pode atualizar o arquivo padrão lido implicitamente.
 
 ```json
 {
@@ -700,11 +739,13 @@ Estado corrompido, etapa desconhecida ou estado de instalação divergente produ
 
 ### Trava
 
-A trava fica em `/var/lock/frequenciapp/instalador.lock`, modo 600, e usa `flock` exclusivo. O instalador espera até 30 segundos; se a trava continuar ocupada, retorna `E_VALIDACAO` com a etapa e o processo que detém o arquivo.
+A trava dos comandos do instalador usa `flock` exclusivo e fica em `/run/frequenciapp-instalador/instalador.lock`, modo `0600`, em diretório `0700` da conta que executa o instalador. A CLI mantém a trava durante a operação e espera até 30 segundos. O diretório é criado com modo `0700` quando ausente; se existir, precisa ser diretório canônico, privado e da conta esperada, e o arquivo precisa ser regular, exclusivo, com modo `0600`, sem links simbólicos. O instalador recusa metadados incompatíveis sem corrigir posse ou modo de travas existentes. Use a mesma revisão do instalador para todos os comandos e não execute a versão anterior em paralelo com a nova. A troca de caminho não move nem remove o arquivo antigo.
 
-Na instalação nova, quando `/var/lock` é o alias simbólico usual para `/run/lock`, a derivação inicial usa `/run/lock/frequenciapp` também em `SERVIDOR_LOCK_DIR`, antes dos produtores e da adoção. Sem esse alias, conserva o padrão literal. Um caminho já configurado em `ops.env` permanece literal; não há migração automática de travas ou de autoridades. Links arbitrários e caminhos legados não canônicos continuam recusados na adoção.
+As rotinas legadas continuam usando `SERVIDOR_LOCK_DIR`, da conta de serviço. Na instalação nova, quando `/var/lock` é o alias simbólico usual para `/run/lock`, o valor inicial é `/run/lock/frequenciapp`; sem esse alias, usa `/var/lock/frequenciapp`. Um caminho personalizado em `ops.env` deve estar previamente provisionado com modo `0700` e pertencer à conta das rotinas. O instalador não altera a posse, o modo ou o inode de diretórios e travas legítimas, recusa metadados incompatíveis antes de mutar, e não aceita sobreposição com as árvores de instalação e manutenção, com os caminhos efetivos de ambiente e com o `caminhoTrava` do par ativo, ainda que o pai da trava Go fique fora de `diretorioEstado`. O executor Go tem sua própria trava no diretório de estado persistente. Não há migração automática de nenhuma dessas travas.
 
-A trava é local ao host, não distribuída. Ela serializa `aplicar`, `atualizar`, `backup`, `restaurar`, `desinstalar` e `canal definir --aplicar`. Projetos Compose independentes usam travas próprias quando a identidade operacional estiver configurada. Um processo filho legítimo pode herdar o descritor, e a revalidação confere se ele aponta para a trava do mesmo projeto.
+A trava é local ao host. Ela serializa as operações de escrita de `aplicar`, `executor` (e seu alias), `atualizar`, `backup`, `restaurar`, `desinstalar` e `canal definir`. `INSTALADOR_LOCK_DIR` só seleciona a trava em raízes sintéticas de teste, fora das árvores operacionais. Na raiz `/`, o caminho do instalador é fixo. As prévias não adquirem a trava para executar comandos de manutenção.
+
+`planejar --salvar-config` usa a mesma trava na gravação, sob a raiz efetiva de teste quando aplicável. Nos comandos de mutação, os filhos locais herdam o descritor da trava e a conservam até terminar, inclusive se a CLI morrer antes deles. O fim do cliente local não confirma o fim de uma ação já entregue ao Docker ou a outro daemon. Antes de repetir uma operação interrompida, confira o estado observado no destino.
 
 ### Retentativas e tempo limite
 
@@ -725,6 +766,8 @@ O instalador redige antes de gravar ou imprimir:
 - arquivos de senha de administração e coordenação.
 
 O marcador é `[REDIGIDO]`. Nenhum processo filho recebe segredo em `argv`. A redação cobre stdout, stderr, `--json`, `--relatorio`, `--arquivo-log`, estado e nome de etapa. O log padrão é `/var/log/frequenciapp/instalador.log`, modo 600, para comandos que alteram o sistema. `planejar`, `situacao`, `diagnosticar`, `versao` e `esquema` só gravam log quando `--arquivo-log` é informado.
+
+Informe caminhos distintos para relatório, log e configuração exportada. As saídas auxiliares são recusadas antes da operação se coincidirem com caminhos gerenciados, como cron, par do executor, ambiente, estado, backup ou trava, inclusive por alias no diretório pai. O arquivo de saída existente deve ser regular, sem link simbólico nem hard link. Entre as opções de saída, só `planejar --salvar-config` pode gravar o `instalador.json` padrão; `--forcar` não libera os demais destinos protegidos.
 
 Segredos entram por arquivo 600 ou entrada padrão. `AUTH_SECRET` e a senha do banco são gerados quando ausentes. Senhas administrativas são lidas uma vez do arquivo indicado ou geradas e gravadas em arquivo 600, e não são copiadas para o estado. O arquivo de senha deve ser removido depois da criação das contas.
 
@@ -984,7 +1027,7 @@ docker run --rm \
   bash -lc 'PATH=/node/bin:$PATH bash instalar.sh planejar --json --nao-interativo'
 ```
 
-O `planejar` exige Node.js 24 no PATH. A suíte prepara o runtime oficial fora do worktree e monta o diretório somente para leitura; o worktree também fica somente para leitura, o que comprova que o plano não escreve nele. O runtime é apontado por `INSTALADOR_NODE` e fica em volume próprio, fora do worktree. Sem Node.js 24, o bootstrap encerra com `E_VALIDACAO` e saída 4, sem instalar pacote. A preparação automática de Node e utilitários ocorre apenas em comando que altera o host e com `INSTALADOR_PERMITIR_BOOTSTRAP=1`. Imagens mínimas sem `tar` ou `gzip` recebem esses utilitários antes da chamada, sem alterar o worktree.
+O `planejar` exige Node.js 24 no PATH. A suíte prepara o runtime oficial fora do worktree e monta o diretório somente para leitura; o worktree também fica somente para leitura, o que comprova que o plano não escreve nele. O runtime é apontado por `INSTALADOR_NODE` e fica em volume próprio, fora do worktree. Sem Node.js 24, o bootstrap encerra com `E_VALIDACAO` e saída 4, sem instalar pacote. A preparação automática de Node e utilitários ocorre apenas em mutação simples confirmada, inclusive `executor` e `manutencao` com `--sim`, e com `INSTALADOR_PERMITIR_BOOTSTRAP=1`; prévia, ajuda, recusa e cache sem custódia não alteram o host. Imagens mínimas sem `tar` ou `gzip` recebem esses utilitários antes da chamada, sem alterar o worktree.
 
 Imagens Tier 1:
 
@@ -1022,6 +1065,8 @@ A suíte de `aplicar` cobre a publicação do cron de transição, a saúde e a 
 
 Em um ensaio separado, Cronie real executou uma rotina sintética sob a conta e no minuto configurados, com e sem `CRON_TZ`. O laboratório prepara a conta e a posse dos arquivos antes de chamar o agendador: `--modo-teste` não cria a conta nem normaliza a posse. Essas provas não executam o produtor de backup nem equivalem a uma instalação ponta a ponta numa raiz limpa.
 
+O ensaio `tests/servidor/manutencao/instalador-par.sh` sobe PostgreSQL 17 em Compose, executa o comando `executor` com o build real na imagem Go pinada, confere o par versionado, executa backup local e remoto com restauração da cópia remota em scratch e valida a publicação somente de configuração idempotente. O ensaio roda no job `instalador` do workflow `manutencao.yml` e não altera produção.
+
 ### Testes unitários
 
 ```bash
@@ -1036,6 +1081,7 @@ Os testes ficam em `tests/instalador/` e cobrem:
 - flags, precedência, configuração e códigos de uso;
 - JSON válido, schema, redação e ausência de segredo;
 - estado 600, escrita atômica, trava e segunda leitura;
+- geração de `manutencao.json`, build pinado, validação do par, publicação atômica, versões preservadas e estágio `par-ativo`;
 - segunda execução sem mudanças;
 - falha no meio do `aplicar` seguida de `--retomar`;
 - porta ocupada, DNS inválido, disco insuficiente, backup falhando e saúde falhando;

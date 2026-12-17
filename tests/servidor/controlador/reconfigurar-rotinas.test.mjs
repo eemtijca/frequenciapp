@@ -323,6 +323,48 @@ test("não publica com trava concorrente e conserva o inode original", () => {
   }
 });
 
+test("recusa confirmação desatualizada sem sobrescrever escolha concorrente", () => {
+  const f = fixture();
+  try {
+    const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+    const arquivos = {
+      appEnv: `${f.config}/app.env`,
+      opsEnv: `${f.config}/ops.env`,
+      config: `${f.config}/instalador.json`,
+    };
+    const hashes = {
+      appEnv: hash(fs.readFileSync(arquivos.appEnv)),
+      opsEnv: hash(fs.readFileSync(arquivos.opsEnv)),
+      config: fs.existsSync(arquivos.config) ? hash(fs.readFileSync(arquivos.config)) : null,
+    };
+    const pedido = { seletores, destino: f.destino, hashes };
+    const plano = f.ok(
+      f.executar(process.execPath, [f.cli, "reconfigurar-rotinas", f.perfil, "--plano"], {
+        input: JSON.stringify(pedido),
+      }),
+    );
+    assert.equal(JSON.parse(plano.stdout).plano, true);
+    const concorrente = { ...seletores, AGENDA_HABILITADA: "true" };
+    f.ok(
+      f.executar(process.execPath, [f.cli, "reconfigurar-rotinas", f.perfil, "--confirmar"], {
+        input: JSON.stringify({ seletores: concorrente, destino: f.destino }),
+      }),
+    );
+    const antes = guardar(f);
+    assert.match(fs.readFileSync(arquivos.appEnv, "utf8"), /AGENDA_HABILITADA=true/);
+    recusa(
+      f.executar(process.execPath, [f.cli, "reconfigurar-rotinas", f.perfil, "--confirmar"], {
+        input: JSON.stringify(pedido),
+      }),
+      /mudou durante a confirmação/,
+    );
+    assert.deepEqual(guardar(f), antes);
+    assert.match(fs.readFileSync(arquivos.appEnv, "utf8"), /AGENDA_HABILITADA=true/);
+  } finally {
+    f.limpar();
+  }
+});
+
 test("retoma cada publicação interrompida apenas de bytes antigos ou novos comprovados", () => {
   for (const indice of [1, 2, 0, 3, 4, 6, 7]) {
     const f = fixture();
@@ -492,6 +534,24 @@ function marcarFormatoGo(f) {
     JSON.stringify({ versao: 1, formato: "go", binario: `${f.bin}/docker` }) + "\n",
   );
 }
+
+test("plano não cria a trava física quando ela ainda não existe", () => {
+  const f = fixture();
+  try {
+    const p = JSON.parse(fs.readFileSync(f.perfil, "utf8"));
+    const lock = `${p.locks}/operacoes-${p.alvo}.lock`;
+    fs.unlinkSync(lock);
+    const plano = f.ok(
+      f.executar(process.execPath, [f.cli, "reconfigurar-rotinas", f.perfil, "--plano"], {
+        input: JSON.stringify({ seletores, destino: f.raiz }),
+      }),
+    );
+    assert.equal(JSON.parse(plano.stdout).plano, true);
+    assert.equal(fs.existsSync(lock), false);
+  } finally {
+    f.limpar();
+  }
+});
 
 test("confirmação em formato Go sem cliente efetivo recusa antes de criar geração ou intenção", () => {
   const f = fixture();

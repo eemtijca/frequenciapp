@@ -10,6 +10,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Adicionado
 
+- O instalador ganha o comando `executor` (alias `manutencao`) para gerar o `manutencao.json`, compilar a revisão conferida com a imagem Go pinada por digest e publicar binário e configuração como par versionado atrás da referência atômica `atual`. O comando valida o alvo do backup e preserva versões anteriores. `--somente-config` reaproveita o binário. Publicar o par não altera a aplicação, o banco nem a agenda. O cron padrão continua com o produtor legado; `par-ativo` é restrito ao laboratório e não agenda atualizações.
+
 - O módulo `manutencao/` entrega a CLI `frequenciapp-manutencao` com `situacao`, `backup`, `verificar`, `confirmar-remoto`, `restaurar`, `validar-config` e `versao`. O backup usa dump cifrado em streaming, manifesto imutável, confirmação remota separada e restauração apenas em banco scratch. O produtor agendado em produção continua no caminho legado até o corte único.
 
 - A compatibilidade de leitura do backup separa `legado` e `go` em um arquivo protegido, com prova comum por catálogo de recibos e sem fallback. Instalador, atualizador e controlador usam a prova apenas no legado neste recorte e recusam Go antes de executar a CLI. O produtor legado continua sendo o único escritor.
@@ -181,6 +183,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 - A atualização protegida confere a estrutura do histórico antes de trocar o aplicativo e aceita a segurança por linha (RLS) legada sem desativá-la.
 - A atualização manual protegida aceita o aplicativo recuperado da revisão registrada com o migrador desligado, sem liberar marcadores pendentes nem dispensar a autorização para a nova partida.
 - A verificação operacional reconhece a montagem revogada da partida manual concluída quando o estado registra o contêiner, a imagem e a origem exata. Montagens inesperadas e mudanças no armazenamento do PostgreSQL continuam bloqueadas.
+- O instalador do par versionado restringe o bootstrap automático do Node a mutações simples confirmadas, recusa opções contraditórias, extrai o tarball oficial sem preservar o dono dos arquivos e valida o caminho de destino e o runtime em estágio sob custódia antes de publicar; o cache `0700` da conta continua revalidado no reuso. A publicação confere a autoridade do checkout antes de consultar Git, vincula membros e bytes extraídos à árvore da revisão, compara os env-files com a sintaxe, a máscara de modo e o valor literal do produtor legado e repete a identidade legada antes de selecionar `atual`, aceitando a montagem revogada somente com prova. A reconfiguração do controlador recusa confirmação com os arquivos alterados depois da prévia, a trava das rotinas considera os caminhos efetivos, as áreas do par ativo e o `caminhoTrava` Go ainda que fora de `diretorioEstado`, as saídas revalidam o pai apresentado e o ensaio de cron limpa os volumes anônimos criados.
 
 - O atualizador manual no perfil simples confere a origem do backup e preserva o conjunto de recuperação quando uma troca com migração na partida fica incerta, sem rollback automático após possível escrita.
 - A atualização manual preserva a rede de um proxy compartilhado sem conectar o PostgreSQL à borda nem ampliar a aprovação automática de migrações.

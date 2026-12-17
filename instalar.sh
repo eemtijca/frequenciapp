@@ -21,17 +21,11 @@ NODE_MUSL_ARM64="false"
 NODE_PRIVADO=""
 NODE_BIN=""
 GERENCIADOR_BOOTSTRAP=""
-TRAVA_DIR=""
-TRAVA_ARQUIVO=""
-TRAVA_ATIVA="false"
 TMP_DIR=""
 
 limpar() {
   local status=$?
   trap - EXIT INT TERM
-  if [ "$TRAVA_ATIVA" = "true" ] && command -v flock >/dev/null 2>&1; then
-    flock -u 9 >/dev/null 2>&1 || true
-  fi
   if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then
     rm -rf -- "$TMP_DIR"
   fi
@@ -162,7 +156,94 @@ definir_node_privado() {
   else
     base="${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/frequenciapp/node"
   fi
-  NODE_PRIVADO="$base/${NODE_VERSAO}-${PLATAFORMA_NODE}"
+  case "$base" in
+    /*) ;;
+    *) base="$PWD/$base" ;;
+  esac
+  while [ "$base" != "/" ] && [ "${base%/}" != "$base" ]; do
+    base="${base%/}"
+  done
+  if [ "$base" = "/" ]; then
+    NODE_PRIVADO="/${NODE_VERSAO}-${PLATAFORMA_NODE}"
+  else
+    NODE_PRIVADO="$base/${NODE_VERSAO}-${PLATAFORMA_NODE}"
+  fi
+}
+
+validar_runtime_node() {
+  local base="$1" uid="$2" alvo dono modo links dados
+  for alvo in "$base/bin/node" "$base/bin" "$base"; do
+    [ ! -L "$alvo" ] || return 1
+    dados="$(stat -c '%u:%a:%h' -- "$alvo")" || return 1
+    IFS=: read -r dono modo links <<<"$dados"
+    [ "$dono" = "$uid" ] || return 1
+    [[ "$modo" =~ ^[0-7]{1,4}$ ]] || return 1
+    if [ "$alvo" = "$base/bin/node" ]; then
+      [ -f "$alvo" ] && [ "$links" = 1 ] || return 1
+      (( (8#$modo & 06022) == 0 )) || return 1
+    else
+      [ -d "$alvo" ] || return 1
+      (( (8#$modo & 022) == 0 )) || return 1
+    fi
+  done
+}
+
+validar_diretorio_cache_node() {
+  local cache="$1" uid="$2" caminho="$1" dono modo links dados
+  [[ "$caminho" = /* ]] || return 1
+  while [ -n "$caminho" ]; do
+    [ ! -L "$caminho" ] || return 1
+    [ -d "$caminho" ] || return 1
+    dados="$(stat -c '%u:%a:%h' -- "$caminho")" || return 1
+    IFS=: read -r dono modo links <<<"$dados"
+    [[ "$modo" =~ ^[0-7]{1,4}$ ]] || return 1
+    if [ "$caminho" = "$cache" ]; then
+      [ "$dono" = "$uid" ] && [ "$modo" = 700 ] || return 1
+    else
+      [ "$dono" = 0 ] || [ "$dono" = "$uid" ] || return 1
+      (( (8#$modo & 022) == 0 || (8#$modo & 01000) != 0 )) || return 1
+    fi
+    caminho="${caminho%/*}"
+  done
+}
+
+validar_prefixo_cache_node() {
+  local destino="$1" uid="$2" caminho="" parte dono modo dados
+  local -a partes
+  case "$destino" in
+    /*) ;;
+    *) return 1 ;;
+  esac
+  IFS=/ read -r -a partes <<<"${destino#/}"
+  for parte in "${partes[@]}"; do
+    [ -n "$parte" ] || continue
+    case "$parte" in
+      . | ..) return 1 ;;
+    esac
+    caminho="$caminho/$parte"
+    if [ ! -e "$caminho" ] && [ ! -L "$caminho" ]; then
+      break
+    fi
+    [ ! -L "$caminho" ] && [ -d "$caminho" ] || return 1
+    dados="$(stat -c '%u:%a' -- "$caminho")" || return 1
+    IFS=: read -r dono modo <<<"$dados"
+    [ "$dono" = 0 ] || [ "$dono" = "$uid" ] || return 1
+    [[ "$modo" =~ ^[0-7]{1,4}$ ]] || return 1
+    if [ "$caminho" = "$destino" ]; then
+      [ "$dono" = "$uid" ] && [ "$modo" = 700 ] || return 1
+    else
+      (( (8#$modo & 022) == 0 || (8#$modo & 01000) != 0 )) || return 1
+    fi
+  done
+}
+
+cache_node_custodiado() {
+  local caminho="$1" cache="${NODE_PRIVADO%/*}" uid
+  [ "$caminho" = "$NODE_PRIVADO/bin/node" ] || return 1
+  [ -n "$cache" ] || return 1
+  uid="$(id -u)" || return 1
+  validar_runtime_node "$NODE_PRIVADO" "$uid" || return 1
+  validar_diretorio_cache_node "$cache" "$uid"
 }
 
 resolver_node() {
@@ -176,7 +257,9 @@ resolver_node() {
     fi
     candidatos=("$INSTALADOR_NODE")
   else
-    if [ -x "$NODE_PRIVADO/bin/node" ]; then
+    if [ -e "$NODE_PRIVADO/bin/node" ] || [ -L "$NODE_PRIVADO/bin/node" ]; then
+      cache_node_custodiado "$NODE_PRIVADO/bin/node" ||
+        falhar E_VALIDACAO 7 "O Node em cache não está sob custódia privada."
       candidatos+=("$NODE_PRIVADO/bin/node")
     fi
     if existe node; then
@@ -320,10 +403,9 @@ instalar_node() {
     falhar E_DISTRO 3 "Plataforma Node.js não suportada: $PLATAFORMA_NODE."
   fi
   garantir_utilitarios
-  if ! mkdir -p "$(dirname "$NODE_PRIVADO")"; then
-    falhar E_VALIDACAO 5 "Sem permissão para criar o diretório do Node privado."
-  fi
-  TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/frequenciapp-node.XXXXXX")" ||
+  local base_temporaria="${TMPDIR:-/tmp}"
+  [[ "$base_temporaria" = /* ]] || base_temporaria="$PWD/$base_temporaria"
+  TMP_DIR="$(mktemp -d "$base_temporaria/frequenciapp-node.XXXXXX")" ||
     falhar E_VALIDACAO 7 "Não foi possível criar o diretório temporário."
   local url="https://nodejs.org/dist/${NODE_VERSAO}/node-${NODE_VERSAO}-${PLATAFORMA_NODE}.tar.gz"
   local pacote="$TMP_DIR/node.tar.gz"
@@ -332,71 +414,122 @@ instalar_node() {
   if ! mkdir -p "$TMP_DIR/extraido"; then
     falhar E_VALIDACAO 7 "Não foi possível preparar a extração do Node."
   fi
-  if ! tar -xzf "$pacote" -C "$TMP_DIR/extraido" --strip-components=1; then
+  # A extração pertence à conta que prepara o cache, não aos UIDs do tarball.
+  if ! tar --no-same-owner -xzf "$pacote" -C "$TMP_DIR/extraido" --strip-components=1; then
     falhar E_VALIDACAO 7 "Não foi possível extrair o Node.js oficial."
   fi
   if [ ! -x "$TMP_DIR/extraido/bin/node" ]; then
     falhar E_VALIDACAO 7 "O tarball do Node.js não contém o executável esperado."
   fi
-  if [ -e "$NODE_PRIVADO" ]; then
+  if [ -e "$NODE_PRIVADO" ] || [ -L "$NODE_PRIVADO" ]; then
     falhar E_VALIDACAO 7 "O runtime Node privado existente não é válido. Remova $NODE_PRIVADO."
   fi
+  local cache="${NODE_PRIVADO%/*}"
+  if [ -z "$cache" ] || [ "$cache" = "$NODE_PRIVADO" ]; then
+    falhar E_VALIDACAO 7 "O caminho do Node privado é inválido."
+  fi
+  local uid=""
+  uid="$(id -u)" || falhar E_VALIDACAO 7 "Não foi possível identificar a conta do cache do Node."
+  if ! validar_runtime_node "$TMP_DIR/extraido" "$uid"; then
+    falhar E_VALIDACAO 7 "O runtime Node em preparo não está sob custódia privada."
+  fi
+  if ! validar_diretorio_cache_node "$TMP_DIR" "$uid"; then
+    falhar E_VALIDACAO 7 "O diretório temporário do Node não está sob custódia privada."
+  fi
+  if ! validar_prefixo_cache_node "$cache" "$uid"; then
+    falhar E_VALIDACAO 7 "O caminho do cache do Node não está sob custódia privada."
+  fi
+  local cache_existia=0
+  if [ -e "$cache" ]; then
+    cache_existia=1
+  fi
+  if ! mkdir -p "$cache"; then
+    falhar E_VALIDACAO 5 "Sem permissão para criar o diretório do Node privado."
+  fi
+  if ! validar_diretorio_cache_node "$cache" "$uid"; then
+    if [ "$cache_existia" = 0 ]; then
+      rmdir -- "$cache" 2>/dev/null || true
+    fi
+    falhar E_VALIDACAO 7 "O cache do Node precisa ser um diretório privado da conta com modo 700."
+  fi
   if ! mv "$TMP_DIR/extraido" "$NODE_PRIVADO"; then
+    if [ "$cache_existia" = 0 ]; then
+      rmdir -- "$cache" 2>/dev/null || true
+    fi
     falhar E_VALIDACAO 5 "Não foi possível instalar o Node privado em $NODE_PRIVADO."
+  fi
+  if ! cache_node_custodiado "$NODE_PRIVADO/bin/node"; then
+    rm -rf -- "$NODE_PRIVADO" 2>/dev/null || true
+    if [ "$cache_existia" = 0 ]; then
+      rmdir -- "$cache" 2>/dev/null || true
+    fi
+    falhar E_VALIDACAO 7 "O cache do Node preparado não está sob custódia privada."
   fi
   NODE_BIN="$NODE_PRIVADO/bin/node"
 }
 
-comando_altera_host() {
-  local primeiro="${1:-}"
-  case "$primeiro" in
-    aplicar | atualizar | backup | restaurar | desinstalar | --aplicar)
-      return 0
-      ;;
-    canal)
-      if [ "${2:-}" = "definir" ]; then
-        return 0
-      fi
+pedido_prepara_node() {
+  local comando="" confirmado=0 tem_aplicar=0 tem_remover_dados=0 tem_opcao_executor=0
+  local tem_habilitar=0 tem_desabilitar=0 posicionais=0 arg
+  local -a args=("$@")
+  local i
+  for ((i = 0; i < ${#args[@]}; i++)); do
+    arg="${args[i]}"
+    case "$arg" in
+      --sim | --yes)
+        confirmado=1
+        ;;
+      --json | --nao-interativo | --non-interactive | --sem-cor | --silencioso | --verboso)
+        ;;
+      --aplicar)
+        tem_aplicar=1
+        ;;
+      --remover-dados)
+        tem_remover_dados=1
+        ;;
+      --somente-config)
+        tem_opcao_executor=1
+        ;;
+      --habilitar-atualizacoes)
+        tem_habilitar=1
+        tem_opcao_executor=1
+        ;;
+      --desabilitar-atualizacoes)
+        tem_desabilitar=1
+        tem_opcao_executor=1
+        ;;
+      -*)
+        # Opções de valor, prévias, ajuda, autoteste e desconhecidas exigem a CLI Node.
+        return 1
+        ;;
+      *)
+        [ "$posicionais" = 0 ] || return 1
+        comando="$arg"
+        posicionais=1
+        ;;
+    esac
+  done
+  [ "$tem_habilitar" = 0 ] || [ "$tem_desabilitar" = 0 ] || return 1
+  if [ "$tem_aplicar" = 1 ]; then
+    [ -z "$comando" ] || return 1
+    comando="aplicar"
+  fi
+  case "$comando" in
+    aplicar | backup | desinstalar) ;;
+    executor | manutencao) ;;
+    *)
+      return 1
       ;;
   esac
-  return 1
-}
-
-abrir_trava() {
-  if ! existe flock; then
-    if [ "${INSTALADOR_PERMITIR_BOOTSTRAP:-0}" = "1" ]; then
-      garantir_utilitarios
-    else
-      falhar E_VALIDACAO 4 "flock não encontrado para abrir a trava."
-    fi
+  if [ "$comando" = desinstalar ]; then
+    :
+  elif [ "$tem_remover_dados" = 1 ]; then
+    return 1
   fi
-  TRAVA_DIR="${INSTALADOR_LOCK_DIR:-/var/lock/frequenciapp}"
-  if ! mkdir -p "$TRAVA_DIR"; then
-    falhar E_VALIDACAO 5 "Sem permissão para criar $TRAVA_DIR."
+  if [ "$comando" != executor ] && [ "$comando" != manutencao ] && [ "$tem_opcao_executor" = 1 ]; then
+    return 1
   fi
-  chmod 700 "$TRAVA_DIR" || true
-  TRAVA_ARQUIVO="$TRAVA_DIR/instalador.lock"
-  if ! exec 9>"$TRAVA_ARQUIVO"; then
-    falhar E_VALIDACAO 5 "Sem permissão para criar a trava em $TRAVA_ARQUIVO."
-  fi
-  chmod 600 "$TRAVA_ARQUIVO" || true
-  local ajuda_flock
-  ajuda_flock="$(flock --help 2>&1 || true)"
-  if printf '%s' "$ajuda_flock" | grep -q -- '-w'; then
-    if ! flock -w 30 9; then
-      falhar E_VALIDACAO 7 "A trava do instalador está ocupada por outro processo."
-    fi
-  else
-    local espera=0
-    while ! flock -n 9; do
-      if [ "$espera" -ge 30 ]; then
-        falhar E_VALIDACAO 7 "A trava do instalador está ocupada por outro processo."
-      fi
-      sleep 1
-      espera=$((espera + 1))
-    done
-  fi
-  TRAVA_ATIVA="true"
+  [ "$confirmado" = 1 ]
 }
 
 verificar_plataforma
@@ -409,19 +542,15 @@ if ! resolver_node; then
   if [ -n "${INSTALADOR_NODE:-}" ]; then
     falhar E_VALIDACAO 4 "INSTALADOR_NODE não aponta para Node.js 24."
   fi
-  if [ "${INSTALADOR_PERMITIR_BOOTSTRAP:-0}" = "1" ] && comando_altera_host "$@"; then
+  if [ "${INSTALADOR_PERMITIR_BOOTSTRAP:-0}" = "1" ] && pedido_prepara_node "$@"; then
     instalar_node
     if ! resolver_node; then
       falhar E_VALIDACAO 4 "Node.js 24 não encontrado após a preparação do runtime."
     fi
   else
     falhar E_VALIDACAO 4 \
-      "Node.js 24 não encontrado. Instale Node.js 24 ou use INSTALADOR_PERMITIR_BOOTSTRAP=1 em um comando que altera o host."
+      "Node.js 24 não encontrado. Instale Node.js 24 ou use INSTALADOR_PERMITIR_BOOTSTRAP=1 em uma mutação confirmada, inclusive executor e manutencao com --sim."
   fi
-fi
-
-if comando_altera_host "$@"; then
-  abrir_trava
 fi
 
 if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then

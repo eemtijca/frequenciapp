@@ -1,0 +1,743 @@
+// Testa o estágio par-ativo do agendador, restrito a execução explícita e a um par com backup.
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { after, describe, it } from "node:test";
+import { criarDaemonCron } from "./fixtures/daemon-cron.mjs";
+import * as agendador from "../../scripts/instalador/passos/agendador.mjs";
+import { executarAplicacao } from "../../scripts/instalador/executor.mjs";
+import { executar as preflight } from "../../scripts/instalador/passos/preflight.mjs";
+import { gravarArquivoAtomico } from "../../scripts/instalador/estado.mjs";
+import { caminhosExecutor } from "../../scripts/instalador/manutencao-executor.mjs";
+import { caminhosOperacao } from "../../scripts/instalador/passos/contexto.mjs";
+
+const RAIZ = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
+const REVISAO = "0123456789abcdef0123456789abcdef01234567";
+const DIRETORIOS = [];
+
+function temporario() {
+  const diretorio = fs.mkdtempSync(path.join(os.tmpdir(), "frequenciapp-par-ativo-"));
+  DIRETORIOS.push(diretorio);
+  return diretorio;
+}
+
+function escrever(caminho, conteudo, modo = 0o600) {
+  fs.mkdirSync(path.dirname(caminho), { recursive: true });
+  fs.writeFileSync(caminho, conteudo);
+  try {
+    fs.chmodSync(caminho, modo);
+  } catch {
+    // O sistema de arquivos de teste pode não aplicar o modo.
+  }
+}
+
+function hash(bytes) {
+  return crypto.createHash("sha256").update(bytes).digest("hex");
+}
+
+function ok(stdout = "") {
+  return { status: 0, stdout, stderr: "", erro: null };
+}
+
+function falha(stderr = "") {
+  return { status: 1, stdout: "", stderr, erro: null };
+}
+
+function prepararRaiz() {
+  const raiz = temporario();
+  const caminhos = caminhosOperacao(raiz, { diretorioFonte: "/opt/frequenciapp" }, true);
+  for (const caminho of [
+    caminhos.configDir,
+    caminhos.estadoDir,
+    caminhos.logDir,
+    caminhos.backupDir,
+    caminhos.backupBancoDir,
+    caminhos.backupPlanilhasDir,
+    caminhos.lockDir,
+    caminhos.appDir,
+    path.join(raiz, "etc/systemd/system"),
+    path.join(raiz, "etc/cron.d"),
+  ]) {
+    fs.mkdirSync(caminho, { recursive: true });
+  }
+  escrever(caminhos.appEnv, "TZ_APP=America/Fortaleza\n");
+  escrever(
+    caminhos.opsEnv,
+    [
+      "BACKUP_PLANILHAS_HABILITADO=true",
+      "BACKUP_HABILITADO=true",
+      "TZ_APP=America/Fortaleza",
+      "",
+    ].join("\n"),
+  );
+  for (const script of [
+    "agenda.sh",
+    "backup-banco.sh",
+    "backup-planilhas.sh",
+    "renovar-certificado.sh",
+  ]) {
+    escrever(
+      path.join(caminhos.appDir, "scripts", "servidor", script),
+      "#!/usr/bin/env bash\nexit 0\n",
+      0o755,
+    );
+  }
+  escrever(path.join(raiz, "bin", "cron"), "#!/bin/sh\nexit 0\n", 0o755);
+  criarDaemonCron(raiz, "cron");
+  escrever(path.join(raiz, "proc", "1", "comm"), "init\n");
+  fs.copyFileSync(
+    path.join(RAIZ, "scripts/servidor/ambiente-seguro.mjs"),
+    path.join(caminhos.appDir, "scripts/servidor/ambiente-seguro.mjs"),
+  );
+  return { raiz, caminhos };
+}
+
+function criarParAtivo(
+  raiz,
+  {
+    comandos = ["versao", "backup", "validar-config", "situacao"],
+    versaoFalha = false,
+    destino = path.join(raiz, "remoto/banco"),
+  } = {},
+) {
+  const caminhos = caminhosExecutor(raiz);
+  const app = caminhosOperacao(raiz, { diretorioFonte: "/opt/frequenciapp" }, true);
+  const estadoExecutor = path.join(raiz, "var/lib/frequenciapp-manutencao");
+  fs.mkdirSync(estadoExecutor, { recursive: true, mode: 0o700 });
+  const caminhoTrava = path.join(estadoExecutor, "manutencao.lock");
+  escrever(caminhoTrava, "");
+  escrever(path.join(app.appDir, "compose.yml"), "services: {}\n");
+  const remoto = `destino:${destino}`;
+  const arquivoRclone = path.join(app.configDir, "rclone.conf");
+  const destinatario = "age1exemplo000000000000000000000000000000000000000000000";
+  const arquivoAge = path.join(app.configDir, "age.pub");
+  escrever(arquivoAge, `${destinatario}\n`);
+  escrever(arquivoRclone, "[destino]\ntype=local\n");
+  fs.appendFileSync(
+    app.opsEnv,
+    [
+      "COMPOSE_ARQUIVOS=compose.yml",
+      "BACKUP_CRIPTOGRAFIA=age",
+      `BACKUP_AGE_DESTINATARIOS=${arquivoAge}`,
+      `BACKUP_AGE_DESTINATARIOS_SHA256=${hash(fs.readFileSync(arquivoAge))}`,
+      `BACKUP_REMOTO=${remoto}`,
+      `BACKUP_RCLONE_CONFIG=${arquivoRclone}`,
+      "BACKUP_EXIGIR_REMOTO=true",
+      "",
+    ].join("\n"),
+  );
+  fs.mkdirSync(path.join(raiz, "remoto/banco"), { recursive: true, mode: 0o700 });
+  const binario = Buffer.from("#!/bin/sh\nexit 0\n");
+  const config = Buffer.from(
+    `${JSON.stringify({
+      esquema: 1,
+      diretorioCompose: app.appDir,
+      arquivosCompose: ["compose.yml"],
+      arquivoEnvCompose: app.appEnv,
+      arquivoEnvOperacao: app.opsEnv,
+      projeto: "frequenciapp-teste",
+      servicoBanco: "db",
+      nomeBanco: "frequencia",
+      usuarioBanco: "frequencia",
+      usuarioRestauracao: "qa_restaurador",
+      diretorioBackup: app.backupBancoDir,
+      diretorioEstado: estadoExecutor,
+      remoto,
+      arquivoRclone,
+      caminhoTrava,
+      cifra: {
+        tipo: "age",
+        destinatario,
+      },
+      atualizacao: {
+        habilitada: false,
+        canal: "release",
+        release: "ultima",
+        referenciaMain: "origin/main",
+        permitirMigracoes: false,
+        imagem: "exemplo/frequenciapp",
+      },
+    })}\n`,
+  );
+  const versaoId = `${REVISAO}-${hash(`${hash(binario)}:${hash(config)}`).slice(0, 16)}`;
+  const diretorio = path.join(caminhos.versoes, versaoId);
+  fs.mkdirSync(diretorio, { recursive: true, mode: 0o755 });
+  fs.chmodSync(diretorio, 0o755);
+  escrever(path.join(diretorio, "frequenciapp-manutencao"), binario, 0o555);
+  escrever(path.join(diretorio, "manutencao.json"), config, 0o600);
+  const manifesto = {
+    esquema: 1,
+    revisao: REVISAO,
+    binario: { arquivo: "frequenciapp-manutencao", sha256: hash(binario) },
+    config: { arquivo: "manutencao.json", sha256: hash(config) },
+  };
+  escrever(
+    path.join(diretorio, "manifesto.json"),
+    `${JSON.stringify(manifesto, null, 2)}\n`,
+    0o600,
+  );
+  fs.mkdirSync(caminhos.base, { recursive: true, mode: 0o755 });
+  fs.symlinkSync(path.join("versoes", versaoId), caminhos.atual);
+  return {
+    caminhos,
+    diretorio,
+    binario: path.join(diretorio, "frequenciapp-manutencao"),
+    comandos,
+    versaoFalha,
+  };
+}
+
+function criarCtx(raiz, { configuracao = {}, par = null, estagioCron } = {}) {
+  const caminhos = caminhosOperacao(raiz, { diretorioFonte: "/opt/frequenciapp" }, true);
+  const chamadas = [];
+  const config = {
+    perfil: "simples",
+    fuso: "America/Fortaleza",
+    proxy: "nginx",
+    tls: "acme",
+    canalAtualizacao: "release",
+    refAtualizacao: "",
+    habilitarAtualizacoes: false,
+    ...(estagioCron !== undefined ? { estagioCron } : {}),
+    ...configuracao,
+  };
+  const ctx = {
+    raiz,
+    modoTeste: true,
+    sim: true,
+    uid: process.geteuid(),
+    usuarioServico: "frequenciapp",
+    configuracao: config,
+    caminhos,
+    permitirInstavel: false,
+    permitirFusoDivergente: false,
+    raizRepositorio: RAIZ,
+    gravarArquivoAtomico,
+    comandoExiste: (nome) => {
+      if (nome === "timedatectl") return true;
+      if (nome === "crontab") return true;
+      if (nome === "cron") return true;
+      if (nome === "crond") return false;
+      if (nome === "rc-service") return true;
+      if (nome === "id") return true;
+      if (nome === "date") return true;
+      if (nome === "systemctl") return false;
+      return false;
+    },
+    executar: (comando, argumentos = [], opcoes = {}) => {
+      chamadas.push({ comando, argumentos, opcoes });
+      const nome = path.basename(String(comando));
+      if (nome === "timedatectl") return ok("Timezone=America/Fortaleza\n");
+      if (nome === "date") return ok("America/Fortaleza\n");
+      if (nome === "rc-service") {
+        if (argumentos[0] === "--exists") {
+          return argumentos[1] === "cron" ? ok() : falha();
+        }
+        return argumentos[0] === "cron" ? ok(" * status: started\n") : falha();
+      }
+      if (nome === "id") {
+        if (argumentos[0] === "-nG") return ok("frequenciapp docker");
+        return ok("1000\n");
+      }
+      if (nome === "setpriv") return ok();
+      if (nome === "rclone" && argumentos.includes("listremotes")) {
+        return ok(argumentos.includes("--long") ? "destino: local\n" : "destino:\n");
+      }
+      if (nome === "docker" && argumentos[0] === "compose" && argumentos.includes("--format")) {
+        return ok(
+          JSON.stringify({
+            name: "frequenciapp-teste",
+            services: {
+              db: { environment: { POSTGRES_DB: "frequencia", POSTGRES_USER: "frequencia" } },
+            },
+          }),
+        );
+      }
+      if (nome === "frequenciapp-manutencao") {
+        const [comandoPar] = argumentos;
+        if (comandoPar === "versao" && par?.versaoFalha) return falha("falha na versão");
+        if (!["versao", "validar-config", "situacao", "backup"].includes(comandoPar))
+          return falha();
+        if (comandoPar === "backup") assert.ok(argumentos.includes("--simular"));
+        return ok(
+          `${JSON.stringify({
+            esquema: 1,
+            ok: true,
+            comando: comandoPar,
+            codigo: 0,
+            motivo: "ok",
+            mensagem: "ok",
+            dados:
+              comandoPar === "versao"
+                ? { revisao: REVISAO, comandos: par?.comandos ?? [] }
+                : { simulado: comandoPar === "backup" },
+          })}\n`,
+        );
+      }
+      return ok("");
+    },
+    ambienteBase: {
+      PATH: `${path.join(raiz, "bin")}:${process.env.PATH ?? ""}`,
+      HOME: os.tmpdir(),
+      TMPDIR: os.tmpdir(),
+    },
+  };
+  return { ctx, chamadas };
+}
+
+function lerCron(raiz) {
+  return fs.readFileSync(path.join(raiz, "etc/cron.d/frequenciapp"), "utf8");
+}
+
+after(() => {
+  for (const diretorio of DIRETORIOS) fs.rmSync(diretorio, { recursive: true, force: true });
+});
+
+describe("agendador com estágio par-ativo", () => {
+  it("recusa par-ativo no aplicar e na retomada antes da trava, mesmo com raiz sintética", () => {
+    const { raiz } = prepararRaiz();
+    const par = criarParAtivo(raiz);
+    const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+    const anterior = "# agenda anterior preservada\n";
+    escrever(ctx.caminhos.cronFrequenciapp, anterior, 0o644);
+    for (const flags of [[], ["--retomar"]]) {
+      let tocouTrava = false;
+      const documento = executarAplicacao(
+        {
+          booleanas: new Set(["--modo-teste", ...flags]),
+          booleanos: new Map([["--sim", true]]),
+          valores: new Map(flags.length ? [["--desde-etapa", "firewall"]] : []),
+        },
+        {
+          executar: ctx.executar,
+          comandoExiste: ctx.comandoExiste,
+          adquirirTrava() {
+            tocouTrava = true;
+            throw new Error("A fixture não permite abrir a trava do aplicar.");
+          },
+        },
+        { raiz, configuracao: ctx.configuracao, deteccao: {} },
+      );
+      assert.equal(tocouTrava, false);
+      assert.equal(documento.ok, false);
+      assert.equal(documento.etapas[0].id, "preflight");
+      assert.match(documento.erros[0].mensagem, /par-ativo.*laboratório/);
+    }
+    assert.throws(() => preflight(ctx, { incluiAgendador: false }), /par-ativo.*laboratório/);
+    assert.deepEqual(chamadas, []);
+    assert.equal(lerCron(raiz), anterior);
+    assert.equal(fs.existsSync(ctx.caminhos.estado), false);
+  });
+
+  it("recusa par-ativo em uma raiz de laboratório não privada antes de consultar o par", () => {
+    const { raiz } = prepararRaiz();
+    const par = criarParAtivo(raiz);
+    const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+    const anterior = "# agenda anterior preservada\n";
+    escrever(ctx.caminhos.cronFrequenciapp, anterior, 0o644);
+    fs.chmodSync(raiz, 0o755);
+
+    assert.throws(() => agendador.executar(ctx), /raiz.*laboratório.*privada/);
+    assert.deepEqual(chamadas, []);
+    assert.equal(lerCron(raiz), anterior);
+  });
+
+  it("recusa o modo normal, um alias de raiz e os perfis com controlador", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz);
+    const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+    const alias = path.join(temporario(), "alias");
+    fs.symlinkSync(raiz, alias);
+    const anterior = "# agenda anterior preservada\n";
+    escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+    for (const alteracao of [{ modoTeste: false }, { raiz: alias }, { raiz: `${raiz}/.` }]) {
+      assert.throws(
+        () => agendador.executar({ ...ctx, ...alteracao }),
+        /raiz.*laboratório.*privada/,
+      );
+    }
+    for (const perfil of ["controlador", "completo"]) {
+      const configuracao = { ...ctx.configuracao, perfil };
+      assert.throws(() => agendador.executar({ ...ctx, configuracao }), /par-ativo.*perfil/);
+    }
+    escrever(caminhos.controladorPerfil, "{}\n");
+    assert.throws(() => agendador.executar(ctx), /controlador adotado/);
+    assert.deepEqual(chamadas, []);
+    assert.equal(lerCron(raiz), anterior);
+  });
+
+  it("publica a linha do executor na agenda sem atualização automática", () => {
+    const { raiz } = prepararRaiz();
+    const par = criarParAtivo(raiz);
+    const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+    const resultado = agendador.executar(ctx);
+    assert.equal(resultado.estado, "concluida");
+    assert.equal(resultado.detalhes.agendador, "cron");
+    assert.equal(resultado.detalhes.estagio, "par-ativo");
+    assert.equal(resultado.detalhes.backup, "executor");
+    assert.equal(resultado.detalhes.atualizacoes, false);
+    assert.equal(resultado.detalhes.executor.revisao, REVISAO);
+    assert.equal(resultado.detalhes.executor.versaoId, par.diretorio.split(path.sep).at(-1));
+
+    const cron = lerCron(raiz);
+    assert.match(
+      cron,
+      /^30 2 \* \* \* root umask 077 && ".*\/opt\/frequenciapp-executor\/atual\/frequenciapp-manutencao" backup >>".*\/var\/log\/frequenciapp-backup\.log" 2>&1$/m,
+    );
+    assert.match(cron, /^.*frequenciapp .*agenda\.sh/m);
+    assert.match(cron, /^.*frequenciapp .*backup-planilhas\.sh/m);
+    assert.match(cron, /^.*frequenciapp .*renovar-certificado\.sh/m);
+    assert.doesNotMatch(cron, /backup-banco\.sh|--config/);
+    assert.equal(cron.match(/frequenciapp-manutencao" backup /g)?.length, 1);
+    assert.doesNotMatch(
+      cron,
+      /atualizar\.sh|atualizar automatico|frequenciapp-manutencao atualizar/,
+    );
+    assert.equal(cron.includes("notificar-falha"), false);
+    assert.ok(
+      chamadas.some(
+        ({ comando, argumentos }) =>
+          String(comando).endsWith("frequenciapp-manutencao") &&
+          argumentos[0] === "versao" &&
+          argumentos.includes("--json"),
+      ),
+    );
+    const repetido = agendador.executar(ctx);
+    assert.equal(repetido.detalhes.semMudancas, true);
+  });
+
+  it("recusa par ativo com diretorioBackup divergente antes de gravar o cron", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz);
+    const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+    const anterior = "# agenda anterior preservada\n";
+    escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+    fs.mkdirSync(`${caminhos.backupBancoDir} `, { mode: 0o700 });
+    fs.appendFileSync(caminhos.opsEnv, `BACKUP_BANCO_DIR='${caminhos.backupBancoDir} '\n`);
+    assert.throws(() => agendador.executar(ctx), /par ativo diverge do destino/);
+    assert.equal(lerCron(raiz), anterior);
+    assert.equal(
+      chamadas.some(({ comando }) => String(comando).endsWith("frequenciapp-manutencao")),
+      false,
+    );
+  });
+
+  for (const chave of ["BACKUP_BANCO_DIR", "BACKUP_DIR"]) {
+    it(`recusa destino de backup ausente de ${chave} antes de gravar o cron`, () => {
+      const { raiz, caminhos } = prepararRaiz();
+      const par = criarParAtivo(raiz);
+      const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+      const seletor = fs.readlinkSync(par.caminhos.atual);
+      const anterior = "# cron anterior sintético\n";
+      escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+      const base = caminhos.backupDir;
+      const direto = chave === "BACKUP_BANCO_DIR";
+      const ausente = path.join(base, "ausente");
+      fs.appendFileSync(caminhos.opsEnv, `BACKUP_BANCO_DIR=\n${chave}='${ausente}'\n`);
+      assert.throws(() => agendador.executar(ctx), /par ativo diverge do destino/);
+      assert.equal(lerCron(raiz), anterior);
+      assert.equal(fs.readlinkSync(par.caminhos.atual), seletor);
+      assert.equal(
+        chamadas.some(({ comando }) => comando === par.binario),
+        false,
+      );
+
+      const equivalente = direto ? `${base}//./banco` : `${base}//.`;
+      fs.appendFileSync(caminhos.opsEnv, `${chave}='${equivalente}'\n`);
+      assert.equal(agendador.executar(ctx).detalhes.backup, "executor");
+      assert.match(lerCron(raiz), /\/atual\/frequenciapp-manutencao" backup /);
+    });
+  }
+
+  for (const chave of ["COMPOSE_PROJECT_NAME", "SERVIDOR_SERVICO_DB"]) {
+    it(`recusa ${chave} vazio antes de gravar o cron`, () => {
+      const { raiz, caminhos } = prepararRaiz();
+      const par = criarParAtivo(raiz);
+      const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+      const anterior = "# agenda anterior preservada\n";
+      escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+      fs.appendFileSync(caminhos.opsEnv, `${chave}=''\n`);
+      assert.throws(() => agendador.executar(ctx), /diverge da identidade do backup legado/);
+      assert.equal(lerCron(raiz), anterior);
+      assert.equal(
+        chamadas.some(({ comando }) => String(comando).endsWith("frequenciapp-manutencao")),
+        false,
+      );
+    });
+  }
+
+  for (const chave of ["COMPOSE_ARQUIVOS", "BACKUP_RCLONE_CONFIG", "BACKUP_REMOTO"]) {
+    it(`recusa ${chave} divergente antes de gravar o cron`, () => {
+      const { raiz, caminhos } = prepararRaiz();
+      const par = criarParAtivo(raiz);
+      const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+      const anterior = "# agenda anterior preservada\n";
+      escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+      escrever(path.join(caminhos.appDir, "compose.yml "), "services: {}\n");
+      escrever(path.join(caminhos.configDir, "rclone.conf "), "[destino]\ntype=local\n");
+      const valores = {
+        COMPOSE_ARQUIVOS: "compose.yml ",
+        BACKUP_RCLONE_CONFIG: path.join(caminhos.configDir, "rclone.conf "),
+        BACKUP_REMOTO: `destino:${path.join(raiz, "remoto/banco ")}`,
+      };
+      fs.appendFileSync(caminhos.opsEnv, `${chave}='${valores[chave]}'\n`);
+      assert.throws(() => agendador.executar(ctx), /par ativo diverge do destino/);
+      assert.equal(lerCron(raiz), anterior);
+      assert.equal(
+        chamadas.some(({ comando }) => String(comando).endsWith("frequenciapp-manutencao")),
+        false,
+      );
+    });
+  }
+
+  it("preserva o cron quando o legado usa uma grafia equivalente do arquivo rclone", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz);
+    const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+    assert.equal(agendador.executar(ctx).estado, "concluida");
+    const cron = lerCron(raiz);
+    const seletor = fs.readlinkSync(par.caminhos.atual);
+    const arquivo = path.join(caminhos.configDir, "rclone.conf");
+    const inacessivel = `${arquivo}/.`;
+    assert.throws(() => fs.statSync(inacessivel), { code: "ENOTDIR" });
+    fs.appendFileSync(caminhos.opsEnv, `BACKUP_RCLONE_CONFIG=${inacessivel}\n`);
+    assert.throws(() => agendador.executar(ctx), /consultar O arquivo do rclone/);
+    assert.equal(lerCron(raiz), cron);
+    assert.equal(fs.readlinkSync(par.caminhos.atual), seletor);
+
+    const equivalente = `${caminhos.configDir}//./rclone.conf`;
+    assert.equal(fs.statSync(equivalente).ino, fs.statSync(arquivo).ino);
+    fs.appendFileSync(caminhos.opsEnv, `BACKUP_RCLONE_CONFIG=${equivalente}\n`);
+    chamadas.length = 0;
+
+    const resultado = agendador.executar(ctx);
+    assert.equal(resultado.estado, "concluida");
+    assert.equal(resultado.detalhes.semMudancas, true);
+    assert.ok(
+      chamadas.some(
+        ({ comando, argumentos }) =>
+          comando === "rclone" && argumentos[argumentos.indexOf("--config") + 1] === arquivo,
+      ),
+    );
+    assert.equal(lerCron(raiz), cron);
+    assert.equal(fs.readlinkSync(par.caminhos.atual), seletor);
+  });
+
+  it("recusa destino rclone local relativo antes de gravar o cron", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz, { destino: "remoto/banco" });
+    const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+    const anterior = "# cron anterior preservado\n";
+    escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+    assert.throws(() => agendador.executar(ctx), /destino local do rclone precisa ser absoluto/);
+    assert.equal(lerCron(raiz), anterior);
+    assert.equal(
+      chamadas.some(({ comando }) => comando === par.binario),
+      false,
+    );
+  });
+
+  it("recusa a cifra age do cron quando o legado não declara a lista de destinatários", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz);
+    const { ctx } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+    const config = JSON.parse(fs.readFileSync(path.join(par.diretorio, "manutencao.json"), "utf8"));
+    const anterior = "# cron anterior preservado\n";
+    escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+    fs.appendFileSync(
+      caminhos.opsEnv,
+      `BACKUP_AGE_DESTINATARIOS=\nBACKUP_AGE_DESTINATARIO=${config.cifra.destinatario}\n`,
+    );
+    assert.throws(() => agendador.executar(ctx), /lista de destinatários age do legado/);
+    assert.equal(lerCron(raiz), anterior);
+  });
+
+  it("mantém o marcador go e o cron anterior ao selecionar só o produtor de laboratório", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const formato = path.join(caminhos.estadoDir, "formato-backup.json");
+    const copia = path.join(caminhos.estadoDir, "cron-anterior.txt");
+    const marcador = '{"versao":1,"formato":"go"}\n';
+    const anterior = Buffer.concat([Buffer.from("# cron anterior "), Buffer.from([0xe9, 0x0a])]);
+    escrever(formato, marcador);
+    escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+    const par = criarParAtivo(raiz);
+
+    const transicao = criarCtx(raiz);
+    assert.throws(() => agendador.executar(transicao.ctx), /formato de backup configurado é go/);
+    assert.deepEqual(fs.readFileSync(caminhos.cronFrequenciapp), anterior);
+    assert.equal(fs.existsSync(copia), false);
+
+    const laboratorio = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+    assert.equal(agendador.executar(laboratorio.ctx).detalhes.backup, "executor");
+    assert.deepEqual(fs.readFileSync(copia), anterior);
+    assert.equal(fs.readFileSync(formato, "utf8"), marcador);
+    assert.equal(fs.existsSync(path.join(caminhos.configDir, "instalador.json")), false);
+  });
+
+  it("respeita o perfil Dropbox e não liga rotinas desativadas pela fixture", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz);
+    const { ctx } = criarCtx(raiz, {
+      par,
+      estagioCron: "par-ativo",
+      configuracao: { perfil: "dropbox", proxy: "caddy", habilitarAtualizacoes: true },
+    });
+    const ops = fs
+      .readFileSync(caminhos.opsEnv, "utf8")
+      .replace("BACKUP_PLANILHAS_HABILITADO=true", "BACKUP_PLANILHAS_HABILITADO=false");
+    escrever(caminhos.opsEnv, `${ops}AGENDA_HABILITADA=false\n`);
+    assert.equal(agendador.executar(ctx).detalhes.estagio, "par-ativo");
+    assert.match(lerCron(raiz), /\/atual\/frequenciapp-manutencao" backup /);
+    assert.doesNotMatch(
+      lerCron(raiz),
+      /agenda\.sh|backup-planilhas\.sh|renovar-certificado\.sh|atualizar/,
+    );
+  });
+
+  it("recusa ausência de par ativo, binário sem backup e par adulterado sem trocar a agenda", () => {
+    {
+      const { raiz } = prepararRaiz();
+      const anterior = "# agenda anterior preservada\n";
+      escrever(path.join(raiz, "etc/cron.d/frequenciapp"), anterior, 0o644);
+      const { ctx } = criarCtx(raiz, { estagioCron: "par-ativo" });
+      assert.throws(() => agendador.executar(ctx), { codigo: "E_VALIDACAO" });
+      assert.equal(lerCron(raiz), anterior);
+    }
+    {
+      const { raiz } = prepararRaiz();
+      const anterior = "# agenda anterior preservada\n";
+      escrever(path.join(raiz, "etc/cron.d/frequenciapp"), anterior, 0o644);
+      const par = criarParAtivo(raiz, { comandos: ["versao", "situacao"] });
+      const { ctx } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+      assert.throws(() => agendador.executar(ctx), { codigo: "E_VALIDACAO" });
+      assert.equal(lerCron(raiz), anterior);
+    }
+    {
+      const { raiz } = prepararRaiz();
+      const anterior = "# agenda anterior preservada\n";
+      escrever(path.join(raiz, "etc/cron.d/frequenciapp"), anterior, 0o644);
+      const par = criarParAtivo(raiz, { versaoFalha: true });
+      const { ctx } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+      assert.throws(() => agendador.executar(ctx), { codigo: "E_VALIDACAO" });
+      assert.equal(lerCron(raiz), anterior);
+    }
+    {
+      const { raiz } = prepararRaiz();
+      const anterior = "# agenda anterior preservada\n";
+      escrever(path.join(raiz, "etc/cron.d/frequenciapp"), anterior, 0o644);
+      const par = criarParAtivo(raiz);
+      fs.appendFileSync(path.join(par.diretorio, "manutencao.json"), "\n");
+      const { ctx } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+      assert.throws(() => agendador.executar(ctx), { codigo: "E_VALIDACAO" });
+      assert.equal(lerCron(raiz), anterior);
+    }
+  });
+
+  it("recusa um par com pendência sem executar o binário nem alterar a agenda", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz);
+    const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+    const anterior = "# agenda anterior preservada\n";
+    escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+    const pendencia = path.join(raiz, "var/lib/frequenciapp-manutencao/tentativa-pendente.json");
+    escrever(pendencia, "{}\n");
+    assert.throws(() => agendador.executar(ctx), /pendência de manutenção/);
+    assert.equal(
+      chamadas.some(({ comando }) => comando === par.binario),
+      false,
+    );
+    assert.equal(lerCron(raiz), anterior);
+    assert.equal(fs.readFileSync(pendencia, "utf8"), "{}\n");
+  });
+
+  it("recusa estágio desconhecido e mantém o padrão de transição", () => {
+    {
+      const { raiz } = prepararRaiz();
+      const anterior = "# agenda anterior preservada\n";
+      escrever(path.join(raiz, "etc/cron.d/frequenciapp"), anterior, 0o644);
+      const { ctx } = criarCtx(raiz, { estagioCron: "futuro" });
+      assert.throws(() => agendador.executar(ctx), /estágio de cron declarado é inválido/);
+      assert.equal(lerCron(raiz), anterior);
+    }
+    {
+      const { raiz } = prepararRaiz();
+      const { ctx } = criarCtx(raiz);
+      const resultado = agendador.executar(ctx);
+      assert.equal(resultado.detalhes.estagio, "transicao");
+      assert.equal(resultado.detalhes.backup, "legado");
+      assert.match(lerCron(raiz), /backup-banco\.sh/);
+      assert.doesNotMatch(lerCron(raiz), /frequenciapp-manutencao/);
+    }
+  });
+
+  it("recusa diretório de log ausente sem publicar e aceita sua criação depois", () => {
+    const { raiz } = prepararRaiz();
+    const par = criarParAtivo(raiz);
+    const anterior = "# agenda anterior preservada\n";
+    escrever(path.join(raiz, "etc/cron.d/frequenciapp"), anterior, 0o644);
+    const { ctx } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+    fs.rmSync(path.join(raiz, "var/log"), { recursive: true, force: true });
+    assert.throws(
+      () => agendador.executar(ctx),
+      /diretório de log do backup novo não existe|não é gravável/,
+    );
+    assert.equal(lerCron(raiz), anterior);
+    fs.mkdirSync(path.join(raiz, "var/log"), { recursive: true, mode: 0o755 });
+    fs.chmodSync(path.join(raiz, "var/log"), 0o755);
+    assert.equal(agendador.executar(ctx).detalhes.estagio, "par-ativo");
+  });
+
+  it("recusa log do executor com escrita por terceiros antes de invocar o binário", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz);
+    const anterior = "# agenda anterior preservada\n";
+    const log = path.join(raiz, "var/log/frequenciapp-backup.log");
+    escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+    escrever(log, "# log anterior\n", 0o666);
+    const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+
+    assert.throws(() => agendador.executar(ctx), /log do backup novo.*0600/);
+    assert.equal(
+      chamadas.some(({ comando }) => comando === par.binario),
+      false,
+    );
+    assert.equal(lerCron(raiz), anterior);
+    assert.equal(fs.readFileSync(log, "utf8"), "# log anterior\n");
+    assert.equal(fs.statSync(log).mode & 0o777, 0o666);
+  });
+
+  it("recusa log do executor de outro UID ainda que o arquivo seja privado", (t) => {
+    const { raiz } = prepararRaiz();
+    const par = criarParAtivo(raiz);
+    const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+    const log = path.join(raiz, "var/log/frequenciapp-backup.log");
+    escrever(log, "# log anterior\n");
+    const lstat = fs.lstatSync;
+    t.mock.method(fs, "lstatSync", (caminho, opcoes) => {
+      const info = lstat(caminho, opcoes);
+      if (caminho === log) info.uid = process.geteuid() + 1;
+      return info;
+    });
+    assert.throws(() => agendador.executar(ctx), /log do backup novo.*dono do diretório/);
+    assert.equal(
+      chamadas.some(({ comando }) => comando === par.binario),
+      false,
+    );
+    assert.equal(fs.existsSync(ctx.caminhos.cronFrequenciapp), false);
+  });
+
+  it("recusa o diretório gravável por terceiros mesmo com um log privado", () => {
+    const { raiz } = prepararRaiz();
+    const par = criarParAtivo(raiz);
+    const { ctx, chamadas } = criarCtx(raiz, { par, estagioCron: "par-ativo" });
+    const log = path.join(raiz, "var/log/frequenciapp-backup.log");
+    escrever(log, "# log anterior\n");
+    fs.chmodSync(path.dirname(log), 0o775);
+    assert.throws(() => agendador.executar(ctx), /diretório do agendador.*autoridade/);
+    assert.deepEqual(chamadas, []);
+    assert.equal(fs.existsSync(ctx.caminhos.cronFrequenciapp), false);
+  });
+});

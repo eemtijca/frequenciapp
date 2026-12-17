@@ -564,7 +564,7 @@ test("verificador oficial recusa hash divergente do recibo selecionado", (t) => 
   assert.deepEqual(fs.readFileSync(f.ponteiro), antes);
 });
 
-test("recusa formato Go antes de executar o produtor legado", (t) => {
+test("recusa formato Go no preflight, antes de alterar a pilha ou chamar o produtor legado", (t) => {
   const f = preparar(t);
   json(path.join(f.estadoDir, "formato-backup.json"), {
     versao: 1,
@@ -572,8 +572,14 @@ test("recusa formato Go antes de executar o produtor legado", (t) => {
     binario: "/bin/true",
   });
   const resultado = f.aplicar();
-  assert.equal(resultado.codigo, 10, JSON.stringify(resultado.dados.erros));
-  assert.equal(resultado.dados.codigo, "E_BACKUP");
+  assert.equal(resultado.codigo, 7, JSON.stringify(resultado.dados.erros));
+  assert.equal(resultado.dados.codigo, "E_VALIDACAO");
+  assert.match(resultado.dados.erros[0].mensagem, /cron de transição.*produtor legado/);
+  assert.deepEqual(
+    resultado.dados.etapas.map(({ id }) => id),
+    ["preflight"],
+  );
+  assert.equal(fs.existsSync(path.join(f.estadoDir, "instalacao.json")), false);
   assert.equal(f.resultadosBackup.length, 0);
 });
 

@@ -367,9 +367,15 @@ describe("planejar", () => {
     const diretorio = temporario();
     const config = path.join(diretorio, "instalador.json");
     const log = path.join(diretorio, "instalador.log");
-    const ambiente = { ...process.env, INSTALADOR_LOCK_DIR: path.join(diretorio, "trava") };
+    fs.mkdirSync(path.join(diretorio, "etc"));
+    fs.writeFileSync(path.join(diretorio, "etc/os-release"), "ID=ubuntu\nVERSION_ID=26.04\n");
+    const ambiente = {
+      INSTALADOR_RAIZ: diretorio,
+      INSTALADOR_LOCK_DIR: path.join(diretorio, "trava"),
+    };
     const comuns = [
       "--json",
+      "--modo-teste",
       "--perfil",
       "simples",
       "--canal",
