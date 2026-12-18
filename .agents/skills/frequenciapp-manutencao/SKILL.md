@@ -63,11 +63,13 @@ devolve `preparacaoNecessaria` verdadeiro, `buildNecessario` verdadeiro e
 e nunca troca de canal sozinho. Se faltarem objetos ou história para provar a
 ancestralidade da tag em relação à ponta remota da branch principal, retorna
 `ancestralidade_inconclusiva` e orienta `atualizar preparar`, que atualiza as
-referências e materializa o histórico antes de resolver o alvo. A imagem atual
-do backup usa o serviço efetivo de `SERVIDOR_SERVICO_BACKUP_PLANILHAS`, o
-perfil `backup` e a precedência do lançador. Histórico vivo incompatível
-aparece em `ledgerVivoCompativel: false` e `ledger_incompativel`, impedindo a
-aplicação e a qualificação.
+referências e materializa o histórico antes de resolver o alvo. O serviço
+efetivo da aplicação vem de `SERVIDOR_SERVICO_APP` (`app` por padrão) e a
+imagem atual do backup usa o serviço efetivo de
+`SERVIDOR_SERVICO_BACKUP_PLANILHAS`, o perfil `backup` e a precedência do
+lançador. Histórico vivo incompatível aparece em
+`ledgerVivoCompativel: false` e `ledger_incompativel`, impedindo a aplicação e
+a qualificação.
 
 Leia os campos de `dados.atualizacao` pelo token estável. Não compare
 mensagens, não trate `planoHash` nulo como falha nem escolha outro canal.
@@ -83,8 +85,9 @@ candidato em `diretorioEstado/atualizacao-preparado.json`, modo `0600`. As
 consultas e escritas Git no checkout usam a conta operacional dona do
 checkout e de `.git`, conferida antes da execução, mesmo quando a conta
 administrativa é outra; a descoberta é somente leitura, sem ampliar
-permissões, e recusa origem inacessível à conta operacional. Se a autoridade
-não puder ser confirmada, a escrita é recusada em vez de usar root. No canal `release`, baixa exatamente o
+permissões, e recusa origem inacessível à conta operacional. Se checkout e
+`.git` não confirmarem a mesma autoridade, a descoberta e a escrita são
+recusadas em vez de usar root. No canal `release`, baixa exatamente o
 resumo de imagem resolvido no registro e confere a revisão. No canal `main`,
 faz o `fetch`, materializa uma worktree temporária do commit candidato e
 constrói as imagens do app e do backup. Em checkout raso, o `fetch` completa o

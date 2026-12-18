@@ -157,6 +157,10 @@ estado. Sem a identidade exata das duas imagens preparadas no daemon, devolve
 - No canal `main`, a ponta de `atualizacao.referenciaMain` é resolvida por
   `ls-remote`, sem `fetch` no plano. Sem os objetos locais das duas revisões,
   as migrações ficam desconhecidas e o plano não é aplicável.
+- O serviço efetivo da aplicação vem de `SERVIDOR_SERVICO_APP` nos env-files
+  (`app` por padrão), com a precedência do lançador, e é usado para localizar e
+  conferir o contêiner atual, ler `MIGRAR_NA_PARTIDA` e verificar o destino do
+  migrador.
 - A imagem atual do backup de planilhas vem da renderização do Compose com o
   perfil `backup` para o serviço efetivo de
   `SERVIDOR_SERVICO_BACKUP_PLANILHAS` (`backup-planilhas` por padrão),
@@ -203,9 +207,10 @@ Quando checkout e `.git` confirmam a mesma conta, consultas e escritas Git
 rodam sob a conta operacional dona do checkout, conferida antes da execução,
 mesmo quando a conta administrativa é outra; uma origem inacessível à conta
 operacional é recusada na descoberta em vez de resolvida pelo administrador.
-Se a autoridade não pode ser confirmada, a escrita é recusada em vez de usar
-root. A descoberta continua somente leitura, sem ampliar permissões, e a
-worktree temporária não abre o estado privado à conta operacional. Em `release`, baixa exatamente os digests
+Se checkout e `.git` não confirmam a mesma autoridade, a descoberta e a
+escrita são recusadas antes de chamar o Git, sem fallback para root. A
+descoberta continua somente leitura, sem ampliar permissões, e a worktree
+temporária não abre o estado privado à conta operacional. Em `release`, baixa exatamente os digests
 resolvidos para app e backup e confere a revisão das imagens. Em `main`, cria
 uma worktree temporária do commit candidato, constrói as imagens do app e do
 backup e a remove ao final. O último candidato preparado fica em

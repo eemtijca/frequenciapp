@@ -87,9 +87,12 @@ O plano não executa `fetch`, `pull`, `build` nem grava estado. No canal
 devolve `sem_release` se não houver tag estável; objetos ou história ausentes
 retornam `ancestralidade_inconclusiva` e orientam o preparo. No canal `main`,
 resolve a ponta de `atualizacao.referenciaMain` por `ls-remote` e usa somente
-objetos Git locais para os diffs. A imagem atual do backup considera o serviço
-efetivo de `SERVIDOR_SERVICO_BACKUP_PLANILHAS` nos env-files (`backup-planilhas`
-por padrão), o perfil `backup` e a precedência de `APP_IMAGEM_BACKUP` e
+objetos Git locais para os diffs. O serviço efetivo da aplicação vem de
+`SERVIDOR_SERVICO_APP` nos env-files (`app` por padrão), com a precedência do
+lançador, e é usado no contêiner atual, em `MIGRAR_NA_PARTIDA` e no destino do
+migrador. A imagem atual do backup considera o serviço efetivo de
+`SERVIDOR_SERVICO_BACKUP_PLANILHAS` nos env-files (`backup-planilhas` por
+padrão), o perfil `backup` e a precedência de `APP_IMAGEM_BACKUP` e
 `imagemBackup` do estado. Histórico vivo incompatível resulta em
 `ledgerVivoCompativel: false` e `ledger_incompativel`, sem indicar `qualificar`
 em `proximaAcao`; `tentativa-pendente.json` resulta em `estado_incerto` com
@@ -107,9 +110,10 @@ Materializa a candidata sem subir serviço nem migrar. Quando checkout e
 `.git` confirmam a mesma conta, consultas e escritas Git usam a conta
 operacional dona do checkout, conferida antes da execução, mesmo quando a
 conta administrativa é outra; a descoberta é somente leitura, sem ampliar
-permissões, e recusa origem inacessível à conta operacional. Se a autoridade
-não puder ser confirmada, a escrita é recusada em vez de usar root. Em
-`release`, baixa os digests exatos do app e do backup e confere a revisão. Em
+permissões, e recusa origem inacessível à conta operacional. Se checkout e
+`.git` não confirmarem a mesma autoridade, a descoberta e a escrita são
+recusadas em vez de usar root. Em `release`, baixa os digests exatos do app e
+do backup e confere a revisão. Em
 `main`, faz o `fetch` da referência configurada, cria worktree temporária do
 commit e constrói as duas imagens. Em checkout raso, completa o histórico com
 `--unshallow`. Grava `atualizacao-preparado.json` em `diretorioEstado` com modo
