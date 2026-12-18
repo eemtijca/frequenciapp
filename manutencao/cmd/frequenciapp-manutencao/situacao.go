@@ -105,6 +105,19 @@ func comandoSituacao(op *opcoes) (resposta, error) {
 		dados["atualizacaoPreparada"] = preparado
 		mensagem += fmt.Sprintf("\nCandidato preparado: %s, canal %s.", resumirRevisao(preparado.Revisao), preparado.Canal)
 	}
+	if reg, caminhoRegistro, ativo, falhaBloqueio := registroAtivo(cfg); falhaBloqueio != nil {
+		dados["atualizacaoBloqueada"] = map[string]any{"registro": caminhoRegistro, "motivo": "estado_incerto"}
+		mensagem += "\nAtualização bloqueada: registro sem desfecho seguro; inspecione antes de conciliar."
+	} else if ativo && reg != nil {
+		dados["atualizacaoBloqueada"] = map[string]any{"transacao": reg.Id, "estado": reg.Estado, "backup": reg.Backup.Conjunto, "registro": caminhoRegistro}
+		mensagem += fmt.Sprintf("\nAtualização bloqueada: transação %s; use atualizar conciliar.", reg.Id)
+	} else if reg != nil {
+		dados["ultimaAtualizacao"] = map[string]any{"estado": reg.Estado, "motivo": reg.Motivo, "decisao": reg.Decisao, "atualizadoEm": reg.AtualizadoEm}
+	}
+	if retencao := lerRetencaoAtualizacao(cfg); retencao != nil {
+		dados["atualizacaoRetida"] = retencao
+		mensagem += fmt.Sprintf("\nAtualização retida: %s.", retencao.Motivo)
+	}
 	if pendencia := verificarPendencia(cfg); pendencia != nil {
 		dados["pendencia"] = pendencia.dados["pendencia"]
 		mensagem += "\n" + pendencia.mensagem

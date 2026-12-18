@@ -26,6 +26,22 @@ func comandoRestaurar(ctx context.Context, ex Executor, op *opcoes, entrada io.R
 	if err != nil {
 		return resposta{}, err
 	}
+	var registroRecuperacao *registroAtualizacao
+	if op.recuperar {
+		if err := cfg.validarCompose(ctx, ex); err != nil {
+			return resposta{}, err
+		}
+		reg, _, ativo, falhaBloqueio := registroAtivo(cfg)
+		if falhaBloqueio != nil {
+			return resposta{}, falhaBloqueio
+		}
+		if !ativo || reg == nil || reg.Id != op.transacao {
+			return resposta{}, falhaComDica(codigoRecusa, "transacao_divergente", "A transação informada não corresponde ao estado bloqueado.", "Use o identificador exato do registro de atualização bloqueada.")
+		}
+		registroRecuperacao = reg
+	} else if bloqueio := recusarEstadoBloqueado(cfg); bloqueio != nil {
+		return resposta{}, bloqueio
+	}
 	leitor := bufio.NewReader(entrada)
 	interativo := ehTerminal(entrada)
 	if op.conjunto == "" {
@@ -116,6 +132,11 @@ func comandoRestaurar(ctx context.Context, ex Executor, op *opcoes, entrada io.R
 		return resposta{}, err
 	}
 	defer guarda.liberar()
+	if op.recuperar {
+		if err := cfg.escritoresDrenados(ctx, ex, registroRecuperacao); err != nil {
+			return resposta{}, err
+		}
+	}
 
 	var (
 		manifestoAtual *manifesto
@@ -157,7 +178,16 @@ func comandoRestaurar(ctx context.Context, ex Executor, op *opcoes, entrada io.R
 	if err := finalizarPendencia(err); err != nil {
 		return resposta{}, err
 	}
-	return respostaOk("restaurar", fmt.Sprintf("Restauração concluída no banco scratch %s; contagens e testemunha conferidas.", scratch), map[string]any{
+	if op.recuperar {
+		evento := eventoRecuperacao{Tipo: "recuperacao_restauracao", Conjunto: op.conjunto, Origem: op.origem}
+		if _, bytesManifesto, errManifesto := lerManifesto(caminhoManifesto(cfg.DiretorioBackup, op.conjunto)); errManifesto == nil {
+			evento.ManifestoSha256 = hashBytes(bytesManifesto)
+		}
+		if errEvento := registrarEventoRecuperacao(cfg, op.transacao, evento); errEvento != nil {
+			return resposta{}, errEvento
+		}
+	}
+	dados := map[string]any{
 		"conjunto":           op.conjunto,
 		"origem":             op.origem,
 		"bancoOriginal":      cfg.NomeBanco,
@@ -165,7 +195,12 @@ func comandoRestaurar(ctx context.Context, ex Executor, op *opcoes, entrada io.R
 		"scratch":            scratch,
 		"tabelas":            contagens,
 		"tabelaTestemunha":   testemunha,
-	}), nil
+	}
+	if op.recuperar {
+		dados["transacao"] = op.transacao
+		dados["recuperacao"] = true
+	}
+	return respostaOk("restaurar", fmt.Sprintf("Restauração concluída no banco scratch %s; contagens e testemunha conferidas.", scratch), dados), nil
 }
 
 func pedirTexto(leitor *bufio.Reader, saida io.Writer, pergunta string) (string, error) {
