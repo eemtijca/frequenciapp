@@ -700,6 +700,18 @@ func schemaEfetivoMigrador(ambiente map[string]string, conexao *url.URL) (string
 	return schemas[0], true
 }
 
+func (c *config) conferirMigracaoNaPartidaEfetiva() error {
+	servico := c.servicoAppLauncher()
+	if servico == "" {
+		return novaFalha(codigoUso, "configuracao_invalida", "O serviço da aplicação nos env-files precisa ter um nome Compose válido.")
+	}
+	valor, presente := c.valorAmbienteServico(servico, "MIGRAR_NA_PARTIDA")
+	if !presente || valor != "false" {
+		return falhaComDica(codigoRecusa, "migracao_na_partida_nao_desativada", "O Compose efetivo não mantém MIGRAR_NA_PARTIDA=false no serviço da aplicação.", "Corrija os env-files ou o Compose para desativar a migração na partida e repita.")
+	}
+	return nil
+}
+
 func (c *config) destinoMigracaoConferido() bool {
 	servicoApp := c.servicoAppLauncher()
 	if servicoApp == "" {

@@ -22,7 +22,15 @@ const (
 	formatoInspectTarefaMigracao     = "{{.Id}}\n{{.Image}}\n{{.State.Status}}\n{{.State.ExitCode}}\n{{.State.StartedAt}}\n{{.HostConfig.RestartPolicy.Name}}\n{{.Config.Image}}"
 	formatoRedesContainer            = "{{range $nome, $_ := .NetworkSettings.Networks}}{{$nome}}\n{{end}}"
 	tempoEsperaMigrador              = 300 * time.Millisecond
+	faseSubidaAppIniciada            = "subida_app_iniciada"
+	faseSubidaAppFalhou              = "subida_app_falhou"
+	faseSubidaWorkerIniciada         = "subida_worker_iniciada"
+	faseSubidaWorkerFalhou           = "subida_worker_falhou"
 )
+
+func faseSubidaEmVoo(fase string) bool {
+	return fase == faseSubidaAppIniciada || fase == faseSubidaWorkerIniciada
+}
 
 var regexRedeDocker = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
 
@@ -667,6 +675,19 @@ func (a *aplicacaoAtualizacao) provarExtremoAntigo() error {
 	return nil
 }
 
+func (a *aplicacaoAtualizacao) registrarFaseSubida(fase string) error {
+	faseAnterior := a.reg.Fase
+	atualizadoEmAnterior := a.reg.AtualizadoEm
+	a.reg.Fase = fase
+	a.reg.AtualizadoEm = agoraUTC()
+	if err := gravarRegistroAtualizacao(caminhoTransacaoAtualizacao(a.cfg), a.reg, true); err != nil {
+		a.reg.Fase = faseAnterior
+		a.reg.AtualizadoEm = atualizadoEmAnterior
+		return err
+	}
+	return nil
+}
+
 func (a *aplicacaoAtualizacao) semEfeito(motivo, mensagem string, erro error) (resposta, error) {
 	a.reg.Fase = "sem_efeito"
 	if a.parouServico || a.estadoLauncherAberto {
@@ -1038,14 +1059,24 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 		}
 		return aplicacao.semEfeito("falha_estado", "", err)
 	}
+	if err := aplicacao.registrarFaseSubida(faseSubidaAppIniciada); err != nil {
+		return aplicacao.bloquear("falha_journal", "Não foi possível registrar o início da subida da aplicação no journal.", err)
+	}
 	if err := cfg.subirServicoAlvo(ctx, ex, extras, servicoApp); err != nil {
+		aplicacao.reg.Fase = faseSubidaAppFalhou
+		aplicacao.reg.AtualizadoEm = agoraUTC()
 		return aplicacao.falharDepoisDeTentarSubir("falha_subida", err)
 	}
 	if err := cfg.conferirServicoAlvo(ctx, ex, servicoApp, appPreparada); err != nil {
 		return aplicacao.bloquear("falha_imagem", "O serviço da aplicação não confirmou a imagem e a saúde da candidata.", err)
 	}
 	if plano.WorkerEsperado {
+		if err := aplicacao.registrarFaseSubida(faseSubidaWorkerIniciada); err != nil {
+			return aplicacao.bloquear("falha_journal", "Não foi possível registrar o início da subida do worker no journal.", err)
+		}
 		if err := cfg.subirServicoAlvo(ctx, ex, extras, servicoWorkerAtualizacao); err != nil {
+			aplicacao.reg.Fase = faseSubidaWorkerFalhou
+			aplicacao.reg.AtualizadoEm = agoraUTC()
 			return aplicacao.bloquear("falha_worker", "O worker não subiu com a imagem da candidata.", err)
 		}
 		if err := cfg.conferirServicoAlvo(ctx, ex, servicoWorkerAtualizacao, appPreparada); err != nil {

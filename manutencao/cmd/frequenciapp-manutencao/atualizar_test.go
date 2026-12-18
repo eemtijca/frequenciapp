@@ -84,6 +84,7 @@ type executorAtualizacaoFalso struct {
 	sessoesEmTransacao    int
 	travasDDL             int
 	migracoesIniciadas    int
+	antesDeSubir          func(servico string)
 }
 
 type tarefaFalsa struct {
@@ -392,6 +393,9 @@ func (e *executorAtualizacaoFalso) executarComposeFalso(c Comando) error {
 	}
 	if sub := indexDe(args, "up"); sub >= 0 && sub+1 < len(args) {
 		servico := args[len(args)-1]
+		if e.antesDeSubir != nil {
+			e.antesDeSubir(servico)
+		}
 		if (e.falharUpServico == servico || e.falharUpServico == "todos") && !e.falhaUpConsumida {
 			e.falhaUpConsumida = true
 			escreverErro(c, "falha sintetica ao subir "+servico)

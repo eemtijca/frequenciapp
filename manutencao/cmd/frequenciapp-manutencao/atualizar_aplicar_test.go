@@ -644,13 +644,20 @@ func TestRecuperacaoSobBloqueioRegistraEventosEReconheceDesfecho(t *testing.T) {
 	if atualizado.Eventos[0].ManifestoSha256 == "" || atualizado.Eventos[0].MembroSha256 == "" {
 		t.Fatalf("evento de backup sem hashes verificáveis: %+v", atualizado.Eventos[0])
 	}
+	scratch, errScratch := nomeScratch("frequencia")
+	if errScratch != nil || !bancoScratchValido(scratch) {
+		t.Fatalf("nome scratch inválido: %q, %v", scratch, errScratch)
+	}
 	eventoRestauracao := eventoRecuperacao{
 		Tipo: "recuperacao_restauracao", Conjunto: atualizado.Eventos[0].Conjunto, Origem: "local",
 		ManifestoSha256: atualizado.Eventos[0].ManifestoSha256, MembroSha256: atualizado.Eventos[0].MembroSha256,
-		BancoRestaurado: "frequencia_restore_abcdef12", OidRestaurado: 100,
+		BancoRestaurado: scratch, OidRestaurado: 100,
 	}
 	if err := registrarEventoRecuperacao(c.a.CFG, reg.Id, eventoRestauracao); err != nil {
 		t.Fatal(err)
+	}
+	if reaberto, _, _ := lerRegistroAtualizacao(caminhoEstadoAtualizacao(c.a.CFG)); reaberto == nil || len(reaberto.Eventos) != 2 {
+		t.Fatalf("evento de restauração não foi reaberto: %+v", reaberto)
 	}
 	c.ex.appParado = false
 	c.ex.revisaoAtual = c.base

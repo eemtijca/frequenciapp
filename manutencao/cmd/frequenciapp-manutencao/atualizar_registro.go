@@ -15,6 +15,7 @@ import (
 )
 
 var regexTokenTransacao = regexp.MustCompile(`^[a-f0-9]{32}$`)
+var regexBancoScratch = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]{0,45}-restore-[0-9a-f]{8}$`)
 
 const (
 	estadoTransacaoEmAndamento = "em_andamento"
@@ -119,6 +120,10 @@ func lerRegistroAtualizacao(caminho string) (*registroAtualizacao, []byte, error
 	return &reg, dados, nil
 }
 
+func bancoScratchValido(nome string) bool {
+	return len(nome) <= 63 && regexBancoScratch.MatchString(nome)
+}
+
 func validarRegistroAtualizacao(reg *registroAtualizacao) error {
 	if reg.Esquema != 1 || !regexTokenTransacao.MatchString(reg.Id) || !validarSha256(reg.PlanoHash) ||
 		(reg.Estado != estadoTransacaoEmAndamento && reg.Estado != estadoTransacaoBloqueada && reg.Estado != estadoTransacaoAplicada &&
@@ -156,17 +161,24 @@ func validarRegistroAtualizacao(reg *registroAtualizacao) error {
 		}
 	}
 	for _, evento := range reg.Eventos {
-		if (evento.Tipo != "recuperacao_backup" && evento.Tipo != "recuperacao_restauracao") ||
-			evento.Conjunto != "" && regexConjunto.FindString(evento.Conjunto) != evento.Conjunto ||
-			(evento.Origem != "" && evento.Origem != "local" && evento.Origem != "remoto") ||
-			(evento.ManifestoSha256 != "" && !validarSha256(evento.ManifestoSha256)) ||
-			(evento.MembroSha256 != "" && !validarSha256(evento.MembroSha256)) ||
-			(evento.BancoRestaurado != "" && !regexIdentificador.MatchString(evento.BancoRestaurado)) {
-			return novaFalha(codigoRecusa, "formato_invalido", "Um evento de recuperação da transação é inválido.")
+		if err := validarEventoRecuperacao(evento); err != nil {
+			return err
 		}
-		if _, err := time.Parse(time.RFC3339, evento.Em); err != nil {
-			return novaFalha(codigoRecusa, "formato_invalido", "O instante de um evento de recuperação é inválido.")
-		}
+	}
+	return nil
+}
+
+func validarEventoRecuperacao(evento eventoRecuperacao) error {
+	if (evento.Tipo != "recuperacao_backup" && evento.Tipo != "recuperacao_restauracao") ||
+		evento.Conjunto != "" && regexConjunto.FindString(evento.Conjunto) != evento.Conjunto ||
+		(evento.Origem != "" && evento.Origem != "local" && evento.Origem != "remoto") ||
+		(evento.ManifestoSha256 != "" && !validarSha256(evento.ManifestoSha256)) ||
+		(evento.MembroSha256 != "" && !validarSha256(evento.MembroSha256)) ||
+		(evento.BancoRestaurado != "" && !bancoScratchValido(evento.BancoRestaurado)) {
+		return novaFalha(codigoRecusa, "formato_invalido", "Um evento de recuperação da transação é inválido.")
+	}
+	if _, err := time.Parse(time.RFC3339, evento.Em); err != nil {
+		return novaFalha(codigoRecusa, "formato_invalido", "O instante de um evento de recuperação é inválido.")
 	}
 	return nil
 }
@@ -280,6 +292,9 @@ func registrarEventoRecuperacao(cfg *config, idTransacao string, evento eventoRe
 	}
 	evento.Em = agoraUTC()
 	evento.Executor = assinaturaExecutor()
+	if err := validarEventoRecuperacao(evento); err != nil {
+		return err
+	}
 	reg.Eventos = append(reg.Eventos, evento)
 	reg.AtualizadoEm = agoraUTC()
 	return gravarRegistroAtualizacao(caminho, reg, true)
@@ -662,6 +677,9 @@ func mesmosMapasDeLinhas(a, b map[string][]string) bool {
 }
 
 func (c *config) conferirExtremoPersistenteAntigo(reg *registroAtualizacao) error {
+	if err := c.conferirMigracaoNaPartidaEfetiva(); err != nil {
+		return err
+	}
 	compose, err := capturarLinhasImagemAmbiente(c.ArquivoEnvCompose)
 	if err != nil {
 		return err
@@ -695,6 +713,9 @@ func (c *config) conferirExtremoPersistenteAntigo(reg *registroAtualizacao) erro
 }
 
 func (c *config) conferirExtremoPersistenteCandidato(reg *registroAtualizacao) error {
+	if err := c.conferirMigracaoNaPartidaEfetiva(); err != nil {
+		return err
+	}
 	appRef := referenciaExataPreparada(reg.Candidato.Imagem)
 	backupRef := referenciaExataPreparada(reg.Candidato.ImagemBackup)
 	esperados := map[string]string{

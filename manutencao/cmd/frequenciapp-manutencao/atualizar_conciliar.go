@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -224,58 +225,85 @@ func consultarQuiescenciaBanco(ctx context.Context, ex Executor, cfg *config) er
 	return nil
 }
 
-func verificarConjuntoAtualizacao(ctx context.Context, ex Executor, cfg *config, conjunto string, remotoObrigatorio bool) error {
+func verificarConjuntoAtualizacao(ctx context.Context, ex Executor, cfg *config, conjunto string, remotoObrigatorio bool) (*manifesto, string, error) {
 	if err := validarNomeConjunto(conjunto); err != nil {
-		return err
+		return nil, "", err
 	}
-	manifestoAtual, bytesManifesto, err := lerManifesto(caminhoManifesto(cfg.DiretorioBackup, conjunto))
+	var manifestoLocal *manifesto
+	var hashLocal string
+	_, erroManifesto := os.Lstat(caminhoManifesto(cfg.DiretorioBackup, conjunto))
+	localPresente := erroManifesto == nil
+	if localPresente {
+		var bytesManifesto []byte
+		var err error
+		manifestoLocal, bytesManifesto, err = lerManifesto(caminhoManifesto(cfg.DiretorioBackup, conjunto))
+		if err != nil {
+			return nil, "", err
+		}
+		hashLocal = hashBytes(bytesManifesto)
+		if err := verificarOrigemLocal(cfg, conjunto, manifestoLocal, hashLocal); err != nil {
+			return nil, "", err
+		}
+		for _, membro := range manifestoLocal.Membros {
+			_, erroMembro := os.Lstat(filepath.Join(cfg.DiretorioBackup, membro.Nome))
+			if os.IsNotExist(erroMembro) && remotoObrigatorio && cfg.Remoto != "" {
+				continue
+			}
+			if err := verificarMembroLocal(cfg.DiretorioBackup, membro); err != nil {
+				return nil, "", err
+			}
+		}
+	} else if !os.IsNotExist(erroManifesto) || !remotoObrigatorio || cfg.Remoto == "" {
+		_, _, err := lerManifesto(caminhoManifesto(cfg.DiretorioBackup, conjunto))
+		return nil, "", err
+	}
+	if !remotoObrigatorio {
+		return manifestoLocal, hashLocal, nil
+	}
+	if cfg.Remoto == "" {
+		return nil, "", novaFalha(codigoRecusa, "sem_destino_remoto", "O backup exige cópia remota, mas o destino remoto não está configurado.")
+	}
+	confirmacaoAtual, err := lerConfirmacao(caminhoConfirmacao(cfg, conjunto), cfg, conjunto)
 	if err != nil {
-		return err
+		return nil, "", err
 	}
-	hashLocal := hashBytes(bytesManifesto)
-	if err := verificarOrigemLocal(cfg, conjunto, manifestoAtual, hashLocal); err != nil {
-		return err
+	resultado, err := verificarRemoto(ctx, ex, cfg, conjunto)
+	if err != nil {
+		return nil, "", err
 	}
-	for _, membro := range manifestoAtual.Membros {
-		if err := verificarMembroLocal(cfg.DiretorioBackup, membro); err != nil {
-			return err
-		}
+	if !validarSha256(resultado.ManifestoSha256) || resultado.Manifesto == nil {
+		return nil, "", novaFalha(codigoRecusa, "divergencia_hash", "O manifesto remoto não tem um hash verificável.")
 	}
-	if remotoObrigatorio {
-		if cfg.Remoto == "" {
-			return novaFalha(codigoRecusa, "sem_destino_remoto", "O backup exige cópia remota, mas o destino remoto não está configurado.")
-		}
-		confirmacaoAtual, err := lerConfirmacao(caminhoConfirmacao(cfg, conjunto), cfg, conjunto)
-		if err != nil {
-			return err
-		}
-		membro := membroDump(manifestoAtual)
-		if membro == nil || confirmacaoAtual.ManifestoSha256 != hashLocal || confirmacaoAtual.MembroSha256 != membro.Sha256 {
-			return novaFalha(codigoRecusa, "divergencia_hash", "A confirmação remota diverge do manifesto local do backup.")
-		}
-		resultado, err := verificarRemoto(ctx, ex, cfg, conjunto)
-		if err != nil {
-			return err
-		}
+	var manifestoVerificado *manifesto
+	var hashVerificado string
+	if localPresente {
+		manifestoVerificado = manifestoLocal
+		hashVerificado = hashLocal
 		if resultado.ManifestoSha256 != hashLocal {
-			return novaFalha(codigoRecusa, "divergencia_hash", "O manifesto remoto diverge do backup preservado.")
+			return nil, "", novaFalha(codigoRecusa, "divergencia_hash", "O manifesto remoto diverge do backup preservado.")
 		}
+	} else {
+		manifestoVerificado = resultado.Manifesto
+		hashVerificado = resultado.ManifestoSha256
 	}
-	return nil
+	membro := membroDump(manifestoVerificado)
+	if membro == nil {
+		return nil, "", novaFalha(codigoRecusa, "formato_invalido", "O manifesto do backup não informa o membro do dump.")
+	}
+	if confirmacaoAtual.ManifestoSha256 != resultado.ManifestoSha256 || confirmacaoAtual.MembroSha256 != membro.Sha256 {
+		return nil, "", novaFalha(codigoRecusa, "divergencia_hash", "A confirmação remota diverge do manifesto e do membro do backup.")
+	}
+	return manifestoVerificado, hashVerificado, nil
 }
 
 func verificarBackupTransacao(ctx context.Context, ex Executor, cfg *config, backup backupTransacao) error {
-	if err := verificarConjuntoAtualizacao(ctx, ex, cfg, backup.Conjunto, backup.RemotoConfirmado); err != nil {
-		return err
-	}
-	manifestoAtual, bytesManifesto, err := lerManifesto(caminhoManifesto(cfg.DiretorioBackup, backup.Conjunto))
+	_, hash, err := verificarConjuntoAtualizacao(ctx, ex, cfg, backup.Conjunto, backup.RemotoConfirmado)
 	if err != nil {
 		return err
 	}
-	if hashBytes(bytesManifesto) != backup.ManifestoSha256 {
+	if hash != backup.ManifestoSha256 {
 		return novaFalha(codigoRecusa, "divergencia_hash", "O manifesto do backup pré-atualização diverge do hash registrado no journal.")
 	}
-	_ = manifestoAtual
 	return nil
 }
 
@@ -348,7 +376,7 @@ func verificarEventoBackupRecuperacao(ctx context.Context, ex Executor, cfg *con
 
 func verificarEventoRestauracao(ctx context.Context, ex Executor, cfg *config, evento *eventoRecuperacao) error {
 	if evento == nil || evento.Origem != "local" && evento.Origem != "remoto" ||
-		evento.BancoRestaurado == "" || evento.OidRestaurado == 0 {
+		!bancoScratchValido(evento.BancoRestaurado) || evento.OidRestaurado == 0 {
 		return novaFalha(codigoRecusa, "formato_invalido", "O evento de restauração não informa a origem e o destino restaurados.")
 	}
 	if err := verificarConjuntoEventoRecuperacao(ctx, ex, cfg, evento, evento.Origem == "remoto"); err != nil {
@@ -382,11 +410,70 @@ func eventoRecuperacaoBackup(eventos []eventoRecuperacao) *eventoRecuperacao {
 	return nil
 }
 
+func (c *config) containerCorrespondeCandidato(container *infoContainerDetalhado, imagem imagemPreparada, revisao string) bool {
+	if container == nil {
+		return false
+	}
+	if container.Revisao == revisao {
+		return true
+	}
+	if container.ImageID == imagem.Identidade {
+		return true
+	}
+	return container.Imagem != "" && container.Imagem == referenciaExataPreparada(imagem)
+}
+
+func (c *config) conferirSubidaEncerradaParaRecuperacao(ctx context.Context, ex Executor, reg *registroAtualizacao) error {
+	if !faseSubidaEmVoo(reg.Fase) {
+		return nil
+	}
+	servicos := []string{c.servicoAppLauncher()}
+	if reg.Fase == faseSubidaWorkerIniciada && reg.WorkerEsperado {
+		servicos = append(servicos, servicoWorkerAtualizacao)
+	}
+	for _, servico := range servicos {
+		if servico == "" {
+			return falhaComDica(codigoRecusa, "estado_incerto", "A subida foi despachada sem um serviço de aplicação identificável; o bloqueio permanece.", "Confira a configuração do Compose e repita.")
+		}
+		ids, err := c.idsServicoTodos(ctx, ex, servico)
+		if err != nil {
+			return falhaComDica(codigoRecusa, "estado_incerto", "Não foi possível inspecionar o serviço "+servico+" após a subida despachada; o bloqueio permanece.", "Confira o daemon Docker e repita.")
+		}
+		if len(ids) != 1 {
+			return falhaComDica(codigoRecusa, "estado_incerto", "A subida despachada não tem um único contêiner identificável para o serviço "+servico+"; o bloqueio permanece.", "Aguarde o término da subida e comprove o estado antes de recuperar.")
+		}
+		container, err := c.inspecionarContainerDetalhado(ctx, ex, ids[0])
+		if err != nil {
+			return falhaComDica(codigoRecusa, "estado_incerto", "Não foi possível comprovar o contêiner do serviço "+servico+" após a subida despachada; o bloqueio permanece.", "Confira o contêiner e repita.")
+		}
+		if container.Labels[rotuloProjetoCompose] != c.Projeto || container.Labels[rotuloServicoCompose] != servico {
+			return falhaComDica(codigoRecusa, "estado_incerto", "O contêiner do serviço "+servico+" não pertence ao projeto configurado após a subida despachada; o bloqueio permanece.", "Preserve o estado e inspecione o daemon.")
+		}
+		if container.Running {
+			return falhaComDica(codigoRecusa, "escritores_ativos", fmt.Sprintf("O serviço %s precisa estar parado e drenado para a recuperação.", servico), "Pare o app e o worker e comprove a ausência de sessões ativas antes de repetir.")
+		}
+		if !c.containerCorrespondeCandidato(container, reg.Candidato.Imagem, reg.Candidato.Revisao) {
+			return falhaComDica(codigoRecusa, "estado_incerto", "A subida foi despachada e não há prova de partida do contêiner candidato do serviço "+servico+"; o bloqueio permanece.", "Aguarde o término da subida e comprove o estado antes de recuperar.")
+		}
+		if err := c.conferirImagemPorID(ctx, ex, container.ImageID, reg.Candidato.Imagem); err != nil {
+			return falhaComDica(codigoRecusa, "estado_incerto", "A imagem do contêiner do serviço "+servico+" não foi confirmada como a candidata após a subida despachada; o bloqueio permanece.", "Confira a imagem e repita.")
+		}
+		instante, ok := instanteInicio(container.StartedAt)
+		if !ok || instante.IsZero() {
+			return falhaComDica(codigoRecusa, "estado_incerto", "A subida foi despachada e o contêiner do serviço "+servico+" continua criado sem início comprovado; o bloqueio permanece.", "Aguarde o término da subida ou comprove o estado antes de recuperar.")
+		}
+	}
+	return nil
+}
+
 func (c *config) escritoresDrenados(ctx context.Context, ex Executor, reg *registroAtualizacao) error {
 	if emAndamento, _, err := verificarTarefaMigracaoBloqueio(ctx, ex, c, reg); err != nil {
 		return falhaComDica(codigoRecusa, "estado_incerto", "Não foi possível inspecionar a tarefa de migração da transação.", "Preserve o estado até comprovar o término de qualquer tarefa avulsa.")
 	} else if emAndamento {
 		return falhaComDica(codigoRecusa, "migracao_em_andamento", "A tarefa de migração da transação ainda está em andamento ou criada sem desfecho.", "Aguarde o término comprovado da tarefa antes de recuperar.")
+	}
+	if err := c.conferirSubidaEncerradaParaRecuperacao(ctx, ex, reg); err != nil {
+		return err
 	}
 	servicos := []string{c.servicoAppLauncher()}
 	if c.modeloCompose != nil {
@@ -529,13 +616,36 @@ func comandoAtualizarConciliar(ctx context.Context, ex Executor, op *opcoes, ent
 	}
 	restauracao := eventoRecuperacaoRestauracao(reg.Eventos)
 	backupRecuperacao := eventoRecuperacaoBackup(reg.Eventos)
-	if oldValido && restauracao != nil && backupRecuperacao != nil {
+	backupRecuperacaoConferido := false
+	if backupRecuperacao != nil {
 		if err := verificarEventoBackupRecuperacao(ctx, ex, cfg, backupRecuperacao); err == nil {
+			backupRecuperacaoConferido = true
 			evidencias = append(evidencias, "backup de recuperação "+backupRecuperacao.Conjunto+" conferido")
-			if err := verificarEventoRestauracao(ctx, ex, cfg, restauracao); err == nil {
-				classificacao = "recuperada"
-				evidencias = append(evidencias, "restauração "+restauracao.Conjunto+" conferida", "destino restaurado em uso", "app anterior íntegro e saudável", "ledger igual ao estado anterior")
+		}
+	}
+	restauracaoConferida := false
+	if restauracao != nil {
+		if err := verificarEventoRestauracao(ctx, ex, cfg, restauracao); err == nil {
+			conjuntoAnterior := restauracao.Conjunto == reg.Backup.Conjunto && restauracao.ManifestoSha256 == reg.Backup.ManifestoSha256
+			conjuntoRecuperacao := backupRecuperacaoConferido && backupRecuperacao != nil &&
+				restauracao.Conjunto == backupRecuperacao.Conjunto &&
+				restauracao.ManifestoSha256 == backupRecuperacao.ManifestoSha256 &&
+				restauracao.MembroSha256 == backupRecuperacao.MembroSha256
+			if conjuntoAnterior || conjuntoRecuperacao {
+				restauracaoConferida = true
+				evidencias = append(evidencias, "restauração "+restauracao.Conjunto+" conferida", "destino restaurado em uso")
 			}
+		}
+	}
+	if faseSubidaEmVoo(reg.Fase) && !(candidatoValido && len(reg.Eventos) == 0) {
+		return resposta{}, falhaComDica(codigoRecusa, "estado_incerto", "A subida já foi despachada e não há prova de término compatível com o destino; o bloqueio permanece.", "Aguarde o término comprovado da subida e repita a conciliação.")
+	}
+	if restauracaoConferida && (backupRecuperacao == nil || backupRecuperacaoConferido) && (oldValido || candidatoValido) {
+		classificacao = "recuperada"
+		if oldValido {
+			evidencias = append(evidencias, "app anterior íntegro e saudável", "ledger igual ao estado anterior")
+		} else {
+			evidencias = append(evidencias, "app candidato íntegro e saudável", "ledger igual ao estado esperado")
 		}
 	}
 	if classificacao == "" && oldValido && len(reg.Eventos) == 0 {
