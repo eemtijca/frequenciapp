@@ -466,10 +466,17 @@ export function resolverRetomadaCron(ctx, inicio = 0) {
   return { inicio, somenteAgendador: false };
 }
 
-export function validarPreflightAgendador(ctx, { inicio = 0 } = {}) {
+export function validarPreflightAgendador(ctx, opcoes = {}) {
   const estagio = estagioCronDeclarado(ctx);
   const ambiente = ambienteDosArquivos(ctx);
   const ordem = Array.isArray(ctx.ordemEtapas) ? ctx.ordemEtapas : [];
+  const inicioInformado = opcoes.inicio;
+  const inicio =
+    typeof inicioInformado === "number"
+      ? inicioInformado
+      : ctx.desdeEtapa && ordem.includes(ctx.desdeEtapa)
+        ? ordem.indexOf(ctx.desdeEtapa)
+        : 0;
   const indiceAmbiente = ordem.indexOf("ambiente");
   const ambienteVaiRodar = indiceAmbiente < 0 || inicio <= indiceAmbiente;
   const seletores = ambienteVaiRodar ? rotinasPrevistas(ctx) : null;
@@ -485,12 +492,13 @@ export function validarCompatibilidadeEtapas(ctx, inicio = 0) {
   const ordem = Array.isArray(ctx.ordemEtapas) ? ctx.ordemEtapas : [];
   const indiceBackup = ordem.indexOf("backup-inicial");
   if (indiceBackup < 0) return;
-  const backupAnterior = ctx.estado?.etapas?.find((item) => item.id === "backup-inicial");
+  const estado = ctx.estado ?? ctx.estadoResultado?.estado ?? null;
+  const backupAnterior = estado?.etapas?.find((item) => item.id === "backup-inicial");
   const executa = !ctx.naoIniciar && inicio <= indiceBackup;
   const revalida =
     inicio > indiceBackup &&
     backupAnterior?.estado === "concluida" &&
-    Boolean(ctx.estado?.backup?.verificadoEm || backupAnterior.detalhes?.backup === true);
+    Boolean(estado?.backup?.verificadoEm || backupAnterior.detalhes?.backup === true);
   if (!executa && !revalida) return;
   if (formatoBackupNoDiretorio(ctx.caminhos.estadoDir) !== "go") return;
   throw falha(
