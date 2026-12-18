@@ -140,18 +140,22 @@ frequenciapp-manutencao atualizar conciliar --confirmar --config CAMINHO --json
 `atualizar aplicar` cria um backup verificado na mesma execução, grava o
 journal antes de qualquer troca, revalida as imagens preparadas e a
 configuração renderizada, usa uma tarefa avulsa de migração quando há
-migrações novas e sobe app e worker esperado com `--no-build --pull never`.
-Falha antes do início faz rollback comprovado de imagem, saúde, ledger e
-configuração persistente; falha depois do início bloqueia com `estado_incerto`
-sem rollback e preserva backup e journal. `atualizar automatico` é o comando do
-cron, respeita `habilitada`, `permitirMigracoes`, qualificação, manutenção
-desatualizada e bloqueio, nunca qualifica sozinho e retém ancestralidade ou
-intervalo não comprovado antes de qualquer `fetch`, sem preparar outra ponta.
-`atualizar conciliar` só libera depois de demonstrar ausência de tarefa ou
-migração em andamento, ledger concluído, banco quiescente, backup íntegro,
-configuração persistente coerente e classificação fechada. `recuperada` exige
-o hash real do conjunto restaurado e a observação do banco restaurado em uso;
-restore apenas em scratch não libera o bloqueio.
+migrações novas e sobe app e worker esperado com `--no-build --pull never`,
+registrando a fase de subida antes de cada `up`. Falha antes do início faz
+rollback comprovado de imagem, saúde, ledger e configuração persistente;
+falha depois do início bloqueia com `estado_incerto` sem rollback e preserva
+backup e journal. `atualizar automatico` é o comando do cron, respeita
+`habilitada`, `permitirMigracoes`, qualificação, manutenção desatualizada e
+bloqueio, nunca qualifica sozinho e retém ancestralidade ou intervalo não
+comprovado antes de qualquer `fetch`, sem preparar outra ponta. `atualizar
+conciliar` exige `MIGRAR_NA_PARTIDA=false` no Compose efetivo e só libera
+depois de demonstrar ausência de tarefa ou migração em andamento, ledger
+concluído, banco quiescente, backup íntegro, configuração persistente coerente
+e classificação fechada; em subida despachada, exige prova de início e término
+ou candidato saudável em uso. `recuperada` exige a restauração vinculada ao
+conjunto pré-atualização ou ao backup de recuperação autorizado, com o hash
+real e o banco restaurado em uso no OID observado; restore apenas em scratch,
+conjunto não autorizado ou evidência divergente não libera o bloqueio.
 
 Sob bloqueio, os passos de recuperação anexam eventos ao registro:
 

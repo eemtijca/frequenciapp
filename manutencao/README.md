@@ -335,33 +335,42 @@ preparadas, autorizadas e qualificadas.
 ### Conciliação e recuperação
 
 `atualizar conciliar` é a única saída de um estado bloqueado. Antes de pedir
-confirmação, verifica a tarefa de migração da transação (tarefa rodando,
-criada sem início ou ausente em fase que admitia início mantém
-`migracao_em_andamento`), itens iniciados e não concluídos no ledger, sessões
-em transação ativa por `xact_start`, DDL ativa e travas de DDL no banco, o
-backup pré-atualização local e remoto, e classifica o estado real em um dos
-extremos seguros: `abortada_sem_efeito` (app anterior intacto, ledger anterior
-e env-files e `estado.json` restaurados), `aplicada_confirmada` (app candidato
-saudável, ledger esperado, worker quando esperado e configuração persistente
-da candidata com `COMMIT_SHA`) ou `recuperada`. A recuperação só fecha com os
+confirmação, exige `MIGRAR_NA_PARTIDA=false` no serviço da aplicação no
+Compose efetivo persistente, verifica a tarefa de migração da transação
+(tarefa rodando, criada sem início ou ausente em fase que admitia início
+mantém `migracao_em_andamento`), itens iniciados e não concluídos no ledger,
+sessões em transação ativa por `xact_start`, DDL ativa e travas de DDL no
+banco, o backup pré-atualização local e remoto, e classifica o estado real em
+um dos extremos seguros: `abortada_sem_efeito` (app anterior intacto, ledger
+anterior e env-files e `estado.json` restaurados), `aplicada_confirmada` (app
+candidato saudável, ledger esperado, worker quando esperado e configuração
+persistente da candidata com `COMMIT_SHA`) ou `recuperada`. O estágio de
+subida é gravado no journal antes de cada `up` de app e worker; enquanto a
+subida estiver em voo, backup de recuperação, restauração em scratch e
+conciliação só prosseguem com prova de que o contêiner candidato partiu e
+terminou ou com o candidato saudável já em uso. A recuperação só fecha com os
 eventos de backup e restauração conferidos contra o manifesto e o membro
-realmente consumidos, inclusive por origem remota sem exigir o membro local,
-com o banco vivo no destino restaurado e com app anterior, worker, ledger e
-configuração persistente compatíveis. Restaurar apenas em scratch ou ter
-evento divergente mantém o bloqueio e não libera `abortada_sem_efeito`. Em
-máquina exige `--confirmar`; em terminal pede `SIM` sobre a classificação. Se
-algo não puder ser comprovado, o bloqueio permanece e o comando informa o que
-falta. A decisão, as evidências, o instante e o operador lógico ficam
-registrados em `estado-atualizacao.json`, que deixa de bloquear depois da
-conciliação. A promoção do banco restaurado continua manual e é observada pela
-CLI no OID do banco vivo.
+realmente consumidos, vinculando a restauração ao conjunto pré-atualização ou
+ao backup de recuperação autorizado; origem remota comprovada é aceita sem
+exigir membro local, o banco vivo precisa estar no OID restaurado e o destino
+corrigido pode ser o app anterior ou o candidato saudável com worker, ledger e
+configuração persistente compatíveis. Restaurar apenas em scratch, conjunto
+não autorizado ou evento divergente mantém o bloqueio e não libera
+`abortada_sem_efeito`. Em máquina exige `--confirmar`; em terminal pede `SIM`
+sobre a classificação. Se algo não puder ser comprovado, o bloqueio permanece
+e o comando informa o que falta. A decisão, as evidências, o instante e o
+operador lógico ficam registrados em `estado-atualizacao.json`, que deixa de
+bloquear depois da conciliação. A promoção do banco restaurado continua manual
+e é observada pela CLI no OID do banco vivo.
 
 Sob bloqueio, `backup --recuperacao --transacao ID --confirmar` e
 `restaurar --conjunto NOME --origem local|remoto --recuperacao --transacao ID
 --confirmar` só operam para a transação do journal, revalidam o ID da transação
-sob a trava e comprovam escritores drenados: app e worker parados, tarefa
+sob a trava e comprovam escritores drenados: app e worker parados (com a fase
+de subida em voo exigindo início comprovado do contêiner candidato), tarefa
 migradora encerrada, ledger sem item em andamento e banco sem transação ativa
-ou trava de DDL. Eles anexam eventos ao registro bloqueado sem apagá-lo, com
+ou trava de DDL. O nome canônico do banco scratch é aceito na reabertura dos
+eventos de recuperação sem relaxar a validação dos identificadores. Eles anexam eventos ao registro bloqueado sem apagá-lo, com
 hash do manifesto e do membro realmente restaurados e a identidade do banco
 scratch; o journal só é encerrado pela conciliação. `backup`, `restaurar`,
 `confirmar-remoto`, `atualizar preparar` e `atualizar qualificar` normais
