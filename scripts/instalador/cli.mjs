@@ -217,7 +217,7 @@ const VALORES_ACEITOS = new Map([
   ["--criptografia", ["gpg", "age"]],
   ["--firewall", ["auto", "sim", "nao"]],
   ["--canal-atualizacao", ["release", "main"]],
-  ["--estagio-cron", ["transicao", "par-ativo"]],
+  ["--estagio-cron", ["transicao", "par-ativo", "final"]],
   ["--desde-etapa", ORDEM_ETAPAS],
 ]);
 
@@ -681,7 +681,7 @@ function configuracaoParaArquivo(configuracao) {
   for (const chave of CAMPOS_CONFIG) {
     const valor = configuracao[chave];
     if (valor === undefined || valor === null || valor === "") continue;
-    if (chave === "estagioCron" && valor === "par-ativo") continue;
+    if (chave === "estagioCron" && (valor === "par-ativo" || valor === "final")) continue;
     if (typeof valor === "string" && contemSegredo(valor)) {
       throw erroUso("A configuração efetiva contém um valor que parece segredo.");
     }
@@ -2067,7 +2067,7 @@ function textoAjuda() {
     "  --ref-atualizacao <ref>             Referência da atualização no canal main",
     "  --nao-permitir-migracoes            Revoga a permissão de migrações no executor",
     "  --somente-config                    Publica somente uma configuração nova com o binário ativo",
-    "  --estagio-cron transicao            Usa o cron de transição; par-ativo é interno ao ensaio",
+    "  --estagio-cron transicao            Usa o cron de transição; par-ativo e final são restritos",
     "",
     "Exemplos:",
     "  ./instalar.sh planejar --json --nao-interativo",

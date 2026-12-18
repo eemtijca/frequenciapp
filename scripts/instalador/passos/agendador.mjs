@@ -50,6 +50,7 @@ export const HORARIOS_PADRAO = new Map([
   ["backup-banco", "30 2 * * *"],
   ["backup-planilhas", "0 3 * * *"],
   ["certificado", "15 2 * * *"],
+  ["atualizar", "30 4 * * *"],
 ]);
 
 function erroAgendadorRemovido() {
@@ -294,8 +295,9 @@ export function estagioCronDeclarado(ctx) {
   const valor = String(bruto).trim();
   if (!valor || valor === "transicao") return "transicao";
   if (valor === "par-ativo") return "par-ativo";
+  if (valor === "final") return "final";
   throw falha("E_VALIDACAO", "O estágio de cron declarado é inválido.", {
-    dica: "Use transicao ou par-ativo no estágio do cron.",
+    dica: "Use transicao, par-ativo ou final no estágio do cron.",
     documentacao: "docs/instalador.md#agendador",
   });
 }
@@ -459,7 +461,7 @@ function rotinasAtivas(ctx, ambiente, estagio) {
     incluir("@LINHA_AGENDA@", "agenda", "AGENDA_HORARIO", "agenda.sh", "agenda.log");
   }
   if ((ambiente.BACKUP_HABILITADO ?? "true") === "true") {
-    if (estagio === "par-ativo") {
+    if (estagio === "par-ativo" || estagio === "final") {
       const executor = caminhosExecutor(ctx.raiz);
       incluir("@LINHA_BACKUP@", "backup-banco", "BACKUP_HORARIO", null, null, {
         tipo: "executor",
@@ -472,6 +474,16 @@ function rotinasAtivas(ctx, ambiente, estagio) {
       // Na transição o produtor do banco ainda é o script já existente.
       incluir("@LINHA_BACKUP@", "backup-banco", "BACKUP_HORARIO", "backup-banco.sh", "backup.log");
     }
+  }
+  if (estagio === "final") {
+    const executor = caminhosExecutor(ctx.raiz);
+    incluir("@LINHA_ATUALIZAR@", "atualizar", "ATUALIZAR_HORARIO", null, null, {
+      tipo: "executor",
+      scriptAbsoluto: executor.atualBinario,
+      logAbsoluto: sobRaiz(ctx.raiz, "/var/log/frequenciapp-atualizar.log"),
+      usuario: "root",
+      argumentos: " atualizar automatico",
+    });
   }
   if (ambiente.BACKUP_PLANILHAS_HABILITADO === "true") {
     incluir(
@@ -738,7 +750,10 @@ function validarLogExecutor(ctx, log) {
 function validarDestino(ctx, cron, rotinas, estagio) {
   const rotinaExecutor = rotinas.find((rotina) => rotina.tipo === "executor");
   if (rotinaExecutor) validarLogExecutor(ctx, rotinaExecutor.log);
-  const executor = estagio === "par-ativo" ? verificarExecutorAtivoBackup(ctx) : null;
+  const executor =
+    estagio === "par-ativo" || estagio === "final"
+      ? verificarExecutorAtivoBackup(ctx, { exigirAutomatico: estagio === "final" })
+      : null;
   if (rotinaExecutor) {
     let observado = null;
     try {
@@ -917,7 +932,7 @@ export function executar(ctx) {
   const linhaTz = linhaCronTz(ctx, ambiente, iniciador, observacao);
   const fuso = conferirFuso(ctx, ambiente, Boolean(linhaTz));
   const avisos = [...fuso.avisos];
-  if (ctx.configuracao.habilitarAtualizacoes) {
+  if (ctx.configuracao.habilitarAtualizacoes && estagio !== "final") {
     avisos.push(
       avisoEtapa(
         "A_ATUALIZACAO_ADIADA",
@@ -962,9 +977,11 @@ export function executar(ctx) {
   const alterou = alterouCron || alterouLogrotate;
   const acoes = [
     acao(
-      estagio === "par-ativo"
-        ? "Instala as rotinas do FrequenciApp no cron com o backup do executor"
-        : "Instala as rotinas do FrequenciApp no cron de transição",
+      estagio === "final"
+        ? "Instala as rotinas do FrequenciApp no cron final com o executor"
+        : estagio === "par-ativo"
+          ? "Instala as rotinas do FrequenciApp no cron com o backup do executor"
+          : "Instala as rotinas do FrequenciApp no cron de transição",
       null,
       alterouCron,
     ),
@@ -984,7 +1001,7 @@ export function executar(ctx) {
       semMudancas: !alterou,
       agendador: "cron",
       estagio,
-      backup: estagio === "par-ativo" ? "executor" : "legado",
+      backup: estagio === "transicao" ? "legado" : "executor",
       executor: executor
         ? {
             diretorio: executor.diretorio,
@@ -994,7 +1011,7 @@ export function executar(ctx) {
           }
         : null,
       fuso,
-      atualizacoes: false,
+      atualizacoes: estagio === "final",
       certificado: ctx.configuracao.proxy === "nginx" && ctx.configuracao.tls === "acme",
       cronArquivo: caminhoCron,
       linhas: conteudoCron.split("\n").filter(Boolean).length,

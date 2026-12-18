@@ -134,7 +134,7 @@ function verificarPortas(ctx, estadoPresente) {
 export function validarEstagioAplicacao(ctx) {
   if (estagioCronDeclarado(ctx) === "par-ativo") {
     throw erroValidacao("O estágio par-ativo é exclusivo da etapa direta em laboratório.", {
-      dica: "O aplicar e a retomada usam somente o cron de transição. Remova a escolha também de um instalador.json anterior.",
+      dica: "O aplicar e a retomada usam transicao ou final; remova par-ativo também de um instalador.json anterior.",
       documentacao: "docs/instalador.md#agendador",
     });
   }

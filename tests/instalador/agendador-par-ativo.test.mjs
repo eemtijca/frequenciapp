@@ -99,6 +99,7 @@ function criarParAtivo(
   raiz,
   {
     comandos = ["versao", "backup", "validar-config", "situacao"],
+    subcomandos = null,
     versaoFalha = false,
     destino = path.join(raiz, "remoto/banco"),
   } = {},
@@ -186,6 +187,7 @@ function criarParAtivo(
     diretorio,
     binario: path.join(diretorio, "frequenciapp-manutencao"),
     comandos,
+    subcomandos,
     versaoFalha,
   };
 }
@@ -272,7 +274,11 @@ function criarCtx(raiz, { configuracao = {}, par = null, estagioCron } = {}) {
             mensagem: "ok",
             dados:
               comandoPar === "versao"
-                ? { revisao: REVISAO, comandos: par?.comandos ?? [] }
+                ? {
+                    revisao: REVISAO,
+                    comandos: par?.comandos ?? [],
+                    ...(par?.subcomandos ? { subcomandos: par.subcomandos } : {}),
+                  }
                 : { simulado: comandoPar === "backup" },
           })}\n`,
         );
@@ -739,5 +745,47 @@ describe("agendador com estágio par-ativo", () => {
     assert.throws(() => agendador.executar(ctx), /diretório do agendador.*autoridade/);
     assert.deepEqual(chamadas, []);
     assert.equal(fs.existsSync(ctx.caminhos.cronFrequenciapp), false);
+  });
+});
+
+describe("agendador com estágio final", () => {
+  it("publica backup do executor e atualizar automatico no cron final", () => {
+    const { raiz } = prepararRaiz();
+    const par = criarParAtivo(raiz, { subcomandos: ["atualizar automatico"] });
+    const { ctx } = criarCtx(raiz, { par, estagioCron: "final" });
+    const resultado = agendador.executar(ctx);
+    assert.equal(resultado.estado, "concluida");
+    assert.equal(resultado.detalhes.estagio, "final");
+    assert.equal(resultado.detalhes.backup, "executor");
+    assert.equal(resultado.detalhes.atualizacoes, true);
+    const cron = lerCron(raiz);
+    assert.match(
+      cron,
+      /^30 4 \* \* \* root umask 077 && ".*\/opt\/frequenciapp-executor\/atual\/frequenciapp-manutencao" atualizar automatico >>".*\/var\/log\/frequenciapp-atualizar\.log" 2>&1$/m,
+    );
+    assert.equal(cron.match(/frequenciapp-manutencao" backup /g)?.length, 1);
+    assert.equal(cron.match(/frequenciapp-manutencao" atualizar automatico /g)?.length, 1);
+    assert.doesNotMatch(cron, /atualizar\.sh|backup-banco\.sh/);
+  });
+
+  it("recusa cron final com par sem o subcomando atualizar automatico antes de gravar", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz);
+    const { ctx } = criarCtx(raiz, { par, estagioCron: "final" });
+    const anterior = "# agenda anterior preservada\n";
+    escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+    assert.throws(() => agendador.executar(ctx), /atualizar automatico/);
+    assert.equal(lerCron(raiz), anterior);
+  });
+
+  it("não persiste o estágio final no instalador.json", () => {
+    const { raiz } = prepararRaiz();
+    const par = criarParAtivo(raiz, { subcomandos: ["atualizar automatico"] });
+    const { ctx } = criarCtx(raiz, { par, estagioCron: "final" });
+    assert.equal(agendador.executar(ctx).detalhes.estagio, "final");
+    assert.equal(
+      agendador.estagioCronDeclarado({ configuracao: { estagioCron: "final" } }),
+      "final",
+    );
   });
 });

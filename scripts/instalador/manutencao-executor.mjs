@@ -1811,7 +1811,13 @@ function executarCandidato(ctx, binario, argumentos) {
   return corpo;
 }
 
-function validarParCandidato(ctx, binario, configCaminho, revisao) {
+function validarParCandidato(
+  ctx,
+  binario,
+  configCaminho,
+  revisao,
+  { exigirAutomatico = false } = {},
+) {
   exigirArquivoRegular(binario, "O binário candidato do executor", { executavel: true });
   const versao = executarCandidato(ctx, binario, ["versao", "--json"]);
   if (revisao && versao?.dados?.revisao !== revisao) {
@@ -1824,6 +1830,16 @@ function validarParCandidato(ctx, binario, configCaminho, revisao) {
     throw erroExecutor(
       "O executor precisa oferecer o comando backup.",
       "Publique um binário compatível com o par de manutenção.",
+    );
+  }
+  if (
+    exigirAutomatico &&
+    (!Array.isArray(versao.dados?.subcomandos) ||
+      !versao.dados.subcomandos.includes("atualizar automatico"))
+  ) {
+    throw erroExecutor(
+      "O cron final exige um executor com o subcomando atualizar automatico.",
+      "Publique um par novo que inclua a aplicação e a automação da atualização.",
     );
   }
   executarCandidato(ctx, binario, ["validar-config", "--config", configCaminho, "--json"]);
@@ -1855,11 +1871,11 @@ function validarParCandidato(ctx, binario, configCaminho, revisao) {
   return versao;
 }
 
-export function verificarExecutorAtivoBackup(ctx) {
+export function verificarExecutorAtivoBackup(ctx, { exigirAutomatico = false } = {}) {
   const par = lerParAtivo(ctx);
   if (!par) {
     throw erroExecutor(
-      "O estágio par-ativo exige um executor ativo com o comando backup.",
+      "O estágio de cron com executor exige um par ativo com o comando backup.",
       "Publique o par versionado antes de gerar esse estágio.",
     );
   }
@@ -1908,7 +1924,9 @@ export function verificarExecutorAtivoBackup(ctx) {
   }
   conferirPoliticaRemota(ctx, ambiente, cfg.remoto, cfg.arquivoRclone, { agendado: true });
   conferirBancoDoCompose(ctx, cfg);
-  validarParCandidato(ctx, par.binarioCaminho, par.configCaminho, par.manifesto.revisao);
+  validarParCandidato(ctx, par.binarioCaminho, par.configCaminho, par.manifesto.revisao, {
+    exigirAutomatico,
+  });
   impedirPendencia(ctx, cfg);
   return {
     diretorio: par.diretorio,
