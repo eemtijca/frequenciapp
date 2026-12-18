@@ -9,11 +9,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 )
 
 const sqlQuiescenciaConciliacao = `SELECT json_build_object(
-  'sessoes_em_transacao', (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND state IN ('idle in transaction','idle in transaction (aborted)')),
+  'sessoes_em_transacao', (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND (state IN ('idle in transaction','idle in transaction (aborted)') OR (state = 'active' AND xact_start IS NOT NULL))),
   'sessoes_ddl_ativas', (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND state = 'active' AND query ~* '^[[:space:]]*(alter|create|drop|truncate|reindex)[[:space:]]'),
   'travas_ddl', (SELECT count(*) FROM pg_locks WHERE pid <> pg_backend_pid() AND granted AND mode = 'AccessExclusiveLock')
 )::text;`
@@ -25,6 +26,54 @@ func operadorLogico() string {
 		}
 	}
 	return "desconhecido"
+}
+
+func decidirAtualizacaoAutomatica(cfg *config, plano *planoAtualizacao) (preparar, aplicar bool, retida *resposta, err error) {
+	if plano.SemMudanca {
+		limparRetencaoAtualizacao(cfg)
+		r := respostaMotivo("atualizar automatico", codigoSucesso, "sem_mudanca", "A instalação já está na revisão candidata.", map[string]any{"atualizacao": plano})
+		return false, false, &r, nil
+	}
+	if !plano.LedgerVivoCompativel {
+		return false, false, nil, falhaComDica(codigoRecusa, "ledger_incompativel", "O histórico de migrações do banco não corresponde à revisão instalada.", "Confira o histórico do banco antes de aplicar.")
+	}
+	if plano.MigracoesDesconhecidas {
+		r, err := respostaRetencaoAutomatica(cfg, plano, "migracoes_retidas", "As migrações do intervalo ainda não estão comprovadas nos objetos locais; a aplicação fica retida.")
+		if err != nil {
+			return false, false, nil, err
+		}
+		return false, false, &r, nil
+	}
+	if plano.ManutencaoDesatualizada {
+		r, err := respostaRetencaoAutomatica(cfg, plano, "manutencao_desatualizada", "A candidata exige uma versão nova do executor de manutenção; a aplicação fica retida.")
+		if err != nil {
+			return false, false, nil, err
+		}
+		return false, false, &r, nil
+	}
+	permitir := cfg.Atualizacao.PermitirMigracoes
+	exigeQualificacao := len(plano.MigracoesNovas) > 0 || plano.Qualificacao.Exigida
+	if exigeQualificacao {
+		if !permitir {
+			r, err := respostaRetencaoAutomatica(cfg, plano, "migracoes_retidas", "A candidata contém migrações novas e a autorização automática não está ligada.")
+			if err != nil {
+				return false, false, nil, err
+			}
+			return false, false, &r, nil
+		}
+		if plano.Qualificacao.Estado != "aprovada" || plano.PreparacaoNecessaria {
+			r, err := respostaRetencaoAutomatica(cfg, plano, "migracoes_sem_qualificacao", "A candidata contém migrações novas sem evidência de qualificação vigente.")
+			if err != nil {
+				return false, false, nil, err
+			}
+			return false, false, &r, nil
+		}
+		return false, true, nil, nil
+	}
+	if plano.PreparacaoNecessaria {
+		return true, false, nil, nil
+	}
+	return false, true, nil, nil
 }
 
 func comandoAtualizarAutomatico(ctx context.Context, ex Executor, op *opcoes, erros io.Writer) (resposta, error) {
@@ -59,87 +108,48 @@ func comandoAtualizarAutomatico(ctx context.Context, ex Executor, op *opcoes, er
 	}
 	contexto, err := descobrirContextoAtualizacao(ctx, ex, cfg)
 	if err != nil {
-		f := comoFalha(err)
-		if f.motivo == "ancestralidade_inconclusiva" {
-			if _, errFetch := prepararFetchReferencias(ctx, cfg); errFetch != nil {
-				return resposta{}, errFetch
+		return resposta{}, err
+	}
+	preparou := false
+	for {
+		plano := contexto.plano
+		preparar, aplicar, retida, err := decidirAtualizacaoAutomatica(cfg, &plano)
+		if err != nil {
+			return resposta{}, err
+		}
+		if retida != nil {
+			return *retida, nil
+		}
+		if preparar {
+			if preparou {
+				return resposta{}, falhaComDica(codigoRecusa, "preparacao_necessaria", "A imagem candidata efetiva ainda precisa ser preparada antes de aplicar.", "Execute atualizar preparar e replaneje.")
 			}
+			if gate := validarGatesPolitica(&plano, cfg.Atualizacao.PermitirMigracoes); gate != nil {
+				return resposta{}, gate
+			}
+			if _, err := executarPreparoAtualizacao(ctx, ex, cfg, &plano); err != nil {
+				return resposta{}, err
+			}
+			preparou = true
 			contexto, err = descobrirContextoAtualizacao(ctx, ex, cfg)
 			if err != nil {
 				return resposta{}, err
 			}
-		} else {
-			return resposta{}, err
+			continue
 		}
-	}
-	plano := contexto.plano
-	if plano.SemMudanca {
-		limparRetencaoAtualizacao(cfg)
-		return respostaMotivo("atualizar automatico", codigoSucesso, "sem_mudanca", "A instalação já está na revisão candidata.", map[string]any{"atualizacao": plano}), nil
-	}
-	if plano.MigracoesDesconhecidas {
-		if _, errFetch := prepararFetchReferencias(ctx, cfg); errFetch != nil {
-			return resposta{}, errFetch
+		if !aplicar {
+			return resposta{}, falhaComDica(codigoRecusa, "preparacao_necessaria", "A candidata ainda não está pronta para aplicar.", "Replaneje a atualização.")
 		}
-		contexto, err = descobrirContextoAtualizacao(ctx, ex, cfg)
-		if err != nil {
-			return resposta{}, err
+		permitir := cfg.Atualizacao.PermitirMigracoes
+		if gate := validarGatesAplicacao(&plano, permitir); gate != nil {
+			return resposta{}, gate
 		}
-		plano = contexto.plano
-	}
-	if plano.SemMudanca {
-		limparRetencaoAtualizacao(cfg)
-		return respostaMotivo("atualizar automatico", codigoSucesso, "sem_mudanca", "A instalação já está na revisão candidata.", map[string]any{"atualizacao": plano}), nil
-	}
-	if plano.ManutencaoDesatualizada {
-		return respostaRetencaoAutomatica(cfg, &plano, "manutencao_desatualizada", "A candidata exige uma versão nova do executor de manutenção; a aplicação fica retida.")
-	}
-	if !plano.LedgerVivoCompativel {
-		return resposta{}, falhaComDica(codigoRecusa, "ledger_incompativel", "O histórico de migrações do banco não corresponde à revisão instalada.", "Confira o histórico do banco antes de aplicar.")
-	}
-	if plano.MigracoesDesconhecidas {
-		return respostaRetencaoAutomatica(cfg, &plano, "migracoes_retidas", "As migrações do candidato ainda são desconhecidas; a aplicação fica retida.")
-	}
-	permitir := cfg.Atualizacao.PermitirMigracoes
-	exigeQualificacao := len(plano.MigracoesNovas) > 0 || plano.Qualificacao.Exigida
-	if exigeQualificacao {
-		if !permitir {
-			return respostaRetencaoAutomatica(cfg, &plano, "migracoes_retidas", "A candidata contém migrações novas e a autorização automática não está ligada.")
+		resp, err := executarAplicacaoComTrava(ctx, ex, cfg, &plano, contexto, permitir, erros, "automatico")
+		if err == nil {
+			limparRetencaoAtualizacao(cfg)
 		}
-		if plano.Qualificacao.Estado != "aprovada" || plano.PreparacaoNecessaria {
-			return respostaRetencaoAutomatica(cfg, &plano, "migracoes_sem_qualificacao", "A candidata contém migrações novas sem evidência de qualificação vigente.")
-		}
-	} else if plano.PreparacaoNecessaria {
-		if plano.Canal == "main" {
-			if _, err := prepararFetchReferencias(ctx, cfg); err != nil {
-				return resposta{}, err
-			}
-			contexto, err = descobrirContextoAtualizacao(ctx, ex, cfg)
-			if err != nil {
-				return resposta{}, err
-			}
-			plano = contexto.plano
-		}
-		if _, err := executarPreparoAtualizacao(ctx, ex, cfg, &plano); err != nil {
-			return resposta{}, err
-		}
-		contexto, err = descobrirContextoAtualizacao(ctx, ex, cfg)
-		if err != nil {
-			return resposta{}, err
-		}
-		plano = contexto.plano
-		if plano.SemMudanca {
-			return respostaMotivo("atualizar automatico", codigoSucesso, "sem_mudanca", "A instalação já está na revisão candidata.", map[string]any{"atualizacao": plano}), nil
-		}
+		return resp, err
 	}
-	if gate := validarGatesAplicacao(&plano, permitir); gate != nil {
-		return resposta{}, gate
-	}
-	resp, err := executarAplicacaoComTrava(ctx, ex, cfg, &plano, contexto, permitir, erros, "automatico")
-	if err == nil {
-		limparRetencaoAtualizacao(cfg)
-	}
-	return resp, err
 }
 
 func respostaRetencaoAutomatica(cfg *config, plano *planoAtualizacao, motivo, mensagem string) (resposta, error) {
@@ -147,6 +157,15 @@ func respostaRetencaoAutomatica(cfg *config, plano *planoAtualizacao, motivo, me
 		return resposta{}, err
 	}
 	return respostaMotivo("atualizar automatico", codigoSucesso, motivo, mensagem, map[string]any{"atualizacao": plano}), nil
+}
+
+func faseAdmiteInicioMigrador(fase string) bool {
+	switch fase {
+	case "", "journal", "sem_efeito":
+		return false
+	default:
+		return true
+	}
 }
 
 func verificarTarefaMigracaoBloqueio(ctx context.Context, ex Executor, cfg *config, reg *registroAtualizacao) (bool, *infoTarefaMigracao, error) {
@@ -158,6 +177,9 @@ func verificarTarefaMigracaoBloqueio(ctx context.Context, ex Executor, cfg *conf
 		return false, nil, err
 	}
 	if !existe {
+		if faseAdmiteInicioMigrador(reg.Fase) {
+			return true, nil, nil
+		}
 		return false, nil, nil
 	}
 	switch tarefa.Status {
@@ -254,6 +276,91 @@ func verificarBackupTransacao(ctx context.Context, ex Executor, cfg *config, bac
 		return novaFalha(codigoRecusa, "divergencia_hash", "O manifesto do backup pré-atualização diverge do hash registrado no journal.")
 	}
 	_ = manifestoAtual
+	return nil
+}
+
+func verificarConjuntoEventoRecuperacao(ctx context.Context, ex Executor, cfg *config, evento *eventoRecuperacao, remoto bool) error {
+	if evento == nil || validarNomeConjunto(evento.Conjunto) != nil || !validarSha256(evento.ManifestoSha256) || !validarSha256(evento.MembroSha256) {
+		return novaFalha(codigoRecusa, "divergencia_hash", "O evento de recuperação não identifica um conjunto e um membro verificáveis.")
+	}
+	if remoto {
+		if cfg.Remoto == "" {
+			return novaFalha(codigoRecusa, "sem_destino_remoto", "O evento de recuperação remoto não tem destino configurado.")
+		}
+		confirmacaoAtual, err := lerConfirmacao(caminhoConfirmacao(cfg, evento.Conjunto), cfg, evento.Conjunto)
+		if err != nil {
+			return err
+		}
+		if confirmacaoAtual.ManifestoSha256 != evento.ManifestoSha256 || confirmacaoAtual.MembroSha256 != evento.MembroSha256 {
+			return novaFalha(codigoRecusa, "divergencia_hash", "A confirmação remota diverge do conjunto restaurado na recuperação.")
+		}
+		resultado, err := verificarRemoto(ctx, ex, cfg, evento.Conjunto)
+		if err != nil {
+			return err
+		}
+		if resultado.ManifestoSha256 != evento.ManifestoSha256 {
+			return novaFalha(codigoRecusa, "divergencia_hash", "O manifesto remoto diverge do conjunto restaurado na recuperação.")
+		}
+		membro := membroDump(resultado.Manifesto)
+		if membro == nil || membro.Sha256 != evento.MembroSha256 {
+			return novaFalha(codigoRecusa, "divergencia_hash", "O membro remoto diverge do conjunto restaurado na recuperação.")
+		}
+		return nil
+	}
+	manifestoAtual, bytesManifesto, err := lerManifesto(caminhoManifesto(cfg.DiretorioBackup, evento.Conjunto))
+	if err != nil {
+		return err
+	}
+	hashLocal := hashBytes(bytesManifesto)
+	if hashLocal != evento.ManifestoSha256 {
+		return novaFalha(codigoRecusa, "divergencia_hash", "O manifesto local diverge do conjunto consumido na recuperação.")
+	}
+	if err := verificarOrigemLocal(cfg, evento.Conjunto, manifestoAtual, hashLocal); err != nil {
+		return err
+	}
+	for _, membro := range manifestoAtual.Membros {
+		if err := verificarMembroLocal(cfg.DiretorioBackup, membro); err != nil {
+			return err
+		}
+	}
+	membro := membroDump(manifestoAtual)
+	if membro == nil || membro.Sha256 != evento.MembroSha256 {
+		return novaFalha(codigoRecusa, "divergencia_hash", "O membro local diverge do conjunto consumido na recuperação.")
+	}
+	return nil
+}
+
+func consultarOidBancoVivo(ctx context.Context, ex Executor, cfg *config) (uint32, error) {
+	saida, err := consultaOneShot(ctx, ex, cfg, cfg.NomeBanco, "SELECT oid::text FROM pg_database WHERE datname = current_database();")
+	if err != nil {
+		return 0, err
+	}
+	numero, erro := strconv.ParseUint(strings.TrimSpace(saida), 10, 32)
+	if erro != nil || numero == 0 {
+		return 0, novaFalha(codigoOperacional, "falha_banco", "O banco vivo não informou um identificador válido.")
+	}
+	return uint32(numero), nil
+}
+
+func verificarEventoBackupRecuperacao(ctx context.Context, ex Executor, cfg *config, evento *eventoRecuperacao) error {
+	return verificarConjuntoEventoRecuperacao(ctx, ex, cfg, evento, evento.RemotoConfirmado)
+}
+
+func verificarEventoRestauracao(ctx context.Context, ex Executor, cfg *config, evento *eventoRecuperacao) error {
+	if evento == nil || evento.Origem != "local" && evento.Origem != "remoto" ||
+		evento.BancoRestaurado == "" || evento.OidRestaurado == 0 {
+		return novaFalha(codigoRecusa, "formato_invalido", "O evento de restauração não informa a origem e o destino restaurados.")
+	}
+	if err := verificarConjuntoEventoRecuperacao(ctx, ex, cfg, evento, evento.Origem == "remoto"); err != nil {
+		return err
+	}
+	oidVivo, err := consultarOidBancoVivo(ctx, ex, cfg)
+	if err != nil {
+		return err
+	}
+	if oidVivo != evento.OidRestaurado {
+		return novaFalha(codigoRecusa, "divergencia_hash", "O banco vivo não corresponde ao destino restaurado na recuperação.")
+	}
 	return nil
 }
 
@@ -389,6 +496,11 @@ func comandoAtualizarConciliar(ctx context.Context, ex Executor, op *opcoes, ent
 	oldValido := atual.Revisao == reg.Atual.Revisao && atual.ImagemID == reg.Atual.ImagemID &&
 		mesmoLedger(ledgerAtual, reg.LedgerAnterior)
 	if oldValido {
+		if err := cfg.conferirExtremoPersistenteAntigo(reg); err != nil {
+			oldValido = false
+		}
+	}
+	if oldValido {
 		if err := cfg.conferirServicoAlvo(ctx, ex, cfg.servicoAppLauncher(), oldImagem); err != nil {
 			oldValido = false
 		}
@@ -401,6 +513,11 @@ func comandoAtualizarConciliar(ctx context.Context, ex Executor, op *opcoes, ent
 	candidatoValido := atual.Revisao == reg.Candidato.Revisao &&
 		mesmoLedger(ledgerAtual, reg.LedgerEsperado)
 	if candidatoValido {
+		if err := cfg.conferirExtremoPersistenteCandidato(reg); err != nil {
+			candidatoValido = false
+		}
+	}
+	if candidatoValido {
 		if err := cfg.conferirServicoAlvo(ctx, ex, cfg.servicoAppLauncher(), reg.Candidato.Imagem); err != nil {
 			candidatoValido = false
 		}
@@ -412,20 +529,20 @@ func comandoAtualizarConciliar(ctx context.Context, ex Executor, op *opcoes, ent
 	}
 	restauracao := eventoRecuperacaoRestauracao(reg.Eventos)
 	backupRecuperacao := eventoRecuperacaoBackup(reg.Eventos)
-	if restauracao != nil && restauracao.Conjunto != "" && backupRecuperacao != nil && backupRecuperacao.Conjunto != "" && oldValido {
-		if err := verificarConjuntoAtualizacao(ctx, ex, cfg, backupRecuperacao.Conjunto, backupRecuperacao.RemotoConfirmado); err == nil {
+	if oldValido && restauracao != nil && backupRecuperacao != nil {
+		if err := verificarEventoBackupRecuperacao(ctx, ex, cfg, backupRecuperacao); err == nil {
 			evidencias = append(evidencias, "backup de recuperação "+backupRecuperacao.Conjunto+" conferido")
-			if errRestauracao := verificarConjuntoAtualizacao(ctx, ex, cfg, restauracao.Conjunto, restauracao.Origem == "remoto" || restauracao.RemotoConfirmado); errRestauracao == nil {
+			if err := verificarEventoRestauracao(ctx, ex, cfg, restauracao); err == nil {
 				classificacao = "recuperada"
-				evidencias = append(evidencias, "restauração "+restauracao.Conjunto+" conferida", "app anterior íntegro e saudável", "ledger igual ao estado anterior")
+				evidencias = append(evidencias, "restauração "+restauracao.Conjunto+" conferida", "destino restaurado em uso", "app anterior íntegro e saudável", "ledger igual ao estado anterior")
 			}
 		}
 	}
-	if classificacao == "" && oldValido {
+	if classificacao == "" && oldValido && len(reg.Eventos) == 0 {
 		classificacao = "abortada_sem_efeito"
 		evidencias = append(evidencias, "app anterior íntegro e saudável", "ledger igual ao estado anterior")
 	}
-	if classificacao == "" && candidatoValido {
+	if classificacao == "" && candidatoValido && len(reg.Eventos) == 0 {
 		classificacao = "aplicada_confirmada"
 		evidencias = append(evidencias, "app candidato íntegro e saudável", "ledger igual ao estado esperado")
 	}

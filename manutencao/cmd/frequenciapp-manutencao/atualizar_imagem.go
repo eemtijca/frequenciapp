@@ -224,12 +224,12 @@ func (c *config) referenciaImagemBackupAtual(ctx context.Context, ex Executor) (
 	return referencia, nil
 }
 
-func (c *config) ambienteServico(servico string) map[string]string {
+func ambienteServicoDoModelo(modelo *modeloCompose, servico string) map[string]string {
 	ambiente := make(map[string]string)
-	if c.modeloCompose == nil {
+	if modelo == nil {
 		return ambiente
 	}
-	servicoCompose := c.modeloCompose.Services[servico]
+	servicoCompose := modelo.Services[servico]
 	for chave, valor := range servicoCompose.Environment {
 		switch v := valor.(type) {
 		case string:
@@ -241,6 +241,10 @@ func (c *config) ambienteServico(servico string) map[string]string {
 		}
 	}
 	return ambiente
+}
+
+func (c *config) ambienteServico(servico string) map[string]string {
+	return ambienteServicoDoModelo(c.modeloCompose, servico)
 }
 
 func (c *config) valorAmbienteServico(servico, chave string) (string, bool) {

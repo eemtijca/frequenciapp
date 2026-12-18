@@ -223,6 +223,9 @@ func comandoConfirmarRemoto(ctx context.Context, ex Executor, op *opcoes, entrad
 		return resposta{}, err
 	}
 	defer guarda.liberar()
+	if bloqueio := recusarEstadoBloqueado(cfg); bloqueio != nil {
+		return resposta{}, bloqueio
+	}
 	if err := prepararDiretorioEstado(cfg); err != nil {
 		return resposta{}, err
 	}

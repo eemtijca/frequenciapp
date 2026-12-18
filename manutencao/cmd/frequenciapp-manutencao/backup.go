@@ -46,6 +46,9 @@ func comandoBackup(ctx context.Context, ex Executor, op *opcoes, entrada io.Read
 		return resposta{}, err
 	}
 	defer guarda.liberar()
+	if bloqueio := recusarEstadoBloqueado(cfg); bloqueio != nil {
+		return resposta{}, bloqueio
+	}
 	if err := prepararDiretorioEstado(cfg); err != nil {
 		return resposta{}, err
 	}
@@ -99,7 +102,16 @@ func comandoBackupRecuperacao(ctx context.Context, ex Executor, cfg *config, op 
 	conjunto, _ := resp.Dados["conjunto"].(string)
 	manifestoSha, _ := resp.Dados["manifestoSha256"].(string)
 	remotoConfirmado, _ := resp.Dados["remotoConfirmado"].(bool)
-	evento := eventoRecuperacao{Tipo: "recuperacao_backup", Conjunto: conjunto, ManifestoSha256: manifestoSha, RemotoConfirmado: remotoConfirmado}
+	membroSha := ""
+	if manifestoLocal, _, erroManifesto := lerManifesto(caminhoManifesto(cfg.DiretorioBackup, conjunto)); erroManifesto == nil {
+		if membro := membroDump(manifestoLocal); membro != nil {
+			membroSha = membro.Sha256
+		}
+	}
+	if !validarSha256(membroSha) {
+		return resposta{}, novaFalha(codigoOperacional, "falha_operacional", "O backup de recuperação não devolveu um manifesto verificável.")
+	}
+	evento := eventoRecuperacao{Tipo: "recuperacao_backup", Conjunto: conjunto, ManifestoSha256: manifestoSha, MembroSha256: membroSha, RemotoConfirmado: remotoConfirmado}
 	if err := registrarEventoRecuperacao(cfg, op.transacao, evento); err != nil {
 		return resposta{}, err
 	}

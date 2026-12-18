@@ -133,21 +133,32 @@ func comandoRestaurar(ctx context.Context, ex Executor, op *opcoes, entrada io.R
 	}
 	defer guarda.liberar()
 	if op.recuperar {
+		reg, _, ativo, falhaBloqueio := registroAtivo(cfg)
+		if falhaBloqueio != nil {
+			return resposta{}, falhaBloqueio
+		}
+		if !ativo || reg == nil || reg.Id != op.transacao {
+			return resposta{}, falhaComDica(codigoRecusa, "transacao_divergente", "A transação informada não corresponde ao estado bloqueado.", "Use o identificador exato do registro de atualização bloqueada.")
+		}
+		registroRecuperacao = reg
 		if err := cfg.escritoresDrenados(ctx, ex, registroRecuperacao); err != nil {
 			return resposta{}, err
 		}
+	} else if bloqueio := recusarEstadoBloqueado(cfg); bloqueio != nil {
+		return resposta{}, bloqueio
 	}
 
 	var (
 		manifestoAtual *manifesto
+		hashManifesto  string
 		membro         membroManifesto
 		arquivoDump    *os.File
 		limparOrigem   func()
 	)
 	if op.origem == "local" {
-		manifestoAtual, membro, arquivoDump, limparOrigem, err = obterConjuntoLocal(cfg, op.conjunto)
+		manifestoAtual, hashManifesto, membro, arquivoDump, limparOrigem, err = obterConjuntoLocal(cfg, op.conjunto)
 	} else {
-		manifestoAtual, membro, arquivoDump, limparOrigem, err = obterConjuntoRemoto(ctx, ex, cfg, op.conjunto)
+		manifestoAtual, hashManifesto, membro, arquivoDump, limparOrigem, err = obterConjuntoRemoto(ctx, ex, cfg, op.conjunto)
 	}
 	if limparOrigem != nil {
 		defer limparOrigem()
@@ -174,14 +185,15 @@ func comandoRestaurar(ctx context.Context, ex Executor, op *opcoes, entrada io.R
 	if err != nil {
 		return resposta{}, err
 	}
-	_, contagens, testemunha, err := restaurarScratch(ctx, ex, &cfgRestauracao, scratch, manifestoAtual, membro, arquivoDump, op.identidade)
+	_, oidRestaurado, contagens, testemunha, err := restaurarScratch(ctx, ex, &cfgRestauracao, scratch, manifestoAtual, membro, arquivoDump, op.identidade)
 	if err := finalizarPendencia(err); err != nil {
 		return resposta{}, err
 	}
 	if op.recuperar {
-		evento := eventoRecuperacao{Tipo: "recuperacao_restauracao", Conjunto: op.conjunto, Origem: op.origem}
-		if _, bytesManifesto, errManifesto := lerManifesto(caminhoManifesto(cfg.DiretorioBackup, op.conjunto)); errManifesto == nil {
-			evento.ManifestoSha256 = hashBytes(bytesManifesto)
+		evento := eventoRecuperacao{
+			Tipo: "recuperacao_restauracao", Conjunto: manifestoAtual.Conjunto, Origem: op.origem,
+			ManifestoSha256: hashManifesto, MembroSha256: membro.Sha256,
+			RemotoConfirmado: op.origem == "remoto", BancoRestaurado: scratch, OidRestaurado: oidRestaurado,
 		}
 		if errEvento := registrarEventoRecuperacao(cfg, op.transacao, evento); errEvento != nil {
 			return resposta{}, errEvento
@@ -243,50 +255,51 @@ func conferirCifraDoMembro(cfg *config, membro membroManifesto) error {
 	return nil
 }
 
-func obterConjuntoLocal(cfg *config, conjunto string) (*manifesto, membroManifesto, *os.File, func(), error) {
+func obterConjuntoLocal(cfg *config, conjunto string) (*manifesto, string, membroManifesto, *os.File, func(), error) {
 	manifestoAtual, bytesManifesto, err := lerManifesto(caminhoManifesto(cfg.DiretorioBackup, conjunto))
 	if err != nil {
-		return nil, membroManifesto{}, nil, nil, err
+		return nil, "", membroManifesto{}, nil, nil, err
 	}
-	if err := verificarOrigemLocal(cfg, conjunto, manifestoAtual, hashBytes(bytesManifesto)); err != nil {
-		return nil, membroManifesto{}, nil, nil, err
+	hashManifesto := hashBytes(bytesManifesto)
+	if err := verificarOrigemLocal(cfg, conjunto, manifestoAtual, hashManifesto); err != nil {
+		return nil, "", membroManifesto{}, nil, nil, err
 	}
 	membro := membroDump(manifestoAtual)
 	if membro == nil {
-		return nil, membroManifesto{}, nil, nil, novaFalha(codigoRecusa, "formato_invalido", "O manifesto não informa o membro do dump.")
+		return nil, "", membroManifesto{}, nil, nil, novaFalha(codigoRecusa, "formato_invalido", "O manifesto não informa o membro do dump.")
 	}
 	if err := conferirCifraDoMembro(cfg, *membro); err != nil {
-		return nil, membroManifesto{}, nil, nil, err
+		return nil, "", membroManifesto{}, nil, nil, err
 	}
 	origem, err := abrirMembroLocal(cfg.DiretorioBackup, *membro)
 	if err != nil {
-		return nil, membroManifesto{}, nil, nil, err
+		return nil, "", membroManifesto{}, nil, nil, err
 	}
 	sha, err := lerSha(caminhoShaMembro(cfg.DiretorioBackup, membro.Nome), membro.Nome)
 	if err != nil || sha != membro.Sha256 {
 		_ = origem.Close()
-		return nil, membroManifesto{}, nil, nil, novaFalha(codigoRecusa, "divergencia_hash", "O checksum auxiliar do membro diverge do manifesto.")
+		return nil, "", membroManifesto{}, nil, nil, novaFalha(codigoRecusa, "divergencia_hash", "O checksum auxiliar do membro diverge do manifesto.")
 	}
 	diretorio, err := os.MkdirTemp("", "frequenciapp-restaurar-")
 	if err != nil {
 		_ = origem.Close()
-		return nil, membroManifesto{}, nil, nil, novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível preparar o estágio privado da restauração.")
+		return nil, "", membroManifesto{}, nil, nil, novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível preparar o estágio privado da restauração.")
 	}
 	limpar := func() { _ = os.RemoveAll(diretorio) }
 	estagio, err := os.OpenFile(filepath.Join(diretorio, membro.Nome), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
 	if err != nil {
 		_ = origem.Close()
 		limpar()
-		return nil, membroManifesto{}, nil, nil, novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível criar o estágio privado do membro local.")
+		return nil, "", membroManifesto{}, nil, nil, novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível criar o estágio privado do membro local.")
 	}
-	falharCopia := func(erro error) (*manifesto, membroManifesto, *os.File, func(), error) {
+	falharCopia := func(erro error) (*manifesto, string, membroManifesto, *os.File, func(), error) {
 		erroFechar := estagio.Close()
 		_ = origem.Close()
 		limpar()
 		if erroFechar != nil {
-			return nil, membroManifesto{}, nil, nil, falhaEstadoIncerto("Não foi possível fechar o estágio do membro local; o estado é incerto.", "Confira o espaço em disco e os temporários antes de repetir.")
+			return nil, "", membroManifesto{}, nil, nil, falhaEstadoIncerto("Não foi possível fechar o estágio do membro local; o estado é incerto.", "Confira o espaço em disco e os temporários antes de repetir.")
 		}
-		return nil, membroManifesto{}, nil, nil, erro
+		return nil, "", membroManifesto{}, nil, nil, erro
 	}
 	if err := copiarMembroExato(estagio, origem, membro.Bytes); err != nil {
 		return falharCopia(novaFalha(codigoRecusa, "divergencia_hash", "Não foi possível copiar o membro do conjunto para o estágio privado."))
@@ -304,38 +317,38 @@ func obterConjuntoLocal(cfg *config, conjunto string) (*manifesto, membroManifes
 	if err := estagio.Sync(); err != nil {
 		return falharCopia(novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível sincronizar o estágio do membro local."))
 	}
-	return manifestoAtual, *membro, estagio, limpar, nil
+	return manifestoAtual, hashManifesto, *membro, estagio, limpar, nil
 }
 
-func obterConjuntoRemoto(ctx context.Context, ex Executor, cfg *config, conjunto string) (*manifesto, membroManifesto, *os.File, func(), error) {
+func obterConjuntoRemoto(ctx context.Context, ex Executor, cfg *config, conjunto string) (*manifesto, string, membroManifesto, *os.File, func(), error) {
 	if cfg.Remoto == "" {
-		return nil, membroManifesto{}, nil, nil, falhaComDica(codigoUso, "sem_destino_remoto", "Não há destino remoto configurado.", "Informe remoto e arquivoRclone na configuração.")
+		return nil, "", membroManifesto{}, nil, nil, falhaComDica(codigoUso, "sem_destino_remoto", "Não há destino remoto configurado.", "Informe remoto e arquivoRclone na configuração.")
 	}
 	confirmacaoAtual, err := lerConfirmacao(caminhoConfirmacao(cfg, conjunto), cfg, conjunto)
 	if err != nil {
-		return nil, membroManifesto{}, nil, nil, falhaComDica(codigoRecusa, "origem_remota_nao_confirmada", "A cópia remota não tem confirmação local válida; a restauração foi recusada.", "Recupere a confirmação da custódia ou confirme usando o manifesto e a evidência originais.")
+		return nil, "", membroManifesto{}, nil, nil, falhaComDica(codigoRecusa, "origem_remota_nao_confirmada", "A cópia remota não tem confirmação local válida; a restauração foi recusada.", "Recupere a confirmação da custódia ou confirme usando o manifesto e a evidência originais.")
 	}
 	espelho, bytesEspelho, err := lerManifesto(caminhoManifesto(cfg.DiretorioBackup, conjunto))
 	if err != nil {
-		return nil, membroManifesto{}, nil, nil, falhaComDica(codigoRecusa, "origem_nao_comprovada", "Não foi possível conferir o manifesto de origem local; a restauração remota foi recusada.", "Recupere o manifesto original da custódia independente.")
+		return nil, "", membroManifesto{}, nil, nil, falhaComDica(codigoRecusa, "origem_nao_comprovada", "Não foi possível conferir o manifesto de origem local; a restauração remota foi recusada.", "Recupere o manifesto original da custódia independente.")
 	}
 	if err := verificarOrigemLocal(cfg, conjunto, espelho, hashBytes(bytesEspelho)); err != nil {
-		return nil, membroManifesto{}, nil, nil, err
+		return nil, "", membroManifesto{}, nil, nil, err
 	}
 	if hashBytes(bytesEspelho) != confirmacaoAtual.ManifestoSha256 {
-		return nil, membroManifesto{}, nil, nil, falhaComDica(codigoRecusa, "divergencia_hash", "O espelho local diverge da confirmação remota.", "Preserve os arquivos e confira o manifesto original e a confirmação.")
+		return nil, "", membroManifesto{}, nil, nil, falhaComDica(codigoRecusa, "divergencia_hash", "O espelho local diverge da confirmação remota.", "Preserve os arquivos e confira o manifesto original e a confirmação.")
 	}
 	if membroEspelho := membroDump(espelho); membroEspelho == nil || membroEspelho.Sha256 != confirmacaoAtual.MembroSha256 {
-		return nil, membroManifesto{}, nil, nil, falhaComDica(codigoRecusa, "divergencia_hash", "O membro do espelho local diverge da confirmação remota.", "Confira o manifesto e a confirmação da custódia independente.")
+		return nil, "", membroManifesto{}, nil, nil, falhaComDica(codigoRecusa, "divergencia_hash", "O membro do espelho local diverge da confirmação remota.", "Confira o manifesto e a confirmação da custódia independente.")
 	}
 	cfgRclone, limparRclone, err := prepararRcloneTemporario(cfg)
 	if err != nil {
-		return nil, membroManifesto{}, nil, nil, err
+		return nil, "", membroManifesto{}, nil, nil, err
 	}
 	diretorio, err := os.MkdirTemp("", "frequenciapp-restaurar-")
 	if err != nil {
 		limparRclone()
-		return nil, membroManifesto{}, nil, nil, novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível preparar o estágio privado da restauração.")
+		return nil, "", membroManifesto{}, nil, nil, novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível preparar o estágio privado da restauração.")
 	}
 	limpar := func() {
 		_ = os.RemoveAll(diretorio)
@@ -344,38 +357,38 @@ func obterConjuntoRemoto(ctx context.Context, ex Executor, cfg *config, conjunto
 	manifestoAtual, bytesManifesto, err := lerManifestoRemoto(ctx, ex, cfgRclone, conjunto)
 	if err != nil {
 		limpar()
-		return nil, membroManifesto{}, nil, nil, err
+		return nil, "", membroManifesto{}, nil, nil, err
 	}
 	if hashBytes(bytesManifesto) != confirmacaoAtual.ManifestoSha256 {
 		limpar()
-		return nil, membroManifesto{}, nil, nil, novaFalha(codigoRecusa, "divergencia_hash", "O manifesto remoto diverge da confirmação local.")
+		return nil, "", membroManifesto{}, nil, nil, novaFalha(codigoRecusa, "divergencia_hash", "O manifesto remoto diverge da confirmação local.")
 	}
 	membro := membroDump(manifestoAtual)
 	if membro == nil {
 		limpar()
-		return nil, membroManifesto{}, nil, nil, novaFalha(codigoRecusa, "formato_invalido", "O manifesto não informa o membro do dump.")
+		return nil, "", membroManifesto{}, nil, nil, novaFalha(codigoRecusa, "formato_invalido", "O manifesto não informa o membro do dump.")
 	}
 	if membro.Sha256 != confirmacaoAtual.MembroSha256 {
 		limpar()
-		return nil, membroManifesto{}, nil, nil, novaFalha(codigoRecusa, "divergencia_hash", "O membro remoto diverge da confirmação local.")
+		return nil, "", membroManifesto{}, nil, nil, novaFalha(codigoRecusa, "divergencia_hash", "O membro remoto diverge da confirmação local.")
 	}
 	if err := conferirCifraDoMembro(cfg, *membro); err != nil {
 		limpar()
-		return nil, membroManifesto{}, nil, nil, err
+		return nil, "", membroManifesto{}, nil, nil, err
 	}
 	caminhoDump := filepath.Join(diretorio, membro.Nome)
 	arquivo, err := os.OpenFile(caminhoDump, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
 	if err != nil {
 		limpar()
-		return nil, membroManifesto{}, nil, nil, novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível criar o estágio privado do membro remoto.")
+		return nil, "", membroManifesto{}, nil, nil, novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível criar o estágio privado do membro remoto.")
 	}
-	fecharLimpar := func(erro error) (*manifesto, membroManifesto, *os.File, func(), error) {
+	fecharLimpar := func(erro error) (*manifesto, string, membroManifesto, *os.File, func(), error) {
 		erroFechar := arquivo.Close()
 		limpar()
 		if erroFechar != nil {
-			return nil, membroManifesto{}, nil, nil, falhaComDica(codigoOperacional, "falha_arquivo", "Não foi possível fechar o estágio do membro remoto.", "Confira o espaço em disco e repita.")
+			return nil, "", membroManifesto{}, nil, nil, falhaComDica(codigoOperacional, "falha_arquivo", "Não foi possível fechar o estágio do membro remoto.", "Confira o espaço em disco e repita.")
 		}
-		return nil, membroManifesto{}, nil, nil, erro
+		return nil, "", membroManifesto{}, nil, nil, erro
 	}
 	if _, err := cfgRclone.obterObjetoRemoto(ctx, ex, caminhoNoRemoto(cfgRclone, membro.Nome), membro.Bytes); err != nil {
 		return fecharLimpar(err)
@@ -386,12 +399,12 @@ func obterConjuntoRemoto(ctx context.Context, ex Executor, cfg *config, conjunto
 		erroFechar := arquivo.Close()
 		limpar()
 		if limitado.excedeu {
-			return nil, membroManifesto{}, nil, nil, novaFalha(codigoRecusa, "divergencia_hash", "O membro remoto excede o tamanho declarado.")
+			return nil, "", membroManifesto{}, nil, nil, novaFalha(codigoRecusa, "divergencia_hash", "O membro remoto excede o tamanho declarado.")
 		}
 		if erroFechar != nil {
-			return nil, membroManifesto{}, nil, nil, falhaComDica(codigoOperacional, "falha_envio", "Não foi possível baixar o membro remoto e fechar o estágio.", "Confira o destino rclone e a configuração de transporte.")
+			return nil, "", membroManifesto{}, nil, nil, falhaComDica(codigoOperacional, "falha_envio", "Não foi possível baixar o membro remoto e fechar o estágio.", "Confira o destino rclone e a configuração de transporte.")
 		}
-		return nil, membroManifesto{}, nil, nil, falhaComDica(codigoOperacional, "falha_envio", "Não foi possível baixar o membro remoto.", "Confira o destino rclone e a configuração de transporte.")
+		return nil, "", membroManifesto{}, nil, nil, falhaComDica(codigoOperacional, "falha_envio", "Não foi possível baixar o membro remoto.", "Confira o destino rclone e a configuração de transporte.")
 	}
 	if limitado.excedeu || limitado.restante != 0 {
 		return fecharLimpar(novaFalha(codigoRecusa, "divergencia_hash", "O membro remoto não tem o tamanho declarado."))
@@ -407,7 +420,7 @@ func obterConjuntoRemoto(ctx context.Context, ex Executor, cfg *config, conjunto
 	if err := conferirChecksumRemoto(ctx, ex, cfgRclone, caminhoNoRemoto(cfgRclone, membro.Nome+".sha256"), shaEsperado); err != nil {
 		return fecharLimpar(err)
 	}
-	return manifestoAtual, *membro, arquivo, limpar, nil
+	return manifestoAtual, hashBytes(bytesManifesto), *membro, arquivo, limpar, nil
 }
 
 const bancoControleRestauracao = "postgres"
@@ -456,8 +469,8 @@ WHERE r.rolname = current_user AND current_user = session_user AND d.datname = '
 	return nil
 }
 
-func preservarScratchIncerto(scratch, mensagem string) (string, map[string]int64, *testemunha, error) {
-	return "", nil, nil, falhaEstadoIncerto(
+func preservarScratchIncerto(scratch, mensagem string) (string, uint32, map[string]int64, *testemunha, error) {
+	return "", 0, nil, nil, falhaEstadoIncerto(
 		mensagem+" Nenhum descarte do scratch "+scratch+" foi solicitado.",
 		"Inspecione o banco scratch "+scratch+" e o serviço do banco antes de removê-lo.",
 	)
@@ -467,16 +480,16 @@ func restauracaoCanceladaAntesDoScratch() *falha {
 	return novaFalha(codigoOperacional, "operacao_cancelada", "A restauração foi interrompida antes de criar o banco scratch.")
 }
 
-func restaurarScratch(ctx context.Context, ex Executor, cfg *config, scratch string, manifestoAtual *manifesto, membro membroManifesto, arquivoCifrado *os.File, identidade string) (string, map[string]int64, *testemunha, error) {
+func restaurarScratch(ctx context.Context, ex Executor, cfg *config, scratch string, manifestoAtual *manifesto, membro membroManifesto, arquivoCifrado *os.File, identidade string) (string, uint32, map[string]int64, *testemunha, error) {
 	bancoOriginal := cfg.NomeBanco
 	controle := *cfg
 	controle.NomeBanco = bancoControleRestauracao
 	cfg = &controle
 	if err := verificarPrivilegioRestauracao(ctx, ex, cfg, bancoOriginal); err != nil {
-		return "", nil, nil, err
+		return "", 0, nil, nil, err
 	}
 	if ctx.Err() != nil {
-		return "", nil, nil, restauracaoCanceladaAntesDoScratch()
+		return "", 0, nil, nil, restauracaoCanceladaAntesDoScratch()
 	}
 	var stdout, stderr bytes.Buffer
 	if err := cfg.executarNoBanco(ctx, ex, nil, &stdout, &stderr,
@@ -484,9 +497,9 @@ func restaurarScratch(ctx context.Context, ex Executor, cfg *config, scratch str
 	); err != nil {
 		if comandoNaoIniciado(err) {
 			if ctx.Err() != nil {
-				return "", nil, nil, restauracaoCanceladaAntesDoScratch()
+				return "", 0, nil, nil, restauracaoCanceladaAntesDoScratch()
 			}
-			return "", nil, nil, novaFalha(codigoOperacional, "falha_restauracao", "O cliente de criação do scratch não chegou a iniciar.")
+			return "", 0, nil, nil, novaFalha(codigoOperacional, "falha_restauracao", "O cliente de criação do scratch não chegou a iniciar.")
 		}
 		return preservarScratchIncerto(scratch, "O resultado da criação do banco scratch não pôde ser comprovado.")
 	}
@@ -500,14 +513,14 @@ func restaurarScratch(ctx context.Context, ex Executor, cfg *config, scratch str
 		return preservarScratchIncerto(scratch, "Não foi possível provar que o banco scratch está vazio.")
 	}
 	if strings.TrimSpace(vazio) != "0" {
-		return "", nil, nil, falhaComDica(codigoRecusa, "destino_nao_vazio", "O banco scratch não estava vazio; a restauração foi recusada e o banco foi preservado.", "Inspecione o banco scratch "+scratch+" antes de removê-lo.")
+		return "", 0, nil, nil, falhaComDica(codigoRecusa, "destino_nao_vazio", "O banco scratch não estava vazio; a restauração foi recusada e o banco foi preservado.", "Inspecione o banco scratch "+scratch+" antes de removê-lo.")
 	}
-	descartar := func(erroOriginal error) (string, map[string]int64, *testemunha, error) {
+	descartar := func(erroOriginal error) (string, uint32, map[string]int64, *testemunha, error) {
 		ctxLimpeza, cancelarLimpeza := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancelarLimpeza()
 		descartado, err := descartarScratch(ctxLimpeza, ex, cfg, scratch, oidScratch)
 		if err != nil {
-			return "", nil, nil, falhaEstadoIncerto(
+			return "", 0, nil, nil, falhaEstadoIncerto(
 				"Não foi possível confirmar o resultado da reserva e do descarte do scratch "+scratch+".",
 				"Inspecione o contêiner, o scratch e o nome reservado no registro antes de repetir.",
 			)
@@ -515,7 +528,7 @@ func restaurarScratch(ctx context.Context, ex Executor, cfg *config, scratch str
 		if !descartado {
 			return preservarScratchIncerto(scratch, "Não foi possível reservar o banco scratch com o OID da tentativa.")
 		}
-		return "", nil, nil, erroOriginal
+		return "", 0, nil, nil, erroOriginal
 	}
 	if _, err := arquivoCifrado.Seek(0, io.SeekStart); err != nil {
 		return descartar(novaFalha(codigoOperacional, "falha_restauracao", "Não foi possível reposicionar o dump cifrado."))
@@ -581,7 +594,7 @@ func restaurarScratch(ctx context.Context, ex Executor, cfg *config, scratch str
 	if err := compararTabelas(manifestoAtual, contagens, testemunhaAtual); err != nil {
 		return descartar(err)
 	}
-	return scratch, contagens, testemunhaAtual, nil
+	return scratch, uint32(oidScratch), contagens, testemunhaAtual, nil
 }
 
 func prepararDecifra(cfg *config, identidade string) (string, []string) {

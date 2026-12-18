@@ -147,7 +147,7 @@ func TestRestaurarDestinoNaoVazioNaoDescarta(t *testing.T) {
 		"SELECT oid::text":               "12345\n",
 		"SELECT count(*) FROM pg_tables": "1\n",
 	}}
-	_, _, _, err = restaurarScratch(context.Background(), falso, ambiente.CFG, "frequencia-restore-12345678", manifestoAtual, membro, arquivo, "")
+	_, _, _, _, err = restaurarScratch(context.Background(), falso, ambiente.CFG, "frequencia-restore-12345678", manifestoAtual, membro, arquivo, "")
 	f := exigirFalhaTeste(t, err, codigoRecusa)
 	if f.motivo != "destino_nao_vazio" {
 		t.Fatalf("motivo: %s", f.motivo)
@@ -167,7 +167,7 @@ func TestRestaurarUsuarioSuperusuario(t *testing.T) {
 	}
 	defer arquivo.Close()
 	falso := &executorFalso{respostas: map[string]string{"privilegio_restauracao": privilegioSuperJSON}}
-	_, _, _, err = restaurarScratch(context.Background(), falso, ambiente.CFG, "frequencia-restore-12345678", manifestoAtual, membro, arquivo, "")
+	_, _, _, _, err = restaurarScratch(context.Background(), falso, ambiente.CFG, "frequencia-restore-12345678", manifestoAtual, membro, arquivo, "")
 	exigirFalhaTeste(t, err, codigoRecusa)
 	if falso.contem("createdb -w") {
 		t.Fatal("o scratch foi criado antes da prova de privilégio")
@@ -184,7 +184,7 @@ func TestRestaurarUsuarioComAcessoAoBancoProtegido(t *testing.T) {
 	}
 	defer arquivo.Close()
 	falso := &executorFalso{respostas: map[string]string{"privilegio_restauracao": privilegioAcessoJSON}}
-	_, _, _, err = restaurarScratch(context.Background(), falso, ambiente.CFG, "frequencia-restore-12345678", manifestoAtual, membro, arquivo, "")
+	_, _, _, _, err = restaurarScratch(context.Background(), falso, ambiente.CFG, "frequencia-restore-12345678", manifestoAtual, membro, arquivo, "")
 	f := exigirFalhaTeste(t, err, codigoRecusa)
 	if f.motivo != "privilegio_excessivo" {
 		t.Fatalf("motivo: %s", f.motivo)
@@ -359,7 +359,7 @@ func TestManifestoNaoSubstitui(t *testing.T) {
 func TestRestaurarLocalExigeOrigemDoBackup(t *testing.T) {
 	ambiente := criarAmbienteTeste(t)
 	m := criarManifestoTeste(t, ambiente.CFG.DiretorioBackup)
-	_, _, _, limpar, err := obterConjuntoLocal(ambiente.CFG, m.Conjunto)
+	_, _, _, _, limpar, err := obterConjuntoLocal(ambiente.CFG, m.Conjunto)
 	if limpar != nil {
 		limpar()
 	}
@@ -377,7 +377,7 @@ func TestRestaurarLocalExigeOrigemDoBackup(t *testing.T) {
 	if err := escreverOrigemLocal(ambiente.CFG, m, hashBytes(bytesManifesto)); err != nil {
 		t.Fatal(err)
 	}
-	_, _, arquivo, limpar, err := obterConjuntoLocal(ambiente.CFG, m.Conjunto)
+	_, _, _, arquivo, limpar, err := obterConjuntoLocal(ambiente.CFG, m.Conjunto)
 	if err != nil {
 		t.Fatal(err)
 	}

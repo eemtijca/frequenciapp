@@ -19,7 +19,7 @@ import (
 
 const (
 	formatoInspectContainerDetalhado = "{{.Id}}\n{{.Image}}\n{{.Config.Image}}\n{{.State.Running}}\n{{json .Config.Labels}}\n{{json .Config.Env}}\n{{.State.StartedAt}}\n{{if .State.Health}}{{.State.Health.Status}}{{else}}sem-healthcheck{{end}}"
-	formatoInspectTarefaMigracao     = "{{.Id}}\n{{.State.Status}}\n{{.State.ExitCode}}\n{{.State.StartedAt}}\n{{.HostConfig.RestartPolicy.Name}}\n{{.Config.Image}}"
+	formatoInspectTarefaMigracao     = "{{.Id}}\n{{.Image}}\n{{.State.Status}}\n{{.State.ExitCode}}\n{{.State.StartedAt}}\n{{.HostConfig.RestartPolicy.Name}}\n{{.Config.Image}}"
 	formatoRedesContainer            = "{{range $nome, $_ := .NetworkSettings.Networks}}{{$nome}}\n{{end}}"
 	tempoEsperaMigrador              = 300 * time.Millisecond
 )
@@ -34,6 +34,7 @@ type infoContainerDetalhado struct {
 
 type infoTarefaMigracao struct {
 	ID            string
+	ImageID       string
 	Status        string
 	ExitCode      string
 	StartedAt     string
@@ -41,7 +42,33 @@ type infoTarefaMigracao struct {
 	Imagem        string
 }
 
+func instanteInicio(valor string) (time.Time, bool) {
+	if strings.TrimSpace(valor) == "" {
+		return time.Time{}, false
+	}
+	instante, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(valor))
+	if err != nil {
+		return time.Time{}, false
+	}
+	return instante, true
+}
+
+func tarefaCriadaSemInicio(tarefa *infoTarefaMigracao) bool {
+	if tarefa == nil || tarefa.Status != "created" {
+		return false
+	}
+	instante, ok := instanteInicio(tarefa.StartedAt)
+	return ok && instante.IsZero()
+}
+
 func referenciaExataPreparada(imagem imagemPreparada) string {
+	if imagem.OrigemImagem == "registro" {
+		return baseRepositorioImagem(imagem.Referencia) + "@" + imagem.Identidade
+	}
+	return imagem.Referencia
+}
+
+func referenciaExataAlvo(imagem imagemReferencia) string {
 	if imagem.OrigemImagem == "registro" {
 		return baseRepositorioImagem(imagem.Referencia) + "@" + imagem.Identidade
 	}
@@ -123,49 +150,51 @@ func (c *config) idsServicoTodos(ctx context.Context, ex Executor, servico strin
 	return ids, nil
 }
 
-func (c *config) validarComposeAlvo(ctx context.Context, ex Executor, appRef, backupRef, revisao string) error {
+func conferirDestinoMigradorModelo(modelo *modeloCompose, servico string, esperado destinoMigrador) error {
+	ambiente := ambienteServicoDoModelo(modelo, servico)
+	destino, err := destinoMigradorDoMapa(ambiente)
+	if err != nil {
+		return err
+	}
+	if destino != esperado {
+		return falhaComDica(codigoRecusa, "destino_migracao_divergente", "O destino do migrador na configuração renderizada diverge do PostgreSQL protegido pelo backup.", "Corrija DIRECT_URL e DATABASE_URL renderizados antes de aplicar.")
+	}
+	return nil
+}
+
+func (c *config) validarComposeAlvo(ctx context.Context, ex Executor, appRef, backupRef, revisao string) (*modeloCompose, error) {
 	extras := c.extrasImagem(appRef, backupRef, revisao)
 	var saida, stderr bytes.Buffer
 	if err := c.executarComposeComAmbiente(ctx, ex, []string{"backup"}, extras, nil, &saida, &stderr, "config", "--format", "json"); err != nil {
-		return classificarErroCompose(err, stderr.String(), "A configuração renderizada do Compose não é válida para a candidata.")
+		return nil, classificarErroCompose(err, stderr.String(), "A configuração renderizada do Compose não é válida para a candidata.")
 	}
 	var modelo modeloCompose
 	if err := json.Unmarshal(saida.Bytes(), &modelo); err != nil {
-		return novaFalha(codigoUso, "configuracao_invalida", "A configuração renderizada da candidata não é um JSON válido.")
+		return nil, novaFalha(codigoUso, "configuracao_invalida", "A configuração renderizada da candidata não é um JSON válido.")
 	}
 	servicoApp := c.servicoAppLauncher()
 	if servicoApp == "" {
-		return novaFalha(codigoUso, "configuracao_invalida", "O serviço da aplicação nos env-files precisa ter um nome Compose válido.")
+		return nil, novaFalha(codigoUso, "configuracao_invalida", "O serviço da aplicação nos env-files precisa ter um nome Compose válido.")
 	}
 	dadosApp, existe := modelo.Services[servicoApp]
 	if !existe {
-		return novaFalha(codigoUso, "servico_ausente", fmt.Sprintf("O serviço %s não existe no Compose da candidata.", servicoApp))
+		return nil, novaFalha(codigoUso, "servico_ausente", fmt.Sprintf("O serviço %s não existe no Compose da candidata.", servicoApp))
 	}
-	ambiente := make(map[string]string)
-	for chave, valor := range dadosApp.Environment {
-		switch v := valor.(type) {
-		case string:
-			ambiente[chave] = v
-		case nil:
-			ambiente[chave] = ""
-		default:
-			ambiente[chave] = fmt.Sprint(v)
-		}
-	}
+	ambiente := ambienteServicoDoModelo(&modelo, servicoApp)
 	if valor, presente := ambiente["MIGRAR_NA_PARTIDA"]; !presente || valor != "false" {
-		return falhaComDica(codigoRecusa, "migracao_na_partida_nao_desativada", "A configuração renderizada da candidata não mantém MIGRAR_NA_PARTIDA=false no serviço da aplicação.", "Corrija os env-files ou o Compose antes de aplicar; o web nunca migra na partida.")
+		return nil, falhaComDica(codigoRecusa, "migracao_na_partida_nao_desativada", "A configuração renderizada da candidata não mantém MIGRAR_NA_PARTIDA=false no serviço da aplicação.", "Corrija os env-files ou o Compose antes de aplicar; o web nunca migra na partida.")
 	}
 	if dadosApp.Image != appRef {
-		return novaFalha(codigoUso, "configuracao_invalida", "A imagem renderizada do serviço da aplicação diverge da identidade preparada.")
+		return nil, novaFalha(codigoUso, "configuracao_invalida", "A imagem renderizada do serviço da aplicação diverge da identidade preparada.")
 	}
 	if _, existe := modelo.Services[servicoWorkerAtualizacao]; existe && modelo.Services[servicoWorkerAtualizacao].Image != appRef {
-		return novaFalha(codigoUso, "configuracao_invalida", "A imagem renderizada do worker diverge da identidade preparada.")
+		return nil, novaFalha(codigoUso, "configuracao_invalida", "A imagem renderizada do worker diverge da identidade preparada.")
 	}
 	servicoBackup := c.servicoBackupLauncher()
 	if backup, existe := modelo.Services[servicoBackup]; existe && backup.Image != backupRef {
-		return novaFalha(codigoUso, "configuracao_invalida", "A imagem renderizada do backup de planilhas diverge da identidade preparada.")
+		return nil, novaFalha(codigoUso, "configuracao_invalida", "A imagem renderizada do backup de planilhas diverge da identidade preparada.")
 	}
-	return nil
+	return &modelo, nil
 }
 
 func (c *config) subirServicoAlvo(ctx context.Context, ex Executor, extras []string, servico string) error {
@@ -187,14 +216,17 @@ func (c *config) pararServicoAlvo(ctx context.Context, ex Executor, extras []str
 	return nil
 }
 
-func (c *config) conferirImagemContainer(ctx context.Context, ex Executor, container *infoContainerDetalhado, imagem imagemPreparada) error {
+func (c *config) conferirImagemPorID(ctx context.Context, ex Executor, imageID string, imagem imagemPreparada) error {
+	if !regexDigestImagem.MatchString(imageID) {
+		return novaFalha(codigoOperacional, "falha_imagem", "O contêiner tem identificador de imagem inválido.")
+	}
 	switch imagem.OrigemImagem {
 	case "local":
-		if container.ImageID != imagem.Identidade {
+		if imageID != imagem.Identidade {
 			return novaFalha(codigoOperacional, "falha_imagem", "O contêiner não usa o identificador exato da imagem local preparada.")
 		}
 	case "registro":
-		info, ok, err := c.inspecionarImagem(ctx, ex, container.ImageID)
+		info, ok, err := c.inspecionarImagem(ctx, ex, imageID)
 		if err != nil {
 			return err
 		}
@@ -218,6 +250,10 @@ func (c *config) conferirImagemContainer(ctx context.Context, ex Executor, conta
 	return nil
 }
 
+func (c *config) conferirImagemContainer(ctx context.Context, ex Executor, container *infoContainerDetalhado, imagem imagemPreparada) error {
+	return c.conferirImagemPorID(ctx, ex, container.ImageID, imagem)
+}
+
 func (c *config) conferirServicoAlvo(ctx context.Context, ex Executor, servico string, imagem imagemPreparada) error {
 	ids, err := c.idsServicoEmExecucao(ctx, ex, servico)
 	if err != nil {
@@ -233,7 +269,7 @@ func (c *config) conferirServicoAlvo(ctx context.Context, ex Executor, servico s
 	if !container.Running || container.Labels[rotuloProjetoCompose] != c.Projeto || container.Labels[rotuloServicoCompose] != servico {
 		return novaFalha(codigoOperacional, "falha_subida", fmt.Sprintf("O contêiner do serviço %s não pertence ao projeto e ao serviço configurados.", servico))
 	}
-	if container.Health != "" && container.Health != "healthy" && container.Health != "sem-healthcheck" {
+	if container.Health != "healthy" {
 		return novaFalha(codigoOperacional, "falha_subida", fmt.Sprintf("O serviço %s não está saudável depois da subida.", servico))
 	}
 	if container.Revisao != imagem.Revisao {
@@ -263,8 +299,7 @@ func (c *config) redeTarefaMigracao(ctx context.Context, ex Executor) (string, e
 	return redes[0], nil
 }
 
-func (c *config) arquivoAmbienteTarefa(servico string) (string, func(), error) {
-	ambiente := c.ambienteServico(servico)
+func arquivoAmbienteTarefa(ambiente map[string]string) (string, func(), error) {
 	if len(ambiente) == 0 {
 		return "", nil, novaFalha(codigoUso, "configuracao_invalida", "O serviço da aplicação não tem ambiente renderizado para o migrador.")
 	}
@@ -322,7 +357,7 @@ func (c *config) criarTarefaMigracao(ctx context.Context, ex Executor, nome, ima
 			"create", "--name", nome, "--restart", "no", "--network", rede,
 			"--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 			"--user", "node", "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,mode=1777,size=16m",
-			"--entrypoint", "node", "--env-file", arquivoAmbiente, imagem, "/app/docker/app/migrar.mjs",
+			"--entrypoint", "node", "--env-file", arquivoAmbiente, "--pull", "never", imagem, "/app/docker/app/migrar.mjs",
 		},
 		Dir:         c.DiretorioCompose,
 		Env:         ambienteCompose(),
@@ -338,7 +373,7 @@ func (c *config) criarTarefaMigracao(ctx context.Context, ex Executor, nome, ima
 
 func (c *config) iniciarTarefaMigracao(ctx context.Context, ex Executor, nome string) error {
 	var saida, stderr bytes.Buffer
-	err := ex.Executar(ctx, Comando{
+	return ex.Executar(ctx, Comando{
 		Nome:        "docker",
 		Args:        []string{"start", nome},
 		Dir:         c.DiretorioCompose,
@@ -347,10 +382,6 @@ func (c *config) iniciarTarefaMigracao(ctx context.Context, ex Executor, nome st
 		Stderr:      &stderr,
 		SemTerminal: true,
 	})
-	if err != nil {
-		return falhaComDica(codigoOperacional, "falha_migrador", "Não foi possível iniciar a tarefa avulsa de migração.", "Inspecione o contêiner da transação antes de repetir.")
-	}
-	return nil
 }
 
 func (c *config) inspecionarTarefaMigracao(ctx context.Context, ex Executor, nome string) (*infoTarefaMigracao, bool, error) {
@@ -372,18 +403,19 @@ func (c *config) inspecionarTarefaMigracao(ctx context.Context, ex Executor, nom
 		return nil, false, classificarErroImagem(err, stderr.String(), "Não foi possível inspecionar a tarefa de migração da transação.")
 	}
 	linhas := textoLinhas(saida.String())
-	if len(linhas) != 6 {
+	if len(linhas) != 7 {
 		return nil, false, novaFalha(codigoOperacional, "falha_migrador", "A inspeção da tarefa de migração devolveu um formato inesperado.")
 	}
 	tarefa := &infoTarefaMigracao{
 		ID:            strings.TrimSpace(linhas[0]),
-		Status:        strings.TrimSpace(linhas[1]),
-		ExitCode:      strings.TrimSpace(linhas[2]),
-		StartedAt:     strings.TrimSpace(linhas[3]),
-		RestartPolicy: strings.TrimSpace(linhas[4]),
-		Imagem:        strings.TrimSpace(linhas[5]),
+		ImageID:       strings.TrimSpace(linhas[1]),
+		Status:        strings.TrimSpace(linhas[2]),
+		ExitCode:      strings.TrimSpace(linhas[3]),
+		StartedAt:     strings.TrimSpace(linhas[4]),
+		RestartPolicy: strings.TrimSpace(linhas[5]),
+		Imagem:        strings.TrimSpace(linhas[6]),
 	}
-	if !regexSha256.MatchString(tarefa.ID) || tarefa.Status == "" || tarefa.RestartPolicy == "" {
+	if !regexSha256.MatchString(tarefa.ID) || !regexDigestImagem.MatchString(tarefa.ImageID) || tarefa.Status == "" || tarefa.RestartPolicy == "" {
 		return nil, false, novaFalha(codigoOperacional, "falha_migrador", "A identidade da tarefa de migração é inválida.")
 	}
 	return tarefa, true, nil
@@ -526,7 +558,10 @@ func ledgerEsperadoAtualizacao(base []ledgerEntrada, migracoes []migracaoEvidenc
 }
 
 func destinoMigradorDoAmbiente(cfg *config, servico string) (destinoMigrador, error) {
-	ambiente := cfg.ambienteServico(servico)
+	return destinoMigradorDoMapa(cfg.ambienteServico(servico))
+}
+
+func destinoMigradorDoMapa(ambiente map[string]string) (destinoMigrador, error) {
 	valor, existe := ambiente["DIRECT_URL"]
 	if !existe {
 		valor = ambiente["DATABASE_URL"]
@@ -549,12 +584,9 @@ func destinoMigradorDoAmbiente(cfg *config, servico string) (destinoMigrador, er
 	}, nil
 }
 
-func validarGatesAplicacao(plano *planoAtualizacao, permitirMigracoes bool) *falha {
+func validarGatesPolitica(plano *planoAtualizacao, permitirMigracoes bool) *falha {
 	if plano.SemMudanca {
 		return nil
-	}
-	if plano.PreparacaoNecessaria || !plano.Alvo.Imagem.Preparada || !plano.Alvo.ImagemBackup.Preparada {
-		return falhaComDica(codigoRecusa, "preparacao_necessaria", "A imagem candidata ainda precisa ser preparada antes da aplicação.", "Execute atualizar preparar e repita.")
 	}
 	if !plano.LedgerVivoCompativel {
 		return falhaComDica(codigoRecusa, "ledger_incompativel", "O histórico de migrações do banco não corresponde à revisão instalada.", "Confira o histórico do banco antes de aplicar.")
@@ -582,6 +614,16 @@ func validarGatesAplicacao(plano *planoAtualizacao, permitirMigracoes bool) *fal
 	return nil
 }
 
+func validarGatesAplicacao(plano *planoAtualizacao, permitirMigracoes bool) *falha {
+	if plano.SemMudanca {
+		return nil
+	}
+	if plano.PreparacaoNecessaria || !plano.Alvo.Imagem.Preparada || !plano.Alvo.ImagemBackup.Preparada {
+		return falhaComDica(codigoRecusa, "preparacao_necessaria", "A imagem candidata ainda precisa ser preparada antes da aplicação.", "Execute atualizar preparar e repita.")
+	}
+	return validarGatesPolitica(plano, permitirMigracoes)
+}
+
 type aplicacaoAtualizacao struct {
 	ctx                  context.Context
 	ex                   Executor
@@ -595,10 +637,43 @@ type aplicacaoAtualizacao struct {
 	estadoLauncherAberto bool
 }
 
+func (a *aplicacaoAtualizacao) imagemAtual() imagemPreparada {
+	return imagemPreparada{
+		Referencia: a.plano.Atual.Imagem, OrigemImagem: "local",
+		Identidade: a.plano.Atual.ImagemID, Revisao: a.plano.Atual.Revisao,
+	}
+}
+
+func (a *aplicacaoAtualizacao) provarExtremoAntigo() error {
+	if err := a.cfg.conferirExtremoPersistenteAntigo(a.reg); err != nil {
+		return err
+	}
+	antiga := a.imagemAtual()
+	if err := a.cfg.conferirServicoAlvo(a.ctx, a.ex, a.servicoApp, antiga); err != nil {
+		return err
+	}
+	if a.plano.WorkerEsperado {
+		if err := a.cfg.conferirServicoAlvo(a.ctx, a.ex, servicoWorkerAtualizacao, antiga); err != nil {
+			return err
+		}
+	}
+	ledger, _, err := a.cfg.consultarLedgerVivo(a.ctx, a.ex)
+	if err != nil {
+		return err
+	}
+	if !mesmoLedger(ledger, a.reg.LedgerAnterior) {
+		return novaFalha(codigoRecusa, "divergencia_hash", "O histórico de migrações vivo diverge do estado anterior da transação.")
+	}
+	return nil
+}
+
 func (a *aplicacaoAtualizacao) semEfeito(motivo, mensagem string, erro error) (resposta, error) {
 	a.reg.Fase = "sem_efeito"
 	if a.parouServico || a.estadoLauncherAberto {
 		return a.rollback(motivo, mensagem, erro)
+	}
+	if falhaProva := a.provarExtremoAntigo(); falhaProva != nil {
+		return a.bloquear("falha_rollback", "Não foi possível comprovar a imagem, a saúde, o ledger e a configuração anterior após a falha.", falhaProva)
 	}
 	if falhaRegistro := gravarDesfechoAtualizacao(a.cfg, a.reg, estadoTransacaoRevertida, motivo, mensagem); falhaRegistro != nil {
 		return resposta{}, falhaRegistro
@@ -624,6 +699,9 @@ func (a *aplicacaoAtualizacao) rollback(motivo, mensagem string, erroOriginal er
 		if err := a.cfg.subirServicoAlvo(a.ctx, a.ex, extrasAntigos, servicoWorkerAtualizacao); err != nil {
 			return a.bloquear("falha_rollback", "A subida do worker anterior falhou durante o rollback.", err)
 		}
+	}
+	if falhaProva := a.provarExtremoAntigo(); falhaProva != nil {
+		return a.bloquear("falha_rollback", "O rollback não pôde comprovar a imagem, a saúde, o ledger e a configuração anterior.", falhaProva)
 	}
 	a.parouServico = false
 	f := comoFalha(erroOriginal)
@@ -651,7 +729,6 @@ func (a *aplicacaoAtualizacao) bloquear(motivo, mensagem string, erro error) (re
 	if mensagem == "" {
 		mensagem = "A atualização parou depois de iniciar o candidato; o estado é incerto."
 	}
-	a.reg.Fase = "bloqueada"
 	if err := gravarEstadoBloqueado(a.cfg, a.reg, mensagem); err != nil {
 		return resposta{}, err
 	}
@@ -669,16 +746,30 @@ func (a *aplicacaoAtualizacao) bloquear(motivo, mensagem string, erro error) (re
 	return resposta{}, f
 }
 
+func (a *aplicacaoAtualizacao) containerCorrespondeAlvo(container *infoContainerDetalhado) bool {
+	if container.Revisao == a.plano.Alvo.Revisao {
+		return true
+	}
+	if container.ImageID == a.plano.Alvo.Imagem.Identidade {
+		return true
+	}
+	if container.Imagem != "" && container.Imagem == referenciaExataAlvo(a.plano.Alvo.Imagem) {
+		return true
+	}
+	return false
+}
+
 func (a *aplicacaoAtualizacao) provarNaoInicioCandidato() bool {
 	if a.reg.MigracaoTarefa != "" {
 		tarefa, existe, err := a.cfg.inspecionarTarefaMigracao(a.ctx, a.ex, a.reg.MigracaoTarefa)
-		if err != nil {
+		if err != nil || !existe {
 			return false
 		}
-		if existe {
-			if tarefa.StartedAt != "" || tarefa.Status != "created" {
-				return false
-			}
+		if !tarefaCriadaSemInicio(tarefa) || tarefa.RestartPolicy != "no" {
+			return false
+		}
+		if err := a.cfg.conferirImagemPorID(a.ctx, a.ex, tarefa.ImageID, a.reg.Candidato.Imagem); err != nil {
+			return false
 		}
 	}
 	servicos := []string{a.servicoApp}
@@ -687,29 +778,34 @@ func (a *aplicacaoAtualizacao) provarNaoInicioCandidato() bool {
 	}
 	for _, servico := range servicos {
 		ids, err := a.cfg.idsServicoTodos(a.ctx, a.ex, servico)
-		switch {
-		case err != nil:
+		if err != nil || len(ids) == 0 {
 			return false
-		case len(ids) == 0:
-			continue
 		}
 		for _, id := range ids {
 			container, err := a.cfg.inspecionarContainerDetalhado(a.ctx, a.ex, id)
 			if err != nil {
 				return false
 			}
-			candidato := container.Revisao == a.plano.Alvo.Revisao
-			if !candidato && container.ImageID == a.plano.Alvo.Imagem.Identidade {
-				candidato = true
-			}
-			if !candidato && container.Imagem != "" {
-				if a.plano.Alvo.Imagem.OrigemImagem == "local" && container.ImageID == a.plano.Alvo.Imagem.Identidade {
-					candidato = true
-				}
-			}
-			if candidato && (container.Running || container.StartedAt != "") {
+			if container.Labels[rotuloProjetoCompose] != a.cfg.Projeto || container.Labels[rotuloServicoCompose] != servico {
 				return false
 			}
+			if a.containerCorrespondeAlvo(container) {
+				if err := a.cfg.conferirImagemContainer(a.ctx, a.ex, container, a.reg.Candidato.Imagem); err != nil {
+					return false
+				}
+				if container.Running {
+					return false
+				}
+				instante, ok := instanteInicio(container.StartedAt)
+				if !ok || !instante.IsZero() {
+					return false
+				}
+				continue
+			}
+			if container.Revisao == a.plano.Atual.Revisao && container.ImageID == a.plano.Atual.ImagemID {
+				continue
+			}
+			return false
 		}
 	}
 	return true
@@ -721,7 +817,6 @@ func (a *aplicacaoAtualizacao) falharDepoisDeTentarSubir(motivo string, erro err
 	}
 	return a.bloquear(motivo, "", erro)
 }
-
 func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, plano *planoAtualizacao, contexto *contextoAtualizacao, permitirMigracoes bool, erros io.Writer, origem string) (resposta, error) {
 	if plano.SemMudanca {
 		comando := "atualizar aplicar"
@@ -739,6 +834,22 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 	preparado := contexto.preparado
 	if preparado == nil || !origemValida(preparado.Imagem, plano.Alvo.Revisao) || !origemValida(preparado.ImagemBackup, plano.Alvo.Revisao) {
 		return resposta{}, falhaComDica(codigoRecusa, "preparacao_necessaria", "O candidato preparado não corresponde ao plano atual.", "Execute atualizar preparar e replaneje.")
+	}
+	servicoApp := cfg.servicoAppLauncher()
+	if servicoApp == "" {
+		return resposta{}, novaFalha(codigoUso, "configuracao_invalida", "O serviço da aplicação nos env-files precisa ter um nome Compose válido.")
+	}
+	imagemAntiga := imagemPreparada{
+		Referencia: plano.Atual.Imagem, OrigemImagem: "local",
+		Identidade: plano.Atual.ImagemID, Revisao: plano.Atual.Revisao,
+	}
+	if err := cfg.conferirServicoAlvo(ctx, ex, servicoApp, imagemAntiga); err != nil {
+		return resposta{}, err
+	}
+	if plano.WorkerEsperado {
+		if err := cfg.conferirServicoAlvo(ctx, ex, servicoWorkerAtualizacao, imagemAntiga); err != nil {
+			return resposta{}, err
+		}
 	}
 	anterior, existia, err := cfg.lerEstadoLauncherBruto()
 	if err != nil {
@@ -762,10 +873,6 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 	idTransacao, err := novoIdTransacao()
 	if err != nil {
 		return resposta{}, err
-	}
-	servicoApp := cfg.servicoAppLauncher()
-	if servicoApp == "" {
-		return resposta{}, novaFalha(codigoUso, "configuracao_invalida", "O serviço da aplicação nos env-files precisa ter um nome Compose válido.")
 	}
 	destino, err := destinoMigradorDoAmbiente(cfg, servicoApp)
 	if err != nil {
@@ -824,7 +931,11 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 			return aplicacao.semEfeito("preparacao_necessaria", "A imagem preparada sumiu ou divergiu antes da aplicação.", falhaComDica(codigoRecusa, "preparacao_necessaria", "A imagem preparada sumiu ou divergiu antes da aplicação.", "Execute atualizar preparar e replaneje."))
 		}
 	}
-	if err := cfg.validarComposeAlvo(ctx, ex, appRef, backupRef, plano.Alvo.Revisao); err != nil {
+	modeloAlvo, err := cfg.validarComposeAlvo(ctx, ex, appRef, backupRef, plano.Alvo.Revisao)
+	if err != nil {
+		return aplicacao.semEfeito(comoFalha(err).motivo, "", err)
+	}
+	if err := conferirDestinoMigradorModelo(modeloAlvo, servicoApp, reg.DestinoMigrador); err != nil {
 		return aplicacao.semEfeito(comoFalha(err).motivo, "", err)
 	}
 
@@ -843,7 +954,7 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 		if err != nil {
 			return aplicacao.semEfeito("falha_rede", "", err)
 		}
-		arquivoAmbiente, limparAmbiente, err := cfg.arquivoAmbienteTarefa(servicoApp)
+		arquivoAmbiente, limparAmbiente, err := arquivoAmbienteTarefa(ambienteServicoDoModelo(modeloAlvo, servicoApp))
 		if err != nil {
 			return aplicacao.semEfeito("falha_ambiente", "", err)
 		}
@@ -853,9 +964,24 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 			return aplicacao.semEfeito("falha_migrador", "", err)
 		}
 		tarefa, existe, err := cfg.inspecionarTarefaMigracao(ctx, ex, reg.MigracaoTarefa)
-		if err != nil || !existe || tarefa.RestartPolicy != "no" || tarefa.StartedAt != "" {
+		if err != nil {
+			return aplicacao.bloquear("migrador_invalido", "Não foi possível inspecionar a tarefa de migração recém-criada.", err)
+		}
+		if !existe {
+			return aplicacao.bloquear("migrador_invalido", "A tarefa de migração recém-criada não foi encontrada no daemon.", nil)
+		}
+		if !tarefaCriadaSemInicio(tarefa) {
+			return aplicacao.bloquear("migrador_invalido", "A tarefa de migração não está no estado criado e sem início comprovado.", nil)
+		}
+		falhaConfiguracaoTarefa := func(mensagem string, causa error) (resposta, error) {
 			_ = cfg.removerTarefaMigracao(context.Background(), ex, reg.MigracaoTarefa)
-			return aplicacao.semEfeito("migrador_invalido", "", falhaComDica(codigoOperacional, "falha_migrador", "A tarefa de migração não foi criada sem reinício automático e antes de iniciar.", "Confira o daemon Docker e a imagem da candidata."))
+			return aplicacao.semEfeito("migrador_invalido", "", falhaComDica(codigoOperacional, "falha_migrador", mensagem, "Confira o daemon Docker e a imagem da candidata."))
+		}
+		if tarefa.RestartPolicy != "no" || tarefa.Imagem != appRef {
+			return falhaConfiguracaoTarefa("A tarefa de migração não usa a imagem exata e a política sem reinício.", nil)
+		}
+		if err := cfg.conferirImagemPorID(context.Background(), ex, tarefa.ImageID, appPreparada); err != nil {
+			return falhaConfiguracaoTarefa("A imagem efetiva da tarefa de migração diverge da imagem preparada.", err)
 		}
 		reg.Fase = "migracao_iniciada"
 		if err := gravarRegistroAtualizacao(caminhoJournal, reg, true); err != nil {
@@ -863,12 +989,11 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 			return aplicacao.semEfeito("falha_journal", "", err)
 		}
 		if err := cfg.iniciarTarefaMigracao(ctx, ex, reg.MigracaoTarefa); err != nil {
-			tarefaDepois, aindaExiste, erroInspecao := cfg.inspecionarTarefaMigracao(context.Background(), ex, reg.MigracaoTarefa)
-			if erroInspecao == nil && (!aindaExiste || tarefaDepois.StartedAt == "") {
+			if comandoNaoIniciado(err) {
 				_ = cfg.removerTarefaMigracao(context.Background(), ex, reg.MigracaoTarefa)
-				return aplicacao.semEfeito("falha_migrador", "", err)
+				return aplicacao.semEfeito("falha_migrador", "", falhaComDica(codigoOperacional, "falha_migrador", "Não foi possível iniciar a tarefa avulsa de migração.", "Confira o daemon Docker e a imagem da candidata."))
 			}
-			return aplicacao.bloquear("falha_migrador", "Não foi possível confirmar o início da tarefa de migração.", err)
+			return aplicacao.bloquear("falha_migrador", "Não foi possível confirmar o início da tarefa de migração.", falhaComDica(codigoOperacional, "falha_migrador", "Não foi possível iniciar a tarefa avulsa de migração.", "Inspecione o contêiner da transação antes de repetir."))
 		}
 		tarefaFinal, hashLog, err := cfg.aguardarTarefaMigracao(ctx, ex, reg.MigracaoTarefa)
 		if err != nil {
@@ -895,7 +1020,7 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 	}
 
 	aplicacao.estadoLauncherAberto = true
-	if err := cfg.atualizarReferenciaImagemPersistente(appRef, backupRef); err != nil {
+	if err := cfg.atualizarReferenciaImagemPersistente(appRef, backupRef, plano.Alvo.Revisao); err != nil {
 		if len(plano.MigracoesNovas) > 0 {
 			return aplicacao.bloquear("falha_estado", "A migração foi iniciada, mas os env-files não puderam ser atualizados.", err)
 		}
@@ -904,6 +1029,12 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 	if err := cfg.gravarEstadoLauncher(plano, plano.Atual, plano.Alvo.Revisao, appRef, backupRef, anterior, existia); err != nil {
 		if len(plano.MigracoesNovas) > 0 {
 			return aplicacao.bloquear("falha_estado", "A migração foi iniciada, mas a referência persistente da imagem não pôde ser atualizada.", err)
+		}
+		return aplicacao.semEfeito("falha_estado", "", err)
+	}
+	if err := cfg.conferirExtremoPersistenteCandidato(reg); err != nil {
+		if len(plano.MigracoesNovas) > 0 {
+			return aplicacao.bloquear("falha_estado", "A migração foi iniciada, mas a configuração persistente da candidata não foi comprovada.", err)
 		}
 		return aplicacao.semEfeito("falha_estado", "", err)
 	}

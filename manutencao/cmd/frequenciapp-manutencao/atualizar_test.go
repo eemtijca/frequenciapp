@@ -65,6 +65,10 @@ type executorAtualizacaoFalso struct {
 	appStartedAt          string
 	appHealth             string
 	workerHealth          string
+	tarefaStartedAtCriada string
+	tarefaStartedAtVazia  bool
+	tarefaImageIDCriada   string
+	bancoVivoOID          string
 	tarefas               map[string]*tarefaFalsa
 	tarefaFicaRodando     bool
 	tarefaExitCode        string
@@ -76,6 +80,7 @@ type executorAtualizacaoFalso struct {
 	falhaUpConsumida      bool
 	falharCriarTarefa     bool
 	falharIniciarTarefa   bool
+	falhaIniciarSemInicio bool
 	sessoesEmTransacao    int
 	travasDDL             int
 	migracoesIniciadas    int
@@ -83,6 +88,7 @@ type executorAtualizacaoFalso struct {
 
 type tarefaFalsa struct {
 	id            string
+	imageID       string
 	status        string
 	exitCode      string
 	startedAt     string
@@ -278,9 +284,22 @@ func (e *executorAtualizacaoFalso) executarCreateTarefaFalsa(c Comando) error {
 		}
 	}
 	e.contador++
+	imageID := e.imagemIDAtual
+	if imagemReal, ok := e.imagens[imagem]; ok && imagemReal.id != "" {
+		imageID = imagemReal.id
+	}
+	if e.tarefaImageIDCriada != "" {
+		imageID = e.tarefaImageIDCriada
+	}
+	startedAt := "0001-01-01T00:00:00Z"
+	if e.tarefaStartedAtVazia {
+		startedAt = ""
+	} else if e.tarefaStartedAtCriada != "" {
+		startedAt = e.tarefaStartedAtCriada
+	}
 	tarefa := &tarefaFalsa{
-		id: fmt.Sprintf("%064x", 700000+e.contador), status: "created", exitCode: "0",
-		restartPolicy: restart, imagem: imagem, rede: rede, ambiente: ambiente,
+		id: fmt.Sprintf("%064x", 700000+e.contador), imageID: imageID, status: "created", exitCode: "0",
+		startedAt: startedAt, restartPolicy: restart, imagem: imagem, rede: rede, ambiente: ambiente,
 		argumentos: append([]string(nil), c.Args...),
 	}
 	e.tarefas[nome] = tarefa
@@ -296,6 +315,9 @@ func (e *executorAtualizacaoFalso) executarStartTarefaFalsa(c Comando) error {
 	}
 	if e.falharIniciarTarefa {
 		escreverErro(c, "falha sintetica ao iniciar tarefa")
+		if e.falhaIniciarSemInicio {
+			return &erroExecucao{nome: "docker", err: errors.New("execução não iniciada"), semInicio: true}
+		}
 		return errors.New("exit status 1")
 	}
 	e.migracoesIniciadas++
@@ -647,6 +669,13 @@ func (e *executorAtualizacaoFalso) executarExecFalso(c Comando) error {
 			texto, _ := json.Marshal(dados)
 			return escreverSaida(c, string(texto)+"\n")
 		}
+		if strings.Contains(juntos, "WHERE datname = current_database();") {
+			oid := e.bancoVivoOID
+			if oid == "" {
+				oid = "100"
+			}
+			return escreverSaida(c, oid+"\n")
+		}
 		if contemSequencia(c.Args, "--user", "postgres") {
 			entradas := e.ledgerQualificacao
 			if entradas == nil {
@@ -679,7 +708,7 @@ func (e *executorAtualizacaoFalso) executarInspectContainerFalso(c Comando) erro
 			escreverErro(c, "Error: No such object: "+id)
 			return errors.New("exit status 1")
 		}
-		return escreverSaida(c, tarefa.id+"\n"+tarefa.status+"\n"+tarefa.exitCode+"\n"+tarefa.startedAt+"\n"+tarefa.restartPolicy+"\n"+tarefa.imagem+"\n")
+		return escreverSaida(c, tarefa.id+"\n"+tarefa.imageID+"\n"+tarefa.status+"\n"+tarefa.exitCode+"\n"+tarefa.startedAt+"\n"+tarefa.restartPolicy+"\n"+tarefa.imagem+"\n")
 	}
 	if formato == formatoInspectContainerDetalhado {
 		servico := e.servicoAppEfetivo()

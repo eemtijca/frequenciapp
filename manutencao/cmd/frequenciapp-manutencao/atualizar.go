@@ -606,6 +606,9 @@ func comandoAtualizarPreparar(ctx context.Context, ex Executor, op *opcoes) (res
 		return resposta{}, err
 	}
 	defer guarda.liberar()
+	if bloqueio := recusarEstadoBloqueado(cfg); bloqueio != nil {
+		return resposta{}, bloqueio
+	}
 	if _, err := prepararFetchReferencias(ctx, cfg); err != nil {
 		return resposta{}, err
 	}

@@ -44,7 +44,10 @@ type eventoRecuperacao struct {
 	Conjunto         string `json:"conjunto,omitempty"`
 	Origem           string `json:"origem,omitempty"`
 	ManifestoSha256  string `json:"manifestoSha256,omitempty"`
+	MembroSha256     string `json:"membroSha256,omitempty"`
 	RemotoConfirmado bool   `json:"remotoConfirmado,omitempty"`
+	BancoRestaurado  string `json:"bancoRestaurado,omitempty"`
+	OidRestaurado    uint32 `json:"oidRestaurado,omitempty"`
 	Em               string `json:"em"`
 	Executor         string `json:"executor"`
 }
@@ -154,7 +157,11 @@ func validarRegistroAtualizacao(reg *registroAtualizacao) error {
 	}
 	for _, evento := range reg.Eventos {
 		if (evento.Tipo != "recuperacao_backup" && evento.Tipo != "recuperacao_restauracao") ||
-			evento.Conjunto != "" && regexConjunto.FindString(evento.Conjunto) != evento.Conjunto {
+			evento.Conjunto != "" && regexConjunto.FindString(evento.Conjunto) != evento.Conjunto ||
+			(evento.Origem != "" && evento.Origem != "local" && evento.Origem != "remoto") ||
+			(evento.ManifestoSha256 != "" && !validarSha256(evento.ManifestoSha256)) ||
+			(evento.MembroSha256 != "" && !validarSha256(evento.MembroSha256)) ||
+			(evento.BancoRestaurado != "" && !regexIdentificador.MatchString(evento.BancoRestaurado)) {
 			return novaFalha(codigoRecusa, "formato_invalido", "Um evento de recuperação da transação é inválido.")
 		}
 		if _, err := time.Parse(time.RFC3339, evento.Em); err != nil {
@@ -432,7 +439,7 @@ func lerRetencaoAtualizacao(cfg *config) *retencaoAtualizacao {
 	return &retencao
 }
 
-var chavesImagemPersistente = []string{"APP_IMAGEM", "APP_IMAGEM_BACKUP"}
+var chavesImagemPersistente = []string{"APP_IMAGEM", "APP_IMAGEM_BACKUP", "COMMIT_SHA"}
 
 func chaveLinhaImagem(linha string) (prefixo, chave, valor string, ok bool) {
 	resto := strings.TrimLeft(linha, " \t")
@@ -567,8 +574,8 @@ func atualizarLinhasImagemAmbiente(caminho string, valores map[string]string, ad
 	return true, nil
 }
 
-func (c *config) atualizarReferenciaImagemPersistente(appRef, backupRef string) error {
-	valores := map[string]string{"APP_IMAGEM": appRef, "APP_IMAGEM_BACKUP": backupRef}
+func (c *config) atualizarReferenciaImagemPersistente(appRef, backupRef, revisao string) error {
+	valores := map[string]string{"APP_IMAGEM": appRef, "APP_IMAGEM_BACKUP": backupRef, "COMMIT_SHA": revisao}
 	linhasComposeAntes, err := capturarLinhasImagemAmbiente(c.ArquivoEnvCompose)
 	if err != nil {
 		return err
@@ -631,4 +638,124 @@ func (c *config) restaurarReferenciaImagemPersistente(reg *registroAtualizacao) 
 		return err
 	}
 	return restaurar(c.ArquivoEnvOperacao, reg.EnvOperacaoLinhas)
+}
+
+func mesmaListaDeLinhas(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func mesmosMapasDeLinhas(a, b map[string][]string) bool {
+	for _, chave := range chavesImagemPersistente {
+		if !mesmaListaDeLinhas(a[chave], b[chave]) {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *config) conferirExtremoPersistenteAntigo(reg *registroAtualizacao) error {
+	compose, err := capturarLinhasImagemAmbiente(c.ArquivoEnvCompose)
+	if err != nil {
+		return err
+	}
+	operacao, err := capturarLinhasImagemAmbiente(c.ArquivoEnvOperacao)
+	if err != nil {
+		return err
+	}
+	if !mesmosMapasDeLinhas(compose, reg.EnvComposeLinhas) || !mesmosMapasDeLinhas(operacao, reg.EnvOperacaoLinhas) {
+		return novaFalha(codigoRecusa, "divergencia_hash", "Os env-files não correspondem à configuração anterior da transação.")
+	}
+	caminho, err := c.caminhoEstadoLauncher()
+	if err != nil {
+		return err
+	}
+	if !reg.EstadoLauncherExistia {
+		if _, erroLstat := os.Lstat(caminho); !os.IsNotExist(erroLstat) {
+			return novaFalha(codigoRecusa, "divergencia_hash", "O estado do lançador não corresponde à ausência anterior da transação.")
+		}
+		return nil
+	}
+	info, err := os.Lstat(caminho)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() > limiteConfigBytes {
+		return novaFalha(codigoRecusa, "divergencia_hash", "O estado do lançador não corresponde ao estado anterior da transação.")
+	}
+	dados, err := os.ReadFile(caminho)
+	if err != nil || len(reg.EstadoLauncherAnterior) == 0 || string(dados) != string(reg.EstadoLauncherAnterior) {
+		return novaFalha(codigoRecusa, "divergencia_hash", "O estado do lançador não corresponde ao estado anterior da transação.")
+	}
+	return nil
+}
+
+func (c *config) conferirExtremoPersistenteCandidato(reg *registroAtualizacao) error {
+	appRef := referenciaExataPreparada(reg.Candidato.Imagem)
+	backupRef := referenciaExataPreparada(reg.Candidato.ImagemBackup)
+	esperados := map[string]string{
+		"APP_IMAGEM":        appRef,
+		"APP_IMAGEM_BACKUP": backupRef,
+		"COMMIT_SHA":        reg.Candidato.Revisao,
+	}
+	vistos := make(map[string]bool)
+	for _, caminho := range []string{c.ArquivoEnvCompose, c.ArquivoEnvOperacao} {
+		linhas, err := capturarLinhasImagemAmbiente(caminho)
+		if err != nil {
+			return err
+		}
+		for _, chave := range chavesImagemPersistente {
+			for _, linha := range linhas[chave] {
+				_, _, valor, ok := chaveLinhaImagem(linha)
+				if !ok || valor != esperados[chave] {
+					return novaFalha(codigoRecusa, "divergencia_hash", "Os env-files não mantêm a referência persistente da candidata.")
+				}
+				vistos[chave] = true
+			}
+		}
+	}
+	for _, chave := range chavesImagemPersistente {
+		if !vistos[chave] {
+			return novaFalha(codigoRecusa, "divergencia_hash", "Os env-files não informam a referência persistente da candidata.")
+		}
+	}
+	caminho, err := c.caminhoEstadoLauncher()
+	if err != nil {
+		return err
+	}
+	info, err := os.Lstat(caminho)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() > limiteConfigBytes {
+		return novaFalha(codigoRecusa, "divergencia_hash", "O estado do lançador não corresponde à candidata.")
+	}
+	dados, err := os.ReadFile(caminho)
+	if err != nil {
+		return novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível ler o estado do lançador.")
+	}
+	var estado struct {
+		Modo         string `json:"modo"`
+		Ref          string `json:"ref"`
+		Commit       string `json:"commit"`
+		Imagem       string `json:"imagem"`
+		ImagemBackup string `json:"imagemBackup"`
+		AtualizadoEm string `json:"atualizadoEm"`
+	}
+	if err := json.Unmarshal(dados, &estado); err != nil {
+		return novaFalha(codigoRecusa, "divergencia_hash", "O estado do lançador não é um JSON válido.")
+	}
+	ref := reg.Tag
+	if ref == "" {
+		ref = reg.Referencia
+	}
+	if estado.Modo != reg.Canal || estado.Ref != ref || estado.Commit != reg.Candidato.Revisao ||
+		estado.Imagem != appRef || estado.ImagemBackup != backupRef {
+		return novaFalha(codigoRecusa, "divergencia_hash", "O estado do lançador diverge da candidata persistida.")
+	}
+	if _, err := time.Parse(time.RFC3339, estado.AtualizadoEm); err != nil {
+		return novaFalha(codigoRecusa, "divergencia_hash", "O instante do estado do lançador é inválido.")
+	}
+	return nil
 }

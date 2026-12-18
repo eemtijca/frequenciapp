@@ -135,7 +135,8 @@ func TestAplicarReleaseSemMigracoesExecutaBackupESobeSemPull(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(ops), "APP_IMAGEM=exemplo/frequenciapp@"+c.digestApp) ||
-		!strings.Contains(string(ops), "APP_IMAGEM_BACKUP=exemplo/frequenciapp-backup@"+c.digestBack) {
+		!strings.Contains(string(ops), "APP_IMAGEM_BACKUP=exemplo/frequenciapp-backup@"+c.digestBack) ||
+		!strings.Contains(string(ops), "COMMIT_SHA="+c.candidato) {
 		t.Fatalf("env-files não receberam a referência persistente: %s", ops)
 	}
 }
@@ -227,7 +228,7 @@ func TestAplicarMigracaoQualificadaUsaTarefaAvulsaEConfereWorker(t *testing.T) {
 		t.Fatal("tarefa avulsa não foi criada")
 	}
 	juntos := strings.Join(chamadaCreate.Args, " ")
-	if !strings.Contains(juntos, "--restart no") || !strings.Contains(juntos, "--network frequenciapp-teste_interna") || !strings.Contains(juntos, "--env-file") || !strings.Contains(juntos, "/app/docker/app/migrar.mjs") {
+	if !strings.Contains(juntos, "--restart no") || !strings.Contains(juntos, "--pull never") || !strings.Contains(juntos, "--network frequenciapp-teste_interna") || !strings.Contains(juntos, "--env-file") || !strings.Contains(juntos, "/app/docker/app/migrar.mjs") {
 		t.Fatalf("criação da tarefa avulsa divergente: %s", juntos)
 	}
 	if strings.Contains(juntos, "postgresql://") || strings.Contains(juntos, "AUTH_SECRET") {
@@ -407,7 +408,7 @@ func TestConciliarExigeQuiescenciaEReconheceExtremoAntigo(t *testing.T) {
 	if f.motivo != "estado_incerto" {
 		t.Fatalf("motivo esperado estado_incerto: %s", f.motivo)
 	}
-	// Volta o extremo antigo íntegro e com ledger anterior (simula recuperação sem efeito).
+	// Volta o extremo antigo íntegro, mas a configuração persistente ainda é a da candidata.
 	c.ex.appHealth = "healthy"
 	c.ex.revisaoAtual = c.base
 	c.ex.imagemIDAtual = "sha256:" + strings.Repeat("a", 64)
@@ -418,6 +419,17 @@ func TestConciliarExigeQuiescenciaEReconheceExtremoAntigo(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.ex.ledgerVivo = append([]ledgerEntrada(nil), reg.LedgerAnterior...)
+	_, err = comandoAtualizarConciliar(t.Context(), c.ex, &opcoes{config: c.a.Caminho, confirmar: true}, strings.NewReader(""), io.Discard)
+	f = exigirFalhaTeste(t, err, codigoRecusa)
+	if f.motivo != "estado_incerto" {
+		t.Fatalf("env-files da candidata não podem liberar o extremo antigo: %s", f.motivo)
+	}
+	if err := c.a.CFG.restaurarReferenciaImagemPersistente(reg); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.a.CFG.restaurarEstadoLauncher(reg.EstadoLauncherAnterior, reg.EstadoLauncherExistia); err != nil {
+		t.Fatal(err)
+	}
 	resp, err := comandoAtualizarConciliar(t.Context(), c.ex, &opcoes{config: c.a.Caminho, confirmar: true}, strings.NewReader(""), io.Discard)
 	if err != nil {
 		t.Fatalf("conciliar: %v", err)
@@ -629,7 +641,14 @@ func TestRecuperacaoSobBloqueioRegistraEventosEReconheceDesfecho(t *testing.T) {
 	if err != nil || len(atualizado.Eventos) != 1 || atualizado.Eventos[0].Tipo != "recuperacao_backup" {
 		t.Fatalf("evento de backup não registrado: %+v, %v", atualizado, err)
 	}
-	eventoRestauracao := eventoRecuperacao{Tipo: "recuperacao_restauracao", Conjunto: reg.Backup.Conjunto, Origem: "local"}
+	if atualizado.Eventos[0].ManifestoSha256 == "" || atualizado.Eventos[0].MembroSha256 == "" {
+		t.Fatalf("evento de backup sem hashes verificáveis: %+v", atualizado.Eventos[0])
+	}
+	eventoRestauracao := eventoRecuperacao{
+		Tipo: "recuperacao_restauracao", Conjunto: atualizado.Eventos[0].Conjunto, Origem: "local",
+		ManifestoSha256: atualizado.Eventos[0].ManifestoSha256, MembroSha256: atualizado.Eventos[0].MembroSha256,
+		BancoRestaurado: "frequencia_restore_abcdef12", OidRestaurado: 100,
+	}
 	if err := registrarEventoRecuperacao(c.a.CFG, reg.Id, eventoRestauracao); err != nil {
 		t.Fatal(err)
 	}
@@ -638,6 +657,20 @@ func TestRecuperacaoSobBloqueioRegistraEventosEReconheceDesfecho(t *testing.T) {
 	c.ex.imagemIDAtual = "sha256:" + strings.Repeat("a", 64)
 	c.ex.imagemRefAtual = "exemplo/frequenciapp:local"
 	c.ex.ledgerVivo = append([]ledgerEntrada(nil), reg.LedgerAnterior...)
+	// Sem a promoção observada no banco vivo, o bloqueio permanece e não vira abortada.
+	c.ex.bancoVivoOID = "101"
+	_, err = comandoAtualizarConciliar(t.Context(), c.ex, &opcoes{config: c.a.Caminho, confirmar: true}, strings.NewReader(""), io.Discard)
+	f = exigirFalhaTeste(t, err, codigoRecusa)
+	if f.motivo != "estado_incerto" {
+		t.Fatalf("restauração apenas em scratch não pode liberar: %s", f.motivo)
+	}
+	if err := c.a.CFG.restaurarReferenciaImagemPersistente(reg); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.a.CFG.restaurarEstadoLauncher(reg.EstadoLauncherAnterior, reg.EstadoLauncherExistia); err != nil {
+		t.Fatal(err)
+	}
+	c.ex.bancoVivoOID = "100"
 	resp, err = comandoAtualizarConciliar(t.Context(), c.ex, &opcoes{config: c.a.Caminho, confirmar: true}, strings.NewReader(""), io.Discard)
 	if err != nil {
 		t.Fatalf("conciliar recuperado: %v", err)
