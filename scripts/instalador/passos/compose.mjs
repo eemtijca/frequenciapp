@@ -121,27 +121,78 @@ function ajustarProprietarioIdentidade(ctx) {
   return true;
 }
 
+function servicoAppEfetivo(ctx) {
+  const ambiente = new Map();
+  for (const caminho of [ctx.caminhos.appEnv, ctx.caminhos.opsEnv]) {
+    try {
+      for (const [chave, valor] of lerEnv(fs.readFileSync(caminho, "utf8")).mapa) {
+        ambiente.set(chave, valor);
+      }
+    } catch {
+      // A ausência do arquivo será recusada pela validação renderizada abaixo.
+    }
+  }
+  const servico = ambiente.get("SERVIDOR_SERVICO_APP") || "app";
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(servico)) {
+    throw falha(
+      "E_VALIDACAO",
+      "O nome do serviço da aplicação nos arquivos de ambiente é inválido.",
+      {
+        dica: "Corrija SERVIDOR_SERVICO_APP no ops.env antes de repetir.",
+        documentacao: "docs/instalador.md#agendador",
+      },
+    );
+  }
+  return servico;
+}
+
+function conferirMigracaoNaPartidaFinal(ctx) {
+  const servico = servicoAppEfetivo(ctx);
+  const resultado = compose(ctx, ["config", "--format", "json"], { timeout: 120000 });
+  let modelo = null;
+  if (resultado.status === 0) {
+    try {
+      modelo = JSON.parse(resultado.stdout);
+    } catch {
+      modelo = null;
+    }
+  }
+  if (!modelo || typeof modelo !== "object" || Array.isArray(modelo)) {
+    throw falha(
+      "E_COMPOSE",
+      "Não foi possível ler a configuração renderizada do Compose para o estágio final.",
+      {
+        dica: "Confira app.env, ops.env e os arquivos Compose do checkout.",
+        documentacao: "docs/instalador.md#aplicar",
+      },
+    );
+  }
+  const servicos = modelo.services;
+  const ambiente =
+    servicos && typeof servicos === "object" && !Array.isArray(servicos)
+      ? servicos[servico]?.environment
+      : null;
+  const valor =
+    ambiente && typeof ambiente === "object" && Object.hasOwn(ambiente, "MIGRAR_NA_PARTIDA")
+      ? ambiente.MIGRAR_NA_PARTIDA
+      : null;
+  if (typeof valor !== "string" || valor !== "false") {
+    throw falha(
+      "E_VALIDACAO",
+      `O Compose efetivo exige MIGRAR_NA_PARTIDA=false no serviço ${servico} antes de recriar a aplicação.`,
+      {
+        dica: "Reconcilie app.env e ops.env para que o serviço da aplicação não migre na partida.",
+        documentacao: "docs/instalador.md#agendador",
+      },
+    );
+  }
+}
+
 export function executar(ctx) {
   const acoes = [];
   const avisos = [];
   if (estagioCronDeclarado(ctx) === "final") {
-    let efetivo = "";
-    try {
-      efetivo =
-        lerEnv(fs.readFileSync(ctx.caminhos.appEnv, "utf8")).mapa.get("MIGRAR_NA_PARTIDA") ?? "";
-    } catch {
-      efetivo = "";
-    }
-    if (efetivo !== "false") {
-      throw falha(
-        "E_VALIDACAO",
-        "O estágio final exige MIGRAR_NA_PARTIDA=false no app.env antes de recriar a aplicação.",
-        {
-          dica: "Retome a partir da etapa ambiente para reconciliar o arquivo antes de subir a pilha.",
-          documentacao: "docs/instalador.md#agendador",
-        },
-      );
-    }
+    conferirMigracaoNaPartidaFinal(ctx);
   }
   const validacao = compose(ctx, ["config", "--quiet"], { timeout: 120000 });
   if (validacao.status !== 0) {

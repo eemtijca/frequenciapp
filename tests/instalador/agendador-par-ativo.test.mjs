@@ -9,6 +9,7 @@ import { after, describe, it } from "node:test";
 import { criarDaemonCron } from "./fixtures/daemon-cron.mjs";
 import * as agendador from "../../scripts/instalador/passos/agendador.mjs";
 import * as ambiente from "../../scripts/instalador/passos/ambiente.mjs";
+import * as backupInicial from "../../scripts/instalador/passos/backup-inicial.mjs";
 import * as compose from "../../scripts/instalador/passos/compose.mjs";
 import { executarAplicacao, ordemEtapasPara } from "../../scripts/instalador/executor.mjs";
 import { executar as preflight } from "../../scripts/instalador/passos/preflight.mjs";
@@ -366,7 +367,13 @@ function estadoConcluido(
   return estado;
 }
 
-function executarRetomada(raiz, configuracao, estado, ctx) {
+function executarRetomada(
+  raiz,
+  configuracao,
+  estado,
+  ctx,
+  { retomar = true, desdeEtapa = null, observarEstado = null } = {},
+) {
   for (const arquivo of ["compose.yml", "compose.servidor.yml", "compose.servidor-nginx.yml"]) {
     const caminho = path.join(ctx.caminhos.appDir, arquivo);
     if (!fs.existsSync(caminho)) escrever(caminho, "services: {}\n", 0o644);
@@ -374,11 +381,15 @@ function executarRetomada(raiz, configuracao, estado, ctx) {
   gravarEstado(estado, { caminho: ctx.caminhos.estado });
   const estadoResultado = lerEstado({ raiz });
   const chamadas = [];
+  const booleanas = new Set(["--modo-teste"]);
+  if (retomar) booleanas.add("--retomar");
+  const valores = new Map();
+  if (desdeEtapa) valores.set("--desde-etapa", desdeEtapa);
   const documento = executarAplicacao(
     {
-      booleanas: new Set(["--modo-teste", "--retomar"]),
+      booleanas,
       booleanos: new Map([["--sim", true]]),
-      valores: new Map(),
+      valores,
     },
     {
       raiz,
@@ -389,7 +400,10 @@ function executarRetomada(raiz, configuracao, estado, ctx) {
       lerDisco: () => ({ livreBytes: 50 * 1024 ** 3, livreGiB: 50, totalGiB: 100 }),
       memoriaTotal: () => 8 * 1024 ** 3,
       gravarArquivoAtomico,
-      gravarEstado,
+      gravarEstado: (valor, opcoes) => {
+        if (observarEstado) observarEstado(valor);
+        gravarEstado(valor, opcoes);
+      },
       raizRepositorio: RAIZ,
       adquirirTrava: () => ({ liberar() {} }),
       comandoExiste: ctx.comandoExiste,
@@ -1009,14 +1023,70 @@ describe("agendador com estágio final", () => {
     }
   });
 
-  it("recusa recriar a aplicação final com MIGRAR_NA_PARTIDA diferente de false", () => {
-    const { raiz, caminhos } = prepararRaiz();
-    escrever(caminhos.appEnv, "MIGRAR_NA_PARTIDA=true\n");
+  it("recusa recriar a aplicação final quando o Compose renderizado diverge de false", () => {
+    for (const [rotulo, valor] of [
+      ["ops sobrescreve app", "true"],
+      ["ausente no renderizado", null],
+    ]) {
+      const { raiz } = prepararRaiz();
+      const { ctx } = criarCtx(raiz, { configuracao: { estagioCron: "final" } });
+      const chamadas = [];
+      const modelo = {
+        name: "frequenciapp-teste",
+        services: {
+          app: {
+            environment: valor === null ? {} : { MIGRAR_NA_PARTIDA: valor },
+          },
+        },
+      };
+      ctx.executar = (comando, argumentos = []) => {
+        chamadas.push({ comando, argumentos });
+        if (String(argumentos[0] ?? "").endsWith("compose.sh")) {
+          if (argumentos.includes("--format")) return ok(JSON.stringify(modelo));
+          if (argumentos.includes("--quiet")) return ok("");
+        }
+        return falha();
+      };
+      assert.throws(
+        () => compose.executar(ctx),
+        {
+          codigo: "E_VALIDACAO",
+          message: /MIGRAR_NA_PARTIDA=false/,
+        },
+        rotulo,
+      );
+      assert.equal(
+        chamadas.some(({ argumentos }) => argumentos.includes("up")),
+        false,
+        "não pode chamar up com a configuração recusada",
+      );
+    }
+  });
+
+  it("aceita o Compose final renderizado com false antes de seguir", () => {
+    const { raiz } = prepararRaiz();
     const { ctx } = criarCtx(raiz, { configuracao: { estagioCron: "final" } });
-    assert.throws(() => compose.executar(ctx), {
-      codigo: "E_VALIDACAO",
-      message: /MIGRAR_NA_PARTIDA=false/,
-    });
+    ctx.naoIniciar = true;
+    const chamadas = [];
+    ctx.executar = (comando, argumentos = []) => {
+      chamadas.push({ comando, argumentos });
+      if (String(argumentos[0] ?? "").endsWith("compose.sh")) {
+        if (argumentos.includes("--format"))
+          return ok(
+            JSON.stringify({
+              name: "frequenciapp-teste",
+              services: { app: { environment: { MIGRAR_NA_PARTIDA: "false" } } },
+            }),
+          );
+        if (argumentos.includes("--quiet")) return ok("");
+      }
+      return falha();
+    };
+    assert.equal(compose.executar(ctx).estado, "concluida");
+    assert.equal(
+      chamadas.some(({ argumentos }) => argumentos.includes("up")),
+      false,
+    );
   });
 
   it("republica a agenda final já publicada mesmo com a política ligada", () => {
@@ -1037,6 +1107,27 @@ describe("agendador com estágio final", () => {
     escrever(caminhos.cronFrequenciapp, agendaFinal, 0o644);
     const { ctx: ctxLigado } = criarCtx(raiz, { par: ligado, estagioCron: "final" });
     assert.equal(agendador.executar(ctxLigado).detalhes.estagio, "final");
+  });
+
+  it("recusa --desde-etapa agendador sem estágio explícito quando a agenda anterior é final", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz, { subcomandos: ["atualizar automatico"] });
+    const configuracao = configuracaoRetomada();
+    gravarAmbienteProxy(caminhos, configuracao);
+    const { ctx } = criarCtx(raiz, { par });
+    const anterior = "# agenda anterior preservada\n";
+    escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+    const estado = estadoConcluido(configuracao, {
+      preflightCron: "final",
+      agendadorCron: "final",
+    });
+    const { documento } = executarRetomada(raiz, configuracao, estado, ctx, {
+      retomar: false,
+      desdeEtapa: "agendador",
+    });
+    assert.equal(documento.ok, false);
+    assert.match(documento.erros[0].mensagem, /exige repetir --estagio-cron final/);
+    assert.equal(lerCron(raiz), anterior);
   });
 
   it("recusa retomada ambígua do agendador depois de tentativa final sem mutar a agenda", () => {
@@ -1068,9 +1159,20 @@ describe("agendador com estágio final", () => {
       preflightCron: "transicao",
       agendadorCron: "transicao",
     });
-    const { documento, chamadas } = executarRetomada(raiz, configuracao, estado, ctx);
+    const gravacoes = [];
+    const { documento, chamadas } = executarRetomada(raiz, configuracao, estado, ctx, {
+      observarEstado: (valor) => gravacoes.push(structuredClone(valor)),
+    });
     assert.equal(documento.ok, true, JSON.stringify(documento.erros));
     assert.equal(documento.etapas.find(({ id }) => id === "agendador").detalhes.estagio, "final");
+    const execucaoAgendador = gravacoes.find((valor) =>
+      valor.etapas.some((etapa) => etapa.id === "agendador" && etapa.estado === "executando"),
+    );
+    assert.ok(execucaoAgendador, "primeiro estado executando do agendador não foi gravado");
+    assert.equal(
+      execucaoAgendador.etapas.find(({ id }) => id === "agendador").detalhes.estagioCron,
+      "final",
+    );
     assert.match(lerCron(raiz), /atualizar automatico/);
     assert.equal(
       chamadas.some(({ argumentos }) =>
@@ -1078,5 +1180,144 @@ describe("agendador com estágio final", () => {
       ),
       false,
     );
+  });
+
+  it("valida no preflight os logs do executor antes de mutar arquivos", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz, { subcomandos: ["atualizar automatico"] });
+    const anterior = "# cron anterior\n";
+    const logrotateAnterior = "# rotação anterior\n";
+    const anteriorGuarda = "anterior preservado\n";
+    escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+    const logrotate = path.join(raiz, "etc/logrotate.d/frequenciapp");
+    escrever(logrotate, logrotateAnterior, 0o644);
+    escrever(path.join(caminhos.estadoDir, "cron-anterior.txt"), anteriorGuarda, 0o600);
+    fs.mkdirSync(path.join(raiz, "var/log/frequenciapp-atualizar.log"), { recursive: true });
+    const { ctx } = criarCtx(raiz, { par, estagioCron: "final" });
+    assert.throws(() => agendador.validarPreflightAgendador(ctx), /log do backup novo.*0600/);
+    assert.equal(lerCron(raiz), anterior);
+    assert.equal(fs.readFileSync(logrotate, "utf8"), logrotateAnterior);
+    assert.equal(
+      fs.readFileSync(path.join(caminhos.estadoDir, "cron-anterior.txt"), "utf8"),
+      anteriorGuarda,
+    );
+  });
+
+  it("valida no preflight apenas os horários das rotinas emitidas no estágio", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    fs.appendFileSync(caminhos.opsEnv, "ATUALIZAR_HORARIO='61 5 * * *'\n");
+    const { ctx } = criarCtx(raiz, { estagioCron: "transicao" });
+    assert.doesNotThrow(() => agendador.validarPreflightAgendador(ctx));
+    const resultado = agendador.executar(ctx);
+    assert.equal(resultado.detalhes.estagio, "transicao");
+    assert.doesNotMatch(lerCron(raiz), /atualizar automatico/);
+    const final = criarCtx(raiz, {
+      configuracao: { estagioCron: "final" },
+    }).ctx;
+    assert.throws(
+      () => agendador.validarPreflightAgendador(final),
+      /horário de atualizar no cron é inválido/,
+    );
+  });
+
+  it("antecipa incompatibilidade do marcador go com o backup inicial sem impor formato legado quando não usado", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(path.join(caminhos.estadoDir, "formato-backup.json"), '{"versao":1,"formato":"go"}\n');
+    const configuracao = configuracaoRetomada();
+    const { ctx } = criarCtx(raiz, { par: criarParAtivo(raiz), estagioCron: "final" });
+    const estado = estadoConcluido(configuracao, { agendadorCron: "final" });
+    estado.backup = {
+      ultimoRecibo: "frequenciapp-20261215T120000Z-abcdef12.confirmado.json",
+      verificadoEm: "2026-11-11T12:00:00Z",
+    };
+    const ordem = ordemEtapasPara("simples");
+    const indiceBackup = ordem.indexOf("backup-inicial");
+    const indiceAgendador = ordem.indexOf("agendador");
+    const base = { ...ctx, ordemEtapas: ordem, estado };
+    assert.throws(() => agendador.validarCompatibilidadeEtapas(base, 0), { codigo: "E_BACKUP" });
+    assert.throws(() => agendador.validarCompatibilidadeEtapas(base, indiceAgendador), {
+      codigo: "E_BACKUP",
+    });
+    assert.doesNotThrow(() =>
+      agendador.validarCompatibilidadeEtapas({ ...base, naoIniciar: true }, 0),
+    );
+    const backupPulado = {
+      ...base,
+      estado: {
+        ...estado,
+        backup: { ultimoRecibo: null, verificadoEm: null },
+        etapas: estado.etapas.map((etapa) =>
+          etapa.id === "backup-inicial" ? { ...etapa, estado: "pulada", detalhes: {} } : etapa,
+        ),
+      },
+    };
+    assert.doesNotThrow(() =>
+      agendador.validarCompatibilidadeEtapas(backupPulado, indiceAgendador + 1),
+    );
+    const pulado = backupInicial.executar({
+      naoIniciar: true,
+      caminhos,
+      agora: () => "2026-11-11T12:00:00Z",
+    });
+    assert.equal(pulado.estado, "pulada");
+    assert.ok(indiceBackup < indiceAgendador);
+  });
+
+  it("comprova grupo administrativo para escrita em /var/log e recusa GID arbitrário", (t) => {
+    const { raiz } = prepararRaiz();
+    escrever(path.join(raiz, "etc/group"), "root:x:0:\nsyslog:x:101:\nadm:x:4:ubuntu\n", 0o644);
+    assert.equal(agendador.grupoAdministrativoComprovado({ raiz }, 0), true);
+    assert.equal(agendador.grupoAdministrativoComprovado({ raiz }, 101), true);
+    assert.equal(agendador.grupoAdministrativoComprovado({ raiz }, 4), true);
+    assert.equal(agendador.grupoAdministrativoComprovado({ raiz }, 4242), false);
+    const ctx = { raiz: "/", modoTeste: false, uid: 0 };
+    for (const [rotulo, gid, modo, aceito] of [
+      ["grupo administrativo", 101, 0o775, true],
+      ["gid arbitrário", 4242, 0o775, false],
+      ["escrita coletiva", 101, 0o777, false],
+    ]) {
+      const originalLstat = fs.lstatSync;
+      const originalRealpath = fs.realpathSync;
+      const originalRead = fs.readFileSync;
+      t.mock.method(fs, "lstatSync", (caminho, opcoes) => {
+        if (caminho === "/")
+          return {
+            isSymbolicLink: () => false,
+            isDirectory: () => true,
+            uid: 0,
+            gid: 0,
+            mode: 0o755,
+          };
+        if (caminho === "/var")
+          return {
+            isSymbolicLink: () => false,
+            isDirectory: () => true,
+            uid: 0,
+            gid: 0,
+            mode: 0o755,
+          };
+        if (caminho === "/var/log")
+          return {
+            isSymbolicLink: () => false,
+            isDirectory: () => true,
+            uid: 0,
+            gid,
+            mode: 0o4000 | modo,
+          };
+        return originalLstat(caminho, opcoes);
+      });
+      t.mock.method(fs, "realpathSync", (caminho) => {
+        if (["/", "/var", "/var/log"].includes(caminho)) return caminho;
+        return originalRealpath(caminho);
+      });
+      t.mock.method(fs, "readFileSync", (caminho, ...resto) => {
+        if (caminho === "/etc/group") return "root:x:0:\nsyslog:x:101:\nadm:x:4:ubuntu\n";
+        return originalRead(caminho, ...resto);
+      });
+      const chamada = () => agendador.validarDiretorioDeLog(ctx, "/var/log");
+      if (aceito) assert.doesNotThrow(chamada, rotulo);
+      else assert.throws(chamada, /não pertence à autoridade/, rotulo);
+      t.mock.restoreAll();
+    }
   });
 });

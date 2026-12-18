@@ -364,29 +364,56 @@ function validarPoliticaFinal(ctx, executor) {
   }
 }
 
-function validarHorariosOperacao(ctx) {
-  const ops = ambienteOpsDosArquivos(ctx);
-  for (const [nome, chave] of [
-    ["agenda", "AGENDA_HORARIO"],
-    ["backup-banco", "BACKUP_HORARIO"],
-    ["backup-planilhas", "BACKUP_PLANILHAS_HORARIO"],
-    ["atualizar", "ATUALIZAR_HORARIO"],
-    ["certificado", "CERTBOT_RENOVAR_HORARIO"],
-  ]) {
-    const bruto = ops.get(chave);
-    if (bruto !== undefined && bruto !== "") validarHorario(nome, bruto);
+function validarLogsPrevistos(ctx, rotinas) {
+  for (const rotina of rotinas) {
+    if (rotina.tipo === "executor") {
+      validarLogExecutor(ctx, rotina.log);
+      continue;
+    }
+    const log = rotina.log;
+    const info = fs.lstatSync(log, { throwIfNoEntry: false });
+    if (info && (info.isSymbolicLink() || !info.isFile())) {
+      throw falhaPublicacao(`O log da rotina ${rotina.nome} precisa ser um arquivo regular.`);
+    }
+    const pai = path.dirname(log);
+    const infoPai = fs.lstatSync(pai, { throwIfNoEntry: false });
+    if (infoPai && (infoPai.isSymbolicLink() || !infoPai.isDirectory())) {
+      throw falhaPublicacao(
+        `O diretório de log da rotina ${rotina.nome} precisa ser um diretório regular.`,
+      );
+    }
   }
 }
 
 export function validarPreflightAgendador(ctx) {
   const estagio = estagioCronDeclarado(ctx);
   const ambiente = ambienteDosArquivos(ctx);
-  rotinasAtivas(ctx, ambiente, estagio);
-  validarHorariosOperacao(ctx);
+  const rotinas = rotinasAtivas(ctx, ambiente, estagio);
+  validarLogsPrevistos(ctx, rotinas);
   if (estagio === "final") {
     const executor = verificarExecutorAtivoBackup(ctx, { exigirAutomatico: true });
     validarPoliticaFinal(ctx, executor);
   }
+}
+
+export function validarCompatibilidadeEtapas(ctx, inicio = 0) {
+  const ordem = Array.isArray(ctx.ordemEtapas) ? ctx.ordemEtapas : [];
+  const indiceBackup = ordem.indexOf("backup-inicial");
+  if (indiceBackup < 0) return;
+  const ambiente = ambienteDosArquivos(ctx);
+  if (formatoBackupConfigurado(ctx, ambiente) !== "go") return;
+  const backupAnterior = ctx.estado?.etapas?.find((item) => item.id === "backup-inicial");
+  const executa = !ctx.naoIniciar && inicio <= indiceBackup;
+  const revalida =
+    inicio > indiceBackup &&
+    backupAnterior?.estado === "concluida" &&
+    Boolean(ctx.estado?.backup?.verificadoEm || backupAnterior.detalhes?.backup === true);
+  if (!executa && !revalida) return;
+  throw falha(
+    "E_BACKUP",
+    "O formato Go não está disponível nesta revisão; o produtor Go foi removido e não há fallback. Mantenha o formato legado.",
+    { documentacao: "docs/instalador.md#backup" },
+  );
 }
 
 function validarRaizLaboratorio(ctx) {
@@ -847,7 +874,23 @@ function autoridadeDosLogs(ctx) {
   return process.geteuid();
 }
 
-function validarDiretorioDeLog(ctx, diretorio) {
+export function grupoAdministrativoComprovado(ctx, gid) {
+  if (gid === 0) return true;
+  try {
+    const texto = fs.readFileSync(sobRaiz(ctx.raiz, "/etc/group"), "utf8");
+    for (const linha of texto.split(/\r?\n/)) {
+      const campos = linha.split(":");
+      if (campos.length >= 3 && Number(campos[2]) === gid) {
+        return ["root", "adm", "syslog"].includes(campos[0]);
+      }
+    }
+  } catch {
+    // Sem /etc/group legível não há prova do grupo administrativo.
+  }
+  return false;
+}
+
+export function validarDiretorioDeLog(ctx, diretorio) {
   const raiz = path.resolve(ctx.raiz || "/");
   const resolvido = path.resolve(diretorio);
   const relativo = path.relative(raiz, resolvido);
@@ -867,7 +910,13 @@ function validarDiretorioDeLog(ctx, diretorio) {
   const autoridade = autoridadeDosLogs(ctx);
   const conferir = (caminho) => {
     const atual = fs.lstatSync(caminho, { throwIfNoEntry: false });
-    const escritaColetiva = raiz === "/" && caminho === "/var/log" ? 0o002 : 0o022;
+    const grupoAdministrativo =
+      raiz === "/" &&
+      caminho === "/var/log" &&
+      atual &&
+      (atual.mode & 0o020) !== 0 &&
+      grupoAdministrativoComprovado(ctx, atual.gid);
+    const escritaColetiva = grupoAdministrativo ? 0o002 : 0o022;
     if (
       !atual ||
       atual.isSymbolicLink() ||

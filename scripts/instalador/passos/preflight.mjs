@@ -4,6 +4,7 @@ import { acao, avisoEtapa, falha } from "./contexto.mjs";
 import { validarConfiguracaoEstatica } from "../validacao.mjs";
 import {
   estagioCronDeclarado,
+  validarCompatibilidadeEtapas,
   validarPreflightAgendador,
   verificarPrecondicoesDaTroca,
   verificarRuntimeCron,
@@ -176,7 +177,7 @@ export function validarPedido(ctx) {
   return avisos;
 }
 
-export function executar(ctx, { incluiAgendador = true } = {}) {
+export function executar(ctx, { incluiAgendador = true, inicio = 0 } = {}) {
   const configuracao = ctx.configuracao;
   const deteccao = ctx.deteccao;
   const estadoResultado = ctx.estadoResultado ?? { presente: false, estado: null, avisos: [] };
@@ -253,6 +254,7 @@ export function executar(ctx, { incluiAgendador = true } = {}) {
     verificarDaemonCron(ctx);
     verificarRuntimeCron(ctx);
   }
+  validarCompatibilidadeEtapas(ctx, inicio);
 
   const disco = ctx.lerDisco(ctx.raiz);
   if (disco && disco.livreBytes < 2 * 1024 ** 3) {
