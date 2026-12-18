@@ -401,6 +401,11 @@ real="@REAL_DOCKER@"
 hook="@HOOK@"
 imagem_cand="@IMAGEM_CAND@"
 modo="@MODO@"
+if [[ "${1:-}" == create && "$modo" == falhar_create_candidato ]]; then
+  for arg in "$@"; do
+    if [[ "$arg" == frequenciapp-migrador-* ]]; then exit 1; fi
+  done
+fi
 if [[ "${1:-}" == compose ]]; then
   args=("$@")
   eh_up=0
@@ -551,14 +556,37 @@ docker compose --project-name "$PROJETO_ATUAL" --project-directory "$REPO" \
   falhar 'a recriação da aplicação repetiu SQL'
 limpar_projeto
 
-printf '%s\n' '== Rollback com imagem anterior conferida =='
-preparar_projeto rollback "$CAND_SEM" "exemplo/frequenciapp:main-${CAND_SEM:0:12}" "$APP_ID_SEM" "origin/sem-migracao" false 0 falhar_up
+printf '%s\n' '== Saída não zero do cliente não autoriza rollback =='
+preparar_projeto saida-cliente "$CAND_SEM" "exemplo/frequenciapp:main-${CAND_SEM:0:12}" "$APP_ID_SEM" "origin/sem-migracao" false 0 falhar_up
 PLANO=$(computar_plano)
 set +e
 SAIDA=$(aplicar_em_segundo_plano "$PLANO" 2>"$DIR_ATUAL/aplicar-erro.log")
 CODIGO=$?
 set -e
-[ "$CODIGO" -ne 0 ] || falhar 'rollback deveria recusar a subida do candidato'
+[ "$CODIGO" -ne 0 ] || falhar 'falha do cliente deveria bloquear a aplicação'
+printf '%s' "$SAIDA" | jq -e '.ok == false and .dados.estadoBloqueado == true and (.dados.rollbackExecutado // false) == false' >/dev/null ||
+  falhar "saída do cliente não pode autorizar rollback: $SAIDA $(cat "$DIR_ATUAL/aplicar-erro.log")"
+jq -e '.estado == "bloqueada" and .fase == "subida_app_iniciada"' \
+  "$DIR_ATUAL/estado/estado-atualizacao.json" >/dev/null ||
+  falhar 'a fase em voo não foi preservada no bloqueio'
+[ "$(docker_inspect_servico app '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$BASE" ] ||
+  falhar 'o app anterior não permaneceu intacto no bloqueio'
+[ "$(docker_inspect_servico worker '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$BASE" ] ||
+  falhar 'o worker anterior não permaneceu intacto no bloqueio'
+[ "$(docker_inspect_servico worker '{{.State.Health.Status}}')" = healthy ] ||
+  falhar 'o worker anterior perdeu a saúde no bloqueio'
+[ "$(consulta_db 'SELECT count(*) FROM qa_migrador_execucoes')" = 0 ] ||
+  falhar 'o bloqueio executou migrador sem migração nova'
+limpar_projeto
+
+printf '%s\n' '== Rollback com imagem anterior conferida =='
+preparar_projeto rollback "$CAND_MIG" "exemplo/frequenciapp:main-${CAND_MIG:0:12}" "$APP_ID_MIG" "origin/main" true 0 falhar_create_candidato
+PLANO=$(computar_plano)
+set +e
+SAIDA=$(aplicar_em_segundo_plano "$PLANO" 2>"$DIR_ATUAL/aplicar-erro.log")
+CODIGO=$?
+set -e
+[ "$CODIGO" -ne 0 ] || falhar 'rollback deveria recusar a criação do migrador'
 printf '%s' "$SAIDA" | jq -e '.ok == false and .dados.rollbackExecutado == true' >/dev/null ||
   falhar "rollback sem desfecho esperado: $SAIDA $(cat "$DIR_ATUAL/aplicar-erro.log")"
 jq -e '.estado == "revertida"' "$DIR_ATUAL/estado/estado-atualizacao.json" >/dev/null ||
@@ -576,6 +604,8 @@ grep -q "^COMMIT_SHA=$BASE$" "$DIR_ATUAL/repo/app.env" ||
 [ ! -e "$DIR_ATUAL/estado/estado.json" ] || falhar 'rollback manteve estado.json criado pela transação'
 [ "$(consulta_db 'SELECT count(*) FROM qa_migrador_execucoes')" = 0 ] ||
   falhar 'rollback executou migrador sem migração nova'
+[ "$(docker ps -a --format '{{.Names}}' | awk '$1 ~ /^frequenciapp-migrador-/ { n++ } END { print n + 0 }')" = 0 ] ||
+  falhar 'o rollback deixou tarefa de migração criada'
 limpar_projeto
 
 printf '%s\n' '== Interrupção durante a migração sem repetir o migrador =='
