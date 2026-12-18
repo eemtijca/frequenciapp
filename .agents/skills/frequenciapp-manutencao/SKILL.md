@@ -142,11 +142,12 @@ journal antes de qualquer troca, revalida as imagens preparadas e a
 configuração renderizada, usa uma tarefa avulsa de migração quando há
 migrações novas e sobe app e worker esperado com `--no-build --pull never`,
 registrando a fase de subida antes de cada `up` de app, worker e rollback.
-Erro inconclusivo mantém a fase em voo; a prova de término admitida na
-recuperação fica preservada no journal. Falha antes do início faz rollback
-comprovado de imagem, saúde, ledger e configuração persistente; falha depois
-do início bloqueia com `estado_incerto` sem rollback e preserva backup e
-journal. `atualizar automatico` é o comando do cron, respeita `habilitada`,
+Erro sem desfecho observado mantém a fase em voo; o retorno de erro só
+autoriza rollback depois de comprovar que nenhum candidato iniciou e que a
+pilha anterior ficou íntegra. A prova de término admitida na recuperação fica
+preservada no journal. Falha antes do início faz rollback comprovado de
+imagem, saúde, ledger e configuração persistente; falha depois do início
+bloqueia com `estado_incerto` sem rollback e preserva backup e journal. `atualizar automatico` é o comando do cron, respeita `habilitada`,
 `permitirMigracoes`, qualificação, manutenção desatualizada e bloqueio, nunca
 qualifica sozinho e retém ancestralidade ou intervalo não comprovado antes de
 qualquer `fetch`, sem preparar outra ponta. `atualizar conciliar` exige

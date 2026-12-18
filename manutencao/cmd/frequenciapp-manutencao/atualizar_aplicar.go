@@ -806,6 +806,68 @@ func (a *aplicacaoAtualizacao) bloquear(motivo, mensagem string, erro error) (re
 	return resposta{}, f
 }
 
+func (a *aplicacaoAtualizacao) containerCorrespondeAlvo(container *infoContainerDetalhado) bool {
+	if container.Revisao == a.plano.Alvo.Revisao {
+		return true
+	}
+	if container.ImageID == a.plano.Alvo.Imagem.Identidade {
+		return true
+	}
+	return container.Imagem != "" && container.Imagem == referenciaExataAlvo(a.plano.Alvo.Imagem)
+}
+
+func (a *aplicacaoAtualizacao) provarNaoInicioCandidato() bool {
+	if a.reg.MigracaoTarefa != "" {
+		tarefa, existe, err := a.cfg.inspecionarTarefaMigracao(a.ctx, a.ex, a.reg.MigracaoTarefa)
+		if err != nil || !existe {
+			return false
+		}
+		if !tarefaCriadaSemInicio(tarefa) || tarefa.RestartPolicy != "no" {
+			return false
+		}
+		if err := a.cfg.conferirImagemPorID(a.ctx, a.ex, tarefa.ImageID, a.reg.Candidato.Imagem); err != nil {
+			return false
+		}
+	}
+	servicos := []string{a.servicoApp}
+	if a.plano.WorkerEsperado {
+		servicos = append(servicos, servicoWorkerAtualizacao)
+	}
+	for _, servico := range servicos {
+		ids, err := a.cfg.idsServicoTodos(a.ctx, a.ex, servico)
+		if err != nil || len(ids) == 0 {
+			return false
+		}
+		for _, id := range ids {
+			container, err := a.cfg.inspecionarContainerDetalhado(a.ctx, a.ex, id)
+			if err != nil {
+				return false
+			}
+			if container.Labels[rotuloProjetoCompose] != a.cfg.Projeto || container.Labels[rotuloServicoCompose] != servico {
+				return false
+			}
+			if a.containerCorrespondeAlvo(container) {
+				if err := a.cfg.conferirImagemContainer(a.ctx, a.ex, container, a.reg.Candidato.Imagem); err != nil {
+					return false
+				}
+				if container.Running {
+					return false
+				}
+				instante, ok := instanteInicio(container.StartedAt)
+				if !ok || !instante.IsZero() {
+					return false
+				}
+				continue
+			}
+			if container.Revisao == a.plano.Atual.Revisao && container.ImageID == a.plano.Atual.ImagemID {
+				continue
+			}
+			return false
+		}
+	}
+	return true
+}
+
 func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, plano *planoAtualizacao, contexto *contextoAtualizacao, permitirMigracoes bool, erros io.Writer, origem string) (resposta, error) {
 	if plano.SemMudanca {
 		comando := "atualizar aplicar"
@@ -1032,6 +1094,12 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 	}
 	if err := cfg.subirServicoAlvo(ctx, ex, extras, servicoApp); err != nil {
 		if comandoNaoIniciado(err) {
+			if erroFase := aplicacao.registrarFaseSubida(faseSubidaAppNaoIniciada); erroFase != nil {
+				return aplicacao.bloquear("falha_journal", "Não foi possível registrar a falha anterior ao início da subida da aplicação no journal.", erroFase)
+			}
+			return aplicacao.rollback("falha_subida", "", err)
+		}
+		if comandoTerminou(err) && aplicacao.provarNaoInicioCandidato() {
 			if erroFase := aplicacao.registrarFaseSubida(faseSubidaAppNaoIniciada); erroFase != nil {
 				return aplicacao.bloquear("falha_journal", "Não foi possível registrar a falha anterior ao início da subida da aplicação no journal.", erroFase)
 			}

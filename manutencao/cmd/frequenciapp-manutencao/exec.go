@@ -95,7 +95,12 @@ func (e executorReal) Executar(ctx context.Context, c Comando) error {
 	}
 	espera.Wait()
 	if err != nil {
-		return &erroExecucao{nome: c.Nome, err: err, semInicio: cmd.Process == nil}
+		concluido := false
+		if ctx.Err() == nil {
+			var erroSaida *exec.ExitError
+			concluido = errors.As(err, &erroSaida) && erroSaida.ProcessState != nil && erroSaida.ProcessState.Exited()
+		}
+		return &erroExecucao{nome: c.Nome, err: err, semInicio: cmd.Process == nil, concluido: concluido}
 	}
 	return nil
 }
@@ -130,6 +135,7 @@ type erroExecucao struct {
 	nome      string
 	err       error
 	semInicio bool
+	concluido bool
 }
 
 func (e *erroExecucao) Error() string {
@@ -143,6 +149,11 @@ func (e *erroExecucao) Unwrap() error {
 func comandoNaoIniciado(err error) bool {
 	var exec *erroExecucao
 	return errors.As(err, &exec) && exec.semInicio
+}
+
+func comandoTerminou(err error) bool {
+	var exec *erroExecucao
+	return errors.As(err, &exec) && exec.concluido
 }
 
 type processoReal struct {

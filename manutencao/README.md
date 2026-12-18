@@ -303,8 +303,10 @@ Se a falha ocorrer antes de a tarefa ou o candidato iniciarem, o comando
 restaura a referência anterior, sobe a imagem anterior e registra o desfecho
 `revertida`; se não houver efeito externo, registra `revertida` sem rollback.
 O journal registra a intenção antes de cada `up` de app, worker e rollback. Um
-erro inconclusivo mantém a fase em voo e bloqueia; só a prova de que o
-processo não foi despachado permite o rollback imediato, e a prova de
+erro sem desfecho observado mantém a fase em voo e bloqueia; o rollback
+imediato só ocorre quando o processo não foi despachado ou, depois de um
+retorno de erro observado do processo, a inspeção pós-término comprova que
+nenhum candidato iniciou e a pilha anterior permanece íntegra. A prova de
 partida e término aceita na recuperação fica preservada no journal para
 fechar também o extremo anterior. O rollback só fecha depois de conferir
 imagem e ID, saúde do app e do worker esperado, ledger anterior e a
