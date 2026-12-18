@@ -704,8 +704,75 @@ func (a *aplicacaoAtualizacao) registrarFaseSubida(fase string) error {
 	return nil
 }
 
+func (c *config) capturarInstanciasServico(ctx context.Context, ex Executor, servico string) ([]instanciaSubida, error) {
+	ids, err := c.idsServicoTodos(ctx, ex, servico)
+	if err != nil {
+		return nil, err
+	}
+	instancias := make([]instanciaSubida, 0, len(ids))
+	for _, id := range ids {
+		container, err := c.inspecionarContainerDetalhado(ctx, ex, id)
+		if err != nil {
+			return nil, err
+		}
+		if container.ID != id {
+			return nil, novaFalha(codigoOperacional, "falha_imagem", "A inspeção do contêiner do serviço devolveu uma identidade divergente.")
+		}
+		instancias = append(instancias, instanciaSubida{ID: id, StartedAt: container.StartedAt})
+	}
+	return instancias, nil
+}
+
+func (a *aplicacaoAtualizacao) registrarFaseSubidaInicio(servico, fase string) error {
+	instancias, err := a.cfg.capturarInstanciasServico(a.ctx, a.ex, servico)
+	if err != nil {
+		return err
+	}
+	faseAnterior := a.reg.Fase
+	atualizadoEmAnterior := a.reg.AtualizadoEm
+	subidaAnterior := a.reg.Subida
+	agora := agoraUTC()
+	a.reg.Fase = fase
+	a.reg.AtualizadoEm = agora
+	a.reg.Subida = &evidenciaSubida{Servico: servico, IniciadaEm: agora, Instancias: instancias}
+	if err := gravarRegistroAtualizacao(caminhoTransacaoAtualizacao(a.cfg), a.reg, true); err != nil {
+		a.reg.Fase = faseAnterior
+		a.reg.AtualizadoEm = atualizadoEmAnterior
+		a.reg.Subida = subidaAnterior
+		return err
+	}
+	return nil
+}
+
+// A instância atual só comprova a partida pendente quando não é a mesma
+// instância registrada antes do despacho e tem início não zero.
+func evidenciaSubidaComprovaPartida(reg *registroAtualizacao, servico string, container *infoContainerDetalhado) bool {
+	if reg == nil || reg.Subida == nil || reg.Subida.Servico != servico || container == nil {
+		return false
+	}
+	inicio := strings.TrimSpace(container.StartedAt)
+	if inicio == "" {
+		return false
+	}
+	instante, ok := instanteInicio(inicio)
+	if !ok || instante.IsZero() {
+		return false
+	}
+	for _, anterior := range reg.Subida.Instancias {
+		if anterior.ID == container.ID && strings.TrimSpace(anterior.StartedAt) == inicio {
+			return false
+		}
+	}
+	return true
+}
+
 func (a *aplicacaoAtualizacao) semEfeito(motivo, mensagem string, erro error) (resposta, error) {
 	a.reg.Fase = "sem_efeito"
+	if a.reg.MigracaoTarefa != "" {
+		// O migrador não foi despachado: a ausência da tarefa não pode ser
+		// confundida com uma partida cujo término é desconhecido.
+		a.reg.MigradorNaoDespachado = true
+	}
 	if a.parouServico || a.estadoLauncherAberto {
 		return a.rollback(motivo, mensagem, erro)
 	}
@@ -740,7 +807,7 @@ func (a *aplicacaoAtualizacao) rollback(motivo, mensagem string, erroOriginal er
 		a.estadoLauncherAberto = false
 	}
 	extrasAntigos := a.cfg.extrasImagem(a.plano.Atual.Imagem, a.plano.Atual.ImagemBackup, a.plano.Atual.Revisao)
-	if err := a.registrarFaseSubida(faseRollbackAppIniciada); err != nil {
+	if err := a.registrarFaseSubidaInicio(a.servicoApp, faseRollbackAppIniciada); err != nil {
 		return a.bloquear("falha_journal", "Não foi possível registrar o início da subida anterior no journal.", err)
 	}
 	if err := a.cfg.subirServicoAlvo(a.ctx, a.ex, extrasAntigos, a.servicoApp); err != nil {
@@ -750,7 +817,7 @@ func (a *aplicacaoAtualizacao) rollback(motivo, mensagem string, erroOriginal er
 		return a.bloquear("falha_journal", "Não foi possível registrar a conclusão da subida anterior no journal.", err)
 	}
 	if a.plano.WorkerEsperado {
-		if err := a.registrarFaseSubida(faseRollbackWorkerIniciada); err != nil {
+		if err := a.registrarFaseSubidaInicio(servicoWorkerAtualizacao, faseRollbackWorkerIniciada); err != nil {
 			return a.bloquear("falha_journal", "Não foi possível registrar o início da subida anterior do worker no journal.", err)
 		}
 		if err := a.cfg.subirServicoAlvo(a.ctx, a.ex, extrasAntigos, servicoWorkerAtualizacao); err != nil {
@@ -804,68 +871,6 @@ func (a *aplicacaoAtualizacao) bloquear(motivo, mensagem string, erro error) (re
 		f.dados["detalhe"] = comoFalha(erro).mensagem
 	}
 	return resposta{}, f
-}
-
-func (a *aplicacaoAtualizacao) containerCorrespondeAlvo(container *infoContainerDetalhado) bool {
-	if container.Revisao == a.plano.Alvo.Revisao {
-		return true
-	}
-	if container.ImageID == a.plano.Alvo.Imagem.Identidade {
-		return true
-	}
-	return container.Imagem != "" && container.Imagem == referenciaExataAlvo(a.plano.Alvo.Imagem)
-}
-
-func (a *aplicacaoAtualizacao) provarNaoInicioCandidato() bool {
-	if a.reg.MigracaoTarefa != "" {
-		tarefa, existe, err := a.cfg.inspecionarTarefaMigracao(a.ctx, a.ex, a.reg.MigracaoTarefa)
-		if err != nil || !existe {
-			return false
-		}
-		if !tarefaCriadaSemInicio(tarefa) || tarefa.RestartPolicy != "no" {
-			return false
-		}
-		if err := a.cfg.conferirImagemPorID(a.ctx, a.ex, tarefa.ImageID, a.reg.Candidato.Imagem); err != nil {
-			return false
-		}
-	}
-	servicos := []string{a.servicoApp}
-	if a.plano.WorkerEsperado {
-		servicos = append(servicos, servicoWorkerAtualizacao)
-	}
-	for _, servico := range servicos {
-		ids, err := a.cfg.idsServicoTodos(a.ctx, a.ex, servico)
-		if err != nil || len(ids) == 0 {
-			return false
-		}
-		for _, id := range ids {
-			container, err := a.cfg.inspecionarContainerDetalhado(a.ctx, a.ex, id)
-			if err != nil {
-				return false
-			}
-			if container.Labels[rotuloProjetoCompose] != a.cfg.Projeto || container.Labels[rotuloServicoCompose] != servico {
-				return false
-			}
-			if a.containerCorrespondeAlvo(container) {
-				if err := a.cfg.conferirImagemContainer(a.ctx, a.ex, container, a.reg.Candidato.Imagem); err != nil {
-					return false
-				}
-				if container.Running {
-					return false
-				}
-				instante, ok := instanteInicio(container.StartedAt)
-				if !ok || !instante.IsZero() {
-					return false
-				}
-				continue
-			}
-			if container.Revisao == a.plano.Atual.Revisao && container.ImageID == a.plano.Atual.ImagemID {
-				continue
-			}
-			return false
-		}
-	}
-	return true
 }
 
 func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, plano *planoAtualizacao, contexto *contextoAtualizacao, permitirMigracoes bool, erros io.Writer, origem string) (resposta, error) {
@@ -1089,7 +1094,7 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 		}
 		return aplicacao.semEfeito("falha_estado", "", err)
 	}
-	if err := aplicacao.registrarFaseSubida(faseSubidaAppIniciada); err != nil {
+	if err := aplicacao.registrarFaseSubidaInicio(servicoApp, faseSubidaAppIniciada); err != nil {
 		return aplicacao.bloquear("falha_journal", "Não foi possível registrar o início da subida da aplicação no journal.", err)
 	}
 	if err := cfg.subirServicoAlvo(ctx, ex, extras, servicoApp); err != nil {
@@ -1097,11 +1102,8 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 			if erroFase := aplicacao.registrarFaseSubida(faseSubidaAppNaoIniciada); erroFase != nil {
 				return aplicacao.bloquear("falha_journal", "Não foi possível registrar a falha anterior ao início da subida da aplicação no journal.", erroFase)
 			}
-			return aplicacao.rollback("falha_subida", "", err)
-		}
-		if comandoTerminou(err) && aplicacao.provarNaoInicioCandidato() {
-			if erroFase := aplicacao.registrarFaseSubida(faseSubidaAppNaoIniciada); erroFase != nil {
-				return aplicacao.bloquear("falha_journal", "Não foi possível registrar a falha anterior ao início da subida da aplicação no journal.", erroFase)
+			if len(plano.MigracoesNovas) > 0 {
+				return aplicacao.bloquear("falha_subida", "A subida da aplicação não foi despachada após a migração; o rollback não foi executado.", err)
 			}
 			return aplicacao.rollback("falha_subida", "", err)
 		}
@@ -1114,7 +1116,7 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 		return aplicacao.bloquear("falha_imagem", "O serviço da aplicação não confirmou a imagem e a saúde da candidata.", err)
 	}
 	if plano.WorkerEsperado {
-		if err := aplicacao.registrarFaseSubida(faseSubidaWorkerIniciada); err != nil {
+		if err := aplicacao.registrarFaseSubidaInicio(servicoWorkerAtualizacao, faseSubidaWorkerIniciada); err != nil {
 			return aplicacao.bloquear("falha_journal", "Não foi possível registrar o início da subida do worker no journal.", err)
 		}
 		if err := cfg.subirServicoAlvo(ctx, ex, extras, servicoWorkerAtualizacao); err != nil {

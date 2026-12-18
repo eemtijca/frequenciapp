@@ -26,6 +26,17 @@ const (
 	estadoTransacaoRetida      = "retida"
 )
 
+type instanciaSubida struct {
+	ID        string `json:"id"`
+	StartedAt string `json:"startedAt,omitempty"`
+}
+
+type evidenciaSubida struct {
+	Servico    string            `json:"servico"`
+	IniciadaEm string            `json:"iniciadaEm"`
+	Instancias []instanciaSubida `json:"instancias"`
+}
+
 type backupTransacao struct {
 	Conjunto         string `json:"conjunto"`
 	ManifestoSha256  string `json:"manifestoSha256"`
@@ -70,6 +81,7 @@ type registroAtualizacao struct {
 	Candidato              candidatoPreparado  `json:"candidato"`
 	MigracoesNovas         []string            `json:"migracoesNovas"`
 	MigracaoTarefa         string              `json:"migracaoTarefa,omitempty"`
+	MigradorNaoDespachado  bool                `json:"migradorNaoDespachado,omitempty"`
 	WorkerEsperado         bool                `json:"workerEsperado"`
 	DestinoMigrador        destinoMigrador     `json:"destinoMigrador"`
 	LedgerAnterior         []ledgerEntrada     `json:"ledgerAnterior"`
@@ -79,6 +91,7 @@ type registroAtualizacao struct {
 	Backup                 backupTransacao     `json:"backup"`
 	Eventos                []eventoRecuperacao `json:"eventos,omitempty"`
 	Fase                   string              `json:"fase,omitempty"`
+	Subida                 *evidenciaSubida    `json:"subida,omitempty"`
 	EstadoLauncherExistia  bool                `json:"estadoLauncherExistia"`
 	EstadoLauncherAnterior []byte              `json:"estadoLauncherAnterior,omitempty"`
 	EnvComposeLinhas       map[string][]string `json:"envComposeLinhas,omitempty"`
@@ -149,6 +162,25 @@ func validarRegistroAtualizacao(reg *registroAtualizacao) error {
 	}
 	if reg.HashLogMigracao != "" && !validarSha256(reg.HashLogMigracao) {
 		return novaFalha(codigoRecusa, "formato_invalido", "O hash do log da migração é inválido.")
+	}
+	if reg.Subida != nil {
+		if !regexServico.MatchString(reg.Subida.Servico) ||
+			len(reg.Subida.Servico) > 128 {
+			return novaFalha(codigoRecusa, "formato_invalido", "O serviço da evidência de subida é inválido.")
+		}
+		if _, err := time.Parse(time.RFC3339, reg.Subida.IniciadaEm); err != nil {
+			return novaFalha(codigoRecusa, "formato_invalido", "O instante da evidência de subida é inválido.")
+		}
+		for _, instancia := range reg.Subida.Instancias {
+			if !regexSha256.MatchString(instancia.ID) {
+				return novaFalha(codigoRecusa, "formato_invalido", "A instância anterior da subida é inválida.")
+			}
+			if instancia.StartedAt != "" {
+				if _, err := time.Parse(time.RFC3339Nano, instancia.StartedAt); err != nil {
+					return novaFalha(codigoRecusa, "formato_invalido", "O início da instância anterior da subida é inválido.")
+				}
+			}
+		}
 	}
 	for _, entrada := range reg.LedgerAnterior {
 		if !regexMigracao.MatchString(entrada.Nome) || !validarSha256(entrada.Checksum) {
