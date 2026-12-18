@@ -2,12 +2,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 type executorSubidaControlada struct {
@@ -152,7 +154,7 @@ func TestProvaDePartidaPendenteDistingueInstanciaAnteriorNoRollback(t *testing.T
 	if f.motivo != "estado_incerto" {
 		t.Fatalf("instância anterior liberou a conciliação: %s", f.motivo)
 	}
-	c.ex.appStartedAt = "2026-02-01T00:00:00Z"
+	c.ex.appStartedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	resp, err := comandoAtualizarConciliar(t.Context(), c.ex, &opcoes{config: c.a.Caminho, confirmar: true}, strings.NewReader(""), io.Discard)
 	if err != nil || !resp.Ok || resp.Dados["classificacao"] != "abortada_sem_efeito" {
 		t.Fatalf("nova instância do rollback não foi reconhecida: %+v, %v", resp, err)
@@ -178,7 +180,8 @@ func TestProvaDePartidaPendenteDistingueInstanciaAnteriorNoRollback(t *testing.T
 		config: c2.a.Caminho, confirmar: true, planoHash: *c2.plano.PlanoHash,
 	}, strings.NewReader(""), io.Discard)
 	exigirFalhaTeste(t, err, codigoRecusa)
-	reg2, _, err := lerRegistroAtualizacao(caminhoEstadoAtualizacao(c2.a.CFG))
+	registro := caminhoEstadoAtualizacao(c2.a.CFG)
+	reg2, bytesAntes, err := lerRegistroAtualizacao(registro)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +201,27 @@ func TestProvaDePartidaPendenteDistingueInstanciaAnteriorNoRollback(t *testing.T
 	if err != nil || len(depois) != len(antes) {
 		t.Fatalf("backup de recuperação foi iniciado sem prova da nova instância: %v, %v", depois, err)
 	}
-	c2.ex.appStartedAt = "2026-02-01T00:00:00Z"
+	intencao, err := time.Parse(time.RFC3339, reg2.Subida.IniciadaEm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// O mesmo contêiner iniciou novamente, mas antes da intenção de rollback.
+	c2.ex.appStartedAt = intencao.Add(-time.Nanosecond).Format(time.RFC3339Nano)
+	_, err = comandoBackup(t.Context(), c2.ex, &opcoes{
+		config: c2.a.Caminho, recuperar: true, transacao: reg2.Id, confirmar: true,
+	}, strings.NewReader(""), io.Discard)
+	if f := exigirFalhaTeste(t, err, codigoRecusa); f.motivo != "estado_incerto" {
+		t.Fatalf("reinício antes da intenção deve manter o bloqueio: %s", f.motivo)
+	}
+	_, bytesDepois, err := lerRegistroAtualizacao(registro)
+	if err != nil || !bytes.Equal(bytesAntes, bytesDepois) {
+		t.Fatal("o reinício anterior à intenção alterou o registro")
+	}
+	depois, err = os.ReadDir(c2.a.CFG.DiretorioBackup)
+	if err != nil || len(depois) != len(antes) {
+		t.Fatal("o reinício anterior à intenção autorizou um backup")
+	}
+	c2.ex.appStartedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	resp, err = comandoBackup(t.Context(), c2.ex, &opcoes{
 		config: c2.a.Caminho, recuperar: true, transacao: reg2.Id, confirmar: true,
 	}, strings.NewReader(""), io.Discard)
@@ -208,6 +231,57 @@ func TestProvaDePartidaPendenteDistingueInstanciaAnteriorNoRollback(t *testing.T
 	comProva, _, err := lerRegistroAtualizacao(caminhoEstadoAtualizacao(c2.a.CFG))
 	if err != nil || comProva.Fase != faseSubidaEncerrada {
 		t.Fatalf("prova de término não preservada: %+v, %v", comProva, err)
+	}
+}
+
+type executorReinicioNaConciliacao struct {
+	*executorAtualizacaoFalso
+	novaSaude string
+	reiniciou bool
+}
+
+func (e *executorReinicioNaConciliacao) Executar(ctx context.Context, cmd Comando) error {
+	err := e.executorAtualizacaoFalso.Executar(ctx, cmd)
+	if err == nil && !e.reiniciou && cmd.Nome == "docker" && len(cmd.Args) == 4 &&
+		contemSequencia(cmd.Args, "inspect", "--format", formatoInspectContainerDetalhado) && cmd.Args[3] == e.appID {
+		// Depois da inspeção saudável, o mesmo ID passa a outra partida.
+		e.reiniciou = true
+		e.appStartedAt = time.Now().UTC().Format(time.RFC3339Nano)
+		e.appHealth = e.novaSaude
+	}
+	return err
+}
+
+func TestConciliarRecusaReinicioDepoisDaQuiescencia(t *testing.T) {
+	for _, saude := range []string{"starting", "healthy"} {
+		t.Run(saude, func(t *testing.T) {
+			c := cenarioReleaseAtualizacao(t, false)
+			c.ex.falharUpServico, c.ex.upIniciaCandidato = "app", true
+			_, err := comandoAtualizarAplicar(t.Context(), c.ex, &opcoes{
+				config: c.a.Caminho, confirmar: true, planoHash: *c.plano.PlanoHash,
+			}, strings.NewReader(""), io.Discard)
+			exigirFalhaTeste(t, err, codigoRecusa)
+			c.ex.appStartedAt = time.Now().UTC().Format(time.RFC3339Nano)
+			c.ex.appHealth = "healthy"
+			reg, antes, err := lerRegistroAtualizacao(caminhoEstadoAtualizacao(c.a.CFG))
+			if err != nil || reg.Fase != faseSubidaAppIniciada || c.ex.revisaoAtual != c.candidato {
+				t.Fatalf("a fixture não chegou à candidata em voo: %v", err)
+			}
+			exec := &executorReinicioNaConciliacao{executorAtualizacaoFalso: c.ex, novaSaude: saude}
+			_, err = comandoAtualizarConciliar(t.Context(), exec, &opcoes{
+				config: c.a.Caminho, confirmar: true,
+			}, strings.NewReader(""), io.Discard)
+			if !exec.reiniciou {
+				t.Fatal("a fixture não trocou a partida durante a conciliação")
+			}
+			if f := exigirFalhaTeste(t, err, codigoRecusa); f.motivo != "estado_incerto" {
+				t.Fatalf("partida depois da quiescência não pode liberar a conciliação: %s", f.motivo)
+			}
+			_, depois, err := lerRegistroAtualizacao(caminhoEstadoAtualizacao(c.a.CFG))
+			if err != nil || !bytes.Equal(antes, depois) {
+				t.Fatal("a conciliação alterou o registro sem evidência da partida atual")
+			}
+		})
 	}
 }
 

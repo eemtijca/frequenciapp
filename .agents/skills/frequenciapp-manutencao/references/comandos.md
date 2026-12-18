@@ -214,9 +214,10 @@ cópia local do backup. Exige ainda o banco restaurado em uso no OID observado
 com imagem, worker, ledger e configuração persistente compatíveis; restore só
 em scratch, backup posterior ao restore, conjunto não autorizado ou evidência
 divergente mantém o bloqueio. Fases de subida e rollback em voo mantêm o
-bloqueio até a prova de término em uma instância diferente da registrada antes
-do despacho e com início comprovado; a prova fica preservada no journal como
-`subida_encerrada`. A classificação, as evidências e a prova só são gravadas
+bloqueio até a prova de término em uma partida distinta da registrada antes
+do despacho e iniciada depois da intenção. Na conciliação, essa mesma partida
+deve estar saudável e preceder a conferência do banco. A prova fica preservada
+no journal como `subida_encerrada`. A classificação, as evidências e a prova só são gravadas
 depois de `--confirmar` ou `SIM`; recusa por confirmação ausente não altera o
 registro. A ausência de tarefa migradora só deixa de manter
 `migracao_em_andamento` quando o journal comprova `migradorNaoDespachado`. Os

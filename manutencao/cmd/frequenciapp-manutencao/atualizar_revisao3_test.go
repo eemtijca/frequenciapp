@@ -161,7 +161,6 @@ func TestProvaDeTerminoPersistidaPermiteConciliarExtremoAnteriorRecuperado(t *te
 		t.Fatal(err)
 	}
 	c.ex.appParado = true
-	c.ex.appStartedAt = "2026-12-18T00:00:00Z"
 	resp, err := comandoBackup(t.Context(), c.ex, &opcoes{
 		config: c.a.Caminho, recuperar: true, transacao: reg.Id, confirmar: true,
 	}, strings.NewReader(""), io.Discard)

@@ -360,10 +360,13 @@ persistente da candidata com `COMMIT_SHA`) ou `recuperada`. O estágio de
 subida é gravado no journal antes de cada `up` de app, worker e rollback,
 com o serviço e as instâncias existentes antes do despacho; enquanto a
 subida estiver em voo, backup de recuperação, restauração em scratch e
-conciliação só prosseguem com prova de término do contêiner do alvo em uma
-instância diferente da registrada antes do despacho, ou com o extremo
-saudável correspondente já em uso nessa nova instância. A prova admitida é
-preservada no journal, e a classificação com suas evidências só é gravada
+conciliação só prosseguem com prova de que o contêiner do alvo está em uma
+partida distinta da capturada e iniciada depois da intenção. Para registros
+sem fração de segundo, partidas no mesmo segundo não comprovam essa ordem.
+Na conciliação, essa mesma partida deve estar saudável e já ter iniciado
+quando o ledger e a quiescência foram conferidos. Se houve outra partida,
+repita a conciliação. A prova admitida é preservada no journal, e a
+classificação com suas evidências só é gravada
 depois de `--confirmar` ou `SIM`; a recusa por confirmação ausente não altera
 o registro. A recuperação só fecha com o backup
 de recuperação conferido anterior ao evento de restauração e com os eventos

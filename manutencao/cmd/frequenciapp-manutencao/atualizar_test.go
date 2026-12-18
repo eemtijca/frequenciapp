@@ -14,6 +14,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 )
 
 type imagemFalsa struct {
@@ -469,14 +470,14 @@ func (e *executorAtualizacaoFalso) marcarServicoSubido(servico string, c Comando
 		e.imagemIDAtual = imagemID
 		e.imagemRefAtual = appRef
 		e.appParado = false
-		e.appStartedAt = "2026-12-18T00:00:00Z"
+		e.appStartedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	} else if servico == "worker" {
 		e.workerAtivo = true
 		e.workerParado = false
 		e.workerRevisao = revisao
 		e.workerImagemID = imagemID
 		e.workerImagemRef = appRef
-		e.workerStartedAt = "2026-12-18T00:00:00Z"
+		e.workerStartedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	}
 }
 func indexDe(args []string, valor string) int {

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const sqlQuiescenciaConciliacao = `SELECT json_build_object(
@@ -518,7 +519,7 @@ func (c *config) conferirSubidaEncerradaParaRecuperacao(ctx context.Context, ex 
 		if err != nil {
 			return falhaComDica(codigoRecusa, "estado_incerto", "Não foi possível comprovar o contêiner do serviço "+servico+" após a subida despachada; o bloqueio permanece.", "Confira o contêiner e repita.")
 		}
-		if container.Labels[rotuloProjetoCompose] != c.Projeto || container.Labels[rotuloServicoCompose] != servico {
+		if container.ID != ids[0] || container.Labels[rotuloProjetoCompose] != c.Projeto || container.Labels[rotuloServicoCompose] != servico {
 			return falhaComDica(codigoRecusa, "estado_incerto", "O contêiner do serviço "+servico+" não pertence ao projeto configurado após a subida despachada; o bloqueio permanece.", "Preserve o estado e inspecione o daemon.")
 		}
 		if container.Running {
@@ -534,8 +535,10 @@ func (c *config) conferirSubidaEncerradaParaRecuperacao(ctx context.Context, ex 
 		if !ok || instante.IsZero() {
 			return falhaComDica(codigoRecusa, "estado_incerto", "A subida foi despachada e o contêiner do serviço "+servico+" continua criado sem início comprovado; o bloqueio permanece.", "Aguarde o término da subida ou comprove o estado antes de recuperar.")
 		}
-		if servico == pendente && !evidenciaSubidaComprovaPartida(reg, servico, container) {
-			return falhaComDica(codigoRecusa, "estado_incerto", "A subida foi despachada e o contêiner do serviço "+servico+" ainda é a instância anterior ao registro; o bloqueio permanece.", "Aguarde o término da subida e comprove a nova instância antes de recuperar.")
+		if servico == pendente {
+			if _, ok := inicioComprovadoDaSubida(reg, servico, container); !ok {
+				return falhaComDica(codigoRecusa, "estado_incerto", "A subida foi despachada e o serviço "+servico+" não tem partida comprovada após a intenção; o bloqueio permanece.", "Aguarde o término da subida e comprove a nova instância antes de recuperar.")
+			}
 		}
 	}
 	return nil
@@ -555,7 +558,8 @@ func servicoPendenteDaSubida(c *config, reg *registroAtualizacao) (string, image
 	return "", imagemPreparada{}, ""
 }
 
-func (c *config) conferirInstanciaSubidaEmExecucao(ctx context.Context, ex Executor, reg *registroAtualizacao, servico string, alvo imagemPreparada, revisao string) error {
+func (c *config) conferirInstanciaSubidaEmExecucao(ctx context.Context, ex Executor, reg *registroAtualizacao, observacaoBancoDesde time.Time) error {
+	servico, alvo, revisao := servicoPendenteDaSubida(c, reg)
 	if servico == "" {
 		return falhaComDica(codigoRecusa, "estado_incerto", "A subida pendente não identifica um serviço verificável; o bloqueio permanece.", "Preserve o estado e inspecione o daemon.")
 	}
@@ -570,7 +574,7 @@ func (c *config) conferirInstanciaSubidaEmExecucao(ctx context.Context, ex Execu
 	if err != nil {
 		return falhaComDica(codigoRecusa, "estado_incerto", "Não foi possível comprovar o contêiner do serviço "+servico+" após a subida pendente; o bloqueio permanece.", "Confira o contêiner e repita.")
 	}
-	if container.Labels[rotuloProjetoCompose] != c.Projeto || container.Labels[rotuloServicoCompose] != servico || !container.Running {
+	if container.ID != ids[0] || container.Labels[rotuloProjetoCompose] != c.Projeto || container.Labels[rotuloServicoCompose] != servico || !container.Running {
 		return falhaComDica(codigoRecusa, "estado_incerto", "O contêiner do serviço "+servico+" não pertence ao projeto configurado após a subida pendente; o bloqueio permanece.", "Preserve o estado e inspecione o daemon.")
 	}
 	if !c.containerCorrespondeImagem(container, alvo, revisao) {
@@ -579,8 +583,12 @@ func (c *config) conferirInstanciaSubidaEmExecucao(ctx context.Context, ex Execu
 	if err := c.conferirImagemPorID(ctx, ex, container.ImageID, alvo); err != nil {
 		return falhaComDica(codigoRecusa, "estado_incerto", "A imagem do contêiner do serviço "+servico+" não foi confirmada após a subida pendente; o bloqueio permanece.", "Confira a imagem e repita.")
 	}
-	if !evidenciaSubidaComprovaPartida(reg, servico, container) {
-		return falhaComDica(codigoRecusa, "estado_incerto", "O contêiner do serviço "+servico+" ainda é a instância anterior ao registro da subida pendente; o bloqueio permanece.", "Aguarde o término comprovado da subida e repita a conciliação.")
+	inicio, ok := inicioComprovadoDaSubida(reg, servico, container)
+	if !ok {
+		return falhaComDica(codigoRecusa, "estado_incerto", "O serviço "+servico+" não tem partida comprovada após a intenção; o bloqueio permanece.", "Aguarde o término comprovado da subida e repita a conciliação.")
+	}
+	if container.Health != "healthy" || !inicio.Before(observacaoBancoDesde) {
+		return falhaComDica(codigoRecusa, "estado_incerto", "A partida observada não está saudável ou mudou desde a observação do banco; o bloqueio permanece.", "Aguarde a saúde do serviço e repita a conciliação para conferir o banco novamente.")
 	}
 	return nil
 }
@@ -688,6 +696,8 @@ func comandoAtualizarConciliar(ctx context.Context, ex Executor, op *opcoes, ent
 		}
 		return resposta{}, falhaComDica(codigoRecusa, "migracao_em_andamento", "A tarefa de migração da transação ainda está em andamento ("+status+"); o bloqueio permanece.", "Aguarde o término comprovado da tarefa e repita.")
 	}
+	// Ledger e quiescência precisam ter sido observados já na partida usada como prova.
+	observacaoBancoDesde := time.Now()
 	ledgerAtual, _, err := cfg.consultarLedgerVivo(ctx, ex)
 	if err != nil {
 		return resposta{}, falhaComDica(codigoRecusa, "estado_incerto", "Não foi possível ler o histórico vivo do banco; o bloqueio permanece.", "Confira o serviço do banco e repita.")
@@ -785,8 +795,7 @@ func comandoAtualizarConciliar(ctx context.Context, ex Executor, op *opcoes, ent
 		if !prova {
 			return resposta{}, falhaComDica(codigoRecusa, "estado_incerto", "A subida já foi despachada e não há prova de término compatível com o destino; o bloqueio permanece.", "Aguarde o término comprovado da subida e repita a conciliação.")
 		}
-		servico, alvo, revisao := servicoPendenteDaSubida(cfg, reg)
-		if err := cfg.conferirInstanciaSubidaEmExecucao(ctx, ex, reg, servico, alvo, revisao); err != nil {
+		if err := cfg.conferirInstanciaSubidaEmExecucao(ctx, ex, reg, observacaoBancoDesde); err != nil {
 			return resposta{}, err
 		}
 		provaSubidaPendente = true
@@ -825,6 +834,11 @@ func comandoAtualizarConciliar(ctx context.Context, ex Executor, op *opcoes, ent
 		}
 		if !confirmado {
 			return resposta{}, novaFalha(codigoUso, "confirmacao_ausente", "A conciliação não foi autorizada.")
+		}
+		if provaSubidaPendente {
+			if err := cfg.conferirInstanciaSubidaEmExecucao(ctx, ex, reg, observacaoBancoDesde); err != nil {
+				return resposta{}, err
+			}
 		}
 	}
 	reg.Decisao = classificacao

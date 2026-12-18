@@ -140,9 +140,8 @@ func TestSubidaComInicioComprovadoPermiteRecuperacao(t *testing.T) {
 	if err := gravarRegistroAtualizacao(caminhoEstadoAtualizacao(c.a.CFG), reg, true); err != nil {
 		t.Fatal(err)
 	}
+	// Para a recuperação, a candidata iniciada pelo up dublado já está parada.
 	c.ex.appParado = true
-	// A candidata tem StartedAt real, provando que a partida ocorreu e terminou.
-	c.ex.appStartedAt = "2026-12-18T00:00:00Z"
 	resp, err := comandoBackup(t.Context(), c.ex, &opcoes{
 		config: c.a.Caminho, recuperar: true, transacao: reg.Id, confirmar: true,
 	}, strings.NewReader(""), io.Discard)

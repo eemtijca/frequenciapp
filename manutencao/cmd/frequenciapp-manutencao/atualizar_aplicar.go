@@ -731,7 +731,7 @@ func (a *aplicacaoAtualizacao) registrarFaseSubidaInicio(servico, fase string) e
 	faseAnterior := a.reg.Fase
 	atualizadoEmAnterior := a.reg.AtualizadoEm
 	subidaAnterior := a.reg.Subida
-	agora := agoraUTC()
+	agora := time.Now().UTC().Format(time.RFC3339Nano)
 	a.reg.Fase = fase
 	a.reg.AtualizadoEm = agora
 	a.reg.Subida = &evidenciaSubida{Servico: servico, IniciadaEm: agora, Instancias: instancias}
@@ -744,26 +744,31 @@ func (a *aplicacaoAtualizacao) registrarFaseSubidaInicio(servico, fase string) e
 	return nil
 }
 
-// A instância atual só comprova a partida pendente quando não é a mesma
-// instância registrada antes do despacho e tem início não zero.
-func evidenciaSubidaComprovaPartida(reg *registroAtualizacao, servico string, container *infoContainerDetalhado) bool {
+// A partida precisa ser posterior à intenção e distinta da instância capturada.
+func inicioComprovadoDaSubida(reg *registroAtualizacao, servico string, container *infoContainerDetalhado) (time.Time, bool) {
 	if reg == nil || reg.Subida == nil || reg.Subida.Servico != servico || container == nil {
-		return false
+		return time.Time{}, false
 	}
-	inicio := strings.TrimSpace(container.StartedAt)
-	if inicio == "" {
-		return false
+	intencao, ok := instanteInicio(reg.Subida.IniciadaEm)
+	if !ok || intencao.IsZero() {
+		return time.Time{}, false
 	}
-	instante, ok := instanteInicio(inicio)
-	if !ok || instante.IsZero() {
-		return false
+	if intencao.Nanosecond() == 0 {
+		// Registros sem fração não permitem ordenar eventos no mesmo segundo.
+		intencao = intencao.Add(time.Second - time.Nanosecond)
+	}
+	inicio, ok := instanteInicio(container.StartedAt)
+	if !ok || !inicio.After(intencao) {
+		return time.Time{}, false
 	}
 	for _, anterior := range reg.Subida.Instancias {
-		if anterior.ID == container.ID && strings.TrimSpace(anterior.StartedAt) == inicio {
-			return false
+		if anterior.ID == container.ID {
+			if inicioAnterior, ok := instanteInicio(anterior.StartedAt); ok && !inicio.After(inicioAnterior) {
+				return time.Time{}, false
+			}
 		}
 	}
-	return true
+	return inicio, true
 }
 
 func (a *aplicacaoAtualizacao) semEfeito(motivo, mensagem string, erro error) (resposta, error) {

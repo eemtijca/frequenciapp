@@ -148,8 +148,8 @@ rollback imediato só ocorre quando o processo não foi despachado e o migrador
 e o candidato não iniciaram. A saída do cliente não prova o resultado no
 daemon. Após a migração ter iniciado não há rollback: backup, referência
 persistente e journal são preservados. A prova de término admitida na
-recuperação exige instância diferente da registrada antes do despacho e fica
-preservada no journal como `subida_encerrada`. Falha antes do início faz
+recuperação exige partida distinta da registrada antes do despacho e posterior
+à intenção; a prova fica no journal como `subida_encerrada`. Falha antes do início faz
 rollback comprovado de imagem, saúde, ledger e configuração persistente; falha
 depois do início bloqueia com `estado_incerto` sem rollback e preserva backup e
 journal. `atualizar automatico` é o comando do cron, respeita `habilitada`,
@@ -159,8 +159,8 @@ qualquer `fetch`, sem preparar outra ponta. `atualizar conciliar` exige
 `MIGRAR_NA_PARTIDA=false` no Compose efetivo e só libera depois de demonstrar
 ausência de tarefa ou migração em andamento, ledger concluído, banco
 quiescente, backup íntegro, configuração persistente coerente e classificação
-fechada; em subida despachada, exige prova de uma nova instância do alvo ou
-candidata saudável nessa instância, e só grava o resultado e a prova depois de
+fechada; em subida despachada, exige que a partida comprovada esteja saudável
+e já estivesse em execução quando o banco foi conferido. Só grava a prova e o resultado depois de
 `--confirmar` ou `SIM`. `recuperada` exige o backup de recuperação conferido antes do
 evento de restauração e a restauração vinculada ao conjunto pré-atualização ou
 ao backup autorizado, com o hash real, o membro e o banco restaurado em uso no
