@@ -55,6 +55,7 @@ type executorAtualizacaoFalso struct {
 	redeRespostaPerdida   bool
 	falhaRemocaoRede      bool
 	removerImagemAposBase string
+	servicoAppFalso       string
 }
 
 func novoExecutorAtualizacaoFalso() *executorAtualizacaoFalso {
@@ -205,7 +206,7 @@ func (e *executorAtualizacaoFalso) executarComposeFalso(c Comando) error {
 		switch servico {
 		case "db":
 			id = e.dbID
-		case "app":
+		case e.servicoAppEfetivo():
 			id = e.appID
 		case "worker":
 			if e.workerAtivo {
@@ -435,7 +436,7 @@ func (e *executorAtualizacaoFalso) executarInspectContainerFalso(c Comando) erro
 		}
 		return nil
 	}
-	servico := "app"
+	servico := e.servicoAppEfetivo()
 	revisao := e.revisaoAtual
 	imagemID := e.imagemIDAtual
 	if id == e.workerID {
@@ -452,6 +453,13 @@ func (e *executorAtualizacaoFalso) executarInspectContainerFalso(c Comando) erro
 	env := []string{"COMMIT_SHA=" + revisao}
 	envJSON, _ := json.Marshal(env)
 	return escreverSaida(c, id+"\n"+imagemID+"\n"+e.imagemRefAtual+"\ntrue\n"+string(labelsJSON)+"\n"+string(envJSON)+"\n")
+}
+
+func (e *executorAtualizacaoFalso) servicoAppEfetivo() string {
+	if e.servicoAppFalso != "" {
+		return e.servicoAppFalso
+	}
+	return "app"
 }
 
 func (e *executorAtualizacaoFalso) comandosCom(substring string) []Comando {
@@ -1095,6 +1103,9 @@ func TestPreparoGitOperaComoContaOperacional(t *testing.T) {
 		if _, err := prepararFetchReferencias(context.Background(), cfgInvalida); err == nil {
 			t.Fatal("escrita com metadados Git de outra conta foi aceita")
 		}
+		if _, err := resolverRevisaoAlvo(context.Background(), cfgInvalida); err == nil {
+			t.Fatal("descoberta aceitou metadados Git de outra conta")
+		}
 		if _, err := os.Lstat(fetched); !os.IsNotExist(err) {
 			t.Fatalf("escrita recusada deixou FETCH_HEAD: %v", err)
 		}
@@ -1422,6 +1433,47 @@ func TestPlanoUsaServicoBackupEfetivoDosEnvFiles(t *testing.T) {
 	plano := planoDeRespostaTeste(t, resp)
 	if plano.Atual.ImagemBackup != "exemplo/backup-planilhas:escola" || plano.Atual.ImagemBackupID != idEscola {
 		t.Fatalf("serviço efetivo de backup não observado: %+v", plano.Atual)
+	}
+}
+
+func TestPlanoUsaServicoAppEfetivoDosEnvFiles(t *testing.T) {
+	a := criarAmbienteTeste(t)
+	base, _ := prepararRepoAtualizacao(t, a, "20261216000000_base")
+	fixarRevisaoTeste(t, base)
+	candidato := criarCommitCandidato(t, a.Dir, "app.txt", "nova\n", "20261217000000_nova")
+	gitTeste(t, a.Dir, "tag", "v1.0.0", candidato)
+	gitTeste(t, a.Dir, "push", "origin", "main", "--tags")
+	gitTeste(t, a.Dir, "fetch", "origin")
+	configurarReleaseTeste(t, a, "ultima")
+	escreverTeste(t, a.CFG.ArquivoEnvCompose, "SERVIDOR_SERVICO_APP=portal-app\n", 0o600)
+	escreverTeste(t, a.CFG.ArquivoEnvOperacao, "SERVIDOR_SERVICO_APP=portal-escola\n", 0o600)
+	t.Setenv("SERVIDOR_SERVICO_APP", "portal-processo")
+	t.Setenv("ESTADO_DIR", t.TempDir())
+	t.Setenv("APP_IMAGEM_BACKUP", "")
+	ex := novoExecutorAtualizacaoFalso()
+	ex.servicoAppFalso = "portal-escola"
+	ex.revisaoAtual = base
+	ex.imagemRefAtual = "exemplo/frequenciapp:main-atual"
+	ex.ledgerVivo = []ledgerEntrada{{Nome: "20261216000000_base", Checksum: hashBytes([]byte("SELECT 1;\n")), Concluida: true}}
+	ex.digests["exemplo/frequenciapp:1.0.0"] = "sha256:" + strings.Repeat("1", 64)
+	ex.digests["exemplo/frequenciapp-backup:1.0.0"] = "sha256:" + strings.Repeat("2", 64)
+	ex.composicaoJSON = `{"name":"frequenciapp-teste","services":{"db":{"image":"postgres:17-alpine"},"portal-escola":{"image":"exemplo/frequenciapp:main-atual","environment":{"MIGRAR_NA_PARTIDA":"false","DIRECT_URL":"postgresql://frequencia:senha@db:5432/frequencia?schema=public"}}}}`
+	resp, err := comandoAtualizarPlano(t.Context(), ex, &opcoes{config: a.Caminho})
+	if err != nil {
+		t.Fatalf("plano com serviço efetivo da aplicação: %v", err)
+	}
+	plano := planoDeRespostaTeste(t, resp)
+	if plano.Atual.Revisao != base || plano.MigracaoNaPartidaPersistente != "false" || !plano.DestinoMigracaoConferido {
+		t.Fatalf("dados do serviço efetivo da aplicação não lidos: %+v", plano)
+	}
+	agora := ""
+	for _, chamada := range ex.comandosCom("ps -q") {
+		if len(chamada.Args) > 0 && chamada.Args[len(chamada.Args)-1] == "portal-escola" {
+			agora = "portal-escola"
+		}
+	}
+	if agora != "portal-escola" {
+		t.Fatal("plano não consultou o serviço efetivo da aplicação")
 	}
 }
 

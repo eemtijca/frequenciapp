@@ -132,11 +132,8 @@ func credencialOperacionalGit(diretorio string) (*syscall.Credential, bool) {
 	return credencial, true
 }
 
-func executarGit(ctx context.Context, diretorio string, credencial *syscall.Credential, safeDirectory bool, args ...string) resultadoGit {
-	argumentos := make([]string, 0, len(args)+4)
-	if safeDirectory {
-		argumentos = append(argumentos, "-c", "safe.directory="+diretorio)
-	}
+func executarGit(ctx context.Context, diretorio string, credencial *syscall.Credential, args ...string) resultadoGit {
+	argumentos := make([]string, 0, len(args)+2)
 	argumentos = append(argumentos, "-C", diretorio)
 	argumentos = append(argumentos, args...)
 	comando := exec.CommandContext(ctx, "git", argumentos...)
@@ -163,10 +160,10 @@ func executarGit(ctx context.Context, diretorio string, credencial *syscall.Cred
 
 func rodarGit(ctx context.Context, diretorio string, args ...string) resultadoGit {
 	credencial, err := confirmarIdentidadeGit(diretorio)
-	if err == nil {
-		return executarGit(ctx, diretorio, credencial, false, args...)
+	if err != nil {
+		return resultadoGit{err: err, codigo: codigoOperacional}
 	}
-	return executarGit(ctx, diretorio, nil, true, args...)
+	return executarGit(ctx, diretorio, credencial, args...)
 }
 
 func rodarGitEscrita(ctx context.Context, diretorio string, args ...string) (resultadoGit, error) {
@@ -174,12 +171,15 @@ func rodarGitEscrita(ctx context.Context, diretorio string, args ...string) (res
 	if err != nil {
 		return resultadoGit{}, err
 	}
-	return executarGit(ctx, diretorio, credencial, false, args...), nil
+	return executarGit(ctx, diretorio, credencial, args...), nil
 }
 
 func exigirGit(ctx context.Context, diretorio, motivo string, args ...string) (string, error) {
 	resultado := rodarGit(ctx, diretorio, args...)
 	if resultado.err != nil {
+		if f, ok := resultado.err.(*falha); ok {
+			return "", f
+		}
 		return "", falhaComDica(codigoOperacional, motivo, "Não foi possível consultar o repositório Git da instalação.", "Confira o checkout e as referências do repositório.")
 	}
 	return strings.TrimSpace(string(resultado.saida)), nil

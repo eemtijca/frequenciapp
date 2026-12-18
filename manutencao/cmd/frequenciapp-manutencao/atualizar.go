@@ -409,6 +409,7 @@ func descobrirContextoAtualizacao(ctx context.Context, ex Executor, cfg *config)
 	if !contexto.ledgerVivoCompativel && contexto.qualificacao.Exigida {
 		contexto.qualificacao.Estado = "invalida"
 	}
+	servicoApp := cfg.servicoAppLauncher()
 	plano := planoAtualizacao{
 		Canal:                        alvo.Canal,
 		Atual:                        *atual,
@@ -418,7 +419,7 @@ func descobrirContextoAtualizacao(ctx context.Context, ex Executor, cfg *config)
 		ManutencaoDesatualizada:      manutencaoDesatualizada(ctx, cfg.DiretorioCompose, revisao, alvo.Revisao),
 		Qualificacao:                 contexto.qualificacao,
 		EstadoBloqueado:              false,
-		MigracaoNaPartidaPersistente: valorOuVazio(cfg, servicoAppAtualizacao, "MIGRAR_NA_PARTIDA"),
+		MigracaoNaPartidaPersistente: valorOuVazio(cfg, servicoApp, "MIGRAR_NA_PARTIDA"),
 		DestinoMigracaoConferido:     cfg.destinoMigracaoConferido(),
 		LedgerFingerprint:            fingerprint,
 		LedgerVivoCompativel:         contexto.ledgerVivoCompativel,

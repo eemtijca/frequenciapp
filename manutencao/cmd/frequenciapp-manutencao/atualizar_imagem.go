@@ -79,7 +79,8 @@ func lerSeletoresLauncher(caminho string, valores map[string]string) {
 			continue
 		}
 		chave := linha[:indice]
-		if chave != "APP_IMAGEM_BACKUP" && chave != "ESTADO_DIR" && chave != "SERVIDOR_SERVICO_BACKUP_PLANILHAS" {
+		if chave != "APP_IMAGEM_BACKUP" && chave != "ESTADO_DIR" &&
+			chave != "SERVIDOR_SERVICO_APP" && chave != "SERVIDOR_SERVICO_BACKUP_PLANILHAS" {
 			continue
 		}
 		valor := linha[indice+1:]
@@ -136,7 +137,7 @@ func lerImagemBackupEstado(estadoDir string) (string, bool) {
 
 func (c *config) seletoresLauncher() map[string]string {
 	valores := make(map[string]string)
-	for _, chave := range []string{"APP_IMAGEM_BACKUP", "ESTADO_DIR", "SERVIDOR_SERVICO_BACKUP_PLANILHAS"} {
+	for _, chave := range []string{"APP_IMAGEM_BACKUP", "ESTADO_DIR", "SERVIDOR_SERVICO_APP", "SERVIDOR_SERVICO_BACKUP_PLANILHAS"} {
 		if valor, presente := os.LookupEnv(chave); presente && valor != "" {
 			valores[chave] = valor
 		}
@@ -165,6 +166,18 @@ func (c *config) overrideImagemBackupLauncher() (string, bool) {
 		return imagem, observavel
 	}
 	return lerImagemBackupEstado(c.DiretorioEstado)
+}
+
+func (c *config) servicoAppLauncher() string {
+	valores := c.seletoresLauncher()
+	servico, presente := valores["SERVIDOR_SERVICO_APP"]
+	if !presente {
+		return servicoAppAtualizacao
+	}
+	if !regexServico.MatchString(servico) {
+		return ""
+	}
+	return servico
 }
 
 func (c *config) servicoBackupLauncher() string {
@@ -380,15 +393,19 @@ func (c *config) descobrirEstadoAtual(ctx context.Context, ex Executor) (*estado
 	if c.modeloCompose == nil {
 		return nil, novaFalha(codigoUso, "configuracao_invalida", "A configuração do Compose ainda não foi validada.")
 	}
-	if _, existe := c.modeloCompose.Services[servicoAppAtualizacao]; !existe {
-		return nil, novaFalha(codigoUso, "servico_ausente", fmt.Sprintf("O serviço %s não existe no Compose efetivo.", servicoAppAtualizacao))
+	servicoApp := c.servicoAppLauncher()
+	if servicoApp == "" {
+		return nil, novaFalha(codigoUso, "configuracao_invalida", "O serviço da aplicação nos env-files precisa ter um nome Compose válido.")
 	}
-	ids, err := c.idsServicoEmExecucao(ctx, ex, servicoAppAtualizacao)
+	if _, existe := c.modeloCompose.Services[servicoApp]; !existe {
+		return nil, novaFalha(codigoUso, "servico_ausente", fmt.Sprintf("O serviço %s não existe no Compose efetivo.", servicoApp))
+	}
+	ids, err := c.idsServicoEmExecucao(ctx, ex, servicoApp)
 	if err != nil {
 		return nil, err
 	}
 	if len(ids) == 0 {
-		return nil, novaFalha(codigoUso, "instalacao_ausente", fmt.Sprintf("O serviço %s não está em execução na instalação Compose.", servicoAppAtualizacao))
+		return nil, novaFalha(codigoUso, "instalacao_ausente", fmt.Sprintf("O serviço %s não está em execução na instalação Compose.", servicoApp))
 	}
 	if len(ids) > 1 {
 		return nil, novaFalha(codigoUso, "instalacao_incompativel", "Há mais de um contêiner em execução para o serviço da aplicação.")
@@ -397,7 +414,7 @@ func (c *config) descobrirEstadoAtual(ctx context.Context, ex Executor) (*estado
 	if err != nil {
 		return nil, err
 	}
-	if container.Labels[rotuloProjetoCompose] != c.Projeto || container.Labels[rotuloServicoCompose] != servicoAppAtualizacao {
+	if container.Labels[rotuloProjetoCompose] != c.Projeto || container.Labels[rotuloServicoCompose] != servicoApp {
 		return nil, novaFalha(codigoUso, "instalacao_incompativel", "O contêiner da aplicação não pertence ao projeto e ao serviço configurados.")
 	}
 	if !regexRevisao.MatchString(container.Revisao) {
@@ -680,7 +697,11 @@ func schemaEfetivoMigrador(ambiente map[string]string, conexao *url.URL) (string
 }
 
 func (c *config) destinoMigracaoConferido() bool {
-	ambiente := c.ambienteServico(servicoAppAtualizacao)
+	servicoApp := c.servicoAppLauncher()
+	if servicoApp == "" {
+		return false
+	}
+	ambiente := c.ambienteServico(servicoApp)
 	valor, existe := ambiente["DIRECT_URL"]
 	if !existe {
 		valor = ambiente["DATABASE_URL"]
