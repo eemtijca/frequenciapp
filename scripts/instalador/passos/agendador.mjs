@@ -432,7 +432,7 @@ function intencaoCronAnterior(etapas) {
 export function resolverRetomadaCron(ctx, inicio = 0) {
   const ordem = Array.isArray(ctx.ordemEtapas) ? ctx.ordemEtapas : [];
   const indiceAgendador = ordem.indexOf("agendador");
-  if (indiceAgendador < 0 || (!ctx.retomar && !ctx.desdeEtapa)) {
+  if (indiceAgendador < 0 || ["controlador", "completo"].includes(ctx.configuracao?.perfil)) {
     return { inicio, somenteAgendador: false };
   }
   const estado = ctx.estado ?? ctx.estadoResultado?.estado ?? null;
@@ -445,11 +445,12 @@ export function resolverRetomadaCron(ctx, inicio = 0) {
     (anterior === "final" && publicado !== "final") ||
     (anterior === "transicao" && publicado === "final");
   const agendadorEmAlcance = inicio <= indiceAgendador;
-  const preservarFinal = agendadorEmAlcance && publicado === "final";
-  const aConfirmar = trocaPendente ? anterior : preservarFinal ? "final" : "";
+  const envolveFinal = agendadorEmAlcance && (publicado === "final" || solicitado === "final");
+  const aConfirmar = trocaPendente ? anterior : envolveFinal ? "final" : "";
   if (!explicito && aConfirmar) {
+    const acao = trocaPendente || publicado === "final" ? "repetir" : "informar";
     throw erroValidacao(
-      `A retomada do agendador exige repetir --estagio-cron ${aConfirmar} antes de continuar.`,
+      `O agendador exige ${acao} --estagio-cron ${aConfirmar} antes de continuar.`,
       {
         dica: `Repita o comando com --estagio-cron ${aConfirmar}.`,
         documentacao: "docs/instalador.md#agendador",

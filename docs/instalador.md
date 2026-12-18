@@ -739,7 +739,7 @@ O `--retomar` continua da primeira etapa não concluída. O `--desde-etapa` come
 
 Uma troca aceita de estágio do cron é gravada no preflight, antes das primeiras revalidações, e o agendador também registra o estágio quando começa. Se a intenção não corresponde à agenda publicada, repita `--estagio-cron final` ou `--estagio-cron transicao`, conforme a troca desejada. A falta da opção explícita é recusada antes de gravar estado, mesmo que só reste `firewall` ou que todas as etapas anteriores constem como concluídas. Sem troca pendente, uma retomada que volta a alcançar o agendador com agenda `final` publicada também exige `--estagio-cron final` para preservá-la; uma retomada direta de `firewall` não exige repetir a opção nesse caso.
 
-Um estágio lido automaticamente do `instalador.json` não confirma uma troca. Se a escolha explícita difere da agenda publicada, a retomada inclui o agendador. Quando todas as etapas já constam como concluídas, só o agendador é reaplicado.
+Se a execução alcança o agendador, publicar `final` ou substituir uma agenda `final` exige a opção `--estagio-cron`, inclusive no `aplicar` completo. Um estágio lido do `instalador.json` não substitui essa opção. Se a escolha explícita difere da agenda publicada, a retomada inclui o agendador. Quando todas as etapas já constam como concluídas, só o agendador é reaplicado.
 
 Estado corrompido, etapa desconhecida ou estado de instalação divergente produzem `E_VALIDACAO`. O `--forcar` não transforma estado incerto em estado válido. A correção exige inspeção manual, restauração do estado a partir do backup ou nova instalação em diretório limpo.
 

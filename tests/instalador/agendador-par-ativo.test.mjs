@@ -1603,6 +1603,40 @@ describe("agendador com estágio final", () => {
     assert.equal(lerCron(raiz), cronFinal);
   });
 
+  it("exige a escolha explícita antes de publicar cron final a partir da transição", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz, { subcomandos: ["atualizar automatico"] });
+    const configuracao = configuracaoRetomada({ estagioCron: "final" });
+    gravarAmbienteProxy(caminhos, configuracao);
+    const { ctx } = criarCtx(raiz, { par });
+    agendador.executar(ctx);
+    const cronAnterior = lerCron(raiz);
+    assert.equal(agendador.estagioCronPublicado(ctx), "transicao");
+    const estado = estadoConcluido(configuracao);
+
+    for (const desdeEtapa of ["agendador", null]) {
+      const { documento } = executarRetomada(raiz, configuracao, estado, ctx, {
+        retomar: false,
+        desdeEtapa,
+        estagioCron: "final",
+        origemEstagio: "config-padrao",
+        observarEstado: () => assert.fail("o arquivo padrão não autoriza gravar a troca"),
+      });
+      assert.equal(documento.ok, false);
+      assert.match(documento.erros[0].mensagem, /--estagio-cron final/);
+      assert.equal(lerCron(raiz), cronAnterior);
+    }
+
+    const { documento } = executarRetomada(raiz, configuracao, estado, ctx, {
+      retomar: false,
+      desdeEtapa: "agendador",
+      estagioCron: "final",
+      origemEstagio: "flag",
+    });
+    assert.equal(documento.ok, true, JSON.stringify(documento.erros));
+    assert.equal(agendador.estagioCronPublicado(ctx), "final");
+  });
+
   it("recusa ESTADO_DIR cuja normalização mudaria o marcador do Bash antes de escrever", () => {
     const { raiz, caminhos } = prepararRaiz();
     const configuracao = configuracaoRetomada();

@@ -178,7 +178,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - Sem desfecho conhecido da subida, a recuperação e a conciliação não aceitam um reinício do mesmo contêiner como prova de término. Exigem um ID novo, com início posterior à intenção. A conciliação também confere a saúde dessa partida e as observações do banco feitas depois de ela iniciar.
 
-- O instalador exige repetir a escolha explícita ao retomar trocas entre `final` e `transicao` nos dois sentidos. O preflight recusa `ESTADO_DIR` com o componente `..` para não conferir um marcador diferente do lido pelo backup.
+- O instalador exige `--estagio-cron` antes de publicar `final` ou substituir uma agenda `final`, mesmo sem troca pendente no estado. O `instalador.json` não confirma essa escolha. O preflight recusa `ESTADO_DIR` com o componente `..` para não conferir um marcador diferente do lido pelo backup.
 
 - O rollback após início da migração deixa de subir a versão anterior e preserva backup, referência e bloqueio; saída não zero do cliente não é mais confundida com término comprovado no daemon, e a prova de subida pendente distingue a instância anterior do contêiner registrada antes do despacho, inclusive no rollback. A conciliação não altera o journal sem confirmação e preserva a prova apenas no resultado confirmado; falha antes do migrador mantém `migradorNaoDespachado` sem liberar tarefa ausente de fase que admitia início. No instalador, a escolha de estágio é gravada antes das revalidações, a retomada ambígua é recusada mesmo com só firewall pendente, configuração automática não confirma troca, e o preflight confere o marcador no caminho efetivo dos consumidores JavaScript e Bash e no cron de transição após a regravação de `ambiente`.
 
