@@ -148,6 +148,7 @@ AGENDA_HABILITADA=true
 AGENDA_HORARIO='* * * * *'
 BACKUP_HORARIO='* * * * *'
 BACKUP_PLANILHAS_HORARIO='* * * * *'
+ATUALIZAR_HORARIO='* * * * *'
 CERTBOT_RENOVAR_HORARIO='* * * * *'
 MANUTENCAO_USUARIO_RESTAURACAO=qa_restaurador
 ATUALIZAR_HABILITADO=false
@@ -587,4 +588,34 @@ jq -e --arg proj "$PROJ" '
 ' "$RAIZ_HOST/compose-renderizado.json" >/dev/null ||
   falhar 'O alvo efetivo do ensaio permite migração ou portas.'
 
-printf '%s\n' 'Ensaio do cron par-ativo com instalador, backup único e recuperação remota concluído.'
+printf '%s\n' '== Agenda final com atualizador desligado e disparo real do cron =='
+rm -f -- "$RAIZ_HOST/var/log/frequenciapp-backup.log" \
+  "$RAIZ_HOST/var/log/frequenciapp-atualizar.log" \
+  "$RAIZ_HOST/var/log/frequenciapp/agenda.log" \
+  "$RAIZ_HOST/var/log/frequenciapp/backup-planilhas.log" \
+  "$RAIZ_HOST/var/log/frequenciapp/certificado.log" \
+  "$RAIZ_HOST/daemon-cron.log"
+rm -rf -- "$RAIZ_HOST/var/backups/frequenciapp/banco"/* \
+  "$RAIZ_HOST/remoto/banco"/* \
+  "$RAIZ_HOST/var/lib/frequenciapp-manutencao/conjuntos"/*
+if ! bwrap "${BWRAP_LAB[@]}" /usr/local/bin/node \
+  /src/tests/servidor/manutencao/cron-par-agendar.mjs "$RAIZ_NS" final \
+  >"$BASE/agenda-final.json"; then
+  cat "$BASE/agenda-final.json" >&2 || true
+  falhar 'O agendador não gerou a agenda final.'
+fi
+if ! jq -e '
+  .estado == "concluida" and .detalhes.estagio == "final" and
+  .detalhes.backup == "executor" and .detalhes.atualizacoes == true
+' "$BASE/agenda-final.json" >/dev/null; then
+  cat "$BASE/agenda-final.json" >&2
+  falhar 'A agenda final divergiu do contrato.'
+fi
+grep -Eq 'atualizar automatico >>".*/var/log/frequenciapp-atualizar\.log" 2>&1$' \
+  "$RAIZ_HOST/etc/cron.d/frequenciapp" ||
+  falhar 'A agenda final não contém a linha do atualizador automático.'
+bwrap "${BWRAP_LAB[@]}" /bin/bash \
+  /src/tests/servidor/manutencao/cron-par-laboratorio.sh "$RAIZ_NS" final ||
+  falhar 'O disparo real do cron final falhou.'
+
+printf '%s\n' 'Ensaio do cron par-ativo e final com instalador, backup único e recuperação remota concluído.'

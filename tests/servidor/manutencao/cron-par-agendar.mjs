@@ -6,8 +6,13 @@ import { executar as executarAgendador } from "../../../scripts/instalador/passo
 import { caminhosOperacao } from "../../../scripts/instalador/passos/contexto.mjs";
 
 const raiz = process.argv[2];
+const estagio = process.argv[3] ?? "par-ativo";
 if (!raiz || !/^\/lab\/[a-zA-Z0-9_.-]+$/.test(raiz)) {
-  process.stderr.write("Uso: cron-par-agendar.mjs /lab/<fixture>\n");
+  process.stderr.write("Uso: cron-par-agendar.mjs /lab/<fixture> par-ativo|final\n");
+  process.exit(2);
+}
+if (!["par-ativo", "final"].includes(estagio)) {
+  process.stderr.write("Estágio de cron do laboratório inválido.\n");
   process.exit(2);
 }
 
@@ -82,7 +87,7 @@ const ctx = {
     canalAtualizacao: "release",
     refAtualizacao: "",
     habilitarAtualizacoes: false,
-    estagioCron: "par-ativo",
+    estagioCron: estagio,
   },
   caminhos,
   permitirInstavel: false,
