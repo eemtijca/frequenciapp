@@ -101,6 +101,7 @@ function criarParAtivo(
     comandos = ["versao", "backup", "validar-config", "situacao"],
     subcomandos = null,
     versaoFalha = false,
+    habilitada = false,
     destino = path.join(raiz, "remoto/banco"),
   } = {},
 ) {
@@ -154,7 +155,7 @@ function criarParAtivo(
         destinatario,
       },
       atualizacao: {
-        habilitada: false,
+        habilitada,
         canal: "release",
         release: "ultima",
         referenciaMain: "origin/main",
@@ -787,5 +788,87 @@ describe("agendador com estágio final", () => {
       agendador.estagioCronDeclarado({ configuracao: { estagioCron: "final" } }),
       "final",
     );
+  });
+
+  it("recusa primeira publicação final com atualizador já habilitado sem mutar nada", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz, {
+      subcomandos: ["atualizar automatico"],
+      habilitada: true,
+    });
+    const { ctx } = criarCtx(raiz, { par, estagioCron: "final" });
+    const anterior = "# cron anterior\n";
+    const logrotate = path.join(raiz, "etc/logrotate.d/frequenciapp");
+    escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+    escrever(logrotate, "# rotação anterior\n", 0o644);
+    escrever(path.join(caminhos.estadoDir, "cron-anterior.txt"), "anterior preservado\n");
+    assert.throws(() => agendador.executar(ctx), /primeira publicação do cron final.*desligado/);
+    assert.equal(lerCron(raiz), anterior);
+    assert.equal(fs.readFileSync(logrotate, "utf8"), "# rotação anterior\n");
+    assert.equal(
+      fs.readFileSync(path.join(caminhos.estadoDir, "cron-anterior.txt"), "utf8"),
+      "anterior preservado\n",
+    );
+  });
+
+  it("recusa diretório no log da atualização reconferindo todos os logs antes de publicar", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz, { subcomandos: ["atualizar automatico"] });
+    const { ctx } = criarCtx(raiz, { par, estagioCron: "final" });
+    const anterior = "# cron anterior\n";
+    const logrotate = path.join(raiz, "etc/logrotate.d/frequenciapp");
+    escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+    escrever(logrotate, "# rotação anterior\n", 0o644);
+    fs.mkdirSync(path.join(raiz, "var/log/frequenciapp-atualizar.log"), { recursive: true });
+    assert.throws(() => agendador.executar(ctx), /log do backup novo.*0600/);
+    assert.equal(lerCron(raiz), anterior);
+    assert.equal(fs.readFileSync(logrotate, "utf8"), "# rotação anterior\n");
+    assert.equal(fs.existsSync(path.join(caminhos.estadoDir, "cron-anterior.txt")), false);
+  });
+
+  it("valida no preflight o horário do ops.env e a política final", () => {
+    {
+      const { raiz, caminhos } = prepararRaiz();
+      const par = criarParAtivo(raiz, { subcomandos: ["atualizar automatico"] });
+      fs.appendFileSync(caminhos.opsEnv, "ATUALIZAR_HORARIO='61 5 * * *'\n");
+      const { ctx } = criarCtx(raiz, { par, estagioCron: "final" });
+      assert.throws(
+        () => agendador.validarPreflightAgendador(ctx),
+        /horário de atualizar no cron é inválido/,
+      );
+    }
+    {
+      const { raiz, caminhos } = prepararRaiz();
+      const par = criarParAtivo(raiz, {
+        subcomandos: ["atualizar automatico"],
+        habilitada: true,
+      });
+      const { ctx } = criarCtx(raiz, { par, estagioCron: "final" });
+      assert.throws(
+        () => agendador.validarPreflightAgendador(ctx),
+        /primeira publicação do cron final.*desligado/,
+      );
+      assert.equal(fs.existsSync(caminhos.cronFrequenciapp), false);
+    }
+  });
+
+  it("resolve ATUALIZAR_HORARIO do ops.env sem usar o app.env", () => {
+    {
+      const { raiz, caminhos } = prepararRaiz();
+      const par = criarParAtivo(raiz, { subcomandos: ["atualizar automatico"] });
+      fs.appendFileSync(caminhos.appEnv, "ATUALIZAR_HORARIO='1 1 * * *'\n");
+      fs.appendFileSync(caminhos.opsEnv, "ATUALIZAR_HORARIO='45 5 * * *'\n");
+      const { ctx } = criarCtx(raiz, { par, estagioCron: "final" });
+      assert.equal(agendador.executar(ctx).estado, "concluida");
+      assert.match(lerCron(raiz), /^45 5 \* \* \* root umask 077 && ".*atualizar automatico /m);
+    }
+    {
+      const { raiz, caminhos } = prepararRaiz();
+      const par = criarParAtivo(raiz, { subcomandos: ["atualizar automatico"] });
+      fs.appendFileSync(caminhos.appEnv, "ATUALIZAR_HORARIO='1 1 * * *'\n");
+      const { ctx } = criarCtx(raiz, { par, estagioCron: "final" });
+      assert.equal(agendador.executar(ctx).estado, "concluida");
+      assert.match(lerCron(raiz), /^30 4 \* \* \* root umask 077 && ".*atualizar automatico /m);
+    }
   });
 });

@@ -302,6 +302,93 @@ export function estagioCronDeclarado(ctx) {
   });
 }
 
+export function estagioCronExplicito(ctx) {
+  const candidatos = [
+    ctx.configuracao?.estagioCron,
+    ctx.configuracao?.estagioAgendador,
+    ctx.configuracao?.estagio,
+    ctx.estagioCron,
+    ctx.estagio,
+    ctx.opcoes?.valores?.get?.("--estagio-cron"),
+  ];
+  return candidatos.some((valor) => typeof valor === "string" && valor.trim() !== "");
+}
+
+function linhasAtivasCron(texto) {
+  return String(texto ?? "")
+    .split("\n")
+    .map((linha) => linha.trim())
+    .filter(
+      (linha) => linha && !linha.startsWith("#") && !/^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(linha),
+    );
+}
+
+function cronPublicaAtualizadorAutomatico(bytes) {
+  return linhasAtivasCron(bytes?.toString("utf8")).some(
+    (linha) => /frequenciapp-manutencao/.test(linha) && /\batualizar\s+automatico\b/.test(linha),
+  );
+}
+
+export function estagioCronPublicado(ctx) {
+  let bytes;
+  try {
+    ({ bytes } = lerArquivoGerenciado(caminhoCronGerenciado(ctx)));
+  } catch {
+    return "";
+  }
+  if (!bytes) return "";
+  const linhas = linhasAtivasCron(bytes.toString("utf8"));
+  if (
+    linhas.some(
+      (linha) => /frequenciapp-manutencao/.test(linha) && /\batualizar\s+automatico\b/.test(linha),
+    )
+  ) {
+    return "final";
+  }
+  if (
+    linhas.some((linha) => /frequenciapp-manutencao/.test(linha) && /\sbackup(?:\s|$)/.test(linha))
+  ) {
+    return "par-ativo";
+  }
+  return "transicao";
+}
+
+function validarPoliticaFinal(ctx, executor) {
+  const caminhoCron = caminhoCronGerenciado(ctx);
+  const { bytes } = lerArquivoGerenciado(caminhoCron);
+  if (cronPublicaAtualizadorAutomatico(bytes)) return;
+  if (executor?.configuracao?.atualizacao?.habilitada !== false) {
+    throw falhaPublicacao(
+      "A primeira publicação do cron final exige o atualizador automático desligado no par ativo.",
+    );
+  }
+}
+
+function validarHorariosOperacao(ctx) {
+  const ops = ambienteOpsDosArquivos(ctx);
+  for (const [nome, chave] of [
+    ["agenda", "AGENDA_HORARIO"],
+    ["backup-banco", "BACKUP_HORARIO"],
+    ["backup-planilhas", "BACKUP_PLANILHAS_HORARIO"],
+    ["atualizar", "ATUALIZAR_HORARIO"],
+    ["certificado", "CERTBOT_RENOVAR_HORARIO"],
+  ]) {
+    const bruto = ops.get(chave);
+    if (bruto !== undefined && bruto !== "") validarHorario(nome, bruto);
+  }
+}
+
+export function validarPreflightAgendador(ctx) {
+  const estagio = estagioCronDeclarado(ctx);
+  const ambiente = ambienteDosArquivos(ctx);
+  rotinasAtivas(ctx, ambiente, estagio);
+  validarHorariosOperacao(ctx);
+  if (estagio === "final") {
+    const executor = verificarExecutorAtivoBackup(ctx, { exigirAutomatico: true });
+    validarPoliticaFinal(ctx, executor);
+  }
+}
+
 function validarRaizLaboratorio(ctx) {
   const { raiz } = ctx;
   const uid = process.geteuid();
@@ -441,13 +528,41 @@ function validarHorario(rotulo, valor) {
   return normalizado;
 }
 
+function ambienteOpsDosArquivos(ctx) {
+  const caminho = ctx.caminhos.opsEnv;
+  let texto;
+  try {
+    texto = fs.readFileSync(caminho, "utf8");
+  } catch {
+    return new Map();
+  }
+  const { mapa } = lerEnv(texto);
+  for (const [chave, esperado] of Object.entries({
+    APP_ENV_FILE: ctx.caminhos.appEnv,
+    OPS_ENV_FILE: ctx.caminhos.opsEnv,
+  })) {
+    if (mapa.has(chave) && mapa.get(chave) !== esperado) {
+      throw falhaPublicacao(`${chave} não pode trocar o arquivo de ambiente usado pelo cron.`);
+    }
+  }
+  return mapa;
+}
+
+function horarioOps(ctx, nome, chave, ops = null) {
+  const mapa = ops ?? ambienteOpsDosArquivos(ctx);
+  const bruto = mapa.get(chave);
+  const valor = bruto === undefined || bruto === "" ? HORARIOS_PADRAO.get(nome) : bruto;
+  return validarHorario(nome, valor);
+}
+
 function rotinasAtivas(ctx, ambiente, estagio) {
   const ativas = [];
+  const ops = ambienteOpsDosArquivos(ctx);
   const incluir = (marcador, nome, chaveHorario, script, log, extras = {}) => {
     const rotina = {
       marcador,
       nome,
-      horario: validarHorario(nome, ambiente[chaveHorario] || HORARIOS_PADRAO.get(nome)),
+      horario: horarioOps(ctx, nome, chaveHorario, ops),
       script:
         extras.scriptAbsoluto ?? path.join(ctx.caminhos.appDir, "scripts", "servidor", script),
       log: extras.logAbsoluto ?? path.join(ctx.caminhos.logDir, log),
@@ -725,14 +840,78 @@ export function verificarRuntimeCron(ctx) {
   validarNodeCron(ctx, lerModeloCron(ctx));
 }
 
+function autoridadeDosLogs(ctx) {
+  if (ctx.raiz === "/" && ctx.modoTeste !== true) {
+    return typeof ctx.uid === "number" ? ctx.uid : 0;
+  }
+  return process.geteuid();
+}
+
+function validarDiretorioDeLog(ctx, diretorio) {
+  const raiz = path.resolve(ctx.raiz || "/");
+  const resolvido = path.resolve(diretorio);
+  const relativo = path.relative(raiz, resolvido);
+  if (
+    !path.isAbsolute(diretorio) ||
+    resolvido !== diretorio ||
+    (raiz !== "/" &&
+      (!relativo ||
+        relativo === ".." ||
+        relativo.startsWith(`..${path.sep}`) ||
+        path.isAbsolute(relativo)))
+  ) {
+    throw falhaPublicacao("Um caminho do agendador está fora da raiz de laboratório.");
+  }
+  const info = fs.lstatSync(diretorio, { throwIfNoEntry: false });
+  if (!info) return null;
+  const autoridade = autoridadeDosLogs(ctx);
+  const conferir = (caminho) => {
+    const atual = fs.lstatSync(caminho, { throwIfNoEntry: false });
+    const escritaColetiva = raiz === "/" && caminho === "/var/log" ? 0o002 : 0o022;
+    if (
+      !atual ||
+      atual.isSymbolicLink() ||
+      !atual.isDirectory() ||
+      atual.uid !== autoridade ||
+      (atual.mode & escritaColetiva) !== 0
+    ) {
+      throw falhaPublicacao("Um diretório do agendador não pertence à autoridade do laboratório.");
+    }
+    let real;
+    try {
+      real = fs.realpathSync(caminho);
+    } catch {
+      throw falhaPublicacao("Um diretório do agendador não pertence à autoridade do laboratório.");
+    }
+    if (real !== caminho) {
+      throw falhaPublicacao("Um diretório do agendador não pertence à autoridade do laboratório.");
+    }
+  };
+  conferir(raiz);
+  let atual = raiz;
+  const partes =
+    raiz === "/"
+      ? resolvido.slice(1).split("/").filter(Boolean)
+      : path.relative(raiz, resolvido).split(path.sep).filter(Boolean);
+  for (const parte of partes) {
+    atual = path.join(atual, parte);
+    conferir(atual);
+  }
+  return info;
+}
+
 function validarLogExecutor(ctx, log) {
   const diretorio = path.dirname(log);
-  const pai = diretorioLaboratorio(ctx, diretorio);
+  const pai = validarDiretorioDeLog(ctx, diretorio);
   if (!pai) throw falhaPublicacao("O diretório de log do backup novo não existe.");
   const info = fs.lstatSync(log, { throwIfNoEntry: false });
   if (
     info &&
-    (!info.isFile() || info.nlink !== 1 || info.uid !== pai.uid || (info.mode & 0o7777) !== 0o600)
+    (!info.isFile() ||
+      info.isSymbolicLink() ||
+      info.nlink !== 1 ||
+      info.uid !== pai.uid ||
+      (info.mode & 0o7777) !== 0o600)
   ) {
     throw falhaPublicacao(
       "O log do backup novo precisa ser um arquivo regular exclusivo, de modo 0600 e do dono do diretório.",
@@ -748,16 +927,17 @@ function validarLogExecutor(ctx, log) {
 
 // Valida os destinos das rotinas habilitadas e o executor do laboratório.
 function validarDestino(ctx, cron, rotinas, estagio) {
-  const rotinaExecutor = rotinas.find((rotina) => rotina.tipo === "executor");
-  if (rotinaExecutor) validarLogExecutor(ctx, rotinaExecutor.log);
+  const rotinasExecutor = rotinas.filter((rotina) => rotina.tipo === "executor");
+  for (const rotina of rotinasExecutor) validarLogExecutor(ctx, rotina.log);
   const executor =
     estagio === "par-ativo" || estagio === "final"
       ? verificarExecutorAtivoBackup(ctx, { exigirAutomatico: estagio === "final" })
       : null;
-  if (rotinaExecutor) {
+  if (estagio === "final" && executor) validarPoliticaFinal(ctx, executor);
+  for (const rotina of rotinasExecutor) {
     let observado = null;
     try {
-      observado = fs.realpathSync(rotinaExecutor.script);
+      observado = fs.realpathSync(rotina.script);
     } catch {
       // Ausência do caminho também invalida a observação do par.
     }
@@ -831,6 +1011,7 @@ export function verificarPrecondicoesDaTroca(ctx, estagio = "transicao") {
     }
     diretorioLaboratorio(ctx, estadoEfetivo);
   } else if (
+    estagio === "transicao" &&
     (ambiente.BACKUP_HABILITADO ?? "true") === "true" &&
     formatoBackupConfigurado(ctx, ambiente) === "go"
   ) {

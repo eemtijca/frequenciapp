@@ -1,7 +1,8 @@
 // Etapa de Compose: valida a configuração, sobe a pilha e adota a identidade.
 import fs from "node:fs";
 import path from "node:path";
-import { acao, avisoEtapa, executarEtapa, falha } from "./contexto.mjs";
+import { acao, avisoEtapa, executarEtapa, falha, lerEnv } from "./contexto.mjs";
+import { estagioCronDeclarado } from "./agendador.mjs";
 
 export const id = "compose";
 export const titulo = "Monta, valida e sobe a pilha";
@@ -123,6 +124,25 @@ function ajustarProprietarioIdentidade(ctx) {
 export function executar(ctx) {
   const acoes = [];
   const avisos = [];
+  if (estagioCronDeclarado(ctx) === "final") {
+    let efetivo = "";
+    try {
+      efetivo =
+        lerEnv(fs.readFileSync(ctx.caminhos.appEnv, "utf8")).mapa.get("MIGRAR_NA_PARTIDA") ?? "";
+    } catch {
+      efetivo = "";
+    }
+    if (efetivo !== "false") {
+      throw falha(
+        "E_VALIDACAO",
+        "O estágio final exige MIGRAR_NA_PARTIDA=false no app.env antes de recriar a aplicação.",
+        {
+          dica: "Retome a partir da etapa ambiente para reconciliar o arquivo antes de subir a pilha.",
+          documentacao: "docs/instalador.md#agendador",
+        },
+      );
+    }
+  }
   const validacao = compose(ctx, ["config", "--quiet"], { timeout: 120000 });
   if (validacao.status !== 0) {
     throw falha("E_COMPOSE", "A configuração do Compose não é válida.", {

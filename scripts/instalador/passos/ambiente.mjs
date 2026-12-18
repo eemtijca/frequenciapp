@@ -16,7 +16,7 @@ import {
 } from "./contexto.mjs";
 import { contemSegredo } from "../redigir.mjs";
 import { resolverProxy } from "../configuracao-proxy.mjs";
-import { lerFusoHost } from "./agendador.mjs";
+import { estagioCronDeclarado, lerFusoHost } from "./agendador.mjs";
 import { CHAVE_MIGRACOES_AUTO, politicaMigracoesAuto } from "../../servidor/ambiente-seguro.mjs";
 import { inicializarFormato } from "../../servidor/backup-compat.mjs";
 
@@ -215,6 +215,7 @@ function prepararSenha(ctx, email, arquivoInformado, rotulo, chave) {
 
 export function executar(ctx) {
   const configuracao = ctx.configuracao;
+  const estagioCron = estagioCronDeclarado(ctx);
   const appExistente = lerTextoRotinas(ctx.caminhos.appEnv, "app.env");
   const opsExistente = lerTextoRotinas(ctx.caminhos.opsEnv, "ops.env");
   const migracoesAuto = politicaMigracoesAuto(appExistente, opsExistente);
@@ -271,7 +272,7 @@ export function executar(ctx) {
     ["COMMIT_SHA", commit],
     ["TZ_APP", configuracao.fuso],
     ["PERMITIR_HTTP", "false"],
-    ["MIGRAR_NA_PARTIDA", "true"],
+    ["MIGRAR_NA_PARTIDA", estagioCron === "final" ? "false" : "true"],
     ["AGENDA_URL", "http://127.0.0.1:3000"],
     ["AGENDA_TIMEOUT", "300"],
     ["AGENDA_NOTIFICACOES", String(rotinas.notificacoes)],

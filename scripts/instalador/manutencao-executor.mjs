@@ -149,6 +149,38 @@ function autoridadeExecutor(ctx) {
   return { raiz, uid };
 }
 
+const cacheUidServicoExecutor = new WeakMap();
+
+function uidServicoExecutor(ctx) {
+  if (ctx.raiz !== "/" || ctx.modoTeste === true) return null;
+  if (cacheUidServicoExecutor.has(ctx)) return cacheUidServicoExecutor.get(ctx);
+  const conta = String(ctx.usuarioServico ?? process.env.SERVIDOR_USUARIO ?? "").trim();
+  let uid = null;
+  if (/^[a-z_][a-z0-9_-]*[$]?$/.test(conta) && typeof ctx.executar === "function") {
+    const resultado = executarEtapa(ctx, "id", ["-u", "--", conta], {
+      timeout: 5000,
+      ambienteExclusivo: true,
+      env: ambienteMinimo(ctx),
+    });
+    const numero = Number(String(resultado.stdout ?? "").trim());
+    if (resultado.status === 0 && Number.isInteger(numero) && numero > 0 && numero <= 4294967294) {
+      uid = numero;
+    }
+  }
+  cacheUidServicoExecutor.set(ctx, uid);
+  return uid;
+}
+
+function donosPermitidos(ctx, permitirServico) {
+  const { uid } = autoridadeExecutor(ctx);
+  const donos = new Set([uid]);
+  if (permitirServico) {
+    const servico = uidServicoExecutor(ctx);
+    if (servico !== null) donos.add(servico);
+  }
+  return donos;
+}
+
 function caminhoRelativoCustodiado(raiz, caminho) {
   const relativo = path.relative(raiz, caminho);
   if (
@@ -166,16 +198,27 @@ function caminhoRelativoCustodiado(raiz, caminho) {
   return relativo;
 }
 
-function diretorioCustodiado(ctx, caminho, { ausente = false, privado = false } = {}) {
-  const { raiz, uid } = autoridadeExecutor(ctx);
+function diretorioCustodiado(
+  ctx,
+  caminho,
+  { ausente = false, privado = false, permitirServico = false } = {},
+) {
+  const { raiz } = autoridadeExecutor(ctx);
+  const donos = donosPermitidos(ctx, permitirServico);
   const relativo = caminhoRelativoCustodiado(raiz, caminho);
   let atual = raiz;
   let info = fs.lstatSync(atual);
+  if (!info.isDirectory() || !donos.has(info.uid) || info.mode & 0o022) {
+    throw erroExecutor(
+      "O diretório de custódia do executor ou um de seus pais não é regular e protegido pela conta esperada.",
+      "Preserve os arquivos e confira a posse, os modos e os caminhos antes de repetir.",
+    );
+  }
   for (const parte of relativo ? relativo.split(path.sep) : []) {
     atual = path.join(atual, parte);
     info = lstatSeguro(atual, "o diretório de custódia do executor");
     if (!info && ausente) return null;
-    if (!info?.isDirectory() || info.uid !== uid || info.mode & 0o022) {
+    if (!info?.isDirectory() || !donos.has(info.uid) || info.mode & 0o022) {
       throw erroExecutor(
         "O diretório de custódia do executor ou um de seus pais não é regular e protegido pela conta esperada.",
         "Preserve os arquivos e confira a posse, os modos e os caminhos antes de repetir.",
@@ -192,9 +235,11 @@ function diretorioCustodiado(ctx, caminho, { ausente = false, privado = false } 
 }
 
 function arquivoCustodiado(ctx, caminho, rotulo, opcoes = {}) {
-  diretorioCustodiado(ctx, path.dirname(caminho));
-  const info = exigirArquivoRegular(caminho, rotulo, opcoes);
-  if (info.uid !== autoridadeExecutor(ctx).uid || info.nlink !== 1 || info.mode & 0o022) {
+  const { permitirServico = false, ...resto } = opcoes;
+  diretorioCustodiado(ctx, path.dirname(caminho), { permitirServico });
+  const info = exigirArquivoRegular(caminho, rotulo, resto);
+  const donos = donosPermitidos(ctx, permitirServico);
+  if (!donos.has(info.uid) || info.nlink !== 1 || info.mode & 0o022) {
     throw erroExecutor(
       `${rotulo} não está sob a custódia da conta esperada.`,
       "Confira a posse, as permissões e os links do arquivo antes de usar o executor.",
@@ -1082,7 +1127,7 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
   const cifra = montarCifra(ctx, env, baseObjeto);
   conferirPoliticaRemota(ctx, env, remoto, arquivoRclone);
   if (!remoto && arquivoRclone) {
-    arquivoCustodiado(ctx, arquivoRclone, "O arquivo do rclone");
+    arquivoCustodiado(ctx, arquivoRclone, "O arquivo do rclone", { permitirServico: true });
   }
 
   const caminhoTrava = baseObjeto.caminhoTrava
@@ -1890,9 +1935,11 @@ export function verificarExecutorAtivoBackup(ctx, { exigirAutomatico = false } =
     cfg.arquivoRclone,
     cfg.cifra.arquivoChavePublica,
   ].filter(Boolean)) {
-    arquivoCustodiado(ctx, arquivo, "O insumo do backup de laboratório");
+    arquivoCustodiado(ctx, arquivo, "O insumo do backup de laboratório", {
+      permitirServico: true,
+    });
   }
-  diretorioCustodiado(ctx, cfg.diretorioBackup);
+  diretorioCustodiado(ctx, cfg.diretorioBackup, { permitirServico: true });
   const ambiente = lerAmbienteInstalacao(ctx);
   conferirAlvoLegado(alvoBackupLegado(ctx, ambiente), cfg);
   const listaAge = valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS");
@@ -1902,7 +1949,11 @@ export function verificarExecutorAtivoBackup(ctx, { exigirAutomatico = false } =
       "Confira BACKUP_AGE_DESTINATARIOS no ops.env privado.",
     );
   }
-  if (listaAge) arquivoCustodiado(ctx, listaAge, "A lista de destinatários do laboratório");
+  if (listaAge) {
+    arquivoCustodiado(ctx, listaAge, "A lista de destinatários do laboratório", {
+      permitirServico: true,
+    });
+  }
   const alvo = arquivosComposeEfetivos(ctx, ambiente);
   const cifraLegada = montarCifra({ ...ctx, configuracao: {}, definidos: new Set() }, ambiente, {});
   const backupLegadoEfetivo = diretorioBackupLegadoEfetivo(ctx, ambiente);

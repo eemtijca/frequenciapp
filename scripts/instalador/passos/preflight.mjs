@@ -4,6 +4,7 @@ import { acao, avisoEtapa, falha } from "./contexto.mjs";
 import { validarConfiguracaoEstatica } from "../validacao.mjs";
 import {
   estagioCronDeclarado,
+  validarPreflightAgendador,
   verificarPrecondicoesDaTroca,
   verificarRuntimeCron,
 } from "./agendador.mjs";
@@ -246,7 +247,9 @@ export function executar(ctx, { incluiAgendador = true } = {}) {
   }
 
   if (incluiAgendador && !["controlador", "completo"].includes(configuracao.perfil)) {
-    verificarPrecondicoesDaTroca(ctx);
+    const estagio = estagioCronDeclarado(ctx);
+    verificarPrecondicoesDaTroca(ctx, estagio);
+    validarPreflightAgendador(ctx);
     verificarDaemonCron(ctx);
     verificarRuntimeCron(ctx);
   }
