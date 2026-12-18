@@ -26,7 +26,6 @@ func comandoRestaurar(ctx context.Context, ex Executor, op *opcoes, entrada io.R
 	if err != nil {
 		return resposta{}, err
 	}
-	var registroRecuperacao *registroAtualizacao
 	if op.recuperar {
 		if err := cfg.validarCompose(ctx, ex); err != nil {
 			return resposta{}, err
@@ -38,7 +37,6 @@ func comandoRestaurar(ctx context.Context, ex Executor, op *opcoes, entrada io.R
 		if !ativo || reg == nil || reg.Id != op.transacao {
 			return resposta{}, falhaComDica(codigoRecusa, "transacao_divergente", "A transação informada não corresponde ao estado bloqueado.", "Use o identificador exato do registro de atualização bloqueada.")
 		}
-		registroRecuperacao = reg
 	} else if bloqueio := recusarEstadoBloqueado(cfg); bloqueio != nil {
 		return resposta{}, bloqueio
 	}
@@ -140,8 +138,7 @@ func comandoRestaurar(ctx context.Context, ex Executor, op *opcoes, entrada io.R
 		if !ativo || reg == nil || reg.Id != op.transacao {
 			return resposta{}, falhaComDica(codigoRecusa, "transacao_divergente", "A transação informada não corresponde ao estado bloqueado.", "Use o identificador exato do registro de atualização bloqueada.")
 		}
-		registroRecuperacao = reg
-		if err := cfg.escritoresDrenados(ctx, ex, registroRecuperacao); err != nil {
+		if err := cfg.escritoresDrenados(ctx, ex, reg); err != nil {
 			return resposta{}, err
 		}
 	} else if bloqueio := recusarEstadoBloqueado(cfg); bloqueio != nil {
