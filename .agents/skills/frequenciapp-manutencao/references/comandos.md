@@ -181,6 +181,9 @@ ligada, devolve `0` com `sem_mudanca`, `migracoes_retidas`,
 quando já bloqueado. Para candidatas sem migrações novas pode preparar a
 imagem sob a política habilitada e aplicar com backup; nunca qualifica nem
 ignora autorização, evidência, manutenção desatualizada ou bloqueio.
+Ancestralidade inconclusiva ou intervalo não comprovado são retidos sem
+`fetch`, build ou pull, e as guardas são reavaliadas na candidata efetiva antes
+do preparo.
 
 ### Conciliar e recuperar
 
@@ -191,13 +194,18 @@ frequenciapp-manutencao restaurar --conjunto NOME --origem local|remoto --recupe
 ```
 
 `atualizar conciliar` verifica a tarefa de migração, o ledger, sessões em
-transação e travas de DDL, o backup local e remoto e a saúde do app esperado
-(com worker, quando aplicável). Sem demonstração, mantém `estado_incerto` ou
+transação ativa por `xact_start`, DDL ativa e travas de DDL, o backup local e
+remoto, a configuração persistente e a saúde do app esperado (com worker,
+quando aplicável). Sem demonstração, mantém `estado_incerto` ou
 `migracao_em_andamento`. A classificação confirmada é `abortada_sem_efeito`,
 `aplicada_confirmada` ou `recuperada`, registrada com evidências, operador
-lógico e instante em `estado-atualizacao.json`. Os comandos de recuperação só
-atuam para a transação bloqueada, com escritores drenados, e anexam eventos
-ao registro sem apagar o journal; `backup`, `restaurar` e `confirmar-remoto`
+lógico e instante em `estado-atualizacao.json`. `recuperada` exige eventos de
+backup e restauração reconferidos contra o conjunto consumido, inclusive por
+origem remota sem exigir membro local, e o banco restaurado em uso com imagem
+e ledger compatíveis; restore só em scratch ou evidência divergente mantém o
+bloqueio. Os comandos de recuperação só atuam para a transação bloqueada, com
+escritores drenados, revalidam o bloqueio sob a trava e anexam eventos ao
+registro sem apagar o journal; `backup`, `restaurar` e `confirmar-remoto`
 normais recusam sob bloqueio.
 
 ## Backup, verificação e restauração

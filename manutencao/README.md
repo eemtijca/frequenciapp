@@ -32,6 +32,14 @@ MANUTENCAO_BIN=/caminho/frequenciapp-manutencao \
   bash tests/servidor/manutencao/integracao.sh
 ```
 
+O ensaio focal em laboratório exercita a aplicação com migração e worker, o
+rollback, as interrupções durante e depois da migração e depois do `up`, a
+recriação sem SQL e a conciliação aplicada:
+
+```bash
+bash tests/servidor/manutencao/aplicacao-focal.sh
+```
+
 O ensaio do instalador compila o par na imagem Go pinada e exercita a
 publicação atômica, o backup remoto e a restauração remota em scratch:
 
@@ -267,18 +275,25 @@ O fluxo é:
    o `planoHash`, as imagens atuais e candidatas, o conjunto de backup, o
    histórico de migrações anterior e esperado, o worker esperado e o destino
    do migrador sem senha;
-3. revalida as duas imagens preparadas e a configuração renderizada com as
-   imagens exatas; em `registro` usa `repo@sha256:...` e em `local` usa a tag
-   já preparada, sempre sem `pull` ou `build` na aplicação;
-4. se houver migrações novas, para o app e o worker esperado, cria e inicia
-   uma tarefa avulsa destacada chamada `frequenciapp-migrador-<id>`, com a
-   imagem exata, `--restart no`, a rede interna do banco, o ambiente do serviço
-   app passado por arquivo privado e nunca pela linha de comando, sem socket
-   do Docker; acompanha o término por inspeção e captura logs, e confere o
-   ledger contra o intervalo esperado;
-5. atualiza a referência persistente de `APP_IMAGEM` e `APP_IMAGEM_BACKUP` nos
-   env-files, preservando formato, modo e dono, e no `estado.json` do
-   lançador; sobe app e, quando era esperado, o worker com
+3. revalida as duas imagens preparadas, a saúde e o worker esperado antes da
+   troca, e a configuração renderizada com as imagens exatas; em `registro` usa
+   `repo@sha256:...` e em `local` usa a tag já preparada, sempre sem `pull` ou
+   `build` na aplicação. O serviço `app` e o worker esperado precisam estar
+   saudáveis; `sem-healthcheck` não conta como saúde;
+4. se houver migrações novas, para o app e o worker esperado, cria com
+   `--pull never` e inicia uma tarefa avulsa destacada chamada
+   `frequenciapp-migrador-<id>`, com a imagem exata, `--restart no`, a rede
+   interna do banco, o ambiente renderizado do serviço app com o destino já
+   validado passado por arquivo privado e nunca pela linha de comando, sem
+   socket do Docker. Antes de iniciar, exige estado `created` com
+   `StartedAt` zero válido e `.Image` vinculado à identidade preparada;
+   timestamp vazio ou identidade indeterminada recusa sem partir. Acompanha o
+   término por inspeção e captura logs, e confere o ledger contra o intervalo
+   esperado;
+5. atualiza a referência persistente de `APP_IMAGEM`, `APP_IMAGEM_BACKUP` e
+   `COMMIT_SHA` nos env-files, preservando formato, modo e dono, e no
+   `estado.json` do lançador, e confere a configuração persistente resultante;
+   sobe app e, quando era esperado, o worker com
    `--no-deps --no-build --pull never --wait`, confere a imagem usada pelo
    contêiner na semântica da origem, a saúde e o ledger final;
 6. grava o desfecho `aplicada` em `estado-atualizacao.json`, remove o journal e
@@ -287,11 +302,17 @@ O fluxo é:
 Se a falha ocorrer antes de a tarefa ou o candidato iniciarem, o comando
 restaura a referência anterior, sobe a imagem anterior e registra o desfecho
 `revertida`; se não houver efeito externo, registra `revertida` sem rollback.
-Depois de a tarefa migradora ou o contêiner candidato ter iniciado, não há
-rollback de imagem: o backup e o journal são preservados, o estado vira
-`bloqueada` com motivo `estado_incerto` e novas tentativas são recusadas até
-`atualizar conciliar`. A tarefa avulsa continua no daemon se o executor morrer;
-o journal órfão mantém o bloqueio.
+O rollback só fecha depois de conferir imagem e ID, saúde do app e do worker
+esperado, ledger anterior e a configuração persistente restaurada nos env-files
+e no `estado.json`; divergência bloqueia. Depois de a tarefa migradora ou o
+contêiner candidato ter iniciado, não há rollback de imagem: o backup e o
+journal são preservados, o estado vira `bloqueada` com motivo `estado_incerto`
+e novas tentativas são recusadas até `atualizar conciliar`. Erro de `start` só
+é tratado como sem efeito quando o processo nem chegou a iniciar; ausência de
+tarefa ou timestamp vazio não provam não-início. A tarefa avulsa continua no
+daemon se o executor morrer; o journal órfão mantém o bloqueio e cada comando
+de leitura ou escrita revalida o bloqueio sob a trava antes do primeiro
+efeito.
 
 ### Automação
 
@@ -303,37 +324,50 @@ ligada, resolve o plano sob a trava e devolve `sem_mudanca`,
 autorização), `manutencao_desatualizada` ou `estado_incerto` quando já há
 bloqueio. Essas retenções registram `atualizacao-retencao.json` para leitura
 pelo `situacao` e não sobem serviço. Para candidatas sem migrações novas, sob
-a política já habilitada, o próprio automático pode atualizar referências e
-preparar as imagens (`fetch` no canal `main`, `pull` por digest ou build) e
-aplicar com backup verificado; ele nunca gera qualificação. Candidatas com
-migrações só são aplicadas quando já estão preparadas, autorizadas e
-qualificadas.
+a política já habilitada, o próprio automático pode preparar as imagens (`pull`
+por digest ou build local) e aplicar com backup verificado; ele nunca gera qualificação nem inicia build
+ou `pull` para uma ponta diferente da candidata avaliada. `ancestralidade_inconclusiva`
+e intervalo de migrações não comprovado são retidos antes de qualquer `fetch`,
+e as guardas são reavaliadas na candidata efetiva antes do preparo e da
+aplicação. Candidatas com migrações só são aplicadas quando já estão
+preparadas, autorizadas e qualificadas.
 
 ### Conciliação e recuperação
 
 `atualizar conciliar` é a única saída de um estado bloqueado. Antes de pedir
-confirmação, verifica a tarefa de migração da transação (tarefa rodando ou
-criada sem início mantém `migracao_em_andamento`), itens iniciados e não
-concluídos no ledger, sessões em transação e travas de DDL no banco, o backup
-pré-atualização local e remoto, e classifica o estado real em um dos extremos
-seguros: `abortada_sem_efeito` (app anterior intacto e ledger anterior),
-`aplicada_confirmada` (app candidato saudável e ledger esperado, com worker
-quando esperado) ou `recuperada` (eventos de backup e restauração de
-recuperação conferidos, app anterior íntegro e ledger anterior). Em máquina
-exige `--confirmar`; em terminal pede `SIM` sobre a classificação. Se algo
-não puder ser comprovado, o bloqueio permanece e o comando informa o que falta.
-A decisão, as evidências, o instante e o operador lógico ficam registrados em
-`estado-atualizacao.json`, que deixa de bloquear depois da conciliação.
+confirmação, verifica a tarefa de migração da transação (tarefa rodando,
+criada sem início ou ausente em fase que admitia início mantém
+`migracao_em_andamento`), itens iniciados e não concluídos no ledger, sessões
+em transação ativa por `xact_start`, DDL ativa e travas de DDL no banco, o
+backup pré-atualização local e remoto, e classifica o estado real em um dos
+extremos seguros: `abortada_sem_efeito` (app anterior intacto, ledger anterior
+e env-files e `estado.json` restaurados), `aplicada_confirmada` (app candidato
+saudável, ledger esperado, worker quando esperado e configuração persistente
+da candidata com `COMMIT_SHA`) ou `recuperada`. A recuperação só fecha com os
+eventos de backup e restauração conferidos contra o manifesto e o membro
+realmente consumidos, inclusive por origem remota sem exigir o membro local,
+com o banco vivo no destino restaurado e com app anterior, worker, ledger e
+configuração persistente compatíveis. Restaurar apenas em scratch ou ter
+evento divergente mantém o bloqueio e não libera `abortada_sem_efeito`. Em
+máquina exige `--confirmar`; em terminal pede `SIM` sobre a classificação. Se
+algo não puder ser comprovado, o bloqueio permanece e o comando informa o que
+falta. A decisão, as evidências, o instante e o operador lógico ficam
+registrados em `estado-atualizacao.json`, que deixa de bloquear depois da
+conciliação. A promoção do banco restaurado continua manual e é observada pela
+CLI no OID do banco vivo.
 
 Sob bloqueio, `backup --recuperacao --transacao ID --confirmar` e
 `restaurar --conjunto NOME --origem local|remoto --recuperacao --transacao ID
---confirmar` só operam para a transação do journal e depois de comprovar
-escritores drenados: app e worker parados, tarefa migradora encerrada, ledger
-sem item em andamento e banco sem sessão em transação ou trava de DDL. Eles
-anexam eventos ao registro bloqueado sem apagá-lo; o journal só é encerrado
-pela conciliação. `backup`, `restaurar` e `confirmar-remoto` normais recusam
-sob bloqueio. O procedimento manual de troca de nomes continua sendo o do
-runbook de produção descrito abaixo.
+--confirmar` só operam para a transação do journal, revalidam o ID da transação
+sob a trava e comprovam escritores drenados: app e worker parados, tarefa
+migradora encerrada, ledger sem item em andamento e banco sem transação ativa
+ou trava de DDL. Eles anexam eventos ao registro bloqueado sem apagá-lo, com
+hash do manifesto e do membro realmente restaurados e a identidade do banco
+scratch; o journal só é encerrado pela conciliação. `backup`, `restaurar`,
+`confirmar-remoto`, `atualizar preparar` e `atualizar qualificar` normais
+recusam sob bloqueio e revalidam o estado depois de adquirir a trava. O
+procedimento manual de troca de nomes continua sendo o do runbook de produção
+descrito abaixo.
 
 ## Par versionado
 
@@ -342,8 +376,10 @@ contêiner Go pinado e valida o par candidato antes da publicação atômica. O
 `versao --json` do executável informa também os `subcomandos` de atualização.
 O estágio `par-ativo` do cron é interno ao ensaio de laboratório e é recusado
 pelo `aplicar`, inclusive na retomada. O estágio `final` inclui a linha
-`atualizar automatico` no horário de `ATUALIZAR_HORARIO` (padrão
-`30 4 * * *`) e só é aceito quando o par ativo oferece esse subcomando. A
+`atualizar automatico` no horário de `ATUALIZAR_HORARIO` lido somente de
+`ops.env` (padrão `30 4 * * *`), só é aceito quando o par ativo oferece esse
+subcomando e, na primeira publicação, exige `atualizacao.habilitada` falso;
+uma agenda final já publicada pode ser reconferida com a política ligada. A
 instalação do par não troca a agenda. O par ativo fica em
 `/opt/frequenciapp-executor/atual` e as versões anteriores são preservadas.
 

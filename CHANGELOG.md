@@ -176,6 +176,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Corrigido
 
+- A aplicação automática da manutenção fixa `--pull never` e confere imagem efetiva, início zero de `created` e identidade preparada antes do migrador; o rollback e a conciliação conferem imagem, saúde sem `sem-healthcheck`, worker, ledger, env-files com `COMMIT_SHA` e `estado.json`. A recuperação reconfere o hash real do conjunto consumido, aceita origem remota sem membro local e só classifica `recuperada` com o banco restaurado observado em uso; a quiescência considera transações ativas por `xact_start`, as guardas revalidam o bloqueio sob a trava e o automático retém ancestralidade ou intervalo não comprovado sem `fetch` nem preparo de outra ponta. O cron final valida estágio, par, política inicial desligada, horário do `ops.env` e todos os logs, funciona com raiz `/` e custódia da conta de serviço, preserva `MIGRAR_NA_PARTIDA=false` e exige estágio explícito na retomada ambígua. O ensaio focal em laboratório cobre aplicação, rollback, interrupções, recriação sem SQL e o disparo real do cron final.
+
 - A Chamada em telas estreitas preserva o espaço para a primeira linha de alunos sem reduzir o alvo de toque de Iniciar.
 
 - A fila de processamento corrige a topologia do worker, a recuperação de reservas vencidas, a indisponibilidade do Redis, o rollback por flags, o contrato de Processar agora, o identificador de reserva no BullMQ, as agendas de indicadores e expurgo, o timeout, as mensagens públicas de erro, a validação de mês e o isolamento do prefixo Redis nos testes.
