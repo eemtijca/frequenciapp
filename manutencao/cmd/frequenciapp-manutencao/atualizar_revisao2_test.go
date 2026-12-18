@@ -202,6 +202,61 @@ func TestRecuperacaoReconheceCandidatoExatoSemMigracao(t *testing.T) {
 	}
 }
 
+func TestSubidaEmVooConciliaCandidatoSaudavelAposRecuperacaoAutorizada(t *testing.T) {
+	c := cenarioReleaseAtualizacao(t, false)
+	c.ex.falharUpServico = "app"
+	c.ex.upIniciaCandidato = true
+	if _, err := comandoAtualizarAplicar(t.Context(), c.ex, &opcoes{
+		config: c.a.Caminho, confirmar: true, planoHash: *c.plano.PlanoHash,
+	}, strings.NewReader(""), io.Discard); err == nil {
+		t.Fatal("aplicar deveria bloquear")
+	}
+	reg, _, err := lerRegistroAtualizacao(caminhoEstadoAtualizacao(c.a.CFG))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Simula a morte do executor com a subida despachada e a candidata já saudável.
+	reg.Fase = faseSubidaAppIniciada
+	if err := gravarRegistroAtualizacao(caminhoEstadoAtualizacao(c.a.CFG), reg, true); err != nil {
+		t.Fatal(err)
+	}
+	manifesto, bytesManifesto, err := lerManifesto(caminhoManifesto(c.a.CFG.DiretorioBackup, reg.Backup.Conjunto))
+	if err != nil {
+		t.Fatal(err)
+	}
+	membro := membroDump(manifesto)
+	if membro == nil {
+		t.Fatal("manifesto sem membro")
+	}
+	eventoBackup := eventoRecuperacao{
+		Tipo: "recuperacao_backup", Conjunto: reg.Backup.Conjunto,
+		ManifestoSha256: hashBytes(bytesManifesto), MembroSha256: membro.Sha256,
+	}
+	if err := registrarEventoRecuperacao(c.a.CFG, reg.Id, eventoBackup); err != nil {
+		t.Fatal(err)
+	}
+	scratch, err := nomeScratch("frequencia")
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventoRestauracao := eventoRecuperacao{
+		Tipo: "recuperacao_restauracao", Conjunto: reg.Backup.Conjunto, Origem: "local",
+		ManifestoSha256: hashBytes(bytesManifesto), MembroSha256: membro.Sha256,
+		BancoRestaurado: scratch, OidRestaurado: 100,
+	}
+	if err := registrarEventoRecuperacao(c.a.CFG, reg.Id, eventoRestauracao); err != nil {
+		t.Fatal(err)
+	}
+	c.ex.bancoVivoOID = "100"
+	resp, err := comandoAtualizarConciliar(t.Context(), c.ex, &opcoes{config: c.a.Caminho, confirmar: true}, strings.NewReader(""), io.Discard)
+	if err != nil {
+		t.Fatalf("conciliar candidata saudável após subida em voo: %v", err)
+	}
+	if resp.Dados["classificacao"] != "recuperada" {
+		t.Fatalf("classificação: %+v", resp.Dados)
+	}
+}
+
 func TestRecuperacaoRecusaConjuntoNaoAutorizado(t *testing.T) {
 	c := cenarioReleaseAtualizacao(t, false)
 	c.ex.falharUpServico = "app"

@@ -637,7 +637,7 @@ func comandoAtualizarConciliar(ctx context.Context, ex Executor, op *opcoes, ent
 			}
 		}
 	}
-	if faseSubidaEmVoo(reg.Fase) && !(candidatoValido && len(reg.Eventos) == 0) {
+	if faseSubidaEmVoo(reg.Fase) && !candidatoValido {
 		return resposta{}, falhaComDica(codigoRecusa, "estado_incerto", "A subida já foi despachada e não há prova de término compatível com o destino; o bloqueio permanece.", "Aguarde o término comprovado da subida e repita a conciliação.")
 	}
 	if restauracaoConferida && (backupRecuperacao == nil || backupRecuperacaoConferido) && (oldValido || candidatoValido) {
