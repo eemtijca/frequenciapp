@@ -131,14 +131,14 @@ func comandoRestaurar(ctx context.Context, ex Executor, op *opcoes, entrada io.R
 	}
 	defer guarda.liberar()
 	if op.recuperar {
-		reg, _, ativo, falhaBloqueio := registroAtivo(cfg)
+		reg, caminhoRegistro, ativo, falhaBloqueio := registroAtivo(cfg)
 		if falhaBloqueio != nil {
 			return resposta{}, falhaBloqueio
 		}
 		if !ativo || reg == nil || reg.Id != op.transacao {
 			return resposta{}, falhaComDica(codigoRecusa, "transacao_divergente", "A transação informada não corresponde ao estado bloqueado.", "Use o identificador exato do registro de atualização bloqueada.")
 		}
-		if err := cfg.escritoresDrenados(ctx, ex, reg); err != nil {
+		if err := cfg.escritoresDrenadosComRegistro(ctx, ex, reg, caminhoRegistro); err != nil {
 			return resposta{}, err
 		}
 	} else if bloqueio := recusarEstadoBloqueado(cfg); bloqueio != nil {

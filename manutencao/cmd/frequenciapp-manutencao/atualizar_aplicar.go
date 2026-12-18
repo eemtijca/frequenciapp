@@ -23,13 +23,27 @@ const (
 	formatoRedesContainer            = "{{range $nome, $_ := .NetworkSettings.Networks}}{{$nome}}\n{{end}}"
 	tempoEsperaMigrador              = 300 * time.Millisecond
 	faseSubidaAppIniciada            = "subida_app_iniciada"
-	faseSubidaAppFalhou              = "subida_app_falhou"
+	faseSubidaAppConcluida           = "subida_app_concluida"
+	faseSubidaAppNaoIniciada         = "subida_app_nao_iniciada"
 	faseSubidaWorkerIniciada         = "subida_worker_iniciada"
-	faseSubidaWorkerFalhou           = "subida_worker_falhou"
+	faseSubidaWorkerConcluida        = "subida_worker_concluida"
+	faseSubidaWorkerNaoIniciada      = "subida_worker_nao_iniciada"
+	faseRollbackAppIniciada          = "rollback_app_iniciada"
+	faseRollbackAppConcluida         = "rollback_app_concluida"
+	faseRollbackAppNaoIniciada       = "rollback_app_nao_iniciada"
+	faseRollbackWorkerIniciada       = "rollback_worker_iniciada"
+	faseRollbackWorkerConcluida      = "rollback_worker_concluida"
+	faseRollbackWorkerNaoIniciada    = "rollback_worker_nao_iniciada"
+	faseSubidaEncerrada              = "subida_encerrada"
 )
 
 func faseSubidaEmVoo(fase string) bool {
-	return fase == faseSubidaAppIniciada || fase == faseSubidaWorkerIniciada
+	switch fase {
+	case faseSubidaAppIniciada, faseSubidaWorkerIniciada, faseRollbackAppIniciada, faseRollbackWorkerIniciada:
+		return true
+	default:
+		return false
+	}
 }
 
 var regexRedeDocker = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
@@ -211,7 +225,9 @@ func (c *config) subirServicoAlvo(ctx context.Context, ex Executor, extras []str
 		"up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "180", servico,
 	)
 	if err != nil {
-		return falhaComDica(codigoOperacional, "falha_subida", fmt.Sprintf("Não foi possível subir o serviço %s com a imagem preparada.", servico), "Confira a saúde do serviço, o log do Compose e as dependências do banco e da fila.")
+		f := falhaComDica(codigoOperacional, "falha_subida", fmt.Sprintf("Não foi possível subir o serviço %s com a imagem preparada.", servico), "Confira a saúde do serviço, o log do Compose e as dependências do banco e da fila.")
+		f.causa = err
+		return f
 	}
 	return nil
 }
@@ -702,6 +718,17 @@ func (a *aplicacaoAtualizacao) semEfeito(motivo, mensagem string, erro error) (r
 	return resposta{}, erro
 }
 
+func (a *aplicacaoAtualizacao) falharSubidaRollback(faseNaoIniciada, mensagem string, err error) (resposta, error) {
+	if comandoNaoIniciado(err) {
+		if erroFase := a.registrarFaseSubida(faseNaoIniciada); erroFase != nil {
+			return a.bloquear("falha_journal", "Não foi possível registrar a falha de subida do rollback no journal.", erroFase)
+		}
+	} else {
+		mensagem = "A subida do rollback foi despachada e o término não pôde ser comprovado."
+	}
+	return a.bloquear("falha_rollback", mensagem, err)
+}
+
 func (a *aplicacaoAtualizacao) rollback(motivo, mensagem string, erroOriginal error) (resposta, error) {
 	if a.estadoLauncherAberto {
 		if err := a.cfg.restaurarReferenciaImagemPersistente(a.reg); err != nil {
@@ -713,12 +740,24 @@ func (a *aplicacaoAtualizacao) rollback(motivo, mensagem string, erroOriginal er
 		a.estadoLauncherAberto = false
 	}
 	extrasAntigos := a.cfg.extrasImagem(a.plano.Atual.Imagem, a.plano.Atual.ImagemBackup, a.plano.Atual.Revisao)
+	if err := a.registrarFaseSubida(faseRollbackAppIniciada); err != nil {
+		return a.bloquear("falha_journal", "Não foi possível registrar o início da subida anterior no journal.", err)
+	}
 	if err := a.cfg.subirServicoAlvo(a.ctx, a.ex, extrasAntigos, a.servicoApp); err != nil {
-		return a.bloquear("falha_rollback", "A subida da imagem anterior falhou durante o rollback.", err)
+		return a.falharSubidaRollback(faseRollbackAppNaoIniciada, "A subida da imagem anterior falhou durante o rollback.", err)
+	}
+	if err := a.registrarFaseSubida(faseRollbackAppConcluida); err != nil {
+		return a.bloquear("falha_journal", "Não foi possível registrar a conclusão da subida anterior no journal.", err)
 	}
 	if a.plano.WorkerEsperado {
+		if err := a.registrarFaseSubida(faseRollbackWorkerIniciada); err != nil {
+			return a.bloquear("falha_journal", "Não foi possível registrar o início da subida anterior do worker no journal.", err)
+		}
 		if err := a.cfg.subirServicoAlvo(a.ctx, a.ex, extrasAntigos, servicoWorkerAtualizacao); err != nil {
-			return a.bloquear("falha_rollback", "A subida do worker anterior falhou durante o rollback.", err)
+			return a.falharSubidaRollback(faseRollbackWorkerNaoIniciada, "A subida do worker anterior falhou durante o rollback.", err)
+		}
+		if err := a.registrarFaseSubida(faseRollbackWorkerConcluida); err != nil {
+			return a.bloquear("falha_journal", "Não foi possível registrar a conclusão da subida anterior do worker no journal.", err)
 		}
 	}
 	if falhaProva := a.provarExtremoAntigo(); falhaProva != nil {
@@ -767,77 +806,6 @@ func (a *aplicacaoAtualizacao) bloquear(motivo, mensagem string, erro error) (re
 	return resposta{}, f
 }
 
-func (a *aplicacaoAtualizacao) containerCorrespondeAlvo(container *infoContainerDetalhado) bool {
-	if container.Revisao == a.plano.Alvo.Revisao {
-		return true
-	}
-	if container.ImageID == a.plano.Alvo.Imagem.Identidade {
-		return true
-	}
-	if container.Imagem != "" && container.Imagem == referenciaExataAlvo(a.plano.Alvo.Imagem) {
-		return true
-	}
-	return false
-}
-
-func (a *aplicacaoAtualizacao) provarNaoInicioCandidato() bool {
-	if a.reg.MigracaoTarefa != "" {
-		tarefa, existe, err := a.cfg.inspecionarTarefaMigracao(a.ctx, a.ex, a.reg.MigracaoTarefa)
-		if err != nil || !existe {
-			return false
-		}
-		if !tarefaCriadaSemInicio(tarefa) || tarefa.RestartPolicy != "no" {
-			return false
-		}
-		if err := a.cfg.conferirImagemPorID(a.ctx, a.ex, tarefa.ImageID, a.reg.Candidato.Imagem); err != nil {
-			return false
-		}
-	}
-	servicos := []string{a.servicoApp}
-	if a.plano.WorkerEsperado {
-		servicos = append(servicos, servicoWorkerAtualizacao)
-	}
-	for _, servico := range servicos {
-		ids, err := a.cfg.idsServicoTodos(a.ctx, a.ex, servico)
-		if err != nil || len(ids) == 0 {
-			return false
-		}
-		for _, id := range ids {
-			container, err := a.cfg.inspecionarContainerDetalhado(a.ctx, a.ex, id)
-			if err != nil {
-				return false
-			}
-			if container.Labels[rotuloProjetoCompose] != a.cfg.Projeto || container.Labels[rotuloServicoCompose] != servico {
-				return false
-			}
-			if a.containerCorrespondeAlvo(container) {
-				if err := a.cfg.conferirImagemContainer(a.ctx, a.ex, container, a.reg.Candidato.Imagem); err != nil {
-					return false
-				}
-				if container.Running {
-					return false
-				}
-				instante, ok := instanteInicio(container.StartedAt)
-				if !ok || !instante.IsZero() {
-					return false
-				}
-				continue
-			}
-			if container.Revisao == a.plano.Atual.Revisao && container.ImageID == a.plano.Atual.ImagemID {
-				continue
-			}
-			return false
-		}
-	}
-	return true
-}
-
-func (a *aplicacaoAtualizacao) falharDepoisDeTentarSubir(motivo string, erro error) (resposta, error) {
-	if a.provarNaoInicioCandidato() {
-		return a.rollback(motivo, "", erro)
-	}
-	return a.bloquear(motivo, "", erro)
-}
 func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, plano *planoAtualizacao, contexto *contextoAtualizacao, permitirMigracoes bool, erros io.Writer, origem string) (resposta, error) {
 	if plano.SemMudanca {
 		comando := "atualizar aplicar"
@@ -1063,9 +1031,16 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 		return aplicacao.bloquear("falha_journal", "Não foi possível registrar o início da subida da aplicação no journal.", err)
 	}
 	if err := cfg.subirServicoAlvo(ctx, ex, extras, servicoApp); err != nil {
-		aplicacao.reg.Fase = faseSubidaAppFalhou
-		aplicacao.reg.AtualizadoEm = agoraUTC()
-		return aplicacao.falharDepoisDeTentarSubir("falha_subida", err)
+		if comandoNaoIniciado(err) {
+			if erroFase := aplicacao.registrarFaseSubida(faseSubidaAppNaoIniciada); erroFase != nil {
+				return aplicacao.bloquear("falha_journal", "Não foi possível registrar a falha anterior ao início da subida da aplicação no journal.", erroFase)
+			}
+			return aplicacao.rollback("falha_subida", "", err)
+		}
+		return aplicacao.bloquear("falha_subida", "A subida da aplicação foi despachada e o término não pôde ser comprovado.", err)
+	}
+	if err := aplicacao.registrarFaseSubida(faseSubidaAppConcluida); err != nil {
+		return aplicacao.bloquear("falha_journal", "Não foi possível registrar a conclusão da subida da aplicação no journal.", err)
 	}
 	if err := cfg.conferirServicoAlvo(ctx, ex, servicoApp, appPreparada); err != nil {
 		return aplicacao.bloquear("falha_imagem", "O serviço da aplicação não confirmou a imagem e a saúde da candidata.", err)
@@ -1075,9 +1050,16 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 			return aplicacao.bloquear("falha_journal", "Não foi possível registrar o início da subida do worker no journal.", err)
 		}
 		if err := cfg.subirServicoAlvo(ctx, ex, extras, servicoWorkerAtualizacao); err != nil {
-			aplicacao.reg.Fase = faseSubidaWorkerFalhou
-			aplicacao.reg.AtualizadoEm = agoraUTC()
-			return aplicacao.bloquear("falha_worker", "O worker não subiu com a imagem da candidata.", err)
+			if comandoNaoIniciado(err) {
+				if erroFase := aplicacao.registrarFaseSubida(faseSubidaWorkerNaoIniciada); erroFase != nil {
+					return aplicacao.bloquear("falha_journal", "Não foi possível registrar a falha anterior ao início da subida do worker no journal.", erroFase)
+				}
+				return aplicacao.bloquear("falha_worker", "O worker não subiu com a imagem da candidata.", err)
+			}
+			return aplicacao.bloquear("falha_worker", "A subida do worker foi despachada e o término não pôde ser comprovado.", err)
+		}
+		if err := aplicacao.registrarFaseSubida(faseSubidaWorkerConcluida); err != nil {
+			return aplicacao.bloquear("falha_journal", "Não foi possível registrar a conclusão da subida do worker no journal.", err)
 		}
 		if err := cfg.conferirServicoAlvo(ctx, ex, servicoWorkerAtualizacao, appPreparada); err != nil {
 			return aplicacao.bloquear("falha_worker", "O worker não confirmou a imagem e a saúde da candidata.", err)

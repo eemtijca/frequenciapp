@@ -430,11 +430,25 @@ func TestConciliarExigeQuiescenciaEReconheceExtremoAntigo(t *testing.T) {
 	if err := c.a.CFG.restaurarEstadoLauncher(reg.EstadoLauncherAnterior, reg.EstadoLauncherExistia); err != nil {
 		t.Fatal(err)
 	}
+	// Sem prova de término da subida despachada, o extremo antigo ainda permanece bloqueado.
+	_, err = comandoAtualizarConciliar(t.Context(), c.ex, &opcoes{config: c.a.Caminho, confirmar: true}, strings.NewReader(""), io.Discard)
+	f = exigirFalhaTeste(t, err, codigoRecusa)
+	if f.motivo != "estado_incerto" {
+		t.Fatalf("fase em voo liberou extremo antigo: %s", f.motivo)
+	}
+	reg, _, err = lerRegistroAtualizacao(caminhoEstadoAtualizacao(c.a.CFG))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg.Fase = faseSubidaEncerrada
+	if err := gravarRegistroAtualizacao(caminhoEstadoAtualizacao(c.a.CFG), reg, true); err != nil {
+		t.Fatal(err)
+	}
 	resp, err := comandoAtualizarConciliar(t.Context(), c.ex, &opcoes{config: c.a.Caminho, confirmar: true}, strings.NewReader(""), io.Discard)
 	if err != nil {
 		t.Fatalf("conciliar: %v", err)
 	}
-	if !resp.Ok {
+	if !resp.Ok || resp.Dados["classificacao"] != "abortada_sem_efeito" {
 		t.Fatalf("resposta: %+v", resp)
 	}
 	final, _, err := lerRegistroAtualizacao(caminhoEstadoAtualizacao(c.a.CFG))

@@ -401,15 +401,15 @@ func (e *executorAtualizacaoFalso) executarComposeFalso(c Comando) error {
 			escreverErro(c, "falha sintetica ao subir "+servico)
 			if e.upIniciaCandidato {
 				e.marcarServicoSubido(servico, c)
-			} else {
-				switch servico {
-				case e.servicoAppEfetivo():
-					e.appParado = true
-				case "worker":
-					e.workerParado = true
-				}
+				return errors.New("exit status 1")
 			}
-			return errors.New("exit status 1")
+			switch servico {
+			case e.servicoAppEfetivo():
+				e.appParado = true
+			case "worker":
+				e.workerParado = true
+			}
+			return &erroExecucao{nome: "docker", err: errors.New("execução não iniciada"), semInicio: true}
 		}
 		e.marcarServicoSubido(servico, c)
 		return nil

@@ -15,10 +15,15 @@ type falha struct {
 	mensagem string
 	dica     string
 	dados    map[string]any
+	causa    error
 }
 
 func (f *falha) Error() string {
 	return f.mensagem
+}
+
+func (f *falha) Unwrap() error {
+	return f.causa
 }
 
 func novaFalha(codigo int, motivo, mensagem string) *falha {

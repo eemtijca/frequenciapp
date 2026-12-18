@@ -337,11 +337,14 @@ func TestVerificarBackupRemotoSemMembroLocal(t *testing.T) {
 		t.Fatal(err)
 	}
 	backup := backupTransacao{Conjunto: m.Conjunto, ManifestoSha256: hashBytes(bytesManifesto), RemotoConfirmado: true}
-	if err := verificarBackupTransacao(context.Background(), executorObjetosContrato(objetos), a.CFG, backup); err != nil {
-		t.Fatalf("origem remota comprovada recusada sem dump local: %v", err)
+	if err := verificarBackupTransacaoComProvaRemota(context.Background(), executorObjetosContrato(objetos), a.CFG, backup, true); err != nil {
+		t.Fatalf("origem remota comprovada recusada sem dump local na recuperação: %v", err)
+	}
+	if err := verificarBackupTransacao(context.Background(), executorObjetosContrato(objetos), a.CFG, backup); err == nil {
+		t.Fatal("ausência de membro local foi aceita no desfecho ordinário")
 	}
 	backup.RemotoConfirmado = false
-	if err := verificarBackupTransacao(context.Background(), executorObjetosContrato(objetos), a.CFG, backup); err == nil {
+	if err := verificarBackupTransacaoComProvaRemota(context.Background(), executorObjetosContrato(objetos), a.CFG, backup, true); err == nil {
 		t.Fatal("ausência de membro local foi aceita sem confirmação remota")
 	}
 }

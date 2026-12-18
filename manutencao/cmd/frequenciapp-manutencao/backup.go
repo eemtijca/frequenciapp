@@ -75,14 +75,14 @@ func comandoBackupRecuperacao(ctx context.Context, ex Executor, cfg *config, op 
 		return resposta{}, err
 	}
 	defer guarda.liberar()
-	reg, _, ativo, falhaBloqueio := registroAtivo(cfg)
+	reg, caminhoRegistro, ativo, falhaBloqueio := registroAtivo(cfg)
 	if falhaBloqueio != nil {
 		return resposta{}, falhaBloqueio
 	}
 	if !ativo || reg == nil || reg.Id != op.transacao {
 		return resposta{}, falhaComDica(codigoRecusa, "transacao_divergente", "A transação informada não corresponde ao estado bloqueado.", "Use o identificador exato do registro de atualização bloqueada.")
 	}
-	if err := cfg.escritoresDrenados(ctx, ex, reg); err != nil {
+	if err := cfg.escritoresDrenadosComRegistro(ctx, ex, reg, caminhoRegistro); err != nil {
 		return resposta{}, err
 	}
 	if err := prepararDiretorioEstado(cfg); err != nil {
