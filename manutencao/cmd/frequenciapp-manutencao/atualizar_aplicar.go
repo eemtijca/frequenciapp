@@ -744,9 +744,11 @@ func (a *aplicacaoAtualizacao) registrarFaseSubidaInicio(servico, fase string) e
 	return nil
 }
 
-// A partida precisa ser posterior à intenção e distinta da instância capturada.
+// O restart automático muda StartedAt sem criar outro ID. Se o up não tem
+// desfecho observado, só uma instância nova, iniciada após a intenção, serve
+// de evidência; reusar o contêiner depende do desfecho registrado do comando.
 func inicioComprovadoDaSubida(reg *registroAtualizacao, servico string, container *infoContainerDetalhado) (time.Time, bool) {
-	if reg == nil || reg.Subida == nil || reg.Subida.Servico != servico || container == nil {
+	if reg == nil || reg.Subida == nil || reg.Subida.Servico != servico || reg.Subida.Instancias == nil || container == nil {
 		return time.Time{}, false
 	}
 	intencao, ok := instanteInicio(reg.Subida.IniciadaEm)
@@ -763,9 +765,7 @@ func inicioComprovadoDaSubida(reg *registroAtualizacao, servico string, containe
 	}
 	for _, anterior := range reg.Subida.Instancias {
 		if anterior.ID == container.ID {
-			if inicioAnterior, ok := instanteInicio(anterior.StartedAt); ok && !inicio.After(inicioAnterior) {
-				return time.Time{}, false
-			}
+			return time.Time{}, false
 		}
 	}
 	return inicio, true

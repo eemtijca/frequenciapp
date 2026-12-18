@@ -214,8 +214,9 @@ cópia local do backup. Exige ainda o banco restaurado em uso no OID observado
 com imagem, worker, ledger e configuração persistente compatíveis; restore só
 em scratch, backup posterior ao restore, conjunto não autorizado ou evidência
 divergente mantém o bloqueio. Fases de subida e rollback em voo mantêm o
-bloqueio até a prova de término em uma partida distinta da registrada antes
-do despacho e iniciada depois da intenção. Na conciliação, essa mesma partida
+bloqueio até a prova de término em um contêiner com ID não capturado antes do
+despacho e início posterior à intenção. O mesmo ID com uma nova partida não
+comprova o término do `up`. Na conciliação, a partida usada como prova
 deve estar saudável e preceder a conferência do banco. A prova fica preservada
 no journal como `subida_encerrada`. A classificação, as evidências e a prova só são gravadas
 depois de `--confirmar` ou `SIM`; recusa por confirmação ausente não altera o

@@ -176,7 +176,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Corrigido
 
-- A recuperação não aceita uma partida anterior à intenção de subida. A conciliação só libera o bloqueio com saúde da partida comprovada e observações do banco feitas depois de ela iniciar.
+- Sem desfecho conhecido da subida, a recuperação e a conciliação não aceitam um reinício do mesmo contêiner como prova de término. Exigem um ID novo, com início posterior à intenção. A conciliação também confere a saúde dessa partida e as observações do banco feitas depois de ela iniciar.
 
 - O instalador exige repetir a escolha explícita ao retomar trocas entre `final` e `transicao` nos dois sentidos. O preflight recusa `ESTADO_DIR` com o componente `..` para não conferir um marcador diferente do lido pelo backup.
 

@@ -306,11 +306,11 @@ O journal registra a intenção antes de cada `up` de app, worker e rollback,
 guardando o serviço e as instâncias existentes antes do despacho. Um erro sem
 desfecho observado ou um retorno não zero do cliente mantém a fase em voo e
 bloqueia; o rollback imediato só ocorre quando o processo comprovadamente não
-foi despachado e o migrador e o candidato não iniciaram. A saída do cliente
-não prova o resultado no daemon. A prova de término aceita na recuperação
-exige uma instância diferente da registrada antes do despacho e com início
-comprovado, inclusive no rollback, e fica preservada no journal como
-`subida_encerrada` para fechar também o extremo anterior. O rollback só fecha
+foi despachado e o migrador e o candidato não iniciaram. Uma saída não zero do
+cliente não prova o resultado no daemon. Para uma subida ainda em voo, a
+recuperação exige um ID de contêiner não capturado antes do despacho, com
+início posterior à intenção. A prova fica preservada como `subida_encerrada`
+para fechar também o extremo anterior. O rollback só fecha
 depois de conferir imagem e ID, saúde do app e do worker esperado, ledger
 anterior e a configuração persistente restaurada nos env-files e no
 `estado.json`; divergência bloqueia. Depois de a tarefa migradora ou o
@@ -360,13 +360,16 @@ persistente da candidata com `COMMIT_SHA`) ou `recuperada`. O estágio de
 subida é gravado no journal antes de cada `up` de app, worker e rollback,
 com o serviço e as instâncias existentes antes do despacho; enquanto a
 subida estiver em voo, backup de recuperação, restauração em scratch e
-conciliação só prosseguem com prova de que o contêiner do alvo está em uma
-partida distinta da capturada e iniciada depois da intenção. Para registros
-sem fração de segundo, partidas no mesmo segundo não comprovam essa ordem.
-Na conciliação, essa mesma partida deve estar saudável e já ter iniciado
-quando o ledger e a quiescência foram conferidos. Se houve outra partida,
-repita a conciliação. A prova admitida é preservada no journal, e a
-classificação com suas evidências só é gravada
+conciliação exigem um contêiner do alvo cujo ID não constava da captura e
+cuja partida é posterior à intenção. Um reinício do mesmo ID, ainda que
+posterior à intenção, não prova que o `up` tenha terminado. Se o `up` reutilizar
+o contêiner, a recuperação depende da conclusão gravada pelo executor após
+o retorno bem-sucedido do comando. Não recrie o serviço só para satisfazer
+essa verificação. Para registros sem fração de segundo, partidas no mesmo
+segundo não comprovam a ordem. Na conciliação, o contêiner usado como prova
+deve estar saudável e já ter iniciado quando o ledger e a quiescência foram
+conferidos. Se houve outra partida, repita a conciliação. A prova admitida é
+preservada no journal, e a classificação com suas evidências só é gravada
 depois de `--confirmar` ou `SIM`; a recusa por confirmação ausente não altera
 o registro. A recuperação só fecha com o backup
 de recuperação conferido anterior ao evento de restauração e com os eventos
@@ -389,9 +392,9 @@ e é observada pela CLI no OID do banco vivo.
 Sob bloqueio, `backup --recuperacao --transacao ID --confirmar` e
 `restaurar --conjunto NOME --origem local|remoto --recuperacao --transacao ID
 --confirmar` só operam para a transação do journal, revalidam o ID da transação
-sob a trava e comprovam escritores drenados: app e worker parados (com a fase
-de subida ou rollback em voo exigindo instância posterior ao registro e
-início comprovado do contêiner do alvo, gravando a prova no journal), tarefa
+sob a trava e comprovam escritores drenados: app e worker parados (havendo
+subida ou rollback em voo, a prova exige ID novo e início posterior à intenção
+e é gravada no journal), tarefa
 migradora encerrada, ledger sem item em
 andamento e banco sem transação ativa ou trava de DDL. O nome canônico do banco scratch é aceito na reabertura dos
 eventos de recuperação sem relaxar a validação dos identificadores. Eles anexam eventos ao registro bloqueado sem apagá-lo, com

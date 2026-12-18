@@ -537,7 +537,7 @@ func (c *config) conferirSubidaEncerradaParaRecuperacao(ctx context.Context, ex 
 		}
 		if servico == pendente {
 			if _, ok := inicioComprovadoDaSubida(reg, servico, container); !ok {
-				return falhaComDica(codigoRecusa, "estado_incerto", "A subida foi despachada e o serviço "+servico+" não tem partida comprovada após a intenção; o bloqueio permanece.", "Aguarde o término da subida e comprove a nova instância antes de recuperar.")
+				return falhaComDica(codigoRecusa, "estado_incerto", "O serviço "+servico+" não tem um novo contêiner iniciado após a intenção; o bloqueio permanece.", "O reinício do mesmo contêiner não comprova o término da subida pendente. Preserve o registro.")
 			}
 		}
 	}
@@ -585,7 +585,7 @@ func (c *config) conferirInstanciaSubidaEmExecucao(ctx context.Context, ex Execu
 	}
 	inicio, ok := inicioComprovadoDaSubida(reg, servico, container)
 	if !ok {
-		return falhaComDica(codigoRecusa, "estado_incerto", "O serviço "+servico+" não tem partida comprovada após a intenção; o bloqueio permanece.", "Aguarde o término comprovado da subida e repita a conciliação.")
+		return falhaComDica(codigoRecusa, "estado_incerto", "O serviço "+servico+" não tem um novo contêiner iniciado após a intenção; o bloqueio permanece.", "O reinício do mesmo contêiner não comprova o término da subida pendente. Preserve o registro.")
 	}
 	if container.Health != "healthy" || !inicio.Before(observacaoBancoDesde) {
 		return falhaComDica(codigoRecusa, "estado_incerto", "A partida observada não está saudável ou mudou desde a observação do banco; o bloqueio permanece.", "Aguarde a saúde do serviço e repita a conciliação para conferir o banco novamente.")

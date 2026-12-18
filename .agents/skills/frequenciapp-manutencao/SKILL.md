@@ -148,8 +148,9 @@ rollback imediato só ocorre quando o processo não foi despachado e o migrador
 e o candidato não iniciaram. A saída do cliente não prova o resultado no
 daemon. Após a migração ter iniciado não há rollback: backup, referência
 persistente e journal são preservados. A prova de término admitida na
-recuperação exige partida distinta da registrada antes do despacho e posterior
-à intenção; a prova fica no journal como `subida_encerrada`. Falha antes do início faz
+recuperação exige um ID de contêiner novo e partida posterior à intenção.
+Reinício do mesmo ID não resolve um `up` sem desfecho. A prova fica no journal
+como `subida_encerrada`. Falha antes do início faz
 rollback comprovado de imagem, saúde, ledger e configuração persistente; falha
 depois do início bloqueia com `estado_incerto` sem rollback e preserva backup e
 journal. `atualizar automatico` é o comando do cron, respeita `habilitada`,

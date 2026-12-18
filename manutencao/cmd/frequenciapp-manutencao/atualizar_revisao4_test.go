@@ -154,12 +154,24 @@ func TestProvaDePartidaPendenteDistingueInstanciaAnteriorNoRollback(t *testing.T
 	if f.motivo != "estado_incerto" {
 		t.Fatalf("instância anterior liberou a conciliação: %s", f.motivo)
 	}
+	// Sem desfecho do up, nem o reinício posterior do mesmo ID prova o rollback.
 	c.ex.appStartedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	_, err = comandoAtualizarConciliar(t.Context(), c.ex, &opcoes{config: c.a.Caminho, confirmar: true}, strings.NewReader(""), io.Discard)
+	if f := exigirFalhaTeste(t, err, codigoRecusa); f.motivo != "estado_incerto" {
+		t.Fatalf("reinício do mesmo contêiner liberou a conciliação: %s", f.motivo)
+	}
+	pendente, _, err := lerRegistroAtualizacao(caminhoEstadoAtualizacao(c.a.CFG))
+	if err != nil || pendente.Estado != estadoTransacaoBloqueada || pendente.Fase != faseRollbackAppIniciada {
+		t.Fatalf("a recusa deveria preservar o rollback em voo: %+v, %v", pendente, err)
+	}
+	c.ex.appID = strings.Repeat("1", 64)
 	resp, err := comandoAtualizarConciliar(t.Context(), c.ex, &opcoes{config: c.a.Caminho, confirmar: true}, strings.NewReader(""), io.Discard)
 	if err != nil || !resp.Ok || resp.Dados["classificacao"] != "abortada_sem_efeito" {
 		t.Fatalf("nova instância do rollback não foi reconhecida: %+v, %v", resp, err)
 	}
+}
 
+func TestBackupRecusaMesmoConteinerSemDesfechoDoRollback(t *testing.T) {
 	// A recuperação também recusa o contêiner parado que já existia antes do registro.
 	c2 := cenarioReleaseAtualizacao(t, false)
 	c2.ex.appStartedAt = "2026-01-01T00:00:00Z"
@@ -176,7 +188,7 @@ func TestProvaDePartidaPendenteDistingueInstanciaAnteriorNoRollback(t *testing.T
 			return true, &erroExecucao{nome: "docker", err: errors.New("exit status 1"), semInicio: false}
 		},
 	}
-	_, err = comandoAtualizarAplicar(t.Context(), exec2, &opcoes{
+	_, err := comandoAtualizarAplicar(t.Context(), exec2, &opcoes{
 		config: c2.a.Caminho, confirmar: true, planoHash: *c2.plano.PlanoHash,
 	}, strings.NewReader(""), io.Discard)
 	exigirFalhaTeste(t, err, codigoRecusa)
@@ -193,7 +205,7 @@ func TestProvaDePartidaPendenteDistingueInstanciaAnteriorNoRollback(t *testing.T
 	_, err = comandoBackup(t.Context(), c2.ex, &opcoes{
 		config: c2.a.Caminho, recuperar: true, transacao: reg2.Id, confirmar: true,
 	}, strings.NewReader(""), io.Discard)
-	f = exigirFalhaTeste(t, err, codigoRecusa)
+	f := exigirFalhaTeste(t, err, codigoRecusa)
 	if f.motivo != "estado_incerto" {
 		t.Fatalf("recuperação aceitou instância anterior ao registro: %s", f.motivo)
 	}
@@ -205,24 +217,35 @@ func TestProvaDePartidaPendenteDistingueInstanciaAnteriorNoRollback(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	// O mesmo contêiner iniciou novamente, mas antes da intenção de rollback.
-	c2.ex.appStartedAt = intencao.Add(-time.Nanosecond).Format(time.RFC3339Nano)
-	_, err = comandoBackup(t.Context(), c2.ex, &opcoes{
-		config: c2.a.Caminho, recuperar: true, transacao: reg2.Id, confirmar: true,
-	}, strings.NewReader(""), io.Discard)
-	if f := exigirFalhaTeste(t, err, codigoRecusa); f.motivo != "estado_incerto" {
-		t.Fatalf("reinício antes da intenção deve manter o bloqueio: %s", f.motivo)
+	// Mesmo ID com partida recente ou ID novo com partida antiga não encerram o up.
+	novoID := strings.Repeat("1", 64)
+	for _, caso := range []struct {
+		id     string
+		inicio time.Time
+	}{
+		{c2.ex.appID, intencao.Add(-time.Nanosecond)},
+		{novoID, intencao.Add(-time.Nanosecond)},
+		{c2.ex.appID, time.Now().UTC()},
+	} {
+		c2.ex.appID, c2.ex.appStartedAt = caso.id, caso.inicio.Format(time.RFC3339Nano)
+		_, err = comandoBackup(t.Context(), c2.ex, &opcoes{
+			config: c2.a.Caminho, recuperar: true, transacao: reg2.Id, confirmar: true,
+		}, strings.NewReader(""), io.Discard)
+		if f := exigirFalhaTeste(t, err, codigoRecusa); f.motivo != "estado_incerto" {
+			t.Fatalf("a instância não comprova o término do up: %s", f.motivo)
+		}
+		_, bytesDepois, err := lerRegistroAtualizacao(registro)
+		if err != nil || !bytes.Equal(bytesAntes, bytesDepois) {
+			t.Fatal("a recusa não preservou o registro")
+		}
+		depois, err = os.ReadDir(c2.a.CFG.DiretorioBackup)
+		if err != nil || len(depois) != len(antes) {
+			t.Fatal("a instância sem prova do up autorizou um backup")
+		}
 	}
-	_, bytesDepois, err := lerRegistroAtualizacao(registro)
-	if err != nil || !bytes.Equal(bytesAntes, bytesDepois) {
-		t.Fatal("o reinício anterior à intenção alterou o registro")
-	}
-	depois, err = os.ReadDir(c2.a.CFG.DiretorioBackup)
-	if err != nil || len(depois) != len(antes) {
-		t.Fatal("o reinício anterior à intenção autorizou um backup")
-	}
+	c2.ex.appID = novoID
 	c2.ex.appStartedAt = time.Now().UTC().Format(time.RFC3339Nano)
-	resp, err = comandoBackup(t.Context(), c2.ex, &opcoes{
+	resp, err := comandoBackup(t.Context(), c2.ex, &opcoes{
 		config: c2.a.Caminho, recuperar: true, transacao: reg2.Id, confirmar: true,
 	}, strings.NewReader(""), io.Discard)
 	if err != nil || !resp.Ok {

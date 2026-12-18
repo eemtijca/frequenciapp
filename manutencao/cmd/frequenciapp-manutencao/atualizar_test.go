@@ -466,12 +466,18 @@ func (e *executorAtualizacaoFalso) marcarServicoSubido(servico string, c Comando
 		revisao = e.revisaoAtual
 	}
 	if servico == e.servicoAppEfetivo() {
+		if imagemID != e.imagemIDAtual {
+			e.appID = hashBytes([]byte(e.appID + imagemID))
+		}
 		e.revisaoAtual = revisao
 		e.imagemIDAtual = imagemID
 		e.imagemRefAtual = appRef
 		e.appParado = false
 		e.appStartedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	} else if servico == "worker" {
+		if !e.workerAtivo || imagemID != e.workerImagemID {
+			e.workerID = hashBytes([]byte(e.workerID + imagemID))
+		}
 		e.workerAtivo = true
 		e.workerParado = false
 		e.workerRevisao = revisao
