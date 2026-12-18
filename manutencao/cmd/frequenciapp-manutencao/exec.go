@@ -374,7 +374,14 @@ func (c *config) iniciarNoBanco(ctx context.Context, ex Executor, programa strin
 }
 
 func (c *config) argumentosCompose(subcomando ...string) []string {
+	return c.argumentosComposeComPerfis(nil, subcomando...)
+}
+
+func (c *config) argumentosComposeComPerfis(perfis []string, subcomando ...string) []string {
 	args := []string{"compose", "--project-name", c.Projeto, "--project-directory", c.DiretorioCompose}
+	for _, perfil := range perfis {
+		args = append(args, "--profile", perfil)
+	}
 	args = append(args, "--env-file", c.ArquivoEnvCompose, "--env-file", c.ArquivoEnvOperacao)
 	for _, arquivo := range c.arquivosComposeAbsolutos() {
 		args = append(args, "-f", arquivo)
@@ -407,11 +414,16 @@ func ambienteCompose() []string {
 }
 
 func (c *config) executarCompose(ctx context.Context, ex Executor, stdin io.Reader, stdout, stderr io.Writer, subcomando ...string) error {
+	return c.executarComposeComAmbiente(ctx, ex, nil, nil, stdin, stdout, stderr, subcomando...)
+}
+
+func (c *config) executarComposeComAmbiente(ctx context.Context, ex Executor, perfis, extras []string, stdin io.Reader, stdout, stderr io.Writer, subcomando ...string) error {
+	ambiente := append(ambienteCompose(), extras...)
 	return ex.Executar(ctx, Comando{
 		Nome:        "docker",
-		Args:        c.argumentosCompose(subcomando...),
+		Args:        c.argumentosComposeComPerfis(perfis, subcomando...),
 		Dir:         c.DiretorioCompose,
-		Env:         ambienteCompose(),
+		Env:         ambiente,
 		Stdin:       stdin,
 		Stdout:      stdout,
 		Stderr:      stderr,
@@ -432,16 +444,25 @@ func classificarErroCompose(err error, stderr, mensagemConfig string) error {
 	return novaFalha(codigoUso, "configuracao_invalida", mensagemConfig)
 }
 
+type servicoCompose struct {
+	Image       string         `json:"image"`
+	Environment map[string]any `json:"environment"`
+	Profiles    []string       `json:"profiles"`
+}
+
+type modeloCompose struct {
+	Nome     string                    `json:"name"`
+	Services map[string]servicoCompose `json:"services"`
+}
+
 func (c *config) validarCompose(ctx context.Context, ex Executor) error {
 	c.alvoBanco = ""
+	c.modeloCompose = nil
 	var modeloBuf, stderr bytes.Buffer
 	if err := c.executarCompose(ctx, ex, nil, &modeloBuf, &stderr, "config", "--format", "json"); err != nil {
 		return classificarErroCompose(err, stderr.String(), "A configuração do Compose não é válida.")
 	}
-	var modelo struct {
-		Nome     string                     `json:"name"`
-		Services map[string]json.RawMessage `json:"services"`
-	}
+	var modelo modeloCompose
 	if err := json.Unmarshal(modeloBuf.Bytes(), &modelo); err != nil {
 		return novaFalha(codigoUso, "configuracao_invalida", "A configuração renderizada do Compose não é um JSON válido.")
 	}
@@ -451,6 +472,7 @@ func (c *config) validarCompose(ctx context.Context, ex Executor) error {
 	if _, existe := modelo.Services[c.ServicoBanco]; !existe {
 		return novaFalha(codigoUso, "servico_ausente", fmt.Sprintf("O serviço %s não existe no Compose efetivo.", c.ServicoBanco))
 	}
+	c.modeloCompose = &modelo
 	var hashBuf, hashErr bytes.Buffer
 	if err := c.executarCompose(ctx, ex, nil, &hashBuf, &hashErr, "config", "--hash", c.ServicoBanco); err != nil {
 		return classificarErroCompose(err, hashErr.String(), "Não foi possível calcular o hash do Compose efetivo.")

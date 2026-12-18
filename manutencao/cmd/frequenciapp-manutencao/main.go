@@ -101,12 +101,31 @@ func executar(argumentos []string, saida, erros io.Writer, entrada io.Reader) (c
 		resp, err := comandoRestaurar(ctx, ex, op, entrada, erros)
 		return finalizar(op, resp, err, saida, erros)
 	case "atualizar":
-		return finalizarErro(op, falhaComDica(
-			codigoUso,
-			"atualizacao_indisponivel",
-			"A atualização será publicada na etapa seguinte da manutenção.",
-			"Use situacao, backup, verificar ou restaurar nesta revisão.",
-		), saida, erros)
+		switch op.subcomando {
+		case "", "plano":
+			resp, err := comandoAtualizarPlano(ctx, ex, op)
+			return finalizar(op, resp, err, saida, erros)
+		case "preparar":
+			resp, err := comandoAtualizarPreparar(ctx, ex, op)
+			return finalizar(op, resp, err, saida, erros)
+		case "qualificar":
+			resp, err := comandoAtualizarQualificar(ctx, ex, op)
+			return finalizar(op, resp, err, saida, erros)
+		case "aplicar", "automatico", "conciliar":
+			return finalizarErro(op, falhaComDica(
+				codigoUso,
+				"atualizacao_indisponivel",
+				"A aplicação da atualização será publicada na etapa seguinte da manutenção.",
+				"Use atualizar plano, atualizar preparar ou atualizar qualificar nesta revisão.",
+			), saida, erros)
+		default:
+			return finalizarErro(op, falhaComDica(
+				codigoUso,
+				"uso_invalido",
+				fmt.Sprintf("Subcomando de atualização desconhecido: %s.", op.subcomando),
+				"Use atualizar plano, atualizar preparar ou atualizar qualificar.",
+			), saida, erros)
+		}
 	default:
 		return finalizarErro(op, falhaComDica(
 			codigoUso,
@@ -133,11 +152,21 @@ func finalizarOk(op *opcoes, resp resposta, saida io.Writer) int {
 	return resp.Codigo
 }
 
-func finalizarErro(op *opcoes, f *falha, saida, erros io.Writer) int {
-	comando := "frequenciapp-manutencao"
-	if op != nil && op.comando != "" {
-		comando = op.comando
+func (o *opcoes) nomeComando() string {
+	if o == nil || o.comando == "" {
+		return "frequenciapp-manutencao"
 	}
+	if o.comando == "atualizar" {
+		if o.subcomando == "" {
+			return "atualizar plano"
+		}
+		return "atualizar " + o.subcomando
+	}
+	return o.comando
+}
+
+func finalizarErro(op *opcoes, f *falha, saida, erros io.Writer) int {
+	comando := op.nomeComando()
 	if op != nil && op.json {
 		imprimirJSON(saida, respostaFalha(comando, f))
 	} else {
@@ -165,7 +194,7 @@ func imprimirFalhaHumana(erros io.Writer, op *opcoes, f *falha) {
 		fmt.Fprintf(erros, "Dica: %s\n", f.dica)
 	}
 	if op != nil && op.comando != "" {
-		fmt.Fprintf(erros, "Comando: %s\n", op.comando)
+		fmt.Fprintf(erros, "Comando: %s\n", op.nomeComando())
 	}
 }
 
@@ -340,7 +369,9 @@ func validarFlagsDoComando(op *opcoes) error {
 			return novaFalha(codigoUso, "uso_invalido", "A origem precisa ser local ou remoto.")
 		}
 	case "atualizar":
-		return nil
+		if op.simular || op.confirmar || op.remoto || op.conjunto != "" || op.origem != "" || op.identidade != "" || op.recuperar || op.transacao != "" {
+			return novaFalha(codigoUso, "uso_invalido", "O comando atualizar não aceita essas opções.")
+		}
 	default:
 		return novaFalha(codigoUso, "uso_invalido", fmt.Sprintf("Comando desconhecido: %s.", op.comando))
 	}

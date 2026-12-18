@@ -2,10 +2,11 @@
 
 Módulo próprio da manutenção mínima do FrequenciApp. Esta revisão entrega o
 executor `frequenciapp-manutencao` com backup do PostgreSQL, verificação,
-confirmação remota, restauração em banco scratch e leitura de situação. O
-produtor agendado em produção continua sendo o script legado até o corte único
-descrito no plano de manutenção. Nenhum comando de atualização é publicado
-nesta etapa.
+confirmação remota, restauração em banco scratch, leitura de situação e o
+plano de atualização com preparo da imagem candidata e qualificação de
+migrações em banco descartável. A aplicação, a automação e a conciliação
+entram na etapa seguinte. O produtor agendado em produção continua sendo o
+script legado até o corte único descrito no plano de manutenção.
 
 ## Compilar
 
@@ -46,6 +47,9 @@ frequenciapp-manutencao backup [--simular] [--config P] [--json]
 frequenciapp-manutencao verificar --conjunto NOME [--remoto] [--config P] [--json]
 frequenciapp-manutencao confirmar-remoto --conjunto NOME --confirmar [--config P] [--json]
 frequenciapp-manutencao restaurar --conjunto NOME --origem local|remoto --confirmar [--identidade ARQUIVO] [--config P] [--json]
+frequenciapp-manutencao atualizar [plano] [--config P] [--json]
+frequenciapp-manutencao atualizar preparar [--config P] [--json]
+frequenciapp-manutencao atualizar qualificar [--config P] [--json]
 frequenciapp-manutencao validar-config [--config P] [--json]
 frequenciapp-manutencao versao [--json]
 frequenciapp-manutencao --ajuda | <comando> --ajuda
@@ -61,7 +65,8 @@ objeto com `esquema`, `ok`, `comando`, `codigo`, `motivo`, `mensagem` e `dados`.
 Os códigos são `0` para sucesso, `1` para falha operacional, `2` para uso ou
 configuração, `3` para trava ocupada e `4` para recusa de segurança. Com
 `--json` ou sem terminal, nenhum comando pergunta; `restaurar` e
-`confirmar-remoto` exigem `--confirmar`.
+`confirmar-remoto` exigem `--confirmar`. `situacao` também mostra o último
+candidato preparado quando o registro existir, sem escrever estado.
 
 ## Configuração
 
@@ -119,14 +124,120 @@ Campos principais:
   `age1...`. No `gpg`, o destinatário é o fingerprint ou a identidade e
   `arquivoChavePublica` aponta para o arquivo público. A chave privada não mora
   na configuração.
-- `atualizacao`: bloco validado nesta revisão e preservado pelo instalador com
-  as respostas de habilitação, canal, referência e migrações. Os comandos de
-  plano e aplicação entram nas etapas seguintes, sem autoatualização do par.
+- `atualizacao`: bloco preservado pelo instalador com as respostas de
+  habilitação, canal `release` ou `main`, tag ou `ultima`, referência da
+  branch principal, permissão de migrações e repositório da imagem. O plano,
+  o preparo e a qualificação estão publicados nesta revisão; a aplicação, a
+  automação e a conciliação entram nas etapas seguintes, sem autoatualização
+  do par.
 
 Configuração inválida, serviço ausente ou incompatibilidade de instalação
 retornam código `2` antes de qualquer efeito. Caminhos relativos ou com links no
 percurso são recusados; os caminhos canônicos validados são os mesmos usados na
 execução.
+
+## Atualização
+
+`atualizar` e `atualizar plano` fazem a descoberta somente leitura. O comando
+resolve o canal configurado, a revisão instalada e a candidata, as imagens do
+app e do backup pareadas, as migrações novas, o sinal de manutenção
+desatualizada, a qualificação e as condições de segurança do plano. O plano
+não executa `git fetch`, `docker pull`, construção de imagem nem escrita de
+estado. Sem a identidade exata das duas imagens preparadas no daemon, devolve
+`preparacaoNecessaria` e `buildNecessario` verdadeiros e `planoHash` nulo.
+
+- No canal `release`, a tag `ultima` escolhe a maior `vX.Y.Z` estável
+  ancestral da ponta remota da branch principal, consultada por `ls-remote`
+  sem escrita; pré-releases e tags fora da branch são ignoradas. Sem tag
+  estável, retorna `sem_release` e nunca troca de canal. Se faltarem objetos
+  locais ou história para provar a ancestralidade, o plano distingue o caso
+  com `ancestralidade_inconclusiva` e orienta `atualizar preparar`, que
+  materializa referências e histórico. O resumo de cada imagem é consultado
+  no registro pelo Docker Buildx, sem baixar a imagem.
+- No canal `main`, a ponta de `atualizacao.referenciaMain` é resolvida por
+  `ls-remote`, sem `fetch` no plano. Sem os objetos locais das duas revisões,
+  as migrações ficam desconhecidas e o plano não é aplicável.
+- O serviço efetivo da aplicação vem de `SERVIDOR_SERVICO_APP` nos env-files
+  (`app` por padrão), com a precedência do lançador, e é usado para localizar e
+  conferir o contêiner atual, ler `MIGRAR_NA_PARTIDA` e verificar o destino do
+  migrador.
+- A imagem atual do backup de planilhas vem da renderização do Compose com o
+  perfil `backup` para o serviço efetivo de
+  `SERVIDOR_SERVICO_BACKUP_PLANILHAS` (`backup-planilhas` por padrão),
+  seguindo a precedência do lançador legado: `APP_IMAGEM_BACKUP` do ambiente
+  ou dos env-files e, sem override, `imagemBackup` do `estado.json` do
+  `ESTADO_DIR` efetivo. Se o serviço ou a imagem não puderem ser conferidos, o
+  plano não deriva a imagem do app nem a apresenta como observada.
+- O histórico vivo de migrações é confrontado com nomes, checksums e conclusão
+  da revisão instalada em `ledgerVivoCompativel`. Histórico incompleto,
+  divergente ou ausente impede a aplicação e a aprovação de qualificação.
+- A imagem atual do backup e o destino do migrador usam os seletores
+  renderizados; `DATABASE_SCHEMA` não vazio prevalece sobre o parâmetro
+  `schema` da URL, cuja consulta é estrita, e o schema efetivo precisa
+  coincidir com o ledger observado em `public`. Parâmetro inválido ou repetido
+  não equivale a ausente.
+- `manutencaoDesatualizada` indica que o intervalo entre a revisão do binário
+  do executor e a candidata toca `manutencao/**`.
+- `migracaoNaPartidaPersistente` lê `MIGRAR_NA_PARTIDA` no serviço `app` da
+  configuração renderizada e precisa ser exatamente `false`.
+- `workerEsperado` registra se o serviço `worker` está ativo e
+  `destinoMigracaoConferido` confere a URL do migrador contra o serviço,
+  banco, usuário e schema `public` configurados.
+- `qualificacao` fica `nao_exigida` sem migrações novas; com migrações, usa
+  `ausente`, `aprovada`, `invalida` ou `reprovada`. Um registro só vale quando
+  a revisão instalada, a revisão candidata, a origem, a identidade da imagem,
+  as migrações e o fingerprint do ledger vivo conferem; com
+  `ledgerVivoCompativel` falso, a qualificação fica `invalida` e o histórico
+  incoerente impede a aplicação.
+- `tentativa-pendente.json` existente é observado pela mesma consulta usada
+  antes das mutações, sem adquirir a trava nem alterar o registro; o plano
+  recusa com `estado_incerto`.
+- `impedimentos` e `proximaAcao` orientam as ações disponíveis. `planoHash`
+  cobre o retrato completo somente quando as duas identidades preparadas foram
+  conferidas; sem mudança de revisão, `preparacaoNecessaria` e
+  `buildNecessario` ficam falsos e o hash fica nulo se não houver as duas
+  identidades. Sem comando de aplicação publicado, `proximaAcao` fica vazio
+  quando o plano está pronto e também não indica `atualizar qualificar`
+  enquanto o ledger vivo incompatível impedir essa guarda.
+
+`atualizar preparar` exige ordem explícita, adquire a trava e atualiza as
+referências Git locais da tag e da branch principal configuradas antes de
+resolver o alvo; em checkout raso, materializa o histórico com `--unshallow`.
+Quando checkout e `.git` confirmam a mesma conta, consultas e escritas Git
+rodam sob a conta operacional dona do checkout, conferida antes da execução,
+mesmo quando a conta administrativa é outra; uma origem inacessível à conta
+operacional é recusada na descoberta em vez de resolvida pelo administrador.
+Se checkout e `.git` não confirmam a mesma autoridade, a descoberta e a
+escrita são recusadas antes de chamar o Git, sem fallback para root. A
+descoberta continua somente leitura, sem ampliar permissões, e a worktree
+temporária não abre o estado privado à conta operacional. Em `release`, baixa exatamente os digests
+resolvidos para app e backup e confere a revisão das imagens. Em `main`, cria
+uma worktree temporária do commit candidato, constrói as imagens do app e do
+backup e a remove ao final. O último candidato preparado fica em
+`<diretorioEstado>/atualizacao-preparado.json` com modo `0600`; o código `3`
+indica trava ocupada e a repetição é idempotente. Preparar não sobe serviço,
+não migra banco, não troca `atual` e não altera o cron.
+
+`atualizar qualificar` exige o candidato preparado e as migrações conhecidas;
+sem isso, recusa com código `4` e não constrói nem baixa a imagem candidata,
+embora possa obter a imagem PostgreSQL 17 fixada por digest quando ausente. O
+histórico vivo precisa ser compatível com a revisão instalada; caso contrário
+recusa com `ledger_incompativel` sem executar nem reescrever a evidência. O
+ensaio usa PostgreSQL 17 fixado por digest em rede interna descartável, espera
+conexão TCP real ao servidor, aplica as migrações da revisão instalada a partir
+da imagem em execução, aplica o intervalo com a imagem exata da candidata,
+repete a aplicação para confirmar a idempotência e recolhe contêiner e rede
+pelo rótulo do ensaio mesmo que a criação perca a resposta. As imagens do
+migrador são lançadas com `--pull=never`; ausência de imagem é recusada sem
+baixar, e somente o PostgreSQL 17 auxiliar pode ser obtido explicitamente pelo
+digest. Se a limpeza falhar, a informação é acrescentada ao primeiro erro. A
+evidência fica em
+`<diretorioEstado>/qualificacoes/<revisao-instalada>-<identidade>.json`, modo
+`0600`, com as revisões, origem e identidade da candidata, hashes das
+migrações, fingerprint do ledger vivo, hash do log e executor que gerou o
+registro. Falha do ensaio grava `estado: reprovada`; drift do ledger ou
+mudança de identidade aparece no plano como `invalida`. Rebuild local com
+image ID novo invalida o preparo, o plano e a evidência anteriores.
 
 ## Par versionado
 
@@ -343,7 +454,9 @@ automaticamente.
 
 - O produtor legado continua sendo o escritor agendado em produção.
 - Não há retenção automática de conjuntos nesta etapa.
-- Não há comandos de atualização, `preparar`, `qualificar` ou `conciliar`.
+- A aplicação da atualização, o `atualizar automatico` e o `atualizar conciliar`
+  ainda não estão publicados; o plano, o preparo e a qualificação não alteram
+  a aplicação em execução nem o cron.
 - A restauração em banco vivo e a troca de nomes não são automatizadas.
 - O ensaio usa I/O Docker real e `rclone` local; não comprova um provedor remoto
   real, DNS, OAuth ou uma VPS de produção.
