@@ -8,9 +8,17 @@ import { fileURLToPath } from "node:url";
 import { after, describe, it } from "node:test";
 import { criarDaemonCron } from "./fixtures/daemon-cron.mjs";
 import * as agendador from "../../scripts/instalador/passos/agendador.mjs";
-import { executarAplicacao } from "../../scripts/instalador/executor.mjs";
+import * as ambiente from "../../scripts/instalador/passos/ambiente.mjs";
+import * as compose from "../../scripts/instalador/passos/compose.mjs";
+import { executarAplicacao, ordemEtapasPara } from "../../scripts/instalador/executor.mjs";
 import { executar as preflight } from "../../scripts/instalador/passos/preflight.mjs";
-import { gravarArquivoAtomico } from "../../scripts/instalador/estado.mjs";
+import {
+  estadoInicial,
+  gravarArquivoAtomico,
+  gravarEstado,
+  lerEstado,
+} from "../../scripts/instalador/estado.mjs";
+import { resolverProxy } from "../../scripts/instalador/configuracao-proxy.mjs";
 import { caminhosExecutor } from "../../scripts/instalador/manutencao-executor.mjs";
 import { caminhosOperacao } from "../../scripts/instalador/passos/contexto.mjs";
 
@@ -297,6 +305,115 @@ function criarCtx(raiz, { configuracao = {}, par = null, estagioCron } = {}) {
 
 function lerCron(raiz) {
   return fs.readFileSync(path.join(raiz, "etc/cron.d/frequenciapp"), "utf8");
+}
+
+function configuracaoRetomada(extras = {}) {
+  return {
+    perfil: "simples",
+    canal: "release",
+    tag: "v1.0.0",
+    dominio: "frequencia.teste",
+    emailAcme: "admin@escola.teste",
+    emailAdmin: "direcao@escola.teste",
+    fuso: "America/Fortaleza",
+    proxy: "nginx",
+    tls: "acme",
+    portaHttp: 80,
+    portaHttps: 443,
+    modoBackup: "compose",
+    criptografia: "gpg",
+    destinatarioGpg: "A".repeat(40),
+    canalAtualizacao: "release",
+    refAtualizacao: "",
+    habilitarAtualizacoes: false,
+    diretorioFonte: "/opt/frequenciapp",
+    ...extras,
+  };
+}
+
+function gravarAmbienteProxy(caminhos, configuracao) {
+  const linhas = Object.entries(resolverProxy(configuracao).ambiente)
+    .map(([chave, valor]) => `${chave}=${valor}`)
+    .join("\n");
+  fs.appendFileSync(caminhos.opsEnv, `${linhas}\n`);
+}
+
+function estadoConcluido(
+  configuracao,
+  { agendadorPendente = false, preflightCron = "transicao", agendadorCron = "transicao" } = {},
+) {
+  const estado = estadoInicial({
+    configuracao,
+    agora: () => "2026-11-11T12:00:00Z",
+  });
+  estado.etapas = ordemEtapasPara(configuracao.perfil)
+    .filter((id) => !(agendadorPendente && ["agendador", "firewall"].includes(id)))
+    .map((id) => ({
+      id,
+      estado: "concluida",
+      inicio: "2026-11-11T12:00:00Z",
+      fim: "2026-11-11T12:00:00Z",
+      codigo: null,
+      acoes: [],
+      avisos: [],
+      detalhes:
+        id === "preflight"
+          ? { estagioCron: preflightCron }
+          : id === "agendador"
+            ? { estagioCron: agendadorCron }
+            : {},
+    }));
+  return estado;
+}
+
+function executarRetomada(raiz, configuracao, estado, ctx) {
+  for (const arquivo of ["compose.yml", "compose.servidor.yml", "compose.servidor-nginx.yml"]) {
+    const caminho = path.join(ctx.caminhos.appDir, arquivo);
+    if (!fs.existsSync(caminho)) escrever(caminho, "services: {}\n", 0o644);
+  }
+  gravarEstado(estado, { caminho: ctx.caminhos.estado });
+  const estadoResultado = lerEstado({ raiz });
+  const chamadas = [];
+  const documento = executarAplicacao(
+    {
+      booleanas: new Set(["--modo-teste", "--retomar"]),
+      booleanos: new Map([["--sim", true]]),
+      valores: new Map(),
+    },
+    {
+      raiz,
+      usuarioServico: "frequenciapp",
+      uid: () => process.geteuid(),
+      agora: () => "2026-11-11T12:00:00Z",
+      esperar: () => {},
+      lerDisco: () => ({ livreBytes: 50 * 1024 ** 3, livreGiB: 50, totalGiB: 100 }),
+      memoriaTotal: () => 8 * 1024 ** 3,
+      gravarArquivoAtomico,
+      gravarEstado,
+      raizRepositorio: RAIZ,
+      adquirirTrava: () => ({ liberar() {} }),
+      comandoExiste: ctx.comandoExiste,
+      executar: (comando, argumentos = [], opcoes = {}) => {
+        chamadas.push({ comando, argumentos });
+        return ctx.executar(comando, argumentos, opcoes);
+      },
+    },
+    {
+      raiz,
+      configuracao,
+      deteccao: {
+        tier: 1,
+        gerenciador: "apt",
+        iniciador: "openrc",
+        iniciadorOrigem: "distro",
+        distro: "ubuntu",
+        versaoDistro: "26.04",
+        arquitetura: "amd64",
+      },
+      estadoResultado,
+    },
+  );
+  return { documento, chamadas };
 }
 
 after(() => {
@@ -870,5 +987,96 @@ describe("agendador com estágio final", () => {
       assert.equal(agendador.executar(ctx).estado, "concluida");
       assert.match(lerCron(raiz), /^30 4 \* \* \* root umask 077 && ".*atualizar automatico /m);
     }
+  });
+
+  it("grava MIGRAR_NA_PARTIDA=false no ambiente final e true na transição", () => {
+    for (const [estagio, esperado] of [
+      ["final", "false"],
+      ["transicao", "true"],
+    ]) {
+      const { raiz, caminhos } = prepararRaiz();
+      const configuracao = configuracaoRetomada({
+        estagioCron: estagio,
+        pularContas: true,
+        retencaoDias: 30,
+        retencaoMinimo: 7,
+      });
+      const { ctx } = criarCtx(raiz, { configuracao });
+      ctx.segredos = [];
+      ambiente.executar(ctx);
+      const app = fs.readFileSync(caminhos.appEnv, "utf8");
+      assert.match(app, new RegExp(`^MIGRAR_NA_PARTIDA=${esperado}$`, "m"));
+    }
+  });
+
+  it("recusa recriar a aplicação final com MIGRAR_NA_PARTIDA diferente de false", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    escrever(caminhos.appEnv, "MIGRAR_NA_PARTIDA=true\n");
+    const { ctx } = criarCtx(raiz, { configuracao: { estagioCron: "final" } });
+    assert.throws(() => compose.executar(ctx), {
+      codigo: "E_VALIDACAO",
+      message: /MIGRAR_NA_PARTIDA=false/,
+    });
+  });
+
+  it("republica a agenda final já publicada mesmo com a política ligada", () => {
+    const primeira = prepararRaiz();
+    const par = criarParAtivo(primeira.raiz, {
+      subcomandos: ["atualizar automatico"],
+      habilitada: false,
+    });
+    const { ctx } = criarCtx(primeira.raiz, { par, estagioCron: "final" });
+    assert.equal(agendador.executar(ctx).detalhes.estagio, "final");
+    const agendaFinal = lerCron(primeira.raiz);
+
+    const { raiz, caminhos } = prepararRaiz();
+    const ligado = criarParAtivo(raiz, {
+      subcomandos: ["atualizar automatico"],
+      habilitada: true,
+    });
+    escrever(caminhos.cronFrequenciapp, agendaFinal, 0o644);
+    const { ctx: ctxLigado } = criarCtx(raiz, { par: ligado, estagioCron: "final" });
+    assert.equal(agendador.executar(ctxLigado).detalhes.estagio, "final");
+  });
+
+  it("recusa retomada ambígua do agendador depois de tentativa final sem mutar a agenda", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz, { subcomandos: ["atualizar automatico"] });
+    const configuracao = configuracaoRetomada();
+    gravarAmbienteProxy(caminhos, configuracao);
+    const { ctx } = criarCtx(raiz, { par });
+    const anterior = "# agenda anterior preservada\n";
+    escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+    const estado = estadoConcluido(configuracao, {
+      agendadorPendente: true,
+      preflightCron: "final",
+    });
+    const { documento } = executarRetomada(raiz, configuracao, estado, ctx);
+    assert.equal(documento.ok, false);
+    assert.match(documento.erros[0].mensagem, /exige repetir --estagio-cron final/);
+    assert.equal(lerCron(raiz), anterior);
+  });
+
+  it("reaplica somente o agendador no final explícito quando as etapas já estão concluídas", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz, { subcomandos: ["atualizar automatico"] });
+    const configuracao = configuracaoRetomada({ estagioCron: "final" });
+    gravarAmbienteProxy(caminhos, configuracao);
+    const { ctx } = criarCtx(raiz, { par, estagioCron: "transicao" });
+    assert.equal(agendador.executar(ctx).detalhes.estagio, "transicao");
+    const estado = estadoConcluido(configuracao, {
+      preflightCron: "transicao",
+      agendadorCron: "transicao",
+    });
+    const { documento, chamadas } = executarRetomada(raiz, configuracao, estado, ctx);
+    assert.equal(documento.ok, true, JSON.stringify(documento.erros));
+    assert.equal(documento.etapas.find(({ id }) => id === "agendador").detalhes.estagio, "final");
+    assert.match(lerCron(raiz), /atualizar automatico/);
+    assert.equal(
+      chamadas.some(({ argumentos }) =>
+        argumentos.some((argumento) => String(argumento).endsWith("compose.sh")),
+      ),
+      false,
+    );
   });
 });

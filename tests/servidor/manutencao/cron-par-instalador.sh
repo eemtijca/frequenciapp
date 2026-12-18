@@ -618,4 +618,75 @@ bwrap "${BWRAP_LAB[@]}" /bin/bash \
   /src/tests/servidor/manutencao/cron-par-laboratorio.sh "$RAIZ_NS" final ||
   falhar 'O disparo real do cron final falhou.'
 
+printf '%s\n' '== Agenda final com raiz / e custódia da instalação =='
+RAIZ_ROOT="$BASE/raiz-root"
+mkdir -p "$RAIZ_ROOT"
+cp -a "$RAIZ_HOST/etc" "$RAIZ_HOST/opt" "$RAIZ_HOST/var" "$RAIZ_ROOT/"
+chmod 775 "$RAIZ_ROOT/var/log"
+for arquivo in "$RAIZ_ROOT/etc/frequenciapp/app.env" \
+  "$RAIZ_ROOT/etc/frequenciapp/ops.env" \
+  "$RAIZ_ROOT/opt/frequenciapp-executor/atual/manutencao.json"; do
+  [[ -f $arquivo ]] || falhar "Arquivo da fixture de raiz ausente: $arquivo"
+  sed -i "s|$RAIZ_NS||g" "$arquivo"
+done
+cfg_real=$(readlink -f "$RAIZ_ROOT/opt/frequenciapp-executor/atual/manutencao.json")
+cfg_sha=$(sha256sum "$cfg_real" | cut -d' ' -f1)
+manifesto_real=$(dirname "$cfg_real")/manifesto.json
+tmp_manifesto=$(mktemp "$BASE/manifesto.XXXXXXXX")
+jq --arg sha "$cfg_sha" '.config.sha256 = $sha' "$manifesto_real" >"$tmp_manifesto"
+chmod 600 "$tmp_manifesto"
+mv "$tmp_manifesto" "$manifesto_real"
+
+BWRAP_RAIZ=(
+  "${BWRAP_COMUM[@]}"
+  --dir /etc
+  --dir /etc/cron.d
+  --dir /etc/logrotate.d
+  --dir /etc/frequenciapp
+  --bind "$RAIZ_ROOT/etc/frequenciapp" /etc/frequenciapp
+  --bind "$RAIZ_ROOT/etc/cron.d" /etc/cron.d
+  --bind "$RAIZ_ROOT/etc/logrotate.d" /etc/logrotate.d
+  --dir /var
+  --dir /var/log
+  --dir /var/lib
+  --dir /var/backups
+  --dir /var/lock
+  --bind "$RAIZ_ROOT/var/log" /var/log
+  --bind "$RAIZ_ROOT/var/lib/frequenciapp" /var/lib/frequenciapp
+  --bind "$RAIZ_ROOT/var/lib/frequenciapp-manutencao" /var/lib/frequenciapp-manutencao
+  --bind "$RAIZ_ROOT/var/backups/frequenciapp" /var/backups/frequenciapp
+  --bind "$RAIZ_ROOT/var/lock/frequenciapp" /var/lock/frequenciapp
+  --dir /opt/frequenciapp
+  --dir /opt/frequenciapp-executor
+  --bind "$RAIZ_ROOT/opt/frequenciapp" /opt/frequenciapp
+  --bind "$RAIZ_ROOT/opt/frequenciapp-executor" /opt/frequenciapp-executor
+  --tmpfs /tmp
+  --setenv HOME /tmp
+  --setenv TMPDIR /tmp
+  --setenv FREQUENCIAPP_ENSAIO_RAIZ 1
+)
+if ! bwrap "${BWRAP_RAIZ[@]}" /usr/local/bin/node \
+  /src/tests/servidor/manutencao/cron-raiz.mjs >"$BASE/agenda-raiz.json"; then
+  cat "$BASE/agenda-raiz.json" >&2 || true
+  falhar 'O agendador não publicou a agenda final na raiz /.'
+fi
+if ! jq -e '
+  .preflight == "ok" and .resultado.estado == "concluida" and
+  .resultado.detalhes.estagio == "final" and .resultado.detalhes.backup == "executor" and
+  .resultado.detalhes.atualizacoes == true
+' "$BASE/agenda-raiz.json" >/dev/null; then
+  cat "$BASE/agenda-raiz.json" >&2
+  falhar 'A agenda final na raiz / divergiu do contrato.'
+fi
+grep -Eq 'atualizar automatico >>".*/var/log/frequenciapp-atualizar\.log" 2>&1$' \
+  "$RAIZ_ROOT/etc/cron.d/frequenciapp" ||
+  falhar 'A agenda final na raiz / não contém a linha do atualizador automático.'
+chmod 777 "$RAIZ_ROOT/var/log"
+if bwrap "${BWRAP_RAIZ[@]}" /usr/local/bin/node \
+  /src/tests/servidor/manutencao/cron-raiz.mjs >"$BASE/agenda-raiz-recusa.txt" 2>&1; then
+  falhar 'A raiz / aceitou diretório de log com escrita coletiva.'
+fi
+grep -Eq 'diretório do agendador não pertence à autoridade' "$BASE/agenda-raiz-recusa.txt" ||
+  falhar 'A recusa da raiz / não apontou a custódia do diretório de log.'
+
 printf '%s\n' 'Ensaio do cron par-ativo e final com instalador, backup único e recuperação remota concluído.'
