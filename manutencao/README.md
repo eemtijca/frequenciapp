@@ -302,13 +302,18 @@ O fluxo é:
 Se a falha ocorrer antes de a tarefa ou o candidato iniciarem, o comando
 restaura a referência anterior, sobe a imagem anterior e registra o desfecho
 `revertida`; se não houver efeito externo, registra `revertida` sem rollback.
-O rollback só fecha depois de conferir imagem e ID, saúde do app e do worker
-esperado, ledger anterior e a configuração persistente restaurada nos env-files
-e no `estado.json`; divergência bloqueia. Depois de a tarefa migradora ou o
-contêiner candidato ter iniciado, não há rollback de imagem: o backup e o
-journal são preservados, o estado vira `bloqueada` com motivo `estado_incerto`
-e novas tentativas são recusadas até `atualizar conciliar`. Erro de `start` só
-é tratado como sem efeito quando o processo nem chegou a iniciar; ausência de
+O journal registra a intenção antes de cada `up` de app, worker e rollback. Um
+erro inconclusivo mantém a fase em voo e bloqueia; só a prova de que o
+processo não foi despachado permite o rollback imediato, e a prova de
+partida e término aceita na recuperação fica preservada no journal para
+fechar também o extremo anterior. O rollback só fecha depois de conferir
+imagem e ID, saúde do app e do worker esperado, ledger anterior e a
+configuração persistente restaurada nos env-files e no `estado.json`;
+divergência bloqueia. Depois de a tarefa migradora ou o contêiner candidato
+ter iniciado, não há rollback de imagem: o backup e o journal são
+preservados, o estado vira `bloqueada` com motivo `estado_incerto` e novas
+tentativas são recusadas até `atualizar conciliar`. Erro de `start` só é
+tratado como sem efeito quando o processo nem chegou a iniciar; ausência de
 tarefa ou timestamp vazio não provam não-início. A tarefa avulsa continua no
 daemon se o executor morrer; o journal órfão mantém o bloqueio e cada comando
 de leitura ou escrita revalida o bloqueio sob a trava antes do primeiro
@@ -345,17 +350,21 @@ um dos extremos seguros: `abortada_sem_efeito` (app anterior intacto, ledger
 anterior e env-files e `estado.json` restaurados), `aplicada_confirmada` (app
 candidato saudável, ledger esperado, worker quando esperado e configuração
 persistente da candidata com `COMMIT_SHA`) ou `recuperada`. O estágio de
-subida é gravado no journal antes de cada `up` de app e worker; enquanto a
-subida estiver em voo, backup de recuperação, restauração em scratch e
-conciliação só prosseguem com prova de que o contêiner candidato partiu e
-terminou ou com o candidato saudável já em uso. A recuperação só fecha com os
-eventos de backup e restauração conferidos contra o manifesto e o membro
-realmente consumidos, vinculando a restauração ao conjunto pré-atualização ou
-ao backup de recuperação autorizado; origem remota comprovada é aceita sem
-exigir membro local, o banco vivo precisa estar no OID restaurado e o destino
-corrigido pode ser o app anterior ou o candidato saudável com worker, ledger e
-configuração persistente compatíveis. Restaurar apenas em scratch, conjunto
-não autorizado ou evento divergente mantém o bloqueio e não libera
+subida é gravado no journal antes de cada `up` de app, worker e rollback;
+enquanto a subida estiver em voo, backup de recuperação, restauração em
+scratch e conciliação só prosseguem com prova de que o contêiner do alvo
+partiu e terminou ou com o extremo saudável correspondente já em uso, e a
+prova admitida é preservada no journal. A recuperação só fecha com o backup
+de recuperação conferido anterior ao evento de restauração e com os eventos
+conferidos contra o manifesto e o membro realmente consumidos, vinculando a
+restauração ao conjunto pré-atualização ou ao backup de recuperação
+autorizado. A origem remota comprovada é aceita sem exigir membro local
+somente nesse fluxo recuperado; `abortada_sem_efeito` e `aplicada_confirmada`
+continuam exigindo a prova local do backup. O banco vivo precisa estar no OID
+restaurado e o destino corrigido pode ser o app anterior ou o candidato
+saudável com worker, ledger e configuração persistente compatíveis.
+Restaurar apenas em scratch, conjunto não autorizado, backup posterior ao
+restore ou evento divergente mantém o bloqueio e não libera
 `abortada_sem_efeito`. Em máquina exige `--confirmar`; em terminal pede `SIM`
 sobre a classificação. Se algo não puder ser comprovado, o bloqueio permanece
 e o comando informa o que falta. A decisão, as evidências, o instante e o
@@ -367,9 +376,9 @@ Sob bloqueio, `backup --recuperacao --transacao ID --confirmar` e
 `restaurar --conjunto NOME --origem local|remoto --recuperacao --transacao ID
 --confirmar` só operam para a transação do journal, revalidam o ID da transação
 sob a trava e comprovam escritores drenados: app e worker parados (com a fase
-de subida em voo exigindo início comprovado do contêiner candidato), tarefa
-migradora encerrada, ledger sem item em andamento e banco sem transação ativa
-ou trava de DDL. O nome canônico do banco scratch é aceito na reabertura dos
+de subida ou rollback em voo exigindo início comprovado do contêiner do alvo
+e gravando a prova no journal), tarefa migradora encerrada, ledger sem item em
+andamento e banco sem transação ativa ou trava de DDL. O nome canônico do banco scratch é aceito na reabertura dos
 eventos de recuperação sem relaxar a validação dos identificadores. Eles anexam eventos ao registro bloqueado sem apagá-lo, com
 hash do manifesto e do membro realmente restaurados e a identidade do banco
 scratch; o journal só é encerrado pela conciliação. `backup`, `restaurar`,

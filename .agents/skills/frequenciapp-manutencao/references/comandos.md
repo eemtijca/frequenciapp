@@ -200,12 +200,17 @@ configuração persistente e a saúde do app esperado (com worker, quando
 aplicável). Sem demonstração, mantém `estado_incerto` ou
 `migracao_em_andamento`. A classificação confirmada é `abortada_sem_efeito`,
 `aplicada_confirmada` ou `recuperada`, registrada com evidências, operador
-lógico e instante em `estado-atualizacao.json`. `recuperada` exige a
-restauração vinculada ao conjunto pré-atualização ou ao backup de recuperação
-autorizado, com manifesto e membro reconferidos, inclusive por origem remota
-sem exigir membro local, e o banco restaurado em uso no OID observado com
-imagem, worker, ledger e configuração persistente compatíveis; restore só em
-scratch, conjunto não autorizado ou evidência divergente mantém o bloqueio. Os comandos de recuperação só atuam para a transação bloqueada, com
+lógico e instante em `estado-atualizacao.json`. `recuperada` exige o backup de
+recuperação conferido em evento anterior ao da restauração e a restauração
+vinculada ao conjunto pré-atualização ou ao backup autorizado, com manifesto e
+membro reconferidos, inclusive por origem remota sem exigir membro local
+apenas nesse fluxo recuperado; os desfechos ordinários continuam exigindo a
+cópia local do backup. Exige ainda o banco restaurado em uso no OID observado
+com imagem, worker, ledger e configuração persistente compatíveis; restore só
+em scratch, backup posterior ao restore, conjunto não autorizado ou evidência
+divergente mantém o bloqueio. Fases de subida e rollback em voo mantêm o
+bloqueio até a prova de término do contêiner do alvo, que fica preservada no
+journal. Os comandos de recuperação só atuam para a transação bloqueada, com
 escritores drenados, revalidam o bloqueio sob a trava e anexam eventos ao
 registro sem apagar o journal; `backup`, `restaurar` e `confirmar-remoto`
 normais recusam sob bloqueio.
