@@ -425,7 +425,8 @@ function intencaoCronAnterior(etapas) {
     if (tempoPrimeiro > tempoSegundo) return primeiro.detalhes.estagioCron;
     if (tempoSegundo > tempoPrimeiro) return segundo.detalhes.estagioCron;
   }
-  return candidatos.some((etapa) => etapa.detalhes.estagioCron === "final") ? "final" : "transicao";
+  // O preflight grava a escolha antes de o agendador substituir a publicação anterior.
+  return primeiro.id === "preflight" ? primeiro.detalhes.estagioCron : segundo.detalhes.estagioCron;
 }
 
 export function resolverRetomadaCron(ctx, inicio = 0) {
@@ -440,13 +441,17 @@ export function resolverRetomadaCron(ctx, inicio = 0) {
   const explicito = estagioCronExplicito(ctx);
   const publicado = estagioCronPublicado(ctx);
   const anterior = intencaoCronAnterior(etapas);
-  const intencaoFinalPendente = anterior === "final" && publicado !== "final";
+  const trocaPendente =
+    (anterior === "final" && publicado !== "final") ||
+    (anterior === "transicao" && publicado === "final");
   const agendadorEmAlcance = inicio <= indiceAgendador;
-  if (!explicito && (intencaoFinalPendente || (agendadorEmAlcance && publicado === "final"))) {
+  const preservarFinal = agendadorEmAlcance && publicado === "final";
+  const aConfirmar = trocaPendente ? anterior : preservarFinal ? "final" : "";
+  if (!explicito && aConfirmar) {
     throw erroValidacao(
-      "A retomada do agendador exige repetir --estagio-cron final para preservar a etapa final.",
+      `A retomada do agendador exige repetir --estagio-cron ${aConfirmar} antes de continuar.`,
       {
-        dica: "Repita o comando com --estagio-cron final.",
+        dica: `Repita o comando com --estagio-cron ${aConfirmar}.`,
         documentacao: "docs/instalador.md#agendador",
       },
     );
@@ -805,6 +810,10 @@ function estadoDirEfetivo(ctx, ambiente) {
         documentacao: "docs/instalador.md#agendador",
       },
     );
+  }
+  if (valor.split("/").includes("..")) {
+    // O Bash abre o caminho literal, enquanto o Node pode suprimir o componente.
+    throw falhaPublicacao("O ESTADO_DIR configurado não pode conter o componente '..'.");
   }
   if (valor.startsWith(`${ctx.raiz}/`)) return valor;
   return sobRaiz(ctx.raiz, valor);
