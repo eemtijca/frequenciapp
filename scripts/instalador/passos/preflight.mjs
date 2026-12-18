@@ -252,7 +252,11 @@ export function executar(ctx, { incluiAgendador = true, inicio = 0 } = {}) {
 
   if (incluiAgendador && !["controlador", "completo"].includes(configuracao.perfil)) {
     const estagio = estagioCronDeclarado(ctx);
-    verificarPrecondicoesDaTroca(ctx, estagio);
+    const ordem = Array.isArray(ctx.ordemEtapas) ? ctx.ordemEtapas : [];
+    const indiceAmbiente = ordem.indexOf("ambiente");
+    verificarPrecondicoesDaTroca(ctx, estagio, {
+      ambienteVaiExecutar: indiceAmbiente >= 0 && inicio <= indiceAmbiente,
+    });
     validarPreflightAgendador(ctx, { inicio });
     verificarDaemonCron(ctx);
     verificarRuntimeCron(ctx);

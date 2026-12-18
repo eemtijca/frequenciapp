@@ -731,7 +731,6 @@ export function executarAplicacao(opcoes, deps, dados) {
       try {
         fonte.resolverCommitAbreviado(ctx);
         const precisaPublicarEstagio =
-          ctx.retomar &&
           agendador.estagioCronExplicito(ctx) &&
           agendador.estagioCronDeclarado(ctx) !== agendador.estagioCronPublicado(ctx);
         const incluiAgendador =
@@ -774,11 +773,20 @@ export function executarAplicacao(opcoes, deps, dados) {
         );
       }
       ctx.estado = estadoInicialAplicacao(ctx);
-      if (inicio === 0) {
+      const indiceAgendador = ctx.ordemEtapas.indexOf(agendador.id);
+      const trocaCronPendente =
+        agendador.estagioCronDeclarado(ctx) !== agendador.estagioCronPublicado(ctx);
+      const registrarPreflight =
+        inicio === 0 ||
+        (trocaCronPendente &&
+          indiceAgendador >= 0 &&
+          !PERFIS_CONTROLADOR.has(configuracao.perfil) &&
+          inicio <= indiceAgendador);
+      if (registrarPreflight) {
         registrarEtapa(ctx.estado, etapaPreflight);
         gravarEstadoAtual(ctx, deps);
         ctx.registrarLog(`etapa=preflight estado=${etapaPreflight.estado}`);
-        inicio = 1;
+        if (inicio === 0) inicio = 1;
       }
       const indiceFonte = ctx.ordemEtapas.indexOf(fonte.id);
       if (indiceFonte >= 0 && inicio > indiceFonte && etapaAnteriorValida(ctx.estado, fonte.id)) {

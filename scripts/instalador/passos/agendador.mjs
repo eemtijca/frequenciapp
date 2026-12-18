@@ -305,6 +305,11 @@ export function estagioCronDeclarado(ctx) {
 }
 
 export function estagioCronExplicito(ctx) {
+  const origem = ctx.opcoes?.origem;
+  if (origem && typeof origem.get === "function") {
+    // Um instalador.json lido automaticamente não confirma uma troca de estágio.
+    return origem.get("--estagio-cron") === "flag";
+  }
   const candidatos = [
     ctx.configuracao?.estagioCron,
     ctx.configuracao?.estagioAgendador,
@@ -434,13 +439,10 @@ export function resolverRetomadaCron(ctx, inicio = 0) {
   const solicitado = estagioCronDeclarado(ctx);
   const explicito = estagioCronExplicito(ctx);
   const publicado = estagioCronPublicado(ctx);
-  const etapaAgendador = etapas.find((item) => item.id === "agendador");
-  const pendente = !(etapaAgendador && ["concluida", "pulada"].includes(etapaAgendador.estado));
   const anterior = intencaoCronAnterior(etapas);
   const intencaoFinalPendente = anterior === "final" && publicado !== "final";
-  const executaAgendador =
-    inicio <= indiceAgendador || (inicio >= ordem.length && intencaoFinalPendente);
-  if (executaAgendador && !explicito && (anterior === "final" || publicado === "final")) {
+  const agendadorEmAlcance = inicio <= indiceAgendador;
+  if (!explicito && (intencaoFinalPendente || (agendadorEmAlcance && publicado === "final"))) {
     throw erroValidacao(
       "A retomada do agendador exige repetir --estagio-cron final para preservar a etapa final.",
       {
@@ -449,19 +451,8 @@ export function resolverRetomadaCron(ctx, inicio = 0) {
       },
     );
   }
-  if (ctx.retomar && !pendente && explicito && solicitado !== publicado) {
-    if (inicio >= ordem.length) {
-      return { inicio: indiceAgendador, somenteAgendador: true };
-    }
-    if (inicio > indiceAgendador) {
-      throw erroValidacao(
-        "O estágio de cron solicitado difere da agenda já publicada antes das etapas seguintes.",
-        {
-          dica: "Repita a retomada a partir da etapa agendador com o estágio desejado.",
-          documentacao: "docs/instalador.md#agendador",
-        },
-      );
-    }
+  if (explicito && solicitado !== publicado && inicio > indiceAgendador) {
+    return { inicio: indiceAgendador, somenteAgendador: inicio >= ordem.length };
   }
   return { inicio, somenteAgendador: false };
 }
@@ -488,6 +479,12 @@ export function validarPreflightAgendador(ctx, opcoes = {}) {
   }
 }
 
+function ambienteVaiExecutarNoAplicar(ctx, inicio) {
+  const ordem = Array.isArray(ctx.ordemEtapas) ? ctx.ordemEtapas : [];
+  const indiceAmbiente = ordem.indexOf("ambiente");
+  return indiceAmbiente >= 0 && inicio <= indiceAmbiente;
+}
+
 export function validarCompatibilidadeEtapas(ctx, inicio = 0) {
   const ordem = Array.isArray(ctx.ordemEtapas) ? ctx.ordemEtapas : [];
   const indiceBackup = ordem.indexOf("backup-inicial");
@@ -500,12 +497,19 @@ export function validarCompatibilidadeEtapas(ctx, inicio = 0) {
     backupAnterior?.estado === "concluida" &&
     Boolean(estado?.backup?.verificadoEm || backupAnterior.detalhes?.backup === true);
   if (!executa && !revalida) return;
-  if (formatoBackupNoDiretorio(ctx.caminhos.estadoDir) !== "go") return;
-  throw falha(
-    "E_BACKUP",
-    "O formato Go não está disponível nesta revisão; o produtor Go foi removido e não há fallback. Mantenha o formato legado.",
-    { documentacao: "docs/instalador.md#backup" },
-  );
+  const diretorios = new Set([ctx.caminhos.estadoDir]);
+  if (!ambienteVaiExecutarNoAplicar(ctx, inicio)) {
+    // O produtor/verificador em Bash carrega os env-files e pode usar outro ESTADO_DIR.
+    diretorios.add(estadoDirEfetivo(ctx, ambienteDosArquivos(ctx)));
+  }
+  for (const diretorio of diretorios) {
+    if (formatoBackupNoDiretorio(diretorio) !== "go") continue;
+    throw falha(
+      "E_BACKUP",
+      "O formato Go não está disponível nesta revisão; o produtor Go foi removido e não há fallback. Mantenha o formato legado.",
+      { documentacao: "docs/instalador.md#backup" },
+    );
+  }
 }
 
 function validarRaizLaboratorio(ctx) {
@@ -832,10 +836,6 @@ function formatoBackupNoDiretorio(estadoDir) {
   });
 }
 
-function formatoBackupConfigurado(ctx, ambiente) {
-  return formatoBackupNoDiretorio(estadoDirEfetivo(ctx, ambiente));
-}
-
 function identidadeServico(ctx) {
   const erro = () =>
     falha(
@@ -1136,7 +1136,7 @@ function caminhoCronGerenciado(ctx) {
   return ctx.caminhos.cronFrequenciapp ?? sobRaiz(ctx.raiz, CAMINHO_CRON);
 }
 
-export function verificarPrecondicoesDaTroca(ctx, estagio = "transicao") {
+export function verificarPrecondicoesDaTroca(ctx, estagio = "transicao", opcoes = {}) {
   const legada = UNIDADES_LEGADAS.find((nome) =>
     fs.lstatSync(sobRaiz(ctx.raiz, path.join(DIRETORIO_UNIDADES, nome)), { throwIfNoEntry: false }),
   );
@@ -1153,6 +1153,7 @@ export function verificarPrecondicoesDaTroca(ctx, estagio = "transicao") {
 
   const ambiente = ambienteDosArquivos(ctx);
   const estadoEfetivo = estadoDirEfetivo(ctx, ambiente);
+  const estadoCronTransicao = opcoes.ambienteVaiExecutar ? ctx.caminhos.estadoDir : estadoEfetivo;
   if (estagio === "par-ativo") {
     const informado = ambiente.ESTADO_DIR ?? estadoEfetivo;
     if (informado !== estadoEfetivo) {
@@ -1162,7 +1163,7 @@ export function verificarPrecondicoesDaTroca(ctx, estagio = "transicao") {
   } else if (
     estagio === "transicao" &&
     (ambiente.BACKUP_HABILITADO ?? "true") === "true" &&
-    formatoBackupConfigurado(ctx, ambiente) === "go"
+    formatoBackupNoDiretorio(estadoCronTransicao) === "go"
   ) {
     throw falha(
       "E_VALIDACAO",

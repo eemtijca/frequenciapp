@@ -372,7 +372,13 @@ function executarRetomada(
   configuracao,
   estado,
   ctx,
-  { retomar = true, desdeEtapa = null, observarEstado = null } = {},
+  {
+    retomar = true,
+    desdeEtapa = null,
+    observarEstado = null,
+    estagioCron = null,
+    origemEstagio = null,
+  } = {},
 ) {
   for (const arquivo of ["compose.yml", "compose.servidor.yml", "compose.servidor-nginx.yml"]) {
     const caminho = path.join(ctx.caminhos.appDir, arquivo);
@@ -385,11 +391,14 @@ function executarRetomada(
   if (retomar) booleanas.add("--retomar");
   const valores = new Map();
   if (desdeEtapa) valores.set("--desde-etapa", desdeEtapa);
+  if (estagioCron) valores.set("--estagio-cron", estagioCron);
+  const origem = origemEstagio ? new Map([["--estagio-cron", origemEstagio]]) : undefined;
   const documento = executarAplicacao(
     {
       booleanas,
       booleanos: new Map([["--sim", true]]),
       valores,
+      ...(origem ? { origem } : {}),
     },
     {
       raiz,
@@ -1401,6 +1410,239 @@ describe("agendador com estágio final", () => {
     assert.doesNotThrow(() =>
       agendador.validarCompatibilidadeEtapas(backupPulado, indiceBackup + 1),
     );
+  });
+
+  it("recusa retomada sem escolha quando só firewall está pendente e há intenção final", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz, { subcomandos: ["atualizar automatico"] });
+    const configuracao = configuracaoRetomada();
+    gravarAmbienteProxy(caminhos, configuracao);
+    const { ctx } = criarCtx(raiz, { par });
+    const anterior = "# agenda anterior preservada\n";
+    escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+    const estado = estadoConcluido(configuracao, {
+      preflightCron: "final",
+      agendadorCron: "transicao",
+    });
+    const firewall = estado.etapas.find(({ id }) => id === "firewall");
+    firewall.estado = "pendente";
+    const gravacoes = [];
+    const { documento } = executarRetomada(raiz, configuracao, estado, ctx, {
+      observarEstado: (valor) => gravacoes.push(structuredClone(valor)),
+    });
+    assert.equal(documento.ok, false);
+    assert.match(documento.erros[0].mensagem, /exige repetir --estagio-cron final/);
+    assert.equal(gravacoes.length, 0);
+    assert.equal(lerCron(raiz), anterior);
+  });
+
+  it("grava a escolha final aceita antes das primeiras revalidações e escritas", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz, { subcomandos: ["atualizar automatico"] });
+    const configuracao = configuracaoRetomada({ estagioCron: "final" });
+    gravarAmbienteProxy(caminhos, configuracao);
+    const { ctx } = criarCtx(raiz, { par });
+    const anterior = "# agenda anterior preservada\n";
+    escrever(caminhos.cronFrequenciapp, anterior, 0o644);
+    const estado = estadoConcluido(configuracao, {
+      preflightCron: "transicao",
+      agendadorCron: "transicao",
+    });
+    const gravacoes = [];
+    executarRetomada(raiz, configuracao, estado, ctx, {
+      retomar: false,
+      desdeEtapa: "ambiente",
+      estagioCron: "final",
+      origemEstagio: "flag",
+      observarEstado: (valor) => gravacoes.push(structuredClone(valor)),
+    });
+    assert.ok(gravacoes.length > 0, "a retomada não gravou estado");
+    const primeira = gravacoes[0];
+    assert.equal(
+      primeira.etapas.find(({ id }) => id === "preflight")?.detalhes?.estagioCron,
+      "final",
+    );
+    assert.equal(
+      primeira.etapas.find(({ id }) => id === "fonte")?.estado,
+      "concluida",
+      "a escolha precisa ser gravada antes da revalidação anterior",
+    );
+    const indiceFonteExecutando = gravacoes.findIndex(
+      (valor) => valor.etapas.find(({ id }) => id === "fonte")?.estado === "executando",
+    );
+    if (indiceFonteExecutando >= 0) {
+      assert.ok(indiceFonteExecutando > 0);
+      assert.equal(
+        gravacoes[indiceFonteExecutando].etapas.find(({ id }) => id === "preflight")?.detalhes
+          ?.estagioCron,
+        "final",
+      );
+    }
+  });
+
+  it("não confirma troca de estágio com instalador.json lido automaticamente", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz, { subcomandos: ["atualizar automatico"] });
+    const configuracao = configuracaoRetomada({ estagioCron: "transicao" });
+    gravarAmbienteProxy(caminhos, configuracao);
+    const publicacao = criarCtx(raiz, { par, estagioCron: "final" }).ctx;
+    agendador.executar(publicacao);
+    const cronFinal = lerCron(raiz);
+    const { ctx } = criarCtx(raiz, { par });
+    const estado = estadoConcluido(configuracao, {
+      preflightCron: "final",
+      agendadorCron: "final",
+    });
+    const gravacoes = [];
+    const { documento } = executarRetomada(raiz, configuracao, estado, ctx, {
+      estagioCron: "transicao",
+      origemEstagio: "config-padrao",
+      observarEstado: (valor) => gravacoes.push(structuredClone(valor)),
+    });
+    assert.equal(documento.ok, true, JSON.stringify(documento.erros));
+    assert.equal(lerCron(raiz), cronFinal);
+    assert.equal(
+      gravacoes.some(
+        (valor) => valor.etapas.find(({ id }) => id === "agendador")?.estado === "executando",
+      ),
+      false,
+    );
+  });
+
+  it("recusa troca automática de estágio quando a agenda final está publicada", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const par = criarParAtivo(raiz, { subcomandos: ["atualizar automatico"] });
+    const configuracao = configuracaoRetomada({ estagioCron: "transicao" });
+    gravarAmbienteProxy(caminhos, configuracao);
+    const publicacao = criarCtx(raiz, { par, estagioCron: "final" }).ctx;
+    agendador.executar(publicacao);
+    const cronFinal = lerCron(raiz);
+    const { ctx } = criarCtx(raiz, { par });
+    const estado = estadoConcluido(configuracao, {
+      preflightCron: "final",
+      agendadorCron: "final",
+    });
+    const backup = estado.etapas.find(({ id }) => id === "backup-inicial");
+    backup.estado = "falhou";
+    backup.codigo = "E_BACKUP";
+    const gravacoes = [];
+    const { documento } = executarRetomada(raiz, configuracao, estado, ctx, {
+      estagioCron: "transicao",
+      origemEstagio: "config-padrao",
+      observarEstado: (valor) => gravacoes.push(structuredClone(valor)),
+    });
+    assert.equal(documento.ok, false);
+    assert.match(documento.erros[0].mensagem, /exige repetir --estagio-cron final/);
+    assert.equal(gravacoes.length, 0);
+    assert.equal(lerCron(raiz), cronFinal);
+  });
+
+  it("confere o marcador no consumidor efetivo após os env-files e no cron de transição", () => {
+    {
+      const { raiz, caminhos } = prepararRaiz();
+      const alternativo = path.join(raiz, "estado-alternativo");
+      fs.mkdirSync(alternativo, { recursive: true });
+      fs.appendFileSync(caminhos.opsEnv, `ESTADO_DIR=${alternativo}\n`);
+      const { ctx } = criarCtx(raiz, {});
+      const ordem = ordemEtapasPara("simples");
+      const base = { ...ctx, ordemEtapas: ordem };
+      const indiceBackup = ordem.indexOf("backup-inicial");
+      escrever(
+        path.join(caminhos.estadoDir, "formato-backup.json"),
+        '{"versao":1,"formato":"legado"}\n',
+        0o600,
+      );
+      escrever(
+        path.join(alternativo, "formato-backup.json"),
+        '{"versao":1,"formato":"go"}\n',
+        0o600,
+      );
+      assert.doesNotThrow(() => agendador.validarCompatibilidadeEtapas(base, 0));
+      assert.throws(() => agendador.validarCompatibilidadeEtapas(base, indiceBackup), {
+        codigo: "E_BACKUP",
+      });
+      escrever(
+        path.join(caminhos.estadoDir, "formato-backup.json"),
+        '{"versao":1,"formato":"go"}\n',
+        0o600,
+      );
+      escrever(
+        path.join(alternativo, "formato-backup.json"),
+        '{"versao":1,"formato":"legado"}\n',
+        0o600,
+      );
+      assert.throws(() => agendador.validarCompatibilidadeEtapas(base, indiceBackup), {
+        codigo: "E_BACKUP",
+      });
+      const estado = estadoConcluido(configuracaoRetomada(), { agendadorCron: "final" });
+      estado.backup = {
+        ultimoRecibo: "frequenciapp-20261215T120000Z-abcdef12.confirmado.json",
+        verificadoEm: "2026-11-11T12:00:00Z",
+      };
+      assert.throws(
+        () =>
+          agendador.validarCompatibilidadeEtapas(
+            { ...base, estado, naoIniciar: true },
+            indiceBackup + 1,
+          ),
+        { codigo: "E_BACKUP" },
+      );
+      assert.doesNotThrow(() =>
+        agendador.validarCompatibilidadeEtapas({ ...base, estado, naoIniciar: true }, 0),
+      );
+    }
+    {
+      const { raiz, caminhos } = prepararRaiz();
+      const alternativo = path.join(raiz, "estado-alternativo");
+      fs.mkdirSync(alternativo, { recursive: true });
+      fs.appendFileSync(caminhos.opsEnv, `ESTADO_DIR=${alternativo}\n`);
+      const configuracao = configuracaoRetomada();
+      const { ctx } = criarCtx(raiz, { configuracao });
+      escrever(
+        path.join(caminhos.estadoDir, "formato-backup.json"),
+        '{"versao":1,"formato":"go"}\n',
+        0o600,
+      );
+      escrever(
+        path.join(alternativo, "formato-backup.json"),
+        '{"versao":1,"formato":"legado"}\n',
+        0o600,
+      );
+      assert.throws(
+        () =>
+          agendador.verificarPrecondicoesDaTroca(ctx, "transicao", {
+            ambienteVaiExecutar: true,
+          }),
+        /formato de backup configurado é go/,
+      );
+      assert.doesNotThrow(() =>
+        agendador.verificarPrecondicoesDaTroca(ctx, "transicao", {
+          ambienteVaiExecutar: false,
+        }),
+      );
+      escrever(
+        path.join(caminhos.estadoDir, "formato-backup.json"),
+        '{"versao":1,"formato":"legado"}\n',
+        0o600,
+      );
+      escrever(
+        path.join(alternativo, "formato-backup.json"),
+        '{"versao":1,"formato":"go"}\n',
+        0o600,
+      );
+      assert.doesNotThrow(() =>
+        agendador.verificarPrecondicoesDaTroca(ctx, "transicao", {
+          ambienteVaiExecutar: true,
+        }),
+      );
+      assert.throws(
+        () =>
+          agendador.verificarPrecondicoesDaTroca(ctx, "transicao", {
+            ambienteVaiExecutar: false,
+          }),
+        /formato de backup configurado é go/,
+      );
+    }
   });
 
   it("comprova grupo administrativo para escrita em /var/log e recusa GID arbitrário", (t) => {
