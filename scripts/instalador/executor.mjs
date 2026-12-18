@@ -723,7 +723,7 @@ export function executarAplicacao(opcoes, deps, dados) {
         );
       }
       let inicio = selecionarInicio(ctx);
-      const etapasAnteriores = estadoResultado.estado?.etapas ?? [];
+      let somenteAgendador = false;
       const etapaPreflight = etapaVazia("preflight", "executando");
       etapaPreflight.inicio = ctx.agora();
       ctx.etapaSelecionada = "preflight";
@@ -737,6 +737,10 @@ export function executarAplicacao(opcoes, deps, dados) {
         const incluiAgendador =
           inicio <= ctx.ordemEtapas.indexOf(agendador.id) || precisaPublicarEstagio;
         const resultado = preflight.executar(ctx, { incluiAgendador, inicio });
+        if (resultado.retomada) {
+          inicio = resultado.retomada.inicio;
+          somenteAgendador = Boolean(resultado.retomada.somenteAgendador);
+        }
         etapaPreflight.estado = resultado.estado ?? "concluida";
         etapaPreflight.fim = ctx.agora();
         etapaPreflight.codigo = null;
@@ -827,65 +831,6 @@ export function executarAplicacao(opcoes, deps, dados) {
             [erroObjeto(resultado.erro)],
             [],
           );
-        }
-      }
-      const indiceAgendador = ctx.ordemEtapas.indexOf(agendador.id);
-      let somenteAgendador = false;
-      if ((ctx.retomar || ctx.desdeEtapa) && indiceAgendador >= 0) {
-        const solicitado = agendador.estagioCronDeclarado(ctx);
-        const explicito = agendador.estagioCronExplicito(ctx);
-        const publicado = agendador.estagioCronPublicado(ctx);
-        const etapaAgendador = etapasAnteriores.find((item) => item.id === agendador.id);
-        const etapaPreflightAnterior = etapasAnteriores.find((item) => item.id === "preflight");
-        const pendente = !etapaAnteriorValida(ctx.estado, agendador.id);
-        const anterior =
-          [
-            etapaAgendador?.detalhes?.estagioCron,
-            etapaPreflightAnterior?.detalhes?.estagioCron,
-          ].find((valor) => valor === "final" || valor === "transicao") ?? "";
-        const executaAgendador = inicio <= indiceAgendador;
-        if (executaAgendador && !explicito && (anterior === "final" || publicado === "final")) {
-          return documentoAplicacao(
-            ctx,
-            ctx.estado,
-            ctx.estado.etapas,
-            [
-              erroObjeto(
-                erroValidacao(
-                  "A retomada do agendador exige repetir --estagio-cron final para preservar a etapa final.",
-                  {
-                    dica: "Repita o comando com --estagio-cron final.",
-                    documentacao: "docs/instalador.md#agendador",
-                  },
-                ),
-              ),
-            ],
-            [],
-          );
-        }
-        if (ctx.retomar && !pendente && explicito && solicitado !== publicado) {
-          if (inicio >= ctx.ordemEtapas.length) {
-            inicio = indiceAgendador;
-            somenteAgendador = true;
-          } else if (inicio > indiceAgendador) {
-            return documentoAplicacao(
-              ctx,
-              ctx.estado,
-              ctx.estado.etapas,
-              [
-                erroObjeto(
-                  erroValidacao(
-                    "O estágio de cron solicitado difere da agenda já publicada antes das etapas seguintes.",
-                    {
-                      dica: "Repita a retomada a partir da etapa agendador com o estágio desejado.",
-                      documentacao: "docs/instalador.md#agendador",
-                    },
-                  ),
-                ),
-              ],
-              [],
-            );
-          }
         }
       }
       if (inicio >= ctx.ordemEtapas.length) {

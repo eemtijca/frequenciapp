@@ -4,6 +4,7 @@ import { acao, avisoEtapa, falha } from "./contexto.mjs";
 import { validarConfiguracaoEstatica } from "../validacao.mjs";
 import {
   estagioCronDeclarado,
+  resolverRetomadaCron,
   validarCompatibilidadeEtapas,
   validarPreflightAgendador,
   verificarPrecondicoesDaTroca,
@@ -183,6 +184,8 @@ export function executar(ctx, { incluiAgendador = true, inicio = 0 } = {}) {
   const estadoResultado = ctx.estadoResultado ?? { presente: false, estado: null, avisos: [] };
   const acoes = [];
   const avisos = [...(estadoResultado.avisos ?? []), ...validarPedido(ctx)];
+  const retomada = resolverRetomadaCron(ctx, inicio);
+  inicio = retomada.inicio;
   validarTravaDasRotinas(ctx);
   if (deteccao.tier === 3) {
     throw falha("E_DISTRO", `A distribuição ${deteccao.distro} não é suportada.`, {
@@ -250,7 +253,7 @@ export function executar(ctx, { incluiAgendador = true, inicio = 0 } = {}) {
   if (incluiAgendador && !["controlador", "completo"].includes(configuracao.perfil)) {
     const estagio = estagioCronDeclarado(ctx);
     verificarPrecondicoesDaTroca(ctx, estagio);
-    validarPreflightAgendador(ctx);
+    validarPreflightAgendador(ctx, { inicio });
     verificarDaemonCron(ctx);
     verificarRuntimeCron(ctx);
   }
@@ -284,6 +287,7 @@ export function executar(ctx, { incluiAgendador = true, inicio = 0 } = {}) {
     estado: "concluida",
     acoes,
     avisos,
+    retomada,
     detalhes: {
       tier: deteccao.tier,
       gerenciador: deteccao.gerenciador,

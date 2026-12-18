@@ -15,6 +15,8 @@ import {
 } from "./contexto.mjs";
 import { CAMINHO_CRON, iniciadorCron, metadadosCronValidos, observarCron } from "./cron-host.mjs";
 import { caminhosExecutor, verificarExecutorAtivoBackup } from "../manutencao-executor.mjs";
+import { erroValidacao } from "../json.mjs";
+import { rotinasPrevistas } from "./ambiente.mjs";
 
 export const id = "agendador";
 export const titulo = "Agenda as rotinas em cron";
@@ -385,10 +387,93 @@ function validarLogsPrevistos(ctx, rotinas) {
   }
 }
 
-export function validarPreflightAgendador(ctx) {
+function intencaoCronAnterior(etapas) {
+  const candidatos = etapas.filter(
+    (etapa) =>
+      (etapa?.id === "preflight" || etapa?.id === "agendador") &&
+      (etapa?.detalhes?.estagioCron === "final" || etapa?.detalhes?.estagioCron === "transicao"),
+  );
+  if (candidatos.length === 0) return "";
+  if (candidatos.length === 1) return candidatos[0].detalhes.estagioCron;
+  const instante = (etapa) => {
+    const valor = [etapa?.fim, etapa?.inicio].find(
+      (item) => typeof item === "string" && item.trim() !== "",
+    );
+    return valor ?? "";
+  };
+  const primeiro = candidatos[0];
+  const segundo = candidatos[1];
+  const tempoPrimeiro = instante(primeiro);
+  const tempoSegundo = instante(segundo);
+  if (tempoPrimeiro !== tempoSegundo) {
+    const milissegundosPrimeiro = Date.parse(tempoPrimeiro);
+    const milissegundosSegundo = Date.parse(tempoSegundo);
+    if (
+      Number.isFinite(milissegundosPrimeiro) &&
+      Number.isFinite(milissegundosSegundo) &&
+      milissegundosPrimeiro !== milissegundosSegundo
+    ) {
+      return milissegundosPrimeiro > milissegundosSegundo
+        ? primeiro.detalhes.estagioCron
+        : segundo.detalhes.estagioCron;
+    }
+    if (tempoPrimeiro > tempoSegundo) return primeiro.detalhes.estagioCron;
+    if (tempoSegundo > tempoPrimeiro) return segundo.detalhes.estagioCron;
+  }
+  return candidatos.some((etapa) => etapa.detalhes.estagioCron === "final") ? "final" : "transicao";
+}
+
+export function resolverRetomadaCron(ctx, inicio = 0) {
+  const ordem = Array.isArray(ctx.ordemEtapas) ? ctx.ordemEtapas : [];
+  const indiceAgendador = ordem.indexOf("agendador");
+  if (indiceAgendador < 0 || (!ctx.retomar && !ctx.desdeEtapa)) {
+    return { inicio, somenteAgendador: false };
+  }
+  const estado = ctx.estado ?? ctx.estadoResultado?.estado ?? null;
+  const etapas = Array.isArray(estado?.etapas) ? estado.etapas : [];
+  const solicitado = estagioCronDeclarado(ctx);
+  const explicito = estagioCronExplicito(ctx);
+  const publicado = estagioCronPublicado(ctx);
+  const etapaAgendador = etapas.find((item) => item.id === "agendador");
+  const pendente = !(etapaAgendador && ["concluida", "pulada"].includes(etapaAgendador.estado));
+  const anterior = intencaoCronAnterior(etapas);
+  const intencaoFinalPendente = anterior === "final" && publicado !== "final";
+  const executaAgendador =
+    inicio <= indiceAgendador || (inicio >= ordem.length && intencaoFinalPendente);
+  if (executaAgendador && !explicito && (anterior === "final" || publicado === "final")) {
+    throw erroValidacao(
+      "A retomada do agendador exige repetir --estagio-cron final para preservar a etapa final.",
+      {
+        dica: "Repita o comando com --estagio-cron final.",
+        documentacao: "docs/instalador.md#agendador",
+      },
+    );
+  }
+  if (ctx.retomar && !pendente && explicito && solicitado !== publicado) {
+    if (inicio >= ordem.length) {
+      return { inicio: indiceAgendador, somenteAgendador: true };
+    }
+    if (inicio > indiceAgendador) {
+      throw erroValidacao(
+        "O estágio de cron solicitado difere da agenda já publicada antes das etapas seguintes.",
+        {
+          dica: "Repita a retomada a partir da etapa agendador com o estágio desejado.",
+          documentacao: "docs/instalador.md#agendador",
+        },
+      );
+    }
+  }
+  return { inicio, somenteAgendador: false };
+}
+
+export function validarPreflightAgendador(ctx, { inicio = 0 } = {}) {
   const estagio = estagioCronDeclarado(ctx);
   const ambiente = ambienteDosArquivos(ctx);
-  const rotinas = rotinasAtivas(ctx, ambiente, estagio);
+  const ordem = Array.isArray(ctx.ordemEtapas) ? ctx.ordemEtapas : [];
+  const indiceAmbiente = ordem.indexOf("ambiente");
+  const ambienteVaiRodar = indiceAmbiente < 0 || inicio <= indiceAmbiente;
+  const seletores = ambienteVaiRodar ? rotinasPrevistas(ctx) : null;
+  const rotinas = rotinasAtivas(ctx, ambiente, estagio, seletores);
   validarLogsPrevistos(ctx, rotinas);
   if (estagio === "final") {
     const executor = verificarExecutorAtivoBackup(ctx, { exigirAutomatico: true });
@@ -400,8 +485,6 @@ export function validarCompatibilidadeEtapas(ctx, inicio = 0) {
   const ordem = Array.isArray(ctx.ordemEtapas) ? ctx.ordemEtapas : [];
   const indiceBackup = ordem.indexOf("backup-inicial");
   if (indiceBackup < 0) return;
-  const ambiente = ambienteDosArquivos(ctx);
-  if (formatoBackupConfigurado(ctx, ambiente) !== "go") return;
   const backupAnterior = ctx.estado?.etapas?.find((item) => item.id === "backup-inicial");
   const executa = !ctx.naoIniciar && inicio <= indiceBackup;
   const revalida =
@@ -409,6 +492,7 @@ export function validarCompatibilidadeEtapas(ctx, inicio = 0) {
     backupAnterior?.estado === "concluida" &&
     Boolean(ctx.estado?.backup?.verificadoEm || backupAnterior.detalhes?.backup === true);
   if (!executa && !revalida) return;
+  if (formatoBackupNoDiretorio(ctx.caminhos.estadoDir) !== "go") return;
   throw falha(
     "E_BACKUP",
     "O formato Go não está disponível nesta revisão; o produtor Go foi removido e não há fallback. Mantenha o formato legado.",
@@ -582,9 +666,13 @@ function horarioOps(ctx, nome, chave, ops = null) {
   return validarHorario(nome, valor);
 }
 
-function rotinasAtivas(ctx, ambiente, estagio) {
+function rotinasAtivas(ctx, ambiente, estagio, seletores = null) {
   const ativas = [];
   const ops = ambienteOpsDosArquivos(ctx);
+  const agendaAtiva = seletores ? seletores.agenda : ambiente.AGENDA_HABILITADA !== "false";
+  const backupPlanilhasAtivo = seletores
+    ? seletores.backupPlanilhas
+    : ambiente.BACKUP_PLANILHAS_HABILITADO === "true";
   const incluir = (marcador, nome, chaveHorario, script, log, extras = {}) => {
     const rotina = {
       marcador,
@@ -599,7 +687,7 @@ function rotinasAtivas(ctx, ambiente, estagio) {
     };
     ativas.push(rotina);
   };
-  if (ambiente.AGENDA_HABILITADA !== "false") {
+  if (agendaAtiva) {
     incluir("@LINHA_AGENDA@", "agenda", "AGENDA_HORARIO", "agenda.sh", "agenda.log");
   }
   if ((ambiente.BACKUP_HABILITADO ?? "true") === "true") {
@@ -627,7 +715,7 @@ function rotinasAtivas(ctx, ambiente, estagio) {
       argumentos: " atualizar automatico",
     });
   }
-  if (ambiente.BACKUP_PLANILHAS_HABILITADO === "true") {
+  if (backupPlanilhasAtivo) {
     incluir(
       "@LINHA_BACKUP_PLANILHAS@",
       "backup-planilhas",
@@ -710,8 +798,8 @@ function estadoDirEfetivo(ctx, ambiente) {
   return sobRaiz(ctx.raiz, valor);
 }
 
-function formatoBackupConfigurado(ctx, ambiente) {
-  const arquivo = path.join(estadoDirEfetivo(ctx, ambiente), "formato-backup.json");
+function formatoBackupNoDiretorio(estadoDir) {
+  const arquivo = path.join(estadoDir, "formato-backup.json");
   const info = fs.lstatSync(arquivo, { throwIfNoEntry: false });
   if (!info) return "";
   if (!info.isFile() || info.isSymbolicLink()) {
@@ -734,6 +822,10 @@ function formatoBackupConfigurado(ctx, ambiente) {
     dica: "Preserve o estado e revise o arquivo antes de repetir.",
     documentacao: "docs/instalador.md#agendador",
   });
+}
+
+function formatoBackupConfigurado(ctx, ambiente) {
+  return formatoBackupNoDiretorio(estadoDirEfetivo(ctx, ambiente));
 }
 
 function identidadeServico(ctx) {

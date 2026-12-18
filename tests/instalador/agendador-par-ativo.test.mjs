@@ -1263,6 +1263,146 @@ describe("agendador com estágio final", () => {
     assert.ok(indiceBackup < indiceAgendador);
   });
 
+  it("recusa retomada com intenção final posterior ao agendador antigo antes de gravar estado", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const configuracao = configuracaoRetomada();
+    gravarAmbienteProxy(caminhos, configuracao);
+    const { ctx } = criarCtx(raiz, {});
+    const estado = estadoConcluido(configuracao, {
+      preflightCron: "final",
+      agendadorCron: "transicao",
+    });
+    const preflightAnterior = estado.etapas.find(({ id }) => id === "preflight");
+    preflightAnterior.inicio = "2026-11-11T12:05:00Z";
+    preflightAnterior.fim = preflightAnterior.inicio;
+    const agendadorAnterior = estado.etapas.find(({ id }) => id === "agendador");
+    agendadorAnterior.inicio = "2026-11-11T12:00:00Z";
+    agendadorAnterior.fim = agendadorAnterior.inicio;
+    const backupPendente = estado.etapas.find(({ id }) => id === "backup-inicial");
+    backupPendente.estado = "falhou";
+    backupPendente.codigo = "E_BACKUP";
+    backupPendente.fim = "2026-11-11T12:04:00Z";
+    const gravacoes = [];
+    const { documento } = executarRetomada(raiz, configuracao, estado, ctx, {
+      observarEstado: (valor) => gravacoes.push(structuredClone(valor)),
+    });
+    assert.equal(documento.ok, false);
+    assert.match(documento.erros[0].mensagem, /exige repetir --estagio-cron final/);
+    assert.equal(gravacoes.length, 0);
+  });
+
+  it("recusa retomada sem escolha quando a intenção final pendente não tem etapas a executar", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const configuracao = configuracaoRetomada();
+    gravarAmbienteProxy(caminhos, configuracao);
+    const { ctx } = criarCtx(raiz, {});
+    const estado = estadoConcluido(configuracao, {
+      preflightCron: "final",
+      agendadorCron: "transicao",
+    });
+    const preflightAnterior = estado.etapas.find(({ id }) => id === "preflight");
+    preflightAnterior.inicio = "2026-11-11T12:05:00Z";
+    preflightAnterior.fim = preflightAnterior.inicio;
+    const agendadorAnterior = estado.etapas.find(({ id }) => id === "agendador");
+    agendadorAnterior.inicio = "2026-11-11T12:00:00Z";
+    agendadorAnterior.fim = agendadorAnterior.inicio;
+    const gravacoes = [];
+    const { documento } = executarRetomada(raiz, configuracao, estado, ctx, {
+      observarEstado: (valor) => gravacoes.push(structuredClone(valor)),
+    });
+    assert.equal(documento.ok, false);
+    assert.match(documento.erros[0].mensagem, /exige repetir --estagio-cron final/);
+    assert.equal(gravacoes.length, 0);
+  });
+
+  it("valida horários e logs das rotinas efetivas quando ambiente será executado", () => {
+    {
+      const { raiz, caminhos } = prepararRaiz();
+      const ops = fs
+        .readFileSync(caminhos.opsEnv, "utf8")
+        .replace("BACKUP_PLANILHAS_HABILITADO=true", "BACKUP_PLANILHAS_HABILITADO=false");
+      escrever(caminhos.opsEnv, `${ops}BACKUP_PLANILHAS_HORARIO='61 5 * * *'\n`, 0o600);
+      const { ctx } = criarCtx(raiz, {
+        configuracao: { backupPlanilhasHabilitado: "true" },
+      });
+      assert.throws(
+        () => agendador.validarPreflightAgendador(ctx, { inicio: 0 }),
+        /horário de backup-planilhas no cron é inválido/,
+      );
+      const { ctx: ctxDesligado } = criarCtx(raiz, {
+        configuracao: { backupPlanilhasHabilitado: "false" },
+      });
+      assert.doesNotThrow(() => agendador.validarPreflightAgendador(ctxDesligado, { inicio: 0 }));
+      const ordem = ordemEtapasPara("simples");
+      const depoisDoAmbiente = ordem.indexOf("ambiente") + 1;
+      assert.doesNotThrow(() =>
+        agendador.validarPreflightAgendador(
+          { ...ctx, ordemEtapas: ordem },
+          { inicio: depoisDoAmbiente },
+        ),
+      );
+    }
+    {
+      const { raiz, caminhos } = prepararRaiz();
+      fs.mkdirSync(path.join(caminhos.logDir, "backup-planilhas.log"), { recursive: true });
+      const { ctx } = criarCtx(raiz, {});
+      assert.throws(
+        () => agendador.validarPreflightAgendador(ctx, { inicio: 0 }),
+        /log da rotina backup-planilhas precisa ser um arquivo regular/,
+      );
+      const { ctx: ctxDesligado } = criarCtx(raiz, {
+        configuracao: { backupPlanilhasHabilitado: "false" },
+      });
+      assert.doesNotThrow(() => agendador.validarPreflightAgendador(ctxDesligado, { inicio: 0 }));
+    }
+  });
+
+  it("lê o marcador de formato na fonte do backup inicial e só quando a etapa é usada", () => {
+    const { raiz, caminhos } = prepararRaiz();
+    const alternativo = path.join(raiz, "estado-alternativo");
+    fs.mkdirSync(alternativo, { recursive: true });
+    escrever(
+      path.join(alternativo, "formato-backup.json"),
+      `${JSON.stringify({ versao: 1, formato: "legado" })}\n`,
+      0o600,
+    );
+    fs.appendFileSync(caminhos.opsEnv, `ESTADO_DIR=${alternativo}\n`);
+    const configuracao = configuracaoRetomada();
+    const { ctx } = criarCtx(raiz, {});
+    const base = { ...ctx, ordemEtapas: ordemEtapasPara("simples") };
+    const marcador = path.join(caminhos.estadoDir, "formato-backup.json");
+    escrever(marcador, '{"versao":1,"formato":"go"}\n', 0o600);
+    assert.throws(() => agendador.validarCompatibilidadeEtapas(base, 0), {
+      codigo: "E_BACKUP",
+    });
+    assert.doesNotThrow(() =>
+      agendador.validarCompatibilidadeEtapas({ ...base, naoIniciar: true }, 0),
+    );
+    const estado = estadoConcluido(configuracao, { agendadorCron: "final" });
+    estado.backup = {
+      ultimoRecibo: "frequenciapp-20261215T120000Z-abcdef12.confirmado.json",
+      verificadoEm: "2026-11-11T12:00:00Z",
+    };
+    const indiceBackup = base.ordemEtapas.indexOf("backup-inicial");
+    assert.throws(
+      () => agendador.validarCompatibilidadeEtapas({ ...base, estado }, indiceBackup + 1),
+      { codigo: "E_BACKUP" },
+    );
+    const backupPulado = {
+      ...base,
+      estado: {
+        ...estado,
+        backup: { ultimoRecibo: null, verificadoEm: null },
+        etapas: estado.etapas.map((etapa) =>
+          etapa.id === "backup-inicial" ? { ...etapa, estado: "pulada", detalhes: {} } : etapa,
+        ),
+      },
+    };
+    assert.doesNotThrow(() =>
+      agendador.validarCompatibilidadeEtapas(backupPulado, indiceBackup + 1),
+    );
+  });
+
   it("comprova grupo administrativo para escrita em /var/log e recusa GID arbitrário", (t) => {
     const { raiz } = prepararRaiz();
     escrever(path.join(raiz, "etc/group"), "root:x:0:\nsyslog:x:101:\nadm:x:4:ubuntu\n", 0o644);
