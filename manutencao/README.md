@@ -302,24 +302,28 @@ O fluxo é:
 Se a falha ocorrer antes de a tarefa ou o candidato iniciarem, o comando
 restaura a referência anterior, sobe a imagem anterior e registra o desfecho
 `revertida`; se não houver efeito externo, registra `revertida` sem rollback.
-O journal registra a intenção antes de cada `up` de app, worker e rollback. Um
-erro sem desfecho observado mantém a fase em voo e bloqueia; o rollback
-imediato só ocorre quando o processo não foi despachado ou, depois de um
-retorno de erro observado do processo, a inspeção pós-término comprova que
-nenhum candidato iniciou e a pilha anterior permanece íntegra. A prova de
-partida e término aceita na recuperação fica preservada no journal para
-fechar também o extremo anterior. O rollback só fecha depois de conferir
-imagem e ID, saúde do app e do worker esperado, ledger anterior e a
-configuração persistente restaurada nos env-files e no `estado.json`;
-divergência bloqueia. Depois de a tarefa migradora ou o contêiner candidato
-ter iniciado, não há rollback de imagem: o backup e o journal são
-preservados, o estado vira `bloqueada` com motivo `estado_incerto` e novas
-tentativas são recusadas até `atualizar conciliar`. Erro de `start` só é
-tratado como sem efeito quando o processo nem chegou a iniciar; ausência de
-tarefa ou timestamp vazio não provam não-início. A tarefa avulsa continua no
-daemon se o executor morrer; o journal órfão mantém o bloqueio e cada comando
-de leitura ou escrita revalida o bloqueio sob a trava antes do primeiro
-efeito.
+O journal registra a intenção antes de cada `up` de app, worker e rollback,
+guardando o serviço e as instâncias existentes antes do despacho. Um erro sem
+desfecho observado ou um retorno não zero do cliente mantém a fase em voo e
+bloqueia; o rollback imediato só ocorre quando o processo comprovadamente não
+foi despachado e o migrador e o candidato não iniciaram. A saída do cliente
+não prova o resultado no daemon. A prova de término aceita na recuperação
+exige uma instância diferente da registrada antes do despacho e com início
+comprovado, inclusive no rollback, e fica preservada no journal como
+`subida_encerrada` para fechar também o extremo anterior. O rollback só fecha
+depois de conferir imagem e ID, saúde do app e do worker esperado, ledger
+anterior e a configuração persistente restaurada nos env-files e no
+`estado.json`; divergência bloqueia. Depois de a tarefa migradora ou o
+contêiner candidato ter iniciado, não há rollback de imagem: o backup, a
+referência persistente e o journal são preservados, o estado vira
+`bloqueada` com motivo `estado_incerto` e novas tentativas são recusadas até
+`atualizar conciliar`. Erro de `start` só é tratado como sem efeito quando o
+processo nem chegou a iniciar; ausência de tarefa ou timestamp vazio não
+provam não-início. Quando a falha comprova que o migrador não foi despachado,
+o journal preserva `migradorNaoDespachado`; nas demais fases, tarefa ausente
+continua mantendo `migracao_em_andamento`. A tarefa avulsa continua no daemon
+se o executor morrer; o journal órfão mantém o bloqueio e cada comando de
+leitura ou escrita revalida o bloqueio sob a trava antes do primeiro efeito.
 
 ### Automação
 
@@ -344,19 +348,24 @@ preparadas, autorizadas e qualificadas.
 `atualizar conciliar` é a única saída de um estado bloqueado. Antes de pedir
 confirmação, exige `MIGRAR_NA_PARTIDA=false` no serviço da aplicação no
 Compose efetivo persistente, verifica a tarefa de migração da transação
-(tarefa rodando, criada sem início ou ausente em fase que admitia início
-mantém `migracao_em_andamento`), itens iniciados e não concluídos no ledger,
+(tarefa rodando, criada sem início ou ausente em fase que admitia início sem
+a prova `migradorNaoDespachado` mantém `migracao_em_andamento`), itens
+iniciados e não concluídos no ledger,
 sessões em transação ativa por `xact_start`, DDL ativa e travas de DDL no
 banco, o backup pré-atualização local e remoto, e classifica o estado real em
 um dos extremos seguros: `abortada_sem_efeito` (app anterior intacto, ledger
 anterior e env-files e `estado.json` restaurados), `aplicada_confirmada` (app
 candidato saudável, ledger esperado, worker quando esperado e configuração
 persistente da candidata com `COMMIT_SHA`) ou `recuperada`. O estágio de
-subida é gravado no journal antes de cada `up` de app, worker e rollback;
-enquanto a subida estiver em voo, backup de recuperação, restauração em
-scratch e conciliação só prosseguem com prova de que o contêiner do alvo
-partiu e terminou ou com o extremo saudável correspondente já em uso, e a
-prova admitida é preservada no journal. A recuperação só fecha com o backup
+subida é gravado no journal antes de cada `up` de app, worker e rollback,
+com o serviço e as instâncias existentes antes do despacho; enquanto a
+subida estiver em voo, backup de recuperação, restauração em scratch e
+conciliação só prosseguem com prova de término do contêiner do alvo em uma
+instância diferente da registrada antes do despacho, ou com o extremo
+saudável correspondente já em uso nessa nova instância. A prova admitida é
+preservada no journal, e a classificação com suas evidências só é gravada
+depois de `--confirmar` ou `SIM`; a recusa por confirmação ausente não altera
+o registro. A recuperação só fecha com o backup
 de recuperação conferido anterior ao evento de restauração e com os eventos
 conferidos contra o manifesto e o membro realmente consumidos, vinculando a
 restauração ao conjunto pré-atualização ou ao backup de recuperação
@@ -378,8 +387,9 @@ Sob bloqueio, `backup --recuperacao --transacao ID --confirmar` e
 `restaurar --conjunto NOME --origem local|remoto --recuperacao --transacao ID
 --confirmar` só operam para a transação do journal, revalidam o ID da transação
 sob a trava e comprovam escritores drenados: app e worker parados (com a fase
-de subida ou rollback em voo exigindo início comprovado do contêiner do alvo
-e gravando a prova no journal), tarefa migradora encerrada, ledger sem item em
+de subida ou rollback em voo exigindo instância posterior ao registro e
+início comprovado do contêiner do alvo, gravando a prova no journal), tarefa
+migradora encerrada, ledger sem item em
 andamento e banco sem transação ativa ou trava de DDL. O nome canônico do banco scratch é aceito na reabertura dos
 eventos de recuperação sem relaxar a validação dos identificadores. Eles anexam eventos ao registro bloqueado sem apagá-lo, com
 hash do manifesto e do membro realmente restaurados e a identidade do banco

@@ -163,10 +163,15 @@ Cria backup verificado, grava o journal, usa a tarefa avulsa
 `frequenciapp-migrador-<id>` quando há migrações, sobe com
 `--no-build --pull never` e confere imagem, saúde, worker esperado e ledger.
 A referência persistente de `APP_IMAGEM` e `APP_IMAGEM_BACKUP` é atualizada
-nos env-files e no `estado.json` do lançador. Falha antes do início faz
-rollback comprovado; depois do início, bloqueia com `estado_incerto` e
-preserva backup e journal. Dados de sucesso incluem `transacao`, `backup`,
-`revisao`, `imagem`, `imagemBackup`, `workerEsperado`, `ledger` e `decisao`.
+nos env-files e no `estado.json` do lançador. O journal registra a intenção de
+subida de app, worker e rollback com as instâncias anteriores ao despacho. Um
+erro sem desfecho observado ou a saída não zero do cliente mantém a fase em
+voo e bloqueia; rollback só acontece quando o processo comprovadamente não foi
+despachado e nem o migrador nem o candidato iniciaram. Depois de a migração
+ter iniciado, nenhuma falha sobe a imagem anterior: backup, referência
+persistente e bloqueio são preservados. Dados de sucesso incluem `transacao`,
+`backup`, `revisao`, `imagem`, `imagemBackup`, `workerEsperado`, `ledger` e
+`decisao`.
 
 ### Automático
 
@@ -209,8 +214,13 @@ cópia local do backup. Exige ainda o banco restaurado em uso no OID observado
 com imagem, worker, ledger e configuração persistente compatíveis; restore só
 em scratch, backup posterior ao restore, conjunto não autorizado ou evidência
 divergente mantém o bloqueio. Fases de subida e rollback em voo mantêm o
-bloqueio até a prova de término do contêiner do alvo, que fica preservada no
-journal. Os comandos de recuperação só atuam para a transação bloqueada, com
+bloqueio até a prova de término em uma instância diferente da registrada antes
+do despacho e com início comprovado; a prova fica preservada no journal como
+`subida_encerrada`. A classificação, as evidências e a prova só são gravadas
+depois de `--confirmar` ou `SIM`; recusa por confirmação ausente não altera o
+registro. A ausência de tarefa migradora só deixa de manter
+`migracao_em_andamento` quando o journal comprova `migradorNaoDespachado`. Os
+comandos de recuperação só atuam para a transação bloqueada, com
 escritores drenados, revalidam o bloqueio sob a trava e anexam eventos ao
 registro sem apagar o journal; `backup`, `restaurar` e `confirmar-remoto`
 normais recusam sob bloqueio.
