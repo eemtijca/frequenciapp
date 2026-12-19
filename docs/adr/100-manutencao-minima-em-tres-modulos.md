@@ -49,10 +49,12 @@ especialmente a [ADR-064](064-auto-hospedagem-servidor.md), a
   17 descartável e `atualizar aplicar` com backup verificado, journal durável e
   tarefa migradora avulsa destacada com `--restart no` e
   `MIGRAR_NA_PARTIDA=false`. A subida confere imagem, saúde, worker esperado e
-  ledger; não há rollback depois de o migrador ou o candidato iniciar. A
-  tentativa de subida gera recibo privado e durável sob a trava, inclusive no
-  cancelamento do atualizador, para comprovar o término e permitir o reuso do
-  contêiner anterior sem aceitar reinício autônomo sem prova.
+  ledger; não há rollback depois de o migrador ou o candidato iniciar. Depois
+  de despachada a subida, o recibo privado e durável é gravado sob a trava
+  quando o cliente termina. Em `SIGTERM` ou `SIGINT`, o atualizador aguarda o
+  término do cliente e a tentativa de gravar o recibo sob a trava, sem avançar
+  para a próxima fase. Cancelamento não é prova de término: reutilizar o mesmo
+  ID sem recibo conclusivo da tentativa mantém o bloqueio.
 - O estado bloqueado é reconciliado por `atualizar conciliar`, que exige
   quiescência, backup e configuração íntegros, compara a instância do alvo sem
   depender do relógio de parede, revalida as evidências depois da confirmação e
