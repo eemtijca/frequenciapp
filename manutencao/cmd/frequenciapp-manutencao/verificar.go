@@ -202,6 +202,9 @@ func comandoConfirmarRemoto(ctx context.Context, ex Executor, op *opcoes, entrad
 	if err := validarNomeConjunto(op.conjunto); err != nil {
 		return resposta{}, err
 	}
+	if bloqueio := recusarEstadoBloqueado(cfg); bloqueio != nil {
+		return resposta{}, bloqueio
+	}
 	if !op.confirmar {
 		if op.json || !ehTerminal(entrada) {
 			return resposta{}, falhaComDica(codigoUso, "confirmacao_ausente", "confirmar-remoto exige --confirmar em modo máquina.", "Repita com --confirmar depois de revisar o conjunto.")
@@ -220,6 +223,9 @@ func comandoConfirmarRemoto(ctx context.Context, ex Executor, op *opcoes, entrad
 		return resposta{}, err
 	}
 	defer guarda.liberar()
+	if bloqueio := recusarEstadoBloqueado(cfg); bloqueio != nil {
+		return resposta{}, bloqueio
+	}
 	if err := prepararDiretorioEstado(cfg); err != nil {
 		return resposta{}, err
 	}

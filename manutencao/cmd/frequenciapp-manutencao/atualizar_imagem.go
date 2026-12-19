@@ -224,12 +224,12 @@ func (c *config) referenciaImagemBackupAtual(ctx context.Context, ex Executor) (
 	return referencia, nil
 }
 
-func (c *config) ambienteServico(servico string) map[string]string {
+func ambienteServicoDoModelo(modelo *modeloCompose, servico string) map[string]string {
 	ambiente := make(map[string]string)
-	if c.modeloCompose == nil {
+	if modelo == nil {
 		return ambiente
 	}
-	servicoCompose := c.modeloCompose.Services[servico]
+	servicoCompose := modelo.Services[servico]
 	for chave, valor := range servicoCompose.Environment {
 		switch v := valor.(type) {
 		case string:
@@ -241,6 +241,10 @@ func (c *config) ambienteServico(servico string) map[string]string {
 		}
 	}
 	return ambiente
+}
+
+func (c *config) ambienteServico(servico string) map[string]string {
+	return ambienteServicoDoModelo(c.modeloCompose, servico)
 }
 
 func (c *config) valorAmbienteServico(servico, chave string) (string, bool) {
@@ -694,6 +698,18 @@ func schemaEfetivoMigrador(ambiente map[string]string, conexao *url.URL) (string
 		return "", false
 	}
 	return schemas[0], true
+}
+
+func (c *config) conferirMigracaoNaPartidaEfetiva() error {
+	servico := c.servicoAppLauncher()
+	if servico == "" {
+		return novaFalha(codigoUso, "configuracao_invalida", "O serviço da aplicação nos env-files precisa ter um nome Compose válido.")
+	}
+	valor, presente := c.valorAmbienteServico(servico, "MIGRAR_NA_PARTIDA")
+	if !presente || valor != "false" {
+		return falhaComDica(codigoRecusa, "migracao_na_partida_nao_desativada", "O Compose efetivo não mantém MIGRAR_NA_PARTIDA=false no serviço da aplicação.", "Corrija os env-files ou o Compose para desativar a migração na partida e repita.")
+	}
+	return nil
 }
 
 func (c *config) destinoMigracaoConferido() bool {

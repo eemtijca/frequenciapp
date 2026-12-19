@@ -1,9 +1,9 @@
 ---
 name: frequenciapp-manutencao
-description: Opera a CLI frequenciapp-manutencao para consultar o plano de atualização, preparar a imagem candidata e qualificar migrações em banco descartável no FrequenciApp. Use quando o pedido envolver plano, preparo, qualificação, canal release ou main, ou pendências de atualização.
-compatibility: Linux com Docker Engine, Docker Compose e Git. A aplicação da atualização, a automação e a conciliação entram na etapa seguinte; a produção continua no produtor legado até o corte único.
+description: Opera a CLI frequenciapp-manutencao para consultar o plano, preparar a imagem candidata, qualificar migrações, aplicar a atualização, acompanhar a automação e conciliar estado bloqueado no FrequenciApp. Use quando o pedido envolver atualização, canal release ou main, migrações, rollback, estado incerto ou recuperação.
+compatibility: Linux com Docker Engine, Docker Compose e Git. A aplicação, a automação e a conciliação estão publicadas na CLI; a produção continua no produtor legado até o corte único.
 metadata:
-  versao: "3"
+  versao: "4"
   estado: "ativa"
   cli-minima: "0.2.0-dev"
 ---
@@ -11,27 +11,28 @@ metadata:
 # Atualização do FrequenciApp
 
 Esta skill orienta o agente a usar a CLI `frequenciapp-manutencao` para
-consultar o plano de atualização, preparar a imagem candidata e qualificar o
-intervalo de migrações. A interface completa está em
-[references/comandos.md](references/comandos.md) e em
-[manutencao/README.md](../../../manutencao/README.md). O produtor agendado em
-produção continua no caminho legado até o corte único autorizado pelo
+consultar o plano, preparar a imagem candidata, qualificar migrações, aplicar
+a atualização, observar a automação e conciliar um estado bloqueado. A
+interface completa está em [references/comandos.md](references/comandos.md) e
+em [manutencao/README.md](../../../manutencao/README.md). O produtor agendado
+em produção continua no caminho legado até o corte único autorizado pelo
 mantenedor.
 
 ## Ordem humana
 
 1. Uma ordem genérica autoriza apenas leitura: `versao`, `situacao`,
    `atualizar plano` ou `atualizar`, `validar-config` e `verificar`.
-2. `atualizar preparar` e `atualizar qualificar` são mutações. Exija ordem
-   humana explícita nesta conversa, com a ação e o canal, depois de apresentar
-   o resumo do plano. Nunca trate uma leitura como autorização para preparar,
-   construir, baixar imagem, gravar evidência ou executar ensaio.
+2. `atualizar preparar`, `atualizar qualificar`, `atualizar aplicar`,
+   `atualizar conciliar`, `backup --recuperacao` e `restaurar --recuperacao`
+   são mutações. Exija ordem humana explícita nesta conversa, com a ação e o
+   alvo, depois de apresentar o resumo do plano ou do estado.
 3. Antes de qualquer mutação, apresente ao humano:
    - o comando exato que será executado;
    - o canal configurado, a referência ou tag resolvida e a revisão candidata;
    - a origem e a identidade da imagem, o estado das migrações novas e o
      `planoHash` quando houver;
-   - os impedimentos, a qualificação e a próxima ação indicados pelo plano;
+   - os impedimentos, a qualificação, o worker esperado e o destino do
+     migrador indicados pelo plano;
    - os riscos e o que não será alterado.
    Depois pare e aguarde a ordem.
 4. Antes de `atualizar qualificar`, declare explicitamente a consequência:
@@ -39,12 +40,23 @@ mantenedor.
    migrações automáticas permitidas, pode liberar a aplicação desse salto no
    próximo cron sem nova confirmação por candidata. A evidência não substitui
    backup verificado, configuração efetiva nem ausência de pendências.
-5. Execute uma vez, em modo máquina, com `--json`. Faça a pós-checagem
-   somente leitura com `atualizar plano --json` e relate o estado, a
-   qualificação e o caminho da evidência quando houver.
-6. Aplicação, automação e conciliação ainda não estão publicadas nesta etapa.
-   Se o pedido exigir `atualizar aplicar`, `atualizar automatico` ou
-   `atualizar conciliar`, informe a indisponibilidade e pare.
+5. Em `atualizar aplicar`, use em modo máquina `--plano-hash H --confirmar` do
+   plano apresentado; `--permitir-migracoes` só quando a ordem mencionar
+   migrações. Em terminal, a CLI resolve o plano, pede `SIM` e exige que o
+   `planoHash` continue o mesmo sob a trava.
+6. `atualizar automatico` é uso exclusivo do cron; o agente não o invoca como
+   atalho do fluxo manual nem para forçar uma retenção.
+7. `atualizar conciliar` exige ordem humana pós-resumo e `--confirmar` em modo
+   máquina. Não é desbloqueio por declaração: só execute depois que a CLI
+   demonstrar quiescência e classificar o estado real.
+8. Sob estado bloqueado, `backup --recuperacao --transacao ID --confirmar` e
+   `restaurar --recuperacao --transacao ID --confirmar` exigem ordem que nomeie
+   a transação e comprove escritores drenados. O journal e o bloqueio não são
+   apagados por esses passos.
+9. Execute uma vez, em modo máquina, com `--json`. Faça a pós-checagem
+   somente leitura com `atualizar plano --json` ou `situacao --json` e relate o
+   estado, a classificação, a qualificação e o caminho da evidência quando
+   houver.
 
 ## Plano
 
@@ -69,7 +81,8 @@ imagem atual do backup usa o serviço efetivo de
 `SERVIDOR_SERVICO_BACKUP_PLANILHAS`, o perfil `backup` e a precedência do
 lançador. Histórico vivo incompatível aparece em
 `ledgerVivoCompativel: false` e `ledger_incompativel`, impedindo a aplicação e
-a qualificação.
+a qualificação. Quando o plano está aplicável, `proximaAcao` indica
+`atualizar aplicar`.
 
 Leia os campos de `dados.atualizacao` pelo token estável. Não compare
 mensagens, não trate `planoHash` nulo como falha nem escolha outro canal.
@@ -116,16 +129,77 @@ evidência em
 e ao fingerprint do ledger vivo. Falha do ensaio grava o estado `reprovada`;
 drift do ledger ou troca da identidade torna a evidência `invalida`.
 
+## Aplicação, automação e conciliação
+
+```bash
+frequenciapp-manutencao atualizar aplicar --plano-hash H --confirmar --config CAMINHO --json
+frequenciapp-manutencao atualizar aplicar --plano-hash H --permitir-migracoes --confirmar --config CAMINHO --json
+frequenciapp-manutencao atualizar conciliar --confirmar --config CAMINHO --json
+```
+
+`atualizar aplicar` cria um backup verificado na mesma execução, grava o
+journal antes de qualquer troca, revalida as imagens preparadas e a
+configuração renderizada, usa uma tarefa avulsa de migração quando há
+migrações novas e sobe app e worker esperado com `--no-build --pull never`,
+registrando a fase de subida antes de cada `up` de app, worker e rollback,
+com o serviço, a tentativa e as instâncias existentes antes do despacho. O
+comando de subida grava um recibo privado e durável por tentativa com o status
+do término; só status zero comprova a conclusão. Depois de `SIGTERM` ou `SIGINT`,
+o atualizador mantém a trava enquanto o invólucro aguarda o comando despachado
+e tenta gravar o recibo. O cancelamento não autoriza outra fase. Erro sem
+desfecho observado ou saída não zero do cliente mantém a fase em voo e
+bloqueia; o rollback imediato só ocorre quando o processo não foi despachado
+e o migrador e o candidato não iniciaram. A saída do cliente não prova o
+resultado no daemon. Após o início da migração, não há rollback: backup,
+referência persistente e journal são
+preservados. A prova de término admitida na recuperação exige um ID de
+contêiner novo e partida posterior à intenção, ou o recibo conclusivo da
+tentativa quando o `up` reutilizar o contêiner anterior. Reinício do mesmo ID
+sem recibo não resolve um `up` sem desfecho. A prova fica no journal como
+`subida_encerrada`. Falha antes do início faz rollback comprovado de imagem,
+saúde, ledger e configuração persistente; falha depois do início bloqueia com
+`estado_incerto` sem rollback e preserva backup e journal.
+`atualizar automatico` é o comando do cron, respeita `habilitada`,
+`permitirMigracoes`, qualificação, manutenção desatualizada e bloqueio, nunca
+qualifica sozinho e retém ancestralidade ou intervalo não comprovado antes de
+qualquer `fetch`, sem preparar outra ponta. `atualizar conciliar` exige
+`MIGRAR_NA_PARTIDA=false` no Compose efetivo e só libera depois de demonstrar
+ausência de tarefa ou migração em andamento, ledger concluído, banco
+quiescente, backup íntegro, configuração persistente coerente e classificação
+fechada; em subida despachada, compara `(ID, StartedAt)` antes e depois das
+consultas ao banco, sem relógio de parede, e exige a mesma partida saudável
+com prova posterior à intenção ou recibo conclusivo. Depois de `SIM`, revalida
+ledger, quiescência, configuração e a instância usada na decisão. Se o estado
+for `recuperada`, também reconfere o OID do banco vivo. Só grava a prova e o
+resultado depois de `--confirmar` ou `SIM`.
+`recuperada` exige o backup de recuperação conferido antes do
+evento de restauração e a restauração vinculada ao conjunto pré-atualização ou
+ao backup autorizado, com o hash real, o membro e o banco restaurado em uso no
+OID observado; a dispensa de dump local por origem remota vale só nesse fluxo.
+Restore apenas em scratch, backup posterior ao restore, conjunto não
+autorizado ou evidência divergente não libera o bloqueio.
+
+Sob bloqueio, os passos de recuperação anexam eventos ao registro:
+
+```bash
+frequenciapp-manutencao backup --recuperacao --transacao ID --confirmar --config CAMINHO --json
+frequenciapp-manutencao restaurar --conjunto NOME --origem local --recuperacao --transacao ID --confirmar --identidade ARQUIVO --config CAMINHO --json
+```
+
 ## Parada e limites
 
 1. Pare imediatamente em código `1` ou `4`: preserve o estado, não repita o
    comando e relate `codigo`, `motivo`, `mensagem` e a próxima ação sugerida.
    Código `3` significa trava ocupada; aguarde e não contorne.
 2. Não use `docker`, `git`, `psql`, `pg_dump`, `rclone` ou edição direta de
-   estado para contornar a CLI; não edite o `manutencao.json` do par ativo.
-3. Não troque canal, não aplique atualização, não ligue automação, não execute
-   migração em banco vivo e não contorne `qualificar` com ensaio próprio.
-4. Divergência entre esta skill e o `--ajuda` ou a saída da CLI: prevalece a
+   estado para contornar a CLI; não edite o `manutencao.json`, os env-files ou
+   o `estado.json` do par ativo.
+3. Não troque canal, não aplique atualização sem ordem, não ligue automação,
+   não execute migração em banco vivo, não apague journal ou bloqueio e não
+   contorne `qualificar` com ensaio próprio.
+4. Em `estado_incerto`, não repita `aplicar` nem remova artefatos: inspecione
+   o que a CLI indicar e só concilie ou recupere sob ordem explícita.
+5. Divergência entre esta skill e o `--ajuda` ou a saída da CLI: prevalece a
    CLI; relate a skill desatualizada em vez de improvisar.
-5. A skill não concede privilégio. As guardas da CLI e as permissões do sistema
+6. A skill não concede privilégio. As guardas da CLI e as permissões do sistema
    operacional continuam valendo.

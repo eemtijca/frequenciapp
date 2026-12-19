@@ -26,6 +26,12 @@ func comandoBackup(ctx context.Context, ex Executor, op *opcoes, entrada io.Read
 	if err != nil {
 		return resposta{}, err
 	}
+	if op.recuperar {
+		return comandoBackupRecuperacao(ctx, ex, cfg, op, erros)
+	}
+	if bloqueio := recusarEstadoBloqueado(cfg); bloqueio != nil {
+		return resposta{}, bloqueio
+	}
 	if op.simular {
 		return backupSimulado(ctx, ex, cfg)
 	}
@@ -40,6 +46,9 @@ func comandoBackup(ctx context.Context, ex Executor, op *opcoes, entrada io.Read
 		return resposta{}, err
 	}
 	defer guarda.liberar()
+	if bloqueio := recusarEstadoBloqueado(cfg); bloqueio != nil {
+		return resposta{}, bloqueio
+	}
 	if err := prepararDiretorioEstado(cfg); err != nil {
 		return resposta{}, err
 	}
@@ -52,6 +61,62 @@ func comandoBackup(ctx context.Context, ex Executor, op *opcoes, entrada io.Read
 		return resposta{}, err
 	}
 	return resp, nil
+}
+
+func comandoBackupRecuperacao(ctx context.Context, ex Executor, cfg *config, op *opcoes, erros io.Writer) (resposta, error) {
+	if !op.confirmar {
+		return resposta{}, falhaComDica(codigoUso, "confirmacao_ausente", "O backup de recuperação exige --confirmar.", "Revise a transação bloqueada e repita com --confirmar.")
+	}
+	if err := cfg.validarCompose(ctx, ex); err != nil {
+		return resposta{}, err
+	}
+	guarda, err := travar(cfg)
+	if err != nil {
+		return resposta{}, err
+	}
+	defer guarda.liberar()
+	reg, caminhoRegistro, ativo, falhaBloqueio := registroAtivo(cfg)
+	if falhaBloqueio != nil {
+		return resposta{}, falhaBloqueio
+	}
+	if !ativo || reg == nil || reg.Id != op.transacao {
+		return resposta{}, falhaComDica(codigoRecusa, "transacao_divergente", "A transação informada não corresponde ao estado bloqueado.", "Use o identificador exato do registro de atualização bloqueada.")
+	}
+	if err := cfg.escritoresDrenadosComRegistro(ctx, ex, reg, caminhoRegistro); err != nil {
+		return resposta{}, err
+	}
+	if err := prepararDiretorioEstado(cfg); err != nil {
+		return resposta{}, err
+	}
+	finalizarPendencia, err := iniciarPendencia(ex, cfg, "backup-recuperacao", "")
+	if err != nil {
+		return resposta{}, err
+	}
+	resp, err := criarConjunto(ctx, ex, cfg, erros)
+	if erroFinal := finalizarPendencia(err); erroFinal != nil {
+		return resposta{}, erroFinal
+	}
+	if err != nil {
+		return resposta{}, err
+	}
+	conjunto, _ := resp.Dados["conjunto"].(string)
+	manifestoSha, _ := resp.Dados["manifestoSha256"].(string)
+	remotoConfirmado, _ := resp.Dados["remotoConfirmado"].(bool)
+	membroSha := ""
+	if manifestoLocal, _, erroManifesto := lerManifesto(caminhoManifesto(cfg.DiretorioBackup, conjunto)); erroManifesto == nil {
+		if membro := membroDump(manifestoLocal); membro != nil {
+			membroSha = membro.Sha256
+		}
+	}
+	if !validarSha256(membroSha) {
+		return resposta{}, novaFalha(codigoOperacional, "falha_operacional", "O backup de recuperação não devolveu um manifesto verificável.")
+	}
+	evento := eventoRecuperacao{Tipo: "recuperacao_backup", Conjunto: conjunto, ManifestoSha256: manifestoSha, MembroSha256: membroSha, RemotoConfirmado: remotoConfirmado}
+	if err := registrarEventoRecuperacao(cfg, op.transacao, evento); err != nil {
+		return resposta{}, err
+	}
+	dados := map[string]any{"conjunto": conjunto, "manifestoSha256": manifestoSha, "remotoConfirmado": remotoConfirmado, "transacao": op.transacao, "recuperacao": true}
+	return respostaOk("backup", fmt.Sprintf("Backup de recuperação %s criado para a transação %s.", conjunto, op.transacao), dados), nil
 }
 
 func backupSimulado(ctx context.Context, ex Executor, cfg *config) (resposta, error) {

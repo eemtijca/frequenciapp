@@ -149,6 +149,38 @@ function autoridadeExecutor(ctx) {
   return { raiz, uid };
 }
 
+const cacheUidServicoExecutor = new WeakMap();
+
+function uidServicoExecutor(ctx) {
+  if (ctx.raiz !== "/" || ctx.modoTeste === true) return null;
+  if (cacheUidServicoExecutor.has(ctx)) return cacheUidServicoExecutor.get(ctx);
+  const conta = String(ctx.usuarioServico ?? process.env.SERVIDOR_USUARIO ?? "").trim();
+  let uid = null;
+  if (/^[a-z_][a-z0-9_-]*[$]?$/.test(conta) && typeof ctx.executar === "function") {
+    const resultado = executarEtapa(ctx, "id", ["-u", "--", conta], {
+      timeout: 5000,
+      ambienteExclusivo: true,
+      env: ambienteMinimo(ctx),
+    });
+    const numero = Number(String(resultado.stdout ?? "").trim());
+    if (resultado.status === 0 && Number.isInteger(numero) && numero > 0 && numero <= 4294967294) {
+      uid = numero;
+    }
+  }
+  cacheUidServicoExecutor.set(ctx, uid);
+  return uid;
+}
+
+function donosPermitidos(ctx, permitirServico) {
+  const { uid } = autoridadeExecutor(ctx);
+  const donos = new Set([uid]);
+  if (permitirServico) {
+    const servico = uidServicoExecutor(ctx);
+    if (servico !== null) donos.add(servico);
+  }
+  return donos;
+}
+
 function caminhoRelativoCustodiado(raiz, caminho) {
   const relativo = path.relative(raiz, caminho);
   if (
@@ -166,16 +198,27 @@ function caminhoRelativoCustodiado(raiz, caminho) {
   return relativo;
 }
 
-function diretorioCustodiado(ctx, caminho, { ausente = false, privado = false } = {}) {
-  const { raiz, uid } = autoridadeExecutor(ctx);
+function diretorioCustodiado(
+  ctx,
+  caminho,
+  { ausente = false, privado = false, permitirServico = false } = {},
+) {
+  const { raiz } = autoridadeExecutor(ctx);
+  const donos = donosPermitidos(ctx, permitirServico);
   const relativo = caminhoRelativoCustodiado(raiz, caminho);
   let atual = raiz;
   let info = fs.lstatSync(atual);
+  if (!info.isDirectory() || !donos.has(info.uid) || info.mode & 0o022) {
+    throw erroExecutor(
+      "O diretório de custódia do executor ou um de seus pais não é regular e protegido pela conta esperada.",
+      "Preserve os arquivos e confira a posse, os modos e os caminhos antes de repetir.",
+    );
+  }
   for (const parte of relativo ? relativo.split(path.sep) : []) {
     atual = path.join(atual, parte);
     info = lstatSeguro(atual, "o diretório de custódia do executor");
     if (!info && ausente) return null;
-    if (!info?.isDirectory() || info.uid !== uid || info.mode & 0o022) {
+    if (!info?.isDirectory() || !donos.has(info.uid) || info.mode & 0o022) {
       throw erroExecutor(
         "O diretório de custódia do executor ou um de seus pais não é regular e protegido pela conta esperada.",
         "Preserve os arquivos e confira a posse, os modos e os caminhos antes de repetir.",
@@ -192,9 +235,11 @@ function diretorioCustodiado(ctx, caminho, { ausente = false, privado = false } 
 }
 
 function arquivoCustodiado(ctx, caminho, rotulo, opcoes = {}) {
-  diretorioCustodiado(ctx, path.dirname(caminho));
-  const info = exigirArquivoRegular(caminho, rotulo, opcoes);
-  if (info.uid !== autoridadeExecutor(ctx).uid || info.nlink !== 1 || info.mode & 0o022) {
+  const { permitirServico = false, ...resto } = opcoes;
+  diretorioCustodiado(ctx, path.dirname(caminho), { permitirServico });
+  const info = exigirArquivoRegular(caminho, rotulo, resto);
+  const donos = donosPermitidos(ctx, permitirServico);
+  if (!donos.has(info.uid) || info.nlink !== 1 || info.mode & 0o022) {
     throw erroExecutor(
       `${rotulo} não está sob a custódia da conta esperada.`,
       "Confira a posse, as permissões e os links do arquivo antes de usar o executor.",
@@ -1082,7 +1127,7 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
   const cifra = montarCifra(ctx, env, baseObjeto);
   conferirPoliticaRemota(ctx, env, remoto, arquivoRclone);
   if (!remoto && arquivoRclone) {
-    arquivoCustodiado(ctx, arquivoRclone, "O arquivo do rclone");
+    arquivoCustodiado(ctx, arquivoRclone, "O arquivo do rclone", { permitirServico: true });
   }
 
   const caminhoTrava = baseObjeto.caminhoTrava
@@ -1811,7 +1856,7 @@ function executarCandidato(ctx, binario, argumentos) {
   return corpo;
 }
 
-function validarParCandidato(ctx, binario, configCaminho, revisao) {
+function validarVersaoPar(ctx, binario, revisao, exigirAutomatico) {
   exigirArquivoRegular(binario, "O binário candidato do executor", { executavel: true });
   const versao = executarCandidato(ctx, binario, ["versao", "--json"]);
   if (revisao && versao?.dados?.revisao !== revisao) {
@@ -1826,6 +1871,27 @@ function validarParCandidato(ctx, binario, configCaminho, revisao) {
       "Publique um binário compatível com o par de manutenção.",
     );
   }
+  if (
+    exigirAutomatico &&
+    (!Array.isArray(versao.dados?.subcomandos) ||
+      !versao.dados.subcomandos.includes("atualizar automatico"))
+  ) {
+    throw erroExecutor(
+      "O cron final exige um executor com o subcomando atualizar automatico.",
+      "Publique um par novo que inclua a aplicação e a automação da atualização.",
+    );
+  }
+  return versao;
+}
+
+function validarParCandidato(
+  ctx,
+  binario,
+  configCaminho,
+  revisao,
+  { exigirAutomatico = false } = {},
+) {
+  const versao = validarVersaoPar(ctx, binario, revisao, exigirAutomatico);
   executarCandidato(ctx, binario, ["validar-config", "--config", configCaminho, "--json"]);
   const situacao = executarCandidato(ctx, binario, [
     "situacao",
@@ -1855,11 +1921,11 @@ function validarParCandidato(ctx, binario, configCaminho, revisao) {
   return versao;
 }
 
-export function verificarExecutorAtivoBackup(ctx) {
+export function verificarExecutorAtivoBackup(ctx, { exigirAutomatico = false } = {}) {
   const par = lerParAtivo(ctx);
   if (!par) {
     throw erroExecutor(
-      "O estágio par-ativo exige um executor ativo com o comando backup.",
+      "O estágio de cron com executor exige um par ativo com o comando backup.",
       "Publique o par versionado antes de gerar esse estágio.",
     );
   }
@@ -1874,9 +1940,11 @@ export function verificarExecutorAtivoBackup(ctx) {
     cfg.arquivoRclone,
     cfg.cifra.arquivoChavePublica,
   ].filter(Boolean)) {
-    arquivoCustodiado(ctx, arquivo, "O insumo do backup de laboratório");
+    arquivoCustodiado(ctx, arquivo, "O insumo do backup de laboratório", {
+      permitirServico: true,
+    });
   }
-  diretorioCustodiado(ctx, cfg.diretorioBackup);
+  diretorioCustodiado(ctx, cfg.diretorioBackup, { permitirServico: true });
   const ambiente = lerAmbienteInstalacao(ctx);
   conferirAlvoLegado(alvoBackupLegado(ctx, ambiente), cfg);
   const listaAge = valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS");
@@ -1886,7 +1954,11 @@ export function verificarExecutorAtivoBackup(ctx) {
       "Confira BACKUP_AGE_DESTINATARIOS no ops.env privado.",
     );
   }
-  if (listaAge) arquivoCustodiado(ctx, listaAge, "A lista de destinatários do laboratório");
+  if (listaAge) {
+    arquivoCustodiado(ctx, listaAge, "A lista de destinatários do laboratório", {
+      permitirServico: true,
+    });
+  }
   const alvo = arquivosComposeEfetivos(ctx, ambiente);
   const cifraLegada = montarCifra({ ...ctx, configuracao: {}, definidos: new Set() }, ambiente, {});
   const backupLegadoEfetivo = diretorioBackupLegadoEfetivo(ctx, ambiente);
@@ -1908,7 +1980,9 @@ export function verificarExecutorAtivoBackup(ctx) {
   }
   conferirPoliticaRemota(ctx, ambiente, cfg.remoto, cfg.arquivoRclone, { agendado: true });
   conferirBancoDoCompose(ctx, cfg);
-  validarParCandidato(ctx, par.binarioCaminho, par.configCaminho, par.manifesto.revisao);
+  validarParCandidato(ctx, par.binarioCaminho, par.configCaminho, par.manifesto.revisao, {
+    exigirAutomatico,
+  });
   impedirPendencia(ctx, cfg);
   return {
     diretorio: par.diretorio,
@@ -2495,6 +2569,47 @@ function adquirirTravaManutencao(ctx, caminho, anterior) {
       "Não foi possível abrir ou reconferir a trava de manutenção.",
       "Confira o diretório da trava e a permissão da conta de manutenção.",
     );
+  }
+}
+
+export function protegerRetiradaDoCronFinal(ctx, publicar) {
+  const dica = "Confira o par ativo e conclua a manutenção antes de trocar a agenda.";
+  const par = lerParAtivo(ctx);
+  if (!par) throw erroExecutor("Não há par ativo para conferir a retirada do cron final.", dica);
+  const cfg = validarConfiguracaoManutencao(par.configuracao);
+  verificarCaminhosDoEstado(ctx, cfg);
+  const identidade = identidadeTrava(cfg.caminhoTrava);
+  if (!identidade) throw erroExecutor("A trava do par ativo está ausente.", dica);
+  const trava = adquirirTravaManutencao(ctx, cfg.caminhoTrava, identidade);
+  try {
+    const atual = lerParAtivo(ctx);
+    if (
+      atual?.versaoId !== par.versaoId ||
+      serializarJson(atual.manifesto) !== serializarJson(par.manifesto)
+    ) {
+      throw erroExecutor("O par ativo mudou durante a verificação para trocar a agenda.", dica);
+    }
+    diretorioCustodiado(ctx, cfg.diretorioEstado, { privado: true });
+    validarVersaoPar(ctx, par.binarioCaminho, par.manifesto.revisao, true);
+    const { dados } = executarCandidato(ctx, par.binarioCaminho, [
+      "situacao",
+      "--config",
+      par.configCaminho,
+      "--json",
+    ]);
+    if (dados?.config !== par.configCaminho) {
+      throw erroExecutor("O executor não confirmou a situação do par ativo.", dica);
+    }
+    if (Object.hasOwn(dados, "atualizacaoBloqueada") || Object.hasOwn(dados, "pendencia")) {
+      throw erroExecutor(
+        "Há uma atualização em curso ou pendente; a agenda não foi trocada.",
+        dica,
+      );
+    }
+    trava.verificar?.();
+    return publicar?.();
+  } finally {
+    trava.liberar();
   }
 }
 

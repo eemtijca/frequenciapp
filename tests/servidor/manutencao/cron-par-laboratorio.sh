@@ -41,8 +41,8 @@ lab_persistente() {
       } END { exit (n != 1 || !disco || invalido) }' /proc/self/mountinfo
 }
 
-[[ $# == 2 && ( $2 == marcador || $2 == postgres ) ]] ||
-  falhar 'Uso: cron-par-laboratorio.sh /lab/<fixture> marcador|postgres.'
+[[ $# == 2 && ( $2 == marcador || $2 == postgres || $2 == final ) ]] ||
+  falhar 'Uso: cron-par-laboratorio.sh /lab/<fixture> marcador|postgres|final.'
 RAIZ=$1
 MODO=$2
 [[ $EUID == 0 ]] || falhar 'Exige root interno de um namespace de usuário sem privilégios.'
@@ -78,6 +78,7 @@ CRON="$RAIZ/etc/cron.d/frequenciapp"
 BASE_EXECUTOR="$RAIZ/opt/frequenciapp-executor"
 BIN="$BASE_EXECUTOR/atual/frequenciapp-manutencao"
 LOG="$RAIZ/var/log/frequenciapp-backup.log"
+LOG_ATUALIZAR="$RAIZ/var/log/frequenciapp-atualizar.log"
 LOG_SERVICO="$RAIZ/var/log/frequenciapp"
 [[ -f $CRON && $(realpath -e -- "$CRON") == "$CRON" && $(stat -c '%u:%a' -- "$CRON") == 0:644 ]] ||
   falhar 'Agenda gerada ausente ou com metadados inválidos.'
@@ -93,7 +94,11 @@ esperados=(
   "\"$RAIZ/opt/frequenciapp/scripts/servidor/backup-planilhas.sh\" >>\"$LOG_SERVICO/backup-planilhas.log\" 2>&1"
   "\"$RAIZ/opt/frequenciapp/scripts/servidor/renovar-certificado.sh\" >>\"$LOG_SERVICO/certificado.log\" 2>&1"
 )
-vistos=(0 0 0 0)
+if [[ $MODO == final ]]; then
+  esperados+=("umask 077 && \"$BIN\" atualizar automatico >>\"$LOG_ATUALIZAR\" 2>&1")
+fi
+vistos=()
+for _ in "${esperados[@]}"; do vistos+=(0); done
 regra='^([0-9]{1,2}|[*]) ([0-9]{1,2}|[*]) [*] [*] [*] root (.+)$'
 horario=''
 while IFS= read -r linha || [[ -n $linha ]]; do
@@ -121,15 +126,21 @@ done
 for arquivo in "$LOG" "$LOG_SERVICO/"{agenda,backup-planilhas,certificado}.log "$RAIZ/daemon-cron.log"; do
   [[ ! -e $arquivo && ! -L $arquivo ]] || falhar 'A fixture precisa começar sem logs anteriores.'
 done
+if [[ $MODO == final ]]; then
+  [[ ! -e $LOG_ATUALIZAR && ! -L $LOG_ATUALIZAR ]] ||
+    falhar 'A fixture precisa começar sem log de atualização anterior.'
+fi
 
 limpo=(env -i "PATH=$PATH" "HOME=$RAIZ" TZ=UTC LC_ALL=C)
-if [[ $MODO == postgres ]]; then
+if [[ $MODO == postgres || $MODO == final ]]; then
   jq -e '.services.app.environment.MIGRAR_NA_PARTIDA == "false" and
     ([.services[] | (.ports // [])[]] | length == 0)' "$RAIZ/compose-renderizado.json" >/dev/null ||
     falhar 'Falta a prova do Compose renderizado sem migração na partida e sem portas.'
-  "${limpo[@]}" "$BIN" situacao --json |
-    jq -e '.ok and .dados.quantidade == 0 and (.dados | has("pendencia") | not)' >/dev/null ||
-    falhar 'O banco de ensaio precisa começar sem publicação anterior ou pendência.'
+  if [[ $MODO == postgres ]]; then
+    "${limpo[@]}" "$BIN" situacao --json |
+      jq -e '.ok and .dados.quantidade == 0 and (.dados | has("pendencia") | not)' >/dev/null ||
+      falhar 'O banco de ensaio precisa começar sem publicação anterior ou pendência.'
+  fi
 fi
 
 install -m 0644 -- "$CRON" /etc/cron.d/frequenciapp
@@ -148,14 +159,15 @@ trap 'exit 143' TERM
 pid=$!
 
 sucesso='^cron-par:backup:0$'
-if [[ $MODO == postgres ]]; then
+if [[ $MODO == postgres || $MODO == final ]]; then
   sucesso='^Conjunto frequenciapp-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8} criado e cópia remota conferida\.$'
 fi
 limite=$((SECONDS + 115))
 while ! grep -Eq "$sucesso" "$LOG" 2>/dev/null ||
       ! grep -Fxq 'cron-par:agenda:0' "$LOG_SERVICO/agenda.log" 2>/dev/null ||
       ! grep -Fxq 'cron-par:planilhas:0' "$LOG_SERVICO/backup-planilhas.log" 2>/dev/null ||
-      ! grep -Fxq 'cron-par:certificado:0' "$LOG_SERVICO/certificado.log" 2>/dev/null; do
+      ! grep -Fxq 'cron-par:certificado:0' "$LOG_SERVICO/certificado.log" 2>/dev/null ||
+      { [[ $MODO == final ]] && ! grep -Eiq 'desligada' "$LOG_ATUALIZAR" 2>/dev/null; }; do
   if ((SECONDS >= limite)) || ! kill -0 "$pid" 2>/dev/null; then
     falhar 'Despacho não confirmado no prazo.'
   fi
@@ -166,6 +178,15 @@ pid=''
 trap - EXIT
 [[ $(grep -Ec "$sucesso" "$LOG") == 1 && $(stat -c '%u:%a' -- "$LOG") == 0:600 ]] ||
   falhar 'O cron não produziu uma única execução em log privado.'
+if [[ $MODO == final ]]; then
+  [[ -f $LOG_ATUALIZAR && $(stat -c '%u:%a' -- "$LOG_ATUALIZAR") == 0:600 ]] ||
+    falhar 'O log da atualização não foi criado com modo privado.'
+  grep -Eiq 'desligada' "$LOG_ATUALIZAR" ||
+    falhar 'O cron final não despachou o atualizador com a política inicial desligada.'
+  [[ ! -e $RAIZ/var/lib/frequenciapp-manutencao/transacao-atualizacao.json &&
+    ! -e $RAIZ/var/lib/frequenciapp-manutencao/estado-atualizacao.json ]] ||
+    falhar 'O atualizador desligado criou estado de transação.'
+fi
 for par in "agenda.log:cron-par:agenda:0" \
   "backup-planilhas.log:cron-par:planilhas:0" \
   "certificado.log:cron-par:certificado:0"; do
@@ -175,7 +196,7 @@ for par in "agenda.log:cron-par:agenda:0" \
     falhar "O cron não despachou uma única vez a sentinela $arquivo."
 done
 
-if [[ $MODO == postgres ]]; then
+if [[ $MODO == postgres || $MODO == final ]]; then
   conjunto=$(awk '/^Conjunto / { print $2 }' "$LOG")
   [[ $conjunto =~ ^frequenciapp-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$ ]] || falhar 'Conjunto inválido.'
   "${limpo[@]}" "$BIN" situacao --json |

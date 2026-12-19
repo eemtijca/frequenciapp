@@ -1,12 +1,12 @@
 # Manutenção do banco
 
-Módulo próprio da manutenção mínima do FrequenciApp. Esta revisão entrega o
-executor `frequenciapp-manutencao` com backup do PostgreSQL, verificação,
-confirmação remota, restauração em banco scratch, leitura de situação e o
-plano de atualização com preparo da imagem candidata e qualificação de
-migrações em banco descartável. A aplicação, a automação e a conciliação
-entram na etapa seguinte. O produtor agendado em produção continua sendo o
-script legado até o corte único descrito no plano de manutenção.
+Módulo próprio da manutenção mínima do FrequenciApp. Entrega o executor
+`frequenciapp-manutencao` com backup do PostgreSQL, verificação, confirmação
+remota, restauração em banco scratch, leitura de situação, plano de atualização,
+preparo da imagem candidata, qualificação de migrações em banco descartável,
+aplicação manual e automática, conciliação de estado bloqueado e recuperação
+vinculada à transação. O produtor agendado em produção continua sendo o script
+legado até o corte único descrito no plano de manutenção.
 
 ## Compilar
 
@@ -32,6 +32,15 @@ MANUTENCAO_BIN=/caminho/frequenciapp-manutencao \
   bash tests/servidor/manutencao/integracao.sh
 ```
 
+O ensaio focal em laboratório exercita a aplicação com migração e worker, o
+rollback, o reuso do contêiner anterior comprovado por recibo durável, a recusa
+do reinício autônomo sem prova, as interrupções durante e depois da migração e
+depois do `up`, a recriação sem SQL e a conciliação aplicada:
+
+```bash
+bash tests/servidor/manutencao/aplicacao-focal.sh
+```
+
 O ensaio do instalador compila o par na imagem Go pinada e exercita a
 publicação atômica, o backup remoto e a restauração remota em scratch:
 
@@ -44,12 +53,17 @@ bash tests/servidor/manutencao/instalador-par.sh
 ```text
 frequenciapp-manutencao situacao [--config P] [--json]
 frequenciapp-manutencao backup [--simular] [--config P] [--json]
+frequenciapp-manutencao backup --recuperacao --transacao ID --confirmar [--config P] [--json]
 frequenciapp-manutencao verificar --conjunto NOME [--remoto] [--config P] [--json]
 frequenciapp-manutencao confirmar-remoto --conjunto NOME --confirmar [--config P] [--json]
 frequenciapp-manutencao restaurar --conjunto NOME --origem local|remoto --confirmar [--identidade ARQUIVO] [--config P] [--json]
+frequenciapp-manutencao restaurar --conjunto NOME --origem local|remoto --recuperacao --transacao ID --confirmar [--identidade ARQUIVO] [--config P] [--json]
 frequenciapp-manutencao atualizar [plano] [--config P] [--json]
 frequenciapp-manutencao atualizar preparar [--config P] [--json]
 frequenciapp-manutencao atualizar qualificar [--config P] [--json]
+frequenciapp-manutencao atualizar aplicar [--plano-hash H] [--permitir-migracoes] [--confirmar] [--config P] [--json]
+frequenciapp-manutencao atualizar automatico [--config P] [--json]
+frequenciapp-manutencao atualizar conciliar [--confirmar] [--config P] [--json]
 frequenciapp-manutencao validar-config [--config P] [--json]
 frequenciapp-manutencao versao [--json]
 frequenciapp-manutencao --ajuda | <comando> --ajuda
@@ -97,9 +111,10 @@ Campos principais:
   as guardas do restore. Configure um papel dedicado com `CREATEDB` e acesso
   ao banco de controle `postgres`, sem `CONNECT` efetivo no `nomeBanco`.
 - `diretorioBackup`: diretório privado dos conjuntos, manifestos e checksums.
-- `diretorioEstado`: diretório privado das confirmações remotas e, nas etapas
-  seguintes, do estado da atualização. Esta chave separa o estado do diretório
-  dos conjuntos e permite o ensaio isolado. O diretório pai precisa existir e
+- `diretorioEstado`: diretório privado das confirmações remotas e do estado da
+  atualização (`atualizacao-preparado.json`, journal, estado bloqueado,
+  qualificações e pendência de retenção). Esta chave separa o estado do
+  diretório dos conjuntos e permite o ensaio isolado. O diretório pai precisa existir e
   ser canônico. Use armazenamento persistente; `tmpfs` e `ramfs` são recusados.
   Se o estado ou `estado/conjuntos` já existir, precisa ser
   diretório canônico, sem link e com modo `0700`; a CLI recusa o incompatível
@@ -113,8 +128,10 @@ Campos principais:
   restauração remota, usam uma cópia temporária privada para que uma leitura
   não altere a configuração original. Sem `remoto`, o backup fica somente
   local e o `verificar --remoto` recusa.
-- `caminhoTrava`: uma trava `flock` exclusiva para `backup`, `confirmar-remoto`
-  e `restaurar`. Leitura e simulação não adquirem a trava. Antes do primeiro
+- `caminhoTrava`: uma trava `flock` exclusiva para `backup`, `confirmar-remoto`,
+  `restaurar` e para as operações de escrita de `atualizar` (`preparar`,
+  `qualificar`, `aplicar`, `automatico` e `conciliar`). Leitura e simulação não
+  adquirem a trava. Antes do primeiro
   comando delegado, `backup` e `restaurar` gravam
   `<diretorioEstado>/tentativa-pendente.json`,
   vinculando operação, tentativa, contêiner e eventual scratch. Se faltar
@@ -126,10 +143,9 @@ Campos principais:
   na configuração.
 - `atualizacao`: bloco preservado pelo instalador com as respostas de
   habilitação, canal `release` ou `main`, tag ou `ultima`, referência da
-  branch principal, permissão de migrações e repositório da imagem. O plano,
-  o preparo e a qualificação estão publicados nesta revisão; a aplicação, a
-  automação e a conciliação entram nas etapas seguintes, sem autoatualização
-  do par.
+  branch principal, permissão de migrações e repositório da imagem. O bloco
+  governa o plano, o preparo, a qualificação, a aplicação manual, o
+  `atualizar automatico` e a conciliação; o executor nunca se autoatualiza.
 
 Configuração inválida, serviço ausente ou incompatibilidade de instalação
 retornam código `2` antes de qualquer efeito. Caminhos relativos ou com links no
@@ -196,9 +212,9 @@ estado. Sem a identidade exata das duas imagens preparadas no daemon, devolve
   cobre o retrato completo somente quando as duas identidades preparadas foram
   conferidas; sem mudança de revisão, `preparacaoNecessaria` e
   `buildNecessario` ficam falsos e o hash fica nulo se não houver as duas
-  identidades. Sem comando de aplicação publicado, `proximaAcao` fica vazio
-  quando o plano está pronto e também não indica `atualizar qualificar`
-  enquanto o ledger vivo incompatível impedir essa guarda.
+  identidades. Quando o plano está aplicável, `proximaAcao` indica
+  `atualizar aplicar`; com ledger vivo incompatível ele não indica
+  `atualizar qualificar`.
 
 `atualizar preparar` exige ordem explícita, adquire a trava e atualiza as
 referências Git locais da tag e da branch principal configuradas antes de
@@ -239,13 +255,186 @@ registro. Falha do ensaio grava `estado: reprovada`; drift do ledger ou
 mudança de identidade aparece no plano como `invalida`. Rebuild local com
 image ID novo invalida o preparo, o plano e a evidência anteriores.
 
+### Aplicação manual
+
+`atualizar aplicar` exige `--plano-hash` e `--confirmar` em modo máquina; em
+terminal sem `--json`, resolve o plano na mesma execução, apresenta o resumo e
+pede `SIM`. O plano é resolvido novamente sob a trava e precisa manter o mesmo
+`planoHash`; divergência recusa com `plano_desatualizado` antes de qualquer
+troca. Antes de tocar na referência de imagem, o comando confere a autorização
+de migrações (`permitirMigracoes` na configuração ou `--permitir-migracoes`),
+a qualificação vigente, `MIGRAR_NA_PARTIDA=false` renderizado, o destino do
+migrador e `manutencaoDesatualizada`. A ordem dos gates é: preparação, ledger,
+migrações desconhecidas, manutenção desatualizada, modo de partida, destino,
+autorização e qualificação.
+
+O fluxo é:
+
+1. adquire a trava e cria um backup completo verificado com o mesmo algoritmo
+   de `backup`, inclusive a confirmação remota quando há destino configurado;
+2. grava o journal `transacao-atualizacao.json` com a identidade da transação,
+   o `planoHash`, as imagens atuais e candidatas, o conjunto de backup, o
+   histórico de migrações anterior e esperado, o worker esperado e o destino
+   do migrador sem senha;
+3. revalida as duas imagens preparadas, a saúde e o worker esperado antes da
+   troca, e a configuração renderizada com as imagens exatas; em `registro` usa
+   `repo@sha256:...` e em `local` usa a tag já preparada, sempre sem `pull` ou
+   `build` na aplicação. O serviço `app` e o worker esperado precisam estar
+   saudáveis; `sem-healthcheck` não conta como saúde;
+4. se houver migrações novas, para o app e o worker esperado, cria com
+   `--pull never` e inicia uma tarefa avulsa destacada chamada
+   `frequenciapp-migrador-<id>`, com a imagem exata, `--restart no`, a rede
+   interna do banco, o ambiente renderizado do serviço app com o destino já
+   validado passado por arquivo privado e nunca pela linha de comando, sem
+   socket do Docker. Antes de iniciar, exige estado `created` com
+   `StartedAt` zero válido e `.Image` vinculado à identidade preparada;
+   timestamp vazio ou identidade indeterminada recusa sem partir. Acompanha o
+   término por inspeção e captura logs, e confere o ledger contra o intervalo
+   esperado;
+5. atualiza a referência persistente de `APP_IMAGEM`, `APP_IMAGEM_BACKUP` e
+   `COMMIT_SHA` nos env-files, preservando formato, modo e dono, e no
+   `estado.json` do lançador, e confere a configuração persistente resultante;
+   sobe app e, quando era esperado, o worker com
+   `--no-deps --no-build --pull never --wait`, confere a imagem usada pelo
+   contêiner na semântica da origem, a saúde e o ledger final;
+6. grava o desfecho `aplicada` em `estado-atualizacao.json`, remove o journal e
+   só então remove a tarefa de migração encerrada.
+
+Se a falha ocorrer antes de a tarefa ou o candidato iniciarem, o comando
+restaura a referência anterior, sobe a imagem anterior e registra o desfecho
+`revertida`; se não houver efeito externo, registra `revertida` sem rollback.
+O journal registra a intenção antes de cada `up` de app, worker e rollback,
+guardando o serviço, a tentativa e as instâncias existentes antes do despacho.
+O comando de subida roda sob um invólucro que, depois do término, grava de
+forma atômica e sincronizada um recibo privado em
+`<diretorioEstado>/recibos-subida/<transacao>-<tentativa>.json`, ligado à
+transação, fase, tentativa, serviço e status do comando. Um erro sem desfecho
+observado ou um retorno não zero do cliente mantém a fase em voo e bloqueia; o
+rollback imediato só ocorre quando o processo comprovadamente não foi
+despachado e o migrador e o candidato não iniciaram. Uma saída não zero do
+cliente não prova o resultado no daemon, e recibo ausente, inválido ou com
+status diferente de zero não autoriza a retomada. Para uma subida ainda em
+voo, a recuperação e a conciliação exigem um ID de contêiner não capturado
+antes do despacho, com início posterior à intenção, ou o recibo conclusivo da
+tentativa quando o `up` reutilizar o contêiner anterior. Um reinício do mesmo
+ID sem esse recibo não prova que o `up` terminou; não recrie o serviço só para
+satisfazer a verificação. A prova fica preservada no journal como
+`subida_encerrada` para fechar também o extremo anterior. O rollback só fecha
+depois de conferir imagem e ID, saúde do app e do worker esperado, ledger
+anterior e a configuração persistente restaurada nos env-files e no
+`estado.json`; divergência bloqueia. Depois de a tarefa migradora ou o
+contêiner candidato ter iniciado, não há rollback de imagem: o backup, a
+referência persistente e o journal são preservados, o estado vira
+`bloqueada` com motivo `estado_incerto` e novas tentativas são recusadas até
+`atualizar conciliar`. Erro de `start` só é tratado como sem efeito quando o
+processo nem chegou a iniciar; ausência de tarefa ou timestamp vazio não
+provam não-início. Quando a falha comprova que o migrador não foi despachado,
+o journal preserva `migradorNaoDespachado`; nas demais fases, tarefa ausente
+continua mantendo `migracao_em_andamento`. A tarefa avulsa continua no daemon
+se o executor morrer; o journal órfão mantém o bloqueio e cada comando de
+leitura ou escrita revalida o bloqueio sob a trava antes do primeiro efeito.
+
+### Automação
+
+`atualizar automatico` sai com código `0` e sem efeito quando
+`atualizacao.habilitada` é falsa, com motivo `desativado`. Com a automação
+ligada, resolve o plano sob a trava e devolve `sem_mudanca`,
+`migracoes_retidas` (migrações novas sem `permitirMigracoes`),
+`migracoes_sem_qualificacao` (migrações sem evidência vigente, mesmo com
+autorização), `manutencao_desatualizada` ou `estado_incerto` quando já há
+bloqueio. Essas retenções registram `atualizacao-retencao.json` para leitura
+pelo `situacao` e não sobem serviço. Para candidatas sem migrações novas, sob
+a política já habilitada, o próprio automático pode preparar as imagens (`pull`
+por digest ou build local) e aplicar com backup verificado; ele nunca gera qualificação nem inicia build
+ou `pull` para uma ponta diferente da candidata avaliada. `ancestralidade_inconclusiva`
+e intervalo de migrações não comprovado são retidos antes de qualquer `fetch`,
+e as guardas são reavaliadas na candidata efetiva antes do preparo e da
+aplicação. Candidatas com migrações só são aplicadas quando já estão
+preparadas, autorizadas e qualificadas.
+
+### Conciliação e recuperação
+
+`atualizar conciliar` é a única saída de um estado bloqueado. Antes de pedir
+confirmação, exige `MIGRAR_NA_PARTIDA=false` no serviço da aplicação no
+Compose efetivo persistente, verifica a tarefa de migração da transação
+(tarefa rodando, criada sem início ou ausente em fase que admitia início sem
+a prova `migradorNaoDespachado` mantém `migracao_em_andamento`), itens
+iniciados e não concluídos no ledger,
+sessões em transação ativa por `xact_start`, DDL ativa e travas de DDL no
+banco, o backup pré-atualização local e remoto, e classifica o estado real em
+um dos extremos seguros: `abortada_sem_efeito` (app anterior intacto, ledger
+anterior e env-files e `estado.json` restaurados), `aplicada_confirmada` (app
+candidato saudável, ledger esperado, worker quando esperado e configuração
+persistente da candidata com `COMMIT_SHA`) ou `recuperada`. O estágio de
+subida é gravado no journal antes de cada `up` de app, worker e rollback,
+com o serviço, a tentativa e as instâncias existentes antes do despacho;
+enquanto a subida estiver em voo, backup de recuperação, restauração em
+scratch e conciliação exigem um contêiner do alvo cujo ID não constava da
+captura e cuja partida é posterior à intenção, ou o recibo conclusivo da
+tentativa quando o `up` reutilizar o contêiner anterior. Um reinício do mesmo
+ID sem recibo não prova o término do `up`. Não recrie o serviço só para
+satisfazer essa verificação. Se o atualizador receber `SIGTERM` ou `SIGINT`
+depois do despacho, aguarda a saída do `up` e a tentativa de gravar o recibo
+sob a trava, sem avançar para a próxima fase. No reuso do mesmo ID, sem recibo
+válido o bloqueio permanece. Para registros sem fração de segundo, partidas
+no mesmo segundo não comprovam a ordem. Na conciliação, quando há subida em
+voo, o comando compara `(ID, StartedAt)` do contêiner do alvo antes e depois
+das consultas ao ledger e à quiescência, sem relógio de parede, e exige a
+mesma partida saudável na decisão. A prova de que a partida veio depois da
+intenção continua separada: registro sem precisão suficiente não autoriza a
+conciliação. Se a partida mudar, repita a conciliação. Depois de `SIM`, o
+comando revalida ledger, quiescência, configuração renderizada e persistente,
+serviços e a instância usada na decisão antes de gravar. Para `recuperada`,
+também reconfere se o OID vivo corresponde ao do banco restaurado, antes da
+última inspeção dos serviços. Divergência ou consulta inconclusiva preserva
+o journal e o bloqueio. A prova admitida é preservada no journal, e a
+classificação com suas evidências só é gravada depois de `--confirmar` ou
+`SIM`; a recusa por confirmação ausente não altera o registro. A recuperação
+só fecha com o backup de recuperação conferido antes do evento de restauração
+e com os eventos conferidos contra o manifesto e o membro realmente consumidos, vinculando a
+restauração ao conjunto pré-atualização ou ao backup de recuperação
+autorizado. A origem remota comprovada é aceita sem exigir membro local
+somente nesse fluxo recuperado; `abortada_sem_efeito` e `aplicada_confirmada`
+continuam exigindo a prova local do backup. O banco vivo precisa estar no OID
+restaurado e o destino corrigido pode ser o app anterior ou o candidato
+saudável com worker, ledger e configuração persistente compatíveis.
+Restaurar apenas em scratch, conjunto não autorizado, backup posterior ao
+restore ou evento divergente mantém o bloqueio e não libera
+`abortada_sem_efeito`. Em máquina exige `--confirmar`; em terminal pede `SIM`
+sobre a classificação. Se algo não puder ser comprovado, o bloqueio permanece
+e o comando informa o que falta. A decisão, as evidências, o instante e o
+operador lógico ficam registrados em `estado-atualizacao.json`, que deixa de
+bloquear depois da conciliação. A promoção do banco restaurado continua manual
+e é observada pela CLI no OID do banco vivo.
+
+Sob bloqueio, `backup --recuperacao --transacao ID --confirmar` e
+`restaurar --conjunto NOME --origem local|remoto --recuperacao --transacao ID
+--confirmar` só operam para a transação do journal, revalidam o ID da transação
+sob a trava e comprovam escritores drenados: app e worker parados (havendo
+subida ou rollback em voo, a prova aceita ID novo com início posterior à
+intenção ou o recibo conclusivo da tentativa reutilizada e é gravada no
+journal), tarefa migradora encerrada, ledger sem item em
+andamento e banco sem transação ativa ou trava de DDL. O nome canônico do banco scratch é aceito na reabertura dos
+eventos de recuperação sem relaxar a validação dos identificadores. Eles anexam eventos ao registro bloqueado sem apagá-lo, com
+hash do manifesto e do membro realmente restaurados e a identidade do banco
+scratch; o journal só é encerrado pela conciliação. `backup`, `restaurar`,
+`confirmar-remoto`, `atualizar preparar` e `atualizar qualificar` normais
+recusam sob bloqueio e revalidam o estado depois de adquirir a trava. O
+procedimento manual de troca de nomes continua sendo o do runbook de produção
+descrito abaixo.
+
 ## Par versionado
 
 O comando `instalar.sh executor` gera a configuração, compila o módulo em
 contêiner Go pinado e valida o par candidato antes da publicação atômica. O
-estágio `par-ativo` do cron é interno ao ensaio de laboratório e é recusado
-pelo `aplicar`, inclusive na retomada. A instalação do par não troca a agenda.
-O par ativo fica em
+`versao --json` do executável informa também os `subcomandos` de atualização.
+O estágio `par-ativo` do cron é interno ao ensaio de laboratório e é recusado
+pelo `aplicar`, inclusive na retomada. O estágio `final` inclui a linha
+`atualizar automatico` no horário de `ATUALIZAR_HORARIO` lido somente de
+`ops.env` (padrão `30 4 * * *`), só é aceito quando o par ativo oferece esse
+subcomando e, na primeira publicação, exige `atualizacao.habilitada` falso;
+uma agenda final já publicada pode ser reconferida com a política ligada. A
+instalação do par não troca a agenda. O par ativo fica em
 `/opt/frequenciapp-executor/atual` e as versões anteriores são preservadas.
 
 ## Backup
@@ -452,12 +641,13 @@ automaticamente.
 
 ## Limites desta revisão
 
-- O produtor legado continua sendo o escritor agendado em produção.
+- O produtor legado continua sendo o escritor agendado em produção; nada é
+  aplicado, migrado ou agendado na VPS por esta revisão.
+- A linha de `atualizar automatico` só entra no estágio `final` do instalador;
+  a instalação de transição e o `par-ativo` continuam sem ela.
 - Não há retenção automática de conjuntos nesta etapa.
-- A aplicação da atualização, o `atualizar automatico` e o `atualizar conciliar`
-  ainda não estão publicados; o plano, o preparo e a qualificação não alteram
-  a aplicação em execução nem o cron.
 - A restauração em banco vivo e a troca de nomes não são automatizadas.
-- O ensaio usa I/O Docker real e `rclone` local; não comprova um provedor remoto
-  real, DNS, OAuth ou uma VPS de produção.
+- O ensaio unitário usa um dublê mínimo de Docker; o ensaio de integração usa
+  I/O Docker real e `rclone` local, sem comprovar um provedor remoto real, DNS,
+  OAuth ou uma VPS de produção.
 - O ensaio não usa dados reais de alunos.

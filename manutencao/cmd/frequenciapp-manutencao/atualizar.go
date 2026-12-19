@@ -124,19 +124,6 @@ func caminhoEvidenciaQualificacao(cfg *config, revisaoInstalada, identidade stri
 	return filepath.Join(diretorioQualificacoes(cfg), revisaoInstalada+"-"+sanitizarIdentidade(identidade)+".json")
 }
 
-func recusarEstadoBloqueado(cfg *config) *falha {
-	for _, nome := range []string{"transacao-atualizacao.json", "estado-atualizacao.json"} {
-		caminho := filepath.Join(cfg.DiretorioEstado, nome)
-		_, err := os.Lstat(caminho)
-		if err == nil || !os.IsNotExist(err) {
-			f := falhaComDica(codigoRecusa, "estado_incerto", "Há uma atualização anterior sem desfecho seguro ou não foi possível inspecionar seu registro.", "Inspecione o estado e use atualizar conciliar quando a conciliação estiver disponível.")
-			f.dados = map[string]any{"estadoBloqueado": true, "registro": caminho}
-			return f
-		}
-	}
-	return nil
-}
-
 func montarAlvoSemRegistro(cfg *config, canal, tag, referencia, revisao string) alvoAtualizacao {
 	base := baseRepositorioImagem(cfg.Atualizacao.Imagem)
 	baseBackup := base + "-backup"
@@ -514,6 +501,9 @@ func proximaAcaoPlano(plano *planoAtualizacao) string {
 	if plano.Qualificacao.Exigida && plano.Qualificacao.Estado != "aprovada" {
 		return "atualizar qualificar"
 	}
+	if plano.Aplicavel {
+		return "atualizar aplicar"
+	}
 	return ""
 }
 
@@ -580,7 +570,7 @@ func montarMensagemPlano(plano *planoAtualizacao) string {
 		fmt.Fprintf(&texto, "Próxima ação: %s.\n", plano.ProximaAcao)
 	}
 	if plano.Aplicavel {
-		texto.WriteString("Aplicação da atualização: disponível somente na etapa seguinte.\n")
+		texto.WriteString("Aplicação da atualização: disponível com atualizar aplicar.\n")
 	}
 	return strings.TrimRight(texto.String(), "\n")
 }
@@ -616,6 +606,9 @@ func comandoAtualizarPreparar(ctx context.Context, ex Executor, op *opcoes) (res
 		return resposta{}, err
 	}
 	defer guarda.liberar()
+	if bloqueio := recusarEstadoBloqueado(cfg); bloqueio != nil {
+		return resposta{}, bloqueio
+	}
 	if _, err := prepararFetchReferencias(ctx, cfg); err != nil {
 		return resposta{}, err
 	}
@@ -630,29 +623,38 @@ func comandoAtualizarPreparar(ctx context.Context, ex Executor, op *opcoes) (res
 			"revisao":   contexto.plano.Alvo.Revisao,
 		}), nil
 	}
-	if err := prepararDiretorioEstado(cfg); err != nil {
-		return resposta{}, err
-	}
-	var preparado *candidatoPreparado
-	switch contexto.plano.Canal {
-	case "release":
-		preparado, err = prepararRelease(ctx, ex, cfg, contexto.plano.Alvo)
-	case "main":
-		preparado, err = prepararMain(ctx, ex, cfg, contexto.plano.Alvo.Revisao)
-	default:
-		return resposta{}, novaFalha(codigoUso, "configuracao_invalida", "O canal de atualização é inválido.")
-	}
+	preparado, err := executarPreparoAtualizacao(ctx, ex, cfg, &contexto.plano)
 	if err != nil {
-		return resposta{}, err
-	}
-	dados, err := json.MarshalIndent(preparado, "", "  ")
-	if err != nil {
-		return resposta{}, novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível serializar o candidato preparado.")
-	}
-	if err := escreverArquivoAtomico(caminhoPreparado(cfg), append(dados, '\n'), 0o600, true); err != nil {
 		return resposta{}, err
 	}
 	return respostaOk("atualizar preparar", fmt.Sprintf("Candidato %s preparado para a revisão %s.", preparado.Revisao[:12], preparado.Canal), map[string]any{"preparado": true, "candidato": preparado}), nil
+}
+
+func executarPreparoAtualizacao(ctx context.Context, ex Executor, cfg *config, plano *planoAtualizacao) (*candidatoPreparado, error) {
+	if err := prepararDiretorioEstado(cfg); err != nil {
+		return nil, err
+	}
+	var preparado *candidatoPreparado
+	var err error
+	switch plano.Canal {
+	case "release":
+		preparado, err = prepararRelease(ctx, ex, cfg, plano.Alvo)
+	case "main":
+		preparado, err = prepararMain(ctx, ex, cfg, plano.Alvo.Revisao)
+	default:
+		return nil, novaFalha(codigoUso, "configuracao_invalida", "O canal de atualização é inválido.")
+	}
+	if err != nil {
+		return nil, err
+	}
+	dados, err := json.MarshalIndent(preparado, "", "  ")
+	if err != nil {
+		return nil, novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível serializar o candidato preparado.")
+	}
+	if err := escreverArquivoAtomico(caminhoPreparado(cfg), append(dados, '\n'), 0o600, true); err != nil {
+		return nil, err
+	}
+	return preparado, nil
 }
 
 func prepararRelease(ctx context.Context, ex Executor, cfg *config, alvo alvoAtualizacao) (*candidatoPreparado, error) {

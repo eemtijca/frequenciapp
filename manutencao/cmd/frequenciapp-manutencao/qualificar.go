@@ -66,6 +66,9 @@ func comandoAtualizarQualificar(ctx context.Context, ex Executor, op *opcoes) (r
 		return resposta{}, err
 	}
 	defer guarda.liberar()
+	if bloqueio := recusarEstadoBloqueado(cfg); bloqueio != nil {
+		return resposta{}, bloqueio
+	}
 	contexto, err := descobrirContextoAtualizacao(ctx, ex, cfg)
 	if err != nil {
 		return resposta{}, err

@@ -35,7 +35,7 @@ func TestRestaurarExigeEvidenciaDoProjetoEDoBancoConfigurados(t *testing.T) {
 		t.Run(caso.nome, func(t *testing.T) {
 			cfg := *a.CFG
 			cfg.Projeto, cfg.NomeBanco = caso.projeto, caso.banco
-			_, _, dump, limpar, err := obterConjuntoLocal(&cfg, m.Conjunto)
+			_, _, _, dump, limpar, err := obterConjuntoLocal(&cfg, m.Conjunto)
 			if limpar != nil {
 				defer limpar()
 			}

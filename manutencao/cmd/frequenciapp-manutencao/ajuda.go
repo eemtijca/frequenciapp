@@ -7,6 +7,10 @@ func comandosDisponiveis() []string {
 	return []string{"situacao", "backup", "verificar", "confirmar-remoto", "restaurar", "atualizar", "validar-config", "versao"}
 }
 
+func subcomandosDisponiveis() []string {
+	return []string{"atualizar plano", "atualizar preparar", "atualizar qualificar", "atualizar aplicar", "atualizar automatico", "atualizar conciliar"}
+}
+
 func ajudaComando(comando string) string {
 	switch comando {
 	case "situacao":
@@ -23,9 +27,11 @@ A leitura mostra o inventário local e o histórico de confirmações separado, 
 Uso:
   frequenciapp-manutencao backup [--config P] [--json]
   frequenciapp-manutencao backup --simular [--config P] [--json]
+  frequenciapp-manutencao backup --recuperacao --transacao ID --confirmar [--config P] [--json]
 
 O backup usa streaming do pg_dump para o cifrador, sem arquivo em texto claro.
 --simular valida a configuração e o Compose sem criar conjunto, trava ou arquivo.
+--recuperacao só vale sob bloqueio, exige a transação do journal e os escritores drenados.
 `
 	case "verificar":
 		return `Confere o manifesto e os membros de um conjunto, sem escrever estado.
@@ -50,6 +56,7 @@ Use somente quando o manifesto remoto já tiver sido publicado e puder ser relid
 Uso:
   frequenciapp-manutencao restaurar --conjunto NOME --origem local --confirmar [--identidade ARQUIVO] [--config P] [--json]
   frequenciapp-manutencao restaurar --conjunto NOME --origem remoto --confirmar [--identidade ARQUIVO] [--config P] [--json]
+  frequenciapp-manutencao restaurar --conjunto NOME --origem local --recuperacao --transacao ID --confirmar [--identidade ARQUIVO] [--config P] [--json]
 
 A origem precisa de evidência do backup para o projeto e o banco configurados. Para origem remota, informe o conjunto exato e use também o manifesto espelho e a confirmação da custódia local.
 Use um papel dedicado com CREATEDB, acesso a postgres e sem CONNECT no banco protegido. Sem prova dessa separação no serviço em uso, use uma instância descartável isolada conforme o README.
@@ -69,16 +76,21 @@ Uso:
   frequenciapp-manutencao versao [--json]
 `
 	case "atualizar":
-		return `Consulta o plano de atualização, prepara a imagem candidata e qualifica migrações.
+		return `Consulta o plano de atualização, prepara a imagem candidata, qualifica migrações, aplica e concilia.
 
 Uso:
   frequenciapp-manutencao atualizar [plano] [--config P] [--json]
   frequenciapp-manutencao atualizar preparar [--config P] [--json]
   frequenciapp-manutencao atualizar qualificar [--config P] [--json]
+  frequenciapp-manutencao atualizar aplicar [--plano-hash H] [--permitir-migracoes] [--confirmar] [--config P] [--json]
+  frequenciapp-manutencao atualizar automatico [--config P] [--json]
+  frequenciapp-manutencao atualizar conciliar [--confirmar] [--config P] [--json]
 
 O plano é somente leitura: não busca referências Git, não constrói nem baixa imagens e não escreve estado. Sem a imagem candidata preparada, devolve preparacaoNecessaria e planoHash nulo.
 Preparar materializa a imagem exata no daemon, e qualificar executa o intervalo de migrações em PostgreSQL 17 descartável e grava a evidência local ligada ao resumo da imagem e ao histórico do banco.
-Aplicação, automação e conciliação entram na etapa seguinte.
+Aplicar cria backup prévio verificado, grava o journal antes de qualquer troca, usa migrador avulso destacado quando há migrações e sobe com --no-build --pull never. Em modo máquina exige --plano-hash e --confirmar; em terminal pede SIM.
+Automatico sai sem efeito com desativado, sem_mudanca, migracoes_retidas, migracoes_sem_qualificacao, manutencao_desatualizada ou estado_incerto, e só prepara candidatas sem migrações novas.
+Conciliar só libera um estado bloqueado depois de demonstrar quiescência e classificar o estado real entre os extremos seguros, inclusive o desfecho recuperado.
 `
 	default:
 		return fmt.Sprintf(`frequenciapp-manutencao: backup, restauração e atualização do banco.

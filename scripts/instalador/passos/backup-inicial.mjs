@@ -306,15 +306,6 @@ export function revalidar(ctx) {
 }
 
 export function executar(ctx) {
-  if (formatoBackup(ctx) === "go") {
-    throw falha(
-      "E_BACKUP",
-      "O formato Go não está disponível nesta revisão; o produtor Go foi removido e não há fallback. Mantenha o formato legado.",
-      {
-        documentacao: "docs/instalador.md#backup",
-      },
-    );
-  }
   if (ctx.naoIniciar) {
     return {
       estado: "pulada",
@@ -328,6 +319,15 @@ export function executar(ctx) {
       ],
       detalhes: { semMudancas: true, backup: false },
     };
+  }
+  if (formatoBackup(ctx) === "go") {
+    throw falha(
+      "E_BACKUP",
+      "O formato Go não está disponível nesta revisão; o produtor Go foi removido e não há fallback. Mantenha o formato legado.",
+      {
+        documentacao: "docs/instalador.md#backup",
+      },
+    );
   }
   if (ctx.estado?.backup?.verificadoEm && !ctx.forcar) {
     return revalidar(ctx);

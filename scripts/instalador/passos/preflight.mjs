@@ -4,6 +4,9 @@ import { acao, avisoEtapa, falha } from "./contexto.mjs";
 import { validarConfiguracaoEstatica } from "../validacao.mjs";
 import {
   estagioCronDeclarado,
+  resolverRetomadaCron,
+  validarCompatibilidadeEtapas,
+  validarPreflightAgendador,
   verificarPrecondicoesDaTroca,
   verificarRuntimeCron,
 } from "./agendador.mjs";
@@ -134,7 +137,7 @@ function verificarPortas(ctx, estadoPresente) {
 export function validarEstagioAplicacao(ctx) {
   if (estagioCronDeclarado(ctx) === "par-ativo") {
     throw erroValidacao("O estágio par-ativo é exclusivo da etapa direta em laboratório.", {
-      dica: "O aplicar e a retomada usam somente o cron de transição. Remova a escolha também de um instalador.json anterior.",
+      dica: "O aplicar e a retomada usam transicao ou final; remova par-ativo também de um instalador.json anterior.",
       documentacao: "docs/instalador.md#agendador",
     });
   }
@@ -175,12 +178,14 @@ export function validarPedido(ctx) {
   return avisos;
 }
 
-export function executar(ctx, { incluiAgendador = true } = {}) {
+export function executar(ctx, { incluiAgendador = true, inicio = 0 } = {}) {
   const configuracao = ctx.configuracao;
   const deteccao = ctx.deteccao;
   const estadoResultado = ctx.estadoResultado ?? { presente: false, estado: null, avisos: [] };
   const acoes = [];
   const avisos = [...(estadoResultado.avisos ?? []), ...validarPedido(ctx)];
+  const retomada = resolverRetomadaCron(ctx, inicio);
+  inicio = retomada.inicio;
   validarTravaDasRotinas(ctx);
   if (deteccao.tier === 3) {
     throw falha("E_DISTRO", `A distribuição ${deteccao.distro} não é suportada.`, {
@@ -246,10 +251,17 @@ export function executar(ctx, { incluiAgendador = true } = {}) {
   }
 
   if (incluiAgendador && !["controlador", "completo"].includes(configuracao.perfil)) {
-    verificarPrecondicoesDaTroca(ctx);
+    const estagio = estagioCronDeclarado(ctx);
+    const ordem = Array.isArray(ctx.ordemEtapas) ? ctx.ordemEtapas : [];
+    const indiceAmbiente = ordem.indexOf("ambiente");
+    verificarPrecondicoesDaTroca(ctx, estagio, {
+      ambienteVaiExecutar: indiceAmbiente >= 0 && inicio <= indiceAmbiente,
+    });
+    validarPreflightAgendador(ctx, { inicio });
     verificarDaemonCron(ctx);
     verificarRuntimeCron(ctx);
   }
+  validarCompatibilidadeEtapas(ctx, inicio);
 
   const disco = ctx.lerDisco(ctx.raiz);
   if (disco && disco.livreBytes < 2 * 1024 ** 3) {
@@ -279,6 +291,7 @@ export function executar(ctx, { incluiAgendador = true } = {}) {
     estado: "concluida",
     acoes,
     avisos,
+    retomada,
     detalhes: {
       tier: deteccao.tier,
       gerenciador: deteccao.gerenciador,

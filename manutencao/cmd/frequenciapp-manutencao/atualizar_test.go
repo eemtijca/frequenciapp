@@ -14,6 +14,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 )
 
 type imagemFalsa struct {
@@ -56,6 +57,49 @@ type executorAtualizacaoFalso struct {
 	falhaRemocaoRede      bool
 	removerImagemAposBase string
 	servicoAppFalso       string
+	appParado             bool
+	workerParado          bool
+	workerRevisao         string
+	workerImagemID        string
+	workerImagemRef       string
+	workerStartedAt       string
+	appStartedAt          string
+	appHealth             string
+	workerHealth          string
+	tarefaStartedAtCriada string
+	tarefaStartedAtVazia  bool
+	tarefaImageIDCriada   string
+	bancoVivoOID          string
+	appPerdeSaudeAoLerOID bool
+	tarefas               map[string]*tarefaFalsa
+	tarefaFicaRodando     bool
+	tarefaExitCode        string
+	logTarefa             string
+	ledgerAposMigracao    []ledgerEntrada
+	ledgerAtualizado      bool
+	falharUpServico       string
+	upIniciaCandidato     bool
+	falhaUpConsumida      bool
+	falharCriarTarefa     bool
+	falharIniciarTarefa   bool
+	falhaIniciarSemInicio bool
+	sessoesEmTransacao    int
+	travasDDL             int
+	migracoesIniciadas    int
+	antesDeSubir          func(servico string)
+}
+
+type tarefaFalsa struct {
+	id            string
+	imageID       string
+	status        string
+	exitCode      string
+	startedAt     string
+	restartPolicy string
+	imagem        string
+	rede          string
+	ambiente      string
+	argumentos    []string
 }
 
 func novoExecutorAtualizacaoFalso() *executorAtualizacaoFalso {
@@ -72,6 +116,7 @@ func novoExecutorAtualizacaoFalso() *executorAtualizacaoFalso {
 		buildIDs:       map[string]string{},
 		containers:     map[string]string{},
 		redes:          map[string]string{},
+		tarefas:        map[string]*tarefaFalsa{},
 		composicaoJSON: `{"name":"frequenciapp-teste","services":{"db":{"image":"postgres:17-alpine"},"app":{"image":"exemplo/frequenciapp:local","environment":{"MIGRAR_NA_PARTIDA":"false","DIRECT_URL":"postgresql://frequencia:senha@db:5432/frequencia?schema=public"}},"backup-planilhas":{"image":"exemplo/frequenciapp-backup:local"}}}`,
 	}
 }
@@ -129,11 +174,29 @@ func valorLabel(args []string) string {
 
 func (e *executorAtualizacaoFalso) Executar(ctx context.Context, c Comando) error {
 	_ = ctx
+	if c.Nome == "age" || (len(c.Args) > 0 && contemSequencia(c.Args, "pg_dump")) {
+		e.mu.Lock()
+		cp := c
+		cp.Args = append([]string(nil), c.Args...)
+		e.chamadas = append(e.chamadas, cp)
+		e.mu.Unlock()
+		if c.Nome == "age" {
+			if c.Stdin != nil && c.Stdout != nil {
+				_, err := io.Copy(c.Stdout, c.Stdin)
+				return err
+			}
+			return nil
+		}
+		return escreverSaida(c, "DUMP-CIFRADO")
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	cp := c
 	cp.Args = append([]string(nil), c.Args...)
 	e.chamadas = append(e.chamadas, cp)
+	if contemSequencia(c.Args, scriptConferirTerminoNoBanco) {
+		return escreverSaida(c, "0\n")
+	}
 	switch {
 	case len(c.Args) > 0 && c.Args[0] == "compose":
 		return e.executarComposeFalso(c)
@@ -149,9 +212,20 @@ func (e *executorAtualizacaoFalso) Executar(ctx context.Context, c Comando) erro
 		return e.executarNetworkFalso(c)
 	case len(c.Args) >= 2 && c.Args[0] == "ps":
 		return e.executarDockerPsFalso(c)
+	case len(c.Args) >= 2 && c.Args[0] == "create":
+		return e.executarCreateTarefaFalsa(c)
+	case len(c.Args) >= 2 && c.Args[0] == "start":
+		return e.executarStartTarefaFalsa(c)
+	case len(c.Args) >= 2 && c.Args[0] == "logs":
+		return e.executarLogsTarefaFalsa(c)
 	case len(c.Args) >= 2 && c.Args[0] == "rm":
 		if len(c.Args) >= 3 {
-			delete(e.containers, c.Args[len(c.Args)-1])
+			ultimo := c.Args[len(c.Args)-1]
+			if _, ok := e.tarefas[ultimo]; ok {
+				delete(e.tarefas, ultimo)
+				return nil
+			}
+			delete(e.containers, ultimo)
 		}
 		return nil
 	case len(c.Args) >= 2 && c.Args[0] == "run":
@@ -165,8 +239,128 @@ func (e *executorAtualizacaoFalso) Executar(ctx context.Context, c Comando) erro
 	}
 }
 
-func (e *executorAtualizacaoFalso) Iniciar(context.Context, Comando) (Processo, error) {
+func (e *executorAtualizacaoFalso) estadoContainer(servico string) (bool, string, string, string, string, string) {
+	if servico == servicoWorkerAtualizacao {
+		revisao := e.workerRevisao
+		if revisao == "" {
+			revisao = e.revisaoAtual
+		}
+		imagemID := e.workerImagemID
+		if imagemID == "" {
+			imagemID = e.imagemIDAtual
+		}
+		ref := e.workerImagemRef
+		if ref == "" {
+			ref = e.imagemRefAtual
+		}
+		health := e.workerHealth
+		if health == "" {
+			health = "healthy"
+		}
+		started := e.workerStartedAt
+		return !e.workerParado && e.workerAtivo, revisao, imagemID, ref, health, started
+	}
+	health := e.appHealth
+	if health == "" {
+		health = "healthy"
+	}
+	return !e.appParado, e.revisaoAtual, e.imagemIDAtual, e.imagemRefAtual, health, e.appStartedAt
+}
+
+func (e *executorAtualizacaoFalso) executarCreateTarefaFalsa(c Comando) error {
+	if e.falharCriarTarefa {
+		escreverErro(c, "falha sintetica ao criar tarefa")
+		return errors.New("exit status 1")
+	}
+	nome := valorApos(c.Args, "--name")
+	imagem := c.Args[len(c.Args)-2]
+	rede := valorApos(c.Args, "--network")
+	restart := valorApos(c.Args, "--restart")
+	arquivo := valorApos(c.Args, "--env-file")
+	ambiente := ""
+	if arquivo != "" {
+		if dados, err := os.ReadFile(arquivo); err == nil {
+			ambiente = string(dados)
+		} else {
+			escreverErro(c, "env-file ausente")
+			return errors.New("exit status 1")
+		}
+	}
+	e.contador++
+	imageID := e.imagemIDAtual
+	if imagemReal, ok := e.imagens[imagem]; ok && imagemReal.id != "" {
+		imageID = imagemReal.id
+	}
+	if e.tarefaImageIDCriada != "" {
+		imageID = e.tarefaImageIDCriada
+	}
+	startedAt := "0001-01-01T00:00:00Z"
+	if e.tarefaStartedAtVazia {
+		startedAt = ""
+	} else if e.tarefaStartedAtCriada != "" {
+		startedAt = e.tarefaStartedAtCriada
+	}
+	tarefa := &tarefaFalsa{
+		id: fmt.Sprintf("%064x", 700000+e.contador), imageID: imageID, status: "created", exitCode: "0",
+		startedAt: startedAt, restartPolicy: restart, imagem: imagem, rede: rede, ambiente: ambiente,
+		argumentos: append([]string(nil), c.Args...),
+	}
+	e.tarefas[nome] = tarefa
+	return escreverSaida(c, tarefa.id+"\n")
+}
+
+func (e *executorAtualizacaoFalso) executarStartTarefaFalsa(c Comando) error {
+	nome := c.Args[len(c.Args)-1]
+	tarefa, existe := e.tarefas[nome]
+	if !existe {
+		escreverErro(c, "No such object: "+nome)
+		return errors.New("exit status 1")
+	}
+	if e.falharIniciarTarefa {
+		escreverErro(c, "falha sintetica ao iniciar tarefa")
+		if e.falhaIniciarSemInicio {
+			return &erroExecucao{nome: "docker", err: errors.New("execução não iniciada"), semInicio: true}
+		}
+		return errors.New("exit status 1")
+	}
+	e.migracoesIniciadas++
+	tarefa.startedAt = "2026-12-18T00:00:00Z"
+	if e.tarefaFicaRodando {
+		tarefa.status = "running"
+		return nil
+	}
+	tarefa.status = "exited"
+	if e.tarefaExitCode != "" {
+		tarefa.exitCode = e.tarefaExitCode
+	}
+	if tarefa.exitCode == "0" && e.ledgerAposMigracao != nil && !e.ledgerAtualizado {
+		e.ledgerVivo = append([]ledgerEntrada(nil), e.ledgerAposMigracao...)
+		e.ledgerAtualizado = true
+	}
+	return escreverSaida(c, nome+"\n")
+}
+
+func (e *executorAtualizacaoFalso) executarLogsTarefaFalsa(c Comando) error {
+	texto := e.logTarefa
+	if texto == "" {
+		texto = "migracao aplicada"
+	}
+	return escreverSaida(c, texto+"\n")
+}
+func (e *executorAtualizacaoFalso) Iniciar(_ context.Context, c Comando) (Processo, error) {
+	if len(c.Args) > 0 && c.Args[0] == "exec" && contemSequencia(c.Args, "psql") {
+		return novoProcessoSessaoFalsa(), nil
+	}
 	return nil, errors.New("iniciar não suportado no dublê")
+}
+
+func variavelAmbienteComando(c Comando, chave string) (string, bool) {
+	for i := len(c.Env) - 1; i >= 0; i-- {
+		if valor, ok := strings.CutPrefix(c.Env[i], chave+"="); ok {
+			return valor, true
+		}
+	}
+	return "", false
 }
 
 func (e *executorAtualizacaoFalso) executarComposeFalso(c Comando) error {
@@ -178,16 +372,15 @@ func (e *executorAtualizacaoFalso) executarComposeFalso(c Comando) error {
 			servicos, _ := modelo["services"].(map[string]any)
 			if !contemSequencia(args, "--profile", "backup") {
 				delete(servicos, "backup-planilhas")
-			} else {
-				override := ""
-				for _, item := range c.Env {
-					if valor, ok := strings.CutPrefix(item, "APP_IMAGEM_BACKUP="); ok {
-						override = valor
-					}
+			} else if override, ok := variavelAmbienteComando(c, "APP_IMAGEM_BACKUP"); ok && override != "" {
+				if backup, ok := servicos["backup-planilhas"].(map[string]any); ok {
+					backup["image"] = override
 				}
-				if override != "" {
-					if backup, ok := servicos["backup-planilhas"].(map[string]any); ok {
-						backup["image"] = override
+			}
+			if appOverride, ok := variavelAmbienteComando(c, "APP_IMAGEM"); ok && appOverride != "" {
+				for _, nome := range []string{e.servicoAppEfetivo(), "worker"} {
+					if servico, ok := servicos[nome].(map[string]any); ok {
+						servico["image"] = appOverride
 					}
 				}
 			}
@@ -200,16 +393,53 @@ func (e *executorAtualizacaoFalso) executarComposeFalso(c Comando) error {
 	if index := indexDe(args, "--hash"); index >= 0 && index+1 < len(args) {
 		return escreverSaida(c, args[index+1]+" "+e.hashCompose+"\n")
 	}
+	if sub := indexDe(args, "up"); sub >= 0 && sub+1 < len(args) {
+		servico := args[len(args)-1]
+		if e.antesDeSubir != nil {
+			e.antesDeSubir(servico)
+		}
+		if (e.falharUpServico == servico || e.falharUpServico == "todos") && !e.falhaUpConsumida {
+			e.falhaUpConsumida = true
+			escreverErro(c, "falha sintetica ao subir "+servico)
+			if e.upIniciaCandidato {
+				e.marcarServicoSubido(servico, c)
+				return errors.New("exit status 1")
+			}
+			switch servico {
+			case e.servicoAppEfetivo():
+				e.appParado = true
+			case "worker":
+				e.workerParado = true
+			}
+			return &erroExecucao{nome: "docker", err: errors.New("execução não iniciada"), semInicio: true}
+		}
+		e.marcarServicoSubido(servico, c)
+		return nil
+	}
+	if sub := indexDe(args, "stop"); sub >= 0 && sub+1 < len(args) {
+		servico := args[len(args)-1]
+		switch servico {
+		case e.servicoAppEfetivo():
+			e.appParado = true
+		case "worker":
+			e.workerParado = true
+		}
+		return nil
+	}
 	if contemSequencia(args, "ps", "-q") {
 		servico := args[len(args)-1]
+		todos := indexDe(args, "--all") >= 0
+		somenteRodando := contemSequencia(args, "--status", "running")
 		id := ""
 		switch servico {
 		case "db":
 			id = e.dbID
 		case e.servicoAppEfetivo():
-			id = e.appID
+			if todos || !somenteRodando || !e.appParado {
+				id = e.appID
+			}
 		case "worker":
-			if e.workerAtivo {
+			if e.workerAtivo && (todos || !somenteRodando || !e.workerParado) {
 				id = e.workerID
 			}
 		}
@@ -221,6 +451,42 @@ func (e *executorAtualizacaoFalso) executarComposeFalso(c Comando) error {
 	return nil
 }
 
+func (e *executorAtualizacaoFalso) marcarServicoSubido(servico string, c Comando) {
+	appRef, _ := variavelAmbienteComando(c, "APP_IMAGEM")
+	revisao, _ := variavelAmbienteComando(c, "COMMIT_SHA")
+	imagemID := e.imagemIDAtual
+	if imagem, ok := e.imagens[appRef]; ok {
+		imagemID = imagem.id
+		if imagem.revisao != "" {
+			revisao = imagem.revisao
+		}
+	} else if appRef == e.imagemRefAtual {
+		imagemID = e.imagemIDAtual
+	}
+	if revisao == "" {
+		revisao = e.revisaoAtual
+	}
+	if servico == e.servicoAppEfetivo() {
+		if imagemID != e.imagemIDAtual {
+			e.appID = hashBytes([]byte(e.appID + imagemID))
+		}
+		e.revisaoAtual = revisao
+		e.imagemIDAtual = imagemID
+		e.imagemRefAtual = appRef
+		e.appParado = false
+		e.appStartedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	} else if servico == "worker" {
+		if !e.workerAtivo || imagemID != e.workerImagemID {
+			e.workerID = hashBytes([]byte(e.workerID + imagemID))
+		}
+		e.workerAtivo = true
+		e.workerParado = false
+		e.workerRevisao = revisao
+		e.workerImagemID = imagemID
+		e.workerImagemRef = appRef
+		e.workerStartedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+}
 func indexDe(args []string, valor string) int {
 	for i, arg := range args {
 		if arg == valor {
@@ -409,6 +675,22 @@ func (e *executorAtualizacaoFalso) executarExecFalso(c Comando) error {
 		return escreverSaida(c, "1\n")
 	}
 	if contemSequencia(c.Args, "psql") {
+		juntos := strings.Join(c.Args, " ")
+		if strings.Contains(juntos, "travas_ddl") {
+			dados := map[string]int{"sessoes_em_transacao": e.sessoesEmTransacao, "travas_ddl": e.travasDDL}
+			texto, _ := json.Marshal(dados)
+			return escreverSaida(c, string(texto)+"\n")
+		}
+		if strings.Contains(juntos, "WHERE datname = current_database();") {
+			oid := e.bancoVivoOID
+			if oid == "" {
+				oid = "100"
+			}
+			if e.appPerdeSaudeAoLerOID {
+				e.appHealth = "starting"
+			}
+			return escreverSaida(c, oid+"\n")
+		}
 		if contemSequencia(c.Args, "--user", "postgres") {
 			entradas := e.ledgerQualificacao
 			if entradas == nil {
@@ -426,10 +708,42 @@ func (e *executorAtualizacaoFalso) executarExecFalso(c Comando) error {
 	}
 	return nil
 }
-
 func (e *executorAtualizacaoFalso) executarInspectContainerFalso(c Comando) error {
 	formato := valorApos(c.Args, "--format")
 	id := c.Args[len(c.Args)-1]
+	if formato == formatoRedesContainer {
+		if id == e.dbID {
+			return escreverSaida(c, "frequenciapp-teste_interna\n")
+		}
+		return nil
+	}
+	if formato == formatoInspectTarefaMigracao {
+		tarefa, existe := e.tarefas[id]
+		if !existe {
+			escreverErro(c, "Error: No such object: "+id)
+			return errors.New("exit status 1")
+		}
+		return escreverSaida(c, tarefa.id+"\n"+tarefa.imageID+"\n"+tarefa.status+"\n"+tarefa.exitCode+"\n"+tarefa.startedAt+"\n"+tarefa.restartPolicy+"\n"+tarefa.imagem+"\n")
+	}
+	if formato == formatoInspectContainerDetalhado {
+		servico := e.servicoAppEfetivo()
+		if id == e.workerID {
+			servico = "worker"
+		} else if id != e.appID {
+			escreverErro(c, "No such object")
+			return errors.New("exit status 1")
+		}
+		running, revisao, imagemID, ref, health, startedAt := e.estadoContainer(servico)
+		labels := map[string]string{
+			rotuloProjetoCompose: "frequenciapp-teste",
+			rotuloServicoCompose: servico,
+			rotuloRevisaoImagem:  revisao,
+		}
+		labelsJSON, _ := json.Marshal(labels)
+		env := []string{"COMMIT_SHA=" + revisao}
+		envJSON, _ := json.Marshal(env)
+		return escreverSaida(c, id+"\n"+imagemID+"\n"+ref+"\n"+fmt.Sprintf("%t", running)+"\n"+string(labelsJSON)+"\n"+string(envJSON)+"\n"+startedAt+"\n"+health+"\n")
+	}
 	if formato != formatoInspectContainerApp {
 		if id == e.dbID {
 			return escreverSaida(c, e.hashCompose+"|frequenciapp-teste|db|"+e.dbID+"|true\n")
@@ -437,12 +751,15 @@ func (e *executorAtualizacaoFalso) executarInspectContainerFalso(c Comando) erro
 		return nil
 	}
 	servico := e.servicoAppEfetivo()
-	revisao := e.revisaoAtual
-	imagemID := e.imagemIDAtual
 	if id == e.workerID {
 		servico = "worker"
 	} else if id != e.appID {
 		return nil
+	}
+	running, revisao, imagemID, ref, _, _ := e.estadoContainer(servico)
+	if !running {
+		escreverErro(c, "No such object")
+		return errors.New("exit status 1")
 	}
 	labels := map[string]string{
 		rotuloProjetoCompose: "frequenciapp-teste",
@@ -452,9 +769,8 @@ func (e *executorAtualizacaoFalso) executarInspectContainerFalso(c Comando) erro
 	labelsJSON, _ := json.Marshal(labels)
 	env := []string{"COMMIT_SHA=" + revisao}
 	envJSON, _ := json.Marshal(env)
-	return escreverSaida(c, id+"\n"+imagemID+"\n"+e.imagemRefAtual+"\ntrue\n"+string(labelsJSON)+"\n"+string(envJSON)+"\n")
+	return escreverSaida(c, id+"\n"+imagemID+"\n"+ref+"\ntrue\n"+string(labelsJSON)+"\n"+string(envJSON)+"\n")
 }
-
 func (e *executorAtualizacaoFalso) servicoAppEfetivo() string {
 	if e.servicoAppFalso != "" {
 		return e.servicoAppFalso
@@ -726,8 +1042,8 @@ func TestPlanoEPreparoReleaseQualificado(t *testing.T) {
 	if err := json.Unmarshal(dados, &plano); err != nil {
 		t.Fatal(err)
 	}
-	if !plano.Aplicavel || plano.Qualificacao.Estado != "aprovada" || plano.ProximaAcao != "" {
-		t.Fatalf("plano deveria estar aplicável sem indicar comando indisponível: %+v", plano)
+	if !plano.Aplicavel || plano.Qualificacao.Estado != "aprovada" || plano.ProximaAcao != "atualizar aplicar" {
+		t.Fatalf("plano deveria estar aplicável indicando a aplicação: %+v", plano)
 	}
 	if !plano.LedgerVivoCompativel {
 		t.Fatalf("ledger compatível não reconhecido: %+v", plano)

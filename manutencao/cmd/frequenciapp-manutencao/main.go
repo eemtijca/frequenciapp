@@ -21,19 +21,21 @@ var (
 )
 
 type opcoes struct {
-	comando    string
-	subcomando string
-	config     string
-	json       bool
-	ajuda      bool
-	simular    bool
-	confirmar  bool
-	remoto     bool
-	conjunto   string
-	origem     string
-	identidade string
-	recuperar  bool
-	transacao  string
+	comando           string
+	subcomando        string
+	config            string
+	json              bool
+	ajuda             bool
+	simular           bool
+	confirmar         bool
+	remoto            bool
+	conjunto          string
+	origem            string
+	identidade        string
+	recuperar         bool
+	transacao         string
+	planoHash         string
+	permitirMigracoes bool
 }
 
 func main() {
@@ -111,19 +113,21 @@ func executar(argumentos []string, saida, erros io.Writer, entrada io.Reader) (c
 		case "qualificar":
 			resp, err := comandoAtualizarQualificar(ctx, ex, op)
 			return finalizar(op, resp, err, saida, erros)
-		case "aplicar", "automatico", "conciliar":
-			return finalizarErro(op, falhaComDica(
-				codigoUso,
-				"atualizacao_indisponivel",
-				"A aplicação da atualização será publicada na etapa seguinte da manutenção.",
-				"Use atualizar plano, atualizar preparar ou atualizar qualificar nesta revisão.",
-			), saida, erros)
+		case "aplicar":
+			resp, err := comandoAtualizarAplicar(ctx, ex, op, entrada, erros)
+			return finalizar(op, resp, err, saida, erros)
+		case "automatico":
+			resp, err := comandoAtualizarAutomatico(ctx, ex, op, erros)
+			return finalizar(op, resp, err, saida, erros)
+		case "conciliar":
+			resp, err := comandoAtualizarConciliar(ctx, ex, op, entrada, erros)
+			return finalizar(op, resp, err, saida, erros)
 		default:
 			return finalizarErro(op, falhaComDica(
 				codigoUso,
 				"uso_invalido",
 				fmt.Sprintf("Subcomando de atualização desconhecido: %s.", op.subcomando),
-				"Use atualizar plano, atualizar preparar ou atualizar qualificar.",
+				"Use atualizar plano, atualizar preparar, atualizar qualificar, atualizar aplicar, atualizar automatico ou atualizar conciliar.",
 			), saida, erros)
 		}
 	default:
@@ -205,11 +209,12 @@ func imprimirJSON(saida io.Writer, resp resposta) {
 func comandoVersao() resposta {
 	mensagem := fmt.Sprintf("frequenciapp-manutencao %s, revisão %s, esquema 1.", versaoBinario, revisao)
 	return respostaOk("versao", mensagem, map[string]any{
-		"versao":   versaoBinario,
-		"revisao":  revisao,
-		"esquema":  1,
-		"go":       runtime.Version(),
-		"comandos": comandosDisponiveis(),
+		"versao":      versaoBinario,
+		"revisao":     revisao,
+		"esquema":     1,
+		"go":          runtime.Version(),
+		"comandos":    comandosDisponiveis(),
+		"subcomandos": subcomandosDisponiveis(),
 	})
 }
 
@@ -261,8 +266,20 @@ func analisarArgumentos(argumentos []string) (*opcoes, error) {
 			op.remoto = true
 		case arg == "--recuperacao":
 			op.recuperar = true
-		case arg == "--permitir-migracoes" || strings.HasPrefix(arg, "--plano-hash"):
-			return nil, novaFalha(codigoUso, "uso_invalido", fmt.Sprintf("A opção %s pertence à atualização, ainda não publicada.", arg))
+		case arg == "--permitir-migracoes":
+			op.permitirMigracoes = true
+		case arg == "--plano-hash":
+			if i+1 >= len(argumentos) || strings.HasPrefix(argumentos[i+1], "-") {
+				return nil, novaFalha(codigoUso, "uso_invalido", "A opção --plano-hash exige um valor.")
+			}
+			i++
+			if err := atribuirOpcao(op, "--plano-hash", argumentos[i]); err != nil {
+				return nil, err
+			}
+		case strings.HasPrefix(arg, "--plano-hash="):
+			if err := atribuirOpcao(op, "--plano-hash", strings.TrimPrefix(arg, "--plano-hash=")); err != nil {
+				return nil, err
+			}
 		case arg == "--config" || arg == "--conjunto" || arg == "--origem" || arg == "--identidade" || arg == "--transacao":
 			if i+1 >= len(argumentos) || strings.HasPrefix(argumentos[i+1], "-") {
 				return nil, novaFalha(codigoUso, "uso_invalido", fmt.Sprintf("A opção %s exige um valor.", arg))
@@ -336,6 +353,11 @@ func atribuirOpcao(op *opcoes, nome, valor string) error {
 		op.identidade = valor
 	case "--transacao":
 		op.transacao = valor
+	case "--plano-hash":
+		if !regexSha256.MatchString(valor) {
+			return novaFalha(codigoUso, "uso_invalido", "O plano hash precisa ter 64 caracteres hexadecimais minúsculos.")
+		}
+		op.planoHash = valor
 	}
 	return nil
 }
@@ -343,41 +365,66 @@ func atribuirOpcao(op *opcoes, nome, valor string) error {
 func validarFlagsDoComando(op *opcoes) error {
 	switch op.comando {
 	case "versao", "situacao", "validar-config":
-		if op.simular || op.confirmar || op.remoto || op.conjunto != "" || op.origem != "" || op.identidade != "" || op.recuperar || op.transacao != "" {
+		if op.simular || op.confirmar || op.remoto || op.conjunto != "" || op.origem != "" || op.identidade != "" || op.recuperar || op.transacao != "" ||
+			op.planoHash != "" || op.permitirMigracoes {
 			return novaFalha(codigoUso, "uso_invalido", fmt.Sprintf("O comando %s não aceita essas opções.", op.comando))
 		}
 	case "backup":
-		if op.confirmar || op.remoto || op.conjunto != "" || op.origem != "" || op.identidade != "" || op.transacao != "" {
+		if op.remoto || op.conjunto != "" || op.origem != "" || op.identidade != "" || op.planoHash != "" || op.permitirMigracoes {
 			return novaFalha(codigoUso, "uso_invalido", "O backup não aceita essas opções.")
 		}
-		if op.recuperar {
-			return novaFalha(codigoUso, "uso_invalido", "A recuperação sob bloqueio será publicada com o journal de atualização.")
+		if op.recuperar || op.transacao != "" || op.confirmar {
+			if !op.recuperar || op.transacao == "" || !op.confirmar || op.simular {
+				return novaFalha(codigoUso, "uso_invalido", "A recuperação sob bloqueio exige --recuperacao --transacao ID --confirmar, sem --simular.")
+			}
 		}
 	case "verificar":
-		if op.simular || op.confirmar || op.origem != "" || op.identidade != "" || op.recuperar || op.transacao != "" || op.conjunto == "" {
+		if op.simular || op.confirmar || op.origem != "" || op.identidade != "" || op.recuperar || op.transacao != "" ||
+			op.planoHash != "" || op.permitirMigracoes || op.conjunto == "" {
 			return novaFalha(codigoUso, "uso_invalido", "verificar exige --conjunto e não aceita essas opções.")
 		}
 	case "confirmar-remoto":
-		if op.simular || op.remoto || op.origem != "" || op.identidade != "" || op.recuperar || op.transacao != "" || op.conjunto == "" {
+		if op.simular || op.remoto || op.origem != "" || op.identidade != "" || op.recuperar || op.transacao != "" ||
+			op.planoHash != "" || op.permitirMigracoes || op.conjunto == "" {
 			return novaFalha(codigoUso, "uso_invalido", "confirmar-remoto exige --conjunto e não aceita essas opções.")
 		}
 	case "restaurar":
-		if op.simular || op.remoto || op.recuperar || op.transacao != "" {
+		if op.simular || op.remoto || op.planoHash != "" || op.permitirMigracoes {
 			return novaFalha(codigoUso, "uso_invalido", "restaurar não aceita essas opções.")
+		}
+		if (op.recuperar || op.transacao != "") && (!op.recuperar || op.transacao == "") {
+			return novaFalha(codigoUso, "uso_invalido", "A recuperação sob bloqueio exige --recuperacao e --transacao juntos.")
 		}
 		if op.origem != "" && op.origem != "local" && op.origem != "remoto" {
 			return novaFalha(codigoUso, "uso_invalido", "A origem precisa ser local ou remoto.")
 		}
 	case "atualizar":
-		if op.simular || op.confirmar || op.remoto || op.conjunto != "" || op.origem != "" || op.identidade != "" || op.recuperar || op.transacao != "" {
+		if op.remoto || op.conjunto != "" || op.origem != "" || op.identidade != "" || op.recuperar || op.transacao != "" {
 			return novaFalha(codigoUso, "uso_invalido", "O comando atualizar não aceita essas opções.")
+		}
+		switch op.subcomando {
+		case "aplicar":
+			if op.simular {
+				return novaFalha(codigoUso, "uso_invalido", "atualizar aplicar não aceita --simular.")
+			}
+		case "automatico":
+			if op.simular || op.confirmar || op.planoHash != "" || op.permitirMigracoes {
+				return novaFalha(codigoUso, "uso_invalido", "atualizar automatico não aceita essas opções.")
+			}
+		case "conciliar":
+			if op.simular || op.planoHash != "" || op.permitirMigracoes {
+				return novaFalha(codigoUso, "uso_invalido", "atualizar conciliar não aceita essas opções.")
+			}
+		default:
+			if op.simular || op.confirmar || op.planoHash != "" || op.permitirMigracoes {
+				return novaFalha(codigoUso, "uso_invalido", "O comando atualizar não aceita essas opções.")
+			}
 		}
 	default:
 		return novaFalha(codigoUso, "uso_invalido", fmt.Sprintf("Comando desconhecido: %s.", op.comando))
 	}
 	return nil
 }
-
 func pedirConfirmacao(leitor *bufio.Reader, saida io.Writer, pergunta string) (bool, error) {
 	if saida != nil {
 		fmt.Fprint(saida, pergunta)

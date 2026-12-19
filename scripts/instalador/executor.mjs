@@ -470,6 +470,12 @@ function executarEtapaSelecionada(ctx, deps, modulo) {
   const etapa = etapaVazia(modulo.id, "executando");
   etapa.inicio = ctx.agora();
   ctx.etapaSelecionada = modulo.id;
+  if (modulo.id === agendador.id) {
+    etapa.detalhes = {
+      ...(etapa.detalhes ?? {}),
+      estagioCron: agendador.estagioCronDeclarado(ctx),
+    };
+  }
   registrarEtapa(ctx.estado, etapa);
   gravarEstadoAtual(ctx, deps);
   ctx.registrarLog(`etapa=${modulo.id} estado=executando`);
@@ -507,6 +513,9 @@ function executarEtapaSelecionada(ctx, deps, modulo) {
   etapa.avisos = Array.isArray(resultado.avisos) ? resultado.avisos : [];
   etapa.detalhes =
     resultado.detalhes && typeof resultado.detalhes === "object" ? resultado.detalhes : {};
+  if (modulo.id === agendador.id) {
+    etapa.detalhes = { ...etapa.detalhes, estagioCron: agendador.estagioCronDeclarado(ctx) };
+  }
   if (modulo.id === controlador.id && etapa.detalhes.adotado === true) {
     ctx.estado.controlador = {
       adotado: true,
@@ -714,19 +723,32 @@ export function executarAplicacao(opcoes, deps, dados) {
         );
       }
       let inicio = selecionarInicio(ctx);
+      let somenteAgendador = false;
       const etapaPreflight = etapaVazia("preflight", "executando");
       etapaPreflight.inicio = ctx.agora();
       ctx.etapaSelecionada = "preflight";
+      etapaPreflight.detalhes = { estagioCron: agendador.estagioCronDeclarado(ctx) };
       try {
         fonte.resolverCommitAbreviado(ctx);
-        const incluiAgendador = inicio <= ctx.ordemEtapas.indexOf(agendador.id);
-        const resultado = preflight.executar(ctx, { incluiAgendador });
+        const precisaPublicarEstagio =
+          agendador.estagioCronExplicito(ctx) &&
+          agendador.estagioCronDeclarado(ctx) !== agendador.estagioCronPublicado(ctx);
+        const incluiAgendador =
+          inicio <= ctx.ordemEtapas.indexOf(agendador.id) || precisaPublicarEstagio;
+        const resultado = preflight.executar(ctx, { incluiAgendador, inicio });
+        if (resultado.retomada) {
+          inicio = resultado.retomada.inicio;
+          somenteAgendador = Boolean(resultado.retomada.somenteAgendador);
+        }
         etapaPreflight.estado = resultado.estado ?? "concluida";
         etapaPreflight.fim = ctx.agora();
         etapaPreflight.codigo = null;
         etapaPreflight.acoes = Array.isArray(resultado.acoes) ? resultado.acoes : [];
         etapaPreflight.avisos = Array.isArray(resultado.avisos) ? resultado.avisos : [];
-        etapaPreflight.detalhes = resultado.detalhes ?? {};
+        etapaPreflight.detalhes = {
+          ...(resultado.detalhes ?? {}),
+          estagioCron: agendador.estagioCronDeclarado(ctx),
+        };
       } catch (erro) {
         const classificado =
           erro instanceof ErroInstalador
@@ -738,7 +760,10 @@ export function executarAplicacao(opcoes, deps, dados) {
         etapaPreflight.estado = "falhou";
         etapaPreflight.fim = ctx.agora();
         etapaPreflight.codigo = classificado.codigo;
-        etapaPreflight.detalhes = { falha: classificado.codigo };
+        etapaPreflight.detalhes = {
+          ...(etapaPreflight.detalhes ?? {}),
+          falha: classificado.codigo,
+        };
         return documentoAplicacao(
           ctx,
           ctx.estado,
@@ -748,11 +773,20 @@ export function executarAplicacao(opcoes, deps, dados) {
         );
       }
       ctx.estado = estadoInicialAplicacao(ctx);
-      if (inicio === 0) {
+      const indiceAgendador = ctx.ordemEtapas.indexOf(agendador.id);
+      const trocaCronPendente =
+        agendador.estagioCronDeclarado(ctx) !== agendador.estagioCronPublicado(ctx);
+      const registrarPreflight =
+        inicio === 0 ||
+        (trocaCronPendente &&
+          indiceAgendador >= 0 &&
+          !PERFIS_CONTROLADOR.has(configuracao.perfil) &&
+          inicio <= indiceAgendador);
+      if (registrarPreflight) {
         registrarEtapa(ctx.estado, etapaPreflight);
         gravarEstadoAtual(ctx, deps);
         ctx.registrarLog(`etapa=preflight estado=${etapaPreflight.estado}`);
-        inicio = 1;
+        if (inicio === 0) inicio = 1;
       }
       const indiceFonte = ctx.ordemEtapas.indexOf(fonte.id);
       if (indiceFonte >= 0 && inicio > indiceFonte && etapaAnteriorValida(ctx.estado, fonte.id)) {
@@ -881,6 +915,7 @@ export function executarAplicacao(opcoes, deps, dados) {
           ctx.registrarLog(`etapa=${idEtapa} revalidada estado=${registrada.estado}`);
           continue;
         }
+        if (somenteAgendador && idEtapa !== agendador.id) continue;
         const resultado = executarEtapaSelecionada(ctx, deps, modulo);
         if (resultado.erro) {
           return documentoAplicacao(

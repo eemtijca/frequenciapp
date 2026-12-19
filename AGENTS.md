@@ -15,12 +15,13 @@ FrequenciApp: aplicativo de frequência escolar para a coordenação de uma esco
 
 A skill `frequenciapp-backup-restauracao` orienta a CLI nova
 `frequenciapp-manutencao` para backup, verificação e restauração em banco
-scratch. A skill `frequenciapp-manutencao` e a referência de comandos orientam
-o plano de atualização, o preparo da imagem candidata e a qualificação de
-migrações em banco descartável; a aplicação, a automação e a conciliação entram
-na etapa seguinte. O produtor agendado em produção segue no caminho legado até
-o corte único. As skills não concedem privilégio; as guardas da CLI e as
-permissões do sistema operacional continuam valendo sem elas.
+scratch. A skill `frequenciapp-manutencao` e a referência de comandos orientam o plano
+de atualização, o preparo da imagem candidata, a qualificação de migrações em
+banco descartável, a aplicação manual e automática, a conciliação de estado
+bloqueado e a recuperação vinculada à transação. O produtor agendado em
+produção segue no caminho legado até o corte único. As skills não concedem
+privilégio; as guardas da CLI e as permissões do sistema operacional continuam
+valendo sem elas.
 
 ## Padrões de código
 
