@@ -18,10 +18,13 @@ A skill `frequenciapp-backup-restauracao` orienta a CLI nova
 scratch. A skill `frequenciapp-manutencao` e a referência de comandos orientam o plano
 de atualização, o preparo da imagem candidata, a qualificação de migrações em
 banco descartável, a aplicação manual e automática, a conciliação de estado
-bloqueado e a recuperação vinculada à transação. O produtor agendado em
-produção segue no caminho legado até o corte único. As skills não concedem
-privilégio; as guardas da CLI e as permissões do sistema operacional continuam
-valendo sem elas.
+bloqueado e a recuperação vinculada à transação. A promoção manual do banco
+restaurado ao banco vivo segue o runbook de
+`manutencao/README.md#restaurar-em-produção-manual` e não é comando da CLI. O
+produtor agendado em produção segue no caminho legado até o corte único; a
+decisão vigente está na [ADR-100](docs/adr/100-manutencao-minima-em-tres-modulos.md).
+As skills não concedem privilégio; as guardas da CLI e as permissões do sistema
+operacional continuam valendo sem elas.
 
 ## Padrões de código
 
@@ -48,6 +51,7 @@ Pré-requisitos: Node.js 22.12 ou superior e PostgreSQL 17 (ou Docker Compose). 
 - Capturas do README: `pnpm run capturas:readme` ou `pnpm run capturas:readme:docker`, com o aplicativo no ar e a semente aplicada. Os PNGs ficam em `docs/imagens/` e não são editados à mão; capturas locais vão para `docs/imagens/locais/`.
 - Servidor auto-hospedado: `pnpm run servidor:validar` confere ShellCheck, sintaxe dos scripts, Compose, Caddy, Nginx e Prometheus. O guia está em `docs/auto-hospedagem.md`, a observabilidade em `docs/observabilidade.md` e o backup em `docs/backup-servidor.md`.
 - Kubernetes: `helm lint infra/kubernetes/frequenciapp`, `helm template` e `kubeconform -strict` validam o chart. O guia está em `docs/kubernetes.md` e o chart em `infra/kubernetes/frequenciapp`.
+- Manutenção: o executor Go fica em `manutencao/` e roda `go test ./...` dentro do módulo; os ensaios reais estão em `tests/servidor/manutencao/` e o workflow em `manutencao.yml`. O contrato de backup, atualização, conciliação e recuperação está em `manutencao/README.md` e nas skills de manutenção; o produtor legado segue ativo até o corte único.
 
 ## Ferramentas externas
 

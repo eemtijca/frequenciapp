@@ -2,7 +2,12 @@
 
 Guia do perfil opcional que usa o Dropbox como destino do backup do banco. O rclone continua sendo o transporte padrão e o único responsável pelo upload. Este documento cobre a adoção, o token, a pasta exclusiva, a autoridade local, o journal de expurgo e a restauração remota.
 
-O backup do banco em si está em [backup-servidor.md](backup-servidor.md). A decisão de recuperação verificável está na [ADR-065](adr/065-atualizacao-e-recuperacao-verificaveis.md). O perfil Dropbox é independente do controlador de manutenção e pode ser usado sozinho ou junto com ele.
+O backup do banco em si está em [backup-servidor.md](backup-servidor.md). O
+produtor legado e o perfil Dropbox são restaurados pela receita de
+[restauracao-legado.md](restauracao-legado.md). A decisão de recuperação
+verificável está na [ADR-065](adr/065-atualizacao-e-recuperacao-verificaveis.md).
+O perfil Dropbox é independente do controlador de manutenção e pode ser usado
+sozinho ou junto com ele.
 
 ## Por que o perfil é opt-in
 
@@ -327,7 +332,7 @@ Não imprimir o token, o segredo do aplicativo ou o conteúdo integral do `rclon
 
 ## Restauração remota
 
-O acesso remoto do download usa apenas rclone. Ele não chama o cliente nativo do Dropbox e, por isso, funciona com qualquer destino configurado, inclusive o Dropbox adotado. A restauração depende de `BACKUP_REMOTO`, `BACKUP_RCLONE_CONFIG`, do estado em `ESTADO_DIR/ultimo-backup.json` e do `rclone`.
+O acesso remoto do download usa apenas rclone. Ele não chama o cliente nativo do Dropbox e, por isso, funciona com qualquer destino configurado, inclusive o Dropbox adotado. O download depende de `BACKUP_REMOTO`, `BACKUP_RCLONE_CONFIG`, do estado em `ESTADO_DIR/ultimo-backup.json` e do `rclone`.
 
 Fluxo de `scripts/servidor/baixar-backup.sh`:
 
@@ -337,9 +342,8 @@ Fluxo de `scripts/servidor/baixar-backup.sh`:
 4. Baixar todos os artefatos e conferir com `recibos.mjs conferir`.
 5. Conferir o SHA-256 do dump e, quando existir, do arquivo de ambiente.
 6. Mover o conjunto conferido para `--destino` ou manter o estágio privado e imprimir o caminho.
-7. Com `--restaurar`, encaminhar o dump conferido para `restaurar.sh` com `--arquivo`, `--checksum` e `--confirmar`, além das opções seguintes.
 
-Exemplo apenas de download e conferência:
+No servidor produtor, faça apenas o download e a conferência, sem `--restaurar`:
 
 ```bash
 scripts/servidor/baixar-backup.sh --destino /var/backups/frequenciapp/restauracao
@@ -347,15 +351,9 @@ scripts/servidor/baixar-backup.sh --destino /var/backups/frequenciapp/restauraca
 
 O comando baixa o recibo, o dump, o arquivo de ambiente e os checksums, confere tudo e imprime o caminho do dump. O material fica no diretório informado para inspeção ou restauração posterior.
 
-Executar o download como o usuário das rotinas, normalmente `frequenciapp`, ou com `sudo` quando o estado e o diretório de destino exigirem. O `restaurar.sh` também precisa de acesso ao Compose e ao banco. Não ampliar a permissão do estado ou do token para permitir o comando com outro usuário.
+Executar o download como o usuário das rotinas, normalmente `frequenciapp`, ou com `sudo` quando o estado e o diretório de destino exigirem. Não ampliar a permissão do estado ou do token para permitir o comando com outro usuário.
 
-Exemplo de download, conferência e restauração:
-
-```bash
-scripts/servidor/baixar-backup.sh --destino /var/backups/frequenciapp/restauracao --restaurar
-```
-
-O `restaurar.sh` recebe o arquivo já conferido e executa a validação, a cópia de segurança do banco anterior e a troca. As opções seguintes a `--restaurar` são repassadas, por exemplo `--sem-copia`. Essa opção dispensa a cópia do banco anterior e é uma decisão explícita de risco.
+O atalho `--restaurar` chama `restaurar.sh --arquivo` no mesmo host. Para um conjunto cifrado, use-o apenas na estação autorizada que tem acesso à chave privada e ao alvo confirmado. Se o script rodar no produtor, siga o [fluxo por entrada padrão](restauracao-legado.md#chave-em-estação-isolada), sem copiar a chave para o servidor.
 
 Sem `--destino`, o estágio privado é mantido em caso de sucesso e o caminho é impresso. O estágio contém os artefatos e os checksums. Em falha, o estágio é removido para não ser confundido com um backup válido. Preferir `--destino` para um caminho estável e para a limpeza posterior.
 
@@ -365,7 +363,7 @@ O download não precisa de `BACKUP_DROPBOX_CONFIG`. Se o token nativo estiver in
 
 Um conjunto confirmado, com upload, download de conferência, hash e recibo, continua com `recuperacaoExercitada` em `false`. Cifra, transporte e listagem não provam que o dump restaura, que o schema e as migrações conferem ou que a aplicação volta a operar.
 
-A recuperação só é considerada comprovada depois de um ensaio em instalação isolada, com a chave privada correta, `restaurar.sh`, comparação de dados agregados, schema, migrações, login e `/api/saude`. O procedimento de restauração e os critérios de conferência estão em [backup-servidor.md](backup-servidor.md). A retenção pode apagar uma cópia antiga depois de conferir o recibo e o download, mas essa conferência não prova a recuperação; o ensaio é a única prova.
+A recuperação só é considerada comprovada depois de um ensaio em instalação isolada, com a chave privada correta, `restaurar.sh`, comparação de dados agregados, schema, migrações, login e `/api/saude`. O procedimento de restauração e os critérios de conferência estão em [restauracao-legado.md](restauracao-legado.md). A retenção pode apagar uma cópia antiga depois de conferir o recibo e o download, mas essa conferência não prova a recuperação; o ensaio é a única prova.
 
 ## Limites
 

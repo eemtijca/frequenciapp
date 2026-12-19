@@ -311,6 +311,8 @@ O comando não publica recibo quando a geração, a cifra, o upload ou a verific
 
 O `restaurar` aceita um arquivo local com `--arquivo` ou baixa a cópia remota com `--do-remoto`. Antes de qualquer operação destrutiva, ele confere o checksum, decifra em diretório privado, valida o dump e chama `restaurar.sh`.
 
+Em ambos os modos, a decifração ocorre no mesmo host que executa o instalador. Para uma cópia cifrada, use esse comando apenas na estação autorizada que tem acesso à chave privada e ao alvo confirmado. Se `restaurar.sh` precisar rodar no servidor produtor, siga o [fluxo por entrada padrão](restauracao-legado.md#chave-em-estação-isolada), sem copiar a chave.
+
 A restauração preserva o banco anterior por padrão. A remoção do banco anterior é uma decisão posterior, depois da conferência de login, saúde e migrações. A falta de chave privada, checksum divergente ou dump incompatível produz `E_RESTAURACAO`. Em instalação real, o comando exige `--sim`; `--simular` mostra a ação sem executar.
 
 ### desinstalar

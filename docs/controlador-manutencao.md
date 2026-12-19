@@ -165,6 +165,67 @@ printf '%s\n' '{"habilitada":true}' | sudo node scripts/servidor/controlador/cli
 
 Depois de revisar o plano, repetir com `--confirmar`. Usar `{"habilitada":false}` para desabilitar; a opção ausente equivale a desabilitada. O comando não é oferecido pela entrada delegada `executar`, nem pelo `aplicar` de rotinas. Sob a mesma trava da atualização, ele altera somente a política no `ops.env` e os metadados da geração. Não edite o `ops.env` adotado diretamente; isso invalida seu hash. Nenhum cron é ligado ou alterado. Uma publicação interrompida exige repetir `--confirmar` com o mesmo valor. Desabilitar não interrompe uma migração em curso nem libera um journal incerto.
 
+### Registro de recuperação para migrações automáticas
+
+O backup não cria nem atualiza `recuperacao-migracoes-auto.json`. Para o modo
+opt-in de migrações agendadas com controlador adotado, um administrador
+registra o resultado somente depois de uma verificação independente. Esse
+registro não é o recibo da cópia nova feita imediatamente antes da atualização;
+a cópia nova é outro conjunto e recebe confirmação local e remota e pin da
+própria operação.
+
+1. Identifique um conjunto cifrado confirmado deste alvo, retido localmente e
+   no destino remoto adotado. Confira se o recibo em `banco/` da raiz
+   `backups` do perfil tem o mesmo SHA-256 do recibo do catálogo protegido,
+   em `recibos/` da raiz `estado`. Confira tamanhos e hashes dos artefatos
+   locais e dos obtidos do destino remoto contra esse mesmo recibo, não só
+   o nome ou o ponteiro mais recente. Registre o identificador do cluster
+   PostgreSQL da origem pela conexão efetiva do backup e o retrato
+   independente a comparar com o resultado. O identificador não vem do banco
+   restaurado.
+2. Com a chave privada mantida fora do servidor, decifre o dump cifrado
+   conferido no passo anterior em estação isolada. Restaure-o em PostgreSQL
+   descartável conforme o [guia de restauração](restauracao-legado.md).
+   Compare o resultado com o retrato da origem, incluindo dados, constraints e
+   histórico de migrações. A listagem com `pg_restore -l`, a verificação de
+   checksums e o ensaio sintético do CI não substituem esse procedimento.
+3. Só após o sucesso, publique `recuperacao-migracoes-auto.json` diretamente
+   na raiz de configuração do perfil adotado (campo `config` do perfil). Use
+   diretório protegido e arquivo regular privado de `root`, sem links; grave um
+   temporário privado e publique por renomeação atômica como parte da
+   administração do alvo. Não inclua chaves, URLs de conexão, credenciais, SQL
+   ou dados da escola. Não coloque o registro no checkout, num artefato do CI
+   ou no destino de backup.
+
+O JSON usa exatamente estes campos:
+
+| Campo                                    | Valor                                                                                                                                                                                                                            |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `versao`                                 | Número `1`.                                                                                                                                                                                                                      |
+| `resultado`                              | `restaurado-e-conferido`, somente após a comparação independente.                                                                                                                                                                |
+| `ensaiadoEm`                             | Data do fim do ensaio em UTC ISO 8601 com milissegundos. Não pode estar no futuro e vale por até 30 dias.                                                                                                                        |
+| `alvo`, `cluster`, `banco`, `schema`     | Alvo adotado no controlador, `system_identifier` observado na origem como texto decimal e banco e schema efetivos. Cópias físicas podem compartilhar o identificador do cluster; ele não substitui a identidade do alvo adotado. |
+| `remoto`, `criptografia`, `destinatario` | Destino de backup adotado, `gpg` ou `age` e fingerprint exato da chave de cifra GPG ou SHA-256 dos destinatários age.                                                                                                            |
+| `recibo`, `reciboSha256`                 | Nome do recibo `<base>.confirmado.json` ensaiado e SHA-256 dos bytes exatos do recibo no catálogo protegido.                                                                                                                     |
+| `arquivo`, `sha256`                      | Nome e SHA-256 exatos do dump cifrado que foi restaurado.                                                                                                                                                                        |
+
+Mantenha localmente o conjunto ensaiado durante a validade do registro. Se ele
+for expurgado, se a evidência vencer, ou se o alvo, a cifra, o destinatário ou o
+destino mudar, refaça o ensaio para liberar novas atualizações automáticas. O
+backup imediatamente anterior à mudança é outro conjunto: exige confirmação
+local e remota e o pin da própria operação, com a mesma autoridade de backup.
+Isso estende a confiança no procedimento ensaiado ao novo backup verificado;
+não afirma que o novo dump, individualmente, já passou por restauração. O campo
+`recuperacaoExercitada` dos recibos continua `false`.
+
+Após o build e antes da aprovação para a troca, o atualizador relê pelo rclone o
+recibo e todos os objetos do backup novo no destino adotado. Confere tipo,
+tamanho e SHA-256 contra o conjunto fixado, sem confiar só na confirmação
+gravada no recibo. A releitura não publica nem remove objetos, não grava os
+artefatos em disco e usa `BACKUP_TIMEOUT_DUMP_SEGUNDOS` como prazo total. Se
+qualquer objeto estiver ausente, indisponível ou divergente, o atualizador
+bloqueia a troca.
+
 ### Observabilidade
 
 O perfil adotado guarda hashes de `app.env`, de `ops.env` e da lista Compose. `METRICAS_TOKEN`, `OBSERVABILIDADE_HABILITADA`, `PROMETHEUS_PORTA`, `FILA_HABILITADA`, `REDIS_PASSWORD` e `compose.fila.yml` não são seletores de rotina. Acrescentar o token, a flag, o overlay, o Redis ou o worker altera essa configuração e invalida o perfil.
@@ -255,7 +316,7 @@ sudo /opt/frequenciapp-controlador/executar atualizar --simular
 
 Os modos de atualização são `auto`, `release` e `main`. `release` usa a tag estável mais recente; `main` usa `ATUALIZAR_REF`, por padrão `origin/main`. `auto` escolhe release quando a tag é compatível com o estado atual e main nos demais casos. A atualização simples grava `estado.json` com modo, referência, commit, imagem, imagem de backup e horário. Em falha, grava `falha.json` com a possibilidade de migrações aplicadas.
 
-Quando o controlador está ativo e a atualização falha, a imagem e o commit anteriores não são iniciados automaticamente. O estado anterior continua registrado, o backup e o pin permanecem, e a recuperação é uma decisão administrativa. Usar o backup e o procedimento de restauração de [backup-servidor.md](backup-servidor.md); não tratar a falha como sucesso nem apagar o journal.
+Quando o controlador está ativo e a atualização falha, a imagem e o commit anteriores não são iniciados automaticamente. O estado anterior continua registrado, o backup e o pin permanecem, e a recuperação é uma decisão administrativa. Usar o backup e o procedimento de restauração de [restauracao-legado.md](restauracao-legado.md); não tratar a falha como sucesso nem apagar o journal.
 
 Para fixar a revisão de uma atualização agendada, a entrada estável aceita `atualizar --agendado --modo main --ref <SHA>` somente com 40 caracteres hexadecimais minúsculos e se o SHA for a `main` local do remoto configurado. Referências simbólicas e o uso manual de `--ref` por essa entrada são recusados. A fixação da referência não concede aprovação para migrar.
 
@@ -538,5 +599,6 @@ Registrar, para cada ensaio, a imagem, o comando, o código de saída e o caminh
 - [ADR-067](adr/067-identidade-operacional-e-travas.md)
 - [Auto-hospedagem](auto-hospedagem.md)
 - [Backup do servidor](backup-servidor.md)
+- [Restauração do backup legado](restauracao-legado.md)
 - [Operação](operacao.md)
 - [Testes](testes.md)
