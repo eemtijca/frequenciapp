@@ -60,17 +60,21 @@ em `ESTADO_DIR/ultimo-backup.json`. O fluxo de `scripts/servidor/baixar-backup.s
 5. Conferir o SHA-256 do dump e, quando existir, o do arquivo de ambiente.
 6. Mover o conjunto conferido para `--destino` ou manter o estágio privado e
    imprimir o caminho.
-7. Com `--restaurar`, encaminhar o dump conferido para `restaurar.sh` com
-   `--arquivo`, `--checksum` e `--confirmar`, além das opções seguintes.
 
-Baixar e conferir sem restaurar:
+No servidor produtor, faça apenas o download e a conferência:
 
 ```bash
 scripts/servidor/baixar-backup.sh --destino /var/backups/frequenciapp/restauracao
 ```
 
-Baixar, conferir e encaminhar para restauração só na estação autorizada a
-usar a chave privada e a executar o `restaurar.sh` para o alvo confirmado:
+O atalho `--restaurar` encaminha o dump conferido para `restaurar.sh` com
+`--arquivo`, `--checksum` e `--confirmar`, além das opções seguintes. Para
+um arquivo cifrado, use-o apenas na estação autorizada que tem acesso à
+chave privada e ao alvo confirmado. Se o script precisar rodar no produtor,
+use o [fluxo por entrada padrão](#chave-em-estação-isolada) sem copiar a
+chave para o servidor.
+
+Exemplo na estação autorizada:
 
 ```bash
 scripts/servidor/baixar-backup.sh --destino /var/backups/frequenciapp/restauracao --restaurar
@@ -85,11 +89,6 @@ download não precisa de `BACKUP_DROPBOX_CONFIG` e continua funcionando com
 rclone quando o token nativo está indisponível; manter o `rclone.conf` e o
 remote válidos faz parte da recuperação.
 
-No servidor produtor, faça apenas o download. Os exemplos com arquivo cifrado
-pressupõem a decifração na estação autorizada. Se o script de restauração
-precisar rodar no produtor, use o [fluxo por entrada padrão](#chave-em-estação-isolada)
-sem copiar a chave para o servidor.
-
 O helper sempre seleciona o conjunto de `ultimo-backup.json`. Ele confere os
 bytes que baixa; não recebe uma cópia local escolhida nem a compara com o
 hash de um recibo obtido por fonte independente. Sem essa evidência para a
@@ -98,8 +97,9 @@ conferências comprova, por si só, que a restauração funcionou.
 
 ## Restauração em Compose
 
-Quando a estação que guarda a chave não opera esse Compose, entregue o dump
-pela entrada padrão no destino em vez de executar este exemplo no produtor.
+Execute o exemplo com arquivo cifrado apenas na estação autorizada que pode
+decifrá-lo e operar o Compose do alvo confirmado. Se o script precisar rodar
+no produtor, use o [fluxo por entrada padrão](#chave-em-estação-isolada).
 
 ```bash
 scripts/servidor/restaurar.sh \
@@ -143,6 +143,10 @@ da primeira) aponta para o destino da restauração e se
 Definir apenas a URL de validação não seleciona o modo URL; o padrão é
 `compose`. Pare a aplicação e drene os escritores externos pela plataforma.
 Não exponha as URLs de conexão em argumentos ou logs.
+
+Execute o exemplo com arquivo cifrado apenas na estação autorizada que pode
+decifrá-lo e acessar os destinos conferidos. Se o script precisar rodar no
+produtor, use o [fluxo por entrada padrão](#chave-em-estação-isolada).
 
 ```bash
 scripts/servidor/restaurar.sh \

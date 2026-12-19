@@ -781,18 +781,9 @@ scripts/servidor/compose.sh up -d app
 scripts/servidor/compose.sh logs --tail 100 app
 ```
 
-Baixar a cópia remota com rclone antes de restaurar, quando o arquivo não estiver no servidor:
+Se for necessário buscar a cópia no remoto, siga o [download e a conferência do conjunto legado](restauracao-legado.md#download-e-conferência). Confirme que o conjunto é anterior à migração incompleta. No servidor produtor, faça apenas o download e a conferência, sem `--restaurar`.
 
-```bash
-scripts/servidor/restaurar.sh --arquivo /caminho/backup.dump.age --confirmar
-```
-
-A restauração segue o roteiro de [restauracao-legado.md](restauracao-legado.md):
-
-- valida o checksum, quando o arquivo `.sha256` existe;
-- confere o histórico de migrações;
-- para a aplicação;
-- troca o banco mantendo uma cópia do anterior.
+Restaure diretamente um arquivo cifrado apenas na estação autorizada que tem acesso à chave privada e ao alvo confirmado. Se `restaurar.sh` precisar rodar no produtor, siga o [fluxo por entrada padrão](restauracao-legado.md#chave-em-estação-isolada): decifre na estação autorizada e entregue só o dump por canal cifrado e autenticado, com o checksum do dump em texto claro. Não copie a chave para o servidor.
 
 Um dump anterior ao checkout pode receber as migrações pendentes na subida. Se a restauração recusar o histórico por divergência, a decisão precisa ser administrativa e registrada; `RESTAURAR_PERMITIR_MIGRACOES_DIVERGENTES=true` não substitui a conferência.
 
