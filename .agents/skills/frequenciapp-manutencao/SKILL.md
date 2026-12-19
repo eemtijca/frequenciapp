@@ -144,11 +144,14 @@ migrações novas e sobe app e worker esperado com `--no-build --pull never`,
 registrando a fase de subida antes de cada `up` de app, worker e rollback,
 com o serviço, a tentativa e as instâncias existentes antes do despacho. O
 comando de subida grava um recibo privado e durável por tentativa com o status
-do término; só status zero comprova a conclusão. Erro sem desfecho observado ou
-saída não zero do cliente mantém a fase em voo e bloqueia; o rollback imediato
-só ocorre quando o processo não foi despachado e o migrador e o candidato não
-iniciaram. A saída do cliente não prova o resultado no daemon. Após a migração
-ter iniciado não há rollback: backup, referência persistente e journal são
+do término; só status zero comprova a conclusão. Depois de `SIGTERM` ou `SIGINT`,
+o atualizador mantém a trava enquanto o invólucro aguarda o comando despachado
+e tenta gravar o recibo. O cancelamento não autoriza outra fase. Erro sem
+desfecho observado ou saída não zero do cliente mantém a fase em voo e
+bloqueia; o rollback imediato só ocorre quando o processo não foi despachado
+e o migrador e o candidato não iniciaram. A saída do cliente não prova o
+resultado no daemon. Após o início da migração, não há rollback: backup,
+referência persistente e journal são
 preservados. A prova de término admitida na recuperação exige um ID de
 contêiner novo e partida posterior à intenção, ou o recibo conclusivo da
 tentativa quando o `up` reutilizar o contêiner anterior. Reinício do mesmo ID
@@ -166,8 +169,9 @@ quiescente, backup íntegro, configuração persistente coerente e classificaç�
 fechada; em subida despachada, compara `(ID, StartedAt)` antes e depois das
 consultas ao banco, sem relógio de parede, e exige a mesma partida saudável
 com prova posterior à intenção ou recibo conclusivo. Depois de `SIM`, revalida
-ledger, quiescência, configuração e a instância usada na decisão antes de
-gravar; só grava a prova e o resultado depois de `--confirmar` ou `SIM`.
+ledger, quiescência, configuração e a instância usada na decisão. Se o estado
+for `recuperada`, também reconfere o OID do banco vivo. Só grava a prova e o
+resultado depois de `--confirmar` ou `SIM`.
 `recuperada` exige o backup de recuperação conferido antes do
 evento de restauração e a restauração vinculada ao conjunto pré-atualização ou
 ao backup autorizado, com o hash real, o membro e o banco restaurado em uso no

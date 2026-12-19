@@ -70,6 +70,7 @@ type executorAtualizacaoFalso struct {
 	tarefaStartedAtVazia  bool
 	tarefaImageIDCriada   string
 	bancoVivoOID          string
+	appPerdeSaudeAoLerOID bool
 	tarefas               map[string]*tarefaFalsa
 	tarefaFicaRodando     bool
 	tarefaExitCode        string
@@ -684,6 +685,9 @@ func (e *executorAtualizacaoFalso) executarExecFalso(c Comando) error {
 			oid := e.bancoVivoOID
 			if oid == "" {
 				oid = "100"
+			}
+			if e.appPerdeSaudeAoLerOID {
+				e.appHealth = "starting"
 			}
 			return escreverSaida(c, oid+"\n")
 		}

@@ -373,7 +373,10 @@ scratch e conciliação exigem um contêiner do alvo cujo ID não constava da
 captura e cuja partida é posterior à intenção, ou o recibo conclusivo da
 tentativa quando o `up` reutilizar o contêiner anterior. Um reinício do mesmo
 ID sem recibo não prova o término do `up`. Não recrie o serviço só para
-satisfazer essa verificação. Para registros sem fração de segundo, partidas
+satisfazer essa verificação. Se o atualizador receber `SIGTERM` ou `SIGINT`
+depois do despacho, aguarda a saída do `up` e a tentativa de gravar o recibo
+sob a trava, sem avançar para a próxima fase. No reuso do mesmo ID, sem recibo
+válido o bloqueio permanece. Para registros sem fração de segundo, partidas
 no mesmo segundo não comprovam a ordem. Na conciliação, quando há subida em
 voo, o comando compara `(ID, StartedAt)` do contêiner do alvo antes e depois
 das consultas ao ledger e à quiescência, sem relógio de parede, e exige a
@@ -381,12 +384,14 @@ mesma partida saudável na decisão. A prova de que a partida veio depois da
 intenção continua separada: registro sem precisão suficiente não autoriza a
 conciliação. Se a partida mudar, repita a conciliação. Depois de `SIM`, o
 comando revalida ledger, quiescência, configuração renderizada e persistente,
-serviços e a instância usada na decisão antes de gravar, mantendo o bloqueio
-se algo mudou. A prova admitida é preservada no journal, e a classificação com
-suas evidências só é gravada depois de `--confirmar` ou `SIM`; a recusa por
-confirmação ausente não altera o registro. A recuperação só fecha com o backup
-de recuperação conferido anterior ao evento de restauração e com os eventos
-conferidos contra o manifesto e o membro realmente consumidos, vinculando a
+serviços e a instância usada na decisão antes de gravar. Para `recuperada`,
+também reconfere se o OID vivo corresponde ao do banco restaurado, antes da
+última inspeção dos serviços. Divergência ou consulta inconclusiva preserva
+o journal e o bloqueio. A prova admitida é preservada no journal, e a
+classificação com suas evidências só é gravada depois de `--confirmar` ou
+`SIM`; a recusa por confirmação ausente não altera o registro. A recuperação
+só fecha com o backup de recuperação conferido antes do evento de restauração
+e com os eventos conferidos contra o manifesto e o membro realmente consumidos, vinculando a
 restauração ao conjunto pré-atualização ou ao backup de recuperação
 autorizado. A origem remota comprovada é aceita sem exigir membro local
 somente nesse fluxo recuperado; `abortada_sem_efeito` e `aplicada_confirmada`

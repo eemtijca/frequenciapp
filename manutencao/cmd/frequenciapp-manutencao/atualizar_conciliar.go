@@ -424,11 +424,15 @@ func verificarEventoRestauracao(ctx context.Context, ex Executor, cfg *config, e
 	if err := verificarConjuntoEventoRecuperacao(ctx, ex, cfg, evento, evento.Origem == "remoto"); err != nil {
 		return err
 	}
+	return conferirOidRestaurado(ctx, ex, cfg, evento.OidRestaurado)
+}
+
+func conferirOidRestaurado(ctx context.Context, ex Executor, cfg *config, esperado uint32) error {
 	oidVivo, err := consultarOidBancoVivo(ctx, ex, cfg)
 	if err != nil {
 		return err
 	}
-	if oidVivo != evento.OidRestaurado {
+	if oidVivo != esperado {
 		return novaFalha(codigoRecusa, "divergencia_hash", "O banco vivo não corresponde ao destino restaurado na recuperação.")
 	}
 	return nil
@@ -688,7 +692,7 @@ func revalidacaoConciliacaoIncerta(mensagem, dica string, causa error) *falha {
 
 // Depois do SIM, nada do que sustenta a classificação pode ter mudado antes
 // da gravação do desfecho.
-func (c *config) revalidarConciliacaoConfirmada(ctx context.Context, ex Executor, reg *registroAtualizacao, extremo string, instanciaProva *instanciaSubida) error {
+func (c *config) revalidarConciliacaoConfirmada(ctx context.Context, ex Executor, reg *registroAtualizacao, extremo string, instanciaProva *instanciaSubida, oidRestaurado uint32) error {
 	if extremo != "anterior" && extremo != "candidato" {
 		return revalidacaoConciliacaoIncerta("A classificação confirmada não identifica um extremo seguro; o bloqueio permanece.", "Repita a conciliação.", nil)
 	}
@@ -716,6 +720,13 @@ func (c *config) revalidarConciliacaoConfirmada(ctx context.Context, ex Executor
 			return f
 		}
 		return revalidacaoConciliacaoIncerta("Não foi possível revalidar a quiescência do banco depois da confirmação; o bloqueio permanece.", "Confira o serviço do banco e repita.", err)
+	}
+	if oidRestaurado != 0 {
+		// Um ledger igual não identifica o banco promovido. Termine as consultas
+		// ao banco antes da última inspeção dos serviços e da partida em prova.
+		if err := conferirOidRestaurado(ctx, ex, c, oidRestaurado); err != nil {
+			return revalidacaoConciliacaoIncerta("O banco vivo não foi confirmado como o destino restaurado depois do SIM; o bloqueio permanece.", "Confira o banco em uso antes de repetir.", err)
+		}
 	}
 	var imagem imagemPreparada
 	if extremo == "anterior" {
@@ -861,6 +872,7 @@ func comandoAtualizarConciliar(ctx context.Context, ex Executor, op *opcoes, ent
 	evidencias := []string{"backup " + reg.Backup.Conjunto + " conferido"}
 	classificacao := ""
 	extremoClassificado := ""
+	var oidRestaurado uint32
 	oldImagem := imagemAtualRegistro(reg)
 	oldValido := atual.Revisao == reg.Atual.Revisao && atual.ImagemID == reg.Atual.ImagemID &&
 		mesmoLedger(ledgerAtual, reg.LedgerAnterior)
@@ -920,6 +932,7 @@ func comandoAtualizarConciliar(ctx context.Context, ex Executor, op *opcoes, ent
 	}
 	if restauracaoConferida && backupRecuperacaoConferido && (oldValido || candidatoValido) {
 		classificacao = "recuperada"
+		oidRestaurado = restauracao.OidRestaurado
 		if oldValido {
 			extremoClassificado = "anterior"
 			evidencias = append(evidencias, "app anterior íntegro e saudável", "ledger igual ao estado anterior")
@@ -957,7 +970,7 @@ func comandoAtualizarConciliar(ctx context.Context, ex Executor, op *opcoes, ent
 		if !confirmado {
 			return resposta{}, novaFalha(codigoUso, "confirmacao_ausente", "A conciliação não foi autorizada.")
 		}
-		if err := cfg.revalidarConciliacaoConfirmada(ctx, ex, reg, extremoClassificado, instanciaBanco); err != nil {
+		if err := cfg.revalidarConciliacaoConfirmada(ctx, ex, reg, extremoClassificado, instanciaBanco, oidRestaurado); err != nil {
 			return resposta{}, err
 		}
 	}

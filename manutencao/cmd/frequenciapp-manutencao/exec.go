@@ -87,6 +87,7 @@ func (e executorReal) atraso() time.Duration {
 func (e executorReal) Executar(ctx context.Context, c Comando) error {
 	nome := c.Nome
 	args := c.Args
+	ctxComando := ctx
 	if c.Recibo != nil {
 		recibo := c.Recibo
 		args = append([]string{
@@ -96,8 +97,11 @@ func (e executorReal) Executar(ctx context.Context, c Comando) error {
 			c.Nome,
 		}, c.Args...)
 		nome = "/bin/sh"
+		// Depois do despacho, o invólucro deve esperar o resultado real e
+		// publicar o recibo antes que o atualizador solte a trava.
+		ctxComando = context.WithoutCancel(ctx)
 	}
-	cmd := exec.CommandContext(ctx, nome, args...)
+	cmd := exec.CommandContext(ctxComando, nome, args...)
 	cmd.Dir = c.Dir
 	if c.Env != nil {
 		cmd.Env = c.Env
@@ -127,7 +131,10 @@ func (e executorReal) Executar(ctx context.Context, c Comando) error {
 			_, _ = io.Copy(escrita, c.Stdin)
 		}()
 	}
-	err := cmd.Run()
+	err := ctx.Err()
+	if c.Recibo == nil || err == nil {
+		err = cmd.Run()
+	}
 	if _, arquivo := c.Stdin.(*os.File); !arquivo {
 		if fechavel, ok := c.Stdin.(io.Closer); ok {
 			_ = fechavel.Close()
@@ -137,6 +144,10 @@ func (e executorReal) Executar(ctx context.Context, c Comando) error {
 		_ = leitura.Close()
 	}
 	espera.Wait()
+	if err == nil && c.Recibo != nil {
+		// Um recibo válido não autoriza continuar uma atualização cancelada.
+		err = ctx.Err()
+	}
 	if err != nil {
 		return &erroExecucao{nome: c.Nome, err: err, semInicio: cmd.Process == nil}
 	}

@@ -220,11 +220,14 @@ divergente mantém o bloqueio. Fases de subida e rollback em voo mantêm o
 bloqueio até a prova de término em um contêiner com ID não capturado antes do
 despacho e início posterior à intenção, ou até o recibo conclusivo da
 tentativa quando o `up` reutiliza o contêiner anterior. O mesmo ID com uma nova
-partida sem recibo não comprova o término do `up`. Na conciliação, o comando
-compara `(ID, StartedAt)` antes e depois das consultas ao banco, sem relógio de
-parede, e exige a mesma partida saudável na decisão. Depois de `SIM`, revalida
-ledger, quiescência, configuração e a instância usada na decisão antes de
-gravar. A prova fica preservada no journal como `subida_encerrada`. A
+partida sem recibo não comprova o término do `up`. Após `SIGTERM` ou `SIGINT`,
+se o `up` já foi despachado, o atualizador espera o comando e a tentativa de
+gravar o recibo sob a trava, sem avançar para a próxima fase. Na conciliação,
+o comando compara `(ID, StartedAt)` antes e depois das consultas ao banco,
+sem relógio de parede, e exige a mesma partida saudável na decisão. Depois de
+`SIM`, revalida ledger, quiescência, configuração e a instância usada na decisão. Se a
+classificação for `recuperada`, também reconfere o OID do banco em uso antes
+de gravar. A prova fica preservada no journal como `subida_encerrada`. A
 classificação, as evidências e a prova só são gravadas depois de `--confirmar`
 ou `SIM`; recusa por confirmação ausente não altera o registro. A ausência de
 tarefa migradora só deixa de manter `migracao_em_andamento` quando o journal

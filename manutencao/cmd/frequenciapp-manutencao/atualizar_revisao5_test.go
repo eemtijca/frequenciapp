@@ -220,7 +220,7 @@ func (w *escritorComSinal) String() string {
 }
 
 func TestConciliarRevalidaEstadoDepoisDeSIM(t *testing.T) {
-	for _, caso := range []string{"ledger", "partida"} {
+	for _, caso := range []string{"ledger", "partida", "oid_estavel", "oid_divergente", "oid_inconclusivo", "oid_saude_muda_na_consulta"} {
 		t.Run(caso, func(t *testing.T) {
 			c := cenarioReleaseAtualizacao(t, false)
 			c.ex.falharUpServico, c.ex.upIniciaCandidato = "app", true
@@ -230,6 +230,32 @@ func TestConciliarRevalidaEstadoDepoisDeSIM(t *testing.T) {
 				t.Fatal("aplicar deveria bloquear")
 			}
 			caminhoRegistro := caminhoEstadoAtualizacao(c.a.CFG)
+			recuperada := strings.HasPrefix(caso, "oid_")
+			if recuperada {
+				reg, _, err := lerRegistroAtualizacao(caminhoRegistro)
+				if err != nil {
+					t.Fatal(err)
+				}
+				c.ex.appParado = true
+				if resp, err := comandoBackup(t.Context(), c.ex, &opcoes{
+					config: c.a.Caminho, recuperar: true, transacao: reg.Id, confirmar: true,
+				}, strings.NewReader(""), io.Discard); err != nil || !resp.Ok {
+					t.Fatalf("backup da recuperação: %v", err)
+				}
+				registrarRestauracaoPreAtualizacaoTeste(t, c, reg, 100)
+				if err := c.a.CFG.restaurarReferenciaImagemPersistente(reg); err != nil {
+					t.Fatal(err)
+				}
+				if err := c.a.CFG.restaurarEstadoLauncher(reg.EstadoLauncherAnterior, reg.EstadoLauncherExistia); err != nil {
+					t.Fatal(err)
+				}
+				c.ex.appParado = false
+				c.ex.revisaoAtual = reg.Atual.Revisao
+				c.ex.imagemIDAtual = reg.Atual.ImagemID
+				c.ex.imagemRefAtual = reg.Atual.Imagem
+				c.ex.ledgerVivo = append([]ledgerEntrada(nil), reg.LedgerAnterior...)
+				c.ex.bancoVivoOID = "100"
+			}
 			antes, err := os.ReadFile(caminhoRegistro)
 			if err != nil {
 				t.Fatal(err)
@@ -245,18 +271,30 @@ func TestConciliarRevalidaEstadoDepoisDeSIM(t *testing.T) {
 			}()
 			select {
 			case <-escritor.pronto:
+			case <-fim:
+				t.Fatalf("a conciliação terminou sem mostrar a prévia: %v", errConciliar)
 			case <-time.After(5 * time.Second):
 				_ = master.Close()
 				_ = slave.Close()
 				t.Fatalf("o prompt de conciliação não apareceu: %s", escritor.String())
 			}
+			if recuperada && !strings.Contains(escritor.String(), "Classificação: recuperada") {
+				t.Fatal("a prévia não reconheceu o banco restaurado")
+			}
 			c.ex.mu.Lock()
-			if caso == "ledger" {
+			switch caso {
+			case "ledger":
 				c.ex.ledgerVivo = append(c.ex.ledgerVivo, ledgerEntrada{
 					Nome: "20261217000000_nova", Checksum: hashBytes([]byte("SELECT 2;\n")), Concluida: false,
 				})
-			} else {
+			case "partida":
 				c.ex.appStartedAt = time.Now().UTC().Format(time.RFC3339Nano)
+			case "oid_divergente":
+				c.ex.bancoVivoOID = "101"
+			case "oid_inconclusivo":
+				c.ex.bancoVivoOID = "oid-invalido"
+			case "oid_saude_muda_na_consulta":
+				c.ex.appPerdeSaudeAoLerOID = true
 			}
 			c.ex.mu.Unlock()
 			if _, err := master.Write([]byte("SIM\n")); err != nil {
@@ -267,6 +305,12 @@ func TestConciliarRevalidaEstadoDepoisDeSIM(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("a conciliação não terminou depois do SIM")
 			}
+			if caso == "oid_estavel" {
+				if errConciliar != nil || !resp.Ok || resp.Dados["classificacao"] != "recuperada" {
+					t.Fatalf("o banco restaurado ainda em uso não foi conciliado: %+v, %v", resp, errConciliar)
+				}
+				return
+			}
 			if caso == "ledger" {
 				f := exigirFalhaTeste(t, errConciliar, codigoRecusa)
 				if f.motivo != "migracao_em_andamento" {
@@ -276,6 +320,9 @@ func TestConciliarRevalidaEstadoDepoisDeSIM(t *testing.T) {
 				f := exigirFalhaTeste(t, errConciliar, codigoRecusa)
 				if f.motivo != "estado_incerto" {
 					t.Fatalf("motivo esperado estado_incerto: %s", f.motivo)
+				}
+				if caso == "oid_saude_muda_na_consulta" && !strings.Contains(f.mensagem, "a saúde do serviço da aplicação mudou") {
+					t.Fatalf("a perda de saúde durante a leitura do OID não foi observada: %s", f.mensagem)
 				}
 			}
 			if resp.Ok {

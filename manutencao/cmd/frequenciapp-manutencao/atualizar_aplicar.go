@@ -813,7 +813,7 @@ func (a *aplicacaoAtualizacao) falharSubidaRollback(faseNaoIniciada, mensagem st
 			return a.bloquear("falha_journal", "Não foi possível registrar a falha de subida do rollback no journal.", erroFase)
 		}
 	} else {
-		mensagem = "A subida do rollback foi despachada e o término não pôde ser comprovado."
+		mensagem = "A subida do rollback foi despachada, mas o atualizador não confirmou seu desfecho."
 	}
 	return a.bloquear("falha_rollback", mensagem, err)
 }
@@ -1132,7 +1132,7 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 			}
 			return aplicacao.rollback("falha_subida", "", err)
 		}
-		return aplicacao.bloquear("falha_subida", "A subida da aplicação foi despachada e o término não pôde ser comprovado.", err)
+		return aplicacao.bloquear("falha_subida", "A subida da aplicação foi despachada, mas o atualizador não confirmou seu desfecho.", err)
 	}
 	if err := aplicacao.registrarFaseSubida(faseSubidaAppConcluida); err != nil {
 		return aplicacao.bloquear("falha_journal", "Não foi possível registrar a conclusão da subida da aplicação no journal.", err)
@@ -1152,7 +1152,7 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 				}
 				return aplicacao.bloquear("falha_worker", "O worker não subiu com a imagem da candidata.", err)
 			}
-			return aplicacao.bloquear("falha_worker", "A subida do worker foi despachada e o término não pôde ser comprovado.", err)
+			return aplicacao.bloquear("falha_worker", "A subida do worker foi despachada, mas o atualizador não confirmou seu desfecho.", err)
 		}
 		if err := aplicacao.registrarFaseSubida(faseSubidaWorkerConcluida); err != nil {
 			return aplicacao.bloquear("falha_journal", "Não foi possível registrar a conclusão da subida do worker no journal.", err)
