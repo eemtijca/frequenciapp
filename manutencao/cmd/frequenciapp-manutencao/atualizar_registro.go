@@ -32,6 +32,7 @@ type instanciaSubida struct {
 }
 
 type evidenciaSubida struct {
+	Tentativa  string            `json:"tentativa,omitempty"`
 	Servico    string            `json:"servico"`
 	IniciadaEm string            `json:"iniciadaEm"`
 	Instancias []instanciaSubida `json:"instancias"`
@@ -167,6 +168,9 @@ func validarRegistroAtualizacao(reg *registroAtualizacao) error {
 		if !regexServico.MatchString(reg.Subida.Servico) ||
 			len(reg.Subida.Servico) > 128 {
 			return novaFalha(codigoRecusa, "formato_invalido", "O serviço da evidência de subida é inválido.")
+		}
+		if reg.Subida.Tentativa != "" && !regexTokenTransacao.MatchString(reg.Subida.Tentativa) {
+			return novaFalha(codigoRecusa, "formato_invalido", "A tentativa da evidência de subida é inválida.")
 		}
 		if _, err := time.Parse(time.RFC3339, reg.Subida.IniciadaEm); err != nil {
 			return novaFalha(codigoRecusa, "formato_invalido", "O instante da evidência de subida é inválido.")

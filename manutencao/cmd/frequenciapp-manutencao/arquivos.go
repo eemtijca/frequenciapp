@@ -77,6 +77,10 @@ func prepararDiretorioEstado(cfg *config) error {
 			return err
 		}
 	}
+	// As instâncias de subida só são consideradas atômicas depois do recibo.
+	if err := prepararDiretorioRecibosSubida(cfg); err != nil {
+		return err
+	}
 	// Sincroniza também a entrada de um diretório já visível após tentativa interrompida.
 	if err := sincronizarDiretorio(cfg.DiretorioEstado); err != nil {
 		return err

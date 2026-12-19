@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 )
 
 const sqlQuiescenciaConciliacao = `SELECT json_build_object(
@@ -536,8 +535,8 @@ func (c *config) conferirSubidaEncerradaParaRecuperacao(ctx context.Context, ex 
 			return falhaComDica(codigoRecusa, "estado_incerto", "A subida foi despachada e o contêiner do serviço "+servico+" continua criado sem início comprovado; o bloqueio permanece.", "Aguarde o término da subida ou comprove o estado antes de recuperar.")
 		}
 		if servico == pendente {
-			if _, ok := inicioComprovadoDaSubida(reg, servico, container); !ok {
-				return falhaComDica(codigoRecusa, "estado_incerto", "O serviço "+servico+" não tem um novo contêiner iniciado após a intenção; o bloqueio permanece.", "O reinício do mesmo contêiner não comprova o término da subida pendente. Preserve o registro.")
+			if _, ok := c.inicioComprovadoDaSubida(reg, servico, container); !ok {
+				return falhaComDica(codigoRecusa, "estado_incerto", "O serviço "+servico+" não tem um novo contêiner iniciado após a intenção nem recibo conclusivo da subida; o bloqueio permanece.", "O reinício do mesmo contêiner sem recibo não comprova o término da subida pendente. Preserve o registro.")
 			}
 		}
 	}
@@ -558,7 +557,29 @@ func servicoPendenteDaSubida(c *config, reg *registroAtualizacao) (string, image
 	return "", imagemPreparada{}, ""
 }
 
-func (c *config) conferirInstanciaSubidaEmExecucao(ctx context.Context, ex Executor, reg *registroAtualizacao, observacaoBancoDesde time.Time) error {
+func mesmaInstanciaSubida(a, b instanciaSubida) bool {
+	return a.ID == b.ID && strings.TrimSpace(a.StartedAt) == strings.TrimSpace(b.StartedAt)
+}
+
+func (c *config) observarInstanciaSubidaEmExecucao(ctx context.Context, ex Executor, servico string) (instanciaSubida, error) {
+	ids, err := c.idsServicoEmExecucao(ctx, ex, servico)
+	if err != nil {
+		return instanciaSubida{}, falhaComDica(codigoRecusa, "estado_incerto", "Não foi possível inspecionar o serviço "+servico+" após a subida pendente; o bloqueio permanece.", "Confira o daemon Docker e repita.")
+	}
+	if len(ids) != 1 {
+		return instanciaSubida{}, falhaComDica(codigoRecusa, "estado_incerto", "A subida pendente não tem um único contêiner em execução para o serviço "+servico+"; o bloqueio permanece.", "Aguarde o término comprovado da subida e repita.")
+	}
+	container, err := c.inspecionarContainerDetalhado(ctx, ex, ids[0])
+	if err != nil {
+		return instanciaSubida{}, falhaComDica(codigoRecusa, "estado_incerto", "Não foi possível comprovar o contêiner do serviço "+servico+" após a subida pendente; o bloqueio permanece.", "Confira o contêiner e repita.")
+	}
+	if container.ID != ids[0] || container.Labels[rotuloProjetoCompose] != c.Projeto || container.Labels[rotuloServicoCompose] != servico || !container.Running {
+		return instanciaSubida{}, falhaComDica(codigoRecusa, "estado_incerto", "O contêiner do serviço "+servico+" não pertence ao projeto configurado após a subida pendente; o bloqueio permanece.", "Preserve o estado e inspecione o daemon.")
+	}
+	return instanciaSubida{ID: container.ID, StartedAt: strings.TrimSpace(container.StartedAt)}, nil
+}
+
+func (c *config) conferirInstanciaSubidaEmExecucao(ctx context.Context, ex Executor, reg *registroAtualizacao, referencia *instanciaSubida) error {
 	servico, alvo, revisao := servicoPendenteDaSubida(c, reg)
 	if servico == "" {
 		return falhaComDica(codigoRecusa, "estado_incerto", "A subida pendente não identifica um serviço verificável; o bloqueio permanece.", "Preserve o estado e inspecione o daemon.")
@@ -577,18 +598,21 @@ func (c *config) conferirInstanciaSubidaEmExecucao(ctx context.Context, ex Execu
 	if container.ID != ids[0] || container.Labels[rotuloProjetoCompose] != c.Projeto || container.Labels[rotuloServicoCompose] != servico || !container.Running {
 		return falhaComDica(codigoRecusa, "estado_incerto", "O contêiner do serviço "+servico+" não pertence ao projeto configurado após a subida pendente; o bloqueio permanece.", "Preserve o estado e inspecione o daemon.")
 	}
+	observada := instanciaSubida{ID: container.ID, StartedAt: strings.TrimSpace(container.StartedAt)}
+	if referencia != nil && !mesmaInstanciaSubida(*referencia, observada) {
+		return falhaComDica(codigoRecusa, "estado_incerto", "A instância do serviço "+servico+" mudou desde a observação do banco; o bloqueio permanece.", "Repita a conciliação sem reiniciar o serviço.")
+	}
 	if !c.containerCorrespondeImagem(container, alvo, revisao) {
 		return falhaComDica(codigoRecusa, "estado_incerto", "O contêiner do serviço "+servico+" não corresponde à imagem da subida pendente; o bloqueio permanece.", "Aguarde o término comprovado da subida e repita.")
 	}
 	if err := c.conferirImagemPorID(ctx, ex, container.ImageID, alvo); err != nil {
 		return falhaComDica(codigoRecusa, "estado_incerto", "A imagem do contêiner do serviço "+servico+" não foi confirmada após a subida pendente; o bloqueio permanece.", "Confira a imagem e repita.")
 	}
-	inicio, ok := inicioComprovadoDaSubida(reg, servico, container)
-	if !ok {
-		return falhaComDica(codigoRecusa, "estado_incerto", "O serviço "+servico+" não tem um novo contêiner iniciado após a intenção; o bloqueio permanece.", "O reinício do mesmo contêiner não comprova o término da subida pendente. Preserve o registro.")
+	if _, ok := c.inicioComprovadoDaSubida(reg, servico, container); !ok {
+		return falhaComDica(codigoRecusa, "estado_incerto", "O serviço "+servico+" não tem um novo contêiner iniciado após a intenção nem recibo conclusivo da subida; o bloqueio permanece.", "O reinício do mesmo contêiner sem recibo não comprova o término da subida pendente. Preserve o registro.")
 	}
-	if container.Health != "healthy" || !inicio.Before(observacaoBancoDesde) {
-		return falhaComDica(codigoRecusa, "estado_incerto", "A partida observada não está saudável ou mudou desde a observação do banco; o bloqueio permanece.", "Aguarde a saúde do serviço e repita a conciliação para conferir o banco novamente.")
+	if container.Health != "healthy" {
+		return falhaComDica(codigoRecusa, "estado_incerto", "A partida observada não está saudável; o bloqueio permanece.", "Aguarde a saúde do serviço e repita a conciliação.")
 	}
 	return nil
 }
@@ -656,6 +680,74 @@ func (c *config) escritoresDrenadosComRegistro(ctx context.Context, ex Executor,
 	return consultarQuiescenciaBanco(ctx, ex, c)
 }
 
+func revalidacaoConciliacaoIncerta(mensagem, dica string, causa error) *falha {
+	f := falhaComDica(codigoRecusa, "estado_incerto", mensagem, dica)
+	f.causa = causa
+	return f
+}
+
+// Depois do SIM, nada do que sustenta a classificação pode ter mudado antes
+// da gravação do desfecho.
+func (c *config) revalidarConciliacaoConfirmada(ctx context.Context, ex Executor, reg *registroAtualizacao, extremo string, instanciaProva *instanciaSubida) error {
+	if extremo != "anterior" && extremo != "candidato" {
+		return revalidacaoConciliacaoIncerta("A classificação confirmada não identifica um extremo seguro; o bloqueio permanece.", "Repita a conciliação.", nil)
+	}
+	if err := c.validarCompose(ctx, ex); err != nil {
+		return revalidacaoConciliacaoIncerta("A configuração renderizada não foi revalidada depois da confirmação; o bloqueio permanece.", "Confira o Compose e repita a conciliação.", err)
+	}
+	ledger, _, err := c.consultarLedgerVivo(ctx, ex)
+	if err != nil {
+		return revalidacaoConciliacaoIncerta("Não foi possível reler o histórico vivo do banco depois da confirmação; o bloqueio permanece.", "Confira o serviço do banco e repita.", err)
+	}
+	for _, entrada := range ledger {
+		if !entrada.Concluida {
+			return falhaComDica(codigoRecusa, "migracao_em_andamento", "Há item de migração iniciado e não concluído no histórico do banco depois da confirmação; o bloqueio permanece.", "Aguarde o término comprovado e repita.")
+		}
+	}
+	esperado := reg.LedgerEsperado
+	if extremo == "anterior" {
+		esperado = reg.LedgerAnterior
+	}
+	if !mesmoLedger(ledger, esperado) {
+		return revalidacaoConciliacaoIncerta("O histórico de migrações mudou depois da confirmação; o bloqueio permanece.", "Repita a conciliação.", nil)
+	}
+	if err := consultarQuiescenciaBanco(ctx, ex, c); err != nil {
+		if f, ok := err.(*falha); ok && f.motivo == "banco_nao_quiescente" {
+			return f
+		}
+		return revalidacaoConciliacaoIncerta("Não foi possível revalidar a quiescência do banco depois da confirmação; o bloqueio permanece.", "Confira o serviço do banco e repita.", err)
+	}
+	var imagem imagemPreparada
+	if extremo == "anterior" {
+		if err := c.conferirExtremoPersistenteAntigo(reg); err != nil {
+			return revalidacaoConciliacaoIncerta("A configuração persistente anterior não foi revalidada depois da confirmação; o bloqueio permanece.", "Confira os env-files e o estado do lançador e repita.", err)
+		}
+		imagem = imagemAtualRegistro(reg)
+	} else {
+		if err := c.conferirExtremoPersistenteCandidato(reg); err != nil {
+			return revalidacaoConciliacaoIncerta("A configuração persistente da candidata não foi revalidada depois da confirmação; o bloqueio permanece.", "Confira os env-files e o estado do lançador e repita.", err)
+		}
+		imagem = reg.Candidato.Imagem
+	}
+	if err := c.conferirServicoAlvo(ctx, ex, c.servicoAppLauncher(), imagem); err != nil {
+		return revalidacaoConciliacaoIncerta("A imagem ou a saúde do serviço da aplicação mudou depois da confirmação; o bloqueio permanece.", "Confira o serviço e repita a conciliação.", err)
+	}
+	if reg.WorkerEsperado {
+		if err := c.conferirServicoAlvo(ctx, ex, servicoWorkerAtualizacao, imagem); err != nil {
+			return revalidacaoConciliacaoIncerta("A imagem ou a saúde do worker mudou depois da confirmação; o bloqueio permanece.", "Confira o worker e repita a conciliação.", err)
+		}
+	}
+	if faseSubidaEmVoo(reg.Fase) {
+		if instanciaProva == nil {
+			return revalidacaoConciliacaoIncerta("A subida pendente não tem instância observada para revalidar; o bloqueio permanece.", "Repita a conciliação.", nil)
+		}
+		if err := c.conferirInstanciaSubidaEmExecucao(ctx, ex, reg, instanciaProva); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func comandoAtualizarConciliar(ctx context.Context, ex Executor, op *opcoes, entrada io.Reader, erros io.Writer) (resposta, error) {
 	caminho, err := op.caminhoConfig()
 	if err != nil {
@@ -696,8 +788,22 @@ func comandoAtualizarConciliar(ctx context.Context, ex Executor, op *opcoes, ent
 		}
 		return resposta{}, falhaComDica(codigoRecusa, "migracao_em_andamento", "A tarefa de migração da transação ainda está em andamento ("+status+"); o bloqueio permanece.", "Aguarde o término comprovado da tarefa e repita.")
 	}
-	// Ledger e quiescência precisam ter sido observados já na partida usada como prova.
-	observacaoBancoDesde := time.Now()
+	// A partida observada antes e depois das consultas ao banco precisa ser a
+	// mesma; a ordenação entre intenção e partida fica na prova de término.
+	var instanciaAntesBanco *instanciaSubida
+	servicoObservadoBanco := ""
+	if faseSubidaEmVoo(reg.Fase) {
+		servico, _, _ := servicoPendenteDaSubida(cfg, reg)
+		if servico == "" {
+			return resposta{}, falhaComDica(codigoRecusa, "estado_incerto", "A fase de subida em voo não identifica um serviço pendente; o bloqueio permanece.", "Preserve o estado e inspecione o daemon.")
+		}
+		instancia, err := cfg.observarInstanciaSubidaEmExecucao(ctx, ex, servico)
+		if err != nil {
+			return resposta{}, err
+		}
+		instanciaAntesBanco = &instancia
+		servicoObservadoBanco = servico
+	}
 	ledgerAtual, _, err := cfg.consultarLedgerVivo(ctx, ex)
 	if err != nil {
 		return resposta{}, falhaComDica(codigoRecusa, "estado_incerto", "Não foi possível ler o histórico vivo do banco; o bloqueio permanece.", "Confira o serviço do banco e repita.")
@@ -712,6 +818,17 @@ func comandoAtualizarConciliar(ctx context.Context, ex Executor, op *opcoes, ent
 			return resposta{}, f
 		}
 		return resposta{}, falhaComDica(codigoRecusa, "estado_incerto", "Não foi possível comprovar a quiescência do banco; o bloqueio permanece.", "Confira o serviço do banco e repita.")
+	}
+	var instanciaBanco *instanciaSubida
+	if instanciaAntesBanco != nil {
+		depois, err := cfg.observarInstanciaSubidaEmExecucao(ctx, ex, servicoObservadoBanco)
+		if err != nil {
+			return resposta{}, err
+		}
+		if !mesmaInstanciaSubida(*instanciaAntesBanco, depois) {
+			return resposta{}, falhaComDica(codigoRecusa, "estado_incerto", "A instância do serviço "+servicoObservadoBanco+" mudou durante a conferência do banco; o bloqueio permanece.", "Repita a conciliação sem reiniciar o serviço.")
+		}
+		instanciaBanco = &depois
 	}
 	restauracao, backupRecuperacao := eventosRecuperacaoParaConciliacao(reg.Eventos)
 	backupRecuperacaoConferido := false
@@ -743,6 +860,7 @@ func comandoAtualizarConciliar(ctx context.Context, ex Executor, op *opcoes, ent
 	operador := operadorLogico()
 	evidencias := []string{"backup " + reg.Backup.Conjunto + " conferido"}
 	classificacao := ""
+	extremoClassificado := ""
 	oldImagem := imagemAtualRegistro(reg)
 	oldValido := atual.Revisao == reg.Atual.Revisao && atual.ImagemID == reg.Atual.ImagemID &&
 		mesmoLedger(ledgerAtual, reg.LedgerAnterior)
@@ -795,7 +913,7 @@ func comandoAtualizarConciliar(ctx context.Context, ex Executor, op *opcoes, ent
 		if !prova {
 			return resposta{}, falhaComDica(codigoRecusa, "estado_incerto", "A subida já foi despachada e não há prova de término compatível com o destino; o bloqueio permanece.", "Aguarde o término comprovado da subida e repita a conciliação.")
 		}
-		if err := cfg.conferirInstanciaSubidaEmExecucao(ctx, ex, reg, observacaoBancoDesde); err != nil {
+		if err := cfg.conferirInstanciaSubidaEmExecucao(ctx, ex, reg, instanciaBanco); err != nil {
 			return resposta{}, err
 		}
 		provaSubidaPendente = true
@@ -803,17 +921,21 @@ func comandoAtualizarConciliar(ctx context.Context, ex Executor, op *opcoes, ent
 	if restauracaoConferida && backupRecuperacaoConferido && (oldValido || candidatoValido) {
 		classificacao = "recuperada"
 		if oldValido {
+			extremoClassificado = "anterior"
 			evidencias = append(evidencias, "app anterior íntegro e saudável", "ledger igual ao estado anterior")
 		} else {
+			extremoClassificado = "candidato"
 			evidencias = append(evidencias, "app candidato íntegro e saudável", "ledger igual ao estado esperado")
 		}
 	}
 	if classificacao == "" && oldValido && len(reg.Eventos) == 0 {
 		classificacao = "abortada_sem_efeito"
+		extremoClassificado = "anterior"
 		evidencias = append(evidencias, "app anterior íntegro e saudável", "ledger igual ao estado anterior")
 	}
 	if classificacao == "" && candidatoValido && len(reg.Eventos) == 0 {
 		classificacao = "aplicada_confirmada"
+		extremoClassificado = "candidato"
 		evidencias = append(evidencias, "app candidato íntegro e saudável", "ledger igual ao estado esperado")
 	}
 	if classificacao == "" {
@@ -835,10 +957,8 @@ func comandoAtualizarConciliar(ctx context.Context, ex Executor, op *opcoes, ent
 		if !confirmado {
 			return resposta{}, novaFalha(codigoUso, "confirmacao_ausente", "A conciliação não foi autorizada.")
 		}
-		if provaSubidaPendente {
-			if err := cfg.conferirInstanciaSubidaEmExecucao(ctx, ex, reg, observacaoBancoDesde); err != nil {
-				return resposta{}, err
-			}
+		if err := cfg.revalidarConciliacaoConfirmada(ctx, ex, reg, extremoClassificado, instanciaBanco); err != nil {
+			return resposta{}, err
 		}
 	}
 	reg.Decisao = classificacao

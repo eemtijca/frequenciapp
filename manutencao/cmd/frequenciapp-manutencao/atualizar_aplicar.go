@@ -219,9 +219,9 @@ func (c *config) validarComposeAlvo(ctx context.Context, ex Executor, appRef, ba
 	return &modelo, nil
 }
 
-func (c *config) subirServicoAlvo(ctx context.Context, ex Executor, extras []string, servico string) error {
+func (c *config) subirServicoAlvo(ctx context.Context, ex Executor, extras []string, servico string, recibo *reciboSubida) error {
 	var saida, stderr bytes.Buffer
-	err := c.executarComposeComAmbiente(ctx, ex, nil, extras, nil, &saida, &stderr,
+	err := c.executarComposeComAmbienteRecibo(ctx, ex, nil, extras, recibo, nil, &saida, &stderr,
 		"up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "180", servico,
 	)
 	if err != nil {
@@ -723,10 +723,17 @@ func (c *config) capturarInstanciasServico(ctx context.Context, ex Executor, ser
 	return instancias, nil
 }
 
-func (a *aplicacaoAtualizacao) registrarFaseSubidaInicio(servico, fase string) error {
+func (a *aplicacaoAtualizacao) registrarFaseSubidaInicio(servico, fase string) (*reciboSubida, error) {
+	if err := prepararDiretorioRecibosSubida(a.cfg); err != nil {
+		return nil, err
+	}
 	instancias, err := a.cfg.capturarInstanciasServico(a.ctx, a.ex, servico)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	recibo, err := novoReciboSubida(a.cfg, a.reg.Id, fase, servico)
+	if err != nil {
+		return nil, err
 	}
 	faseAnterior := a.reg.Fase
 	atualizadoEmAnterior := a.reg.AtualizadoEm
@@ -734,21 +741,32 @@ func (a *aplicacaoAtualizacao) registrarFaseSubidaInicio(servico, fase string) e
 	agora := time.Now().UTC().Format(time.RFC3339Nano)
 	a.reg.Fase = fase
 	a.reg.AtualizadoEm = agora
-	a.reg.Subida = &evidenciaSubida{Servico: servico, IniciadaEm: agora, Instancias: instancias}
+	a.reg.Subida = &evidenciaSubida{Tentativa: recibo.Tentativa, Servico: servico, IniciadaEm: agora, Instancias: instancias}
 	if err := gravarRegistroAtualizacao(caminhoTransacaoAtualizacao(a.cfg), a.reg, true); err != nil {
 		a.reg.Fase = faseAnterior
 		a.reg.AtualizadoEm = atualizadoEmAnterior
 		a.reg.Subida = subidaAnterior
-		return err
+		return nil, err
 	}
-	return nil
+	return recibo, nil
 }
 
 // O restart automático muda StartedAt sem criar outro ID. Se o up não tem
 // desfecho observado, só uma instância nova, iniciada após a intenção, serve
-// de evidência; reusar o contêiner depende do desfecho registrado do comando.
-func inicioComprovadoDaSubida(reg *registroAtualizacao, servico string, container *infoContainerDetalhado) (time.Time, bool) {
-	if reg == nil || reg.Subida == nil || reg.Subida.Servico != servico || reg.Subida.Instancias == nil || container == nil {
+// de evidência. Para o contêiner reutilizado, o recibo conclusivo da mesma
+// transação, fase, tentativa e serviço comprova que o pedido terminou.
+func (c *config) inicioComprovadoDaSubida(reg *registroAtualizacao, servico string, container *infoContainerDetalhado) (time.Time, bool) {
+	if reg == nil || reg.Subida == nil || reg.Subida.Servico != servico || container == nil {
+		return time.Time{}, false
+	}
+	inicio, ok := instanteInicio(container.StartedAt)
+	if !ok || inicio.IsZero() {
+		return time.Time{}, false
+	}
+	if c != nil && c.reciboSubidaConclusivo(reg, servico) {
+		return inicio, true
+	}
+	if reg.Subida.Instancias == nil {
 		return time.Time{}, false
 	}
 	intencao, ok := instanteInicio(reg.Subida.IniciadaEm)
@@ -759,8 +777,7 @@ func inicioComprovadoDaSubida(reg *registroAtualizacao, servico string, containe
 		// Registros sem fração não permitem ordenar eventos no mesmo segundo.
 		intencao = intencao.Add(time.Second - time.Nanosecond)
 	}
-	inicio, ok := instanteInicio(container.StartedAt)
-	if !ok || !inicio.After(intencao) {
+	if !inicio.After(intencao) {
 		return time.Time{}, false
 	}
 	for _, anterior := range reg.Subida.Instancias {
@@ -812,20 +829,22 @@ func (a *aplicacaoAtualizacao) rollback(motivo, mensagem string, erroOriginal er
 		a.estadoLauncherAberto = false
 	}
 	extrasAntigos := a.cfg.extrasImagem(a.plano.Atual.Imagem, a.plano.Atual.ImagemBackup, a.plano.Atual.Revisao)
-	if err := a.registrarFaseSubidaInicio(a.servicoApp, faseRollbackAppIniciada); err != nil {
+	reciboApp, err := a.registrarFaseSubidaInicio(a.servicoApp, faseRollbackAppIniciada)
+	if err != nil {
 		return a.bloquear("falha_journal", "Não foi possível registrar o início da subida anterior no journal.", err)
 	}
-	if err := a.cfg.subirServicoAlvo(a.ctx, a.ex, extrasAntigos, a.servicoApp); err != nil {
+	if err := a.cfg.subirServicoAlvo(a.ctx, a.ex, extrasAntigos, a.servicoApp, reciboApp); err != nil {
 		return a.falharSubidaRollback(faseRollbackAppNaoIniciada, "A subida da imagem anterior falhou durante o rollback.", err)
 	}
 	if err := a.registrarFaseSubida(faseRollbackAppConcluida); err != nil {
 		return a.bloquear("falha_journal", "Não foi possível registrar a conclusão da subida anterior no journal.", err)
 	}
 	if a.plano.WorkerEsperado {
-		if err := a.registrarFaseSubidaInicio(servicoWorkerAtualizacao, faseRollbackWorkerIniciada); err != nil {
+		reciboWorker, err := a.registrarFaseSubidaInicio(servicoWorkerAtualizacao, faseRollbackWorkerIniciada)
+		if err != nil {
 			return a.bloquear("falha_journal", "Não foi possível registrar o início da subida anterior do worker no journal.", err)
 		}
-		if err := a.cfg.subirServicoAlvo(a.ctx, a.ex, extrasAntigos, servicoWorkerAtualizacao); err != nil {
+		if err := a.cfg.subirServicoAlvo(a.ctx, a.ex, extrasAntigos, servicoWorkerAtualizacao, reciboWorker); err != nil {
 			return a.falharSubidaRollback(faseRollbackWorkerNaoIniciada, "A subida do worker anterior falhou durante o rollback.", err)
 		}
 		if err := a.registrarFaseSubida(faseRollbackWorkerConcluida); err != nil {
@@ -1099,10 +1118,11 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 		}
 		return aplicacao.semEfeito("falha_estado", "", err)
 	}
-	if err := aplicacao.registrarFaseSubidaInicio(servicoApp, faseSubidaAppIniciada); err != nil {
+	reciboApp, err := aplicacao.registrarFaseSubidaInicio(servicoApp, faseSubidaAppIniciada)
+	if err != nil {
 		return aplicacao.bloquear("falha_journal", "Não foi possível registrar o início da subida da aplicação no journal.", err)
 	}
-	if err := cfg.subirServicoAlvo(ctx, ex, extras, servicoApp); err != nil {
+	if err := cfg.subirServicoAlvo(ctx, ex, extras, servicoApp, reciboApp); err != nil {
 		if comandoNaoIniciado(err) {
 			if erroFase := aplicacao.registrarFaseSubida(faseSubidaAppNaoIniciada); erroFase != nil {
 				return aplicacao.bloquear("falha_journal", "Não foi possível registrar a falha anterior ao início da subida da aplicação no journal.", erroFase)
@@ -1121,10 +1141,11 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 		return aplicacao.bloquear("falha_imagem", "O serviço da aplicação não confirmou a imagem e a saúde da candidata.", err)
 	}
 	if plano.WorkerEsperado {
-		if err := aplicacao.registrarFaseSubidaInicio(servicoWorkerAtualizacao, faseSubidaWorkerIniciada); err != nil {
+		reciboWorker, err := aplicacao.registrarFaseSubidaInicio(servicoWorkerAtualizacao, faseSubidaWorkerIniciada)
+		if err != nil {
 			return aplicacao.bloquear("falha_journal", "Não foi possível registrar o início da subida do worker no journal.", err)
 		}
-		if err := cfg.subirServicoAlvo(ctx, ex, extras, servicoWorkerAtualizacao); err != nil {
+		if err := cfg.subirServicoAlvo(ctx, ex, extras, servicoWorkerAtualizacao, reciboWorker); err != nil {
 			if comandoNaoIniciado(err) {
 				if erroFase := aplicacao.registrarFaseSubida(faseSubidaWorkerNaoIniciada); erroFase != nil {
 					return aplicacao.bloquear("falha_journal", "Não foi possível registrar a falha anterior ao início da subida do worker no journal.", erroFase)

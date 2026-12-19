@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,7 +29,37 @@ type Comando struct {
 	Stdout      io.Writer
 	Stderr      io.Writer
 	SemTerminal bool
+	Recibo      *reciboSubida
 }
+
+const scriptReciboSubida = `umask 077
+recibo="$1"
+temporario="$2"
+diretorio="$3"
+transacao="$4"
+fase="$5"
+tentativa="$6"
+servico="$7"
+shift 7
+status=0
+"$@" || status=$?
+if ! printf '{"esquema":1,"transacao":"%s","fase":"%s","tentativa":"%s","servico":"%s","status":%s}\n' "$transacao" "$fase" "$tentativa" "$servico" "$status" > "$temporario"; then
+  rm -f -- "$temporario"
+  exit 1
+fi
+if ! sync -f -- "$temporario" >/dev/null 2>&1; then
+  rm -f -- "$temporario"
+  exit 1
+fi
+if ! mv -f -- "$temporario" "$recibo"; then
+  rm -f -- "$temporario"
+  exit 1
+fi
+if ! sync -f -- "$diretorio" >/dev/null 2>&1; then
+  rm -f -- "$recibo"
+  exit 1
+fi
+exit "$status"`
 
 type Processo interface {
 	Stdin() io.WriteCloser
@@ -54,7 +85,19 @@ func (e executorReal) atraso() time.Duration {
 }
 
 func (e executorReal) Executar(ctx context.Context, c Comando) error {
-	cmd := exec.CommandContext(ctx, c.Nome, c.Args...)
+	nome := c.Nome
+	args := c.Args
+	if c.Recibo != nil {
+		recibo := c.Recibo
+		args = append([]string{
+			"-c", scriptReciboSubida, "sh",
+			recibo.Caminho, recibo.Caminho + ".tmp", filepath.Dir(recibo.Caminho),
+			recibo.Transacao, recibo.Fase, recibo.Tentativa, recibo.Servico,
+			c.Nome,
+		}, c.Args...)
+		nome = "/bin/sh"
+	}
+	cmd := exec.CommandContext(ctx, nome, args...)
 	cmd.Dir = c.Dir
 	if c.Env != nil {
 		cmd.Env = c.Env
@@ -418,6 +461,10 @@ func (c *config) executarCompose(ctx context.Context, ex Executor, stdin io.Read
 }
 
 func (c *config) executarComposeComAmbiente(ctx context.Context, ex Executor, perfis, extras []string, stdin io.Reader, stdout, stderr io.Writer, subcomando ...string) error {
+	return c.executarComposeComAmbienteRecibo(ctx, ex, perfis, extras, nil, stdin, stdout, stderr, subcomando...)
+}
+
+func (c *config) executarComposeComAmbienteRecibo(ctx context.Context, ex Executor, perfis, extras []string, recibo *reciboSubida, stdin io.Reader, stdout, stderr io.Writer, subcomando ...string) error {
 	ambiente := append(ambienteCompose(), extras...)
 	return ex.Executar(ctx, Comando{
 		Nome:        "docker",
@@ -428,6 +475,7 @@ func (c *config) executarComposeComAmbiente(ctx context.Context, ex Executor, pe
 		Stdout:      stdout,
 		Stderr:      stderr,
 		SemTerminal: true,
+		Recibo:      recibo,
 	})
 }
 
