@@ -119,10 +119,10 @@ frequenciapp_backup_ultimo_sucesso_timestamp_seconds 1762486200
 - A conferência de planejamento do produtor legado usa `--sem-escrita` para
   não criar diretórios, temporários ou trava na instalação.
 - A regra legada `FrequenciappBackupAtrasado` dispara quando o instante tem
-  mais de `24 horas`; antes do primeiro backup legado verificado, o arquivo não
-  existe e a ausência é conferida pelo `ultimo-backup.json`, pelo cron e pelo
-  `MAILTO`. A regra acompanha apenas o produtor legado e não reflete os
-  backups feitos pelo executor novo.
+  mais de `24 horas`. A série ausente não prova falha do backup: consulte o
+  [diagnóstico de backup atrasado](observabilidade.md#backup-atrasado) para
+  conferir o produtor, o recibo e a coleta. A regra não reflete os backups
+  feitos pelo executor novo.
 - O conteúdo não contém caminho, host, chave, nome de dump ou dado escolar.
 
 As evidências do executor novo são o manifesto local

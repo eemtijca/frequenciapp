@@ -76,7 +76,7 @@ O ensaio `tests/servidor/proxy-externo.mjs` usa um proxy separado, vhosts sinté
 
 A observabilidade é opt-in. Instalações novas já nascem com ela ligada; instalações existentes sem a variável continuam sem Prometheus até uma decisão explícita.
 
-O node exporter e o blackbox exporter acompanham a observabilidade: sobem junto com o Prometheus quando `OBSERVABILIDADE_HABILITADA=true`, sem perfil adicional. O Alertmanager é opt-in pelo perfil Compose `alertas` e exige um receptor configurado. A métrica de idade do backup aparece depois do primeiro backup verificado; antes disso, a série não existe.
+O node exporter e o blackbox exporter acompanham a observabilidade: sobem junto com o Prometheus quando `OBSERVABILIDADE_HABILITADA=true`, sem perfil adicional. O Alertmanager é opt-in pelo perfil Compose `alertas` e exige um receptor configurado. A série de idade do backup depende de publicação pelo Bash e coleta bem-sucedida. O executor Go não publica essa métrica.
 
 ### Instalação nova
 
@@ -86,7 +86,7 @@ O instalador grava o token e as variáveis operacionais. Depois da instalação:
 2. Conferir `OBSERVABILIDADE_HABILITADA=true` e `PROMETHEUS_PORTA=9090` em `/etc/frequenciapp/ops.env`.
 3. Conferir que os serviços `prometheus`, `prometheus-ui`, `node-exporter` e `blackbox-exporter` estão no projeto Compose.
 4. Abrir o painel pelo túnel descrito em [Painel e acesso](#painel-e-acesso) e conferir os alvos em `/targets`.
-5. Executar o primeiro backup verificado para publicar a métrica de idade.
+5. Se o Bash for o produtor ativo, conferir a série depois do primeiro backup verificado com métrica publicada e coletada. Se estiver ausente, seguir [Backup atrasado](#backup-atrasado).
 
 ### Instalação existente
 
@@ -106,7 +106,7 @@ openssl rand -hex 32
 
 3. Incluir `compose.observabilidade.yml` na lista de arquivos Compose. Sem `COMPOSE_ARQUIVOS`, o caminho padrão do `scripts/servidor/compose.sh` já inclui a sobreposição quando a variável está em `true`. Com `COMPOSE_ARQUIVOS` definida, a lista é autoritativa: com a flag ligada, acrescentar o arquivo à lista separada por `:`; sem ele, a operação é recusada antes de qualquer mutação. Com a flag desligada, citar o overlay na lista explícita mantém a escolha revisada.
 4. Recriar a pilha para a aplicação e o Prometheus receberem o token e o volume.
-5. Executar um backup verificado para publicar a métrica de idade.
+5. No caminho legado, conferir a publicação e a coleta conforme [Backup atrasado](#backup-atrasado). A série não é critério de validação do executor Go.
 
 No perfil simples:
 
@@ -534,7 +534,7 @@ As treze regras ficam em `infra/observabilidade/prometheus/regras.yml`.
 | `FrequenciappSondaSemAmostra`              | `absent(probe_success{job="blackbox"}) and on(job) (up{job="blackbox"} == 1)`. | 10 min | warning   |
 | `FrequenciappCertificadoExpirando`         | Certificado expira em menos de 14 dias.                                        | 1 h    | warning   |
 | `FrequenciappAlertmanagerFalhaNotificacao` | Falha de notificação no receptor nos últimos 10 minutos.                       | 10 min | warning   |
-| `FrequenciappBackupAtrasado`               | Último backup verificado há mais de 24 horas.                                  | 1 h    | warning   |
+| `FrequenciappBackupAtrasado`               | Último backup legado publicado na série há mais de 24 horas.                   | 1 h    | warning   |
 
 As cinco primeiras regras vêm da fase 1 e cobrem a aplicação. A fase 2 acrescentou as regras de disco e memória, as três de sonda e certificado, a de falha de notificação e a de atraso do backup.
 
@@ -708,11 +708,13 @@ Quando `probe_success{job="blackbox"}` vale `0` por 5 minutos, o alerta `Frequen
 
 ### Backup atrasado
 
+A regra `FrequenciappBackupAtrasado` acompanha só o produtor legado em Bash.
+
 1. Conferir `(time() - frequenciapp_backup_ultimo_sucesso_timestamp_seconds) / 3600` em `/graph`.
-2. Conferir `/var/lib/frequenciapp/ultimo-backup.json` e o arquivo `/var/lib/frequenciapp/metricas/ultimo-backup.prom`.
-3. Se a métrica não existir, nenhum backup verificado foi concluído desde a instalação. Conferir o cron, o `MAILTO` e os logs da rotina de backup.
+2. No `ESTADO_DIR` efetivo do produtor Bash (padrão `/var/lib/frequenciapp`), conferir `ultimo-backup.json` e `metricas/ultimo-backup.prom`. Confirme que o coletor lê o diretório correspondente.
+3. Se a métrica estiver ausente ou atrasada, conferir o recibo legado, o cron, o `MAILTO`, os logs e a coleta do node exporter. A falta da série não prova que o backup falhou ou nunca rodou: a escrita da métrica pode falhar após um backup verificado e gera apenas aviso.
 4. Conferir `BACKUP_*`, a chave de cifra e o destino remoto em [backup-servidor.md](backup-servidor.md).
-5. A rotina publica o arquivo no fim de um backup verificado e em uma verificação sem `--sem-escrita`. A falha de escrita gera aviso no log e não falha o backup.
+5. O Bash publica o arquivo no fim de um backup verificado ou de uma verificação sem `--sem-escrita`. O executor Go não publica essa série. Para o Go, conferir o manifesto, a confirmação e `situacao` conforme o [contrato de monitoramento](backup-servidor.md#métrica-legada-e-monitoramento).
 
 ### Alertmanager sem entregar
 
@@ -785,7 +787,7 @@ O limite de 1 GB evita crescimento indefinido. Se o volume crescer acima do espe
 - O Alertmanager é opt-in. Sem o perfil `alertas` e um receptor, os alertas ficam apenas no painel.
 - O receptor de e-mail depende do servidor SMTP da escola, da autenticação e do TLS. Uma indisponibilidade do servidor impede a entrega mesmo com o Alertmanager saudável.
 - Em TLS interno, o blackbox precisa da CA da escola montada e de `ca_file` no `blackbox.yml`. Sem esse ajuste, a sonda falha na validação do certificado.
-- A métrica de idade do backup só existe depois de um backup verificado. Antes do primeiro backup, a regra `FrequenciappBackupAtrasado` não dispara por ausência da série.
+- Sem amostra publicada pelo Bash e coletada, `FrequenciappBackupAtrasado` não dispara por ausência da série. Use o [diagnóstico de backup atrasado](#backup-atrasado), sem inferir o resultado do backup pela ausência da métrica.
 - O alvo `alertmanager:9093` fica fora do ar em `/targets` quando o perfil está desligado. Não há regra sobre esse alvo, então a condição não gera notificação.
 - O alvo `https://proxy:443/api/saude` só existe na receita Compose. Com proxy externo, o alvo, o Host, o SNI e a CA são responsabilidade do operador.
 - O bloqueio de `/api/metricas` no proxy gerenciado não é verificado pelo repositório. O ensaio sintético usa vhosts de fixture e não comprova a configuração do provedor.

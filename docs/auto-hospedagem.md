@@ -658,8 +658,8 @@ O chart Helm aceita `agenda.timeZone`, `agenda.timeoutSeconds`, `backup.database
 
 - Monitorar `https://dominio/api/saude` de fora da máquina.
 - Acompanhar falhas do cron por `MAILTO` ou pelo webhook `NOTIFICAR_URL`.
-- Conferir `ultimo-backup.json` e `estado.json` em `/var/lib/frequenciapp`.
-- Alertar quando o backup mais recente tiver mais de 24 horas, pela regra `FrequenciappBackupAtrasado` ou pelo `MAILTO`.
+- Conferir `estado.json` da instalação e, para o Bash, `ultimo-backup.json` no `ESTADO_DIR` efetivo (padrão `/var/lib/frequenciapp`).
+- No produtor Bash, acompanhar a idade publicada pela regra `FrequenciappBackupAtrasado`. O `MAILTO` acompanha falhas de execução, não substitui a medição de idade.
 - Alertar quando o certificado estiver próximo do vencimento, pela regra `FrequenciappCertificadoExpirando`.
 - Monitorar espaço em disco do banco, dos logs e do backup, pela regra `FrequenciappDiscoBaixo`.
 - Revisar a agenda do GitHub quando ela for usada na nuvem.
@@ -669,7 +669,7 @@ O chart Helm aceita `agenda.timeZone`, `agenda.timeoutSeconds`, `backup.database
 - Conferir `probe_success{job="blackbox"}` em `1` e os dias restantes em `probe_ssl_earliest_cert_expiry`.
 - Separar a falha da sonda do estado do site: `up{job="blackbox"}` fora do ar, `probe_success` ausente e `probe_success` igual a `0` têm regras e janelas próprias.
 - Com proxy externo, ajustar o alvo, o Host, o SNI e a CA no exporter e conferir o bloqueio de `/api/metricas` no proxy efetivo, conforme [Proxy reverso externo](#proxy-reverso-externo).
-- Conferir a idade do item aberto mais antigo da fila e a idade do último backup verificado.
+- Conferir a idade do item aberto mais antigo da fila e, para o Bash, a idade publicada e coletada do último backup verificado.
 
 As treze regras cobrem indisponibilidade, erros 5xx, latência, pool, fila, disco, memória, sonda HTTPS, coletor da sonda, ausência de amostra, certificado, falha de notificação e atraso do backup. Sem o perfil `alertas`, o alerta aparece apenas no painel. A tabela completa está em [observabilidade.md](observabilidade.md#alertas).
 
@@ -681,7 +681,7 @@ As treze regras cobrem indisponibilidade, erros 5xx, latência, pool, fila, disc
 4. `ss -lntp | grep 9090` deve mostrar `127.0.0.1:9090`, nunca `0.0.0.0:9090`.
 5. A coleta com o token do ambiente deve devolver `200` e linhas `frequenciapp_`, conforme o comando do guia.
 6. As consultas `up{job="blackbox"}` e `probe_success{job="blackbox"}` devem devolver `1`, e `probe_ssl_earliest_cert_expiry` deve estar presente.
-7. Depois do primeiro backup verificado, `frequenciapp_backup_ultimo_sucesso_timestamp_seconds` deve aparecer com o instante do backup.
+7. No caminho Bash, depois de publicação e coleta bem-sucedidas, conferir o instante em `frequenciapp_backup_ultimo_sucesso_timestamp_seconds`. Se a série estiver ausente, seguir o [diagnóstico de backup atrasado](observabilidade.md#backup-atrasado). Não exigir essa série do Go.
 8. Com o perfil `alertas`, `alertmanager_notifications_failed_total` deve estar disponível e o teste com `amtool alert add` deve chegar ao receptor.
 9. `pnpm run servidor:validar` deve passar, incluindo `promtool test rules` com as séries sintéticas de sonda e coletor.
 10. Com proxy externo, seguir o [roteiro manual](#roteiro-manual-do-proxy-externo), executar `setpriv --no-new-privs node tests/servidor/proxy-externo.mjs` e registrar que o ensaio sintético não comprova a configuração do provedor.
@@ -879,11 +879,10 @@ Não editar o checksum em `_prisma_migrations`, não remover linhas do históric
 
 ### Backup atrasado
 
-- Conferir a consulta de idade do backup em `/graph`.
-- Conferir `/var/lib/frequenciapp/ultimo-backup.json` e `/var/lib/frequenciapp/metricas/ultimo-backup.prom`.
-- Se a métrica não existir, nenhum backup verificado foi concluído. Conferir o cron, o `MAILTO` e os logs da rotina.
-- Conferir `BACKUP_*`, a chave de cifra e o destino remoto em [restauracao-legado.md](restauracao-legado.md).
-- A falha de escrita da métrica gera aviso e não falha o backup. O arquivo só muda depois de um backup verificado ou de uma verificação sem `--sem-escrita`.
+O alerta acompanha o produtor legado. Siga o [diagnóstico de backup atrasado](observabilidade.md#backup-atrasado)
+para distinguir falha de backup, atraso e ausência da métrica. Confira
+`BACKUP_*`, chave de cifra e destino remoto conforme o [guia legado](restauracao-legado.md).
+O alerta não mede o executor Go.
 
 ### Alertmanager sem entrega
 

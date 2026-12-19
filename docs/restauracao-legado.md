@@ -22,9 +22,10 @@ e nunca os scripts desta página. O contrato do executor novo está em
   opt-in tem autoridade e journal próprios, descritos em
   [dropbox-retencao.md](dropbox-retencao.md#retenção).
 - A retenção não prova recuperação. O campo `recuperacaoExercitada` permanece
-  `false` até o ensaio em estação isolada com restauração oficial e comparação
-  de dados, constraints e migrações. Cópias legadas exigem adoção e verificação
-  explícitas.
+  `false` no recibo, inclusive depois do ensaio. O resultado da restauração e
+  da comparação de dados, constraints e migrações em estação isolada fica no
+  [registro separado do Controlador](controlador-manutencao.md#registro-de-recuperação-para-migrações-automáticas).
+  Cópias legadas exigem adoção e verificação explícitas.
 
 ## Modos e chaves
 
@@ -68,7 +69,8 @@ Baixar e conferir sem restaurar:
 scripts/servidor/baixar-backup.sh --destino /var/backups/frequenciapp/restauracao
 ```
 
-Baixar, conferir e encaminhar para restauração:
+Baixar, conferir e encaminhar para restauração só na estação autorizada a
+usar a chave privada e a executar o `restaurar.sh` para o alvo confirmado:
 
 ```bash
 scripts/servidor/baixar-backup.sh --destino /var/backups/frequenciapp/restauracao --restaurar
@@ -83,7 +85,21 @@ download não precisa de `BACKUP_DROPBOX_CONFIG` e continua funcionando com
 rclone quando o token nativo está indisponível; manter o `rclone.conf` e o
 remote válidos faz parte da recuperação.
 
+No servidor produtor, faça apenas o download. Os exemplos com arquivo cifrado
+pressupõem a decifração na estação autorizada. Se o script de restauração
+precisar rodar no produtor, use o [fluxo por entrada padrão](#chave-em-estação-isolada)
+sem copiar a chave para o servidor.
+
+O helper sempre seleciona o conjunto de `ultimo-backup.json`. Ele confere os
+bytes que baixa; não recebe uma cópia local escolhida nem a compara com o
+hash de um recibo obtido por fonte independente. Sem essa evidência para a
+cópia local, não declare a conferência independente concluída. Nenhuma dessas
+conferências comprova, por si só, que a restauração funcionou.
+
 ## Restauração em Compose
+
+Quando a estação que guarda a chave não opera esse Compose, entregue o dump
+pela entrada padrão no destino em vez de executar este exemplo no produtor.
 
 ```bash
 scripts/servidor/restaurar.sh \
@@ -112,55 +128,69 @@ O script:
 
 O modo Compose recusa a restauração quando o banco em uso tem schemas fora de
 `DATABASE_SCHEMA`. O dump cobre apenas esse schema e a troca do banco inteiro
-perderia os demais; nesse caso, gere um dump integral em outro fluxo ou remova
-os schemas antes. `--sem-copia` dispensa a cópia de segurança do banco anterior
-e só deve ser usado com decisão explícita de risco. Depois de conferir login,
-saúde e migrações, remova o banco anterior com o comando exibido pelo script; o
-descarte não é automático por padrão.
+perderia os demais. Preserve o banco e use um fluxo separado que cubra todos os
+schemas necessários. `--sem-copia` dispensa a cópia de segurança do banco
+anterior e só deve ser usado com decisão explícita de risco. Depois de conferir
+login, saúde e migrações, remova o banco anterior com o comando exibido pelo
+script; o descarte não é automático por padrão.
 
 ## Restauração em banco externo
 
+Antes de executar, confira se o ambiente protegido lido pela instalação
+define `BACKUP_MODO=url`, se `BACKUP_DATABASE_URL` (ou `DIRECT_URL` na ausência
+da primeira) aponta para o destino da restauração e se
+`BACKUP_RESTAURACAO_URL_VALIDACAO` aponta para um banco descartável distinto.
+Definir apenas a URL de validação não seleciona o modo URL; o padrão é
+`compose`. Pare a aplicação e drene os escritores externos pela plataforma.
+Não exponha as URLs de conexão em argumentos ou logs.
+
 ```bash
-BACKUP_RESTAURACAO_URL_VALIDACAO='postgresql://usuario:senha@host:5432/frequencia_validacao' \
-  scripts/servidor/restaurar.sh \
+scripts/servidor/restaurar.sh \
   --arquivo /caminho/backup.dump.age \
-  --confirmar \
-  --sem-copia
+  --confirmar
 ```
 
-No modo `url`, a plataforma precisa parar a aplicação antes da restauração; o
-script não controla o runtime externo. A URL de validação é obrigatória e
-precisa apontar para um banco descartável; o script confere a identidade do
-servidor e do banco nas duas URLs e recusa quando ambas apontam para a mesma
-base, mesmo com grafias diferentes. `--sem-validacao` substitui o banco sem o
-ensaio prévio e só deve ser usado com decisão registrada. A restauração usa
+O script não controla o runtime externo. Ele cria a cópia de segurança por
+padrão antes de comparar as duas identidades e recusar destinos coincidentes.
+Confira os destinos antes do comando: uma recusa interna pode deixar a cópia
+gravada e iniciar uma tentativa de recuperação do destino com ela. Em caso
+de falha, confira o banco, o recibo e os logs antes de repetir. `--sem-copia`
+e `--sem-validacao` dispensam, respectivamente, a cópia de segurança e o
+ensaio no descartável. Não são o caminho normal e exigem decisão explícita.
+A restauração usa
 `pg_restore --clean --if-exists --no-owner --no-acl --single-transaction
 --exit-on-error` e grava `ESTADO_DIR/ultima-restauracao.json`.
 
 ## Chave em estação isolada
 
-Para não copiar a chave privada para o servidor, decifre em uma estação
-autorizada e envie apenas o dump em fluxo:
+Para não copiar a chave privada para o servidor produtor, decifre em uma
+estação autorizada. O exemplo pressupõe que `restaurar.sh` roda na mesma
+estação, com o ambiente do alvo já conferido:
 
 ```bash
 age --decrypt -i backup-age.txt backup.dump.age |
   scripts/servidor/restaurar.sh --entrada - --checksum HASH_SHA256_DO_DUMP \
-    --confirmar --sem-copia
+    --confirmar
 ```
 
+Se a restauração roda em outro host, execute `restaurar.sh` no destino correto
+e entregue à sua entrada padrão somente o dump decifrado por um canal cifrado
+e autenticado. A chave privada e a passphrase não acompanham o fluxo.
+
 O script exige `--checksum` com os 64 caracteres hexadecimais do dump recebido
-e materializa o texto claro em diretório temporário privado; não é um fluxo
-sem texto claro em disco. A área é removida em sucesso, erro e sinais
-tratáveis; `SIGKILL` exige diagnóstico de resíduos. Use `--sem-copia` somente
-quando já houver cópia anterior garantida ou houver decisão explícita de risco.
+em texto claro, não do arquivo cifrado. A restauração materializa esse dump em
+diretório temporário privado; não é um fluxo sem texto claro em disco. A área
+é removida em sucesso, erro e sinais tratáveis; `SIGKILL` exige diagnóstico de
+resíduos. Use `--sem-copia` somente quando já houver cópia anterior garantida
+ou houver decisão explícita de risco.
 
 A decifração nativa GPG exige `BACKUP_GPG_CHAVE_PRIVADA` explícita e usa
 `--batch --pinentry-mode error`, sem prompt nem cache pessoal. Para chave GPG
 protegida, decifre externamente na estação autorizada e entregue apenas o dump
 por `--entrada -`. Não remova a passphrase, não transfira a chave privada por
 conveniência e não coloque a passphrase em argumento, ambiente ou log. No age,
-`BACKUP_AGE_CHAVE_PRIVADA` pode ser usada na estação isolada ou no servidor
-somente conforme a política de custódia adotada.
+use `BACKUP_AGE_CHAVE_PRIVADA` apenas na estação autorizada, se a restauração
+rodar nela; a chave não volta ao produtor.
 
 No ensaio em instalação isolada, use a chave privada correta guardada fora do
 servidor, restaure o conjunto escolhido com o mesmo `restaurar.sh` e compare o

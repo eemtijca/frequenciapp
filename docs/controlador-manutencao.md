@@ -175,14 +175,17 @@ a cópia nova é outro conjunto e recebe confirmação local e remota e pin da
 própria operação.
 
 1. Identifique um conjunto cifrado confirmado deste alvo, retido localmente e
-   no destino remoto adotado. Use o catálogo protegido da instalação e confira
-   os bytes obtidos do destino remoto contra o recibo, não só o nome ou o
-   ponteiro mais recente. Registre o identificador do cluster PostgreSQL da
-   origem pela conexão efetiva do backup e o retrato independente que será
-   comparado ao resultado. O identificador não vem do banco restaurado.
-2. Com a chave privada mantida fora do servidor, decifre esse conjunto em
-   estação isolada e use a restauração oficial descrita em
-   [restauracao-legado.md](restauracao-legado.md) em um PostgreSQL descartável.
+   no destino remoto adotado. Confira se o recibo em `banco/` da raiz
+   `backups` do perfil tem o mesmo SHA-256 do recibo do catálogo protegido,
+   em `recibos/` da raiz `estado`. Confira tamanhos e hashes dos artefatos
+   locais e dos obtidos do destino remoto contra esse mesmo recibo, não só
+   o nome ou o ponteiro mais recente. Registre o identificador do cluster
+   PostgreSQL da origem pela conexão efetiva do backup e o retrato
+   independente a comparar com o resultado. O identificador não vem do banco
+   restaurado.
+2. Com a chave privada mantida fora do servidor, decifre o dump cifrado
+   conferido no passo anterior em estação isolada. Restaure-o em PostgreSQL
+   descartável conforme o [guia de restauração](restauracao-legado.md).
    Compare o resultado com o retrato da origem, incluindo dados, constraints e
    histórico de migrações. A listagem com `pg_restore -l`, a verificação de
    checksums e o ensaio sintético do CI não substituem esse procedimento.
