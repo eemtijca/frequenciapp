@@ -250,6 +250,8 @@ normais recusam sob bloqueio.
 - `restaurar --conjunto NOME --origem local|remoto --confirmar`: restaura em
   banco scratch novo e vazio; produção nunca é restaurada pela CLI. Sob
   bloqueio, só `--recuperacao --transacao ID` é aceito após drenar escritores.
+  A promoção manual do banco restaurado ao banco vivo segue o
+  [runbook de restauração em produção](../../../manutencao/README.md#restaurar-em-produção-manual).
 - `situacao`: lê inventário local, confirmações, configuração, o último
   candidato preparado, bloqueio e pendência de retenção, sem rede e sem
   escrever estado.

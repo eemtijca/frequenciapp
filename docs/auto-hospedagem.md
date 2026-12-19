@@ -188,7 +188,7 @@ Com `COMPOSE_ARQUIVOS` definida, a lista é autoritativa. Com `OBSERVABILIDADE_H
 
 ### Backup e atualização
 
-A lista completa está em [backup-servidor.md](backup-servidor.md) e em `infra/servidor/servidor.env.example`.
+A lista completa do produtor legado está em `infra/servidor/servidor.env.example` e nos guias de transição; o executor novo usa o `manutencao.json` descrito em [manutencao/README.md](../manutencao/README.md).
 
 ## Subir com Caddy
 

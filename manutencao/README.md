@@ -6,7 +6,7 @@ remota, restauração em banco scratch, leitura de situação, plano de atualiza
 preparo da imagem candidata, qualificação de migrações em banco descartável,
 aplicação manual e automática, conciliação de estado bloqueado e recuperação
 vinculada à transação. O produtor agendado em produção continua sendo o script
-legado até o corte único descrito no plano de manutenção.
+legado até o corte único autorizado pelo mantenedor.
 
 ## Compilar
 
@@ -404,8 +404,9 @@ restore ou evento divergente mantém o bloqueio e não libera
 sobre a classificação. Se algo não puder ser comprovado, o bloqueio permanece
 e o comando informa o que falta. A decisão, as evidências, o instante e o
 operador lógico ficam registrados em `estado-atualizacao.json`, que deixa de
-bloquear depois da conciliação. A promoção do banco restaurado continua manual
-e é observada pela CLI no OID do banco vivo.
+bloquear depois da conciliação. A promoção do banco restaurado continua manual e o procedimento está em
+[Restaurar em produção (manual)](#restaurar-em-produção-manual); a conciliação
+observa o OID do banco vivo e não troca nomes nem descarta o banco anterior.
 
 Sob bloqueio, `backup --recuperacao --transacao ID --confirmar` e
 `restaurar --conjunto NOME --origem local|remoto --recuperacao --transacao ID
@@ -581,12 +582,47 @@ do papel no serviço em uso, use uma instância descartável isolada. A CLI exig
 a mesma evidência de origem na instância isolada. Não use hashes lidos apenas
 do remoto como prova de procedência.
 
-A restauração em produção **não** é um comando desta CLI. O procedimento manual
-de troca de nomes e a autorização separada continuam com o mantenedor até a
-etapa de corte. O runbook legado do servidor (`baixar-backup.sh`,
-`restaurar.sh` e troca de nomes) vale para os conjuntos do produtor legado e
-não é alternativa para conjuntos do formato novo com manifesto `.json`. Use
-`restaurar` apenas para conferir uma cópia em banco descartável.
+### Restaurar em produção (manual)
+
+A restauração em produção **não** é um comando desta CLI. A promoção do banco
+restaurado em scratch é um procedimento manual do mantenedor, sob ordem
+explícita, com os escritores drenados e sem alteração automática do cron ou do
+par ativo. Para conjuntos do formato novo:
+
+1. Conferir `situacao --json` e `verificar --conjunto NOME --remoto --json`.
+2. Gerar um backup novo do banco vivo com `backup --config CAMINHO --json` e
+   anotar o conjunto. Em estado bloqueado, usar os passos de recuperação da
+   transação: autorização que nomeia o ID, escritores drenados,
+   `backup --recuperacao --transacao ID --confirmar --config CAMINHO --json`,
+   `restaurar ... --recuperacao --transacao ID --confirmar ...` para scratch e
+   preservação integral do journal.
+3. Parar o app e o worker, quando existirem, e confirmar que não há escrita
+   ativa. Não deixar a aplicação subir durante a troca de nomes.
+4. Restaurar o conjunto escolhido em banco scratch novo e conferir contagens,
+   tabela-testemunha e leitura de dados com `restaurar --conjunto NOME --origem
+local` ou `--origem remoto` e `--confirmar`. No ramo `age`, entregar
+   `--identidade` somente na invocação; no ramo `gpg`, a chave privada fica no
+   keyring do operador.
+5. Encerrar as conexões ao banco vivo no PostgreSQL e trocar os nomes em
+   sequência controlada, sem deixar conexões abertas:
+   `ALTER DATABASE <vivo> RENAME TO <vivo>-pre-restore-<AAAAMMDDTHHMMSS>;`
+   `ALTER DATABASE <scratch> RENAME TO <vivo>;`.
+6. Subir app e worker, exigir `/api/saude` saudável, conferir login, uma
+   chamada e o ledger. Se a aplicação não responder ou divergir, parar os
+   serviços e desfazer a troca: renomear o banco novo para
+   `<vivo>-falha-<AAAAMMDDTHHMMSS>` e o banco anterior `<vivo>-pre-restore-...`
+   de volta para `<vivo>`. Preservar o banco anterior até a validação.
+7. Registrar no relatório operacional o conjunto usado, os dois nomes de banco
+   e o resultado. Se a transação estava bloqueada, concluir com `atualizar
+conciliar --confirmar --json`; a conciliação revalida o OID restaurado, o
+   ledger, a quiescência e a configuração antes de liberar o bloqueio.
+
+O banco anterior não é descartado automaticamente. Depois de conferir a
+aplicação e o ledger, remova-o apenas por decisão administrativa registrada.
+O runbook legado do servidor (`baixar-backup.sh`, `restaurar.sh` e troca de
+nomes) vale somente para os conjuntos do produtor legado e não é alternativa
+para conjuntos do formato novo com manifesto `.json`. Use `restaurar` apenas
+para conferir uma cópia em banco descartável.
 
 ### Recuperar após perder o host
 
@@ -646,7 +682,9 @@ automaticamente.
 - A linha de `atualizar automatico` só entra no estágio `final` do instalador;
   a instalação de transição e o `par-ativo` continuam sem ela.
 - Não há retenção automática de conjuntos nesta etapa.
-- A restauração em banco vivo e a troca de nomes não são automatizadas.
+- A restauração em banco vivo e a troca de nomes não são automatizadas; o
+  procedimento manual está em
+  [Restaurar em produção (manual)](#restaurar-em-produção-manual).
 - O ensaio unitário usa um dublê mínimo de Docker; o ensaio de integração usa
   I/O Docker real e `rclone` local, sem comprovar um provedor remoto real, DNS,
   OAuth ou uma VPS de produção.
