@@ -186,6 +186,11 @@ frequenciapp-manutencao backup --recuperacao --transacao ID --confirmar --config
 frequenciapp-manutencao restaurar --conjunto NOME --origem local --recuperacao --transacao ID --confirmar --identidade ARQUIVO --config CAMINHO --json
 ```
 
+A promoção manual do banco restaurado ao banco vivo não é comando da CLI e
+segue o [runbook de restauração em produção](../../../manutencao/README.md#restaurar-em-produção-manual).
+A conciliação só libera depois de revalidar o OID restaurado em uso, o ledger, a
+quiescência e a configuração persistente.
+
 ## Parada e limites
 
 1. Pare imediatamente em código `1` ou `4`: preserve o estado, não repita o

@@ -2,7 +2,7 @@
 
 ## Estado
 
-Substituída. O módulo Go de manutenção foi removido do repositório; a retirada do legado segue a manutenção mínima em três módulos.
+Substituída pela [ADR-100](100-manutencao-minima-em-tres-modulos.md). O módulo Go de manutenção foi removido do repositório; a retirada do legado segue a manutenção mínima em três módulos.
 
 ## Contexto
 

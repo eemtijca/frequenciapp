@@ -2,7 +2,12 @@
 
 Guia do perfil opcional que usa o Dropbox como destino do backup do banco. O rclone continua sendo o transporte padrão e o único responsável pelo upload. Este documento cobre a adoção, o token, a pasta exclusiva, a autoridade local, o journal de expurgo e a restauração remota.
 
-O backup do banco em si está em [backup-servidor.md](backup-servidor.md). A decisão de recuperação verificável está na [ADR-065](adr/065-atualizacao-e-recuperacao-verificaveis.md). O perfil Dropbox é independente do controlador de manutenção e pode ser usado sozinho ou junto com ele.
+O backup do banco em si está em [backup-servidor.md](backup-servidor.md). O
+produtor legado e o perfil Dropbox são restaurados pela receita de
+[restauracao-legado.md](restauracao-legado.md). A decisão de recuperação
+verificável está na [ADR-065](adr/065-atualizacao-e-recuperacao-verificaveis.md).
+O perfil Dropbox é independente do controlador de manutenção e pode ser usado
+sozinho ou junto com ele.
 
 ## Por que o perfil é opt-in
 
@@ -365,7 +370,7 @@ O download não precisa de `BACKUP_DROPBOX_CONFIG`. Se o token nativo estiver in
 
 Um conjunto confirmado, com upload, download de conferência, hash e recibo, continua com `recuperacaoExercitada` em `false`. Cifra, transporte e listagem não provam que o dump restaura, que o schema e as migrações conferem ou que a aplicação volta a operar.
 
-A recuperação só é considerada comprovada depois de um ensaio em instalação isolada, com a chave privada correta, `restaurar.sh`, comparação de dados agregados, schema, migrações, login e `/api/saude`. O procedimento de restauração e os critérios de conferência estão em [backup-servidor.md](backup-servidor.md). A retenção pode apagar uma cópia antiga depois de conferir o recibo e o download, mas essa conferência não prova a recuperação; o ensaio é a única prova.
+A recuperação só é considerada comprovada depois de um ensaio em instalação isolada, com a chave privada correta, `restaurar.sh`, comparação de dados agregados, schema, migrações, login e `/api/saude`. O procedimento de restauração e os critérios de conferência estão em [restauracao-legado.md](restauracao-legado.md). A retenção pode apagar uma cópia antiga depois de conferir o recibo e o download, mas essa conferência não prova a recuperação; o ensaio é a única prova.
 
 ## Limites
 

@@ -23,6 +23,10 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Alterado
 
+- O guia de backup do servidor fica curto e aponta para o contrato do módulo `manutencao` e para o runbook manual de promoção do banco restaurado; a decisão da manutenção mínima em três módulos fica registrada na [ADR-100](docs/adr/100-manutencao-minima-em-tres-modulos.md), substituindo as ADRs 092 a 097.
+
+- O roteiro de promoção vincula a operação ao mesmo par e confere isolamento do banco, partida sem escrita e conciliação antes da liberação. A restauração legada tem guia próprio, e o diagnóstico do alerta distingue falha de publicação da métrica de falha de backup.
+
 - A skill de backup e restauração orienta a CLI nova, e a skill de manutenção e a referência de comandos passam a orientar o plano, o preparo, a qualificação, a aplicação manual e automática, a conciliação e a recuperação vinculada à transação. O ensaio de integração do módulo sobe PostgreSQL 17, exercita `rclone` local e cobre backup, verificação, corrupção detectada, restauração local e remota, confirmação explícita, trava ocupada e interrupção do `pg_dump` em voo.
 
 - O instalador agenda somente em cron: a etapa `agendador` gera o cron de transição (`/etc/cron.d/frequenciapp`) apenas com executáveis já existentes (agenda, backup legado do banco, planilhas e certificado), sem linha de atualização automática e sem binário novo. A opção `--agendador` foi removida e passou a erro de uso com instrução em português; os templates systemd e a compilação do notificador Go foram deletados, e a reaplicação recusa unidades antigas conhecidas sem removê-las. A troca de canal e a atualização delegada não migram mais a unidade de falha do systemd. O diagnóstico distingue agendamento ausente de inventário ou atividade inconclusivos.

@@ -151,8 +151,11 @@ PostgreSQL descartável e isolada. Na perda do host, siga a
 recupere manifesto, origem e confirmação de custódia independente do remoto,
 além da chave e do acesso ao transporte. Não crie prova de origem a partir
 dos arquivos remotos. Informe sempre `--conjunto` na restauração remota.
-A restauração em produção não é um comando desta CLI; a troca de nomes
-continua com o mantenedor. O runbook legado não vale para este formato.
+A restauração em produção não é um comando desta CLI. A promoção do banco
+restaurado em scratch ao banco vivo é manual e segue o
+[runbook de restauração em produção](../../../manutencao/README.md#restaurar-em-produção-manual);
+o runbook legado não vale para este formato. Conjuntos do produtor legado
+seguem a [restauração legada](../../../docs/restauracao-legado.md).
 
 ## Parada e recusas
 
@@ -169,6 +172,7 @@ continua com o mantenedor. O runbook legado não vale para este formato.
 Não use `docker`, `psql`, `pg_dump`, `pg_restore`, `rclone`, `age`, `gpg` ou
 `git` diretamente para contornar a CLI. Não selecione o último conjunto, não
 apague conjuntos, não altere o estado à mão, não troque o formato de backup e
-não use o runbook legado para conjuntos do formato novo.
+não use o runbook legado para conjuntos do formato novo. A promoção manual do
+banco restaurado segue o runbook de produção do módulo.
 A skill não concede privilégio; as guardas da CLI e as permissões do sistema
 operacional continuam valendo.
