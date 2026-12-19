@@ -614,32 +614,37 @@ troca de nomes, nos dois ramos:
    atualização, restauração, agenda desnecessária ou `backup-planilhas`. Feche
    também qualquer entrada manual ou script que possa iniciar `app`, `worker`
    ou `backup-planilhas`; o backup de planilhas depende do serviço `app` e pode
-   religá-lo. Não confie apenas em `docker compose stop`.
+   religá-lo. Suspenda o tráfego de usuários no proxy, mas preserve as sondas
+   de saúde necessárias às execuções em curso. Não pare serviços nesta etapa.
 2. Leia `frequenciapp-manutencao situacao --config CAMINHO --json`. Exija
    `ok=true` e ausência de `dados.pendencia`. Se `dados.atualizacaoBloqueada`
    existir, confira `transacao`, `backup` e `registro`; bloqueio sem ID ou com
    registro inconclusivo impede a operação, não autoriza o ramo comum.
-3. Pare o `app`, o `worker` quando existir e o `backup-planilhas` quando
-   estiver em execução, e mantenha-os parados. Suspenda o tráfego no proxy ou
-   deixe-o sem encaminhar ao app. Drene todas as execuções já disparadas,
-   inclusive backup, retenção, atualização e restauração. Preserve os
-   contêineres e demais provas da tentativa. Confira separadamente a trava,
-   a tarefa `frequenciapp-migrador-<id>` e qualquer subida despachada:
-   `situacao` não comprova o término desses trabalhos nem que a trava esteja
-   livre. Se o despacho do migrador for incerto, a ausência da tarefa não
-   prova término.
+3. Drene as execuções já disparadas, inclusive backups do banco e das
+   planilhas, retenção, atualização e restauração, sem parar nem recriar os
+   serviços dos quais dependem. Preserve os contêineres e demais provas da
+   tentativa. Confira a trava e comprove o término das execuções, incluindo a
+   tarefa `frequenciapp-migrador-<id>` e qualquer subida despachada. `situacao`
+   não comprova o término desses trabalhos nem que a trava esteja livre.
+   Trava livre, por si só, não prova que uma subida já despachada terminou.
+   Se o despacho do migrador for incerto, a ausência da tarefa não prova
+   término.
 4. Para uma subida pendente, confirme o serviço, o projeto e a imagem da
    tentativa. No serviço pendente, exige-se recibo conclusivo com `status=0`
    da mesma transação, fase, tentativa e serviço, ou contêiner distinto dos
    IDs capturados antes do despacho, iniciado depois da intenção. Não recrie
    manualmente uma instância para produzir essa prova. Reinício do mesmo ID
-   sem recibo não basta. Sem prova ou com a trava ocupada, pare.
-5. Confirme no banco que não há sessão aberta no vivo nem transação ativa,
-   DDL ativa ou trava de DDL. O comando de recuperação repete a verificação
-   sob sua trava e recusa escritores ativos. A trava da CLI termina com cada
-   comando; mantenha as entradas suspensas entre as chamadas e durante a
-   troca, a validação e a decisão de liberação. Repita a leitura de situação
-   do passo 2 após a drenagem para confirmar o ramo e o ID efetivos.
+   sem recibo não basta. Sem prova ou com a trava ocupada, mantenha a
+   suspensão e não avance para a parada dos serviços.
+5. Pare o `app`, o `worker` quando existir e o `backup-planilhas` quando
+   estiver em execução, somente depois da drenagem comprovada e com a trava
+   livre. Mantenha-os parados. Confirme no banco que não há sessão aberta no
+   vivo nem transação ativa, DDL ativa ou trava de DDL. Sob a própria trava,
+   o comando de recuperação repete a verificação e recusa escritores ativos.
+   A trava da CLI termina com cada comando. Mantenha as entradas suspensas
+   entre as chamadas e durante a troca, a validação e a decisão de liberação.
+   Repita a leitura de situação do passo 2 após a drenagem, já com os serviços
+   parados, para confirmar o ramo e o ID efetivos.
 
 #### Ramo comum (sem bloqueio)
 

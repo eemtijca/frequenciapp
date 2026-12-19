@@ -22,10 +22,10 @@ e nunca os scripts desta página. O contrato do executor novo está em
   opt-in tem autoridade e journal próprios, descritos em
   [dropbox-retencao.md](dropbox-retencao.md#retenção).
 - A retenção não prova recuperação. O campo `recuperacaoExercitada` permanece
-  `false` no recibo, inclusive depois do ensaio. O resultado da restauração e
-  da comparação de dados, constraints e migrações em estação isolada fica no
-  [registro separado do Controlador](controlador-manutencao.md#registro-de-recuperação-para-migrações-automáticas).
-  Cópias legadas exigem adoção e verificação explícitas.
+  `false` no recibo, inclusive depois do ensaio. O ensaio e a comparação com a
+  origem são evidências separadas, descritas em
+  [Chave em estação isolada](#chave-em-estação-isolada). Cópias legadas exigem
+  adoção e verificação explícitas.
 
 ## Modos e chaves
 
@@ -177,12 +177,17 @@ Se a restauração roda em outro host, execute `restaurar.sh` no destino correto
 e entregue à sua entrada padrão somente o dump decifrado por um canal cifrado
 e autenticado. A chave privada e a passphrase não acompanham o fluxo.
 
-O script exige `--checksum` com os 64 caracteres hexadecimais do dump recebido
-em texto claro, não do arquivo cifrado. A restauração materializa esse dump em
-diretório temporário privado; não é um fluxo sem texto claro em disco. A área
-é removida em sucesso, erro e sinais tratáveis; `SIGKILL` exige diagnóstico de
-resíduos. Use `--sem-copia` somente quando já houver cópia anterior garantida
-ou houver decisão explícita de risco.
+Para `--entrada -`, `--checksum` é obrigatório: informe em 64 dígitos
+hexadecimais minúsculos o SHA-256 do dump recebido em texto claro, não o do
+arquivo cifrado. Com `--arquivo`, o script usa o `.sha256` adjacente ou, se
+ele não existir, `--checksum` do próprio arquivo fornecido. Para um arquivo
+cifrado, essa conferência é feita antes da decifração.
+
+O fluxo por entrada padrão materializa o dump em diretório temporário
+privado; não é um fluxo sem texto claro em disco. A área é removida em
+sucesso, erro e sinais tratáveis; `SIGKILL` exige diagnóstico de resíduos.
+Use `--sem-copia` somente quando já houver cópia anterior garantida ou houver
+decisão explícita de risco.
 
 A decifração nativa GPG exige `BACKUP_GPG_CHAVE_PRIVADA` explícita e usa
 `--batch --pinentry-mode error`, sem prompt nem cache pessoal. Para chave GPG
@@ -196,9 +201,13 @@ No ensaio em instalação isolada, use a chave privada correta guardada fora do
 servidor, restaure o conjunto escolhido com o mesmo `restaurar.sh` e compare o
 resultado com o retrato independente da origem, incluindo dados agregados,
 schema, constraints, migrações, login e `/api/saude`. Listagem com
-`pg_restore -l` e verificação de checksums não substituem o ensaio. O registro
-exigido pela política opt-in de migrações automáticas está em
-[controlador-manutencao.md](controlador-manutencao.md#registro-de-recuperação-para-migrações-automáticas).
+`pg_restore -l` e verificação de checksums não substituem o ensaio.
+
+O ensaio não gera `recuperacao-migracoes-auto.json`. Na política opt-in de
+migrações automáticas com Controlador adotado, o administrador publica esse
+registro separadamente após conferir o resultado, conforme o
+[procedimento do Controlador](controlador-manutencao.md#registro-de-recuperação-para-migrações-automáticas).
+Fora desse perfil, guarde a evidência do ensaio sem criar esse registro.
 
 ## Depois da restauração
 

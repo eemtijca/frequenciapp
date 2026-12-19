@@ -713,7 +713,7 @@ A regra `FrequenciappBackupAtrasado` acompanha só o produtor legado em Bash.
 1. Conferir `(time() - frequenciapp_backup_ultimo_sucesso_timestamp_seconds) / 3600` em `/graph`.
 2. No `ESTADO_DIR` efetivo do produtor Bash (padrão `/var/lib/frequenciapp`), conferir `ultimo-backup.json` e `metricas/ultimo-backup.prom`. Confirme que o coletor lê o diretório correspondente.
 3. Se a métrica estiver ausente ou atrasada, conferir o recibo legado, o cron, o `MAILTO`, os logs e a coleta do node exporter. A falta da série não prova que o backup falhou ou nunca rodou: a escrita da métrica pode falhar após um backup verificado e gera apenas aviso.
-4. Conferir `BACKUP_*`, a chave de cifra e o destino remoto em [backup-servidor.md](backup-servidor.md).
+4. Conferir `BACKUP_*`, a chave de cifra e o destino remoto no [guia legado](restauracao-legado.md).
 5. O Bash publica o arquivo no fim de um backup verificado ou de uma verificação sem `--sem-escrita`. O executor Go não publica essa série. Para o Go, conferir o manifesto, a confirmação e `situacao` conforme o [contrato de monitoramento](backup-servidor.md#métrica-legada-e-monitoramento).
 
 ### Alertmanager sem entregar
