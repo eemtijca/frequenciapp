@@ -2,7 +2,7 @@
 
 ## Estado
 
-Substituída. O módulo Go de manutenção descrito nesta ADR foi removido do repositório; a direção vigente é a manutenção mínima em três módulos (`agenda/`, `manutencao/` e `backup-planilhas/`).
+Substituída pela [ADR-100](100-manutencao-minima-em-tres-modulos.md). O módulo Go de manutenção descrito nesta ADR foi removido do repositório; a direção vigente é a manutenção mínima em três módulos (`agenda/`, `manutencao/` e `backup-planilhas/`).
 
 ## Contexto
 

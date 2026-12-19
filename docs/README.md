@@ -23,7 +23,7 @@
 | [controlador-manutencao.md](controlador-manutencao.md)                 | Controlador opt-in, journal, pins, limites e volta ao caminho simples. |
 | [instalador.md](instalador.md)                                         | Contrato do instalador, comandos, JSON, canais e matriz.               |
 | [kubernetes.md](kubernetes.md)                                         | Chart Helm, Ingress, migração, agenda e backup.                        |
-| [backup-servidor.md](backup-servidor.md)                               | Dump do banco, cifra, rclone, retenção e restauração.                  |
+| [backup-servidor.md](backup-servidor.md)                               | Visão operacional do backup do banco, das planilhas e das chaves.      |
 | [inventario-consumidores-backup.md](inventario-consumidores-backup.md) | Transição legado/Go e consumidores da prova.                           |
 | [dropbox-retencao.md](dropbox-retencao.md)                             | Perfil Dropbox opt-in, token, pasta, journal e restauração.            |
 | [implantacao-nuvem.md](implantacao-nuvem.md)                           | AWS, Azure e GCP com Terraform, modo local e produção.                 |
@@ -110,11 +110,12 @@ A organização do histórico mensal e a retirada conferida de abas antigas est�
 - [ADR-089](adr/089-local-por-aluno-na-prova.md): local e ponto opcionais por aluno na prova específica, com herança do local geral.
 - [ADR-090](adr/090-rota-da-prova.md): rota da prova a partir de uma origem livre, com ordem exata até 12 paradas e serviços opcionais de ruas e endereço.
 - [ADR-091](adr/091-geografia-auto-hospedada.md): pilha privada opcional, identidade de rede, HTTPS e substituição de índices.
-- [ADR-092](adr/092-manutencao-protegida-em-go.md): substituída; manutenção em Go com seleção assinada, journal, cópia e DDL ensaiados.
-- [ADR-093](adr/093-leitura-separada-da-custodia.md): substituída; leitura da custódia no supervisor sem dependência do publicador.
-- [ADR-094](adr/094-mapa-de-pacotes-da-manutencao.md): substituída; mapa de pacotes e contextos da manutenção em Go.
-- [ADR-095](adr/095-nomes-e-testes-da-manutencao.md): substituída; política de nomes curtos e organização de testes.
-- [ADR-096](adr/096-unidade-e-integracao-da-manutencao.md): substituída; separação entre unidade, integração e ensaios opt-in.
-- [ADR-097](adr/097-remocao-do-legado-por-consumidor.md): substituída; retirada do legado por consumidor qualificado.
+- [ADR-092](adr/092-manutencao-protegida-em-go.md): substituída pela [ADR-100](adr/100-manutencao-minima-em-tres-modulos.md); manutenção em Go com seleção assinada, journal, cópia e DDL ensaiados.
+- [ADR-093](adr/093-leitura-separada-da-custodia.md): substituída pela [ADR-100](adr/100-manutencao-minima-em-tres-modulos.md); leitura da custódia no supervisor sem dependência do publicador.
+- [ADR-094](adr/094-mapa-de-pacotes-da-manutencao.md): substituída pela [ADR-100](adr/100-manutencao-minima-em-tres-modulos.md); mapa de pacotes e contextos da manutenção em Go.
+- [ADR-095](adr/095-nomes-e-testes-da-manutencao.md): substituída pela [ADR-100](adr/100-manutencao-minima-em-tres-modulos.md); política de nomes curtos e organização de testes.
+- [ADR-096](adr/096-unidade-e-integracao-da-manutencao.md): substituída pela [ADR-100](adr/100-manutencao-minima-em-tres-modulos.md); separação entre unidade, integração e ensaios opt-in.
+- [ADR-097](adr/097-remocao-do-legado-por-consumidor.md): substituída pela [ADR-100](adr/100-manutencao-minima-em-tres-modulos.md); retirada do legado por consumidor qualificado.
 - [ADR-098](adr/098-retirada-do-caminho-vercel.md): retirada do caminho Vercel, com a VPS como único destino de produção.
 - [ADR-099](adr/099-agendamento-somente-em-cron.md): agenda somente em cron de transição, com daemon ativo comprovado pelo iniciador efetivo e sem remoção automática de unidades legadas.
+- [ADR-100](adr/100-manutencao-minima-em-tres-modulos.md): manutenção mínima em três módulos, com backup verificável, atualização versionada, conciliação e cron.
