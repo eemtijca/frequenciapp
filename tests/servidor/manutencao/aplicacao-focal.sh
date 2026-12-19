@@ -401,7 +401,7 @@ real="@REAL_DOCKER@"
 hook="@HOOK@"
 imagem_cand="@IMAGEM_CAND@"
 modo="@MODO@"
-if [[ "${1:-}" == create && "$modo" == falhar_create_candidato ]]; then
+if [[ "${1:-}" == create ]] && [[ "$modo" == falhar_create_candidato || "$modo" == reuso_rollback ]]; then
   for arg in "$@"; do
     if [[ "$arg" == frequenciapp-migrador-* ]]; then exit 1; fi
   done
@@ -414,6 +414,19 @@ if [[ "${1:-}" == compose ]]; then
     if [[ "${args[i]}" == up ]]; then eh_up=1; fi
   done
   if (( eh_up )); then servico="${args[${#args[@]}-1]}"; fi
+  if (( eh_up )) && [[ "$modo" == reuso_rollback && "$servico" == worker && "${APP_IMAGEM:-}" == "exemplo/frequenciapp:local" ]]; then
+    status=0
+    "$real" "$@" || status=$?
+    printf '%s\n' "$$" >"$hook/pid"
+    printf '%s\n' "$PPID" >"$hook/pid_pai"
+    : >"$hook/pronto"
+    i=0
+    while [ ! -f "$hook/liberar" ] && [ "$i" -lt 300 ]; do
+      sleep 0.2
+      i=$((i+1))
+    done
+    exit "$status"
+  fi
   if (( eh_up )) && [[ "$modo" != nenhum && "${APP_IMAGEM:-}" == "$imagem_cand" ]]; then
     if [[ "$modo" == falhar_up && ( "$servico" == app || "$servico" == worker ) ]]; then
       exit 1
@@ -718,6 +731,135 @@ printf '%s' "$SAIDA" | jq -e '.ok == true and .dados.classificacao == "aplicada_
   falhar 'worker não permaneceu saudável após a conciliação'
 [ "$(consulta_db 'SELECT count(*) FROM qa_migrador_execucoes')" = 1 ] ||
   falhar 'a conciliação após o up repetiu o migrador'
+limpar_projeto
+
+printf '%s\n' '== Rollback reutilizado interrompido retoma pelo recibo durável =='
+preparar_projeto reuso-rollback "$CAND_MIG" "exemplo/frequenciapp:main-${CAND_MIG:0:12}" "$APP_ID_MIG" "origin/main" true 0 reuso_rollback
+APP_ID_REUSO=$(docker_inspect_servico app '{{.Id}}')
+WORKER_ID_REUSO=$(docker_inspect_servico worker '{{.Id}}')
+PLANO=$(computar_plano)
+PATH="$DIR_ATUAL/bin:$PATH" "$BIN" atualizar aplicar \
+  --config "$DIR_ATUAL/manutencao.json" --plano-hash "$PLANO" --confirmar \
+  --permitir-migracoes --json >"$DIR_ATUAL/aplicar.json" 2>"$DIR_ATUAL/aplicar.log" &
+PID_EXEC=$!
+for _ in $(seq 1 600); do
+  [ -f "$DIR_ATUAL/hook/pronto" ] && break
+  sleep 0.2
+done
+[ -f "$DIR_ATUAL/hook/pronto" ] || {
+  kill -9 "$PID_EXEC" 2>/dev/null || true
+  cat "$DIR_ATUAL/aplicar.log" >&2 || true
+  falhar 'a pausa no rollback reutilizado não foi observada'
+}
+JOURNAL="$DIR_ATUAL/estado/transacao-atualizacao.json"
+jq -e '.estado == "em_andamento" and .fase == "rollback_worker_iniciada" and (.subida.tentativa | length) == 32 and .subida.servico == "worker"' \
+  "$JOURNAL" >/dev/null ||
+  falhar 'o journal não ficou no rollback do worker em voo'
+[ "$(docker_inspect_servico app '{{.Id}}')" = "$APP_ID_REUSO" ] ||
+  falhar 'o rollback recriou o app em vez de reutilizá-lo'
+[ "$(docker_inspect_servico worker '{{.Id}}')" = "$WORKER_ID_REUSO" ] ||
+  falhar 'o rollback recriou o worker em vez de reutilizá-lo'
+[ "$(docker_inspect_servico worker '{{.State.Health.Status}}')" = healthy ] ||
+  falhar 'o worker reutilizado não ficou saudável'
+TRANSACAO_REUSO=$(jq -r '.id' "$JOURNAL")
+TENTATIVA_REUSO=$(jq -r '.subida.tentativa' "$JOURNAL")
+RECIBO_REUSO="$DIR_ATUAL/estado/recibos-subida/$TRANSACAO_REUSO-$TENTATIVA_REUSO.json"
+[ ! -e "$RECIBO_REUSO" ] || falhar 'o recibo já existia antes do término do up'
+kill -9 "$PID_EXEC" 2>/dev/null || true
+wait "$PID_EXEC" 2>/dev/null || true
+: >"$DIR_ATUAL/hook/liberar"
+for _ in $(seq 1 600); do
+  [ -s "$RECIBO_REUSO" ] && break
+  sleep 0.1
+done
+[ -s "$RECIBO_REUSO" ] || falhar 'o recibo não foi gravado pelo comando destacado'
+[ "$(stat -c '%a' "$RECIBO_REUSO")" = 600 ] || falhar 'o recibo não é privado'
+jq -e --arg transacao "$TRANSACAO_REUSO" --arg tentativa "$TENTATIVA_REUSO" '
+  .esquema == 1 and .transacao == $transacao and .fase == "rollback_worker_iniciada" and
+  .tentativa == $tentativa and .servico == "worker" and .status == 0
+' "$RECIBO_REUSO" >/dev/null || falhar 'o recibo conclusivo não corresponde à tentativa'
+SAIDA=$(PATH="$DIR_ATUAL/bin:$PATH" "$BIN" atualizar conciliar \
+  --config "$DIR_ATUAL/manutencao.json" --confirmar --json)
+printf '%s' "$SAIDA" | jq -e '.ok == true and .dados.classificacao == "abortada_sem_efeito"' >/dev/null ||
+  falhar "a conciliação não retomou o rollback reutilizado pelo recibo: $SAIDA"
+jq -e '.estado == "conciliada" and .decisao == "abortada_sem_efeito" and .fase == "subida_encerrada"' \
+  "$DIR_ATUAL/estado/estado-atualizacao.json" >/dev/null ||
+  falhar 'o desfecho conciliado do rollback reutilizado não foi preservado'
+[ "$(docker_inspect_servico app '{{.Id}}')" = "$APP_ID_REUSO" ] ||
+  falhar 'o app reutilizado mudou durante a retomada'
+[ "$(docker_inspect_servico worker '{{.Id}}')" = "$WORKER_ID_REUSO" ] ||
+  falhar 'o worker reutilizado mudou durante a retomada'
+[ "$(docker_inspect_servico worker '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$BASE" ] ||
+  falhar 'o worker reutilizado não permaneceu na revisão anterior'
+[ ! -e "$JOURNAL" ] || falhar 'o journal permaneceu depois da retomada'
+[ "$(consulta_db 'SELECT count(*) FROM qa_migrador_execucoes')" = 0 ] ||
+  falhar 'a retomada do rollback executou migrador sem migração nova'
+limpar_projeto
+
+printf '%s\n' '== Rollback reutilizado sem recibo recusa reinício autônomo =='
+preparar_projeto reuso-sem-recibo "$CAND_MIG" "exemplo/frequenciapp:main-${CAND_MIG:0:12}" "$APP_ID_MIG" "origin/main" true 0 reuso_rollback
+WORKER_ID_SEM_RECIBO=$(docker_inspect_servico worker '{{.Id}}')
+PLANO=$(computar_plano)
+PATH="$DIR_ATUAL/bin:$PATH" "$BIN" atualizar aplicar \
+  --config "$DIR_ATUAL/manutencao.json" --plano-hash "$PLANO" --confirmar \
+  --permitir-migracoes --json >"$DIR_ATUAL/aplicar.json" 2>"$DIR_ATUAL/aplicar.log" &
+PID_EXEC=$!
+for _ in $(seq 1 600); do
+  [ -f "$DIR_ATUAL/hook/pronto" ] && break
+  sleep 0.2
+done
+[ -f "$DIR_ATUAL/hook/pronto" ] || {
+  kill -9 "$PID_EXEC" 2>/dev/null || true
+  cat "$DIR_ATUAL/aplicar.log" >&2 || true
+  falhar 'a pausa no rollback sem recibo não foi observada'
+}
+JOURNAL="$DIR_ATUAL/estado/transacao-atualizacao.json"
+jq -e '.estado == "em_andamento" and .fase == "rollback_worker_iniciada"' "$JOURNAL" >/dev/null ||
+  falhar 'o journal do rollback sem recibo não ficou em voo'
+TRANSACAO_SEM_RECIBO=$(jq -r '.id' "$JOURNAL")
+TENTATIVA_SEM_RECIBO=$(jq -r '.subida.tentativa' "$JOURNAL")
+RECIBO_SEM_RECIBO="$DIR_ATUAL/estado/recibos-subida/$TRANSACAO_SEM_RECIBO-$TENTATIVA_SEM_RECIBO.json"
+HOOK_PID=$(cat "$DIR_ATUAL/hook/pid")
+PID_PAI=$(cat "$DIR_ATUAL/hook/pid_pai")
+kill -9 -- "-$PID_PAI" 2>/dev/null || true
+kill -9 "$HOOK_PID" "$PID_PAI" 2>/dev/null || true
+kill -9 "$PID_EXEC" 2>/dev/null || true
+wait "$PID_EXEC" 2>/dev/null || true
+[ ! -e "$RECIBO_SEM_RECIBO" ] || falhar 'o recibo apareceu apesar da interrupção do comando'
+ANTES_JOURNAL=$(sha256sum "$JOURNAL" | cut -d' ' -f1)
+set +e
+SAIDA_SEM=$(PATH="$DIR_ATUAL/bin:$PATH" "$BIN" atualizar conciliar \
+  --config "$DIR_ATUAL/manutencao.json" --confirmar --json 2>"$DIR_ATUAL/conciliar-erro.log")
+CODIGO=$?
+set -e
+[ "$CODIGO" -eq 4 ] || falhar "a conciliação sem recibo deveria recusar: $CODIGO $(cat "$DIR_ATUAL/conciliar-erro.log")"
+printf '%s' "$SAIDA_SEM" | jq -e '.ok == false and .motivo == "estado_incerto"' >/dev/null ||
+  falhar "a conciliação sem recibo não recusou o reuso: $SAIDA_SEM"
+[ "$(sha256sum "$JOURNAL" | cut -d' ' -f1)" = "$ANTES_JOURNAL" ] ||
+  falhar 'a recusa sem recibo alterou o journal'
+docker restart "$WORKER_ID_SEM_RECIBO" >/dev/null
+for _ in $(seq 1 600); do
+  [ "$(docker_inspect_servico worker '{{.State.Health.Status}}')" = healthy ] && break
+  sleep 0.2
+done
+[ "$(docker_inspect_servico worker '{{.State.Health.Status}}')" = healthy ] ||
+  falhar 'o reinício autônomo do worker não ficou saudável'
+[ "$(docker_inspect_servico worker '{{.Id}}')" = "$WORKER_ID_SEM_RECIBO" ] ||
+  falhar 'o reinício autônomo trocou o ID do worker'
+set +e
+SAIDA_REINICIO=$(PATH="$DIR_ATUAL/bin:$PATH" "$BIN" atualizar conciliar \
+  --config "$DIR_ATUAL/manutencao.json" --confirmar --json 2>"$DIR_ATUAL/conciliar-erro.log")
+CODIGO=$?
+set -e
+[ "$CODIGO" -eq 4 ] || falhar "a conciliação do reinício autônomo deveria recusar: $CODIGO $(cat "$DIR_ATUAL/conciliar-erro.log")"
+printf '%s' "$SAIDA_REINICIO" | jq -e '.ok == false and .motivo == "estado_incerto"' >/dev/null ||
+  falhar "o reinício autônomo sem prova liberou a conciliação: $SAIDA_REINICIO"
+[ "$(sha256sum "$JOURNAL" | cut -d' ' -f1)" = "$ANTES_JOURNAL" ] ||
+  falhar 'a recusa do reinício autônomo alterou o journal'
+[ ! -e "$DIR_ATUAL/estado/estado-atualizacao.json" ] ||
+  falhar 'o reinício autônomo sem prova gravou um desfecho'
+[ "$(consulta_db 'SELECT count(*) FROM qa_migrador_execucoes')" = 0 ] ||
+  falhar 'o reinício autônomo executou migrador sem migração nova'
 limpar_projeto
 
 printf '%s\n' 'Ensaio focal de aplicação, rollback e interrupção concluído.'
