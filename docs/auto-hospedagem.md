@@ -554,7 +554,7 @@ Uma instalação antiga não atualiza o próprio agendamento ao receber essa rev
 
 - O alvo deve ser o próximo commit da `main` canônica em relação à revisão instalada. O workflow pós-merge e seus insumos confiáveis já precisam estar presentes na base, sem mudança no lote. Execução em PR, prova ausente ou um intervalo de migrações acumuladas requerem revisão manual.
 - Só aceita novos arquivos `migration.sql` ordenados. A política reconhece `CREATE TABLE` simples e adição de coluna anulável sem `DEFAULT`, com tipos incorporados e sem dependências externas. SQL fora desse subconjunto, edições ou remoções de migrações e mudanças de Compose, scripts operacionais ou da construção da imagem não são aprovados automaticamente.
-- Exige o histórico exato no mesmo PostgreSQL do backup, da aplicação e do migrador, um [ensaio de recuperação registrado](backup-servidor.md), e um novo backup cifrado verificado local e remotamente, fixado pelo controlador. Após o build, o atualizador confere os bytes da imagem, o backup e a tentativa do CI antes de gravar `migracoes-auto.json` no journal protegido.
+- Exige o histórico exato no mesmo PostgreSQL do backup, da aplicação e do migrador, um [ensaio de recuperação registrado](controlador-manutencao.md#registro-de-recuperação-para-migrações-automáticas), e um novo backup cifrado verificado local e remotamente, fixado pelo controlador. Após o build, o atualizador confere os bytes da imagem, o backup e a tentativa do CI antes de gravar `migracoes-auto.json` no journal protegido.
 - A subida usa a imagem conferida, sem recriar o banco ou o proxy e sem reinício automático do app até conferir a saúde e o histórico final. O migrador reconfere o lote sob travas com prazo e aplica o SQL e o histórico na mesma transação. Uma recusa confirmada antes da troca mantém a versão em uso. Após registrar a aprovação, uma falha ou interrupção fica incerta: preserve o journal e o backup fixado. Não repita o cron nem faça rollback automático: a imagem anterior não desfaz alterações no banco.
 
 Adote primeiro a revisão e o agendamento confiáveis com a opção desligada. Só ative após confirmar o alvo, o backup recuperável e a janela do agendamento. Para ativar ou desligar, use a [reconfiguração administrativa da política](controlador-manutencao.md), não uma edição direta do `ops.env` com o controlador adotado. O lançador privado pode fixar a revisão conferida com `atualizar --agendado --modo main --ref <SHA-completo>`; se a ponta mudar, o atualizador recusa a troca. Voltar a `false` impede novas aprovações automáticas; não cancela nem desfaz migração iniciada. `--simular --agendado` não consome aprovação nem ensaia recuperação ou aplicação.
@@ -606,16 +606,14 @@ O Kubernetes e as plataformas gerenciadas usam o próprio rollout. O contrato da
 
 O backup do banco usa `pg_dump`, cifra em fluxo com GPG ou age, copia para um diretório local e envia por rclone. A cópia remota é comparada com o hash local e a retenção preserva um mínimo configurável de cópias confirmadas. O backup das planilhas usa a rotina existente dentro de um contêiner com rclone.
 
-Ver [backup-servidor.md](backup-servidor.md) para:
-
-- modos `compose` e `url`;
-- chaves GPG e age;
-- configuração do rclone;
-- retenção local;
-- verificação remota;
-- restauração;
-- inventário de chaves;
-- ensaio periódico.
+O contrato do executor novo e do backup das planilhas está em
+[backup-servidor.md](backup-servidor.md). Enquanto o corte único não ocorre, o
+produtor agendado legado continua ativo; a receita legada de restauração, o uso
+da chave em estação isolada, as verificações pós-restore, os modos `compose` e
+`url`, as chaves GPG e age, o rclone e a retenção que rege esse produtor estão
+em [restauracao-legado.md](restauracao-legado.md). O Controlador opt-in está
+em [controlador-manutencao.md](controlador-manutencao.md) e o perfil Dropbox em
+[dropbox-retencao.md](dropbox-retencao.md).
 
 ## Cron e logrotate
 
@@ -789,7 +787,7 @@ Baixar a cópia remota com rclone antes de restaurar, quando o arquivo não esti
 scripts/servidor/restaurar.sh --arquivo /caminho/backup.dump.age --confirmar
 ```
 
-A restauração segue o roteiro de [backup-servidor.md](backup-servidor.md):
+A restauração segue o roteiro de [restauracao-legado.md](restauracao-legado.md):
 
 - valida o checksum, quando o arquivo `.sha256` existe;
 - confere o histórico de migrações;
@@ -884,7 +882,7 @@ Não editar o checksum em `_prisma_migrations`, não remover linhas do históric
 - Conferir a consulta de idade do backup em `/graph`.
 - Conferir `/var/lib/frequenciapp/ultimo-backup.json` e `/var/lib/frequenciapp/metricas/ultimo-backup.prom`.
 - Se a métrica não existir, nenhum backup verificado foi concluído. Conferir o cron, o `MAILTO` e os logs da rotina.
-- Conferir `BACKUP_*`, a chave de cifra e o destino remoto em [backup-servidor.md](backup-servidor.md).
+- Conferir `BACKUP_*`, a chave de cifra e o destino remoto em [restauracao-legado.md](restauracao-legado.md).
 - A falha de escrita da métrica gera aviso e não falha o backup. O arquivo só muda depois de um backup verificado ou de uma verificação sem `--sem-escrita`.
 
 ### Alertmanager sem entrega

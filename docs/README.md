@@ -24,6 +24,7 @@
 | [instalador.md](instalador.md)                                         | Contrato do instalador, comandos, JSON, canais e matriz.               |
 | [kubernetes.md](kubernetes.md)                                         | Chart Helm, Ingress, migração, agenda e backup.                        |
 | [backup-servidor.md](backup-servidor.md)                               | Visão operacional do backup do banco, das planilhas e das chaves.      |
+| [restauracao-legado.md](restauracao-legado.md)                         | Restauração legada, chave isolada, verificações e retenção legada.     |
 | [inventario-consumidores-backup.md](inventario-consumidores-backup.md) | Transição legado/Go e consumidores da prova.                           |
 | [dropbox-retencao.md](dropbox-retencao.md)                             | Perfil Dropbox opt-in, token, pasta, journal e restauração.            |
 | [implantacao-nuvem.md](implantacao-nuvem.md)                           | AWS, Azure e GCP com Terraform, modo local e produção.                 |

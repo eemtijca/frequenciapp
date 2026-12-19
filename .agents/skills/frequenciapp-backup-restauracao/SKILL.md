@@ -154,7 +154,8 @@ dos arquivos remotos. Informe sempre `--conjunto` na restauração remota.
 A restauração em produção não é um comando desta CLI. A promoção do banco
 restaurado em scratch ao banco vivo é manual e segue o
 [runbook de restauração em produção](../../../manutencao/README.md#restaurar-em-produção-manual);
-o runbook legado não vale para este formato.
+o runbook legado não vale para este formato. Conjuntos do produtor legado
+seguem a [restauração legada](../../../docs/restauracao-legado.md).
 
 ## Parada e recusas
 
