@@ -1,5 +1,6 @@
 // Testa o estágio par-ativo do agendador, restrito a execução explícita e a um par com backup.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -195,6 +196,7 @@ function criarParAtivo(
   return {
     caminhos,
     diretorio,
+    caminhoTrava,
     binario: path.join(diretorio, "frequenciapp-manutencao"),
     comandos,
     subcomandos,
@@ -289,7 +291,9 @@ function criarCtx(raiz, { configuracao = {}, par = null, estagioCron } = {}) {
                     comandos: par?.comandos ?? [],
                     ...(par?.subcomandos ? { subcomandos: par.subcomandos } : {}),
                   }
-                : { simulado: comandoPar === "backup" },
+                : comandoPar === "situacao"
+                  ? { config: argumentos[2] }
+                  : { simulado: comandoPar === "backup" },
           })}\n`,
         );
       }
@@ -409,7 +413,7 @@ function executarRetomada(
       esperar: () => {},
       lerDisco: () => ({ livreBytes: 50 * 1024 ** 3, livreGiB: 50, totalGiB: 100 }),
       memoriaTotal: () => 8 * 1024 ** 3,
-      gravarArquivoAtomico,
+      gravarArquivoAtomico: ctx.gravarArquivoAtomico,
       gravarEstado: (valor, opcoes) => {
         if (observarEstado) observarEstado(valor);
         gravarEstado(valor, opcoes);
@@ -1441,12 +1445,12 @@ describe("agendador com estágio final", () => {
   it("preserva a troca para transição interrompida antes do agendador", () => {
     for (const firewallPendente of [false, true]) {
       const { raiz, caminhos } = prepararRaiz();
+      const par = criarParAtivo(raiz, { subcomandos: ["atualizar automatico"] });
       const configuracao = configuracaoRetomada();
       gravarAmbienteProxy(caminhos, configuracao);
-      const { ctx } = criarCtx(raiz, {});
-      const cronFinal =
-        "30 4 * * * root /opt/frequenciapp-executor/atual/frequenciapp-manutencao atualizar automatico\n";
-      escrever(caminhos.cronFrequenciapp, cronFinal, 0o644);
+      agendador.executar(criarCtx(raiz, { par, estagioCron: "final" }).ctx);
+      const cronFinal = lerCron(raiz);
+      const { ctx } = criarCtx(raiz, { par });
       const estado = estadoConcluido(configuracao, {
         preflightCron: "final",
         agendadorCron: "final",
@@ -1501,6 +1505,91 @@ describe("agendador com estágio final", () => {
       assert.equal(agendador.estagioCronPublicado(ctx), "transicao");
     }
   });
+
+  for (const [caso, recusa, consultasEsperadas] of [
+    ["pendência no preflight", /atualização em curso ou pendente/, [1]],
+    ["pendência após o preflight", /atualização em curso ou pendente/, [1, 1]],
+    ["situação inconclusiva", /não confirmou a situação do par ativo/, [1]],
+    ["par ausente", /Não há par ativo/, []],
+    ["trava ausente", /trava do par ativo está ausente/, []],
+    ["par livre", null, [1, 1]],
+  ]) {
+    it(`confere o executor ao retirar o cron final: ${caso}`, () => {
+      const { raiz, caminhos } = prepararRaiz();
+      const par = criarParAtivo(raiz, { subcomandos: ["atualizar automatico"] });
+      const configuracao = configuracaoRetomada();
+      gravarAmbienteProxy(caminhos, configuracao);
+      agendador.executar(criarCtx(raiz, { par, estagioCron: "final" }).ctx);
+      if (caso === "par ausente") fs.unlinkSync(par.caminhos.atual);
+      if (caso === "trava ausente") fs.unlinkSync(par.caminhoTrava);
+
+      const recibo = path.join(caminhos.estadoDir, "cron-anterior.txt");
+      escrever(recibo, "# cópia anterior\n");
+      const arquivos = [
+        caminhos.cronFrequenciapp,
+        path.join(raiz, "etc/logrotate.d/frequenciapp"),
+        recibo,
+      ];
+      const anteriores = arquivos.map((arquivo) => fs.readFileSync(arquivo));
+      const { ctx } = criarCtx(raiz, { par });
+      const consultas = [];
+      const escritas = [];
+      const estadoDaTrava = () => spawnSync("flock", ["-n", par.caminhoTrava, "true"]).status;
+      let pendente = caso === "pendência no preflight";
+      const executar = ctx.executar;
+      ctx.executar = (comando, argumentos, opcoes) => {
+        const resultado = executar(comando, argumentos, opcoes);
+        if (comando !== par.binario || argumentos[0] !== "situacao") return resultado;
+        consultas.push(estadoDaTrava());
+        const situacao = JSON.parse(resultado.stdout);
+        if (caso === "situação inconclusiva") delete situacao.dados.config;
+        if (pendente) situacao.dados.atualizacaoBloqueada = { estado: "bloqueada" };
+        return ok(JSON.stringify(situacao));
+      };
+      ctx.gravarArquivoAtomico = (arquivo, dados, opcoes) => {
+        if (arquivos.includes(arquivo)) escritas.push(estadoDaTrava());
+        return gravarArquivoAtomico(arquivo, dados, opcoes);
+      };
+
+      let gravacoes = 0;
+      const estado = estadoConcluido(configuracao, {
+        preflightCron: "final",
+        agendadorCron: "final",
+      });
+      const { documento } = executarRetomada(raiz, configuracao, estado, ctx, {
+        retomar: false,
+        desdeEtapa: "agendador",
+        estagioCron: "transicao",
+        origemEstagio: "flag",
+        observarEstado: () => gravacoes++,
+        depoisDeGravar: () => {
+          if (caso === "pendência após o preflight") pendente = true;
+        },
+      });
+
+      if (!recusa) {
+        assert.equal(documento.ok, true, JSON.stringify(documento.erros));
+        assert.equal(agendador.estagioCronPublicado(ctx), "transicao");
+        assert.deepEqual(escritas, [1, 1, 1], "os três arquivos são publicados sob a trava Go");
+        assert.deepEqual(fs.readFileSync(recibo), anteriores[0]);
+      } else {
+        assert.equal(documento.ok, false, "sem prova de manutenção livre, a agenda não muda");
+        assert.match(documento.erros[0].mensagem, recusa);
+        assert.equal(gravacoes === 0, caso !== "pendência após o preflight");
+        assert.deepEqual(escritas, []);
+        assert.deepEqual(
+          arquivos.map((arquivo) => fs.readFileSync(arquivo)),
+          anteriores,
+        );
+      }
+      assert.deepEqual(consultas, consultasEsperadas);
+      if (caso === "trava ausente") {
+        assert.equal(fs.existsSync(par.caminhoTrava), false, "não se cria uma trava substituta");
+      } else {
+        assert.equal(estadoDaTrava(), 0, "a trava volta a ficar disponível");
+      }
+    });
+  }
 
   it("grava a escolha final aceita antes das primeiras revalidações e escritas", () => {
     const { raiz, caminhos } = prepararRaiz();

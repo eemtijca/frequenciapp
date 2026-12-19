@@ -14,7 +14,11 @@ import {
   sobRaiz,
 } from "./contexto.mjs";
 import { CAMINHO_CRON, iniciadorCron, metadadosCronValidos, observarCron } from "./cron-host.mjs";
-import { caminhosExecutor, verificarExecutorAtivoBackup } from "../manutencao-executor.mjs";
+import {
+  caminhosExecutor,
+  protegerRetiradaDoCronFinal,
+  verificarExecutorAtivoBackup,
+} from "../manutencao-executor.mjs";
 import { erroValidacao } from "../json.mjs";
 import { rotinasPrevistas } from "./ambiente.mjs";
 
@@ -482,6 +486,8 @@ export function validarPreflightAgendador(ctx, opcoes = {}) {
   if (estagio === "final") {
     const executor = verificarExecutorAtivoBackup(ctx, { exigirAutomatico: true });
     validarPoliticaFinal(ctx, executor);
+  } else if (estagio === "transicao" && estagioCronPublicado(ctx) === "final") {
+    protegerRetiradaDoCronFinal(ctx);
   }
 }
 
@@ -1248,6 +1254,35 @@ function conteudoLogrotate(ctx, rotinas) {
   return `${alvos.join("\n")} {\n    weekly\n    rotate 12\n    compress\n    delaycompress\n    missingok\n    notifempty\n    copytruncate\n}\n`;
 }
 
+function publicarCron(ctx, caminhoCron, anteriorCron, conteudoCron, rotinas) {
+  const caminhoLogrotate = sobRaiz(ctx.raiz, DIRETORIO_LOGROTATE);
+  validarDiretorioGerenciado(path.dirname(caminhoLogrotate));
+  lerArquivoGerenciado(caminhoLogrotate);
+  if (anteriorCron && !anteriorCron.equals(Buffer.from(conteudoCron))) {
+    const recibo = path.join(ctx.caminhos.estadoDir, "cron-anterior.txt");
+    validarDiretorioGerenciado(path.dirname(recibo));
+    lerArquivoGerenciado(recibo);
+    garantirDiretorio(ctx.caminhos.estadoDir, 0o700);
+    ctx.gravarArquivoAtomico(recibo, anteriorCron, { modo: 0o600, sincronizacaoEstrita: true });
+  }
+
+  const alterouLogrotate = gravarSeMudou(ctx, caminhoLogrotate, conteudoLogrotate(ctx, rotinas));
+  try {
+    const alterouCron = gravarSeMudou(ctx, caminhoCron, conteudoCron);
+    return { alterouCron, alterouLogrotate };
+  } catch {
+    // Uma falha de sincronização pode vir depois do rename.
+    throw falha(
+      "E_VALIDACAO",
+      "Não foi possível confirmar a publicação do cron; o arquivo pode já ter sido trocado.",
+      {
+        dica: "Confira o destino e a cópia cron-anterior.txt (quando disponível) antes de repetir. Nenhum timer ou serviço antigo foi alterado.",
+        documentacao: "docs/instalador.md#agendador",
+      },
+    );
+  }
+}
+
 export function executar(ctx) {
   const estagio = estagioCronDeclarado(ctx);
   if (estagio === "par-ativo") validarEstagioLaboratorio(ctx);
@@ -1289,32 +1324,11 @@ export function executar(ctx) {
   const executor = validarDestino(ctx, conteudoCron, rotinas, estagio);
   validarDiretorioGerenciado(path.dirname(caminhoCron));
   const { bytes: anteriorCron } = lerArquivoGerenciado(caminhoCron);
-  const caminhoLogrotate = sobRaiz(ctx.raiz, DIRETORIO_LOGROTATE);
-  validarDiretorioGerenciado(path.dirname(caminhoLogrotate));
-  lerArquivoGerenciado(caminhoLogrotate);
-  if (anteriorCron && !anteriorCron.equals(Buffer.from(conteudoCron))) {
-    const recibo = path.join(ctx.caminhos.estadoDir, "cron-anterior.txt");
-    validarDiretorioGerenciado(path.dirname(recibo));
-    lerArquivoGerenciado(recibo);
-    garantirDiretorio(ctx.caminhos.estadoDir, 0o700);
-    ctx.gravarArquivoAtomico(recibo, anteriorCron, { modo: 0o600, sincronizacaoEstrita: true });
-  }
-
-  const alterouLogrotate = gravarSeMudou(ctx, caminhoLogrotate, conteudoLogrotate(ctx, rotinas));
-  let alterouCron;
-  try {
-    alterouCron = gravarSeMudou(ctx, caminhoCron, conteudoCron);
-  } catch {
-    // Uma falha de sincronização pode vir depois do rename.
-    throw falha(
-      "E_VALIDACAO",
-      "Não foi possível confirmar a publicação do cron; o arquivo pode já ter sido trocado.",
-      {
-        dica: "Confira o destino e a cópia cron-anterior.txt (quando disponível) antes de repetir. Nenhum timer ou serviço antigo foi alterado.",
-        documentacao: "docs/instalador.md#agendador",
-      },
-    );
-  }
+  const publicar = () => publicarCron(ctx, caminhoCron, anteriorCron, conteudoCron, rotinas);
+  const { alterouCron, alterouLogrotate } =
+    estagio === "transicao" && cronPublicaAtualizadorAutomatico(anteriorCron)
+      ? protegerRetiradaDoCronFinal(ctx, publicar)
+      : publicar();
   const alterou = alterouCron || alterouLogrotate;
   const acoes = [
     acao(

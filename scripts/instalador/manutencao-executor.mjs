@@ -1856,13 +1856,7 @@ function executarCandidato(ctx, binario, argumentos) {
   return corpo;
 }
 
-function validarParCandidato(
-  ctx,
-  binario,
-  configCaminho,
-  revisao,
-  { exigirAutomatico = false } = {},
-) {
+function validarVersaoPar(ctx, binario, revisao, exigirAutomatico) {
   exigirArquivoRegular(binario, "O binário candidato do executor", { executavel: true });
   const versao = executarCandidato(ctx, binario, ["versao", "--json"]);
   if (revisao && versao?.dados?.revisao !== revisao) {
@@ -1887,6 +1881,17 @@ function validarParCandidato(
       "Publique um par novo que inclua a aplicação e a automação da atualização.",
     );
   }
+  return versao;
+}
+
+function validarParCandidato(
+  ctx,
+  binario,
+  configCaminho,
+  revisao,
+  { exigirAutomatico = false } = {},
+) {
+  const versao = validarVersaoPar(ctx, binario, revisao, exigirAutomatico);
   executarCandidato(ctx, binario, ["validar-config", "--config", configCaminho, "--json"]);
   const situacao = executarCandidato(ctx, binario, [
     "situacao",
@@ -2564,6 +2569,47 @@ function adquirirTravaManutencao(ctx, caminho, anterior) {
       "Não foi possível abrir ou reconferir a trava de manutenção.",
       "Confira o diretório da trava e a permissão da conta de manutenção.",
     );
+  }
+}
+
+export function protegerRetiradaDoCronFinal(ctx, publicar) {
+  const dica = "Confira o par ativo e conclua a manutenção antes de trocar a agenda.";
+  const par = lerParAtivo(ctx);
+  if (!par) throw erroExecutor("Não há par ativo para conferir a retirada do cron final.", dica);
+  const cfg = validarConfiguracaoManutencao(par.configuracao);
+  verificarCaminhosDoEstado(ctx, cfg);
+  const identidade = identidadeTrava(cfg.caminhoTrava);
+  if (!identidade) throw erroExecutor("A trava do par ativo está ausente.", dica);
+  const trava = adquirirTravaManutencao(ctx, cfg.caminhoTrava, identidade);
+  try {
+    const atual = lerParAtivo(ctx);
+    if (
+      atual?.versaoId !== par.versaoId ||
+      serializarJson(atual.manifesto) !== serializarJson(par.manifesto)
+    ) {
+      throw erroExecutor("O par ativo mudou durante a verificação para trocar a agenda.", dica);
+    }
+    diretorioCustodiado(ctx, cfg.diretorioEstado, { privado: true });
+    validarVersaoPar(ctx, par.binarioCaminho, par.manifesto.revisao, true);
+    const { dados } = executarCandidato(ctx, par.binarioCaminho, [
+      "situacao",
+      "--config",
+      par.configCaminho,
+      "--json",
+    ]);
+    if (dados?.config !== par.configCaminho) {
+      throw erroExecutor("O executor não confirmou a situação do par ativo.", dica);
+    }
+    if (Object.hasOwn(dados, "atualizacaoBloqueada") || Object.hasOwn(dados, "pendencia")) {
+      throw erroExecutor(
+        "Há uma atualização em curso ou pendente; a agenda não foi trocada.",
+        dica,
+      );
+    }
+    trava.verificar?.();
+    return publicar?.();
+  } finally {
+    trava.liberar();
   }
 }
 
