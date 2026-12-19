@@ -57,8 +57,8 @@ especialmente a [ADR-064](064-auto-hospedagem-servidor.md), a
   ID sem recibo conclusivo da tentativa mantém o bloqueio.
 - O estado bloqueado é reconciliado por `atualizar conciliar`, que exige
   quiescência, backup e configuração íntegros, compara a instância do alvo sem
-  depender do relógio de parede, revalida as evidências depois da confirmação e
-  reconhece os destinos `abortada_sem_efeito`, `aplicada_confirmada` e
+  depender do relógio de parede, revalida as evidências após o `SIM` na mesma
+  execução interativa e reconhece `abortada_sem_efeito`, `aplicada_confirmada` e
   `recuperada`. A recuperação sob bloqueio é vinculada à transação do journal,
   exige escritores drenados e anexa eventos sem apagar o registro. A promoção
   manual do banco restaurado para o banco vivo segue o runbook do módulo e não

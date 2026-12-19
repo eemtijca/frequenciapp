@@ -77,6 +77,7 @@ const DOCUMENTOS_COM_LINKS = [
   "docs/restauracao-legado.md",
   "docs/controlador-manutencao.md",
   "docs/auto-hospedagem.md",
+  "docs/observabilidade.md",
   "docs/dropbox-retencao.md",
   "docs/README.md",
 ];
@@ -136,6 +137,35 @@ describe("documentação de manutenção", () => {
     expect(await ler("docs/backup-servidor.md")).toContain(
       "../manutencao/README.md#restaurar-em-produção-manual",
     );
+  });
+
+  it("fixa a configuração nas chamadas da promoção e confirma a conciliação no terminal", async () => {
+    const modulo = await ler("manutencao/README.md");
+    const trecho = modulo.split("\n### Restaurar em produção (manual)\n")[1] ?? "";
+    const procedimento = normalizar(trecho.split(/\n#{1,3}\s/)[0] ?? "");
+    const chamadas = [
+      ...procedimento.matchAll(
+        /`((?:([^`\s]+) )?(situacao|verificar|backup|restaurar|atualizar conciliar) --[^`]+)`/g,
+      ),
+    ];
+    expect([...new Set(chamadas.map((chamada) => chamada[3]))].sort()).toEqual([
+      "atualizar conciliar",
+      "backup",
+      "restaurar",
+      "situacao",
+      "verificar",
+    ]);
+    for (const [, comando, executavel] of chamadas) {
+      expect(executavel, comando).toBe("frequenciapp-manutencao");
+      const configs = [...(comando ?? "").matchAll(/\s--config\s+(\S+)/g)];
+      expect(
+        configs.map((config) => config[1]),
+        comando,
+      ).toEqual(["CAMINHO"]);
+    }
+    const conciliar = chamadas.filter((chamada) => chamada[3] === "atualizar conciliar");
+    expect(conciliar).toHaveLength(1);
+    expect(conciliar[0]?.[1]).not.toMatch(/\s--(?:confirmar|json)(?:\s|$)/);
   });
 
   it("resolve arquivo e seção de cada link relativo a partir da origem", async () => {

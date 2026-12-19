@@ -592,6 +592,18 @@ com manifesto `.json`, evidência de origem e confirmação próprios. Conjuntos
 produtor legado seguem a
 [restauração do backup legado](../docs/restauracao-legado.md).
 
+Fixe o par ativo para toda a janela. Nos comandos a seguir,
+`frequenciapp-manutencao` representa o caminho absoluto do binário da geração
+conferida, e `CAMINHO`, o caminho absoluto do `manutencao.json` dessa mesma
+geração. Use ambos em todas as chamadas, inclusive nas leituras. Sem
+`--config`, a CLI usa o arquivo ao lado do executável real, que pode não ser
+o arquivo autorizado. Não troque de geração nem de configuração durante a
+operação.
+
+Para cada chamada em `--json`, só prossiga com código de saída zero e
+`ok=true`. Falhas podem informar `dados.conjunto` ou `dados.scratch` para
+diagnóstico; não use esses valores como resultado confirmado.
+
 #### Suspender gatilhos e drenar escritores
 
 Faça esta preparação antes de qualquer backup de recuperação, restauração ou
@@ -603,41 +615,52 @@ troca de nomes, nos dois ramos:
    também qualquer entrada manual ou script que possa iniciar `app`, `worker`
    ou `backup-planilhas`; o backup de planilhas depende do serviço `app` e pode
    religá-lo. Não confie apenas em `docker compose stop`.
-2. Drene as execuções já iniciadas e comprove o término de qualquer backup,
-   atualização, restauração, tarefa `frequenciapp-migrador-<id>` e subida
-   pendente. Consulte `situacao --json`; se houver `pendencia`, bloqueio sem
-   prova de término, trava ocupada ou fase de subida sem recibo conclusivo,
-   pare e não prossiga. Para subida em voo, aceite somente contêiner novo com
-   partida posterior à intenção ou recibo conclusivo da tentativa; reinício do
-   mesmo ID sem recibo não prova o término.
+2. Leia `frequenciapp-manutencao situacao --config CAMINHO --json`. Exija
+   `ok=true` e ausência de `dados.pendencia`. Se `dados.atualizacaoBloqueada`
+   existir, confira `transacao`, `backup` e `registro`; bloqueio sem ID ou com
+   registro inconclusivo impede a operação, não autoriza o ramo comum.
 3. Pare o `app`, o `worker` quando existir e o `backup-planilhas` quando
    estiver em execução, e mantenha-os parados. Suspenda o tráfego no proxy ou
-   deixe-o sem encaminhar ao app. Confirme no banco que não há sessão aberta
-   no banco vivo nem transação ativa, DDL ativa ou trava de DDL; o comando de
-   recuperação sob bloqueio repete essa prova e recusa com escritores ativos.
-4. Não deixe nenhuma entrada religar os serviços durante a troca e a validação.
-   Só reative tráfego e gatilhos depois de conferir saúde, OID e ledger e, no
-   ramo bloqueado, de concluir a conciliação.
+   deixe-o sem encaminhar ao app. Drene todas as execuções já disparadas,
+   inclusive backup, retenção, atualização e restauração. Preserve os
+   contêineres e demais provas da tentativa. Confira separadamente a trava,
+   a tarefa `frequenciapp-migrador-<id>` e qualquer subida despachada:
+   `situacao` não comprova o término desses trabalhos nem que a trava esteja
+   livre. Se o despacho do migrador for incerto, a ausência da tarefa não
+   prova término.
+4. Para uma subida pendente, confirme o serviço, o projeto e a imagem da
+   tentativa. No serviço pendente, exige-se recibo conclusivo com `status=0`
+   da mesma transação, fase, tentativa e serviço, ou contêiner distinto dos
+   IDs capturados antes do despacho, iniciado depois da intenção. Não recrie
+   manualmente uma instância para produzir essa prova. Reinício do mesmo ID
+   sem recibo não basta. Sem prova ou com a trava ocupada, pare.
+5. Confirme no banco que não há sessão aberta no vivo nem transação ativa,
+   DDL ativa ou trava de DDL. O comando de recuperação repete a verificação
+   sob sua trava e recusa escritores ativos. A trava da CLI termina com cada
+   comando; mantenha as entradas suspensas entre as chamadas e durante a
+   troca, a validação e a decisão de liberação. Repita a leitura de situação
+   do passo 2 após a drenagem para confirmar o ramo e o ID efetivos.
 
 #### Ramo comum (sem bloqueio)
 
-Use quando `situacao --json` não mostra `atualizacaoBloqueada` nem pendência
-incerta. Há uma única chamada de `restaurar` neste ramo.
+Use quando a leitura da situação foi bem-sucedida e não mostra bloqueio nem
+pendência. Há uma única chamada de `restaurar` neste ramo.
 
 1. Escolha explicitamente o conjunto alvo `ALVO` e registre o nome e a origem
    `local` ou `remoto`; não o selecione apenas pelo mais recente. Para origem
-   local, rode `verificar --conjunto ALVO --json` (sem `--remoto`, que só faz
-   sentido na origem remota) e confirme a evidência
+   local, rode `frequenciapp-manutencao verificar --conjunto ALVO --config CAMINHO --json`
+   (sem `--remoto`, que só faz sentido na origem remota) e confirme a evidência
    `diretorioEstado/conjuntos/ALVO.origem.json`. O destino remoto pode nem
    estar configurado nesse caminho. Para origem remota, preserve o manifesto
    espelho `diretorioBackup/ALVO.json`, a evidência de origem e a confirmação
    local `diretorioEstado/conjuntos/ALVO.confirmacao.json`; rode
-   `verificar --conjunto ALVO --remoto --json`, lembrando que essa verificação
-   não substitui os três arquivos locais exigidos por
-   `restaurar --origem remoto`.
-2. Gere um backup novo do banco vivo com `backup --config CAMINHO --json` e
-   anote `dados.conjunto` como backup de segurança (`CONJUNTO_SEGURANCA`),
-   separado de `ALVO`.
+   `frequenciapp-manutencao verificar --conjunto ALVO --remoto --config CAMINHO --json`,
+   sem tratar essa verificação como substituta dos três arquivos locais
+   exigidos pela restauração remota.
+2. Gere um backup novo do banco vivo com
+   `frequenciapp-manutencao backup --config CAMINHO --json` e anote
+   `dados.conjunto` como backup de segurança (`CONJUNTO_SEGURANCA`), separado de
+   `ALVO`.
 3. Faça a única restauração do ramo em banco scratch novo, com a origem
    escolhida e `--confirmar`:
    - origem local:
@@ -650,14 +673,14 @@ incerta. Há uma única chamada de `restaurar` neste ramo.
 
 #### Ramo bloqueado (transação registrada)
 
-Use quando `situacao --json` mostra `atualizacaoBloqueada` com `transacao` e
-`backup`. O journal fica inteiro do início ao fim e só `atualizar conciliar` o
-encerra; não edite, apague ou substitua o registro. Há uma única chamada de
-`restaurar` neste ramo.
+Use quando a leitura da situação mostra `dados.atualizacaoBloqueada` com ID e
+conjunto pré-atualização identificados. O journal fica inteiro do início ao fim
+e só `atualizar conciliar` o encerra; não edite, apague ou substitua o registro.
+Há uma única chamada de `restaurar` neste ramo.
 
 1. Exija ordem explícita que nomeie o ID em
-   `atualizacaoBloqueada.transacao`. Sem autorização para o ID, não execute o
-   backup de recuperação nem a restauração.
+   `dados.atualizacaoBloqueada.transacao`. Sem autorização para o ID, não
+   execute o backup de recuperação nem a restauração.
 2. Faça a preparação acima de suspender gatilhos e drenar escritores antes de
    qualquer backup de recuperação; o comando de recuperação revalida
    escritores drenados sob a trava.
@@ -665,13 +688,15 @@ encerra; não edite, apague ou substitua o registro. Há uma única chamada de
    `frequenciapp-manutencao backup --recuperacao --transacao ID --confirmar --config CAMINHO --json`.
    Anote `dados.conjunto` como `CONJUNTO_RECUPERACAO`, separado do alvo.
 4. Escolha `ALVO` explicitamente entre o conjunto pré-atualização registrado
-   em `atualizacaoBloqueada.backup` e `CONJUNTO_RECUPERACAO`; nunca selecione
-   pelo conjunto mais recente. A conciliação aceita somente esses dois
-   vínculos. Confira o alvo conforme a origem `local` ou `remoto` como no ramo
-   comum.
+   em `dados.atualizacaoBloqueada.backup` e `CONJUNTO_RECUPERACAO`; nunca
+   selecione pelo conjunto mais recente. A conciliação aceita somente esses
+   dois vínculos. Confira o alvo conforme a origem `local` ou `remoto` como
+   no ramo comum.
 5. Faça a única restauração do ramo em banco scratch novo, usando o mesmo ID
    nas duas operações de recuperação:
    `frequenciapp-manutencao restaurar --conjunto ALVO --origem local|remoto --recuperacao --transacao ID --confirmar [--identidade ARQUIVO] --config CAMINHO --json`.
+   Substitua `local|remoto` pela origem escolhida; passe `--identidade` apenas
+   para a cópia em age, como no ramo comum.
    O evento `recuperacao_restauracao` guarda `bancoRestaurado` e
    `oidRestaurado` no registro bloqueado, sem apagar o journal. Não use o
    `restaurar` comum neste estado, que a CLI recusa por bloqueio.
@@ -690,19 +715,31 @@ efetivos do banco vivo:
 2. Confira o escopo restaurado: as contagens `dados.tabelas` e a
    `dados.tabelaTestemunha` contra o manifesto, no schema configurado (a v1
    cobre o schema `public`).
-3. Confira no banco scratch que os papéis de serviço usados pela aplicação e
-   pelo migrador conseguem conectar e operar o escopo restaurado. Se precisar
-   corrigir privilégio, faça-o somente dentro do scratch, sem dar `CONNECT`
-   no banco vivo ao papel isolado de restauração e sem transformá-lo em papel
-   de serviço.
+3. Prepare o scratch para ser o novo vivo antes da troca. O restaurador é o
+   dono inicial, a importação não reaplica os donos nem as permissões do dump,
+   e renomear não muda nenhuma dessas propriedades. Com um papel
+   administrativo, transfira a propriedade do banco ao papel de operação
+   previsto na instalação e ajuste no scratch os donos e acessos de schema,
+   tabelas, sequências e demais objetos. Confira os acessos efetivos do app,
+   worker quando esperado, migrador e backup, sem fazer escritas de teste.
+4. No OID a promover, confira o dono em `pg_database.datdba` e o `CONNECT`
+   efetivo com `has_database_privilege`. O restaurador não pode ser o dono
+   nem ter `CONNECT`, inclusive por `PUBLIC`; confira também a ausência de
+   `CONNECT` para `pg_database_owner`, como exige a CLI. Revogar apenas a
+   permissão explícita do restaurador não basta. Não amplie o papel isolado
+   nem altere os acessos no OID anterior. Sem comprovar o isolamento e os
+   acessos de serviço, não faça a troca.
 
 #### Troca de nomes no PostgreSQL
 
-Pare todos os serviços e confirme que não há conexão nem reconexão aos dois
-alvos. Execute a troca a partir do banco de controle `postgres` do serviço do
-banco efetivo, com um papel administrativo capaz de renomear os dois bancos
-(nunca use o papel isolado de restauração), e não a partir de sessão conectada
-ao vivo ou ao scratch.
+Antes da troca, confira também se é possível executar a partida sem escritas
+descrita abaixo, nas duas direções. Sem esse caminho, não promova o scratch.
+Mantenha os clientes parados e confirme que não há conexão nem reconexão aos
+dois alvos. Use o banco de controle `postgres` do serviço do banco efetivo,
+com um papel administrativo capaz de renomear os dois bancos, nunca o papel
+isolado de restauração nem uma sessão conectada ao vivo ou ao scratch. Envie
+o bloco inteiro pela entrada padrão ou por `psql -f`, em uma única invocação
+por sentido.
 
 1. Escolha o nome de segurança `<nomeBanco>-pre-restore-<AAAAMMDDTHHMMSS>`,
    dentro do limite de nomes do PostgreSQL, e confirme que ele não existe.
@@ -727,58 +764,76 @@ ao vivo ou ao scratch.
    estado real.
 4. Depois do commit, confirme em `pg_database` que o nome `nomeBanco` passou a
    ter `oidRestaurado` e que o banco anterior está no nome de segurança com
-   `oidAnterior`.
+   `oidAnterior`. Antes de subir serviços, confira novamente donos e acessos
+   no OID promovido, inclusive o isolamento do papel de restauração.
 
 #### Partida e validação
 
-Mantenha tráfego e gatilhos suspensos durante toda a validação. Antes de subir,
-confira as imagens, a configuração efetiva, os env-files, o estado e o ledger
-compatíveis:
+Mantenha tráfego e gatilhos suspensos durante toda a validação. As mesmas
+verificações valem na volta, usando `oidAnterior` e a pilha anterior em vez
+de `oidRestaurado` e da pilha escolhida para a promoção.
 
 1. Renderize o Compose efetivo com o mesmo projeto, os mesmos arquivos e os
-   mesmos env-files persistentes, sem overrides temporários. Confira que as
-   imagens de `app`, `worker` (quando esperado) e `backup-planilhas` são as
-   imagens exatas já instaladas (mesmo ID ou digest) e que `APP_IMAGEM`,
-   `APP_IMAGEM_BACKUP`, `COMMIT_SHA`, `estado.json` e o estado persistente
-   correspondem entre si; não faça `pull` nem `build` nessa partida.
-2. Confira que o serviço `app` recebe `MIGRAR_NA_PARTIDA` exatamente `false` no
-   Compose renderizado. O entrypoint migra por padrão; `MIGRAR_NA_PARTIDA=false`
-   desliga a migração automática, mas não desliga o bootstrap do
+   mesmos env-files persistentes. Antes da troca, registre as referências da
+   pilha que atende o OID anterior. Na partida, confira que as imagens de
+   `app`, `worker` (quando esperado) e `backup-planilhas` são as exatas do
+   extremo pretendido (ID ou digest) e que `APP_IMAGEM`, `APP_IMAGEM_BACKUP`,
+   `COMMIT_SHA` e o `estado.json` do lançador correspondem a ele. No ramo
+   bloqueado, use o extremo registrado compatível com o ledger e, se houver
+   subida pendente, com a fase da tentativa. Não faça `pull` nem `build`.
+2. Confira `MIGRAR_NA_PARTIDA=false` no Compose efetivo do `app`, a partir da
+   configuração persistente e sem depender de override temporário.
+   O entrypoint migra por padrão; essa variável não desliga o bootstrap do
    administrador: o entrypoint ainda executa `criar-admin.mjs --somente-criar`
    quando `ADMIN_EMAIL` e `ADMIN_SENHA` estão preenchidos. Na partida de
    validação, os dois precisam estar vazios no ambiente efetivo do contêiner,
    sem gravar essa alteração nos env-files persistentes.
-3. Confira o ledger do banco em uso: `_prisma_migrations` sem item iniciado e
-   não concluído, com nomes e checksums compatíveis com a revisão instalada e,
-   no ramo bloqueado, com o extremo pretendido (`LedgerAnterior` ou
-   `LedgerEsperado`).
-4. Suba o `app` e o `worker`, quando existirem, com os gatilhos e o tráfego
-   ainda suspensos. Faça somente verificações que não deixem escritas que se
-   perderiam na volta: saúde do contêiner e `/api/saude`, OID do banco em uso
-   igual a `oidRestaurado` e ledger compatível. Não faça login, chamada nem
-   outra escrita antes de decidir; essas escritas pertencem à operação normal
-   depois da liberação.
-5. No ramo bloqueado, depois de a saúde, o OID e o ledger conferirem, revise a
-   classificação antes de confirmar: em terminal o comando mostra o relatório
-   e pede `SIM`, e em modo máquina sem `--confirmar` a recusa traz a
-   classificação sem gravar o desfecho. Confirme com
-   `frequenciapp-manutencao atualizar conciliar --confirmar --config CAMINHO --json`
-   somente se a classificação for `recuperada` para a transação `ID` correta. A
-   CLI reconfere OID, ledger, quiescência e configuração depois da
-   confirmação. A mera volta ao banco anterior (`oidAnterior`) não encerra o
-   journal: sem a restauração vinculada e o OID restaurado em uso, o bloqueio
-   permanece.
-6. Só depois da validação e, se aplicável, da conciliação, reative o tráfego e
-   os gatilhos. Se a aplicação não responder ou divergir, pare os serviços,
-   mantenha tráfego e gatilhos suspensos e faça a volta antes de qualquer
-   liberação.
+3. No Compose com worker, fechar proxy e cron não interrompe a reconciliação
+   e as agendas que o worker inicia por conta própria. Só para a partida de
+   validação, renderize e confirme em `app` e `worker` os valores
+   `FILA_DRIVER=postgres`, `FILA_PLANILHA_TRANSPORTE=direto` e
+   `FILA_TRABALHOS_HABILITADA=false`. Passe esses valores apenas à invocação
+   de validação do Compose, mantendo os env-files e o estado persistentes.
+   Com esse driver o worker não consome nem registra ou remove agendas no
+   Redis; sua saúde ainda consulta o PostgreSQL. Não limpe filas nem dispense
+   o worker quando o perfil ou `workerEsperado` no journal o exigir. Se não
+   for possível comprovar saúde sem processamento, mantenha a janela fechada.
+4. Confira antes da partida que `_prisma_migrations` não tem item iniciado e
+   não concluído. Compare nomes e checksums com a revisão escolhida e, no
+   ramo bloqueado, com `ledgerAnterior` ou `ledgerEsperado`, conforme o
+   extremo. Suba apenas o app e o worker esperado com
+   `up -d --no-deps --no-build --pull never`.
+   Confira nos contêineres os valores efetivos de validação e as imagens.
+   Confira saúde do app e `/api/saude`, saúde do worker esperado, OID pela
+   conexão efetiva ao banco selecionado e ledger igual ao conferido antes da
+   partida. Não faça login, chamada nem outra escrita. Se houver divergência
+   na primeira partida, mantenha tráfego e gatilhos suspensos e siga a volta.
+5. No ramo bloqueado, com a promoção e a pilha de validação conferidas, rode
+   `frequenciapp-manutencao atualizar conciliar --config CAMINHO` em terminal
+   interativo. Responda `SIM` na mesma execução apenas para a classificação
+   `recuperada` e a transação `ID` esperada. A CLI revalida as evidências
+   após o `SIM`. Uma invocação antecipadamente confirmada não vincula o
+   aceite ao relatório de uma prévia anterior. Após saída zero, confira no
+   `diretorioEstado/estado-atualizacao.json` da mesma configuração que `id` é
+   `ID`, `estado` é `conciliada` e `decisao` é `recuperada`. Esse é o arquivo
+   do desfecho, não o caminho da transação em andamento, que pode ter sido
+   removido. Repita a leitura de situação do passo 2 da preparação e exija
+   ausência de bloqueio e pendência. Sem essas provas, mantenha a suspensão.
+
+Somente depois da validação e, quando exigida, da conciliação, recrie pelo
+Compose os serviços que receberam valores temporários, desta vez com o
+ambiente de operação. Confira ambiente efetivo, saúde, OID e ledger antes de
+reativar tráfego e gatilhos. Ao retomar os consumidores, novos efeitos já
+podem ocorrer mesmo com o proxy fechado. Em falha nessa etapa, preserve ambos
+os bancos e verifique se houve escritas antes de decidir outra volta; renomear
+não desfaz esses efeitos.
 
 #### Volta da troca e preservação
 
-Se a aplicação falhar ou divergir na partida, pare `app`, `worker` e qualquer
-escritor, confirme que não há conexões aos dois bancos e faça a volta em uma
-única transação a partir do banco de controle `postgres`, com
-`ON_ERROR_STOP=1` e nomes e OIDs conferidos:
+Se a pilha falhar ou divergir na partida de validação, pare `app`, `worker` e
+qualquer escritor. Confirme que não há conexões nem reconexões aos dois bancos
+e faça a volta em uma única transação a partir do banco de controle `postgres`,
+com `ON_ERROR_STOP=1` e nomes e OIDs conferidos:
 
 ```sql
 BEGIN;
@@ -793,8 +848,13 @@ confirme os OIDs em `pg_database` antes e depois. Se a volta falhar ou o commit
 for incerto, inspecione nomes e OIDs antes de repetir ou de decidir outra
 transação; preserve os dois bancos em qualquer hipótese. Depois da volta, o
 banco antigo volta ao nome vivo e o banco restaurado fica preservado no nome
-de falha. No ramo bloqueado, a volta ao OID anterior não encerra o journal:
-mantenha o bloqueio e trate o motivo com nova revisão e conciliação.
+de falha. Reponha a configuração persistente e as referências de imagem da
+pilha anterior, sem editar o journal, e aplique a mesma partida de validação
+sem escritas com `oidAnterior`. No ramo comum, siga a etapa de liberação
+acima: recrie os serviços que receberam valores temporários com o ambiente
+anterior e confira saúde, OID e ledger antes de reabrir. No ramo bloqueado,
+a volta ao OID anterior não encerra o journal; mantenha tráfego e gatilhos
+suspensos e reavalie o motivo pela conciliação.
 
 O banco anterior nunca é descartado automaticamente. Depois de conferir a
 aplicação e o ledger, remova-o apenas por decisão administrativa registrada.
