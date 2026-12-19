@@ -142,27 +142,33 @@ journal antes de qualquer troca, revalida as imagens preparadas e a
 configuração renderizada, usa uma tarefa avulsa de migração quando há
 migrações novas e sobe app e worker esperado com `--no-build --pull never`,
 registrando a fase de subida antes de cada `up` de app, worker e rollback,
-com o serviço e as instâncias existentes antes do despacho. Erro sem desfecho
-observado ou saída não zero do cliente mantém a fase em voo e bloqueia; o
-rollback imediato só ocorre quando o processo não foi despachado e o migrador
-e o candidato não iniciaram. A saída do cliente não prova o resultado no
-daemon. Após a migração ter iniciado não há rollback: backup, referência
-persistente e journal são preservados. A prova de término admitida na
-recuperação exige um ID de contêiner novo e partida posterior à intenção.
-Reinício do mesmo ID não resolve um `up` sem desfecho. A prova fica no journal
-como `subida_encerrada`. Falha antes do início faz
-rollback comprovado de imagem, saúde, ledger e configuração persistente; falha
-depois do início bloqueia com `estado_incerto` sem rollback e preserva backup e
-journal. `atualizar automatico` é o comando do cron, respeita `habilitada`,
+com o serviço, a tentativa e as instâncias existentes antes do despacho. O
+comando de subida grava um recibo privado e durável por tentativa com o status
+do término; só status zero comprova a conclusão. Erro sem desfecho observado ou
+saída não zero do cliente mantém a fase em voo e bloqueia; o rollback imediato
+só ocorre quando o processo não foi despachado e o migrador e o candidato não
+iniciaram. A saída do cliente não prova o resultado no daemon. Após a migração
+ter iniciado não há rollback: backup, referência persistente e journal são
+preservados. A prova de término admitida na recuperação exige um ID de
+contêiner novo e partida posterior à intenção, ou o recibo conclusivo da
+tentativa quando o `up` reutilizar o contêiner anterior. Reinício do mesmo ID
+sem recibo não resolve um `up` sem desfecho. A prova fica no journal como
+`subida_encerrada`. Falha antes do início faz rollback comprovado de imagem,
+saúde, ledger e configuração persistente; falha depois do início bloqueia com
+`estado_incerto` sem rollback e preserva backup e journal.
+`atualizar automatico` é o comando do cron, respeita `habilitada`,
 `permitirMigracoes`, qualificação, manutenção desatualizada e bloqueio, nunca
 qualifica sozinho e retém ancestralidade ou intervalo não comprovado antes de
 qualquer `fetch`, sem preparar outra ponta. `atualizar conciliar` exige
 `MIGRAR_NA_PARTIDA=false` no Compose efetivo e só libera depois de demonstrar
 ausência de tarefa ou migração em andamento, ledger concluído, banco
 quiescente, backup íntegro, configuração persistente coerente e classificação
-fechada; em subida despachada, exige que a partida comprovada esteja saudável
-e já estivesse em execução quando o banco foi conferido. Só grava a prova e o resultado depois de
-`--confirmar` ou `SIM`. `recuperada` exige o backup de recuperação conferido antes do
+fechada; em subida despachada, compara `(ID, StartedAt)` antes e depois das
+consultas ao banco, sem relógio de parede, e exige a mesma partida saudável
+com prova posterior à intenção ou recibo conclusivo. Depois de `SIM`, revalida
+ledger, quiescência, configuração e a instância usada na decisão antes de
+gravar; só grava a prova e o resultado depois de `--confirmar` ou `SIM`.
+`recuperada` exige o backup de recuperação conferido antes do
 evento de restauração e a restauração vinculada ao conjunto pré-atualização ou
 ao backup autorizado, com o hash real, o membro e o banco restaurado em uso no
 OID observado; a dispensa de dump local por origem remota vale só nesse fluxo.

@@ -164,8 +164,11 @@ Cria backup verificado, grava o journal, usa a tarefa avulsa
 `--no-build --pull never` e confere imagem, saúde, worker esperado e ledger.
 A referência persistente de `APP_IMAGEM` e `APP_IMAGEM_BACKUP` é atualizada
 nos env-files e no `estado.json` do lançador. O journal registra a intenção de
-subida de app, worker e rollback com as instâncias anteriores ao despacho. Um
-erro sem desfecho observado ou a saída não zero do cliente mantém a fase em
+subida de app, worker e rollback com o serviço, a tentativa e as instâncias
+anteriores ao despacho. O comando de subida grava um recibo privado e durável
+por tentativa com o status do término; status zero comprova a conclusão e
+recibo ausente, inválido ou com status diferente de zero não libera a retomada.
+Um erro sem desfecho observado ou a saída não zero do cliente mantém a fase em
 voo e bloqueia; rollback só acontece quando o processo comprovadamente não foi
 despachado e nem o migrador nem o candidato iniciaram. Depois de a migração
 ter iniciado, nenhuma falha sobe a imagem anterior: backup, referência
@@ -215,13 +218,17 @@ com imagem, worker, ledger e configuração persistente compatíveis; restore s�
 em scratch, backup posterior ao restore, conjunto não autorizado ou evidência
 divergente mantém o bloqueio. Fases de subida e rollback em voo mantêm o
 bloqueio até a prova de término em um contêiner com ID não capturado antes do
-despacho e início posterior à intenção. O mesmo ID com uma nova partida não
-comprova o término do `up`. Na conciliação, a partida usada como prova
-deve estar saudável e preceder a conferência do banco. A prova fica preservada
-no journal como `subida_encerrada`. A classificação, as evidências e a prova só são gravadas
-depois de `--confirmar` ou `SIM`; recusa por confirmação ausente não altera o
-registro. A ausência de tarefa migradora só deixa de manter
-`migracao_em_andamento` quando o journal comprova `migradorNaoDespachado`. Os
+despacho e início posterior à intenção, ou até o recibo conclusivo da
+tentativa quando o `up` reutiliza o contêiner anterior. O mesmo ID com uma nova
+partida sem recibo não comprova o término do `up`. Na conciliação, o comando
+compara `(ID, StartedAt)` antes e depois das consultas ao banco, sem relógio de
+parede, e exige a mesma partida saudável na decisão. Depois de `SIM`, revalida
+ledger, quiescência, configuração e a instância usada na decisão antes de
+gravar. A prova fica preservada no journal como `subida_encerrada`. A
+classificação, as evidências e a prova só são gravadas depois de `--confirmar`
+ou `SIM`; recusa por confirmação ausente não altera o registro. A ausência de
+tarefa migradora só deixa de manter `migracao_em_andamento` quando o journal
+comprova `migradorNaoDespachado`. Os
 comandos de recuperação só atuam para a transação bloqueada, com
 escritores drenados, revalidam o bloqueio sob a trava e anexam eventos ao
 registro sem apagar o journal; `backup`, `restaurar` e `confirmar-remoto`
