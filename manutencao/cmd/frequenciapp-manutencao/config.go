@@ -32,6 +32,7 @@ type config struct {
 	CaminhoTrava       string            `json:"caminhoTrava"`
 	Cifra              cifraConfig       `json:"cifra"`
 	Atualizacao        atualizacaoConfig `json:"atualizacao"`
+	MontagemBackup     *montagemBackup   `json:"montagemBackup,omitempty"`
 
 	arquivosComposeResolvidos []string
 	caminhoConfig             string
@@ -110,7 +111,7 @@ func carregarConfig(caminho string) (*config, error) {
 	if err := json.Unmarshal(dados, &cru); err != nil {
 		return nil, novaFalha(codigoUso, "configuracao_invalida", "A configuração não é um objeto JSON válido.")
 	}
-	if err := exigirConjuntoChaves(cru, chavesConfig); err != nil {
+	if err := exigirConjuntoChaves(cru, chavesConfig, "montagemBackup"); err != nil {
 		return nil, err
 	}
 	if err := validarChavesObjeto(cru["cifra"], []string{"tipo", "destinatario"}, []string{"arquivoChavePublica"}, "cifra"); err != nil {
@@ -118,6 +119,11 @@ func carregarConfig(caminho string) (*config, error) {
 	}
 	if err := validarChavesObjeto(cru["atualizacao"], []string{"habilitada", "canal", "release", "referenciaMain", "permitirMigracoes", "imagem"}, nil, "atualizacao"); err != nil {
 		return nil, err
+	}
+	if bruto, existe := cru["montagemBackup"]; existe {
+		if err := validarChavesObjeto(bruto, []string{"diretorio", "uuid"}, nil, "montagemBackup"); err != nil {
+			return nil, err
+		}
 	}
 	var c config
 	dec := json.NewDecoder(bytes.NewReader(dados))
@@ -132,13 +138,16 @@ func carregarConfig(caminho string) (*config, error) {
 	return &c, nil
 }
 
-func exigirConjuntoChaves(cru map[string]json.RawMessage, esperadas []string) error {
-	permitidas := make(map[string]struct{}, len(esperadas))
+func exigirConjuntoChaves(cru map[string]json.RawMessage, esperadas []string, opcionais ...string) error {
+	permitidas := make(map[string]struct{}, len(esperadas)+len(opcionais))
 	for _, chave := range esperadas {
 		permitidas[chave] = struct{}{}
 		if _, ok := cru[chave]; !ok {
 			return novaFalha(codigoUso, "configuracao_invalida", fmt.Sprintf("A configuração não informa a chave %s.", chave))
 		}
+	}
+	for _, chave := range opcionais {
+		permitidas[chave] = struct{}{}
 	}
 	for chave := range cru {
 		if _, ok := permitidas[chave]; !ok {
@@ -225,14 +234,19 @@ func (c *config) validar() error {
 	if c.UsuarioRestauracao != "" && !regexIdentificador.MatchString(c.UsuarioRestauracao) {
 		return novaFalha(codigoUso, "configuracao_invalida", "O usuário de restauração precisa ser um identificador PostgreSQL válido.")
 	}
-	diretorioBackup, err := exigirDiretorioCanonico("diretorioBackup", c.DiretorioBackup, true)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return novaFalha(codigoUso, "configuracao_invalida", "diretorioBackup não foi encontrado.")
+	if c.MontagemBackup != nil {
+		if err := c.validarCaminhosMontagemBackup(); err != nil {
+			return err
 		}
-		return err
 	}
-	c.DiretorioBackup = diretorioBackup
+	diretorioBackup, err := exigirDiretorioCanonico("diretorioBackup", c.DiretorioBackup, true)
+	if err == nil {
+		c.DiretorioBackup = diretorioBackup
+	} else if !os.IsNotExist(err) {
+		return err
+	} else if c.MontagemBackup == nil {
+		return novaFalha(codigoUso, "configuracao_invalida", "diretorioBackup não foi encontrado.")
+	}
 	if strings.TrimSpace(c.DiretorioEstado) == "" || strings.ContainsAny(c.DiretorioEstado, "\r\n\x00") || !filepath.IsAbs(c.DiretorioEstado) {
 		return novaFalha(codigoUso, "configuracao_invalida", "diretorioEstado precisa ser um caminho absoluto sem quebras de linha.")
 	}

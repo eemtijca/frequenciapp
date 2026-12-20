@@ -94,6 +94,11 @@ func comandoAtualizarAutomatico(ctx context.Context, ex Executor, op *opcoes, er
 	} else if ativo {
 		return respostaMotivo("atualizar automatico", codigoSucesso, "estado_incerto", "Há uma atualização bloqueada; nenhuma nova tentativa foi iniciada.", map[string]any{"estadoBloqueado": true, "registro": caminhoEstadoAtualizacao(cfg)}), nil
 	}
+	montado, err := cfg.abrirBackupParaEfeito(ctx, ex)
+	if err != nil {
+		return resposta{}, err
+	}
+	defer montado.fechar()
 	guarda, err := travar(cfg)
 	if err != nil {
 		return resposta{}, err
@@ -128,6 +133,9 @@ func comandoAtualizarAutomatico(ctx context.Context, ex Executor, op *opcoes, er
 			if gate := validarGatesPolitica(&plano, cfg.Atualizacao.PermitirMigracoes); gate != nil {
 				return resposta{}, gate
 			}
+			if err := cfg.conferirBackupParaEfeito(ctx, ex, montado); err != nil {
+				return resposta{}, err
+			}
 			if _, err := executarPreparoAtualizacao(ctx, ex, cfg, &plano); err != nil {
 				return resposta{}, err
 			}
@@ -145,7 +153,7 @@ func comandoAtualizarAutomatico(ctx context.Context, ex Executor, op *opcoes, er
 		if gate := validarGatesAplicacao(&plano, permitir); gate != nil {
 			return resposta{}, gate
 		}
-		resp, err := executarAplicacaoComTrava(ctx, ex, cfg, &plano, contexto, permitir, erros, "automatico")
+		resp, err := executarAplicacaoComTrava(ctx, ex, cfg, montado, &plano, contexto, permitir, erros, "automatico")
 		if err == nil {
 			limparRetencaoAtualizacao(cfg)
 		}

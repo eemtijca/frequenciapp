@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -177,22 +178,44 @@ func (executorPrimeiroEnvioFalha) Executar(_ context.Context, c Comando) error {
 
 func TestBackupFalhaAntesDoManifestoNaoOrientaConfirmar(t *testing.T) {
 	a := criarAmbienteTeste(t)
-	if err := prepararDiretorioEstado(a.CFG); err != nil {
-		t.Fatal(err)
-	}
-	_, err := criarConjunto(t.Context(), executorPrimeiroEnvioFalha{}, a.CFG, io.Discard)
+	op := &opcoes{config: a.Caminho, comando: "backup", json: true}
+	var saida bytes.Buffer
+	ex := executorMontagemTeste{Executor: novoExecutorAtualizacaoFalso(), rclone: executorPrimeiroEnvioFalha{}.Executar}
+	resp, err := comandoBackup(t.Context(), ex, op, nil, io.Discard)
 	f := exigirFalhaTeste(t, err, codigoOperacional)
-	nome, _ := f.dados["conjunto"].(string)
-	if f.motivo != "falha_envio" || nome == "" || f.dados["copiaLocal"] != true {
-		t.Fatalf("falha sem cópia identificada: %+v", f)
+	if status := finalizar(op, resp, err, &saida, io.Discard); status != codigoOperacional {
+		t.Fatalf("código de saída da falha remota: %d", status)
 	}
-	if _, _, err := lerManifesto(caminhoManifesto(a.CFG.DiretorioBackup, nome)); err != nil {
-		t.Fatal(err)
+	var wire struct {
+		Esquema int
+		Ok      bool
+		Comando string
+		Codigo  int
+		Motivo  string
+		Dados   struct {
+			Conjunto, ManifestoSha256, FaseRemota, EtapaRemota string
+			CopiaLocal                                         bool
+			Membros                                            []membroManifesto
+		}
 	}
-	if _, err := os.Stat(caminhoConfirmacao(a.CFG, nome)); !os.IsNotExist(err) {
+	if err := json.Unmarshal(saida.Bytes(), &wire); err != nil || wire.Esquema != 1 || wire.Ok || wire.Comando != "backup" || wire.Codigo != codigoOperacional || wire.Motivo != "falha_envio" {
+		t.Fatalf("envelope de falha remoto inválido: %v", err)
+	}
+	dados := wire.Dados
+	if dados.Conjunto == "" || !dados.CopiaLocal || dados.EtapaRemota != "falhou" || dados.FaseRemota != "antes_do_manifesto" {
+		t.Fatalf("falha sem preservação local identificada: fase %q", dados.FaseRemota)
+	}
+	local, err := comandoVerificar(t.Context(), nil, &opcoes{config: a.Caminho, conjunto: dados.Conjunto}, io.Discard)
+	if err != nil || !local.Ok || dados.ManifestoSha256 != local.Dados["manifestoSha256"] {
+		t.Fatalf("o conjunto preservado não é verificável: %v", err)
+	}
+	if !slices.Equal(dados.Membros, local.Dados["membros"].([]membroManifesto)) {
+		t.Fatal("a falha remota não carregou o membro exato do manifesto local")
+	}
+	if _, err := os.Stat(caminhoConfirmacao(a.CFG, dados.Conjunto)); !os.IsNotExist(err) {
 		t.Fatalf("confirmação após falha: %v", err)
 	}
-	if f.dados["faseRemota"] != "antes_do_manifesto" || strings.Contains(f.dica, "confirmar-remoto") {
-		t.Fatalf("fase e dica incompatíveis: %v, %s", f.dados["faseRemota"], f.dica)
+	if strings.Contains(f.dica, "confirmar-remoto") {
+		t.Fatalf("fase e dica incompatíveis: %s", f.dica)
 	}
 }

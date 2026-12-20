@@ -21,15 +21,16 @@ import (
 )
 
 type Comando struct {
-	Nome        string
-	Args        []string
-	Dir         string
-	Env         []string
-	Stdin       io.Reader
-	Stdout      io.Writer
-	Stderr      io.Writer
-	SemTerminal bool
-	Recibo      *reciboSubida
+	Nome           string
+	Args           []string
+	Dir            string
+	Env            []string
+	Stdin          io.Reader
+	Stdout         io.Writer
+	Stderr         io.Writer
+	SemTerminal    bool
+	Recibo         *reciboSubida
+	ArquivosExtras []*os.File
 }
 
 const scriptReciboSubida = `umask 077
@@ -103,6 +104,7 @@ func (e executorReal) Executar(ctx context.Context, c Comando) error {
 	}
 	cmd := exec.CommandContext(ctxComando, nome, args...)
 	cmd.Dir = c.Dir
+	cmd.ExtraFiles = c.ArquivosExtras
 	if c.Env != nil {
 		cmd.Env = c.Env
 	}
@@ -583,13 +585,17 @@ func (c *config) argumentosRclone(subcomando ...string) []string {
 }
 
 func (c *config) executarRclone(ctx context.Context, ex Executor, stdin io.Reader, stdout, stderr io.Writer, subcomando ...string) error {
+	return ex.Executar(ctx, c.comandoRclone(stdin, stdout, stderr, subcomando...))
+}
+
+func (c *config) comandoRclone(stdin io.Reader, stdout, stderr io.Writer, subcomando ...string) Comando {
 	ambiente := make([]string, 0, 4)
 	for _, nome := range []string{"PATH", "HOME", "TMPDIR", "RCLONE_CONFIG_PASS"} {
 		if valor, presente := os.LookupEnv(nome); presente {
 			ambiente = append(ambiente, nome+"="+valor)
 		}
 	}
-	return ex.Executar(ctx, Comando{
+	return Comando{
 		Nome:        "rclone",
 		Args:        c.argumentosRclone(subcomando...),
 		Env:         ambiente,
@@ -597,5 +603,5 @@ func (c *config) executarRclone(ctx context.Context, ex Executor, stdin io.Reade
 		Stdout:      stdout,
 		Stderr:      stderr,
 		SemTerminal: true,
-	})
+	}
 }

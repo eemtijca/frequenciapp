@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -64,10 +65,10 @@ func baseRepositorioImagem(imagem string) string {
 	return semDigest
 }
 
-func lerSeletoresLauncher(caminho string, valores map[string]string) {
+func lerSeletoresLauncher(caminho string, valores map[string]string, chaves ...string) error {
 	dados, err := os.ReadFile(caminho)
 	if err != nil {
-		return
+		return err
 	}
 	for _, linha := range strings.Split(string(dados), "\n") {
 		linha = strings.TrimLeft(linha, " \t")
@@ -79,8 +80,7 @@ func lerSeletoresLauncher(caminho string, valores map[string]string) {
 			continue
 		}
 		chave := linha[:indice]
-		if chave != "APP_IMAGEM_BACKUP" && chave != "ESTADO_DIR" &&
-			chave != "SERVIDOR_SERVICO_APP" && chave != "SERVIDOR_SERVICO_BACKUP_PLANILHAS" {
+		if !slices.Contains(chaves, chave) {
 			continue
 		}
 		valor := linha[indice+1:]
@@ -92,6 +92,7 @@ func lerSeletoresLauncher(caminho string, valores map[string]string) {
 		}
 		valores[chave] = valor
 	}
+	return nil
 }
 
 func referenciaImagemValida(referencia string) bool {
@@ -137,13 +138,14 @@ func lerImagemBackupEstado(estadoDir string) (string, bool) {
 
 func (c *config) seletoresLauncher() map[string]string {
 	valores := make(map[string]string)
-	for _, chave := range []string{"APP_IMAGEM_BACKUP", "ESTADO_DIR", "SERVIDOR_SERVICO_APP", "SERVIDOR_SERVICO_BACKUP_PLANILHAS"} {
+	chaves := []string{"APP_IMAGEM_BACKUP", "ESTADO_DIR", "SERVIDOR_SERVICO_APP", "SERVIDOR_SERVICO_BACKUP_PLANILHAS"}
+	for _, chave := range chaves {
 		if valor, presente := os.LookupEnv(chave); presente && valor != "" {
 			valores[chave] = valor
 		}
 	}
-	lerSeletoresLauncher(c.ArquivoEnvCompose, valores)
-	lerSeletoresLauncher(c.ArquivoEnvOperacao, valores)
+	_ = lerSeletoresLauncher(c.ArquivoEnvCompose, valores, chaves...)
+	_ = lerSeletoresLauncher(c.ArquivoEnvOperacao, valores, chaves...)
 	return valores
 }
 

@@ -609,6 +609,11 @@ func comandoAtualizarPreparar(ctx context.Context, ex Executor, op *opcoes) (res
 	if bloqueio := recusarEstadoBloqueado(cfg); bloqueio != nil {
 		return resposta{}, bloqueio
 	}
+	montado, err := cfg.abrirBackupParaEfeito(ctx, ex)
+	if err != nil {
+		return resposta{}, err
+	}
+	defer montado.fechar()
 	if _, err := prepararFetchReferencias(ctx, cfg); err != nil {
 		return resposta{}, err
 	}
@@ -622,6 +627,9 @@ func comandoAtualizarPreparar(ctx context.Context, ex Executor, op *opcoes) (res
 			"canal":     contexto.plano.Canal,
 			"revisao":   contexto.plano.Alvo.Revisao,
 		}), nil
+	}
+	if err := cfg.conferirBackupParaEfeito(ctx, ex, montado); err != nil {
+		return resposta{}, err
 	}
 	preparado, err := executarPreparoAtualizacao(ctx, ex, cfg, &contexto.plano)
 	if err != nil {

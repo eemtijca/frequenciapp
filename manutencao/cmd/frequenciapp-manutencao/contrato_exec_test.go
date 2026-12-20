@@ -41,7 +41,7 @@ func TestBackupCanceladoAposSessaoNaoPublica(t *testing.T) {
 	}
 	ctx, cancelar := context.WithCancel(t.Context())
 	defer cancelar()
-	_, err := criarConjunto(ctx, executorCancelaAntesDePublicar{cancelar: cancelar}, a.CFG, io.Discard)
+	_, err := criarConjunto(ctx, executorCancelaAntesDePublicar{cancelar: cancelar}, a.CFG, nil, io.Discard)
 	f := exigirFalhaTeste(t, err, codigoOperacional)
 	if f.motivo != "operacao_cancelada" {
 		t.Fatalf("motivo: %s", f.motivo)
