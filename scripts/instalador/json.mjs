@@ -203,6 +203,7 @@ export function construirEsquema() {
           "restaurar",
           "desinstalar",
           "executor",
+          "agendador",
           "canal mostrar",
           "canal definir",
           "versao",

@@ -16,6 +16,7 @@ import {
 } from "./contexto.mjs";
 import { contemSegredo } from "../redigir.mjs";
 import { resolverProxy } from "../configuracao-proxy.mjs";
+import { resolverProxyDoAmbiente } from "../../servidor/proxy-compose.mjs";
 import { estagioCronDeclarado, lerFusoHost } from "./agendador.mjs";
 import { CHAVE_MIGRACOES_AUTO, politicaMigracoesAuto } from "../../servidor/ambiente-seguro.mjs";
 import { inicializarFormato } from "../../servidor/backup-compat.mjs";
@@ -106,14 +107,40 @@ export function rotinasPrevistas(ctx) {
   return seletoresDasRotinas(textoApp, textoOps, ctx.configuracao ?? {});
 }
 
+export function validarModoProxyPersistido(ctx) {
+  if (!ctx.estadoResultado?.presente && !fs.existsSync(ctx.caminhos.identidade)) return;
+  const texto = lerTextoRotinas(ctx.caminhos.opsEnv, "ops.env");
+  if (!texto) return;
+  const desejado = resolverProxy(ctx.configuracao);
+  let atual;
+  try {
+    atual = resolverProxyDoAmbiente(Object.fromEntries(lerEnv(texto).mapa));
+  } catch (erro) {
+    throw falha("E_VALIDACAO", erro.message, {
+      documentacao: "docs/auto-hospedagem.md#proxy-do-host",
+    });
+  }
+  if (
+    atual.modo !== desejado.modo ||
+    atual.porta !== desejado.porta ||
+    (atual.modo === "sistema" && atual.tipo !== desejado.tipo)
+  ) {
+    throw falha("E_VALIDACAO", "A escolha diverge do proxy registrado em ops.env.", {
+      dica: "Aplique com a configuração registrada. A troca de borda exige operação separada.",
+      documentacao: "docs/auto-hospedagem.md#proxy-do-host",
+    });
+  }
+}
+
 // Impede que a retomada descarte uma seleção de proxy ainda não persistida.
 export function validarProxySemAmbiente(ctx) {
   const ops = lerEnv(lerTextoRotinas(ctx.caminhos.opsEnv, "ops.env")).mapa;
   const { ambiente } = resolverProxy(ctx.configuracao);
   for (const [chave, desejado] of Object.entries(ambiente)) {
-    if (ops.get(chave) !== desejado) {
+    const atual = ops.get(chave) ?? { PROXY_MODO: "container", PROXY_HOST_PORTA: "" }[chave];
+    if (atual !== desejado) {
       throw falha("E_VALIDACAO", "A seleção do proxy exige reconciliar o ambiente.", {
-        dica: "Retome com --desde-etapa ambiente para persistir a configuração de TLS.",
+        dica: "Retome com --desde-etapa ambiente para persistir a configuração do proxy.",
         documentacao: "docs/instalador.md#retomada",
       });
     }
@@ -311,13 +338,16 @@ export function executar(ctx) {
         ? "true"
         : "false";
   const prometheusPorta = valor(opsAtual, "PROMETHEUS_PORTA", "9090");
+  const portaSaude = proxy.modo === "sistema" && portaHttps !== "443" ? `:${portaHttps}` : "";
   const opsDesejado = new Map([
     ...Object.entries(proxy.ambiente),
     ["PROXY_HTTP_PORTA", portaHttp],
     ["PROXY_HTTPS_PORTA", portaHttps],
     ["OBSERVABILIDADE_HABILITADA", observabilidadeHabilitada],
     ["PROMETHEUS_PORTA", prometheusPorta],
-    ["CERTBOT_CERTS_DIR", `${ctx.caminhos.appDir}/infra/servidor/nginx/certificados`],
+    ...(proxy.modo === "container"
+      ? [["CERTBOT_CERTS_DIR", `${ctx.caminhos.appDir}/infra/servidor/nginx/certificados`]]
+      : []),
     ["APP_DIR", ctx.caminhos.appDir],
     ["APP_ENV_FILE", ctx.caminhos.appEnv],
     ["OPS_ENV_FILE", ctx.caminhos.opsEnv],
@@ -367,7 +397,7 @@ export function executar(ctx) {
     ["ATUALIZAR_PERMITIR_MIGRACOES", "false"],
     [CHAVE_MIGRACOES_AUTO, String(migracoesAuto)],
     ["ATUALIZAR_VERIFICAR_IMAGEM", "true"],
-    ["ATUALIZAR_SAUDE_URL", `https://${dominio}/api/saude`],
+    ["ATUALIZAR_SAUDE_URL", `https://${dominio}${portaSaude}/api/saude`],
     ["ATUALIZAR_TIMEOUT_SAUDE", "180"],
     ["ATUALIZAR_ESPACO_MINIMO_MB", "2048"],
     ["AGENDA_HABILITADA", String(rotinas.agenda)],
@@ -449,7 +479,7 @@ export function executar(ctx) {
   }
   // O inicializador já entrega posse e modo duráveis ao dono do diretório
   // de estado; nenhum ajuste posterior de proprietário pode enfraquecê-los.
-  inicializarFormato(ctx.caminhos.estadoDir);
+  if (!ctx.backupInicialExecutor) inicializarFormato(ctx.caminhos.estadoDir);
 
   const chavesConfig = [
     "perfil",
@@ -460,6 +490,8 @@ export function executar(ctx) {
     "imagem",
     "imagemDigest",
     "proxy",
+    "proxyModo",
+    "proxyHostPorta",
     "tls",
     "dominio",
     "emailAcme",

@@ -1,8 +1,19 @@
 // Resolve a configuração versionada de proxy conforme endereço e modo TLS.
 import { isIP } from "node:net";
+import { resolverProxyCompose } from "../servidor/proxy-compose.mjs";
 import { erroValidacao } from "./json.mjs";
 
 export function resolverProxy(configuracao) {
+  let selecao;
+  try {
+    selecao = resolverProxyCompose(configuracao);
+  } catch (erro) {
+    throw erroValidacao(erro.message, {
+      dica: "Confira --proxy, --proxy-modo e --proxy-host-porta.",
+      documentacao: "docs/instalador.md#flags",
+    });
+  }
+  const { tipo, modo, porta } = selecao;
   const dominio = String(configuracao.dominio ?? "");
   const ip = isIP(dominio);
   const nomeValido =
@@ -26,11 +37,21 @@ export function resolverProxy(configuracao) {
       documentacao: "docs/instalador.md#flags",
     });
   }
-  if (ip === 4 && configuracao.proxy === "nginx" && configuracao.tls === "acme") {
+  if (ip === 4 && modo === "container" && tipo === "nginx" && configuracao.tls === "acme") {
     throw erroValidacao("O HTTPS público por IPv4 exige Caddy nesta versão.", {
       dica: "Use --proxy caddy --tls acme ou escolha --tls interno explicitamente.",
       documentacao: "docs/instalador.md#flags",
     });
+  }
+  const ambiente = {
+    PROXY_TIPO: tipo,
+    PROXY_MODO: modo,
+    PROXY_HOST_PORTA: porta === null ? "" : String(porta),
+    TLS_MODO: configuracao.tls,
+    DOMINIO: dominio,
+  };
+  if (modo === "sistema") {
+    return { ...selecao, caddyfile: null, ambiente, arquivos: [] };
   }
   const caddyfile =
     configuracao.tls === "interno"
@@ -39,11 +60,10 @@ export function resolverProxy(configuracao) {
         ? "infra/servidor/Caddyfile.ipv4"
         : "infra/servidor/Caddyfile";
   return {
+    ...selecao,
     caddyfile,
     ambiente: {
-      PROXY_TIPO: configuracao.proxy,
-      TLS_MODO: configuracao.tls,
-      DOMINIO: dominio,
+      ...ambiente,
       ACME_EMAIL: configuracao.emailAcme || "",
       ACME_CA: configuracao.acmeStaging
         ? "https://acme-staging-v02.api.letsencrypt.org/directory"
@@ -51,7 +71,7 @@ export function resolverProxy(configuracao) {
       CADDYFILE: caddyfile,
     },
     arquivos:
-      configuracao.proxy === "nginx"
+      tipo === "nginx"
         ? [
             "infra/servidor/nginx/frequenciapp-http.conf",
             "infra/servidor/nginx/frequenciapp-https.conf",

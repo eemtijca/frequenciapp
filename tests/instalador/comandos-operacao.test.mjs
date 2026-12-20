@@ -481,15 +481,16 @@ describe("backup", () => {
   it("recusa formato Go antes de executar produtor ou verificador legado", () => {
     const raiz = prepararRaiz();
     prepararRecibo(raiz);
-    fs.writeFileSync(
-      path.join(raiz, "var/lib/frequenciapp/formato-backup.json"),
-      JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
-      { mode: 0o600 },
-    );
+    const marcador = path.join(raiz, "var/lib/frequenciapp/formato-backup.json");
+    const bytes = JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n";
+    fs.writeFileSync(marcador, bytes, { mode: 0o600 });
     const { deps, chamadas } = criarDeps({ raiz });
     const resultado = executar(["backup", "--json", "--modo-teste"], deps);
     assert.equal(resultado.codigo, 10);
     assert.equal(resultado.json.codigo, "E_BACKUP");
+    assert.match(resultado.stdout, /backup legado.*executor Go/i);
+    assert.doesNotMatch(resultado.stdout, /produtor Go foi removido|mantenha o formato legado/i);
+    assert.equal(fs.readFileSync(marcador, "utf8"), bytes);
     assert.equal(
       chamadas.some(
         (chamada) =>

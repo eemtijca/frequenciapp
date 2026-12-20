@@ -39,7 +39,7 @@ function executar(f, script, variaveis = {}, raiz = f.app) {
   return spawnSync("/bin/bash", [script, COMUM, ...(script === f.listar ? [raiz] : [])], {
     encoding: "utf8",
     env: {
-      PATH: "/usr/local/bin:/usr/bin:/bin",
+      PATH: `${path.dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin`,
       HOME: f.app,
       TMPDIR: f.app,
       APP_DIR: f.app,

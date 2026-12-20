@@ -124,6 +124,12 @@ test("a entrada estável carrega após reconfigurar snapshot com validador legad
     const politica = "scripts/servidor/politica-migracoes-auto.mjs";
     const compat = "scripts/servidor/backup-compat.mjs";
     const horario = "scripts/servidor/controlador/horario-cron.mjs";
+    const proxy = "scripts/servidor/proxy-compose.mjs";
+    const proxyAtual = fs.readFileSync(new URL(`../../../${proxy}`, import.meta.url));
+    const comum = "scripts/servidor/comum.sh";
+    const comumAnterior = fs.readFileSync(
+      new URL(`./fixtures/predecessores/cf95e360/${comum}`, import.meta.url),
+    );
     // Bytes do validador anterior à política, retirados de 89973e7. O CI não leva .git.
     const legado = fs.readFileSync(
       new URL("./fixtures/ambiente-seguro-legado.mjs", import.meta.url),
@@ -136,6 +142,11 @@ test("a entrada estável carrega após reconfigurar snapshot com validador legad
     fs.rmSync(`${anterior.snapshot}/${compat}`, { force: true });
     delete membros[horario];
     fs.rmSync(`${anterior.snapshot}/${horario}`, { force: true });
+    // O Bash anterior ainda selecionava as camadas sem o resolvedor novo.
+    f.gravar(`${anterior.snapshot}/${comum}`, comumAnterior, 0o700);
+    membros[comum] = hash(comumAnterior);
+    delete membros[proxy];
+    fs.rmSync(`${anterior.snapshot}/${proxy}`);
     const manifestoAnterior = JSON.stringify(membros) + "\n";
     f.gravar(manifesto, manifestoAnterior);
     anterior.manifestoSha256 = hash(manifestoAnterior);
@@ -165,6 +176,9 @@ test("a entrada estável carrega após reconfigurar snapshot com validador legad
     const manifestoNovo = JSON.parse(fs.readFileSync(`${atual.snapshot}/manifesto.json`, "utf8"));
     assert.equal(fs.existsSync(`${anterior.snapshot}/${horario}`), false);
     assert.equal(manifestoNovo[horario], hash(fs.readFileSync(`${atual.snapshot}/${horario}`)));
+    assert.equal(fs.existsSync(`${anterior.snapshot}/${proxy}`), false);
+    assert.equal(manifestoNovo[proxy], hash(proxyAtual));
+    assert.deepEqual(fs.readFileSync(`${atual.snapshot}/${proxy}`), proxyAtual);
     assert.ok(manifestoNovo[compat]);
     assert.deepEqual(
       fs.readFileSync(`${atual.snapshot}/${compat}`),

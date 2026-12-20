@@ -4,9 +4,20 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import {
+  identidadeDaConexao,
+  identificadorPostgres,
+  resolverSchema,
+} from "../../src/infra/schema-postgres.mjs";
 import { politicaMigracoesAuto, validarConteudoAmbiente } from "../servidor/ambiente-seguro.mjs";
 import { destinatarioGpg as selecionarChaveDeCifra } from "../servidor/destinatario.mjs";
 import { compararRegistro, identidadeCompose } from "../servidor/identidade.mjs";
+import {
+  resolverProxyDoAmbiente,
+  validarArquivosProxy,
+  validarModeloProxy,
+} from "../servidor/proxy-compose.mjs";
+import { reconferirAutoridadeAdocao } from "./adocao-manutencao.mjs";
 import { sincronizarDiretorio } from "./estado.mjs";
 import { ErroInstalador } from "./json.mjs";
 import { acao, executarEtapa, falha, lerEnv, sha256Arquivo, sobRaiz } from "./passos/contexto.mjs";
@@ -70,8 +81,9 @@ const REGEX_AGE = /^age1[0-9a-z]+$/;
 const DIRETORIO_ESTADO_EXECUTOR = "/var/lib/frequenciapp-manutencao";
 const NOME_PENDENCIA = "tentativa-pendente.json";
 
-export function caminhosExecutor(raiz = "/") {
-  const base = path.resolve(sobRaiz(raiz, "/opt/frequenciapp-executor"));
+export function caminhosExecutor(raiz = "/", adocao) {
+  const sufixo = adocao ? `-${adocao.projeto}` : "";
+  const base = path.resolve(sobRaiz(raiz, `/opt/frequenciapp-executor${sufixo}`));
   const versoes = path.join(base, "versoes");
   const atual = path.join(base, "atual");
   return {
@@ -82,6 +94,11 @@ export function caminhosExecutor(raiz = "/") {
     atualConfig: path.join(atual, NOME_CONFIG_EXECUTOR),
     atualManifesto: path.join(atual, NOME_MANIFESTO_EXECUTOR),
   };
+}
+
+function caminhoEstadoExecutor(ctx) {
+  const sufixo = ctx.adocao ? `-${ctx.adocao.projeto}` : "";
+  return sobRaiz(ctx.raiz, `${DIRETORIO_ESTADO_EXECUTOR}${sufixo}`);
 }
 
 function erroExecutor(mensagem, dica, opcoes = {}) {
@@ -362,9 +379,9 @@ function lerTextoAmbiente(caminho, rotulo) {
   }
 }
 
-function lerAmbientesInstalacao(ctx) {
-  const appTexto = lerTextoAmbiente(ctx.caminhos.appEnv, "app.env");
-  const opsTexto = lerTextoAmbiente(ctx.caminhos.opsEnv, "ops.env");
+function lerAmbientesInstalacao(ctx, textos = {}) {
+  const appTexto = textos.app ?? lerTextoAmbiente(ctx.caminhos.appEnv, "app.env");
+  const opsTexto = textos.ops ?? lerTextoAmbiente(ctx.caminhos.opsEnv, "ops.env");
   try {
     validarConteudoAmbiente(appTexto, "app.env");
     validarConteudoAmbiente(opsTexto, "ops.env");
@@ -401,16 +418,22 @@ function lerAmbientesInstalacao(ctx) {
       "Mantenha ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE somente no ops.env privado, com true ou false.",
     );
   }
-  return {
-    app,
-    ops,
-    mapa: new Map([...app, ...ops]),
-    migracoesAuto,
-  };
+  const mapa = new Map([...app, ...ops]);
+  if (
+    ctx.adocao &&
+    (mapa.get("ESTADO_DIR") ?? sobRaiz(ctx.raiz, "/var/lib/frequenciapp")) !==
+      ctx.caminhos.estadoDir
+  ) {
+    throw erroExecutor(
+      "O ESTADO_DIR efetivo do produtor legado diverge da adoção.",
+      "Confira o estado usado pelo Bash após carregar app.env e ops.env.",
+    );
+  }
+  return { app, ops, mapa, migracoesAuto };
 }
 
-export function lerAmbienteInstalacao(ctx) {
-  return lerAmbientesInstalacao(ctx).mapa;
+export function lerAmbienteInstalacao(ctx, textos) {
+  return lerAmbientesInstalacao(ctx, textos).mapa;
 }
 
 function fontesAmbiente(ctx, ambiente) {
@@ -459,9 +482,18 @@ function caminhoDentroDeApp(ctx, item, rotulo) {
   return { absoluto: real, relativo };
 }
 
+function proxyDoAmbiente(ambiente) {
+  try {
+    return resolverProxyDoAmbiente(Object.fromEntries(ambiente));
+  } catch (erro) {
+    throw erroExecutor(erro.message, "Confira a configuração efetiva do proxy em ops.env.");
+  }
+}
+
 export function arquivosComposeEfetivos(ctx, ambiente) {
   const appDir = path.resolve(ctx.caminhos.appDir);
   exigirDiretorioCanonico(appDir, "O diretório Compose");
+  const proxy = proxyDoAmbiente(ambiente);
   const explicito = valorEnv(ambiente, "COMPOSE_ARQUIVOS", "");
   const lista = [];
   if (explicito) {
@@ -475,14 +507,7 @@ export function arquivosComposeEfetivos(ctx, ambiente) {
       lista.push(item);
     }
   } else {
-    const proxy = valorEnv(ambiente, "PROXY_TIPO", "caddy");
-    if (!["caddy", "nginx"].includes(proxy)) {
-      throw erroExecutor(
-        "O tipo de proxy no ambiente não é válido.",
-        "Use PROXY_TIPO caddy ou nginx no ops.env.",
-      );
-    }
-    lista.push("compose.yml", "compose.servidor.yml", `compose.servidor-${proxy}.yml`);
+    lista.push(...proxy.arquivosCompose);
     if (valorEnv(ambiente, "OBSERVABILIDADE_HABILITADA", "false") === "true") {
       lista.push("compose.observabilidade.yml");
     }
@@ -519,6 +544,11 @@ export function arquivosComposeEfetivos(ctx, ambiente) {
       "FILA_HABILITADA=true exige compose.fila.yml em COMPOSE_ARQUIVOS.",
       "Inclua o overlay da fila na lista explícita de arquivos Compose.",
     );
+  }
+  try {
+    validarArquivosProxy(proxy, resolvidos, appDir);
+  } catch (erro) {
+    throw erroExecutor(erro.message, "Confira PROXY_MODO e a lista efetiva de arquivos Compose.");
   }
   return resolvidos;
 }
@@ -1075,7 +1105,24 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
   const diretorioBackup = backupBase || backupLegadoEfetivo;
   const diretorioEstado = baseObjeto.diretorioEstado
     ? valorCaminhoAbsoluto(baseObjeto.diretorioEstado, "diretorioEstado")
-    : sobRaiz(ctx.raiz, DIRETORIO_ESTADO_EXECUTOR);
+    : caminhoEstadoExecutor(ctx);
+  const montagemBackup =
+    ctx.adocao?.montagemBackup === undefined
+      ? baseObjeto.montagemBackup
+      : ctx.adocao.montagemBackup;
+  if (
+    ctx.adocao &&
+    baseAtiva &&
+    (baseAtiva.diretorioCompose !== appDir ||
+      baseAtiva.arquivoEnvCompose !== ctx.caminhos.appEnv ||
+      baseAtiva.arquivoEnvOperacao !== ctx.caminhos.opsEnv ||
+      diretorioEstado !== caminhoEstadoExecutor(ctx))
+  ) {
+    throw erroExecutor(
+      "O par ativo está vinculado a outra instalação.",
+      "Preserve o par e confira a identidade do alvo.",
+    );
+  }
 
   const rcloneExplicito = campoExplicitado(ctx, "configRclone");
   const remotoLegado = valorEnv(env, "BACKUP_REMOTO");
@@ -1133,6 +1180,13 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
   const caminhoTrava = baseObjeto.caminhoTrava
     ? valorCaminhoAbsoluto(baseObjeto.caminhoTrava, "caminhoTrava")
     : path.join(diretorioEstado, "manutencao.lock");
+  const atualizacao = montarAtualizacao(ctx, fontes, baseObjeto);
+  if (ctx.adocao && !baseAtiva && (atualizacao.habilitada || atualizacao.permitirMigracoes)) {
+    throw erroExecutor(
+      "O primeiro par da adoção exige atualização e migrações automáticas desligadas.",
+      "Repita com --desabilitar-atualizacoes e --nao-permitir-migracoes, preservando a agenda.",
+    );
+  }
 
   const config = {
     esquema: 1,
@@ -1146,12 +1200,13 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
     usuarioBanco,
     usuarioRestauracao,
     diretorioBackup,
+    ...(montagemBackup !== undefined ? { montagemBackup } : {}),
     diretorioEstado,
     remoto,
     arquivoRclone,
     caminhoTrava,
     cifra,
-    atualizacao: montarAtualizacao(ctx, fontes, baseObjeto),
+    atualizacao,
   };
   validarConfiguracaoManutencao(config);
   return config;
@@ -1165,7 +1220,10 @@ export function validarConfiguracaoManutencao(config) {
     );
   }
   const chavesOrdenadas = Object.keys(config).sort();
-  if (chavesOrdenadas.join(",") !== [...CHAVES_CONFIG].sort().join(",")) {
+  const esperadas = Object.hasOwn(config, "montagemBackup")
+    ? [...CHAVES_CONFIG, "montagemBackup"]
+    : [...CHAVES_CONFIG];
+  if (chavesOrdenadas.join(",") !== esperadas.sort().join(",")) {
     throw erroExecutor(
       "A configuração do executor tem chaves divergentes.",
       "Revise o gerador de configuração antes de repetir.",
@@ -1208,6 +1266,31 @@ export function validarConfiguracaoManutencao(config) {
       throw erroExecutor(
         `O campo ${campo} precisa ser um caminho absoluto.`,
         "Revise a configuração gerada antes de repetir.",
+      );
+    }
+  }
+  if (Object.hasOwn(config, "montagemBackup")) {
+    const montagem = config.montagemBackup;
+    if (
+      !montagem ||
+      typeof montagem !== "object" ||
+      Array.isArray(montagem) ||
+      Object.keys(montagem).sort().join(",") !== "diretorio,uuid" ||
+      typeof montagem.diretorio !== "string" ||
+      !path.isAbsolute(montagem.diretorio) ||
+      path.resolve(montagem.diretorio) !== montagem.diretorio ||
+      montagem.diretorio === "/" ||
+      /[\x00-\x1f\x7f]/.test(montagem.diretorio) ||
+      typeof montagem.uuid !== "string" ||
+      !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(montagem.uuid) ||
+      !(
+        config.diretorioBackup === montagem.diretorio ||
+        config.diretorioBackup.startsWith(`${montagem.diretorio}/`)
+      )
+    ) {
+      throw erroExecutor(
+        "A montagem declarada não identifica o disco que contém o backup.",
+        "Declare um ponto de montagem absoluto e seu UUID; não use a raiz.",
       );
     }
   }
@@ -1460,7 +1543,7 @@ function conferirContaOperacional(ctx, cfg, ambiente) {
 function conferirDaemonDoCompose(ctx, cfg) {
   const identidade = ctx.caminhos.identidade;
   const rotulo = "O registro da identidade legada";
-  if (ctx.raiz !== "/" && !lstatSeguro(identidade, rotulo)) {
+  if (!ctx.adocao && ctx.raiz !== "/" && !lstatSeguro(identidade, rotulo)) {
     return { registrado: null, ambiente: null };
   }
   const limites = { privado: true, maxBytes: 64 * 1024 };
@@ -1486,6 +1569,93 @@ function conferirDaemonDoCompose(ctx, cfg) {
     );
   }
   return { registrado, ambiente };
+}
+
+function ambienteContainer(container) {
+  const ambiente = new Map();
+  for (const item of container.Config.Env) {
+    const separador = item.indexOf("=");
+    const chave = item.slice(0, separador);
+    if (separador < 1 || ambiente.has(chave)) throw new Error();
+    ambiente.set(chave, item.slice(separador + 1));
+  }
+  return ambiente;
+}
+
+function schemaDaAplicacao(cfg, ambiente) {
+  const schemas = [ambiente.DATABASE_URL, ambiente.DIRECT_URL ?? ambiente.DATABASE_URL].map(
+    (url) => {
+      const endereco = new URL(url);
+      const alvo = identidadeDaConexao(url);
+      if (
+        endereco.hash ||
+        [...endereco.searchParams.keys()].some((chave) => chave !== "schema") ||
+        alvo.host !== cfg.servicoBanco.toLowerCase() ||
+        alvo.port !== "5432" ||
+        alvo.database !== cfg.nomeBanco
+      ) {
+        throw new Error();
+      }
+      return resolverSchema({ url, schemaExplicito: ambiente.DATABASE_SCHEMA });
+    },
+  );
+  if (schemas[0] !== schemas[1]) throw new Error();
+  return schemas[0];
+}
+
+function prepararBancoAdotado(cfg, modelo, registrado, containers, ids, servicoApp) {
+  const [app, banco] = [servicoApp, cfg.servicoBanco].map((servico) =>
+    containers.find((item) => item.Config?.Labels?.["com.docker.compose.service"] === servico),
+  );
+  const dadosBanco = modelo.services[cfg.servicoBanco];
+  let pgdata;
+  try {
+    pgdata = ambienteContainer(banco).get("PGDATA");
+    if (
+      !REGEX_SHA256.test(banco.Id ?? "") ||
+      !ids.includes(banco.Id) ||
+      typeof pgdata !== "string" ||
+      !path.posix.isAbsolute(pgdata) ||
+      path.posix.normalize(pgdata) !== pgdata ||
+      /[\x00-\x1f\x7f]/.test(pgdata) ||
+      (Object.hasOwn(dadosBanco.environment ?? {}, "PGDATA") &&
+        dadosBanco.environment.PGDATA !== pgdata)
+    ) {
+      throw new Error();
+    }
+    const montagens = registrado.recursos.find(
+      ({ servico }) => servico === cfg.servicoBanco,
+    ).montagens;
+    const montagem = montagens
+      .filter(
+        ({ destino }) => destino === "/" || pgdata === destino || pgdata.startsWith(`${destino}/`),
+      )
+      .sort((a, b) => b.destino.length - a.destino.length)[0];
+    if (
+      !montagem ||
+      !["volume", "bind"].includes(montagem.tipo) ||
+      !dadosBanco.volumes.some(({ target }) => target === montagem.destino)
+    ) {
+      throw new Error();
+    }
+  } catch {
+    throw erroExecutor(
+      "O PGDATA do banco não corresponde à montagem persistente registrada.",
+      "Confira o contêiner e a montagem do banco, sem movê-lo.",
+    );
+  }
+  let schema;
+  try {
+    schema = schemaDaAplicacao(cfg, Object.fromEntries(ambienteContainer(app)));
+    if (schema !== schemaDaAplicacao(cfg, modelo.services[servicoApp].environment))
+      throw new Error();
+  } catch {
+    throw erroExecutor(
+      "O banco ou schema efetivo da aplicação diverge do alvo de adoção.",
+      "Confira o destino de DATABASE_URL, DIRECT_URL e DATABASE_SCHEMA sem consultar outro banco.",
+    );
+  }
+  return { id: banco.Id, pgdata, schema };
 }
 
 function conferirMontagensDoBanco(ctx, cfg, ambiente, modelo, registrado, opcoes) {
@@ -1522,6 +1692,53 @@ function conferirMontagensDoBanco(ctx, cfg, ambiente, modelo, registrado, opcoes
       "Não foi possível inspecionar os containers do projeto para a identidade legada.",
       "Preserve o par anterior e confira o alvo físico do banco.",
     );
+  }
+  if (ctx.adocao) {
+    const app = valorEnv(ambiente, "SERVIDOR_SERVICO_APP", "app");
+    const labels = (servico) =>
+      containers.find((item) => item.Config?.Labels?.["com.docker.compose.service"] === servico)
+        ?.Config.Labels;
+    const prefixo = "com.docker.compose.project.";
+    const envFiles = `${cfg.arquivoEnvCompose},${cfg.arquivoEnvOperacao}`;
+    const arquivos = cfg.arquivosCompose
+      .map((item) => path.join(cfg.diretorioCompose, item))
+      .join(",");
+    const appLabels = labels(app);
+    const dbLabels = labels(cfg.servicoBanco);
+    if (
+      appLabels?.[`${prefixo}config_files`] !== arquivos ||
+      [appLabels, dbLabels].some(
+        (l) =>
+          l?.[`${prefixo}working_dir`] !== cfg.diretorioCompose ||
+          l?.[`${prefixo}environment_file`] !== envFiles,
+      )
+    ) {
+      throw erroExecutor(
+        "Os arquivos efetivos da instalação em execução divergem da adoção.",
+        "Confira a origem do app e os env-files do mesmo projeto, sem mover o banco.",
+      );
+    }
+    const hash = executarEtapa(
+      ctx,
+      "docker",
+      [...args, "config", "--hash", cfg.servicoBanco],
+      opcoes,
+    );
+    const campos = String(hash.stdout ?? "")
+      .trim()
+      .split(/\s+/);
+    if (
+      hash.status !== 0 ||
+      campos.length !== 2 ||
+      campos[0] !== cfg.servicoBanco ||
+      !REGEX_SHA256.test(campos[1]) ||
+      dbLabels?.["com.docker.compose.config-hash"] !== campos[1]
+    ) {
+      throw erroExecutor(
+        "O modelo renderizado de db diverge do contêiner em execução.",
+        "Preserve seus parâmetros e pino de imagem; não recrie o banco para adotar o executor.",
+      );
+    }
   }
   let atual;
   try {
@@ -1564,10 +1781,23 @@ function conferirMontagensDoBanco(ctx, cfg, ambiente, modelo, registrado, opcoes
       "Preserve o par anterior e confira projeto, volumes, conta e containers efetivos.",
     );
   }
+  return ctx.adocao
+    ? prepararBancoAdotado(
+        cfg,
+        modelo,
+        registrado,
+        containers,
+        ids,
+        valorEnv(ambiente, "SERVIDOR_SERVICO_APP", "app"),
+      )
+    : null;
 }
 
 function conferirBancoDoCompose(ctx, cfg) {
-  const { registrado, ambiente } = conferirDaemonDoCompose(ctx, cfg);
+  const observacao = conferirDaemonDoCompose(ctx, cfg);
+  const { registrado } = observacao;
+  const ambiente = observacao.ambiente ?? lerAmbienteInstalacao(ctx);
+  const proxy = proxyDoAmbiente(ambiente);
   const opcoes = {
     cwd: cfg.diretorioCompose,
     timeout: 30000,
@@ -1586,7 +1816,13 @@ function conferirBancoDoCompose(ctx, cfg) {
     cfg.arquivoEnvOperacao,
     ...cfg.arquivosCompose.flatMap((arquivo) => ["-f", path.join(cfg.diretorioCompose, arquivo)]),
   ];
-  const lido = executarEtapa(ctx, "docker", [...args, "config", "--format", "json"], opcoes);
+  const perfis = proxy.modo === "sistema" ? ["--profile", "*"] : [];
+  const lido = executarEtapa(
+    ctx,
+    "docker",
+    [...args, ...perfis, "config", "--format", "json"],
+    opcoes,
+  );
   let modelo;
   if (lido.status === 0) {
     try {
@@ -1599,7 +1835,17 @@ function conferirBancoDoCompose(ctx, cfg) {
       "Confira os arquivos, os env-files e o nome do serviço no daemon local.",
     );
   }
-  if (registrado) conferirMontagensDoBanco(ctx, cfg, ambiente, modelo, registrado, opcoes);
+  try {
+    validarModeloProxy(modelo, proxy, {
+      app: valorEnv(ambiente, "SERVIDOR_SERVICO_APP", "app"),
+      db: cfg.servicoBanco,
+    });
+  } catch (erro) {
+    throw erroExecutor(erro.message, "Confira a composição efetiva antes de publicar o par.");
+  }
+  const alvo = registrado
+    ? conferirMontagensDoBanco(ctx, cfg, ambiente, modelo, registrado, opcoes)
+    : null;
   const ambienteBanco = modelo.services[cfg.servicoBanco]?.environment;
   if (
     ambienteBanco?.POSTGRES_DB !== cfg.nomeBanco ||
@@ -1610,19 +1856,19 @@ function conferirBancoDoCompose(ctx, cfg) {
       "Confira POSTGRES_DB e POSTGRES_USER; a publicação não redireciona o backup.",
     );
   }
+  // Não volte a resolver o serviço depois de conferir o contêiner e seus mounts.
+  const exec = alvo ? ["exec", alvo.id] : [...args, "exec", "-T", cfg.servicoBanco];
   const conexao = executarEtapa(
     ctx,
     "docker",
     [
-      ...args,
-      "exec",
-      "-T",
-      cfg.servicoBanco,
+      ...exec,
       "sh",
       "-c",
       'test "${PGHOST:-/var/run/postgresql}" = /var/run/postgresql && ' +
         'test "${PGPORT:-5432}" = 5432 && ' +
-        'test -z "${PGHOSTADDR-}${PGSERVICE+x}${PGOPTIONS-}"',
+        'test -z "${PGHOSTADDR-}${PGSERVICE+x}${PGOPTIONS-}"' +
+        (alvo ? ' && test -d "${PGDATA:?}" && readlink -f -- "$PGDATA" && printf .' : ""),
     ],
     opcoes,
   );
@@ -1632,6 +1878,70 @@ function conferirBancoDoCompose(ctx, cfg) {
       "Confira a conexão efetiva no contêiner do banco; não altere o destino para publicar.",
     );
   }
+  if (!alvo) return null;
+  // O executor padrão remove espaços nas bordas da saída. O ponto conserva o LF
+  // e evita aceitar um PGDATA parecido com o caminho canônico.
+  if (conexao.stdout !== `${alvo.pgdata}\n.`) {
+    throw erroExecutor(
+      "O PGDATA resolvido no banco não corresponde à montagem registrada.",
+      "Confira se o caminho efetivo usa links ou diverge do contêiner inspecionado.",
+    );
+  }
+  const sql = `BEGIN READ ONLY;
+    SET LOCAL search_path = pg_catalog;
+    SET LOCAL row_security = off;
+    SELECT json_build_object(
+      'cluster', (pg_control_system()).system_identifier::text,
+      'oid', (SELECT oid::text FROM pg_database WHERE datname = current_database()),
+      'diretorioDados', current_setting('data_directory'),
+      'incompletas', count(*) FILTER (WHERE finished_at IS NULL AND rolled_back_at IS NULL),
+      'ledger', encode(sha256(convert_to(coalesce(jsonb_agg(
+        jsonb_build_array(id, migration_name, checksum, finished_at, rolled_back_at)
+        ORDER BY id)::text, '[]'), 'UTF8')), 'hex')
+    ) FROM ONLY ${identificadorPostgres(alvo.schema)}._prisma_migrations;
+    COMMIT;`;
+  const prova = executarEtapa(
+    ctx,
+    "docker",
+    [
+      ...exec,
+      "psql",
+      "-XqAt",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-h",
+      "/var/run/postgresql",
+      "-p",
+      "5432",
+      "-U",
+      cfg.usuarioBanco,
+      "-d",
+      cfg.nomeBanco,
+      "-c",
+      sql,
+    ],
+    opcoes,
+  );
+  let banco;
+  try {
+    banco = JSON.parse(prova.stdout);
+  } catch {
+    /* resultado sem prova */
+  }
+  if (
+    prova.status !== 0 ||
+    !/^\d+$/.test(banco?.cluster ?? "") ||
+    !/^\d+$/.test(banco?.oid ?? "") ||
+    banco?.diretorioDados !== alvo.pgdata ||
+    banco?.incompletas !== 0 ||
+    !REGEX_SHA256.test(banco?.ledger ?? "")
+  ) {
+    throw erroExecutor(
+      "Não foi possível conferir o cluster e o histórico de migrações somente leitura.",
+      "Confira a identidade e migrações pendentes sem executar o migrador.",
+    );
+  }
+  return { ...banco, schema: alvo.schema };
 }
 
 function comandoAusente(resultado) {
@@ -1701,7 +2011,7 @@ function validarManifesto(dados, rotulo = "O manifesto do par do executor") {
 }
 
 export function lerParAtivo(ctx) {
-  const caminhos = caminhosExecutor(ctx.raiz);
+  const caminhos = caminhosExecutor(ctx.raiz, ctx.adocao);
   if (!diretorioCustodiado(ctx, caminhos.base, { ausente: true })) return null;
   const infoAtual = lstatSeguro(caminhos.atual, "a referência atual do executor");
   if (!infoAtual) return null;
@@ -1826,9 +2136,9 @@ function validarVersaoPublicada(ctx, diretorio, revisao, binarioSha, configSha) 
   return manifesto;
 }
 
-function executarCandidato(ctx, binario, argumentos) {
+export function executarCandidato(ctx, binario, argumentos, timeout = 120000) {
   const resultado = executarEtapa(ctx, binario, argumentos, {
-    timeout: 120000,
+    timeout,
     env: ambienteMinimo(ctx),
     ambienteExclusivo: true,
   });
@@ -1837,7 +2147,7 @@ function executarCandidato(ctx, binario, argumentos) {
     corpo = JSON.parse(String(resultado.stdout ?? "").trim());
   } catch {}
   const contrato = corpo?.esquema === 1 && corpo.comando === argumentos[0];
-  if (resultado.status !== 0 || !contrato || corpo.ok !== true) {
+  if (resultado.status !== 0 || !contrato || corpo.ok !== true || corpo.codigo !== 0) {
     const motivos = new Map([
       ["configuracao_invalida", "A configuração do par ou o Compose efetivo é inválido."],
       ["instalacao_ausente", "O serviço do banco não está em execução."],
@@ -1933,6 +2243,20 @@ export function verificarExecutorAtivoBackup(ctx, { exigirAutomatico = false } =
   verificarCaminhosDoEstado(ctx, cfg);
   impedirPendencia(ctx, cfg);
   arquivoCustodiado(ctx, cfg.caminhoTrava, "A trava do par ativo", { modoPrivado: true });
+  const montagemDeclarada = ctx.adocao?.montagemBackup;
+  if (
+    ctx.adocao &&
+    (cfg.diretorioEstado !== caminhoEstadoExecutor(ctx) ||
+      (montagemDeclarada !== undefined &&
+        (!cfg.montagemBackup ||
+          cfg.montagemBackup.diretorio !== montagemDeclarada?.diretorio ||
+          cfg.montagemBackup.uuid !== montagemDeclarada?.uuid)))
+  ) {
+    throw erroExecutor(
+      "O estado ou a montagem do par ativo diverge da adoção.",
+      "Confira o descritor e publique o par correto antes de preparar a agenda.",
+    );
+  }
 
   for (const arquivo of [
     ctx.caminhos.appEnv,
@@ -1979,7 +2303,7 @@ export function verificarExecutorAtivoBackup(ctx, { exigirAutomatico = false } =
     );
   }
   conferirPoliticaRemota(ctx, ambiente, cfg.remoto, cfg.arquivoRclone, { agendado: true });
-  conferirBancoDoCompose(ctx, cfg);
+  const banco = conferirBancoDoCompose(ctx, cfg);
   validarParCandidato(ctx, par.binarioCaminho, par.configCaminho, par.manifesto.revisao, {
     exigirAutomatico,
   });
@@ -1991,7 +2315,9 @@ export function verificarExecutorAtivoBackup(ctx, { exigirAutomatico = false } =
     binarioSha256: par.manifesto.binario.sha256,
     configSha256: par.manifesto.config.sha256,
     binario: par.binarioCaminho,
+    arquivoConfiguracao: par.configCaminho,
     configuracao: par.configuracao,
+    banco,
   };
 }
 
@@ -2477,7 +2803,7 @@ function caminhoTravaEsperado(ctx, base) {
   const baseObjeto = base && typeof base === "object" && !Array.isArray(base) ? base : {};
   const diretorioEstado = baseObjeto.diretorioEstado
     ? valorCaminhoAbsoluto(baseObjeto.diretorioEstado, "diretorioEstado")
-    : sobRaiz(ctx.raiz, DIRETORIO_ESTADO_EXECUTOR);
+    : caminhoEstadoExecutor(ctx);
   return baseObjeto.caminhoTrava
     ? valorCaminhoAbsoluto(baseObjeto.caminhoTrava, "caminhoTrava")
     : path.join(diretorioEstado, "manutencao.lock");
@@ -2607,7 +2933,10 @@ export function protegerRetiradaDoCronFinal(ctx, publicar) {
       );
     }
     trava.verificar?.();
-    return publicar?.();
+    return publicar?.(() => {
+      trava.verificar?.();
+      impedirPendencia(ctx, cfg);
+    });
   } finally {
     trava.liberar();
   }
@@ -2616,7 +2945,7 @@ export function protegerRetiradaDoCronFinal(ctx, publicar) {
 export function executarParExecutor(ctx, opcoes = {}) {
   const somenteConfig = Boolean(opcoes.somenteConfig);
   const simular = Boolean(ctx.simular || opcoes.simular);
-  const caminhos = caminhosExecutor(ctx.raiz);
+  const caminhos = caminhosExecutor(ctx.raiz, ctx.adocao);
   const avisos = [];
   const acoes = [];
   let estagio = null;
@@ -2689,8 +3018,9 @@ export function executarParExecutor(ctx, opcoes = {}) {
     }
     exigirDiretorioCanonico(configuracao.diretorioBackup, "O diretório de backup");
     const cronInicial = snapshotCron(ctx);
+    const bancoInicial =
+      !somenteConfig || ctx.adocao ? conferirBancoDoCompose(ctx, configuracao) : null;
     if (!somenteConfig) {
-      conferirBancoDoCompose(ctx, configuracao);
       binarioBytes = compilarExecutor(ctx, revisao, arquiteturaGo(ctx));
       binarioSha = hashConteudo(binarioBytes);
       acoes.push(
@@ -2748,7 +3078,13 @@ export function executarParExecutor(ctx, opcoes = {}) {
         "Nada foi ativado; confira a agenda e repita o comando.",
       );
     }
-    conferirBancoDoCompose(ctx, configuracao);
+    const bancoSobTrava = conferirBancoDoCompose(ctx, configuracao);
+    if (ctx.adocao && serializarJson(bancoSobTrava) !== serializarJson(bancoInicial)) {
+      throw erroExecutor(
+        "O cluster, o banco ou o histórico mudaram durante a preparação do par.",
+        "Preserve a agenda e confira a instalação antes de repetir.",
+      );
+    }
 
     baseCriada = garantirDiretorioExecutor(ctx, caminhos.base, "o diretório do executor");
     versoesCriada = garantirDiretorioExecutor(ctx, caminhos.versoes, "o diretório de versões");
@@ -2822,6 +3158,16 @@ export function executarParExecutor(ctx, opcoes = {}) {
         "O diretório versionado do executor não foi sincronizado.",
         "O seletor atual não foi alterado; confira o armazenamento antes de repetir.",
       );
+    }
+    if (ctx.adocao) {
+      const bancoAntesDaTroca = conferirBancoDoCompose(ctx, configuracao);
+      reconferirAutoridadeAdocao(ctx);
+      if (serializarJson(bancoAntesDaTroca) !== serializarJson(bancoSobTrava)) {
+        throw erroExecutor(
+          "O cluster, o banco ou o histórico mudaram antes da promoção do par.",
+          "Preserve o par anterior e a agenda; confira a instalação antes de repetir.",
+        );
+      }
     }
     trava.verificar?.();
     const infoAtual = lstatSeguro(caminhos.atual, "a referência atual do executor");

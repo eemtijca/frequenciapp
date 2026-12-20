@@ -516,7 +516,7 @@ preparar_repositorio() {
   mkdir -p "$REPO/scripts/servidor"
   cp "$RAIZ/scripts/servidor/atualizar.sh" "$RAIZ/scripts/servidor/comum.sh" \
     "$RAIZ/scripts/servidor/identidade.mjs" "$RAIZ/scripts/servidor/identidade.sh" \
-    "$RAIZ/scripts/servidor/ambiente-seguro.mjs" \
+    "$RAIZ/scripts/servidor/ambiente-seguro.mjs" "$RAIZ/scripts/servidor/proxy-compose.mjs" \
     "$RAIZ/scripts/servidor/aprovacao-migracoes.mjs" \
     "$RAIZ/scripts/servidor/backup-compat.mjs" "$RAIZ/scripts/servidor/recibos.mjs" \
     "$REPO/scripts/servidor/"

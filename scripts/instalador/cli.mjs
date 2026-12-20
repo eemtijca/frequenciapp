@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isatty } from "node:tty";
 import { fileURLToPath } from "node:url";
+import { lerDescritorAdocao } from "./adocao-manutencao.mjs";
 import { comandoExistePadrao, detectar, detectarBasico, executarPadrao } from "./detectar.mjs";
 import { auditarPacotes } from "./pacotes.mjs";
 import {
@@ -27,7 +28,7 @@ import {
 import { executarAplicacao, ORDEM_ETAPAS } from "./executor.mjs";
 import { caminhosOperacao, lerEnv, sobRaiz } from "./passos/contexto.mjs";
 import { rotinasPrevistas } from "./passos/ambiente.mjs";
-import { resolverProxy } from "./configuracao-proxy.mjs";
+import { portaProxyValida } from "../servidor/proxy-compose.mjs";
 import { executarCanal } from "./canal.mjs";
 import { COMANDOS_OPERACAO, executarOperacao } from "./operacao.mjs";
 import { caminhosExecutor, lerParAtivo } from "./manutencao-executor.mjs";
@@ -112,6 +113,8 @@ const FLAGS_VALOR = new Map([
   ["--imagem", "imagem"],
   ["--imagem-digest", "imagemDigest"],
   ["--proxy", "proxy"],
+  ["--proxy-modo", "proxyModo"],
+  ["--proxy-host-porta", "proxyHostPorta"],
   ["--tls", "tls"],
   ["--dominio", "dominio"],
   ["--email-acme", "emailAcme"],
@@ -162,6 +165,8 @@ const CHAVES_CONFIG = new Map([
   ["imagem", "--imagem"],
   ["imagemDigest", "--imagem-digest"],
   ["proxy", "--proxy"],
+  ["proxyModo", "--proxy-modo"],
+  ["proxyHostPorta", "--proxy-host-porta"],
   ["tls", "--tls"],
   ["dominio", "--dominio"],
   ["emailAcme", "--email-acme"],
@@ -207,6 +212,7 @@ const VALORES_ACEITOS = new Map([
   ["--perfil", ["simples", "controlador", "dropbox", "completo"]],
   ["--canal", ["release", "main"]],
   ["--proxy", ["caddy", "nginx"]],
+  ["--proxy-modo", ["container", "sistema"]],
   ["--tls", ["acme", "interno"]],
   ["--agenda-habilitada", ["true", "false"]],
   ["--agenda-notificacoes", ["true", "false"]],
@@ -230,6 +236,7 @@ const PADROES = {
   imagem: "ghcr.io/eemtijca/frequenciapp",
   imagemDigest: "",
   proxy: "caddy",
+  proxyModo: "container",
   tls: "acme",
   dominio: "",
   emailAcme: "",
@@ -273,6 +280,8 @@ const CAMPOS_CONFIG = [
   "imagem",
   "imagemDigest",
   "proxy",
+  "proxyModo",
+  "proxyHostPorta",
   "tls",
   "dominio",
   "emailAcme",
@@ -313,6 +322,7 @@ const CAMPOS_CONFIG = [
 ];
 
 const COMANDOS_CONHECIDOS = new Set([
+  "agendador",
   "planejar",
   "aplicar",
   "situacao",
@@ -330,6 +340,7 @@ const COMANDOS_CONHECIDOS = new Set([
 ]);
 
 const COMANDOS_DISPONIVEIS = new Set([
+  "agendador",
   "planejar",
   "aplicar",
   "versao",
@@ -360,6 +371,9 @@ function validarValor(flag, valor) {
     if (!/^\d+$/.test(texto)) throw erroUso(`A opção ${flag} exige um número de porta.`);
     const porta = Number(texto);
     if (porta < 1 || porta > 65535) throw erroUso(`A porta de ${flag} está fora do intervalo.`);
+  }
+  if (flag === "--proxy-host-porta" && !portaProxyValida(texto)) {
+    throw erroUso("A opção --proxy-host-porta exige uma porta decimal de 1 a 65535.");
   }
   if (["--retencao-dias", "--retencao-minimo"].includes(flag)) {
     if (!/^\d+$/.test(texto)) throw erroUso(`A opção ${flag} exige um inteiro não negativo.`);
@@ -492,7 +506,7 @@ function analisarArgumentos(argv) {
   return opcoes;
 }
 
-function carregarConfig(opcoes, { raiz = "/", executor = false } = {}) {
+function carregarConfig(opcoes, { raiz = "/", executor = false, agendador = false } = {}) {
   const caminhoInformado = opcoes.valores.get("--config");
   const explicitado = Boolean(caminhoInformado);
   const caminho = caminhoInformado ?? sobRaiz(raiz, CAMINHO_CONFIG_PADRAO);
@@ -566,7 +580,19 @@ function carregarConfig(opcoes, { raiz = "/", executor = false } = {}) {
       documentacao: `${DOCUMENTACAO}#arquivo-de-configuração`,
     });
   }
+  if (Object.hasOwn(dados, "adocaoManutencao")) {
+    if (!explicitado || (!executor && !agendador)) {
+      throw erroUso("adocaoManutencao exige --config explícito no executor ou no agendador.");
+    }
+    if (opcoes.valores.has("--relatorio") || opcoes.valores.has("--arquivo-log")) {
+      throw erroUso(
+        "Na adoção, leia o resultado pela saída padrão; não informe arquivos de saída.",
+      );
+    }
+    opcoes.adocaoManutencao = lerDescritorAdocao(dados.adocaoManutencao, caminho, raiz);
+  }
   for (const [chave, valor] of Object.entries(dados)) {
+    if (chave === "adocaoManutencao") continue;
     const flag = CHAVES_CONFIG.get(chave);
     if (!flag) {
       if (chave === "agendador") {
@@ -633,6 +659,7 @@ function raizDaConfig(opcoes, raiz) {
 }
 
 function converterValor(chave, valor) {
+  if (chave === "proxyHostPorta") return Number(valor);
   if (["retencaoDias", "retencaoMinimo", "portaSsh", "portaHttp", "portaHttps"].includes(chave)) {
     return Number(valor);
   }
@@ -641,6 +668,18 @@ function converterValor(chave, valor) {
 
 function resolverConfiguracao(opcoes, estadoResultado, { explicitarPadrao = true } = {}) {
   const valores = { ...PADROES };
+  if (explicitarPadrao) {
+    for (const [chave, env] of [
+      ["proxy", "PROXY_TIPO"],
+      ["proxyModo", "PROXY_MODO"],
+      ["proxyHostPorta", "PROXY_HOST_PORTA"],
+    ]) {
+      const flag = CHAVES_CONFIG.get(chave);
+      if (!opcoes.valores.has(flag) && process.env[env]) {
+        valores[chave] = converterValor(chave, validarValor(flag, process.env[env]));
+      }
+    }
+  }
   const definidos = new Set();
   const definir = (chave, flag) => {
     if (explicitarPadrao || opcoes.origem.get(flag) !== "config-padrao") definidos.add(chave);
@@ -809,11 +848,12 @@ function processarPlanejar(opcoes, io, deps) {
     permitirInstavel: Boolean(opcoes.booleanos.get("--permitir-instavel")),
     modoTeste: Boolean(opcoes.booleanas.has("--modo-teste")),
     exigirConfiguracao: opcoes.valores.has("--salvar-config"),
+    sondagemProxy:
+      raiz === "/" || deps.executar !== executarPadrao
+        ? { caminhos, executar: deps.executar, comandoExiste: deps.comandoExiste }
+        : null,
   });
   documento.etapas[0].detalhes.rotinas = rotinas;
-  if (documento.ok && valores.dominio) {
-    documento.etapas[0].detalhes.proxy = resolverProxy(valores);
-  }
   let liberarTravaSaida = null;
   try {
     if (opcoes.valores.has("--salvar-config")) {
@@ -1125,8 +1165,17 @@ function processarOperacao(comando, opcoes, io, deps, argv) {
   const modoTeste = opcoes.booleanas.has("--modo-teste");
   const raiz = modoTeste ? deps.raiz || process.env.INSTALADOR_RAIZ || "/" : "/";
   const executor = comando === "executor";
+  const agendador = comando === "agendador";
   if (modoTeste) exigirRaizDeTeste(raiz);
-  const avisosConfig = carregarConfig(opcoes, { raiz, executor });
+  const avisosConfig = carregarConfig(opcoes, { raiz, executor, agendador });
+  if (
+    agendador &&
+    (!opcoes.adocaoManutencao ||
+      opcoes.valores.get("--estagio-cron") !== "final" ||
+      opcoes.origem.get("--estagio-cron") !== "flag")
+  ) {
+    throw erroUso("O agendador exige --config de adoção e --estagio-cron final explícitos.");
+  }
   let escolhas = [];
   if (
     executor &&
@@ -1140,7 +1189,9 @@ function processarOperacao(comando, opcoes, io, deps, argv) {
     escolhas = coletarOpcoesExecutor(opcoes, io);
   }
   const deteccao = deps.detectarBasico(raiz);
-  const estadoResultado = lerEstadoSeguro({ ...deps, raiz });
+  const estadoResultado = opcoes.adocaoManutencao
+    ? { presente: false, estado: null, avisos: [], erro: null }
+    : lerEstadoSeguro({ ...deps, raiz });
   const { valores, definidos } = resolverConfiguracao(opcoes, estadoResultado, {
     explicitarPadrao: !executor,
   });
@@ -1266,6 +1317,10 @@ function formatarPlanoHumano(documentoFinal) {
   linhas.push(`Perfil: ${documentoFinal.perfil}  Canal: ${documentoFinal.canal}`);
   if (documentoFinal.tag) linhas.push(`Tag: ${documentoFinal.tag}`);
   linhas.push(...formatarRotinasHumanas(documentoFinal));
+  if (detalhes.proxy) {
+    const { tipo, modo, porta } = detalhes.proxy;
+    linhas.push(`Proxy: ${tipo}, modo ${modo}${porta === null ? "" : ` em 127.0.0.1:${porta}`}`);
+  }
   if (arquivosProxy.length) linhas.push(`Configuração do proxy: ${arquivosProxy.join(", ")}`);
   linhas.push("");
   linhas.push("Pacotes:");
@@ -1353,7 +1408,13 @@ function formatarLeituraHumana(documentoFinal, titulo) {
       linhas.push(`- ${container.nome}: ${container.status}`);
     }
     const backup = detalhes.backup ?? {};
-    if (backup.presente) {
+    if (backup.presente === null) {
+      linhas.push(
+        backup.formato === "go"
+          ? "Backup: inventário Go não consultado"
+          : "Backup: formato inconclusivo",
+      );
+    } else if (backup.presente) {
       linhas.push(
         `Backup: ${backup.valido ? "válido" : "inválido"}${
           backup.idadeDias !== null ? ` (${backup.idadeDias} dias)` : ""
@@ -1952,12 +2013,12 @@ function determinarComando(opcoes) {
     }
     return `canal ${subcomando}`;
   }
-  if (primeiro === "executor" || primeiro === "manutencao") {
+  if (primeiro === "executor" || primeiro === "manutencao" || primeiro === "agendador") {
     if (opcoes.booleanas.has("--planejar") || opcoes.booleanas.has("--aplicar")) {
       throw erroUso(
         `O comando ${primeiro} não aceita --planejar nem --aplicar; use --simular ou --sim.`,
         {
-          dica: "O executor apenas prepara o par versionado, sem executar o pipeline de instalação.",
+          dica: "Esses comandos não executam o pipeline completo de instalação.",
           documentacao: `${DOCUMENTACAO}#executor`,
         },
       );
@@ -1992,6 +2053,7 @@ function comandoParaErro(argv) {
   if (argv.includes("situacao")) return "situacao";
   if (argv.includes("diagnosticar")) return "diagnosticar";
   if (argv.includes("executor") || argv.includes("manutencao")) return "executor";
+  if (argv.includes("agendador")) return "agendador";
   if (argv.includes("--aplicar") || argv.includes("aplicar")) return "aplicar";
   if (argv.includes("atualizar")) return "atualizar";
   if (argv.includes("backup")) return "backup";
@@ -2016,11 +2078,12 @@ function textoAjuda() {
     "  situacao      Mostra containers, saúde, versão, backup, timers e disco",
     "  diagnosticar  Verifica dependências, portas, DNS, TLS, banco e backup",
     "  atualizar     Atualiza por tag estável ou pela main, com backup",
-    "  backup        Executa e confere um backup do banco",
+    "  backup        Executa e confere um backup do banco no formato legado",
     "  restaurar     Restaura um backup local ou baixado do remoto",
     "  desinstalar   Remove serviços e preserva dados por padrão",
     "  executor      Compila e publica o par versionado do executor de manutenção",
     "  manutencao    Alias de executor",
+    "  agendador     Confere ou publica o cron final de uma instalação explicitamente adotada",
     "  canal mostrar Mostra a preferência, a instalação e o controlador",
     "  canal definir Troca o canal, com backup e validação",
     "  versao        Mostra a versão do instalador, do projeto e a detecção básica",
@@ -2049,6 +2112,9 @@ function textoAjuda() {
     "  --permitir-migracoes                Confirma migrações novas no alvo",
     "  --simular, --dry-run                Não altera o host",
     "  --perfil, --profile <nome>          Perfil de instalação (padrão: simples)",
+    "  --proxy <caddy|nginx>               Tipo de proxy (padrão: caddy)",
+    "  --proxy-modo <container|sistema>     Quem opera o proxy (padrão: container)",
+    "  --proxy-host-porta <porta>          Porta local obrigatória no modo sistema",
     "  --canal, --channel <nome>           Canal de atualização (padrão: release)",
     "  --config-dropbox <arquivo>          Adoção do Dropbox para o banco",
     "  --arquivo-token-dropbox <arquivo>   Token privado do cliente Dropbox",
@@ -2067,7 +2133,7 @@ function textoAjuda() {
     "  --ref-atualizacao <ref>             Referência da atualização no canal main",
     "  --nao-permitir-migracoes            Revoga a permissão de migrações no executor",
     "  --somente-config                    Publica somente uma configuração nova com o binário ativo",
-    "  --estagio-cron transicao            Usa o cron de transição; par-ativo e final são restritos",
+    "  --estagio-cron <transicao|final>    Seleciona o cron; par-ativo é restrito ao laboratório",
     "",
     "Exemplos:",
     "  ./instalar.sh planejar --json --nao-interativo",
@@ -2076,7 +2142,7 @@ function textoAjuda() {
     "  ./instalar.sh situacao --json",
     "  ./instalar.sh diagnosticar --json",
     "  sudo ./instalar.sh atualizar --canal release --tag v1.0.0 --sim",
-    "  sudo ./instalar.sh backup --json",
+    "  sudo ./instalar.sh backup --sim --json",
     "  sudo ./instalar.sh restaurar --do-remoto --sim",
     "  sudo ./instalar.sh desinstalar --remover-dados --sim",
     "  sudo ./instalar.sh executor --sim --json",

@@ -1,19 +1,12 @@
 // Etapa de fonte: prepara o checkout, valida o commit e ajusta o proprietário.
 import fs from "node:fs";
 import path from "node:path";
+import { resolverProxy } from "../configuracao-proxy.mjs";
 import { acao, avisoEtapa, executarEtapa, falha, sha256Arquivo } from "./contexto.mjs";
 
 export const id = "fonte";
 export const titulo = "Prepara o checkout ou a origem da imagem e ajusta o proprietário";
 export const limiteSegundos = 900;
-
-function arquivosCompose(configuracao) {
-  return [
-    "compose.yml",
-    "compose.servidor.yml",
-    configuracao.proxy === "nginx" ? "compose.servidor-nginx.yml" : "compose.servidor-caddy.yml",
-  ];
-}
 
 function validarCheckout(destino, configuracao) {
   let info;
@@ -30,7 +23,7 @@ function validarCheckout(destino, configuracao) {
       documentacao: "docs/instalador.md#flags",
     });
   }
-  const ausentes = arquivosCompose(configuracao).filter(
+  const ausentes = resolverProxy(configuracao).arquivosCompose.filter(
     (arquivo) => !fs.existsSync(path.join(destino, arquivo)),
   );
   if (ausentes.length) {

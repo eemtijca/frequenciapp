@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { verificarCapacidadeRclone } from "../dropbox-estado.mjs";
 import { politicaMigracoesAuto } from "../ambiente-seguro.mjs";
+import { resolverProxyDoAmbiente } from "../proxy-compose.mjs";
 
 import {
   exigir,
@@ -152,6 +153,17 @@ function copiarConfiguracoes(p, env, composes, arquivos) {
       env.OBSERVABILIDADE_HABILITADA !== "true" && !overlayNaLista,
       "Configuração de observabilidade não encontrada no checkout.",
     );
+  if (overlayNaLista) {
+    for (const chave of ["PROMETHEUS_CONFIG", "BLACKBOX_CONFIG_DIR"]) {
+      if (!env[chave]) continue;
+      const relativo = path.relative(p.app, path.resolve(p.app, env[chave]));
+      exigir(
+        !path.isAbsolute(env[chave]) && relativo && !relativo.startsWith(".."),
+        `${chave} precisa apontar para um caminho relativo dentro do checkout no perfil adotado.`,
+      );
+      inventariar(p.app, relativo, arquivos);
+    }
+  }
   if (nomes.has("compose.servidor-caddy.yml")) {
     const relativo = env.CADDYFILE || "infra/servidor/Caddyfile";
     exigir(
@@ -283,9 +295,14 @@ async function instalar(args) {
     protegido(original);
   }
   copiarConfiguracoes(p, env, composes, arquivos);
+  const proxy = resolverProxyDoAmbiente(env);
   p.compose = composes.map((n, i) => {
-    arquivos[`compose/${i}.yml`] = fs.readFileSync(n);
-    return `${p.snapshot}/compose/${i}.yml`;
+    const nome = path.basename(n);
+    // As três camadas do host mantêm os nomes para conferir ordem e exclusividade no snapshot.
+    const destino =
+      proxy.modo === "sistema" && proxy.arquivosCompose.includes(nome) ? nome : `compose/${i}.yml`;
+    arquivos[destino] = fs.readFileSync(n);
+    return `${p.snapshot}/${destino}`;
   });
   // A captura somente leitura precisa conferir a identidade atual antes de qualquer instalação.
   const pre = { ...p, snapshot: fonte };
@@ -616,7 +633,7 @@ async function executar(arquivo, args, trancado) {
     if (formato === "") inicializarFormato(p.estado);
     exigir(
       formato !== "go",
-      "Formato Go não é aceito pelo controlador nesta revisão; o produtor Go foi removido e não há fallback.",
+      "Formato Go não é aceito pelo controlador legado. Não há fallback; preserve o marcador de formato.",
     );
     exigirMarcadorLegadoDuravel(p.estado);
   }
@@ -823,7 +840,7 @@ async function principal() {
     );
     exigir(
       formatoAtual !== "go",
-      "Formato Go não é aceito pelo controlador nesta revisão; o produtor Go foi removido e não há fallback.",
+      "Formato Go não é aceito pelo controlador legado. Não há fallback; preserve o marcador de formato.",
     );
     exigirMarcadorLegadoDuravel(p.estado);
     iniciarIntencao(p, env, preparacao, "atualizar", migracoesAuto);
@@ -910,7 +927,14 @@ async function principal() {
   }
   throw new Error("Ação interna inválida.");
 }
-principal().catch((e) => {
-  console.error(`[controlador] ${e.message}`);
-  process.exitCode = 78;
-});
+const entrada = process.argv[1];
+if (
+  entrada &&
+  fs.existsSync(entrada) &&
+  fs.realpathSync(entrada) === fileURLToPath(import.meta.url)
+) {
+  principal().catch((e) => {
+    console.error(`[controlador] ${e.message}`);
+    process.exitCode = 78;
+  });
+}

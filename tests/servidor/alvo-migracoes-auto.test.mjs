@@ -14,11 +14,11 @@ const programa = fileURLToPath(
 const env = { PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
 const segredo = "senha-sintetica";
 
-function cli(args, entrada) {
+function cli(args, entrada, ambiente = {}) {
   const r = spawnSync(process.execPath, [programa, ...args], {
     input: entrada === undefined ? undefined : JSON.stringify(entrada),
     encoding: "utf8",
-    env,
+    env: { ...env, ...ambiente },
     timeout: 10000,
   });
   assert.ifError(r.error);
@@ -52,6 +52,29 @@ function config() {
 
 const compose = ["compose", "app", "db", "sintetico", "public"];
 const composeManual = ["compose-manual", ...compose.slice(1)];
+
+test("a guarda do atualizador aceita apenas o loopback explícito do proxy do host", () => {
+  const c = config();
+  const bind = {
+    host_ip: "127.0.0.1",
+    published: "31847",
+    target: 3000,
+    protocol: "tcp",
+    mode: "ingress",
+  };
+  c.services.app.ports = [bind];
+  const host = { PROXY_MODO: "sistema", PROXY_HOST_PORTA: "31847" };
+  assert.equal(cli(compose, c).status, 1);
+  for (const args of [compose, composeManual]) {
+    const r = cli(args, c, host);
+    assert.equal(r.status, 0, r.stderr);
+  }
+  c.services.app.ports = [{ ...bind, host_ip: "0.0.0.0" }];
+  assert.equal(cli(compose, c, host).status, 1);
+  c.services.app.ports = [bind];
+  c.services.db.ports = [{ ...bind, target: 5432 }];
+  assert.equal(cli(composeManual, c, host).status, 1);
+});
 
 function configComBordaCompartilhada() {
   const c = config();

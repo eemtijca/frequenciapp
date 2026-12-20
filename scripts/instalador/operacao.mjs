@@ -1,7 +1,9 @@
 // Comandos de operação do instalador: atualizar, backup, restaurar e desinstalar.
 import fs from "node:fs";
 import path from "node:path";
-import { executarParExecutor } from "./manutencao-executor.mjs";
+import { executarParExecutor, lerParAtivo } from "./manutencao-executor.mjs";
+import { conferirRotinasLegadas, prepararAlvoAdocao } from "./adocao-manutencao.mjs";
+import { executar as publicarAgendador } from "./passos/agendador.mjs";
 import { ErroInstalador, aviso, erroObjeto, erroUso, erroValidacao } from "./json.mjs";
 import { DOCUMENTACAO, agoraPadrao, deduplicarAvisos, montarDocumento } from "./plano.mjs";
 import { adquirirTravaInstalador, gravarArquivoAtomico } from "./estado.mjs";
@@ -28,6 +30,7 @@ export const COMANDOS_OPERACAO = new Set([
   "restaurar",
   "desinstalar",
   "executor",
+  "agendador",
 ]);
 
 const PADRAO_RECIBO = /^frequenciapp-\d{8}T\d{6}Z-[a-f0-9]{8}\.confirmado\.json$/;
@@ -94,7 +97,10 @@ function prepararContexto(
   const estado = estadoResultado?.estado ?? null;
   const diretorioFonte =
     estado?.origem?.diretorioFonte || configuracao.diretorioFonte || "/opt/frequenciapp";
-  const caminhos = caminhosOperacao(raiz, { ...configuracao, diretorioFonte }, modoTeste);
+  const adocao = opcoes.adocaoManutencao;
+  const alvo = adocao ? prepararAlvoAdocao({ raiz, configuracao, modoTeste }, adocao) : null;
+  const caminhos =
+    alvo?.caminhos ?? caminhosOperacao(raiz, { ...configuracao, diretorioFonte }, modoTeste);
   const ambiente = mapaAmbiente(deps.ambiente);
   const ambienteBase = {
     ...process.env,
@@ -112,14 +118,16 @@ function prepararContexto(
     BACKUP_DIR: caminhos.backupDir,
     BACKUP_BANCO_DIR: caminhos.backupBancoDir,
     SERVIDOR_LOCK_DIR: caminhos.lockDir,
-    SERVIDOR_USUARIO: deps.usuarioServico ?? USUARIO_PADRAO,
+    SERVIDOR_USUARIO: alvo?.usuarioServico ?? deps.usuarioServico ?? USUARIO_PADRAO,
     COMPOSE_PROJECT_NAME: caminhos.projetoCompose,
     SERVIDOR_IDENTIDADE_ARQUIVO: caminhos.identidade,
   };
   return {
     deps,
     raiz,
-    configuracao,
+    configuracao: alvo?.configuracao ?? configuracao,
+    adocao,
+    autoridadeAdocao: alvo?.autoridadeAdocao,
     definidos: dados.definidos ?? new Set(),
     deteccao,
     estadoResultado,
@@ -129,6 +137,7 @@ function prepararContexto(
     gravarArquivoAtomico: deps.gravarArquivoAtomico ?? gravarArquivoAtomico,
     opcoes,
     modoTeste,
+    comandoExiste: deps.comandoExiste,
     sim: Boolean(opcoes.booleanos.get("--sim")),
     simular: Boolean(opcoes.booleanos.get("--simular")),
     forcar: Boolean(opcoes.booleanos.get("--forcar")),
@@ -202,7 +211,8 @@ function documentoFalha(ctx, comando, erro, opcoes, avisosBase) {
 }
 
 function exigirConfirmacao(ctx, comando) {
-  if (ctx.simular || ctx.sim || (ctx.modoTeste && comando !== "executor")) return;
+  if (ctx.simular || ctx.sim || (ctx.modoTeste && !["executor", "agendador"].includes(comando)))
+    return;
   throw erroUso(`O comando ${comando} exige confirmação explícita com --sim.`, {
     dica:
       comando === "executor"
@@ -391,7 +401,7 @@ function executarBackup(ctx, avisosBase) {
   if (formatoBackup(ctx) === "go") {
     throw falha(
       "E_BACKUP",
-      "O formato Go não está disponível nesta revisão; o produtor Go foi removido e não há fallback. Mantenha o formato legado.",
+      "O comando de backup legado não aceita conjuntos Go. Use o executor Go configurado, sem alterar o marcador de formato.",
       {
         documentacao: `${DOCUMENTACAO}#backup`,
       },
@@ -1014,6 +1024,38 @@ function executarExecutor(ctx, avisosBase, proximo) {
   );
 }
 
+function executarAgendadorAdocao(ctx, avisosBase) {
+  if (
+    !ctx.adocao ||
+    !["simples", "dropbox"].includes(ctx.configuracao.perfil) ||
+    ctx.configuracao.estagioCron !== "final"
+  ) {
+    throw erroUso("O cron final exige alvo explícito e perfil sem controlador legado.");
+  }
+  const inicio = ctx.agora();
+  conferirRotinasLegadas(ctx);
+  const resultado = publicarAgendador(ctx);
+  return documentoOperacao(
+    ctx,
+    "agendador",
+    ctx.simular,
+    [
+      etapaOperacao(
+        "agendador",
+        resultado.estado,
+        inicio,
+        ctx.agora(),
+        null,
+        resultado.acoes,
+        resultado.avisos,
+        resultado.detalhes,
+      ),
+    ],
+    avisosBase,
+    [],
+  );
+}
+
 // Executa um comando de operação e devolve o documento do contrato.
 export function executarOperacao(opcoes, deps, dados) {
   const comandoBruto = opcoes.operandos[0];
@@ -1052,12 +1094,16 @@ export function executarOperacao(opcoes, deps, dados) {
         });
       }
       exigirRoot(ctx, comando);
-      if (!ctx.simular) trava = adquirirTravaInstalador(ctx, deps);
+      if (!ctx.simular) {
+        const par = ctx.adocao ? lerParAtivo(ctx) : null;
+        trava = adquirirTravaInstalador(ctx, deps, par);
+      }
       if (comando === "backup") documento = executarBackup(ctx, avisosBase);
       else if (comando === "atualizar") documento = executarAtualizacao(ctx, avisosBase);
       else if (comando === "restaurar") documento = executarRestauracao(ctx, avisosBase);
       else if (comando === "executor")
         documento = executarExecutor(ctx, avisosBase, dados.proximoExecutor);
+      else if (comando === "agendador") documento = executarAgendadorAdocao(ctx, avisosBase);
       else documento = executarDesinstalacao(ctx, avisosBase);
     } catch (erro) {
       if (!(erro instanceof ErroInstalador)) throw erro;

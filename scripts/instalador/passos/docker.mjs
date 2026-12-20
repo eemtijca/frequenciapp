@@ -7,12 +7,100 @@ import {
   falha,
   USUARIO_PADRAO,
 } from "./contexto.mjs";
+import {
+  AMBIENTE_DOCKER_PROXY,
+  lerVersaoServidorDocker,
+  validarSelecaoDockerProxy,
+  validarVersaoEngineProxy,
+} from "../../servidor/proxy-compose.mjs";
 
 export const id = "docker";
 export const titulo = "Instala ou valida Docker, serviço, grupo e Compose";
 export const limiteSegundos = 900;
 
 const VERSAO_COMPOSE_MINIMA = "2.24.0";
+const DOC_PROXY = "docs/auto-hospedagem.md#proxy-do-host";
+const INFO_SERVIDOR = ["info", "--format", "{{.ServerVersion}}"];
+export { AMBIENTE_DOCKER_PROXY };
+
+export function usaDockerLocal(ctx) {
+  return ctx.configuracao?.proxyModo === "sistema" || ctx.backupInicialExecutor === true;
+}
+
+export function ambienteComposeDaInstalacao(ctx) {
+  if (!usaDockerLocal(ctx)) return undefined;
+  return {
+    ...AMBIENTE_DOCKER_PROXY,
+    INSTALADOR_DOCKER_LOCAL: "true",
+    APP_DIR: ctx.caminhos.appDir,
+    APP_ENV_FILE: ctx.caminhos.appEnv,
+    OPS_ENV_FILE: ctx.caminhos.opsEnv,
+  };
+}
+
+function erroEngineProxy(mensagem) {
+  return falha("E_DOCKER", mensagem, {
+    dica: "Use o daemon local do Docker Engine 28 ou superior para publicar no loopback.",
+    documentacao: DOC_PROXY,
+  });
+}
+
+export function conferirSelecaoDockerProxy(ambiente) {
+  try {
+    validarSelecaoDockerProxy(ambiente);
+  } catch (erro) {
+    throw falha("E_DOCKER", erro.message, {
+      dica: "Remova a seleção divergente e confira o daemon local antes de repetir.",
+      documentacao: DOC_PROXY,
+    });
+  }
+}
+
+// A sondagem e a publicação usam o mesmo endpoint, sem herdar seletores Docker.
+export function executarDockerProxy(ctx, args, timeout) {
+  return ctx.executar("docker", args, {
+    env: {
+      PATH: ctx.ambienteBase?.PATH ?? process.env.PATH,
+      HOME: ctx.ambienteBase?.HOME ?? process.env.HOME,
+      ...AMBIENTE_DOCKER_PROXY,
+    },
+    timeout,
+  });
+}
+
+function versaoServidor(resultado) {
+  if (resultado.status !== 0 || resultado.erro || resultado.error) return "";
+  return lerVersaoServidorDocker(resultado.stdout);
+}
+
+export function observarVersaoEngineProxy(ctx) {
+  return versaoServidor(executarDockerProxy(ctx, INFO_SERVIDOR, 30000));
+}
+
+export function exigirVersaoEngineProxy(versao) {
+  try {
+    validarVersaoEngineProxy(versao);
+  } catch (erro) {
+    throw erroEngineProxy(erro.message);
+  }
+}
+
+function retomadaInstalacaoLimpa(ctx) {
+  return ctx.backupInicialExecutor === true && ctx.estadoResultado?.presente === true;
+}
+
+function erroDockerDaRetomada() {
+  return falha("E_DOCKER", "A retomada exige que o Docker local esteja disponível.", {
+    dica: "Confirme a disponibilidade do daemon local separadamente antes de retomar.",
+    documentacao: "docs/instalador.md#instalação-limpa-com-cron-final",
+  });
+}
+
+export function verificarDockerDaRetomada(ctx) {
+  if (retomadaInstalacaoLimpa(ctx) && !observarVersaoEngineProxy(ctx)) {
+    throw erroDockerDaRetomada();
+  }
+}
 
 function extrairVersao(texto) {
   const combinacao = /(\d+(?:\.\d+)+)/.exec(String(texto));
@@ -37,19 +125,23 @@ function compararVersoes(esquerda, direita) {
 }
 
 function verificar(ctx) {
-  const versao = ctx.executar("docker", ["--version"], { timeout: 15000 });
+  const executar = (args, timeout) =>
+    usaDockerLocal(ctx)
+      ? executarDockerProxy(ctx, args, timeout)
+      : ctx.executar("docker", args, { timeout });
+  const versao = executar(["--version"], 15000);
   const presente = versao.status === 0;
   const dados = {
     presente,
     versao: presente ? extrairVersao(`${versao.stdout}\n${versao.stderr}`) : "",
+    versaoServidor: "",
     daemon: "ausente",
     composeVersao: "",
     composeSuficiente: false,
   };
   if (!presente) return dados;
-  const info = ctx.executar("docker", ["info", "--format", "{{.ServerVersion}}"], {
-    timeout: 30000,
-  });
+  const info = executar(INFO_SERVIDOR, 30000);
+  dados.versaoServidor = versaoServidor(info);
   const textoInfo = `${info.stdout ?? ""}\n${info.stderr ?? ""}`;
   if (info.status === 0) dados.daemon = "ativo";
   else if (/permission denied|permissão negada|acesso negado/i.test(textoInfo)) {
@@ -59,7 +151,7 @@ function verificar(ctx) {
   } else {
     dados.daemon = "indisponivel";
   }
-  const compose = ctx.executar("docker", ["compose", "version", "--short"], { timeout: 15000 });
+  const compose = executar(["compose", "version", "--short"], 15000);
   if (compose.status === 0) {
     dados.composeVersao = extrairVersao(compose.stdout);
     dados.composeSuficiente = compararVersoes(dados.composeVersao, VERSAO_COMPOSE_MINIMA) >= 0;
@@ -306,10 +398,15 @@ function adicionarAoServico(ctx, usuario) {
 }
 
 export function executar(ctx) {
+  const modoSistema = ctx.configuracao?.proxyModo === "sistema";
+  if (modoSistema) conferirSelecaoDockerProxy(process.env);
   const usuario = ctx.usuarioServico || USUARIO_PADRAO;
   const acoes = [];
   const avisos = [];
   let dados = verificar(ctx);
+  if (retomadaInstalacaoLimpa(ctx) && (dados.daemon !== "ativo" || !dados.versaoServidor)) {
+    throw erroDockerDaRetomada();
+  }
   const precisaInstalar = !dados.presente;
   if (precisaInstalar) {
     acoes.push(...instalar(ctx));
@@ -339,6 +436,7 @@ export function executar(ctx) {
       });
     }
   }
+  if (modoSistema) exigirVersaoEngineProxy(dados.versaoServidor);
   if (!dados.composeSuficiente) {
     if (!dados.composeVersao) {
       throw falha("E_COMPOSE", "O plugin Docker Compose não foi encontrado.", {
@@ -388,6 +486,7 @@ export function executar(ctx) {
     detalhes: {
       semMudancas: acoes.every((item) => !item.altera),
       versao: dados.versao,
+      ...(modoSistema ? { versaoServidor: dados.versaoServidor } : {}),
       daemon: dados.daemon,
       composeVersao: dados.composeVersao,
       composeSuficiente: dados.composeSuficiente,

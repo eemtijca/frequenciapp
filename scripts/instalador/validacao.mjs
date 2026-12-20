@@ -18,8 +18,9 @@ export function validarConfiguracaoEstatica(configuracao, opcoes = {}) {
   const criptografia = configuracao.criptografia ?? "gpg";
   const comControlador = ["controlador", "completo"].includes(perfil);
   const comDropbox = ["dropbox", "completo"].includes(perfil);
+  let proxy;
   try {
-    resolverProxy(configuracao);
+    proxy = resolverProxy(configuracao);
   } catch (erro) {
     bloqueios.push(bloqueio("A_PROXY_INVALIDO", erro, true));
   }
@@ -149,7 +150,7 @@ export function validarConfiguracaoEstatica(configuracao, opcoes = {}) {
       ),
     );
   }
-  if (configuracao.tls === "acme" && !configuracao.emailAcme) {
+  if (proxy?.modo === "container" && configuracao.tls === "acme" && !configuracao.emailAcme) {
     bloqueios.push(
       bloqueio(
         "A_EMAIL_ACME_AUSENTE",

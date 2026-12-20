@@ -9,13 +9,16 @@ import { SCHEMA_ESTADO, SCHEMA_SAIDA, aviso, erroObjeto, codigoSaida } from "./j
 import { lerEstadoAtualizador } from "./estado.mjs";
 import { redigirObjeto } from "./redigir.mjs";
 import { validarConfiguracaoEstatica } from "./validacao.mjs";
-import { sobRaiz } from "./passos/contexto.mjs";
+import { resolverProxy } from "./configuracao-proxy.mjs";
+import { resolverListaProxy, verificarPortasProxy } from "./passos/preflight.mjs";
+import { caminhosOperacao, sobRaiz } from "./passos/contexto.mjs";
 import {
   CAMINHO_CRON,
   iniciadorCron,
   metadadosCronValidos,
   observarCron,
 } from "./passos/cron-host.mjs";
+import { formatoConfigurado } from "../servidor/backup-compat.mjs";
 
 export const VERSAO_INSTALADOR = "1.0.0";
 export const DOCUMENTACAO = "docs/instalador.md";
@@ -420,6 +423,33 @@ export function montarPlano(opcoes) {
     }
   }
 
+  let proxy;
+  let portas;
+  if (!validacao.bloqueios.some((item) => item.avisoCodigo === "A_PROXY_INVALIDO")) {
+    const pedido = resolverProxy(configuracao);
+    const raizTeste = opcoes.modoTeste && process.env.INSTALADOR_RAIZ;
+    const lerRaizTeste = raizTeste && path.resolve(raizTeste) !== "/";
+    if (!erros.length && (opcoes.sondagemProxy || lerRaizTeste)) {
+      try {
+        const caminhos =
+          opcoes.sondagemProxy?.caminhos ??
+          (lerRaizTeste ? caminhosOperacao(raizTeste, configuracao, true) : undefined);
+        const ctx = { ...opcoes.sondagemProxy, caminhos, configuracao, deteccao, estadoResultado };
+        proxy = resolverListaProxy(ctx, pedido);
+        if (opcoes.sondagemProxy) {
+          portas = verificarPortasProxy(ctx, { estadoPresente: estadoResultado.presente, proxy });
+          avisos.push(...portas.avisos);
+        }
+      } catch (erro) {
+        const objeto = erroObjeto(erro);
+        erros.push(objeto);
+        errosPreflight.push(objeto);
+      }
+    } else {
+      proxy = pedido;
+    }
+  }
+
   if (estadoResultado.presente) {
     avisos.push(
       aviso(
@@ -443,6 +473,8 @@ export function montarPlano(opcoes) {
     etapaPacotes(auditoria, bloqueio),
     etapaDocker(deteccao?.docker, bloqueio),
   ];
+  if (proxy) etapas[0].detalhes.proxy = proxy;
+  if (portas) etapas[0].detalhes.portasOcupadas = portas.ocupadas;
   return montarDocumento({
     comando: "planejar",
     configuracao,
@@ -837,7 +869,31 @@ export function lerDisco(raiz = "/") {
 }
 
 export function lerBackup(raiz = "/", agora = agoraPadrao()) {
-  const caminho = path.join(raiz, "var/lib/frequenciapp/ultimo-backup.json");
+  const diretorio = path.join(raiz, "var/lib/frequenciapp");
+  const marcador = path.join(diretorio, "formato-backup.json");
+  let formato = "legado";
+  try {
+    const info = fs.lstatSync(marcador, { throwIfNoEntry: false });
+    if (info) {
+      formato =
+        info.isFile() && info.size <= LIMITE_BACKUP
+          ? formatoConfigurado(diretorio)
+          : "inconclusivo";
+    }
+  } catch {
+    formato = "inconclusivo";
+  }
+  if (formato !== "legado") {
+    return {
+      formato,
+      presente: null,
+      caminho: marcador,
+      valido: null,
+      idadeDias: null,
+      arquivo: null,
+    };
+  }
+  const caminho = path.join(diretorio, "ultimo-backup.json");
   let informacao;
   try {
     informacao = fs.lstatSync(caminho);
@@ -875,6 +931,24 @@ export function lerBackup(raiz = "/", agora = agoraPadrao()) {
 
 function verificarBackup(estadoPresente, raiz, agora) {
   const backup = lerBackup(raiz, agora);
+  if (backup.formato === "go" || backup.formato === "inconclusivo") {
+    const go = backup.formato === "go";
+    return {
+      backup,
+      estado: "aviso",
+      codigo: go ? "A_BACKUP_GO" : "A_BACKUP_INVALIDO",
+      mensagem: go
+        ? "O inventário do backup Go não foi consultado pelo instalador."
+        : "Não foi possível identificar o formato do backup.",
+      dica: go
+        ? "Consulte o par ativo e verifique o conjunto esperado."
+        : "Confira o marcador de formato; o ponteiro legado não comprova o estado.",
+      comando: go
+        ? "sudo /opt/frequenciapp-executor/atual/frequenciapp-manutencao situacao --json"
+        : null,
+      documentacao: `${DOCUMENTACAO}#backup`,
+    };
+  }
   if (!backup.presente) {
     if (!estadoPresente) {
       return {
