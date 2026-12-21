@@ -608,6 +608,18 @@ describe("configuração pt-BR do executor", () => {
     fs.chmodSync(regras, 0o644);
     const aceito = executarCli(argumentosExecutor(["--simular"]), deps);
     assert.equal(aceito.codigo, 0, JSON.stringify(aceito.json?.erros));
+    for (const relativo of [
+      "infra/observabilidade/alertmanager/alertmanager.yml",
+      "infra/observabilidade/alertmanager/entrypoint.sh",
+    ]) {
+      fs.chmodSync(path.join(caminhos.appDir, relativo), 0o600);
+    }
+    const semAlertmanager = executarCli(argumentosExecutor(["--simular"]), deps);
+    assert.equal(semAlertmanager.codigo, 0, JSON.stringify(semAlertmanager.json?.erros));
+    fs.appendFileSync(caminhos.opsEnv, "COMPOSE_PROFILES=alertas\n");
+    const comAlertmanager = executarCli(argumentosExecutor(["--simular"]), deps);
+    assert.equal(comAlertmanager.codigo, 7, JSON.stringify(comAlertmanager.json?.erros));
+    assert.match(JSON.stringify(comAlertmanager.json.erros), /Alertmanager.*alertmanager\.yml/);
   });
 
   it("recusa destino inline e perfil rclone ausente sem revelar a origem", () => {

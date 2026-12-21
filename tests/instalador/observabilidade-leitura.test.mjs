@@ -115,6 +115,48 @@ function relative(raiz, caminho) {
   return `./${path.relative(raiz, caminho)}`;
 }
 
+it("só exige os arquivos do Alertmanager quando o perfil está ativo", () => {
+  const { raiz } = criarArvore();
+  const configuracao = path.join(raiz, "infra/observabilidade/alertmanager/alertmanager.yml");
+  const entrypoint = path.join(raiz, "infra/observabilidade/alertmanager/entrypoint.sh");
+  fs.chmodSync(configuracao, 0o600);
+  fs.chmodSync(entrypoint, 0o600);
+
+  assert.deepEqual(conferirLeituraObservabilidade({ appDir: raiz, ambiente: ambiente() }), []);
+  assert.deepEqual(
+    conferirLeituraObservabilidade({
+      appDir: raiz,
+      ambiente: ambiente([["COMPOSE_PROFILES", "outro"]]),
+    }),
+    [],
+  );
+  for (const perfil of ["alertas", "web,alertas", "*"]) {
+    const problemas = conferirLeituraObservabilidade({
+      appDir: raiz,
+      ambiente: ambiente([["COMPOSE_PROFILES", perfil]]),
+    });
+    assert.equal(problemas.length, 2, perfil);
+    assert.match(problemas[0], /Alertmanager.*alertmanager\.yml.*modo 600/);
+    assert.match(problemas[1], /Alertmanager.*entrypoint\.sh.*modo 600/);
+  }
+});
+
+it("considera COMPOSE_PROFILES do processo quando o ambiente não o declara", () => {
+  const { raiz } = criarArvore();
+  const configuracao = path.join(raiz, "infra/observabilidade/alertmanager/alertmanager.yml");
+  fs.chmodSync(configuracao, 0o600);
+  const anterior = process.env.COMPOSE_PROFILES;
+  process.env.COMPOSE_PROFILES = "alertas";
+  try {
+    const problemas = conferirLeituraObservabilidade({ appDir: raiz, ambiente: ambiente() });
+    assert.equal(problemas.length, 1);
+    assert.match(problemas[0], /Alertmanager.*alertmanager\.yml/);
+  } finally {
+    if (anterior === undefined) delete process.env.COMPOSE_PROFILES;
+    else process.env.COMPOSE_PROFILES = anterior;
+  }
+});
+
 it("recusa arquivo ausente ou link simbólico no diretório do blackbox", () => {
   const { raiz } = criarArvore();
   const blackbox = path.join(raiz, "config/blackbox");

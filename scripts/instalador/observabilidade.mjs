@@ -6,6 +6,9 @@ const ARQUIVOS_VERSIONADOS = [
   ["infra/observabilidade/prometheus/regras.yml", "As regras do Prometheus"],
   ["infra/observabilidade/prometheus/entrypoint.sh", "O entrypoint do Prometheus"],
   ["infra/observabilidade/blackbox/entrypoint.sh", "O entrypoint do blackbox"],
+];
+
+const ARQUIVOS_ALERTMANAGER = [
   ["infra/observabilidade/alertmanager/alertmanager.yml", "A configuração do Alertmanager"],
   ["infra/observabilidade/alertmanager/entrypoint.sh", "O entrypoint do Alertmanager"],
 ];
@@ -91,6 +94,25 @@ function conferirDiretorio(caminho, rotulo, problemas) {
   }
 }
 
+function perfisAtivos(ambiente) {
+  let definido = false;
+  let bruto = "";
+  if (ambiente instanceof Map) {
+    definido = ambiente.has("COMPOSE_PROFILES");
+    if (definido) bruto = String(ambiente.get("COMPOSE_PROFILES") ?? "");
+  } else if (ambiente && typeof ambiente === "object") {
+    definido = Object.hasOwn(ambiente, "COMPOSE_PROFILES");
+    if (definido) bruto = String(ambiente.COMPOSE_PROFILES ?? "");
+  }
+  if (!definido) bruto = process.env.COMPOSE_PROFILES ?? "";
+  return new Set(
+    String(bruto)
+      .split(",")
+      .map((perfil) => perfil.trim())
+      .filter(Boolean),
+  );
+}
+
 export function conferirLeituraObservabilidade({ appDir, ambiente }) {
   if (valor(ambiente, "OBSERVABILIDADE_HABILITADA", "false").trim() !== "true") {
     return [];
@@ -114,6 +136,12 @@ export function conferirLeituraObservabilidade({ appDir, ambiente }) {
   );
   for (const [relativo, rotulo] of ARQUIVOS_VERSIONADOS) {
     conferirArquivo(path.join(appDir, relativo), rotulo, problemas);
+  }
+  const perfis = perfisAtivos(ambiente);
+  if (perfis.has("alertas") || perfis.has("*")) {
+    for (const [relativo, rotulo] of ARQUIVOS_ALERTMANAGER) {
+      conferirArquivo(path.join(appDir, relativo), rotulo, problemas);
+    }
   }
   return problemas;
 }
