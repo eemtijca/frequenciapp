@@ -927,6 +927,10 @@ it("M3: a adoção recusa o produtor padrão do mesmo Compose e mantém o cron G
   escrever(descritor, JSON.stringify({ adocaoManutencao: adocao }));
   const cron = path.join(raiz, `etc/cron.d/frequenciapp-${projeto}`);
   const vizinho = path.join(raiz, "etc/cron.d/outra-agenda");
+  const rotacao = path.join(raiz, "etc/logrotate.conf");
+  const diretorioRotacao = path.join(raiz, "etc/logrotate.d");
+  fs.mkdirSync(diretorioRotacao, { recursive: true });
+  escrever(rotacao, `include ${diretorioRotacao}\n`, 0o644);
   // A conta legada atravessa esses diretórios, inclusive com umask 077 no CI.
   fs.chmodSync(path.join(raiz, "etc"), 0o755);
   fs.chmodSync(path.dirname(cron), 0o755);
@@ -962,6 +966,10 @@ it("M3: a adoção recusa o produtor padrão do mesmo Compose e mantém o cron G
         }),
         comandoExiste: ctx.comandoExiste,
         executar: (comando, args, opcoes) => {
+          if (comando === "logrotate") {
+            assert.deepEqual(args, ["-d", "-s", "/dev/null", rotacao]);
+            return spawnSync(comando, args, { ...opcoes, encoding: "utf8" });
+          }
           if (comando === "docker") {
             if (args[0] === "info") return ok(daemon);
             if (args[0] === "inspect") return ok(JSON.stringify(containers));

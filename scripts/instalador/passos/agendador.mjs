@@ -1508,248 +1508,134 @@ function conferirCorte(ctx, cron) {
   }
 }
 
-const OPCOES_LOGROTATE_ADOCAO = [
-  "weekly",
-  "rotate 12",
-  "compress",
-  "delaycompress",
-  "missingok",
-  "notifempty",
-  "copytruncate",
-]
-  .sort()
-  .join("\n");
-
-function semComentarioLogrotate(linha) {
-  let aspas = null;
-  let escape = false;
-  let saida = "";
-  for (const caractere of linha) {
-    if (escape) {
-      saida += caractere;
-      escape = false;
-    } else if (aspas) {
-      if (caractere === "\\") escape = true;
-      else if (caractere === aspas) aspas = null;
-      saida += caractere;
-    } else if (caractere === '"' || caractere === "'") {
-      aspas = caractere;
-      saida += caractere;
-    } else if (caractere === "#") {
-      break;
-    } else {
-      saida += caractere;
-    }
-  }
-  return saida;
+function erroRotacaoAdocao(mensagem) {
+  return falha("E_VALIDACAO", mensagem, {
+    dica: "Preserve as regras existentes e reconcilie a rotação de logs antes de repetir; cron e logrotate não foram publicados.",
+    documentacao: "docs/instalador.md#adotar-a-manutenção-de-uma-instalação-existente",
+  });
 }
 
-function posicaoLogrotate(texto, simbolo) {
-  let aspas = null;
-  let escape = false;
-  for (let i = 0; i < texto.length; i += 1) {
-    const caractere = texto[i];
-    if (escape) escape = false;
-    else if (aspas) {
-      if (caractere === "\\") escape = true;
-      else if (caractere === aspas) aspas = null;
-    } else if (caractere === '"' || caractere === "'") aspas = caractere;
-    else if (caractere === simbolo) return i;
-  }
-  return -1;
-}
-
-function palavrasLogrotate(texto) {
-  const palavras = [];
-  let atual = "";
-  let aspas = null;
-  let escape = false;
-  const fechar = () => {
-    if (atual) palavras.push(atual);
-    atual = "";
-  };
-  for (const caractere of texto) {
-    if (escape) {
-      atual += caractere;
-      escape = false;
-    } else if (aspas) {
-      if (caractere === "\\") escape = true;
-      else if (caractere === aspas) aspas = null;
-      else atual += caractere;
-    } else if (caractere === '"' || caractere === "'") aspas = caractere;
-    else if (caractere === "\\") escape = true;
-    else if (/\s/.test(caractere)) fechar();
-    else atual += caractere;
-  }
-  fechar();
-  return palavras;
-}
-
-function opcoesLogrotateNormalizadas(linhas) {
-  return linhas
-    .map((linha) => linha.trim().replace(/\s+/g, " "))
-    .filter(Boolean)
-    .sort()
-    .join("\n");
-}
-
-function blocosLogrotate(texto) {
-  const blocos = [];
-  let cabecalho = [];
-  let padroes = [];
-  let opcoes = [];
-  let emBloco = false;
-  let emScript = false;
-  let valido = true;
-  const finalizar = () => {
-    if (!padroes.length) valido = false;
-    else blocos.push({ padroes, opcoes: opcoesLogrotateNormalizadas(opcoes) });
-    padroes = [];
-    opcoes = [];
-    emBloco = false;
-    emScript = false;
-  };
-  for (const bruta of String(texto ?? "").split(/\r?\n/)) {
-    const linha = semComentarioLogrotate(bruta).trim();
-    if (!linha) continue;
-    if (!emBloco) {
-      const indice = posicaoLogrotate(linha, "{");
-      if (indice < 0) {
-        cabecalho.push(linha);
-        continue;
-      }
-      const antes = linha.slice(0, indice).trim();
-      if (antes) cabecalho.push(antes);
-      padroes = palavrasLogrotate(cabecalho.join(" "));
-      cabecalho = [];
-      emBloco = true;
-      opcoes = [];
-      const resto = linha.slice(indice + 1).trim();
-      if (resto) {
-        const fecha = posicaoLogrotate(resto, "}");
-        if (fecha < 0) opcoes.push(resto);
-        else {
-          const dentro = resto.slice(0, fecha).trim();
-          if (dentro) opcoes.push(dentro);
-          finalizar();
-          if (resto.slice(fecha + 1).trim()) valido = false;
-        }
-      }
-      continue;
-    }
-    if (emScript) {
-      if (linha === "endscript") emScript = false;
-      continue;
-    }
-    if (/^(?:postrotate|prerotate|firstaction|lastaction)(?:\s|$)/.test(linha)) {
-      emScript = true;
-      opcoes.push(linha.split(/\s+/)[0]);
-      continue;
-    }
-    const fecha = posicaoLogrotate(linha, "}");
-    if (fecha < 0) opcoes.push(linha);
-    else {
-      const antes = linha.slice(0, fecha).trim();
-      if (antes) opcoes.push(antes);
-      finalizar();
-      if (linha.slice(fecha + 1).trim()) valido = false;
-    }
-  }
-  if (emBloco || cabecalho.length) valido = false;
-  return { blocos, valido };
-}
-
-function regexGlobLogrotate(padrao) {
-  let expressao = "^";
-  try {
-    for (let i = 0; i < padrao.length; i += 1) {
-      const caractere = padrao[i];
-      if (caractere === "*") expressao += "[^/]*";
-      else if (caractere === "?") expressao += "[^/]";
-      else if (caractere === "[") {
-        const fim = padrao.indexOf("]", i + 1);
-        if (fim > i + 1) {
-          let classe = padrao.slice(i + 1, fim);
-          if (classe.startsWith("!")) classe = `^${classe.slice(1)}`;
-          expressao += `[${classe.replace(/\\/g, "\\\\")}]`;
-          i = fim;
-        } else {
-          expressao += "\\[";
-        }
-      } else if (caractere === "\\" && i + 1 < padrao.length) {
-        i += 1;
-        expressao += padrao[i].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      } else {
-        expressao += caractere.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      }
-    }
-    return new RegExp(`${expressao}$`);
-  } catch {
-    return new RegExp(`^${padrao.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
-  }
-}
-
-function padraoLogrotateCasaCaminho(padrao, caminho) {
-  return regexGlobLogrotate(padrao).test(caminho);
-}
-
-function segmentoLogrotatePodeCasarLog(segmento) {
-  const ultimo = Math.max(
-    segmento.lastIndexOf("*"),
-    segmento.lastIndexOf("?"),
-    segmento.lastIndexOf("]"),
+function rotacaoInconclusiva() {
+  return erroRotacaoAdocao(
+    "Não foi possível comprovar a configuração efetiva de logrotate com segurança.",
   );
-  if (ultimo < 0) return segmento.endsWith(".log");
-  const sufixo = segmento.slice(ultimo + 1);
-  return !sufixo || ".log".endsWith(sufixo);
 }
 
-function padraoSobrepoeAlvoLogrotate(padrao, alvo) {
-  if (padrao === alvo.valor) return true;
-  if (!alvo.glob) return padraoLogrotateCasaCaminho(padrao, alvo.valor);
-  const segmentosPadrao = padrao.split("/");
-  const segmentosAlvo = alvo.valor.split("/");
-  if (segmentosPadrao.length !== segmentosAlvo.length) return false;
-  for (let i = 0; i < segmentosAlvo.length - 1; i += 1) {
-    if (!padraoLogrotateCasaCaminho(segmentosPadrao[i], segmentosAlvo[i])) return false;
+function lerConfiguracaoLogrotate(ctx, arquivo) {
+  const info = fs.lstatSync(arquivo, { throwIfNoEntry: false });
+  if (
+    !info?.isFile() ||
+    info.uid !== (ctx.raiz === "/" ? 0 : process.geteuid()) ||
+    info.mode & 0o022 ||
+    info.size > 1024 * 1024
+  ) {
+    throw rotacaoInconclusiva();
   }
-  return segmentoLogrotatePodeCasarLog(segmentosPadrao.at(-1) ?? "");
+  return fs.readFileSync(arquivo, "utf8");
 }
 
-function regrasLogrotateExistentes(ctx, caminhoGerenciado) {
-  const diretorio = sobRaiz(ctx.raiz, "/etc/logrotate.d");
-  const infoDiretorio = fs.lstatSync(diretorio, { throwIfNoEntry: false });
-  if (!infoDiretorio) return [];
-  if (!infoDiretorio.isDirectory() || infoDiretorio.isSymbolicLink()) {
-    throw falhaPublicacao("O diretório de logrotate do host não é regular.");
+function padroesAtivosLogrotate(ctx, diretorio) {
+  const principal = sobRaiz(ctx.raiz, "/etc/logrotate.conf");
+  const semComentarios = (texto) => texto.split("\n").filter((linha) => !/^\s*#/.test(linha));
+  const linhas = semComentarios(lerConfiguracaoLogrotate(ctx, principal));
+  const inclusao = (linha) => linha.trim().replace(/[ \t]+/g, " ") === `include ${diretorio}`;
+  if (linhas.filter(inclusao).length !== 1) throw rotacaoInconclusiva();
+
+  // O parser nativo pode executar createolddir ao ler a configuração, até com -d.
+  // Só delegue depois de limitar a leitura ao layout padrão e excluir essa opção.
+  const conferir = (linhas) => {
+    if (linhas.some((linha) => /\b(?:createolddir|include|tabooext|taboopat)\b/.test(linha))) {
+      throw rotacaoInconclusiva();
+    }
+  };
+  conferir(linhas.filter((linha) => !inclusao(linha)));
+  for (const nome of fs.readdirSync(diretorio)) {
+    if (!/^[\w.,+~-]+$/.test(nome)) throw rotacaoInconclusiva();
+    conferir(semComentarios(lerConfiguracaoLogrotate(ctx, path.join(diretorio, nome))));
   }
-  const legado = sobRaiz(ctx.raiz, DIRETORIO_LOGROTATE);
-  const regras = [];
-  for (const nome of fs.readdirSync(diretorio).sort()) {
-    const caminho = path.join(diretorio, nome);
-    if (caminho === caminhoGerenciado) continue;
-    const info = fs.lstatSync(caminho, { throwIfNoEntry: false });
-    if (!info) continue;
-    if (info.isSymbolicLink() || !info.isFile() || info.size > 1024 * 1024) {
-      throw falhaPublicacao(
-        "Uma regra de logrotate existente não pôde ser conferida com segurança.",
-      );
-    }
-    let texto;
-    try {
-      texto = fs.readFileSync(caminho, "utf8");
-    } catch {
-      throw falhaPublicacao("Uma regra de logrotate existente não pôde ser lida.");
-    }
-    const { blocos, valido } = blocosLogrotate(texto);
-    if (!valido) {
-      throw falhaPublicacao(
-        "Uma regra de logrotate existente não pôde ser interpretada com segurança.",
-      );
-    }
-    for (const bloco of blocos) regras.push({ ...bloco, caminho, legado: caminho === legado });
+
+  const { status, stderr } = executarEtapa(ctx, "logrotate", ["-d", "-s", "/dev/null", principal], {
+    ambienteExclusivo: true,
+    env: { PATH: "/usr/sbin:/usr/bin:/sbin:/bin", LC_ALL: "C" },
+    timeout: 15000,
+    cwd: path.dirname(principal),
+  });
+  const saida = stderr.split("\n");
+  if (
+    status !== 0 ||
+    !saida.includes(`reading config file ${principal}`) ||
+    saida.filter((linha) => linha.startsWith("including ")).join("\n") !==
+      `including ${diretorio}` ||
+    saida.some((linha) => /^(?:error:|warning: (?!logrotate in debug mode))/.test(linha))
+  ) {
+    if (stderr.includes("duplicate log entry")) throw sobreposicaoLogrotate();
+    throw rotacaoInconclusiva();
   }
-  return regras;
+  const blocos = stderr.split(/^rotating pattern: /m).slice(1);
+  if (blocos.length !== Number(/^Handling (\d+) logs?$/m.exec(stderr)?.[1])) {
+    throw rotacaoInconclusiva();
+  }
+  const padroes = blocos.map((bloco) => {
+    const cabecalho =
+      /^([\s\S]+?) (?:hourly|weekly|monthly|yearly|after \d+ (?:minutes|days)|\d+ bytes) (?:olddir is [^\n]+, )?empty log files are (?:not )?rotated, /.exec(
+        bloco,
+      )?.[1];
+    if (!cabecalho) throw rotacaoInconclusiva();
+    // Só aceitamos caminhos absolutos sem escapes; não interpretamos a gramática de glob.
+    const tokens = /(?:"(\/[^"\\\r\n]+)"|'(\/[^'\\\r\n]+)'|(\/[^\s"'\\]+))(?:\s+|$)/gy;
+    const partes = [...cabecalho.matchAll(tokens)];
+    if (partes.map(([trecho]) => trecho).join("") !== cabecalho) throw rotacaoInconclusiva();
+    return partes.map(([, dupla, simples, literal]) => dupla ?? simples ?? literal);
+  });
+  return {
+    padroes,
+    arquivos: new Set(saida.filter((linha) => linha.startsWith("reading config file "))),
+  };
+}
+
+function sobreposicaoLogrotate() {
+  return erroRotacaoAdocao(
+    "A rotação existente de logs sobrepõe os logs da adoção sem cobertura legada compatível.",
+  );
+}
+
+function diretorioRealLogrotate(diretorio) {
+  try {
+    return fs.realpathSync(diretorio);
+  } catch (erro) {
+    if (erro.code !== "ENOENT" || fs.lstatSync(diretorio, { throwIfNoEntry: false })) {
+      throw rotacaoInconclusiva();
+    }
+    return path.join(diretorioRealLogrotate(path.dirname(diretorio)), path.basename(diretorio));
+  }
+}
+
+function padraoPodeSobreporLogrotate(padrao, alvo) {
+  const diretorio = path.dirname(padrao);
+  if (/[*?\[\]]/.test(diretorio) || path.posix.normalize(padrao) !== padrao) {
+    throw rotacaoInconclusiva();
+  }
+  if (diretorioRealLogrotate(diretorio) !== path.dirname(alvo.valor)) return false;
+  const nome = path.basename(padrao);
+  const destino = path.basename(alvo.valor);
+  const curinga = nome.search(/[*?\[]/);
+  // Só prefixos e sufixos literais provam disjunção. Recuse uma possível interseção
+  // mesmo quando o logrotate não encontra arquivos concretos hoje.
+  if (curinga >= 0) {
+    const sufixo = /[^*?\[\]]*$/.exec(nome)[0];
+    return alvo.glob
+      ? ".log".endsWith(sufixo) || sufixo.endsWith(".log")
+      : destino.startsWith(nome.slice(0, curinga)) && destino.endsWith(sufixo);
+  }
+  return alvo.glob ? nome.endsWith(".log") : nome === destino;
+}
+
+function retirarBlocoLogrotate(padroes, esperado) {
+  const iguais = padroes.filter(
+    (bloco) => bloco.length === esperado.length && bloco.every((valor, i) => valor === esperado[i]),
+  );
+  if (iguais.length !== 1) throw sobreposicaoLogrotate();
+  padroes.splice(padroes.indexOf(iguais[0]), 1);
 }
 
 function alvosLogrotate(ctx, rotinas) {
@@ -1766,35 +1652,8 @@ function alvosLogrotate(ctx, rotinas) {
     return true;
   });
 }
-
-function alvosLogrotateSemSobreposicao(ctx, alvos, caminhoGerenciado) {
-  if (!ctx.adocao) return alvos;
-  const regras = regrasLogrotateExistentes(ctx, caminhoGerenciado);
-  return alvos.filter((alvo) => {
-    const sobrepostas = regras.filter((regra) =>
-      regra.padroes.some((padrao) => padraoSobrepoeAlvoLogrotate(padrao, alvo)),
-    );
-    if (!sobrepostas.length) return true;
-    if (
-      sobrepostas.length === 1 &&
-      sobrepostas[0].legado &&
-      sobrepostas[0].opcoes === OPCOES_LOGROTATE_ADOCAO
-    ) {
-      return false;
-    }
-    throw falha(
-      "E_VALIDACAO",
-      "A rotação existente de logs sobrepõe os logs da adoção sem cobertura legada compatível.",
-      {
-        dica: "Preserve as regras existentes e reconcilie a rotação de logs antes de repetir; cron e logrotate não foram publicados.",
-        documentacao: "docs/instalador.md#adotar-a-manutenção-de-uma-instalação-existente",
-      },
-    );
-  });
-}
-
 function conteudoLogrotate(ctx, alvos) {
-  if (ctx.adocao && /[?*\[\]"\\]/.test(ctx.caminhos.logDir)) {
+  if (ctx.adocao && /[?*\[\]{}"\\]/.test(ctx.caminhos.logDir)) {
     throw falhaPublicacao(
       "O diretório de logs não pode ser representado com segurança no logrotate.",
     );
@@ -1811,22 +1670,50 @@ function conferirLogrotate(ctx, rotinas) {
     ctx.raiz,
     ctx.adocao ? `${DIRETORIO_LOGROTATE}-${ctx.adocao.projeto}` : DIRETORIO_LOGROTATE,
   );
-  validarDiretorioGerenciado(path.dirname(caminho));
+  const diretorio = path.dirname(caminho);
+  validarDiretorioGerenciado(diretorio);
   if (ctx.adocao) {
-    validarDiretorioDeLog(ctx, path.dirname(path.dirname(caminho)));
-    validarDiretorioDeLog(ctx, path.dirname(caminho));
+    validarDiretorioDeLog(ctx, path.dirname(diretorio));
+    validarDiretorioDeLog(ctx, diretorio);
   }
   const { bytes, info } = lerArquivoGerenciado(caminho);
-  const alvos = alvosLogrotateSemSobreposicao(ctx, alvosLogrotate(ctx, rotinas), caminho);
+  let alvos = alvosLogrotate(ctx, rotinas);
+  if (!ctx.adocao) return { caminho, conteudo: conteudoLogrotate(ctx, alvos) };
+
+  const legado = path.basename(DIRETORIO_LOGROTATE);
+  const [globLegado] = alvos;
+  const conteudoLegado = conteudoLogrotate(ctx, [globLegado]);
+  const { bytes: bytesLegado } = lerArquivoGerenciado(path.join(diretorio, legado));
+  const reaproveitar = bytesLegado?.equals(Buffer.from(conteudoLegado));
+  alvos = alvos.filter((alvo) =>
+    alvo.glob ? !reaproveitar : !padraoPodeSobreporLogrotate(globLegado.valor, alvo),
+  );
   const conteudo = conteudoLogrotate(ctx, alvos);
-  if (
-    ctx.adocao &&
-    bytes &&
-    (!metadadosCronValidos(info, ctx.raiz) || !bytes.equals(Buffer.from(conteudo)))
-  ) {
+  if (bytes && (!metadadosCronValidos(info, ctx.raiz) || !bytes.equals(Buffer.from(conteudo)))) {
     throw falhaPublicacao(
       "O destino do logrotate já pertence a outra configuração ou não tem custódia válida.",
     );
+  }
+  const { padroes, arquivos } = padroesAtivosLogrotate(ctx, diretorio);
+  if (reaproveitar) {
+    if (!arquivos.has(`reading config file ${legado}`)) throw rotacaoInconclusiva();
+    retirarBlocoLogrotate(padroes, [globLegado.valor]);
+  }
+  if (bytes) {
+    if (!arquivos.has(`reading config file ${path.basename(caminho)}`)) throw rotacaoInconclusiva();
+    if (alvos.length)
+      retirarBlocoLogrotate(
+        padroes,
+        alvos.map(({ valor }) => valor),
+      );
+  }
+  const alvosConferidos = reaproveitar ? [globLegado, ...alvos] : alvos;
+  if (
+    padroes
+      .flat()
+      .some((padrao) => alvosConferidos.some((alvo) => padraoPodeSobreporLogrotate(padrao, alvo)))
+  ) {
+    throw sobreposicaoLogrotate();
   }
   return { caminho, conteudo };
 }
@@ -1866,8 +1753,12 @@ function publicarCron(ctx, caminhoCron, anteriorCron, conteudoCron, rotinas, vol
       "E_VALIDACAO",
       "Não foi possível confirmar a publicação do cron; o arquivo pode já ter sido trocado.",
       {
-        dica: "Confira o destino e a cópia cron-anterior.txt (quando disponível) antes de repetir. Nenhum timer ou serviço antigo foi alterado.",
-        documentacao: "docs/instalador.md#agendador",
+        dica: ctx.adocao
+          ? "Confira o destino antes de repetir. Se a agenda nova estiver visível, suspenda os disparos do projeto e drene os trabalhos. Preserve arquivos alheios."
+          : "Confira o destino e a cópia cron-anterior.txt (quando disponível) antes de repetir. Nenhum timer ou serviço antigo foi alterado.",
+        documentacao: ctx.adocao
+          ? "docs/instalador.md#adotar-a-manutenção-de-uma-instalação-existente"
+          : "docs/instalador.md#agendador",
       },
     );
   }
