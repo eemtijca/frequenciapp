@@ -691,6 +691,7 @@ test("proxy: a etapa Compose só sobe no Engine local conferido e renderiza sem 
   const idBanco = "a".repeat(64);
   const hashBanco = "b".repeat(64);
   let bancoExistente = false;
+  let bancoRodando = true;
   let versao = "versão desconhecida";
   const ctx = {
     raiz,
@@ -703,7 +704,8 @@ test("proxy: a etapa Compose só sobe no Engine local conferido e renderiza sem 
       if (cmd === "docker" && args[0] === "info") return { status: 0, stdout: versao };
       if (bancoExistente && cmd === "docker" && args[0] === "inspect") {
         assert.equal(args.at(-1), idBanco);
-        return { status: 0, stdout: `healthy ${hashBanco}` };
+        assert.match(args[2], /\{\{\.State\.Running\}\}/);
+        return { status: 0, stdout: `${bancoRodando} healthy ${hashBanco}` };
       }
       if (bancoExistente && cmd === "bash") {
         if (args[1] === "ps" && args.at(-1) === "db") return { status: 0, stdout: idBanco };
@@ -756,6 +758,13 @@ test("proxy: a etapa Compose só sobe no Engine local conferido e renderiza sem 
     subidas().map(([, args]) => args.slice(1)),
     [["up", "-d", "--no-deps", "app", "prometheus"]],
   );
+  bancoRodando = false;
+  chamadas.length = 0;
+  assert.throws(() => executarCompose(ctx), {
+    codigo: "E_COMPOSE",
+    message: /banco existente não confere/,
+  });
+  assert.equal(subidas().length, 0);
 });
 
 test("a seleção padrão acompanha o tipo e rejeita portas inválidas", (t) => {

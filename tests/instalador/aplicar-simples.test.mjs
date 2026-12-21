@@ -2455,7 +2455,8 @@ describe("aplicar do perfil simples", () => {
           return ok(`db ${"b".repeat(64)}\n`);
         }
       }
-      if (programa === "docker" && args[0] === "inspect") return ok(`healthy ${"c".repeat(64)}\n`);
+      if (programa === "docker" && args[0] === "inspect")
+        return ok(`true healthy ${"c".repeat(64)}\n`);
       return original(programa, args, opcoes);
     };
     const resultado = executar(

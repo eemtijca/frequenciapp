@@ -104,9 +104,9 @@ function conferirBancoNoModoSistema(ctx) {
   const recusar = () =>
     falha(
       "E_COMPOSE",
-      "O banco existente não confere com o Compose; nenhuma subida foi iniciada.",
+      "O banco existente não confere com o Compose ou não está em execução; nenhuma subida foi iniciada.",
       {
-        dica: "Preserve o contêiner e confira a identidade e o hash do serviço db antes de retomar.",
+        dica: "Preserve o contêiner e confira a execução, a identidade e o hash do serviço db antes de retomar.",
         documentacao: "docs/auto-hospedagem.md#proxy-do-host",
       },
     );
@@ -119,12 +119,14 @@ function conferirBancoNoModoSistema(ctx) {
     [
       "inspect",
       "--format",
-      '{{.State.Health.Status}} {{index .Config.Labels "com.docker.compose.config-hash"}}',
+      '{{.State.Running}} {{.State.Health.Status}} {{index .Config.Labels "com.docker.compose.config-hash"}}',
       id,
     ],
     60000,
   );
-  if (banco.status !== 0 || String(banco.stdout).trim() !== `healthy ${esperado}`) throw recusar();
+  if (banco.status !== 0 || String(banco.stdout).trim() !== `true healthy ${esperado}`) {
+    throw recusar();
+  }
   return true;
 }
 
