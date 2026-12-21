@@ -1508,19 +1508,301 @@ function conferirCorte(ctx, cron) {
   }
 }
 
-function conteudoLogrotate(ctx, rotinas) {
+const OPCOES_LOGROTATE_ADOCAO = [
+  "weekly",
+  "rotate 12",
+  "compress",
+  "delaycompress",
+  "missingok",
+  "notifempty",
+  "copytruncate",
+]
+  .sort()
+  .join("\n");
+
+function semComentarioLogrotate(linha) {
+  let aspas = null;
+  let escape = false;
+  let saida = "";
+  for (const caractere of linha) {
+    if (escape) {
+      saida += caractere;
+      escape = false;
+    } else if (aspas) {
+      if (caractere === "\\") escape = true;
+      else if (caractere === aspas) aspas = null;
+      saida += caractere;
+    } else if (caractere === '"' || caractere === "'") {
+      aspas = caractere;
+      saida += caractere;
+    } else if (caractere === "#") {
+      break;
+    } else {
+      saida += caractere;
+    }
+  }
+  return saida;
+}
+
+function posicaoLogrotate(texto, simbolo) {
+  let aspas = null;
+  let escape = false;
+  for (let i = 0; i < texto.length; i += 1) {
+    const caractere = texto[i];
+    if (escape) escape = false;
+    else if (aspas) {
+      if (caractere === "\\") escape = true;
+      else if (caractere === aspas) aspas = null;
+    } else if (caractere === '"' || caractere === "'") aspas = caractere;
+    else if (caractere === simbolo) return i;
+  }
+  return -1;
+}
+
+function palavrasLogrotate(texto) {
+  const palavras = [];
+  let atual = "";
+  let aspas = null;
+  let escape = false;
+  const fechar = () => {
+    if (atual) palavras.push(atual);
+    atual = "";
+  };
+  for (const caractere of texto) {
+    if (escape) {
+      atual += caractere;
+      escape = false;
+    } else if (aspas) {
+      if (caractere === "\\") escape = true;
+      else if (caractere === aspas) aspas = null;
+      else atual += caractere;
+    } else if (caractere === '"' || caractere === "'") aspas = caractere;
+    else if (caractere === "\\") escape = true;
+    else if (/\s/.test(caractere)) fechar();
+    else atual += caractere;
+  }
+  fechar();
+  return palavras;
+}
+
+function opcoesLogrotateNormalizadas(linhas) {
+  return linhas
+    .map((linha) => linha.trim().replace(/\s+/g, " "))
+    .filter(Boolean)
+    .sort()
+    .join("\n");
+}
+
+function blocosLogrotate(texto) {
+  const blocos = [];
+  let cabecalho = [];
+  let padroes = [];
+  let opcoes = [];
+  let emBloco = false;
+  let emScript = false;
+  let valido = true;
+  const finalizar = () => {
+    if (!padroes.length) valido = false;
+    else blocos.push({ padroes, opcoes: opcoesLogrotateNormalizadas(opcoes) });
+    padroes = [];
+    opcoes = [];
+    emBloco = false;
+    emScript = false;
+  };
+  for (const bruta of String(texto ?? "").split(/\r?\n/)) {
+    const linha = semComentarioLogrotate(bruta).trim();
+    if (!linha) continue;
+    if (!emBloco) {
+      const indice = posicaoLogrotate(linha, "{");
+      if (indice < 0) {
+        cabecalho.push(linha);
+        continue;
+      }
+      const antes = linha.slice(0, indice).trim();
+      if (antes) cabecalho.push(antes);
+      padroes = palavrasLogrotate(cabecalho.join(" "));
+      cabecalho = [];
+      emBloco = true;
+      opcoes = [];
+      const resto = linha.slice(indice + 1).trim();
+      if (resto) {
+        const fecha = posicaoLogrotate(resto, "}");
+        if (fecha < 0) opcoes.push(resto);
+        else {
+          const dentro = resto.slice(0, fecha).trim();
+          if (dentro) opcoes.push(dentro);
+          finalizar();
+          if (resto.slice(fecha + 1).trim()) valido = false;
+        }
+      }
+      continue;
+    }
+    if (emScript) {
+      if (linha === "endscript") emScript = false;
+      continue;
+    }
+    if (/^(?:postrotate|prerotate|firstaction|lastaction)(?:\s|$)/.test(linha)) {
+      emScript = true;
+      opcoes.push(linha.split(/\s+/)[0]);
+      continue;
+    }
+    const fecha = posicaoLogrotate(linha, "}");
+    if (fecha < 0) opcoes.push(linha);
+    else {
+      const antes = linha.slice(0, fecha).trim();
+      if (antes) opcoes.push(antes);
+      finalizar();
+      if (linha.slice(fecha + 1).trim()) valido = false;
+    }
+  }
+  if (emBloco || cabecalho.length) valido = false;
+  return { blocos, valido };
+}
+
+function regexGlobLogrotate(padrao) {
+  let expressao = "^";
+  try {
+    for (let i = 0; i < padrao.length; i += 1) {
+      const caractere = padrao[i];
+      if (caractere === "*") expressao += "[^/]*";
+      else if (caractere === "?") expressao += "[^/]";
+      else if (caractere === "[") {
+        const fim = padrao.indexOf("]", i + 1);
+        if (fim > i + 1) {
+          let classe = padrao.slice(i + 1, fim);
+          if (classe.startsWith("!")) classe = `^${classe.slice(1)}`;
+          expressao += `[${classe.replace(/\\/g, "\\\\")}]`;
+          i = fim;
+        } else {
+          expressao += "\\[";
+        }
+      } else if (caractere === "\\" && i + 1 < padrao.length) {
+        i += 1;
+        expressao += padrao[i].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      } else {
+        expressao += caractere.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      }
+    }
+    return new RegExp(`${expressao}$`);
+  } catch {
+    return new RegExp(`^${padrao.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
+  }
+}
+
+function padraoLogrotateCasaCaminho(padrao, caminho) {
+  return regexGlobLogrotate(padrao).test(caminho);
+}
+
+function segmentoLogrotatePodeCasarLog(segmento) {
+  const ultimo = Math.max(
+    segmento.lastIndexOf("*"),
+    segmento.lastIndexOf("?"),
+    segmento.lastIndexOf("]"),
+  );
+  if (ultimo < 0) return segmento.endsWith(".log");
+  const sufixo = segmento.slice(ultimo + 1);
+  return !sufixo || ".log".endsWith(sufixo);
+}
+
+function padraoSobrepoeAlvoLogrotate(padrao, alvo) {
+  if (padrao === alvo.valor) return true;
+  if (!alvo.glob) return padraoLogrotateCasaCaminho(padrao, alvo.valor);
+  const segmentosPadrao = padrao.split("/");
+  const segmentosAlvo = alvo.valor.split("/");
+  if (segmentosPadrao.length !== segmentosAlvo.length) return false;
+  for (let i = 0; i < segmentosAlvo.length - 1; i += 1) {
+    if (!padraoLogrotateCasaCaminho(segmentosPadrao[i], segmentosAlvo[i])) return false;
+  }
+  return segmentoLogrotatePodeCasarLog(segmentosPadrao.at(-1) ?? "");
+}
+
+function regrasLogrotateExistentes(ctx, caminhoGerenciado) {
+  const diretorio = sobRaiz(ctx.raiz, "/etc/logrotate.d");
+  const infoDiretorio = fs.lstatSync(diretorio, { throwIfNoEntry: false });
+  if (!infoDiretorio) return [];
+  if (!infoDiretorio.isDirectory() || infoDiretorio.isSymbolicLink()) {
+    throw falhaPublicacao("O diretório de logrotate do host não é regular.");
+  }
+  const legado = sobRaiz(ctx.raiz, DIRETORIO_LOGROTATE);
+  const regras = [];
+  for (const nome of fs.readdirSync(diretorio).sort()) {
+    const caminho = path.join(diretorio, nome);
+    if (caminho === caminhoGerenciado) continue;
+    const info = fs.lstatSync(caminho, { throwIfNoEntry: false });
+    if (!info) continue;
+    if (info.isSymbolicLink() || !info.isFile() || info.size > 1024 * 1024) {
+      throw falhaPublicacao(
+        "Uma regra de logrotate existente não pôde ser conferida com segurança.",
+      );
+    }
+    let texto;
+    try {
+      texto = fs.readFileSync(caminho, "utf8");
+    } catch {
+      throw falhaPublicacao("Uma regra de logrotate existente não pôde ser lida.");
+    }
+    const { blocos, valido } = blocosLogrotate(texto);
+    if (!valido) {
+      throw falhaPublicacao(
+        "Uma regra de logrotate existente não pôde ser interpretada com segurança.",
+      );
+    }
+    for (const bloco of blocos) regras.push({ ...bloco, caminho, legado: caminho === legado });
+  }
+  return regras;
+}
+
+function alvosLogrotate(ctx, rotinas) {
+  const alvos = [
+    { valor: `${ctx.caminhos.logDir}/*.log`, glob: true },
+    ...rotinas
+      .filter(({ tipo }) => tipo === "executor")
+      .map(({ log }) => ({ valor: log, glob: false })),
+  ];
+  const vistos = new Set();
+  return alvos.filter(({ valor }) => {
+    if (vistos.has(valor)) return false;
+    vistos.add(valor);
+    return true;
+  });
+}
+
+function alvosLogrotateSemSobreposicao(ctx, alvos, caminhoGerenciado) {
+  if (!ctx.adocao) return alvos;
+  const regras = regrasLogrotateExistentes(ctx, caminhoGerenciado);
+  return alvos.filter((alvo) => {
+    const sobrepostas = regras.filter((regra) =>
+      regra.padroes.some((padrao) => padraoSobrepoeAlvoLogrotate(padrao, alvo)),
+    );
+    if (!sobrepostas.length) return true;
+    if (
+      sobrepostas.length === 1 &&
+      sobrepostas[0].legado &&
+      sobrepostas[0].opcoes === OPCOES_LOGROTATE_ADOCAO
+    ) {
+      return false;
+    }
+    throw falha(
+      "E_VALIDACAO",
+      "A rotação existente de logs sobrepõe os logs da adoção sem cobertura legada compatível.",
+      {
+        dica: "Preserve as regras existentes e reconcilie a rotação de logs antes de repetir; cron e logrotate não foram publicados.",
+        documentacao: "docs/instalador.md#adotar-a-manutenção-de-uma-instalação-existente",
+      },
+    );
+  });
+}
+
+function conteudoLogrotate(ctx, alvos) {
   if (ctx.adocao && /[?*\[\]"\\]/.test(ctx.caminhos.logDir)) {
     throw falhaPublicacao(
       "O diretório de logs não pode ser representado com segurança no logrotate.",
     );
   }
-  const alvos = [
-    `${ctx.caminhos.logDir}/*.log`,
-    ...rotinas.filter(({ tipo }) => tipo === "executor").map(({ log }) => log),
-  ];
-  const caminhos = ctx.adocao
-    ? alvos.map((alvo) => (/\s|'/u.test(alvo) ? `"${alvo}"` : alvo))
-    : alvos;
+  if (!alvos.length) return "";
+  const caminhos = alvos.map(({ valor }) =>
+    ctx.adocao && /\s|'/u.test(valor) ? `"${valor}"` : valor,
+  );
   return `${caminhos.join("\n")} {\n    weekly\n    rotate 12\n    compress\n    delaycompress\n    missingok\n    notifempty\n    copytruncate\n}\n`;
 }
 
@@ -1535,7 +1817,8 @@ function conferirLogrotate(ctx, rotinas) {
     validarDiretorioDeLog(ctx, path.dirname(caminho));
   }
   const { bytes, info } = lerArquivoGerenciado(caminho);
-  const conteudo = conteudoLogrotate(ctx, rotinas);
+  const alvos = alvosLogrotateSemSobreposicao(ctx, alvosLogrotate(ctx, rotinas), caminho);
+  const conteudo = conteudoLogrotate(ctx, alvos);
   if (
     ctx.adocao &&
     bytes &&

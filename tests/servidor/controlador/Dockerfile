@@ -1,7 +1,7 @@
 # Prepara unidade e regressões administrativas com ferramentas reais e fontes públicas.
 FROM node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
-RUN apt-get update && apt-get install -y --no-install-recommends git openssl util-linux passwd gnupg ca-certificates curl unzip \
+RUN apt-get update && apt-get install -y --no-install-recommends git openssl util-linux passwd gnupg ca-certificates curl unzip logrotate \
     && rm -rf /var/lib/apt/lists/*
 # Os artefatos fixados atendem ao runner Linux amd64; o legado nunca entra no PATH.
 RUN test "$(dpkg --print-architecture)" = amd64 \

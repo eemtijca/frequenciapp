@@ -20,6 +20,7 @@ import {
   montarConfiguracaoManutencao,
 } from "../../scripts/instalador/manutencao-executor.mjs";
 import { caminhosOperacao } from "../../scripts/instalador/passos/contexto.mjs";
+import { gravarArquivoAtomico } from "../../scripts/instalador/estado.mjs";
 import { identidadeCompose } from "../../scripts/servidor/identidade.mjs";
 
 const AGORA = "2026-12-15T12:00:00Z";
@@ -3348,6 +3349,126 @@ describe("adoção explícita da manutenção", () => {
       },
     };
   }
+
+  const OPCOES_ROTACAO = [
+    "weekly",
+    "rotate 12",
+    "compress",
+    "delaycompress",
+    "missingok",
+    "notifempty",
+    "copytruncate",
+  ];
+
+  function regraLogrotate(alvos) {
+    return `${alvos.join("\n")} {\n${OPCOES_ROTACAO.map((linha) => `    ${linha}`).join("\n")}\n}\n`;
+  }
+
+  it("preserva a regra legada compatível e publica apenas os logs do executor", () => {
+    const { raiz, caminhos, alvo, deps, cron, logrotate, args } = alvoComAgendador();
+    const legado = path.join(raiz, "etc/logrotate.d/frequenciapp");
+    const conteudoLegado = regraLogrotate([`${caminhos.logDir}/*.log`]);
+    escrever(legado, conteudoLegado, 0o644);
+    escrever(path.join(caminhos.logDir, "agenda.log"), "saida sintetica\n", 0o600);
+
+    const previa = executarCli([...args, "--simular"], deps);
+    assert.equal(previa.codigo, 0, JSON.stringify(previa.json?.erros));
+    assert.equal(fs.existsSync(cron), false);
+    assert.equal(fs.existsSync(logrotate), false);
+    assert.equal(fs.readFileSync(legado, "utf8"), conteudoLegado);
+
+    const confirmacao = executarCli([...args, "--sim"], deps);
+    assert.equal(confirmacao.codigo, 0, JSON.stringify(confirmacao.json?.erros));
+    const conteudoNovo = fs.readFileSync(logrotate, "utf8");
+    assert.match(conteudoNovo, new RegExp(`frequenciapp-${alvo.projeto}-backup\\.log`));
+    assert.match(conteudoNovo, new RegExp(`frequenciapp-${alvo.projeto}-atualizar\\.log`));
+    assert.ok(!conteudoNovo.includes(`${caminhos.logDir}/*.log`));
+    assert.equal(fs.readFileSync(legado, "utf8"), conteudoLegado);
+
+    const repeticao = executarCli([...args, "--sim"], deps);
+    assert.equal(repeticao.codigo, 0, JSON.stringify(repeticao.json?.erros));
+    assert.equal(fs.readFileSync(logrotate, "utf8"), conteudoNovo);
+    assert.equal(fs.readFileSync(legado, "utf8"), conteudoLegado);
+
+    const binario = ["/usr/sbin/logrotate", "/usr/local/sbin/logrotate", "logrotate"].find(
+      (caminho) => {
+        const sonda = spawnSync(caminho, ["--version"], { encoding: "utf8" });
+        return sonda.status === 0;
+      },
+    );
+    assert.ok(binario, "logrotate não está disponível no ambiente de teste.");
+    const configuracao = path.join(raiz, "logrotate-teste.conf");
+    escrever(configuracao, `${conteudoLegado}\n${conteudoNovo}`, 0o600);
+    const depuracao = spawnSync(
+      binario,
+      ["-d", "-s", path.join(raiz, "logrotate.status"), configuracao],
+      { encoding: "utf8" },
+    );
+    assert.equal(depuracao.status, 0, depuracao.stderr || depuracao.stdout);
+    assert.doesNotMatch(`${depuracao.stdout}\n${depuracao.stderr}`, /duplicate log entry/i);
+  });
+
+  it("retoma a adoção quando a rotação nova fica visível e o cron falha", () => {
+    const { raiz, caminhos, deps, cron, logrotate, args } = alvoComAgendador();
+    const legado = path.join(raiz, "etc/logrotate.d/frequenciapp");
+    const conteudoLegado = regraLogrotate([`${caminhos.logDir}/*.log`]);
+    escrever(legado, conteudoLegado, 0o644);
+    let falhou = false;
+    deps.gravarArquivoAtomico = (caminho, conteudo, opcoes) => {
+      if (!falhou && caminho === cron) {
+        falhou = true;
+        throw new Error("falha sintética na gravação do cron");
+      }
+      return gravarArquivoAtomico(caminho, conteudo, opcoes);
+    };
+    const primeira = executarCli([...args, "--sim"], deps);
+    assert.equal(primeira.codigo, 7, JSON.stringify(primeira.json?.erros));
+    assert.match(primeira.json.erros[0].mensagem, /arquivo pode já ter sido trocado/);
+    assert.equal(falhou, true);
+    assert.equal(fs.existsSync(cron), false);
+    assert.ok(fs.existsSync(logrotate));
+    const rotacaoNova = fs.readFileSync(logrotate, "utf8");
+    assert.equal(fs.readFileSync(legado, "utf8"), conteudoLegado);
+
+    const retomada = executarCli([...args, "--sim"], deps);
+    assert.equal(retomada.codigo, 0, JSON.stringify(retomada.json?.erros));
+    assert.ok(fs.existsSync(cron));
+    assert.equal(fs.readFileSync(logrotate, "utf8"), rotacaoNova);
+    assert.equal(fs.readFileSync(legado, "utf8"), conteudoLegado);
+  });
+
+  it("recusa sobreposição de logrotate vizinha ou legada incompatível antes de publicar", () => {
+    {
+      const { raiz, alvo, deps, cron, logrotate, args } = alvoComAgendador();
+      const vizinho = path.join(raiz, "etc/logrotate.d/vizinho");
+      const conteudo = regraLogrotate([
+        path.join(raiz, "var/log", `frequenciapp-${alvo.projeto}-backup.log`),
+      ]);
+      escrever(vizinho, conteudo, 0o644);
+      for (const modo of ["--simular", "--sim"]) {
+        const resultado = executarCli([...args, modo], deps);
+        assert.equal(resultado.codigo, 7, JSON.stringify(resultado.json?.erros));
+        assert.match(resultado.json.erros[0].mensagem, /rotação existente de logs sobrepõe/i);
+      }
+      assert.equal(fs.existsSync(cron), false);
+      assert.equal(fs.existsSync(logrotate), false);
+      assert.equal(fs.readFileSync(vizinho, "utf8"), conteudo);
+    }
+    {
+      const { raiz, caminhos, deps, cron, logrotate, args } = alvoComAgendador();
+      const legado = path.join(raiz, "etc/logrotate.d/frequenciapp");
+      const conteudo = `${caminhos.logDir}/*.log {\n    weekly\n    rotate 3\n}\n`;
+      escrever(legado, conteudo, 0o644);
+      for (const modo of ["--simular", "--sim"]) {
+        const resultado = executarCli([...args, modo], deps);
+        assert.equal(resultado.codigo, 7, JSON.stringify(resultado.json?.erros));
+        assert.match(resultado.json.erros[0].mensagem, /rotação existente de logs sobrepõe/i);
+      }
+      assert.equal(fs.existsSync(cron), false);
+      assert.equal(fs.existsSync(logrotate), false);
+      assert.equal(fs.readFileSync(legado, "utf8"), conteudo);
+    }
+  });
 
   it("publica um cron final apenas para a adoção sem produtor legado armado", () => {
     const { raiz, alvo, deps, chamadas, rotas, cron, args, definirCrontab } = alvoComAgendador();
