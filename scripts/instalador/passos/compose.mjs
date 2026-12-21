@@ -6,6 +6,7 @@ import { estagioCronDeclarado, inventarioLimpoParaPrimeiroBackup } from "./agend
 import { ambienteComposeDaInstalacao, executarDockerProxy } from "./docker.mjs";
 import { resolverListaProxy, verificarPortasProxy } from "./preflight.mjs";
 import { resolverProxy } from "../configuracao-proxy.mjs";
+import { conferirLeituraObservabilidade } from "../observabilidade.mjs";
 
 export const id = "compose";
 export const titulo = "Monta, valida e sobe a pilha";
@@ -272,7 +273,39 @@ function conferirPrimeiraSubida(ctx, modelo) {
   }
 }
 
+function ambienteDosArquivos(ctx) {
+  const ambiente = new Map();
+  for (const caminho of [ctx.caminhos.appEnv, ctx.caminhos.opsEnv]) {
+    try {
+      for (const [chave, valor] of lerEnv(fs.readFileSync(caminho, "utf8")).mapa) {
+        ambiente.set(chave, valor);
+      }
+    } catch {
+      // A ausência do arquivo será recusada pela validação do Compose.
+    }
+  }
+  return ambiente;
+}
+
+function exigirLeituraObservabilidade(ctx) {
+  const problemas = conferirLeituraObservabilidade({
+    appDir: ctx.caminhos.appDir,
+    ambiente: ambienteDosArquivos(ctx),
+  });
+  if (problemas.length) {
+    throw falha(
+      "E_VALIDACAO",
+      "Os arquivos de observabilidade não podem ser lidos pelos contêineres.",
+      {
+        dica: `Corrija as permissões de leitura sem expor configurações privadas: ${problemas.join("; ")}.`,
+        documentacao: "docs/instalador.md#observabilidade",
+      },
+    );
+  }
+}
+
 export function executar(ctx) {
+  exigirLeituraObservabilidade(ctx);
   const acoes = [];
   const avisos = [];
   let modeloFinal;

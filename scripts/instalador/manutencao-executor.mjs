@@ -20,6 +20,7 @@ import {
 } from "../servidor/proxy-compose.mjs";
 import { reconferirAutoridadeAdocao } from "./adocao-manutencao.mjs";
 import { sincronizarDiretorio } from "./estado.mjs";
+import { conferirLeituraObservabilidade } from "./observabilidade.mjs";
 import { ErroInstalador } from "./json.mjs";
 import { acao, executarEtapa, falha, lerEnv, sha256Arquivo, sobRaiz } from "./passos/contexto.mjs";
 
@@ -1037,6 +1038,20 @@ function conferirPoliticaRemota(ctx, env, remoto, arquivoRclone, { agendado = fa
     throw erroExecutor(
       "O destino local do rclone precisa ser absoluto para agendar o par.",
       "Use um caminho que não dependa do diretório de trabalho da conta do cron.",
+    );
+  }
+}
+
+function exigirLeituraObservabilidade(ctx, ambiente) {
+  const problemas = conferirLeituraObservabilidade({
+    appDir: ctx.caminhos.appDir,
+    ambiente,
+  });
+  if (problemas.length) {
+    throw erroExecutor(
+      "Os arquivos de observabilidade não podem ser lidos pelos contêineres.",
+      `Corrija as permissões de leitura sem expor configurações privadas: ${problemas.join("; ")}.`,
+      { documentacao: "docs/instalador.md#observabilidade" },
     );
   }
 }
@@ -2301,6 +2316,7 @@ export function verificarExecutorAtivoBackup(ctx, { exigirAutomatico = false } =
   }
   diretorioCustodiado(ctx, cfg.diretorioBackup, { permitirServico: true });
   const ambiente = lerAmbienteInstalacao(ctx);
+  exigirLeituraObservabilidade(ctx, ambiente);
   conferirAlvoLegado(alvoBackupLegado(ctx, ambiente), cfg);
   const listaAge = valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS");
   if (cfg.cifra.tipo === "age" && !listaAge) {
@@ -2988,6 +3004,7 @@ export function executarParExecutor(ctx, opcoes = {}) {
   try {
     autoridadeExecutor(ctx);
     const ambiente = lerAmbientesInstalacao(ctx);
+    exigirLeituraObservabilidade(ctx, ambiente.mapa);
     const parAtivo = lerParAtivo(ctx);
     if (somenteConfig && !parAtivo) {
       throw erroExecutor(

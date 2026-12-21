@@ -562,6 +562,54 @@ describe("configuração pt-BR do executor", () => {
     assert.match(resultado.json.erros[0].mensagem, /exige uma adoção com par ativo/i);
   });
 
+  it("recusa prévia do executor com observabilidade versionada ilegível", () => {
+    const { raiz, caminhos } = prepararRaiz({
+      arquivos: [
+        "compose.yml",
+        "compose.servidor.yml",
+        "compose.servidor-caddy.yml",
+        "compose.observabilidade.yml",
+      ],
+      ops: ["OBSERVABILIDADE_HABILITADA=true"],
+    });
+    const arquivos = [
+      "infra/observabilidade/prometheus/prometheus.yml",
+      "infra/observabilidade/prometheus/regras.yml",
+      "infra/observabilidade/prometheus/entrypoint.sh",
+      "infra/observabilidade/blackbox/blackbox.yml",
+      "infra/observabilidade/blackbox/entrypoint.sh",
+      "infra/observabilidade/alertmanager/alertmanager.yml",
+      "infra/observabilidade/alertmanager/entrypoint.sh",
+    ];
+    for (const relativo of arquivos) {
+      const caminho = path.join(caminhos.appDir, relativo);
+      fs.mkdirSync(path.dirname(caminho), { recursive: true, mode: 0o755 });
+      fs.writeFileSync(caminho, "# fixture\n", { mode: 0o644 });
+      fs.chmodSync(caminho, 0o644);
+    }
+    for (const relativo of [
+      "infra",
+      "infra/observabilidade",
+      "infra/observabilidade/prometheus",
+      "infra/observabilidade/blackbox",
+      "infra/observabilidade/alertmanager",
+    ]) {
+      fs.chmodSync(path.join(caminhos.appDir, relativo), 0o755);
+    }
+    const regras = path.join(caminhos.appDir, "infra/observabilidade/prometheus/regras.yml");
+    fs.chmodSync(regras, 0o600);
+    const { deps } = criarDeps({ raiz });
+    const recusado = executarCli(argumentosExecutor(["--simular"]), deps);
+    assert.equal(recusado.codigo, 7, JSON.stringify(recusado.json?.erros));
+    assert.match(
+      JSON.stringify(recusado.json.erros),
+      /observabilidade.*não podem ser lidos.*regras\.yml.*modo 600/,
+    );
+    fs.chmodSync(regras, 0o644);
+    const aceito = executarCli(argumentosExecutor(["--simular"]), deps);
+    assert.equal(aceito.codigo, 0, JSON.stringify(aceito.json?.erros));
+  });
+
   it("recusa destino inline e perfil rclone ausente sem revelar a origem", () => {
     for (const destino of ["destino,opcao=marcadorprivado:copias", "inexistente:copias"]) {
       const { raiz } = prepararRaiz({ ops: [`BACKUP_REMOTO=${destino}`] });
