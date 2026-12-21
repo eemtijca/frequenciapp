@@ -2764,6 +2764,7 @@ function verificarCaminhosDoEstado(ctx, config) {
     ctx.caminhos.estadoDir,
     ctx.caminhos.configDir,
     ctx.caminhos.backupDir,
+    ctx.caminhos.backupBancoDir,
     ctx.caminhos.logDir,
     ctx.caminhos.lockDir,
   ].filter(Boolean);

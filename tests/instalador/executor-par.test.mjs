@@ -2799,6 +2799,159 @@ describe("adoção explícita da manutenção", () => {
     return { raiz, caminhos, config, adocaoManutencao };
   }
 
+  function configurarBackupAdocao({ raiz, config, alvo, linhas = [], removerPadrao, montagem }) {
+    if (removerPadrao)
+      fs.rmSync(path.join(raiz, "var/backups/frequenciapp"), {
+        recursive: true,
+        force: true,
+      });
+    const ops = path.join(alvo.diretorioConfig, "ops.env");
+    if (linhas.length) fs.appendFileSync(ops, `${linhas.join("\n")}\n`);
+    if (montagem === null) delete alvo.montagemBackup;
+    else if (montagem !== undefined) alvo.montagemBackup = montagem;
+    escrever(config, JSON.stringify({ adocaoManutencao: alvo }));
+  }
+
+  it("resolve os diretórios de backup da adoção sem exigir a raiz padrão isolada", () => {
+    const montagem = (diretorio) => ({
+      diretorio,
+      uuid: "ff09a003-72f1-4cc4-abcf-a787bf8c22c2",
+    });
+    const simulacao = ({ config, raiz }) => {
+      const { deps, chamadas } = criarDeps({ raiz });
+      dublarLegado(deps, {}, chamadas);
+      return executarCli(
+        ["executor", "--modo-teste", "--json", "--simular", "--config", config],
+        deps,
+      );
+    };
+
+    const padrao = alvoExistente("config", { semDiretoriosLegados: true });
+    const padraoResultado = simulacao(padrao);
+    assert.equal(padraoResultado.codigo, 0, JSON.stringify(padraoResultado.json?.erros));
+    assert.equal(
+      padraoResultado.json.etapas[0].detalhes.configuracao.diretorioBackup,
+      padrao.caminhos.backupBancoDir,
+    );
+
+    const derivado = alvoExistente("config", { semDiretoriosLegados: true });
+    const base = path.join(derivado.raiz, "mnt/copias");
+    const bancoDerivado = path.join(base, "banco");
+    fs.mkdirSync(bancoDerivado, { recursive: true, mode: 0o700 });
+    configurarBackupAdocao({
+      raiz: derivado.raiz,
+      config: derivado.config,
+      alvo: derivado.adocaoManutencao,
+      removerPadrao: true,
+      linhas: [`BACKUP_DIR=${base}`],
+      montagem: montagem(base),
+    });
+    const derivadoResultado = simulacao(derivado);
+    assert.equal(derivadoResultado.codigo, 0, JSON.stringify(derivadoResultado.json?.erros));
+    assert.equal(
+      derivadoResultado.json.etapas[0].detalhes.configuracao.diretorioBackup,
+      bancoDerivado,
+    );
+    assert.equal(fs.existsSync(path.join(derivado.raiz, "var/backups/frequenciapp")), false);
+
+    const somenteDireto = alvoExistente("config", { semDiretoriosLegados: true });
+    const direto = path.join(somenteDireto.raiz, "mnt/outro-disco/banco");
+    fs.mkdirSync(direto, { recursive: true, mode: 0o700 });
+    configurarBackupAdocao({
+      raiz: somenteDireto.raiz,
+      config: somenteDireto.config,
+      alvo: somenteDireto.adocaoManutencao,
+      removerPadrao: true,
+      linhas: [`BACKUP_BANCO_DIR=${direto}`],
+      montagem: montagem(path.dirname(direto)),
+    });
+    const diretoResultado = simulacao(somenteDireto);
+    assert.equal(diretoResultado.codigo, 0, JSON.stringify(diretoResultado.json?.erros));
+    assert.equal(diretoResultado.json.etapas[0].detalhes.configuracao.diretorioBackup, direto);
+    assert.equal(fs.existsSync(path.join(somenteDireto.raiz, "var/backups/frequenciapp")), false);
+
+    const ambos = alvoExistente("config", { semDiretoriosLegados: true });
+    const baseAmbos = path.join(ambos.raiz, "mnt/base");
+    const diretoAmbos = path.join(ambos.raiz, "mnt/direto/banco");
+    fs.mkdirSync(baseAmbos, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(diretoAmbos, { recursive: true, mode: 0o700 });
+    configurarBackupAdocao({
+      raiz: ambos.raiz,
+      config: ambos.config,
+      alvo: ambos.adocaoManutencao,
+      removerPadrao: true,
+      linhas: [`BACKUP_DIR=${baseAmbos}`, `BACKUP_BANCO_DIR=${diretoAmbos}`],
+      montagem: montagem(path.dirname(diretoAmbos)),
+    });
+    const ambosResultado = simulacao(ambos);
+    assert.equal(ambosResultado.codigo, 0, JSON.stringify(ambosResultado.json?.erros));
+    assert.equal(ambosResultado.json.etapas[0].detalhes.configuracao.diretorioBackup, diretoAmbos);
+
+    const vazio = alvoExistente("config", { semDiretoriosLegados: true });
+    configurarBackupAdocao({
+      raiz: vazio.raiz,
+      config: vazio.config,
+      alvo: vazio.adocaoManutencao,
+      removerPadrao: true,
+      linhas: ["BACKUP_BANCO_DIR=", "BACKUP_DIR=''"],
+      montagem: null,
+    });
+    const vazioResultado = simulacao(vazio);
+    assert.equal(vazioResultado.codigo, 7, JSON.stringify(vazioResultado.json?.erros));
+    assert.equal(fs.existsSync(path.join(vazio.raiz, "var/backups/frequenciapp")), false);
+  });
+
+  it("recusa estado ou trava dentro do destino efetivo de backup e aceita fora dele", () => {
+    const executarSimulacao = (destino) => {
+      const {
+        raiz,
+        config,
+        adocaoManutencao: alvo,
+      } = alvoExistente("config", {
+        semDiretoriosLegados: true,
+      });
+      const base = path.join(raiz, "mnt/base");
+      const banco = destino(raiz);
+      fs.mkdirSync(base, { recursive: true, mode: 0o700 });
+      fs.mkdirSync(banco, { recursive: true, mode: 0o700 });
+      configurarBackupAdocao({
+        raiz,
+        config,
+        alvo,
+        removerPadrao: true,
+        linhas: [`BACKUP_DIR=${base}`, `BACKUP_BANCO_DIR=${banco}`],
+        montagem: null,
+      });
+      const { deps, chamadas } = criarDeps({ raiz });
+      dublarLegado(deps, {}, chamadas);
+      const resultado = executarCli(
+        ["executor", "--modo-teste", "--json", "--simular", "--config", config],
+        deps,
+      );
+      return { raiz, resultado };
+    };
+
+    const dentro = executarSimulacao((raiz) =>
+      path.join(raiz, "var/lib/frequenciapp-manutencao-escola-teste"),
+    );
+    assert.equal(dentro.resultado.codigo, 7, JSON.stringify(dentro.resultado.json?.erros));
+    assert.match(
+      JSON.stringify(dentro.resultado.json.erros),
+      /trava ou o estado do executor está sob custódia do instalador legado/i,
+    );
+    assert.equal(
+      fs.existsSync(caminhosExecutor(dentro.raiz, { projeto: "escola-teste" }).atual),
+      false,
+    );
+
+    const fora = executarSimulacao((raiz) => path.join(raiz, "mnt/backups/banco"));
+    assert.equal(fora.resultado.codigo, 0, JSON.stringify(fora.resultado.json?.erros));
+    assert.equal(
+      fora.resultado.json.etapas[0].detalhes.configuracao.diretorioBackup,
+      path.join(fora.raiz, "mnt/backups/banco"),
+    );
+  });
+
   it("aceita env-files legados com leitura de grupo e recusa acesso de outros", () => {
     const { raiz, config, adocaoManutencao: alvo } = alvoExistente();
     for (const arquivo of ["app.env", "ops.env"]) {

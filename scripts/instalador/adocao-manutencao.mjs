@@ -168,10 +168,26 @@ export function prepararAlvoAdocao(ctx, adocao) {
   if (!USUARIO.test(usuarioServico ?? ""))
     recusar("Declare a conta operacional em SERVIDOR_USUARIO para a adoção.");
   caminhos.lockDir = diretorioReal(env.get("SERVIDOR_LOCK_DIR"), raiz);
-  const backupDir = env.get("BACKUP_DIR") || sobRaiz(raiz, "/var/backups/frequenciapp");
-  const backupBanco = env.get("BACKUP_BANCO_DIR") || path.join(backupDir, "banco");
-  caminhos.backupBancoDir = diretorioReal(backupBanco, raiz);
-  caminhos.backupDir = diretorioReal(backupDir, raiz);
+  const backupBancoExplicito = env.get("BACKUP_BANCO_DIR");
+  const backupDirExplicito = env.get("BACKUP_DIR");
+  if (backupBancoExplicito) {
+    caminhos.backupBancoDir = diretorioReal(backupBancoExplicito, raiz);
+    caminhos.backupDir = backupDirExplicito
+      ? diretorioReal(backupDirExplicito, raiz)
+      : caminhos.backupBancoDir;
+  } else {
+    if (backupDirExplicito === "") {
+      recusar(
+        "BACKUP_DIR precisa ser um caminho absoluto quando BACKUP_BANCO_DIR não está definido.",
+      );
+    }
+    const backupDir =
+      backupDirExplicito === undefined
+        ? sobRaiz(raiz, "/var/backups/frequenciapp")
+        : backupDirExplicito;
+    caminhos.backupDir = diretorioReal(backupDir, raiz);
+    caminhos.backupBancoDir = diretorioReal(path.join(caminhos.backupDir, "banco"), raiz);
+  }
   caminhos.logDir = caminhoAbsoluto(
     env.get("LOG_DIR") || sobRaiz(raiz, "/var/log/frequenciapp"),
     raiz,
