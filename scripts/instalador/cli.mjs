@@ -2140,7 +2140,7 @@ function textoAjuda() {
     "  --ref-atualizacao <ref>             Referência da atualização no canal main",
     "  --nao-permitir-migracoes            Revoga a permissão de migrações no executor",
     "  --somente-config                    Publica somente uma configuração nova com o binário ativo",
-    "  --migrar-configuracao               Permite realocar os env-files na adoção de um par ativo",
+    "  --migrar-configuracao               Permite realocar env-files, rclone e chave GPG na adoção",
     "  --estagio-cron <transicao|final>    Seleciona o cron; par-ativo é restrito ao laboratório",
     "",
     "Exemplos:",

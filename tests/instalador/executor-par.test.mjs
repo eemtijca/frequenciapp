@@ -3315,8 +3315,9 @@ describe("adoção explícita da manutenção", () => {
     return { config, adocaoManutencao, diretorioConfig, diretorioEstado };
   }
 
-  function parAdotado(raiz, alvo) {
+  function parAdotado(raiz, alvo, prepararDeps = () => {}) {
     const { deps, consultas } = dublarAlvoAdotado(raiz, alvo);
+    prepararDeps(deps);
     const publicado = executarCli(
       argumentosExecutor(["--config", path.join(raiz, "adocao.json")]),
       deps,
@@ -3390,7 +3391,10 @@ describe("adoção explícita da manutenção", () => {
       montagemDeps,
     );
     assert.equal(recusaMontagem.codigo, 7, JSON.stringify(recusaMontagem.json?.erros));
-    assert.match(recusaMontagem.json.erros[0].mensagem, /só pode alterar os arquivos de ambiente/i);
+    assert.match(
+      recusaMontagem.json.erros[0].mensagem,
+      /só pode alterar os arquivos de ambiente e os caminhos/i,
+    );
 
     const politica = prepararConfiguracaoMigrada(raiz, alvo, {});
     const politicaDeps = dublarAlvoAdotado(raiz, politica.adocaoManutencao).deps;
@@ -3408,7 +3412,173 @@ describe("adoção explícita da manutenção", () => {
       politicaDeps,
     );
     assert.equal(recusaPolitica.codigo, 7, JSON.stringify(recusaPolitica.json?.erros));
-    assert.match(recusaPolitica.json.erros[0].mensagem, /só pode alterar os arquivos de ambiente/i);
+    assert.match(
+      recusaPolitica.json.erros[0].mensagem,
+      /só pode alterar os arquivos de ambiente e os caminhos/i,
+    );
+  });
+
+  function saidaChaveGpg(primario, cifra) {
+    const chave = (tipo, capacidades) =>
+      [tipo, "u", "", "", "", "", "0", "", "", "", "", capacidades].join(":");
+    return [
+      chave("pub", "sc"),
+      `fpr:::::::::${primario}:`,
+      chave("sub", "e"),
+      `fpr:::::::::${cifra}:`,
+    ].join("\n");
+  }
+
+  function comGpg(deps, saida) {
+    const executar = deps.executar;
+    deps.executar = (comando, args, opcoes) => {
+      if (path.basename(String(comando)) !== "gpg") return executar(comando, args, opcoes);
+      assert.ok(args.includes("--show-keys"));
+      return ok(saida);
+    };
+  }
+
+  function configurarGpgInicial(alvo, primario, cifra) {
+    const ops = path.join(alvo.diretorioConfig, "ops.env");
+    const texto = fs
+      .readFileSync(ops, "utf8")
+      .replace("BACKUP_CRIPTOGRAFIA=age", "BACKUP_CRIPTOGRAFIA=gpg")
+      .replace(/^BACKUP_AGE_DESTINATARIOS=.*\n?/gm, "")
+      .replace(/^BACKUP_AGE_DESTINATARIOS_SHA256=.*\n?/gm, "");
+    const arquivo = path.join(alvo.diretorioConfig, "backup-publica.asc");
+    escrever(arquivo, "-----BEGIN PGP PUBLIC KEY BLOCK-----\nchave-sintetica\n", 0o600);
+    escrever(
+      ops,
+      `${texto}BACKUP_GPG_DESTINATARIO=${primario}\nBACKUP_GPG_FINGERPRINT=${primario}\nBACKUP_GPG_CHAVE_PUBLICA=${arquivo}\n`,
+      0o600,
+    );
+    return { arquivo, primario, cifra };
+  }
+
+  function configurarRcloneInicial(alvo) {
+    const ops = path.join(alvo.diretorioConfig, "ops.env");
+    const arquivo = path.join(alvo.diretorioConfig, "rclone.conf");
+    escrever(arquivo, "[destino]\ntype = local\n", 0o600);
+    fs.appendFileSync(ops, `BACKUP_REMOTO=destino:copias/banco\nBACKUP_RCLONE_CONFIG=${arquivo}\n`);
+    return arquivo;
+  }
+
+  it("realoca a chave pública GPG na migração de configuração", () => {
+    const primario = "A".repeat(40);
+    const cifra = "B".repeat(40);
+    const { raiz, adocaoManutencao: alvo } = alvoExistente();
+    const chave = configurarGpgInicial(alvo, primario, cifra);
+    const inicial = parAdotado(raiz, alvo, (deps) => comGpg(deps, saidaChaveGpg(primario, cifra)));
+    assert.equal(inicial.configuracao.cifra.tipo, "gpg");
+    assert.equal(inicial.configuracao.cifra.arquivoChavePublica, chave.arquivo);
+
+    const nova = prepararConfiguracaoMigrada(raiz, alvo);
+    const chaveNova = path.join(nova.diretorioConfig, "backup-publica.asc");
+    assert.equal(fs.readFileSync(chaveNova, "utf8"), fs.readFileSync(chave.arquivo, "utf8"));
+    const { deps } = dublarAlvoAdotado(raiz, nova.adocaoManutencao);
+    comGpg(deps, saidaChaveGpg(primario, cifra));
+    const base = ["executor", "--modo-teste", "--json", "--config", nova.config];
+
+    const previa = executarCli([...base, "--simular", "--migrar-configuracao"], deps);
+    assert.equal(previa.codigo, 0, JSON.stringify(previa.json?.erros));
+    const prevista = previa.json.etapas[0].detalhes.configuracao;
+    assert.deepEqual(prevista.cifra, {
+      tipo: "gpg",
+      destinatario: `${cifra}!`,
+      arquivoChavePublica: chaveNova,
+    });
+
+    const publicado = executarCli([...base, "--sim", "--migrar-configuracao"], deps);
+    assert.equal(publicado.codigo, 0, JSON.stringify(publicado.json?.erros));
+    const ativa = JSON.parse(
+      fs.readFileSync(caminhosExecutor(raiz, nova.adocaoManutencao).atualConfig, "utf8"),
+    );
+    assert.deepEqual(ativa.cifra, {
+      tipo: "gpg",
+      destinatario: `${cifra}!`,
+      arquivoChavePublica: chaveNova,
+    });
+    assert.equal(JSON.stringify(ativa).includes(chave.arquivo), false);
+  });
+
+  it("recusa chave pública GPG diferente na migração de configuração", () => {
+    const primario = "A".repeat(40);
+    const cifra = "B".repeat(40);
+    const { raiz, adocaoManutencao: alvo } = alvoExistente();
+    configurarGpgInicial(alvo, primario, cifra);
+    parAdotado(raiz, alvo, (deps) => comGpg(deps, saidaChaveGpg(primario, cifra)));
+    const nova = prepararConfiguracaoMigrada(raiz, alvo);
+    escrever(
+      path.join(nova.diretorioConfig, "backup-publica.asc"),
+      "-----BEGIN PGP PUBLIC KEY BLOCK-----\noutra-chave-sintetica\n",
+      0o600,
+    );
+    const { deps } = dublarAlvoAdotado(raiz, nova.adocaoManutencao);
+    comGpg(deps, saidaChaveGpg(primario, cifra));
+    const recusado = executarCli(
+      [
+        "executor",
+        "--modo-teste",
+        "--json",
+        "--simular",
+        "--config",
+        nova.config,
+        "--migrar-configuracao",
+      ],
+      deps,
+    );
+    assert.equal(recusado.codigo, 7, JSON.stringify(recusado.json?.erros));
+    assert.match(recusado.json.erros[0].mensagem, /A chave pública GPG mudou de conteúdo/i);
+  });
+
+  it("realoca o arquivo do rclone preenchido na migração de configuração", () => {
+    const { raiz, adocaoManutencao: alvo } = alvoExistente();
+    const arquivo = configurarRcloneInicial(alvo);
+    const inicial = parAdotado(raiz, alvo);
+    assert.equal(inicial.configuracao.arquivoRclone, arquivo);
+    assert.equal(inicial.configuracao.remoto, "destino:copias/banco");
+
+    const nova = prepararConfiguracaoMigrada(raiz, alvo);
+    const arquivoNovo = path.join(nova.diretorioConfig, "rclone.conf");
+    const { deps } = dublarAlvoAdotado(raiz, nova.adocaoManutencao);
+    const base = ["executor", "--modo-teste", "--json", "--config", nova.config];
+    const previa = executarCli([...base, "--simular", "--migrar-configuracao"], deps);
+    assert.equal(previa.codigo, 0, JSON.stringify(previa.json?.erros));
+    const prevista = previa.json.etapas[0].detalhes.configuracao;
+    assert.equal(prevista.arquivoRclone, arquivoNovo);
+    assert.equal(prevista.remoto, "destino:copias/banco");
+
+    const publicado = executarCli([...base, "--sim", "--migrar-configuracao"], deps);
+    assert.equal(publicado.codigo, 0, JSON.stringify(publicado.json?.erros));
+    const ativa = JSON.parse(
+      fs.readFileSync(caminhosExecutor(raiz, nova.adocaoManutencao).atualConfig, "utf8"),
+    );
+    assert.equal(ativa.arquivoRclone, arquivoNovo);
+    assert.equal(ativa.remoto, "destino:copias/banco");
+    assert.equal(JSON.stringify(ativa).includes(arquivo), false);
+  });
+
+  it("recusa arquivo do rclone com conteúdo diferente na migração de configuração", () => {
+    const { raiz, adocaoManutencao: alvo } = alvoExistente();
+    configurarRcloneInicial(alvo);
+    parAdotado(raiz, alvo);
+    const nova = prepararConfiguracaoMigrada(raiz, alvo);
+    escrever(path.join(nova.diretorioConfig, "rclone.conf"), "[outro]\ntype = local\n", 0o600);
+    const { deps } = dublarAlvoAdotado(raiz, nova.adocaoManutencao);
+    const recusado = executarCli(
+      [
+        "executor",
+        "--modo-teste",
+        "--json",
+        "--simular",
+        "--config",
+        nova.config,
+        "--migrar-configuracao",
+      ],
+      deps,
+    );
+    assert.equal(recusado.codigo, 7, JSON.stringify(recusado.json?.erros));
+    assert.match(recusado.json.erros[0].mensagem, /O arquivo do rclone mudou de conteúdo/i);
   });
 
   it("recusa PGDATA fora da montagem registrada sem consultar o ledger", () => {

@@ -1056,6 +1056,56 @@ function exigirLeituraObservabilidade(ctx, ambiente) {
   }
 }
 
+function conferirArquivoRealocado(anterior, novo, rotulo, opcoes = {}) {
+  if (anterior === novo) return;
+  if (!anterior || !novo) {
+    throw erroExecutor(
+      `A migração de configuração não pode adicionar nem remover o arquivo indicado (${rotulo}).`,
+      "Preserve o arquivo existente ou publique a mudança separadamente.",
+    );
+  }
+  const limites = { maxBytes: 1024 * 1024, ...opcoes };
+  exigirArquivoRegular(anterior, `${rotulo} anterior`, limites);
+  exigirArquivoRegular(novo, rotulo, limites);
+  let hashAnterior;
+  let hashNovo;
+  try {
+    hashAnterior = sha256Arquivo(anterior);
+    hashNovo = sha256Arquivo(novo);
+  } catch {
+    throw erroExecutor(
+      `Não foi possível conferir o conteúdo de ${rotulo} durante a migração.`,
+      "Confira a leitura dos dois caminhos antes de repetir.",
+    );
+  }
+  if (hashAnterior !== hashNovo) {
+    throw erroExecutor(
+      `${rotulo} mudou de conteúdo durante a migração de configuração.`,
+      "Mantenha o mesmo arquivo ao mudar o caminho; mudanças de conteúdo exigem publicação separada.",
+    );
+  }
+}
+
+function configuracaoSemCaminhosDeMigracao(config) {
+  const resto = {};
+  for (const [chave, valor] of Object.entries(config)) {
+    if (["arquivoEnvCompose", "arquivoEnvOperacao", "arquivoRclone", "cifra"].includes(chave)) {
+      continue;
+    }
+    resto[chave] = valor;
+  }
+  if (config.cifra && typeof config.cifra === "object" && !Array.isArray(config.cifra)) {
+    const cifra = {};
+    for (const [chave, valor] of Object.entries(config.cifra)) {
+      if (chave !== "arquivoChavePublica") cifra[chave] = valor;
+    }
+    resto.cifra = cifra;
+  } else {
+    resto.cifra = config.cifra;
+  }
+  return resto;
+}
+
 export function montarConfiguracaoManutencao(
   ctx,
   { ambiente, base, migrarConfiguracao = false } = {},
@@ -1164,9 +1214,19 @@ export function montarConfiguracaoManutencao(
     );
   }
 
+  const rcloneMigrado =
+    migrarConfiguracao &&
+    !rcloneExplicito &&
+    typeof baseObjeto.arquivoRclone === "string" &&
+    baseObjeto.arquivoRclone &&
+    rcloneLegado
+      ? normalizarCaminhoRclone(rcloneLegado)
+      : "";
   let arquivoRclone;
   if (rcloneExplicito) {
     arquivoRclone = String(valorConfiguracao(ctx, "configRclone", ""));
+  } else if (rcloneMigrado) {
+    arquivoRclone = rcloneMigrado;
   } else if (typeof baseObjeto.arquivoRclone === "string" && baseObjeto.arquivoRclone) {
     arquivoRclone = baseObjeto.arquivoRclone;
   } else {
@@ -1238,20 +1298,33 @@ export function montarConfiguracaoManutencao(
         "Use --migrar-configuracao com --config de adoção e um par ativo.",
       );
     }
-    const {
-      arquivoEnvCompose: _arquivoEnvCompose,
-      arquivoEnvOperacao: _arquivoEnvOperacao,
-      ...semArquivosAmbiente
-    } = config;
-    const {
-      arquivoEnvCompose: _baseEnvCompose,
-      arquivoEnvOperacao: _baseEnvOperacao,
-      ...baseSemArquivosAmbiente
-    } = baseAtiva;
-    if (!isDeepStrictEqual(semArquivosAmbiente, baseSemArquivosAmbiente)) {
+    if (
+      !isDeepStrictEqual(
+        configuracaoSemCaminhosDeMigracao(config),
+        configuracaoSemCaminhosDeMigracao(baseAtiva),
+      )
+    ) {
       throw erroExecutor(
-        "A migração de configuração só pode alterar os arquivos de ambiente.",
-        "Preserve estado, trava, backup, montagem, cifra, atualização e os demais campos; publique essas mudanças separadamente.",
+        "A migração de configuração só pode alterar os arquivos de ambiente e os caminhos do rclone e da chave pública GPG.",
+        "Preserve estado, trava, backup, montagem, remoto, tipo e destinatário da cifra, atualização e os demais campos; publique essas mudanças separadamente.",
+      );
+    }
+    if (config.arquivoRclone !== baseAtiva.arquivoRclone) {
+      conferirArquivoRealocado(
+        baseAtiva.arquivoRclone,
+        config.arquivoRclone,
+        "O arquivo do rclone",
+        { modoPrivado: true },
+      );
+    }
+    if (
+      config.cifra?.tipo === "gpg" &&
+      config.cifra.arquivoChavePublica !== baseAtiva?.cifra?.arquivoChavePublica
+    ) {
+      conferirArquivoRealocado(
+        baseAtiva?.cifra?.arquivoChavePublica,
+        config.cifra.arquivoChavePublica,
+        "A chave pública GPG",
       );
     }
   }
