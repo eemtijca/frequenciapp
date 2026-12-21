@@ -20,6 +20,7 @@ const CHAVES = new Set([
   "projeto",
   "montagemBackup",
 ]);
+const MODOS_AMBIENTE = new Set([0o600, 0o640, 0o400, 0o440]);
 const ROTINAS = new Set([
   "agenda.sh",
   "backup-banco.sh",
@@ -61,7 +62,7 @@ function diretorioReal(valor, raiz) {
   recusar("Um diretório da adoção está ausente, não é regular ou usa link simbólico.");
 }
 
-function abrirPrivado(caminho, { uid, limite }) {
+function abrirPrivado(caminho, { uid, limite, modos = new Set([0o600]) }) {
   let fd;
   try {
     if (fs.realpathSync(caminho) !== caminho) recusar("A adoção não aceita links simbólicos.");
@@ -73,7 +74,7 @@ function abrirPrivado(caminho, { uid, limite }) {
     if (
       !info.isFile() ||
       info.nlink !== 1 ||
-      (info.mode & 0o7777) !== 0o600 ||
+      !modos.has(info.mode & 0o7777) ||
       info.size > limite ||
       (uid !== undefined && info.uid !== uid)
     ) {
@@ -137,7 +138,7 @@ export function prepararAlvoAdocao(ctx, adocao) {
     recusar("O dono do checkout diverge do dono da identidade da adoção.");
   }
   const arquivosAmbiente = [appEnv, opsEnv].map((arquivo) => {
-    const lido = abrirPrivado(arquivo, { limite: 1024 * 1024 });
+    const lido = abrirPrivado(arquivo, { limite: 1024 * 1024, modos: MODOS_AMBIENTE });
     if (![0, registro.uid].includes(lido.info.uid)) {
       recusar("O dono dos env-files não corresponde à conta operacional da adoção.");
     }
@@ -167,12 +168,14 @@ export function prepararAlvoAdocao(ctx, adocao) {
   if (!USUARIO.test(usuarioServico ?? ""))
     recusar("Declare a conta operacional em SERVIDOR_USUARIO para a adoção.");
   caminhos.lockDir = diretorioReal(env.get("SERVIDOR_LOCK_DIR"), raiz);
-  const backupBanco =
-    env.get("BACKUP_BANCO_DIR") ||
-    (env.get("BACKUP_DIR") ? path.join(env.get("BACKUP_DIR"), "banco") : "");
+  const backupDir = env.get("BACKUP_DIR") || sobRaiz(raiz, "/var/backups/frequenciapp");
+  const backupBanco = env.get("BACKUP_BANCO_DIR") || path.join(backupDir, "banco");
   caminhos.backupBancoDir = diretorioReal(backupBanco, raiz);
-  caminhos.backupDir = diretorioReal(env.get("BACKUP_DIR") || path.dirname(backupBanco), raiz);
-  caminhos.logDir = caminhoAbsoluto(env.get("LOG_DIR") || path.join(diretorioConfig, "log"), raiz);
+  caminhos.backupDir = diretorioReal(backupDir, raiz);
+  caminhos.logDir = caminhoAbsoluto(
+    env.get("LOG_DIR") || sobRaiz(raiz, "/var/log/frequenciapp"),
+    raiz,
+  );
   const configuracao = {
     ...ctx.configuracao,
     diretorioFonte: diretorioCompose,

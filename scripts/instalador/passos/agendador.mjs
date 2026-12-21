@@ -1503,7 +1503,7 @@ function conferirCorte(ctx, cron) {
     !fs.readFileSync(arquivo).equals(referencia)
   ) {
     throw falhaPublicacao(
-      "O produtor legado do checkout não corresponde à revisão que reconhece o cron final.",
+      "O produtor legado do checkout não corresponde à revisão que reconhece o cron final; atualize o checkout antes de publicar a agenda.",
     );
   }
 }

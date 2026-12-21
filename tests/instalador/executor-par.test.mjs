@@ -2748,7 +2748,7 @@ describe("atomicidade, trava e interrupções", () => {
 });
 
 describe("adoção explícita da manutenção", () => {
-  function alvoExistente(nomeConfig = "config") {
+  function alvoExistente(nomeConfig = "config", { semDiretoriosLegados = false } = {}) {
     const { raiz, caminhos } = prepararRaiz();
     fs.chmodSync(path.join(raiz, "opt"), 0o755);
     const local = path.join(raiz, "srv", "outra-instalacao");
@@ -2781,7 +2781,11 @@ describe("adoção explícita da manutenção", () => {
         `BACKUP_AGE_DESTINATARIOS="${diretorioConfig}/age.txt"`,
       )
       .replace(/^BACKUP_(?:REMOTO|RCLONE_CONFIG)=.*$/gm, "");
-    fs.writeFileSync(ops, `${texto}ESTADO_DIR=${diretorioEstado}\nSERVIDOR_USUARIO=escola\n`);
+    let opsTexto = `${texto}ESTADO_DIR=${diretorioEstado}\nSERVIDOR_USUARIO=escola\n`;
+    if (semDiretoriosLegados) {
+      opsTexto = opsTexto.replace(/^(?:BACKUP_BANCO_DIR|BACKUP_DIR|LOG_DIR)=.*\n/gm, "");
+    }
+    fs.writeFileSync(ops, opsTexto);
     escrever(
       path.join(diretorioConfig, "identidade.json"),
       JSON.stringify({
@@ -2794,6 +2798,22 @@ describe("adoção explícita da manutenção", () => {
     escrever(config, JSON.stringify({ adocaoManutencao }));
     return { raiz, caminhos, config, adocaoManutencao };
   }
+
+  it("aceita env-files legados com leitura de grupo e recusa acesso de outros", () => {
+    const { raiz, config, adocaoManutencao: alvo } = alvoExistente();
+    for (const arquivo of ["app.env", "ops.env"]) {
+      fs.chmodSync(path.join(alvo.diretorioConfig, arquivo), 0o640);
+    }
+    const { deps } = criarDeps({ raiz });
+    dublarLegado(deps);
+    const args = ["executor", "--modo-teste", "--json", "--simular", "--config", config];
+    const aceito = executarCli(args, deps);
+    assert.equal(aceito.codigo, 0, JSON.stringify(aceito.json?.erros));
+    fs.chmodSync(path.join(alvo.diretorioConfig, "ops.env"), 0o644);
+    const recusado = executarCli(args, deps);
+    assert.equal(recusado.codigo, 7, JSON.stringify(recusado.json?.erros));
+    assert.match(recusado.json.erros[0].mensagem, /arquivo da adoção/i);
+  });
 
   it("simula o par do alvo explícito sem reutilizar o registro padrão", () => {
     const { raiz, caminhos, config, adocaoManutencao } = alvoExistente();
@@ -3101,8 +3121,15 @@ describe("adoção explícita da manutenção", () => {
     assert.equal(fs.readFileSync(padrao, "utf8"), invalido);
   });
 
-  function alvoComAgendador({ agenda = false, nomeConfig } = {}) {
-    const { raiz, caminhos, config, adocaoManutencao: alvo } = alvoExistente(nomeConfig);
+  function alvoComAgendador({ agenda = false, nomeConfig, semDiretoriosLegados = false } = {}) {
+    const {
+      raiz,
+      caminhos,
+      config,
+      adocaoManutencao: alvo,
+    } = alvoExistente(nomeConfig, {
+      semDiretoriosLegados,
+    });
     fs.chmodSync(path.join(raiz, "etc"), 0o755);
     fs.appendFileSync(path.join(alvo.diretorioConfig, "ops.env"), `AGENDA_HABILITADA=${agenda}\n`);
     const scripts = path.join(alvo.diretorioCompose, "scripts/servidor");
@@ -3208,8 +3235,6 @@ describe("adoção explícita da manutenção", () => {
       '#!/bin/bash\nprintf "%s\\n" "$APP_ENV_FILE" "$OPS_ENV_FILE"\n',
       0o755,
     );
-    const logDir = path.join(alvo.diretorioConfig, "log");
-    fs.mkdirSync(logDir);
     const resultado = executarCli([...args, "--sim"], deps);
     assert.equal(resultado.codigo, 0, JSON.stringify(resultado.json?.erros));
     const linha = fs
@@ -3222,10 +3247,26 @@ describe("adoção explícita da manutenção", () => {
     const executado = spawnSync("bash", ["-c", comando], { env: { PATH: process.env.PATH } });
     assert.equal(executado.status, 0, String(executado.stderr));
     assert.equal(
-      fs.readFileSync(path.join(logDir, "agenda.log"), "utf8"),
+      fs.readFileSync(path.join(caminhos.logDir, "agenda.log"), "utf8"),
       `${alvo.diretorioConfig}/app.env\n${alvo.diretorioConfig}/ops.env\n`,
     );
-    assert.equal(fs.existsSync(path.join(caminhos.logDir, "agenda.log")), false);
+    assert.equal(fs.existsSync(path.join(alvo.diretorioConfig, "log", "agenda.log")), false);
+  });
+
+  it("publica a agenda adotada com os diretórios padrão quando o ambiente os omite", () => {
+    const { raiz, deps, cron, logrotate, args, par } = alvoComAgendador({
+      semDiretoriosLegados: true,
+    });
+    assert.equal(par.diretorioBackup, path.join(raiz, "var/backups/frequenciapp/banco"));
+    const resultado = executarCli([...args, "--sim"], deps);
+    assert.equal(resultado.codigo, 0, JSON.stringify(resultado.json?.erros));
+    assert.ok(fs.existsSync(cron));
+    const rotacao = fs.readFileSync(logrotate, "utf8");
+    assert.match(
+      rotacao,
+      new RegExp(`^${path.join(raiz, "var/log/frequenciapp")}/\\*\\.log$`, "m"),
+    );
+    assert.doesNotMatch(rotacao, /\/config\/log\//);
   });
 
   it("não confunde cron vizinho cujo caminho e projeto têm o mesmo prefixo", () => {

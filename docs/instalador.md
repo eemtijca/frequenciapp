@@ -228,7 +228,7 @@ A adoção não chama `aplicar`, não recria serviços e não usa os registros d
 }
 ```
 
-Use os três diretórios distintos já em uso. `diretorioConfig` contém `app.env`, `ops.env` e `identidade.json`. O ambiente declara `COMPOSE_PROJECT_NAME`, `SERVIDOR_USUARIO` e `SERVIDOR_LOCK_DIR`. Os arquivos Compose efetivos permanecem no checkout. Na publicação, o instalador confere a identidade, os arquivos efetivamente usados, o modelo de `db`, o volume, o banco e o histórico por leitura, sem corrigir divergências recriando serviços.
+Use os três diretórios distintos já em uso. `diretorioConfig` contém `app.env`, `ops.env` e `identidade.json`. O ambiente declara `COMPOSE_PROJECT_NAME`, `SERVIDOR_USUARIO` e `SERVIDOR_LOCK_DIR`; os diretórios de backup e de log não declarados no ambiente seguem os padrões do produtor legado (`/var/backups/frequenciapp`, `/var/backups/frequenciapp/banco` e `/var/log/frequenciapp`). Os arquivos Compose efetivos permanecem no checkout. Na publicação, o instalador confere a identidade, os arquivos efetivamente usados, o modelo de `db`, o volume, o banco e o histórico por leitura, sem corrigir divergências recriando serviços.
 
 Para um disco dedicado, declare `montagemBackup` dentro de `adocaoManutencao`, com `diretorio` (ponto de montagem) e `uuid` (UUID daquele filesystem). O destino de backup continua vindo do ambiente. Em cada produção de backup, incluindo atualização e recuperação, o Go confere a montagem e a reserva existente de `BACKUP_ESPACO_MINIMO_MB` no mesmo filesystem antes de gravar no destino. Montagem ausente, divergente ou abaixo da reserva é recusada.
 
@@ -241,7 +241,7 @@ sudo ./instalar.sh executor --config /root/frequencia-adocao.json \
   --desabilitar-atualizacoes --nao-permitir-migracoes --sim --json
 ```
 
-O par fica em `/opt/frequenciapp-executor-<projeto>`. Revise a situação do par e preserve os backups existentes. Antes de publicar a agenda final, desarme os gatilhos anteriores e aguarde também os trabalhos já iniciados ou delegados. A leitura dos crontabs e a aquisição das travas não substituem essa drenagem. A operação não apaga entradas legadas.
+O par fica em `/opt/frequenciapp-executor-<projeto>`. Revise a situação do par e preserve os backups existentes. Antes de publicar a agenda final, o checkout existente precisa já estar atualizado para a revisão cujo `scripts/servidor/backup-banco.sh` contém a guarda do cron final; a adoção não altera o checkout. Desarme também os gatilhos anteriores e aguarde os trabalhos já iniciados ou delegados. A leitura dos crontabs e a aquisição das travas não substituem essa drenagem. A operação não apaga entradas legadas.
 
 ```bash
 sudo ./instalar.sh agendador --config /root/frequencia-adocao.json --estagio-cron final --simular --json
