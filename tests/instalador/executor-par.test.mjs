@@ -3572,9 +3572,10 @@ describe("adoção explícita da manutenção", () => {
     const depurar = () =>
       spawnSync("logrotate", ["-d", "-s", "/dev/null", path.join(raiz, "etc/logrotate.conf")], {
         encoding: "utf8",
-        env: { ...process.env, LC_ALL: "C" },
+        env: { PATH: "/usr/sbin:/usr/bin:/sbin:/bin", LC_ALL: "C" },
       });
     const ativa = depurar();
+    assert.ifError(ativa.error);
     assert.equal(ativa.status, 0, ativa.stderr);
     assert.ok(ativa.stderr.includes(`considering log ${log}`));
     const ignorado = `${vizinho}.dpkg-dist`;
