@@ -691,7 +691,7 @@ test("proxy: a etapa Compose só sobe no Engine local conferido e renderiza sem 
   const idBanco = "a".repeat(64);
   const hashBanco = "b".repeat(64);
   let bancoExistente = false;
-  let bancoRodando = true;
+  let inspecaoBanco = "true running healthy";
   let versao = "versão desconhecida";
   const ctx = {
     raiz,
@@ -705,7 +705,8 @@ test("proxy: a etapa Compose só sobe no Engine local conferido e renderiza sem 
       if (bancoExistente && cmd === "docker" && args[0] === "inspect") {
         assert.equal(args.at(-1), idBanco);
         assert.match(args[2], /\{\{\.State\.Running\}\}/);
-        return { status: 0, stdout: `${bancoRodando} healthy ${hashBanco}` };
+        assert.match(args[2], /\{\{\.State\.Status\}\}/);
+        return { status: 0, stdout: `${inspecaoBanco} ${hashBanco}` };
       }
       if (bancoExistente && cmd === "bash") {
         if (args[1] === "ps" && args.at(-1) === "db") return { status: 0, stdout: idBanco };
@@ -758,7 +759,14 @@ test("proxy: a etapa Compose só sobe no Engine local conferido e renderiza sem 
     subidas().map(([, args]) => args.slice(1)),
     [["up", "-d", "--no-deps", "app", "prometheus"]],
   );
-  bancoRodando = false;
+  inspecaoBanco = "false exited healthy";
+  chamadas.length = 0;
+  assert.throws(() => executarCompose(ctx), {
+    codigo: "E_COMPOSE",
+    message: /banco existente não confere/,
+  });
+  assert.equal(subidas().length, 0);
+  inspecaoBanco = "true paused healthy";
   chamadas.length = 0;
   assert.throws(() => executarCompose(ctx), {
     codigo: "E_COMPOSE",
