@@ -1576,8 +1576,9 @@ function padroesAtivosLogrotate(ctx, diretorio) {
     throw rotacaoInconclusiva();
   }
   const padroes = blocos.map((bloco) => {
+    // O logrotate 3.21 imprime a contagem antes de uma quebra de linha; o 3.22 a imprime depois do estado dos logs vazios.
     const cabecalho =
-      /^([\s\S]+?) (?:hourly|weekly|monthly|yearly|after \d+ (?:minutes|days)|\d+ bytes) (?:olddir is [^\n]+, )?empty log files are (?:not )?rotated, /.exec(
+      /^([\s\S]+?) +(?:hourly|weekly|monthly|yearly|after \d+ (?:minutes|days)|\d+ bytes)(?: \(\d+ rotations?\)\n| ) *(?:olddir is [^\n]+, )?empty log files are (?:not )?rotated, /.exec(
         bloco,
       )?.[1];
     if (!cabecalho) throw rotacaoInconclusiva();
