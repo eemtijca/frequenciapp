@@ -271,6 +271,13 @@ function criarCtx(raiz, { configuracao = {}, par = null, estagioCron } = {}) {
       if (nome === "rclone" && argumentos.includes("listremotes")) {
         return ok(argumentos.includes("--long") ? "destino: local\n" : "destino:\n");
       }
+      if (
+        nome === "docker" &&
+        argumentos[0] === "info" &&
+        argumentos.includes("{{.ServerVersion}}")
+      ) {
+        return ok("29.0.0\n");
+      }
       if (nome === "docker" && argumentos[0] === "compose" && argumentos.includes("--format")) {
         return ok(
           JSON.stringify({
@@ -457,6 +464,7 @@ it("preserva o primeiro backup Go ao retomar depois do agendador", () => {
     memoriaTotal: () => 4 * 1024 ** 3,
   });
   fs.chmodSync(ctx.caminhos.lockDir, 0o700);
+  gravarAmbienteProxy(ctx.caminhos, configuracao);
   const resultado = preflight(ctx, {
     incluiAgendador: false,
     inicio: ctx.ordemEtapas.indexOf("firewall"),

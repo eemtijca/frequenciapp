@@ -1054,7 +1054,7 @@ describe("configuração pt-BR do executor", () => {
     }
 
     for (const [chave, valor, motivo] of [
-      ["PROXY_TIPO", "'caddy '", /tipo de proxy/],
+      ["PROXY_TIPO", "'caddy '", /PROXY_TIPO inválido/],
       ["COMPOSE_PROJECT_NAME", "'frequenciapp '", /projeto Compose/],
       ["COMPOSE_PROJECT_NAME", "''", /projeto Compose/],
       ["SERVIDOR_SERVICO_DB", "''", /serviço do banco/],

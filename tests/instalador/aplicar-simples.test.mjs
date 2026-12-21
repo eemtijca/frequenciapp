@@ -1616,10 +1616,10 @@ describe("aplicar do perfil simples", () => {
     fs.writeFileSync(
       path.join(dir, "ops.env"),
       [
-        "AGENDA_HORARIO=15 1 * * *",
-        "BACKUP_HORARIO=5 4 * * *",
-        "BACKUP_PLANILHAS_HORARIO=45 3 * * *",
-        "CERTBOT_RENOVAR_HORARIO=20 2 * * *",
+        "AGENDA_HORARIO='15 1 * * *'",
+        "BACKUP_HORARIO='5 4 * * *'",
+        "BACKUP_PLANILHAS_HORARIO='45 3 * * *'",
+        "CERTBOT_RENOVAR_HORARIO='20 2 * * *'",
         "BACKUP_PLANILHAS_HABILITADO=true",
         "",
       ].join("\n"),
