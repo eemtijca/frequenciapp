@@ -76,6 +76,8 @@ done
 
 CRON="$RAIZ/etc/cron.d/frequenciapp"
 BASE_EXECUTOR="$RAIZ/opt/frequenciapp-executor"
+project_expected=$(awk -F= '$1 == "COMPOSE_PROJECT_NAME" { print $2; exit }' \
+  "$RAIZ/etc/frequenciapp/ops.env" 2>/dev/null || true)
 BIN="$BASE_EXECUTOR/atual/frequenciapp-manutencao"
 LOG="$RAIZ/var/log/frequenciapp-backup.log"
 LOG_ATUALIZAR="$RAIZ/var/log/frequenciapp-atualizar.log"
@@ -127,8 +129,10 @@ while IFS= read -r linha || [[ -n $linha ]]; do
   done
   [[ $encontrado == 1 ]] || falhar 'Comando não autorizado na agenda.'
 done <"$CRON"
-[[ $MODO != final || -n $projeto ]] ||
-  falhar 'A agenda final precisa declarar COMPOSE_PROJECT_NAME.'
+if [[ $MODO == final ]]; then
+  [[ -n $projeto && -n $project_expected && $projeto == "$project_expected" ]] ||
+    falhar 'A agenda final precisa declarar o projeto Compose da instalação.'
+fi
 for visto in "${vistos[@]}"; do
   [[ $visto == 1 ]] || falhar 'Uma rotina esperada não foi agendada.'
 done
