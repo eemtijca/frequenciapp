@@ -183,6 +183,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Corrigido
 
+- A adoção explícita conserva `BACKUP_BANCO_DIR` direto sem exigir a raiz padrão não usada e inclui esse destino na recusa de sobreposição de estado ou trava. A rotação de logs preserva a regra legada compatível e publica apenas os logs do executor ainda não cobertos, recusando sobreposição sem cobertura compatível na prévia e na confirmação. O modo `sistema` exige o banco em estado `running`, além de saudável e com o hash esperado, e recusa banco pausado antes de subir outros serviços. O validador do laboratório de cron exige `COMPOSE_PROJECT_NAME` antes da primeira rotina.
+
 - Sem desfecho conhecido da subida, a recuperação e a conciliação aceitam um ID novo com início posterior à intenção ou o recibo durável e privado da tentativa, gravado pelo invólucro do comando após o término com status zero, inclusive quando o `up` reutiliza o contêiner anterior. Recibo ausente, inválido ou com status diferente de zero não libera; reinício do mesmo ID sem recibo continua recusado. A conciliação compara `(ID, StartedAt)` antes e depois das consultas ao banco sem relógio de parede e revalida ledger, quiescência, configuração e a instância depois de `SIM` antes de gravar.
 
 - O instalador exige `--estagio-cron` antes de publicar `final` ou substituir uma agenda `final`, mesmo sem troca pendente no estado. O `instalador.json` não confirma essa escolha. O preflight recusa `ESTADO_DIR` com o componente `..` para não conferir um marcador diferente do lido pelo backup.
