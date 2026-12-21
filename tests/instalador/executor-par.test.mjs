@@ -554,6 +554,14 @@ describe("configuração pt-BR do executor", () => {
     }
   });
 
+  it("recusa --migrar-configuracao sem adoção com par ativo", () => {
+    const { raiz } = prepararRaiz();
+    const { deps } = criarDeps({ raiz });
+    const resultado = executarCli(argumentosExecutor(["--simular", "--migrar-configuracao"]), deps);
+    assert.equal(resultado.codigo, 7, JSON.stringify(resultado.json?.erros));
+    assert.match(resultado.json.erros[0].mensagem, /exige uma adoção com par ativo/i);
+  });
+
   it("recusa destino inline e perfil rclone ausente sem revelar a origem", () => {
     for (const destino of ["destino,opcao=marcadorprivado:copias", "inexistente:copias"]) {
       const { raiz } = prepararRaiz({ ops: [`BACKUP_REMOTO=${destino}`] });
@@ -3234,6 +3242,127 @@ describe("adoção explícita da manutenção", () => {
     });
   }
 
+  function prepararConfiguracaoMigrada(raiz, alvoAtual, { montagemBackup } = {}) {
+    const base = path.dirname(alvoAtual.diretorioConfig);
+    const diretorioConfig = path.join(base, "config-nova");
+    const diretorioEstado = path.join(base, "estado-novo");
+    fs.mkdirSync(diretorioConfig, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(diretorioEstado, { recursive: true, mode: 0o700 });
+    fs.cpSync(alvoAtual.diretorioConfig, diretorioConfig, { recursive: true });
+    fs.chmodSync(diretorioConfig, 0o700);
+    const ops = path.join(diretorioConfig, "ops.env");
+    const texto = fs
+      .readFileSync(ops, "utf8")
+      .replaceAll(alvoAtual.diretorioConfig, diretorioConfig)
+      .replace(/^ESTADO_DIR=.*$/m, `ESTADO_DIR=${diretorioEstado}`);
+    escrever(ops, texto, 0o600);
+    const adocaoManutencao = {
+      ...alvoAtual,
+      diretorioConfig,
+      diretorioEstado,
+      ...(montagemBackup !== undefined ? { montagemBackup } : {}),
+    };
+    const config = path.join(raiz, "adocao-nova.json");
+    escrever(config, JSON.stringify({ adocaoManutencao }));
+    return { config, adocaoManutencao, diretorioConfig, diretorioEstado };
+  }
+
+  function parAdotado(raiz, alvo) {
+    const { deps, consultas } = dublarAlvoAdotado(raiz, alvo);
+    const publicado = executarCli(
+      argumentosExecutor(["--config", path.join(raiz, "adocao.json")]),
+      deps,
+    );
+    assert.equal(publicado.codigo, 0, JSON.stringify(publicado.json?.erros));
+    const rotas = caminhosExecutor(raiz, alvo);
+    const anterior = path.basename(fs.realpathSync(rotas.atual));
+    const configuracao = JSON.parse(fs.readFileSync(rotas.atualConfig, "utf8"));
+    return { deps, consultas, rotas, anterior, configuracao };
+  }
+
+  it("realoca os env-files de um par adotado somente com --migrar-configuracao", () => {
+    const { raiz, adocaoManutencao: alvo } = alvoExistente();
+    const inicial = parAdotado(raiz, alvo);
+    const nova = prepararConfiguracaoMigrada(raiz, alvo);
+    const { deps, consultas } = dublarAlvoAdotado(raiz, nova.adocaoManutencao);
+    const base = ["executor", "--modo-teste", "--json", "--config", nova.config];
+    const recusado = executarCli([...base, "--simular"], deps);
+    assert.equal(recusado.codigo, 7, JSON.stringify(recusado.json?.erros));
+    assert.match(recusado.json.erros[0].mensagem, /vinculado a outra instalação/i);
+    assert.equal(
+      fs.realpathSync(inicial.rotas.atual),
+      path.join(inicial.rotas.versoes, inicial.anterior),
+    );
+
+    const previa = executarCli([...base, "--simular", "--migrar-configuracao"], deps);
+    assert.equal(previa.codigo, 0, JSON.stringify(previa.json?.erros));
+    const prevista = previa.json.etapas[0].detalhes.configuracao;
+    assert.equal(prevista.arquivoEnvCompose, path.join(nova.diretorioConfig, "app.env"));
+    assert.equal(prevista.arquivoEnvOperacao, path.join(nova.diretorioConfig, "ops.env"));
+    assert.equal(prevista.diretorioEstado, inicial.configuracao.diretorioEstado);
+    assert.equal(prevista.caminhoTrava, inicial.configuracao.caminhoTrava);
+    assert.equal(prevista.diretorioBackup, inicial.configuracao.diretorioBackup);
+    assert.deepEqual(prevista.atualizacao, inicial.configuracao.atualizacao);
+    assert.equal(consultas(), 0);
+
+    const publicado = executarCli([...base, "--sim", "--migrar-configuracao"], deps);
+    assert.equal(publicado.codigo, 0, JSON.stringify(publicado.json?.erros));
+    const ativa = caminhosExecutor(raiz, nova.adocaoManutencao);
+    const atual = JSON.parse(fs.readFileSync(ativa.atualConfig, "utf8"));
+    assert.equal(atual.arquivoEnvCompose, path.join(nova.diretorioConfig, "app.env"));
+    assert.equal(atual.arquivoEnvOperacao, path.join(nova.diretorioConfig, "ops.env"));
+    assert.equal(atual.diretorioEstado, inicial.configuracao.diretorioEstado);
+    assert.equal(atual.caminhoTrava, inicial.configuracao.caminhoTrava);
+    assert.equal(atual.diretorioBackup, inicial.configuracao.diretorioBackup);
+    assert.deepEqual(atual.atualizacao, inicial.configuracao.atualizacao);
+    assert.equal(fs.readdirSync(ativa.versoes).length, 2);
+  });
+
+  it("recusa mudar outro campo do par durante a migração de configuração", () => {
+    const { raiz, adocaoManutencao: alvo } = alvoExistente();
+    parAdotado(raiz, alvo);
+
+    const montagemAlterada = prepararConfiguracaoMigrada(raiz, alvo, {
+      montagemBackup: {
+        diretorio: alvo.montagemBackup.diretorio,
+        uuid: "00000000-0000-0000-0000-000000000001",
+      },
+    });
+    const montagemDeps = dublarAlvoAdotado(raiz, montagemAlterada.adocaoManutencao).deps;
+    const recusaMontagem = executarCli(
+      [
+        "executor",
+        "--modo-teste",
+        "--json",
+        "--simular",
+        "--config",
+        montagemAlterada.config,
+        "--migrar-configuracao",
+      ],
+      montagemDeps,
+    );
+    assert.equal(recusaMontagem.codigo, 7, JSON.stringify(recusaMontagem.json?.erros));
+    assert.match(recusaMontagem.json.erros[0].mensagem, /só pode alterar os arquivos de ambiente/i);
+
+    const politica = prepararConfiguracaoMigrada(raiz, alvo, {});
+    const politicaDeps = dublarAlvoAdotado(raiz, politica.adocaoManutencao).deps;
+    const recusaPolitica = executarCli(
+      [
+        "executor",
+        "--modo-teste",
+        "--json",
+        "--simular",
+        "--config",
+        politica.config,
+        "--migrar-configuracao",
+        "--habilitar-atualizacoes",
+      ],
+      politicaDeps,
+    );
+    assert.equal(recusaPolitica.codigo, 7, JSON.stringify(recusaPolitica.json?.erros));
+    assert.match(recusaPolitica.json.erros[0].mensagem, /só pode alterar os arquivos de ambiente/i);
+  });
+
   it("recusa PGDATA fora da montagem registrada sem consultar o ledger", () => {
     const { raiz, config, adocaoManutencao: alvo } = alvoExistente();
     const { deps, consultas, chamadas } = dublarAlvoAdotado(raiz, alvo, {
@@ -3801,6 +3930,7 @@ describe("contrato JSON e ajuda do executor", () => {
     assert.match(ajuda.stdout, /executor/);
     assert.match(ajuda.stdout, /^  agendador +Confere ou publica o cron final/m);
     assert.match(ajuda.stdout, /--somente-config/);
+    assert.match(ajuda.stdout, /--migrar-configuracao/);
     assert.match(ajuda.stdout, /--estagio-cron/);
   });
 

@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
   identidadeDaConexao,
   identificadorPostgres,
@@ -1040,7 +1041,10 @@ function conferirPoliticaRemota(ctx, env, remoto, arquivoRclone, { agendado = fa
   }
 }
 
-export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
+export function montarConfiguracaoManutencao(
+  ctx,
+  { ambiente, base, migrarConfiguracao = false } = {},
+) {
   const fontes = fontesAmbiente(ctx, ambiente);
   const env = fontes.mapa;
   const baseAtiva = base === undefined ? lerParAtivo(ctx)?.configuracao : base;
@@ -1110,13 +1114,16 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
     ctx.adocao?.montagemBackup === undefined
       ? baseObjeto.montagemBackup
       : ctx.adocao.montagemBackup;
+  const mudouArquivosAmbiente =
+    Boolean(baseAtiva) &&
+    (baseAtiva.arquivoEnvCompose !== ctx.caminhos.appEnv ||
+      baseAtiva.arquivoEnvOperacao !== ctx.caminhos.opsEnv);
   if (
     ctx.adocao &&
     baseAtiva &&
     (baseAtiva.diretorioCompose !== appDir ||
-      baseAtiva.arquivoEnvCompose !== ctx.caminhos.appEnv ||
-      baseAtiva.arquivoEnvOperacao !== ctx.caminhos.opsEnv ||
-      diretorioEstado !== caminhoEstadoExecutor(ctx))
+      diretorioEstado !== caminhoEstadoExecutor(ctx) ||
+      (mudouArquivosAmbiente && !migrarConfiguracao))
   ) {
     throw erroExecutor(
       "O par ativo está vinculado a outra instalação.",
@@ -1209,6 +1216,30 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
     atualizacao,
   };
   validarConfiguracaoManutencao(config);
+  if (migrarConfiguracao) {
+    if (!ctx.adocao || !baseAtiva) {
+      throw erroExecutor(
+        "A migração de configuração exige uma adoção com par ativo.",
+        "Use --migrar-configuracao com --config de adoção e um par ativo.",
+      );
+    }
+    const {
+      arquivoEnvCompose: _arquivoEnvCompose,
+      arquivoEnvOperacao: _arquivoEnvOperacao,
+      ...semArquivosAmbiente
+    } = config;
+    const {
+      arquivoEnvCompose: _baseEnvCompose,
+      arquivoEnvOperacao: _baseEnvOperacao,
+      ...baseSemArquivosAmbiente
+    } = baseAtiva;
+    if (!isDeepStrictEqual(semArquivosAmbiente, baseSemArquivosAmbiente)) {
+      throw erroExecutor(
+        "A migração de configuração só pode alterar os arquivos de ambiente.",
+        "Preserve estado, trava, backup, montagem, cifra, atualização e os demais campos; publique essas mudanças separadamente.",
+      );
+    }
+  }
   return config;
 }
 
@@ -2945,6 +2976,7 @@ export function protegerRetiradaDoCronFinal(ctx, publicar) {
 
 export function executarParExecutor(ctx, opcoes = {}) {
   const somenteConfig = Boolean(opcoes.somenteConfig);
+  const migrarConfiguracao = Boolean(opcoes.migrarConfiguracao);
   const simular = Boolean(ctx.simular || opcoes.simular);
   const caminhos = caminhosExecutor(ctx.raiz, ctx.adocao);
   const avisos = [];
@@ -2964,11 +2996,18 @@ export function executarParExecutor(ctx, opcoes = {}) {
       );
     }
     const baseAtiva = parAtivo ? parAtivo.configuracao : null;
+    if (migrarConfiguracao && (!ctx.adocao || !parAtivo)) {
+      throw erroExecutor(
+        "A migração de configuração exige uma adoção com par ativo.",
+        "Use --migrar-configuracao com --config de adoção e um par ativo.",
+      );
+    }
     const caminhoTravaPreparo = caminhoTravaEsperado(ctx, baseAtiva);
     const travaInicial = identidadeTrava(caminhoTravaPreparo);
     const configuracao = montarConfiguracaoManutencao(ctx, {
       ambiente,
       base: baseAtiva,
+      migrarConfiguracao,
     });
     if (
       configuracao.caminhoTrava !== caminhoTravaPreparo ||
@@ -3065,7 +3104,10 @@ export function executarParExecutor(ctx, opcoes = {}) {
     impedirPendencia(ctx, configuracao);
     if (
       serializarJson(
-        montarConfiguracaoManutencao(ctx, { base: atualSobTrava?.configuracao ?? null }),
+        montarConfiguracaoManutencao(ctx, {
+          base: atualSobTrava?.configuracao ?? null,
+          migrarConfiguracao,
+        }),
       ) !== configBytes.toString("utf8")
     ) {
       throw erroExecutor(
