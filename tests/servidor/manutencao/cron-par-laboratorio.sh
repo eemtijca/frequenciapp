@@ -101,9 +101,16 @@ vistos=()
 for _ in "${esperados[@]}"; do vistos+=(0); done
 regra='^([0-9]{1,2}|[*]) ([0-9]{1,2}|[*]) [*] [*] [*] root (.+)$'
 horario=''
+projeto=''
 while IFS= read -r linha || [[ -n $linha ]]; do
   case "$linha" in
     ''|'#'*|'SHELL=/bin/bash'|"PATH=$PATH"|'MAILTO=""') continue ;;
+    COMPOSE_PROJECT_NAME=*)
+      [[ $MODO == final && $linha =~ ^COMPOSE_PROJECT_NAME=[a-z0-9][a-z0-9_-]*$ && -z $projeto ]] ||
+        falhar 'Cabeçalho COMPOSE_PROJECT_NAME inesperado na agenda de laboratório.'
+      projeto=${linha#COMPOSE_PROJECT_NAME=}
+      continue
+      ;;
   esac
   [[ $linha =~ $regra ]] || falhar 'Linha inesperada na agenda de laboratório.'
   momento="${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
@@ -120,6 +127,8 @@ while IFS= read -r linha || [[ -n $linha ]]; do
   done
   [[ $encontrado == 1 ]] || falhar 'Comando não autorizado na agenda.'
 done <"$CRON"
+[[ $MODO != final || -n $projeto ]] ||
+  falhar 'A agenda final precisa declarar COMPOSE_PROJECT_NAME.'
 for visto in "${vistos[@]}"; do
   [[ $visto == 1 ]] || falhar 'Uma rotina esperada não foi agendada.'
 done
