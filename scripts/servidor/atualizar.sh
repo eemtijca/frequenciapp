@@ -54,7 +54,11 @@ fi
 
 if [ -z "${ATUALIZAR_SAUDE_URL:-}" ] && [ -n "${DOMINIO:-}" ] &&
   [ "${ATUALIZAR_VERIFICAR_SAUDE_PUBLICA:-true}" = "true" ]; then
-  ATUALIZAR_SAUDE_URL="https://${DOMINIO}/api/saude"
+  porta_saude=""
+  if [ "${PROXY_MODO:-container}" = "sistema" ] && [ "${PROXY_HTTPS_PORTA:-443}" != "443" ]; then
+    porta_saude=":$PROXY_HTTPS_PORTA"
+  fi
+  ATUALIZAR_SAUDE_URL="https://${DOMINIO}${porta_saude}/api/saude"
 fi
 
 ATUALIZAR_MODO="${ATUALIZAR_MODO:-auto}"

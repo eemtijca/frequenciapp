@@ -1,0 +1,9 @@
+# Publica o aplicativo apenas no loopback, para Caddy ou Nginx do host.
+# Carregar depois de compose.servidor.yml, sem o proxy em contêiner.
+services:
+  app:
+    ports:
+      - target: 3000
+        published: "${PROXY_HOST_PORTA:?Defina PROXY_HOST_PORTA no ops.env}"
+        host_ip: 127.0.0.1
+        protocol: tcp

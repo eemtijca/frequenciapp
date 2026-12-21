@@ -1616,10 +1616,10 @@ describe("aplicar do perfil simples", () => {
     fs.writeFileSync(
       path.join(dir, "ops.env"),
       [
-        "AGENDA_HORARIO=15 1 * * *",
-        "BACKUP_HORARIO=5 4 * * *",
-        "BACKUP_PLANILHAS_HORARIO=45 3 * * *",
-        "CERTBOT_RENOVAR_HORARIO=20 2 * * *",
+        "AGENDA_HORARIO='15 1 * * *'",
+        "BACKUP_HORARIO='5 4 * * *'",
+        "BACKUP_PLANILHAS_HORARIO='45 3 * * *'",
+        "CERTBOT_RENOVAR_HORARIO='20 2 * * *'",
         "BACKUP_PLANILHAS_HABILITADO=true",
         "",
       ].join("\n"),
@@ -2436,6 +2436,61 @@ describe("aplicar do perfil simples", () => {
     assert.equal(resultado.codigo, 6);
     assert.equal(resultado.json.codigo, "E_REDE");
     assert.equal(fs.existsSync(estadoDaRaiz(raiz)), false);
+  });
+
+  it("persiste o proxy do host e recusa o hash divergente antes de subir a pilha", () => {
+    const { raiz, senhaAdmin, appDir } = prepararRaiz();
+    fs.writeFileSync(
+      path.join(appDir, "compose.servidor-proxy-host.yml"),
+      "# Camada sintética para a etapa de fonte.\nservices: {}\n",
+    );
+    const cenario = cenarioPadrao();
+    const chamadas = [];
+    const deps = criarDeps({ raiz, cenario, chamadas });
+    const original = deps.executar;
+    deps.executar = (programa, args, opcoes) => {
+      if (programa === "bash" && String(args[0]).endsWith("compose.sh")) {
+        if (args[1] === "ps" && args.includes("--no-trunc")) return ok(`${"a".repeat(64)}\n`);
+        if (args[1] === "config" && args[2] === "--hash" && args[3] === "db") {
+          return ok(`db ${"b".repeat(64)}\n`);
+        }
+      }
+      if (programa === "docker" && args[0] === "inspect")
+        return ok(`true running healthy ${"c".repeat(64)}\n`);
+      return original(programa, args, opcoes);
+    };
+    const resultado = executar(
+      argumentos(raiz, senhaAdmin, ["--proxy-modo", "sistema", "--proxy-host-porta", "31847"]),
+      deps,
+    );
+    assert.equal(resultado.json.codigo, "E_COMPOSE", JSON.stringify(resultado.json.erros));
+    assert.match(resultado.json.erros[0].mensagem, /banco existente não confere/);
+    const op = fs.readFileSync(path.join(raiz, "etc", "frequenciapp", "ops.env"), "utf8");
+    assert.equal(valorEnv(op, "PROXY_MODO"), "sistema");
+    assert.equal(valorEnv(op, "PROXY_HOST_PORTA"), "31847");
+    assert.equal(cenario.up, undefined);
+    assert.equal(cenario.migracoes, undefined);
+  });
+
+  it("recusa trocar o proxy já registrado, mesmo sem estado do instalador", () => {
+    const { raiz, senhaAdmin } = prepararRaiz();
+    const configuracao = path.join(raiz, "etc", "frequenciapp");
+    fs.mkdirSync(configuracao, { recursive: true });
+    const ops = path.join(configuracao, "ops.env");
+    const anterior = "PROXY_TIPO=nginx\nPROXY_MODO=sistema\nPROXY_HOST_PORTA=31847\n";
+    fs.writeFileSync(ops, anterior, { mode: 0o600 });
+    fs.writeFileSync(path.join(configuracao, "identidade.json"), '{"fase":"adotada"}\n', {
+      mode: 0o600,
+    });
+    const cenario = cenarioPadrao();
+    const resultado = executar(
+      argumentos(raiz, senhaAdmin, ["--proxy-modo", "container"]),
+      criarDeps({ raiz, cenario, chamadas: [] }),
+    );
+    assert.equal(resultado.json.codigo, "E_VALIDACAO");
+    assert.match(resultado.json.erros[0].mensagem, /diverge do proxy registrado/);
+    assert.equal(fs.readFileSync(ops, "utf8"), anterior);
+    assert.equal(cenario.up, undefined);
   });
 
   it("recusa estado corrompido sem sobrescrever o arquivo", () => {

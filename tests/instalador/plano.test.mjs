@@ -991,6 +991,43 @@ describe("situacao e diagnosticar com dublês", () => {
     assert.match(texto, /\[REDIGIDO\]/);
   });
 
+  it("distingue inventário Go não consultado de um backup legado ausente", () => {
+    const raiz = copiarFixture("ubuntu-26.04");
+    const diretorio = path.join(raiz, "var/lib/frequenciapp");
+    const binario = path.join(diretorio, "frequenciapp-manutencao");
+    fs.writeFileSync(binario, "#!/bin/sh\nexit 93\n", { mode: 0o700 });
+    fs.writeFileSync(
+      path.join(diretorio, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "go", binario }),
+      { mode: 0o600 },
+    );
+    fs.writeFileSync(
+      path.join(diretorio, "ultimo-backup.json"),
+      JSON.stringify({ arquivo: "legado.dump.gpg", em: "2026-11-11T11:00:00Z" }),
+    );
+    const ambiente = ambienteComContainers();
+    const opcoes = {
+      raiz,
+      agora: "2026-11-11T12:00:00Z",
+      deteccao: detectarFixture("ubuntu-26.04", ambiente),
+      estadoResultado: { presente: false },
+      auditoria: auditoriaCompleta(),
+      configuracao: configuracaoPlano(),
+      executar: ambiente.executar,
+      comandoExiste: ambiente.comandoExiste,
+    };
+    for (const montar of [montarSituacao, montarDiagnostico]) {
+      const { detalhes } = montar(opcoes).etapas[0];
+      assert.equal(detalhes.backup.formato, "go");
+      assert.equal(detalhes.backup.presente, null);
+      assert.equal(detalhes.backup.arquivo, null);
+      const verificacao = detalhes.verificacoes.find(({ id }) => id === "backup");
+      assert.equal(verificacao.codigo, "A_BACKUP_GO");
+      assert.match(verificacao.comando, /frequenciapp-manutencao situacao --json$/);
+    }
+    assert.ok(ambiente.chamadas.every(([comando]) => comando !== binario));
+  });
+
   it("lê o ponteiro de backup e o disco", () => {
     const raiz = copiarFixture("ubuntu-26.04");
     const caminho = path.join(raiz, "var/lib/frequenciapp/ultimo-backup.json");

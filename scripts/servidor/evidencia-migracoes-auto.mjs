@@ -21,6 +21,7 @@ const obrigatorios = [
   "tests/servidor/migracao-auto-lock.test.mjs",
   "scripts/servidor/alvo-migracoes-auto.mjs",
   "scripts/servidor/politica-migracoes-auto.mjs",
+  "scripts/servidor/proxy-compose.mjs",
   "scripts/servidor/aprovacao-migracoes.mjs",
   "docker/app/migrar.mjs",
   "src/infra/schema-postgres.mjs",

@@ -24,7 +24,8 @@ mkdir -p "$REPO/scripts/servidor" "$BIN" "$CONF" "$ESTADO" "$LOG" "$BACKUPS" "$L
 chmod 700 "$LOCKS"
 cp "$RAIZ/scripts/servidor/atualizar.sh" "$RAIZ/scripts/servidor/comum.sh" \
   "$RAIZ/scripts/servidor/compose.sh" "$RAIZ/scripts/servidor/identidade.mjs" \
-  "$RAIZ/scripts/servidor/identidade.sh" "$REPO/scripts/servidor/"
+  "$RAIZ/scripts/servidor/identidade.sh" "$RAIZ/scripts/servidor/proxy-compose.mjs" \
+  "$REPO/scripts/servidor/"
 chmod +x "$REPO/scripts/servidor/atualizar.sh" "$REPO/scripts/servidor/compose.sh" \
   "$REPO/scripts/servidor/identidade.sh"
 

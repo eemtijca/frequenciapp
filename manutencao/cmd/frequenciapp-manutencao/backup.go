@@ -32,6 +32,11 @@ func comandoBackup(ctx context.Context, ex Executor, op *opcoes, entrada io.Read
 	if bloqueio := recusarEstadoBloqueado(cfg); bloqueio != nil {
 		return resposta{}, bloqueio
 	}
+	montado, err := cfg.abrirBackupParaEfeito(ctx, ex)
+	if err != nil {
+		return resposta{}, err
+	}
+	defer montado.fechar()
 	if op.simular {
 		return backupSimulado(ctx, ex, cfg)
 	}
@@ -40,6 +45,9 @@ func comandoBackup(ctx context.Context, ex Executor, op *opcoes, entrada io.Read
 	}
 	if ctx.Err() != nil {
 		return resposta{}, backupCancelado()
+	}
+	if err := cfg.conferirBackupParaEfeito(ctx, ex, montado); err != nil {
+		return resposta{}, err
 	}
 	guarda, err := travar(cfg)
 	if err != nil {
@@ -56,7 +64,7 @@ func comandoBackup(ctx context.Context, ex Executor, op *opcoes, entrada io.Read
 	if err != nil {
 		return resposta{}, err
 	}
-	resp, err := criarConjunto(ctx, ex, cfg, erros)
+	resp, err := criarConjunto(ctx, ex, cfg, montado, erros)
 	if err := finalizarPendencia(err); err != nil {
 		return resposta{}, err
 	}
@@ -67,7 +75,15 @@ func comandoBackupRecuperacao(ctx context.Context, ex Executor, cfg *config, op 
 	if !op.confirmar {
 		return resposta{}, falhaComDica(codigoUso, "confirmacao_ausente", "O backup de recuperação exige --confirmar.", "Revise a transação bloqueada e repita com --confirmar.")
 	}
+	montado, err := cfg.abrirBackupParaEfeito(ctx, ex)
+	if err != nil {
+		return resposta{}, err
+	}
+	defer montado.fechar()
 	if err := cfg.validarCompose(ctx, ex); err != nil {
+		return resposta{}, err
+	}
+	if err := cfg.conferirBackupParaEfeito(ctx, ex, montado); err != nil {
 		return resposta{}, err
 	}
 	guarda, err := travar(cfg)
@@ -85,6 +101,9 @@ func comandoBackupRecuperacao(ctx context.Context, ex Executor, cfg *config, op 
 	if err := cfg.escritoresDrenadosComRegistro(ctx, ex, reg, caminhoRegistro); err != nil {
 		return resposta{}, err
 	}
+	if err := cfg.conferirBackupParaEfeito(ctx, ex, montado); err != nil {
+		return resposta{}, err
+	}
 	if err := prepararDiretorioEstado(cfg); err != nil {
 		return resposta{}, err
 	}
@@ -92,7 +111,7 @@ func comandoBackupRecuperacao(ctx context.Context, ex Executor, cfg *config, op 
 	if err != nil {
 		return resposta{}, err
 	}
-	resp, err := criarConjunto(ctx, ex, cfg, erros)
+	resp, err := criarConjunto(ctx, ex, cfg, montado, erros)
 	if erroFinal := finalizarPendencia(err); erroFinal != nil {
 		return resposta{}, erroFinal
 	}
@@ -103,13 +122,16 @@ func comandoBackupRecuperacao(ctx context.Context, ex Executor, cfg *config, op 
 	manifestoSha, _ := resp.Dados["manifestoSha256"].(string)
 	remotoConfirmado, _ := resp.Dados["remotoConfirmado"].(bool)
 	membroSha := ""
-	if manifestoLocal, _, erroManifesto := lerManifesto(caminhoManifesto(cfg.DiretorioBackup, conjunto)); erroManifesto == nil {
+	if manifestoLocal, _, erroManifesto := lerManifesto(caminhoManifesto(montado.caminhoLocal(cfg.DiretorioBackup), conjunto)); erroManifesto == nil {
 		if membro := membroDump(manifestoLocal); membro != nil {
 			membroSha = membro.Sha256
 		}
 	}
 	if !validarSha256(membroSha) {
 		return resposta{}, novaFalha(codigoOperacional, "falha_operacional", "O backup de recuperação não devolveu um manifesto verificável.")
+	}
+	if err := cfg.conferirMontagemBackup(ctx, ex, montado); err != nil {
+		return resposta{}, err
 	}
 	evento := eventoRecuperacao{Tipo: "recuperacao_backup", Conjunto: conjunto, ManifestoSha256: manifestoSha, MembroSha256: membroSha, RemotoConfirmado: remotoConfirmado}
 	if err := registrarEventoRecuperacao(cfg, op.transacao, evento); err != nil {
@@ -146,7 +168,10 @@ func backupSimulado(ctx context.Context, ex Executor, cfg *config) (resposta, er
 	}), nil
 }
 
-func criarConjunto(ctx context.Context, ex Executor, cfg *config, erros io.Writer) (resp resposta, retErr error) {
+func criarConjunto(ctx context.Context, ex Executor, cfg *config, montado *diretorioBackupMontado, erros io.Writer) (resp resposta, retErr error) {
+	// O chamador mantém o descritor conferido antes dos efeitos. Ele ancora
+	// as escritas locais e a limpeza, mesmo se o caminho textual mudar.
+	diretorio := montado.caminhoLocal(cfg.DiretorioBackup)
 	sessao, err := iniciarSessaoSQL(ctx, ex, cfg)
 	if err != nil {
 		return resposta{}, err
@@ -168,8 +193,11 @@ func criarConjunto(ctx context.Context, ex Executor, cfg *config, erros io.Write
 	}
 	extensao := extensaoCifra(cfg)
 	nomeMembro := nome + ".dump." + extensao
-	caminhoFinal := filepath.Join(cfg.DiretorioBackup, nomeMembro)
+	caminhoFinal := filepath.Join(diretorio, nomeMembro)
 	caminhoParcial := caminhoFinal + ".partial"
+	if err := cfg.conferirBackupParaEfeito(ctx, ex, montado); err != nil {
+		return resposta{}, err
+	}
 	arquivoParcial, err := os.OpenFile(caminhoParcial, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		if errors.Is(err, os.ErrExist) {
@@ -308,6 +336,9 @@ func criarConjunto(ctx context.Context, ex Executor, cfg *config, erros io.Write
 	if err != nil {
 		return resposta{}, err
 	}
+	if err := cfg.conferirMontagemBackup(ctx, ex, montado); err != nil {
+		return resposta{}, err
+	}
 	if ctx.Err() != nil {
 		return resposta{}, backupCancelado()
 	}
@@ -315,11 +346,16 @@ func criarConjunto(ctx context.Context, ex Executor, cfg *config, erros io.Write
 		return resposta{}, err
 	}
 	removerParcial = false
-	if err := criarShaLocal(cfg.DiretorioBackup, membro); err != nil {
+	if err := criarShaLocal(diretorio, membro); err != nil {
 		return resposta{}, novaFalhaPublicacaoParcial("O dump foi reservado, mas o checksum não pôde ser publicado: " + comoFalha(err).mensagem)
 	}
-	if err := escreverArquivoAtomico(caminhoManifesto(cfg.DiretorioBackup, nome), dadosManifesto, 0o600, false); err != nil {
+	if err := escreverArquivoAtomico(caminhoManifesto(diretorio, nome), dadosManifesto, 0o600, false); err != nil {
 		return resposta{}, novaFalhaPublicacaoParcial("O dump e o checksum foram reservados, mas o manifesto não pôde ser publicado: " + comoFalha(err).mensagem)
+	}
+	if err := cfg.conferirMontagemBackup(ctx, ex, montado); err != nil {
+		f := novaFalhaPublicacaoParcial("O conjunto local foi publicado na montagem original, mas o destino não pôde ser reconfirmado: " + comoFalha(err).mensagem)
+		f.dados = map[string]any{"conjunto": nome, "manifestoSha256": hashManifesto}
+		return resposta{}, f
 	}
 	if err := escreverOrigemLocal(cfg, manifestoAtual, hashManifesto); err != nil {
 		return resposta{}, novaFalhaPublicacaoParcial("O conjunto local foi criado, mas a evidência de origem não pôde ser gravada: " + comoFalha(err).mensagem)
@@ -334,7 +370,7 @@ func criarConjunto(ctx context.Context, ex Executor, cfg *config, erros io.Write
 	}
 	mensagem := fmt.Sprintf("Conjunto %s criado e verificado localmente.", nome)
 	if cfg.Remoto != "" {
-		confirmadoEm, relidoEm, err := publicarRemoto(ctx, ex, cfg, manifestoAtual, membro, hashManifesto)
+		confirmadoEm, relidoEm, err := publicarRemoto(ctx, ex, cfg, montado, manifestoAtual, membro, hashManifesto)
 		if err != nil {
 			f := comoFalha(err)
 			if f.dados == nil {
@@ -342,6 +378,7 @@ func criarConjunto(ctx context.Context, ex Executor, cfg *config, erros io.Write
 			}
 			f.dados["conjunto"] = nome
 			f.dados["manifestoSha256"] = hashManifesto
+			f.dados["membros"] = dados["membros"]
 			f.dados["copiaLocal"] = true
 			f.dados["etapaRemota"] = "falhou"
 			f.mensagem = fmt.Sprintf("%s O conjunto local %s foi preservado; apenas a etapa remota falhou.", f.mensagem, nome)
@@ -420,7 +457,7 @@ func diagnosticar(erros io.Writer, prefixo string, conteudo []byte) {
 	fmt.Fprintf(erros, "%s: %s\n", prefixo, texto)
 }
 
-func publicarRemoto(ctx context.Context, ex Executor, cfg *config, manifestoAtual *manifesto, membro membroManifesto, hashManifesto string) (conferido, relido string, retErr error) {
+func publicarRemoto(ctx context.Context, ex Executor, cfg *config, montado *diretorioBackupMontado, manifestoAtual *manifesto, membro membroManifesto, hashManifesto string) (conferido, relido string, retErr error) {
 	fase := "antes_do_manifesto"
 	defer func() {
 		if retErr == nil {
@@ -439,13 +476,30 @@ func publicarRemoto(ctx context.Context, ex Executor, cfg *config, manifestoAtua
 		retErr = f
 	}()
 	destino := strings.TrimRight(cfg.Remoto, "/")
-	caminhoMembro := filepath.Join(cfg.DiretorioBackup, membro.Nome)
-	caminhoSha := caminhoShaMembro(cfg.DiretorioBackup, membro.Nome)
-	caminhoManifestoLocal := caminhoManifesto(cfg.DiretorioBackup, manifestoAtual.Conjunto)
-	for _, local := range []string{caminhoMembro, caminhoSha} {
-		var stdout, stderr bytes.Buffer
-		if err := cfg.executarRclone(ctx, ex, nil, &stdout, &stderr, "copy", "--immutable", "--checksum", local, destino); err != nil {
-			return "", "", falhaComDica(codigoOperacional, "falha_envio", "A publicação remota do conjunto falhou.", "Confira o destino rclone e a configuração de transporte.")
+	var stderr bytes.Buffer
+	copiar := func(nome, faseEnvio, mensagemFalha string) error {
+		local := filepath.Join(cfg.DiretorioBackup, nome)
+		if montado != nil {
+			// /proc/self é do rclone: ExtraFiles[0] chega no fd 3. O filho
+			// nunca reabre a grafia configurada do diretório, nem em retry.
+			local = filepath.Join("/proc/self/fd/3", nome)
+		}
+		cmd := cfg.comandoRclone(nil, io.Discard, &stderr, "copy", "--immutable", "--checksum", local, destino)
+		if montado != nil {
+			cmd.ArquivosExtras = []*os.File{montado.arquivo}
+		}
+		if err := cfg.conferirMontagemBackup(ctx, ex, montado); err != nil {
+			return err
+		}
+		fase = faseEnvio
+		if err := ex.Executar(ctx, cmd); err != nil {
+			return falhaComDica(codigoOperacional, "falha_envio", mensagemFalha, "Confira o destino rclone e a configuração de transporte.")
+		}
+		return nil
+	}
+	for _, nome := range []string{membro.Nome, membro.Nome + ".sha256"} {
+		if err := copiar(nome, "antes_do_manifesto", "A publicação remota do conjunto falhou."); err != nil {
+			return "", "", err
 		}
 	}
 	if objeto, err := cfg.obterObjetoRemoto(ctx, ex, destino+"/"+membro.Nome, membro.Bytes); err != nil {
@@ -454,7 +508,6 @@ func publicarRemoto(ctx context.Context, ex Executor, cfg *config, manifestoAtua
 		return "", "", novaFalha(codigoOperacional, "falha_envio", "O tamanho remoto do membro diverge do manifesto.")
 	}
 	contador := &contadorHash{hasher: sha256.New(), limite: membro.Bytes}
-	var stderr bytes.Buffer
 	if err := cfg.executarRclone(ctx, ex, nil, contador, &stderr, "cat", destino+"/"+membro.Nome); err != nil {
 		if contador.excedeu {
 			return "", "", novaFalha(codigoOperacional, "falha_envio", "O membro remoto excede o tamanho declarado.")
@@ -480,11 +533,10 @@ func publicarRemoto(ctx context.Context, ex Executor, cfg *config, manifestoAtua
 		return "", "", novaFalha(codigoOperacional, "falha_envio", "O checksum remoto diverge do manifesto.")
 	}
 	conferidoEm := time.Now().UTC()
-	fase = "publicacao_incerta"
-	if err := cfg.executarRclone(ctx, ex, nil, io.Discard, &stderr, "copy", "--immutable", "--checksum", caminhoManifestoLocal, destino); err != nil {
-		return "", "", falhaComDica(codigoOperacional, "falha_envio", "A publicação remota do manifesto falhou.", "Confira o destino rclone e a configuração de transporte.")
+	if err := copiar(manifestoAtual.Conjunto+".json", "publicacao_incerta", "A publicação remota do manifesto falhou."); err != nil {
+		return "", "", err
 	}
-	infoManifesto, err := os.Stat(caminhoManifestoLocal)
+	infoManifesto, err := os.Stat(caminhoManifesto(montado.caminhoLocal(cfg.DiretorioBackup), manifestoAtual.Conjunto))
 	if err != nil {
 		return "", "", novaFalha(codigoOperacional, "falha_envio", "Não foi possível consultar o manifesto local.")
 	}
@@ -507,6 +559,9 @@ func publicarRemoto(ctx context.Context, ex Executor, cfg *config, manifestoAtua
 	}
 	fase = "manifesto_relido"
 	if err := verificarOrigemLocal(cfg, manifestoAtual.Conjunto, manifestoAtual, hashManifesto); err != nil {
+		return "", "", err
+	}
+	if err := cfg.conferirMontagemBackup(ctx, ex, montado); err != nil {
 		return "", "", err
 	}
 	confirmacaoAtual := &confirmacao{

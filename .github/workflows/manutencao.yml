@@ -129,7 +129,10 @@ jobs:
           sudo apt-get install -y age rclone jq shellcheck bubblewrap cron gcc libc6-dev
 
       - name: ShellCheck dos ensaios
-        run: shellcheck -x tests/servidor/manutencao/instalador-par.sh tests/servidor/manutencao/cron-par-instalador.sh tests/servidor/manutencao/cron-par-laboratorio.sh
+        run: shellcheck -x tests/servidor/manutencao/instalador-par.sh tests/servidor/manutencao/cron-par-instalador.sh tests/servidor/manutencao/cron-par-laboratorio.sh tests/servidor/manutencao/cron-par-validar.sh
+
+      - name: Testar validador da agenda de laboratório
+        run: node --test tests/servidor/manutencao/cron-par-validar.test.mjs
 
       - name: Ensaiar instalador, par versionado, backup e restauração remota
         run: bash tests/servidor/manutencao/instalador-par.sh

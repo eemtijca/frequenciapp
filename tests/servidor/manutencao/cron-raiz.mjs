@@ -86,6 +86,7 @@ const identidade = identidadeCompose(
 fs.writeFileSync("/etc/frequenciapp/identidade.json", `${JSON.stringify(identidade)}\n`, {
   mode: 0o600,
 });
+fs.writeFileSync(`/var/lock/frequenciapp/operacoes-${identidade.trava}.lock`, "", { mode: 0o600 });
 
 function resultado(status, stdout = "", stderr = "") {
   return { status, stdout: String(stdout), stderr: String(stderr), erro: null };
@@ -105,6 +106,12 @@ function executar(comando, argumentos = []) {
   if (nome === "id") {
     if (argumentos[0] === "-nG") return ok("root\n");
     return ok("0\n");
+  }
+  if (nome === "crontab") {
+    if (argumentos[0] === "-u" && argumentos[2] === "-l") {
+      return resultado(1, "", `no crontab for ${argumentos[1]}`);
+    }
+    return falhar();
   }
   if (nome === "date") return ok("UTC\n");
   if (nome === "setpriv") return ok();

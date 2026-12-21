@@ -143,9 +143,8 @@ formatoConfigurado() {
   printf ''
 }
 
-# Consumidores legados recusam explicitamente o formato Go nesta revisão; o
-# produtor Go saiu do repositório. A ausência do arquivo mantém o caminho
-# legado de instalações anteriores.
+# Os comandos legados recusam o formato Go, sem mudar o marcador. A ausência
+# dele preserva o caminho legado de instalações anteriores.
 exigir_formato_legado() {
   local arquivo="${ESTADO_DIR:-}/formato-backup.json" formato
   [ -n "${ESTADO_DIR:-}" ] || erro "ESTADO_DIR não definido."
@@ -156,7 +155,7 @@ exigir_formato_legado() {
   case "$formato" in
     legado) ;;
     go)
-      erro "Download, restauração e retenção legados não aceitam conjuntos Go nesta revisão; o produtor Go foi removido e não há fallback para o formato legado."
+      erro "Os comandos legados não aceitam conjuntos Go. Use o executor Go configurado, sem alterar o marcador de formato."
       ;;
     *) erro "Formato de backup desconhecido; preserve o estado e revise o arquivo." ;;
   esac
@@ -192,6 +191,9 @@ carregar_ambiente() {
   local -r caminhos_fixados="${INSTALADOR_CANAL_CAMINHOS_FIXADOS:-false}"
   local -r estado_canal="${ESTADO_DIR:-}" backup_canal="${BACKUP_DIR:-}"
   local -r banco_canal="${BACKUP_BANCO_DIR:-}"
+  local -r docker_local="${INSTALADOR_DOCKER_LOCAL:-false}"
+  local -r host_docker="${DOCKER_HOST:-}" contexto_docker="${DOCKER_CONTEXT:-}"
+  local -r caminho_docker="${PATH:-}" home_docker="${HOME:-}"
   verificar_permissao_arquivo "$APP_ENV_FILE"
   verificar_permissao_arquivo "$OPS_ENV_FILE"
   validar_ambiente
@@ -202,7 +204,13 @@ carregar_ambiente() {
   . "$OPS_ENV_FILE"
   set +a
   # Apenas o chamador pode habilitar o contrato, inclusive para subprocessos.
-  unset INSTALADOR_CANAL_CAMINHOS_FIXADOS
+  unset INSTALADOR_CANAL_CAMINHOS_FIXADOS INSTALADOR_DOCKER_LOCAL
+  if [ "$docker_local" = true ]; then
+    [ "${DOCKER_HOST:-}" = "$host_docker" ] && [ "${DOCKER_CONTEXT:-}" = "$contexto_docker" ] &&
+      [ -z "${DOCKER_CONFIG:-}" ] && [ "${PATH:-}" = "$caminho_docker" ] &&
+      [ "${HOME:-}" = "$home_docker" ] || erro "Os arquivos de ambiente não podem mudar a seleção do Docker local."
+    export INSTALADOR_DOCKER_LOCAL=true
+  fi
   if [ "$caminhos_fixados" = true ]; then
     [ -n "$estado_canal" ] && [ -n "$backup_canal" ] && [ -n "$banco_canal" ] &&
       [ "${ESTADO_DIR:-$estado_canal}" = "$estado_canal" ] &&
@@ -229,9 +237,14 @@ carregar_imagens_do_estado() {
   fi
 }
 
+proxy_compose() {
+  PROXY_TIPO="${PROXY_TIPO:-}" PROXY_MODO="${PROXY_MODO:-}" PROXY_HOST_PORTA="${PROXY_HOST_PORTA:-}" \
+    COMPOSE_ARQUIVOS="${COMPOSE_ARQUIVOS:-}" node "$SERVIDOR_SCRIPTS_DIR/proxy-compose.mjs" "$@"
+}
+
 # Imprime a lista efetiva de arquivos Compose, um caminho absoluto por linha.
 # Uma lista explícita em COMPOSE_ARQUIVOS é autoritativa: os overlays só entram
-# se estiverem citados. Sem lista explícita, a base vem de PROXY_TIPO e os
+# se estiverem citados. Sem lista explícita, o resolvedor escolhe a base e os
 # overlays entram quando a observabilidade ou a fila estão habilitadas.
 # Caminhos são resolvidos por readlink -f para impedir duplicata por relativo,
 # absoluto ou link.
@@ -248,8 +261,10 @@ listar_compose_em() {
   local tem_overlay_fila=false
   local item
   local resolvido
+  local camadas
   local -a lista=()
   local -a itens=()
+  local -a unicos=()
   local -A vistos=()
 
   if command -v readlink >/dev/null; then
@@ -270,14 +285,8 @@ listar_compose_em() {
       esac
     done
   else
-    lista+=("$raiz/compose.yml" "$raiz/compose.servidor.yml")
-    case "${PROXY_TIPO:-caddy}" in
-      caddy) lista+=("$raiz/compose.servidor-caddy.yml") ;;
-      nginx) lista+=("$raiz/compose.servidor-nginx.yml") ;;
-      *)
-        erro "PROXY_TIPO inválido: ${PROXY_TIPO:-}. Use caddy ou nginx."
-        ;;
-    esac
+    camadas=$(proxy_compose camadas) || erro "Seleção de proxy inválida."
+    while IFS= read -r item; do lista+=("$raiz/$item"); done <<<"$camadas"
     if [ "${OBSERVABILIDADE_HABILITADA:-false}" = "true" ]; then
       lista+=("$overlay")
     fi
@@ -307,7 +316,7 @@ listar_compose_em() {
     elif [ -f "$resolvido" ] && [ -f "$overlay_fila" ] && cmp -s -- "$resolvido" "$overlay_fila"; then
       tem_overlay_fila=true
     fi
-    printf '%s\n' "$resolvido"
+    unicos+=("$resolvido")
     resolvido=""
   done
 
@@ -321,6 +330,10 @@ listar_compose_em() {
     [ "$tem_overlay_fila" = false ]; then
     erro "FILA_HABILITADA=true exige compose.fila.yml em COMPOSE_ARQUIVOS."
   fi
+  if [ "$explicita" = true ]; then
+    proxy_compose conferir-lista "$raiz" "${unicos[@]}" || erro "Seleção de proxy inválida."
+  fi
+  printf '%s\n' "${unicos[@]}"
 }
 
 montar_compose_em() {
@@ -344,6 +357,11 @@ montar_compose_em() {
 
   COMPOSE=(docker compose --project-name "$COMPOSE_PROJECT_NAME" --project-directory "$raiz" \
     --env-file "$APP_ENV_FILE" --env-file "$OPS_ENV_FILE" "${arquivos[@]}")
+  if [ "${PROXY_MODO:-container}" = "sistema" ]; then
+    compose --profile '*' config --format json |
+      proxy_compose conferir-modelo "$SERVIDOR_SERVICO_APP" "$SERVIDOR_SERVICO_DB" ||
+      erro "A topologia Compose não é válida para o proxy do host."
+  fi
 }
 
 montar_compose() {
@@ -367,10 +385,12 @@ verificar_instalacao() {
       erro "O serviço $servico não existe na instalação Compose."
   done
 
-  local tipo="${PROXY_TIPO:-caddy}"
-  local servico_proxy="${SERVIDOR_SERVICO_PROXY:-$tipo}"
-  printf '%s\n' "$servicos" | grep -qxF "$servico_proxy" ||
-    erro "O serviço de proxy $servico_proxy não existe na instalação Compose."
+  if [ "${PROXY_MODO:-container}" = "container" ]; then
+    local tipo="${PROXY_TIPO:-caddy}"
+    local servico_proxy="${SERVIDOR_SERVICO_PROXY:-$tipo}"
+    printf '%s\n' "$servicos" | grep -qxF "$servico_proxy" ||
+      erro "O serviço de proxy $servico_proxy não existe na instalação Compose."
+  fi
 
   if [ "${BACKUP_PLANILHAS_HABILITADO:-true}" = "true" ]; then
     printf '%s\n' "$servicos" | grep -qxF "$SERVIDOR_SERVICO_BACKUP_PLANILHAS" ||

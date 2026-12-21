@@ -171,6 +171,7 @@ if (acao === "lsjson") {
     "controlador/contrato.mjs",
     "controlador/cli.mjs",
     "backup-compat.mjs",
+    "proxy-compose.mjs",
     "recuperacao-migracoes-auto.mjs",
     "ambiente-seguro.mjs",
     "recibos.mjs",

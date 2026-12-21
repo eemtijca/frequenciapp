@@ -12,7 +12,21 @@ export function executar(ctx) {
   const configuracao = ctx.configuracao;
   const acoes = [];
   const avisos = [];
-  const { arquivos: relativos } = resolverProxy(configuracao);
+  const { modo, porta, arquivos: relativos } = resolverProxy(configuracao);
+  if (modo === "sistema") {
+    return {
+      estado: "concluida",
+      acoes: [
+        acao(
+          "Mantém a configuração e a execução do proxy sob responsabilidade do host",
+          null,
+          false,
+        ),
+      ],
+      avisos,
+      detalhes: { semMudancas: true, proxy: configuracao.proxy, modo, porta, arquivos: relativos },
+    };
+  }
   const ausentes = relativos.filter(
     (relativo) => !fs.existsSync(path.join(ctx.caminhos.appDir, relativo)),
   );

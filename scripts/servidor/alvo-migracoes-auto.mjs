@@ -10,6 +10,7 @@ import {
   sqlHistoricoCompativel,
 } from "../../src/infra/schema-postgres.mjs";
 import { inventariarLoteAutomatico } from "./politica-migracoes-auto.mjs";
+import { resolverProxyDoAmbiente, validarModeloProxy } from "./proxy-compose.mjs";
 
 const pasta = "prisma/migrations";
 const caminhoSql = /^prisma\/migrations\/[0-9]{14}_[a-z0-9_]{1,120}\/migration\.sql$/;
@@ -154,6 +155,10 @@ function conferirCompose(
   conferirUrl(amb.DATABASE_URL, db, banco, schema, usuario, amb.DATABASE_SCHEMA);
   conferirUrl(amb.DIRECT_URL, db, banco, schema, usuario, amb.DATABASE_SCHEMA);
 
+  const proxy = resolverProxyDoAmbiente(process.env);
+  if (proxy.modo === "sistema") validarModeloProxy(config, proxy, { app, db });
+  else exigir(semOpcoes(aplicacao, ["ports"]));
+  exigir(semOpcoes(postgres, ["ports"]));
   for (const servico of [aplicacao, postgres]) {
     exigir(servico.privileged !== true && objeto(servico.networks));
     exigir(
@@ -174,7 +179,6 @@ function conferirCompose(
         "secrets",
         "tmpfs",
         "env_file",
-        "ports",
         "runtime",
         "cap_add",
         "devices",

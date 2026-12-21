@@ -1,5 +1,5 @@
 # Sobreposição comum de produção para servidor auto-hospedado.
-# Use junto de compose.servidor-caddy.yml ou compose.servidor-nginx.yml.
+# Carregar antes da camada de proxy em contêiner ou no host.
 
 services:
   db:
@@ -14,7 +14,7 @@ services:
         max-file: "5"
 
   app:
-    # O proxy é o único ponto exposto. A aplicação não publica portas.
+    # A aplicação fica privada; a camada de proxy do host acrescenta só o loopback.
     ports: !reset []
     environment:
       PERMITIR_HTTP: "false"

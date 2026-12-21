@@ -69,20 +69,18 @@ function lerFormato(estadoDir) {
   ) {
     falhar("Formato de backup ausente, desconhecido ou divergente.");
   }
-  if (dados.formato === "go") {
-    if (
-      typeof dados.binario !== "string" ||
-      !path.isAbsolute(dados.binario) ||
-      path.basename(dados.binario) === ""
-    ) {
-      falhar("Formato Go exige o binário absoluto da CLI de laboratório.");
-    }
-    const bin = fs.lstatSync(dados.binario, { throwIfNoEntry: false });
-    if (!bin || bin.isSymbolicLink() || !bin.isFile() || (bin.mode & 0o111) === 0) {
-      falhar("Binário da CLI de laboratório indisponível.");
-    }
-  }
+  if (dados.formato === "go") validarBinarioGo(dados.binario);
   return dados;
+}
+
+function validarBinarioGo(caminho) {
+  if (typeof caminho !== "string" || !path.isAbsolute(caminho) || path.basename(caminho) === "") {
+    falhar("Formato Go exige o binário absoluto da CLI.");
+  }
+  const bin = fs.lstatSync(caminho, { throwIfNoEntry: false });
+  if (!bin || bin.isSymbolicLink() || !bin.isFile() || (bin.mode & 0o111) === 0) {
+    falhar("Binário da CLI de manutenção indisponível.");
+  }
 }
 
 function escopoDoAmbiente(ambiente = process.env) {
@@ -456,7 +454,7 @@ export function provar({
   const config = lerFormato(estadoDir);
   if (!permitirGo && config.formato === "go") {
     falhar(
-      "Formato Go não é aceito por este consumidor nesta revisão; o produtor Go foi removido e não há fallback.",
+      "Formato Go não é aceito por este consumidor legado. Não há fallback; preserve o marcador de formato.",
     );
   }
   return config.formato === "legado"
@@ -569,13 +567,24 @@ function sincronizarCaminho(caminho) {
   }
 }
 
-export function inicializarFormato(estadoDir) {
+export function inicializarFormato(estadoDir, { binarioGo } = {}) {
+  const go = binarioGo !== undefined;
+  if (go) validarBinarioGo(binarioGo);
+  const marcador = go
+    ? { versao: 1, formato: "go", binario: binarioGo }
+    : { versao: 1, formato: "legado" };
+  const conferir = () => {
+    const atual = lerFormato(estadoDir);
+    if (go && (atual.formato !== "go" || atual.binario !== binarioGo)) {
+      falhar("O formato existente não corresponde ao par do primeiro backup Go.");
+    }
+  };
   const existia = fs.existsSync(estadoDir);
   fs.mkdirSync(estadoDir, { recursive: true, mode: 0o700 });
   if (!existia) sincronizarCaminho(path.dirname(estadoDir));
   const arquivo = path.join(estadoDir, "formato-backup.json");
   try {
-    lerFormato(estadoDir);
+    conferir();
     // Recém-publicado por outro processo ou pré-existente: só retornar com
     // bytes e entrada duráveis.
     sincronizarCaminho(arquivo);
@@ -588,7 +597,7 @@ export function inicializarFormato(estadoDir) {
   let fd;
   try {
     fd = fs.openSync(temporario, "wx", 0o600);
-    fs.writeFileSync(fd, JSON.stringify({ versao: 1, formato: "legado" }) + "\n");
+    fs.writeFileSync(fd, JSON.stringify(marcador) + "\n");
     fs.chmodSync(temporario, 0o600);
     if (typeof process.getuid === "function" && process.getuid() === 0) {
       const st = fs.statSync(estadoDir);
@@ -611,7 +620,7 @@ export function inicializarFormato(estadoDir) {
   }
   sincronizarCaminho(arquivo);
   sincronizarCaminho(estadoDir);
-  lerFormato(estadoDir);
+  conferir();
 }
 
 // Validação estrita no ponto da intenção: existência não basta. Exige
@@ -636,7 +645,7 @@ export function exigirMarcadorLegadoDuravel(estadoDir) {
   const dados = lerFormato(estadoDir);
   if (dados.formato !== "legado")
     falhar(
-      "Formato Go não é aceito pelo controlador nesta revisão; o produtor Go foi removido e não há fallback.",
+      "Formato Go não é aceito pelo controlador legado. Não há fallback; preserve o marcador de formato.",
     );
   sincronizarCaminho(arquivo);
   sincronizarCaminho(estadoDir);

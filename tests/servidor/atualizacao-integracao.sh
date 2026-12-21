@@ -20,7 +20,8 @@ command -v docker >/dev/null 2>&1 || { echo "Aviso: Docker ausente; ensaio de at
 mkdir -p "$REPO/scripts/servidor"
 cp "$RAIZ/scripts/servidor/atualizar.sh" "$RAIZ/scripts/servidor/comum.sh" \
   "$RAIZ/scripts/servidor/identidade.mjs" "$RAIZ/scripts/servidor/backup-compat.mjs" \
-  "$RAIZ/scripts/servidor/recibos.mjs" "$REPO/scripts/servidor/"
+  "$RAIZ/scripts/servidor/recibos.mjs" "$RAIZ/scripts/servidor/proxy-compose.mjs" \
+  "$REPO/scripts/servidor/"
 cat >"$REPO/scripts/servidor/backup-banco.sh" <<'BACKUP'
 #!/usr/bin/env bash
 set -Eeuo pipefail

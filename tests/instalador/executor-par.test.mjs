@@ -20,6 +20,7 @@ import {
   montarConfiguracaoManutencao,
 } from "../../scripts/instalador/manutencao-executor.mjs";
 import { caminhosOperacao } from "../../scripts/instalador/passos/contexto.mjs";
+import { gravarArquivoAtomico } from "../../scripts/instalador/estado.mjs";
 import { identidadeCompose } from "../../scripts/servidor/identidade.mjs";
 
 const AGORA = "2026-12-15T12:00:00Z";
@@ -407,6 +408,7 @@ function simular(contexto, comando, argumentos, opcoes) {
         esquema: 1,
         go: "go1.26.11",
         comandos: cenario.comandos,
+        ...(cenario.subcomandos ? { subcomandos: cenario.subcomandos } : {}),
       });
     }
     if (args[0] === "validar-config" && args.includes("--json")) {
@@ -1053,7 +1055,7 @@ describe("configuração pt-BR do executor", () => {
     }
 
     for (const [chave, valor, motivo] of [
-      ["PROXY_TIPO", "'caddy '", /tipo de proxy/],
+      ["PROXY_TIPO", "'caddy '", /PROXY_TIPO inválido/],
       ["COMPOSE_PROJECT_NAME", "'frequenciapp '", /projeto Compose/],
       ["COMPOSE_PROJECT_NAME", "''", /projeto Compose/],
       ["SERVIDOR_SERVICO_DB", "''", /serviço do banco/],
@@ -1902,6 +1904,11 @@ describe("par versionado e somente configuração", () => {
     const aceito = executarCli(args, deps);
     assert.equal(aceito.codigo, 0, JSON.stringify(aceito.json?.erros));
     assert.notEqual(estadoAtivo(raiz).versaoId, anterior.versaoId);
+    assert.equal(
+      chamadas.filter(({ comando, argumentos }) => comando === "docker" && argumentos[0] === "info")
+        .length,
+      1,
+    );
     assert.ok(chamadas.every(({ comando }) => !["chmod", "chown"].includes(comando)));
     assert.equal(fs.readFileSync(caminhos.identidade, "utf8"), registro);
     assert.equal(fs.statSync(caminhos.identidade).mode & 0o777, 0o600);
@@ -2681,7 +2688,7 @@ describe("atomicidade, trava e interrupções", () => {
           } }) };
         }
         if (!comando.endsWith("frequenciapp-manutencao")) throw new Error("Comando fora do ensaio.");
-        return { status: 0, stdout: JSON.stringify({ esquema: 1, ok: true, comando: args[0], dados: {
+        return { status: 0, stdout: JSON.stringify({ esquema: 1, ok: true, comando: args[0], codigo: 0, dados: {
           revisao, simulado: true, comandos: ["backup"]
         } }) };
       };
@@ -2741,6 +2748,1046 @@ describe("atomicidade, trava e interrupções", () => {
   });
 });
 
+describe("adoção explícita da manutenção", () => {
+  function alvoExistente(nomeConfig = "config", { semDiretoriosLegados = false } = {}) {
+    const { raiz, caminhos } = prepararRaiz();
+    fs.chmodSync(path.join(raiz, "opt"), 0o755);
+    const local = path.join(raiz, "srv", "outra-instalacao");
+    fs.mkdirSync(local, { recursive: true, mode: 0o700 });
+    const diretorioCompose = path.join(local, "checkout");
+    const diretorioConfig = path.join(local, nomeConfig);
+    const diretorioEstado = path.join(local, "estado");
+    for (const [origem, destino] of [
+      [caminhos.appDir, diretorioCompose],
+      [caminhos.configDir, diretorioConfig],
+      [caminhos.estadoDir, diretorioEstado],
+    ])
+      fs.renameSync(origem, destino);
+    const adocaoManutencao = {
+      diretorioCompose,
+      diretorioConfig,
+      diretorioEstado,
+      projeto: "escola-teste",
+      montagemBackup: {
+        diretorio: caminhos.backupDir,
+        uuid: "ff09a003-72f1-4cc4-abcf-a787bf8c22c2",
+      },
+    };
+    const ops = path.join(diretorioConfig, "ops.env");
+    const texto = fs
+      .readFileSync(ops, "utf8")
+      .replace("COMPOSE_PROJECT_NAME=frequenciapp", "COMPOSE_PROJECT_NAME=escola-teste")
+      .replace(
+        /^BACKUP_AGE_DESTINATARIOS=.*$/m,
+        `BACKUP_AGE_DESTINATARIOS="${diretorioConfig}/age.txt"`,
+      )
+      .replace(/^BACKUP_(?:REMOTO|RCLONE_CONFIG)=.*$/gm, "");
+    let opsTexto = `${texto}ESTADO_DIR=${diretorioEstado}\nSERVIDOR_USUARIO=escola\n`;
+    if (semDiretoriosLegados) {
+      opsTexto = opsTexto.replace(/^(?:BACKUP_BANCO_DIR|BACKUP_DIR|LOG_DIR)=.*\n/gm, "");
+    }
+    fs.writeFileSync(ops, opsTexto);
+    escrever(
+      path.join(diretorioConfig, "identidade.json"),
+      JSON.stringify({
+        ...identidadeLegada(),
+        projeto: adocaoManutencao.projeto,
+      }),
+    );
+    escrever(caminhos.estado, "registro de outra instalação, não é lido nem escrito\n");
+    const config = path.join(raiz, "adocao.json");
+    escrever(config, JSON.stringify({ adocaoManutencao }));
+    return { raiz, caminhos, config, adocaoManutencao };
+  }
+
+  function configurarBackupAdocao({ raiz, config, alvo, linhas = [], removerPadrao, montagem }) {
+    if (removerPadrao)
+      fs.rmSync(path.join(raiz, "var/backups/frequenciapp"), {
+        recursive: true,
+        force: true,
+      });
+    const ops = path.join(alvo.diretorioConfig, "ops.env");
+    if (linhas.length) fs.appendFileSync(ops, `${linhas.join("\n")}\n`);
+    if (montagem === null) delete alvo.montagemBackup;
+    else if (montagem !== undefined) alvo.montagemBackup = montagem;
+    escrever(config, JSON.stringify({ adocaoManutencao: alvo }));
+  }
+
+  it("resolve os diretórios de backup da adoção sem exigir a raiz padrão isolada", () => {
+    const montagem = (diretorio) => ({
+      diretorio,
+      uuid: "ff09a003-72f1-4cc4-abcf-a787bf8c22c2",
+    });
+    const simulacao = ({ config, raiz }) => {
+      const { deps, chamadas } = criarDeps({ raiz });
+      dublarLegado(deps, {}, chamadas);
+      return executarCli(
+        ["executor", "--modo-teste", "--json", "--simular", "--config", config],
+        deps,
+      );
+    };
+
+    const padrao = alvoExistente("config", { semDiretoriosLegados: true });
+    const padraoResultado = simulacao(padrao);
+    assert.equal(padraoResultado.codigo, 0, JSON.stringify(padraoResultado.json?.erros));
+    assert.equal(
+      padraoResultado.json.etapas[0].detalhes.configuracao.diretorioBackup,
+      padrao.caminhos.backupBancoDir,
+    );
+
+    const derivado = alvoExistente("config", { semDiretoriosLegados: true });
+    const base = path.join(derivado.raiz, "mnt/copias");
+    const bancoDerivado = path.join(base, "banco");
+    fs.mkdirSync(bancoDerivado, { recursive: true, mode: 0o700 });
+    configurarBackupAdocao({
+      raiz: derivado.raiz,
+      config: derivado.config,
+      alvo: derivado.adocaoManutencao,
+      removerPadrao: true,
+      linhas: [`BACKUP_DIR=${base}`],
+      montagem: montagem(base),
+    });
+    const derivadoResultado = simulacao(derivado);
+    assert.equal(derivadoResultado.codigo, 0, JSON.stringify(derivadoResultado.json?.erros));
+    assert.equal(
+      derivadoResultado.json.etapas[0].detalhes.configuracao.diretorioBackup,
+      bancoDerivado,
+    );
+    assert.equal(fs.existsSync(path.join(derivado.raiz, "var/backups/frequenciapp")), false);
+
+    const somenteDireto = alvoExistente("config", { semDiretoriosLegados: true });
+    const direto = path.join(somenteDireto.raiz, "mnt/outro-disco/banco");
+    fs.mkdirSync(direto, { recursive: true, mode: 0o700 });
+    configurarBackupAdocao({
+      raiz: somenteDireto.raiz,
+      config: somenteDireto.config,
+      alvo: somenteDireto.adocaoManutencao,
+      removerPadrao: true,
+      linhas: [`BACKUP_BANCO_DIR=${direto}`],
+      montagem: montagem(path.dirname(direto)),
+    });
+    const diretoResultado = simulacao(somenteDireto);
+    assert.equal(diretoResultado.codigo, 0, JSON.stringify(diretoResultado.json?.erros));
+    assert.equal(diretoResultado.json.etapas[0].detalhes.configuracao.diretorioBackup, direto);
+    assert.equal(fs.existsSync(path.join(somenteDireto.raiz, "var/backups/frequenciapp")), false);
+
+    const ambos = alvoExistente("config", { semDiretoriosLegados: true });
+    const baseAmbos = path.join(ambos.raiz, "mnt/base");
+    const diretoAmbos = path.join(ambos.raiz, "mnt/direto/banco");
+    fs.mkdirSync(baseAmbos, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(diretoAmbos, { recursive: true, mode: 0o700 });
+    configurarBackupAdocao({
+      raiz: ambos.raiz,
+      config: ambos.config,
+      alvo: ambos.adocaoManutencao,
+      removerPadrao: true,
+      linhas: [`BACKUP_DIR=${baseAmbos}`, `BACKUP_BANCO_DIR=${diretoAmbos}`],
+      montagem: montagem(path.dirname(diretoAmbos)),
+    });
+    const ambosResultado = simulacao(ambos);
+    assert.equal(ambosResultado.codigo, 0, JSON.stringify(ambosResultado.json?.erros));
+    assert.equal(ambosResultado.json.etapas[0].detalhes.configuracao.diretorioBackup, diretoAmbos);
+
+    const vazio = alvoExistente("config", { semDiretoriosLegados: true });
+    configurarBackupAdocao({
+      raiz: vazio.raiz,
+      config: vazio.config,
+      alvo: vazio.adocaoManutencao,
+      removerPadrao: true,
+      linhas: ["BACKUP_BANCO_DIR=", "BACKUP_DIR=''"],
+      montagem: null,
+    });
+    const vazioResultado = simulacao(vazio);
+    assert.equal(vazioResultado.codigo, 7, JSON.stringify(vazioResultado.json?.erros));
+    assert.equal(fs.existsSync(path.join(vazio.raiz, "var/backups/frequenciapp")), false);
+  });
+
+  it("recusa estado ou trava dentro do destino efetivo de backup e aceita fora dele", () => {
+    const executarSimulacao = (destino) => {
+      const {
+        raiz,
+        config,
+        adocaoManutencao: alvo,
+      } = alvoExistente("config", {
+        semDiretoriosLegados: true,
+      });
+      const base = path.join(raiz, "mnt/base");
+      const banco = destino(raiz);
+      fs.mkdirSync(base, { recursive: true, mode: 0o700 });
+      fs.mkdirSync(banco, { recursive: true, mode: 0o700 });
+      configurarBackupAdocao({
+        raiz,
+        config,
+        alvo,
+        removerPadrao: true,
+        linhas: [`BACKUP_DIR=${base}`, `BACKUP_BANCO_DIR=${banco}`],
+        montagem: null,
+      });
+      const { deps, chamadas } = criarDeps({ raiz });
+      dublarLegado(deps, {}, chamadas);
+      const resultado = executarCli(
+        ["executor", "--modo-teste", "--json", "--simular", "--config", config],
+        deps,
+      );
+      return { raiz, resultado };
+    };
+
+    const dentro = executarSimulacao((raiz) =>
+      path.join(raiz, "var/lib/frequenciapp-manutencao-escola-teste"),
+    );
+    assert.equal(dentro.resultado.codigo, 7, JSON.stringify(dentro.resultado.json?.erros));
+    assert.match(
+      JSON.stringify(dentro.resultado.json.erros),
+      /trava ou o estado do executor está sob custódia do instalador legado/i,
+    );
+    assert.equal(
+      fs.existsSync(caminhosExecutor(dentro.raiz, { projeto: "escola-teste" }).atual),
+      false,
+    );
+
+    const fora = executarSimulacao((raiz) => path.join(raiz, "mnt/backups/banco"));
+    assert.equal(fora.resultado.codigo, 0, JSON.stringify(fora.resultado.json?.erros));
+    assert.equal(
+      fora.resultado.json.etapas[0].detalhes.configuracao.diretorioBackup,
+      path.join(fora.raiz, "mnt/backups/banco"),
+    );
+  });
+
+  it("aceita env-files legados com leitura de grupo e recusa acesso de outros", () => {
+    const { raiz, config, adocaoManutencao: alvo } = alvoExistente();
+    for (const arquivo of ["app.env", "ops.env"]) {
+      fs.chmodSync(path.join(alvo.diretorioConfig, arquivo), 0o640);
+    }
+    const { deps } = criarDeps({ raiz });
+    dublarLegado(deps);
+    const args = ["executor", "--modo-teste", "--json", "--simular", "--config", config];
+    const aceito = executarCli(args, deps);
+    assert.equal(aceito.codigo, 0, JSON.stringify(aceito.json?.erros));
+    fs.chmodSync(path.join(alvo.diretorioConfig, "ops.env"), 0o644);
+    const recusado = executarCli(args, deps);
+    assert.equal(recusado.codigo, 7, JSON.stringify(recusado.json?.erros));
+    assert.match(recusado.json.erros[0].mensagem, /arquivo da adoção/i);
+  });
+
+  it("simula o par do alvo explícito sem reutilizar o registro padrão", () => {
+    const { raiz, caminhos, config, adocaoManutencao } = alvoExistente();
+    const { deps, chamadas } = criarDeps({ raiz });
+    dublarLegado(deps);
+    const anterior = fs.readFileSync(caminhos.estado);
+    const resultado = executarCli(
+      ["executor", "--modo-teste", "--json", "--simular", "--config", config],
+      deps,
+    );
+    assert.equal(resultado.codigo, 0, JSON.stringify(resultado.json?.erros) || resultado.stderr);
+    const gerado = resultado.json.etapas[0].detalhes.configuracao;
+    assert.equal(gerado.projeto, "escola-teste");
+    assert.equal(gerado.arquivoEnvOperacao, path.join(adocaoManutencao.diretorioConfig, "ops.env"));
+    assert.deepEqual(gerado.montagemBackup, adocaoManutencao.montagemBackup);
+    assert.ok(caminhos.estadoDir !== gerado.diretorioEstado);
+    assert.deepEqual(fs.readFileSync(caminhos.estado), anterior);
+    assert.equal(fs.existsSync(path.join(raiz, "opt/frequenciapp-executor-escola-teste")), false);
+    assert.equal(
+      chamadas.some(({ comando }) => comando === "docker"),
+      false,
+    );
+  });
+
+  it("recusa usar a identidade de outro projeto antes de criar par ou cron", () => {
+    const { raiz, config, adocaoManutencao } = alvoExistente();
+    escrever(
+      path.join(adocaoManutencao.diretorioConfig, "identidade.json"),
+      JSON.stringify(identidadeLegada()),
+    );
+    const { deps } = criarDeps({ raiz });
+    const resultado = executarCli(
+      ["executor", "--modo-teste", "--json", "--simular", "--config", config],
+      deps,
+    );
+    assert.equal(resultado.codigo, 7);
+    assert.match(resultado.json.erros[0].mensagem, /identidade.+projeto/i);
+    assert.equal(fs.existsSync(path.join(raiz, "etc/cron.d/frequenciapp-escola-teste")), false);
+  });
+
+  it("recusa ESTADO_DIR ausente quando o Bash usaria o estado padrão de outro alvo", () => {
+    const { raiz, config, adocaoManutencao: alvo } = alvoExistente();
+    const ops = path.join(alvo.diretorioConfig, "ops.env");
+    const original = fs.readFileSync(ops, "utf8");
+    escrever(ops, original.replace(/^ESTADO_DIR=.*\n/m, ""));
+    const { deps, chamadas } = criarDeps({ raiz });
+    dublarLegado(deps, {}, chamadas);
+    const cmd = ["executor", "--modo-teste", "--json", "--simular", "--config", config];
+    const recusado = executarCli(cmd, deps);
+    assert.equal(recusado.codigo, 7, JSON.stringify(recusado.json?.erros));
+    assert.match(recusado.json.erros[0].mensagem, /ESTADO_DIR/);
+    escrever(ops, original);
+    const aceito = executarCli(cmd, deps);
+    assert.equal(aceito.codigo, 0, JSON.stringify(aceito.json?.erros));
+    assert.equal(fs.existsSync(caminhosExecutor(raiz, alvo).base), false);
+    assert.ok(chamadas.every(({ comando }) => comando !== "docker" && comando !== "trava"));
+  });
+
+  it("simula a adoção com a camada do proxy do host do ambiente efetivo", () => {
+    const { raiz, config, adocaoManutencao: alvo } = alvoExistente();
+    const camada = "compose.servidor-proxy-host.yml";
+    escrever(path.join(alvo.diretorioCompose, camada), "services: {}\n", 0o644);
+    const ops = path.join(alvo.diretorioConfig, "ops.env");
+    fs.appendFileSync(ops, "PROXY_MODO=sistema\nPROXY_HOST_PORTA=13000\n");
+    const { deps, chamadas } = criarDeps({ raiz });
+    dublarLegado(deps, {}, chamadas);
+    const args = ["executor", "--modo-teste", "--json", "--simular", "--config", config];
+    const resultado = executarCli(args, deps);
+    assert.equal(resultado.codigo, 0, JSON.stringify(resultado.json?.erros));
+    assert.deepEqual(resultado.json.etapas[0].detalhes.configuracao.arquivosCompose, [
+      "compose.yml",
+      "compose.servidor.yml",
+      camada,
+    ]);
+    fs.appendFileSync(
+      ops,
+      `COMPOSE_ARQUIVOS=compose.yml:compose.servidor.yml:compose.servidor-caddy.yml:${camada}\n`,
+    );
+    const recusado = executarCli(args, deps);
+    assert.equal(recusado.codigo, 7);
+    assert.match(recusado.json.erros[0].mensagem, /modo sistema.*contêiner/i);
+    assert.equal(
+      chamadas.some(({ comando }) => comando === "docker"),
+      false,
+    );
+  });
+
+  it("recusa migrações automáticas no primeiro par da adoção", () => {
+    const { raiz, config, adocaoManutencao: alvo } = alvoExistente();
+    const { deps, chamadas } = criarDeps({ raiz });
+    dublarLegado(deps, {}, chamadas);
+    const resultado = executarCli(
+      [
+        "executor",
+        "--modo-teste",
+        "--json",
+        "--simular",
+        "--config",
+        config,
+        "--permitir-migracoes",
+      ],
+      deps,
+    );
+    assert.equal(resultado.codigo, 7);
+    assert.match(resultado.json.erros[0].mensagem, /primeiro par.*migrações automáticas/i);
+    assert.equal(fs.existsSync(caminhosExecutor(raiz, alvo).base), false);
+    assert.equal(
+      chamadas.some(({ comando }) => comando === "docker"),
+      false,
+    );
+  });
+
+  function dublarAlvoAdotado(
+    raiz,
+    alvo,
+    { pgdata = "/var/lib/postgresql/data", pgdataReal = pgdata, schema = "public" } = {},
+  ) {
+    const modelo = modeloComposeLegado();
+    modelo.name = alvo.projeto;
+    const containers = containersLegado();
+    const bancoId = "b".repeat(64);
+    const url = "postgresql://frequencia@db:5432/frequencia";
+    const ambienteApp = { DATABASE_URL: url, DIRECT_URL: url };
+    if (schema !== "public") ambienteApp.DATABASE_SCHEMA = schema;
+    modelo.services.app.environment = ambienteApp;
+    containers[0].Id = "a".repeat(64);
+    containers[0].Config.Env = Object.entries(ambienteApp).map(
+      ([chave, valor]) => `${chave}=${valor}`,
+    );
+    containers[1].Id = bancoId;
+    containers[1].Config.Env = [`PGDATA=${pgdata}`];
+    const hashBanco = "d".repeat(64);
+    for (const item of containers) {
+      item.Config.Labels = {
+        ...item.Config.Labels,
+        "com.docker.compose.project": alvo.projeto,
+        "com.docker.compose.project.working_dir": alvo.diretorioCompose,
+        "com.docker.compose.project.environment_file": `${alvo.diretorioConfig}/app.env,${alvo.diretorioConfig}/ops.env`,
+        "com.docker.compose.project.config_files": [
+          "compose.yml",
+          "compose.servidor.yml",
+          "compose.servidor-caddy.yml",
+        ]
+          .map((arquivo) => path.join(alvo.diretorioCompose, arquivo))
+          .join(","),
+        "com.docker.compose.config-hash": hashBanco,
+      };
+    }
+    const identidade = identidadeCompose(modelo, { ID: "daemon-local-qa" }, containers, {
+      projeto: alvo.projeto,
+      app: "app",
+      db: "db",
+    });
+    escrever(path.join(alvo.diretorioConfig, "identidade.json"), JSON.stringify(identidade));
+    const cenario = cenarios({ subcomandos: ["atualizar automatico"] });
+    const { deps, chamadas } = criarDeps({ raiz, cenario });
+    dublarLegado(deps, { modelo, containers }, chamadas);
+    const executar = deps.executar;
+    let hashEfetivo = hashBanco;
+    const provas = [];
+    deps.executar = (comando, args, opcoes) => {
+      if (comando === "docker" && args.includes("--hash")) return ok(`db ${hashEfetivo}\n`);
+      if (comando === "docker" && args[0] === "exec" && args.includes("sh"))
+        return ok(`${pgdataReal}\n.`);
+      if (comando === "docker" && args.includes("psql")) {
+        assert.ok(args.at(-1).startsWith("BEGIN READ ONLY;"));
+        provas.push(args);
+        return ok(
+          JSON.stringify({
+            cluster: "42",
+            oid: "1024",
+            diretorioDados: pgdataReal,
+            incompletas: 0,
+            ledger: "e".repeat(64),
+          }),
+        );
+      }
+      return executar(comando, args, opcoes);
+    };
+    return {
+      deps,
+      chamadas,
+      identidade,
+      bancoId,
+      provas,
+      hashBanco,
+      mudarHash: (hash) => {
+        hashEfetivo = hash;
+      },
+      consultas: () => provas.length,
+    };
+  }
+
+  it("publica somente o par do projeto adotado e recusa divergência do modelo db", () => {
+    const { raiz, caminhos, config, adocaoManutencao: alvo } = alvoExistente();
+    const { deps, chamadas, hashBanco, mudarHash, consultas } = dublarAlvoAdotado(raiz, alvo);
+    const cmd = argumentosExecutor(["--config", config]);
+    const rotas = caminhosExecutor(raiz, alvo);
+    mudarHash("a".repeat(64));
+    const recusado = executarCli(cmd, deps);
+    assert.match(recusado.json.erros[0].mensagem, /modelo renderizado de db/);
+    assert.equal(fs.existsSync(rotas.atual), false);
+    mudarHash(hashBanco);
+    const publicado = executarCli(cmd, deps);
+    assert.equal(publicado.codigo, 0, JSON.stringify(publicado.json?.erros));
+    assert.ok(fs.lstatSync(rotas.atual).isSymbolicLink());
+    assert.equal(consultas(), 3);
+    assert.equal(fs.existsSync(caminhosExecutor(raiz).atual), false);
+    assert.equal(fs.existsSync(path.join(raiz, "etc/cron.d/frequenciapp-escola-teste")), false);
+    assert.match(fs.readFileSync(caminhos.estado, "utf8"), /registro de outra instalação/);
+    assert.equal(
+      chamadas.some(({ argumentos }) => argumentos.includes("up") || argumentos.includes("down")),
+      false,
+    );
+  });
+
+  for (const [mudanca, motivo] of [
+    ["ledger", /cluster, o banco ou o histórico mudaram.*promoção/],
+    ["env-files", /identidade ou os env-files do alvo mudaram/],
+  ]) {
+    it(`recusa promoção do par adotado com mudança de ${mudanca} durante a validação`, () => {
+      const { raiz, config, adocaoManutencao: alvo } = alvoExistente();
+      const { deps, consultas } = dublarAlvoAdotado(raiz, alvo);
+      const cmd = argumentosExecutor(["--config", config]);
+      const publicado = executarCli(cmd, deps);
+      assert.equal(publicado.codigo, 0, JSON.stringify(publicado.json?.erros));
+      const rotas = caminhosExecutor(raiz, alvo);
+      const anterior = fs.readlinkSync(rotas.atual);
+      const configAnterior = fs.readFileSync(rotas.atualConfig);
+      const consultasAnteriores = consultas();
+      const ops = path.join(alvo.diretorioConfig, "ops.env");
+      const opsOriginal = fs.readFileSync(ops);
+      const executar = deps.executar;
+      let consultasNaValidacao;
+      deps.executar = (comando, args, opcoes) => {
+        const resposta = executar(comando, args, opcoes);
+        if (
+          comando.endsWith("frequenciapp-manutencao") &&
+          args[0] === "backup" &&
+          args.includes("--simular")
+        ) {
+          assert.equal(resposta.status, 0);
+          consultasNaValidacao = consultas() - consultasAnteriores;
+          if (mudanca === "env-files") fs.appendFileSync(ops, "\n# revisão da fixture\n");
+        }
+        if (mudanca === "ledger" && consultasNaValidacao !== undefined && args.includes("psql")) {
+          return ok(JSON.stringify({ ...JSON.parse(resposta.stdout), ledger: "f".repeat(64) }));
+        }
+        return resposta;
+      };
+      const reconfigurar = [...cmd, "--somente-config", "--ref-atualizacao", "origin/novo"];
+      const recusado = executarCli(reconfigurar, deps);
+      assert.equal(consultasNaValidacao, 2);
+      assert.equal(recusado.codigo, 7, JSON.stringify(recusado.json?.erros));
+      assert.match(recusado.json.erros[0].mensagem, motivo);
+      assert.equal(fs.readlinkSync(rotas.atual), anterior);
+      assert.deepEqual(fs.readFileSync(rotas.atualConfig), configAnterior);
+
+      deps.executar = executar;
+      fs.writeFileSync(ops, opsOriginal);
+      const aceito = executarCli(reconfigurar, deps);
+      assert.equal(aceito.codigo, 0, JSON.stringify(aceito.json?.erros));
+      assert.notEqual(fs.readlinkSync(rotas.atual), anterior);
+    });
+  }
+
+  it("recusa PGDATA fora da montagem registrada sem consultar o ledger", () => {
+    const { raiz, config, adocaoManutencao: alvo } = alvoExistente();
+    const { deps, consultas, chamadas } = dublarAlvoAdotado(raiz, alvo, {
+      pgdata: "/var/lib/postgresql/data-vizinho",
+    });
+    const resultado = executarCli(argumentosExecutor(["--config", config]), deps);
+    assert.equal(resultado.codigo, 7, JSON.stringify(resultado.json?.erros));
+    assert.match(resultado.json.erros[0].mensagem, /PGDATA.*montagem/);
+    assert.equal(consultas(), 0);
+    assert.ok(chamadas.every(({ argumentos }) => argumentos[0] !== "run"));
+    assert.equal(fs.existsSync(caminhosExecutor(raiz, alvo).base), false);
+  });
+
+  it("confere o ledger do schema efetivo no contêiner do banco inspecionado", () => {
+    const { raiz, config, adocaoManutencao: alvo } = alvoExistente();
+    const { deps, bancoId, provas } = dublarAlvoAdotado(raiz, alvo, {
+      pgdata: "/var/lib/postgresql/data/cluster",
+      schema: "Turmas",
+    });
+    const resultado = executarCli(argumentosExecutor(["--config", config]), deps);
+    assert.equal(resultado.codigo, 0, JSON.stringify(resultado.json?.erros));
+    assert.equal(provas.length, 3);
+    for (const args of provas) {
+      assert.match(args.at(-1), /\bFROM (?:ONLY )?"Turmas"\._prisma_migrations\b/);
+      assert.deepEqual(args.slice(0, 3), ["exec", bancoId, "psql"]);
+      assert.equal(args[args.indexOf("-d") + 1], "frequencia");
+    }
+  });
+
+  it("confirma a adoção sem depender do par padrão inválido de outro alvo", () => {
+    const { raiz, config, adocaoManutencao: alvo } = alvoExistente();
+    const padrao = caminhosExecutor(raiz).atualConfig;
+    const invalido = "par de outra instalação, não deve ser interpretado\n";
+    escrever(padrao, invalido);
+    const { deps } = dublarAlvoAdotado(raiz, alvo);
+    const resultado = executarCli(argumentosExecutor(["--config", config]), deps);
+    assert.equal(resultado.codigo, 0, JSON.stringify(resultado.json?.erros));
+    assert.ok(fs.lstatSync(caminhosExecutor(raiz, alvo).atual).isSymbolicLink());
+    assert.equal(fs.readFileSync(padrao, "utf8"), invalido);
+  });
+
+  function alvoComAgendador({ agenda = false, nomeConfig, semDiretoriosLegados = false } = {}) {
+    const {
+      raiz,
+      caminhos,
+      config,
+      adocaoManutencao: alvo,
+    } = alvoExistente(nomeConfig, {
+      semDiretoriosLegados,
+    });
+    fs.chmodSync(path.join(raiz, "etc"), 0o755);
+    fs.appendFileSync(path.join(alvo.diretorioConfig, "ops.env"), `AGENDA_HABILITADA=${agenda}\n`);
+    const scripts = path.join(alvo.diretorioCompose, "scripts/servidor");
+    escrever(
+      path.join(scripts, "backup-banco.sh"),
+      fs.readFileSync(path.join(RAIZ, "scripts/servidor/backup-banco.sh")),
+      0o755,
+    );
+    const { deps, chamadas, identidade } = dublarAlvoAdotado(raiz, alvo);
+    const rotas = caminhosExecutor(raiz, alvo);
+    const cron = path.join(raiz, "etc/cron.d", `frequenciapp-${alvo.projeto}`);
+    const logrotate = path.join(raiz, "etc/logrotate.d", `frequenciapp-${alvo.projeto}`);
+    const principal = path.join(raiz, "etc/logrotate.conf");
+    escrever(principal, `weekly\nrotate 4\ncreate\ninclude ${path.dirname(logrotate)}\n`, 0o644);
+    let crontabLegado = "";
+    const detectar = deps.detectarBasico;
+    deps.detectarBasico = () => ({ ...detectar(), iniciador: "openrc" });
+    deps.comandoExiste = (nome) =>
+      ["cron", "crontab", "id", "rc-service", "timedatectl"].includes(nome);
+    const executar = deps.executar;
+    deps.executar = (comando, args, opcoes) => {
+      if (comando === "logrotate") {
+        assert.deepEqual(args, ["-d", "-s", "/dev/null", principal]);
+        return spawnSync(comando, args, { ...opcoes, encoding: "utf8" });
+      }
+      if (comando === "crontab") return ok(args[1] === "escola" ? crontabLegado : "");
+      if (comando === "timedatectl") return ok("Timezone=America/Fortaleza\n");
+      if (comando === "rc-service")
+        return args.includes("cron") ? ok(" * status: started\n") : falha();
+      if (comando === "/usr/bin/setpriv") return ok();
+      if (path.basename(comando) === "frequenciapp-manutencao" && args[0] === "situacao") {
+        return respostaJson("situacao", { config: args[args.indexOf("--config") + 1] });
+      }
+      return executar(comando, args, opcoes);
+    };
+    const publicado = executarCli(argumentosExecutor(["--config", config]), deps);
+    assert.equal(publicado.codigo, 0, JSON.stringify(publicado.json?.erros));
+    assert.equal(fs.existsSync(cron), false);
+    const par = JSON.parse(fs.readFileSync(path.join(rotas.atual, "manutencao.json"), "utf8"));
+    escrever(par.caminhoTrava, "");
+    const travaLegada = path.join(caminhos.lockDir, `operacoes-${identidade.trava}.lock`);
+    escrever(travaLegada, "");
+    // Somente a publicação do par usa dublê da trava; o agendador abre os dois inodes.
+    delete deps.adquirirTravaManutencao;
+    const args = [
+      "agendador",
+      "--modo-teste",
+      "--json",
+      "--config",
+      config,
+      "--estagio-cron",
+      "final",
+    ];
+    return {
+      raiz,
+      caminhos,
+      alvo,
+      scripts,
+      deps,
+      chamadas,
+      rotas,
+      cron,
+      logrotate,
+      args,
+      par,
+      travaLegada,
+      definirCrontab: (texto) => {
+        crontabLegado = texto;
+      },
+    };
+  }
+
+  const OPCOES_ROTACAO = [
+    "weekly",
+    "rotate 12",
+    "compress",
+    "delaycompress",
+    "missingok",
+    "notifempty",
+    "copytruncate",
+  ];
+
+  function regraLogrotate(alvos) {
+    return `${alvos.join("\n")} {\n${OPCOES_ROTACAO.map((linha) => `    ${linha}`).join("\n")}\n}\n`;
+  }
+
+  it("preserva a regra legada compatível e publica apenas os logs do executor", () => {
+    const { raiz, caminhos, alvo, deps, cron, logrotate, args } = alvoComAgendador();
+    const legado = path.join(raiz, "etc/logrotate.d/frequenciapp");
+    const conteudoLegado = regraLogrotate([`${caminhos.logDir}/*.log`]);
+    escrever(legado, conteudoLegado, 0o644);
+    escrever(path.join(caminhos.logDir, "agenda.log"), "saida sintetica\n", 0o600);
+
+    const previa = executarCli([...args, "--simular"], deps);
+    assert.equal(previa.codigo, 0, JSON.stringify(previa.json?.erros));
+    assert.equal(fs.existsSync(cron), false);
+    assert.equal(fs.existsSync(logrotate), false);
+    assert.equal(fs.readFileSync(legado, "utf8"), conteudoLegado);
+
+    const confirmacao = executarCli([...args, "--sim"], deps);
+    assert.equal(confirmacao.codigo, 0, JSON.stringify(confirmacao.json?.erros));
+    const conteudoNovo = fs.readFileSync(logrotate, "utf8");
+    assert.match(conteudoNovo, new RegExp(`frequenciapp-${alvo.projeto}-backup\\.log`));
+    assert.match(conteudoNovo, new RegExp(`frequenciapp-${alvo.projeto}-atualizar\\.log`));
+    assert.ok(!conteudoNovo.includes(`${caminhos.logDir}/*.log`));
+    assert.equal(fs.readFileSync(legado, "utf8"), conteudoLegado);
+
+    const repeticao = executarCli([...args, "--sim"], deps);
+    assert.equal(repeticao.codigo, 0, JSON.stringify(repeticao.json?.erros));
+    assert.equal(fs.readFileSync(logrotate, "utf8"), conteudoNovo);
+    assert.equal(fs.readFileSync(legado, "utf8"), conteudoLegado);
+
+    const binario = ["/usr/sbin/logrotate", "/usr/local/sbin/logrotate", "logrotate"].find(
+      (caminho) => {
+        const sonda = spawnSync(caminho, ["--version"], { encoding: "utf8" });
+        return sonda.status === 0;
+      },
+    );
+    assert.ok(binario, "logrotate não está disponível no ambiente de teste.");
+    const configuracao = path.join(raiz, "etc/logrotate.conf");
+    const estado = path.join(raiz, "logrotate.status");
+    const logs = [
+      path.join(caminhos.logDir, "agenda.log"),
+      path.join(caminhos.logDir, "backup-planilhas.log"),
+      path.join(raiz, "var/log", `frequenciapp-${alvo.projeto}-backup.log`),
+      path.join(raiz, "var/log", `frequenciapp-${alvo.projeto}-atualizar.log`),
+    ];
+    for (const log of logs) escrever(log, "saida sintetica\n");
+    const depuracao = spawnSync(binario, ["-d", "-s", estado, configuracao], { encoding: "utf8" });
+    assert.equal(depuracao.status, 0, depuracao.stderr || depuracao.stdout);
+    assert.doesNotMatch(`${depuracao.stdout}\n${depuracao.stderr}`, /duplicate log entry/i);
+    assert.equal(fs.existsSync(estado), false);
+    for (const log of logs) assert.equal(fs.existsSync(`${log}.1`), false);
+
+    const rotacao = spawnSync(binario, ["-f", "-s", estado, configuracao], { encoding: "utf8" });
+    assert.equal(rotacao.status, 0, rotacao.stderr || rotacao.stdout);
+    for (const log of logs) {
+      assert.equal(fs.readFileSync(log, "utf8"), "");
+      assert.equal(fs.readFileSync(`${log}.1`, "utf8"), "saida sintetica\n");
+    }
+    assert.equal(fs.readFileSync(legado, "utf8"), conteudoLegado);
+    assert.equal(fs.readFileSync(logrotate, "utf8"), conteudoNovo);
+  });
+
+  it("retoma a adoção quando a rotação nova fica visível e o cron falha", () => {
+    const { raiz, caminhos, deps, cron, logrotate, args } = alvoComAgendador();
+    const legado = path.join(raiz, "etc/logrotate.d/frequenciapp");
+    const conteudoLegado = regraLogrotate([`${caminhos.logDir}/*.log`]);
+    escrever(legado, conteudoLegado, 0o644);
+    let falhou = false;
+    deps.gravarArquivoAtomico = (caminho, conteudo, opcoes) => {
+      if (!falhou && caminho === cron) {
+        falhou = true;
+        throw new Error("falha sintética na gravação do cron");
+      }
+      return gravarArquivoAtomico(caminho, conteudo, opcoes);
+    };
+    const primeira = executarCli([...args, "--sim"], deps);
+    assert.equal(primeira.codigo, 7, JSON.stringify(primeira.json?.erros));
+    assert.match(primeira.json.erros[0].mensagem, /arquivo pode já ter sido trocado/);
+    assert.equal(falhou, true);
+    assert.equal(fs.existsSync(cron), false);
+    assert.ok(fs.existsSync(logrotate));
+    const rotacaoNova = fs.readFileSync(logrotate, "utf8");
+    assert.equal(fs.readFileSync(legado, "utf8"), conteudoLegado);
+
+    const retomada = executarCli([...args, "--sim"], deps);
+    assert.equal(retomada.codigo, 0, JSON.stringify(retomada.json?.erros));
+    assert.ok(fs.existsSync(cron));
+    assert.equal(fs.readFileSync(logrotate, "utf8"), rotacaoNova);
+    assert.equal(fs.readFileSync(legado, "utf8"), conteudoLegado);
+  });
+
+  it("distingue o cron novo visível de uma colisão no destino após publicar a rotação", () => {
+    for (const colisao of [false, true]) {
+      const { deps, cron, logrotate, args } = alvoComAgendador();
+      const alheio = "30 2 * * * root /srv/projeto-vizinho/backup.sh\n";
+      let agendaVista;
+      deps.gravarArquivoAtomico = (caminho, conteudo, opcoes) => {
+        if (caminho !== cron) return gravarArquivoAtomico(caminho, conteudo, opcoes);
+        assert.ok(fs.existsSync(logrotate));
+        if (colisao) {
+          escrever(cron, alheio, 0o644);
+          return gravarArquivoAtomico(caminho, conteudo, opcoes);
+        }
+        agendaVista = conteudo;
+        gravarArquivoAtomico(caminho, conteudo, opcoes);
+        throw new Error("falha sintética depois de publicar o cron");
+      };
+      const primeira = executarCli([...args, "--sim"], deps);
+      assert.equal(primeira.codigo, 7, JSON.stringify(primeira.json?.erros));
+      assert.match(primeira.json.erros[0].mensagem, /arquivo pode já ter sido trocado/);
+      assert.equal(fs.readFileSync(cron, "utf8"), colisao ? alheio : agendaVista);
+      if (colisao) {
+        const recusado = executarCli([...args, "--sim"], deps);
+        assert.equal(recusado.codigo, 7, JSON.stringify(recusado.json?.erros));
+        assert.match(recusado.json.erros[0].mensagem, /destino do cron já pertence a outra agenda/);
+        assert.equal(fs.readFileSync(cron, "utf8"), alheio);
+      }
+    }
+  });
+
+  it("recusa sobreposição de logrotate vizinha ou legada incompatível antes de publicar", () => {
+    {
+      const { raiz, alvo, deps, cron, logrotate, args } = alvoComAgendador();
+      const vizinho = path.join(raiz, "etc/logrotate.d/vizinho");
+      const conteudo = regraLogrotate([
+        path.join(raiz, "var/log", `frequenciapp-${alvo.projeto}-backup.log`),
+      ]);
+      escrever(vizinho, conteudo, 0o644);
+      for (const modo of ["--simular", "--sim"]) {
+        const resultado = executarCli([...args, modo], deps);
+        assert.equal(resultado.codigo, 7, JSON.stringify(resultado.json?.erros));
+        assert.match(resultado.json.erros[0].mensagem, /rotação existente de logs sobrepõe/i);
+      }
+      assert.equal(fs.existsSync(cron), false);
+      assert.equal(fs.existsSync(logrotate), false);
+      assert.equal(fs.readFileSync(vizinho, "utf8"), conteudo);
+    }
+    {
+      const { raiz, caminhos, deps, cron, logrotate, args } = alvoComAgendador();
+      const legado = path.join(raiz, "etc/logrotate.d/frequenciapp");
+      const conteudo = `${caminhos.logDir}/*.log {\n    weekly\n    rotate 3\n}\n`;
+      escrever(legado, conteudo, 0o644);
+      escrever(path.join(caminhos.logDir, "agenda.log"), "saida sintetica\n");
+      for (const modo of ["--simular", "--sim"]) {
+        const resultado = executarCli([...args, modo], deps);
+        assert.equal(resultado.codigo, 7, JSON.stringify(resultado.json?.erros));
+        assert.match(resultado.json.erros[0].mensagem, /rotação existente de logs sobrepõe/i);
+      }
+      assert.equal(fs.existsSync(cron), false);
+      assert.equal(fs.existsSync(logrotate), false);
+      assert.equal(fs.readFileSync(legado, "utf8"), conteudo);
+    }
+  });
+
+  it("não confunde um único log legado com a cobertura integral do diretório", () => {
+    const { raiz, caminhos, deps, cron, logrotate, args } = alvoComAgendador();
+    const legado = path.join(raiz, "etc/logrotate.d/frequenciapp");
+    const conteudo = regraLogrotate([path.join(caminhos.logDir, "agenda.log")]);
+    escrever(legado, conteudo, 0o644);
+    for (const modo of ["--simular", "--sim"]) {
+      const resultado = executarCli([...args, modo], deps);
+      assert.equal(resultado.codigo, 7, JSON.stringify(resultado.json?.erros));
+      assert.equal(fs.existsSync(cron), false);
+      assert.equal(fs.existsSync(logrotate), false);
+      assert.equal(fs.readFileSync(legado, "utf8"), conteudo);
+    }
+  });
+
+  it("recusa sobreposição ativa na configuração principal e em inclusão não suportada", () => {
+    for (const indireta of [false, true]) {
+      const { raiz, caminhos, deps, cron, logrotate, args } = alvoComAgendador();
+      const principal = path.join(raiz, "etc/logrotate.conf");
+      const secundaria = path.join(raiz, "etc/adicional.conf");
+      const regra = regraLogrotate([`${caminhos.logDir}/*.log`]);
+      escrever(secundaria, regra, 0o644);
+      fs.appendFileSync(principal, indireta ? `include ${secundaria}\n` : regra);
+      const texto = fs.readFileSync(principal, "utf8");
+      for (const modo of ["--simular", "--sim"]) {
+        const resultado = executarCli([...args, modo], deps);
+        assert.equal(resultado.codigo, 7, JSON.stringify(resultado.json?.erros));
+        assert.equal(fs.existsSync(cron), false);
+        assert.equal(fs.existsSync(logrotate), false);
+      }
+      assert.equal(fs.readFileSync(principal, "utf8"), texto);
+      assert.equal(fs.readFileSync(secundaria, "utf8"), regra);
+    }
+  });
+
+  it("recusa classe POSIX em regra ativa e ignora a mesma regra com sufixo .dpkg-dist", () => {
+    const { raiz, alvo, deps, cron, logrotate, args } = alvoComAgendador();
+    const vizinho = path.join(raiz, "etc/logrotate.d/vizinho");
+    const log = path.join(raiz, "var/log", `frequenciapp-${alvo.projeto}-backup.log`);
+    const texto = regraLogrotate([
+      path.join(raiz, "var/log", `frequenciapp[[:punct:]]${alvo.projeto}-backup.log`),
+    ]);
+    escrever(vizinho, texto, 0o644);
+    for (const modo of ["--simular", "--sim"]) {
+      const resultado = executarCli([...args, modo], deps);
+      assert.equal(resultado.codigo, 7, JSON.stringify(resultado.json?.erros));
+      assert.equal(fs.existsSync(cron), false);
+      assert.equal(fs.existsSync(logrotate), false);
+    }
+    escrever(log, "saida sintetica\n");
+    const depurar = () =>
+      spawnSync("logrotate", ["-d", "-s", "/dev/null", path.join(raiz, "etc/logrotate.conf")], {
+        encoding: "utf8",
+        env: { PATH: "/usr/sbin:/usr/bin:/sbin:/bin", LC_ALL: "C" },
+      });
+    const ativa = depurar();
+    assert.ifError(ativa.error);
+    assert.equal(ativa.status, 0, ativa.stderr);
+    assert.ok(ativa.stderr.includes(`considering log ${log}`));
+    const ignorado = `${vizinho}.dpkg-dist`;
+    fs.renameSync(vizinho, ignorado);
+    const inativa = depurar();
+    assert.equal(inativa.status, 0, inativa.stderr);
+    assert.match(inativa.stderr, /Ignoring vizinho\.dpkg-dist/);
+    assert.ok(!inativa.stderr.includes(`considering log ${log}`));
+    const previa = executarCli([...args, "--simular"], deps);
+    assert.equal(previa.codigo, 0, JSON.stringify(previa.json?.erros));
+    assert.equal(fs.existsSync(cron), false);
+    assert.equal(fs.existsSync(logrotate), false);
+    const confirmacao = executarCli([...args, "--sim"], deps);
+    assert.equal(confirmacao.codigo, 0, JSON.stringify(confirmacao.json?.erros));
+    assert.match(fs.readFileSync(logrotate, "utf8"), /\/\*\.log/);
+    assert.equal(fs.readFileSync(ignorado, "utf8"), texto);
+  });
+
+  it("recusa createolddir antes de chamar a depuração nativa", () => {
+    const { raiz, caminhos, deps, cron, logrotate, args } = alvoComAgendador();
+    const arquivo = path.join(raiz, "etc/logrotate.d/vizinho");
+    const arquivoLog = path.join(caminhos.logDir, "agenda.log");
+    const arquivoAntigo = path.join(raiz, "rotacionados");
+    escrever(arquivoLog, "saida sintetica\n");
+    escrever(
+      arquivo,
+      `${arquivoLog} {\n    olddir ${arquivoAntigo}\n    createolddir 0700\n}\n`,
+      0o644,
+    );
+    const executar = deps.executar;
+    deps.executar = (comando, ...parametros) => {
+      assert.notEqual(comando, "logrotate", "-d pode criar o diretório durante o parsing");
+      return executar(comando, ...parametros);
+    };
+    for (const modo of ["--simular", "--sim"]) {
+      const resultado = executarCli([...args, modo], deps);
+      assert.equal(resultado.codigo, 7, JSON.stringify(resultado.json?.erros));
+      assert.match(resultado.json.erros[0].mensagem, /comprovar a configuração efetiva/);
+      assert.equal(fs.existsSync(arquivoAntigo), false);
+      assert.equal(fs.existsSync(cron), false);
+      assert.equal(fs.existsSync(logrotate), false);
+    }
+  });
+
+  it("recusa um LOG_DIR que o logrotate confundiria com o início do bloco", () => {
+    const { raiz, alvo, deps, cron, logrotate, args } = alvoComAgendador();
+    const logDir = path.join(raiz, "var/log/agenda{especial}");
+    fs.mkdirSync(logDir, { mode: 0o700 });
+    fs.appendFileSync(path.join(alvo.diretorioConfig, "ops.env"), `LOG_DIR='${logDir}'\n`);
+    for (const modo of ["--simular", "--sim"]) {
+      const resultado = executarCli([...args, modo], deps);
+      assert.equal(resultado.codigo, 7, JSON.stringify(resultado.json?.erros));
+      assert.match(resultado.json.erros[0].mensagem, /não pode ser representado com segurança/);
+      assert.equal(fs.existsSync(cron), false);
+      assert.equal(fs.existsSync(logrotate), false);
+    }
+  });
+
+  it("publica um cron final apenas para a adoção sem produtor legado armado", () => {
+    const { raiz, alvo, deps, chamadas, rotas, cron, args, definirCrontab } = alvoComAgendador();
+    const outroCron = path.join(raiz, "etc/cron.d/frequenciapp");
+    const outro = "30 2 * * * outro /srv/vizinho/checkout/scripts/servidor/backup-banco.sh\n";
+    escrever(outroCron, outro, 0o644);
+    definirCrontab(`30 2 * * * ${alvo.diretorioCompose}/scripts/servidor/backup-banco.sh\n`);
+    const recusado = executarCli([...args, "--sim"], deps);
+    assert.equal(recusado.codigo, 7);
+    assert.match(recusado.json.erros[0].mensagem, /crontab ainda contém um produtor/);
+    assert.equal(fs.existsSync(cron), false);
+    definirCrontab("");
+    const previa = executarCli([...args, "--simular"], deps);
+    assert.equal(previa.codigo, 0, JSON.stringify(previa.json?.erros));
+    assert.equal(fs.existsSync(cron), false);
+    const final = executarCli([...args, "--sim"], deps);
+    assert.equal(final.codigo, 0, JSON.stringify(final.json?.erros));
+    const publicadoNoCron = fs.readFileSync(cron, "utf8");
+    const linhas = publicadoNoCron
+      .split("\n")
+      .filter((linha) => linha.includes(rotas.atualBinario));
+    assert.equal(linhas.filter((linha) => linha.includes(" backup ")).length, 1);
+    assert.equal(linhas.filter((linha) => linha.includes(" atualizar automatico ")).length, 1);
+    assert.doesNotMatch(publicadoNoCron, /backup-banco\.sh/);
+    assert.equal(fs.readFileSync(outroCron, "utf8"), outro);
+    assert.equal(
+      chamadas.some(({ argumentos }) => argumentos.includes("up") || argumentos.includes("down")),
+      false,
+    );
+  });
+  it("publica a rotina Bash com os dois env-files conferidos e a conta do alvo", () => {
+    const { caminhos, alvo, scripts, deps, cron, args } = alvoComAgendador({
+      agenda: true,
+      nomeConfig: "config da escola's",
+    });
+    escrever(
+      path.join(scripts, "agenda.sh"),
+      '#!/bin/bash\nprintf "%s\\n" "$APP_ENV_FILE" "$OPS_ENV_FILE"\n',
+      0o755,
+    );
+    const resultado = executarCli([...args, "--sim"], deps);
+    assert.equal(resultado.codigo, 0, JSON.stringify(resultado.json?.erros));
+    const linha = fs
+      .readFileSync(cron, "utf8")
+      .split("\n")
+      .find((l) => l.includes("/agenda.sh"));
+    assert.ok(linha);
+    const [, comando] = /^\S+ \S+ \S+ \S+ \S+ escola (.+)$/.exec(linha) ?? [];
+    assert.ok(comando, linha);
+    const executado = spawnSync("bash", ["-c", comando], { env: { PATH: process.env.PATH } });
+    assert.equal(executado.status, 0, String(executado.stderr));
+    assert.equal(
+      fs.readFileSync(path.join(caminhos.logDir, "agenda.log"), "utf8"),
+      `${alvo.diretorioConfig}/app.env\n${alvo.diretorioConfig}/ops.env\n`,
+    );
+    assert.equal(fs.existsSync(path.join(alvo.diretorioConfig, "log", "agenda.log")), false);
+  });
+
+  it("publica a agenda adotada com os diretórios padrão quando o ambiente os omite", () => {
+    const { raiz, deps, cron, logrotate, args, par } = alvoComAgendador({
+      semDiretoriosLegados: true,
+    });
+    assert.equal(par.diretorioBackup, path.join(raiz, "var/backups/frequenciapp/banco"));
+    const resultado = executarCli([...args, "--sim"], deps);
+    assert.equal(resultado.codigo, 0, JSON.stringify(resultado.json?.erros));
+    assert.ok(fs.existsSync(cron));
+    const rotacao = fs.readFileSync(logrotate, "utf8");
+    assert.match(
+      rotacao,
+      new RegExp(`^${path.join(raiz, "var/log/frequenciapp")}/\\*\\.log$`, "m"),
+    );
+    assert.doesNotMatch(rotacao, /\/config\/log\//);
+  });
+
+  it("não confunde cron vizinho cujo caminho e projeto têm o mesmo prefixo", () => {
+    const { raiz, alvo, deps, cron, args, rotas } = alvoComAgendador();
+    const vizinho = path.join(raiz, "etc/cron.d", `frequenciapp-${alvo.projeto}-vizinha`);
+    escrever(vizinho, `30 4 * * * root "${rotas.atualBinario}" atualizar automatico\n`, 0o644);
+    const duplicado = executarCli([...args, "--sim"], deps);
+    assert.equal(duplicado.codigo, 7, JSON.stringify(duplicado.json?.erros));
+    assert.match(duplicado.json.erros[0].mensagem, /Outro cron ainda contém um produtor/);
+    assert.equal(fs.existsSync(cron), false);
+    const texto = `30 2 * * * vizinho COMPOSE_PROJECT_NAME=${alvo.projeto}-vizinha "${alvo.diretorioCompose}-vizinha/scripts/servidor/backup-banco.sh"\n`;
+    escrever(vizinho, texto, 0o644);
+    const resultado = executarCli([...args, "--sim"], deps);
+    assert.equal(resultado.codigo, 0, JSON.stringify(resultado.json?.erros));
+    assert.ok(fs.existsSync(cron));
+    assert.equal(fs.readFileSync(vizinho, "utf8"), texto);
+  });
+
+  function travaOcupada(arquivo) {
+    return spawnSync("flock", ["-n", arquivo, "true"]).status === 1;
+  }
+
+  it("recusa pendência legada constatada sob as duas travas sem publicar", () => {
+    const { alvo, deps, cron, logrotate, args, par, travaLegada } = alvoComAgendador();
+    const pendencia = path.join(alvo.diretorioEstado, "atualizacao-manual-pendente.json");
+    const executar = deps.executar;
+    let asDuasTravadas = false;
+    deps.executar = (comando, argumentos, opcoes) => {
+      if (
+        path.basename(comando) === "frequenciapp-manutencao" &&
+        argumentos[0] === "situacao" &&
+        travaOcupada(travaLegada) &&
+        travaOcupada(par.caminhoTrava)
+      ) {
+        asDuasTravadas = true;
+        escrever(pendencia, "{}\n");
+      }
+      return executar(comando, argumentos, opcoes);
+    };
+    const resultado = executarCli([...args, "--sim"], deps);
+    assert.equal(asDuasTravadas, true);
+    assert.equal(resultado.codigo, 7, JSON.stringify(resultado.json?.erros));
+    assert.match(resultado.json.erros[0].mensagem, /atualização em curso ou pendente/);
+    assert.equal(fs.readFileSync(pendencia, "utf8"), "{}\n");
+    assert.equal(fs.existsSync(cron), false);
+    assert.equal(fs.existsSync(logrotate), false);
+  });
+
+  it("recusa o corte quando o produtor do checkout não reconhece o cron adotado", () => {
+    const { scripts, deps, cron, logrotate, args } = alvoComAgendador();
+    escrever(path.join(scripts, "backup-banco.sh"), "#!/bin/bash\nexit 73\n", 0o755);
+    const resultado = executarCli([...args, "--sim"], deps);
+    assert.equal(resultado.codigo, 7, JSON.stringify(resultado.json?.erros));
+    assert.match(resultado.json.erros[0].mensagem, /produtor legado.*cron final/i);
+    assert.equal(fs.existsSync(cron), false);
+    assert.equal(fs.existsSync(logrotate), false);
+  });
+
+  it("preserva uma rotina alheia mesmo quando o arquivo também agenda o executor adotado", () => {
+    const { deps, cron, args } = alvoComAgendador();
+    const instalado = executarCli([...args, "--sim"], deps);
+    assert.equal(instalado.codigo, 0, JSON.stringify(instalado.json?.erros));
+    const alheio = "30 2 * * * vizinho /srv/vizinho/scripts/servidor/backup-banco.sh\n";
+    fs.appendFileSync(cron, alheio);
+    const anterior = fs.readFileSync(cron);
+    const recusado = executarCli([...args, "--sim"], deps);
+    assert.equal(recusado.codigo, 7, JSON.stringify(recusado.json?.erros));
+    assert.match(recusado.json.erros[0].mensagem, /outra agenda/);
+    assert.deepEqual(fs.readFileSync(cron), anterior);
+  });
+
+  it("preserva logrotate alheio no nome reservado ao alvo adotado", () => {
+    const { deps, cron, logrotate, args } = alvoComAgendador();
+    const outro = "/var/log/vizinho/*.log {\n    weekly\n}\n";
+    escrever(logrotate, outro, 0o644);
+    const resultado = executarCli([...args, "--sim"], deps);
+    assert.equal(resultado.codigo, 7, JSON.stringify(resultado.json?.erros));
+    assert.match(resultado.json.erros[0].mensagem, /logrotate.*outra/i);
+    assert.equal(fs.readFileSync(logrotate, "utf8"), outro);
+    assert.equal(fs.existsSync(cron), false);
+  });
+});
+
 describe("contrato JSON e ajuda do executor", () => {
   it("inclui executor no esquema e na ajuda", () => {
     const { raiz } = prepararRaiz();
@@ -2748,9 +3795,11 @@ describe("contrato JSON e ajuda do executor", () => {
     const esquema = executarCli(["esquema"], deps);
     assert.equal(esquema.codigo, 0);
     assert.ok(JSON.parse(esquema.stdout).properties.comando.enum.includes("executor"));
+    assert.ok(JSON.parse(esquema.stdout).properties.comando.enum.includes("agendador"));
     const ajuda = executarCli(["--ajuda"], deps);
     assert.equal(ajuda.codigo, 0);
     assert.match(ajuda.stdout, /executor/);
+    assert.match(ajuda.stdout, /^  agendador +Confere ou publica o cron final/m);
     assert.match(ajuda.stdout, /--somente-config/);
     assert.match(ajuda.stdout, /--estagio-cron/);
   });

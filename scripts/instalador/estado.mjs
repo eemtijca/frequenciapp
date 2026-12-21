@@ -563,6 +563,10 @@ export function areasDoParAtivo(raiz) {
   } catch {
     throw erroTrava("O par ativo não pôde ser lido para conferir as áreas protegidas.");
   }
+  return areasDeclaradasNoPar(dados);
+}
+
+function areasDeclaradasNoPar(dados) {
   if (!dados || typeof dados !== "object" || Array.isArray(dados)) {
     throw erroTrava("O par ativo não pôde ser lido para conferir as áreas protegidas.");
   }
@@ -579,10 +583,11 @@ export function areasDoParAtivo(raiz) {
 }
 
 // Adquire a trava exclusiva do instalador em caminho distinto das rotinas e do Go.
-export function adquirirTravaInstalador(ctx, deps) {
+export function adquirirTravaInstalador(ctx, deps, parAdotado = null) {
   const raiz = ctx.raiz ?? "/";
   const arquivo = caminhoTrava(raiz);
   const diretorio = path.dirname(arquivo);
+  const sufixo = ctx.adocao ? `-${ctx.adocao.projeto}` : "";
   const areas = [
     ctx.caminhos.lockDir,
     ctx.caminhos.appDir,
@@ -591,9 +596,13 @@ export function adquirirTravaInstalador(ctx, deps) {
     ctx.caminhos.logDir,
     ctx.caminhos.backupDir,
     ctx.caminhos.controladorPrefixo,
-    path.join(raiz, "opt/frequenciapp-executor"),
-    path.join(raiz, "var/lib/frequenciapp-manutencao"),
-    ...areasDoParAtivo(raiz),
+    path.join(raiz, `opt/frequenciapp-executor${sufixo}`),
+    path.join(raiz, `var/lib/frequenciapp-manutencao${sufixo}`),
+    ...(ctx.adocao
+      ? parAdotado
+        ? areasDeclaradasNoPar(parAdotado.configuracao)
+        : []
+      : areasDoParAtivo(raiz)),
   ];
   for (const caminho of areas.filter(Boolean)) {
     let alvo = path.resolve(caminho);

@@ -164,8 +164,60 @@ export SERVIDOR_ALVO_CHAVE
 unset BACKUP_BANCO_VERIFICADO
 estado="$ESTADO_DIR/ultimo-backup.json"
 
+exigir_producao_legada_sem_cron_final() {
+  local codigo=0
+  # A agenda do projeto é de root. O formato e o catálogo históricos continuam
+  # na custódia do operador e não concedem nem revogam a escrita do produtor.
+  env -u NODE_OPTIONS -u NODE_PATH node --input-type=module - "$COMPOSE_PROJECT_NAME" "${OPS_ENV_FILE:-}" <<'NODE' || codigo=$?
+import fs from "node:fs";
+const [projeto, opsEnv] = process.argv.slice(2);
+if (!/^[a-z0-9][a-z0-9_-]*$/.test(projeto)) process.exit(0);
+for (const pasta of ["/etc", "/etc/cron.d"]) {
+  const info = fs.lstatSync(pasta, { throwIfNoEntry: false });
+  if (!info?.isDirectory() || info.uid !== 0 || (info.mode & 0o022)) process.exit(0);
+}
+// O link temporário pode coexistir com o nome final se a publicação for interrompida.
+const custodiado = (info) => info?.isFile() && info.uid === 0n &&
+  (info.mode & 0o7777n) === 0o644n && info.size <= 1048576n;
+const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+function lerCron(arquivo) {
+  const nome = fs.lstatSync(arquivo, { bigint: true, throwIfNoEntry: false });
+  if (!custodiado(nome)) return "";
+  const fd = fs.openSync(arquivo, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+  try {
+    const info = fs.fstatSync(fd, { bigint: true });
+    if (!custodiado(info) || nome.dev !== info.dev || nome.ino !== info.ino)
+      throw new Error("A agenda mudou durante a leitura.");
+    return fs.readFileSync(fd, "utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+const padrao = lerCron("/etc/cron.d/frequenciapp");
+// A agenda padrão anterior não declarava o projeto. O ops.env padrão já
+// carregado pelo Bash identifica essa instalação sem abrir a configuração Go.
+const projetoPadrao = /^COMPOSE_PROJECT_NAME=([a-z0-9][a-z0-9_-]*)$/m.exec(padrao)?.[1] ??
+  (opsEnv === "/etc/frequenciapp/ops.env" ? projeto : "frequenciapp");
+const aciona = (texto, base) => texto.split("\n").some((item) => {
+  const linha = /^(?:\S+ ){5}root umask 077 && "([^"]+)" (?:backup|atualizar automatico) >>"[^"]+" 2>&1$/;
+  return linha.exec(item.trim())?.[1] === `/opt/frequenciapp-executor${base}/atual/frequenciapp-manutencao`;
+});
+if ((projeto === projetoPadrao && aciona(padrao, "")) ||
+    (projeto.length <= 63 && aciona(lerCron(`/etc/cron.d/frequenciapp-${projeto}`), `-${projeto}`)))
+  process.exitCode = 4;
+NODE
+  case "$codigo" in
+    0) ;;
+    4) erro "O cron final do projeto está publicado; o produtor legado não pode gravar neste alvo." ;;
+    *) erro "Não foi possível conferir a agenda de backup deste projeto." ;;
+  esac
+}
+
 if [ "$sem_escrita" = false ]; then
   travar backup-banco 0
+  if [ "$verificar_somente" = false ] && [ "$BACKUP_MODO" = compose ]; then
+    exigir_producao_legada_sem_cron_final
+  fi
   # O inicializador cria e persiste ESTADO_DIR antes de BACKUP_BANCO_DIR:
   # este pode estar dentro do estado e não deve criá-lo implicitamente.
   exigir_ou_inicializar_formato_legado

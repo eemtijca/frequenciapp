@@ -370,14 +370,10 @@ function conferirReciboBackup(ctx, ambiente, somenteLeitura, produzido = null) {
 // Confere o último backup confirmado sem executar uma cópia nova.
 function exigirFormatoLegado(estadoDir) {
   if (formatoConfigurado(estadoDir) === "go") {
-    throw falha(
-      "E_BACKUP",
-      "A troca de canal legada não aceita conjunto Go nesta revisão; o produtor Go foi removido e não há fallback.",
-      {
-        dica: "Mantenha o formato legado até a nova CLI de manutenção.",
-        documentacao: "docs/instalador.md#backup",
-      },
-    );
+    throw falha("E_BACKUP", "A troca de canal legada não aceita conjuntos Go e não tem fallback.", {
+      dica: "Preserve o marcador de formato e não prossiga por essa entrada.",
+      documentacao: "docs/instalador.md#backup",
+    });
   }
 }
 

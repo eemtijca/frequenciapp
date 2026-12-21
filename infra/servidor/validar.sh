@@ -3,6 +3,18 @@
 set -Eeuo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+
+validar_proxy() {
+  docker compose version
+  env -u PROXY_TIPO -u PROXY_MODO -u PROXY_HOST_PORTA \
+    node --test "$REPO/tests/instalador/proxy-host.test.mjs"
+}
+
+if [ "${1:-}" = "--somente-compose" ]; then
+  validar_proxy
+  exit 0
+fi
+
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/frequenciapp-validar.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 
@@ -38,6 +50,8 @@ chmod 600 "$tmp/metricas-token"
 for script in "$REPO"/scripts/servidor/*.sh "$REPO"/backup-planilhas/*.sh; do
   bash -n "$script"
 done
+
+validar_proxy
 
 docker run --rm \
   -v "$REPO:/mnt" \
@@ -205,16 +219,13 @@ docker run --rm --user "$(id -u):$(id -g)" \
   prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06 \
   test rules /etc/prometheus/regras.test.yml
 
-# O blackbox não expande variáveis no YAML: a cópia temporária prova o domínio real.
-sed "s|__DOMINIO__|$DOMINIO|g" \
-  "$REPO/infra/observabilidade/blackbox/blackbox.yml" >"$tmp/blackbox.yml"
-chmod 644 "$tmp/blackbox.yml"
-
-docker run --rm --user "$(id -u):$(id -g)" \
-  -v "$tmp/blackbox.yml:/etc/blackbox_exporter/blackbox.yml:ro" \
-  --entrypoint /bin/blackbox_exporter \
+# O entrypoint renderiza Host e SNI separadamente, inclusive com porta pública alternativa.
+docker run --rm --network none --user "$(id -u):$(id -g)" \
+  -e DOMINIO -e PROXY_MODO=sistema -e PROXY_HTTPS_PORTA=8443 \
+  -v "$REPO/infra/observabilidade/blackbox:/etc/blackbox_exporter/config:ro" \
+  --entrypoint /bin/sh \
   prom/blackbox-exporter:v0.29.1@sha256:ea1c7aa3ef3f307cd03e85f34abb604478ccb90b567fc690da0cd9776da76b13 \
-  --config.check --config.file=/etc/blackbox_exporter/blackbox.yml
+  /etc/blackbox_exporter/config/entrypoint.sh --config.check --config.file=/tmp/blackbox.yml
 
 entrypoint_alertmanager="$REPO/infra/observabilidade/alertmanager/entrypoint.sh"
 grep -Fq 'smtp_auth_password_file: /tmp/alertmanager-smtp-password' "$entrypoint_alertmanager"

@@ -8,6 +8,11 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 carregar_ambiente
 
+if [ "${PROXY_MODO:-container}" != "container" ]; then
+  log "A renovação de certificados do proxy do host é externa ao FrequenciApp."
+  exit 0
+fi
+
 if [ "${PROXY_TIPO:-caddy}" != "nginx" ]; then
   log "O proxy não é Nginx; o Caddy renova os certificados sozinho."
   exit 0

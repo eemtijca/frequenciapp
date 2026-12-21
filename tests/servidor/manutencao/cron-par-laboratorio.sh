@@ -88,41 +88,8 @@ versao=$(readlink -- "$BASE_EXECUTOR/atual") || versao=''
   falhar 'A referência atual precisa identificar um executável da versão na fixture.'
 
 # Confira os comandos literalmente antes de o daemon interpretá-los.
-esperados=(
-  "umask 077 && \"$BIN\" backup >>\"$LOG\" 2>&1"
-  "\"$RAIZ/opt/frequenciapp/scripts/servidor/agenda.sh\" >>\"$LOG_SERVICO/agenda.log\" 2>&1"
-  "\"$RAIZ/opt/frequenciapp/scripts/servidor/backup-planilhas.sh\" >>\"$LOG_SERVICO/backup-planilhas.log\" 2>&1"
-  "\"$RAIZ/opt/frequenciapp/scripts/servidor/renovar-certificado.sh\" >>\"$LOG_SERVICO/certificado.log\" 2>&1"
-)
-if [[ $MODO == final ]]; then
-  esperados+=("umask 077 && \"$BIN\" atualizar automatico >>\"$LOG_ATUALIZAR\" 2>&1")
-fi
-vistos=()
-for _ in "${esperados[@]}"; do vistos+=(0); done
-regra='^([0-9]{1,2}|[*]) ([0-9]{1,2}|[*]) [*] [*] [*] root (.+)$'
-horario=''
-while IFS= read -r linha || [[ -n $linha ]]; do
-  case "$linha" in
-    ''|'#'*|'SHELL=/bin/bash'|"PATH=$PATH"|'MAILTO=""') continue ;;
-  esac
-  [[ $linha =~ $regra ]] || falhar 'Linha inesperada na agenda de laboratório.'
-  momento="${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
-  comando=${BASH_REMATCH[3]}
-  [[ $momento == "${horario:-$momento}" ]] || falhar 'Horários distintos na agenda.'
-  horario=$momento
-  encontrado=0
-  for indice in "${!esperados[@]}"; do
-    [[ $comando == "${esperados[indice]}" ]] || continue
-    [[ ${vistos[indice]} == 0 ]] || falhar 'Rotina duplicada na agenda.'
-    vistos[indice]=1
-    encontrado=1
-    break
-  done
-  [[ $encontrado == 1 ]] || falhar 'Comando não autorizado na agenda.'
-done <"$CRON"
-for visto in "${vistos[@]}"; do
-  [[ $visto == 1 ]] || falhar 'Uma rotina esperada não foi agendada.'
-done
+DIR_LAB="$(dirname "${BASH_SOURCE[0]}")"
+bash "$DIR_LAB/cron-par-validar.sh" "$RAIZ" "$MODO"
 for arquivo in "$LOG" "$LOG_SERVICO/"{agenda,backup-planilhas,certificado}.log "$RAIZ/daemon-cron.log"; do
   [[ ! -e $arquivo && ! -L $arquivo ]] || falhar 'A fixture precisa começar sem logs anteriores.'
 done

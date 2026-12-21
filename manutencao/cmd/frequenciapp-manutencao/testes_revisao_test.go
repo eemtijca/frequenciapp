@@ -322,7 +322,7 @@ func (executorVazio) Iniciar(context.Context, Comando) (Processo, error) { retur
 func TestCriarConjuntoFluxoVazioNaoPublica(t *testing.T) {
 	ambiente := criarAmbienteTeste(t)
 	var erros bytes.Buffer
-	_, err := criarConjunto(context.Background(), executorVazio{}, ambiente.CFG, &erros)
+	_, err := criarConjunto(context.Background(), executorVazio{}, ambiente.CFG, nil, &erros)
 	f := exigirFalhaTeste(t, err, codigoOperacional)
 	if f.motivo != "falha_cifra" {
 		t.Fatalf("motivo: %s", f.motivo)

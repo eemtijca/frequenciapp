@@ -110,7 +110,7 @@ function gerarSnapshot(p, operacao, atualizarControlador = true) {
   sincronizar(base);
   const membros = json(`${p.snapshot}/manifesto.json`),
     manifesto = {};
-  // O controlador e o validador que fornece seus novos exports vêm juntos.
+  // A CLI, o validador e o resolvedor de proxy evoluem juntos.
   // Os demais scripts operacionais continuam fixados pelo snapshot adotado.
   const atualizados = new Map();
   if (atualizarControlador) {
@@ -131,6 +131,10 @@ function gerarSnapshot(p, operacao, atualizarControlador = true) {
     atualizados.set(
       "scripts/servidor/backup-compat.mjs",
       `${path.dirname(aqui)}/backup-compat.mjs`,
+    );
+    atualizados.set(
+      "scripts/servidor/proxy-compose.mjs",
+      `${path.dirname(aqui)}/proxy-compose.mjs`,
     );
   }
   for (const nome of new Set([...Object.keys(membros), ...atualizados.keys()])) {
@@ -154,6 +158,7 @@ function gerarSnapshot(p, operacao, atualizarControlador = true) {
         "--input-type=module",
         "-e",
         [
+          "await import(process.env.FA_CLI_URL);",
           "const cron = await import(process.env.FA_CRON_URL);",
           "const compat = await import(process.env.FA_COMPAT_URL);",
           'if (typeof cron.gerarRotinas !== "function" || typeof compat.formatoConfigurado !== "function") process.exit(1);',
@@ -163,6 +168,7 @@ function gerarSnapshot(p, operacao, atualizarControlador = true) {
         encoding: "utf8",
         env: {
           ...process.env,
+          FA_CLI_URL: pathToFileURL(`${snapshot}/scripts/servidor/controlador/cli.mjs`).href,
           FA_CRON_URL: pathToFileURL(`${snapshot}/scripts/servidor/controlador/cron.mjs`).href,
           FA_COMPAT_URL: pathToFileURL(`${snapshot}/scripts/servidor/backup-compat.mjs`).href,
         },

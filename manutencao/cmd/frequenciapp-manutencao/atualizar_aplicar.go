@@ -514,7 +514,10 @@ func (c *config) aguardarTarefaMigracao(ctx context.Context, ex Executor, nome s
 	}
 }
 
-func executarBackupAtualizacao(ctx context.Context, ex Executor, cfg *config, erros io.Writer) (*backupTransacao, error) {
+func executarBackupAtualizacao(ctx context.Context, ex Executor, cfg *config, montado *diretorioBackupMontado, erros io.Writer) (*backupTransacao, error) {
+	if err := cfg.conferirBackupParaEfeito(ctx, ex, montado); err != nil {
+		return nil, err
+	}
 	if err := prepararDiretorioEstado(cfg); err != nil {
 		return nil, err
 	}
@@ -522,7 +525,7 @@ func executarBackupAtualizacao(ctx context.Context, ex Executor, cfg *config, er
 	if err != nil {
 		return nil, err
 	}
-	resp, err := criarConjunto(ctx, ex, cfg, erros)
+	resp, err := criarConjunto(ctx, ex, cfg, montado, erros)
 	if erroFinal := finalizarPendencia(err); erroFinal != nil {
 		return nil, erroFinal
 	}
@@ -536,7 +539,8 @@ func executarBackupAtualizacao(ctx context.Context, ex Executor, cfg *config, er
 	if err := validarNomeConjunto(conjunto); err != nil || !validarSha256(manifestoSha) {
 		return nil, novaFalha(codigoOperacional, "falha_operacional", "O backup pré-atualização não devolveu um conjunto verificável.")
 	}
-	manifestoAtual, bytesManifesto, err := lerManifesto(caminhoManifesto(cfg.DiretorioBackup, conjunto))
+	diretorio := montado.caminhoLocal(cfg.DiretorioBackup)
+	manifestoAtual, bytesManifesto, err := lerManifesto(caminhoManifesto(diretorio, conjunto))
 	if err != nil {
 		return nil, err
 	}
@@ -547,7 +551,7 @@ func executarBackupAtualizacao(ctx context.Context, ex Executor, cfg *config, er
 		return nil, err
 	}
 	for _, membro := range manifestoAtual.Membros {
-		if err := verificarMembroLocal(cfg.DiretorioBackup, membro); err != nil {
+		if err := verificarMembroLocal(diretorio, membro); err != nil {
 			return nil, err
 		}
 	}
@@ -897,7 +901,7 @@ func (a *aplicacaoAtualizacao) bloquear(motivo, mensagem string, erro error) (re
 	return resposta{}, f
 }
 
-func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, plano *planoAtualizacao, contexto *contextoAtualizacao, permitirMigracoes bool, erros io.Writer, origem string) (resposta, error) {
+func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, montado *diretorioBackupMontado, plano *planoAtualizacao, contexto *contextoAtualizacao, permitirMigracoes bool, erros io.Writer, origem string) (resposta, error) {
 	if plano.SemMudanca {
 		comando := "atualizar aplicar"
 		if origem == "automatico" {
@@ -943,10 +947,7 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 	if err != nil {
 		return resposta{}, err
 	}
-	if err := prepararDiretorioEstado(cfg); err != nil {
-		return resposta{}, err
-	}
-	backupInfo, err := executarBackupAtualizacao(ctx, ex, cfg, erros)
+	backupInfo, err := executarBackupAtualizacao(ctx, ex, cfg, montado, erros)
 	if err != nil {
 		return resposta{}, err
 	}
@@ -988,6 +989,9 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 	if len(plano.MigracoesNovas) > 0 {
 		reg.MigracaoTarefa = "frequenciapp-migrador-" + idTransacao
 	}
+	if err := cfg.conferirMontagemBackup(ctx, ex, montado); err != nil {
+		return resposta{}, err
+	}
 	caminhoJournal := caminhoTransacaoAtualizacao(cfg)
 	if err := gravarRegistroAtualizacao(caminhoJournal, reg, false); err != nil {
 		return resposta{}, err
@@ -1016,6 +1020,9 @@ func executarAplicacaoComTrava(ctx context.Context, ex Executor, cfg *config, pl
 		return aplicacao.semEfeito(comoFalha(err).motivo, "", err)
 	}
 	if err := conferirDestinoMigradorModelo(modeloAlvo, servicoApp, reg.DestinoMigrador); err != nil {
+		return aplicacao.semEfeito(comoFalha(err).motivo, "", err)
+	}
+	if err := cfg.conferirMontagemBackup(ctx, ex, montado); err != nil {
 		return aplicacao.semEfeito(comoFalha(err).motivo, "", err)
 	}
 
@@ -1253,6 +1260,11 @@ func comandoAtualizarAplicar(ctx context.Context, ex Executor, op *opcoes, entra
 	} else if op.planoHash != *planoInicial.PlanoHash {
 		return resposta{}, falhaComDica(codigoRecusa, "plano_desatualizado", "O plano apresentado mudou desde a leitura.", "Replaneje e revise o novo planoHash antes de aplicar.")
 	}
+	montado, err := cfg.abrirBackupParaEfeito(ctx, ex)
+	if err != nil {
+		return resposta{}, err
+	}
+	defer montado.fechar()
 	guarda, err := travar(cfg)
 	if err != nil {
 		return resposta{}, err
@@ -1279,5 +1291,5 @@ func comandoAtualizarAplicar(ctx context.Context, ex Executor, op *opcoes, entra
 		return resposta{}, falhaComDica(codigoRecusa, "plano_desatualizado", "O plano apresentado divergiu do plano resolvido sob a trava.", "Replaneje e revise o novo planoHash antes de aplicar.")
 	}
 	permitir = cfg.Atualizacao.PermitirMigracoes || op.permitirMigracoes
-	return executarAplicacaoComTrava(ctx, ex, cfg, &plano, contexto, permitir, erros, "manual")
+	return executarAplicacaoComTrava(ctx, ex, cfg, montado, &plano, contexto, permitir, erros, "manual")
 }

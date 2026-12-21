@@ -59,6 +59,24 @@ SERVIDOR_USUARIO="${SERVIDOR_USUARIO:-frequenciapp}"
 verificar_instalacao
 travar instalar-rotinas 0
 
+# A entrada direta não é a volta do instalador: só detém a trava legada.
+cron_destino="${CRON_DESTINO:-/etc/cron.d/frequenciapp}"
+logrotate_destino="${LOGROTATE_DESTINO:-/etc/logrotate.d/frequenciapp}"
+codigo_cron=0
+env -u NODE_OPTIONS -u NODE_PATH node --input-type=module - \
+  "$DIR/../instalador/passos/agendador.mjs" "$COMPOSE_PROJECT_NAME" "$OPS_ENV_FILE" \
+  "$ESTADO_DIR" "$cron_destino" "$logrotate_destino" <<'NODE' || codigo_cron=$?
+import { pathToFileURL } from "node:url";
+const [modulo, ...alvo] = process.argv.slice(2);
+const { cronProtegidoParaBash } = await import(pathToFileURL(modulo));
+if (cronProtegidoParaBash(...alvo)) process.exitCode = 4;
+NODE
+case "$codigo_cron" in
+  0) ;;
+  4) erro "Instalação com cron final protegido; use aplicar --estagio-cron transicao na volta. A agenda foi preservada." ;;
+  *) erro "A situação do cron é inconclusiva; a agenda foi preservada." ;;
+esac
+
 AGENDA_HABILITADA="${AGENDA_HABILITADA:-true}"
 BACKUP_HABILITADO="${BACKUP_HABILITADO:-true}"
 BACKUP_PLANILHAS_HABILITADO="${BACKUP_PLANILHAS_HABILITADO:-true}"
@@ -247,7 +265,7 @@ fi
 if [ "$ATUALIZAR_HABILITADO" = "true" ]; then
   linha_atualizar="$ATUALIZAR_HORARIO $SERVIDOR_USUARIO \"$APP_DIR/scripts/servidor/atualizar.sh\" --agendado >>\"$LOG_DIR/atualizacao.log\" 2>&1"
 fi
-if [ "${PROXY_TIPO:-caddy}" = "nginx" ] && [ "${TLS_MODO:-acme}" = "acme" ]; then
+if [ "${PROXY_MODO:-container}" = "container" ] && [ "${PROXY_TIPO:-caddy}" = "nginx" ] && [ "${TLS_MODO:-acme}" = "acme" ]; then
   linha_certbot="$CERTBOT_RENOVAR_HORARIO $SERVIDOR_USUARIO \"$APP_DIR/scripts/servidor/renovar-certificado.sh\" >>\"$LOG_DIR/certificado.log\" 2>&1"
 fi
 
@@ -269,10 +287,10 @@ sed \
   -e "s|@LINHA_CERTBOT@|$(escapar_sed "$linha_certbot")|g" \
   "$modelo" | grep -v '^$' >"$cron_tmp"
 
-install -m 644 -o root -g root "$cron_tmp" "${CRON_DESTINO:-/etc/cron.d/frequenciapp}"
+install -m 644 -o root -g root "$cron_tmp" "$cron_destino"
 rm -f "$cron_tmp"
 
-cat >"${LOGROTATE_DESTINO:-/etc/logrotate.d/frequenciapp}" <<EOF
+cat >"$logrotate_destino" <<EOF
 $LOG_DIR/*.log {
     weekly
     rotate 12
@@ -283,7 +301,7 @@ $LOG_DIR/*.log {
     copytruncate
 }
 EOF
-chmod 644 "${LOGROTATE_DESTINO:-/etc/logrotate.d/frequenciapp}"
+chmod 644 "$logrotate_destino"
 
 if [ "$formato_backup_atual" = "go" ]; then
   if [ -x /usr/bin/systemctl ]; then

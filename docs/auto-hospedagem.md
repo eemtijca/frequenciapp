@@ -59,6 +59,7 @@ O perfil simples é o padrão. Os demais são opt-in e não podem bloquear o cam
 compose.servidor.yml
 compose.servidor-caddy.yml
 compose.servidor-nginx.yml
+compose.servidor-proxy-host.yml
 compose.observabilidade.yml
 infra/servidor/
   Caddyfile
@@ -99,7 +100,7 @@ scripts/servidor/
   instalar-rotinas.sh
 ```
 
-A aplicação e o banco ficam sem portas publicadas. Apenas o proxy publica 80 e 443. Com a observabilidade ligada, a ponte do painel publica 9090 somente no loopback do host, pelas redes `interna` e `painel`, sem `publica`. O Prometheus, o node exporter, o blackbox exporter e o Alertmanager não publicam porta alguma, e nenhum outro serviço entra na rede `painel`.
+O banco não publica portas em nenhum modo. No padrão `container`, a aplicação também não publica portas e apenas o proxy publica as portas públicas. No modo `sistema`, a aplicação publica apenas no loopback, para o proxy do host. Com a observabilidade ligada, a ponte do painel publica 9090 somente no loopback, pelas redes `interna` e `painel`, sem `publica`. Nenhum outro serviço entra em `painel`.
 
 ## Preparar o servidor
 
@@ -135,6 +136,7 @@ Os arquivos de ambiente não entram no Git. O `app.env` contém `AUTH_SECRET`, c
 | `POSTGRES_USER`     | não         | Usuário do Compose                                                |
 | `POSTGRES_PASSWORD` | não         | Senha do Compose, apenas desenvolvimento                          |
 | `POSTGRES_DB`       | não         | Banco do Compose                                                  |
+| `POSTGRES_IMAGEM`   | não         | Pino da imagem do banco do Compose; padrão `postgres:17-alpine`   |
 | `MIGRAR_NA_PARTIDA` | não         | `true` no Compose, `false` em migração separada                   |
 | `COMMIT_SHA`        | não         | Revisão exibida em `/api/saude`                                   |
 | `METRICAS_TOKEN`    | não         | Token da coleta Prometheus; sem ele, `/api/metricas` responde 404 |
@@ -164,6 +166,8 @@ Com `COMPOSE_ARQUIVOS` definida, a lista é autoritativa. Com `OBSERVABILIDADE_H
 | Variável            | Padrão                                | Uso                                 |
 | ------------------- | ------------------------------------- | ----------------------------------- |
 | `PROXY_TIPO`        | `caddy`                               | `caddy` ou `nginx`                  |
+| `PROXY_MODO`        | `container`                           | `container` ou `sistema`            |
+| `PROXY_HOST_PORTA`  | sem padrão                            | Porta de loopback, só em `sistema`  |
 | `TLS_MODO`          | `acme`                                | `acme` ou `interno`                 |
 | `DOMINIO`           | vazio                                 | Nome público, interno ou IPv4       |
 | `ACME_EMAIL`        | vazio                                 | Contato da autoridade certificadora |
@@ -183,7 +187,7 @@ Com `COMPOSE_ARQUIVOS` definida, a lista é autoritativa. Com `OBSERVABILIDADE_H
 | `COMPOSE_ARQUIVOS`                  | arquivos de referência                 | Lista separada por `:`. Com a observabilidade ligada, incluir o overlay. |
 | `SERVIDOR_SERVICO_APP`              | `app`                                  | Serviço da aplicação                                                     |
 | `SERVIDOR_SERVICO_DB`               | `db`                                   | Serviço do banco                                                         |
-| `SERVIDOR_SERVICO_PROXY`            | `caddy` ou `nginx`                     | Serviço do proxy                                                         |
+| `SERVIDOR_SERVICO_PROXY`            | `caddy` ou `nginx`                     | Serviço do proxy, só no modo `container`                                 |
 | `SERVIDOR_SERVICO_BACKUP_PLANILHAS` | `backup-planilhas`                     | Serviço opcional de backup de planilhas                                  |
 
 ### Backup e atualização
@@ -295,21 +299,110 @@ As duas pilhas:
 - mantêm HSTS e CSP vindos da aplicação;
 - usam logs com rotação do Docker.
 
-Não execute Caddy e Nginx ao mesmo tempo. `PROXY_TIPO` escolhe uma sobreposição.
+Não publique Caddy e Nginx em contêiner nas mesmas portas. No modo `container`, `PROXY_TIPO` escolhe uma sobreposição. No modo `sistema`, o tipo identifica o proxy externo à pilha.
+
+## Proxy do host
+
+O modo `sistema` usa um Caddy ou Nginx operado fora do Compose, no mesmo host Linux. É uma escolha explícita e independe do perfil de instalação. O instalador apenas observa as escutas: um proxy reconhecido pode motivar uma recomendação; porta ocupada por terceiro, mais de um candidato ou dono não confirmado bloqueia o uso conflitante. O instalador não comprova a autoridade sobre o domínio, não altera a configuração do proxy nativo, não inicia o serviço e não agenda sua renovação. A ausência ou queda do proxy não seleciona outro modo.
+
+Para planejar com Nginx do host, por exemplo, somar as opções de proxy às demais flags da instalação:
+
+```bash
+./instalar.sh planejar --dominio frequencia.example.org \
+  --proxy nginx --proxy-modo sistema --proxy-host-porta 18080
+```
+
+Escolher uma porta TCP livre, distinta das portas públicas e da do painel. `18080` serve apenas de exemplo. Para configuração manual, declarar as escolhas no `ops.env`:
+
+```dotenv
+DOMINIO=frequencia.example.org
+PROXY_TIPO=nginx
+PROXY_MODO=sistema
+PROXY_HOST_PORTA=18080
+```
+
+Em `COMPOSE_ARQUIVOS` explícita, usar `compose.yml:compose.servidor.yml:compose.servidor-proxy-host.yml` nessa ordem, seguida dos overlays opcionais já usados. Não incluir `compose.servidor-caddy.yml` nem `compose.servidor-nginx.yml`. Sem lista explícita, o lançador escolhe a mesma base pelo modo. A sobreposição publica somente `127.0.0.1:PROXY_HOST_PORTA` para `app:3000`; não conecta o proxy do host às redes Docker. O instalador e `scripts/servidor/compose.sh up` exigem Docker Engine local 28 ou superior antes de subir. A prévia e `config --quiet` não atestam a versão nem o daemon. Não encaminhe a porta do app no firewall, proxy adicional ou CDN.
+
+O instalador também fixa o daemon local na [instalação limpa com cron final](instalador.md#instalação-limpa-com-cron-final), inclusive com proxy em contêiner e na retomada. Os arquivos de ambiente não podem redirecionar o cliente ou trocar o daemon entre o inventário, a subida, o banco, as migrações e a saúde.
+
+Antes de subir, rodar `scripts/servidor/compose.sh config --quiet`. Para uma instalação existente, mudança de borda é uma operação separada, não uma reaplicação do instalador. Comparar `scripts/servidor/compose.sh config --hash db` nas duas composições e com a label `com.docker.compose.config-hash` do contêiner de banco em execução. Manter o mesmo projeto, volume, mounts, ambiente e imagem do banco. O banco existente precisa estar em estado `running`, saudável e com o hash esperado; o instalador não despausa, inicia nem recria o banco para fazer a comparação passar. `POSTGRES_IMAGEM` pode preservar o pino já usado, sem mudar outros campos. Se o hash divergir, interromper e investigar; não recriar ou restaurar o banco para fazer a comparação passar. Não usar `down`, `--remove-orphans` ou uma subida da pilha inteira para trocar a borda de uma instalação existente.
+
+### Vhost Caddy
+
+Adicionar só o vhost do aplicativo a uma configuração administrada pelo responsável pelo proxy. Substituir domínio e porta pelos mesmos do `ops.env`. O Caddy gerencia o HTTPS conforme a política já aprovada no host. Para CA interna, configurar a confiança dos clientes e da sonda.
+
+```caddyfile
+frequencia.example.org {
+    @metricas path /api/metricas /api/metricas/*
+    respond @metricas 404
+
+    reverse_proxy 127.0.0.1:18080 {
+        header_up Host {http.request.hostport}
+        header_up X-Forwarded-Host {http.request.hostport}
+        header_up X-Forwarded-Proto https
+        header_up X-Forwarded-For {remote_host}
+    }
+}
+```
+
+### Vhost Nginx
+
+Usar arquivos de certificado e chave sob custódia do serviço Nginx, fora do checkout. Adaptar a escuta HTTP à política de renovação do host; o exemplo só redireciona para HTTPS e pressupõe certificado já emitido.
+
+```nginx
+server {
+    listen 80;
+    server_name frequencia.example.org;
+    return 308 https://frequencia.example.org$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name frequencia.example.org;
+    ssl_certificate /caminho/tls/frequencia/fullchain.pem;
+    ssl_certificate_key /caminho/tls/frequencia/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    location = /api/metricas { return 404; }
+    location ^~ /api/metricas/ { return 404; }
+
+    location / {
+        proxy_pass http://127.0.0.1:18080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $remote_addr;
+    }
+}
+```
+
+Os exemplos pressupõem que o proxy é a borda direta. Não confiar em `X-Forwarded-*` fornecidos pelo cliente. Quando houver CDN ou balanceador anterior, confiar apenas nos endereços e cabeçalhos do intermediário autenticado, sem expor o backend e sem remover o bloqueio de métricas.
+
+Após a validação da configuração pelo binário nativo e uma recarga autorizada, conferir o bind local e a saúde, e testar de outra máquina o domínio com TLS verificado. Para isolar o IP da borda sem perder o SNI, substituir o endereço reservado `192.0.2.10` pelo IP autorizado e preservar o nome na URL:
+
+```bash
+curl --noproxy '*' --resolve frequencia.example.org:443:192.0.2.10 \
+  -fsS https://frequencia.example.org/api/saude
+curl --noproxy '*' --resolve frequencia.example.org:443:192.0.2.10 \
+  -sS -o /dev/null -w '%{http_code}\n' https://frequencia.example.org/api/metricas
+```
+
+Esperam-se saúde `200` no domínio correto e métricas públicas `404` sem chegar ao app. Com CA privada, usar `--cacert` com a raiz confiável, sem desabilitar a validação. A prova com `--resolve` não verifica o DNS público; conferir também a URL normal no cliente externo. Para validar a sonda e a coleta autenticada da rede interna, seguir [Observabilidade](observabilidade.md#proxy-reverso-gerenciado-fora-do-projeto).
 
 ## Proxy reverso externo
 
-O guia padrão usa Caddy ou Nginx deste projeto. Quando o TLS e o roteamento ficam em um proxy gerenciado, uma CDN ou um balanceador fora do projeto, a pilha continua válida, mas a sonda e o bloqueio de `/api/metricas` mudam de responsável. O detalhamento do contrato está em [observabilidade.md](observabilidade.md#proxy-reverso-gerenciado-fora-do-projeto).
+O guia padrão usa Caddy ou Nginx deste projeto. Quando o TLS e o roteamento ficam em um proxy do host, uma CDN ou um balanceador fora do projeto, a sonda e o bloqueio de `/api/metricas` mudam de responsável. `sistema` é o modo para um proxy no mesmo host; ele não torna o backend alcançável de outra máquina. O detalhamento está em [observabilidade.md](observabilidade.md#proxy-reverso-gerenciado-fora-do-projeto).
 
 ### Ajustar a sonda
 
 O alvo `https://proxy:443/api/saude` é específico da receita Compose, na qual o proxy do projeto ocupa o alias `proxy` na rede `publica`. Com proxy externo:
 
-1. Trocar o alvo em `infra/observabilidade/prometheus/prometheus.yml` por um hostname ou IP alcançável pela rede `publica` do blackbox exporter. O caminho continua `/api/saude`.
-2. Manter `headers.Host` e `tls_config.server_name` iguais ao domínio público, mesmo quando o alvo for um IP.
-3. Apontar `tls_config.ca_file` para a CA que emitiu o certificado do proxy. Com CA pública, manter o conjunto de CAs do sistema. Nunca desativar a validação TLS.
+1. No modo `sistema`, o alvo padrão já é `https://DOMINIO/api/saude`, com `PROXY_HTTPS_PORTA` quando diferente de 443. Se o caminho de rede exigir destino diferente, usar uma cópia de `prometheus.yml` em `PROMETHEUS_CONFIG` e definir um hostname ou IP alcançável pela rede `publica` do exporter. O caminho continua `/api/saude`.
+2. Manter a autoridade pública em `headers.Host`: domínio e, se diferente de 443, porta HTTPS pública. Em `tls_config.server_name`, usar só o domínio. Ambos permanecem os mesmos quando o alvo for um IP.
+3. Com CA privada, montar `BLACKBOX_CONFIG_DIR` com a configuração e a raiz, e apontar `tls_config.ca_file` para a cópia montada. Com CA pública, manter o conjunto de CAs do sistema. Nunca desativar a validação TLS.
 4. Recriar o blackbox exporter e o Prometheus, porque os arquivos são montados na partida.
-5. Conferir `probe_success{job="blackbox"}` e `probe_ssl_earliest_cert_expiry` em `/targets`.
+5. Conferir o alvo `blackbox` em `/targets` e consultar `probe_success{job="blackbox"}` e `probe_ssl_earliest_cert_expiry` no Prometheus. A coleta do exporter e o sucesso da sonda são verificações distintas.
 
 O arquivo do repositório é uma referência. A configuração aplicada ao proxy gerenciado não é versionada aqui e precisa ser conferida no painel ou no repositório do provedor.
 
@@ -329,13 +422,14 @@ O resultado precisa ser `404`. Conferir também na configuração efetiva do pro
 2. Conferir o certificado com SNI e CA corretos, sem `-k`:
 
    ```bash
-   openssl s_client -connect proxy.exemplo.br:443 -servername frequencia.exemplo.br \
-     -CAfile /etc/frequenciapp/ca-interna.pem </dev/null
+   openssl s_client -connect proxy.example.org:443 -servername frequencia.example.org \
+     -verify_hostname frequencia.example.org -verify_return_error \
+     -CAfile /caminho/ca-interna.pem </dev/null
    ```
 
 3. Confirmar a saúde do domínio com `Host` e SNI iguais ao domínio. O resultado esperado é `200` em `/api/saude`.
 4. Confirmar o bloqueio de `/api/metricas` no proxy efetivo e que a rota não chega ao backend.
-5. Confirmar o backend privado e autenticado: a aplicação não publica porta, a coleta sem token responde `401` ou `404` e a coleta com `METRICAS_TOKEN` responde `200`.
+5. Confirmar o backend privado e autenticado: aplicação sem publicação ou restrita ao loopback no modo `sistema`; coleta interna sem token responde `401` ou `404`; coleta com `METRICAS_TOKEN` responde `200`.
 6. Registrar a evidência da configuração do proxy, sem token, sem dado de aluno e sem caminho de host.
 
 O ensaio sintético do repositório reproduz esse roteiro com um proxy separado, vhosts sintéticos e uma CA de fixture:
@@ -359,10 +453,10 @@ Ele prova o padrão, não a configuração do provedor. Nenhuma porta é publica
 
 Para voltar ao Caddy ou ao Nginx deste projeto:
 
-1. Definir `PROXY_TIPO=caddy` ou `PROXY_TIPO=nginx` no `ops.env`.
+1. Preparar `PROXY_MODO=container` e `PROXY_TIPO=caddy` ou `PROXY_TIPO=nginx` no `ops.env`. Retirar `PROXY_HOST_PORTA` e substituir a camada do host pela camada do tipo escolhido na lista explícita, quando houver.
 2. Remover o proxy externo da frente do domínio ou manter apenas o encaminhamento de TCP para as portas 80 e 443 do host, sem duplicar TLS e sem deixar dois proxies terminando TLS ao mesmo tempo.
-3. Restaurar o alvo `https://proxy:443/api/saude` em `prometheus.yml`, com `Host` e `server_name` iguais ao `DOMINIO`. Remover `ca_file` quando a CA voltar a ser pública.
-4. Recriar a pilha e conferir `/api/saude`, `/api/metricas` público com `404`, o painel no loopback e os alvos em `/targets`.
+3. Restaurar o alvo `https://proxy:443/api/saude`, com `Host` e `server_name` iguais ao `DOMINIO`, e retirar os overrides de observabilidade que não forem mais necessários. Manter `ca_file` apenas se a cadeia efetiva exigir CA privada.
+4. Em operação autorizada, reconciliar somente o backend, o proxy e as sondas. Não reiniciar o banco. Conferir `/api/saude`, `/api/metricas` público com `404`, o painel no loopback e os alvos em `/targets`.
 5. No perfil com controlador adotado, tratar a troca como mudança de topologia e executar a readoção revisada descrita em [controlador-manutencao.md](controlador-manutencao.md#observabilidade).
 
 ### O que informar ao pedir ajuda

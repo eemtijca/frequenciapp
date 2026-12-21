@@ -74,7 +74,11 @@ export function gerarRotinas(p, e = lerAmbiente(p)) {
     "atualizar --agendado",
     "atualizacao",
   );
-  if (e.PROXY_TIPO === "nginx" && (e.TLS_MODO ?? "acme") === "acme")
+  if (
+    (e.PROXY_MODO || "container") === "container" &&
+    e.PROXY_TIPO === "nginx" &&
+    (e.TLS_MODO ?? "acme") === "acme"
+  )
     linhas.push(
       `${horario("CERTBOT_RENOVAR_HORARIO", "15 2 * * *")} root ${entrada} renovar-certificado >>${p.logs}/certificado.log 2>&1`,
     );

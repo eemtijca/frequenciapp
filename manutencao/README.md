@@ -111,6 +111,11 @@ Campos principais:
   as guardas do restore. Configure um papel dedicado com `CREATEDB` e acesso
   ao banco de controle `postgres`, sem `CONNECT` efetivo no `nomeBanco`.
 - `diretorioBackup`: diretório privado dos conjuntos, manifestos e checksums.
+- `montagemBackup` (opcional): objeto com `diretorio` (ponto de montagem
+  absoluto, canônico e diferente da raiz) e `uuid` (UUID do sistema de arquivos
+  como informado por `findmnt`, não `PARTUUID`). `diretorioBackup` precisa
+  estar nesse ponto ou abaixo dele, na mesma montagem. Se a chave não for
+  informada, o comportamento anterior é mantido.
 - `diretorioEstado`: diretório privado das confirmações remotas e do estado da
   atualização (`atualizacao-preparado.json`, journal, estado bloqueado,
   qualificações e pendência de retenção). Esta chave separa o estado do
@@ -233,6 +238,13 @@ backup e a remove ao final. O último candidato preparado fica em
 `<diretorioEstado>/atualizacao-preparado.json` com modo `0600`; o código `3`
 indica trava ocupada e a repetição é idempotente. Preparar não sobe serviço,
 não migra banco, não troca `atual` e não altera o cron.
+
+Com `montagemBackup`, o preparo manual confere a montagem e a reserva de
+espaço no descritor do diretório de backup antes do `fetch` e reconfere ambas
+antes de preparar as imagens. Se a primeira conferência recusar, o comando
+não faz `fetch`, build ou pull e não grava um candidato; pode existir o
+arquivo usado para a trava comum. O preparo não gera um conjunto de backup.
+Essa guarda não se aplica a `atualizar plano` nem ao preparo sem `montagemBackup`.
 
 `atualizar qualificar` exige o candidato preparado e as migrações conhecidas;
 sem isso, recusa com código `4` e não constrói nem baixa a imagem candidata,
@@ -491,10 +503,10 @@ local. Não consulta a rede nem relê dumps.
 
 As contagens e a tabela-testemunha desta versão cobrem apenas o schema
 `public`; suporte multischema não faz parte deste formato. Se a publicação ou a
-releitura remota falhar, o comando retorna código `1`, preserva o conjunto
-local exato e informa que apenas a etapa remota falhou. A confirmação só é
-gravada depois da releitura do manifesto; nunca há confirmação de um conjunto
-incompleto.
+releitura remota falhar, o comando retorna código não zero (`1` para falhas do
+transporte), preserva o conjunto local exato e informa que apenas a etapa remota
+falhou. A confirmação só é gravada depois da releitura do manifesto; nunca há
+confirmação de um conjunto incompleto.
 
 Em uma falha remota, `dados.faseRemota` distingue `antes_do_manifesto`,
 `publicacao_incerta` e `manifesto_relido`. Sem releitura comprovada, preserve o
@@ -504,8 +516,47 @@ relê e registra o mesmo conjunto. Nenhum desses comandos republica um manifesto
 ausente. A hierarquia do estado e a evidência local são sincronizadas antes
 do primeiro envio.
 
+Nesse retorno não zero, `dados.copiaLocal: true`, `dados.etapaRemota: falhou`,
+`conjunto`, `manifestoSha256` e `membros` identificam a publicação local
+preservada; não são uma confirmação remota. Executores anteriores não
+incluíam `membros` nesse retorno: `verificar --conjunto` pode completar a
+prova local se o ID e o hash do manifesto forem os devolvidos pelo produtor.
+Um retorno `estado_incerto` ou uma publicação parcial sem essa prova não
+autoriza selecionar no inventário.
+
+Na instalação limpa com executor, o instalador preserva em
+`diretorioEstado/backup-inicial.json` a referência ao ID e aos dois hashes.
+Retomar não gera novo dump: verifica o mesmo conjunto local e, se houver
+destino remoto, exige também releitura e confirmação registrada do mesmo
+conjunto e destino antes do cron. A releitura não grava a confirmação; se
+o espelho corresponder, o operador pode usar `confirmar-remoto` para registrá-la.
+Se a interrupção ocorreu antes de haver referência durável, o marcador Go
+sem recibo continua bloqueando a retomada automática. A pendência identifica
+a tentativa no banco, não o conjunto que ela teria produzido.
+
 `backup --simular` valida a configuração, o Compose e uma consulta de leitura
-ao banco, sem criar diretório, trava, parcial ou conjunto.
+ao banco, sem criar diretório, trava, parcial ou conjunto. Com `montagemBackup`,
+também recusa montagem ausente ou sobreposta, UUID divergente ou não verificado,
+destino em outra montagem, sistema de arquivos somente leitura ou sem a
+reserva de espaço. A consulta usa `/usr/bin/findmnt` e `/proc` no namespace
+em que a CLI roda; falha na consulta também impede a operação.
+
+O backup direto, o de recuperação e o pré-atualização usam a mesma guarda.
+Com a guarda, a CLI mede os blocos disponíveis ao usuário (`fstatfs`, no
+descritor conferido) antes dos efeitos e reconfere antes de gravar o parcial.
+Aplica a reserva existente `BACKUP_ESPACO_MINIMO_MB` lida dos env-files do
+par (`ops.env` prevalece sobre `app.env`, padrão 512 MiB). Essa medida não
+estima o tamanho do dump nem reserva espaço contra outras escritas. Sem a
+guarda, o comportamento anterior é mantido.
+
+O produtor fixa o diretório aberto para o dump, o checksum, o manifesto e a
+limpeza. As cópias do rclone herdam o descritor em vez de reabrir o caminho
+configurado. O caminho é reconferido antes e depois da publicação local e
+antes de cada envio e da confirmação. A atualização manual ou automática
+confere o mesmo ID de montagem e o mesmo diretório (dispositivo e inode)
+usado pelo backup antes de gravar o journal e antes de alterar a aplicação.
+A guarda não mantém o disco disponível depois da operação: uma desmontagem
+ou falha física ainda pode tornar indisponível um conjunto gravado ali.
 
 ## Verificação
 

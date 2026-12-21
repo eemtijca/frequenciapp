@@ -149,14 +149,15 @@ test("baixa recibo, dump e ambiente, confere o checksum e imprime o caminho", ()
 test("formato Go bloqueia o download legado antes de qualquer transporte", () => {
   const f = fixture();
   try {
-    fs.writeFileSync(
-      path.join(f.estado, "formato-backup.json"),
-      JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n",
-      { mode: 0o600 },
-    );
+    const marcador = path.join(f.estado, "formato-backup.json");
+    const bytes = JSON.stringify({ versao: 1, formato: "go", binario: "/bin/true" }) + "\n";
+    fs.writeFileSync(marcador, bytes, { mode: 0o600 });
     const resultado = f.executar(["--destino", f.destino]);
     assert.notEqual(resultado.status, 0);
     assert.match(resultado.stderr, /não aceitam conjuntos Go/);
+    assert.match(resultado.stderr, /executor Go/);
+    assert.doesNotMatch(resultado.stderr, /produtor Go foi removido|mantenha o formato legado/i);
+    assert.equal(fs.readFileSync(marcador, "utf8"), bytes);
     assert.equal(fs.existsSync(f.log), false);
   } finally {
     fs.rmSync(f.tmp, { recursive: true, force: true });

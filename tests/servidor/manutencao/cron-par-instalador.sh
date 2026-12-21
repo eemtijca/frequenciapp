@@ -173,6 +173,8 @@ done
 cp "$RAIZ_REPO/scripts/servidor/ambiente-seguro.mjs" \
   "$RAIZ_HOST/opt/frequenciapp/scripts/servidor/ambiente-seguro.mjs"
 chmod 644 "$RAIZ_HOST/opt/frequenciapp/scripts/servidor/ambiente-seguro.mjs"
+install -m 755 "$RAIZ_REPO/scripts/servidor/backup-banco.sh" \
+  "$RAIZ_HOST/opt/frequenciapp/scripts/servidor/backup-banco.sh"
 
 docker compose --project-name "$PROJ" --project-directory "$RAIZ_HOST/opt/frequenciapp" \
   --env-file "$RAIZ_HOST/etc/frequenciapp/app.env" \
@@ -469,6 +471,7 @@ BWRAP_BUILD=(
   --setenv TMPDIR "$BUILD_TMP"
   --setenv INSTALADOR_RAIZ "$RAIZ_NS"
   --setenv INSTALADOR_NODE /usr/local/bin/node
+  --setenv COMPOSE_PROJECT_NAME "$PROJ"
 )
 
 if ! bwrap "${BWRAP_BUILD[@]}" /bin/bash /src/instalar.sh executor \
@@ -508,6 +511,7 @@ BWRAP_LAB=(
   --setenv HOME "$RAIZ_NS"
   --setenv TMPDIR /tmp
   --setenv CRON_FUSO_SISTEMA UTC
+  --setenv COMPOSE_PROJECT_NAME "$PROJ"
 )
 
 if ! bwrap "${BWRAP_LAB[@]}" /usr/local/bin/node \
@@ -622,6 +626,7 @@ printf '%s\n' '== Agenda final com raiz / e custódia da instalação =='
 RAIZ_ROOT="$BASE/raiz-root"
 mkdir -p "$RAIZ_ROOT"
 cp -a "$RAIZ_HOST/etc" "$RAIZ_HOST/opt" "$RAIZ_HOST/var" "$RAIZ_ROOT/"
+chmod 755 "$RAIZ_ROOT/etc/cron.d"
 chmod 775 "$RAIZ_ROOT/var/log"
 for arquivo in "$RAIZ_ROOT/etc/frequenciapp/app.env" \
   "$RAIZ_ROOT/etc/frequenciapp/ops.env" \
@@ -664,6 +669,7 @@ BWRAP_RAIZ=(
   --setenv HOME /tmp
   --setenv TMPDIR /tmp
   --setenv FREQUENCIAPP_ENSAIO_RAIZ 1
+  --setenv COMPOSE_PROJECT_NAME "$PROJ"
 )
 if ! bwrap "${BWRAP_RAIZ[@]}" /usr/local/bin/node \
   /src/tests/servidor/manutencao/cron-raiz.mjs >"$BASE/agenda-raiz.json"; then

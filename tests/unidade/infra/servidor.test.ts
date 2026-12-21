@@ -345,15 +345,18 @@ describe("servidor auto-hospedado", () => {
     expect(blocoBlackbox).toContain("cap_drop:\n      - ALL");
     expect(blocoBlackbox).toContain("no-new-privileges:true");
     expect(blocoBlackbox).toContain("DOMINIO: ${DOMINIO:?");
+    expect(blocoBlackbox).toContain("PROXY_MODO: ${PROXY_MODO:-container}");
+    expect(blocoBlackbox).toContain("PROXY_HTTPS_PORTA: ${PROXY_HTTPS_PORTA:-443}");
 
     expect(blackbox).toContain("https_2xx:");
     expect(blackbox).toContain("prober: http");
     expect(blackbox).toContain("timeout: 5s");
     expect(blackbox).toContain("valid_status_codes: [200]");
     expect(blackbox).toContain("preferred_ip_protocol: ip4");
-    expect(blackbox).toContain("Host: __DOMINIO__");
+    expect(blackbox).toContain('Host: "__HOST_HTTP__"');
     expect(blackbox).toContain("server_name: __DOMINIO__");
     expect(blackbox).toContain("# ca_file:");
+    expect(entrypoint).toContain("__HOST_HTTP__");
     expect(entrypoint).toContain("__DOMINIO__");
     expect(entrypoint).toContain("$DOMINIO");
     expect(entrypoint).toContain("/tmp/blackbox.yml");
@@ -589,12 +592,13 @@ describe("servidor auto-hospedado", () => {
     expect(validar).toContain("infra/observabilidade/blackbox/entrypoint.sh");
     expect(validar).toContain("infra/observabilidade/alertmanager/entrypoint.sh");
     expect(validar).toContain("--profile alertas");
-    expect(validar).toContain('sed "s|__DOMINIO__|$DOMINIO|g"');
-    expect(validar).toContain('chmod 644 "$tmp/blackbox.yml"');
+    expect(validar).toContain("-e DOMINIO -e PROXY_MODO=sistema -e PROXY_HTTPS_PORTA=8443");
     expect(validar).toContain(
       "prom/blackbox-exporter:v0.29.1@sha256:ea1c7aa3ef3f307cd03e85f34abb604478ccb90b567fc690da0cd9776da76b13",
     );
-    expect(validar).toContain("--config.check --config.file=/etc/blackbox_exporter/blackbox.yml");
+    expect(validar).toContain(
+      "/etc/blackbox_exporter/config/entrypoint.sh --config.check --config.file=/tmp/blackbox.yml",
+    );
     expect(validar).toContain("--entrypoint /bin/amtool");
     expect(validar).toContain("check-config /etc/alertmanager/alertmanager.yml");
     expect(validar).toContain(

@@ -91,7 +91,7 @@ jobs:
           git archive --format=tar HEAD scripts/servidor scripts/instalador backup-planilhas \
             tests/servidor/controlador tests/instalador infra/servidor \
             docker/app/migrar.mjs src/infra/schema-postgres.mjs package.json instalar.sh .env.example \
-            compose.yml compose.servidor.yml compose.servidor-caddy.yml \
+            compose.yml compose.servidor.yml compose.servidor-caddy.yml compose.servidor-proxy-host.yml \
             compose.servidor-nginx.yml compose.observabilidade.yml | tar -x -C "$contexto"
           docker build --network default \
             -f "$contexto/tests/servidor/controlador/Dockerfile" \
@@ -131,7 +131,7 @@ jobs:
           git archive --format=tar HEAD scripts/servidor scripts/instalador backup-planilhas \
             tests/servidor/controlador tests/instalador infra/servidor \
             docker/app/migrar.mjs src/infra/schema-postgres.mjs package.json instalar.sh .env.example \
-            compose.yml compose.servidor.yml compose.servidor-caddy.yml \
+            compose.yml compose.servidor.yml compose.servidor-caddy.yml compose.servidor-proxy-host.yml \
             compose.servidor-nginx.yml compose.observabilidade.yml | tar -x -C "$contexto"
           docker build --network default \
             -f "$contexto/tests/servidor/controlador/Dockerfile" \
@@ -159,8 +159,9 @@ jobs:
           --pids-limit 512 --memory 2g --cpus 2
           --tmpfs /scratch:rw,nosuid,nodev,exec,size=4g,mode=1777
           --tmpfs /tmp:rw,nosuid,nodev,exec,size=256m,mode=1777
+          --tmpfs /etc/cron.d:rw,nosuid,nodev,noexec,size=8m,mode=0755
           "frequenciapp-controlador-teste:${{ github.run_id }}-${{ github.run_attempt }}"
-          bash -c 'umask 022; exec node --test --test-reporter=tap --test-concurrency=1 tests/instalador/administrativo/*.test.mjs'
+          bash -c 'umask 022; exec node --test --test-reporter=tap --test-concurrency=1 tests/instalador/administrativo/*.test.mjs tests/instalador/adocao-produtor-legado.test.mjs'
 
   matriz:
     name: Matriz Docker de plano
