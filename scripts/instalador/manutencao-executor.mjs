@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
   identidadeDaConexao,
   identificadorPostgres,
@@ -19,6 +20,7 @@ import {
 } from "../servidor/proxy-compose.mjs";
 import { reconferirAutoridadeAdocao } from "./adocao-manutencao.mjs";
 import { sincronizarDiretorio } from "./estado.mjs";
+import { conferirLeituraObservabilidade } from "./observabilidade.mjs";
 import { ErroInstalador } from "./json.mjs";
 import { acao, executarEtapa, falha, lerEnv, sha256Arquivo, sobRaiz } from "./passos/contexto.mjs";
 
@@ -1040,7 +1042,74 @@ function conferirPoliticaRemota(ctx, env, remoto, arquivoRclone, { agendado = fa
   }
 }
 
-export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
+function exigirLeituraObservabilidade(ctx, ambiente) {
+  const problemas = conferirLeituraObservabilidade({
+    appDir: ctx.caminhos.appDir,
+    ambiente,
+  });
+  if (problemas.length) {
+    throw erroExecutor(
+      "Os arquivos de observabilidade não podem ser lidos pelos contêineres.",
+      `Corrija as permissões de leitura sem expor configurações privadas: ${problemas.join("; ")}.`,
+      { documentacao: "docs/instalador.md#observabilidade" },
+    );
+  }
+}
+
+function conferirArquivoRealocado(anterior, novo, rotulo, opcoes = {}) {
+  if (anterior === novo) return;
+  if (!anterior || !novo) {
+    throw erroExecutor(
+      `A migração de configuração não pode adicionar nem remover o arquivo indicado (${rotulo}).`,
+      "Preserve o arquivo existente ou publique a mudança separadamente.",
+    );
+  }
+  const limites = { maxBytes: 1024 * 1024, ...opcoes };
+  exigirArquivoRegular(anterior, `${rotulo} anterior`, limites);
+  exigirArquivoRegular(novo, rotulo, limites);
+  let hashAnterior;
+  let hashNovo;
+  try {
+    hashAnterior = sha256Arquivo(anterior);
+    hashNovo = sha256Arquivo(novo);
+  } catch {
+    throw erroExecutor(
+      `Não foi possível conferir o conteúdo de ${rotulo} durante a migração.`,
+      "Confira a leitura dos dois caminhos antes de repetir.",
+    );
+  }
+  if (hashAnterior !== hashNovo) {
+    throw erroExecutor(
+      `${rotulo} mudou de conteúdo durante a migração de configuração.`,
+      "Mantenha o mesmo arquivo ao mudar o caminho; mudanças de conteúdo exigem publicação separada.",
+    );
+  }
+}
+
+function configuracaoSemCaminhosDeMigracao(config) {
+  const resto = {};
+  for (const [chave, valor] of Object.entries(config)) {
+    if (["arquivoEnvCompose", "arquivoEnvOperacao", "arquivoRclone", "cifra"].includes(chave)) {
+      continue;
+    }
+    resto[chave] = valor;
+  }
+  if (config.cifra && typeof config.cifra === "object" && !Array.isArray(config.cifra)) {
+    const cifra = {};
+    for (const [chave, valor] of Object.entries(config.cifra)) {
+      if (chave !== "arquivoChavePublica") cifra[chave] = valor;
+    }
+    resto.cifra = cifra;
+  } else {
+    resto.cifra = config.cifra;
+  }
+  return resto;
+}
+
+export function montarConfiguracaoManutencao(
+  ctx,
+  { ambiente, base, migrarConfiguracao = false } = {},
+) {
   const fontes = fontesAmbiente(ctx, ambiente);
   const env = fontes.mapa;
   const baseAtiva = base === undefined ? lerParAtivo(ctx)?.configuracao : base;
@@ -1110,13 +1179,16 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
     ctx.adocao?.montagemBackup === undefined
       ? baseObjeto.montagemBackup
       : ctx.adocao.montagemBackup;
+  const mudouArquivosAmbiente =
+    Boolean(baseAtiva) &&
+    (baseAtiva.arquivoEnvCompose !== ctx.caminhos.appEnv ||
+      baseAtiva.arquivoEnvOperacao !== ctx.caminhos.opsEnv);
   if (
     ctx.adocao &&
     baseAtiva &&
     (baseAtiva.diretorioCompose !== appDir ||
-      baseAtiva.arquivoEnvCompose !== ctx.caminhos.appEnv ||
-      baseAtiva.arquivoEnvOperacao !== ctx.caminhos.opsEnv ||
-      diretorioEstado !== caminhoEstadoExecutor(ctx))
+      diretorioEstado !== caminhoEstadoExecutor(ctx) ||
+      (mudouArquivosAmbiente && !migrarConfiguracao))
   ) {
     throw erroExecutor(
       "O par ativo está vinculado a outra instalação.",
@@ -1142,9 +1214,19 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
     );
   }
 
+  const rcloneMigrado =
+    migrarConfiguracao &&
+    !rcloneExplicito &&
+    typeof baseObjeto.arquivoRclone === "string" &&
+    baseObjeto.arquivoRclone &&
+    rcloneLegado
+      ? normalizarCaminhoRclone(rcloneLegado)
+      : "";
   let arquivoRclone;
   if (rcloneExplicito) {
     arquivoRclone = String(valorConfiguracao(ctx, "configRclone", ""));
+  } else if (rcloneMigrado) {
+    arquivoRclone = rcloneMigrado;
   } else if (typeof baseObjeto.arquivoRclone === "string" && baseObjeto.arquivoRclone) {
     arquivoRclone = baseObjeto.arquivoRclone;
   } else {
@@ -1209,6 +1291,43 @@ export function montarConfiguracaoManutencao(ctx, { ambiente, base } = {}) {
     atualizacao,
   };
   validarConfiguracaoManutencao(config);
+  if (migrarConfiguracao) {
+    if (!ctx.adocao || !baseAtiva) {
+      throw erroExecutor(
+        "A migração de configuração exige uma adoção com par ativo.",
+        "Use --migrar-configuracao com --config de adoção e um par ativo.",
+      );
+    }
+    if (
+      !isDeepStrictEqual(
+        configuracaoSemCaminhosDeMigracao(config),
+        configuracaoSemCaminhosDeMigracao(baseAtiva),
+      )
+    ) {
+      throw erroExecutor(
+        "A migração de configuração só pode alterar os arquivos de ambiente e os caminhos do rclone e da chave pública GPG.",
+        "Preserve estado, trava, backup, montagem, remoto, tipo e destinatário da cifra, atualização e os demais campos; publique essas mudanças separadamente.",
+      );
+    }
+    if (config.arquivoRclone !== baseAtiva.arquivoRclone) {
+      conferirArquivoRealocado(
+        baseAtiva.arquivoRclone,
+        config.arquivoRclone,
+        "O arquivo do rclone",
+        { modoPrivado: true },
+      );
+    }
+    if (
+      config.cifra?.tipo === "gpg" &&
+      config.cifra.arquivoChavePublica !== baseAtiva?.cifra?.arquivoChavePublica
+    ) {
+      conferirArquivoRealocado(
+        baseAtiva?.cifra?.arquivoChavePublica,
+        config.cifra.arquivoChavePublica,
+        "A chave pública GPG",
+      );
+    }
+  }
   return config;
 }
 
@@ -2270,6 +2389,7 @@ export function verificarExecutorAtivoBackup(ctx, { exigirAutomatico = false } =
   }
   diretorioCustodiado(ctx, cfg.diretorioBackup, { permitirServico: true });
   const ambiente = lerAmbienteInstalacao(ctx);
+  exigirLeituraObservabilidade(ctx, ambiente);
   conferirAlvoLegado(alvoBackupLegado(ctx, ambiente), cfg);
   const listaAge = valorEnv(ambiente, "BACKUP_AGE_DESTINATARIOS");
   if (cfg.cifra.tipo === "age" && !listaAge) {
@@ -2945,6 +3065,7 @@ export function protegerRetiradaDoCronFinal(ctx, publicar) {
 
 export function executarParExecutor(ctx, opcoes = {}) {
   const somenteConfig = Boolean(opcoes.somenteConfig);
+  const migrarConfiguracao = Boolean(opcoes.migrarConfiguracao);
   const simular = Boolean(ctx.simular || opcoes.simular);
   const caminhos = caminhosExecutor(ctx.raiz, ctx.adocao);
   const avisos = [];
@@ -2956,6 +3077,7 @@ export function executarParExecutor(ctx, opcoes = {}) {
   try {
     autoridadeExecutor(ctx);
     const ambiente = lerAmbientesInstalacao(ctx);
+    exigirLeituraObservabilidade(ctx, ambiente.mapa);
     const parAtivo = lerParAtivo(ctx);
     if (somenteConfig && !parAtivo) {
       throw erroExecutor(
@@ -2964,11 +3086,18 @@ export function executarParExecutor(ctx, opcoes = {}) {
       );
     }
     const baseAtiva = parAtivo ? parAtivo.configuracao : null;
+    if (migrarConfiguracao && (!ctx.adocao || !parAtivo)) {
+      throw erroExecutor(
+        "A migração de configuração exige uma adoção com par ativo.",
+        "Use --migrar-configuracao com --config de adoção e um par ativo.",
+      );
+    }
     const caminhoTravaPreparo = caminhoTravaEsperado(ctx, baseAtiva);
     const travaInicial = identidadeTrava(caminhoTravaPreparo);
     const configuracao = montarConfiguracaoManutencao(ctx, {
       ambiente,
       base: baseAtiva,
+      migrarConfiguracao,
     });
     if (
       configuracao.caminhoTrava !== caminhoTravaPreparo ||
@@ -3065,7 +3194,10 @@ export function executarParExecutor(ctx, opcoes = {}) {
     impedirPendencia(ctx, configuracao);
     if (
       serializarJson(
-        montarConfiguracaoManutencao(ctx, { base: atualSobTrava?.configuracao ?? null }),
+        montarConfiguracaoManutencao(ctx, {
+          base: atualSobTrava?.configuracao ?? null,
+          migrarConfiguracao,
+        }),
       ) !== configBytes.toString("utf8")
     ) {
       throw erroExecutor(

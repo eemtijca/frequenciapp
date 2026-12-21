@@ -94,6 +94,7 @@ const FLAGS_BOOLEANAS = new Set([
   "--acme-staging",
   "--habilitar-atualizacoes",
   "--somente-config",
+  "--migrar-configuracao",
 ]);
 
 const FLAGS_NEGATIVAS = new Map([
@@ -1166,6 +1167,12 @@ function processarOperacao(comando, opcoes, io, deps, argv) {
   const raiz = modoTeste ? deps.raiz || process.env.INSTALADOR_RAIZ || "/" : "/";
   const executor = comando === "executor";
   const agendador = comando === "agendador";
+  if (opcoes.booleanas.has("--migrar-configuracao") && !executor) {
+    throw erroUso("A opção --migrar-configuracao só se aplica ao comando executor.", {
+      dica: "Use --migrar-configuracao apenas com executor e --config de adoção.",
+      documentacao: `${DOCUMENTACAO}#executor`,
+    });
+  }
   if (modoTeste) exigirRaizDeTeste(raiz);
   const avisosConfig = carregarConfig(opcoes, { raiz, executor, agendador });
   if (
@@ -2133,6 +2140,7 @@ function textoAjuda() {
     "  --ref-atualizacao <ref>             Referência da atualização no canal main",
     "  --nao-permitir-migracoes            Revoga a permissão de migrações no executor",
     "  --somente-config                    Publica somente uma configuração nova com o binário ativo",
+    "  --migrar-configuracao               Permite realocar env-files, rclone e chave GPG na adoção",
     "  --estagio-cron <transicao|final>    Seleciona o cron; par-ativo é restrito ao laboratório",
     "",
     "Exemplos:",

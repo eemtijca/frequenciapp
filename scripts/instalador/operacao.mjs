@@ -986,6 +986,7 @@ function executarExecutor(ctx, avisosBase, proximo) {
   try {
     resultado = executarParExecutor(ctx, {
       somenteConfig: Boolean(ctx.opcoes.booleanas.has("--somente-config")),
+      migrarConfiguracao: Boolean(ctx.opcoes.booleanas.has("--migrar-configuracao")),
     });
   } catch (erro) {
     if (erro instanceof ErroInstalador) throw erro;
