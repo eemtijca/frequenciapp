@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercita o chart Kubernetes sem cluster real: helm, kubeconform e o gate de backup.
+# Exercita o chart Kubernetes sem cluster real: helm, kubeconform, agenda e backup das planilhas.
 set -Eeuo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -71,60 +71,15 @@ valor_anotacao() {
   grep -m1 "checksum/$chave:" "$arquivo" | sed 's/.*: //' || true
 }
 
-executar_gate() {
-  local dados="$1"
-  shift
-  docker_run \
-    -v "$(host_path "$REPO"):/repo:ro" \
-    -v "$(host_path "$dados"):/dados" \
-    -e ESTADO_DIR=/dados/estado \
-    -e BACKUP_BANCO_DIR=/dados/banco \
-    "$@" \
-    "$NODE_IMAGE" bash /repo/infra/kubernetes/frequenciapp/files/verificar-backup.sh
-}
-
 valores_backup=(
   --set existingSecret=frequenciapp-segredos
   --set image.tag=1.2.3
   --set backupImage.tag=1.2.3
   --set backup.enabled=true
   --set backup.filesSecret=frequenciapp-backup-arquivos
-  --set backup.database.existingSecret=frequenciapp-backup-banco
   --set backup.spreadsheets.existingSecret=frequenciapp-backup-planilhas
-  --set backup.database.persistence.enabled=true
   --set backup.spreadsheets.persistence.enabled=true
 )
-
-valores_backup_banco=(
-  --set existingSecret=frequenciapp-segredos
-  --set image.tag=1.2.3
-  --set backupImage.tag=1.2.3
-  --set backup.enabled=true
-  --set backup.filesSecret=frequenciapp-backup-arquivos
-  --set backup.database.existingSecret=frequenciapp-backup-banco
-  --set backup.spreadsheets.enabled=false
-)
-
-renderizar_cronjob_banco() {
-  local destino="$1"
-  shift
-  helm template frequenciapp "$CHART" \
-    --namespace frequenciapp \
-    --show-only templates/cronjob-backup-banco.yaml \
-    "${valores_backup_banco[@]}" "$@" >"$destino"
-}
-
-recusar_renderizacao() {
-  local rotulo="$1"
-  local mensagem="$2"
-  shift 2
-  if helm template frequenciapp "$CHART" \
-    --namespace frequenciapp \
-    "${valores_backup_banco[@]}" "$@" >"$TMP/$rotulo.yaml" 2>"$TMP/$rotulo.log"; then
-    falhar "O chart aceitou a configuração recusada: $rotulo"
-  fi
-  exigir_texto "$mensagem" "$TMP/$rotulo.log"
-}
 
 printf '[kubernetes] Lint do chart\n'
 helm lint "$CHART" --namespace frequenciapp --set existingSecret=frequenciapp-segredos
@@ -309,110 +264,6 @@ if helm template frequenciapp "$CHART" \
 fi
 exigir_texto 'Use apenas metrics.token ou secrets.data.METRICAS_TOKEN' "$TMP/secret-conflitante.log"
 
-printf '[kubernetes] Gate de backup\n'
-exigir_texto 'helm.sh/hook: pre-upgrade,pre-rollback' "$TMP/upgrade.yaml"
-exigir_texto 'name: frequenciapp-backup-gate' "$TMP/upgrade.yaml"
-exigir_texto 'verificar-backup.sh' "$TMP/upgrade.yaml"
-
-helm template frequenciapp "$CHART" \
-  --namespace frequenciapp \
-  --show-only templates/hook-backup-gate.yaml \
-  "${valores_backup[@]}" >"$TMP/hook.yaml"
-exigir_texto 'helm.sh/hook: pre-upgrade,pre-rollback' "$TMP/hook.yaml"
-exigir_texto 'image: "ghcr.io/eemtijca/frequenciapp-backup:1.2.3"' "$TMP/hook.yaml"
-exigir_texto 'claimName: frequenciapp-backup-banco' "$TMP/hook.yaml"
-exigir_texto 'readOnly: true' "$TMP/hook.yaml"
-exigir_ausencia 'secretRef' "$TMP/hook.yaml"
-exigir_ausencia 'valueFrom' "$TMP/hook.yaml"
-
-mkdir -p "$TMP/gate/vazio/estado" "$TMP/gate/vazio/banco"
-if executar_gate "$TMP/gate/vazio" >"$TMP/gate-vazio.txt" 2>&1; then
-  falhar "O gate aceitou a ausência de recibo de backup."
-fi
-exigir_texto 'Não há recibo de backup confirmado' "$TMP/gate-vazio.txt"
-
-mkdir -p "$TMP/gate/valido/estado" "$TMP/gate/valido/banco"
-arquivo_backup="frequenciapp-20260101T020000Z.dump.gpg"
-printf 'conteudo sintetico do backup\n' >"$TMP/gate/valido/banco/$arquivo_backup"
-sha_backup=$(sha256sum "$TMP/gate/valido/banco/$arquivo_backup" | cut -d' ' -f1)
-em_backup=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-printf '{"em":"%s","arquivo":"%s","sha256":"%s","verificadoRemoto":false}\n' \
-  "$em_backup" "$arquivo_backup" "$sha_backup" >"$TMP/gate/valido/estado/ultimo-backup.json"
-executar_gate "$TMP/gate/valido" >"$TMP/gate-valido.txt" 2>&1 ||
-  falhar "O gate recusou um backup confirmado."
-exigir_texto 'Backup confirmado' "$TMP/gate-valido.txt"
-
-if executar_gate "$TMP/gate/valido" -e BACKUP_GATE_EXIGIR_REMOTO=true \
-  >"$TMP/gate-remoto.txt" 2>&1; then
-  falhar "O gate aceitou um recibo sem verificação remota."
-fi
-exigir_texto 'não confirma a verificação da cópia remota' "$TMP/gate-remoto.txt"
-
-cp -R "$TMP/gate/valido" "$TMP/gate/divergente"
-printf 'conteudo adulterado\n' >"$TMP/gate/divergente/banco/$arquivo_backup"
-if executar_gate "$TMP/gate/divergente" >"$TMP/gate-divergente.txt" 2>&1; then
-  falhar "O gate aceitou um arquivo com checksum divergente."
-fi
-exigir_texto 'diverge do recibo' "$TMP/gate-divergente.txt"
-
-cp -R "$TMP/gate/valido" "$TMP/gate/antigo"
-printf '{"em":"2000-01-01T00:00:00Z","arquivo":"%s","sha256":"%s","verificadoRemoto":false}\n' \
-  "$arquivo_backup" "$sha_backup" >"$TMP/gate/antigo/estado/ultimo-backup.json"
-if executar_gate "$TMP/gate/antigo" >"$TMP/gate-antigo.txt" 2>&1; then
-  falhar "O gate aceitou um recibo fora da idade máxima."
-fi
-exigir_texto 'mais de 36 horas' "$TMP/gate-antigo.txt"
-
-executar_gate "$TMP/gate/vazio" -e ENSAIO_SEM_PROTECAO=true \
-  >"$TMP/gate-ensaio.txt" 2>&1 || falhar "O modo de ensaio sem proteção não foi aceito."
-exigir_texto 'ENSAIO SEM PROTECAO' "$TMP/gate-ensaio.txt"
-
-printf '[kubernetes] Persistência efetiva do backup do banco\n'
-recusar_renderizacao 'sem-pvc-sem-remoto' 'Backup de banco exige PVC ou remoto explicitamente habilitado' \
-  --set backup.database.local=false \
-  --set backup.database.persistence.enabled=false \
-  --set backup.database.remote.enabled=false
-recusar_renderizacao 'local-sem-pvc' 'backup.database.local exige persistência habilitada' \
-  --set backup.database.local=true \
-  --set backup.database.persistence.enabled=false \
-  --set backup.database.remote.enabled=true
-recusar_renderizacao 'local-nao-booleano' 'backup.database.local deve ser booleano' \
-  --set-string backup.database.local=sim
-recusar_renderizacao 'persistencia-nao-booleana' 'backup.database.persistence.enabled deve ser booleano' \
-  --set-string backup.database.persistence.enabled=sim
-recusar_renderizacao 'remoto-nao-booleano' 'backup.database.remote.enabled deve ser booleano' \
-  --set-string backup.database.remote.enabled=sim
-
-renderizar_cronjob_banco "$TMP/banco-pvc.yaml" \
-  --set backup.database.local=true \
-  --set backup.database.persistence.enabled=true
-exigir_texto 'name: BACKUP_EXIGIR_REMOTO' "$TMP/banco-pvc.yaml"
-grep -q '"false"' < <(grep -A1 'name: BACKUP_EXIGIR_REMOTO' "$TMP/banco-pvc.yaml") ||
-  falhar 'O backup com PVC não deve exigir remoto.'
-grep -q '"true"' < <(grep -A1 'name: BACKUP_CATALOGO_PERSISTENTE' "$TMP/banco-pvc.yaml") ||
-  falhar 'O catálogo deve ser persistente com PVC.'
-exigir_texto 'claimName: frequenciapp-backup-banco' "$TMP/banco-pvc.yaml"
-
-renderizar_cronjob_banco "$TMP/banco-remoto.yaml" \
-  --set backup.database.local=false \
-  --set backup.database.persistence.enabled=false \
-  --set backup.database.remote.enabled=true
-grep -q '"true"' < <(grep -A1 'name: BACKUP_EXIGIR_REMOTO' "$TMP/banco-remoto.yaml") ||
-  falhar 'O backup somente remoto deve exigir destino remoto.'
-grep -q '"false"' < <(grep -A1 'name: BACKUP_CATALOGO_PERSISTENTE' "$TMP/banco-remoto.yaml") ||
-  falhar 'O backup somente remoto não deve declarar catálogo persistente.'
-exigir_ausencia 'claimName: frequenciapp-backup-banco' "$TMP/banco-remoto.yaml"
-
-helm template frequenciapp "$CHART" \
-  --namespace frequenciapp \
-  --is-upgrade \
-  "${valores_backup_banco[@]}" \
-  --set backup.database.local=false \
-  --set backup.database.persistence.enabled=false \
-  --set backup.database.remote.enabled=true >"$TMP/upgrade-remoto.yaml"
-kubeconform_file "$TMP/upgrade-remoto.yaml"
-exigir_texto 'value: /backups/estado' "$TMP/upgrade-remoto.yaml"
-
 printf '[kubernetes] Checksums de ConfigMap e Secret\n'
 helm template frequenciapp "$CHART" \
   --namespace frequenciapp \
@@ -461,33 +312,25 @@ checksum_revisao_2=$(valor_anotacao "$TMP/revisao-2.yaml" secret)
 [ "$checksum_revisao_1" != "$checksum_revisao_2" ] ||
   falhar "O checksum do existingSecret não usa a revisão explícita sem cluster."
 
-printf '[kubernetes] PVCs e fuso dos CronJobs\n'
+printf '[kubernetes] PVC e fuso dos CronJobs\n'
 total_pvcs=$(grep -c '^kind: PersistentVolumeClaim$' "$TMP/upgrade.yaml" || true)
-[ "$total_pvcs" -eq 2 ] || falhar "O chart deve criar dois PVCs distintos."
-exigir_texto 'name: frequenciapp-backup-banco' "$TMP/upgrade.yaml"
+[ "$total_pvcs" -eq 1 ] || falhar "O chart deve criar apenas o PVC das planilhas."
 exigir_texto 'name: frequenciapp-backup-planilhas' "$TMP/upgrade.yaml"
 exigir_texto 'helm.sh/resource-policy: keep' "$TMP/upgrade.yaml"
+exigir_ausencia 'frequenciapp-backup-banco' "$TMP/upgrade.yaml"
+exigir_ausencia 'backup-gate' "$TMP/upgrade.yaml"
 
-helm template frequenciapp "$CHART" \
-  --namespace frequenciapp \
-  --show-only templates/cronjob-backup-banco.yaml \
-  "${valores_backup[@]}" >"$TMP/cronjob-banco.yaml"
 helm template frequenciapp "$CHART" \
   --namespace frequenciapp \
   --show-only templates/cronjob-backup-planilhas.yaml \
   "${valores_backup[@]}" >"$TMP/cronjob-planilhas.yaml"
-exigir_texto 'claimName: frequenciapp-backup-banco' "$TMP/cronjob-banco.yaml"
-exigir_texto 'value: /backups/estado' "$TMP/cronjob-banco.yaml"
-exigir_texto 'mountPath: /backups' "$TMP/cronjob-banco.yaml"
-exigir_ausencia 'claimName: frequenciapp-backup-planilhas' "$TMP/cronjob-banco.yaml"
 exigir_texto 'claimName: frequenciapp-backup-planilhas' "$TMP/cronjob-planilhas.yaml"
 exigir_texto 'value: /backups/planilhas' "$TMP/cronjob-planilhas.yaml"
 exigir_texto 'mountPath: /backups' "$TMP/cronjob-planilhas.yaml"
-exigir_ausencia 'claimName: frequenciapp-backup-banco' "$TMP/cronjob-planilhas.yaml"
-exigir_ausencia 'name: estado' "$TMP/cronjob-banco.yaml"
+exigir_texto 'command: \["bash", "backup-planilhas/interno.sh"\]' "$TMP/cronjob-planilhas.yaml"
 
 total_fusos=$(grep -c 'timeZone: "America/Fortaleza"' "$TMP/upgrade.yaml" || true)
-[ "$total_fusos" -eq 3 ] || falhar "Os três CronJobs devem ter timeZone explícito."
+[ "$total_fusos" -eq 2 ] || falhar "Os dois CronJobs devem ter timeZone explícito."
 
 helm template frequenciapp "$CHART" \
   --namespace frequenciapp \

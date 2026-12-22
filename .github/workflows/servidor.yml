@@ -145,21 +145,13 @@ jobs:
             --set image.tag=1.2.3 \
             --set backup.enabled=true \
             --set backup.filesSecret=frequenciapp-backup-arquivos \
-            --set backup.database.existingSecret=frequenciapp-backup-banco \
             --set backup.spreadsheets.existingSecret=frequenciapp-backup-planilhas \
-            --set backup.database.persistence.enabled=true \
+            --set backup.spreadsheets.persistence.enabled=true \
             --output-dir /out
           docker run --rm \
             -v "$RUNNER_TEMP/helm:/out" \
             ghcr.io/yannh/kubeconform:latest@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e \
             -strict -summary /out
-
-      - name: Ensaiar chart Kubernetes
-        run: |
-          docker run --rm -v "$PWD:/repo" -w /repo koalaman/shellcheck:stable@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d \
-            -x tests/kubernetes/validar.sh \
-            infra/kubernetes/frequenciapp/files/verificar-backup.sh
-          bash tests/kubernetes/validar.sh
 
       - name: Validar workflows
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color

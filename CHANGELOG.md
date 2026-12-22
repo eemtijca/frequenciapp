@@ -177,6 +177,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Removido
 
+- O chart Helm deixa de oferecer CronJob, PVC, gate de upgrade e valores de backup do banco. O backup das planilhas continua com CronJob e PVC próprios; o backup do banco em Kubernetes deve ser operado fora do chart. A retirada é incompatível com instalações que habilitavam `backup.database` ou `backupGate`.
+
 - As pontes temporárias do backup de planilhas (`scripts/backup/` e `scripts/servidor/backup-planilhas-interno.sh`) e o backup externo pelo GitHub Actions (`backup-externo.yml` e `backup-planilhas/backup-actions.sh`) saem do repositório. Compose, imagem de backup e CronJob do Helm passam a chamar `backup-planilhas/interno.sh`; a rotina externa de planilhas continua manual ou por executor próprio.
 
 - A regra `FrequenciappBackupAtrasado`, o coletor de textfile do node exporter e a montagem de `$ESTADO_DIR/metricas` saem da observabilidade. O executor Go grava `ultimo-backup.json` e não publica a série Prometheus; a conferência do backup atrasado passa a ser operacional por `situacao` e pelos logs, conforme a [ADR-102](docs/adr/102-retirada-do-alerta-de-backup-atrasado.md).

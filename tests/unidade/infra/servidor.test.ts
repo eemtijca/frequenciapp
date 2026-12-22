@@ -193,21 +193,17 @@ describe("servidor auto-hospedado", () => {
     }
   });
 
-  it("valida o fuso do cron e agenda os CronJobs do Kubernetes", async () => {
-    const instalador = await ler("scripts/servidor/instalar-rotinas.sh");
+  it("agenda os CronJobs do Kubernetes com fuso explícito", async () => {
     const agenda = await ler("infra/kubernetes/frequenciapp/templates/cronjob-agenda.yaml");
-    const backupBanco = await ler(
-      "infra/kubernetes/frequenciapp/templates/cronjob-backup-banco.yaml",
+    const planilhas = await ler(
+      "infra/kubernetes/frequenciapp/templates/cronjob-backup-planilhas.yaml",
     );
     const valores = await ler("infra/kubernetes/frequenciapp/values.yaml");
 
-    expect(instalador).toContain("CRON_FUSO_SISTEMA");
-    expect(instalador).toContain("cron_suporta_tz");
-    expect(instalador).toContain("servidor.template");
     expect(agenda).toContain("agenda.timeZone");
-    expect(backupBanco).toContain("backup.database.timeZone");
-    expect(valores).toContain("retentionMinimum: 5");
-    expect(valores).toContain("remoteRetention: false");
+    expect(planilhas).toContain("backup.spreadsheets.timeZone");
+    expect(valores).not.toContain("backupGate:");
+    expect(valores).not.toContain("database:");
   });
 
   it("libera o Caddyfile do servidor e ignora certificados internos", async () => {

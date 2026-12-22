@@ -4,29 +4,20 @@ import { expect, it } from "vitest";
 
 const ler = (arquivo: string) => readFileSync(arquivo, "utf8");
 
-it("exige persistência efetiva e mantém o gate de backup do #454", () => {
-  const cron = ler("infra/kubernetes/frequenciapp/templates/cronjob-backup-banco.yaml");
-  expect(cron).toContain(".Values.backup.database.remote.enabled");
-  expect(cron).toContain('fail "Backup de banco exige PVC ou remoto explicitamente habilitado"');
-  expect(cron).toContain('fail "backup.database.local exige persistência habilitada"');
-  expect(cron).toContain('fail "backup.database.local deve ser booleano"');
-  expect(cron).toContain("name: BACKUP_EXIGIR_REMOTO");
-  expect(cron).toContain("not .Values.backup.database.persistence.enabled | quote");
-  expect(cron).toContain("name: BACKUP_CATALOGO_PERSISTENTE");
-  expect(cron).toContain("value: /backups/estado");
+it("mantém o backup das planilhas e retira o backup legado do banco", () => {
+  const cron = ler("infra/kubernetes/frequenciapp/templates/cronjob-backup-planilhas.yaml");
+  const values = ler("infra/kubernetes/frequenciapp/values.yaml");
 
-  expect(ler("infra/kubernetes/frequenciapp/templates/hook-backup-gate.yaml")).toContain(
-    "helm.sh/hook: pre-upgrade,pre-rollback",
-  );
-  expect(ler("infra/kubernetes/frequenciapp/templates/configmap-backup-gate.yaml")).toContain(
-    "verificar-backup.sh",
-  );
-  expect(ler("infra/kubernetes/frequenciapp/templates/pvc-backup.yaml")).toContain(
-    "frequenciapp.fullname",
-  );
+  expect(cron).toContain("backup.spreadsheets");
+  expect(cron).toContain('command: ["bash", "backup-planilhas/interno.sh"]');
+  expect(values).not.toContain("backupGate:");
+  expect(values).not.toContain("database:");
+  expect(values).not.toContain("retentionMinimum");
+  expect(values).not.toContain("remoteRetention");
+  expect(values).toContain("spreadsheets:");
 });
 
-it("renderiza agenda independente, timeout próprio e fuso nos três CronJobs", () => {
+it("renderiza agenda independente, timeout próprio e fuso nos CronJobs", () => {
   const agenda = ler("infra/kubernetes/frequenciapp/templates/cronjob-agenda.yaml");
   expect(agenda).toContain("agenda.timeoutSeconds");
   expect(agenda).toContain('fail "agenda.timeoutSeconds deve ser um inteiro entre 1 e 2147483"');
@@ -41,5 +32,4 @@ it("renderiza agenda independente, timeout próprio e fuso nos três CronJobs", 
   expect(values).toContain("spreadsheets: true");
   expect(values).toContain("indicators: true");
   expect(values).toContain("timeoutSeconds: 300");
-  expect(values).toContain("remote:\n      enabled: false");
 });
