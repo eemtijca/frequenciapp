@@ -31,7 +31,7 @@ jobs:
       - name: Preparar Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.26.11"
+          go-version: "1.27.4"
           cache: false
 
       - name: Conferir formatação
@@ -72,7 +72,7 @@ jobs:
       - name: Preparar Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.26.11"
+          go-version: "1.27.4"
           cache: false
 
       - name: Instalar ferramentas do ensaio
@@ -121,7 +121,7 @@ jobs:
       - name: Preparar Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 26.13.1
+          node-version: 26.15.1
 
       - name: Instalar ferramentas do ensaio
         run: |

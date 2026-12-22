@@ -69,7 +69,7 @@ construir_binario() {
   docker run --rm -v "$RAIZ_REPO":/src:ro -v "$BASE_DIR":/out \
     -w /src/manutencao -e HOME=/tmp -e CGO_ENABLED=0 -e GOENV=off \
     -e GOTOOLCHAIN=local -e GOPROXY=off -e GOSUMDB=off -e GOWORK=off \
-    golang:1.26.11-bookworm go build -trimpath -buildvcs=false \
+    golang:1.27.4-bookworm go build -trimpath -buildvcs=false \
     -ldflags "-X main.revisao=$base" -o /out/frequenciapp-manutencao ./cmd/frequenciapp-manutencao
 }
 

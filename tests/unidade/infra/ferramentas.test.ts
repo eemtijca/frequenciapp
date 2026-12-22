@@ -138,7 +138,7 @@ describe("inventário de ferramentas", () => {
   it("recusa imagem do Go sem tag e digest no inventário", () => {
     const inventario = clonar(lerInventario());
     if (!inventario.ferramentas.golang) throw new Error("Inventário sem Go.");
-    inventario.ferramentas.golang.imagem = "golang:1.26.11-bookworm";
+    inventario.ferramentas.golang.imagem = "golang:1.27.4-bookworm";
     expect(() => conferirFerramentas(montarArquivos(lerInventario()), inventario)).toThrow(
       "Imagem do Go sem tag e digest",
     );

@@ -406,7 +406,7 @@ function simular(contexto, comando, argumentos, opcoes) {
         versao: "0.2.0-dev",
         revisao,
         esquema: 1,
-        go: "go1.26.11",
+        go: "go1.27.4",
         comandos: cenario.comandos,
         ...(cenario.subcomandos ? { subcomandos: cenario.subcomandos } : {}),
       });

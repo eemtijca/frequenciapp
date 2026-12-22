@@ -10,7 +10,7 @@ trap 'rm -rf "$TMP"' EXIT
 DOCKER_BIN="${DOCKER_BIN:-docker}"
 HELM_IMAGE="${HELM_IMAGE:-alpine/helm:latest@sha256:e3f8d5c462d75470fbb1fce79ad5c20063657096d1f98c0fcea869e2600e2e5e}"
 KUBECONFORM_IMAGE="${KUBECONFORM_IMAGE:-ghcr.io/yannh/kubeconform:latest@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e}"
-NODE_IMAGE="${NODE_IMAGE:-node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1}"
+NODE_IMAGE="${NODE_IMAGE:-node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214}"
 REPO_HOST="${REPO_HOST:-$REPO}"
 
 converter=false

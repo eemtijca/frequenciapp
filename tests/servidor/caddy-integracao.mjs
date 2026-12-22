@@ -20,7 +20,7 @@ const label = "br.org.frequenciapp.teste-caddy";
 const imagemCaddy =
   "caddy:2.11-alpine@sha256:78bd35025c7ba85961dd149ae670315129954e77abe2383ac47c89106b35ade9";
 const imagemNode =
-  "node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1";
+  "node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214";
 const ip = "203.0.113.10";
 const email = "admin@example.invalid";
 const ca = "https://acme.example.invalid/directory";
