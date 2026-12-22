@@ -9,11 +9,9 @@ manuais que não existem no banco. O Redis da fila não entra no backup, porque
 O contrato completo do executor `frequenciapp-manutencao` está em
 [manutencao/README.md](../manutencao/README.md), e a decisão da manutenção
 mínima em três módulos está na [ADR-100](adr/100-manutencao-minima-em-tres-modulos.md).
-Enquanto o corte único não ocorre, o produtor agendado da produção continua no
-caminho legado; o executor novo já está publicado como par versionado e é
-operado pela CLI descrita no módulo. A receita de restauração dos conjuntos
-legados, as chaves em estação isolada, as verificações pós-restore e a retenção
-que rege esse produtor estão em [restauracao-legado.md](restauracao-legado.md).
+O produtor agendado é o executor Go descrito no módulo. Conjuntos históricos
+anteriores a esse executor usam o roteiro de
+[restauração histórica](restauracao-legado.md).
 
 ## Backup do banco pelo executor
 
@@ -43,8 +41,7 @@ calcula hashes e tamanhos, relê o manifesto e o `.sha256` e não escreve estado
 nem decifra. O `confirmar-remoto` exige o manifesto local como espelho de
 origem, relê o remoto sob a trava e grava o registro separado; não republica um
 manifesto ausente. O formato do executor não tem expurgo automático nesta
-versão; a retenção do produtor legado está indicada em
-[restauracao-legado.md](restauracao-legado.md#retenção-que-rege-o-produtor-legado).
+versão.
 
 Os conjuntos, manifestos e registros de estado vivem em diretórios privados
 informados em `manutencao.json`; a chave privada fica fora do servidor e nunca
@@ -67,11 +64,8 @@ Em estado bloqueado por uma atualização, `backup --recuperacao --transacao ID
 para a transação do journal, exigem escritores drenados e anexam eventos ao
 registro sem apagá-lo. A promoção do banco restaurado continua manual, e a
 conclusão depende de `atualizar conciliar` reconhecer o destino restaurado em
-uso. Conjuntos do produtor legado continuam seguindo a
-[restauração do backup legado](restauracao-legado.md) até a remoção dos scripts
-antigos, com a retenção descrita nesse guia; os perfis Controlador e Dropbox em
-transição estão em [controlador-manutencao.md](controlador-manutencao.md) e
-[dropbox-retencao.md](dropbox-retencao.md).
+uso. Conjuntos históricos anteriores ao executor Go seguem a
+[restauração histórica](restauracao-legado.md).
 
 ## Backup das planilhas
 
@@ -96,42 +90,18 @@ retrato transacional; o banco continua sendo a fonte de verdade.
 - Nunca coloque chaves, `rclone.conf`, `app.env` ou dados de alunos no Git, em
   issue, log ou captura.
 
-As variáveis do produtor legado permanecem em
-`infra/servidor/servidor.env.example` e nos guias de transição até a remoção do
-legado; o executor novo usa `manutencao.json`.
+O executor usa `manutencao.json`.
 
-## Métrica legada e monitoramento
+## Monitoramento
 
-A métrica abaixo é publicada pelo produtor legado (`scripts/servidor/backup-banco.sh`),
-não pelo executor `frequenciapp-manutencao`, que não atualiza
-`ultimo-backup.prom`. Depois de um backup verificado, a rotina legada publica o
-instante do último sucesso em `$ESTADO_DIR/metricas/ultimo-backup.prom`:
-
-```text
-# HELP frequenciapp_backup_ultimo_sucesso_timestamp_seconds Momento do último backup verificado.
-# TYPE frequenciapp_backup_ultimo_sucesso_timestamp_seconds gauge
-frequenciapp_backup_ultimo_sucesso_timestamp_seconds 1762486200
-```
-
-- O diretório `$ESTADO_DIR/metricas` usa `modo 755` e o arquivo usa `modo 644`
-  para o node exporter ler o conteúdo pelo coletor de textfile.
-- A escrita é atômica e uma falha de backup não altera o último instante bom.
-- A conferência de planejamento do produtor legado usa `--sem-escrita` para
-  não criar diretórios, temporários ou trava na instalação.
-- A regra legada `FrequenciappBackupAtrasado` dispara quando o instante tem
-  mais de `24 horas`. A série ausente não prova falha do backup: consulte o
-  [diagnóstico de backup atrasado](observabilidade.md#backup-atrasado) para
-  conferir o produtor, o recibo e a coleta. A regra não reflete os backups
-  feitos pelo executor novo.
-- O conteúdo não contém caminho, host, chave, nome de dump ou dado escolar.
-
-As evidências do executor novo são o manifesto local
-`diretorioBackup/<conjunto>.json`, a confirmação remota
-`diretorioEstado/conjuntos/<conjunto>.confirmacao.json` e a leitura de
-`situacao --json`, que separa inventário local, confirmações históricas e
-`espelhoLocal` (`corresponde`, `ausente`, `diverge`, `invalido` ou
-`inconclusivo`). Não trate a métrica nem o alerta legados como prova de backup
-do executor novo.
+O executor `frequenciapp-manutencao` não publica métrica Prometheus de idade do
+backup. As evidências são o manifesto local `diretorioBackup/<conjunto>.json`,
+a confirmação remota
+`diretorioEstado/conjuntos/<conjunto>.confirmacao.json`, o arquivo
+`ultimo-backup.json` e a leitura de `situacao --json`, que separa inventário
+local, confirmações históricas e `espelhoLocal` (`corresponde`, `ausente`,
+`diverge`, `invalido` ou `inconclusivo`). A conferência do backup atrasado é
+operacional, conforme o [guia de observabilidade](observabilidade.md#backup-atrasado).
 
 O dump contém dados pessoais de menores. Restrinja o acesso ao diretório local,
 ao destino remoto e às chaves; o provedor vê os arquivos cifrados e metadados
@@ -140,19 +110,9 @@ a incidentes da escola e nenhum teste usa dados reais.
 
 ## Kubernetes
 
-O chart continua com o contrato de PVC e destino remoto descrito em
-[kubernetes.md](kubernetes.md): com PVC, o backup usa persistência local e não
-exige destino remoto; sem PVC, a rotina exige `BACKUP_REMOTO` e conferência
-remota. O gate de upgrade lê o recibo no PVC; sem PVC não há recibo para o gate,
-e a dispensa explícita `backupGate.ensaioSemProtecao=true` é apenas modo de
-ensaio, não recuperação comprovada.
-
-No modo `url`, a produção e a conferência exigem acesso de leitura a
-`pg_control_system().system_identifier`. Sem a função ou sem permissão, a
-operação é recusada e o script não concede privilégios nem altera o banco. A
-imagem de backup é construída a partir da imagem da aplicação e inclui
-`postgresql-client-17`, `rclone`, `gnupg`, `age` e `curl`; o contrato do módulo
-de planilhas é o mesmo do servidor.
+O chart mantém o backup das planilhas descrito em [kubernetes.md](kubernetes.md)
+e não fornece CronJob nem gate de backup do banco. O backup do banco em
+Kubernetes deve ser operado fora do chart.
 
 ## Testes
 
@@ -161,5 +121,5 @@ de integração em PostgreSQL 17 descartável com `rclone` local e `age` ou `gpg
 incluindo backup, verificação, corrupção detectada, restauração local e remota,
 confirmação explícita, trava ocupada e interrupção do dump. O ensaio focal em
 Compose cobre ainda aplicação, rollback, reuso do contêiner anterior com recibo
-durável e conciliação. O workflow `servidor.yml` mantém os testes do produtor
-legado e das planilhas enquanto esses caminhos permanecerem no repositório.
+durável e conciliação. O workflow `servidor.yml` mantém os testes das planilhas,
+dos proxies, do Compose e da geografia.

@@ -53,5 +53,4 @@ O [ADR-071](071-agendas-independentes-e-timeout.md) separa as rotinas da agenda.
 ## Referências
 
 - [CONTRIBUTING.md](../../CONTRIBUTING.md)
-- [Controlador de manutenção](../controlador-manutencao.md)
 - [Backup do servidor](../backup-servidor.md)

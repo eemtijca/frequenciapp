@@ -2,7 +2,7 @@
 import { aviso, criarErro, erroUso } from "./json.mjs";
 import { resolverProxy } from "./configuracao-proxy.mjs";
 
-const PERFIS = new Set(["simples", "controlador", "dropbox", "completo"]);
+const PERFIS = new Set(["simples"]);
 const DOCUMENTACAO = "docs/instalador.md";
 
 function bloqueio(avisoCodigo, erro, sempreErro = false) {
@@ -14,10 +14,7 @@ export function validarConfiguracaoEstatica(configuracao, opcoes = {}) {
   const bloqueios = [];
   const avisos = [];
   const perfil = String(configuracao.perfil ?? "simples");
-  const modoBackup = configuracao.modoBackup ?? "compose";
   const criptografia = configuracao.criptografia ?? "gpg";
-  const comControlador = ["controlador", "completo"].includes(perfil);
-  const comDropbox = ["dropbox", "completo"].includes(perfil);
   let proxy;
   try {
     proxy = resolverProxy(configuracao);
@@ -30,47 +27,12 @@ export function validarConfiguracaoEstatica(configuracao, opcoes = {}) {
       bloqueio(
         "A_PERFIL_INVALIDO",
         erroUso("O perfil informado não é reconhecido.", {
-          dica: "Use simples, controlador, dropbox ou completo.",
+          dica: "Use o perfil simples.",
           documentacao: `${DOCUMENTACAO}#perfis`,
         }),
         true,
       ),
     );
-  }
-
-  if (comControlador && !configuracao.operadorControlador) {
-    bloqueios.push(
-      bloqueio(
-        "A_OPERADOR_CONTROLADOR_AUSENTE",
-        erroUso("O perfil com controlador exige uma conta de operação.", {
-          dica: "Informe --operador-controlador com uma conta sem privilégio administrativo.",
-          documentacao: "docs/controlador-manutencao.md#pré-requisitos",
-        }),
-        true,
-      ),
-    );
-  }
-
-  if (comDropbox) {
-    for (const [campo, flag] of [
-      [configuracao.configDropbox, "--config-dropbox"],
-      [configuracao.arquivoTokenDropbox, "--arquivo-token-dropbox"],
-      [configuracao.configRclone, "--config-rclone"],
-      [configuracao.destino, "--destino"],
-    ]) {
-      if (!campo) {
-        bloqueios.push(
-          bloqueio(
-            "A_DROPBOX_INCOMPLETO",
-            erroUso("O perfil Dropbox exige a configuração completa.", {
-              dica: `Informe ${flag} junto das demais flags do perfil Dropbox.`,
-              documentacao: "docs/dropbox-retencao.md#adoção",
-            }),
-            true,
-          ),
-        );
-      }
-    }
   }
 
   if (configuracao.canal === "main" && !opcoes.permitirInstavel) {
@@ -172,18 +134,6 @@ export function validarConfiguracaoEstatica(configuracao, opcoes = {}) {
       ),
     );
   }
-  if (modoBackup !== "compose") {
-    bloqueios.push(
-      bloqueio(
-        "A_BACKUP_MODO_URL",
-        erroUso("O modo de backup url ainda não é aplicado nesta versão.", {
-          dica: "Use --modo-backup compose nesta versão.",
-          documentacao: `${DOCUMENTACAO}#backup`,
-        }),
-        true,
-      ),
-    );
-  }
   if (criptografia === "gpg" && !configuracao.destinatarioGpg) {
     bloqueios.push(
       bloqueio(
@@ -243,7 +193,7 @@ export function validarConfiguracaoEstatica(configuracao, opcoes = {}) {
     avisos.push(
       aviso(
         "A_AGENDADOR_LIMITADO",
-        "A atualização automática agendada fica para etapa posterior; o cron de transição não agenda o binário novo.",
+        "A atualização automática agendada é instalada no cron final somente com o par ativo compatível e a automação inicialmente desligada.",
         `${DOCUMENTACAO}#aplicar`,
       ),
     );

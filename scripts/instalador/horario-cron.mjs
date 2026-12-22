@@ -1,4 +1,4 @@
-// Gramática de horário comum ao cron de transição e ao cron do controlador.
+// Gramática de horário usada pelo agendador de cron do instalador.
 const MESES = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(" ");
 const DIAS_SEMANA = "SUN MON TUE WED THU FRI SAT".split(" ");
 const CAMPOS = [

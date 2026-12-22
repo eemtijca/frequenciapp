@@ -214,14 +214,14 @@ it("lê o JSON implícito da raiz sintética sem substituir escolhas do par ativ
   escrever(
     padrao,
     JSON.stringify({
-      perfil: "completo",
+      perfil: "simples",
       habilitarAtualizacoes: false,
       canalAtualizacao: "release",
       refAtualizacao: "origin/padrao",
     }),
   );
   const json = lerPrevia(rodar(raiz, PREVIA_JSON));
-  assert.equal(json.perfil, "completo");
+  assert.equal(json.perfil, "simples");
   assert.deepEqual(json.etapas[0].detalhes.configuracao.atualizacao, ATUALIZACAO_ATIVA);
   assert.deepEqual(acessosHost, []);
 });

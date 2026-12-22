@@ -173,8 +173,6 @@ done
 cp "$RAIZ_REPO/scripts/servidor/ambiente-seguro.mjs" \
   "$RAIZ_HOST/opt/frequenciapp/scripts/servidor/ambiente-seguro.mjs"
 chmod 644 "$RAIZ_HOST/opt/frequenciapp/scripts/servidor/ambiente-seguro.mjs"
-install -m 755 "$RAIZ_REPO/scripts/servidor/backup-banco.sh" \
-  "$RAIZ_HOST/opt/frequenciapp/scripts/servidor/backup-banco.sh"
 
 docker compose --project-name "$PROJ" --project-directory "$RAIZ_HOST/opt/frequenciapp" \
   --env-file "$RAIZ_HOST/etc/frequenciapp/app.env" \

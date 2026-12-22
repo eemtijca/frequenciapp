@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceita.
+Aceita. O controlador de manutenção que motivou a reconfiguração restrita foi retirado; os seletores explícitos do instalador e a preservação de valores citados continuam válidos.
 
 ## Contexto
 
@@ -32,6 +32,6 @@ A reconfiguração das rotinas não reinstala pacotes, recria o aplicativo, migr
 
 ## Referências
 
-- [Controlador de manutenção](../controlador-manutencao.md)
+- [ADR-100: manutenção mínima em três módulos](100-manutencao-minima-em-tres-modulos.md)
 - [Instalador](../instalador.md)
 - [ADR-067: identidade operacional e travas](067-identidade-operacional-e-travas.md)

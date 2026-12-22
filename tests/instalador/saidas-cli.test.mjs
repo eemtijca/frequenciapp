@@ -1,4 +1,4 @@
-// Confere destinos auxiliares e a configuração gravada pela CLI em raiz sintética.
+// Confere destinos auxiliares, relatórios e a configuração gravada pela CLI em raiz sintética.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -35,8 +35,6 @@ function cenario(t) {
     return caminho;
   };
   gravar("etc/os-release", "ID=ubuntu\nVERSION_ID=26.04\n");
-  const marcador = alvo("operacao-iniciada");
-  gravar("opt/frequenciapp/scripts/servidor/atualizar.sh", 'printf "iniciou\\n" > "$MARCADOR"\n');
   const executar = (argumentos, env = {}) => {
     const resultado = spawnSync(process.execPath, [CLI, ...argumentos, "--modo-teste", "--json"], {
       cwd: raiz,
@@ -46,7 +44,6 @@ function cenario(t) {
         TMPDIR: raiz,
         INSTALADOR_RAIZ: raiz,
         TZ: "America/Fortaleza",
-        MARCADOR: marcador,
         ...env,
       },
       encoding: "utf8",
@@ -55,7 +52,7 @@ function cenario(t) {
     assert.ifError(resultado.error);
     return resultado;
   };
-  return { alvo, gravar, executar, marcador };
+  return { raiz, alvo, gravar, executar };
 }
 
 function recusado(resultado, motivo = /destino|saída/i) {
@@ -110,6 +107,10 @@ function publicarParSintetico(alvo, gravar) {
   );
   const atual = alvo(`${base}/atual`);
   fs.symlinkSync(versao, atual);
+  gravar("par-backups/entrada.json", "entrada sintética\n");
+  gravar("par-compose/compose.yml", "services: {}\n");
+  gravar("par-insumos/app.env", "POSTGRES_DB=frequencia\n");
+  gravar("par-insumos/ops.env", "COMPOSE_PROJECT_NAME=fixture\n");
   return atual;
 }
 
@@ -120,62 +121,44 @@ for (const [recurso, flag, nome, alias] of [
   ["estado", "--relatorio", "var/lib/frequenciapp-manutencao/tentativa-pendente.json"],
   ["trava", "--relatorio", "run/frequenciapp-instalador/instalador.lock"],
 ]) {
-  it(`recusa saída sobre ${recurso} antes de iniciar a operação`, (t) => {
-    const { alvo, gravar, executar, marcador } = cenario(t);
+  it(`recusa saída sobre ${recurso} sem iniciar a operação`, (t) => {
+    const { alvo, gravar, executar } = cenario(t);
     const anterior = "# conteúdo sintético\n";
     const caminho = gravar(nome, anterior);
     if (alias) fs.symlinkSync(alvo("etc"), alvo("etc-alias"));
-    recusado(executar(["atualizar", "--tag", TAG, "--sim", flag, alvo(alias ?? nome)]));
-    assert.equal(fs.existsSync(marcador), false);
+    recusado(executar([...PLANO, flag, alvo(alias ?? nome)]));
     assert.equal(fs.readFileSync(caminho, "utf8"), anterior);
+    assert.equal(fs.existsSync(alvo("var/lib/frequenciapp/instalacao.json")), false);
   });
 }
 
 it("recusa arquivo compartilhado sem iniciar a operação", (t) => {
-  const { alvo, gravar, executar, marcador } = cenario(t);
-  const atual = ["atualizar", "--tag", TAG, "--sim"];
+  const { alvo, gravar, executar } = cenario(t);
   const cron = gravar("etc/cron.d/frequenciapp", "cron sintético\n");
   const compartilhado = alvo("saida.json");
   fs.linkSync(cron, compartilhado);
-  recusado(executar([...atual, "--relatorio", compartilhado]));
-  assert.equal(fs.existsSync(marcador), false);
+  recusado(executar([...PLANO, "--relatorio", compartilhado]));
   assert.equal(fs.readFileSync(cron, "utf8"), "cron sintético\n");
 });
 
 it("recusa relatório e log coincidentes pelo pai canônico", (t) => {
-  const { alvo, gravar, executar, marcador } = cenario(t);
-  const atual = ["atualizar", "--tag", TAG, "--sim"];
+  const { alvo, gravar, executar } = cenario(t);
   const saida = gravar("externo/relatorio.json", "relatório anterior\n");
   fs.symlinkSync(alvo("externo"), alvo("alias"));
   recusado(
-    executar([...atual, "--relatorio", saida, "--arquivo-log", alvo("alias/relatorio.json")]),
+    executar([...PLANO, "--relatorio", saida, "--arquivo-log", alvo("alias/relatorio.json")]),
   );
-  assert.equal(fs.existsSync(marcador), false);
   assert.equal(fs.readFileSync(saida, "utf8"), "relatório anterior\n");
 });
 
 it("recusa uma saída sobre o diretório de backup efetivo registrado no ambiente", (t) => {
-  const { alvo, gravar, executar, marcador } = cenario(t);
+  const { alvo, gravar, executar } = cenario(t);
   const conteudo = "catálogo sintético\n";
   const catalogo = gravar("acervo/banco/catalogo.json", conteudo);
   gravar("etc/frequenciapp/app.env", `BACKUP_DIR=${alvo("acervo-padrao")}\n`);
   gravar("etc/frequenciapp/ops.env", `BACKUP_BANCO_DIR=${alvo("acervo/banco")}\n`);
-  const resultado = executar(["atualizar", "--tag", TAG, "--sim", "--relatorio", catalogo]);
-  recusado(resultado);
-  assert.equal(fs.existsSync(marcador), false);
+  recusado(executar([...PLANO, "--relatorio", catalogo]));
   assert.equal(fs.readFileSync(catalogo, "utf8"), conteudo);
-});
-
-it("protege o arquivo de ambiente efetivo lido pelo backup legado", (t) => {
-  const { gravar, executar, marcador } = cenario(t);
-  const ambiente = gravar("externo/ambiente.env", "# ambiente sintético\n");
-  gravar("etc/frequenciapp/ops.env", `BACKUP_AMBIENTE_ARQUIVO=${ambiente}\n`);
-  recusado(
-    executar(["atualizar", "--tag", TAG, "--sim", "--arquivo-log", ambiente]),
-    /coincide com um recurso gerenciado ou uma entrada/,
-  );
-  assert.equal(fs.existsSync(marcador), false);
-  assert.equal(fs.readFileSync(ambiente, "utf8"), "# ambiente sintético\n");
 });
 
 for (const nome of [
@@ -184,145 +167,43 @@ for (const nome of [
   "par-insumos/app.env",
 ]) {
   it(`protege o caminho efetivo ${nome} do par ativo antes da operação`, (t) => {
-    const { alvo, gravar, executar, marcador } = cenario(t);
+    const { alvo, gravar, executar } = cenario(t);
     publicarParSintetico(alvo, gravar);
     const arquivo = gravar(nome, "entrada sintética\n");
     recusado(
-      executar(["atualizar", "--tag", TAG, "--sim", "--relatorio", arquivo]),
+      executar([...PLANO, "--relatorio", arquivo]),
       /coincide com um recurso gerenciado ou uma entrada/,
     );
-    assert.equal(fs.existsSync(marcador), false);
     assert.equal(fs.readFileSync(arquivo, "utf8"), "entrada sintética\n");
   });
 }
 
 for (const diretorio of ["par-backups", "par-estado"]) {
   it(`recusa trava dentro do diretório efetivo ${diretorio} do par`, (t) => {
-    const { alvo, gravar, executar, marcador } = cenario(t);
+    const { alvo, gravar, executar } = cenario(t);
     publicarParSintetico(alvo, gravar);
     const entrada = gravar(`${diretorio}/entrada.json`, "entrada sintética\n");
-    const resultado = executar(["atualizar", "--tag", TAG, "--sim"], {
+    const resultado = executar(["aplicar", "--sim", ...PLANO.slice(1)], {
       INSTALADOR_LOCK_DIR: alvo(diretorio),
     });
     assert.notEqual(resultado.status, 0, resultado.stdout);
     const documento = JSON.parse(resultado.stdout);
     assert.equal(documento.codigo, "E_VALIDACAO");
     assert.match(documento.erros[0].mensagem, /trava do instalador.*fora/);
-    assert.equal(fs.existsSync(marcador), false);
     assert.equal(fs.readFileSync(entrada, "utf8"), "entrada sintética\n");
   });
 }
 
-it("revalida o par ativo antes de publicar a saída", (t) => {
-  const { alvo, gravar, executar, marcador } = cenario(t);
-  const atual = publicarParSintetico(alvo, gravar);
-  const preparado = `${atual}.preparado`;
-  fs.renameSync(atual, preparado);
-  const arquivo = gravar("par-insumos/app.env", "entrada sintética\n");
-  gravar(
-    "opt/frequenciapp/scripts/servidor/atualizar.sh",
-    'printf "iniciou\\n" > "$MARCADOR"\nmv "$PREPARADO" "$ATUAL"\n',
-  );
-  recusado(
-    executar(["atualizar", "--tag", TAG, "--sim", "--relatorio", arquivo], {
-      PREPARADO: preparado,
-      ATUAL: atual,
-    }),
-    /coincide com um recurso gerenciado ou uma entrada/,
-  );
-  assert.equal(fs.readFileSync(marcador, "utf8"), "iniciou\n");
-  assert.equal(fs.readFileSync(arquivo, "utf8"), "entrada sintética\n");
-
-  const relatorio = alvo("relatorio-livre.json");
-  const permitido = executar(["esquema", "--relatorio", relatorio]);
-  assert.equal(permitido.status, 0, permitido.stdout + permitido.stderr);
-  assert.equal(fs.readFileSync(relatorio, "utf8"), permitido.stdout);
-});
-
-it("recusa relatório válido com log inválido sem iniciar a operação nem gravar saída", (t) => {
-  const { gravar, executar, marcador } = cenario(t);
+it("recusa relatório válido com log inválido sem gravar saída", (t) => {
+  const { gravar, executar } = cenario(t);
   const relatorio = gravar("saida/relatorio.json", "relatório anterior\n");
   const cron = gravar("etc/cron.d/frequenciapp", "cron sintético\n");
   recusado(
-    executar(["atualizar", "--tag", TAG, "--sim", "--relatorio", relatorio, "--arquivo-log", cron]),
+    executar([...PLANO, "--relatorio", relatorio, "--arquivo-log", cron]),
     /coincide com um recurso gerenciado/,
   );
-  assert.equal(fs.existsSync(marcador), false);
   assert.equal(fs.readFileSync(relatorio, "utf8"), "relatório anterior\n");
   assert.equal(fs.readFileSync(cron, "utf8"), "cron sintético\n");
-});
-
-it("não grava relatório quando o log é invalidado antes da emissão", (t) => {
-  const { alvo, gravar, executar, marcador } = cenario(t);
-  const relatorio = gravar("relatorio.json", "relatório anterior\n");
-  const log = alvo("saida.log");
-  gravar(
-    "opt/frequenciapp/scripts/servidor/atualizar.sh",
-    'printf "iniciou\\n" > "$MARCADOR"\nrm -f "$LOG_ALVO"\nmkdir "$LOG_ALVO"\n',
-  );
-  recusado(
-    executar(["atualizar", "--tag", TAG, "--sim", "--relatorio", relatorio, "--arquivo-log", log], {
-      LOG_ALVO: log,
-    }),
-  );
-  assert.equal(fs.readFileSync(marcador, "utf8"), "iniciou\n");
-  assert.equal(fs.readFileSync(relatorio, "utf8"), "relatório anterior\n");
-  assert.equal(fs.statSync(log).isDirectory(), true);
-});
-
-it("recusa saída inédita quando o pai é substituído durante a operação", (t) => {
-  const { alvo, gravar, executar, marcador } = cenario(t);
-  const pai = alvo("saida");
-  fs.mkdirSync(pai, { mode: 0o700 });
-  const relatorio = path.join(pai, "relatorio.json");
-  gravar(
-    "opt/frequenciapp/scripts/servidor/atualizar.sh",
-    'printf "iniciou\\n" > "$MARCADOR"\nmv "$PAI" "$PAI.antigo"\nmkdir "$PAI"\n',
-  );
-  recusado(
-    executar(["atualizar", "--tag", TAG, "--sim", "--relatorio", relatorio], { PAI: pai }),
-    /mudou após a validação/,
-  );
-  assert.equal(fs.readFileSync(marcador, "utf8"), "iniciou\n");
-  assert.equal(fs.existsSync(path.join(`${pai}.antigo`, "relatorio.json")), false);
-  assert.equal(fs.existsSync(path.join(pai, "relatorio.json")), false);
-});
-
-it("recusa saída quando o link do pai apresentado muda para outro diretório intacto", (t) => {
-  const { alvo, gravar, executar, marcador } = cenario(t);
-  const primeiro = alvo("externo-primeiro");
-  const segundo = alvo("externo-segundo");
-  fs.mkdirSync(primeiro, { mode: 0o700 });
-  fs.mkdirSync(segundo, { mode: 0o700 });
-  const alias = alvo("alias");
-  fs.symlinkSync(primeiro, alias);
-  const relatorio = path.join(alias, "relatorio.json");
-  gravar(
-    "opt/frequenciapp/scripts/servidor/atualizar.sh",
-    'printf "iniciou\\n" > "$MARCADOR"\nrm "$ALIAS"\nln -s "$DESTINO" "$ALIAS"\n',
-  );
-  recusado(
-    executar(["atualizar", "--tag", TAG, "--sim", "--relatorio", relatorio], {
-      ALIAS: alias,
-      DESTINO: segundo,
-    }),
-    /mudou após a validação/,
-  );
-  assert.equal(fs.readFileSync(marcador, "utf8"), "iniciou\n");
-  assert.equal(fs.existsSync(path.join(primeiro, "relatorio.json")), false);
-  assert.equal(fs.existsSync(path.join(segundo, "relatorio.json")), false);
-});
-
-it("não trunca um relatório substituído durante a operação local", (t) => {
-  const { alvo, gravar, executar, marcador } = cenario(t);
-  const relatorio = gravar("relatorio.json", "relatório anterior\n");
-  gravar(
-    "opt/frequenciapp/scripts/servidor/atualizar.sh",
-    'printf "iniciou\\n" > "$MARCADOR"\nprintf "arquivo novo\\n" > novo.json\nmv novo.json relatorio.json\n',
-  );
-  recusado(executar(["atualizar", "--tag", TAG, "--sim", "--relatorio", relatorio]));
-  assert.equal(fs.readFileSync(marcador, "utf8"), "iniciou\n");
-  assert.equal(fs.readFileSync(alvo("relatorio.json"), "utf8"), "arquivo novo\n");
 });
 
 it("preserva as saídas normais do esquema fora das áreas gerenciadas e sem trava", (t) => {
@@ -341,8 +222,9 @@ it("preserva as saídas normais do esquema fora das áreas gerenciadas e sem tra
 });
 
 it("não grava par-ativo na configuração salva pelo plano", (t) => {
-  const { alvo, executar } = cenario(t);
+  const { alvo, gravar, executar } = cenario(t);
   const destino = alvo("config-exportada.json");
+  gravar("etc/frequenciapp/.fixture", "diretório reservado\n");
   const resultado = executar(
     [...PLANO, "--estagio-cron", "par-ativo", "--salvar-config", destino],
     {

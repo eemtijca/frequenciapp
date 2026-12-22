@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceita em 2026-12-19. Substitui as ADRs 092 a 097.
+Aceita em 2026-12-19. Substitui as ADRs 092 a 097. A janela de corte e a prova do ensaio supervisionado do gate D21 foram concluídas em 2026-12-22; a limpeza do legado foi executada no repositório e os scripts Bash de backup, atualização e restauração, o controlador de manutenção, o perfil Dropbox e o cron de transição foram retirados. A restauração histórica permanece documentada como procedimento manual em `docs/restauracao-legado.md`.
 
 ## Contexto
 
@@ -63,15 +63,14 @@ especialmente a [ADR-064](064-auto-hospedagem-servidor.md), a
   exige escritores drenados e anexa eventos sem apagar o registro. A promoção
   manual do banco restaurado para o banco vivo segue o runbook do módulo e não
   é um comando da CLI.
-- O agendamento usa apenas cron do sistema, conforme a ADR-099, com os estágios
-  `transicao` e `final`; `par-ativo` permanece exclusivo de laboratório. A
-  agenda final inclui backup pelo executor e `atualizar automatico`, exige par
-  ativo compatível e protege a volta para `transicao` com a trava e a consulta
-  de situação do executor.
-- O produtor legado continua sendo o escritor agendado em produção até uma
-  janela única de corte. A remoção dos scripts e documentos legados só ocorre
-  depois da janela, do período de observação e da prova de restauração para
-  cada formato e chave herdados que continuarem recuperáveis.
+- O agendamento usa apenas cron do sistema, conforme a ADR-099; o estágio
+  final é o padrão e `par-ativo` permanece exclusivo de laboratório. A agenda
+  final inclui backup pelo executor e `atualizar automatico` e exige par ativo
+  compatível.
+- O produtor legado e os scripts antigos foram retirados após a janela de
+  corte, o período de observação e a prova de restauração. A restauração
+  histórica de conjuntos antigos continua documentada como procedimento
+  manual, e o executor Go é o escritor canônico.
 - Skills, referência de comandos e `docs/backup-servidor.md` formam o contrato
   operacional curto: a CLI e o README do módulo prevalecem sobre textos
   legados, e os agentes só executam mutações sob ordem humana explícita.
@@ -101,8 +100,8 @@ especialmente a [ADR-064](064-auto-hospedagem-servidor.md), a
 - Backup, verificação, atualização, conciliação e recuperação têm formato
   persistido, recusas consistentes e ensaios de laboratório em PostgreSQL 17,
   Compose e `rclone` local.
-- A operação de produção permanece isolada até o corte único, e o par
-  versionado permite ensaiar e retornar sem autoatualização.
+- O par versionado permite ensaiar e retornar uma versão sem autoatualização,
+  e a limpeza do legado reduziu a superfície mantida no repositório.
 
 ### Negativas e riscos
 
@@ -111,8 +110,9 @@ especialmente a [ADR-064](064-auto-hospedagem-servidor.md), a
 - O executor depende de Docker, Compose, Git e PostgreSQL 17 no host e
   precisa de custódia de arquivos privados, chaves fora do servidor e revisão
   humana dos comandos.
-- A remoção do legado permanece pendente até a janela autorizada e exige prova
-  por formato histórico antes de apagar os caminhos antigos.
+- A restauração de conjuntos históricos depende do procedimento manual e das
+  chaves preservadas; formatos e caminhos antigos não têm mais automação no
+  repositório.
 
 ## Testes
 

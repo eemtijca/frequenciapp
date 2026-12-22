@@ -188,9 +188,7 @@ export function resolverListaProxy(ctx, proxy, { prepararAmbiente = true } = {})
   const diretorioLiteral = ambiente.COMPOSE_DIR || (ambiente.APP_DIR ?? checkout);
   if (!diretorioLiteral) throw erroLista("O diretório efetivo do Compose está vazio.");
   const diretorio = path.resolve(diretorioLiteral);
-  const exigeCheckout =
-    ["controlador", "completo"].includes(configuracao.perfil) ||
-    configuracao.estagioCron === "final";
+  const exigeCheckout = estagioCronDeclarado(ctx) === "final";
   if (exigeCheckout && diretorio !== checkout) {
     throw erroLista("O diretório do Compose precisa ficar no checkout da instalação.");
   }
@@ -559,7 +557,7 @@ export function verificarPortasProxy(
 export function validarEstagioAplicacao(ctx) {
   if (estagioCronDeclarado(ctx) === "par-ativo") {
     throw erroValidacao("O estágio par-ativo é exclusivo da etapa direta em laboratório.", {
-      dica: "O aplicar e a retomada usam transicao ou final; remova par-ativo também de um instalador.json anterior.",
+      dica: "O aplicar e a retomada usam o estágio final; remova par-ativo também de um instalador.json anterior.",
       documentacao: "docs/instalador.md#agendador",
     });
   }
@@ -635,7 +633,7 @@ export function executar(ctx, { incluiAgendador = true, inicio = 0 } = {}) {
   const divergencia = estadoDivergente(estadoResultado.estado, configuracao);
   if (divergencia) {
     throw erroValidacao(divergencia, {
-      dica: "Use atualizar ou refaça o plano com os mesmos valores do estado.",
+      dica: "Refaça o plano com os mesmos valores do estado.",
       documentacao: "docs/instalador.md#estado-durável",
     });
   }
@@ -672,7 +670,7 @@ export function executar(ctx, { incluiAgendador = true, inicio = 0 } = {}) {
     });
   }
 
-  if (incluiAgendador && !["controlador", "completo"].includes(configuracao.perfil)) {
+  if (incluiAgendador) {
     const estagio = estagioCronDeclarado(ctx);
     const ordem = Array.isArray(ctx.ordemEtapas) ? ctx.ordemEtapas : [];
     const indiceAmbiente = ordem.indexOf("ambiente");

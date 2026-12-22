@@ -46,121 +46,6 @@ ler_campo_json() {
     else error("string obrigatória") end' "$arquivo" || erro "Estado JSON inválido ou campo de tipo incorreto."
 }
 
-backup_remoto_confirmado() {
-  local arquivo="$1"
-  [ -f "$arquivo" ] || return 1
-  command -v jq >/dev/null || erro "Instale jq para verificar a confirmação remota."
-  jq -e 'type == "object" and (.verificadoRemoto | type == "boolean") and .verificadoRemoto == true' \
-    "$arquivo" >/dev/null 2>&1
-}
-
-sincronizar_caminho() {
-  local caminho="$1"
-  if ! node --input-type=module - "$caminho" <<'NODE'
-import fs from "node:fs";
-const fd = fs.openSync(process.argv[2], fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-try {
-  fs.fsyncSync(fd);
-} finally {
-  fs.closeSync(fd);
-}
-NODE
-  then
-    erro "Não foi possível persistir $caminho antes de prosseguir."
-  fi
-}
-
-# O formato é inicializado apenas quando o arquivo não existe. Um marcador
-# inválido é erro, nunca ausência silenciosa. Bytes, posse e entrada do
-# diretório são persistidos antes de qualquer retorno de sucesso.
-exigir_ou_inicializar_formato_legado() {
-  local arquivo="${ESTADO_DIR:-}/formato-backup.json" temporario existia_dir=1
-  [ -n "${ESTADO_DIR:-}" ] || erro "ESTADO_DIR não definido."
-  if [ ! -e "$arquivo" ] && [ ! -L "$arquivo" ]; then
-    [ -d "$ESTADO_DIR" ] || existia_dir=0
-    mkdir -p "$ESTADO_DIR"
-    chmod 700 "$ESTADO_DIR" 2>/dev/null || true
-    if [ "$existia_dir" -eq 0 ]; then
-      sincronizar_caminho "$(dirname -- "$ESTADO_DIR")"
-    fi
-    temporario="$arquivo.tmp.$$"
-    rm -f -- "$temporario"
-    if ! (set -C; printf '{"versao":1,"formato":"legado"}\n' >"$temporario") 2>/dev/null; then
-      rm -f -- "$temporario"
-      erro "Não foi possível inicializar o formato de backup."
-    fi
-    chmod 600 "$temporario"
-    if [ "$(id -u)" -eq 0 ]; then
-      if ! chown "$(stat -c '%u:%g' "$ESTADO_DIR")" "$temporario"; then
-        rm -f -- "$temporario"
-        erro "Não foi possível entregar o formato de backup à conta do estado."
-      fi
-    fi
-    sincronizar_caminho "$temporario"
-    if ! ln -- "$temporario" "$arquivo" 2>/dev/null; then
-      rm -f -- "$temporario"
-      if [ -e "$arquivo" ] || [ -L "$arquivo" ]; then
-        exigir_formato_legado
-        sincronizar_caminho "$arquivo"
-        sincronizar_caminho "$ESTADO_DIR"
-        return 0
-      fi
-      erro "Não foi possível inicializar o formato de backup."
-    fi
-    sincronizar_caminho "$ESTADO_DIR"
-    rm -f -- "$temporario"
-    [ -f "$arquivo" ] && [ ! -L "$arquivo" ] ||
-      erro "Não foi possível inicializar o formato de backup."
-    exigir_formato_legado
-    return 0
-  fi
-  exigir_formato_legado
-  chmod 700 "$ESTADO_DIR" 2>/dev/null || true
-  sincronizar_caminho "$arquivo"
-  sincronizar_caminho "$ESTADO_DIR"
-}
-
-ler_formato_backup() {
-  local arquivo="$1"
-  node --input-type=module - "$arquivo" <<'NODE'
-import fs from "node:fs";
-try {
-  const d = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-  process.stdout.write(
-    d?.versao === 1 && typeof d.formato === "string" && ["legado", "go"].includes(d.formato)
-      ? d.formato
-      : "desconhecido",
-  );
-} catch {
-  process.stdout.write("desconhecido");
-}
-NODE
-}
-
-formatoConfigurado() {
-  local arquivo="${1:-$ESTADO_DIR}/formato-backup.json"
-  { [ ! -e "$arquivo" ] && [ ! -L "$arquivo" ]; } || { ler_formato_backup "$arquivo"; return; }
-  printf ''
-}
-
-# Os comandos legados recusam o formato Go, sem mudar o marcador. A ausência
-# dele preserva o caminho legado de instalações anteriores.
-exigir_formato_legado() {
-  local arquivo="${ESTADO_DIR:-}/formato-backup.json" formato
-  [ -n "${ESTADO_DIR:-}" ] || erro "ESTADO_DIR não definido."
-  { [ ! -e "$arquivo" ] && [ ! -L "$arquivo" ]; } && return 0
-  [ -f "$arquivo" ] && [ ! -L "$arquivo" ] ||
-    erro "O formato de backup precisa ser arquivo regular."
-  formato=$(ler_formato_backup "$arquivo")
-  case "$formato" in
-    legado) ;;
-    go)
-      erro "Os comandos legados não aceitam conjuntos Go. Use o executor Go configurado, sem alterar o marcador de formato."
-      ;;
-    *) erro "Formato de backup desconhecido; preserve o estado e revise o arquivo." ;;
-  esac
-}
-
 verificar_permissao_arquivo() {
   local arquivo="$1"
   [ -f "$arquivo" ] || erro "Arquivo não encontrado: $arquivo"
@@ -187,10 +72,6 @@ carregar_ambiente() {
     log "Ambiente injetado pelo processo."
     return 0
   fi
-  # Os caminhos da troca de canal não podem divergir depois de carregar os arquivos.
-  local -r caminhos_fixados="${INSTALADOR_CANAL_CAMINHOS_FIXADOS:-false}"
-  local -r estado_canal="${ESTADO_DIR:-}" backup_canal="${BACKUP_DIR:-}"
-  local -r banco_canal="${BACKUP_BANCO_DIR:-}"
   local -r docker_local="${INSTALADOR_DOCKER_LOCAL:-false}"
   local -r host_docker="${DOCKER_HOST:-}" contexto_docker="${DOCKER_CONTEXT:-}"
   local -r caminho_docker="${PATH:-}" home_docker="${HOME:-}"
@@ -204,21 +85,12 @@ carregar_ambiente() {
   . "$OPS_ENV_FILE"
   set +a
   # Apenas o chamador pode habilitar o contrato, inclusive para subprocessos.
-  unset INSTALADOR_CANAL_CAMINHOS_FIXADOS INSTALADOR_DOCKER_LOCAL
+  unset INSTALADOR_DOCKER_LOCAL
   if [ "$docker_local" = true ]; then
     [ "${DOCKER_HOST:-}" = "$host_docker" ] && [ "${DOCKER_CONTEXT:-}" = "$contexto_docker" ] &&
       [ -z "${DOCKER_CONFIG:-}" ] && [ "${PATH:-}" = "$caminho_docker" ] &&
       [ "${HOME:-}" = "$home_docker" ] || erro "Os arquivos de ambiente não podem mudar a seleção do Docker local."
     export INSTALADOR_DOCKER_LOCAL=true
-  fi
-  if [ "$caminhos_fixados" = true ]; then
-    [ -n "$estado_canal" ] && [ -n "$backup_canal" ] && [ -n "$banco_canal" ] &&
-      [ "${ESTADO_DIR:-$estado_canal}" = "$estado_canal" ] &&
-      [ "${BACKUP_DIR:-$backup_canal}" = "$backup_canal" ] &&
-      [ "${BACKUP_BANCO_DIR:-$banco_canal}" = "$banco_canal" ] ||
-      erro "Os caminhos operacionais não conferem com os da troca de canal."
-    export INSTALADOR_CANAL_CAMINHOS_FIXADOS=true
-    export ESTADO_DIR="$estado_canal" BACKUP_DIR="$backup_canal" BACKUP_BANCO_DIR="$banco_canal"
   fi
 }
 
@@ -374,7 +246,6 @@ compose() {
 }
 
 verificar_instalacao() {
-  local transicao="${1:-}"
   montar_compose
   compose config --quiet || erro "A configuração do Compose não é válida."
 
@@ -398,35 +269,18 @@ verificar_instalacao() {
   fi
 
   if [ "${SERVIDOR_IDENTIDADE_SEM_ARQUIVOS:-false}" = true ]; then
-    conferir_identidade_sem_arquivos auto "$transicao"
+    conferir_identidade_sem_arquivos auto
   else
-    conferir_identidade auto "$transicao"
+    conferir_identidade auto
   fi
   log "Instalação Compose conferida: projeto $COMPOSE_PROJECT_NAME, app $SERVIDOR_SERVICO_APP, banco $SERVIDOR_SERVICO_DB."
 }
 
-descritor_trava_confere() {
-  local arquivo="$1"
-  [ "${SERVIDOR_LOCK_HERDADO:-}" = "$arquivo" ] && [ -f "$arquivo" ] && [ ! -L "$arquivo" ] &&
-    [ "$(stat -Lc '%d:%i' /proc/self/fd/9 2>/dev/null)" = "$(stat -c '%d:%i' "$arquivo")" ]
-}
-
-exigir_trava_transicao() {
-  local registro="$1" chave
-  chave=$(ler_campo_json "$registro" trava)
-  if [[ ! "$chave" =~ ^[0-9a-f]{64}$ ]] ||
-    ! descritor_trava_confere "$SERVIDOR_LOCK_DIR/operacoes-$chave.lock" || ! flock -n 9; then
-    erro "A conferência durante a troca exige a trava operacional."
-  fi
-}
-
 conferir_identidade_sem_arquivos() {
   local acao="${1:-auto}"
-  local transicao="${2:-}"
   local registro="${SERVIDOR_IDENTIDADE_ARQUIVO:-$SERVIDOR_CONFIG_DIR/identidade.json}"
   local config daemon containers ids_texto captura
   local -a ids
-  if [ -n "$transicao" ]; then exigir_trava_transicao "$registro"; fi
   command -v node >/dev/null || erro "Instale Node.js para conferir a identidade operacional."
   # A captura usa memória e pipes, sem arquivos temporários na instalação.
   config=$(compose config --format json) || erro "Não foi possível ler a configuração Compose."
@@ -447,17 +301,15 @@ conferir_identidade_sem_arquivos() {
     ' "$COMPOSE_PROJECT_NAME" "$SERVIDOR_SERVICO_APP" "$SERVIDOR_SERVICO_DB") ||
     erro "Não foi possível montar a identidade a partir da configuração."
   SERVIDOR_ALVO_CHAVE=$(printf '%s' "$captura" |
-    node "$SERVIDOR_SCRIPTS_DIR/identidade.mjs" "$acao" "$registro" "$ESTADO_DIR" "$transicao") ||
+    node "$SERVIDOR_SCRIPTS_DIR/identidade.mjs" "$acao" "$registro" "$ESTADO_DIR") ||
     erro "Identidade não conferida; use a adoção explícita após revisar os recursos."
   export SERVIDOR_ALVO_CHAVE
 }
 
 conferir_identidade() {
   local acao="${1:-auto}"
-  local transicao="${2:-}"
   local registro="${SERVIDOR_IDENTIDADE_ARQUIVO:-$SERVIDOR_CONFIG_DIR/identidade.json}"
   local captura
-  if [ -n "$transicao" ]; then exigir_trava_transicao "$registro"; fi
   command -v node >/dev/null || erro "Instale Node.js para conferir a identidade operacional."
   captura=$(mktemp -d "${TMPDIR:-/tmp}/frequenciapp-identidade.XXXXXX") ||
     erro "Não foi possível criar o diretório privado da conferência."
@@ -485,7 +337,7 @@ conferir_identidade() {
       const ler = nome => JSON.parse(fs.readFileSync(p+"/"+nome+".json", "utf8"));
       process.stdout.write(JSON.stringify({config:ler("config"),daemon:ler("daemon"),containers:ler("containers"),parametros:{projeto,app,db}}));
     ' "$captura" "$COMPOSE_PROJECT_NAME" "$SERVIDOR_SERVICO_APP" "$SERVIDOR_SERVICO_DB" |
-      node "$SERVIDOR_SCRIPTS_DIR/identidade.mjs" "$acao" "$registro" "$ESTADO_DIR" "$transicao" >"$captura/chave" || exit 1
+      node "$SERVIDOR_SCRIPTS_DIR/identidade.mjs" "$acao" "$registro" "$ESTADO_DIR" >"$captura/chave" || exit 1
     cat "$captura/chave"
   ) >"$captura.chave"; then
     rm -rf "$captura" "$captura.chave"
@@ -494,6 +346,12 @@ conferir_identidade() {
   SERVIDOR_ALVO_CHAVE=$(cat "$captura.chave")
   rm -rf "$captura" "$captura.chave"
   export SERVIDOR_ALVO_CHAVE
+}
+
+descritor_trava_confere() {
+  local arquivo="$1"
+  [ "${SERVIDOR_LOCK_HERDADO:-}" = "$arquivo" ] && [ -f "$arquivo" ] && [ ! -L "$arquivo" ] &&
+    [ "$(stat -Lc '%d:%i' /proc/self/fd/9 2>/dev/null)" = "$(stat -c '%d:%i' "$arquivo")" ]
 }
 
 travar() {
@@ -549,98 +407,4 @@ travar() {
     conferir_identidade auto
     [ "$SERVIDOR_ALVO_CHAVE" = "$chave" ] || erro "A identidade mudou enquanto a trava era adquirida."
   fi
-  if [ -e "$ESTADO_DIR/atualizacao-manual-pendente.json" ] ||
-    [ -L "$ESTADO_DIR/atualizacao-manual-pendente.json" ]; then
-    erro "Atualização manual pendente ou incerta; mutações bloqueadas até revisão da recuperação."
-  fi
-  local perfil_controlador="${SERVIDOR_CONTROLADOR_PERFIL:-/opt/frequenciapp-controlador/perfil.json}"
-  local controlador_ativo=false
-  if [ -e "$perfil_controlador" ] || [ -L "$perfil_controlador" ] ||
-    [ -n "${SERVIDOR_CONTROLADOR_PERFIL:-}${SERVIDOR_CONTROLADOR_OPERACAO:-}${SERVIDOR_CONTROLADOR_PREPARACAO:-}${SERVIDOR_CONTROLADOR_LEITURA:-}" ]; then
-    controlador_ativo=true
-  fi
-  if [ "$controlador_ativo" = true ]; then
-    if [ -e "$perfil_controlador" ] || [ -L "$perfil_controlador" ]; then
-      node "$SERVIDOR_SCRIPTS_DIR/controlador/contrato.mjs" autorizar "$perfil_controlador" "$nome" ||
-        erro "Controlador não autorizou a mutação deste alvo."
-    else
-      erro "Perfil do controlador não existe; nenhum fallback é permitido."
-    fi
-    # O marcador pertence ao controlador e só bloqueia quando o perfil está ativo.
-    if [ -e "$ESTADO_DIR/atualizacao-em-andamento.json" ] ||
-      [ -L "$ESTADO_DIR/atualizacao-em-andamento.json" ]; then
-      erro "Atualização anterior em andamento ou incerta; mutações bloqueadas."
-    fi
-  fi
-}
-
-conferir_banco_compose() {
-  local banco="${POSTGRES_DB:-frequencia}" observado
-  observado=$(compose exec -T "$SERVIDOR_SERVICO_DB" psql -X \
-    -U "${POSTGRES_USER:-frequencia}" -d "$banco" -v ON_ERROR_STOP=1 -tAc 'SELECT current_database();') ||
-    erro "Não foi possível comprovar o banco selecionado."
-  [ "$observado" = "$banco" ] || erro "Banco efetivo diverge do banco solicitado."
-  export BACKUP_BANCO_VERIFICADO="$observado"
-}
-
-iniciar_home_gpg() {
-  local base="${GPG_BASE_CURTA:-/tmp}"
-  [ -d "$base" ] || erro "GPG_BASE_CURTA precisa ser diretório existente e curto."
-  GPG_HOME_ANTERIOR="${GNUPGHOME:-}"
-  GPG_HOME_OPERACAO=$(mktemp -d "$base/gpg.XXXXXXXX") || erro "Não foi possível criar home GPG privado."
-  chmod 700 "$GPG_HOME_OPERACAO"
-  [ "$(stat -c %u "$GPG_HOME_OPERACAO")" = "$(id -u)" ] &&
-    [ "$(stat -c %a "$GPG_HOME_OPERACAO")" = 700 ] || erro "Home GPG não é privado."
-  GPG_HOME_INODE=$(stat -c '%d:%i' "$GPG_HOME_OPERACAO")
-  export GNUPGHOME="$GPG_HOME_OPERACAO"
-  local socket
-  socket=$(gpgconf --homedir "$GNUPGHOME" --list-dirs agent-socket) || {
-    limpar_home_gpg; erro "Não foi possível identificar socket GPG.";
-  }
-  if [ "$(LC_ALL=C printf '%s' "$socket" | wc -c)" -gt 100 ]; then
-    limpar_home_gpg
-    erro "Socket GPG excede limite portátil; definir GPG_BASE_CURTA em base privada mais curta."
-  fi
-}
-
-limpar_home_gpg() {
-  [ -n "${GPG_HOME_OPERACAO:-}" ] || return 0
-  if [ ! -L "$GPG_HOME_OPERACAO" ] && [ -d "$GPG_HOME_OPERACAO" ] &&
-    [ "$(stat -c '%d:%i' "$GPG_HOME_OPERACAO")" = "${GPG_HOME_INODE:-}" ]; then
-    gpgconf --homedir "$GPG_HOME_OPERACAO" --kill gpg-agent >/dev/null 2>&1 || true
-    rm -rf -- "$GPG_HOME_OPERACAO"
-  fi
-  GPG_HOME_OPERACAO=""
-  if [ -n "${GPG_HOME_ANTERIOR:-}" ]; then export GNUPGHOME="$GPG_HOME_ANTERIOR"; else unset GNUPGHOME; fi
-}
-
-validar_destinatario_gpg() {
-  [[ "${BACKUP_GPG_DESTINATARIO:-}" =~ ^([A-F0-9]{40}|[A-F0-9]{64})$ ]] || erro "Destinatário GPG exige fingerprint completo."
-  local chaves
-  chaves=$(gpg --batch --with-colons --with-fingerprint --with-subkey-fingerprint --list-keys "$BACKUP_GPG_DESTINATARIO") ||
-    erro "Não foi possível listar o destinatário GPG."
-  BACKUP_DESTINATARIO_VERIFICADO=$(printf '%s\n' "$chaves" | node "$SERVIDOR_SCRIPTS_DIR/destinatario.mjs") ||
-    erro "Identidade do destinatário GPG não conferida."
-  export BACKUP_DESTINATARIO_VERIFICADO
-}
-
-
-espaco_livre_mb() {
-  df -Pm "$1" | awk 'NR == 2 { print $4 }'
-}
-
-notificar() {
-  local status="$1"
-  local mensagem="$2"
-  [ -n "${NOTIFICAR_URL:-}" ] || return 0
-  curl -fsS -m 10 -X POST \
-    -H 'Content-Type: application/json' \
-    --data "{\"status\":\"$status\",\"mensagem\":\"$mensagem\"}" \
-    "$NOTIFICAR_URL" >/dev/null || true
-}
-
-criar_diretorios() {
-  mkdir -p "$ESTADO_DIR" "$LOG_DIR" "$BACKUP_DIR"
-  chmod 700 "$ESTADO_DIR" "$BACKUP_DIR" 2>/dev/null || true
-  chmod 750 "$LOG_DIR" 2>/dev/null || true
 }

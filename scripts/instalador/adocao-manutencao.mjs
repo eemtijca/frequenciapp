@@ -346,13 +346,10 @@ function cronDoAlvo(texto, ctx, cronDeSistema, rotinas) {
   return false;
 }
 
-export function conferirRotinasLegadas(ctx, { volta = false, finalPadrao = false } = {}) {
+export function conferirRotinasLegadas(ctx) {
   const { caminhos, usuarioServico } = ctx;
-  const suspender =
-    "Suspenda os disparos do executor e outros produtores para este alvo e drene as tarefas antes da volta.";
-  const alvo = finalPadrao ? "este projeto Compose" : "o alvo da adoção";
-  const produtoresLegados =
-    volta || finalPadrao ? new Set(["backup-banco.sh", "atualizar.sh"]) : ROTINAS;
+  const alvo = "o alvo da adoção";
+  const produtoresLegados = ROTINAS;
   for (const usuario of new Set(["root", usuarioServico])) {
     const resultado = executarEtapa(ctx, "crontab", ["-u", usuario, "-l"], {
       ambienteExclusivo: true,
@@ -365,7 +362,7 @@ export function conferirRotinasLegadas(ctx, { volta = false, finalPadrao = false
     if (resultado.status !== 0 && !semCrontab)
       recusar("Não foi possível conferir o crontab da conta operacional ou de root.");
     if (!semCrontab && cronDoAlvo(resultado.stdout, ctx, false, produtoresLegados))
-      recusar(volta ? suspender : `O crontab ainda contém um produtor para ${alvo}.`);
+      recusar(`O crontab ainda contém um produtor para ${alvo}.`);
   }
   const pasta = sobRaiz(ctx.raiz, "/etc/cron.d");
   const infoPasta = fs.lstatSync(pasta, { throwIfNoEntry: false });
@@ -380,21 +377,13 @@ export function conferirRotinasLegadas(ctx, { volta = false, finalPadrao = false
       : []),
   ];
   for (const caminho of candidatos) {
-    const gerenciado = caminho === caminhos.cronFrequenciapp;
-    if (!volta && gerenciado) continue;
+    if (caminho === caminhos.cronFrequenciapp) continue;
     const info = fs.lstatSync(caminho, { throwIfNoEntry: false });
     if (!info) continue;
     if (!info.isFile() || info.size > 1024 * 1024)
       recusar("Um arquivo de cron do host não pôde ser conferido.");
-    if (
-      cronDoAlvo(
-        fs.readFileSync(caminho, "utf8"),
-        ctx,
-        true,
-        gerenciado ? new Set() : produtoresLegados,
-      )
-    )
-      recusar(volta ? suspender : `Outro cron ainda contém um produtor para ${alvo}.`);
+    if (cronDoAlvo(fs.readFileSync(caminho, "utf8"), ctx, true, produtoresLegados))
+      recusar(`Outro cron ainda contém um produtor para ${alvo}.`);
   }
 }
 

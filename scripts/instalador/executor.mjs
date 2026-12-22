@@ -47,12 +47,6 @@ import * as saude from "./passos/saude.mjs";
 import * as backupInicial from "./passos/backup-inicial.mjs";
 import * as agendador from "./passos/agendador.mjs";
 import * as firewall from "./passos/firewall.mjs";
-import * as dropbox from "./passos/dropbox.mjs";
-import * as controlador from "./passos/controlador.mjs";
-import {
-  reconfigurarControlador,
-  validarReconfiguracaoControlador,
-} from "./rotinas-controlador.mjs";
 import { resolverProxy } from "./configuracao-proxy.mjs";
 
 const RAIZ_INSTALADOR = path.resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -76,30 +70,13 @@ const MODULOS_BASE = [
   firewall,
 ];
 
-const PERFIS_DROPBOX = new Set(["dropbox", "completo"]);
-const PERFIS_CONTROLADOR = new Set(["controlador", "completo"]);
+export const ORDEM_ETAPAS = MODULOS_BASE.map((modulo) => modulo.id);
 
-// Ordem visível no contrato: inclui todas as etapas de todos os perfis.
-const MODULOS_ORDEM = [
-  ...MODULOS_BASE.slice(0, MODULOS_BASE.indexOf(backupInicial)),
-  dropbox,
-  ...MODULOS_BASE.slice(MODULOS_BASE.indexOf(backupInicial)),
-  controlador,
-];
-
-export const ORDEM_ETAPAS = MODULOS_ORDEM.map((modulo) => modulo.id);
-
-export function ordemEtapasPara(perfil) {
-  const modulos = [];
-  for (const modulo of MODULOS_BASE) {
-    if (modulo === backupInicial && PERFIS_DROPBOX.has(perfil)) modulos.push(dropbox);
-    modulos.push(modulo);
-  }
-  if (PERFIS_CONTROLADOR.has(perfil)) modulos.push(controlador);
-  return modulos.map((modulo) => modulo.id);
+export function ordemEtapasPara(_perfil = "simples") {
+  return [...ORDEM_ETAPAS];
 }
 
-export const MODULOS = [...MODULOS_BASE, dropbox, controlador];
+export const MODULOS = [...MODULOS_BASE];
 
 const ETAPAS_CONHECIDAS = new Set(ORDEM_ETAPAS);
 const MODULOS_POR_ID = new Map(MODULOS.map((modulo) => [modulo.id, modulo]));
@@ -285,22 +262,17 @@ function montarSimulacao(ctx, configuracao) {
     .filter(Boolean)
     .map((modulo) => {
       const selecionada = modulo.id === "preflight" || ctx.ordemEtapas.indexOf(modulo.id) >= inicio;
-      const agendadorPulado =
-        modulo.id === "agendador" && PERFIS_CONTROLADOR.has(configuracao.perfil);
       return {
         id: modulo.id,
-        estado: selecionada && !agendadorPulado ? "pendente" : "pulada",
+        estado: selecionada ? "pendente" : "pulada",
         inicio: null,
         fim: null,
         codigo: null,
-        acoes:
-          selecionada && !agendadorPulado
-            ? [criarAcao(modulo.titulo, null, modulo.id !== "preflight")]
-            : [],
+        acoes: selecionada ? [criarAcao(modulo.titulo, null, modulo.id !== "preflight")] : [],
         avisos: [],
         detalhes: {
           limiteSegundos: modulo.limiteSegundos,
-          ...(selecionada && !agendadorPulado && modulo.id === "agendador"
+          ...(selecionada && modulo.id === "agendador"
             ? { rotinas: ambiente.rotinasPrevistas(ctx) }
             : {}),
         },
@@ -341,29 +313,7 @@ function artefatoAnteriorAusente(ctx, idEtapa) {
   ) {
     return "arquivos de ambiente";
   }
-  if (
-    ctx.ordemEtapas.includes(dropbox.id) &&
-    indice >= ctx.ordemEtapas.indexOf(dropbox.id) &&
-    !textoContemChave(ctx.caminhos.opsEnv, "BACKUP_DROPBOX_CONFIG")
-  ) {
-    return "configuração Dropbox no ops.env";
-  }
-  if (
-    ctx.ordemEtapas.includes(controlador.id) &&
-    indice >= ctx.ordemEtapas.indexOf(controlador.id) &&
-    !fs.existsSync(ctx.caminhos.controladorPerfil)
-  ) {
-    return "perfil do controlador";
-  }
   return null;
-}
-
-function textoContemChave(caminho, chave) {
-  try {
-    return new RegExp(`^${chave}=`, "m").test(fs.readFileSync(caminho, "utf8"));
-  } catch {
-    return false;
-  }
 }
 
 function prepararContexto(deps, configuracao, deteccao, auditoria, estadoResultado, opcoes, raiz) {
@@ -394,9 +344,7 @@ function prepararContexto(deps, configuracao, deteccao, auditoria, estadoResulta
       deps.permitirFusoDivergente ?? process.env.INSTALADOR_PERMITIR_FUSO_DIVERGENTE === "1",
     ),
     uid: (deps.uid ?? (() => (typeof process.getuid === "function" ? process.getuid() : 0)))(),
-    usuarioServico: PERFIS_CONTROLADOR.has(configuracao.perfil)
-      ? "root"
-      : (deps.usuarioServico ?? USUARIO_PADRAO),
+    usuarioServico: deps.usuarioServico ?? USUARIO_PADRAO,
     etapasConhecidas: ETAPAS_CONHECIDAS,
     ordemEtapas: ordemEtapasPara(configuracao.perfil),
     etapaSelecionada: null,
@@ -516,16 +464,6 @@ function executarEtapaSelecionada(ctx, deps, modulo) {
   if (modulo.id === agendador.id) {
     etapa.detalhes = { ...etapa.detalhes, estagioCron: agendador.estagioCronDeclarado(ctx) };
   }
-  if (modulo.id === controlador.id && etapa.detalhes.adotado === true) {
-    ctx.estado.controlador = {
-      adotado: true,
-      migradorSha256: etapa.detalhes.migradorSha256 ?? null,
-      readocaoPendente: false,
-    };
-    if (typeof etapa.detalhes.migradorSha256 === "string") {
-      ctx.migradorSha256 = etapa.detalhes.migradorSha256;
-    }
-  }
   registrarEtapa(ctx.estado, etapa);
   gravarEstadoAtual(ctx, deps);
   ctx.registrarLog(
@@ -579,7 +517,6 @@ export function executarAplicacao(opcoes, deps, dados) {
   const deteccao = dados.deteccao;
   const auditoria = dados.auditoria;
   const estadoResultado = dados.estadoResultado ?? { presente: false, estado: null, avisos: [] };
-  // Nem a abertura da trava nem o atalho do controlador pertencem ao ensaio de cron.
   const simular = opcoes.booleanas.has("--simular");
   const emitir = (documento) =>
     typeof dados.emitir === "function" ? dados.emitir(documento) : documento;
@@ -610,38 +547,6 @@ export function executarAplicacao(opcoes, deps, dados) {
     opcoes,
     raiz,
   );
-  if (
-    !opcoes.booleanas.has("--autoteste") &&
-    (fs.existsSync(ctx.caminhos.controladorPerfil) || ctx.estado?.controlador?.adotado === true)
-  ) {
-    const etapa = etapaVazia("controlador", "executando");
-    etapa.inicio = ctx.agora();
-    let trava;
-    try {
-      if (!PERFIS_CONTROLADOR.has(configuracao.perfil))
-        throw erroValidacao(
-          "O controlador adotado exige o perfil controlador para reconfigurar rotinas.",
-        );
-      validarReconfiguracaoControlador(ctx, simular);
-      if (!simular) trava = adquirirTravaInstalador(ctx, deps);
-      Object.assign(etapa, reconfigurarControlador(ctx, simular));
-      etapa.fim = ctx.agora();
-      return emitir(documentoAplicacao(ctx, ctx.estado, [etapa], [], [], simular));
-    } catch (erro) {
-      const classificado =
-        erro instanceof ErroInstalador
-          ? erro
-          : erroValidacao("Não foi possível validar as rotinas do controlador adotado.");
-      etapa.estado = "falhou";
-      etapa.fim = ctx.agora();
-      etapa.codigo = classificado.codigo;
-      return emitir(
-        documentoAplicacao(ctx, ctx.estado, [etapa], [erroObjeto(classificado)], [], simular),
-      );
-    } finally {
-      trava?.liberar();
-    }
-  }
   ambiente.rotinasPrevistas(ctx);
   const escolhasRotinas = [
     "agendaHabilitada",
@@ -777,11 +682,7 @@ export function executarAplicacao(opcoes, deps, dados) {
       const trocaCronPendente =
         agendador.estagioCronDeclarado(ctx) !== agendador.estagioCronPublicado(ctx);
       const registrarPreflight =
-        inicio === 0 ||
-        (trocaCronPendente &&
-          indiceAgendador >= 0 &&
-          !PERFIS_CONTROLADOR.has(configuracao.perfil) &&
-          inicio <= indiceAgendador);
+        inicio === 0 || (trocaCronPendente && indiceAgendador >= 0 && inicio <= indiceAgendador);
       if (registrarPreflight) {
         registrarEtapa(ctx.estado, etapaPreflight);
         gravarEstadoAtual(ctx, deps);
@@ -803,21 +704,6 @@ export function executarAplicacao(opcoes, deps, dados) {
             [],
           );
         }
-      }
-      const indiceDropbox = ctx.ordemEtapas.indexOf(dropbox.id);
-      if (indiceDropbox >= 0 && inicio > indiceDropbox && !ctx.naoIniciar) {
-        const resultado = executarEtapaSelecionada(ctx, deps, {
-          ...dropbox,
-          executar: dropbox.revalidar,
-        });
-        if (resultado.erro)
-          return documentoAplicacao(
-            ctx,
-            ctx.estado,
-            ctx.estado.etapas,
-            [erroObjeto(resultado.erro)],
-            [],
-          );
       }
       const indiceBackup = ctx.ordemEtapas.indexOf(backupInicial.id);
       const backupAnterior = ctx.estado.etapas.find((etapa) => etapa.id === backupInicial.id);

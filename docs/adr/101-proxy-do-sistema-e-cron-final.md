@@ -2,7 +2,7 @@
 
 ## Estado
 
-Proposta.
+Proposta. A limpeza do legado tornou o cron final o estágio padrão do `aplicar` e retirou os perfis legados e o estágio de transição; `par-ativo` continua restrito ao laboratório.
 
 ## Contexto
 
@@ -17,7 +17,7 @@ O cron final do Go já aceita um par ativo. Na instalação limpa, é preciso es
 - Permitir instalação limpa no perfil simples com `--estagio-cron final`. Publicar o par Go depois da partida e da saúde da pilha; conferir conjunto, manifesto e membro antes da agenda.
 - Separar publicação do par e publicação do cron na adoção. Conferir projeto, arquivos de ambiente, identidade, configuração de `db`, cluster e histórico por leitura. Usar caminhos por projeto e não executar migrações ou recriar serviços.
 - Iniciar a agenda nova com atualização e migrações automáticas desligadas. O instalador não remove crontabs anteriores. Com montagem de backup declarada, o executor a confere antes de produzir.
-- Preservar os perfis e as receitas legadas durante a transição. A [ADR-100](100-manutencao-minima-em-tres-modulos.md) continua definindo observação e recuperação dos formatos históricos antes da retirada.
+- Os perfis e as receitas legadas foram retirados depois da janela de observação; a [ADR-100](100-manutencao-minima-em-tres-modulos.md) mantém o registro da decisão e a restauração histórica é manual.
 
 ## Alternativas
 
@@ -29,4 +29,4 @@ O cron final do Go já aceita um par ativo. Na instalação limpa, é preciso es
 
 - No modo sistema, o operador prepara o virtual host e verifica HTTPS, sondas e o bloqueio público de `/api/metricas`.
 - Renderizar o Compose ou ler a agenda não prova execução do cron nem restauração. Instalação limpa e adoção têm provas diferentes.
-- Suporte ao formato legado não autoriza dois produtores simultâneos nem converte o acervo existente.
+- Conjuntos históricos não têm produtor nem restauração automatizada no repositório; preserve chaves e arquivos e siga o procedimento manual quando necessário.

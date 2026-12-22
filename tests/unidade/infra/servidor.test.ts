@@ -10,6 +10,10 @@ async function ler(caminho: string): Promise<string> {
   return readFile(path.join(RAIZ, caminho), "utf8");
 }
 
+function normalizar(texto: string): string {
+  return texto.replace(/\s+/g, " ").trim();
+}
+
 describe("servidor auto-hospedado", () => {
   it("não publica as portas da aplicação e do banco", async () => {
     const compose = await ler("compose.servidor.yml");
@@ -86,25 +90,20 @@ describe("servidor auto-hospedado", () => {
     }
   });
 
-  it("mantém backup com Compose, URL, GPG, age e retenção mínima", async () => {
-    const backup = await ler("scripts/servidor/backup-banco.sh");
+  it("mantém a imagem do backup das planilhas com rclone e o módulo próprio", async () => {
     const imagem = await ler("infra/servidor/backup/Dockerfile");
+    const interno = await ler("backup-planilhas/interno.sh");
 
-    expect(backup).toContain("BACKUP_MODO");
-    expect(backup).toContain("compose | url");
-    expect(backup).toContain("BACKUP_CRIPTOGRAFIA");
-    expect(backup).toContain("gpg | age");
-    expect(backup).toContain("pg_restore -l");
-    expect(backup).toContain("sha256sum");
-    expect(backup).toContain("rclone_limpo copy");
-    expect(backup).toContain("BACKUP_RETER_MINIMO");
-    expect(backup).toContain("BACKUP_RETER_REMOTO");
-    expect(backup).toContain("--verificar");
-    expect(backup).toContain("gerar_dump_cifrado");
-    expect(backup).toContain("hashes[$nome]");
-    expect(imagem).toContain("postgresql-client-17");
+    expect(imagem).toContain("ARG APP_IMAGEM=");
     expect(imagem).toContain("rclone");
-    expect(imagem).toContain("age");
+    expect(imagem).toContain("COPY backup-planilhas/");
+    expect(imagem).toContain('ENTRYPOINT ["/bin/bash", "backup-planilhas/interno.sh"]');
+    expect(imagem).not.toContain("BACKUP_MODO");
+    expect(imagem).not.toContain("postgresql-client-17");
+    expect(interno).toContain("backup-planilhas/backup-externo.mjs");
+    expect(interno).toContain("--immutable");
+    expect(interno).toContain("sha256sum");
+    expect(interno).toContain("BACKUP_PLANILHAS_LOCAL");
   });
 
   it("monta e confere a instalação antes das rotinas", async () => {
@@ -117,42 +116,36 @@ describe("servidor auto-hospedado", () => {
     expect(comum).toContain("--project-directory");
   });
 
-  it("mantém atualização com worktree, backup obrigatório, migração e rollback", async () => {
-    const atualizar = await ler("scripts/servidor/atualizar.sh");
+  it("mantém o executor Go como caminho de atualização e o migrador idempotente", async () => {
     const dockerfile = await ler("Dockerfile");
     const compose = await ler("compose.yml");
+    const migrar = await ler("docker/app/migrar.mjs");
 
-    expect(atualizar).toContain("auto | release | main");
-    expect(atualizar).toContain("validar_backup_obrigatorio");
-    expect(atualizar).toContain("worktree add");
-    expect(atualizar).toContain("prisma/migrations");
-    expect(atualizar).toContain("--permitir-migracoes");
-    expect(atualizar).toContain("checkout --detach");
-    expect(atualizar).toContain("escrever_falha");
-    expect(atualizar).toContain("org.opencontainers.image.revision");
-    expect(atualizar).toContain("migracoesPossivelmenteAplicadas");
     expect(dockerfile).toContain("org.opencontainers.image.revision");
     expect(compose).toContain("COMMIT_SHA: ${COMMIT_SHA:-}");
+    expect(compose).not.toContain("MIGRACAO_AUTOMATICA");
+    expect(compose).not.toContain("MIGRACAO_LOTE_APROVADO");
+    expect(migrar).not.toContain("MIGRACAO_AUTOMATICA");
+    expect(migrar).not.toContain("MIGRACAO_LOTE_APROVADO");
+    expect(migrar).toContain("resolverSchema");
+    expect(migrar).toContain("_prisma_migrations");
   });
 
-  it("restaura em banco validado e preserva o banco anterior", async () => {
-    const restaurar = await ler("scripts/servidor/restaurar.sh");
+  it("documenta a restauração histórica como procedimento manual em banco scratch", async () => {
+    const legado = await ler("docs/restauracao-legado.md");
 
-    expect(restaurar).toContain("BACKUP_RESTAURACAO_URL_VALIDACAO");
-    expect(restaurar).toContain("--clean --if-exists");
-    expect(restaurar).toContain("banco_temp");
-    expect(restaurar).toContain("alter database");
-    expect(restaurar).toContain("RESTAURAR_MANTER_ANTERIOR");
-    expect(restaurar).toContain("pg_restore -l");
+    expect(legado).toContain("pg_restore");
+    expect(legado).toContain("banco PostgreSQL 17 descartável");
+    expect(legado).toContain("age --decrypt");
+    expect(legado).toContain("gpg --batch");
+    expect(legado).not.toContain("scripts/servidor/restaurar.sh");
+    expect(legado).not.toContain("scripts/servidor/baixar-backup.sh");
   });
 
   it("mantém as rotinas com trava e limpeza", async () => {
     for (const arquivo of [
       "scripts/servidor/agenda.sh",
-      "scripts/servidor/backup-banco.sh",
       "scripts/servidor/backup-planilhas.sh",
-      "scripts/servidor/restaurar.sh",
-      "scripts/servidor/atualizar.sh",
       "scripts/servidor/renovar-certificado.sh",
     ]) {
       const conteudo = await ler(arquivo);
@@ -176,12 +169,9 @@ describe("servidor auto-hospedado", () => {
       "ACME_EMAIL=",
       "BACKUP_CRIPTOGRAFIA=gpg",
       "BACKUP_GPG_DESTINATARIO=",
-      "BACKUP_MODO=compose",
-      "BACKUP_RETER_MINIMO=5",
-      "BACKUP_RETER_REMOTO=false",
+      "BACKUP_ESPACO_MINIMO_MB=512",
       "ATUALIZAR_MODO=auto",
-      "ATUALIZAR_VERIFICAR_IMAGEM=true",
-      "RESTAURAR_MANTER_ANTERIOR=true",
+      "ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE=false",
       "AGENDA_HORARIO=",
       "CRON_TZ=",
     ]) {
@@ -189,21 +179,17 @@ describe("servidor auto-hospedado", () => {
     }
   });
 
-  it("valida o fuso do cron e agenda os CronJobs do Kubernetes", async () => {
-    const instalador = await ler("scripts/servidor/instalar-rotinas.sh");
+  it("agenda os CronJobs do Kubernetes com fuso explícito", async () => {
     const agenda = await ler("infra/kubernetes/frequenciapp/templates/cronjob-agenda.yaml");
-    const backupBanco = await ler(
-      "infra/kubernetes/frequenciapp/templates/cronjob-backup-banco.yaml",
+    const planilhas = await ler(
+      "infra/kubernetes/frequenciapp/templates/cronjob-backup-planilhas.yaml",
     );
     const valores = await ler("infra/kubernetes/frequenciapp/values.yaml");
 
-    expect(instalador).toContain("CRON_FUSO_SISTEMA");
-    expect(instalador).toContain("cron_suporta_tz");
-    expect(instalador).toContain("servidor.template");
     expect(agenda).toContain("agenda.timeZone");
-    expect(backupBanco).toContain("backup.database.timeZone");
-    expect(valores).toContain("retentionMinimum: 5");
-    expect(valores).toContain("remoteRetention: false");
+    expect(planilhas).toContain("backup.spreadsheets.timeZone");
+    expect(valores).not.toContain("backupGate:");
+    expect(valores).not.toContain("database:");
   });
 
   it("libera o Caddyfile do servidor e ignora certificados internos", async () => {
@@ -305,11 +291,10 @@ describe("servidor auto-hospedado", () => {
     );
     expect(blocoNode).toContain("pid: host");
     expect(blocoNode).toContain("--path.rootfs=/host");
-    expect(blocoNode).toContain("--collector.textfile.directory=/var/lib/node_exporter/textfile");
+    expect(blocoNode).not.toContain("--collector.textfile.directory");
+    expect(blocoNode).not.toContain("node_exporter/textfile");
+    expect(blocoNode).not.toContain("/metricas");
     expect(blocoNode).toContain("/:/host:ro,rslave");
-    expect(blocoNode).toContain(
-      "${ESTADO_DIR:-/var/lib/frequenciapp}/metricas:/var/lib/node_exporter/textfile:ro",
-    );
     expect(blocoNode).toContain("      - interna");
     expect(blocoNode).toContain("cap_drop:\n      - ALL");
     expect(blocoNode).toContain("no-new-privileges:true");
@@ -529,10 +514,7 @@ describe("servidor auto-hospedado", () => {
   it("envia alertas ao Alertmanager e monitora a entrega", async () => {
     const prometheus = await ler("infra/observabilidade/prometheus/prometheus.yml");
     const regras = await ler("infra/observabilidade/prometheus/regras.yml");
-    const alerta = regras.slice(
-      regras.indexOf("alert: FrequenciappAlertmanagerFalhaNotificacao"),
-      regras.indexOf("alert: FrequenciappBackupAtrasado"),
-    );
+    const alerta = regras.slice(regras.indexOf("alert: FrequenciappAlertmanagerFalhaNotificacao"));
 
     expect(prometheus).toContain("alerting:");
     expect(prometheus).toContain("alertmanagers:");
@@ -546,28 +528,17 @@ describe("servidor auto-hospedado", () => {
     expect(regras).not.toContain('up{job="alertmanager"}');
   });
 
-  it("publica a idade do último backup verificado", async () => {
-    const backup = await ler("scripts/servidor/backup-banco.sh");
+  it("retira o alerta de backup atrasado sem produtor no executor Go", async () => {
     const regras = await ler("infra/observabilidade/prometheus/regras.yml");
-    const atraso = regras.slice(regras.indexOf("alert: FrequenciappBackupAtrasado"));
+    const composicao = await ler("compose.observabilidade.yml");
+    const adr = await ler("docs/adr/102-retirada-do-alerta-de-backup-atrasado.md");
 
-    expect(backup).toContain("publicar_metrica_ultimo_backup");
-    expect(backup).toContain("ultimo-backup.prom");
-    expect(backup).toContain('date -u -d "$instante" +%s');
-    expect(backup).toContain('mkdir -p "$diretorio"');
-    expect(backup).toContain('chmod 755 "$diretorio"');
-    expect(backup).toContain('chmod 644 "$temporario"');
-    expect(backup).toContain('mv -f "$temporario" "$destino"');
-    expect(backup).toContain('rm -f -- "$temporario"');
-    expect(backup).toContain('[ "$sem_escrita" = false ]');
-    expect(backup).toContain(
-      "# HELP frequenciapp_backup_ultimo_sucesso_timestamp_seconds Momento do último backup verificado.",
-    );
-    expect(atraso).toContain(
-      "(time() - frequenciapp_backup_ultimo_sucesso_timestamp_seconds) > 24 * 3600",
-    );
-    expect(atraso).toContain("for: 1h");
-    expect(atraso).toContain("severity: warning");
+    expect(regras).not.toContain("FrequenciappBackupAtrasado");
+    expect(regras).not.toContain("frequenciapp_backup_ultimo_sucesso_timestamp_seconds");
+    expect(composicao).not.toContain("collector.textfile");
+    expect(composicao).not.toContain("ultimo-backup");
+    expect(adr).toContain("ultimo-backup.json");
+    expect(adr).toContain("conferência operacional");
   });
 
   it("documenta os receptores de alerta vazios no exemplo", async () => {
@@ -621,7 +592,7 @@ describe("servidor auto-hospedado", () => {
   it("documenta host, TLS, alertas e idade do backup", async () => {
     const observabilidade = await ler("docs/observabilidade.md");
     const autoHospedagem = await ler("docs/auto-hospedagem.md");
-    const backup = await ler("docs/backup-servidor.md");
+    const backup = normalizar(await ler("docs/backup-servidor.md"));
     const changelog = await ler("CHANGELOG.md");
 
     for (const texto of [
@@ -633,7 +604,6 @@ describe("servidor auto-hospedado", () => {
       "probe_success",
       "probe_ssl_earliest_cert_expiry",
       "alertmanager_notifications_failed_total",
-      "frequenciapp_backup_ultimo_sucesso_timestamp_seconds",
       "alertmanager_data",
       "amtool alert add",
       "não publicam portas",
@@ -654,7 +624,6 @@ describe("servidor auto-hospedado", () => {
       "FrequenciappSondaSemAmostra",
       "FrequenciappCertificadoExpirando",
       "FrequenciappAlertmanagerFalhaNotificacao",
-      "FrequenciappBackupAtrasado",
     ]) {
       expect(observabilidade, alerta).toContain(alerta);
     }
@@ -678,7 +647,6 @@ describe("servidor auto-hospedado", () => {
       "node-exporter",
       "probe_success",
       "probe_ssl_earliest_cert_expiry",
-      "frequenciapp_backup_ultimo_sucesso_timestamp_seconds",
       "Alertmanager sem entrega",
       "FrequenciappSondaColetorIndisponivel",
       "FrequenciappSondaSemAmostra",
@@ -687,17 +655,13 @@ describe("servidor auto-hospedado", () => {
     }
 
     for (const texto of [
-      "$ESTADO_DIR/metricas/ultimo-backup.prom",
-      "modo 755",
-      "modo 644",
-      "--sem-escrita",
-      "24 horas",
-      "FrequenciappBackupAtrasado",
+      "não publica métrica Prometheus de idade do backup",
+      "ultimo-backup.json",
+      "conferência do backup atrasado é operacional",
     ]) {
       expect(backup, texto).toContain(texto);
     }
 
-    expect(changelog).toContain("frequenciapp_backup_ultimo_sucesso_timestamp_seconds");
     expect(changelog).toContain("[observabilidade.md](docs/observabilidade.md)");
   });
 
@@ -705,12 +669,10 @@ describe("servidor auto-hospedado", () => {
     const publicacao = await ler(".github/workflows/publicacao.yml");
     const agenda = await ler(".github/workflows/notificacoes.yml");
     const fila = await ler(".github/workflows/fila-planilha.yml");
-    const backup = await ler(".github/workflows/backup-externo.yml");
 
     expect(publicacao).toContain("linux/amd64,linux/arm64");
     expect(publicacao).toContain("github.repository }}-backup");
     expect(agenda).toContain("vars.AGENDA_EXTERNA != 'servidor'");
     expect(fila).toContain("vars.AGENDA_EXTERNA != 'servidor'");
-    expect(backup).toContain("vars.BACKUP_EXTERNO != 'servidor'");
   });
 });

@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceita em 2026-12-11. Substitui a parte de agendamento da [ADR-076](076-instalador-cross-distro.md); o restante do instalador cross-distro permanece como decidido lá.
+Aceita em 2026-12-11. Substitui a parte de agendamento da [ADR-076](076-instalador-cross-distro.md); o restante do instalador cross-distro permanece como decidido lá. O cron de transição e os perfis legados foram retirados depois; o estágio final é o padrão e `par-ativo` fica no laboratório.
 
 ## Contexto
 
@@ -11,9 +11,9 @@ A ADR-076 fixou systemd como agendador padrão, com cron como fallback. A manute
 ## Decisão
 
 - O instalador agenda somente em cron. A etapa `agendador` gera `/etc/cron.d/frequenciapp` a partir do template versionado, com a coluna de usuário do formato de sistema.
-- Até a janela de corte, o arquivo gerado é um cron de transição: agenda apenas executáveis que já existem no host (agenda, backup legado do banco, backup das planilhas quando habilitado e certificado com Nginx/ACME), sem linha de atualização automática nem do binário novo.
+- O arquivo gerado usa o cron final com backup e atualização pelo executor Go; `par-ativo` permanece restrito ao laboratório e o cron de transição foi retirado na limpeza do legado.
 - A exceção `par-ativo` existe apenas na raiz descartável de laboratório e testa o despacho pelo cron, sem atualização automática nem mudança do formato do acervo. A aplicação e a retomada comuns recusam esse estágio.
-- A etapa de pacotes instala o pacote de cron da família e ativa o serviço correspondente. Nos perfis `simples` e `dropbox`, o preflight exige o daemon comprovadamente ativo pelo iniciador efetivo (systemd ou OpenRC) quando ele já está instalado, inclusive na retomada que pula pacotes mas inclui o agendador. Combinações sem prova de atividade são recusadas cedo. Os perfis `controlador` e `completo` mantêm o fluxo legado do controlador, que gera suas próprias entradas de cron.
+- A etapa de pacotes instala o pacote de cron da família e ativa o serviço correspondente. O preflight exige o daemon comprovadamente ativo pelo iniciador efetivo (systemd ou OpenRC) quando ele já está instalado, inclusive na retomada que pula pacotes mas inclui o agendador. Combinações sem prova de atividade são recusadas cedo.
 - O Alpine é recusado no preflight: o `dcron` não lê `/etc/cron.d` no formato com coluna de usuário, comprovado em laboratório.
 - O instalador não migra unidades do systemd: se encontrar um fragmento legado conhecido em `/etc/systemd/system`, recusa antes de tocar a pilha. Nenhuma unidade, timer ou job legado é alterado. Se houver um host que exija essa migração, a remoção e a conferência são operações separadas.
 - O cron anterior diferente é guardado antes da publicação atômica. A etapa valida a agenda com a conta e o validador usados pelas rotinas, incluindo o acesso aos logs. Uma linha de atualização legada ainda armada no cron gerenciado ou um registro de atualização em curso ou pendente impedem a troca.

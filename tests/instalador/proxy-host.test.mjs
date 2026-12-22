@@ -1,6 +1,7 @@
 // Exercita a escolha pública do proxy e a composição do servidor com dados sintéticos.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -22,7 +23,6 @@ import { criarDaemonCron } from "./fixtures/daemon-cron.mjs";
 const PORTA = "31847";
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const FLAGS_SISTEMA = ["--proxy-modo", "sistema", "--proxy-host-porta", PORTA];
-const FLAGS_CONTROLADOR = ["--perfil", "controlador", "--operador-controlador", "operador-qa"];
 const CAMADAS_HOST = ["compose.yml", "compose.servidor.yml", "compose.servidor-proxy-host.yml"];
 const FLAGS_PLANO = [
   "--modo-teste",
@@ -37,6 +37,8 @@ const FLAGS_PLANO = [
 function raizSintetica(t) {
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), "frequenciapp-proxy-"));
   t.after(() => fs.rmSync(raiz, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(raiz, "var/log/frequenciapp"), { recursive: true, mode: 0o755 });
+  fs.chmodSync(path.join(raiz, "var/log"), 0o755);
   return raiz;
 }
 
@@ -157,6 +159,171 @@ const SEM_ESCUTAS = {
   executar: (programa) => ({ status: programa === "ss" ? 0 : 1, stdout: "" }),
 };
 
+const REVISAO_PAR = "b".repeat(40);
+
+function insumosParAtivo(raiz) {
+  const configDir = path.join(raiz, "etc/frequenciapp");
+  const estado = path.join(raiz, "var/lib/frequenciapp-manutencao");
+  const backup = path.join(raiz, "var/backups/frequenciapp/banco");
+  for (const diretorio of [configDir, estado, backup]) {
+    fs.mkdirSync(diretorio, { recursive: true, mode: 0o700 });
+    fs.chmodSync(diretorio, 0o700);
+  }
+  const destinatario = `age1${"a".repeat(52)}`;
+  const arquivo = path.join(configDir, "age-destinatarios.txt");
+  fs.writeFileSync(arquivo, `${destinatario}\n`, { mode: 0o600 });
+  fs.chmodSync(arquivo, 0o600);
+  const pin = crypto.createHash("sha256").update(fs.readFileSync(arquivo)).digest("hex");
+  const trava = path.join(estado, "manutencao.lock");
+  if (!fs.existsSync(trava)) fs.writeFileSync(trava, "", { mode: 0o600 });
+  fs.chmodSync(trava, 0o600);
+  return {
+    destinatario,
+    arquivo,
+    trava,
+    estado,
+    backup,
+    extras: [
+      "BACKUP_CRIPTOGRAFIA=age",
+      `BACKUP_AGE_DESTINATARIOS=${arquivo}`,
+      `BACKUP_AGE_DESTINATARIOS_SHA256=${pin}`,
+      "",
+    ].join("\n"),
+  };
+}
+
+function publicarParAtivo(raiz, arquivosCompose) {
+  const insumos = insumosParAtivo(raiz);
+  const app = path.join(raiz, "opt/frequenciapp");
+  const configDir = path.join(raiz, "etc/frequenciapp");
+  const configPath = path.join(raiz, "opt/frequenciapp-executor/atual/manutencao.json");
+  const hash = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
+  const binario = Buffer.from("#!/bin/sh\nexit 0\n");
+  const config = {
+    esquema: 1,
+    diretorioCompose: app,
+    arquivosCompose,
+    arquivoEnvCompose: path.join(configDir, "app.env"),
+    arquivoEnvOperacao: path.join(configDir, "ops.env"),
+    projeto: "frequenciapp-teste",
+    servicoBanco: "db",
+    nomeBanco: "frequencia",
+    usuarioBanco: "frequencia",
+    usuarioRestauracao: "frequencia_restauracao",
+    diretorioBackup: insumos.backup,
+    diretorioEstado: insumos.estado,
+    remoto: "",
+    arquivoRclone: "",
+    caminhoTrava: insumos.trava,
+    cifra: { tipo: "age", destinatario: insumos.destinatario },
+    atualizacao: {
+      habilitada: false,
+      canal: "release",
+      release: "ultima",
+      referenciaMain: "origin/main",
+      permitirMigracoes: false,
+      imagem: "exemplo/frequenciapp",
+    },
+  };
+  const configBytes = Buffer.from(`${JSON.stringify(config)}\n`);
+  const versao = `versoes/${REVISAO_PAR}-${hash(`${hash(binario)}:${hash(configBytes)}`).slice(0, 16)}`;
+  const base = path.join(raiz, "opt/frequenciapp-executor");
+  const diretorio = path.join(base, versao);
+  fs.mkdirSync(diretorio, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(diretorio, "frequenciapp-manutencao"), binario, { mode: 0o755 });
+  fs.chmodSync(path.join(diretorio, "frequenciapp-manutencao"), 0o555);
+  fs.writeFileSync(path.join(diretorio, "manutencao.json"), configBytes, { mode: 0o600 });
+  fs.chmodSync(path.join(diretorio, "manutencao.json"), 0o600);
+  fs.writeFileSync(
+    path.join(diretorio, "manifesto.json"),
+    `${JSON.stringify({
+      esquema: 1,
+      revisao: REVISAO_PAR,
+      binario: { arquivo: "frequenciapp-manutencao", sha256: hash(binario) },
+      config: { arquivo: "manutencao.json", sha256: hash(configBytes) },
+    })}\n`,
+    { mode: 0o600 },
+  );
+  fs.chmodSync(path.join(diretorio, "manifesto.json"), 0o600);
+  const atual = path.join(base, "atual");
+  try {
+    fs.unlinkSync(atual);
+  } catch {}
+  fs.symlinkSync(versao, atual);
+  return { configPath, arquivosCompose };
+}
+
+function executarComPar(base, configPath, arquivosCompose) {
+  return (programa, args = [], opcoes = {}) => {
+    const nome = path.basename(String(programa));
+    if (nome === "frequenciapp-manutencao") {
+      const subcomando = args[0];
+      const dados =
+        subcomando === "versao"
+          ? {
+              revisao: REVISAO_PAR,
+              comandos: ["versao", "backup", "validar-config", "situacao"],
+              subcomandos: ["atualizar automatico"],
+            }
+          : subcomando === "situacao"
+            ? { config: configPath }
+            : subcomando === "backup"
+              ? { simulado: args.includes("--simular") }
+              : {};
+      return {
+        status: 0,
+        stdout: `${JSON.stringify({
+          esquema: 1,
+          ok: true,
+          comando: subcomando,
+          codigo: 0,
+          motivo: "ok",
+          mensagem: "ok",
+          dados,
+        })}\n`,
+        stderr: "",
+      };
+    }
+    if (programa === "docker" && args.includes("config") && args.includes("json")) {
+      return {
+        status: 0,
+        stdout: JSON.stringify({
+          name: "frequenciapp-teste",
+          services: {
+            app: {
+              environment: { MIGRAR_NA_PARTIDA: "false" },
+              ports: [
+                { host_ip: "127.0.0.1", target: 3000, protocol: "tcp", published: Number(PORTA) },
+              ],
+            },
+            db: {
+              environment: { POSTGRES_DB: "frequencia", POSTGRES_USER: "frequencia" },
+              volumes: [],
+            },
+          },
+        }),
+        stderr: "",
+      };
+    }
+    if (programa === "docker" && args.includes("exec") && args.includes("sh")) {
+      return { status: 0, stdout: "", stderr: "" };
+    }
+    if (programa === "/usr/bin/setpriv" || programa === "setpriv") {
+      return { status: 0, stdout: "", stderr: "" };
+    }
+    if (programa === "rc-service") {
+      if (args[0] === "--exists") {
+        return args[1] === "cron"
+          ? { status: 0, stdout: "", stderr: "" }
+          : { status: 1, stdout: "", stderr: "" };
+      }
+      return { status: 0, stdout: " * status: started\n", stderr: "" };
+    }
+    void arquivosCompose;
+    return base(programa, args, opcoes);
+  };
+}
+
 test("proxy: planejar e aplicar usam a lista literal do produtor em vez das camadas padrão", (t) => {
   const fixture = prepararLista(t);
   const { raiz, app, opsEnv, estado } = fixture;
@@ -173,15 +340,18 @@ test("proxy: planejar e aplicar usam a lista literal do produtor em vez das cama
   );
   const esperado = [...CAMADAS_HOST, "compose.fila.yml", camada];
   assert.deepEqual(listarPeloProdutor(fixture), esperado);
-  const plano = cli(raiz, ["planejar", ...FLAGS_CONTROLADOR, ...FLAGS_SISTEMA], SEM_ESCUTAS);
+  const plano = cli(raiz, ["planejar", ...FLAGS_SISTEMA], SEM_ESCUTAS);
   assert.equal(plano.codigo, 0, JSON.stringify(plano.dados.erros));
   assert.deepEqual(preflight(plano).detalhes.proxy.arquivosCompose, esperado);
   assert.equal(fs.existsSync(estado), false);
-  const aplicar = cli(
-    raiz,
-    ["aplicar", "--sim", ...FLAGS_CONTROLADOR, ...FLAGS_SISTEMA],
-    SEM_ESCUTAS,
-  );
+  const insumos = insumosParAtivo(raiz);
+  fs.appendFileSync(opsEnv, insumos.extras, { mode: 0o600 });
+  const par = publicarParAtivo(raiz, esperado);
+  const aplicar = cli(raiz, ["aplicar", "--sim", ...FLAGS_SISTEMA], {
+    comandos: [...SEM_ESCUTAS.comandos, "crontab", "cron", "rc-service"],
+    iniciador: "openrc",
+    executar: executarComPar(SEM_ESCUTAS.executar, par.configPath, esperado),
+  });
   assert.equal(preflight(aplicar).estado, "concluida", JSON.stringify(aplicar.dados.erros));
   assert.deepEqual(preflight(aplicar).detalhes.proxy.arquivosCompose, esperado);
 });
@@ -207,16 +377,23 @@ test("proxy: a lista recusada no plano também bloqueia o aplicar antes de grava
   fs.writeFileSync(externa, "services: {}\n");
   fs.symlinkSync(externa, path.join(app, "externa.yml"));
   const base = CAMADAS_HOST.join(":");
+  const insumos = insumosParAtivo(raiz);
+  const par = publicarParAtivo(raiz, CAMADAS_HOST);
+  const executar = executarComPar(SEM_ESCUTAS.executar, par.configPath, CAMADAS_HOST);
   function confereRecusa(linha, mensagem) {
-    const texto = `PROXY_MODO=sistema\nPROXY_HOST_PORTA=${PORTA}\n${linha}\n`;
+    const texto = `PROXY_MODO=sistema\nPROXY_HOST_PORTA=${PORTA}\n${linha}\n${insumos.extras}`;
     fs.writeFileSync(opsEnv, texto, { mode: 0o600 });
     for (const comando of [["planejar"], ["aplicar", "--sim"]]) {
-      const resultado = cli(
-        raiz,
-        [...comando, ...FLAGS_CONTROLADOR, ...FLAGS_SISTEMA],
-        SEM_ESCUTAS,
+      const resultado = cli(raiz, [...comando, ...FLAGS_SISTEMA], {
+        comandos: [...SEM_ESCUTAS.comandos, "crontab", "cron", "rc-service"],
+        iniciador: "openrc",
+        executar,
+      });
+      assert.equal(
+        resultado.dados.codigo,
+        "E_VALIDACAO",
+        JSON.stringify({ comando, linha, erros: resultado.dados.erros }),
       );
-      assert.equal(resultado.dados.codigo, "E_VALIDACAO", JSON.stringify(resultado.dados.erros));
       assert.match(resultado.dados.erros[0].mensagem, mensagem);
       assert.equal(preflight(resultado).detalhes.proxy?.arquivosCompose, undefined);
       assert.equal(fs.existsSync(estado), false);
@@ -225,16 +402,19 @@ test("proxy: a lista recusada no plano também bloqueia o aplicar antes de grava
   }
   for (const [linha, mensagem] of [
     [`COMPOSE_ARQUIVOS='${base}:compose.servidor-caddy.yml:compose.fila.yml'`, /não admite/],
-    [`COMPOSE_ARQUIVOS='${base}:externa.yml:compose.fila.yml'`, /dentro do checkout/],
+    [
+      `COMPOSE_ARQUIVOS='${base}:externa.yml:compose.fila.yml'`,
+      /dentro (?:do checkout|de diretorioCompose)/,
+    ],
     [`COMPOSE_ARQUIVOS='${base}'`, /FILA_HABILITADA=true exige/],
-    [`COMPOSE_ARQUIVOS=${base}:compose.fila.yml # comentário`, /valor sem aspas contém espaço/],
+    [`COMPOSE_ARQUIVOS=${base}:compose.fila.yml # comentário`, /sem aspas|sintaxe inválida/],
   ]) {
     confereRecusa(linha, mensagem);
   }
   const outro = path.join(raiz, "fora-do-checkout");
   fs.renameSync(app, outro);
   fs.symlinkSync(outro, app);
-  confereRecusa(`COMPOSE_ARQUIVOS='${base}:compose.fila.yml'`, /checkout precisa ser canônico/);
+  confereRecusa(`COMPOSE_ARQUIVOS='${base}:compose.fila.yml'`, /canônico|diretório regular/);
 });
 
 test("o preflight recomenda um proxy nativo confirmado, sem alterar a escolha", (t) => {
@@ -375,14 +555,28 @@ test("proxy: aplicar recusa Engine antigo antes de gravar estado, mesmo com CLI 
   const raiz = raizSintetica(t);
   const estado = path.join(raiz, "var/lib/frequenciapp/instalacao.json");
   const consultas = [];
-  const resultado = cli(raiz, ["aplicar", "--sim", ...FLAGS_CONTROLADOR, ...FLAGS_SISTEMA], {
-    comandos: ["docker", "ss"],
+  const resultado = cli(raiz, ["aplicar", "--sim", ...FLAGS_SISTEMA], {
+    comandos: ["docker", "ss", "crontab", "cron", "rc-service"],
+    iniciador: "openrc",
     docker: { presente: true, daemon: "ativo", versao: "99.0.0", versaoServidor: "99.0.0" },
     executar(comando, args, opcoes) {
       consultas.push([comando, args, opcoes]);
+      if (comando === "/usr/bin/setpriv" || comando === "setpriv") {
+        return { status: 0, stdout: "" };
+      }
+      if (comando === "rc-service") {
+        if (args[0] === "--exists") {
+          return args[1] === "cron"
+            ? { status: 0, stdout: "" }
+            : { status: 1, stdout: "", stderr: "" };
+        }
+        return { status: 0, stdout: " * status: started\n" };
+      }
       if (comando === "ss") return { status: 0, stdout: "" };
       if (comando === "docker" && args[0] === "info") return { status: 0, stdout: "27.5.1\n" };
-      if (comando === "docker" && args[0] === "ps") return { status: 0, stdout: "" };
+      if (comando === "docker" && (args[0] === "ps" || args[0] === "volume")) {
+        return { status: 0, stdout: "" };
+      }
       return { status: 1 };
     },
   });
@@ -394,28 +588,53 @@ test("proxy: aplicar recusa Engine antigo antes de gravar estado, mesmo com CLI 
   assert.deepEqual(informacao?.[1], ["info", "--format", "{{.ServerVersion}}"]);
   assert.equal(informacao[2].env.DOCKER_HOST, "unix:///var/run/docker.sock");
   assert.ok(
-    consultas.every(([cmd, args]) => cmd === "ss" || (cmd === "docker" && args[0] === "info")),
+    consultas.every(
+      ([cmd, args]) =>
+        cmd === "ss" ||
+        cmd === "rc-service" ||
+        cmd === "/usr/bin/setpriv" ||
+        cmd === "setpriv" ||
+        (cmd === "docker" && ["info", "ps", "volume"].includes(args[0])),
+    ),
   );
 });
 
 test("proxy: só a ausência do Docker admite provisionar sem inventário no preflight", (t) => {
   for (const [daemon, inventario, codigo, mensagem] of [
-    ["parado", null, "E_DOCKER", /versão do Docker Engine local/],
+    ["parado", null, "E_DOCKER", /inventário do Docker local/],
     ["ativo", { status: 1, stdout: "" }, "E_REDE", /portas publicadas/],
     ["ativo", { status: 0 }, "E_REDE", /portas publicadas/],
     ["ausente", null, null, null],
   ]) {
     const raiz = raizSintetica(t);
     const presente = daemon !== "ausente";
-    const resultado = cli(raiz, ["aplicar", "--sim", ...FLAGS_CONTROLADOR, ...FLAGS_SISTEMA], {
-      comandos: presente ? ["docker", "ss"] : ["ss"],
+    const resultado = cli(raiz, ["aplicar", "--sim", ...FLAGS_SISTEMA], {
+      comandos: [...(presente ? ["docker"] : []), "ss", "crontab", "cron", "rc-service"],
+      iniciador: "openrc",
       docker: { presente, daemon },
       executar(cmd, args) {
+        if (cmd === "/usr/bin/setpriv" || cmd === "setpriv") {
+          return { status: 0, stdout: "" };
+        }
+        if (cmd === "rc-service") {
+          if (args[0] === "--exists") {
+            return args[1] === "cron"
+              ? { status: 0, stdout: "" }
+              : { status: 1, stdout: "", stderr: "" };
+          }
+          return { status: 0, stdout: " * status: started\n" };
+        }
         if (cmd === "ss") return { status: 0, stdout: "" };
         if (cmd === "docker" && args[0] === "info") {
           return daemon === "ativo" ? { status: 0, stdout: "28.0.0" } : { status: 1 };
         }
-        if (cmd === "docker" && args[0] === "ps") return inventario;
+        if (cmd === "docker" && args[0] === "ps") {
+          if (args.includes("--no-trunc")) return inventario ?? { status: 0, stdout: "" };
+          return daemon === "ativo" ? { status: 0, stdout: "" } : { status: 1 };
+        }
+        if (cmd === "docker" && args[0] === "volume") {
+          return daemon === "ativo" ? { status: 0, stdout: "" } : { status: 1 };
+        }
         return { status: 1 };
       },
     });
@@ -460,7 +679,7 @@ test("proxy: a retomada com intenção salva recusa outro Docker antes das etapa
     detalhes: { estagioCron: "final", backupInicialExecutor: true },
   });
   fs.mkdirSync(path.dirname(caminho), { recursive: true, mode: 0o700 });
-  fs.mkdirSync(path.join(raiz, "var/log"), { mode: 0o750 });
+  fs.chmodSync(path.join(raiz, "var/log"), 0o750);
   fs.writeFileSync(caminho, JSON.stringify(estado), { mode: 0o600 });
   const antes = fs.readFileSync(caminho);
   const chamadas = [];
@@ -701,6 +920,23 @@ test("proxy: a etapa Compose só sobe no Engine local conferido e renderiza sem 
     comandoExiste: (cmd) => ["ss", "docker"].includes(cmd),
     executar(cmd, args, opcoes) {
       chamadas.push([cmd, args, opcoes]);
+      if (
+        cmd === "bash" &&
+        args[0]?.endsWith("compose.sh") &&
+        args[1] === "config" &&
+        args.includes("--format")
+      ) {
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            name: "frequenciapp-teste",
+            services: {
+              app: { environment: { MIGRAR_NA_PARTIDA: "false" } },
+              db: {},
+            },
+          }),
+        };
+      }
       if (cmd === "docker" && args[0] === "info") return { status: 0, stdout: versao };
       if (bancoExistente && cmd === "docker" && args[0] === "inspect") {
         assert.equal(args.at(-1), idBanco);
@@ -733,7 +969,10 @@ test("proxy: a etapa Compose só sobe no Engine local conferido e renderiza sem 
   assert.equal(render.detalhes.pilhaIniciada, false);
   assert.deepEqual(
     chamadas.map(([cmd, args]) => [cmd, args[1]]),
-    [["bash", "config"]],
+    [
+      ["bash", "config"],
+      ["bash", "config"],
+    ],
   );
   chamadas.length = 0;
   assert.equal(executarCompose(ctx).detalhes.pilhaIniciada, true);

@@ -10,7 +10,7 @@ export const CAMINHO_ESTADO = "/var/lib/frequenciapp/instalacao.json";
 export const CAMINHO_TRAVA = "/run/frequenciapp-instalador/instalador.lock";
 
 const LIMITE_ESTADO = 1024 * 1024;
-const PERFIS = new Set(["simples", "controlador", "dropbox", "completo"]);
+const PERFIS = new Set(["simples"]);
 const CANAIS = new Set(["release", "main"]);
 const ESTADOS_ETAPA = new Set([
   "pendente",
@@ -32,92 +32,16 @@ const CHAVES_ESTADO = new Set([
   "digest",
   "migradorSha256",
   "etapas",
-  "controlador",
   "backup",
   "origem",
 ]);
+// Campo inerte de instalações anteriores à retirada do controlador; não é regravado.
+const CHAVES_ESTADO_LEGADAS = new Set(["controlador"]);
 
 // Resolve o caminho do estado, opcionalmente dentro de uma raiz de teste.
 export function caminhoEstado(raiz = "/") {
   if (!raiz || raiz === "/") return CAMINHO_ESTADO;
   return path.join(raiz, "var/lib/frequenciapp/instalacao.json");
-}
-
-// Resolve o caminho do estado do atualizador, opcionalmente dentro de uma raiz de teste.
-export function caminhoEstadoAtualizador(raiz = "/") {
-  if (!raiz || raiz === "/") return "/var/lib/frequenciapp/estado.json";
-  return path.join(raiz, "var/lib/frequenciapp/estado.json");
-}
-
-// Lê o estado.json do atualizar.sh sem interpretar segredo e sem falhar na leitura.
-export function lerEstadoAtualizador(opcoes = {}) {
-  const caminho = opcoes.caminho ?? caminhoEstadoAtualizador(opcoes.raiz ?? "/");
-  let informacao;
-  try {
-    informacao = fs.lstatSync(caminho);
-  } catch (erro) {
-    if (erro.code === "ENOENT") return { presente: false, estado: null, caminho, erro: null };
-    return { presente: false, estado: null, caminho, erro: "Não foi possível consultar o estado." };
-  }
-  if (informacao.isSymbolicLink() || !informacao.isFile() || informacao.size > LIMITE_ESTADO) {
-    return {
-      presente: true,
-      estado: null,
-      caminho,
-      erro: "O estado do atualizador precisa ser um arquivo regular de até 1 MiB.",
-    };
-  }
-  let dados;
-  try {
-    dados = JSON.parse(fs.readFileSync(caminho, "utf8"));
-  } catch {
-    return {
-      presente: true,
-      estado: null,
-      caminho,
-      erro: "O estado do atualizador está corrompido.",
-    };
-  }
-  if (!dados || typeof dados !== "object" || Array.isArray(dados)) {
-    return {
-      presente: true,
-      estado: null,
-      caminho,
-      erro: "O estado do atualizador não contém um objeto JSON.",
-    };
-  }
-  const textos = ["modo", "ref", "commit", "imagem", "imagemBackup", "atualizadoEm"];
-  for (const campo of textos) {
-    if (dados[campo] !== undefined && dados[campo] !== null && typeof dados[campo] !== "string") {
-      return {
-        presente: true,
-        estado: null,
-        caminho,
-        erro: "O estado do atualizador tem um campo de tipo inválido.",
-      };
-    }
-  }
-  if (dados.modo !== undefined && !["auto", "release", "main"].includes(dados.modo)) {
-    return {
-      presente: true,
-      estado: null,
-      caminho,
-      erro: "O estado do atualizador tem um modo inválido.",
-    };
-  }
-  return {
-    presente: true,
-    estado: {
-      modo: dados.modo ?? "",
-      ref: dados.ref ?? "",
-      commit: dados.commit ?? "",
-      imagem: dados.imagem ?? "",
-      imagemBackup: dados.imagemBackup ?? "",
-      atualizadoEm: dados.atualizadoEm ?? "",
-    },
-    caminho,
-    erro: null,
-  };
 }
 
 // A trava do instalador não pertence à árvore entregue à conta das rotinas.
@@ -153,32 +77,6 @@ function validarEtapas(etapas) {
       throw falhaEstado("Uma etapa do estado tem situação inválida.");
     }
   }
-}
-
-function normalizarControlador(valor) {
-  if (valor === undefined) {
-    return { adotado: false, migradorSha256: null, readocaoPendente: false };
-  }
-  if (!valor || typeof valor !== "object" || Array.isArray(valor)) {
-    throw falhaEstado("O campo controlador do estado é inválido.");
-  }
-  if (typeof valor.adotado !== "boolean") {
-    throw falhaEstado("O campo controlador.adotado do estado é inválido.");
-  }
-  if (typeof valor.readocaoPendente !== "boolean") {
-    throw falhaEstado("O campo controlador.readocaoPendente do estado é inválido.");
-  }
-  if (valor.migradorSha256 !== null && typeof valor.migradorSha256 !== "string") {
-    throw falhaEstado("O campo controlador.migradorSha256 do estado é inválido.");
-  }
-  if (typeof valor.migradorSha256 === "string" && !/^[a-f0-9]{64}$/.test(valor.migradorSha256)) {
-    throw falhaEstado("O campo controlador.migradorSha256 do estado é inválido.");
-  }
-  return {
-    adotado: valor.adotado,
-    migradorSha256: valor.migradorSha256 ?? null,
-    readocaoPendente: valor.readocaoPendente,
-  };
 }
 
 function normalizarBackup(valor) {
@@ -220,7 +118,7 @@ export function normalizarEstado(dados) {
     throw falhaEstado("O estado da instalação não contém um objeto JSON.");
   }
   for (const chave of Object.keys(dados)) {
-    if (!CHAVES_ESTADO.has(chave)) {
+    if (!CHAVES_ESTADO.has(chave) && !CHAVES_ESTADO_LEGADAS.has(chave)) {
       throw falhaEstado("O estado da instalação contém uma chave desconhecida.");
     }
   }
@@ -266,11 +164,10 @@ export function normalizarEstado(dados) {
     digest: dados.digest,
     migradorSha256: dados.migradorSha256 ?? null,
     etapas: dados.etapas ?? [],
-    controlador: normalizarControlador(dados.controlador),
     backup: normalizarBackup(dados.backup),
     origem: normalizarOrigem(dados.origem),
   };
-  if (contemSegredo(estado)) {
+  if (contemSegredo(dados) || contemSegredo(estado)) {
     throw falhaEstado("O estado da instalação contém um valor que não pode ser gravado.");
   }
   return estado;
@@ -292,7 +189,6 @@ export function estadoInicial(opcoes = {}) {
     digest: configuracao.digest ?? "",
     migradorSha256: null,
     etapas: [],
-    controlador: { adotado: false, migradorSha256: null, readocaoPendente: false },
     backup: { ultimoRecibo: null, verificadoEm: null },
     origem: {
       repositorio: "https://github.com/eemtijca/frequenciapp",
@@ -595,7 +491,6 @@ export function adquirirTravaInstalador(ctx, deps, parAdotado = null) {
     ctx.caminhos.estadoDir,
     ctx.caminhos.logDir,
     ctx.caminhos.backupDir,
-    ctx.caminhos.controladorPrefixo,
     path.join(raiz, `opt/frequenciapp-executor${sufixo}`),
     path.join(raiz, `var/lib/frequenciapp-manutencao${sufixo}`),
     ...(ctx.adocao

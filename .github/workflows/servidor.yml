@@ -18,7 +18,6 @@ on:
       - "backup-planilhas/**"
       - "scripts/servidor/**"
       - "tests/servidor/**"
-      - ".github/workflows/validar-migracoes-auto.yml"
       - "tests/kubernetes/**"
       - "package.json"
       - "docs/auto-hospedagem.md"
@@ -107,7 +106,7 @@ jobs:
           node-version: 26.13.1
 
       - name: Verificar configuração e migrações sintéticas
-        run: node --test tests/servidor/ambiente-seguro.test.mjs tests/servidor/configuracao-segura.test.mjs tests/servidor/contexto-docker.test.mjs tests/servidor/migrar-incompleta.test.mjs tests/servidor/backup-compat.test.mjs tests/servidor/revisao-manual-atualizador.test.mjs
+        run: node --test tests/servidor/ambiente-seguro.test.mjs tests/servidor/configuracao-segura.test.mjs tests/servidor/contexto-docker.test.mjs tests/servidor/migrar-incompleta.test.mjs
 
       - name: Preparar imagens fixadas do ensaio Caddy
         run: |
@@ -123,39 +122,6 @@ jobs:
           docker run --rm --entrypoint test frequenciapp-backup:teste -f backup-planilhas/interno.sh
           docker run --rm --entrypoint node frequenciapp-backup:teste --check backup-planilhas/backup-externo.mjs
           docker run --rm --entrypoint node frequenciapp-backup:teste --check backup-planilhas/pacote-backup.mjs
-          bash tests/servidor/backup-planilhas-imagem.sh
-
-      - name: Checkout da imagem predecessora (base do PR)
-        if: ${{ github.event_name == 'pull_request' }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          path: predecessor-ref
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Exercitar o despacho antigo sobre a imagem final predecessora
-        if: ${{ github.event_name == 'pull_request' }}
-        run: |
-          docker buildx build --load --target execucao \
-            -t frequenciapp-app-predecessor:teste predecessor-ref
-          printf 'predecessor %s\n' \
-            "$(docker image inspect --format '{{.Id}}' frequenciapp-app-predecessor:teste)"
-          docker buildx build --load -f infra/servidor/backup/Dockerfile \
-            --build-arg APP_IMAGEM=frequenciapp-app-predecessor:teste \
-            -t frequenciapp-backup-predecessor:teste .
-          printf 'candidato-sobre-predecessor %s\n' \
-            "$(docker image inspect --format '{{.Id}}' frequenciapp-backup-predecessor:teste)"
-          sha_host=$(sha256sum scripts/servidor/backup-planilhas-interno.sh | cut -d' ' -f1)
-          sha_imagem=$(docker run --rm --entrypoint sha256sum \
-            frequenciapp-backup-predecessor:teste \
-            scripts/servidor/backup-planilhas-interno.sh | cut -d' ' -f1)
-          test "$sha_host" = "$sha_imagem"
-          docker run --rm --entrypoint grep frequenciapp-backup-predecessor:teste \
-            -q 'exec bash backup-planilhas/interno.sh' \
-            scripts/servidor/backup-planilhas-interno.sh
-          BACKUP_IMAGE=frequenciapp-backup-predecessor:teste \
-          BACKUP_ENTRADA=antiga \
           bash tests/servidor/backup-planilhas-imagem.sh
 
       - name: Validar servidor
@@ -178,24 +144,19 @@ jobs:
             --set image.tag=1.2.3 \
             --set backup.enabled=true \
             --set backup.filesSecret=frequenciapp-backup-arquivos \
-            --set backup.database.existingSecret=frequenciapp-backup-banco \
             --set backup.spreadsheets.existingSecret=frequenciapp-backup-planilhas \
-            --set backup.database.persistence.enabled=true \
+            --set backup.spreadsheets.persistence.enabled=true \
             --output-dir /out
           docker run --rm \
             -v "$RUNNER_TEMP/helm:/out" \
             ghcr.io/yannh/kubeconform:latest@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e \
             -strict -summary /out
 
-      - name: Ensaiar chart Kubernetes
-        run: |
-          docker run --rm -v "$PWD:/repo" -w /repo koalaman/shellcheck:stable@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d \
-            -x tests/kubernetes/validar.sh \
-            infra/kubernetes/frequenciapp/files/verificar-backup.sh
-          bash tests/kubernetes/validar.sh
-
       - name: Validar workflows
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+
+      - name: Ensaiar chart Kubernetes
+        run: bash tests/kubernetes/validar.sh
 
       - name: Instalar ferramentas dos ensaios
         run: |
@@ -208,9 +169,6 @@ jobs:
             sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
           sudo apt-get update
           sudo apt-get install -y postgresql-client-17
-
-      - name: Prova remota com rclone real
-        run: node --test tests/servidor/backup-compat.test.mjs
 
       - name: Sintaxe e ShellCheck
         run: |
@@ -226,26 +184,11 @@ jobs:
           node --test tests/servidor/rollback-fila.test.mjs
           bash tests/servidor/rollback-fila.sh
 
-      - name: Ensaio de atualização com dublês
-        run: bash tests/servidor/atualizacao.sh
-
-      - name: Testar a política e a evidência de migrações automáticas
-        run: node --test tests/servidor/{politica,evidencia,alvo}-migracoes-auto.test.mjs
-
-      - name: Ensaio de backup e restauração em Compose
-        run: bash tests/servidor/backup-restauracao.sh
-
       - name: Ensaio do desafio ACME no Nginx
         run: bash tests/servidor/nginx-acme.sh
 
-      - name: Ensaio de restauração por URL
-        run: bash tests/servidor/restauracao-url.sh
-
       - name: Ensaio de privilégios do schema de preview
         run: bash tests/servidor/privilegios-preview.sh
-
-      - name: Ensaio de atualização em Compose descartável
-        run: bash tests/servidor/atualizacao-integracao.sh
 
       - name: Derrubar contêineres remanescentes
         if: always()
