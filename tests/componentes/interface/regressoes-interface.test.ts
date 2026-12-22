@@ -287,10 +287,11 @@ it.each([
         postMessage: (dado: { tipo: string }) =>
           document.body.setAttribute("data-worker", dado.tipo),
       });
+      const anterior = Object.assign(new EventTarget(), { state: "activated" });
       const registro = Object.assign(new EventTarget(), { installing: worker });
       Object.defineProperty(navigator, "serviceWorker", {
         value: Object.assign(new EventTarget(), {
-          controller: worker,
+          controller: anterior,
           register: async () => {
             setTimeout(() => {
               registro.dispatchEvent(new Event("updatefound"));
@@ -310,6 +311,88 @@ it.each([
     expect(await page.locator("body").getAttribute("data-worker")).toBe(
       acao === "Atualizar" ? "pular-espera" : null,
     );
+  } finally {
+    await page.close();
+  }
+});
+
+it("não anuncia a primeira instalação e avisa sobre uma atualização na mesma aba", async () => {
+  const page = await pagina(320, "light");
+  try {
+    await page.addInitScript(() => {
+      type WorkerFalso = EventTarget & {
+        state: string;
+        postMessage: (dado: { tipo: string }) => void;
+      };
+      const criarWorker = (): WorkerFalso =>
+        Object.assign(new EventTarget(), {
+          state: "installing",
+          postMessage: (dado: { tipo: string }) => {
+            document.body.setAttribute("data-worker", dado.tipo);
+          },
+        });
+      const primeiro = criarWorker();
+      const segundo = criarWorker();
+      const registro = Object.assign(new EventTarget(), {
+        installing: null as WorkerFalso | null,
+        active: null as WorkerFalso | null,
+      });
+      const servico = Object.assign(new EventTarget(), {
+        controller: null as WorkerFalso | null,
+        registrou: false,
+        register: async () => {
+          servico.registrou = true;
+          return registro;
+        },
+      });
+      Object.defineProperty(navigator, "serviceWorker", { value: servico });
+      Object.defineProperty(window, "pwaTeste", {
+        value: {
+          get registrou() {
+            return servico.registrou;
+          },
+          iniciarPrimeiraInstalacao() {
+            registro.installing = primeiro;
+            registro.dispatchEvent(new Event("updatefound"));
+            // No WebKit, a ativação pode definir o controlador antes de "installed".
+            servico.controller = primeiro;
+            registro.active = primeiro;
+            primeiro.state = "installed";
+            primeiro.dispatchEvent(new Event("statechange"));
+            servico.dispatchEvent(new Event("controllerchange"));
+          },
+          iniciarAtualizacao() {
+            registro.installing = segundo;
+            registro.dispatchEvent(new Event("updatefound"));
+            segundo.state = "installed";
+            segundo.dispatchEvent(new Event("statechange"));
+          },
+        },
+      });
+    });
+    await page.goto(`${servidor.url}?tela=aviso-pwa&tema=light`);
+    await page.waitForFunction(
+      () => (window as unknown as { pwaTeste: { registrou: boolean } }).pwaTeste.registrou,
+    );
+    await page.evaluate(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    const controle = (metodo: "iniciarPrimeiraInstalacao" | "iniciarAtualizacao") =>
+      page.evaluate((nome) => {
+        const alvo = window as unknown as {
+          pwaTeste: Record<string, (() => void) | boolean>;
+        };
+        (alvo.pwaTeste[nome] as () => void)();
+      }, metodo);
+    const aviso = page.getByRole("status").filter({ hasText: "Versão nova do aplicativo" });
+
+    await controle("iniciarPrimeiraInstalacao");
+    await verificar(aviso).toHaveCount(0);
+
+    await controle("iniciarAtualizacao");
+    await verificar(aviso).toHaveCount(1);
+    await conferirAvisoComAcao(aviso, "Atualizar");
+    await aviso.getByRole("button", { name: "Atualizar", exact: true }).tap();
+    await verificar(aviso).not.toBeAttached();
+    expect(await page.locator("body").getAttribute("data-worker")).toBe("pular-espera");
   } finally {
     await page.close();
   }

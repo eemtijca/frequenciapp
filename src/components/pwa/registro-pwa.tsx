@@ -15,19 +15,20 @@ export default function RegistroPwa() {
     let recarregando = false;
     // A primeira vez que o worker assume não recarrega a página: só uma
     // troca de versão depois de já haver controle pede recarga.
-    let controladoAntes = false;
+    let controladorConhecido = navigator.serviceWorker.controller;
     async function registrar() {
       try {
-        controladoAntes = Boolean(navigator.serviceWorker.controller);
         const registro = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
 
         registro.addEventListener("updatefound", () => {
           const novo = registro.installing;
           if (!novo) return;
+          const anterior = navigator.serviceWorker.controller ?? registro.active;
+          const ehAtualizacao = anterior !== null && anterior !== novo;
           novo.addEventListener("statechange", () => {
             // No WebKit a ativação pode definir o controlador antes deste evento;
-            // sem controle anterior, trata-se da primeira instalação, não de atualização.
-            if (novo.state === "installed" && controladoAntes) {
+            // só há atualização quando um worker anterior já existia.
+            if (novo.state === "installed" && ehAtualizacao) {
               setAtualizacao(novo);
             }
           });
@@ -38,7 +39,13 @@ export default function RegistroPwa() {
     }
 
     function aoTrocarControlador() {
-      if (recarregando || !controladoAntes || !navigator.serviceWorker.controller) return;
+      const controlador = navigator.serviceWorker.controller;
+      if (recarregando || !controlador || controlador === controladorConhecido) return;
+      if (controladorConhecido === null) {
+        controladorConhecido = controlador;
+        return;
+      }
+      controladorConhecido = controlador;
       recarregando = true;
       window.location.reload();
     }

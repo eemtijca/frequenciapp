@@ -193,7 +193,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 ### Corrigido
 
 - Abrir menus e diálogos por toque deixa de exibir o anel de foco no WebKit; o contorno continua restrito à navegação por teclado. Os diálogos de horário usam o nome do campo como rótulo acessível, em vez do título genérico do seletor.
-- O primeiro registro do service worker não anuncia mais uma atualização no WebKit; o aviso fica reservado a uma versão que substitui um controlador existente.
+- O primeiro registro do service worker não anuncia uma atualização nem recarrega a página; uma atualização posterior na mesma aba volta a exibir o aviso para o usuário.
 - No Painel, os cartões de Infrequência e Cobertura ficam empilhados no celular, mantendo o mesmo espaçamento entre eles; a partir de 600 px, continuam lado a lado.
 - Os alertas e botões deixam de incluir o nome da ligadura do ícone no texto do DOM, preservando a cópia e a leitura do conteúdo.
 - Descartar a edição de uma aula devolve o foco ao menu da aula, e as ações de Alunos cabem em uma linha com 48 px a 360 px.
