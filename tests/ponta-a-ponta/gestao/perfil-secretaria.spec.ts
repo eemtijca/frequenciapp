@@ -3,6 +3,7 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { selecionarCadastroGestao } from "../../helpers/categorias-configuracoes";
 import { comBanco, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
+import { definirProvasNaNavegacao } from "../helpers/configuracoes";
 import { escolherDomingo, ultimoDomingo } from "../helpers/calendario-historico";
 import { hashearSenha } from "../../../src/infra/auth/hash";
 import {
@@ -42,6 +43,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
+  await definirProvasNaNavegacao(false);
   await limpar();
   await limparMassaE2E();
 });
@@ -110,6 +112,7 @@ test.describe("aplicativo reduzido da Secretaria", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
   test.beforeEach(async ({ page }) => {
+    await definirProvasNaNavegacao(false);
     const origem = process.env.TEST_BASE_URL ?? "http://localhost:3000";
     const resposta = await page.request.post("/api/auth/entrar", {
       headers: { Origin: origem, "Content-Type": "application/json" },
@@ -118,7 +121,7 @@ test.describe("aplicativo reduzido da Secretaria", () => {
     expect(resposta.status()).toBe(200);
   });
 
-  test("a gaveta tem Painel, Relatórios e Provas, sem caminho para chamada, avisos, cadastros ou gestão", async ({
+  test("a gaveta tem Painel e Relatórios, sem Provas enquanto a área está oculta", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -126,7 +129,7 @@ test.describe("aplicativo reduzido da Secretaria", () => {
     const nav = await abrirNavegacao(page);
     await expect(nav.getByRole("button", { name: "Painel", exact: true })).toBeVisible();
     await expect(nav.getByRole("button", { name: "Relatórios", exact: true })).toBeVisible();
-    await expect(nav.getByRole("button", { name: "Provas", exact: true })).toBeVisible();
+    await expect(nav.getByRole("button", { name: "Provas", exact: true })).toHaveCount(0);
     for (const fora of [
       "Chamada",
       "Chamada Parcial",
@@ -282,15 +285,35 @@ test.describe("aplicativo reduzido da Secretaria", () => {
     expect(registros).toEqual([200]);
   });
 
-  test("no celular, o menu tem as mesmas três áreas", async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
+  test("com a área ligada, a gaveta inclui Provas", async ({ page }) => {
+    await definirProvasNaNavegacao(true);
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");
     const nav = await abrirNavegacao(page);
-    await expect(nav.getByRole("button", { name: "Painel", exact: true })).toBeVisible();
-    const folha = await abrirFolhaMais(page);
+    await expect(nav.getByRole("button", { name: "Provas", exact: true })).toBeVisible();
+    await expect(nav.getByRole("button", { name: "Chamada", exact: true })).toHaveCount(0);
+  });
+
+  test("no celular, a folha Mais tem as mesmas áreas e inclui Provas quando a área está ligada", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    const barra = await abrirNavegacao(page);
+    await expect(barra.getByRole("button", { name: "Painel", exact: true })).toBeVisible();
+    await expect(barra.getByRole("button", { name: "Relatórios", exact: true })).toBeVisible();
+    let folha = await abrirFolhaMais(page);
+    await expect(folha.getByRole("button", { name: "Grade", exact: true })).toBeVisible();
+    await expect(folha.getByRole("button", { name: "Provas", exact: true })).toHaveCount(0);
+    await expect(folha.getByRole("button", { name: "Chamada", exact: true })).toHaveCount(0);
+    await expect(folha.getByRole("button", { name: "Gestão", exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(folha).toBeHidden();
+    await definirProvasNaNavegacao(true);
+    await page.goto("/");
+    folha = await abrirFolhaMais(page);
     await expect(folha.getByRole("button", { name: "Grade", exact: true })).toBeVisible();
     await expect(folha.getByRole("button", { name: "Provas", exact: true })).toBeVisible();
-    await expect(nav.getByRole("button", { name: "Chamada", exact: true })).toHaveCount(0);
     await expect(folha.getByRole("button", { name: "Chamada", exact: true })).toHaveCount(0);
     await expect(folha.getByRole("button", { name: "Gestão", exact: true })).toHaveCount(0);
   });

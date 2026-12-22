@@ -3,6 +3,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { comBanco } from "../helpers/banco";
 import { aguardarHidratacao, trocarVisao } from "../helpers/pagina";
+import { definirProvasNaNavegacao } from "../helpers/configuracoes";
 import { abrirNovaProva } from "./helpers-provas";
 
 const PNG_1X1 = Buffer.from(
@@ -54,7 +55,10 @@ test.beforeAll(async () => {
     }
   });
 });
-test.afterAll(limpar);
+test.afterAll(async () => {
+  await limpar();
+  await definirProvasNaNavegacao(false);
+});
 
 interface Observacao {
   tiles: string[];

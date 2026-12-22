@@ -40,13 +40,15 @@ export default async function Pagina({
   );
   if (!sessao) return entrada;
   const { usuario, referenciaSessao } = sessao;
-  // Recusa por padrão: o aplicativo abre para quem opera a escola ou, reduzido ao Painel, aos
-  // relatórios de leitura e à consulta de Provas, para quem só consulta (Secretaria). O diretor
-  // de turma tem a própria tela e qualquer outro papel volta à entrada.
+  // Recusa por padrão: o aplicativo abre para quem opera a escola ou, reduzido ao Painel e aos
+  // relatórios de leitura, para quem só consulta (Secretaria). Provas entra nessa navegação
+  // quando a área está ligada. O diretor de turma tem a própria tela e qualquer outro papel
+  // volta à entrada.
   const operaAEscola = temCapacidade(usuario.papel, "operar");
   const soConsulta = !operaAEscola && temCapacidade(usuario.papel, "consultar");
   if (!operaAEscola && !soConsulta) {
     if (temCapacidade(usuario.papel, "verEstatisticasDasTurmas")) {
+      const configuracoes = await lerConfiguracoes();
       return (
         <DestinoSessao usuarioId={usuario.id} referenciaSessao={referenciaSessao}>
           <AplicacaoDiretor
@@ -54,6 +56,7 @@ export default async function Pagina({
             contexto={await contextoDoDiretor(usuario.id)}
             fuso={ambiente.fuso}
             diaCorrente={diaLocal(new Date(), ambiente.fuso)}
+            mostrarProvas={configuracoes.provasNaNavegacao}
           />
         </DestinoSessao>
       );
