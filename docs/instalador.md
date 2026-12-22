@@ -671,7 +671,7 @@ A trava dos comandos do instalador usa `flock` exclusivo e fica em `/run/frequen
 
 As rotinas legadas continuam usando `SERVIDOR_LOCK_DIR`, da conta de serviço. Na instalação nova, quando `/var/lock` é o alias simbólico usual para `/run/lock`, o valor inicial é `/run/lock/frequenciapp`; sem esse alias, usa `/var/lock/frequenciapp`. Um caminho personalizado em `ops.env` deve estar previamente provisionado com modo `0700` e pertencer à conta das rotinas. O instalador não altera a posse, o modo ou o inode de diretórios e travas legítimas, recusa metadados incompatíveis antes de mutar, e não aceita sobreposição com as árvores de instalação e manutenção, com os caminhos efetivos de ambiente e com o `caminhoTrava` do par ativo, ainda que o pai da trava Go fique fora de `diretorioEstado`. O executor Go tem sua própria trava no diretório de estado persistente. Não há migração automática de nenhuma dessas travas.
 
-A trava é local ao host. Ela serializa as operações de escrita de `aplicar`, `executor` (e seu alias), `atualizar`, `backup`, `restaurar`, `desinstalar` e `canal definir`. `INSTALADOR_LOCK_DIR` só seleciona a trava em raízes sintéticas de teste, fora das árvores operacionais. Na raiz `/`, o caminho do instalador é fixo. As prévias não adquirem a trava para executar comandos de manutenção.
+A trava é local ao host. Ela serializa as operações de escrita de `aplicar`, `executor` (e seu alias `manutencao`), `agendador` e `desinstalar`. `INSTALADOR_LOCK_DIR` só seleciona a trava em raízes sintéticas de teste, fora das árvores operacionais. Na raiz `/`, o caminho do instalador é fixo. As prévias não adquirem a trava para executar comandos de manutenção.
 
 `planejar --salvar-config` usa a mesma trava na gravação, sob a raiz efetiva de teste quando aplicável. Nos comandos de mutação, os filhos locais herdam o descritor da trava e a conservam até terminar, inclusive se a CLI morrer antes deles. O fim do cliente local não confirma o fim de uma ação já entregue ao Docker ou a outro daemon. Antes de repetir uma operação interrompida, confira o estado observado no destino.
 
@@ -998,15 +998,6 @@ O teste de escopo do primeiro backup fica na suíte sem privilégio e executa os
 - [Backup do servidor](backup-servidor.md)
 - [Restauração histórica](restauracao-legado.md)
 - [Manutenção](../manutencao/README.md)
-- [Operação](operacao.md)
-- [Ambiente](ambiente.md)
-- [Testes](testes.md)
-- [Deploy](deploy.md)## Referências
-
-- [ADR-076: instalador cross-distro](adr/076-instalador-cross-distro.md)
-- [ADR-077: canais de atualização](adr/077-canais-de-atualizacao.md)
-- [Auto-hospedagem](auto-hospedagem.md)
-- [Backup do servidor](backup-servidor.md)
 - [Operação](operacao.md)
 - [Ambiente](ambiente.md)
 - [Testes](testes.md)

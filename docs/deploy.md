@@ -175,7 +175,7 @@ Para acompanhar e operar workflows e releases pelo terminal, use o GitHub CLI (`
 
 O Dependabot atualiza as dependências (ecossistema npm, com `pnpm-lock.yaml`), o GitHub Actions e o Docker semanalmente, agrupando versões minor e patch.
 
-A publicação de release gera imagens `linux/amd64` e `linux/arm64` para a aplicação e para `frequenciapp-backup`. A imagem de backup deriva da aplicação e acrescenta PostgreSQL 17, rclone, GPG e age.
+A publicação de release gera imagens `linux/amd64` e `linux/arm64` para a aplicação e para `frequenciapp-backup`. A imagem `frequenciapp-backup` é a imagem de backup das planilhas e acrescenta rclone e o módulo `backup-planilhas/` à imagem da aplicação.
 
 ## VPS sem TLS (rede interna)
 

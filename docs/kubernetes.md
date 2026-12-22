@@ -194,7 +194,9 @@ O backup das planilhas é opcional na instalação. Quando `backup.enabled=true`
 
 O `backup.filesSecret` contém o `rclone.conf` usado pelo transporte das planilhas. O `backup.spreadsheets.existingSecret` contém `BACKUP_ORIGEM`, `BACKUP_DESTINO`, `BACKUP_CHAVE` e, quando aplicável, `RCLONE_CONFIG_PASS`.
 
-O detalhamento das chaves e do volume está no [README do chart](../infra/kubernetes/frequenciapp/README.md).## Atualização e rollback
+O detalhamento das chaves e do volume está no [README do chart](../infra/kubernetes/frequenciapp/README.md).
+
+## Atualização e rollback
 
 ```bash
 helm upgrade frequenciapp infra/kubernetes/frequenciapp \
