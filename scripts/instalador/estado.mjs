@@ -3,14 +3,14 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { ErroInstalador, SCHEMA_ESTADO, erroUso, erroValidacao } from "./json.mjs";
+import { ErroInstalador, SCHEMA_ESTADO, erroValidacao } from "./json.mjs";
 import { contemSegredo } from "./redigir.mjs";
 
 export const CAMINHO_ESTADO = "/var/lib/frequenciapp/instalacao.json";
-export const CAMINHO_TRAVA = "/var/lock/frequenciapp/instalador.lock";
+export const CAMINHO_TRAVA = "/run/frequenciapp-instalador/instalador.lock";
 
 const LIMITE_ESTADO = 1024 * 1024;
-const PERFIS = new Set(["simples", "controlador", "dropbox", "completo"]);
+const PERFIS = new Set(["simples"]);
 const CANAIS = new Set(["release", "main"]);
 const ESTADOS_ETAPA = new Set([
   "pendente",
@@ -32,49 +32,11 @@ const CHAVES_ESTADO = new Set([
   "digest",
   "migradorSha256",
   "etapas",
-  "controlador",
   "backup",
   "origem",
 ]);
-
-const SCRIPT_ESCRITA_ATOMICA = String.raw`
-const fs = require("node:fs");
-const path = require("node:path");
-const alvo = process.argv[1];
-const sobrescrever = process.argv[2] === "1";
-if (!sobrescrever && fs.existsSync(alvo)) process.exit(3);
-const diretorio = path.dirname(alvo);
-const temporario = path.join(
-  diretorio,
-  "." + path.basename(alvo) + "." + process.pid + "." + Date.now() + ".tmp",
-);
-let descritor = null;
-try {
-  descritor = fs.openSync(temporario, "wx", 0o600);
-  fs.writeFileSync(descritor, fs.readFileSync(0));
-  fs.fsyncSync(descritor);
-  fs.closeSync(descritor);
-  descritor = null;
-  fs.renameSync(temporario, alvo);
-  fs.chmodSync(alvo, 0o600);
-  const diretorioFd = fs.openSync(diretorio, "r");
-  try {
-    fs.fsyncSync(diretorioFd);
-  } finally {
-    fs.closeSync(diretorioFd);
-  }
-} catch {
-  if (descritor !== null) {
-    try {
-      fs.closeSync(descritor);
-    } catch {}
-  }
-  try {
-    fs.unlinkSync(temporario);
-  } catch {}
-  process.exit(4);
-}
-`;
+// Campo inerte de instalações anteriores à retirada do controlador; não é regravado.
+const CHAVES_ESTADO_LEGADAS = new Set(["controlador"]);
 
 // Resolve o caminho do estado, opcionalmente dentro de uma raiz de teste.
 export function caminhoEstado(raiz = "/") {
@@ -82,86 +44,12 @@ export function caminhoEstado(raiz = "/") {
   return path.join(raiz, "var/lib/frequenciapp/instalacao.json");
 }
 
-// Resolve o caminho do estado do atualizador, opcionalmente dentro de uma raiz de teste.
-export function caminhoEstadoAtualizador(raiz = "/") {
-  if (!raiz || raiz === "/") return "/var/lib/frequenciapp/estado.json";
-  return path.join(raiz, "var/lib/frequenciapp/estado.json");
-}
-
-// Lê o estado.json do atualizar.sh sem interpretar segredo e sem falhar na leitura.
-export function lerEstadoAtualizador(opcoes = {}) {
-  const caminho = opcoes.caminho ?? caminhoEstadoAtualizador(opcoes.raiz ?? "/");
-  let informacao;
-  try {
-    informacao = fs.lstatSync(caminho);
-  } catch (erro) {
-    if (erro.code === "ENOENT") return { presente: false, estado: null, caminho, erro: null };
-    return { presente: false, estado: null, caminho, erro: "Não foi possível consultar o estado." };
-  }
-  if (informacao.isSymbolicLink() || !informacao.isFile() || informacao.size > LIMITE_ESTADO) {
-    return {
-      presente: true,
-      estado: null,
-      caminho,
-      erro: "O estado do atualizador precisa ser um arquivo regular de até 1 MiB.",
-    };
-  }
-  let dados;
-  try {
-    dados = JSON.parse(fs.readFileSync(caminho, "utf8"));
-  } catch {
-    return {
-      presente: true,
-      estado: null,
-      caminho,
-      erro: "O estado do atualizador está corrompido.",
-    };
-  }
-  if (!dados || typeof dados !== "object" || Array.isArray(dados)) {
-    return {
-      presente: true,
-      estado: null,
-      caminho,
-      erro: "O estado do atualizador não contém um objeto JSON.",
-    };
-  }
-  const textos = ["modo", "ref", "commit", "imagem", "imagemBackup", "atualizadoEm"];
-  for (const campo of textos) {
-    if (dados[campo] !== undefined && dados[campo] !== null && typeof dados[campo] !== "string") {
-      return {
-        presente: true,
-        estado: null,
-        caminho,
-        erro: "O estado do atualizador tem um campo de tipo inválido.",
-      };
-    }
-  }
-  if (dados.modo !== undefined && !["auto", "release", "main"].includes(dados.modo)) {
-    return {
-      presente: true,
-      estado: null,
-      caminho,
-      erro: "O estado do atualizador tem um modo inválido.",
-    };
-  }
-  return {
-    presente: true,
-    estado: {
-      modo: dados.modo ?? "",
-      ref: dados.ref ?? "",
-      commit: dados.commit ?? "",
-      imagem: dados.imagem ?? "",
-      imagemBackup: dados.imagemBackup ?? "",
-      atualizadoEm: dados.atualizadoEm ?? "",
-    },
-    caminho,
-    erro: null,
-  };
-}
-
-// Resolve o caminho da trava local, respeitando o diretório do bootstrap.
-export function caminhoTrava(dir = process.env.INSTALADOR_LOCK_DIR || "/var/lock/frequenciapp") {
-  return path.join(dir, "instalador.lock");
+// A trava do instalador não pertence à árvore entregue à conta das rotinas.
+export function caminhoTrava(raiz = "/") {
+  raiz = path.resolve(raiz);
+  if (raiz === "/") return CAMINHO_TRAVA;
+  const dir = process.env.INSTALADOR_LOCK_DIR || path.join(raiz, path.dirname(CAMINHO_TRAVA));
+  return path.resolve(dir, path.basename(CAMINHO_TRAVA));
 }
 
 function falhaEstado(mensagem, opcoes = {}) {
@@ -189,32 +77,6 @@ function validarEtapas(etapas) {
       throw falhaEstado("Uma etapa do estado tem situação inválida.");
     }
   }
-}
-
-function normalizarControlador(valor) {
-  if (valor === undefined) {
-    return { adotado: false, migradorSha256: null, readocaoPendente: false };
-  }
-  if (!valor || typeof valor !== "object" || Array.isArray(valor)) {
-    throw falhaEstado("O campo controlador do estado é inválido.");
-  }
-  if (typeof valor.adotado !== "boolean") {
-    throw falhaEstado("O campo controlador.adotado do estado é inválido.");
-  }
-  if (typeof valor.readocaoPendente !== "boolean") {
-    throw falhaEstado("O campo controlador.readocaoPendente do estado é inválido.");
-  }
-  if (valor.migradorSha256 !== null && typeof valor.migradorSha256 !== "string") {
-    throw falhaEstado("O campo controlador.migradorSha256 do estado é inválido.");
-  }
-  if (typeof valor.migradorSha256 === "string" && !/^[a-f0-9]{64}$/.test(valor.migradorSha256)) {
-    throw falhaEstado("O campo controlador.migradorSha256 do estado é inválido.");
-  }
-  return {
-    adotado: valor.adotado,
-    migradorSha256: valor.migradorSha256 ?? null,
-    readocaoPendente: valor.readocaoPendente,
-  };
 }
 
 function normalizarBackup(valor) {
@@ -256,7 +118,7 @@ export function normalizarEstado(dados) {
     throw falhaEstado("O estado da instalação não contém um objeto JSON.");
   }
   for (const chave of Object.keys(dados)) {
-    if (!CHAVES_ESTADO.has(chave)) {
+    if (!CHAVES_ESTADO.has(chave) && !CHAVES_ESTADO_LEGADAS.has(chave)) {
       throw falhaEstado("O estado da instalação contém uma chave desconhecida.");
     }
   }
@@ -302,11 +164,10 @@ export function normalizarEstado(dados) {
     digest: dados.digest,
     migradorSha256: dados.migradorSha256 ?? null,
     etapas: dados.etapas ?? [],
-    controlador: normalizarControlador(dados.controlador),
     backup: normalizarBackup(dados.backup),
     origem: normalizarOrigem(dados.origem),
   };
-  if (contemSegredo(estado)) {
+  if (contemSegredo(dados) || contemSegredo(estado)) {
     throw falhaEstado("O estado da instalação contém um valor que não pode ser gravado.");
   }
   return estado;
@@ -328,7 +189,6 @@ export function estadoInicial(opcoes = {}) {
     digest: configuracao.digest ?? "",
     migradorSha256: null,
     etapas: [],
-    controlador: { adotado: false, migradorSha256: null, readocaoPendente: false },
     backup: { ultimoRecibo: null, verificadoEm: null },
     origem: {
       repositorio: "https://github.com/eemtijca/frequenciapp",
@@ -434,7 +294,13 @@ export function gravarArquivoAtomico(caminho, conteudo, opcoes = {}) {
     fs.fsyncSync(descritor);
     fs.closeSync(descritor);
     descritor = null;
-    fs.renameSync(temporario, caminho);
+    opcoes.antesDePublicar?.();
+    if (opcoes.sobrescrever === false) {
+      fs.linkSync(temporario, caminho);
+      fs.unlinkSync(temporario);
+    } else {
+      fs.renameSync(temporario, caminho);
+    }
     criado = false;
     sincronizarDiretorio(diretorio, { estrita: opcoes.sincronizacaoEstrita });
   } catch (erro) {
@@ -477,133 +343,238 @@ export function gravarEstado(estado, opcoes = {}) {
   return gravado;
 }
 
-function primeiroPid(texto) {
-  for (const parte of String(texto ?? "").split(/\s+/)) {
-    if (/^\d+$/.test(parte) && Number(parte) > 0) return parte;
-  }
-  return null;
+function erroTrava(mensagem, opcoes = {}) {
+  return erroValidacao(mensagem, { documentacao: "docs/instalador.md#trava", ...opcoes });
 }
 
-function lerPidTrava(caminhoTrava) {
-  try {
-    const conteudo = fs.readFileSync(caminhoTrava, "utf8").slice(0, 4096).trim();
-    const exato = primeiroPid(conteudo);
-    if (exato) return exato;
-  } catch {}
-  for (const [comando, argumentos] of [
-    ["lsof", ["-t", caminhoTrava]],
-    ["fuser", [caminhoTrava]],
-  ]) {
-    try {
-      const resultado = spawnSync(comando, argumentos, {
-        encoding: "utf8",
-        timeout: 2000,
-        maxBuffer: 64 * 1024,
-        windowsHide: true,
-      });
-      if (resultado.status === 0 || resultado.status === 1) {
-        const pid = primeiroPid(`${resultado.stdout ?? ""}\n${resultado.stderr ?? ""}`);
-        if (pid) return pid;
+function validarDiretorioTrava(diretorio, uid) {
+  const partes = diretorio.slice(1).split(path.sep).filter(Boolean);
+  let atual = "/";
+  for (const parte of partes) {
+    atual = path.join(atual, parte);
+    let info = fs.lstatSync(atual, { throwIfNoEntry: false });
+    if (!info) {
+      fs.mkdirSync(atual, { mode: 0o700 });
+      info = fs.lstatSync(atual);
+      if (info.uid !== uid || info.isSymbolicLink() || !info.isDirectory()) {
+        throw erroTrava("Não foi possível preparar o diretório da trava do instalador.");
       }
-    } catch {}
+    }
+    const modo = info.mode & 0o7777;
+    const final = atual === diretorio;
+    if (
+      info.isSymbolicLink() ||
+      !info.isDirectory() ||
+      (!final && info.uid !== 0 && info.uid !== uid) ||
+      (!final && (modo & 0o022) !== 0 && (modo & 0o1000) === 0) ||
+      (final && (info.uid !== uid || modo !== 0o700))
+    ) {
+      throw erroTrava("O diretório da trava do instalador não está sob custódia privada.");
+    }
   }
-  return null;
 }
 
-// Executa um comando sob a trava exclusiva do instalador.
-export function executarSobTrava(caminhoTrava, comando, argumentos = [], opcoes = {}) {
-  garantirDiretorio(path.dirname(caminhoTrava), 0o700);
+function prepararDiretorioTrava(arquivo) {
+  const diretorio = path.dirname(arquivo);
+  if (diretorio === "/" || arquivo !== path.resolve(arquivo)) {
+    throw erroTrava("O diretório da trava do instalador precisa ser absoluto e privado.");
+  }
   try {
-    const informacao = fs.lstatSync(caminhoTrava);
-    if (informacao.isSymbolicLink() || !informacao.isFile()) {
-      throw erroValidacao("A trava do instalador precisa ser um arquivo regular.", {
-        dica: "Remova links simbólicos do caminho da trava.",
-        documentacao: "docs/instalador.md#trava",
-      });
-    }
+    validarDiretorioTrava(diretorio, process.geteuid());
   } catch (erro) {
-    if (erro.code !== "ENOENT") {
-      if (erro instanceof ErroInstalador) throw erro;
-      throw erroValidacao("Não foi possível consultar a trava do instalador.", {
-        documentacao: "docs/instalador.md#trava",
-      });
-    }
-  }
-  let descritorTrava = null;
-  try {
-    const semSeguirLink = fs.constants.O_NOFOLLOW ?? 0;
-    descritorTrava = fs.openSync(
-      caminhoTrava,
-      fs.constants.O_CREAT | fs.constants.O_WRONLY | semSeguirLink,
-      0o600,
-    );
-    fs.fchmodSync(descritorTrava, 0o600);
-  } catch (erro) {
-    if (erro.code === "EACCES" || erro.code === "EPERM") {
-      throw erroValidacao("Sem permissão para preparar a trava do instalador.", {
-        dica: "Execute o comando com a conta de implantação ou com sudo.",
-        documentacao: "docs/instalador.md#trava",
-        saida: 5,
-      });
-    }
-    throw erroValidacao("Não foi possível preparar a trava do instalador.", {
-      documentacao: "docs/instalador.md#trava",
-    });
-  } finally {
-    if (descritorTrava !== null) fs.closeSync(descritorTrava);
-  }
-  const executar = opcoes.executar ?? spawnSync;
-  const resultado = executar("flock", ["-w", "30", "-x", caminhoTrava, comando, ...argumentos], {
-    encoding: "utf8",
-    input: opcoes.input,
-    timeout: opcoes.timeout ?? 60000,
-    maxBuffer: 1024 * 1024,
-    windowsHide: true,
-  });
-  if (resultado.error?.code === "ENOENT") {
-    throw erroValidacao("O utilitário flock não foi encontrado.", {
-      dica: "Instale util-linux e repita o comando.",
-      documentacao: "docs/instalador.md#trava",
-      saida: 4,
+    if (erro instanceof ErroInstalador) throw erro;
+    throw erroTrava("Não foi possível preparar o diretório da trava do instalador.", {
+      ...(erro.code === "EACCES" || erro.code === "EPERM" ? { saida: 5 } : {}),
     });
   }
-  if (resultado.status === 1) {
-    let pid = null;
-    try {
-      pid = (opcoes.lerPid ?? lerPidTrava)(caminhoTrava);
-    } catch {
-      pid = null;
-    }
-    const detalhe = pid ? ` Processo detentor: ${pid}.` : "";
-    throw erroValidacao(`A trava do instalador está ocupada por outro processo.${detalhe}`, {
-      dica: "Aguarde a operação em andamento e repita o comando.",
-      documentacao: "docs/instalador.md#trava",
-    });
-  }
-  return resultado;
 }
 
-// Grava configuração ou outro arquivo sob trava, sem segredo em argv.
-export function gravarArquivoComTrava(caminhoTrava, destino, conteudo, opcoes = {}) {
-  const resultado = executarSobTrava(
-    caminhoTrava,
-    process.execPath,
-    ["-e", SCRIPT_ESCRITA_ATOMICA, destino, opcoes.sobrescrever ? "1" : "0"],
-    { input: conteudo, executar: opcoes.executar, timeout: opcoes.timeout ?? 60000 },
+function arquivoTravaValido(info) {
+  return (
+    info?.isFile() &&
+    !info.isSymbolicLink() &&
+    info.uid === BigInt(process.geteuid()) &&
+    info.nlink === 1n &&
+    (info.mode & 0o7777n) === 0o600n
   );
-  if (resultado.status === 3) {
-    throw erroUso("O arquivo de destino já existe. Use --forcar para sobrescrever.", {
-      dica: "Escolha outro caminho ou confirme a sobrescrita com --forcar.",
-      documentacao: "docs/instalador.md#arquivo-de-configuração",
+}
+
+function abrirTravaProtegida(arquivo) {
+  prepararDiretorioTrava(arquivo);
+  let descritor;
+  try {
+    const anterior = fs.lstatSync(arquivo, { bigint: true, throwIfNoEntry: false });
+    if (anterior && !arquivoTravaValido(anterior)) {
+      throw erroTrava(
+        "A trava do instalador precisa ser um arquivo regular, exclusivo e privado, com modo 0600.",
+      );
+    }
+    const { O_CREAT, O_EXCL, O_RDWR, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+    if (anterior) {
+      descritor = fs.openSync(arquivo, O_RDWR | O_NOFOLLOW | O_NONBLOCK);
+    } else {
+      descritor = fs.openSync(arquivo, O_CREAT | O_EXCL | O_RDWR | O_NOFOLLOW | O_NONBLOCK, 0o600);
+      fs.fchmodSync(descritor, 0o600);
+    }
+    const aberto = fs.fstatSync(descritor, { bigint: true });
+    const atual = fs.lstatSync(arquivo, { bigint: true, throwIfNoEntry: false });
+    if (
+      !arquivoTravaValido(aberto) ||
+      !arquivoTravaValido(atual) ||
+      aberto.dev !== atual.dev ||
+      aberto.ino !== atual.ino
+    ) {
+      throw erroTrava("A trava do instalador precisa ser um arquivo regular, exclusivo e privado.");
+    }
+    return { descritor, liberar: () => fs.closeSync(descritor) };
+  } catch (erro) {
+    if (descritor !== undefined) fs.closeSync(descritor);
+    if (erro instanceof ErroInstalador) throw erro;
+    throw erroTrava("Não foi possível abrir a trava do instalador.", {
+      ...(erro.code === "EACCES" || erro.code === "EPERM" ? { saida: 5 } : {}),
     });
   }
-  if (resultado.status !== 0) {
-    throw erroValidacao("Não foi possível gravar o arquivo com segurança.", {
-      dica: "Confira o caminho, a permissão do diretório e o espaço em disco.",
-      documentacao: "docs/instalador.md#arquivo-de-configuração",
-    });
+}
+
+export function areasDoParAtivo(raiz) {
+  const arquivo = path.join(
+    path.resolve(raiz),
+    "opt/frequenciapp-executor",
+    "atual",
+    "manutencao.json",
+  );
+  let info;
+  try {
+    info = fs.lstatSync(arquivo);
+  } catch (erro) {
+    if (erro.code === "ENOENT" || erro.code === "ENOTDIR") return [];
+    throw erroTrava("Não foi possível consultar os diretórios do par ativo.");
   }
-  return destino;
+  if (info.isSymbolicLink() || !info.isFile() || info.size > 1024 * 1024) {
+    throw erroTrava("O par ativo não pôde ser lido para conferir as áreas protegidas.");
+  }
+  let dados;
+  try {
+    dados = JSON.parse(fs.readFileSync(arquivo, "utf8"));
+  } catch {
+    throw erroTrava("O par ativo não pôde ser lido para conferir as áreas protegidas.");
+  }
+  return areasDeclaradasNoPar(dados);
+}
+
+function areasDeclaradasNoPar(dados) {
+  if (!dados || typeof dados !== "object" || Array.isArray(dados)) {
+    throw erroTrava("O par ativo não pôde ser lido para conferir as áreas protegidas.");
+  }
+  const areas = [];
+  for (const campo of ["diretorioBackup", "diretorioEstado", "caminhoTrava"]) {
+    const valor = dados[campo];
+    if (valor === undefined) continue;
+    if (typeof valor !== "string" || !path.isAbsolute(valor) || /[\r\n\u0000]/.test(valor)) {
+      throw erroTrava("O par ativo não pôde ser lido para conferir as áreas protegidas.");
+    }
+    areas.push(valor);
+  }
+  return areas;
+}
+
+// Adquire a trava exclusiva do instalador em caminho distinto das rotinas e do Go.
+export function adquirirTravaInstalador(ctx, deps, parAdotado = null) {
+  const raiz = ctx.raiz ?? "/";
+  const arquivo = caminhoTrava(raiz);
+  const diretorio = path.dirname(arquivo);
+  const sufixo = ctx.adocao ? `-${ctx.adocao.projeto}` : "";
+  const areas = [
+    ctx.caminhos.lockDir,
+    ctx.caminhos.appDir,
+    ctx.caminhos.configDir,
+    ctx.caminhos.estadoDir,
+    ctx.caminhos.logDir,
+    ctx.caminhos.backupDir,
+    path.join(raiz, `opt/frequenciapp-executor${sufixo}`),
+    path.join(raiz, `var/lib/frequenciapp-manutencao${sufixo}`),
+    ...(ctx.adocao
+      ? parAdotado
+        ? areasDeclaradasNoPar(parAdotado.configuracao)
+        : []
+      : areasDoParAtivo(raiz)),
+  ];
+  for (const caminho of areas.filter(Boolean)) {
+    let alvo = path.resolve(caminho);
+    try {
+      alvo = fs.realpathSync(alvo);
+    } catch (erro) {
+      if (erro.code !== "ENOENT") {
+        throw erroTrava("Não foi possível identificar os diretórios de operação.");
+      }
+    }
+    if (alvo === "/" || diretorio === alvo || diretorio.startsWith(`${alvo}${path.sep}`)) {
+      throw erroTrava(
+        "O diretório da trava do instalador precisa ficar fora dos diretórios das rotinas.",
+      );
+    }
+  }
+  if (deps.adquirirTrava) {
+    const trava = deps.adquirirTrava(diretorio);
+    try {
+      ctx.opcoes?.revalidarSaidas?.();
+    } catch (erro) {
+      trava?.liberar?.();
+      throw erro;
+    }
+    return compartilharTravaComFilhos(ctx, trava);
+  }
+  const trava = abrirTravaProtegida(arquivo);
+  try {
+    const resultado = spawnSync("flock", ["-w", "30", "-x", "3"], {
+      stdio: ["ignore", "ignore", "ignore", trava.descritor],
+      timeout: 40000,
+    });
+    if (resultado.error?.code === "ENOENT") {
+      throw erroTrava("O utilitário flock não foi encontrado.", {
+        dica: "Instale util-linux e repita o comando.",
+        saida: 4,
+      });
+    }
+    if (resultado.status === 1) {
+      throw erroTrava("A trava do instalador está ocupada por outro processo.", {
+        dica: "Aguarde a operação em andamento e repita o comando.",
+      });
+    }
+    if (resultado.status !== 0) {
+      throw erroTrava("Não foi possível adquirir a trava do instalador.");
+    }
+    const anterior = ctx.estadoResultado;
+    if (anterior?.caminho === ctx.caminhos.estado && !anterior.erro) {
+      const atual = lerEstado({ caminho: ctx.caminhos.estado });
+      if (
+        anterior.presente !== atual.presente ||
+        JSON.stringify(anterior.estado) !== JSON.stringify(atual.estado)
+      ) {
+        throw erroTrava(
+          "O estado da instalação mudou durante a espera pela trava; repita o comando.",
+        );
+      }
+    }
+    ctx.opcoes?.revalidarSaidas?.();
+    return compartilharTravaComFilhos(ctx, trava);
+  } catch (erro) {
+    trava.liberar();
+    throw erro;
+  }
+}
+
+// O filho local herda a descrição aberta da trava e a conserva até terminar.
+function compartilharTravaComFilhos(ctx, trava) {
+  if (trava?.descritor === undefined || typeof ctx.executar !== "function") return trava;
+  const executar = ctx.executar;
+  ctx.executar = (comando, argumentos, opcoes = {}) => {
+    const stdio = Array.isArray(opcoes.stdio) ? [...opcoes.stdio] : ["pipe", "pipe", "pipe"];
+    while (stdio.length < 3) stdio.push("pipe");
+    stdio[3] = trava.descritor;
+    return executar(comando, argumentos, { ...opcoes, stdio });
+  };
+  return trava;
 }
 
 export const CONSTANTES = {

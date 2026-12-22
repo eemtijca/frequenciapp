@@ -63,7 +63,10 @@ export function executarPadrao(comando, argumentos = [], opcoes = {}) {
   const resultado = spawnSync(comando, argumentos, { ...OPCOES_EXECUCAO, ...opcoes });
   return {
     status: typeof resultado.status === "number" ? resultado.status : 1,
-    stdout: String(resultado.stdout ?? "").trim(),
+    stdout:
+      opcoes.encoding === null
+        ? (resultado.stdout ?? Buffer.alloc(0))
+        : String(resultado.stdout ?? "").trim(),
     stderr: String(resultado.stderr ?? "").trim(),
     erro: resultado.error ? (resultado.error.code ?? "falha") : null,
   };

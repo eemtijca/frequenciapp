@@ -1,6 +1,6 @@
 # Observabilidade
 
-Guia da coleta Prometheus do FrequenciApp na auto-hospedagem. A aplicação expõe métricas operacionais em `/api/metricas`, o Prometheus as coleta pela rede interna do Compose e o conjunto cobre aplicação, ações de domínio, host, HTTPS, certificado, entrega de alertas, idade do último backup e a coleta opcional no cluster Kubernetes. A decisão está na [ADR-079](adr/079-observabilidade-com-prometheus.md).
+Guia da coleta Prometheus do FrequenciApp na auto-hospedagem. A aplicação expõe métricas operacionais em `/api/metricas`, o Prometheus as coleta pela rede interna do Compose e o conjunto cobre aplicação, ações de domínio, host, HTTPS, certificado, entrega de alertas e a coleta opcional no cluster Kubernetes. A decisão está na [ADR-079](adr/079-observabilidade-com-prometheus.md).
 
 ## O que é observado
 
@@ -14,9 +14,8 @@ Guia da coleta Prometheus do FrequenciApp na auto-hospedagem. A aplicação exp�
 - Processo Node.js: CPU, memória, descritores de arquivo, event loop, coletas de lixo e versão do runtime.
 - Coleta no cluster: quando o chart Helm habilita o ServiceMonitor, o Prometheus Operator coleta `/api/metricas` pela porta `http` do Service, com o token lido do Secret.
 - Host: CPU, carga, memória, uptime, disco e sistemas de arquivos, pelo node exporter.
-- Sonda HTTPS: disponibilidade de `https://proxy:443/api/saude`, alvo específico da receita Compose, e validade do certificado TLS, pelo blackbox exporter.
+- Sonda HTTPS: disponibilidade de `/api/saude` no proxy efetivo e validade do certificado TLS, pelo blackbox exporter.
 - Entrega de alertas: falhas de notificação do Alertmanager.
-- Idade do último backup: instante do último backup verificado do banco.
 - Saúde da coleta: os alvos `frequenciapp`, `prometheus`, `node-exporter`, `blackbox` e `alertmanager`; no cluster, o alvo criado pelo ServiceMonitor.
 
 Não são observados páginas, navegador, service worker, dados de alunos, conteúdo de requisição, SQL, parâmetros de consulta, nome de arquivo de backup, caminho de diretório, chave de cifra ou conteúdo escolar.
@@ -50,23 +49,27 @@ Caddy ou Nginx (80 e 443, alias de rede proxy)
 - A rota não entra na especificação OpenAPI pública e não usa `executarRota`, para não se autoinstrumentar.
 - O Prometheus coleta `http://app:3000/api/metricas` a cada 30 segundos, com tempo limite de 10 segundos e avaliação das regras a cada 30 segundos.
 - O token fica em `app.env`. O entrypoint do Prometheus grava o valor em `/tmp/metricas-token`, com permissão restrita, e o `prometheus.yml` apenas referencia o arquivo.
-- O node exporter lê o sistema de arquivos do host em `/host`, somente leitura, com `pid: host`. O diretório `$ESTADO_DIR/metricas` é montado em `/var/lib/node_exporter/textfile`, também somente leitura, e o coletor de textfile publica as métricas escritas pela rotina de backup.
-- O blackbox exporter entra nas redes `interna` e `publica` para alcançar o alias `proxy`, que o Caddy e o Nginx declaram na rede `publica`. A sonda usa `Host` e `server_name` iguais ao domínio, por isso funciona com os dois proxies.
+- O node exporter lê o sistema de arquivos do host em `/host`, somente leitura, com `pid: host`. Ele não usa coletor de textfile nem recebe diretório de métricas do backup.
+- O blackbox exporter entra nas redes `interna` e `publica`. No modo `container`, alcança o alias `proxy` na rede `publica`. No modo `sistema`, alcança o domínio do proxy do host pela rede `publica`. O `Host` inclui a porta pública se diferente de 443 no modo `sistema`; o `server_name` não inclui porta.
 - O Alertmanager entra nas redes `interna` e `publica`. A rede `interna` permite que o Prometheus o colete e envie alertas; a rede `publica` existe apenas para alcançar o webhook ou o servidor SMTP do receptor.
-- O Prometheus, o node exporter, o blackbox exporter e o Alertmanager não publicam portas. A aplicação e o banco também continuam sem portas no host. Apenas o proxy publica 80 e 443.
+- O Prometheus, o node exporter, o blackbox exporter, o Alertmanager e o banco não publicam portas. A aplicação não publica porta no modo `container`; no modo `sistema`, a publicação fica restrita ao loopback, como a do painel.
 - O Docker não publica portas de um contêiner ligado apenas a uma rede `internal`. Por isso a ponte `prometheus-ui` publica `127.0.0.1:${PROMETHEUS_PORTA:-9090}` e encaminha somente para `prometheus:9090`. A ponte participa das redes `interna` e `painel`. A rede `painel` é uma bridge comum, sem `internal: true`, criada apenas para o Docker publicar a porta no loopback; nenhum outro serviço entra nela. A rede `publica`, usada pelo proxy e pelos exporters que precisam de saída, não alcança o painel. A rede `interna` é a rede de confiança da coleta e do aplicativo. A ponte não aceita destino arbitrário, e o painel continua restrito ao loopback.
 - O volume nomeado `prometheus_data` guarda o histórico do Prometheus. O volume `alertmanager_data` guarda silêncios e estado de notificação.
 
 ### Proxy reverso gerenciado fora do projeto
 
-O alvo `https://proxy:443/api/saude` pertence à receita Compose. Nela, Caddy ou Nginx são serviços deste projeto, ocupam o alias `proxy` na rede `publica` e recebem a sonda pelo nome de serviço. Um proxy gerenciado, uma CDN ou um balanceador externo não participam desse projeto e não respondem por esse nome.
+O alvo `https://proxy:443/api/saude` pertence ao modo `container`. O Caddy ou Nginx deste projeto ocupa o alias `proxy` na rede `publica`. Um proxy do host, uma CDN ou um balanceador externo não responde por esse nome. No [modo `sistema`](auto-hospedagem.md#proxy-do-host), na partida o Prometheus substitui o alvo padrão por `https://DOMINIO/api/saude`, com `PROXY_HTTPS_PORTA` se diferente de 443. O exporter precisa alcançar esse endereço; `127.0.0.1` dentro dele não é o loopback do host.
 
 Quando o proxy é externo:
 
 - o alvo do blackbox precisa ser um hostname ou IP alcançável pela rede `publica`. O nome `proxy:443` só funciona se esse alias existir na rede do exporter.
-- o cabeçalho `Host`, o SNI em `server_name` e a CA em `ca_file` precisam corresponder ao domínio e à cadeia apresentada pelo proxy efetivo. Com CA pública, basta o conjunto de CAs do sistema. Com CA interna ou privada, monte a CA e aponte `ca_file`, sem desativar a validação TLS.
+- o cabeçalho `Host` precisa corresponder à autoridade pública, incluindo a porta HTTPS alternativa quando houver. O SNI em `server_name` contém apenas o domínio. Com CA pública, basta o conjunto de CAs do sistema. Com CA interna ou privada, monte a CA e aponte `ca_file`, sem desativar a validação TLS.
 - o bloqueio de `/api/metricas` é responsabilidade do proxy efetivo. O `Caddyfile` e o `nginx.conf` versionados provam o bloqueio apenas quando são a configuração aplicada. Em proxy gerenciado, a regra equivalente precisa ser conferida no painel ou na configuração efetiva.
-- o backend continua privado e autenticado. A aplicação não publica porta, a coleta usa `Authorization: Bearer` com `METRICAS_TOKEN` e o proxy não encaminha `/api/metricas`.
+- o backend continua privado e autenticado. A publicação do app no modo `sistema` fica apenas no loopback do host; a coleta usa `app:3000` pela rede `interna`, com `Authorization: Bearer` e `METRICAS_TOKEN`. O proxy não encaminha `/api/metricas`.
+
+Sondas que precisam de destino próprio podem usar uma cópia de `infra/observabilidade/prometheus/prometheus.yml` em `PROMETHEUS_CONFIG`. Alterar só o alvo HTTPS do job `blackbox`, mantendo os jobs de coleta interna. Se o proxy usa CA privada, usar `BLACKBOX_CONFIG_DIR` com uma cópia de `blackbox.yml` e apenas os certificados públicos de CA necessários. No módulo `https_2xx`, preservar `__HOST_HTTP__` em `headers.Host` e `__DOMINIO__` em `tls_config.server_name`. Apontar `tls_config.ca_file` para `/etc/blackbox_exporter/config/ca-interna.pem`, por exemplo. Não colocar chave privada, token ou outro segredo nesse diretório. Com CA pública e domínio alcançável, não há arquivos a substituir.
+
+Os caminhos personalizados precisam ser relativos ao checkout e fazer parte da lista efetiva de arquivos Compose. Depois de trocar uma configuração, recreie apenas o Prometheus e o blackbox exporter quando necessário. Verifique `up{job="blackbox"}` e `probe_success{job="blackbox"}` em `1`: o primeiro confirma a coleta do exporter; o segundo, a saúde HTTPS observada. O resultado da sonda interna não substitui um teste de DNS e TLS de outra máquina.
 
 Um alvo interno, como `https://app:3000` ou `http://proxy:80`, prova apenas que a sonda alcança aquele nome pela rede Docker. Ele não prova o domínio público, o certificado apresentado ao cliente nem o bloqueio do proxy efetivo.
 
@@ -76,7 +79,7 @@ O ensaio `tests/servidor/proxy-externo.mjs` usa um proxy separado, vhosts sinté
 
 A observabilidade é opt-in. Instalações novas já nascem com ela ligada; instalações existentes sem a variável continuam sem Prometheus até uma decisão explícita.
 
-O node exporter e o blackbox exporter acompanham a observabilidade: sobem junto com o Prometheus quando `OBSERVABILIDADE_HABILITADA=true`, sem perfil adicional. O Alertmanager é opt-in pelo perfil Compose `alertas` e exige um receptor configurado. A métrica de idade do backup aparece depois do primeiro backup verificado; antes disso, a série não existe.
+O node exporter e o blackbox exporter acompanham a observabilidade: sobem junto com o Prometheus quando `OBSERVABILIDADE_HABILITADA=true`, sem perfil adicional. O Alertmanager é opt-in pelo perfil Compose `alertas` e exige um receptor configurado. O executor Go não publica métrica de idade do backup; a conferência do backup é operacional.
 
 ### Instalação nova
 
@@ -86,7 +89,7 @@ O instalador grava o token e as variáveis operacionais. Depois da instalação:
 2. Conferir `OBSERVABILIDADE_HABILITADA=true` e `PROMETHEUS_PORTA=9090` em `/etc/frequenciapp/ops.env`.
 3. Conferir que os serviços `prometheus`, `prometheus-ui`, `node-exporter` e `blackbox-exporter` estão no projeto Compose.
 4. Abrir o painel pelo túnel descrito em [Painel e acesso](#painel-e-acesso) e conferir os alvos em `/targets`.
-5. Executar o primeiro backup verificado para publicar a métrica de idade.
+5. Conferir o primeiro backup pelo estado do executor (`frequenciapp-manutencao situacao --json` e `ultimo-backup.json`) e pelos logs.
 
 ### Instalação existente
 
@@ -106,17 +109,13 @@ openssl rand -hex 32
 
 3. Incluir `compose.observabilidade.yml` na lista de arquivos Compose. Sem `COMPOSE_ARQUIVOS`, o caminho padrão do `scripts/servidor/compose.sh` já inclui a sobreposição quando a variável está em `true`. Com `COMPOSE_ARQUIVOS` definida, a lista é autoritativa: com a flag ligada, acrescentar o arquivo à lista separada por `:`; sem ele, a operação é recusada antes de qualquer mutação. Com a flag desligada, citar o overlay na lista explícita mantém a escolha revisada.
 4. Recriar a pilha para a aplicação e o Prometheus receberem o token e o volume.
-5. Executar um backup verificado para publicar a métrica de idade.
-
-No perfil simples:
+5. Conferir o backup pelo estado do executor, sem aguardar série Prometheus de idade do backup.
 
 ```bash
 scripts/servidor/compose.sh up -d
 ```
 
-No perfil com controlador adotado, a inclusão de um serviço novo altera a topologia e os hashes do ambiente. A reconfiguração restrita altera apenas os cinco seletores de rotina e não inclui `OBSERVABILIDADE_HABILITADA`, `PROMETHEUS_PORTA` nem o overlay. A mudança exige readoção revisada, conforme [controlador-manutencao.md](controlador-manutencao.md#observabilidade). Depois da readoção, a subida usa a entrada estável.
-
-O snapshot do controlador copia `compose.observabilidade.yml`, `infra/observabilidade/**` e o Caddyfile ou o diretório do Nginx. A entrada estável usa o snapshot como diretório do projeto Compose (`COMPOSE_DIR`) e não lê esses arquivos do checkout mutável. Uma mudança no overlay, em `infra/observabilidade` ou no Caddyfile exige nova adoção revisada; a atualização comum preserva a topologia adotada. `CERTBOT_CERTS_DIR` permanece no checkout e precisa ser absoluto.
+A inclusão de um serviço novo ou a troca do overlay altera a topologia e os arquivos Compose; revise a lista efetiva com `scripts/servidor/compose.sh config` antes de subir. `CERTBOT_CERTS_DIR` permanece no checkout e precisa ser absoluto.
 
 ### Habilitar o Alertmanager
 
@@ -127,8 +126,6 @@ scripts/servidor/compose.sh --profile alertas up -d alertmanager
 ```
 
 O Prometheus já aponta para `alertmanager:9093` no bloco `alerting`. Com o perfil desligado, o alvo aparece fora do ar em `/targets`, mas nenhuma regra dispara por isso, porque não existe regra sobre `up{job="alertmanager"}`. Com o perfil ligado, conferir `up{job="alertmanager"}` em `1` e o alvo em `/targets`.
-
-No perfil com controlador, a ativação do perfil altera o conjunto de serviços e deve ser tratada como mudança de topologia, com readoção revisada.
 
 ### Segredos e conteúdo dos alertas
 
@@ -165,22 +162,22 @@ scripts/servidor/compose.sh exec -T app node -e \
 
 A resposta deve começar com `200` e conter linhas `frequenciapp_`. O token não aparece na saída.
 
-Os comandos com `scripts/servidor/compose.sh exec` valem para o perfil simples. No perfil com controlador, a entrada aceita apenas consultas como `ps` e `logs`; a inspeção direta com Docker é diagnóstico fora da garantia do controlador, conforme [controlador-manutencao.md](controlador-manutencao.md).
-
 ## Variáveis
 
-| Variável                     | Arquivo | Padrão                                             | Uso                                                                                                                     |
-| ---------------------------- | ------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `METRICAS_TOKEN`             | app.env | vazio                                              | Token Bearer da coleta. De 32 a 200 caracteres entre letras, números, hífen e sublinhado. Sem ele, a rota responde 404. |
-| `OBSERVABILIDADE_HABILITADA` | ops.env | `false` em instalações existentes, `true` em novas | Inclui `compose.observabilidade.yml` no projeto Compose.                                                                |
-| `PROMETHEUS_PORTA`           | ops.env | `9090`                                             | Porta do painel no loopback do host. Precisa estar livre e não é aberta no firewall.                                    |
-| `ALERTA_WEBHOOK_URL`         | ops.env | vazio                                              | Receptor webhook do Alertmanager. Segredo. Exige `http://` ou `https://` e não aceita espaços.                          |
-| `ALERTA_WEBHOOK_TOKEN`       | ops.env | vazio                                              | Token Bearer opcional do webhook. Segredo. Exige `ALERTA_WEBHOOK_URL` e não aceita espaços.                             |
-| `ALERTA_EMAIL_PARA`          | ops.env | vazio                                              | Destinatário do receptor de e-mail.                                                                                     |
-| `ALERTA_EMAIL_DE`            | ops.env | vazio                                              | Remetente do receptor de e-mail.                                                                                        |
-| `ALERTA_SMTP_SMARTHOST`      | ops.env | vazio                                              | Servidor SMTP no formato `host:porta`.                                                                                  |
-| `ALERTA_SMTP_USUARIO`        | ops.env | vazio                                              | Usuário de autenticação do SMTP.                                                                                        |
-| `ALERTA_SMTP_SENHA`          | ops.env | vazio                                              | Senha de autenticação do SMTP. Segredo.                                                                                 |
+| Variável                     | Arquivo | Padrão                                              | Uso                                                                                                                     |
+| ---------------------------- | ------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `METRICAS_TOKEN`             | app.env | vazio                                               | Token Bearer da coleta. De 32 a 200 caracteres entre letras, números, hífen e sublinhado. Sem ele, a rota responde 404. |
+| `OBSERVABILIDADE_HABILITADA` | ops.env | `false` em instalações existentes, `true` em novas  | Inclui `compose.observabilidade.yml` no projeto Compose.                                                                |
+| `PROMETHEUS_PORTA`           | ops.env | `9090`                                              | Porta do painel no loopback do host. Precisa estar livre e não é aberta no firewall.                                    |
+| `PROMETHEUS_CONFIG`          | ops.env | `./infra/observabilidade/prometheus/prometheus.yml` | Arquivo de configuração, personalizar só se for necessário outro alvo de sonda.                                         |
+| `BLACKBOX_CONFIG_DIR`        | ops.env | `./infra/observabilidade/blackbox`                  | Diretório com `blackbox.yml` e CA pública opcional, montado somente para leitura.                                       |
+| `ALERTA_WEBHOOK_URL`         | ops.env | vazio                                               | Receptor webhook do Alertmanager. Segredo. Exige `http://` ou `https://` e não aceita espaços.                          |
+| `ALERTA_WEBHOOK_TOKEN`       | ops.env | vazio                                               | Token Bearer opcional do webhook. Segredo. Exige `ALERTA_WEBHOOK_URL` e não aceita espaços.                             |
+| `ALERTA_EMAIL_PARA`          | ops.env | vazio                                               | Destinatário do receptor de e-mail.                                                                                     |
+| `ALERTA_EMAIL_DE`            | ops.env | vazio                                               | Remetente do receptor de e-mail.                                                                                        |
+| `ALERTA_SMTP_SMARTHOST`      | ops.env | vazio                                               | Servidor SMTP no formato `host:porta`.                                                                                  |
+| `ALERTA_SMTP_USUARIO`        | ops.env | vazio                                               | Usuário de autenticação do SMTP.                                                                                        |
+| `ALERTA_SMTP_SENHA`          | ops.env | vazio                                               | Senha de autenticação do SMTP. Segredo.                                                                                 |
 
 `METRICAS_TOKEN` é segredo. Gere com `openssl rand -hex 32` e mantenha o mesmo valor para a aplicação e para o Prometheus, que leem o mesmo `app.env`. A flag e a porta são configuração operacional.
 
@@ -231,7 +228,6 @@ O teste de unidade cobre 404, 401, 200 e 503. O teste de integração do Caddy m
 | `probe_success`                                            | gauge     | `instance`, `job`                | 0 ou 1        | Resultado da sonda HTTPS.                   |
 | `probe_ssl_earliest_cert_expiry`                           | gauge     | `instance`, `job`                | segundos Unix | Expiração do certificado TLS mais próximo.  |
 | `alertmanager_notifications_failed_total`                  | counter   | `integration`, `reason`          | notificações  | Falhas de entrega por integração.           |
-| `frequenciapp_backup_ultimo_sucesso_timestamp_seconds`     | gauge     | nenhum                           | segundos Unix | Instante do último backup verificado.       |
 | `process_*`                                                | vários    | padrão do cliente                | várias        | CPU, memória, descritores e início.         |
 | `nodejs_*`                                                 | vários    | padrão do cliente                | várias        | Heap, event loop, coletas de lixo e versão. |
 
@@ -249,7 +245,7 @@ O contador `frequenciapp_fila_planilha_processados_total` mede as tentativas fin
 
 O label `route` é um template estático, nunca o caminho recebido. O registro é gerado de `src/app/api/**/route.ts`: `/api/alunos/[id]` vira `/api/alunos/:id`, `/api/calendario-letivo/[dia]` vira `/api/calendario-letivo/:dia` e `/api/justificativas/[codigo]` vira `/api/justificativas/:codigo`. Caminho de API fora do registro vira `desconhecida`; fora de `/api/` vira `fora-da-api`. Quando a leitura do cabeçalho falha, a rota é `desconhecida`. O método é `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD` ou `OPTIONS`, e qualquer outro valor vira `OUTRO`.
 
-As métricas do node exporter são padrão do projeto e variam com a versão e com os coletores habilitados. O coletor de textfile acrescenta `node_textfile_mtime_seconds` e `node_textfile_scrape_error`; as métricas do arquivo de backup são publicadas sem prefixo adicional, como `frequenciapp_backup_ultimo_sucesso_timestamp_seconds`.
+As métricas do node exporter são padrão do projeto e variam com a versão e com os coletores habilitados.
 
 As métricas padrão do Node variam com a versão do cliente e do runtime. Entre as mais úteis estão `process_cpu_seconds_total`, `process_resident_memory_bytes`, `process_start_time_seconds`, `process_open_fds`, `nodejs_heap_size_used_bytes`, `nodejs_eventloop_lag_seconds`, `nodejs_gc_duration_seconds` e `nodejs_version_info`. Não dependa de uma lista fechada.
 
@@ -402,12 +398,6 @@ Resultado da sonda HTTPS:
 probe_success{job="blackbox"}
 ```
 
-Idade do último backup verificado, em horas:
-
-```promql
-(time() - frequenciapp_backup_ultimo_sucesso_timestamp_seconds) / 3600
-```
-
 Falhas de notificação do Alertmanager:
 
 ```promql
@@ -472,7 +462,7 @@ O volume nomeado `prometheus_data` pertence ao projeto Compose e guarda apenas o
 
 O volume `alertmanager_data` guarda silêncios, estado de notificação e o registro de alertas do Alertmanager. Ele também não entra no backup. Silêncios e histórico de entrega podem ser descartados: a perda apenas faz o Alertmanager reenviar notificações pendentes e apagar os silêncios registrados. Remover o volume com o projeto parado é suficiente.
 
-Para conferir o uso no perfil simples:
+Para conferir o uso:
 
 ```bash
 scripts/servidor/compose.sh exec -T prometheus du -sh /prometheus
@@ -518,7 +508,7 @@ Não abrir o painel no firewall nem publicá-lo em Caddy, Nginx ou CDN. A ponte 
 
 ## Alertas
 
-As treze regras ficam em `infra/observabilidade/prometheus/regras.yml`.
+As doze regras ficam em `infra/observabilidade/prometheus/regras.yml`.
 
 | Alerta                                     | Condição                                                                       | Tempo  | Gravidade |
 | ------------------------------------------ | ------------------------------------------------------------------------------ | ------ | --------- |
@@ -534,9 +524,8 @@ As treze regras ficam em `infra/observabilidade/prometheus/regras.yml`.
 | `FrequenciappSondaSemAmostra`              | `absent(probe_success{job="blackbox"}) and on(job) (up{job="blackbox"} == 1)`. | 10 min | warning   |
 | `FrequenciappCertificadoExpirando`         | Certificado expira em menos de 14 dias.                                        | 1 h    | warning   |
 | `FrequenciappAlertmanagerFalhaNotificacao` | Falha de notificação no receptor nos últimos 10 minutos.                       | 10 min | warning   |
-| `FrequenciappBackupAtrasado`               | Último backup verificado há mais de 24 horas.                                  | 1 h    | warning   |
 
-As cinco primeiras regras vêm da fase 1 e cobrem a aplicação. A fase 2 acrescentou as regras de disco e memória, as três de sonda e certificado, a de falha de notificação e a de atraso do backup.
+As cinco primeiras regras vêm da fase 1 e cobrem a aplicação. A fase 2 acrescentou as regras de disco e memória, as três de sonda e certificado e a de falha de notificação.
 
 As três regras da sonda separam o estado do coletor do estado do site. `FrequenciappSondaColetorIndisponivel` dispara quando o blackbox exporter não responde à coleta por 5 minutos. `FrequenciappSondaSemAmostra` dispara quando o coletor está no ar, mas não publica `probe_success` por 10 minutos. `FrequenciappSondaHttps` dispara quando a sonda executou e não obteve resposta 200 por 5 minutos. Uma falha da sonda não afirma que o site está fora do ar: ela indica que o alvo não respondeu 200 pela rota e pelo certificado observados.
 
@@ -600,13 +589,12 @@ O restante da observabilidade continua funcionando. O alvo `alertmanager:9093` v
 - O chart não instala o Prometheus Operator nem a CRD `monitoring.coreos.com/v1`. Habilitar o ServiceMonitor sem a CRD faz a aplicação do manifesto falhar, e o token não é criado automaticamente fora do Secret gerenciado.
 - O Ingress opcional do chart encaminha `/` ao aplicativo. A recomendação é não expor `/api/metricas` na borda e bloquear o caminho no Ingress controller ou restringir a porta do Pod com NetworkPolicy. O chart não cria essas regras.
 - O Prometheus inicia sem lifecycle e sem admin API. Não há recarga remota nem exclusão de dados por HTTP. Alterar configuração exige reiniciar o contêiner.
-- O token de backup acompanha o `app.env` cifrado quando `BACKUP_INCLUIR_AMBIENTE=true`. O arquivo de backup precisa do mesmo cuidado de um segredo.
-- Para trocar o token, gerar outro, atualizar o `app.env` e recriar a aplicação e o Prometheus. No perfil com controlador, a recriação passa pela entrada estável. A coleta fica indisponível até os dois lados usarem o mesmo valor.
+- Para trocar o token, gerar outro, atualizar o `app.env` e recriar a aplicação e o Prometheus. A coleta fica indisponível até os dois lados usarem o mesmo valor.
 - Nenhum label recebe nome, matrícula, e-mail, identificador de aluno, identificador de turma, código de escola, SQL ou conteúdo de requisição. O label de rota vem do registro estático e o método vem do catálogo fixo.
 
 ## LGPD
 
-As métricas são operacionais, locais e agregadas. Elas registram requisições por padrão de rota, status, duração, conexões do pool, latência de consultas, contagens da fila, salvamentos de frequência, conflitos de revisão, itens processados e avisos da agenda. Também registram CPU, memória, disco, sistemas de arquivos, disponibilidade da sonda HTTPS, validade do certificado, falhas de notificação e o instante do último backup verificado. Não contêm dados de alunos, de contas ou de escolas.
+As métricas são operacionais, locais e agregadas. Elas registram requisições por padrão de rota, status, duração, conexões do pool, latência de consultas, contagens da fila, salvamentos de frequência, conflitos de revisão, itens processados e avisos da agenda. Também registram CPU, memória, disco, sistemas de arquivos, disponibilidade da sonda HTTPS, validade do certificado e falhas de notificação. Não contêm dados de alunos, de contas ou de escolas.
 
 As métricas de host podem conter `device`, `fstype` e `mountpoint` no armazenamento local do Prometheus. A notificação padrão do alerta de disco não leva o caminho do ponto de montagem: a regra agrega por `instance` e `job` e a descrição não cita o caminho.
 
@@ -675,7 +663,7 @@ Quando `up{job="blackbox"}` vale `1`, mas `probe_success{job="blackbox"}` não e
 
 1. Conferir em `/targets` se o alvo `blackbox` está saudável e se a coleta tem sucesso.
 2. Conferir `probe_success{job="blackbox"}` em `/graph` e a última amostra recebida.
-3. Conferir `DOMINIO`, o alias `proxy` na rede `publica` e o alvo `https://proxy:443/api/saude` no `prometheus.yml`.
+3. Conferir `DOMINIO` e o alvo na rede `publica`: alias `proxy` em `container`, domínio ou destino HTTPS configurado em `sistema`.
 4. Conferir os logs do blackbox exporter e reiniciar o serviço se a sonda estiver travada.
 
 ### Sonda sem resposta 200
@@ -696,7 +684,7 @@ Quando `probe_success{job="blackbox"}` vale `0` por 5 minutos, o alerta `Frequen
 1. Conferir a consulta de dias restantes e `probe_ssl_earliest_cert_expiry` em `/graph`.
 2. Conferir a data no cliente externo, sem desativar a validação TLS.
 3. No Caddy, conferir a renovação automática e os logs do proxy.
-4. No Nginx, executar `scripts/servidor/renovar-certificado.sh --dry-run` e conferir o cron da renovação.
+4. No Nginx em contêiner, executar `scripts/servidor/renovar-certificado.sh --dry-run` e conferir o cron da renovação. No proxy do host, conferir a renovação com o responsável pelo serviço nativo.
 5. Em TLS interno, renovar o certificado na CA da escola e substituir os arquivos do Nginx ou a raiz do Caddy.
 
 ### Disco e memória
@@ -708,11 +696,12 @@ Quando `probe_success{job="blackbox"}` vale `0` por 5 minutos, o alerta `Frequen
 
 ### Backup atrasado
 
-1. Conferir `(time() - frequenciapp_backup_ultimo_sucesso_timestamp_seconds) / 3600` em `/graph`.
-2. Conferir `/var/lib/frequenciapp/ultimo-backup.json` e o arquivo `/var/lib/frequenciapp/metricas/ultimo-backup.prom`.
-3. Se a métrica não existir, nenhum backup verificado foi concluído desde a instalação. Conferir o cron, o `MAILTO` e os logs da rotina de backup.
-4. Conferir `BACKUP_*`, a chave de cifra e o destino remoto em [backup-servidor.md](backup-servidor.md).
-5. A rotina publica o arquivo no fim de um backup verificado e em uma verificação sem `--sem-escrita`. A falha de escrita gera aviso no log e não falha o backup.
+Não há regra Prometheus nem métrica de idade do backup. O executor Go grava `ultimo-backup.json` e não publica série; a conferência é operacional.
+
+1. Conferir `frequenciapp-manutencao situacao --json`, o manifesto local e `ultimo-backup.json`.
+2. Conferir o cron, os logs e o resultado de `verificar --conjunto` do último backup.
+3. Se não houver conjunto recente confirmado, conferir a chave, o destino, o espaço em disco e a configuração do executor.
+4. Para conjuntos históricos anteriores ao executor Go, seguir a [restauração histórica](restauracao-legado.md).
 
 ### Alertmanager sem entregar
 
@@ -727,19 +716,21 @@ Quando `probe_success{job="blackbox"}` vale `0` por 5 minutos, o alerta `Frequen
 
 ### Validar configuração e regras
 
-No perfil simples:
-
 ```bash
 scripts/servidor/compose.sh exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
 scripts/servidor/compose.sh exec -T prometheus promtool check rules /etc/prometheus/regras.yml
 scripts/servidor/compose.sh --profile alertas exec alertmanager amtool check-config /tmp/alertmanager.yml
 ```
 
+No modo `sistema`, confira também a configuração efetiva gerada na partida: `scripts/servidor/compose.sh exec -T prometheus promtool check config /tmp/prometheus.yml`. Para uma instalação sem acesso ao contêiner, use a validação do repositório em ambiente descartável e consulte os logs do Prometheus para conferir a partida.
+
 A validação do repositório roda as mesmas conferências com as imagens fixadas e acrescenta `promtool test rules` com séries sintéticas de sucesso, falha, coletor fora do ar, ausência de amostra, recuperação e perfil de alertas desligado:
 
 ```bash
 pnpm run servidor:validar
 ```
+
+Para conferir apenas o contrato de proxy com parâmetros sintéticos, sem iniciar contêiner nem consultar o daemon, usar `pnpm run servidor:validar --somente-compose`.
 
 O arquivo `infra/observabilidade/prometheus/regras.test.yml` concentra esses casos. Ele não contém dados reais e usa apenas séries sintéticas.
 
@@ -764,7 +755,7 @@ O log do Prometheus mostra falhas de coleta, erros de configuração e a inicial
 
 ### Disco e volume
 
-No perfil simples:
+Na instalação padrão:
 
 ```bash
 scripts/servidor/compose.sh exec -T prometheus du -sh /prometheus
@@ -785,7 +776,7 @@ O limite de 1 GB evita crescimento indefinido. Se o volume crescer acima do espe
 - O Alertmanager é opt-in. Sem o perfil `alertas` e um receptor, os alertas ficam apenas no painel.
 - O receptor de e-mail depende do servidor SMTP da escola, da autenticação e do TLS. Uma indisponibilidade do servidor impede a entrega mesmo com o Alertmanager saudável.
 - Em TLS interno, o blackbox precisa da CA da escola montada e de `ca_file` no `blackbox.yml`. Sem esse ajuste, a sonda falha na validação do certificado.
-- A métrica de idade do backup só existe depois de um backup verificado. Antes do primeiro backup, a regra `FrequenciappBackupAtrasado` não dispara por ausência da série.
+- Não há alerta Prometheus automático para idade do backup. Use a conferência operacional de [backup atrasado](#backup-atrasado), sem inferir o resultado pela ausência de métrica.
 - O alvo `alertmanager:9093` fica fora do ar em `/targets` quando o perfil está desligado. Não há regra sobre esse alvo, então a condição não gera notificação.
 - O alvo `https://proxy:443/api/saude` só existe na receita Compose. Com proxy externo, o alvo, o Host, o SNI e a CA são responsabilidade do operador.
 - O bloqueio de `/api/metricas` no proxy gerenciado não é verificado pelo repositório. O ensaio sintético usa vhosts de fixture e não comprova a configuração do provedor.
@@ -803,7 +794,7 @@ O limite de 1 GB evita crescimento indefinido. Se o volume crescer acima do espe
 As três fases da observabilidade estão disponíveis:
 
 - Fase 1: registro, métricas HTTP, pool, consultas e fila, endpoint autenticado, Prometheus na rede interna, painel no loopback e bloqueio no proxy.
-- Fase 2: node exporter, blackbox exporter, Alertmanager opt-in, regras de disco, memória, TLS, certificado e idade do último backup.
+- Fase 2: node exporter, blackbox exporter, Alertmanager opt-in, regras de disco, memória, TLS e certificado.
 - Fase 3: contadores de frequências, fila e notificações, além do ServiceMonitor opcional no chart Helm para clusters com Prometheus Operator.
 
 ## Referências

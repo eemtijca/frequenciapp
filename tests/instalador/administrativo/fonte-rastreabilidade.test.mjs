@@ -8,12 +8,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { it } from "node:test";
 import { principal } from "../../../scripts/instalador/cli.mjs";
+import { lerEnv } from "../../../scripts/instalador/passos/contexto.mjs";
+import { identidadeCompose } from "../../../scripts/servidor/identidade.mjs";
 import { criarDaemonCron } from "../fixtures/daemon-cron.mjs";
 
 const REPO = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const FIXTURE = path.join(REPO, "tests/instalador/fixtures/aplicar/repo");
 const OPERADOR = { uid: 1000, gid: 1000 };
 const SERVICO = { uid: 1, gid: 1 };
+const DAEMON = "daemon-local-qa";
 const ENV = {
   PATH: process.env.PATH,
   HOME: "/scratch",
@@ -81,6 +84,25 @@ function preparar() {
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), "fonte-cli-"));
   fs.chmodSync(raiz, 0o755);
   criarDaemonCron(raiz);
+  const varLog = path.join(raiz, "var/log");
+  const configDir = path.join(raiz, "etc/frequenciapp");
+  fs.mkdirSync(varLog, { recursive: true, mode: 0o755 });
+  fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(path.join(raiz, "var"), 0o755);
+  fs.chmodSync(varLog, 0o755);
+  fs.chmodSync(path.join(raiz, "etc"), 0o755);
+  fs.chmodSync(configDir, 0o700);
+  const chavePublica = path.join(configDir, "backup-publica.asc");
+  fs.writeFileSync(chavePublica, "-----BEGIN PGP PUBLIC KEY BLOCK-----\nsintetica\n", {
+    mode: 0o644,
+  });
+  fs.chmodSync(chavePublica, 0o644);
+  // O chown simulado das etapas seguintes não altera o sistema; a trava já nasce
+  // com a custódia da conta de serviço, como depois de um aplicar real.
+  const travaRotinas = path.join(raiz, "var/lock/frequenciapp");
+  fs.mkdirSync(travaRotinas, { recursive: true, mode: 0o700 });
+  fs.chmodSync(travaRotinas, 0o700);
+  fs.chownSync(travaRotinas, SERVICO.uid, SERVICO.gid);
   const origem = path.join(raiz, "operador");
   fs.cpSync(FIXTURE, origem, { recursive: true });
   arvore(origem, OPERADOR.uid, OPERADOR.gid);
@@ -105,6 +127,274 @@ function preparar() {
 
 function ok(stdout = "") {
   return { status: 0, stdout, stderr: "", erro: null };
+}
+
+function elfSintetico(machine = 62) {
+  const bytes = Buffer.alloc(64);
+  bytes[0] = 0x7f;
+  bytes[1] = 0x45;
+  bytes[2] = 0x4c;
+  bytes[3] = 0x46;
+  bytes[4] = 2;
+  bytes[5] = 1;
+  bytes.writeUInt16LE(machine, 18);
+  return bytes;
+}
+
+function envelopeExecutor(comando, dados = {}, codigo = 0, motivo = "ok") {
+  return ok(
+    `${JSON.stringify({
+      esquema: 1,
+      ok: codigo === 0,
+      comando,
+      codigo,
+      motivo,
+      mensagem: motivo,
+      dados,
+    })}\n`,
+  );
+}
+
+function gpgColunas(primaria, subchave) {
+  const linha = (tipo, capacidade) =>
+    [tipo, "-", "2048", "1", "id", "100", "0", "", "", "", "", capacidade].join(":") + ":";
+  const fpr = (valor) => ["fpr", "", "", "", "", "", "", "", "", valor].join(":") + ":";
+  return [linha("pub", "scESC"), fpr(primaria), linha("sub", "e"), fpr(subchave)].join("\n") + "\n";
+}
+
+function lerMapaDaRaiz(raiz) {
+  const mapa = new Map();
+  for (const arquivo of ["app.env", "ops.env"]) {
+    try {
+      const { mapa: lido } = lerEnv(
+        fs.readFileSync(path.join(raiz, "etc", "frequenciapp", arquivo), "utf8"),
+      );
+      for (const [chave, valor] of lido) mapa.set(chave, valor);
+    } catch {}
+  }
+  return mapa;
+}
+
+function modeloComposeDaRaiz(raiz) {
+  const ambiente = lerMapaDaRaiz(raiz);
+  const projeto = ambiente.get("COMPOSE_PROJECT_NAME") || "frequenciapp";
+  const modoProxy = ambiente.get("PROXY_MODO") || "container";
+  const app = {
+    environment: {
+      MIGRAR_NA_PARTIDA: ambiente.get("MIGRAR_NA_PARTIDA") || "false",
+      ...(ambiente.get("DATABASE_URL") ? { DATABASE_URL: ambiente.get("DATABASE_URL") } : {}),
+    },
+  };
+  if (modoProxy === "sistema") {
+    app.ports = [
+      {
+        host_ip: "127.0.0.1",
+        published: Number(ambiente.get("PROXY_HOST_PORTA") || 31847),
+        target: 3000,
+        protocol: "tcp",
+      },
+    ];
+  }
+  return {
+    name: projeto,
+    services: {
+      app,
+      db: {
+        environment: {
+          POSTGRES_DB: ambiente.get("POSTGRES_DB") || "frequencia",
+          POSTGRES_USER: ambiente.get("POSTGRES_USER") || "frequencia",
+        },
+        volumes: [{ type: "volume", source: "dados", target: "/var/lib/postgresql/data" }],
+      },
+    },
+    volumes: { dados: { name: `${projeto}_dados` } },
+  };
+}
+
+function containersDaRaiz(raiz, modelo) {
+  const projeto = modelo.name;
+  return [
+    {
+      Id: "a".repeat(64),
+      Config: {
+        Labels: {
+          "com.docker.compose.service": "app",
+          "com.docker.compose.project": projeto,
+        },
+        Env: Object.entries(modelo.services.app.environment ?? {}).map(
+          ([chave, valor]) => `${chave}=${valor}`,
+        ),
+      },
+      Mounts: [],
+    },
+    {
+      Id: "b".repeat(64),
+      Config: {
+        Labels: {
+          "com.docker.compose.service": "db",
+          "com.docker.compose.project": projeto,
+        },
+        Env: ["PGDATA=/var/lib/postgresql/data"],
+      },
+      Mounts: [
+        {
+          Type: "volume",
+          Name: modelo.volumes.dados.name,
+          Source: `/var/lib/docker/volumes/${modelo.volumes.dados.name}/_data`,
+          Destination: "/var/lib/postgresql/data",
+        },
+      ],
+    },
+  ];
+}
+
+function prepararInsumosEIdentidade(caso) {
+  const raiz = caso.raiz;
+  const ambiente = lerMapaDaRaiz(raiz);
+  const chave = ambiente.get("BACKUP_GPG_CHAVE_PUBLICA");
+  if (chave && !fs.existsSync(chave)) {
+    fs.mkdirSync(path.dirname(chave), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(chave, "-----BEGIN PGP PUBLIC KEY BLOCK-----\nsintetica\n", {
+      mode: 0o644,
+    });
+    fs.chmodSync(chave, 0o644);
+  }
+  const identidade = path.join(raiz, "etc/frequenciapp/identidade.json");
+  if (!fs.existsSync(identidade)) {
+    const modelo = modeloComposeDaRaiz(raiz);
+    const registro = identidadeCompose(
+      modelo,
+      { ID: DAEMON },
+      containersDaRaiz(raiz, modelo),
+      { projeto: modelo.name, app: "app", db: "db" },
+      "conferir",
+    );
+    fs.mkdirSync(path.dirname(identidade), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(identidade, `${JSON.stringify(registro)}\n`, { mode: 0o600 });
+    // A conta de serviço é dona do registro; o grupo root mantém a leitura do
+    // contêiner sem DAC_OVERRIDE, como o root real do host.
+    fs.chownSync(identidade, SERVICO.uid, 0);
+    fs.chmodSync(identidade, 0o640);
+  }
+  return identidade;
+}
+
+function simularDockerCompose(caso, argumentos) {
+  if (argumentos.includes("config")) {
+    if (argumentos.includes("--hash")) return ok(`db ${"d".repeat(64)}\n`);
+    if (argumentos.includes("--services")) return ok("db\napp\n");
+    if (argumentos.includes("--format")) {
+      return ok(JSON.stringify(modeloComposeDaRaiz(caso.raiz)));
+    }
+    return ok("");
+  }
+  if (argumentos.includes("ps")) {
+    if (argumentos.includes("-aq") || argumentos.includes("-q")) {
+      const modelo = modeloComposeDaRaiz(caso.raiz);
+      return ok(
+        `${containersDaRaiz(caso.raiz, modelo)
+          .map(({ Id }) => Id)
+          .join("\n")}\n`,
+      );
+    }
+    return ok("");
+  }
+  if (argumentos.includes("exec")) return ok("");
+  return ok("");
+}
+
+function simularExecutor(caso, argumentos) {
+  const comando = argumentos[0];
+  const config = argumentos.includes("--config")
+    ? argumentos[argumentos.indexOf("--config") + 1]
+    : path.join(caso.raiz, "opt/frequenciapp-executor/atual/manutencao.json");
+  const ambiente = lerMapaDaRaiz(caso.raiz);
+  const remoto = ambiente.get("BACKUP_REMOTO") || "";
+  if (comando === "versao") {
+    return envelopeExecutor("versao", {
+      revisao: caso.commit,
+      comandos: ["versao", "validar-config", "situacao", "backup", "verificar", "restaurar"],
+      subcomandos: ["atualizar automatico"],
+    });
+  }
+  if (comando === "validar-config") return envelopeExecutor("validar-config");
+  if (comando === "backup") {
+    if (argumentos.includes("--simular")) return envelopeExecutor("backup", { simulado: true });
+    if (caso.backupFalha) {
+      return {
+        status: 1,
+        stdout: `${JSON.stringify({
+          esquema: 1,
+          ok: false,
+          comando: "backup",
+          codigo: 1,
+          motivo: "falha_backup",
+          mensagem: "falha simulada no backup",
+          dados: {},
+        })}\n`,
+        stderr: "",
+        erro: null,
+      };
+    }
+    caso.backups = (caso.backups ?? 0) + 1;
+    const conjunto = `frequenciapp-20261111T120000Z-${caso.backups.toString(16).padStart(8, "0")}`;
+    const manifestoSha256 = "b".repeat(64);
+    const membroSha256 = "c".repeat(64);
+    caso.backupAtual = { conjunto, manifestoSha256, membroSha256 };
+    return envelopeExecutor("backup", {
+      conjunto,
+      manifestoSha256,
+      membros: [{ nome: `${conjunto}.dump.gpg`, sha256: membroSha256, bytes: 13 }],
+      remotoConfirmado: true,
+      copiaLocal: true,
+    });
+  }
+  if (comando === "verificar") {
+    const pedido = argumentos.includes("--conjunto")
+      ? argumentos[argumentos.indexOf("--conjunto") + 1]
+      : "";
+    const alvo =
+      caso.backupAtual ??
+      (pedido
+        ? { conjunto: pedido, manifestoSha256: "b".repeat(64), membroSha256: "c".repeat(64) }
+        : null);
+    if (!alvo) return { status: 1, stdout: "", stderr: "conjunto ausente", erro: null };
+    const remotoVerificado = argumentos.includes("--remoto");
+    return envelopeExecutor("verificar", {
+      conjunto: alvo.conjunto,
+      manifestoSha256: alvo.manifestoSha256,
+      membros: [
+        {
+          nome: `${alvo.conjunto}.dump.gpg`,
+          sha256: alvo.membroSha256,
+          bytes: 13,
+        },
+      ],
+      origem: remotoVerificado ? "remoto" : "local",
+      ...(remotoVerificado ? { destino: remoto } : {}),
+    });
+  }
+  if (comando === "situacao") {
+    const confirmacoes = caso.backupAtual
+      ? [
+          {
+            nome: caso.backupAtual.conjunto,
+            destino: remoto,
+            evidenciaOrigem: "manifesto-local",
+            espelhoLocal: "corresponde",
+            manifestoSha256: caso.backupAtual.manifestoSha256,
+            membroSha256: caso.backupAtual.membroSha256,
+          },
+        ]
+      : [];
+    return envelopeExecutor("situacao", {
+      config,
+      confirmacoes,
+      conjuntos: caso.backupAtual ? [{ nome: caso.backupAtual.conjunto }] : [],
+      quantidade: caso.backupAtual ? 1 : 0,
+    });
+  }
+  return { status: 1, stdout: "", stderr: `subcomando não previsto: ${comando}`, erro: null };
 }
 
 function deps(caso) {
@@ -148,7 +438,7 @@ function deps(caso) {
       // Sem DAC_OVERRIDE, a posse dos diretórios privados de outras etapas é simulada.
       // O chown do checkout operacional permanece real e é verificado no teste.
       if (comando === "chown" && !argumentos.includes(caso.appDir)) return ok();
-      if (["git", "cp", "chown", "chmod", "openssl"].includes(comando)) {
+      if (["git", "cp", "chown", "chmod", "openssl", "tar"].includes(comando)) {
         const opcoesReais =
           comando === "git" && caso.gitAusente
             ? { ...opcoes, env: { ...opcoes.env, PATH: path.join(caso.raiz, "ausente") } }
@@ -161,9 +451,55 @@ function deps(caso) {
         if (argumentos[0] === "-nG") return ok("daemon docker");
         return real(comando, argumentos, opcoes);
       }
+      if (comando === "gpg") {
+        if (argumentos.includes("--show-keys")) {
+          return ok(gpgColunas("A".repeat(40), "B".repeat(40)));
+        }
+        return ok("");
+      }
       if (comando === "docker") {
+        if (argumentos[0] === "--version") return ok("Docker version 29.0.0, build teste\n");
+        if (argumentos[0] === "info") {
+          if (
+            argumentos.includes("--format") &&
+            argumentos.some((item) => String(item).includes("{{.ID}}"))
+          ) {
+            return ok(`${DAEMON}\n`);
+          }
+          return ok("29.0.0");
+        }
+        if (argumentos[0] === "compose" && argumentos[1] === "version") {
+          return ok("2.39.1\n");
+        }
+        if (argumentos[0] === "compose") return simularDockerCompose(caso, argumentos);
+        if (argumentos[0] === "image" && argumentos[1] === "inspect") return ok("[]\n");
+        if (argumentos[0] === "pull") return ok("pulled\n");
+        if (argumentos[0] === "run") {
+          const volumes = [];
+          for (let i = 0; i < argumentos.length; i += 1) {
+            if (argumentos[i] === "-v") volumes.push(String(argumentos[i + 1] ?? ""));
+          }
+          const saida = volumes.find((valor) => valor.endsWith(":/saida:rw"));
+          assert.ok(saida, "montagem de saída ausente");
+          const destino = path.join(
+            saida.slice(0, -":/saida:rw".length),
+            "frequenciapp-manutencao",
+          );
+          fs.writeFileSync(destino, elfSintetico(), { mode: 0o755 });
+          fs.chmodSync(destino, 0o755);
+          return ok("");
+        }
+        if (argumentos[0] === "ps") return ok("");
+        if (argumentos[0] === "volume") return ok("");
+        if (argumentos[0] === "inspect") {
+          const modelo = modeloComposeDaRaiz(caso.raiz);
+          return ok(JSON.stringify(containersDaRaiz(caso.raiz, modelo)));
+        }
         if (argumentos.includes("postgres")) return ok("postgres (PostgreSQL) 17.4");
-        return ok(argumentos[0] === "info" ? "29.0.0" : "2.39.1");
+        return ok("");
+      }
+      if (path.basename(comando) === "frequenciapp-manutencao") {
+        return simularExecutor(caso, argumentos);
       }
       if (comando === "/usr/bin/setpriv") return ok();
       if (path.basename(comando) === "systemctl") {
@@ -187,12 +523,22 @@ function deps(caso) {
       if (comando === "timedatectl") return ok("Timezone=America/Fortaleza\n");
       if (comando === "bash" && argumentos[0]?.endsWith("compose.sh")) {
         if (caso.falhaCompose) return { status: 1, stdout: "", stderr: "compose sintético falhou" };
+        if (argumentos[1] === "config") {
+          if (argumentos.includes("--format") && argumentos.includes("json")) {
+            return ok(JSON.stringify(modeloComposeDaRaiz(caso.raiz)));
+          }
+          return ok();
+        }
         if (argumentos[1] === "ps" && argumentos.includes("-q")) return ok("db-sintetico");
         if (argumentos[1] === "ps") return ok("[]");
         if (argumentos[1] === "up") {
           caso.argumentoBuild = /^COMMIT_SHA=(.*)$/m.exec(
             fs.readFileSync(path.join(caso.raiz, "etc/frequenciapp/app.env"), "utf8"),
           )?.[1];
+          return ok();
+        }
+        if (argumentos.includes("migrar.mjs")) {
+          return ok("[migrar] Banco já está na última revisão.\n");
         }
         if (argumentos.includes("-e") && argumentos.includes("app")) {
           return ok(
@@ -204,8 +550,7 @@ function deps(caso) {
         return ok();
       }
       if (comando === "bash" && argumentos[0]?.endsWith("identidade.sh")) {
-        const arquivo = path.join(caso.raiz, "etc/frequenciapp/identidade.json");
-        fs.writeFileSync(arquivo, "{}\n", { mode: 0o600 });
+        prepararInsumosEIdentidade(caso);
         return ok();
       }
       if (comando === "bash" && argumentos[0]?.endsWith("backup-banco.sh")) {
@@ -239,7 +584,6 @@ function aplicar(caso, extras = []) {
         "--sim",
         "--json",
         "--nao-interativo",
-        ...(caso.iniciar ? [] : ["--nao-iniciar"]),
         "--pular-contas",
         "--canal",
         caso.canal ?? "main",
@@ -348,11 +692,10 @@ it("não aceita SHA autodeclarado em distribuição sem metadados Git", () => {
 
 it("propaga SHA ao ambiente lido pelo transporte Compose e à saúde simulada", () => {
   const caso = preparar();
-  caso.iniciar = true;
   const resultado = aplicar(caso);
   assert.equal(
-    resultado.json.codigo,
-    "E_BACKUP",
+    resultado.codigo,
+    0,
     JSON.stringify({
       erros: resultado.json.erros,
       etapas: resultado.json.etapas.map((x) => [x.id, x.estado]),
@@ -545,11 +888,15 @@ it("copia origem sem Git aninhada sem adotar o repositório ancestral", () => {
   fs.chmodSync(caso.origem, 0o755);
   caso.origem = distribuicao;
   const resultado = aplicar(caso);
-  assert.equal(resultado.codigo, 0, JSON.stringify(resultado.json.erros));
+  assert.notEqual(resultado.codigo, 0);
+  assert.equal(resultado.json.codigo, "E_VALIDACAO", JSON.stringify(resultado.json.erros));
   const fonte = resultado.json.etapas.find((etapa) => etapa.id === "fonte");
+  assert.equal(fonte.estado, "concluida");
   assert.ok(fonte.acoes.some((acao) => acao.comando?.startsWith("cp ")));
   assert.equal(fonte.detalhes.commit, "");
   assert.equal(fs.existsSync(path.join(caso.appDir, ".git")), false);
+  const backup = resultado.json.etapas.find((etapa) => etapa.id === "backup-inicial");
+  assert.equal(backup.estado, "falhou");
 });
 
 it("recusa origem Git de terceiro sem copiá-la como distribuição local", () => {
@@ -633,7 +980,7 @@ it("exige SHA Git exato na saúde e retoma somente com a revisão comprovada", (
     // A autoridade vem do Git da fixture, nunca do ambiente observado pelo dublê de Compose.
     caso.saude = { ok: true, versao: "1.0.0", commit: caso.git("rev-parse", "HEAD^{commit}") };
     const retomada = aplicar(caso, ["--retomar"]);
-    assert.equal(retomada.json.codigo, "E_BACKUP", JSON.stringify(retomada.json.erros));
+    assert.equal(retomada.codigo, 0, JSON.stringify(retomada.json.erros));
     const verificada = estado(caso).etapas.find((etapa) => etapa.id === "saude");
     assert.equal(verificada.estado, "concluida");
     assert.equal(verificada.detalhes.verificado, true);
@@ -643,7 +990,7 @@ it("exige SHA Git exato na saúde e retoma somente com a revisão comprovada", (
   }
 });
 
-it("preserva saúde verificada da distribuição legítima sem Git e sem SHA esperado", () => {
+it("preserva a saúde verificada da distribuição sem Git antes da recusa do executor", () => {
   for (const resposta of [{ commit: "local" }, { commit: "" }, {}]) {
     const caso = preparar();
     const distribuicao = path.join(caso.raiz, "distribuicao");
@@ -652,7 +999,7 @@ it("preserva saúde verificada da distribuição legítima sem Git e sem SHA esp
     caso.iniciar = true;
     caso.saude = { ok: true, versao: "1.0.0", ...resposta };
     const resultado = aplicar(caso);
-    assert.equal(resultado.json.codigo, "E_BACKUP", JSON.stringify(resultado.json.erros));
+    assert.equal(resultado.json.codigo, "E_VALIDACAO", JSON.stringify(resultado.json.erros));
     assert.equal(caso.argumentoBuild, "local");
     assert.equal(estado(caso).commit, "");
     assert.equal(fs.existsSync(path.join(caso.appDir, ".git")), false);
@@ -828,7 +1175,7 @@ it("resolve --ref SHA abreviado pelo Git e preserva o SHA completo na repetiçã
     ["--retomar", "--ref", abreviado],
   ]) {
     const resultado = aplicar(caso, extras);
-    assert.equal(resultado.json.codigo, "E_BACKUP", JSON.stringify(resultado.json.erros));
+    assert.equal(resultado.codigo, 0, JSON.stringify(resultado.json.erros));
     assert.equal(estado(caso).commit, caso.commit);
     assert.equal(caso.argumentoBuild, caso.commit);
     assert.equal(

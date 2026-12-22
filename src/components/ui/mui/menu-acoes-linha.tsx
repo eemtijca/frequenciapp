@@ -25,7 +25,13 @@ interface Props {
   itens: readonly ItemMenuAcoesLinha[];
   desabilitado?: boolean;
   emProcessamento?: boolean;
+  /** Lado do gatilho em que o menu abre quando há espaço. */
+  alinhamento?: "direita" | "esquerda";
 }
+
+const ALTURA_ITEM_MENU = 48;
+const ALTURA_BASE_MENU = 24;
+const FOLGA_RODAPE = 8;
 
 /** Fecha o menu e devolve o foco antes de executar a ação, inclusive quando ela abre um diálogo. */
 export function MenuAcoesLinha({
@@ -33,13 +39,35 @@ export function MenuAcoesLinha({
   itens,
   desabilitado = false,
   emProcessamento = false,
+  alinhamento = "direita",
 }: Props) {
   const [estado, setEstado] = useState<"fechado" | "aberto" | "fechando">("fechado");
+  const [abertura, setAbertura] = useState<"baixo" | "cima">("baixo");
   const gatilho = useRef<HTMLButtonElement>(null);
   const pendente = useRef<(() => void) | null>(null);
   const idGatilho = useId();
   const idMenu = useId();
   const aberto = estado === "aberto";
+
+  function abrirMenu() {
+    const botao = gatilho.current;
+    let vertical: "baixo" | "cima" = "baixo";
+    if (botao) {
+      const caixa = botao.getBoundingClientRect();
+      const alturaEstimada = itens.length * ALTURA_ITEM_MENU + ALTURA_BASE_MENU;
+      const noCelular = window.matchMedia(
+        `(max-width: ${TOKENS_LAYOUT.breakpoints.lg - 0.05}px)`,
+      ).matches;
+      const reservaInferior = noCelular
+        ? TOKENS_LAYOUT.barra.inferior + FOLGA_RODAPE
+        : FOLGA_RODAPE;
+      if (window.innerHeight - caixa.bottom - reservaInferior < alturaEstimada) {
+        vertical = "cima";
+      }
+    }
+    setAbertura(vertical);
+    setEstado("aberto");
+  }
 
   function escolher(item: ItemMenuAcoesLinha) {
     if (!aberto || pendente.current || item.desabilitado) return;
@@ -68,7 +96,7 @@ export function MenuAcoesLinha({
         aria-controls={aberto ? idMenu : undefined}
         sx={{ width: TOKENS_LAYOUT.alvoToque, height: TOKENS_LAYOUT.alvoToque }}
         onClick={() => {
-          if (estado === "fechado") setEstado("aberto");
+          if (estado === "fechado") abrirMenu();
         }}
       />
       <Menu
@@ -77,8 +105,14 @@ export function MenuAcoesLinha({
         onClose={() => setEstado("fechando")}
         closeAfterTransition
         disableRestoreFocus
-        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-        transformOrigin={{ vertical: "top", horizontal: "right" }}
+        anchorOrigin={{
+          vertical: abertura === "cima" ? "top" : "bottom",
+          horizontal: alinhamento === "esquerda" ? "left" : "right",
+        }}
+        transformOrigin={{
+          vertical: abertura === "cima" ? "bottom" : "top",
+          horizontal: alinhamento === "esquerda" ? "left" : "right",
+        }}
         slotProps={{
           list: { id: idMenu, "aria-labelledby": idGatilho, sx: { minWidth: 176 } },
           transition: {

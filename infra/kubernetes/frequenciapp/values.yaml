@@ -185,44 +185,11 @@ worker:
       scrapeTimeout: 10s
       labels: {}
 
-# Bloqueio de migração e rollout sem backup confirmado. O gate é sempre
-# renderizado; o modo de ensaio é a única exceção explícita.
-backupGate:
-  # Idade máxima do recibo do último backup do banco.
-  maxAgeHours: 36
-  # Exige que o recibo confirme a verificação da cópia remota.
-  requireRemoteVerification: false
-  # Ensaio explícito sem backup confirmado. Não há proteção nem promessa de
-  # recuperação enquanto este valor for true.
-  ensaioSemProtecao: false
-  resources: {}
-
 backup:
   enabled: false
-  retentionDays: 30
-  retentionMinimum: 5
-  remoteRetention: false
-  minimumSpaceMB: 128
-  # Secret com os arquivos rclone.conf, backup-publica.asc e age-recipients.txt.
+  # Secret com os arquivos rclone.conf e, quando aplicável, os demais arquivos
+  # necessários ao transporte do backup das planilhas.
   filesSecret: ""
-  # Secret com BACKUP_DATABASE_URL, BACKUP_CRIPTOGRAFIA, BACKUP_GPG_DESTINATARIO,
-  # BACKUP_AGE_DESTINATARIOS, BACKUP_REMOTO e RCLONE_CONFIG_PASS.
-  database:
-    enabled: true
-    schedule: "30 2 * * *"
-    timeZone: America/Fortaleza
-    existingSecret: ""
-    # Cópia local em PVC. Exige persistence.enabled=true.
-    local: true
-    # Destino remoto efetivo, declarado no Secret e conferido pelo script.
-    remote:
-      enabled: false
-    persistence:
-      enabled: true
-      size: 20Gi
-      storageClass: ""
-      accessModes:
-        - ReadWriteOnce
   # Secret com BACKUP_ORIGEM, BACKUP_DESTINO, BACKUP_CHAVE e RCLONE_CONFIG_PASS.
   spreadsheets:
     enabled: true

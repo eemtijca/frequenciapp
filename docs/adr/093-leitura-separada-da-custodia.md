@@ -2,7 +2,7 @@
 
 ## Estado
 
-Implementada para revisão. Não habilita escrita na instalação existente.
+Substituída pela [ADR-100](100-manutencao-minima-em-tres-modulos.md). O módulo Go de manutenção foi removido do repositório.
 
 ## Contexto
 

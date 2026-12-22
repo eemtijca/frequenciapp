@@ -13,11 +13,20 @@ FrequenciApp: aplicativo de frequência escolar para a coordenação de uma esco
 
 ## Skills de manutenção
 
-As skills operacionais ficam em `.agents/skills/`. A skill
-`frequenciapp-manutencao` orienta situação, diagnóstico e parada segura. A skill
-`frequenciapp-backup-restauracao` orienta backup, verificação e restauração de
-laboratório. As skills não concedem privilégio; as guardas da CLI e as permissões
-do sistema operacional continuam valendo sem elas.
+A skill `frequenciapp-backup-restauracao` orienta a CLI nova
+`frequenciapp-manutencao` para backup, verificação e restauração em banco
+scratch. A skill `frequenciapp-manutencao` e a referência de comandos orientam o plano
+de atualização, o preparo da imagem candidata, a qualificação de migrações em
+banco descartável, a aplicação manual e automática, a conciliação de estado
+bloqueado e a recuperação vinculada à transação. A promoção manual do banco
+restaurado ao banco vivo segue o runbook de
+`manutencao/README.md#restaurar-em-produção-manual` e não é comando da CLI. O
+executor Go é o caminho canônico de backup e atualização; a restauração
+histórica de conjuntos anteriores ao executor está documentada como
+procedimento manual em `docs/restauracao-legado.md`. A decisão vigente está na
+[ADR-100](docs/adr/100-manutencao-minima-em-tres-modulos.md).
+As skills não concedem privilégio; as guardas da CLI e as permissões do sistema
+operacional continuam valendo sem elas.
 
 ## Padrões de código
 
@@ -44,6 +53,7 @@ Pré-requisitos: Node.js 22.12 ou superior e PostgreSQL 17 (ou Docker Compose). 
 - Capturas do README: `pnpm run capturas:readme` ou `pnpm run capturas:readme:docker`, com o aplicativo no ar e a semente aplicada. Os PNGs ficam em `docs/imagens/` e não são editados à mão.
 - Servidor auto-hospedado: `pnpm run servidor:validar` confere ShellCheck, sintaxe dos scripts, Compose, Caddy, Nginx e Prometheus. O guia está em `docs/auto-hospedagem.md`, a observabilidade em `docs/observabilidade.md` e o backup em `docs/backup-servidor.md`.
 - Kubernetes: `helm lint infra/kubernetes/frequenciapp`, `helm template` e `kubeconform -strict` validam o chart. O guia está em `docs/kubernetes.md` e o chart em `infra/kubernetes/frequenciapp`.
+- Manutenção: o executor Go fica em `manutencao/` e roda `go test ./...` dentro do módulo; os ensaios reais estão em `tests/servidor/manutencao/` e o workflow em `manutencao.yml`. O contrato de backup, atualização, conciliação e recuperação está em `manutencao/README.md` e nas skills de manutenção; o executor Go é o caminho canônico, e a restauração histórica manual está em `docs/restauracao-legado.md`.
 
 ## Ferramentas externas
 
@@ -75,13 +85,13 @@ Pré-requisitos: Node.js 22.12 ou superior e PostgreSQL 17 (ou Docker Compose). 
 - A validação local de formatação, lint, tipos, unidade, API, E2E e PWA roda em contêiner Linux com worktree de terminações LF. O checkout Windows com CRLF reprova `format:check` e os testes de symlink por motivo de ambiente, não por regressão.
 - O estágio `execucao` do Dockerfile usa as dependências de produção do pnpm, que cobrem o migrador e os scripts administrativos fora da árvore do standalone. Dependência nova usada por esses scripts precisa ser declarada em `dependencies`.
 - Ao adicionar variável de ambiente, atualize o `.env.example`, o `compose.yml` e espelhe no `compose.ci.yml` e nos blocos `env:` dos workflows quando fizer sentido.
-- A produção fica na VPS. O antigo caminho Vercel foi retirado do repositório; não reative workflows ou credenciais daquele caminho. Na auto-hospedagem, o entrypoint do contêiner aplica na partida (`docker/app/migrar.mjs`, com trava consultiva e conferência de checksum) e `scripts/servidor/atualizar.sh` exige backup verificado antes.
+- A produção fica na VPS. O antigo caminho Vercel foi retirado do repositório; não reative workflows ou credenciais daquele caminho. Na auto-hospedagem, o entrypoint do contêiner aplica na partida (`docker/app/migrar.mjs`, com trava consultiva e conferência de checksum) e a CLI `frequenciapp-manutencao` exige backup verificado antes de atualizar.
 - Ao mudar assets pré-cacheados (`offline.html`, ícones ou `manifest.webmanifest`), suba a `VERSAO` em `public/sw.js`; sem isso o cache antigo continua servindo o conteúdo.
 - Nenhum teste usa dados reais. As suítes criam e limpam a própria massa: prefixo `QA` na suíte de API e `E2E` no Playwright. Dados reais de alunos nunca entram no Git nem em issue.
 - As chamadas usam OAuth e Sheets API; o índice separado usa a Google Docs API com o mesmo escopo drive.file (ADR-063). Os testes de API e navegador simulam respostas HTTP do Google com `tests/helpers/google-falso.ts`; o redirecionamento de transporte é carregado somente pelo servidor de testes. `public/sw.js` é o service worker de verdade, coberto por `pnpm run test:pwa`.
 - O `apporiginal.html` na raiz é uma referência local do aplicativo original, ignorada pelo Git. Não faz parte do entregável; não faça commit, formatação nem porte cego dele.
-- Os arquivos de servidor ficam em `infra/servidor` e `scripts/servidor`; as sobreposições são `compose.servidor*.yml`. A aplicação e o banco não publicam portas no host: apenas Caddy ou Nginx expõe 80 e 443, e a ponte do painel do Prometheus publica 9090 somente no loopback. O backup usa GPG ou age e exige a chave privada fora do servidor; nunca coloque chaves, `rclone.conf` ou `app.env` no Git.
+- Os arquivos de servidor ficam em `infra/servidor` e `scripts/servidor`; as sobreposições são `compose.servidor*.yml`. No modo padrão `container`, apenas Caddy ou Nginx expõe 80 e 443; o app não publica porta no host. No modo explícito `sistema`, o Compose publica apenas a porta do app em `127.0.0.1`, e o proxy do host atende as portas públicas. O banco nunca publica porta, e a ponte do painel do Prometheus usa 9090 somente no loopback. O backup usa GPG ou age e exige a chave privada fora do servidor; nunca coloque chaves, `rclone.conf` ou `app.env` no Git.
 - `/api/metricas` é a rota interna da coleta Prometheus: exige `METRICAS_TOKEN`, responde 404 sem o token e 401 com token errado, e Caddy e Nginx respondem 404 antes do proxy. Nenhum label recebe nome, matrícula, identificador de aluno, turma ou escola. O painel do Prometheus escuta apenas no loopback; não publicar 9090 no firewall, no proxy ou na CDN.
 - O `.gitignore` libera apenas `infra/servidor/Caddyfile`; o `Caddyfile` da raiz continua ignorado. Certificados internos do Nginx ficam em `infra/servidor/nginx/certificados/` e não são versionados.
-- O chart Helm não instala PostgreSQL nem controlador de Ingress. O initContainer executa a migração e o contêiner principal usa `MIGRAR_NA_PARTIDA=false`. Os CronJobs de backup exigem `backup.filesSecret` com `rclone.conf`, chave pública e destinatários age, além dos Secrets de variáveis de banco e planilhas.
+- O chart Helm não instala PostgreSQL nem controlador de Ingress. O initContainer executa a migração e o contêiner principal usa `MIGRAR_NA_PARTIDA=false`. O CronJob de backup das planilhas exige `backup.filesSecret` com `rclone.conf` e os Secrets das planilhas; o backup do banco é operado fora do chart.
 - Referência profunda: o índice `docs/README.md` aponta arquitetura, banco, api, interface, testes, segurança e operação; as decisões estão em `docs/adr/`, e a integração com a planilha tem `docs/planilha.md`. Atualize a documentação correspondente e os testes quando o comportamento mudar.

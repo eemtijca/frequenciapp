@@ -12,7 +12,7 @@ As duas imagens usam a versão canônica, `sha-<SHA completo>` e `latest` estáv
 
 O caminho Vercel foi retirado do repositório. A produção da escola fica no VPS e a atualização é assistida. O ADR-098 e os registros históricos preservam a decisão anterior.
 
-A auto-hospedagem mantém o backup obrigatório em `scripts/servidor/atualizar.sh` e o hook `backup-gate` do Kubernetes. Falha após iniciar a migração pode deixar schema aplicado: rollback de imagem não desfaz banco, e não existe repetição mutante automática.
+A auto-hospedagem usa a CLI `frequenciapp-manutencao` para atualização e backup do banco, com journal durável e qualificação de migrações. Falha após iniciar a migração pode deixar schema aplicado: rollback de imagem não desfaz banco, e a conciliação exige prova de término. O chart Helm não fornece backup nem gate de upgrade do banco em Kubernetes.
 
 A AWS usa um container migrador lateral antes da tarefa principal; Azure e GCP têm jobs próprios e recibo de conclusão por revisão. A ativação desses contratos e sua integração operacional exigem os gates em [implantacao-nuvem.md](implantacao-nuvem.md).
 

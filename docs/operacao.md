@@ -139,7 +139,7 @@ pg_dump "$DIRECT_URL" -F c -f frequenciapp-$(date +%F).dump
 
 Frequência sugerida: diária para uso letivo ativo. O arquivo é pequeno, texto puro comprimido, e cobre a totalidade dos dados.
 
-Em servidor auto-hospedado, a rotina de [backup-servidor.md](backup-servidor.md) executa o dump, cifra com GPG ou age, copia para um diretório local, envia por rclone e confere o SHA-256 da cópia remota. A restauração também tem script e runbook próprios.
+Em servidor auto-hospedado, o executor Go descrito em [backup-servidor.md](backup-servidor.md) executa o dump pelo serviço do banco no Compose, cifra com GPG ou age, publica manifesto e confirmação remota separada e verifica a integridade antes de considerar o conjunto confirmado. A CLI restaura em banco scratch e a promoção manual está no runbook de manutenção.
 
 ### Cópia JSON pela Gestão
 
@@ -147,11 +147,11 @@ A administração também pode baixar e importar uma cópia JSON em Gestão, Con
 
 ### Arquivos em armazenamento externo
 
-O [backup externo portátil](backup-externo.md) copia arquivos de uma origem configurada para um destino escolhido pela escola, como Dropbox, usando rclone fora da aplicação. Gera ZIP AES-256 com manifesto e hashes, verifica a cópia por download e conserva versões anteriores. O workflow `backup-externo.yml` agenda todos os dias às 02h17 de Fortaleza na branch padrão, com repository secrets, arquivo de configuração temporário e limpeza. Também permite execução manual. Sem secrets, o job falha explicitamente. Não há SDK de provedor, envio no deploy da aplicação ou expurgo. A chave de recuperação, o monitoramento e o teste de restauração seguem sob controle da escola.
+O [backup externo portátil](backup-externo.md) copia arquivos de uma origem configurada para um destino escolhido pela escola, usando rclone fora da aplicação. Gera ZIP AES-256 com manifesto e hashes, verifica a cópia por download e conserva versões anteriores. A rotina roda no contêiner `backup-planilhas` ou em executor próprio agendado, sem SDK de provedor, envio no deploy da aplicação ou expurgo. A chave de recuperação, o monitoramento e o teste de restauração seguem sob controle da escola.
 
 ## Restauração
 
-Em um banco vazio:
+Para conjuntos atuais, use primeiro `frequenciapp-manutencao restaurar --conjunto NOME --origem remoto --confirmar --json`, que restaura apenas em banco scratch; a promoção ao banco vivo é manual, com gatilhos suspensos e escritores drenados, conforme o [runbook de manutenção](../manutencao/README.md#restaurar-em-produção-manual). Para conjuntos históricos, siga o [procedimento manual da restauração histórica](restauracao-legado.md). Em um banco vazio de ensaio, o comando genérico equivalente é:
 
 ```bash
 pg_restore --clean --if-exists -d "$DIRECT_URL" frequenciapp-2026-09-25.dump
@@ -220,7 +220,7 @@ pnpm run build
 
 As migrations são aditivas por padrão. O changelog avisa quando houver passo destrutivo.
 
-Em servidor com Compose, a rotina de [auto-hospedagem.md](auto-hospedagem.md) faz backup, valida a configuração, baixa ou constrói a imagem, aplica a atualização, confere a saúde e executa rollback em caso de falha. Migrações novas bloqueiam a atualização automática por padrão.
+Em servidor com Compose, a atualização usa a CLI `frequenciapp-manutencao` descrita em [auto-hospedagem.md](auto-hospedagem.md) e [manutencao/README.md](../manutencao/README.md): cria backup verificado, grava journal, qualifica migrações em banco descartável, aplica a candidata e confere imagem, saúde e ledger. Migrações novas exigem qualificação e autorização explícita; um rollback de imagem não desfaz schema aplicado.
 
 ## Operação do FrequenciBI
 

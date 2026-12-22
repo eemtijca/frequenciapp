@@ -7,7 +7,6 @@ O contrato portátil está na [ADR-064](adr/064-auto-hospedagem-servidor.md). A 
 ## O que o chart entrega
 
 - Deployment com initContainer de migração e checksum de ConfigMap e Secret no template do Pod.
-- Hook `pre-upgrade` e `pre-rollback` que exige backup do banco confirmado.
 - Service ClusterIP na porta 3000.
 - Ingress opcional, sem impor controlador.
 - ConfigMap e Secret, com `existingSecret` recomendado.
@@ -15,8 +14,7 @@ O contrato portátil está na [ADR-064](adr/064-auto-hospedagem-servidor.md). A 
 - Liveness por TCP e readiness em `/api/saude`.
 - `emptyDir` para `/tmp` e `/app/.next/cache`.
 - CronJob de agenda.
-- CronJobs opcionais de backup do banco e das planilhas.
-- PVC próprio para o backup do banco e para o backup das planilhas.
+- CronJob opcional e PVC do backup das planilhas; o backup do banco é operado fora do chart.
 - HPA e PDB opcionais.
 - ServiceMonitor opcional para a coleta Prometheus, dependente do Prometheus Operator.
 - Deployment, Service e ServiceMonitor opcionais do worker da fila, com Redis externo.
@@ -162,14 +160,11 @@ O chart não publica a rota. O Ingress opcional encaminha `/` ao aplicativo e n�
 
 O initContainer executa `node ./docker/app/migrar.mjs`. O contêiner principal usa `MIGRAR_NA_PARTIDA=false`.
 
-Antes do initContainer, o `helm upgrade` e o `helm rollback` de revisões que declaram o hook executam `backup-gate`. O Job usa a imagem de backup, não recebe Secret e lê o recibo `ultimo-backup.json` no PVC do backup do banco. O gate confere a idade do backup, o checksum SHA-256 do arquivo e, quando configurado, a verificação remota. Sem recibo válido, o Helm falha antes da migração e da troca de Pods.
-
-O gate é sempre renderizado e usa `backupGate.maxAgeHours=36` por padrão. A primeira instalação não executa o hook. O modo `backupGate.ensaioSemProtecao=true` permite o upgrade sem backup confirmado apenas para ensaio e não oferece proteção nem promessa de recuperação; ele é explicitamente desaconselhado fora de teste.
+O chart não instala gate de backup nem CronJob de backup do banco. O backup do banco em Kubernetes deve ser operado fora do chart, com a política própria de retenção e restauração.
 
 Recomendações:
 
 - primeira instalação com uma réplica;
-- manter o backup do banco e o PVC habilitados antes do primeiro upgrade;
 - revisão de migrações destrutivas no CHANGELOG;
 - não escalar durante uma migração longa.
 
@@ -191,21 +186,15 @@ agenda:
 
 Cada função é uma chamada independente: desligar uma não impede as demais e uma falha não interrompe as seguintes. `timeoutSeconds` vale para cada requisição e aceita inteiros de 1 a 2147483. A URL interna padrão é `http://<release>:3000` e pode ser trocada por `appUrl`. Manter apenas uma agenda de indicadores entre servidor, Kubernetes e Actions, porque execuções concorrentes repetem trabalho.
 
-O campo `timeZone` dos CronJobs exige Kubernetes 1.27 ou superior e é sempre renderizado com `America/Fortaleza` por padrão. Os mesmos valores existem em `backup.database.timeZone` e `backup.spreadsheets.timeZone` e podem ser sobrescritos.
+O campo `timeZone` dos CronJobs exige Kubernetes 1.27 ou superior e é sempre renderizado com `America/Fortaleza` por padrão. Os mesmos valores existem em `agenda.timeZone` e `backup.spreadsheets.timeZone` e podem ser sobrescritos.
 
 ## Backup
 
-O backup é opcional na instalação, mas o gate de upgrade exige um backup do banco confirmado. O chart cria CronJobs separados para banco e planilhas quando `backup.enabled=true`. `backup.retentionMinimum` preserva as cópias confirmadas e `backup.remoteRetention` habilita a limpeza remota opcional.
+O backup das planilhas é opcional na instalação. Quando `backup.enabled=true`, o chart cria o CronJob de planilhas e o PVC `-backup-planilhas` com `ReadWriteOnce`; o pacote confirmado e o `.confirmado.json` ficam em `/backups/planilhas`. Sem o PVC das planilhas, a cópia local não é feita e o destino remoto precisa estar configurado. O PVC usa `helm.sh/resource-policy: keep` e não é removido pelo `helm uninstall`. O backup do banco não é fornecido pelo chart e deve ser operado fora dele.
 
-Cada rotina tem o próprio PVC `ReadWriteOnce`: `-backup-banco` para o dump e o recibo, `-backup-planilhas` para os arquivos confirmados. O estado do banco fica em `/backups/estado/ultimo-backup.json`; o backup das planilhas fica em `/backups/planilhas`. O PVC do banco é obrigatório para o gate de upgrade. Sem o PVC das planilhas, a cópia local não é feita e o destino remoto precisa estar configurado. Os PVCs usam `helm.sh/resource-policy: keep` e não são removidos pelo `helm uninstall`.
+O `backup.filesSecret` contém o `rclone.conf` usado pelo transporte das planilhas. O `backup.spreadsheets.existingSecret` contém `BACKUP_ORIGEM`, `BACKUP_DESTINO`, `BACKUP_CHAVE` e, quando aplicável, `RCLONE_CONFIG_PASS`.
 
-O backup do banco exige PVC ou `backup.database.remote.enabled=true`. Com `backup.database.local=true`, o PVC é obrigatório. No modo somente remoto, definir `local=false` e `persistence.enabled=false`; o chart injeta `BACKUP_EXIGIR_REMOTO=true` e a rotina recusa remoto vazio ou verificação desligada. Como o recibo fica no PVC, uma instalação somente remota não passa no gate de upgrade sem `backupGate.ensaioSemProtecao=true`.
-
-A instalação anterior que usava o PVC único `-backup` recebe dois volumes novos no upgrade. O conteúdo antigo não é migrado. Fazer um backup novo depois do upgrade e antes do próximo upgrade com o gate.
-
-O `backup.filesSecret` contém `rclone.conf`, `backup-publica.asc` e `age-recipients.txt`. O `backup.database.existingSecret` contém as variáveis do banco e o `backup.spreadsheets.existingSecret` contém as variáveis das planilhas.
-
-O detalhamento das chaves, dos volumes e do gate está no [README do chart](../infra/kubernetes/frequenciapp/README.md).
+O detalhamento das chaves e do volume está no [README do chart](../infra/kubernetes/frequenciapp/README.md).
 
 ## Atualização e rollback
 
@@ -224,7 +213,7 @@ helm history frequenciapp --namespace frequenciapp
 helm rollback frequenciapp <revisao> --namespace frequenciapp
 ```
 
-O hook de backup roda antes do upgrade e do rollback de revisões que já declaram o hook. Se o recibo estiver ausente, antigo ou divergente, o comando falha antes de alterar o Deployment. Uma revisão anterior à inclusão do hook não o executa no rollback. O rollback do Helm não desfaz migração aplicada.
+O rollback do Helm não desfaz migração aplicada. Use o runbook de restauração de banco aplicável à sua operação antes de trocar a versão.
 
 ## Validação
 
@@ -234,7 +223,7 @@ O ensaio reproduzível roda em contêiner, sem cluster:
 bash tests/kubernetes/validar.sh
 ```
 
-O script executa `helm lint`, `helm template`, `kubeconform -strict`, testa a ausência do ServiceMonitor por padrão e os três modos de token: Secret gerenciado, `existingSecret` e Secret alternativo. Confere porta `http`, caminho `/api/metricas`, autorização Bearer, intervalo, tempo limite, rótulos adicionais e que o Pod e o ServiceMonitor apontam para o mesmo Secret e a mesma chave. Também cobre as combinações recusadas, a recusa do gate sem backup, o modo de ensaio, os checksums de ConfigMap e Secret, os dois PVCs, o estado persistente, o `timeZone`, a recusa de backup sem PVC e sem remoto, o modo somente remoto e as oito combinações da agenda.
+O script executa `helm lint`, `helm template`, `kubeconform -strict`, testa a ausência do ServiceMonitor por padrão e os três modos de token: Secret gerenciado, `existingSecret` e Secret alternativo. Confere porta `http`, caminho `/api/metricas`, autorização Bearer, intervalo, tempo limite, rótulos adicionais e que o Pod e o ServiceMonitor apontam para o mesmo Secret e a mesma chave. Também cobre as combinações recusadas, os checksums de ConfigMap e Secret, o PVC das planilhas, o `timeZone`, o backup das planilhas e as oito combinações da agenda.
 
 Validação manual:
 
@@ -280,7 +269,6 @@ O `helm test` verifica `/api/saude` pelo Service interno.
 - O checksum do Pod cobre o Secret principal, não o Secret alternativo. Rotacionar o token no Secret alternativo exige reiniciar o Deployment ou alterar `existingSecretRevision`.
 - O Ingress opcional encaminha `/` ao aplicativo e não bloqueia `/api/metricas` na borda. A recomendação é bloquear a rota no Ingress controller ou restringir a porta do Pod com NetworkPolicy. O chart não cria essas regras.
 - O backup local em PVC não é recuperação de desastre. Manter destino remoto.
-- O gate reconhece apenas o recibo do backup do banco feito pelo chart. Snapshots externos não contam.
 - O CronJob de backup usa a imagem de backup.
 - A primeira instalação deve usar uma réplica.
 - O `values.exemplo.yaml` é ilustrativo e não contém segredos reais.

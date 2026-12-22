@@ -1,0 +1,147 @@
+# Compila e ensaia o módulo de manutenção do banco.
+name: Manutenção
+
+on:
+  pull_request:
+    paths:
+      - "instalar.sh"
+      - "manutencao/**"
+      - "tests/servidor/manutencao/**"
+      - "scripts/instalador/**"
+      - ".github/workflows/manutencao.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manutencao-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unidade:
+    name: Unidade e compilação
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Preparar Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.11"
+          cache: false
+
+      - name: Conferir formatação
+        working-directory: manutencao
+        run: |
+          diffs=$(gofmt -l .)
+          if [[ -n $diffs ]]; then
+            printf 'Arquivos fora de formato:\n%s\n' "$diffs" >&2
+            exit 1
+          fi
+
+      - name: Testar e compilar
+        working-directory: manutencao
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+          GOENV: "off"
+          GOPROXY: "off"
+          GOSUMDB: "off"
+          GOTOOLCHAIN: local
+          GOWORK: "off"
+        run: |
+          go vet ./...
+          go test -count=1 -shuffle=on ./...
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-manutencao" ./cmd/frequenciapp-manutencao
+
+  integracao:
+    name: Backup, verificação e restauração em Compose
+    needs: unidade
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Preparar Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.26.11"
+          cache: false
+
+      - name: Instalar ferramentas do ensaio
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y age rclone jq shellcheck
+
+      - name: Compilar o executor
+        working-directory: manutencao
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+          GOENV: "off"
+          GOPROXY: "off"
+          GOSUMDB: "off"
+          GOTOOLCHAIN: local
+          GOWORK: "off"
+        run: go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/frequenciapp-manutencao" ./cmd/frequenciapp-manutencao
+
+      - name: ShellCheck dos ensaios
+        run: shellcheck -x tests/servidor/manutencao/integracao.sh tests/servidor/manutencao/aplicacao-focal.sh
+
+      - name: Ensaiar backup, verificação e restauração
+        env:
+          MANUTENCAO_BIN: ${{ runner.temp }}/frequenciapp-manutencao
+        run: bash tests/servidor/manutencao/integracao.sh
+
+      - name: Ensaiar aplicação focal, rollback e interrupção
+        run: bash tests/servidor/manutencao/aplicacao-focal.sh
+
+      - name: Derrubar contêineres remanescentes
+        if: always()
+        run: docker ps -aq --filter "name=frequenciapp-manutencao-qa" | xargs -r docker rm -fv
+
+  instalador:
+    name: Instalador do executor e par versionado
+    needs: unidade
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Preparar Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.13.1
+
+      - name: Instalar ferramentas do ensaio
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y age rclone jq shellcheck bubblewrap cron gcc libc6-dev
+
+      - name: ShellCheck dos ensaios
+        run: shellcheck -x tests/servidor/manutencao/instalador-par.sh tests/servidor/manutencao/cron-par-instalador.sh tests/servidor/manutencao/cron-par-laboratorio.sh tests/servidor/manutencao/cron-par-validar.sh
+
+      - name: Testar validador da agenda de laboratório
+        run: node --test tests/servidor/manutencao/cron-par-validar.test.mjs
+
+      - name: Ensaiar instalador, par versionado, backup e restauração remota
+        run: bash tests/servidor/manutencao/instalador-par.sh
+
+      - name: Ensaiar cron par-ativo, backup único e recuperação remota no mesmo candidato
+        run: bash tests/servidor/manutencao/cron-par-instalador.sh
+
+      - name: Derrubar contêineres remanescentes
+        if: always()
+        run: |
+          docker ps -aq --filter "name=frequenciapp-instalador-par" | xargs -r docker rm -fv
+          docker ps -aq --filter "name=frequenciapp-cron-par" | xargs -r docker rm -fv

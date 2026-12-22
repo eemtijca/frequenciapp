@@ -983,6 +983,7 @@ export default function VistaHorarios({
                               <MenuAcoesLinha
                                 rotulo={`Ações da ${aula.ordem}ª aula`}
                                 desabilitado={navegacaoBloqueada}
+                                alinhamento="esquerda"
                                 itens={[
                                   {
                                     chave: "horario",

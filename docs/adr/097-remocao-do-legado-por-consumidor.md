@@ -2,7 +2,7 @@
 
 ## Estado
 
-Proposta. A remoção depende da qualificação de ativação e não foi executada.
+Substituída pela [ADR-100](100-manutencao-minima-em-tres-modulos.md). O módulo Go de manutenção foi removido do repositório; a retirada do legado segue a manutenção mínima em três módulos.
 
 ## Contexto
 
@@ -30,4 +30,3 @@ O programa L1 será dividido em inventário, remoção por consumidor e limpeza 
 ## Referências
 
 - [Strangler Fig](https://martinfowler.com/bliki/StranglerFigApplication.html)
-- [Pesquisa complementar](../../infra/servidor/manutencao/docs/pesquisa-go-refatoracao.md)

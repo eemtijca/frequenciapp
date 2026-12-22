@@ -1,5 +1,6 @@
 // Etapa de migrações: aplica as migrações pendentes pelo migrador do projeto.
 import { acao, avisoEtapa, executarEtapa, falha } from "./contexto.mjs";
+import { ambienteComposeDaInstalacao } from "./docker.mjs";
 
 export const id = "migracoes";
 export const titulo = "Aplica as migrações pendentes";
@@ -31,7 +32,7 @@ export function executar(ctx) {
       "node",
       "./docker/app/migrar.mjs",
     ],
-    { timeout: 1800000 },
+    { timeout: 1800000, env: ambienteComposeDaInstalacao(ctx) },
   );
   const saida = `${resultado.stdout}\n${resultado.stderr}`.trim();
   if (resultado.status !== 0) {

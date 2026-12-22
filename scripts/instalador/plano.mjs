@@ -6,16 +6,18 @@ import { fileURLToPath } from "node:url";
 import { executarPadrao } from "./detectar.mjs";
 import { comandoInstalacao } from "./pacotes.mjs";
 import { SCHEMA_ESTADO, SCHEMA_SAIDA, aviso, erroObjeto, codigoSaida } from "./json.mjs";
-import { lerEstadoAtualizador } from "./estado.mjs";
 import { redigirObjeto } from "./redigir.mjs";
 import { validarConfiguracaoEstatica } from "./validacao.mjs";
-import { sobRaiz } from "./passos/contexto.mjs";
+import { resolverProxy } from "./configuracao-proxy.mjs";
+import { resolverListaProxy, verificarPortasProxy } from "./passos/preflight.mjs";
+import { caminhosOperacao, sobRaiz } from "./passos/contexto.mjs";
 import {
   CAMINHO_CRON,
   iniciadorCron,
   metadadosCronValidos,
   observarCron,
 } from "./passos/cron-host.mjs";
+import { formatoConfigurado } from "./formato-backup.mjs";
 
 export const VERSAO_INSTALADOR = "1.0.0";
 export const DOCUMENTACAO = "docs/instalador.md";
@@ -420,6 +422,33 @@ export function montarPlano(opcoes) {
     }
   }
 
+  let proxy;
+  let portas;
+  if (!validacao.bloqueios.some((item) => item.avisoCodigo === "A_PROXY_INVALIDO")) {
+    const pedido = resolverProxy(configuracao);
+    const raizTeste = opcoes.modoTeste && process.env.INSTALADOR_RAIZ;
+    const lerRaizTeste = raizTeste && path.resolve(raizTeste) !== "/";
+    if (!erros.length && (opcoes.sondagemProxy || lerRaizTeste)) {
+      try {
+        const caminhos =
+          opcoes.sondagemProxy?.caminhos ??
+          (lerRaizTeste ? caminhosOperacao(raizTeste, configuracao, true) : undefined);
+        const ctx = { ...opcoes.sondagemProxy, caminhos, configuracao, deteccao, estadoResultado };
+        proxy = resolverListaProxy(ctx, pedido);
+        if (opcoes.sondagemProxy) {
+          portas = verificarPortasProxy(ctx, { estadoPresente: estadoResultado.presente, proxy });
+          avisos.push(...portas.avisos);
+        }
+      } catch (erro) {
+        const objeto = erroObjeto(erro);
+        erros.push(objeto);
+        errosPreflight.push(objeto);
+      }
+    } else {
+      proxy = pedido;
+    }
+  }
+
   if (estadoResultado.presente) {
     avisos.push(
       aviso(
@@ -443,6 +472,8 @@ export function montarPlano(opcoes) {
     etapaPacotes(auditoria, bloqueio),
     etapaDocker(deteccao?.docker, bloqueio),
   ];
+  if (proxy) etapas[0].detalhes.proxy = proxy;
+  if (portas) etapas[0].detalhes.portasOcupadas = portas.ocupadas;
   return montarDocumento({
     comando: "planejar",
     configuracao,
@@ -471,52 +502,22 @@ function resumoEstado(estadoResultado) {
   return { presente: true, ...estadoResultado.estado };
 }
 
-function commitDaTag(executar, diretorio, tag) {
-  if (!diretorio || !tag) return "";
-  const resultado = executar(
-    "git",
-    ["-C", diretorio, "rev-parse", "--verify", `refs/tags/${tag}^{commit}`],
-    { timeout: 15000 },
-  );
-  return resultado.status === 0 ? String(resultado.stdout).trim() : "";
-}
-
-function canalDoAtualizador(informado) {
-  if (!informado) return "";
-  if (informado.modo === "release" || informado.modo === "main") return informado.modo;
-  if (/^v\d+\.\d+\.\d+$/.test(informado.ref)) return "release";
-  if (informado.ref) return "main";
-  return "";
-}
-
-function resumoCanal(estadoResultado, estadoAtualizador, configuracao, executar) {
+function resumoCanal(estadoResultado, configuracao) {
   const estado = estadoResultado?.estado ?? null;
   const preferido = {
     canal: estado?.canal ?? configuracao?.canal ?? "release",
     tag: estado?.tag ?? configuracao?.tag ?? "",
   };
-  let instalado;
-  if (estadoAtualizador?.estado) {
-    instalado = {
-      canal: canalDoAtualizador(estadoAtualizador.estado),
-      tag: estadoAtualizador.estado.ref,
-      commit: estadoAtualizador.estado.commit,
-      imagem: estadoAtualizador.estado.imagem,
-      digest: estado?.digest ?? "",
-      atualizadoEm: estadoAtualizador.estado.atualizadoEm,
-    };
-  } else if (estado) {
-    instalado = {
-      canal: estado.canal,
-      tag: estado.tag,
-      commit: estado.commit,
-      imagem: estado.imagem,
-      digest: estado.digest,
-      atualizadoEm: estado.atualizadoEm,
-    };
-  } else {
-    instalado = null;
-  }
+  const instalado = estado
+    ? {
+        canal: estado.canal,
+        tag: estado.tag,
+        commit: estado.commit,
+        imagem: estado.imagem,
+        digest: estado.digest,
+        atualizadoEm: estado.atualizadoEm,
+      }
+    : null;
   let divergente = false;
   if (estado && instalado) {
     if (instalado.canal && preferido.canal !== instalado.canal) divergente = true;
@@ -529,55 +530,30 @@ function resumoCanal(estadoResultado, estadoAtualizador, configuracao, executar)
     ) {
       divergente = true;
     }
-    if (
-      estadoAtualizador?.estado &&
-      estado.commit &&
-      estadoAtualizador.estado.commit &&
-      estado.commit !== estadoAtualizador.estado.commit
-    ) {
-      divergente = true;
-    }
-    if (!estadoAtualizador?.estado && preferido.tag) {
-      const appDir = estado.origem?.diretorioFonte ?? configuracao?.diretorioFonte ?? "";
-      const commit = commitDaTag(executar, appDir, preferido.tag);
-      if (commit && estado.commit && commit !== estado.commit) divergente = true;
-    }
   }
   return { preferido, instalado, divergente };
 }
 
-function registrarCanal(verificacoes, erros, avisos, canalInfo, estadoAtualizador) {
-  if (estadoAtualizador?.erro) {
-    registrar(verificacoes, erros, avisos, {
-      ...verificacao("canal_atualizador", "Estado do atualizador", "aviso", {
-        codigo: "A_ESTADO_ATUALIZADOR",
-        mensagem: estadoAtualizador.erro,
-        dica: "Confira /var/lib/frequenciapp/estado.json.",
-        comando: null,
-        documentacao: `${DOCUMENTACAO}#estado-durável`,
-      }),
-    });
-  }
-  const emExecucao = canalInfo.instalado?.canal || canalInfo.preferido.canal;
+function registrarCanal(verificacoes, erros, avisos, canalInfo) {
   if (canalInfo.divergente) {
     registrar(verificacoes, erros, avisos, {
       ...verificacao("canal", "Canal de atualização", "aviso", {
         codigo: "A_CANAL_DIVERGENTE",
-        mensagem: "A preferência de canal diverge da instalação em execução.",
-        dica: "Aplique a preferência com canal definir --aplicar ou revise o estado.",
-        comando: "sudo ./instalar.sh canal mostrar --json",
-        documentacao: `${DOCUMENTACAO}#troca-de-canal`,
+        mensagem: "A preferência de canal diverge da instalação registrada.",
+        dica: "Reaplique a configuração com o canal desejado antes de atualizar.",
+        comando: null,
+        documentacao: `${DOCUMENTACAO}#canal-release-e-main`,
       }),
     });
     return;
   }
-  if (emExecucao === "main") {
+  if ((canalInfo.instalado?.canal || canalInfo.preferido.canal) === "main") {
     registrar(verificacoes, erros, avisos, {
       ...verificacao("canal", "Canal de atualização", "aviso", {
         codigo: "A_CANAL_MAIN",
         mensagem: "A instalação está no canal main e é considerada instável.",
         dica: "Migre para uma tag estável quando houver release compatível.",
-        comando: "sudo ./instalar.sh canal definir release --tag vX.Y.Z --planejar",
+        comando: null,
         documentacao: `${DOCUMENTACAO}#canal-release-e-main`,
       }),
     });
@@ -837,24 +813,55 @@ export function lerDisco(raiz = "/") {
 }
 
 export function lerBackup(raiz = "/", agora = agoraPadrao()) {
-  const caminho = path.join(raiz, "var/lib/frequenciapp/ultimo-backup.json");
+  const diretorio = path.join(raiz, "var/lib/frequenciapp");
+  const marcador = path.join(diretorio, "formato-backup.json");
+  let formato = "legado";
+  try {
+    const info = fs.lstatSync(marcador, { throwIfNoEntry: false });
+    if (info) {
+      formato =
+        info.isFile() && info.size <= LIMITE_BACKUP
+          ? formatoConfigurado(diretorio)
+          : "inconclusivo";
+    }
+  } catch {
+    formato = "inconclusivo";
+  }
+  if (formato !== "legado") {
+    return {
+      formato,
+      presente: null,
+      caminho: marcador,
+      valido: null,
+      idadeDias: null,
+      arquivo: null,
+    };
+  }
+  const caminho = path.join(diretorio, "ultimo-backup.json");
   let informacao;
   try {
     informacao = fs.lstatSync(caminho);
   } catch {
-    return { presente: false, caminho, valido: false, idadeDias: null, arquivo: null };
+    return {
+      formato,
+      presente: false,
+      caminho,
+      valido: false,
+      idadeDias: null,
+      arquivo: null,
+    };
   }
   if (informacao.isSymbolicLink() || !informacao.isFile() || informacao.size > LIMITE_BACKUP) {
-    return { presente: true, caminho, valido: false, idadeDias: null, arquivo: null };
+    return { formato, presente: true, caminho, valido: false, idadeDias: null, arquivo: null };
   }
   let dados;
   try {
     dados = JSON.parse(fs.readFileSync(caminho, "utf8"));
   } catch {
-    return { presente: true, caminho, valido: false, idadeDias: null, arquivo: null };
+    return { formato, presente: true, caminho, valido: false, idadeDias: null, arquivo: null };
   }
   if (!dados || typeof dados !== "object" || Array.isArray(dados)) {
-    return { presente: true, caminho, valido: false, idadeDias: null, arquivo: null };
+    return { formato, presente: true, caminho, valido: false, idadeDias: null, arquivo: null };
   }
   const bruto = dados.verificadoEm ?? dados.criadoEm ?? dados.em ?? dados.data ?? null;
   const instante = typeof bruto === "string" ? Date.parse(bruto) : Number.NaN;
@@ -865,6 +872,7 @@ export function lerBackup(raiz = "/", agora = agoraPadrao()) {
       : null;
   const valido = Number.isFinite(instante);
   return {
+    formato,
     presente: true,
     caminho,
     valido,
@@ -875,6 +883,24 @@ export function lerBackup(raiz = "/", agora = agoraPadrao()) {
 
 function verificarBackup(estadoPresente, raiz, agora) {
   const backup = lerBackup(raiz, agora);
+  if (backup.formato === "go" || backup.formato === "inconclusivo") {
+    const go = backup.formato === "go";
+    return {
+      backup,
+      estado: "aviso",
+      codigo: go ? "A_BACKUP_GO" : "A_BACKUP_INVALIDO",
+      mensagem: go
+        ? "O inventário do backup Go não foi consultado pelo instalador."
+        : "Não foi possível identificar o formato do backup.",
+      dica: go
+        ? "Consulte o par ativo e verifique o conjunto esperado."
+        : "Confira o marcador de formato do backup.",
+      comando: go
+        ? "sudo /opt/frequenciapp-executor/atual/frequenciapp-manutencao situacao --json"
+        : null,
+      documentacao: `${DOCUMENTACAO}#backup`,
+    };
+  }
   if (!backup.presente) {
     if (!estadoPresente) {
       return {
@@ -889,8 +915,8 @@ function verificarBackup(estadoPresente, raiz, agora) {
       estado: "aviso",
       codigo: "A_BACKUP_AUSENTE",
       mensagem: "Nenhum backup confirmado foi encontrado.",
-      dica: "Execute o backup inicial e confira o recibo.",
-      comando: "sudo ./instalar.sh backup --sim",
+      dica: "Preserve o acervo histórico e consulte o procedimento de restauração histórica.",
+      comando: null,
       documentacao: `${DOCUMENTACAO}#backup`,
     };
   }
@@ -912,14 +938,14 @@ function verificarBackup(estadoPresente, raiz, agora) {
       codigo: "A_BACKUP_ANTIGO",
       mensagem: `O último backup confirmado tem ${backup.idadeDias} dias.`,
       dica: "Confira a agenda de backup e o recibo mais recente.",
-      comando: "sudo ./instalar.sh backup --sim",
+      comando: null,
       documentacao: `${DOCUMENTACAO}#backup`,
     };
   }
   return {
     backup,
     estado: "ok",
-    mensagem: "O último backup confirmado está recente.",
+    mensagem: "O último backup histórico confirmado está recente.",
     comando: null,
   };
 }
@@ -956,12 +982,6 @@ function proximosLeitura(estadoResultado, erros, comando) {
     if (codigo === "E_BACKUP") {
       return ["Confira rclone, cliente PostgreSQL e backup em docs/instalador.md"];
     }
-    if (codigo === "E_DROPBOX") {
-      return ["Confira o token e o perfil Dropbox em docs/instalador.md"];
-    }
-    if (codigo === "E_CONTROLADOR") {
-      return ["Revise o journal e os pins antes de reagir ao controlador"];
-    }
     if (codigo === "E_SAUDE") {
       return comando === "situacao"
         ? ["sudo ./instalar.sh diagnosticar --json"]
@@ -989,8 +1009,7 @@ export function montarSituacao(opcoes) {
   const verificacoes = [];
   const erros = [];
   const avisos = [...(deteccao?.avisos ?? []), ...(estadoResultado.avisos ?? [])];
-  const estadoAtualizador = lerEstadoAtualizador({ raiz });
-  const canalInfo = resumoCanal(estadoResultado, estadoAtualizador, configuracao, executar);
+  const canalInfo = resumoCanal(estadoResultado, configuracao);
 
   if (estadoResultado.erro) {
     registrar(verificacoes, erros, avisos, {
@@ -1042,7 +1061,7 @@ export function montarSituacao(opcoes) {
       }),
     });
   }
-  registrarCanal(verificacoes, erros, avisos, canalInfo, estadoAtualizador);
+  registrarCanal(verificacoes, erros, avisos, canalInfo);
   const app = identificarAplicacao(coleta.containers);
   const banco = identificarBanco(coleta.containers);
   let saude = { estado: "aviso", codigo: "A_SEM_APLICACAO", mensagem: "Não verificada." };
@@ -1067,16 +1086,6 @@ export function montarSituacao(opcoes) {
       ),
     });
   }
-
-  const controlador = verificarControlador(estadoResultado);
-  registrar(verificacoes, erros, avisos, {
-    ...verificacao(
-      "controlador",
-      "Controlador",
-      controlador.estado,
-      controlador.estado === "ok" ? { mensagem: controlador.mensagem } : controlador,
-    ),
-  });
 
   const timers = lerTimers(executar, comandoExiste);
   if (!timers.disponivel) {
@@ -1150,7 +1159,6 @@ export function montarSituacao(opcoes) {
 
   const detalhes = {
     estado: resumoEstado(estadoResultado),
-    atualizador: estadoAtualizador.estado,
     canal: canalInfo,
     docker: resumoDocker(deteccao),
     containers: coleta.containers,
@@ -1458,36 +1466,6 @@ function verificarRelogio(configuracao, executar, comandoExiste) {
   };
 }
 
-function verificarControlador(estadoResultado) {
-  const controlador = estadoResultado?.estado?.controlador;
-  if (!controlador?.adotado) {
-    return { estado: "ok", mensagem: "O controlador não foi adotado.", comando: null };
-  }
-  if (controlador.readocaoPendente) {
-    return {
-      estado: "falha",
-      codigo: "E_CONTROLADOR",
-      mensagem: "O controlador exige readoção depois da troca de canal.",
-      dica: "Revise o journal e os pins antes de reativar o controlador.",
-      comando: "sudo ./instalar.sh aplicar --perfil controlador --sim",
-      documentacao: `${DOCUMENTACAO}#controlador`,
-    };
-  }
-  if (!controlador.migradorSha256) {
-    return {
-      estado: "aviso",
-      codigo: "A_CONTROLADOR",
-      mensagem: "O controlador está adotado sem hash do migrador registrado.",
-      dica: "Confira o marcador do controlador e o estado da instalação.",
-      comando: null,
-      documentacao: `${DOCUMENTACAO}#controlador`,
-    };
-  }
-  return { estado: "ok", mensagem: "O controlador está adotado e estável.", comando: null };
-}
-
-const FERRAMENTAS_POSTGRES = ["psql", "pg_dump", "pg_restore"];
-
 function verificarMigracoes(app, executar) {
   if (!app) {
     return {
@@ -1671,44 +1649,6 @@ function lerCron(ctx) {
   };
 }
 
-function verificarFerramentasPostgres(configuracao, executar, comandoExiste) {
-  if (configuracao?.modoBackup !== "url") return null;
-  const versoes = {};
-  const problemas = [];
-  for (const nome of FERRAMENTAS_POSTGRES) {
-    if (typeof comandoExiste !== "function" || !comandoExiste(nome)) {
-      problemas.push(`${nome} ausente`);
-      continue;
-    }
-    const resultado = executar(nome, ["--version"], { timeout: 10000 });
-    const texto = `${resultado.stdout ?? ""}\n${resultado.stderr ?? ""}`;
-    const combinacao = /(\d+)\.(\d+)/.exec(texto);
-    if (resultado.status !== 0 || !combinacao) {
-      problemas.push(`${nome} sem versão reconhecida`);
-      continue;
-    }
-    const versao = `${combinacao[1]}.${combinacao[2]}`;
-    versoes[nome] = versao;
-    if (Number(combinacao[1]) < 17) problemas.push(`${nome} ${versao} abaixo de 17`);
-  }
-  if (problemas.length) {
-    return {
-      estado: "falha",
-      codigo: "E_BACKUP",
-      mensagem: `Ferramentas do modo URL com problema: ${problemas.join("; ")}.`,
-      dica: "Instale o cliente PostgreSQL 17 e repita o diagnóstico.",
-      comando: "psql --version",
-      documentacao: `${DOCUMENTACAO}#auditoria-de-pacotes`,
-      detalhes: { modo: "url", versoes, problemas },
-    };
-  }
-  return {
-    estado: "ok",
-    mensagem: "psql, pg_dump e pg_restore 17 estão disponíveis.",
-    detalhes: { modo: "url", versoes, problemas: [] },
-  };
-}
-
 function verificarRclone(configuracao, comandoExiste) {
   const destino = configuracao?.destino || process.env.BACKUP_REMOTO || "";
   const caminho = configuracao?.configRclone || process.env.BACKUP_RCLONE_CONFIG || "";
@@ -1770,116 +1710,6 @@ function verificarRclone(configuracao, comandoExiste) {
   };
 }
 
-function verificarDropbox(configuracao) {
-  const caminho = configuracao?.configDropbox || process.env.BACKUP_DROPBOX_CONFIG || "";
-  const perfil = configuracao?.perfil;
-  const perfilDropbox = perfil === "dropbox" || perfil === "completo";
-  if (!caminho && !perfilDropbox) return null;
-  const dados = {
-    configurado: Boolean(caminho),
-    perfil,
-    adotado: perfilDropbox,
-    caminho,
-    presente: false,
-    modo: null,
-    seguro: false,
-    comToken: Boolean(configuracao?.arquivoTokenDropbox),
-  };
-  const problemas = [];
-  const avisos = [];
-  if (!caminho) {
-    problemas.push("configuração Dropbox ausente");
-  } else {
-    try {
-      const informacao = fs.lstatSync(caminho);
-      dados.presente = true;
-      if (informacao.isSymbolicLink() || (!informacao.isFile() && !informacao.isDirectory())) {
-        problemas.push("configuração Dropbox não é arquivo ou diretório");
-      } else {
-        dados.modo = (informacao.mode & 0o777).toString(8).padStart(3, "0");
-        dados.seguro = (informacao.mode & 0o077) === 0;
-      }
-    } catch {
-      problemas.push("configuração Dropbox não encontrada");
-    }
-  }
-  const token = configuracao?.arquivoTokenDropbox;
-  if (token) {
-    try {
-      const informacao = fs.lstatSync(token);
-      if (informacao.isSymbolicLink() || !informacao.isFile()) {
-        problemas.push("arquivo de token Dropbox inválido");
-      } else if ((informacao.mode & 0o077) !== 0) {
-        avisos.push("A_DROPBOX_PERMISSAO");
-      }
-    } catch {
-      problemas.push("arquivo de token Dropbox não encontrado");
-    }
-  } else if (perfilDropbox) {
-    avisos.push("A_DROPBOX_TOKEN");
-  }
-  if (problemas.length) {
-    return {
-      estado: "falha",
-      codigo: "E_DROPBOX",
-      mensagem: `Configuração Dropbox com problema: ${problemas.join("; ")}.`,
-      dica: "Confira o caminho, o token e o perfil Dropbox.",
-      comando: null,
-      documentacao: `${DOCUMENTACAO}#perfis`,
-      detalhes: dados,
-    };
-  }
-  if (!perfilDropbox) {
-    return {
-      estado: "aviso",
-      codigo: "A_DROPBOX_ADOCAO",
-      mensagem: "Há configuração Dropbox sem o perfil Dropbox adotado.",
-      dica: "Use --perfil dropbox ou --perfil completo, ou remova a configuração.",
-      comando: null,
-      documentacao: `${DOCUMENTACAO}#perfis`,
-      detalhes: dados,
-    };
-  }
-  if (!dados.seguro) {
-    return {
-      estado: "aviso",
-      codigo: "A_DROPBOX_PERMISSAO",
-      mensagem: "A configuração Dropbox tem permissão mais ampla que 600.",
-      dica: "Ajuste o modo do arquivo para 600.",
-      comando: null,
-      documentacao: `${DOCUMENTACAO}#segurança`,
-      detalhes: dados,
-    };
-  }
-  if (avisos.includes("A_DROPBOX_PERMISSAO")) {
-    return {
-      estado: "aviso",
-      codigo: "A_DROPBOX_PERMISSAO",
-      mensagem: "O arquivo de token Dropbox tem permissão mais ampla que 600.",
-      dica: "Ajuste o modo do arquivo para 600.",
-      comando: null,
-      documentacao: `${DOCUMENTACAO}#segurança`,
-      detalhes: dados,
-    };
-  }
-  if (avisos.includes("A_DROPBOX_TOKEN")) {
-    return {
-      estado: "aviso",
-      codigo: "A_DROPBOX_TOKEN",
-      mensagem: "O perfil Dropbox não informa arquivo de token.",
-      dica: "Informe --arquivo-token-dropbox ou confira a configuração.",
-      comando: null,
-      documentacao: `${DOCUMENTACAO}#flags`,
-      detalhes: dados,
-    };
-  }
-  return {
-    estado: "ok",
-    mensagem: "O perfil Dropbox está adotado com configuração presente.",
-    detalhes: dados,
-  };
-}
-
 // Monta o diagnóstico somente leitura de dependências, rede, banco e backup.
 export function montarDiagnostico(opcoes) {
   const deteccao = opcoes.deteccao;
@@ -1893,8 +1723,7 @@ export function montarDiagnostico(opcoes) {
   const verificacoes = [];
   const erros = [];
   const avisos = [...(deteccao?.avisos ?? []), ...(estadoResultado.avisos ?? [])];
-  const estadoAtualizador = lerEstadoAtualizador({ raiz });
-  const canalInfo = resumoCanal(estadoResultado, estadoAtualizador, configuracao, executar);
+  const canalInfo = resumoCanal(estadoResultado, configuracao);
 
   if (deteccao?.tier === 3) {
     registrar(verificacoes, erros, avisos, {
@@ -1919,20 +1748,6 @@ export function montarDiagnostico(opcoes) {
       pacotes.estado === "ok" ? { mensagem: pacotes.mensagem } : pacotes,
     ),
   });
-
-  const ferramentasPostgres = verificarFerramentasPostgres(configuracao, executar, comandoExiste);
-  if (ferramentasPostgres) {
-    registrar(verificacoes, erros, avisos, {
-      ...verificacao(
-        "ferramentas-postgres",
-        "Ferramentas PostgreSQL do modo URL",
-        ferramentasPostgres.estado,
-        ferramentasPostgres.estado === "ok"
-          ? { mensagem: ferramentasPostgres.mensagem }
-          : ferramentasPostgres,
-      ),
-    });
-  }
 
   const docker = verificarDocker(deteccao);
   registrar(verificacoes, erros, avisos, {
@@ -2009,7 +1824,7 @@ export function montarDiagnostico(opcoes) {
     }
   }
 
-  registrarCanal(verificacoes, erros, avisos, canalInfo, estadoAtualizador);
+  registrarCanal(verificacoes, erros, avisos, canalInfo);
 
   if (estadoResultado.erro) {
     registrar(verificacoes, erros, avisos, {
@@ -2138,16 +1953,6 @@ export function montarDiagnostico(opcoes) {
   });
   registrar(verificacoes, erros, avisos, apparmor);
 
-  const controlador = verificarControlador(estadoResultado);
-  registrar(verificacoes, erros, avisos, {
-    ...verificacao(
-      "controlador",
-      "Controlador",
-      controlador.estado,
-      controlador.estado === "ok" ? { mensagem: controlador.mensagem } : controlador,
-    ),
-  });
-
   const backup = verificarBackup(estadoResultado.presente, raiz, agora);
   registrar(verificacoes, erros, avisos, {
     ...verificacao(
@@ -2166,18 +1971,6 @@ export function montarDiagnostico(opcoes) {
         "Configuração do rclone",
         rclone.estado,
         rclone.estado === "ok" ? { mensagem: rclone.mensagem } : rclone,
-      ),
-    });
-  }
-
-  const dropbox = verificarDropbox(configuracao);
-  if (dropbox) {
-    registrar(verificacoes, erros, avisos, {
-      ...verificacao(
-        "dropbox",
-        "Adoção do Dropbox",
-        dropbox.estado,
-        dropbox.estado === "ok" ? { mensagem: dropbox.mensagem } : dropbox,
       ),
     });
   }
@@ -2318,7 +2111,6 @@ export function montarDiagnostico(opcoes) {
 
   const detalhes = {
     estado: resumoEstado(estadoResultado),
-    atualizador: estadoAtualizador.estado,
     canal: canalInfo,
     docker: resumoDocker(deteccao),
     containers: coleta.containers,
@@ -2329,12 +2121,7 @@ export function montarDiagnostico(opcoes) {
     journal,
     cron,
     agendador,
-    ferramentasPostgres: ferramentasPostgres?.detalhes ?? {
-      modo: configuracao?.modoBackup ?? "compose",
-      verificavel: false,
-    },
     configuracaoRclone: rclone?.detalhes ?? null,
-    adocaoDropbox: dropbox?.detalhes ?? null,
     backup: backup.backup,
     disco,
     memoria: { totalBytes: memoriaTotal },

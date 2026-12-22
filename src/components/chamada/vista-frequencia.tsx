@@ -1548,7 +1548,7 @@ export default function VistaFrequencia({
   return (
     <Box>
       {!nav.resumo && mostrarSituacao && !chamadaNaoIniciada && (
-        <SeloDoCabecalho visao="chamada">
+        <SeloDoCabecalho visao="chamada" compacto={null}>
           <PilulaCabecalho
             tom={sujo ? "aviso" : "presente"}
             titulo={tituloEstado}

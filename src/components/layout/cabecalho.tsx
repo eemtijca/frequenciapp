@@ -115,7 +115,9 @@ export function SeloDoCabecalho({
   return (
     <>
       {amplo ? createPortal(children, amplo) : null}
-      {alvoCompacto ? createPortal(compacto ?? children, alvoCompacto) : null}
+      {alvoCompacto
+        ? createPortal(compacto === undefined ? children : compacto, alvoCompacto)
+        : null}
     </>
   );
 }

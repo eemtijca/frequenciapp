@@ -16,9 +16,9 @@ import {
 } from "./contexto.mjs";
 import { contemSegredo } from "../redigir.mjs";
 import { resolverProxy } from "../configuracao-proxy.mjs";
-import { lerFusoHost } from "./agendador.mjs";
+import { resolverProxyDoAmbiente } from "../../servidor/proxy-compose.mjs";
+import { estagioCronDeclarado } from "./agendador.mjs";
 import { CHAVE_MIGRACOES_AUTO, politicaMigracoesAuto } from "../../servidor/ambiente-seguro.mjs";
-import { inicializarFormato } from "../../servidor/backup-compat.mjs";
 
 export const id = "ambiente";
 export const titulo = "Gera app.env e ops.env com segredos e permissões corretas";
@@ -26,7 +26,7 @@ export const limiteSegundos = 300;
 
 const FORMATO_METRICAS_TOKEN = /^[A-Za-z0-9_-]{32,200}$/;
 
-function textoExistente(caminho, rotulo) {
+export function lerTextoRotinas(caminho, rotulo) {
   try {
     const info = fs.lstatSync(caminho);
     if (info.isSymbolicLink() || !info.isFile()) {
@@ -46,9 +46,7 @@ function valor(mapa, chave, padrao) {
   return atual && atual.trim() ? atual : padrao;
 }
 
-export function rotinasPrevistas(ctx) {
-  const textoApp = textoExistente(ctx.caminhos.appEnv, "app.env");
-  const textoOps = textoExistente(ctx.caminhos.opsEnv, "ops.env");
+export function seletoresDasRotinas(textoApp, textoOps, configuracao = {}) {
   const app = lerEnv(textoApp).mapa;
   const ops = lerEnv(textoOps).mapa;
   const chaves = [
@@ -86,7 +84,7 @@ export function rotinasPrevistas(ctx) {
       }
     }
   }
-  const config = ctx.configuracao ?? {};
+  const config = configuracao ?? {};
   const seletor = (chave, campo, padrao = "true") =>
     config[campo] ??
     (app.get(chave) === "false" || ops.get(chave) === "false"
@@ -102,14 +100,46 @@ export function rotinasPrevistas(ctx) {
   };
 }
 
+export function rotinasPrevistas(ctx) {
+  const textoApp = lerTextoRotinas(ctx.caminhos.appEnv, "app.env");
+  const textoOps = lerTextoRotinas(ctx.caminhos.opsEnv, "ops.env");
+  return seletoresDasRotinas(textoApp, textoOps, ctx.configuracao ?? {});
+}
+
+export function validarModoProxyPersistido(ctx) {
+  if (!ctx.estadoResultado?.presente && !fs.existsSync(ctx.caminhos.identidade)) return;
+  const texto = lerTextoRotinas(ctx.caminhos.opsEnv, "ops.env");
+  if (!texto) return;
+  const desejado = resolverProxy(ctx.configuracao);
+  let atual;
+  try {
+    atual = resolverProxyDoAmbiente(Object.fromEntries(lerEnv(texto).mapa));
+  } catch (erro) {
+    throw falha("E_VALIDACAO", erro.message, {
+      documentacao: "docs/auto-hospedagem.md#proxy-do-host",
+    });
+  }
+  if (
+    atual.modo !== desejado.modo ||
+    atual.porta !== desejado.porta ||
+    (atual.modo === "sistema" && atual.tipo !== desejado.tipo)
+  ) {
+    throw falha("E_VALIDACAO", "A escolha diverge do proxy registrado em ops.env.", {
+      dica: "Aplique com a configuração registrada. A troca de borda exige operação separada.",
+      documentacao: "docs/auto-hospedagem.md#proxy-do-host",
+    });
+  }
+}
+
 // Impede que a retomada descarte uma seleção de proxy ainda não persistida.
 export function validarProxySemAmbiente(ctx) {
-  const ops = lerEnv(textoExistente(ctx.caminhos.opsEnv, "ops.env")).mapa;
+  const ops = lerEnv(lerTextoRotinas(ctx.caminhos.opsEnv, "ops.env")).mapa;
   const { ambiente } = resolverProxy(ctx.configuracao);
   for (const [chave, desejado] of Object.entries(ambiente)) {
-    if (ops.get(chave) !== desejado) {
+    const atual = ops.get(chave) ?? { PROXY_MODO: "container", PROXY_HOST_PORTA: "" }[chave];
+    if (atual !== desejado) {
       throw falha("E_VALIDACAO", "A seleção do proxy exige reconciliar o ambiente.", {
-        dica: "Retome com --desde-etapa ambiente para persistir a configuração de TLS.",
+        dica: "Retome com --desde-etapa ambiente para persistir a configuração do proxy.",
         documentacao: "docs/instalador.md#retomada",
       });
     }
@@ -117,8 +147,8 @@ export function validarProxySemAmbiente(ctx) {
 }
 
 export function validarRotinasSemAmbiente(ctx) {
-  const app = lerEnv(textoExistente(ctx.caminhos.appEnv, "app.env")).mapa;
-  const ops = lerEnv(textoExistente(ctx.caminhos.opsEnv, "ops.env")).mapa;
+  const app = lerEnv(lerTextoRotinas(ctx.caminhos.appEnv, "app.env")).mapa;
+  const ops = lerEnv(lerTextoRotinas(ctx.caminhos.opsEnv, "ops.env")).mapa;
   const previsto = rotinasPrevistas(ctx);
   for (const [chave, campo] of [
     ["AGENDA_NOTIFICACOES", "notificacoes"],
@@ -211,8 +241,9 @@ function prepararSenha(ctx, email, arquivoInformado, rotulo, chave) {
 
 export function executar(ctx) {
   const configuracao = ctx.configuracao;
-  const appExistente = textoExistente(ctx.caminhos.appEnv, "app.env");
-  const opsExistente = textoExistente(ctx.caminhos.opsEnv, "ops.env");
+  const estagioCron = estagioCronDeclarado(ctx);
+  const appExistente = lerTextoRotinas(ctx.caminhos.appEnv, "app.env");
+  const opsExistente = lerTextoRotinas(ctx.caminhos.opsEnv, "ops.env");
   const migracoesAuto = politicaMigracoesAuto(appExistente, opsExistente);
   const appAtual = lerEnv(appExistente).mapa;
   const opsAtual = lerEnv(opsExistente).mapa;
@@ -259,15 +290,15 @@ export function executar(ctx) {
     ["POSTGRES_PASSWORD", senhaBanco],
     ["POSTGRES_DB", postgresBanco],
     // O Compose resolve as conexões internas; o host não recebe uma conexão paralela.
-    ["DATABASE_URL", ["controlador", "completo"].includes(configuracao.perfil) ? "" : bancoUrl],
-    ["DIRECT_URL", ["controlador", "completo"].includes(configuracao.perfil) ? "" : bancoUrl],
+    ["DATABASE_URL", bancoUrl],
+    ["DIRECT_URL", bancoUrl],
     ["AUTH_SECRET", authSecret],
     ["CRON_SECRET", cronSecret],
     ["METRICAS_TOKEN", metricasToken],
     ["COMMIT_SHA", commit],
     ["TZ_APP", configuracao.fuso],
     ["PERMITIR_HTTP", "false"],
-    ["MIGRAR_NA_PARTIDA", "true"],
+    ["MIGRAR_NA_PARTIDA", estagioCron === "final" ? "false" : "true"],
     ["AGENDA_URL", "http://127.0.0.1:3000"],
     ["AGENDA_TIMEOUT", "300"],
     ["AGENDA_NOTIFICACOES", String(rotinas.notificacoes)],
@@ -288,7 +319,6 @@ export function executar(ctx) {
     }
   }
 
-  const dominio = configuracao.dominio;
   const fingerprintGpg = (
     process.env.BACKUP_GPG_FINGERPRINT ||
     configuracao.destinatarioGpg ||
@@ -312,7 +342,9 @@ export function executar(ctx) {
     ["PROXY_HTTPS_PORTA", portaHttps],
     ["OBSERVABILIDADE_HABILITADA", observabilidadeHabilitada],
     ["PROMETHEUS_PORTA", prometheusPorta],
-    ["CERTBOT_CERTS_DIR", `${ctx.caminhos.appDir}/infra/servidor/nginx/certificados`],
+    ...(proxy.modo === "container"
+      ? [["CERTBOT_CERTS_DIR", `${ctx.caminhos.appDir}/infra/servidor/nginx/certificados`]]
+      : []),
     ["APP_DIR", ctx.caminhos.appDir],
     ["APP_ENV_FILE", ctx.caminhos.appEnv],
     ["OPS_ENV_FILE", ctx.caminhos.opsEnv],
@@ -328,7 +360,6 @@ export function executar(ctx) {
     ["COMPOSE_PROJECT_NAME", ctx.caminhos.projetoCompose],
     ["APP_IMAGEM", imagemAplicacao(configuracao)],
     ["APP_IMAGEM_BACKUP", "frequenciapp-backup:local"],
-    ["BACKUP_MODO", configuracao.modoBackup],
     ["BACKUP_CRIPTOGRAFIA", configuracao.criptografia],
     ["BACKUP_GPG_DESTINATARIO", fingerprintGpg],
     ["BACKUP_GPG_FINGERPRINT", fingerprintGpg],
@@ -337,34 +368,19 @@ export function executar(ctx) {
       process.env.BACKUP_GPG_CHAVE_PUBLICA ||
         path.join(ctx.caminhos.configDir, "backup-publica.asc"),
     ],
-    ["GPG_BASE_CURTA", "/tmp"],
     ["BACKUP_AGE_DESTINATARIOS", configuracao.destinatariosAge || ""],
     ["BACKUP_AGE_DESTINATARIOS_SHA256", ""],
-    ["BACKUP_CATALOGO_PERSISTENTE", "true"],
     [
       "BACKUP_RCLONE_CONFIG",
       configuracao.configRclone || path.join(ctx.caminhos.configDir, "rclone.conf"),
     ],
     ["BACKUP_REMOTO", configuracao.destino || ""],
-    ["BACKUP_VERIFICAR_REMOTO", "true"],
-    ["BACKUP_RETER_DIAS", String(configuracao.retencaoDias)],
-    ["BACKUP_RETER_MINIMO", String(configuracao.retencaoMinimo)],
-    ["BACKUP_RETER_REMOTO", "false"],
-    ["BACKUP_ESPACO_MINIMO_MB", "512"],
-    ["BACKUP_INCLUIR_AMBIENTE", "true"],
-    ["BACKUP_AMBIENTE_ARQUIVO", ctx.caminhos.appEnv],
     ["BACKUP_PLANILHAS_HABILITADO", String(rotinas.backupPlanilhas)],
     ["ATUALIZAR_HABILITADO", "false"],
     ["ATUALIZAR_MODO", "auto"],
     ["ATUALIZAR_REF", "origin/main"],
-    ["ATUALIZAR_REMOTO", "origin"],
-    ["ATUALIZAR_BACKUP_ANTES", "true"],
     ["ATUALIZAR_PERMITIR_MIGRACOES", "false"],
     [CHAVE_MIGRACOES_AUTO, String(migracoesAuto)],
-    ["ATUALIZAR_VERIFICAR_IMAGEM", "true"],
-    ["ATUALIZAR_SAUDE_URL", `https://${dominio}/api/saude`],
-    ["ATUALIZAR_TIMEOUT_SAUDE", "180"],
-    ["ATUALIZAR_ESPACO_MINIMO_MB", "2048"],
     ["AGENDA_HABILITADA", String(rotinas.agenda)],
     ["AGENDA_NOTIFICACOES", String(rotinas.notificacoes)],
     ["AGENDA_PLANILHAS", String(rotinas.planilhas)],
@@ -378,14 +394,6 @@ export function executar(ctx) {
     ["CERTBOT_RENOVAR_HORARIO", valor(opsAtual, "CERTBOT_RENOVAR_HORARIO", "15 2 * * *")],
     ["TZ_APP", configuracao.fuso],
   ]);
-  if (["controlador", "completo"].includes(configuracao.perfil)) {
-    // O cron consome a observação, nunca o fuso desejado como se fosse prova.
-    const fuso = lerFusoHost(ctx);
-    opsDesejado.set(
-      "CRON_FUSO_SISTEMA",
-      fuso.verificado && /^[a-zA-Z0-9_+/-]+$/.test(fuso.host) ? fuso.host : "",
-    );
-  }
   if (configuracao.criptografia === "age" && configuracao.destinatariosAge) {
     const arquivo = configuracao.destinatariosAge;
     if (!fs.existsSync(arquivo)) {
@@ -442,10 +450,6 @@ export function executar(ctx) {
       ),
     );
   }
-  // O inicializador já entrega posse e modo duráveis ao dono do diretório
-  // de estado; nenhum ajuste posterior de proprietário pode enfraquecê-los.
-  inicializarFormato(ctx.caminhos.estadoDir);
-
   const chavesConfig = [
     "perfil",
     "canal",
@@ -455,6 +459,8 @@ export function executar(ctx) {
     "imagem",
     "imagemDigest",
     "proxy",
+    "proxyModo",
+    "proxyHostPorta",
     "tls",
     "dominio",
     "emailAcme",
@@ -465,17 +471,11 @@ export function executar(ctx) {
     "arquivoGoogle",
     "pularContas",
     "seed",
-    "modoBackup",
     "criptografia",
     "destinatarioGpg",
     "destinatariosAge",
     "configRclone",
-    "configDropbox",
-    "arquivoTokenDropbox",
-    "operadorControlador",
     "destino",
-    "retencaoDias",
-    "retencaoMinimo",
     "agendaHabilitada",
     "agendaNotificacoes",
     "agendaPlanilhas",

@@ -2,7 +2,7 @@
 
 ## Estado
 
-Implementada para revisão. Os nomes dos pacotes foram encurtados em R2a e R3.
+Substituída pela [ADR-100](100-manutencao-minima-em-tres-modulos.md). O módulo Go de manutenção foi removido do repositório.
 
 ## Contexto
 
@@ -48,4 +48,3 @@ Os PRs de renomeação precisam atualizar imports, testes e documentação. O te
 
 - [Package names](https://go.dev/blog/package-names)
 - [Go Test Comments](https://go.dev/wiki/TestComments)
-- [Pesquisa complementar](../../infra/servidor/manutencao/docs/pesquisa-go-refatoracao.md)

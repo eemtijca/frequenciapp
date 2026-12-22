@@ -1,9 +1,0 @@
-[Unit]
-Description=Lab socket service
-Requires=lab-socket.socket
-After=lab-socket.socket
-[Service]
-Type=oneshot
-User=labguard
-Group=labguard
-ExecStart=/usr/local/bin/labhelper socket

@@ -81,11 +81,11 @@ describe("ajuda e versão", () => {
     assert.equal(resultado.status, 0);
     assert.match(resultado.stdout, /planejar/);
     assert.match(resultado.stdout, /esquema/);
-    assert.match(resultado.stdout, /atualizar/);
-    assert.match(resultado.stdout, /backup/);
-    assert.match(resultado.stdout, /restaurar/);
+    assert.match(resultado.stdout, /executor/);
+    assert.match(resultado.stdout, /agendador/);
     assert.match(resultado.stdout, /desinstalar/);
     assert.match(resultado.stdout, /--nao-interativo/);
+    assert.doesNotMatch(resultado.stdout, /atualizar\s|restaurar\s|canal mostrar|canal definir/);
     for (const flag of [
       "--agenda-habilitada",
       "--agenda-notificacoes",
@@ -165,8 +165,10 @@ describe("esquema", () => {
     for (const definicao of ["versao", "etapa", "acao", "erro", "aviso"]) {
       assert.equal(esquema.$defs[definicao].additionalProperties, false, definicao);
     }
-    assert.ok(esquema.properties.comando.enum.includes("canal mostrar"));
+    assert.ok(esquema.properties.comando.enum.includes("agendador"));
     assert.ok(esquema.properties.comando.enum.includes("esquema"));
+    assert.equal(esquema.properties.comando.enum.includes("canal mostrar"), false);
+    assert.equal(esquema.properties.comando.enum.includes("atualizar"), false);
   });
 });
 
@@ -246,7 +248,7 @@ describe("planejar", () => {
     const config = path.join(diretorio, "instalador.json");
     fs.writeFileSync(
       config,
-      JSON.stringify({ perfil: "controlador", canal: "release", tag: "v1.0.0" }),
+      JSON.stringify({ perfil: "simples", canal: "release", tag: "v1.0.0" }),
       "utf8",
     );
     const documento = lerJson(
@@ -260,8 +262,6 @@ describe("planejar", () => {
         "--tag",
         "",
         "--permitir-instavel",
-        "--operador-controlador",
-        "operador",
         "--dominio",
         "frequencia.teste",
         "--email-acme",
@@ -272,7 +272,7 @@ describe("planejar", () => {
         "A".repeat(40),
       ]),
     );
-    assert.equal(documento.perfil, "controlador");
+    assert.equal(documento.perfil, "simples");
     assert.equal(documento.canal, "main");
     assert.equal(documento.tag, "");
   });
@@ -367,9 +367,15 @@ describe("planejar", () => {
     const diretorio = temporario();
     const config = path.join(diretorio, "instalador.json");
     const log = path.join(diretorio, "instalador.log");
-    const ambiente = { ...process.env, INSTALADOR_LOCK_DIR: path.join(diretorio, "trava") };
+    fs.mkdirSync(path.join(diretorio, "etc"));
+    fs.writeFileSync(path.join(diretorio, "etc/os-release"), "ID=ubuntu\nVERSION_ID=26.04\n");
+    const ambiente = {
+      INSTALADOR_RAIZ: diretorio,
+      INSTALADOR_LOCK_DIR: path.join(diretorio, "trava"),
+    };
     const comuns = [
       "--json",
+      "--modo-teste",
       "--perfil",
       "simples",
       "--canal",
@@ -485,33 +491,25 @@ describe("comandos de operação e uso incorreto", () => {
     assert.equal(documento.codigo, "E_USO");
   });
 
-  it("recusa os comandos de operação sem a confirmação exigida", () => {
-    for (const comando of ["atualizar", "backup", "restaurar"]) {
+  it("recusa comandos retirados e perfis legados com E_USO", () => {
+    for (const comando of ["atualizar", "backup", "restaurar", "canal"]) {
       const resultado = executar([comando, "--json"]);
       assert.equal(resultado.status, 2, comando);
       const documento = JSON.parse(resultado.stdout);
       assert.equal(documento.codigo, "E_USO", comando);
       assert.equal(documento.ok, false, comando);
     }
+    for (const perfil of ["controlador", "dropbox", "completo"]) {
+      const resultado = executar(["planejar", "--json", "--perfil", perfil]);
+      assert.equal(resultado.status, 2, perfil);
+      const documento = JSON.parse(resultado.stdout);
+      assert.equal(documento.codigo, "E_USO", perfil);
+    }
     const desinstalar = executar(["desinstalar", "--json", "--remover-dados"]);
     assert.equal(desinstalar.status, 2);
     const documentoDesinstalar = JSON.parse(desinstalar.stdout);
     assert.equal(documentoDesinstalar.codigo, "E_USO");
     assert.equal(documentoDesinstalar.ok, false);
-    for (const argumentos of [
-      ["canal", "--json"],
-      ["canal", "definir", "release", "--json"],
-    ]) {
-      const resultado = executar(argumentos);
-      assert.equal(resultado.status, 2, argumentos.join(" "));
-      const documento = JSON.parse(resultado.stdout);
-      assert.equal(documento.codigo, "E_USO", argumentos.join(" "));
-    }
-    const mostrar = executar(["canal", "mostrar", "--json"]);
-    assert.equal(mostrar.status, 7);
-    const documentoMostrar = JSON.parse(mostrar.stdout);
-    assert.equal(documentoMostrar.codigo, "E_VALIDACAO");
-    assert.equal(documentoMostrar.ok, false);
   });
 
   it("recusa comando desconhecido", () => {
@@ -593,7 +591,6 @@ describe("situacao e diagnosticar", () => {
       digest: "",
       migradorSha256: null,
       etapas: [],
-      controlador: { adotado: false, migradorSha256: null, readocaoPendente: false },
       backup: { ultimoRecibo: null, verificadoEm: null },
       origem: {
         repositorio: "https://github.com/eemtijca/frequenciapp",

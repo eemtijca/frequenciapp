@@ -42,7 +42,20 @@ const tela = (
     liberadoresIniciais={[]}
     seriesIniciais={[{ id: "serie-1", nome: "1º ano", ordem: 1 }]}
     turmasIniciais={turmas}
-    alunosIniciais={[]}
+    alunosIniciais={
+      parametros.has("alunos-chamada")
+        ? [
+            {
+              id: "aluno-0",
+              nome: "Aluno Chamada",
+              turmaId: "turma-0",
+              turmaOriginalId: "turma-0",
+              ordem: 1,
+              ativo: true,
+            },
+          ]
+        : []
+    }
     frequenciasIniciais={
       parametros.has("historico-com-frequencia")
         ? [

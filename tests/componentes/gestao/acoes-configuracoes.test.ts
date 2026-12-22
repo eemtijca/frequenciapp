@@ -2229,6 +2229,43 @@ it("mantém o aviso de cadastro acima do rodapé sem bloquear a revisão", async
   }
 });
 
+it.each([320, 390])(
+  "mantém a marca inteira no cabeçalho da Chamada móvel com rascunho em %i px",
+  async (largura) => {
+    const page = await novaPagina(largura);
+    try {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.route("**/api/**", (rota) => {
+        const { pathname } = new URL(rota.request().url());
+        if (pathname === "/api/configuracoes/completo") return rota.fulfill({ json: completo });
+        if (pathname === "/api/frequencias" && rota.request().method() === "GET") {
+          return rota.fulfill({ json: { frequencias: [] } });
+        }
+        return rota.fulfill({ status: 503, json: { error: "Indisponível no teste" } });
+      });
+      await page.goto(`${url}?visao=chamada&alunos-chamada`);
+      const aluno = page.getByRole("button", { name: /^Aluno Chamada:.*marcar falta/ });
+      await aluno.waitFor();
+      await aluno.click();
+      await verificarTela(
+        page.getByRole("button", { name: "Descartar", exact: true }),
+      ).toBeVisible();
+      const marca = page.getByRole("banner").getByText("FrequenciApp", { exact: true });
+      const medidas = await marca.evaluate((elemento) => ({
+        scrollWidth: elemento.scrollWidth,
+        clientWidth: elemento.clientWidth,
+      }));
+      expect(medidas.scrollWidth).toBeLessThanOrEqual(medidas.clientWidth);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(largura);
+      await verificarTela(
+        page.getByRole("banner").getByRole("button", { name: "Atualizar tela" }),
+      ).toBeVisible();
+    } finally {
+      await page.close();
+    }
+  },
+);
+
 async function abrirAlmoco(page: Page) {
   await selecionarCategoriaConfiguracoes(page, "Horários", "Almoço");
   await page

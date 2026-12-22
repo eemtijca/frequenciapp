@@ -33,7 +33,6 @@ Manter o processamento no `after()` e na agenda deixaria a API sujeita a trabalh
 - O Redis entra na rede interna, sem porta pública, com AOF, `noeviction` e senha.
 - O worker precisa de saúde, métricas, encerramento gracioso e limites de memória.
 - A VPS precisa incluir `compose.fila.yml` e a variável `REDIS_PASSWORD`.
-- O perfil controlador trata a fila como mudança de topologia e exige readoção revisada.
 - O Redis não entra no backup do banco. A recuperação é reconstruir a fila a partir do PostgreSQL.
 - A fila de planilhas mantém a semântica de escrita incerta e não repete `sem_confirmacao`.
 - A fila genérica começa com indicadores e preparação mensal. Novos tipos exigem catálogo, payload, handler e teste.

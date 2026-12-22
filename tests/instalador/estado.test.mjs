@@ -1,18 +1,22 @@
 // Testa o estado durável: schema, modo 600, escrita atômica, corrupção e trava.
 import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, describe, it } from "node:test";
 import {
+  adquirirTravaInstalador,
   caminhoEstado,
+  caminhoTrava,
   estadoInicial,
-  executarSobTrava,
-  gravarArquivoComTrava,
+  gravarArquivoAtomico,
   gravarEstado,
   lerEstado,
 } from "../../scripts/instalador/estado.mjs";
 import { ErroInstalador } from "../../scripts/instalador/json.mjs";
+import { caminhosOperacao } from "../../scripts/instalador/passos/contexto.mjs";
 
 const DIRETORIOS = [];
 
@@ -48,11 +52,7 @@ describe("estado inicial e leitura", () => {
     assert.equal(estado.canal, "release");
     assert.equal(estado.tag, "v1.0.0");
     assert.equal(estado.instaladoEm, "2026-11-11T12:00:00Z");
-    assert.deepEqual(estado.controlador, {
-      adotado: false,
-      migradorSha256: null,
-      readocaoPendente: false,
-    });
+    assert.equal("controlador" in estado, false);
     assert.deepEqual(estado.backup, { ultimoRecibo: null, verificadoEm: null });
     assert.equal(estado.origem.diretorioFonte, "/opt/frequenciapp");
   });
@@ -63,6 +63,29 @@ describe("estado inicial e leitura", () => {
     assert.equal(resultado.presente, false);
     assert.equal(resultado.estado, null);
     assert.deepEqual(resultado.avisos, []);
+  });
+
+  it("lê e remove o campo inerte de controlador em estado anterior", () => {
+    const diretorio = temporario();
+    const caminho = path.join(diretorio, "var/lib/frequenciapp/instalacao.json");
+    const estado = estadoInicial({
+      configuracao: { perfil: "simples", canal: "release", tag: "v1.0.0" },
+      agora: "2026-11-11T12:00:00Z",
+    });
+    fs.mkdirSync(path.dirname(caminho), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(
+      caminho,
+      JSON.stringify({
+        ...estado,
+        controlador: { adotado: false, migradorSha256: null, readocaoPendente: false },
+      }),
+      { mode: 0o600 },
+    );
+    const lido = lerEstado({ caminho });
+    assert.equal(lido.presente, true);
+    assert.equal("controlador" in lido.estado, false);
+    gravarEstado(lido.estado, { caminho });
+    assert.equal("controlador" in JSON.parse(fs.readFileSync(caminho, "utf8")), false);
   });
 
   it("resolve o caminho dentro da raiz de teste", () => {
@@ -110,6 +133,26 @@ describe("escrita atômica", () => {
       fs.renameSync = original;
     }
     assert.deepEqual(fs.readdirSync(path.dirname(caminho)), []);
+  });
+
+  it("propaga erro de sincronização no modo estrito e tolera no modo padrão", (t) => {
+    const diretorio = temporario();
+    const original = fs.fsyncSync;
+    t.mock.method(fs, "fsyncSync", (descritor) => {
+      const info = fs.fstatSync(descritor);
+      if (info.isDirectory()) {
+        throw Object.assign(new Error("falha sintética de fsync"), { code: "EINVAL" });
+      }
+      return original(descritor);
+    });
+    assert.throws(
+      () =>
+        gravarArquivoAtomico(path.join(diretorio, "estrito.json"), "{}\n", {
+          sincronizacaoEstrita: true,
+        }),
+      /falha sintética de fsync/,
+    );
+    assert.doesNotThrow(() => gravarArquivoAtomico(path.join(diretorio, "padrao.json"), "{}\n"));
   });
 
   it("avisa quando o estado tem permissão mais ampla que 600", () => {
@@ -175,72 +218,119 @@ describe("estado corrompido e segredo", () => {
 });
 
 describe("trava local", () => {
-  it("executa o comando sob flock com espera de 30 segundos", () => {
-    const diretorio = temporario();
-    const trava = path.join(diretorio, "trava/instalador.lock");
-    const chamadas = [];
-    const resultado = executarSobTrava(trava, "comando", ["--teste"], {
-      executar: (comando, argumentos, opcoes) => {
-        chamadas.push({ comando, argumentos, opcoes });
-        return { status: 0, stdout: "", stderr: "", erro: null };
-      },
+  it("mantém a trava de produção única e permite seletor apenas em raiz sintética", (t) => {
+    const raiz = temporario();
+    const anterior = process.env.INSTALADOR_LOCK_DIR;
+    const selecionada = path.join(raiz, "trava");
+    process.env.INSTALADOR_LOCK_DIR = selecionada;
+    t.after(() => {
+      if (anterior === undefined) delete process.env.INSTALADOR_LOCK_DIR;
+      else process.env.INSTALADOR_LOCK_DIR = anterior;
     });
-    assert.equal(resultado.status, 0);
-    assert.equal(chamadas.length, 1);
-    assert.equal(chamadas[0].comando, "flock");
-    assert.deepEqual(chamadas[0].argumentos.slice(0, 5), ["-w", "30", "-x", trava, "comando"]);
-    assert.equal(fs.statSync(path.dirname(trava)).mode & 0o777, 0o700);
-    assert.equal(fs.statSync(trava).mode & 0o777, 0o600);
+    assert.equal(caminhoTrava("/"), "/run/frequenciapp-instalador/instalador.lock");
+    assert.equal(caminhoTrava(raiz), path.join(selecionada, "instalador.lock"));
   });
 
-  it("grava arquivo pela trava sem colocar o conteúdo em argv", () => {
-    const diretorio = temporario();
-    const trava = path.join(diretorio, "trava/instalador.lock");
-    const destino = path.join(diretorio, "config.json");
-    const chamadas = [];
-    gravarArquivoComTrava(trava, destino, '{"perfil":"simples"}\n', {
-      sobrescrever: false,
-      executar: (comando, argumentos, opcoes) => {
-        chamadas.push({ comando, argumentos, opcoes });
-        return { status: 0, stdout: "", stderr: "", erro: null };
-      },
+  it("retém a mesma trava física do instalador até o fim da operação", () => {
+    const raiz = temporario();
+    const anterior = process.env.INSTALADOR_LOCK_DIR;
+    delete process.env.INSTALADOR_LOCK_DIR;
+    let trava;
+    try {
+      const caminhos = caminhosOperacao(raiz);
+      const arquivo = caminhoTrava(raiz);
+      trava = adquirirTravaInstalador({ raiz, caminhos }, {});
+      const info = fs.statSync(arquivo);
+      assert.equal(info.mode & 0o777, 0o600);
+      assert.equal(fs.existsSync(caminhos.lockDir), false);
+      assert.equal(spawnSync("flock", ["-n", arquivo, "true"]).status, 1);
+      trava.liberar();
+      trava = null;
+      assert.equal(spawnSync("flock", ["-n", arquivo, "true"]).status, 0);
+      assert.equal(fs.statSync(arquivo).ino, info.ino);
+    } finally {
+      trava?.liberar();
+      if (anterior !== undefined) process.env.INSTALADOR_LOCK_DIR = anterior;
+    }
+  });
+
+  it("recusa diretório ou arquivo de trava incompatível sem corrigir metadados", () => {
+    const raiz = temporario();
+    const anterior = process.env.INSTALADOR_LOCK_DIR;
+    const diretorio = path.join(raiz, "trava");
+    process.env.INSTALADOR_LOCK_DIR = diretorio;
+    try {
+      const ctx = { raiz, caminhos: caminhosOperacao(raiz) };
+      fs.mkdirSync(diretorio, { mode: 0o700 });
+      fs.chmodSync(diretorio, 0o770);
+      const antesDiretorio = fs.statSync(diretorio);
+      assert.throws(
+        () => adquirirTravaInstalador(ctx, {}),
+        /diretório da trava do instalador não está sob custódia privada/,
+      );
+      assert.equal(fs.statSync(diretorio).mode, antesDiretorio.mode);
+      assert.equal(fs.statSync(diretorio).ino, antesDiretorio.ino);
+
+      fs.chmodSync(diretorio, 0o700);
+      const arquivo = path.join(diretorio, "instalador.lock");
+      fs.writeFileSync(arquivo, "trava sintética\n", { mode: 0o600 });
+      fs.chmodSync(arquivo, 0o644);
+      const antesArquivo = fs.statSync(arquivo);
+      assert.throws(() => adquirirTravaInstalador(ctx, {}), /modo 0600/);
+      assert.equal(fs.statSync(arquivo).mode, antesArquivo.mode);
+      assert.equal(fs.statSync(arquivo).ino, antesArquivo.ino);
+      assert.equal(fs.readFileSync(arquivo, "utf8"), "trava sintética\n");
+    } finally {
+      if (anterior === undefined) delete process.env.INSTALADOR_LOCK_DIR;
+      else process.env.INSTALADOR_LOCK_DIR = anterior;
+    }
+  });
+
+  it("filho local conserva a trava depois da morte do instalador", async (t) => {
+    const raiz = temporario();
+    const travaDir = path.join(raiz, "trava-instalador");
+    const marcador = path.join(raiz, "filho-ativo");
+    const script = path.join(raiz, "filho.mjs");
+    const estadoUrl = new URL("../../scripts/instalador/estado.mjs", import.meta.url).href;
+    const contextoUrl = new URL("../../scripts/instalador/passos/contexto.mjs", import.meta.url)
+      .href;
+    fs.writeFileSync(
+      script,
+      `import { spawnSync } from "node:child_process";
+import { adquirirTravaInstalador } from ${JSON.stringify(estadoUrl)};
+import { caminhosOperacao } from ${JSON.stringify(contextoUrl)};
+const [raiz, marcador] = process.argv.slice(2);
+const ctx = {
+  raiz,
+  caminhos: caminhosOperacao(raiz),
+  executar: (comando, args, opcoes = {}) => spawnSync(comando, args, { encoding: "utf8", ...opcoes }),
+};
+const trava = adquirirTravaInstalador(ctx, {});
+ctx.executar("sh", ["-c", \`printf ativo > "\${marcador}"; sleep 3\`], { timeout: 10000 });
+trava.liberar();
+`,
+    );
+    const filho = spawn(process.execPath, [script, raiz, marcador], {
+      env: { ...process.env, INSTALADOR_LOCK_DIR: travaDir },
+      stdio: "ignore",
     });
-    assert.equal(chamadas[0].comando, "flock");
-    assert.equal(chamadas[0].opcoes.input, '{"perfil":"simples"}\n');
-    assert.equal(
-      chamadas[0].argumentos.some((argumento) => argumento.includes("perfil")),
-      false,
-    );
-  });
-
-  it("informa o PID detentor quando o arquivo da trava o contém", () => {
-    const diretorio = temporario();
-    const trava = path.join(diretorio, "trava/instalador.lock");
-    fs.mkdirSync(path.dirname(trava), { recursive: true });
-    fs.writeFileSync(trava, "4321\n", { mode: 0o600 });
-    const erro = capturarErro(() =>
-      executarSobTrava(trava, "comando", [], {
-        executar: () => ({ status: 1, stdout: "", stderr: "", erro: null }),
-      }),
-    );
-    assert.equal(erro.codigo, "E_VALIDACAO");
-    assert.match(erro.message, /4321/);
-  });
-
-  it("não falha quando o PID detentor não pode ser lido", () => {
-    const diretorio = temporario();
-    const trava = path.join(diretorio, "trava/instalador.lock");
-    fs.mkdirSync(path.dirname(trava), { recursive: true });
-    fs.writeFileSync(trava, "", { mode: 0o600 });
-    const erro = capturarErro(() =>
-      executarSobTrava(trava, "comando", [], {
-        executar: () => ({ status: 1, stdout: "", stderr: "", erro: null }),
-        lerPid: () => {
-          throw new Error("falha simulada");
-        },
-      }),
-    );
-    assert.equal(erro.codigo, "E_VALIDACAO");
-    assert.doesNotMatch(erro.message, /Processo detentor/);
+    t.after(() => {
+      if (filho.exitCode === null) filho.kill("SIGKILL");
+    });
+    let limite = Date.now() + 3000;
+    while (!fs.existsSync(marcador) && Date.now() < limite) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(fs.existsSync(marcador), true);
+    const trava = path.join(travaDir, "instalador.lock");
+    assert.equal(spawnSync("flock", ["-n", trava, "true"]).status, 1);
+    filho.kill("SIGKILL");
+    await once(filho, "exit");
+    assert.equal(spawnSync("flock", ["-n", trava, "true"]).status, 1);
+    limite = Date.now() + 5000;
+    while (spawnSync("flock", ["-n", trava, "true"]).status !== 0 && Date.now() < limite) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.equal(spawnSync("flock", ["-n", trava, "true"]).status, 0);
   });
 });

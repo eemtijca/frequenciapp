@@ -9,8 +9,16 @@ services:
     entrypoint: ["/bin/sh", "/etc/prometheus/entrypoint.sh"]
     environment:
       METRICAS_TOKEN: ${METRICAS_TOKEN:?Defina METRICAS_TOKEN no app.env}
+      PROXY_MODO: ${PROXY_MODO:-container}
+      PROXY_HTTPS_PORTA: ${PROXY_HTTPS_PORTA:-443}
+      DOMINIO: ${DOMINIO:?Defina DOMINIO no arquivo de ambiente}
     volumes:
-      - ./infra/observabilidade/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - type: bind
+        source: ${PROMETHEUS_CONFIG:-./infra/observabilidade/prometheus/prometheus.yml}
+        target: /etc/prometheus/prometheus.yml
+        read_only: true
+        bind:
+          create_host_path: false
       - ./infra/observabilidade/prometheus/regras.yml:/etc/prometheus/regras.yml:ro
       - ./infra/observabilidade/prometheus/entrypoint.sh:/etc/prometheus/entrypoint.sh:ro
       - prometheus_data:/prometheus
@@ -64,10 +72,8 @@ services:
     pid: host
     command:
       - --path.rootfs=/host
-      - --collector.textfile.directory=/var/lib/node_exporter/textfile
     volumes:
       - /:/host:ro,rslave
-      - ${ESTADO_DIR:-/var/lib/frequenciapp}/metricas:/var/lib/node_exporter/textfile:ro
     networks:
       - interna
     cap_drop:
@@ -88,8 +94,15 @@ services:
     command: ["--config.file=/tmp/blackbox.yml"]
     environment:
       DOMINIO: ${DOMINIO:?Defina DOMINIO no arquivo de ambiente}
+      PROXY_MODO: ${PROXY_MODO:-container}
+      PROXY_HTTPS_PORTA: ${PROXY_HTTPS_PORTA:-443}
     volumes:
-      - ./infra/observabilidade/blackbox/blackbox.yml:/etc/blackbox_exporter/blackbox.yml:ro
+      - type: bind
+        source: ${BLACKBOX_CONFIG_DIR:-./infra/observabilidade/blackbox}
+        target: /etc/blackbox_exporter/config
+        read_only: true
+        bind:
+          create_host_path: false
       - ./infra/observabilidade/blackbox/entrypoint.sh:/etc/blackbox_exporter/entrypoint.sh:ro
     networks:
       - interna

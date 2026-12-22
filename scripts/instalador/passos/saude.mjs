@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { VERSAO_PROJETO } from "../plano.mjs";
 import { acao, avisoEtapa, executarEtapa, falha } from "./contexto.mjs";
+import { ambienteComposeDaInstalacao } from "./docker.mjs";
 
 export const id = "saude";
 export const titulo = "Aguarda /api/saude e confere a versão";
@@ -32,7 +33,7 @@ function consultar(ctx) {
       "-e",
       "fetch('http://127.0.0.1:3000/api/saude').then(async (r) => { const t = await r.text(); process.stdout.write(t); process.exit(r.ok ? 0 : 1); }).catch(() => process.exit(1))",
     ],
-    { timeout: 30000 },
+    { timeout: 30000, env: ambienteComposeDaInstalacao(ctx) },
   );
 }
 

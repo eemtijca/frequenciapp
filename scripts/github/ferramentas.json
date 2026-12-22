@@ -29,15 +29,6 @@
       "destino": "/usr/local/bin/rclone",
       "estado": "pinado"
     },
-    "rclone-legado-teste": {
-      "versao": "1.60.1+dfsg-2+b5",
-      "plataforma": "linux-amd64",
-      "origem": "https://deb.debian.org/debian/pool/main/r/rclone/rclone_1.60.1+dfsg-2+b5_amd64.deb",
-      "checksumFonte": "https://packages.debian.org/bookworm/amd64/rclone/download",
-      "sha256": "703722dcab0c487322690fe68c7f8d6787e54e1ecd1297800d1382687ddbd81a",
-      "destino": "/opt/frequenciapp-test-tools/rclone-legado",
-      "estado": "pinado"
-    },
     "jq-teste": {
       "versao": "1.8.1",
       "plataforma": "linux-amd64",
@@ -216,6 +207,11 @@
       "estado": "pinado"
     },
     {
+      "arquivo": "scripts/instalador/manutencao-executor.mjs",
+      "trecho": "golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52",
+      "estado": "pinado"
+    },
+    {
       "arquivo": "Dockerfile",
       "trecho": "RUN npm install --global corepack@0.36.0 && corepack enable",
       "estado": "pinado"
@@ -233,11 +229,6 @@
     {
       "arquivo": ".github/workflows/servidor.yml",
       "trecho": "rhysd/actionlint:latest@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667",
-      "estado": "pinado"
-    },
-    {
-      "arquivo": ".github/workflows/servidor.yml",
-      "trecho": "koalaman/shellcheck:stable@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d",
       "estado": "pinado"
     },
     {
@@ -272,36 +263,6 @@
     },
     {
       "arquivo": "tests/servidor/caddy-integracao.mjs",
-      "trecho": "node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1",
-      "estado": "pinado"
-    },
-    {
-      "arquivo": ".github/workflows/validar-migracoes-auto.yml",
-      "trecho": "postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994",
-      "estado": "pinado"
-    },
-    {
-      "arquivo": "tests/servidor/ensaio-migracoes-auto.sh",
-      "trecho": "postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994",
-      "estado": "pinado"
-    },
-    {
-      "arquivo": ".github/workflows/testes.yml",
-      "trecho": "postgres:17-bookworm@sha256:665dc7b37ac52a17e298511414c21d23ffa4e6a6ef6225b3e5d59c7afb35e994",
-      "estado": "pinado"
-    },
-    {
-      "arquivo": ".github/workflows/testes.yml",
-      "trecho": "node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1",
-      "estado": "pinado"
-    },
-    {
-      "arquivo": ".github/workflows/validar-migracoes-auto.yml",
-      "trecho": "node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1",
-      "estado": "pinado"
-    },
-    {
-      "arquivo": "tests/servidor/ensaio-migracoes-auto.sh",
       "trecho": "node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1",
       "estado": "pinado"
     },
@@ -346,7 +307,7 @@
       "estado": "pinado"
     },
     {
-      "arquivo": "tests/servidor/controlador/Dockerfile",
+      "arquivo": "tests/instalador/Dockerfile",
       "trecho": "FROM node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1",
       "estado": "pinado"
     },
@@ -426,68 +387,23 @@
       "estado": "pinado"
     },
     {
-      "arquivo": "tests/servidor/controlador/Dockerfile",
+      "arquivo": "tests/instalador/Dockerfile",
       "trecho": "https://downloads.rclone.org/v1.67.0/rclone-v1.67.0-linux-amd64.zip",
       "estado": "pinado"
     },
     {
-      "arquivo": "tests/servidor/controlador/Dockerfile",
+      "arquivo": "tests/instalador/Dockerfile",
       "trecho": "07c23d21a94d70113d949253478e13261c54d14d72023bb14d96a8da5f3e7722",
       "estado": "pinado"
     },
     {
-      "arquivo": "tests/servidor/controlador/Dockerfile",
-      "trecho": "https://deb.debian.org/debian/pool/main/r/rclone/rclone_1.60.1+dfsg-2+b5_amd64.deb",
-      "estado": "pinado"
-    },
-    {
-      "arquivo": "tests/servidor/controlador/Dockerfile",
-      "trecho": "703722dcab0c487322690fe68c7f8d6787e54e1ecd1297800d1382687ddbd81a",
-      "estado": "pinado"
-    },
-    {
-      "arquivo": "tests/servidor/controlador/Dockerfile",
+      "arquivo": "tests/instalador/Dockerfile",
       "trecho": "https://github.com/jqlang/jq/releases/download/jq-1.8.1/jq-linux-amd64",
       "estado": "pinado"
     },
     {
-      "arquivo": "tests/servidor/controlador/Dockerfile",
+      "arquivo": "tests/instalador/Dockerfile",
       "trecho": "020468de7539ce70ef1bceaf7cde2e8c4f2ca6c3afb84642aabc5c97d9fc2a0d",
-      "estado": "pinado"
-    },
-    {
-      "arquivo": "tests/servidor/manutencao-go/ensaiar.sh",
-      "trecho": "compose_url=https://github.com/docker/compose/releases/download/v5.5.1/docker-compose-linux-x86_64",
-      "estado": "pinado"
-    },
-    {
-      "arquivo": "tests/servidor/manutencao-go/ensaiar.sh",
-      "trecho": "compose_sha=db1889184726840f75c4f9c001048430d4f25b3be3cb084d3ddd762bc0aed576",
-      "estado": "pinado"
-    },
-    {
-      "arquivo": "tests/servidor/manutencao-go/ensaiar.sh",
-      "trecho": "pg_digest=73bedc9eaa0121b92b9b26bb52e5141b3f6f37479c7ef913c0160455763ca80a",
-      "estado": "pinado"
-    },
-    {
-      "arquivo": "tests/servidor/manutencao-go/ensaiar.sh",
-      "trecho": "postgresql-17/postgresql-client-17_17.9-1.pgdg24.04+1_amd64.deb",
-      "estado": "pinado"
-    },
-    {
-      "arquivo": "tests/servidor/manutencao-go/ensaiar.sh",
-      "trecho": "646c30a7160394da7d95a96e9efabc56ae57387907fd62b676f487cea02f5fc8",
-      "estado": "pinado"
-    },
-    {
-      "arquivo": "tests/servidor/manutencao-go/ensaiar.sh",
-      "trecho": "postgresql-18/libpq5_18.7-1.pgdg24.04+2_amd64.deb",
-      "estado": "pinado"
-    },
-    {
-      "arquivo": "tests/servidor/manutencao-go/ensaiar.sh",
-      "trecho": "c982d16d81c3dacba5b85797af37c5e6b34a73e20ddbbf41a61098276db53a3d",
       "estado": "pinado"
     }
   ],

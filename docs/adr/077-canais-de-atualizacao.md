@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceita em 2026-11-11. Implementação na tarefa P4.5 do plano mestre.
+Aceita em 2026-11-11. Implementação na tarefa P4.5 do plano mestre. A atualização e a restauração migraram para a CLI `frequenciapp-manutencao`; `atualizar.sh`, `restaurar.sh`, o comando `canal` e o controlador foram retirados.
 
 ## Contexto
 
@@ -10,7 +10,7 @@ O `scripts/servidor/atualizar.sh` já trabalha com os modos `auto`, `release` e 
 
 A troca de canal mexe em quatro coisas ao mesmo tempo: a tag e o commit, a imagem e o digest, as migrações do banco e o perfil do controlador. Uma tag antiga pode não conter as migrações atuais. Um release pode mudar o `migradorSha256` e invalidar os pins do controlador. Um backup anterior é a única forma de voltar o banco depois de uma migração aplicada.
 
-O instalador precisa de um estado que diferencie a preferência de canal da instalação em execução. Também precisa de regras claras para downgrade, compatibilidade, backup e readoção do controlador, sem transformar `--forcar` em autorização universal.
+O instalador precisa de um estado que diferencie a preferência de canal da instalação em execução. Também precisa de regras claras para downgrade, compatibilidade e backup, sem transformar `--forcar` em autorização universal.
 
 ## Decisão
 
@@ -26,7 +26,7 @@ O instalador precisa de um estado que diferencie a preferência de canal da inst
 
 - O estado do instalador fica em `/var/lib/frequenciapp/instalacao.json`, modo 600, sem segredos.
 - O estado grava `canal`, `tag`, `commit`, `imagem`, `digest`, `schema`, `migradorSha256`, `instaladoEm`, `atualizadoEm`, perfil, etapas, controlador e ponteiro de backup.
-- O `estado.json` continua pertencendo ao `atualizar.sh` e registra a última atualização aplicada. O instalador não sobrescreve esse arquivo.
+- O estado de atualização pertence ao journal do executor Go e ao `instalacao.json` do instalador.
 - A preferência de canal pode divergir da instalação em execução. `situacao` mostra a preferência, a versão instalada e a diferença.
 - A escrita do estado é atômica. Estado corrompido ou divergente produz `E_VALIDACAO`, e `--forcar` não o transforma em estado válido.
 
@@ -34,7 +34,7 @@ O instalador precisa de um estado que diferencie a preferência de canal da inst
 
 - `canal mostrar` lê o estado e mostra canal, tag, commit, imagem, digest e pendência do controlador.
 - `canal definir` sem `--aplicar` grava apenas a preferência. Não altera containers, imagem, ambiente ou dados.
-- `canal definir --aplicar` exige backup confirmado, valida a compatibilidade e delega ao `atualizar.sh`. Depois da saúde, atualiza `instalacao.json`, `estado.json` e `ops.env`.
+- A troca efetiva de canal usa o plano e a aplicação da CLI `frequenciapp-manutencao`, com backup verificado, qualificação de migrações e journal. O comando `canal` do instalador foi retirado.
 - A ordem é obrigatória: backup, validação da tag e do digest, validação das migrações, atualização, saúde, estado e controlador.
 - A troca de `main` para `release` é permitida quando a tag contém o commit atual ou é descendente dele.
 - A preferência só é considerada aplicada depois que a atualização e a conferência de saúde terminam com sucesso.
@@ -45,7 +45,7 @@ O instalador precisa de um estado que diferencie a preferência de canal da inst
 - O instalador recusa downgrade com `E_CANAL` e saída 78.
 - A exceção exige `--permitir-downgrade`, backup confirmado, confirmação explícita e compatibilidade de migrações.
 - O instalador recusa a descida quando o release alvo não contém todas as migrações já aplicadas, quando o estado do banco é incerto, quando o backup não foi confirmado, quando o journal do controlador está incerto ou quando a imagem e o digest não são imutáveis.
-- Migração aplicada não é desfeita por downgrade de imagem. A recuperação do banco usa o backup anterior e `restaurar.sh`.
+- Migração aplicada não é desfeita por downgrade de imagem. A recuperação do banco usa o backup anterior e o runbook de restauração em banco scratch. Para conjuntos históricos, vale o procedimento manual de [restauração histórica](../restauracao-legado.md).
 - Se o release alvo não contiver as migrações atuais, a troca espera um release compatível ou exige a restauração do backup anterior.
 - O `--permitir-migracoes` confirma a aplicação de migrações novas, mas não autoriza downgrade nem ignora a ordem das migrações.
 
@@ -55,7 +55,7 @@ O instalador precisa de um estado que diferencie a preferência de canal da inst
 - O estado registra `controlador.adotado`, `controlador.migradorSha256` e `controlador.readocaoPendente`.
 - Quando o `migradorSha256` muda, o marcador do controlador é invalidado, o controlador fica parado e journal e pins são preservados.
 - `situacao` e `diagnosticar` mostram `E_CONTROLADOR` até a readoção.
-- A readoção usa `aplicar --perfil controlador`, depois da revisão do journal, do backup, do novo hash e dos pins.
+- O controlador e a readoção ampla foram retirados; a qualificação de migrações e a conciliação da CLI substituem esse fluxo.
 - O `--forcar` não dispensa a readoção e não ignora journal incerto.
 - O controlador é proteção cooperativa, não barreira contra root, DBA ou acesso direto ao daemon do Docker.
 
@@ -74,7 +74,7 @@ O instalador precisa de um estado que diferencie a preferência de canal da inst
 3. Confirmar que o release contém todas as migrações aplicadas.
 4. Executar `canal definir release --tag vX.Y.Z --aplicar --sim`.
 5. Conferir a saúde, a versão e o estado.
-6. Revisar o controlador e executar a readoção quando o hash tiver mudado.
+6. Revisar o journal, o backup e a qualificação de migrações antes de aplicar a versão nova; o instalador não executa readoção ampla.
 
 ## Alternativas consideradas
 
@@ -96,7 +96,7 @@ Uma imagem antiga sobre um banco migrado pode perder dados ou falhar na iniciali
 
 ### Readoção automática do controlador
 
-O hash do migrador muda por motivo relevante. A readoção automática esconderia a revisão do journal, dos pins e do release alvo. A decisão fica explícita.
+O hash do migrador exige revisão explícita do journal, do backup e do release alvo antes de aplicar a troca. A decisão fica explícita.
 
 ### Um único arquivo de estado
 
@@ -124,7 +124,6 @@ O ambiente é editável e não tem histórico de etapas, hashes e recibos. O est
 ### Negativas e riscos
 
 - A operação exige disciplina de tags, releases e backups.
-- A readoção do controlador é manual e pode atrasar a troca.
 - O backup passa a consumir espaço e tempo antes de cada atualização.
 - A tag pode existir sem release compatível, e a espera por um release novo bloqueia a troca.
 - O estado precisa ser protegido e incluído na rotina de recuperação.

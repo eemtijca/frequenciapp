@@ -2,7 +2,7 @@
 
 ## Estado
 
-Parcialmente implementada. Os ensaios de `compose` já usam `//go:build integration` e rodam em job separado. A movimentação física para `tests/integracao/compose` e o agrupamento dos arquivos `engine_*` ficam para R2c.
+Substituída pela [ADR-100](100-manutencao-minima-em-tres-modulos.md). O módulo Go de manutenção foi removido do repositório.
 
 ## Contexto
 
@@ -31,4 +31,3 @@ O R2b e o R2c precisam inventariar os cenários e preservar a cobertura. O CI ga
 
 - [Build constraints](https://pkg.go.dev/cmd/go#hdr-Build_constraints)
 - [Go Test Comments](https://go.dev/wiki/TestComments)
-- [Pesquisa complementar](../../infra/servidor/manutencao/docs/pesquisa-go-refatoracao.md)

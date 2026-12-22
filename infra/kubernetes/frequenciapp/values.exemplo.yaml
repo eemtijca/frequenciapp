@@ -32,12 +32,6 @@ ingress:
 backup:
   enabled: true
   filesSecret: frequenciapp-backup-arquivos
-  database:
-    enabled: true
-    existingSecret: frequenciapp-backup-banco
-    persistence:
-      enabled: true
-      size: 20Gi
   spreadsheets:
     enabled: true
     existingSecret: frequenciapp-backup-planilhas

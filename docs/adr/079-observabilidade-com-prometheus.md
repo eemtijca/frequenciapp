@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceita.
+Aceita. A idade do backup deixa de ser métrica Prometheus pela ADR-102; a regra de backup atrasado e o coletor de textfile foram retirados.
 
 ## Contexto
 
@@ -45,9 +45,8 @@ A aplicação é um único processo Next.js 16. A auto-hospedagem já usa uma re
 - O p95 é aproximado pelos buckets fixos dos histogramas clássicos.
 - A aplicação continua em processo único. Métricas de múltiplas réplicas exigem alvos adicionais, fora da fase 1.
 - A troca de token exige recriar a aplicação e o Prometheus.
-- Em perfil com controlador adotado, ligar a observabilidade altera a topologia e exige readoção revisada.
 - Configuração e regras novas exigem reiniciar o Prometheus, porque lifecycle e admin API ficam desligados.
-- A fase 1 não cobre host, disco, TLS, certificado, idade do backup nem ServiceMonitor.
+- A fase 1 não cobre host, disco, TLS, certificado nem ServiceMonitor; host, disco, TLS e certificado foram incorporados nas fases seguintes, enquanto a idade do backup foi retirada.
 
 ## Referências
 

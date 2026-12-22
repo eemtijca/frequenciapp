@@ -2,7 +2,7 @@
 
 Guia para executar o FrequenciApp em um servidor Linux próprio, como VPS, servidor dedicado ou máquina on-premises. A aplicação continua sendo um processo Next.js com PostgreSQL 17; o repositório entrega referências de proxy, backup, agenda e atualização que podem ser substituídas.
 
-O contrato portátil e as decisões estão na [ADR-064](adr/064-auto-hospedagem-servidor.md) e na [ADR-065](adr/065-atualizacao-e-recuperacao-verificaveis.md). O backup do banco e a restauração estão em [backup-servidor.md](backup-servidor.md). Para Kubernetes, consultar [kubernetes.md](kubernetes.md).
+O contrato portátil e as decisões estão na [ADR-064](adr/064-auto-hospedagem-servidor.md), na [ADR-065](adr/065-atualizacao-e-recuperacao-verificaveis.md) e na [ADR-100](adr/100-manutencao-minima-em-tres-modulos.md). O backup do banco e a restauração estão em [backup-servidor.md](backup-servidor.md). Para Kubernetes, consultar [kubernetes.md](kubernetes.md).
 
 ## Contrato portátil
 
@@ -28,7 +28,7 @@ Caddy, Nginx, cron, rclone, GPG e age são escolhas de referência. Outra infrae
 
 - Linux com utilitários GNU, Bash 4 ou superior, Docker Engine e Docker Compose v2.24 ou superior. A sobreposição usa `!reset`.
 - `git`, `flock`, `curl`, `openssl`, `gnupg`, `age`, `rclone`, `sha256sum`, `node` e `jq` no host para as rotinas de operação.
-- `pg_restore` 17 e `psql` no host apenas para o modo de backup e restauração por URL. No modo Compose, o cliente roda dentro do contêiner do banco.
+- `pg_restore` 17 e `psql` no host somente para o procedimento manual de [restauração histórica](restauracao-legado.md). O executor Go usa o cliente do contêiner do banco no Compose.
 - Cron compatível com o fuso do daemon. O cronie do RHEL e derivados aceita `CRON_TZ`; o cron do Debian e do Ubuntu não aceita. O instalador confere essa condição.
 - Domínio público com registros DNS adequados, ou IPv4 público roteável com Caddy, e portas 80 e 443 liberadas, para TLS público.
 - Ou nome interno e certificado de uma CA da escola, para TLS interno.
@@ -40,18 +40,11 @@ Sistemas testados: Linux com Docker Compose v2.24 ou superior. O script não sub
 
 O host não precisa de Node nem pnpm para executar a aplicação. A imagem da aplicação contém o runtime e os scripts.
 
-## Instalador e perfis
+## Instalador e perfil simples
 
-O `instalar.sh` é o caminho recomendado para preparar o host. Ele segue o contrato de [instalador.md](instalador.md), com `planejar`, `aplicar`, `situacao`, `diagnosticar`, `atualizar`, `backup`, `restaurar`, `desinstalar` e `canal`.
+O `instalar.sh` é o caminho recomendado para preparar o host. Ele segue o contrato de [instalador.md](instalador.md), com `planejar`, `aplicar`, `situacao`, `diagnosticar`, `desinstalar`, `executor`, `agendador`, `versao` e `esquema`. O único perfil disponível é `simples`, com Docker, nome DNS ou IPv4 público, contas iniciais e cron em `/etc/cron.d/frequenciapp`.
 
-| Perfil        | Requisitos                                                                | Rotinas                                          |
-| ------------- | ------------------------------------------------------------------------- | ------------------------------------------------ |
-| `simples`     | Docker, nome DNS ou IPv4 público e contas iniciais                        | cron em `/etc/cron.d/frequenciapp`               |
-| `controlador` | `--operador-controlador` com conta sem privilégio e identidade já adotada | cron estável em `/etc/cron.d/frequenciapp`       |
-| `dropbox`     | Adoção, token, `rclone.conf` e destino Dropbox iguais à pasta adotada     | cron de transição; backup com verificação nativa |
-| `completo`    | Requisitos do controlador e do Dropbox                                    | cron estável e backup Dropbox                    |
-
-O perfil simples é o padrão. Os demais são opt-in e não podem bloquear o caminho simples. A troca de canal está em [instalador.md](instalador.md#canal-release-e-main). O controlador e a readoção estão em [controlador-manutencao.md](controlador-manutencao.md). O Dropbox, o token e a retenção estão em [dropbox-retencao.md](dropbox-retencao.md).
+O instalador pode gerar o cron final já na instalação limpa: publica primeiro o par versionado do executor Go, produz e confere o primeiro backup, e depois grava a agenda com `backup` e `atualizar automatico`. A atualização automática começa desligada na configuração do par. O gerenciamento posterior do banco usa a CLI `frequenciapp-manutencao`, descrita em [manutencao/README.md](../manutencao/README.md).
 
 ## Arquivos de referência
 
@@ -59,6 +52,7 @@ O perfil simples é o padrão. Os demais são opt-in e não podem bloquear o cam
 compose.servidor.yml
 compose.servidor-caddy.yml
 compose.servidor-nginx.yml
+compose.servidor-proxy-host.yml
 compose.observabilidade.yml
 infra/servidor/
   Caddyfile
@@ -91,15 +85,11 @@ scripts/servidor/
   identidade.sh
   identidade.mjs
   agenda.sh
-  backup-banco.sh
   backup-planilhas.sh
-  restaurar.sh
-  atualizar.sh
   renovar-certificado.sh
-  instalar-rotinas.sh
 ```
 
-A aplicação e o banco ficam sem portas publicadas. Apenas o proxy publica 80 e 443. Com a observabilidade ligada, a ponte do painel publica 9090 somente no loopback do host, pelas redes `interna` e `painel`, sem `publica`. O Prometheus, o node exporter, o blackbox exporter e o Alertmanager não publicam porta alguma, e nenhum outro serviço entra na rede `painel`.
+O banco não publica portas em nenhum modo. No padrão `container`, a aplicação também não publica portas e apenas o proxy publica as portas públicas. No modo `sistema`, a aplicação publica apenas no loopback, para o proxy do host. Com a observabilidade ligada, a ponte do painel publica 9090 somente no loopback, pelas redes `interna` e `painel`, sem `publica`. Nenhum outro serviço entra em `painel`.
 
 ## Preparar o servidor
 
@@ -135,6 +125,7 @@ Os arquivos de ambiente não entram no Git. O `app.env` contém `AUTH_SECRET`, c
 | `POSTGRES_USER`     | não         | Usuário do Compose                                                |
 | `POSTGRES_PASSWORD` | não         | Senha do Compose, apenas desenvolvimento                          |
 | `POSTGRES_DB`       | não         | Banco do Compose                                                  |
+| `POSTGRES_IMAGEM`   | não         | Pino da imagem do banco do Compose; padrão `postgres:17-alpine`   |
 | `MIGRAR_NA_PARTIDA` | não         | `true` no Compose, `false` em migração separada                   |
 | `COMMIT_SHA`        | não         | Revisão exibida em `/api/saude`                                   |
 | `METRICAS_TOKEN`    | não         | Token da coleta Prometheus; sem ele, `/api/metricas` responde 404 |
@@ -164,6 +155,8 @@ Com `COMPOSE_ARQUIVOS` definida, a lista é autoritativa. Com `OBSERVABILIDADE_H
 | Variável            | Padrão                                | Uso                                 |
 | ------------------- | ------------------------------------- | ----------------------------------- |
 | `PROXY_TIPO`        | `caddy`                               | `caddy` ou `nginx`                  |
+| `PROXY_MODO`        | `container`                           | `container` ou `sistema`            |
+| `PROXY_HOST_PORTA`  | sem padrão                            | Porta de loopback, só em `sistema`  |
 | `TLS_MODO`          | `acme`                                | `acme` ou `interno`                 |
 | `DOMINIO`           | vazio                                 | Nome público, interno ou IPv4       |
 | `ACME_EMAIL`        | vazio                                 | Contato da autoridade certificadora |
@@ -183,12 +176,12 @@ Com `COMPOSE_ARQUIVOS` definida, a lista é autoritativa. Com `OBSERVABILIDADE_H
 | `COMPOSE_ARQUIVOS`                  | arquivos de referência                 | Lista separada por `:`. Com a observabilidade ligada, incluir o overlay. |
 | `SERVIDOR_SERVICO_APP`              | `app`                                  | Serviço da aplicação                                                     |
 | `SERVIDOR_SERVICO_DB`               | `db`                                   | Serviço do banco                                                         |
-| `SERVIDOR_SERVICO_PROXY`            | `caddy` ou `nginx`                     | Serviço do proxy                                                         |
+| `SERVIDOR_SERVICO_PROXY`            | `caddy` ou `nginx`                     | Serviço do proxy, só no modo `container`                                 |
 | `SERVIDOR_SERVICO_BACKUP_PLANILHAS` | `backup-planilhas`                     | Serviço opcional de backup de planilhas                                  |
 
 ### Backup e atualização
 
-A lista completa está em [backup-servidor.md](backup-servidor.md) e em `infra/servidor/servidor.env.example`.
+A lista de referência está em `infra/servidor/servidor.env.example`; o executor Go usa o `manutencao.json` descrito em [manutencao/README.md](../manutencao/README.md).
 
 ## Subir com Caddy
 
@@ -295,21 +288,110 @@ As duas pilhas:
 - mantêm HSTS e CSP vindos da aplicação;
 - usam logs com rotação do Docker.
 
-Não execute Caddy e Nginx ao mesmo tempo. `PROXY_TIPO` escolhe uma sobreposição.
+Não publique Caddy e Nginx em contêiner nas mesmas portas. No modo `container`, `PROXY_TIPO` escolhe uma sobreposição. No modo `sistema`, o tipo identifica o proxy externo à pilha.
+
+## Proxy do host
+
+O modo `sistema` usa um Caddy ou Nginx operado fora do Compose, no mesmo host Linux. É uma escolha explícita e independe do perfil de instalação. O instalador apenas observa as escutas: um proxy reconhecido pode motivar uma recomendação; porta ocupada por terceiro, mais de um candidato ou dono não confirmado bloqueia o uso conflitante. O instalador não comprova a autoridade sobre o domínio, não altera a configuração do proxy nativo, não inicia o serviço e não agenda sua renovação. A ausência ou queda do proxy não seleciona outro modo.
+
+Para planejar com Nginx do host, por exemplo, somar as opções de proxy às demais flags da instalação:
+
+```bash
+./instalar.sh planejar --dominio frequencia.example.org \
+  --proxy nginx --proxy-modo sistema --proxy-host-porta 18080
+```
+
+Escolher uma porta TCP livre, distinta das portas públicas e da do painel. `18080` serve apenas de exemplo. Para configuração manual, declarar as escolhas no `ops.env`:
+
+```dotenv
+DOMINIO=frequencia.example.org
+PROXY_TIPO=nginx
+PROXY_MODO=sistema
+PROXY_HOST_PORTA=18080
+```
+
+Em `COMPOSE_ARQUIVOS` explícita, usar `compose.yml:compose.servidor.yml:compose.servidor-proxy-host.yml` nessa ordem, seguida dos overlays opcionais já usados. Não incluir `compose.servidor-caddy.yml` nem `compose.servidor-nginx.yml`. Sem lista explícita, o lançador escolhe a mesma base pelo modo. A sobreposição publica somente `127.0.0.1:PROXY_HOST_PORTA` para `app:3000`; não conecta o proxy do host às redes Docker. O instalador e `scripts/servidor/compose.sh up` exigem Docker Engine local 28 ou superior antes de subir. A prévia e `config --quiet` não atestam a versão nem o daemon. Não encaminhe a porta do app no firewall, proxy adicional ou CDN.
+
+O instalador também fixa o daemon local na [instalação limpa com cron final](instalador.md#instalação-limpa-com-cron-final), inclusive com proxy em contêiner e na retomada. Os arquivos de ambiente não podem redirecionar o cliente ou trocar o daemon entre o inventário, a subida, o banco, as migrações e a saúde.
+
+Antes de subir, rodar `scripts/servidor/compose.sh config --quiet`. Para uma instalação existente, mudança de borda é uma operação separada, não uma reaplicação do instalador. Comparar `scripts/servidor/compose.sh config --hash db` nas duas composições e com a label `com.docker.compose.config-hash` do contêiner de banco em execução. Manter o mesmo projeto, volume, mounts, ambiente e imagem do banco. O banco existente precisa estar em estado `running`, saudável e com o hash esperado; o instalador não despausa, inicia nem recria o banco para fazer a comparação passar. `POSTGRES_IMAGEM` pode preservar o pino já usado, sem mudar outros campos. Se o hash divergir, interromper e investigar; não recriar ou restaurar o banco para fazer a comparação passar. Não usar `down`, `--remove-orphans` ou uma subida da pilha inteira para trocar a borda de uma instalação existente.
+
+### Vhost Caddy
+
+Adicionar só o vhost do aplicativo a uma configuração administrada pelo responsável pelo proxy. Substituir domínio e porta pelos mesmos do `ops.env`. O Caddy gerencia o HTTPS conforme a política já aprovada no host. Para CA interna, configurar a confiança dos clientes e da sonda.
+
+```caddyfile
+frequencia.example.org {
+    @metricas path /api/metricas /api/metricas/*
+    respond @metricas 404
+
+    reverse_proxy 127.0.0.1:18080 {
+        header_up Host {http.request.hostport}
+        header_up X-Forwarded-Host {http.request.hostport}
+        header_up X-Forwarded-Proto https
+        header_up X-Forwarded-For {remote_host}
+    }
+}
+```
+
+### Vhost Nginx
+
+Usar arquivos de certificado e chave sob custódia do serviço Nginx, fora do checkout. Adaptar a escuta HTTP à política de renovação do host; o exemplo só redireciona para HTTPS e pressupõe certificado já emitido.
+
+```nginx
+server {
+    listen 80;
+    server_name frequencia.example.org;
+    return 308 https://frequencia.example.org$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    server_name frequencia.example.org;
+    ssl_certificate /caminho/tls/frequencia/fullchain.pem;
+    ssl_certificate_key /caminho/tls/frequencia/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    location = /api/metricas { return 404; }
+    location ^~ /api/metricas/ { return 404; }
+
+    location / {
+        proxy_pass http://127.0.0.1:18080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $remote_addr;
+    }
+}
+```
+
+Os exemplos pressupõem que o proxy é a borda direta. Não confiar em `X-Forwarded-*` fornecidos pelo cliente. Quando houver CDN ou balanceador anterior, confiar apenas nos endereços e cabeçalhos do intermediário autenticado, sem expor o backend e sem remover o bloqueio de métricas.
+
+Após a validação da configuração pelo binário nativo e uma recarga autorizada, conferir o bind local e a saúde, e testar de outra máquina o domínio com TLS verificado. Para isolar o IP da borda sem perder o SNI, substituir o endereço reservado `192.0.2.10` pelo IP autorizado e preservar o nome na URL:
+
+```bash
+curl --noproxy '*' --resolve frequencia.example.org:443:192.0.2.10 \
+  -fsS https://frequencia.example.org/api/saude
+curl --noproxy '*' --resolve frequencia.example.org:443:192.0.2.10 \
+  -sS -o /dev/null -w '%{http_code}\n' https://frequencia.example.org/api/metricas
+```
+
+Esperam-se saúde `200` no domínio correto e métricas públicas `404` sem chegar ao app. Com CA privada, usar `--cacert` com a raiz confiável, sem desabilitar a validação. A prova com `--resolve` não verifica o DNS público; conferir também a URL normal no cliente externo. Para validar a sonda e a coleta autenticada da rede interna, seguir [Observabilidade](observabilidade.md#proxy-reverso-gerenciado-fora-do-projeto).
 
 ## Proxy reverso externo
 
-O guia padrão usa Caddy ou Nginx deste projeto. Quando o TLS e o roteamento ficam em um proxy gerenciado, uma CDN ou um balanceador fora do projeto, a pilha continua válida, mas a sonda e o bloqueio de `/api/metricas` mudam de responsável. O detalhamento do contrato está em [observabilidade.md](observabilidade.md#proxy-reverso-gerenciado-fora-do-projeto).
+O guia padrão usa Caddy ou Nginx deste projeto. Quando o TLS e o roteamento ficam em um proxy do host, uma CDN ou um balanceador fora do projeto, a sonda e o bloqueio de `/api/metricas` mudam de responsável. `sistema` é o modo para um proxy no mesmo host; ele não torna o backend alcançável de outra máquina. O detalhamento está em [observabilidade.md](observabilidade.md#proxy-reverso-gerenciado-fora-do-projeto).
 
 ### Ajustar a sonda
 
 O alvo `https://proxy:443/api/saude` é específico da receita Compose, na qual o proxy do projeto ocupa o alias `proxy` na rede `publica`. Com proxy externo:
 
-1. Trocar o alvo em `infra/observabilidade/prometheus/prometheus.yml` por um hostname ou IP alcançável pela rede `publica` do blackbox exporter. O caminho continua `/api/saude`.
-2. Manter `headers.Host` e `tls_config.server_name` iguais ao domínio público, mesmo quando o alvo for um IP.
-3. Apontar `tls_config.ca_file` para a CA que emitiu o certificado do proxy. Com CA pública, manter o conjunto de CAs do sistema. Nunca desativar a validação TLS.
+1. No modo `sistema`, o alvo padrão já é `https://DOMINIO/api/saude`, com `PROXY_HTTPS_PORTA` quando diferente de 443. Se o caminho de rede exigir destino diferente, usar uma cópia de `prometheus.yml` em `PROMETHEUS_CONFIG` e definir um hostname ou IP alcançável pela rede `publica` do exporter. O caminho continua `/api/saude`.
+2. Manter a autoridade pública em `headers.Host`: domínio e, se diferente de 443, porta HTTPS pública. Em `tls_config.server_name`, usar só o domínio. Ambos permanecem os mesmos quando o alvo for um IP.
+3. Com CA privada, montar `BLACKBOX_CONFIG_DIR` com a configuração e a raiz, e apontar `tls_config.ca_file` para a cópia montada. Com CA pública, manter o conjunto de CAs do sistema. Nunca desativar a validação TLS.
 4. Recriar o blackbox exporter e o Prometheus, porque os arquivos são montados na partida.
-5. Conferir `probe_success{job="blackbox"}` e `probe_ssl_earliest_cert_expiry` em `/targets`.
+5. Conferir o alvo `blackbox` em `/targets` e consultar `probe_success{job="blackbox"}` e `probe_ssl_earliest_cert_expiry` no Prometheus. A coleta do exporter e o sucesso da sonda são verificações distintas.
 
 O arquivo do repositório é uma referência. A configuração aplicada ao proxy gerenciado não é versionada aqui e precisa ser conferida no painel ou no repositório do provedor.
 
@@ -329,13 +411,14 @@ O resultado precisa ser `404`. Conferir também na configuração efetiva do pro
 2. Conferir o certificado com SNI e CA corretos, sem `-k`:
 
    ```bash
-   openssl s_client -connect proxy.exemplo.br:443 -servername frequencia.exemplo.br \
-     -CAfile /etc/frequenciapp/ca-interna.pem </dev/null
+   openssl s_client -connect proxy.example.org:443 -servername frequencia.example.org \
+     -verify_hostname frequencia.example.org -verify_return_error \
+     -CAfile /caminho/ca-interna.pem </dev/null
    ```
 
 3. Confirmar a saúde do domínio com `Host` e SNI iguais ao domínio. O resultado esperado é `200` em `/api/saude`.
 4. Confirmar o bloqueio de `/api/metricas` no proxy efetivo e que a rota não chega ao backend.
-5. Confirmar o backend privado e autenticado: a aplicação não publica porta, a coleta sem token responde `401` ou `404` e a coleta com `METRICAS_TOKEN` responde `200`.
+5. Confirmar o backend privado e autenticado: aplicação sem publicação ou restrita ao loopback no modo `sistema`; coleta interna sem token responde `401` ou `404`; coleta com `METRICAS_TOKEN` responde `200`.
 6. Registrar a evidência da configuração do proxy, sem token, sem dado de aluno e sem caminho de host.
 
 O ensaio sintético do repositório reproduz esse roteiro com um proxy separado, vhosts sintéticos e uma CA de fixture:
@@ -359,11 +442,11 @@ Ele prova o padrão, não a configuração do provedor. Nenhuma porta é publica
 
 Para voltar ao Caddy ou ao Nginx deste projeto:
 
-1. Definir `PROXY_TIPO=caddy` ou `PROXY_TIPO=nginx` no `ops.env`.
+1. Preparar `PROXY_MODO=container` e `PROXY_TIPO=caddy` ou `PROXY_TIPO=nginx` no `ops.env`. Retirar `PROXY_HOST_PORTA` e substituir a camada do host pela camada do tipo escolhido na lista explícita, quando houver.
 2. Remover o proxy externo da frente do domínio ou manter apenas o encaminhamento de TCP para as portas 80 e 443 do host, sem duplicar TLS e sem deixar dois proxies terminando TLS ao mesmo tempo.
-3. Restaurar o alvo `https://proxy:443/api/saude` em `prometheus.yml`, com `Host` e `server_name` iguais ao `DOMINIO`. Remover `ca_file` quando a CA voltar a ser pública.
-4. Recriar a pilha e conferir `/api/saude`, `/api/metricas` público com `404`, o painel no loopback e os alvos em `/targets`.
-5. No perfil com controlador adotado, tratar a troca como mudança de topologia e executar a readoção revisada descrita em [controlador-manutencao.md](controlador-manutencao.md#observabilidade).
+3. Restaurar o alvo `https://proxy:443/api/saude`, com `Host` e `server_name` iguais ao `DOMINIO`, e retirar os overrides de observabilidade que não forem mais necessários. Manter `ca_file` apenas se a cadeia efetiva exigir CA privada.
+4. Em operação autorizada, reconciliar somente o backend, o proxy e as sondas. Não reiniciar o banco. Conferir `/api/saude`, `/api/metricas` público com `404`, o painel no loopback e os alvos em `/targets`.
+5. Registrar a decisão e conferir a configuração efetiva do proxy e das sondas antes de reabrir o tráfego.
 
 ### O que informar ao pedir ajuda
 
@@ -375,7 +458,7 @@ Ao relatar um problema com proxy externo, incluir apenas dados operacionais:
 - saída de `probe_success`, `probe_http_status_code` e `probe_ssl_earliest_cert_expiry`;
 - código HTTP de `/api/saude` e `/api/metricas` no domínio público;
 - trecho da regra do proxy efetivo, sem credenciais;
-- se o controlador está adotado e se a entrada estável está em uso.
+- a versão do instalador e o estágio do cron em uso.
 
 Não informar `METRICAS_TOKEN`, senha SMTP, URL de webhook, dado de aluno, turma, escola ou caminho de host.
 
@@ -403,7 +486,7 @@ A fila não substitui o backup do banco. O PostgreSQL continua sendo a fonte da 
 
 Para desligar a fila, definir `FILA_HABILITADA=false` no `ops.env` e subir sem o overlay. Como rollback parcial, manter o overlay e usar `FILA_PLANILHA_TRANSPORTE=direto` com `FILA_TRABALHOS_HABILITADA=false`; o worker fica ocioso e a agenda volta a processar. As duas formas precisam passar por `scripts/servidor/compose.sh config` antes da subida.
 
-No perfil controlador, a inclusão de `redis` e `worker` altera a topologia e exige readoção revisada. A agenda de cinco minutos continua como fallback da fila de planilhas e dos indicadores.
+A agenda de cinco minutos continua como fallback da fila de planilhas e dos indicadores.
 
 ## Agenda
 
@@ -447,7 +530,6 @@ Com o GitHub CLI autenticado e permissão de administração no repositório, ex
 
 ```bash
 gh variable set AGENDA_EXTERNA --body servidor
-gh variable set BACKUP_EXTERNO --body servidor
 gh variable list
 ```
 
@@ -456,11 +538,10 @@ As variáveis ficam no nível do repositório e valem para todos os workflows. E
 | Variável                  | Efeito esperado                                                                                                                             |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `AGENDA_EXTERNA=servidor` | Os jobs de `notificacoes.yml` e `fila-planilha.yml` são pulados; a agenda do servidor assume notificações, fila de planilhas e indicadores. |
-| `BACKUP_EXTERNO=servidor` | O job de `backup-externo.yml` é pulado; o backup das planilhas passa a ser responsabilidade da rotina do servidor.                          |
 
-Os workflows de implantação e migração Vercel foram removidos. Em `notificacoes.yml`, `fila-planilha.yml` e `backup-externo.yml`, a condição é a ausência de `servidor`; remover a variável reativa o job.
+Os workflows de implantação e migração Vercel foram removidos. Em `notificacoes.yml` e `fila-planilha.yml`, a condição é a ausência de `servidor`; remover a variável reativa o job.
 
-Com as duas variáveis, a nuvem deixa de agendar e copiar arquivos. O VPS precisa estar com DNS, TLS, backup verificado, agenda ativa e notificações funcionando antes do corte.
+Com a variável, a nuvem deixa de agendar notificações e fila. O backup das planilhas é operado no servidor ou por executor próprio. O VPS precisa estar com DNS, TLS, backup verificado, agenda ativa e notificações funcionando antes do corte.
 
 ### Retirada da Vercel
 
@@ -472,10 +553,10 @@ A retirada de integrações, webhooks e credenciais externas é ação administr
 
 | Item                  | Conferência                                                                                                           |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Variáveis             | `gh variable list` mostra `AGENDA_EXTERNA` e `BACKUP_EXTERNO` com `servidor`.                                         |
+| Variáveis             | `gh variable list` mostra `AGENDA_EXTERNA` com `servidor`.                                                            |
 | Workflows de produção | Os workflows de implantação e migração Vercel foram removidos do repositório.                                         |
 | Agendas do GitHub     | `notificacoes.yml` e `fila-planilha.yml` aparecem como pulados; o agendador do servidor executa a cada cinco minutos. |
-| Backup externo        | `backup-externo.yml` aparece como pulado; `ultimo-backup.json` tem `verificadoRemoto` igual a `true`.                 |
+| Backup das planilhas  | O contêiner `backup-planilhas` e o cron do host confirmam o pacote e o comprovante no destino.                        |
 | DNS                   | O domínio de produção aponta para o VPS.                                                                              |
 | TLS                   | O certificado cobre o domínio de produção e a renovação está agendada.                                                |
 | Agenda                | As rotas de notificações, fila de planilhas e indicadores respondem `200` a partir do VPS.                            |
@@ -504,132 +585,44 @@ novo contrato de implantação, fora deste guia.
 
 ## Atualização
 
-O script `atualizar.sh` é uma referência para instalações com Compose. Ele não atualiza Kubernetes, ECS, Cloud Run ou App Service.
+A aplicação e o banco são atualizados pela CLI `frequenciapp-manutencao`, publicada pelo instalador em um par versionado. O `instalar.sh executor` compila a revisão conferida do checkout com a imagem Go pinada por digest e publica binário, `manutencao.json` e manifesto em `/opt/frequenciapp-executor/versoes/`, com a referência atômica `atual`. O detalhamento dos comandos está em [manutencao/README.md](../manutencao/README.md).
 
-Modos:
+O fluxo cobre:
 
-- `auto`: compila a `main` enquanto não houver tag; quando uma tag contém o commit implantado, passa a release e não volta sozinho.
-- `release`: baixa a imagem do GHCR.
-- `main`: compila o commit alvo em uma worktree isolada na máquina.
+- `atualizar plano`: resolve a versão alvo nos canais `release` e `main` sem alterar o host;
+- `atualizar preparar`: materializa a imagem candidata no daemon local;
+- `atualizar qualificar`: ensaia as migrações novas em PostgreSQL 17 descartável e grava a evidência vinculada à imagem e ao histórico do banco;
+- `atualizar aplicar`: cria backup verificado, grava o journal, executa o migrador avulso quando necessário, sobe a candidata com `--no-build --pull never` e confere imagem, saúde, worker e ledger;
+- `atualizar automatico`: respeita a política do par, a qualificação e o bloqueio, sem aprovar migrações sem qualificação;
+- `atualizar conciliar`: libera uma transação bloqueada somente depois de comprovar o término dos efeitos.
 
-Antes de aplicar:
+O canal `release` usa a tag estável `vX.Y.Z`; o canal `main` exige autorização explícita e é instável. A configuração de atualização pertence ao `manutencao.json`, não a um script Bash do host. A linha de cron `atualizar automatico` é instalada pelo estágio final do agendador, como `root`, com `umask 077` e log próprio; `ATUALIZAR_HABILITADO`, `ATUALIZAR_MODO`, `ATUALIZAR_REF`, `ATUALIZAR_PERMITIR_MIGRACOES` e `ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE` são lidos pelo instalador ao gerar ou migrar o par. A atualização automática começa desligada em instalações novas.
 
-1. O Compose é montado e validado com `docker compose config --quiet`.
-2. A árvore Git precisa estar limpa e o estado registrado precisa corresponder ao checkout.
-3. Migrações novas bloqueiam a atualização por padrão. Com `MIGRAR_NA_PARTIDA=false`, a atualização também recusa até `ATUALIZAR_MIGRACAO_EXTERNA=true` confirmar que a migração foi aplicada fora do entrypoint.
-4. O backup do banco é obrigatório e o estado recém-gravado é conferido. A atualização exige confirmação remota, salvo `ATUALIZAR_PERMITIR_BACKUP_LOCAL=true` com decisão explícita.
-5. A imagem alvo é baixada ou construída na worktree do commit alvo.
-6. O rótulo OCI da imagem é comparado com o commit alvo.
-7. A configuração do Compose do alvo é validada antes de alterar o checkout principal.
-8. A aplicação sobe com `--wait` e a saúde pública é conferida quando configurada.
-9. Se a partida falhar, a imagem anterior não é iniciada automaticamente. Desativar o migrador ou não ter diferença no Git não comprova a compatibilidade do banco com a imagem anterior.
-
-No modo `main`, o Dockerfile ajusta as permissões dos arquivos copiados para execução. A imagem precisa passar na verificação de acesso como usuário `node`, mesmo quando a worktree é criada com `umask 077`. Essa verificação ocorre durante o build, antes de substituir o contêiner, e não altera as permissões de credenciais ou backups no host. A saúde do aplicativo e a conexão com o banco continuam sendo verificadas após a partida.
-
-O backup de planilhas é opcional. Quando `BACKUP_PLANILHAS_HABILITADO=false`, a imagem `backup-planilhas` não é baixada nem construída.
-
-A atualização automática pelo cron não é instalada por padrão. `ATUALIZAR_HABILITADO=false` mantém a rotina fora do cron; defina `true` somente depois de revisar a agenda e o rollback.
-
-#### Aprovação de migrações no cron da `main`
-
-As rotinas geradas usam `--agendado`. Nesse modo, nem `ATUALIZAR_PERMITIR_MIGRACOES=true` nem a opção manual liberam migrações. A permissão por execução, `--permitir-migracoes`, continua disponível fora do cron. Antes de adotar o fluxo em um cron personalizado, revise seu lançador: ele precisa invocar o atualizador com `--agendado` e delegar a conferência das migrações, sem remover guardas próprias de Compose ou de outros arquivos operacionais.
-
-Após conferir o backup, ensaiar o candidato em um banco isolado e obter aprovação da manutenção, gere um manifesto com os SHAs completos da revisão instalada (`BASE`) e da candidata (`ALVO`). Informe o início e o fim em UTC, no formato `AAAA-MM-DDTHH:MM:SSZ`. A janela dura no máximo 24 horas e precisa incluir a execução prevista do cron.
-
-```bash
-umask 077
-rascunho=$(mktemp "${ESTADO_DIR:?}/.aprovacao.XXXXXX")
-node scripts/servidor/aprovacao-migracoes.mjs preparar "$PWD" "$BASE" "$ALVO" "$INICIO_UTC" "$FIM_UTC" > "$rascunho"
-```
-
-O comando só gera o manifesto; não autoriza a implantação nem executa migrações. Após a revisão, publique o conteúdo de forma atômica em `$ESTADO_DIR/aprovacao-migracoes.json`, com modo `0600` e propriedade da conta que executa a operação. Não inclua o manifesto no Git. Somente adições de arquivos `migration.sql` em diretórios de migração são aceitas; edições ou remoções exigem revisão manual. O hash não classifica o SQL como seguro.
-
-O atualizador compara a base instalada, a ponta da `main`, a janela e o SHA-256 de cada SQL. Exige que o histórico ativo no banco Compose corresponda às migrações da revisão instalada, sem registros incompletos ou checksums divergentes. Repete as conferências após o backup e a preparação da imagem e registra o uso único antes de trocar a versão. Em caso de falha depois do registro, preserve o recibo `aprovacao-migracoes-<sha>.usada.json` e revise o estado do banco antes de qualquer intervenção. O backup continua obrigatório, e voltar à imagem anterior não desfaz uma migração confirmada. `--simular --agendado` verifica somente refs locais, sem consumir a aprovação.
-
-Uma instalação antiga não atualiza o próprio agendamento ao receber essa revisão. A adoção inicial do código e a atualização do cron são etapas operacionais separadas.
-
-##### Política automática sem manifesto por lote
-
-`ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE=false` é o padrão. Com `true` no `ops.env` privado, o atualizador agendado do **controlador adotado** pode aprovar automaticamente migrações elegíveis. A opção não instala nem habilita o cron, não vale no canal `release` e não muda a execução manual. Um lançador personalizado não deve repassar `--permitir-migracoes` para contornar a política: deve usar a entrada estável do controlador com `atualizar --agendado`, mantendo as próprias guardas de Compose e scripts. Sem o controlador, o fluxo automático recusa a migração.
-
-- O alvo deve ser o próximo commit da `main` canônica em relação à revisão instalada. O workflow pós-merge e seus insumos confiáveis já precisam estar presentes na base, sem mudança no lote. Execução em PR, prova ausente ou um intervalo de migrações acumuladas requerem revisão manual.
-- Só aceita novos arquivos `migration.sql` ordenados. A política reconhece `CREATE TABLE` simples e adição de coluna anulável sem `DEFAULT`, com tipos incorporados e sem dependências externas. SQL fora desse subconjunto, edições ou remoções de migrações e mudanças de Compose, scripts operacionais ou da construção da imagem não são aprovados automaticamente.
-- Exige o histórico exato no mesmo PostgreSQL do backup, da aplicação e do migrador, um [ensaio de recuperação registrado](backup-servidor.md), e um novo backup cifrado verificado local e remotamente, fixado pelo controlador. Após o build, o atualizador confere os bytes da imagem, o backup e a tentativa do CI antes de gravar `migracoes-auto.json` no journal protegido.
-- A subida usa a imagem conferida, sem recriar o banco ou o proxy e sem reinício automático do app até conferir a saúde e o histórico final. O migrador reconfere o lote sob travas com prazo e aplica o SQL e o histórico na mesma transação. Uma recusa confirmada antes da troca mantém a versão em uso. Após registrar a aprovação, uma falha ou interrupção fica incerta: preserve o journal e o backup fixado. Não repita o cron nem faça rollback automático: a imagem anterior não desfaz alterações no banco.
-
-Adote primeiro a revisão e o agendamento confiáveis com a opção desligada. Só ative após confirmar o alvo, o backup recuperável e a janela do agendamento. Para ativar ou desligar, use a [reconfiguração administrativa da política](controlador-manutencao.md), não uma edição direta do `ops.env` com o controlador adotado. O lançador privado pode fixar a revisão conferida com `atualizar --agendado --modo main --ref <SHA-completo>`; se a ponta mudar, o atualizador recusa a troca. Voltar a `false` impede novas aprovações automáticas; não cancela nem desfaz migração iniciada. `--simular --agendado` não consome aprovação nem ensaia recuperação ou aplicação.
-
-`ATUALIZAR_VERIFICAR_IMAGEM=true` confere o rótulo da imagem antes da aplicação. `ATUALIZAR_BACKUP_ANTES=false` é rejeitado porque o backup anterior é obrigatório.
-
-Quando o healthcheck usa HTTPS com CA interna, defina `ATUALIZAR_SAUDE_CA` e `RESTAURAR_SAUDE_CA` com o caminho do certificado. Sem a CA, o `curl` usa o repositório do sistema.
-
-No perfil simples, a atualização manual com o migrador na partida confere a revisão servida, a identidade física das conexões do aplicativo e o histórico da base, mesmo sem diferenças em `prisma/migrations`. Histórico incompleto, ilegível ou divergente impede a troca; a ausência de diferenças no Git não comprova que o banco esteja atualizado. `--permitir-migracoes` autoriza novos SQLs que preservem as migrações da base, mas não dispensa a conferência da imagem nem ativa a política agendada. A partida aplica apenas o serviço do aplicativo, sem recriar dependências.
-
-A imagem alvo precisa incluir esse protocolo, mesmo que a instalação atual seja mais antiga. Na partida, o próprio migrador confere o histórico, a conexão e os SQLs autorizados antes de gravar. O reinício automático só volta depois da revogação da autorização de escrita. O mesmo contêiner pode reiniciar com o lote completo, sem reaplicar SQL; se o banco voltar à base após uma restauração, o contêiner não pode reaplicar o lote sem nova autorização. Com o migrador ativo, o modo manual protegido recusa `--forcar` para a mesma revisão antes de gerar backup ou trocar o contêiner.
-
-A montagem de partida permanece no contêiner após a revogação. A atualização manual concluída registra no estado privado a operação, a imagem, o contêiner e a origem da montagem. Para conferir a identidade operacional, o verificador aceita apenas a montagem em leitura com origem e revisão comprovadas e diretório de entrada vazio. A guarda não substitui a identidade do banco nem aceita outra montagem extra. Durante outra troca manual, a conferência da base exige a trava herdada, o descritor privado da execução e os IDs do contêiner e da imagem já conferidos. A revisão é conferida na imagem, não em rótulos que o Compose pode sobrepor no contêiner. Um marcador pendente sozinho não permite a conferência; as mutações independentes continuam bloqueadas. `--registrar` só descarta uma prova anterior se observar outro contêiner em execução, com a imagem da revisão do checkout e sem a montagem de partida. Uma instalação que partiu antes desse registro não é reconhecida automaticamente.
-
-Depois de reconciliar uma tentativa anterior, o aplicativo recuperado pode continuar com `MIGRAR_NA_PARTIDA=false` enquanto a configuração Compose mantém o migrador habilitado para o alvo. Na atualização manual do perfil simples, a opção `--base-sem-migrador`, em conjunto com `--permitir-migracoes`, declara essa condição e exige que ela seja confirmada na imagem em execução da revisão registrada, antes da troca. A opção não comprova nem executa a reconciliação anterior. A identidade do banco, as conexões da aplicação e o histórico precisam conferir. A exceção não libera um marcador pendente, não vale no agendamento e não altera a configuração ou a autorização da nova partida.
-
-O atualizador confere a estrutura de `_prisma_migrations` antes do backup e da troca do aplicativo. O migrador repete a conferência sob as travas do PostgreSQL. A segurança por linha (RLS) habilitada é compatível quando não é forçada, não há políticas na tabela e a sessão não está sujeita à filtragem. Uma configuração incompatível não exige desligar a RLS: o atualizador recusa a transição sem trocar o aplicativo em uso.
-
-A atualização manual aceita manter o app em uma rede externa `bridge` local já existente, por exemplo para um proxy compartilhado de confiança. O PostgreSQL deve estar ligado apenas à rede interna da instalação, que não pode ser externa. O atualizador exige que os IDs das redes do app e do banco correspondam ao esperado antes e depois da troca. Nesse perfil, a base é conferida pela revisão da imagem ativa e pelas sondas do banco, sem chamar `/api/saude` no app antigo. As sondas recusam resolução ambígua antes de se autenticar.
-
-Na partida protegida com borda, a resolução local do contêiner fixa o nome do PostgreSQL ao IPv4 privado conferido para o migrador e para o aplicativo. A saúde HTTP do app novo continua sendo conferida. Esse vínculo permanece até recriar o contêiner. Se o IPv4 do banco mudar, reconfira o destino e prepare a recriação em manutenção, sem reutilizar a autorização anterior. A exceção não se aplica à aprovação automática de migrações no cron.
-
-Uma recusa anterior à troca não exige restauração. Depois de persistir a intenção de troca, a operação só é liberada após confirmar histórico, identidade do banco, revisão servida e saúde do aplicativo. Em caso de interrupção ou resultado incerto, as rotinas compatíveis bloqueiam novas mutações e preservam o backup; não há rollback automático da imagem nem do banco. O marcador `atualizacao-manual-pendente.json` identifica as revisões, a fase e o conjunto de recuperação. Não repetir com `--forcar` nem remover o marcador como forma de retomar. A recuperação exige primeiro uma avaliação da instalação e das escritas posteriores ao backup.
-
-A primeira invocação sobre um checkout antigo exige uma cópia separada da árvore fonte da revisão alvo. Execute `scripts/servidor/atualizar.sh` dessa cópia, com `APP_DIR` apontando para a instalação e usando a configuração, o estado e a trava das rotinas adotadas. Não copie apenas `scripts/servidor`: o verificador usa também `docker/app` e `src/infra` da revisão confiável. Scripts antigos, agendadores que ainda os chamem e acesso direto ao Docker ou ao banco não respeitam o novo marcador. Antes de usar esse fluxo numa instalação existente, a adoção precisa impedir esses caminhos durante toda a intervenção, inclusive após uma falha. A cópia não altera nem desativa agendamentos por conta própria.
-
-Em uma janela de manutenção autorizada, inventarie agendamentos, serviços e invocações manuais de atualização, backup, retenção, restauração e Compose. Impeça novas chamadas legadas e confirme o término das já iniciadas antes de invocar a cópia revisada. Preserve o mesmo projeto Compose, os arquivos de ambiente e a identidade, o diretório de estado e o arquivo de trava adotados. Não autorize partida direta do contêiner após perda do atualizador: a partida automática segue desativada em fase incerta e a autorização efêmera pode ainda existir. Mantenha as entradas antigas indisponíveis até reconciliar o marcador, o banco, o aplicativo e o backup; só então retome rotinas por entradas compatíveis. Esse procedimento não é executado por `atualizar.sh`.
-
-A restauração e o backup de planilhas usam `imagem` e `imagemBackup` de `estado.json` quando o processo não recebe `APP_IMAGEM` ou `APP_IMAGEM_BACKUP` explicitamente. O estado gravado pelo último update evita voltar para a imagem local inicial.
-
-A restauração recusa um dump cujo histórico de migrações não seja um prefixo do checkout. `RESTAURAR_PERMITIR_MIGRACOES_DIVERGENTES=true` só deve ser usado em uma decisão explícita e controlada.
-
-Uso manual:
-
-```bash
-scripts/servidor/atualizar.sh --simular
-scripts/servidor/atualizar.sh
-scripts/servidor/atualizar.sh --permitir-migracoes
-scripts/servidor/atualizar.sh --registrar
-```
-
-A simulação não executa `git fetch`, não altera refs nem tags e não aplica backup, build ou migração. Ela usa as referências locais; para considerar o remoto mais recente, execute `git fetch` manualmente e repita a simulação.
-
-A primeira instalação pode ser registrada com `--registrar` depois da subida manual e da adoção da identidade. O modo `auto` usa o estado em `/var/lib/frequenciapp/estado.json`.
-
-O Kubernetes e as plataformas gerenciadas usam o próprio rollout. O contrato da aplicação e a imagem publicada são os mesmos.
+Antes de habilitar a atualização automática, observe um disparo real, confira a saúde e o ledger e ensaie a restauração do conjunto gerado em banco descartável. Um rollback de imagem não desfaz migração aplicada; em estado incerto, preserve o journal e use `atualizar conciliar`.
 
 ## Backup e restauração
 
-O backup do banco usa `pg_dump`, cifra em fluxo com GPG ou age, copia para um diretório local e envia por rclone. A cópia remota é comparada com o hash local e a retenção preserva um mínimo configurável de cópias confirmadas. O backup das planilhas usa a rotina existente dentro de um contêiner com rclone.
+O backup do banco é produzido pelo executor Go: dump lógico em streaming pelo serviço do banco no Compose, cifrado em GPG ou age, manifesto imutável v1, evidência de origem e confirmação remota separada. O contrato completo, a verificação, a restauração em banco scratch e a promoção manual estão em [backup-servidor.md](backup-servidor.md) e em [manutencao/README.md](../manutencao/README.md).
 
-Ver [backup-servidor.md](backup-servidor.md) para:
+O backup das planilhas continua no módulo `backup-planilhas/`, com contêiner e CronJob próprios, pacote ZIP AES-256, manifesto, comprovante de releitura e retenção local configurável. O banco e as planilhas são independentes: o pacote de planilhas não substitui o backup do PostgreSQL.
 
-- modos `compose` e `url`;
-- chaves GPG e age;
-- configuração do rclone;
-- retenção local;
-- verificação remota;
-- restauração;
-- inventário de chaves;
-- ensaio periódico.
+Conjuntos históricos anteriores ao executor Go, com o antigo produtor Bash, não têm mais scripts de execução no repositório; o procedimento manual com `age` ou `gpg`, `pg_restore -l` e banco PostgreSQL 17 descartável está em [restauracao-legado.md](restauracao-legado.md).
 
 ## Cron e logrotate
 
-Instalar as rotinas como root:
-
-```bash
-sudo scripts/servidor/instalar-rotinas.sh
-```
-
 O instalador grava:
 
-- `/etc/cron.d/frequenciapp`;
-- `/etc/logrotate.d/frequenciapp`;
+- `/etc/cron.d/frequenciapp`, com as rotinas habilitadas;
+- `/etc/logrotate.d/frequenciapp`, com a rotação dos logs;
 - diretórios de estado, backup e log com o proprietário da conta de implantação.
+
+As rotinas podem ser:
+
+- agenda da aplicação (`scripts/servidor/agenda.sh`);
+- backup do banco (`frequenciapp-manutencao backup`) pelo binário do par ativo;
+- backup das planilhas (`scripts/servidor/backup-planilhas.sh`), quando habilitado;
+- renovação de certificado do Nginx com TLS ACME (`scripts/servidor/renovar-certificado.sh`);
+- atualização automática (`frequenciapp-manutencao atualizar automatico`), no estágio final.
 
 Horários configuráveis:
 
@@ -652,26 +645,25 @@ O cron agenda no fuso do daemon. O fuso da aplicação continua em `TZ_APP`.
 
 ## Kubernetes
 
-O chart Helm aceita `agenda.timeZone`, `agenda.timeoutSeconds`, `backup.database.timeZone` e `backup.spreadsheets.timeZone`. A agenda tem seletores próprios para notificações, planilhas e indicadores. O campo `timeZone` dos CronJobs exige Kubernetes 1.27 ou superior. Sem o valor, o agendador usa o fuso do cluster. O backup do banco exige PVC ou destino remoto explícito, e o gate de upgrade continua exigindo o recibo no PVC; o detalhamento está em [kubernetes.md](kubernetes.md).
+O chart Helm aceita `agenda.timeZone`, `agenda.timeoutSeconds` e `backup.spreadsheets.timeZone`. A agenda tem seletores próprios para notificações, planilhas e indicadores. O campo `timeZone` dos CronJobs exige Kubernetes 1.27 ou superior. Sem o valor, o agendador usa o fuso do cluster. O chart mantém o backup das planilhas; o backup do banco em Kubernetes não é fornecido pelo chart e deve ser operado fora dele. O detalhamento está em [kubernetes.md](kubernetes.md).
 
 ## Monitoramento
 
 - Monitorar `https://dominio/api/saude` de fora da máquina.
-- Acompanhar falhas do cron por `MAILTO` ou pelo webhook `NOTIFICAR_URL`.
-- Conferir `ultimo-backup.json` e `estado.json` em `/var/lib/frequenciapp`.
-- Alertar quando o backup mais recente tiver mais de 24 horas, pela regra `FrequenciappBackupAtrasado` ou pelo `MAILTO`.
+- Acompanhar falhas do cron por `MAILTO` e pelos logs das rotinas.
+- Conferir `estado.json` da instalação e `ultimo-backup.json` no diretório de estado do executor.
+- Conferir periodicamente `frequenciapp-manutencao situacao --json` e os logs do backup; não há alerta Prometheus automático de idade do backup.
 - Alertar quando o certificado estiver próximo do vencimento, pela regra `FrequenciappCertificadoExpirando`.
 - Monitorar espaço em disco do banco, dos logs e do backup, pela regra `FrequenciappDiscoBaixo`.
 - Revisar a agenda do GitHub quando ela for usada na nuvem.
 - Com a observabilidade ligada, seguir [observabilidade.md](observabilidade.md). O painel do Prometheus reúne `/targets`, `/alerts` e `/rules`.
-- Com controlador adotado, conferir que o snapshot contém o overlay, `infra/observabilidade/**` e o Caddyfile ou o diretório do Nginx. A entrada estável usa o snapshot como projeto Compose e não lê esses arquivos do checkout mutável.
 - Conferir `up{job="frequenciapp"}`, `up{job="node-exporter"}` e `up{job="blackbox"}` em `1` e, com o perfil `alertas`, `up{job="alertmanager"}` em `1`.
 - Conferir `probe_success{job="blackbox"}` em `1` e os dias restantes em `probe_ssl_earliest_cert_expiry`.
 - Separar a falha da sonda do estado do site: `up{job="blackbox"}` fora do ar, `probe_success` ausente e `probe_success` igual a `0` têm regras e janelas próprias.
 - Com proxy externo, ajustar o alvo, o Host, o SNI e a CA no exporter e conferir o bloqueio de `/api/metricas` no proxy efetivo, conforme [Proxy reverso externo](#proxy-reverso-externo).
-- Conferir a idade do item aberto mais antigo da fila e a idade do último backup verificado.
+- Conferir a idade do item aberto mais antigo da fila.
 
-As treze regras cobrem indisponibilidade, erros 5xx, latência, pool, fila, disco, memória, sonda HTTPS, coletor da sonda, ausência de amostra, certificado, falha de notificação e atraso do backup. Sem o perfil `alertas`, o alerta aparece apenas no painel. A tabela completa está em [observabilidade.md](observabilidade.md#alertas).
+As doze regras cobrem indisponibilidade, erros 5xx, latência, pool, fila, disco, memória, sonda HTTPS, coletor da sonda, ausência de amostra, certificado e falha de notificação. Sem o perfil `alertas`, o alerta aparece apenas no painel. A tabela completa está em [observabilidade.md](observabilidade.md#alertas).
 
 ### Validar a observabilidade
 
@@ -681,7 +673,7 @@ As treze regras cobrem indisponibilidade, erros 5xx, latência, pool, fila, disc
 4. `ss -lntp | grep 9090` deve mostrar `127.0.0.1:9090`, nunca `0.0.0.0:9090`.
 5. A coleta com o token do ambiente deve devolver `200` e linhas `frequenciapp_`, conforme o comando do guia.
 6. As consultas `up{job="blackbox"}` e `probe_success{job="blackbox"}` devem devolver `1`, e `probe_ssl_earliest_cert_expiry` deve estar presente.
-7. Depois do primeiro backup verificado, `frequenciapp_backup_ultimo_sucesso_timestamp_seconds` deve aparecer com o instante do backup.
+7. Conferir o backup pelo estado do executor e pelos logs; não há série Prometheus de idade do backup.
 8. Com o perfil `alertas`, `alertmanager_notifications_failed_total` deve estar disponível e o teste com `amtool alert add` deve chegar ao receptor.
 9. `pnpm run servidor:validar` deve passar, incluindo `promtool test rules` com as séries sintéticas de sonda e coletor.
 10. Com proxy externo, seguir o [roteiro manual](#roteiro-manual-do-proxy-externo), executar `setpriv --no-new-privs node tests/servidor/proxy-externo.mjs` e registrar que o ensaio sintético não comprova a configuração do provedor.
@@ -696,7 +688,7 @@ A matriz de respostas de `/api/metricas` é: borda pública, Caddy ou Nginx, 404
 - O receptor do Alertmanager usa arquivos com modo 600 em `/tmp` e campos nativos `url_file`, `credentials_file` e `smtp_auth_password_file`. Nenhum segredo vai para argumento de processo externo.
 - Guardar a chave privada GPG ou age fora do servidor.
 - Não usar a senha padrão `frequencia` em produção.
-- Executar o backup com a conta de implantação, não como root.
+- O cron do backup do banco usa a linha de `root` com `umask 077` e chama o binário do par ativo; proteja o checkout, o estado e as chaves fora do alcance de contas comuns.
 - Manter o Docker e o sistema atualizados.
 - Revisar acessos ao grupo `docker`, que equivale a privilégio de root.
 - Ativar firewall com apenas 22, 80 e 443 abertos.
@@ -781,20 +773,7 @@ scripts/servidor/compose.sh up -d app
 scripts/servidor/compose.sh logs --tail 100 app
 ```
 
-Baixar a cópia remota com rclone antes de restaurar, quando o arquivo não estiver no servidor:
-
-```bash
-scripts/servidor/restaurar.sh --arquivo /caminho/backup.dump.age --confirmar
-```
-
-A restauração segue o roteiro de [backup-servidor.md](backup-servidor.md):
-
-- valida o checksum, quando o arquivo `.sha256` existe;
-- confere o histórico de migrações;
-- para a aplicação;
-- troca o banco mantendo uma cópia do anterior.
-
-Um dump anterior ao checkout pode receber as migrações pendentes na subida. Se a restauração recusar o histórico por divergência, a decisão precisa ser administrativa e registrada; `RESTAURAR_PERMITIR_MIGRACOES_DIVERGENTES=true` não substitui a conferência.
+Se for necessário usar um conjunto histórico anterior ao executor Go, siga o [procedimento manual de restauração histórica](restauracao-legado.md): baixe e confira o arquivo, decifre em estação autorizada e restaure primeiro em banco PostgreSQL 17 descartável. Para conjuntos atuais, use `frequenciapp-manutencao restaurar` em banco scratch e o runbook de [restauração em produção](../manutencao/README.md#restaurar-em-produção-manual). A decisão sobre um dump anterior ao checkout precisa ser administrativa e registrada.
 
 #### Corrigir checksum divergente
 
@@ -814,21 +793,20 @@ O checksum divergente indica que o arquivo `prisma/migrations/<nome>/migration.s
 
 Não editar o checksum em `_prisma_migrations`, não remover linhas do histórico e não apagar tabelas, o schema ou o volume para contornar a divergência. O comando `prisma migrate reset` nunca deve ser executado em produção: ele apaga o schema e os dados. Quando a recuperação não puder ser feita sem perda, abrir uma decisão administrativa com a coordenação, registrar o backup usado e seguir o roteiro de restauração.
 
-### Back-up falhou
+### Backup falhou
 
 - Conferir permissões de `rclone.conf`.
 - Conferir a chave pública GPG ou o arquivo de destinatários age.
-- Conferir espaço em disco.
+- Conferir espaço em disco e a reserva de `BACKUP_ESPACO_MINIMO_MB`.
 - Conferir se a origem e o destino do rclone estão acessíveis.
-- Conferir mensagens do cron e `ultimo-backup.json`.
+- Conferir o log do cron, o manifesto local e `frequenciapp-manutencao situacao --json`.
 
 ### Atualização bloqueada
 
-- Árvore Git com alterações locais.
-- Migrações novas sem `--permitir-migracoes`.
-- Falha anterior registrada em `falha.json`.
-- Imagem alvo indisponível no registro.
-- Espaço insuficiente para build.
+- Confira o motivo com `frequenciapp-manutencao atualizar plano --json` e `situacao --json`.
+- Migrações novas exigem qualificação registrada e autorização explícita.
+- Uma tentativa incerta ou pendência de manutenção bloqueia novas mutações; preserve o journal e use `atualizar conciliar` somente com prova de término.
+- Imagem alvo indisponível no registro ou espaço insuficiente para o preparo impedem a continuidade.
 
 ### Observabilidade sem coleta
 
@@ -879,11 +857,9 @@ Não editar o checksum em `_prisma_migrations`, não remover linhas do históric
 
 ### Backup atrasado
 
-- Conferir a consulta de idade do backup em `/graph`.
-- Conferir `/var/lib/frequenciapp/ultimo-backup.json` e `/var/lib/frequenciapp/metricas/ultimo-backup.prom`.
-- Se a métrica não existir, nenhum backup verificado foi concluído. Conferir o cron, o `MAILTO` e os logs da rotina.
-- Conferir `BACKUP_*`, a chave de cifra e o destino remoto em [backup-servidor.md](backup-servidor.md).
-- A falha de escrita da métrica gera aviso e não falha o backup. O arquivo só muda depois de um backup verificado ou de uma verificação sem `--sem-escrita`.
+Não há alerta Prometheus de idade do backup. Siga a conferência operacional de
+[backup atrasado](observabilidade.md#backup-atrasado) e o estado do executor.
+Para conjuntos históricos, consulte a [restauração histórica](restauracao-legado.md).
 
 ### Alertmanager sem entrega
 
@@ -916,9 +892,9 @@ O fluxo tem dois modos:
 
 O arquivo `SERVIDOR_IDENTIDADE_ARQUIVO`, padrão `/etc/frequenciapp/identidade.json`, guarda a identidade adotada com modo 600. Ele não é sobrescrito automaticamente. Divergência de projeto, daemon, serviço ou montagem é recusada; a correção exige revisão manual do registro. O modo `scripts/servidor/identidade.sh --conferir` apenas compara o registro com os recursos atuais.
 
-A trava deriva da chave da identidade. Operações do mesmo projeto são serializadas, inclusive backup, restauração, atualização, agenda e cron. Projetos independentes usam arquivos de trava diferentes e progridem em paralelo. No modo URL, sem identidade de projeto verificável, backup e restauração usam uma trava conservadora compartilhada entre operações de URL. `SERVIDOR_LOCK_DIR` deve pertencer ao operador e ter modo 0700. O descritor 9 pode ser herdado por um processo filho legítimo, e a revalidação confere se ele aponta para a trava do mesmo projeto. A trava é local ao host, não distribuída.
+A trava deriva da chave da identidade. Operações do mesmo projeto são serializadas, inclusive backup, restauração, atualização, agenda e cron. Projetos independentes usam arquivos de trava diferentes e progridem em paralelo. `SERVIDOR_LOCK_DIR` deve pertencer ao operador e ter modo 0700. O descritor 9 pode ser herdado por um processo filho legítimo, e a revalidação confere se ele aponta para a trava do mesmo projeto. A trava é local ao host, não distribuída.
 
-A atualização só aceita backup remoto confirmado quando `verificadoRemoto` é o booleano `true`. `false`, campo ausente, texto, nulo ou JSON truncado bloqueiam a atualização.
+O executor Go valida o backup remoto conforme a política do par (`BACKUP_EXIGIR_REMOTO` e `BACKUP_VERIFICAR_REMOTO`) e registra a confirmação separada para cada conjunto. O ponteiro histórico `ultimo-backup.json` não autoriza sozinho uma restauração nem a promoção do banco.
 
 ## Referências
 

@@ -174,13 +174,13 @@ describe("schema do estado", () => {
       "digest",
       "migradorSha256",
       "etapas",
-      "controlador",
       "backup",
       "origem",
     ]) {
       assert.ok(esquema.required.includes(campo), campo);
     }
-    assert.equal(esquema.properties.controlador.additionalProperties, false);
+    assert.equal("controlador" in esquema.properties, false);
+    assert.equal(esquema.properties.perfil.enum.join(","), "simples");
     assert.equal(esquema.properties.backup.additionalProperties, false);
     assert.equal(esquema.properties.origem.additionalProperties, false);
   });

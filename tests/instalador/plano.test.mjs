@@ -472,23 +472,15 @@ describe("situacao e diagnosticar com dublês", () => {
     );
     const diretorio = temporario();
     const rcloneConfig = path.join(diretorio, "rclone.conf");
-    const dropboxConfig = path.join(diretorio, "dropbox.json");
-    const dropboxToken = path.join(diretorio, "dropbox.token");
     fs.writeFileSync(rcloneConfig, "[remoto]\ntype = local\n", { mode: 0o600 });
-    fs.writeFileSync(dropboxConfig, '{"conta":"escola"}\n', { mode: 0o600 });
-    fs.writeFileSync(dropboxToken, "token-ficticio\n", { mode: 0o600 });
     const ambiente = ambienteComContainers();
     const deteccao = detectarFixture("ubuntu-26.04", ambiente);
     const estadoResultado = lerEstado({ raiz });
     const documento = montarDiagnostico({
       configuracao: configuracaoPlano({
         dominio: "frequencia.exemplo.br",
-        modoBackup: "url",
         destino: "remoto:backup",
         configRclone: rcloneConfig,
-        perfil: "dropbox",
-        configDropbox: dropboxConfig,
-        arquivoTokenDropbox: dropboxToken,
       }),
       deteccao,
       estadoResultado,
@@ -506,7 +498,6 @@ describe("situacao e diagnosticar com dublês", () => {
     for (const id of [
       "distro",
       "pacotes",
-      "ferramentas-postgres",
       "docker",
       "containers",
       "saude",
@@ -522,10 +513,8 @@ describe("situacao e diagnosticar com dublês", () => {
       "firewall",
       "selinux",
       "apparmor",
-      "controlador",
       "backup",
       "rclone",
-      "dropbox",
       "timers",
       "journal",
       "cron",
@@ -534,9 +523,7 @@ describe("situacao e diagnosticar com dublês", () => {
       assert.ok(ids.includes(id), `verificação ausente: ${id}`);
     }
     assert.equal(documento.etapas[0].detalhes.migracoes.estado, "atualizado");
-    assert.equal(documento.etapas[0].detalhes.ferramentasPostgres.modo, "url");
     assert.equal(documento.etapas[0].detalhes.configuracaoRclone.seguro, true);
-    assert.equal(documento.etapas[0].detalhes.adocaoDropbox.adotado, true);
     assert.equal(documento.etapas[0].detalhes.agendador.ativo, "systemd");
   });
 
@@ -792,60 +779,7 @@ describe("situacao e diagnosticar com dublês", () => {
     }
   });
 
-  it("diagnóstico em modo URL exige cliente PostgreSQL 17", () => {
-    const ambiente = ambienteComContainers({ semComandos: ["pg_dump"] });
-    const deteccao = detectarFixture("ubuntu-26.04", ambiente);
-    const documento = montarDiagnostico({
-      configuracao: configuracaoPlano({ modoBackup: "url" }),
-      deteccao,
-      estadoResultado: { presente: false },
-      auditoria: auditoriaCompleta(),
-      executar: ambiente.executar,
-      comandoExiste: ambiente.comandoExiste,
-      raiz: fixture("ubuntu-26.04"),
-      agora: "2026-11-11T12:00:00Z",
-    });
-    assert.equal(documento.ok, false);
-    assert.equal(documento.codigo, "E_BACKUP");
-    const ferramentas = documento.etapas[0].detalhes.verificacoes.find(
-      (item) => item.id === "ferramentas-postgres",
-    );
-    assert.equal(ferramentas.estado, "falha");
-    assert.ok(
-      documento.etapas[0].detalhes.ferramentasPostgres.problemas.includes("pg_dump ausente"),
-    );
-  });
-
-  it("diagnóstico em modo URL recusa cliente PostgreSQL abaixo de 17", () => {
-    const ambiente = ambienteComContainers({
-      respostas: (comando, argumentos) => {
-        if (comando === "pg_restore" && argumentos[0] === "--version") {
-          return resposta(0, "pg_restore (PostgreSQL) 16.3\n");
-        }
-        return null;
-      },
-    });
-    const deteccao = detectarFixture("ubuntu-26.04", ambiente);
-    const documento = montarDiagnostico({
-      configuracao: configuracaoPlano({ modoBackup: "url" }),
-      deteccao,
-      estadoResultado: { presente: false },
-      auditoria: auditoriaCompleta(),
-      executar: ambiente.executar,
-      comandoExiste: ambiente.comandoExiste,
-      raiz: fixture("ubuntu-26.04"),
-      agora: "2026-11-11T12:00:00Z",
-    });
-    assert.equal(documento.ok, false);
-    assert.equal(documento.codigo, "E_BACKUP");
-    assert.ok(
-      documento.etapas[0].detalhes.ferramentasPostgres.problemas.includes(
-        "pg_restore 16.3 abaixo de 17",
-      ),
-    );
-  });
-
-  it("diagnóstico confere rclone.conf e a adoção do Dropbox", () => {
+  it("diagnóstico confere rclone.conf", () => {
     const diretorio = temporario();
     const rcloneConfig = path.join(diretorio, "rclone.conf");
     fs.writeFileSync(rcloneConfig, "[remoto]\ntype = local\n", { mode: 0o600 });
@@ -886,31 +820,6 @@ describe("situacao e diagnosticar com dublês", () => {
     });
     assert.equal(semConfig.ok, false);
     assert.equal(semConfig.codigo, "E_BACKUP");
-
-    const dropboxConfig = path.join(diretorio, "dropbox.json");
-    fs.writeFileSync(dropboxConfig, '{"conta":"escola"}\n', { mode: 0o600 });
-    const anterior = process.env.BACKUP_DROPBOX_CONFIG;
-    process.env.BACKUP_DROPBOX_CONFIG = dropboxConfig;
-    try {
-      const ambienteDropbox = ambienteComContainers();
-      const deteccaoDropbox = detectarFixture("ubuntu-26.04", ambienteDropbox);
-      const adocao = montarDiagnostico({
-        configuracao: configuracaoPlano(),
-        deteccao: deteccaoDropbox,
-        estadoResultado: { presente: false },
-        auditoria: auditoriaCompleta(),
-        executar: ambienteDropbox.executar,
-        comandoExiste: ambienteDropbox.comandoExiste,
-        raiz: fixture("ubuntu-26.04"),
-        agora: "2026-11-11T12:00:00Z",
-      });
-      assert.equal(adocao.ok, true);
-      assert.ok(adocao.avisos.some((item) => item.codigo === "A_DROPBOX_ADOCAO"));
-      assert.equal(adocao.etapas[0].detalhes.adocaoDropbox.adotado, false);
-    } finally {
-      if (anterior === undefined) delete process.env.BACKUP_DROPBOX_CONFIG;
-      else process.env.BACKUP_DROPBOX_CONFIG = anterior;
-    }
   });
 
   it("diagnóstico sem Docker retorna E_DOCKER", () => {
@@ -989,6 +898,43 @@ describe("situacao e diagnosticar com dublês", () => {
     const texto = JSON.stringify(documento);
     assert.doesNotMatch(texto, /valor-secreto/);
     assert.match(texto, /\[REDIGIDO\]/);
+  });
+
+  it("distingue inventário Go não consultado de um backup legado ausente", () => {
+    const raiz = copiarFixture("ubuntu-26.04");
+    const diretorio = path.join(raiz, "var/lib/frequenciapp");
+    const binario = path.join(diretorio, "frequenciapp-manutencao");
+    fs.writeFileSync(binario, "#!/bin/sh\nexit 93\n", { mode: 0o700 });
+    fs.writeFileSync(
+      path.join(diretorio, "formato-backup.json"),
+      JSON.stringify({ versao: 1, formato: "go", binario }),
+      { mode: 0o600 },
+    );
+    fs.writeFileSync(
+      path.join(diretorio, "ultimo-backup.json"),
+      JSON.stringify({ arquivo: "legado.dump.gpg", em: "2026-11-11T11:00:00Z" }),
+    );
+    const ambiente = ambienteComContainers();
+    const opcoes = {
+      raiz,
+      agora: "2026-11-11T12:00:00Z",
+      deteccao: detectarFixture("ubuntu-26.04", ambiente),
+      estadoResultado: { presente: false },
+      auditoria: auditoriaCompleta(),
+      configuracao: configuracaoPlano(),
+      executar: ambiente.executar,
+      comandoExiste: ambiente.comandoExiste,
+    };
+    for (const montar of [montarSituacao, montarDiagnostico]) {
+      const { detalhes } = montar(opcoes).etapas[0];
+      assert.equal(detalhes.backup.formato, "go");
+      assert.equal(detalhes.backup.presente, null);
+      assert.equal(detalhes.backup.arquivo, null);
+      const verificacao = detalhes.verificacoes.find(({ id }) => id === "backup");
+      assert.equal(verificacao.codigo, "A_BACKUP_GO");
+      assert.match(verificacao.comando, /frequenciapp-manutencao situacao --json$/);
+    }
+    assert.ok(ambiente.chamadas.every(([comando]) => comando !== binario));
   });
 
   it("lê o ponteiro de backup e o disco", () => {

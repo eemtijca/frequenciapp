@@ -1,6 +1,6 @@
 # Design system
 
-Contrato visual do FrequenciApp sobre Material UI v9, com tokens próprios em `src/theme`. A base do tema está no [ADR-081](adr/081-material-ui-e-tema-dos-templates.md), os avisos e ícones no [ADR-100](adr/100-avisos-em-toast-e-icones-de-simbolos.md) e a camada modal e a navegação no [ADR-101](adr/101-dialogos-nativos-e-navegacao-responsiva.md). O comportamento das telas continua descrito em [interface.md](interface.md).
+Contrato visual do FrequenciApp sobre Material UI v9, com tokens próprios em `src/theme`. A base do tema está no [ADR-081](adr/081-material-ui-e-tema-dos-templates.md), os avisos e ícones no [ADR-103](adr/103-avisos-em-toast-e-icones-de-simbolos.md) e a camada modal e a navegação no [ADR-104](adr/104-dialogos-nativos-e-navegacao-responsiva.md). O comportamento das telas continua descrito em [interface.md](interface.md).
 
 ## Princípios
 
@@ -335,7 +335,7 @@ Regras de composição:
 - Equipe e Diretores mantêm uma única tabela. Abaixo de 640 px de largura útil, identificação e ações se empilham no mesmo registro, sem reduzir o alvo de toque. Nomes, e-mails, identificadores e vínculos podem quebrar em mais de uma linha. Nova conta e Novo diretor são as ações principais de seus cadastros.
 - Nas listas de Equipe e Diretores, papel, situação e validade são comunicados também por texto. Os diálogos quebram títulos longos; emitir, regenerar e revogar a palavra-chave mantêm o diretor identificado e os passos de confirmação existentes.
 - Em Configurações, Escola, Horários, Planilhas, Acesso e avisos e Dados agrupam as seções. No desktop, o trilho agrupa destinos; no celular, as seções ficam acessíveis na folha Mais e os atalhos de Configurações permanecem no conteúdo. Escolher um destino fecha a folha sem esperar o conteúdo. Só esperas perceptíveis mostram um esqueleto não modal no conteúdo.
-- A preferência Animações da interface, na conta, persiste no navegador: Sistema segue o dispositivo e Ativadas ou Desativadas prevalecem quando escolhidas explicitamente. Sem movimento, a troca e o foco são imediatos e o carregamento mantém uma indicação estática. Desativar durante o fechamento de uma superfície conclui a transição em curso sem esperar pela duração anterior. Ver [ADR-101](adr/101-dialogos-nativos-e-navegacao-responsiva.md).
+- A preferência Animações da interface, na conta, persiste no navegador: Sistema segue o dispositivo e Ativadas ou Desativadas prevalecem quando escolhidas explicitamente. Sem movimento, a troca e o foco são imediatos e o carregamento mantém uma indicação estática. Desativar durante o fechamento de uma superfície conclui a transição em curso sem esperar pela duração anterior. Ver [ADR-104](adr/104-dialogos-nativos-e-navegacao-responsiva.md).
 - Rascunho único, revisão, conflito e confirmação antes de salvar.
 - Em Horários, Provas usa data, início, fim, disciplina e seleção de turmas por série, com checkbox tri-state e contagem.
 - A gravação das provas é imediata, fora do rascunho único.
