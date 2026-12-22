@@ -122,3 +122,4 @@ A organização do histórico mensal e a retirada conferida de abas antigas est�
 - [ADR-102](adr/102-retirada-do-alerta-de-backup-atrasado.md): retirada do alerta Prometheus de backup atrasado sem produtor no executor Go.
 - [ADR-103](adr/103-avisos-em-toast-e-icones-de-simbolos.md): fila de avisos e fonte de símbolos.
 - [ADR-104](adr/104-dialogos-nativos-e-navegacao-responsiva.md): camada modal nativa, portais e navegação responsiva.
+- [ADR-105](adr/105-folha-de-frequencia-paisagem.md): folha de frequência em A4 paisagem, no mesmo retrato do relatório detalhado.

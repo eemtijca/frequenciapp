@@ -1,7 +1,7 @@
 "use client";
 
 // Grade de frequência por turma de origem, com P, F, FJ e S, coluna fixa,
-// totais do período, detalhe expansível e relatório em PDF.
+// totais do período, detalhe expansível e os dois PDFs do retrato.
 import { Fragment, useDeferredValue, useEffect, useMemo, useState } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -41,6 +41,7 @@ import {
   type OcorrenciaGrade,
   type RetratoGrade,
   montarOcorrenciasDoAluno,
+  nomeArquivoFolhaPdf,
   nomeArquivoRelatorioPdf,
 } from "@/domain/relatorio-grade";
 import { indexarPorDia } from "@/domain/relatorios";
@@ -264,6 +265,7 @@ export default function VistaGrade({
   }, [origens]);
 
   const [downloadAberto, setDownloadAberto] = useState(false);
+  const [tipoPdf, setTipoPdf] = useState<"detalhado" | "folha">("detalhado");
 
   // A busca da tela não interfere: a planilha leva todos os alunos ativos.
   function prepararPlanilha() {
@@ -300,6 +302,20 @@ export default function VistaGrade({
     const resposta = await pedir<RetratoGrade>(
       `/api/relatorios/grade/retrato?${parametros.toString()}`,
     );
+    if (tipoPdf === "folha") {
+      const { carregarBrasaoDaFolha, gerarFolhaFrequenciaPdf } =
+        await import("@/lib/folha-frequencia-pdf");
+      const brasao = await carregarBrasaoDaFolha();
+      const blob = await gerarFolhaFrequenciaPdf(resposta.relatorio, resposta.retrato, brasao);
+      return {
+        blob,
+        nome: nomeArquivoFolhaPdf(resposta.relatorio.turmaOriginal, resposta.relatorio.dias),
+        nomeNoZip: "folha.pdf",
+        nomeZip: "frequenciapp-folha.zip",
+        registro: "relatorio" as const,
+        retrato: resposta.retrato.hash,
+      };
+    }
     const { gerarRelatorioGradePdf } = await import("@/lib/relatorio-grade-pdf");
     const blob = await gerarRelatorioGradePdf(resposta.relatorio, resposta.retrato);
     return {
@@ -331,7 +347,12 @@ export default function VistaGrade({
             Frequência por turma de origem.
           </Typography>
         </Stack>
-        <Stack direction="row" spacing={1} sx={{ justifyContent: "flex-end" }}>
+        <Stack
+          direction="row"
+          spacing={1}
+          useFlexGap
+          sx={{ justifyContent: "flex-end", flexWrap: "wrap" }}
+        >
           {estadoPlanilha?.podeEnviar ? (
             <Botao
               variante="contorno"
@@ -349,13 +370,32 @@ export default function VistaGrade({
             variante="contorno"
             icone={<Simbolo nome="picture_as_pdf" />}
             aria-label="Emitir relatório em PDF da turma de origem"
-            title="Emitir relatório em PDF da turma de origem"
-            onClick={() => setRelatorioAberto(true)}
+            title="Emitir relatório detalhado em A4 retrato"
+            onClick={() => {
+              setTipoPdf("detalhado");
+              setRelatorioAberto(true);
+            }}
             disabled={grade.linhas.length === 0 || carregandoPeriodo}
             sx={{ minHeight: 48 }}
           >
             <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
-              Emitir relatório
+              Relatório detalhado
+            </Box>
+          </Botao>
+          <Botao
+            variante="contorno"
+            icone={<Simbolo nome="table_chart" />}
+            aria-label="Emitir folha de frequência em PDF da turma de origem"
+            title="Emitir folha de frequência em A4 paisagem"
+            onClick={() => {
+              setTipoPdf("folha");
+              setRelatorioAberto(true);
+            }}
+            disabled={grade.linhas.length === 0 || carregandoPeriodo}
+            sx={{ minHeight: 48 }}
+          >
+            <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
+              Folha de frequência
             </Box>
           </Botao>
           <BotaoIcone
@@ -1035,9 +1075,16 @@ export default function VistaGrade({
                     Célula vazia: turma sem frequência no dia.
                   </Typography>
                   <Typography variant="caption">
-                    Baixar planilha e PDF: todos os alunos ativos da turma de origem.
+                    Planilha, relatório detalhado e folha de frequência levam todos os alunos ativos
+                    da turma de origem.
                   </Typography>
-                  <Typography variant="caption">O PDF cobre o período exibido até hoje.</Typography>
+                  <Typography variant="caption">
+                    O relatório detalhado fica em A4 retrato. A folha de frequência fica em A4
+                    paisagem, com uma marca por dia.
+                  </Typography>
+                  <Typography variant="caption">
+                    Os dois PDFs cobrem o período exibido até hoje.
+                  </Typography>
                 </Stack>
               </Box>
             </Stack>
@@ -1062,8 +1109,10 @@ export default function VistaGrade({
         preparar={prepararRelatorio}
         onConcluido={() =>
           avisarSucesso(
-            "Relatório baixado.",
-            "O PDF leva o resumo e o detalhamento das faltas da turma de origem.",
+            tipoPdf === "folha" ? "Folha baixada." : "Relatório baixado.",
+            tipoPdf === "folha"
+              ? "O PDF leva a frequência do período em A4 paisagem."
+              : "O PDF leva o resumo e o detalhamento das faltas da turma de origem.",
           )
         }
       />

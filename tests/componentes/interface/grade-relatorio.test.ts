@@ -103,6 +103,14 @@ it("abre o diálogo do relatório em PDF", async () => {
     await esperar(dialogo.getByLabel("ZIP protegido por senha")).toBeChecked();
     await dialogo.getByRole("button", { name: "Cancelar" }).click();
     await esperar(dialogo).toHaveCount(0);
+    await grade
+      .getByRole("button", { name: "Emitir folha de frequência em PDF da turma de origem" })
+      .click();
+    const folha = page.getByRole("dialog", { name: "Preparar download" });
+    await esperar(folha).toBeVisible();
+    await esperar(folha.getByLabel("ZIP protegido por senha")).toBeChecked();
+    await folha.getByRole("button", { name: "Cancelar" }).click();
+    await esperar(folha).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   } finally {
     await page.close();
