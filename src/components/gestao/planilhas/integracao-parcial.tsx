@@ -2,12 +2,6 @@
 
 // Configuração do terceiro arquivo Google para chamadas parciais e conferência Seduc.
 import { useCallback, useEffect, useState } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import AssignmentRoundedIcon from "@mui/icons-material/AssignmentRounded";
-import RestartAltRoundedIcon from "@mui/icons-material/RestartAltRounded";
-import SendRoundedIcon from "@mui/icons-material/SendRounded";
-import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
-import LinkOffRoundedIcon from "@mui/icons-material/LinkOffRounded";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import PreferenciasPlanilha from "./preferencias-planilha";
@@ -26,6 +20,7 @@ import { Interruptor } from "@/components/ui/mui/interruptor";
 import { Selo } from "@/components/ui/mui/selo";
 import { IndicadorDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { SeletorPlanilhaGoogle } from "./seletor-planilha-google";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface IntegracaoParcialAdmin {
   ativa: boolean;
@@ -131,7 +126,7 @@ export default function IntegracaoParcial({
       type="button"
       variante="primario"
       onClick={onAbrirParcial}
-      icone={<AssignmentRoundedIcon />}
+      icone={<Simbolo nome="assignment" />}
       sx={{ alignSelf: "flex-start" }}
     >
       Abrir Chamada Parcial
@@ -169,7 +164,7 @@ export default function IntegracaoParcial({
           variante="contorno"
           disabled={ocupado || !integracao?.googlePlanilha}
           onClick={() => setConfirmacao(true)}
-          icone={integracao?.preparada ? <RestartAltRoundedIcon /> : <AddRoundedIcon />}
+          icone={integracao?.preparada ? <Simbolo nome="restart_alt" /> : <Simbolo nome="add" />}
         >
           {integracao?.preparada ? "Conferir aba parcial" : "Preparar aba parcial"}
         </Botao>
@@ -179,7 +174,7 @@ export default function IntegracaoParcial({
             variante="texto"
             disabled={ocupado}
             onClick={() => void desconectar()}
-            icone={<LinkOffRoundedIcon />}
+            icone={<Simbolo nome="link_off" />}
           >
             Desconectar
           </Botao>
@@ -246,13 +241,13 @@ export default function IntegracaoParcial({
                   {
                     valor: "envio",
                     rotulo: "Enviar",
-                    icone: <SendRoundedIcon />,
+                    icone: <Simbolo nome="send" />,
                     conteudo: conteudoEnvio,
                   },
                   {
                     valor: "configuracao",
                     rotulo: "Configurar",
-                    icone: <SettingsRoundedIcon />,
+                    icone: <Simbolo nome="settings" />,
                     conteudo: conteudoConfiguracao,
                   },
                 ]}

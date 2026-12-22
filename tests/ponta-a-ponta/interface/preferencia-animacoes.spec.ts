@@ -1,6 +1,6 @@
 // Exercita no shell a precedência da escolha no perfil e o foco sem movimento.
 import { expect, test } from "@playwright/test";
-import { abrirMenuConta, abrirNavegacao, aguardarHidratacao } from "../helpers/pagina";
+import { abrirFolhaMais, abrirMenuConta, aguardarHidratacao } from "../helpers/pagina";
 
 test("aplica a preferência do perfil na gaveta sem recarregar e lembra a escolha", async ({
   page,
@@ -10,8 +10,8 @@ test("aplica a preferência do perfil na gaveta sem recarregar e lembra a escolh
   await page.goto("/");
   await aguardarHidratacao(page);
 
-  const menu = page.getByRole("dialog", { name: "Menu do aplicativo", exact: true });
-  const abrir = page.getByRole("button", { name: "Abrir menu", exact: true });
+  const menu = page.getByRole("dialog", { name: "Mais", exact: true });
+  const abrir = page.getByRole("button", { name: /^Mais(?:, alterações não salvas)?$/ });
   const fechar = menu.getByRole("button", { name: "Fechar menu", exact: true });
   async function escolher(nome: "Ativadas" | "Desativadas") {
     const conta = await abrirMenuConta(page, menu);
@@ -25,17 +25,19 @@ test("aplica a preferência do perfil na gaveta sem recarregar e lembra a escolh
     await expect(abrir).toBeFocused();
   }
 
-  await abrirNavegacao(page);
+  await abrirFolhaMais(page);
   await expect(menu).toHaveCSS("transition-duration", "0s");
   await escolher("Ativadas");
-  const nav = await abrirNavegacao(page);
+  await abrirFolhaMais(page);
   await expect(menu).not.toHaveCSS("transition-duration", "0s");
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await escolher("Desativadas");
 
-  await abrirNavegacao(page);
+  await abrirFolhaMais(page);
   await expect(menu).toHaveCSS("transition-duration", "0s");
-  await nav.getByRole("button", { name: "Chamada", exact: true }).press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await page.getByRole("button", { name: "Chamada", exact: true }).press("Enter");
   await expect(menu).toBeHidden();
   await expect(
     page.getByRole("heading", { name: "Chamada", level: 1, exact: true, includeHidden: true }),
@@ -43,7 +45,7 @@ test("aplica a preferência do perfil na gaveta sem recarregar e lembra a escolh
 
   await page.reload();
   await aguardarHidratacao(page);
-  await abrirNavegacao(page);
+  await abrirFolhaMais(page);
   await expect(menu).toHaveCSS("transition-duration", "0s");
   const conta = await abrirMenuConta(page, menu);
   await expect(

@@ -1,0 +1,179 @@
+/* Avisos em toast: superfícies tonais, bordas e posição do sistema de design. */
+.aviso-camada {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  overflow: visible;
+  background: transparent;
+  color: inherit;
+  pointer-events: none;
+}
+
+.aviso-camada .Toastify__toast {
+  pointer-events: auto;
+}
+
+/* Com um diálogo aberto, os avisos sobem ao topo da tela para não cobrir as ações do diálogo,
+   que ficam no rodapé dele. */
+dialog[open] .aviso-camada .Toastify__toast-container {
+  top: max(8px, env(safe-area-inset-top, 0px));
+  bottom: auto;
+}
+
+.Toastify__toast {
+  --toastify-toast-background: #ffffff;
+  --toastify-text-color-light: #181d19;
+  --toastify-text-color-dark: #e0e3de;
+  --toastify-color-success: #15803d;
+  --toastify-color-error: #b91c1c;
+  --toastify-color-info: #1d4ed8;
+  --toastify-color-warning: #b45309;
+  --toastify-icon-color-success: #15803d;
+  --toastify-icon-color-error: #b91c1c;
+  --toastify-icon-color-info: #1d4ed8;
+  --toastify-icon-color-warning: #b45309;
+  --toastify-toast-min-height: 0;
+  background: #ffffff;
+  color: #181d19;
+  border: 1px solid #c4c7c2;
+  border-radius: 12px;
+  box-shadow:
+    0 1px 3px rgba(24, 29, 25, 0.05),
+    0 8px 24px rgba(24, 29, 25, 0.04);
+  font-family: var(--font-instrument), "Instrument Sans", sans-serif;
+  padding: 12px 8px 12px 16px;
+  min-height: 0;
+}
+
+html[data-mui-color-scheme="dark"] .Toastify__toast {
+  --toastify-toast-background: #0b0f0c;
+  --toastify-icon-color-success: #4ade80;
+  --toastify-icon-color-error: #f87171;
+  --toastify-icon-color-info: #93c5fd;
+  --toastify-icon-color-warning: #fcd34d;
+  background: #0b0f0c;
+  color: #e0e3de;
+  border-color: #3f4942;
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.35),
+    0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.Toastify__body {
+  margin: 0;
+  padding: 0;
+}
+
+.Toastify__close-button {
+  align-self: flex-start;
+  margin-top: 2px;
+  opacity: 0.72;
+  color: inherit;
+}
+
+.Toastify__close-button:hover {
+  opacity: 1;
+}
+
+.Toastify__progress-bar--success {
+  background: #15803d;
+}
+
+.Toastify__progress-bar--error {
+  background: #b91c1c;
+}
+
+.Toastify__progress-bar--info {
+  background: #1d4ed8;
+}
+
+.Toastify__progress-bar--warning {
+  background: #b45309;
+}
+
+html[data-mui-color-scheme="dark"] .Toastify__progress-bar--success {
+  background: #4ade80;
+}
+
+html[data-mui-color-scheme="dark"] .Toastify__progress-bar--error {
+  background: #f87171;
+}
+
+html[data-mui-color-scheme="dark"] .Toastify__progress-bar--info {
+  background: #93c5fd;
+}
+
+html[data-mui-color-scheme="dark"] .Toastify__progress-bar--warning {
+  background: #fcd34d;
+}
+
+.Toastify__toast-container {
+  width: min(480px, calc(100vw - 32px));
+  padding: 0;
+  /* A camada nativa, e não o z-index, ordena os avisos e os diálogos. */
+  --toastify-z-index: 1200;
+}
+
+/* O seletor composto vence o CSS da biblioteca mesmo que a ordem das folhas mude. */
+.aviso-camada .Toastify__toast-container--bottom-right {
+  right: 24px;
+  bottom: max(96px, calc(var(--altura-rodape-configuracoes, 0px) + 8px));
+}
+
+@media (max-width: 1023px) {
+  .aviso-camada .Toastify__toast-container {
+    left: 16px !important;
+    right: 16px !important;
+    width: auto !important;
+    bottom: max(
+      calc(49px + env(safe-area-inset-bottom, 0px) + 8px),
+      calc(var(--altura-rodape-configuracoes, 0px) + max(8px, env(safe-area-inset-bottom, 0px)))
+    );
+    transform: none !important;
+  }
+
+  /* Com rascunho em Configurações, o rodapé não é a única área com ações:
+     os botões das linhas também precisam ficar disponíveis para toques seguidos. */
+  body[data-rodape-configuracoes-visivel] > .aviso-camada .Toastify__toast-container--bottom-right {
+    top: calc(var(--aviso-altura-barra, 56px) + 8px + env(safe-area-inset-top, 0px));
+    bottom: auto;
+  }
+}
+
+.aviso-selo--success {
+  background: #dcfce7;
+  color: #14532d;
+  border: 1px solid #bbf7d0;
+}
+
+.aviso-selo--error {
+  background: #fee2e2;
+  color: #7f1d1d;
+  border: 1px solid #fecaca;
+}
+
+.aviso-selo--info {
+  background: #dbeafe;
+  color: #1e3a8a;
+  border: 1px solid #bfdbfe;
+}
+
+html[data-mui-color-scheme="dark"] .aviso-selo--success {
+  background: #052e16;
+  color: #bbf7d0;
+  border-color: #14532d;
+}
+
+html[data-mui-color-scheme="dark"] .aviso-selo--error {
+  background: #450a0a;
+  color: #fecaca;
+  border-color: #7f1d1d;
+}
+
+html[data-mui-color-scheme="dark"] .aviso-selo--info {
+  background: #172554;
+  color: #bfdbfe;
+  border-color: #1e40af;
+}

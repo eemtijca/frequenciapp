@@ -1,7 +1,6 @@
 // Editor semanal: acesso por turma, confirmação da grade, cópia e recuperação de falhas.
 import {
   abrirConfiguracoesDaGestao,
-  exporConfiguracoes,
   selecionarCadastroGestao,
   selecionarCategoriaConfiguracoes,
   voltarAoMenuPrincipal,
@@ -138,6 +137,15 @@ async function abrirDialogo(page: Page, vista: Locator, turma = origem): Promise
   return dialogo;
 }
 
+async function abrirHorariosPeloMenu(page: Page, turma: string): Promise<Locator> {
+  await page.getByRole("button", { name: `Ações de ${turma}`, exact: true }).click();
+  await page
+    .getByRole("menu", { name: `Ações de ${turma}`, exact: true })
+    .getByRole("menuitem", { name: "Horários", exact: true })
+    .click();
+  return dialogoDaTurma(page, turma);
+}
+
 function dialogoDaTurma(page: Page, turma: string): Locator {
   // O MUI inclui o botão Fechar no nome acessível do título em algumas versões.
   return page.getByRole("dialog", {
@@ -203,18 +211,11 @@ test("abre o diálogo da turma selecionada e conta apenas aulas ativas na Gestã
   expect(gravacoes).toHaveLength(1);
   expect(gravacoes[0]?.method()).toBe("PATCH");
   await dialogo.getByRole("button", { name: "Fechar", exact: true }).click();
-  await trocarVisao(page, "Gestão", "gestao");
-  const nav = await exporConfiguracoes(page);
-  await expect(nav.getByRole("button", { name: "Turmas", exact: true })).toBeHidden();
-  const voltar = nav.getByRole("button", { name: "Voltar para Gestão", exact: true });
-  await expect(voltar).toBeVisible();
-  await voltar.click();
   await selecionarCadastroGestao(page, "Turmas");
   const turma = page.getByRole("row").filter({ has: page.getByText(origem, { exact: true }) });
   await expect(turma.getByText("2 aulas", { exact: true })).toBeVisible();
   await expect(turma.getByText("3 aulas", { exact: true })).toHaveCount(0);
-  await turma.getByRole("button", { name: `Horários de ${origem}`, exact: true }).click();
-  dialogo = dialogoDaTurma(page, origem);
+  dialogo = await abrirHorariosPeloMenu(page, origem);
   await dialogo.getByRole("button", { name: "Desativar aula 2", exact: true }).click();
   const confirmacao = page.getByRole("alertdialog");
   await expect(confirmacao).toBeVisible();
@@ -234,11 +235,12 @@ test("a grade do desktop descarta sem gravar e confirma a disciplina antes de pe
   const antes = await aulasDaTurma("A");
   const gravacoes = observarGravacoes(page);
   let vista = await abrirHorarios(page);
-  const editar = vista.getByRole("button", {
-    name: "Editar disciplina da 1ª aula de Segunda-feira",
-    exact: true,
-  });
+  const editar = vista.getByRole("button", { name: "Ações da 1ª aula", exact: true });
+  const disciplina = page
+    .getByRole("menu", { name: "Ações da 1ª aula", exact: true })
+    .getByRole("menuitem", { name: "Editar disciplina de Segunda-feira", exact: true });
   await editar.click();
+  await disciplina.click();
   let formulario = vista.getByRole("form", {
     name: "Editar 1ª aula de Segunda-feira",
     exact: true,
@@ -251,8 +253,10 @@ test("a grade do desktop descarta sem gravar e confirma a disciplina antes de pe
   await expect(formulario).toHaveCount(0);
   expect(gravacoes).toHaveLength(0);
   expect(await aulasDaTurma("A")).toEqual(antes);
+  await expect(editar).toBeFocused();
 
   await editar.click();
+  await disciplina.click();
   formulario = vista.getByRole("form", { name: "Editar 1ª aula de Segunda-feira", exact: true });
   await formulario.getByRole("textbox", { name: "Disciplina", exact: true }).fill("Ciências");
   let confirmacao = await pedirConfirmacao(page, formulario);
@@ -285,7 +289,11 @@ test("a janela da aula no desktop só muda depois da confirmação", async ({ pa
   const antes = await aulasDaTurma("A");
   const gravacoes = observarGravacoes(page);
   const vista = await abrirHorarios(page);
-  await vista.getByRole("button", { name: "Editar horário da 1ª aula", exact: true }).click();
+  await vista.getByRole("button", { name: "Ações da 1ª aula", exact: true }).click();
+  await page
+    .getByRole("menu", { name: "Ações da 1ª aula", exact: true })
+    .getByRole("menuitem", { name: "Editar horário", exact: true })
+    .click();
   const formulario = vista.getByRole("form", { name: "Editar 1ª aula", exact: true });
   await mudarHorario(formulario, "Início da aula", "07:10");
   await mudarHorario(formulario, "Fim da aula", "07:55");
@@ -380,8 +388,7 @@ test("a desativação em outra área mantém o rascunho acessível para descarta
   await selecionarCategoriaConfiguracoes(page, "Horários", "Aulas");
   await expect(formulario).toBeVisible();
   await selecionarCadastroGestao(page, "Turmas");
-  await page.getByRole("button", { name: `Horários de ${origem}`, exact: true }).click();
-  const dialogo = dialogoDaTurma(page, origem);
+  const dialogo = await abrirHorariosPeloMenu(page, origem);
   await dialogo.getByRole("button", { name: "Desativar aula 1", exact: true }).click();
   await page
     .getByRole("alertdialog")

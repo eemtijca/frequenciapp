@@ -2,7 +2,6 @@
 import { createRoot } from "react-dom/client";
 import CssBaseline from "@mui/material/CssBaseline";
 import { ThemeProvider } from "@mui/material/styles";
-import CircleRoundedIcon from "@mui/icons-material/CircleRounded";
 import Box from "@mui/material/Box";
 import { Abas, type ItemAba } from "@/components/ui/mui/abas";
 import FaixaGraficos from "@/components/painel/faixa-graficos";
@@ -11,6 +10,7 @@ import GraficoSobDemanda from "@/components/graficos/grafico-sob-demanda";
 import { ProvedorVisibilidadeGraficos } from "@/components/graficos/visibilidade-graficos";
 import { tema } from "@/theme/tema";
 import { useState, type ReactNode } from "react";
+import { Simbolo } from "../../../src/components/ui/mui/simbolo";
 
 const grafico = (nome: string) => (
   <GraficoRosca titulo={nome} fatias={[{ nome: "Série A", valor: 3 }]} />
@@ -49,7 +49,7 @@ function CenarioErro() {
     {
       valor: "painel",
       rotulo: "Painel",
-      icone: <CircleRoundedIcon />,
+      icone: <Simbolo nome="circle" />,
       conteudo: (
         <GraficoSobDemanda espera={<p>Carregando</p>}>
           <GraficoComFalha falhar={falhar} />
@@ -59,7 +59,7 @@ function CenarioErro() {
     {
       valor: "chamada",
       rotulo: "Chamada",
-      icone: <CircleRoundedIcon />,
+      icone: <Simbolo nome="circle" />,
       conteudo: <p>Outra tela</p>,
     },
   ];
@@ -85,7 +85,7 @@ function CenarioPrincipal() {
     {
       valor: "graficos",
       rotulo: "Gráficos",
-      icone: <CircleRoundedIcon />,
+      icone: <Simbolo nome="circle" />,
       conteudo: (
         <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
           <label>
@@ -103,7 +103,7 @@ function CenarioPrincipal() {
     {
       valor: "outra",
       rotulo: "Outra",
-      icone: <CircleRoundedIcon />,
+      icone: <Simbolo nome="circle" />,
       conteudo: <p>Outra aba</p>,
     },
   ];
@@ -111,7 +111,7 @@ function CenarioPrincipal() {
     {
       valor: "painel",
       rotulo: "Painel",
-      icone: <CircleRoundedIcon />,
+      icone: <Simbolo nome="circle" />,
       conteudo: (
         <Abas
           itens={internas}
@@ -125,7 +125,7 @@ function CenarioPrincipal() {
     {
       valor: "chamada",
       rotulo: "Chamada",
-      icone: <CircleRoundedIcon />,
+      icone: <Simbolo nome="circle" />,
       conteudo: <p>Chamada aberta</p>,
     },
   ];

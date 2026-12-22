@@ -18,6 +18,23 @@ import { ATRIBUTO_ANIMACOES } from "./preferencia-animacoes";
 
 const temaSemMovimento: Theme = { ...tema, motion: { reducedMotion: "always" } };
 
+// Teclas que movem ou acionam o foco: só elas devolvem o anel visível no WebKit,
+// que marca como :focus-visible o foco programático logo após um toque.
+const TECLAS_DE_FOCO = new Set([
+  "Tab",
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+  "Enter",
+  " ",
+  "Escape",
+]);
+
 // O seletor na raiz cobre conteúdo portado e vale antes da hidratação.
 const estilosSemMovimento = {
   "&, *, *::before, *::after": {
@@ -48,27 +65,78 @@ const estilosGlobais = (temaAtual: Theme) => ({
   html: {
     WebkitTextSizeAdjust: "100%",
     textSizeAdjust: "100%",
+    lineHeight: 1.5,
   },
   body: {
     minHeight: "100dvh",
     paddingBottom: "var(--area-segura-inferior)",
-    backgroundColor: temaAtual.vars.palette.background.default,
-    color: temaAtual.vars.palette.text.primary,
+    backgroundColor: temaAtual.vars.palette.sd.fundoPagina,
+    color: temaAtual.vars.palette.sd.naSuperficie,
+    fontFamily: temaAtual.typography.fontFamily,
+    fontSize: "16px",
+    lineHeight: "inherit",
     WebkitFontSmoothing: "antialiased",
     MozOsxFontSmoothing: "grayscale",
+  },
+  // O conteúdo modal contém a propagação de rolagem sem alterar a página.
+  "dialog:modal, dialog:modal::backdrop": { overscrollBehavior: "contain" },
+  // Base comum dos elementos: sem margens herdadas do navegador e com a fonte
+  // e a cor do contexto nos controles nativos, como a base das referências.
+  "h1, h2, h3, h4, h5, h6, p, figure, blockquote, dl, dd, hr": {
+    margin: 0,
+  },
+  "h1, h2, h3, h4, h5, h6": {
+    fontSize: "inherit",
+    fontWeight: "inherit",
+  },
+  "ol, ul, menu": {
+    margin: 0,
+    padding: 0,
+  },
+  "button, input, optgroup, select, textarea": {
+    fontFamily: "inherit",
+    fontFeatureSettings: "inherit",
+    fontVariationSettings: "inherit",
+    fontSize: "100%",
+    fontWeight: "inherit",
+    lineHeight: "inherit",
+    letterSpacing: "inherit",
+    color: "inherit",
+    margin: 0,
+  },
+  "button, [role='button']": {
+    cursor: "pointer",
+  },
+  "button:disabled, [role='button'][aria-disabled='true']": {
+    cursor: "default",
+  },
+  table: {
+    textIndent: 0,
+    borderColor: "inherit",
+    borderCollapse: "collapse",
   },
   "::selection": {
     backgroundColor: temaAtual.vars.palette.primary.main,
     color: temaAtual.vars.palette.primary.contrastText,
   },
-  ":focus-visible": {
-    outline: `3px solid ${temaAtual.vars.palette.primary.main}`,
+  // :where mantém a especificidade original para componentes ajustarem o deslocamento.
+  ':where(html[data-foco-teclado="true"]) :focus-visible': {
+    outline: `2px solid ${temaAtual.vars.palette.sd.primaria}`,
     outlineOffset: 2,
+  },
+  // O WebKit considera visível o foco programático aberto por toque. Sem esta
+  // limpeza, o anel apareceria antes de qualquer navegação por teclado.
+  'html:not([data-foco-teclado="true"]) :focus-visible': {
+    outline: "none !important",
+  },
+  'html:not([data-foco-teclado="true"]) .Mui-focusVisible': {
+    outline: "none !important",
+    boxShadow: "none !important",
   },
   ".numerais-tabulares": {
     fontVariantNumeric: "tabular-nums",
   },
-  ".sr-only": {
+  ".leitura-assistiva": {
     position: "absolute",
     width: "1px",
     height: "1px",
@@ -87,10 +155,6 @@ const estilosGlobais = (temaAtual: Theme) => ({
     "*": {
       forcedColorAdjust: "auto",
     },
-    ":focus-visible": {
-      outline: "3px solid Highlight",
-      outlineOffset: 2,
-    },
     'html[data-foco-teclado="true"] :focus-visible': {
       outline: "3px solid Highlight",
       outlineOffset: 2,
@@ -104,10 +168,9 @@ const estilosGlobais = (temaAtual: Theme) => ({
       backgroundColor: "#fff",
       color: "#000",
     },
-    ".MuiAppBar-root, .MuiDrawer-root, .MuiSnackbar-root, .MuiDialog-root, [data-imprimir-ocultar]":
-      {
-        display: "none !important",
-      },
+    ".MuiAppBar-root, .aviso-camada, dialog:modal, [data-imprimir-ocultar]": {
+      display: "none !important",
+    },
     "a[href]": {
       color: "inherit",
       textDecoration: "underline",
@@ -123,16 +186,19 @@ export function ProvedorTema({ children, nonce }: { children: ReactNode; nonce?:
   useEffect(() => {
     const raiz = document.documentElement;
     const aoTeclar = (evento: KeyboardEvent) => {
-      if (evento.key === "Tab") raiz.dataset.focoTeclado = "true";
+      if (TECLAS_DE_FOCO.has(evento.key)) raiz.dataset.focoTeclado = "true";
     };
     const aoApontar = () => {
       delete raiz.dataset.focoTeclado;
     };
     window.addEventListener("keydown", aoTeclar, true);
     window.addEventListener("pointerdown", aoApontar, true);
+    // Fallback para navegadores antigos que ainda não emitem pointerdown.
+    window.addEventListener("touchstart", aoApontar, true);
     return () => {
       window.removeEventListener("keydown", aoTeclar, true);
       window.removeEventListener("pointerdown", aoApontar, true);
+      window.removeEventListener("touchstart", aoApontar, true);
     };
   }, []);
 

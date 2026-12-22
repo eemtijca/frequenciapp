@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import Box from "@mui/material/Box";
 import CssBaseline from "@mui/material/CssBaseline";
 import { ThemeProvider } from "@mui/material/styles";
+import { CartaoGrafico } from "@/components/bi/cartao-grafico";
 import { GradePaineisBi } from "@/components/bi/grade-paineis";
 import { esquemaFiltrosBi } from "@/domain/bi-analise";
 import { graficoBi } from "@/domain/bi-painel";
@@ -57,7 +58,20 @@ function Fixture() {
 }
 const raiz = document.getElementById("root");
 if (!raiz) throw new Error("Elemento raiz ausente");
-const temaInicial = new URLSearchParams(location.search).get("tema") === "dark" ? "dark" : "light";
+const tabela = graficoBi("faltas", "aluno", "registros", "tabela", "Faltas por aluno");
+const calcularTabela = async () => [
+  {
+    nome: "QA Aluna de Nome Sintético Extenso",
+    grupo: "",
+    referencia: "aluna-qa-sintetica-01",
+    grupoReferencia: "",
+    valor: 1,
+    registros: 1,
+    alunos: 1,
+  },
+];
+const params = new URLSearchParams(location.search);
+const temaInicial = params.get("tema") === "dark" ? "dark" : "light";
 createRoot(raiz).render(
   <ThemeProvider
     theme={tema}
@@ -67,7 +81,18 @@ createRoot(raiz).render(
   >
     <CssBaseline enableColorScheme />
     <Box sx={{ p: 2 }}>
-      <Fixture />
+      {params.get("tela") === "tabela" ? (
+        <CartaoGrafico
+          config={tabela}
+          filtros={filtros}
+          linhas={[]}
+          calcular={calcularTabela}
+          onFiltrar={() => {}}
+          confirmar={() => {}}
+        />
+      ) : (
+        <Fixture />
+      )}
     </Box>
   </ThemeProvider>,
 );

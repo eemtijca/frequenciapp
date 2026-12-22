@@ -2,7 +2,6 @@
 
 // Alerta de benefício na Chamada: resumo curto e números em linhas separadas.
 import { useId, useState } from "react";
-import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
 import Stack from "@mui/material/Stack";
@@ -14,6 +13,7 @@ import {
   frasesDoAlerta,
   RODAPE_ALERTA_BENEFICIO,
 } from "@/components/chamada/frases-aviso-beneficio";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   nome: string;
@@ -40,7 +40,7 @@ export function AvisoBeneficioFrequencia({ nome, alertas }: Props) {
         tamanho="pequeno"
         aria-haspopup="dialog"
         aria-expanded={aberto}
-        icone={<WarningAmberRoundedIcon fontSize="small" sx={{ color: "inherit" }} />}
+        icone={<Simbolo nome="warning" tamanho={18} sx={{ color: "inherit" }} />}
         onClick={(evento) => setAncora(evento.currentTarget)}
         sx={(theme) => ({
           position: "relative",

@@ -9,7 +9,7 @@ import {
   selecionarCategoriaConfiguracoes,
 } from "../../helpers/categorias-configuracoes";
 import { expect, test } from "@playwright/test";
-import { aguardarHidratacao, trocarVisao } from "../helpers/pagina";
+import { abrirFolhaMais, aguardarHidratacao, trocarVisao } from "../helpers/pagina";
 import { selecionarAcaoConfiguracoes } from "../helpers/configuracoes";
 
 test.describe("navegação da Gestão", () => {
@@ -56,6 +56,7 @@ test.describe("navegação da Gestão", () => {
   for (const retorno of retornosGoogle) {
     test(`retorno do Google ${retorno.finalidade || "antigo"} abre a planilha correspondente`, async ({
       page,
+      isMobile,
     }) => {
       const finalidade = retorno.finalidade ? `&googleFinalidade=${retorno.finalidade}` : "";
       await page.goto(`/?visao=gestao&google=conectado${finalidade}`);
@@ -64,7 +65,8 @@ test.describe("navegação da Gestão", () => {
       await expect(page.getByText("Conta Google conectada. Escolha a planilha.")).toBeVisible();
       await conferirCategoriaConfiguracoes(page, "Planilhas");
       const nav = await exporConfiguracoes(page);
-      await expect(nav.getByRole("button", { name: "Planilhas", exact: true })).toHaveAttribute(
+      const rotuloPlanilhas = isMobile ? "Configurações: Planilhas" : "Planilhas";
+      await expect(nav.getByRole("button", { name: rotuloPlanilhas, exact: true })).toHaveAttribute(
         "aria-current",
         "page",
       );
@@ -165,12 +167,15 @@ test.describe("navegação da Gestão", () => {
     await trocarVisao(page, "Gestão", "gestao");
     await selecionarCadastroGestao(page, "Equipe");
     const propria = page.getByRole("row").filter({ hasText: "Você" });
-    await propria.getByRole("button", { name: /^Editar conta de / }).click();
+    const editar = propria.getByRole("button", { name: /^Editar conta de / });
+    await expect(propria.getByRole("button")).toHaveCount(1);
+    await editar.click();
 
     const dialogo = page.getByRole("dialog");
     await expect(dialogo.getByText("A sua própria senha muda no ícone de senha")).toBeVisible();
     await expect(dialogo.locator("#senha-usuario")).toHaveCount(0);
     await dialogo.getByRole("button", { name: "Cancelar" }).click();
+    await expect(editar).toBeFocused();
   });
 
   test("no celular, a seleção final fecha o menu e permanece ao reabrir", async ({ page }) => {
@@ -179,13 +184,11 @@ test.describe("navegação da Gestão", () => {
     await aguardarHidratacao(page);
     await selecionarCadastroGestao(page, "Equipe");
     await expect(page.getByRole("heading", { name: "Equipe", level: 1 })).toBeFocused();
-    const nav = await exporNavegacao(page);
+    const nav = await abrirFolhaMais(page);
     await expect(nav.getByRole("button", { name: "Equipe", exact: true })).toHaveAttribute(
       "aria-current",
       "page",
     );
-    await expect(nav.getByRole("button", { name: "Configurações", exact: true })).toHaveText(
-      "Configurações",
-    );
+    await expect(nav.getByRole("button", { name: /^Configurações:/ }).first()).toBeVisible();
   });
 });

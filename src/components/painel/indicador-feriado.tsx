@@ -1,7 +1,7 @@
 // Indicador visual compartilhado para feriados nos cartões do Painel.
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
-import EventBusyRoundedIcon from "@mui/icons-material/EventBusyRounded";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   nome: string;
@@ -24,7 +24,7 @@ export function IndicadorFeriado({ nome }: Props) {
           color: theme.vars.palette.text.secondary,
         })}
       >
-        <EventBusyRoundedIcon aria-hidden="true" />
+        <Simbolo nome="event_busy" />
       </Box>
       <Typography
         variant="caption"

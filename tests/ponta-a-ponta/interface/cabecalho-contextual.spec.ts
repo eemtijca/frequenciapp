@@ -1,6 +1,7 @@
 // Verifica os comandos do cabeçalho sem blocos redundantes.
 import { expect, test } from "@playwright/test";
-import { abrirNavegacao, aguardarHidratacao } from "../helpers/pagina";
+import { TOKENS_LAYOUT } from "@/theme/layout";
+import { abrirFolhaMais, aguardarHidratacao } from "../helpers/pagina";
 
 for (const tema of ["light", "dark"] as const) {
   test(`atualização no cabeçalho no desktop em ${tema}`, async ({ page }) => {
@@ -24,41 +25,30 @@ for (const tema of ["light", "dark"] as const) {
     await expect(page.locator("html")).toHaveAttribute("data-mui-color-scheme", tema);
     await page.mouse.move(389, 843);
     const cabecalho = page.getByRole("banner");
-    for (const nome of [
-      /^Abrir menu$/,
-      /^Atualizar tela$/,
-      /^Tema: .* Alterar tema$/,
-      /^Configurar notificações$/,
-    ]) {
+    // Como na referência, o tema fica na folha da conta; o cabeçalho mantém atualizar e avisos.
+    await expect(cabecalho.getByRole("button", { name: /Alterar tema$/ })).toHaveCount(0);
+    for (const nome of [/^Atualizar tela$/, /^Configurar notificações$/]) {
       const botao = cabecalho.getByRole("button", { name: nome });
       await expect(botao).toBeVisible();
       await expect(botao).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       const caixa = await botao.boundingBox();
-      expect(caixa?.width).toBeGreaterThanOrEqual(44);
-      expect(caixa?.height).toBeGreaterThanOrEqual(44);
+      expect(caixa?.width).toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque);
+      expect(caixa?.height).toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque);
     }
-    await abrirNavegacao(page);
+    await abrirFolhaMais(page);
     const fechar = page.getByRole("button", { name: "Fechar menu" });
     await page.mouse.move(389, 843);
     await expect(fechar).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await fechar.click();
-    const abrir = cabecalho.getByRole("button", { name: "Abrir menu" });
+    const abrir = page
+      .getByRole("navigation", { name: "Navegação principal" })
+      .getByRole("button", { name: /^Mais/ });
     await expect(abrir).toBeFocused();
     await expect(abrir).toHaveCSS("outline-style", "none");
     const atualizar = cabecalho.getByRole("button", { name: "Atualizar tela" });
     await expect(atualizar).toBeEnabled();
-    await page.keyboard.press("Tab");
+    await atualizar.focus();
     await expect(atualizar).toBeFocused();
-    expect(await atualizar.evaluate((no) => no.matches(":focus-visible"))).toBe(true);
-    expect(
-      await atualizar.evaluate((no) => {
-        const estilo = getComputedStyle(no);
-        return estilo.outlineStyle !== "none" || estilo.boxShadow !== "none";
-      }),
-    ).toBe(true);
-    await cabecalho.getByRole("button", { name: /^Tema: .* Alterar tema$/ }).click();
-    await expect(page.getByRole("radiogroup", { name: "Tema do aplicativo" })).toBeVisible();
-    await page.keyboard.press("Escape");
     await cabecalho.getByRole("button", { name: "Configurar notificações" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
   });

@@ -2,14 +2,6 @@
 
 // Provas específicas (Enem, vestibulares e similares): lista de provas, alunos inscritos e frequência por aluno.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
-import ContentPasteRoundedIcon from "@mui/icons-material/ContentPasteRounded";
-import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
-import FactCheckRoundedIcon from "@mui/icons-material/FactCheckRounded";
-import GroupAddRoundedIcon from "@mui/icons-material/GroupAddRounded";
-import PlaceRoundedIcon from "@mui/icons-material/PlaceRounded";
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
 import FormControlLabel from "@mui/material/FormControlLabel";
@@ -60,6 +52,7 @@ import { DialogoLocalDoAluno } from "@/components/provas/dialogo-local-aluno";
 import { DialogoProva } from "@/components/provas/dialogo-prova";
 import { VistaRota } from "@/components/provas/vista-rota";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   alunos: Aluno[];
@@ -602,7 +595,7 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
       >
         <Botao
           variante="texto"
-          icone={<ArrowBackRoundedIcon />}
+          icone={<Simbolo nome="arrow_back" />}
           onClick={voltarParaLista}
           sx={{ alignSelf: "flex-start", minHeight: TOKENS_LAYOUT.alvoToque }}
         >
@@ -619,7 +612,7 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
                   <>
                     <Botao
                       variante="contorno"
-                      icone={<EditRoundedIcon />}
+                      icone={<Simbolo nome="edit" />}
                       onClick={() => abrirDialogo("editar")}
                       sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
                     >
@@ -627,7 +620,7 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
                     </Botao>
                     <Botao
                       variante="contorno"
-                      icone={<DeleteOutlineRoundedIcon />}
+                      icone={<Simbolo nome="delete" />}
                       onClick={() => abrirDialogo("remover")}
                       sx={{ minHeight: TOKENS_LAYOUT.alvoToque, color: "falta.texto" }}
                     >
@@ -644,7 +637,7 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
                 useFlexGap
                 sx={{ alignItems: "center", flexWrap: "wrap", color: "text.secondary" }}
               >
-                <PlaceRoundedIcon fontSize="small" aria-hidden="true" />
+                <Simbolo nome="location_on" tamanho={18} />
                 <Typography variant="body2">
                   Local no mapa: {rotuloDasCoordenadas(prova.latitude, prova.longitude)}
                 </Typography>
@@ -699,7 +692,7 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
                 {gerir ? (
                   <Botao
                     variante="principal"
-                    icone={<GroupAddRoundedIcon />}
+                    icone={<Simbolo nome="group_add" />}
                     onClick={() => abrirDialogo("alunos")}
                     sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
                   >
@@ -719,7 +712,7 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
                 {gerir && prova.total > 0 ? (
                   <Botao
                     variante="contorno"
-                    icone={<ContentPasteRoundedIcon />}
+                    icone={<Simbolo nome="content_paste" />}
                     disabled={chaveAtiva !== null}
                     onClick={() => abrirDialogo("colar")}
                     sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
@@ -730,7 +723,7 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
                 {selecionados.length > 0 ? (
                   <Botao
                     variante="principal"
-                    icone={<PlaceRoundedIcon />}
+                    icone={<Simbolo nome="location_on" />}
                     disabled={chaveAtiva !== null}
                     onClick={() => abrirDialogo("locais")}
                     sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
@@ -793,7 +786,7 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
             ) : null}
             {painel === "frequencia" && detalhe && detalhe.participantes.length === 0 ? (
               <EstadoVazio
-                icone={<GroupAddRoundedIcon />}
+                icone={<Simbolo nome="group_add" />}
                 titulo="Nenhum aluno nesta prova"
                 nivelTitulo="h3"
                 descricao="Adicione os alunos que vão fazer a prova para registrar presença e ausência."
@@ -876,7 +869,7 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
             {gerir ? (
               <Botao
                 variante="principal"
-                icone={<AddRoundedIcon />}
+                icone={<Simbolo nome="add" />}
                 onClick={() => abrirDialogo("nova")}
                 sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
               >
@@ -891,7 +884,7 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
       ) : null}
       {carregado && !erroLeitura && provas.length === 0 ? (
         <EstadoVazio
-          icone={<FactCheckRoundedIcon />}
+          icone={<Simbolo nome="fact_check" />}
           titulo={modo === "acompanhar" ? "Nenhuma prova das turmas" : "Nenhuma prova cadastrada"}
           descricao={
             modo === "acompanhar"
@@ -935,7 +928,7 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
                       spacing={0.5}
                       sx={{ alignItems: "center", color: "text.secondary" }}
                     >
-                      <PlaceRoundedIcon fontSize="inherit" aria-hidden="true" />
+                      <Simbolo nome="location_on" tamanho="1em" />
                       <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
                         {prova.local}
                       </Typography>

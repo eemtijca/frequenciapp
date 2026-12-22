@@ -2,8 +2,6 @@
 
 // Componentes visuais compartilhados pelos resumos semanais das quatro telas.
 import { createElement, type ElementType, type ReactNode } from "react";
-import CalendarMonthRoundedIcon from "@mui/icons-material/CalendarMonthRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Card from "@mui/material/Card";
@@ -15,8 +13,14 @@ import { rotuloData, rotuloDataCurta } from "@/domain/frequencia";
 import { Acordeao, type NivelTituloAcordeao } from "@/components/ui/mui/acordeao";
 import { AtualizadoEm } from "@/components/ui/mui/atualizado-em";
 import { Selo, type TomSelo } from "@/components/ui/mui/selo";
+import { Simbolo } from "../ui/mui/simbolo";
 
 type IconeResumo = ElementType;
+
+/** Contagem com o termo no singular só para uma unidade ("1 saída", "2 saídas"). */
+export function rotuloContagem(quantidade: number, singular: string, plural: string): string {
+  return `${quantidade} ${quantidade === 1 ? singular : plural}`;
+}
 
 export function CabecalhoResumo({
   dias,
@@ -47,7 +51,12 @@ export function CabecalhoResumo({
         p: { xs: 1.5, sm: 2 },
       }}
     >
-      <Stack direction="row" spacing={1.5} sx={{ minWidth: 0, flex: 1, alignItems: "flex-start" }}>
+      {/* A base mínima faz o selo descer de linha antes de espremer o título. */}
+      <Stack
+        direction="row"
+        spacing={1.5}
+        sx={{ minWidth: 0, flex: "1 1 16rem", alignItems: "flex-start" }}
+      >
         <Box
           aria-hidden="true"
           sx={(theme) => ({
@@ -62,7 +71,7 @@ export function CabecalhoResumo({
             color: theme.vars.palette.text.secondary,
           })}
         >
-          <CalendarMonthRoundedIcon fontSize="small" />
+          <Simbolo nome="calendar_month" tamanho={18} />
         </Box>
         <Stack spacing={ESPACO_COMPOSICAO.tituloDescricao} useFlexGap sx={{ minWidth: 0 }}>
           <Typography component="h2" variant="h6" sx={{ fontWeight: 600 }}>
@@ -255,9 +264,9 @@ export function CartaoDia({
           </Typography>
         </Box>
         {abrir ? (
-          <ChevronRightRoundedIcon
-            aria-hidden="true"
-            fontSize="small"
+          <Simbolo
+            nome="chevron_right"
+            tamanho={18}
             sx={{ color: "text.secondary", flexShrink: 0 }}
           />
         ) : null}
@@ -420,7 +429,7 @@ export function BarrasDia({
 export function ResumoVazio({ texto }: { texto: string }) {
   return (
     <Stack direction="row" spacing={1} sx={{ alignItems: "center", color: "text.secondary" }}>
-      <CalendarMonthRoundedIcon fontSize="small" aria-hidden="true" />
+      <Simbolo nome="calendar_month" tamanho={18} />
       <Typography variant="body2">{texto}</Typography>
     </Stack>
   );

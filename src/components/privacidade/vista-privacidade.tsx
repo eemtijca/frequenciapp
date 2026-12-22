@@ -2,7 +2,6 @@
 
 // Política de privacidade pública, sem sessão, para a equipe e para o consentimento OAuth.
 import type { ReactNode } from "react";
-import ShieldRoundedIcon from "@mui/icons-material/ShieldRounded";
 import AppBar from "@mui/material/AppBar";
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
@@ -20,6 +19,7 @@ import { SeletorTema } from "@/components/ui/mui/seletor-tema";
 import { ROTA_PRIVACIDADE } from "@/lib/rotas-publicas";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { FAMILIA_MONO } from "@/theme/tipografia";
+import { Simbolo } from "../ui/mui/simbolo";
 
 /** Lacunas institucionais: a escola ainda não informou estes dados ao repositório. */
 export const LACUNAS_PRIVACIDADE = {
@@ -175,7 +175,7 @@ export default function VistaPrivacidade() {
             color="primary"
             sx={{ display: "flex", alignItems: "center", gap: 1, mb: 1 }}
           >
-            <ShieldRoundedIcon fontSize="small" aria-hidden="true" />
+            <Simbolo nome="shield" tamanho={18} />
             Lei 13.709/2018
           </Typography>
           <CabecalhoPagina

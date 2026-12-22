@@ -16,6 +16,7 @@ import { SeletorAno } from "@/components/ui/mui/seletor-ano";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { textoBi, type DadosBi, type FiltrosBi } from "@/domain/bi-analise";
 import { periodoRapidoBi, PERIODOS_RAPIDOS_BI, type PeriodoRapidoBi } from "@/domain/bi-periodos";
+import { periodoBi } from "@/lib/bi-visualizacao";
 const PERIODOS: Record<PeriodoRapidoBi, string> = {
   hoje: "Hoje",
   semana: "Esta semana",
@@ -173,6 +174,7 @@ export function SeletorFiltrosBi({
                 <SeletorPeriodo
                   id={`${id}-inicio`}
                   modo="dia"
+                  alturaDesktop={40}
                   valor={inicio}
                   max={fim || `${ano}-12-31`}
                   rotulo={dataBr(inicio)}
@@ -187,6 +189,7 @@ export function SeletorFiltrosBi({
                 <SeletorPeriodo
                   id={`${id}-fim`}
                   modo="dia"
+                  alturaDesktop={40}
                   valor={fim}
                   min={inicio}
                   max={`${ano}-12-31`}
@@ -243,7 +246,7 @@ export function SeletorFiltrosBi({
               Limpar recortes
             </Botao>
             <Typography variant="caption" sx={{ alignSelf: "center", color: "text.secondary" }}>
-              {filtros.inicio} a {filtros.fim}
+              {periodoBi(filtros.inicio, filtros.fim)}
             </Typography>
           </Stack>
         </Box>
@@ -251,7 +254,11 @@ export function SeletorFiltrosBi({
           <Acordeao
             titulo="Mais filtros"
             resumo={
-              adicionais > 0 ? `${adicionais} filtros adicionais ativos` : "Série, turma e busca"
+              adicionais === 1
+                ? "1 filtro adicional ativo"
+                : adicionais > 1
+                  ? `${adicionais} filtros adicionais ativos`
+                  : "Série, turma e busca"
             }
           >
             <Grid container spacing={2} columns={{ xs: 1, sm: 2, lg: 4 }}>

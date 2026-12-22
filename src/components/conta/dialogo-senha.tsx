@@ -4,13 +4,12 @@
 // que outros dispositivos serão desconectados. Para o diretor de turma, o
 // mesmo formulário troca a palavra-chave, e no primeiro acesso não fecha.
 import { useId, useState } from "react";
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import Box from "@mui/material/Box";
-import Dialog from "@mui/material/Dialog";
+import { SuperficieModal } from "@/components/ui/mui/superficie-modal";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogContentText from "@mui/material/DialogContentText";
-import DialogTitle from "@mui/material/DialogTitle";
+import DialogTitle, { dialogTitleClasses } from "@mui/material/DialogTitle";
 import IconButton from "@mui/material/IconButton";
 import { pedir, corpoJson, ErroApi } from "@/lib/api-cliente";
 import { useAvisosDaSessao } from "@/lib/avisos";
@@ -18,8 +17,10 @@ import { estadoDeErro } from "@/lib/estado-http";
 import { AlertaCompacto, type VarianteEstado } from "@/components/ui/mui/tela-estado";
 import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
+import { deslocamentoFechar } from "@/components/ui/mui/dialogo";
 import { CampoSenha } from "@/components/ui/mui/campo-senha";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   aberto: boolean;
@@ -40,7 +41,7 @@ export default function DialogoSenha({
   onTrocada,
   onDevolverFoco,
 }: Props) {
-  const { avisarErro, avisarSucesso } = useAvisosDaSessao();
+  const { avisarSucesso } = useAvisosDaSessao();
   const termo = palavraChave ? "palavra-chave" : "senha";
   const Termo = palavraChave ? "Palavra-chave" : "Senha";
   const [senhaAtual, setSenhaAtual] = useState("");
@@ -85,38 +86,22 @@ export default function DialogoSenha({
       const contexto = `Não foi possível trocar a ${termo}.`;
       setErro(excecao instanceof ErroApi ? excecao.message : contexto);
       setErroVariante(estadoDeErro(excecao));
-      avisarErro(excecao, { contexto });
     } finally {
       setEnviando(false);
     }
   }
 
   return (
-    <Dialog
-      open={aberto}
-      onClose={(_evento, motivo) => {
-        if (obrigatoria && motivo === "escapeKeyDown") return;
-        fechar(false);
-      }}
-      fullWidth
-      maxWidth="sm"
-      role="dialog"
-      aria-labelledby={tituloId}
-      aria-describedby={obrigatoria ? descricaoId : undefined}
-      disableRestoreFocus={Boolean(onDevolverFoco)}
-      slotProps={{
-        paper: {
-          sx: {
-            maxWidth: `${TOKENS_LAYOUT.dialogo.larguraMaxima}px`,
-            borderRadius: `${TOKENS_LAYOUT.dialogo.raio}px`,
-          },
-        },
-        transition: {
-          onExited: () => {
-            if (onDevolverFoco) onDevolverFoco();
-          },
-        },
-      }}
+    <SuperficieModal
+      aberto={aberto}
+      onFechar={() => fechar(false)}
+      onFechado={onDevolverFoco}
+      devolverFoco={!onDevolverFoco}
+      ocupado={enviando}
+      fecharNoVeu={!obrigatoria}
+      rotuloId={tituloId}
+      descricaoId={obrigatoria ? descricaoId : undefined}
+      focoInicial={(dialogo) => dialogo.querySelector<HTMLElement>("#senha-atual")}
     >
       <Box
         component="form"
@@ -138,18 +123,30 @@ export default function DialogoSenha({
           {!obrigatoria ? (
             <IconButton
               aria-label="Fechar"
+              disabled={enviando}
               onClick={() => fechar(false)}
-              sx={{
+              sx={(tema) => ({
                 flexShrink: 0,
                 width: TOKENS_LAYOUT.alvoToque,
                 height: TOKENS_LAYOUT.alvoToque,
-              }}
+                my: deslocamentoFechar(tema),
+                mr: "-12px",
+              })}
             >
-              <CloseRoundedIcon />
+              <Simbolo nome="close" />
             </IconButton>
           ) : null}
         </DialogTitle>
-        <DialogContent sx={{ display: "flex", flexDirection: "column", gap: 2, padding }}>
+        <DialogContent
+          sx={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 2,
+            padding,
+            // O MUI zera o respiro depois do título; o primeiro rótulo ficava colado a ele.
+            [`.${dialogTitleClasses.root} + &`]: { pt: 2 },
+          }}
+        >
           {obrigatoria ? (
             <DialogContentText id={descricaoId}>
               A palavra-chave recebida serve só para o primeiro acesso. Escolha uma própria para
@@ -196,7 +193,12 @@ export default function DialogoSenha({
         </DialogContent>
         <DialogActions sx={{ padding, paddingTop: 0 }}>
           {!obrigatoria ? (
-            <Botao type="button" variante="contorno" onClick={() => fechar(false)}>
+            <Botao
+              type="button"
+              variante="contorno"
+              disabled={enviando}
+              onClick={() => fechar(false)}
+            >
               Cancelar
             </Botao>
           ) : null}
@@ -205,6 +207,6 @@ export default function DialogoSenha({
           </Botao>
         </DialogActions>
       </Box>
-    </Dialog>
+    </SuperficieModal>
   );
 }

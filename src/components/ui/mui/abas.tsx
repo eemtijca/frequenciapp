@@ -14,7 +14,7 @@ import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Stack from "@mui/material/Stack";
 import { alpha, type Theme } from "@mui/material/styles";
-import { ESPACO_COMPOSICAO } from "@/theme/layout";
+import { ESPACO_COMPOSICAO, TOKENS_LAYOUT } from "@/theme/layout";
 import { brand } from "@/theme/paleta";
 
 export type VarianteAbas = "scrollable" | "standard" | "fullWidth";
@@ -60,6 +60,22 @@ function estiloAba(tema: Theme, ativo: boolean) {
     borderRadius: `${RAIO_ABA}px`,
     color: ativo ? tema.vars.palette.text.primary : tema.vars.palette.text.secondary,
     backgroundColor: ativo ? alpha(brand[500], 0.14) : "transparent",
+    // O marcador distingue a seleção mesmo quando o preenchimento tonal quase se funde
+    // ao trilho. Não ocupa espaço nem substitui o anel externo de foco.
+    ...(ativo && {
+      "&::after": {
+        content: '""',
+        position: "absolute",
+        inset: 0,
+        borderRadius: "inherit",
+        border: `2px solid ${tema.vars.palette.primary.main}`,
+        pointerEvents: "none",
+        "@media (forced-colors: active)": {
+          borderColor: "Highlight",
+          forcedColorAdjust: "none",
+        },
+      },
+    }),
     fontSize: { xs: "0.6875rem", sm: "0.75rem" },
     fontWeight: 600,
     lineHeight: 1.2,
@@ -68,7 +84,7 @@ function estiloAba(tema: Theme, ativo: boolean) {
       backgroundColor: ativo ? alpha(brand[500], 0.2) : tema.vars.palette.action.hover,
     },
     "&:focus-visible": {
-      outline: `3px solid ${tema.vars.palette.primary.main}`,
+      outline: `${TOKENS_LAYOUT.campo.foco}px solid ${tema.vars.palette.primary.main}`,
       outlineOffset: 2,
     },
     "&.Mui-disabled": {
@@ -222,7 +238,7 @@ export function Abas<T extends string>({
               sx={(tema) => ({
                 minWidth: 0,
                 "&:focus-visible": {
-                  outline: `3px solid ${tema.vars.palette.primary.main}`,
+                  outline: `${TOKENS_LAYOUT.campo.foco}px solid ${tema.vars.palette.primary.main}`,
                   outlineOffset: 2,
                 },
               })}

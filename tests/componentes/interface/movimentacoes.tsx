@@ -14,6 +14,7 @@ import { LayoutConteudo } from "@/components/layout/layout-conteudo";
 import VistaMovimentacoes from "@/components/movimentacoes/vista-movimentacoes";
 import { useSaidasMensais } from "@/components/movimentacoes/use-historico-movimentacoes";
 import { DIA, NOME, RESPONSAVEL, SAIDAS, TURMA } from "./movimentacoes-dados";
+import { TOKENS_LAYOUT } from "@/theme/layout";
 import { tema } from "@/theme/tema";
 
 function AtualizacaoFixture() {
@@ -49,8 +50,8 @@ function Fixture() {
           <Box
             component="main"
             sx={{
-              ml: { md: "256px" },
-              pt: { xs: 7, md: 8 },
+              ml: { lg: `${TOKENS_LAYOUT.gaveta}px` },
+              pt: { xs: 7, lg: 8 },
               maxWidth: parametros.has("estreito") ? 420 : undefined,
             }}
           >

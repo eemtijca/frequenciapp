@@ -6,8 +6,8 @@ export function registrarTestemunha(botao: HTMLElement, tipoEvento: string) {
     resultado.recebido = true;
     resultado.confiavel = evento.isTrusted;
     resultado.instante = Date.now();
-    const aviso = [...document.querySelectorAll(".MuiSnackbar-root .MuiAlert-root")].find(
-      (elemento) => elemento.textContent?.trim() === "Configurações salvas.",
+    const aviso = [...document.querySelectorAll(".Toastify__toast")].find((elemento) =>
+      elemento.textContent?.includes("Configurações salvas."),
     );
     if (aviso) {
       const retangulos = [...aviso.getClientRects()];

@@ -1,24 +1,32 @@
 "use client";
 
-// Avisos globais em Snackbar e Alert, com fila curta, repetição e leitura acessível.
+// Avisos globais em toast, com fila curta, repetição e leitura acessível.
 import {
   createContext,
+  useCallback,
+  useContext,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
+import { createPortal } from "react-dom";
 import Alert, { alertClasses } from "@mui/material/Alert";
-import AlertTitle from "@mui/material/AlertTitle";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
-import Snackbar from "@mui/material/Snackbar";
-import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
+import "react-toastify/dist/ReactToastify.css";
+import { ToastContainer, toast, type ToastTransitionProps } from "react-toastify";
+import "./avisos.css";
+import { assinarCamadaModal, obterModalAtivo, obterRaizFlutuante } from "@/theme/camada-modal";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { useAnimacoesDaInterface } from "@/theme/animacoes-da-interface";
+import { movimento } from "@/theme/sistema";
+import { Simbolo } from "./simbolo";
 
 export type SeveridadeAviso = "success" | "info" | "error";
 
@@ -51,9 +59,6 @@ export const DURACOES_AVISO = {
 
 export const LIMITE_AVISOS = 3;
 
-const DESLOCAMENTO_CELULAR = 84;
-const DESLOCAMENTO_DESKTOP = 96;
-
 const PAPEIS = {
   success: "status",
   info: "status",
@@ -66,6 +71,12 @@ const LEITURAS = {
   error: "assertive",
 } as const satisfies Record<SeveridadeAviso, "polite" | "assertive">;
 
+const ICONES = {
+  success: "check_circle",
+  info: "info",
+  error: "error",
+} as const satisfies Record<SeveridadeAviso, string>;
+
 const AVISOS_VAZIOS: readonly Aviso[] = [];
 
 let avisos: readonly Aviso[] = AVISOS_VAZIOS;
@@ -77,12 +88,16 @@ let escopoAtivo: symbol | null = null;
 let pausado = false;
 export const ContextoEscopoAvisos = createContext<symbol | null>(null);
 
-export function pausarAvisosDaSessao() {
-  pausado = true;
+function limparAvisosPrivados() {
   const publicos = avisos.filter((aviso) => aviso.publico);
   if (publicos.length === avisos.length) return;
   avisos = publicos;
   emitir();
+}
+
+export function pausarAvisosDaSessao() {
+  pausado = true;
+  limparAvisosPrivados();
 }
 
 export function retomarAvisosDaSessao() {
@@ -104,8 +119,10 @@ export function EscopoAvisosDaSessao({
   const [identidade] = useState(() => Symbol("sessão"));
   const escopo = autenticado ? identidade : null;
   useLayoutEffect(() => {
+    const mudouEscopo = escopoAtivo !== escopo;
     escopoAtivo = escopo;
     pausado = false;
+    if (mudouEscopo) limparAvisosPrivados();
     return () => {
       if (escopoAtivo === escopo) encerrarAvisosDaSessao();
     };
@@ -127,6 +144,10 @@ function assinarAvisos(ouvinte: () => void): () => void {
 /** Instantâneo atual da fila, estável entre publicações. */
 export function obterAvisos(): readonly Aviso[] {
   return avisos;
+}
+
+export function obterAvisoVigente(chave: number): Aviso | undefined {
+  return avisos.find((aviso) => aviso.chave === chave && aviso.expiraEm > Date.now());
 }
 
 function obterAvisosNoServidor(): readonly Aviso[] {
@@ -159,7 +180,7 @@ function enfileirar(entrada: EntradaAviso, publico: boolean, escopo: symbol | nu
     tentarDeNovo:
       entrada.tentarDeNovo &&
       (() => {
-        if (avisos.some((atual) => atual.chave === chave)) entrada.tentarDeNovo?.();
+        if (obterAvisoVigente(chave)) entrada.tentarDeNovo?.();
       }),
   };
   const semRepetido = avisos.filter((atual) => atual.id !== id || atual.publico !== publico);
@@ -206,6 +227,7 @@ export function AvisoFlutuante({
       aria-live={LEITURAS[severidade]}
       aria-atomic="true"
       variant="standard"
+      icon={<Simbolo nome={ICONES[severidade]} tamanho={20} />}
       sx={{
         width: "100%",
         display: "grid",
@@ -224,7 +246,7 @@ export function AvisoFlutuante({
           onClick={aoFechar}
           sx={{ width: TOKENS_LAYOUT.alvoToque, height: TOKENS_LAYOUT.alvoToque }}
         >
-          <CloseRoundedIcon fontSize="small" />
+          <Simbolo nome="close" tamanho={18} />
         </IconButton>
       }
     >
@@ -248,31 +270,237 @@ export function AvisoFlutuante({
   );
 }
 
-/** Um alerta da fila, com título, descrição, fechamento e ação de repetir. */
-export function AvisoAlerta({ aviso, aoFechar }: { aviso: Aviso; aoFechar: () => void }) {
+function ConteudoAviso({
+  aviso,
+  fechar,
+  fecharProprio = false,
+  comPapel = true,
+  fechando = false,
+}: {
+  aviso: Aviso;
+  fechar: () => void;
+  fecharProprio?: boolean;
+  comPapel?: boolean;
+  fechando?: boolean;
+}) {
   const tentarDeNovo = aviso.tentarDeNovo;
-  const acao = tentarDeNovo && {
-    rotulo: "Tentar novamente",
-    executar: () => {
-      tentarDeNovo();
-      aoFechar();
-    },
-  };
   return (
-    <AvisoFlutuante severidade={aviso.severidade} aoFechar={aoFechar} acao={acao} sombra>
-      <AlertTitle sx={{ mt: 0, mb: aviso.descricao ? 0.25 : 0 }}>{aviso.titulo}</AlertTitle>
-      {aviso.descricao && (
-        <Typography component="p" variant="body2">
-          {aviso.descricao}
+    <Box
+      inert={fechando}
+      role={comPapel ? PAPEIS[aviso.severidade] : undefined}
+      aria-live={comPapel ? LEITURAS[aviso.severidade] : undefined}
+      aria-atomic="true"
+      sx={{
+        display: "grid",
+        gridTemplateColumns: fecharProprio ? "36px minmax(0, 1fr) auto" : "36px minmax(0, 1fr)",
+        columnGap: 1.5,
+        alignItems: "center",
+        width: "100%",
+      }}
+    >
+      <Box
+        aria-hidden="true"
+        className={`aviso-selo aviso-selo--${aviso.severidade}`}
+        sx={{
+          width: 36,
+          height: 36,
+          borderRadius: "50%",
+          display: "grid",
+          placeItems: "center",
+          flexShrink: 0,
+        }}
+      >
+        <Simbolo nome={ICONES[aviso.severidade]} tamanho={20} preenchido />
+      </Box>
+      <Box sx={{ minWidth: 0 }}>
+        <Typography
+          component="p"
+          variant="subtitle2"
+          sx={{ lineHeight: 1.35, overflowWrap: "anywhere" }}
+        >
+          {aviso.titulo}
         </Typography>
+        {aviso.descricao && (
+          <Typography
+            component="p"
+            variant="body2"
+            color="text.secondary"
+            sx={{ mt: 0.25, overflowWrap: "anywhere" }}
+          >
+            {aviso.descricao}
+          </Typography>
+        )}
+      </Box>
+      {tentarDeNovo && (
+        <Button
+          variant="text"
+          size="small"
+          onClick={() => {
+            tentarDeNovo();
+            fechar();
+          }}
+          sx={{
+            gridArea: "2 / 2",
+            justifySelf: "start",
+            mt: 0.5,
+            ml: -1,
+            px: 1,
+            minHeight: TOKENS_LAYOUT.alvoToque,
+            color: "primary.main",
+          }}
+        >
+          Tentar novamente
+        </Button>
       )}
-    </AvisoFlutuante>
+      {fecharProprio && (
+        <IconButton
+          aria-label="Fechar aviso"
+          onClick={fechar}
+          sx={{
+            width: TOKENS_LAYOUT.alvoToque,
+            height: TOKENS_LAYOUT.alvoToque,
+            mr: -1,
+          }}
+        >
+          <Simbolo nome="close" tamanho={18} />
+        </IconButton>
+      )}
+    </Box>
   );
 }
 
-/** Provedor dos avisos: assina a fila, agenda a expiração e posiciona o Snackbar. */
+/** Um alerta da fila, com título, descrição, fechamento e ação de repetir. */
+export function AvisoAlerta({ aviso, aoFechar }: { aviso: Aviso; aoFechar: () => void }) {
+  return <ConteudoAviso aviso={aviso} fechar={aoFechar} fecharProprio />;
+}
+
+/** Mantém a árvore React no mesmo portal, acima da página ou do diálogo ativo. */
+function CamadaAvisos({ children }: { children: ReactNode }) {
+  const modal = useSyncExternalStore(assinarCamadaModal, obterModalAtivo, () => null);
+  const [hospedeiro, setHospedeiro] = useState<HTMLDivElement | null>(null);
+  const prepararHospedeiro = useCallback((alvo: HTMLSpanElement | null) => {
+    if (!alvo) return;
+    const no = alvo.ownerDocument.createElement("div");
+    no.className = "aviso-camada";
+    no.style.setProperty("--aviso-altura-barra", `${TOKENS_LAYOUT.barra.celular}px`);
+    if (typeof no.showPopover === "function") no.popover = "manual";
+    setHospedeiro(no);
+    return () => no.remove();
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!hospedeiro) return;
+    const destino = obterRaizFlutuante(modal);
+    if (!destino) return;
+    // O destino do portal React é estável: só o hospedeiro muda de camada.
+    if (hospedeiro.parentElement !== destino) destino.append(hospedeiro);
+    if (hospedeiro.popover && !hospedeiro.matches(":popover-open")) hospedeiro.showPopover();
+  }, [hospedeiro, modal]);
+
+  return (
+    <>
+      <span ref={prepararHospedeiro} hidden />
+      {hospedeiro && createPortal(children, hospedeiro)}
+    </>
+  );
+}
+
+/** Aviso que permanece visível até uma decisão, como a atualização do PWA. */
+export function AvisoPersistente({ children }: { children: ReactNode }) {
+  return (
+    <CamadaAvisos>
+      <Box
+        data-imprimir-ocultar=""
+        sx={{
+          position: "fixed",
+          insetBlockStart: {
+            xs: `calc(${TOKENS_LAYOUT.barra.celular}px + 8px + env(safe-area-inset-top, 0px))`,
+            lg: `${TOKENS_LAYOUT.barra.desktop + 16}px`,
+          },
+          insetInlineEnd: { xs: "12px", lg: "24px" },
+          width: "min(440px, calc(100vw - 24px))",
+          pointerEvents: "auto",
+          zIndex: 1200,
+        }}
+      >
+        {children}
+      </Box>
+    </CamadaAvisos>
+  );
+}
+
+const ContextoDoToast = createContext<{ aviso: Aviso; fechando: boolean } | null>(null);
+
+function ConteudoDoToast({ fechar }: { fechar: () => void }) {
+  const atual = useContext(ContextoDoToast);
+  if (!atual) return null;
+  return <ConteudoAviso {...atual} comPapel={false} fecharProprio fechar={fechar} />;
+}
+
+/** A fila do aplicativo é a autoridade até para toasts em transição. */
+function TransicaoAviso({
+  chave,
+  children,
+  isIn,
+  nodeRef,
+  done,
+  playToast,
+  preventExitTransition,
+}: ToastTransitionProps & { chave: number }) {
+  const aviso = useSyncExternalStore(
+    assinarAvisos,
+    () => obterAvisoVigente(chave),
+    () => undefined,
+  );
+  const temAviso = aviso !== undefined;
+  const { animacoesAtivas } = useAnimacoesDaInterface();
+  const entrou = useRef(false);
+  const concluir = useEffectEvent(() => {
+    if (isIn) {
+      entrou.current = true;
+      playToast();
+    } else {
+      done();
+      if (aviso) removerAviso(aviso.id, chave);
+    }
+  });
+  useLayoutEffect(() => {
+    if (isIn && (entrou.current || !temAviso)) return;
+    const no = nodeRef.current;
+    if (!animacoesAtivas || !no?.animate || (!isIn && preventExitTransition)) {
+      concluir();
+      return;
+    }
+
+    const fase = isIn ? movimento.entrada : movimento.saida;
+    const quadros = isIn ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }];
+    const animacao = no.animate(quadros, {
+      duration: Number.parseFloat(fase.duracao),
+      easing: fase.curva,
+    });
+    let vigente = true;
+    const terminar = () => {
+      if (vigente) concluir();
+    };
+    void animacao.finished.then(terminar, terminar);
+    return () => {
+      vigente = false;
+      animacao.cancel();
+    };
+  }, [animacoesAtivas, isIn, nodeRef, preventExitTransition, temAviso]);
+
+  if (!aviso) return null;
+  return (
+    <ContextoDoToast.Provider value={{ aviso, fechando: !isIn }}>
+      {children}
+    </ContextoDoToast.Provider>
+  );
+}
+
+/** Provedor dos avisos: assina a fila, agenda a expiração e espelha a parte vigente. */
 export function ProvedorAvisos() {
   const avisosAtuais = useSyncExternalStore(assinarAvisos, obterAvisos, obterAvisosNoServidor);
+  const criados = useRef(new Set<number>());
 
   useEffect(() => {
     if (avisosAtuais.length === 0) return;
@@ -290,31 +518,50 @@ export function ProvedorAvisos() {
     return () => window.clearTimeout(temporizador);
   }, [avisosAtuais]);
 
+  useEffect(() => {
+    const chaves = new Set(avisosAtuais.map((atual) => atual.chave));
+    for (const chave of [...criados.current]) {
+      if (!chaves.has(chave)) {
+        toast.dismiss(chave);
+        criados.current.delete(chave);
+      }
+    }
+    for (const { chave, severidade, expiraEm } of avisosAtuais) {
+      const restante = expiraEm - Date.now();
+      if (restante <= 0 || criados.current.has(chave)) continue;
+      criados.current.add(chave);
+      toast((conteudo) => <ConteudoDoToast fechar={() => conteudo.closeToast()} />, {
+        toastId: chave,
+        transition: (props) => <TransicaoAviso {...props} chave={chave} />,
+        role: PAPEIS[severidade],
+        type: severidade,
+        autoClose: restante,
+        icon: false,
+      });
+    }
+  }, [avisosAtuais]);
+
+  useEffect(
+    () => () => {
+      for (const chave of criados.current) toast.dismiss(chave);
+      criados.current.clear();
+    },
+    [],
+  );
+
   return (
-    <Snackbar
-      open={avisosAtuais.length > 0}
-      anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-      onClose={(_evento, motivo) => {
-        if (motivo === "clickaway") return;
-        const primeiro = avisosAtuais[0];
-        if (primeiro) removerAviso(primeiro.id, primeiro.chave);
-      }}
-      sx={{
-        bottom: {
-          xs: `max(calc(${DESLOCAMENTO_CELULAR}px + env(safe-area-inset-bottom, 0px)), calc(var(--altura-rodape-configuracoes, 0px) + max(8px, env(safe-area-inset-bottom, 0px)) + 8px))`,
-          sm: `max(${DESLOCAMENTO_DESKTOP}px, calc(var(--altura-rodape-configuracoes, 0px) + max(8px, env(safe-area-inset-bottom, 0px)) + 8px))`,
-        },
-      }}
-    >
-      <Stack spacing={1} sx={{ width: "100%", maxWidth: 480 }}>
-        {avisosAtuais.map((aviso) => (
-          <AvisoAlerta
-            key={aviso.chave}
-            aviso={aviso}
-            aoFechar={() => removerAviso(aviso.id, aviso.chave)}
-          />
-        ))}
-      </Stack>
-    </Snackbar>
+    <CamadaAvisos>
+      {/* Sem segunda fila: a de avisos já limita os itens visíveis. */}
+      <ToastContainer
+        position="bottom-right"
+        newestOnTop={false}
+        autoClose={false}
+        closeOnClick={false}
+        pauseOnHover
+        pauseOnFocusLoss={false}
+        draggable={false}
+        closeButton={false}
+      />
+    </CamadaAvisos>
   );
 }

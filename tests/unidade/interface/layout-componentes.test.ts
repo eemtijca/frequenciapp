@@ -53,7 +53,7 @@ const LARGURAS = ["leitura", "gestao", "larga"] as const;
 
 describe("constantes dos componentes de layout", () => {
   it("mapeia as larguras de conteúdo para os tokens do tema", () => {
-    expect(LARGURAS_CONTEUDO).toEqual({ leitura: 840, gestao: 1040, larga: 1280 });
+    expect(LARGURAS_CONTEUDO).toEqual({ leitura: 1024, gestao: 1152, larga: 1280 });
     expect(LARGURAS_CONTEUDO).toEqual({
       leitura: TOKENS_LAYOUT.largura.leitura,
       gestao: TOKENS_LAYOUT.largura.gestao,
@@ -71,8 +71,15 @@ describe("constantes dos componentes de layout", () => {
   });
 
   it("preserva as medidas de tabela e diálogo do tema", () => {
-    expect(TOKENS_LAYOUT.tabela).toEqual({ cabecalho: 56, linha: 52, padding: 16 });
-    expect(TOKENS_LAYOUT.dialogo).toEqual({ larguraMaxima: 560, padding: 24, raio: 10 });
+    expect(TOKENS_LAYOUT.tabela).toEqual({
+      cabecalho: 40,
+      linha: 52,
+      padding: 24,
+      paddingCelular: 16,
+      paddingVertical: 16,
+      paddingCabecalho: 12,
+    });
+    expect(TOKENS_LAYOUT.dialogo).toEqual({ larguraMaxima: 560, padding: 24, raio: 24 });
   });
 });
 
@@ -108,8 +115,8 @@ describe("estrutura de página", () => {
     const html = renderizar(criar(LayoutConteudo, {}, "Conteúdo"));
     for (const [largura, passo] of [
       [0, 2],
-      [600, 3],
-      [1240, 4],
+      [640, 3],
+      [1024, 4],
     ]) {
       const bloco = html.split(`@media (min-width:${largura}px)`)[1]?.split("}}")[0];
       for (const lado of ["left", "right", "top", "bottom"]) {
@@ -171,7 +178,7 @@ describe("grade de cartões e formulário", () => {
     expect(html).toContain("--Grid-columns:4");
     expect(html).toContain("--Grid-columns:8");
     expect(html).toContain("--Grid-columns:12");
-    expect(html).toContain("@media (min-width:905px)");
+    expect(html).toContain("@media (min-width:768px)");
     expect(html.match(/MuiGrid-grid-xs-4/g)).toHaveLength(2);
     expect(html.match(/MuiGrid-grid-lg-3/g)).toHaveLength(2);
     expect(html).toContain("--Grid-rowSpacing:calc(2 * var(--template-spacing))");
@@ -287,16 +294,29 @@ describe("diálogo padrão", () => {
     expect(html).not.toContain("Conteúdo");
   });
 
-  it("declara foco contido, retorno de foco, rótulos e fechamento", () => {
-    const texto = fonte("dialogo-padrao.tsx");
-    expect(texto).toContain("aria-labelledby={tituloId}");
-    expect(texto).toContain("aria-describedby={descricao ? descricaoId : undefined}");
-    expect(texto).toContain('role={alerta ? "alertdialog" : "dialog"}');
-    expect(texto).toContain("disableEnforceFocus={false}");
-    expect(texto).toContain("disableRestoreFocus={false}");
-    expect(texto).toContain('aria-label="Fechar"');
-    expect(texto).toContain('fullScreen={tamanho === "grande" && telaPequena}');
-    expect(texto).toContain("fullWidth");
+  it("liga o nome e a descrição ao alerta nativo e oferece fechamento", () => {
+    const html = renderizar(
+      criar(
+        DialogoPadrao,
+        {
+          aberto: true,
+          onFechar: () => {},
+          titulo: "Confirmar ação",
+          descricao: "Revise os dados.",
+          alerta: true,
+        },
+        createElement("p", null, "Conteúdo"),
+      ),
+    );
+    const dialogo = html.match(/<dialog\b[^>]*>/)?.[0] ?? "";
+    expect(dialogo).toContain('role="alertdialog"');
+    const titulo = dialogo.match(/aria-labelledby="([^"]+)"/)?.[1];
+    const descricao = dialogo.match(/aria-describedby="([^"]+)"/)?.[1];
+    expect(titulo).toBeTruthy();
+    expect(descricao).toBeTruthy();
+    expect(html).toContain(`id="${titulo}"`);
+    expect(html).toContain(`id="${descricao}"`);
+    expect(html).toContain('aria-label="Fechar"');
   });
 });
 
@@ -333,11 +353,15 @@ describe("guardrails de composição", () => {
     for (const { nome, texto } of fontesDoLayout()) {
       if (nome === "layout-conteudo.tsx") continue;
       // Não é uma largura de conteúdo: o grupo de ações pode quebrar dentro do cabeçalho.
-      const semLimiteDasAcoes =
-        nome === "cabecalho-pagina.tsx"
-          ? texto.replace('...(compacto && { maxWidth: "100%" }),', "")
-          : texto;
-      expect(semLimiteDasAcoes, nome).not.toContain("maxWidth");
+      let semLimitesLocais = texto;
+      if (nome === "cabecalho-pagina.tsx") {
+        semLimitesLocais = semLimitesLocais.replace('...(compacto && { maxWidth: "100%" }),', "");
+      }
+      if (nome === "folha-mais.tsx") {
+        // O diálogo nativo remove o limite padrão do navegador, não limita a página.
+        semLimitesLocais = semLimitesLocais.replace('maxWidth: "none",', "");
+      }
+      expect(semLimitesLocais, nome).not.toContain("maxWidth");
     }
 
     const acoes = createElement("button", null, "Nova turma");

@@ -1,6 +1,5 @@
 // Apresenta apenas o histórico diário de movimentações, com estados distintos de leitura.
 import type { ReactNode } from "react";
-import EventNoteOutlinedIcon from "@mui/icons-material/EventNoteOutlined";
 import Box from "@mui/material/Box";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
@@ -12,6 +11,7 @@ import { SecaoConteudo } from "@/components/layout/secao-conteudo";
 import { CaixasDeInfo } from "@/components/ui/mui/caixas-de-info";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import type { FalhaDeLeitura } from "./use-historico-movimentacoes";
+import { Simbolo } from "../ui/mui/simbolo";
 
 const ESTILO_LEITOR = {
   position: "absolute",
@@ -102,7 +102,7 @@ export function HistoricoDiarioMovimentacoes({
           />
         ) : total === 0 ? (
           <EstadoVazio
-            icone={<EventNoteOutlinedIcon />}
+            icone={<Simbolo nome="event_note" />}
             titulo="Nenhum registro"
             nivelTitulo="h3"
             descricao={textoVazio}

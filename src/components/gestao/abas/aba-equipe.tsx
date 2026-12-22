@@ -3,12 +3,6 @@
 // Aba de equipe: contas da coordenação, da secretaria e da administração, com
 // papel, senha e situação. Sem atribuições de turma.
 import { useEffect, useMemo, useState } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import DeleteRoundedIcon from "@mui/icons-material/DeleteRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
-import PersonAddRoundedIcon from "@mui/icons-material/PersonAddRounded";
-import PowerSettingsNewRoundedIcon from "@mui/icons-material/PowerSettingsNewRounded";
-import SearchOffRoundedIcon from "@mui/icons-material/SearchOffRounded";
 import CircularProgress from "@mui/material/CircularProgress";
 import Stack from "@mui/material/Stack";
 import TableBody from "@mui/material/TableBody";
@@ -19,6 +13,7 @@ import { EstadoVazio } from "@/components/layout/estado-vazio";
 import { useLeituraDaVisao } from "@/components/layout/quadro-das-visoes";
 import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
 import { BarraBusca } from "@/components/ui/mui/barra-busca";
+import { MenuAcoesLinha } from "@/components/ui/mui/menu-acoes-linha";
 import { Campo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
 import { CampoSenha } from "@/components/ui/mui/campo-senha";
@@ -36,6 +31,7 @@ import { pedir, corpoJson, corpoAlteracao, ErroApi } from "@/lib/api-cliente";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { TabelaCadastrosAdministrativos } from "./tabela-cadastros-administrativos";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
   usuarioId: string;
@@ -146,7 +142,6 @@ export default function AbaEquipe({ usuarioId, onMudanca, atualizacao = 0 }: Pro
     } catch (excecao) {
       setErro(excecao instanceof ErroApi ? excecao.message : "Não foi possível salvar a conta.");
       setErroVariante(estadoDeErro(excecao));
-      avisarErro(excecao, { contexto: "Não foi possível salvar a conta." });
     } finally {
       setEnviando(false);
     }
@@ -198,14 +193,15 @@ export default function AbaEquipe({ usuarioId, onMudanca, atualizacao = 0 }: Pro
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
           {usuarios === null
             ? null
-            : `${usuarios.filter((u) => u.papel === "COORDENACAO").length} coordenação · ${usuarios.filter((u) => u.papel === "SECRETARIA").length} secretaria · ${usuarios.filter((u) => u.papel === "ADMIN").length} administração`}
+            : // Papel antes da contagem: "0 secretaria" ficava sem concordância.
+              `Coordenação: ${usuarios.filter((u) => u.papel === "COORDENACAO").length} · Secretaria: ${usuarios.filter((u) => u.papel === "SECRETARIA").length} · Administração: ${usuarios.filter((u) => u.papel === "ADMIN").length}`}
         </Typography>
-        <Botao variante="principal" icone={<AddRoundedIcon />} onClick={abrirNovo}>
+        <Botao variante="principal" icone={<Simbolo nome="add" />} onClick={abrirNovo}>
           Nova conta
         </Botao>
       </Stack>
 
-      {carregando ? (
+      {carregando && usuarios === null ? (
         <Stack
           direction="row"
           spacing={1}
@@ -221,11 +217,11 @@ export default function AbaEquipe({ usuarioId, onMudanca, atualizacao = 0 }: Pro
         </Stack>
       ) : (usuarios ?? []).length === 0 ? (
         <EstadoVazio
-          icone={<PersonAddRoundedIcon />}
+          icone={<Simbolo nome="person_add" />}
           titulo="Nenhuma conta além da sua"
           descricao="Crie a conta de cada pessoa da equipe para liberar o acesso."
           acao={
-            <Botao variante="contorno" icone={<AddRoundedIcon />} onClick={abrirNovo}>
+            <Botao variante="contorno" icone={<Simbolo nome="add" />} onClick={abrirNovo}>
               Criar conta
             </Botao>
           }
@@ -240,7 +236,7 @@ export default function AbaEquipe({ usuarioId, onMudanca, atualizacao = 0 }: Pro
           />
           {usuariosFiltrados.length === 0 ? (
             <EstadoVazio
-              icone={<SearchOffRoundedIcon />}
+              icone={<Simbolo nome="search_off" />}
               titulo="Nenhuma conta encontrada"
               descricao="Tente outro termo de busca."
             />
@@ -254,6 +250,9 @@ export default function AbaEquipe({ usuarioId, onMudanca, atualizacao = 0 }: Pro
                   const propria = usuario.id === usuarioId;
                   const ultimoAdmin =
                     usuario.papel === "ADMIN" && usuario.ativo && administradoresAtivos === 1;
+                  const motivoUltimoAdmin = ultimoAdmin
+                    ? "A escola precisa de ao menos um administrador ativo."
+                    : undefined;
                   return (
                     <TableRow key={usuario.id} data-conta={usuario.id} role="row">
                       <TableCell component="th" scope="row" role="rowheader">
@@ -283,48 +282,44 @@ export default function AbaEquipe({ usuarioId, onMudanca, atualizacao = 0 }: Pro
                         </Stack>
                       </TableCell>
                       <TableCell align="right" role="cell">
-                        <Stack
-                          direction="row"
-                          spacing={0.5}
-                          sx={{ justifyContent: "flex-end", flexWrap: "wrap" }}
-                        >
+                        {propria ? (
                           <BotaoIcone
                             rotulo={`Editar conta de ${usuario.nome}`}
-                            icone={<EditRoundedIcon fontSize="small" />}
+                            icone={<Simbolo nome="edit" tamanho={18} />}
                             variante="texto"
                             sx={ALVO_ACAO}
                             onClick={() => abrirEdicao(usuario)}
                           />
-                          {!propria ? (
-                            <BotaoIcone
-                              rotulo={
-                                usuario.ativo
-                                  ? `Desativar conta de ${usuario.nome}`
-                                  : `Reativar conta de ${usuario.nome}`
-                              }
-                              icone={<PowerSettingsNewRoundedIcon fontSize="small" />}
-                              variante="texto"
-                              sx={ALVO_ACAO}
-                              disabled={ultimoAdmin || chaveAtiva === usuario.id}
-                              title={
-                                ultimoAdmin
-                                  ? "A escola precisa de ao menos um administrador ativo."
-                                  : undefined
-                              }
-                              onClick={() => alternarAtivo(usuario)}
-                            />
-                          ) : null}
-                          {!propria ? (
-                            <BotaoIcone
-                              rotulo={`Excluir conta de ${usuario.nome}`}
-                              icone={<DeleteRoundedIcon fontSize="small" />}
-                              variante="texto"
-                              sx={[ALVO_ACAO, (tema) => ({ color: tema.vars.palette.falta.texto })]}
-                              disabled={chaveAtiva === usuario.id}
-                              onClick={() => setExcluirAlvo(usuario)}
-                            />
-                          ) : null}
-                        </Stack>
+                        ) : (
+                          <MenuAcoesLinha
+                            rotulo={`Ações de ${usuario.nome}`}
+                            itens={[
+                              {
+                                chave: "editar",
+                                rotulo: "Editar",
+                                icone: "edit",
+                                executar: () => abrirEdicao(usuario),
+                              },
+                              {
+                                chave: "ativo",
+                                rotulo: usuario.ativo ? "Desativar" : "Reativar",
+                                icone: "power_settings_new",
+                                desabilitado: ultimoAdmin || chaveAtiva === usuario.id,
+                                motivoIndisponivel: motivoUltimoAdmin,
+                                executar: () => alternarAtivo(usuario),
+                              },
+                              {
+                                chave: "excluir",
+                                rotulo: "Excluir",
+                                icone: "delete",
+                                perigo: true,
+                                desabilitado: ultimoAdmin || chaveAtiva === usuario.id,
+                                motivoIndisponivel: motivoUltimoAdmin,
+                                executar: () => setExcluirAlvo(usuario),
+                              },
+                            ]}
+                          />
+                        )}
                       </TableCell>
                     </TableRow>
                   );

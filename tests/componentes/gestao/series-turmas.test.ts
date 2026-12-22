@@ -1,6 +1,7 @@
 // Verifica identidade, ações e legibilidade dos cadastros com Chromium e massa sintética.
 import { chromium, expect, type Browser, type Locator } from "@playwright/test";
 import { afterAll, beforeAll, it } from "vitest";
+import { TOKENS_LAYOUT } from "@/theme/layout";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 import { nomeTurma, rotuloTurma, serieA, serieB } from "./series-turmas-dados";
 
@@ -83,47 +84,57 @@ async function medirCelula(celula: Locator) {
 it.each([
   {
     aba: "series",
-    acao: `Excluir série ${serieA}`,
+    rotulo: serieA,
+    acao: "Excluir",
     titulo: `Excluir a série ${serieA}?`,
     papel: "alertdialog",
   },
   {
     aba: "turmas",
-    acao: `Excluir turma ${rotuloTurma}`,
+    rotulo: rotuloTurma,
+    acao: "Excluir",
     titulo: `Excluir a turma ${rotuloTurma}?`,
     papel: "alertdialog",
   },
   {
     aba: "turmas",
-    acao: `Editar turma ${rotuloTurma}`,
+    rotulo: rotuloTurma,
+    acao: "Editar",
     titulo: `Editar turma ${rotuloTurma}`,
     papel: "dialog",
   },
-] as const)("título integral de $acao a 320 px", async ({ aba, acao, titulo, papel }) => {
-  for (const tema of ["light", "dark"]) {
-    const page = await browser.newPage({
-      viewport: { width: 320, height: 844 },
-      reducedMotion: "reduce",
-    });
-    try {
-      await page.goto(`${servidor.url}?aba=${aba}&tema=${tema}`);
-      const gatilho = page.getByRole("button", { name: acao, exact: true });
-      await gatilho.click();
-      const dialogo = page.getByRole(papel, { name: titulo, exact: true });
-      const cabecalho = dialogo.getByRole("heading", { name: titulo, exact: true });
-      await expect(cabecalho).toBeVisible();
-      const fechar =
-        papel === "dialog"
-          ? dialogo.getByRole("button", { name: "Fechar", exact: true })
-          : undefined;
-      expect(await textoCabe(cabecalho, fechar), `título cabe sem corte em ${tema}`).toBe(true);
-      await dialogo.getByRole("button", { name: "Cancelar", exact: true }).click();
-      await expect(gatilho).toBeFocused();
-    } finally {
-      await page.close();
+] as const)(
+  "título integral de $acao em $aba a 320 px",
+  async ({ aba, rotulo, acao, titulo, papel }) => {
+    for (const tema of ["light", "dark"]) {
+      const page = await browser.newPage({
+        viewport: { width: 320, height: 844 },
+        reducedMotion: "reduce",
+      });
+      try {
+        await page.goto(`${servidor.url}?aba=${aba}&tema=${tema}`);
+        const gatilho = page.getByRole("button", { name: `Ações de ${rotulo}`, exact: true });
+        await gatilho.click();
+        await page
+          .getByRole("menu", { name: `Ações de ${rotulo}`, exact: true })
+          .getByRole("menuitem", { name: acao, exact: true })
+          .click();
+        const dialogo = page.getByRole(papel, { name: titulo, exact: true });
+        const cabecalho = dialogo.getByRole("heading", { name: titulo, exact: true });
+        await expect(cabecalho).toBeVisible();
+        const fechar =
+          papel === "dialog"
+            ? dialogo.getByRole("button", { name: "Fechar", exact: true })
+            : undefined;
+        expect(await textoCabe(cabecalho, fechar), `título cabe sem corte em ${tema}`).toBe(true);
+        await dialogo.getByRole("button", { name: "Cancelar", exact: true }).click();
+        await expect(gatilho).toBeFocused();
+      } finally {
+        await page.close();
+      }
     }
-  }
-});
+  },
+);
 
 it.each(["light", "dark"])(
   "série selecionada não invade o indicador e o teclado preserva foco em %s",
@@ -229,15 +240,12 @@ for (const aba of ["series", "turmas"] as const) {
           await expect(page.locator("html")).toHaveAttribute("data-mui-color-scheme", tema);
           const ehTurma = aba === "turmas";
           const rotulo = ehTurma ? rotuloTurma : serieA;
-          const editar = page.getByRole("button", {
-            name: `Editar ${ehTurma ? "turma" : "série"} ${rotulo}`,
-            exact: true,
-          });
+          const gatilho = page.getByRole("button", { name: `Ações de ${rotulo}`, exact: true });
           const tabela = page.getByRole("table", {
             name: ehTurma ? `Turmas de ${serieA}.` : "Séries cadastradas, na ordem de exibição.",
             exact: true,
           });
-          const linha = tabela.getByRole("row").filter({ has: editar });
+          const linha = tabela.getByRole("row").filter({ has: gatilho });
           const nome = linha.getByRole("rowheader", { name: rotulo, exact: true });
           const busca = page.getByRole("searchbox", {
             name: ehTurma ? "Buscar turma" : "Buscar série",
@@ -255,7 +263,7 @@ for (const aba of ["series", "turmas"] as const) {
           const semAulas = ehTurma
             ? await medirCelula(page.getByRole("cell", { name: "sem aulas ativas", exact: true }))
             : null;
-          const acoes = await medirCelula(linha.getByRole("cell").filter({ has: editar }));
+          const acoes = await medirCelula(linha.getByRole("cell").filter({ has: gatilho }));
           process.stdout.write(
             `${JSON.stringify({ aba, largura, tema, linhas, total, semAulas, acoes })}\n`,
           );
@@ -277,30 +285,20 @@ for (const aba of ["series", "turmas"] as const) {
               expect(trecho.right).toBeLessThanOrEqual(medida.direita + 1);
             }
           }
-          expect(acoes.acoes).toHaveLength(ehTurma ? 3 : 2);
-          for (const [i, alvo] of acoes.acoes.entries()) {
+          expect(acoes.acoes).toHaveLength(1);
+          for (const alvo of acoes.acoes) {
             expect(alvo.left).toBeGreaterThanOrEqual(acoes.esquerda - 1);
             expect(alvo.right).toBeLessThanOrEqual(acoes.direita + 1);
-            const anterior = acoes.acoes[i - 1];
-            if (anterior) {
-              const folga =
-                alvo.top > anterior.top ? alvo.top - anterior.bottom : alvo.left - anterior.right;
-              expect(folga, "folga entre alvos na linha ou na quebra").toBeGreaterThanOrEqual(3.99);
-            }
+            expect(alvo.width).toBeGreaterThanOrEqual(48);
+            expect(alvo.height).toBeGreaterThanOrEqual(48);
           }
           await busca.focus();
-          if (ehTurma) {
-            await page.keyboard.press("Tab");
-            await expect(
-              linha.getByRole("button", { name: `Horários de ${rotulo}`, exact: true }),
-            ).toBeFocused();
-          }
           await page.keyboard.press("Tab");
-          await expect(editar).toBeFocused();
-          await expect(editar).toBeInViewport({ ratio: 0.99 });
+          await expect(gatilho).toBeFocused();
+          await expect(gatilho).toBeInViewport({ ratio: 0.99 });
           expect(
-            await textoCabe(nome, editar),
-            "nome completo junto de Editar, sem corte no viewport",
+            await textoCabe(nome, gatilho),
+            "nome completo junto ao menu de ações, sem corte no viewport",
           ).toBe(true);
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(largura);
           expect(
@@ -309,19 +307,29 @@ for (const aba of ["series", "turmas"] as const) {
               return janela ? janela.scrollWidth - janela.clientWidth : -1;
             }),
           ).toBe(0);
-          for (const botao of await linha.getByRole("button").all()) {
-            const caixa = await botao.boundingBox();
-            expect(caixa?.width).toBeGreaterThanOrEqual(48);
-            expect(caixa?.height).toBeGreaterThanOrEqual(48);
-          }
+          // A célula usa 16 px laterais no celular e 24 px a partir de `sm`, como na referência.
+          const lateral = `${
+            largura < TOKENS_LAYOUT.breakpoints.sm
+              ? TOKENS_LAYOUT.tabela.paddingCelular
+              : TOKENS_LAYOUT.tabela.padding
+          }px`;
           for (const celula of [...(await linha.getByRole("cell").all()), nome]) {
             expect(
               await celula.evaluate((el) => {
                 const { paddingLeft, paddingRight } = getComputedStyle(el);
                 return [paddingLeft, paddingRight];
               }),
-            ).toEqual(["16px", "16px"]);
+            ).toEqual([lateral, lateral]);
           }
+          await page.keyboard.press("Enter");
+          const menu = page.getByRole("menu", { name: `Ações de ${rotulo}`, exact: true });
+          if (ehTurma) {
+            await expect(
+              menu.getByRole("menuitem", { name: "Horários", exact: true }),
+            ).toBeFocused();
+            await page.keyboard.press("ArrowDown");
+          }
+          await expect(menu.getByRole("menuitem", { name: "Editar", exact: true })).toBeFocused();
           await page.keyboard.press("Enter");
           const dialogo = page.getByRole("dialog", {
             name: ehTurma ? `Editar turma ${rotulo}` : "Editar série",
@@ -334,20 +342,31 @@ for (const aba of ["series", "turmas"] as const) {
             }),
           ).toHaveValue(ehTurma ? nomeTurma : serieA);
           await page.keyboard.press("Escape");
-          await expect(editar).toBeFocused();
+          await expect(gatilho).toBeFocused();
           if (ehTurma) {
             const titulo = page.getByRole("heading", { name: serieA, exact: true });
             expect(await textoCabe(titulo), "nome completo da série no cabeçalho do grupo").toBe(
               true,
             );
           }
+          const rotuloUltimo = ehTurma ? `${serieB} Turma de Teste` : "Série de Teste";
           const ultima = page.getByRole("button", {
-            name: ehTurma ? /^Excluir turma .* Turma de Teste$/ : "Excluir série Série de Teste",
+            name: `Ações de ${rotuloUltimo}`,
+            exact: true,
           });
           await ultima.scrollIntoViewIfNeeded();
           await expect(ultima).toBeInViewport({ ratio: 0.99 });
           await ultima.click();
-          await expect(page.getByRole("alertdialog")).toBeVisible();
+          await page
+            .getByRole("menu", { name: `Ações de ${rotuloUltimo}`, exact: true })
+            .getByRole("menuitem", { name: "Excluir", exact: true })
+            .click();
+          await expect(
+            page.getByRole("alertdialog", {
+              name: `Excluir ${ehTurma ? "a turma" : "a série"} ${rotuloUltimo}?`,
+              exact: true,
+            }),
+          ).toBeVisible();
           await page.keyboard.press("Escape");
           await expect(ultima).toBeFocused();
         } finally {
@@ -383,21 +402,31 @@ it("filtros preservam ordem, grupos, contagens e ações do cadastro", async () 
     await expect(page.getByRole("heading", { level: 2 })).toHaveText([serieA, serieB]);
     await expect(page.getByRole("cell", { name: "1 aula", exact: true })).toBeVisible();
     await expect(page.getByRole("cell", { name: "sem aulas ativas", exact: true })).toBeVisible();
-    const horarios = page.getByRole("button", { name: `Horários de ${rotuloTurma}`, exact: true });
-    await horarios.click();
+    const gatilho = page.getByRole("button", { name: `Ações de ${rotuloTurma}`, exact: true });
+    await gatilho.click();
+    await page
+      .getByRole("menu", { name: `Ações de ${rotuloTurma}`, exact: true })
+      .getByRole("menuitem", { name: "Horários", exact: true })
+      .click();
     const grade = page.getByRole("dialog", { name: `Horários de ${rotuloTurma}`, exact: true });
     await expect(grade.getByRole("button", { name: "Editar aula 1", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(horarios).toBeFocused();
+    await expect(gatilho).toBeFocused();
     const buscarTurma = page.getByRole("searchbox", { name: "Buscar turma" });
     await buscarTurma.fill("turma de teste");
     await expect(page.getByRole("heading", { level: 2 })).toHaveText([serieB]);
     await expect(page.getByText("1 turma", { exact: true })).toBeVisible();
     const reorganizar = page.getByRole("button", { name: "Reorganizar turmas", exact: true });
-    await expect(reorganizar).toHaveClass(/MuiButton-outlined/);
-    await expect(page.getByRole("button", { name: "Nova turma", exact: true })).toHaveClass(
-      /MuiButton-contained/,
-    );
+    // Reorganizar é contornado; Nova turma é a ação principal, preenchida.
+    const visual = (alvo: typeof reorganizar) =>
+      alvo.evaluate((el) => {
+        const estilo = getComputedStyle(el);
+        return { fundo: estilo.backgroundColor, borda: estilo.borderTopWidth };
+      });
+    const contornado = await visual(reorganizar);
+    const principal = await visual(page.getByRole("button", { name: "Nova turma", exact: true }));
+    expect(contornado.borda).toBe("1px");
+    expect(principal.fundo).not.toBe(contornado.fundo);
     await reorganizar.click();
     const revisao = page.getByRole("alertdialog", {
       name: "Reorganizar todas as turmas?",
@@ -438,6 +467,75 @@ it("distingue cadastros vazios e pré-requisito de série", async () => {
   }
 });
 
+it.each([
+  {
+    aba: "series",
+    rotulo: serieA,
+    outroRotulo: serieB,
+    caminho: "/api/series/serie-a",
+    acoesDisponiveis: ["Editar"],
+  },
+  {
+    aba: "turmas",
+    rotulo: rotuloTurma,
+    outroRotulo: `${serieB} Turma de Teste`,
+    caminho: "/api/turmas/turma-a",
+    acoesDisponiveis: ["Horários", "Editar"],
+  },
+])(
+  "a exclusão em $aba bloqueia apenas Excluir na linha ocupada",
+  async ({ aba, rotulo, outroRotulo, caminho, acoesDisponiveis }) => {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    const liberar = Promise.withResolvers<void>();
+    const chamadas: string[] = [];
+    try {
+      await page.route("**/api/**", async (route) => {
+        const pedido = route.request();
+        chamadas.push(`${pedido.method()} ${new URL(pedido.url()).pathname}`);
+        await liberar.promise;
+        await route.fulfill({ json: { ok: true } });
+      });
+      await page.goto(`${servidor.url}?aba=${aba}`);
+      const gatilhoDe = (nome: string) =>
+        page.getByRole("button", { name: `Ações de ${nome}`, exact: true });
+      const menuDe = (nome: string) =>
+        page.getByRole("menu", { name: `Ações de ${nome}`, exact: true });
+      const gatilho = gatilhoDe(rotulo);
+      const menu = menuDe(rotulo);
+      const excluir = menu.getByRole("menuitem", { name: "Excluir", exact: true });
+      await gatilho.click();
+      await excluir.click();
+      const confirmacao = page.getByRole("alertdialog");
+      await expect(
+        confirmacao.getByRole("button", { name: "Cancelar", exact: true }),
+      ).toBeFocused();
+      expect(chamadas).toEqual([]);
+      await confirmacao.getByRole("button", { name: "Excluir", exact: true }).click();
+      await expect.poll(() => chamadas).toEqual([`DELETE ${caminho}`]);
+      await expect(gatilho).toBeFocused();
+      await gatilho.click();
+      await expect(excluir).toBeDisabled();
+      for (const acao of acoesDisponiveis) {
+        await expect(menu.getByRole("menuitem", { name: acao, exact: true })).toBeEnabled();
+      }
+      await page.keyboard.press("Escape");
+      await gatilhoDe(outroRotulo).click();
+      await expect(
+        menuDe(outroRotulo).getByRole("menuitem", { name: "Excluir", exact: true }),
+      ).toBeEnabled();
+      await page.keyboard.press("Escape");
+      await gatilho.click();
+      await expect(excluir).toBeDisabled();
+      liberar.resolve();
+      await expect(excluir).toBeEnabled();
+      expect(chamadas).toEqual([`DELETE ${caminho}`]);
+    } finally {
+      liberar.resolve();
+      await page.close();
+    }
+  },
+);
+
 it("editar turma só envia ao salvar e mantém os campos depois de erro simulado", async () => {
   const page = await browser.newPage({
     viewport: { width: 320, height: 844 },
@@ -459,7 +557,10 @@ it("editar turma só envia ao salvar e mantém os campos depois de erro simulado
       }
     });
     await page.goto(`${servidor.url}?aba=turmas`);
-    const editar = page.getByRole("button", { name: `Editar turma ${rotuloTurma}`, exact: true });
+    const gatilho = page.getByRole("button", { name: `Ações de ${rotuloTurma}`, exact: true });
+    const editar = page
+      .getByRole("menu", { name: `Ações de ${rotuloTurma}`, exact: true })
+      .getByRole("menuitem", { name: "Editar", exact: true });
     const dialogo = page.getByRole("dialog", { name: `Editar turma ${rotuloTurma}`, exact: true });
     const serie = dialogo.getByRole("combobox", { name: /Série/ });
     const nome = dialogo.getByRole("textbox", { name: "Turma (letra ou nome)", exact: true });
@@ -468,11 +569,13 @@ it("editar turma só envia ao salvar e mantém os campos depois de erro simulado
       await page.getByRole("option", { name: serieB, exact: true }).click();
       await nome.fill("Nova identificação");
     }
+    await gatilho.click();
     await editar.click();
     await preencher();
     await dialogo.getByRole("button", { name: "Cancelar", exact: true }).click();
-    await expect(editar).toBeFocused();
+    await expect(gatilho).toBeFocused();
     expect(chamadas).toEqual([]);
+    await gatilho.click();
     await editar.click();
     await expect(serie).toHaveText(serieA);
     await expect(nome).toHaveValue(nomeTurma);

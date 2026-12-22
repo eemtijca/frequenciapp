@@ -56,10 +56,6 @@ Para experimentar localmente com dados sintéticos, siga a seção [Começando](
   </a>
 </p>
 
-<p align="center">
-  <a href="docs/imagens/README.md">Ver a galeria de capturas</a>
-</p>
-
 ## Recursos
 
 - **Chamada diária**: turmas por toque, data com navegação por setas, busca por nome, resumo ao vivo e salvamento com rascunho local. A falta pode receber um código de justificativa e vira FJ; o acumulado do aluno aparece na lista e no resumo de faltas.
@@ -84,7 +80,7 @@ Para experimentar localmente com dados sintéticos, siga a seção [Começando](
 - PostgreSQL 17 com Prisma ORM 7, conexão do runtime em `DATABASE_URL` e conexão do CLI em `DIRECT_URL`, com adaptador oficial `pg`.
 - Autenticação própria: scrypt para senhas, sessões opacas em cookies HttpOnly e papéis de administração, coordenação e secretaria.
 - Transações ACID com isolamento serializável e repetição automática em conflitos.
-- Material UI 9 com tema próprio em CSS variables, componentes MUI compartilhados, gráficos MUI X e Recharts restrito ao FrequenciBI.
+- Material UI 9.6 com tema próprio em variáveis CSS, componentes MUI compartilhados, gráficos MUI X e Recharts restrito ao FrequenciBI.
 - Service worker próprio para a experiência instalável e o aviso offline.
 - Fila de processamento opcional com Redis e BullMQ, worker dedicado e PostgreSQL como fonte da verdade.
 - Vitest para testes de unidade e contratos de API.
@@ -165,17 +161,16 @@ As camadas, o fluxo de requisição e as decisões registradas estão em [docs/a
 
 ## Testes e qualidade
 
-| Comando                     | Efeito                                                   |
-| --------------------------- | -------------------------------------------------------- |
-| `pnpm run format:check`     | Prettier em modo verificação.                            |
-| `pnpm run lint`             | ESLint com regras estritas.                              |
-| `pnpm run tsc`              | Verificação de tipos sem emissão.                        |
-| `pnpm run test:unit`        | Testes de unidade e guarda editorial.                    |
-| `pnpm run test:api`         | Contratos de API com o aplicativo no ar.                 |
-| `pnpm run test:e2e:docker`  | Ponta a ponta na imagem oficial, com o aplicativo no ar. |
-| `pnpm run test:pwa:docker`  | PWA contra o build de produção.                          |
-| `pnpm run capturas:readme`  | Regenera as capturas do README em `docs/imagens/`.       |
-| `pnpm run capturas:galeria` | Regenera a galeria completa e o manifesto de capturas.   |
+| Comando                    | Efeito                                                   |
+| -------------------------- | -------------------------------------------------------- |
+| `pnpm run format:check`    | Prettier em modo verificação.                            |
+| `pnpm run lint`            | ESLint com regras estritas.                              |
+| `pnpm run tsc`             | Verificação de tipos sem emissão.                        |
+| `pnpm run test:unit`       | Testes de unidade e guarda editorial.                    |
+| `pnpm run test:api`        | Contratos de API com o aplicativo no ar.                 |
+| `pnpm run test:e2e:docker` | Ponta a ponta na imagem oficial, com o aplicativo no ar. |
+| `pnpm run test:pwa:docker` | PWA contra o build de produção.                          |
+| `pnpm run capturas:readme` | Regenera as capturas do README em `docs/imagens/`.       |
 
 A convenção das suítes está em [docs/testes.md](docs/testes.md) e [tests/README.md](tests/README.md).
 

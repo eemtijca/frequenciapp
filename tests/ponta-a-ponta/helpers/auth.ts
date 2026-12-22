@@ -9,8 +9,10 @@ export async function entrar(page: Page, email: string, senha: string): Promise<
   await aguardarHidratacao(page);
   await page.getByLabel("E-mail").fill(email);
   await page.getByLabel("Senha", { exact: true }).fill(senha);
-  await page.getByRole("button", { name: "Entrar" }).click();
-  await expect(page.getByRole("heading", { name: "Painel" })).toBeVisible();
+  await page.getByRole("button", { name: "Entrar no sistema" }).click();
+  await expect(
+    page.getByRole("heading", { name: /^(?:Painel|Resumo da escola)$/, level: 1 }),
+  ).toBeVisible();
 }
 
 export function entrarAdmin(page: Page): Promise<void> {

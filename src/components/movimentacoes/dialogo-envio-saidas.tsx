@@ -4,7 +4,6 @@
 // obrigatória das duas abas, remoções marcadas no modo completo (saídas) e
 // confirmação. Nada é gravado sem revisão.
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import SendRoundedIcon from "@mui/icons-material/SendRounded";
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -24,6 +23,7 @@ import { Selo } from "@/components/ui/mui/selo";
 import { diasDoMes, rotuloMes } from "@/domain/frequencia";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface ResumoEnvioSaidas {
   criar: number;
@@ -286,7 +286,7 @@ export default function DialogoEnvioSaidas({
             onClick={() => void enviar()}
             disabled={carregando || (!podeSaidas && !podeEntradas) || !online}
             carregando={enviando}
-            icone={<SendRoundedIcon />}
+            icone={<Simbolo nome="send" />}
           >
             Enviar
           </Botao>

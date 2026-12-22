@@ -2,16 +2,9 @@
 
 // Centraliza a revisão de linhas e valores da chamada por turma e mês na Gestão.
 import { useState } from "react";
-import PersonAddAlt1RoundedIcon from "@mui/icons-material/PersonAddAlt1Rounded";
-import DescriptionRoundedIcon from "@mui/icons-material/DescriptionRounded";
-import HelpOutlineRoundedIcon from "@mui/icons-material/HelpOutlineRounded";
-import LockRoundedIcon from "@mui/icons-material/LockRounded";
-import EditNoteRoundedIcon from "@mui/icons-material/EditNoteRounded";
-import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import type { SvgIconComponent } from "@mui/icons-material";
 import { diasDoMes, rotuloMes } from "@/domain/frequencia";
 import { Acordeao } from "@/components/ui/mui/acordeao";
 import { Botao } from "@/components/ui/mui/botao";
@@ -19,18 +12,19 @@ import { Campo } from "@/components/ui/mui/campo";
 import { Selecionar } from "@/components/ui/mui/selecionar";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import DialogoEnvio, { type ObjetivoEdicaoPlanilha } from "@/components/grade/dialogo-envio";
+import { Simbolo, iconeSimbolo, type ComponenteSimbolo } from "../../ui/mui/simbolo";
 
 const ACOES: readonly {
   acao: ObjetivoEdicaoPlanilha;
   titulo: string;
-  icone: SvgIconComponent;
+  icone: ComponenteSimbolo;
 }[] = [
-  { acao: "adicionar", titulo: "Adicionar alunos", icone: PersonAddAlt1RoundedIcon },
-  { acao: "corrigir", titulo: "Corrigir dados", icone: EditNoteRoundedIcon },
+  { acao: "adicionar", titulo: "Adicionar alunos", icone: iconeSimbolo("person_add") },
+  { acao: "corrigir", titulo: "Corrigir dados", icone: iconeSimbolo("edit_note") },
   {
     acao: "remover",
     titulo: "Retirar linhas ou colunas",
-    icone: DeleteOutlineRoundedIcon,
+    icone: iconeSimbolo("delete"),
   },
 ];
 
@@ -106,7 +100,7 @@ export function EditorPlanilhaChamada({
         spacing={1}
         sx={{ alignItems: "flex-start", color: "text.secondary" }}
       >
-        <DescriptionRoundedIcon fontSize="small" aria-hidden="true" sx={{ marginTop: 0.25 }} />
+        <Simbolo nome="description" tamanho={18} sx={{ marginTop: 0.25 }} />
         <Typography variant="caption" sx={{ overflowWrap: "anywhere" }}>
           {!disponivel
             ? "Conecte e configure a planilha para editar."
@@ -141,10 +135,7 @@ export function EditorPlanilhaChamada({
             >
               {titulo}
               {protegida ? (
-                <LockRoundedIcon
-                  aria-hidden="true"
-                  sx={{ position: "absolute", top: 8, right: 8, fontSize: 14 }}
-                />
+                <Simbolo nome="lock" tamanho={14} sx={{ position: "absolute", top: 8, right: 8 }} />
               ) : null}
             </Botao>
           );
@@ -159,7 +150,7 @@ export function EditorPlanilhaChamada({
             variant="body2"
             sx={{ display: "flex", alignItems: "center", gap: 1 }}
           >
-            <HelpOutlineRoundedIcon fontSize="inherit" aria-hidden="true" />O que cada ação altera
+            <Simbolo nome="help" tamanho="1em" />O que cada ação altera
           </Typography>
         }
       >

@@ -2,13 +2,12 @@
 
 // Campo de busca com ícone, limpeza acessível e altura de alvo de toque.
 import type { ChangeEvent } from "react";
-import ClearRoundedIcon from "@mui/icons-material/ClearRounded";
-import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import InputAdornment from "@mui/material/InputAdornment";
 import TextField from "@mui/material/TextField";
 import type { SxProps, Theme } from "@mui/material/styles";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { BotaoIcone } from "./botao";
+import { Simbolo } from "./simbolo";
 
 export interface BarraBuscaProps {
   id: string;
@@ -49,14 +48,14 @@ export function BarraBusca({
         input: {
           startAdornment: (
             <InputAdornment position="start">
-              <SearchRoundedIcon fontSize="small" aria-hidden="true" />
+              <Simbolo nome="search" tamanho={18} />
             </InputAdornment>
           ),
           endAdornment: valor ? (
             <InputAdornment position="end">
               <BotaoIcone
                 rotulo="Limpar busca"
-                icone={<ClearRoundedIcon fontSize="small" />}
+                icone={<Simbolo nome="close" tamanho={18} />}
                 variante="texto"
                 tamanho="pequeno"
                 edge="end"

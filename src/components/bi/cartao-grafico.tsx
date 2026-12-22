@@ -2,10 +2,7 @@
 
 // Cartão de análise com tabela ordenável, meta local, exportações confirmadas e aprofundamento.
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState } from "react";
-import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
-import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import ImageRoundedIcon from "@mui/icons-material/ImageRounded";
+import { useEffect, useMemo, useRef, useState, type FocusEvent } from "react";
 import Box from "@mui/material/Box";
 import CircularProgress from "@mui/material/CircularProgress";
 import Stack from "@mui/material/Stack";
@@ -34,6 +31,7 @@ import { baixarBi, pngBi } from "@/lib/bi-exportacao";
 import { CORES_BI, formatarValorBi, paginaTabelaBi, rotularPontosBi } from "@/lib/bi-visualizacao";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { LimiteGrafico } from "./limite-grafico";
+import { Simbolo } from "../ui/mui/simbolo";
 const VistaGrafico = dynamic(() => import("./vista-grafico"), {
   ssr: false,
   loading: () => (
@@ -48,6 +46,13 @@ const VistaGrafico = dynamic(() => import("./vista-grafico"), {
   ),
 });
 const PONTOS_VAZIOS: PontoBi[] = [];
+// Só o cabeçalho exibido ganha acento e espaço; as chaves seguem iguais na exportação.
+const ROTULOS_COLUNAS: Record<string, string> = {
+  Referencia: "Referência",
+  ReferenciaGrupo: "Referência do grupo",
+};
+const rotuloColunaBi = (coluna: string) => ROTULOS_COLUNAS[coluna] ?? coluna;
+const rotuloRegistros = (total: number) => `${total} ${total === 1 ? "registro" : "registros"}`;
 const APENAS_LEITOR = {
   position: "absolute",
   width: "1px",
@@ -59,6 +64,23 @@ const APENAS_LEITOR = {
   whiteSpace: "nowrap",
   border: 0,
 } as const;
+
+/** Completa a rolagem nativa quando o navegador deixa a célula focada parcialmente visível. */
+function revelarCelulaFocada({ currentTarget: janela, target }: FocusEvent<HTMLDivElement>) {
+  if (!target.matches(":focus-visible") || janela.scrollWidth <= janela.clientWidth) return;
+  const celula = target.closest("th, td");
+  if (!celula) return;
+
+  const esquerda = janela.getBoundingClientRect().left + janela.clientLeft;
+  const direita = esquerda + janela.clientWidth;
+  const caixa = celula.getBoundingClientRect();
+  const alvo = caixa.width <= janela.clientWidth ? caixa : target.getBoundingClientRect();
+  if (alvo.width > janela.clientWidth) return;
+
+  if (alvo.left < esquerda) janela.scrollLeft += Math.floor(alvo.left - esquerda);
+  else if (alvo.right > direita) janela.scrollLeft += Math.ceil(alvo.right - direita);
+}
+
 export type CalcularBi = (config: GraficoBi, filtros: FiltrosBi) => Promise<PontoBi[]>;
 export type ConfirmarExportacaoBi = (acao: () => Promise<void> | void) => void;
 export function CartaoGrafico({
@@ -333,7 +355,7 @@ export function CartaoGrafico({
                 variante="secundario"
                 tamanho="pequeno"
                 sx={{ height: 48 }}
-                icone={<ExpandMoreRoundedIcon />}
+                icone={<Simbolo nome="keyboard_arrow_down" />}
                 onClick={() => setDetalhes(!detalhes)}
                 aria-expanded={detalhes || config.tipo === "tabela"}
               >
@@ -354,7 +376,7 @@ export function CartaoGrafico({
                 tamanho="pequeno"
                 sx={{ height: 48 }}
                 aria-label={`Exportar CSV de ${config.titulo}`}
-                icone={<DownloadRoundedIcon />}
+                icone={<Simbolo nome="download" />}
                 onClick={() =>
                   confirmar(() =>
                     baixarBi(
@@ -371,7 +393,7 @@ export function CartaoGrafico({
                 tamanho="pequeno"
                 sx={{ height: 48 }}
                 aria-label={`Exportar PNG de ${config.titulo}`}
-                icone={<ImageRoundedIcon />}
+                icone={<Simbolo nome="image" />}
                 onClick={() =>
                   confirmar(async () => {
                     if (ref.current)
@@ -457,6 +479,7 @@ export function CartaoGrafico({
                   role="region"
                   aria-label={`Tabela de ${config.titulo}`}
                   tabIndex={0}
+                  onFocus={revelarCelulaFocada}
                   sx={{
                     maxHeight: 384,
                     overflow: "auto",
@@ -499,7 +522,7 @@ export function CartaoGrafico({
                             <Botao
                               variante="texto"
                               tamanho="pequeno"
-                              aria-label={`Ordenar por ${c}`}
+                              aria-label={`Ordenar por ${rotuloColunaBi(c)}`}
                               onClick={() => {
                                 setOrdem(c);
                                 setDesc(ordem === c ? !desc : false);
@@ -514,7 +537,7 @@ export function CartaoGrafico({
                                 color: "text.primary",
                               }}
                             >
-                              {c}
+                              {rotuloColunaBi(c)}
                             </Botao>
                           </TableCell>
                         ))}
@@ -567,7 +590,7 @@ export function CartaoGrafico({
                 >
                   Página {atual + 1} de {Math.max(1, Math.ceil(linhasTabela.length / 50))}. Exibidos{" "}
                   {Math.min(50, Math.max(0, linhasTabela.length - atual * 50))} de{" "}
-                  {linhasTabela.length} registros.
+                  {rotuloRegistros(linhasTabela.length)}.
                   {linhasTabela.length > 50 && " O CSV inclui todos os registros filtrados."}
                 </Typography>
                 <Stack
@@ -591,7 +614,7 @@ export function CartaoGrafico({
                     Anterior
                   </Botao>
                   <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                    {linhasTabela.length} registros | {atual + 1}/
+                    {rotuloRegistros(linhasTabela.length)} | {atual + 1}/
                     {Math.max(1, Math.ceil(linhasTabela.length / 50))}
                   </Typography>
                   <Botao

@@ -3,14 +3,7 @@
 // Configurações da escola em um único rascunho: recursos, catálogos, avisos,
 // acesso, almoço, calendário e chaves do BI são revisados e gravados em lote.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
-import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
-import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
-import FileDownloadRoundedIcon from "@mui/icons-material/FileDownloadRounded";
-import FileUploadRoundedIcon from "@mui/icons-material/FileUploadRounded";
-import HelpOutlineRoundedIcon from "@mui/icons-material/HelpOutlineRounded";
-import TuneRoundedIcon from "@mui/icons-material/TuneRounded";
+import { createPortal } from "react-dom";
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
 import Divider from "@mui/material/Divider";
@@ -68,13 +61,16 @@ import VistaHorarios from "@/components/horarios/vista-horarios";
 import SecaoProvasBimestrais from "@/components/horarios/secao-provas-bimestrais";
 import SecaoOrdemAlmoco from "@/components/gestao/configuracoes/secao-ordem-almoco";
 import { ESPACO_COMPOSICAO, TOKENS_LAYOUT } from "@/theme/layout";
+import { cor, espaco, raio, sombraSoNoClaro, tipo } from "@/theme/sistema";
 import {
   ProvedorRascunhoConfiguracoes,
   useRascunhoConfiguracoes,
 } from "@/components/gestao/configuracoes/rascunho-configuracoes";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
   destino: DestinoConfiguracoes;
+  alvoSalvar: HTMLElement | null;
   planilhaInicial?: "FREQUENCIA" | "SAIDAS" | "PARCIAL";
   configuracoes: Configuracoes;
   justificativas: JustificativaConfigurada[];
@@ -138,6 +134,7 @@ export default function AbaConfiguracoes(props: Props) {
 
 function ConteudoConfiguracoes({
   destino,
+  alvoSalvar,
   planilhaInicial,
   series,
   turmas,
@@ -181,7 +178,6 @@ function ConteudoConfiguracoes({
   } = useRascunhoConfiguracoes();
 
   const categoria = categoriaDe(destino);
-  const [abertoRecursos, setAbertoRecursos] = useState(true);
   const [abertoTurmasOrigem, setAbertoTurmasOrigem] = useState(false);
   const [confirmarSalvar, setConfirmarSalvar] = useState(false);
   const [confirmarDescartar, setConfirmarDescartar] = useState(false);
@@ -195,6 +191,22 @@ function ConteudoConfiguracoes({
   const arquivoRef = useRef<HTMLInputElement | null>(null);
   const rodapeRef = useRef<HTMLDivElement>(null);
   const paineisRef = useRef<HTMLDivElement>(null);
+  const temPaineis = Boolean(rascunhoCarregado && baseCarregada);
+  const [paineisInertes, setPaineisInertes] = useState(true);
+
+  useLayoutEffect(() => {
+    const paineis = paineisRef.current;
+    if (!temPaineis || !paineis) return;
+
+    // O cabeçalho recebe a ação por portal, fora da árvore inerte durante a troca.
+    const atualizar = () => setPaineisInertes(paineis.closest("[inert]") !== null);
+    const observador = new MutationObserver(atualizar);
+    for (let no: HTMLElement | null = paineis; no; no = no.parentElement) {
+      observador.observe(no, { attributeFilter: ["inert"] });
+    }
+    atualizar();
+    return () => observador.disconnect();
+  }, [temPaineis]);
 
   function desobstruirFoco(controle: HTMLElement, barra: HTMLElement) {
     if (controle.closest('[role="dialog"], [role="alertdialog"]')) return;
@@ -215,9 +227,12 @@ function ConteudoConfiguracoes({
     if (!alterado || !rodapeRef.current) return;
     const barra = rodapeRef.current;
     const alturaRodape = "--altura-rodape-configuracoes";
+    const rodapeVisivel = "data-rodape-configuracoes-visivel";
     function atualizarRodape() {
       // Os avisos ficam no body. Um painel oculto não deve reservar espaço.
-      const altura = barra.getBoundingClientRect().height;
+      const retangulo = barra.getBoundingClientRect();
+      const altura = retangulo.height > 0 ? Math.max(0, window.innerHeight - retangulo.top) : 0;
+      document.body.toggleAttribute(rodapeVisivel, altura > 0);
       if (altura > 0) {
         document.body.style.setProperty(alturaRodape, `${Math.ceil(altura)}px`);
       } else {
@@ -235,6 +250,7 @@ function ConteudoConfiguracoes({
     return () => {
       observador.disconnect();
       document.body.style.removeProperty(alturaRodape);
+      document.body.removeAttribute(rodapeVisivel);
     };
   }, [alterado]);
 
@@ -652,202 +668,179 @@ function ConteudoConfiguracoes({
   }
 
   const recursos = (
-    <Stack data-secao="config-recursos" spacing={2}>
-      <Acordeao
-        titulo="Recursos da escola"
-        resumo={<Selo>Chamada, saídas e origem</Selo>}
-        aberto={abertoRecursos}
-        onChange={setAbertoRecursos}
+    <Box
+      data-secao="config-recursos"
+      sx={{
+        border: `1px solid ${cor.contornoVariante}`,
+        borderRadius: raio.lg,
+        bgcolor: cor.fundoCartao,
+        overflow: "hidden",
+        ...sombraSoNoClaro,
+        "& > :not(:first-child)": { borderTop: `1px solid ${cor.contornoVariante}` },
+        // Linhas de 68 px no celular e 88 px no desktop, como na referência; o interruptor mantém o alvo de 48 px.
+        "& > *": { px: { xs: espaco.lg, lg: espaco.xl }, py: { xs: "10px", lg: "20px" } },
+      }}
+    >
+      <Box>
+        <Interruptor
+          id="config-frequencia-aula"
+          rotulo="Chamada por aula"
+          descricao="Permite registrar presença individualmente em cada tempo de aula do horário."
+          checked={atual.configuracoes.frequenciaPorAula}
+          disabled={salvando}
+          onChange={(valor) => alternar("frequenciaPorAula", valor)}
+        />
+      </Box>
+
+      <Box>
+        <Interruptor
+          id="config-saida-antecipada"
+          rotulo="Saídas e Entradas"
+          descricao="Habilita o controle de entradas tardias e saídas antecipadas na portaria e coordenação."
+          checked={atual.configuracoes.saidaAntecipada}
+          disabled={salvando}
+          onChange={(valor) => alternar("saidaAntecipada", valor)}
+        />
+      </Box>
+
+      <Box
+        role="group"
+        aria-label="Turma de origem na Chamada"
+        sx={{
+          display: "flex",
+          flexDirection: "column",
+          gap: 2,
+        }}
       >
-        <Box
-          role="region"
-          aria-label="Recursos da escola"
-          sx={{ display: "flex", flexDirection: "column", gap: 2 }}
-        >
-          <Box
-            sx={{
-              padding: 2,
-              border: 1,
-              borderColor: "divider",
-              borderRadius: 2,
-            }}
-          >
-            <Interruptor
-              id="config-frequencia-aula"
-              rotulo="Chamada por aula"
-              descricao={atual.configuracoes.frequenciaPorAula ? "Por aula" : "Diária"}
-              checked={atual.configuracoes.frequenciaPorAula}
-              disabled={salvando}
-              onChange={(valor) => alternar("frequenciaPorAula", valor)}
-            />
-          </Box>
-
-          <Box
-            sx={{
-              padding: 2,
-              border: 1,
-              borderColor: "divider",
-              borderRadius: 2,
-            }}
-          >
-            <Interruptor
-              id="config-saida-antecipada"
-              rotulo="Saídas e Entradas"
-              descricao={atual.configuracoes.saidaAntecipada ? "Área disponível" : "Área oculta"}
-              checked={atual.configuracoes.saidaAntecipada}
-              disabled={salvando}
-              onChange={(valor) => alternar("saidaAntecipada", valor)}
-            />
-          </Box>
-
-          <Box
-            role="group"
-            aria-label="Turma de origem na Chamada"
-            sx={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 2,
-              padding: 2,
-              border: 1,
-              borderColor: "divider",
-              borderRadius: 2,
-            }}
-          >
-            <Interruptor
-              id="config-origem-chamada"
-              rotulo="Turma de origem na Chamada"
-              checked={atual.configuracoes.origemNaChamada}
-              disabled={salvando}
-              onChange={(valor) => salvarOrigem({ origemNaChamada: valor })}
-            />
-            {atual.configuracoes.origemNaChamada ? (
-              <>
-                <Box component="fieldset" sx={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-                  <Typography component="legend" variant="subtitle2" sx={{ marginBottom: 0.5 }}>
-                    Séries completas
-                  </Typography>
-                  <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                    Inclui as turmas atuais e futuras.
-                  </Typography>
-                  <Box sx={{ display: "flex", flexDirection: "column", marginTop: 1 }}>
-                    {series.map((serie) => (
-                      <FormControlLabel
-                        key={serie.id}
-                        control={
-                          <Checkbox
-                            checked={atual.configuracoes.origemNaChamadaSerieIds.includes(serie.id)}
-                            disabled={salvando}
-                            onChange={(evento) =>
-                              void salvarOrigem({
-                                origemNaChamadaSerieIds: selecaoAlterada(
-                                  atual.configuracoes.origemNaChamadaSerieIds,
-                                  serie.id,
-                                  evento.target.checked,
-                                ),
-                              })
-                            }
-                            slotProps={{
-                              input: {
-                                "aria-label": `Mostrar origem na série ${serie.nome}`,
-                              },
-                            }}
-                          />
+        <Interruptor
+          id="config-origem-chamada"
+          rotulo="Turma de origem na Chamada"
+          descricao="Exibe a turma original do aluno ao lado do nome em agrupamentos ou eletivas."
+          checked={atual.configuracoes.origemNaChamada}
+          disabled={salvando}
+          onChange={(valor) => salvarOrigem({ origemNaChamada: valor })}
+        />
+        {atual.configuracoes.origemNaChamada ? (
+          <>
+            <Box component="fieldset" sx={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+              <Typography component="legend" variant="subtitle2" sx={{ marginBottom: 0.5 }}>
+                Séries completas
+              </Typography>
+              <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                Inclui as turmas atuais e futuras.
+              </Typography>
+              <Box sx={{ display: "flex", flexDirection: "column", marginTop: 1 }}>
+                {series.map((serie) => (
+                  <FormControlLabel
+                    key={serie.id}
+                    control={
+                      <Checkbox
+                        checked={atual.configuracoes.origemNaChamadaSerieIds.includes(serie.id)}
+                        disabled={salvando}
+                        onChange={(evento) =>
+                          void salvarOrigem({
+                            origemNaChamadaSerieIds: selecaoAlterada(
+                              atual.configuracoes.origemNaChamadaSerieIds,
+                              serie.id,
+                              evento.target.checked,
+                            ),
+                          })
                         }
-                        label={serie.nome}
-                        sx={(tema) => ({
-                          minHeight: 48,
-                          margin: 0,
-                          paddingX: 1,
-                          borderRadius: 2,
-                          backgroundColor: `color-mix(in srgb, ${tema.vars.palette.text.primary} 4%, transparent)`,
-                        })}
+                        slotProps={{
+                          input: {
+                            "aria-label": `Mostrar origem na série ${serie.nome}`,
+                          },
+                        }}
                       />
-                    ))}
-                  </Box>
-                </Box>
-                <Box data-secao="config-origem-turmas">
-                  <Acordeao
-                    titulo="Turmas específicas"
-                    nivelTitulo="h4"
-                    resumo={
-                      <Selo
-                        tom={
-                          atual.configuracoes.origemNaChamadaTurmaIds.length > 0
-                            ? "sucesso"
-                            : "neutro"
-                        }
-                      >
-                        {atual.configuracoes.origemNaChamadaTurmaIds.length === 0
-                          ? "Nenhuma"
-                          : `${atual.configuracoes.origemNaChamadaTurmaIds.length} selecionada${
-                              atual.configuracoes.origemNaChamadaTurmaIds.length === 1 ? "" : "s"
-                            }`}
-                      </Selo>
                     }
-                    aberto={abertoTurmasOrigem}
-                    onChange={setAbertoTurmasOrigem}
+                    label={serie.nome}
+                    sx={(tema) => ({
+                      minHeight: 48,
+                      margin: 0,
+                      paddingX: 1,
+                      borderRadius: 2,
+                      backgroundColor: `color-mix(in srgb, ${tema.vars.palette.text.primary} 4%, transparent)`,
+                    })}
+                  />
+                ))}
+              </Box>
+            </Box>
+            <Box data-secao="config-origem-turmas">
+              <Acordeao
+                titulo="Turmas específicas"
+                nivelTitulo="h4"
+                resumo={
+                  <Selo
+                    tom={
+                      atual.configuracoes.origemNaChamadaTurmaIds.length > 0 ? "sucesso" : "neutro"
+                    }
                   >
-                    {abertoTurmasOrigem ? (
-                      <Box
-                        component="fieldset"
-                        sx={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
-                      >
-                        <Typography component="legend" sx={ESTILO_SOMENTE_LEITOR}>
-                          Turmas específicas
-                        </Typography>
-                        <Box sx={{ display: "flex", flexDirection: "column" }}>
-                          {turmas.map((item) => (
-                            <FormControlLabel
-                              key={item.id}
-                              control={
-                                <Checkbox
-                                  checked={atual.configuracoes.origemNaChamadaTurmaIds.includes(
+                    {atual.configuracoes.origemNaChamadaTurmaIds.length === 0
+                      ? "Nenhuma"
+                      : `${atual.configuracoes.origemNaChamadaTurmaIds.length} selecionada${
+                          atual.configuracoes.origemNaChamadaTurmaIds.length === 1 ? "" : "s"
+                        }`}
+                  </Selo>
+                }
+                aberto={abertoTurmasOrigem}
+                onChange={setAbertoTurmasOrigem}
+              >
+                {abertoTurmasOrigem ? (
+                  <Box component="fieldset" sx={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+                    <Typography component="legend" sx={ESTILO_SOMENTE_LEITOR}>
+                      Turmas específicas
+                    </Typography>
+                    <Box sx={{ display: "flex", flexDirection: "column" }}>
+                      {turmas.map((item) => (
+                        <FormControlLabel
+                          key={item.id}
+                          control={
+                            <Checkbox
+                              checked={atual.configuracoes.origemNaChamadaTurmaIds.includes(
+                                item.id,
+                              )}
+                              disabled={salvando}
+                              onChange={(evento) =>
+                                void salvarOrigem({
+                                  origemNaChamadaTurmaIds: selecaoAlterada(
+                                    atual.configuracoes.origemNaChamadaTurmaIds,
                                     item.id,
-                                  )}
-                                  disabled={salvando}
-                                  onChange={(evento) =>
-                                    void salvarOrigem({
-                                      origemNaChamadaTurmaIds: selecaoAlterada(
-                                        atual.configuracoes.origemNaChamadaTurmaIds,
-                                        item.id,
-                                        evento.target.checked,
-                                      ),
-                                    })
-                                  }
-                                  slotProps={{
-                                    input: {
-                                      "aria-label": `Mostrar origem na turma ${item.rotulo}`,
-                                    },
-                                  }}
-                                />
+                                    evento.target.checked,
+                                  ),
+                                })
                               }
-                              label={item.rotulo}
-                              sx={(tema) => ({
-                                minHeight: 48,
-                                margin: 0,
-                                paddingX: 1,
-                                borderRadius: 2,
-                                backgroundColor: `color-mix(in srgb, ${tema.vars.palette.text.primary} 4%, transparent)`,
-                              })}
+                              slotProps={{
+                                input: {
+                                  "aria-label": `Mostrar origem na turma ${item.rotulo}`,
+                                },
+                              }}
                             />
-                          ))}
-                        </Box>
-                      </Box>
-                    ) : null}
-                  </Acordeao>
-                </Box>
-                {atual.configuracoes.origemNaChamadaSerieIds.length === 0 &&
-                atual.configuracoes.origemNaChamadaTurmaIds.length === 0 ? (
-                  <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                    Nenhuma série ou turma selecionada.
-                  </Typography>
+                          }
+                          label={item.rotulo}
+                          sx={(tema) => ({
+                            minHeight: 48,
+                            margin: 0,
+                            paddingX: 1,
+                            borderRadius: 2,
+                            backgroundColor: `color-mix(in srgb, ${tema.vars.palette.text.primary} 4%, transparent)`,
+                          })}
+                        />
+                      ))}
+                    </Box>
+                  </Box>
                 ) : null}
-              </>
+              </Acordeao>
+            </Box>
+            {atual.configuracoes.origemNaChamadaSerieIds.length === 0 &&
+            atual.configuracoes.origemNaChamadaTurmaIds.length === 0 ? (
+              <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                Nenhuma série ou turma selecionada.
+              </Typography>
             ) : null}
-          </Box>
-        </Box>
-      </Acordeao>
-    </Stack>
+          </>
+        ) : null}
+      </Box>
+    </Box>
   );
 
   const frequencia = (
@@ -922,7 +915,7 @@ function ConteudoConfiguracoes({
             <Botao
               type="button"
               variante="neutro"
-              icone={<AddRoundedIcon />}
+              icone={<Simbolo nome="add" />}
               onClick={criarJustificativa}
               disabled={novaCodigo.trim() === "" || novaRotulo.trim() === ""}
             >
@@ -993,14 +986,14 @@ function ConteudoConfiguracoes({
                   <BotaoIcone
                     rotulo={`Aplicar rótulo de ${item.codigo} ao rascunho`}
                     variante="secundario"
-                    icone={<CheckRoundedIcon />}
+                    icone={<Simbolo nome="check" />}
                     onClick={() => salvarRotulo(item.codigo)}
                     disabled={rotuloEdicao.trim().length < 2}
                   />
                   <BotaoIcone
                     rotulo={`Cancelar edição de ${item.codigo}`}
                     variante="secundario"
-                    icone={<CloseRoundedIcon />}
+                    icone={<Simbolo nome="close" />}
                     onClick={() => {
                       setEditando(null);
                       setRotuloEdicao("");
@@ -1034,7 +1027,7 @@ function ConteudoConfiguracoes({
                     <BotaoIcone
                       rotulo={`Editar rótulo de ${item.codigo}`}
                       variante="texto"
-                      icone={<TuneRoundedIcon />}
+                      icone={<Simbolo nome="tune" />}
                       onClick={() => {
                         setEditando(item.codigo);
                         setRotuloEdicao(item.rotulo);
@@ -1043,7 +1036,7 @@ function ConteudoConfiguracoes({
                     <BotaoIcone
                       rotulo={`Excluir ${item.codigo}`}
                       variante="texto"
-                      icone={<DeleteOutlineRoundedIcon />}
+                      icone={<Simbolo nome="delete" />}
                       onClick={() => setExcluirAlvo(item)}
                       sx={(tema) => ({ color: tema.vars.palette.falta.main })}
                     />
@@ -1109,7 +1102,7 @@ function ConteudoConfiguracoes({
             <Botao
               type="button"
               variante="neutro"
-              icone={<AddRoundedIcon />}
+              icone={<Simbolo nome="add" />}
               onClick={criarLiberador}
               disabled={novaCodigoLiberador.trim() === "" || novaRotuloLiberador.trim() === ""}
             >
@@ -1182,14 +1175,14 @@ function ConteudoConfiguracoes({
                   <BotaoIcone
                     rotulo={`Aplicar rótulo de ${item.codigo} ao rascunho`}
                     variante="secundario"
-                    icone={<CheckRoundedIcon />}
+                    icone={<Simbolo nome="check" />}
                     onClick={() => salvarRotuloLiberador(item.codigo)}
                     disabled={rotuloEdicaoLiberador.trim().length < 2}
                   />
                   <BotaoIcone
                     rotulo={`Cancelar edição de ${item.codigo}`}
                     variante="secundario"
-                    icone={<CloseRoundedIcon />}
+                    icone={<Simbolo nome="close" />}
                     onClick={() => {
                       setEditandoLiberador(null);
                       setRotuloEdicaoLiberador("");
@@ -1223,7 +1216,7 @@ function ConteudoConfiguracoes({
                     <BotaoIcone
                       rotulo={`Editar rótulo de ${item.codigo}`}
                       variante="texto"
-                      icone={<TuneRoundedIcon />}
+                      icone={<Simbolo nome="tune" />}
                       onClick={() => {
                         setEditandoLiberador(item.codigo);
                         setRotuloEdicaoLiberador(item.rotulo);
@@ -1232,7 +1225,7 @@ function ConteudoConfiguracoes({
                     <BotaoIcone
                       rotulo={`Excluir ${item.codigo}`}
                       variante="texto"
-                      icone={<DeleteOutlineRoundedIcon />}
+                      icone={<Simbolo nome="delete" />}
                       onClick={() => setExcluirAlvoLiberador(item)}
                       sx={(tema) => ({ color: tema.vars.palette.falta.main })}
                     />
@@ -1272,7 +1265,7 @@ function ConteudoConfiguracoes({
               titulo: "Exportação dos dados",
               descricao:
                 "Por padrão, o ZIP é protegido por senha. Também é possível escolher o JSON original sem senha.",
-              icone: <FileDownloadRoundedIcon />,
+              icone: <Simbolo nome="download" />,
               executar: () => setDownloadAberto(true),
             },
             {
@@ -1280,7 +1273,7 @@ function ConteudoConfiguracoes({
               titulo: "Mesclagem de dados",
               descricao:
                 "Adicione registros ausentes a partir de um JSON, sem substituir os que já existem.",
-              icone: <FileUploadRoundedIcon />,
+              icone: <Simbolo nome="upload" />,
               executar: () => setConfirmarImportacao(true),
             },
           ].map(({ rotulo, titulo, descricao, icone, executar }) => (
@@ -1334,8 +1327,7 @@ function ConteudoConfiguracoes({
               variant="body2"
               sx={{ display: "flex", alignItems: "center", gap: 1 }}
             >
-              <HelpOutlineRoundedIcon fontSize="inherit" aria-hidden="true" />O que a importação
-              altera
+              <Simbolo nome="help" tamanho="1em" />O que a importação altera
             </Typography>
           }
         >
@@ -1483,6 +1475,46 @@ function ConteudoConfiguracoes({
 
   return (
     <Stack spacing={2} sx={{ minWidth: 0 }}>
+      {alvoSalvar
+        ? createPortal(
+            <Botao
+              type="button"
+              variante="principal"
+              disabled={!alterado || salvando || carregando || paineisInertes}
+              onClick={() => {
+                // Cobre também o intervalo até a notificação do observador.
+                if (!paineisRef.current || paineisRef.current.closest("[inert]")) return;
+                setSenhaBi("");
+                setConfirmarSalvar(true);
+              }}
+              sx={{
+                flexShrink: 0,
+                whiteSpace: "nowrap",
+                px: { xs: espaco.md, lg: espaco.lg },
+                minWidth: 88,
+                minHeight: { xs: 44, lg: TOKENS_LAYOUT.botao.medio },
+                fontSize: { xs: "13px", lg: tipo.rotuloMedio.fontSize },
+                borderRadius: raio.md,
+              }}
+            >
+              <Box component="span" sx={{ display: { xs: "inline", lg: "none" } }}>
+                Salvar
+              </Box>
+              <Box
+                component="span"
+                sx={{
+                  display: { xs: "none", lg: "inline-flex" },
+                  alignItems: "center",
+                  gap: espaco.sm,
+                }}
+              >
+                <Simbolo nome="save" tamanho={18} />
+                Salvar alterações
+              </Box>
+            </Botao>,
+            alvoSalvar,
+          )
+        : null}
       {erro && !confirmarSalvar ? (
         <Box>
           <AlertaCompacto
@@ -1505,7 +1537,11 @@ function ConteudoConfiguracoes({
       <Box
         sx={{ minWidth: 0 }}
         onFocusCapture={(evento) => {
-          if (rodapeRef.current) desobstruirFoco(evento.target, rodapeRef.current);
+          // Só o foco de teclado rola a tela: o foco de um toque chega no pointerdown, e
+          // mover o controle antes do pointerup faria o toque se perder.
+          if (rodapeRef.current && evento.target.matches(":focus-visible")) {
+            desobstruirFoco(evento.target, rodapeRef.current);
+          }
         }}
         ref={paineisRef}
       >
@@ -1516,15 +1552,26 @@ function ConteudoConfiguracoes({
           spacing={2}
           sx={{ minWidth: 0 }}
         >
-          <Typography
-            component="h2"
-            variant="h5"
-            id={`config-grupo-${categoria.valor}-titulo`}
-            tabIndex={-1}
-            data-titulo-configuracoes=""
-          >
-            {categoria.rotulo}
-          </Typography>
+          <Box>
+            <Typography
+              component="h2"
+              sx={{
+                ...tipo.mancheteGrande,
+                fontSize: { xs: "22px", lg: "28px" },
+                lineHeight: { xs: "28px", lg: "34px" },
+              }}
+              id={`config-grupo-${categoria.valor}-titulo`}
+              tabIndex={-1}
+              data-titulo-configuracoes=""
+            >
+              {destino === "geral" ? "Recursos da escola" : categoria.rotulo}
+            </Typography>
+            {destino === "geral" ? (
+              <Typography sx={{ ...tipo.corpoMedio, color: cor.naSuperficieVariante, mt: 0 }}>
+                Ative ou desative os módulos disponíveis para professores e coordenação.
+              </Typography>
+            ) : null}
+          </Box>
           <PaineisVisitados ativo={destino} itens={paineis} />
         </Stack>
       </Box>
@@ -1538,7 +1585,10 @@ function ConteudoConfiguracoes({
           variant="outlined"
           sx={{
             position: "sticky",
-            bottom: "max(8px, env(safe-area-inset-bottom))",
+            bottom: {
+              xs: `calc(${TOKENS_LAYOUT.barra.inferior}px + max(8px, env(safe-area-inset-bottom)))`,
+              lg: "max(8px, env(safe-area-inset-bottom))",
+            },
             zIndex: 20,
             minWidth: 0,
             px: { xs: 1, sm: 2 },
@@ -1553,34 +1603,15 @@ function ConteudoConfiguracoes({
             <Typography variant="body2" aria-live="polite" sx={{ fontWeight: 600 }}>
               {`Alterações em ${contagem(secoesAlteradas.length, "seção", "seções")}`}
             </Typography>
-            <Stack
-              direction="row"
-              useFlexGap
-              spacing={1}
-              sx={{ flexWrap: "wrap", justifyContent: "flex-end" }}
+            <Botao
+              type="button"
+              variante="texto"
+              onClick={() => setConfirmarDescartar(true)}
+              disabled={salvando}
+              sx={{ minHeight: TOKENS_LAYOUT.alvoToque, alignSelf: "flex-end" }}
             >
-              <Botao
-                type="button"
-                variante="texto"
-                onClick={() => setConfirmarDescartar(true)}
-                disabled={salvando}
-                sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
-              >
-                Descartar
-              </Botao>
-              <Botao
-                type="button"
-                variante="principal"
-                onClick={() => {
-                  setSenhaBi("");
-                  setConfirmarSalvar(true);
-                }}
-                disabled={salvando}
-                sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
-              >
-                Revisar alterações
-              </Botao>
-            </Stack>
+              Descartar
+            </Botao>
           </Stack>
         </Paper>
       ) : null}

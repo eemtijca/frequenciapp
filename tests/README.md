@@ -145,13 +145,13 @@ O script do contêiner já define `PLAYWRIGHT_SKIP_WEBSERVER=1` e `TEST_BASE_URL
 ## Legibilidade: fixture e aplicativo real
 
 `tests/componentes/entrada/legibilidade.test.ts` é uma regressão de componentes
-com fonte fallback e invólucro sintético: não monta `layout.tsx`, não usa a
-Plus Jakarta Sans do build e não representa o layout do aplicativo. A fixture é
+com fonte fallback e invólucro sintético: não monta `layout.tsx`, não usa as
+fontes Instrument Sans e Red Hat Mono do build e não representa o layout do aplicativo. A fixture é
 executada por `test:componentes`; não há passo próprio no CI atual e ela não
 comprova legibilidade de produção.
 
 `tests/ponta-a-ponta/interface/legibilidade-real.spec.ts` exercita o Next real:
-espera `document.fonts.ready`, exige uma face Jakarta carregada e consulta a fonte
+espera `document.fonts.ready`, exige uma face Instrument Sans ou Red Hat Mono carregada e consulta a fonte
 computada no próprio texto da data (ou no placeholder), inclusive seu peso.
 Essa consulta não comprova que cada glifo foi renderizado sem fallback. O teste
 mede o placeholder com padding e bordas fracionários. Os textos descendentes são
@@ -199,4 +199,4 @@ pnpm run capturas:readme         # Playwright local
 pnpm run capturas:readme:docker  # imagem oficial, com o aplicativo no ar
 ```
 
-O spec captura o Painel em 1440x900 no Chromium e a Chamada em 390x844 no mobile-chrome, nos temas claro e escuro, sempre com massa sintética. Não edite os PNGs à mão: regenere pelo comando e revise o diff. A galeria fica em `docs/imagens/README.md` e o teste `tests/unidade/interface/readme-imagens.test.ts` limita a largura e o peso das imagens do README. Capturas locais de validação vão para `docs/imagens/locais/`, fora do versionamento.
+O spec captura o Painel em 1440x900 no Chromium e a Chamada em 390x844 no mobile-chrome, nos temas claro e escuro, sempre com massa sintética. Não edite os PNGs à mão: regenere pelo comando e revise o diff. O teste `tests/unidade/interface/readme-imagens.test.ts` limita a largura e o peso das imagens do README. Capturas locais de validação não entram nos commits.

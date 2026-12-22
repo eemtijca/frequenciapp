@@ -12,6 +12,7 @@
 | [api.md](api.md)                                           | Contratos das rotas HTTP e Swagger UI em /api/docs.                   |
 | [llms.txt](../public/llms.txt)                             | Índice da documentação para agentes de IA.                            |
 | [interface.md](interface.md)                               | Interface, movimento, PWA e acessibilidade.                           |
+| [design-system.md](design-system.md)                       | Tokens, composição, navegação e sobreposições.                        |
 | [textos.md](textos.md)                                     | Regras de texto, glossário e exemplos antes e depois.                 |
 | [planilha.md](planilha.md)                                 | Integração com Planilhas por OAuth e Sheets API.                      |
 | [fila-processamento.md](fila-processamento.md)             | Fila genérica, worker, Redis, BullMQ e operação.                      |
@@ -119,3 +120,5 @@ A organização do histórico mensal e a retirada conferida de abas antigas est�
 - [ADR-100](adr/100-manutencao-minima-em-tres-modulos.md): manutenção mínima em três módulos, com backup verificável, atualização versionada, conciliação e cron.
 - [ADR-101](adr/101-proxy-do-sistema-e-cron-final.md): proxy do sistema, cron final padrão e adoção explícita da manutenção.
 - [ADR-102](adr/102-retirada-do-alerta-de-backup-atrasado.md): retirada do alerta Prometheus de backup atrasado sem produtor no executor Go.
+- [ADR-103](adr/103-avisos-em-toast-e-icones-de-simbolos.md): fila de avisos e fonte de símbolos.
+- [ADR-104](adr/104-dialogos-nativos-e-navegacao-responsiva.md): camada modal nativa, portais e navegação responsiva.

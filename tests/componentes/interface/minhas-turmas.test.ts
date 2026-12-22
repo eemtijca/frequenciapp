@@ -13,6 +13,7 @@ import { referenceLineClasses } from "@mui/x-charts/ChartsReferenceLine";
 import { barClasses } from "@mui/x-charts/BarChart";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import type { EstatisticasDoDiretor } from "@/domain/estatisticas-diretor";
+import { TOKENS_LAYOUT } from "@/theme/layout";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 
 const rotaEstatisticas = "/api/diretor/estatisticas";
@@ -179,7 +180,11 @@ async function comDiretor(
     pagina.setDefaultTimeout(9000);
     pagina.on("pageerror", (erro) => erros.push(erro.name));
     await pagina.clock.setFixedTime(new Date(`${dia}T21:11:00-03:00`));
-    await pagina.goto(`${servidor.url}${parametros}`);
+    // A primeira visita compila a fixture e os gráficos no Vite. Só essa etapa tem prazo maior.
+    await pagina.goto(`${servidor.url}${parametros}`, {
+      waitUntil: "domcontentloaded",
+      timeout: 30_000,
+    });
     const familia = fonte ? '"Plus Jakarta Sans"' : "sans-serif";
     await pagina.addStyleTag({
       content: `:root { --font-jakarta: ${familia}; --font-jetbrains-mono: monospace; }
@@ -320,7 +325,9 @@ it("mede a geometria de repouso da amostra de celular e desktop", async () => {
         overflow: 0,
       });
       expect(m.dados).toHaveLength(3);
-      expect(m.painel.width, "painel dentro da largura de leitura").toBeLessThanOrEqual(840);
+      expect(m.painel.width, "painel dentro da largura de leitura").toBeLessThanOrEqual(
+        TOKENS_LAYOUT.largura.leitura,
+      );
       expect(m.painel.x).toBeCloseTo(opcoes.viewport.width - (m.painel.x + m.painel.width), 0);
       if (chave === "D01") expect(m.completas).toBe(3);
       else {
@@ -1152,12 +1159,12 @@ it("R02: ao trocar o mês oculta o resultado anterior e distingue A, B e novo A"
   );
 });
 
-it("acomoda nome longo no cabeçalho ao cruzar de 599 para 600 px", async () => {
+it("acomoda nome longo no cabeçalho ao cruzar de 639 para 640 px", async () => {
   await comDiretor(
-    { viewport: { width: 599, height: 900 }, parametros: "?longo" },
+    { viewport: { width: 639, height: 900 }, parametros: "?longo" },
     async (pagina) => {
       await esperarResumo(pagina);
-      for (const largura of [599, 600, 599]) {
+      for (const largura of [639, 640, 639]) {
         await pagina.setViewportSize({ width: largura, height: 900 });
         const topo = cabecalho(pagina);
         const identidade = topo.getByText(/Acompanhamento.*Diretor de turma/);

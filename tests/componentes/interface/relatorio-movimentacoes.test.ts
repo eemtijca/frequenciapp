@@ -10,6 +10,7 @@ import {
 } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import type { RelatorioMovimentacoes } from "@/domain/relatorio-movimentacoes";
+import { TOKENS_LAYOUT } from "@/theme/layout";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 
 const hoje = "2026-11-23";
@@ -126,7 +127,7 @@ async function comRelatorio(
     reducedMotion: "reduce",
     forcedColors: coresForcadas,
     timezoneId: "America/Fortaleza",
-    hasTouch: largura < 600,
+    hasTouch: largura < TOKENS_LAYOUT.breakpoints.sm,
     serviceWorkers: "block",
   });
   const erros: string[] = [];
@@ -591,7 +592,13 @@ it.runIf(process.env.FIXTURE_WEBKIT !== "1").each(["none", "active"] as const)(
             folga,
           };
         });
-        expect(anel).toMatchObject({ visivel: true, estilo: "solid", largura: "3px" });
+        expect(anel).toMatchObject({ visivel: true, estilo: "solid" });
+        // Fora das cores forçadas vale o anel do tema; com elas, o indicador do sistema nunca é mais fino.
+        if (coresForcadas === "active") {
+          expect(parseFloat(anel.largura)).toBeGreaterThanOrEqual(TOKENS_LAYOUT.campo.foco);
+        } else {
+          expect(anel.largura).toBe(`${TOKENS_LAYOUT.campo.foco}px`);
+        }
         expect(anel.folga).toBeGreaterThanOrEqual(-0.5);
         if (coresForcadas === "active") expect(anel.cor).toBe(anel.destaque);
       }

@@ -1,9 +1,9 @@
 "use client";
 
-// Popover modal posicionado pela âncora, com foco contido e retorno de foco ao gatilho.
+// Janela modal nativa ancorada ao controle, com ajuste à área visível.
 import type { ReactNode } from "react";
-import PopoverMui, { type PopoverOrigin } from "@mui/material/Popover";
-import { RAIOS } from "@/theme/layout";
+import { espaco, raio } from "@/theme/sistema";
+import { SuperficieModal } from "./superficie-modal";
 
 export type PosicaoPopover =
   | "inferior-inicio"
@@ -13,9 +13,11 @@ export type PosicaoPopover =
   | "superior-centro"
   | "superior-fim";
 
+type Origem = { vertical: "top" | "bottom"; horizontal: "left" | "center" | "right" };
+
 interface OrigemPopover {
-  anchorOrigin: PopoverOrigin;
-  transformOrigin: PopoverOrigin;
+  anchorOrigin: Origem;
+  transformOrigin: Origem;
 }
 
 export const POSICOES_POPOVER: Record<PosicaoPopover, OrigemPopover> = {
@@ -66,38 +68,44 @@ export function Popover({
   rotuloId,
   descricaoId,
 }: PopoverProps) {
-  const origem = POSICOES_POPOVER[posicao];
+  const { anchorOrigin, transformOrigin } = POSICOES_POPOVER[posicao];
+
+  function posicionar(dialogo: HTMLDialogElement) {
+    if (!ancora) return;
+    const margem = 16;
+    const alvo = ancora.getBoundingClientRect();
+    const largura = dialogo.offsetWidth;
+    const altura = dialogo.offsetHeight;
+    const viewport = dialogo.ownerDocument.documentElement;
+    const alinhar = (tamanho: number, lado: Origem["horizontal"]) =>
+      lado === "left" ? 0 : lado === "right" ? tamanho : tamanho / 2;
+    const x =
+      alvo.left +
+      alinhar(alvo.width, anchorOrigin.horizontal) -
+      alinhar(largura, transformOrigin.horizontal);
+    const y = alvo[anchorOrigin.vertical] - (transformOrigin.vertical === "bottom" ? altura : 0);
+    dialogo.style.left = `${Math.max(margem, Math.min(x, viewport.clientWidth - largura - margem))}px`;
+    dialogo.style.top = `${Math.max(margem, Math.min(y, viewport.clientHeight - altura - margem))}px`;
+  }
 
   return (
-    <PopoverMui
-      open={aberto}
-      anchorEl={ancora}
-      onClose={onFechar}
-      anchorOrigin={origem.anchorOrigin}
-      transformOrigin={origem.transformOrigin}
-      marginThreshold={16}
-      disableAutoFocus={false}
-      disableEnforceFocus={false}
-      disableRestoreFocus={false}
-      slotProps={{
-        paper: {
-          role: "dialog",
-          "aria-modal": true,
-          "aria-label": rotuloId ? undefined : rotuloAcessivel,
-          "aria-labelledby": rotuloId,
-          "aria-describedby": descricaoId,
-          tabIndex: -1,
-          sx: (tema) => ({
-            maxWidth: "calc(100vw - 32px)",
-            borderRadius: `${RAIOS.dialogo}px`,
-            border: `1px solid ${tema.vars.palette.divider}`,
-            backgroundImage: "none",
-            padding: 2,
-          }),
-        },
+    <SuperficieModal
+      aberto={aberto && ancora !== null}
+      onFechar={onFechar}
+      rotulo={rotuloAcessivel}
+      rotuloId={rotuloId}
+      descricaoId={descricaoId}
+      posicionar={posicionar}
+      sx={{
+        inset: "0 auto auto 0",
+        width: "max-content",
+        maxWidth: "calc(100% - 32px)",
+        borderRadius: raio.md,
+        "& > :first-child": { padding: espaco.lg },
+        "&::backdrop": { backgroundColor: "transparent !important" },
       }}
     >
       {children}
-    </PopoverMui>
+    </SuperficieModal>
   );
 }

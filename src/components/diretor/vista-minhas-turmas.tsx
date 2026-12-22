@@ -11,12 +11,6 @@ import TableCell from "@mui/material/TableCell";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
-import BarChartRoundedIcon from "@mui/icons-material/BarChartRounded";
-import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
-import EventBusyRoundedIcon from "@mui/icons-material/EventBusyRounded";
-import GroupsRoundedIcon from "@mui/icons-material/GroupsRounded";
-import TableChartRoundedIcon from "@mui/icons-material/TableChartRounded";
 import { diasDoMes, mesSeguinte, rotuloDataCurta, rotuloMes } from "@/domain/frequencia";
 import type {
   ContextoDiretor,
@@ -38,6 +32,7 @@ import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { GraficoAlunos, GraficoSemanas } from "@/components/graficos/graficos-sob-demanda";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { numeraisTabulares } from "@/theme/tipografia";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   contexto: ContextoDiretor;
@@ -292,7 +287,7 @@ export default function VistaMinhasTurmas({ contexto, atualizacao = 0, onAtualiz
       <Stack component="section" aria-label="Minhas turmas" spacing={2} sx={{ pb: 3 }}>
         <CabecalhoPagina titulo="Minhas turmas" />
         <EstadoVazio
-          icone={<GroupsRoundedIcon />}
+          icone={<Simbolo nome="groups" />}
           titulo="Sem turmas hoje"
           descricao="Nenhuma turma vinculada a esta conta hoje. Procure a gestão da escola."
         />
@@ -348,7 +343,7 @@ export default function VistaMinhasTurmas({ contexto, atualizacao = 0, onAtualiz
         <BotaoIcone
           rotulo="Mês anterior"
           variante="contorno"
-          icone={<ChevronLeftRoundedIcon />}
+          icone={<Simbolo nome="chevron_left" />}
           onClick={() => selecionarMes((atual) => mesSeguinte(atual, -1))}
           sx={{ width: 48, height: 48, flexShrink: 0 }}
         />
@@ -366,7 +361,7 @@ export default function VistaMinhasTurmas({ contexto, atualizacao = 0, onAtualiz
         <BotaoIcone
           rotulo="Mês seguinte"
           variante="contorno"
-          icone={<ChevronRightRoundedIcon />}
+          icone={<Simbolo nome="chevron_right" />}
           disabled={mes >= mesCorrente}
           onClick={() => selecionarMes((atual) => mesSeguinte(atual, 1))}
           sx={{ width: 48, height: 48, flexShrink: 0 }}
@@ -390,7 +385,7 @@ export default function VistaMinhasTurmas({ contexto, atualizacao = 0, onAtualiz
         </Stack>
       ) : dados && dados.turmaId === turmaId && !periodo ? (
         <EstadoVazio
-          icone={<EventBusyRoundedIcon />}
+          icone={<Simbolo nome="event_busy" />}
           titulo="Sem dados neste mês"
           descricao={`O vínculo com esta turma começou em ${dataPorExtenso(
             dados.vinculo.inicio,
@@ -415,7 +410,7 @@ export default function VistaMinhasTurmas({ contexto, atualizacao = 0, onAtualiz
 
           {semChamada ? (
             <EstadoVazio
-              icone={<EventBusyRoundedIcon />}
+              icone={<Simbolo nome="event_busy" />}
               titulo="Sem chamada no período"
               descricao={`Nenhuma chamada registrada neste período.${inicioDoVinculo}`}
             />
@@ -427,7 +422,7 @@ export default function VistaMinhasTurmas({ contexto, atualizacao = 0, onAtualiz
                     variante="contorno"
                     tamanho="pequeno"
                     aria-pressed={exibicao === "grafico"}
-                    icone={<BarChartRoundedIcon fontSize="small" />}
+                    icone={<Simbolo nome="bar_chart" tamanho={18} />}
                     onClick={() => setExibicao("grafico")}
                     sx={OPCAO_SELECIONAVEL}
                   >
@@ -437,7 +432,7 @@ export default function VistaMinhasTurmas({ contexto, atualizacao = 0, onAtualiz
                     variante="contorno"
                     tamanho="pequeno"
                     aria-pressed={exibicao === "tabela"}
-                    icone={<TableChartRoundedIcon fontSize="small" />}
+                    icone={<Simbolo nome="table_view" tamanho={18} />}
                     onClick={() => setExibicao("tabela")}
                     sx={OPCAO_SELECIONAVEL}
                   >

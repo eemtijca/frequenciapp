@@ -9,8 +9,10 @@ import {
   encaixarImagemBi,
   formatarValorBi,
   paginaTabelaBi,
+  periodoBi,
   prepararCalorBi,
   rotularPontosBi,
+  rotuloCompletoBi,
   rotuloEixoBi,
 } from "@/lib/bi-visualizacao";
 
@@ -80,6 +82,17 @@ describe("visualização do FrequenciBI", () => {
     expect(encaixarImagemBi(800, 200, 1120, 620)).toEqual({ largura: 1120, altura: 280 });
     expect(rotuloEixoBi("2026-10-01")).toBe("01/10");
     expect(rotuloEixoBi("2026-10-02")).toBe("02/10");
+  });
+
+  it("escreve mês e período em português, sem formato técnico", () => {
+    expect(rotuloEixoBi("2026-10")).toBe("out/2026");
+    expect(rotuloEixoBi("2027-01")).toBe("jan/2027");
+    expect(rotuloCompletoBi("2026-10-09")).toBe("09/10/2026");
+    expect(rotuloCompletoBi("2026-10")).toBe("out/2026");
+    expect(rotuloCompletoBi("QA Turma com nome bem comprido")).toBe(
+      "QA Turma com nome bem comprido",
+    );
+    expect(periodoBi("2026-10-01", "2026-10-31")).toBe("01/10/2026 a 31/10/2026");
   });
 
   it("renderiza células de calor com alvo de toque e acesso por teclado, respeitando aparência", () => {

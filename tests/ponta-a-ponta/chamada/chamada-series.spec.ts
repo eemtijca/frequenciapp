@@ -193,7 +193,11 @@ test("Chamada: painel compacto e barra cabem em telas pequenas e ampliadas", asy
     expect(caixa?.height).toBeGreaterThanOrEqual(44);
     expect(caixa?.height).toBeLessThanOrEqual(64);
     expect((caixa?.x ?? 0) + (caixa?.width ?? 0)).toBeLessThanOrEqual(largura);
-    await expect(gatilho.locator("[data-progresso]")).toHaveAttribute("data-progresso", "0");
+    // Como na referência, a barra de cobertura fica acima do seletor, fora do gatilho.
+    await expect(grupo.locator("[data-cobertura] [data-progresso]")).toHaveAttribute(
+      "data-progresso",
+      "0",
+    );
     for (const nome of series)
       await expect(grupo.getByRole("button", { name: nome, exact: true })).toBeVisible();
     const serie = grupo.getByRole("button", { name: series[0] ?? "", exact: true });
@@ -397,7 +401,7 @@ test("Chamada: rascunho e conflito deixam somente a turma alterada pendente", as
   await expect(turmaB()).toBeDisabled();
   // O ponteiro sobre o aviso pausa sua duração; aguarda a saída antes do toque.
   await page.mouse.move(0, 0);
-  await expect(page.locator(".MuiSnackbar-root")).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator(".Toastify__toast")).toHaveCount(0, { timeout: 15_000 });
   await recarregar.evaluate((elemento) => elemento.scrollIntoView({ block: "center" }));
   await recarregar.click();
   await expect(serie()).toHaveAttribute("data-situacao", "concluida");
@@ -511,19 +515,25 @@ test("Chamada: carregamento e falha de leitura mostram estado neutro até a recu
       await conferirEsqueletoDaVisao(conteudo);
       await expect(turmas).toHaveCount(0);
     }
-    const botaoNaEspera = pager.locator(
-      '[role="group"][aria-label="Turma atual"] button[aria-label="Turmas"]',
-    );
+    // A taxa geral fica fora do gatilho: no bloco Cobertura do dia (desktop) ou na
+    // pílula ao lado do seletor (celular). Na espera e na falha, mostra um traço.
+    const grupoNaEspera = pager.locator('[role="group"][aria-label="Turma atual"]');
+    const taxaVisivel = (grupo: Locator, texto: string) =>
+      grupo.getByText(texto, { exact: true }).filter({ visible: true });
+    const botaoNaEspera = grupoNaEspera.locator('button[aria-label="Turmas"]');
     await expect(botaoNaEspera).toHaveAttribute("data-situacao", "carregando");
-    await expect(botaoNaEspera.locator("[data-progresso]")).toHaveCount(0);
+    await expect(grupoNaEspera.locator("[data-cobertura] [data-progresso]")).toHaveCount(0);
+    await expect(taxaVisivel(grupoNaEspera, "-")).toHaveCount(1);
     liberarLeitura?.();
     await expect(turmas).toHaveAttribute("data-situacao", "indisponivel");
-    await expect(turmas.locator("[data-progresso]")).toHaveCount(0);
+    const grupo = secao.getByRole("group", { name: "Turma atual", exact: true });
+    await expect(grupo.locator("[data-cobertura] [data-progresso]")).toHaveCount(0);
+    await expect(taxaVisivel(grupo, "-")).toHaveCount(1);
     const consultasAntesDaTentativa = consultas;
     falhar = false;
     await secao.getByRole("button", { name: "Tentar novamente", exact: true }).click();
     await expect(turmas).toHaveAttribute("data-situacao", "pendente");
-    await expect(turmas.getByText("0%", { exact: true })).toBeVisible();
+    await expect(taxaVisivel(grupo, "0%")).toHaveCount(1);
     expect(consultas).toBeGreaterThan(consultasAntesDaTentativa);
   } finally {
     liberarLeitura?.();

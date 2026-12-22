@@ -53,7 +53,10 @@ function rgb(cor: number[]): Rgb {
   return [(cor[0] ?? 0) / 255, (cor[1] ?? 0) / 255, (cor[2] ?? 0) / 255];
 }
 
-test("o divisor dos indicadores muda de orientação e mantém espaço dos dois lados", async ({
+// Na referência, setas e período do Painel são controles de cartão sobre o fundo da página.
+const FUNDO_CARTAO = { light: [255, 255, 255, 255], dark: [24, 29, 25, 255] } as const;
+
+test("os cartões de indicadores empilham no celular e ficam lado a lado com respiro", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -64,38 +67,34 @@ test("o divisor dos indicadores muda de orientação e mantém espaço dos dois 
   if ((await periodo.getAttribute("aria-label"))?.startsWith("Resumo da semana")) {
     await page.getByRole("button", { name: "Dia anterior", exact: true }).click();
   }
-  const cartao = page.getByRole("region", { name: "Indicadores do dia", exact: true });
-  const infrequencia = cartao.getByRole("group", { name: "Resumo do dia", exact: true });
-  const cobertura = cartao.getByRole("group", { name: "Cobertura do dia", exact: true });
-  const divisor = cartao.locator('hr:visible, [role="separator"]:visible');
-  await expect(infrequencia).toBeVisible();
+  const resumo = page.getByRole("group", { name: "Resumo do dia", exact: true });
+  const cobertura = page.getByRole("group", { name: "Cobertura do dia", exact: true });
+  await expect(resumo).toBeVisible();
   await expect(cobertura).toBeVisible();
 
   for (const largura of [320, 390, 768, 904, 905, 1440]) {
     await page.setViewportSize({ width: largura, height: 900 });
-    await expect(divisor).toHaveCount(1);
+    const celular = largura < 600;
     await expect
       .poll(async () => {
-        const [a, b, linha] = await Promise.all([
-          infrequencia.boundingBox(),
-          cobertura.boundingBox(),
-          divisor.boundingBox(),
-        ]);
-        if (!a || !b || !linha || Math.abs(a.width - b.width) > 1) return "indefinido";
-        const horizontal = linha.width > linha.height && linha.height > 0;
-        const vertical = linha.height > linha.width && linha.width > 0;
-        const folgaAntes = horizontal ? linha.y - a.y - a.height : linha.x - a.x - a.width;
-        const folgaDepois = horizontal ? b.y - linha.y - linha.height : b.x - linha.x - linha.width;
-        if (Math.min(folgaAntes, folgaDepois) < 15) return "espaçamento insuficiente";
-        if (horizontal && Math.abs(a.x - b.x) < 1) return "empilhados";
-        if (vertical && Math.abs(a.y - b.y) < 1) return "lado a lado";
-        return "indefinido";
+        const [a, b] = await Promise.all([resumo.boundingBox(), cobertura.boundingBox()]);
+        if (!a || !b) return "indefinido";
+        if (celular) {
+          if (Math.abs(a.x - b.x) > 1 || b.y <= a.y) return "não empilhados";
+          if (b.y - (a.y + a.height) < 15) return "espaçamento insuficiente";
+          if (Math.abs(a.width - b.width) > 2) return "larguras diferentes";
+          return "empilhados";
+        }
+        if (Math.abs(a.y - b.y) >= 1 || b.x <= a.x) return "não estão lado a lado";
+        if (b.x - (a.x + a.width) < 15) return "espaçamento insuficiente";
+        if (Math.abs(a.width - b.width) > 2) return "larguras diferentes";
+        return "lado a lado";
       })
-      .toBe(largura < 905 ? "empilhados" : "lado a lado");
+      .toBe(celular ? "empilhados" : "lado a lado");
   }
 });
 
-test("as setas de data do painel têm fundo neutro transparente e contorno legível", async ({
+test("as setas de data do painel usam a superfície de cartão e contorno legível", async ({
   page,
 }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -117,7 +116,7 @@ test("as setas de data do painel têm fundo neutro transparente e contorno legí
     }),
     contentType: "application/json",
   });
-  expect(medida.fundoBruto[3]).toBe(0);
+  expect(medida.fundoBruto).toEqual(FUNDO_CARTAO.light);
   expect(medida.larguraBorda).toBe("1px");
   expect(contraste(rgb(medida.borda), rgb(medida.superficie))).toBeGreaterThanOrEqual(3);
   expect(contraste(texto, fundo)).toBeGreaterThanOrEqual(4.5);
@@ -143,8 +142,8 @@ for (const tema of ["light", "dark"] as const) {
     // O resumo semanal não tem navegação de gráficos; o seletor de período
     // continua presente tanto no domingo quanto nos demais dias.
     const controle = await cores(periodo);
-    expect(seta.fundoBruto[3]).toBe(0);
-    expect(controle.fundoBruto[3]).toBe(0);
+    expect(seta.fundoBruto).toEqual(FUNDO_CARTAO[tema]);
+    expect(controle.fundoBruto).toEqual(FUNDO_CARTAO[tema]);
     expect(seta.larguraBorda).toBe("1px");
     expect(controle.larguraBorda).toBe("1px");
     expect(contraste(rgb(seta.borda), rgb(seta.superficie))).toBeGreaterThanOrEqual(3);

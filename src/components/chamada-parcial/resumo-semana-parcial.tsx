@@ -3,12 +3,6 @@
 // Resumo semanal da Chamada Parcial, com os registros efetivos da tela.
 // As seções recolhíveis e os cartões de dia vêm da base compartilhada em MUI.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import AssignmentRoundedIcon from "@mui/icons-material/AssignmentRounded";
-import CalendarMonthRoundedIcon from "@mui/icons-material/CalendarMonthRounded";
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
-import GroupsRoundedIcon from "@mui/icons-material/GroupsRounded";
-import ScheduleRoundedIcon from "@mui/icons-material/ScheduleRounded";
-import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
 import Box from "@mui/material/Box";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
@@ -21,6 +15,7 @@ import TableCell from "@mui/material/TableCell";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
+import { useTheme } from "@mui/material/styles";
 import type { Feriado } from "@/domain/calendario-letivo";
 import type { Aluno, Turma } from "@/domain/frequencia";
 import { rotuloData, rotuloDataCurta, rotuloDiaSemana } from "@/domain/frequencia";
@@ -35,10 +30,12 @@ import {
   CartaoDia,
   CorpoResumo,
   ResumoVazio,
+  rotuloContagem,
   SecaoResumo,
 } from "@/components/resumo-semanal/base";
 import { useResumoSemanal } from "@/components/resumo-semanal/use-resumo-semanal";
 import { GraficoRosca } from "@/components/graficos/graficos-sob-demanda";
+import { Simbolo, iconeSimbolo } from "../ui/mui/simbolo";
 
 interface Props {
   turma: Turma | null;
@@ -183,6 +180,7 @@ export function VistaResumoParcial({
   onAbrirDia,
   onAbrirChamada,
 }: Props) {
+  const tema = useTheme();
   const de = dias[0] ?? "";
   const ate = dias[dias.length - 1] ?? "";
   const turmaId = turma?.id ?? "";
@@ -320,9 +318,9 @@ export function VistaResumoParcial({
                     sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}
                   >
                     {resumo.totais.pendentes === 0 ? (
-                      <CheckCircleRoundedIcon aria-hidden="true" sx={{ fontSize: 14 }} />
+                      <Simbolo nome="check_circle" tamanho={14} />
                     ) : (
-                      <WarningAmberRoundedIcon aria-hidden="true" sx={{ fontSize: 14 }} />
+                      <Simbolo nome="warning" tamanho={14} />
                     )}
                     <span>
                       {resumo.totais.pendentes === 0
@@ -338,7 +336,7 @@ export function VistaResumoParcial({
               id="parcial-visao"
               titulo="Visão geral"
               descricao="Situação na Seduc, tipos de registro e dias da semana."
-              icone={CalendarMonthRoundedIcon}
+              icone={iconeSimbolo("calendar_month")}
               aberto={aberta("visao")}
               onAbertoChange={(valor) => alternar("visao", valor)}
               resumo={
@@ -431,9 +429,18 @@ export function VistaResumoParcial({
               </Typography>
               <GraficoRosca
                 titulo="Situação dos ajustes na Seduc"
+                // Pendente na Seduc em âmbar de alerta; registrado no verde do sistema.
                 fatias={[
-                  { nome: "Pendentes", valor: resumo.totais.pendentes },
-                  { nome: "Registrados", valor: resumo.totais.registrados },
+                  {
+                    nome: "Pendentes",
+                    valor: resumo.totais.pendentes,
+                    cor: tema.vars.palette.alerta.main,
+                  },
+                  {
+                    nome: "Registrados",
+                    valor: resumo.totais.registrados,
+                    cor: tema.vars.palette.primary.main,
+                  },
                 ]}
                 rotuloTotal="ajustes"
                 unidadeSingular="ajuste"
@@ -444,7 +451,8 @@ export function VistaResumoParcial({
                 component="ul"
                 sx={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 7rem), 1fr))",
+                  // A largura mínima cabe o selo de situação e as contagens sem cortá-los.
+                  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr))",
                   gap: 1,
                   listStyle: "none",
                   m: 0,
@@ -523,7 +531,7 @@ export function VistaResumoParcial({
               id="parcial-pendencias"
               titulo="Pendentes na Seduc"
               descricao="Registros que exigem conferência e ainda não foram confirmados."
-              icone={AssignmentRoundedIcon}
+              icone={iconeSimbolo("assignment")}
               aberto={aberta("pendencias")}
               onAbertoChange={(valor) => alternar("pendencias", valor)}
               resumo={
@@ -581,7 +589,7 @@ export function VistaResumoParcial({
               id="parcial-sem-chamada"
               titulo="Dias sem chamada"
               descricao="Dias letivos sem a chamada regular salva."
-              icone={WarningAmberRoundedIcon}
+              icone={iconeSimbolo("warning")}
               aberto={aberta("sem-chamada")}
               onAbertoChange={(valor) => alternar("sem-chamada", valor)}
               resumo={
@@ -637,11 +645,15 @@ export function VistaResumoParcial({
               id="parcial-alunos"
               titulo="Alunos"
               descricao="Ajustes, pendentes e registrados por aluno."
-              icone={GroupsRoundedIcon}
+              icone={iconeSimbolo("groups")}
               aberto={aberta("alunos")}
               onAbertoChange={(valor) => alternar("alunos", valor)}
               resumo={
-                <Selo rotulo={`${resumo.alunos.length} alunos`} tom="neutro" component="span" />
+                <Selo
+                  rotulo={rotuloContagem(resumo.alunos.length, "aluno", "alunos")}
+                  tom="neutro"
+                  component="span"
+                />
               }
             >
               <RankingParcial resumo={resumo} />
@@ -652,10 +664,16 @@ export function VistaResumoParcial({
                 id="parcial-saidas"
                 titulo="Saídas"
                 descricao="Saídas antecipadas da semana."
-                icone={ScheduleRoundedIcon}
+                icone={iconeSimbolo("schedule")}
                 aberto={aberta("saidas")}
                 onAbertoChange={(valor) => alternar("saidas", valor)}
-                resumo={<Selo rotulo={`${saidas.length} saídas`} tom="neutro" component="span" />}
+                resumo={
+                  <Selo
+                    rotulo={rotuloContagem(saidas.length, "saída", "saídas")}
+                    tom="neutro"
+                    component="span"
+                  />
+                }
               >
                 {saidas.length === 0 ? (
                   <ResumoVazio texto="Nenhuma saída antecipada nesta semana." />

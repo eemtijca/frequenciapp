@@ -3,8 +3,6 @@
 // Importação da relação de alunos em CSV: escolhe ou cola o arquivo, confere
 // o schema na hora, vê a prévia do que muda no cadastro e só então aplica.
 import { useMemo, useRef, useState } from "react";
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
-import FileUploadRoundedIcon from "@mui/icons-material/FileUploadRounded";
 import Box from "@mui/material/Box";
 import OutlinedInput from "@mui/material/OutlinedInput";
 import Stack from "@mui/material/Stack";
@@ -28,6 +26,7 @@ import {
   type ItemDoPlano,
   type PlanoDeImportacao,
 } from "@/domain/importacao-alunos";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
   aberto: boolean;
@@ -234,7 +233,7 @@ export default function DialogoImportarRelacao({ aberto, onAbrir, turmas, onImpo
             <Botao
               variante="contorno"
               tamanho="pequeno"
-              icone={<FileUploadRoundedIcon />}
+              icone={<Simbolo nome="upload" />}
               onClick={() => seletor.current?.click()}
             >
               Escolher .csv
@@ -284,7 +283,7 @@ export default function DialogoImportarRelacao({ aberto, onAbrir, turmas, onImpo
               />
             ) : leitura ? (
               <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-                <CheckCircleRoundedIcon fontSize="small" color="primary" aria-hidden="true" />
+                <Simbolo nome="check_circle" tamanho={18} sx={{ color: "primary.main" }} />
                 <Typography variant="body2" color="primary">
                   {arquivo ? `${arquivo}: ` : ""}
                   {plural(alunosLidos, "aluno", "alunos")} em{" "}

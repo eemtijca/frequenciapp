@@ -109,13 +109,16 @@ export function VistaAjudaBi({
       </Grid>
       <Grid size={{ xs: 12, lg: 6 }}>
         <SecaoConteudo titulo="Dicionário de dados">
-          {METRICAS.map(([nome, descricao]) => (
-            <Acordeao key={nome} titulo={nome} nivelTitulo="h3">
-              <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                {descricao}
-              </Typography>
-            </Acordeao>
-          ))}
+          {/* Um bloco sem espaçamento deixa os termos num único grupo contínuo de acordeões. */}
+          <Box>
+            {METRICAS.map(([nome, descricao]) => (
+              <Acordeao key={nome} titulo={nome} nivelTitulo="h3">
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                  {descricao}
+                </Typography>
+              </Acordeao>
+            ))}
+          </Box>
         </SecaoConteudo>
       </Grid>
       <Grid size={12}>

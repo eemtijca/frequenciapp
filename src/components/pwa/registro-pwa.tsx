@@ -3,8 +3,7 @@
 // Registro do service worker e aviso de atualização. Também detecta
 // perda de conexão para orientar enquanto o aplicativo está offline.
 import { useEffect, useState } from "react";
-import Snackbar from "@mui/material/Snackbar";
-import { AvisoFlutuante } from "@/components/ui/mui/avisos";
+import { AvisoFlutuante, AvisoPersistente } from "@/components/ui/mui/avisos";
 import { avisosPublicos } from "@/lib/avisos";
 
 export default function RegistroPwa() {
@@ -16,17 +15,20 @@ export default function RegistroPwa() {
     let recarregando = false;
     // A primeira vez que o worker assume não recarrega a página: só uma
     // troca de versão depois de já haver controle pede recarga.
-    let controladoAntes = false;
+    let controladorConhecido = navigator.serviceWorker.controller;
     async function registrar() {
       try {
-        controladoAntes = Boolean(navigator.serviceWorker.controller);
         const registro = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
 
         registro.addEventListener("updatefound", () => {
           const novo = registro.installing;
           if (!novo) return;
+          const anterior = navigator.serviceWorker.controller ?? registro.active;
+          const ehAtualizacao = anterior !== null && anterior !== novo;
           novo.addEventListener("statechange", () => {
-            if (novo.state === "installed" && navigator.serviceWorker.controller) {
+            // No WebKit a ativação pode definir o controlador antes deste evento;
+            // só há atualização quando um worker anterior já existia.
+            if (novo.state === "installed" && ehAtualizacao) {
               setAtualizacao(novo);
             }
           });
@@ -37,7 +39,13 @@ export default function RegistroPwa() {
     }
 
     function aoTrocarControlador() {
-      if (recarregando || !controladoAntes || !navigator.serviceWorker.controller) return;
+      const controlador = navigator.serviceWorker.controller;
+      if (recarregando || !controlador || controlador === controladorConhecido) return;
+      if (controladorConhecido === null) {
+        controladorConhecido = controlador;
+        return;
+      }
+      controladorConhecido = controlador;
       recarregando = true;
       window.location.reload();
     }
@@ -71,22 +79,17 @@ export default function RegistroPwa() {
     setAtualizacao(null);
   }
 
+  if (!atualizacao) return null;
+
   return (
-    <Snackbar
-      open={atualizacao !== null}
-      anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-      onClose={() => setAtualizacao(null)}
-    >
-      {/* A transição do Snackbar precisa de um nó que aceite ref e style. */}
-      <div>
-        <AvisoFlutuante
-          severidade="info"
-          aoFechar={() => setAtualizacao(null)}
-          acao={{ rotulo: "Atualizar", executar: aplicarAtualizacao }}
-        >
-          Versão nova do aplicativo disponível. Toque em Atualizar para recarregar.
-        </AvisoFlutuante>
-      </div>
-    </Snackbar>
+    <AvisoPersistente>
+      <AvisoFlutuante
+        severidade="info"
+        aoFechar={() => setAtualizacao(null)}
+        acao={{ rotulo: "Atualizar", executar: aplicarAtualizacao }}
+      >
+        Versão nova do aplicativo disponível. Toque em Atualizar para recarregar.
+      </AvisoFlutuante>
+    </AvisoPersistente>
   );
 }

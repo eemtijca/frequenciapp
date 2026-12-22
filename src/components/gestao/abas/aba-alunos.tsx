@@ -1,20 +1,8 @@
 "use client";
 
 // Aba de alunos: criar, editar, mover de turma, ativar, desativar e
-// excluir, agrupados por turma com busca por nome.
+// excluir, agrupados por turma com busca por nome. As ações da linha ficam num menu.
 import { memo, useCallback, useMemo, useState } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import CheckBoxOutlineBlankRoundedIcon from "@mui/icons-material/CheckBoxOutlineBlankRounded";
-import CheckBoxRoundedIcon from "@mui/icons-material/CheckBoxRounded";
-import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
-import DeleteRoundedIcon from "@mui/icons-material/DeleteRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
-import FileDownloadRoundedIcon from "@mui/icons-material/FileDownloadRounded";
-import FileUploadRoundedIcon from "@mui/icons-material/FileUploadRounded";
-import PersonAddRoundedIcon from "@mui/icons-material/PersonAddRounded";
-import PersonOffRoundedIcon from "@mui/icons-material/PersonOffRounded";
-import PowerSettingsNewRoundedIcon from "@mui/icons-material/PowerSettingsNewRounded";
-import SearchOffRoundedIcon from "@mui/icons-material/SearchOffRounded";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import TableBody from "@mui/material/TableBody";
@@ -26,6 +14,7 @@ import { TabelaPadrao } from "@/components/layout/tabela-padrao";
 import { EstadoVazio } from "@/components/layout/estado-vazio";
 import { SecaoConteudo } from "@/components/layout/secao-conteudo";
 import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
+import { MenuAcoesLinha } from "@/components/ui/mui/menu-acoes-linha";
 import { BarraBusca } from "@/components/ui/mui/barra-busca";
 import { Campo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
@@ -44,6 +33,7 @@ import DialogoDownload from "@/components/conta/dialogo-download";
 import DialogoImportarRelacao from "@/components/gestao/cadastros/dialogo-importar-relacao";
 import DialogoRestaurarOrigens from "@/components/gestao/cadastros/dialogo-restaurar-origens";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
   turmas: Turma[];
@@ -79,6 +69,27 @@ const ALVO_ACAO = {
   height: TOKENS_LAYOUT.alvoToque,
 } as const;
 
+/**
+ * No celular, as quatro ações secundárias formam uma grade 2 × 2 na largura de Novo aluno,
+ * com o mesmo vão de 8 px entre linhas e colunas; a partir de 640 px voltam a fluir em linha.
+ */
+const ESTILO_ACOES_CADASTRO = {
+  display: { xs: "grid", sm: "flex" },
+  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+  gridAutoRows: "1fr",
+  flexWrap: "wrap",
+  justifyContent: { sm: "flex-start", lg: "flex-end" },
+  gap: 1,
+  "& > button": {
+    width: { xs: "100%", sm: "auto" },
+    minWidth: 0,
+    minHeight: { xs: TOKENS_LAYOUT.alvoToque, sm: TOKENS_LAYOUT.botao.medio },
+    px: { xs: 1, sm: 2 },
+    // Em 320 px o rótulo quebra dentro do próprio botão em vez de sair dele.
+    whiteSpace: { xs: "normal", sm: "nowrap" },
+  },
+} as const;
+
 const COLUNA_ALUNO = {
   position: "sticky",
   left: 0,
@@ -108,9 +119,9 @@ const LinhaAluno = memo(function LinhaAluno({
               rotulo={`Selecionar ${aluno.nome}`}
               icone={
                 selecionado ? (
-                  <CheckBoxRoundedIcon fontSize="small" />
+                  <Simbolo nome="check_box" tamanho={18} />
                 ) : (
-                  <CheckBoxOutlineBlankRoundedIcon fontSize="small" />
+                  <Simbolo nome="check_box_outline_blank" tamanho={18} />
                 )
               }
               variante="texto"
@@ -143,44 +154,27 @@ const LinhaAluno = memo(function LinhaAluno({
       </TableCell>
       {!modoSelecao ? (
         <TableCell align="right" sx={{ width: 0 }}>
-          <Stack
-            direction="row"
-            spacing={0.5}
-            useFlexGap
-            sx={{
-              width: {
-                xs: `calc(${2 * TOKENS_LAYOUT.alvoToque}px + 0.25rem)`,
-                sm: `calc(${3 * TOKENS_LAYOUT.alvoToque}px + 0.5rem)`,
+          <MenuAcoesLinha
+            rotulo={`Ações de ${aluno.nome}`}
+            itens={[
+              { chave: "editar", rotulo: "Editar", icone: "edit", executar: () => onEditar(aluno) },
+              {
+                chave: "ativo",
+                rotulo: aluno.ativo ? "Desativar" : "Reativar",
+                icone: "power_settings_new",
+                desabilitado: ocupado || Boolean(aluno.desistenteEm),
+                executar: () => onAlternarAtivo(aluno),
               },
-              ml: "auto",
-              justifyContent: "flex-end",
-              flexWrap: "wrap",
-            }}
-          >
-            <BotaoIcone
-              rotulo={`Editar ${aluno.nome}`}
-              icone={<EditRoundedIcon fontSize="small" />}
-              variante="texto"
-              sx={ALVO_ACAO}
-              onClick={() => onEditar(aluno)}
-            />
-            <BotaoIcone
-              rotulo={aluno.ativo ? `Desativar ${aluno.nome}` : `Reativar ${aluno.nome}`}
-              icone={<PowerSettingsNewRoundedIcon fontSize="small" />}
-              variante="texto"
-              sx={ALVO_ACAO}
-              disabled={ocupado || Boolean(aluno.desistenteEm)}
-              onClick={() => onAlternarAtivo(aluno)}
-            />
-            <BotaoIcone
-              rotulo={`Excluir ${aluno.nome}`}
-              icone={<DeleteRoundedIcon fontSize="small" />}
-              variante="texto"
-              sx={[ALVO_ACAO, (tema) => ({ color: tema.vars.palette.falta.texto })]}
-              disabled={ocupado}
-              onClick={() => onExcluir(aluno)}
-            />
-          </Stack>
+              {
+                chave: "excluir",
+                rotulo: "Excluir",
+                icone: "delete",
+                desabilitado: ocupado,
+                perigo: true,
+                executar: () => onExcluir(aluno),
+              },
+            ]}
+          />
         </TableCell>
       ) : null}
     </TableRow>
@@ -358,7 +352,6 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
     } catch (excecao) {
       setErro(excecao instanceof ErroApi ? excecao.message : "Não foi possível salvar o aluno.");
       setErroVariante(estadoDeErro(excecao));
-      avisarErro(excecao, { contexto: "Não foi possível salvar o aluno." });
     } finally {
       setEnviando(false);
     }
@@ -485,7 +478,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
             <Botao
               variante="contorno"
-              icone={<CheckRoundedIcon />}
+              icone={<Simbolo nome="check" />}
               sx={{ whiteSpace: "nowrap" }}
               onClick={alternarTodos}
             >
@@ -496,27 +489,24 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
             </Botao>
           </Stack>
         ) : (
-          <Stack spacing={1} useFlexGap sx={{ alignItems: { xs: "flex-start", lg: "flex-end" } }}>
+          <Stack
+            spacing={1}
+            useFlexGap
+            sx={{ alignItems: { xs: "stretch", sm: "flex-start", lg: "flex-end" } }}
+          >
             <Botao
               variante="principal"
-              icone={<AddRoundedIcon />}
-              sx={{ whiteSpace: "nowrap" }}
+              icone={<Simbolo nome="add" />}
+              sx={{ minHeight: { xs: TOKENS_LAYOUT.alvoToque, sm: TOKENS_LAYOUT.botao.medio } }}
               onClick={abrirNovo}
               disabled={turmas.length === 0}
             >
               Novo aluno
             </Botao>
-            <Stack
-              role="group"
-              aria-label="Ações do cadastro de alunos"
-              direction="row"
-              spacing={1}
-              useFlexGap
-              sx={{ flexWrap: "wrap", justifyContent: { xs: "flex-start", lg: "flex-end" } }}
-            >
+            <Box role="group" aria-label="Ações do cadastro de alunos" sx={ESTILO_ACOES_CADASTRO}>
               <Botao
                 variante="contorno"
-                icone={<FileUploadRoundedIcon />}
+                icone={<Simbolo nome="upload" tamanho={18} />}
                 onClick={() => setImportarAberto(true)}
                 disabled={turmas.length === 0}
               >
@@ -524,7 +514,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
               </Botao>
               <Botao
                 variante="contorno"
-                icone={<FileDownloadRoundedIcon />}
+                icone={<Simbolo nome="download" tamanho={18} />}
                 onClick={() => setDownloadAberto(true)}
                 disabled={ativos === 0}
               >
@@ -532,14 +522,14 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
               </Botao>
               <Botao
                 variante="contorno"
-                icone={<CheckRoundedIcon />}
+                icone={<Simbolo nome="check" tamanho={18} />}
                 onClick={() => setModoSelecao(true)}
                 disabled={turmas.length === 0 || alunos.length === 0}
               >
                 Definir origem
               </Botao>
               <DialogoRestaurarOrigens turmas={turmas} alunos={alunos} onMudanca={onMudanca} />
-            </Stack>
+            </Box>
           </Stack>
         )}
       </Stack>
@@ -564,7 +554,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
             </Box>
             <Botao
               variante="secundario"
-              icone={<CheckRoundedIcon />}
+              icone={<Simbolo nome="check" />}
               carregando={aplicando}
               disabled={selecionados.size === 0 || origemEmMassa === ""}
               onClick={() => setConfirmarOrigem(true)}
@@ -584,14 +574,14 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
 
       {turmas.length === 0 ? (
         <EstadoVazio
-          icone={<PersonAddRoundedIcon />}
+          icone={<Simbolo nome="person_add" />}
           titulo="Nenhuma turma cadastrada"
           descricao="Crie séries e turmas antes de cadastrar alunos."
         />
       ) : gruposFiltrados.length === 0 ||
         gruposFiltrados.every(([, , lista]) => lista.length === 0) ? (
         <EstadoVazio
-          icone={<SearchOffRoundedIcon />}
+          icone={<Simbolo nome="search_off" />}
           titulo="Nenhum aluno encontrado"
           descricao={
             busca === "" ? "Cadastre o primeiro aluno da turma." : "Nenhum aluno com esse nome."
@@ -731,7 +721,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
               <Box>
                 <Botao
                   variante="contorno"
-                  icone={<PersonOffRoundedIcon />}
+                  icone={<Simbolo nome="person_off" />}
                   disabled={chaveAtiva === emEdicao.id}
                   onClick={() => setConfirmarDesistencia(true)}
                 >

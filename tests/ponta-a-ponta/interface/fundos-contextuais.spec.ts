@@ -1,6 +1,6 @@
 // Verifica fundos contextuais dos controles de navegação e conta.
 import { expect, test, type Locator } from "@playwright/test";
-import { abrirNavegacao, aguardarHidratacao } from "../helpers/pagina";
+import { abrirFolhaMais, aguardarHidratacao, trocarVisao } from "../helpers/pagina";
 
 async function fundo(elemento: Locator): Promise<string> {
   return elemento.evaluate((no) => getComputedStyle(no).backgroundColor);
@@ -15,12 +15,17 @@ test.describe("fundos contextuais", () => {
       await page.goto("/");
       await aguardarHidratacao(page);
       await expect(page.locator("html")).toHaveAttribute("data-mui-color-scheme", tema);
-      const navegacao = await abrirNavegacao(page);
+      await trocarVisao(page, "Saídas e Entradas", "saidas");
+      const navegacao = await abrirFolhaMais(page);
       await page.mouse.move(389, 843);
-      const ativo = navegacao.locator('[aria-current="page"]');
-      const inativo = navegacao.locator('button:not([aria-current="page"])').first();
+      const ativo = navegacao.getByRole("button", { name: "Saídas e Entradas", exact: true });
+      const inativo = navegacao.getByRole("button", { name: "Horários", exact: true });
       await expect(ativo).toHaveCount(1);
-      await expect(ativo).toBeFocused();
+      await expect(inativo).toHaveCount(1);
+      // A folha recebe o foco no contêiner ao abrir; o item ativo não é o foco inicial.
+      await expect
+        .poll(async () => navegacao.evaluate((el) => el.contains(document.activeElement)))
+        .toBe(true);
       expect(await fundo(ativo)).not.toBe("rgba(0, 0, 0, 0)");
       expect(await fundo(inativo)).toBe("rgba(0, 0, 0, 0)");
       const caixa = await inativo.boundingBox();
@@ -28,7 +33,10 @@ test.describe("fundos contextuais", () => {
       expect(await fundo(navegacao.getByRole("link", { name: "FrequenciBI, nova aba" }))).toBe(
         "rgba(0, 0, 0, 0)",
       );
-      await page.keyboard.press("Tab");
+      for (let i = 0; i < 20; i++) {
+        await page.keyboard.press("Tab");
+        if (await inativo.evaluate((el) => el === document.activeElement)) break;
+      }
       await expect(inativo).toBeFocused();
       expect(await inativo.evaluate((no) => no.matches(":focus-visible"))).toBe(true);
       expect(

@@ -2,13 +2,13 @@
 
 // Acordeão MUI com título, resumo, conteúdo e vínculo ARIA entre cabeçalho e região.
 import { useId, type ReactNode } from "react";
-import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import Accordion from "@mui/material/Accordion";
 import AccordionDetails from "@mui/material/AccordionDetails";
 import AccordionSummary from "@mui/material/AccordionSummary";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "./simbolo";
 
 export type NivelTituloAcordeao = "h2" | "h3" | "h4" | "h5" | "h6";
 
@@ -19,6 +19,8 @@ interface AcordeaoProps {
   aberto?: boolean;
   onChange?: (aberto: boolean) => void;
   nivelTitulo?: NivelTituloAcordeao;
+  /** "perigo" contorna o acordeão em vermelho, para ações destrutivas. */
+  tom?: "padrao" | "perigo";
 }
 
 export function Acordeao({
@@ -28,6 +30,7 @@ export function Acordeao({
   aberto,
   onChange,
   nivelTitulo = "h3",
+  tom = "padrao",
 }: AcordeaoProps) {
   const baseId = useId();
   const idCabecalho = `${baseId}-cabecalho`;
@@ -39,13 +42,13 @@ export function Acordeao({
       expanded={aberto}
       onChange={(_evento, expandido) => onChange?.(expandido)}
       slotProps={{ heading: { component: nivelTitulo } }}
-      sx={{ minWidth: 0 }}
+      sx={{ minWidth: 0, ...(tom === "perigo" && { borderColor: "error.main" }) }}
     >
       <AccordionSummary
         id={idCabecalho}
         aria-controls={idConteudo}
         aria-describedby={resumo ? idResumo : undefined}
-        expandIcon={<ExpandMoreRoundedIcon />}
+        expandIcon={<Simbolo nome="keyboard_arrow_down" />}
         sx={{ minHeight: TOKENS_LAYOUT.lista.duasLinhas }}
       >
         <Stack component="span" sx={{ minWidth: 0 }}>
@@ -57,7 +60,12 @@ export function Acordeao({
               id={idResumo}
               component="span"
               variant="body2"
-              sx={{ color: "text.secondary" }}
+              sx={{
+                color: "text.secondary",
+                // Selos lado a lado no resumo ganham o mesmo respiro de um grupo de selos.
+                "& > .MuiChip-root": { marginBlock: "2px" },
+                "& > .MuiChip-root:not(:last-child)": { marginInlineEnd: 1 },
+              }}
             >
               {resumo}
             </Typography>

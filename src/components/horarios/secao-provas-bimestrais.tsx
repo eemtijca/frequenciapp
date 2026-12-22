@@ -3,9 +3,6 @@
 // Horário das provas bimestrais na Gestão: a administração cadastra as provas do período por turma,
 // remove uma prova e encerra o período, que apaga o horário inteiro.
 import { useEffect, useId, useMemo, useState } from "react";
-import AddRoundedIcon from "@mui/icons-material/AddRounded";
-import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
-import EventBusyRoundedIcon from "@mui/icons-material/EventBusyRounded";
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
 import Divider from "@mui/material/Divider";
@@ -20,6 +17,7 @@ import Typography from "@mui/material/Typography";
 import dayjs, { type Dayjs } from "dayjs";
 import { useReduzirAnimacoesDosSeletores } from "@/theme/animacoes-da-interface";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
+import { BOTAO_ABRIR_SELETOR, DialogoSeletor } from "@/components/ui/mui/dialogo-seletor";
 import {
   diaDaSemanaIso,
   diaSeguinte,
@@ -50,6 +48,7 @@ import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
 import { SeletorHorario } from "@/components/ui/mui/seletor-horario";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { ESPACO_COMPOSICAO, TOKENS_LAYOUT } from "@/theme/layout";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   turmas: Turma[];
@@ -133,6 +132,7 @@ function SeletorDataProva({ id, valor, min, max, disabled, onValor }: SeletorDat
 
   return (
     <DatePicker
+      slots={{ dialog: DialogoSeletor }}
       reduceAnimations={reduzirAnimacoes}
       value={comoDia(valor)}
       onChange={(novo) => {
@@ -154,23 +154,16 @@ function SeletorDataProva({ id, valor, min, max, disabled, onValor }: SeletorDat
             htmlInput: { "aria-describedby": campo?.descritoPor },
             ...(campo ? { input: { notched: false }, inputLabel: { sx: TEXTO_INVISIVEL } } : {}),
           },
-          sx: (tema) => ({
+          // Fio, fundo e anel de foco vêm do tema, iguais aos do OutlinedInput.
+          sx: {
             width: "100%",
             "& .MuiPickersOutlinedInput-root": {
               minHeight: TOKENS_LAYOUT.campo.medio,
-              borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
+              "@media (pointer: coarse)": { minHeight: TOKENS_LAYOUT.alvoToque },
             },
-            "& .MuiPickersOutlinedInput-notchedOutline": {
-              borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
-            },
-            "& .MuiPickersOutlinedInput-root.Mui-focused": {
-              boxShadow: `0 0 0 ${TOKENS_LAYOUT.campo.foco}px color-mix(in srgb, ${tema.palette.primary.main} 24%, transparent)`,
-            },
-          }),
+          },
         },
-        openPickerButton: {
-          sx: { width: TOKENS_LAYOUT.alvoToque, height: TOKENS_LAYOUT.alvoToque },
-        },
+        openPickerButton: { sx: BOTAO_ABRIR_SELETOR },
         actionBar: {
           sx: { "& .MuiButton-root": { minHeight: TOKENS_LAYOUT.alvoToque } },
         },
@@ -451,7 +444,7 @@ export default function SecaoProvasBimestrais({ turmas, diaCorrente, rascunhoPen
           type="submit"
           carregando={adicionando}
           disabled={adicionando}
-          icone={<AddRoundedIcon />}
+          icone={<Simbolo nome="add" />}
           sx={{ alignSelf: "flex-start", minHeight: TOKENS_LAYOUT.alvoToque, height: "auto" }}
         >
           {turmaIds.length > 1
@@ -481,7 +474,7 @@ export default function SecaoProvasBimestrais({ turmas, diaCorrente, rascunhoPen
             <Botao
               variante="contorno"
               type="button"
-              icone={<EventBusyRoundedIcon />}
+              icone={<Simbolo nome="event_busy" />}
               onClick={() => setEncerrando(true)}
               sx={{
                 color: "falta.texto",
@@ -549,7 +542,7 @@ export default function SecaoProvasBimestrais({ turmas, diaCorrente, rascunhoPen
                         variante="texto"
                         type="button"
                         aria-label={`Remover a prova de ${grupo.disciplina} de ${rotuloDataCurta(grupoDoDia.dia)}`}
-                        icone={<DeleteOutlineRoundedIcon />}
+                        icone={<Simbolo nome="delete" />}
                         onClick={() => setRemovendo({ dia: grupoDoDia.dia, grupo })}
                         sx={{ ...ESTILO_BOTAO_ICONE, color: "falta.texto" }}
                       />

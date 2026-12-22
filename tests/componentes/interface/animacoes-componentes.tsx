@@ -12,11 +12,17 @@ import { SeletorTurmaChamada } from "@/components/chamada/seletor-turma-chamada"
 import { MenuConta } from "@/components/conta/menu-conta";
 import { Acordeao } from "@/components/ui/mui/acordeao";
 import { Botao } from "@/components/ui/mui/botao";
+import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
+import { ProvedorAvisos, publicarAvisoPublico } from "@/components/ui/mui/avisos";
+import { Selecionar } from "@/components/ui/mui/selecionar";
 import { Dialogo } from "@/components/ui/mui/dialogo";
 import { ProvedorTema } from "@/theme/provedor-tema";
 
 function Aplicacao() {
   const [modal, setModal] = useState(false);
+  const [confirmacao, setConfirmacao] = useState(false);
+  const [selecao, setSelecao] = useState("a");
+  const [repeticoes, setRepeticoes] = useState(0);
   const [aberto, setAberto] = useState(false);
   const [gaveta, setGaveta] = useState(false);
   const [cartao, setCartao] = useState("primeiro");
@@ -27,6 +33,38 @@ function Aplicacao() {
       </Botao>
       <Dialogo aberto={modal} onFechar={() => setModal(false)} titulo="Modal de teste">
         <p>Conteúdo modal</p>
+        <Selecionar
+          valor={selecao}
+          onValor={setSelecao}
+          ariaLabel="Turma do modal"
+          opcoes={[
+            { valor: "a", rotulo: "Turma A" },
+            { valor: "b", rotulo: "Turma B" },
+          ]}
+        />
+        <button type="button" onClick={() => setConfirmacao(true)}>
+          Abrir confirmação
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            publicarAvisoPublico({
+              severidade: "error",
+              titulo: "Falha de teste",
+              duracao: 30000,
+              tentarDeNovo: () => setRepeticoes((total) => total + 1),
+            })
+          }
+        >
+          Mostrar aviso
+        </button>
+        <output>Repetições: {repeticoes}</output>
+        <DialogoConfirmacao
+          aberto={confirmacao}
+          titulo="Confirmação interna"
+          onConfirmar={() => setConfirmacao(false)}
+          onCancelar={() => setConfirmacao(false)}
+        />
       </Dialogo>
       <Acordeao titulo="Configurações" aberto={aberto} onChange={setAberto}>
         <button type="button">Ação interna</button>
@@ -41,6 +79,18 @@ function Aplicacao() {
           ativo: true,
         }}
         movel={false}
+        saindo={false}
+        onAcao={() => undefined}
+      />
+      <MenuConta
+        usuario={{
+          id: "qa-movel",
+          nome: "Pessoa móvel",
+          email: "movel@escola.test",
+          papel: "ADMIN",
+          ativo: true,
+        }}
+        movel
         saindo={false}
         onAcao={() => undefined}
       />
@@ -100,5 +150,6 @@ if (raiz)
   createRoot(raiz).render(
     <ProvedorTema>
       <Aplicacao />
+      <ProvedorAvisos />
     </ProvedorTema>,
   );

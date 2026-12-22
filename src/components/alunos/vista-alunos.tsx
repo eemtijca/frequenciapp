@@ -2,8 +2,6 @@
 
 // Alunos: consulta do professor por turma atual ou de origem, com busca e estados.
 import { memo, useDeferredValue, useMemo, useState } from "react";
-import PersonOffRoundedIcon from "@mui/icons-material/PersonOffRounded";
-import SearchOffRoundedIcon from "@mui/icons-material/SearchOffRounded";
 import Box from "@mui/material/Box";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
@@ -20,6 +18,7 @@ import { CabecalhoPagina } from "@/components/layout/cabecalho-pagina";
 import { EstadoVazio } from "@/components/layout/estado-vazio";
 import { Selo } from "@/components/ui/mui/selo";
 import { useAtualizacaoTela } from "@/components/atualizacao/contexto-atualizacao";
+import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
   alunos: Aluno[];
@@ -233,13 +232,13 @@ export default function VistaAlunos({ alunos, turmas, fuso, onAtualizar }: Props
 
       {alunos.length === 0 ? (
         <EstadoVazio
-          icone={<PersonOffRoundedIcon />}
+          icone={<Simbolo nome="person_off" />}
           titulo="Nenhum aluno nas suas turmas"
           descricao="Peça ao administrador para cadastrar os alunos e atribuir as turmas a você."
         />
       ) : gruposFiltrados.length === 0 ? (
         <EstadoVazio
-          icone={<SearchOffRoundedIcon />}
+          icone={<Simbolo nome="search_off" />}
           titulo="Nenhum aluno encontrado"
           descricao="Tente outro termo de busca."
         />
