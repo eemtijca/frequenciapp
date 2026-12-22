@@ -853,14 +853,24 @@ it.each(["light", "dark"] as const)("Salvar retangular na Chamada (%s)", async (
       await verificar(barra).toBeVisible();
       await verificar(salvar).toBeVisible();
       await verificar(salvar).toBeEnabled();
-      // A troca de largura pode remontar o rodapé por um quadro em um runner carregado.
-      let caixa = await salvar.boundingBox();
-      let rodape = await barra.boundingBox();
-      for (let tentativa = 0; tentativa < 20 && (!caixa || !rodape); tentativa += 1) {
-        await page.waitForTimeout(50);
-        caixa = await salvar.boundingBox();
-        rodape = await barra.boundingBox();
-      }
+      // A troca de largura remonta o rodapé em um quadro; espera a geometria e o estilo novos.
+      await page.waitForFunction((larguraAtual) => {
+        const rodape = document.querySelector('footer[aria-label="Barra de salvamento"]');
+        const botao = rodape?.querySelector('button[data-acao-barra="salvar"]');
+        if (!(rodape instanceof HTMLElement) || !(botao instanceof HTMLElement)) return false;
+        const caixa = botao.getBoundingClientRect();
+        const area = rodape.getBoundingClientRect();
+        const estilo = getComputedStyle(botao);
+        const larguraEsperada = larguraAtual >= 1024 ? area.width : 96;
+        return (
+          Math.abs(caixa.height - 44) <= 0.5 &&
+          Math.abs(caixa.width - larguraEsperada) <= 1 &&
+          estilo.fontSize === "13px" &&
+          estilo.borderTopLeftRadius === "12px"
+        );
+      }, largura);
+      const caixa = await salvar.boundingBox();
+      const rodape = await barra.boundingBox();
       if (!caixa || !rodape) throw new Error("Barra de salvamento ausente");
       expect
         .soft(caixa.width / caixa.height, `proporção a ${largura} px`)
