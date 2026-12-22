@@ -1565,7 +1565,7 @@ function publicarFinalComLegado(
   );
 }
 
-function publicarCron(ctx, caminhoCron, anteriorCron, conteudoCron, rotinas, volta = false) {
+function publicarCron(ctx, caminhoCron, anteriorCron, conteudoCron, rotinas) {
   const logrotate = conferirLogrotate(ctx, rotinas);
   if (anteriorCron && !anteriorCron.equals(Buffer.from(conteudoCron))) {
     const recibo = path.join(ctx.caminhos.estadoDir, "cron-anterior.txt");
@@ -1587,12 +1587,11 @@ function publicarCron(ctx, caminhoCron, anteriorCron, conteudoCron, rotinas, vol
       );
     }
   };
-  // Na volta, não descarte a evidência da agenda Go antes de publicar o Bash.
-  const alterouLogrotate = volta ? false : gravarLogrotate();
+  const alterouLogrotate = gravarLogrotate();
   let alterouCron;
   try {
     alterouCron = gravarSeMudou(ctx, caminhoCron, conteudoCron, {
-      sobrescrever: (!ctx.adocao && !volta) || Boolean(anteriorCron),
+      sobrescrever: !ctx.adocao || Boolean(anteriorCron),
     });
   } catch {
     // Uma falha de sincronização pode vir depois do rename.
@@ -1609,7 +1608,7 @@ function publicarCron(ctx, caminhoCron, anteriorCron, conteudoCron, rotinas, vol
       },
     );
   }
-  return { alterouCron, alterouLogrotate: volta ? gravarLogrotate() : alterouLogrotate };
+  return { alterouCron, alterouLogrotate };
 }
 
 export function executar(ctx) {
