@@ -348,6 +348,12 @@ conferir_identidade() {
   export SERVIDOR_ALVO_CHAVE
 }
 
+descritor_trava_confere() {
+  local arquivo="$1"
+  [ "${SERVIDOR_LOCK_HERDADO:-}" = "$arquivo" ] && [ -f "$arquivo" ] && [ ! -L "$arquivo" ] &&
+    [ "$(stat -Lc '%d:%i' /proc/self/fd/9 2>/dev/null)" = "$(stat -c '%d:%i' "$arquivo")" ]
+}
+
 travar() {
   local nome="$1"
   local espera="${2:-0}"
