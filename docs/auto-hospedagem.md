@@ -746,26 +746,25 @@ O cron agenda no fuso do daemon. O fuso da aplicação continua em `TZ_APP`.
 
 ## Kubernetes
 
-O chart Helm aceita `agenda.timeZone`, `agenda.timeoutSeconds`, `backup.database.timeZone` e `backup.spreadsheets.timeZone`. A agenda tem seletores próprios para notificações, planilhas e indicadores. O campo `timeZone` dos CronJobs exige Kubernetes 1.27 ou superior. Sem o valor, o agendador usa o fuso do cluster. O backup do banco exige PVC ou destino remoto explícito, e o gate de upgrade continua exigindo o recibo no PVC; o detalhamento está em [kubernetes.md](kubernetes.md).
+O chart Helm aceita `agenda.timeZone`, `agenda.timeoutSeconds` e `backup.spreadsheets.timeZone`. A agenda tem seletores próprios para notificações, planilhas e indicadores. O campo `timeZone` dos CronJobs exige Kubernetes 1.27 ou superior. Sem o valor, o agendador usa o fuso do cluster. O chart mantém o backup das planilhas; o backup do banco em Kubernetes não é fornecido pelo chart e deve ser operado fora dele. O detalhamento está em [kubernetes.md](kubernetes.md).
 
 ## Monitoramento
 
 - Monitorar `https://dominio/api/saude` de fora da máquina.
 - Acompanhar falhas do cron por `MAILTO` ou pelo webhook `NOTIFICAR_URL`.
-- Conferir `estado.json` da instalação e, para o Bash, `ultimo-backup.json` no `ESTADO_DIR` efetivo (padrão `/var/lib/frequenciapp`).
-- No produtor Bash, acompanhar a idade publicada pela regra `FrequenciappBackupAtrasado`. O `MAILTO` acompanha falhas de execução, não substitui a medição de idade.
+- Conferir `estado.json` da instalação e `ultimo-backup.json` no diretório de estado do executor.
+- Conferir periodicamente `frequenciapp-manutencao situacao --json` e os logs do backup; não há alerta Prometheus automático de idade do backup.
 - Alertar quando o certificado estiver próximo do vencimento, pela regra `FrequenciappCertificadoExpirando`.
 - Monitorar espaço em disco do banco, dos logs e do backup, pela regra `FrequenciappDiscoBaixo`.
 - Revisar a agenda do GitHub quando ela for usada na nuvem.
 - Com a observabilidade ligada, seguir [observabilidade.md](observabilidade.md). O painel do Prometheus reúne `/targets`, `/alerts` e `/rules`.
-- Com controlador adotado, conferir que o snapshot contém o overlay, `infra/observabilidade/**` e o Caddyfile ou o diretório do Nginx. A entrada estável usa o snapshot como projeto Compose e não lê esses arquivos do checkout mutável.
 - Conferir `up{job="frequenciapp"}`, `up{job="node-exporter"}` e `up{job="blackbox"}` em `1` e, com o perfil `alertas`, `up{job="alertmanager"}` em `1`.
 - Conferir `probe_success{job="blackbox"}` em `1` e os dias restantes em `probe_ssl_earliest_cert_expiry`.
 - Separar a falha da sonda do estado do site: `up{job="blackbox"}` fora do ar, `probe_success` ausente e `probe_success` igual a `0` têm regras e janelas próprias.
 - Com proxy externo, ajustar o alvo, o Host, o SNI e a CA no exporter e conferir o bloqueio de `/api/metricas` no proxy efetivo, conforme [Proxy reverso externo](#proxy-reverso-externo).
-- Conferir a idade do item aberto mais antigo da fila e, para o Bash, a idade publicada e coletada do último backup verificado.
+- Conferir a idade do item aberto mais antigo da fila.
 
-As treze regras cobrem indisponibilidade, erros 5xx, latência, pool, fila, disco, memória, sonda HTTPS, coletor da sonda, ausência de amostra, certificado, falha de notificação e atraso do backup. Sem o perfil `alertas`, o alerta aparece apenas no painel. A tabela completa está em [observabilidade.md](observabilidade.md#alertas).
+As doze regras cobrem indisponibilidade, erros 5xx, latência, pool, fila, disco, memória, sonda HTTPS, coletor da sonda, ausência de amostra, certificado e falha de notificação. Sem o perfil `alertas`, o alerta aparece apenas no painel. A tabela completa está em [observabilidade.md](observabilidade.md#alertas).
 
 ### Validar a observabilidade
 
@@ -775,7 +774,7 @@ As treze regras cobrem indisponibilidade, erros 5xx, latência, pool, fila, disc
 4. `ss -lntp | grep 9090` deve mostrar `127.0.0.1:9090`, nunca `0.0.0.0:9090`.
 5. A coleta com o token do ambiente deve devolver `200` e linhas `frequenciapp_`, conforme o comando do guia.
 6. As consultas `up{job="blackbox"}` e `probe_success{job="blackbox"}` devem devolver `1`, e `probe_ssl_earliest_cert_expiry` deve estar presente.
-7. No caminho Bash, depois de publicação e coleta bem-sucedidas, conferir o instante em `frequenciapp_backup_ultimo_sucesso_timestamp_seconds`. Se a série estiver ausente, seguir o [diagnóstico de backup atrasado](observabilidade.md#backup-atrasado). Não exigir essa série do Go.
+7. Conferir o backup pelo estado do executor e pelos logs; não há série Prometheus de idade do backup.
 8. Com o perfil `alertas`, `alertmanager_notifications_failed_total` deve estar disponível e o teste com `amtool alert add` deve chegar ao receptor.
 9. `pnpm run servidor:validar` deve passar, incluindo `promtool test rules` com as séries sintéticas de sonda e coletor.
 10. Com proxy externo, seguir o [roteiro manual](#roteiro-manual-do-proxy-externo), executar `setpriv --no-new-privs node tests/servidor/proxy-externo.mjs` e registrar que o ensaio sintético não comprova a configuração do provedor.
@@ -964,10 +963,9 @@ Não editar o checksum em `_prisma_migrations`, não remover linhas do históric
 
 ### Backup atrasado
 
-O alerta acompanha o produtor legado. Siga o [diagnóstico de backup atrasado](observabilidade.md#backup-atrasado)
-para distinguir falha de backup, atraso e ausência da métrica. Confira
-`BACKUP_*`, chave de cifra e destino remoto conforme o [guia legado](restauracao-legado.md).
-O alerta não mede o executor Go.
+Não há alerta Prometheus de idade do backup. Siga a conferência operacional de
+[backup atrasado](observabilidade.md#backup-atrasado) e o estado do executor.
+Para conjuntos históricos, consulte a [restauração histórica](restauracao-legado.md).
 
 ### Alertmanager sem entrega
 

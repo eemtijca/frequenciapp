@@ -177,6 +177,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Removido
 
+- A regra `FrequenciappBackupAtrasado`, o coletor de textfile do node exporter e a montagem de `$ESTADO_DIR/metricas` saem da observabilidade. O executor Go grava `ultimo-backup.json` e não publica a série Prometheus; a conferência do backup atrasado passa a ser operacional por `situacao` e pelos logs, conforme a [ADR-102](docs/adr/102-retirada-do-alerta-de-backup-atrasado.md).
+
 - O módulo Go de manutenção em `infra/servidor/manutencao`, os ensaios em `tests/servidor/manutencao-go` e os jobs correspondentes do workflow `Servidor` saem do repositório. A CLI de laboratório, os binários candidatos e o diagnóstico Go deixam de ser construídos; o produtor legado do backup e o controlador existente continuam como estavam. As ADRs 092 a 097 ficam marcadas como substituídas.
 
 - O caminho versionado de implantação e migração Vercel sai do repositório: workflows, orquestrador, `vercel.json` e testes exclusivos. A produção fica no VPS. A publicação de imagens, os checks obrigatórios, os ensaios com PostgreSQL descartável e as agendas externas opcionais permanecem. A decisão está na [ADR-098](docs/adr/098-retirada-do-caminho-vercel.md).

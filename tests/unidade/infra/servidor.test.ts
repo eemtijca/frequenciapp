@@ -10,6 +10,10 @@ async function ler(caminho: string): Promise<string> {
   return readFile(path.join(RAIZ, caminho), "utf8");
 }
 
+function normalizar(texto: string): string {
+  return texto.replace(/\s+/g, " ").trim();
+}
+
 describe("servidor auto-hospedado", () => {
   it("não publica as portas da aplicação e do banco", async () => {
     const compose = await ler("compose.servidor.yml");
@@ -305,11 +309,10 @@ describe("servidor auto-hospedado", () => {
     );
     expect(blocoNode).toContain("pid: host");
     expect(blocoNode).toContain("--path.rootfs=/host");
-    expect(blocoNode).toContain("--collector.textfile.directory=/var/lib/node_exporter/textfile");
+    expect(blocoNode).not.toContain("--collector.textfile.directory");
+    expect(blocoNode).not.toContain("node_exporter/textfile");
+    expect(blocoNode).not.toContain("/metricas");
     expect(blocoNode).toContain("/:/host:ro,rslave");
-    expect(blocoNode).toContain(
-      "${ESTADO_DIR:-/var/lib/frequenciapp}/metricas:/var/lib/node_exporter/textfile:ro",
-    );
     expect(blocoNode).toContain("      - interna");
     expect(blocoNode).toContain("cap_drop:\n      - ALL");
     expect(blocoNode).toContain("no-new-privileges:true");
@@ -529,10 +532,7 @@ describe("servidor auto-hospedado", () => {
   it("envia alertas ao Alertmanager e monitora a entrega", async () => {
     const prometheus = await ler("infra/observabilidade/prometheus/prometheus.yml");
     const regras = await ler("infra/observabilidade/prometheus/regras.yml");
-    const alerta = regras.slice(
-      regras.indexOf("alert: FrequenciappAlertmanagerFalhaNotificacao"),
-      regras.indexOf("alert: FrequenciappBackupAtrasado"),
-    );
+    const alerta = regras.slice(regras.indexOf("alert: FrequenciappAlertmanagerFalhaNotificacao"));
 
     expect(prometheus).toContain("alerting:");
     expect(prometheus).toContain("alertmanagers:");
@@ -546,28 +546,17 @@ describe("servidor auto-hospedado", () => {
     expect(regras).not.toContain('up{job="alertmanager"}');
   });
 
-  it("publica a idade do último backup verificado", async () => {
-    const backup = await ler("scripts/servidor/backup-banco.sh");
+  it("retira o alerta de backup atrasado sem produtor no executor Go", async () => {
     const regras = await ler("infra/observabilidade/prometheus/regras.yml");
-    const atraso = regras.slice(regras.indexOf("alert: FrequenciappBackupAtrasado"));
+    const composicao = await ler("compose.observabilidade.yml");
+    const adr = await ler("docs/adr/102-retirada-do-alerta-de-backup-atrasado.md");
 
-    expect(backup).toContain("publicar_metrica_ultimo_backup");
-    expect(backup).toContain("ultimo-backup.prom");
-    expect(backup).toContain('date -u -d "$instante" +%s');
-    expect(backup).toContain('mkdir -p "$diretorio"');
-    expect(backup).toContain('chmod 755 "$diretorio"');
-    expect(backup).toContain('chmod 644 "$temporario"');
-    expect(backup).toContain('mv -f "$temporario" "$destino"');
-    expect(backup).toContain('rm -f -- "$temporario"');
-    expect(backup).toContain('[ "$sem_escrita" = false ]');
-    expect(backup).toContain(
-      "# HELP frequenciapp_backup_ultimo_sucesso_timestamp_seconds Momento do último backup verificado.",
-    );
-    expect(atraso).toContain(
-      "(time() - frequenciapp_backup_ultimo_sucesso_timestamp_seconds) > 24 * 3600",
-    );
-    expect(atraso).toContain("for: 1h");
-    expect(atraso).toContain("severity: warning");
+    expect(regras).not.toContain("FrequenciappBackupAtrasado");
+    expect(regras).not.toContain("frequenciapp_backup_ultimo_sucesso_timestamp_seconds");
+    expect(composicao).not.toContain("collector.textfile");
+    expect(composicao).not.toContain("ultimo-backup");
+    expect(adr).toContain("ultimo-backup.json");
+    expect(adr).toContain("conferência operacional");
   });
 
   it("documenta os receptores de alerta vazios no exemplo", async () => {
@@ -621,7 +610,7 @@ describe("servidor auto-hospedado", () => {
   it("documenta host, TLS, alertas e idade do backup", async () => {
     const observabilidade = await ler("docs/observabilidade.md");
     const autoHospedagem = await ler("docs/auto-hospedagem.md");
-    const backup = await ler("docs/backup-servidor.md");
+    const backup = normalizar(await ler("docs/backup-servidor.md"));
     const changelog = await ler("CHANGELOG.md");
 
     for (const texto of [
@@ -633,7 +622,6 @@ describe("servidor auto-hospedado", () => {
       "probe_success",
       "probe_ssl_earliest_cert_expiry",
       "alertmanager_notifications_failed_total",
-      "frequenciapp_backup_ultimo_sucesso_timestamp_seconds",
       "alertmanager_data",
       "amtool alert add",
       "não publicam portas",
@@ -654,7 +642,6 @@ describe("servidor auto-hospedado", () => {
       "FrequenciappSondaSemAmostra",
       "FrequenciappCertificadoExpirando",
       "FrequenciappAlertmanagerFalhaNotificacao",
-      "FrequenciappBackupAtrasado",
     ]) {
       expect(observabilidade, alerta).toContain(alerta);
     }
@@ -678,7 +665,6 @@ describe("servidor auto-hospedado", () => {
       "node-exporter",
       "probe_success",
       "probe_ssl_earliest_cert_expiry",
-      "frequenciapp_backup_ultimo_sucesso_timestamp_seconds",
       "Alertmanager sem entrega",
       "FrequenciappSondaColetorIndisponivel",
       "FrequenciappSondaSemAmostra",
@@ -687,17 +673,13 @@ describe("servidor auto-hospedado", () => {
     }
 
     for (const texto of [
-      "$ESTADO_DIR/metricas/ultimo-backup.prom",
-      "modo 755",
-      "modo 644",
-      "--sem-escrita",
-      "24 horas",
-      "FrequenciappBackupAtrasado",
+      "não publica métrica Prometheus de idade do backup",
+      "ultimo-backup.json",
+      "conferência do backup atrasado é operacional",
     ]) {
       expect(backup, texto).toContain(texto);
     }
 
-    expect(changelog).toContain("frequenciapp_backup_ultimo_sucesso_timestamp_seconds");
     expect(changelog).toContain("[observabilidade.md](docs/observabilidade.md)");
   });
 

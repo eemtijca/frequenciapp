@@ -1,6 +1,6 @@
 # Observabilidade
 
-Guia da coleta Prometheus do FrequenciApp na auto-hospedagem. A aplicação expõe métricas operacionais em `/api/metricas`, o Prometheus as coleta pela rede interna do Compose e o conjunto cobre aplicação, ações de domínio, host, HTTPS, certificado, entrega de alertas, idade do último backup e a coleta opcional no cluster Kubernetes. A decisão está na [ADR-079](adr/079-observabilidade-com-prometheus.md).
+Guia da coleta Prometheus do FrequenciApp na auto-hospedagem. A aplicação expõe métricas operacionais em `/api/metricas`, o Prometheus as coleta pela rede interna do Compose e o conjunto cobre aplicação, ações de domínio, host, HTTPS, certificado, entrega de alertas e a coleta opcional no cluster Kubernetes. A decisão está na [ADR-079](adr/079-observabilidade-com-prometheus.md).
 
 ## O que é observado
 
@@ -16,7 +16,6 @@ Guia da coleta Prometheus do FrequenciApp na auto-hospedagem. A aplicação exp�
 - Host: CPU, carga, memória, uptime, disco e sistemas de arquivos, pelo node exporter.
 - Sonda HTTPS: disponibilidade de `/api/saude` no proxy efetivo e validade do certificado TLS, pelo blackbox exporter.
 - Entrega de alertas: falhas de notificação do Alertmanager.
-- Idade do último backup: instante do último backup verificado do banco.
 - Saúde da coleta: os alvos `frequenciapp`, `prometheus`, `node-exporter`, `blackbox` e `alertmanager`; no cluster, o alvo criado pelo ServiceMonitor.
 
 Não são observados páginas, navegador, service worker, dados de alunos, conteúdo de requisição, SQL, parâmetros de consulta, nome de arquivo de backup, caminho de diretório, chave de cifra ou conteúdo escolar.
@@ -50,7 +49,7 @@ Caddy ou Nginx (80 e 443, alias de rede proxy)
 - A rota não entra na especificação OpenAPI pública e não usa `executarRota`, para não se autoinstrumentar.
 - O Prometheus coleta `http://app:3000/api/metricas` a cada 30 segundos, com tempo limite de 10 segundos e avaliação das regras a cada 30 segundos.
 - O token fica em `app.env`. O entrypoint do Prometheus grava o valor em `/tmp/metricas-token`, com permissão restrita, e o `prometheus.yml` apenas referencia o arquivo.
-- O node exporter lê o sistema de arquivos do host em `/host`, somente leitura, com `pid: host`. O diretório `$ESTADO_DIR/metricas` é montado em `/var/lib/node_exporter/textfile`, também somente leitura, e o coletor de textfile publica as métricas escritas pela rotina de backup.
+- O node exporter lê o sistema de arquivos do host em `/host`, somente leitura, com `pid: host`. Ele não usa coletor de textfile nem recebe diretório de métricas do backup.
 - O blackbox exporter entra nas redes `interna` e `publica`. No modo `container`, alcança o alias `proxy` na rede `publica`. No modo `sistema`, alcança o domínio do proxy do host pela rede `publica`. O `Host` inclui a porta pública se diferente de 443 no modo `sistema`; o `server_name` não inclui porta.
 - O Alertmanager entra nas redes `interna` e `publica`. A rede `interna` permite que o Prometheus o colete e envie alertas; a rede `publica` existe apenas para alcançar o webhook ou o servidor SMTP do receptor.
 - O Prometheus, o node exporter, o blackbox exporter, o Alertmanager e o banco não publicam portas. A aplicação não publica porta no modo `container`; no modo `sistema`, a publicação fica restrita ao loopback, como a do painel.
@@ -80,7 +79,7 @@ O ensaio `tests/servidor/proxy-externo.mjs` usa um proxy separado, vhosts sinté
 
 A observabilidade é opt-in. Instalações novas já nascem com ela ligada; instalações existentes sem a variável continuam sem Prometheus até uma decisão explícita.
 
-O node exporter e o blackbox exporter acompanham a observabilidade: sobem junto com o Prometheus quando `OBSERVABILIDADE_HABILITADA=true`, sem perfil adicional. O Alertmanager é opt-in pelo perfil Compose `alertas` e exige um receptor configurado. A série de idade do backup depende de publicação pelo Bash e coleta bem-sucedida. O executor Go não publica essa métrica.
+O node exporter e o blackbox exporter acompanham a observabilidade: sobem junto com o Prometheus quando `OBSERVABILIDADE_HABILITADA=true`, sem perfil adicional. O Alertmanager é opt-in pelo perfil Compose `alertas` e exige um receptor configurado. O executor Go não publica métrica de idade do backup; a conferência do backup é operacional.
 
 ### Instalação nova
 
@@ -90,7 +89,7 @@ O instalador grava o token e as variáveis operacionais. Depois da instalação:
 2. Conferir `OBSERVABILIDADE_HABILITADA=true` e `PROMETHEUS_PORTA=9090` em `/etc/frequenciapp/ops.env`.
 3. Conferir que os serviços `prometheus`, `prometheus-ui`, `node-exporter` e `blackbox-exporter` estão no projeto Compose.
 4. Abrir o painel pelo túnel descrito em [Painel e acesso](#painel-e-acesso) e conferir os alvos em `/targets`.
-5. Se o Bash for o produtor ativo, conferir a série depois do primeiro backup verificado com métrica publicada e coletada. Se estiver ausente, seguir [Backup atrasado](#backup-atrasado).
+5. Conferir o primeiro backup pelo estado do executor (`frequenciapp-manutencao situacao --json` e `ultimo-backup.json`) e pelos logs.
 
 ### Instalação existente
 
@@ -110,7 +109,7 @@ openssl rand -hex 32
 
 3. Incluir `compose.observabilidade.yml` na lista de arquivos Compose. Sem `COMPOSE_ARQUIVOS`, o caminho padrão do `scripts/servidor/compose.sh` já inclui a sobreposição quando a variável está em `true`. Com `COMPOSE_ARQUIVOS` definida, a lista é autoritativa: com a flag ligada, acrescentar o arquivo à lista separada por `:`; sem ele, a operação é recusada antes de qualquer mutação. Com a flag desligada, citar o overlay na lista explícita mantém a escolha revisada.
 4. Recriar a pilha para a aplicação e o Prometheus receberem o token e o volume.
-5. No caminho legado, conferir a publicação e a coleta conforme [Backup atrasado](#backup-atrasado). A série não é critério de validação do executor Go.
+5. Conferir o backup pelo estado do executor, sem aguardar série Prometheus de idade do backup.
 
 No perfil simples:
 
@@ -237,7 +236,6 @@ O teste de unidade cobre 404, 401, 200 e 503. O teste de integração do Caddy m
 | `probe_success`                                            | gauge     | `instance`, `job`                | 0 ou 1        | Resultado da sonda HTTPS.                   |
 | `probe_ssl_earliest_cert_expiry`                           | gauge     | `instance`, `job`                | segundos Unix | Expiração do certificado TLS mais próximo.  |
 | `alertmanager_notifications_failed_total`                  | counter   | `integration`, `reason`          | notificações  | Falhas de entrega por integração.           |
-| `frequenciapp_backup_ultimo_sucesso_timestamp_seconds`     | gauge     | nenhum                           | segundos Unix | Instante do último backup verificado.       |
 | `process_*`                                                | vários    | padrão do cliente                | várias        | CPU, memória, descritores e início.         |
 | `nodejs_*`                                                 | vários    | padrão do cliente                | várias        | Heap, event loop, coletas de lixo e versão. |
 
@@ -255,7 +253,7 @@ O contador `frequenciapp_fila_planilha_processados_total` mede as tentativas fin
 
 O label `route` é um template estático, nunca o caminho recebido. O registro é gerado de `src/app/api/**/route.ts`: `/api/alunos/[id]` vira `/api/alunos/:id`, `/api/calendario-letivo/[dia]` vira `/api/calendario-letivo/:dia` e `/api/justificativas/[codigo]` vira `/api/justificativas/:codigo`. Caminho de API fora do registro vira `desconhecida`; fora de `/api/` vira `fora-da-api`. Quando a leitura do cabeçalho falha, a rota é `desconhecida`. O método é `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD` ou `OPTIONS`, e qualquer outro valor vira `OUTRO`.
 
-As métricas do node exporter são padrão do projeto e variam com a versão e com os coletores habilitados. O coletor de textfile acrescenta `node_textfile_mtime_seconds` e `node_textfile_scrape_error`; as métricas do arquivo de backup são publicadas sem prefixo adicional, como `frequenciapp_backup_ultimo_sucesso_timestamp_seconds`.
+As métricas do node exporter são padrão do projeto e variam com a versão e com os coletores habilitados.
 
 As métricas padrão do Node variam com a versão do cliente e do runtime. Entre as mais úteis estão `process_cpu_seconds_total`, `process_resident_memory_bytes`, `process_start_time_seconds`, `process_open_fds`, `nodejs_heap_size_used_bytes`, `nodejs_eventloop_lag_seconds`, `nodejs_gc_duration_seconds` e `nodejs_version_info`. Não dependa de uma lista fechada.
 
@@ -408,12 +406,6 @@ Resultado da sonda HTTPS:
 probe_success{job="blackbox"}
 ```
 
-Idade do último backup verificado, em horas:
-
-```promql
-(time() - frequenciapp_backup_ultimo_sucesso_timestamp_seconds) / 3600
-```
-
 Falhas de notificação do Alertmanager:
 
 ```promql
@@ -524,7 +516,7 @@ Não abrir o painel no firewall nem publicá-lo em Caddy, Nginx ou CDN. A ponte 
 
 ## Alertas
 
-As treze regras ficam em `infra/observabilidade/prometheus/regras.yml`.
+As doze regras ficam em `infra/observabilidade/prometheus/regras.yml`.
 
 | Alerta                                     | Condição                                                                       | Tempo  | Gravidade |
 | ------------------------------------------ | ------------------------------------------------------------------------------ | ------ | --------- |
@@ -540,9 +532,8 @@ As treze regras ficam em `infra/observabilidade/prometheus/regras.yml`.
 | `FrequenciappSondaSemAmostra`              | `absent(probe_success{job="blackbox"}) and on(job) (up{job="blackbox"} == 1)`. | 10 min | warning   |
 | `FrequenciappCertificadoExpirando`         | Certificado expira em menos de 14 dias.                                        | 1 h    | warning   |
 | `FrequenciappAlertmanagerFalhaNotificacao` | Falha de notificação no receptor nos últimos 10 minutos.                       | 10 min | warning   |
-| `FrequenciappBackupAtrasado`               | Último backup legado publicado na série há mais de 24 horas.                   | 1 h    | warning   |
 
-As cinco primeiras regras vêm da fase 1 e cobrem a aplicação. A fase 2 acrescentou as regras de disco e memória, as três de sonda e certificado, a de falha de notificação e a de atraso do backup.
+As cinco primeiras regras vêm da fase 1 e cobrem a aplicação. A fase 2 acrescentou as regras de disco e memória, as três de sonda e certificado e a de falha de notificação.
 
 As três regras da sonda separam o estado do coletor do estado do site. `FrequenciappSondaColetorIndisponivel` dispara quando o blackbox exporter não responde à coleta por 5 minutos. `FrequenciappSondaSemAmostra` dispara quando o coletor está no ar, mas não publica `probe_success` por 10 minutos. `FrequenciappSondaHttps` dispara quando a sonda executou e não obteve resposta 200 por 5 minutos. Uma falha da sonda não afirma que o site está fora do ar: ela indica que o alvo não respondeu 200 pela rota e pelo certificado observados.
 
@@ -714,13 +705,12 @@ Quando `probe_success{job="blackbox"}` vale `0` por 5 minutos, o alerta `Frequen
 
 ### Backup atrasado
 
-A regra `FrequenciappBackupAtrasado` acompanha só o produtor legado em Bash.
+Não há regra Prometheus nem métrica de idade do backup. O executor Go grava `ultimo-backup.json` e não publica série; a conferência é operacional.
 
-1. Conferir `(time() - frequenciapp_backup_ultimo_sucesso_timestamp_seconds) / 3600` em `/graph`.
-2. No `ESTADO_DIR` efetivo do produtor Bash (padrão `/var/lib/frequenciapp`), conferir `ultimo-backup.json` e `metricas/ultimo-backup.prom`. Confirme que o coletor lê o diretório correspondente.
-3. Se a métrica estiver ausente ou atrasada, conferir o recibo legado, o cron, o `MAILTO`, os logs e a coleta do node exporter. A falta da série não prova que o backup falhou ou nunca rodou: a escrita da métrica pode falhar após um backup verificado e gera apenas aviso.
-4. Conferir `BACKUP_*`, a chave de cifra e o destino remoto no [guia legado](restauracao-legado.md).
-5. O Bash publica o arquivo no fim de um backup verificado ou de uma verificação sem `--sem-escrita`. O executor Go não publica essa série. Para o Go, conferir o manifesto, a confirmação e `situacao` conforme o [contrato de monitoramento](backup-servidor.md#métrica-legada-e-monitoramento).
+1. Conferir `frequenciapp-manutencao situacao --json`, o manifesto local e `ultimo-backup.json`.
+2. Conferir o cron, os logs e o resultado de `verificar --conjunto` do último backup.
+3. Se não houver conjunto recente confirmado, conferir a chave, o destino, o espaço em disco e a configuração do executor.
+4. Para conjuntos históricos anteriores ao executor Go, seguir a [restauração histórica](restauracao-legado.md).
 
 ### Alertmanager sem entregar
 
@@ -797,7 +787,7 @@ O limite de 1 GB evita crescimento indefinido. Se o volume crescer acima do espe
 - O Alertmanager é opt-in. Sem o perfil `alertas` e um receptor, os alertas ficam apenas no painel.
 - O receptor de e-mail depende do servidor SMTP da escola, da autenticação e do TLS. Uma indisponibilidade do servidor impede a entrega mesmo com o Alertmanager saudável.
 - Em TLS interno, o blackbox precisa da CA da escola montada e de `ca_file` no `blackbox.yml`. Sem esse ajuste, a sonda falha na validação do certificado.
-- Sem amostra publicada pelo Bash e coletada, `FrequenciappBackupAtrasado` não dispara por ausência da série. Use o [diagnóstico de backup atrasado](#backup-atrasado), sem inferir o resultado do backup pela ausência da métrica.
+- Não há alerta Prometheus automático para idade do backup. Use a conferência operacional de [backup atrasado](#backup-atrasado), sem inferir o resultado pela ausência de métrica.
 - O alvo `alertmanager:9093` fica fora do ar em `/targets` quando o perfil está desligado. Não há regra sobre esse alvo, então a condição não gera notificação.
 - O alvo `https://proxy:443/api/saude` só existe na receita Compose. Com proxy externo, o alvo, o Host, o SNI e a CA são responsabilidade do operador.
 - O bloqueio de `/api/metricas` no proxy gerenciado não é verificado pelo repositório. O ensaio sintético usa vhosts de fixture e não comprova a configuração do provedor.
@@ -815,7 +805,7 @@ O limite de 1 GB evita crescimento indefinido. Se o volume crescer acima do espe
 As três fases da observabilidade estão disponíveis:
 
 - Fase 1: registro, métricas HTTP, pool, consultas e fila, endpoint autenticado, Prometheus na rede interna, painel no loopback e bloqueio no proxy.
-- Fase 2: node exporter, blackbox exporter, Alertmanager opt-in, regras de disco, memória, TLS, certificado e idade do último backup.
+- Fase 2: node exporter, blackbox exporter, Alertmanager opt-in, regras de disco, memória, TLS e certificado.
 - Fase 3: contadores de frequências, fila e notificações, além do ServiceMonitor opcional no chart Helm para clusters com Prometheus Operator.
 
 ## Referências

@@ -121,3 +121,4 @@ A organização do histórico mensal e a retirada conferida de abas antigas est�
 - [ADR-099](adr/099-agendamento-somente-em-cron.md): agenda somente em cron de transição, com daemon ativo comprovado pelo iniciador efetivo e sem remoção automática de unidades legadas.
 - [ADR-100](adr/100-manutencao-minima-em-tres-modulos.md): manutenção mínima em três módulos, com backup verificável, atualização versionada, conciliação e cron.
 - [ADR-101](adr/101-proxy-do-sistema-e-cron-final.md): proxy do sistema, cron final na instalação limpa e adoção explícita da manutenção.
+- [ADR-102](adr/102-retirada-do-alerta-de-backup-atrasado.md): retirada do alerta Prometheus de backup atrasado sem produtor no executor Go.

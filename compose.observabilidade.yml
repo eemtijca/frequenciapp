@@ -72,10 +72,8 @@ services:
     pid: host
     command:
       - --path.rootfs=/host
-      - --collector.textfile.directory=/var/lib/node_exporter/textfile
     volumes:
       - /:/host:ro,rslave
-      - ${ESTADO_DIR:-/var/lib/frequenciapp}/metricas:/var/lib/node_exporter/textfile:ro
     networks:
       - interna
     cap_drop:
