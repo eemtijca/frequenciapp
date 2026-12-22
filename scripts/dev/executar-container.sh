@@ -7,8 +7,8 @@ set -Eeuo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 IMAGEM_PLAYWRIGHT="mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199"
-IMAGEM_QUALIDADE="${EXECUTOR_IMAGEM_QUALIDADE:-frequenciapp-dev-qualidade:26.13.1-git-openssl}"
-IMAGEM_FERRAMENTAS="${EXECUTOR_IMAGEM_FERRAMENTAS:-frequenciapp-dev-ferramentas:26.13.1-docker27.5.1-compose2.32.4}"
+IMAGEM_QUALIDADE="${EXECUTOR_IMAGEM_QUALIDADE:-frequenciapp-dev-qualidade:26.15.1-git-openssl}"
+IMAGEM_FERRAMENTAS="${EXECUTOR_IMAGEM_FERRAMENTAS:-frequenciapp-dev-ferramentas:26.15.1-docker27.5.1-compose2.32.4}"
 
 TAREFA="${EXECUTOR_TAREFA:-local}"
 MANTER="${EXECUTOR_MANTER:-0}"
@@ -98,7 +98,7 @@ Ambiente:
                              Compose.
 
 Imagens fixas:
-  Node:       node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1
+  Node:       node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
   Playwright: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
 
 O executor não usa WSL e não executa pnpm, npx, vitest ou playwright no host.

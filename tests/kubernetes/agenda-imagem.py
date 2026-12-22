@@ -7,16 +7,16 @@ O `-p` impede que o Bash carregue `BASH_ENV` ou importe funções exportadas.
 O checkout Git local deve conter a revisão fixada no lançador; pode ser a própria
 fonte candidata. Use Bash, Git, utilitários do sistema, Bubblewrap com userns e
 `--disable-userns`, /usr/bin/python3 (3.12+; ensaiado com 3.14.4) e PyYAML 6.0.3 de
-sistema. Passe os caminhos dos binários Linux amd64 de Helm 3.19.0 e Node 26.13.1
-(mesma versão do Dockerfile), e a raiz do SDK Go 1.26.11. Prepare e verifique os
+sistema. Passe os caminhos dos binários Linux amd64 de Helm 3.19.0 e Node 26.15.1
+(mesma versão do Dockerfile), e a raiz do SDK Go 1.27.4. Prepare e verifique os
 artefatos oficiais antes da execução. SHA-256 dos arquivos publicados:
 
 - https://get.helm.sh/helm-v3.19.0-linux-amd64.tar.gz
   a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496
-- https://nodejs.org/dist/v26.13.1/node-v26.13.1-linux-x64.tar.xz
-  5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864
-- https://go.dev/dl/go1.26.11.linux-amd64.tar.gz
-  9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec
+- https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.xz
+  382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae
+- https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
+  7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
 
 O lançador não instala nem baixa dependências. O histórico chega por pipe, é
 extraído em diretório privado no tmpfs do sandbox e descartado mesmo se a matriz
@@ -74,14 +74,14 @@ def conferir_preparo(rede_host):
         sys.exit(f"Preparo: PyYAML 6.0.3 exigido; encontrado {yaml.__version__}.")
     for ferramenta, pin, versao in (
         (HELM, "e4722a77de9df824214aaf19d43687c49f7cbcf3b107905acea002173777d486", "Helm 3.19.0"),
-        (NODE, "d931c649850ffa7155b8ceffb400dc916ef325866e509cc52ae36e33e8fbb9a9", "Node 26.13.1"),
+        (NODE, "6ed25b3b5f44fc7cc4802bd4e71535b0a55a0b693f4d60c7f134b0ee06042a33", "Node 26.15.1"),
     ):
         if sha256(ferramenta.read_bytes()).hexdigest() != pin:
             sys.exit(f"Preparo: SHA-256 do binário oficial de {versao} divergente.")
     for comando, esperado, ambiente in (
         ([HELM, "version", "--short"], "v3.19.0+g3d8990f", AMBIENTE),
-        ([NODE, "--version"], "v26.13.1", AMBIENTE),
-        ([GO, "version"], "go version go1.26.11 linux/amd64", AMBIENTE_GO),
+        ([NODE, "--version"], "v26.15.1", AMBIENTE),
+        ([GO, "version"], "go version go1.27.4 linux/amd64", AMBIENTE_GO),
     ):
         try:
             observado = subprocess.check_output(comando, env=ambiente, text=True, timeout=10).strip()

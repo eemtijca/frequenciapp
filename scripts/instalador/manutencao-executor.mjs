@@ -25,7 +25,7 @@ import { ErroInstalador } from "./json.mjs";
 import { acao, executarEtapa, falha, lerEnv, sha256Arquivo, sobRaiz } from "./passos/contexto.mjs";
 
 export const IMAGEM_GO_PINADA =
-  "golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52";
+  "golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34";
 export const NOME_BINARIO_EXECUTOR = "frequenciapp-manutencao";
 export const NOME_CONFIG_EXECUTOR = "manutencao.json";
 export const NOME_MANIFESTO_EXECUTOR = "manifesto.json";
