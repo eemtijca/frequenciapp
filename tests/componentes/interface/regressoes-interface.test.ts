@@ -818,15 +818,10 @@ it.each(["light", "dark"] as const)(
 );
 
 it.each(["light", "dark"] as const)("Salvar retangular na Chamada (%s)", async (tema) => {
-  const page = await pagina(320, tema);
-  const gravacoes: string[] = [];
-  try {
-    const fontes = process.env.FONTES_SALVAR;
-    if (fontes) {
-      await page.route("**/fonte-salvar-instrument.woff2", (rota) =>
-        rota.fulfill({ path: `${fontes}/instrument.woff2`, contentType: "font/woff2" }),
-      );
-    }
+  const fontes = process.env.FONTES_SALVAR;
+  async function abrir(largura: number) {
+    const page = await pagina(largura, tema);
+    const gravacoes: string[] = [];
     await page.route("**/api/**", (rota) => {
       const pedido = rota.request();
       if (pedido.method() !== "GET") gravacoes.push(pedido.method());
@@ -834,6 +829,9 @@ it.each(["light", "dark"] as const)("Salvar retangular na Chamada (%s)", async (
     });
     await page.goto(`${servidor.url}?tela=chamada-marcas&tema=${tema}`);
     if (fontes) {
+      await page.route("**/fonte-salvar-instrument.woff2", (rota) =>
+        rota.fulfill({ path: `${fontes}/instrument.woff2`, contentType: "font/woff2" }),
+      );
       await page.addStyleTag({
         content: `
           @font-face { font-family: InstrumentQA; src: url('/fonte-salvar-instrument.woff2'); font-weight: 400 700; }
@@ -846,21 +844,25 @@ it.each(["light", "dark"] as const)("Salvar retangular na Chamada (%s)", async (
         ),
       ).toBe("loaded");
     }
-    const barra = page.locator('footer[aria-label="Barra de salvamento"]');
-    const salvar = barra.getByRole("button", { name: "Salvar", exact: true });
-    for (const largura of [320, 390, 1440]) {
-      await page.setViewportSize({ width: largura, height: 844 });
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        }),
+    );
+    return { page, gravacoes };
+  }
+
+  for (const largura of [320, 390, 1440]) {
+    const { page } = await abrir(largura);
+    try {
+      const barra = page.locator('footer[aria-label="Barra de salvamento"]');
+      const salvar = barra.getByRole("button", { name: "Salvar", exact: true });
       await verificar(barra).toBeVisible();
       await verificar(salvar).toBeVisible();
       await verificar(salvar).toBeEnabled();
-      // A troca de largura pode remontar o rodapé por um quadro em um runner carregado.
-      let caixa = await salvar.boundingBox();
-      let rodape = await barra.boundingBox();
-      for (let tentativa = 0; tentativa < 20 && (!caixa || !rodape); tentativa += 1) {
-        await page.waitForTimeout(50);
-        caixa = await salvar.boundingBox();
-        rodape = await barra.boundingBox();
-      }
+      const caixa = await salvar.boundingBox();
+      const rodape = await barra.boundingBox();
       if (!caixa || !rodape) throw new Error("Barra de salvamento ausente");
       expect
         .soft(caixa.width / caixa.height, `proporção a ${largura} px`)
@@ -875,8 +877,15 @@ it.each(["light", "dark"] as const)("Salvar retangular na Chamada (%s)", async (
       });
       expect.soft(fonte, `fonte a ${largura} px`).toBe("13px");
       expect.soft(raio).toBe("12px");
+    } finally {
+      await page.close();
     }
-    await page.setViewportSize({ width: 390, height: 844 });
+  }
+
+  const { page, gravacoes } = await abrir(390);
+  try {
+    const barra = page.locator('footer[aria-label="Barra de salvamento"]');
+    const salvar = barra.getByRole("button", { name: "Salvar", exact: true });
     await page.getByRole("button", { name: "Falta: Aluno teste", exact: true }).tap();
     await verificar(barra.getByRole("button", { name: "Descartar", exact: true })).toBeVisible();
     const pasta = process.env.CAPTURAS_SALVAR;
