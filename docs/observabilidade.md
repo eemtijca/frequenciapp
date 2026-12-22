@@ -69,7 +69,7 @@ Quando o proxy é externo:
 
 Sondas que precisam de destino próprio podem usar uma cópia de `infra/observabilidade/prometheus/prometheus.yml` em `PROMETHEUS_CONFIG`. Alterar só o alvo HTTPS do job `blackbox`, mantendo os jobs de coleta interna. Se o proxy usa CA privada, usar `BLACKBOX_CONFIG_DIR` com uma cópia de `blackbox.yml` e apenas os certificados públicos de CA necessários. No módulo `https_2xx`, preservar `__HOST_HTTP__` em `headers.Host` e `__DOMINIO__` em `tls_config.server_name`. Apontar `tls_config.ca_file` para `/etc/blackbox_exporter/config/ca-interna.pem`, por exemplo. Não colocar chave privada, token ou outro segredo nesse diretório. Com CA pública e domínio alcançável, não há arquivos a substituir.
 
-No perfil com controlador, os caminhos personalizados precisam ser relativos ao checkout protegido e fazem parte do snapshot. Alterar o conteúdo exige nova adoção revisada. No perfil simples, recriar só o Prometheus e o blackbox exporter quando suas configurações mudarem. Nas duas receitas, verificar `up{job="blackbox"}` e `probe_success{job="blackbox"}` em `1`: o primeiro confirma a coleta do exporter; o segundo, a saúde HTTPS observada. O resultado da sonda interna não substitui um teste de DNS e TLS de outra máquina.
+Os caminhos personalizados precisam ser relativos ao checkout e fazer parte da lista efetiva de arquivos Compose. Depois de trocar uma configuração, recreie apenas o Prometheus e o blackbox exporter quando necessário. Verifique `up{job="blackbox"}` e `probe_success{job="blackbox"}` em `1`: o primeiro confirma a coleta do exporter; o segundo, a saúde HTTPS observada. O resultado da sonda interna não substitui um teste de DNS e TLS de outra máquina.
 
 Um alvo interno, como `https://app:3000` ou `http://proxy:80`, prova apenas que a sonda alcança aquele nome pela rede Docker. Ele não prova o domínio público, o certificado apresentado ao cliente nem o bloqueio do proxy efetivo.
 
@@ -111,15 +111,11 @@ openssl rand -hex 32
 4. Recriar a pilha para a aplicação e o Prometheus receberem o token e o volume.
 5. Conferir o backup pelo estado do executor, sem aguardar série Prometheus de idade do backup.
 
-No perfil simples:
-
 ```bash
 scripts/servidor/compose.sh up -d
 ```
 
-No perfil com controlador adotado, a inclusão de um serviço novo altera a topologia e os hashes do ambiente. A reconfiguração restrita altera apenas os cinco seletores de rotina e não inclui `OBSERVABILIDADE_HABILITADA`, `PROMETHEUS_PORTA` nem o overlay. A mudança exige readoção revisada, conforme [controlador-manutencao.md](controlador-manutencao.md#observabilidade). Depois da readoção, a subida usa a entrada estável.
-
-O snapshot do controlador copia `compose.observabilidade.yml`, `infra/observabilidade/**` e o Caddyfile ou o diretório do Nginx. A entrada estável usa o snapshot como diretório do projeto Compose (`COMPOSE_DIR`) e não lê esses arquivos do checkout mutável. Uma mudança no overlay, em `infra/observabilidade` ou no Caddyfile exige nova adoção revisada; a atualização comum preserva a topologia adotada. `CERTBOT_CERTS_DIR` permanece no checkout e precisa ser absoluto.
+A inclusão de um serviço novo ou a troca do overlay altera a topologia e os arquivos Compose; revise a lista efetiva com `scripts/servidor/compose.sh config` antes de subir. `CERTBOT_CERTS_DIR` permanece no checkout e precisa ser absoluto.
 
 ### Habilitar o Alertmanager
 
@@ -130,8 +126,6 @@ scripts/servidor/compose.sh --profile alertas up -d alertmanager
 ```
 
 O Prometheus já aponta para `alertmanager:9093` no bloco `alerting`. Com o perfil desligado, o alvo aparece fora do ar em `/targets`, mas nenhuma regra dispara por isso, porque não existe regra sobre `up{job="alertmanager"}`. Com o perfil ligado, conferir `up{job="alertmanager"}` em `1` e o alvo em `/targets`.
-
-No perfil com controlador, a ativação do perfil altera o conjunto de serviços e deve ser tratada como mudança de topologia, com readoção revisada.
 
 ### Segredos e conteúdo dos alertas
 
@@ -167,8 +161,6 @@ scripts/servidor/compose.sh exec -T app node -e \
 ```
 
 A resposta deve começar com `200` e conter linhas `frequenciapp_`. O token não aparece na saída.
-
-Os comandos com `scripts/servidor/compose.sh exec` valem para o perfil simples. No perfil com controlador, a entrada aceita apenas consultas como `ps` e `logs`; a inspeção direta com Docker é diagnóstico fora da garantia do controlador, conforme [controlador-manutencao.md](controlador-manutencao.md).
 
 ## Variáveis
 
@@ -470,7 +462,7 @@ O volume nomeado `prometheus_data` pertence ao projeto Compose e guarda apenas o
 
 O volume `alertmanager_data` guarda silêncios, estado de notificação e o registro de alertas do Alertmanager. Ele também não entra no backup. Silêncios e histórico de entrega podem ser descartados: a perda apenas faz o Alertmanager reenviar notificações pendentes e apagar os silêncios registrados. Remover o volume com o projeto parado é suficiente.
 
-Para conferir o uso no perfil simples:
+Para conferir o uso:
 
 ```bash
 scripts/servidor/compose.sh exec -T prometheus du -sh /prometheus
@@ -598,7 +590,7 @@ O restante da observabilidade continua funcionando. O alvo `alertmanager:9093` v
 - O Ingress opcional do chart encaminha `/` ao aplicativo. A recomendação é não expor `/api/metricas` na borda e bloquear o caminho no Ingress controller ou restringir a porta do Pod com NetworkPolicy. O chart não cria essas regras.
 - O Prometheus inicia sem lifecycle e sem admin API. Não há recarga remota nem exclusão de dados por HTTP. Alterar configuração exige reiniciar o contêiner.
 - O token de backup acompanha o `app.env` cifrado quando `BACKUP_INCLUIR_AMBIENTE=true`. O arquivo de backup precisa do mesmo cuidado de um segredo.
-- Para trocar o token, gerar outro, atualizar o `app.env` e recriar a aplicação e o Prometheus. No perfil com controlador, a recriação passa pela entrada estável. A coleta fica indisponível até os dois lados usarem o mesmo valor.
+- Para trocar o token, gerar outro, atualizar o `app.env` e recriar a aplicação e o Prometheus. A coleta fica indisponível até os dois lados usarem o mesmo valor.
 - Nenhum label recebe nome, matrícula, e-mail, identificador de aluno, identificador de turma, código de escola, SQL ou conteúdo de requisição. O label de rota vem do registro estático e o método vem do catálogo fixo.
 
 ## LGPD
@@ -725,15 +717,13 @@ Não há regra Prometheus nem métrica de idade do backup. O executor Go grava `
 
 ### Validar configuração e regras
 
-No perfil simples, sem controlador adotado:
-
 ```bash
 scripts/servidor/compose.sh exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
 scripts/servidor/compose.sh exec -T prometheus promtool check rules /etc/prometheus/regras.yml
 scripts/servidor/compose.sh --profile alertas exec alertmanager amtool check-config /tmp/alertmanager.yml
 ```
 
-No modo `sistema` do perfil simples, confira também a configuração efetiva gerada na partida: `scripts/servidor/compose.sh exec -T prometheus promtool check config /tmp/prometheus.yml`. Com controlador adotado, essa entrada não permite `exec`. Use a validação do repositório em ambiente descartável e consulte os logs do Prometheus para conferir a partida, sem ampliar a autoridade do operador.
+No modo `sistema`, confira também a configuração efetiva gerada na partida: `scripts/servidor/compose.sh exec -T prometheus promtool check config /tmp/prometheus.yml`. Para uma instalação sem acesso ao contêiner, use a validação do repositório em ambiente descartável e consulte os logs do Prometheus para conferir a partida.
 
 A validação do repositório roda as mesmas conferências com as imagens fixadas e acrescenta `promtool test rules` com séries sintéticas de sucesso, falha, coletor fora do ar, ausência de amostra, recuperação e perfil de alertas desligado:
 
@@ -766,7 +756,7 @@ O log do Prometheus mostra falhas de coleta, erros de configuração e a inicial
 
 ### Disco e volume
 
-No perfil simples:
+Na instalação padrão:
 
 ```bash
 scripts/servidor/compose.sh exec -T prometheus du -sh /prometheus

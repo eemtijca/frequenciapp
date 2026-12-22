@@ -2,7 +2,7 @@
 
 ## Estado
 
-Proposta.
+Proposta. O modo protegido de aprovação por lote e o controlador foram retirados; a CLI Go mantém a qualificação explícita de migrações e a aplicação manual ou automática com autorização do par.
 
 ## Contexto
 
@@ -29,7 +29,6 @@ A opção não instala o cron. Atualizações acumuladas sem prova do intervalo 
 ## Referências
 
 - [Auto-hospedagem](../auto-hospedagem.md)
-- [Controlador de manutenção](../controlador-manutencao.md)
 - [Backup do servidor](../backup-servidor.md)
 - [ADR-065: atualização e recuperação verificáveis](065-atualizacao-e-recuperacao-verificaveis.md)
 - [ADR-078: reconfiguração restrita das rotinas](078-reconfiguracao-restrita-das-rotinas.md)

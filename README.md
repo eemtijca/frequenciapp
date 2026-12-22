@@ -183,7 +183,7 @@ A convenção das suítes está em [docs/testes.md](docs/testes.md) e [tests/REA
 
 O VPS Linux é o único destino de produção do FrequenciApp. O caminho Vercel foi retirado do repositório para evitar dois bancos, duas agendas e duas origens de dados para o mesmo domínio.
 
-O instalador `instalar.sh` é o caminho recomendado em VPS. Ele segue o contrato de [docs/instalador.md](docs/instalador.md), com comandos, flags, JSON e códigos de erro estáveis, e orquestra os scripts de servidor já existentes.
+O instalador `instalar.sh` é o caminho recomendado em VPS. Ele segue o contrato de [docs/instalador.md](docs/instalador.md), com comandos, flags, JSON e códigos de erro estáveis, e publica o par versionado do executor Go de manutenção.
 
 A agenda externa opcional usa o `CRON_SECRET` e exige uma URL configurada explicitamente. As demais formas de publicação estão em [docs/deploy.md](docs/deploy.md).
 
@@ -236,18 +236,9 @@ curl -fsS https://frequencia.exemplo.br/api/saude
 
 O domínio, os e-mails e o fingerprint acima são fictícios. O `--seed` não entra no caminho de produção, porque cria massa sintética. As demais flags, como backup e agendador, estão no [contrato do instalador](docs/instalador.md) e no [guia de auto-hospedagem](docs/auto-hospedagem.md).
 
-### Perfis
+### Perfil
 
-| Perfil        | Controlador | Dropbox | Uso                                               |
-| ------------- | ----------- | ------- | ------------------------------------------------- |
-| `simples`     | não         | não     | Escola com VPS e Docker. É o perfil padrão.       |
-| `controlador` | sim         | não     | Escola que adota journal, pins e entrada estável. |
-| `dropbox`     | não         | sim     | Escola que usa Dropbox para o backup do banco.    |
-| `completo`    | sim         | sim     | Escola que adota controlador e Dropbox.           |
-
-Os perfis `controlador`, `dropbox` e `completo` são opt-in e exigem configuração explícita. O perfil `simples` não pode ser bloqueado por artefato do controlador nem depender do Dropbox.
-
-O perfil com controlador exige `--operador-controlador` com uma conta sem privilégio administrativo e usa as entradas estáveis em cron. O perfil Dropbox exige `--config-dropbox`, `--arquivo-token-dropbox`, `--config-rclone` e `--destino`, com arquivos privados e a mesma pasta no rclone e na adoção. O perfil `completo` combina os dois.
+O instalador tem um único perfil, `simples`: Docker, nome DNS ou IPv4 público, contas iniciais, cron em `/etc/cron.d/frequenciapp` e o executor Go para backup e atualização. Os perfis `controlador`, `dropbox` e `completo` foram retirados; o executor Go é o caminho canônico de backup e atualização, e a restauração em banco scratch e a promoção manual estão descritas na documentação de manutenção.
 
 ### Distribuições suportadas
 
@@ -259,24 +250,20 @@ O perfil com controlador exige `--operador-controlador` com uma conta sem privil
 
 ### Métodos
 
-| Método                | Quando usar                                            | Comando                                                                                                                                                       | Guia                                          |
-| --------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| VPS simples           | Escola com VPS e Docker, sem os perfis opt-in          | `sudo ./instalar.sh planejar --perfil simples ...` e `sudo ./instalar.sh aplicar --config /root/instalador.json --sim`                                        | [instalador](docs/instalador.md)              |
-| VPS controlador       | Escola que adota journal, pins e entrada estável       | `sudo ./instalar.sh aplicar --perfil controlador --operador-controlador <conta> ... --sim`                                                                    | [controlador](docs/controlador-manutencao.md) |
-| VPS Dropbox           | Escola que usa Dropbox para o backup do banco          | `sudo ./instalar.sh aplicar --perfil dropbox --config-dropbox <adocao> --arquivo-token-dropbox <token> --config-rclone <rclone> --destino <remoto> ... --sim` | [Dropbox](docs/dropbox-retencao.md)           |
-| VPS completo          | Escola que usa controlador e Dropbox                   | `sudo ./instalar.sh aplicar --perfil completo ... --sim`                                                                                                      | [instalador](docs/instalador.md)              |
-| Compose manual        | Operador que quer controle manual da pilha             | `cp .env.example .env && docker compose up -d --build`                                                                                                        | [auto-hospedagem](docs/auto-hospedagem.md)    |
-| Imagem publicada      | Outro orquestrador, como ECS, Cloud Run ou App Service | `docker pull ghcr.io/eemtijca/frequenciapp:<tag>`                                                                                                             | [deploy](docs/deploy.md)                      |
-| Kubernetes            | Cluster Kubernetes com Helm                            | `helm upgrade --install frequenciapp infra/kubernetes/frequenciapp --namespace frequenciapp --set existingSecret=frequenciapp-segredos --set image.tag=<tag>` | [Kubernetes](docs/kubernetes.md)              |
-| Desenvolvimento local | Desenvolvimento e testes da aplicação                  | `pnpm install --frozen-lockfile` e `pnpm run dev`                                                                                                             | [ambiente](docs/ambiente.md)                  |
-| Atualização           | VPS existente, com backup confirmado                   | `sudo ./instalar.sh atualizar --canal release --tag vX.Y.Z --sim`                                                                                             | [instalador](docs/instalador.md)              |
-| Backup                | Rotina manual ou antes de atualização                  | `sudo ./instalar.sh backup --sim`                                                                                                                             | [backup](docs/backup-servidor.md)             |
-| Restauração           | Recuperação de desastre ou retorno ao banco anterior   | `sudo ./instalar.sh restaurar --do-remoto --sim`                                                                                                              | [backup](docs/backup-servidor.md)             |
-| Desinstalação         | Remoção dos serviços, preservando dados                | `sudo ./instalar.sh desinstalar`                                                                                                                              | [instalador](docs/instalador.md)              |
-| Canal                 | Troca de `main` para `release` ou fixação de tag       | `sudo ./instalar.sh canal definir release --tag vX.Y.Z --planejar`                                                                                            | [instalador](docs/instalador.md)              |
-| Diagnóstico           | Suporte, auditoria e uso por agentes                   | `sudo ./instalar.sh diagnosticar --json`                                                                                                                      | [instalador](docs/instalador.md)              |
+| Método                | Quando usar                                            | Comando                                                                                                                                                       | Guia                                       |
+| --------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| VPS simples           | Escola com VPS e Docker                                | `sudo ./instalar.sh planejar --perfil simples ...` e `sudo ./instalar.sh aplicar --config /root/instalador.json --sim`                                        | [instalador](docs/instalador.md)           |
+| Compose manual        | Operador que quer controle manual da pilha             | `cp .env.example .env && docker compose up -d --build`                                                                                                        | [auto-hospedagem](docs/auto-hospedagem.md) |
+| Imagem publicada      | Outro orquestrador, como ECS, Cloud Run ou App Service | `docker pull ghcr.io/eemtijca/frequenciapp:<tag>`                                                                                                             | [deploy](docs/deploy.md)                   |
+| Kubernetes            | Cluster Kubernetes com Helm                            | `helm upgrade --install frequenciapp infra/kubernetes/frequenciapp --namespace frequenciapp --set existingSecret=frequenciapp-segredos --set image.tag=<tag>` | [Kubernetes](docs/kubernetes.md)           |
+| Desenvolvimento local | Desenvolvimento e testes da aplicação                  | `pnpm install --frozen-lockfile` e `pnpm run dev`                                                                                                             | [ambiente](docs/ambiente.md)               |
+| Atualização           | VPS existente, com backup verificado                   | `frequenciapp-manutencao atualizar plano --json` e `atualizar aplicar --confirmar --json` no par ativo                                                        | [manutenção](manutencao/README.md)         |
+| Backup                | Rotina manual ou antes de atualização                  | `frequenciapp-manutencao backup --json` no par ativo, ou o CronJob do servidor                                                                                | [backup](docs/backup-servidor.md)          |
+| Restauração           | Recuperação em banco scratch e promoção manual         | `frequenciapp-manutencao restaurar --conjunto NOME --origem remoto --confirmar --json`                                                                        | [backup](docs/backup-servidor.md)          |
+| Desinstalação         | Remoção dos serviços, preservando dados                | `sudo ./instalar.sh desinstalar`                                                                                                                              | [instalador](docs/instalador.md)           |
+| Diagnóstico           | Suporte, auditoria e uso por agentes                   | `sudo ./instalar.sh diagnosticar --json`                                                                                                                      | [instalador](docs/instalador.md)           |
 
-As linhas de perfil usam `...` para as flags de domínio, TLS, contas, backup e agendador, que são as mesmas da instalação rápida e estão detalhadas no guia. O perfil com controlador instala as rotinas em cron; o perfil Dropbox mantém o primeiro backup com upload rclone e verificação nativa.
+As linhas com `...` usam as flags de domínio, TLS, contas, backup e agendador detalhadas no guia do instalador.
 
 ### VPS único de produção
 
@@ -284,10 +271,10 @@ O VPS Ubuntu 26.04 LTS é o único destino de produção. O caminho Vercel foi r
 
 ### Segurança da implantação
 
-- O `aplicar`, o `atualizar` e o `desinstalar` exigem root ou uma conta com `sudo`. O `planejar` e o `diagnosticar` podem rodar sem root, com avisos sobre as verificações que exigem privilégio.
-- O grupo `docker` equivale a root. O controlador é proteção cooperativa e não impede root, DBA ou acesso direto ao daemon do Docker.
+- O `aplicar`, o `executor`, o `agendador` e o `desinstalar` exigem root ou uma conta com `sudo`. O `planejar` e o `diagnosticar` podem rodar sem root, com avisos sobre as verificações que exigem privilégio.
+- O grupo `docker` equivale a root. As guardas locais não impedem root, DBA ou acesso direto ao daemon do Docker.
 - O firewall só é alterado com `--sim`, e apenas as portas 22, 80 e 443 ficam públicas. A aplicação e o banco continuam internos.
-- `app.env`, `ops.env`, `rclone.conf`, o token do Dropbox, o estado do instalador e os logs ficam com modo 600. Nenhum segredo entra em JSON, relatório, estado ou commit.
+- `app.env`, `ops.env`, `rclone.conf`, o estado do instalador, o estado do executor e os logs ficam com modo 600. Nenhum segredo entra em JSON, relatório, estado ou commit.
 - A chave pública GPG ou age pode ficar no servidor. A chave privada fica fora, em cofre ou gerenciador de senhas, porque a perda dela torna as cópias irrecuperáveis.
 - Segredos entram apenas por arquivo 600 ou entrada padrão. O instalador recusa segredo em `argv` e redige o valor em log, JSON, relatório e mensagem. A linha de comando, o histórico do shell e a saída do processo não são canais confiáveis para segredo.
 
@@ -334,32 +321,29 @@ O `aplicar` só pode ser executado depois de aprovação humana explícita:
 sudo ./instalar.sh aplicar --config /etc/frequenciapp/instalador.json --json --nao-interativo --sim
 ```
 
-O `--json` não confirma nada e não substitui o `--sim`. O `--nao-interativo` sem `--sim` falha com `E_USO` antes de qualquer ação destrutiva. A mesma aprovação vale para `atualizar`, `restaurar`, `desinstalar` e `canal definir --aplicar`.
+O `--json` não confirma nada e não substitui o `--sim`. O `--nao-interativo` sem `--sim` falha com `E_USO` antes de qualquer ação destrutiva. A mesma aprovação vale para `executor`, `agendador`, `desinstalar` e qualquer mutação da CLI `frequenciapp-manutencao`.
 
 Regras para a execução:
 
 - Conferir `ok`, `codigo`, `erros`, `avisos` e `etapas`. Considerar a operação concluída apenas com saída 0 e `ok: true`.
 - Usar `--simular` para pré-visualizar uma ação mutável sem executá-la.
 - Preparar arquivos de segredo com modo 600 fora do agente e passar apenas o caminho. Nunca inserir senha, token, chave ou URL com credencial em prompt, argumento, log ou mensagem.
-- Não usar `--forcar` para contornar bloqueio de política, estado incerto, downgrade ou readoção do controlador.
+- Não usar `--forcar` para contornar bloqueio de política, estado incerto ou downgrade.
 - Depois de uma falha, executar `diagnosticar --json` e seguir `proximos` e a dica do erro. Não repetir a mesma ação sem mudar a causa.
 - Não editar o estado, o journal ou os pins à mão para destravar uma operação.
 
-| Código          | Uso                                                    | Ação do agente                                                        |
-| --------------- | ------------------------------------------------------ | --------------------------------------------------------------------- |
-| `E_USO`         | Flag ausente, conflito ou valor inválido               | Corrigir flags ou configuração e repetir o plano.                     |
-| `E_DISTRO`      | Distro ou arquitetura não suportada                    | Parar e relatar a distro ou a arquitetura.                            |
-| `E_PACOTE`      | Falha de pacote ou gerenciador                         | Ler o pacote e o repositório no plano; não forçar upgrade geral.      |
-| `E_DOCKER`      | Docker ausente, parado ou sem permissão                | Conferir serviço, grupo e permissão.                                  |
-| `E_COMPOSE`     | Compose ausente ou abaixo da versão mínima             | Atualizar o Compose para 2.24 ou superior.                            |
-| `E_REDE`        | DNS, download, proxy ou porta                          | Conferir DNS, porta, proxy e conectividade.                           |
-| `E_VALIDACAO`   | Pré-requisito, disco, memória, relógio ou configuração | Corrigir a causa; não usar `--forcar`.                                |
-| `E_SAUDE`       | Aplicação, migração ou health check                    | Executar `diagnosticar` e preservar estado e logs.                    |
-| `E_BACKUP`      | Backup, recibo ou retenção                             | Corrigir cifra, chave, espaço ou destino; não atualizar sem recibo.   |
-| `E_RESTAURACAO` | Restauração, checksum ou banco anterior                | Não repetir sobre o banco em uso; conferir checksum e banco anterior. |
-| `E_CONTROLADOR` | Perfil, journal, pin ou hash do migrador               | Parar o controlador e pedir readoção revisada.                        |
-| `E_DROPBOX`     | Token, pasta, autoridade ou retenção                   | Conferir token, pasta, remote e retenção.                             |
-| `E_CANAL`       | Canal, tag, downgrade ou migração incompatível         | Não forçar downgrade; revisar tag, commit e migrações.                |
+| Código        | Uso                                                    | Ação do agente                                                      |
+| ------------- | ------------------------------------------------------ | ------------------------------------------------------------------- |
+| `E_USO`       | Flag ausente, conflito ou valor inválido               | Corrigir flags ou configuração e repetir o plano.                   |
+| `E_DISTRO`    | Distro ou arquitetura não suportada                    | Parar e relatar a distro ou a arquitetura.                          |
+| `E_PACOTE`    | Falha de pacote ou gerenciador                         | Ler o pacote e o repositório no plano; não forçar upgrade geral.    |
+| `E_DOCKER`    | Docker ausente, parado ou sem permissão                | Conferir serviço, grupo e permissão.                                |
+| `E_COMPOSE`   | Compose ausente ou abaixo da versão mínima             | Atualizar o Compose para 2.24 ou superior.                          |
+| `E_REDE`      | DNS, download, proxy ou porta                          | Conferir DNS, porta, proxy e conectividade.                         |
+| `E_VALIDACAO` | Pré-requisito, disco, memória, relógio ou configuração | Corrigir a causa; não usar `--forcar`.                              |
+| `E_SAUDE`     | Aplicação, migração ou health check                    | Executar `diagnosticar` e preservar estado e logs.                  |
+| `E_BACKUP`    | Backup, recibo ou conferência do primeiro conjunto     | Corrigir cifra, chave, espaço ou destino; não atualizar sem recibo. |
+| `E_CANAL`     | Canal, tag ou referência incompatível                  | Não forçar downgrade; revisar tag, commit e migrações.              |
 
 As saídas seguem o contrato: 0 para sucesso, 1 para falha interna, 2 a 10 para erros classificados, 78 para bloqueio de política e 130 ou 143 para sinais. Um sinal 130 ou 143 preserva a etapa em andamento, e a retomada usa `--retomar`. O contrato completo, com as chaves JSON e as etapas, está em [docs/instalador.md](docs/instalador.md).
 
@@ -397,32 +381,32 @@ Em uma issue no GitHub. Vulnerabilidades seguem o [SECURITY.md](SECURITY.md).
 
 ## Documentação
 
-| Documento                                                                                  | Conteúdo                                            |
-| ------------------------------------------------------------------------------------------ | --------------------------------------------------- |
-| [docs/arquitetura.md](docs/arquitetura.md)                                                 | Camadas, fluxo de requisição e organização.         |
-| [docs/ambiente.md](docs/ambiente.md)                                                       | Variáveis de ambiente e execução local.             |
-| [docs/banco.md](docs/banco.md)                                                             | Esquema, migrações e rotinas de banco.              |
-| [docs/modelo-de-dados.md](docs/modelo-de-dados.md)                                         | Entidades e regras de frequência.                   |
-| [docs/api.md](docs/api.md)                                                                 | Contratos das rotas HTTP e Swagger UI em /api/docs. |
-| [docs/interface.md](docs/interface.md)                                                     | Decisões de interface, movimento e acessibilidade.  |
-| [docs/planilha.md](docs/planilha.md)                                                       | Integração opcional com Google Planilhas.           |
-| [docs/testes.md](docs/testes.md)                                                           | Suítes, convenções e cobertura.                     |
-| [docs/deploy.md](docs/deploy.md)                                                           | Docker Compose e VPS.                               |
-| [docs/instalador.md](docs/instalador.md)                                                   | Contrato do instalador, flags, JSON e erros.        |
-| [docs/auto-hospedagem.md](docs/auto-hospedagem.md)                                         | Servidor próprio, proxy TLS, agenda e atualização.  |
-| [docs/observabilidade.md](docs/observabilidade.md)                                         | Prometheus, métricas, painel e alertas.             |
-| [docs/controlador-manutencao.md](docs/controlador-manutencao.md)                           | Adoção do controlador, journal, pins e reversão.    |
-| [docs/dropbox-retencao.md](docs/dropbox-retencao.md)                                       | Token, pasta, retenção e restauração no Dropbox.    |
-| [docs/kubernetes.md](docs/kubernetes.md)                                                   | Chart Helm, Ingress, migração, agenda e backup.     |
-| [docs/backup-servidor.md](docs/backup-servidor.md)                                         | Dump, cifra, rclone, retenção e restauração.        |
-| [docs/implantacao-nuvem.md](docs/implantacao-nuvem.md)                                     | AWS, Azure e GCP com Terraform.                     |
-| [docs/seguranca.md](docs/seguranca.md)                                                     | Autenticação, sessões, CSRF, papéis e cabeçalhos.   |
-| [docs/lgpd.md](docs/lgpd.md)                                                               | Dados tratados, minimização e direitos.             |
-| [docs/operacao.md](docs/operacao.md)                                                       | Backup, restauração e rotinas do operador.          |
-| [docs/adr/001-postgresql-com-prisma.md](docs/adr/001-postgresql-com-prisma.md) e seguintes | Decisões de arquitetura registradas.                |
-| [CONTRIBUTING.md](CONTRIBUTING.md)                                                         | Como preparar o ambiente e propor mudanças.         |
-| [SECURITY.md](SECURITY.md)                                                                 | Como reportar vulnerabilidades.                     |
-| [CHANGELOG.md](CHANGELOG.md)                                                               | Histórico de mudanças do projeto.                   |
+| Documento                                                                                  | Conteúdo                                              |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| [docs/arquitetura.md](docs/arquitetura.md)                                                 | Camadas, fluxo de requisição e organização.           |
+| [docs/ambiente.md](docs/ambiente.md)                                                       | Variáveis de ambiente e execução local.               |
+| [docs/banco.md](docs/banco.md)                                                             | Esquema, migrações e rotinas de banco.                |
+| [docs/modelo-de-dados.md](docs/modelo-de-dados.md)                                         | Entidades e regras de frequência.                     |
+| [docs/api.md](docs/api.md)                                                                 | Contratos das rotas HTTP e Swagger UI em /api/docs.   |
+| [docs/interface.md](docs/interface.md)                                                     | Decisões de interface, movimento e acessibilidade.    |
+| [docs/planilha.md](docs/planilha.md)                                                       | Integração opcional com Google Planilhas.             |
+| [docs/testes.md](docs/testes.md)                                                           | Suítes, convenções e cobertura.                       |
+| [docs/deploy.md](docs/deploy.md)                                                           | Docker Compose e VPS.                                 |
+| [docs/instalador.md](docs/instalador.md)                                                   | Contrato do instalador, flags, JSON e erros.          |
+| [docs/auto-hospedagem.md](docs/auto-hospedagem.md)                                         | Servidor próprio, proxy TLS, agenda e atualização.    |
+| [docs/observabilidade.md](docs/observabilidade.md)                                         | Prometheus, métricas, painel e alertas.               |
+| [docs/kubernetes.md](docs/kubernetes.md)                                                   | Chart Helm, Ingress, migração, agenda e backup.       |
+| [docs/backup-servidor.md](docs/backup-servidor.md)                                         | Dump, cifra, rclone, retenção e restauração.          |
+| [docs/restauracao-legado.md](docs/restauracao-legado.md)                                   | Procedimento manual para conjuntos históricos.        |
+| [manutencao/README.md](manutencao/README.md)                                               | CLI de manutenção, backup, atualização e restauração. |
+| [docs/implantacao-nuvem.md](docs/implantacao-nuvem.md)                                     | AWS, Azure e GCP com Terraform.                       |
+| [docs/seguranca.md](docs/seguranca.md)                                                     | Autenticação, sessões, CSRF, papéis e cabeçalhos.     |
+| [docs/lgpd.md](docs/lgpd.md)                                                               | Dados tratados, minimização e direitos.               |
+| [docs/operacao.md](docs/operacao.md)                                                       | Backup, restauração e rotinas do operador.            |
+| [docs/adr/001-postgresql-com-prisma.md](docs/adr/001-postgresql-com-prisma.md) e seguintes | Decisões de arquitetura registradas.                  |
+| [CONTRIBUTING.md](CONTRIBUTING.md)                                                         | Como preparar o ambiente e propor mudanças.           |
+| [SECURITY.md](SECURITY.md)                                                                 | Como reportar vulnerabilidades.                       |
+| [CHANGELOG.md](CHANGELOG.md)                                                               | Histórico de mudanças do projeto.                     |
 
 ## Contribuindo
 

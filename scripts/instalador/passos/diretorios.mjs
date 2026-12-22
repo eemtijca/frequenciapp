@@ -121,7 +121,6 @@ export function validarTravaDasRotinas(ctx) {
     sobRaiz(ctx.raiz, "/opt/frequenciapp-executor"),
     sobRaiz(ctx.raiz, "/var/lib/frequenciapp-manutencao"),
     ctx.caminhos.appDir,
-    ctx.caminhos.controladorPrefixo,
     ...DIRETORIOS.map(([chave]) => ctx.caminhos[chave]),
     ...areasDoAmbienteEfetivo(ctx, recusar),
     ...areasPar,

@@ -137,7 +137,7 @@ FILA_TRABALHOS_HABILITADA=true
 
 O worker só cria a fila de planilhas com `FILA_PLANILHA_TRANSPORTE=bullmq` e a fila de trabalhos com `FILA_TRABALHOS_HABILITADA=true`, sempre com `FILA_DRIVER=redis`. Sem filas compatíveis, o processo fica saudável e ocioso, sem consumir jobs.
 
-No servidor auto-hospedado, definir `FILA_HABILITADA=true` no `ops.env` e `REDIS_PASSWORD` no `app.env`. Com `COMPOSE_ARQUIVOS` explícita, incluir `compose.fila.yml`; sem a lista, o overlay entra automaticamente quando a flag está ligada. No perfil controlador, a mudança de topologia exige readoção revisada.
+No servidor auto-hospedado, definir `FILA_HABILITADA=true` no `ops.env` e `REDIS_PASSWORD` no `app.env`. Com `COMPOSE_ARQUIVOS` explícita, incluir `compose.fila.yml`; sem a lista, o overlay entra automaticamente quando a flag está ligada. A mudança de topologia exige revisão da lista de arquivos Compose e a recriação controlada dos serviços afetados.
 
 ## Redis
 

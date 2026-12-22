@@ -38,7 +38,7 @@ As entradas do changelog vêm dos títulos dos pull requests, escritos no presen
 
 A publicação de imagens usa `cancel-in-progress:false` e uma chave por versão. O migrador mantém as duas travas consultivas e a conferência de checksums.
 
-A auto-hospedagem mantém o backup obrigatório em `scripts/servidor/atualizar.sh` e o hook `backup-gate` do Kubernetes. A produção da escola fica na VPS; o antigo caminho Vercel não faz parte do fluxo de release.
+A auto-hospedagem usa a CLI `frequenciapp-manutencao` para atualização e backup do banco, com backup verificado, journal e qualificação de migrações. O chart Helm não fornece backup nem gate de upgrade do banco. A produção da escola fica na VPS; o antigo caminho Vercel não faz parte do fluxo de release.
 
 A atualização assistida valida e constrói a revisão, exige backup confirmado antes de migrar e confere `/api/saude` com o commit esperado. Falha desde a entrada no estágio de migração informa que o schema pode já estar aplicado, inclusive em aplicação parcial. Não reexecutar automaticamente procedimento destrutivo. Recuperar a imagem anterior não reverte o banco; dados exigem decisão e procedimento de recuperação próprios, preferencialmente migração corretiva compatível.
 

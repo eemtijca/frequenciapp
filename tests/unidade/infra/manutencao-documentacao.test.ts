@@ -75,10 +75,8 @@ const DOCUMENTOS_COM_LINKS = [
   "manutencao/README.md",
   "docs/backup-servidor.md",
   "docs/restauracao-legado.md",
-  "docs/controlador-manutencao.md",
   "docs/auto-hospedagem.md",
   "docs/observabilidade.md",
-  "docs/dropbox-retencao.md",
   "docs/README.md",
 ];
 
@@ -197,41 +195,32 @@ describe("documentação de manutenção", () => {
     expect(problemas).toEqual([]);
   });
 
-  it("preserva a restauração legada, o registro de recuperação e o limite do recibo", async () => {
+  it("preserva a restauração histórica manual e o contrato documental da manutenção", async () => {
     const legado = await ler("docs/restauracao-legado.md");
     for (const texto of [
+      "pg_restore",
+      "banco PostgreSQL 17 descartável",
+      "age --decrypt",
+      "gpg --batch",
+      "Chave em estação isolada",
+      "Depois da restauração",
       "BACKUP_RETER_DIAS",
       "BACKUP_RETER_MINIMO",
       "BACKUP_RETER_REMOTO",
-      "scripts/servidor/restaurar.sh",
-      "--entrada -",
-      "estação isolada",
-      "Depois da restauração",
-      "recuperacaoExercitada",
     ]) {
       expect(legado, texto).toContain(texto);
     }
-
-    const controlador = normalizar(await ler("docs/controlador-manutencao.md"));
-    expect(controlador).toContain("### Registro de recuperação para migrações automáticas");
-    expect(controlador).toContain("recuperacao-migracoes-auto.json");
-    expect(controlador).toContain("ensaiadoEm");
-    expect(controlador).toContain("30 dias");
-    expect(controlador).toContain(
-      "não é o recibo da cópia nova feita imediatamente antes da atualização",
-    );
+    expect(legado).not.toContain("scripts/servidor/restaurar.sh");
+    expect(legado).not.toContain("dropbox-retencao.md");
 
     const autoHospedagem = await ler("docs/auto-hospedagem.md");
-    expect(autoHospedagem).toContain(
-      "controlador-manutencao.md#registro-de-recuperação-para-migrações-automáticas",
-    );
     expect(autoHospedagem).toContain("restauracao-legado.md");
-    expect(await ler("docs/dropbox-retencao.md")).toContain("restauracao-legado.md");
+    expect(autoHospedagem).not.toContain("controlador-manutencao.md");
+    expect(autoHospedagem).not.toContain("dropbox-retencao.md");
 
     const backup = normalizar(await ler("docs/backup-servidor.md"));
-    expect(backup).toContain("Métrica legada e monitoramento");
-    expect(backup).toContain("não pelo executor");
-    expect(backup).toContain("pg_control_system()");
+    expect(backup).toContain("não publica métrica Prometheus de idade do backup");
+    expect(backup).toContain("conferência do backup atrasado é operacional");
     expect(backup).toContain("restauracao-legado.md");
 
     const adr = normalizar(await ler("docs/adr/100-manutencao-minima-em-tres-modulos.md"));

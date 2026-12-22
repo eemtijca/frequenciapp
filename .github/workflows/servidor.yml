@@ -18,7 +18,6 @@ on:
       - "backup-planilhas/**"
       - "scripts/servidor/**"
       - "tests/servidor/**"
-      - ".github/workflows/validar-migracoes-auto.yml"
       - "tests/kubernetes/**"
       - "package.json"
       - "docs/auto-hospedagem.md"
@@ -107,7 +106,7 @@ jobs:
           node-version: 26.13.1
 
       - name: Verificar configuração e migrações sintéticas
-        run: node --test tests/servidor/ambiente-seguro.test.mjs tests/servidor/configuracao-segura.test.mjs tests/servidor/contexto-docker.test.mjs tests/servidor/migrar-incompleta.test.mjs tests/servidor/backup-compat.test.mjs tests/servidor/revisao-manual-atualizador.test.mjs
+        run: node --test tests/servidor/ambiente-seguro.test.mjs tests/servidor/configuracao-segura.test.mjs tests/servidor/contexto-docker.test.mjs tests/servidor/migrar-incompleta.test.mjs
 
       - name: Preparar imagens fixadas do ensaio Caddy
         run: |
@@ -156,6 +155,9 @@ jobs:
       - name: Validar workflows
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
 
+      - name: Ensaiar chart Kubernetes
+        run: bash tests/kubernetes/validar.sh
+
       - name: Instalar ferramentas dos ensaios
         run: |
           sudo apt-get update
@@ -167,9 +169,6 @@ jobs:
             sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
           sudo apt-get update
           sudo apt-get install -y postgresql-client-17
-
-      - name: Prova remota com rclone real
-        run: node --test tests/servidor/backup-compat.test.mjs
 
       - name: Sintaxe e ShellCheck
         run: |
@@ -185,26 +184,11 @@ jobs:
           node --test tests/servidor/rollback-fila.test.mjs
           bash tests/servidor/rollback-fila.sh
 
-      - name: Ensaio de atualização com dublês
-        run: bash tests/servidor/atualizacao.sh
-
-      - name: Testar a política e a evidência de migrações automáticas
-        run: node --test tests/servidor/{politica,evidencia,alvo}-migracoes-auto.test.mjs
-
-      - name: Ensaio de backup e restauração em Compose
-        run: bash tests/servidor/backup-restauracao.sh
-
       - name: Ensaio do desafio ACME no Nginx
         run: bash tests/servidor/nginx-acme.sh
 
-      - name: Ensaio de restauração por URL
-        run: bash tests/servidor/restauracao-url.sh
-
       - name: Ensaio de privilégios do schema de preview
         run: bash tests/servidor/privilegios-preview.sh
-
-      - name: Ensaio de atualização em Compose descartável
-        run: bash tests/servidor/atualizacao-integracao.sh
 
       - name: Derrubar contêineres remanescentes
         if: always()

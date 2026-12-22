@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceita em 2026-11-11. Implementação nas tarefas P4.2 a P4.9 do plano mestre. A decisão de agendamento foi substituída pela [ADR-099](099-agendamento-somente-em-cron.md). A cobertura atual é descrita no [guia de testes do instalador](../instalador.md#testes-em-docker).
+Aceita em 2026-11-11. Implementação nas tarefas P4.2 a P4.9 do plano mestre. A decisão de agendamento foi substituída pela [ADR-099](099-agendamento-somente-em-cron.md); os perfis `controlador`, `dropbox` e `completo` foram retirados e o perfil `simples` é o único vigente (ADR-100). A cobertura atual é descrita no [guia de testes do instalador](../instalador.md#testes-em-docker).
 
 ## Contexto
 
@@ -37,8 +37,8 @@ As decisões consolidadas D10 a D14 do plano fixam o desenho: bootstrap Bash e C
 - O perfil `simples` é o padrão. Os perfis `controlador`, `dropbox` e `completo` são opt-in e não podem ser obrigatórios.
 - O instalador orquestra os scripts existentes de Compose, identidade, backup, restauração, atualização e rotinas. Não reimplementa essas operações.
 - O perfil simples não depende de artefato do controlador. O controlador só é criado depois da adoção explícita.
-- A ordem das etapas é fixa por perfil. O perfil simples executa 16 etapas. O perfil Dropbox insere a etapa `dropbox` antes de `backup-inicial`. O perfil controlador pula o `agendador` e executa `controlador` depois de `firewall`. O perfil completo combina as duas alterações.
-- O perfil controlador exige `--operador-controlador` e instala as rotinas estáveis em cron. A readoção após troca de canal depende de revisão administrativa e segue o Procedimento de adoção e troca da agenda descrito em [controlador-manutencao.md](../controlador-manutencao.md); o instalador não arquiva prefixo nem cron antecipadamente.
+- A ordem das etapas é fixa por perfil. O perfil `simples` executa 16 etapas; os perfis Dropbox, controlador e completo foram retirados na limpeza do legado.
+- O perfil `simples` instala as rotinas em cron; o perfil controlador foi retirado na limpeza do legado e não há mais readoção administrativa.
 - O perfil Dropbox exige adoção, token, `rclone.conf` e destino iguais à pasta adotada. O upload continua no rclone, a verificação nativa fica no backup e as planilhas permanecem no caminho rclone.
 - A instalação é dividida em etapas com identificadores estáveis. Cada etapa tem limite de tempo, ações previstas, avisos e detalhes.
 

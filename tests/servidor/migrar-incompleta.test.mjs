@@ -187,10 +187,3 @@ test("registro revertido não impede reaplicação da migração", async () => {
   assert.ok(resultado.consultas.includes("select 123;"));
   assert.ok(resultado.consultas.some((q) => q.startsWith("insert into _prisma_migrations")));
 });
-
-test("modo manual sem envelope não usa o caminho legado nem abre conexão para escrever", async () => {
-  const resultado = await executar([], { MIGRACAO_MANUAL_PROTEGIDA: "true" });
-  assert.equal(resultado.status, 4, resultado.stdout);
-  assert.match(resultado.stderr, /Aprovação do lote ausente ou inválida/);
-  assert.deepEqual(resultado.consultas, []);
-});

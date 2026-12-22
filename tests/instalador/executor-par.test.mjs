@@ -3646,11 +3646,6 @@ describe("adoção explícita da manutenção", () => {
     fs.chmodSync(path.join(raiz, "etc"), 0o755);
     fs.appendFileSync(path.join(alvo.diretorioConfig, "ops.env"), `AGENDA_HABILITADA=${agenda}\n`);
     const scripts = path.join(alvo.diretorioCompose, "scripts/servidor");
-    escrever(
-      path.join(scripts, "backup-banco.sh"),
-      fs.readFileSync(path.join(RAIZ, "scripts/servidor/backup-banco.sh")),
-      0o755,
-    );
     const { deps, chamadas, identidade } = dublarAlvoAdotado(raiz, alvo);
     const rotas = caminhosExecutor(raiz, alvo);
     const cron = path.join(raiz, "etc/cron.d", `frequenciapp-${alvo.projeto}`);
@@ -4108,16 +4103,6 @@ describe("adoção explícita da manutenção", () => {
     assert.equal(resultado.codigo, 7, JSON.stringify(resultado.json?.erros));
     assert.match(resultado.json.erros[0].mensagem, /atualização em curso ou pendente/);
     assert.equal(fs.readFileSync(pendencia, "utf8"), "{}\n");
-    assert.equal(fs.existsSync(cron), false);
-    assert.equal(fs.existsSync(logrotate), false);
-  });
-
-  it("recusa o corte quando o produtor do checkout não reconhece o cron adotado", () => {
-    const { scripts, deps, cron, logrotate, args } = alvoComAgendador();
-    escrever(path.join(scripts, "backup-banco.sh"), "#!/bin/bash\nexit 73\n", 0o755);
-    const resultado = executarCli([...args, "--sim"], deps);
-    assert.equal(resultado.codigo, 7, JSON.stringify(resultado.json?.erros));
-    assert.match(resultado.json.erros[0].mensagem, /produtor legado.*cron final/i);
     assert.equal(fs.existsSync(cron), false);
     assert.equal(fs.existsSync(logrotate), false);
   });

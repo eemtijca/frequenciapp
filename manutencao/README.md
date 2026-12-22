@@ -5,8 +5,9 @@ Módulo próprio da manutenção mínima do FrequenciApp. Entrega o executor
 remota, restauração em banco scratch, leitura de situação, plano de atualização,
 preparo da imagem candidata, qualificação de migrações em banco descartável,
 aplicação manual e automática, conciliação de estado bloqueado e recuperação
-vinculada à transação. O produtor agendado em produção continua sendo o script
-legado até o corte único autorizado pelo mantenedor.
+vinculada à transação. O executor Go é o produtor canônico do backup agendado e
+da atualização; conjuntos históricos do produtor Bash têm apenas o procedimento
+manual de restauração em [restauração histórica](../docs/restauracao-legado.md).
 
 ## Compilar
 
@@ -916,10 +917,9 @@ O banco anterior nunca é descartado automaticamente. Depois de conferir a
 aplicação e o ledger, remova-o apenas por decisão administrativa registrada.
 Registre no relatório operacional o conjunto alvo, o `dados.conjunto` do
 backup novo do vivo (separado do alvo), o `dados.scratch`, os dois nomes de
-banco e OIDs, a transação quando houver e o resultado. O runbook legado do
-servidor (`baixar-backup.sh`, `restaurar.sh` e troca de nomes) vale somente
-para os conjuntos do produtor legado e está em
-[restauração do backup legado](../docs/restauracao-legado.md); não é
+banco e OIDs, a transação quando houver e o resultado. O procedimento manual de
+restauração histórica vale somente para os conjuntos do produtor legado e está
+em [restauração do backup legado](../docs/restauracao-legado.md); não é
 alternativa para conjuntos do formato novo com manifesto `.json`. Use
 `restaurar` apenas para conferir uma cópia em banco descartável.
 
@@ -976,10 +976,12 @@ automaticamente.
 
 ## Limites desta revisão
 
-- O produtor legado continua sendo o escritor agendado em produção; nada é
-  aplicado, migrado ou agendado na VPS por esta revisão.
-- A linha de `atualizar automatico` só entra no estágio `final` do instalador;
-  a instalação de transição e o `par-ativo` continuam sem ela.
+- O executor Go é o escritor agendado em produção; scripts Bash de backup legado
+  foram retirados do repositório, e conjuntos antigos seguem o procedimento
+  manual de restauração histórica.
+- A linha de `atualizar automatico` entra no estágio final do instalador e
+  começa desligada na configuração do par. O estágio `par-ativo` é restrito ao
+  laboratório e não agenda atualização.
 - Não há retenção automática de conjuntos nesta etapa.
 - A restauração em banco vivo e a troca de nomes não são automatizadas; o
   procedimento manual está em

@@ -159,7 +159,9 @@ function autoridadeExecutor(ctx) {
   }
   const uid = raiz === "/" ? 0 : process.geteuid();
   const info = exigirDiretorioCanonico(raiz, "A raiz da custódia do executor");
-  if (info.uid !== uid || info.mode & (raiz === "/" ? 0o022 : 0o077)) {
+  // A raiz real e a raiz sintética seguem a mesma regra: dono esperado e
+  // nenhuma escrita por grupo ou por terceiros.
+  if (info.uid !== uid || info.mode & 0o022) {
     throw erroExecutor(
       "A raiz da custódia do executor não é privada da conta esperada.",
       "Use uma raiz controlada pela conta que publica o par.",

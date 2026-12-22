@@ -1,7 +1,7 @@
 ---
 name: frequenciapp-manutencao
 description: Opera a CLI frequenciapp-manutencao para consultar o plano, preparar a imagem candidata, qualificar migrações, aplicar a atualização, acompanhar a automação e conciliar estado bloqueado no FrequenciApp. Use quando o pedido envolver atualização, canal release ou main, migrações, rollback, estado incerto ou recuperação.
-compatibility: Linux com Docker Engine, Docker Compose e Git. A aplicação, a automação e a conciliação estão publicadas na CLI; a produção continua no produtor legado até o corte único.
+compatibility: Linux com Docker Engine, Docker Compose e Git. A aplicação, a automação e a conciliação estão publicadas na CLI; o executor Go é o produtor canônico. Conjuntos históricos seguem a restauração manual em docs/restauracao-legado.md.
 metadata:
   versao: "4"
   estado: "ativa"
@@ -14,9 +14,10 @@ Esta skill orienta o agente a usar a CLI `frequenciapp-manutencao` para
 consultar o plano, preparar a imagem candidata, qualificar migrações, aplicar
 a atualização, observar a automação e conciliar um estado bloqueado. A
 interface completa está em [references/comandos.md](references/comandos.md) e
-em [manutencao/README.md](../../../manutencao/README.md). O produtor agendado
-em produção continua no caminho legado até o corte único autorizado pelo
-mantenedor.
+em [manutencao/README.md](../../../manutencao/README.md). O executor Go é o
+produtor canônico do cron final; a restauração de conjuntos históricos do
+produtor Bash está documentada como procedimento manual em
+`docs/restauracao-legado.md`.
 
 ## Ordem humana
 

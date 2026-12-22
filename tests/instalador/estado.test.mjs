@@ -52,11 +52,7 @@ describe("estado inicial e leitura", () => {
     assert.equal(estado.canal, "release");
     assert.equal(estado.tag, "v1.0.0");
     assert.equal(estado.instaladoEm, "2026-11-11T12:00:00Z");
-    assert.deepEqual(estado.controlador, {
-      adotado: false,
-      migradorSha256: null,
-      readocaoPendente: false,
-    });
+    assert.equal("controlador" in estado, false);
     assert.deepEqual(estado.backup, { ultimoRecibo: null, verificadoEm: null });
     assert.equal(estado.origem.diretorioFonte, "/opt/frequenciapp");
   });
@@ -67,6 +63,29 @@ describe("estado inicial e leitura", () => {
     assert.equal(resultado.presente, false);
     assert.equal(resultado.estado, null);
     assert.deepEqual(resultado.avisos, []);
+  });
+
+  it("lê e remove o campo inerte de controlador em estado anterior", () => {
+    const diretorio = temporario();
+    const caminho = path.join(diretorio, "var/lib/frequenciapp/instalacao.json");
+    const estado = estadoInicial({
+      configuracao: { perfil: "simples", canal: "release", tag: "v1.0.0" },
+      agora: "2026-11-11T12:00:00Z",
+    });
+    fs.mkdirSync(path.dirname(caminho), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(
+      caminho,
+      JSON.stringify({
+        ...estado,
+        controlador: { adotado: false, migradorSha256: null, readocaoPendente: false },
+      }),
+      { mode: 0o600 },
+    );
+    const lido = lerEstado({ caminho });
+    assert.equal(lido.presente, true);
+    assert.equal("controlador" in lido.estado, false);
+    gravarEstado(lido.estado, { caminho });
+    assert.equal("controlador" in JSON.parse(fs.readFileSync(caminho, "utf8")), false);
   });
 
   it("resolve o caminho dentro da raiz de teste", () => {

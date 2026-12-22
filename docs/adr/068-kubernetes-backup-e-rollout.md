@@ -2,7 +2,7 @@
 
 ## Estado
 
-Implementada para revisão.
+Implementada para revisão. O CronJob de backup do banco e o hook `backup-gate` foram retirados; restam o rollout por checksum, os volumes separados e o backup das planilhas.
 
 ## Contexto
 

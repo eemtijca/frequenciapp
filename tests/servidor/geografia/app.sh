@@ -10,7 +10,7 @@ ensaiar_app() (
   export APP_IMAGEM=frequenciapp:geo-qa POSTGRES_DB=frequencia POSTGRES_USER=frequencia
   export POSTGRES_PASSWORD=geografia-banco-sintetico ADMIN_EMAIL=geografia@escola.exemplo ADMIN_NOME='QA Geografia'
   export AGENDA_NOTIFICACOES=false AGENDA_PLANILHAS=false AGENDA_INDICADORES=false
-  export OSRM_URL='' NOMINATIM_URL='' MIGRAR_NA_PARTIDA=true MIGRACAO_AUTOMATICA=false
+  export OSRM_URL='' NOMINATIM_URL='' MIGRAR_NA_PARTIDA=true
   AUTH_SECRET=$(openssl rand -hex 32)
   GEO_QA_SENHA="Geografia1!$(openssl rand -hex 18)"
   ADMIN_SENHA=$GEO_QA_SENHA

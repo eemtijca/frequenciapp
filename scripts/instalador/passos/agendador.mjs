@@ -1,9 +1,9 @@
-// Gera o cron de transição do FrequenciApp ou a agenda do par em laboratório.
+// Gera o cron final do FrequenciApp ou a agenda de laboratório do par.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { normalizarHorarioCron } from "../../servidor/controlador/horario-cron.mjs";
-import { lerEstado, sincronizarDiretorio } from "../estado.mjs";
+import { normalizarHorarioCron } from "../horario-cron.mjs";
+import { sincronizarDiretorio } from "../estado.mjs";
 import {
   conferirRotinasLegadas,
   lerIdentidadeDaTravaLegada,
@@ -17,17 +17,14 @@ import {
   falha,
   garantirDiretorio,
   lerEnv,
-  PROJETO_PADRAO,
   sobRaiz,
 } from "./contexto.mjs";
 import { CAMINHO_CRON, iniciadorCron, metadadosCronValidos, observarCron } from "./cron-host.mjs";
 import {
   caminhosExecutor,
-  lerParAtivo,
   protegerRetiradaDoCronFinal,
   verificarExecutorAtivoBackup,
 } from "../manutencao-executor.mjs";
-import { erroValidacao } from "../json.mjs";
 import { rotinasPrevistas } from "./ambiente.mjs";
 import { AMBIENTE_DOCKER_PROXY } from "./docker.mjs";
 
@@ -134,9 +131,7 @@ export function lerFusoHost(ctx) {
   return { host, verificado: Boolean(host) };
 }
 
-// Fallbacks do instalar-rotinas.sh usados somente pela etapa agendador: a
-// observação do ambiente (CRON_FUSO_SISTEMA) continua sendo apenas a do
-// timedatectl, em lerFusoHost.
+// Observação do fuso usada pela etapa agendador, sem depender de scripts legados.
 function lerFusoAgendador(ctx) {
   const observado = String(process.env.CRON_FUSO_SISTEMA || "").trim();
   if (observado) return { host: observado, verificado: true };
@@ -221,8 +216,7 @@ function verificarCronAtivo(ctx, iniciador) {
   );
 }
 
-// Herdado do instalar-rotinas.sh: CRON_TZ só entra na linha quando o daemon
-// instalado declara suporte ao nome.
+// CRON_TZ só entra na linha quando o daemon instalado declara suporte ao nome.
 function validarZonaCronTz(ctx, zona) {
   try {
     if (zona.split("/").some((parte) => !/^[A-Za-z0-9_+-][A-Za-z0-9_.+-]*$/.test(parte)))
@@ -308,11 +302,10 @@ export function estagioCronDeclarado(ctx) {
   ];
   const bruto = candidatos.find((valor) => typeof valor === "string" && valor.trim()) ?? "";
   const valor = String(bruto).trim();
-  if (!valor || valor === "transicao") return "transicao";
+  if (!valor || valor === "final") return "final";
   if (valor === "par-ativo") return "par-ativo";
-  if (valor === "final") return "final";
   throw falha("E_VALIDACAO", "O estágio de cron declarado é inválido.", {
-    dica: "Use transicao, par-ativo ou final no estágio do cron.",
+    dica: "Use final no estágio do cron; par-ativo continua restrito ao laboratório.",
     documentacao: "docs/instalador.md#agendador",
   });
 }
@@ -383,72 +376,7 @@ export function estagioCronPublicado(ctx) {
   ) {
     return "par-ativo";
   }
-  return !ctx.adocao && cronFinalPersistido(ctx) ? "" : "transicao";
-}
-
-function cronFinalPersistido(
-  ctx,
-  caminho = sobRaiz(ctx.raiz, DIRETORIO_LOGROTATE),
-  logGo = sobRaiz(ctx.raiz, "/var/log/frequenciapp-atualizar.log"),
-) {
-  const estado = ctx.estado ?? ctx.estadoResultado?.estado;
-  if (
-    estado?.etapas?.some(
-      ({ id, detalhes }) => id === "agendador" && detalhes?.estagioCron === "final",
-    )
-  )
-    return true;
-  // O aplicar regrava a etapa como 'executando' antes da publicação. A rotação
-  // custodiada continua identificando o Go mesmo com o cron suspenso ou ausente.
-  const { bytes, info } = lerArquivoGerenciado(caminho);
-  return Boolean(
-    bytes &&
-    metadadosCronValidos(info, ctx.raiz) &&
-    bytes.toString("utf8").split("\n").includes(`${logGo} {`),
-  );
-}
-
-export function cronProtegidoParaBash(projeto, opsEnv, estadoDir, cronDestino, logrotateDestino) {
-  const ctx = { raiz: "/" };
-  const lerAgenda = (caminho) => {
-    const { bytes, info } = lerArquivoGerenciado(caminho);
-    return metadadosCronValidos(info, ctx.raiz) ? bytes : null;
-  };
-  const acionaExecutor = (bytes) =>
-    cronPublicaAtualizadorAutomatico(bytes) ||
-    linhasAtivasCron(bytes?.toString("utf8")).some(
-      (linha) => /frequenciapp-manutencao/.test(linha) && /\sbackup(?:\s|$)/.test(linha),
-    );
-  const padrao = lerAgenda(CAMINHO_CRON);
-  const projetoPadrao =
-    /^COMPOSE_PROJECT_NAME=([a-z0-9][a-z0-9_-]*)$/m.exec(padrao?.toString("utf8") ?? "")?.[1] ??
-    (opsEnv === "/etc/frequenciapp/ops.env" ? projeto : PROJETO_PADRAO);
-  const caminhoEstado = path.join(estadoDir, "instalacao.json");
-  const infoEstado = fs.lstatSync(caminhoEstado, { throwIfNoEntry: false });
-  const estado =
-    infoEstado?.isFile() && infoEstado.uid === 0 && (infoEstado.mode & 0o7777) === 0o600
-      ? lerEstado({ caminho: caminhoEstado }).estado
-      : null;
-  if (
-    acionaExecutor(lerAgenda(cronDestino)) ||
-    cronFinalPersistido({ ...ctx, estado }, logrotateDestino) ||
-    (projeto === projetoPadrao && (acionaExecutor(padrao) || cronFinalPersistido(ctx)))
-  ) {
-    return true;
-  }
-  if (!/^[a-z0-9][a-z0-9_-]{0,62}$/.test(projeto)) return false;
-  return (
-    acionaExecutor(lerAgenda(`${CAMINHO_CRON}-${projeto}`)) ||
-    cronFinalPersistido(
-      ctx,
-      `${DIRETORIO_LOGROTATE}-${projeto}`,
-      `/var/log/frequenciapp-${projeto}-atualizar.log`,
-    )
-  );
-}
-
-function retirandoCronFinal(ctx) {
-  return ["final", "par-ativo"].includes(estagioCronPublicado(ctx)) || cronFinalPersistido(ctx);
+  return "";
 }
 
 function validarPoliticaFinal(ctx, executor) {
@@ -496,72 +424,15 @@ function validarLogsPrevistos(ctx, rotinas) {
   }
 }
 
-function intencaoCronAnterior(etapas) {
-  const candidatos = etapas.filter(
-    (etapa) =>
-      (etapa?.id === "preflight" || etapa?.id === "agendador") &&
-      (etapa?.detalhes?.estagioCron === "final" || etapa?.detalhes?.estagioCron === "transicao"),
-  );
-  if (candidatos.length === 0) return "";
-  if (candidatos.length === 1) return candidatos[0].detalhes.estagioCron;
-  const instante = (etapa) => {
-    const valor = [etapa?.fim, etapa?.inicio].find(
-      (item) => typeof item === "string" && item.trim() !== "",
-    );
-    return valor ?? "";
-  };
-  const primeiro = candidatos[0];
-  const segundo = candidatos[1];
-  const tempoPrimeiro = instante(primeiro);
-  const tempoSegundo = instante(segundo);
-  if (tempoPrimeiro !== tempoSegundo) {
-    const milissegundosPrimeiro = Date.parse(tempoPrimeiro);
-    const milissegundosSegundo = Date.parse(tempoSegundo);
-    if (
-      Number.isFinite(milissegundosPrimeiro) &&
-      Number.isFinite(milissegundosSegundo) &&
-      milissegundosPrimeiro !== milissegundosSegundo
-    ) {
-      return milissegundosPrimeiro > milissegundosSegundo
-        ? primeiro.detalhes.estagioCron
-        : segundo.detalhes.estagioCron;
-    }
-    if (tempoPrimeiro > tempoSegundo) return primeiro.detalhes.estagioCron;
-    if (tempoSegundo > tempoPrimeiro) return segundo.detalhes.estagioCron;
-  }
-  // O preflight grava a escolha antes de o agendador substituir a publicação anterior.
-  return primeiro.id === "preflight" ? primeiro.detalhes.estagioCron : segundo.detalhes.estagioCron;
-}
-
 export function resolverRetomadaCron(ctx, inicio = 0) {
   const ordem = Array.isArray(ctx.ordemEtapas) ? ctx.ordemEtapas : [];
   const indiceAgendador = ordem.indexOf("agendador");
-  if (indiceAgendador < 0 || ["controlador", "completo"].includes(ctx.configuracao?.perfil)) {
+  if (indiceAgendador < 0) {
     return { inicio, somenteAgendador: false };
   }
-  const estado = ctx.estado ?? ctx.estadoResultado?.estado ?? null;
-  const etapas = Array.isArray(estado?.etapas) ? estado.etapas : [];
   const solicitado = estagioCronDeclarado(ctx);
   const explicito = estagioCronExplicito(ctx);
   const publicado = estagioCronPublicado(ctx);
-  const anterior = intencaoCronAnterior(etapas);
-  const trocaPendente =
-    (anterior === "final" && publicado !== "final") ||
-    (anterior === "transicao" && publicado === "final") ||
-    (publicado === "" && !ctx.adocao && cronFinalPersistido(ctx));
-  const agendadorEmAlcance = inicio <= indiceAgendador;
-  const envolveFinal = agendadorEmAlcance && (publicado === "final" || solicitado === "final");
-  const aConfirmar = trocaPendente ? anterior || "transicao" : envolveFinal ? "final" : "";
-  if (!explicito && aConfirmar) {
-    const acao = trocaPendente || publicado === "final" ? "repetir" : "informar";
-    throw erroValidacao(
-      `O agendador exige ${acao} --estagio-cron ${aConfirmar} antes de continuar.`,
-      {
-        dica: `Repita o comando com --estagio-cron ${aConfirmar}.`,
-        documentacao: "docs/instalador.md#agendador",
-      },
-    );
-  }
   if (explicito && solicitado !== publicado && inicio > indiceAgendador) {
     return { inicio: indiceAgendador, somenteAgendador: inicio >= ordem.length };
   }
@@ -571,10 +442,12 @@ export function resolverRetomadaCron(ctx, inicio = 0) {
 function retomandoBackupInicialComExecutor(ctx) {
   const estado = ctx.estado ?? ctx.estadoResultado?.estado;
   const anterior = estado?.etapas?.find(({ id }) => id === "preflight");
+  const backup = estado?.etapas?.find(({ id }) => id === "backup-inicial");
   return (
     anterior?.estado === "concluida" &&
     anterior.detalhes?.estagioCron === "final" &&
-    anterior.detalhes.backupInicialExecutor === true
+    anterior.detalhes.backupInicialExecutor === true &&
+    backup?.estado !== "concluida"
   );
 }
 
@@ -609,13 +482,13 @@ export function inventarioLimpoParaPrimeiroBackup(ctx, volumes = []) {
 }
 
 function permiteBackupInicialComExecutor(ctx, estagio, inicio) {
-  if (estagio !== "final" || ctx.configuracao.perfil !== "simples" || !estagioCronExplicito(ctx)) {
+  if (estagio !== "final" || ctx.configuracao.perfil !== "simples") {
     return false;
   }
-  const estado = ctx.estado ?? ctx.estadoResultado?.estado ?? null;
   if (retomandoBackupInicialComExecutor(ctx)) {
     return true;
   }
+  const estado = ctx.estado ?? ctx.estadoResultado?.estado ?? null;
   const { caminhos } = ctx;
   const checkout = fs.lstatSync(caminhos.appDir, { throwIfNoEntry: false });
   // Um clone regular não é evidência de instalação. Os registros e o Engine são.
@@ -676,54 +549,18 @@ export function validarPreflightAgendador(ctx, opcoes = {}) {
   ) {
     const executor = verificarExecutorAtivoBackup(ctx, { exigirAutomatico: true });
     validarPoliticaFinal(ctx, executor);
-  } else if (estagio === "transicao" && retirandoCronFinal(ctx)) {
-    conferirRotinasLegadas(ctx, { volta: true });
-    protegerRetiradaDoCronFinal(ctx, (verificarTravaGo) => {
-      conferirParDaVolta(ctx, ambiente);
-      verificarTravaGo();
-    });
-    ctx.retirandoCronFinal = true;
   }
 }
 
-function ambienteVaiExecutarNoAplicar(ctx, inicio) {
-  const ordem = Array.isArray(ctx.ordemEtapas) ? ctx.ordemEtapas : [];
-  const indiceAmbiente = ordem.indexOf("ambiente");
-  return indiceAmbiente >= 0 && inicio <= indiceAmbiente;
-}
-
-export function validarCompatibilidadeEtapas(ctx, inicio = 0) {
+export function validarCompatibilidadeEtapas(ctx, _inicio = 0) {
+  const estado = ctx.estado ?? ctx.estadoResultado?.estado ?? null;
+  const anterior = estado?.etapas?.find(({ id }) => id === "preflight");
   if (
-    ctx.backupInicialExecutor ||
-    (ctx.configuracao.perfil === "simples" &&
-      estagioCronDeclarado(ctx) === "final" &&
-      retomandoBackupInicialComExecutor(ctx))
+    estagioCronDeclarado(ctx) === "final" &&
+    anterior?.estado === "concluida" &&
+    anterior.detalhes?.backupInicialExecutor === true
   ) {
     ctx.backupInicialExecutor = true;
-    return;
-  }
-  const ordem = Array.isArray(ctx.ordemEtapas) ? ctx.ordemEtapas : [];
-  const indiceBackup = ordem.indexOf("backup-inicial");
-  if (indiceBackup < 0) return;
-  const estado = ctx.estado ?? ctx.estadoResultado?.estado ?? null;
-  const backupAnterior = estado?.etapas?.find((item) => item.id === "backup-inicial");
-  const executa = !ctx.naoIniciar && inicio <= indiceBackup;
-  const revalida =
-    inicio > indiceBackup &&
-    backupAnterior?.estado === "concluida" &&
-    Boolean(estado?.backup?.verificadoEm || backupAnterior.detalhes?.backup === true);
-  if (!executa && !revalida) return;
-  const diretorios = new Set([ctx.caminhos.estadoDir]);
-  if (!ambienteVaiExecutarNoAplicar(ctx, inicio)) {
-    // O produtor/verificador em Bash carrega os env-files e pode usar outro ESTADO_DIR.
-    diretorios.add(estadoDirEfetivo(ctx, ambienteDosArquivos(ctx)));
-  }
-  for (const diretorio of diretorios) {
-    if (formatoBackupNoDiretorio(diretorio) !== "go") continue;
-    throw falha("E_BACKUP", "O backup inicial legado não aceita o formato Go e não tem fallback.", {
-      dica: "Use o executor ativo para o formato Go, sem alterar o marcador.",
-      documentacao: "docs/instalador.md#backup",
-    });
   }
 }
 
@@ -805,11 +642,8 @@ function diretorioLaboratorio(ctx, caminho) {
 }
 
 function validarEstagioLaboratorio(ctx) {
-  if (
-    !["simples", "dropbox"].includes(ctx.configuracao.perfil) ||
-    ctx.estado?.controlador?.adotado
-  ) {
-    throw falhaPublicacao("O estágio par-ativo não é compatível com este perfil ou controlador.");
+  if (ctx.configuracao.perfil !== "simples") {
+    throw falhaPublicacao("O estágio par-ativo não é compatível com este perfil.");
   }
   validarRaizLaboratorio(ctx);
   const cron = sobRaiz(ctx.raiz, CAMINHO_CRON);
@@ -831,13 +665,6 @@ function validarEstagioLaboratorio(ctx) {
     if (info && !info.isFile()) {
       throw falhaPublicacao("Um arquivo de ambiente do laboratório não é regular.");
     }
-  }
-  const controlador = sobRaiz(ctx.raiz, "/opt/frequenciapp-controlador");
-  if (
-    diretorioLaboratorio(ctx, controlador) &&
-    fs.lstatSync(path.join(controlador, "perfil.json"), { throwIfNoEntry: false })
-  ) {
-    throw falhaPublicacao("O estágio par-ativo não é compatível com um controlador adotado.");
   }
 }
 
@@ -932,19 +759,14 @@ function rotinasAtivas(ctx, ambiente, estagio, seletores = null) {
     incluir("@LINHA_AGENDA@", "agenda", "AGENDA_HORARIO", "agenda.sh", "agenda.log");
   }
   if ((ambiente.BACKUP_HABILITADO ?? "true") === "true") {
-    if (estagio === "par-ativo" || estagio === "final") {
-      const executor = caminhosExecutor(ctx.raiz, ctx.adocao);
-      incluir("@LINHA_BACKUP@", "backup-banco", "BACKUP_HORARIO", null, null, {
-        tipo: "executor",
-        scriptAbsoluto: executor.atualBinario,
-        logAbsoluto: sobRaiz(ctx.raiz, `/var/log/${prefixoLogExecutor}-backup.log`),
-        usuario: "root",
-        argumentos: " backup",
-      });
-    } else {
-      // Na transição o produtor do banco ainda é o script já existente.
-      incluir("@LINHA_BACKUP@", "backup-banco", "BACKUP_HORARIO", "backup-banco.sh", "backup.log");
-    }
+    const executor = caminhosExecutor(ctx.raiz, ctx.adocao);
+    incluir("@LINHA_BACKUP@", "backup-banco", "BACKUP_HORARIO", null, null, {
+      tipo: "executor",
+      scriptAbsoluto: executor.atualBinario,
+      logAbsoluto: sobRaiz(ctx.raiz, `/var/log/${prefixoLogExecutor}-backup.log`),
+      usuario: "root",
+      argumentos: " backup",
+    });
   }
   if (estagio === "final") {
     const executor = caminhosExecutor(ctx.raiz, ctx.adocao);
@@ -1384,7 +1206,7 @@ function caminhoCronGerenciado(ctx) {
   return ctx.caminhos.cronFrequenciapp ?? sobRaiz(ctx.raiz, CAMINHO_CRON);
 }
 
-export function verificarPrecondicoesDaTroca(ctx, estagio = "transicao", opcoes = {}) {
+export function verificarPrecondicoesDaTroca(ctx, estagio = "final", _opcoes = {}) {
   const legada = UNIDADES_LEGADAS.find((nome) =>
     fs.lstatSync(sobRaiz(ctx.raiz, path.join(DIRETORIO_UNIDADES, nome)), { throwIfNoEntry: false }),
   );
@@ -1401,26 +1223,12 @@ export function verificarPrecondicoesDaTroca(ctx, estagio = "transicao", opcoes 
 
   const ambiente = ambienteDosArquivos(ctx);
   const estadoEfetivo = estadoDirEfetivo(ctx, ambiente);
-  const estadoCronTransicao = opcoes.ambienteVaiExecutar ? ctx.caminhos.estadoDir : estadoEfetivo;
   if (estagio === "par-ativo") {
     const informado = ambiente.ESTADO_DIR ?? estadoEfetivo;
     if (informado !== estadoEfetivo) {
       throw falhaPublicacao("O ESTADO_DIR precisa apontar para a raiz de laboratório.");
     }
     diretorioLaboratorio(ctx, estadoEfetivo);
-  } else if (
-    estagio === "transicao" &&
-    (ambiente.BACKUP_HABILITADO ?? "true") === "true" &&
-    formatoBackupNoDiretorio(estadoCronTransicao) === "go"
-  ) {
-    throw falha(
-      "E_VALIDACAO",
-      "O formato de backup configurado é go; o cron de transição agenda o produtor legado, que recusa esse formato.",
-      {
-        dica: "Preserve o marcador, use o executor configurado e não substitua a agenda se a situação for inconclusiva. A agenda anterior foi preservada.",
-        documentacao: "docs/instalador.md#agendador",
-      },
-    );
   }
   for (const dir of new Set([ctx.caminhos.estadoDir, estadoEfetivo])) {
     for (const nome of ["atualizacao-em-andamento.json", "atualizacao-manual-pendente.json"]) {
@@ -1435,19 +1243,6 @@ export function verificarPrecondicoesDaTroca(ctx, estagio = "transicao", opcoes 
 
   const caminhoCron = caminhoCronGerenciado(ctx);
   validarDiretorioGerenciado(path.dirname(caminhoCron));
-  const { bytes } = lerArquivoGerenciado(caminhoCron);
-  const atualizacaoAgendada = (bytes?.toString("utf8") ?? "").split("\n").some((linha) => {
-    const comando = linha.trim();
-    if (!comando || comando.startsWith("#") || /^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(comando))
-      return false;
-    return /(?:^|[\s/"'])atualizar\.sh(?:[\s"']|$)/.test(comando);
-  });
-  if (atualizacaoAgendada) {
-    throw falha("E_VALIDACAO", "O gatilho legado de atualização ainda está armado.", {
-      dica: "Na janela autorizada, desarme a atualização agendada e confirme o término de qualquer atualização já iniciada antes de instalar.",
-      documentacao: "docs/instalador.md#agendador",
-    });
-  }
   return ambiente;
 }
 
@@ -1488,22 +1283,7 @@ function conferirCorte(ctx, cron) {
   const pai = validarDiretorioDeLog(ctx, path.dirname(pasta));
   if (!info || !(info.mode & 0o001) || !pai || !(pai.mode & 0o001)) {
     throw falhaPublicacao(
-      "O diretório da agenda final precisa ser protegido e acessível à conta legada.",
-    );
-  }
-  // Um checkout anterior não trava a invocação manual ao ver a agenda nova.
-  const relativo = "scripts/servidor/backup-banco.sh";
-  const referencia = fs.readFileSync(path.join(RAIZ_MODELOS, relativo));
-  const arquivo = path.join(ctx.caminhos.appDir, relativo);
-  const produtor = fs.lstatSync(arquivo, { throwIfNoEntry: false });
-  if (
-    !produtor?.isFile() ||
-    produtor.size !== referencia.length ||
-    fs.realpathSync(arquivo) !== arquivo ||
-    !fs.readFileSync(arquivo).equals(referencia)
-  ) {
-    throw falhaPublicacao(
-      "O produtor legado do checkout não corresponde à revisão que reconhece o cron final; atualize o checkout antes de publicar a agenda.",
+      "O diretório da agenda final precisa ser protegido e acessível à conta agendada.",
     );
   }
 }
@@ -1719,6 +1499,72 @@ function conferirLogrotate(ctx, rotinas) {
   return { caminho, conteudo };
 }
 
+function autoridadeTravaLegada(ctx, ambiente, uid) {
+  const { caminhos } = ctx;
+  const literal = ambiente.SERVIDOR_LOCK_DIR ?? sobRaiz(ctx.raiz, "/var/lock/frequenciapp");
+  let lockDir;
+  try {
+    if (!path.isAbsolute(literal) || path.resolve(literal) !== literal) throw new Error();
+    lockDir = fs.realpathSync(literal);
+    const relativo = path.relative(ctx.raiz, lockDir);
+    if (
+      !relativo ||
+      relativo === ".." ||
+      relativo.startsWith("../") ||
+      fs.realpathSync(caminhos.lockDir) !== lockDir ||
+      (ambiente.SERVIDOR_IDENTIDADE_ARQUIVO || caminhos.identidade) !== caminhos.identidade ||
+      (ambiente.COMPOSE_PROJECT_NAME ?? caminhos.projetoCompose) !== caminhos.projetoCompose
+    )
+      throw new Error();
+  } catch {
+    throw falhaPublicacao("A autoridade da trava legada diverge do produtor deste projeto.");
+  }
+  return {
+    lockDir,
+    ...lerIdentidadeDaTravaLegada(caminhos.identidade, caminhos.projetoCompose, uid),
+  };
+}
+
+function publicarFinalComLegado(
+  ctx,
+  caminhoCron,
+  anteriorCron,
+  conteudoCron,
+  linhaTz,
+  ambiente,
+  formato,
+  publicar,
+) {
+  if (Buffer.byteLength(conteudoCron) > 1024 * 1024) {
+    throw falhaPublicacao("A agenda final excede o limite de leitura do produtor legado.");
+  }
+  const { uid } = identidadeServico(ctx);
+  const autoridade = autoridadeTravaLegada(ctx, ambiente, uid);
+  const estadoDir = estadoDirEfetivo(ctx, ambiente);
+  return sobTravaLegada(
+    { ...ctx, caminhos: { ...ctx.caminhos, lockDir: autoridade.lockDir } },
+    (verificarTravaLegada) => {
+      conferirRotinasLegadas(ctx, { finalPadrao: true });
+      const atual = verificarPrecondicoesDaTroca(ctx, "final");
+      const rotinas = rotinasAtivas(ctx, atual, "final");
+      const { bytes } = lerArquivoGerenciado(caminhoCron);
+      if (
+        JSON.stringify(autoridadeTravaLegada(ctx, atual, uid)) !== JSON.stringify(autoridade) ||
+        estadoDirEfetivo(ctx, atual) !== estadoDir ||
+        formatoBackupNoDiretorio(estadoDir) !== formato ||
+        renderizarCron(ctx, atual, linhaTz, rotinas) !== conteudoCron ||
+        !(bytes?.equals(anteriorCron ?? Buffer.alloc(0)) ?? !anteriorCron)
+      ) {
+        throw falhaPublicacao("O alvo ou a agenda mudou durante a preparação do cron final.");
+      }
+      conferirCorte(ctx, caminhoCron);
+      verificarTravaLegada();
+      return publicar();
+    },
+    autoridade,
+  );
+}
+
 function publicarCron(ctx, caminhoCron, anteriorCron, conteudoCron, rotinas, volta = false) {
   const logrotate = conferirLogrotate(ctx, rotinas);
   if (anteriorCron && !anteriorCron.equals(Buffer.from(conteudoCron))) {
@@ -1766,144 +1612,9 @@ function publicarCron(ctx, caminhoCron, anteriorCron, conteudoCron, rotinas, vol
   return { alterouCron, alterouLogrotate: volta ? gravarLogrotate() : alterouLogrotate };
 }
 
-function conferirParDaVolta(ctx, ambiente) {
-  const cfg = lerParAtivo(ctx)?.configuracao;
-  const { projetoCompose, appDir, configDir, appEnv, opsEnv, identidade } = ctx.caminhos;
-  if (
-    !cfg ||
-    cfg.projeto !== projetoCompose ||
-    cfg.diretorioCompose !== appDir ||
-    cfg.arquivoEnvCompose !== appEnv ||
-    cfg.arquivoEnvOperacao !== opsEnv ||
-    (ambiente.COMPOSE_PROJECT_NAME ?? projetoCompose) !== projetoCompose ||
-    (ambiente.COMPOSE_DIR || ambiente.APP_DIR || appDir) !== appDir ||
-    (ambiente.SERVIDOR_CONFIG_DIR ?? configDir) !== configDir ||
-    (ambiente.SERVIDOR_IDENTIDADE_ARQUIVO || identidade) !== identidade ||
-    (ambiente.BACKUP_MODO || "compose") !== "compose" ||
-    (ambiente.SERVIDOR_SERVICO_DB ?? "db") !== cfg.servicoBanco ||
-    (ambiente.POSTGRES_DB || "frequencia") !== cfg.nomeBanco ||
-    (ambiente.DOCKER_HOST || "unix:///var/run/docker.sock") !== "unix:///var/run/docker.sock" ||
-    (ambiente.DOCKER_CONTEXT || "default") !== "default" ||
-    ambiente.DOCKER_CONFIG
-  )
-    throw falhaPublicacao(
-      "O par ativo e o produtor legado não correspondem ao mesmo alvo Compose.",
-    );
-  if (cfg.atualizacao?.habilitada !== false || cfg.atualizacao?.permitirMigracoes !== false)
-    throw falhaPublicacao(
-      "Desative a atualização e as migrações no par do executor antes da volta.",
-    );
-}
-
-function autoridadeTravaLegada(ctx, ambiente, uid) {
-  const { caminhos } = ctx;
-  const literal = ambiente.SERVIDOR_LOCK_DIR ?? sobRaiz(ctx.raiz, "/var/lock/frequenciapp");
-  let lockDir;
-  try {
-    if (!path.isAbsolute(literal) || path.resolve(literal) !== literal) throw new Error();
-    lockDir = fs.realpathSync(literal);
-    const relativo = path.relative(ctx.raiz, lockDir);
-    if (
-      !relativo ||
-      relativo === ".." ||
-      relativo.startsWith("../") ||
-      fs.realpathSync(caminhos.lockDir) !== lockDir ||
-      (ambiente.SERVIDOR_IDENTIDADE_ARQUIVO || caminhos.identidade) !== caminhos.identidade ||
-      (ambiente.COMPOSE_PROJECT_NAME ?? caminhos.projetoCompose) !== caminhos.projetoCompose
-    )
-      throw new Error();
-  } catch {
-    throw falhaPublicacao("A autoridade da trava legada diverge do produtor deste projeto.");
-  }
-  return {
-    lockDir,
-    ...lerIdentidadeDaTravaLegada(caminhos.identidade, caminhos.projetoCompose, uid),
-  };
-}
-
-function publicarVolta(ctx, caminhoCron, anteriorCron, conteudoCron, rotinas, linhaTz, ambiente) {
-  const { uid } = identidadeServico(ctx);
-  const autoridade = autoridadeTravaLegada(ctx, ambiente, uid);
-  return sobTravaLegada(
-    { ...ctx, caminhos: { ...ctx.caminhos, lockDir: autoridade.lockDir } },
-    (verificarTravaLegada) =>
-      protegerRetiradaDoCronFinal(ctx, (verificarTravaGo) => {
-        conferirRotinasLegadas(ctx, { volta: true });
-        const atual = verificarPrecondicoesDaTroca(ctx, "transicao");
-        conferirParDaVolta(ctx, atual);
-        const rotinasAtuais = rotinasAtivas(ctx, atual, "transicao");
-        const { bytes } = lerArquivoGerenciado(caminhoCron);
-        if (
-          JSON.stringify(autoridadeTravaLegada(ctx, atual, uid)) !== JSON.stringify(autoridade) ||
-          renderizarCron(ctx, atual, linhaTz, rotinasAtuais) !== conteudoCron ||
-          !(bytes?.equals(anteriorCron ?? Buffer.alloc(0)) ?? !anteriorCron)
-        )
-          throw falhaPublicacao("O alvo ou a agenda mudou durante a preparação da volta.");
-        verificarTravaLegada();
-        verificarTravaGo();
-        return publicarCron(ctx, caminhoCron, bytes, conteudoCron, rotinas, true);
-      }),
-    autoridade,
-  );
-}
-
-function publicarFinalComLegado(
-  ctx,
-  caminhoCron,
-  anteriorCron,
-  conteudoCron,
-  linhaTz,
-  ambiente,
-  formato,
-  publicar,
-) {
-  if (Buffer.byteLength(conteudoCron) > 1024 * 1024) {
-    throw falhaPublicacao("A agenda final excede o limite de leitura do produtor legado.");
-  }
-  const { uid } = identidadeServico(ctx);
-  const autoridade = autoridadeTravaLegada(ctx, ambiente, uid);
-  const estadoDir = estadoDirEfetivo(ctx, ambiente);
-  return sobTravaLegada(
-    { ...ctx, caminhos: { ...ctx.caminhos, lockDir: autoridade.lockDir } },
-    (verificarTravaLegada) => {
-      conferirRotinasLegadas(ctx, { finalPadrao: true });
-      const atual = verificarPrecondicoesDaTroca(ctx, "final");
-      const rotinas = rotinasAtivas(ctx, atual, "final");
-      const { bytes } = lerArquivoGerenciado(caminhoCron);
-      if (
-        JSON.stringify(autoridadeTravaLegada(ctx, atual, uid)) !== JSON.stringify(autoridade) ||
-        estadoDirEfetivo(ctx, atual) !== estadoDir ||
-        formatoBackupNoDiretorio(estadoDir) !== formato ||
-        renderizarCron(ctx, atual, linhaTz, rotinas) !== conteudoCron ||
-        !(bytes?.equals(anteriorCron ?? Buffer.alloc(0)) ?? !anteriorCron)
-      ) {
-        throw falhaPublicacao("O alvo ou a agenda mudou durante a preparação do cron final.");
-      }
-      conferirCorte(ctx, caminhoCron);
-      verificarTravaLegada();
-      return publicar();
-    },
-    autoridade,
-  );
-}
-
 export function executar(ctx) {
   const estagio = estagioCronDeclarado(ctx);
   if (estagio === "par-ativo") validarEstagioLaboratorio(ctx);
-  if (["controlador", "completo"].includes(ctx.configuracao.perfil)) {
-    return {
-      estado: "pulada",
-      acoes: [acao("As rotinas do controlador são instaladas na etapa controlador", null, false)],
-      avisos: [
-        avisoEtapa(
-          "A_AGENDADOR_CONTROLADOR",
-          "O perfil com controlador usa as entradas estáveis em cron.",
-          "docs/controlador-manutencao.md#rotinas-estáveis",
-        ),
-      ],
-      detalhes: { semMudancas: true, agendador: "cron" },
-    };
-  }
   if (ctx.configuracao?.agendador !== undefined) throw erroAgendadorRemovido();
   const ambiente = verificarPrecondicoesDaTroca(ctx, estagio);
   validarCron(ctx);
@@ -1912,23 +1623,10 @@ export function executar(ctx) {
   const linhaTz = linhaCronTz(ctx, ambiente, iniciador, observacao);
   const fuso = conferirFuso(ctx, ambiente, Boolean(linhaTz));
   const avisos = [...fuso.avisos];
-  if (ctx.configuracao.habilitarAtualizacoes && estagio !== "final") {
-    avisos.push(
-      avisoEtapa(
-        "A_ATUALIZACAO_ADIADA",
-        "A atualização automática agendada entra em etapa posterior e não é instalada por este estágio.",
-        "docs/instalador.md#agendador",
-      ),
-    );
-  }
-
   const caminhoCron = caminhoCronGerenciado(ctx);
   if (ctx.adocao) conferirCorte(ctx, caminhoCron);
   const rotinas = rotinasAtivas(ctx, ambiente, estagio);
   const conteudoCron = renderizarCron(ctx, ambiente, linhaTz, rotinas);
-  if (ctx.adocao && Buffer.byteLength(conteudoCron) > 1024 * 1024) {
-    throw falhaPublicacao("A agenda adotada excede o limite de leitura do produtor legado.");
-  }
   const executor = validarDestino(ctx, conteudoCron, rotinas, estagio);
   validarDiretorioGerenciado(path.dirname(caminhoCron));
   const { bytes: anteriorCron, info: infoAnterior } = lerArquivoGerenciado(caminhoCron);
@@ -2006,17 +1704,13 @@ export function executar(ctx) {
           formatoFinalPadrao,
           publicar,
         )
-      : estagio === "transicao" && (ctx.retirandoCronFinal || retirandoCronFinal(ctx))
-        ? publicarVolta(ctx, caminhoCron, anteriorCron, conteudoCron, rotinas, linhaTz, ambiente)
-        : publicar();
+      : publicar();
   const alterou = alterouCron || alterouLogrotate;
   const acoes = [
     acao(
       estagio === "final"
         ? "Instala as rotinas do FrequenciApp no cron final com o executor"
-        : estagio === "par-ativo"
-          ? "Instala as rotinas do FrequenciApp no cron com o backup do executor"
-          : "Instala as rotinas do FrequenciApp no cron de transição",
+        : "Instala as rotinas do FrequenciApp no cron com o backup do executor",
       null,
       alterouCron,
     ),
@@ -2036,7 +1730,7 @@ export function executar(ctx) {
       semMudancas: !alterou,
       agendador: "cron",
       estagio,
-      backup: estagio === "transicao" ? "legado" : "executor",
+      backup: "executor",
       executor: executor
         ? {
             diretorio: executor.diretorio,

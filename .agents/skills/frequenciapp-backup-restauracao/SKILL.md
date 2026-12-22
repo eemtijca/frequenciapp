@@ -1,7 +1,7 @@
 ---
 name: frequenciapp-backup-restauracao
 description: Opera a CLI frequenciapp-manutencao para backup, verificação e restauração em banco scratch no FrequenciApp. Use quando o pedido envolver criar ou conferir um conjunto de backup, confirmar uma cópia remota ou restaurar uma cópia descartável.
-compatibility: Linux com Docker Compose, rclone e age ou gpg. A CLI nova está publicada; o produtor agendado em produção continua no caminho legado até o corte único.
+compatibility: Linux com Docker Compose, rclone e age ou gpg. A CLI é o produtor canônico; conjuntos históricos seguem o procedimento manual em docs/restauracao-legado.md.
 metadata:
   versao: "4"
   estado: "ativa"
@@ -12,9 +12,10 @@ metadata:
 
 Esta skill orienta o agente a usar a CLI `frequenciapp-manutencao` do módulo
 `manutencao/`. A interface completa está em
-[manutencao/README.md](../../../manutencao/README.md). A CLI ainda não substitui
-o produtor agendado em produção, que continua no caminho legado até o corte
-único autorizado pelo mantenedor.
+[manutencao/README.md](../../../manutencao/README.md). O executor Go é o
+produtor canônico do backup agendado e da restauração em banco scratch; os
+conjuntos históricos do produtor Bash têm apenas o procedimento manual de
+[restauração histórica](../../../docs/restauracao-legado.md).
 
 ## Ordem humana
 

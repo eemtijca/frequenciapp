@@ -5,7 +5,7 @@ banco scratch, situação, validação de configuração, o plano de atualizaç�
 preparo, qualificação de migrações, aplicação manual e automática, conciliação
 de estado bloqueado e recuperação vinculada à transação. A interface e os
 códigos abaixo são o contrato estável para agentes e automações. O produtor
-agendado em produção continua no caminho legado até o corte único.
+agendado em produção é o executor Go; conjuntos históricos seguem o procedimento manual de restauração em docs/restauracao-legado.md.
 
 ## Envelope de máquina
 

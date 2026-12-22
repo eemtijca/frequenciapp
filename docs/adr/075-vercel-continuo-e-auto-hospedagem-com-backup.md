@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceita em 2026-11-11. Substituída pela ADR-098 em 2026-12-07.
+Aceita em 2026-11-11. Substituída pela ADR-098 em 2026-12-07. O backup obrigatório e o gate descritos para a auto-hospedagem foram posteriormente substituídos pela CLI `frequenciapp-manutencao` (ADRs 100 e 101) e o hook Kubernetes saiu do chart.
 
 ## Contexto
 
@@ -10,7 +10,7 @@ O fluxo da Vercel herdou o atestado `IMPLANTACAO_ATESTADO` da auto-hospedagem. E
 
 Na prática, o environment `release` recusava a `main`, o atestado impedia o disparo automático e o auto-deploy nativo da Vercel publicava o código sem aplicar a migração. A `l07_outbox_escolar_e_conferencia` ficou pendente e o salvamento da chamada passou a falhar na tabela `intencoes_envio_escolar`.
 
-A auto-hospedagem já tem portão próprio: `scripts/servidor/atualizar.sh` executa backup obrigatório antes da atualização e exige confirmação para aplicar migrações. O chart Kubernetes mantém o hook `backup-gate` antes do upgrade.
+Na época, a auto-hospedagem tinha portão próprio em `scripts/servidor/atualizar.sh` e o chart Kubernetes mantinha o hook `backup-gate` antes do upgrade; ambos foram retirados depois.
 
 ## Decisão
 
@@ -18,7 +18,7 @@ A auto-hospedagem já tem portão próprio: `scripts/servidor/atualizar.sh` exec
 - A Vercel não usa `IMPLANTACAO_ATESTADO` nem exige backup e recuperação manuais. A sequência valida, constrói, migra, publica sem domínio, promove e confere a saúde por SHA.
 - O auto-deploy nativo da `main` fica desligado em `vercel.json` com `git.deploymentEnabled.main=false` e também no painel da Vercel. Previews de outros branches continuam.
 - O build da Vercel recebe valores descartáveis para as variáveis de runtime, porque o `vercel pull` não devolve os segredos do projeto. A Vercel injeta os valores reais na execução e nenhum segredo é copiado para o runner.
-- A auto-hospedagem mantém o backup obrigatório, a confirmação de migração e o rollback verificado em `scripts/servidor/atualizar.sh`. O Kubernetes mantém o hook `backup-gate`.
+- A auto-hospedagem exigia backup obrigatório, confirmação de migração e verificação de rollback; hoje isso pertence ao journal e à qualificação da CLI `frequenciapp-manutencao`. O chart Kubernetes não fornece backup nem gate de upgrade do banco.
 - O atestado de backup e recuperação não é transferido para a Vercel. A recuperação da Vercel depende do backup e da restauração da plataforma.
 - O `migracoes.yml` continua como entrada manual que delega a sequência inteira, sem um segundo caminho de migração.
 

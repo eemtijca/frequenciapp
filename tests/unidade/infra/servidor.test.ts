@@ -90,25 +90,20 @@ describe("servidor auto-hospedado", () => {
     }
   });
 
-  it("mantém backup com Compose, URL, GPG, age e retenção mínima", async () => {
-    const backup = await ler("scripts/servidor/backup-banco.sh");
+  it("mantém a imagem do backup das planilhas com rclone e o módulo próprio", async () => {
     const imagem = await ler("infra/servidor/backup/Dockerfile");
+    const interno = await ler("backup-planilhas/interno.sh");
 
-    expect(backup).toContain("BACKUP_MODO");
-    expect(backup).toContain("compose | url");
-    expect(backup).toContain("BACKUP_CRIPTOGRAFIA");
-    expect(backup).toContain("gpg | age");
-    expect(backup).toContain("pg_restore -l");
-    expect(backup).toContain("sha256sum");
-    expect(backup).toContain("rclone_limpo copy");
-    expect(backup).toContain("BACKUP_RETER_MINIMO");
-    expect(backup).toContain("BACKUP_RETER_REMOTO");
-    expect(backup).toContain("--verificar");
-    expect(backup).toContain("gerar_dump_cifrado");
-    expect(backup).toContain("hashes[$nome]");
-    expect(imagem).toContain("postgresql-client-17");
+    expect(imagem).toContain("ARG APP_IMAGEM=");
     expect(imagem).toContain("rclone");
-    expect(imagem).toContain("age");
+    expect(imagem).toContain("COPY backup-planilhas/");
+    expect(imagem).toContain('ENTRYPOINT ["/bin/bash", "backup-planilhas/interno.sh"]');
+    expect(imagem).not.toContain("BACKUP_MODO");
+    expect(imagem).not.toContain("postgresql-client-17");
+    expect(interno).toContain("backup-planilhas/backup-externo.mjs");
+    expect(interno).toContain("--immutable");
+    expect(interno).toContain("sha256sum");
+    expect(interno).toContain("BACKUP_PLANILHAS_LOCAL");
   });
 
   it("monta e confere a instalação antes das rotinas", async () => {
@@ -121,42 +116,36 @@ describe("servidor auto-hospedado", () => {
     expect(comum).toContain("--project-directory");
   });
 
-  it("mantém atualização com worktree, backup obrigatório, migração e rollback", async () => {
-    const atualizar = await ler("scripts/servidor/atualizar.sh");
+  it("mantém o executor Go como caminho de atualização e o migrador idempotente", async () => {
     const dockerfile = await ler("Dockerfile");
     const compose = await ler("compose.yml");
+    const migrar = await ler("docker/app/migrar.mjs");
 
-    expect(atualizar).toContain("auto | release | main");
-    expect(atualizar).toContain("validar_backup_obrigatorio");
-    expect(atualizar).toContain("worktree add");
-    expect(atualizar).toContain("prisma/migrations");
-    expect(atualizar).toContain("--permitir-migracoes");
-    expect(atualizar).toContain("checkout --detach");
-    expect(atualizar).toContain("escrever_falha");
-    expect(atualizar).toContain("org.opencontainers.image.revision");
-    expect(atualizar).toContain("migracoesPossivelmenteAplicadas");
     expect(dockerfile).toContain("org.opencontainers.image.revision");
     expect(compose).toContain("COMMIT_SHA: ${COMMIT_SHA:-}");
+    expect(compose).not.toContain("MIGRACAO_AUTOMATICA");
+    expect(compose).not.toContain("MIGRACAO_LOTE_APROVADO");
+    expect(migrar).not.toContain("MIGRACAO_AUTOMATICA");
+    expect(migrar).not.toContain("MIGRACAO_LOTE_APROVADO");
+    expect(migrar).toContain("resolverSchema");
+    expect(migrar).toContain("_prisma_migrations");
   });
 
-  it("restaura em banco validado e preserva o banco anterior", async () => {
-    const restaurar = await ler("scripts/servidor/restaurar.sh");
+  it("documenta a restauração histórica como procedimento manual em banco scratch", async () => {
+    const legado = await ler("docs/restauracao-legado.md");
 
-    expect(restaurar).toContain("BACKUP_RESTAURACAO_URL_VALIDACAO");
-    expect(restaurar).toContain("--clean --if-exists");
-    expect(restaurar).toContain("banco_temp");
-    expect(restaurar).toContain("alter database");
-    expect(restaurar).toContain("RESTAURAR_MANTER_ANTERIOR");
-    expect(restaurar).toContain("pg_restore -l");
+    expect(legado).toContain("pg_restore");
+    expect(legado).toContain("banco PostgreSQL 17 descartável");
+    expect(legado).toContain("age --decrypt");
+    expect(legado).toContain("gpg --batch");
+    expect(legado).not.toContain("scripts/servidor/restaurar.sh");
+    expect(legado).not.toContain("scripts/servidor/baixar-backup.sh");
   });
 
   it("mantém as rotinas com trava e limpeza", async () => {
     for (const arquivo of [
       "scripts/servidor/agenda.sh",
-      "scripts/servidor/backup-banco.sh",
       "scripts/servidor/backup-planilhas.sh",
-      "scripts/servidor/restaurar.sh",
-      "scripts/servidor/atualizar.sh",
       "scripts/servidor/renovar-certificado.sh",
     ]) {
       const conteudo = await ler(arquivo);
@@ -180,12 +169,9 @@ describe("servidor auto-hospedado", () => {
       "ACME_EMAIL=",
       "BACKUP_CRIPTOGRAFIA=gpg",
       "BACKUP_GPG_DESTINATARIO=",
-      "BACKUP_MODO=compose",
-      "BACKUP_RETER_MINIMO=5",
-      "BACKUP_RETER_REMOTO=false",
+      "BACKUP_ESPACO_MINIMO_MB=512",
       "ATUALIZAR_MODO=auto",
-      "ATUALIZAR_VERIFICAR_IMAGEM=true",
-      "RESTAURAR_MANTER_ANTERIOR=true",
+      "ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE=false",
       "AGENDA_HORARIO=",
       "CRON_TZ=",
     ]) {

@@ -2,7 +2,7 @@
 
 ## Estado
 
-Implementada para revisão.
+Implementada para revisão. Parcialmente substituída pelas ADRs 100 e 102 e pela retirada dos scripts legados e do perfil Dropbox.
 
 ## Contexto
 
@@ -37,7 +37,7 @@ A correção precisa continuar portátil entre instalações Linux suportadas, s
 - A limpeza remota é opcional, usa o mesmo mínimo e só ocorre depois de upload e verificação bem-sucedidos.
 - O checksum remoto é um manifesto não assinado. A comparação com o hash local cobre a adulteração do provedor, mas não substitui assinatura de manifesto em modelos de ameaça mais fortes.
 
-O perfil Dropbox é opt-in e não substitui o rclone. O upload do banco continua por `rclone copy --immutable --checksum`; o cliente nativo do provedor só verifica, lista, baixa e exclui com revisão condicional. Sem `BACKUP_DROPBOX_CONFIG`, o caminho rclone existente permanece o padrão, e as planilhas continuam no rclone. A adoção, o token, a pasta exclusiva, a autoridade local e o journal separado estão em [dropbox-retencao.md](../dropbox-retencao.md).
+O perfil Dropbox e o cliente nativo de verificação e exclusão foram retirados na limpeza do legado. O backup do banco usa rclone no transporte configurado pelo par Go; as planilhas continuam no módulo `backup-planilhas/`.
 
 ### Restauração
 
@@ -57,12 +57,12 @@ O perfil Dropbox é opt-in e não substitui o rclone. O upload do banco continua
 
 ### Controlador opt-in
 
-- O controlador de manutenção é opcional. Sem perfil, `atualizar.sh`, `compose.sh` e `instalar-rotinas.sh` mantêm o comportamento anterior; artefatos do controlador não bloqueiam esse caminho.
+- O instalador e o executor Go são o caminho canônico; o controlador de manutenção e os scripts `atualizar.sh` e `instalar-rotinas.sh` foram retirados.
 - A adoção grava perfil e snapshot físico fora do checkout, com hashes de configuração, identidade e `migradorSha256`, além da entrada estável `executar`.
 - Cada operação registra intenção, observação e conclusão em journal durável. Falha ou sinal sem conclusão gera estado incerto, que bloqueia novas mutações até revisão administrativa.
 - A atualização fixa o backup confirmado em pins antes de aplicar. A retenção local não remove pins.
 - Mudança no `migradorSha256`, na configuração, na identidade ou no snapshot exige readoção administrativa em novo prefixo; o perfil existente não é sobrescrito.
-- A proteção é cooperativa: root, DBA, grupo `docker` e acesso direto ao daemon ficam fora da garantia. O detalhamento está em [controlador-manutencao.md](../controlador-manutencao.md).
+- A proteção é cooperativa: root, DBA, grupo `docker` e acesso direto ao daemon ficam fora da garantia.
 
 ## Alternativas consideradas
 

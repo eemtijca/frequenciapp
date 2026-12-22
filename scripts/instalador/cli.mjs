@@ -29,7 +29,6 @@ import { executarAplicacao, ORDEM_ETAPAS } from "./executor.mjs";
 import { caminhosOperacao, lerEnv, sobRaiz } from "./passos/contexto.mjs";
 import { rotinasPrevistas } from "./passos/ambiente.mjs";
 import { portaProxyValida } from "../servidor/proxy-compose.mjs";
-import { executarCanal } from "./canal.mjs";
 import { COMANDOS_OPERACAO, executarOperacao } from "./operacao.mjs";
 import { caminhosExecutor, lerParAtivo } from "./manutencao-executor.mjs";
 import {
@@ -84,10 +83,8 @@ const FLAGS_BOOLEANAS = new Set([
   "--simular",
   "--sem-firewall",
   "--permitir-instavel",
-  "--permitir-downgrade",
   "--permitir-migracoes",
   "--forcar-pacotes",
-  "--do-remoto",
   "--remover-dados",
   "--pular-contas",
   "--seed",
@@ -124,18 +121,11 @@ const FLAGS_VALOR = new Map([
   ["--email-coordenacao", "emailCoordenacao"],
   ["--arquivo-senha-coordenacao", "arquivoSenhaCoordenacao"],
   ["--arquivo-google", "arquivoGoogle"],
-  ["--modo-backup", "modoBackup"],
   ["--criptografia", "criptografia"],
   ["--destinatario-gpg", "destinatarioGpg"],
   ["--destinatarios-age", "destinatariosAge"],
   ["--config-rclone", "configRclone"],
   ["--destino", "destino"],
-  ["--retencao-dias", "retencaoDias"],
-  ["--retencao-minimo", "retencaoMinimo"],
-  ["--config-dropbox", "configDropbox"],
-  ["--arquivo-token-dropbox", "arquivoTokenDropbox"],
-  ["--operador-controlador", "operadorControlador"],
-  ["--adotar-cron-sha256", "adotarCronSha256"],
   ["--agenda-habilitada", "agendaHabilitada"],
   ["--agenda-notificacoes", "agendaNotificacoes"],
   ["--agenda-planilhas", "agendaPlanilhas"],
@@ -151,7 +141,6 @@ const FLAGS_VALOR = new Map([
   ["--porta-https", "portaHttps"],
   ["--desde-etapa", "desdeEtapa"],
   ["--tempo-limite", "tempoLimite"],
-  ["--arquivo", "arquivo"],
   ["--salvar-config", "salvarConfig"],
 ]);
 
@@ -178,18 +167,11 @@ const CHAVES_CONFIG = new Map([
   ["arquivoGoogle", "--arquivo-google"],
   ["pularContas", "--pular-contas"],
   ["seed", "--seed"],
-  ["modoBackup", "--modo-backup"],
   ["criptografia", "--criptografia"],
   ["destinatarioGpg", "--destinatario-gpg"],
   ["destinatariosAge", "--destinatarios-age"],
   ["configRclone", "--config-rclone"],
   ["destino", "--destino"],
-  ["retencaoDias", "--retencao-dias"],
-  ["retencaoMinimo", "--retencao-minimo"],
-  ["configDropbox", "--config-dropbox"],
-  ["arquivoTokenDropbox", "--arquivo-token-dropbox"],
-  ["operadorControlador", "--operador-controlador"],
-  ["adotarCronSha256", "--adotar-cron-sha256"],
   ["agendaHabilitada", "--agenda-habilitada"],
   ["agendaNotificacoes", "--agenda-notificacoes"],
   ["agendaPlanilhas", "--agenda-planilhas"],
@@ -210,7 +192,7 @@ const CHAVES_CONFIG = new Map([
 ]);
 
 const VALORES_ACEITOS = new Map([
-  ["--perfil", ["simples", "controlador", "dropbox", "completo"]],
+  ["--perfil", ["simples"]],
   ["--canal", ["release", "main"]],
   ["--proxy", ["caddy", "nginx"]],
   ["--proxy-modo", ["container", "sistema"]],
@@ -220,11 +202,10 @@ const VALORES_ACEITOS = new Map([
   ["--agenda-planilhas", ["true", "false"]],
   ["--agenda-indicadores", ["true", "false"]],
   ["--backup-planilhas-habilitado", ["true", "false"]],
-  ["--modo-backup", ["compose", "url"]],
   ["--criptografia", ["gpg", "age"]],
   ["--firewall", ["auto", "sim", "nao"]],
   ["--canal-atualizacao", ["release", "main"]],
-  ["--estagio-cron", ["transicao", "par-ativo", "final"]],
+  ["--estagio-cron", ["par-ativo", "final"]],
   ["--desde-etapa", ORDEM_ETAPAS],
 ]);
 
@@ -248,17 +229,11 @@ const PADROES = {
   arquivoGoogle: "",
   pularContas: false,
   seed: false,
-  modoBackup: "compose",
   criptografia: "gpg",
   destinatarioGpg: "",
   destinatariosAge: "",
   configRclone: "",
   destino: "",
-  retencaoDias: 30,
-  retencaoMinimo: 5,
-  configDropbox: "",
-  arquivoTokenDropbox: "",
-  operadorControlador: "",
   fuso: "America/Fortaleza",
   habilitarAtualizacoes: false,
   canalAtualizacao: "release",
@@ -293,17 +268,11 @@ const CAMPOS_CONFIG = [
   "arquivoGoogle",
   "pularContas",
   "seed",
-  "modoBackup",
   "criptografia",
   "destinatarioGpg",
   "destinatariosAge",
   "configRclone",
   "destino",
-  "retencaoDias",
-  "retencaoMinimo",
-  "configDropbox",
-  "arquivoTokenDropbox",
-  "operadorControlador",
   "agendaHabilitada",
   "agendaNotificacoes",
   "agendaPlanilhas",
@@ -328,35 +297,14 @@ const COMANDOS_CONHECIDOS = new Set([
   "aplicar",
   "situacao",
   "diagnosticar",
-  "atualizar",
-  "backup",
-  "restaurar",
   "desinstalar",
   "executor",
   "manutencao",
-  "canal mostrar",
-  "canal definir",
   "versao",
   "esquema",
 ]);
 
-const COMANDOS_DISPONIVEIS = new Set([
-  "agendador",
-  "planejar",
-  "aplicar",
-  "versao",
-  "esquema",
-  "situacao",
-  "diagnosticar",
-  "atualizar",
-  "backup",
-  "restaurar",
-  "desinstalar",
-  "executor",
-  "manutencao",
-  "canal mostrar",
-  "canal definir",
-]);
+const COMANDOS_DISPONIVEIS = new Set([...COMANDOS_CONHECIDOS]);
 
 function validarValor(flag, valor) {
   const texto = String(valor);
@@ -376,9 +324,6 @@ function validarValor(flag, valor) {
   if (flag === "--proxy-host-porta" && !portaProxyValida(texto)) {
     throw erroUso("A opção --proxy-host-porta exige uma porta decimal de 1 a 65535.");
   }
-  if (["--retencao-dias", "--retencao-minimo"].includes(flag)) {
-    if (!/^\d+$/.test(texto)) throw erroUso(`A opção ${flag} exige um inteiro não negativo.`);
-  }
   if (flag === "--tempo-limite" && !/^\d+[smh]?$/.test(texto)) {
     throw erroUso("A opção --tempo-limite aceita segundos ou os sufixos s, m e h.");
   }
@@ -387,9 +332,6 @@ function validarValor(flag, valor) {
   }
   if (flag === "--imagem-digest" && !/^sha256:[a-f0-9]{64}$/.test(texto)) {
     throw erroUso("A opção --imagem-digest exige sha256: seguido de 64 hexadecimais.");
-  }
-  if (flag === "--adotar-cron-sha256" && !/^[a-f0-9]{64}$/.test(texto)) {
-    throw erroUso("A opção --adotar-cron-sha256 exige 64 hexadecimais minúsculos.");
   }
   if (contemSegredo(texto)) {
     throw erroUso("A opção recebeu um valor que parece segredo. Use um arquivo com modo 600.");
@@ -661,7 +603,7 @@ function raizDaConfig(opcoes, raiz) {
 
 function converterValor(chave, valor) {
   if (chave === "proxyHostPorta") return Number(valor);
-  if (["retencaoDias", "retencaoMinimo", "portaSsh", "portaHttp", "portaHttps"].includes(chave)) {
+  if (["portaSsh", "portaHttp", "portaHttps"].includes(chave)) {
     return Number(valor);
   }
   return valor;
@@ -1027,33 +969,6 @@ function processarDiagnosticar(opcoes, io, deps) {
   });
   documento.avisos = deduplicarAvisos([...avisosConfig, ...documento.avisos]);
   return emitir(documento, opcoes, io);
-}
-
-function processarCanal(opcoes, io, deps) {
-  recusarSalvarConfig(opcoes);
-  const avisosConfig = carregarConfig(opcoes, { raiz: raizDaConfig(opcoes, deps.raiz) });
-  const deteccao = deps.detectarBasico(deps.raiz);
-  const estadoResultado = lerEstadoSeguro(deps);
-  const { valores } = resolverConfiguracao(opcoes, estadoResultado);
-  prepararSaidas(opcoes, deps.raiz, valores, estadoResultado);
-  const emitirDocumento = (documento) => {
-    documento.avisos = deduplicarAvisos([...avisosConfig, ...documento.avisos]);
-    return emitir(documento, opcoes, io);
-  };
-  const resultado = executarCanal(
-    opcoes,
-    { ...deps, detectarBasico: deps.detectarBasico },
-    {
-      raiz: deps.raiz,
-      configuracao: valores,
-      deteccao,
-      estadoResultado,
-      avisosConfig,
-      emitir: emitirDocumento,
-    },
-  );
-  if (typeof resultado === "number") return resultado;
-  return emitirDocumento(resultado);
 }
 
 function lerLinhaTerminal(fd) {
@@ -1434,12 +1349,6 @@ function formatarLeituraHumana(documentoFinal, titulo) {
     if (disco) linhas.push(`Disco: ${disco.livreGiB} GiB livres`);
     const timers = detalhes.timers ?? {};
     if (timers.disponivel) linhas.push(`Timers: ${timers.quantidade}`);
-    const controlador = estado.controlador;
-    if (controlador?.adotado) {
-      linhas.push(
-        `Controlador: adotado${controlador.readocaoPendente ? ", readoção pendente" : ""}`,
-      );
-    }
   }
   linhas.push("");
   linhas.push("Verificações:");
@@ -1490,77 +1399,6 @@ function formatarAplicacaoHumana(documentoFinal) {
     }
     for (const aviso of etapa.avisos) {
       linhas.push(`  aviso: ${aviso.mensagem}`);
-    }
-  }
-  if (documentoFinal.avisos.length) {
-    linhas.push("");
-    linhas.push("Avisos:");
-    for (const item of documentoFinal.avisos) {
-      linhas.push(`- ${item.codigo ? `${item.codigo}: ` : ""}${item.mensagem}`);
-    }
-  }
-  if (documentoFinal.erros.length) {
-    linhas.push("");
-    linhas.push("Erros:");
-    for (const item of documentoFinal.erros) {
-      linhas.push(`- ${item.codigo}: ${item.mensagem}`);
-      if (item.dica) linhas.push(`  Dica: ${item.dica}`);
-      if (item.comando) linhas.push(`  Comando: ${item.comando}`);
-    }
-  }
-  if (documentoFinal.proximos.length) {
-    linhas.push("");
-    linhas.push("Próximos passos:");
-    for (const item of documentoFinal.proximos) linhas.push(`- ${item}`);
-  }
-  linhas.push("");
-  linhas.push(`Resultado: ${documentoFinal.ok ? "ok" : documentoFinal.codigo}`);
-  return `${linhas.join("\n")}\n`;
-}
-
-function formatarCanalHumano(documentoFinal) {
-  const etapa = documentoFinal.etapas[0];
-  const detalhes = etapa?.detalhes ?? {};
-  const preferencia = detalhes.preferencia ?? {};
-  const instalacao = detalhes.instalacao ?? {};
-  const controlador = detalhes.controlador ?? {};
-  const linhas = [];
-  linhas.push("FrequenciApp - canal");
-  linhas.push("");
-  linhas.push(`Comando: ${documentoFinal.comando}`);
-  linhas.push(
-    `Preferência: ${preferencia.canal ?? documentoFinal.canal}${
-      preferencia.tag ? ` ${preferencia.tag}` : ""
-    }`,
-  );
-  linhas.push(
-    `Instalação: ${instalacao.canal ?? documentoFinal.canal}${
-      instalacao.tag ? ` ${instalacao.tag}` : ""
-    }`,
-  );
-  if (documentoFinal.commit) linhas.push(`Commit instalado: ${documentoFinal.commit}`);
-  if (documentoFinal.imagem) linhas.push(`Imagem: ${documentoFinal.imagem}`);
-  if (documentoFinal.digest) linhas.push(`Digest: ${documentoFinal.digest}`);
-  linhas.push(`Schema: ${detalhes.schema ?? SCHEMA_ESTADO}`);
-  if (detalhes.migradorSha256) linhas.push(`Migrador: ${detalhes.migradorSha256}`);
-  if (detalhes.instaladoEm) linhas.push(`Instalado em: ${detalhes.instaladoEm}`);
-  if (detalhes.atualizadoEm) linhas.push(`Atualizado em: ${detalhes.atualizadoEm}`);
-  linhas.push(
-    `Divergência: ${detalhes.divergente ? "sim, a preferência ainda não foi aplicada" : "não"}`,
-  );
-  if (controlador?.adotado) {
-    linhas.push(`Controlador: adotado${controlador.readocaoPendente ? ", readoção pendente" : ""}`);
-  } else {
-    linhas.push("Controlador: não adotado");
-  }
-  if (documentoFinal.etapas.length && documentoFinal.comando === "canal definir") {
-    linhas.push("");
-    linhas.push("Etapas:");
-    for (const item of documentoFinal.etapas) {
-      linhas.push(`- ${item.id}: ${item.estado}${item.codigo ? ` (${item.codigo})` : ""}`);
-      for (const acao of item.acoes) {
-        linhas.push(`  ${acao.altera ? "altera" : "confere"}: ${acao.descricao}`);
-      }
     }
   }
   if (documentoFinal.avisos.length) {
@@ -1663,9 +1501,6 @@ function formatarHumano(documentoFinal) {
   if (documentoFinal.comando === "aplicar") {
     return formatarAplicacaoHumana(documentoFinal);
   }
-  if (documentoFinal.comando === "canal mostrar" || documentoFinal.comando === "canal definir") {
-    return formatarCanalHumano(documentoFinal);
-  }
   if (COMANDOS_OPERACAO.has(documentoFinal.comando)) {
     return formatarOperacaoHumana(documentoFinal);
   }
@@ -1712,7 +1547,6 @@ function protecaoSaidas(opcoes, raiz, configPadrao, configuracao, estadoResultad
     par.base,
     ...[
       "/etc/cron.d",
-      "/opt/frequenciapp-controlador",
       "/var/lib/frequenciapp-manutencao",
       "/var/lock/frequenciapp",
       "/var/log/frequenciapp",
@@ -1775,17 +1609,13 @@ function protecaoSaidas(opcoes, raiz, configPadrao, configuracao, estadoResultad
       path.resolve(ativo.diretorioCompose, arquivo),
     ),
     opcoes.valores.get("--config"),
-    opcoes.valores.get("--arquivo"),
     configuracao.arquivoSenhaAdmin,
     configuracao.arquivoSenhaCoordenacao,
     configuracao.arquivoGoogle,
     configuracao.configRclone,
-    configuracao.configDropbox,
-    configuracao.arquivoTokenDropbox,
     ...["BACKUP_RCLONE_CONFIG", "BACKUP_GPG_CHAVE_PUBLICA", "BACKUP_AGE_DESTINATARIOS"].map(
       caminhoDoAmbiente,
     ),
-    ambiente.get("BACKUP_AMBIENTE_ARQUIVO") ?? process.env.BACKUP_AMBIENTE_ARQUIVO,
   ].filter(Boolean);
   const saidaCoincide = (destino, caminho) => {
     const canonico = caminhoProtegido(path.resolve(caminho));
@@ -2006,20 +1836,6 @@ function emitir(documento, opcoes, io) {
 
 function determinarComando(opcoes) {
   const primeiro = opcoes.operandos[0];
-  if (primeiro === "canal") {
-    if (opcoes.booleanas.has("--planejar") && opcoes.booleanas.has("--aplicar")) {
-      throw erroUso("As opções --planejar e --aplicar são mutuamente exclusivas.", {
-        documentacao: `${DOCUMENTACAO}#troca-de-canal`,
-      });
-    }
-    const subcomando = opcoes.operandos[1];
-    if (subcomando !== "mostrar" && subcomando !== "definir") {
-      throw erroUso("O comando canal exige mostrar ou definir.", {
-        dica: "Use canal mostrar ou canal definir.",
-      });
-    }
-    return `canal ${subcomando}`;
-  }
   if (primeiro === "executor" || primeiro === "manutencao" || primeiro === "agendador") {
     if (opcoes.booleanas.has("--planejar") || opcoes.booleanas.has("--aplicar")) {
       throw erroUso(
@@ -2040,7 +1856,7 @@ function determinarComando(opcoes) {
     if (opcoes.booleanas.has("--autoteste")) return "aplicar";
     if (opcoes.booleanas.has("--simular")) return "planejar";
     throw erroUso(
-      "Comando ausente. Use planejar, aplicar, situacao, diagnosticar, atualizar, backup, restaurar, desinstalar, executor, canal, versao ou esquema.",
+      "Comando ausente. Use planejar, aplicar, situacao, diagnosticar, desinstalar, executor, agendador, versao ou esquema.",
     );
   }
   if (!COMANDOS_CONHECIDOS.has(primeiro)) {
@@ -2062,13 +1878,7 @@ function comandoParaErro(argv) {
   if (argv.includes("executor") || argv.includes("manutencao")) return "executor";
   if (argv.includes("agendador")) return "agendador";
   if (argv.includes("--aplicar") || argv.includes("aplicar")) return "aplicar";
-  if (argv.includes("atualizar")) return "atualizar";
-  if (argv.includes("backup")) return "backup";
-  if (argv.includes("restaurar")) return "restaurar";
   if (argv.includes("desinstalar")) return "desinstalar";
-  if (argv.includes("canal")) {
-    return argv.includes("definir") ? "canal definir" : "canal mostrar";
-  }
   return "planejar";
 }
 
@@ -2084,15 +1894,10 @@ function textoAjuda() {
     "  aplicar       Executa o plano com trava, estado e retomada",
     "  situacao      Mostra containers, saúde, versão, backup, timers e disco",
     "  diagnosticar  Verifica dependências, portas, DNS, TLS, banco e backup",
-    "  atualizar     Atualiza por tag estável ou pela main, com backup",
-    "  backup        Executa e confere um backup do banco no formato legado",
-    "  restaurar     Restaura um backup local ou baixado do remoto",
     "  desinstalar   Remove serviços e preserva dados por padrão",
     "  executor      Compila e publica o par versionado do executor de manutenção",
     "  manutencao    Alias de executor",
     "  agendador     Confere ou publica o cron final de uma instalação explicitamente adotada",
-    "  canal mostrar Mostra a preferência, a instalação e o controlador",
-    "  canal definir Troca o canal, com backup e validação",
     "  versao        Mostra a versão do instalador, do projeto e a detecção básica",
     "  esquema       Mostra o JSON Schema da saída",
     "",
@@ -2115,7 +1920,6 @@ function textoAjuda() {
     "  --relatorio, --report <arquivo>     Grava o relatório com modo 600",
     "  --arquivo-log <arquivo>             Grava o log com modo 600",
     "  --permitir-instavel                 Confirma o uso do canal main",
-    "  --permitir-downgrade                Autoriza a descida com backup e confirmação",
     "  --permitir-migracoes                Confirma migrações novas no alvo",
     "  --simular, --dry-run                Não altera o host",
     "  --perfil, --profile <nome>          Perfil de instalação (padrão: simples)",
@@ -2123,11 +1927,6 @@ function textoAjuda() {
     "  --proxy-modo <container|sistema>     Quem opera o proxy (padrão: container)",
     "  --proxy-host-porta <porta>          Porta local obrigatória no modo sistema",
     "  --canal, --channel <nome>           Canal de atualização (padrão: release)",
-    "  --config-dropbox <arquivo>          Adoção do Dropbox para o banco",
-    "  --arquivo-token-dropbox <arquivo>   Token privado do cliente Dropbox",
-    "  --operador-controlador <conta>      Conta sem privilégio do controlador",
-    "  --adotar-cron-sha256 <hash>          Adota explicitamente o cron legado conferido",
-    "  --agendador                       Removido: a agenda é sempre em cron",
     "  --agenda-habilitada <true|false>     Controla a execução periódica da agenda",
     "  --agenda-notificacoes <true|false>   Seleciona a rotina de notificações",
     "  --agenda-planilhas <true|false>      Seleciona a rotina de planilhas",
@@ -2141,7 +1940,7 @@ function textoAjuda() {
     "  --nao-permitir-migracoes            Revoga a permissão de migrações no executor",
     "  --somente-config                    Publica somente uma configuração nova com o binário ativo",
     "  --migrar-configuracao               Permite realocar env-files, rclone e chave GPG na adoção",
-    "  --estagio-cron <transicao|final>    Seleciona o cron; par-ativo é restrito ao laboratório",
+    "  --estagio-cron <final>              Seleciona o cron final; par-ativo é restrito ao laboratório",
     "",
     "Exemplos:",
     "  ./instalar.sh planejar --json --nao-interativo",
@@ -2149,14 +1948,9 @@ function textoAjuda() {
     "  sudo ./instalar.sh aplicar --retomar --sim",
     "  ./instalar.sh situacao --json",
     "  ./instalar.sh diagnosticar --json",
-    "  sudo ./instalar.sh atualizar --canal release --tag v1.0.0 --sim",
-    "  sudo ./instalar.sh backup --sim --json",
-    "  sudo ./instalar.sh restaurar --do-remoto --sim",
     "  sudo ./instalar.sh desinstalar --remover-dados --sim",
     "  sudo ./instalar.sh executor --sim --json",
     "  sudo ./instalar.sh executor --somente-config --habilitar-atualizacoes --sim",
-    "  ./instalar.sh canal mostrar --json",
-    "  sudo ./instalar.sh canal definir release --tag v1.0.0 --aplicar --sim",
     "  ./instalar.sh versao --json",
     "  ./instalar.sh esquema",
     "",
@@ -2193,8 +1987,7 @@ function documentoErro(erro, argv, deps) {
     dryRun:
       comandoParaErro(argv) === "planejar" ||
       argv.includes("--simular") ||
-      argv.includes("--dry-run") ||
-      (comandoParaErro(argv) === "canal definir" && argv.includes("--planejar")),
+      argv.includes("--dry-run"),
     etapas: [],
     avisos: [],
     erros: [erroObjeto(erro)],
@@ -2265,15 +2058,13 @@ export function principal(
     if (comando === "situacao") return processarSituacao(opcoes, io, deps);
     if (comando === "diagnosticar") return processarDiagnosticar(opcoes, io, deps);
     if (COMANDOS_OPERACAO.has(comando)) return processarOperacao(comando, opcoes, io, deps, argv);
-    if (comando === "canal mostrar" || comando === "canal definir") {
-      return processarCanal(opcoes, io, deps);
-    }
     throw erroUso("Comando desconhecido.");
   } catch (erro) {
     if (erro instanceof ErroInstalador) {
       escreverErro(erro, argv, io, deps);
       return erro.saida;
     }
+    if (process.env.DEBUG_INSTALADOR === "1") throw erro;
     io.stderr.write("Falha interna: não foi possível concluir o comando.\n");
     return 1;
   }

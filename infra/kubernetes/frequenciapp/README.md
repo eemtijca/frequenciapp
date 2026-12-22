@@ -121,7 +121,7 @@ node ./docker/app/migrar.mjs
 
 O contêiner principal recebe `MIGRAR_NA_PARTIDA=false`. O migrador usa a trava consultiva do banco e a conferência de checksum já existente.
 
-### Confirmação de backup antes do upgrade
+### Backup do banco fora do chart
 
 O chart não instala gate de backup nem CronJob de backup do banco. O backup do
 banco em Kubernetes deve ser operado fora do chart, com a política própria de
