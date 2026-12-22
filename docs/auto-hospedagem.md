@@ -541,7 +541,6 @@ Com o GitHub CLI autenticado e permissão de administração no repositório, ex
 
 ```bash
 gh variable set AGENDA_EXTERNA --body servidor
-gh variable set BACKUP_EXTERNO --body servidor
 gh variable list
 ```
 
@@ -550,11 +549,10 @@ As variáveis ficam no nível do repositório e valem para todos os workflows. E
 | Variável                  | Efeito esperado                                                                                                                             |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `AGENDA_EXTERNA=servidor` | Os jobs de `notificacoes.yml` e `fila-planilha.yml` são pulados; a agenda do servidor assume notificações, fila de planilhas e indicadores. |
-| `BACKUP_EXTERNO=servidor` | O job de `backup-externo.yml` é pulado; o backup das planilhas passa a ser responsabilidade da rotina do servidor.                          |
 
-Os workflows de implantação e migração Vercel foram removidos. Em `notificacoes.yml`, `fila-planilha.yml` e `backup-externo.yml`, a condição é a ausência de `servidor`; remover a variável reativa o job.
+Os workflows de implantação e migração Vercel foram removidos. Em `notificacoes.yml` e `fila-planilha.yml`, a condição é a ausência de `servidor`; remover a variável reativa o job.
 
-Com as duas variáveis, a nuvem deixa de agendar e copiar arquivos. O VPS precisa estar com DNS, TLS, backup verificado, agenda ativa e notificações funcionando antes do corte.
+Com a variável, a nuvem deixa de agendar notificações e fila. O backup das planilhas é operado no servidor ou por executor próprio. O VPS precisa estar com DNS, TLS, backup verificado, agenda ativa e notificações funcionando antes do corte.
 
 ### Retirada da Vercel
 
@@ -566,10 +564,10 @@ A retirada de integrações, webhooks e credenciais externas é ação administr
 
 | Item                  | Conferência                                                                                                           |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Variáveis             | `gh variable list` mostra `AGENDA_EXTERNA` e `BACKUP_EXTERNO` com `servidor`.                                         |
+| Variáveis             | `gh variable list` mostra `AGENDA_EXTERNA` com `servidor`.                                                            |
 | Workflows de produção | Os workflows de implantação e migração Vercel foram removidos do repositório.                                         |
 | Agendas do GitHub     | `notificacoes.yml` e `fila-planilha.yml` aparecem como pulados; o agendador do servidor executa a cada cinco minutos. |
-| Backup externo        | `backup-externo.yml` aparece como pulado; `ultimo-backup.json` tem `verificadoRemoto` igual a `true`.                 |
+| Backup das planilhas  | O contêiner `backup-planilhas` e o cron do host confirmam o pacote e o comprovante no destino.                        |
 | DNS                   | O domínio de produção aponta para o VPS.                                                                              |
 | TLS                   | O certificado cobre o domínio de produção e a renovação está agendada.                                                |
 | Agenda                | As rotas de notificações, fila de planilhas e indicadores respondem `200` a partir do VPS.                            |

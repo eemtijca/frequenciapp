@@ -72,7 +72,7 @@ O pacote rclone da distribuição pode satisfazer a versão mínima geral e aind
 
 ### VPS único e GitHub
 
-O único destino de produção deste contrato é um VPS Linux. O caminho Vercel foi retirado do repositório. Para as agendas externas opcionais, o operador pode definir `AGENDA_EXTERNA=servidor` e `BACKUP_EXTERNO=servidor` com `gh variable set`. O instalador não executa esse comando, não altera workflow e não cria release.
+O único destino de produção deste contrato é um VPS Linux. O caminho Vercel foi retirado do repositório. Para as agendas externas opcionais, o operador pode definir `AGENDA_EXTERNA=servidor` com `gh variable set`. O instalador não executa esse comando, não altera workflow e não cria release.
 
 ## Comandos
 

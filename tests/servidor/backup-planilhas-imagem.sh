@@ -4,7 +4,6 @@ set -euo pipefail
 umask 077
 
 imagem="${BACKUP_IMAGE:-frequenciapp-backup:teste}"
-entrada="${BACKUP_ENTRADA:-padrao}"
 tmp=$(mktemp -d)
 limpar() {
   chmod -R u+rwX "$tmp" 2>/dev/null || true
@@ -26,18 +25,9 @@ EOF
 chmod 600 "$tmp/rclone.conf"
 
 chave="chave-sintetica-do-ensaio-backup-planilhas"
-printf 'backup-planilhas-imagem: imagem %s id %s entrada %s\n' \
+printf 'backup-planilhas-imagem: imagem %s id %s\n' \
   "$imagem" \
-  "$(docker image inspect --format '{{.Id}}' "$imagem")" \
-  "$entrada"
-comando=()
-if [ "$entrada" = "antiga" ]; then
-  # Mesmo despacho dos manifestos atuais (serviço Compose e CronJob): a ponte
-  # do caminho antigo, sobreposta à imagem-base do aplicativo.
-  comando=(--entrypoint /bin/bash "$imagem" scripts/servidor/backup-planilhas-interno.sh)
-else
-  comando=("$imagem")
-fi
+  "$(docker image inspect --format '{{.Id}}' "$imagem")"
 saida=$(docker run --rm --network none \
   --user "$(id -u):$(id -g)" \
   -v "$tmp:/dados" \
@@ -48,7 +38,7 @@ saida=$(docker run --rm --network none \
   -e "BACKUP_PLANILHAS_DIR=/dados/local" \
   -e "BACKUP_PLANILHAS_LOCAL=true" \
   -e "HOME=/tmp" \
-  "${comando[@]}")
+  "$imagem")
 
 arquivo=$(printf '%s' "$saida" | head -n 1 | node -e 'let d="";process.stdin.on("data",(b)=>{d+=b});process.stdin.on("end",()=>{process.stdout.write(JSON.parse(d).arquivo)})')
 sha=$(printf '%s' "$saida" | head -n 1 | node -e 'let d="";process.stdin.on("data",(b)=>{d+=b});process.stdin.on("end",()=>{process.stdout.write(JSON.parse(d).sha256)})')
@@ -84,4 +74,4 @@ conferencia=$(docker run --rm --network none \
   "$imagem" backup-planilhas/backup-externo.mjs --conferir "/dados/destino/$arquivo")
 printf '%s' "$conferencia" | grep -q '"ok":true'
 
-echo "backup-planilhas-imagem: ciclo concluído ($arquivo, entrada $entrada, recibos conferidos)"
+echo "backup-planilhas-imagem: ciclo concluído ($arquivo, recibos conferidos)"

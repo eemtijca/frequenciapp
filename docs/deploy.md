@@ -168,7 +168,6 @@ As agendas externas podem ser desativadas numa instalação auto-hospedada:
 | Variável                  | Efeito                                             |
 | ------------------------- | -------------------------------------------------- |
 | `AGENDA_EXTERNA=servidor` | Ignora as agendas de notificações e fila no GitHub |
-| `BACKUP_EXTERNO=servidor` | Ignora o backup externo de planilhas no GitHub     |
 
 Sem as variáveis, as agendas do GitHub continuam ativas. As agendas de notificações e fila exigem `NOTIFICACOES_APP_URL` ou `FILA_APP_URL` explícita; sem URL, o job registra que a agenda está sem configuração e não chama o aplicativo. Não configure nem reative agendas como parte deste PR. O caminho de deploy Vercel foi retirado do repositório e não depende mais de variável.
 

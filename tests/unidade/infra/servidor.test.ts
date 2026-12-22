@@ -687,12 +687,10 @@ describe("servidor auto-hospedado", () => {
     const publicacao = await ler(".github/workflows/publicacao.yml");
     const agenda = await ler(".github/workflows/notificacoes.yml");
     const fila = await ler(".github/workflows/fila-planilha.yml");
-    const backup = await ler(".github/workflows/backup-externo.yml");
 
     expect(publicacao).toContain("linux/amd64,linux/arm64");
     expect(publicacao).toContain("github.repository }}-backup");
     expect(agenda).toContain("vars.AGENDA_EXTERNA != 'servidor'");
     expect(fila).toContain("vars.AGENDA_EXTERNA != 'servidor'");
-    expect(backup).toContain("vars.BACKUP_EXTERNO != 'servidor'");
   });
 });
