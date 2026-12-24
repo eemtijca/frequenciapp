@@ -82,7 +82,7 @@ import { VistaResumoSemana } from "@/components/chamada/resumo-semana";
 import { SeletorTurmaChamada } from "@/components/chamada/seletor-turma-chamada";
 import { useNavegacaoDoDia } from "@/lib/navegacao-do-dia";
 import { useAcoesPorChave } from "@/lib/use-acao-unica";
-import { feriadoNaData, type Feriado } from "@/domain/calendario-letivo";
+import { bloqueioDoPeriodo, feriadoNaData, type Feriado } from "@/domain/calendario-letivo";
 import type { AlertaFrequenciaBeneficio } from "@/domain/beneficios-frequencia";
 import { AvisoBeneficioFrequencia } from "@/components/chamada/aviso-beneficio-frequencia";
 import { useAtualizacaoTela } from "@/components/atualizacao/contexto-atualizacao";
@@ -555,6 +555,11 @@ export default function VistaFrequencia({
     frequenciasDoDia.feriado !== undefined
       ? frequenciasDoDia.feriado
       : feriadoCadastrado;
+  // Só a chamada ainda não salva é barrada; correções do histórico continuam.
+  const motivoPeriodo =
+    leituraConfirmada && revisaoSalva === 0
+      ? bloqueioDoPeriodo(configuracoes.periodosLetivos, dia)
+      : null;
   const temAulasAtivas = turma?.horarios.some((aula) => aula.ativo) ?? false;
   // Todo sábado começa bloqueado, mesmo com aula na grade: só o botão libera.
   // Uma chamada já salva ou um rascunho recuperado mantêm a liberação.
@@ -949,6 +954,7 @@ export default function VistaFrequencia({
     !leituraConfirmada ||
     chamadaBloqueada ||
     Boolean(feriado) ||
+    Boolean(motivoPeriodo) ||
     (ehSabado && !sabadoLiberado);
   const travado = ocupado || sujo;
   const podeSalvar = !bloqueado && (sujo || revisaoSalva === 0);
@@ -959,6 +965,7 @@ export default function VistaFrequencia({
     !erro &&
     !conflito &&
     !feriado &&
+    !motivoPeriodo &&
     (!ehSabado || sabadoLiberado) &&
     participantes.length > 0;
   const tituloSituacao = chamadaNaoIniciada
@@ -1433,7 +1440,11 @@ export default function VistaFrequencia({
         component="p"
         aria-live="polite"
         variant="caption"
-        title={typeof tituloEstado === "string" ? tituloEstado : feriado?.nome}
+        title={
+          feriado?.nome ??
+          motivoPeriodo ??
+          (typeof tituloEstado === "string" ? tituloEstado : undefined)
+        }
         sx={{
           minWidth: 0,
           flex: 1,
@@ -1446,6 +1457,8 @@ export default function VistaFrequencia({
       >
         {feriado ? (
           "Feriado"
+        ) : motivoPeriodo ? (
+          "Fora do período letivo"
         ) : tituloEstado === "Carregando..." ? (
           <TextoDeCarregamento>{tituloEstado}</TextoDeCarregamento>
         ) : (
@@ -1580,6 +1593,7 @@ export default function VistaFrequencia({
                     turmaId={turmaId}
                     dia={dia}
                     feriado={feriado?.nome}
+                    foraDoPeriodo={Boolean(bloqueioDoPeriodo(configuracoes.periodosLetivos, dia))}
                     frequencias={
                       frequenciasDoDia?.chave === chave ? frequenciasDoDia.frequencias : []
                     }
@@ -1687,7 +1701,7 @@ export default function VistaFrequencia({
                         }}
                       />
                     </Botao>
-                    {ehSabado && !feriado && (
+                    {ehSabado && !feriado && !motivoPeriodo && (
                       <Botao
                         type="button"
                         variante="contorno"
@@ -1742,6 +1756,27 @@ export default function VistaFrequencia({
                 <Simbolo nome="event_busy" tamanho={18} />
                 <Typography variant="body2" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
                   Feriado · {feriado.nome}
+                </Typography>
+              </Paper>
+            )}
+
+            {!nav.resumo && !feriado && motivoPeriodo && (
+              <Paper
+                role="status"
+                variant="outlined"
+                elevation={0}
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 1,
+                  px: 2,
+                  py: 1.5,
+                  color: "text.secondary",
+                }}
+              >
+                <Simbolo nome="event_busy" tamanho={18} />
+                <Typography variant="body2" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                  {motivoPeriodo}
                 </Typography>
               </Paper>
             )}
@@ -1939,6 +1974,7 @@ export default function VistaFrequencia({
                 dias={nav.semana}
                 domingo={nav.domingo}
                 feriados={configuracoes.feriados}
+                periodosLetivos={configuracoes.periodosLetivos}
                 configuracoes={configuracoes}
                 mostrarSaidas={configuracoes.saidaAntecipada}
                 versao={versaoFrequencias + recarregar}

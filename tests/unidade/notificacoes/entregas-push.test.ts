@@ -28,7 +28,10 @@ vi.mock("@/infra/web-push", () => ({
   conferirParVapid: vi.fn(),
   enviarPush: vi.fn(),
 }));
-vi.mock("@/application/calendario-letivo", () => ({ feriadoDoDia: async () => null }));
+vi.mock("@/application/calendario-letivo", () => ({
+  feriadoDoDia: async () => null,
+  foraDoPeriodoLetivo: async () => false,
+}));
 vi.mock("@/infra/banco", () => ({
   banco: () => ({
     configuracaoNotificacoes: {

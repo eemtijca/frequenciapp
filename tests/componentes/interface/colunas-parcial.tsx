@@ -49,6 +49,7 @@ createRoot(raiz).render(
           ativa
           fuso="America/Fortaleza"
           feriados={[]}
+          periodosLetivos={[]}
           mostrarSaidas={false}
           justificativas={[]}
         />

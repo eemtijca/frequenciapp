@@ -16,7 +16,13 @@ import type {
   SecaoConfiguracao,
 } from "@/domain/configuracoes";
 import { lerConfiguracoes, atualizarConfiguracoes } from "@/application/configuracoes";
-import { listarFeriados, criarFeriado, removerFeriado } from "@/application/calendario-letivo";
+import {
+  listarFeriados,
+  criarFeriado,
+  removerFeriado,
+  listarPeriodosLetivos,
+  definirPeriodosLetivos,
+} from "@/application/calendario-letivo";
 import {
   listarBeneficios,
   criarBeneficio,
@@ -92,6 +98,9 @@ const esquemaLote = z
           .array(z.object({ codigo: z.string(), rotulo: z.string(), ativo: z.boolean() }))
           .optional(),
         feriados: z.array(z.object({ dia: z.string(), nome: z.string() })).optional(),
+        periodosLetivos: z
+          .array(z.object({ ano: z.number(), inicio: z.string(), fim: z.string() }))
+          .optional(),
         chavesBi: z
           .array(
             z.object({
@@ -159,6 +168,7 @@ async function lerRevisoes(): Promise<Record<SecaoConfiguracao, string>> {
     justificativas,
     liberadores,
     feriados,
+    periodosLetivos,
     chaves,
     planilhas,
   ] = await Promise.all([
@@ -205,6 +215,7 @@ async function lerRevisoes(): Promise<Record<SecaoConfiguracao, string>> {
       select: { dia: true, atualizadoEm: true },
       orderBy: { dia: "asc" },
     }),
+    listarPeriodosLetivos(),
     banco().chaveBi.findMany({
       select: {
         id: true,
@@ -242,6 +253,7 @@ async function lerRevisoes(): Promise<Record<SecaoConfiguracao, string>> {
     justificativas: hash(justificativas),
     liberadores: hash(liberadores),
     feriados: hash(feriados),
+    periodosLetivos: hash(periodosLetivos),
     chavesBi: hash(chaves),
     planilhas: hash(planilhas),
   };
@@ -290,7 +302,12 @@ export async function lerConfiguracoesCompletas(): Promise<ConfiguracoesCompleta
 }
 
 function semFeriados(configuracoes: Record<string, unknown>): Record<string, unknown> {
-  const { feriados: _feriados, atualizadoEm: _atualizadoEm, ...resto } = configuracoes;
+  const {
+    feriados: _feriados,
+    periodosLetivos: _periodosLetivos,
+    atualizadoEm: _atualizadoEm,
+    ...resto
+  } = configuracoes;
   return resto;
 }
 
@@ -349,6 +366,7 @@ export async function salvarConfiguracoesCompletas(
           justificativas: "Justificativas",
           liberadores: "Responsáveis",
           feriados: "Calendário letivo",
+          periodosLetivos: "Período letivo",
           chavesBi: "Chaves do BI",
           planilhas: "Planilhas",
         };
@@ -475,6 +493,11 @@ export async function salvarConfiguracoesCompletas(
           if (!desejadosPorDia.has(atual.dia)) await removerFeriado(admin, atual.dia);
         }
         marcarSecao("calendário", desejado.feriados.length);
+      }
+
+      if (desejado.periodosLetivos) {
+        await definirPeriodosLetivos(admin, desejado.periodosLetivos);
+        marcarSecao("período letivo", desejado.periodosLetivos.length);
       }
 
       if (desejado.limparChavesBi) {

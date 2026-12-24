@@ -1,6 +1,11 @@
 // Alerta de frequência dos benefícios: faltas do mês acima do que o percentual mínimo de cada benefício permite.
 // Regras puras: o percentual vem da configuração do benefício, o limite das aulas do mês e as faltas são contadas por aula.
-import { feriadoNaData, type Feriado } from "@/domain/calendario-letivo";
+import {
+  bloqueioDoPeriodo,
+  feriadoNaData,
+  type Feriado,
+  type PeriodoLetivo,
+} from "@/domain/calendario-letivo";
 import {
   alunoDesistenteNoDia,
   diaDaSemanaIso,
@@ -66,6 +71,7 @@ export interface EntradaAlertasFrequencia {
   alunos: Aluno[];
   turmas: { id: string; horarios: Horario[] }[];
   feriados: Feriado[];
+  periodosLetivos?: PeriodoLetivo[];
   chamadas: ChamadaDoMes[];
   faltas: FaltaDoMes[];
   /** Regras configuradas; as inativas são ignoradas. */
@@ -137,6 +143,7 @@ function contaMensalDoAluno(
     }
     if (turmasComChamada.has(`${aluno.turmaId}|${dia}`)) continue;
     if (diaDaSemanaIso(dia) > 5) continue;
+    if (bloqueioDoPeriodo(entrada.periodosLetivos ?? [], dia)) continue;
     if (feriadoNaData(entrada.feriados, dia) || alunoDesistenteNoDia(aluno, dia)) continue;
     const previstas = horariosDoDia(grade, dia).length;
     if (previstas > 0) {

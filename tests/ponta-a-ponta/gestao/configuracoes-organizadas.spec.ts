@@ -126,7 +126,7 @@ test("as tarefas das categorias cabem no celular e seus painéis ficam acessíve
       await expect(painel).toBeVisible();
       await expect(painel.getByRole("tablist")).toHaveCount(0);
       for (const gatilho of await painel
-        .locator('[data-secao] button[aria-expanded="false"]')
+        .locator('[data-secao] button[aria-expanded="false"]:not([aria-haspopup])')
         .all()) {
         if (await gatilho.isVisible()) await gatilho.tap();
       }

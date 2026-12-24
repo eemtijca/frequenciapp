@@ -88,6 +88,7 @@ function Exemplo() {
                 dias={dias}
                 domingo="2026-11-01"
                 feriados={[]}
+                periodosLetivos={[]}
                 configuracoes={CONFIGURACOES_PADRAO}
                 mostrarSaidas={false}
                 contexto="chamada"

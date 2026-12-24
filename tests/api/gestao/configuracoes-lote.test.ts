@@ -52,6 +52,7 @@ async function limpar() {
   await banco.query("delete from justificativas where codigo = $1", [codigoJustificativa]);
   await banco.query("delete from liberadores where codigo = $1", [codigoLiberador]);
   await banco.query("delete from feriados where nome like $1", [`${prefixo}%`]);
+  await banco.query("delete from periodos_letivos where ano = 1991");
   await banco.query("delete from beneficios_frequencia where nome like $1", [`${prefixo}%`]);
   await banco.query("delete from chaves_bi where rotulo like $1", [`${prefixo}%`]);
 }
@@ -117,6 +118,7 @@ describe("leitura agregada", () => {
         "liberadores",
         "notificacoes",
         "ordemAlmoco",
+        "periodosLetivos",
         "planilhas",
       ].sort(),
     );
@@ -334,5 +336,25 @@ describe("lote atômico", () => {
       },
     });
     expect(resposta.status).toBe(200);
+  });
+
+  it("grava o período letivo pelo lote e permite removê-lo", async () => {
+    const antes = await lerCompleto();
+    const periodo = { ano: 1991, inicio: "1991-02-04", fim: "1991-12-20" };
+    const resposta = await salvarLote({
+      revisoes: antes.revisoes,
+      desejado: {
+        periodosLetivos: [...antes.configuracoes.periodosLetivos, periodo],
+      },
+    });
+    expect(resposta.status).toBe(200);
+    const salvo = ((await resposta.json()) as ResultadoLote).completo;
+    expect(salvo.configuracoes.periodosLetivos).toContainEqual(periodo);
+
+    const desfazer = await salvarLote({
+      revisoes: salvo.revisoes,
+      desejado: { periodosLetivos: antes.configuracoes.periodosLetivos },
+    });
+    expect(desfazer.status).toBe(200);
   });
 });

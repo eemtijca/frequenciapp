@@ -70,6 +70,7 @@ vi.mock("@/application/configuracoes", () => ({
 vi.mock("@/application/calendario-letivo", () => ({
   travarCalendario: async () => undefined,
   esquemaCriarFeriado: {},
+  esquemaPeriodoLetivo: {},
 }));
 import { exportarCopia, importarCopia } from "@/application/backup";
 beforeEach(() => {

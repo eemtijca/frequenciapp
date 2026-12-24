@@ -2,6 +2,7 @@
 
 // Configurações da escola em um único rascunho: recursos, catálogos, avisos,
 // acesso, almoço, calendário e chaves do BI são revisados e gravados em lote.
+import { rotuloData } from "@/domain/frequencia";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Box from "@mui/material/Box";
@@ -176,6 +177,7 @@ function ConteudoConfiguracoes({
     mutarJustificativas,
     mutarLiberadores,
     mutarFeriados,
+    mutarPeriodosLetivos,
     mutarChaves,
   } = useRascunhoConfiguracoes();
 
@@ -650,6 +652,13 @@ function ConteudoConfiguracoes({
           .join(", ") || "Calendário ajustado."
       );
     }
+    if (chave === "periodosLetivos") {
+      return (
+        atual.configuracoes.periodosLetivos
+          .map((item) => `${item.ano}: ${rotuloData(item.inicio)} a ${rotuloData(item.fim)}`)
+          .join(", ") || "Nenhum período cadastrado."
+      );
+    }
     if (chave === "chavesBi") {
       const novas = atual.chavesBi.filter((item) => item.id.startsWith("novo-")).length;
       const rotacionadas = atual.chavesBi.filter((item) => item.rotacionar).length;
@@ -886,6 +895,8 @@ function ConteudoConfiguracoes({
       <SecaoCalendarioLetivo
         feriados={atual.feriados}
         diaCorrente={diaCorrente}
+        periodos={atual.configuracoes.periodosLetivos}
+        onMudarPeriodos={mutarPeriodosLetivos}
         onAdicionar={(feriado) => mutarFeriados([...atual.feriados, feriado])}
         onRemover={(dia) => mutarFeriados(atual.feriados.filter((feriado) => feriado.dia !== dia))}
         onSincronizar={async () => {

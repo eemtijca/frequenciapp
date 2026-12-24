@@ -43,6 +43,7 @@ createRoot(raiz).render(
         alunos={alunos}
         dias={["2026-10-19"]}
         feriados={[]}
+        periodosLetivos={[]}
         configuracoes={CONFIGURACOES_PADRAO}
         mostrarSaidas={false}
         contexto="painel"

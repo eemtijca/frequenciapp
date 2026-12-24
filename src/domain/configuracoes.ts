@@ -36,6 +36,7 @@ export type SecaoConfiguracao =
   | "justificativas"
   | "liberadores"
   | "feriados"
+  | "periodosLetivos"
   | "chavesBi"
   | "planilhas"
   | "infrequencia";

@@ -4716,6 +4716,7 @@
                         "origemNaChamadaSerieIds": [],
                         "origemNaChamadaTurmaIds": [],
                         "feriados": [],
+                        "periodosLetivos": [],
                         "atualizadoEm": "2026-10-13T17:30:00.000Z",
                         "infrequenciaAtencaoPercentual": 10,
                         "infrequenciaCriticaPercentual": 20,
@@ -4787,6 +4788,7 @@
                         "origemNaChamadaSerieIds": ["5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b"],
                         "origemNaChamadaTurmaIds": [],
                         "feriados": [],
+                        "periodosLetivos": [],
                         "atualizadoEm": "2026-10-13T17:30:00.000Z",
                         "infrequenciaAtencaoPercentual": 10,
                         "infrequenciaCriticaPercentual": 20,
@@ -11654,6 +11656,7 @@
                       "origemNaChamadaSerieIds": [],
                       "origemNaChamadaTurmaIds": [],
                       "feriados": [],
+                      "periodosLetivos": [],
                       "atualizadoEm": "2026-10-13T17:30:00.000Z",
                       "infrequenciaAtencaoPercentual": 10,
                       "infrequenciaCriticaPercentual": 20,
@@ -11780,6 +11783,7 @@
                         "origemNaChamadaSerieIds": [],
                         "origemNaChamadaTurmaIds": [],
                         "feriados": [],
+                        "periodosLetivos": [],
                         "atualizadoEm": "2026-10-13T17:30:00.000Z",
                         "infrequenciaAtencaoPercentual": 10,
                         "infrequenciaCriticaPercentual": 20,
@@ -12186,6 +12190,7 @@
                           }
                         ],
                         "atualizadoEm": "2026-10-24T12:00:00.000Z",
+                        "periodosLetivos": [],
                         "infrequenciaAtencaoPercentual": 10,
                         "infrequenciaCriticaPercentual": 20,
                         "barraInferior": {
@@ -12355,6 +12360,7 @@
                             }
                           ],
                           "atualizadoEm": "2026-10-24T12:00:00.000Z",
+                          "periodosLetivos": [],
                           "infrequenciaAtencaoPercentual": 10,
                           "infrequenciaCriticaPercentual": 20,
                           "barraInferior": {
@@ -14450,6 +14456,16 @@
       }
     },
     "schemas": {
+      "PeriodoLetivo": {
+        "type": "object",
+        "required": ["ano", "inicio", "fim"],
+        "properties": {
+          "ano": { "type": "integer", "minimum": 1900, "maximum": 2199 },
+          "inicio": { "type": "string", "format": "date" },
+          "fim": { "type": "string", "format": "date" }
+        },
+        "additionalProperties": false
+      },
       "Erro": {
         "type": "object",
         "title": "Envelope de erro",
@@ -17589,6 +17605,7 @@
         "title": "Configurações da escola",
         "description": "Recursos configur?veis da opera??o escolar, com o calend?rio de feriados e os limites de infrequ?ncia do Painel.",
         "required": [
+          "periodosLetivos",
           "frequenciaPorAula",
           "saidaAntecipada",
           "provasNaNavegacao",
@@ -17600,6 +17617,10 @@
           "barraInferior"
         ],
         "properties": {
+          "periodosLetivos": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/PeriodoLetivo" }
+          },
           "frequenciaPorAula": {
             "type": "boolean",
             "example": true
@@ -22086,6 +22107,10 @@
             "type": "object",
             "description": "Seções alteradas, com catálogos completos quando presentes.",
             "properties": {
+              "periodosLetivos": {
+                "type": "array",
+                "items": { "$ref": "#/components/schemas/PeriodoLetivo" }
+              },
               "configuracoes": {
                 "$ref": "#/components/schemas/ConfiguracoesCorpo",
                 "description": "Recursos da escola e limites de infrequ?ncia, quando a se??o correspondente mudou."

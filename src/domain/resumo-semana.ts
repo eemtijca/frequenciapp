@@ -1,5 +1,10 @@
 // Resumo somente leitura da semana letiva que se encerra no domingo.
-import { feriadoNaData, type Feriado } from "@/domain/calendario-letivo";
+import {
+  bloqueioDoPeriodo,
+  feriadoNaData,
+  type Feriado,
+  type PeriodoLetivo,
+} from "@/domain/calendario-letivo";
 import {
   alunoDesistenteNoDia,
   diaSeguinte,
@@ -76,6 +81,7 @@ export function resumirSemanaDaTurma(
   frequencias: readonly Frequencia[],
   saidas: readonly SaidaAntecipada[],
   feriados: readonly Feriado[],
+  periodosLetivos: readonly PeriodoLetivo[] = [],
 ): ResumoSemanaTurma {
   const frequenciasDaTurma = frequencias.filter(
     (frequencia) => frequencia.turmaId === turma.id && dias.includes(frequencia.dia),
@@ -106,7 +112,10 @@ export function resumirSemanaDaTurma(
     const doDia = frequenciasDaTurma.filter((frequencia) => frequencia.dia === dia);
     const salva = doDia.length > 0;
     const previsto =
-      feriado === null && horariosDoDia(turma.horarios, dia).length > 0 && ativos.length > 0;
+      feriado === null &&
+      !bloqueioDoPeriodo(periodosLetivos, dia) &&
+      horariosDoDia(turma.horarios, dia).length > 0 &&
+      ativos.length > 0;
     const idsLista = new Set(doDia.flatMap((frequencia) => frequencia.alunos ?? []));
     const alunosDoDia =
       idsLista.size > 0 ? alunos.filter((aluno) => idsLista.has(aluno.id)) : ativos;

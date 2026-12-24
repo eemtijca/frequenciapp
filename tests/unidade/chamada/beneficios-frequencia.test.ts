@@ -271,6 +271,17 @@ describe("alertas de frequência no mês", () => {
     expect(alerta?.limiteFaltas).toBe(20);
   });
 
+  it("não projeta aulas nos dias fora do período letivo", () => {
+    const [alerta] = alertasDeFrequencia(
+      base({
+        periodosLetivos: [{ ano: 2026, inicio: "2026-02-02", fim: "2026-10-16" }],
+        faltas: faltasDe("a1", 40),
+      }),
+    );
+    // De 1 a 16 de outubro há 12 dias úteis, com 5 aulas cada.
+    expect(alerta?.horasLetivas).toBe(60);
+  });
+
   it("usa o retrato das aulas nos dias com chamada salva", () => {
     const [alerta] = alertasDeFrequencia(
       base({

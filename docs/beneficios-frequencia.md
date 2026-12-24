@@ -55,7 +55,7 @@ Um aluno pode aparecer uma vez por benefício ativo, e o painel do botão lista 
 
 - Dias com chamada salva usam o retrato das aulas daquela chamada, e valem zero quando o aluno não constava nela.
 - Se uma chamada antiga tem lista de alunos, mas não tem retrato de aulas, a estimativa usa a carga diária configurada ou a grade da turma daquela chamada, inclusive o sábado letivo já salvo. Essa aproximação não recupera a grade histórica nem grava alterações no histórico.
-- Os demais dias úteis, sem feriado do calendário e antes de uma eventual desistência, só somam aulas quando a grade da turma atual prevê aulas. Usam a carga diária configurada ou, se vazia, a quantidade da grade. Sábados só contam quando há chamada salva (sábado letivo), e domingos nunca.
+- Os demais dias úteis, dentro do período letivo quando cadastrado, sem feriado do calendário e antes de uma eventual desistência, só somam aulas quando a grade da turma atual prevê aulas. Usam a carga diária configurada ou, se vazia, a quantidade da grade. Sábados só contam quando há chamada salva (sábado letivo), e domingos nunca.
 - O denominador estima o mês inteiro, incluindo dias passados sem chamada e dias futuros. O alerta indica excesso perante essa estimativa, que pode mudar com a grade e o calendário; não comprova perda do benefício.
 - Só alunos ativos entram, e só quem tem alguma falta no mês.
 

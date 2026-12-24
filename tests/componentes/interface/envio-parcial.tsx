@@ -19,6 +19,7 @@ function Cena() {
         ativa={ativa}
         fuso="America/Fortaleza"
         feriados={[]}
+        periodosLetivos={[]}
         mostrarSaidas={false}
         justificativas={[]}
       />

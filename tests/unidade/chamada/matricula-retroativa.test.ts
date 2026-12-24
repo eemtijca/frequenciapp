@@ -57,6 +57,7 @@ vi.mock("@/infra/banco", () => ({
 vi.mock("@/infra/transacoes", () => ({ comTransacao: (f: (t: typeof tx) => unknown) => f(tx) }));
 vi.mock("@/application/calendario-letivo", () => ({
   exigirDiaLetivo: async () => undefined,
+  exigirPeriodoLetivo: async () => undefined,
   feriadoDoDia: async () => null,
 }));
 vi.mock("@/application/sessao", () => ({ identidadeAtual: d.identidadeAtual }));

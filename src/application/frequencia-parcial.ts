@@ -18,7 +18,13 @@ import {
   JUSTIFICATIVA_OUTROS,
 } from "@/domain/frequencia";
 import type { Identidade } from "@/domain/usuarios";
-import { exigirDiaLetivo, travarCalendario } from "@/application/calendario-letivo";
+import {
+  exigirDiaLetivo,
+  exigirPeriodoLetivo,
+  listarPeriodosLetivos,
+  travarCalendario,
+} from "@/application/calendario-letivo";
+import { bloqueioDoPeriodo } from "@/domain/calendario-letivo";
 import {
   limiteAgendamentoParcial,
   LIMITE_AULAS_PARCIAL,
@@ -218,8 +224,9 @@ export async function salvarPeriodoParcial(
             })
           ).map((f) => f.dia.toISOString().slice(0, 10)),
         );
+        const periodos = await listarPeriodosLetivos(tx);
         const dias = diasEntre(dados.dia, dados.ate ?? dados.dia).filter(
-          (dia) => !ehDomingo(dia) && !feriados.has(dia),
+          (dia) => !ehDomingo(dia) && !feriados.has(dia) && !bloqueioDoPeriodo(periodos, dia),
         );
         if (!dias.length)
           throw new ErroHttp("O período não tem dias disponíveis para justificar.", 400);
@@ -304,6 +311,7 @@ export async function salvarFrequenciaParcial(
       const existente = await tx.frequenciaParcial.findUnique({
         where: { alunoId_dia: { alunoId: dados.data.alunoId, dia } },
       });
+      if (!existente) await exigirPeriodoLetivo(dados.data.dia, tx);
       const saidaBase = dados.data.baseSaida
         ? await conferirBaseSaida(tx, dados.data.baseSaida)
         : null;

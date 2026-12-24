@@ -26,7 +26,7 @@ import type { ConfiguracaoNotificacoes } from "@/domain/notificacoes";
 import type { ParametrosAcesso } from "@/domain/diretores";
 import type { OrdemAlmocoDoDia } from "@/domain/ordem-almoco";
 import type { RegraFrequenciaBeneficio } from "@/domain/beneficios-frequencia";
-import type { Feriado } from "@/domain/calendario-letivo";
+import type { Feriado, PeriodoLetivo } from "@/domain/calendario-letivo";
 import type { JustificativaConfigurada, LiberadorConfigurado } from "@/domain/frequencia";
 import { corpoJson, ErroApi, pedir } from "@/lib/api-cliente";
 
@@ -58,6 +58,7 @@ interface ContextoRascunho {
   mutarJustificativas: (lista: JustificativaConfigurada[]) => void;
   mutarLiberadores: (lista: LiberadorConfigurado[]) => void;
   mutarFeriados: (lista: Feriado[]) => void;
+  mutarPeriodosLetivos: (lista: PeriodoLetivo[]) => void;
   mutarChaves: (lista: ChaveBiDesejada[]) => void;
   mutarPlanilha: (
     finalidade: FinalidadePlanilhaConfigurada,
@@ -77,6 +78,7 @@ const ROTULOS_SECOES: Record<SecaoConfiguracao, string> = {
   justificativas: "Justificativas",
   liberadores: "Responsáveis",
   feriados: "Calendário letivo",
+  periodosLetivos: "Período letivo",
   chavesBi: "Chaves do BI",
   planilhas: "Planilhas",
 };
@@ -91,6 +93,7 @@ const ORDEM_SECOES: SecaoConfiguracao[] = [
   "justificativas",
   "liberadores",
   "feriados",
+  "periodosLetivos",
   "chavesBi",
   "planilhas",
 ];
@@ -127,10 +130,15 @@ function configuracoesComparaveis(
   configuracoes: Configuracoes,
 ): Omit<
   Configuracoes,
-  "feriados" | "atualizadoEm" | "infrequenciaAtencaoPercentual" | "infrequenciaCriticaPercentual"
+  | "feriados"
+  | "periodosLetivos"
+  | "atualizadoEm"
+  | "infrequenciaAtencaoPercentual"
+  | "infrequenciaCriticaPercentual"
 > {
   const {
     feriados: _feriados,
+    periodosLetivos: _periodosLetivos,
     atualizadoEm: _atualizadoEm,
     infrequenciaAtencaoPercentual: _atencao,
     infrequenciaCriticaPercentual: _critica,
@@ -248,6 +256,9 @@ export function ProvedorRascunhoConfiguracoes({ children }: { children: ReactNod
     if (!igual(base.justificativas, rascunho.justificativas)) alteradas.push("justificativas");
     if (!igual(base.liberadores, rascunho.liberadores)) alteradas.push("liberadores");
     if (!igual(base.feriados, rascunho.feriados)) alteradas.push("feriados");
+    if (!igual(base.configuracoes.periodosLetivos, rascunho.configuracoes.periodosLetivos)) {
+      alteradas.push("periodosLetivos");
+    }
     if (!igual(base.chavesBi, rascunho.chavesBi)) alteradas.push("chavesBi");
     if (!igual(base.planilhas, rascunho.planilhas)) alteradas.push("planilhas");
     return ORDEM_SECOES.filter((chave) => alteradas.includes(chave)).map((chave) => ({
@@ -309,6 +320,9 @@ export function ProvedorRascunhoConfiguracoes({ children }: { children: ReactNod
       if (!igual(base.liberadores, rascunho.liberadores))
         desejado.liberadores = rascunho.liberadores;
       if (!igual(base.feriados, rascunho.feriados)) desejado.feriados = rascunho.feriados;
+      if (!igual(base.configuracoes.periodosLetivos, rascunho.configuracoes.periodosLetivos)) {
+        desejado.periodosLetivos = rascunho.configuracoes.periodosLetivos;
+      }
       if (!igual(base.chavesBi, rascunho.chavesBi)) {
         desejado.chavesBi = rascunho.chavesBi;
         const idsNoRascunho = new Set(rascunho.chavesBi.map((chave) => chave.id));
@@ -381,6 +395,11 @@ export function ProvedorRascunhoConfiguracoes({ children }: { children: ReactNod
       mutarJustificativas: (lista) => mutar((atual) => ({ ...atual, justificativas: lista })),
       mutarLiberadores: (lista) => mutar((atual) => ({ ...atual, liberadores: lista })),
       mutarFeriados: (lista) => mutar((atual) => comFeriados(atual, lista)),
+      mutarPeriodosLetivos: (lista) =>
+        mutar((atual) => ({
+          ...atual,
+          configuracoes: { ...atual.configuracoes, periodosLetivos: lista },
+        })),
       mutarChaves: (lista) => mutar((atual) => ({ ...atual, chavesBi: lista })),
       mutarPlanilha: (finalidade, entrada) =>
         mutar((atual) => ({

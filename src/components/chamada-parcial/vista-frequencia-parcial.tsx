@@ -31,7 +31,12 @@ import {
   rotuloDiaSemana,
 } from "@/domain/frequencia";
 import { limiteAgendamentoParcial, type FrequenciaParcial } from "@/domain/frequencia-parcial";
-import { feriadoNaData, type Feriado } from "@/domain/calendario-letivo";
+import {
+  bloqueioDoPeriodo,
+  feriadoNaData,
+  type Feriado,
+  type PeriodoLetivo,
+} from "@/domain/calendario-letivo";
 import {
   exigeConferenciaSeduc,
   rotuloFrequenciaPersonalizada,
@@ -79,6 +84,7 @@ interface Props {
   ativa: boolean;
   fuso: string;
   feriados: Feriado[];
+  periodosLetivos: PeriodoLetivo[];
   mostrarSaidas: boolean;
   justificativas: JustificativaConfigurada[];
   onFrequenciasMudaram?: () => Promise<void>;
@@ -288,6 +294,7 @@ export default function VistaFrequenciaParcial({
   ativa,
   fuso,
   feriados,
+  periodosLetivos,
   mostrarSaidas,
   justificativas,
   onFrequenciasMudaram,
@@ -335,6 +342,7 @@ export default function VistaFrequenciaParcial({
   const chaveCarga = JSON.stringify([dia, turmaId, recarregar, nomeFeriadoNoCadastro]);
   const feriado =
     carga.chave === chaveCarga && carga.feriado !== undefined ? carga.feriado : feriadoCadastrado;
+  const motivoPeriodo = bloqueioDoPeriodo(periodosLetivos, dia);
   const registros = carga.chave === chaveCarga ? carga.registros : REGISTROS_VAZIOS;
   const carregando = !nav.resumo && turmaId !== "" && carga.chave !== chaveCarga;
   useLeituraDaVisao(carregando);
@@ -512,6 +520,7 @@ export default function VistaFrequenciaParcial({
     const saida = registro?.tipo === "SAIDA" ? registro : null;
     const personalizado =
       registro?.tipo === "CHAMADA" || registro?.tipo === "SAIDA" ? null : registro;
+    if (motivoPeriodo && !personalizado) return;
     const inicial: EdicaoParcial = { ...edicaoDoRegistro(personalizado ?? undefined), alunoId };
     if (saida) {
       inicial.tipo = "AULAS";
@@ -543,7 +552,7 @@ export default function VistaFrequenciaParcial({
   }
 
   const { executando: salvando, executar: salvar } = useAcaoUnica(async () => {
-    if (!edicao.alunoId || conflito || feriado) return;
+    if (!edicao.alunoId || conflito || feriado || (motivoPeriodo && !registroEditado)) return;
     setErroEdicao("");
     try {
       const dados = await pedir<{
@@ -746,7 +755,13 @@ export default function VistaFrequenciaParcial({
           tamanho="pequeno"
           onClick={() => abrirEditor(registro ?? null, aluno.id)}
           aria-label={`${registro ? "Editar" : "Registrar"} frequência parcial de ${aluno.nome}`}
-          disabled={edicaoBloqueada}
+          disabled={
+            edicaoBloqueada ||
+            Boolean(
+              motivoPeriodo &&
+              (!registro || registro.tipo === "CHAMADA" || registro.tipo === "SAIDA"),
+            )
+          }
           icone={
             registro ? <Simbolo nome="edit" tamanho={16} /> : <Simbolo nome="add" tamanho={16} />
           }
@@ -1069,6 +1084,26 @@ export default function VistaFrequenciaParcial({
         </Paper>
       ) : null}
 
+      {!nav.semana && !feriado && motivoPeriodo ? (
+        <Paper
+          role="status"
+          variant="outlined"
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            gap: 1,
+            px: 2,
+            py: 1.5,
+            color: "text.secondary",
+          }}
+        >
+          <Simbolo nome="event_busy" tamanho={18} />
+          <Typography variant="body2" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
+            {motivoPeriodo}
+          </Typography>
+        </Paper>
+      ) : null}
+
       {nav.semana ? (
         <VistaResumoParcial
           turma={turma ?? null}
@@ -1076,6 +1111,7 @@ export default function VistaFrequenciaParcial({
           dias={nav.semana}
           domingo={nav.domingo}
           feriados={feriados}
+          periodosLetivos={periodosLetivos}
           mostrarSaidas={mostrarSaidas}
           versao={recarregar}
           ativa={ativa}
@@ -1351,6 +1387,7 @@ export default function VistaFrequenciaParcial({
         hoje={diaInicial}
         justificativas={justificativas}
         feriados={feriados}
+        periodosLetivos={periodosLetivos}
         sujo={sujo}
         salvando={salvando || recarregandoEdicao}
         bloqueado={Boolean(feriado)}

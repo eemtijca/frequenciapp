@@ -386,6 +386,7 @@ const telas = {
       ativa
       fuso="America/Sao_Paulo"
       feriados={[]}
+      periodosLetivos={[]}
       mostrarSaidas={false}
       justificativas={[]}
     />

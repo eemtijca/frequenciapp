@@ -2,7 +2,7 @@
 // dos alertas do mês que a Chamada mostra. Nenhum percentual ou nome de benefício vive no código.
 import { z } from "zod";
 import { listarTodosAlunos } from "@/application/alunos";
-import { listarFeriados } from "@/application/calendario-letivo";
+import { listarFeriados, listarPeriodosLetivos } from "@/application/calendario-letivo";
 import { listarTodasTurmas } from "@/application/turmas";
 import { diasDoMes } from "@/domain/frequencia";
 import {
@@ -174,10 +174,11 @@ export async function alertasDeBeneficiosDoMes(mes: string): Promise<AlertaFrequ
   if (!primeiro || !ultimo) return [];
   const regras = (await listarBeneficios()).filter((regra) => regra.ativo);
   if (regras.length === 0) return [];
-  const [alunos, turmas, feriados, linhas] = await Promise.all([
+  const [alunos, turmas, feriados, periodosLetivos, linhas] = await Promise.all([
     listarTodosAlunos(),
     listarTodasTurmas(),
     listarFeriados(Number(mes.slice(0, 4))),
+    listarPeriodosLetivos(),
     banco().frequencia.findMany({
       where: {
         dia: { gte: new Date(`${primeiro}T12:00:00Z`), lte: new Date(`${ultimo}T12:00:00Z`) },
@@ -196,6 +197,7 @@ export async function alertasDeBeneficiosDoMes(mes: string): Promise<AlertaFrequ
     alunos,
     turmas,
     feriados,
+    periodosLetivos,
     regras,
     chamadas: linhas.map((linha) => ({
       dia: linha.dia.toISOString().slice(0, 10),

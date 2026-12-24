@@ -1,5 +1,10 @@
 // Resumo semanal da Chamada Parcial, a partir dos registros efetivos da tela.
-import { feriadoNaData, type Feriado } from "@/domain/calendario-letivo";
+import {
+  bloqueioDoPeriodo,
+  feriadoNaData,
+  type Feriado,
+  type PeriodoLetivo,
+} from "@/domain/calendario-letivo";
 import { alunoDesistenteNoDia, horariosDoDia, type Aluno, type Turma } from "@/domain/frequencia";
 import {
   exigeConferenciaSeduc,
@@ -65,6 +70,7 @@ export function resumirSemanaParcial(
   dias: readonly string[],
   registros: readonly RegistroPersonalizado[],
   feriados: readonly Feriado[],
+  periodosLetivos: readonly PeriodoLetivo[] = [],
 ): ResumoSemanaParcial {
   const daTurma = registros.filter(
     (registro) => registro.turmaId === turma.id && dias.includes(registro.dia),
@@ -79,7 +85,10 @@ export function resumirSemanaParcial(
     const pendentes = ajustes.filter((registro) => !registro.registradoSeduc);
     const registrados = ajustes.filter((registro) => registro.registradoSeduc);
     const previsto =
-      feriado === null && horariosDoDia(turma.horarios, dia).length > 0 && ativos.length > 0;
+      feriado === null &&
+      !bloqueioDoPeriodo(periodosLetivos, dia) &&
+      horariosDoDia(turma.horarios, dia).length > 0 &&
+      ativos.length > 0;
     const idsComRegistro = new Set(doDia.map((registro) => registro.alunoId));
     return {
       dia,

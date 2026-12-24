@@ -13,8 +13,8 @@ import {
   type ConfiguracaoBarraInferior,
 } from "@/domain/barra-inferior";
 import { PAPEIS_DA_EQUIPE, type PapelDaEquipe } from "@/domain/usuarios";
-import { listarFeriados } from "@/application/calendario-letivo";
-import type { Feriado } from "@/domain/calendario-letivo";
+import { listarFeriados, listarPeriodosLetivos } from "@/application/calendario-letivo";
+import type { Feriado, PeriodoLetivo } from "@/domain/calendario-letivo";
 
 const ID = "principal";
 
@@ -105,7 +105,11 @@ const SELECAO = {
   atualizadoEm: true,
 } as const;
 
-function paraConfiguracoes(linha: LinhaConfiguracao, feriados: Feriado[]): Configuracoes {
+function paraConfiguracoes(
+  linha: LinhaConfiguracao,
+  feriados: Feriado[],
+  periodosLetivos: PeriodoLetivo[],
+): Configuracoes {
   return {
     frequenciaPorAula: linha.frequenciaPorAula,
     saidaAntecipada: linha.saidaAntecipada,
@@ -117,6 +121,7 @@ function paraConfiguracoes(linha: LinhaConfiguracao, feriados: Feriado[]): Confi
     infrequenciaCriticaPercentual: linha.infrequenciaCriticaPercentual,
     barraInferior: normalizarBarraInferior(linha.barraInferior),
     feriados,
+    periodosLetivos,
     atualizadoEm: linha.atualizadoEm.toISOString(),
   };
 }
@@ -141,7 +146,7 @@ export async function lerConfiguracoes(): Promise<Configuracoes> {
     create: { id: ID },
     select: SELECAO,
   });
-  return paraConfiguracoes(linha, await listarFeriados());
+  return paraConfiguracoes(linha, await listarFeriados(), await listarPeriodosLetivos());
 }
 
 /** Atualiza os recursos ligados e desligados pela administração. */
@@ -265,5 +270,5 @@ export async function atualizarConfiguracoes(
     await auditar(tx, admin.id, "configuracao.atualizar", `configuracao:${ID}`);
     return atualizada;
   });
-  return paraConfiguracoes(linha, await listarFeriados());
+  return paraConfiguracoes(linha, await listarFeriados(), await listarPeriodosLetivos());
 }

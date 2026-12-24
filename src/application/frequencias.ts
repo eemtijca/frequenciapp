@@ -23,7 +23,7 @@ import {
   type ResultadoSalvamento,
 } from "@/domain/frequencia";
 import type { Identidade } from "@/domain/usuarios";
-import { exigirDiaLetivo } from "@/application/calendario-letivo";
+import { exigirDiaLetivo, exigirPeriodoLetivo } from "@/application/calendario-letivo";
 import { disciplinasDoHorario } from "@/domain/horarios-semanais";
 
 const faltaEntrada = z.object({
@@ -515,6 +515,7 @@ export async function salvarFrequencia(
         where: { turmaId_dia: filtroFrequencia },
         ...COMPLEMENTO,
       });
+      if (!existente) await exigirPeriodoLetivo(dia, tx);
       const alunosDaTurma = await tx.aluno.findMany({
         where: { turmaId, ativo: true },
         select: { id: true },

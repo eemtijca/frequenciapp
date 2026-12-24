@@ -20,6 +20,7 @@ function renderizar(destinoDia?: { dia: string }) {
         ativa: true,
         fuso: "America/Fortaleza",
         feriados: [],
+        periodosLetivos: [],
         mostrarSaidas: false,
         justificativas: [],
       }),
