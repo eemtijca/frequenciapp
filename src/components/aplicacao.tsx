@@ -54,6 +54,7 @@ import {
 } from "@/components/layout/cabecalho";
 import { MarcaCompacta, MarcaTrilho } from "@/components/layout/marca";
 import { BarraInferiorMobile, type ItemBarraInferior } from "@/components/layout/barra-inferior";
+import { CATALOGO_BI, CATALOGO_VISOES } from "@/components/layout/catalogo-destinos";
 import { FolhaMais } from "@/components/layout/folha-mais";
 import {
   construirContextoFolhaMais,
@@ -207,29 +208,20 @@ interface ItemNav {
   simbolo: string;
 }
 
-const ITEM_PAINEL: ItemNav = { visao: "painel", rotulo: "Painel", simbolo: "dashboard" };
+const itemNav = (visao: Visao): ItemNav => ({
+  visao,
+  rotulo: CATALOGO_VISOES[visao].titulo,
+  simbolo: CATALOGO_VISOES[visao].icone,
+});
 
-const ITENS_INICIAIS: ItemNav[] = [
-  ITEM_PAINEL,
-  { visao: "chamada", rotulo: "Chamada", simbolo: "checklist" },
-  { visao: "horarios", rotulo: "Horários", simbolo: "calendar_month" },
-];
-
-const ITEM_SAIDAS: ItemNav = { visao: "saidas", rotulo: "Saídas e Entradas", simbolo: "login" };
-const ITEM_RELATORIOS: ItemNav = {
-  visao: "relatorios",
-  rotulo: "Relatórios",
-  simbolo: "summarize",
-};
-const ITEM_PROVAS: ItemNav = { visao: "provas", rotulo: "Provas", simbolo: "assignment" };
-const ITEM_CHAMADA_PARCIAL: ItemNav = {
-  visao: "chamada-parcial",
-  rotulo: "Chamada Parcial",
-  simbolo: "pending_actions",
-};
-
-const ITEM_ALUNOS: ItemNav = { visao: "alunos", rotulo: "Alunos", simbolo: "group" };
-const ITEM_GESTAO: ItemNav = { visao: "gestao", rotulo: "Gestão", simbolo: "settings" };
+const ITEM_PAINEL = itemNav("painel");
+const ITENS_INICIAIS: ItemNav[] = [ITEM_PAINEL, itemNav("chamada"), itemNav("horarios")];
+const ITEM_SAIDAS = itemNav("saidas");
+const ITEM_RELATORIOS = itemNav("relatorios");
+const ITEM_PROVAS = itemNav("provas");
+const ITEM_CHAMADA_PARCIAL = itemNav("chamada-parcial");
+const ITEM_ALUNOS = itemNav("alunos");
+const ITEM_GESTAO = itemNav("gestao");
 
 function ListaGaveta({
   estado,
@@ -1319,8 +1311,8 @@ export default function Aplicacao({
                       {grupo.rotulo === "Análise" && podeBi ? (
                         <ItemGaveta>
                           <OpcaoGaveta
-                            rotulo="FrequenciBI"
-                            simbolo="trending_up"
+                            rotulo={CATALOGO_BI.titulo}
+                            simbolo={CATALOGO_BI.icone}
                             novaAba={{ href: "/bi", rotulo: "FrequenciBI, nova aba" }}
                           />
                         </ItemGaveta>

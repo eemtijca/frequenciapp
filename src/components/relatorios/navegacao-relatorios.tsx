@@ -5,16 +5,11 @@ import {
   OpcaoGaveta,
   VoltarGaveta,
 } from "@/components/gestao/navegacao-gestao";
+import { CATALOGO_RELATORIOS, type DestinoRelatorios } from "@/components/layout/catalogo-destinos";
 
-const DESTINOS = [
-  { valor: "resumo", rotulo: "Resumo", simbolo: "monitoring" },
-  { valor: "historico", rotulo: "Histórico", simbolo: "history" },
-  { valor: "grade", rotulo: "Grade", simbolo: "table_view" },
-  { valor: "aluno", rotulo: "Por aluno", simbolo: "person" },
-  { valor: "movimentacoes", rotulo: "Saídas e Entradas", simbolo: "swap_horiz" },
-] as const;
+export type { DestinoRelatorios };
 
-export type DestinoRelatorios = (typeof DESTINOS)[number]["valor"];
+const DESTINOS = Object.keys(CATALOGO_RELATORIOS) as DestinoRelatorios[];
 
 /** Quem só consulta (Secretaria) lê a Grade e o Por aluno; Resumo, Histórico e movimentações ficam fora. */
 export const DESTINOS_DA_CONSULTA: readonly DestinoRelatorios[] = ["grade", "aluno"];
@@ -35,18 +30,16 @@ export function OpcoesRelatorios({
     <>
       <VoltarGaveta rotulo="Voltar ao menu principal" onVoltar={onVoltar} />
       <GrupoGaveta rotulo="Relatórios">
-        {DESTINOS.filter(({ valor }) => !destinos || destinos.includes(valor)).map(
-          ({ valor, rotulo, simbolo }) => (
-            <ItemGaveta key={valor}>
-              <OpcaoGaveta
-                rotulo={rotulo}
-                simbolo={simbolo}
-                atual={atual === valor}
-                onEscolher={() => onEscolher(valor)}
-              />
-            </ItemGaveta>
-          ),
-        )}
+        {DESTINOS.filter((valor) => !destinos || destinos.includes(valor)).map((valor) => (
+          <ItemGaveta key={valor}>
+            <OpcaoGaveta
+              rotulo={CATALOGO_RELATORIOS[valor].titulo}
+              simbolo={CATALOGO_RELATORIOS[valor].icone}
+              atual={atual === valor}
+              onEscolher={() => onEscolher(valor)}
+            />
+          </ItemGaveta>
+        ))}
       </GrupoGaveta>
     </>
   );

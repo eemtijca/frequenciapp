@@ -1,13 +1,13 @@
 "use client";
 
-// Folha "Mais" mobile: navegação completa por grupos, cartão de contexto dinâmico e rascunhos.
+// Folha "Mais" mobile: navegação por grupo em lista ou grade, cartão de contexto e rascunhos.
 import { useId, useRef, useState, type TouchEvent } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Fade from "@mui/material/Fade";
 import { useDialogoNativo } from "@/components/ui/mui/dialogo-nativo";
+import Grid from "@mui/material/Grid";
 import IconButton from "@mui/material/IconButton";
-import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { Theme } from "@mui/material/styles";
 import type { Identidade } from "@/domain/usuarios";
@@ -17,6 +17,8 @@ import { TOKENS_LAYOUT } from "@/theme/layout";
 import { cor, raio, tipo } from "@/theme/sistema";
 import { Logotipo } from "@/components/ui/mui/logotipo";
 import { Simbolo } from "@/components/ui/mui/simbolo";
+import { GrupoOpcoes } from "@/components/ui/mui/grupo-opcoes";
+import { usePreferenciaFolhaMais, type PreferenciaFolhaMais } from "./preferencia-folha-mais";
 import type {
   CartaoContextoFolha,
   ContextoFolhaMais,
@@ -36,6 +38,16 @@ interface Props {
   /** Chamado quando a transição de saída termina; o shell devolve o foco nesse momento. */
   onFechado?: (porPonteiro: boolean) => void;
 }
+
+const OPCOES_LAYOUT = [
+  { valor: "lista", rotulo: "Lista" },
+  { valor: "grade", rotulo: "Grade" },
+] as const;
+
+const OPCOES_COLUNAS = [
+  { valor: "2", rotulo: "2" },
+  { valor: "3", rotulo: "3" },
+] as const;
 
 const TITULO_CARTAO: Record<CartaoContextoFolha["tipo"], string> = {
   rascunho: "pending_actions",
@@ -95,6 +107,8 @@ export function FolhaMais({
 }: Props) {
   const tituloId = useId();
   const { animacoesAtivas } = useAnimacoesDaInterface();
+  const { preferencia, definir } = usePreferenciaFolhaMais();
+  const emGrade = preferencia.layout === "grade";
   const inicioArrasto = useRef<number | null>(null);
   const [arrastando, setArrastando] = useState(false);
   const [deslocamento, setDeslocamento] = useState(0);
@@ -313,6 +327,53 @@ export function FolhaMais({
             </Box>
           )}
 
+          <Box
+            sx={{
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              gap: 1,
+              mt: 2,
+            }}
+          >
+            <Box>
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                component="p"
+                aria-hidden="true"
+                sx={{ px: 1, mb: 0.5 }}
+              >
+                Layout
+              </Typography>
+              <GrupoOpcoes
+                rotulo="Layout do menu"
+                valor={preferencia.layout}
+                opcoes={OPCOES_LAYOUT}
+                onValor={(layout) => definir({ layout })}
+              />
+            </Box>
+            {emGrade && (
+              <Box>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  component="p"
+                  aria-hidden="true"
+                  sx={{ px: 1, mb: 0.5 }}
+                >
+                  Colunas
+                </Typography>
+                <GrupoOpcoes
+                  rotulo="Colunas da grade"
+                  valor={preferencia.colunas === 2 ? "2" : "3"}
+                  opcoes={OPCOES_COLUNAS}
+                  onValor={(colunas) => definir({ colunas: colunas === "2" ? 2 : 3 })}
+                />
+              </Box>
+            )}
+          </Box>
+
           {contexto.grupos.map((grupo, indiceGrupo) => (
             <Fade
               key={grupo.titulo}
@@ -320,31 +381,31 @@ export function FolhaMais({
               timeout={animacoesAtivas ? 220 : 0}
               style={{ transitionDelay: animacoesAtivas ? `${indiceGrupo * 45}ms` : "0ms" }}
             >
-              <Box component="section" aria-label={grupo.titulo} sx={{ mt: 2.5 }}>
+              <Box component="section" aria-label={grupo.titulo} sx={{ mt: 2 }}>
                 <Typography variant="overline" color="text.secondary" sx={{ px: 1 }}>
                   {grupo.titulo}
                 </Typography>
-                <Box
+                <Grid
+                  container
+                  columns={emGrade ? preferencia.colunas : 1}
+                  spacing={0.5}
                   sx={{
                     mt: 0.75,
+                    p: 0.5,
+                    // Todos os cartões têm a mesma largura; a sobra da última fileira fica no centro.
+                    justifyContent: "center",
                     border: 1,
                     borderColor: "divider",
                     borderRadius: "16px",
-                    overflow: "hidden",
                     bgcolor: "background.paper",
                   }}
                 >
-                  <Stack spacing={0}>
-                    {grupo.itens.map((item, indiceItem) => (
-                      <ItemFolha
-                        key={`${item.rotulo}-${indiceItem}`}
-                        item={item}
-                        primeiro={indiceItem === 0}
-                        aoEscolher={acionar}
-                      />
-                    ))}
-                  </Stack>
-                </Box>
+                  {grupo.itens.map((item) => (
+                    <Grid key={item.icone} size={1}>
+                      <ItemFolha item={item} layout={preferencia.layout} aoEscolher={acionar} />
+                    </Grid>
+                  ))}
+                </Grid>
               </Box>
             </Fade>
           ))}
@@ -391,43 +452,50 @@ export function FolhaMais({
 
 function ItemFolha({
   item,
-  primeiro = false,
+  layout,
   aoEscolher,
 }: {
   item: ItemFolhaMais;
-  primeiro?: boolean;
+  layout: PreferenciaFolhaMais["layout"];
   aoEscolher: (destino: DestinoFolhaMais) => void;
 }) {
+  const subtituloId = useId();
+  const emGrade = layout === "grade";
   const externa = "externa" in item.destino ? item.destino.externa : undefined;
+  // Na grade o sinal vai ao canto do cartão; na lista, ao fim da linha.
+  const posicaoSinal = emGrade ? ({ position: "absolute", top: 8, right: 8 } as const) : {};
   return (
     <ButtonBase
+      aria-describedby={subtituloId}
       {...(externa
         ? {
             component: "a",
             href: externa,
             target: "_blank",
             rel: "noopener noreferrer",
-            "aria-label": `${item.rotulo}, nova aba`,
+            "aria-label": `${item.titulo}, nova aba`,
           }
         : {
             type: "button",
             "aria-label": item.pendente
-              ? `${item.acessivel ?? item.rotulo}. Alterações não salvas`
-              : (item.acessivel ?? item.rotulo),
+              ? `${item.acessivel ?? item.titulo}. Alterações não salvas`
+              : (item.acessivel ?? item.titulo),
             "aria-current": item.ativo ? "page" : undefined,
             onClick: () => aoEscolher(item.destino),
           })}
       sx={(tema) => ({
+        position: "relative",
         display: "flex",
-        alignItems: "center",
-        gap: 1.5,
+        flexDirection: emGrade ? "column" : "row",
+        justifyContent: "flex-start",
+        gap: emGrade ? 0.5 : 1.5,
         width: "100%",
-        minHeight: 56,
-        p: 1.5,
-        borderRadius: 0,
-        borderTop: primeiro ? 0 : 1,
-        borderColor: "divider",
-        textAlign: "left",
+        height: "100%",
+        minHeight: emGrade ? 96 : 56,
+        px: emGrade ? 0.5 : 1,
+        py: 1,
+        borderRadius: "12px",
+        textAlign: emGrade ? "center" : "left",
         color: item.ativo ? "text.primary" : "text.secondary",
         backgroundColor: item.ativo ? "#D9F9E1" : "transparent",
         "&:hover": {
@@ -460,33 +528,52 @@ function ItemFolha({
       >
         <Simbolo nome={item.icone} tamanho={22} preenchido={item.ativo} />
       </Box>
-      <Box sx={{ minWidth: 0, flex: 1 }}>
-        <Typography
-          variant="body1"
-          sx={{ fontWeight: item.ativo ? 600 : 500, color: "text.primary" }}
+      <Box component="span" sx={{ flex: emGrade ? "none" : 1, width: "100%", minWidth: 0 }}>
+        <Box
+          component="span"
+          sx={{
+            ...(emGrade ? tipo.rotuloMedio : tipo.corpoGrande),
+            display: "block",
+            fontWeight: item.ativo ? 700 : 500,
+            color: "text.primary",
+          }}
         >
-          {item.rotulo}
-        </Typography>
-        {item.subtitulo && (
-          <Typography variant="caption" color="text.secondary">
-            {item.subtitulo}
-          </Typography>
-        )}
+          {item.titulo}
+        </Box>
+        <Box
+          component="span"
+          id={subtituloId}
+          sx={{
+            ...(emGrade ? tipo.rotuloPequeno : tipo.corpoPequeno),
+            display: "block",
+            fontWeight: 400,
+            color: "text.secondary",
+          }}
+        >
+          {item.subtitulo}
+        </Box>
       </Box>
       {item.pendente && (
         <Box
           component="span"
           aria-hidden="true"
           sx={{
-            width: 7,
-            height: 7,
+            ...posicaoSinal,
+            width: 8,
+            height: 8,
+            flexShrink: 0,
             borderRadius: "50%",
             bgcolor: "alerta.main",
-            flexShrink: 0,
           }}
         />
       )}
-      <Simbolo nome="chevron_right" tamanho={18} sx={{ color: "text.secondary", flexShrink: 0 }} />
+      {(externa || !emGrade) && (
+        <Simbolo
+          nome={externa ? "open_in_new" : "chevron_right"}
+          tamanho={emGrade ? 14 : 18}
+          sx={{ ...posicaoSinal, flexShrink: 0, color: "text.secondary" }}
+        />
+      )}
     </ButtonBase>
   );
 }

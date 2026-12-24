@@ -52,7 +52,7 @@ function entrada(base: Partial<EntradaContextoFolhaMais> = {}): EntradaContextoF
 }
 
 function rotulos(contexto: ReturnType<typeof construirContextoFolhaMais>): string[] {
-  return contexto.grupos.flatMap((grupo) => grupo.itens.map((item) => item.rotulo));
+  return contexto.grupos.flatMap((grupo) => grupo.itens.map((item) => item.titulo));
 }
 
 describe("construirContextoFolhaMais", () => {
@@ -75,7 +75,7 @@ describe("construirContextoFolhaMais", () => {
     const contexto = construirContextoFolhaMais(entrada({ provasNaNavegacao: true }));
     expect(rotulos(contexto)).toContain("Provas");
     const academico = contexto.grupos.find((grupo) => grupo.titulo === "Acadêmico");
-    expect(academico?.itens.map((item) => item.rotulo)).toEqual(["Horários", "Provas", "Alunos"]);
+    expect(academico?.itens.map((item) => item.titulo)).toEqual(["Horários", "Provas", "Alunos"]);
   });
 
   it("mostra Provas para a consulta somente quando a área está ligada", () => {
@@ -115,7 +115,19 @@ describe("construirContextoFolhaMais", () => {
       "Acadêmico",
       "Análise",
       "Gestão",
+      "Configurações: Escola",
+      "Configurações: Horários",
+      "Configurações: Acesso e avisos",
+      "Configurações: Planilhas e dados",
     ]);
+    expect(contexto.grupos.at(-1)?.itens.map((item) => item.acessivel)).toEqual([
+      "Configurações: Planilhas",
+      "Configurações: Dados",
+    ]);
+    expect(
+      contexto.grupos.find((grupo) => grupo.titulo === "Configurações: Escola")?.itens[0]
+        ?.acessivel,
+    ).toBe("Escola: Geral");
     expect(rotulos(contexto)).toContain("Saídas e Entradas");
     expect(rotulos(contexto)).toContain("Séries");
     expect(rotulos(contexto)).toContain("Planilhas");
@@ -240,7 +252,7 @@ describe("construirContextoFolhaMais", () => {
     );
     const horarios = contexto.grupos
       .flatMap((grupo) => grupo.itens)
-      .find((item) => item.rotulo === "Horários");
+      .find((item) => item.titulo === "Horários");
     expect(horarios?.ativo).toBe(true);
     expect(horarios?.pendente).toBe(true);
   });
@@ -254,13 +266,13 @@ describe("construirContextoFolhaMais", () => {
       }),
     );
     const diario = contexto.grupos.find((grupo) => grupo.titulo === "Diário");
-    expect(diario?.itens.map((item) => item.rotulo)).toEqual([
+    expect(diario?.itens.map((item) => item.titulo)).toEqual([
       "Painel",
       "Chamada",
       "Chamada Parcial",
     ]);
-    expect(diario?.itens.find((item) => item.rotulo === "Chamada")?.pendente).toBe(true);
-    expect(diario?.itens.find((item) => item.rotulo === "Chamada Parcial")?.pendente).toBe(true);
+    expect(diario?.itens.find((item) => item.titulo === "Chamada")?.pendente).toBe(true);
+    expect(diario?.itens.find((item) => item.titulo === "Chamada Parcial")?.pendente).toBe(true);
 
     const secretaria = construirContextoFolhaMais(
       entrada({
@@ -276,7 +288,7 @@ describe("construirContextoFolhaMais", () => {
       }),
     );
     expect(
-      secretaria.grupos.find((grupo) => grupo.titulo === "Diário")?.itens.map((i) => i.rotulo),
+      secretaria.grupos.find((grupo) => grupo.titulo === "Diário")?.itens.map((i) => i.titulo),
     ).toEqual(["Painel"]);
   });
 });
