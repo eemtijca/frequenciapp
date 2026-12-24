@@ -373,6 +373,10 @@ export default function VistaPainel({
   const coberturaTurmas = serieAtiva
     ? cobertura.turmas.filter((item) => item.turma.serieId === serieAtiva.id)
     : cobertura.turmas;
+  // Fora do período, um recorte sem chamada salva não é uma série sem alunos.
+  const semAulaNoRecorte =
+    semAula ??
+    (foraDoPeriodo && coberturaTurmas.length === 0 ? "Fora do período letivo" : undefined);
   const nivel =
     resumo.registrados > 0
       ? NIVEIS[nivelInfrequencia(resumo.infrequencia, limiaresDoPainel(configuracoes))]
@@ -786,7 +790,7 @@ export default function VistaPainel({
                     <IndicadorCobertura
                       turmas={coberturaTurmas}
                       escopo={serieAtiva?.nome ?? "Toda a escola"}
-                      feriado={semAula}
+                      feriado={semAulaNoRecorte}
                       carregando={carregandoPainel}
                     />
                   </CartaoConteudo>

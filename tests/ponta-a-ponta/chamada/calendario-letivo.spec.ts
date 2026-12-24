@@ -50,10 +50,10 @@ async function limparMassa(): Promise<void> {
   await comBanco(async (cliente) => {
     await cliente.query("delete from alunos where nome like $1", [`${PREFIXO}%`]);
     await cliente.query(
-      "delete from turmas where serie_id in (select id from series where nome = $1)",
-      [PREFIXO],
+      "delete from turmas where serie_id in (select id from series where nome like $1)",
+      [`${PREFIXO}%`],
     );
-    await cliente.query("delete from series where nome = $1", [PREFIXO]);
+    await cliente.query("delete from series where nome like $1", [`${PREFIXO}%`]);
   });
 }
 
@@ -368,6 +368,22 @@ test("período definido na Gestão bloqueia chamada nova sem cobrar pendências"
   };
   expect(configuracoes.periodosLetivos.some((item) => item.ano === Number(ano))).toBe(false);
   anoDoPeriodo = Number(ano);
+  // Segunda série com aluno e sem chamada no dia, para o filtro do Painel.
+  const semChamada = `${PREFIXO} sem chamada`;
+  await comBanco(async (cliente) => {
+    const serie = await cliente.query<{ id: string }>(
+      "insert into series (nome, ordem) values ($1, 93) returning id",
+      [semChamada],
+    );
+    const turma = await cliente.query<{ id: string }>(
+      "insert into turmas (serie_id, nome, criado_em) values ($1, 'C', '2020-01-01T12:00:00Z') returning id",
+      [serie.rows[0]?.id],
+    );
+    await cliente.query(
+      "insert into alunos (nome, turma_id, turma_original_id, ordem, ativo, criado_em) values ($1, $2, $2, 1, true, '2020-01-01T12:00:00Z')",
+      [`${PREFIXO} Aluna C`, turma.rows[0]?.id],
+    );
+  });
 
   // O período deixa o dia útil de fora: termina na véspera ou, em janeiro, começa depois.
   const vizinho = new Date(`${diaUtil}T12:00:00Z`);
@@ -422,6 +438,13 @@ test("período definido na Gestão bloqueia chamada nova sem cobrar pendências"
     body: await page.screenshot(),
     contentType: "image/png",
   });
+
+  // A série sem chamada não pode parecer uma série sem alunos.
+  await page.getByRole("combobox", { name: "Gráfico em exibição" }).click();
+  await page.getByRole("option", { name: semChamada, exact: true }).click();
+  const cobertura = painel.getByRole("group", { name: "Cobertura do dia", exact: true });
+  await expect(cobertura.getByText("Fora do período letivo", { exact: true })).toBeVisible();
+  await expect(cobertura.getByText("Sem alunos", { exact: true })).toHaveCount(0);
 });
 
 test("recusa transformar chamada salva em feriado e preserva a frequência após erro e exclusão inexistente", async ({

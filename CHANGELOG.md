@@ -218,6 +218,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Corrigido
 
+- O Painel indica Fora do período letivo quando a série filtrada não tem chamada salva nessa data, em vez de Sem alunos.
 - Na lista da prova, o presente marcado deixa de sumir no tema escuro. A marca usa os tokens do tema, nos dois esquemas.
 
 - Os menus de ações da Chamada Parcial e de Horários deixam de cobrir a barra inferior e o trilho, e o estado da Chamada no cabeçalho móvel deixa de abreviar a marca.
