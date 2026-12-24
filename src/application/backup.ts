@@ -14,7 +14,11 @@ import {
 } from "@/domain/frequencia";
 import { ehHorarioEntrada } from "@/domain/entradas";
 import { lerConfiguracoes } from "@/application/configuracoes";
-import { esquemaCriarFeriado, travarCalendario } from "@/application/calendario-letivo";
+import {
+  esquemaCriarFeriado,
+  esquemaPeriodoLetivo,
+  travarCalendario,
+} from "@/application/calendario-letivo";
 import { disciplinasDoHorario } from "@/domain/horarios-semanais";
 import {
   disciplinasCorrespondemAosDias,
@@ -316,6 +320,14 @@ const esquemaCopia = z.object({
         .refine(
           (itens) => new Set(itens.map((item) => item.dia)).size === itens.length,
           "Os feriados devem ter datas distintas.",
+        )
+        .optional(),
+      periodosLetivos: z
+        .array(esquemaPeriodoLetivo)
+        .max(300)
+        .refine(
+          (itens) => new Set(itens.map((item) => item.ano)).size === itens.length,
+          "Os períodos letivos devem ser de anos distintos.",
         )
         .optional(),
     })
@@ -653,6 +665,29 @@ async function mesclarCopia(
       });
       feriadosAtuais.set(feriado.dia, criada);
       resultado.adicionadas += 1;
+    }
+    const periodos = copia.configuracoes?.periodosLetivos ?? [];
+    if (periodos.length > 0) {
+      const atuais = new Map((await tx.periodoLetivo.findMany()).map((item) => [item.ano, item]));
+      for (const { ano, inicio, fim } of periodos) {
+        const atual = atuais.get(ano);
+        if (atual) {
+          const igual =
+            atual.inicio.toISOString().startsWith(inicio) &&
+            atual.fim.toISOString().startsWith(fim);
+          if (igual) resultado.identicas += 1;
+          else resultado.conflitos += 1;
+          continue;
+        }
+        await tx.periodoLetivo.create({
+          data: {
+            ano,
+            inicio: new Date(`${inicio}T12:00:00Z`),
+            fim: new Date(`${fim}T12:00:00Z`),
+          },
+        });
+        resultado.adicionadas += 1;
+      }
     }
     if (
       copia.configuracoes?.infrequenciaAtencaoPercentual !== undefined &&

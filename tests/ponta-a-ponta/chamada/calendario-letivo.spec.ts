@@ -27,10 +27,14 @@ let alunoId = "";
 let diaUtil = "";
 let sabado = "";
 let diaProtegido = "";
+/** Ano cujo período letivo esta suíte cadastrou e precisa remover. */
+let anoDoPeriodo = 0;
 
 async function limparRegistros(): Promise<void> {
   await comBanco(async (cliente) => {
     await cliente.query("delete from feriados where nome like $1", [`${PREFIXO}%`]);
+    if (anoDoPeriodo)
+      await cliente.query("delete from periodos_letivos where ano = $1", [anoDoPeriodo]);
     await cliente.query("delete from frequencias_parciais where aluno_nome like $1", [
       `${PREFIXO}%`,
     ]);
@@ -340,6 +344,84 @@ test("feriado deixa a cobertura neutra e bloqueia Chamada e Parcial, inclusive n
   await expect(escola.getByText(`${PREFIXO} em dia útil`, { exact: true })).toBeVisible();
   await expect(escola.getByRole("progressbar")).toHaveCount(0);
   await expect(escola.getByText(/\d+ turmas? pendentes?/)).toHaveCount(0);
+});
+
+test("período definido na Gestão bloqueia chamada nova sem cobrar pendências", async ({
+  page,
+}, info) => {
+  test.setTimeout(150_000);
+  const ano = diaUtil.slice(0, 4);
+  const salva = await page.request.post("/api/frequencias", {
+    data: {
+      turmaId,
+      dia: diaUtil,
+      faltas: [],
+      revisao: 0,
+      confirmarHistorico: true,
+      motivo: "Teste sintético do período letivo",
+    },
+  });
+  expect(salva.status()).toBe(200);
+  const existentes = await page.request.get("/api/configuracoes");
+  const { configuracoes } = (await existentes.json()) as {
+    configuracoes: { periodosLetivos: { ano: number }[] };
+  };
+  expect(configuracoes.periodosLetivos.some((item) => item.ano === Number(ano))).toBe(false);
+  anoDoPeriodo = Number(ano);
+
+  // O período deixa o dia útil de fora: termina na véspera ou, em janeiro, começa depois.
+  const vizinho = new Date(`${diaUtil}T12:00:00Z`);
+  const emJaneiro = diaUtil.slice(5, 7) === "01";
+  vizinho.setUTCDate(vizinho.getUTCDate() + (emJaneiro ? 1 : -1));
+  const limite = vizinho.toISOString().slice(0, 10);
+  const calendario = await abrirCalendario(page);
+  await escolherAno(page, calendario, ano);
+  await escolherDia(
+    page,
+    calendario,
+    emJaneiro ? "calendario-periodo-inicio" : "calendario-periodo-fim",
+    emJaneiro ? "Primeiro dia letivo" : "Último dia letivo",
+    limite,
+  );
+  await calendario.getByRole("button", { name: "Definir período", exact: true }).click();
+  await salvarConfiguracoes(page);
+  await info.attach("Período letivo", {
+    body: await calendario.screenshot(),
+    contentType: "image/png",
+  });
+
+  const secao = await chamada(page);
+  await escolherDia(page, secao, "dia-frequencia", "Data da chamada", diaUtil);
+  const grupo = secao.getByRole("group", { name: "Turma atual", exact: true });
+  await expect(grupo.getByRole("button", { name: `${PREFIXO} A`, exact: true })).toHaveAttribute(
+    "data-situacao",
+    "concluida",
+  );
+  await grupo.getByRole("button", { name: `${PREFIXO} B`, exact: true }).click();
+  await expect(grupo.getByRole("button", { name: `${PREFIXO} B`, exact: true })).toHaveAttribute(
+    "data-situacao",
+    "fora-periodo",
+  );
+  await expect(
+    secao.getByRole("status").filter({ hasText: `O período letivo de ${ano}` }),
+  ).toBeVisible();
+  await expect(
+    secao.getByRole("button", { name: new RegExp(`^${PREFIXO} Aluna B:`) }),
+  ).toBeDisabled();
+  await expect(secao.getByRole("button", { name: "Salvar", exact: true })).toBeDisabled();
+  await info.attach("Chamada fora do período", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
+
+  await trocarVisao(page, "Painel", "painel");
+  const painel = page.getByRole("region", { name: "Painel de frequência", exact: true });
+  await escolherDia(page, painel, "dia-painel", "Dia do painel", diaUtil);
+  await expect(painel.getByText(/\d+ turmas? pendentes?/)).toHaveCount(0);
+  await info.attach("Painel fora do período", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
 });
 
 test("recusa transformar chamada salva em feriado e preserva a frequência após erro e exclusão inexistente", async ({

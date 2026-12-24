@@ -61,7 +61,10 @@ vi.mock("@/infra/banco", () => ({ banco: () => tx }));
 vi.mock("@/infra/ambiente", () => ({ ambiente: { fuso: "America/Fortaleza" } }));
 vi.mock("@/infra/transacoes", () => ({ comTransacao: (f: (t: typeof tx) => unknown) => f(tx) }));
 vi.mock("@/infra/auditoria", () => ({ auditar: async () => undefined }));
-vi.mock("@/application/calendario-letivo", () => ({ exigirDiaLetivo: async () => undefined }));
+vi.mock("@/application/calendario-letivo", () => ({
+  exigirDiaLetivo: async () => undefined,
+  exigirPeriodoLetivo: async () => undefined,
+}));
 import { salvarFrequenciaParcial } from "@/application/frequencia-parcial";
 import { consultarSaidasParciais } from "@/application/saidas-parciais";
 import { banco } from "@/infra/banco";

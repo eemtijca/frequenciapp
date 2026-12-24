@@ -9,7 +9,7 @@ import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useLeituraDaVisao } from "@/components/layout/quadro-das-visoes";
-import { feriadoNaData, type Feriado } from "@/domain/calendario-letivo";
+import { bloqueioDoPeriodo, feriadoNaData, type Feriado } from "@/domain/calendario-letivo";
 import type {
   Aluno,
   Configuracoes,
@@ -293,10 +293,21 @@ export default function VistaPainel({
     () => distribuicaoDoDia(series, turmas, ativos, marcas),
     [series, turmas, ativos, marcas],
   );
-  const cobertura = useMemo(
-    () => coberturaDoDia(turmas, ativos, frequenciasDoDia, Boolean(feriado)),
-    [turmas, ativos, frequenciasDoDia, feriado],
-  );
+  // Fora do período letivo nada fica pendente: sem chamada salva o dia é tratado
+  // como dia sem aula; com chamada salva, a cobertura considera só o histórico.
+  const foraDoPeriodo = Boolean(bloqueioDoPeriodo(configuracoes.periodosLetivos, dia));
+  const semAula =
+    feriado?.nome ??
+    (foraDoPeriodo && frequenciasDoDia.length === 0 ? "Fora do período letivo" : undefined);
+  const cobertura = useMemo(() => {
+    const salvas = new Set(frequenciasDoDia.map((frequencia) => frequencia.turmaId));
+    return coberturaDoDia(
+      foraDoPeriodo ? turmas.filter((turma) => salvas.has(turma.id)) : turmas,
+      foraDoPeriodo ? ativos.filter((aluno) => salvas.has(aluno.turmaId)) : ativos,
+      frequenciasDoDia,
+      Boolean(semAula),
+    );
+  }, [turmas, ativos, frequenciasDoDia, foraDoPeriodo, semAula]);
 
   const rotuloDia = dia.split("-").reverse().join("/");
   const diaDaSemana = dia ? rotuloDiaSemana(dia) : "";
@@ -417,8 +428,8 @@ export default function VistaPainel({
     const titulo = serieSelecionada
       ? `Faltas do dia por turma da ${serieSelecionada.nome}`
       : "Faltas do dia por série";
-    const vazio = feriado
-      ? feriado.nome
+    const vazio = semAula
+      ? semAula
       : frequenciasDoDia.length === 0
         ? "Nenhuma chamada salva neste dia"
         : "Nenhuma falta registrada neste dia";
@@ -443,7 +454,7 @@ export default function VistaPainel({
               rotuloCategoria={distribuicaoDaSerie ? "Turma" : "Série"}
               categorias={categorias}
               fatias={
-                feriado
+                semAula
                   ? []
                   : distribuicaoDaSerie
                     ? distribuicaoDaSerie.turmas.map((turma) => ({
@@ -464,7 +475,7 @@ export default function VistaPainel({
           </CartaoConteudo>
         </Cartao>
 
-        {!feriado && serieSelecionada && porOrigem && (
+        {!semAula && serieSelecionada && porOrigem && (
           <Cartao aria-label={`${serieSelecionada.nome} por turma original`}>
             <CartaoCabecalho>
               <CartaoTitulo>{serieSelecionada.nome} por turma original</CartaoTitulo>
@@ -626,6 +637,7 @@ export default function VistaPainel({
             dias={nav.semana}
             domingo={nav.domingo}
             feriados={configuracoes.feriados}
+            periodosLetivos={configuracoes.periodosLetivos}
             configuracoes={configuracoes}
             mostrarSaidas={configuracoes.saidaAntecipada && podeOperar}
             podeOperar={podeOperar}
@@ -713,8 +725,8 @@ export default function VistaPainel({
                           />
                         )}
                       </Stack>
-                      {feriado ? (
-                        <IndicadorFeriado nome={feriado.nome} />
+                      {semAula ? (
+                        <IndicadorFeriado nome={semAula} />
                       ) : carregandoPainel ? (
                         <Skeleton variant="rounded" width="100%" height={64} />
                       ) : (
@@ -774,7 +786,7 @@ export default function VistaPainel({
                     <IndicadorCobertura
                       turmas={coberturaTurmas}
                       escopo={serieAtiva?.nome ?? "Toda a escola"}
-                      feriado={feriado?.nome}
+                      feriado={semAula}
                       carregando={carregandoPainel}
                     />
                   </CartaoConteudo>

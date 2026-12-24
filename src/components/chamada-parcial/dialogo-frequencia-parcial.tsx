@@ -17,7 +17,12 @@ import {
   normalizarAulas,
 } from "@/domain/frequencia-parcial";
 import { diasEntre, ehDiaValido, ehDomingo, JUSTIFICATIVA_OUTROS } from "@/domain/frequencia";
-import { feriadoNaData, type Feriado } from "@/domain/calendario-letivo";
+import {
+  bloqueioDoPeriodo,
+  feriadoNaData,
+  type Feriado,
+  type PeriodoLetivo,
+} from "@/domain/calendario-letivo";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
@@ -74,6 +79,7 @@ interface Props {
   hoje: string;
   justificativas: JustificativaConfigurada[];
   feriados: Feriado[];
+  periodosLetivos: PeriodoLetivo[];
   sujo: boolean;
   salvando: boolean;
   bloqueado?: boolean;
@@ -122,6 +128,7 @@ export function DialogoFrequenciaParcial({
   hoje,
   justificativas,
   feriados,
+  periodosLetivos,
   sujo,
   salvando,
   bloqueado = false,
@@ -158,7 +165,12 @@ export function DialogoFrequenciaParcial({
     edicao.ate >= edicao.de &&
     (Date.parse(edicao.ate) - Date.parse(edicao.de)) / 86_400_000 <= 30;
   const dias = intervaloValido
-    ? diasEntre(edicao.de, edicao.ate).filter((d) => !ehDomingo(d) && !feriadoNaData(feriados, d))
+    ? diasEntre(edicao.de, edicao.ate).filter(
+        (d) =>
+          !ehDomingo(d) &&
+          !feriadoNaData(feriados, d) &&
+          (registro !== null || !bloqueioDoPeriodo(periodosLetivos, d)),
+      )
     : [];
   const futuro = dia > hoje;
   const limite = limiteAgendamentoParcial(hoje);

@@ -604,6 +604,7 @@ export default function Aplicacao({
         saidaAntecipada: configuracoes.saidaAntecipada,
         provasNaNavegacao: configuracoes.provasNaNavegacao,
         feriados: configuracoes.feriados,
+        periodosLetivos: configuracoes.periodosLetivos,
         turmas,
         alunos,
         frequencias: frequenciasDaFolha,
@@ -628,6 +629,7 @@ export default function Aplicacao({
       configuracoes.saidaAntecipada,
       configuracoes.provasNaNavegacao,
       configuracoes.feriados,
+      configuracoes.periodosLetivos,
       turmas,
       alunos,
       frequenciasDaFolha,
@@ -1052,6 +1054,7 @@ export default function Aplicacao({
             ativa={ativo}
             fuso={fuso}
             feriados={configuracoes.feriados}
+            periodosLetivos={configuracoes.periodosLetivos}
             mostrarSaidas={configuracoes.saidaAntecipada}
             justificativas={justificativas}
             onFrequenciasMudaram={() => recarregarFrequencias(mes)}

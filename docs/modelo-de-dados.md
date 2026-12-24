@@ -307,6 +307,18 @@ O aplicativo lê o esquema de cada aba (linha de cabeçalho, coluna de aluno, co
 
 A origem importada bloqueia nova sincronização até a senha do administrador. Remover todos os feriados importados deixa o botão ativo de novo. A data com chamada salva não pode ser criada como feriado.
 
+## Período letivo (periodo_letivo)
+
+| Campo        | Tipo    | Observação                                       |
+| ------------ | ------- | ------------------------------------------------ |
+| ano          | inteiro | Chave primária: um período por ano.              |
+| inicio       | data    | Primeiro dia letivo, do próprio ano.             |
+| fim          | data    | Último dia letivo, igual ou posterior ao início. |
+| criadoEm     | data    |                                                  |
+| atualizadoEm | data    |                                                  |
+
+Fica na tabela `periodos_letivos` e vale para todas as turmas. Fora do período não há registro novo de chamada; o que já foi salvo continua editável. Um ano sem período é recusado quando algum ano anterior tem cadastro ([ADR-108](adr/108-periodo-letivo.md)). A cópia JSON inclui os períodos, e a restauração cria os anos ausentes sem sobrescrever os divergentes.
+
 ## Auditoria (auditoria)
 
 | Campo     | Tipo  | Observação                                     |

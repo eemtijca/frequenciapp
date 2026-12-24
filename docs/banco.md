@@ -42,6 +42,7 @@ PostgreSQL 17 com Prisma ORM 7, gerador `prisma-client` e adaptador `pg`. O sche
 | `parametros_acesso`           | Linha única com validade, sessão do diretor, limites de entrada, categorias e risco.                                   |
 | `tentativas_entrada`          | Contador de tentativas por chave, compartilhado entre instâncias.                                                      |
 | `feriados`                    | Calendário anual da escola: data, nome e origem manual ou importada.                                                   |
+| `periodos_letivos`            | Primeiro e último dia letivo de cada ano (ADR-108).                                                                    |
 
 Restrições de integridade relevantes:
 
@@ -84,7 +85,7 @@ A decisão de guardar apenas as faltas, com presença implícita, está em [ADR-
 Quem grava feriados lê as chamadas da data, e quem salva chamada lê o feriado. Esse par escapou da detecção de conflitos do SERIALIZABLE em corridas no CI, com feriado e chamada aceitos na mesma data. Por isso, as transações envolvidas abrem com `LOCK TABLE feriados`, antes de qualquer consulta (o snapshot só nasce na primeira consulta):
 
 - `SHARE` em `salvarFrequencia` e `salvarFrequenciaParcial`, por meio de `exigirDiaLetivo`. Chamadas não esperam umas pelas outras.
-- `SHARE ROW EXCLUSIVE` em `criarFeriado`, `removerFeriado`, na sincronização de feriados e na restauração da cópia JSON. Essas transações esperam as chamadas em andamento, e as chamadas esperam por elas; quem espera lê depois o que o outro gravou.
+- `SHARE ROW EXCLUSIVE` em `criarFeriado`, `removerFeriado`, na sincronização de feriados, na gravação do período letivo e na restauração da cópia JSON. Essas transações esperam as chamadas em andamento, e as chamadas esperam por elas; quem espera lê depois o que o outro gravou.
 
 A trava de `feriados` vem sempre antes de qualquer outra, o que evita impasse. O auxiliar é `travarCalendario`, em `src/application/calendario-letivo.ts`.
 

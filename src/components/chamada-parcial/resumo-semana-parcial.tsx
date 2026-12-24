@@ -16,7 +16,7 @@ import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
 import { useTheme } from "@mui/material/styles";
-import type { Feriado } from "@/domain/calendario-letivo";
+import type { Feriado, PeriodoLetivo } from "@/domain/calendario-letivo";
 import type { Aluno, Turma } from "@/domain/frequencia";
 import { rotuloData, rotuloDataCurta, rotuloDiaSemana } from "@/domain/frequencia";
 import type { RegistroPersonalizado } from "@/domain/frequencia-personalizada";
@@ -43,6 +43,7 @@ interface Props {
   dias: readonly string[];
   domingo?: string | null;
   feriados: readonly Feriado[];
+  periodosLetivos: PeriodoLetivo[];
   mostrarSaidas: boolean;
   versao?: number;
   ativa: boolean;
@@ -172,6 +173,7 @@ export function VistaResumoParcial({
   dias,
   domingo,
   feriados,
+  periodosLetivos,
   mostrarSaidas,
   versao = 0,
   ativa,
@@ -222,9 +224,16 @@ export function VistaResumoParcial({
   const resumo = useMemo(
     () =>
       carga.dados && turma
-        ? resumirSemanaParcial(turma, alunos, dias, carga.dados.registros, feriados)
+        ? resumirSemanaParcial(
+            turma,
+            alunos,
+            dias,
+            carga.dados.registros,
+            feriados,
+            periodosLetivos,
+          )
         : null,
-    [alunos, carga.dados, dias, feriados, turma],
+    [alunos, carga.dados, dias, feriados, periodosLetivos, turma],
   );
 
   const saidas = useMemo(

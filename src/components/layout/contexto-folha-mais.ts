@@ -9,7 +9,12 @@ import {
 } from "@/components/gestao/destinos-gestao";
 import type { DestinoRelatorios } from "@/components/relatorios/navegacao-relatorios";
 import { BARRA_INFERIOR_PADRAO } from "@/domain/barra-inferior";
-import { feriadoNaData, type Feriado } from "@/domain/calendario-letivo";
+import {
+  bloqueioDoPeriodo,
+  feriadoNaData,
+  type Feriado,
+  type PeriodoLetivo,
+} from "@/domain/calendario-letivo";
 import { alunoDesistenteNoDia, type Aluno, type Frequencia, type Turma } from "@/domain/frequencia";
 import { coberturaDoDia } from "@/domain/relatorios";
 import {
@@ -105,6 +110,7 @@ export interface EntradaContextoFolhaMais {
   saidaAntecipada: boolean;
   provasNaNavegacao: boolean;
   feriados: readonly Feriado[];
+  periodosLetivos?: readonly PeriodoLetivo[];
   turmas: readonly Turma[];
   alunos: readonly Aluno[];
   /** Frequências do mês corrente; null quando não há uma leitura confirmada. */
@@ -332,7 +338,12 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
       titulo: "Hoje é feriado",
       texto: feriado.nome,
     };
-  } else if (podeOperar && !somenteConsulta && entrada.frequencias !== null) {
+  } else if (
+    podeOperar &&
+    !somenteConsulta &&
+    entrada.frequencias !== null &&
+    !bloqueioDoPeriodo(entrada.periodosLetivos ?? [], entrada.diaCorrente)
+  ) {
     const dia = entrada.diaCorrente;
     const cobertura = coberturaDoDia(
       [...entrada.turmas],

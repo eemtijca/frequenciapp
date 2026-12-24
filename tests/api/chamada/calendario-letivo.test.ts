@@ -74,6 +74,7 @@ async function limparRegistros() {
   );
   // A data é global; a limpeza só alcança feriados identificados por esta suíte.
   await banco.query("delete from feriados where nome like $1", [`${prefixo}%`]);
+  await banco.query("delete from periodos_letivos where ano = 1990");
 }
 
 async function limpar() {
@@ -138,6 +139,88 @@ afterAll(async () => {
 });
 
 describe("calendário escolar por ano", () => {
+  it("recusa registro novo fora do período letivo e mantém a correção do que já existe", async () => {
+    const salva = await chamar("/api/frequencias", "POST", chamada("1990-12-24"), cookieEquipe);
+    expect(salva.status).toBe(200);
+    await banco.query(
+      "insert into periodos_letivos (ano, inicio, fim, atualizado_em) values (1990, '1990-02-05', '1990-12-21', now())",
+    );
+
+    for (const data of ["1990-02-02", "1990-12-26"]) {
+      const nova = await chamar("/api/frequencias", "POST", chamada(data), cookieEquipe);
+      expect(nova.status).toBe(400);
+      expect(await nova.text()).toContain("período letivo de 1990");
+      const ajuste = await chamar("/api/frequencias-parciais", "POST", parcial(data), cookieEquipe);
+      expect(ajuste.status).toBe(400);
+    }
+    const ultimo = await chamar("/api/frequencias", "POST", chamada("1990-12-21"), cookieEquipe);
+    expect(ultimo.status).toBe(200);
+    const correcao = await chamar(
+      "/api/frequencias",
+      "POST",
+      chamada("1990-12-24", turmaId, { revisao: 1, faltas: [alunoId] }),
+      cookieEquipe,
+    );
+    expect(correcao.status).toBe(200);
+  });
+
+  it("pula datas fora do período na justificativa em intervalo e deixa corrigir o que existia", async () => {
+    const salvo = await chamar("/api/frequencias-parciais", "POST", parcial("1990-12-27"));
+    expect(salvo.status).toBe(200);
+    await banco.query(
+      "insert into periodos_letivos (ano, inicio, fim, atualizado_em) values (1990, '1990-02-05', '1990-12-21', now())",
+    );
+    const intervalo = await chamar("/api/frequencias-parciais", "POST", {
+      ...parcial("1990-12-20"),
+      ate: "1990-12-26",
+      tipo: "JUSTIFICADA",
+      justificativa: "O",
+      observacao: "Motivo sintético",
+    });
+    expect(intervalo.status).toBe(200);
+    const criadas = await banco.query<{ dia: string }>(
+      "select to_char(dia, 'YYYY-MM-DD') as dia from frequencias_parciais where aluno_id = $1 and dia between '1990-12-20' and '1990-12-26' order by dia",
+      [alunoId],
+    );
+    expect(criadas.rows.map((linha) => linha.dia)).toEqual(["1990-12-20", "1990-12-21"]);
+    const correcao = await chamar("/api/frequencias-parciais", "POST", {
+      ...parcial("1990-12-27"),
+      tipo: "JUSTIFICADA",
+      justificativa: "O",
+      observacao: "Correção sintética",
+      revisao: 1,
+    });
+    expect(correcao.status).toBe(200);
+  });
+
+  it("restaura o período letivo por mesclagem, sem sobrescrever o que diverge", async () => {
+    const copia = (fim: string): CopiaFrequenciapp => ({
+      formato: "frequenciapp",
+      versao: 1,
+      series: [],
+      turmas: [],
+      horarios: [],
+      alunos: [],
+      frequencias: [],
+      saidas: [],
+      justificativas: [],
+      configuracoes: {
+        frequenciaPorAula: false,
+        saidaAntecipada: true,
+        periodosLetivos: [{ ano: 1990, inicio: "1990-02-05", fim }],
+      },
+    });
+    const restaurar = async (fim: string) =>
+      (await chamar("/api/backup", "POST", copia(fim))).json();
+    expect(await restaurar("1990-12-21")).toEqual({ adicionadas: 1, identicas: 0, conflitos: 0 });
+    expect(await restaurar("1990-12-21")).toEqual({ adicionadas: 0, identicas: 1, conflitos: 0 });
+    expect(await restaurar("1990-12-14")).toMatchObject({ conflitos: 1 });
+    const atual = await banco.query<{ fim: string }>(
+      "select to_char(fim, 'YYYY-MM-DD') as fim from periodos_letivos where ano = 1990",
+    );
+    expect(atual.rows).toEqual([{ fim: "1990-12-21" }]);
+  });
+
   it("permite consultar à equipe e restringe cadastro e exclusão à administração", async () => {
     expect((await chamar("/api/calendario-letivo?ano=1990", "GET", undefined, "")).status).toBe(
       401,

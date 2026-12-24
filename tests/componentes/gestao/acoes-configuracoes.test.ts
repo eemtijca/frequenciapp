@@ -49,6 +49,7 @@ const completo = {
     origemNaChamadaSerieIds: [],
     origemNaChamadaTurmaIds: [],
     feriados: [],
+    periodosLetivos: [],
     infrequenciaAtencaoPercentual: 10,
     infrequenciaCriticaPercentual: 20,
     barraInferior: {

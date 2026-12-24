@@ -1,7 +1,12 @@
-// Calendário anual de feriados, com bloqueio transacional de chamadas e auditoria.
+// Calendário anual de período letivo e feriados, com bloqueio transacional de chamadas e auditoria.
 import { z } from "zod";
 import { Prisma } from "../../generated/prisma/client";
-import { ehAnoLetivoValido, type Feriado } from "@/domain/calendario-letivo";
+import {
+  bloqueioDoPeriodo,
+  ehAnoLetivoValido,
+  type Feriado,
+  type PeriodoLetivo,
+} from "@/domain/calendario-letivo";
 import { ehDiaValido } from "@/domain/frequencia";
 import { banco, objetoDoBanco } from "@/infra/banco";
 import { comTransacao } from "@/infra/transacoes";
@@ -168,4 +173,96 @@ export async function removerFeriado(admin: { id: string }, entrada: string): Pr
       controleTravaPlanilhaFrequencia()?.conferir();
     }),
   );
+}
+
+export const esquemaPeriodoLetivo = z
+  .object({
+    ano: z.number().int().refine(ehAnoLetivoValido, "Informe um ano entre 1900 e 2199."),
+    inicio: z.string().refine(ehDiaValido, "Data inicial inválida."),
+    fim: z.string().refine(ehDiaValido, "Data final inválida."),
+  })
+  .strict()
+  .refine(
+    ({ ano, inicio, fim }) => inicio.startsWith(`${ano}-`) && fim.startsWith(`${ano}-`),
+    "O período letivo deve começar e terminar no próprio ano.",
+  )
+  .refine(
+    ({ inicio, fim }) => inicio <= fim,
+    "O último dia letivo deve ser igual ou posterior ao primeiro.",
+  );
+
+const esquemaPeriodosLetivos = z
+  .array(esquemaPeriodoLetivo)
+  .max(300)
+  .refine(
+    (itens) => new Set(itens.map((item) => item.ano)).size === itens.length,
+    "Informe um único período letivo por ano.",
+  );
+
+const paraData = (dia: string) => new Date(`${dia}T12:00:00Z`);
+
+/** Lista os períodos letivos em ordem de ano. */
+export async function listarPeriodosLetivos(tx: Cliente = banco()): Promise<PeriodoLetivo[]> {
+  const linhas = await tx.periodoLetivo.findMany({
+    select: { ano: true, inicio: true, fim: true },
+    orderBy: { ano: "asc" },
+  });
+  return linhas.map((linha) => ({
+    ano: linha.ano,
+    inicio: linha.inicio.toISOString().slice(0, 10),
+    fim: linha.fim.toISOString().slice(0, 10),
+  }));
+}
+
+/** Indica se a data está fora do período letivo cadastrado. */
+export async function foraDoPeriodoLetivo(dia: string): Promise<boolean> {
+  return bloqueioDoPeriodo(await listarPeriodosLetivos(), dia) !== null;
+}
+
+/**
+ * Recusa um registro novo fora do período letivo. Chamar dentro da transação do
+ * salvamento, depois de `exigirDiaLetivo` ou `travarCalendario`, e somente
+ * quando ainda não há registro: correções do histórico continuam aceitas.
+ */
+export async function exigirPeriodoLetivo(
+  dia: string,
+  tx: Prisma.TransactionClient,
+): Promise<void> {
+  const motivo = bloqueioDoPeriodo(await listarPeriodosLetivos(tx), dia);
+  if (motivo) {
+    throw new ErroHttp(`${motivo} Ajuste o calendário letivo na Gestão.`, 400);
+  }
+}
+
+/** Substitui o conjunto de períodos letivos, sem tocar em registros salvos. */
+export async function definirPeriodosLetivos(
+  admin: { id: string },
+  entrada: unknown,
+): Promise<PeriodoLetivo[]> {
+  const dados = esquemaPeriodosLetivos.safeParse(entrada);
+  if (!dados.success) {
+    throw new ErroHttp(dados.error.issues[0]?.message ?? "Dados inválidos.", 400);
+  }
+  return comTransacao(async (tx) => {
+    // A mesma trava dos feriados: nenhum salvamento corre junto com a mudança.
+    await travarCalendario(tx, "SHARE ROW EXCLUSIVE");
+    const atuais = await listarPeriodosLetivos(tx);
+    for (const { ano, inicio, fim } of dados.data) {
+      const atual = atuais.find((item) => item.ano === ano);
+      if (atual?.inicio === inicio && atual.fim === fim) continue;
+      const datas = { inicio: paraData(inicio), fim: paraData(fim) };
+      await tx.periodoLetivo.upsert({
+        where: { ano },
+        update: datas,
+        create: { ano, ...datas },
+      });
+      await auditar(tx, admin.id, "periodoLetivo.salvar", `periodo:${ano}:${inicio}:${fim}`);
+    }
+    for (const { ano } of atuais) {
+      if (dados.data.some((item) => item.ano === ano)) continue;
+      await tx.periodoLetivo.delete({ where: { ano } });
+      await auditar(tx, admin.id, "periodoLetivo.excluir", `periodo:${ano}`);
+    }
+    return listarPeriodosLetivos(tx);
+  });
 }

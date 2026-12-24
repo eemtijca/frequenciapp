@@ -1,7 +1,11 @@
 // Feriados e domingos suspendem avisos escolares e pendências, inclusive na conferência final do envio.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const estado = vi.hoisted(() => ({ feriado: false, feriadoNaReserva: false }));
+const estado = vi.hoisted(() => ({
+  feriado: false,
+  feriadoNaReserva: false,
+  foraDoPeriodo: false,
+}));
 const consultas = vi.hoisted(() => ({
   turmas: vi.fn(),
   chamadas: vi.fn(),
@@ -20,6 +24,7 @@ vi.mock("@/infra/web-push", () => ({
   enviarPush: vi.fn(),
 }));
 vi.mock("@/application/calendario-letivo", () => ({
+  foraDoPeriodoLetivo: async () => estado.foraDoPeriodo,
   feriadoDoDia: async () =>
     estado.feriado ? { dia: "2026-10-12", nome: "Feriado sintético" } : null,
 }));
@@ -59,6 +64,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   estado.feriado = false;
   estado.feriadoNaReserva = false;
+  estado.foraDoPeriodo = false;
   consultas.turmas.mockResolvedValue(2);
   consultas.chamadas.mockResolvedValue([]);
   consultas.participantes.mockResolvedValue([{ aluno: { turmaOriginalId: "origem-sintetica" } }]);
@@ -126,6 +132,17 @@ describe("agenda em feriados", () => {
     expect(consultas.assinatura).not.toHaveBeenCalled();
     expect(consultas.chamadas).not.toHaveBeenCalled();
     expect(consultas.turmas).not.toHaveBeenCalled();
+    expect(enviarPush).not.toHaveBeenCalled();
+  });
+});
+
+describe("agenda fora do período letivo", () => {
+  it("não cobra turmas nem envia avisos", async () => {
+    estado.foraDoPeriodo = true;
+    expect(await contarChamadasPendentes("2026-10-12")).toBe(0);
+    expect((await enviarAvisosDaAgenda()).enviadas).toBe(0);
+    expect(consultas.turmas).not.toHaveBeenCalled();
+    expect(consultas.assinaturas).not.toHaveBeenCalled();
     expect(enviarPush).not.toHaveBeenCalled();
   });
 });

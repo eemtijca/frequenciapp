@@ -15,7 +15,7 @@ import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import { useTheme } from "@mui/material/styles";
 import Typography from "@mui/material/Typography";
-import type { Feriado } from "@/domain/calendario-letivo";
+import type { Feriado, PeriodoLetivo } from "@/domain/calendario-letivo";
 import type { Aluno, Configuracoes, Frequencia, SaidaAntecipada, Turma } from "@/domain/frequencia";
 import { rotuloData, rotuloDataCurta, rotuloDiaSemana, rotuloMomento } from "@/domain/frequencia";
 import type { EntradaAtrasada } from "@/domain/entradas";
@@ -50,6 +50,7 @@ interface Props {
   dias: readonly string[];
   domingo?: string | null;
   feriados: readonly Feriado[];
+  periodosLetivos: PeriodoLetivo[];
   configuracoes: Configuracoes;
   mostrarSaidas: boolean;
   podeOperar?: boolean;
@@ -260,6 +261,7 @@ export function VistaResumoSemana({
   dias,
   domingo,
   feriados,
+  periodosLetivos,
   configuracoes,
   mostrarSaidas,
   podeOperar = true,
@@ -366,10 +368,11 @@ export function VistaResumoSemana({
               dados.frequencias,
               painel ? [] : dados.saidas,
               feriados,
+              periodosLetivos,
             ),
           )
         : [],
-    [alunos, dados, dias, feriados, painel, turmas],
+    [alunos, dados, dias, feriados, periodosLetivos, painel, turmas],
   );
 
   const chavesPadrao = useMemo(() => {

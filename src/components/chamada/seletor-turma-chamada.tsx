@@ -24,6 +24,8 @@ interface Props {
   carregando: boolean;
   temAlteracoes: boolean;
   feriado?: string;
+  /** Data fora do período letivo: mostra o que já foi salvo, sem cobrar pendências. */
+  foraDoPeriodo?: boolean;
   /** Bloqueia a troca (alterações por salvar, carregamento ou salvamento). */
   travado: boolean;
   /** Domingo com o resumo da semana: não há chamada do dia para conferir. */
@@ -32,7 +34,14 @@ interface Props {
 }
 
 type Situacao =
-  "carregando" | "indisponivel" | "sem-alunos" | "pendente" | "concluida" | "feriado" | "semana";
+  | "carregando"
+  | "indisponivel"
+  | "sem-alunos"
+  | "pendente"
+  | "concluida"
+  | "feriado"
+  | "fora-periodo"
+  | "semana";
 
 const ROTULOS: Record<Situacao, string> = {
   carregando: "Conferindo chamadas",
@@ -41,6 +50,7 @@ const ROTULOS: Record<Situacao, string> = {
   pendente: "Chamada pendente",
   concluida: "Chamada salva",
   feriado: "Feriado, sem chamada prevista",
+  "fora-periodo": "Fora do período letivo, sem chamada prevista",
   semana: "Resumo da semana",
 };
 
@@ -203,6 +213,7 @@ export function SeletorTurmaChamada({
   carregando,
   temAlteracoes,
   feriado,
+  foraDoPeriodo = false,
   travado,
   semCobertura = false,
   onEscolher,
@@ -251,12 +262,16 @@ export function SeletorTurmaChamada({
     return porTurma;
   }, [participantes]);
 
+  // Sem previsão de aula não há percentual a cumprir.
+  const semPrevisao = Boolean(feriado) || foraDoPeriodo;
+
   function situacaoDe(total: number, concluida: boolean): Situacao {
     if (semCobertura) return "semana";
     if (feriado) return "feriado";
     if (total === 0) return "sem-alunos";
     if (!coberturaDisponivel) return carregando ? "carregando" : "indisponivel";
-    return concluida ? "concluida" : "pendente";
+    if (concluida) return "concluida";
+    return foraDoPeriodo ? "fora-periodo" : "pendente";
   }
 
   const ativa = series.find((grupo) => grupo.turmas.some((opcao) => opcao.id === turmaId));
@@ -274,10 +289,10 @@ export function SeletorTurmaChamada({
       turmasDaSerie.every((item) => item.concluida),
     );
     const percentual =
-      !semCobertura && !feriado && coberturaDisponivel && total > 0 ? progresso : null;
+      !semCobertura && !semPrevisao && coberturaDisponivel && total > 0 ? progresso : null;
     const descricao = semCobertura
       ? `${total} ${total === 1 ? "aluno" : "alunos"}. ${ROTULOS.semana}.`
-      : `${total} ${total === 1 ? "aluno" : "alunos"}. ${ROTULOS[situacao]}${feriado ? `. ${feriado}.` : coberturaDisponivel && total > 0 ? `. ${progresso}% concluído. ${turmasDaSerie.map((item) => `${item.turma.rotulo}: ${item.concluida ? "chamada salva" : "chamada pendente"}`).join("; ")}` : "."}`;
+      : `${total} ${total === 1 ? "aluno" : "alunos"}. ${ROTULOS[situacao]}${feriado ? `. ${feriado}.` : foraDoPeriodo ? "." : coberturaDisponivel && total > 0 ? `. ${progresso}% concluído. ${turmasDaSerie.map((item) => `${item.turma.rotulo}: ${item.concluida ? "chamada salva" : "chamada pendente"}`).join("; ")}` : "."}`;
     return {
       grupo,
       nome: nomeDaSerie(grupo.nome),
@@ -291,7 +306,7 @@ export function SeletorTurmaChamada({
   const totalGeral = resumos.reduce((soma, resumo) => soma + resumo.total, 0);
   const registradosGeral = resumos.reduce((soma, resumo) => soma + resumo.registrados, 0);
   const progressoGeral =
-    !semCobertura && !feriado && coberturaDisponivel && totalGeral > 0
+    !semCobertura && !semPrevisao && coberturaDisponivel && totalGeral > 0
       ? Math.floor((registradosGeral * 100) / totalGeral)
       : null;
   const situacaoGeral = situacaoDe(totalGeral, registradosGeral === totalGeral);

@@ -1,12 +1,12 @@
 "use client";
 
-// Calendário anual de feriados no rascunho das configurações, com
-// sincronização externa imediata e remoção confirmada.
+// Período letivo e feriados no rascunho das configurações, com sincronização
+// externa imediata e remoção confirmada.
 import { useState } from "react";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import { ehAnoLetivoValido, type Feriado } from "@/domain/calendario-letivo";
+import { ehAnoLetivoValido, type Feriado, type PeriodoLetivo } from "@/domain/calendario-letivo";
 import { ehDiaValido, rotuloData } from "@/domain/frequencia";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { Acordeao } from "@/components/ui/mui/acordeao";
@@ -18,12 +18,15 @@ import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
 import { SeletorAno } from "@/components/ui/mui/seletor-ano";
 import { Selo } from "@/components/ui/mui/selo";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
+import FormularioPeriodoLetivo from "@/components/gestao/configuracoes/formulario-periodo-letivo";
 import ControleSincronizarFeriados from "@/components/gestao/configuracoes/controle-sincronizar-feriados";
 import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
   feriados: Feriado[];
   diaCorrente: string;
+  periodos: PeriodoLetivo[];
+  onMudarPeriodos: (periodos: PeriodoLetivo[]) => void;
   onAdicionar: (feriado: Feriado) => void;
   onRemover: (dia: string) => void;
   onSincronizar: () => Promise<void>;
@@ -32,6 +35,8 @@ interface Props {
 export default function SecaoCalendarioLetivo({
   feriados,
   diaCorrente,
+  periodos,
+  onMudarPeriodos,
   onAdicionar,
   onRemover,
   onSincronizar,
@@ -45,6 +50,7 @@ export default function SecaoCalendarioLetivo({
   const [erro, setErro] = useState("");
   const [sincronizando, setSincronizando] = useState(false);
   const anoValido = /^\d{4}$/.test(ano) && ehAnoLetivoValido(Number(ano));
+  const periodoDoAno = periodos.find((periodo) => periodo.ano === Number(ano)) ?? null;
   const feriadosDoAno = anoValido
     ? feriados
         .filter((feriado) => feriado.dia.startsWith(`${ano}-`))
@@ -131,6 +137,21 @@ export default function SecaoCalendarioLetivo({
             </Box>
             <Selo>Todas as turmas</Selo>
           </Stack>
+
+          {anoValido ? (
+            <FormularioPeriodoLetivo
+              key={`${ano}|${periodoDoAno?.inicio ?? ""}|${periodoDoAno?.fim ?? ""}`}
+              ano={Number(ano)}
+              periodo={periodoDoAno}
+              desabilitado={bloqueado}
+              onMudar={(periodo) => {
+                const outros = periodos.filter((item) => item.ano !== Number(ano));
+                onMudarPeriodos(
+                  (periodo ? [...outros, periodo] : outros).sort((a, b) => a.ano - b.ano),
+                );
+              }}
+            />
+          ) : null}
 
           <ControleSincronizarFeriados
             ano={ano}
@@ -285,6 +306,10 @@ export default function SecaoCalendarioLetivo({
             <Stack spacing={1} sx={{ color: "text.secondary" }}>
               <Typography variant="body2">
                 Feriados e recessos suspendem a chamada em todas as turmas.
+              </Typography>
+              <Typography variant="body2">
+                Fora do período letivo não há chamada nova. Correções de chamadas salvas continuam
+                disponíveis, e o ano seguinte aguarda o próprio período.
               </Typography>
               <Typography variant="body2">
                 Datas adicionadas ou removidas manualmente valem ao salvar as configurações.

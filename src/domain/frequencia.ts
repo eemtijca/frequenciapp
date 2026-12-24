@@ -1,6 +1,6 @@
 // Domínio da frequência. Regras puras, sem dependência de framework
 // ou de banco: tudo aqui é testável de forma isolada.
-import type { Feriado } from "@/domain/calendario-letivo";
+import type { Feriado, PeriodoLetivo } from "@/domain/calendario-letivo";
 import { clonarBarraInferiorPadrao, type ConfiguracaoBarraInferior } from "@/domain/barra-inferior";
 import type { PapelDaEquipe } from "@/domain/usuarios";
 
@@ -307,6 +307,7 @@ export interface Configuracoes {
   origemNaChamadaSerieIds: string[];
   origemNaChamadaTurmaIds: string[];
   feriados: Feriado[];
+  periodosLetivos: PeriodoLetivo[];
   /** Limite percentual do fim da faixa verde do card de Infrequência. */
   infrequenciaAtencaoPercentual: number;
   /** Limite percentual do fim da faixa âmbar e início da vermelha. */
@@ -326,6 +327,7 @@ export const CONFIGURACOES_PADRAO: Configuracoes = {
   origemNaChamadaSerieIds: [],
   origemNaChamadaTurmaIds: [],
   feriados: [],
+  periodosLetivos: [],
   infrequenciaAtencaoPercentual: 10,
   infrequenciaCriticaPercentual: 20,
   barraInferior: clonarBarraInferiorPadrao(),
