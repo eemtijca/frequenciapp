@@ -20,6 +20,7 @@ import type {
   ResultadoLote,
   SecaoConfiguracao,
 } from "@/domain/configuracoes";
+import { normalizarBarraInferior } from "@/domain/barra-inferior";
 import type { Configuracoes } from "@/domain/frequencia";
 import type { ConfiguracaoNotificacoes } from "@/domain/notificacoes";
 import type { ParametrosAcesso } from "@/domain/diretores";
@@ -106,7 +107,16 @@ function comFeriados(
 }
 
 function normalizar(completo: ConfiguracoesCompletas): ConfiguracoesCompletas {
-  return comFeriados(completo, completo.feriados ?? completo.configuracoes.feriados ?? []);
+  return comFeriados(
+    {
+      ...completo,
+      configuracoes: {
+        ...completo.configuracoes,
+        barraInferior: normalizarBarraInferior(completo.configuracoes.barraInferior),
+      },
+    },
+    completo.feriados ?? completo.configuracoes.feriados ?? [],
+  );
 }
 
 function igual(a: unknown, b: unknown): boolean {

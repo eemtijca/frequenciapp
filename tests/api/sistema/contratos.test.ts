@@ -1615,6 +1615,61 @@ describe("configurações e responsáveis", () => {
     }
   });
 
+  it("valida e grava os botões da barra inferior por classe", async () => {
+    const antes = await autenticado(cookieAdmin, "/api/configuracoes");
+    const inicial = (await antes.json()) as { configuracoes: Configuracoes };
+    try {
+      for (const corpo of [
+        { barraInferior: {} },
+        { barraInferior: { DIRETOR_TURMA: ["painel"] } },
+        {
+          barraInferior: { ADMIN: ["painel", "chamada", "chamada-parcial", "horarios", "gestao"] },
+        },
+        { barraInferior: { COORDENACAO: ["painel", "painel"] } },
+        { barraInferior: { SECRETARIA: ["chamada"] } },
+      ]) {
+        const resposta = await autenticado(cookieAdmin, "/api/configuracoes", {
+          method: "PATCH",
+          body: JSON.stringify(corpo),
+        });
+        expect(resposta.status).toBe(400);
+      }
+      const valido = await autenticado(cookieAdmin, "/api/configuracoes", {
+        method: "PATCH",
+        body: JSON.stringify({
+          barraInferior: {
+            COORDENACAO: ["chamada", "saidas", "alunos", "relatorios"],
+          },
+        }),
+      });
+      expect(valido.status).toBe(200);
+      const dados = (await valido.json()) as { configuracoes: Configuracoes };
+      expect(dados.configuracoes.barraInferior.COORDENACAO).toEqual([
+        "chamada",
+        "saidas",
+        "alunos",
+        "relatorios",
+      ]);
+      expect(dados.configuracoes.barraInferior.ADMIN).toEqual(
+        inicial.configuracoes.barraInferior.ADMIN,
+      );
+      expect(dados.configuracoes.barraInferior.SECRETARIA).toEqual(
+        inicial.configuracoes.barraInferior.SECRETARIA,
+      );
+    } finally {
+      const atual = await autenticado(cookieAdmin, "/api/configuracoes");
+      const corpoAtual = (await atual.json()) as { configuracoes: Configuracoes };
+      const restaurar = await autenticado(cookieAdmin, "/api/configuracoes", {
+        method: "PATCH",
+        body: JSON.stringify({
+          barraInferior: inicial.configuracoes.barraInferior,
+          atualizadoEm: corpoAtual.configuracoes.atualizadoEm,
+        }),
+      });
+      expect(restaurar.status).toBe(200);
+    }
+  });
+
   it("lista a equipe ativa como responsável", async () => {
     const resposta = await autenticado(cookieCoord, "/api/responsaveis");
     expect(resposta.status).toBe(200);

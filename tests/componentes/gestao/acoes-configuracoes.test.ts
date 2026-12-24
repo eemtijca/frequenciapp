@@ -51,6 +51,11 @@ const completo = {
     feriados: [],
     infrequenciaAtencaoPercentual: 10,
     infrequenciaCriticaPercentual: 20,
+    barraInferior: {
+      ADMIN: ["painel", "chamada", "chamada-parcial"],
+      COORDENACAO: ["painel", "chamada", "chamada-parcial"],
+      SECRETARIA: ["painel", "relatorios"],
+    },
   },
   notificacoes: {},
   acesso: { categoriasDiretor: [], validadePalavraDias: 30 },
@@ -2632,3 +2637,100 @@ for (const tema of ["light", "dark"] as const) {
     }
   });
 }
+
+it("configura os botões da barra inferior por classe e atualiza a barra e a folha Mais no celular", async () => {
+  const page = await novaPagina(390, 844);
+  try {
+    await page.route("**/api/**", async (rota) => {
+      const { pathname } = new URL(rota.request().url());
+      const metodo = rota.request().method();
+      if (pathname === "/api/configuracoes/completo" && metodo === "GET") {
+        return rota.fulfill({ json: completo });
+      }
+      if (pathname === "/api/configuracoes/lote" && metodo === "POST") {
+        const desejado = rota.request().postDataJSON().desejado;
+        expect(desejado.configuracoes.barraInferior.ADMIN).toEqual([
+          "gestao",
+          "chamada",
+          "chamada-parcial",
+          "saidas",
+        ]);
+        return rota.fulfill({
+          json: {
+            completo: {
+              ...completo,
+              configuracoes: {
+                ...completo.configuracoes,
+                barraInferior: desejado.configuracoes.barraInferior,
+              },
+            },
+            segredosBi: [],
+          },
+        });
+      }
+      return rota.fulfill({ status: 503, json: { error: "Indisponível no teste" } });
+    });
+
+    await page.goto(`${url}?visao=painel`);
+    const barra = page.getByRole("navigation", { name: "Navegação principal", exact: true });
+    await verificarTela(barra.getByRole("button", { name: "Painel", exact: true })).toBeVisible();
+
+    await selecionarCategoriaConfiguracoes(page, "Escola", "Geral");
+    const secao = page.locator('[data-secao="config-barra-inferior"]');
+    await secao.getByRole("button", { name: /Barra inferior/ }).click();
+
+    await secao
+      .getByRole("checkbox", { name: "Exibir Painel na barra inferior de Administração" })
+      .uncheck();
+    await secao
+      .getByRole("checkbox", { name: "Exibir Gestão na barra inferior de Administração" })
+      .check();
+    await secao
+      .getByRole("checkbox", {
+        name: "Exibir Saídas e Entradas na barra inferior de Administração",
+      })
+      .check();
+    await verificarTela(secao.getByText("4 de 4 selecionados")).toBeVisible();
+    await verificarTela(
+      secao.getByRole("checkbox", { name: "Exibir Horários na barra inferior de Administração" }),
+    ).toBeDisabled();
+
+    await secao.getByRole("button", { name: "Subir Gestão", exact: true }).click();
+    await secao.getByRole("button", { name: "Subir Gestão", exact: true }).click();
+    const selecionados = secao.getByRole("list", {
+      name: "Botões selecionados para Administração",
+    });
+    expect(await selecionados.locator("li").first().innerText()).toContain("Gestão");
+
+    await acaoSalvarConfiguracoes(page).click();
+    const revisao = page.getByRole("alertdialog", { name: "Salvar configurações?", exact: true });
+    await verificarTela(revisao).toContainText("barra inferior (Administração)");
+    await revisao.getByRole("button", { name: "Salvar configurações", exact: true }).click();
+    await verificarTela(
+      page.getByRole("region", { name: "Rascunho de configurações", exact: true }),
+    ).toBeHidden();
+
+    const rotulosBarra = await barra
+      .getByRole("button")
+      .evaluateAll((elementos) => elementos.map((elemento) => elemento.getAttribute("aria-label")));
+    expect(rotulosBarra).toEqual([
+      "Gestão",
+      "Chamada",
+      "Chamada Parcial",
+      "Saídas e Entradas",
+      expect.stringMatching(/^Mais/),
+    ]);
+
+    const folha = await abrirFolhaMais(page);
+    await verificarTela(folha.getByRole("button", { name: "Painel", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await verificarTela(menuMovel(page)).toBeHidden();
+
+    await page.setViewportSize({ width: 320, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  } finally {
+    await page.close();
+  }
+});

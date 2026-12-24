@@ -32,6 +32,11 @@ import type {
   Turma,
 } from "@/domain/frequencia";
 import { useSaidasMensais } from "@/components/movimentacoes/use-historico-movimentacoes";
+import {
+  botoesAtivosDaBarra,
+  METADADOS_DESTINO_BARRA,
+  type DestinoBarraInferior,
+} from "@/domain/barra-inferior";
 import { ehSomenteConsulta, temCapacidade, type Identidade } from "@/domain/usuarios";
 import { pedir } from "@/lib/api-cliente";
 import { temRascunhoChamada } from "@/lib/rascunho-chamada";
@@ -100,16 +105,7 @@ import { IndicadorDeCarregamento } from "@/components/ui/mui/texto-de-carregamen
 import { LimiteLeituraDaVisao, QuadroDasVisoes } from "@/components/layout/quadro-das-visoes";
 import { Simbolo, iconeSimbolo } from "./ui/mui/simbolo";
 
-export type Visao =
-  | "painel"
-  | "chamada"
-  | "horarios"
-  | "chamada-parcial"
-  | "saidas"
-  | "relatorios"
-  | "provas"
-  | "alunos"
-  | "gestao";
+export type Visao = DestinoBarraInferior;
 
 interface Props {
   usuario: Identidade;
@@ -571,6 +567,25 @@ export default function Aplicacao({
     ? "Configurações"
     : (itens.find((item) => item.visao === visao)?.rotulo ?? "FrequenciApp");
 
+  const itensBarra = useMemo<ItemBarraInferior[]>(() => {
+    const disponiveis = itens.map((item) => item.visao);
+    return botoesAtivosDaBarra(usuario.papel, configuracoes.barraInferior, disponiveis).flatMap(
+      (alvo) => {
+        const item = itens.find((atual) => atual.visao === alvo);
+        if (!item) return [];
+        const meta = METADADOS_DESTINO_BARRA[alvo];
+        return [
+          {
+            visao: item.visao,
+            rotulo: item.rotulo,
+            rotuloCurto: meta.rotuloCurto,
+            icone: meta.icone,
+          },
+        ];
+      },
+    );
+  }, [configuracoes.barraInferior, itens, usuario.papel]);
+
   const frequenciasDaFolha =
     leituraDaFolha?.mes === mesCorrente ? leituraDaFolha.frequencias : null;
   const contextoFolha = useMemo(
@@ -597,6 +612,7 @@ export default function Aplicacao({
         pendenteConfiguracao: configuracaoPendente,
         rascunhoChamada:
           pendencias.includes("chamada") || temRascunhoChamada(usuario.id, referenciaSessao),
+        visoesNaBarra: itensBarra.map((item) => item.visao),
       }),
     [
       usuario,
@@ -618,25 +634,9 @@ export default function Aplicacao({
       pendencias,
       configuracaoPendente,
       referenciaSessao,
+      itensBarra,
     ],
   );
-
-  const itensBarra = useMemo<ItemBarraInferior[]>(() => {
-    const glifos: Partial<Record<Visao, string>> = {
-      painel: "dashboard",
-      chamada: "checklist",
-      "chamada-parcial": "pending_actions",
-      relatorios: "summarize",
-    };
-    const candidatas: Visao[] = somenteConsulta
-      ? ["painel", "relatorios"]
-      : ["painel", "chamada", ...(podeOperar ? (["chamada-parcial"] as Visao[]) : [])];
-    return candidatas.flatMap((alvo) => {
-      const item = itens.find((atual) => atual.visao === alvo);
-      const icone = glifos[alvo];
-      return item && icone ? [{ visao: item.visao, rotulo: item.rotulo, icone }] : [];
-    });
-  }, [itens, somenteConsulta, podeOperar]);
 
   function abrirFolhaMais(gatilho: HTMLButtonElement | null) {
     origemFolhaMaisRef.current = gatilho;

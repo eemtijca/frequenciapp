@@ -1,6 +1,7 @@
 // Domínio da frequência. Regras puras, sem dependência de framework
 // ou de banco: tudo aqui é testável de forma isolada.
 import type { Feriado } from "@/domain/calendario-letivo";
+import { clonarBarraInferiorPadrao, type ConfiguracaoBarraInferior } from "@/domain/barra-inferior";
 import type { PapelDaEquipe } from "@/domain/usuarios";
 
 /** Marca de frequência de um aluno em um dia. */
@@ -310,6 +311,8 @@ export interface Configuracoes {
   infrequenciaAtencaoPercentual: number;
   /** Limite percentual do fim da faixa âmbar e início da vermelha. */
   infrequenciaCriticaPercentual: number;
+  /** Botões da barra inferior móvel escolhidos para cada classe da equipe. */
+  barraInferior: ConfiguracaoBarraInferior;
   /** Versão da última gravação, usada no salvamento otimista. */
   atualizadoEm?: string;
 }
@@ -325,6 +328,7 @@ export const CONFIGURACOES_PADRAO: Configuracoes = {
   feriados: [],
   infrequenciaAtencaoPercentual: 10,
   infrequenciaCriticaPercentual: 20,
+  barraInferior: clonarBarraInferiorPadrao(),
 };
 
 /** Acumulado de um aluno dentro do período consultado. */

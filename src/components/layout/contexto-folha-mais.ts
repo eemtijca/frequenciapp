@@ -8,10 +8,16 @@ import {
   type DestinoConfiguracoes,
 } from "@/components/gestao/destinos-gestao";
 import type { DestinoRelatorios } from "@/components/relatorios/navegacao-relatorios";
+import { BARRA_INFERIOR_PADRAO } from "@/domain/barra-inferior";
 import { feriadoNaData, type Feriado } from "@/domain/calendario-letivo";
 import { alunoDesistenteNoDia, type Aluno, type Frequencia, type Turma } from "@/domain/frequencia";
 import { coberturaDoDia } from "@/domain/relatorios";
-import { ehSomenteConsulta, temCapacidade, type Identidade } from "@/domain/usuarios";
+import {
+  ehPapelDaEquipe,
+  ehSomenteConsulta,
+  temCapacidade,
+  type Identidade,
+} from "@/domain/usuarios";
 
 export type DestinoFolhaMais =
   | { visao: Visao }
@@ -107,6 +113,8 @@ export interface EntradaContextoFolhaMais {
   pendenteHorarios: boolean;
   pendenteConfiguracao: boolean;
   rascunhoChamada: boolean;
+  /** Visões exibidas na barra inferior; sem ela, aplica o padrão da classe do usuário. */
+  visoesNaBarra?: readonly Visao[];
 }
 
 export interface LeituraMensalDeFrequencias {
@@ -149,23 +157,49 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
   const podeOperar = temCapacidade(usuario.papel, "operar");
   const somenteConsulta = ehSomenteConsulta(usuario.papel);
   const papel = usuario.papel;
+  const naBarra = new Set<Visao>(
+    entrada.visoesNaBarra ?? (ehPapelDaEquipe(papel) ? BARRA_INFERIOR_PADRAO[papel] : []),
+  );
 
   const grupos: GrupoFolhaMais[] = [];
 
-  if (!somenteConsulta && entrada.saidaAntecipada) {
-    grupos.push({
-      titulo: "Diário",
-      itens: [
-        {
-          rotulo: "Saídas e Entradas",
-          subtitulo: "Atrasos e liberações antecipadas",
-          icone: "logout",
-          destino: { visao: "saidas" },
-          ativo: visaoAtual === "saidas",
-        },
-      ],
+  const diario: ItemFolhaMais[] = [];
+  if (!naBarra.has("painel")) {
+    diario.push({
+      rotulo: "Painel",
+      icone: "dashboard",
+      destino: { visao: "painel" },
+      ativo: visaoAtual === "painel",
     });
   }
+  if (!somenteConsulta && !naBarra.has("chamada")) {
+    diario.push({
+      rotulo: "Chamada",
+      icone: "checklist",
+      destino: { visao: "chamada" },
+      ativo: visaoAtual === "chamada",
+      pendente: entrada.rascunhoChamada || undefined,
+    });
+  }
+  if (podeOperar && !somenteConsulta && !naBarra.has("chamada-parcial")) {
+    diario.push({
+      rotulo: "Chamada Parcial",
+      icone: "pending_actions",
+      destino: { visao: "chamada-parcial" },
+      ativo: visaoAtual === "chamada-parcial",
+      pendente: entrada.pendenteParcial || undefined,
+    });
+  }
+  if (!somenteConsulta && entrada.saidaAntecipada) {
+    diario.push({
+      rotulo: "Saídas e Entradas",
+      subtitulo: "Atrasos e liberações antecipadas",
+      icone: "logout",
+      destino: { visao: "saidas" },
+      ativo: visaoAtual === "saidas",
+    });
+  }
+  if (diario.length > 0) grupos.push({ titulo: "Diário", itens: diario });
 
   const academico: ItemFolhaMais[] = [];
   if (!somenteConsulta) {
