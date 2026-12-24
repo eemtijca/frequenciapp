@@ -303,6 +303,7 @@ const esquemaCopia = z.object({
       saidaAntecipada: z.boolean(),
       // Ausente em cópias anteriores; a importação mantém o valor vigente.
       provasNaNavegacao: z.boolean().optional(),
+      barraInferior: z.record(z.string(), z.array(z.string())).optional(),
       origemNaChamada: z.boolean().optional(),
       origemNaChamadaSerieIds: z.array(z.uuid()).optional(),
       origemNaChamadaTurmaIds: z.array(z.uuid()).optional(),

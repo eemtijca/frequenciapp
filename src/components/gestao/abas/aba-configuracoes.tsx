@@ -29,6 +29,7 @@ import type {
   ConfiguracoesCompletas,
   ResultadoLote,
 } from "@/domain/configuracoes";
+import { PAPEIS_DA_EQUIPE, rotuloDePapel } from "@/domain/usuarios";
 import { DIAS_ORDEM_ALMOCO } from "@/domain/ordem-almoco";
 import { corpoJson, ErroApi, pedir } from "@/lib/api-cliente";
 import { PaineisVisitados } from "@/components/gestao/paineis-visitados";
@@ -45,6 +46,7 @@ import { Selo } from "@/components/ui/mui/selo";
 import DialogoDownload from "@/components/conta/dialogo-download";
 import { categoriaDe, type DestinoConfiguracoes } from "@/components/gestao/destinos-gestao";
 import SecaoCatalogo from "@/components/gestao/configuracoes/secao-catalogo";
+import SecaoBarraInferior from "@/components/gestao/configuracoes/secao-barra-inferior";
 import SecaoConfiguracao from "../configuracoes/secao-configuracao";
 import SecaoChavesBi from "@/components/gestao/configuracoes/secao-chaves-bi";
 import SecaoAcessoDiretores from "@/components/gestao/configuracoes/secao-acesso-diretores";
@@ -574,6 +576,16 @@ function ConteudoConfiguracoes({
       ) {
         mudancas.push(
           contagem(configuracoesAtuais.origemNaChamadaTurmaIds.length, "turma", "turmas"),
+        );
+      }
+      const classesBarraAlteradas = PAPEIS_DA_EQUIPE.filter(
+        (papel) =>
+          JSON.stringify(configuracoesBase.barraInferior[papel]) !==
+          JSON.stringify(configuracoesAtuais.barraInferior[papel]),
+      );
+      if (classesBarraAlteradas.length > 0) {
+        mudancas.push(
+          `barra inferior (${classesBarraAlteradas.map((papel) => rotuloDePapel(papel)).join(", ")})`,
         );
       }
       return mudancas.join(", ");
@@ -1400,7 +1412,19 @@ function ConteudoConfiguracoes({
               : undefined;
 
   const paineis = [
-    { valor: "geral", conteudo: recursos },
+    {
+      valor: "geral",
+      conteudo: (
+        <Stack spacing={2}>
+          {recursos}
+          <SecaoBarraInferior
+            configuracoes={atual.configuracoes}
+            disabled={salvando}
+            onMudar={(barraInferior) => mutarConfiguracoes({ barraInferior })}
+          />
+        </Stack>
+      ),
+    },
     {
       valor: "frequencia",
       conteudo: frequencia,

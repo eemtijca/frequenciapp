@@ -124,3 +124,4 @@ A organização do histórico mensal e a retirada conferida de abas antigas est�
 - [ADR-104](adr/104-dialogos-nativos-e-navegacao-responsiva.md): camada modal nativa, portais e navegação responsiva.
 - [ADR-105](adr/105-folha-de-frequencia-paisagem.md): folha de frequência em A4 paisagem, no mesmo retrato do relatório detalhado.
 - [ADR-106](adr/106-provas-na-navegacao.md): a área de provas específicas começa oculta na navegação e a administração liga o recurso em Configurações.
+- [ADR-107](adr/107-barra-inferior-configuravel.md): a administração escolhe e ordena até quatro botões da barra inferior móvel para cada classe da equipe.

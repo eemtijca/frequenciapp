@@ -12,6 +12,7 @@ import { TOKENS_LAYOUT } from "@/theme/layout";
 export interface ItemBarraInferior {
   visao: Visao;
   rotulo: string;
+  rotuloCurto?: string;
   icone: string;
 }
 
@@ -68,7 +69,9 @@ export function BarraInferiorMobile({
             onClick={() => aoEscolher(item.visao)}
             sx={{
               flex: 1,
+              minWidth: 0,
               minHeight: altura,
+              px: 0.25,
               display: "flex",
               flexDirection: "column",
               alignItems: "center",
@@ -80,7 +83,7 @@ export function BarraInferiorMobile({
           >
             <Box
               sx={(tema) => ({
-                px: 2.5,
+                px: { xs: 1.5, sm: 2.5 },
                 py: 0.375,
                 borderRadius: 999,
                 display: "flex",
@@ -97,6 +100,8 @@ export function BarraInferiorMobile({
             <Typography
               component="span"
               sx={{
+                width: "100%",
+                textAlign: "center",
                 fontSize: 11,
                 lineHeight: 1.2,
                 fontWeight: ativo ? 600 : 500,
@@ -106,7 +111,7 @@ export function BarraInferiorMobile({
                 whiteSpace: "nowrap",
               }}
             >
-              {item.visao === "chamada-parcial" ? "Parcial" : item.rotulo}
+              {item.rotuloCurto ?? (item.visao === "chamada-parcial" ? "Parcial" : item.rotulo)}
             </Typography>
           </ButtonBase>
         );
@@ -120,7 +125,9 @@ export function BarraInferiorMobile({
         onClick={aoAbrirMais}
         sx={{
           flex: 1,
+          minWidth: 0,
           minHeight: altura,
+          px: 0.25,
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
@@ -133,7 +140,7 @@ export function BarraInferiorMobile({
         <Box
           sx={(tema) => ({
             position: "relative",
-            px: 2.5,
+            px: { xs: 1.5, sm: 2.5 },
             py: 0.375,
             borderRadius: 999,
             display: "flex",
@@ -167,10 +174,15 @@ export function BarraInferiorMobile({
         <Typography
           component="span"
           sx={{
+            width: "100%",
+            textAlign: "center",
             fontSize: 11,
             lineHeight: 1.2,
             fontWeight: maisAberto ? 600 : 500,
             letterSpacing: "0.2px",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
           }}
         >
           Mais

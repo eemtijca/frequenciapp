@@ -7,6 +7,7 @@ import { comTransacao } from "@/infra/transacoes";
 import { auditar } from "@/infra/auditoria";
 import { ErroHttp } from "@/infra/erros";
 import type { OrdemAlmocoDoDia } from "@/domain/ordem-almoco";
+import { normalizarBarraInferior } from "@/domain/barra-inferior";
 import type {
   ConfiguracoesCompletas,
   FinalidadePlanilhaConfigurada,
@@ -171,6 +172,7 @@ async function lerRevisoes(): Promise<Record<SecaoConfiguracao, string>> {
         origemNaChamada: true,
         infrequenciaAtencaoPercentual: true,
         infrequenciaCriticaPercentual: true,
+        barraInferior: true,
         origemSeries: { select: { serieId: true }, orderBy: { serieId: "asc" } },
         origemTurmas: { select: { turmaId: true }, orderBy: { turmaId: "asc" } },
       },
@@ -225,6 +227,7 @@ async function lerRevisoes(): Promise<Record<SecaoConfiguracao, string>> {
       saidaAntecipada: configuracao?.saidaAntecipada ?? null,
       provasNaNavegacao: configuracao?.provasNaNavegacao ?? null,
       origemNaChamada: configuracao?.origemNaChamada ?? null,
+      barraInferior: normalizarBarraInferior(configuracao?.barraInferior),
       series: configuracao?.origemSeries.map((item) => item.serieId) ?? [],
       turmas: configuracao?.origemTurmas.map((item) => item.turmaId) ?? [],
     }),

@@ -244,4 +244,39 @@ describe("construirContextoFolhaMais", () => {
     expect(horarios?.ativo).toBe(true);
     expect(horarios?.pendente).toBe(true);
   });
+
+  it("move Painel, Chamada e Chamada Parcial para Diário quando saem da barra inferior", () => {
+    const contexto = construirContextoFolhaMais(
+      entrada({
+        visoesNaBarra: ["relatorios", "alunos"],
+        rascunhoChamada: true,
+        pendenteParcial: true,
+      }),
+    );
+    const diario = contexto.grupos.find((grupo) => grupo.titulo === "Diário");
+    expect(diario?.itens.map((item) => item.rotulo)).toEqual([
+      "Painel",
+      "Chamada",
+      "Chamada Parcial",
+    ]);
+    expect(diario?.itens.find((item) => item.rotulo === "Chamada")?.pendente).toBe(true);
+    expect(diario?.itens.find((item) => item.rotulo === "Chamada Parcial")?.pendente).toBe(true);
+
+    const secretaria = construirContextoFolhaMais(
+      entrada({
+        usuario: {
+          id: "u3",
+          nome: "Secretaria",
+          email: "s@escola.exemplo",
+          papel: "SECRETARIA",
+          ativo: true,
+        },
+        visoesNaBarra: [],
+        saidaAntecipada: true,
+      }),
+    );
+    expect(
+      secretaria.grupos.find((grupo) => grupo.titulo === "Diário")?.itens.map((i) => i.rotulo),
+    ).toEqual(["Painel"]);
+  });
 });

@@ -4718,7 +4718,12 @@
                         "feriados": [],
                         "atualizadoEm": "2026-10-13T17:30:00.000Z",
                         "infrequenciaAtencaoPercentual": 10,
-                        "infrequenciaCriticaPercentual": 20
+                        "infrequenciaCriticaPercentual": 20,
+                        "barraInferior": {
+                          "ADMIN": ["painel", "chamada", "chamada-parcial"],
+                          "COORDENACAO": ["painel", "chamada", "chamada-parcial"],
+                          "SECRETARIA": ["painel", "relatorios"]
+                        }
                       }
                     }
                   }
@@ -4784,7 +4789,12 @@
                         "feriados": [],
                         "atualizadoEm": "2026-10-13T17:30:00.000Z",
                         "infrequenciaAtencaoPercentual": 10,
-                        "infrequenciaCriticaPercentual": 20
+                        "infrequenciaCriticaPercentual": 20,
+                        "barraInferior": {
+                          "ADMIN": ["painel", "chamada", "chamada-parcial"],
+                          "COORDENACAO": ["painel", "chamada", "chamada-parcial"],
+                          "SECRETARIA": ["painel", "relatorios"]
+                        }
                       }
                     }
                   }
@@ -11646,7 +11656,12 @@
                       "feriados": [],
                       "atualizadoEm": "2026-10-13T17:30:00.000Z",
                       "infrequenciaAtencaoPercentual": 10,
-                      "infrequenciaCriticaPercentual": 20
+                      "infrequenciaCriticaPercentual": 20,
+                      "barraInferior": {
+                        "ADMIN": ["painel", "chamada", "chamada-parcial"],
+                        "COORDENACAO": ["painel", "chamada", "chamada-parcial"],
+                        "SECRETARIA": ["painel", "relatorios"]
+                      }
                     }
                   }
                 }
@@ -11767,7 +11782,12 @@
                         "feriados": [],
                         "atualizadoEm": "2026-10-13T17:30:00.000Z",
                         "infrequenciaAtencaoPercentual": 10,
-                        "infrequenciaCriticaPercentual": 20
+                        "infrequenciaCriticaPercentual": 20,
+                        "barraInferior": {
+                          "ADMIN": ["painel", "chamada", "chamada-parcial"],
+                          "COORDENACAO": ["painel", "chamada", "chamada-parcial"],
+                          "SECRETARIA": ["painel", "relatorios"]
+                        }
                       }
                     }
                   }
@@ -12167,7 +12187,12 @@
                         ],
                         "atualizadoEm": "2026-10-24T12:00:00.000Z",
                         "infrequenciaAtencaoPercentual": 10,
-                        "infrequenciaCriticaPercentual": 20
+                        "infrequenciaCriticaPercentual": 20,
+                        "barraInferior": {
+                          "ADMIN": ["painel", "chamada", "chamada-parcial"],
+                          "COORDENACAO": ["painel", "chamada", "chamada-parcial"],
+                          "SECRETARIA": ["painel", "relatorios"]
+                        }
                       },
                       "notificacoes": {
                         "resumoDiario": true,
@@ -12331,7 +12356,12 @@
                           ],
                           "atualizadoEm": "2026-10-24T12:00:00.000Z",
                           "infrequenciaAtencaoPercentual": 10,
-                          "infrequenciaCriticaPercentual": 20
+                          "infrequenciaCriticaPercentual": 20,
+                          "barraInferior": {
+                            "ADMIN": ["painel", "chamada", "chamada-parcial"],
+                            "COORDENACAO": ["painel", "chamada", "chamada-parcial"],
+                            "SECRETARIA": ["painel", "relatorios"]
+                          }
                         },
                         "notificacoes": {
                           "resumoDiario": true,
@@ -17566,7 +17596,8 @@
           "feriados",
           "atualizadoEm",
           "infrequenciaAtencaoPercentual",
-          "infrequenciaCriticaPercentual"
+          "infrequenciaCriticaPercentual",
+          "barraInferior"
         ],
         "properties": {
           "frequenciaPorAula": {
@@ -17627,6 +17658,120 @@
             "maximum": 100,
             "description": "Fim da faixa ?mbar e in?cio da vermelha. Padr?o 20.",
             "example": 20
+          },
+          "barraInferior": {
+            "$ref": "#/components/schemas/ConfiguracaoBarraInferior"
+          }
+        }
+      },
+      "ConfiguracaoBarraInferior": {
+        "type": "object",
+        "title": "Botões da barra inferior por classe",
+        "description": "Lista ordenada de até quatro botões fixados antes do botão Mais em cada classe da equipe.",
+        "additionalProperties": false,
+        "required": ["ADMIN", "COORDENACAO", "SECRETARIA"],
+        "properties": {
+          "ADMIN": {
+            "type": "array",
+            "maxItems": 4,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "painel",
+                "chamada",
+                "chamada-parcial",
+                "horarios",
+                "saidas",
+                "relatorios",
+                "provas",
+                "gestao"
+              ]
+            },
+            "example": ["painel", "chamada", "chamada-parcial"]
+          },
+          "COORDENACAO": {
+            "type": "array",
+            "maxItems": 4,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "painel",
+                "chamada",
+                "chamada-parcial",
+                "horarios",
+                "saidas",
+                "relatorios",
+                "provas",
+                "alunos"
+              ]
+            },
+            "example": ["painel", "chamada", "chamada-parcial"]
+          },
+          "SECRETARIA": {
+            "type": "array",
+            "maxItems": 4,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": ["painel", "relatorios", "provas"]
+            },
+            "example": ["painel", "relatorios"]
+          }
+        }
+      },
+      "AtualizacaoBarraInferior": {
+        "type": "object",
+        "title": "Atualização dos botões da barra inferior",
+        "description": "Atualização parcial ou completa dos botões fixados na barra inferior móvel por classe da equipe.",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "ADMIN": {
+            "type": "array",
+            "maxItems": 4,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "painel",
+                "chamada",
+                "chamada-parcial",
+                "horarios",
+                "saidas",
+                "relatorios",
+                "provas",
+                "gestao"
+              ]
+            }
+          },
+          "COORDENACAO": {
+            "type": "array",
+            "maxItems": 4,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "painel",
+                "chamada",
+                "chamada-parcial",
+                "horarios",
+                "saidas",
+                "relatorios",
+                "provas",
+                "alunos"
+              ]
+            }
+          },
+          "SECRETARIA": {
+            "type": "array",
+            "maxItems": 4,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": ["painel", "relatorios", "provas"]
+            }
           }
         }
       },
@@ -17691,6 +17836,9 @@
             "maximum": 100,
             "description": "Inteiro de 0 a 100, maior que o limite de aten??o.",
             "example": 20
+          },
+          "barraInferior": {
+            "$ref": "#/components/schemas/AtualizacaoBarraInferior"
           }
         }
       },

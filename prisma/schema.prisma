@@ -576,6 +576,7 @@ model Configuracao {
   origemNaChamada               Boolean                   @default(false) @map("origem_na_chamada")
   infrequenciaAtencaoPercentual Int                       @default(10) @map("infrequencia_atencao_percentual")
   infrequenciaCriticaPercentual Int                       @default(20) @map("infrequencia_critica_percentual")
+  barraInferior                 Json?                     @map("barra_inferior")
   origemSeries                  ConfiguracaoOrigemSerie[]
   origemTurmas                  ConfiguracaoOrigemTurma[]
   atualizadoEm                  DateTime                  @updatedAt @map("atualizado_em") @db.Timestamptz

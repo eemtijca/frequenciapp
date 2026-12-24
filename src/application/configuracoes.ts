@@ -1,15 +1,48 @@
 // Configurações de recursos: leitura pela capacidade consultar e escrita pela
 // administração, com auditoria na mesma transação.
 import { z } from "zod";
+import type { Prisma } from "../../generated/prisma/client";
 import { banco } from "@/infra/banco";
 import { comTransacao } from "@/infra/transacoes";
 import { auditar } from "@/infra/auditoria";
 import { ErroHttp } from "@/infra/erros";
 import { CONFIGURACOES_PADRAO, type Configuracoes } from "@/domain/frequencia";
+import {
+  normalizarBarraInferior,
+  problemaNaBarraInferior,
+  type ConfiguracaoBarraInferior,
+} from "@/domain/barra-inferior";
+import { PAPEIS_DA_EQUIPE, type PapelDaEquipe } from "@/domain/usuarios";
 import { listarFeriados } from "@/application/calendario-letivo";
 import type { Feriado } from "@/domain/calendario-letivo";
 
 const ID = "principal";
+
+const listaBotoesBarra = z.array(
+  z.string("Destino da barra inferior inválido."),
+  "Informe os botões da barra inferior em uma lista.",
+);
+
+export const esquemaBarraInferior = z
+  .object({
+    ADMIN: listaBotoesBarra.optional(),
+    COORDENACAO: listaBotoesBarra.optional(),
+    SECRETARIA: listaBotoesBarra.optional(),
+  })
+  .strict()
+  .refine((valor) => PAPEIS_DA_EQUIPE.some((papel) => valor[papel] !== undefined), {
+    message: "Informe ao menos uma classe de usuário na barra inferior.",
+  })
+  .superRefine((valor, contexto) => {
+    for (const papel of PAPEIS_DA_EQUIPE) {
+      const lista = valor[papel];
+      if (lista === undefined) continue;
+      const problema = problemaNaBarraInferior(papel, lista);
+      if (problema) {
+        contexto.addIssue({ code: "custom", path: [papel], message: problema });
+      }
+    }
+  });
 
 export const esquemaAtualizarConfiguracoes = z
   .object({
@@ -39,6 +72,7 @@ export const esquemaAtualizarConfiguracoes = z
       .min(0, "O limite crítico deve ficar entre 0 e 100.")
       .max(100, "O limite crítico deve ficar entre 0 e 100.")
       .optional(),
+    barraInferior: esquemaBarraInferior.optional(),
     atualizadoEm: z.iso.datetime("Versão inválida.").optional(),
   })
   .refine((dados) => Object.values(dados).some((valor) => valor !== undefined), {
@@ -52,6 +86,7 @@ interface LinhaConfiguracao {
   origemNaChamada: boolean;
   infrequenciaAtencaoPercentual: number;
   infrequenciaCriticaPercentual: number;
+  barraInferior: unknown;
   origemSeries: { serieId: string }[];
   origemTurmas: { turmaId: string }[];
   atualizadoEm: Date;
@@ -64,6 +99,7 @@ const SELECAO = {
   origemNaChamada: true,
   infrequenciaAtencaoPercentual: true,
   infrequenciaCriticaPercentual: true,
+  barraInferior: true,
   origemSeries: { select: { serieId: true }, orderBy: { serieId: "asc" } },
   origemTurmas: { select: { turmaId: true }, orderBy: { turmaId: "asc" } },
   atualizadoEm: true,
@@ -79,9 +115,22 @@ function paraConfiguracoes(linha: LinhaConfiguracao, feriados: Feriado[]): Confi
     origemNaChamadaTurmaIds: linha.origemTurmas.map((item) => item.turmaId),
     infrequenciaAtencaoPercentual: linha.infrequenciaAtencaoPercentual,
     infrequenciaCriticaPercentual: linha.infrequenciaCriticaPercentual,
+    barraInferior: normalizarBarraInferior(linha.barraInferior),
     feriados,
     atualizadoEm: linha.atualizadoEm.toISOString(),
   };
+}
+
+function mesclarBarraInferior(
+  atual: unknown,
+  entrada: Partial<Record<PapelDaEquipe, readonly string[]>>,
+): ConfiguracaoBarraInferior {
+  const base = normalizarBarraInferior(atual);
+  const combinada: Record<PapelDaEquipe, readonly string[]> = { ...base };
+  for (const papel of PAPEIS_DA_EQUIPE) {
+    if (entrada[papel] !== undefined) combinada[papel] = entrada[papel];
+  }
+  return normalizarBarraInferior(combinada);
 }
 
 /** Lê as configurações, criando a linha única com os padrões se preciso. */
@@ -155,6 +204,15 @@ export async function atualizarConfiguracoes(
         );
       }
     }
+    let barraInferiorJson: Prisma.InputJsonObject | undefined;
+    if (dados.data.barraInferior !== undefined) {
+      const atual = await tx.configuracao.findUnique({
+        where: { id: ID },
+        select: { barraInferior: true },
+      });
+      const mesclada = mesclarBarraInferior(atual?.barraInferior, dados.data.barraInferior);
+      barraInferiorJson = { ...mesclada } as Prisma.InputJsonObject;
+    }
     const atualizada = await tx.configuracao.upsert({
       where: { id: ID },
       update: {
@@ -176,6 +234,7 @@ export async function atualizarConfiguracoes(
         ...(dados.data.infrequenciaCriticaPercentual !== undefined
           ? { infrequenciaCriticaPercentual: dados.data.infrequenciaCriticaPercentual }
           : {}),
+        ...(barraInferiorJson !== undefined ? { barraInferior: barraInferiorJson } : {}),
         ...(serieIds !== undefined
           ? { origemSeries: { deleteMany: {}, create: serieIds.map((serieId) => ({ serieId })) } }
           : {}),
@@ -196,6 +255,7 @@ export async function atualizarConfiguracoes(
         infrequenciaCriticaPercentual:
           dados.data.infrequenciaCriticaPercentual ??
           CONFIGURACOES_PADRAO.infrequenciaCriticaPercentual,
+        ...(barraInferiorJson !== undefined ? { barraInferior: barraInferiorJson } : {}),
         origemSeries: { create: (serieIds ?? []).map((serieId) => ({ serieId })) },
         origemTurmas: { create: (turmaIds ?? []).map((turmaId) => ({ turmaId })) },
         atualizadoPorId: admin.id,
