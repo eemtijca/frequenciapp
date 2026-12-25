@@ -32,6 +32,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Alterado
 
+- A lista da Chamada numera os alunos. A marcação fica só com P e F: tocar na F marca a falta e oferece as justificativas, e a F fica azul quando há motivo. No celular, a porcentagem ao lado do seletor de turmas sai.
 - A folha Mais do celular oferece os layouts Lista e Grade, com 2 ou 3 colunas na grade e preferência guardada no aparelho. O padrão é a lista; na grade, os cartões têm contorno, largura igual e colunas alinhadas entre as seções. Cada item mostra ícone, título e subtítulo, Gestão reúne só os cadastros e as Configurações ganham uma seção por categoria.
 - Os ícones da navegação deixam de se repetir e passam a ser os mesmos no trilho lateral e na folha Mais.
 - A lista de alunos da prova usa o desenho da Chamada: cartão com cabeçalho, linhas numeradas na ordem completa, nome em caixa alta, P discreto para presente e F vermelho para ausência. A busca e o filtro de local conservam o número da lista completa.

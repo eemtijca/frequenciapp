@@ -99,22 +99,28 @@ it.each([
     const turma = grupo.getByRole("button", { name: "Turmas", exact: true });
     const data = page.getByRole("button", { name: /^Data da chamada:/ });
     const seguinte = page.getByRole("button", { name: "Dia seguinte", exact: true });
+    const anterior = page.getByRole("button", { name: "Dia anterior", exact: true });
     const conferir = async (percentual: string) => {
-      const selo = grupo.getByText(percentual, { exact: true }).filter({ visible: true });
-      await verificar(selo).toBeVisible();
+      // O percentual segue na descrição; ao lado do seletor não há mais selo.
+      await verificar(turma).toHaveAccessibleDescription(
+        new RegExp(`Progresso geral do dia: ${percentual},`),
+      );
+      await verificar(
+        grupo.getByText(percentual, { exact: true }).filter({ visible: true }),
+      ).toHaveCount(0);
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       const [a, b, c, d] = await Promise.all(
-        [turma, data, selo, seguinte].map((alvo) => alvo.boundingBox()),
+        [turma, data, anterior, seguinte].map((alvo) => alvo.boundingBox()),
       );
       if (!a || !b || !c || !d) throw new Error("Controles da chamada sem geometria");
-      expect(Math.abs(a.x + a.width - b.x - b.width)).toBeLessThanOrEqual(0.5);
-      expect(Math.abs(c.x - d.x)).toBeLessThanOrEqual(0.5);
-      expect(Math.abs(c.x + c.width - d.x - d.width)).toBeLessThanOrEqual(0.5);
+      // O seletor vai da borda da seta anterior à borda da seta seguinte.
+      expect(Math.abs(a.x - c.x)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(a.x + a.width - d.x - d.width)).toBeLessThanOrEqual(0.5);
       for (const caixa of [a, b, d]) expect(caixa.height).toBeGreaterThanOrEqual(48);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(largura);
     };
     await conferir("100%");
-    await page.getByRole("button", { name: "Dia anterior", exact: true }).tap();
+    await anterior.tap();
     await verificar(data).toHaveAccessibleName(/24\/11\/2026/);
     await conferir("0%");
     await seguinte.tap();
@@ -432,9 +438,11 @@ it("a Chamada alterna a falta por toque na faixa e no nome, sem apagar FJ", asyn
     await verificar(presente).toHaveAttribute("aria-pressed", "true");
     await nome.press("Space");
     await verificar(falta).toHaveAttribute("aria-pressed", "true");
-    await justificada.tap();
-    await verificar(motivo).toBeFocused();
-    await motivo.tap();
+    // Marcada pela linha, a falta não abre a lista; pela letra F, as justificativas aparecem.
+    await verificar(page.getByRole("listbox")).toHaveCount(0);
+    await verificar(page.locator("[data-numero]")).toHaveText("01");
+    await verificar(page.getByRole("button", { name: "FJ" })).toHaveCount(0);
+    await falta.tap();
     await page.getByRole("option", { name: "Atestado" }).tap();
     await verificar(page.getByRole("listbox", { includeHidden: true })).not.toBeAttached();
     await verificar(justificada).toHaveAttribute("aria-pressed", "true");
@@ -443,7 +451,18 @@ it("a Chamada alterna a falta por toque na faixa e no nome, sem apagar FJ", asyn
     await tocarNome();
     await verificar(justificada).toHaveAttribute("aria-pressed", "true");
     await verificar(motivo).toHaveText("Atestado");
+    // A mesma letra reabre a lista, e voltar a "Sem justificativa" devolve a falta comum.
+    await justificada.tap();
+    await page.getByRole("option", { name: "Sem justificativa" }).tap();
+    await verificar(page.getByRole("listbox", { includeHidden: true })).not.toBeAttached();
+    await verificar(falta).toHaveAttribute("aria-pressed", "true");
+    await presente.tap();
+    await verificar(presente).toHaveAttribute("aria-pressed", "true");
+    // De presente, um toque na letra F marca a falta e oferece as justificativas; fechar mantém a F.
     await falta.tap();
+    await verificar(page.getByRole("listbox")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await verificar(page.getByRole("listbox", { includeHidden: true })).not.toBeAttached();
     await verificar(falta).toHaveAttribute("aria-pressed", "true");
     await presente.tap();
     await verificar(presente).toHaveAttribute("aria-pressed", "true");
@@ -887,6 +906,8 @@ it.each(["light", "dark"] as const)("Salvar retangular na Chamada (%s)", async (
     const barra = page.locator('footer[aria-label="Barra de salvamento"]');
     const salvar = barra.getByRole("button", { name: "Salvar", exact: true });
     await page.getByRole("button", { name: "Falta: Aluno teste", exact: true }).tap();
+    await page.getByRole("option", { name: "Sem justificativa" }).tap();
+    await verificar(page.getByRole("listbox", { includeHidden: true })).not.toBeAttached();
     await verificar(barra.getByRole("button", { name: "Descartar", exact: true })).toBeVisible();
     const pasta = process.env.CAPTURAS_SALVAR;
     if (pasta) {
@@ -931,6 +952,7 @@ it.each(["light", "dark"] as const)(
       expect(marcado.texto).toBeGreaterThanOrEqual(4.5);
       expect(Math.max(marcado.superficie, marcado.contorno)).toBeGreaterThanOrEqual(3);
       await page.getByRole("button", { name: "Falta: Aluno teste", exact: true }).click();
+      await page.getByRole("option", { name: "Sem justificativa" }).click();
       await verificar(presente).toHaveAttribute("aria-pressed", "false");
       const desmarcado = await medirContraste(presente);
       expect(Math.max(desmarcado.superficie, desmarcado.contorno)).toBeLessThan(3);

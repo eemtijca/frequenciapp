@@ -1,6 +1,6 @@
 "use client";
 
-// Chamada diária: presença por padrão, falta ao tocar e justificativa (FJ), com rascunho local.
+// Chamada diária numerada: presença por padrão, F marca a falta e oferece as justificativas.
 // O dia aberto, o conflito por revisão e o bloqueio após salvar são preservados.
 import {
   mesmasJustificativasAntecipadas,
@@ -175,6 +175,9 @@ const TOM_LINHA = {
   FJ: { celular: "#F8FBFF", desktop: "#F6FAFF" },
 } as const;
 
+/** Coluna do número da chamada e o espaço até o conteúdo, usados também no recuo do avatar. */
+const COLUNA_NUMERO = { largura: "24px", avatarSm: "32px", avatarLg: "36px" } as const;
+
 /** Recuo do subtítulo da linha: avatar de 36 px mais o espaço de 12 px até o nome. */
 const RECUO_SUBTITULO = "48px";
 
@@ -299,6 +302,7 @@ export default function VistaFrequencia({
   const dia = nav.dia;
   const [ausencias, setAusencias] = useState<Map<string, Set<string>>>(new Map());
   const [justificativas, setJustificativas] = useState<Map<string, string>>(new Map());
+  const [justificativaAberta, setJustificativaAberta] = useState<string | null>(null);
   const [observacoes, setObservacoes] = useState<Map<string, string>>(new Map());
   const [aulasAbertas, setAulasAbertas] = useState<string | null>(null);
   const [resumoAberto, setResumoAberto] = useState(false);
@@ -946,6 +950,15 @@ export default function VistaFrequencia({
     [ativosDaTurma, filtro, ausencias, justificativas, desistentesDaTurma],
   );
 
+  // Posição na lista completa: os filtros não renumeram, como na folha impressa.
+  const numeroNaChamada = useMemo(
+    () =>
+      new Map(
+        ativosDaTurma.map((aluno, indice) => [aluno.id, String(indice + 1).padStart(2, "0")]),
+      ),
+    [ativosDaTurma],
+  );
+
   const chamadaBloqueada = revisaoSalva > 0 && !edicaoLiberada;
   const verificando = faseDaRevisao === "verificando";
   const ocupado = carregando || salvando || verificando || conflito;
@@ -1020,6 +1033,13 @@ export default function VistaFrequencia({
     },
     [aulasDoDia, ausencias, bloqueado, chave, desistentesDaTurma],
   );
+
+  /** Marca a falta, se preciso, e já abre as justificativas; fechar sem escolher mantém a F. */
+  function marcarFaltaComOpcoes(alunoId: string) {
+    if (!ausencias.has(alunoId)) alternarFalta(alunoId);
+    // No filtro de presentes a linha sai da lista ao receber a falta, e o seletor com ela.
+    if (filtro !== "presentes") setJustificativaAberta(alunoId);
+  }
 
   function focarJustificativa(alunoId: string) {
     requestAnimationFrame(() => document.getElementById(`justificativa-${alunoId}`)?.focus());
@@ -2493,6 +2513,21 @@ export default function VistaFrequencia({
                                       : { "&:hover": { backgroundColor: "action.hover" } }),
                                   }}
                                 >
+                                  <Typography
+                                    component="span"
+                                    data-numero
+                                    sx={{
+                                      width: COLUNA_NUMERO.largura,
+                                      flexShrink: 0,
+                                      textAlign: "right",
+                                      ...tipo.monoMedio,
+                                      fontVariantNumeric: "tabular-nums",
+                                      color: cor.naSuperficieVariante,
+                                      opacity: esmaecida ? 0.6 : 1,
+                                    }}
+                                  >
+                                    {numeroNaChamada.get(aluno.id)}
+                                  </Typography>
                                   <Box sx={{ minWidth: 0, flex: 1 }}>
                                     <Box
                                       sx={{
@@ -2573,7 +2608,10 @@ export default function VistaFrequencia({
                                             // Como na referência, o avatar fica centrado na altura da
                                             // linha, ao lado do nome e do subtítulo.
                                             position: "absolute",
-                                            left: { sm: espaco.md, lg: espaco.lg },
+                                            left: {
+                                              sm: `calc(${espaco.md} + ${COLUNA_NUMERO.avatarSm})`,
+                                              lg: `calc(${espaco.lg} + ${COLUNA_NUMERO.avatarLg})`,
+                                            },
                                             top: "50%",
                                             transform: "translateY(-50%)",
                                             width: 36,
@@ -2734,21 +2772,23 @@ export default function VistaFrequencia({
                                           },
                                           {
                                             letra: "F",
-                                            nome: "Falta",
-                                            pressionado: faltando && !codigo,
-                                            fundoClaro: "#B91C1C",
-                                            textoClaro: "#FFFFFF",
-                                            fundoEscuro: "#F87171",
-                                            textoEscuro: "#450A0A",
-                                          },
-                                          {
-                                            letra: "FJ",
-                                            nome: "Falta justificada",
-                                            pressionado: faltando && Boolean(codigo),
-                                            fundoClaro: "justificada.main",
-                                            textoClaro: "justificada.contrastText",
-                                            fundoEscuro: cor.justificada,
-                                            textoEscuro: cor.naJustificada,
+                                            pressionado: faltando,
+                                            // Com justificativa, a mesma F fica azul e diz isso no nome.
+                                            ...(estado === "FJ"
+                                              ? {
+                                                  nome: "Falta justificada",
+                                                  fundoClaro: "justificada.main",
+                                                  textoClaro: "justificada.contrastText",
+                                                  fundoEscuro: cor.justificada,
+                                                  textoEscuro: cor.naJustificada,
+                                                }
+                                              : {
+                                                  nome: "Falta",
+                                                  fundoClaro: "#B91C1C",
+                                                  textoClaro: "#FFFFFF",
+                                                  fundoEscuro: "#F87171",
+                                                  textoEscuro: "#450A0A",
+                                                }),
                                           },
                                         ] as const
                                       ).map((opcao) => (
@@ -2761,12 +2801,8 @@ export default function VistaFrequencia({
                                           onClick={() => {
                                             if (opcao.letra === "P") {
                                               if (faltando) alternarFalta(aluno.id);
-                                            } else if (opcao.letra === "F") {
-                                              if (!faltando) alternarFalta(aluno.id);
-                                              else if (codigo) definirJustificativa(aluno.id, "");
                                             } else {
-                                              if (!faltando) alternarFalta(aluno.id);
-                                              focarJustificativa(aluno.id);
+                                              marcarFaltaComOpcoes(aluno.id);
                                             }
                                           }}
                                           sx={(tema) => ({
@@ -2856,6 +2892,10 @@ export default function VistaFrequencia({
                                           disabled={bloqueado}
                                           ariaLabel={`Justificativa da falta de ${nomeExibido}`}
                                           opcoes={opcoesJustificativa}
+                                          aberto={justificativaAberta === aluno.id}
+                                          onAberto={(aberto) =>
+                                            setJustificativaAberta(aberto ? aluno.id : null)
+                                          }
                                         />
                                       </Box>
                                       {codigo === JUSTIFICATIVA_OUTROS && (

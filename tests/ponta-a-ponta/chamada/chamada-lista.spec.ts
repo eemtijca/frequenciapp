@@ -166,7 +166,7 @@ test("simplifica a chamada bloqueada, destaca os estados e atualiza o mês após
         caixaBotao,
       ),
     ).toBe(true);
-    const segmentado = linha.getByRole("button", { name: /^Falta justificada:/ });
+    const segmentado = linha.getByRole("button", { name: /^Falta( justificada)?:/ });
     const caixaSegmentado = await segmentado.boundingBox();
     if (!caixaSegmentado) throw new Error("Marca segmentada sem posição.");
     expect(
@@ -182,7 +182,8 @@ test("simplifica a chamada bloqueada, destaca os estados e atualiza o mês após
   await expect(justificada.getByRole("textbox", { name: /Observação da falta/ })).toHaveValue(
     "Motivo de demonstração",
   );
-  await falta.getByRole("combobox").click();
+  await expect(lista.locator("[data-numero]")).toHaveText(["01", "02", "03"]);
+  await falta.getByRole("button", { name: /^Falta:/ }).click();
   await page.getByRole("option", { name: "Doente", exact: true }).click();
   await expect(falta.getByRole("combobox")).toHaveText("Doente");
   await expect(falta.getByText("Doente", { exact: true })).toHaveCount(1);

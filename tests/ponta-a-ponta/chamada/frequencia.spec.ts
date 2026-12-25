@@ -337,7 +337,11 @@ test.describe("chamada com saída por aula", () => {
     await linha.getByRole("combobox", { name: /Justificativa da falta/ }).click();
     await page.getByRole("option", { name: "Doente", exact: true }).click();
     await salvarChamada(painel);
-    await expect(linha.getByText("FJ", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(linha.getByRole("button", { name: /^Falta justificada:/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+      { timeout: 15_000 },
+    );
     await expect(linha.getByText("Doente").first()).toBeVisible();
   });
 });

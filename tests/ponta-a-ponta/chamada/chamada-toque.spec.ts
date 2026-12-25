@@ -46,6 +46,8 @@ test.describe("toque", () => {
     const { painel, aluno } = await abrirChamada(page);
     const falta = await centroDaMarca(painel, "Falta: E2E Aluno Um");
     await page.touchscreen.tap(falta.x, falta.y);
+    await page.getByRole("option", { name: "Sem justificativa", exact: true }).tap();
+    await expect(page.getByRole("listbox", { includeHidden: true })).not.toBeAttached();
     await expect(aluno).toHaveAttribute("aria-pressed", "true");
     // A linha cresce com o campo de justificativa; o segundo toque usa o centro atual.
     const presente = await centroDaMarca(painel, "Presente: E2E Aluno Um");
@@ -62,5 +64,8 @@ test("o clique na marca F com o mouse pressionado marca a falta", async ({ page 
   // Segurar o botão mantém o estado :active sobre a marca segmentada.
   await page.waitForTimeout(200);
   await page.mouse.up();
+  // A lista de justificativas abre junto; fechar sem escolher mantém a falta.
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(aluno).toHaveAttribute("aria-pressed", "true");
 });

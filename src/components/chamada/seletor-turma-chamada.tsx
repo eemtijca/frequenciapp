@@ -417,25 +417,6 @@ export function SeletorTurmaChamada({
             {feriado ? ` ${feriado}.` : ""}
           </Box>
         </ButtonBase>
-        {/* No celular, o selo ocupa a mesma coluna da seta de dia seguinte. */}
-        <Box
-          component="span"
-          aria-hidden="true"
-          sx={{
-            display: { xs: semCobertura ? "none" : "inline-flex", lg: "none" },
-            flexShrink: 0,
-            width: TOKENS_LAYOUT.alvoToque,
-            justifyContent: "center",
-            borderRadius: raio.pilula,
-            py: espaco.xs,
-            bgcolor: situacaoGeral === "concluida" ? cor.presente : cor.fundoNeutro,
-            color: situacaoGeral === "concluida" ? cor.naPresente : cor.naSuperficieVariante,
-            ...tipo.monoMedio,
-            fontVariantNumeric: "tabular-nums",
-          }}
-        >
-          {progressoGeral === null ? "-" : `${progressoGeral}%`}
-        </Box>
       </Box>
 
       <Collapse in={aberto} timeout={tempoColapso}>
