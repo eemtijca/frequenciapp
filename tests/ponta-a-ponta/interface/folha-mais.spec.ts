@@ -247,17 +247,17 @@ test.describe("folha Mais", () => {
         .locator("section")
         .locator("button, a")
         .evaluateAll((nos) => nos.map((no) => no.getAttribute("aria-label")));
-    const naGrade = await nomes();
-    expect(naGrade).toContain("Escola: Calendário");
-    expect(naGrade).toContain("FrequenciBI, nova aba");
-    await folha.getByRole("radio", { name: "Lista", exact: true }).click();
-    await expect(folha.getByRole("radiogroup", { name: "Colunas da grade" })).toHaveCount(0);
-    expect(await nomes()).toEqual(naGrade);
+    const naLista = await nomes();
+    expect(naLista).toContain("Escola: Calendário");
+    expect(naLista).toContain("FrequenciBI, nova aba");
+    await folha.getByRole("radio", { name: "Grade", exact: true }).click();
+    await expect(folha.getByRole("radiogroup", { name: "Colunas da grade" })).toBeVisible();
+    expect(await nomes()).toEqual(naLista);
 
     await page.reload();
     await aguardarHidratacao(page);
     folha = await abrirFolhaMais(page);
-    await expect(folha.getByRole("radio", { name: "Lista", exact: true })).toBeChecked();
+    await expect(folha.getByRole("radio", { name: "Grade", exact: true })).toBeChecked();
     await folha.getByRole("button", { name: "Séries", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "Séries", level: 1, exact: true }),

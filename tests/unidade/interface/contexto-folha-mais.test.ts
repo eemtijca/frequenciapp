@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   construirContextoFolhaMais,
+  juntarGruposUnitarios,
   type EntradaContextoFolhaMais,
 } from "@/components/layout/contexto-folha-mais";
 function entrada(base: Partial<EntradaContextoFolhaMais> = {}): EntradaContextoFolhaMais {
@@ -290,5 +291,31 @@ describe("construirContextoFolhaMais", () => {
     expect(
       secretaria.grupos.find((grupo) => grupo.titulo === "Diário")?.itens.map((i) => i.titulo),
     ).toEqual(["Painel"]);
+  });
+});
+
+describe("juntarGruposUnitarios", () => {
+  const item = construirContextoFolhaMais(entrada()).grupos[0]?.itens[0];
+  if (!item) throw new Error("O contexto precisa de um item");
+  const grupo = (titulo: string, total: number) => ({ titulo, itens: Array(total).fill(item) });
+  const resumo = (...grupos: ReturnType<typeof grupo>[]) =>
+    juntarGruposUnitarios(grupos).map(({ titulo, itens }) => [titulo, itens.length]);
+
+  it("une dois vizinhos de um item e preserva os demais", () => {
+    expect(resumo(grupo("Diário", 1), grupo("Acadêmico", 1), grupo("Análise", 6))).toEqual([
+      ["Diário e Acadêmico", 2],
+      ["Análise", 6],
+    ]);
+  });
+
+  it("não une quando um dos vizinhos tem mais itens nem mais de dois por vez", () => {
+    expect(resumo(grupo("Diário", 1), grupo("Acadêmico", 2))).toEqual([
+      ["Diário", 1],
+      ["Acadêmico", 2],
+    ]);
+    expect(resumo(grupo("A", 1), grupo("B", 1), grupo("C", 1))).toEqual([
+      ["A e B", 2],
+      ["C", 1],
+    ]);
   });
 });
