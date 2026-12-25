@@ -401,7 +401,7 @@ export function FolhaMais({
                   }}
                 >
                   {grupo.itens.map((item) => (
-                    <Grid key={item.icone} size={1}>
+                    <Grid key={JSON.stringify(item.destino)} size={1}>
                       <ItemFolha item={item} layout={preferencia.layout} aoEscolher={acionar} />
                     </Grid>
                   ))}
