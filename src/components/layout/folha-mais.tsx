@@ -19,6 +19,7 @@ import { Logotipo } from "@/components/ui/mui/logotipo";
 import { Simbolo } from "@/components/ui/mui/simbolo";
 import { GrupoOpcoes } from "@/components/ui/mui/grupo-opcoes";
 import { usePreferenciaFolhaMais, type PreferenciaFolhaMais } from "./preferencia-folha-mais";
+import { juntarGruposUnitarios } from "./contexto-folha-mais";
 import type {
   CartaoContextoFolha,
   ContextoFolhaMais,
@@ -109,6 +110,7 @@ export function FolhaMais({
   const { animacoesAtivas } = useAnimacoesDaInterface();
   const { preferencia, definir } = usePreferenciaFolhaMais();
   const emGrade = preferencia.layout === "grade";
+  const grupos = emGrade ? juntarGruposUnitarios(contexto.grupos) : contexto.grupos;
   const inicioArrasto = useRef<number | null>(null);
   const [arrastando, setArrastando] = useState(false);
   const [deslocamento, setDeslocamento] = useState(0);
@@ -374,7 +376,7 @@ export function FolhaMais({
             )}
           </Box>
 
-          {contexto.grupos.map((grupo, indiceGrupo) => (
+          {grupos.map((grupo, indiceGrupo) => (
             <Fade
               key={grupo.titulo}
               in={aberto}
@@ -388,21 +390,23 @@ export function FolhaMais({
                 <Grid
                   container
                   columns={emGrade ? preferencia.colunas : 1}
-                  spacing={0.5}
+                  spacing={emGrade ? 1 : 0.5}
                   sx={{
                     mt: 0.75,
-                    p: 0.5,
-                    // Todos os cartões têm a mesma largura; a sobra da última fileira fica no centro.
-                    justifyContent: "center",
-                    border: 1,
-                    borderColor: "divider",
-                    borderRadius: "16px",
-                    bgcolor: "background.paper",
+                    // Na lista a seção é um painel só; na grade cada destino é um cartão, e as
+                    // colunas ficam alinhadas de uma seção para a outra.
+                    ...(!emGrade && {
+                      p: 0.5,
+                      border: 1,
+                      borderColor: "divider",
+                      borderRadius: "16px",
+                      bgcolor: "background.paper",
+                    }),
                   }}
                 >
                   {grupo.itens.map((item) => (
                     <Grid key={JSON.stringify(item.destino)} size={1}>
-                      <ItemFolha item={item} layout={preferencia.layout} aoEscolher={acionar} />
+                      <ItemFolha item={item} preferencia={preferencia} aoEscolher={acionar} />
                     </Grid>
                   ))}
                 </Grid>
@@ -452,18 +456,22 @@ export function FolhaMais({
 
 function ItemFolha({
   item,
-  layout,
+  preferencia,
   aoEscolher,
 }: {
   item: ItemFolhaMais;
-  layout: PreferenciaFolhaMais["layout"];
+  preferencia: PreferenciaFolhaMais;
   aoEscolher: (destino: DestinoFolhaMais) => void;
 }) {
   const subtituloId = useId();
-  const emGrade = layout === "grade";
+  const emGrade = preferencia.layout === "grade";
+  // Altura comum dos cartões: no celular com 3 colunas, os textos ocupam até duas linhas.
+  const alturaMinima = !emGrade ? 56 : preferencia.colunas === 3 ? { xs: 128, sm: 98 } : 98;
   const externa = "externa" in item.destino ? item.destino.externa : undefined;
   // Na grade o sinal vai ao canto do cartão; na lista, ao fim da linha.
   const posicaoSinal = emGrade ? ({ position: "absolute", top: 8, right: 8 } as const) : {};
+  const fundoEmRepouso = (tema: Theme) =>
+    emGrade ? tema.vars.palette.background.paper : "transparent";
   return (
     <ButtonBase
       aria-describedby={subtituloId}
@@ -487,22 +495,24 @@ function ItemFolha({
         position: "relative",
         display: "flex",
         flexDirection: emGrade ? "column" : "row",
+        alignItems: emGrade ? "flex-start" : "center",
         justifyContent: "flex-start",
-        gap: emGrade ? 0.5 : 1.5,
+        gap: emGrade ? 1 : 1.5,
         width: "100%",
         height: "100%",
-        minHeight: emGrade ? 96 : 56,
-        px: emGrade ? 0.5 : 1,
-        py: 1,
+        minHeight: alturaMinima,
+        p: 1,
+        border: emGrade ? 1 : 0,
+        borderColor: item.ativo ? "primary.main" : "divider",
         borderRadius: "12px",
-        textAlign: emGrade ? "center" : "left",
+        textAlign: "left",
         color: item.ativo ? "text.primary" : "text.secondary",
-        backgroundColor: item.ativo ? "#D9F9E1" : "transparent",
+        backgroundColor: item.ativo ? "#D9F9E1" : fundoEmRepouso(tema),
         "&:hover": {
           backgroundColor: item.ativo ? "#C9F2D4" : tema.vars.palette.action.hover,
         },
         ...tema.applyStyles("dark", {
-          backgroundColor: item.ativo ? "#314D3C" : "transparent",
+          backgroundColor: item.ativo ? "#314D3C" : fundoEmRepouso(tema),
           "&:hover": {
             backgroundColor: item.ativo ? "#3A5A46" : tema.vars.palette.action.hover,
           },
