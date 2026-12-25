@@ -50,6 +50,27 @@ export interface GrupoFolhaMais {
   itens: ItemFolhaMais[];
 }
 
+/** Na grade, seções vizinhas de um só item viram uma, para não gastar uma fileira com cada. */
+export function juntarGruposUnitarios(grupos: readonly GrupoFolhaMais[]): GrupoFolhaMais[] {
+  const juntos: GrupoFolhaMais[] = [];
+  let anteriorUnitario = false;
+  for (const grupo of grupos) {
+    const unitario = grupo.itens.length === 1;
+    const ultimo = juntos.at(-1);
+    if (unitario && anteriorUnitario && ultimo) {
+      juntos[juntos.length - 1] = {
+        titulo: `${ultimo.titulo} e ${grupo.titulo}`,
+        itens: [...ultimo.itens, ...grupo.itens],
+      };
+      anteriorUnitario = false;
+    } else {
+      juntos.push(grupo);
+      anteriorUnitario = unitario;
+    }
+  }
+  return juntos;
+}
+
 export type CartaoContextoFolha =
   | { tipo: "rascunho"; titulo: string; texto: string; destino: DestinoFolhaMais }
   | { tipo: "chamada-hoje"; titulo: string; texto: string; destino: DestinoFolhaMais }
