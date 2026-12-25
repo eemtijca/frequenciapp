@@ -2046,7 +2046,7 @@ it("achados finais: confirma a troca com foco no destino, mas cancelamentos devo
   }
 });
 
-/** Tamanho, topo e desvio do centro do ícone em um quadro da folha Mais. */
+/** Tamanho, topo e recuo do ícone em um cartão da grade da folha Mais. */
 const medirQuadro = (quadro: Locator) =>
   quadro.evaluate((no) => {
     const caixa = no.getBoundingClientRect();
@@ -2056,7 +2056,7 @@ const medirQuadro = (quadro: Locator) =>
       icone: icone.width,
       topo: Math.round(icone.top),
       largura: Math.round(caixa.width),
-      centralizado: Math.abs(icone.x + icone.width / 2 - (caixa.x + caixa.width / 2)) <= 1,
+      recuo: Math.round(icone.x - caixa.x),
     };
   });
 
@@ -2069,6 +2069,7 @@ it("achados finais: alinha o link FrequenciBI aos outros itens da folha", async 
     await verificarTela(bi).toHaveAttribute("href", "/bi");
     await verificarTela(bi).toHaveAttribute("target", "_blank");
     await verificarTela(bi).toHaveAttribute("rel", /noopener/);
+    await folha.getByRole("radio", { name: "Grade", exact: true }).click();
     const vizinho = folha.getByRole("button", { name: "Por aluno", exact: true });
     // A folha sobe ao abrir: as duas medidas são refeitas até coincidirem com ela parada.
     await vi.waitFor(async () => {
@@ -2097,7 +2098,7 @@ it("folha Mais: alterna lista e grade, muda as colunas pelo teclado e lembra a e
     const colunas = () => folha.getByRole("radiogroup", { name: "Colunas da grade", exact: true });
     const opcao = (grupo: Locator, name: string) => grupo.getByRole("radio", { name, exact: true });
     const secao = () => folha.getByRole("region", { name: "Gestão", exact: true });
-    /** Posição de cada item da Gestão, para conferir fileiras, larguras e sobra central. */
+    /** Posição de cada item da Gestão, para conferir fileiras, larguras e alinhamento. */
     const caixas = () =>
       secao()
         .getByRole("button")
@@ -2113,17 +2114,16 @@ it("folha Mais: alterna lista e grade, muda as colunas pelo teclado e lembra a e
       return [...porTopo.values()];
     };
 
-    await verificarTela(opcao(layout(), "Grade")).toBeChecked();
+    await verificarTela(opcao(layout(), "Lista")).toBeChecked();
+    await verificarTela(colunas()).toHaveCount(0);
+    await opcao(layout(), "Grade").click();
     await verificarTela(opcao(colunas(), "3")).toBeChecked();
     expect(await fileiras()).toEqual([3, 2]);
     const medidas = await caixas();
     const larguras = medidas.map(({ largura }) => largura);
     expect(Math.max(...larguras) - Math.min(...larguras)).toBeLessThanOrEqual(1);
-    const area = await secao().boundingBox();
-    const [quarto, quinto] = [medidas[3], medidas[4]];
-    if (!area || !quarto || !quinto) throw new Error("A seção Gestão não tem cinco cartões.");
-    const centro = (quarto.x + quinto.x + quinto.largura) / 2;
-    expect(Math.abs(centro - (area.x + area.width / 2))).toBeLessThanOrEqual(2);
+    // A última fileira incompleta continua nas mesmas colunas da primeira.
+    expect(medidas.slice(3).map(({ x }) => x)).toEqual(medidas.slice(0, 2).map(({ x }) => x));
 
     await opcao(colunas(), "3").press("ArrowLeft");
     await verificarTela(opcao(colunas(), "2")).toBeChecked();
@@ -2165,10 +2165,9 @@ it.each(["bloqueado", "inválido"])(
       }, caso === "bloqueado");
       await abrir(page, "light", false, undefined, null);
       const folha = await abrirFolhaMais(page);
-      await verificarTela(folha.getByRole("radio", { name: "Grade", exact: true })).toBeChecked();
-      await verificarTela(folha.getByRole("radio", { name: "3", exact: true })).toBeChecked();
-      await folha.getByRole("radio", { name: "Lista", exact: true }).click();
       await verificarTela(folha.getByRole("radio", { name: "Lista", exact: true })).toBeChecked();
+      await folha.getByRole("radio", { name: "Grade", exact: true }).click();
+      await verificarTela(folha.getByRole("radio", { name: "3", exact: true })).toBeChecked();
       expect(await folha.evaluate((no) => no.scrollWidth <= no.clientWidth + 1)).toBe(true);
     } finally {
       await page.close();
@@ -2176,13 +2175,15 @@ it.each(["bloqueado", "inválido"])(
   },
 );
 
-it("revisão: folha centraliza o ícone nos quadros", async () => {
+it("revisão: folha mantém recuo e ícone nos cartões da grade", async () => {
   const page = await novaPagina(320);
   try {
     await abrir(page, "light", false, undefined, null);
     const folha = await abrirFolhaMais(page);
     const botao = folha.getByRole("button", { name: "Séries", exact: true });
-    expect(await medirQuadro(botao)).toMatchObject({ icone: 22, centralizado: true });
+    await folha.getByRole("radio", { name: "Grade", exact: true }).click();
+    // Borda de 1, recuo de 8 e o ícone de 22 no centro da caixa de 40.
+    expect(await medirQuadro(botao)).toMatchObject({ icone: 22, recuo: 18 });
   } finally {
     await page.close();
   }

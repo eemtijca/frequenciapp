@@ -8,7 +8,7 @@ export interface PreferenciaFolhaMais {
   colunas: 2 | 3;
 }
 
-export const PREFERENCIA_PADRAO: PreferenciaFolhaMais = { layout: "grade", colunas: 3 };
+export const PREFERENCIA_PADRAO: PreferenciaFolhaMais = { layout: "lista", colunas: 3 };
 
 /** Aproveita cada campo válido e troca pelo padrão o que estiver ausente ou adulterado. */
 export function normalizarPreferencia(gravado: string | null): PreferenciaFolhaMais {

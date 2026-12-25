@@ -6,14 +6,14 @@ import {
 } from "@/components/layout/preferencia-folha-mais";
 
 describe("preferência da folha Mais", () => {
-  it("começa em grade de três colunas", () => {
-    expect(PREFERENCIA_PADRAO).toEqual({ layout: "grade", colunas: 3 });
+  it("começa em lista, com três colunas para quando a grade for escolhida", () => {
+    expect(PREFERENCIA_PADRAO).toEqual({ layout: "lista", colunas: 3 });
     expect(normalizarPreferencia(null)).toEqual(PREFERENCIA_PADRAO);
   });
 
   it("aceita as escolhas conhecidas", () => {
-    expect(normalizarPreferencia('{"layout":"lista","colunas":2}')).toEqual({
-      layout: "lista",
+    expect(normalizarPreferencia('{"layout":"grade","colunas":2}')).toEqual({
+      layout: "grade",
       colunas: 2,
     });
   });
@@ -26,12 +26,12 @@ describe("preferência da folha Mais", () => {
   );
 
   it("aproveita o campo válido quando o outro é inválido", () => {
-    expect(normalizarPreferencia('{"layout":"lista","colunas":"2"}')).toEqual({
-      layout: "lista",
+    expect(normalizarPreferencia('{"layout":"grade","colunas":"2"}')).toEqual({
+      layout: "grade",
       colunas: 3,
     });
     expect(normalizarPreferencia('{"layout":1,"colunas":2}')).toEqual({
-      layout: "grade",
+      layout: "lista",
       colunas: 2,
     });
   });
