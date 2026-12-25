@@ -39,8 +39,8 @@
       "estado": "pinado"
     },
     "golang": {
-      "versao": "1.27.4",
-      "imagem": "golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34",
+      "versao": "1.27.5",
+      "imagem": "golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e",
       "estado": "pinado",
       "fontes": ["https://hub.docker.com/_/golang", "https://github.com/docker-library/golang"]
     },
@@ -203,12 +203,12 @@
     },
     {
       "arquivo": "Dockerfile",
-      "trecho": "FROM --platform=$BUILDPLATFORM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS compilacao-agenda",
+      "trecho": "FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS compilacao-agenda",
       "estado": "pinado"
     },
     {
       "arquivo": "scripts/instalador/manutencao-executor.mjs",
-      "trecho": "golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34",
+      "trecho": "golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e",
       "estado": "pinado"
     },
     {
@@ -348,7 +348,7 @@
     },
     {
       "arquivo": "tests/kubernetes/agenda-imagem.py",
-      "trecho": "https://go.dev/dl/go1.27.4.linux-amd64.tar.gz\n  7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840",
+      "trecho": "https://go.dev/dl/go1.27.5.linux-amd64.tar.gz\n  174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91",
       "estado": "pinado"
     },
     {

@@ -564,7 +564,7 @@ function simular(contexto, comando, argumentos, opcoes) {
     return ok(argumentos.includes("--long") ? `${perfil}: remote\n` : `${perfil}:\n`);
   }
   if (nome === "go") {
-    if (argumentos[0] === "version") return ok(`go version go1.27.4 linux/amd64\n`);
+    if (argumentos[0] === "version") return ok(`go version go1.27.5 linux/amd64\n`);
     return falha("go não é usado pelo instalador atual");
   }
   if (nome === "id") {
