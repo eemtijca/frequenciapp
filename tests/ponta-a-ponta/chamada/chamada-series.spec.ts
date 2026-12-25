@@ -1,6 +1,7 @@
 // Painel Turmas com séries recolhíveis, progresso e bloqueios de edição.
 // Gestão mantém a seleção de origem recolhível. Dados sintéticos.
 import { abrirConfiguracoesDaGestao } from "../../helpers/categorias-configuracoes";
+import { TOKENS_LAYOUT } from "@/theme/layout";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { diaDaSemanaIso, diaSeguinte, rotuloData, rotuloDataCurta } from "@/domain/frequencia";
 import { diaDeChamada, hojeEDomingo } from "../helpers/dia";
@@ -202,18 +203,32 @@ test("Chamada: painel compacto e barra cabem em telas pequenas e ampliadas", asy
       await expect(grupo.getByRole("button", { name: nome, exact: true })).toBeVisible();
     const serie = grupo.getByRole("button", { name: series[0] ?? "", exact: true });
     const bloco = serie.locator("..");
-    for (const nome of ["A", "B"]) {
+    const caixas = [];
+    for (const [nome, situacao] of [
+      ["A", "Pendente"],
+      ["B", "Pendente"],
+      ["C", "Sem alunos"],
+      ["D", "Sem alunos"],
+    ] as const) {
       const turma = bloco.getByRole("button", { name: `Faixa Um E2E Serie ${nome}`, exact: true });
-      await expect(turma.locator("[data-progresso]")).toHaveAttribute("data-progresso", "0");
-      const circulo = await turma.boundingBox();
-      expect(circulo?.height).toBeGreaterThanOrEqual(44);
-      expect(circulo?.width).toBeLessThanOrEqual(64);
-      const anel = await turma.locator("[data-progresso] svg").boundingBox();
-      expect(anel?.width).toBeGreaterThanOrEqual((circulo?.width ?? 0) - 10);
-      expect(Math.abs((circulo?.width ?? 0) - (circulo?.height ?? 0))).toBeLessThanOrEqual(1);
-      expect((circulo?.x ?? 0) + (circulo?.width ?? 0)).toBeLessThanOrEqual(largura);
+      await expect(turma.getByText(situacao, { exact: true })).toBeVisible();
+      await expect(turma.locator("[data-progresso]")).toHaveCount(situacao === "Pendente" ? 1 : 0);
+      const cartao = await turma.boundingBox();
+      if (!cartao) throw new Error(`Cartão da turma ${nome} sem posição.`);
+      expect(cartao.height).toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque);
+      expect(cartao.x + cartao.width).toBeLessThanOrEqual(largura);
       await expect(turma.locator('[aria-hidden="true"]').filter({ hasText: /%/ })).toHaveCount(0);
+      caixas.push(cartao);
     }
+    // Cartões iguais e alinhados à borda do seletor, com pelo menos duas colunas em toda largura.
+    const [primeiro, segundo] = caixas;
+    if (!caixa || !primeiro || !segundo) throw new Error("Seletor sem posição.");
+    for (const cartao of caixas) {
+      expect(Math.abs(cartao.width - primeiro.width)).toBeLessThanOrEqual(1);
+      expect(Math.abs(cartao.height - primeiro.height)).toBeLessThanOrEqual(1);
+    }
+    expect(Math.abs(primeiro.x - caixa.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(segundo.y - primeiro.y)).toBeLessThanOrEqual(1);
     await testInfo.attach(`Turmas agrupadas ${largura}px`, {
       body: await grupo.screenshot({ animations: "disabled" }),
       contentType: "image/png",
@@ -252,9 +267,11 @@ test("Chamada: progresso por série acompanha o salvamento e muda com a data", a
   await expect(turmaA.locator("[data-progresso]")).toHaveAttribute("data-progresso", "100");
   const corPendente = await turmaB
     .locator("[data-progresso]")
-    .evaluate((anel) => getComputedStyle(anel).color);
+    .evaluate((sinal) => getComputedStyle(sinal).color);
   await expect
-    .poll(() => turmaA.locator("[data-progresso]").evaluate((anel) => getComputedStyle(anel).color))
+    .poll(() =>
+      turmaA.locator("[data-progresso]").evaluate((sinal) => getComputedStyle(sinal).color),
+    )
     .not.toBe(corPendente);
   await expect(turmaB.locator("[data-progresso]")).toHaveAttribute("data-progresso", "0");
   // Registra os dois temas na largura de cada projeto, sem incluir dados reais.
