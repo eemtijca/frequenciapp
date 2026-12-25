@@ -8,15 +8,15 @@ O checkout Git local deve conter a revisão fixada no lançador; pode ser a pró
 fonte candidata. Use Bash, Git, utilitários do sistema, Bubblewrap com userns e
 `--disable-userns`, /usr/bin/python3 (3.12+; ensaiado com 3.14.4) e PyYAML 6.0.3 de
 sistema. Passe os caminhos dos binários Linux amd64 de Helm 3.19.0 e Node 26.15.1
-(mesma versão do Dockerfile), e a raiz do SDK Go 1.27.4. Prepare e verifique os
+(mesma versão do Dockerfile), e a raiz do SDK Go 1.27.5. Prepare e verifique os
 artefatos oficiais antes da execução. SHA-256 dos arquivos publicados:
 
 - https://get.helm.sh/helm-v3.19.0-linux-amd64.tar.gz
   a7f81ce08007091b86d8bd696eb4d86b8d0f2e1b9f6c714be62f82f96a594496
 - https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.xz
   382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae
-- https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
-  7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
+- https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
+  174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 
 O lançador não instala nem baixa dependências. O histórico chega por pipe, é
 extraído em diretório privado no tmpfs do sandbox e descartado mesmo se a matriz
@@ -81,7 +81,7 @@ def conferir_preparo(rede_host):
     for comando, esperado, ambiente in (
         ([HELM, "version", "--short"], "v3.19.0+g3d8990f", AMBIENTE),
         ([NODE, "--version"], "v26.15.1", AMBIENTE),
-        ([GO, "version"], "go version go1.27.4 linux/amd64", AMBIENTE_GO),
+        ([GO, "version"], "go version go1.27.5 linux/amd64", AMBIENTE_GO),
     ):
         try:
             observado = subprocess.check_output(comando, env=ambiente, text=True, timeout=10).strip()
