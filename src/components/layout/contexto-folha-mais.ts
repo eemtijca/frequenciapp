@@ -2,12 +2,19 @@
 // Função pura sobre o estado que o shell já possui, sem nenhuma chamada de rede nova.
 import type { Visao } from "@/components/aplicacao";
 import {
-  CADASTROS_GESTAO,
   CATEGORIAS_CONFIGURACOES,
   type CadastroGestao,
   type DestinoConfiguracoes,
 } from "@/components/gestao/destinos-gestao";
-import type { DestinoRelatorios } from "@/components/relatorios/navegacao-relatorios";
+import {
+  CATALOGO_BI,
+  CATALOGO_CADASTROS,
+  CATALOGO_CONFIGURACOES,
+  CATALOGO_RELATORIOS,
+  CATALOGO_VISOES,
+  type DestinoRelatorios,
+  type EntradaCatalogo,
+} from "./catalogo-destinos";
 import { BARRA_INFERIOR_PADRAO } from "@/domain/barra-inferior";
 import {
   bloqueioDoPeriodo,
@@ -32,50 +39,11 @@ export type DestinoFolhaMais =
   | { visao: "chamada"; alvoChamada: { dia: string; turmaId: string } }
   | { externa: string };
 
-export interface ItemFolhaMais {
-  rotulo: string;
-  subtitulo?: string;
-  /** Nome acessível quando o rótulo visível se repete em outro grupo da folha. */
-  acessivel?: string;
-  icone: string;
+export interface ItemFolhaMais extends EntradaCatalogo {
   destino: DestinoFolhaMais;
   ativo: boolean;
   pendente?: boolean;
 }
-
-const DESTINOS_RELATORIOS_FOLHA: {
-  valor: DestinoRelatorios;
-  rotulo: string;
-  icone: string;
-  acessivel?: string;
-}[] = [
-  { valor: "resumo", rotulo: "Resumo", icone: "monitoring" },
-  { valor: "historico", rotulo: "Histórico", icone: "history" },
-  { valor: "grade", rotulo: "Grade", icone: "table_view" },
-  { valor: "aluno", rotulo: "Por aluno", icone: "person" },
-  {
-    valor: "movimentacoes",
-    rotulo: "Saídas e Entradas",
-    icone: "swap_horiz",
-    acessivel: "Relatório de saídas e entradas",
-  },
-];
-
-const ICONES_CADASTROS: Record<CadastroGestao, string> = {
-  series: "school",
-  turmas: "groups",
-  alunos: "group",
-  equipe: "badge",
-  diretores: "shield",
-};
-
-const ICONES_CATEGORIAS: Record<string, string> = {
-  escola: "tune",
-  horarios: "schedule",
-  planilhas: "table_view",
-  acesso: "shield",
-  dados: "inventory_2",
-};
 
 export interface GrupoFolhaMais {
   titulo: string;
@@ -172,16 +140,14 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
   const diario: ItemFolhaMais[] = [];
   if (!naBarra.has("painel")) {
     diario.push({
-      rotulo: "Painel",
-      icone: "dashboard",
+      ...CATALOGO_VISOES.painel,
       destino: { visao: "painel" },
       ativo: visaoAtual === "painel",
     });
   }
   if (!somenteConsulta && !naBarra.has("chamada")) {
     diario.push({
-      rotulo: "Chamada",
-      icone: "checklist",
+      ...CATALOGO_VISOES.chamada,
       destino: { visao: "chamada" },
       ativo: visaoAtual === "chamada",
       pendente: entrada.rascunhoChamada || undefined,
@@ -189,8 +155,7 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
   }
   if (podeOperar && !somenteConsulta && !naBarra.has("chamada-parcial")) {
     diario.push({
-      rotulo: "Chamada Parcial",
-      icone: "pending_actions",
+      ...CATALOGO_VISOES["chamada-parcial"],
       destino: { visao: "chamada-parcial" },
       ativo: visaoAtual === "chamada-parcial",
       pendente: entrada.pendenteParcial || undefined,
@@ -198,9 +163,7 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
   }
   if (!somenteConsulta && entrada.saidaAntecipada) {
     diario.push({
-      rotulo: "Saídas e Entradas",
-      subtitulo: "Atrasos e liberações antecipadas",
-      icone: "logout",
+      ...CATALOGO_VISOES.saidas,
       destino: { visao: "saidas" },
       ativo: visaoAtual === "saidas",
     });
@@ -210,8 +173,7 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
   const academico: ItemFolhaMais[] = [];
   if (!somenteConsulta) {
     academico.push({
-      rotulo: "Horários",
-      icone: "calendar_month",
+      ...CATALOGO_VISOES.horarios,
       destino: { visao: "horarios" },
       ativo: visaoAtual === "horarios",
       pendente: entrada.pendenteHorarios || undefined,
@@ -219,16 +181,14 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
   }
   if ((podeOperar || somenteConsulta) && entrada.provasNaNavegacao) {
     academico.push({
-      rotulo: "Provas",
-      icone: "fact_check",
+      ...CATALOGO_VISOES.provas,
       destino: { visao: "provas" },
       ativo: visaoAtual === "provas",
     });
   }
   if (!ehAdmin && !somenteConsulta) {
     academico.push({
-      rotulo: "Alunos",
-      icone: "groups",
+      ...CATALOGO_VISOES.alunos,
       destino: { visao: "alunos" },
       ativo: visaoAtual === "alunos",
     });
@@ -237,20 +197,15 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
 
   const permitidosRelatorios: readonly DestinoRelatorios[] = somenteConsulta
     ? ["grade", "aluno"]
-    : DESTINOS_RELATORIOS_FOLHA.map((destino) => destino.valor);
-  const analise: ItemFolhaMais[] = DESTINOS_RELATORIOS_FOLHA.filter((destino) =>
-    permitidosRelatorios.includes(destino.valor),
-  ).map((destino) => ({
-    rotulo: destino.rotulo,
-    acessivel: destino.acessivel,
-    icone: destino.icone,
-    destino: { visao: "relatorios" as const, relatorio: destino.valor },
-    ativo: visaoAtual === "relatorios" && entrada.destinoRelatoriosAtual === destino.valor,
+    : (Object.keys(CATALOGO_RELATORIOS) as DestinoRelatorios[]);
+  const analise: ItemFolhaMais[] = permitidosRelatorios.map((relatorio) => ({
+    ...CATALOGO_RELATORIOS[relatorio],
+    destino: { visao: "relatorios", relatorio },
+    ativo: visaoAtual === "relatorios" && entrada.destinoRelatoriosAtual === relatorio,
   }));
   if (papel === "ADMIN" || papel === "COORDENACAO") {
     analise.push({
-      rotulo: "FrequenciBI",
-      icone: "monitoring",
+      ...CATALOGO_BI,
       destino: { externa: "/bi" },
       ativo: false,
     });
@@ -258,50 +213,39 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
   grupos.push({ titulo: "Análise", itens: analise });
 
   if (ehAdmin) {
-    const itensGestao: ItemFolhaMais[] = (
-      Object.entries(CADASTROS_GESTAO) as [CadastroGestao, string][]
-    ).map(([valor, rotulo]) => ({
-      rotulo,
-      icone: ICONES_CADASTROS[valor],
-      destino: { visao: "gestao" as const, cadastro: valor },
-      ativo: visaoAtual === "gestao" && !emConfiguracoes && entrada.cadastroAtual === valor,
-      pendente: valor === entrada.cadastroAtual && entrada.pendenteHorarios ? true : undefined,
-    }));
+    const itensGestao: ItemFolhaMais[] = (Object.keys(CATALOGO_CADASTROS) as CadastroGestao[]).map(
+      (valor) => ({
+        ...CATALOGO_CADASTROS[valor],
+        destino: { visao: "gestao" as const, cadastro: valor },
+        ativo: visaoAtual === "gestao" && !emConfiguracoes && entrada.cadastroAtual === valor,
+        pendente: valor === entrada.cadastroAtual && entrada.pendenteHorarios ? true : undefined,
+      }),
+    );
+    grupos.push({ titulo: "Gestão", itens: itensGestao });
+
+    const itemDeConfiguracao = (valor: DestinoConfiguracoes): ItemFolhaMais => {
+      const ativo =
+        visaoAtual === "gestao" && emConfiguracoes && entrada.destinoConfiguracoesAtual === valor;
+      return {
+        ...CATALOGO_CONFIGURACOES[valor],
+        destino: { visao: "gestao", configuracao: valor },
+        ativo,
+        pendente: ativo && entrada.pendenteConfiguracao ? true : undefined,
+      };
+    };
+    // Categorias sem seções próprias se juntam em um grupo final, em vez de um grupo por item.
+    const avulsos: ItemFolhaMais[] = [];
     for (const categoria of CATEGORIAS_CONFIGURACOES) {
-      const iconeCategoria = ICONES_CATEGORIAS[categoria.valor] ?? "settings";
       if ("secoes" in categoria) {
-        for (const secao of categoria.secoes) {
-          const ativo =
-            visaoAtual === "gestao" &&
-            emConfiguracoes &&
-            entrada.destinoConfiguracoesAtual === secao.valor;
-          itensGestao.push({
-            rotulo: secao.rotulo,
-            subtitulo: categoria.rotulo,
-            acessivel: `${categoria.rotulo}: ${secao.rotulo}`,
-            icone: iconeCategoria,
-            destino: { visao: "gestao" as const, configuracao: secao.valor },
-            ativo,
-            pendente: ativo && entrada.pendenteConfiguracao ? true : undefined,
-          });
-        }
-      } else {
-        const ativo =
-          visaoAtual === "gestao" &&
-          emConfiguracoes &&
-          entrada.destinoConfiguracoesAtual === categoria.valor;
-        itensGestao.push({
-          rotulo: categoria.rotulo,
-          subtitulo: "Configurações",
-          acessivel: `Configurações: ${categoria.rotulo}`,
-          icone: iconeCategoria,
-          destino: { visao: "gestao" as const, configuracao: categoria.valor },
-          ativo,
-          pendente: ativo && entrada.pendenteConfiguracao ? true : undefined,
+        grupos.push({
+          titulo: `Configurações: ${categoria.rotulo}`,
+          itens: categoria.secoes.map((secao) => itemDeConfiguracao(secao.valor)),
         });
+      } else {
+        avulsos.push(itemDeConfiguracao(categoria.valor));
       }
     }
-    grupos.push({ titulo: "Gestão", itens: itensGestao });
+    grupos.push({ titulo: "Configurações: Planilhas e dados", itens: avulsos });
   }
 
   const feriado = feriadoNaData(entrada.feriados, entrada.diaCorrente);

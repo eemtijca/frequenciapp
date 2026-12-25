@@ -3,10 +3,10 @@ import { Fragment, useLayoutEffect, useRef, type ElementType, type ReactNode } f
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import { ESTILO_ALVO_TOQUE } from "@/components/ui/mui/alvo-toque";
+import { CATALOGO_CADASTROS, CATALOGO_CONFIGURACOES } from "@/components/layout/catalogo-destinos";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { cor, espaco, raio, tabular, tipo, transicaoCores, truncar } from "@/theme/sistema";
 import {
-  CADASTROS_GESTAO,
   CATEGORIAS_CONFIGURACOES,
   type CadastroGestao,
   type DestinoConfiguracoes,
@@ -243,27 +243,6 @@ export function VoltarGaveta({ rotulo, onVoltar }: { rotulo: string; onVoltar: (
   );
 }
 
-const ICONES_CADASTROS: Record<CadastroGestao, string> = {
-  series: "school",
-  turmas: "groups",
-  alunos: "group",
-  equipe: "badge",
-  diretores: "admin_panel_settings",
-};
-const ICONES_SECOES: Record<DestinoConfiguracoes, string> = {
-  geral: "tune",
-  frequencia: "monitoring",
-  calendario: "event",
-  cadastros: "list_alt",
-  aulas: "schedule",
-  almoco: "restaurant",
-  provas: "assignment",
-  planilhas: "table_view",
-  diretores: "admin_panel_settings",
-  notificacoes: "notifications_active",
-  bi: "key",
-  dados: "database",
-};
 const cadastros: CadastroGestao[] = ["series", "turmas", "alunos", "equipe", "diretores"];
 
 export function OpcoesGestao({
@@ -286,8 +265,8 @@ export function OpcoesGestao({
         {cadastros.map((cadastro) => (
           <ItemGaveta key={cadastro}>
             <OpcaoGaveta
-              rotulo={CADASTROS_GESTAO[cadastro]}
-              simbolo={ICONES_CADASTROS[cadastro]}
+              rotulo={CATALOGO_CADASTROS[cadastro].titulo}
+              simbolo={CATALOGO_CADASTROS[cadastro].icone}
               atual={cadastro === atual}
               onEscolher={() => onCadastro(cadastro)}
             />
@@ -341,7 +320,7 @@ export function OpcoesConfiguracoes({
                 <ItemGaveta key={secao.valor}>
                   <OpcaoGaveta
                     rotulo={secao.rotulo}
-                    simbolo={ICONES_SECOES[secao.valor]}
+                    simbolo={CATALOGO_CONFIGURACOES[secao.valor].icone}
                     atual={atual === secao.valor}
                     onEscolher={() => onEscolher(secao.valor)}
                   />

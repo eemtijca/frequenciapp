@@ -32,6 +32,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Alterado
 
+- A folha Mais do celular oferece os layouts Lista e Grade, com 2 ou 3 colunas na grade e preferência guardada no aparelho. O padrão é a grade de 3 colunas. Cada item mostra ícone, título e subtítulo, Gestão reúne só os cadastros e as Configurações ganham uma seção por categoria.
+- Os ícones da navegação deixam de se repetir e passam a ser os mesmos no trilho lateral e na folha Mais.
 - A lista de alunos da prova usa o desenho da Chamada: cartão com cabeçalho, linhas numeradas na ordem completa, nome em caixa alta, P discreto para presente e F vermelho para ausência. A busca e o filtro de local conservam o número da lista completa.
 
 - A área de Provas fica oculta na navegação até a administração ligar Provas na navegação em Gestão, Configurações, Escola, Geral, Recursos da escola. As provas, os locais, a frequência, a rota e as permissões permanecem. A decisão está na [ADR-106](docs/adr/106-provas-na-navegacao.md).

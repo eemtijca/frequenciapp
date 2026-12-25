@@ -236,6 +236,34 @@ test.describe("folha Mais", () => {
       .not.toBe("hidden");
   });
 
+  test("preserva destinos e nomes ao trocar o layout e lembra a escolha ao recarregar", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    let folha = await abrirFolhaMais(page);
+    const nomes = () =>
+      folha
+        .locator("section")
+        .locator("button, a")
+        .evaluateAll((nos) => nos.map((no) => no.getAttribute("aria-label")));
+    const naGrade = await nomes();
+    expect(naGrade).toContain("Escola: Calendário");
+    expect(naGrade).toContain("FrequenciBI, nova aba");
+    await folha.getByRole("radio", { name: "Lista", exact: true }).click();
+    await expect(folha.getByRole("radiogroup", { name: "Colunas da grade" })).toHaveCount(0);
+    expect(await nomes()).toEqual(naGrade);
+
+    await page.reload();
+    await aguardarHidratacao(page);
+    folha = await abrirFolhaMais(page);
+    await expect(folha.getByRole("radio", { name: "Lista", exact: true })).toBeChecked();
+    await folha.getByRole("button", { name: "Séries", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "Séries", level: 1, exact: true }),
+    ).toBeVisible();
+  });
+
   test("usa as seções do desktop e fecha ao ampliar a tela para 1024 px", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");

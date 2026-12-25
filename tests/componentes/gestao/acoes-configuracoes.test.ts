@@ -11,7 +11,7 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import {
   abrirFolhaMais,
   acaoSalvarConfiguracoes,
@@ -2046,6 +2046,20 @@ it("achados finais: confirma a troca com foco no destino, mas cancelamentos devo
   }
 });
 
+/** Tamanho, topo e desvio do centro do ícone em um quadro da folha Mais. */
+const medirQuadro = (quadro: Locator) =>
+  quadro.evaluate((no) => {
+    const caixa = no.getBoundingClientRect();
+    const icone = no.querySelector("[data-simbolo]")?.getBoundingClientRect();
+    if (!icone) throw new Error("O quadro não tem ícone.");
+    return {
+      icone: icone.width,
+      topo: Math.round(icone.top),
+      largura: Math.round(caixa.width),
+      centralizado: Math.abs(icone.x + icone.width / 2 - (caixa.x + caixa.width / 2)) <= 1,
+    };
+  });
+
 it("achados finais: alinha o link FrequenciBI aos outros itens da folha", async () => {
   const page = await novaPagina(320);
   try {
@@ -2055,11 +2069,11 @@ it("achados finais: alinha o link FrequenciBI aos outros itens da folha", async 
     await verificarTela(bi).toHaveAttribute("href", "/bi");
     await verificarTela(bi).toHaveAttribute("target", "_blank");
     await verificarTela(bi).toHaveAttribute("rel", /noopener/);
-    const medidas = await bi.evaluate((no) => {
-      const icone = no.querySelector("[data-simbolo]")?.getBoundingClientRect();
-      return [getComputedStyle(no).paddingInlineStart, icone?.width, icone?.height];
-    });
-    expect(medidas).toEqual(["12px", 22, 22]);
+    const vizinho = folha.getByRole("button", { name: "Por aluno", exact: true });
+    // A folha sobe ao abrir: as duas medidas são refeitas até coincidirem com ela parada.
+    await vi.waitFor(async () => {
+      expect(await medirQuadro(bi)).toEqual(await medirQuadro(vizinho));
+    }, 5_000);
     await page.setViewportSize({ width: 1440, height: 844 });
     await verificarTela(menuMovel(page)).not.toBeAttached();
     const rail = await exporNavegacao(page);
@@ -2073,17 +2087,102 @@ it("achados finais: alinha o link FrequenciBI aos outros itens da folha", async 
   }
 });
 
-it("revisão: folha mantém recuo e ícone dos itens", async () => {
+it("folha Mais: alterna lista e grade, muda as colunas pelo teclado e lembra a escolha", async () => {
+  const page = await novaPagina(390);
+  try {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await abrir(page, "light", false, undefined, null);
+    let folha = await abrirFolhaMais(page);
+    const layout = () => folha.getByRole("radiogroup", { name: "Layout do menu", exact: true });
+    const colunas = () => folha.getByRole("radiogroup", { name: "Colunas da grade", exact: true });
+    const opcao = (grupo: Locator, name: string) => grupo.getByRole("radio", { name, exact: true });
+    const secao = () => folha.getByRole("region", { name: "Gestão", exact: true });
+    /** Posição de cada item da Gestão, para conferir fileiras, larguras e sobra central. */
+    const caixas = () =>
+      secao()
+        .getByRole("button")
+        .evaluateAll((nos) =>
+          nos.map((no) => {
+            const { x, y, width } = no.getBoundingClientRect();
+            return { x: Math.round(x), y: Math.round(y), largura: Math.round(width) };
+          }),
+        );
+    const fileiras = async () => {
+      const porTopo = new Map<number, number>();
+      for (const { y } of await caixas()) porTopo.set(y, (porTopo.get(y) ?? 0) + 1);
+      return [...porTopo.values()];
+    };
+
+    await verificarTela(opcao(layout(), "Grade")).toBeChecked();
+    await verificarTela(opcao(colunas(), "3")).toBeChecked();
+    expect(await fileiras()).toEqual([3, 2]);
+    const medidas = await caixas();
+    const larguras = medidas.map(({ largura }) => largura);
+    expect(Math.max(...larguras) - Math.min(...larguras)).toBeLessThanOrEqual(1);
+    const area = await secao().boundingBox();
+    const [quarto, quinto] = [medidas[3], medidas[4]];
+    if (!area || !quarto || !quinto) throw new Error("A seção Gestão não tem cinco cartões.");
+    const centro = (quarto.x + quinto.x + quinto.largura) / 2;
+    expect(Math.abs(centro - (area.x + area.width / 2))).toBeLessThanOrEqual(2);
+
+    await opcao(colunas(), "3").press("ArrowLeft");
+    await verificarTela(opcao(colunas(), "2")).toBeChecked();
+    expect(await fileiras()).toEqual([2, 2, 1]);
+
+    await opcao(layout(), "Lista").press("Space");
+    await verificarTela(opcao(layout(), "Lista")).toBeChecked();
+    await verificarTela(colunas()).toHaveCount(0);
+    expect(await fileiras()).toEqual([1, 1, 1, 1, 1]);
+    const series = secao().getByRole("button", { name: "Séries", exact: true });
+    await verificarTela(series).toContainText("Anos de ensino");
+    await verificarTela(series).toHaveAccessibleDescription("Anos de ensino");
+
+    await page.reload();
+    folha = await abrirFolhaMais(page);
+    await verificarTela(opcao(layout(), "Lista")).toBeChecked();
+    await opcao(layout(), "Grade").click();
+    await verificarTela(opcao(colunas(), "2")).toBeChecked();
+  } finally {
+    await page.close();
+  }
+});
+
+it.each(["bloqueado", "inválido"])(
+  "folha Mais: abre no padrão com armazenamento %s e ainda aceita a troca",
+  async (caso) => {
+    const page = await novaPagina(320);
+    try {
+      await page.addInitScript((bloqueado) => {
+        const chave = "frequenciapp:folha-mais";
+        if (!bloqueado) return localStorage.setItem(chave, "{adulterado");
+        for (const metodo of ["getItem", "setItem"] as const) {
+          const original = Storage.prototype[metodo] as (...args: string[]) => string | null;
+          Storage.prototype[metodo] = function (this: Storage, ...args: string[]) {
+            if (args[0] === chave) throw new DOMException("bloqueado", "SecurityError");
+            return original.apply(this, args);
+          } as never;
+        }
+      }, caso === "bloqueado");
+      await abrir(page, "light", false, undefined, null);
+      const folha = await abrirFolhaMais(page);
+      await verificarTela(folha.getByRole("radio", { name: "Grade", exact: true })).toBeChecked();
+      await verificarTela(folha.getByRole("radio", { name: "3", exact: true })).toBeChecked();
+      await folha.getByRole("radio", { name: "Lista", exact: true }).click();
+      await verificarTela(folha.getByRole("radio", { name: "Lista", exact: true })).toBeChecked();
+      expect(await folha.evaluate((no) => no.scrollWidth <= no.clientWidth + 1)).toBe(true);
+    } finally {
+      await page.close();
+    }
+  },
+);
+
+it("revisão: folha centraliza o ícone nos quadros", async () => {
   const page = await novaPagina(320);
   try {
     await abrir(page, "light", false, undefined, null);
     const folha = await abrirFolhaMais(page);
     const botao = folha.getByRole("button", { name: "Séries", exact: true });
-    const medidas = await botao.evaluate((no) => ({
-      recuo: getComputedStyle(no).paddingInlineStart,
-      icone: no.querySelector("[data-simbolo]")?.getBoundingClientRect().width,
-    }));
-    expect(medidas).toEqual({ recuo: "12px", icone: 22 });
+    expect(await medirQuadro(botao)).toMatchObject({ icone: 22, centralizado: true });
   } finally {
     await page.close();
   }
