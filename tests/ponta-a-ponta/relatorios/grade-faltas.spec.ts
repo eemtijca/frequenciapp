@@ -113,6 +113,44 @@ test("detalha a proporção e baixa o PDF protegido da turma de origem", async (
   expect(persistido).not.toContain(SENHA);
 });
 
+test("baixa a folha mensal de todas as turmas em um ZIP, sem pedir ao Google", async ({ page }) => {
+  const enderecos: string[] = [];
+  page.on("request", (pedido) => enderecos.push(pedido.url()));
+
+  await page.goto("/");
+  await aguardarHidratacao(page);
+  await selecionarRelatorio(page, "Grade");
+  const grade = page.locator('section[aria-label="Grade de frequência"]');
+  await grade
+    .getByRole("button", { name: "Emitir folha de frequência em PDF da turma de origem" })
+    .click();
+  const dialogo = page.getByRole("dialog", { name: "Preparar download" });
+  await dialogo.getByRole("radio", { name: "Todas as turmas" }).check();
+  await dialogo.getByLabel("O mês ainda está aberto. Gerar a folha parcial.").check();
+  await dialogo.getByLabel("Senha do ZIP", { exact: true }).fill(SENHA);
+  await dialogo.getByLabel("Confirmar senha do ZIP").fill(SENHA);
+  const download = await baixar(page, dialogo);
+  expect(download.suggestedFilename()).toBe("frequenciapp-folhas.zip");
+
+  const bytes = await readFile((await download.path()) ?? "");
+  const leitor = new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false });
+  try {
+    const entradas = await leitor.getEntries();
+    const nomes = entradas.map((entrada) => entrada.filename);
+    expect(nomes.join("\n")).toMatch(/^E2E Ano A \u2014 \S+ \d{4}\.pdf$/m);
+    for (const entrada of entradas) {
+      if (entrada.directory) throw new Error("Pasta inesperada no ZIP.");
+      expect(entrada.filename).not.toContain("Aluno");
+      const pdf = Buffer.from(await entrada.arrayBuffer({ password: SENHA, checkSignature: true }));
+      expect(pdf.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    }
+  } finally {
+    await leitor.close();
+  }
+  expect(enderecos.some((url) => url.includes("incluirInativos=true"))).toBe(true);
+  expect(enderecos.filter((url) => /google/i.test(new URL(url).hostname))).toEqual([]);
+});
+
 async function baixar(page: Page, dialogo: ReturnType<Page["getByRole"]>) {
   const [download] = await Promise.all([
     page.waitForEvent("download"),

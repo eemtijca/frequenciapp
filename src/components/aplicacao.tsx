@@ -1099,6 +1099,8 @@ export default function Aplicacao({
             turmas={turmas}
             alunos={alunos}
             frequencias={frequencias}
+            feriados={configuracoes.feriados}
+            periodosLetivos={configuracoes.periodosLetivos}
             saidas={saidas}
             resumo={resumo}
             justificativas={justificativas}

@@ -10,6 +10,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Adicionado
 
+- A folha de frequência do modo Mês segue o modelo mensal da escola, só com os dias de chamada, e pode ser baixada de uma turma ou de todas, em um ZIP. Inclui quem foi desativado depois de estar em alguma chamada do mês, avisa dia letivo sem chamada e pede confirmação para mês aberto. A decisão está na [ADR-109](docs/adr/109-folha-mensal-sob-demanda.md).
+
 - O menu da conta ganha Tamanho do conteúdo, com quatro escalas e preferência guardada no navegador. Em Minhas turmas, o menu Aparência reúne tamanho, tema e animações.
 
 - A administração pode escolher e ordenar até 4 botões da barra inferior móvel para cada classe da equipe (Administração, Coordenação e Secretaria) em Gestão, Configurações, Escola, Geral, seção Barra inferior. O botão Mais permanece fixo ao final, e telas diárias retiradas da barra ficam acessíveis no grupo Diário da folha Mais. A decisão está na [ADR-107](docs/adr/107-barra-inferior-configuravel.md).
