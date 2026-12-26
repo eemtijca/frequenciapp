@@ -106,6 +106,12 @@ type FaseDaRevisao = "fechada" | "revisao" | "verificando" | "transicao" | "hist
 
 type Filtro = "todos" | "faltas" | "justificadas" | "presentes";
 
+const ROTULOS_DO_FILTRO: Record<Exclude<Filtro, "todos">, string> = {
+  faltas: "faltas",
+  justificadas: "faltas justificadas",
+  presentes: "presentes",
+};
+
 interface Props {
   usuario: Identidade;
   ativo: boolean;
@@ -184,24 +190,6 @@ const RECUO_SUBTITULO = "48px";
 
 /** Setas da data: 36 px no desktop, como na referência, e o alvo de toque no celular. */
 const TAMANHO_SETA_DATA = { xs: TOKENS_LAYOUT.alvoToque, lg: 36 } as const;
-
-/**
- * Filtros Todos/Faltas: pílula de 32 px como na referência, com a área de toque
- * estendida a 48 px no celular sem aumentar o desenho.
- */
-const ALVO_FILTRO = {
-  position: "relative",
-  [`@media (max-width: ${TOKENS_LAYOUT.breakpoints.lg - 0.05}px)`]: {
-    "&::before": {
-      content: '""',
-      position: "absolute",
-      left: 0,
-      right: 0,
-      top: -(TOKENS_LAYOUT.alvoToque - 32) / 2,
-      bottom: -(TOKENS_LAYOUT.alvoToque - 32) / 2,
-    },
-  },
-} as const;
 
 /** Pílula de contagem do mês ("1 F", "0 FJ") com a leitura por extenso no leitor de tela. */
 function PilulaMes({ valor, falta }: { valor: number; falta: "F" | "FJ" }) {
@@ -2055,9 +2043,18 @@ export default function VistaFrequencia({
                       </Typography>
                     </Box>
                     <Box sx={{ borderBottom: 1, borderColor: "divider", p: 1.5 }}>
-                      <Stack direction="row" spacing={1} aria-label="Resumo da chamada">
+                      <Box
+                        role="group"
+                        aria-label="Filtrar alunos"
+                        sx={{
+                          display: "grid",
+                          gridTemplateColumns: { xs: "repeat(2, 1fr)", sm: "repeat(4, 1fr)" },
+                          gap: 1,
+                        }}
+                      >
                         {(
                           [
+                            ["todos", "Todos", participantes.length],
                             ["faltas", "Faltas", contagemFaltas],
                             ["justificadas", "Justificadas", contagemJustificadas],
                             ["presentes", "Presentes", contagemPresencas],
@@ -2076,7 +2073,6 @@ export default function VistaFrequencia({
                               }
                               sx={(tema) => ({
                                 display: "flex",
-                                flex: "1 1 0",
                                 minWidth: 0,
                                 minHeight: 64,
                                 flexDirection: "column",
@@ -2127,7 +2123,7 @@ export default function VistaFrequencia({
                             </ButtonBase>
                           );
                         })}
-                      </Stack>
+                      </Box>
                     </Box>
                     {(() => {
                       const ausentes = ativosDaTurma.filter((aluno) => ausencias.has(aluno.id));
@@ -2219,90 +2215,22 @@ export default function VistaFrequencia({
                 </Collapse>
 
                 <Box sx={{ minWidth: 0 }}>
-                  <Box
-                    sx={{
-                      display: "flex",
-                      // Título e filtros dividem a mesma faixa; o subtítulo desce para uma
-                      // linha inteira, para o título não quebrar ao lado dos filtros.
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      columnGap: { xs: espaco.md, lg: 2 },
-                      rowGap: espaco.xs,
-                      flexWrap: "wrap",
-                      pb: espaco.md,
-                    }}
+                  <Typography
+                    component="h2"
+                    sx={
+                      // O seletor já mostra a turma; sem ele, este é o único lugar com o nome.
+                      turmas.length > 1
+                        ? VISUALMENTE_OCULTO
+                        : {
+                            ...tipo.mancheteGrande,
+                            fontSize: { xs: "18px", lg: "28px" },
+                            lineHeight: { xs: "24px", lg: "34px" },
+                            pb: espaco.md,
+                          }
+                    }
                   >
-                    <Typography
-                      component="h2"
-                      sx={{
-                        ...tipo.mancheteGrande,
-                        fontSize: { xs: "18px", lg: "28px" },
-                        lineHeight: { xs: "24px", lg: "34px" },
-                        flex: "1 1 0",
-                        minWidth: 0,
-                      }}
-                    >
-                      {turma?.rotulo} · Dia inteiro
-                    </Typography>
-                    <Typography
-                      variant="caption"
-                      color="text.secondary"
-                      // Na ordem do DOM fica junto ao título; na tela, abaixo dos filtros.
-                      sx={{ order: 1, flexBasis: "100%" }}
-                    >
-                      {visiveis.length}{" "}
-                      {visiveis.length === 1 ? "aluno exibido" : "alunos exibidos"}
-                      {contagemFaltas === 0 ? " · Todos começam presentes" : ""}
-                    </Typography>
-                    <Box
-                      sx={(tema) => ({
-                        display: "flex",
-                        gap: 0.5,
-                        p: 0.5,
-                        borderRadius: 999,
-                        backgroundColor: "#EBEFE9",
-                        flexShrink: 0,
-                        ...tema.applyStyles("dark", { backgroundColor: "#272B28" }),
-                      })}
-                    >
-                      <ButtonBase
-                        type="button"
-                        aria-pressed={filtro === "todos"}
-                        aria-label="Todos os alunos"
-                        onClick={() => setFiltro("todos")}
-                        sx={{
-                          ...ALVO_FILTRO,
-                          minHeight: 32,
-                          px: 1.5,
-                          borderRadius: 999,
-                          fontWeight: 600,
-                          fontSize: 13,
-                          backgroundColor: filtro === "todos" ? "primary.main" : "transparent",
-                          color: filtro === "todos" ? "primary.contrastText" : "text.secondary",
-                        }}
-                      >
-                        Todos ({participantes.length})
-                      </ButtonBase>
-                      <ButtonBase
-                        type="button"
-                        aria-pressed={filtro === "faltas"}
-                        aria-label="Somente faltas"
-                        onClick={() => setFiltro("faltas")}
-                        sx={{
-                          ...ALVO_FILTRO,
-                          minHeight: 32,
-                          px: 1.5,
-                          borderRadius: 999,
-                          fontWeight: 600,
-                          fontSize: 13,
-                          backgroundColor: filtro === "faltas" ? "primary.main" : "transparent",
-                          color: filtro === "faltas" ? "primary.contrastText" : "text.secondary",
-                        }}
-                      >
-                        Faltas ({contagemFaltas})
-                      </ButtonBase>
-                    </Box>
-                  </Box>
+                    {turma?.rotulo}
+                  </Typography>
                   <Paper
                     variant="outlined"
                     elevation={0}
@@ -2379,7 +2307,19 @@ export default function VistaFrequencia({
                     )}
 
                     {filtro !== "todos" && (
-                      <Box sx={{ display: "flex", justifyContent: "flex-end", px: 2, py: 0.5 }}>
+                      <Box
+                        sx={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 1,
+                          px: 2,
+                          py: 0.5,
+                        }}
+                      >
+                        <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                          Somente {ROTULOS_DO_FILTRO[filtro]}
+                        </Typography>
                         <Botao
                           variante="texto"
                           tamanho="pequeno"
