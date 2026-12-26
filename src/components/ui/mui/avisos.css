@@ -138,7 +138,7 @@ html[data-mui-color-scheme="dark"] .Toastify__progress-bar--warning {
   /* Com rascunho em Configurações, o rodapé não é a única área com ações:
      os botões das linhas também precisam ficar disponíveis para toques seguidos. */
   body[data-rodape-configuracoes-visivel] > .aviso-camada .Toastify__toast-container--bottom-right {
-    top: calc(var(--aviso-altura-barra, 56px) + 8px + env(safe-area-inset-top, 0px));
+    top: calc(var(--aviso-fim-cabecalho) + 8px);
     bottom: auto;
   }
 }

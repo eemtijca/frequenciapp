@@ -29,6 +29,23 @@ interface ContextoCabecalho {
 
 const Contexto = createContext<ContextoCabecalho | null>(null);
 
+/** Informa o fim do cabeçalho aos avisos, incluindo a área segura e linhas extras. */
+export function medirCabecalhoParaAvisos(cabecalho: HTMLElement | null) {
+  if (!cabecalho) return;
+  const raiz = cabecalho.ownerDocument.documentElement;
+  const propriedade = "--fim-cabecalho-aplicacao";
+  const atualizar = () => {
+    raiz.style.setProperty(propriedade, `${Math.ceil(cabecalho.getBoundingClientRect().bottom)}px`);
+  };
+  atualizar();
+  const observador = new ResizeObserver(atualizar);
+  observador.observe(cabecalho, { box: "border-box" });
+  return () => {
+    observador.disconnect();
+    raiz.style.removeProperty(propriedade);
+  };
+}
+
 /** Provedor do selo da barra: guarda os destinos do portal e as visões com selo próprio. */
 export function ProvedorCabecalho({
   visaoAtiva,

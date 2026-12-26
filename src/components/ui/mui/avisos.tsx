@@ -383,8 +383,8 @@ function CamadaAvisos({ children }: { children: ReactNode }) {
     const no = alvo.ownerDocument.createElement("div");
     no.className = "aviso-camada";
     no.style.setProperty(
-      "--aviso-altura-barra",
-      `var(--altura-cabecalho-aplicacao, ${TOKENS_LAYOUT.barra.celular}px)`,
+      "--aviso-fim-cabecalho",
+      `var(--fim-cabecalho-aplicacao, calc(${TOKENS_LAYOUT.barra.celular}px + env(safe-area-inset-top, 0px)))`,
     );
     if (typeof no.showPopover === "function") no.popover = "manual";
     setHospedeiro(no);
@@ -417,7 +417,7 @@ export function AvisoPersistente({ children }: { children: ReactNode }) {
         sx={{
           position: "fixed",
           insetBlockStart: {
-            xs: "calc(var(--aviso-altura-barra) + 8px + env(safe-area-inset-top, 0px))",
+            xs: "calc(var(--aviso-fim-cabecalho) + 8px)",
             lg: `${TOKENS_LAYOUT.barra.desktop + 16}px`,
           },
           insetInlineEnd: { xs: "12px", lg: "24px" },

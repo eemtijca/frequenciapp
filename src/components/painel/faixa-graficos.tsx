@@ -23,6 +23,7 @@ interface Props {
 }
 
 const TAMANHO_CONTROLE = TOKENS_LAYOUT.alvoToque;
+const LARGURA_NAVEGACAO = 224 + 2 * (TAMANHO_CONTROLE + 8);
 
 export default function FaixaGraficos({
   itens,
@@ -92,13 +93,12 @@ export default function FaixaGraficos({
             spacing={1}
             role="group"
             aria-label="Navegação dos gráficos"
-            sx={{ minWidth: 0, alignItems: "center" }}
+            sx={{ minWidth: 0, width: { sm: LARGURA_NAVEGACAO }, alignItems: "center" }}
           >
             <Box
               sx={{
                 minWidth: 0,
-                flex: { xs: 1, sm: "none" },
-                width: { xs: "100%", sm: 224 },
+                flex: 1,
                 "& .MuiInputBase-root": { minHeight: TAMANHO_CONTROLE },
               }}
             >

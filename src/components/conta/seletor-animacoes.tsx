@@ -1,6 +1,6 @@
 "use client";
 
-// Animações da interface e tema: controles segmentados do menu da conta e acionador avulso.
+// Controles segmentados de aparência e acionador de animações da interface.
 import { useId, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import Box from "@mui/material/Box";
 import ListItemText from "@mui/material/ListItemText";
@@ -8,6 +8,7 @@ import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import { useColorScheme, type SxProps, type Theme } from "@mui/material/styles";
 import { BotaoIcone } from "@/components/ui/mui/botao";
+import { NIVEIS_ZOOM, useZoomDaTela } from "@/components/layout/preferencia-zoom";
 import { useAnimacoesDaInterface } from "@/theme/animacoes-da-interface";
 import type { ModoAnimacoes } from "@/theme/preferencia-animacoes";
 import { cor, espaco, noEscuro, raio, tipo, transicaoCores } from "@/theme/sistema";
@@ -30,7 +31,7 @@ const OPCOES_TEMA = [
 /** Ampla: rótulo médio e segmentos de 32 px (folha do celular); compacta: menu do desktop. */
 export type VarianteSegmentado = "ampla" | "compacta";
 
-interface ControleSegmentadoProps<T extends string> {
+interface ControleSegmentadoProps<T extends string | number> {
   rotulo: string;
   opcoes: readonly { valor: T; rotulo: string }[];
   valor: T | null;
@@ -55,7 +56,7 @@ function aoTeclarSegmento(evento: KeyboardEvent<HTMLElement>) {
  * Opções exclusivas em trilho tonal, com o segmento escolhido na cor primária.
  * Cada segmento é um item de menu de opção, dentro do menu da conta.
  */
-function ControleSegmentado<T extends string>({
+function ControleSegmentado<T extends string | number>({
   rotulo,
   opcoes,
   valor,
@@ -174,6 +175,22 @@ export function OpcoesTema({ variante = "ampla" }: { variante?: VarianteSegmenta
       opcoes={OPCOES_TEMA}
       valor={valor}
       onEscolher={setMode}
+      variante={variante}
+    />
+  );
+}
+
+const OPCOES_ZOOM = NIVEIS_ZOOM.map((nivel) => ({ valor: nivel, rotulo: `${nivel}%` }));
+
+/** Tamanho do conteúdo no menu da conta e em Minhas turmas. */
+export function OpcoesZoom({ variante }: { variante: VarianteSegmentado }) {
+  const { zoom, definirZoom } = useZoomDaTela();
+  return (
+    <ControleSegmentado
+      rotulo="Tamanho do conteúdo"
+      opcoes={OPCOES_ZOOM}
+      valor={zoom}
+      onEscolher={definirZoom}
       variante={variante}
     />
   );

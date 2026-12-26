@@ -23,7 +23,7 @@ import {
 } from "@/theme/sistema";
 import { useDialogoNativo } from "../ui/mui/dialogo-nativo";
 import { Simbolo } from "../ui/mui/simbolo";
-import { OpcoesAnimacoes, OpcoesTema } from "./seletor-animacoes";
+import { OpcoesAnimacoes, OpcoesTema, OpcoesZoom } from "./seletor-animacoes";
 
 export type AcaoConta = "notificacoes" | "senha" | "sobre" | "sair";
 
@@ -208,6 +208,7 @@ function ConteudoDoMenu({
     >
       {amplo ? <OpcoesTema variante="ampla" /> : null}
       <OpcoesAnimacoes variante={amplo ? "ampla" : "compacta"} />
+      <OpcoesZoom variante={amplo ? "ampla" : "compacta"} />
     </Box>,
     <Box
       key="separador"

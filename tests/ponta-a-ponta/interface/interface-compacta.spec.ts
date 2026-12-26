@@ -6,8 +6,10 @@ import { comBanco, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import { diaDeChamada } from "../helpers/dia";
 import {
   abrirDiaSeResumo,
+  abrirMenuConta,
   aguardarHidratacao,
   escolherTurmaNaChamada,
+  fecharMenuConta,
   liberarSabadoSeNecessario,
   trocarVisao,
 } from "../helpers/pagina";
@@ -207,6 +209,7 @@ for (const [largura, areaSegura, zoom] of [
   [390, 34, 100],
   [768, 0, 100],
   [390, 0, 125],
+  [390, 34, 125],
 ] as const) {
   test(`a barra de salvar encosta na navegação a ${largura} px com área segura de ${areaSegura} px e zoom de ${zoom}%`, async ({
     page,
@@ -220,8 +223,9 @@ for (const [largura, areaSegura, zoom] of [
     }
     const chamada = await abrirChamadaDoDia(page);
     if (zoom !== 100) {
-      await page.getByRole("button", { name: /^Ajustar zoom,/ }).click();
-      await page.getByRole("menuitemradio", { name: `${zoom}%` }).click();
+      const conta = await abrirMenuConta(page);
+      await conta.getByRole("menuitemradio", { name: `${zoom}%` }).click();
+      await fecharMenuConta(page);
     }
     const linhas = chamada.getByRole("list", { name: "Alunos da chamada" }).getByRole("listitem");
     await expect(linhas).toHaveCount(24);

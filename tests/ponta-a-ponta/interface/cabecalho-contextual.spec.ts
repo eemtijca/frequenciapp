@@ -27,7 +27,7 @@ for (const tema of ["light", "dark"] as const) {
     const cabecalho = page.getByRole("banner");
     // O tema fica na folha da conta.
     await expect(cabecalho.getByRole("button", { name: /Alterar tema$/ })).toHaveCount(0);
-    for (const nome of [/^Atualizar tela$/, /^Ajustar zoom,/, /^Configurar notificações$/]) {
+    for (const nome of [/^Atualizar tela$/, /^Configurar notificações$/]) {
       const botao = cabecalho.getByRole("button", { name: nome });
       await expect(botao).toBeVisible();
       await expect(botao).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");

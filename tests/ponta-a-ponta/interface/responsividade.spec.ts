@@ -5,7 +5,9 @@ import { TOKENS_LAYOUT } from "@/theme/layout";
 import { criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import {
   abrirFolhaMais,
+  abrirMenuConta,
   aguardarHidratacao,
+  fecharMenuConta,
   painelAtivoDaVisao,
   trocarVisao,
 } from "../helpers/pagina";
@@ -26,7 +28,6 @@ test.describe("responsividade", () => {
       exact: true,
     });
     const atualizar = cabecalho.getByRole("button", { name: "Atualizar tela", exact: true });
-    const zoom = cabecalho.getByRole("button", { name: /^Ajustar zoom,/ });
     const caixaAbrir = await abrir.boundingBox();
     const caixaNotificacoes = await notificacoes.boundingBox();
     expect(caixaAbrir).not.toBeNull();
@@ -47,15 +48,10 @@ test.describe("responsividade", () => {
     // O tema e as animações continuam no menu da conta.
     await expect(cabecalho.getByRole("button", { name: /tema/i })).toHaveCount(0);
     const caixaAtualizar = await atualizar.boundingBox();
-    const caixaZoom = await zoom.boundingBox();
-    expect(caixaZoom?.width ?? 0).toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque);
     expect((caixaAtualizar?.x ?? 0) + (caixaAtualizar?.width ?? 0)).toBeLessThanOrEqual(
-      caixaZoom?.x ?? 0,
-    );
-    expect((caixaZoom?.x ?? 0) + (caixaZoom?.width ?? 0)).toBeLessThanOrEqual(
       caixaNotificacoes?.x ?? 0,
     );
-    await expect(cabecalho.getByRole("button")).toHaveCount(3);
+    await expect(cabecalho.getByRole("button")).toHaveCount(2);
     await expect(page.locator("main").first().locator("+ nav")).toHaveCount(0);
     await info.attach("conteudo-mobile-320", {
       body: await page.screenshot({ animations: "disabled" }),
@@ -90,46 +86,103 @@ test.describe("responsividade", () => {
     expect(caixa && Math.abs(caixa.x + caixa.width / 2 - 160)).toBeLessThanOrEqual(1);
   });
 
-  for (const largura of [320, 1280]) {
-    test(`ajusta o zoom do conteúdo e guarda a escolha a ${largura} px`, async ({ page }, info) => {
+  for (const largura of [320, 390, 1024]) {
+    test(`ajusta o zoom pelo menu da conta e guarda a escolha a ${largura} px`, async ({
+      page,
+    }, info) => {
       await page.setViewportSize({ width: largura, height: 844 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto("/");
       await aguardarHidratacao(page);
       const painel = await painelAtivoDaVisao(page);
       const cabecalho = page.getByRole("banner");
-      const zoom = cabecalho.getByRole("button", { name: /^Ajustar zoom,/ });
-      const menu = page.getByRole("menu", { name: "Zoom da tela" });
-      const alturaDoBotao = (await zoom.boundingBox())?.height;
+      const alturaDoCabecalho = (await cabecalho.boundingBox())?.height;
+      const conta = await abrirMenuConta(page);
+      const opcoes = conta.getByRole("group", { name: "Tamanho do conteúdo" });
+      const padrao = opcoes.getByRole("menuitemradio", { name: "100%" });
 
-      await expect(zoom).toHaveAccessibleName("Ajustar zoom, 100%");
-      await zoom.focus();
-      await page.keyboard.press("Enter");
-      await expect(menu.getByRole("menuitemradio", { name: "100%" })).toBeChecked();
+      await expect(padrao).toBeChecked();
       await info.attach("opcoes-de-zoom", {
         body: await page.screenshot({ animations: "disabled" }),
         contentType: "image/png",
       });
-      await page.keyboard.press("End");
+      await padrao.focus();
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowRight");
+      const ampliado = opcoes.getByRole("menuitemradio", { name: "125%" });
+      await expect(ampliado).toBeFocused();
       await page.keyboard.press("Enter");
-      await expect(menu).toBeHidden();
-      await expect(zoom).toBeFocused();
+      await expect(ampliado).toBeChecked();
+      await fecharMenuConta(page);
       await expect(painel).toHaveCSS("zoom", "1.25");
-      expect((await zoom.boundingBox())?.height).toBe(alturaDoBotao);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(largura);
+      expect((await cabecalho.boundingBox())?.height).toBe(alturaDoCabecalho);
+      expect(await painel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+
+      const data = painel.locator("#dia-painel");
+      await data.click();
+      const calendario = page.getByRole("dialog", { name: /Dia do painel|Resumo da semana/ });
+      await expect(calendario).toBeInViewport({ ratio: 0.99 });
+      await page.keyboard.press("Escape");
+      await expect(calendario).toBeHidden();
+      await expect(data).toBeFocused();
+
+      if (largura === 320) {
+        await trocarVisao(page, "Gestão", "gestao");
+        await page.getByRole("button", { name: "Nova série" }).click();
+        const dialogo = page.getByRole("dialog", { name: "Nova série", exact: true });
+        await expect(dialogo).toHaveCSS("zoom", "0.8");
+        await expect(dialogo).toBeInViewport({ ratio: 0.99 });
+        await page.keyboard.press("Escape");
+        await expect(dialogo).toBeHidden();
+      }
 
       await trocarVisao(page, "Chamada", "chamada");
       await expect(await painelAtivoDaVisao(page)).toHaveCSS("zoom", "1.25");
       await page.reload();
-      await expect(zoom).toHaveAccessibleName("Ajustar zoom, 125%");
       await expect(await painelAtivoDaVisao(page)).toHaveCSS("zoom", "1.25");
 
-      await zoom.click();
-      await menu.getByRole("menuitemradio", { name: "90%" }).click();
+      await abrirMenuConta(page);
+      await expect(ampliado).toBeChecked();
+      await opcoes.getByRole("menuitemradio", { name: "90%" }).click();
       await expect(painel).toHaveCSS("zoom", "0.9");
-      await zoom.click();
-      await menu.getByRole("menuitemradio", { name: "100%" }).click();
+      await padrao.click();
+      await fecharMenuConta(page);
       await expect(painel).toHaveCSS("zoom", "1");
+    });
+  }
+
+  for (const armazenamento of ["inválido", "bloqueado"]) {
+    test(`usa zoom padrão com armazenamento ${armazenamento} e permite ajustar`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 844 });
+      await page.addInitScript((condicao) => {
+        const chave = "frequenciapp:zoom";
+        if (condicao === "inválido") {
+          localStorage.setItem(chave, "150");
+          return;
+        }
+        const ler = Storage.prototype.getItem;
+        const gravar = Storage.prototype.setItem;
+        Storage.prototype.getItem = function (nome) {
+          if (nome === chave) throw new Error("Armazenamento indisponível");
+          return ler.call(this, nome);
+        };
+        Storage.prototype.setItem = function (nome, valor) {
+          if (nome === chave) throw new Error("Armazenamento indisponível");
+          gravar.call(this, nome, valor);
+        };
+      }, armazenamento);
+      await page.goto("/");
+      await aguardarHidratacao(page);
+      const painel = await painelAtivoDaVisao(page);
+      await expect(painel).toHaveCSS("zoom", "1");
+      const conta = await abrirMenuConta(page);
+      const opcoes = conta.getByRole("group", { name: "Tamanho do conteúdo" });
+      await expect(opcoes.getByRole("menuitemradio", { name: "100%" })).toBeChecked();
+      await opcoes.getByRole("menuitemradio", { name: "110%" }).click();
+      await fecharMenuConta(page);
+      await expect(painel).toHaveCSS("zoom", "1.1");
     });
   }
 
