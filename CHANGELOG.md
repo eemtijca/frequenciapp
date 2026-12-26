@@ -32,6 +32,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Alterado
 
+- O ícone do aplicativo passa a ser o quadro de lista com marca de verificação, em branco sobre o verde #008241. O traçado escolhido fica em `design/icone/mestre.svg` e no favicon `src/app/icon.svg`; os PNGs `any`, `maskable` e o ícone do iOS saem de `pnpm run icones:gerar`, e os `maskable` reduzem o desenho para caber no círculo seguro do Android. O tema e as demais cores da interface não mudam. A versão do service worker sobe para renovar o cache.
 - No celular, a barra de salvar da Chamada fica sempre encostada na navegação inferior, e os avisos aparecem acima dela.
 - A lista da Chamada numera os alunos. A marcação fica só com P e F: tocar na F marca a falta e mostra o campo opcional de justificativa, e a F fica azul quando há motivo. O Resumo reúne os filtros Todos, Faltas, Justificadas e Presentes, e a lista deixa de repetir o nome da turma e a contagem de alunos. No celular, a porcentagem ao lado do seletor de turmas sai.
 - As turmas do seletor da Chamada viram cartões iguais, com nome completo e situação escrita, em colunas que se ajustam à largura e à quantidade de turmas.
