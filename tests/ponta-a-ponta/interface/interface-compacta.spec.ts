@@ -191,6 +191,61 @@ for (const [nome, largura, altura] of [
   });
 }
 
+/** Distância vertical entre a barra de salvar e a navegação inferior; zero é encostada. */
+async function vaoAteNavegacao(page: Page): Promise<number> {
+  const barra = await page.locator('footer[aria-label="Barra de salvamento"]').boundingBox();
+  const navegacao = await page
+    .locator('nav[aria-label="Navegação principal"]')
+    .last()
+    .boundingBox();
+  if (!barra || !navegacao) throw new Error("Barra de salvar ou navegação sem posição.");
+  return Math.round(navegacao.y - (barra.y + barra.height));
+}
+
+for (const [largura, areaSegura] of [
+  [320, 0],
+  [390, 34],
+  [768, 0],
+] as const) {
+  test(`a barra de salvar fica encostada na navegação a ${largura} px com área segura de ${areaSegura} px`, async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(areaSegura > 0 && browserName !== "chromium", "A área segura é simulada por CDP.");
+    await page.setViewportSize({ width: largura, height: 844 });
+    if (areaSegura > 0) {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: areaSegura } });
+    }
+    const chamada = await abrirChamadaDoDia(page);
+    const linhas = chamada.getByRole("list", { name: "Alunos da chamada" }).getByRole("listitem");
+    await expect(linhas).toHaveCount(24);
+    const rolagem = page.locator('[data-pager="principal"] > section:not([hidden])');
+    if (areaSegura > 0) {
+      const navegacao = page.locator('nav[aria-label="Navegação principal"]').last();
+      expect((await navegacao.boundingBox())?.height).toBe(
+        TOKENS_LAYOUT.barra.inferior + areaSegura,
+      );
+    }
+    for (const fracao of [0, 0.5, 1]) {
+      await rolagem.evaluate((alvo, parte) => {
+        alvo.scrollTop = (alvo.scrollHeight - alvo.clientHeight) * parte;
+      }, fracao);
+      await expect.poll(() => vaoAteNavegacao(page)).toBe(0);
+    }
+    const ultima = await linhas.last().boundingBox();
+    const barra = await chamada.locator('footer[aria-label="Barra de salvamento"]').boundingBox();
+    if (!ultima || !barra) throw new Error("Última linha ou barra sem posição.");
+    expect(ultima.y + ultima.height).toBeLessThanOrEqual(barra.y);
+
+    // Lista curta: um aluno com falta e o filtro Faltas.
+    await linhas.first().locator("button[data-marcar-falta]").click();
+    await chamada.getByRole("button", { name: "Somente faltas", exact: true }).click();
+    await expect(linhas).toHaveCount(1);
+    await expect.poll(() => vaoAteNavegacao(page)).toBe(0);
+  });
+}
+
 type Caixa = NonNullable<Awaited<ReturnType<Locator["boundingBox"]>>>;
 
 function sobrepoe(a: Caixa, b: Caixa) {
@@ -279,6 +334,17 @@ for (const [largura, altura, tema, faltasFiltradas] of [
         { timeout: 2_000, message: "A linha focada e o rodapé ficam livres com o aviso visível." },
       )
       .toBe(true);
+    if (largura < TOKENS_LAYOUT.breakpoints.lg) {
+      // O aviso fica acima da barra de salvar, que continua encostada na navegação.
+      expect(await vaoAteNavegacao(page)).toBe(0);
+      const [alerta, rodape] = await Promise.all([aviso.boundingBox(), barra.boundingBox()]);
+      if (!alerta || !rodape) throw new Error("Aviso ou barra sem posição.");
+      expect(alerta.y + alerta.height).toBeLessThanOrEqual(rodape.y);
+    }
+    if (process.env.CAPTURAS_AVISO)
+      await page.screenshot({
+        path: `${process.env.CAPTURAS_AVISO}/aviso-${largura}-${faltasFiltradas}.png`,
+      });
     await expect(ultimoAluno).toBeFocused();
     await page.keyboard.press("Space");
     if (faltasFiltradas) {

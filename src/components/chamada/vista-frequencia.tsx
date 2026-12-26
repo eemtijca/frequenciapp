@@ -1,6 +1,6 @@
 "use client";
 
-// Chamada diária: presença por padrão, falta ao tocar e justificativa (FJ), com rascunho local.
+// Chamada diária numerada: presença por padrão, F marca a falta e oferece as justificativas.
 // O dia aberto, o conflito por revisão e o bloqueio após salvar são preservados.
 import {
   mesmasJustificativasAntecipadas,
@@ -76,13 +76,14 @@ import { Selecionar } from "@/components/ui/mui/selecionar";
 import { Selo } from "@/components/ui/mui/selo";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { EstadoVazio } from "@/components/layout/estado-vazio";
-import { LayoutConteudo } from "@/components/layout/layout-conteudo";
+import { ESPACAMENTO_LATERAL_CONTEUDO, LayoutConteudo } from "@/components/layout/layout-conteudo";
 import { useLeituraDaVisao } from "@/components/layout/quadro-das-visoes";
 import { VistaResumoSemana } from "@/components/chamada/resumo-semana";
 import { SeletorTurmaChamada } from "@/components/chamada/seletor-turma-chamada";
 import { useNavegacaoDoDia } from "@/lib/navegacao-do-dia";
 import { useAcoesPorChave } from "@/lib/use-acao-unica";
 import { bloqueioDoPeriodo, feriadoNaData, type Feriado } from "@/domain/calendario-letivo";
+import { numerarAlunos } from "@/domain/numeracao-alunos";
 import type { AlertaFrequenciaBeneficio } from "@/domain/beneficios-frequencia";
 import { AvisoBeneficioFrequencia } from "@/components/chamada/aviso-beneficio-frequencia";
 import { useAtualizacaoTela } from "@/components/atualizacao/contexto-atualizacao";
@@ -175,6 +176,9 @@ const TOM_LINHA = {
   FJ: { celular: "#F8FBFF", desktop: "#F6FAFF" },
 } as const;
 
+/** Coluna do número da chamada e o espaço até o conteúdo, usados também no recuo do avatar. */
+const COLUNA_NUMERO = { largura: "24px", avatarSm: "32px", avatarLg: "36px" } as const;
+
 /** Recuo do subtítulo da linha: avatar de 36 px mais o espaço de 12 px até o nome. */
 const RECUO_SUBTITULO = "48px";
 
@@ -241,10 +245,10 @@ function BarraSalvamento({ children, ref }: { children: ReactNode; ref: Ref<HTML
       elevation={0}
       sx={(theme) => ({
         position: { xs: "sticky", lg: "static" },
-        bottom: {
-          xs: `calc(var(--reserva-aviso-chamada, 0px) + ${TOKENS_LAYOUT.barra.inferior}px + env(safe-area-inset-bottom, 0px))`,
-          lg: "auto",
-        },
+        // A raiz do aplicativo e a navegação já tratam a área segura inferior.
+        bottom: { xs: `${TOKENS_LAYOUT.barra.inferior}px`, lg: "auto" },
+        // Com poucos alunos, a barra desce até a navegação em vez de parar sob a lista.
+        marginTop: { xs: "auto", lg: 0 },
         zIndex: theme.zIndex.appBar,
         display: "flex",
         flexWrap: { lg: "wrap" },
@@ -255,7 +259,7 @@ function BarraSalvamento({ children, ref }: { children: ReactNode; ref: Ref<HTML
         paddingTop: { xs: "4px", lg: espaco.md },
         paddingLeft: { xs: "calc(8px + env(safe-area-inset-left, 0px))", lg: 0 },
         paddingRight: { xs: "calc(8px + env(safe-area-inset-right, 0px))", lg: 0 },
-        paddingBottom: { xs: "calc(4px + env(safe-area-inset-bottom, 0px))", lg: 0 },
+        paddingBottom: { xs: "4px", lg: 0 },
         border: 0,
         borderTop: `1px solid ${cor.contornoVariante}`,
         backgroundColor: { xs: cor.fundoCartao, lg: "transparent" },
@@ -299,6 +303,7 @@ export default function VistaFrequencia({
   const dia = nav.dia;
   const [ausencias, setAusencias] = useState<Map<string, Set<string>>>(new Map());
   const [justificativas, setJustificativas] = useState<Map<string, string>>(new Map());
+  const [justificativaAberta, setJustificativaAberta] = useState<string | null>(null);
   const [observacoes, setObservacoes] = useState<Map<string, string>>(new Map());
   const [aulasAbertas, setAulasAbertas] = useState<string | null>(null);
   const [resumoAberto, setResumoAberto] = useState(false);
@@ -388,21 +393,27 @@ export default function VistaFrequencia({
     let aviso: HTMLElement | null = null;
     const folga = 8;
     const reserva = "--reserva-aviso-chamada";
+    const alturaVisivel = "--altura-visivel-chamada";
+    const alturaBarra = "--altura-barra-chamada";
+    const raiz = document.documentElement;
     const cruzaNaHorizontal = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right;
 
     const medir = () => {
       quadro = 0;
+      if (!painelLateral) {
+        rolagem.style.setProperty(alturaVisivel, `${rolagem.clientHeight}px`);
+        // O aviso usa esta altura para ficar acima da barra; meça-o só depois.
+        raiz.style.setProperty(alturaBarra, `${barra.offsetHeight}px`);
+      }
       const limites = rolagem.getBoundingClientRect();
       const rodape = barra.getBoundingClientRect();
       const sobreposicao = aviso?.getBoundingClientRect();
       const caixaColuna = coluna.getBoundingClientRect();
-      // A reserva eleva a barra sobre o aviso; a base é o fundo sem a elevação atual.
-      const elevacaoAtual = Number.parseFloat(rolagem.style.getPropertyValue(reserva)) || 0;
+      // A barra não se move: a lista ganha no fim o espaço que o aviso cobre.
+      const fundo = painelLateral ? limites.bottom : rodape.top;
       const espaco =
-        sobreposicao?.height &&
-        cruzaNaHorizontal(caixaColuna, sobreposicao) &&
-        cruzaNaHorizontal(rodape, sobreposicao)
-          ? Math.max(0, rodape.bottom + elevacaoAtual - sobreposicao.top + folga)
+        sobreposicao?.height && cruzaNaHorizontal(caixaColuna, sobreposicao)
+          ? Math.min(sobreposicao.height + 2 * folga, Math.max(0, fundo - sobreposicao.top + folga))
           : 0;
       rolagem.style.setProperty(reserva, `${espaco}px`);
 
@@ -469,6 +480,8 @@ export default function VistaFrequencia({
       window.removeEventListener("resize", agendar);
       cancelAnimationFrame(quadro);
       rolagem.style.removeProperty(reserva);
+      rolagem.style.removeProperty(alturaVisivel);
+      raiz.style.removeProperty(alturaBarra);
     };
   }, [ativo, nav.resumo, temTurmas, painelLateral]);
 
@@ -634,6 +647,7 @@ export default function VistaFrequencia({
     setJustificativas(new Map());
     setObservacoes(new Map());
     setAulasAbertas(null);
+    setJustificativaAberta(null);
     setResumoAberto(false);
     setRevisaoSalva(0);
     setEdicaoLiberada(false);
@@ -938,12 +952,19 @@ export default function VistaFrequencia({
       ativosDaTurma.filter(
         (aluno) =>
           filtro === "todos" ||
+          // Em Presentes, a linha com a lista de justificativas aberta só sai quando ela fecha.
+          aluno.id === justificativaAberta ||
           (!desistentesDaTurma.has(aluno.id) &&
             ((filtro === "faltas" && ausencias.has(aluno.id)) ||
               (filtro === "justificadas" && justificativas.has(aluno.id)) ||
               (filtro === "presentes" && !ausencias.has(aluno.id)))),
       ),
-    [ativosDaTurma, filtro, ausencias, justificativas, desistentesDaTurma],
+    [ativosDaTurma, filtro, ausencias, justificativas, desistentesDaTurma, justificativaAberta],
+  );
+
+  const numeroNaChamada = useMemo(
+    () => numerarAlunos(ativosDaTurma.map((aluno) => aluno.id)),
+    [ativosDaTurma],
   );
 
   const chamadaBloqueada = revisaoSalva > 0 && !edicaoLiberada;
@@ -1020,6 +1041,12 @@ export default function VistaFrequencia({
     },
     [aulasDoDia, ausencias, bloqueado, chave, desistentesDaTurma],
   );
+
+  /** Marca a falta, se preciso, e já abre as justificativas; fechar sem escolher mantém a F. */
+  function marcarFaltaComOpcoes(alunoId: string) {
+    if (!ausencias.has(alunoId)) alternarFalta(alunoId);
+    setJustificativaAberta(alunoId);
+  }
 
   function focarJustificativa(alunoId: string) {
     requestAnimationFrame(() => document.getElementById(`justificativa-${alunoId}`)?.focus());
@@ -1544,7 +1571,22 @@ export default function VistaFrequencia({
           flexDirection: "column",
           gap: 1,
           minWidth: 0,
-          ...(nav.resumo ? { pb: 2 } : {}),
+          ...(nav.resumo
+            ? { pb: 2 }
+            : {
+                // Ocupa a área visível e anula o respiro inferior da página, para a barra de
+                // salvar encostar na navegação com qualquer tamanho de lista e no fim da rolagem.
+                minHeight: {
+                  xs: `calc(var(--altura-visivel-chamada, 0px) - ${TOKENS_LAYOUT.barra.inferior}px - 16px)`,
+                  sm: `calc(var(--altura-visivel-chamada, 0px) - ${TOKENS_LAYOUT.barra.inferior}px - 24px)`,
+                  lg: 0,
+                },
+                mb: {
+                  xs: -ESPACAMENTO_LATERAL_CONTEUDO.xs,
+                  sm: -ESPACAMENTO_LATERAL_CONTEUDO.sm,
+                  lg: 0,
+                },
+              }),
         }}
       >
         <Typography component="h1" tabIndex={-1} sx={VISUALMENTE_OCULTO}>
@@ -2493,6 +2535,21 @@ export default function VistaFrequencia({
                                       : { "&:hover": { backgroundColor: "action.hover" } }),
                                   }}
                                 >
+                                  <Typography
+                                    component="span"
+                                    data-numero
+                                    sx={{
+                                      width: COLUNA_NUMERO.largura,
+                                      flexShrink: 0,
+                                      textAlign: "right",
+                                      ...tipo.monoMedio,
+                                      fontVariantNumeric: "tabular-nums",
+                                      color: cor.naSuperficieVariante,
+                                      opacity: esmaecida ? 0.6 : 1,
+                                    }}
+                                  >
+                                    {numeroNaChamada.get(aluno.id)}
+                                  </Typography>
                                   <Box sx={{ minWidth: 0, flex: 1 }}>
                                     <Box
                                       sx={{
@@ -2573,7 +2630,10 @@ export default function VistaFrequencia({
                                             // Como na referência, o avatar fica centrado na altura da
                                             // linha, ao lado do nome e do subtítulo.
                                             position: "absolute",
-                                            left: { sm: espaco.md, lg: espaco.lg },
+                                            left: {
+                                              sm: `calc(${espaco.md} + ${COLUNA_NUMERO.avatarSm})`,
+                                              lg: `calc(${espaco.lg} + ${COLUNA_NUMERO.avatarLg})`,
+                                            },
                                             top: "50%",
                                             transform: "translateY(-50%)",
                                             width: 36,
@@ -2734,21 +2794,23 @@ export default function VistaFrequencia({
                                           },
                                           {
                                             letra: "F",
-                                            nome: "Falta",
-                                            pressionado: faltando && !codigo,
-                                            fundoClaro: "#B91C1C",
-                                            textoClaro: "#FFFFFF",
-                                            fundoEscuro: "#F87171",
-                                            textoEscuro: "#450A0A",
-                                          },
-                                          {
-                                            letra: "FJ",
-                                            nome: "Falta justificada",
-                                            pressionado: faltando && Boolean(codigo),
-                                            fundoClaro: "justificada.main",
-                                            textoClaro: "justificada.contrastText",
-                                            fundoEscuro: cor.justificada,
-                                            textoEscuro: cor.naJustificada,
+                                            pressionado: faltando,
+                                            // Com justificativa, a mesma F fica azul e diz isso no nome.
+                                            ...(estado === "FJ"
+                                              ? {
+                                                  nome: "Falta justificada",
+                                                  fundoClaro: "justificada.main",
+                                                  textoClaro: "justificada.contrastText",
+                                                  fundoEscuro: cor.justificada,
+                                                  textoEscuro: cor.naJustificada,
+                                                }
+                                              : {
+                                                  nome: "Falta",
+                                                  fundoClaro: "#B91C1C",
+                                                  textoClaro: "#FFFFFF",
+                                                  fundoEscuro: "#F87171",
+                                                  textoEscuro: "#450A0A",
+                                                }),
                                           },
                                         ] as const
                                       ).map((opcao) => (
@@ -2761,12 +2823,8 @@ export default function VistaFrequencia({
                                           onClick={() => {
                                             if (opcao.letra === "P") {
                                               if (faltando) alternarFalta(aluno.id);
-                                            } else if (opcao.letra === "F") {
-                                              if (!faltando) alternarFalta(aluno.id);
-                                              else if (codigo) definirJustificativa(aluno.id, "");
                                             } else {
-                                              if (!faltando) alternarFalta(aluno.id);
-                                              focarJustificativa(aluno.id);
+                                              marcarFaltaComOpcoes(aluno.id);
                                             }
                                           }}
                                           sx={(tema) => ({
@@ -2856,6 +2914,10 @@ export default function VistaFrequencia({
                                           disabled={bloqueado}
                                           ariaLabel={`Justificativa da falta de ${nomeExibido}`}
                                           opcoes={opcoesJustificativa}
+                                          aberto={justificativaAberta === aluno.id}
+                                          onAberto={(aberto) =>
+                                            setJustificativaAberta(aberto ? aluno.id : null)
+                                          }
                                         />
                                       </Box>
                                       {codigo === JUSTIFICATIVA_OUTROS && (

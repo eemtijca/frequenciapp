@@ -1,7 +1,7 @@
 "use client";
 
 // Painel Turmas recolhível, com séries que agrupam as turmas e seu progresso.
-// A seleção continua independente da conclusão, com nomes e estados acessíveis.
+// Cada turma é um cartão com nome e situação; as colunas se ajustam à largura e à quantidade.
 import { useId, useMemo, useRef, useState } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
@@ -11,7 +11,7 @@ import { useAnimacoesDaInterface } from "@/theme/animacoes-da-interface";
 import { alunoDesistenteNoDia, type Aluno, type Frequencia, type Turma } from "@/domain/frequencia";
 import { coberturaDoDia } from "@/domain/relatorios";
 import { TOKENS_LAYOUT } from "@/theme/layout";
-import { cor, espaco, raio, tipo, truncar } from "@/theme/sistema";
+import { cor, espaco, raio, tipo } from "@/theme/sistema";
 import { Simbolo } from "../ui/mui/simbolo";
 
 interface Props {
@@ -54,53 +54,51 @@ const ROTULOS: Record<Situacao, string> = {
   semana: "Resumo da semana",
 };
 
+/** Situação escrita no cartão da turma; a leitura por extenso fica em `ROTULOS`. */
+const ROTULOS_CURTOS: Record<Situacao, string> = {
+  carregando: "Conferindo",
+  indisponivel: "Indisponível",
+  "sem-alunos": "Sem alunos",
+  pendente: "Pendente",
+  concluida: "Salva",
+  feriado: "Feriado",
+  "fora-periodo": "Fora do período",
+  semana: "Semana",
+};
+
 function nomeDaSerie(nome: string): string {
   return nome.replace(/^(\d+)[º°]?\s+ano$/i, "$1ª série");
 }
 
-function estilosBloco(
-  theme: Theme,
-  situacao: Situacao,
-  selecionado: boolean,
-  semMovimento: boolean,
-) {
+/** Contorno, canto e cores comuns ao cabeçalho da série e ao cartão da turma. */
+function estilosBloco(theme: Theme, realce: "nenhum" | "suave" | "forte", semMovimento: boolean) {
   const palette = theme.vars.palette;
-  const transicao = semMovimento
-    ? "none"
-    : theme.transitions.create(["background-color", "border-color", "color"], {
-        duration: 150,
-      });
-
+  const fundo = { nenhum: cor.fundoCartao, suave: cor.fundoNeutro, forte: cor.primaria }[realce];
   return {
     display: "flex",
     width: "100%",
     minWidth: 0,
-    alignItems: "center",
-    gap: 1,
-    border: `1px solid ${selecionado ? palette.justificada.main : palette.divider}`,
-    borderRadius: 2,
-    backgroundColor: selecionado
-      ? palette.justificada.fraco
-      : situacao === "concluida"
-        ? palette.action.selected
-        : palette.background.paper,
-    color: selecionado ? palette.justificada.texto : palette.text.primary,
+    border: `1px solid ${realce === "forte" ? cor.primaria : cor.contornoVariante}`,
+    borderRadius: raio.md,
+    backgroundColor: fundo,
+    color: realce === "forte" ? cor.naPrimaria : cor.naSuperficie,
     textAlign: "left" as const,
-    transition: transicao,
-    "&:hover": {
-      backgroundColor: selecionado
-        ? palette.justificada.fraco
-        : situacao === "concluida"
-          ? palette.action.selected
-          : palette.action.hover,
+    transition: semMovimento
+      ? "none"
+      : theme.transitions.create(["background-color", "border-color", "color"], { duration: 150 }),
+    "@media (hover: hover)": {
+      "&:hover": { backgroundColor: realce === "nenhum" ? cor.fundoRealce : fundo },
     },
+    // A turma em uso continua reconhecível enquanto a troca está travada.
     "&.Mui-disabled": {
-      backgroundColor: palette.action.disabledBackground,
-      color: palette.text.disabled,
       cursor: "not-allowed",
+      ...(realce !== "forte" && {
+        backgroundColor: palette.action.disabledBackground,
+        color: palette.text.disabled,
+      }),
     },
     "@media (forced-colors: active)": {
-      borderColor: selecionado ? "Highlight" : "ButtonText",
+      borderColor: realce === "nenhum" ? "ButtonText" : "Highlight",
       backgroundColor: "Canvas",
       color: "CanvasText",
     },
@@ -156,49 +154,26 @@ function Seta({ aberto }: { aberto: boolean }) {
   );
 }
 
-function AnelProgresso({
-  progresso,
-  concluida,
-  semMovimento,
-}: {
-  progresso: number | null;
-  concluida: boolean;
-  semMovimento: boolean;
-}) {
-  if (progresso === null) return null;
+/** Sinal da chamada salva ou pendente. Sem previsão de chamada, fica só o texto. */
+function SinalDaTurma({ progresso, selecionada }: { progresso: number; selecionada: boolean }) {
+  const salva = progresso === 100;
   return (
     <Box
       component="span"
-      aria-hidden="true"
       data-progresso={progresso}
-      sx={(theme) => ({
-        position: "absolute",
-        inset: 3,
-        color: concluida ? theme.vars.palette.primary.main : theme.vars.palette.text.disabled,
-        pointerEvents: "none",
-        transition: semMovimento ? "none" : "color 180ms ease",
-        "@media (forced-colors: active)": {
-          color: concluida ? "Highlight" : "CanvasText",
-        },
-      })}
+      sx={{
+        display: "inline-flex",
+        flexShrink: 0,
+        color: selecionada ? "inherit" : salva ? cor.primaria : cor.naSuperficieVariante,
+        "[disabled] &": { color: "inherit" },
+        "@media (forced-colors: active)": { color: "CanvasText" },
+      }}
     >
-      <Box
-        component="svg"
-        viewBox="0 0 64 64"
-        focusable="false"
-        sx={{ display: "block", width: "100%", height: "100%" }}
-      >
-        <rect
-          x="5"
-          y="5"
-          width="54"
-          height="54"
-          rx="12"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-        />
-      </Box>
+      <Simbolo
+        nome={salva ? "check_circle" : "radio_button_unchecked"}
+        tamanho={16}
+        preenchido={salva}
+      />
     </Box>
   );
 }
@@ -393,7 +368,11 @@ export function SeletorTurmaChamada({
             "@media (hover: hover)": { "&:hover": { bgcolor: cor.fundoRealce } },
           }}
         >
-          <Box component="span" aria-hidden="true" sx={{ ...tipo.tituloMedio, ...truncar }}>
+          <Box
+            component="span"
+            aria-hidden="true"
+            sx={{ minWidth: 0, overflowWrap: "anywhere", ...tipo.tituloMedio }}
+          >
             {rotuloAtual ?? "Turmas"}
           </Box>
           <Seta aberto={aberto} />
@@ -417,25 +396,6 @@ export function SeletorTurmaChamada({
             {feriado ? ` ${feriado}.` : ""}
           </Box>
         </ButtonBase>
-        {/* No celular, o selo ocupa a mesma coluna da seta de dia seguinte. */}
-        <Box
-          component="span"
-          aria-hidden="true"
-          sx={{
-            display: { xs: semCobertura ? "none" : "inline-flex", lg: "none" },
-            flexShrink: 0,
-            width: TOKENS_LAYOUT.alvoToque,
-            justifyContent: "center",
-            borderRadius: raio.pilula,
-            py: espaco.xs,
-            bgcolor: situacaoGeral === "concluida" ? cor.presente : cor.fundoNeutro,
-            color: situacaoGeral === "concluida" ? cor.naPresente : cor.naSuperficieVariante,
-            ...tipo.monoMedio,
-            fontVariantNumeric: "tabular-nums",
-          }}
-        >
-          {progressoGeral === null ? "-" : `${progressoGeral}%`}
-        </Box>
       </Box>
 
       <Collapse in={aberto} timeout={tempoColapso}>
@@ -443,7 +403,7 @@ export function SeletorTurmaChamada({
           id={`${id}-series`}
           role="group"
           aria-label="Séries"
-          sx={{ display: "flex", flexDirection: "column", gap: 1, p: 0.5 }}
+          sx={{ display: "flex", flexDirection: "column", gap: 1, pt: 1 }}
         >
           {resumos.map(({ grupo, nome, situacao, percentual, descricao }) => {
             const ehAtiva = grupo.id === ativa?.id;
@@ -452,17 +412,7 @@ export function SeletorTurmaChamada({
               <Box
                 key={grupo.id}
                 data-selecionada={ehAtiva ? "true" : "false"}
-                sx={(theme) => ({
-                  minWidth: 0,
-                  borderRadius: 2,
-                  backgroundColor: ehAtiva
-                    ? theme.vars.palette.action.hover
-                    : theme.vars.palette.background.paper,
-                  "@media (forced-colors: active)": {
-                    border: "1px solid ButtonText",
-                    backgroundColor: "Canvas",
-                  },
-                })}
+                sx={{ minWidth: 0 }}
               >
                 <ButtonBase
                   type="button"
@@ -474,11 +424,12 @@ export function SeletorTurmaChamada({
                   disabled={travado && !ehAtiva}
                   onClick={() => aoTocarSerie(grupo.id)}
                   sx={(theme) => ({
-                    ...estilosBloco(theme, situacao, ehAtiva, semMovimento),
+                    ...estilosBloco(theme, ehAtiva ? "suave" : "nenhum", semMovimento),
+                    alignItems: "center",
                     minHeight: TOKENS_LAYOUT.alvoToque,
-                    px: 1.75,
-                    py: 1,
-                    gap: 1.5,
+                    px: espaco.md,
+                    py: espaco.sm,
+                    gap: espaco.md,
                   })}
                 >
                   <Box
@@ -488,8 +439,7 @@ export function SeletorTurmaChamada({
                       flex: 1,
                       minWidth: 0,
                       overflowWrap: "anywhere",
-                      fontSize: 13,
-                      fontWeight: 600,
+                      ...tipo.rotuloGrande,
                     }}
                   >
                     {nome}
@@ -497,15 +447,11 @@ export function SeletorTurmaChamada({
                   <Box
                     component="span"
                     aria-hidden="true"
-                    sx={(theme) => ({
+                    sx={{
                       flexShrink: 0,
-                      color: ehAtiva
-                        ? theme.vars.palette.justificada.texto
-                        : theme.vars.palette.text.secondary,
-                      fontSize: 13,
-                      fontWeight: 600,
+                      ...tipo.rotuloGrande,
                       fontVariantNumeric: "tabular-nums",
-                    })}
+                    }}
                   >
                     {percentual === null ? "-" : `${percentual}%`}
                   </Box>
@@ -531,10 +477,12 @@ export function SeletorTurmaChamada({
                     aria-label={`Turmas de ${nome}`}
                     sx={{
                       display: "grid",
-                      gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-                      alignItems: "stretch",
+                      // Duas colunas no celular e no painel lateral, mais quando há largura. As
+                      // fileiras têm a mesma altura, com qualquer quantidade ou tamanho de nome.
+                      gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 112px), 1fr))",
+                      gridAutoRows: "1fr",
                       gap: 1,
-                      p: 1.25,
+                      py: 1,
                     }}
                   >
                     {grupo.turmas.map((opcao) => {
@@ -561,54 +509,38 @@ export function SeletorTurmaChamada({
                           disabled={travado}
                           onClick={() => onEscolher(opcao.id)}
                           sx={(theme) => ({
-                            position: "relative",
-                            display: "flex",
-                            width: "min(100%, 64px)",
-                            minHeight: 44,
-                            aspectRatio: "1",
-                            alignItems: "center",
+                            ...estilosBloco(theme, ativo ? "forte" : "nenhum", semMovimento),
+                            flexDirection: "column",
+                            alignItems: "flex-start",
                             justifyContent: "center",
-                            justifySelf: "center",
-                            alignSelf: "start",
-                            border: `1px solid ${
-                              ativo
-                                ? theme.vars.palette.justificada.main
-                                : theme.vars.palette.divider
-                            }`,
-                            borderRadius: 2,
-                            p: 1,
-                            backgroundColor: ativo
-                              ? theme.vars.palette.justificada.fraco
-                              : theme.vars.palette.background.paper,
-                            color: ativo
-                              ? theme.vars.palette.justificada.texto
-                              : theme.vars.palette.text.primary,
-                            "@media (forced-colors: active)": {
-                              borderColor: ativo ? "Highlight" : "ButtonText",
-                              backgroundColor: "Canvas",
-                              color: "CanvasText",
-                            },
+                            gap: "2px",
+                            minHeight: 60,
+                            px: espaco.md,
+                            py: espaco.sm,
                           })}
                         >
                           <Box
                             component="span"
                             aria-hidden="true"
+                            sx={{ maxWidth: "100%", overflowWrap: "anywhere", ...tipo.tituloMedio }}
+                          >
+                            {opcao.rotulo}
+                          </Box>
+                          <Box
+                            component="span"
+                            aria-hidden="true"
                             sx={{
-                              position: "relative",
-                              maxWidth: "100%",
-                              overflowWrap: "anywhere",
-                              fontSize: 13,
-                              fontWeight: 600,
-                              lineHeight: 1.2,
+                              display: "flex",
+                              alignItems: "center",
+                              gap: espaco.xs,
+                              ...tipo.corpoPequeno,
                             }}
                           >
-                            {opcao.nome}
+                            {progresso !== null && (
+                              <SinalDaTurma progresso={progresso} selecionada={ativo} />
+                            )}
+                            {ROTULOS_CURTOS[situacao]}
                           </Box>
-                          <AnelProgresso
-                            progresso={progresso}
-                            concluida={situacao === "concluida"}
-                            semMovimento={semMovimento}
-                          />
                           <Box
                             component="span"
                             id={`${id}-turma-${opcao.id}`}

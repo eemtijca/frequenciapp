@@ -15,6 +15,7 @@ import { estilosMarca, type EstadoDaMarca } from "@/components/chamada/estilos-m
 import { ESTILO_ALVO_TOQUE } from "@/components/ui/mui/alvo-toque";
 import { Botao } from "@/components/ui/mui/botao";
 import { ESTILO_TEXTO_OCULTO } from "@/components/ui/mui/texto-de-carregamento";
+import { numerarAlunos } from "@/domain/numeracao-alunos";
 import {
   enderecoNoOpenStreetMap,
   resolverLocalDoAluno,
@@ -34,18 +35,6 @@ export function apresentacaoDaFrequencia(presente: MarcaDaProva): ApresentacaoDa
   if (presente === false) return { pesoNome: 600, registro: "ausente" };
   if (presente === true) return { pesoNome: 500, registro: "presente" };
   return { pesoNome: 500, registro: "sem-registro" };
-}
-
-/**
- * Número com dois dígitos na ordem da lista completa.
- * A busca e o filtro de local não renumeram: o aluno guarda a posição original.
- */
-export function numerarParticipantes(idsNaOrdemCompleta: readonly string[]): Map<string, string> {
-  const numeros = new Map<string, string>();
-  idsNaOrdemCompleta.forEach((id, indice) => {
-    numeros.set(id, String(indice + 1).padStart(2, "0"));
-  });
-  return numeros;
 }
 
 function textoDoLocal(resolvido: ReturnType<typeof resolverLocalDoAluno>): string {
@@ -318,7 +307,7 @@ export function ListaAlunosDaProva({
   onMarcar,
   onEditarLocal,
 }: ListaAlunosDaProvaProps) {
-  const numeros = numerarParticipantes(ordemCompleta);
+  const numeros = numerarAlunos(ordemCompleta);
   const idsVisiveis = participantes.map((item) => item.alunoId);
   const visiveisMarcados = idsVisiveis.filter((id) => selecionados.includes(id)).length;
   return (
