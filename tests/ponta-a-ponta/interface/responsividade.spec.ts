@@ -5,7 +5,9 @@ import { TOKENS_LAYOUT } from "@/theme/layout";
 import { criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import {
   abrirFolhaMais,
+  abrirMenuConta,
   aguardarHidratacao,
+  fecharMenuConta,
   painelAtivoDaVisao,
   trocarVisao,
 } from "../helpers/pagina";
@@ -43,8 +45,7 @@ test.describe("responsividade", () => {
       (elemento) => elemento.scrollWidth <= elemento.clientWidth + 1,
     );
     expect(semEstouro).toBe(true);
-    // Como na referência, o cabeçalho móvel tem apenas Atualizar e Notificações; o
-    // Tema segue no menu da conta, ao lado das Animações da interface.
+    // O tema e as animações continuam no menu da conta.
     await expect(cabecalho.getByRole("button", { name: /tema/i })).toHaveCount(0);
     const caixaAtualizar = await atualizar.boundingBox();
     expect((caixaAtualizar?.x ?? 0) + (caixaAtualizar?.width ?? 0)).toBeLessThanOrEqual(
@@ -84,6 +85,106 @@ test.describe("responsividade", () => {
     const caixa = await dialogo.boundingBox();
     expect(caixa && Math.abs(caixa.x + caixa.width / 2 - 160)).toBeLessThanOrEqual(1);
   });
+
+  for (const largura of [320, 390, 1024]) {
+    test(`ajusta o zoom pelo menu da conta e guarda a escolha a ${largura} px`, async ({
+      page,
+    }, info) => {
+      await page.setViewportSize({ width: largura, height: 844 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto("/");
+      await aguardarHidratacao(page);
+      const painel = await painelAtivoDaVisao(page);
+      const cabecalho = page.getByRole("banner");
+      const alturaDoCabecalho = (await cabecalho.boundingBox())?.height;
+      const conta = await abrirMenuConta(page);
+      const opcoes = conta.getByRole("group", { name: "Tamanho do conteúdo" });
+      const padrao = opcoes.getByRole("menuitemradio", { name: "100%" });
+
+      await expect(padrao).toBeChecked();
+      await info.attach("opcoes-de-zoom", {
+        body: await page.screenshot({ animations: "disabled" }),
+        contentType: "image/png",
+      });
+      await padrao.focus();
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowRight");
+      const ampliado = opcoes.getByRole("menuitemradio", { name: "125%" });
+      await expect(ampliado).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(ampliado).toBeChecked();
+      await fecharMenuConta(page);
+      await expect(painel).toHaveCSS("zoom", "1.25");
+      expect((await cabecalho.boundingBox())?.height).toBe(alturaDoCabecalho);
+      expect(await painel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+
+      const data = painel.locator("#dia-painel");
+      await data.click();
+      const calendario = page.getByRole("dialog", { name: /Dia do painel|Resumo da semana/ });
+      await expect(calendario).toBeInViewport({ ratio: 0.99 });
+      await page.keyboard.press("Escape");
+      await expect(calendario).toBeHidden();
+      await expect(data).toBeFocused();
+
+      if (largura === 320) {
+        await trocarVisao(page, "Gestão", "gestao");
+        await page.getByRole("button", { name: "Nova série" }).click();
+        const dialogo = page.getByRole("dialog", { name: "Nova série", exact: true });
+        await expect(dialogo).toHaveCSS("zoom", "0.8");
+        await expect(dialogo).toBeInViewport({ ratio: 0.99 });
+        await page.keyboard.press("Escape");
+        await expect(dialogo).toBeHidden();
+      }
+
+      await trocarVisao(page, "Chamada", "chamada");
+      await expect(await painelAtivoDaVisao(page)).toHaveCSS("zoom", "1.25");
+      await page.reload();
+      await expect(await painelAtivoDaVisao(page)).toHaveCSS("zoom", "1.25");
+
+      await abrirMenuConta(page);
+      await expect(ampliado).toBeChecked();
+      await opcoes.getByRole("menuitemradio", { name: "90%" }).click();
+      await expect(painel).toHaveCSS("zoom", "0.9");
+      await padrao.click();
+      await fecharMenuConta(page);
+      await expect(painel).toHaveCSS("zoom", "1");
+    });
+  }
+
+  for (const armazenamento of ["inválido", "bloqueado"]) {
+    test(`usa zoom padrão com armazenamento ${armazenamento} e permite ajustar`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 844 });
+      await page.addInitScript((condicao) => {
+        const chave = "frequenciapp:zoom";
+        if (condicao === "inválido") {
+          localStorage.setItem(chave, "150");
+          return;
+        }
+        const ler = Storage.prototype.getItem;
+        const gravar = Storage.prototype.setItem;
+        Storage.prototype.getItem = function (nome) {
+          if (nome === chave) throw new Error("Armazenamento indisponível");
+          return ler.call(this, nome);
+        };
+        Storage.prototype.setItem = function (nome, valor) {
+          if (nome === chave) throw new Error("Armazenamento indisponível");
+          gravar.call(this, nome, valor);
+        };
+      }, armazenamento);
+      await page.goto("/");
+      await aguardarHidratacao(page);
+      const painel = await painelAtivoDaVisao(page);
+      await expect(painel).toHaveCSS("zoom", "1");
+      const conta = await abrirMenuConta(page);
+      const opcoes = conta.getByRole("group", { name: "Tamanho do conteúdo" });
+      await expect(opcoes.getByRole("menuitemradio", { name: "100%" })).toBeChecked();
+      await opcoes.getByRole("menuitemradio", { name: "110%" }).click();
+      await fecharMenuConta(page);
+      await expect(painel).toHaveCSS("zoom", "1.1");
+    });
+  }
 
   test("o trilho substitui a barra inferior sem deixar larguras sem navegação", async ({
     page,

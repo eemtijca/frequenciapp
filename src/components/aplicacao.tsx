@@ -48,12 +48,14 @@ import { SeletorTema } from "@/components/ui/mui/seletor-tema";
 import { LayoutConteudo, type LarguraConteudo } from "@/components/layout/layout-conteudo";
 import {
   LugarSeloCabecalho,
+  medirCabecalhoParaAvisos,
   PilulaCabecalho,
   ProvedorCabecalho,
   SeloAtualizado,
 } from "@/components/layout/cabecalho";
 import { MarcaCompacta, MarcaTrilho } from "@/components/layout/marca";
 import { BarraInferiorMobile, type ItemBarraInferior } from "@/components/layout/barra-inferior";
+import { estiloZoomDaTela, useZoomDaTela } from "@/components/layout/preferencia-zoom";
 import { CATALOGO_BI, CATALOGO_VISOES } from "@/components/layout/catalogo-destinos";
 import { FolhaMais } from "@/components/layout/folha-mais";
 import {
@@ -380,6 +382,7 @@ export default function Aplicacao({
   resumoInicial,
 }: Props) {
   const { avisarErro, avisarInfo } = useAvisosDaSessao();
+  const { zoom } = useZoomDaTela();
   const referenciaSessao = useReferenciaDaSessao();
   const ehAdmin = temCapacidade(usuario.papel, "administrar");
   const podeOperar = temCapacidade(usuario.papel, "operar");
@@ -1416,6 +1419,7 @@ export default function Aplicacao({
               }}
             >
               <Box
+                ref={medirCabecalhoParaAvisos}
                 component="header"
                 data-imprimir-ocultar
                 sx={{
@@ -1626,6 +1630,7 @@ export default function Aplicacao({
                           overflowY: "auto",
                           overscrollBehavior: "contain",
                           "@media (min-width:1024px)": { scrollbarGutter: "stable both-edges" },
+                          ...estiloZoomDaTela(zoom),
                           ...(distante
                             ? {
                                 contentVisibility: "auto",
@@ -1647,7 +1652,7 @@ export default function Aplicacao({
                           sx={{
                             // A raiz já desconta a área segura; aqui fica só a navegação.
                             display: { xs: "block", lg: "none" },
-                            height: TOKENS_LAYOUT.barra.inferior,
+                            height: `calc(${TOKENS_LAYOUT.barra.inferior}px / var(--zoom-tela, 1))`,
                           }}
                         />
                       </Box>

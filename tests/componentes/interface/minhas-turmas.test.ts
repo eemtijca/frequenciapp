@@ -19,8 +19,7 @@ import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 const rotaEstatisticas = "/api/diretor/estatisticas";
 const nomesDasAcoes = [
   /^Atualizar tela$/,
-  /^Tema: .* Alterar tema$/,
-  /^Animações da interface:/,
+  /^Aparência$/,
   /^Configurar notificações$/,
   /^Sobre$/,
   /^Trocar minha palavra-chave$/,
@@ -250,13 +249,13 @@ it("mantém Sair na mesma faixa das opções da conta e Atualizar junto à ident
     await esperarResumo(pagina);
     const m = await medirCabecalho(pagina);
     await emitirMetricas("cabecalho-390", m);
-    const [atualizar, tema, ...conta] = m.acoes;
-    if (!atualizar || !tema) throw new Error("Ações do cabeçalho ausentes");
+    const [atualizar, aparencia, ...conta] = m.acoes;
+    if (!atualizar || !aparencia) throw new Error("Ações do cabeçalho ausentes");
     expect(
       conta.map((acao) => acao.y),
-      "ações na faixa de Tema, incluindo Sair",
-    ).toEqual(conta.map(() => tema.y));
-    expect(atualizar.y, "Atualizar antes da faixa de Tema").toBeLessThan(tema.y);
+      "ações na faixa de Aparência, incluindo Sair",
+    ).toEqual(conta.map(() => aparencia.y));
+    expect(atualizar.y, "Atualizar antes da faixa de Aparência").toBeLessThan(aparencia.y);
     expect(atualizar.y, "Atualizar e última leitura na mesma faixa").toBeLessThan(
       m.atualizacao.y + m.atualizacao.height,
     );
@@ -511,24 +510,26 @@ it("preserva a atualização, os menus e os diálogos ao mudar a largura", async
     expect(pedidos.filter((r) => r.caminho === rotaEstatisticas)).toHaveLength(2);
     // O mesmo gatilho e seu foco são preservados quando o layout muda com menu aberto.
     await pagina.keyboard.press("Tab");
-    const tema = topo.getByRole("button", { name: /Alterar tema/ });
-    await tema.focus();
+    const aparencia = topo.getByRole("button", { name: "Aparência", exact: true });
+    await aparencia.focus();
     await pagina.keyboard.press("Enter");
-    await esperar(pagina.getByRole("radiogroup", { name: "Tema do aplicativo" })).toBeVisible();
+    const menu = pagina.getByRole("menu", { name: "Aparência", exact: true });
+    await esperar(menu).toBeVisible();
     await pagina.setViewportSize({ width: 905, height: 844 });
-    await pagina.getByRole("radio", { name: "Escuro" }).click();
-    await esperar(topo.getByRole("button", { name: /Tema: Escuro/ })).toBeFocused();
+    await menu.getByRole("menuitemradio", { name: "Escuro" }).click();
     await esperar(pagina.locator("html")).toHaveAttribute("data-mui-color-scheme", "dark");
-    const animacoes = topo.getByRole("button", { name: /^Animações da interface:/ });
-    await animacoes.focus();
-    await pagina.keyboard.press("Enter");
-    await pagina.getByRole("menuitemradio", { name: "Desativadas" }).click();
-    await esperar(pagina.getByRole("menuitemradio", { name: "Desativadas" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    const desativar = menu.getByRole("menuitemradio", { name: "Desativadas" });
+    await desativar.click();
+    await esperar(desativar).toBeChecked();
+    const zoom = menu.getByRole("group", { name: "Tamanho do conteúdo" });
+    await esperar(zoom.getByRole("menuitemradio", { name: "100%" })).toBeChecked();
+    await zoom.getByRole("menuitemradio", { name: "125%" }).click();
     await pagina.keyboard.press("Escape");
-    await esperar(animacoes).toBeFocused();
+    await esperar(aparencia).toBeFocused();
+    const conteudo = pagina.locator('[data-visao="diretor"]');
+    await esperar(conteudo).toHaveCSS("zoom", "1.25");
+    await pagina.reload();
+    await esperar(conteudo).toHaveCSS("zoom", "1.25");
     for (const [botao, titulo] of [
       ["Configurar notificações", /Notificações/],
       ["Sobre", /Sobre o FrequenciApp/],
@@ -548,6 +549,21 @@ it("preserva a atualização, os menus e os diálogos ao mudar a largura", async
     expect(pedidos.filter((r) => r.metodo !== "GET")).toEqual([
       { metodo: "POST", caminho: "/api/auth/sair", busca: "" },
     ]);
+  });
+});
+
+it("posiciona o aviso persistente abaixo das duas linhas do cabeçalho móvel", async () => {
+  await comDiretor({ ...celular, parametros: "?aviso&longo" }, async (pagina) => {
+    const aviso = pagina.getByText("Aviso da fixture", { exact: true });
+    for (const largura of [390, 320]) {
+      await pagina.setViewportSize({ width: largura, height: 844 });
+      await esperar
+        .poll(async () => {
+          const topo = await caixa(cabecalho(pagina));
+          return (await caixa(aviso)).y - (topo.y + topo.height);
+        })
+        .toBeCloseTo(8, 0);
+    }
   });
 });
 

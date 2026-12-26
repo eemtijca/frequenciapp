@@ -562,6 +562,13 @@ export async function abrirMenuConta(page: Page, _escopo?: Locator): Promise<Loc
   return menu;
 }
 
+/** Fecha a conta e, no celular, volta da folha Mais para a visão ativa. */
+export async function fecharMenuConta(page: Page) {
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu", { name: "Conta", exact: true })).toBeHidden();
+  await fecharNavegacaoMovel(page);
+}
+
 /** Abre o diálogo de notificações pelo cabeçalho móvel ou pelo menu da conta. */
 export async function abrirNotificacoes(page: Page): Promise<void> {
   const noCabecalho = page

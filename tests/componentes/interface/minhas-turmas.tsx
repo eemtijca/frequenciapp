@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { TabelaPadrao } from "@/components/layout/tabela-padrao";
 import AplicacaoDiretor from "@/components/diretor/aplicacao-diretor";
-import { ProvedorAvisos } from "@/components/ui/mui/avisos";
+import { AvisoPersistente, ProvedorAvisos } from "@/components/ui/mui/avisos";
 import { ProvedorTema } from "@/theme/provedor-tema";
 
 const raiz = document.getElementById("root");
@@ -62,6 +62,7 @@ createRoot(raiz).render(
         />
       </AppRouterContext.Provider>
     )}
+    {parametros.has("aviso") ? <AvisoPersistente>Aviso da fixture</AvisoPersistente> : null}
     <ProvedorAvisos />
   </ProvedorTema>,
 );

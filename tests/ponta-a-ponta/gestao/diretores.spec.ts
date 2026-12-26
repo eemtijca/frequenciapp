@@ -232,15 +232,15 @@ test.describe("diretores de turma na Gestão", () => {
     await expect(diretor.getByRole("heading", { name: "Minhas turmas" })).toBeVisible();
     // Os comandos do diretor também dispensam fundos repetidos em ambos os temas.
     for (const tema of ["Claro", "Escuro"]) {
-      await diretor.getByRole("button", { name: /^Tema: .* Alterar tema$/ }).click();
-      await diretor.getByRole("radio", { name: tema, exact: true }).click();
+      await diretor.getByRole("button", { name: "Aparência", exact: true }).click();
+      await diretor.getByRole("menuitemradio", { name: tema, exact: true }).click();
       await diretor.keyboard.press("Escape");
       for (const largura of [390, 1280]) {
         await diretor.setViewportSize({ width: largura, height: 844 });
         await diretor.mouse.move(largura - 1, 843);
         for (const nome of [
           /^Atualizar tela$/,
-          /^Tema: .* Alterar tema$/,
+          /^Aparência$/,
           /^Configurar notificações$/,
           /^Sobre$/,
           /^Trocar minha palavra-chave$/,

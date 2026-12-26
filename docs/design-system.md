@@ -204,7 +204,7 @@ Regras:
 Regras:
 
 - O trilho é permanente a partir de 1024 px, com 240 px reservados uma vez ao lado do conteúdo e os destinos agrupados em Diário, Acadêmico, Análise e Gestão. O esqueleto de carregamento reserva a mesma coluna a partir desse ponto, para o conteúdo não saltar quando o shell aparece. Abaixo de 1024 px, a barra inferior adaptativa e a folha Mais substituem o trilho.
-- A barra superior usa a altura da faixa, com marca no celular e nome da visão no desktop. No celular ela mostra Atualizar tela e Notificações; Tema e Animações da interface ficam no menu da conta.
+- A barra superior usa a altura da faixa, com marca no celular e nome da visão no desktop. No celular ela mostra Atualizar tela e Notificações. Tamanho do conteúdo e Animações da interface ficam no menu da conta, com Tema no mesmo menu no celular.
 - O item ativo usa `aria-current="page"` e o destaque verde suave. Se a seção ativa estiver recolhida, a categoria visível assume essa indicação até a seção reaparecer.
 - A folha Mais contém o foco. Escape, o botão Fechar menu, o toque fora e o deslize para baixo a partir do cabeçalho devolvem o foco ao botão Mais. Escolher um destino final ou ampliar para desktop leva o foco ao título ativo. Avisos de pendência e ações da conta transferem o foco ao próprio diálogo. A folha achata os destinos de Relatórios, os cadastros da Gestão e as seções de Configurações, com visibilidade por papel e configuração, cartão de contexto por rascunho, feriado ou cobertura do dia e estado de conexão ao vivo. Ela não repete Atualizar, Notificações nem Tema, que ficam na barra superior ou no menu da conta.
 - O conteúdo começa abaixo da barra superior, que participa do layout.
@@ -344,6 +344,7 @@ Regras de composição:
 ### Minhas turmas
 
 - Shell próprio do diretor com largura de leitura, sem a navegação da equipe. No celular, Atualizar fica junto à identidade e os outros comandos ficam abaixo, na ordem de Tab, com alvos de 48 dp.
+- O menu Aparência reúne Tema, Animações da interface e Tamanho do conteúdo em controles segmentados.
 - Seleção de turma e forma de exibição com contornos contrastantes e borda mais espessa na opção ativa, cujo estado também é acessível. O seletor de mês não oferece mês futuro.
 - Três indicadores: alunos acompanhados, em risco e ausência da turma. No celular, cada valor divide a linha com seu rótulo, que pode quebrar sem truncamento.
 - Gráfico de barras horizontais por aluno e gráfico semanal da turma. Cada aluno ocupa uma faixa distinta, mesmo quando o nome se repete; a dica mostra o nome completo. No gráfico por aluno, o limite tem traço com halo para destacar a referência sobre as barras, e o texto fica acima dos dados.
