@@ -4662,6 +4662,15 @@
               "format": "date"
             },
             "example": "2026-11-30"
+          },
+          {
+            "name": "incluirInativos",
+            "in": "query",
+            "description": "Com true, inclui o aluno desativado que esteve em alguma chamada do período.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
