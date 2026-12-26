@@ -12,13 +12,31 @@ await mkdir(publico, { recursive: true });
 
 // Proporção do canto arredondado dos ícones "any", igual à do favicon vetorial (14 em 64).
 const CANTO = 14 / 64;
+// Cor de FUNDO do mestre, repetida no preenchimento dos maskable.
+const FUNDO = "#008241";
+// Redução do mestre nos maskable para o desenho caber no círculo seguro de 40% do raio.
+const ESCALA_MASCARA = 0.83;
 
 // Rasteriza em 4 vezes a resolução natural do SVG e reduz, para as bordas saírem suaves.
 const quadrado = (lado) => sharp(mestre, { density: 288 }).resize(lado, lado);
 
-// Maskable e apple-touch-icon: fundo sangrado, sem cantos, porque o sistema recorta.
+// Apple-touch-icon: fundo sangrado, sem cantos, porque o sistema recorta.
 async function sangrado(arquivo, lado) {
   const png = await quadrado(lado).removeAlpha().png({ compressionLevel: 9 }).toBuffer();
+  await writeFile(path.join(publico, arquivo), png);
+}
+
+// Maskable: desenho reduzido e centralizado sobre o mesmo verde, dentro da zona segura.
+async function mascara(arquivo, lado) {
+  const interno = Math.round(lado * ESCALA_MASCARA);
+  const desenho = await quadrado(interno).removeAlpha().png().toBuffer();
+  const png = await sharp({
+    create: { width: lado, height: lado, channels: 3, background: FUNDO },
+  })
+    .composite([{ input: desenho, gravity: "center" }])
+    .removeAlpha()
+    .png({ compressionLevel: 9 })
+    .toBuffer();
   await writeFile(path.join(publico, arquivo), png);
 }
 
@@ -36,8 +54,8 @@ async function arredondado(arquivo, lado) {
   await writeFile(path.join(publico, arquivo), png);
 }
 
-await sangrado("icon-mascara-512.png", 512);
-await sangrado("icon-mascara-192.png", 192);
+await mascara("icon-mascara-512.png", 512);
+await mascara("icon-mascara-192.png", 192);
 await sangrado("apple-touch-icon.png", 180);
 await arredondado("icon-512.png", 512);
 await arredondado("icon-192.png", 192);
