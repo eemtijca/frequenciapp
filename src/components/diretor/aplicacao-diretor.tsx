@@ -14,6 +14,7 @@ import { primeiroNome, rotuloDePapel, type Identidade } from "@/domain/usuarios"
 import type { ContextoDiretor } from "@/domain/estatisticas-diretor";
 import { LayoutConteudo } from "@/components/layout/layout-conteudo";
 import { LayoutPagina } from "@/components/layout/layout-pagina";
+import { estiloZoomDaTela, SeletorZoom, useZoomDaTela } from "@/components/layout/seletor-zoom";
 import { EstadoVazio } from "@/components/layout/estado-vazio";
 import { AtualizadoEm } from "@/components/ui/mui/atualizado-em";
 import { BotaoAtualizar } from "@/components/ui/mui/botao-atualizar";
@@ -40,6 +41,11 @@ interface Props {
 }
 
 const ALVO_ACAO = { width: TOKENS_LAYOUT.alvoToque, height: TOKENS_LAYOUT.alvoToque } as const;
+const ESTILO_ZOOM = {
+  ...ALVO_ACAO,
+  bgcolor: "transparent",
+  "@media (hover: hover)": { "&:hover:not(:disabled)": { bgcolor: "action.hover" } },
+} as const;
 
 export default function AplicacaoDiretor({
   usuario,
@@ -49,6 +55,7 @@ export default function AplicacaoDiretor({
   mostrarProvas = false,
 }: Props) {
   const router = useRouter();
+  const { zoom, definirZoom } = useZoomDaTela();
   const [painel, setPainel] = useState<"turmas" | "provas">("turmas");
   const [trocaAberta, setTrocaAberta] = useState(false);
   const [notificacoesAbertas, setNotificacoesAbertas] = useState(false);
@@ -103,6 +110,7 @@ export default function AplicacaoDiretor({
             onAtualizar={() => setAtualizacao((valor) => valor + 1)}
             sx={{ ...ALVO_ACAO, mr: { sm: 0.5 } }}
           />
+          <SeletorZoom zoom={zoom} onZoom={definirZoom} sx={ESTILO_ZOOM} />
           <Stack
             direction="row"
             useFlexGap
@@ -169,7 +177,7 @@ export default function AplicacaoDiretor({
 
       <LayoutPagina>
         <LayoutConteudo largura="leitura">
-          <Box data-visao="diretor">
+          <Box data-visao="diretor" sx={estiloZoomDaTela(zoom)}>
             {contexto.trocaObrigatoria ? (
               <EstadoVazio
                 icone={<Simbolo nome="key" />}

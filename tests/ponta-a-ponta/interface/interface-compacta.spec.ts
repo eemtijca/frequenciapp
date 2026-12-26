@@ -202,12 +202,13 @@ async function vaoAteNavegacao(page: Page): Promise<number> {
   return Math.round(navegacao.y - (barra.y + barra.height));
 }
 
-for (const [largura, areaSegura] of [
-  [320, 0],
-  [390, 34],
-  [768, 0],
+for (const [largura, areaSegura, zoom] of [
+  [320, 0, 100],
+  [390, 34, 100],
+  [768, 0, 100],
+  [390, 0, 125],
 ] as const) {
-  test(`a barra de salvar fica encostada na navegação a ${largura} px com área segura de ${areaSegura} px`, async ({
+  test(`a barra de salvar encosta na navegação a ${largura} px com área segura de ${areaSegura} px e zoom de ${zoom}%`, async ({
     page,
     browserName,
   }) => {
@@ -218,6 +219,10 @@ for (const [largura, areaSegura] of [
       await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: areaSegura } });
     }
     const chamada = await abrirChamadaDoDia(page);
+    if (zoom !== 100) {
+      await page.getByRole("button", { name: /^Ajustar zoom,/ }).click();
+      await page.getByRole("menuitemradio", { name: `${zoom}%` }).click();
+    }
     const linhas = chamada.getByRole("list", { name: "Alunos da chamada" }).getByRole("listitem");
     await expect(linhas).toHaveCount(24);
     const rolagem = page.locator('[data-pager="principal"] > section:not([hidden])');

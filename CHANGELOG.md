@@ -10,6 +10,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Adicionado
 
+- O cabeçalho ganha Ajustar zoom ao lado de Atualizar tela, com quatro tamanhos para o conteúdo e preferência guardada no navegador.
+
 - A administração pode escolher e ordenar até 4 botões da barra inferior móvel para cada classe da equipe (Administração, Coordenação e Secretaria) em Gestão, Configurações, Escola, Geral, seção Barra inferior. O botão Mais permanece fixo ao final, e telas diárias retiradas da barra ficam acessíveis no grupo Diário da folha Mais. A decisão está na [ADR-107](docs/adr/107-barra-inferior-configuravel.md).
 
 - A Gestão passa a definir, em Calendário letivo, o primeiro e o último dia letivo de cada ano. Fora do período não há chamada nova, regular ou parcial; correções do que já foi salvo continuam. A decisão está na [ADR-108](docs/adr/108-periodo-letivo.md).

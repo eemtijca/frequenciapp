@@ -39,6 +39,7 @@ export function MarcaCompacta({ titulo = "FrequenciApp" }: { titulo?: string }) 
           fontFamily: familia.display,
           color: cor.naSuperficie,
           ...truncar,
+          "@media (max-width:359.95px)": { fontSize: tipo.tituloMedio.fontSize },
         }}
       >
         {titulo}

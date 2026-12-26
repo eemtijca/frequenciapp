@@ -234,7 +234,10 @@ function BarraSalvamento({ children, ref }: { children: ReactNode; ref: Ref<HTML
       sx={(theme) => ({
         position: { xs: "sticky", lg: "static" },
         // A raiz do aplicativo e a navegação já tratam a área segura inferior.
-        bottom: { xs: `${TOKENS_LAYOUT.barra.inferior}px`, lg: "auto" },
+        bottom: {
+          xs: `calc(${TOKENS_LAYOUT.barra.inferior}px / var(--zoom-tela, 1))`,
+          lg: "auto",
+        },
         // Com poucos alunos, a barra desce até a navegação em vez de parar sob a lista.
         marginTop: { xs: "auto", lg: 0 },
         zIndex: theme.zIndex.appBar,
@@ -387,13 +390,14 @@ export default function VistaFrequencia({
 
     const medir = () => {
       quadro = 0;
+      const zoom = Number(getComputedStyle(rolagem).zoom) || 1;
+      const rodape = barra.getBoundingClientRect();
       if (!painelLateral) {
         rolagem.style.setProperty(alturaVisivel, `${rolagem.clientHeight}px`);
         // O aviso usa esta altura para ficar acima da barra; meça-o só depois.
-        raiz.style.setProperty(alturaBarra, `${barra.offsetHeight}px`);
+        raiz.style.setProperty(alturaBarra, `${rodape.height}px`);
       }
       const limites = rolagem.getBoundingClientRect();
-      const rodape = barra.getBoundingClientRect();
       const sobreposicao = aviso?.getBoundingClientRect();
       const caixaColuna = coluna.getBoundingClientRect();
       // A barra não se move: a lista ganha no fim o espaço que o aviso cobre.
@@ -402,7 +406,7 @@ export default function VistaFrequencia({
         sobreposicao?.height && cruzaNaHorizontal(caixaColuna, sobreposicao)
           ? Math.min(sobreposicao.height + 2 * folga, Math.max(0, fundo - sobreposicao.top + folga))
           : 0;
-      rolagem.style.setProperty(reserva, `${espaco}px`);
+      rolagem.style.setProperty(reserva, `${espaco / zoom}px`);
 
       const foco = document.activeElement;
       if (
@@ -435,7 +439,7 @@ export default function VistaFrequencia({
       const topo = limiteInferior(caixa);
       if (caixa.top < limites.bottom && caixa.top > limites.top && caixa.bottom + folga > topo) {
         // Mova só o necessário, sem trocar o elemento focado.
-        rolagem.scrollTop += Math.min(caixa.bottom + folga - topo, caixa.top - limites.top);
+        rolagem.scrollTop += Math.min(caixa.bottom + folga - topo, caixa.top - limites.top) / zoom;
       }
     };
     const agendar = () => {
@@ -1555,8 +1559,8 @@ export default function VistaFrequencia({
                 // Ocupa a área visível e anula o respiro inferior da página, para a barra de
                 // salvar encostar na navegação com qualquer tamanho de lista e no fim da rolagem.
                 minHeight: {
-                  xs: `calc(var(--altura-visivel-chamada, 0px) - ${TOKENS_LAYOUT.barra.inferior}px - 16px)`,
-                  sm: `calc(var(--altura-visivel-chamada, 0px) - ${TOKENS_LAYOUT.barra.inferior}px - 24px)`,
+                  xs: `calc(var(--altura-visivel-chamada, 0px) - ${TOKENS_LAYOUT.barra.inferior}px / var(--zoom-tela, 1) - 16px)`,
+                  sm: `calc(var(--altura-visivel-chamada, 0px) - ${TOKENS_LAYOUT.barra.inferior}px / var(--zoom-tela, 1) - 24px)`,
                   lg: 0,
                 },
                 mb: {

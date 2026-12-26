@@ -25,9 +25,9 @@ for (const tema of ["light", "dark"] as const) {
     await expect(page.locator("html")).toHaveAttribute("data-mui-color-scheme", tema);
     await page.mouse.move(389, 843);
     const cabecalho = page.getByRole("banner");
-    // Como na referência, o tema fica na folha da conta; o cabeçalho mantém atualizar e avisos.
+    // O tema fica na folha da conta.
     await expect(cabecalho.getByRole("button", { name: /Alterar tema$/ })).toHaveCount(0);
-    for (const nome of [/^Atualizar tela$/, /^Configurar notificações$/]) {
+    for (const nome of [/^Atualizar tela$/, /^Ajustar zoom,/, /^Configurar notificações$/]) {
       const botao = cabecalho.getByRole("button", { name: nome });
       await expect(botao).toBeVisible();
       await expect(botao).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");

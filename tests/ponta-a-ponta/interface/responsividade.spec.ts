@@ -26,6 +26,7 @@ test.describe("responsividade", () => {
       exact: true,
     });
     const atualizar = cabecalho.getByRole("button", { name: "Atualizar tela", exact: true });
+    const zoom = cabecalho.getByRole("button", { name: /^Ajustar zoom,/ });
     const caixaAbrir = await abrir.boundingBox();
     const caixaNotificacoes = await notificacoes.boundingBox();
     expect(caixaAbrir).not.toBeNull();
@@ -43,14 +44,18 @@ test.describe("responsividade", () => {
       (elemento) => elemento.scrollWidth <= elemento.clientWidth + 1,
     );
     expect(semEstouro).toBe(true);
-    // Como na referência, o cabeçalho móvel tem apenas Atualizar e Notificações; o
-    // Tema segue no menu da conta, ao lado das Animações da interface.
+    // O tema e as animações continuam no menu da conta.
     await expect(cabecalho.getByRole("button", { name: /tema/i })).toHaveCount(0);
     const caixaAtualizar = await atualizar.boundingBox();
+    const caixaZoom = await zoom.boundingBox();
+    expect(caixaZoom?.width ?? 0).toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque);
     expect((caixaAtualizar?.x ?? 0) + (caixaAtualizar?.width ?? 0)).toBeLessThanOrEqual(
+      caixaZoom?.x ?? 0,
+    );
+    expect((caixaZoom?.x ?? 0) + (caixaZoom?.width ?? 0)).toBeLessThanOrEqual(
       caixaNotificacoes?.x ?? 0,
     );
-    await expect(cabecalho.getByRole("button")).toHaveCount(2);
+    await expect(cabecalho.getByRole("button")).toHaveCount(3);
     await expect(page.locator("main").first().locator("+ nav")).toHaveCount(0);
     await info.attach("conteudo-mobile-320", {
       body: await page.screenshot({ animations: "disabled" }),
@@ -84,6 +89,49 @@ test.describe("responsividade", () => {
     const caixa = await dialogo.boundingBox();
     expect(caixa && Math.abs(caixa.x + caixa.width / 2 - 160)).toBeLessThanOrEqual(1);
   });
+
+  for (const largura of [320, 1280]) {
+    test(`ajusta o zoom do conteúdo e guarda a escolha a ${largura} px`, async ({ page }, info) => {
+      await page.setViewportSize({ width: largura, height: 844 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto("/");
+      await aguardarHidratacao(page);
+      const painel = await painelAtivoDaVisao(page);
+      const cabecalho = page.getByRole("banner");
+      const zoom = cabecalho.getByRole("button", { name: /^Ajustar zoom,/ });
+      const menu = page.getByRole("menu", { name: "Zoom da tela" });
+      const alturaDoBotao = (await zoom.boundingBox())?.height;
+
+      await expect(zoom).toHaveAccessibleName("Ajustar zoom, 100%");
+      await zoom.focus();
+      await page.keyboard.press("Enter");
+      await expect(menu.getByRole("menuitemradio", { name: "100%" })).toBeChecked();
+      await info.attach("opcoes-de-zoom", {
+        body: await page.screenshot({ animations: "disabled" }),
+        contentType: "image/png",
+      });
+      await page.keyboard.press("End");
+      await page.keyboard.press("Enter");
+      await expect(menu).toBeHidden();
+      await expect(zoom).toBeFocused();
+      await expect(painel).toHaveCSS("zoom", "1.25");
+      expect((await zoom.boundingBox())?.height).toBe(alturaDoBotao);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(largura);
+
+      await trocarVisao(page, "Chamada", "chamada");
+      await expect(await painelAtivoDaVisao(page)).toHaveCSS("zoom", "1.25");
+      await page.reload();
+      await expect(zoom).toHaveAccessibleName("Ajustar zoom, 125%");
+      await expect(await painelAtivoDaVisao(page)).toHaveCSS("zoom", "1.25");
+
+      await zoom.click();
+      await menu.getByRole("menuitemradio", { name: "90%" }).click();
+      await expect(painel).toHaveCSS("zoom", "0.9");
+      await zoom.click();
+      await menu.getByRole("menuitemradio", { name: "100%" }).click();
+      await expect(painel).toHaveCSS("zoom", "1");
+    });
+  }
 
   test("o trilho substitui a barra inferior sem deixar larguras sem navegação", async ({
     page,

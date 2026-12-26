@@ -1640,7 +1640,7 @@ function ConteudoConfiguracoes({
           sx={{
             position: "sticky",
             bottom: {
-              xs: `calc(${TOKENS_LAYOUT.barra.inferior}px + max(8px, env(safe-area-inset-bottom)))`,
+              xs: `calc(${TOKENS_LAYOUT.barra.inferior}px / var(--zoom-tela, 1) + max(8px, env(safe-area-inset-bottom)))`,
               lg: "max(8px, env(safe-area-inset-bottom))",
             },
             zIndex: 20,

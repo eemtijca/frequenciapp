@@ -54,6 +54,7 @@ import {
 } from "@/components/layout/cabecalho";
 import { MarcaCompacta, MarcaTrilho } from "@/components/layout/marca";
 import { BarraInferiorMobile, type ItemBarraInferior } from "@/components/layout/barra-inferior";
+import { estiloZoomDaTela, SeletorZoom, useZoomDaTela } from "@/components/layout/seletor-zoom";
 import { CATALOGO_BI, CATALOGO_VISOES } from "@/components/layout/catalogo-destinos";
 import { FolhaMais } from "@/components/layout/folha-mais";
 import {
@@ -134,6 +135,7 @@ const INDICADOR_SUBNIVEL = iconeSimbolo("chevron_right", { peso: 600 });
 const MEDIA_CONFIG_ESTREITA = "@media (max-width:359.95px)";
 const MEDIA_CONFIG_COMPACTA = "@media (max-width:415.95px)";
 const MEDIA_CONFIG_MENOR = "@media (max-width:383.95px)";
+const MEDIA_CONFIG_COM_QUEBRA = "@media (max-width:479.95px)";
 
 /** Ícones do cabeçalho sem contêiner, como na referência; no celular o alvo chega a 48 px. */
 const ESTILO_ICONE_CABECALHO = {
@@ -380,6 +382,21 @@ export default function Aplicacao({
   resumoInicial,
 }: Props) {
   const { avisarErro, avisarInfo } = useAvisosDaSessao();
+  const { zoom, definirZoom } = useZoomDaTela();
+  // Os avisos ficam abaixo dos comandos quando o cabeçalho quebra em duas linhas.
+  const medirCabecalho = useCallback((cabecalho: HTMLElement | null) => {
+    if (!cabecalho) return;
+    const raiz = cabecalho.ownerDocument.documentElement;
+    const propriedade = "--altura-cabecalho-aplicacao";
+    const atualizar = () => raiz.style.setProperty(propriedade, `${cabecalho.offsetHeight}px`);
+    atualizar();
+    const observador = new ResizeObserver(atualizar);
+    observador.observe(cabecalho, { box: "border-box" });
+    return () => {
+      observador.disconnect();
+      raiz.style.removeProperty(propriedade);
+    };
+  }, []);
   const referenciaSessao = useReferenciaDaSessao();
   const ehAdmin = temCapacidade(usuario.papel, "administrar");
   const podeOperar = temCapacidade(usuario.papel, "operar");
@@ -1416,6 +1433,7 @@ export default function Aplicacao({
               }}
             >
               <Box
+                ref={medirCabecalho}
                 component="header"
                 data-imprimir-ocultar
                 sx={{
@@ -1431,7 +1449,16 @@ export default function Aplicacao({
                   boxSizing: "border-box",
                   bgcolor: cor.fundoCartao,
                   borderBottom: `1px solid ${cor.contornoVariante}`,
+                  [MEDIA_CONFIG_MENOR]: { px: espaco.sm, gap: espaco.xs },
                   ...(emConfigAtiva && {
+                    [MEDIA_CONFIG_COM_QUEBRA]: {
+                      flexWrap: "wrap",
+                      height: "auto",
+                      minHeight: TOKENS_LAYOUT.barra.celular,
+                      py: espaco.xs,
+                      rowGap: 0,
+                      "& > :last-child": { ml: "auto" },
+                    },
                     // Ajusta o espaçamento sem reduzir os alvos de toque.
                     [MEDIA_CONFIG_COMPACTA]: { px: espaco.sm, gap: espaco.xs },
                     [MEDIA_CONFIG_MENOR]: { px: espaco.xs },
@@ -1525,6 +1552,7 @@ export default function Aplicacao({
                     <LugarSeloCabecalho variante="compacto" />
                   </Box>
                   <BotaoAtualizar variante="neutro" tamanho="pequeno" sx={ESTILO_ICONE_CABECALHO} />
+                  <SeletorZoom zoom={zoom} onZoom={definirZoom} sx={ESTILO_ICONE_CABECALHO} />
                   <Box sx={{ display: { xs: "none", lg: "inline-flex" } }}>
                     <SeletorTema sx={ESTILO_ICONE_CABECALHO} />
                   </Box>
@@ -1626,6 +1654,7 @@ export default function Aplicacao({
                           overflowY: "auto",
                           overscrollBehavior: "contain",
                           "@media (min-width:1024px)": { scrollbarGutter: "stable both-edges" },
+                          ...estiloZoomDaTela(zoom),
                           ...(distante
                             ? {
                                 contentVisibility: "auto",
@@ -1647,7 +1676,7 @@ export default function Aplicacao({
                           sx={{
                             // A raiz já desconta a área segura; aqui fica só a navegação.
                             display: { xs: "block", lg: "none" },
-                            height: TOKENS_LAYOUT.barra.inferior,
+                            height: `calc(${TOKENS_LAYOUT.barra.inferior}px / var(--zoom-tela, 1))`,
                           }}
                         />
                       </Box>

@@ -240,6 +240,7 @@ test.describe("diretores de turma na Gestão", () => {
         await diretor.mouse.move(largura - 1, 843);
         for (const nome of [
           /^Atualizar tela$/,
+          /^Ajustar zoom,/,
           /^Tema: .* Alterar tema$/,
           /^Configurar notificações$/,
           /^Sobre$/,

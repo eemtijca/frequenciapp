@@ -19,6 +19,7 @@ import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 const rotaEstatisticas = "/api/diretor/estatisticas";
 const nomesDasAcoes = [
   /^Atualizar tela$/,
+  /^Ajustar zoom,/,
   /^Tema: .* Alterar tema$/,
   /^Animações da interface:/,
   /^Configurar notificações$/,
@@ -250,8 +251,9 @@ it("mantém Sair na mesma faixa das opções da conta e Atualizar junto à ident
     await esperarResumo(pagina);
     const m = await medirCabecalho(pagina);
     await emitirMetricas("cabecalho-390", m);
-    const [atualizar, tema, ...conta] = m.acoes;
-    if (!atualizar || !tema) throw new Error("Ações do cabeçalho ausentes");
+    const [atualizar, zoom, tema, ...conta] = m.acoes;
+    if (!atualizar || !zoom || !tema) throw new Error("Ações do cabeçalho ausentes");
+    expect(zoom.y).toBe(atualizar.y);
     expect(
       conta.map((acao) => acao.y),
       "ações na faixa de Tema, incluindo Sair",
