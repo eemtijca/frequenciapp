@@ -63,7 +63,7 @@ describe("desenhos vetoriais do ícone", () => {
     expect(svg).not.toMatch(PROIBIDOS);
   });
 
-  const VERDE = "#17784d";
+  const VERDE = "#008241";
   const BRANCO = "#ffffff";
 
   it.each(["design/icone/mestre.svg", "src/app/icon.svg"])(
@@ -131,7 +131,7 @@ describe("desenhos vetoriais do ícone", () => {
       .raw()
       .toBuffer({ resolveWithObject: true });
     const alvos = [
-      [0x17, 0x78, 0x4d],
+      [0x00, 0x82, 0x41],
       [0xff, 0xff, 0xff],
     ];
     let puros = 0;
