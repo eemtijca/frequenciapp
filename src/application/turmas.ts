@@ -6,8 +6,8 @@ import { comTransacao } from "@/infra/transacoes";
 import { auditar } from "@/infra/auditoria";
 import { ErroHttp } from "@/infra/erros";
 import { rotuloDeTurma } from "@/domain/frequencia";
-import type { Horario, Turma } from "@/domain/frequencia";
-import { disciplinasDoHorario } from "@/domain/horarios-semanais";
+import type { Turma } from "@/domain/frequencia";
+import { paraHorario, type LinhaHorario } from "@/application/horario-do-banco";
 
 const nomeTurma = z
   .string()
@@ -42,36 +42,12 @@ export const AULA_PADRAO: {
   diasSemana: [1, 2, 3, 4, 5, 6],
 };
 
-interface LinhaHorario {
-  id: string;
-  turmaId: string;
-  ordem: number;
-  inicio: string;
-  fim: string;
-  diasSemana: number[];
-  disciplinas?: unknown;
-  ativo: boolean;
-}
-
 interface LinhaTurma {
   id: string;
   nome: string;
   serieId: string;
   serie: { nome: string };
   horarios: LinhaHorario[];
-}
-
-function paraHorario(linha: LinhaHorario): Horario {
-  return {
-    id: linha.id,
-    turmaId: linha.turmaId,
-    ordem: linha.ordem,
-    inicio: linha.inicio,
-    fim: linha.fim,
-    diasSemana: linha.diasSemana,
-    disciplinas: disciplinasDoHorario(linha.disciplinas),
-    ativo: linha.ativo,
-  };
 }
 
 function paraTurma(linha: LinhaTurma): Turma {

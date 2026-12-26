@@ -43,6 +43,11 @@ export function temCapacidade(papel: Papel, capacidade: Capacidade): boolean {
   return CAPACIDADES_POR_PAPEL[papel]?.includes(capacidade) ?? false;
 }
 
+/** O gerador é da administração e pode ser liberado para a equipe que opera a escola. */
+export function podePlanejarHorarios(papel: Papel, liberado: boolean): boolean {
+  return temCapacidade(papel, "administrar") || (liberado && temCapacidade(papel, "operar"));
+}
+
 /** Papéis da equipe que concedem a capacidade, na ordem em que a equipe é listada. */
 export function papeisComCapacidade(capacidade: Capacidade): PapelDaEquipe[] {
   return PAPEIS_DA_EQUIPE.filter((papel) => temCapacidade(papel, capacidade));

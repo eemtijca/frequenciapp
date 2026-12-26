@@ -31,6 +31,7 @@ import type {
   Serie,
   Turma,
 } from "@/domain/frequencia";
+import { horarioVigente } from "@/domain/frequencia";
 import { useSaidasMensais } from "@/components/movimentacoes/use-historico-movimentacoes";
 import {
   botoesAtivosDaBarra,
@@ -436,6 +437,14 @@ export default function Aplicacao({
   if (!visitadas.has(visao)) setVisitadas(new Set(visitadas).add(visao));
   const [series, setSeries] = useState<Serie[]>(seriesIniciais);
   const [turmas, setTurmas] = useState<Turma[]>(turmasIniciais);
+  const turmasDeHoje = useMemo(
+    () =>
+      turmas.map((turma) => ({
+        ...turma,
+        horarios: turma.horarios.filter((aula) => horarioVigente(aula, diaCorrente)),
+      })),
+    [turmas, diaCorrente],
+  );
   const [alunos, setAlunos] = useState<Aluno[]>(alunosIniciais);
   const mesCorrente = diaCorrente.slice(0, 7);
   const [frequencias, setFrequencias] = useState<Frequencia[]>(frequenciasIniciais);
@@ -1059,7 +1068,7 @@ export default function Aplicacao({
         )}
         {alvoVisao === "horarios" && (
           <VistaHorarios
-            turmas={turmas}
+            turmas={turmasDeHoje}
             diaCorrente={diaCorrente}
             fuso={fuso}
             editavel={false}
@@ -1139,7 +1148,7 @@ export default function Aplicacao({
             alvoSalvarConfiguracoes={emConfigAtiva ? alvoSalvarConfiguracoes : null}
             usuarioId={usuario.id}
             series={series}
-            turmas={turmas}
+            turmas={turmasDeHoje}
             alunos={alunos}
             configuracoes={configuracoes}
             diaCorrente={diaCorrente}

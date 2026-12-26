@@ -280,6 +280,39 @@ describe("FrequenciBI", () => {
     }
     expect((await pagina(c.segredo, "recurso=chamadas&inicio=1992-01-01")).linhas).toEqual([]);
   });
+  it("recorta as versões da grade pelo período autorizado antes de paginar", async () => {
+    const c = await criar({
+      turmas: [turmaA],
+      recursos: ["horarios"],
+      inicio: "1991-05-01",
+      fim: "1991-05-31",
+    });
+    try {
+      await db.query("update horarios set vigente_ate='1991-05-01' where turma_id=$1", [turmaA]);
+      await db.query(
+        `insert into horarios (turma_id, ordem, inicio, fim, dias_semana, vigente_desde, vigente_ate)
+         values ($1, 1, '08:00', '08:50', '{1}', '1991-05-01', '1991-05-20'),
+                ($1, 1, '09:00', '09:50', '{1}', '1991-05-20', '1991-06-01'),
+                ($1, 1, '10:00', '10:50', '{1}', '1991-06-01', null)`,
+        [turmaA],
+      );
+      const consulta = await pagina(c.segredo, "recurso=horarios&inicio=1900-01-01&fim=2100-01-01");
+      expect(consulta.linhas.map((h) => h.inicio).sort()).toEqual(["08:00", "09:00"]);
+      const mudanca = await pagina(
+        c.segredo,
+        "recurso=horarios&inicio=1991-05-20&fim=1991-05-20&limite=1",
+      );
+      expect(mudanca.proximaPagina).toBeNull();
+      expect(mudanca.linhas).toMatchObject([
+        { turmaId: turmaA, inicio: "09:00", vigenteDesde: "1991-05-20", vigenteAte: "1991-06-01" },
+      ]);
+    } finally {
+      await db.query("delete from horarios where turma_id=$1 and vigente_desde >= '1991-05-01'", [
+        turmaA,
+      ]);
+      await db.query("update horarios set vigente_ate=null where turma_id=$1", [turmaA]);
+    }
+  });
   it("lista vazia de turmas recusa também os catálogos da escola", async () => {
     const recursos: EscopoBi["recursos"] = ["justificativas", "liberadores", "feriados"];
     const aberta = await criar({ recursos });

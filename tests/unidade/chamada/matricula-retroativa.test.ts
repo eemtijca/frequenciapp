@@ -16,7 +16,24 @@ const d = vi.hoisted(() => ({
   processarFila: vi.fn(),
 }));
 const tx = vi.hoisted(() => ({
-  turma: { findUnique: async () => ({ id: turmaId, criadoEm: new Date("2026-01-01T12:00:00Z") }) },
+  turma: {
+    findUnique: async () => ({
+      id: turmaId,
+      criadoEm: new Date("2026-01-01T12:00:00Z"),
+      horarios: [
+        {
+          id: aulaId,
+          ordem: 1,
+          inicio: "07:00",
+          fim: "08:00",
+          diasSemana: [1, 2, 3, 4, 5],
+          ativo: true,
+          disciplinas: null,
+        },
+      ],
+    }),
+  },
+  justificativa: { findMany: async () => [] },
   frequencia: {
     findUnique: d.encontrar,
     create: d.criar,
@@ -34,24 +51,8 @@ vi.mock("@/infra/ambiente", () => ({ ambiente: { fuso: "America/Fortaleza" } }))
 vi.mock("@/infra/banco", () => ({
   banco: () => ({
     frequencia: tx.frequencia,
-    turma: {
-      findUnique: async () => ({
-        id: turmaId,
-        criadoEm: new Date("2026-01-01T12:00:00Z"),
-        horarios: [
-          {
-            id: aulaId,
-            ordem: 1,
-            inicio: "07:00",
-            fim: "08:00",
-            diasSemana: [1, 2, 3, 4, 5],
-            ativo: true,
-            disciplinas: null,
-          },
-        ],
-      }),
-    },
-    justificativa: { findMany: async () => [] },
+    turma: tx.turma,
+    justificativa: tx.justificativa,
   }),
 }));
 vi.mock("@/infra/transacoes", () => ({ comTransacao: (f: (t: typeof tx) => unknown) => f(tx) }));

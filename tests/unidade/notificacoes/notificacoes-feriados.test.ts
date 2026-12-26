@@ -98,7 +98,14 @@ describe("agenda em feriados", () => {
             ],
           },
         },
-        horarios: { some: { ativo: true, diasSemana: { has: 1 } } },
+        horarios: {
+          some: {
+            ativo: true,
+            diasSemana: { has: 1 },
+            vigenteDesde: { lte: new Date("2026-10-12T12:00:00Z") },
+            OR: [{ vigenteAte: null }, { vigenteAte: { gt: new Date("2026-10-12T12:00:00Z") } }],
+          },
+        },
         frequencias: { none: { dia: new Date("2026-10-12T12:00:00Z") } },
       },
     });

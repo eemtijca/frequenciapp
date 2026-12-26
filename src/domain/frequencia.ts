@@ -229,6 +229,9 @@ export interface Horario {
   diasSemana: number[];
   disciplinas?: Record<string, string>;
   ativo: boolean;
+  /** Intervalo de vigência, com início inclusivo e fim exclusivo. */
+  vigenteDesde?: string;
+  vigenteAte?: string;
 }
 
 /** Turma de uma série, com rótulo composto e aulas configuradas. */
@@ -303,6 +306,8 @@ export interface Configuracoes {
   saidaAntecipada: boolean;
   /** Mostra a área de provas específicas na navegação. O padrão é ocultar. */
   provasNaNavegacao: boolean;
+  /** Libera à coordenação o rascunho do gerador. Só a administração publica. */
+  geradorParaCoordenacao: boolean;
   origemNaChamada: boolean;
   origemNaChamadaSerieIds: string[];
   origemNaChamadaTurmaIds: string[];
@@ -323,6 +328,7 @@ export const CONFIGURACOES_PADRAO: Configuracoes = {
   frequenciaPorAula: false,
   saidaAntecipada: true,
   provasNaNavegacao: false,
+  geradorParaCoordenacao: false,
   origemNaChamada: false,
   origemNaChamadaSerieIds: [],
   origemNaChamadaTurmaIds: [],
@@ -458,11 +464,22 @@ export function diaDaSemanaIso(dia: string): number {
   return domingoZero === 0 ? 7 : domingoZero;
 }
 
+/** Grades anteriores à primeira publicação não têm limite inicial. */
+export function horarioVigente(horario: Horario, dia: string): boolean {
+  return (
+    (!horario.vigenteDesde || horario.vigenteDesde <= dia) &&
+    (!horario.vigenteAte || dia < horario.vigenteAte)
+  );
+}
+
 /** Aulas ativas de uma turma que acontecem no dia da semana informado. */
 export function horariosDoDia(horarios: Horario[], dia: string): Horario[] {
   const diaSemana = diaDaSemanaIso(dia);
   return horarios
-    .filter((horario) => horario.ativo && horario.diasSemana.includes(diaSemana))
+    .filter(
+      (horario) =>
+        horario.ativo && horarioVigente(horario, dia) && horario.diasSemana.includes(diaSemana),
+    )
     .slice()
     .sort((a, b) => a.ordem - b.ordem);
 }
@@ -476,7 +493,7 @@ export function horariosDaChamada(
   const previstos = horariosDoDia(horarios, dia);
   if (previstos.length > 0 || !sabadoLetivo || diaDaSemanaIso(dia) !== 6) return previstos;
   return horarios
-    .filter((horario) => horario.ativo)
+    .filter((horario) => horario.ativo && horarioVigente(horario, dia))
     .slice()
     .sort((a, b) => a.ordem - b.ordem);
 }

@@ -317,13 +317,15 @@ model Horario {
   fim          String          @db.VarChar(5)
   diasSemana   Int[]           @map("dias_semana")
   disciplinas  Json            @default("{}")
+  vigenteDesde DateTime        @default("0001-01-01T00:00:00.000Z") @map("vigente_desde") @db.Date
+  vigenteAte   DateTime?       @map("vigente_ate") @db.Date
   ativo        Boolean         @default(true)
   criadoEm     DateTime        @default(now()) @map("criado_em") @db.Timestamptz
   turma        Turma           @relation(fields: [turmaId], references: [id], onDelete: Cascade)
   faltas       Falta[]
   aulasChamada AulaDaChamada[]
 
-  @@unique([turmaId, ordem])
+  @@unique([turmaId, ordem, vigenteDesde])
   @@index([turmaId])
   @@map("horarios")
 }
@@ -573,6 +575,7 @@ model Configuracao {
   frequenciaPorAula             Boolean                   @default(false) @map("frequencia_por_aula")
   saidaAntecipada               Boolean                   @default(true) @map("saida_antecipada")
   provasNaNavegacao             Boolean                   @default(false) @map("provas_na_navegacao")
+  geradorParaCoordenacao        Boolean                   @default(false) @map("gerador_para_coordenacao")
   origemNaChamada               Boolean                   @default(false) @map("origem_na_chamada")
   infrequenciaAtencaoPercentual Int                       @default(10) @map("infrequencia_atencao_percentual")
   infrequenciaCriticaPercentual Int                       @default(20) @map("infrequencia_critica_percentual")
@@ -584,6 +587,18 @@ model Configuracao {
   atualizadoPor                 Usuario?                  @relation("ConfiguracaoAtualizadaPor", fields: [atualizadoPorId], references: [id], onDelete: SetNull)
 
   @@map("configuracoes")
+}
+
+// Rascunho compartilhado da escola. A revisão também muda ao publicar.
+model PlanejamentoSemanal {
+  id                String    @id @default("principal")
+  revisao           Int
+  plano             Json
+  revisaoPublicada  Int?      @map("revisao_publicada")
+  inicioPublicado   DateTime? @map("inicio_publicado") @db.Date
+  atualizadoEm      DateTime  @updatedAt @map("atualizado_em") @db.Timestamptz
+
+  @@map("planejamentos_semanais")
 }
 
 // Ordem das turmas no almoço de um dia da semana (1 é segunda, 6 é sábado), com

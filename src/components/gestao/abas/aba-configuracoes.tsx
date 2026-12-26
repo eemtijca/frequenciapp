@@ -339,7 +339,7 @@ function ConteudoConfiguracoes({
   const anterior = baseCarregada;
 
   function alternar(
-    chave: "frequenciaPorAula" | "saidaAntecipada" | "provasNaNavegacao",
+    chave: "frequenciaPorAula" | "saidaAntecipada" | "provasNaNavegacao" | "geradorParaCoordenacao",
     valor: boolean,
   ) {
     mutarConfiguracoes({ [chave]: valor });
@@ -565,6 +565,13 @@ function ConteudoConfiguracoes({
           configuracoesAtuais.provasNaNavegacao ? "provas ligadas" : "provas desligadas",
         );
       }
+      if (configuracoesBase.geradorParaCoordenacao !== configuracoesAtuais.geradorParaCoordenacao) {
+        mudancas.push(
+          configuracoesAtuais.geradorParaCoordenacao
+            ? "gerador liberado para a coordenação"
+            : "gerador restrito à administração",
+        );
+      }
       if (configuracoesBase.origemNaChamada !== configuracoesAtuais.origemNaChamada) {
         mudancas.push(configuracoesAtuais.origemNaChamada ? "origem ligada" : "origem desligada");
       }
@@ -748,6 +755,17 @@ function ConteudoConfiguracoes({
           checked={atual.configuracoes.provasNaNavegacao}
           disabled={salvando}
           onChange={(valor) => alternar("provasNaNavegacao", valor)}
+        />
+      </Box>
+
+      <Box>
+        <Interruptor
+          id="config-gerador-horarios"
+          rotulo="Gerador de horários para a coordenação"
+          descricao="Permite criar, revisar e exportar a grade no menu Mais. A publicação cabe à administração."
+          checked={atual.configuracoes.geradorParaCoordenacao}
+          disabled={salvando}
+          onChange={(valor) => alternar("geradorParaCoordenacao", valor)}
         />
       </Box>
 

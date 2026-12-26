@@ -1,4 +1,5 @@
 // Disciplinas nas cópias JSON: inclusão, mesclagem segura e compatibilidade antiga.
+import { planoInicial, type PlanoSemanal } from "@/domain/gerador-horarios/plano";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const dados = vi.hoisted(() => {
@@ -22,6 +23,10 @@ const repositorio = vi.hoisted(() => ({
   feriado: { findMany: vi.fn(() => []) },
   serie: { findMany: vi.fn(() => [dados.serie]) },
   turma: { findMany: vi.fn(() => [dados.turma]) },
+  planejamentoSemanal: {
+    findUnique: vi.fn<() => Promise<{ plano: PlanoSemanal } | null>>().mockResolvedValue(null),
+    create: vi.fn(),
+  },
   horario: {
     findMany: vi.fn(() => dados.horarios),
     createMany: vi.fn(({ data }: { data: typeof dados.horarios }) => {
@@ -77,6 +82,71 @@ beforeEach(() => {
 });
 
 describe("horários nas cópias de segurança", () => {
+  it("restaura o plano apenas se não houver outro rascunho na escola", async () => {
+    const plano = planoInicial();
+    const comPlano = { ...copia(), planejamentoSemanal: plano };
+    await expect(importarCopia(admin, comPlano)).resolves.toMatchObject({
+      adicionadas: 1,
+      conflitos: 0,
+    });
+    expect(repositorio.planejamentoSemanal.create).toHaveBeenCalledWith({
+      data: { plano, revisao: 1 },
+    });
+    repositorio.planejamentoSemanal.findUnique.mockResolvedValueOnce({ plano });
+    expect((await exportarCopia(admin)).planejamentoSemanal).toEqual(plano);
+    repositorio.planejamentoSemanal.findUnique.mockResolvedValueOnce({
+      plano: { ...plano, dias: [3] },
+    });
+    await expect(importarCopia(admin, comPlano)).resolves.toMatchObject({
+      adicionadas: 0,
+      conflitos: 1,
+    });
+    expect(repositorio.planejamentoSemanal.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("recusa períodos sobrepostos sem renumerar nem substituir a grade vigente", async () => {
+    const comVersoes = copia();
+    comVersoes.horarios.push({
+      ...dados.horario,
+      id: crypto.randomUUID(),
+      vigenteDesde: "2027-02-01",
+    });
+    await expect(importarCopia(admin, comVersoes)).resolves.toMatchObject({
+      conflitos: 1,
+      adicionadas: 0,
+    });
+    expect(repositorio.horario.createMany).not.toHaveBeenCalled();
+  });
+
+  it("registra conflito sem tentar duplicar a ordem da mesma vigência com outro identificador", async () => {
+    const repetida = copia();
+    repetida.horarios = [{ ...dados.horario, id: crypto.randomUUID() }];
+    await expect(importarCopia(admin, repetida)).resolves.toMatchObject({
+      conflitos: 1,
+      adicionadas: 0,
+    });
+    expect(repositorio.horario.createMany).not.toHaveBeenCalled();
+  });
+
+  it("restaura uma transição com a mesma ordem em vigências consecutivas", async () => {
+    dados.horarios = [];
+    const comVersoes = copia();
+    comVersoes.horarios = [
+      { ...dados.horario, vigenteAte: "2027-02-01" },
+      { ...dados.horario, id: crypto.randomUUID(), vigenteDesde: "2027-02-01" },
+    ];
+    await expect(importarCopia(admin, comVersoes)).resolves.toMatchObject({
+      adicionadas: 2,
+      conflitos: 0,
+    });
+    expect(repositorio.horario.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({ vigenteAte: new Date("2027-02-01T12:00:00Z") }),
+        expect.objectContaining({ vigenteDesde: new Date("2027-02-01T12:00:00Z") }),
+      ],
+    });
+  });
+
   it("exporta nomes por dia junto dos mesmos identificadores e horários", async () => {
     const exportada = await exportarCopia(admin);
     expect(exportada.horarios).toEqual([dados.horario]);

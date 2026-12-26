@@ -6,7 +6,7 @@ import { ambiente } from "@/infra/ambiente";
 import { auditar } from "@/infra/auditoria";
 import { ErroHttp } from "@/infra/erros";
 import { registrarIntencaoEscolar } from "@/application/outbox-escolar";
-import { disciplinasDoHorario } from "@/domain/horarios-semanais";
+import { paraHorario } from "@/application/horario-do-banco";
 import { diaLocal, horariosDaChamada } from "@/domain/frequencia";
 import type { JustificativaAntecipada } from "@/domain/justificativas-antecipadas";
 export async function listarJustificativasAntecipadas(
@@ -78,14 +78,7 @@ export async function aplicarJustificativaEmChamadasSalvas(
     tratadas.add(dia);
     const aulas = chamada.aulas.length
       ? chamada.aulas.map((a) => a.horarioId)
-      : horariosDaChamada(
-          chamada.turma.horarios.map((h) => ({
-            ...h,
-            disciplinas: disciplinasDoHorario(h.disciplinas),
-          })),
-          dia,
-          true,
-        ).map((h) => h.id);
+      : horariosDaChamada(chamada.turma.horarios.map(paraHorario), dia, true).map((h) => h.id);
     if (!aulas.length)
       throw new ErroHttp(
         "A chamada salva está sem aulas de referência. Confira a grade antes de justificar.",

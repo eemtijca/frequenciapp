@@ -54,6 +54,7 @@ import {
   diasDoMes,
   exibirOrigemNaChamada,
   horaNoFuso,
+  horarioVigente,
   horariosDaChamada,
   JUSTIFICATIVA_OUTROS,
   nomeNaChamada,
@@ -570,7 +571,8 @@ export default function VistaFrequencia({
     leituraConfirmada && revisaoSalva === 0
       ? bloqueioDoPeriodo(configuracoes.periodosLetivos, dia)
       : null;
-  const temAulasAtivas = turma?.horarios.some((aula) => aula.ativo) ?? false;
+  const temAulasAtivas =
+    turma?.horarios.some((aula) => aula.ativo && horarioVigente(aula, dia)) ?? false;
   // Todo sábado começa bloqueado, mesmo com aula na grade: só o botão libera.
   // Uma chamada já salva ou um rascunho recuperado mantêm a liberação.
   const sabadoLiberado =

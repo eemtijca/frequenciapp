@@ -2,6 +2,7 @@
 // pronto para o PDF e hash do conteúdo, sem gravar nada.
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { paraHorario, type LinhaHorario } from "@/application/horario-do-banco";
 import { ambiente } from "@/infra/ambiente";
 import { banco } from "@/infra/banco";
 import { ErroHttp } from "@/infra/erros";
@@ -15,7 +16,6 @@ import {
   rotuloDeTurma,
   type Aluno,
   type Frequencia,
-  type Horario,
   type Turma,
 } from "@/domain/frequencia";
 import {
@@ -30,22 +30,12 @@ export const OPCOES_TRANSACAO_RETRATO = {
   timeout: 30_000,
 } as const;
 
-interface HorarioBanco {
-  id: string;
-  turmaId: string;
-  ordem: number;
-  inicio: string;
-  fim: string;
-  diasSemana: number[];
-  ativo: boolean;
-}
-
 interface TurmaBanco {
   id: string;
   serieId: string;
   nome: string;
   serie: { nome: string };
-  horarios: HorarioBanco[];
+  horarios: LinhaHorario[];
 }
 
 interface AlunoBanco {
@@ -106,18 +96,6 @@ const esquemaEntrada = z
     }
   });
 
-function horarioDoBanco(horario: HorarioBanco): Horario {
-  return {
-    id: horario.id,
-    turmaId: horario.turmaId,
-    ordem: horario.ordem,
-    inicio: horario.inicio,
-    fim: horario.fim,
-    diasSemana: horario.diasSemana,
-    ativo: horario.ativo,
-  };
-}
-
 function turmaDoBanco(turma: TurmaBanco): Turma {
   return {
     id: turma.id,
@@ -125,7 +103,7 @@ function turmaDoBanco(turma: TurmaBanco): Turma {
     nome: turma.nome,
     rotulo: rotuloDeTurma(turma.serie.nome, turma.nome),
     serieNome: turma.serie.nome,
-    horarios: turma.horarios.map(horarioDoBanco),
+    horarios: turma.horarios.map(paraHorario),
   };
 }
 

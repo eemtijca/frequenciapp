@@ -84,6 +84,7 @@ const executarTransacao = vi.hoisted(() =>
   }),
 );
 
+vi.mock("@/infra/ambiente", () => ({ ambiente: { fuso: "America/Fortaleza" } }));
 vi.mock("@/infra/banco", () => ({
   banco: () => ({ $transaction: executarTransacao }),
   transacaoCorrente: () => undefined,
@@ -143,7 +144,11 @@ describe("cópia atômica da grade", () => {
       isolationLevel: "Serializable",
     });
     expect(transacao.horario.findMany).toHaveBeenCalledWith({
-      where: { turmaId: dados.origemId },
+      where: {
+        turmaId: dados.origemId,
+        vigenteDesde: { lte: expect.any(Date) },
+        OR: [{ vigenteAte: null }, { vigenteAte: { gt: expect.any(Date) } }],
+      },
       orderBy: { ordem: "asc" },
     });
   });

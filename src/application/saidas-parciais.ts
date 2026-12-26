@@ -4,7 +4,7 @@ import { z } from "zod";
 import { ORDEM_BASE_CHAMADA } from "@/domain/base-chamada";
 import type { Prisma } from "../../generated/prisma/client";
 import { ehDomingo, horariosDaChamada, rotuloMomento } from "@/domain/frequencia";
-import { disciplinasDoHorario } from "@/domain/horarios-semanais";
+import { paraHorario } from "@/application/horario-do-banco";
 import type { FrequenciaDaSaida } from "@/domain/frequencia-personalizada";
 import { aulasConcluidasNaSaida } from "@/domain/saida-parcial";
 import type { Identidade } from "@/domain/usuarios";
@@ -56,14 +56,7 @@ export async function consultarSaidasParciais(
       ? referencia.data.aulas
       : chamada?.aulas.length
         ? chamada.aulas.map((aula) => aula.horario)
-        : horariosDaChamada(
-            turma.horarios.map((horario) => ({
-              ...horario,
-              disciplinas: disciplinasDoHorario(horario.disciplinas),
-            })),
-            dia,
-            Boolean(chamada),
-          );
+        : horariosDaChamada(turma.horarios.map(paraHorario), dia, Boolean(chamada));
     const ausentes =
       chamada?.faltas.filter((f) => f.alunoId === saida.alunoId).map((f) => f.horarioId) ?? [];
     const concluidas =

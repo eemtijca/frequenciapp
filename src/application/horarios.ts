@@ -5,8 +5,16 @@ import { banco } from "@/infra/banco";
 import { comTransacao } from "@/infra/transacoes";
 import { auditar } from "@/infra/auditoria";
 import { ErroHttp } from "@/infra/erros";
-import { ehHoraValida, rotuloDeTurma, type Horario } from "@/domain/frequencia";
-import { disciplinasDoHorario, mesclarDisciplinas } from "@/domain/horarios-semanais";
+import { ambiente } from "@/infra/ambiente";
+import {
+  diaLocal,
+  horarioVigente,
+  ehHoraValida,
+  rotuloDeTurma,
+  type Horario,
+} from "@/domain/frequencia";
+import { paraHorario, vigenciaNaData } from "@/application/horario-do-banco";
+import { mesclarDisciplinas } from "@/domain/horarios-semanais";
 import {
   disciplinasCorrespondemAosDias,
   esquemaDisciplinas,
@@ -68,30 +76,6 @@ export const esquemaCopiarHorarios = z
     path: ["turmaDestinoId"],
   });
 
-interface LinhaHorario {
-  id: string;
-  turmaId: string;
-  ordem: number;
-  inicio: string;
-  fim: string;
-  diasSemana: number[];
-  disciplinas?: unknown;
-  ativo: boolean;
-}
-
-function paraHorario(linha: LinhaHorario): Horario {
-  return {
-    id: linha.id,
-    turmaId: linha.turmaId,
-    ordem: linha.ordem,
-    inicio: linha.inicio,
-    fim: linha.fim,
-    diasSemana: linha.diasSemana,
-    disciplinas: disciplinasDoHorario(linha.disciplinas),
-    ativo: linha.ativo,
-  };
-}
-
 async function rotuloDaTurma(turmaId: string): Promise<string> {
   const turma = await banco().turma.findUnique({
     where: { id: turmaId },
@@ -100,10 +84,33 @@ async function rotuloDaTurma(turmaId: string): Promise<string> {
   return turma ? rotuloDeTurma(turma.serie.nome, turma.nome) : turmaId;
 }
 
+function hoje() {
+  return diaLocal(new Date(), ambiente.fuso);
+}
+
+// Uma aula incluída manualmente acompanha os limites da grade atual, mesmo
+// se a última aula dela já foi excluída ou a próxima versão está agendada.
+async function limitesDaGrade(tx: Prisma.TransactionClient, turmaId: string, data: Date) {
+  const versoes = await tx.horario.findMany({
+    where: { turmaId },
+    select: { vigenteDesde: true, vigenteAte: true },
+  });
+  let vigenteDesde: Date | undefined;
+  let vigenteAte: Date | undefined;
+  for (const versao of versoes) {
+    for (const limite of [versao.vigenteDesde, versao.vigenteAte]) {
+      if (!limite) continue;
+      if (limite <= data && (!vigenteDesde || limite > vigenteDesde)) vigenteDesde = limite;
+      if (limite > data && (!vigenteAte || limite < vigenteAte)) vigenteAte = limite;
+    }
+  }
+  return { vigenteDesde, vigenteAte };
+}
+
 /** Aulas de uma turma, na ordem de exibição. */
 export async function listarHorariosDaTurma(turmaId: string): Promise<Horario[]> {
   const linhas = await banco().horario.findMany({
-    where: { turmaId },
+    where: { turmaId, ...vigenciaNaData(new Date(`${hoje()}T12:00:00Z`)) },
     orderBy: { ordem: "asc" },
   });
   return linhas.map(paraHorario);
@@ -127,15 +134,20 @@ export async function copiarHorarios(admin: { id: string }, entrada: unknown): P
     const destino = turmas.find((turma) => turma.id === turmaDestinoId);
     if (!destino) throw new ErroHttp("Turma de destino não encontrada.", 404);
 
+    const data = new Date(`${hoje()}T12:00:00Z`);
     const aulas = await tx.horario.findMany({
-      where: { turmaId: turmaOrigemId },
+      where: { turmaId: turmaOrigemId, ...vigenciaNaData(data) },
       orderBy: { ordem: "asc" },
     });
     if (aulas.length === 0) {
       throw new ErroHttp("A turma de origem não tem aulas para copiar.", 400);
     }
     const conflito = await tx.horario.findFirst({
-      where: { turmaId: turmaDestinoId, ordem: { in: aulas.map((aula) => aula.ordem) } },
+      where: {
+        turmaId: turmaDestinoId,
+        ...vigenciaNaData(data),
+        ordem: { in: aulas.map((aula) => aula.ordem) },
+      },
       select: { ordem: true },
       orderBy: { ordem: "asc" },
     });
@@ -146,9 +158,11 @@ export async function copiarHorarios(admin: { id: string }, entrada: unknown): P
       );
     }
 
+    const limites = await limitesDaGrade(tx, turmaDestinoId, data);
     const copiadas = await tx.horario.createManyAndReturn({
       data: aulas.map((aula) => ({
         turmaId: turmaDestinoId,
+        ...limites,
         ordem: aula.ordem,
         inicio: aula.inicio,
         fim: aula.fim,
@@ -181,15 +195,16 @@ export async function criarHorario(admin: { id: string }, entrada: unknown): Pro
   }
   const turma = await banco().turma.findUnique({ where: { id: dados.data.turmaId } });
   if (!turma) throw new ErroHttp("Turma não encontrada.", 404);
-  const repetida = await banco().horario.findFirst({
-    where: { turmaId: dados.data.turmaId, ordem: dados.data.ordem },
-  });
-  if (repetida) throw new ErroHttp("Já existe uma aula com esta ordem nesta turma.", 409);
-
   const linha = await comTransacao(async (tx) => {
+    const data = new Date(`${hoje()}T12:00:00Z`);
+    const repetida = await tx.horario.findFirst({
+      where: { turmaId: dados.data.turmaId, ordem: dados.data.ordem, ...vigenciaNaData(data) },
+    });
+    if (repetida) throw new ErroHttp("Já existe uma aula com esta ordem nesta turma.", 409);
     const criada = await tx.horario.create({
       data: {
         turmaId: dados.data.turmaId,
+        ...(await limitesDaGrade(tx, dados.data.turmaId, data)),
         ordem: dados.data.ordem,
         inicio: dados.data.inicio,
         fim: dados.data.fim,
@@ -222,6 +237,10 @@ export async function atualizarHorario(
   const linha = await comTransacao(async (tx) => {
     const existente = await tx.horario.findUnique({ where: { id } });
     if (!existente) throw new ErroHttp("Aula não encontrada.", 404);
+    const dia = hoje();
+    if (!horarioVigente(paraHorario(existente), dia)) {
+      throw new ErroHttp("Essa aula pertence a outra versão da grade. Atualize a turma.", 409);
+    }
     const inicio = dados.data.inicio ?? existente.inicio;
     const fim = dados.data.fim ?? existente.fim;
     if (inicio >= fim) {
@@ -229,7 +248,11 @@ export async function atualizarHorario(
     }
     if (dados.data.ordem !== undefined && dados.data.ordem !== existente.ordem) {
       const repetida = await tx.horario.findFirst({
-        where: { turmaId: existente.turmaId, ordem: dados.data.ordem },
+        where: {
+          turmaId: existente.turmaId,
+          ordem: dados.data.ordem,
+          ...vigenciaNaData(new Date(`${dia}T12:00:00Z`)),
+        },
       });
       if (repetida) throw new ErroHttp("Já existe uma aula com esta ordem nesta turma.", 409);
     }
@@ -278,6 +301,10 @@ export async function removerHorario(admin: { id: string }, id: string): Promise
       include: { _count: { select: { faltas: true, aulasChamada: true } } },
     });
     if (!existente) throw new ErroHttp("Aula não encontrada.", 404);
+    const dia = hoje();
+    if (!horarioVigente(paraHorario(existente), dia)) {
+      throw new ErroHttp("Essa aula pertence a outra versão da grade. Atualize a turma.", 409);
+    }
     if (existente._count.faltas > 0) {
       throw new ErroHttp(
         "Esta aula já tem faltas registradas e não pode ser excluída. Desative-a para retirá-la das próximas chamadas.",

@@ -17,6 +17,7 @@ const repositorio = vi.hoisted(() => ({
   feriado: { findMany: vi.fn(() => []) },
   serie: { findMany: vi.fn(() => []) },
   turma: { findMany: vi.fn(() => []) },
+  planejamentoSemanal: { findUnique: async () => null },
   horario: { findMany: vi.fn(() => []) },
   aluno: { findMany: vi.fn(() => []) },
   usuario: { findMany: vi.fn(() => []) },

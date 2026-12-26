@@ -7,7 +7,8 @@ import { comTransacao } from "@/infra/transacoes";
 import { auditar } from "@/infra/auditoria";
 import { ErroHttp } from "@/infra/erros";
 import {
-  diaDaSemanaIso,
+  horariosDaChamada,
+  type Horario,
   ehDiaValido,
   ehMomentoValido,
   ordenarPorRotulo,
@@ -19,6 +20,8 @@ import {
   esquemaPeriodoLetivo,
   travarCalendario,
 } from "@/application/calendario-letivo";
+import { paraHorario } from "@/application/horario-do-banco";
+import { esquemaPlanoSemanal } from "@/application/esquema-planejamento";
 import { disciplinasDoHorario } from "@/domain/horarios-semanais";
 import {
   disciplinasCorrespondemAosDias,
@@ -134,6 +137,7 @@ const esquemaCopia = z.object({
   turmas: z
     .array(z.object({ id: uuid, serieId: uuid, nome: z.string().trim().min(1).max(40) }))
     .max(5000),
+  planejamentoSemanal: esquemaPlanoSemanal.optional(),
   horarios: z
     .array(
       z
@@ -146,7 +150,13 @@ const esquemaCopia = z.object({
           diasSemana: z.array(z.number().int().min(1).max(7)).max(7),
           ativo: z.boolean(),
           disciplinas: esquemaDisciplinas.optional(),
+          vigenteDesde: dia.optional(),
+          vigenteAte: dia.optional(),
         })
+        .refine(
+          (horario) =>
+            !horario.vigenteAte || (horario.vigenteDesde ?? "0001-01-01") < horario.vigenteAte,
+        )
         .refine((horario) =>
           disciplinasCorrespondemAosDias(horario.disciplinas, horario.diasSemana),
         ),
@@ -307,6 +317,7 @@ const esquemaCopia = z.object({
       saidaAntecipada: z.boolean(),
       // Ausente em cópias anteriores; a importação mantém o valor vigente.
       provasNaNavegacao: z.boolean().optional(),
+      geradorParaCoordenacao: z.boolean().optional(),
       barraInferior: z.record(z.string(), z.array(z.string())).optional(),
       origemNaChamada: z.boolean().optional(),
       origemNaChamadaSerieIds: z.array(z.uuid()).optional(),
@@ -378,12 +389,40 @@ function faltasIguais(
   return ordemAtual.every((valor, indice) => valor === ordemNova[indice]);
 }
 
+// Uma cópia posterior pode encerrar a grade que segue aberta no destino.
+// Sem sobrescrever esse intervalo, inserir só a nova versão duplicaria a chamada.
+function gradesSobrepostas(aulas: Horario[]): Set<string> {
+  const conflitos = new Set<string>();
+  const versoes = new Map<string, Map<string, string>>();
+  const ordens = new Set<string>();
+  for (const aula of aulas) {
+    const periodos = versoes.get(aula.turmaId) ?? new Map<string, string>();
+    const inicio = aula.vigenteDesde ?? "0001-01-01";
+    const fim = aula.vigenteAte ?? "9999-12-31";
+    const chave = `${aula.turmaId}/${inicio}/${aula.ordem}`;
+    if (ordens.has(chave)) conflitos.add(aula.turmaId);
+    ordens.add(chave);
+    if (periodos.has(inicio) && periodos.get(inicio) !== fim) conflitos.add(aula.turmaId);
+    periodos.set(inicio, fim);
+    versoes.set(aula.turmaId, periodos);
+  }
+  for (const [turmaId, periodos] of versoes) {
+    let ultimoFim = "";
+    for (const [inicio, fim] of [...periodos].sort()) {
+      if (inicio < ultimoFim) conflitos.add(turmaId);
+      ultimoFim = fim;
+    }
+  }
+  return conflitos;
+}
+
 /** Monta a cópia completa do cadastro e dos registros de frequência, saída e entrada. */
 export async function exportarCopia(admin: { id: string }): Promise<CopiaFrequenciapp> {
   const [
     series,
     turmas,
     horarios,
+    planejamento,
     alunos,
     frequencias,
     frequenciasParciais,
@@ -413,9 +452,12 @@ export async function exportarCopia(admin: { id: string }): Promise<CopiaFrequen
         fim: true,
         diasSemana: true,
         disciplinas: true,
+        vigenteDesde: true,
+        vigenteAte: true,
         ativo: true,
       },
     }),
+    banco().planejamentoSemanal.findUnique({ where: { id: "principal" }, select: { plano: true } }),
     banco().aluno.findMany({
       orderBy: [{ turmaId: "asc" }, { ordem: "asc" }],
       select: {
@@ -544,10 +586,8 @@ export async function exportarCopia(admin: { id: string }): Promise<CopiaFrequen
     exportadoEm: new Date().toISOString(),
     series,
     turmas,
-    horarios: horarios.map((horario) => ({
-      ...horario,
-      disciplinas: disciplinasDoHorario(horario.disciplinas),
-    })),
+    horarios: horarios.map(paraHorario),
+    ...(planejamento ? { planejamentoSemanal: esquemaPlanoSemanal.parse(planejamento.plano) } : {}),
     alunos: alunos.map((aluno) => ({
       ...aluno,
       desistenteEm: aluno.desistenteEm?.toISOString().slice(0, 10) ?? null,
@@ -833,6 +873,20 @@ async function mesclarCopia(
       ).map((turma) => turma.id),
     );
 
+    // Recupera o rascunho sem conceder acesso à coordenação nem publicar a grade.
+    if (copia.planejamentoSemanal) {
+      const plano = copia.planejamentoSemanal;
+      const existente = await tx.planejamentoSemanal.findUnique({ where: { id: "principal" } });
+      if (existente) {
+        if (JSON.stringify(esquemaPlanoSemanal.parse(existente.plano)) === JSON.stringify(plano))
+          resultado.identicas++;
+        else resultado.conflitos++;
+      } else if (plano.cargas.every((carga) => idsTurmas.has(carga.turmaId))) {
+        await tx.planejamentoSemanal.create({ data: { plano, revisao: 1 } });
+        resultado.adicionadas++;
+      } else resultado.conflitos++;
+    }
+
     // Ordem do almoço por dia: um dia vazio recebe a ordem da cópia; um dia já definido
     // só é comparado, sem sobrescrever.
     const ordemDaCopia = copia.ordemAlmoco ?? [];
@@ -868,7 +922,12 @@ async function mesclarCopia(
     const horariosAtuais = new Map(
       (
         await tx.horario.findMany({
-          where: { id: { in: copia.horarios.map((horario) => horario.id) } },
+          where: {
+            OR: [
+              { turmaId: { in: [...idsTurmas] } },
+              { id: { in: copia.horarios.map((horario) => horario.id) } },
+            ],
+          },
           select: {
             id: true,
             turmaId: true,
@@ -877,18 +936,26 @@ async function mesclarCopia(
             fim: true,
             diasSemana: true,
             disciplinas: true,
+            vigenteDesde: true,
+            vigenteAte: true,
             ativo: true,
           },
         })
-      ).map((horario) => [horario.id, horario]),
+      ).map((horario) => [horario.id, paraHorario(horario)]),
     );
-    const horariosNovos = copia.horarios.filter(
+    const candidatos = copia.horarios.filter(
       (horario) => !horariosAtuais.has(horario.id) && idsTurmas.has(horario.turmaId),
     );
+    const conflitosDeGrade = gradesSobrepostas([...horariosAtuais.values(), ...candidatos]);
+    const horariosNovos = candidatos.filter((item) => !conflitosDeGrade.has(item.turmaId));
     if (horariosNovos.length > 0)
       await tx.horario.createMany({
         data: horariosNovos.map((horario) => ({
           ...horario,
+          vigenteDesde: horario.vigenteDesde
+            ? new Date(`${horario.vigenteDesde}T12:00:00Z`)
+            : undefined,
+          vigenteAte: horario.vigenteAte ? new Date(`${horario.vigenteAte}T12:00:00Z`) : undefined,
           disciplinas: disciplinasDoHorario(horario.disciplinas),
         })),
       });
@@ -901,13 +968,16 @@ async function mesclarCopia(
           atual.inicio === horario.inicio &&
           atual.fim === horario.fim &&
           atual.ativo === horario.ativo &&
+          atual.vigenteDesde === horario.vigenteDesde &&
+          atual.vigenteAte === horario.vigenteAte &&
           [...atual.diasSemana].sort().join(",") === [...horario.diasSemana].sort().join(",") &&
           (horario.disciplinas === undefined ||
             JSON.stringify(Object.entries(disciplinasDoHorario(atual.disciplinas)).sort()) ===
               JSON.stringify(Object.entries(disciplinasDoHorario(horario.disciplinas)).sort()));
         if (igual) resultado.identicas += 1;
         else resultado.conflitos += 1;
-      } else if (idsTurmas.has(horario.turmaId)) resultado.adicionadas += 1;
+      } else if (idsTurmas.has(horario.turmaId) && !conflitosDeGrade.has(horario.turmaId))
+        resultado.adicionadas += 1;
       else resultado.conflitos += 1;
     }
     const idsHorarios = new Set(
@@ -1056,16 +1126,10 @@ async function mesclarCopia(
       }
       // Sem retrato na cópia, ele é deduzido como na migração: aulas com falta
       // registrada mais a grade do dia. Sábado sem grade usa as aulas ativas.
-      const diaSemana = diaDaSemanaIso(frequencia.dia);
       const daTurma = copia.horarios.filter((horario) => horario.turmaId === frequencia.turmaId);
-      const previstas = daTurma.filter(
-        (horario) => horario.ativo && horario.diasSemana.includes(diaSemana),
+      const retratoDeduzido = horariosDaChamada(daTurma, frequencia.dia, true).map(
+        (horario) => horario.id,
       );
-      const retratoDeduzido = (
-        previstas.length === 0 && diaSemana === 6
-          ? daTurma.filter((horario) => horario.ativo)
-          : previstas
-      ).map((horario) => horario.id);
       const aulas = new Set(
         (frequencia.aulas ?? retratoDeduzido).concat(
           frequencia.faltas.map((falta) => falta.horarioId),

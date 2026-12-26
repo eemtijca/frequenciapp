@@ -1649,11 +1649,134 @@
         }
       }
     },
+    "/api/gerador-horarios": {
+      "get": {
+        "operationId": "lerPlanejamentoSemanal",
+        "summary": "Consultar o planejamento semanal",
+        "description": "Administração ou coordenação com acesso liberado. A primeira leitura traz uma semana inicial sem gravá-la.",
+        "tags": ["horarios"],
+        "responses": {
+          "200": {
+            "description": "Rascunho e revisão atual, com zero na primeira leitura.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RascunhoSemanal"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Erro401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erro403"
+          },
+          "503": {
+            "$ref": "#/components/responses/Erro503"
+          }
+        }
+      },
+      "put": {
+        "operationId": "salvarPlanejamentoSemanal",
+        "summary": "Salvar o rascunho semanal",
+        "description": "Administração ou coordenação com acesso liberado. Envie a revisão lida e o plano completo, com até 1.500.000 bytes. Um conflito de versão exige nova leitura.",
+        "tags": ["horarios"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GravarPlanejamento"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rascunho com a revisão incrementada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RascunhoSemanal"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Erro400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erro401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erro403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Erro409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Erro413"
+          },
+          "503": {
+            "$ref": "#/components/responses/Erro503"
+          }
+        }
+      }
+    },
+    "/api/gerador-horarios/publicar": {
+      "post": {
+        "operationId": "publicarPlanejamentoSemanal",
+        "summary": "Conferir ou publicar uma grade semanal",
+        "description": "Apenas administração. Envie a revisão e a data de início a partir de hoje. Confira a prévia e repita com confirmacao. A publicação preserva outros turnos e bloqueia datas com chamadas já salvas no novo período.",
+        "tags": ["horarios"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicarPlanejamento"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Prévia sem efeitos ou confirmação com a nova revisão.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicacaoSemanal"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Erro400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erro401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erro403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Erro409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Erro413"
+          },
+          "503": {
+            "$ref": "#/components/responses/Erro503"
+          }
+        }
+      }
+    },
     "/api/horarios": {
       "get": {
         "operationId": "listarHorarios",
         "summary": "Listar as aulas de uma turma",
-        "description": "Apenas administração. A turma é obrigatória e as aulas vêm na ordem configurada.",
+        "description": "Apenas administração. A turma é obrigatória e as aulas vigentes hoje vêm na ordem configurada.",
         "tags": ["horarios"],
         "parameters": [
           {
@@ -4712,6 +4835,7 @@
                         "frequenciaPorAula": true,
                         "saidaAntecipada": true,
                         "provasNaNavegacao": false,
+                        "geradorParaCoordenacao": false,
                         "origemNaChamada": false,
                         "origemNaChamadaSerieIds": [],
                         "origemNaChamadaTurmaIds": [],
@@ -4784,6 +4908,7 @@
                         "frequenciaPorAula": true,
                         "saidaAntecipada": true,
                         "provasNaNavegacao": false,
+                        "geradorParaCoordenacao": false,
                         "origemNaChamada": true,
                         "origemNaChamadaSerieIds": ["5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b"],
                         "origemNaChamadaTurmaIds": [],
@@ -11652,6 +11777,7 @@
                       "frequenciaPorAula": true,
                       "saidaAntecipada": true,
                       "provasNaNavegacao": false,
+                      "geradorParaCoordenacao": false,
                       "origemNaChamada": false,
                       "origemNaChamadaSerieIds": [],
                       "origemNaChamadaTurmaIds": [],
@@ -11779,6 +11905,7 @@
                         "frequenciaPorAula": true,
                         "saidaAntecipada": true,
                         "provasNaNavegacao": false,
+                        "geradorParaCoordenacao": false,
                         "origemNaChamada": false,
                         "origemNaChamadaSerieIds": [],
                         "origemNaChamadaTurmaIds": [],
@@ -12180,6 +12307,7 @@
                         "frequenciaPorAula": false,
                         "saidaAntecipada": true,
                         "provasNaNavegacao": false,
+                        "geradorParaCoordenacao": false,
                         "origemNaChamada": false,
                         "origemNaChamadaSerieIds": [],
                         "origemNaChamadaTurmaIds": [],
@@ -12350,6 +12478,7 @@
                           "frequenciaPorAula": false,
                           "saidaAntecipada": true,
                           "provasNaNavegacao": false,
+                          "geradorParaCoordenacao": false,
                           "origemNaChamada": false,
                           "origemNaChamadaSerieIds": [],
                           "origemNaChamadaTurmaIds": [],
@@ -14671,6 +14800,308 @@
           }
         }
       },
+      "PlanoSemanal": {
+        "type": "object",
+        "required": ["dias", "tempos", "professores", "cargas", "aulas"],
+        "properties": {
+          "dias": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 6,
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            "uniqueItems": true,
+            "description": "Dias em ISO, de segunda a sábado."
+          },
+          "tempos": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "required": ["id", "inicio", "fim"],
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                "inicio": {
+                  "type": "string",
+                  "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                  "example": "07:20"
+                },
+                "fim": {
+                  "type": "string",
+                  "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                  "example": "07:20"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "professores": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 250,
+            "items": {
+              "type": "object",
+              "required": ["id", "nome", "limiteSemanal", "indisponiveis"],
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                "nome": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "limiteSemanal": {
+                  "type": ["integer", "null"],
+                  "minimum": 1,
+                  "maximum": 120
+                },
+                "indisponiveis": {
+                  "type": "array",
+                  "minItems": 0,
+                  "maxItems": 120,
+                  "items": {
+                    "type": "object",
+                    "required": ["dia", "tempoId"],
+                    "properties": {
+                      "dia": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 6
+                      },
+                      "tempoId": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "cargas": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "required": ["id", "turmaId", "professorId", "disciplina", "aulasSemanais"],
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                "turmaId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "professorId": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                "disciplina": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "aulasSemanais": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 120
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "aulas": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 1500,
+            "items": {
+              "type": "object",
+              "required": ["dia", "tempoId", "cargaId", "fixa"],
+              "properties": {
+                "dia": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 6
+                },
+                "tempoId": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                "cargaId": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2147483647
+                },
+                "fixa": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false,
+        "title": "Planejamento semanal",
+        "description": "Os identificadores numéricos são locais ao rascunho. Os intervalos entre aulas ficam fora dos tempos. A soma das cargas não pode ultrapassar 1.500 aulas."
+      },
+      "RascunhoSemanal": {
+        "type": "object",
+        "required": ["plano", "revisao", "ultimaPublicacao"],
+        "properties": {
+          "plano": {
+            "$ref": "#/components/schemas/PlanoSemanal"
+          },
+          "revisao": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "ultimaPublicacao": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": ["revisao", "inicio"],
+                "properties": {
+                  "revisao": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "inicio": {
+                    "type": "string",
+                    "format": "date"
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "title": "Rascunho compartilhado da escola"
+      },
+      "GravarPlanejamento": {
+        "type": "object",
+        "required": ["revisao", "plano"],
+        "properties": {
+          "revisao": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "plano": {
+            "$ref": "#/components/schemas/PlanoSemanal"
+          }
+        },
+        "additionalProperties": false,
+        "title": "Edição completa do rascunho"
+      },
+      "PublicarPlanejamento": {
+        "type": "object",
+        "required": ["revisao", "inicio"],
+        "properties": {
+          "revisao": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "inicio": {
+            "type": "string",
+            "format": "date"
+          },
+          "confirmacao": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "Código da prévia a confirmar na mesma revisão e data de início."
+          }
+        },
+        "additionalProperties": false,
+        "title": "Prévia ou confirmação da publicação"
+      },
+      "PublicacaoSemanal": {
+        "title": "Prévia ou nova versão publicada",
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["previa"],
+            "properties": {
+              "previa": {
+                "type": "object",
+                "required": ["confirmacao", "turmas"],
+                "properties": {
+                  "confirmacao": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "description": "Código da prévia a confirmar na mesma revisão e data de início."
+                  },
+                  "turmas": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["turma", "planejadas", "retiradas", "mantidas"],
+                      "properties": {
+                        "turma": {
+                          "type": "string"
+                        },
+                        "planejadas": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 2147483647
+                        },
+                        "retiradas": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 2147483647
+                        },
+                        "mantidas": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 2147483647
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["rascunho"],
+            "properties": {
+              "rascunho": {
+                "$ref": "#/components/schemas/RascunhoSemanal"
+              }
+            },
+            "additionalProperties": false
+          }
+        ]
+      },
       "Horario": {
         "type": "object",
         "title": "Aula da turma",
@@ -14688,6 +15119,16 @@
             "format": "uuid",
             "description": "Turma da aula.",
             "example": "6f8c0a52-91d4-4b3e-a7c8-5d2e1f0a9b73"
+          },
+          "vigenteDesde": {
+            "type": "string",
+            "format": "date",
+            "description": "Primeiro dia de vigência. Ausente na grade inicial."
+          },
+          "vigenteAte": {
+            "type": "string",
+            "format": "date",
+            "description": "Primeiro dia fora da vigência. Ausente na grade sem data final."
           },
           "ordem": {
             "type": "integer",
@@ -17609,6 +18050,7 @@
           "frequenciaPorAula",
           "saidaAntecipada",
           "provasNaNavegacao",
+          "geradorParaCoordenacao",
           "origemNaChamada",
           "feriados",
           "atualizadoEm",
@@ -17628,6 +18070,11 @@
           "saidaAntecipada": {
             "type": "boolean",
             "example": true
+          },
+          "geradorParaCoordenacao": {
+            "type": "boolean",
+            "description": "Libera a leitura e a edição do gerador de horários para a coordenação. Somente a administração pode publicar.",
+            "example": false
           },
           "provasNaNavegacao": {
             "type": "boolean",
@@ -17808,6 +18255,11 @@
           "saidaAntecipada": {
             "type": "boolean",
             "example": true
+          },
+          "geradorParaCoordenacao": {
+            "type": "boolean",
+            "description": "Libera a leitura e a edição do gerador de horários para a coordenação. Somente a administração pode publicar.",
+            "example": false
           },
           "provasNaNavegacao": {
             "type": "boolean",
