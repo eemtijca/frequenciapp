@@ -76,7 +76,7 @@ import { Selecionar } from "@/components/ui/mui/selecionar";
 import { Selo } from "@/components/ui/mui/selo";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { EstadoVazio } from "@/components/layout/estado-vazio";
-import { LayoutConteudo } from "@/components/layout/layout-conteudo";
+import { ESPACAMENTO_LATERAL_CONTEUDO, LayoutConteudo } from "@/components/layout/layout-conteudo";
 import { useLeituraDaVisao } from "@/components/layout/quadro-das-visoes";
 import { VistaResumoSemana } from "@/components/chamada/resumo-semana";
 import { SeletorTurmaChamada } from "@/components/chamada/seletor-turma-chamada";
@@ -244,10 +244,10 @@ function BarraSalvamento({ children, ref }: { children: ReactNode; ref: Ref<HTML
       elevation={0}
       sx={(theme) => ({
         position: { xs: "sticky", lg: "static" },
-        bottom: {
-          xs: `calc(var(--reserva-aviso-chamada, 0px) + ${TOKENS_LAYOUT.barra.inferior}px + env(safe-area-inset-bottom, 0px))`,
-          lg: "auto",
-        },
+        // A raiz do aplicativo e a navegação já tratam a área segura inferior.
+        bottom: { xs: `${TOKENS_LAYOUT.barra.inferior}px`, lg: "auto" },
+        // Com poucos alunos, a barra desce até a navegação em vez de parar sob a lista.
+        marginTop: { xs: "auto", lg: 0 },
         zIndex: theme.zIndex.appBar,
         display: "flex",
         flexWrap: { lg: "wrap" },
@@ -258,7 +258,7 @@ function BarraSalvamento({ children, ref }: { children: ReactNode; ref: Ref<HTML
         paddingTop: { xs: "4px", lg: espaco.md },
         paddingLeft: { xs: "calc(8px + env(safe-area-inset-left, 0px))", lg: 0 },
         paddingRight: { xs: "calc(8px + env(safe-area-inset-right, 0px))", lg: 0 },
-        paddingBottom: { xs: "calc(4px + env(safe-area-inset-bottom, 0px))", lg: 0 },
+        paddingBottom: { xs: "4px", lg: 0 },
         border: 0,
         borderTop: `1px solid ${cor.contornoVariante}`,
         backgroundColor: { xs: cor.fundoCartao, lg: "transparent" },
@@ -392,21 +392,27 @@ export default function VistaFrequencia({
     let aviso: HTMLElement | null = null;
     const folga = 8;
     const reserva = "--reserva-aviso-chamada";
+    const alturaVisivel = "--altura-visivel-chamada";
+    const alturaBarra = "--altura-barra-chamada";
+    const raiz = document.documentElement;
     const cruzaNaHorizontal = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right;
 
     const medir = () => {
       quadro = 0;
+      if (!painelLateral) {
+        rolagem.style.setProperty(alturaVisivel, `${rolagem.clientHeight}px`);
+        // O aviso usa esta altura para ficar acima da barra; meça-o só depois.
+        raiz.style.setProperty(alturaBarra, `${barra.offsetHeight}px`);
+      }
       const limites = rolagem.getBoundingClientRect();
       const rodape = barra.getBoundingClientRect();
       const sobreposicao = aviso?.getBoundingClientRect();
       const caixaColuna = coluna.getBoundingClientRect();
-      // A reserva eleva a barra sobre o aviso; a base é o fundo sem a elevação atual.
-      const elevacaoAtual = Number.parseFloat(rolagem.style.getPropertyValue(reserva)) || 0;
+      // A barra não se move: a lista ganha no fim o espaço que o aviso cobre.
+      const fundo = painelLateral ? limites.bottom : rodape.top;
       const espaco =
-        sobreposicao?.height &&
-        cruzaNaHorizontal(caixaColuna, sobreposicao) &&
-        cruzaNaHorizontal(rodape, sobreposicao)
-          ? Math.max(0, rodape.bottom + elevacaoAtual - sobreposicao.top + folga)
+        sobreposicao?.height && cruzaNaHorizontal(caixaColuna, sobreposicao)
+          ? Math.min(sobreposicao.height + 2 * folga, Math.max(0, fundo - sobreposicao.top + folga))
           : 0;
       rolagem.style.setProperty(reserva, `${espaco}px`);
 
@@ -473,6 +479,8 @@ export default function VistaFrequencia({
       window.removeEventListener("resize", agendar);
       cancelAnimationFrame(quadro);
       rolagem.style.removeProperty(reserva);
+      rolagem.style.removeProperty(alturaVisivel);
+      raiz.style.removeProperty(alturaBarra);
     };
   }, [ativo, nav.resumo, temTurmas, painelLateral]);
 
@@ -1564,7 +1572,22 @@ export default function VistaFrequencia({
           flexDirection: "column",
           gap: 1,
           minWidth: 0,
-          ...(nav.resumo ? { pb: 2 } : {}),
+          ...(nav.resumo
+            ? { pb: 2 }
+            : {
+                // Ocupa a área visível e anula o respiro inferior da página, para a barra de
+                // salvar encostar na navegação com qualquer tamanho de lista e no fim da rolagem.
+                minHeight: {
+                  xs: `calc(var(--altura-visivel-chamada, 0px) - ${TOKENS_LAYOUT.barra.inferior}px - 16px)`,
+                  sm: `calc(var(--altura-visivel-chamada, 0px) - ${TOKENS_LAYOUT.barra.inferior}px - 24px)`,
+                  lg: 0,
+                },
+                mb: {
+                  xs: -ESPACAMENTO_LATERAL_CONTEUDO.xs,
+                  sm: -ESPACAMENTO_LATERAL_CONTEUDO.sm,
+                  lg: 0,
+                },
+              }),
         }}
       >
         <Typography component="h1" tabIndex={-1} sx={VISUALMENTE_OCULTO}>

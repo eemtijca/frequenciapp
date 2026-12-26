@@ -32,6 +32,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Alterado
 
+- No celular, a barra de salvar da Chamada fica sempre encostada na navegação inferior, e os avisos aparecem acima dela.
 - A lista da Chamada numera os alunos. A marcação fica só com P e F: tocar na F marca a falta e oferece as justificativas, e a F fica azul quando há motivo. No celular, a porcentagem ao lado do seletor de turmas sai.
 - As turmas do seletor da Chamada viram cartões iguais, com nome completo e situação escrita, em colunas que se ajustam à largura e à quantidade de turmas.
 - A folha Mais do celular oferece os layouts Lista e Grade, com 2 ou 3 colunas na grade e preferência guardada no aparelho. O padrão é a lista; na grade, os cartões têm contorno, largura igual e colunas alinhadas entre as seções. Cada item mostra ícone, título e subtítulo, Gestão reúne só os cadastros e as Configurações ganham uma seção por categoria.

@@ -1645,8 +1645,9 @@ export default function Aplicacao({
                         <Box
                           aria-hidden="true"
                           sx={{
+                            // A raiz já desconta a área segura; aqui fica só a navegação.
                             display: { xs: "block", lg: "none" },
-                            height: `calc(${TOKENS_LAYOUT.barra.inferior}px + env(safe-area-inset-bottom, 0px))`,
+                            height: TOKENS_LAYOUT.barra.inferior,
                           }}
                         />
                       </Box>

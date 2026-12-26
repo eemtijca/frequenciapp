@@ -127,8 +127,9 @@ html[data-mui-color-scheme="dark"] .Toastify__progress-bar--warning {
     left: 16px !important;
     right: 16px !important;
     width: auto !important;
+    /* Na Chamada, o aviso fica acima da barra de salvar, que não sai da navegação. */
     bottom: max(
-      calc(49px + env(safe-area-inset-bottom, 0px) + 8px),
+      calc(49px + env(safe-area-inset-bottom, 0px) + var(--altura-barra-chamada, 0px) + 8px),
       calc(var(--altura-rodape-configuracoes, 0px) + max(8px, env(safe-area-inset-bottom, 0px)))
     );
     transform: none !important;
