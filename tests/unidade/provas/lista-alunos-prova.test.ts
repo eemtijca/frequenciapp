@@ -9,9 +9,9 @@ import { estilosMarca } from "@/components/chamada/estilos-marca";
 import {
   apresentacaoDaFrequencia,
   ListaAlunosDaProva,
-  numerarParticipantes,
   type ListaAlunosDaProvaProps,
 } from "@/components/provas/lista-alunos-prova";
+import { numerarAlunos } from "@/domain/numeracao-alunos";
 import type { MarcaDaProva, ParticipanteDaProva } from "@/domain/provas-especificas";
 import { tema } from "@/theme/tema";
 import { contraste, hexParaRgb, hslParaRgb, lerHsl, type Rgb } from "../../helpers/cor";
@@ -82,12 +82,12 @@ function pressionado(html: string, nome: string, rotulo: "Presente" | "Ausente")
 
 describe("numeração da lista da prova", () => {
   it("numera a lista completa com dois dígitos", () => {
-    const numeros = numerarParticipantes(ordem);
+    const numeros = numerarAlunos(ordem);
     expect(numeros.get("ana")).toBe("01");
     expect(numeros.get("bruno")).toBe("02");
     expect(numeros.get("carla")).toBe("03");
     const centoEUm = Array.from({ length: 101 }, (_, indice) => `id-${indice}`);
-    expect(numerarParticipantes(centoEUm).get("id-100")).toBe("101");
+    expect(numerarAlunos(centoEUm).get("id-100")).toBe("101");
   });
 
   it("mostra o número original quando a busca esconde alunos", () => {

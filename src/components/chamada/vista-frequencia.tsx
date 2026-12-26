@@ -83,6 +83,7 @@ import { SeletorTurmaChamada } from "@/components/chamada/seletor-turma-chamada"
 import { useNavegacaoDoDia } from "@/lib/navegacao-do-dia";
 import { useAcoesPorChave } from "@/lib/use-acao-unica";
 import { bloqueioDoPeriodo, feriadoNaData, type Feriado } from "@/domain/calendario-letivo";
+import { numerarAlunos } from "@/domain/numeracao-alunos";
 import type { AlertaFrequenciaBeneficio } from "@/domain/beneficios-frequencia";
 import { AvisoBeneficioFrequencia } from "@/components/chamada/aviso-beneficio-frequencia";
 import { useAtualizacaoTela } from "@/components/atualizacao/contexto-atualizacao";
@@ -646,6 +647,7 @@ export default function VistaFrequencia({
     setJustificativas(new Map());
     setObservacoes(new Map());
     setAulasAbertas(null);
+    setJustificativaAberta(null);
     setResumoAberto(false);
     setRevisaoSalva(0);
     setEdicaoLiberada(false);
@@ -950,20 +952,18 @@ export default function VistaFrequencia({
       ativosDaTurma.filter(
         (aluno) =>
           filtro === "todos" ||
+          // Em Presentes, a linha com a lista de justificativas aberta só sai quando ela fecha.
+          aluno.id === justificativaAberta ||
           (!desistentesDaTurma.has(aluno.id) &&
             ((filtro === "faltas" && ausencias.has(aluno.id)) ||
               (filtro === "justificadas" && justificativas.has(aluno.id)) ||
               (filtro === "presentes" && !ausencias.has(aluno.id)))),
       ),
-    [ativosDaTurma, filtro, ausencias, justificativas, desistentesDaTurma],
+    [ativosDaTurma, filtro, ausencias, justificativas, desistentesDaTurma, justificativaAberta],
   );
 
-  // Posição na lista completa: os filtros não renumeram, como na folha impressa.
   const numeroNaChamada = useMemo(
-    () =>
-      new Map(
-        ativosDaTurma.map((aluno, indice) => [aluno.id, String(indice + 1).padStart(2, "0")]),
-      ),
+    () => numerarAlunos(ativosDaTurma.map((aluno) => aluno.id)),
     [ativosDaTurma],
   );
 
@@ -1045,8 +1045,7 @@ export default function VistaFrequencia({
   /** Marca a falta, se preciso, e já abre as justificativas; fechar sem escolher mantém a F. */
   function marcarFaltaComOpcoes(alunoId: string) {
     if (!ausencias.has(alunoId)) alternarFalta(alunoId);
-    // No filtro de presentes a linha sai da lista ao receber a falta, e o seletor com ela.
-    if (filtro !== "presentes") setJustificativaAberta(alunoId);
+    setJustificativaAberta(alunoId);
   }
 
   function focarJustificativa(alunoId: string) {

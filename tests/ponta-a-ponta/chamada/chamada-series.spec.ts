@@ -532,25 +532,28 @@ test("Chamada: carregamento e falha de leitura mostram estado neutro até a recu
       await conferirEsqueletoDaVisao(conteudo);
       await expect(turmas).toHaveCount(0);
     }
-    // A taxa geral fica fora do gatilho: no bloco Cobertura do dia (desktop) ou na
-    // pílula ao lado do seletor (celular). Na espera e na falha, mostra um traço.
+    // A taxa geral aparece no bloco Cobertura do dia, só no desktop, e na descrição do
+    // seletor em qualquer largura. Na espera e na falha, o bloco mostra um traço.
+    const desktop = (page.viewportSize()?.width ?? 0) >= TOKENS_LAYOUT.breakpoints.lg;
     const grupoNaEspera = pager.locator('[role="group"][aria-label="Turma atual"]');
     const taxaVisivel = (grupo: Locator, texto: string) =>
       grupo.getByText(texto, { exact: true }).filter({ visible: true });
     const botaoNaEspera = grupoNaEspera.locator('button[aria-label="Turmas"]');
     await expect(botaoNaEspera).toHaveAttribute("data-situacao", "carregando");
     await expect(grupoNaEspera.locator("[data-cobertura] [data-progresso]")).toHaveCount(0);
-    await expect(taxaVisivel(grupoNaEspera, "-")).toHaveCount(1);
+    await expect(taxaVisivel(grupoNaEspera, "-")).toHaveCount(desktop ? 1 : 0);
     liberarLeitura?.();
     await expect(turmas).toHaveAttribute("data-situacao", "indisponivel");
     const grupo = secao.getByRole("group", { name: "Turma atual", exact: true });
     await expect(grupo.locator("[data-cobertura] [data-progresso]")).toHaveCount(0);
-    await expect(taxaVisivel(grupo, "-")).toHaveCount(1);
+    await expect(taxaVisivel(grupo, "-")).toHaveCount(desktop ? 1 : 0);
+    await expect(turmas).not.toHaveAccessibleDescription(/%/);
     const consultasAntesDaTentativa = consultas;
     falhar = false;
     await secao.getByRole("button", { name: "Tentar novamente", exact: true }).click();
     await expect(turmas).toHaveAttribute("data-situacao", "pendente");
-    await expect(taxaVisivel(grupo, "0%")).toHaveCount(1);
+    await expect(taxaVisivel(grupo, "0%")).toHaveCount(desktop ? 1 : 0);
+    await expect(turmas).toHaveAccessibleDescription(/Progresso geral do dia: 0%/);
     expect(consultas).toBeGreaterThan(consultasAntesDaTentativa);
   } finally {
     liberarLeitura?.();

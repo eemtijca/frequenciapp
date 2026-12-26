@@ -471,6 +471,34 @@ it("a Chamada alterna a falta por toque na faixa e no nome, sem apagar FJ", asyn
   }
 });
 
+it("no filtro Presentes, a F abre as justificativas e a linha sai quando a lista fecha", async () => {
+  const page = await pagina();
+  try {
+    await page.route("**/api/**", (rota) =>
+      rota.fulfill({ json: { frequencias: [], alertas: [], resumo: null } }),
+    );
+    await page.goto(`${servidor.url}?tela=chamada-marcas`);
+    const falta = page.getByRole("button", { name: "Falta: Aluno teste" });
+    await verificar(falta).toBeEnabled();
+    await page.getByRole("button", { name: /^Resumo (de hoje|do dia)$/ }).tap();
+    await page
+      .getByRole("region", { name: /^Resumo (de hoje|do dia)$/ })
+      .getByRole("button", { name: /Presentes/ })
+      .tap();
+    await falta.tap();
+    await page.getByRole("option", { name: "Atestado" }).tap();
+    await verificar(page.getByRole("listbox", { includeHidden: true })).not.toBeAttached();
+    await verificar(page.locator("[data-marcar-falta]")).toHaveCount(0);
+    await page.getByRole("button", { name: /^Todos/ }).tap();
+    await verificar(
+      page.getByRole("button", { name: "Falta justificada: Aluno teste" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await verificar(page.getByRole("listbox")).toHaveCount(0);
+  } finally {
+    await page.close();
+  }
+});
+
 it.each(["chamada-meio-dia", "chamada-dois-turnos"])(
   "a lista representa o dia inteiro em %s",
   async (tela) => {
