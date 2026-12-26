@@ -27,9 +27,6 @@ export interface SelecionarProps {
   truncarRotuloSelecionado?: boolean;
   quebrarRotulosDasOpcoes?: boolean;
   mostrarRotuloSelecionado?: boolean;
-  /** Abertura controlada da lista, para outro comando poder abri-la. Não vale com `buscavel`. */
-  aberto?: boolean;
-  onAberto?: (aberto: boolean) => void;
 }
 
 export function Selecionar({
@@ -45,8 +42,6 @@ export function Selecionar({
   truncarRotuloSelecionado = false,
   quebrarRotulosDasOpcoes = false,
   mostrarRotuloSelecionado = false,
-  aberto,
-  onAberto,
 }: SelecionarProps) {
   const campo = useCampo();
   const idFinal = campo?.id ?? id;
@@ -84,9 +79,6 @@ export function Selecionar({
       id={idFinal}
       value={valor}
       onChange={aoMudar}
-      {...(aberto === undefined ? {} : { open: aberto })}
-      onOpen={() => onAberto?.(true)}
-      onClose={() => onAberto?.(false)}
       displayEmpty
       disabled={desabilitado}
       fullWidth

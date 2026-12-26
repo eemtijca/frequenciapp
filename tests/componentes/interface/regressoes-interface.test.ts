@@ -438,11 +438,9 @@ it("a Chamada alterna a falta por toque na faixa e no nome, sem apagar FJ", asyn
     await verificar(presente).toHaveAttribute("aria-pressed", "true");
     await nome.press("Space");
     await verificar(falta).toHaveAttribute("aria-pressed", "true");
-    // Marcada pela linha, a falta não abre a lista; pela letra F, as justificativas aparecem.
-    await verificar(page.getByRole("listbox")).toHaveCount(0);
     await verificar(page.locator("[data-numero]")).toHaveText("01");
     await verificar(page.getByRole("button", { name: "FJ" })).toHaveCount(0);
-    await falta.tap();
+    await motivo.tap();
     await page.getByRole("option", { name: "Atestado" }).tap();
     await verificar(page.getByRole("listbox", { includeHidden: true })).not.toBeAttached();
     await verificar(justificada).toHaveAttribute("aria-pressed", "true");
@@ -451,19 +449,22 @@ it("a Chamada alterna a falta por toque na faixa e no nome, sem apagar FJ", asyn
     await tocarNome();
     await verificar(justificada).toHaveAttribute("aria-pressed", "true");
     await verificar(motivo).toHaveText("Atestado");
-    // A mesma letra reabre a lista, e voltar a "Sem justificativa" devolve a falta comum.
+    // A letra F leva ao campo sem abrir a lista; "Sem justificativa" devolve a falta comum.
     await justificada.tap();
+    await verificar(motivo).toBeFocused();
+    await verificar(page.getByRole("listbox")).toHaveCount(0);
+    await motivo.tap();
     await page.getByRole("option", { name: "Sem justificativa" }).tap();
     await verificar(page.getByRole("listbox", { includeHidden: true })).not.toBeAttached();
     await verificar(falta).toHaveAttribute("aria-pressed", "true");
     await presente.tap();
     await verificar(presente).toHaveAttribute("aria-pressed", "true");
-    // De presente, um toque na letra F marca a falta e oferece as justificativas; fechar mantém a F.
+    // De presente, a letra F só marca a falta; a justificativa espera no campo abaixo.
     await falta.tap();
-    await verificar(page.getByRole("listbox")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await verificar(page.getByRole("listbox", { includeHidden: true })).not.toBeAttached();
     await verificar(falta).toHaveAttribute("aria-pressed", "true");
+    await verificar(motivo).toBeVisible();
+    await page.waitForTimeout(300);
+    await verificar(page.getByRole("listbox", { includeHidden: true })).not.toBeAttached();
     await presente.tap();
     await verificar(presente).toHaveAttribute("aria-pressed", "true");
   } finally {
@@ -471,29 +472,39 @@ it("a Chamada alterna a falta por toque na faixa e no nome, sem apagar FJ", asyn
   }
 });
 
-it("no filtro Presentes, a F abre as justificativas e a linha sai quando a lista fecha", async () => {
+it("o Resumo reúne os filtros da lista, sem o título repetido quando há seletor de turmas", async () => {
   const page = await pagina();
   try {
     await page.route("**/api/**", (rota) =>
       rota.fulfill({ json: { frequencias: [], alertas: [], resumo: null } }),
     );
-    await page.goto(`${servidor.url}?tela=chamada-marcas`);
+    await page.goto(`${servidor.url}?tela=chamada-seletores`);
     const falta = page.getByRole("button", { name: "Falta: Aluno teste" });
     await verificar(falta).toBeEnabled();
+    await verificar(page.getByText(/Dia inteiro|exibidos?|começam presentes/)).toHaveCount(0);
+    await verificar(page.getByRole("button", { name: /Todos|Faltas/ })).toHaveCount(0);
+    const titulo = page.getByRole("heading", { name: "1º ano A", exact: true });
+    expect((await titulo.boundingBox())?.height).toBeLessThanOrEqual(1);
+
     await page.getByRole("button", { name: /^Resumo (de hoje|do dia)$/ }).tap();
-    await page
-      .getByRole("region", { name: /^Resumo (de hoje|do dia)$/ })
-      .getByRole("button", { name: /Presentes/ })
-      .tap();
+    const filtros = page.getByRole("group", { name: "Filtrar alunos" });
+    const todos = filtros.getByRole("button", { name: /Todos/ });
+    const faltas = filtros.getByRole("button", { name: /Faltas/ });
+    await verificar(filtros.getByRole("button")).toHaveCount(4);
+    await verificar(todos).toHaveAttribute("aria-pressed", "true");
+    await filtros.getByRole("button", { name: /Presentes/ }).tap();
+    await verificar(page.getByText("Somente presentes", { exact: true })).toBeVisible();
+    // A falta tira o aluno do filtro Presentes, e nenhuma lista fica aberta.
     await falta.tap();
-    await page.getByRole("option", { name: "Atestado" }).tap();
-    await verificar(page.getByRole("listbox", { includeHidden: true })).not.toBeAttached();
     await verificar(page.locator("[data-marcar-falta]")).toHaveCount(0);
-    await page.getByRole("button", { name: /^Todos/ }).tap();
-    await verificar(
-      page.getByRole("button", { name: "Falta justificada: Aluno teste" }),
-    ).toHaveAttribute("aria-pressed", "true");
     await verificar(page.getByRole("listbox")).toHaveCount(0);
+    await faltas.tap();
+    await verificar(falta).toHaveAttribute("aria-pressed", "true");
+    await todos.tap();
+    await verificar(todos).toHaveAttribute("aria-pressed", "true");
+    await verificar(page.getByRole("button", { name: "Ver todos", exact: true })).toHaveCount(0);
+    if (process.env.CAPTURAS_RESUMO)
+      await page.screenshot({ path: `${process.env.CAPTURAS_RESUMO}/resumo.png` });
   } finally {
     await page.close();
   }
@@ -508,9 +519,8 @@ it.each(["chamada-meio-dia", "chamada-dois-turnos"])(
         rota.fulfill({ json: { frequencias: [], alertas: [], resumo: null } }),
       );
       await page.goto(`${servidor.url}?tela=${tela}`);
-      await verificar(
-        page.getByRole("heading", { name: "1º ano A · Dia inteiro", exact: true }),
-      ).toBeVisible();
+      await verificar(page.getByRole("heading", { name: "1º ano A", exact: true })).toBeVisible();
+      await verificar(page.locator("[data-marcar-falta]")).toHaveCount(1);
     } finally {
       await page.close();
     }
@@ -934,8 +944,6 @@ it.each(["light", "dark"] as const)("Salvar retangular na Chamada (%s)", async (
     const barra = page.locator('footer[aria-label="Barra de salvamento"]');
     const salvar = barra.getByRole("button", { name: "Salvar", exact: true });
     await page.getByRole("button", { name: "Falta: Aluno teste", exact: true }).tap();
-    await page.getByRole("option", { name: "Sem justificativa" }).tap();
-    await verificar(page.getByRole("listbox", { includeHidden: true })).not.toBeAttached();
     await verificar(barra.getByRole("button", { name: "Descartar", exact: true })).toBeVisible();
     const pasta = process.env.CAPTURAS_SALVAR;
     if (pasta) {
@@ -980,7 +988,6 @@ it.each(["light", "dark"] as const)(
       expect(marcado.texto).toBeGreaterThanOrEqual(4.5);
       expect(Math.max(marcado.superficie, marcado.contorno)).toBeGreaterThanOrEqual(3);
       await page.getByRole("button", { name: "Falta: Aluno teste", exact: true }).click();
-      await page.getByRole("option", { name: "Sem justificativa" }).click();
       await verificar(presente).toHaveAttribute("aria-pressed", "false");
       const desmarcado = await medirContraste(presente);
       expect(Math.max(desmarcado.superficie, desmarcado.contorno)).toBeLessThan(3);

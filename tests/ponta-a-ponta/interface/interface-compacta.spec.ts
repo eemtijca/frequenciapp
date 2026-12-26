@@ -112,9 +112,9 @@ for (const [nome, largura, altura] of [
     }
     // No desktop o rodapé reúne a situação e o Salvar em largura total.
     expect(caixaInicial.height).toBeLessThan(duasColunas ? 136 : 84);
-    // Com uma só turma não há seletor: o nome aparece no título da lista, com o dia inteiro.
+    // Com uma só turma não há seletor: o nome da turma aparece no título da lista.
     await expect(
-      chamada.getByRole("heading", { level: 2, name: "E2E Ano A · Dia inteiro", exact: true }),
+      chamada.getByRole("heading", { level: 2, name: "E2E Ano A", exact: true }),
     ).toBeVisible();
     await expect(chamada.getByRole("button", { name: /^Data da chamada:/ })).toBeVisible();
 
@@ -240,7 +240,11 @@ for (const [largura, areaSegura] of [
 
     // Lista curta: um aluno com falta e o filtro Faltas.
     await linhas.first().locator("button[data-marcar-falta]").click();
-    await chamada.getByRole("button", { name: "Somente faltas", exact: true }).click();
+    await chamada.getByRole("button", { name: /^Resumo (de hoje|do dia)$/ }).click();
+    await chamada
+      .getByRole("group", { name: "Filtrar alunos" })
+      .getByRole("button", { name: /Faltas/ })
+      .click();
     await expect(linhas).toHaveCount(1);
     await expect.poll(() => vaoAteNavegacao(page)).toBe(0);
   });

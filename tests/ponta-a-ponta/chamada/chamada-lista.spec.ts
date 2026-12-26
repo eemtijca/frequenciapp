@@ -183,7 +183,7 @@ test("simplifica a chamada bloqueada, destaca os estados e atualiza o mês após
     "Motivo de demonstração",
   );
   await expect(lista.locator("[data-numero]")).toHaveText(["01", "02", "03"]);
-  await falta.getByRole("button", { name: /^Falta:/ }).click();
+  await falta.getByRole("combobox").click();
   await page.getByRole("option", { name: "Doente", exact: true }).click();
   await expect(falta.getByRole("combobox")).toHaveText("Doente");
   await expect(falta.getByText("Doente", { exact: true })).toHaveCount(1);
