@@ -303,7 +303,6 @@ export default function VistaFrequencia({
   const dia = nav.dia;
   const [ausencias, setAusencias] = useState<Map<string, Set<string>>>(new Map());
   const [justificativas, setJustificativas] = useState<Map<string, string>>(new Map());
-  const [justificativaAberta, setJustificativaAberta] = useState<string | null>(null);
   const [observacoes, setObservacoes] = useState<Map<string, string>>(new Map());
   const [aulasAbertas, setAulasAbertas] = useState<string | null>(null);
   const [resumoAberto, setResumoAberto] = useState(false);
@@ -647,7 +646,6 @@ export default function VistaFrequencia({
     setJustificativas(new Map());
     setObservacoes(new Map());
     setAulasAbertas(null);
-    setJustificativaAberta(null);
     setResumoAberto(false);
     setRevisaoSalva(0);
     setEdicaoLiberada(false);
@@ -952,14 +950,12 @@ export default function VistaFrequencia({
       ativosDaTurma.filter(
         (aluno) =>
           filtro === "todos" ||
-          // Em Presentes, a linha com a lista de justificativas aberta só sai quando ela fecha.
-          aluno.id === justificativaAberta ||
           (!desistentesDaTurma.has(aluno.id) &&
             ((filtro === "faltas" && ausencias.has(aluno.id)) ||
               (filtro === "justificadas" && justificativas.has(aluno.id)) ||
               (filtro === "presentes" && !ausencias.has(aluno.id)))),
       ),
-    [ativosDaTurma, filtro, ausencias, justificativas, desistentesDaTurma, justificativaAberta],
+    [ativosDaTurma, filtro, ausencias, justificativas, desistentesDaTurma],
   );
 
   const numeroNaChamada = useMemo(
@@ -1041,12 +1037,6 @@ export default function VistaFrequencia({
     },
     [aulasDoDia, ausencias, bloqueado, chave, desistentesDaTurma],
   );
-
-  /** Marca a falta, se preciso, e já abre as justificativas; fechar sem escolher mantém a F. */
-  function marcarFaltaComOpcoes(alunoId: string) {
-    if (!ausencias.has(alunoId)) alternarFalta(alunoId);
-    setJustificativaAberta(alunoId);
-  }
 
   function focarJustificativa(alunoId: string) {
     requestAnimationFrame(() => document.getElementById(`justificativa-${alunoId}`)?.focus());
@@ -2824,7 +2814,9 @@ export default function VistaFrequencia({
                                             if (opcao.letra === "P") {
                                               if (faltando) alternarFalta(aluno.id);
                                             } else {
-                                              marcarFaltaComOpcoes(aluno.id);
+                                              // A justificativa é opcional e fica no campo abaixo do aluno.
+                                              if (faltando) focarJustificativa(aluno.id);
+                                              else alternarFalta(aluno.id);
                                             }
                                           }}
                                           sx={(tema) => ({
@@ -2914,10 +2906,6 @@ export default function VistaFrequencia({
                                           disabled={bloqueado}
                                           ariaLabel={`Justificativa da falta de ${nomeExibido}`}
                                           opcoes={opcoesJustificativa}
-                                          aberto={justificativaAberta === aluno.id}
-                                          onAberto={(aberto) =>
-                                            setJustificativaAberta(aberto ? aluno.id : null)
-                                          }
                                         />
                                       </Box>
                                       {codigo === JUSTIFICATIVA_OUTROS && (
