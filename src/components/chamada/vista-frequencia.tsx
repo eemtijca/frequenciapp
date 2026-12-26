@@ -248,8 +248,14 @@ function BarraSalvamento({ children, ref }: { children: ReactNode; ref: Ref<HTML
         mx: { xs: "-16px", sm: "-24px", lg: 0 },
         borderRadius: 0,
         paddingTop: { xs: "4px", lg: espaco.md },
-        paddingLeft: { xs: "calc(8px + env(safe-area-inset-left, 0px))", lg: 0 },
-        paddingRight: { xs: "calc(8px + env(safe-area-inset-right, 0px))", lg: 0 },
+        paddingLeft: {
+          xs: "calc(8px + env(safe-area-inset-left, 0px) / var(--zoom-tela, 1))",
+          lg: 0,
+        },
+        paddingRight: {
+          xs: "calc(8px + env(safe-area-inset-right, 0px) / var(--zoom-tela, 1))",
+          lg: 0,
+        },
         paddingBottom: { xs: "4px", lg: 0 },
         border: 0,
         borderTop: `1px solid ${cor.contornoVariante}`,

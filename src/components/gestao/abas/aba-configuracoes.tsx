@@ -223,7 +223,15 @@ function ConteudoConfiguracoes({
       alvo.right > rodape.left &&
       alvo.left < rodape.right
     ) {
-      controle.scrollIntoView({ block: "center", inline: "nearest" });
+      const rolagem = controle.closest<HTMLElement>('[data-pager="principal"] > section');
+      if (!rolagem) {
+        controle.scrollIntoView({ block: "center", inline: "nearest" });
+        return;
+      }
+      const limiteSuperior = rolagem.getBoundingClientRect().top;
+      const deslocamento = Math.min(alvo.bottom + 5 - rodape.top, alvo.top - limiteSuperior);
+      const zoom = Number(getComputedStyle(rolagem).zoom) || 1;
+      if (deslocamento > 0) rolagem.scrollTop += deslocamento / zoom;
     }
   }
 
@@ -1640,8 +1648,8 @@ function ConteudoConfiguracoes({
           sx={{
             position: "sticky",
             bottom: {
-              xs: `calc(${TOKENS_LAYOUT.barra.inferior}px / var(--zoom-tela, 1) + max(8px, env(safe-area-inset-bottom)))`,
-              lg: "max(8px, env(safe-area-inset-bottom))",
+              xs: `calc((${TOKENS_LAYOUT.barra.inferior}px + max(8px, env(safe-area-inset-bottom))) / var(--zoom-tela, 1))`,
+              lg: "calc(max(8px, env(safe-area-inset-bottom)) / var(--zoom-tela, 1))",
             },
             zIndex: 20,
             minWidth: 0,
