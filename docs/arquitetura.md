@@ -124,7 +124,7 @@ src/
     page.tsx                página única: sessão, pré-busca e shell
     error.tsx               fronteira de erro amigável
     not-found.tsx           404
-    icon.svg                favicon vetorial do aplicativo (aluno de mochila no portão, com o oiti)
+    icon.svg                favicon vetorial do aplicativo (quadro de lista com marca de verificação)
     layout.tsx              metadados, manifest da PWA e fontes
   components/
     aplicacao.tsx           shell com visões, barra lateral e menu responsivo
