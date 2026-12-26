@@ -25,6 +25,10 @@ async function abrirChamada(page: Page) {
   await liberarSabadoSeNecessario(painel);
   const aluno = painel.getByRole("button", { name: /^E2E Aluno Um/ });
   await expect(aluno).toHaveAttribute("aria-pressed", "false");
+  // Liberar o sábado insere a faixa de situação e desce a lista; o toque por
+  // coordenadas só mede a posição depois disso e com o diálogo fora da tela.
+  await expect(aluno).toBeEnabled();
+  await expect(page.getByRole("alertdialog", { includeHidden: true })).not.toBeAttached();
   return { painel, aluno };
 }
 
