@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { ambiente } from "@/infra/ambiente";
 import { banco } from "@/infra/banco";
 import { erroApi } from "@/infra/http";
+import { executarRotaObservada } from "@/infra/eventos-rota";
 import { metricas } from "@/infra/metricas";
 
 export const dynamic = "force-dynamic";
@@ -17,25 +18,27 @@ function tokenConfere(cabecalho: string | null, esperado: string): boolean {
 }
 
 export async function GET(requisicao: Request): Promise<Response> {
-  // O bloqueio público fica no proxy; o token autentica a coleta interna.
-  const esperado = ambiente.metricasToken;
-  if (!esperado) return erroApi("Recurso não encontrado.", 404);
-  if (!tokenConfere(requisicao.headers.get("authorization"), esperado)) {
-    return erroApi("Acesso não permitido.", 401);
-  }
+  return executarRotaObservada(async () => {
+    // O bloqueio público fica no proxy; o token autentica a coleta interna.
+    const esperado = ambiente.metricasToken;
+    if (!esperado) return erroApi("Recurso não encontrado.", 404);
+    if (!tokenConfere(requisicao.headers.get("authorization"), esperado)) {
+      return erroApi("Acesso não permitido.", 401);
+    }
 
-  try {
-    // Registra os coletores de banco e fila antes de serializar o registro.
-    banco();
-    const { registro } = metricas();
-    return new Response(await registro.metrics(), {
-      status: 200,
-      headers: {
-        "Content-Type": registro.contentType,
-        "Cache-Control": "no-store",
-      },
-    });
-  } catch {
-    return erroApi("As métricas não puderam ser coletadas.", 503);
-  }
+    try {
+      // Registra os coletores de banco e fila antes de serializar o registro.
+      banco();
+      const { registro } = metricas();
+      return new Response(await registro.metrics(), {
+        status: 200,
+        headers: {
+          "Content-Type": registro.contentType,
+          "Cache-Control": "no-store",
+        },
+      });
+    } catch {
+      return erroApi("As métricas não puderam ser coletadas.", 503);
+    }
+  });
 }
