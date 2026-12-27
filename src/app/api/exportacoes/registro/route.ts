@@ -1,5 +1,5 @@
 // Registro mínimo do preparo de CSV, PDF ou relação, restrito ao escopo da
-// conta: grade e relatório pela consulta; relação pela administração.
+// conta. A grade semanal exige acesso ao gerador de horários.
 import { registrarPreparacaoDownload } from "@/application/exportacoes";
 import {
   corpoJson,

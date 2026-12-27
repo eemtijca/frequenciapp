@@ -27,6 +27,7 @@ import { coberturaDoDia } from "@/domain/relatorios";
 import {
   ehPapelDaEquipe,
   ehSomenteConsulta,
+  podePlanejarHorarios,
   temCapacidade,
   type Identidade,
 } from "@/domain/usuarios";
@@ -98,6 +99,7 @@ export interface EntradaContextoFolhaMais {
   destinoRelatoriosAtual: DestinoRelatorios;
   saidaAntecipada: boolean;
   provasNaNavegacao: boolean;
+  geradorParaCoordenacao: boolean;
   feriados: readonly Feriado[];
   periodosLetivos?: readonly PeriodoLetivo[];
   turmas: readonly Turma[];
@@ -106,6 +108,7 @@ export interface EntradaContextoFolhaMais {
   frequencias: readonly Frequencia[] | null;
   pendenteParcial: boolean;
   pendenteHorarios: boolean;
+  pendenteGerador: boolean;
   pendenteConfiguracao: boolean;
   rascunhoChamada: boolean;
   /** Visões exibidas na barra inferior; sem ela, aplica o padrão da classe do usuário. */
@@ -152,6 +155,7 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
   const podeOperar = temCapacidade(usuario.papel, "operar");
   const somenteConsulta = ehSomenteConsulta(usuario.papel);
   const papel = usuario.papel;
+  const podePlanejar = podePlanejarHorarios(papel, entrada.geradorParaCoordenacao);
   const naBarra = new Set<Visao>(
     entrada.visoesNaBarra ?? (ehPapelDaEquipe(papel) ? BARRA_INFERIOR_PADRAO[papel] : []),
   );
@@ -198,6 +202,14 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
       destino: { visao: "horarios" },
       ativo: visaoAtual === "horarios",
       pendente: entrada.pendenteHorarios || undefined,
+    });
+  }
+  if (podePlanejar) {
+    academico.push({
+      ...CATALOGO_VISOES["gerador-horarios"],
+      destino: { visao: "gerador-horarios" },
+      ativo: visaoAtual === "gerador-horarios",
+      pendente: entrada.pendenteGerador || undefined,
     });
   }
   if ((podeOperar || somenteConsulta) && entrada.provasNaNavegacao) {
@@ -278,6 +290,13 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
       texto: "As alterações da Chamada parcial ainda não foram salvas.",
       destino: { visao: "chamada-parcial" },
     };
+  } else if (podePlanejar && entrada.pendenteGerador) {
+    cartao = {
+      tipo: "rascunho",
+      titulo: "Rascunho aguardando envio",
+      texto: "As alterações no gerador de horários ainda não foram salvas.",
+      destino: { visao: "gerador-horarios" },
+    };
   } else if (entrada.pendenteHorarios || entrada.pendenteConfiguracao) {
     cartao = {
       tipo: "rascunho",
@@ -333,6 +352,7 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
 
   const rascunhosPendentes =
     entrada.pendenteParcial ||
+    (podePlanejar && entrada.pendenteGerador) ||
     entrada.pendenteHorarios ||
     entrada.pendenteConfiguracao ||
     entrada.rascunhoChamada;

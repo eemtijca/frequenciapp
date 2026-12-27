@@ -24,6 +24,7 @@ const SUBTITULOS_VISOES: Record<DestinoBarraInferior, string> = {
   chamada: "Faltas por turma",
   "chamada-parcial": "Presença em parte do dia",
   horarios: "Aulas da semana",
+  "gerador-horarios": "Planejar a grade semanal",
   saidas: "Atrasos e liberações",
   relatorios: "Análises da frequência",
   provas: "Presença nas provas",

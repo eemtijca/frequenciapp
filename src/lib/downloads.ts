@@ -8,7 +8,7 @@ export interface ArquivoDownload {
   /** Nome genérico: o diretório de um ZIP não é criptografado. */
   nomeNoZip: string;
   nomeZip: string;
-  registro?: "grade" | "relacao" | "relatorio";
+  registro?: "grade" | "relacao" | "relatorio" | "horarios";
   /** Hash do retrato usado no PDF, enviado só para a auditoria. */
   retrato?: string;
 }

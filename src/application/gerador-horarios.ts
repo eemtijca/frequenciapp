@@ -29,7 +29,7 @@ const esquemaPublicar = z.strictObject({
     .optional(),
 });
 
-async function exigirAcesso(tx: Prisma.TransactionClient, usuario: Identidade) {
+export async function exigirAcessoAoGerador(tx: Prisma.TransactionClient, usuario: Identidade) {
   if (temCapacidade(usuario.papel, "administrar")) return;
   const config = await tx.configuracao.findUnique({
     where: { id: ID },
@@ -68,7 +68,7 @@ function conflito(): ErroHttp {
 
 export function lerPlanejamento(usuario: Identidade): Promise<RascunhoSemanal> {
   return comTransacao(async (tx) => {
-    await exigirAcesso(tx, usuario);
+    await exigirAcessoAoGerador(tx, usuario);
     return rascunho(await tx.planejamentoSemanal.findUnique({ where: { id: ID } }));
   });
 }
@@ -79,7 +79,7 @@ export async function salvarPlanejamento(
 ): Promise<RascunhoSemanal> {
   try {
     return await comTransacao(async (tx) => {
-      await exigirAcesso(tx, usuario);
+      await exigirAcessoAoGerador(tx, usuario);
       const dados = esquemaSalvar.safeParse(entrada);
       if (!dados.success) {
         const detalhe = dados.error.issues.find((item) => item.code === "custom")?.message;

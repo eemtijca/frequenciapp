@@ -11,6 +11,7 @@ export const DESTINOS_BARRA_INFERIOR = [
   "chamada",
   "chamada-parcial",
   "horarios",
+  "gerador-horarios",
   "saidas",
   "relatorios",
   "provas",
@@ -47,6 +48,13 @@ export const METADADOS_DESTINO_BARRA: Record<DestinoBarraInferior, MetadadosDest
     rotulo: "Horários",
     rotuloCurto: "Horários",
     icone: "calendar_month",
+  },
+  // O gerador fica em Mais. A consulta de horários continua sendo o atalho fixável.
+  "gerador-horarios": {
+    visao: "gerador-horarios",
+    rotulo: "Gerador de horários",
+    rotuloCurto: "Gerador",
+    icone: "auto_awesome",
   },
   saidas: {
     visao: "saidas",

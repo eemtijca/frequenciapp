@@ -11637,7 +11637,7 @@
       "post": {
         "operationId": "registrarExportacao",
         "summary": "Registrar a preparação de uma exportação",
-        "description": "Exige sessão e origem válida. A grade é liberada à administração, à coordenação e à Secretaria; a relação, somente à administração.",
+        "description": "Exige sessão e origem válida. A grade de frequência e o relatório ficam disponíveis à administração, à coordenação e à Secretaria. O tipo horarios exige acesso ao gerador de horários. A relação de alunos é restrita à administração.",
         "tags": ["exportacoes"],
         "requestBody": {
           "required": true,
@@ -20735,6 +20735,10 @@
               "additionalProperties": true
             }
           },
+          "planejamentoSemanal": {
+            "$ref": "#/components/schemas/PlanoSemanal",
+            "description": "Rascunho opcional. A restauração preserva um rascunho já existente, as permissões e a publicação."
+          },
           "horarios": {
             "type": "array",
             "items": {
@@ -20816,7 +20820,7 @@
         "properties": {
           "tipo": {
             "type": "string",
-            "enum": ["grade", "relacao", "relatorio"],
+            "enum": ["grade", "relacao", "relatorio", "horarios"],
             "example": "grade"
           },
           "formato": {

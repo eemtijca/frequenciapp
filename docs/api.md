@@ -1199,10 +1199,10 @@ Corpo: o documento exportado pela própria aplicação, com até 25 MB.
 
 ### POST /api/exportacoes/registro
 
-Corpo estrito: `{ "tipo": "grade" | "relacao" | "relatorio", "formato": "original" | "zip", "retrato"?: string }`.
+Corpo estrito: `{ "tipo": "grade" | "relacao" | "relatorio" | "horarios", "formato": "original" | "zip", "retrato"?: string }`.
 
 - 200 `{"ok": true}` após registrar `download.preparar` com alvo do tipo `grade:zip`, conta e data. No relatório, o alvo inclui o hash do retrato (`relatorio:zip:<hash>`) e o campo `retrato` é obrigatório; nos demais tipos, é proibido. O registro indica preparação, sem comprovar que o navegador salvou o arquivo. Não recebe nomes, conteúdo nem senhas.
-- Grade e relatório da Grade disponíveis à administração, à coordenação e à Secretaria; relação restrita à administração. Diretores não têm acesso. Exige sessão e origem válida, com 400 para corpo inválido e 403 para escopo não permitido.
+- Grade e relatório da Grade disponíveis à administração, à coordenação e à Secretaria; relação restrita à administração. O tipo `horarios` exige acesso ao gerador de horários. Diretores não têm acesso. Exige sessão e origem válida, com 400 para corpo inválido e 403 para escopo não permitido.
 - A interface registra depois de preparar o CSV, PDF ou ZIP e antes de iniciar o download. Falha no registro permite tentar novamente e não inicia download.
 
 ## Saúde

@@ -141,7 +141,14 @@ describe("planejamento de horários", () => {
     expect((await chamar("", caminho)).status).toBe(401);
     expect((await chamar(coordenacao, caminho)).status).toBe(403);
     expect((await chamar(coordenacao, caminho, "PUT", {})).status).toBe(403);
+    const registrar = () =>
+      chamar(coordenacao, "/api/exportacoes/registro", "POST", {
+        tipo: "horarios",
+        formato: "zip",
+      });
+    expect((await registrar()).status).toBe(403);
     await liberar(true);
+    expect((await registrar()).status).toBe(200);
     expect((await chamar(coordenacao, caminho)).status).toBe(200);
     const dados = { revisao: 0, plano: plano() };
     const tentativas = await Promise.all(
