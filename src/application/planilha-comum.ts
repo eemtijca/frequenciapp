@@ -244,6 +244,7 @@ export async function desconectar(
         googleRefreshToken: null,
         googlePlanilhaId: null,
         googlePlanilhaNome: null,
+        formularioHorarios: Prisma.DbNull,
         envioAutomatico: false,
         esquema: Prisma.DbNull,
         assinaturaEsquema: null,

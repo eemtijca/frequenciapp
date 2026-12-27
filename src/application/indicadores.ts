@@ -1,6 +1,8 @@
 // Painel externo administrativo: retratos agregados, destino privado e recuperação sem duplicatas.
 import { z } from "zod";
+import type { Prisma } from "../../generated/prisma/client";
 import { banco } from "@/infra/banco";
+import { comTransacao } from "@/infra/transacoes";
 import { ambiente } from "@/infra/ambiente";
 import { ErroHttp } from "@/infra/erros";
 import { renovarAcesso } from "@/infra/google/oauth";
@@ -91,10 +93,16 @@ async function acessoGoogle() {
     throw new ErroHttp("Conecte a conta Google da frequência em Gestão > Planilhas.", 409);
   return renovarAcesso(google.googleRefreshToken);
 }
-async function conferirDestino(id: string) {
-  if (await banco().integracaoPlanilha.findFirst({ where: { googlePlanilhaId: id } }))
+async function conferirDestino(id: string, tx: Prisma.TransactionClient = banco()) {
+  const conflito = await tx.integracaoPlanilha.findFirst({
+    where: {
+      OR: [{ googlePlanilhaId: id }, { formularioHorarios: { path: ["id"], equals: id } }],
+    },
+    select: { id: true },
+  });
+  if (conflito)
     throw new ErroHttp(
-      "Os indicadores precisam de uma planilha separada das planilhas de registro.",
+      "Os indicadores precisam de uma planilha separada dos registros e do formulário de horários.",
       409,
     );
 }
@@ -266,10 +274,14 @@ export async function recuperarIndicadores(entrada: unknown, usuarioId: string) 
       throw new ErroHttp("Não há criação pendente para recuperar.", 409);
     await conferirDestino(destino);
     await conferirPlanilhaIndicadores(destino, painel.geracao, await acessoGoogle(), controle);
-    controle.conferir();
-    await banco().painelIndicadores.update({
-      where: { id: painel.id },
-      data: { googlePlanilhaId: destino, erro: null, atualizadoPorId: usuarioId },
+    await comTransacao(async (tx) => {
+      controle.conferir();
+      // O formulário pode ter sido vinculado enquanto o Google confirmava o arquivo.
+      await conferirDestino(destino, tx);
+      await tx.painelIndicadores.update({
+        where: { id: painel.id },
+        data: { googlePlanilhaId: destino, erro: null, atualizadoPorId: usuarioId },
+      });
     });
     return lerIndicadores();
   });

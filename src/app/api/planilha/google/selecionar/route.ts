@@ -50,6 +50,13 @@ export async function POST(requisicao: Request): Promise<Response> {
         throw new ErroHttp("A conexão Google mudou. Escolha a planilha novamente.", 409);
       }
       const mesmoArquivo = atual?.googlePlanilhaId === planilha.spreadsheetId;
+      const formulario = await tx.integracaoPlanilha.findFirst({
+        where: { formularioHorarios: { path: ["id"], equals: planilha.spreadsheetId } },
+        select: { id: true },
+      });
+      if (formulario) {
+        throw new ErroHttp("O formulário de horários precisa de uma planilha separada.", 409);
+      }
       const conflito = await tx.integracaoPlanilha.findFirst({
         where: {
           id: { not: id },

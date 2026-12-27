@@ -106,6 +106,8 @@ Depois do primeiro deploy de produção, a regra passa a ser aplicada sem exceç
 
 A migração `20261226233356_gerador_horarios` cria `planejamentos_semanais` e `configuracoes.gerador_para_coordenacao`, desligado por padrão. A linha `principal` do planejamento contém o plano semanal em JSON, a revisão otimista e a última revisão publicada com sua data de início. Os identificadores de turma são validados no salvamento e na publicação.
 
+A migração `20261227161425_formulario_horarios` acrescenta a coluna opcional `integracoes_planilha.formulario_horarios`. O JSON guarda identificadores e nomes do arquivo e da aba na integração principal. O e-mail opcional de cada professor fica no plano e acompanha a cópia JSON. O vínculo Google e as linhas originais da coleta ficam fora dessa cópia.
+
 A vigência de `horarios` inclui `vigente_desde` e exclui `vigente_ate`. A grade anterior à migração recebe `0001-01-01` como limite inicial, omitido na API. Uma data final nula deixa a grade em aberto. Ao publicar, a transação encerra a versão anterior e cria as novas aulas com outros identificadores. A edição manual atua na versão atual. A cópia JSON preserva as datas e o rascunho sem sobrescrever planos existentes ou conceder acesso à coordenação. Ver [ADR-110](adr/110-gerador-de-horarios.md).
 
 ## Disciplinas semanais
