@@ -51,13 +51,15 @@ Em desenvolvimento, a CSP abre `unsafe-eval` para as ferramentas do Next, o que 
 - A guarda do último administrador roda dentro da transação serializável, junto da escrita, para duas alterações simultâneas não deixarem a escola sem acesso de configuração.
 - A frequência é única por turma e dia, com revisão; a checagem de duplicata e de revisão acontece no banco, e o salvamento revalida alunos e aulas dentro da transação. A saída antecipada é única por aluno e dia, e o registro separado não altera a chamada. Os contratos de API testam os casos diretamente.
 
+O gerador de horários exige administração ou coordenação liberada em `geradorParaCoordenacao`. O servidor verifica a condição nas rotas de planejamento e no preparo da exportação. Apenas a administração pode conferir e confirmar a publicação. Os nomes e a disponibilidade dos professores ficam fora da consulta de turmas. As operações `horario.planejar` e `horario.publicar` registram revisão, quantidades e, na publicação, início da vigência.
+
 ## Trilha de auditoria
 
 Ações administrativas (criar, atualizar e excluir entidades escolares, gerenciar contas) e trocas de senha são registradas em `auditoria` na mesma transação da ação: quem, o quê e quando, sem nomes de alunos. Salvar frequência não gera linha na trilha: a própria frequência guarda revisão, autoria e momento da atualização. A trilha serve de insumo para apuração interna e políticas de retenção (ver [lgpd.md](lgpd.md)).
 
 ## Exportações
 
-Grade, relação, PDF da Grade e cópia oferecem ZIP AES-256 com senha confirmada, gerado no navegador. A senha do ZIP não é transmitida nem persistida, e o app nunca baixa o formato original como alternativa automática a uma falha de criptografia. Nomes do ZIP são genéricos, sem turma ou aluno. O formato original permanece uma escolha explícita.
+Grade, relação, horários semanais, PDF da Grade e cópia oferecem ZIP AES-256 com senha confirmada, gerado no navegador. A senha do ZIP não é transmitida nem persistida, e o app nunca baixa o formato original como alternativa automática a uma falha de criptografia. Nomes do ZIP são genéricos, sem turma ou aluno. O formato original permanece uma escolha explícita.
 
 O relatório detalhado e a folha de frequência cobrem o período exibido até hoje e são desenhados no navegador a partir de um retrato JSON do servidor. O retrato lê turma, horários, alunos, frequências, faltas, aulas, justificativas e o resumo histórico em uma única transação `RepeatableRead`, com `SELECT now()` no mesmo `tx`; a transação é somente de leitura e não bloqueia gravadores. O servidor não desenha PDF, não devolve PDF em base64 e não recebe a senha do ZIP.
 

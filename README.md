@@ -59,6 +59,7 @@ Para experimentar localmente com dados sintéticos, siga a seção [Começando](
 ## Recursos
 
 - **Chamada diária**: turmas por toque, data com navegação por setas, busca por nome, resumo ao vivo e salvamento com rascunho local. A falta pode receber um código de justificativa e vira FJ; o acumulado do aluno aparece na lista e no resumo de faltas.
+- O **[Gerador de horários](docs/operacao.md#gerador-de-horários)** distribui as aulas das turmas conforme as cargas e a disponibilidade dos professores. A administração pode liberar a edição à coordenação e publicar a grade com data de início.
 - **Horários semanais**: consulta por turma e dia ou semana completa, pelo menu após Chamada. A administração configura ordem, início, fim, dias e disciplinas em Gestão > Turmas, sem cadastro de professores.
 - **Chamada Parcial**: registro independente por aluno e dia, com turno inteiro ou aulas frequentadas e chave manual "Registrado na Seduc". Correções reabrem a pendência; uma terceira planilha Google recebe os registros após prévia.
 - **Entradas atrasadas**: a área Saídas e entradas registra data, horário e motivo da chegada, preservando a turma do registro e a chamada. Envio manual com prévia para aba própria pela Sheets API.

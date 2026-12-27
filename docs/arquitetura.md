@@ -96,6 +96,8 @@ O aplicativo inteiro vive em `/`, com as visões trocadas no cliente: Painel, Ch
 
 Horários reutiliza as aulas no escopo de turmas da equipe e permite consulta por dia ou semana, sem nova rota de página. A administração configura as mesmas aulas em Gestão > Turmas. O mapa de disciplinas usa os dias ISO como chaves e não altera as regras de frequência nem inclui dados de professores.
 
+O [gerador de horários](adr/110-gerador-de-horarios.md) é uma visão carregada sob demanda em Mais. Um Web Worker executa a busca local. O servidor valida as restrições, controla as revisões e publica a grade de cada turma com vigência. A leitura de turmas traz todas as versões. A consulta de Horários e a edição na Gestão usam a versão de hoje. As consultas históricas usam as datas dos registros.
+
 ## Organização de diretórios
 
 ```

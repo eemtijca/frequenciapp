@@ -12,6 +12,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - O menu da conta ganha Tamanho do conteúdo, com quatro escalas e preferência guardada no navegador. Em Minhas turmas, o menu Aparência reúne tamanho, tema e animações.
 
+- O [Gerador de horários](docs/operacao.md#gerador-de-horários) em Mais distribui as aulas por turma e professor, respeita disponibilidades e cargas, aceita aulas fixas e exporta a grade. A administração pode liberar o rascunho à coordenação e publicar com data de início, preservando o histórico da Chamada. A decisão está na [ADR-110](docs/adr/110-gerador-de-horarios.md).
+
 - A administração pode escolher e ordenar até 4 botões da barra inferior móvel para cada classe da equipe (Administração, Coordenação e Secretaria) em Gestão, Configurações, Escola, Geral, seção Barra inferior. O botão Mais permanece fixo ao final, e telas diárias retiradas da barra ficam acessíveis no grupo Diário da folha Mais. A decisão está na [ADR-107](docs/adr/107-barra-inferior-configuravel.md).
 
 - A Gestão passa a definir, em Calendário letivo, o primeiro e o último dia letivo de cada ano. Fora do período não há chamada nova, regular ou parcial; correções do que já foi salvo continuam. A decisão está na [ADR-108](docs/adr/108-periodo-letivo.md).

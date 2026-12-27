@@ -1728,7 +1728,7 @@
       "post": {
         "operationId": "publicarPlanejamentoSemanal",
         "summary": "Conferir ou publicar uma grade semanal",
-        "description": "Apenas administração. Envie a revisão e a data de início a partir de hoje. Confira a prévia e repita com confirmacao. A publicação preserva outros turnos e bloqueia datas com chamadas já salvas no novo período.",
+        "description": "Apenas administração. Envie a revisão e a data de início a partir de hoje. Confira a prévia e repita com confirmacao. A publicação preserva outros turnos e bloqueia datas com chamadas ou presenças parciais por aula já salvas no novo período.",
         "tags": ["horarios"],
         "requestBody": {
           "required": true,
@@ -11255,7 +11255,7 @@
       "get": {
         "operationId": "obterBi",
         "summary": "Ler os dados escolares do FrequenciBI",
-        "description": "Usa somente Authorization: Bearer fbi_..., sem sessão nem chave na URL. O escopo da chave sempre prevalece por interseção; a paginação usa ordem estável.",
+        "description": "Usa somente Authorization: Bearer fbi_..., sem sessão nem chave na URL. O escopo da chave sempre prevalece por interseção. A paginação usa ordem estável. O recurso horarios seleciona as versões que vigoram em algum dia do período, com vigenteDesde inclusivo e vigenteAte exclusivo. Os limites abertos são nulos.",
         "tags": ["bi"],
         "security": [
           {

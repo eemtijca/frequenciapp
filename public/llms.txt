@@ -13,7 +13,7 @@ A API responde JSON sob `/api` e usa o formato de erro `{ "error": mensagem, "co
 
 ## Orientação para agentes
 
-- A administração e a coordenação liberada por `geradorParaCoordenacao` podem ler e salvar o rascunho semanal com `GET` e `PUT /api/gerador-horarios`. Somente a administração pode publicar. Usar `POST /api/gerador-horarios/publicar` com revisão e início, conferir a prévia e incluir `confirmacao` apenas após aprovação. Erro 409 exige nova conferência. As turmas trazem várias versões de horários, com `vigenteDesde` inclusivo e `vigenteAte` exclusivo.
+- A administração e a coordenação liberada por `geradorParaCoordenacao` podem ler e salvar o rascunho semanal com `GET` e `PUT /api/gerador-horarios`. Somente a administração pode publicar. Usar `POST /api/gerador-horarios/publicar` com revisão e início, conferir a prévia e incluir `confirmacao` apenas após aprovação. Erro 409 exige nova conferência. As turmas trazem várias versões de horários, com `vigenteDesde` inclusivo e `vigenteAte` exclusivo. A consulta `GET /api/bi?recurso=horarios` limita essas versões ao período autorizado.
 
 - Use a especificação OpenAPI como fonte da verdade para requisições, respostas e erros.
 - Faça login em `POST /api/auth/entrar` para obter o cookie de sessão; o diretor de turma usa identificador e palavra-chave.

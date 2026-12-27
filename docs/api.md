@@ -218,7 +218,7 @@ Somente a administração. Enviar `{ revisao, inicio }` com a data civil de hoje
 A grade completa substitui as aulas que cruzam a faixa entre o primeiro início e o último fim nos dias do plano. A aula padrão de dia inteiro, sem disciplinas, sai por completo. Os demais turnos e as turmas sem carga ficam preservados. A publicação mantém a grade anterior para consultas de datas passadas.
 
 - 400 para plano incompleto, limite semanal excedido ou data passada.
-- 409 para alteração da prévia, revisão desatualizada, versão já publicada, turma retirada do cadastro, grade posterior já agendada ou chamada salva a partir da data escolhida.
+- 409 para alteração da prévia, revisão desatualizada, versão já publicada, turma retirada do cadastro, grade posterior já agendada, chamada salva ou presença parcial por aula a partir da data escolhida.
 
 ## Aulas
 
@@ -1268,6 +1268,8 @@ As rotas administrativas exigem capacidade administrar; mutações verificam ori
 GET `/api/bi` usa somente `Authorization: Bearer fbi_...`; não aceita sessão nem chave na URL. Sem `recurso`, devolve metadados de acesso, escopo e bases permitidas, sem dado escolar. `recurso=acesso` testa a chave; demais bases: `series`, `turmas`, `alunos`, `horarios`, `justificativas`, `liberadores`, `feriados`, `chamadas`, `faltas`, `lista`, `saidas`, `entradas`, `parciais` e `contexto`.
 
 Filtros opcionais: `inicio` e `fim` civis, `serieId`, `turmaId`, `pagina` a partir de 1 e `limite` entre 1 e 200. O escopo da chave sempre prevalece por interseção. Resposta: `recurso`, `linhas`, `pagina`, `proximaPagina`, `consultadoEm`, `escopo` e `recursos`. `proximaPagina=null` encerra a leitura. Totais da chamada usam a lista histórica e as regras existentes de presença parcial e desistência. Autoria expõe somente nome; contas e recursos operacionais ficam fora do contrato. A paginação usa ordem estável; uma atualização escolar entre páginas pode mudar o retrato, portanto a interface deduplica por identificador e atualiza sob demanda.
+
+No recurso `horarios`, os filtros de período limitam as versões da grade antes da paginação. Os campos `vigenteDesde` e `vigenteAte` são datas civis ou nulos para extremos abertos. O início é inclusivo e o fim é exclusivo. Quando a consulta atravessa uma troca de grade, distinguir as aulas por `id`.
 
 GET `/api/bi/chaves` lista metadados para administração. POST na mesma rota exige sessão administrativa, origem própria e senha. Corpo: `acao`, `senha` e campos da ação. `criar` exige `rotulo`, `expiraEm` ISO ou null e `escopo`; `editar` acrescenta `id`; `rotacionar` e `revogar` exigem `id`; `revogar-todas` e `limpar` não recebem identificador. O escopo permite listas de UUIDs `series` e `turmas`, datas `inicio` e `fim` e lista de `recursos`. Campos ausentes não restringem; listas vazias recusam tudo. O segredo aparece somente no retorno de criação ou rotação. A rotação preserva rótulo, escopo e validade e mantém o registro antigo revogado para auditoria de uso. Limpeza remove somente revogadas e expiradas, preservando auditoria.
 

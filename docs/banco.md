@@ -13,7 +13,7 @@ PostgreSQL 17 com Prisma ORM 7, gerador `prisma-client` e adaptador `pg`. O sche
 | `series`                      | Séries escolares, por exemplo 1º ano, com ordem de exibição.                                                           |
 | `turmas`                      | Turmas por série, com rótulo composto e unicidade dentro da série.                                                     |
 | `alunos`                      | Nome do aluno, turma atual, turma de origem, ordem, atividade e data de desistência.                                   |
-| `horarios`                    | Aulas da turma: ordem, janela `HH:MM`, dias da semana, disciplinas por dia e situação.                                 |
+| `horarios`                    | Aulas da turma com ordem, janela `HH:MM`, dias da semana, disciplinas, situação e vigência.                            |
 | `frequencias`                 | Uma frequência por turma e dia: revisão, autoria e atualização.                                                        |
 | `frequencias_parciais`        | Presença personalizada por aluno e dia, turma histórica, revisão e confirmação manual da Seduc.                        |
 | `alunos_chamada`              | Lista de cada chamada: quem estava nela, presente ou ausente.                                                          |
@@ -24,6 +24,7 @@ PostgreSQL 17 com Prisma ORM 7, gerador `prisma-client` e adaptador `pg`. O sche
 | `aulas_chamada`               | Retrato congelado das aulas previstas no dia de cada chamada.                                                          |
 | `faltas`                      | Ausências por frequência, aluno e aula, com justificativa e observação opcionais.                                      |
 | `saidas_antecipadas`          | Saídas antes do fim do dia: aluno, momento, horário, justificativa, responsável, turma e aulas históricas e autoria.   |
+| `planejamentos_semanais`      | Rascunho compartilhado com revisão e referência da última publicação.                                                  |
 | `configuracoes`               | Linha única com os recursos ligados, a origem na Chamada e os limites de infrequência do Painel.                       |
 | `configuracoes_origem_series` | Séries completas selecionadas para exibir a origem na Chamada.                                                         |
 | `configuracoes_origem_turmas` | Turmas específicas selecionadas para exibir a origem na Chamada.                                                       |
@@ -66,7 +67,7 @@ Restrições de integridade relevantes:
 - `justificativas` tem unicidade funcional em `lower(codigo)` e é o catálogo usado na validação da chamada e da saída.
 - `beneficios_frequencia` tem unicidade funcional em `lower(nome)`, restrição de percentual entre 1 e 100 e uma linha inicial inserida pela migração, editável pela administração.
 - `liberadores` tem unicidade funcional em `lower(codigo)` e é o catálogo de quem libera a saída, cadastrado pela administração e sem nomes de pessoas na migração.
-- `horarios` tem unicidade de (`turma_id`, `ordem`), exclusão em cascata com a turma e checks de formato de hora, intervalo e dias da semana.
+- `horarios` tem unicidade de (`turma_id`, `ordem`, `vigente_desde`), exclusão em cascata com a turma e checks de formato de hora, intervalo e dias da semana.
 - `series`, `turmas` e `alunos` se protegem por `ON DELETE RESTRICT`.
 - `frequencias.criado_por_id` e `frequencias.atualizado_por_id` usam `ON DELETE SET NULL`: excluir uma conta preserva o histórico da escola.
 - Unicidade de e-mail, nome de série e nome de turma por série é feita por índices funcionais em `lower()`, mantidos no SQL das migrations.
@@ -100,6 +101,12 @@ docker compose down -v && docker compose up --build
 ```
 
 Depois do primeiro deploy de produção, a regra passa a ser aplicada sem exceção: nunca editar uma migração aplicada; qualquer ajuste entra como migração nova.
+
+## Planejamento e vigência
+
+A migração `20261226233356_gerador_horarios` cria `planejamentos_semanais` e `configuracoes.gerador_para_coordenacao`, desligado por padrão. A linha `principal` do planejamento contém o plano semanal em JSON, a revisão otimista e a última revisão publicada com sua data de início. Os identificadores de turma são validados no salvamento e na publicação.
+
+A vigência de `horarios` inclui `vigente_desde` e exclui `vigente_ate`. A grade anterior à migração recebe `0001-01-01` como limite inicial, omitido na API. Uma data final nula deixa a grade em aberto. Ao publicar, a transação encerra a versão anterior e cria as novas aulas com outros identificadores. A edição manual atua na versão atual. A cópia JSON preserva as datas e o rascunho sem sobrescrever planos existentes ou conceder acesso à coordenação. Ver [ADR-110](adr/110-gerador-de-horarios.md).
 
 ## Disciplinas semanais
 
@@ -181,6 +188,8 @@ Cada chamada grava em `aulas_chamada` as aulas previstas no dia, e o retrato fic
 select t.nome as turma, f.dia,
        (select count(*) from horarios h
          where h.turma_id = f.turma_id and h.ativo
+           and h.vigente_desde <= f.dia
+           and (h.vigente_ate is null or f.dia < h.vigente_ate)
            and extract(isodow from f.dia) = any(h.dias_semana)) as aulas_do_dia,
        (select max(m.c) from (
           select count(*) c from faltas fa
