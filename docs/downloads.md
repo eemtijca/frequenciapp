@@ -29,7 +29,7 @@ O relatório detalhado e a folha de frequência cobrem o período exibido até h
 | Relação de alunos   | `relacao-alunos.csv`, no schema de importação, com alunos ativos.                           | Administração.                           |
 | Cópia de segurança  | `copia.json`, com os mesmos dados escolares da cópia original.                              | Administração.                           |
 
-Os arquivos externos são `frequenciapp-grade.zip`, `frequenciapp-relatorio.zip`, `frequenciapp-folha.zip`, `frequenciapp-relacao-alunos.zip` `frequenciapp-folhas.zip` e `frequenciapp-copia.zip`. A folha mensal é a exceção aos nomes internos genéricos: eles levam turma e mês, nunca aluno. Os demais nomes são genéricos porque o diretório de um ZIP, incluindo nomes internos, fica visível mesmo quando o conteúdo está criptografado. A proteção não amplia acesso nem altera os dados exportados. A cópia continua sem contas, senhas de acesso, tokens ou configurações de notificações.
+Os arquivos externos são `frequenciapp-grade.zip`, `frequenciapp-relatorio.zip`, `frequenciapp-folha.zip`, `frequenciapp-relacao-alunos.zip`, `frequenciapp-folhas.zip` e `frequenciapp-copia.zip`. A folha mensal é a exceção aos nomes internos genéricos: eles levam turma e mês, nunca aluno. Os demais nomes são genéricos porque o diretório de um ZIP, incluindo nomes internos, fica visível mesmo quando o conteúdo está criptografado. A proteção não amplia acesso nem altera os dados exportados. A cópia continua sem contas, senhas de acesso, tokens ou configurações de notificações.
 
 ## Tratamento da senha
 
