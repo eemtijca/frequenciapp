@@ -21,6 +21,8 @@ O [gerador de horários](operacao.md#importar-disponibilidade-pelo-google-forms)
 
 O gerador só lê a aba escolhida, por identificador numérico, via `spreadsheets.values.batchGetByDataFilter`. A vinculação verifica o cabeçalho. A conferência lê até mil linhas de respostas, com limite de 200 colunas e 4 MiB por leitura. O servidor descarta as colunas sem uso e entrega à equipe autorizada apenas os números das linhas, e-mails válidos e indisponibilidades ou sinais de pendência. Não há sincronização em segundo plano.
 
+**Reconectar conta Google**, na configuração da Planilha de frequência, também fica disponível quando a conta tem apenas uma aba de respostas vinculada. A reconexão verifica o acesso à aba e à planilha de frequência, se houver, antes de renovar a credencial. Uma reconexão bem-sucedida preserva a aba de respostas.
+
 **Desvincular** interrompe a consulta no gerador. A troca ou desconexão da conta da frequência também remove o vínculo. A planilha, as respostas no Forms e os bloqueios já salvos continuam sob gestão da escola.
 
 ## Princípios
@@ -42,7 +44,7 @@ O gerador só lê a aba escolhida, por identificador numérico, via `spreadsheet
 
 O escopo solicitado é `drive.file`: o aplicativo recebe acesso aos arquivos escolhidos pelo Picker. Para trocar de planilha, escolha outro arquivo e confira novamente o mapa. A troca desliga a integração e o envio automático, encerra o modo completo e invalida a estrutura anterior. Selecionar o mesmo arquivo preserva essas opções; a reativação do arquivo novo é explícita. As três finalidades mantêm seleção e estrutura próprias. A conta da frequência pode ser usada para selecionar os arquivos de saídas e chamada parcial sem uma segunda autorização.
 
-Para renovar uma autorização vencida, usar **Reconectar conta Google** e autorizar a conta que tem acesso à planilha existente. A reconexão confere esse acesso antes de atualizar o token e preserva arquivo, mapa, integração ativa e envio automático. Cancelamento, falha ou alteração da conexão durante a autorização mantêm a configuração anterior. **Trocar conta Google** continua exigindo escolher o arquivo e conferir o mapa; escolher novamente o mesmo arquivo no Picker preserva sua estrutura.
+Para renovar uma autorização vencida, usar **Reconectar conta Google** e autorizar a conta que tem acesso aos arquivos vinculados. A reconexão confere esse acesso antes de atualizar o token e preserva arquivos, mapa, integração ativa e envio automático. Cancelamento, falha ou alteração da conexão durante a autorização mantêm a configuração anterior. **Trocar conta Google** exige escolher o arquivo e conferir o mapa. Escolher novamente o mesmo arquivo no Picker preserva sua estrutura.
 
 Falhas do Google não encerram a sessão do aplicativo. Autorização expirada ou revogada pede reconexão; falha temporária pede nova tentativa; configuração OAuth inválida pede ajuste no servidor. O log de autorização registra apenas status HTTP e categoria conhecida, sem tokens nem descrições externas. Se a expiração se repetir após sete dias, conferir o modo de publicação do aplicativo no Google Auth Platform.
 

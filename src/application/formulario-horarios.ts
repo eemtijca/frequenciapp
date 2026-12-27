@@ -9,14 +9,17 @@ import { lerAbaFormulario } from "@/infra/google/formulario-horarios";
 import { renovarAcesso } from "@/infra/google/oauth";
 import { lerPlanilhaEscolhida } from "@/infra/google/planilhas";
 import { comTransacao } from "@/infra/transacoes";
+import {
+  abaFormulario,
+  arquivoFormulario,
+  lerVinculoFormulario,
+  type VinculoFormulario,
+} from "./esquema-formulario";
 import { esquemaPlanoSemanal } from "./esquema-planejamento";
 import { exigirAcessoAoGerador } from "./gerador-horarios";
 
-const arquivo = z.strictObject({ id: z.string().regex(/^[\w-]{10,200}$/) });
-const aba = arquivo.extend({ abaId: z.int().min(0).max(2_147_483_647) });
-const vinculo = aba.extend({ arquivo: z.string().min(1), aba: z.string().min(1) });
 const semana = z.strictObject({ dias: z.unknown(), tempos: z.unknown() });
-const selecao = aba.extend({ semana });
+const selecao = abaFormulario.extend({ semana });
 const leitura = z.strictObject({ semana });
 const principal = { id: "principal" };
 
@@ -31,7 +34,7 @@ function validarSemana(entrada: z.infer<typeof semana>) {
   return plano.data;
 }
 
-function descrever(origem: z.infer<typeof vinculo>) {
+function descrever(origem: VinculoFormulario) {
   return { arquivo: origem.arquivo, aba: origem.aba };
 }
 
@@ -41,8 +44,10 @@ async function conexao(tx: Prisma.TransactionClient, usuario: Identidade) {
     where: principal,
     select: { googleRefreshToken: true, formularioHorarios: true },
   });
-  const dados = vinculo.safeParse(linha?.formularioHorarios);
-  return { token: linha?.googleRefreshToken, origem: dados.success ? dados.data : null };
+  return {
+    token: linha?.googleRefreshToken,
+    origem: lerVinculoFormulario(linha?.formularioHorarios),
+  };
 }
 
 export async function consultarFormulario(usuario: Identidade) {
@@ -98,7 +103,7 @@ async function abrirPlanilha(admin: Identidade, id: string) {
 }
 
 export async function listarAbasFormulario(admin: Identidade, entrada: unknown) {
-  const dados = arquivo.safeParse(entrada);
+  const dados = arquivoFormulario.safeParse(entrada);
   if (!dados.success) throw new ErroHttp("Escolha uma planilha válida.", 400);
   const { anterior, planilha } = await abrirPlanilha(admin, dados.data.id);
   await comTransacao((tx) => conferir(tx, admin, anterior, dados.data.id));

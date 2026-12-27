@@ -32,6 +32,7 @@ export interface LinhaIntegracao {
   googleRefreshToken: string | null;
   googlePlanilhaId: string | null;
   googlePlanilhaNome: string | null;
+  formularioHorarios?: unknown;
   esquema: unknown;
   assinaturaEsquema: string | null;
   esquemaEm: Date | null;
@@ -46,6 +47,7 @@ const CAMPOS = {
   googleRefreshToken: true,
   googlePlanilhaId: true,
   googlePlanilhaNome: true,
+  formularioHorarios: true,
   esquema: true,
   assinaturaEsquema: true,
   esquemaEm: true,

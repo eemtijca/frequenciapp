@@ -52,6 +52,43 @@ async function ler(resposta: Response, status = 200) {
   return JSON.parse(texto) as unknown;
 }
 
+async function iniciarGoogle(reconectar = true) {
+  const pedido = await chamar(admin, "/api/planilha/google/iniciar", "POST", {
+    finalidade: "FREQUENCIA",
+    reconectar,
+  });
+  const { url } = (await ler(pedido)) as { url: string };
+  const state = new URL(url).searchParams.get("state");
+  const cookie = pedido.headers
+    .getSetCookie()
+    .find((item) => item.startsWith("frequenciapp_google_estado="))
+    ?.split(";")[0];
+  if (!state || !cookie) throw new Error("Estado OAuth sintético ausente.");
+  return async (autorizacao = google) => {
+    const parametros = new URLSearchParams({ state, code: autorizacao.codigoAutorizacao() });
+    const retorno = await chamar(
+      `${admin}; ${cookie}`,
+      `/api/planilha/google/retorno?${parametros}`,
+    );
+    expect([302, 303, 307]).toContain(retorno.status);
+    return new URL(retorno.headers.get("location") ?? "").searchParams.get("google");
+  };
+}
+
+async function vinculos() {
+  const resultado = await banco.query<Record<string, unknown>>(
+    `select ativa, google_refresh_token, google_planilha_id, formulario_horarios
+       from integracoes_planilha where id = 'principal'`,
+  );
+  return resultado.rows[0];
+}
+
+async function vincularSemFrequencia() {
+  const conectar = await iniciarGoogle(false);
+  expect(await conectar()).toBe("conectado");
+  await ler(await chamar(admin, formulario, "PUT", escolha));
+}
+
 beforeAll(async () => {
   await banco.connect();
   admin = await entrar(
@@ -205,5 +242,73 @@ describe("formulário de disponibilidade semanal", () => {
       );
     };
     expect((await consultar()).status).toBe(409);
+  });
+});
+
+describe("reconexão Google com formulário de disponibilidade", () => {
+  it("restaura a leitura pela coordenação sem exigir uma planilha de frequência", async () => {
+    await vincularSemFrequencia();
+    const integracao = { ativa: false, googlePlanilha: null, formularioHorariosVinculado: true };
+    expect(await ler(await chamar(admin, "/api/planilha"))).toMatchObject({ integracao });
+    const consultar = () => chamar(coordenacao, respostas, "POST", { semana });
+    google.recusarAutorizacao(true);
+    expect(await ler(await consultar(), 409)).toMatchObject({ codigo: "GOOGLE_RECONECTAR" });
+
+    // A credencial antiga continua revogada durante toda a conferência.
+    const renovada = await criarGoogleFalso();
+    try {
+      renovada.definirAba("QA Outra", [["Aba fora da seleção"]]);
+      renovada.definirAba(aba, [cabecalho, ["01/02", "qa@escola.exemplo", "Indisponível"]]);
+      const reconectar = await iniciarGoogle();
+      expect(await reconectar(renovada)).toBe("reconectado");
+      expect(await ler(await chamar(admin, "/api/planilha"))).toMatchObject({ integracao });
+      expect(await ler(await consultar())).toEqual({
+        origem,
+        respostas: [
+          { linha: 2, email: "qa@escola.exemplo", indisponiveis: [{ dia: 1, tempoId: 6 }] },
+        ],
+      });
+      const trocarConta = await iniciarGoogle(false);
+      expect(await trocarConta(renovada)).toBe("conectado");
+      expect(await ler(await chamar(admin, formulario))).toEqual({ origem: null, conectado: true });
+      expect(await vinculos()).toMatchObject({ formulario_horarios: null });
+      expect(await ler(await chamar(admin, "/api/planilha"))).not.toHaveProperty(
+        "integracao.formularioHorariosVinculado",
+      );
+    } finally {
+      await renovada.fechar();
+    }
+  });
+
+  it.each([id, "planilha-sintetica"])(
+    "preserva a autorização e os dois vínculos se faltar acesso a %s",
+    async (arquivo) => {
+      await ler(await chamar(admin, formulario, "PUT", escolha));
+      const antes = await vinculos();
+      const reconectar = await iniciarGoogle();
+      google.recusarLeituras(arquivo);
+      expect(await reconectar()).toBe("erro_reconexao");
+      expect(await vinculos()).toEqual(antes);
+    },
+  );
+
+  it("recusa a aba recriada com o mesmo nome e outro identificador", async () => {
+    await vincularSemFrequencia();
+    const antes = await vinculos();
+    const reconectar = await iniciarGoogle();
+    google.removerAba(aba);
+    google.definirAba(aba, [cabecalho]);
+    expect(await reconectar()).toBe("erro_reconexao");
+    expect(await vinculos()).toEqual(antes);
+  });
+
+  it("recusa o retorno anterior à mudança de aba por outra sessão", async () => {
+    await ler(await chamar(admin, formulario, "PUT", escolha));
+    const reconectar = await iniciarGoogle();
+    google.definirAba("QA Outra", [cabecalho]);
+    await ler(await chamar(admin, formulario, "PUT", { ...escolha, abaId: 1 }));
+    const atual = await vinculos();
+    expect(await reconectar()).toBe("erro_reconexao");
+    expect(await vinculos()).toEqual(atual);
   });
 });

@@ -39,7 +39,8 @@ export interface GoogleFalso {
   codigoAutorizacao(): string;
   definirFuso(valor: string): void;
   recusarAutorizacao(valor: boolean): void;
-  recusarLeituras(valor: boolean): void;
+  /** Um identificador restringe a recusa à planilha indicada. */
+  recusarLeituras(valor: boolean | string): void;
   /** Responde as leituras (GET) com este status temporário; null volta ao normal. */
   falharLeituras(status: number | null): void;
   recusarGravacoes(valor: boolean): void;
@@ -94,7 +95,7 @@ export async function criarGoogleFalso(
   let proximoMetadado = 1;
   let fuso = "America/Fortaleza";
   let recusarAutorizacao = false;
-  let recusarLeituras = false;
+  let recusarLeituras: boolean | string = false;
   let falhaDeLeitura: number | null = null;
   let recusarGravacoes = false;
   let perderResposta = false;
@@ -473,7 +474,10 @@ export async function criarGoogleFalso(
         }
         const porFiltro = url.pathname.endsWith("/values:batchGetByDataFilter");
         const leitura = req.method === "GET" || porFiltro;
-        if (recusarLeituras && leitura) {
+        if (
+          leitura &&
+          (recusarLeituras === true || recusarLeituras === url.pathname.split("/")[3])
+        ) {
           responder({ error: { message: "Acesso sintético ao arquivo recusado." } }, 403);
           return;
         }

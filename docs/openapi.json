@@ -6853,7 +6853,7 @@
       "get": {
         "operationId": "concluirGoogle",
         "summary": "Concluir a conexão com o Google",
-        "description": "Retorno público do OAuth chamado pelo navegador. Confere estado e sessão, guarda o token cifrado e redireciona ao aplicativo, sem disparar escrita na planilha.",
+        "description": "Retorno público do OAuth chamado pelo navegador. Confere estado e sessão, guarda o token cifrado e redireciona ao aplicativo, sem escrever nas planilhas. A reconexão só substitui a credencial depois de confirmar o acesso aos arquivos vinculados e à aba de respostas, quando houver. A troca de conta da frequência remove o vínculo do formulário.",
         "tags": ["planilhas"],
         "security": [],
         "parameters": [
@@ -7085,7 +7085,7 @@
       "get": {
         "operationId": "obterPlanilha",
         "summary": "Consultar a configuração da planilha",
-        "description": "Apenas administração. Informa a conexão Google e o arquivo selecionado, sem credenciais.",
+        "description": "Apenas administração. Informa a conexão Google, o arquivo de frequência selecionado e se há um formulário de horários vinculado, sem credenciais.",
         "tags": ["planilhas"],
         "responses": {
           "200": {
@@ -19099,6 +19099,11 @@
             "type": "boolean",
             "example": true
           },
+          "formularioHorariosVinculado": {
+            "type": "boolean",
+            "description": "Presente apenas quando a conta Google da frequência tem uma aba de respostas vinculada ao gerador de horários.",
+            "example": true
+          },
           "googlePlanilha": {
             "oneOf": [
               {
@@ -19203,7 +19208,7 @@
           },
           "reconectar": {
             "type": "boolean",
-            "description": "Reconecta a credencial do arquivo já configurado.",
+            "description": "Renova a credencial e preserva os vínculos existentes. Para FREQUENCIA, a aba do formulário de horários permite a reconexão mesmo sem planilha de frequência selecionada.",
             "example": false
           },
           "mes": {

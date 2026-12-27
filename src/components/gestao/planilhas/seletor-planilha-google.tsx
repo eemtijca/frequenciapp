@@ -17,12 +17,14 @@ export function SeletorPlanilhaGoogle({
   finalidade = "FREQUENCIA",
   conectado,
   planilha,
+  formularioHorariosVinculado = false,
   mes,
   onAtualizar,
 }: {
   finalidade?: "FREQUENCIA" | "SAIDAS" | "PARCIAL";
   conectado: boolean;
   planilha: { id: string; nome: string | null } | null;
+  formularioHorariosVinculado?: boolean;
   mes?: string;
   onAtualizar: () => Promise<void> | void;
 }) {
@@ -44,7 +46,7 @@ export function SeletorPlanilhaGoogle({
     else if (estado === "erro_reconexao")
       avisarErro(new Error("Não foi possível reconectar."), {
         contexto: "Não foi possível reconectar.",
-        descricao: "Confira a conta e o acesso à planilha.",
+        descricao: "Confira a conta e o acesso aos arquivos vinculados.",
       });
     else if (estado === "cancelado") avisarInfo("Conexão Google cancelada.");
     else if (estado === "sessao")
@@ -163,7 +165,7 @@ export function SeletorPlanilhaGoogle({
             Conectar conta Google
           </Botao>
         )}
-        {conectado && planilha ? (
+        {conectado && (planilha || formularioHorariosVinculado) ? (
           <Botao
             type="button"
             variante="contorno"
