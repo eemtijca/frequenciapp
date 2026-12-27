@@ -1,0 +1,63 @@
+# Loki local de logs correlacionados: arquivo, TSDB e retenção pelo compactor.
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  grpc_listen_port: 9096
+  log_level: info
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+
+schema_config:
+  configs:
+    - from: "2024-01-01"
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+storage_config:
+  tsdb_shipper:
+    active_index_directory: /loki/index
+    cache_location: /loki/index_cache
+  filesystem:
+    directory: /loki/chunks
+
+compactor:
+  working_directory: /loki/compactor
+  compaction_interval: 5m
+  apply_retention_interval: 5m
+  retention_enabled: true
+  retention_delete_delay: ${LOKI_RETENCAO_REMOCAO_DELAY:-10m}
+  delete_request_store: filesystem
+
+limits_config:
+  retention_period: ${LOKI_RETENCAO:-168h}
+  max_query_lookback: ${LOKI_RETENCAO:-168h}
+  ingestion_rate_mb: ${LOKI_TAXA_MB:-1}
+  ingestion_burst_size_mb: ${LOKI_RAJADA_MB:-2}
+  max_streams_per_user: 10
+  max_global_streams_per_user: 10
+  allow_structured_metadata: false
+  discover_service_name: []
+  reject_old_samples: true
+  reject_old_samples_max_age: 168h
+
+query_range:
+  align_queries_with_step: true
+  cache_results: false
+
+analytics:
+  reporting_enabled: false
