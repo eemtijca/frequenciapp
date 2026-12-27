@@ -43,6 +43,7 @@ const repositorio = vi.hoisted(() => ({
   liberador: { findMany: vi.fn(() => []) },
   beneficioFrequencia: { findMany: vi.fn(() => []) },
   ordemAlmoco: { findMany: vi.fn(() => []), createMany: vi.fn() },
+  configuracao: { upsert: vi.fn() },
 }));
 vi.mock("@/infra/banco", () => ({
   banco: () => repositorio,
@@ -118,6 +119,33 @@ describe("horários nas cópias de segurança", () => {
     expect(repositorio.horario.createMany).not.toHaveBeenCalled();
   });
 
+  it("aceita várias aulas distintas na mesma vigência", async () => {
+    dados.horarios = [];
+    const comVersao = copia();
+    comVersao.horarios = [
+      dados.horario,
+      { ...dados.horario, id: crypto.randomUUID(), ordem: 2, inicio: "07:50", fim: "08:40" },
+    ];
+    await expect(importarCopia(admin, comVersao)).resolves.toMatchObject({
+      adicionadas: 2,
+      conflitos: 0,
+    });
+  });
+
+  it("registra conflito quando a mesma vigência aparece com fins diferentes", async () => {
+    dados.horarios = [];
+    const comVersoes = copia();
+    comVersoes.horarios = [
+      { ...dados.horario, vigenteAte: "2027-02-01" },
+      { ...dados.horario, id: crypto.randomUUID(), vigenteAte: "2027-03-01" },
+    ];
+    await expect(importarCopia(admin, comVersoes)).resolves.toMatchObject({
+      adicionadas: 0,
+      conflitos: 2,
+    });
+    expect(repositorio.horario.createMany).not.toHaveBeenCalled();
+  });
+
   it("registra conflito sem tentar duplicar a ordem da mesma vigência com outro identificador", async () => {
     const repetida = copia();
     repetida.horarios = [{ ...dados.horario, id: crypto.randomUUID() }];
@@ -144,6 +172,30 @@ describe("horários nas cópias de segurança", () => {
         expect.objectContaining({ vigenteAte: new Date("2027-02-01T12:00:00Z") }),
         expect.objectContaining({ vigenteDesde: new Date("2027-02-01T12:00:00Z") }),
       ],
+    });
+  });
+
+  it("não concede acesso à coordenação ao importar cópia com o gerador liberado", async () => {
+    const comLimites = copia();
+    comLimites.configuracoes = {
+      frequenciaPorAula: false,
+      saidaAntecipada: true,
+      geradorParaCoordenacao: true,
+      infrequenciaAtencaoPercentual: 5,
+      infrequenciaCriticaPercentual: 15,
+    };
+    await importarCopia(admin, comLimites);
+    expect(repositorio.configuracao.upsert).toHaveBeenCalledWith({
+      where: { id: "principal" },
+      update: {
+        infrequenciaAtencaoPercentual: 5,
+        infrequenciaCriticaPercentual: 15,
+      },
+      create: {
+        id: "principal",
+        infrequenciaAtencaoPercentual: 5,
+        infrequenciaCriticaPercentual: 15,
+      },
     });
   });
 
