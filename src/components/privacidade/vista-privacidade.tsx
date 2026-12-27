@@ -315,10 +315,11 @@ export default function VistaPrivacidade() {
                 </Paragrafo>
                 <Paragrafo>
                   No gerador de horários, a escola registra o nome de cada professor, a
-                  disponibilidade, o limite de aulas e as cargas por turma e disciplina. A
-                  administração pode liberar o planejamento para a coordenação. O cálculo ocorre no
-                  aparelho. O rascunho salvo integra a cópia de segurança. A planilha de horários
-                  inclui os nomes dos professores, sem os bloqueios de disponibilidade. A Chamada
+                  disponibilidade, o limite de aulas e as cargas por turma e disciplina. O e-mail
+                  opcional associa o professor à resposta do Google Forms. A administração pode
+                  liberar o planejamento para a coordenação. O cálculo ocorre no aparelho. O
+                  rascunho salvo integra a cópia de segurança. A planilha de horários inclui os
+                  nomes dos professores, sem e-mails ou bloqueios de disponibilidade. A Chamada
                   recebe os horários e as disciplinas.
                 </Paragrafo>
                 <Paragrafo>
@@ -486,6 +487,12 @@ export default function VistaPrivacidade() {
                     aluno e dia de chamada salva no período enviado, com data, aluno, turma,
                     presença, estado e instante da confirmação manual, observação, identificador e
                     revisão. A coluna de código usa o formato chamada, código do aluno e dia.
+                  </li>
+                  <li>
+                    Se a escola usar o Google Forms para os horários, a equipe com acesso ao gerador
+                    pode consultar e-mails e disponibilidades na aba escolhida. A escola gerencia o
+                    acesso e a exclusão das respostas no Google. Desvincular a planilha interrompe a
+                    leitura e preserva os bloqueios no rascunho.
                   </li>
                   <li>
                     Documento de índice das chamadas, pela Google Docs API, no mesmo escopo, com

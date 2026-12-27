@@ -15,6 +15,14 @@ A chamada parcial reúne **Enviar** e **Configurar**. Arquivos pendentes e o ret
 
 O histórico e os detalhes da fila ficam recolhidos. Erros e pendências continuam visíveis no resumo. Em **Conta e acesso** ficam a troca de conta e a orientação sobre permissões.
 
+## Respostas do Google Forms
+
+O [gerador de horários](operacao.md#importar-disponibilidade-pelo-google-forms) usa a conexão da frequência e o Google Picker para escolher uma planilha exclusiva. A administração pode conectar a conta sem ativar o envio de frequência. O fluxo usa o escopo `drive.file` já configurado. Não exige a API do Forms, compartilhamento público ou credenciais extras.
+
+O gerador só lê a aba escolhida, por identificador numérico, via `spreadsheets.values.batchGetByDataFilter`. A vinculação verifica o cabeçalho. A conferência lê até mil linhas de respostas, com limite de 200 colunas e 4 MiB por leitura. O servidor descarta as colunas sem uso e entrega à equipe autorizada apenas os números das linhas, e-mails válidos e indisponibilidades ou sinais de pendência. Não há sincronização em segundo plano.
+
+**Desvincular** interrompe a consulta no gerador. A troca ou desconexão da conta da frequência também remove o vínculo. A planilha, as respostas no Forms e os bloqueios já salvos continuam sob gestão da escola.
+
 ## Princípios
 
 - A chamada continua sendo feita nas turmas atuais; a planilha recebe o recorte por turma de origem, o mesmo da Grade.
