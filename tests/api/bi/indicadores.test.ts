@@ -71,6 +71,34 @@ afterAll(async () => {
 });
 
 describe("Indicadores externos", () => {
+  it("mantém a criação pendente se o formulário vincular o arquivo antes da resposta do Google", async () => {
+    const criacao = await criarGoogleIndicadoresFalso({
+      antesDeResponderCriacao: async (id) => {
+        await cliente.query(
+          "update integracoes_planilha set formulario_horarios=$1 where id='principal'",
+          [{ id, abaId: 4, arquivo: "QA Indicadores", aba: "Respostas" }],
+        );
+      },
+    });
+    try {
+      await criacao.conectar(cliente);
+      expect((await chamar("/api/indicadores/preparar", "POST", {})).status).toBe(409);
+      expect(await estado()).toMatchObject({ criacaoPendente: true, planilhaUrl: null });
+      const vinculo = await cliente.query(
+        "select formulario_horarios->>'id' as id from integracoes_planilha where id='principal'",
+      );
+      expect(vinculo.rows).toEqual([{ id: criacao.ids()[0] }]);
+      expect((await chamar("/api/indicadores/preparar", "POST", {})).status).toBe(409);
+      expect(criacao.chamadas()).toEqual(["POST /v4/spreadsheets"]);
+    } finally {
+      await criacao.fechar();
+      await cliente.query("delete from paineis_indicadores");
+      await cliente.query(
+        "update integracoes_planilha set formulario_horarios=null where id='principal'",
+      );
+      await google.conectar(cliente);
+    }
+  });
   it("recusa coordenação, falta de sessão e origem externa", async () => {
     expect((await chamar("/api/indicadores", "GET", undefined, coordenacao)).status).toBe(403);
     expect((await chamar("/api/indicadores", "GET", undefined, "")).status).toBe(401);

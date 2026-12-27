@@ -107,6 +107,26 @@ async function conferirDestino(id: string, tx: Prisma.TransactionClient = banco(
     );
 }
 
+// O formulário pode ter sido vinculado enquanto o Google criava ou confirmava o arquivo.
+async function vincularDestino(
+  painelId: string,
+  googlePlanilhaId: string,
+  controle: ControleTravaPlanilha,
+  recuperadoPorId?: string,
+) {
+  await comTransacao(async (tx) => {
+    controle.conferir();
+    await conferirDestino(googlePlanilhaId, tx);
+    await tx.painelIndicadores.update({
+      where: { id: painelId },
+      data: {
+        googlePlanilhaId,
+        ...(recuperadoPorId ? { erro: null, atualizadoPorId: recuperadoPorId } : {}),
+      },
+    });
+  });
+}
+
 /** Consulta consistente e mínima, sem selecionar nomes de alunos ou justificativas livres. */
 async function retrato(ano: number) {
   const dia = {
@@ -205,13 +225,10 @@ export async function atualizarIndicadores(
           data: { criacaoIniciadaEm: new Date() },
         });
         id = await criarPlanilhaIndicadores(painel.geracao, acesso, controle);
-        controle.conferir();
-        await banco().painelIndicadores.update({
-          where: { id: painel.id },
-          data: { googlePlanilhaId: id },
-        });
+        await vincularDestino(painel.id, id, controle);
+      } else {
+        await conferirDestino(id);
       }
-      await conferirDestino(id);
       const fontes = await retrato(painel.ano ?? anoAtual());
       controle.conferir();
       await substituirIndicadores(id, painel.geracao, acesso, fontes, controle);
@@ -274,15 +291,7 @@ export async function recuperarIndicadores(entrada: unknown, usuarioId: string) 
       throw new ErroHttp("Não há criação pendente para recuperar.", 409);
     await conferirDestino(destino);
     await conferirPlanilhaIndicadores(destino, painel.geracao, await acessoGoogle(), controle);
-    await comTransacao(async (tx) => {
-      controle.conferir();
-      // O formulário pode ter sido vinculado enquanto o Google confirmava o arquivo.
-      await conferirDestino(destino, tx);
-      await tx.painelIndicadores.update({
-        where: { id: painel.id },
-        data: { googlePlanilhaId: destino, erro: null, atualizadoPorId: usuarioId },
-      });
-    });
+    await vincularDestino(painel.id, destino, controle, usuarioId);
     return lerIndicadores();
   });
 }
