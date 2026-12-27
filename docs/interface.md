@@ -4,6 +4,8 @@ Decisões de interface do FrequenciApp. O princípio é o mesmo do fluxo origina
 
 ## Downloads
 
+Na Grade, no modo Mês, o diálogo da folha de frequência mostra antes do formato a escolha entre Esta turma e Todas as turmas, a lista de dias letivos sem chamada e, com o mês aberto, a confirmação da folha parcial. Todas as turmas mostram o andamento por turma. Turma sem chamada no mês não gera PDF.
+
 Baixar planilha, Exportar relação e Baixar cópia abrem o mesmo diálogo de preparação. ZIP protegido por senha começa selecionado, com senha confirmada e orientação de guarda; Arquivo original sem senha exige escolha explícita e mostra aviso sobre acesso ao conteúdo. A cópia completa também exige a senha atual da administração, separada da senha do ZIP. Durante a preparação, a ação bloqueia toque duplo e mostra andamento no botão. Cancelar ou fechar limpa os campos e não inicia download. Detalhes em [downloads.md](downloads.md).
 
 ## Estrutura

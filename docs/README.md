@@ -127,3 +127,4 @@ A organização do histórico mensal e a retirada conferida de abas antigas est�
 - [ADR-106](adr/106-provas-na-navegacao.md): a área de provas específicas começa oculta na navegação e a administração liga o recurso em Configurações.
 - [ADR-107](adr/107-barra-inferior-configuravel.md): a administração escolhe e ordena até quatro botões da barra inferior móvel para cada classe da equipe.
 - [ADR-108](adr/108-periodo-letivo.md): o período letivo de cada ano limita o registro de chamadas novas.
+- [ADR-109](adr/109-folha-mensal-sob-demanda.md): folha mensal gerada sob demanda, de uma turma ou de todas.

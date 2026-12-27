@@ -2,7 +2,7 @@
 
 // Grade de frequência por turma de origem, com P, F, FJ e S, coluna fixa,
 // totais do período, detalhe expansível e os dois PDFs do retrato.
-import { Fragment, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -44,6 +44,19 @@ import {
   nomeArquivoFolhaPdf,
   nomeArquivoRelatorioPdf,
 } from "@/domain/relatorio-grade";
+import type { Feriado, PeriodoLetivo } from "@/domain/calendario-letivo";
+import {
+  diasLetivosSemChamada,
+  nomeArquivoFolhaMensal,
+  recortarDiasComChamada,
+  rotulosDaFolhaMensal,
+  situacaoDoMes,
+} from "@/domain/folha-mensal";
+import OpcoesFolhaMensal, {
+  type AlcanceDaFolha,
+  type AvisoDaTurma,
+} from "@/components/grade/opcoes-folha-mensal";
+import type { ConjuntoDownload } from "@/lib/downloads";
 import { indexarPorDia } from "@/domain/relatorios";
 import { nomeArquivoCsv, paraCsv, turmaPlanilhaDaGrade } from "@/domain/planilha";
 import DialogoDownload from "@/components/conta/dialogo-download";
@@ -77,6 +90,8 @@ interface Props {
   /** Falso para quem só consulta: a Grade não oferece nem consulta o envio à planilha. */
   podeEnviarParaPlanilha?: boolean;
   onMes: (mes: string) => void;
+  feriados?: Feriado[];
+  periodosLetivos?: PeriodoLetivo[];
 }
 
 // Fixa somente as células de identidade da Grade, que mistura th e td na mesma linha.
@@ -115,6 +130,8 @@ export default function VistaGrade({
   justificativas = JUSTIFICATIVAS_PADRAO,
   podeEnviarParaPlanilha = true,
   onMes,
+  feriados = [],
+  periodosLetivos = [],
 }: Props) {
   const { avisarSucesso } = useAvisosDaSessao();
   const semMovimento = !useAnimacoesDaInterface().animacoesAtivas;
@@ -267,6 +284,157 @@ export default function VistaGrade({
   const [downloadAberto, setDownloadAberto] = useState(false);
   const [tipoPdf, setTipoPdf] = useState<"detalhado" | "folha">("detalhado");
 
+  // No modo Mês, a folha segue o modelo mensal, de uma turma ou de todas.
+  const folhaMensal = tipoPdf === "folha" && modo === "mes";
+  const [alcance, setAlcance] = useState<AlcanceDaFolha>("turma");
+  const [parcialConfirmada, setParcialConfirmada] = useState(false);
+  // Lido ao concluir, no mesmo clique que o preenche: referência, não estado.
+  const semChamada = useRef<string[]>([]);
+  const situacao = situacaoDoMes(mes, hoje, periodosLetivos);
+
+  const origensEmOrdem = useMemo(
+    () => [...origens].sort((a, b) => a.rotulo.localeCompare(b.rotulo, "pt-BR")),
+    [origens],
+  );
+
+  const avisosDaFolha = useMemo<AvisoDaTurma[]>(() => {
+    if (!relatorioAberto || !folhaMensal) return [];
+    const doMes = frequencias.filter((frequencia) => frequencia.dia.startsWith(mes));
+    const registrados = [...new Set(doMes.map((frequencia) => frequencia.dia))];
+    const escolhidas =
+      alcance === "todas"
+        ? origensEmOrdem
+        : origensEmOrdem.filter((turma) => turma.id === turmaEfetiva);
+    return escolhidas.flatMap((turma) => {
+      const daTurma = alunos.filter((aluno) => aluno.turmaOriginalId === turma.id);
+      if (daTurma.length === 0) return [];
+      const marcada = montarGrade(daTurma, doMes, diasDoMes(mes), horarios);
+      const diasComChamada = marcada.dias.filter((dia) =>
+        marcada.linhas.some((linha) => linha.marcas[dia]),
+      );
+      const diasSemChamada = diasLetivosSemChamada({
+        mes,
+        hoje,
+        diasComChamada,
+        sabadosLetivos: registrados,
+        feriados: feriados.map((feriado) => feriado.dia),
+        periodos: periodosLetivos,
+      });
+      const vazia = diasComChamada.length === 0;
+      // Turma sem chamada e sem aluno ativo não interessa a ninguém.
+      if (vazia && !daTurma.some((aluno) => aluno.ativo)) return [];
+      if (!vazia && diasSemChamada.length === 0) return [];
+      return [{ turma: turma.rotulo, semChamada: vazia, diasSemChamada }];
+    });
+  }, [
+    relatorioAberto,
+    folhaMensal,
+    frequencias,
+    mes,
+    alcance,
+    origensEmOrdem,
+    turmaEfetiva,
+    alunos,
+    horarios,
+    hoje,
+    feriados,
+    periodosLetivos,
+  ]);
+
+  function abrirPdf(tipo: "detalhado" | "folha") {
+    setTipoPdf(tipo);
+    setAlcance("turma");
+    setParcialConfirmada(false);
+    semChamada.current = [];
+    setRelatorioAberto(true);
+  }
+
+  async function prepararFolhaMensal(progresso: (texto: string) => void) {
+    const de = `${mes}-01`;
+    const ultimo = diasDoMes(mes).at(-1) ?? de;
+    const ate = ultimo > hoje ? hoje : ultimo;
+    const { carregarBrasaoDaFolha, gerarFolhaFrequenciaPdf } =
+      await import("@/lib/folha-frequencia-pdf");
+    const brasao = await carregarBrasaoDaFolha();
+
+    async function daTurma(turmaOriginalId: string) {
+      const parametros = new URLSearchParams({
+        turmaOriginalId,
+        de,
+        ate,
+        incluirInativos: "true",
+      });
+      const resposta = await pedir<RetratoGrade>(
+        `/api/relatorios/grade/retrato?${parametros.toString()}`,
+      );
+      const relatorio = recortarDiasComChamada(resposta.relatorio);
+      if (relatorio.dias.length === 0) return null;
+      const blob = await gerarFolhaFrequenciaPdf(relatorio, resposta.retrato, brasao, {
+        mes,
+        parcialAte: situacao === "aberto" ? relatorio.ate : null,
+      });
+      return {
+        blob,
+        nome: nomeArquivoFolhaMensal(relatorio.turmaOriginal, mes),
+        retrato: resposta.retrato.hash,
+      };
+    }
+
+    if (alcance === "turma") {
+      const folha = await daTurma(turmaEfetiva);
+      if (!folha) throw new ErroApi("Não há chamada registrada para a turma neste mês.", 400);
+      return {
+        blob: folha.blob,
+        nome: folha.nome,
+        nomeNoZip: folha.nome,
+        nomeZip: "frequenciapp-folha.zip",
+        registro: "relatorio" as const,
+        retrato: folha.retrato,
+      };
+    }
+
+    const conjunto: ConjuntoDownload = {
+      arquivos: [],
+      nomeZip: "frequenciapp-folhas.zip",
+      registro: "relatorio",
+    };
+    const vazias: string[] = [];
+    const nomes = new Set<string>();
+    const comAlunos = origensEmOrdem.filter((turma) =>
+      alunos.some((aluno) => aluno.turmaOriginalId === turma.id),
+    );
+    for (const [indice, turma] of comAlunos.entries()) {
+      progresso(`Gerando ${turma.rotulo} (${indice + 1} de ${comAlunos.length})...`);
+      let folha: Awaited<ReturnType<typeof daTurma>>;
+      try {
+        folha = await daTurma(turma.id);
+      } catch (excecao) {
+        const motivo = excecao instanceof ErroApi ? ` ${excecao.message}` : "";
+        throw new ErroApi(
+          `A folha de ${turma.rotulo} falhou e nenhum arquivo foi baixado. Tente novamente.${motivo}`,
+          excecao instanceof ErroApi ? excecao.status : 500,
+        );
+      }
+      if (!folha) {
+        if (alunos.some((aluno) => aluno.ativo && aluno.turmaOriginalId === turma.id)) {
+          vazias.push(turma.rotulo);
+        }
+        continue;
+      }
+      let nome = folha.nome;
+      for (let copia = 2; nomes.has(nome); copia += 1) {
+        nome = folha.nome.replace(/\.pdf$/, ` (${copia}).pdf`);
+      }
+      nomes.add(nome);
+      conjunto.arquivos.push({ blob: folha.blob, nomeNoZip: nome, retrato: folha.retrato });
+    }
+    if (conjunto.arquivos.length === 0) {
+      throw new ErroApi("Nenhuma turma tem chamada registrada neste mês.", 400);
+    }
+    semChamada.current = vazias;
+    return conjunto;
+  }
+
   // A busca da tela não interfere: a planilha leva todos os alunos ativos.
   function prepararPlanilha() {
     const turma = turmaPlanilhaDaGrade(
@@ -286,7 +454,8 @@ export default function VistaGrade({
     };
   }
 
-  async function prepararRelatorio() {
+  async function prepararRelatorio(_senhaAdmin: string, progresso: (texto: string) => void) {
+    if (folhaMensal) return prepararFolhaMensal(progresso);
     const primeiro = grade.dias[0] ?? hoje;
     const ultimo = grade.dias[grade.dias.length - 1] ?? hoje;
     if (primeiro > hoje) {
@@ -371,10 +540,7 @@ export default function VistaGrade({
             icone={<Simbolo nome="picture_as_pdf" />}
             aria-label="Emitir relatório em PDF da turma de origem"
             title="Emitir relatório detalhado em A4 retrato"
-            onClick={() => {
-              setTipoPdf("detalhado");
-              setRelatorioAberto(true);
-            }}
+            onClick={() => abrirPdf("detalhado")}
             disabled={grade.linhas.length === 0 || carregandoPeriodo}
             sx={{ minHeight: 48 }}
           >
@@ -387,10 +553,7 @@ export default function VistaGrade({
             icone={<Simbolo nome="table_chart" />}
             aria-label="Emitir folha de frequência em PDF da turma de origem"
             title="Emitir folha de frequência em A4 paisagem"
-            onClick={() => {
-              setTipoPdf("folha");
-              setRelatorioAberto(true);
-            }}
+            onClick={() => abrirPdf("folha")}
             disabled={grade.linhas.length === 0 || carregandoPeriodo}
             sx={{ minHeight: 48 }}
           >
@@ -1075,12 +1238,12 @@ export default function VistaGrade({
                     Célula vazia: turma sem frequência no dia.
                   </Typography>
                   <Typography variant="caption">
-                    Planilha, relatório detalhado e folha de frequência levam todos os alunos ativos
-                    da turma de origem.
+                    Planilha e relatório detalhado levam todos os alunos ativos da turma de origem.
+                    A folha mensal inclui também quem saiu depois de estar em alguma chamada do mês.
                   </Typography>
                   <Typography variant="caption">
                     O relatório detalhado fica em A4 retrato. A folha de frequência fica em A4
-                    paisagem, com uma marca por dia.
+                    paisagem. No modo Mês, só os dias com chamada viram coluna.
                   </Typography>
                   <Typography variant="caption">
                     Os dois PDFs cobrem o período exibido até hoje.
@@ -1107,12 +1270,40 @@ export default function VistaGrade({
         aberto={relatorioAberto}
         onAbrir={setRelatorioAberto}
         preparar={prepararRelatorio}
+        varios={folhaMensal && alcance === "todas"}
+        opcoes={
+          folhaMensal
+            ? (desabilitado) => (
+                <OpcoesFolhaMensal
+                  periodo={rotulosDaFolhaMensal("", mes).periodo}
+                  turma={rotuloDe(turmaEfetiva)}
+                  alcance={alcance}
+                  onAlcance={setAlcance}
+                  mesAberto={situacao === "aberto"}
+                  confirmado={parcialConfirmada}
+                  onConfirmado={setParcialConfirmada}
+                  avisos={avisosDaFolha}
+                  desabilitado={desabilitado}
+                />
+              )
+            : undefined
+        }
+        validar={() => {
+          if (!folhaMensal) return "";
+          if (situacao === "futuro") return "O mês ainda não começou.";
+          if (situacao === "aberto" && !parcialConfirmada) {
+            return "Confirme a geração da folha parcial.";
+          }
+          return "";
+        }}
         onConcluido={() =>
           avisarSucesso(
             tipoPdf === "folha" ? "Folha baixada." : "Relatório baixado.",
-            tipoPdf === "folha"
-              ? "O PDF leva a frequência do período em A4 paisagem."
-              : "O PDF leva o resumo e o detalhamento das faltas da turma de origem.",
+            tipoPdf !== "folha"
+              ? "O PDF leva o resumo e o detalhamento das faltas da turma de origem."
+              : folhaMensal && alcance === "todas" && semChamada.current.length > 0
+                ? `Sem chamada no mês, ficaram de fora: ${semChamada.current.join(", ")}.`
+                : "A frequência do período sai em A4 paisagem.",
           )
         }
       />

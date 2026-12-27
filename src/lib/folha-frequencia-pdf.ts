@@ -2,6 +2,7 @@
 // partir do mesmo retrato do relatório detalhado. As bibliotecas entram sob demanda.
 import type { jsPDF } from "jspdf";
 import type { CellHookData, UserOptions } from "jspdf-autotable";
+import { rotulosDaFolhaMensal, diaEMes } from "@/domain/folha-mensal";
 import { rotuloDataCurta } from "@/domain/frequencia";
 import {
   rotulosDaFolha,
@@ -80,6 +81,13 @@ interface Medidas {
   alturaTabela: number;
   topoTabela: number;
   baseRodape: number;
+}
+
+/** Opções da folha mensal. Sem elas, a folha segue o período livre. */
+export interface FolhaMensal {
+  mes: string;
+  /** Último dia coberto quando o mês ainda está aberto. */
+  parcialAte?: string | null;
 }
 
 type AutoTabela = (doc: jsPDF, opcoes: UserOptions) => void;
@@ -269,6 +277,7 @@ function desenharCabecalho(
   pagina: number,
   total: number,
   brasao: string | null,
+  mensal: FolhaMensal | null,
 ): void {
   const { largura } = medidas;
   doc.setFillColor(...VERDE_ESCURO);
@@ -285,20 +294,24 @@ function desenharCabecalho(
     }
   }
 
-  const rotulos = rotulosDaFolha(relatorio.de, relatorio.ate);
+  const rotulos = mensal
+    ? rotulosDaFolhaMensal(relatorio.turmaOriginal, mensal.mes)
+    : { ...rotulosDaFolha(relatorio.de, relatorio.ate), subtitulo: "" };
   const recorte =
     fatia.dias.length > 0 && fatia.dias.length < relatorio.dias.length
       ? ` · ${rotuloDataCurta(fatia.dias[0] ?? "")} a ${rotuloDataCurta(fatia.dias[fatia.dias.length - 1] ?? "")}`
       : "";
-  const turma = `${relatorio.turmaOriginal} · ${rotulos.periodo}${recorte}`;
+  const turma = mensal
+    ? rotulosDaFolhaMensal(relatorio.turmaOriginal, mensal.mes).titulo + recorte
+    : `${relatorio.turmaOriginal} · ${rotulos.periodo}${recorte}`;
+  const subtituloTexto = mensal ? rotulos.subtitulo : rotulos.titulo;
   const desistentes = relatorio.alunos.filter((aluno) => aluno.desistente).length;
   const ativos = relatorio.alunos.length - desistentes;
+  const parte = total > 1 ? `  ·  Parte ${pagina} de ${total}` : "";
   const metas = [
     `${quantidade(relatorio.alunos.length, "aluno", "alunos")}  ·  ${quantidade(ativos, "ativo", "ativos")}`,
-    `${quantidade(desistentes, "desistente", "desistentes")}  ·  ${quantidade(relatorio.dias.length, "dia letivo", "dias letivos")}`,
-    total > 1
-      ? `${retrato.emTexto}  ·  ${retrato.hash.slice(0, 12)}  ·  Parte ${pagina} de ${total}`
-      : `${retrato.emTexto}  ·  ${retrato.hash.slice(0, 12)}`,
+    `${quantidade(desistentes, "desistente", "desistentes")}  ·  ${quantidade(relatorio.dias.length, "dia letivo", "dias letivos")}${mensal ? parte : ""}`,
+    ...(mensal ? [] : [`${retrato.emTexto}  ·  ${retrato.hash.slice(0, 12)}${parte}`]),
   ];
   doc.setFont("helvetica", "normal");
   doc.setFontSize(6.6);
@@ -313,7 +326,7 @@ function desenharCabecalho(
   let subtitulo = 7.2;
   while (
     subtitulo > 6 &&
-    textoX + escolaLargura + larguraDoTexto(doc, `  ·  ${rotulos.titulo}`, "normal", subtitulo) >
+    textoX + escolaLargura + larguraDoTexto(doc, `  ·  ${subtituloTexto}`, "normal", subtitulo) >
       limite
   ) {
     subtitulo -= 0.2;
@@ -321,7 +334,7 @@ function desenharCabecalho(
   doc.setFont("helvetica", "normal");
   doc.setFontSize(subtitulo);
   doc.setTextColor(...TEXTO_SUAVE);
-  doc.text(`  ·  ${rotulos.titulo}`, textoX + escolaLargura, MARGEM_Y + 12.8);
+  doc.text(`  ·  ${subtituloTexto}`, textoX + escolaLargura, MARGEM_Y + 12.8);
 
   let tituloTurma = 12;
   while (tituloTurma > 8 && textoX + larguraDoTexto(doc, turma, "bold", tituloTurma) > limite) {
@@ -338,15 +351,10 @@ function desenharCabecalho(
   const direita = largura - MARGEM_X;
   doc.text(metas[0] ?? "", direita, MARGEM_Y + 12.4, { align: "right" });
   doc.text(metas[1] ?? "", direita, MARGEM_Y + 21.2, { align: "right" });
-  doc.text(metas[2] ?? "", direita, MARGEM_Y + 30, { align: "right" });
+  if (metas[2]) doc.text(metas[2], direita, MARGEM_Y + 30, { align: "right" });
 }
 
-function desenharRodape(
-  doc: jsPDF,
-  medidas: Medidas,
-  retrato: RetratoGrade["retrato"],
-  parcial: boolean,
-): void {
+function desenharRodape(doc: jsPDF, medidas: Medidas, assinatura: string, parcial: boolean): void {
   const base = medidas.altura - MARGEM_Y - 2;
   doc.setDrawColor(...BORDA);
   doc.setLineWidth(0.5);
@@ -358,7 +366,7 @@ function desenharRodape(
     { codigo: "FJ", cor: LARANJA, rotulo: "Falta Justificada" },
     ...(parcial ? [{ codigo: "S", cor: PARCIAL, rotulo: "Presença parcial" }] : []),
   ];
-  const direita = `FrequenciApp  ·  Retrato ${retrato.hash}`;
+  const direita = `FrequenciApp  ·  ${assinatura}`;
   doc.setFont("helvetica", "normal");
   doc.setFontSize(6.6);
   doc.setTextColor(...TEXTO_SUAVE);
@@ -559,11 +567,24 @@ export async function carregarBrasaoDaFolha(): Promise<string | null> {
   }
 }
 
+function assinaturaDoRodape(retrato: RetratoGrade["retrato"], mensal: FolhaMensal | null): string {
+  if (!mensal) return `Retrato ${retrato.hash}`;
+  const geradaEm = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: retrato.fuso,
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(new Date(retrato.em));
+  const parcial = mensal.parcialAte ? `Parcial até ${diaEMes(mensal.parcialAte)}  ·  ` : "";
+  return `${parcial}Gerado em ${geradaEm}`;
+}
+
 /** Gera a folha de frequência em A4 paisagem. */
 export async function gerarFolhaFrequenciaPdf(
   relatorio: RelatorioGrade,
   retrato: RetratoGrade["retrato"],
   brasao?: string | null,
+  mensal: FolhaMensal | null = null,
 ): Promise<Blob> {
   const [{ jsPDF }, { default: autoTabela }] = await Promise.all([
     import("jspdf"),
@@ -572,7 +593,9 @@ export async function gerarFolhaFrequenciaPdf(
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
   const rotulos = rotulosDaFolha(relatorio.de, relatorio.ate);
   doc.setProperties({
-    title: `Folha de Frequência · ${relatorio.turmaOriginal} · ${rotulos.periodo}`,
+    title: mensal
+      ? `Folha de Frequência \u00b7 ${rotulosDaFolhaMensal(relatorio.turmaOriginal, mensal.mes).titulo}`
+      : `Folha de Frequência · ${relatorio.turmaOriginal} · ${rotulos.periodo}`,
     subject: `Retrato ${retrato.hash}`,
     author: "FrequenciApp",
     creator: "FrequenciApp",
@@ -589,8 +612,18 @@ export async function gerarFolhaFrequenciaPdf(
     doc.setPage(pagina);
     const fatia = fatias[pagina - 1] ?? fatias[fatias.length - 1];
     if (!fatia) continue;
-    desenharCabecalho(doc, medidas, relatorio, retrato, fatia, pagina, total, brasao ?? null);
-    desenharRodape(doc, medidas, retrato, parcial);
+    desenharCabecalho(
+      doc,
+      medidas,
+      relatorio,
+      retrato,
+      fatia,
+      pagina,
+      total,
+      brasao ?? null,
+      mensal,
+    );
+    desenharRodape(doc, medidas, assinaturaDoRodape(retrato, mensal), parcial);
   }
   return doc.output("blob");
 }

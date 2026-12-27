@@ -712,6 +712,8 @@ Exige capacidade `consultar` (administração, coordenação ou Secretaria). Lê
 
 Retorna `{ versao, retrato: { em, emTexto, fuso, hash }, relatorio }`. O `relatorio` traz `turmaOriginalId`, `turmaOriginal`, `de`, `ate`, `dias`, `alunos` e `totais`. Cada aluno traz `alunoId`, `nome`, `turmaAtual`, `desistente`, `faltas`, `justificadas`, `parciais`, `diasComRegistro`, `totalHistorico`, `ocorrencias` e `marcas`. Cada ocorrência traz `dia`, `marca` (`F`, `FJ` ou `S`), `aulasPrevistas`, `aulasFaltadas`, `aulasFaltadasRotulos`, `justificativas` e `referenciaAulas` (`retrato`, `grade_atual` ou `indisponivel`). `marcas` segue a ordem de `dias` e usa `P`, `F`, `FJ`, `S` ou vazio quando a turma não tem frequência naquele dia. O relatório detalhado em A4 retrato continua usando as ocorrências. A folha de frequência em A4 paisagem usa as marcas. Os dois PDFs nascem deste retrato.
 
+O parâmetro opcional `incluirInativos=true` acrescenta aos alunos ativos quem foi desativado e esteve em alguma chamada do período, usado pela folha mensal.
+
 O hash é SHA-256 do modelo, sem o instante do retrato, e serve como recibo na auditoria do download. Parâmetros inválidos retornam 400; sem sessão, 401; diretor de turma, 403; turma inexistente, 404. A resposta usa `Cache-Control: no-store` e não grava auditoria nem qualquer linha.
 
 ## Configurações

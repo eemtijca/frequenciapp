@@ -222,6 +222,25 @@ describe("GET /api/relatorios/grade/retrato", () => {
     ]);
   });
 
+  it("inclui o desativado que esteve em chamada só quando pedido", async () => {
+    const parametros = `turmaOriginalId=${turmas.A}&de=${DE}&ate=${ATE}`;
+    await banco.query("update alunos set ativo = false where id = $1", [alunos.dois]);
+    try {
+      const semPedir = (await (await consultar(parametros)).json()) as RetratoGrade;
+      expect(semPedir.relatorio.alunos.map((aluno) => aluno.alunoId)).toEqual([alunos.um]);
+      const pedindo = (await (
+        await consultar(`${parametros}&incluirInativos=true`)
+      ).json()) as RetratoGrade;
+      expect(pedindo.relatorio.alunos.map((aluno) => aluno.alunoId)).toEqual([
+        alunos.um,
+        alunos.dois,
+      ]);
+      expect(pedindo.relatorio.alunos[1]?.marcas.some((marca) => marca !== "")).toBe(true);
+    } finally {
+      await banco.query("update alunos set ativo = true where id = $1", [alunos.dois]);
+    }
+  });
+
   it("permite coordenação e administração", async () => {
     const parametros = `turmaOriginalId=${turmas.A}&de=${DE}&ate=${ATE}`;
     expect((await consultar(parametros, cookieCoordenacao)).status).toBe(200);
