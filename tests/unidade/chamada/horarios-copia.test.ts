@@ -11,6 +11,8 @@ interface Aula {
   diasSemana: number[];
   disciplinas: unknown;
   ativo: boolean;
+  vigenteDesde?: Date;
+  vigenteAte?: Date | null;
 }
 
 interface Turma {
@@ -235,6 +237,65 @@ describe("cópia atômica da grade", () => {
       diasSemana: [1, 7],
       disciplinas: { "1": "Português", "7": "Artes" },
     });
+  });
+
+  it("começa na data atual quando o destino só tem versões encerradas", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-09-01T12:00:00Z"));
+    try {
+      dados.aulas.push({
+        ...aula(false, 3, false),
+        vigenteDesde: new Date("2025-01-01T00:00:00Z"),
+        vigenteAte: new Date("2025-12-31T00:00:00Z"),
+      });
+      await copiarHorarios(admin, entrada);
+      expect(transacao.horario.createManyAndReturn).toHaveBeenCalledWith({
+        data: expect.arrayContaining([
+          expect.objectContaining({
+            turmaId: dados.destinoId,
+            ordem: 1,
+            vigenteDesde: new Date("2026-09-01T12:00:00Z"),
+          }),
+        ]),
+      });
+      const chamada = transacao.horario.createManyAndReturn.mock.calls.at(-1)?.[0] as {
+        data: { vigenteDesde?: Date; vigenteAte?: Date }[];
+      };
+      expect(chamada.data.every((item) => !item.vigenteAte)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("termina antes da próxima versão agendada quando não há grade vigente", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-09-01T12:00:00Z"));
+    try {
+      dados.aulas.push(
+        {
+          ...aula(false, 3, false),
+          vigenteDesde: new Date("2025-01-01T00:00:00Z"),
+          vigenteAte: new Date("2025-12-31T00:00:00Z"),
+        },
+        {
+          ...aula(false, 4, false),
+          vigenteDesde: new Date("2027-01-01T00:00:00Z"),
+        },
+      );
+      await copiarHorarios(admin, entrada);
+      expect(transacao.horario.createManyAndReturn).toHaveBeenCalledWith({
+        data: expect.arrayContaining([
+          expect.objectContaining({
+            turmaId: dados.destinoId,
+            ordem: 1,
+            vigenteDesde: new Date("2026-09-01T12:00:00Z"),
+            vigenteAte: new Date("2027-01-01T00:00:00Z"),
+          }),
+        ]),
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("devolve a falha de inserção à transação sem gravar auditoria", async () => {

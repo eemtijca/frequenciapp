@@ -88,23 +88,39 @@ function hoje() {
   return diaLocal(new Date(), ambiente.fuso);
 }
 
+const INICIO_ABERTO = new Date("0001-01-01T00:00:00Z");
+
 // Uma aula incluída manualmente acompanha os limites da grade atual, mesmo
 // se a última aula dela já foi excluída ou a próxima versão está agendada.
+// Sem versão vigente na data, começa nela para não reaparecer no histórico.
 async function limitesDaGrade(tx: Prisma.TransactionClient, turmaId: string, data: Date) {
   const versoes = await tx.horario.findMany({
     where: { turmaId },
     select: { vigenteDesde: true, vigenteAte: true },
   });
-  let vigenteDesde: Date | undefined;
-  let vigenteAte: Date | undefined;
-  for (const versao of versoes) {
-    for (const limite of [versao.vigenteDesde, versao.vigenteAte]) {
-      if (!limite) continue;
-      if (limite <= data && (!vigenteDesde || limite > vigenteDesde)) vigenteDesde = limite;
-      if (limite > data && (!vigenteAte || limite < vigenteAte)) vigenteAte = limite;
+  if (versoes.length === 0) return {};
+  const inicioDe = (versao: { vigenteDesde?: Date | null }) => versao.vigenteDesde ?? INICIO_ABERTO;
+  const ativas = versoes.filter((versao) => {
+    const inicio = inicioDe(versao);
+    return inicio <= data && (!versao.vigenteAte || versao.vigenteAte > data);
+  });
+  if (ativas.length > 0) {
+    let vigenteDesde = INICIO_ABERTO;
+    let vigenteAte: Date | undefined;
+    for (const versao of ativas) {
+      const inicio = inicioDe(versao);
+      if (inicio > vigenteDesde) vigenteDesde = inicio;
+      if (versao.vigenteAte && (!vigenteAte || versao.vigenteAte < vigenteAte)) {
+        vigenteAte = versao.vigenteAte;
+      }
     }
+    return { vigenteDesde, vigenteAte };
   }
-  return { vigenteDesde, vigenteAte };
+  const proxima = versoes
+    .map((versao) => inicioDe(versao))
+    .filter((inicio) => inicio > data)
+    .sort((a, b) => a.getTime() - b.getTime())[0];
+  return { vigenteDesde: data, ...(proxima ? { vigenteAte: proxima } : {}) };
 }
 
 /** Aulas de uma turma, na ordem de exibição. */
