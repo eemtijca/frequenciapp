@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   MAX_AULAS,
   MAX_TEMPOS,
+  normalizarEmailProfessor,
   problemaNoPlano,
   temposEmOrdem,
 } from "@/domain/gerador-horarios/plano";
@@ -28,6 +29,7 @@ export const esquemaPlanoSemanal = z
         z.strictObject({
           id,
           nome,
+          email: z.string().transform(normalizarEmailProfessor).optional(),
           limiteSemanal: quantidade.nullable(),
           indisponiveis: z.array(posicao).max(6 * MAX_TEMPOS),
         }),
