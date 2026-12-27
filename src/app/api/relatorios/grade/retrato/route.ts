@@ -16,6 +16,7 @@ export async function GET(requisicao: Request): Promise<Response> {
     if (!turmaOriginalId || !de || !ate) {
       return erroApi("Informe a turma de origem e o período do relatório.", 400);
     }
-    return json(await obterRetratoGrade({ turmaOriginalId, de, ate }));
+    const incluirInativos = parametros.get("incluirInativos") === "true";
+    return json(await obterRetratoGrade({ turmaOriginalId, de, ate, incluirInativos }));
   });
 }

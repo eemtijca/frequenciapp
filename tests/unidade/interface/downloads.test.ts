@@ -3,7 +3,12 @@
 import { describe, expect, it } from "vitest";
 import { BlobReader, TextWriter, ZipReader } from "@zip.js/zip.js/lib/zip-core-native.js";
 import { erroSenhaZip } from "@/domain/downloads";
-import { protegerArquivo, type ArquivoDownload } from "@/lib/downloads";
+import {
+  protegerArquivo,
+  reunirArquivos,
+  type ArquivoDownload,
+  type ConjuntoDownload,
+} from "@/lib/downloads";
 
 const SENHA = "Frase exclusiva para cópia 2026!";
 const CONTEUDO = "\uFEFFnome;turma\r\nQA Estudante;QA Turma\r\n";
@@ -98,6 +103,34 @@ describe("ZIP protegido", () => {
       await expect(
         entrada.getData(new TextWriter(), { password: SENHA, checkSignature: true }),
       ).rejects.toThrow();
+    } finally {
+      await leitor.close();
+    }
+  });
+});
+
+describe("ZIP com várias turmas", () => {
+  const conjunto: ConjuntoDownload = {
+    arquivos: ["A", "B"].map((turma) => ({
+      blob: new Blob([`pdf ${turma}`]),
+      nomeNoZip: `1º ano ${turma} \u2014 Novembro 2026.pdf`,
+    })),
+    nomeZip: "frequenciapp-folhas.zip",
+  };
+
+  it.each([SENHA, null])("leva um arquivo por turma com senha %j", async (senha) => {
+    const blob = senha ? await protegerArquivo(conjunto, senha) : await reunirArquivos(conjunto);
+    const leitor = new ZipReader(new BlobReader(blob), { useWebWorkers: false });
+    try {
+      const entradas = await leitor.getEntries();
+      expect(entradas.map((entrada) => entrada.filename)).toEqual(
+        conjunto.arquivos.map((item) => item.nomeNoZip),
+      );
+      expect(entradas.every((entrada) => entrada.encrypted === (senha !== null))).toBe(true);
+      const segunda = entradas[1];
+      if (!segunda || segunda.directory) throw new Error("Entrada de arquivo ausente.");
+      const bytes = await segunda.arrayBuffer(senha ? { password: senha } : {});
+      expect(new TextDecoder().decode(bytes)).toBe("pdf B");
     } finally {
       await leitor.close();
     }

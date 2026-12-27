@@ -2,6 +2,7 @@
 // paginação, sem depender do servidor.
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
+import { recortarDiasComChamada } from "@/domain/folha-mensal";
 import { gerarFolhaFrequenciaPdf } from "@/lib/folha-frequencia-pdf";
 import type { AlunoRelatorioGrade, RelatorioGrade, RetratoGrade } from "@/domain/relatorio-grade";
 import type { MarcaDaFolha } from "@/domain/relatorio-grade";
@@ -141,6 +142,31 @@ describe("gerarFolhaFrequenciaPdf", () => {
     const comBrasao = await pdfDe(relatorio(2, 4), brasao);
     expect(comBrasao.length).toBeGreaterThan(semBrasao.length);
     expect(comBrasao).toContain("/Image");
+  });
+
+  it.each([29, 35, 43])("sai em uma página no modelo mensal com %i alunos", async (total) => {
+    const modelo = recortarDiasComChamada(relatorio(total, 20));
+    const blob = await gerarFolhaFrequenciaPdf(modelo, retrato, null, { mes: "2026-11" });
+    const texto = new TextDecoder("latin1").decode(await blob.arrayBuffer());
+    expect(texto.match(/\/Type \/Page(?!s)/g)?.length).toBe(1);
+    // "latin1" do TextDecoder é windows-1252: o byte 0x97 volta como U+2014.
+    expect(texto).toContain("1º ano B \u2014 Novembro/2026");
+    expect(texto).toContain("Folha de Frequência Mensal");
+    expect(texto).toContain("Gerado em 30/11/2026");
+    expect(texto).toContain("20 dias letivos");
+    expect(texto).not.toContain("Parcial até");
+    expect(texto).not.toContain(retrato.emTexto);
+    // O hash sai do rodapé e continua nos metadados.
+    expect(texto.match(new RegExp(retrato.hash, "g"))?.length).toBe(1);
+  });
+
+  it("marca o mês aberto no rodapé", async () => {
+    const blob = await gerarFolhaFrequenciaPdf(relatorio(4, 6), retrato, null, {
+      mes: "2026-11",
+      parcialAte: "2026-11-06",
+    });
+    const texto = new TextDecoder("latin1").decode(await blob.arrayBuffer());
+    expect(texto).toContain("Parcial até 06/11");
   });
 
   it("gera a folha vazia sem alunos", async () => {

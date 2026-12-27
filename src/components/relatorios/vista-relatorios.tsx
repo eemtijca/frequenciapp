@@ -1,6 +1,7 @@
 "use client";
 
 // Mantém os painéis de Relatórios montados sob a seleção da gaveta.
+import type { Feriado, PeriodoLetivo } from "@/domain/calendario-letivo";
 import { useState } from "react";
 import Box from "@mui/material/Box";
 import type {
@@ -38,6 +39,9 @@ interface Props {
   turmas: Turma[];
   alunos: Aluno[];
   frequencias: Frequencia[];
+  /** Calendário usado pela folha mensal para avisar dia letivo sem chamada. */
+  feriados?: Feriado[];
+  periodosLetivos?: PeriodoLetivo[];
   saidas: SaidaAntecipada[];
   resumo: ResumoAcumulado | null;
   justificativas: Justificativa[];
@@ -64,6 +68,8 @@ export default function VistaRelatorios({
   turmas,
   alunos,
   frequencias,
+  feriados,
+  periodosLetivos,
   saidas,
   resumo,
   justificativas,
@@ -129,6 +135,8 @@ export default function VistaRelatorios({
           <VistaGrade
             alunos={alunos}
             frequencias={frequencias}
+            feriados={feriados}
+            periodosLetivos={periodosLetivos}
             resumo={resumo}
             mes={mes}
             mesCorrente={mesCorrente}

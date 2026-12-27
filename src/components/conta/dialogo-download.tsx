@@ -2,7 +2,7 @@
 
 // Escolha comum a todas as exportações: ZIP protegido por padrão,
 // senha apenas em memória e preparação do arquivo após confirmação.
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Box from "@mui/material/Box";
 import FormControl from "@mui/material/FormControl";
 import FormControlLabel from "@mui/material/FormControlLabel";
@@ -12,7 +12,13 @@ import RadioGroup from "@mui/material/RadioGroup";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { erroSenhaZip, MAXIMO_SENHA_ZIP } from "@/domain/downloads";
-import { baixarArquivo, protegerArquivo, type ArquivoDownload } from "@/lib/downloads";
+import {
+  baixarArquivo,
+  protegerArquivo,
+  reunirArquivos,
+  type ArquivoDownload,
+  type ConjuntoDownload,
+} from "@/lib/downloads";
 import { useAcaoUnica } from "@/lib/use-acao-unica";
 import { corpoJson, ErroApi, pedir } from "@/lib/api-cliente";
 import { Botao } from "@/components/ui/mui/botao";
@@ -24,8 +30,17 @@ import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 interface Props {
   aberto: boolean;
   onAbrir: (aberto: boolean) => void;
-  preparar: (senhaAdmin: string) => ArquivoDownload | Promise<ArquivoDownload>;
+  preparar: (
+    senhaAdmin: string,
+    progresso: (texto: string) => void,
+  ) => ArquivoDownload | ConjuntoDownload | Promise<ArquivoDownload | ConjuntoDownload>;
   confirmarAdmin?: boolean;
+  /** Verdadeiro quando o resultado é um ZIP com vários arquivos. */
+  varios?: boolean;
+  /** Escolhas próprias da exportação, mostradas antes do formato. */
+  opcoes?: (desabilitado: boolean) => ReactNode;
+  /** Recusa o envio com uma frase curta quando falta alguma escolha. */
+  validar?: () => string;
   onConcluido: () => void;
 }
 
@@ -36,6 +51,9 @@ function ConteudoDownload({
   preparar,
   onConcluido,
   confirmarAdmin,
+  varios,
+  opcoes,
+  validar,
 }: Omit<Props, "aberto">) {
   const id = useId();
   const idFormulario = `${id}-formulario`;
@@ -44,6 +62,7 @@ function ConteudoDownload({
   const [confirmacao, setConfirmacao] = useState("");
   const [senhaAdmin, setSenhaAdmin] = useState("");
   const [erro, setErro] = useState("");
+  const [andamento, setAndamento] = useState("");
   const montado = useRef(true);
   useEffect(() => {
     montado.current = true;
@@ -57,7 +76,7 @@ function ConteudoDownload({
       setErro("Informe a senha atual do administrador para baixar a cópia completa.");
       return;
     }
-    const problema = protegido ? erroSenhaZip(senha, confirmacao) : "";
+    const problema = validar?.() || (protegido ? erroSenhaZip(senha, confirmacao) : "");
     if (problema) {
       setErro(problema);
       return;
@@ -65,22 +84,35 @@ function ConteudoDownload({
     setErro("");
     try {
       // A senha de acesso só segue para a confirmação de cópia, nunca a do ZIP.
-      const arquivo = await preparar(senhaAdmin);
+      const arquivo = await preparar(senhaAdmin, (texto) => {
+        if (montado.current) setAndamento(texto);
+      });
       if (!montado.current) return;
-      const blob = protegido ? await protegerArquivo(arquivo, senha) : arquivo.blob;
+      const conjunto = "arquivos" in arquivo;
+      const blob = protegido
+        ? await protegerArquivo(arquivo, senha)
+        : conjunto
+          ? await reunirArquivos(arquivo)
+          : arquivo.blob;
       if (!montado.current) return;
       if (arquivo.registro) {
-        await pedir(
-          "/api/exportacoes/registro",
-          corpoJson({
-            tipo: arquivo.registro,
-            formato: protegido ? "zip" : "original",
-            ...(arquivo.retrato ? { retrato: arquivo.retrato } : {}),
-          }),
-        );
+        // Um evento por retrato: cada PDF do conjunto tem o próprio recibo.
+        const retratos = conjunto
+          ? arquivo.arquivos.map((item) => item.retrato)
+          : [arquivo.retrato];
+        for (const retrato of retratos) {
+          await pedir(
+            "/api/exportacoes/registro",
+            corpoJson({
+              tipo: arquivo.registro,
+              formato: protegido ? "zip" : "original",
+              ...(retrato ? { retrato } : {}),
+            }),
+          );
+          if (!montado.current) return;
+        }
       }
-      if (!montado.current) return;
-      baixarArquivo(blob, protegido ? arquivo.nomeZip : arquivo.nome);
+      baixarArquivo(blob, protegido || conjunto ? arquivo.nomeZip : arquivo.nome);
       setSenha("");
       setConfirmacao("");
       setSenhaAdmin("");
@@ -92,6 +124,8 @@ function ConteudoDownload({
       const mensagem =
         excecao instanceof ErroApi ? excecao.message : "Não foi possível preparar o download.";
       setErro(mensagem);
+    } finally {
+      if (montado.current) setAndamento("");
     }
   });
 
@@ -116,7 +150,9 @@ function ConteudoDownload({
               ? "Preparando..."
               : protegido
                 ? "Baixar ZIP protegido"
-                : "Baixar arquivo original"}
+                : varios
+                  ? "Baixar ZIP sem senha"
+                  : "Baixar arquivo original"}
           </Botao>
         </>
       }
@@ -131,6 +167,7 @@ function ConteudoDownload({
         }}
       >
         <Stack spacing={2}>
+          {opcoes?.(executando)}
           {confirmarAdmin ? (
             <Campo
               id={`${id}-admin`}
@@ -175,7 +212,7 @@ function ConteudoDownload({
               <FormControlLabel
                 value="original"
                 control={<Radio />}
-                label="Arquivo original sem senha"
+                label={varios ? "ZIP sem senha" : "Arquivo original sem senha"}
               />
             </RadioGroup>
           </FormControl>
@@ -217,6 +254,11 @@ function ConteudoDownload({
               compartilhe somente com pessoas autorizadas.
             </Typography>
           )}
+          {andamento ? (
+            <Typography role="status" variant="body2" sx={{ color: "text.secondary" }}>
+              {andamento}
+            </Typography>
+          ) : null}
           {erro ? (
             <AlertaCompacto variante="dados_invalidos" descricao={erro} tamanho="linha" />
           ) : null}

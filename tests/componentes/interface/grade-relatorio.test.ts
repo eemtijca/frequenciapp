@@ -109,6 +109,13 @@ it("abre o diálogo do relatório em PDF", async () => {
     const folha = page.getByRole("dialog", { name: "Preparar download" });
     await esperar(folha).toBeVisible();
     await esperar(folha.getByLabel("ZIP protegido por senha")).toBeChecked();
+    // No modo Mês, a folha oferece o alcance e exige confirmar o mês aberto.
+    await esperar(folha.getByRole("radio", { name: /^Esta turma/ })).toBeChecked();
+    await folha.getByRole("button", { name: "Baixar ZIP protegido" }).click();
+    await esperar(folha.getByText("Confirme a geração da folha parcial.")).toBeVisible();
+    await folha.getByRole("radio", { name: "Todas as turmas" }).check();
+    await folha.getByLabel("Arquivo original sem senha").waitFor({ state: "detached" });
+    await esperar(folha.getByLabel("ZIP sem senha")).toBeVisible();
     await folha.getByRole("button", { name: "Cancelar" }).click();
     await esperar(folha).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);

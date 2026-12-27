@@ -14,19 +14,22 @@ A opção Arquivo original sem senha mantém o CSV, PDF ou JSON existente. A int
 
 A cópia completa exige também a senha atual da administração, tanto no formato original quanto no ZIP. Essa senha de acesso é conferida pelo servidor, com até cinco tentativas incorretas em 15 minutos; a senha do ZIP continua somente no navegador. CSV de grade, PDF da Grade e relação registram preparação na auditoria com conta, tipo, formato e, no relatório, o hash do retrato, sem nome de aluno, conteúdo ou senha. O evento não comprova que o navegador salvou o arquivo. A cópia mantém o registro `backup.exportar`.
 
-O relatório detalhado e a folha de frequência cobrem o período exibido até hoje. A leitura vem de um retrato consistente do banco e os dois PDFs são desenhados no navegador, com o código curto no cabeçalho e o hash completo no rodapé. Os dois registram a preparação como `relatorio`, com o mesmo hash.
+No modo Mês, a folha de frequência segue o modelo mensal da [ADR-109](adr/109-folha-mensal-sob-demanda.md) e pode levar uma turma ou todas. Todas as turmas saem em um único ZIP; no formato sem senha, a opção se chama ZIP sem senha. Cada turma gera um registro de preparação com o próprio hash. Na folha mensal, o hash fica nos metadados do PDF, sem aparecer na página.
+
+O relatório detalhado e a folha de frequência cobrem o período exibido até hoje. A leitura vem de um retrato consistente do banco e os dois PDFs são desenhados no navegador, e, fora do modo Mês, a folha e o relatório mostram o código curto no cabeçalho e o hash completo no rodapé. Os dois registram a preparação como `relatorio`, com o mesmo hash.
 
 ## Conteúdo e permissões
 
-| Download            | Conteúdo interno do ZIP                                                                     | Permissão                    |
-| ------------------- | ------------------------------------------------------------------------------------------- | ---------------------------- |
-| Grade de frequência | `grade.csv`, com o mesmo período e alunos ativos da turma de origem da exportação original. | Administração e coordenação. |
-| Relatório da Grade  | `relatorio.pdf`, com resumo e detalhamento das faltas da turma de origem até hoje.          | Administração e coordenação. |
-| Folha de frequência | `folha.pdf`, com uma marca por dia da turma de origem até hoje, em A4 paisagem.             | Administração e coordenação. |
-| Relação de alunos   | `relacao-alunos.csv`, no schema de importação, com alunos ativos.                           | Administração.               |
-| Cópia de segurança  | `copia.json`, com os mesmos dados escolares da cópia original.                              | Administração.               |
+| Download            | Conteúdo interno do ZIP                                                                     | Permissão                                |
+| ------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Grade de frequência | `grade.csv`, com o mesmo período e alunos ativos da turma de origem da exportação original. | Administração e coordenação.             |
+| Relatório da Grade  | `relatorio.pdf`, com resumo e detalhamento das faltas da turma de origem até hoje.          | Administração e coordenação.             |
+| Folha de frequência | `folha.pdf`, com uma marca por dia da turma de origem até hoje, em A4 paisagem.             | Administração e coordenação.             |
+| Folha mensal        | Um PDF por turma, com a turma, o mês e o ano no nome.                                       | Administração, coordenação e Secretaria. |
+| Relação de alunos   | `relacao-alunos.csv`, no schema de importação, com alunos ativos.                           | Administração.                           |
+| Cópia de segurança  | `copia.json`, com os mesmos dados escolares da cópia original.                              | Administração.                           |
 
-Os arquivos externos são `frequenciapp-grade.zip`, `frequenciapp-relatorio.zip`, `frequenciapp-folha.zip`, `frequenciapp-relacao-alunos.zip` e `frequenciapp-copia.zip`. Os nomes são genéricos porque o diretório de um ZIP, incluindo nomes internos, fica visível mesmo quando o conteúdo está criptografado. A proteção não amplia acesso nem altera os dados exportados. A cópia continua sem contas, senhas de acesso, tokens ou configurações de notificações.
+Os arquivos externos são `frequenciapp-grade.zip`, `frequenciapp-relatorio.zip`, `frequenciapp-folha.zip`, `frequenciapp-relacao-alunos.zip`, `frequenciapp-folhas.zip` e `frequenciapp-copia.zip`. A folha mensal é a exceção aos nomes internos genéricos: eles levam turma e mês, nunca aluno. Os demais nomes são genéricos porque o diretório de um ZIP, incluindo nomes internos, fica visível mesmo quando o conteúdo está criptografado. A proteção não amplia acesso nem altera os dados exportados. A cópia continua sem contas, senhas de acesso, tokens ou configurações de notificações.
 
 ## Tratamento da senha
 

@@ -185,12 +185,15 @@ export async function obterRetratoGrade(entrada: {
   turmaOriginalId: string;
   de: string;
   ate: string;
+  /** Inclui quem foi desativado, mas esteve em alguma chamada do período. */
+  incluirInativos?: boolean;
 }): Promise<RetratoGrade> {
   const dados = esquemaEntrada.safeParse(entrada);
   if (!dados.success) {
     throw new ErroHttp(dados.error.issues[0]?.message ?? "Dados inválidos.", 400);
   }
   const { turmaOriginalId, de, ate } = dados.data;
+  const incluirInativos = entrada.incluirInativos === true;
   const hoje = diaLocal(new Date(), ambiente.fuso);
   const deDate = new Date(`${de}T12:00:00Z`);
   const ateDate = new Date(`${ate}T12:00:00Z`);
@@ -224,7 +227,17 @@ export async function obterRetratoGrade(entrada: {
     });
 
     const alunos = await tx.aluno.findMany({
-      where: { ativo: true, turmaOriginalId },
+      where: {
+        turmaOriginalId,
+        ...(incluirInativos
+          ? {
+              OR: [
+                { ativo: true },
+                { chamadas: { some: { frequencia: { dia: { gte: deDate, lte: ateDate } } } } },
+              ],
+            }
+          : { ativo: true }),
+      },
       select: {
         id: true,
         nome: true,
