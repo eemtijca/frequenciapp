@@ -47,6 +47,7 @@ const repo = vi.hoisted(() => ({
   serie: { findMany: async () => [f.serie] },
   turma: { findMany: async () => [f.turma] },
   aluno: { findMany: async () => [f.aluno] },
+  planejamentoSemanal: { findUnique: async () => null },
   horario: { findMany: async () => [] },
   frequencia: { findMany: async () => [] },
   frequenciaParcial: { findMany: async () => [] },

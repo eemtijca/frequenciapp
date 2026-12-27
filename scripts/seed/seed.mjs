@@ -504,11 +504,20 @@ try {
         ).rows[0].id;
       idsDeTurmas[rotulo] = turmaId;
 
+      // A grade de exemplo não deve preencher lacunas de uma grade já publicada.
+      const publicada = await cliente.query(
+        `select 1 from horarios
+         where turma_id = $1 and (vigente_desde > date '0001-01-01' or vigente_ate is not null)
+         limit 1`,
+        [turmaId],
+      );
+      if (publicada.rowCount) continue;
+
       for (const aula of grade) {
         await cliente.query(
           `insert into horarios (turma_id, ordem, inicio, fim, dias_semana, ativo, criado_em)
            values ($1, $2, $3, $4, $5, true, now())
-           on conflict (turma_id, ordem) do nothing`,
+           on conflict (turma_id, ordem, vigente_desde) do nothing`,
           [turmaId, aula.ordem, aula.inicio, aula.fim, DIAS_UTEIS],
         );
       }
@@ -641,14 +650,21 @@ try {
           [turmaId],
         )
       ).rows;
-      const aulasDaTurma = (
-        await cliente.query("select id from horarios where turma_id = $1 order by ordem", [turmaId])
-      ).rows;
-      if (alunosDaTurmaAtual.length === 0 || aulasDaTurma.length === 0) {
+      // A chamada e as faltas usam apenas a versão das aulas vigente naquele dia.
+      const aulas = await cliente.query(
+        `select to_char(d.dia, 'YYYY-MM-DD') as dia, array_agg(h.id order by h.ordem) as ids
+         from unnest($2::date[]) as d(dia)
+         join horarios h on h.turma_id = $1 and h.ativo
+           and h.vigente_desde <= d.dia and (h.vigente_ate is null or d.dia < h.vigente_ate)
+           and extract(isodow from d.dia)::int = any(h.dias_semana)
+         group by d.dia`,
+        [turmaId, dias],
+      );
+      const aulasPorDia = new Map(aulas.rows.map(({ dia, ids }) => [dia, ids]));
+      if (alunosDaTurmaAtual.length === 0 || aulasPorDia.size === 0) {
         indiceTurma += 1;
         continue;
       }
-      const idsDeAula = aulasDaTurma.map((aula) => aula.id);
 
       for (const aluno of alunosDaTurmaAtual) {
         const chave = `${semente}:aluno:${rotulo}:${aluno.ordem}`;
@@ -662,6 +678,8 @@ try {
       }
 
       for (const dia of dias) {
+        const idsDeAula = aulasPorDia.get(dia);
+        if (!idsDeAula) continue;
         const criada = await cliente.query(
           `insert into frequencias (turma_id, dia, revisao, criado_por_id, atualizado_por_id, atualizado_em)
            values ($1, $2, 1, $3, $3, now())

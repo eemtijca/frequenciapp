@@ -1,16 +1,18 @@
 # Downloads protegidos
 
-As exportações contêm dados escolares pessoais. O aplicativo oferece ZIP protegido por senha na grade de frequência em CSV, no relatório da Grade em PDF, na relação de alunos e na cópia de segurança. A proteção do arquivo contribui para a segurança no armazenamento e compartilhamento, prevista no art. 46 da LGPD.
+As exportações contêm dados escolares pessoais. O aplicativo oferece ZIP protegido por senha na grade de frequência em CSV, no relatório da Grade em PDF, na relação de alunos, na grade semanal do gerador de horários e na cópia de segurança. A proteção do arquivo contribui para a segurança no armazenamento e compartilhamento, prevista no art. 46 da LGPD.
 
 ## Uso
 
-1. Acionar Baixar planilha, Relatório detalhado, Folha de frequência, Exportar relação ou Baixar cópia.
+1. Acionar Baixar planilha, Relatório detalhado, Folha de frequência, Exportar relação, Baixar CSV no gerador de horários ou Baixar cópia.
 2. Manter ZIP protegido por senha selecionado, definir uma senha entre 12 e 128 caracteres e confirmar a mesma senha. Preferir frase longa e exclusiva, diferente da senha de acesso.
 3. Acionar Baixar ZIP protegido. O arquivo só é preparado após essa confirmação; cancelar não solicita a cópia de segurança nem gera download.
 4. Guardar a senha separada do arquivo. Ao compartilhar, encaminhar a senha por outro canal e somente a pessoas autorizadas.
 5. Abrir com um extrator compatível com ZIP AES, como 7-Zip ou Keka. Extrair o CSV, PDF ou JSON antes de importar uma relação ou cópia no aplicativo.
 
 A opção Arquivo original sem senha mantém o CSV, PDF ou JSON existente. A interface avisa que qualquer pessoa com acesso ao arquivo poderá ler o conteúdo. A escolha não é lembrada: cada nova exportação começa na opção protegida.
+
+No [Gerador de horários](operacao.md#gerador-de-horários), a administração e a coordenação autorizada podem baixar as aulas já distribuídas no rascunho. O arquivo `frequenciapp-horarios.zip` contém `horarios.csv` com turma, dia, início, fim, disciplina e professor. O preparo registra o tipo `horarios` na auditoria.
 
 A cópia completa exige também a senha atual da administração, tanto no formato original quanto no ZIP. Essa senha de acesso é conferida pelo servidor, com até cinco tentativas incorretas em 15 minutos; a senha do ZIP continua somente no navegador. CSV de grade, PDF da Grade e relação registram preparação na auditoria com conta, tipo, formato e, no relatório, o hash do retrato, sem nome de aluno, conteúdo ou senha. O evento não comprova que o navegador salvou o arquivo. A cópia mantém o registro `backup.exportar`.
 

@@ -15,7 +15,7 @@ import {
 } from "@/domain/frequencia";
 import type { FrequenciaParcial } from "@/domain/frequencia-parcial";
 import type { RegistroPersonalizado } from "@/domain/frequencia-personalizada";
-import { disciplinasDoHorario } from "@/domain/horarios-semanais";
+import { paraHorario } from "@/application/horario-do-banco";
 import { ambiente } from "@/infra/ambiente";
 import { ErroHttp } from "@/infra/erros";
 import { comTransacao } from "@/infra/transacoes";
@@ -172,10 +172,7 @@ export async function listarFrequenciasPersonalizadas(
             ? { marca: "D" as const, descricao: "Desistente" }
             : descreverChamada(
                 faltas,
-                chamada.turma.horarios.map((horario) => ({
-                  ...horario,
-                  disciplinas: disciplinasDoHorario(horario.disciplinas),
-                })),
+                chamada.turma.horarios.map(paraHorario),
                 dia,
                 chamada.aulas,
               )),

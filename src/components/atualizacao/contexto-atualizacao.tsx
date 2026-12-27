@@ -19,6 +19,7 @@ const VISOES = [
   "chamada",
   "chamada-parcial",
   "horarios",
+  "gerador-horarios",
   "saidas",
   "relatorios",
   "provas",

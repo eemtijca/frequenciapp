@@ -46,6 +46,8 @@ function cartao(frequencias: EntradaContextoFolhaMais["frequencias"]) {
     frequencias,
     pendenteParcial: false,
     pendenteHorarios: false,
+    pendenteGerador: false,
+    geradorParaCoordenacao: false,
     pendenteConfiguracao: false,
     rascunhoChamada: false,
   }).cartao;

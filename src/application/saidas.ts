@@ -4,7 +4,7 @@ import { z } from "zod";
 import { esquemaAulasReferencia } from "@/application/referencia-saida";
 import { registrarIntencaoEscolar } from "@/application/outbox-escolar";
 import { horariosDaChamada } from "@/domain/frequencia";
-import { disciplinasDoHorario } from "@/domain/horarios-semanais";
+import { paraHorario } from "@/application/horario-do-banco";
 import { banco } from "@/infra/banco";
 import { ambiente } from "@/infra/ambiente";
 import { comTransacao } from "@/infra/transacoes";
@@ -246,14 +246,9 @@ export async function criarSaida(
           origemReferencia: "MATRICULA_VIGENTE",
           aulasReferencia: esquemaAulasReferencia.parse({
             versao: 1,
-            aulas: horariosDaChamada(
-              vigente.turma.horarios.map((h) => ({
-                ...h,
-                disciplinas: disciplinasDoHorario(h.disciplinas),
-              })),
-              dia,
-              true,
-            ).map((h) => ({ id: h.id, ordem: h.ordem, inicio: h.inicio, fim: h.fim })),
+            aulas: horariosDaChamada(vigente.turma.horarios.map(paraHorario), dia, true).map(
+              (h) => ({ id: h.id, ordem: h.ordem, inicio: h.inicio, fim: h.fim }),
+            ),
           }),
         };
       } else {

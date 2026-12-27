@@ -11,7 +11,7 @@ import {
 } from "@/infra/google/indicadores";
 import { comTravaPlanilha, type ControleTravaPlanilha } from "@/infra/trava-planilha";
 import { diaLocal } from "@/domain/frequencia";
-import { disciplinasDoHorario } from "@/domain/horarios-semanais";
+import { paraHorario } from "@/application/horario-do-banco";
 import {
   enderecoPainelPermitido,
   montarIndicadores,
@@ -146,10 +146,7 @@ async function retrato(ano: number) {
         chamadas.map((c) => ({
           ...c,
           dia: civil(c.dia),
-          horarios: c.turma.horarios.map((horario) => ({
-            ...horario,
-            disciplinas: disciplinasDoHorario(horario.disciplinas),
-          })),
+          horarios: c.turma.horarios.map(paraHorario),
           alunos: c.alunos.map((a) => ({
             alunoId: a.alunoId,
             desistenteEm: a.aluno.desistenteEm ? civil(a.aluno.desistenteEm) : null,

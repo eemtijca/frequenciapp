@@ -29,7 +29,7 @@ export const LACUNAS_PRIVACIDADE = {
 
 const ENDERECO = "https://frequenciapp.jcelab.com.br";
 const ESCOPO = "https://www.googleapis.com/auth/drive.file";
-const ATUALIZADA_EM = "24 de novembro de 2026";
+const ATUALIZADA_EM = "26 de dezembro de 2026";
 
 const SUMARIO = [
   ["ambito", "Controladora e âmbito"],
@@ -312,6 +312,14 @@ export default function VistaPrivacidade() {
                   de saúde, mas um texto pode revelar dado sensível se a equipe o escrever. A
                   orientação do sistema é registrar só o necessário à rotina, sem diagnóstico, laudo
                   ou detalhe clínico.
+                </Paragrafo>
+                <Paragrafo>
+                  No gerador de horários, a escola registra o nome de cada professor, a
+                  disponibilidade, o limite de aulas e as cargas por turma e disciplina. A
+                  administração pode liberar o planejamento para a coordenação. O cálculo ocorre no
+                  aparelho. O rascunho salvo integra a cópia de segurança. A planilha de horários
+                  inclui os nomes dos professores, sem os bloqueios de disponibilidade. A Chamada
+                  recebe os horários e as disciplinas.
                 </Paragrafo>
                 <Paragrafo>
                   Contas da equipe, criadas pela administração, sem cadastro público:

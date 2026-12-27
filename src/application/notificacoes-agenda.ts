@@ -1,5 +1,6 @@
 // Agenda dos avisos: horários da escola, escopo atualizado no envio e
 // confirmações independentes por tipo, chamada e dispositivo.
+import { vigenciaNaData } from "@/application/horario-do-banco";
 import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client";
 import type { Prisma, TipoNotificacao } from "../../generated/prisma/client";
 import { banco } from "@/infra/banco";
@@ -97,7 +98,9 @@ export async function contarChamadasPendentes(dia: string): Promise<number> {
       alunos: {
         some: { ativo: true, OR: [{ desistenteEm: null }, { desistenteEm: { gt: data } }] },
       },
-      horarios: { some: { ativo: true, diasSemana: { has: diaDaSemanaIso(dia) } } },
+      horarios: {
+        some: { ...vigenciaNaData(data), ativo: true, diasSemana: { has: diaDaSemanaIso(dia) } },
+      },
       frequencias: { none: { dia: data } },
     },
   });

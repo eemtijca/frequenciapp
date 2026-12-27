@@ -5,12 +5,13 @@ import { banco } from "@/infra/banco";
 import { ErroHttp } from "@/infra/erros";
 import { temCapacidade, type Identidade } from "@/domain/usuarios";
 import { conferirSenhaDoAdmin } from "@/application/confirmacao-admin";
+import { exigirAcessoAoGerador } from "@/application/gerador-horarios";
 import { exportarCopia } from "@/application/backup";
 
 const esquemaExportacaoCopia = z.object({ senha: z.string().min(1).max(200) }).strict();
 const esquemaRegistro = z
   .object({
-    tipo: z.enum(["grade", "relacao", "relatorio"]),
+    tipo: z.enum(["grade", "relacao", "relatorio", "horarios"]),
     formato: z.enum(["original", "zip"]),
     retrato: z
       .string()
@@ -52,6 +53,7 @@ export async function registrarPreparacaoDownload(usuario: Identidade, entrada: 
   if (dados.data.tipo === "relacao" && !temCapacidade(usuario.papel, "administrar")) {
     throw new ErroHttp("Apenas a administração pode exportar a relação de alunos.", 403);
   }
+  if (dados.data.tipo === "horarios") await exigirAcessoAoGerador(banco(), usuario);
   await banco().auditoria.create({
     data: {
       usuarioId: usuario.id,

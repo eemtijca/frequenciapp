@@ -15,6 +15,7 @@ const configuracao = vi.hoisted(() => ({
 vi.mock("@/infra/ambiente", () => ({ ambiente: configuracao }));
 
 import { banco } from "@/infra/banco";
+import { paraHorario } from "@/application/horario-do-banco";
 import { carregarFrequencia, listarFrequenciasDoPeriodo } from "@/application/frequencias";
 import { lerEstadoPlanilha } from "@/application/planilha";
 import { montarGrade } from "@/domain/frequencia";
@@ -209,10 +210,7 @@ describe("recuperação da lista histórica", () => {
       desistenteEm: item.desistenteEm?.toISOString().slice(0, 10) ?? null,
       situacaoAtualizadaEm: item.situacaoAtualizadaEm?.toISOString() ?? null,
     }));
-    const horarios: Horario[] = (await banco().horario.findMany()).map((item) => ({
-      ...item,
-      disciplinas: {},
-    }));
+    const horarios: Horario[] = (await banco().horario.findMany()).map(paraHorario);
     const frequencias = await listarFrequenciasDoPeriodo("2026-09-15", "2026-09-27");
     const grade = montarGrade(alunos, frequencias, ["2026-09-15", "2026-09-23"], horarios);
     expect(grade.linhas.find((item) => item.aluno.id === ids.presente)?.marcas).toEqual({

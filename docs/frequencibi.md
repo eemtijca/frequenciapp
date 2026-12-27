@@ -12,6 +12,8 @@ A sessão do FrequenciApp não concede acesso ao BI. O navegador envia a chave s
 
 O cabeçalho usa três colunas no desktop, com a marca centralizada e a volta ao aplicativo à esquerda. No celular, a seção é escolhida em um seletor e as ações secundárias ficam em Mais ações, para o título e os controles não competirem com o conteúdo. As seções e os controles usam a mesma linguagem visual do aplicativo, com alvos de toque de pelo menos 44 pixels.
 
+A base de aulas e disciplinas inclui apenas as versões da grade que vigoram em algum dia do período autorizado. O campo `vigenteDesde` inclui o primeiro dia e `vigenteAte` exclui o dia da troca. O valor nulo indica um extremo aberto. A mesma turma pode ter aulas com o mesmo número em vigências diferentes. Para identificar uma aula específica, usar seu identificador.
+
 ## Análises
 
 - Visão geral: alunos ativos, turmas, infrequência ponderada, ausências, movimentos, dias com chamada e confirmação Seduc; evolução e comparações por série e turma.

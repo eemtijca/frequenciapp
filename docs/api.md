@@ -195,16 +195,41 @@ Corpo parcial: `{ nome?, serieId? }`.
 
 - 200 `{"ok": true}`; 409 quando ainda existem alunos ou frequências.
 
+## Gerador de horários
+
+A administração tem acesso permanente. `geradorParaCoordenacao` libera a leitura e a edição do rascunho para a coordenação. Os demais perfis não têm acesso. A permissão é verificada a cada requisição.
+
+### GET /api/gerador-horarios
+
+Devolve `{ plano, revisao, ultimaPublicacao }`. A primeira leitura traz a revisão 0 com tempos de exemplo. O plano contém dias ISO de 1 a 6, tempos de aula sem sobreposição, professores com limite semanal opcional e horários indisponíveis, cargas por turma, disciplina e professor, e as aulas já posicionadas. A última publicação contém `{ revisao, inicio }` ou é nula.
+
+### PUT /api/gerador-horarios
+
+Enviar `{ revisao, plano }` com o plano completo. Os identificadores de professores, tempos e cargas são inteiros positivos locais ao plano. Cada `turmaId` vem do cadastro da escola. O rascunho aceita cargas ainda não distribuídas. As aulas posicionadas já devem respeitar a disponibilidade e não podem coincidir para a mesma turma ou professor.
+
+- 200 devolve o rascunho com a nova revisão. O salvamento não altera a Chamada.
+- 400 para dados inválidos. O limite é de 20 tempos por dia, 250 professores, 500 cargas e 1.500 aulas na semana.
+- 403 para acesso sem permissão, 413 acima de 1.500.000 bytes e 409 com `PLANEJAMENTO_ALTERADO` se outra gravação chegou antes.
+
+### POST /api/gerador-horarios/publicar
+
+Somente a administração. Enviar `{ revisao, inicio }` com a data civil de hoje ou posterior. A resposta `{ previa: { confirmacao, turmas } }` informa quantas aulas semanais serão incluídas, retiradas e mantidas por turma. Repetir a requisição com o mesmo conteúdo e `confirmacao` após conferir a prévia. O servidor recalcula o resultado e devolve `{ rascunho }` com a publicação registrada.
+
+A grade completa substitui as aulas que cruzam a faixa entre o primeiro início e o último fim nos dias do plano. A aula padrão de dia inteiro, sem disciplinas, sai por completo. Os demais turnos e as turmas sem carga ficam preservados. A publicação mantém a grade anterior para consultas de datas passadas.
+
+- 400 para plano incompleto, limite semanal excedido ou data passada.
+- 409 para alteração da prévia, revisão desatualizada, versão já publicada, turma retirada do cadastro, grade posterior já agendada, chamada salva ou presença parcial por aula a partir da data escolhida.
+
 ## Aulas
 
 Todas as rotas de aulas exigem papel de administração.
 
 ### GET /api/horarios?turmaId=uuid
 
-- 200 `{"horarios": Horario[]}` na ordem das aulas.
+- 200 `{"horarios": Horario[]}` na ordem das aulas vigentes hoje. A leitura de turmas inclui todas as versões para consultas por data. A edição e a exclusão manuais de aulas fora da vigência atual retornam 409.
 - 400 quando a turma não é informada ou é inválida.
 
-Horario: `{ id, turmaId, ordem, inicio, fim, diasSemana, disciplinas, ativo }`, com `inicio` e `fim` em `HH:MM` e `diasSemana` em ISO de 1 (segunda) a 6 (sábado). Domingo não tem aula: `7` é recusado com 400 ("Domingo não tem aula.") ao criar e ao editar, e grades antigas que ainda o guardam são ignoradas na Chamada. `disciplinas` é um mapa de nomes por dia, por exemplo `{ "1": "Matemática", "2": "Português" }`; aulas sem nomes retornam `{}`. Cada chave deve corresponder a um dia selecionado e cada nome tem até 80 caracteres após retirar espaços das extremidades.
+Horario: `{ id, turmaId, ordem, inicio, fim, diasSemana, disciplinas, ativo, vigenteDesde?, vigenteAte? }`. A vigência usa datas civis e inclui o início, excluindo o fim. A ausência de uma data indica um limite aberto. As aulas são definidas com `inicio` e `fim` em `HH:MM` e `diasSemana` em ISO de 1 (segunda) a 6 (sábado). Domingo não tem aula: `7` é recusado com 400 ("Domingo não tem aula.") ao criar e ao editar, e grades antigas que ainda o guardam são ignoradas na Chamada. `disciplinas` é um mapa de nomes por dia, por exemplo `{ "1": "Matemática", "2": "Português" }`; aulas sem nomes retornam `{}`. Cada chave deve corresponder a um dia selecionado e cada nome tem até 80 caracteres após retirar espaços das extremidades.
 
 ### POST /api/horarios
 
@@ -695,11 +720,11 @@ O hash é SHA-256 do modelo, sem o instante do retrato, e serve como recibo na a
 
 ### GET /api/configuracoes
 
-- 200 `{"configuracoes": {"frequenciaPorAula": boolean, "saidaAntecipada": boolean, "provasNaNavegacao": boolean, "origemNaChamada": boolean, "origemNaChamadaSerieIds": string[], "origemNaChamadaTurmaIds": string[], "infrequenciaAtencaoPercentual": number, "infrequenciaCriticaPercentual": number, "barraInferior": {"ADMIN": string[], "COORDENACAO": string[], "SECRETARIA": string[]}, "feriados": Feriado[], "periodosLetivos": PeriodoLetivo[], "atualizadoEm": string}}`. Capacidade consultar. O calendário traz todos os anos, em ordem de data. Os limites de infrequência são inteiros de 0 a 100, com atenção menor que crítica, e começam em 10 e 20. `provasNaNavegacao` começa falso e só controla a exibição da área de provas específicas. `barraInferior` define até 4 botões (além de Mais) por classe da equipe, preservando os padrões `["painel", "chamada", "chamada-parcial"]` para administração e coordenação e `["painel", "relatorios"]` para secretaria. `atualizadoEm` é a versão da última gravação.
+- 200 `{"configuracoes": {"frequenciaPorAula": boolean, "saidaAntecipada": boolean, "provasNaNavegacao": boolean, "geradorParaCoordenacao": boolean, "origemNaChamada": boolean, "origemNaChamadaSerieIds": string[], "origemNaChamadaTurmaIds": string[], "infrequenciaAtencaoPercentual": number, "infrequenciaCriticaPercentual": number, "barraInferior": {"ADMIN": string[], "COORDENACAO": string[], "SECRETARIA": string[]}, "feriados": Feriado[], "periodosLetivos": PeriodoLetivo[], "atualizadoEm": string}}`. Capacidade consultar. O calendário traz todos os anos, em ordem de data. Os limites de infrequência são inteiros de 0 a 100, com atenção menor que crítica, e começam em 10 e 20. `geradorParaCoordenacao` começa falso. `provasNaNavegacao` começa falso e só controla a exibição da área de provas específicas. `barraInferior` define até 4 botões (além de Mais) por classe da equipe, preservando os padrões `["painel", "chamada", "chamada-parcial"]` para administração e coordenação e `["painel", "relatorios"]` para secretaria. `atualizadoEm` é a versão da última gravação.
 
 ### PATCH /api/configuracoes
 
-Corpo parcial: `{ frequenciaPorAula?, saidaAntecipada?, provasNaNavegacao?, origemNaChamada?, origemNaChamadaSerieIds?, origemNaChamadaTurmaIds?, infrequenciaAtencaoPercentual?, infrequenciaCriticaPercentual?, barraInferior?, atualizadoEm? }`. Apenas administração, com auditoria. Os limites devem ser inteiros de 0 a 100 e a atenção deve ficar abaixo da crítica; quando só um deles é enviado, a API compara com o valor vigente e recusa a dupla inválida. Em `barraInferior`, cada classe aceita até 4 destinos únicos permitidos para o papel (`ADMIN`, `COORDENACAO` ou `SECRETARIA`); enviar apenas uma classe preserva as demais.
+Corpo parcial: `{ frequenciaPorAula?, saidaAntecipada?, provasNaNavegacao?, geradorParaCoordenacao?, origemNaChamada?, origemNaChamadaSerieIds?, origemNaChamadaTurmaIds?, infrequenciaAtencaoPercentual?, infrequenciaCriticaPercentual?, barraInferior?, atualizadoEm? }`. Apenas administração, com auditoria. Os limites devem ser inteiros de 0 a 100 e a atenção deve ficar abaixo da crítica; quando só um deles é enviado, a API compara com o valor vigente e recusa a dupla inválida. Em `barraInferior`, cada classe aceita até 4 destinos únicos permitidos para o papel (`ADMIN`, `COORDENACAO` ou `SECRETARIA`); enviar apenas uma classe preserva as demais.
 
 As listas aceitam até 500 UUIDs existentes cada, sem duplicatas na resposta. A seleção é a união das séries completas com as turmas avulsas. Lista vazia não habilita nenhuma turma; alterar somente `origemNaChamada` preserva as seleções. Desligar controla apenas a exibição, sem modificar alunos, chamadas ou planilhas. Seleção inexistente responde 400 e não altera a configuração. Ao enviar `atualizadoEm`, a gravação só acontece se a versão ainda for a vigente; caso contrário responde 409 com a mensagem para revisar antes de salvar.
 
@@ -1159,7 +1184,7 @@ O envio parcial obtém exclusão distribuída no PostgreSQL antes de remontar o 
 
 Corpo: `{ "senha": "senha atual do administrador" }`. A senha do ZIP não é recebida por nenhuma API.
 
-- 200 com o documento `{ "formato": "frequenciapp", "versao": 1, "exportadoEm", "series", "turmas", "horarios", "alunos", "frequencias", "frequenciasParciais", "saidas", "entradas", "justificativas", "liberadores", "configuracoes" }`. Apenas administração, com auditoria e `Cache-Control: no-store`.
+- 200 com o documento `{ "formato": "frequenciapp", "versao": 1, "exportadoEm", "series", "turmas", "horarios", "planejamentoSemanal"?, "alunos", "frequencias", "frequenciasParciais", "saidas", "entradas", "justificativas", "liberadores", "configuracoes" }`. Apenas administração, com auditoria e `Cache-Control: no-store`.
 - 400 sem senha válida; 401 sem sessão; 403 sem permissão ou origem não permitida; 429 após cinco tentativas incorretas em 15 minutos, por conta e entre instâncias. Sucesso limpa o contador.
 
 ### POST /api/backup
@@ -1176,10 +1201,10 @@ Corpo: o documento exportado pela própria aplicação, com até 25 MB.
 
 ### POST /api/exportacoes/registro
 
-Corpo estrito: `{ "tipo": "grade" | "relacao" | "relatorio", "formato": "original" | "zip", "retrato"?: string }`.
+Corpo estrito: `{ "tipo": "grade" | "relacao" | "relatorio" | "horarios", "formato": "original" | "zip", "retrato"?: string }`.
 
 - 200 `{"ok": true}` após registrar `download.preparar` com alvo do tipo `grade:zip`, conta e data. No relatório, o alvo inclui o hash do retrato (`relatorio:zip:<hash>`) e o campo `retrato` é obrigatório; nos demais tipos, é proibido. O registro indica preparação, sem comprovar que o navegador salvou o arquivo. Não recebe nomes, conteúdo nem senhas.
-- Grade e relatório da Grade disponíveis à administração, à coordenação e à Secretaria; relação restrita à administração. Diretores não têm acesso. Exige sessão e origem válida, com 400 para corpo inválido e 403 para escopo não permitido.
+- Grade e relatório da Grade disponíveis à administração, à coordenação e à Secretaria; relação restrita à administração. O tipo `horarios` exige acesso ao gerador de horários. Diretores não têm acesso. Exige sessão e origem válida, com 400 para corpo inválido e 403 para escopo não permitido.
 - A interface registra depois de preparar o CSV, PDF ou ZIP e antes de iniciar o download. Falha no registro permite tentar novamente e não inicia download.
 
 ## Saúde
@@ -1245,6 +1270,8 @@ As rotas administrativas exigem capacidade administrar; mutações verificam ori
 GET `/api/bi` usa somente `Authorization: Bearer fbi_...`; não aceita sessão nem chave na URL. Sem `recurso`, devolve metadados de acesso, escopo e bases permitidas, sem dado escolar. `recurso=acesso` testa a chave; demais bases: `series`, `turmas`, `alunos`, `horarios`, `justificativas`, `liberadores`, `feriados`, `chamadas`, `faltas`, `lista`, `saidas`, `entradas`, `parciais` e `contexto`.
 
 Filtros opcionais: `inicio` e `fim` civis, `serieId`, `turmaId`, `pagina` a partir de 1 e `limite` entre 1 e 200. O escopo da chave sempre prevalece por interseção. Resposta: `recurso`, `linhas`, `pagina`, `proximaPagina`, `consultadoEm`, `escopo` e `recursos`. `proximaPagina=null` encerra a leitura. Totais da chamada usam a lista histórica e as regras existentes de presença parcial e desistência. Autoria expõe somente nome; contas e recursos operacionais ficam fora do contrato. A paginação usa ordem estável; uma atualização escolar entre páginas pode mudar o retrato, portanto a interface deduplica por identificador e atualiza sob demanda.
+
+No recurso `horarios`, os filtros de período limitam as versões da grade antes da paginação. Os campos `vigenteDesde` e `vigenteAte` são datas civis ou nulos para extremos abertos. O início é inclusivo e o fim é exclusivo. Quando a consulta atravessa uma troca de grade, distinguir as aulas por `id`.
 
 GET `/api/bi/chaves` lista metadados para administração. POST na mesma rota exige sessão administrativa, origem própria e senha. Corpo: `acao`, `senha` e campos da ação. `criar` exige `rotulo`, `expiraEm` ISO ou null e `escopo`; `editar` acrescenta `id`; `rotacionar` e `revogar` exigem `id`; `revogar-todas` e `limpar` não recebem identificador. O escopo permite listas de UUIDs `series` e `turmas`, datas `inicio` e `fim` e lista de `recursos`. Campos ausentes não restringem; listas vazias recusam tudo. O segredo aparece somente no retorno de criação ou rotação. A rotação preserva rótulo, escopo e validade e mantém o registro antigo revogado para auditoria de uso. Limpeza remove somente revogadas e expiradas, preservando auditoria.
 

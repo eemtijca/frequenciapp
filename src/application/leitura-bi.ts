@@ -20,6 +20,7 @@ import {
 } from "@/domain/bi";
 import { montarIndicadores } from "@/domain/indicadores";
 import { marcaDoAluno, rotuloDeTurma } from "@/domain/frequencia";
+import { paraHorario } from "@/application/horario-do-banco";
 import { disciplinasDoHorario } from "@/domain/horarios-semanais";
 
 const pedido = z
@@ -90,15 +91,12 @@ function dimensoes(
     ...(dia ? { dia: civil(dia) } : {}),
   };
 }
-function horarioDominio(h: Chamada["turma"]["horarios"][number]) {
-  return { ...h, disciplinas: disciplinasDoHorario(h.disciplinas) };
-}
 function retrato(c: Chamada) {
   return {
     dia: civil(c.dia),
     turmaId: c.turmaId,
     turma: c.turma,
-    horarios: c.turma.horarios.map(horarioDominio),
+    horarios: c.turma.horarios.map(paraHorario),
     alunos: c.alunos.map((a) => ({
       alunoId: a.alunoId,
       desistenteEm: a.aluno.desistenteEm ? civil(a.aluno.desistenteEm) : null,
@@ -220,9 +218,28 @@ async function lerRecurso(
         (a) => ({ ...linha(a), ...dataTurma(a.turmaId), aluno: a.nome, alunoId: a.id }),
       );
     case "horarios":
-      return (await tx.horario.findMany({ where: { turmaId }, orderBy: porId, ...paginacao })).map(
-        (h) => ({ ...linha(h), ...dataTurma(h.turmaId), aula: h.ordem }),
-      );
+      // O período já está limitado pelo escopo da chave. Uma aula encerrada
+      // no primeiro dia do recorte pertence somente à versão anterior.
+      return (
+        await tx.horario.findMany({
+          where: {
+            turmaId,
+            ...(dia.lte ? { vigenteDesde: { lte: dia.lte } } : {}),
+            ...(dia.gte ? { OR: [{ vigenteAte: null }, { vigenteAte: { gt: dia.gte } }] } : {}),
+          },
+          orderBy: porId,
+          ...paginacao,
+        })
+      ).map((h) => {
+        const { vigenteDesde, vigenteAte } = paraHorario(h);
+        return {
+          ...linha(h),
+          ...dataTurma(h.turmaId),
+          aula: h.ordem,
+          vigenteDesde: vigenteDesde ?? null,
+          vigenteAte: vigenteAte ?? null,
+        };
+      });
     case "justificativas":
       if (negaTudo) return [];
       return (await tx.justificativa.findMany({ orderBy: porId, ...paginacao })).map(linha);
@@ -343,7 +360,7 @@ async function lerRecurso(
           },
           civil(c.dia),
           [frequencia],
-          c.turma.horarios.map(horarioDominio),
+          c.turma.horarios.map(paraHorario),
         );
         return {
           ...linha(a),

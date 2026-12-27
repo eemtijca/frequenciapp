@@ -46,6 +46,8 @@ function entrada(base: Partial<EntradaContextoFolhaMais> = {}): EntradaContextoF
     ],
     pendenteParcial: false,
     pendenteHorarios: false,
+    pendenteGerador: false,
+    geradorParaCoordenacao: false,
     pendenteConfiguracao: false,
     rascunhoChamada: false,
     ...base,
@@ -70,6 +72,22 @@ describe("construirContextoFolhaMais", () => {
       "FrequenciBI",
     ]);
     expect(contexto.grupos.map((grupo) => grupo.titulo)).toEqual(["Acadêmico", "Análise"]);
+  });
+
+  it("libera o gerador e o retorno ao rascunho da coordenação somente com autorização", () => {
+    const opcoes = { pendenteGerador: true, visaoAtual: "gerador-horarios" as const };
+    const bloqueado = construirContextoFolhaMais(entrada(opcoes));
+    expect(rotulos(bloqueado)).not.toContain("Gerador de horários");
+    expect(bloqueado.rascunhosPendentes).toBe(false);
+    const liberado = construirContextoFolhaMais(
+      entrada({ ...opcoes, geradorParaCoordenacao: true }),
+    );
+    expect(rotulos(liberado)).toContain("Gerador de horários");
+    expect(liberado.cartao).toMatchObject({
+      tipo: "rascunho",
+      destino: { visao: "gerador-horarios" },
+    });
+    expect(liberado.rascunhosPendentes).toBe(true);
   });
 
   it("mostra Provas no grupo Acadêmico quando a administração liga a área", () => {
@@ -111,6 +129,7 @@ describe("construirContextoFolhaMais", () => {
         saidaAntecipada: true,
       }),
     );
+    expect(rotulos(contexto)).toContain("Gerador de horários");
     expect(contexto.grupos.map((grupo) => grupo.titulo)).toEqual([
       "Diário",
       "Acadêmico",

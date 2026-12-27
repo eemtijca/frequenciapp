@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
+import dynamic from "next/dynamic";
 import { useTheme } from "@mui/material/styles";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
@@ -31,13 +32,19 @@ import type {
   Serie,
   Turma,
 } from "@/domain/frequencia";
+import { horarioVigente } from "@/domain/frequencia";
 import { useSaidasMensais } from "@/components/movimentacoes/use-historico-movimentacoes";
 import {
   botoesAtivosDaBarra,
   METADADOS_DESTINO_BARRA,
   type DestinoBarraInferior,
 } from "@/domain/barra-inferior";
-import { ehSomenteConsulta, temCapacidade, type Identidade } from "@/domain/usuarios";
+import {
+  ehSomenteConsulta,
+  podePlanejarHorarios,
+  temCapacidade,
+  type Identidade,
+} from "@/domain/usuarios";
 import { pedir } from "@/lib/api-cliente";
 import { temRascunhoChamada } from "@/lib/rascunho-chamada";
 import { MenuConta, type AcaoConta } from "@/components/conta/menu-conta";
@@ -108,6 +115,10 @@ import { IndicadorDeCarregamento } from "@/components/ui/mui/texto-de-carregamen
 import { LimiteLeituraDaVisao, QuadroDasVisoes } from "@/components/layout/quadro-das-visoes";
 import { Simbolo, iconeSimbolo } from "./ui/mui/simbolo";
 
+const VistaGeradorHorarios = dynamic(
+  () => import("@/components/gerador-horarios/vista-gerador-horarios"),
+);
+
 export type Visao = DestinoBarraInferior;
 
 interface Props {
@@ -154,6 +165,7 @@ const VISOES: Visao[] = [
   "painel",
   "chamada",
   "horarios",
+  "gerador-horarios",
   "chamada-parcial",
   "saidas",
   "relatorios",
@@ -197,7 +209,7 @@ function destinoInicialDeRelatorios(
 function larguraDaVisao(visao: Visao, emConfiguracoes: boolean): LarguraConteudo {
   // Relatórios largos e a Grade usam a largura excepcional. As visões do diário
   // precisam acomodar os indicadores ou os filtros sem comprimir a lista.
-  if (visao === "relatorios") return "larga";
+  if (visao === "relatorios" || visao === "gerador-horarios") return "larga";
   if (visao === "gestao") return emConfiguracoes ? "leitura" : "gestao";
   if (visao === "painel" || visao === "chamada" || visao === "chamada-parcial") return "gestao";
   return "leitura";
@@ -400,6 +412,8 @@ export default function Aplicacao({
     pedida &&
     (!somenteConsulta || pedida === "painel" || pedida === "relatorios" || pedida === "provas") &&
     (pedida !== "gestao" || ehAdmin) &&
+    (pedida !== "gerador-horarios" ||
+      podePlanejarHorarios(usuario.papel, configuracoesIniciais.geradorParaCoordenacao)) &&
     (pedida !== "chamada-parcial" || podeOperar) &&
     (pedida !== "provas" ||
       ((podeOperar || somenteConsulta) && configuracoesIniciais.provasNaNavegacao)) &&
@@ -436,6 +450,14 @@ export default function Aplicacao({
   if (!visitadas.has(visao)) setVisitadas(new Set(visitadas).add(visao));
   const [series, setSeries] = useState<Serie[]>(seriesIniciais);
   const [turmas, setTurmas] = useState<Turma[]>(turmasIniciais);
+  const turmasDeHoje = useMemo(
+    () =>
+      turmas.map((turma) => ({
+        ...turma,
+        horarios: turma.horarios.filter((aula) => horarioVigente(aula, diaCorrente)),
+      })),
+    [turmas, diaCorrente],
+  );
   const [alunos, setAlunos] = useState<Aluno[]>(alunosIniciais);
   const mesCorrente = diaCorrente.slice(0, 7);
   const [frequencias, setFrequencias] = useState<Frequencia[]>(frequenciasIniciais);
@@ -530,6 +552,7 @@ export default function Aplicacao({
     tentarFocarVisaoAtiva();
   }
 
+  const podePlanejar = podePlanejarHorarios(usuario.papel, configuracoes.geradorParaCoordenacao);
   const itens = useMemo<ItemNav[]>(() => {
     if (somenteConsulta) {
       return configuracoes.provasNaNavegacao
@@ -538,6 +561,7 @@ export default function Aplicacao({
     }
     const lista = [...ITENS_INICIAIS];
     if (podeOperar) lista.splice(2, 0, ITEM_CHAMADA_PARCIAL);
+    if (podePlanejar) lista.push(itemNav("gerador-horarios"));
     if (configuracoes.saidaAntecipada) lista.push(ITEM_SAIDAS);
     lista.push(ITEM_RELATORIOS);
     if (podeOperar && configuracoes.provasNaNavegacao) lista.push(ITEM_PROVAS);
@@ -549,6 +573,7 @@ export default function Aplicacao({
     configuracoes.saidaAntecipada,
     ehAdmin,
     podeOperar,
+    podePlanejar,
     somenteConsulta,
   ]);
   const indiceAtivo = itens.findIndex((item) => item.visao === visao);
@@ -598,6 +623,7 @@ export default function Aplicacao({
         destinoRelatoriosAtual: destinoRelatorios,
         saidaAntecipada: configuracoes.saidaAntecipada,
         provasNaNavegacao: configuracoes.provasNaNavegacao,
+        geradorParaCoordenacao: configuracoes.geradorParaCoordenacao,
         feriados: configuracoes.feriados,
         periodosLetivos: configuracoes.periodosLetivos,
         turmas,
@@ -605,6 +631,7 @@ export default function Aplicacao({
         frequencias: frequenciasDaFolha,
         pendenteParcial: pendencias.includes("chamada-parcial"),
         pendenteHorarios: pendencias.includes("horarios"),
+        pendenteGerador: pendencias.includes("gerador-horarios"),
         pendenteConfiguracao: configuracaoPendente,
         rascunhoChamada:
           pendencias.includes("chamada") || temRascunhoChamada(usuario.id, referenciaSessao),
@@ -623,6 +650,7 @@ export default function Aplicacao({
       destinoRelatorios,
       configuracoes.saidaAntecipada,
       configuracoes.provasNaNavegacao,
+      configuracoes.geradorParaCoordenacao,
       configuracoes.feriados,
       configuracoes.periodosLetivos,
       turmas,
@@ -787,10 +815,11 @@ export default function Aplicacao({
     },
     [guardarRolagemAtual, itens, visao],
   );
-  // A Chamada Parcial guarda o rascunho na própria visão; a edição de horários, em Gestão.
+  // A edição manual de horários fica na Gestão. O gerador mantém um rascunho próprio.
   const visaoComRascunho = useCallback(
     (alvo: Visao) =>
       (alvo === "chamada-parcial" && pendencias.includes("chamada-parcial")) ||
+      (alvo === "gerador-horarios" && pendencias.includes(alvo)) ||
       (alvo === "gestao" && pendencias.includes("horarios")) ||
       (alvo === "gestao" && configuracaoPendente),
     [pendencias, configuracaoPendente],
@@ -899,6 +928,14 @@ export default function Aplicacao({
     setPendencias((atuais) => {
       const restantes = atuais.filter((item) => item !== "chamada-parcial");
       return pendente ? [...restantes, "chamada-parcial"] : restantes;
+    });
+  }, []);
+  const registrarPendenciaGerador = useCallback((pendente: boolean) => {
+    setPendencias((atuais) => {
+      if (atuais.includes("gerador-horarios") === pendente) return atuais;
+      return pendente
+        ? [...atuais, "gerador-horarios"]
+        : atuais.filter((item) => item !== "gerador-horarios");
     });
   }, []);
   const registrarPendenciaHorarios = useCallback((pendente: boolean) => {
@@ -1057,9 +1094,21 @@ export default function Aplicacao({
             onAbrirChamada={abrirFrequencia}
           />
         )}
+        {alvoVisao === "gerador-horarios" && podePlanejar && (
+          <VistaGeradorHorarios
+            turmas={turmasDeHoje}
+            diaCorrente={diaCorrente}
+            fuso={fuso}
+            ehAdmin={ehAdmin}
+            ativo={ativo}
+            onMudanca={recarregarEscopo}
+            onPendencia={registrarPendenciaGerador}
+            onRecarregarPermissao={recarregarConfiguracoes}
+          />
+        )}
         {alvoVisao === "horarios" && (
           <VistaHorarios
-            turmas={turmas}
+            turmas={turmasDeHoje}
             diaCorrente={diaCorrente}
             fuso={fuso}
             editavel={false}
@@ -1141,7 +1190,7 @@ export default function Aplicacao({
             alvoSalvarConfiguracoes={emConfigAtiva ? alvoSalvarConfiguracoes : null}
             usuarioId={usuario.id}
             series={series}
-            turmas={turmas}
+            turmas={turmasDeHoje}
             alunos={alunos}
             configuracoes={configuracoes}
             diaCorrente={diaCorrente}
@@ -1197,7 +1246,7 @@ export default function Aplicacao({
     const gruposRail = (
       [
         { rotulo: "Diário", visoes: ["painel", "chamada", "chamada-parcial", "saidas"] },
-        { rotulo: "Acadêmico", visoes: ["horarios", "provas", "alunos"] },
+        { rotulo: "Acadêmico", visoes: ["horarios", "gerador-horarios", "provas", "alunos"] },
         { rotulo: "Análise", visoes: ["relatorios"] },
         { rotulo: "Gestão", visoes: ["gestao"] },
       ] as { rotulo: string; visoes: Visao[] }[]

@@ -24,7 +24,7 @@ import {
 } from "@/domain/frequencia";
 import type { Identidade } from "@/domain/usuarios";
 import { exigirDiaLetivo, exigirPeriodoLetivo } from "@/application/calendario-letivo";
-import { disciplinasDoHorario } from "@/domain/horarios-semanais";
+import { paraHorario, vigenciaNaData } from "@/application/horario-do-banco";
 
 const faltaEntrada = z.object({
   alunoId: z.string().uuid("Aluno inválido."),
@@ -381,52 +381,22 @@ export async function resumoAcumuladoDosAlunos(
   return resumoAcumuladoCom(tx, ate, undefined, alunoIds);
 }
 
-/**
- * Salva a frequência de um dia e turma, compartilhada pela coordenação.
- * revisao 0 cria a primeira versão; duplicata devolve conflito.
- * revisao N atualiza apenas se a versão vigente for N: edições de outra
- * pessoa no intervalo são recusadas sem sobrescrita.
- * As aulas precisam pertencer à turma e acontecer no dia informado, e a
- * lista de alunos é revalidada dentro da própria transação.
- */
-export async function salvarFrequencia(
-  identidade: Identidade,
-  entrada: unknown,
-): Promise<ResultadoSalvamento> {
-  const dados = esquemaSalvarFrequencia.safeParse(entrada);
-  if (!dados.success) {
-    throw new ErroHttp(dados.error.issues[0]?.message ?? "Dados inválidos.", 400);
-  }
-  const { dia, turmaId, revisao } = dados.data;
-  const confirmarHistorico = dados.data.confirmarHistorico === true;
-
-  if (ehDomingo(dia)) {
-    throw new ErroHttp("Domingo não tem aula nem chamada.", 400);
-  }
-  if (dados.data.sabadoLetivo && diaDaSemanaIso(dia) !== 6) {
-    throw new ErroHttp("A liberação de sábado letivo só é válida aos sábados.", 400);
-  }
-
-  // O dia corrente vem do fuso da escola, nunca do relógio do cliente.
-  const hoje = diaLocal(new Date(), ambiente.fuso);
-  if (dia > hoje) {
-    throw new ErroHttp("Não é possível registrar frequência em dia futuro.", 400);
-  }
-
-  const turma = await banco().turma.findUnique({
+// A leitura da grade e o registro da chamada participam da mesma transação
+// para que uma publicação concorrente não troque as aulas entre essas etapas.
+async function prepararChamada(
+  tx: Prisma.TransactionClient,
+  entrada: z.infer<typeof esquemaSalvarFrequencia>,
+) {
+  const { dia, turmaId } = entrada;
+  const turma = await tx.turma.findUnique({
     where: { id: turmaId },
-    include: { horarios: { orderBy: { ordem: "asc" } } },
+    include: {
+      horarios: { where: vigenciaNaData(new Date(`${dia}T12:00:00Z`)), orderBy: { ordem: "asc" } },
+    },
   });
   if (!turma) throw new ErroHttp("Turma não encontrada.", 404);
 
-  const aulasDoDia = horariosDaChamada(
-    turma.horarios.map((horario) => ({
-      ...horario,
-      disciplinas: disciplinasDoHorario(horario.disciplinas),
-    })),
-    dia,
-    dados.data.sabadoLetivo,
-  );
+  const aulasDoDia = horariosDaChamada(turma.horarios.map(paraHorario), dia, entrada.sabadoLetivo);
   if (aulasDoDia.length === 0) {
     throw new ErroHttp(
       "Não há aulas programadas para este dia nesta turma. Ajuste a grade na Gestão.",
@@ -435,7 +405,7 @@ export async function salvarFrequencia(
   }
   const idsDeAulaAtiva = aulasDoDia.map((aula) => aula.id);
 
-  const faltasBrutas = dados.data.faltas;
+  const faltasBrutas = entrada.faltas;
   interface Ausencia {
     horarios: Set<string>;
     justificativa: string | null;
@@ -491,7 +461,7 @@ export async function salvarFrequencia(
     ),
   ];
   if (codigosDeJustificativa.length > 0) {
-    const existentes = await banco().justificativa.findMany({
+    const existentes = await tx.justificativa.findMany({
       where: { codigo: { in: codigosDeJustificativa } },
       select: { codigo: true },
     });
@@ -505,11 +475,47 @@ export async function salvarFrequencia(
     }
   }
 
+  return { turma, idsDeAulaAtiva, ausencias };
+}
+
+/**
+ * Salva a frequência de um dia e turma, compartilhada pela coordenação.
+ * revisao 0 cria a primeira versão; duplicata devolve conflito.
+ * revisao N atualiza apenas se a versão vigente for N: edições de outra
+ * pessoa no intervalo são recusadas sem sobrescrita.
+ * As aulas precisam pertencer à turma e acontecer no dia informado, e a
+ * lista de alunos é revalidada dentro da própria transação.
+ */
+export async function salvarFrequencia(
+  identidade: Identidade,
+  entrada: unknown,
+): Promise<ResultadoSalvamento> {
+  const dados = esquemaSalvarFrequencia.safeParse(entrada);
+  if (!dados.success) {
+    throw new ErroHttp(dados.error.issues[0]?.message ?? "Dados inválidos.", 400);
+  }
+  const { dia, turmaId, revisao } = dados.data;
+  const confirmarHistorico = dados.data.confirmarHistorico === true;
+
+  if (ehDomingo(dia)) {
+    throw new ErroHttp("Domingo não tem aula nem chamada.", 400);
+  }
+  if (dados.data.sabadoLetivo && diaDaSemanaIso(dia) !== 6) {
+    throw new ErroHttp("A liberação de sábado letivo só é válida aos sábados.", 400);
+  }
+
+  // O dia corrente vem do fuso da escola, nunca do relógio do cliente.
+  const hoje = diaLocal(new Date(), ambiente.fuso);
+  if (dia > hoje) {
+    throw new ErroHttp("Não é possível registrar frequência em dia futuro.", 400);
+  }
+
   const diaUtc = new Date(`${dia}T12:00:00Z`);
   const filtroFrequencia = { turmaId, dia: diaUtc } as const;
 
   try {
     return await comTransacao(async (tx) => {
+      const { turma, idsDeAulaAtiva, ausencias } = await prepararChamada(tx, dados.data);
       await exigirDiaLetivo(dia, tx);
       const existente = await tx.frequencia.findUnique({
         where: { turmaId_dia: filtroFrequencia },

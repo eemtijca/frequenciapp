@@ -6,6 +6,7 @@ const tx = vi.hoisted(() => ({
   horario: { findUnique: d.aula, delete: d.excluir },
   turma: { findUnique: async () => ({ nome: "A", serie: { nome: "QA" } }) },
 }));
+vi.mock("@/infra/ambiente", () => ({ ambiente: { fuso: "America/Fortaleza" } }));
 vi.mock("@/infra/banco", () => ({
   banco: () => ({ turma: { findUnique: async () => ({ nome: "A", serie: { nome: "QA" } }) } }),
 }));

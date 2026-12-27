@@ -28,6 +28,35 @@ Trocar a senha é o mesmo comando: o hash é recalculado. Pela Gestão, redefini
 delete from sessoes where usuario_id = (select id from usuarios where email = 'equipe@escola.br');
 ```
 
+## Gerador de horários
+
+A administração acessa **Mais > Acadêmico > Gerador de horários**. No computador, a opção aparece em **Acadêmico** na barra lateral. Para incluir a coordenação, abrir **Gestão > Configurações > Escola > Geral**, ligar **Gerador de horários para a coordenação** e salvar as configurações. A publicação continua exclusiva da administração.
+
+### Preparar a semana
+
+1. Conferir as turmas em **Gestão > Turmas**. As turmas novas do 1º ano entram no planejamento depois do cadastro. Uma turma sem carga não terá a grade alterada.
+2. Em **Semana**, marcar os dias de aula entre segunda e sábado. Escolher um modelo de manhã, tarde ou período integral e ajustar cada tempo. O espaço entre um fim e o próximo início fica reservado para intervalo.
+3. Em **Professores**, cadastrar o nome uma vez para todas as turmas, informar o limite semanal em aulas se houver e marcar os tempos indisponíveis. Tocar no dia inteiro para bloquear ou liberar a coluna. Os professores do gerador não recebem uma conta de acesso.
+4. Em **Cargas**, escolher professor, disciplina, quantidade semanal e turmas. Quatro aulas de Matemática em duas turmas ocupam oito tempos do professor. O gerador conta cada aula como um tempo, independentemente da duração em minutos.
+5. Em **Grade**, reservar horários obrigatórios tocando em um espaço livre. Acionar **Gerar grade** ou **Recalcular**. Os nomes e os horários permanecem no aparelho durante o cálculo.
+
+O planejamento usa uma semana comum. Incluir no mesmo plano todas as turmas que disputam o tempo de um professor. Compromissos fora dessas turmas precisam entrar como bloqueios.
+
+### Revisar e compartilhar
+
+- Alternar **Por turma** e **Por professor**. No celular, escolher o dia. Ao selecionar uma aula, é possível fixar, desafixar, mover ou retirar a aula da grade. Se a posição de destino já estiver ocupada pela turma, a troca só é aceita quando as duas aulas respeitam as restrições.
+- **Recalcular** preserva as aulas fixas e pode reposicionar as demais. Se faltarem tempos compatíveis, conferir a disponibilidade, as cargas e as reservas. Se o cálculo atingir o limite, outra tentativa pode encontrar uma solução. A proposta anterior permanece em caso de falha ou cancelamento.
+- **Salvar rascunho** compartilha a versão com a equipe autorizada. A escola tem um único rascunho. Se outra pessoa salvar primeiro, a tela mantém a edição local e avisa sobre o conflito. Conferir ou exportar as aulas locais antes de descartar e recarregar. Reabrir o aplicativo sem salvar pode perder as mudanças locais.
+- **Baixar CSV** inclui as aulas já distribuídas de todas as turmas, com dia, início, fim, disciplina e professor. O [download protegido](downloads.md) é o padrão.
+
+### Publicar
+
+Com a grade completa e salva, a administração escolhe **Grade > Publicar grade**, define a vigência e aciona **Ver prévia**. Conferir por turma as quantidades incluídas, retiradas e mantidas antes de confirmar.
+
+A faixa do primeiro início ao último fim é substituída nos dias escolhidos, inclusive onde o plano deixou horários vagos. A aula de dia inteiro criada com a turma sai por completo. Os horários que não cruzam a faixa, os outros dias da grade regular e as turmas fora do plano ficam preservados.
+
+O início pode ser hoje ou uma data futura depois da última chamada salva e da última presença parcial por aula das turmas envolvidas. A justificativa antecipada de dia inteiro permite publicar a grade normalmente. Uma grade agendada pode ser revista a partir da mesma data. A consulta **Horários** mostra a versão vigente hoje. A **Chamada** usa a versão da data escolhida e preserva os retratos já registrados.
+
 ## Diretores de turma
 
 Contas só de leitura das estatísticas das turmas de origem, com o ciclo de vida da [ADR-021](adr/021-acesso-de-leitura-dos-diretores-de-turma.md). Tudo acontece na aba Diretores da Gestão; não há comando de terminal para criar diretor, e nenhuma pessoa ou turma fica no código. Os parâmetros (validade da palavra-chave, horas de sessão, tentativas, janela, o que o diretor vê e limite de risco) ficam em Gestão, Configurações, Acesso dos diretores.

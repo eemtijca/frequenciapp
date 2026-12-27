@@ -16,7 +16,13 @@ import {
   LIMITE_OBSERVACAO_PARCIAL,
   normalizarAulas,
 } from "@/domain/frequencia-parcial";
-import { diasEntre, ehDiaValido, ehDomingo, JUSTIFICATIVA_OUTROS } from "@/domain/frequencia";
+import {
+  diasEntre,
+  ehDiaValido,
+  ehDomingo,
+  horarioVigente,
+  JUSTIFICATIVA_OUTROS,
+} from "@/domain/frequencia";
 import {
   bloqueioDoPeriodo,
   feriadoNaData,
@@ -149,14 +155,19 @@ export function DialogoFrequenciaParcial({
     if (!aberto) setConfirmando(false);
   }
   const aulasVisiveis = useMemo(() => {
-    const maiorOrdem = Math.max(0, ...(turma?.horarios ?? []).map((aula) => aula.ordem));
+    const maiorOrdem = Math.max(
+      0,
+      ...(turma?.horarios ?? [])
+        .filter((aula) => horarioVigente(aula, dia))
+        .map((aula) => aula.ordem),
+    );
     const maiorSelecionada = Math.max(0, ...edicao.aulas);
     const total = Math.min(
       LIMITE_AULAS_PARCIAL,
       Math.max(9, limiteAulas, maiorOrdem, maiorSelecionada),
     );
     return Array.from({ length: total }, (_, indice) => indice + 1);
-  }, [edicao.aulas, limiteAulas, turma]);
+  }, [edicao.aulas, limiteAulas, turma, dia]);
 
   const justificando = edicao.tipo === "JUSTIFICADA";
   const intervaloValido =

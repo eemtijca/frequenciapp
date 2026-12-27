@@ -98,6 +98,7 @@ const transacao = vi.hoisted(() => ({
     }),
   },
 }));
+vi.mock("@/infra/ambiente", () => ({ ambiente: { fuso: "America/Fortaleza" } }));
 vi.mock("@/infra/banco", () => ({
   banco: () => ({
     turma: { findUnique: vi.fn(() => ({ nome: "A", serie: { nome: "1ª série" } })) },
