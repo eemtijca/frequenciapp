@@ -4,6 +4,8 @@ Guia para executar o FrequenciApp em um servidor Linux próprio, como VPS, servi
 
 O contrato portátil e as decisões estão na [ADR-064](adr/064-auto-hospedagem-servidor.md), na [ADR-065](adr/065-atualizacao-e-recuperacao-verificaveis.md) e na [ADR-100](adr/100-manutencao-minima-em-tres-modulos.md). O backup do banco e a restauração estão em [backup-servidor.md](backup-servidor.md). Para Kubernetes, consultar [kubernetes.md](kubernetes.md).
 
+Os logs correlacionados opcionais da API com Alloy, Loki e Grafana estão em [logs-correlacionados.md](logs-correlacionados.md). O perfil não é ativado por padrão.
+
 ## Contrato portátil
 
 A aplicação exige apenas:

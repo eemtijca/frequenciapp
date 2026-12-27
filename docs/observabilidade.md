@@ -2,6 +2,8 @@
 
 Guia da coleta Prometheus do FrequenciApp na auto-hospedagem. A aplicação expõe métricas operacionais em `/api/metricas`, o Prometheus as coleta pela rede interna do Compose e o conjunto cobre aplicação, ações de domínio, host, HTTPS, certificado, entrega de alertas e a coleta opcional no cluster Kubernetes. A decisão está na [ADR-079](adr/079-observabilidade-com-prometheus.md).
 
+Os logs correlacionados opcionais de requisições da API, com Grafana Alloy, Loki, Grafana Explore e `X-Request-ID`, estão em [logs-correlacionados.md](logs-correlacionados.md). Eles não substituem Prometheus, alertas ou a sonda HTTPS.
+
 ## O que é observado
 
 - Requisições HTTP da API: contagem por método, rota e status, duração e requisições em andamento.
