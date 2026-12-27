@@ -326,7 +326,7 @@ export default function VistaGeradorHorarios(props: Props) {
                 <Botao
                   variante="contorno"
                   icone={<Simbolo nome="save" tamanho={20} />}
-                  disabled={!pendente || ocupado || conflito || Boolean(problemaTurmas)}
+                  disabled={ocupado || conflito || Boolean(problemaTurmas)}
                   carregando={leitura.salvando}
                   onClick={() => void leitura.salvar()}
                 >
@@ -348,7 +348,7 @@ export default function VistaGeradorHorarios(props: Props) {
                   <Botao
                     variante="principal"
                     icone={<Simbolo nome="auto_awesome" tamanho={20} />}
-                    disabled={ocupado || !total || Boolean(problema)}
+                    disabled={ocupado || Boolean(problema)}
                     onClick={() => void geracao.executar()}
                   >
                     {plano.aulas.length ? "Recalcular" : "Gerar grade"}
