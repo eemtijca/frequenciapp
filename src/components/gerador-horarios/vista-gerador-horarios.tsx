@@ -210,7 +210,14 @@ export default function VistaGeradorHorarios(props: Props) {
       valor: "gerador-professores",
       rotulo: "Professores",
       rotuloCurto: "Prof.",
-      conteudo: <Professores {...editor} onContinuar={() => setAba("gerador-cargas")} />,
+      conteudo: (
+        <Professores
+          {...editor}
+          ehAdmin={ehAdmin}
+          onFalha={leitura.tratarFalha}
+          onContinuar={() => setAba("gerador-cargas")}
+        />
+      ),
     },
     {
       valor: "gerador-cargas",
