@@ -71,9 +71,9 @@ describe("registro gerado de rotas de métricas", () => {
     expect(await gerarConteudo()).toBe(await gerarConteudo());
   });
 
-  it("cobre os 153 route.ts com o template correspondente", async () => {
+  it("cobre os 155 route.ts com o template correspondente", async () => {
     const arquivos = await arquivosDeRota(API);
-    expect(arquivos).toHaveLength(153);
+    expect(arquivos).toHaveLength(155);
 
     const falhas: string[] = [];
     for (const arquivo of arquivos) {

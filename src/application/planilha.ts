@@ -15,6 +15,7 @@ import { listarTodosAlunos } from "@/application/alunos";
 import { listarTodasTurmas } from "@/application/turmas";
 import { listarFrequenciasDoPeriodo } from "@/application/frequencias";
 import { feriadoDoDia, listarFeriados } from "@/application/calendario-letivo";
+import { lerVinculoFormulario } from "@/application/esquema-formulario";
 import {
   ativarModoCompleto as ativarModoCompletoComum,
   criarAba as criarAbaComum,
@@ -244,6 +245,9 @@ export async function lerIntegracaoAdmin() {
   return {
     ativa: linha.ativa,
     googleConectado: Boolean(linha.googleRefreshToken),
+    ...(linha.googleRefreshToken && lerVinculoFormulario(linha.formularioHorarios)
+      ? { formularioHorariosVinculado: true }
+      : {}),
     googlePlanilha: linha.googlePlanilhaId
       ? { id: linha.googlePlanilhaId, nome: linha.googlePlanilhaNome }
       : null,

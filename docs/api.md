@@ -207,9 +207,35 @@ Devolve `{ plano, revisao, ultimaPublicacao }`. A primeira leitura traz a revis�
 
 Enviar `{ revisao, plano }` com o plano completo. Os identificadores de professores, tempos e cargas são inteiros positivos locais ao plano. Cada `turmaId` vem do cadastro da escola. O rascunho aceita cargas ainda não distribuídas. As aulas posicionadas já devem respeitar a disponibilidade e não podem coincidir para a mesma turma ou professor.
 
+O campo opcional `plano.professores[].email` vincula o docente às respostas do Google Forms. Omitir a chave quando faltar o endereço. O servidor retira espaços das extremidades, converte para minúsculas e exige um e-mail único no plano, com até 254 caracteres e até 64 antes do `@`. Pontos e sufixos com `+` fazem parte do endereço.
+
 - 200 devolve o rascunho com a nova revisão. O salvamento não altera a Chamada.
 - 400 para dados inválidos. O limite é de 20 tempos por dia, 250 professores, 500 cargas e 1.500 aulas na semana.
 - 403 para acesso sem permissão, 413 acima de 1.500.000 bytes e 409 com `PLANEJAMENTO_ALTERADO` se outra gravação chegou antes.
+
+### Formulário de disponibilidade
+
+A administração seleciona uma planilha exclusiva para as respostas pelo Google Picker, com a conexão Google da frequência. A consulta a cada aba usa o identificador numérico. O vínculo fica fora da cópia JSON. Trocar a conta ou desconectá-la remove o vínculo. A reconexão bem-sucedida preserva a aba, inclusive quando ela é o único vínculo da conta.
+
+| Método e rota                                     | Acesso        | Entrada e resposta 200                                                                                                                                     |
+| ------------------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/gerador-horarios/formulario`            | Gerador       | Devolve `{ origem }` com os nomes `{ arquivo, aba }` do vínculo ou `null` no campo `origem`. Somente a administração recebe também o booleano `conectado`. |
+| `POST /api/gerador-horarios/formulario`           | Administração | Recebe `{ id }` com o identificador do arquivo escolhido e lista `{ abas: [{ id, nome }] }`.                                                               |
+| `PUT /api/gerador-horarios/formulario`            | Administração | Recebe `{ id, abaId, semana }`, valida o cabeçalho e vincula a aba. Devolve `{ origem }`. O identificador `abaId` pode ser zero.                           |
+| `DELETE /api/gerador-horarios/formulario`         | Administração | Sem corpo. Remove o vínculo e devolve `{ origem: null }`.                                                                                                  |
+| `POST /api/gerador-horarios/formulario/respostas` | Gerador       | Recebe apenas `{ semana }` e lê a aba vinculada. Devolve `{ origem, respostas: [{ linha, email, indisponiveis }] }` para conferência.                      |
+
+No vínculo e na leitura de respostas, `semana` contém os `dias` e `tempos` do plano em edição. A aba admite até 200 colunas. A primeira linha precisa de uma única coluna de e-mail, como `Endereço de e-mail`, e de uma coluna para cada combinação de dia e tempo, como `Segunda-feira [07:20 - 08:10]`. Cada célula de disponibilidade deve conter `Disponível` ou `Indisponível`.
+
+A leitura preserva a numeração original em `linha`, a partir de 2, e ignora linhas vazias. O campo `email` vale `null` se o endereço faltar ou for inválido. O campo `indisponiveis` traz os bloqueios `{ dia, tempoId }`. A lista vazia indica disponibilidade integral. Uma resposta incompleta ou inválida produz `null`.
+
+Comparar os e-mails normalizados e conferir os tempos bloqueados e liberados. Manter os bloqueios anteriores para docentes sem resposta única, completa e vinculada. Após confirmação, aplicar as mudanças selecionadas e gravar o plano pela revisão de origem em `PUT /api/gerador-horarios`.
+
+- 400 para entrada inválida, aba inexistente, cabeçalho incompatível ou mais de 1.000 linhas após o cabeçalho.
+- 401 para sessão ausente ou expirada e 403 para falta de permissão ou origem inválida.
+- 409 para conexão ou vínculo indisponível, alterado durante a leitura ou arquivo em uso por outra integração.
+- 413 para corpo acima de 200.000 bytes ou resposta da aba acima de 4 MiB.
+- 502 para falha de leitura ou resposta inesperada do Google e 503 para indisponibilidade do serviço.
 
 ### POST /api/gerador-horarios/publicar
 
@@ -865,8 +891,8 @@ Integração opcional com Google Planilhas (ver [planilha.md](planilha.md)). Na 
 
 ### Conexão OAuth das três finalidades
 
-- `POST /api/planilha/google/iniciar`: recebe `{ "finalidade": "FREQUENCIA" | "SAIDAS" | "PARCIAL", "reconectar"?: boolean, "mes"?: "YYYY-MM" }`, cria estado assinado e URL de autorização para a administração. Retorna `{ "url": string }` e define cookie de curta duração. Reconexão exige arquivo e autorização anteriores; o estado assinado vincula a configuração atual e o mês opcional.
-- `GET /api/planilha/google/retorno`: recebe o código OAuth, confere estado e sessão, guarda o token de atualização cifrado e redireciona ao aplicativo. Na reconexão, confirma acesso ao mesmo arquivo e recusa conexão alterada durante o OAuth; atualiza apenas a credencial, preservando mapa e preferências. Retorna `google=reconectado` ou `google=erro_reconexao`, com `googleFinalidade` e o `googleMes` assinado quando informado. Nenhuma escrita na planilha é disparada pelo retorno.
+- `POST /api/planilha/google/iniciar`: recebe `{ "finalidade": "FREQUENCIA" | "SAIDAS" | "PARCIAL", "reconectar"?: boolean, "mes"?: "YYYY-MM" }`, cria estado assinado e URL de autorização para a administração. Retorna `{ "url": string }` e define cookie de curta duração. A reconexão exige autorização anterior e pelo menos um vínculo. Para `FREQUENCIA`, a aba de respostas do Forms também conta como vínculo. O estado assinado vincula a configuração atual e o mês opcional.
+- `GET /api/planilha/google/retorno`: recebe o código OAuth, confere estado e sessão, guarda o token de atualização cifrado e redireciona ao aplicativo. Na reconexão, confirma acesso aos arquivos vinculados e à aba de respostas, quando houver. Se a conexão ou os vínculos mudarem durante o OAuth, a operação é recusada. A atualização da credencial preserva vínculos, mapa e preferências. Retorna `google=reconectado` ou `google=erro_reconexao`, com `googleFinalidade` e o `googleMes` assinado quando informado. Nenhuma escrita na planilha é disparada pelo retorno.
 - `GET /api/planilha/google/acesso?finalidade=FREQUENCIA|SAIDAS|PARCIAL`: entrega ao administrador um token de acesso breve e a configuração pública do Google Picker; nunca entrega o token de atualização. A conta já conectada à frequência pode selecionar os arquivos de saídas e chamadas parciais.
 - `POST /api/planilha/google/selecionar`: recebe `{ "id": string, "finalidade": "FREQUENCIA" | "SAIDAS" | "PARCIAL" }`, confere acesso pela Sheets API e guarda a planilha da finalidade. Trocar de arquivo desliga a integração e `envioAutomatico`, invalida o mapa anterior e redefine o modo para conservador com `modoCompletoAte: null`; selecionar o mesmo arquivo preserva a estrutura e as opções. A finalidade `PARCIAL` exige arquivo distinto dos arquivos das outras duas finalidades; a mesma restrição vale ao trocar o arquivo de frequência ou saídas.
 
@@ -879,6 +905,8 @@ Erros externos de autorização usam `{ "error": string, "codigo": string }`: `G
 ### GET /api/planilha e PATCH /api/planilha
 
 Leitura e edição da configuração: `{ ativa?, envioAutomatico? }`. `envioAutomatico` liga o envio da chamada à planilha logo depois de salva (ADR-025); começa desligado. Apenas administração. A resposta informa a conexão Google e o arquivo selecionado, sem credenciais. Ativar exige conta Google e arquivo selecionados. Habilitar a automação da frequência, ou reativar uma integração que a mantinha ligada, exige integração ativa, modo conservador e mapa salvo não vazio com vínculos válidos e únicos por turma e período. Condição não atendida ou conexão alterada durante a operação responde 409. Desligar a integração ou a automação continua permitido. Campos antigos como `endpoint` são recusados.
+
+`formularioHorariosVinculado` aparece como `true` quando há uma aba de respostas vinculada. A administração pode reconectar a conta mesmo quando `googlePlanilha` é `null`.
 
 - 200 `{"integracao": {...}}`; 400 configuração inválida ou conexão Google incompleta; 403 sem papel de administração; 409 para configuração incompatível com automação ou conexão alterada.
 

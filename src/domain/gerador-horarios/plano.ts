@@ -17,8 +17,25 @@ export interface Posicao {
 export interface Professor {
   id: number;
   nome: string;
+  email?: string;
   limiteSemanal: number | null;
   indisponiveis: Posicao[];
+}
+
+export function normalizarEmailProfessor(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+/** O vínculo conserva pontos e aliases com +. Cada endereço identifica um único professor. */
+export function emailProfessorValido(email: string): boolean {
+  if (email.length > 254) return false;
+  const [local, dominio, extra] = email.split("@");
+  if (!local || local.length > 64 || !dominio || extra !== undefined) return false;
+  return (
+    local.split(".").every((parte) => /^[a-z0-9_'+-]+$/.test(parte)) &&
+    /\.[a-z]{2,63}$/.test(dominio) &&
+    dominio.split(".").every((parte) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(parte))
+  );
 }
 
 export interface Carga {
@@ -126,7 +143,14 @@ export function problemaNoPlano(plano: PlanoSemanal): string | null {
   }
   const posicoes = new Set(posicoesDoPlano(plano).map(chave));
   const bloqueios = new Map<number, Set<string>>();
+  const emails = new Set<string>();
   for (const professor of professores) {
+    if (professor.email !== undefined) {
+      const email = normalizarEmailProfessor(professor.email);
+      if (!emailProfessorValido(email)) return `Confira o e-mail de ${professor.nome}.`;
+      if (emails.has(email)) return "Já existe um professor com esse e-mail.";
+      emails.add(email);
+    }
     const chaves = professor.indisponiveis.map(chave);
     if (repetidos(chaves) || chaves.some((item) => !posicoes.has(item))) {
       return `Confira os horários bloqueados de ${professor.nome}.`;

@@ -67,7 +67,8 @@ test.afterEach(async () => {
     await cliente.query(
       `update integracoes_planilha set ativa = false, envio_automatico = false,
          google_refresh_token = null, google_planilha_id = null, google_planilha_nome = null,
-         esquema = null, assinatura_esquema = null, esquema_em = null
+         esquema = null, assinatura_esquema = null, esquema_em = null,
+         formulario_horarios = null
        where id = 'principal'`,
     );
   });
@@ -79,6 +80,10 @@ async function abrirPlanilha(page: Page) {
   await page.goto("/");
   await aguardarHidratacao(page);
   await trocarVisao(page, "Gestão", "gestao");
+  return configurarPlanilha(page);
+}
+
+async function configurarPlanilha(page: Page) {
   await abrirConfiguracoesDaGestao(page);
   await selecionarCategoriaConfiguracoes(page, "Planilhas");
   const cartao = page.locator('[data-secao="planilha-frequencia"]');
@@ -86,6 +91,41 @@ async function abrirPlanilha(page: Page) {
   await selecionarAcaoPlanilha(cartao, "Configurar");
   return cartao;
 }
+
+test("oferece reconexão quando só a aba do formulário está vinculada", async ({ page }) => {
+  await comBanco(async (cliente) => {
+    await cliente.query(
+      `update integracoes_planilha
+       set google_planilha_id = null, google_planilha_nome = null, formulario_horarios = $1
+       where id = 'principal'`,
+      [
+        {
+          id: "planilha-respostas-e2e",
+          abaId: 0,
+          arquivo: "E2E Disponibilidade",
+          aba: "Respostas",
+        },
+      ],
+    );
+  });
+  await page.route("https://accounts.google.com/o/oauth2/v2/auth?*", (rota) =>
+    rota.fulfill({ contentType: "text/plain; charset=utf-8", body: "Autorização Google simulada" }),
+  );
+  await page.goto("/?visao=gestao");
+  await aguardarHidratacao(page);
+  const cartao = await configurarPlanilha(page);
+  await expect(cartao.getByText("Nenhuma planilha escolhida")).toBeVisible();
+  const inicio = page.waitForResponse(
+    (resposta) =>
+      resposta.url().endsWith("/api/planilha/google/iniciar") &&
+      resposta.request().method() === "POST",
+  );
+  await cartao.getByRole("button", { name: "Reconectar conta Google" }).click();
+  const resposta = await inicio;
+  expect(resposta.status()).toBe(200);
+  expect(resposta.request().postDataJSON()).toEqual({ finalidade: "FREQUENCIA", reconectar: true });
+  await expect(page.getByText("Autorização Google simulada")).toBeVisible();
+});
 
 async function prepararA(page: Page) {
   await page.goto("/");

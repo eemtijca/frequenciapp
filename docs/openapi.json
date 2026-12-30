@@ -1724,6 +1724,313 @@
         }
       }
     },
+    "/api/gerador-horarios/formulario": {
+      "get": {
+        "operationId": "consultarFormularioHorarios",
+        "summary": "Consultar a origem das disponibilidades",
+        "description": "Administração ou coordenação com acesso ao gerador. Apenas a administração recebe o indicador de conexão da conta Google da frequência.",
+        "tags": ["horarios"],
+        "responses": {
+          "200": {
+            "description": "Origem vinculada ou nula.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["origem"],
+                  "properties": {
+                    "origem": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/OrigemFormulario"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "conectado": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Erro401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erro403"
+          },
+          "503": {
+            "$ref": "#/components/responses/Erro503"
+          }
+        }
+      },
+      "post": {
+        "operationId": "listarAbasFormularioHorarios",
+        "summary": "Listar as abas da planilha de respostas",
+        "description": "Apenas administração. Consulta o arquivo escolhido no Google Picker com a conta da frequência. A planilha de respostas deve ser exclusiva do gerador.",
+        "tags": ["horarios"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["id"],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_-]{10,200}$",
+                    "description": "Identificador do arquivo selecionado no Google Picker."
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Abas disponíveis para seleção.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["abas"],
+                  "properties": {
+                    "abas": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "nome"],
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 2147483647,
+                            "description": "Identificador numérico da aba no Google Planilhas."
+                          },
+                          "nome": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Erro400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erro401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erro403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Erro409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Erro413"
+          },
+          "502": {
+            "$ref": "#/components/responses/Erro502"
+          },
+          "503": {
+            "$ref": "#/components/responses/Erro503"
+          }
+        }
+      },
+      "put": {
+        "operationId": "vincularFormularioHorarios",
+        "summary": "Vincular uma aba de respostas do Google Forms",
+        "description": "Apenas administração. Valida a coluna de e-mail e uma coluna por dia e tempo da semana, como Segunda-feira [07:20 - 08:10], antes de salvar o vínculo.",
+        "tags": ["horarios"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["id", "abaId", "semana"],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_-]{10,200}$",
+                    "description": "Identificador do arquivo selecionado no Google Picker."
+                  },
+                  "abaId": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483647,
+                    "description": "Identificador numérico da aba no Google Planilhas."
+                  },
+                  "semana": {
+                    "$ref": "#/components/schemas/SemanaFormulario"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Origem confirmada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["origem"],
+                  "properties": {
+                    "origem": {
+                      "$ref": "#/components/schemas/OrigemFormulario"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Erro400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erro401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erro403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Erro409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Erro413"
+          },
+          "502": {
+            "$ref": "#/components/responses/Erro502"
+          },
+          "503": {
+            "$ref": "#/components/responses/Erro503"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "desvincularFormularioHorarios",
+        "summary": "Desvincular a aba de respostas",
+        "description": "Apenas administração. Remove o vínculo local com a aba. O rascunho e a planilha são preservados.",
+        "tags": ["horarios"],
+        "responses": {
+          "200": {
+            "description": "Vínculo removido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["origem"],
+                  "properties": {
+                    "origem": {
+                      "type": "null"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Erro401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erro403"
+          },
+          "503": {
+            "$ref": "#/components/responses/Erro503"
+          }
+        }
+      }
+    },
+    "/api/gerador-horarios/formulario/respostas": {
+      "post": {
+        "operationId": "lerRespostasFormularioHorarios",
+        "summary": "Conferir as respostas de disponibilidade",
+        "description": "Administração ou coordenação com acesso ao gerador. Lê apenas a aba vinculada. Cada tempo exige Disponível ou Indisponível. A prévia conserva respostas repetidas para conferência. Para gravar, revisar os bloqueios e salvar o rascunho separadamente. A leitura do Google admite até 4 MiB, 200 colunas e 1.000 linhas após o cabeçalho.",
+        "tags": ["horarios"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["semana"],
+                "properties": {
+                  "semana": {
+                    "$ref": "#/components/schemas/SemanaFormulario"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Origem e respostas para comparação pelo e-mail do professor.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["origem", "respostas"],
+                  "properties": {
+                    "origem": {
+                      "$ref": "#/components/schemas/OrigemFormulario"
+                    },
+                    "respostas": {
+                      "type": "array",
+                      "maxItems": 1000,
+                      "items": {
+                        "$ref": "#/components/schemas/RespostaFormulario"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Erro400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erro401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erro403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Erro409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Erro413"
+          },
+          "502": {
+            "$ref": "#/components/responses/Erro502"
+          },
+          "503": {
+            "$ref": "#/components/responses/Erro503"
+          }
+        }
+      }
+    },
     "/api/gerador-horarios/publicar": {
       "post": {
         "operationId": "publicarPlanejamentoSemanal",
@@ -6546,7 +6853,7 @@
       "get": {
         "operationId": "concluirGoogle",
         "summary": "Concluir a conexão com o Google",
-        "description": "Retorno público do OAuth chamado pelo navegador. Confere estado e sessão, guarda o token cifrado e redireciona ao aplicativo, sem disparar escrita na planilha.",
+        "description": "Retorno público do OAuth chamado pelo navegador. Confere estado e sessão, guarda o token cifrado e redireciona ao aplicativo, sem escrever nas planilhas. A reconexão só substitui a credencial depois de confirmar o acesso aos arquivos vinculados e à aba de respostas, quando houver. A troca de conta da frequência remove o vínculo do formulário.",
         "tags": ["planilhas"],
         "security": [],
         "parameters": [
@@ -6778,7 +7085,7 @@
       "get": {
         "operationId": "obterPlanilha",
         "summary": "Consultar a configuração da planilha",
-        "description": "Apenas administração. Informa a conexão Google e o arquivo selecionado, sem credenciais.",
+        "description": "Apenas administração. Informa a conexão Google, o arquivo de frequência selecionado e se há um formulário de horários vinculado, sem credenciais.",
         "tags": ["planilhas"],
         "responses": {
           "200": {
@@ -14809,6 +15116,87 @@
           }
         }
       },
+      "SemanaFormulario": {
+        "type": "object",
+        "required": ["dias", "tempos"],
+        "properties": {
+          "dias": {
+            "$ref": "#/components/schemas/PlanoSemanal/properties/dias"
+          },
+          "tempos": {
+            "$ref": "#/components/schemas/PlanoSemanal/properties/tempos"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Dias e tempos da semana em edição para validar os títulos de coluna da aba.",
+        "example": {
+          "dias": [1],
+          "tempos": [
+            {
+              "id": 1,
+              "inicio": "07:20",
+              "fim": "08:10"
+            }
+          ]
+        }
+      },
+      "OrigemFormulario": {
+        "type": "object",
+        "required": ["arquivo", "aba"],
+        "properties": {
+          "arquivo": {
+            "type": "string",
+            "minLength": 1
+          },
+          "aba": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false,
+        "description": "Nomes registrados ao vincular a planilha e a aba de respostas.",
+        "example": {
+          "arquivo": "Disponibilidade semanal",
+          "aba": "Respostas ao formulário 1"
+        }
+      },
+      "RespostaFormulario": {
+        "type": "object",
+        "required": ["linha", "email", "indisponiveis"],
+        "properties": {
+          "linha": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 1001,
+            "description": "Número da linha na planilha, com cabeçalho na primeira linha."
+          },
+          "email": {
+            "type": ["string", "null"],
+            "format": "email",
+            "maxLength": 254,
+            "description": "Endereço normalizado ou null quando ausente ou inválido."
+          },
+          "indisponiveis": {
+            "type": ["array", "null"],
+            "description": "Lista vazia indica disponibilidade completa. Uma resposta incompleta ou inválida traz null.",
+            "maxItems": 120,
+            "items": {
+              "$ref": "#/components/schemas/PlanoSemanal/properties/professores/items/properties/indisponiveis/items"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "example": {
+          "linha": 2,
+          "email": "docente@escola.exemplo",
+          "indisponiveis": [
+            {
+              "dia": 1,
+              "tempoId": 1
+            }
+          ]
+        }
+      },
       "PlanoSemanal": {
         "type": "object",
         "required": ["dias", "tempos", "professores", "cargas", "aulas"],
@@ -14846,7 +15234,7 @@
                 "fim": {
                   "type": "string",
                   "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
-                  "example": "07:20"
+                  "example": "08:10"
                 }
               },
               "additionalProperties": false
@@ -14869,6 +15257,12 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 80
+                },
+                "email": {
+                  "type": "string",
+                  "format": "email",
+                  "maxLength": 254,
+                  "description": "Opcional e único no plano. O vínculo usa letras minúsculas, sem espaços nas extremidades. Omitir o campo se o docente não tiver endereço cadastrado."
                 },
                 "limiteSemanal": {
                   "type": ["integer", "null"],
@@ -18705,6 +19099,11 @@
             "type": "boolean",
             "example": true
           },
+          "formularioHorariosVinculado": {
+            "type": "boolean",
+            "description": "Presente apenas quando a conta Google da frequência tem uma aba de respostas vinculada ao gerador de horários.",
+            "example": true
+          },
           "googlePlanilha": {
             "oneOf": [
               {
@@ -18809,7 +19208,7 @@
           },
           "reconectar": {
             "type": "boolean",
-            "description": "Reconecta a credencial do arquivo já configurado.",
+            "description": "Renova a credencial e preserva os vínculos existentes. Para FREQUENCIA, a aba do formulário de horários permite a reconexão mesmo sem planilha de frequência selecionada.",
             "example": false
           },
           "mes": {

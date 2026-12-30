@@ -10,7 +10,9 @@ interface Arquivo {
   doc: Objeto;
   valores: Map<number, unknown[][]>;
 }
-export async function criarGoogleIndicadoresFalso() {
+export async function criarGoogleIndicadoresFalso(
+  opcoes: { antesDeResponderCriacao?: (id: string) => Promise<void> } = {},
+) {
   const arquivos = new Map<string, Arquivo>();
   const chamadas: string[] = [];
   let perderCriacao = false;
@@ -41,6 +43,7 @@ export async function criarGoogleIndicadoresFalso() {
         req.socket.destroy();
         return;
       }
+      await opcoes.antesDeResponderCriacao?.(id);
       return responder(doc);
     }
     const match = /^\/v4\/spreadsheets\/([\w-]+)(:batchUpdate)?$/.exec(caminho);

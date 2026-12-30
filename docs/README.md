@@ -32,6 +32,7 @@
 | [beneficios-frequencia.md](beneficios-frequencia.md)       | Regras de frequência mínima dos benefícios e alerta.                  |
 | [operacao.md](operacao.md)                                 | Backup, restauração e rotinas do operador.                            |
 | [Gerador de horários](operacao.md#gerador-de-horários)     | Planejamento e vigência na [ADR-110](adr/110-gerador-de-horarios.md). |
+| [Google Forms](adr/111-disponibilidade-google-forms.md)    | Coleta de disponibilidades dos professores na ADR-111.                |
 | [backup-externo.md](backup-externo.md)                     | Backup portátil de arquivos com transporte externo.                   |
 | [Contribuir](../CONTRIBUTING.md)                           | Fluxo de issues, etiquetas, commits e pull requests.                  |
 | [adr/](adr/)                                               | Decisões de arquitetura registradas.                                  |

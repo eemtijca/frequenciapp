@@ -52,6 +52,7 @@ interface IntegracaoAdmin {
   envioAutomatico: boolean;
   googleConectado: boolean;
   googlePlanilha: { id: string; nome: string | null } | null;
+  formularioHorariosVinculado?: boolean;
   esquema: {
     planilha: { nome: string; url: string; fuso: string };
     mapa: MapaAba[];
@@ -596,7 +597,8 @@ export default function IntegracaoPlanilha({
           <SeletorPlanilhaGoogle
             conectado={integracao?.googleConectado ?? false}
             planilha={integracao?.googlePlanilha ?? null}
-            mes={mesEnvio}
+            formularioHorariosVinculado={integracao?.formularioHorariosVinculado}
+            mes={conectada ? mesEnvio : undefined}
             onAtualizar={carregar}
           />
         </EtapaPlanilha>

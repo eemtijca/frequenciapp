@@ -334,3 +334,52 @@ test("um cálculo demorado conserva a revisão de origem ao sair da tela e volta
   ).toBeVisible();
   expect(await (await page.request.get(rota)).json()).toEqual(await outra.json());
 });
+
+test.describe("alteração da disponibilidade por formulário", () => {
+  test.use({ serviceWorkers: "block" });
+
+  test("pede confirmação antes de retirar uma aula fixa e permite desistir", async ({ page }) => {
+    const { revisao, plano } = await prepararDuasAulas(page);
+    const email = "docente-fixa@escola.exemplo";
+    const inicial = {
+      ...plano,
+      professores: plano.professores.map((p) => ({ ...p, email })),
+      aulas: plano.aulas.map((a) => ({ ...a, fixa: a.tempoId === 1 })),
+    };
+    const salvamento = await page.request.put(rota, { data: { revisao, plano: inicial } });
+    expect(salvamento.ok()).toBeTruthy();
+    const origem = { arquivo: "E2E Disponibilidade", aba: "Respostas" };
+    await page.route(`**${rota}/formulario`, (r) =>
+      r.fulfill({ json: { origem, conectado: true } }),
+    );
+    await page.route(`**${rota}/formulario/respostas`, (r) =>
+      r.fulfill({
+        json: {
+          origem,
+          respostas: [{ linha: 2, email, indisponiveis: [{ dia: 1, tempoId: 1 }] }],
+        },
+      }),
+    );
+    await abrir(page);
+    await page.getByRole("tab", { name: "Professores" }).click();
+    await page.getByRole("button", { name: "Importar respostas" }).click();
+    const conferir = page.getByRole("button", { name: "Conferir respostas" });
+    const aplicar = page.getByRole("button", { name: "Aplicar ao rascunho" });
+    const revisaoDaGrade = page.getByRole("alertdialog", { name: "Revisar alteração" });
+    await conferir.click();
+    await aplicar.click();
+    await expect(revisaoDaGrade).toContainText("1 aula fixa");
+    await revisaoDaGrade.getByRole("button", { name: "Cancelar" }).click();
+    const salvar = page.getByRole("button", { name: "Salvar rascunho", exact: true });
+    await expect(salvar).toHaveCount(0);
+    await conferir.click();
+    await aplicar.click();
+    await revisaoDaGrade.getByRole("button", { name: "Aplicar alteração" }).click();
+    await salvar.click();
+    await expect(salvar).toBeHidden();
+    const salvo = (await (await page.request.get(rota)).json()) as RascunhoSemanal;
+    expect(salvo.plano.aulas).toEqual(inicial.aulas.filter((a) => !a.fixa));
+    expect(salvo.plano.cargas).toEqual(inicial.cargas);
+    expect(salvo.plano.professores[0]?.indisponiveis).toEqual([{ dia: 1, tempoId: 1 }]);
+  });
+});

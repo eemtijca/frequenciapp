@@ -9,6 +9,7 @@ import Typography from "@mui/material/Typography";
 import { normalizar } from "@/domain/frequencia";
 import {
   mesmaPosicao,
+  normalizarEmailProfessor,
   totalDeAulas,
   type Posicao,
   type Professor,
@@ -30,6 +31,7 @@ import {
   TituloEtapa,
   type EditorPlano,
 } from "./elementos";
+import { ImportarRespostas } from "./importar-respostas";
 
 interface PropsEdicao extends EditorPlano {
   inicial: Professor;
@@ -38,6 +40,7 @@ interface PropsEdicao extends EditorPlano {
 
 function EditarProfessor({ inicial, onFechar, plano, onAjustar }: PropsEdicao) {
   const [nome, setNome] = useState(inicial.nome);
+  const [email, setEmail] = useState(inicial.email ?? "");
   const [limite, setLimite] = useState(inicial.limiteSemanal?.toString() ?? "");
   const [indisponiveis, setIndisponiveis] = useState(inicial.indisponiveis);
   const [erro, setErro] = useState("");
@@ -66,6 +69,7 @@ function EditarProfessor({ inicial, onFechar, plano, onAjustar }: PropsEdicao) {
     const professor = {
       id: inicial.id,
       nome: nome.trim(),
+      ...(email.trim() ? { email: normalizarEmailProfessor(email) } : {}),
       limiteSemanal: limite ? Number(limite) : null,
       indisponiveis,
     };
@@ -95,6 +99,19 @@ function EditarProfessor({ inicial, onFechar, plano, onAjustar }: PropsEdicao) {
       <Stack sx={{ gap: 2 }}>
         <Campo id="gerador-nome" rotulo="Nome do professor">
           <CampoTexto valor={nome} onValor={setNome} maxLength={80} required />
+        </Campo>
+        <Campo
+          id="gerador-email"
+          rotulo="E-mail do formulário"
+          descricao="Opcional. Use o e-mail com que o professor responde ao Google Forms."
+        >
+          <CampoTexto
+            valor={email}
+            onValor={setEmail}
+            tipo="email"
+            maxLength={254}
+            autoComplete="off"
+          />
         </Campo>
         <CampoQuantidade
           id="gerador-limite"
@@ -200,9 +217,16 @@ function EditarProfessor({ inicial, onFechar, plano, onAjustar }: PropsEdicao) {
   );
 }
 
-export function Professores({ onContinuar, ...editor }: EditorPlano & { onContinuar: () => void }) {
+interface PropsProfessores extends EditorPlano {
+  ehAdmin: boolean;
+  onContinuar: () => void;
+  onFalha: (erro: unknown) => void;
+}
+
+export function Professores({ onContinuar, ehAdmin, onFalha, ...editor }: PropsProfessores) {
   const { plano, onAjustar } = editor;
   const [edicao, setEdicao] = useState<Professor | null>(null);
+  const [importando, setImportando] = useState(false);
   const [filtro, setFiltro] = useState("");
   const professores = plano.professores
     .filter((p) => normalizar(p.nome).includes(normalizar(filtro)))
@@ -213,21 +237,32 @@ export function Professores({ onContinuar, ...editor }: EditorPlano & { onContin
         titulo="Professores"
         descricao="Cadastre cada professor uma vez, mesmo que ele dê aulas para várias turmas."
         acao={
-          <AcaoEtapa
-            disabled={plano.professores.length >= 250}
-            onClick={() =>
-              setEdicao({
-                id: proximoId(plano.professores),
-                nome: "",
-                limiteSemanal: null,
-                indisponiveis: [],
-              })
-            }
-          >
-            Adicionar professor
-          </AcaoEtapa>
+          <Stack direction={{ xs: "column", md: "row" }} sx={{ gap: 1, flexShrink: 0 }}>
+            <Botao
+              variante="contorno"
+              icone={<Simbolo nome="upload_file" tamanho={20} />}
+              aria-expanded={importando}
+              onClick={() => setImportando(!importando)}
+            >
+              Importar respostas
+            </Botao>
+            <AcaoEtapa
+              disabled={plano.professores.length >= 250}
+              onClick={() =>
+                setEdicao({
+                  id: proximoId(plano.professores),
+                  nome: "",
+                  limiteSemanal: null,
+                  indisponiveis: [],
+                })
+              }
+            >
+              Adicionar professor
+            </AcaoEtapa>
+          </Stack>
         }
       />
+      {importando && <ImportarRespostas {...editor} ehAdmin={ehAdmin} onFalha={onFalha} />}
       {plano.professores.length >= 250 && (
         <Alerta severity="warning">O planejamento chegou ao limite de 250 professores.</Alerta>
       )}

@@ -42,6 +42,20 @@ A administração acessa **Mais > Acadêmico > Gerador de horários**. No comput
 
 O planejamento usa uma semana comum. Incluir no mesmo plano todas as turmas que disputam o tempo de um professor. Compromissos fora dessas turmas precisam entrar como bloqueios.
 
+### Importar disponibilidade pelo Google Forms
+
+A escola pode recolher os bloqueios de todos os professores com um único formulário. A leitura é feita sob demanda pela [planilha de respostas](planilha.md#respostas-do-google-forms). A equipe continua definindo turmas, disciplinas, cargas e limites no gerador.
+
+1. Configurar os dias e tempos em **Semana**. Em **Professores**, preencher o **E-mail do formulário** de cada participante com o endereço da conta que usará para responder. O endereço é opcional para quem informa os horários manualmente e precisa ser único no plano.
+2. Abrir **Importar respostas > Como montar o formulário**. No Google Forms, criar um formulário com coleta de e-mails verificados e limite de uma resposta por pessoa. Evitar uma pergunta extra de e-mail. A planilha por si só não comprova a identidade do respondente.
+3. Criar uma **Grade de múltipla escolha** por dia, usando os títulos do modelo, como `Segunda-feira`. Usar **Copiar horários** para colar as linhas, como `07:20 - 08:10`. As duas colunas são `Disponível` e `Indisponível`. Exigir resposta em cada linha e deixar desligada a restrição de uma resposta por coluna. A planilha terá colunas como `Segunda-feira [07:20 - 08:10]`.
+4. Em **Respostas** do Forms, vincular uma planilha nova, exclusiva para a coleta. Restringir o acesso ao arquivo e manter o resumo de respostas privado. Publicar o formulário para os participantes e distribuir o mesmo link de resposta a todos. Orientar cada professor a marcar como indisponíveis também os tempos de deslocamento entre escolas. Dispensa-se informar o motivo.
+5. A administração conecta a conta Google em **Gestão > Configurações > Planilhas > Planilha de frequência > Configurar**. No gerador, em **Professores > Importar respostas > Escolher planilha**, selecionar o arquivo das respostas, escolher a aba e tocar em **Vincular aba**. O aplicativo confere os títulos com a semana atual. Se a semana mudar, ajustar o formulário e conferir se a aba ainda corresponde a ela.
+6. A administração ou a coordenação autorizada toca em **Conferir respostas**. Conferir os tempos a bloquear e a liberar. Para cada professor selecionado, **Aplicar ao rascunho** substitui todos os bloqueios da semana, inclusive os manuais. Uma semana toda disponível libera todos os tempos. Se a mudança retirar aulas, inclusive fixas, o gerador pede outra confirmação.
+7. Revisar a grade e usar **Recalcular** se necessário. **Salvar rascunho** compartilha os ajustes. Publicar continua sendo uma decisão separada da administração. Novas respostas só entram na próxima conferência.
+
+Respostas duplicadas, incompletas ou sem vínculo ficam fora da aplicação. A prévia também indica professores sem e-mail ou com resposta pendente. Corrigir o cadastro ou a planilha e conferir de novo. O aplicativo não escolhe entre respostas repetidas e conserva os bloqueios de quem não foi selecionado.
+
 ### Revisar e compartilhar
 
 - Alternar **Por turma** e **Por professor**. No celular, escolher o dia. Ao selecionar uma aula, é possível fixar, desafixar, mover ou retirar a aula da grade. Se a posição de destino já estiver ocupada pela turma, a troca só é aceita quando as duas aulas respeitam as restrições.

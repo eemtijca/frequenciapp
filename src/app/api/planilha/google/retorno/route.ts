@@ -55,6 +55,7 @@ export async function GET(requisicao: Request): Promise<Response> {
         where: { id },
         update: {
           googleRefreshToken: tokenCifrado,
+          formularioHorarios: Prisma.DbNull,
           atualizadoPorId: sessao.usuario.id,
           ...(anterior?.googlePlanilhaId
             ? {

@@ -15,6 +15,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 - O menu da conta ganha Tamanho do conteúdo, com quatro escalas e preferência guardada no navegador. Em Minhas turmas, o menu Aparência reúne tamanho, tema e animações.
 
 - O [Gerador de horários](docs/operacao.md#gerador-de-horários) em Mais distribui as aulas por turma e professor, respeita disponibilidades e cargas, aceita aulas fixas e exporta a grade. A administração pode liberar o rascunho à coordenação e publicar com data de início, preservando o histórico da Chamada. A decisão está na [ADR-110](docs/adr/110-gerador-de-horarios.md).
+- O gerador [importa a disponibilidade dos professores](docs/operacao.md#importar-disponibilidade-pelo-google-forms) pela planilha de um único Google Forms. A equipe confere as respostas por e-mail e escolhe quais bloqueios aplicar ao rascunho.
 
 - A administração pode escolher e ordenar até 4 botões da barra inferior móvel para cada classe da equipe (Administração, Coordenação e Secretaria) em Gestão, Configurações, Escola, Geral, seção Barra inferior. O botão Mais permanece fixo ao final, e telas diárias retiradas da barra ficam acessíveis no grupo Diário da folha Mais. A decisão está na [ADR-107](docs/adr/107-barra-inferior-configuravel.md).
 

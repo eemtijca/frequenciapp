@@ -39,7 +39,8 @@ export interface GoogleFalso {
   codigoAutorizacao(): string;
   definirFuso(valor: string): void;
   recusarAutorizacao(valor: boolean): void;
-  recusarLeituras(valor: boolean): void;
+  /** Um identificador restringe a recusa à planilha indicada. */
+  recusarLeituras(valor: boolean | string): void;
   /** Responde as leituras (GET) com este status temporário; null volta ao normal. */
   falharLeituras(status: number | null): void;
   recusarGravacoes(valor: boolean): void;
@@ -84,7 +85,7 @@ export interface GoogleFalso {
 }
 
 export async function criarGoogleFalso(
-  opcoes: { semServidor?: boolean } = {},
+  opcoes: { semServidor?: boolean; antesDeResponderFormulario?: () => Promise<void> } = {},
 ): Promise<GoogleFalso> {
   const abas: Aba[] = [];
   const chamadas: string[] = [];
@@ -94,7 +95,7 @@ export async function criarGoogleFalso(
   let proximoMetadado = 1;
   let fuso = "America/Fortaleza";
   let recusarAutorizacao = false;
-  let recusarLeituras = false;
+  let recusarLeituras: boolean | string = false;
   let falhaDeLeitura: number | null = null;
   let recusarGravacoes = false;
   let perderResposta = false;
@@ -445,7 +446,7 @@ export async function criarGoogleFalso(
     req.on("data", (pedaco: Buffer) => {
       corpo += pedaco.toString();
     });
-    req.on("end", () => {
+    req.on("end", async () => {
       const responder = (dados: unknown, status = 200) => {
         res.writeHead(status, { "Content-Type": "application/json" });
         res.end(JSON.stringify(dados));
@@ -471,11 +472,16 @@ export async function criarGoogleFalso(
           responder({ error: { message: "Credencial sintética inválida." } }, 401);
           return;
         }
-        if (recusarLeituras && req.method === "GET") {
+        const porFiltro = url.pathname.endsWith("/values:batchGetByDataFilter");
+        const leitura = req.method === "GET" || porFiltro;
+        if (
+          leitura &&
+          (recusarLeituras === true || recusarLeituras === url.pathname.split("/")[3])
+        ) {
           responder({ error: { message: "Acesso sintético ao arquivo recusado." } }, 403);
           return;
         }
-        if (falhaDeLeitura !== null && req.method === "GET") {
+        if (falhaDeLeitura !== null && leitura) {
           responder(
             { error: { message: "Falha sintética temporária do Google." } },
             falhaDeLeitura,
@@ -590,6 +596,29 @@ export async function criarGoogleFalso(
                 .map((developerMetadata) => ({ developerMetadata })),
             ),
           });
+          return;
+        }
+        if (porFiltro) {
+          chamadas.push("ler");
+          await opcoes.antesDeResponderFormulario?.();
+          const pedido = objeto(JSON.parse(corpo));
+          const render = pedido.valueRenderOption === "FORMULA" ? "formula" : "valor";
+          const valueRanges = lista(pedido.dataFilters).map((filtro) => {
+            const faixa = objeto(objeto(filtro).gridRange);
+            const item = peloId(faixa.sheetId);
+            const values = valores(
+              {
+                item,
+                linha: 0,
+                coluna: 0,
+                ateLinha: numero(faixa.endRowIndex, item.celulas.length),
+                ateColuna: numero(item.propriedades.columnCount),
+              },
+              render,
+            );
+            return { dataFilters: [filtro], valueRange: { values } };
+          });
+          responder({ spreadsheetId: url.pathname.split("/")[3], valueRanges });
           return;
         }
         if (url.pathname.endsWith("/values:batchGet")) {

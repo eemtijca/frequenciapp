@@ -12,6 +12,10 @@ export const ROTAS_DE_METRICA: readonly RotaDeMetrica[] = Object.freeze([
     rotulo: "/api/calendario-letivo/sincronizar/desbloqueio",
   },
   {
+    padrao: /^\/api\/gerador-horarios\/formulario\/respostas$/,
+    rotulo: "/api/gerador-horarios/formulario/respostas",
+  },
+  {
     padrao: /^\/api\/planilha\/fila\/agenda$/,
     rotulo: "/api/planilha/fila/agenda",
   },
@@ -126,6 +130,10 @@ export const ROTAS_DE_METRICA: readonly RotaDeMetrica[] = Object.freeze([
   {
     padrao: /^\/api\/frequencias\/seduc$/,
     rotulo: "/api/frequencias/seduc",
+  },
+  {
+    padrao: /^\/api\/gerador-horarios\/formulario$/,
+    rotulo: "/api/gerador-horarios/formulario",
   },
   {
     padrao: /^\/api\/gerador-horarios\/publicar$/,

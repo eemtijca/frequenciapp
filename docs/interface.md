@@ -16,6 +16,8 @@ Na Chamada, o Resumo da semana mantém a mesma largura e o mesmo alinhamento da 
 
 Em **Mais > Acadêmico**, o [Gerador de horários](operacao.md#gerador-de-horários) oferece as abas Semana, Professores, Cargas e Grade. A administração libera o acesso da coordenação nos recursos da escola. As edições locais participam do aviso de rascunho ao trocar de visão. A Grade apresenta a semana no computador e um dia por vez no celular. A ação **Baixar CSV** usa o mesmo diálogo de [download protegido](downloads.md).
 
+Em **Professores**, a ação [Importar respostas](operacao.md#importar-disponibilidade-pelo-google-forms) oferece o modelo do formulário para a semana atual. A administração escolhe a aba. A equipe autorizada confere os bloqueios a acrescentar e a liberar e seleciona quais respostas aplicar. Cancelar mantém o rascunho.
+
 Na consulta diária de Horários, as faixas de Intervalo e Almoço ocupam toda a largura interna do cartão, sem mudar o recuo das linhas de aula nem a ordem dos horários. Na Grade, as duas faixas de cabeçalho do resumo no período são compactas: No período agrupa F, FJ e S, que continuam disponíveis na rolagem horizontal.
 
 No cadastro de Alunos, Novo aluno ocupa toda a largura no celular, e os outros quatro comandos ficam em uma grade de duas colunas acima da busca.

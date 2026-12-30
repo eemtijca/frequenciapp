@@ -848,6 +848,8 @@ model IntegracaoPlanilha {
   googleRefreshToken String?              @map("google_refresh_token") @db.Text
   googlePlanilhaId   String?              @map("google_planilha_id") @db.VarChar(200)
   googlePlanilhaNome String?              @map("google_planilha_nome") @db.VarChar(200)
+  // Origem de leitura do Google Forms, exclusiva da conexão principal.
+  formularioHorarios Json?                @map("formulario_horarios")
   esquema            Json?
   assinaturaEsquema  String?              @map("assinatura_esquema") @db.VarChar(64)
   esquemaEm          DateTime?            @map("esquema_em") @db.Timestamptz
