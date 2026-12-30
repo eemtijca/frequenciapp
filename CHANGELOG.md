@@ -10,6 +10,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Adicionado
 
+- A atualização noturna ganha a política `automacao` (`manual`, `preparo` ou `completa`, padrão `manual` em par antigo) no `manutencao.json`, com semente `ATUALIZAR_AUTOMACAO` em `ops.env` e flag `--automacao` no instalador, inclusive com `--somente-config`. Em `preparo` e `completa`, `atualizar automatico` faz um `fetch` único com timeout após as verificações locais e de backup e prepara a candidata; em `completa` com `permitirMigracoes`, qualifica em banco descartável, grava `aguardando_aplicacao` e aplica na invocação seguinte após revalidar plano, configuração e evidência. O instalador agenda a segunda chamada cerca de 40 minutos depois e a remove fora de `completa`. A inspeção de imagem passa a ler o JSON bruto e tolera `Config` e `Labels` ausentes, corrigindo o ensaio da imagem PostgreSQL 17 fixada. A decisão está na [ADR-112](docs/adr/112-automacao-da-atualizacao-noturna.md).
+
 - A folha de frequência do modo Mês segue o modelo mensal da escola, só com os dias de chamada, e pode ser baixada de uma turma ou de todas, em um ZIP. Inclui quem foi desativado depois de estar em alguma chamada do mês, avisa dia letivo sem chamada e pede confirmação para mês aberto. A decisão está na [ADR-109](docs/adr/109-folha-mensal-sob-demanda.md).
 
 - O menu da conta ganha Tamanho do conteúdo, com quatro escalas e preferência guardada no navegador. Em Minhas turmas, o menu Aparência reúne tamanho, tema e animações.
