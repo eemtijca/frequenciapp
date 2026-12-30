@@ -514,13 +514,17 @@ func (e *executorAtualizacaoFalso) executarImagemInspectFalsa(c Comando) error {
 		escreverErro(c, "Error response from daemon: No such image: "+referencia)
 		return errors.New("exit status 1")
 	}
-	labels := map[string]string{}
-	if imagem.revisao != "" {
-		labels[rotuloRevisaoImagem] = imagem.revisao
+	item := map[string]any{
+		"Id":          imagem.id,
+		"RepoDigests": imagem.repoDigests,
 	}
-	labelsJSON, _ := json.Marshal(labels)
-	digestsJSON, _ := json.Marshal(imagem.repoDigests)
-	return escreverSaida(c, imagem.id+"\n"+string(labelsJSON)+"\n"+string(digestsJSON)+"\n")
+	if imagem.revisao != "" {
+		item["Config"] = map[string]any{
+			"Labels": map[string]string{rotuloRevisaoImagem: imagem.revisao},
+		}
+	}
+	dados, _ := json.Marshal([]map[string]any{item})
+	return escreverSaida(c, string(dados)+"\n")
 }
 
 func (e *executorAtualizacaoFalso) executarDigestFalso(c Comando) error {

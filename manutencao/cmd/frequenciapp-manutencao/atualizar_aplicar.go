@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	formatoInspectContainerDetalhado = "{{.Id}}\n{{.Image}}\n{{.Config.Image}}\n{{.State.Running}}\n{{json .Config.Labels}}\n{{json .Config.Env}}\n{{.State.StartedAt}}\n{{if .State.Health}}{{.State.Health.Status}}{{else}}sem-healthcheck{{end}}"
+	formatoInspectContainerDetalhado = "{{.Id}}\n{{.Image}}\n{{.Config.Image}}\n{{.State.Running}}\n{{if .Config}}{{if .Config.Labels}}{{json .Config.Labels}}{{else}}null{{end}}{{else}}null{{end}}\n{{if .Config}}{{if .Config.Env}}{{json .Config.Env}}{{else}}null{{end}}{{else}}null{{end}}\n{{.State.StartedAt}}\n{{if .State.Health}}{{.State.Health.Status}}{{else}}sem-healthcheck{{end}}"
 	formatoInspectTarefaMigracao     = "{{.Id}}\n{{.Image}}\n{{.State.Status}}\n{{.State.ExitCode}}\n{{.State.StartedAt}}\n{{.HostConfig.RestartPolicy.Name}}\n{{.Config.Image}}"
 	formatoRedesContainer            = "{{range $nome, $_ := .NetworkSettings.Networks}}{{$nome}}\n{{end}}"
 	tempoEsperaMigrador              = 300 * time.Millisecond

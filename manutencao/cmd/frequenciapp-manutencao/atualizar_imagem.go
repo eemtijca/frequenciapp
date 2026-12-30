@@ -24,8 +24,7 @@ const (
 	rotuloRevisaoImagem        = "org.opencontainers.image.revision"
 	rotuloProjetoCompose       = "com.docker.compose.project"
 	rotuloServicoCompose       = "com.docker.compose.service"
-	formatoInspectContainerApp = "{{.Id}}\n{{.Image}}\n{{.Config.Image}}\n{{.State.Running}}\n{{json .Config.Labels}}\n{{json .Config.Env}}"
-	formatoInspectImagem       = "{{.Id}}\n{{json .Config.Labels}}\n{{json .RepoDigests}}"
+	formatoInspectContainerApp = "{{.Id}}\n{{.Image}}\n{{.Config.Image}}\n{{.State.Running}}\n{{if .Config}}{{if .Config.Labels}}{{json .Config.Labels}}{{else}}null{{end}}{{else}}null{{end}}\n{{if .Config}}{{if .Config.Env}}{{json .Config.Env}}{{else}}null{{end}}{{else}}null{{end}}"
 )
 
 var regexDigestImagem = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
@@ -294,11 +293,21 @@ func textoLinhas(saida string) []string {
 	return strings.Split(saida, "\n")
 }
 
+type inspecaoImagemDocker struct {
+	ID          string                 `json:"Id"`
+	Config      *estruturaConfigImagem `json:"Config"`
+	RepoDigests []string               `json:"RepoDigests"`
+}
+
+type estruturaConfigImagem struct {
+	Labels map[string]string `json:"Labels"`
+}
+
 func (c *config) inspecionarImagem(ctx context.Context, ex Executor, referencia string) (*infoImagem, bool, error) {
 	var saida, stderr bytes.Buffer
 	err := ex.Executar(ctx, Comando{
 		Nome:        "docker",
-		Args:        []string{"image", "inspect", "--format", formatoInspectImagem, referencia},
+		Args:        []string{"image", "inspect", referencia},
 		Dir:         c.DiretorioCompose,
 		Env:         ambienteCompose(),
 		Stdout:      &saida,
@@ -315,23 +324,31 @@ func (c *config) inspecionarImagem(ctx context.Context, ex Executor, referencia 
 		}
 		return nil, false, classificarErroImagem(err, stderr.String(), "Não foi possível inspecionar a imagem no daemon.")
 	}
-	linhas := textoLinhas(saida.String())
-	if len(linhas) == 0 {
+	dados := bytes.TrimSpace(saida.Bytes())
+	if len(dados) == 0 {
 		return nil, false, nil
 	}
-	if len(linhas) != 3 {
+	var lista []inspecaoImagemDocker
+	if err := json.Unmarshal(dados, &lista); err != nil {
 		return nil, false, novaFalha(codigoOperacional, "falha_imagem", "A inspeção da imagem devolveu um formato inesperado.")
 	}
-	id := strings.TrimSpace(linhas[0])
+	if len(lista) == 0 {
+		return nil, false, nil
+	}
+	if len(lista) != 1 {
+		return nil, false, novaFalha(codigoOperacional, "falha_imagem", "A inspeção da imagem devolveu um formato inesperado.")
+	}
+	item := lista[0]
+	id := strings.TrimSpace(item.ID)
 	if !regexDigestImagem.MatchString(id) {
 		return nil, false, novaFalha(codigoOperacional, "falha_imagem", "O identificador da imagem inspecionada é inválido.")
 	}
-	info := &infoImagem{ID: id}
-	if err := json.Unmarshal([]byte(linhas[1]), &info.Labels); err != nil && strings.TrimSpace(linhas[1]) != "null" {
-		return nil, false, novaFalha(codigoOperacional, "falha_imagem", "Os rótulos da imagem inspecionada são inválidos.")
+	info := &infoImagem{ID: id, Labels: map[string]string{}, RepoDigests: []string{}}
+	if item.Config != nil && item.Config.Labels != nil {
+		info.Labels = item.Config.Labels
 	}
-	if err := json.Unmarshal([]byte(linhas[2]), &info.RepoDigests); err != nil && strings.TrimSpace(linhas[2]) != "null" {
-		return nil, false, novaFalha(codigoOperacional, "falha_imagem", "Os resumos da imagem inspecionada são inválidos.")
+	if item.RepoDigests != nil {
+		info.RepoDigests = item.RepoDigests
 	}
 	info.Revisao = info.Labels[rotuloRevisaoImagem]
 	return info, true, nil
