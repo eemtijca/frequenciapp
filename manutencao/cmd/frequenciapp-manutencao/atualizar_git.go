@@ -13,7 +13,10 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
+
+const tempoLimiteFetchAtualizacao = 10 * time.Minute
 
 type alvoRevisao struct {
 	Canal      string
@@ -392,13 +395,15 @@ func resolverRevisaoAlvo(ctx context.Context, cfg *config) (*alvoRevisao, error)
 	return nil, falhaComDica(codigoOperacional, "sem_release", "Nenhuma tag estável disponível pertence à branch principal.", "Verifique as tags publicadas ou use o canal main de forma explícita.")
 }
 
-func prepararFetchReferencias(ctx context.Context, cfg *config) (string, error) {
+func executarFetchReferencias(ctx context.Context, cfg *config) (string, error) {
 	remoto, ramo, err := dividirReferenciaMain(cfg.Atualizacao.ReferenciaMain)
 	if err != nil {
 		return "", err
 	}
 	diretorio := cfg.DiretorioCompose
-	raso, err := repositorioRaso(ctx, diretorio)
+	ctxFetch, cancelar := context.WithTimeout(ctx, tempoLimiteFetchAtualizacao)
+	defer cancelar()
+	raso, err := repositorioRaso(ctxFetch, diretorio)
 	if err != nil {
 		return "", err
 	}
@@ -407,7 +412,7 @@ func prepararFetchReferencias(ctx context.Context, cfg *config) (string, error) 
 		argumentos = append(argumentos, "--unshallow")
 	}
 	argumentos = append(argumentos, remoto, "+refs/heads/"+ramo+":refs/remotes/"+remoto+"/"+ramo)
-	_, err = exigirGitEscrita(ctx, diretorio, "falha_git", argumentos...)
+	_, err = exigirGitEscrita(ctxFetch, diretorio, "falha_git", argumentos...)
 	if err != nil {
 		return "", err
 	}
@@ -416,6 +421,10 @@ func prepararFetchReferencias(ctx context.Context, cfg *config) (string, error) 
 		return "", falhaComDica(codigoOperacional, "falha_git", "Não foi possível resolver a branch principal depois do fetch.", "Confira a referência remota e os objetos do repositório.")
 	}
 	return revisao, nil
+}
+
+func prepararFetchReferencias(ctx context.Context, cfg *config) (string, error) {
+	return executarFetchReferencias(ctx, cfg)
 }
 
 type migracaoEvidencia struct {

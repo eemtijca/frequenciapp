@@ -90,6 +90,7 @@ type evidenciaQualificacao struct {
 	Executor            string              `json:"executor"`
 	CriadoEm            string              `json:"criadoEm"`
 	Motivo              string              `json:"motivo,omitempty"`
+	ConfiguracaoSha256  string              `json:"configuracaoSha256,omitempty"`
 }
 
 type contextoAtualizacao struct {
@@ -105,7 +106,15 @@ type contextoAtualizacao struct {
 	qualificacao         qualificacaoPlano
 	evidencia            *evidenciaQualificacao
 	caminhoEvidencia     string
+	ignorarEvidencia     bool
 	plano                planoAtualizacao
+}
+
+type estadoLocalAtualizacao struct {
+	atual                estadoAtual
+	ledgerVivo           []ledgerEntrada
+	ledgerVivoCompativel bool
+	ledgerFingerprint    string
 }
 
 func caminhoPreparado(cfg *config) string {
@@ -279,6 +288,14 @@ func ledgerCompativelComBase(ledger []ledgerEntrada, esperadas []migracaoEvidenc
 
 func avaliarQualificacao(cfg *config, ctx *contextoAtualizacao) error {
 	qualificacao := qualificacaoPlano{Exigida: len(ctx.migracoes) > 0 || !ctx.migracoesConhecidas, Estado: "ausente"}
+	if ctx.ignorarEvidencia {
+		if ctx.migracoesConhecidas && len(ctx.migracoes) == 0 {
+			qualificacao = qualificacaoPlano{Exigida: false, Estado: "nao_exigida"}
+		}
+		ctx.qualificacao = qualificacao
+		ctx.evidencia = nil
+		return nil
+	}
 	if ctx.migracoesConhecidas && len(ctx.migracoes) == 0 {
 		qualificacao = qualificacaoPlano{Exigida: false, Estado: "nao_exigida"}
 		ctx.qualificacao = qualificacao
@@ -317,7 +334,8 @@ func avaliarQualificacao(cfg *config, ctx *contextoAtualizacao) error {
 		evidencia.IdentidadeCandidata == identidade &&
 		mesmaMigracao(evidencia.Migracoes, ctx.migracoes) &&
 		validarSha256(evidencia.HashLog) && evidencia.Executor != "" &&
-		evidencia.LedgerFingerprint != ""
+		evidencia.LedgerFingerprint != "" &&
+		(evidencia.ConfiguracaoSha256 == "" || evidencia.ConfiguracaoSha256 == hashConfiguracaoAtualizacao(cfg))
 	if _, err := time.Parse(time.RFC3339, evidencia.CriadoEm); err != nil {
 		validar = false
 	}
@@ -338,7 +356,7 @@ func avaliarQualificacao(cfg *config, ctx *contextoAtualizacao) error {
 	return nil
 }
 
-func descobrirContextoAtualizacao(ctx context.Context, ex Executor, cfg *config) (*contextoAtualizacao, error) {
+func descobrirEstadoLocalAtualizacao(ctx context.Context, ex Executor, cfg *config) (*estadoLocalAtualizacao, error) {
 	if pendencia := verificarPendencia(cfg); pendencia != nil {
 		return nil, pendencia
 	}
@@ -349,15 +367,29 @@ func descobrirContextoAtualizacao(ctx context.Context, ex Executor, cfg *config)
 	if err != nil {
 		return nil, err
 	}
+	ledgerVivo, fingerprint, err := cfg.consultarLedgerVivo(ctx, ex)
+	if err != nil {
+		return nil, err
+	}
+	esperadasBase, erroBase := migracoesDaRevisao(ctx, cfg.DiretorioCompose, atual.Revisao)
+	return &estadoLocalAtualizacao{
+		atual:                *atual,
+		ledgerVivo:           ledgerVivo,
+		ledgerVivoCompativel: erroBase == nil && ledgerCompativelComBase(ledgerVivo, esperadasBase),
+		ledgerFingerprint:    fingerprint,
+	}, nil
+}
+
+func resolverAlvoAtualizacao(ctx context.Context, ex Executor, cfg *config) (alvoAtualizacao, error) {
 	alvoRevisao, err := resolverRevisaoAlvo(ctx, cfg)
 	if err != nil {
-		return nil, err
+		return alvoAtualizacao{}, err
 	}
-	alvo, err := resolverAlvoImagens(ctx, ex, cfg, alvoRevisao)
-	if err != nil {
-		return nil, err
-	}
-	contexto := &contextoAtualizacao{cfg: cfg, atual: *atual, alvo: alvo}
+	return resolverAlvoImagens(ctx, ex, cfg, alvoRevisao)
+}
+
+func montarContextoAtualizacao(ctx context.Context, ex Executor, cfg *config, local *estadoLocalAtualizacao, alvo alvoAtualizacao, ignorarEvidencia bool) (*contextoAtualizacao, error) {
+	contexto := &contextoAtualizacao{cfg: cfg, atual: local.atual, alvo: alvo, ignorarEvidencia: ignorarEvidencia}
 	preparado := lerCandidatoPreparado(cfg)
 	if preparadoCompativelComAlvo(preparado, alvo) {
 		appOK, err := cfg.inspecionarPreparada(ctx, ex, preparado.Imagem)
@@ -376,20 +408,15 @@ func descobrirContextoAtualizacao(ctx context.Context, ex Executor, cfg *config)
 			contexto.alvo.ImagemBackup.Preparada = true
 		}
 	}
-	migracoes, conhecidas, err := migracoesEntre(ctx, cfg.DiretorioCompose, atual.Revisao, alvo.Revisao)
+	migracoes, conhecidas, err := migracoesEntre(ctx, cfg.DiretorioCompose, local.atual.Revisao, alvo.Revisao)
 	if err != nil {
 		return nil, err
 	}
 	contexto.migracoes = migracoes
 	contexto.migracoesConhecidas = conhecidas
-	ledgerVivo, fingerprint, err := cfg.consultarLedgerVivo(ctx, ex)
-	if err != nil {
-		return nil, err
-	}
-	contexto.ledgerVivo = ledgerVivo
-	contexto.ledgerFingerprint = fingerprint
-	esperadasBase, erroBase := migracoesDaRevisao(ctx, cfg.DiretorioCompose, atual.Revisao)
-	contexto.ledgerVivoCompativel = erroBase == nil && ledgerCompativelComBase(ledgerVivo, esperadasBase)
+	contexto.ledgerVivo = local.ledgerVivo
+	contexto.ledgerFingerprint = local.ledgerFingerprint
+	contexto.ledgerVivoCompativel = local.ledgerVivoCompativel
 	if err := avaliarQualificacao(cfg, contexto); err != nil {
 		return nil, err
 	}
@@ -399,7 +426,7 @@ func descobrirContextoAtualizacao(ctx context.Context, ex Executor, cfg *config)
 	servicoApp := cfg.servicoAppLauncher()
 	plano := planoAtualizacao{
 		Canal:                        alvo.Canal,
-		Atual:                        *atual,
+		Atual:                        local.atual,
 		Alvo:                         contexto.alvo,
 		MigracoesNovas:               nomesMigracoes(migracoes),
 		MigracoesDesconhecidas:       !conhecidas,
@@ -408,9 +435,9 @@ func descobrirContextoAtualizacao(ctx context.Context, ex Executor, cfg *config)
 		EstadoBloqueado:              false,
 		MigracaoNaPartidaPersistente: valorOuVazio(cfg, servicoApp, "MIGRAR_NA_PARTIDA"),
 		DestinoMigracaoConferido:     cfg.destinoMigracaoConferido(),
-		LedgerFingerprint:            fingerprint,
+		LedgerFingerprint:            local.ledgerFingerprint,
 		LedgerVivoCompativel:         contexto.ledgerVivoCompativel,
-		SemMudanca:                   atual.Revisao == alvo.Revisao,
+		SemMudanca:                   local.atual.Revisao == alvo.Revisao,
 		Impedimentos:                 []string{},
 	}
 	worker, err := cfg.workerEsperado(ctx, ex)
@@ -436,6 +463,18 @@ func descobrirContextoAtualizacao(ctx context.Context, ex Executor, cfg *config)
 	}
 	contexto.plano = plano
 	return contexto, nil
+}
+
+func descobrirContextoAtualizacao(ctx context.Context, ex Executor, cfg *config) (*contextoAtualizacao, error) {
+	local, err := descobrirEstadoLocalAtualizacao(ctx, ex, cfg)
+	if err != nil {
+		return nil, err
+	}
+	alvo, err := resolverAlvoAtualizacao(ctx, ex, cfg)
+	if err != nil {
+		return nil, err
+	}
+	return montarContextoAtualizacao(ctx, ex, cfg, local, alvo, false)
 }
 
 func nomesMigracoes(migracoes []migracaoEvidencia) []string {
