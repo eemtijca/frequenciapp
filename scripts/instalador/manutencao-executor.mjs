@@ -58,8 +58,11 @@ const CHAVES_ATUALIZACAO = [
   "release",
   "referenciaMain",
   "permitirMigracoes",
+  "automacao",
   "imagem",
 ];
+
+export const MODOS_AUTOMACAO = ["manual", "preparo", "completa"];
 
 const PADROES_CAMPOS = new Map([
   ["criptografia", "gpg"],
@@ -109,6 +112,17 @@ function erroExecutor(mensagem, dica, opcoes = {}) {
     documentacao: "docs/instalador.md#executor",
     ...opcoes,
   });
+}
+
+export function validarModoAutomacao(valor, origem = "A automação da atualização") {
+  const texto = typeof valor === "string" ? valor.trim() : "";
+  if (!MODOS_AUTOMACAO.includes(texto)) {
+    throw erroExecutor(
+      `${origem} precisa ser manual, preparo ou completa.`,
+      "Corrija a política de automação antes de repetir.",
+    );
+  }
+  return texto;
 }
 
 function lstatSeguro(caminho, rotulo, opcoes) {
@@ -412,6 +426,9 @@ function lerAmbientesInstalacao(ctx, textos = {}) {
         );
       }
     }
+  }
+  if (ops.has("ATUALIZAR_AUTOMACAO")) {
+    validarModoAutomacao(ops.get("ATUALIZAR_AUTOMACAO"), "ATUALIZAR_AUTOMACAO em ops.env");
   }
   let migracoesAuto;
   try {
@@ -847,6 +864,23 @@ function montarAtualizacao(ctx, fontes, base) {
     permitirMigracoes = permitir && aprovar;
   }
 
+  let automacao;
+  if (campoExplicitado(ctx, "automacao")) {
+    automacao = validarModoAutomacao(valorConfiguracao(ctx, "automacao", ""), "--automacao");
+  } else if (Object.hasOwn(baseAtualizacao, "automacao")) {
+    automacao = validarModoAutomacao(
+      baseAtualizacao.automacao,
+      "atualizacao.automacao do par ativo",
+    );
+  } else if (ambienteOps.has("ATUALIZAR_AUTOMACAO")) {
+    automacao = validarModoAutomacao(
+      ambienteOps.get("ATUALIZAR_AUTOMACAO"),
+      "ATUALIZAR_AUTOMACAO em ops.env",
+    );
+  } else {
+    automacao = "manual";
+  }
+
   let imagem = "";
   if (campoExplicitado(ctx, "imagem")) {
     imagem = limparImagem(valorConfiguracao(ctx, "imagem", ""));
@@ -870,6 +904,7 @@ function montarAtualizacao(ctx, fontes, base) {
     release,
     referenciaMain,
     permitirMigracoes,
+    automacao,
     imagem,
   };
 }
@@ -1529,11 +1564,19 @@ export function validarConfiguracaoManutencao(config) {
       "Revise as respostas de atualização.",
     );
   }
-  if (Object.keys(atualizacao).sort().join(",") !== [...CHAVES_ATUALIZACAO].sort().join(",")) {
+  const chavesAtualizacao = Object.keys(atualizacao).sort().join(",");
+  const chavesNovas = [...CHAVES_ATUALIZACAO].sort().join(",");
+  const chavesLegadas = CHAVES_ATUALIZACAO.filter((chave) => chave !== "automacao")
+    .sort()
+    .join(",");
+  if (chavesAtualizacao !== chavesNovas && chavesAtualizacao !== chavesLegadas) {
     throw erroExecutor(
       "O bloco de atualização gerado tem chaves divergentes.",
       "Revise o gerador de configuração.",
     );
+  }
+  if (Object.hasOwn(atualizacao, "automacao")) {
+    validarModoAutomacao(atualizacao.automacao, "atualizacao.automacao");
   }
   if (
     typeof atualizacao.habilitada !== "boolean" ||

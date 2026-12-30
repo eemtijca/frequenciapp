@@ -18,6 +18,7 @@ import {
   lerAmbienteInstalacao,
   lerParAtivo,
   montarConfiguracaoManutencao,
+  validarConfiguracaoManutencao,
 } from "../../scripts/instalador/manutencao-executor.mjs";
 import { caminhosOperacao } from "../../scripts/instalador/passos/contexto.mjs";
 import { gravarArquivoAtomico } from "../../scripts/instalador/estado.mjs";
@@ -1416,6 +1417,7 @@ describe("configuração pt-BR do executor", () => {
       release: "v1.2.3",
       referenciaMain: "origin/producao",
       permitirMigracoes: true,
+      automacao: "manual",
       imagem: "ghcr.io/escola/app",
     });
   });
@@ -4172,5 +4174,55 @@ describe("contrato JSON e ajuda do executor", () => {
     assert.equal(resultado.detalhes.somenteConfig, true);
     assert.equal(resultado.detalhes.cronIntacto, true);
     assert.equal(config.esquema, 1);
+  });
+});
+
+describe("política de automação no par do executor", () => {
+  it("lê ATUALIZAR_AUTOMACAO, aplica precedência e valida valores", () => {
+    const { raiz, caminhos } = prepararRaiz({
+      ops: ["ATUALIZAR_AUTOMACAO=preparo"],
+    });
+    const baseCtx = () => opcoesContextoConfiguracao(raiz, caminhos);
+    const doAmbiente = montarConfiguracaoManutencao(baseCtx(), { base: null });
+    assert.equal(doAmbiente.atualizacao.automacao, "preparo");
+
+    const base = { atualizacao: { ...doAmbiente.atualizacao, automacao: "completa" } };
+    const doPar = montarConfiguracaoManutencao(baseCtx(), { base });
+    assert.equal(doPar.atualizacao.automacao, "completa");
+
+    const ctx = baseCtx();
+    ctx.configuracao = { ...ctx.configuracao, automacao: "manual" };
+    ctx.definidos = new Set(["automacao"]);
+    const explicito = montarConfiguracaoManutencao(ctx, { base });
+    assert.equal(explicito.atualizacao.automacao, "manual");
+
+    const invalido = prepararRaiz({ ops: ["ATUALIZAR_AUTOMACAO=automatica"] });
+    assert.throws(
+      () =>
+        montarConfiguracaoManutencao(opcoesContextoConfiguracao(invalido.raiz, invalido.caminhos), {
+          base: null,
+        }),
+      /ATUALIZAR_AUTOMACAO em ops\.env precisa ser manual, preparo ou completa/,
+    );
+    assert.throws(
+      () =>
+        montarConfiguracaoManutencao(baseCtx(), {
+          base: { atualizacao: { ...base.atualizacao, automacao: "outro" } },
+        }),
+      /atualizacao\.automacao do par ativo precisa ser manual, preparo ou completa/,
+    );
+  });
+
+  it("mantém par legado sem automacao válido como manual", () => {
+    const { raiz, caminhos } = prepararRaiz({ ops: [] });
+    const ctx = opcoesContextoConfiguracao(raiz, caminhos);
+    const config = montarConfiguracaoManutencao(ctx, { base: null });
+    assert.equal(config.atualizacao.automacao, "manual");
+    const legado = structuredClone(config);
+    delete legado.atualizacao.automacao;
+    assert.doesNotThrow(() => validarConfiguracaoManutencao(legado));
+    const invalido = structuredClone(config);
+    invalido.atualizacao.automacao = "invalida";
+    assert.throws(() => validarConfiguracaoManutencao(invalido), /manual, preparo ou completa/);
   });
 });
