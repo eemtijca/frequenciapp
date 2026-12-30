@@ -24,6 +24,7 @@
     "release": "ultima",
     "referenciaMain": "origin/main",
     "permitirMigracoes": false,
+    "automacao": "manual",
     "imagem": "ghcr.io/eemtijca/frequenciapp"
   }
 }
