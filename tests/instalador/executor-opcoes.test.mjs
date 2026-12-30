@@ -459,4 +459,7 @@ it("aceita --automacao fechada, recusa valor inválido e sobrepõe o arquivo", (
   assert.equal(publicada.codigo, 0, publicada.stderr || publicada.stdout);
   const par = JSON.parse(fs.readFileSync(path.join(atual, "manutencao.json"), "utf8"));
   assert.equal(par.atualizacao.automacao, "preparo");
+  assert.ok(
+    JSON.parse(publicada.stdout).avisos.some((aviso) => aviso.codigo === "A_AGENDA_AUTOMACAO"),
+  );
 });

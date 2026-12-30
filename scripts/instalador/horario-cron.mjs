@@ -50,3 +50,19 @@ export function normalizarHorarioCron(valor) {
   }
   return campos.join(" ");
 }
+
+export function deslocarHorarioCron(valor, minutos) {
+  const normalizado = normalizarHorarioCron(valor);
+  if (!normalizado || !Number.isInteger(minutos) || minutos < 0) return null;
+  const campos = normalizado.split(" ");
+  if (!/^\d+$/.test(campos[0]) || !/^\d+$/.test(campos[1])) return null;
+  const total = Number(campos[1]) * 60 + Number(campos[0]) + minutos;
+  if (total < 0) return null;
+  const diaAvancou = total >= 1440;
+  if (diaAvancou && (campos[2] !== "*" || campos[3] !== "*" || campos[4] !== "*")) return null;
+  if (total >= 2880) return null;
+  const novoMinuto = total % 60;
+  const novaHora = Math.floor(total / 60) % 24;
+  const resultado = `${novoMinuto} ${novaHora} ${campos[2]} ${campos[3]} ${campos[4]}`;
+  return normalizarHorarioCron(resultado) === resultado ? resultado : null;
+}

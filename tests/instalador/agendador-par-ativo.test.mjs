@@ -114,6 +114,7 @@ function criarParAtivo(
     adocao,
     projeto = adocao?.projeto ?? "frequenciapp-teste",
     prepararAmbiente = true,
+    automacao,
   } = {},
 ) {
   const caminhos = caminhosExecutor(raiz, adocao);
@@ -175,6 +176,7 @@ function criarParAtivo(
         release: "ultima",
         referenciaMain: "origin/main",
         permitirMigracoes: false,
+        ...(automacao === undefined ? {} : { automacao }),
         imagem: "exemplo/frequenciapp",
       },
     })}\n`,
@@ -1855,4 +1857,75 @@ describe("agendador com estágio final", () => {
       t.mock.restoreAll();
     }
   });
+});
+
+it("agenda a segunda chamada somente no modo completa e remove ao voltar", () => {
+  const { raiz } = prepararRaiz();
+  const parCompleta = criarParAtivo(raiz, {
+    subcomandos: ["atualizar automatico"],
+    automacao: "completa",
+  });
+  const { ctx } = criarCtx(raiz, { par: parCompleta, estagioCron: "final" });
+  assert.equal(agendador.executar(ctx).estado, "concluida");
+  const cronCompleto = lerCron(raiz);
+  const linhasCompletas = cronCompleto
+    .split("\n")
+    .filter((linha) => /atualizar automatico/.test(linha));
+  assert.equal(linhasCompletas.length, 2);
+  assert.match(linhasCompletas[0], /^30 4 \* \* \* root umask 077 && ".*" atualizar automatico >>/);
+  assert.match(linhasCompletas[1], /^10 5 \* \* \* root umask 077 && ".*" atualizar automatico >>/);
+
+  fs.unlinkSync(caminhosExecutor(raiz).atual);
+  const parManual = criarParAtivo(raiz, {
+    subcomandos: ["atualizar automatico"],
+    automacao: "manual",
+    prepararAmbiente: false,
+  });
+  const { ctx: ctxManual } = criarCtx(raiz, { par: parManual, estagioCron: "final" });
+  assert.equal(agendador.executar(ctxManual).estado, "concluida");
+  const linhasManuais = lerCron(raiz)
+    .split("\n")
+    .filter((linha) => /atualizar automatico/.test(linha));
+  assert.equal(linhasManuais.length, 1);
+  assert.match(linhasManuais[0], /^30 4 \* \* \* root umask 077/);
+});
+
+it("recusa horário não representável no modo completa antes de gravar o cron", () => {
+  const { raiz, caminhos } = prepararRaiz();
+  const par = criarParAtivo(raiz, {
+    subcomandos: ["atualizar automatico"],
+    automacao: "completa",
+  });
+  fs.appendFileSync(caminhos.opsEnv, "ATUALIZAR_HORARIO='*/15 * * * *'\n");
+  const { ctx } = criarCtx(raiz, { par, estagioCron: "final" });
+  assert.throws(() => agendador.executar(ctx), /modo completa exige um ATUALIZAR_HORARIO diário/);
+  assert.equal(fs.existsSync(caminhos.cronFrequenciapp), false);
+});
+
+it("preserva ATUALIZAR_AUTOMACAO em ops.env e grava a semente manual", () => {
+  const { raiz } = prepararRaiz();
+  const { ctx } = criarCtx(raiz, {
+    configuracao: configuracaoRetomada({ estagioCron: "final", pularContas: true }),
+  });
+  ctx.segredos = [];
+  ctx.definidos = new Set();
+  ambiente.executar(ctx);
+  assert.match(fs.readFileSync(ctx.caminhos.opsEnv, "utf8"), /^ATUALIZAR_AUTOMACAO=manual$/m);
+  const texto = fs
+    .readFileSync(ctx.caminhos.opsEnv, "utf8")
+    .replace(/^ATUALIZAR_AUTOMACAO=.*$/m, "ATUALIZAR_AUTOMACAO=preparo");
+  fs.writeFileSync(ctx.caminhos.opsEnv, texto, { mode: 0o600 });
+  ctx.definidos = new Set();
+  ctx.configuracao = { ...ctx.configuracao, automacao: "manual" };
+  ambiente.executar(ctx);
+  assert.match(fs.readFileSync(ctx.caminhos.opsEnv, "utf8"), /^ATUALIZAR_AUTOMACAO=preparo$/m);
+  fs.writeFileSync(
+    ctx.caminhos.opsEnv,
+    texto.replace("ATUALIZAR_AUTOMACAO=preparo", "ATUALIZAR_AUTOMACAO=invalido"),
+    { mode: 0o600 },
+  );
+  assert.throws(
+    () => ambiente.executar(ctx),
+    /ATUALIZAR_AUTOMACAO em ops\.env precisa ser manual, preparo ou completa/,
+  );
 });
