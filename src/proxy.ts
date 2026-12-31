@@ -5,6 +5,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { criarPoliticaDeSeguranca } from "@/infra/csp";
+import { normalizarIdRequisicao } from "@/infra/id-requisicao";
 import { metodoDeMetrica, rotaDeMetrica } from "@/infra/metricas-rota";
 
 function hostProprio(req: NextRequest): string {
@@ -38,16 +39,26 @@ function negarCsrf(req: NextRequest): boolean {
 }
 
 export function proxy(request: NextRequest) {
+  // A borda gera o ID e sobrescreve o valor do cliente. O formato é validado
+  // novamente para que um cabeçalho forjado não chegue ao contexto da rota.
+  const requestId = normalizarIdRequisicao(request.headers.get("x-request-id"));
   if (negarCsrf(request)) {
     if (request.nextUrl.pathname.startsWith("/api/")) {
       return NextResponse.json(
         { error: "Origem não confiável." },
-        { status: 403, headers: { "Cache-Control": "no-store" } },
+        {
+          status: 403,
+          headers: { "Cache-Control": "no-store", "X-Request-ID": requestId },
+        },
       );
     }
     return new NextResponse("Origem não confiável.", {
       status: 403,
-      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Request-ID": requestId,
+      },
     });
   }
 
@@ -72,11 +83,13 @@ export function proxy(request: NextRequest) {
   // O set sobrescreve qualquer valor enviado pelo cliente.
   cabecalhosRequisicao.set("x-frequenciapp-rota", rotaDeMetrica(request.nextUrl.pathname));
   cabecalhosRequisicao.set("x-frequenciapp-metodo", metodoDeMetrica(request.method));
+  cabecalhosRequisicao.set("x-request-id", requestId);
   // O Next extrai o nonce do CSP da requisição para os próprios scripts.
   cabecalhosRequisicao.set("Content-Security-Policy", csp);
 
   const resposta = NextResponse.next({ request: { headers: cabecalhosRequisicao } });
   resposta.headers.set("Content-Security-Policy", csp);
+  resposta.headers.set("X-Request-ID", requestId);
   return resposta;
 }
 

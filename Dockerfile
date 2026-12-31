@@ -61,7 +61,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN apt-get update \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/* \
-  && chown -R node:node /app
+  && chown -R node:node /app \
+  && install -d -o node -g node -m 0755 /var/log/frequenciapp/api
 # Dependências de produção completas (o standalone não cobre o migrador).
 COPY --from=producao /app/node_modules ./node_modules
 # Servidor standalone do Next e arquivos estáticos.
@@ -99,6 +100,8 @@ RUN --network=none set -eu; \
   test -x ./docker/app/entrypoint.sh \
     || { printf '%s\n' 'Não executável por node: ./docker/app/entrypoint.sh' >&2; exit 1; }; \
   test ! -e ./scripts/servidor/agenda.sh; \
+  test -w /var/log/frequenciapp/api \
+    || { printf '%s\n' 'Sem escrita para node: /var/log/frequenciapp/api' >&2; exit 1; }; \
   AGENDA_NOTIFICACOES=false AGENDA_PLANILHAS=false AGENDA_INDICADORES=false \
     node scripts/servidor/agenda.mjs; \
   exigir_leitura() { \

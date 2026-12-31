@@ -1,0 +1,42 @@
+# Habilita eventos correlacionados no aplicativo e no Caddy de referência.
+services:
+  app:
+    environment:
+      LOGS_API_ARQUIVO: /var/log/frequenciapp/api/eventos.jsonl
+      LOGS_API_TAMANHO_MAX_BYTES: ${LOGS_FONTE_TAMANHO_BYTES:-16777216}
+      LOGS_API_ARQUIVOS_MAXIMOS: ${LOGS_FONTE_ARQUIVOS:-4}
+      LOGS_API_FILA_MAXIMA: ${LOGS_API_FILA_MAXIMA:-500}
+    volumes:
+      - type: volume
+        source: logs_app
+        target: /var/log/frequenciapp/api
+
+  caddy:
+    environment:
+      LOGS_CADDY_ARQUIVO: /var/log/frequenciapp/caddy/eventos.jsonl
+      LOGS_CADDY_TAMANHO: ${LOGS_FONTE_TAMANHO:-16MiB}
+      LOGS_CADDY_ARQUIVOS: ${LOGS_FONTE_ARQUIVOS:-4}
+    volumes:
+      - type: bind
+        source: ./infra/observabilidade/logs/Caddyfile
+        target: /etc/caddy/Caddyfile
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./infra/observabilidade/logs/caddy/log-api.caddy
+        target: /etc/caddy/log-api.caddy
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./infra/observabilidade/logs/rotas.caddy
+        target: /etc/caddy/rotas.caddy
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: volume
+        source: logs_caddy
+        target: /var/log/frequenciapp/caddy
+        volume:
+          nocopy: true

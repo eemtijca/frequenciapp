@@ -21,6 +21,7 @@
 | [auto-hospedagem.md](auto-hospedagem.md)                   | Servidor próprio com Caddy, Nginx, agenda e atualização.              |
 | [geografia-auto-hospedada.md](geografia-auto-hospedada.md) | OSRM e Nominatim privados, importação e troca de extrato.             |
 | [observabilidade.md](observabilidade.md)                   | Prometheus, métricas, painel, alertas e diagnóstico.                  |
+| [logs-correlacionados.md](logs-correlacionados.md)         | Logs opcionais da API com Alloy, Loki, Grafana e X-Request-ID.        |
 | [instalador.md](instalador.md)                             | Contrato do instalador, comandos, JSON, canais e matriz.              |
 | [kubernetes.md](kubernetes.md)                             | Chart Helm, Ingress, migração, agenda e backup.                       |
 | [backup-servidor.md](backup-servidor.md)                   | Visão operacional do backup do banco, das planilhas e das chaves.     |
