@@ -34,6 +34,7 @@ import { obterRaizFlutuante } from "@/theme/camada-modal";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { cor, raio, tipo } from "@/theme/sistema";
 import { ESTILO_ALVO_TOQUE } from "@/components/ui/mui/alvo-toque";
+import { GatilhoCampo } from "./mui/gatilho-campo";
 import { Simbolo } from "./mui/simbolo";
 
 interface Props {
@@ -46,6 +47,8 @@ interface Props {
   disabled?: boolean;
   rotuloAcessivel: string;
   rotulo: string;
+  /** Data curta, como "Hoje, 11 nov": o controle vira um campo, com as setas à direita. */
+  texto?: string;
   detalhe?: string;
   mostrarSelo?: boolean;
   /** Ícone de calendário antes da data, como no Painel da referência. */
@@ -69,6 +72,10 @@ interface Props {
   aoHoje?: () => void;
   /** Hoje já está em foco: o atalho fica desabilitado. */
   hojeAtivo?: boolean;
+  /** Dias com chamada salva, com um ponto embaixo do número, e a legenda que explica o ponto. */
+  salvos?: { dias: ReadonlySet<string>; legenda: string };
+  /** Mês que o calendário aberto mostra, para a tela buscar os dias salvos. */
+  onMesVisivel?: (mes: string) => void;
   onValor: (valor: string) => void;
 }
 
@@ -89,6 +96,14 @@ const DIAS = [
 const ALTURA_GATILHO = 44;
 const ALTURA_CELULA = 44;
 const LARGURA_PAINEL = "min(24rem, calc(100vw - 2rem))";
+/** Acompanha a cor do número, para aparecer também no dia escolhido. */
+const ESTILO_PONTO = {
+  width: 5,
+  height: 5,
+  flex: "none",
+  borderRadius: "50%",
+  bgcolor: "currentColor",
+} as const;
 
 /** Mesmo dia em outro mês, limitado ao último dia do mês de destino. */
 function mesmoDiaNoMes(dia: string, deslocamento: number): string {
@@ -121,6 +136,7 @@ export function SeletorPeriodo({
   disabled,
   rotuloAcessivel,
   rotulo,
+  texto,
   detalhe,
   mostrarSelo = true,
   comIcone = false,
@@ -132,6 +148,8 @@ export function SeletorPeriodo({
   focoAoOcultarGatilho,
   aoHoje,
   hojeAtivo = false,
+  salvos,
+  onMesVisivel,
   onValor,
 }: Props) {
   const [aberto, setAberto] = useState(false);
@@ -182,6 +200,10 @@ export function SeletorPeriodo({
   useEffect(() => {
     onAbertoChange?.(aberto);
   }, [aberto, onAbertoChange]);
+
+  useEffect(() => {
+    if (aberto) onMesVisivel?.(mesVisivel);
+  }, [aberto, mesVisivel, onMesVisivel]);
 
   // O popover do MUI é modal por padrão. Aqui ele é não modal: o clique e o
   // foco fora fecham o painel sem devolver o foco, como o restante da tela.
@@ -549,6 +571,7 @@ export function SeletorPeriodo({
               const foraDoMes = semanal && dia.slice(0, 7) !== mesVisivel;
               const noDiaAtual = dia === corrente;
               const numero = Number(dia.slice(8));
+              const salvo = salvos?.dias.has(dia) ?? false;
               return (
                 <ButtonBase
                   key={dia}
@@ -557,7 +580,7 @@ export function SeletorPeriodo({
                   tabIndex={!bloqueado && dia === foco ? 0 : -1}
                   disabled={bloqueado}
                   aria-pressed={selecionado}
-                  aria-label={`${numero} de ${nomeDoMes(dia.slice(0, 7)).toLowerCase()} de ${dia.slice(0, 4)}${domingoResumo ? ", resumo da semana anterior" : ""}${noDiaAtual ? ", hoje" : ""}${selecionado ? ", selecionado" : ""}`}
+                  aria-label={`${numero} de ${nomeDoMes(dia.slice(0, 7)).toLowerCase()} de ${dia.slice(0, 4)}${domingoResumo ? ", resumo da semana anterior" : ""}${noDiaAtual ? ", hoje" : ""}${salvo ? ", chamada salva" : ""}${selecionado ? ", selecionado" : ""}`}
                   onClick={() => escolher(dia)}
                   data-dia={dia}
                   data-fora-do-mes={foraDoMes ? "true" : undefined}
@@ -574,18 +597,11 @@ export function SeletorPeriodo({
                   }
                 >
                   {numero}
-                  {domingoResumo && (
+                  {salvo && (
                     <Box
                       component="span"
                       aria-hidden="true"
-                      sx={{
-                        position: "absolute",
-                        bottom: 6,
-                        width: 4,
-                        height: 4,
-                        borderRadius: "50%",
-                        backgroundColor: bloqueado ? "text.disabled" : "primary.main",
-                      }}
+                      sx={{ ...ESTILO_PONTO, position: "absolute", bottom: 6 }}
                     />
                   )}
                 </ButtonBase>
@@ -595,6 +611,15 @@ export function SeletorPeriodo({
           {semanal && (
             <Typography variant="caption" sx={{ color: "text.secondary" }}>
               Domingos, na última coluna, abrem o resumo da semana anterior.
+            </Typography>
+          )}
+          {salvos && (
+            <Typography
+              variant="caption"
+              sx={{ display: "flex", alignItems: "center", gap: 0.75, color: "text.secondary" }}
+            >
+              <Box component="span" aria-hidden="true" sx={ESTILO_PONTO} />
+              {salvos.legenda}
             </Typography>
           )}
         </Stack>
@@ -763,56 +788,66 @@ export function SeletorPeriodo({
     </>
   );
 
+  // O nome acessível começa pelo que está escrito no controle e sempre traz a data completa.
+  const partesDoNome = [texto, rotulo === texto ? "" : rotulo, diaDaSemana?.[0], texto ? "" : selo];
+  const propsDoGatilho = {
+    ref: gatilho,
+    id,
+    disabled: disabled || semPeriodoElegivel,
+    "aria-expanded": aberto,
+    "aria-label": `${rotuloAcessivel}: ${partesDoNome.filter(Boolean).join(", ")}`,
+    onClick: alternar,
+  };
+
   return (
     <>
-      <ButtonBase
-        ref={gatilho}
-        id={id}
-        type="button"
-        disabled={disabled || semPeriodoElegivel}
-        aria-haspopup="dialog"
-        aria-expanded={aberto}
-        aria-label={`${rotuloAcessivel}: ${rotulo}${diaDaSemana ? `, ${diaDaSemana[0]}` : ""}${selo ? `, ${selo}` : ""}`}
-        onClick={alternar}
-        sx={(theme) => ({
-          containerType: "inline-size",
-          display: "flex",
-          width: "100%",
-          // Altura da referência no desktop; no celular o alvo segue a regra de toque.
-          minHeight: { xs: TOKENS_LAYOUT.alvoToque, lg: alturaDesktop },
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "center",
-          columnGap: 1,
-          rowGap: 0,
-          px: 1.5,
-          py: "2px",
-          border: `1px solid ${paletaDoTema(theme).bordaControle}`,
-          borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
-          backgroundColor: fundoDeCartao ? cor.fundoCartao : "transparent",
-          color: paletaDoTema(theme).text.primary,
-          fontFamily: theme.typography.fontFamily,
-          fontSize: theme.typography.pxToRem(13),
-          fontWeight: 500,
-          transition: theme.transitions.create(["background-color", "border-color", "color"], {
-            duration: 100,
-          }),
-          "&:hover": {
-            backgroundColor: paletaDoTema(theme).action.hover,
-          },
-          "&.Mui-focusVisible": {
-            outline: `${TOKENS_LAYOUT.campo.foco}px solid ${paletaDoTema(theme).primary.main}`,
-            outlineOffset: 2,
-          },
-          "&.Mui-disabled": {
-            color: paletaDoTema(theme).text.disabled,
-            cursor: "not-allowed",
-            opacity: 0.7,
-          },
-        })}
-      >
-        {conteudoGatilho}
-      </ButtonBase>
+      {texto ? (
+        <GatilhoCampo {...propsDoGatilho}>{texto}</GatilhoCampo>
+      ) : (
+        <ButtonBase
+          {...propsDoGatilho}
+          type="button"
+          aria-haspopup="dialog"
+          sx={(theme) => ({
+            containerType: "inline-size",
+            display: "flex",
+            width: "100%",
+            // Altura da referência no desktop; no celular o alvo segue a regra de toque.
+            minHeight: { xs: TOKENS_LAYOUT.alvoToque, lg: alturaDesktop },
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "center",
+            columnGap: 1,
+            rowGap: 0,
+            px: 1.5,
+            py: "2px",
+            border: `1px solid ${paletaDoTema(theme).bordaControle}`,
+            borderRadius: `${TOKENS_LAYOUT.campo.raio}px`,
+            backgroundColor: fundoDeCartao ? cor.fundoCartao : "transparent",
+            color: paletaDoTema(theme).text.primary,
+            fontFamily: theme.typography.fontFamily,
+            fontSize: theme.typography.pxToRem(13),
+            fontWeight: 500,
+            transition: theme.transitions.create(["background-color", "border-color", "color"], {
+              duration: 100,
+            }),
+            "&:hover": {
+              backgroundColor: paletaDoTema(theme).action.hover,
+            },
+            "&.Mui-focusVisible": {
+              outline: `${TOKENS_LAYOUT.campo.foco}px solid ${paletaDoTema(theme).primary.main}`,
+              outlineOffset: 2,
+            },
+            "&.Mui-disabled": {
+              color: paletaDoTema(theme).text.disabled,
+              cursor: "not-allowed",
+              opacity: 0.7,
+            },
+          })}
+        >
+          {conteudoGatilho}
+        </ButtonBase>
+      )}
 
       <Popover
         open={aberto}

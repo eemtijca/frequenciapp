@@ -7,7 +7,6 @@ import {
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { contraste, type Rgb } from "../../helpers/cor";
 import { comBanco, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
-import { tituloResumoDoDia } from "../helpers/dia";
 import {
   selecionarRelatorio,
   aguardarHidratacao,
@@ -161,16 +160,14 @@ test.describe("interface compartilhada", () => {
         await trocarVisao(page, rotulo, visao);
         if (visao === "chamada") {
           const chamada = page.getByRole("region", { name: "Fazer chamada", exact: true });
-          const grupoTurma = chamada.getByRole("group", { name: "Turma atual", exact: true });
-          await expect.poll(async () => grupoTurma.count()).toBeGreaterThan(0);
-          await escolherTurmaNaChamada(chamada, /E2E Ano A/);
+          await escolherTurmaNaChamada(chamada, /^E2E Ano A$/);
           await expect(chamada.getByText("E2E Aluno Um", { exact: true })).toBeVisible();
           await conferirFonte(page, [
-            chamada.getByRole("button", { name: tituloResumoDoDia(), exact: true }),
+            chamada.getByRole("button", { name: "Turma da chamada: E2E Ano A", exact: true }),
           ]);
           const data = chamada
             .getByRole("button", { name: /^Data da chamada:/ })
-            .getByText(/^\d{2}\/\d{2}\/\d{4}$/);
+            .getByText(/^\p{L}{3,4}, \d{1,2} \p{L}{3}$/u);
           await expect(data).toBeVisible();
           expect(
             await data.evaluate((elemento) => {

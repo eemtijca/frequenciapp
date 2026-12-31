@@ -19,8 +19,3 @@ export function diaDeChamada(): string {
 export function hojeEDomingo(): boolean {
   return ehDomingo(diaCorrente());
 }
-
-/** Título do resumo do dia na chamada, conforme o dia em foco seja hoje ou não. */
-export function tituloResumoDoDia(): string {
-  return diaDeChamada() === diaCorrente() ? "Resumo de hoje" : "Resumo do dia";
-}

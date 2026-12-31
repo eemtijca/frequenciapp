@@ -25,6 +25,17 @@ const pagina = (width = 390, colorScheme: "light" | "dark" = "light") =>
     serviceWorkers: "block",
   });
 
+/** O alvo de 48 px passa da pintura do controle, que pode ter 44 px. */
+async function conferirAlvoDeToque(controle: Locator) {
+  const alcance = await controle.evaluate((el) => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return [-23, 23].map((delta) =>
+      el.contains(document.elementFromPoint(x + width / 2, y + height / 2 + delta)),
+    );
+  });
+  expect(alcance).toEqual([true, true]);
+}
+
 it.each([
   ["Um dia", "light", 320],
   ["Uma semana de aula", "dark", 390],
@@ -72,60 +83,29 @@ it.each([
   [320, "dark"],
   [390, "light"],
   [390, "dark"],
-] as const)("a Chamada alinha os seletores a %i px em %s", async (largura, tema) => {
+] as const)("a Chamada alinha turma, data e lista a %i px em %s", async (largura, tema) => {
   const page = await pagina(largura, tema);
   try {
-    const dia = "2026-11-25";
-    await page.route("**/api/**", (rota) => {
-      const url = new URL(rota.request().url());
-      const frequencias =
-        url.pathname === "/api/frequencias" && url.searchParams.get("dia") === dia
-          ? [
-              {
-                dia,
-                turmaId: "turma",
-                revisao: 1,
-                atualizadoEm: "2026-11-25T12:00:00Z",
-                atualizadoPorNome: "Conta sintética",
-                faltas: [],
-                alunos: ["aluno"],
-              },
-            ]
-          : [];
-      return rota.fulfill({ json: { frequencias, alertas: [], resumo: null } });
-    });
+    await page.route("**/api/**", (rota) =>
+      rota.fulfill({ json: { frequencias: [], alertas: [], resumo: null } }),
+    );
     await page.goto(`${servidor.url}?tela=chamada-seletores&tema=${tema}`);
-    const grupo = page.getByRole("group", { name: "Turma atual", exact: true });
-    const turma = grupo.getByRole("button", { name: "Turmas", exact: true });
+    const turma = page.getByRole("button", { name: "Turma da chamada: 1º ano A", exact: true });
     const data = page.getByRole("button", { name: /^Data da chamada:/ });
-    const seguinte = page.getByRole("button", { name: "Dia seguinte", exact: true });
-    const anterior = page.getByRole("button", { name: "Dia anterior", exact: true });
-    const conferir = async (percentual: string) => {
-      // O percentual segue na descrição; ao lado do seletor não há mais selo.
-      await verificar(turma).toHaveAccessibleDescription(
-        new RegExp(`Progresso geral do dia: ${percentual},`),
-      );
-      await verificar(
-        grupo.getByText(percentual, { exact: true }).filter({ visible: true }),
-      ).toHaveCount(0);
-      await page.evaluate(() => document.fonts.ready.then(() => undefined));
-      const [a, b, c, d] = await Promise.all(
-        [turma, data, anterior, seguinte].map((alvo) => alvo.boundingBox()),
-      );
-      if (!a || !b || !c || !d) throw new Error("Controles da chamada sem geometria");
-      // O seletor vai da borda da seta anterior à borda da seta seguinte.
-      expect(Math.abs(a.x - c.x)).toBeLessThanOrEqual(0.5);
-      expect(Math.abs(a.x + a.width - d.x - d.width)).toBeLessThanOrEqual(0.5);
-      for (const caixa of [a, b, d]) expect(caixa.height).toBeGreaterThanOrEqual(48);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(largura);
-    };
-    await conferir("100%");
-    await anterior.tap();
-    await verificar(data).toHaveAccessibleName(/24\/11\/2026/);
-    await conferir("0%");
-    await seguinte.tap();
-    await verificar(data).toHaveAccessibleName(/25\/11\/2026/);
-    await conferir("100%");
+    const lista = page.getByRole("region", { name: "Alunos", exact: true });
+    await verificar(data).toHaveText("Hoje, 25 nov");
+    await verificar(data).toHaveAccessibleName(/25\/11\/2026, quarta-feira$/);
+    await verificar(lista.getByRole("listitem")).toHaveCount(1);
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const [a, b, c] = await Promise.all([turma, data, lista].map((alvo) => alvo.boundingBox()));
+    if (!a || !b || !c) throw new Error("Controles da chamada sem geometria");
+    // Os dois campos dividem a linha e acompanham as bordas do cartão.
+    expect(a.y).toBeCloseTo(b.y, 0);
+    expect(a.width).toBeCloseTo(b.width, 0);
+    expect(a.x).toBeCloseTo(c.x, 0);
+    expect(b.x + b.width).toBeCloseTo(c.x + c.width, 0);
+    for (const campo of [turma, data]) await conferirAlvoDeToque(campo);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(largura);
   } finally {
     await page.close();
   }
@@ -404,7 +384,7 @@ it("não anuncia a primeira instalação e avisa sobre uma atualização na mesm
   }
 });
 
-it("a Chamada alterna a falta por toque na faixa e no nome, sem apagar FJ", async () => {
+it("a Chamada marca a falta pelo nome ou pelo F, e só o P devolve a presença", async () => {
   const page = await pagina();
   try {
     await page.route("**/api/**", (rota) =>
@@ -412,99 +392,93 @@ it("a Chamada alterna a falta por toque na faixa e no nome, sem apagar FJ", asyn
     );
     await page.goto(`${servidor.url}?tela=chamada-marcas`);
     const nome = page.getByRole("button", { name: /^Aluno teste:/ });
-    const textoNome = nome.getByText("Aluno teste", { exact: true });
     const presente = page.getByRole("button", { name: "Presente: Aluno teste" });
     const falta = page.getByRole("button", { name: "Falta: Aluno teste" });
     const justificada = page.getByRole("button", { name: "Falta justificada: Aluno teste" });
     const motivo = page.getByRole("combobox", { name: "Justificativa da falta de Aluno teste" });
-    const faixa = page.locator("[data-faixa-toque]");
-    const tocarMargem = async () => {
-      await faixa.scrollIntoViewIfNeeded();
-      const caixa = await faixa.boundingBox();
-      if (!caixa) throw new Error("Faixa de marcação ausente");
-      await page.touchscreen.tap(caixa.x + 3, caixa.y + caixa.height / 2);
-    };
-    const tocarNome = async () => {
-      await textoNome.scrollIntoViewIfNeeded();
-      const caixa = await textoNome.boundingBox();
-      if (!caixa) throw new Error("Nome do aluno ausente");
-      await page.touchscreen.tap(caixa.x + caixa.width / 2, caixa.y + caixa.height / 2);
+    const listaDeMotivos = page.getByRole("listbox", { includeHidden: true });
+    const escolher = async (opcao: string) => {
+      await motivo.tap();
+      await page.getByRole("option", { name: opcao }).tap();
+      await verificar(listaDeMotivos).not.toBeAttached();
     };
 
-    await verificar(nome).toBeEnabled();
-    await tocarMargem();
-    await verificar(falta).toHaveAttribute("aria-pressed", "true");
-    await tocarNome();
-    await verificar(presente).toHaveAttribute("aria-pressed", "true");
-    await nome.press("Space");
-    await verificar(falta).toHaveAttribute("aria-pressed", "true");
     await verificar(page.locator("[data-numero]")).toHaveText("01");
     await verificar(page.getByRole("button", { name: "FJ" })).toHaveCount(0);
-    await motivo.tap();
-    await page.getByRole("option", { name: "Atestado" }).tap();
-    await verificar(page.getByRole("listbox", { includeHidden: true })).not.toBeAttached();
-    await verificar(justificada).toHaveAttribute("aria-pressed", "true");
+    for (const botao of [presente, falta]) await conferirAlvoDeToque(botao);
 
-    await tocarMargem();
-    await tocarNome();
-    await verificar(justificada).toHaveAttribute("aria-pressed", "true");
-    await verificar(motivo).toHaveText("Atestado");
-    // A letra F leva ao campo sem abrir a lista; "Sem justificativa" devolve a falta comum.
-    await justificada.tap();
-    await verificar(motivo).toBeFocused();
-    await verificar(page.getByRole("listbox")).toHaveCount(0);
-    await motivo.tap();
-    await page.getByRole("option", { name: "Sem justificativa" }).tap();
-    await verificar(page.getByRole("listbox", { includeHidden: true })).not.toBeAttached();
+    await nome.getByText("Aluno teste", { exact: true }).tap();
     await verificar(falta).toHaveAttribute("aria-pressed", "true");
-    await presente.tap();
-    await verificar(presente).toHaveAttribute("aria-pressed", "true");
-    // De presente, a letra F só marca a falta; a justificativa espera no campo abaixo.
-    await falta.tap();
-    await verificar(falta).toHaveAttribute("aria-pressed", "true");
-    await verificar(motivo).toBeVisible();
+    // A justificativa é opcional: o campo aparece abaixo do aluno, sem abrir as opções.
+    await verificar(motivo).toHaveText("Sem justificativa");
     await page.waitForTimeout(300);
-    await verificar(page.getByRole("listbox", { includeHidden: true })).not.toBeAttached();
+    await verificar(listaDeMotivos).not.toBeAttached();
+    // O toque repetido recolhe o campo e mantém a falta.
+    await nome.press("Space");
+    await verificar(motivo).toHaveCount(0);
+    await verificar(nome).toHaveAttribute("aria-pressed", "true");
+    await verificar(nome).toContainText("Sem justificativa");
+    await falta.tap();
+    await escolher("Atestado");
+    await verificar(justificada).toHaveAttribute("aria-pressed", "true");
+    await verificar(nome).toHaveAccessibleName(/: falta justificada, Atestado\./);
+    await justificada.tap();
+    await verificar(motivo).toHaveCount(0);
+    await verificar(nome).toContainText("Atestado");
+    await justificada.tap();
+    await escolher("Sem justificativa");
+    await verificar(falta).toHaveAttribute("aria-pressed", "true");
+
+    await escolher("Atestado");
     await presente.tap();
     await verificar(presente).toHaveAttribute("aria-pressed", "true");
+    await verificar(motivo).toHaveCount(0);
+    // Uma falta nova não herda a justificativa da que foi desfeita.
+    await falta.tap();
+    await verificar(motivo).toHaveText("Sem justificativa");
   } finally {
     await page.close();
   }
 });
 
-it("o Resumo reúne os filtros da lista, sem o título repetido quando há seletor de turmas", async () => {
+it("o Resumo reúne os filtros da lista e fechá-lo volta a mostrar todos", async () => {
   const page = await pagina();
   try {
     await page.route("**/api/**", (rota) =>
       rota.fulfill({ json: { frequencias: [], alertas: [], resumo: null } }),
     );
     await page.goto(`${servidor.url}?tela=chamada-seletores`);
-    const falta = page.getByRole("button", { name: "Falta: Aluno teste" });
-    await verificar(falta).toBeEnabled();
-    await verificar(page.getByText(/Dia inteiro|exibidos?|começam presentes/)).toHaveCount(0);
-    await verificar(page.getByRole("button", { name: /Todos|Faltas/ })).toHaveCount(0);
+    const lista = page.getByRole("region", { name: "Alunos", exact: true });
+    const alunos = lista.getByRole("listitem");
+    const resumo = lista.getByRole("button", { name: "Resumo", exact: true });
+    const filtros = lista.getByRole("group", { name: "Mostrar na lista" });
+    const filtro = (nome: RegExp) => filtros.getByRole("button", { name: nome });
+    await verificar(lista.getByText("1 presente", { exact: true })).toBeVisible();
+    await verificar(alunos).toHaveCount(1);
+    await verificar(filtros).toHaveCount(0);
+    // Com o seletor de turma na tela, o título fica só para o leitor de tela.
     const titulo = page.getByRole("heading", { name: "1º ano A", exact: true });
     expect((await titulo.boundingBox())?.height).toBeLessThanOrEqual(1);
 
-    await page.getByRole("button", { name: /^Resumo (de hoje|do dia)$/ }).tap();
-    const filtros = page.getByRole("group", { name: "Filtrar alunos" });
-    const todos = filtros.getByRole("button", { name: /Todos/ });
-    const faltas = filtros.getByRole("button", { name: /Faltas/ });
+    await resumo.tap();
+    await verificar(resumo).toHaveAttribute("aria-expanded", "true");
     await verificar(filtros.getByRole("button")).toHaveCount(4);
-    await verificar(todos).toHaveAttribute("aria-pressed", "true");
-    await filtros.getByRole("button", { name: /Presentes/ }).tap();
-    await verificar(page.getByText("Somente presentes", { exact: true })).toBeVisible();
+    await verificar(filtro(/Faltas/)).toHaveAttribute("aria-pressed", "true");
+    await verificar(lista.getByText("Ninguém faltou.", { exact: true })).toBeVisible();
+    await filtro(/Presentes/).tap();
     // A falta tira o aluno do filtro Presentes, e nenhuma lista fica aberta.
-    await falta.tap();
-    await verificar(page.locator("[data-marcar-falta]")).toHaveCount(0);
+    await page.getByRole("button", { name: "Falta: Aluno teste" }).tap();
+    await verificar(alunos).toHaveCount(0);
+    await verificar(lista.getByText("Nenhum presente.", { exact: true })).toBeVisible();
     await verificar(page.getByRole("listbox")).toHaveCount(0);
-    await faltas.tap();
-    await verificar(falta).toHaveAttribute("aria-pressed", "true");
-    await todos.tap();
-    await verificar(todos).toHaveAttribute("aria-pressed", "true");
-    await verificar(page.getByRole("button", { name: "Ver todos", exact: true })).toHaveCount(0);
-    if (process.env.CAPTURAS_RESUMO)
-      await page.screenshot({ path: `${process.env.CAPTURAS_RESUMO}/resumo.png` });
+    await verificar(lista.getByText("0 presentes, 1 falta", { exact: true })).toBeVisible();
+    await filtro(/Faltas/).tap();
+    await verificar(alunos).toHaveCount(1);
+    await filtro(/Justificadas/).tap();
+    await verificar(lista.getByText("Nenhuma falta justificada.")).toBeVisible();
+    await resumo.tap();
+    await verificar(filtros).toHaveCount(0);
+    await verificar(alunos).toHaveCount(1);
   } finally {
     await page.close();
   }
@@ -802,17 +776,8 @@ it.each(["light", "dark"] as const)(
       await verificar(resumo).toHaveAttribute("aria-busy", "false");
       await verificar(resumo.getByText("Somente leitura", { exact: true })).toBeVisible();
       await verificar(resumo.getByText("2 presentes", { exact: true })).toBeVisible();
-      const lista = chamada.getByRole("list", { name: "Alunos da chamada", exact: true });
-      // Medir as bordas pintadas dos cartões, não o recuo interno da lista ou do seletor.
-      const cartaoDaData = (rotulo: RegExp) =>
-        chamada
-          .getByRole("button", { name: rotulo })
-          .locator(
-            "xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' MuiPaper-root ')][1]",
-          );
-      const cartaoDaLista = lista.locator(
-        "xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' MuiPaper-root ')][1]",
-      );
+      const lista = chamada.getByRole("region", { name: "Alunos", exact: true });
+      const campoDaData = (rotulo: RegExp) => chamada.getByRole("button", { name: rotulo });
       async function bordas(alvo: Locator) {
         const caixa = await alvo.boundingBox();
         if (!caixa) throw new Error("Cartão da Chamada ausente");
@@ -830,7 +795,7 @@ it.each(["light", "dark"] as const)(
           await verificar(conteudo).toBeVisible();
           medidas.set(largura, {
             cartao: await bordas(conteudo),
-            data: await bordas(cartaoDaData(data)),
+            data: await bordas(campoDaData(data)),
           });
           expect
             .soft(await page.evaluate(() => document.documentElement.scrollWidth))
@@ -843,11 +808,17 @@ it.each(["light", "dark"] as const)(
       };
       const semanal = await medir(resumo, /^Resumo da semana:/, "semana");
       await page.setViewportSize({ width: 390, height: 844 });
-      await chamada.getByRole("button", { name: "Dia anterior", exact: true }).tap();
+      await campoDaData(/^Resumo da semana:/).tap();
+      const calendario = page.getByRole("dialog", { name: "Resumo da semana", exact: true });
+      await calendario.locator('[data-dia="2026-12-12"]').tap();
       await verificar(lista.getByText("Aluno teste", { exact: true })).toBeVisible();
-      const diario = await medir(cartaoDaLista, /^Data da chamada:/, "dia");
+      const diario = await medir(lista, /^Data da chamada:/, "dia");
       await page.setViewportSize({ width: 390, height: 844 });
-      await chamada.getByRole("button", { name: "Voltar para hoje", exact: true }).tap();
+      await campoDaData(/^Data da chamada:/).tap();
+      await page
+        .getByRole("dialog", { name: "Data da chamada", exact: true })
+        .getByRole("button", { name: "Hoje", exact: true })
+        .tap();
       await verificar(resumo).toHaveAttribute("aria-busy", "false");
       await verificar(lista).toHaveCount(0);
       expect(gravacoes).toEqual([]);
@@ -874,7 +845,7 @@ it.each(["light", "dark"] as const)(
   },
 );
 
-it.each(["light", "dark"] as const)("Salvar retangular na Chamada (%s)", async (tema) => {
+it.each(["light", "dark"] as const)("a barra de salvar cabe na tela (%s)", async (tema) => {
   const fontes = process.env.FONTES_SALVAR;
   async function abrir(largura: number) {
     const page = await pagina(largura, tema);
@@ -914,26 +885,24 @@ it.each(["light", "dark"] as const)("Salvar retangular na Chamada (%s)", async (
     const { page } = await abrir(largura);
     try {
       const barra = page.locator('footer[aria-label="Barra de salvamento"]');
-      const salvar = barra.getByRole("button", { name: "Salvar", exact: true });
+      const salvar = barra.getByRole("button", { name: "Salvar chamada", exact: true });
       await verificar(barra).toBeVisible();
       await verificar(salvar).toBeVisible();
       await verificar(salvar).toBeEnabled();
       const caixa = await salvar.boundingBox();
-      const rodape = await barra.boundingBox();
-      if (!caixa || !rodape) throw new Error("Barra de salvamento ausente");
-      expect
-        .soft(caixa.width / caixa.height, `proporção a ${largura} px`)
-        .toBeGreaterThanOrEqual(2);
+      const situacao = await barra
+        .getByText("Chamada não iniciada", { exact: true })
+        .evaluate((el) => {
+          const texto = document.createRange();
+          texto.selectNodeContents(el);
+          return texto.getBoundingClientRect().toJSON() as DOMRect;
+        });
+      if (!caixa) throw new Error("Barra de salvamento ausente");
       expect.soft(caixa.height, `altura visível a ${largura} px`).toBe(44);
       expect.soft(caixa.x + caixa.width).toBeLessThanOrEqual(largura);
-      if (largura >= 1024) expect.soft(caixa.width).toBeCloseTo(rodape.width, 0);
-      else expect.soft(caixa.width).toBe(96);
-      const { fonte, raio } = await salvar.evaluate((botao) => {
-        const estilo = getComputedStyle(botao);
-        return { fonte: estilo.fontSize, raio: estilo.borderTopLeftRadius };
-      });
-      expect.soft(fonte, `fonte a ${largura} px`).toBe("13px");
-      expect.soft(raio).toBe("12px");
+      expect.soft(situacao.right, `situação a ${largura} px`).toBeLessThanOrEqual(caixa.x);
+      // Uma linha só, com o rótulo inteiro.
+      expect.soft(await salvar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     } finally {
       await page.close();
     }
@@ -942,7 +911,7 @@ it.each(["light", "dark"] as const)("Salvar retangular na Chamada (%s)", async (
   const { page, gravacoes } = await abrir(390);
   try {
     const barra = page.locator('footer[aria-label="Barra de salvamento"]');
-    const salvar = barra.getByRole("button", { name: "Salvar", exact: true });
+    const salvar = barra.getByRole("button", { name: "Salvar chamada", exact: true });
     await page.getByRole("button", { name: "Falta: Aluno teste", exact: true }).tap();
     await verificar(barra.getByRole("button", { name: "Descartar", exact: true })).toBeVisible();
     const pasta = process.env.CAPTURAS_SALVAR;
@@ -950,18 +919,12 @@ it.each(["light", "dark"] as const)("Salvar retangular na Chamada (%s)", async (
       await page.mouse.move(0, 0);
       await barra.screenshot({ path: `${pasta}/chamada-${tema}.png` });
     }
-    const alcance = await salvar.evaluate((botao) => {
-      const { x, y, width, height } = botao.getBoundingClientRect();
-      return [-23, 23].map((delta) =>
-        botao.contains(document.elementFromPoint(x + width / 2, y + height / 2 + delta)),
-      );
-    });
-    expect(alcance).toEqual([true, true]);
+    await conferirAlvoDeToque(salvar);
     const alvo = await salvar.boundingBox();
     if (!alvo) throw new Error("Salvar não está visível");
     // O ponto fica fora da pintura de 44 px, mas dentro do alvo de 48 px.
     await page.touchscreen.tap(alvo.x + alvo.width / 2, alvo.y + alvo.height / 2 + 23);
-    const revisao = page.getByRole("alertdialog", { name: "Salvar chamada?", exact: true });
+    const revisao = page.getByRole("alertdialog", { name: "Salvar a chamada?", exact: true });
     await verificar(revisao).toBeVisible();
     await page.keyboard.press("Escape");
     await verificar(revisao).toBeHidden();
@@ -998,7 +961,7 @@ it.each(["light", "dark"] as const)(
 );
 
 it.each(["light", "dark"] as const)(
-  "a Chamada distingue P com a edição bloqueada em %s",
+  "a Chamada salva mostra a marca com contraste em %s",
   async (tema) => {
     const page = await pagina(390, tema);
     try {
@@ -1023,13 +986,14 @@ it.each(["light", "dark"] as const)(
         }),
       );
       await page.goto(`${servidor.url}?tela=chamada-marcas&tema=${tema}`);
-      await verificar(page.getByRole("button", { name: /^Desbloquear chamada/ })).toBeVisible();
-      const presente = page.getByRole("button", { name: "Presente: Aluno teste", exact: true });
-      await verificar(presente).toBeDisabled();
-      await verificar(presente).toHaveAttribute("aria-pressed", "true");
-      const marcado = await medirContraste(presente);
-      expect(marcado.texto).toBeGreaterThanOrEqual(4.5);
-      expect(Math.max(marcado.superficie, marcado.contorno)).toBeGreaterThanOrEqual(3);
+      await verificar(page.getByRole("button", { name: "Editar", exact: true })).toBeVisible();
+      await verificar(
+        page.getByRole("button", { name: /^Aluno teste: presente\.$/ }),
+      ).toBeDisabled();
+      await verificar(page.getByRole("button", { name: /^(Presente|Falta):/ })).toHaveCount(0);
+      const marca = page.getByTitle("Presente", { exact: true });
+      await verificar(marca).toHaveText("P");
+      expect((await medirContraste(marca)).texto).toBeGreaterThanOrEqual(4.5);
     } finally {
       await page.close();
     }

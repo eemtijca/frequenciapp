@@ -139,6 +139,7 @@ test.describe("responsividade", () => {
       await trocarVisao(page, "Chamada", "chamada");
       await expect(await painelAtivoDaVisao(page)).toHaveCSS("zoom", "1.25");
       await page.reload();
+      await aguardarHidratacao(page);
       await expect(await painelAtivoDaVisao(page)).toHaveCSS("zoom", "1.25");
 
       await abrirMenuConta(page);
@@ -353,6 +354,7 @@ test.describe("responsividade", () => {
     await expect(
       page.getByRole("heading", { name: "A frequência da escola em um só lugar." }),
     ).toBeVisible();
+    await aguardarHidratacao(page, "form button");
     const campo = await page.locator("#email").boundingBox();
     expect(campo?.width ?? 0).toBeLessThanOrEqual(330);
     expect(campo?.x ?? 0).toBeGreaterThanOrEqual(28);
@@ -385,16 +387,21 @@ test.describe("responsividade", () => {
         await trocarVisao(page, rotulo, visao);
         const painel = await painelAtivoDaVisao(page);
         await expect(painel).toHaveAttribute("aria-label", rotulo);
-        const caixaPainel = await painel.boundingBox();
-        expect(caixaPainel).not.toBeNull();
-        const conteudo = await painel
-          .locator(':scope > div:not([aria-hidden="true"])')
-          .boundingBox();
-        expect(conteudo).not.toBeNull();
-        expect(conteudo?.width).toBe(largura);
-        const centroPainel = (caixaPainel?.x ?? 0) + (caixaPainel?.width ?? 0) / 2;
-        const centroConteudo = (conteudo?.x ?? 0) + (conteudo?.width ?? 0) / 2;
-        expect(Math.abs(centroPainel - centroConteudo)).toBeLessThanOrEqual(1);
+        // A calha da rolagem fica reservada e não entra no centro do painel.
+        const centroPainel = await painel.evaluate(
+          (elemento) =>
+            elemento.getBoundingClientRect().x + elemento.clientLeft + elemento.clientWidth / 2,
+        );
+        // A coluna do conteúdo é a primeira caixa da tela com largura máxima.
+        const conteudo = await painel.evaluate((elemento) => {
+          const coluna = [...elemento.querySelectorAll("div")].find(
+            (caixa) => getComputedStyle(caixa).maxWidth !== "none",
+          );
+          const { x = 0, width = 0 } = coluna?.getBoundingClientRect() ?? {};
+          return { largura: width, centro: x + width / 2 };
+        });
+        expect(conteudo.largura, rotulo).toBe(largura);
+        expect(Math.abs(centroPainel - conteudo.centro), rotulo).toBeLessThanOrEqual(1);
       }
     });
   });

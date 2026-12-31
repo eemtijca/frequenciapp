@@ -26,6 +26,7 @@ import { assinarCamadaModal, obterModalAtivo, obterRaizFlutuante } from "@/theme
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { useAnimacoesDaInterface } from "@/theme/animacoes-da-interface";
 import { movimento } from "@/theme/sistema";
+import { publicarAltura } from "@/lib/publicar-altura";
 import { Simbolo } from "./simbolo";
 
 export type SeveridadeAviso = "success" | "info" | "error";
@@ -270,6 +271,12 @@ export function AvisoFlutuante({
   );
 }
 
+/** Com a altura da pilha publicada, a tela rola o que está em foco para fora dos avisos. */
+function publicarAlturaDaPilha(conteudo: HTMLElement | null) {
+  const pilha = conteudo?.closest<HTMLElement>(".Toastify__toast-container");
+  return pilha ? publicarAltura(pilha, "--altura-avisos") : undefined;
+}
+
 function ConteudoAviso({
   aviso,
   fechar,
@@ -286,6 +293,7 @@ function ConteudoAviso({
   const tentarDeNovo = aviso.tentarDeNovo;
   return (
     <Box
+      ref={publicarAlturaDaPilha}
       inert={fechando}
       role={comPapel ? PAPEIS[aviso.severidade] : undefined}
       aria-live={comPapel ? LEITURAS[aviso.severidade] : undefined}

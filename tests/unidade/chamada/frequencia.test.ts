@@ -38,6 +38,8 @@ import {
   rotuloAula,
   rotuloDataCurta,
   rotuloDeTurma,
+  rotuloDiaCurto,
+  rotuloDiaPorExtenso,
   rotuloDiaSemana,
   rotuloJustificativa,
   rotuloMes,
@@ -189,14 +191,10 @@ describe("indicação da turma de origem na Chamada", () => {
     expect(exibirOrigemNaChamada({ ...desligada, origemNaChamada: true }, turma)).toBe(true);
   });
 
-  it("controla o asterisco visual sem alterar o nome cadastrado", () => {
-    const nome = "Aluno Exemplo*";
-    expect(nomeNaChamada(nome, false, true)).toBe("Aluno Exemplo");
-    expect(nomeNaChamada("Aluno Exemplo *", false)).toBe("Aluno Exemplo");
-    expect(nomeNaChamada(nome, true)).toBe(nome);
-    expect(nomeNaChamada("Aluno Exemplo", true, true)).toBe(nome);
-    expect(nomeNaChamada("Aluno Exemplo", true, false)).toBe("Aluno Exemplo");
-    expect(nome).toBe("Aluno Exemplo*");
+  it("tira da tela o asterisco dos cadastros antigos", () => {
+    expect(nomeNaChamada("Aluno Exemplo*")).toBe("Aluno Exemplo");
+    expect(nomeNaChamada("Aluno Exemplo *")).toBe("Aluno Exemplo");
+    expect(nomeNaChamada("Aluno Exemplo")).toBe("Aluno Exemplo");
   });
 });
 
@@ -262,6 +260,21 @@ describe("rotuloDiaSemana", () => {
   it("devolve o dia por extenso", () => {
     expect(rotuloDiaSemana("2026-09-25")).toBe("sexta-feira");
     expect(rotuloDiaSemana("2026-09-27")).toBe("domingo");
+  });
+});
+
+describe("rotuloDiaCurto", () => {
+  it("troca o dia da semana por Hoje e só mostra o ano quando não é o corrente", () => {
+    expect(rotuloDiaCurto("2026-11-11", "2026-11-11")).toBe("Hoje, 11 nov");
+    expect(rotuloDiaCurto("2026-11-07", "2026-11-11")).toBe("Sáb, 7 nov");
+    expect(rotuloDiaCurto("2025-12-31", "2026-11-11")).toBe("Qua, 31 dez 2025");
+  });
+});
+
+describe("rotuloDiaPorExtenso", () => {
+  it("cabe no meio de uma frase", () => {
+    expect(rotuloDiaPorExtenso("2026-11-11")).toBe("quarta, 11 de novembro");
+    expect(rotuloDiaPorExtenso("2026-03-07")).toBe("sábado, 7 de março");
   });
 });
 

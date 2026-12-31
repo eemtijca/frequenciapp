@@ -40,9 +40,10 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 ### Alterado
 
 - O ícone do aplicativo passa a ser o quadro de lista com marca de verificação, em branco sobre o verde #008241. O traçado escolhido fica em `design/icone/mestre.svg` e no favicon `src/app/icon.svg`; os PNGs `any`, `maskable` e o ícone do iOS saem de `pnpm run icones:gerar`, e os `maskable` reduzem o desenho para caber no círculo seguro do Android. O tema e as demais cores da interface não mudam. A versão do service worker sobe para renovar o cache.
+- A Chamada mostra mais alunos por tela: turma e data dividem uma linha e a lista vem logo abaixo, sem o passo Iniciar, sem setas de dia e sem o cartão de resumo. A confirmação lista quem está com falta e a justificativa, e depois de salvar um botão leva à próxima turma sem chamada. Tocar de novo no nome abre a justificativa; só o P desfaz a falta. A decisão está na [ADR-114](docs/adr/114-telas-com-menos-passos.md).
 - No celular, a barra de salvar da Chamada fica sempre encostada na navegação inferior, e os avisos aparecem acima dela.
-- A lista da Chamada numera os alunos. A marcação fica só com P e F: tocar na F marca a falta e mostra o campo opcional de justificativa, e a F fica azul quando há motivo. O Resumo reúne os filtros Todos, Faltas, Justificadas e Presentes, e a lista deixa de repetir o nome da turma e a contagem de alunos. No celular, a porcentagem ao lado do seletor de turmas sai.
-- As turmas do seletor da Chamada viram cartões iguais, com nome completo e situação escrita, em colunas que se ajustam à largura e à quantidade de turmas.
+- A lista da Chamada numera os alunos. A marcação fica só com P e F: tocar na F marca a falta e mostra o campo opcional de justificativa, e a F fica azul quando há motivo. O Resumo reúne os filtros Todos, Faltas, Justificadas e Presentes, e a lista deixa de repetir o nome da turma e a contagem de alunos.
+- A turma da Chamada é escolhida em uma janela, com as turmas agrupadas por série, nome completo e situação escrita, para qualquer quantidade de séries e de turmas.
 - A folha Mais do celular oferece os layouts Lista e Grade, com 2 ou 3 colunas na grade e preferência guardada no aparelho. O padrão é a lista; na grade, os cartões têm contorno, largura igual e colunas alinhadas entre as seções. Cada item mostra ícone, título e subtítulo, Gestão reúne só os cadastros e as Configurações ganham uma seção por categoria.
 - Os ícones da navegação deixam de se repetir e passam a ser os mesmos no trilho lateral e na folha Mais.
 - A lista de alunos da prova usa o desenho da Chamada: cartão com cabeçalho, linhas numeradas na ordem completa, nome em caixa alta, P discreto para presente e F vermelho para ausência. A busca e o filtro de local conservam o número da lista completa.
@@ -55,7 +56,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 - Novo sistema de design visual em todas as telas: tokens forest sobre superfícies tonais claras e escuras, tipografia Wix Madefor Display, Instrument Sans e Red Hat Mono e ícones Material Symbols em toda a interface, com remoção de `@mui/icons-material`.
 - Navegação refeita: rail desktop agrupado em Diário, Acadêmico, Análise e Gestão; no celular, barra inferior adaptativa por papel e folha Mais dinâmica substituindo a gaveta lateral, com destinos de Relatórios, Gestão e Configurações achatados, contexto por papel, configuração, dia, rascunhos e conexão, foco contido e retorno ao botão Mais. No celular, o cabeçalho mantém Atualizar tela e Notificações, e o Tema passa ao menu da conta, sem repetir essas ações na folha.
 - Avisos globais em React-Toastify com o visual do novo sistema, mantendo fila, durações, escopo por sessão e a ação de tentar novamente; o alerta embutido de tela continua no Material UI.
-- Painel com cartões separados de Infrequência, Cobertura e Pendências na Seduc, e Chamada com painel lateral a partir de 1024 px.
+- Painel com cartões separados de Infrequência, Cobertura e Pendências na Seduc.
 - A Entrada usa o logotipo oficial do aplicativo. Na Chamada, o Resumo da semana acompanha a largura da lista diária. No celular, os botões Salvar da Chamada e de Configurações ficam mais baixos e com rótulo maior, mantendo alvos de toque de 48 px.
 - Na consulta diária de Horários, as faixas de Intervalo e Almoço chegam às bordas do cartão. A Grade compacta o cabeçalho do resumo no período, mantendo os rótulos e as contagens visíveis.
 - Em Gestão, Alunos, Novo aluno ocupa toda a largura no celular, com os outros quatro comandos em duas colunas.
@@ -88,7 +89,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 - A entrada exibe esqueleto da navegação e do conteúdo assim que o formulário válido é enviado. Se não for possível confirmar o encerramento, um diálogo oferece nova consulta; o painel e o rascunho só voltam se a mesma sessão continuar válida.
 - As telas mantêm apenas os indicadores visuais durante o carregamento. As descrições continuam disponíveis a leitores de tela, e o esqueleto da entrada não tem divisor horizontal entre as duas regiões no celular.
 - A Chamada pede a confirmação histórica antes de gravar quando a composição não pode ser comprovada. Cancelar preserva o rascunho e o motivo é opcional, sem dispensar a auditoria. A primeira gravação histórica é recusada se a lista da turma tiver mudado desde a revisão.
-- A revisão da Chamada mantém Continuar revisando em uma linha e usa Salvar como ação principal. O ícone de documento da marcação FJ fica branco. Em Horários, a faixa de Almoço encosta na borda quando fecha o cartão e não tem folga extra quando abre a Tarde. O aviso Serviço indisponível alinha a nuvem ao título.
+- A revisão da Chamada mantém Continuar revisando em uma linha e usa Salvar como ação principal. Em Horários, a faixa de Almoço encosta na borda quando fecha o cartão e não tem folga extra quando abre a Tarde. O aviso Serviço indisponível alinha a nuvem ao título.
 
 - A página sem conexão e o erro global mantêm alvo de 48 px e foco sólido de 2 px, com 3 px na cor de destaque do sistema em cores forçadas. O esqueleto de carregamento reserva a gaveta a partir de 1024 px, junto com o shell. O contrato do tema registra o foco sólido e o que foi reaproveitado dos ADRs 061 e 062, sem recuperar o CSS antigo.
 
@@ -153,17 +154,13 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - O instalador das rotinas valida o fuso do daemon do cron e só grava `CRON_TZ` quando a implementação comprova suporte. Os CronJobs do Helm aceitam `timeZone`.
 
-- O seletor de turmas da Chamada deixa de mostrar o ícone de confirmação ao lado da série selecionada. A série escolhida continua destacada pela cor e, em cores forçadas, pela borda do bloco.
-
 - As colunas de situação, registro na Seduc e ações da Chamada Parcial ficam alinhadas quando há espaço no cartão. Em áreas estreitas, a disposição se adapta sem cortar as ações, inclusive com fonte ampliada.
 
 - O contorno de foco aparece apenas na navegação por teclado. Cliques, toques e o foco devolvido por diálogos, menus, seletores e popovers abertos ou fechados por ponteiro não deixam contorno. O foco programático sem interação recente permanece visível por acessibilidade, inclusive em cores forçadas.
 
-- A turma selecionada na Chamada deixa de exibir o ícone de seleção sobreposto ao botão. O fundo azul identifica a seleção; em cores forçadas, a borda mantém o destaque.
-
 - A planilha de chamada organiza as abas mensais do mês mais recente para o mais antigo ao preparar ou liberar os meses. A ordem das turmas no mês, as posições finais das demais abas e os registros são preservados.
 
-- A Chamada identifica quando ainda não foi iniciada, com faixa compacta, P neutro e ação Iniciar opcional. O início ou a marcação de um aluno cria um rascunho em andamento, inclusive sem faltas; o salvamento direto com todos presentes continua disponível. A interface também distingue chamada salva e correção com alterações não salvas.
+- A Chamada identifica quando ainda não foi iniciada e distingue chamada salva, correção liberada e alterações não salvas.
 
 - Os indicadores de presença e falta na Chamada mostram apenas as letras P e F, sem ícone de confirmação ou traço ao lado.
 
@@ -189,7 +186,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - O estilo Blocos suaves passa a orientar navegação, conta e demais telas, incluindo Painel, Relatórios, Alunos, Gestão, Chamada Parcial, Saídas e Entradas, Horários, Minhas turmas e FrequenciBI. Botões, filtros e abas ganham cantos arredondados e fundos discretos, com seleções suaves e ações principais em destaque.
 
-- Chamada adota blocos suaves nos controles de turma, data, resumo e edição, com cantos arredondados e Salvar em destaque. As linhas ficam neutras e as marcações P, F e FJ combinam ícones e cores suaves; a justificativa salva aparece uma única vez abaixo do nome do aluno.
+- Na Chamada, as linhas ficam neutras e a justificativa salva aparece uma única vez, abaixo do nome do aluno.
 
 - Gestão estende a navegação por tarefa às categorias Escola, Horários e Acesso e avisos. Cadastros, calendário, frequência, almoço, notificações e FrequenciBI ganham controles compactos com ícones e ajuda recolhida; Dados apresenta ações de cópia em destaque. Alternar as tarefas preserva os formulários e o rascunho único. Os avisos não encobrem as ações de salvar e descartar o rascunho.
 
@@ -207,7 +204,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 - A prévia da planilha identifica a aba e as linhas dos alunos que saíram da turma, explica que a exclusão afeta as frequências na planilha e preserva o cadastro e as chamadas no aplicativo. Aplicar exclusões exige conferir a prévia, com nova confirmação após alterar as opções.
 
-- A lista da Chamada deixa de mostrar o círculo com a turma de origem ao lado do nome de cada aluno. O asterisco continua marcando o aluno vindo de outra turma, e a origem segue no nome acessível da linha e na lista de ausentes do resumo do dia.
+- Na Chamada, a turma de origem aparece na segunda linha do aluno, só quando é diferente da turma da chamada, no lugar do círculo e do asterisco.
 
 - Minhas turmas só registra a atualização após receber as estatísticas. O FrequenciBI informa a consulta mais antiga dos dados exibidos e não atribui uma atualização completa quando há falha ou data incompleta.
 
@@ -232,12 +229,13 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 ### Corrigido
 
 - Uma resposta que não veio do aplicativo, como a página de entrada de uma rede sem fio, conta como falta de conexão e deixa de abrir a tela vazia.
+- Quando outra pessoa salva a mesma chamada antes, o rascunho deste aparelho deixa de assumir a versão nova. Reabrir a turma volta a avisar do conflito, em vez de permitir salvar por cima.
 - Sair do Gerador de horários com alterações não salvas mostra no aviso o nome dele, e não o da Chamada Parcial.
 - No toque duplo, o segundo toque não aciona mais o botão da janela nem a opção da lista que surgiu no mesmo lugar, e não repete a ação enquanto a janela fecha.
 - O Painel indica Fora do período letivo quando a série filtrada não tem chamada salva nessa data, em vez de Sem alunos.
 - Na lista da prova, o presente marcado deixa de sumir no tema escuro. A marca usa os tokens do tema, nos dois esquemas.
 
-- Os menus de ações da Chamada Parcial e de Horários deixam de cobrir a barra inferior e o trilho, e o estado da Chamada no cabeçalho móvel deixa de abreviar a marca.
+- Os menus de ações da Chamada Parcial e de Horários deixam de cobrir a barra inferior e o trilho.
 - Abrir menus e diálogos por toque deixa de exibir o anel de foco no WebKit; o contorno continua restrito à navegação por teclado. Os diálogos de horário usam o nome do campo como rótulo acessível, em vez do título genérico do seletor.
 - O primeiro registro do service worker não anuncia uma atualização nem recarrega a página; uma atualização posterior na mesma aba volta a exibir o aviso para o usuário.
 - No Painel, os cartões de Infrequência e Cobertura ficam empilhados no celular, mantendo o mesmo espaçamento entre eles; a partir de 600 px, continuam lado a lado.

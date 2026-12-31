@@ -20,6 +20,12 @@ createRoot(raiz).render(
         descricao={descricao}
         tamanho="linha"
       />
+      <AlertaCompacto
+        variante="indisponivel"
+        descricao={descricao}
+        tamanho="linha"
+        acao={{ rotulo: "Tentar novamente", onClick: () => {} }}
+      />
       <AlertaCompacto variante="offline" descricao={descricao} tamanho="linha" />
       <AlertaCompacto variante="dados_invalidos" descricao={descricao} />
     </Stack>

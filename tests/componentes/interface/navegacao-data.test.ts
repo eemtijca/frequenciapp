@@ -123,10 +123,11 @@ it("só exibe a confirmação da Chamada na sessão que iniciou o salvamento", a
         });
       },
     );
+    const botaoSalvar = page.getByRole("button", { name: "Salvar chamada", exact: true });
     const salvar = async () => {
-      await page.getByRole("button", { name: "Salvar", exact: true }).click();
+      await botaoSalvar.click();
       await page
-        .getByRole("alertdialog", { name: "Salvar chamada?", exact: true })
+        .getByRole("alertdialog", { name: "Salvar a chamada?", exact: true })
         .getByRole("button", { name: "Salvar", exact: true })
         .click();
     };
@@ -135,7 +136,7 @@ it("só exibe a confirmação da Chamada na sessão que iniciou o salvamento", a
     await anterior.aguardar();
     await page.getByRole("button", { name: "Iniciar outra sessão da mesma conta" }).click();
     await esperar(page.getByLabel("Sessão da fixture")).toHaveText("2");
-    await esperar(page.getByRole("button", { name: "Salvar", exact: true })).toBeEnabled();
+    await esperar(botaoSalvar).toBeEnabled();
     await anterior.liberar();
     const concluidos = page.getByLabel("Salvamentos concluídos");
     await esperar(concluidos).toHaveText("0");
@@ -229,14 +230,14 @@ it.each([
       return responder(200, { frequencia: vigente });
     });
     const barra = page.locator('footer[aria-label="Barra de salvamento"]');
-    const botaoSalvar = barra.getByRole("button", { name: "Salvar", exact: true });
+    const botaoSalvar = barra.getByRole("button", { name: "Salvar chamada", exact: true });
     const salvar = async () => {
       await botaoSalvar.click({ timeout: 5000 });
       const confirmar = page
-        .getByRole("alertdialog", { name: "Salvar chamada?" })
+        .getByRole("alertdialog", { name: "Salvar a chamada?" })
         .getByRole("button", { name: "Salvar", exact: true });
       await esperar(confirmar).toBeEnabled();
-      // As duas ativações chegam no mesmo turno, antes que o DOM passe a desabilitar o botão.
+      // As duas ativações chegam no mesmo turno, antes que a janela saia do DOM.
       await confirmar.evaluate((botao: HTMLButtonElement) => {
         botao.click();
         botao.click();
@@ -277,13 +278,14 @@ it.each([
     await esperar(botaoSalvar).toBeEnabled();
     expect(leiturasDaChamada).toBe(1);
     expect(envios).toHaveLength(1);
-    await marca.click();
+    await page.getByRole("button", { name: "Presente: Aluno teste" }).click();
     await esperar(marca).toHaveAttribute("aria-pressed", "false");
     await salvar();
     await esperar.poll(() => envios.length).toBe(2);
     expect(envios[1]).toMatchObject({ revisao: 0, faltas: [] });
     await anterior.liberar();
-    await esperar(barra.getByRole("button", { name: "Salvando..." })).toBeDisabled();
+    await esperar(barra.getByText("Salvando...", { exact: true })).toBeVisible();
+    await esperar(botaoSalvar).toBeDisabled();
     await esperar(marca).toHaveAttribute("aria-pressed", "false");
     await esperar(page.getByText("Chamada salva com 1 falta.")).toHaveCount(0);
     await esperar(page.getByText("Gravação anterior recusada.", { exact: true })).toHaveCount(0);
@@ -297,7 +299,7 @@ it.each([
     responderSegundoEnvio.resolve();
     if (gravacaoPrevia) {
       await esperar(page.getByText("A chamada foi salva em outro aparelho")).toBeVisible();
-      await esperar(botaoSalvar).toBeDisabled();
+      await esperar(botaoSalvar).toHaveCount(0);
       await esperar(marca).toHaveAttribute("aria-pressed", "false");
       expect(await lerRascunho()).toEqual([[]]);
       const recarregar = page.getByRole("button", { name: "Recarregar versão salva" });
@@ -306,7 +308,7 @@ it.each([
       await esperar(marca).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
       expect(leiturasDaChamada).toBe(2);
     } else {
-      await esperar(page.getByRole("button", { name: /^Desbloquear chamada/ })).toBeVisible();
+      await esperar(barra.getByRole("button", { name: "Editar", exact: true })).toBeVisible();
     }
     expect(await lerRascunho()).toEqual([]);
     expect(respostas).toEqual(gravacaoPrevia ? [200, 409] : [503, 200]);
@@ -321,6 +323,50 @@ it.each([
     responderSaida.resolve();
     confirmarSessao.resolve();
     responderSegundoEnvio.resolve();
+    await page.close();
+  }
+});
+
+it("fecha a revisão e devolve a marcação quando as turmas são relidas", async () => {
+  const page = await browser.newPage({ reducedMotion: "reduce", serviceWorkers: "block" });
+  const releitura = Promise.withResolvers<void>();
+  const envios: { faltas: Frequencia["faltas"] }[] = [];
+  let leituras = 0;
+  try {
+    await page.route("**/api/**", async (rota) => {
+      const pedido = rota.request();
+      if (pedido.method() === "POST") {
+        envios.push(pedido.postDataJSON());
+        return rota.fulfill({ status: 503, json: { error: "Fora do teste." } });
+      }
+      if (new URL(pedido.url()).searchParams.has("dia") && ++leituras > 1) await releitura.promise;
+      return rota.fulfill({ json: { frequencias: [], alertas: [], resumo: null } });
+    });
+    await page.goto(`${url}?tela=chamada-turmas-relidas`);
+    const barra = page.locator('footer[aria-label="Barra de salvamento"]');
+    const salvar = barra.getByRole("button", { name: "Salvar chamada", exact: true });
+    const revisao = page.getByRole("alertdialog", { name: "Salvar a chamada?" });
+    const marca = page.getByRole("button", { name: /^Aluno teste:/ });
+    await marca.click();
+    await salvar.click();
+    await esperar(revisao).toBeVisible();
+    await page
+      .getByRole("button", { name: "Reler as turmas", includeHidden: true })
+      .evaluate((botao: HTMLButtonElement) => botao.click());
+    await esperar(revisao).toHaveCount(0);
+    await esperar(barra.getByText("Carregando...", { exact: true })).toBeVisible();
+    releitura.resolve();
+    await esperar(barra.getByText("Alterações não salvas", { exact: true })).toBeVisible();
+    await esperar(marca).toHaveAttribute("aria-pressed", "true");
+    await esperar(revisao).toHaveCount(0);
+    expect([leituras, envios.length]).toEqual([2, 0]);
+
+    await salvar.click();
+    await revisao.getByRole("button", { name: "Salvar", exact: true }).click();
+    await esperar.poll(() => envios.length).toBe(1);
+    expect(envios[0]?.faltas).toMatchObject([{ alunoId: "aluno", horarios: ["aula-0"] }]);
+  } finally {
+    releitura.resolve();
     await page.close();
   }
 });
@@ -370,13 +416,24 @@ it("verifica antes de gravar, mantém o rascunho ao cancelar e confirma sem moti
     await marca.click();
     await esperar(marca).toHaveAttribute("aria-pressed", "true");
     const barra = page.locator('footer[aria-label="Barra de salvamento"]');
-    const salvar = barra.getByRole("button", { name: "Salvar", exact: true });
-    const revisao = page.getByRole("alertdialog", { name: "Salvar chamada?" });
-    const historica = page.getByRole("dialog", { name: "Confirmar chamada histórica?" });
-    const iniciar = async () => {
-      await salvar.click({ timeout: 5000 });
-      const continuar = revisao.getByRole("button", { name: "Continuar revisando" });
+    const salvar = barra.getByRole("button", { name: "Salvar chamada", exact: true });
+    const historica = page.getByRole("alertdialog", { name: "Confirmar chamada histórica?" });
+    const continuar = historica.getByRole("button", { name: "Continuar revisando" });
+    await salvar.click({ timeout: 5000 });
+    await esperar.poll(() => verificacoes).toBe(1);
+    // A revisão só abre depois da resposta, e nada é gravado enquanto isso.
+    await esperar(salvar).toHaveAttribute("aria-busy", "true");
+    await esperar(page.getByText("Salvando...", { exact: true })).toHaveCount(0);
+    await esperar(page.getByRole("alertdialog")).toHaveCount(0);
+    expect(envios).toEqual([]);
+    liberar.resolve();
+    for (const cancelar of [
+      () => continuar.click(),
+      () => page.keyboard.press("Escape"),
+      () => historica.getByRole("button", { name: "Fechar", exact: true }).click(),
+    ]) {
       await esperar(continuar).toBeFocused();
+      await esperar(historica.getByRole("listitem")).toHaveText([/Aluno teste/]);
       const geometria = await continuar.evaluate((botao) => {
         const range = document.createRange();
         range.selectNodeContents(botao);
@@ -393,33 +450,28 @@ it("verifica antes de gravar, mantém o rascunho ao cancelar e confirma sem moti
         };
       });
       expect(geometria).toEqual({ linhas: 1, cabe: true });
-      await revisao.getByRole("button", { name: "Salvar", exact: true }).click({ timeout: 2000 });
-    };
-    await iniciar();
-    await esperar.poll(() => verificacoes).toBe(1);
-    await esperar(revisao.getByRole("button", { name: "Verificando chamada..." })).toBeDisabled();
-    await esperar(page.getByText("Salvando...", { exact: true })).toHaveCount(0);
-    expect(envios).toEqual([]);
-    liberar.resolve();
-    for (const cancelar of [
-      () => historica.getByRole("button", { name: "Cancelar", exact: true }).click(),
-      () => page.keyboard.press("Escape"),
-      () => historica.getByRole("button", { name: "Fechar", exact: true }).click(),
-    ]) {
-      await esperar(historica).toBeVisible();
       expect(envios).toEqual([]);
       await cancelar();
       await esperar(salvar).toBeFocused();
       await esperar(marca).toHaveAttribute("aria-pressed", "true");
-      await iniciar();
+      await salvar.click();
     }
     await esperar(historica).toBeVisible();
     expect(verificacoes).toBe(4);
     expect(envios).toEqual([]);
-    await historica.getByLabel("Motivo (opcional)").fill("  ");
-    await historica.getByRole("button", { name: "Confirmar e salvar" }).click();
+    const motivo = historica.getByLabel("Motivo (opcional)");
+    const confirmar = historica.getByRole("button", { name: "Confirmar e salvar" });
+    const curto = historica.getByText("O motivo deve ter pelo menos 3 caracteres.");
+    await motivo.fill("ab");
+    await confirmar.click();
+    await esperar(curto).toBeVisible();
+    expect(envios).toEqual([]);
+    await motivo.fill("  ");
+    await esperar(curto).toHaveCount(0);
+    await confirmar.click();
     await esperar.poll(() => envios.length).toBe(1);
-    await esperar(barra.getByRole("button", { name: "Salvando..." })).toBeDisabled();
+    await esperar(barra.getByText("Salvando...", { exact: true })).toBeVisible();
+    await esperar(salvar).toBeDisabled();
     expect(envios[0]).toMatchObject({
       confirmarHistorico: true,
       listaRevisada: ["aluno"],
@@ -427,7 +479,7 @@ it("verifica antes de gravar, mantém o rascunho ao cancelar e confirma sem moti
     });
     expect(envios[0]).not.toHaveProperty("motivo");
     gravar.resolve();
-    await esperar(page.getByRole("button", { name: /^Desbloquear chamada/ })).toBeVisible();
+    await esperar(barra.getByRole("button", { name: "Editar", exact: true })).toBeVisible();
     expect(envios).toHaveLength(1);
   } finally {
     liberar.resolve();
@@ -594,7 +646,7 @@ it("no painel claro a navegação usa o desenho MUI com fio sutil", async () => 
 });
 
 // As demais visões usam o mesmo padrão, mas cada uma monta a sua própria navegação.
-it.each(["chamada", "parcial", "entradas", "saidas"])(
+it.each(["parcial", "entradas", "saidas"])(
   "aplica o desenho MUI com fio sutil à navegação da tela %s",
   async (tela) => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
@@ -680,8 +732,8 @@ it("foco de teclado no seletor claro tem contorno com contraste contra a superf�
 
 for (const largura of [320, 390, 1280]) {
   for (const tema of ["light", "dark"] as const) {
-    it(`navegação responsiva e acessível nas cinco visões: ${largura}px ${tema}`, async () => {
-      for (const tela of ["painel", "chamada", "parcial", "entradas", "saidas"]) {
+    it(`navegação responsiva e acessível entre os dias: ${largura}px ${tema}`, async () => {
+      for (const tela of ["painel", "parcial", "entradas", "saidas"]) {
         const page = await browser.newPage({
           viewport: { width: largura, height: 844 },
           reducedMotion: "reduce",
@@ -726,7 +778,7 @@ for (const largura of [320, 390, 1280]) {
           expect(b.x + b.width).toBeLessThanOrEqual(c.x);
           // Texto, legenda e ícones ativos contra sua superfície efetiva; desabilitados são isentos.
           await conferirContrasteDoControle(periodo);
-          if (tela === "painel" || tela === "chamada") {
+          if (tela === "painel") {
             await page
               .locator('section[aria-label="Resumo da semana"][aria-busy="false"]')
               .waitFor();

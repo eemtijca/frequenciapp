@@ -1,4 +1,4 @@
-// Mede a nuvem na Chamada com HTTP 503 sintético e nos avisos compactos sem ação.
+// Mede a nuvem na Chamada com HTTP 503 sintético e nos avisos compactos com e sem ação.
 import { join } from "node:path";
 import { chromium, expect as esperar, type Browser, type Locator } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -62,7 +62,7 @@ it.each([
   [320, "light"],
   [390, "dark"],
   [1440, "light"],
-] as const)("alinha a nuvem ao título da Chamada com ação a %i px (%s)", async (width, tema) => {
+] as const)("alinha a nuvem ao título e repete pela barra a %i px (%s)", async (width, tema) => {
   const pagina = await navegador.newPage({
     viewport: { width, height: 900 },
     isMobile: width < TOKENS_LAYOUT.breakpoints.sm,
@@ -98,8 +98,11 @@ it.each([
     });
     await pagina.goto(endereco.href);
     const aviso = pagina.getByRole("status").filter({ hasText: "Serviço indisponível" });
-    const repetir = aviso.getByRole("button", { name: "Tentar novamente", exact: true });
+    // A ação do momento da Chamada fica sempre no mesmo botão da barra.
+    const barra = pagina.getByRole("region", { name: "Barra de salvamento", exact: true });
+    const repetir = barra.getByRole("button", { name: "Tentar novamente", exact: true });
     await esperar(repetir).toBeEnabled();
+    await esperar(barra.getByText("Falha ao carregar", { exact: true })).toBeVisible();
     await pagina.evaluate(() => document.fonts.ready.then(() => undefined));
     await esperar
       .poll(() => aviso.evaluate((el) => getComputedStyle(el.parentElement ?? el).opacity))
@@ -112,12 +115,11 @@ it.each([
       .toBeLessThanOrEqual(2);
     expect.soft(medidas.folga).toBeGreaterThan(0);
     expect.soft(medidas.antesDaDescricao).toBe(true);
-    expect.soft(medidas.depoisDaDescricao).toBe(true);
     expect.soft(medidas.alinhamentoDaDescricao).toBeCloseTo(0, 0);
-    expect.soft(medidas.alinhamentoDaAcao).toBeCloseTo(0, 0);
+    expect.soft(medidas.alinhamentoDaAcao).toBeNull();
     await repetir.click();
     await esperar(aviso).toHaveCount(0);
-    await esperar(pagina.getByRole("button", { name: "Salvar", exact: true })).toBeEnabled();
+    await esperar(barra.getByRole("button", { name: "Salvar chamada", exact: true })).toBeEnabled();
     expect(leituras).toBe(2);
   } finally {
     await pagina.close();
@@ -125,7 +127,7 @@ it.each([
   expect(erros).toEqual([]);
 });
 
-it("ancora a nuvem em título personalizado sem ação e mantém os demais avisos", async () => {
+it("ancora a nuvem em título personalizado, alinha a ação e mantém os demais avisos", async () => {
   const pagina = await navegador.newPage({ viewport: { width: 320, height: 844 } });
   try {
     await pagina.goto(new URL("servico-indisponivel.html", servidor.url).href);
@@ -138,6 +140,14 @@ it("ancora a nuvem em título personalizado sem ação e mantém os demais aviso
     expect.soft(medidas.folga).toBeGreaterThan(0);
     expect.soft(medidas.antesDaDescricao).toBe(true);
     expect.soft(medidas.alinhamentoDaAcao).toBeNull();
+
+    const comAcao = pagina.getByRole("status").filter({ hasText: "Serviço indisponível" });
+    const medidasComAcao = await medir(comAcao, "Serviço indisponível", descricao);
+    expect.soft(medidasComAcao.desvio).toBeLessThanOrEqual(2);
+    expect.soft(medidasComAcao.antesDaDescricao).toBe(true);
+    expect.soft(medidasComAcao.depoisDaDescricao).toBe(true);
+    expect.soft(medidasComAcao.alinhamentoDaDescricao).toBeCloseTo(0, 0);
+    expect.soft(medidasComAcao.alinhamentoDaAcao).toBeCloseTo(0, 0);
 
     const offline = pagina.getByRole("status").filter({ hasText: "Sem conexão" });
     expect((await medir(offline, "Sem conexão", descricao)).centroDoAviso).toBeLessThanOrEqual(1);

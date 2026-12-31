@@ -1,5 +1,8 @@
 // Benefícios e frequência mínima: a regra criada e editada na Gestão muda o alerta que a Chamada mostra.
-import { abrirConfiguracoesDaGestao } from "../../helpers/categorias-configuracoes";
+import {
+  abrirConfiguracoesDaGestao,
+  acaoSalvarConfiguracoes,
+} from "../../helpers/categorias-configuracoes";
 import { test, expect, type Page } from "@playwright/test";
 import { comBanco } from "../helpers/banco";
 import { aguardarHidratacao, escolherDataNoPeriodo, trocarVisao } from "../helpers/pagina";
@@ -112,13 +115,7 @@ for (const largura of [320, 390, 800, 1280]) {
     await dialogo.getByRole("button", { name: "Aplicar ao rascunho" }).click();
     const aviso = page.getByText("Benefício adicionado ao rascunho.", { exact: true });
     await expect(aviso).toBeVisible();
-    await page
-      .getByRole("banner")
-      .getByRole("button", { name: /^Salvar(?: alterações)?$/ })
-      .click({
-        trial: true,
-        timeout: 5_000,
-      });
+    await acaoSalvarConfiguracoes(page).click({ trial: true, timeout: 5_000 });
     await page.getByRole("button", { name: "Descartar", exact: true }).click({
       trial: true,
       timeout: 5_000,
@@ -169,13 +166,7 @@ test("a regra criada e editada na Gestão muda o alerta mostrado na Chamada", as
   const avisoRascunho = page.getByText("Benefício adicionado ao rascunho.", { exact: true });
   await expect(avisoRascunho).toBeVisible();
   // O aviso não pode bloquear o salvamento enquanto permanece visível.
-  await page
-    .getByRole("banner")
-    .getByRole("button", { name: /^Salvar(?: alterações)?$/ })
-    .click({
-      trial: true,
-      timeout: 5_000,
-    });
+  await acaoSalvarConfiguracoes(page).click({ trial: true, timeout: 5_000 });
   await expect(avisoRascunho).toBeVisible();
   await salvarConfiguracoes(page);
   await expect(secao.getByText(NOME_BENEFICIO)).toBeVisible();

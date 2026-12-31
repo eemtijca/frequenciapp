@@ -133,7 +133,7 @@ pnpm exec playwright test    # headless, execução serial
 - `playwright.config.ts`: projetos `chromium`, `mobile-chrome` (Pixel 7) e `mobile-webkit` (iPhone 13), `globalSetup` que garante as contas e grava o estado de sessão em `tests/ponta-a-ponta/.auth/`, e `webServer` que sobe o servidor de desenvolvimento quando `PLAYWRIGHT_SKIP_WEBSERVER` não é `1`.
 - `playwright.pwa.config.ts`: roda os specs de PWA contra o build de produção, onde o service worker é o real.
 - Helpers em `tests/ponta-a-ponta/helpers/`: autenticação, acesso ao banco para massa e utilidades de página (hidratação, troca de visão e rolagem do paginador).
-- Specs atuais: autenticação com campos de senha exibir/ocultar e opção de manter conectado, banco sem turmas, chamada diária com falta justificada, chamada por aula com saída parcial e S na grade, seletor de período próprio em popover, troca de visão, seção ativa na barra lateral e no menu do aplicativo, abas da Gestão com toque e teclado, integração com Google Planilhas contra OAuth e Sheets API simulados (conexão Google, estrutura, mapa, prévia na Grade, exportação CSV e desconexão), extras do 3º ano (Alunos por origem, busca por origem na Chamada e origem em massa), saída durante a aula com texto opcional, responsividade (barra lateral, modal centralizado no celular, login simétrico e campos com margem) e tema de três opções.
+- Specs atuais: autenticação com campos de senha exibir/ocultar e opção de manter conectado, banco sem turmas, chamada diária com falta justificada, chamada por aula com saída parcial e S na grade, seletor de período próprio em popover, troca de visão, seção ativa na barra lateral e no menu do aplicativo, abas da Gestão com toque e teclado, integração com Google Planilhas contra OAuth e Sheets API simulados (conexão Google, estrutura, mapa, prévia na Grade, exportação CSV e desconexão), extras do 3º ano (Alunos por origem, turma original no nome acessível da Chamada e origem em massa), saída durante a aula com texto opcional, responsividade (barra lateral, modal centralizado no celular, login simétrico e campos com margem) e tema de três opções.
 - `estados.spec.ts`: verifica 404 e reentrada com aviso de sessão expirada. A consulta de atualização do Painel recebe um 401 real depois do clique; a limpeza do cookie ocorre nessa consulta, para não concorrer com pedidos de fundo. O service worker é bloqueado nesse spec para permitir a interceptação.
 - `entradas.spec.ts`: calendário brasileiro mesmo em navegador inglês, navegação diária, seleção de momento e responsável, chegada atrasada, recarga, remoção confirmada e fluxo de aba/prévia/envio com API falsa. Esse spec e `planilha.spec.ts` bloqueiam o service worker para permitir interceptação de requisições. O PWA continua coberto pela suíte própria.
 - `painel-filtros.spec.ts`: gráficos diários por escopo e gráfico Personalizado entre meses, filtros de série e turma, intervalo inválido, ausência de chamadas, presença sem faltas, recuperação de falha e largura de 360 px. A consulta de período é simulada com alunos sintéticos da própria massa; somente esse grupo bloqueia o service worker. A consulta real por período é coberta pelos contratos de API.
@@ -151,28 +151,24 @@ executada por `test:componentes`; não há passo próprio no CI atual e ela não
 comprova legibilidade de produção.
 
 `tests/ponta-a-ponta/interface/legibilidade-real.spec.ts` exercita o Next real:
-espera `document.fonts.ready`, exige uma face Instrument Sans ou Red Hat Mono carregada e consulta a fonte
-computada no próprio texto da data (ou no placeholder), inclusive seu peso.
-Essa consulta não comprova que cada glifo foi renderizado sem fallback. O teste
-mede o placeholder com padding e bordas fracionários. Os textos descendentes são
-medidos com `Range` e checados contra os recortes dos ancestrais; a data exata
-também deve estar visível e ter área positiva sem recorte. Oito autochecagens com
-HTML sintético verificam recorte, visibilidade, transparência, geometria e fonte
-fallback; não substituem o teste real.
-Registra capturas e verifica chamada, navegação, foco e contêineres também perto de 14rem.
-O teste de alargamento modifica somente o invólucro do controle e seu tamanho
-de fonte no navegador: é um estresse controlado, não prova de zoom do navegador
-ou de acessibilidade em dispositivo físico. Aos domingos a chamada inicia no
-resumo e o selo Hoje da chamada não está disponível; a presença do selo é
-verificada quando a data selecionada é hoje, não é simulada por relógio local.
+espera `document.fonts.ready`, exige a face Instrument Sans carregada e consulta a
+fonte computada no próprio texto da data ou do campo de entrada. Essa consulta não
+comprova que cada glifo foi renderizado sem fallback. O texto é medido com `Range`
+e comparado com os recortes da tela e dos ancestrais. Uma autochecagem com HTML
+sintético mostra que a medição acusa fonte de reserva, texto recortado e texto
+invisível; ela não substitui o teste real.
+A data da Chamada é conferida em 320, 390 e 1280 px para hoje, um dia útil, um
+sábado e o resumo de um domingo, também com o texto em 20 px. O aumento da fonte é
+um estresse controlado no navegador, não prova de zoom ou de acessibilidade em
+dispositivo físico.
 
 O spec autenticado usa a massa E2E padrão e a remove. Tanto seu helper quanto o
 `globalSetup` do Playwright **escrevem no banco**, apagam dados por prefixo E2E
 e podem redefinir contas fixas, mesmo que o teste aborte escritas da página.
 Use exclusivamente banco e servidor descartáveis, isolados e sem outras suítes
 concorrentes; nunca aponte para uma base real. O runner padrão descobre esse spec
-junto com os demais. Para executar apenas os seis casos de login e as oito
-autochecagens sem globalSetup,
+junto com os demais. Para executar apenas os casos de login e a
+autochecagem sem globalSetup,
 sem ler estado de sessão e sem iniciar servidor automaticamente, com o servidor
 descartável já no ar:
 

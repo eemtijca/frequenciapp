@@ -2,83 +2,50 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { aguardarHidratacao, desbloquearChamada, trocarVisao } from "../helpers/pagina";
-import { massaDeDemonstracaoPresente } from "../helpers/banco";
+import { comBanco, massaDeDemonstracaoPresente } from "../helpers/banco";
+import {
+  aguardarHidratacao,
+  barraDaChamada,
+  desbloquearChamada,
+  escolherDataNoPeriodo,
+  trocarVisao,
+} from "../helpers/pagina";
 
 const pastaImagens = path.resolve(process.cwd(), "docs/imagens");
 
-/** Remove o anel de foco da última ação para a captura mostrar só o estado da tela. */
-async function limparFoco(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-  });
-}
-
-/** Abre o Painel em um dia letivo com chamada, voltando quando cai em feriado. */
-async function abrirPainelComDados(page: Page) {
-  const secao = page.locator('section[aria-label="Painel de frequência"]');
-  const cobertura = secao.getByRole("group", { name: "Cobertura do dia", exact: true });
-  const comChamada = cobertura.getByText(/^[1-9]\d* de \d+ alunos com chamada salva$/);
-  for (let tentativa = 0; tentativa < 8; tentativa += 1) {
-    await expect(secao).toHaveAttribute("aria-busy", "false");
-    if (await comChamada.isVisible()) {
-      const grafico = secao.locator('[data-grafico="Faltas do dia por série"] svg').first();
-      const graficos = secao.getByRole("region", { name: "Gráficos do painel", exact: true });
-      await graficos.locator("[data-grafico-sob-demanda]").first().scrollIntoViewIfNeeded();
-      await expect(grafico).toBeVisible();
-      await page.evaluate(() => window.scrollTo(0, 0));
-      return;
-    }
-    if (tentativa < 7)
-      await secao.getByRole("button", { name: "Dia anterior", exact: true }).click();
-  }
-  throw new Error(
-    "Painel sem alunos com chamada salva nos dias consultados. Confira a semente de QA.",
-  );
-}
-
-/** Abre a Chamada em um dia letivo com chamada salva, voltando quando cai em feriado. */
-async function abrirChamadaComDados(page: Page) {
-  const secao = page.locator('section[aria-label="Fazer chamada"]');
-  const estado = secao.locator('footer[aria-label="Barra de salvamento"] [aria-live="polite"]');
-  const salvo = /^(?:Salva em .+|Chamada salva)$/;
-  const liberarEdicao = secao.getByRole("button", { name: /^Desbloquear chamada de / });
-  const alunos = secao.getByRole("list", { name: "Alunos da chamada", exact: true });
-  const semana = secao.getByRole("region", { name: "Resumo da semana", exact: true });
-  const anterior = secao.getByRole("button", { name: "Dia anterior", exact: true });
-  for (let tentativa = 0; tentativa < 8; tentativa += 1) {
-    await expect(estado.or(semana)).toBeVisible();
-    // A seta pode abrir o resumo de domingo, que não tem barra de salvamento.
-    if (await semana.isVisible()) {
-      await expect(semana).toHaveAttribute("aria-busy", "false");
-      const diaSalvo = semana.getByRole("button", { name: /^Abrir .+, Chamada salva$/ }).last();
-      if (await diaSalvo.isVisible()) await diaSalvo.click();
-      else if (tentativa < 7) await anterior.click();
-      else break;
-      await expect(semana).toBeHidden();
-    }
-    await expect(estado).not.toHaveText("Carregando...");
-    if (salvo.test(await estado.innerText())) {
-      // O botão e a confirmação só existem com revisão salva para a turma e o dia abertos.
-      await expect(liberarEdicao).toBeVisible();
-      await desbloquearChamada(secao);
-      await expect(secao.getByRole("button", { name: /^Bloquear chamada de / })).toBeVisible();
-      await expect(alunos.getByRole("listitem").first()).toBeVisible();
-      return;
-    }
-    if (tentativa < 7)
-      await secao.getByRole("button", { name: "Dia anterior", exact: true }).click();
-  }
-  throw new Error(
-    "Chamada sem revisão salva para a turma nos dias consultados. Confira a semente de QA.",
-  );
-}
-
-async function exigirSemente() {
+/** O dia mais recente entre os que têm mais turmas com a chamada salva. */
+async function ultimoDiaCompleto(): Promise<string> {
   expect(
     await massaDeDemonstracaoPresente(),
     "Capturas exigem a semente aplicada: pnpm run seed",
   ).toBe(true);
+  return comBanco(async (cliente) => {
+    const { rows } = await cliente.query<{ dia: string }>(
+      "select dia::text from frequencias group by dia order by count(*) desc, dia desc limit 1",
+    );
+    return rows[0]?.dia ?? "";
+  });
+}
+
+/** Grava o começo da tela nos dois temas, sem o anel de foco da última ação. */
+async function capturar(page: Page, nome: string): Promise<void> {
+  await mkdir(pastaImagens, { recursive: true });
+  await page
+    .locator('[data-pager="principal"] > section:not([hidden])')
+    .evaluate((tela) => tela.scrollTo(0, 0));
+  for (const [tema, sufixo] of [
+    ["light", "claro"],
+    ["dark", "escuro"],
+  ] as const) {
+    await page.emulateMedia({ colorScheme: tema });
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    await page.screenshot({
+      path: path.join(pastaImagens, `${nome}-${sufixo}.png`),
+      animations: "disabled",
+    });
+  }
 }
 
 test.describe("Capturas do README", () => {
@@ -90,25 +57,16 @@ test.describe("Capturas do README", () => {
 
   test("painel do dia no desktop, claro e escuro", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "chromium", "Capturas de desktop apenas no Chromium.");
-    await exigirSemente();
+    const dia = await ultimoDiaCompleto();
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
     await aguardarHidratacao(page);
     await trocarVisao(page, "Painel", "painel");
-    await abrirPainelComDados(page);
-    await mkdir(pastaImagens, { recursive: true });
-    await page.emulateMedia({ colorScheme: "light" });
-    await limparFoco(page);
-    await page.screenshot({
-      path: path.join(pastaImagens, "painel-desktop-claro.png"),
-      animations: "disabled",
-    });
-    await page.emulateMedia({ colorScheme: "dark" });
-    await limparFoco(page);
-    await page.screenshot({
-      path: path.join(pastaImagens, "painel-desktop-escuro.png"),
-      animations: "disabled",
-    });
+    await escolherDataNoPeriodo(page, "Dia do painel", dia);
+    const painel = page.getByRole("region", { name: "Painel de frequência", exact: true });
+    await expect(painel.getByRole("group", { name: "Resumo do dia", exact: true })).toBeVisible();
+    await expect(painel).toHaveAttribute("aria-busy", "false");
+    await capturar(page, "painel-desktop");
   });
 
   test("chamada no celular, claro e escuro", async ({ page }, testInfo) => {
@@ -116,24 +74,16 @@ test.describe("Capturas do README", () => {
       testInfo.project.name !== "mobile-chrome",
       "Capturas de celular apenas no mobile-chrome.",
     );
-    await exigirSemente();
+    const dia = await ultimoDiaCompleto();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
     await aguardarHidratacao(page);
     await trocarVisao(page, "Chamada", "chamada");
-    await abrirChamadaComDados(page);
-    await mkdir(pastaImagens, { recursive: true });
-    await page.emulateMedia({ colorScheme: "light" });
-    await limparFoco(page);
-    await page.screenshot({
-      path: path.join(pastaImagens, "chamada-mobile-claro.png"),
-      animations: "disabled",
-    });
-    await page.emulateMedia({ colorScheme: "dark" });
-    await limparFoco(page);
-    await page.screenshot({
-      path: path.join(pastaImagens, "chamada-mobile-escuro.png"),
-      animations: "disabled",
-    });
+    await escolherDataNoPeriodo(page, "Data da chamada", dia);
+    const chamada = page.getByRole("region", { name: "Fazer chamada", exact: true });
+    // A correção liberada mostra os botões de marcar com as faltas do dia.
+    await desbloquearChamada(chamada);
+    await expect(barraDaChamada(chamada)).toContainText("Correção liberada");
+    await capturar(page, "chamada-mobile");
   });
 });

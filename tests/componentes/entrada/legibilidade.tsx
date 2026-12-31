@@ -19,14 +19,14 @@ const data = "2026-11-02";
 const naChamada = location.search.includes("chamada");
 createRoot(raiz).render(
   <ThemeProvider theme={tema} defaultMode="system" modeStorageKey="theme" disableTransitionOnChange>
-    {naChamada ? null : <CssBaseline enableColorScheme />}
+    <CssBaseline enableColorScheme />
     <LocalizationProvider
       dateAdapter={AdapterDayjs}
       adapterLocale="pt-br"
       localeText={ptBR.components.MuiLocalizationProvider.defaultProps.localeText}
     >
       {naChamada ? (
-        <Box component="main" sx={{ p: 2 }}>
+        <Box component="main">
           <VistaFrequencia
             diaCorrente={data}
             fuso="America/Sao_Paulo"

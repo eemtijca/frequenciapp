@@ -1,0 +1,151 @@
+"use client";
+
+// Revisão antes de salvar: quem está com falta e, na chamada antiga sem lista comprovada,
+// a confirmação que fica na auditoria.
+import { useState } from "react";
+import Box from "@mui/material/Box";
+import type { AlunoDaChamada } from "@/components/chamada/lista-alunos";
+import { EtiquetaMarca } from "@/components/chamada/marca-aluno";
+import { Botao } from "@/components/ui/mui/botao";
+import { Campo } from "@/components/ui/mui/campo";
+import { Dialogo } from "@/components/ui/mui/dialogo";
+import { CampoTexto } from "@/components/ui/mui/text-field";
+import { cor, espaco, tabular, tipo } from "@/theme/sistema";
+
+interface Props {
+  aberto: boolean;
+  /** Corrige uma chamada já salva. */
+  correcao: boolean;
+  /** Turma e dia, como "1º ano A, quarta, 11 de novembro". */
+  quando: string;
+  total: number;
+  faltas: AlunoDaChamada[];
+  /** Não dá para comprovar quem estava na turma: pede confirmação com motivo opcional. */
+  historica: boolean;
+  onFechar: () => void;
+  onSalvar: (motivo?: string) => void;
+}
+
+export function DialogoSalvarChamada({
+  aberto,
+  correcao,
+  quando,
+  total,
+  faltas,
+  historica,
+  onFechar,
+  onSalvar,
+}: Props) {
+  const [motivo, setMotivo] = useState("");
+  const [erro, setErro] = useState("");
+
+  function salvar() {
+    const texto = motivo.trim();
+    if (historica && texto && texto.length < 3) {
+      setErro("O motivo deve ter pelo menos 3 caracteres.");
+      return;
+    }
+    onSalvar(historica ? texto : undefined);
+  }
+
+  return (
+    <Dialogo
+      aberto={aberto}
+      onFechar={onFechar}
+      papel="alertdialog"
+      titulo={
+        historica
+          ? "Confirmar chamada histórica?"
+          : correcao
+            ? "Salvar a correção?"
+            : "Salvar a chamada?"
+      }
+      descricao={
+        <>
+          {quando}
+          <Box component="strong" sx={{ display: "block", ...tipo.tituloMedio, ...tabular }}>
+            {faltas.length > 0
+              ? `${faltas.length} ${faltas.length === 1 ? "falta" : "faltas"} em ${total} ${total === 1 ? "aluno" : "alunos"}`
+              : `Ninguém faltou. ${total === 1 ? "O aluno fica como presente." : `Os ${total} alunos ficam como presentes.`}`}
+          </Box>
+          {historica &&
+            "Não foi possível comprovar quem estava na turma nesse dia. A confirmação fica registrada na auditoria."}
+        </>
+      }
+      acoes={
+        <>
+          <Botao variante="contorno" data-autofocus onClick={onFechar}>
+            Continuar revisando
+          </Botao>
+          <Botao variante="principal" onClick={salvar}>
+            {historica ? "Confirmar e salvar" : "Salvar"}
+          </Botao>
+        </>
+      }
+    >
+      {faltas.length > 0 && (
+        <Box
+          component="ul"
+          aria-label="Alunos com falta"
+          tabIndex={0}
+          sx={{ m: 0, p: 0, maxHeight: "40dvh", overflowY: "auto", listStyle: "none" }}
+        >
+          {faltas.map((falta) => (
+            <Box
+              key={falta.id}
+              component="li"
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                gap: espaco.md,
+                py: espaco.sm,
+                borderBottom: `1px solid ${cor.contornoVariante}`,
+                "&:last-of-type": { borderBottom: 0 },
+              }}
+            >
+              <Box
+                component="span"
+                sx={{ ...tipo.monoMedio, ...tabular, color: cor.naSuperficieVariante }}
+              >
+                {falta.numero}
+              </Box>
+              <Box component="span" sx={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
+                <Box component="span" sx={{ display: "block", ...tipo.tituloMedio }}>
+                  {falta.nome}
+                </Box>
+                <Box
+                  component="span"
+                  sx={{
+                    ...tipo.corpoPequeno,
+                    color: falta.motivo ? "justificada.texto" : "falta.texto",
+                  }}
+                >
+                  {falta.parte && `${falta.parte}. `}
+                  {falta.motivo || "Sem justificativa"}
+                </Box>
+              </Box>
+              <EtiquetaMarca marca={falta.motivo ? "justificada" : "falta"} />
+            </Box>
+          ))}
+        </Box>
+      )}
+      {historica && (
+        <Campo id="motivo-historico" rotulo="Motivo (opcional)" erro={erro || undefined}>
+          <CampoTexto
+            valor={motivo}
+            onValor={(valor) => {
+              setMotivo(valor);
+              setErro("");
+            }}
+            maxLength={200}
+            placeholder="Ex.: chamada do diário de papel"
+            erro={erro || undefined}
+          />
+        </Campo>
+      )}
+      <Box component="p" sx={{ m: 0, ...tipo.corpoPequeno, color: cor.naSuperficieVariante }}>
+        Depois de salva, a chamada fica bloqueada para edição.
+      </Box>
+    </Dialogo>
+  );
+}

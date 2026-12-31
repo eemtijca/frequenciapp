@@ -1,14 +1,16 @@
-// Lista da Chamada: justificativas bloqueadas, estados suaves e acumulado mensal.
+// Lista da Chamada: a chamada salva só mostra a marca e o motivo, e o acumulado do aluno
+// acompanha a correção e o mês consultado.
 import { test, expect, type Page } from "@playwright/test";
 import { comBanco } from "../helpers/banco";
 import {
+  abrirChamada,
   abrirDiaSeResumo,
-  aguardarHidratacao,
   desbloquearChamada,
+  escolherDataNoPeriodo,
   salvarChamada,
-  trocarVisao,
 } from "../helpers/pagina";
 import { diaDeChamada } from "../helpers/dia";
+import { medirAreaToque } from "../../apoio/area-toque";
 import { diaDaSemanaIso, diasDoMes } from "@/domain/frequencia";
 
 test.use({ serviceWorkers: "block" });
@@ -88,146 +90,106 @@ test.beforeEach(async ({ page }) => {
     expect(resposta.ok()).toBe(true);
   }
 });
-async function abrir(page: Page) {
-  await page.goto("/");
-  await aguardarHidratacao(page);
-  await trocarVisao(page, "Chamada", "chamada");
-  const secao = page.getByRole("region", { name: "Fazer chamada", exact: true });
-  await expect(
-    secao.getByRole("button", { name: new RegExp(`^Desbloquear chamada de ${prefixo}`) }),
-  ).toBeVisible();
-  return secao;
-}
-async function mesPassado(page: Page) {
-  await page.locator("#dia-frequencia").click();
-  const calendario = page.getByRole("dialog", { name: "Data da chamada", exact: true });
-  await calendario.getByRole("button", { name: "Mês anterior", exact: true }).click();
-  const nome = new Intl.DateTimeFormat("pt-BR", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(`${primeiro}T12:00:00Z`));
-  await calendario.getByRole("button", { name: new RegExp(`^${nome}(,|$)`) }).click();
-}
+const TURMA = new RegExp(`^${prefixo} A$`);
 
-test("simplifica a chamada bloqueada, destaca os estados e atualiza o mês após corrigir", async ({
+test("a chamada salva mostra só a marca e o motivo, e a correção atualiza o mês do aluno", async ({
   page,
-}, info) => {
-  await page.setViewportSize({ width: info.project.name === "chromium" ? 1280 : 320, height: 900 });
-  const secao = await abrir(page);
+}) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  const secao = await abrirChamada(page, TURMA);
   const lista = secao.getByRole("list", { name: "Alunos da chamada", exact: true });
-  const falta = lista.getByRole("listitem").filter({ hasText: `${prefixo} Falta` });
-  const justificada = lista.getByRole("listitem").filter({ hasText: `${prefixo} Justificada` });
-  await expect(secao.getByRole("searchbox")).toHaveCount(0);
-  await expect(lista.locator("..").getByText(/^\d+ alunos$/)).toHaveCount(0);
-  await expect(falta.getByRole("combobox")).toHaveCount(0);
-  await expect(justificada.getByRole("combobox")).toHaveCount(0);
-  await expect(justificada.getByRole("textbox", { name: /Observação da falta/ })).toHaveCount(0);
-  await expect(justificada.getByText("Outros", { exact: true })).toHaveCount(1);
-  await expect(falta.getByRole("img", { name: "1 falta", exact: true })).toBeVisible();
-  await expect(
-    justificada.getByRole("img", { name: "1 falta justificada", exact: true }),
-  ).toBeVisible();
-  const corF = await falta.evaluate((e) => getComputedStyle(e).backgroundColor);
-  const corFj = await justificada.evaluate((e) => getComputedStyle(e).backgroundColor);
-  // Como na referência: tom de status a 25% no desktop e a 20% no celular.
-  const desktop = info.project.name === "chromium";
-  expect(corF).toBe(desktop ? "rgb(255, 248, 248)" : "rgb(255, 249, 249)");
-  expect(corFj).toBe(desktop ? "rgb(246, 250, 255)" : "rgb(248, 251, 255)");
-  const marcaF = falta.getByRole("button", { name: /^Falta:/ });
-  const marcaFj = justificada.getByRole("button", { name: /^Falta justificada:/ });
-  expect(await marcaF.evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe(
-    await marcaFj.evaluate((e) => getComputedStyle(e).backgroundColor),
-  );
-
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  for (const tema of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme: tema });
-    await lista.screenshot({ path: info.outputPath(`lista-${tema}.png`), animations: "disabled" });
-  }
-  await desbloquearChamada(secao);
-  for (const linha of [falta, justificada]) {
-    const botao = linha.getByRole("button", { name: /: falta/ });
-    await expect(botao).toBeEnabled();
-    const faixa = linha.locator("[data-faixa-toque]");
-    await faixa.evaluate((elemento) => elemento.scrollIntoView({ block: "center" }));
-    const caixa = await faixa.boundingBox();
-    if (!caixa) throw new Error("Faixa de marcação sem posição.");
-    expect(caixa.height).toBeGreaterThanOrEqual(48);
-    expect(caixa.width).toBeGreaterThanOrEqual(48);
-    // O selo é decorativo. As extremidades dos botões recebem o toque na faixa.
-    const caixaBotao = await botao.boundingBox();
-    if (!caixaBotao) throw new Error("Botão do aluno sem posição.");
-    expect(
-      await botao.evaluate(
-        (elemento, area) =>
-          elemento.contains(document.elementFromPoint(area.x + 2, area.y + area.height / 2)),
-        caixaBotao,
-      ),
-    ).toBe(true);
-    const segmentado = linha.getByRole("button", { name: /^Falta( justificada)?:/ });
-    const caixaSegmentado = await segmentado.boundingBox();
-    if (!caixaSegmentado) throw new Error("Marca segmentada sem posição.");
-    expect(
-      await segmentado.evaluate(
-        (elemento, area) =>
-          elemento.contains(
-            document.elementFromPoint(area.x + area.width - 2, area.y + area.height / 2),
-          ),
-        caixaSegmentado,
-      ),
-    ).toBe(true);
-  }
-  await expect(justificada.getByRole("textbox", { name: /Observação da falta/ })).toHaveValue(
-    "Motivo de demonstração",
-  );
+  const falta = lista.getByRole("button", { name: new RegExp(`^${prefixo} Falta:`) });
+  const justificada = lista.getByRole("button", { name: new RegExp(`^${prefixo} Justificada:`) });
   await expect(lista.locator("[data-numero]")).toHaveText(["01", "02", "03"]);
-  await falta.getByRole("combobox").click();
+  await expect(falta).toHaveAccessibleName(
+    `${prefixo} Falta: falta. No mês. Acumulado: 1 falta e 0 faltas justificadas.`,
+  );
+  await expect(falta).toContainText("Sem justificativa");
+  await expect(justificada).toContainText("Outros: Motivo de demonstração");
+  await expect(lista.getByRole("group", { name: /^Marcação de / })).toHaveCount(0);
+  await expect(lista.getByRole("combobox")).toHaveCount(0);
+  // Filtrada pelo Resumo, a lista conserva o número do aluno na turma.
+  const resumo = secao.getByRole("button", { name: "Resumo", exact: true });
+  await resumo.click();
+  await secao
+    .getByRole("group", { name: "Mostrar na lista", exact: true })
+    .getByRole("button", { name: /Presentes/ })
+    .click();
+  await expect(lista.locator("[data-numero]")).toHaveText(["03"]);
+  await resumo.click();
+
+  await desbloquearChamada(secao);
+  for (const controle of [
+    falta,
+    ...["Presente", "Falta"].map((marca) =>
+      lista.getByRole("button", { name: `${marca}: ${prefixo} Falta`, exact: true }),
+    ),
+  ]) {
+    const area = await medirAreaToque(controle);
+    expect(area.width).toBeGreaterThanOrEqual(48);
+    expect(area.height).toBeGreaterThanOrEqual(48);
+  }
+
+  // Uma justificativa aberta por vez, sem passar da largura da tela.
+  await justificada.click();
+  const observacao = lista.getByRole("textbox", {
+    name: `Observação da falta de ${prefixo} Justificada`,
+    exact: true,
+  });
+  await expect(observacao).toHaveValue("Motivo de demonstração");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await falta.click();
+  await expect(observacao).toHaveCount(0);
+  await lista
+    .getByRole("combobox", { name: `Justificativa da falta de ${prefixo} Falta`, exact: true })
+    .click();
   await page.getByRole("option", { name: "Doente", exact: true }).click();
-  await expect(falta.getByRole("combobox")).toHaveText("Doente");
-  await expect(falta.getByText("Doente", { exact: true })).toHaveCount(1);
   await salvarChamada(secao);
-  await expect(falta.getByRole("combobox")).toHaveCount(0);
-  await expect(falta.getByText("Doente", { exact: true })).toHaveCount(1);
-  await expect(falta.getByRole("img", { name: "1 falta justificada", exact: true })).toBeVisible();
-  await expect(falta.getByRole("img", { name: "1 falta", exact: true })).toHaveCount(0);
+  await expect(falta).toHaveAccessibleName(
+    `${prefixo} Falta: falta justificada, Doente. No mês. Acumulado: 0 faltas e 1 falta justificada.`,
+  );
+  await expect(lista.getByRole("combobox")).toHaveCount(0);
 });
 
-test("troca o acumulado com o mês consultado e ignora respostas atrasadas", async ({ page }) => {
-  const secao = await abrir(page);
-  const linha = secao
-    .getByRole("list", { name: "Alunos da chamada", exact: true })
-    .getByRole("listitem")
-    .filter({ hasText: `${prefixo} Falta` });
-  await expect(linha.getByRole("img", { name: "1 falta", exact: true })).toBeVisible();
-  await mesPassado(page);
-  await expect(linha.getByRole("img", { name: "2 faltas", exact: true })).toBeVisible();
-  await secao.getByRole("button", { name: "Voltar para hoje", exact: true }).click();
-  await abrirDiaSeResumo(page);
-  await expect(linha.getByRole("img", { name: "1 falta", exact: true })).toBeVisible();
-  let liberar: () => void = () => {};
-  const pendente = new Promise<void>((r) => {
-    liberar = r;
+test("o acumulado acompanha o mês consultado e ignora a resposta atrasada", async ({ page }) => {
+  const secao = await abrirChamada(page, TURMA);
+  const aluno = secao.getByRole("button", { name: new RegExp(`^${prefixo} Falta:`) });
+  const conferirFaltas = (faltas: string) =>
+    expect(aluno).toHaveAccessibleName(new RegExp(`Acumulado: ${faltas} e `));
+  await conferirFaltas("1 falta");
+  await escolherDataNoPeriodo(page, "Data da chamada", primeiro);
+  await conferirFaltas("2 faltas");
+  await voltarParaHoje(page);
+  await conferirFaltas("1 falta");
+
+  let liberar: () => void = () => undefined;
+  const pendente = new Promise<void>((resolver) => {
+    liberar = resolver;
   });
   await page.route(`**/api/frequencias/resumo?de=${mesAnterior}-01&**`, async (rota) => {
     await pendente;
     await rota.continue();
   });
-  await mesPassado(page);
-  await expect(secao.getByRole("button", { name: "Voltar para hoje", exact: true })).toBeEnabled();
-  const resposta = page.waitForResponse((r) => r.url().includes(`resumo?de=${mesAnterior}-01`));
-  await secao.getByRole("button", { name: "Voltar para hoje", exact: true }).click();
-  await abrirDiaSeResumo(page);
-  await expect(linha.getByRole("img", { name: "1 falta", exact: true })).toBeVisible();
+  const atrasada = page.waitForResponse((r) => r.url().includes(`resumo?de=${mesAnterior}-01`));
+  await escolherDataNoPeriodo(page, "Data da chamada", primeiro);
+  await voltarParaHoje(page);
+  await conferirFaltas("1 falta");
   liberar();
-  await (await resposta).finished();
+  await (await atrasada).finished();
   await page.evaluate(
     () =>
       new Promise<void>((resolver) =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolver())),
       ),
   );
-  await expect(linha.getByRole("img", { name: "2 faltas", exact: true })).toHaveCount(0);
-  await expect(linha.getByRole("img", { name: "1 falta", exact: true })).toBeVisible();
+  await conferirFaltas("1 falta");
 });
+
+async function voltarParaHoje(page: Page): Promise<void> {
+  await page.locator("#dia-frequencia").click();
+  await page
+    .getByRole("dialog", { name: "Data da chamada", exact: true })
+    .getByRole("button", { name: "Hoje", exact: true })
+    .click();
+  await abrirDiaSeResumo(page);
+}

@@ -1,144 +1,100 @@
-// Executa o efeito de gravação real isolado; não substitui o aceite da interface no navegador.
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
-import ts from "typescript";
-import { describe, expect, it, vi } from "vitest";
+// Rascunho da Chamada guardado na aba: nenhuma falha do navegador apaga a cópia que ainda serve.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  chaveRascunho,
+  gravarRascunho,
+  lerRascunho,
+  removerRascunho,
+  type RascunhoChamada,
+} from "@/lib/rascunho-chamada";
 
-function efeitoDeGravacao(contexto: Record<string, unknown>): () => void {
-  const texto = readFileSync("src/components/chamada/vista-frequencia.tsx", "utf8");
-  const fonte = ts.createSourceFile(
-    "vista.tsx",
-    texto,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
-  let efeito: ts.Expression | undefined;
-  function visitar(no: ts.Node) {
-    if (
-      ts.isCallExpression(no) &&
-      no.expression.getText(fonte) === "useEffect" &&
-      no.arguments[1]?.getText(fonte).match(/^\[\s*sujo,\s*ausencias,/)
-    )
-      efeito = no.arguments[0];
-    ts.forEachChild(no, visitar);
-  }
-  visitar(fonte);
-  if (!efeito) throw new Error("Efeito de gravação não encontrado.");
-  const js = ts.transpileModule(`const acao = ${efeito.getText(fonte)}; acao;`, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  return runInNewContext(js, contexto) as () => void;
-}
+const chave = chaveRascunho("conta", "R".repeat(43), "2026-11-23", "turma") ?? "";
+const rascunho: RascunhoChamada = {
+  versao: 3,
+  faltas: [{ alunoId: "aluno", horarios: ["aula"] }],
+  revisao: 3,
+};
 
-function leituraDeRascunho(contexto: Record<string, unknown>): () => void {
-  const texto = readFileSync("src/components/chamada/vista-frequencia.tsx", "utf8");
-  const fonte = ts.createSourceFile(
-    "vista.tsx",
-    texto,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
-  let trecho: ts.TryStatement | undefined;
-  function visitar(no: ts.Node) {
-    if (
-      ts.isTryStatement(no) &&
-      no.tryBlock.statements[0]?.getText(fonte).startsWith("const bruto = sessionStorage.getItem")
-    )
-      trecho = no;
-    ts.forEachChild(no, visitar);
-  }
-  visitar(fonte);
-  if (!trecho) throw new Error("Leitura de rascunho não encontrada.");
-  const js = ts.transpileModule(`const acao = () => { ${trecho.getText(fonte)} }; acao;`, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  return runInNewContext(js, contexto) as () => void;
-}
-
-const chaveLocal = `frequencia:rascunho:sessao:conta:${"R".repeat(43)}:2026-11-23:turma`;
-
-describe("leitura local da chamada", () => {
-  it("não apaga cópia recuperável se a leitura é bloqueada", () => {
-    const removeItem = vi.fn();
-    const publicarAviso = vi.fn();
-    const getItem = vi.fn(() => {
-      throw new DOMException("Bloqueado", "SecurityError");
-    });
-    const ler = leituraDeRascunho({
-      chaveDoRascunho: chaveLocal,
-      sessionStorage: { getItem, removeItem },
-      publicarAviso,
-    });
-    expect(ler).not.toThrow();
-    expect(getItem).toHaveBeenCalledExactlyOnceWith(chaveLocal);
-    expect(removeItem).not.toHaveBeenCalled();
-    expect(publicarAviso).toHaveBeenCalledOnce();
+function recusar(nome = "SecurityError") {
+  return vi.fn(() => {
+    throw new DOMException("Falha sintética", nome);
   });
-  it("falha ao remover conteúdo comprovadamente inválido não derruba a chamada", () => {
-    const publicarAviso = vi.fn();
-    const getItem = vi.fn(() => "{");
-    const removeItem = vi.fn(() => {
-      throw new DOMException("Bloqueado", "SecurityError");
-    });
-    const ler = leituraDeRascunho({
-      chaveDoRascunho: chaveLocal,
-      sessionStorage: { getItem, removeItem },
-      publicarAviso,
-    });
-    expect(ler).not.toThrow();
-    expect(getItem).toHaveBeenCalledExactlyOnceWith(chaveLocal);
-    expect(removeItem).toHaveBeenCalledExactlyOnceWith(chaveLocal);
-    expect(publicarAviso).toHaveBeenCalledOnce();
+}
+
+/** Armazenamento em memória; cada teste troca a operação que o navegador recusa. */
+function simularArmazenamento(recusas: Partial<Storage> = {}, inicial?: string) {
+  const copias = new Map(inicial === undefined ? [] : [[chave, inicial]]);
+  const removeItem = vi.fn((item: string) => void copias.delete(item));
+  vi.stubGlobal("sessionStorage", {
+    getItem: (item: string) => copias.get(item) ?? null,
+    setItem: (item: string, valor: string) => void copias.set(item, valor),
+    removeItem,
+    ...recusas,
+  });
+  return { copias, removeItem };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("chave do rascunho", () => {
+  it("separa conta, sessão, dia e turma", () => {
+    expect(chave).toBe(`frequencia:rascunho:sessao:conta:${"R".repeat(43)}:2026-11-23:turma`);
+  });
+
+  it("não existe sem sessão, e nada é lido nem removido", () => {
+    const { removeItem } = simularArmazenamento();
+    expect(chaveRascunho("conta", undefined, "2026-11-23", "turma")).toBeNull();
+    expect(lerRascunho(null)).toBe("ausente");
+    expect(removerRascunho(null)).toBe(true);
+    expect(removeItem).not.toHaveBeenCalled();
   });
 });
 
-describe("rascunho no efeito da chamada", () => {
-  for (const nome of ["QuotaExceededError", "SecurityError"]) {
-    it(`preserva cópia anterior e avisa uma vez por episódio de ${nome}`, () => {
-      const copias = new Map([[chaveLocal, "cópia anterior"]]);
-      let falhar = true;
-      const removeItem = vi.fn((chave: string) => copias.delete(chave));
-      const armazenamento = {
-        setItem(chave: string, valor: string) {
-          if (falhar) throw new DOMException("Falha sintética", nome);
-          copias.set(chave, valor);
-        },
-        removeItem,
-      };
-      const publicarAviso = vi.fn();
-      const estado = {
-        sujo: true,
-        dia: "d",
-        turmaId: "t",
-        ausencias: new Map([["aluno", new Set(["aula"])]]),
-        justificativas: new Map(),
-        observacoes: new Map(),
-        revisaoSalva: 3,
-        sabadoLiberado: false,
-        justificativasAntecipadasRef: { current: [] },
-        falhaRascunho: { current: "" },
-        chaveDoRascunho: chaveLocal,
-        sessionStorage: armazenamento,
-        publicarAviso,
-      };
-      const gravar = efeitoDeGravacao(estado);
-      gravar();
-      gravar();
-      expect(copias.get(chaveLocal)).toBe("cópia anterior");
-      expect(removeItem).not.toHaveBeenCalled();
-      expect(publicarAviso).toHaveBeenCalledOnce();
-      falhar = false;
-      gravar();
-      expect(JSON.parse(copias.get(chaveLocal) ?? "null")).toMatchObject({
-        revisao: 3,
-        faltas: [{ alunoId: "aluno", horarios: ["aula"] }],
-      });
-      falhar = true;
-      gravar();
-      expect(publicarAviso).toHaveBeenCalledTimes(2);
-      expect(estado.ausencias.has("aluno")).toBe(true);
-    });
-  }
+describe("leitura do rascunho", () => {
+  it("devolve o que foi gravado", () => {
+    simularArmazenamento();
+    expect(gravarRascunho(chave, rascunho)).toBe(true);
+    expect(lerRascunho(chave)).toEqual(rascunho);
+  });
+
+  it("não apaga cópia recuperável se a leitura é bloqueada", () => {
+    const { removeItem } = simularArmazenamento({ getItem: recusar() }, "cópia anterior");
+    expect(lerRascunho(chave)).toBe("bloqueado");
+    expect(removeItem).not.toHaveBeenCalled();
+  });
+
+  it("descarta conteúdo ilegível e rascunho de versão anterior", () => {
+    for (const [conteudo, situacao] of [
+      ["{", "ilegivel"],
+      [JSON.stringify({ ...rascunho, versao: 2 }), "ausente"],
+    ] as const) {
+      const { copias } = simularArmazenamento({}, conteudo);
+      expect(lerRascunho(chave)).toBe(situacao);
+      expect(copias.size).toBe(0);
+    }
+  });
+
+  it("falha ao remover conteúdo comprovadamente inválido não derruba a chamada", () => {
+    const removeItem = recusar();
+    simularArmazenamento({ removeItem }, "{");
+    expect(lerRascunho(chave)).toBe("bloqueado");
+    expect(removeItem).toHaveBeenCalledExactlyOnceWith(chave);
+  });
+});
+
+describe("gravação e remoção do rascunho", () => {
+  it.each(["QuotaExceededError", "SecurityError"])("preserva a cópia anterior com %s", (nome) => {
+    const { copias, removeItem } = simularArmazenamento(
+      { setItem: recusar(nome) },
+      "cópia anterior",
+    );
+    expect(gravarRascunho(chave, rascunho)).toBe(false);
+    expect(copias.get(chave)).toBe("cópia anterior");
+    expect(removeItem).not.toHaveBeenCalled();
+  });
+
+  it("informa quando o navegador não remove a cópia", () => {
+    simularArmazenamento({ removeItem: recusar() }, "cópia anterior");
+    expect(removerRascunho(chave)).toBe(false);
+  });
 });

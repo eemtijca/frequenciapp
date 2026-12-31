@@ -113,12 +113,13 @@ async function conferir(
   await escolherTurmaNaChamada(chamada, new RegExp(`^${series[indice]} ${turma}$`));
   const nome = `E2E Config ${nomes[indice]} ${turma}`;
   const linha = chamada.locator("ul li").filter({ hasText: nome });
-  await expect(linha.getByText(`${nome}${exibe ? "*" : ""}`, { exact: true })).toBeVisible();
-  // A turma original não aparece mais em círculo, com ou sem a indicação.
-  await expect(linha.getByRole("img", { name: /Turma original/ })).toHaveCount(0);
+  // O asterisco do cadastro antigo nunca aparece: quem conta a origem é a segunda linha.
+  await expect(linha.getByText(nome, { exact: true })).toBeVisible();
+  const outra = turma === "A" ? "B" : "A";
+  await expect(linha.getByText(`De ${series[indice]} ${outra}`)).toHaveCount(exibe ? 1 : 0);
 }
 
-test("desligada ou ligada sem seleção não mostra origem nem asterisco", async ({ page }) => {
+test("desligada ou ligada sem seleção não mostra a origem", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto("/");
   await aguardarHidratacao(page);

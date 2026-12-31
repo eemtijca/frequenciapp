@@ -414,10 +414,9 @@ export function exibirOrigemNaChamada(
   );
 }
 
-/** O marcador de origem é apenas visual, incluindo os asteriscos legados. */
-export function nomeNaChamada(nome: string, mostrarOrigem: boolean, remanejado = false): string {
-  const semMarcador = nome.replace(/\s*\*+\s*$/, "").trimEnd();
-  return mostrarOrigem && (remanejado || /\*\s*$/.test(nome)) ? `${semMarcador}*` : semMarcador;
+/** Nome sem o asterisco com que cadastros antigos marcam quem veio de outra turma. */
+export function nomeNaChamada(nome: string): string {
+  return nome.replace(/\s*\*+\s*$/, "").trimEnd();
 }
 
 /** Rótulo curto de uma aula: ordem + janela, por exemplo "Aula 1 · 07:00 às 07:50". */
@@ -642,6 +641,23 @@ export function celulasDoMesSemDomingo(mes: string): (string | null)[] {
 export function rotuloDiaSemana(dia: string): string {
   const data = new Date(`${dia}T12:00:00Z`);
   return NOMES_DOS_DIAS[data.getUTCDay()] ?? "";
+}
+
+/** Data de um campo, como "Hoje, 11 nov". O ano só aparece quando não é o corrente. */
+export function rotuloDiaCurto(dia: string, diaCorrente: string): string {
+  const semana = rotuloDiaSemana(dia).slice(0, 3);
+  const quando =
+    dia === diaCorrente ? "Hoje" : `${semana.charAt(0).toUpperCase()}${semana.slice(1)}`;
+  const [ano = "", mes = "", numero = ""] = dia.split("-");
+  const data = `${Number(numero)} ${(NOMES_DOS_MESES[Number(mes) - 1] ?? "").slice(0, 3)}`;
+  return `${quando}, ${data}${ano === diaCorrente.slice(0, 4) ? "" : ` ${ano}`}`;
+}
+
+/** Dia por extenso dentro de uma frase, como "quarta, 11 de novembro". */
+export function rotuloDiaPorExtenso(dia: string): string {
+  const [, mes = "", numero = ""] = dia.split("-");
+  const semana = rotuloDiaSemana(dia).replace("-feira", "");
+  return `${semana}, ${Number(numero)} de ${NOMES_DOS_MESES[Number(mes) - 1] ?? ""}`;
 }
 
 /** Data curta DD/MM, para rótulos densos. */

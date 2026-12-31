@@ -13,7 +13,6 @@ import VistaGrade from "@/components/grade/vista-grade";
 import VistaMovimentacoes from "@/components/relatorios/vista-movimentacoes";
 import VistaPainel from "@/components/painel/vista-painel";
 import VistaFrequencia from "@/components/chamada/vista-frequencia";
-import { LayoutConteudo } from "@/components/layout/layout-conteudo";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import {
   DestinoSessao,
@@ -199,6 +198,20 @@ function ChamadaComTrocaDeAtividade() {
   );
 }
 
+/** Mudar algo na Gestão relê as turmas: a escolhida volta igual, mas em outro objeto. */
+function ChamadaComTurmasRelidas() {
+  const [, setReleituras] = useState(0);
+  return (
+    <DestinoSessao usuarioId="teste" referenciaSessao={"R".repeat(43)}>
+      <button type="button" onClick={() => setReleituras((total) => total + 1)}>
+        Reler as turmas
+      </button>
+      <ChamadaComMarcas inicios={["07:00"]} />
+      <ProvedorAvisos />
+    </DestinoSessao>
+  );
+}
+
 function AcaoDeSaida() {
   const { sair, saindo } = useSaidaSessao();
   return (
@@ -294,6 +307,7 @@ const telas = {
   "chamada-historica": <ChamadaComMarcas historica />,
   "chamada-avisos": <ChamadaComTrocaDeSessao />,
   "chamada-troca-atividade": <ChamadaComTrocaDeAtividade />,
+  "chamada-turmas-relidas": <ChamadaComTurmasRelidas />,
   "chamada-retomada-sessao": <ChamadaComRetomadaDeSessao />,
   "calendario-limitado": (
     <SeletorPeriodo
@@ -422,15 +436,13 @@ createRoot(raiz).render(
       adapterLocale="pt-br"
       localeText={ptBR.components.MuiLocalizationProvider.defaultProps.localeText}
     >
-      {tela === "chamada-largura-semana" ? (
-        <Box component="main" sx={{ ml: { lg: `${TOKENS_LAYOUT.gaveta}px` } }}>
-          <LayoutConteudo largura="gestao">{telas[tela]}</LayoutConteudo>
-        </Box>
-      ) : (
-        <Box component="main" sx={{ p: 2 }}>
-          {telas[tela] ?? telas.painel}
-        </Box>
-      )}
+      {/* A Chamada traz as próprias margens e usa a tela inteira. */}
+      <Box
+        component="main"
+        sx={tela?.startsWith("chamada") ? { ml: { lg: `${TOKENS_LAYOUT.gaveta}px` } } : { p: 2 }}
+      >
+        {telas[tela] ?? telas.painel}
+      </Box>
     </LocalizationProvider>
   </ThemeProvider>,
 );

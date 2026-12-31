@@ -54,10 +54,8 @@ import { BotaoIcone } from "@/components/ui/mui/botao";
 import { SeletorTema } from "@/components/ui/mui/seletor-tema";
 import { LayoutConteudo, type LarguraConteudo } from "@/components/layout/layout-conteudo";
 import {
-  LugarSeloCabecalho,
   medirCabecalhoParaAvisos,
   PilulaCabecalho,
-  ProvedorCabecalho,
   SeloAtualizado,
 } from "@/components/layout/cabecalho";
 import { MarcaCompacta, MarcaTrilho } from "@/components/layout/marca";
@@ -211,7 +209,7 @@ function larguraDaVisao(visao: Visao, emConfiguracoes: boolean): LarguraConteudo
   // precisam acomodar os indicadores ou os filtros sem comprimir a lista.
   if (visao === "relatorios" || visao === "gerador-horarios") return "larga";
   if (visao === "gestao") return emConfiguracoes ? "leitura" : "gestao";
-  if (visao === "painel" || visao === "chamada" || visao === "chamada-parcial") return "gestao";
+  if (visao === "painel" || visao === "chamada-parcial") return "gestao";
   return "leitura";
 }
 
@@ -1459,260 +1457,262 @@ export default function Aplicacao({
             {renderizarMenu(false)}
           </Box>
 
-          <ProvedorCabecalho visaoAtiva={visao}>
+          <Box
+            sx={{
+              display: "flex",
+              flexDirection: "column",
+              flex: 1,
+              minWidth: 0,
+              minHeight: 0,
+            }}
+          >
             <Box
+              ref={medirCabecalhoParaAvisos}
+              component="header"
+              data-imprimir-ocultar
+              sx={{
+                position: "relative",
+                zIndex: 20,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: espaco.sm,
+                flexShrink: 0,
+                height: { xs: TOKENS_LAYOUT.barra.celular, lg: TOKENS_LAYOUT.barra.desktop },
+                px: { xs: espaco.lg, lg: espaco.xl },
+                boxSizing: "border-box",
+                bgcolor: cor.fundoCartao,
+                borderBottom: `1px solid ${cor.contornoVariante}`,
+                ...(emConfigAtiva && {
+                  // Ajusta o espaçamento sem reduzir os alvos de toque.
+                  [MEDIA_CONFIG_COMPACTA]: { px: espaco.sm, gap: espaco.xs },
+                  [MEDIA_CONFIG_MENOR]: { px: espaco.xs },
+                }),
+              }}
+            >
+              <Box sx={{ display: { xs: "flex", lg: "none" }, minWidth: 0 }}>
+                {emConfigAtiva ? (
+                  // Configurações no celular: voltar para Mais e título, como na referência.
+                  <Box
+                    sx={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: espaco.sm,
+                      minWidth: 0,
+                      [MEDIA_CONFIG_COMPACTA]: { gap: espaco.xs },
+                    }}
+                  >
+                    <BotaoIcone
+                      rotulo="Voltar para Mais"
+                      icone={<Simbolo nome="arrow_back" tamanho={22} />}
+                      variante="neutro"
+                      tamanho="pequeno"
+                      onClick={(evento) => abrirFolhaMais(evento.currentTarget)}
+                      sx={{
+                        ...ESTILO_ICONE_CABECALHO,
+                        ml: `-${espaco.sm}`,
+                        [MEDIA_CONFIG_MENOR]: { ml: `-${espaco.xs}` },
+                      }}
+                    />
+                    <Box
+                      component="p"
+                      sx={{
+                        ...tipo.tituloGrande,
+                        fontFamily: familia.display,
+                        color: cor.naSuperficie,
+                        ...truncar,
+                        [MEDIA_CONFIG_MENOR]: { fontSize: tipo.tituloMedio.fontSize },
+                      }}
+                    >
+                      {tituloAtual}
+                    </Box>
+                  </Box>
+                ) : (
+                  <MarcaCompacta />
+                )}
+              </Box>
+              <Box
+                sx={{
+                  display: { xs: "none", lg: "flex" },
+                  alignItems: "center",
+                  gap: espaco.md,
+                  minWidth: 0,
+                }}
+              >
+                <Box
+                  component="p"
+                  sx={{
+                    ...tipo.tituloGrande,
+                    fontFamily: familia.display,
+                    color: cor.naSuperficie,
+                    flexShrink: 0,
+                  }}
+                >
+                  {tituloAtual}
+                </Box>
+                {emConfigAtiva ? (
+                  <PilulaCabecalho>
+                    {secaoAtiva
+                      ? `${categoriaAtiva.rotulo} · ${secaoAtiva.rotulo}`
+                      : categoriaAtiva.rotulo}
+                  </PilulaCabecalho>
+                ) : (
+                  <SeloAtualizado fuso={fuso} />
+                )}
+              </Box>
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: { xs: 0, lg: espaco.sm },
+                  flexShrink: 0,
+                }}
+              >
+                <BotaoAtualizar variante="neutro" tamanho="pequeno" sx={ESTILO_ICONE_CABECALHO} />
+                <Box sx={{ display: { xs: "none", lg: "inline-flex" } }}>
+                  <SeletorTema sx={ESTILO_ICONE_CABECALHO} />
+                </Box>
+                {podeReceberAvisos ? (
+                  <BotaoIcone
+                    rotulo="Configurar notificações"
+                    icone={<Simbolo nome="notifications" tamanho={18} peso={600} />}
+                    variante="neutro"
+                    tamanho="pequeno"
+                    onClick={(evento) => {
+                      origemDialogoRef.current = evento.currentTarget;
+                      setNotificacoesAbertas(true);
+                    }}
+                    sx={
+                      emConfigAtiva
+                        ? {
+                            ...ESTILO_ICONE_CABECALHO,
+                            // Em telas estreitas, as notificações continuam no menu da conta.
+                            [MEDIA_CONFIG_ESTREITA]: { display: "none" },
+                          }
+                        : ESTILO_ICONE_CABECALHO
+                    }
+                  />
+                ) : null}
+                {ehAdmin && emConfigAtiva ? (
+                  <Box
+                    component="span"
+                    ref={setAlvoSalvarConfiguracoes}
+                    sx={{ display: "contents" }}
+                  />
+                ) : null}
+              </Box>
+            </Box>
+
+            {emConfigAtiva ? (
+              <NavegacaoConfiguracoesMovel
+                atual={destinoConfiguracoes}
+                onEscolher={(configuracao) =>
+                  escolherDestino({ visao: "gestao", configuracao }, undefined, true)
+                }
+              />
+            ) : null}
+
+            <Box
+              ref={conteudoRef}
+              component="main"
+              id="conteudo"
+              tabIndex={-1}
+              data-visao={visao}
               sx={{
                 display: "flex",
                 flexDirection: "column",
                 flex: 1,
+                boxSizing: "border-box",
                 minWidth: 0,
                 minHeight: 0,
+                overflow: "hidden",
+                outline: "none",
               }}
             >
-              <Box
-                ref={medirCabecalhoParaAvisos}
-                component="header"
-                data-imprimir-ocultar
-                sx={{
-                  position: "relative",
-                  zIndex: 20,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: espaco.sm,
-                  flexShrink: 0,
-                  height: { xs: TOKENS_LAYOUT.barra.celular, lg: TOKENS_LAYOUT.barra.desktop },
-                  px: { xs: espaco.lg, lg: espaco.xl },
-                  boxSizing: "border-box",
-                  bgcolor: cor.fundoCartao,
-                  borderBottom: `1px solid ${cor.contornoVariante}`,
-                  ...(emConfigAtiva && {
-                    // Ajusta o espaçamento sem reduzir os alvos de toque.
-                    [MEDIA_CONFIG_COMPACTA]: { px: espaco.sm, gap: espaco.xs },
-                    [MEDIA_CONFIG_MENOR]: { px: espaco.xs },
-                  }),
-                }}
+              {saindo ? (
+                <Box sx={{ px: 2 }}>
+                  <IndicadorDeCarregamento texto="Saindo..." />
+                </Box>
+              ) : null}
+              {offline ? (
+                <Alert
+                  severity="warning"
+                  role="status"
+                  icon={<Simbolo nome="wifi_off" tamanho={18} />}
+                  sx={{ borderRadius: 0, flexShrink: 0, py: 0.5 }}
+                >
+                  Sem conexão. As marcações continuam na tela e precisam de internet para salvar.
+                </Alert>
+              ) : null}
+              <QuadroDasVisoes
+                pagerRef={pagerRef}
+                iniciarTrocaRef={iniciarTrocaRef}
+                destino={chaveDoDestino}
+                onPronto={aoFinalizarTroca}
               >
-                <Box sx={{ display: { xs: "flex", lg: "none" }, minWidth: 0 }}>
-                  {emConfigAtiva ? (
-                    // Configurações no celular: voltar para Mais e título, como na referência.
+                {itens.map((item, indice) => {
+                  const ativo = item.visao === visao;
+                  const distante = Math.abs(indice - indiceAtivo) > 1;
+                  if (!visitadas.has(item.visao)) return null;
+                  return (
                     <Box
+                      key={item.visao}
+                      component="section"
+                      role="group"
+                      aria-label={item.rotulo}
+                      aria-hidden={!ativo}
+                      inert={!ativo}
+                      data-distante={distante ? "true" : undefined}
+                      hidden={!ativo}
                       sx={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: espaco.sm,
-                        minWidth: 0,
-                        [MEDIA_CONFIG_COMPACTA]: { gap: espaco.xs },
+                        height: "100%",
+                        width: "100%",
+                        overflowY: "auto",
+                        overscrollBehavior: "contain",
+                        // O foco nunca para atrás das faixas presas nem do aviso flutuante.
+                        scrollPaddingTop:
+                          "calc(var(--altura-topo-preso, 0px) / var(--zoom-tela, 1))",
+                        scrollPaddingBottom: `calc((${TOKENS_LAYOUT.barra.inferior}px + var(--altura-barra-chamada, 0px) + var(--altura-avisos, 0px) + 8px) / var(--zoom-tela, 1))`,
+                        "@media (min-width:1024px)": {
+                          scrollbarGutter:
+                            item.visao === "chamada" ? "stable" : "stable both-edges",
+                        },
+                        ...estiloZoomDaTela(zoom),
+                        ...(distante
+                          ? {
+                              contentVisibility: "auto",
+                              contain: "layout paint style",
+                              containIntrinsicSize: "auto 800px",
+                            }
+                          : {}),
                       }}
                     >
-                      <BotaoIcone
-                        rotulo="Voltar para Mais"
-                        icone={<Simbolo nome="arrow_back" tamanho={22} />}
-                        variante="neutro"
-                        tamanho="pequeno"
-                        onClick={(evento) => abrirFolhaMais(evento.currentTarget)}
-                        sx={{
-                          ...ESTILO_ICONE_CABECALHO,
-                          ml: `-${espaco.sm}`,
-                          [MEDIA_CONFIG_MENOR]: { ml: `-${espaco.xs}` },
-                        }}
-                      />
-                      <Box
-                        component="p"
-                        sx={{
-                          ...tipo.tituloGrande,
-                          fontFamily: familia.display,
-                          color: cor.naSuperficie,
-                          ...truncar,
-                          [MEDIA_CONFIG_MENOR]: { fontSize: tipo.tituloMedio.fontSize },
-                        }}
-                      >
-                        {tituloAtual}
-                      </Box>
-                    </Box>
-                  ) : (
-                    <MarcaCompacta />
-                  )}
-                </Box>
-                <Box
-                  sx={{
-                    display: { xs: "none", lg: "flex" },
-                    alignItems: "center",
-                    gap: espaco.md,
-                    minWidth: 0,
-                  }}
-                >
-                  <Box
-                    component="p"
-                    sx={{
-                      ...tipo.tituloGrande,
-                      fontFamily: familia.display,
-                      color: cor.naSuperficie,
-                      flexShrink: 0,
-                    }}
-                  >
-                    {tituloAtual}
-                  </Box>
-                  <LugarSeloCabecalho
-                    variante="amplo"
-                    padrao={
-                      emConfigAtiva ? (
-                        <PilulaCabecalho>
-                          {secaoAtiva
-                            ? `${categoriaAtiva.rotulo} · ${secaoAtiva.rotulo}`
-                            : categoriaAtiva.rotulo}
-                        </PilulaCabecalho>
-                      ) : (
-                        <SeloAtualizado fuso={fuso} />
-                      )
-                    }
-                  />
-                </Box>
-                <Box
-                  sx={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: { xs: 0, lg: espaco.sm },
-                    flexShrink: 0,
-                  }}
-                >
-                  <Box sx={{ display: { xs: "contents", lg: "none" } }}>
-                    <LugarSeloCabecalho variante="compacto" />
-                  </Box>
-                  <BotaoAtualizar variante="neutro" tamanho="pequeno" sx={ESTILO_ICONE_CABECALHO} />
-                  <Box sx={{ display: { xs: "none", lg: "inline-flex" } }}>
-                    <SeletorTema sx={ESTILO_ICONE_CABECALHO} />
-                  </Box>
-                  {podeReceberAvisos ? (
-                    <BotaoIcone
-                      rotulo="Configurar notificações"
-                      icone={<Simbolo nome="notifications" tamanho={18} peso={600} />}
-                      variante="neutro"
-                      tamanho="pequeno"
-                      onClick={(evento) => {
-                        origemDialogoRef.current = evento.currentTarget;
-                        setNotificacoesAbertas(true);
-                      }}
-                      sx={
-                        emConfigAtiva
-                          ? {
-                              ...ESTILO_ICONE_CABECALHO,
-                              // Em telas estreitas, as notificações continuam no menu da conta.
-                              [MEDIA_CONFIG_ESTREITA]: { display: "none" },
-                            }
-                          : ESTILO_ICONE_CABECALHO
-                      }
-                    />
-                  ) : null}
-                  {ehAdmin && emConfigAtiva ? (
-                    <Box
-                      component="span"
-                      ref={setAlvoSalvarConfiguracoes}
-                      sx={{ display: "contents" }}
-                    />
-                  ) : null}
-                </Box>
-              </Box>
-
-              {emConfigAtiva ? (
-                <NavegacaoConfiguracoesMovel
-                  atual={destinoConfiguracoes}
-                  onEscolher={(configuracao) =>
-                    escolherDestino({ visao: "gestao", configuracao }, undefined, true)
-                  }
-                />
-              ) : null}
-
-              <Box
-                ref={conteudoRef}
-                component="main"
-                id="conteudo"
-                tabIndex={-1}
-                data-visao={visao}
-                sx={{
-                  display: "flex",
-                  flexDirection: "column",
-                  flex: 1,
-                  boxSizing: "border-box",
-                  minWidth: 0,
-                  minHeight: 0,
-                  overflow: "hidden",
-                  outline: "none",
-                }}
-              >
-                {saindo ? (
-                  <Box sx={{ px: 2 }}>
-                    <IndicadorDeCarregamento texto="Saindo..." />
-                  </Box>
-                ) : null}
-                {offline ? (
-                  <Alert
-                    severity="warning"
-                    role="status"
-                    icon={<Simbolo nome="wifi_off" tamanho={18} />}
-                    sx={{ borderRadius: 0, flexShrink: 0, py: 0.5 }}
-                  >
-                    Sem conexão. As marcações continuam na tela e precisam de internet para salvar.
-                  </Alert>
-                ) : null}
-                <QuadroDasVisoes
-                  pagerRef={pagerRef}
-                  iniciarTrocaRef={iniciarTrocaRef}
-                  destino={chaveDoDestino}
-                  onPronto={aoFinalizarTroca}
-                >
-                  {itens.map((item, indice) => {
-                    const ativo = item.visao === visao;
-                    const distante = Math.abs(indice - indiceAtivo) > 1;
-                    if (!visitadas.has(item.visao)) return null;
-                    return (
-                      <Box
-                        key={item.visao}
-                        component="section"
-                        role="group"
-                        aria-label={item.rotulo}
-                        aria-hidden={!ativo}
-                        inert={!ativo}
-                        data-distante={distante ? "true" : undefined}
-                        hidden={!ativo}
-                        sx={{
-                          height: "100%",
-                          width: "100%",
-                          overflowY: "auto",
-                          overscrollBehavior: "contain",
-                          "@media (min-width:1024px)": { scrollbarGutter: "stable both-edges" },
-                          ...estiloZoomDaTela(zoom),
-                          ...(distante
-                            ? {
-                                contentVisibility: "auto",
-                                contain: "layout paint style",
-                                containIntrinsicSize: "auto 800px",
-                              }
-                            : {}),
-                        }}
-                      >
-                        <LimiteLeituraDaVisao ativo={ativo}>
-                          <ProvedorVisibilidadeGraficos visivel={ativo}>
+                      <LimiteLeituraDaVisao ativo={ativo}>
+                        <ProvedorVisibilidadeGraficos visivel={ativo}>
+                          {item.visao === "chamada" ? (
+                            // A barra de salvar vai de borda a borda; a tela cuida das margens.
+                            renderizarVisao(item.visao, ativo)
+                          ) : (
                             <LayoutConteudo largura={larguraDaVisao(item.visao, emConfiguracoes)}>
                               {renderizarVisao(item.visao, ativo)}
                             </LayoutConteudo>
-                          </ProvedorVisibilidadeGraficos>
-                        </LimiteLeituraDaVisao>
-                        <Box
-                          aria-hidden="true"
-                          sx={{
-                            // A raiz já desconta a área segura; aqui fica só a navegação.
-                            display: { xs: "block", lg: "none" },
-                            height: `calc(${TOKENS_LAYOUT.barra.inferior}px / var(--zoom-tela, 1))`,
-                          }}
-                        />
-                      </Box>
-                    );
-                  })}
-                </QuadroDasVisoes>
-              </Box>
+                          )}
+                        </ProvedorVisibilidadeGraficos>
+                      </LimiteLeituraDaVisao>
+                      <Box
+                        aria-hidden="true"
+                        sx={{
+                          // A raiz já desconta a área segura; aqui fica só a navegação.
+                          display: { xs: "block", lg: "none" },
+                          height: `calc(${TOKENS_LAYOUT.barra.inferior}px / var(--zoom-tela, 1))`,
+                        }}
+                      />
+                    </Box>
+                  );
+                })}
+              </QuadroDasVisoes>
             </Box>
-          </ProvedorCabecalho>
+          </Box>
         </Box>
 
         <BarraInferiorMobile
