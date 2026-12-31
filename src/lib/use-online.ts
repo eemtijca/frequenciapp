@@ -1,3 +1,5 @@
+"use client";
+
 // Estado da conexão do aparelho, atualizado pelos eventos do navegador.
 import { useSyncExternalStore } from "react";
 

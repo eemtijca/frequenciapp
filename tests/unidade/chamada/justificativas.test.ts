@@ -1,4 +1,4 @@
-// Catálogo de justificativas: ordenação, rótulos e validação por catálogo.
+// Catálogo de justificativas: ordenação e rótulos por catálogo.
 import { describe, expect, it } from "vitest";
 import {
   JUSTIFICATIVAS_PADRAO,

@@ -249,7 +249,18 @@ test("os registros antigos do domingo abrem a pedido e fecham ao trocar de dia",
     });
   }
   await abrir.click();
-  await expect(entradas).toBeVisible();
+  await page.route("**/api/entradas/*", (rota) =>
+    rota.fulfill({ status: 503, json: { error: "Falha de teste ao remover a entrada." } }),
+  );
+  await entradas.getByRole("button", { name: "Remover entrada de E2E Aluno Um" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remover" }).click();
+  const falha = page.getByText("Falha de teste ao remover a entrada.");
+  await expect(falha).toBeVisible();
+  // A falha pertence à lista: no resumo e na próxima abertura ela não aparece.
   await voltar.click();
   await expect(entradas).toHaveCount(0);
+  await expect(falha).toHaveCount(0);
+  await abrir.click();
+  await expect(entradas).toBeVisible();
+  await expect(falha).toHaveCount(0);
 });
