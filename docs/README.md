@@ -130,5 +130,8 @@ A organização do histórico mensal e a retirada conferida de abas antigas est�
 - [ADR-107](adr/107-barra-inferior-configuravel.md): a administração escolhe e ordena até quatro botões da barra inferior móvel para cada classe da equipe.
 - [ADR-108](adr/108-periodo-letivo.md): o período letivo de cada ano limita o registro de chamadas novas.
 - [ADR-109](adr/109-folha-mensal-sob-demanda.md): folha mensal gerada sob demanda, de uma turma ou de todas.
+- [ADR-110](adr/110-gerador-de-horarios.md): gerador de horários por carga e disponibilidade dos professores.
+- [ADR-111](adr/111-disponibilidade-google-forms.md): importação da disponibilidade dos professores pelo Google Forms.
+- [ADR-112](adr/112-automacao-da-atualizacao-noturna.md): política de automação `manual`, `preparo` e `completa` da atualização noturna, com busca única, qualificação isolada e segunda chamada de cron.
 - [ADR-113](adr/113-forma-dos-controles-e-barra-do-topo.md): controles em pílula com duas alturas, janelas junto ao polegar no celular e nome da tela na barra do topo.
 - [ADR-114](adr/114-telas-com-menos-passos.md): Chamada com mais alunos por tela, próxima turma a um toque, semana em andamento no Painel, saídas da Grade em uma janela e calendário do aluno.

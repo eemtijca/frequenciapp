@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { normalizarHorarioCron } from "../horario-cron.mjs";
+import { deslocarHorarioCron, normalizarHorarioCron } from "../horario-cron.mjs";
 import { sincronizarDiretorio } from "../estado.mjs";
 import {
   conferirRotinasLegadas,
@@ -22,7 +22,9 @@ import {
 import { CAMINHO_CRON, iniciadorCron, metadadosCronValidos, observarCron } from "./cron-host.mjs";
 import {
   caminhosExecutor,
+  lerParAtivo,
   protegerRetiradaDoCronFinal,
+  validarModoAutomacao,
   verificarExecutorAtivoBackup,
 } from "../manutencao-executor.mjs";
 import { rotinasPrevistas } from "./ambiente.mjs";
@@ -733,6 +735,29 @@ function horarioOps(ctx, nome, chave, ops = null) {
   return validarHorario(nome, valor);
 }
 
+function modoAutomacaoEfetivo(ctx) {
+  const par = lerParAtivo(ctx);
+  if (par?.configuracao?.atualizacao) {
+    const valor = par.configuracao.atualizacao.automacao;
+    if (valor === undefined) return "manual";
+    return validarModoAutomacao(valor, "atualizacao.automacao do par ativo");
+  }
+  const explicito =
+    ctx.definidos instanceof Set
+      ? ctx.definidos.has("automacao")
+      : ctx.configuracao?.automacao !== undefined &&
+        ctx.configuracao.automacao !== null &&
+        ctx.configuracao.automacao !== "manual";
+  if (explicito) {
+    return validarModoAutomacao(ctx.configuracao?.automacao, "A automação da atualização");
+  }
+  const ops = ambienteOpsDosArquivos(ctx);
+  if (ops.has("ATUALIZAR_AUTOMACAO")) {
+    return validarModoAutomacao(ops.get("ATUALIZAR_AUTOMACAO"), "ATUALIZAR_AUTOMACAO em ops.env");
+  }
+  return "manual";
+}
+
 function rotinasAtivas(ctx, ambiente, estagio, seletores = null) {
   const ativas = [];
   const prefixoLogExecutor = ctx.adocao ? `frequenciapp-${ctx.adocao.projeto}` : "frequenciapp";
@@ -745,7 +770,10 @@ function rotinasAtivas(ctx, ambiente, estagio, seletores = null) {
     const rotina = {
       marcador,
       nome,
-      horario: horarioOps(ctx, nome, chaveHorario, ops),
+      horario:
+        extras.horario !== undefined
+          ? validarHorario(nome, extras.horario)
+          : horarioOps(ctx, nome, chaveHorario, ops),
       script:
         extras.scriptAbsoluto ?? path.join(ctx.caminhos.appDir, "scripts", "servidor", script),
       log: extras.logAbsoluto ?? path.join(ctx.caminhos.logDir, log),
@@ -770,13 +798,37 @@ function rotinasAtivas(ctx, ambiente, estagio, seletores = null) {
   }
   if (estagio === "final") {
     const executor = caminhosExecutor(ctx.raiz, ctx.adocao);
+    const logAtualizar = sobRaiz(ctx.raiz, `/var/log/${prefixoLogExecutor}-atualizar.log`);
+    const horarioAtualizar = horarioOps(ctx, "atualizar", "ATUALIZAR_HORARIO", ops);
     incluir("@LINHA_ATUALIZAR@", "atualizar", "ATUALIZAR_HORARIO", null, null, {
       tipo: "executor",
       scriptAbsoluto: executor.atualBinario,
-      logAbsoluto: sobRaiz(ctx.raiz, `/var/log/${prefixoLogExecutor}-atualizar.log`),
+      logAbsoluto: logAtualizar,
       usuario: "root",
       argumentos: " atualizar automatico",
+      horario: horarioAtualizar,
     });
+    if (modoAutomacaoEfetivo(ctx) === "completa") {
+      const horarioSegunda = deslocarHorarioCron(horarioAtualizar, 40);
+      if (!horarioSegunda) {
+        throw falha(
+          "E_VALIDACAO",
+          "O modo completa exige um ATUALIZAR_HORARIO diário com minuto e hora únicos para agendar a segunda chamada.",
+          {
+            dica: "Use um horário como 30 4 * * * ou reduza a automação para manual ou preparo.",
+            documentacao: "docs/instalador.md#agendador",
+          },
+        );
+      }
+      incluir("@LINHA_ATUALIZAR_SEGUNDA@", "atualizar-segunda", "ATUALIZAR_HORARIO", null, null, {
+        tipo: "executor",
+        scriptAbsoluto: executor.atualBinario,
+        logAbsoluto: logAtualizar,
+        usuario: "root",
+        argumentos: " atualizar automatico",
+        horario: horarioSegunda,
+      });
+    }
   }
   if (backupPlanilhasAtivo) {
     incluir(
@@ -822,6 +874,7 @@ function renderizarCron(ctx, ambiente, linhaTz, rotinas) {
     "@LINHA_BACKUP@": "",
     "@LINHA_BACKUP_PLANILHAS@": "",
     "@LINHA_ATUALIZAR@": "",
+    "@LINHA_ATUALIZAR_SEGUNDA@": "",
     "@LINHA_CERTBOT@": "",
   };
   for (const rotina of rotinas) {

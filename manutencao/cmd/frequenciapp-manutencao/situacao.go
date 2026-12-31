@@ -88,6 +88,7 @@ func comandoSituacao(op *opcoes) (resposta, error) {
 			"release":           cfg.Atualizacao.Release,
 			"referenciaMain":    cfg.Atualizacao.ReferenciaMain,
 			"permitirMigracoes": cfg.Atualizacao.PermitirMigracoes,
+			"automacao":         cfg.Atualizacao.Automacao,
 			"imagem":            cfg.Atualizacao.Imagem,
 		},
 	}
@@ -311,7 +312,7 @@ func montarMensagemSituacao(cfg *config, conjuntos []resumoConjunto, ultimo, ult
 	if canal == "release" && cfg.Atualizacao.Release == "ultima" {
 		canal = "release (última)"
 	}
-	fmt.Fprintf(&texto, "Atualização: automática %s, canal %s, migrações automáticas %s.\n", automacao, canal, migracoes)
+	fmt.Fprintf(&texto, "Atualização: automática %s, automação %s, canal %s, migrações automáticas %s.\n", automacao, cfg.Atualizacao.Automacao, canal, migracoes)
 	return strings.TrimRight(texto.String(), "\n")
 }
 

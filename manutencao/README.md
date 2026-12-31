@@ -149,9 +149,12 @@ Campos principais:
   na configuração.
 - `atualizacao`: bloco preservado pelo instalador com as respostas de
   habilitação, canal `release` ou `main`, tag ou `ultima`, referência da
-  branch principal, permissão de migrações e repositório da imagem. O bloco
-  governa o plano, o preparo, a qualificação, a aplicação manual, o
-  `atualizar automatico` e a conciliação; o executor nunca se autoatualiza.
+  branch principal, permissão de migrações, `automacao` (`manual`, `preparo`
+  ou `completa`, padrão `manual` quando ausente em par antigo) e repositório
+  da imagem. O bloco governa o plano, o preparo, a qualificação, a aplicação
+  manual, o `atualizar automatico` e a conciliação; o executor nunca se
+  autoatualiza. `permitirMigracoes` é independente de `automacao` e continua
+  obrigatório para aplicar migrações.
 
 Configuração inválida, serviço ausente ou incompatibilidade de instalação
 retornam código `2` antes de qualquer efeito. Caminhos relativos ou com links no
@@ -247,7 +250,9 @@ não faz `fetch`, build ou pull e não grava um candidato; pode existir o
 arquivo usado para a trava comum. O preparo não gera um conjunto de backup.
 Essa guarda não se aplica a `atualizar plano` nem ao preparo sem `montagemBackup`.
 
-`atualizar qualificar` exige o candidato preparado e as migrações conhecidas;
+A inspeção de imagem lê o JSON bruto de `docker image inspect` e tolera
+`Config` ou `Labels` ausentes, inclusive na imagem PostgreSQL 17 fixada por
+digest. `atualizar qualificar` exige o candidato preparado e as migrações conhecidas;
 sem isso, recusa com código `4` e não constrói nem baixa a imagem candidata,
 embora possa obter a imagem PostgreSQL 17 fixada por digest quando ausente. O
 histórico vivo precisa ser compatível com a revisão instalada; caso contrário
@@ -263,10 +268,11 @@ digest. Se a limpeza falhar, a informação é acrescentada ao primeiro erro. A
 evidência fica em
 `<diretorioEstado>/qualificacoes/<revisao-instalada>-<identidade>.json`, modo
 `0600`, com as revisões, origem e identidade da candidata, hashes das
-migrações, fingerprint do ledger vivo, hash do log e executor que gerou o
-registro. Falha do ensaio grava `estado: reprovada`; drift do ledger ou
-mudança de identidade aparece no plano como `invalida`. Rebuild local com
-image ID novo invalida o preparo, o plano e a evidência anteriores.
+migrações, fingerprint do ledger vivo, hash do log, executor que gerou o
+registro e, quando produzida pelo modo `completa`, hash da configuração. Falha
+do ensaio grava `estado: reprovada`; drift do ledger, mudança de identidade ou
+configuração diferente da vinculada aparecem no plano como `invalida`. Rebuild
+local com image ID novo invalida o preparo, o plano e a evidência anteriores.
 
 ### Aplicação manual
 
@@ -350,20 +356,45 @@ leitura ou escrita revalida o bloqueio sob a trava antes do primeiro efeito.
 ### Automação
 
 `atualizar automatico` sai com código `0` e sem efeito quando
-`atualizacao.habilitada` é falsa, com motivo `desativado`. Com a automação
-ligada, resolve o plano sob a trava e devolve `sem_mudanca`,
-`migracoes_retidas` (migrações novas sem `permitirMigracoes`),
-`migracoes_sem_qualificacao` (migrações sem evidência vigente, mesmo com
-autorização), `manutencao_desatualizada` ou `estado_incerto` quando já há
-bloqueio. Essas retenções registram `atualizacao-retencao.json` para leitura
-pelo `situacao` e não sobem serviço. Para candidatas sem migrações novas, sob
-a política já habilitada, o próprio automático pode preparar as imagens (`pull`
-por digest ou build local) e aplicar com backup verificado; ele nunca gera qualificação nem inicia build
-ou `pull` para uma ponta diferente da candidata avaliada. `ancestralidade_inconclusiva`
-e intervalo de migrações não comprovado são retidos antes de qualquer `fetch`,
-e as guardas são reavaliadas na candidata efetiva antes do preparo e da
-aplicação. Candidatas com migrações só são aplicadas quando já estão
-preparadas, autorizadas e qualificadas.
+`atualizacao.habilitada` é falsa, com motivo `desativado`. O campo
+`atualizacao.automacao` escolhe o contrato:
+
+- `manual`: mantém o comportamento anterior. Não faz `fetch` nem qualificação
+  automática; candidata já disponível localmente e sem migração nova continua
+  sendo preparada e aplicada com backup verificado, e as retenções e códigos
+  anteriores permanecem iguais. Par antigo sem o campo equivale a `manual`.
+- `preparo`: antes de qualquer rede confere trava, backup, Compose, ledger e
+  estado incerto; quando o alvo ainda não está provado nos objetos locais, faz
+  um único `fetch` com timeout, restrito ao remoto e ramo de
+  `referenciaMain`, com `--tags --prune --force` e `--unshallow` em repositório
+  raso. Prepara a imagem candidata e pode aplicar candidata sem migração na
+  mesma invocação. Com migração nova, pode preparar, mas não qualifica nem
+  aplica; sem `permitirMigracoes` retém em `migracoes_retidas`, e com
+  autorização sem evidência retém em `migracoes_sem_qualificacao`. Depois de
+  qualificação manual e autorização, a invocação seguinte aplica.
+- `completa`: faz o mesmo que `preparo` e, com migração nova e
+  `permitirMigracoes=true`, executa a mesma qualificação em PostgreSQL 17
+  descartável pelo caminho isolado de `atualizar qualificar`. A invocação que
+  gera evidência aprovada grava `aguardando_aplicacao` com vínculos de
+  candidata, imagens, plano, configuração e evidência e termina sem aplicar.
+  Uma invocação posterior, com os mesmos vínculos e autorização, revalida plano
+  e `planoHash` sob a trava e aplica. Qualificação reprovada grava a evidência
+  reprovada, registra `qualificacao_reprovada` e não aplica. Mudança de
+  candidata, imagem, plano ou configuração invalida o reuso e refaz o ciclo.
+
+`situacao` mostra o modo efetivo e a última retenção. As retenções gravadas em
+`atualizacao-retencao.json` registram modo, etapa, canal e revisão; em
+`aguardando_aplicacao`, também revisão instalada, identidades das imagens,
+hashes do plano, da configuração e da evidência. `sem_mudanca` limpa a
+retenção e o sucesso da aplicação também. `estado_incerto` ou journal ativo,
+`manutencao/**` alterado, `MIGRAR_NA_PARTIDA` diferente de `false`, destino do
+migrador divergente e ledger incompatível continuam bloqueando antes de rede,
+preparo, qualificação ou aplicação. Falha de `fetch` retorna código `1` sem
+alterar estado, e cada invocação faz no máximo uma busca, um preparo, uma
+qualificação e uma aplicação, sem repetir etapa falha. `permitirMigracoes` é a
+única autorização de migração e a automação nunca passa
+`--permitir-migracoes` por conta própria. A qualificação e a aplicação de
+candidata com migração nunca ocorrem na mesma invocação.
 
 ### Conciliação e recuperação
 
@@ -447,9 +478,15 @@ pelo `aplicar`, inclusive na retomada. O estágio `final` inclui a linha
 `atualizar automatico` no horário de `ATUALIZAR_HORARIO` lido somente de
 `ops.env` (padrão `30 4 * * *`), só é aceito quando o par ativo oferece esse
 subcomando e, na primeira publicação, exige `atualizacao.habilitada` falso;
-uma agenda final já publicada pode ser reconferida com a política ligada. A
-instalação do par não troca a agenda. O par ativo fica em
-`/opt/frequenciapp-executor/atual` e as versões anteriores são preservadas.
+uma agenda final já publicada pode ser reconferida com a política ligada.
+Quando o par ativo está em `automacao=completa`, o estágio final acrescenta
+uma segunda linha cerca de 40 minutos depois, restrita a horário diário
+representável; em `manual` e `preparo` só existe a linha principal. A agenda
+é derivada do modo efetivo do par ativo e não de variável lida pelo cron. A
+instalação do par não troca a agenda; depois de `--somente-config --automacao`,
+reconcilie-a pelo agendador, e o executor avisa quando o modo muda. O par ativo
+fica em `/opt/frequenciapp-executor/atual` e as versões anteriores são
+preservadas.
 
 ## Backup
 
