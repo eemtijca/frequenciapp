@@ -136,27 +136,23 @@ it.each([
       await page.setViewportSize({ width: largura, height: 844 });
       const medidas = await valor.evaluate((el) => {
         const rotulo = el.previousElementSibling;
-        const lista = el.closest("dl");
-        if (el.tagName !== "DD" || rotulo?.tagName !== "DT" || !lista)
+        const linha = el.parentElement;
+        if (el.tagName !== "DD" || rotulo?.tagName !== "DT" || !linha?.closest("dl"))
           throw new Error("Resumo sem lista de definições");
         const termo = rotulo.getBoundingClientRect();
         const caixa = el.getBoundingClientRect();
         const texto = document.createRange();
         texto.selectNodeContents(el);
         return {
-          empilhado: caixa.top >= termo.bottom && Math.abs(caixa.left - termo.left) < 1,
-          usaLargura: Math.abs(caixa.width - lista.getBoundingClientRect().width) < 1,
+          ladoALado: Math.abs(caixa.top - termo.top) < 1 && caixa.left >= termo.right,
+          usaLargura: Math.abs(caixa.right - linha.getBoundingClientRect().right) < 1,
           cabe: Array.from(texto.getClientRects()).every(
             ({ left, right }) => left >= caixa.left - 1 && right <= caixa.right + 1,
           ),
         };
       });
-      expect
-        .soft(medidas.empilhado, `rótulo junto do valor a ${largura} px`)
-        .toBe(largura < TOKENS_LAYOUT.breakpoints.sm);
-      expect
-        .soft(medidas.usaLargura, `largura do valor a ${largura} px`)
-        .toBe(largura < TOKENS_LAYOUT.breakpoints.sm);
+      expect.soft(medidas.ladoALado, `rótulo junto do valor a ${largura} px`).toBe(true);
+      expect.soft(medidas.usaLargura, `valor até o fim da linha a ${largura} px`).toBe(true);
       expect(medidas.cabe).toBe(true);
       await expect(
         dialogo.getByRole("button", { name: `Registrar ${fluxo}`, exact: true }),
@@ -181,7 +177,7 @@ it.each([
     const fluxo = aba === "saidas" ? "saída" : "entrada";
     await comVista(aba, 320, tema, async (page) => {
       const data = page.getByRole("button", { name: new RegExp(`^Data da ${fluxo}:`) });
-      const atualizado = page.getByText(/^Atualizado em /);
+      const formulario = page.locator("form");
       const registrar = page.getByRole("button", { name: `Registrar ${fluxo}`, exact: true });
       const turma = page.getByRole("combobox", { name: /^Turma/ });
       const aluno = page.getByRole("combobox", { name: "Aluno", exact: true });
@@ -221,9 +217,9 @@ it.each([
       };
       for (const largura of [320, 390, 767, 768, 1440]) {
         await page.setViewportSize({ width: largura, height: 844 });
-        const [d, a, t, l, m, h, s, p, r] = await Promise.all([
+        const [d, f, t, l, m, h, s, p, r] = await Promise.all([
           medir(data),
-          medir(atualizado),
+          medir(formulario),
           medir(moldura(turma)),
           medir(moldura(aluno)),
           medir(moldura(momento)),
@@ -232,23 +228,37 @@ it.each([
           medir(planilha),
           medir(registrar),
         ]);
-        expect.soft(a.y - d.y - d.height, `folga após a data a ${largura} px`).toBeCloseTo(8, 0);
-        expect(s.x + s.width).toBeCloseTo(p.x + p.width, 0);
-        expect(a.x + a.width).toBeCloseTo(p.x + p.width, 0);
+        const celular = largura < TOKENS_LAYOUT.breakpoints.sm;
+        expect
+          .soft(f.y - d.y - d.height, `folga após a data a ${largura} px`)
+          .toBeCloseTo(celular ? 12 : 16, 0);
+        expect(f.x + f.width).toBeCloseTo(p.x + p.width, 0);
+        // O campo de data ocupa a linha no celular e para de crescer nas telas largas.
+        if (celular) expect(s.x + s.width).toBeCloseTo(p.x + p.width, 0);
+        else expect(s.x + s.width).toBeLessThan(p.x);
         expect(
           largura < TOKENS_LAYOUT.breakpoints.md
             ? l.y > t.y && h.y > m.y
             : l.y === t.y && h.y === m.y,
         ).toBe(true);
         for (const [nome, campo] of [
-          ["Turma", t],
-          ["Aluno", l],
-          ["Momento", m],
-          ["Horário", h],
+          ["Turma", turma],
+          ["Aluno", aluno],
+          ["Momento", momento],
+          ["Horário", campoHorario],
         ] as const) {
-          expect(campo.height, `altura de ${nome} a ${largura} px`).toBeGreaterThanOrEqual(48);
+          expect(
+            (await medir(campo)).height,
+            `altura de toque de ${nome} a ${largura} px`,
+          ).toBeGreaterThanOrEqual(48);
         }
-        if (largura < TOKENS_LAYOUT.breakpoints.sm) {
+        expect(
+          await campoHorario
+            .locator("[data-simbolo]")
+            .evaluate((el) => el.clientWidth >= parseFloat(getComputedStyle(el).fontSize)),
+          `ícone do relógio inteiro a ${largura} px`,
+        ).toBe(true);
+        if (celular) {
           // A observação do catálogo em Entradas acrescenta um campo no estado inicial.
           const limite = aba === "saidas" ? 860 : 940;
           expect(r.y - d.y, `distância entre data e registro a ${largura} px`).toBeLessThan(limite);

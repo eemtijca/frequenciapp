@@ -6,10 +6,8 @@ import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useAtualizacaoTela } from "@/components/atualizacao/contexto-atualizacao";
-import { CabecalhoPagina } from "@/components/layout/cabecalho-pagina";
 import { Abas, type ItemAba } from "@/components/ui/mui/abas";
 import { Alerta } from "@/components/ui/mui/alerta";
-import { AtualizadoDaVisao } from "@/components/ui/mui/atualizado-em";
 import { Botao } from "@/components/ui/mui/botao";
 import { Cartao } from "@/components/ui/mui/cartao";
 import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
@@ -43,7 +41,6 @@ type Aba = "gerador-semana" | "gerador-professores" | "gerador-cargas" | "gerado
 interface Props extends OpcoesLeitura {
   turmas: Turma[];
   diaCorrente: string;
-  fuso: string;
   ehAdmin: boolean;
   onMudanca: () => Promise<void>;
 }
@@ -53,7 +50,7 @@ function bloqueios(plano: PlanoSemanal) {
 }
 
 export default function VistaGeradorHorarios(props: Props) {
-  const { turmas, ehAdmin, diaCorrente, fuso, onMudanca } = props;
+  const { turmas, ehAdmin, diaCorrente, onMudanca } = props;
   const leitura = usePlanejamento(props);
   const { base, plano, pendente, conflito } = leitura;
   const { avisarSucesso, avisarErro, avisarInfo } = useAvisosDaSessao();
@@ -119,17 +116,9 @@ export default function VistaGeradorHorarios(props: Props) {
       avisarErro(excecao, { contexto: "Não foi possível atualizar o planejamento." });
     }
   };
-  const cabecalho = (
-    <CabecalhoPagina
-      titulo="Gerador de horários"
-      compacto
-      acoes={<AtualizadoDaVisao fuso={fuso} />}
-    />
-  );
   if (!plano || !base)
     return (
       <Stack sx={{ gap: 2 }}>
-        {cabecalho}
         {leitura.erro && !leitura.lendo ? (
           <Alerta
             severity="error"
@@ -250,7 +239,7 @@ export default function VistaGeradorHorarios(props: Props) {
               >
                 <Botao
                   variante="contorno"
-                  icone={<Simbolo nome="download" tamanho={20} />}
+                  icone={<Simbolo nome="download" />}
                   disabled={Boolean(problemaTurmas)}
                   onClick={() => setDownload(true)}
                 >
@@ -261,7 +250,7 @@ export default function VistaGeradorHorarios(props: Props) {
                     variante="principal"
                     disabled={!completa || pendente || conflito}
                     onClick={() => setPublicando(true)}
-                    icone={<Simbolo nome="publish" tamanho={20} />}
+                    icone={<Simbolo nome="publish" />}
                   >
                     Publicar grade
                   </Botao>
@@ -286,7 +275,6 @@ export default function VistaGeradorHorarios(props: Props) {
   ];
   return (
     <Stack sx={{ gap: 2, minWidth: 0 }}>
-      {cabecalho}
       <Cartao sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
         <Stack
           direction={{ xs: "column", md: "row" }}
@@ -332,7 +320,7 @@ export default function VistaGeradorHorarios(props: Props) {
               {pendente && (
                 <Botao
                   variante="contorno"
-                  icone={<Simbolo nome="save" tamanho={20} />}
+                  icone={<Simbolo nome="save" />}
                   disabled={ocupado || conflito || Boolean(problemaTurmas)}
                   carregando={leitura.salvando}
                   onClick={() => void leitura.salvar()}
@@ -354,7 +342,7 @@ export default function VistaGeradorHorarios(props: Props) {
                 ) : (
                   <Botao
                     variante="principal"
-                    icone={<Simbolo nome="auto_awesome" tamanho={20} />}
+                    icone={<Simbolo nome="auto_awesome" />}
                     disabled={ocupado || Boolean(problema)}
                     onClick={() => void geracao.executar()}
                   >
@@ -395,7 +383,6 @@ export default function VistaGeradorHorarios(props: Props) {
             ativo={aba}
             onChange={setAba}
             rotuloAcessivel="Planejamento da grade"
-            variant="fullWidth"
           />
         </Box>
       </Cartao>

@@ -15,7 +15,7 @@ import { Abas } from "@/components/ui/mui/abas";
 import { Acordeao } from "@/components/ui/mui/acordeao";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { Botao } from "@/components/ui/mui/botao";
-import { Dialogo } from "@/components/ui/mui/dialogo";
+import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
 import { Interruptor } from "@/components/ui/mui/interruptor";
 import { Selo } from "@/components/ui/mui/selo";
 import { IndicadorDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
@@ -124,7 +124,7 @@ export default function IntegracaoParcial({
   const atalhoParcial = onAbrirParcial ? (
     <Botao
       type="button"
-      variante="primario"
+      variante="contorno"
       onClick={onAbrirParcial}
       icone={<Simbolo nome="assignment" />}
       sx={{ alignSelf: "flex-start" }}
@@ -158,7 +158,7 @@ export default function IntegracaoParcial({
         planilha={integracao?.googlePlanilha ?? null}
         onAtualizar={carregar}
       />
-      <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
         <Botao
           type="button"
           variante="contorno"
@@ -254,7 +254,6 @@ export default function IntegracaoParcial({
                 ativo={painelAtivo}
                 onChange={setPainel}
                 rotuloAcessivel="Ações da planilha de chamada parcial"
-                variant="scrollable"
               />
             ) : null}
             {erro ? (
@@ -264,36 +263,17 @@ export default function IntegracaoParcial({
           </Stack>
         </Acordeao>
       </Box>
-      <Dialogo
+      <DialogoConfirmacao
         aberto={confirmacao}
-        onFechar={() => {
-          if (!ocupado) setConfirmacao(false);
-        }}
         titulo="Preparar Chamada Parcial"
         descricao={`A aba Chamada Parcial será criada com as colunas padrão em ${
           integracao?.googlePlanilha?.nome ?? "a planilha escolhida"
         }. Se já existir, o cabeçalho será conferido e o conteúdo será preservado.`}
-      >
-        <Stack direction="row" spacing={2} sx={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
-          <Botao
-            type="button"
-            variante="contorno"
-            disabled={ocupado}
-            onClick={() => setConfirmacao(false)}
-          >
-            Cancelar
-          </Botao>
-          <Botao
-            type="button"
-            variante="secundario"
-            disabled={ocupado}
-            carregando={ocupado}
-            onClick={() => void preparar()}
-          >
-            Confirmar preparação
-          </Botao>
-        </Stack>
-      </Dialogo>
+        ocupado={ocupado}
+        rotuloConfirmar="Confirmar preparação"
+        onCancelar={() => setConfirmacao(false)}
+        onConfirmar={() => void preparar()}
+      />
     </>
   );
 }

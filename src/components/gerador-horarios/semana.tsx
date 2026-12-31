@@ -89,10 +89,9 @@ export function Semana({
             return (
               <Botao
                 key={dia.valor}
-                variante={ativo ? "principal" : "contorno"}
                 aria-pressed={ativo}
                 aria-label={dia.rotulo}
-                sx={{ minWidth: 0, px: 0.25 }}
+                sx={{ px: 0 }}
                 disabled={ativo && plano.dias.length === 1}
                 onClick={() =>
                   onAjustar({
@@ -126,7 +125,6 @@ export function Semana({
               <Botao
                 key={modelo.nome}
                 tamanho="pequeno"
-                variante={selecionado ? "principal" : "contorno"}
                 aria-pressed={selecionado}
                 onClick={() => {
                   if (selecionado) return;
@@ -191,13 +189,13 @@ export function Semana({
                   <BotaoIcone
                     variante="texto"
                     rotulo={`Editar ${i + 1}ª aula`}
-                    icone={<Simbolo nome="edit" tamanho={20} />}
+                    icone={<Simbolo nome="edit" />}
                     onClick={() => editar(tempo)}
                   />
                   <BotaoIcone
                     variante="texto"
                     rotulo={`Remover ${i + 1}ª aula`}
-                    icone={<Simbolo nome="delete" tamanho={20} />}
+                    icone={<Simbolo nome="delete" />}
                     disabled={tempos.length === 1}
                     onClick={() =>
                       onAjustar(
@@ -225,7 +223,7 @@ export function Semana({
         <Botao
           variante="principal"
           onClick={onContinuar}
-          iconeFim={<Simbolo nome="arrow_forward" tamanho={18} />}
+          iconeFim={<Simbolo nome="arrow_forward" />}
         >
           Configurar professores
         </Botao>
@@ -235,7 +233,6 @@ export function Semana({
           aberto
           onFechar={() => setEdicao(null)}
           titulo={novo ? "Adicionar tempo" : "Editar tempo de aula"}
-          tamanho="pequeno"
           acoes={<AcoesEdicao onFechar={() => setEdicao(null)} onAplicar={aplicar} />}
         >
           <Stack sx={{ gap: 2 }}>

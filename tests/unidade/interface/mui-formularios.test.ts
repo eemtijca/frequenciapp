@@ -132,13 +132,13 @@ describe("Campo e CampoTexto", () => {
     expect(html).toContain('aria-invalid="true"');
   });
 
-  it("renderiza o campo controlado com 40 dp, raio 8 e contorno de foco", () => {
+  it("renderiza o campo controlado como pílula de 44 dp, com contorno de foco", () => {
     expect(html).toContain("MuiOutlinedInput-root");
     expect(html).toContain('value="ana@escola.exemplo"');
     expect(html).toContain('type="email"');
     expect(html).toContain('disabled=""');
-    expect(html).toContain("min-height:40px");
-    expect(html).toContain("border-radius:8px");
+    expect(html).toContain("min-height:44px");
+    expect(html).toContain("border-radius:24px");
     expect(html).toContain("outline:2px solid");
   });
 
@@ -216,7 +216,7 @@ describe("Selecionar", () => {
     expect(html).toContain("Selecione");
     expect(html).toContain("MuiSelect-select");
     expect(html).toContain("MuiSelect-icon");
-    expect(html).toContain("min-height:40px");
+    expect(html).toContain("min-height:44px");
   });
 
   it("usa o rótulo visível do Campo quando não há ariaLabel", () => {
@@ -322,12 +322,9 @@ describe("SeletorAno", () => {
     expect(html).toContain("MuiAutocomplete-input");
   });
 
-  it("fixa os limites do plano e usa 56 dp", () => {
+  it("fixa os limites do plano", () => {
     expect(ANO_MINIMO).toBe(1900);
     expect(ANO_MAXIMO).toBe(2199);
-    const texto = fonte("seletor-ano.tsx");
-    expect(texto).toContain("TOKENS_LAYOUT.campo.medio");
-    expect(texto).toContain("TOKENS_LAYOUT.campo.foco");
   });
 });
 
@@ -478,8 +475,12 @@ describe("guardrails da Fase 2.3", () => {
   });
 
   it("usa os tokens de layout nos tamanhos e alvos de toque", () => {
-    expect(TOKENS_LAYOUT.campo).toEqual({ medio: 40, pequeno: 36, raio: 8, foco: 2 });
-    expect(fonte("text-field.tsx")).toContain("TOKENS_LAYOUT.campo.medio");
-    expect(fonte("text-field.tsx")).toContain("TOKENS_LAYOUT.campo.pequeno");
+    expect(TOKENS_LAYOUT.controle).toEqual({
+      medio: 44,
+      pequeno: 36,
+      raio: 24,
+      recuo: 20,
+      foco: 2,
+    });
   });
 });

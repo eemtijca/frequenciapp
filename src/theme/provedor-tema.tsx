@@ -133,20 +133,6 @@ const estilosGlobais = (temaAtual: Theme) => ({
     outline: "none !important",
     boxShadow: "none !important",
   },
-  ".numerais-tabulares": {
-    fontVariantNumeric: "tabular-nums",
-  },
-  ".leitura-assistiva": {
-    position: "absolute",
-    width: "1px",
-    height: "1px",
-    padding: 0,
-    margin: "-1px",
-    overflow: "hidden",
-    clip: "rect(0, 0, 0, 0)",
-    whiteSpace: "nowrap",
-    border: 0,
-  },
   [`html[${ATRIBUTO_ANIMACOES}="desativadas"]`]: estilosSemMovimento,
   "@media (prefers-reduced-motion: reduce)": {
     [`html:not([${ATRIBUTO_ANIMACOES}="ativadas"])`]: estilosSemMovimento,
@@ -155,7 +141,7 @@ const estilosGlobais = (temaAtual: Theme) => ({
     "*": {
       forcedColorAdjust: "auto",
     },
-    'html[data-foco-teclado="true"] :focus-visible': {
+    ':where(html[data-foco-teclado="true"]) :focus-visible': {
       outline: "3px solid Highlight",
       outlineOffset: 2,
     },

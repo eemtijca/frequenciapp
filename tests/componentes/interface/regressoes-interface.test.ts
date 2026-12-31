@@ -2,6 +2,7 @@
 import { expect as verificar, type Browser, type Locator } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { medirAreaToque } from "../../apoio/area-toque";
 import { abrirChromium } from "../../apoio/navegador";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 
@@ -140,9 +141,9 @@ async function conferirAvisoComAcao(aviso: Locator, nome: string) {
   const fechar = aviso.getByRole("button", { name: "Fechar aviso" });
   const acao = aviso.getByRole("button", { name: nome, exact: true });
   for (const botao of [fechar, acao]) {
-    const caixa = await botao.boundingBox();
-    expect(caixa?.height).toBeGreaterThanOrEqual(48);
-    expect(caixa?.width).toBeGreaterThanOrEqual(48);
+    const toque = await medirAreaToque(botao);
+    expect(toque.height).toBeGreaterThanOrEqual(48);
+    expect(toque.width).toBeGreaterThanOrEqual(48);
   }
   expect(
     await aviso.evaluate(
@@ -235,7 +236,7 @@ it.each([
       .poll(
         () =>
           dialogo.evaluate((el) => {
-            const cabecalho = el.querySelector(".MuiDialogTitle-root")?.getBoundingClientRect();
+            const cabecalho = el.querySelector("h2")?.parentElement?.getBoundingClientRect();
             const primeiro = el.querySelector("section")?.getBoundingClientRect();
             if (!cabecalho || !primeiro) throw new Error("Cabeçalho ou cartão ausente");
             return primeiro.top - cabecalho.bottom;

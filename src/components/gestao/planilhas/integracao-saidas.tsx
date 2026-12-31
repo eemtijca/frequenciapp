@@ -318,11 +318,11 @@ export default function IntegracaoSaidas({
           Configure a aba antes de enviar.
         </Typography>
       ) : null}
-      <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", alignItems: "center" }}>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>
         {onAbrirSaidas ? (
           <Botao
             type="button"
-            variante="primario"
+            variante="contorno"
             disabled={!estruturaSalva}
             title={estruturaSalva ? undefined : "Salve a estrutura antes de enviar."}
             onClick={onAbrirSaidas}
@@ -416,14 +416,13 @@ export default function IntegracaoSaidas({
           <Typography component="h3" variant="subtitle2">
             Entradas
           </Typography>
-          <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
             <Botao
               type="button"
               variante="contorno"
               disabled={!podeEnviar || chaveAtiva === "preparar-entradas"}
               onClick={() => setConfirmarEntradas(true)}
               icone={<Simbolo nome="add" />}
-              sx={{ minWidth: 0, whiteSpace: "normal" }}
             >
               Preparar aba Entradas
             </Botao>
@@ -532,7 +531,7 @@ export default function IntegracaoSaidas({
                 ) : null}
                 <Botao
                   type="button"
-                  variante="secundario"
+                  variante="principal"
                   onClick={() => void salvarMapa()}
                   disabled={salvando || !abaEscolhida || Boolean(abaEscolhida.bloqueio)}
                   carregando={salvando}
@@ -661,7 +660,6 @@ export default function IntegracaoSaidas({
             ativo={painelAtivo}
             onChange={setPainel}
             rotuloAcessivel="Ações da planilha de entradas e saídas"
-            variant="scrollable"
           />
           {erro ? (
             <AlertaCompacto variante={erroVariante} descricao={erro} tamanho="linha" />
@@ -674,7 +672,7 @@ export default function IntegracaoSaidas({
         titulo="Preparar aba Entradas?"
         descricao={`A aba Entradas da planilha ${planilha?.nome ?? "conectada"} terá as mesmas colunas e a mesma organização visual da aba de saídas. Se ela já existir no formato anterior, o cabeçalho é atualizado: o responsável passa para a coluna Responsável, Observação fica vazia e a coluna Código é descartada, mantendo as linhas já enviadas. A aba Sheet1 será removida somente se estiver vazia e a aba de saídas estiver configurada. Nenhum registro de aluno será enviado nesta etapa.`}
         rotuloConfirmar="Preparar aba"
-        operacaoEmAndamento={chaveAtiva === "preparar-entradas"}
+        ocupado={chaveAtiva === "preparar-entradas"}
         onConfirmar={() => void prepararEntradas()}
         onCancelar={() => setConfirmarEntradas(false)}
       />

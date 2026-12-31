@@ -7,10 +7,10 @@ import {
 } from "@/domain/calendario-letivo";
 import {
   alunoDesistenteNoDia,
-  diaSeguinte,
   ehDomingo,
   horariosDoDia,
   MOMENTOS_SAIDA,
+  semanaDeChamada,
   type Aluno,
   type Frequencia,
   type SaidaAntecipada,
@@ -20,9 +20,7 @@ import { alunosPorFaltas, contagemDeMarcas, marcasDoDia } from "@/domain/relator
 
 /** Segunda a sábado imediatamente anteriores, quando o dia é domingo. */
 export function semanaEncerrada(dia: string): string[] | null {
-  if (!ehDomingo(dia)) return null;
-  const segunda = diaSeguinte(dia, -6);
-  return [0, 1, 2, 3, 4, 5].map((deslocamento) => diaSeguinte(segunda, deslocamento));
+  return ehDomingo(dia) ? semanaDeChamada(dia) : null;
 }
 
 export interface DiaNoResumoSemana {

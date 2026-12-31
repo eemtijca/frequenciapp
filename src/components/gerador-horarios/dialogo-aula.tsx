@@ -69,14 +69,11 @@ export function DialogoAula({ origem, plano, opcoes, detalhar, onAplicar, onFech
     <Dialogo
       aberto
       onFechar={onFechar}
-      tamanho="pequeno"
       titulo={carga?.disciplina ?? "Reservar aula"}
-      quebrarTitulo
       descricao={`${dia?.rotulo}, das ${tempo?.inicio} às ${tempo?.fim}`}
-      alerta={erro ? <Alerta severity="error">{erro}</Alerta> : undefined}
       acoes={
         <>
-          <Botao variante="texto" onClick={onFechar}>
+          <Botao variante="suave" onClick={onFechar}>
             Fechar
           </Botao>
           {!aula?.fixa && (
@@ -87,6 +84,7 @@ export function DialogoAula({ origem, plano, opcoes, detalhar, onAplicar, onFech
         </>
       }
     >
+      {erro && <Alerta severity="error">{erro}</Alerta>}
       <Stack sx={{ gap: 2 }}>
         {aula && carga ? (
           <>
@@ -95,7 +93,7 @@ export function DialogoAula({ origem, plano, opcoes, detalhar, onAplicar, onFech
             </Typography>
             <Botao
               variante="contorno"
-              icone={<Simbolo nome={aula.fixa ? "keep_off" : "keep"} tamanho={20} />}
+              icone={<Simbolo nome={aula.fixa ? "keep_off" : "keep"} />}
               onClick={() =>
                 onAplicar({
                   ...plano,

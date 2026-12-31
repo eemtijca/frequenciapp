@@ -3,7 +3,6 @@
 // Campo de texto controlado em OutlinedInput com medidas, contorno e foco do tema.
 import { useId, type InputHTMLAttributes, type ReactNode } from "react";
 import OutlinedInput from "@mui/material/OutlinedInput";
-import { TOKENS_LAYOUT } from "@/theme/layout";
 import { useCampo } from "./campo";
 
 export type TipoCampoTexto = "text" | "email" | "password" | "search" | "tel" | "url";
@@ -51,7 +50,6 @@ export function CampoTexto({
   const campo = useCampo();
   const idGerado = useId();
   const idFinal = campo?.id ?? id ?? idGerado;
-  const altura = tamanho === "pequeno" ? TOKENS_LAYOUT.campo.pequeno : TOKENS_LAYOUT.campo.medio;
   const erroProp = erro === undefined ? undefined : Boolean(erro);
 
   return (
@@ -80,7 +78,6 @@ export function CampoTexto({
           maxLength,
         },
       }}
-      sx={{ width: "100%", minHeight: altura }}
     />
   );
 }

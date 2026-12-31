@@ -13,7 +13,6 @@ import { svgIconClasses } from "@mui/material/SvgIcon";
 import { switchClasses } from "@mui/material/Switch";
 import { tabClasses } from "@mui/material/Tab";
 import { toggleButtonClasses } from "@mui/material/ToggleButton";
-import { toggleButtonGroupClasses } from "@mui/material/ToggleButtonGroup";
 import { axisClasses, chartsGridClasses, legendClasses } from "@mui/x-charts";
 import type { ChartsComponents } from "@mui/x-charts/themeAugmentation";
 import {
@@ -26,12 +25,12 @@ import type { PickerComponents } from "@mui/x-date-pickers/themeAugmentation";
 import { azul, brand, cinza, laranja, verde, vermelho } from "./paleta";
 import { RAIOS, TOKENS_LAYOUT } from "./layout";
 import { obterRaizFlutuante } from "./camada-modal";
-import { cor } from "./sistema";
+import { cor, raio, sombraCurta, tipo } from "./sistema";
 import { ESPACO_PALAVRAS_PEQUENO } from "./tipografia";
 import { elementoSimbolo, iconeSimbolo } from "@/components/ui/mui/simbolo";
 
 const ANEL_FOCO = (tema: Theme) =>
-  `${TOKENS_LAYOUT.campo.foco}px solid ${tema.vars.palette.primary.main}`;
+  `${TOKENS_LAYOUT.controle.foco}px solid ${tema.vars.palette.primary.main}`;
 /** Em cores forçadas, o anel usa a cor de destaque do sistema e fica mais espesso. */
 const ANEL_FOCO_FORCADO = "3px solid Highlight";
 
@@ -60,145 +59,16 @@ const inputs: Components<Theme> = {
       }),
     },
   },
+  // As telas usam o Botao do sistema; aqui ficam só as ações dos seletores de data e hora.
   MuiButton: {
     styleOverrides: {
       root: ({ theme }) => ({
-        boxShadow: "none",
-        borderRadius: theme.shape.borderRadius,
-        textTransform: "none",
-        fontWeight: theme.typography.fontWeightMedium,
-        variants: [
-          {
-            props: { size: "small" },
-            style: { height: TOKENS_LAYOUT.botao.pequeno, padding: "8px 12px" },
-          },
-          {
-            props: { size: "medium" },
-            style: { height: TOKENS_LAYOUT.botao.medio, padding: "8px 16px" },
-          },
-          {
-            props: { color: "inherit", variant: "contained" },
-            style: {
-              color: cinza[800],
-              backgroundColor: cinza[100],
-              border: `1px solid ${theme.vars.palette.bordaControle}`,
-              "&:hover": { backgroundColor: cinza[200], boxShadow: "none" },
-              "&:active": { backgroundColor: cinza[300] },
-              ...theme.applyStyles("dark", {
-                color: cinza[50],
-                backgroundColor: cinza[800],
-                "&:hover": { backgroundColor: cinza[700] },
-                "&:active": { backgroundColor: cinza[600] },
-              }),
-              "&.Mui-disabled": {
-                background: `${theme.vars.palette.action.disabledBackground} !important`,
-                border: `1px solid ${theme.vars.palette.action.disabledBackground} !important`,
-                color: theme.vars.palette.text.disabled,
-                boxShadow: "none",
-              },
-            },
-          },
-          {
-            props: ({ color, variant }) =>
-              variant === "contained" && (color === "primary" || color === "secondary"),
-            style: {
-              color: brand[50],
-              backgroundColor: brand[700],
-              backgroundImage: "none",
-              border: `1px solid ${brand[600]}`,
-              boxShadow: "none",
-              "&:hover": { backgroundColor: brand[800], boxShadow: "none" },
-              "&:active": { backgroundColor: brand[900] },
-            },
-          },
-          {
-            props: { color: "error", variant: "contained" },
-            style: {
-              color: vermelho[50],
-              backgroundColor: vermelho[400],
-              border: `1px solid ${vermelho[400]}`,
-              "&:hover": { backgroundColor: vermelho[500], boxShadow: "none" },
-              "&:active": { backgroundColor: vermelho[600] },
-              ...theme.applyStyles("dark", {
-                backgroundColor: vermelho[500],
-                borderColor: vermelho[500],
-                "&:hover": { backgroundColor: vermelho[600] },
-                "&:active": { backgroundColor: vermelho[700] },
-              }),
-            },
-          },
-          {
-            props: { variant: "outlined" },
-            style: {
-              color: theme.vars.palette.text.primary,
-              border: `1px solid ${theme.vars.palette.bordaControle}`,
-              backgroundColor: alpha(cinza[50], 0.3),
-              "&:hover": {
-                backgroundColor: cinza[100],
-                borderColor: cinza[300],
-              },
-              "&:active": { backgroundColor: cinza[200] },
-              ...theme.applyStyles("dark", {
-                backgroundColor: cinza[800],
-                borderColor: cinza[700],
-                "&:hover": {
-                  backgroundColor: cinza[900],
-                  borderColor: cinza[600],
-                },
-                "&:active": { backgroundColor: cinza[900] },
-              }),
-            },
-          },
-          {
-            props: { color: "secondary", variant: "outlined" },
-            style: {
-              color: brand[700],
-              border: `1px solid ${brand[200]}`,
-              backgroundColor: brand[50],
-              "&:hover": {
-                backgroundColor: brand[100],
-                borderColor: brand[400],
-              },
-              "&:active": { backgroundColor: alpha(brand[200], 0.7) },
-              ...theme.applyStyles("dark", {
-                color: brand[50],
-                borderColor: brand[900],
-                backgroundColor: alpha(brand[900], 0.3),
-                "&:hover": {
-                  borderColor: brand[700],
-                  backgroundColor: alpha(brand[900], 0.6),
-                },
-                "&:active": { backgroundColor: alpha(brand[900], 0.5) },
-              }),
-            },
-          },
-          {
-            props: { variant: "text" },
-            style: {
-              color: cinza[600],
-              "&:hover": { backgroundColor: cinza[100] },
-              "&:active": { backgroundColor: cinza[200] },
-              ...theme.applyStyles("dark", {
-                color: cinza[50],
-                "&:hover": { backgroundColor: cinza[700] },
-                "&:active": { backgroundColor: alpha(cinza[700], 0.7) },
-              }),
-            },
-          },
-          {
-            props: { color: "secondary", variant: "text" },
-            style: {
-              color: brand[700],
-              "&:hover": { backgroundColor: alpha(brand[100], 0.5) },
-              "&:active": { backgroundColor: alpha(brand[200], 0.7) },
-              ...theme.applyStyles("dark", {
-                color: brand[100],
-                "&:hover": { backgroundColor: alpha(brand[900], 0.5) },
-                "&:active": { backgroundColor: alpha(brand[900], 0.3) },
-              }),
-            },
-          },
-        ],
+        minHeight: TOKENS_LAYOUT.alvoToque,
+        padding: "8px 16px",
+        borderRadius: RAIOS.pilula,
+        color: theme.vars.palette.primary.main,
+        fontWeight: 600,
+        "&:hover": { backgroundColor: theme.vars.palette.action.hover },
       }),
     },
   },
@@ -206,7 +76,7 @@ const inputs: Components<Theme> = {
     styleOverrides: {
       root: ({ theme }) => ({
         boxShadow: "none",
-        borderRadius: theme.shape.borderRadius,
+        borderRadius: RAIOS.pilula,
         color: theme.vars.palette.text.primary,
         border: "1px solid transparent",
         backgroundColor: "transparent",
@@ -219,8 +89,8 @@ const inputs: Components<Theme> = {
           {
             props: { size: "small" },
             style: {
-              width: TOKENS_LAYOUT.botao.pequeno,
-              height: TOKENS_LAYOUT.botao.pequeno,
+              width: TOKENS_LAYOUT.controle.pequeno,
+              height: TOKENS_LAYOUT.controle.pequeno,
               padding: 4,
               [`& .${svgIconClasses.root}`]: { fontSize: "1rem" },
             },
@@ -228,49 +98,39 @@ const inputs: Components<Theme> = {
           {
             props: { size: "medium" },
             style: {
-              width: TOKENS_LAYOUT.botao.medio,
-              height: TOKENS_LAYOUT.botao.medio,
-              minWidth: 44,
-              minHeight: 44,
+              width: TOKENS_LAYOUT.controle.medio,
+              height: TOKENS_LAYOUT.controle.medio,
             },
           },
         ],
       }),
     },
   },
-  MuiToggleButtonGroup: {
-    styleOverrides: {
-      root: ({ theme }) => ({
-        borderRadius: RAIOS.dialogo,
-        boxShadow: `0 4px 16px ${alpha(cinza[400], 0.2)}`,
-        [`& .${toggleButtonGroupClasses.selected}`]: { color: brand[600] },
-        ...theme.applyStyles("dark", {
-          [`& .${toggleButtonGroupClasses.selected}`]: { color: "#fff" },
-          boxShadow: `0 4px 16px ${alpha(brand[700], 0.5)}`,
-        }),
-      }),
-    },
-  },
+  // Opções em pílula: a escolhida no contêiner secundário, com contorno primário.
   MuiToggleButton: {
     styleOverrides: {
-      root: ({ theme }) => ({
-        minHeight: TOKENS_LAYOUT.alvoToque,
-        padding: "12px 16px",
+      root: {
+        minWidth: TOKENS_LAYOUT.controle.medio,
+        minHeight: TOKENS_LAYOUT.controle.medio,
+        padding: "4px 16px",
+        border: `1px solid ${cor.contorno}`,
+        borderRadius: RAIOS.pilula,
+        color: cor.naSuperficie,
+        ...tipo.rotuloGrande,
         textTransform: "none",
-        borderRadius: RAIOS.dialogo,
-        fontWeight: 500,
-        ...theme.applyStyles("dark", {
-          color: cinza[400],
-          boxShadow: "0 4px 16px rgba(0, 0, 0, 0.5)",
-          [`&.${toggleButtonClasses.selected}`]: { color: brand[300] },
-        }),
-      }),
+        [`&.${toggleButtonClasses.selected}, &.${toggleButtonClasses.selected}:hover`]: {
+          color: cor.naSecundariaContainer,
+          borderColor: cor.primaria,
+          backgroundColor: cor.secundariaContainer,
+        },
+      },
     },
   },
   MuiInputBase: {
     styleOverrides: {
       root: { border: "none" },
       input: ({ theme }) => ({
+        textOverflow: "ellipsis",
         "&::placeholder": {
           opacity: 1,
           color: theme.vars.palette.text.secondary,
@@ -281,12 +141,12 @@ const inputs: Components<Theme> = {
   MuiOutlinedInput: {
     styleOverrides: {
       root: ({ theme }) => ({
-        minHeight: TOKENS_LAYOUT.campo.medio,
-        borderRadius: TOKENS_LAYOUT.campo.raio,
+        minHeight: TOKENS_LAYOUT.controle.medio,
+        borderRadius: TOKENS_LAYOUT.controle.raio,
         backgroundColor: theme.vars.palette.background.paper,
         [`& .${outlinedInputClasses.notchedOutline}`]: {
           borderColor: theme.vars.palette.bordaControle,
-          borderRadius: TOKENS_LAYOUT.campo.raio,
+          borderRadius: TOKENS_LAYOUT.controle.raio,
         },
         "&:hover:not(.Mui-error, .Mui-focused, .Mui-disabled) .MuiOutlinedInput-notchedOutline": {
           borderColor: cinza[600],
@@ -309,15 +169,19 @@ const inputs: Components<Theme> = {
           borderColor: cinza[300],
         },
         "&.MuiInputBase-multiline": { height: "auto", padding: 0 },
+        // Com ícone no começo, o vão até o texto já vem do ícone.
+        [`&.${inputBaseClasses.adornedStart} .${outlinedInputClasses.input}`]: { paddingLeft: 0 },
         [`&.${inputBaseClasses.sizeSmall} .${outlinedInputClasses.input}`]: {
           paddingBlock: "7px",
         },
-        // Em telas de toque, a caixa inteira vira alvo de 48 dp; com ponteiro fino, vale a medida da referência.
-        // O próprio controle (entrada ou combobox) chega a 48 px; a borda fica por fora.
+        // Em telas de toque, a caixa mantém 44 px e o próprio controle (entrada ou combobox)
+        // passa 2 px de cada lado dela, até o alvo de 48 dp.
         "@media (pointer: coarse)": {
-          "&&:not(.MuiInputBase-multiline)": { minHeight: TOKENS_LAYOUT.alvoToque },
+          "&&:not(.MuiInputBase-multiline)": { minHeight: TOKENS_LAYOUT.controle.medio },
           [`&&:not(.MuiInputBase-multiline) .${outlinedInputClasses.input}`]: {
+            minHeight: "22px",
             paddingBlock: "13px",
+            marginBlock: "-2px",
           },
         },
         ...theme.applyStyles("dark", {
@@ -335,16 +199,16 @@ const inputs: Components<Theme> = {
         variants: [
           {
             props: { size: "small" },
-            style: { minHeight: TOKENS_LAYOUT.campo.pequeno },
+            style: { minHeight: TOKENS_LAYOUT.controle.pequeno },
           },
           {
             props: { size: "medium" },
-            style: { minHeight: TOKENS_LAYOUT.campo.medio },
+            style: { minHeight: TOKENS_LAYOUT.controle.medio },
           },
         ],
       }),
       input: ({ theme }) => ({
-        padding: "8px 12px",
+        padding: `11px ${TOKENS_LAYOUT.controle.recuo}px`,
         ...theme.typography.body1,
       }),
       notchedOutline: { borderWidth: 1 },
@@ -385,40 +249,44 @@ const inputs: Components<Theme> = {
   },
   MuiSelect: {
     defaultProps: {
-      // Seta para baixo, como nos seletores da referência.
-      IconComponent: iconeSimbolo("expand_more"),
+      IconComponent: iconeSimbolo("unfold_more"),
     },
     styleOverrides: {
-      root: ({ theme }) => ({
-        borderRadius: theme.shape.borderRadius,
+      root: {
+        boxShadow: sombraCurta,
         [`&.${selectClasses.focused}`]: { outlineOffset: 0 },
         "&:before, &:after": { display: "none" },
-      }),
+      },
       select: {
         display: "flex",
         alignItems: "center",
         minHeight: 0,
+        fontWeight: 600,
+        // O valor escolhido não passa por baixo das setas.
+        "&&&": { paddingRight: 38 },
       },
-      icon: { color: cinza[500] },
+      icon: { right: 14, fontSize: TOKENS_LAYOUT.icone, color: cor.naSuperficieVariante },
     },
   },
   MuiAutocomplete: {
     defaultProps: {
       clearIcon: elementoSimbolo("close", { tamanho: 20 }),
-      popupIcon: elementoSimbolo("expand_more"),
+      popupIcon: elementoSimbolo("unfold_more", { tamanho: TOKENS_LAYOUT.icone }),
     },
     styleOverrides: {
-      // Mesmo recuo do texto, seta e cor do Select, para os dois lado a lado não destoarem.
-      // Sem o respiro vertical extra, a altura sai da mesma regra dos demais campos (40 px; 48 no toque).
+      // Mesmo recuo do texto, setas, cor e sombra do Select, para os dois lado a lado não
+      // destoarem. Sem o respiro vertical extra, a altura sai da regra dos demais campos.
       root: {
-        "& .MuiOutlinedInput-root": { paddingLeft: 12, paddingBlock: 0 },
+        "& .MuiOutlinedInput-root": {
+          paddingLeft: TOKENS_LAYOUT.controle.recuo,
+          paddingBlock: 0,
+          boxShadow: sombraCurta,
+        },
         "& .MuiOutlinedInput-root .MuiAutocomplete-input": { paddingLeft: 0 },
-        // A seta fica a 7 px da borda, como o ícone do Select; os botões de ícone
-        // do tema (40 px) afastavam a seta 10 px para dentro.
-        "& .MuiOutlinedInput-root .MuiAutocomplete-endAdornment": { right: 7 },
+        "& .MuiOutlinedInput-root .MuiAutocomplete-endAdornment": { right: 12 },
       },
       popupIndicator: {
-        color: cinza[500],
+        color: cor.naSuperficieVariante,
         width: "auto",
         height: "auto",
         minWidth: 0,
@@ -528,22 +396,26 @@ const dataDisplay: Components<Theme> = {
       }),
     },
   },
+  // Etiqueta de cantos curtos, para não ser confundida com um botão em pílula (ADR-113).
   MuiChip: {
     defaultProps: { size: "small" },
     styleOverrides: {
       root: ({ theme }) => ({
-        height: 32,
+        height: "auto",
         border: "1px solid",
-        borderRadius: RAIOS.pilula,
+        borderRadius: raio.sm,
         [`& .${chipClasses.label}`]: {
           fontWeight: 600,
           fontSize: theme.typography.caption.fontSize,
+          lineHeight: "16px",
           // Mesmo acréscimo entre palavras dos papéis pequenos: em 12 px e peso 600,
           // "Sem conexão" parecia uma palavra só.
           wordSpacing: ESPACO_PALAVRAS_PEQUENO,
-          paddingLeft: 10,
-          paddingRight: 10,
+          padding: "2px 7px",
+          whiteSpace: "normal",
+          overflowWrap: "break-word",
         },
+        [`& .${chipClasses.icon}`]: { marginLeft: 6, marginRight: -4, fontSize: 14 },
         variants: [
           {
             props: { color: "default" },
@@ -618,40 +490,6 @@ const dataDisplay: Components<Theme> = {
                 [`& .${chipClasses.label}`]: { color: azul[200] },
                 [`& .${chipClasses.icon}`]: { color: azul[300] },
               }),
-            },
-          },
-          {
-            props: { color: "primary" },
-            style: {
-              borderColor: brand[200],
-              backgroundColor: brand[100],
-              [`& .${chipClasses.label}`]: { color: brand[700] },
-              ...theme.applyStyles("dark", {
-                borderColor: brand[800],
-                backgroundColor: brand[900],
-                [`& .${chipClasses.label}`]: { color: brand[200] },
-              }),
-            },
-          },
-          {
-            props: { color: "secondary" },
-            style: {
-              borderColor: brand[200],
-              backgroundColor: brand[50],
-              [`& .${chipClasses.label}`]: { color: brand[700] },
-              ...theme.applyStyles("dark", {
-                borderColor: brand[800],
-                backgroundColor: brand[900],
-                [`& .${chipClasses.label}`]: { color: brand[200] },
-              }),
-            },
-          },
-          {
-            props: { size: "small" },
-            style: {
-              height: 24,
-              [`& .${chipClasses.label}`]: { fontSize: theme.typography.caption.fontSize },
-              [`& .${svgIconClasses.root}`]: { fontSize: 14 },
             },
           },
         ],
@@ -832,35 +670,6 @@ const feedback: Components<Theme> = {
       }),
     },
   },
-  MuiDialog: {
-    styleOverrides: {
-      paper: ({ theme }) => ({
-        maxWidth: TOKENS_LAYOUT.dialogo.larguraMaxima,
-        borderRadius: TOKENS_LAYOUT.dialogo.raio,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        backgroundImage: "none",
-        "&:focus-visible": {
-          outline: ANEL_FOCO(theme),
-          outlineOffset: 2,
-        },
-      }),
-    },
-  },
-  MuiDialogTitle: {
-    styleOverrides: {
-      root: ({ theme }) => ({
-        padding: `${TOKENS_LAYOUT.dialogo.padding}px ${TOKENS_LAYOUT.dialogo.padding}px 0`,
-        ...theme.typography.h6,
-      }),
-    },
-  },
-  MuiDialogContent: {
-    styleOverrides: {
-      root: {
-        padding: TOKENS_LAYOUT.dialogo.padding,
-      },
-    },
-  },
   MuiDialogActions: {
     defaultProps: { disableSpacing: true },
     styleOverrides: {
@@ -889,7 +698,7 @@ const navigation: Components<Theme> = {
   MuiMenuItem: {
     styleOverrides: {
       root: ({ theme }) => ({
-        minHeight: TOKENS_LAYOUT.botao.medio,
+        minHeight: TOKENS_LAYOUT.alvoToque,
         [theme.breakpoints.up("sm")]: { minHeight: TOKENS_LAYOUT.alvoToque },
         borderRadius: theme.shape.borderRadius,
         padding: "6px 8px",
@@ -1034,7 +843,7 @@ const navigation: Components<Theme> = {
 
 const surfaces: Components<Theme> = {
   MuiAccordion: {
-    defaultProps: { elevation: 0, disableGutters: true },
+    defaultProps: { elevation: 0, disableGutters: true, square: true },
     styleOverrides: {
       root: ({ theme }) => ({
         padding: 4,
@@ -1043,7 +852,7 @@ const surfaces: Components<Theme> = {
         border: `1px solid ${theme.vars.palette.divider}`,
         "&:before": { backgroundColor: "transparent" },
         // Só acordeões vizinhos formam grupo; um bloco seguinte de outro tipo não abre a borda.
-        borderRadius: theme.shape.borderRadius,
+        borderRadius: TOKENS_LAYOUT.cartao.raio,
         ".MuiAccordion-root + &": { borderTopLeftRadius: 0, borderTopRightRadius: 0 },
         "&:has(+ .MuiAccordion-root)": {
           borderBottom: "none",
@@ -1057,7 +866,8 @@ const surfaces: Components<Theme> = {
     styleOverrides: {
       root: ({ theme }) => ({
         border: "none",
-        borderRadius: theme.shape.borderRadius,
+        // O realce acompanha a curva da borda, 4 px para dentro.
+        borderRadius: TOKENS_LAYOUT.cartao.raio - 4,
         // Só com ponteiro que paira: no toque, o realce ficava preso depois do toque
         // e parecia uma caixa dentro do cartão.
         "@media (hover: hover)": { "&:hover": { backgroundColor: cinza[50] } },
@@ -1274,7 +1084,7 @@ const datePickersCustomizations: PickerComponents<Theme> = {
       }),
     },
   },
-  // Campos de data e hora na mesma altura de 40 px dos selects e textos ao lado.
+  // Campos de data e hora na mesma altura dos selects e textos ao lado.
   MuiPickersTextField: { defaultProps: { size: "small" } },
   // Data e hora com o mesmo fio, fundo, foco e estado desabilitado do OutlinedInput.
   // O padrão do MUI X usava 23% do texto, mais fraco que os selects vizinhos, e
@@ -1282,12 +1092,14 @@ const datePickersCustomizations: PickerComponents<Theme> = {
   MuiPickersOutlinedInput: {
     styleOverrides: {
       root: ({ theme }) => ({
-        paddingInline: 12,
-        borderRadius: TOKENS_LAYOUT.campo.raio,
+        minHeight: TOKENS_LAYOUT.controle.medio,
+        paddingInline: `${TOKENS_LAYOUT.controle.recuo}px 12px`,
+        borderRadius: TOKENS_LAYOUT.controle.raio,
         backgroundColor: theme.vars.palette.background.paper,
+        "@media (pointer: coarse)": { minHeight: TOKENS_LAYOUT.alvoToque },
         [`& .${pickersOutlinedInputClasses.notchedOutline}`]: {
           borderColor: theme.vars.palette.bordaControle,
-          borderRadius: TOKENS_LAYOUT.campo.raio,
+          borderRadius: TOKENS_LAYOUT.controle.raio,
           borderWidth: 1,
         },
         [`&:hover:not(.${pickersOutlinedInputClasses.error}, .${pickersOutlinedInputClasses.focused}, .${pickersOutlinedInputClasses.disabled}) .${pickersOutlinedInputClasses.notchedOutline}`]:

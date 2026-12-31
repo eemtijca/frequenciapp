@@ -172,10 +172,10 @@ export default function DialogoImportarRelacao({ aberto, onAbrir, turmas, onImpo
       onFechar={() => onAbrir(false)}
       titulo="Importar relação em CSV"
       descricao="Uma linha por aluno, com o cabeçalho abaixo. A Chamada passa a seguir a relação na ordem do arquivo, e o histórico de cada aluno é mantido. Use Exportar relação para baixar um arquivo já no padrão."
-      tamanho="grande"
+      telaCheiaNoCelular
       acoes={
         <>
-          <Botao variante="texto" onClick={() => onAbrir(false)}>
+          <Botao variante="suave" onClick={() => onAbrir(false)}>
             Cancelar
           </Botao>
           <Botao
@@ -187,7 +187,7 @@ export default function DialogoImportarRelacao({ aberto, onAbrir, turmas, onImpo
             Conferir
           </Botao>
           <Botao
-            variante="secundario"
+            variante="principal"
             carregando={aplicando}
             disabled={!podeAplicar}
             onClick={() => void aplicar()}

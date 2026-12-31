@@ -63,12 +63,11 @@ export function DialogoPublicacao({ rascunho, diaCorrente, onFechar, onPublicar,
       aberto
       titulo={previa ? "Conferir publicação" : "Publicar grade"}
       onFechar={onFechar}
-      tamanho="medio"
-      fecharDesabilitado={executando}
+      ocupado={executando}
       acoes={
         <>
           <Botao
-            variante="texto"
+            variante="suave"
             disabled={executando}
             onClick={() => (previa ? setPrevia(null) : onFechar())}
           >
@@ -84,8 +83,8 @@ export function DialogoPublicacao({ rascunho, diaCorrente, onFechar, onPublicar,
           </Botao>
         </>
       }
-      alerta={erro ? <Alerta severity="error">{erro}</Alerta> : undefined}
     >
+      {erro && <Alerta severity="error">{erro}</Alerta>}
       <Stack sx={{ gap: 2 }}>
         {previa && inicio ? (
           <Typography variant="subtitle1">Início em {rotuloData(inicio)}</Typography>

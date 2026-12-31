@@ -43,7 +43,9 @@ const falhas = {
   sem: "Sem justificativa (F)",
   justificadas: "Justificadas (FJ)",
 };
-const mesAtual = /^Mês do resumo: Nov\/2026/;
+const mesAtual = /^Mês do resumo: Novembro de 2026/;
+/** A área de toque de 48 px passa um pouco de cada lado do controle encostado na borda. */
+const SOBRA_DO_TOQUE = (TOKENS_LAYOUT.alvoToque - TOKENS_LAYOUT.controle.medio) / 2;
 
 async function comResumo(
   width: number,
@@ -163,7 +165,7 @@ it.each(dobras)(
       }
       expect(m.rolagem).toBe(0);
       expect(m.excessoPagina).toBe(0);
-      expect(m.excessoPainel).toBe(0);
+      expect(m.excessoPainel).toBeLessThanOrEqual(SOBRA_DO_TOQUE);
       // Tetos relativos ao início da vista, não ao shell simulado.
       expect
         .soft(m.primeiro.y - m.painel.y, "primeiro indicador mais próximo")
@@ -198,10 +200,10 @@ it.each([320, 360, 904, 905])(
       const serie = resumo.getByRole("combobox", { name: filtros.serie });
       const turma = resumo.getByRole("combobox", { name: filtros.turma });
       expect(m.excessoPagina).toBe(0);
-      expect(m.excessoPainel).toBe(0);
+      expect(m.excessoPainel).toBeLessThanOrEqual(SOBRA_DO_TOQUE);
       expect(
         await mes
-          .getByText("Nov/2026", { exact: true })
+          .getByText("Novembro", { exact: true })
           .evaluate((el) => el.scrollWidth <= el.clientWidth),
       ).toBe(true);
       if (largura === 320) expect(m.serie.bottom).toBeLessThan(m.turma.y);
@@ -299,7 +301,9 @@ it("alterna comparação e escopo, encadeia série/turma e respeita o mês máxi
     const seguinte = resumo.getByRole("button", { name: "Mês seguinte do resumo" });
     await esperar(seguinte).toBeDisabled();
     await anterior.click();
-    await esperar(resumo.getByRole("button", { name: /^Mês do resumo: Out\/2026/ })).toBeVisible();
+    await esperar(
+      resumo.getByRole("button", { name: /^Mês do resumo: Outubro de 2026/ }),
+    ).toBeVisible();
     await esperar(resumo.getByText(/Nenhuma chamada registrada/)).toBeVisible();
     await esperar(resumo.locator("dd")).toHaveText(["0", "0", "0", "Sem registro"]);
     await esperar(grupos).toHaveCount(0);
@@ -346,7 +350,7 @@ it("abre dados diários por teclado, com alvo amplo, foco e distinção entre nu
     expect
       .soft((await dados.boundingBox())?.height, "alvo do detalhe diário")
       .toBeGreaterThanOrEqual(44);
-    await esperar(dados).toHaveCSS("outline-width", `${TOKENS_LAYOUT.campo.foco}px`);
+    await esperar(dados).toHaveCSS("outline-width", `${TOKENS_LAYOUT.controle.foco}px`);
     await pagina.keyboard.press("Space");
     await esperar(tabela).toHaveCount(0);
     await esperar(dados).toBeFocused();
@@ -371,7 +375,7 @@ it("fixa apenas Dia durante a rolagem horizontal dos dados diários", async () =
     ]);
     await pagina.keyboard.press("Tab");
     await esperar(regiao).toBeFocused();
-    await esperar(regiao).toHaveCSS("outline-width", `${TOKENS_LAYOUT.campo.foco}px`);
+    await esperar(regiao).toHaveCSS("outline-width", `${TOKENS_LAYOUT.controle.foco}px`);
     await cabecalhoDia.scrollIntoViewIfNeeded();
 
     const medir = () =>
@@ -495,7 +499,7 @@ it("mantém os três rankings, a ordem, a expansão e o foco por teclado", async
         .soft((await botao.boundingBox())?.height, "alvo do critério do ranking")
         .toBeGreaterThanOrEqual(44);
     }
-    await esperar(justificadas).toHaveCSS("outline-width", `${TOKENS_LAYOUT.campo.foco}px`);
+    await esperar(justificadas).toHaveCSS("outline-width", `${TOKENS_LAYOUT.controle.foco}px`);
   });
 });
 

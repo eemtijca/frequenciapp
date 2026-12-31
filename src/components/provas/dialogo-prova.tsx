@@ -25,10 +25,10 @@ import { Botao } from "@/components/ui/mui/botao";
 import { Campo, useCampo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
-import { DialogoPadrao } from "@/components/layout/dialogo-padrao";
+import { Dialogo } from "@/components/ui/mui/dialogo";
 import { DialogoMapaLocal } from "@/components/provas/dialogo-mapa-local";
-import { TOKENS_LAYOUT } from "@/theme/layout";
 import { Simbolo } from "../ui/mui/simbolo";
+import { somenteLeitor } from "@/theme/sistema";
 
 interface Props {
   aberto: boolean;
@@ -44,18 +44,6 @@ function comoDia(dia: string): Dayjs | null {
   const data = deDiaCivil(dia);
   return data ? dayjs(data) : null;
 }
-
-const TEXTO_INVISIVEL = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0, 0, 0, 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;
 
 /** Data civil da prova em DatePicker, ligada ao Campo; aceita qualquer dia, inclusive domingo. */
 function SeletorDataDaProva({
@@ -90,19 +78,10 @@ function SeletorDataDaProva({
           error: Boolean(campo?.erro),
           slotProps: {
             htmlInput: { "aria-describedby": campo?.descritoPor },
-            ...(campo ? { input: { notched: false }, inputLabel: { sx: TEXTO_INVISIVEL } } : {}),
-          },
-          sx: {
-            width: "100%",
-            // Fio, fundo, raio e anel de foco vêm do tema, iguais aos do OutlinedInput.
-            "& .MuiPickersOutlinedInput-root": {
-              minHeight: TOKENS_LAYOUT.campo.medio,
-              "@media (pointer: coarse)": { minHeight: TOKENS_LAYOUT.alvoToque },
-            },
+            ...(campo ? { input: { notched: false }, inputLabel: { sx: somenteLeitor } } : {}),
           },
         },
         openPickerButton: { sx: BOTAO_ABRIR_SELETOR },
-        actionBar: { sx: { "& .MuiButton-root": { minHeight: TOKENS_LAYOUT.alvoToque } } },
       }}
       sx={{ width: "100%" }}
     />
@@ -162,7 +141,7 @@ export function DialogoProva({ aberto, prova, diaCorrente, onFechar, onSalvo }: 
   });
 
   return (
-    <DialogoPadrao
+    <Dialogo
       aberto={aberto}
       onFechar={() => {
         if (!executando) onFechar();
@@ -171,7 +150,7 @@ export function DialogoProva({ aberto, prova, diaCorrente, onFechar, onSalvo }: 
       descricao="O nome e o local aparecem na lista de provas. A data pode ser passada, para registrar depois."
       acoes={
         <>
-          <Botao variante="texto" type="button" disabled={executando} onClick={onFechar}>
+          <Botao variante="suave" type="button" disabled={executando} onClick={onFechar}>
             Cancelar
           </Botao>
           <Botao
@@ -237,7 +216,6 @@ export function DialogoProva({ aberto, prova, diaCorrente, onFechar, onSalvo }: 
                   setAberturasDoMapa((atual) => atual + 1);
                   setMapaAberto(true);
                 }}
-                sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
               >
                 {ponto ? "Alterar no mapa" : "Marcar no mapa"}
               </Botao>
@@ -247,7 +225,7 @@ export function DialogoProva({ aberto, prova, diaCorrente, onFechar, onSalvo }: 
                   type="button"
                   disabled={executando}
                   onClick={() => setPonto(null)}
-                  sx={{ minHeight: TOKENS_LAYOUT.alvoToque, color: "falta.texto" }}
+                  sx={{ color: "falta.texto" }}
                 >
                   Remover do mapa
                 </Botao>
@@ -281,6 +259,6 @@ export function DialogoProva({ aberto, prova, diaCorrente, onFechar, onSalvo }: 
           setMapaAberto(false);
         }}
       />
-    </DialogoPadrao>
+    </Dialogo>
   );
 }

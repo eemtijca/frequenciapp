@@ -90,10 +90,10 @@ export function useDialogoNativo({
   });
 
   // Desmontar com o diálogo aberto ou saindo também devolve o foco à origem, como no fechamento.
+  // A origem fica guardada: o modo estrito desmonta e remonta os efeitos com o diálogo aberto.
   useLayoutEffect(
     () => () => {
       const origem = origemRef.current;
-      origemRef.current = null;
       if (!origem || !devolverFocoRef.current) return;
       queueMicrotask(() => {
         const ativo = document.activeElement;

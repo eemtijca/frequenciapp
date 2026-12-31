@@ -1,7 +1,12 @@
 // Avisos de sucesso preservam o acesso à Gestão no celular e no tablet.
 import { abrirConfiguracoesDaGestao } from "../../helpers/categorias-configuracoes";
 import { expect, test } from "@playwright/test";
-import { definirOrigem, lerOrigem, type ConfiguracaoOrigem } from "../helpers/configuracoes";
+import {
+  definirOrigem,
+  lerOrigem,
+  salvarConfiguracoes,
+  type ConfiguracaoOrigem,
+} from "../helpers/configuracoes";
 import { abrirFolhaMais, aguardarHidratacao, trocarVisao } from "../helpers/pagina";
 
 let inicial: ConfiguracaoOrigem | null = null;
@@ -85,31 +90,9 @@ for (const largura of [390, 800]) {
 
     const origem = page.getByRole("group", { name: "Turma de origem na Chamada", exact: true });
     await origem.getByRole("switch").click();
-    await page
-      .getByRole("banner")
-      .getByRole("button", { name: /^Salvar(?: alterações)?$/ })
-      .click();
-    const confirmar = page.getByRole("alertdialog", { name: "Salvar configurações?", exact: true });
-    const resposta = page.waitForResponse(
-      (item) =>
-        new URL(item.url()).pathname === "/api/configuracoes/lote" &&
-        item.request().method() === "POST",
-    );
-    await confirmar.getByRole("button", { name: "Salvar configurações", exact: true }).click();
-    expect((await resposta).status()).toBe(200);
+    await salvarConfiguracoes(page);
 
     const aviso = page.getByRole("status").filter({ hasText: "Configurações salvas." });
-    await expect(aviso).toBeVisible();
-    await expect
-      .poll(async () => {
-        const caixaAviso = await aviso.boundingBox();
-        return (
-          caixaAviso !== null &&
-          caixaAviso.y >= (caixaCabecalho?.y ?? 0) + (caixaCabecalho?.height ?? 0)
-        );
-      })
-      .toBe(true);
-
     await expect(aviso).toBeVisible();
     await expect
       .poll(async () => {

@@ -20,22 +20,11 @@ import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
 import { Dialogo } from "@/components/ui/mui/dialogo";
+import { somenteLeitor } from "@/theme/sistema";
 
 type PreviaAba = ApresentacaoAba & { planoHash: string };
 type ConferenciaAba = { aba: string; previa?: PreviaAba; erro?: string };
 type ResultadoAba = { aba: string; concluida: boolean; erro?: string };
-
-const ESTILO_SOMENTE_LEITOR = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0, 0, 0, 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;
 
 function TabelaPrevia({
   previa,
@@ -64,7 +53,7 @@ function TabelaPrevia({
           color: "#1f2937",
         }}
       >
-        <caption style={ESTILO_SOMENTE_LEITOR}>
+        <caption style={somenteLeitor}>
           Colunas reconhecidas e exemplo da organização visual
         </caption>
         <colgroup>
@@ -169,6 +158,26 @@ export function OrganizarPlanilha({
   const alvo = todasTurmas ? "todas as turmas" : aba;
   const quantidadeProntas = conferencias?.filter((item) => item.previa).length ?? 0;
   const quantidadeConcluidas = resultados?.filter((item) => item.concluida).length ?? 0;
+
+  function descrever(): string {
+    if (!conferencias) return "";
+    if (resultados) {
+      return `Concluídas: ${quantidadeConcluidas} de ${resultados.length}. Pendências: ${resultados.length - quantidadeConcluidas}. As abas com pendências precisam de conferência antes de outra tentativa.`;
+    }
+    if (todasTurmas) {
+      return `Abas prontas: ${quantidadeProntas} de ${conferencias?.length ?? 0}. As que não puderem ser conferidas ficam de fora. ${
+        ajustarCabecalho
+          ? "As chamadas e as fórmulas da tabela são preservadas, sem cópia automática."
+          : "A aparência é substituída; valores, fórmulas e rótulos são preservados."
+      }`;
+    }
+    if (ajustarCabecalho) {
+      const linhas = previa?.ajusteCabecalho?.linhasRemover ?? 0;
+      const datas = previa?.ajusteCabecalho?.datas.length ?? 0;
+      return `Retira ${linhas} ${linhas === 1 ? "linha" : "linhas"} de título, legenda ou espaço acima da tabela e corrige ${datas} ${datas === 1 ? "data" : "datas"} para dia/mês/ano. O cabeçalho Aluno e os dias ficam na primeira linha. As chamadas e as fórmulas da tabela são preservadas, sem cópia automática.`;
+    }
+    return `Cabeçalho verde com texto branco, linhas alternadas, colunas ajustadas e quebra de texto. O cabeçalho da linha ${previa?.cabecalhoLinha} fica fixo durante a rolagem. A aparência anterior dessas colunas é substituída; valores, fórmulas e rótulos são preservados.`;
+  }
   function fechar() {
     setConferencias(null);
     setResultados(null);
@@ -271,7 +280,7 @@ export function OrganizarPlanilha({
   return (
     <>
       {ajustarCabecalho ? (
-        <Box sx={{ width: { xs: "100%", sm: 120 } }}>
+        <Box sx={{ width: { xs: "100%", sm: 176 } }}>
           <Campo id={idAno} rotulo="Ano das datas sem ano">
             <CampoTexto
               id={idAno}
@@ -292,7 +301,6 @@ export function OrganizarPlanilha({
         disabled={disabled || executando || (todasTurmas ? abas.length === 0 : !aba)}
         carregando={executando}
         onClick={() => void conferir()}
-        sx={{ minWidth: 0, whiteSpace: "normal" }}
       >
         {executando
           ? "Conferindo..."
@@ -319,44 +327,35 @@ export function OrganizarPlanilha({
                 : "Organizar apresentação de todas as turmas?"
               : `${ajustarCabecalho ? "Corrigir cabeçalho e datas da aba" : "Organizar apresentação da aba"} ${previa?.aba ?? ""}?`
         }
-        descricao={
-          resultados ? (
-            <>
-              Concluídas: {quantidadeConcluidas} de {resultados.length}. Pendências:{" "}
-              {resultados.length - quantidadeConcluidas}. As abas com pendências precisam de
-              conferência antes de outra tentativa.
-            </>
-          ) : todasTurmas ? (
-            <>
-              Abas prontas: {quantidadeProntas} de {conferencias?.length ?? 0}. A confirmação
-              processará cada aba em sequência.
-              {ajustarCabecalho
-                ? " Não haverá cópia automática; as chamadas e fórmulas da tabela serão preservadas."
-                : " A aparência será substituída; valores, fórmulas e rótulos serão preservados."}{" "}
-              As abas que não puderem ser conferidas ficarão fora da aplicação.
-            </>
-          ) : ajustarCabecalho ? (
-            <>
-              {(previa?.ajusteCabecalho?.linhasRemover ?? 0) === 1
-                ? "Será retirada 1 linha"
-                : `Serão retiradas ${previa?.ajusteCabecalho?.linhasRemover ?? 0} linhas`}{" "}
-              de título, legenda ou espaço acima da tabela.
-              {(previa?.ajusteCabecalho?.datas.length ?? 0) === 1
-                ? "Será corrigida 1 data"
-                : `Serão corrigidas ${previa?.ajusteCabecalho?.datas.length ?? 0} datas`}{" "}
-              para dia/mês/ano. O cabeçalho Aluno e os dias permanecerão na primeira linha. Não
-              haverá cópia automática. As chamadas e as fórmulas da tabela serão preservadas.
-            </>
-          ) : (
-            <>
-              Cabeçalho verde com texto branco e negrito, linhas alternadas, colunas ajustadas e
-              quebra de texto. O cabeçalho da linha {previa?.cabecalhoLinha} ficará fixo durante a
-              rolagem. A aparência anterior dessas colunas será substituída; valores, fórmulas e
-              rótulos serão preservados.
-            </>
-          )
+        descricao={descrever()}
+        telaCheiaNoCelular
+        acoes={
+          <>
+            <Botao
+              variante="suave"
+              disabled={executando}
+              onClick={() => {
+                if (!executando) fechar();
+              }}
+            >
+              {resultados ? "Fechar" : "Cancelar"}
+            </Botao>
+            {!resultados ? (
+              <Botao
+                variante="principal"
+                disabled={executando || quantidadeProntas === 0}
+                carregando={executando}
+                onClick={() => void aplicar()}
+              >
+                {executando
+                  ? "Aplicando..."
+                  : ajustarCabecalho
+                    ? "Aplicar correção"
+                    : "Aplicar apresentação"}
+              </Botao>
+            ) : null}
+          </>
         }
-        tamanho="grande"
       >
         <Stack spacing={2}>
           {andamento ? (
@@ -454,33 +453,6 @@ export function OrganizarPlanilha({
               ) : null}
             </>
           )}
-          <Stack direction="row" spacing={2} sx={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
-            <Botao
-              type="button"
-              variante="contorno"
-              disabled={executando}
-              onClick={() => {
-                if (!executando) fechar();
-              }}
-            >
-              {resultados ? "Fechar" : "Cancelar"}
-            </Botao>
-            {!resultados ? (
-              <Botao
-                type="button"
-                variante="secundario"
-                disabled={executando || quantidadeProntas === 0}
-                carregando={executando}
-                onClick={() => void aplicar()}
-              >
-                {executando
-                  ? "Aplicando..."
-                  : ajustarCabecalho
-                    ? "Aplicar correção"
-                    : "Aplicar apresentação"}
-              </Botao>
-            ) : null}
-          </Stack>
         </Stack>
       </Dialogo>
     </>

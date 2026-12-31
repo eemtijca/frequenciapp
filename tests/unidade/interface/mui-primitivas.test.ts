@@ -28,7 +28,6 @@ import {
 } from "@/components/ui/mui/circulo-contagem";
 import { ItemLegendaGrafico } from "@/components/ui/mui/item-legenda-grafico";
 import { Logotipo } from "@/components/ui/mui/logotipo";
-import { Rotulo } from "@/components/ui/mui/rotulo";
 import { Selo } from "@/components/ui/mui/selo";
 import { AlertaCompacto, TelaEstado, type VarianteEstado } from "@/components/ui/mui/tela-estado";
 import { iconeSimbolo } from "@/components/ui/mui/simbolo";
@@ -73,13 +72,10 @@ describe("Botao", () => {
   it("mapeia as variantes para as cores semânticas e diferencia os tamanhos", () => {
     const casos = [
       ["principal", "primaria", "naPrimaria"],
-      ["neutro", "fundoControle", "naSuperficie"],
-      ["primario", "fundoControle", "naSuperficie"],
-      ["secundario", "primaria", "naPrimaria"],
       ["contorno", "fundoControle", "naSuperficie"],
+      ["suave", "fundoNeutro", "naSuperficie"],
       ["texto", null, "primaria"],
       ["destrutivo", "falta", "naFalta"],
-      ["perigo", null, "erro"],
     ] as const;
 
     for (const [variante, fundo, cor] of casos) {
@@ -91,15 +87,17 @@ describe("Botao", () => {
           : "background-color:transparent",
       );
       expect(estilo).toContain(`color:var(--template-palette-sd-${cor})`);
-      expect(estilo).toContain("font-size:11px");
+      expect(estilo).toContain("min-height:36px");
+      expect(estilo).toContain("border-radius:9999px");
+      expect(estilo).toContain("font-size:14px");
       expect(estilo).toContain("<button");
       expect(estilo).toContain("Salvar");
     }
 
     const medio = renderizar(
-      createElement(Botao, { variante: "primario", tamanho: "medio" }, "Salvar"),
+      createElement(Botao, { variante: "contorno", tamanho: "medio" }, "Salvar"),
     );
-    expect(medio.split('<style data-emotion="css-global')[0]).toContain("font-size:12px");
+    expect(medio.split('<style data-emotion="css-global')[0]).toContain("min-height:44px");
   });
 
   it("expõe o estado de carregamento e bloqueia a interação", () => {
@@ -134,23 +132,11 @@ describe("Botao", () => {
     );
     expect(html).toContain('aria-label="Atualizar"');
     const estilo = html.split('<style data-emotion="css-global')[0];
-    expect(estilo).toContain("width:40px");
-    expect(estilo).toContain("height:40px");
+    expect(estilo).toContain("width:44px");
+    expect(estilo).toContain("height:44px");
     expect(estilo).toContain("width:max(100%, 48px)");
     expect(estilo).toContain("height:max(100%, 48px)");
     expect(semEstilos(html)).toContain("<button");
-  });
-});
-
-describe("Rotulo", () => {
-  it("associa o texto ao campo e marca o obrigatório", () => {
-    const html = renderizar(
-      createElement(Rotulo, { htmlFor: "email", obrigatorio: true }, "E-mail"),
-    );
-    expect(html).toContain("<label");
-    expect(html).toContain('for="email"');
-    expect(html).toContain("E-mail");
-    expect(html).toContain("*");
   });
 });
 
@@ -421,12 +407,11 @@ describe("restrições estáticas das primitivas", () => {
     "circulo-contagem.tsx",
     "item-legenda-grafico.tsx",
     "logotipo.tsx",
-    "rotulo.tsx",
     "selo.tsx",
     "tela-estado.tsx",
   ] as const;
 
-  it("encontra os doze arquivos da subetapa", () => {
+  it("encontra os arquivos das primitivas", () => {
     const existentes = readdirSync(raiz).filter((arquivo) => arquivo.endsWith(".tsx"));
     expect(existentes).toEqual(expect.arrayContaining([...arquivos]));
   });
@@ -473,7 +458,6 @@ describe("restrições estáticas das primitivas", () => {
       "cartao.tsx",
       "circulo-contagem.tsx",
       "item-legenda-grafico.tsx",
-      "rotulo.tsx",
     ]) {
       expect(ler(arquivo), `${arquivo} deve usar theme.vars`).toContain("theme.vars");
     }

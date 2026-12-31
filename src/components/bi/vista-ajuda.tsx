@@ -129,13 +129,7 @@ export function VistaAjudaBi({
           </Typography>
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
             {recursos.map((r) => (
-              <Botao
-                key={r}
-                variante="contorno"
-                tamanho="pequeno"
-                sx={{ height: 48 }}
-                onClick={() => onCarregar(r)}
-              >
+              <Botao key={r} variante="contorno" onClick={() => onCarregar(r)}>
                 {ROTULOS_RECURSOS_BI[r]}
                 {dados[r] ? `: ${dados[r]?.length}` : ""}
               </Botao>

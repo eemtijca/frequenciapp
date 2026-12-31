@@ -120,6 +120,7 @@ export default function SecaoCalendarioLetivo({
           <Stack
             direction={{ xs: "column", sm: "row" }}
             spacing={2}
+            useFlexGap
             sx={{ alignItems: { sm: "flex-end" }, flexWrap: "wrap" }}
           >
             <Box sx={{ flex: 1, minWidth: 0, maxWidth: { sm: 220 } }}>
@@ -186,7 +187,6 @@ export default function SecaoCalendarioLetivo({
                 modo="dia"
                 valor={dia}
                 max="2199-12-31"
-                mostrarSelo={false}
                 rotuloAcessivel="Data do feriado"
                 rotulo={rotuloData(dia)}
                 disabled={bloqueado || !anoValido}
@@ -205,7 +205,7 @@ export default function SecaoCalendarioLetivo({
             </Campo>
             <Botao
               type="submit"
-              variante="primario"
+              variante="contorno"
               disabled={bloqueado || !anoValido || !nome.trim()}
               icone={<Simbolo nome="add" />}
               sx={{ gridColumn: { sm: "1 / -1" }, justifySelf: { sm: "end" } }}

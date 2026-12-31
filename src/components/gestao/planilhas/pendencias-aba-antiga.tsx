@@ -45,7 +45,7 @@ export function PendenciasAbaAntiga({
           As escolhas só serão aplicadas após nova conferência e confirmação.
         </Typography>
         {divergencias.length > 1 ? (
-          <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
             {(["mensal", "antiga"] as const).map((manter) => (
               <Botao
                 key={manter}
@@ -97,7 +97,7 @@ export function PendenciasAbaAntiga({
               <Typography variant="body2" sx={{ color: "text.secondary" }}>
                 {item.mensagem}
               </Typography>
-              <Stack direction="row" spacing={2} sx={{ flexWrap: "wrap" }}>
+              <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: "wrap" }}>
                 <Link
                   href={item.origem.url}
                   target="_blank"
@@ -166,7 +166,7 @@ export function PendenciasAbaAntiga({
                       })),
                     ]}
                   />
-                  <Stack direction="row" spacing={2} sx={{ flexWrap: "wrap" }}>
+                  <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: "wrap" }}>
                     {item.opcoes.map((opcao) => (
                       <Link
                         key={opcao.linha}

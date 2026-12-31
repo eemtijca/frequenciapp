@@ -25,6 +25,7 @@ import { AlertaCompacto, type VarianteEstado } from "@/components/ui/mui/tela-es
 import type { Aluno, Turma } from "@/domain/frequencia";
 import { normalizar } from "@/domain/frequencia";
 import { relacaoParaCsv } from "@/domain/importacao-alunos";
+import { compararNaChamada } from "@/domain/ordenacao-alunos";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { estadoDeErro } from "@/lib/estado-http";
 import { useAcaoUnica, useAcoesPorChave } from "@/lib/use-acao-unica";
@@ -64,11 +65,6 @@ interface AcaoAluno {
   aluno: Aluno;
 }
 
-const ALVO_ACAO = {
-  width: TOKENS_LAYOUT.alvoToque,
-  height: TOKENS_LAYOUT.alvoToque,
-} as const;
-
 /**
  * No celular, as quatro ações secundárias formam uma grade 2 × 2 na largura de Novo aluno,
  * com o mesmo vão de 8 px entre linhas e colunas; a partir de 640 px voltam a fluir em linha.
@@ -83,7 +79,7 @@ const ESTILO_ACOES_CADASTRO = {
   "& > button": {
     width: { xs: "100%", sm: "auto" },
     minWidth: 0,
-    minHeight: { xs: TOKENS_LAYOUT.alvoToque, sm: TOKENS_LAYOUT.botao.medio },
+    minHeight: { xs: TOKENS_LAYOUT.alvoToque, sm: TOKENS_LAYOUT.controle.medio },
     px: { xs: 1, sm: 2 },
     // Em 320 px o rótulo quebra dentro do próprio botão em vez de sair dele.
     whiteSpace: { xs: "normal", sm: "nowrap" },
@@ -119,14 +115,13 @@ const LinhaAluno = memo(function LinhaAluno({
               rotulo={`Selecionar ${aluno.nome}`}
               icone={
                 selecionado ? (
-                  <Simbolo nome="check_box" tamanho={18} />
+                  <Simbolo nome="check_box" />
                 ) : (
-                  <Simbolo nome="check_box_outline_blank" tamanho={18} />
+                  <Simbolo nome="check_box_outline_blank" />
                 )
               }
               variante="texto"
               aria-pressed={selecionado}
-              sx={ALVO_ACAO}
               onClick={() => onSelecionar(aluno.id)}
             />
           ) : null}
@@ -416,9 +411,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
       .filter((aluno) => aluno.ativo)
       .sort(
         (a, b) =>
-          (posicao.get(a.turmaId) ?? 0) - (posicao.get(b.turmaId) ?? 0) ||
-          a.ordem - b.ordem ||
-          a.nome.localeCompare(b.nome, "pt-BR"),
+          (posicao.get(a.turmaId) ?? 0) - (posicao.get(b.turmaId) ?? 0) || compararNaChamada(a, b),
       )
       .map((aluno) => ({
         turmaAtual: rotulo(aluno.turmaId),
@@ -476,15 +469,10 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
         </Typography>
         {modoSelecao ? (
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
-            <Botao
-              variante="contorno"
-              icone={<Simbolo nome="check" />}
-              sx={{ whiteSpace: "nowrap" }}
-              onClick={alternarTodos}
-            >
+            <Botao variante="contorno" icone={<Simbolo nome="check" />} onClick={alternarTodos}>
               Selecionar todos
             </Botao>
-            <Botao variante="texto" sx={{ whiteSpace: "nowrap" }} onClick={cancelarSelecao}>
+            <Botao variante="texto" onClick={cancelarSelecao}>
               Cancelar
             </Botao>
           </Stack>
@@ -497,7 +485,6 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
             <Botao
               variante="principal"
               icone={<Simbolo nome="add" />}
-              sx={{ minHeight: { xs: TOKENS_LAYOUT.alvoToque, sm: TOKENS_LAYOUT.botao.medio } }}
               onClick={abrirNovo}
               disabled={turmas.length === 0}
             >
@@ -506,7 +493,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
             <Box role="group" aria-label="Ações do cadastro de alunos" sx={ESTILO_ACOES_CADASTRO}>
               <Botao
                 variante="contorno"
-                icone={<Simbolo nome="upload" tamanho={18} />}
+                icone={<Simbolo nome="upload" />}
                 onClick={() => setImportarAberto(true)}
                 disabled={turmas.length === 0}
               >
@@ -514,7 +501,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
               </Botao>
               <Botao
                 variante="contorno"
-                icone={<Simbolo nome="download" tamanho={18} />}
+                icone={<Simbolo nome="download" />}
                 onClick={() => setDownloadAberto(true)}
                 disabled={ativos === 0}
               >
@@ -522,7 +509,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
               </Botao>
               <Botao
                 variante="contorno"
-                icone={<Simbolo nome="check" tamanho={18} />}
+                icone={<Simbolo nome="check" />}
                 onClick={() => setModoSelecao(true)}
                 disabled={turmas.length === 0 || alunos.length === 0}
               >
@@ -553,7 +540,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
               </Campo>
             </Box>
             <Botao
-              variante="secundario"
+              variante="principal"
               icone={<Simbolo nome="check" />}
               carregando={aplicando}
               disabled={selecionados.size === 0 || origemEmMassa === ""}
@@ -657,14 +644,13 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
         aberto={dialogoAberto}
         onFechar={() => setDialogoAberto(false)}
         titulo={emEdicao ? `Editar ${emEdicao.nome}` : "Novo aluno"}
-        quebrarTitulo
         telaCheiaNoCelular
         acoes={
           <>
-            <Botao variante="texto" onClick={() => setDialogoAberto(false)}>
+            <Botao variante="suave" onClick={() => setDialogoAberto(false)}>
               Cancelar
             </Botao>
-            <Botao variante="secundario" carregando={enviando} onClick={() => void submeter()}>
+            <Botao variante="principal" carregando={enviando} onClick={() => void submeter()}>
               {emEdicao ? "Salvar" : "Cadastrar"}
             </Botao>
           </>
@@ -755,7 +741,6 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
       <DialogoConfirmacao
         aberto={acaoAluno !== null}
         titulo={tituloAcao}
-        quebrarTitulo
         descricao={descricaoAcao}
         rotuloConfirmar={
           acaoAluno?.tipo === "excluir"
@@ -765,14 +750,13 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
               : "Reativar"
         }
         destrutivo={acaoAluno?.tipo === "excluir"}
-        operacaoEmAndamento={alunoConfirmado?.id === chaveAtiva}
+        ocupado={alunoConfirmado?.id === chaveAtiva}
         onConfirmar={confirmarAcaoAluno}
         onCancelar={() => setAcaoAluno(null)}
       />
 
       <DialogoConfirmacao
         aberto={confirmarDesistencia && emEdicao !== null}
-        quebrarTitulo
         titulo={
           emEdicao?.desistenteEm
             ? `Desfazer a desistência de ${emEdicao.nome}?`
@@ -784,7 +768,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
             : "O aluno continua visível na Chamada, com a marcação bloqueada. As faltas anteriores permanecem."
         }
         rotuloConfirmar="Confirmar"
-        operacaoEmAndamento={emEdicao !== null && chaveAtiva === emEdicao.id}
+        ocupado={emEdicao !== null && chaveAtiva === emEdicao.id}
         onConfirmar={() => {
           setConfirmarDesistencia(false);
           if (emEdicao) alternarDesistencia(emEdicao);
@@ -799,7 +783,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
           selecionados.size === 1 ? "aluno selecionado" : "alunos selecionados"
         } passa a ser ${rotulo(origemEmMassa)}. A turma atual não muda; a Grade e a planilha usam a nova origem.`}
         rotuloConfirmar="Aplicar origem"
-        operacaoEmAndamento={aplicando}
+        ocupado={aplicando}
         onConfirmar={() => {
           setConfirmarOrigem(false);
           void aplicarOrigem();

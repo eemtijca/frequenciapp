@@ -194,7 +194,7 @@ export function DialogoCopiarHorarios({ destino, turmas, disabled, onOcupado, on
           Cancelar cópia
         </Botao>
         <Botao
-          variante="secundario"
+          variante="principal"
           disabled={!origem || aulas.length === 0 || disabled}
           onClick={() => setConfirmando(true)}
         >
@@ -206,7 +206,7 @@ export function DialogoCopiarHorarios({ destino, turmas, disabled, onOcupado, on
         titulo="Copiar grade?"
         descricao={`Copia ${aulas.length} ${aulas.length === 1 ? "aula" : "aulas"} de ${origem?.rotulo ?? ""} para ${destino.rotulo}, incluindo ordem, horários, dias, disciplinas e estado de ativação. Aulas existentes e faltas são preservadas. Ordens repetidas impedem a cópia inteira.`}
         rotuloConfirmar="Confirmar cópia"
-        operacaoEmAndamento={executando}
+        ocupado={executando}
         onConfirmar={() => void executar()}
         onCancelar={() => setConfirmando(false)}
       />

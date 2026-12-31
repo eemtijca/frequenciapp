@@ -118,13 +118,9 @@ export default function VistaMovimentacoes({
         itens={itens}
         ativo={aba}
         onChange={aoTrocar}
-        variant="fullWidth"
         dataPager="movimentacoes"
         acaoNoTrilho={
           <Botao
-            type="button"
-            variante="contorno"
-            tamanho="pequeno"
             aria-label="Enviar saídas e entradas para a planilha"
             disabled={!estadoPlanilha?.podeEnviar}
             title={
@@ -133,26 +129,9 @@ export default function VistaMovimentacoes({
                 : "Planilha não conectada. Configure em Gestão."
             }
             onClick={() => setEnvioAberto(true)}
-            sx={(tema) => ({
-              flexShrink: 0,
-              height: TOKENS_LAYOUT.alvoToque,
-              width: { xs: TOKENS_LAYOUT.alvoToque, sm: "auto" },
-              minWidth: TOKENS_LAYOUT.alvoToque,
-              px: { xs: 0, sm: 1.5 },
-              gap: 0.75,
-              "&&": {
-                bgcolor: "transparent",
-                borderColor: "bordaControle",
-                "&:hover": { bgcolor: "action.hover" },
-                "&:active": { bgcolor: "action.selected" },
-                "&.Mui-disabled": {
-                  background: "transparent !important",
-                  borderColor: `${tema.vars.palette.divider} !important`,
-                },
-              },
-            })}
+            icone={<Simbolo nome="table_view" />}
+            sx={{ minWidth: TOKENS_LAYOUT.controle.medio, px: { xs: 0, sm: "20px" } }}
           >
-            <Simbolo nome="table_view" tamanho={20} />
             <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
               Planilha
             </Box>
@@ -163,6 +142,7 @@ export default function VistaMovimentacoes({
         aberto={envioAberto}
         onAbrir={setEnvioAberto}
         mes={mesEnvio}
+        mesCorrente={props.diaCorrente.slice(0, 7)}
         onMes={setMesEnvio}
         modoCompleto={estadoPlanilha?.modo === "completo"}
         aoConcluir={() => void recarregarPlanilha()}

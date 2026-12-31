@@ -26,28 +26,19 @@ import type {
 import {
   diasDoMes,
   marcaDoAluno,
-  mesSeguinte,
   normalizar,
   partesJustificativaSaida,
-  rotuloMes,
   rotuloMomento,
 } from "@/domain/frequencia";
 import { CirculosAcumulado } from "@/components/ui/mui/circulo-contagem";
 import { indexarPorDia, resumoPorAluno, type ResumoAlunoPeriodo } from "@/domain/relatorios";
 import { BarraBusca } from "@/components/ui/mui/barra-busca";
-import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
+import { Botao } from "@/components/ui/mui/botao";
 import { CaixasDeInfo } from "@/components/ui/mui/caixas-de-info";
 import { EstadoVazio } from "@/components/layout/estado-vazio";
-import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { useAvisosDaSessao } from "@/lib/avisos";
-import { TOKENS_LAYOUT } from "@/theme/layout";
 import { Simbolo } from "../ui/mui/simbolo";
-
-const ALVO_MES = {
-  width: TOKENS_LAYOUT.alvoToque,
-  height: TOKENS_LAYOUT.alvoToque,
-  flexShrink: 0,
-};
+import { NavegacaoMes } from "@/components/ui/navegacao-periodo";
 
 interface Props {
   alunos: Aluno[];
@@ -506,48 +497,16 @@ export default function PorAluno({
       aria-label="Relatório por aluno"
       sx={{ display: "flex", flexDirection: "column", gap: 2, pb: 3, minWidth: 0 }}
     >
-      <Typography component="h1" variant="h4">
-        Por aluno
-      </Typography>
-
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>
-        <Stack
-          direction="row"
-          spacing={1}
-          sx={{
-            flexGrow: 1,
-            flexBasis: (tema) => tema.spacing(36),
-            minWidth: 0,
-            alignItems: "center",
-          }}
-        >
-          <BotaoIcone
-            rotulo="Mês anterior"
-            variante="contorno"
-            icone={<Simbolo nome="chevron_left" />}
-            onClick={() => onMes(mesSeguinte(mes, -1))}
-            sx={ALVO_MES}
+        <Box sx={{ flex: "1 1 288px", minWidth: 0, maxWidth: { sm: 400 } }}>
+          <NavegacaoMes
+            id="mes-por-aluno"
+            valor={mes}
+            max={mesCorrente}
+            rotuloAcessivel="Mês do relatório"
+            onValor={onMes}
           />
-          <Box sx={{ flex: 1, minWidth: 0 }}>
-            <SeletorPeriodo
-              id="mes-por-aluno"
-              modo="mes"
-              valor={mes}
-              max={mesCorrente}
-              rotuloAcessivel="Mês do relatório"
-              rotulo={rotuloMes(mes)}
-              onValor={onMes}
-            />
-          </Box>
-          <BotaoIcone
-            rotulo="Mês seguinte"
-            variante="contorno"
-            icone={<Simbolo nome="chevron_right" />}
-            disabled={mes >= mesCorrente}
-            onClick={() => onMes(mesSeguinte(mes, 1))}
-            sx={ALVO_MES}
-          />
-        </Stack>
+        </Box>
         <BarraBusca
           id="busca-por-aluno"
           valor={busca}
@@ -575,7 +534,6 @@ export default function PorAluno({
             aria-label={`${todasSeriesAbertas ? "Recolher" : "Expandir"} todas as séries`}
             disabled={buscando || grupos.length === 0}
             onClick={alternarSeries}
-            sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
           >
             Séries
           </Botao>
@@ -588,7 +546,6 @@ export default function PorAluno({
             aria-label={`${todasTurmasAbertas ? "Recolher" : "Expandir"} todas as turmas`}
             disabled={buscando || grupos.length === 0}
             onClick={alternarTurmas}
-            sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
           >
             Turmas
           </Botao>
@@ -602,7 +559,7 @@ export default function PorAluno({
               "emitir-relatorio-por-aluno",
             )
           }
-          sx={{ minHeight: TOKENS_LAYOUT.alvoToque, ml: "auto" }}
+          sx={{ ml: "auto" }}
         >
           Emitir relatório
         </Botao>

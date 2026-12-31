@@ -14,7 +14,6 @@ import Typography from "@mui/material/Typography";
 import { estilosMarca, type EstadoDaMarca } from "@/components/chamada/estilos-marca";
 import { ESTILO_ALVO_TOQUE } from "@/components/ui/mui/alvo-toque";
 import { Botao } from "@/components/ui/mui/botao";
-import { ESTILO_TEXTO_OCULTO } from "@/components/ui/mui/texto-de-carregamento";
 import { numerarAlunos } from "@/domain/numeracao-alunos";
 import {
   enderecoNoOpenStreetMap,
@@ -24,6 +23,7 @@ import {
   type ParticipanteDaProva,
 } from "@/domain/provas-especificas";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { somenteLeitor } from "@/theme/sistema";
 
 export interface ApresentacaoDaFrequencia {
   pesoNome: 500 | 600;
@@ -216,19 +216,14 @@ function LinhaDoParticipante({
               sx={ESTILO_ALVO_TOQUE}
             >
               Abrir local no OpenStreetMap
-              <Box component="span" sx={ESTILO_TEXTO_OCULTO}>
+              <Box component="span" sx={somenteLeitor}>
                 {" "}
                 (abre em nova aba)
               </Box>
             </Link>
           ) : null}
           {somenteLeitura ? null : (
-            <Botao
-              variante="texto"
-              disabled={ocupado}
-              onClick={() => onEditarLocal(alunoId)}
-              sx={{ minHeight: TOKENS_LAYOUT.alvoToque, px: 0 }}
-            >
+            <Botao variante="texto" disabled={ocupado} onClick={() => onEditarLocal(alunoId)}>
               Alterar local
             </Botao>
           )}
@@ -236,7 +231,7 @@ function LinhaDoParticipante({
         {somenteLeitura ? (
           <Box sx={{ display: "flex", flexShrink: 0, alignItems: "center" }}>
             {presente === null ? null : (
-              <Box component="span" sx={ESTILO_TEXTO_OCULTO}>
+              <Box component="span" sx={somenteLeitor}>
                 {rotuloDaMarca(presente)}
               </Box>
             )}

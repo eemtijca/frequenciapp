@@ -22,7 +22,7 @@ type FormaJustificativa = "texto" | "catalogo";
 const PARES = {
   flexWrap: "wrap",
   columnGap: 3,
-  rowGap: { xs: 1, md: 2 },
+  rowGap: { xs: 1.5, md: 2 },
   "& > *": { flex: { md: "1 1 240px" }, minWidth: 0 },
 } as const;
 
@@ -119,7 +119,7 @@ export function CamposMovimentacao({
   );
 
   return (
-    <Stack spacing={{ xs: 1, md: 2 }} useFlexGap>
+    <Stack spacing={{ xs: 1.5, md: 2 }} useFlexGap>
       <Stack direction={{ xs: "column", md: "row" }} sx={PARES}>
         <Campo id={`${tipo}-turma`} rotulo="Turma" descricao={descricaoTurma}>
           <Selecionar
@@ -172,10 +172,8 @@ export function CamposMovimentacao({
         disabled={enviando}
         sx={{ border: 0, m: 0, p: 0, minWidth: 0, width: "100%" }}
       >
-        <FormLabel component="legend" sx={{ mb: 1 }}>
-          Justificativa
-        </FormLabel>
-        <Stack spacing={{ xs: 1, md: 2 }} useFlexGap>
+        <FormLabel component="legend">Justificativa</FormLabel>
+        <Stack spacing={{ xs: 1.5, md: 2 }} useFlexGap>
           <GrupoOpcoes
             rotulo="Forma da justificativa"
             valor={forma}

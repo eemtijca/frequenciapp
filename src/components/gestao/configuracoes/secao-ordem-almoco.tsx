@@ -24,8 +24,8 @@ import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
 import { Selecionar } from "@/components/ui/mui/selecionar";
 import { SeletorHorario } from "@/components/ui/mui/seletor-horario";
 import { Selo } from "@/components/ui/mui/selo";
-import { TOKENS_LAYOUT } from "@/theme/layout";
 import { Simbolo } from "../../ui/mui/simbolo";
+import { somenteLeitor } from "@/theme/sistema";
 
 interface ItemRascunho {
   turmaId: string;
@@ -124,6 +124,7 @@ export default function SecaoOrdemAlmoco({
           <Stack
             direction={{ xs: "column", sm: "row" }}
             spacing={2}
+            useFlexGap
             sx={{ alignItems: { sm: "flex-end" }, flexWrap: "wrap" }}
           >
             <Box sx={{ flex: 1, minWidth: 0, maxWidth: { sm: 320 } }}>
@@ -173,10 +174,12 @@ export default function SecaoOrdemAlmoco({
                   opcoes={restantes.map((turma) => ({ valor: turma.id, rotulo: turma.rotulo }))}
                 />
               </Campo>
-              <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: "1fr 1fr" }}>
+              <Box
+                sx={{ display: "grid", gap: 1, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" } }}
+              >
                 <Botao
                   type="button"
-                  variante="primario"
+                  variante="contorno"
                   aria-label="Adicionar à ordem"
                   icone={<Simbolo nome="add" />}
                   disabled={!paraAdicionar}
@@ -256,7 +259,7 @@ export default function SecaoOrdemAlmoco({
                         })}
                       >
                         <span aria-hidden="true">{indice + 1}º</span>
-                        <Box component="span" sx={ESTILO_SOMENTE_LEITOR}>
+                        <Box component="span" sx={somenteLeitor}>
                           {indice + 1}º lugar
                         </Box>
                       </Box>
@@ -273,7 +276,6 @@ export default function SecaoOrdemAlmoco({
                         disabled={indice === 0}
                         icone={<Simbolo nome="arrow_upward" />}
                         onClick={() => mover(indice, -1)}
-                        sx={ESTILO_ALVO_TOQUE}
                       />
                       <BotaoIcone
                         rotulo={`Descer ${rotulo}`}
@@ -282,7 +284,6 @@ export default function SecaoOrdemAlmoco({
                         disabled={indice === rascunho.length - 1}
                         icone={<Simbolo nome="arrow_downward" />}
                         onClick={() => mover(indice, 1)}
-                        sx={ESTILO_ALVO_TOQUE}
                       />
                       <BotaoIcone
                         rotulo={`Tirar ${rotulo} da ordem`}
@@ -290,10 +291,7 @@ export default function SecaoOrdemAlmoco({
                         tamanho="pequeno"
                         icone={<Simbolo nome="delete" />}
                         onClick={() => aplicar(rascunho.filter((_, i) => i !== indice))}
-                        sx={(tema) => ({
-                          ...ESTILO_ALVO_TOQUE,
-                          color: tema.vars.palette.falta.main,
-                        })}
+                        sx={{ color: "falta.main" }}
                       />
                     </Stack>
                     <Stack
@@ -316,7 +314,6 @@ export default function SecaoOrdemAlmoco({
                           tamanho="pequeno"
                           icone={<Simbolo nome="close" />}
                           onClick={() => atualizarInicio(indice, "")}
-                          sx={ESTILO_ALVO_TOQUE}
                         />
                       ) : null}
                     </Stack>
@@ -370,21 +367,3 @@ export default function SecaoOrdemAlmoco({
     </Box>
   );
 }
-
-const ESTILO_ALVO_TOQUE = {
-  width: TOKENS_LAYOUT.alvoToque,
-  height: TOKENS_LAYOUT.alvoToque,
-  minWidth: TOKENS_LAYOUT.alvoToque,
-} as const;
-
-const ESTILO_SOMENTE_LEITOR = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0, 0, 0, 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;

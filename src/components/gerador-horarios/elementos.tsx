@@ -69,8 +69,7 @@ export function AcaoEtapa({
       variante="contorno"
       onClick={onClick}
       disabled={disabled}
-      icone={<Simbolo nome={icone} tamanho={20} />}
-      sx={{ flexShrink: 0 }}
+      icone={<Simbolo nome={icone} />}
     >
       {children}
     </Botao>
@@ -155,7 +154,7 @@ export function AcoesEdicao({
 }) {
   return (
     <>
-      <Botao variante="texto" onClick={onFechar}>
+      <Botao variante="suave" onClick={onFechar}>
         Cancelar
       </Botao>
       <Botao variante="principal" onClick={onAplicar}>

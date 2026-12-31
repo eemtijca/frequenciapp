@@ -2,21 +2,21 @@
 import { describe, expect, it } from "vitest";
 import {
   alunoDesistenteNoDia,
+  camposJustificativaSaida,
   celulasDoMes,
   celulasDoMesSegundaDomingo,
   celulasDoMesSemDomingo,
   CONFIGURACOES_PADRAO,
   diaDaSemanaIso,
   diaDeChamadaVizinho,
-  ehDomingo,
   diaLocal,
-  diaSeguinte,
   diasDoMes,
   diasDoPeriodo,
+  diaSeguinte,
   diasEntre,
   ehDiaValido,
+  ehDomingo,
   ehHoraValida,
-  camposJustificativaSaida,
   ehJustificativaValida,
   ehLiberadorValido,
   ehMesValido,
@@ -29,6 +29,7 @@ import {
   marcaDoAluno,
   mesSeguinte,
   montarGrade,
+  nomeCurtoDaTurma,
   nomeDoMes,
   nomeNaChamada,
   normalizar,
@@ -37,6 +38,7 @@ import {
   partesNoFuso,
   rotuloAula,
   rotuloDataCurta,
+  rotuloDataPorExtenso,
   rotuloDeTurma,
   rotuloDiaCurto,
   rotuloDiaPorExtenso,
@@ -44,10 +46,13 @@ import {
   rotuloJustificativa,
   rotuloMes,
   rotuloMomento,
+  semanaDeAula,
+  semanaDeChamada,
+  siglaDoDia,
+  ultimoDiaDeChamada,
   type Aluno,
   type Frequencia,
   type Horario,
-  ultimoDiaDeChamada,
 } from "@/domain/frequencia";
 
 function aluno(parcial: Partial<Aluno> = {}): Aluno {
@@ -208,6 +213,16 @@ describe("rotuloDeTurma", () => {
   });
 });
 
+describe("nomeCurtoDaTurma", () => {
+  it("junta o ordinal da série e a turma", () => {
+    const curto = (serieNome: string, nome: string) =>
+      nomeCurtoDaTurma({ serieNome, nome, rotulo: `${serieNome} ${nome}` });
+    expect(curto("1º ano", "A")).toBe("1º A");
+    expect(curto("3ª série", "B")).toBe("3ª B");
+    expect(curto("Pré-escola", "A")).toBe("Pré-escola A");
+  });
+});
+
 describe("rotuloAula", () => {
   it("compõe ordem e janela de horário", () => {
     expect(rotuloAula(horario({ ordem: 2, inicio: "07:50", fim: "08:40" }))).toBe(
@@ -275,6 +290,36 @@ describe("rotuloDiaPorExtenso", () => {
   it("cabe no meio de uma frase", () => {
     expect(rotuloDiaPorExtenso("2026-11-11")).toBe("quarta, 11 de novembro");
     expect(rotuloDiaPorExtenso("2026-03-07")).toBe("sábado, 7 de março");
+  });
+});
+
+describe("rotuloDataPorExtenso", () => {
+  it("escreve dia, mês e ano", () => {
+    expect(rotuloDataPorExtenso("2026-11-09")).toBe("9 de novembro de 2026");
+  });
+});
+
+describe("siglaDoDia", () => {
+  it("abrevia o dia da semana em três letras", () => {
+    expect(["2026-11-09", "2026-11-10", "2026-11-14"].map(siglaDoDia)).toEqual([
+      "Seg",
+      "Ter",
+      "Sáb",
+    ]);
+  });
+});
+
+describe("semanaDeChamada", () => {
+  const semana = ["2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13"];
+
+  it("vai de segunda a sábado e, no domingo, devolve a semana que terminou", () => {
+    expect(semanaDeChamada("2026-11-11")).toEqual([...semana, "2026-11-14"]);
+    expect(semanaDeChamada("2026-11-15")).toEqual([...semana, "2026-11-14"]);
+    expect(semanaDeChamada("2026-11-16")[0]).toBe("2026-11-16");
+  });
+
+  it("dá os cinco dias da semana de aula", () => {
+    expect(semanaDeAula("2026-11-14")).toEqual(semana);
   });
 });
 

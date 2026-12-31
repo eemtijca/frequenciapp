@@ -2,6 +2,7 @@
 // das abas Saídas e Entradas. Dados sintéticos.
 import { expect, test } from "@playwright/test";
 import { mesSeguinte, ultimoDiaDeChamada } from "@/domain/frequencia";
+import { TOKENS_LAYOUT } from "@/theme/layout";
 import { criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import { escolherMesNoPeriodo } from "../helpers/calendario";
 import { diaCorrente } from "../helpers/dia";
@@ -175,11 +176,10 @@ test("Saídas e entradas: o botão da planilha fica na linha das abas", async ({
   const caixaAbas = await abas.boundingBox();
   const caixaBotao = await botao.boundingBox();
   if (!caixaAbas || !caixaBotao) throw new Error("Abas ou botão da planilha indisponíveis.");
-  expect(caixaBotao.width).toBe(48);
-  expect(caixaBotao.height).toBe(48);
+  expect(caixaBotao.width).toBe(TOKENS_LAYOUT.controle.medio);
+  expect(caixaBotao.height).toBe(TOKENS_LAYOUT.controle.medio);
   expect(caixaBotao.y + caixaBotao.height / 2).toBeCloseTo(caixaAbas.y + caixaAbas.height / 2, 0);
   expect(caixaBotao.x + caixaBotao.width).toBeLessThanOrEqual(360);
-  await expect(botao).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 
   const raio = (elemento: Element) =>
     Number.parseFloat(getComputedStyle(elemento).borderBottomLeftRadius);
@@ -228,7 +228,6 @@ test("Planilha disponível abre a mesma janela por teclado nas Entradas", async 
   await aguardarHidratacao(page);
   const botao = page.getByRole("button", { name: "Enviar saídas e entradas para a planilha" });
   await expect(botao).toBeEnabled();
-  await expect(botao).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await botao.focus();
   await page.keyboard.press("Enter");
   const janela = page.getByRole("dialog", { name: /^Enviar saídas e entradas/ });
@@ -267,7 +266,8 @@ for (const largura of [390, 1440]) {
       }
       expect(conteudo.x).toBeCloseTo(trilho.x, 0);
       expect(conteudo.x + conteudo.width).toBeCloseTo(botao.x + botao.width, 0);
-      expect(seta.x + seta.width).toBeCloseTo(botao.x + botao.width, 0);
+      // No celular o dia ocupa a linha; no computador ele não estica até a borda.
+      if (largura === 390) expect(seta.x + seta.width).toBeCloseTo(botao.x + botao.width, 0);
     }
   });
 }

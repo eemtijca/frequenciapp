@@ -3,7 +3,9 @@
 import { describe, expect, it } from "vitest";
 import {
   alunosPorFaltas,
+  ausencias,
   coberturaDoDia,
+  contagemDeMarcas,
   desistenciasNoDia,
   distribuicaoDoDia,
   distribuicaoDoPeriodo,
@@ -15,7 +17,7 @@ import {
   marcasDoDia,
   nivelInfrequencia,
   proximaTurmaPendente,
-  resumoDoDia,
+  resumoDoMes,
   resumoPorAluno,
 } from "@/domain/relatorios";
 import type { Aluno, Frequencia, SaidaAntecipada, Serie, Turma } from "@/domain/frequencia";
@@ -83,7 +85,7 @@ function saida(parcial: Partial<SaidaAntecipada> = {}): SaidaAntecipada {
   };
 }
 
-describe("marcasDoDia e resumoDoDia", () => {
+describe("marcasDoDia e contagemDeMarcas", () => {
   const alunos = [
     aluno({ id: "aluno-a" }),
     aluno({ id: "aluno-b", turmaId: "turma-b", nome: "Aluno B" }),
@@ -104,15 +106,11 @@ describe("marcasDoDia e resumoDoDia", () => {
     expect(marcas.get("aluno-c")).toBe("FJ");
   });
 
-  it("resume o dia com ausências, saídas e infrequência", () => {
-    const marcas = marcasDoDia(alunos, "2026-09-10", doDia);
-    const resumo = resumoDoDia(marcas, alunos.length, [saida({ alunoId: "aluno-b" })]);
-    expect(resumo.presentes).toBe(1);
-    expect(resumo.faltas).toBe(1);
-    expect(resumo.justificadas).toBe(1);
-    expect(resumo.ausencias).toBe(2);
-    expect(resumo.saidas).toBe(1);
-    expect(resumo.infrequencia).toBeCloseTo(2 / 3);
+  it("conta o dia com ausências e infrequência", () => {
+    const contagem = contagemDeMarcas(marcasDoDia(alunos, "2026-09-10", doDia), alunos.length);
+    expect(contagem).toMatchObject({ presentes: 1, faltas: 1, justificadas: 1, registrados: 3 });
+    expect(ausencias(contagem)).toBe(2);
+    expect(infrequencia(contagem)).toBeCloseTo(2 / 3);
   });
 
   it("conta presença parcial sem somar como ausência", () => {
@@ -122,12 +120,11 @@ describe("marcasDoDia e resumoDoDia", () => {
       faltas: [{ alunoId: "aluno-a", horarios: ["aula-1"] }],
     });
     const marcas = marcasDoDia([aluno({ id: "aluno-a" })], "2026-09-10", [parcial]);
-    const resumo = resumoDoDia(marcas, 1);
+    const contagem = contagemDeMarcas(marcas, 1);
     expect(marcas.get("aluno-a")).toBe("S");
-    expect(resumo.parciais).toBe(1);
-    expect(resumo.ausencias).toBe(0);
-    expect(resumo.registrados).toBe(1);
-    expect(resumo.infrequencia).toBe(0);
+    expect(contagem).toMatchObject({ parciais: 1, registrados: 1 });
+    expect(ausencias(contagem)).toBe(0);
+    expect(infrequencia(contagem)).toBe(0);
   });
 });
 
@@ -289,6 +286,17 @@ describe("desistenciasNoDia", () => {
     const atual = desistenciasNoDia(series, turmas, alunos, "2026-09-11");
     expect(atual.total).toBe(1);
     expect(atual.series[0]?.turmas.map((item) => item.quantidade)).toEqual([0, 1]);
+  });
+});
+
+describe("resumoDoMes", () => {
+  it.each([
+    [{ faltas: 2, justificadas: 1, parciais: 1, saidas: 1 }, "No mês: 2 F, 1 FJ, 1 S, 1 saída"],
+    [{ faltas: 0, justificadas: 3 }, "No mês: 3 FJ"],
+    [{ saidas: 2 }, "No mês: 2 saídas"],
+    [{ faltas: 0 }, ""],
+  ])("escreve %o só com o que houve", (resumo, texto) => {
+    expect(resumoDoMes(resumo)).toBe(texto);
   });
 });
 

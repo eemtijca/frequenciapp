@@ -14,9 +14,7 @@ import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
 import {
   diasDoMes,
-  mesSeguinte,
   rotuloDataCurta,
-  rotuloMes,
   type Aluno,
   type Frequencia,
   type Serie,
@@ -31,17 +29,17 @@ import {
   type CriterioRankingFaltas,
 } from "@/domain/relatorios";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
-import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
+import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
 import { Cartao } from "@/components/ui/mui/cartao";
 import { EstadoVazio } from "@/components/layout/estado-vazio";
 import { Selecionar } from "@/components/ui/mui/selecionar";
-import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { TabelaPadrao } from "@/components/layout/tabela-padrao";
 import { GraficoEvolucao } from "@/components/graficos/graficos-sob-demanda";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { Simbolo } from "../ui/mui/simbolo";
+import { NavegacaoMes } from "@/components/ui/navegacao-periodo";
 
 interface Props {
   mes: string;
@@ -180,45 +178,17 @@ export default function ResumoRelatorios({
         aria-label="Período e escopo do resumo"
         sx={{ flexWrap: "wrap", alignItems: "flex-end" }}
       >
-        <Stack spacing={0.5} sx={{ flex: "1 1 288px", minWidth: 0 }}>
-          <Typography component="h2" variant="h6">
-            Resumo do mês
-          </Typography>
-          <Stack
-            direction="row"
-            spacing={1}
-            sx={{ alignItems: "center", minHeight: TOKENS_LAYOUT.campo.medio }}
-          >
-            <BotaoIcone
-              rotulo="Mês anterior do resumo"
-              variante="contorno"
-              icone={<Simbolo nome="chevron_left" />}
-              disabled={bloqueado || ocupado}
-              onClick={() => onMes(mesSeguinte(mes, -1))}
-              sx={{ width: 48, height: 48 }}
-            />
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <SeletorPeriodo
-                id="mes-resumo"
-                modo="mes"
-                valor={mes}
-                max={mesCorrente}
-                disabled={bloqueado || ocupado}
-                rotuloAcessivel="Mês do resumo"
-                rotulo={`${rotuloMes(mes).slice(0, 3)}/${mes.slice(0, 4)}`}
-                onValor={onMes}
-              />
-            </Box>
-            <BotaoIcone
-              rotulo="Mês seguinte do resumo"
-              variante="contorno"
-              icone={<Simbolo nome="chevron_right" />}
-              disabled={bloqueado || ocupado || mes >= mesCorrente}
-              onClick={() => onMes(mesSeguinte(mes, 1))}
-              sx={{ width: 48, height: 48 }}
-            />
-          </Stack>
-        </Stack>
+        <Box sx={{ flex: "1 1 288px", minWidth: 0, maxWidth: { sm: 400 } }}>
+          <NavegacaoMes
+            id="mes-resumo"
+            valor={mes}
+            max={mesCorrente}
+            disabled={bloqueado || ocupado}
+            rotuloAcessivel="Mês do resumo"
+            complemento=" do resumo"
+            onValor={onMes}
+          />
+        </Box>
         <Stack
           direction="row"
           spacing={1}
@@ -227,9 +197,6 @@ export default function ResumoRelatorios({
             flex: "2 1 336px",
             flexWrap: "wrap",
             minWidth: 0,
-            // Centraliza os campos de 40 px na linha do mês, que tem setas de 48 px; no toque os campos já têm 48 px.
-            pb: `${(TOKENS_LAYOUT.alvoToque - TOKENS_LAYOUT.campo.medio) / 2}px`,
-            "@media (pointer: coarse)": { pb: 0 },
           }}
         >
           <Box sx={{ flex: "1 1 164px", minWidth: 0 }}>
@@ -335,7 +302,7 @@ export default function ResumoRelatorios({
                       mb: 1.5,
                     }}
                   >
-                    <Typography component="h3" variant="subtitle1">
+                    <Typography component="h2" variant="subtitle1">
                       Comparação
                     </Typography>
                     <Box sx={{ width: 128 }}>
@@ -397,7 +364,7 @@ export default function ResumoRelatorios({
                   aria-label="Evolução da infrequência"
                   sx={{ height: "100%" }}
                 >
-                  <Typography component="h3" variant="subtitle1">
+                  <Typography component="h2" variant="subtitle1">
                     Evolução no mês
                   </Typography>
                   <GraficoEvolucao evolucao={dados.evolucao} />
@@ -416,7 +383,7 @@ export default function ResumoRelatorios({
                         fontWeight: 500,
                         "&:hover": { bgcolor: "action.hover" },
                         "&:focus-visible": {
-                          outline: `${TOKENS_LAYOUT.campo.foco}px solid ${tema.vars.palette.primary.main}`,
+                          outline: `${TOKENS_LAYOUT.controle.foco}px solid ${tema.vars.palette.primary.main}`,
                           outlineOffset: 2,
                         },
                       })}
@@ -477,7 +444,7 @@ export default function ResumoRelatorios({
                       flexWrap: "wrap",
                     }}
                   >
-                    <Typography component="h3" variant="subtitle1">
+                    <Typography component="h2" variant="subtitle1">
                       {RANKINGS[criterioRanking].titulo}
                     </Typography>
                     <Typography variant="caption" sx={{ color: "text.secondary" }}>
@@ -502,12 +469,6 @@ export default function ResumoRelatorios({
                           onClick={() => {
                             setCriterioRanking(criterio);
                             setMostrarTodos(false);
-                          }}
-                          sx={{
-                            minHeight: TOKENS_LAYOUT.alvoToque,
-                            fontWeight: selecionado ? 600 : undefined,
-                            bgcolor: selecionado ? "action.selected" : undefined,
-                            borderColor: selecionado ? "primary.main" : undefined,
                           }}
                         >
                           {RANKINGS[criterio].botao}
@@ -586,7 +547,7 @@ export default function ResumoRelatorios({
                       {ranking.length > 10 ? (
                         <Botao
                           variante="texto"
-                          sx={{ mt: 2, minHeight: TOKENS_LAYOUT.alvoToque }}
+                          sx={{ mt: 2 }}
                           aria-expanded={mostrarTodos}
                           onClick={() => setMostrarTodos((atual) => !atual)}
                         >

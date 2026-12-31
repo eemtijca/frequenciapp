@@ -3,8 +3,12 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 export const menuMovel = (page: Page) => page.getByRole("dialog", { name: "Mais", exact: true });
 
+/** A barra de salvar de Configurações só existe enquanto há rascunho. */
+export const barraRascunhoConfiguracoes = (page: Page) =>
+  page.getByRole("region", { name: "Rascunho de configurações", exact: true });
+
 export const acaoSalvarConfiguracoes = (page: Page) =>
-  page.getByRole("banner").getByRole("button", { name: /^Salvar(?: alterações)?$/ });
+  barraRascunhoConfiguracoes(page).getByRole("button", { name: "Salvar", exact: true });
 
 const navegacaoDesktop = (page: Page) =>
   page

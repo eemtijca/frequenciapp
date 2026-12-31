@@ -167,13 +167,7 @@ test("agrupa duas turmas, filtra os registros e mantém os destinos legíveis no
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       .toBe(true);
     const seletor = painel.getByRole("button", { name: /^Data do relatório:/ });
-    expect(
-      await seletor.locator(".numerais-tabulares").evaluate((elemento) => {
-        const botao = elemento.closest("button")?.getBoundingClientRect();
-        const caixa = elemento.getBoundingClientRect();
-        return Boolean(botao && caixa.left >= botao.left && caixa.right <= botao.right);
-      }),
-    ).toBe(true);
+    expect(await seletor.evaluate((botao) => botao.scrollWidth <= botao.clientWidth)).toBe(true);
   }
   const nav = await exporRelatorios(page);
   await opcao(nav, "Saídas e Entradas").focus();
@@ -192,9 +186,7 @@ test("agrupa duas turmas, filtra os registros e mantém os destinos legíveis no
   await expect(opcao(nav, "Saídas e Entradas")).toBeFocused();
   await page.keyboard.press("Space");
   await expect(menu).toBeHidden();
-  await expect(
-    painel.getByRole("heading", { name: "Saídas e Entradas", exact: true }),
-  ).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Saídas e Entradas", exact: true })).toBeFocused();
   await exporRelatorios(page);
   await expect(opcao(nav, "Saídas e Entradas")).toHaveAttribute("aria-current", "page");
   await page.keyboard.press("Escape");

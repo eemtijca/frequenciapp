@@ -91,7 +91,10 @@ export function SeletorTurmaChamada({
                   pb: espaco.sm,
                 }}
               >
-                <Box component="h3" sx={{ m: 0, ...tipo.tituloMedio }}>
+                <Box
+                  component="h3"
+                  sx={{ m: 0, ...tipo.rotuloGrande, color: cor.naSuperficieVariante }}
+                >
                   {nome}
                 </Box>
                 {previstas.length > 0 && !semPrevisao && (
@@ -142,7 +145,7 @@ export function SeletorTurmaChamada({
                           "&:hover": { bgcolor: atual ? cor.primaria : cor.fundoRealce },
                         },
                         "&.Mui-focusVisible": {
-                          outline: `${TOKENS_LAYOUT.campo.foco}px solid ${cor.primaria}`,
+                          outline: `${TOKENS_LAYOUT.controle.foco}px solid ${cor.primaria}`,
                           outlineOffset: 2,
                         },
                         "@media (forced-colors: active)": {
@@ -152,7 +155,7 @@ export function SeletorTurmaChamada({
                     >
                       <Box
                         component="span"
-                        sx={{ maxWidth: "100%", overflowWrap: "anywhere", ...tipo.tituloMedio }}
+                        sx={{ maxWidth: "100%", overflowWrap: "anywhere", ...tipo.tituloGrande }}
                       >
                         {opcao.nome}
                       </Box>
@@ -164,12 +167,14 @@ export function SeletorTurmaChamada({
                             alignItems: "center",
                             gap: espaco.xs,
                             ...tipo.corpoPequeno,
-                            color: atual ? "inherit" : cor.naSuperficieVariante,
+                            color: atual
+                              ? "inherit"
+                              : situacao === "Salva"
+                                ? cor.primaria
+                                : cor.naSuperficieVariante,
                           }}
                         >
-                          {situacao === "Salva" && (
-                            <Simbolo nome="check_circle" tamanho={16} preenchido />
-                          )}
+                          {situacao === "Salva" && <Simbolo nome="check" tamanho={16} peso={600} />}
                           {situacao}
                         </Box>
                       )}

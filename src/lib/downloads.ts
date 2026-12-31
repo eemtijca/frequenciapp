@@ -18,6 +18,8 @@ export interface ConjuntoDownload {
   arquivos: { blob: Blob; nomeNoZip: string; retrato?: string }[];
   nomeZip: string;
   registro?: ArquivoDownload["registro"];
+  /** O que ficou de fora do conjunto, para o aviso no fim do download. */
+  aviso?: string;
 }
 
 async function montarZip(

@@ -4,8 +4,6 @@
 // A lista adapta a tabela do desktop aos cartões do celular conforme a largura disponível.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Box from "@mui/material/Box";
-import ButtonBase from "@mui/material/ButtonBase";
-import CircularProgress from "@mui/material/CircularProgress";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
 import Paper from "@mui/material/Paper";
@@ -24,12 +22,7 @@ import type {
   Serie,
   Turma,
 } from "@/domain/frequencia";
-import {
-  JUSTIFICATIVA_OUTROS,
-  alunoDesistenteNoDia,
-  normalizar,
-  rotuloDiaSemana,
-} from "@/domain/frequencia";
+import { JUSTIFICATIVA_OUTROS, alunoDesistenteNoDia, normalizar } from "@/domain/frequencia";
 import { limiteAgendamentoParcial, type FrequenciaParcial } from "@/domain/frequencia-parcial";
 import {
   bloqueioDoPeriodo,
@@ -52,28 +45,26 @@ import { estadoDeErro } from "@/lib/estado-http";
 import { useAcaoUnica, useAcoesPorChave } from "@/lib/use-acao-unica";
 import { useAtualizacaoTela } from "@/components/atualizacao/contexto-atualizacao";
 import { AlertaCompacto, type VarianteEstado } from "@/components/ui/mui/tela-estado";
-import { AtualizadoDaVisao } from "@/components/ui/mui/atualizado-em";
 import { BarraBusca } from "@/components/ui/mui/barra-busca";
-import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
+import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
 import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
 import { MenuAcoesLinha } from "@/components/ui/mui/menu-acoes-linha";
 import { Selecionar } from "@/components/ui/mui/selecionar";
 import { Selo, type TomSelo } from "@/components/ui/mui/selo";
-import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { useLeituraDaVisao } from "@/components/layout/quadro-das-visoes";
 import { TabelaPadrao } from "@/components/layout/tabela-padrao";
-import { TOKENS_LAYOUT } from "@/theme/layout";
-import { cor, raio, tipo, sombraSoNoClaro } from "@/theme/sistema";
+import { cor, tipo, sombraSoNoClaro } from "@/theme/sistema";
 import {
   DialogoFrequenciaParcial,
   assinaturaDaEdicao,
   edicaoDoRegistro,
   type EdicaoParcial,
 } from "./dialogo-frequencia-parcial";
-import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
+import { EsperaDoConteudo } from "@/components/ui/mui/texto-de-carregamento";
 import { DialogoEnviarParciais } from "./dialogo-enviar-parciais";
 import { Simbolo } from "../ui/mui/simbolo";
+import { NavegacaoDia } from "@/components/ui/navegacao-periodo";
 
 interface Props {
   series: Serie[];
@@ -136,33 +127,6 @@ function tomDaSituacao(categoria: CategoriaSituacao): TomSelo {
   return "neutro";
 }
 
-function estiloAcaoBase(tema: Theme) {
-  return {
-    minWidth: 0,
-    // 32 px no desktop, como os botões da tabela na referência; 48 px no toque.
-    minHeight: { xs: 48, lg: 32 },
-    whiteSpace: "normal",
-    backgroundColor: tema.vars.palette.background.paper,
-    border: `1px solid ${tema.vars.palette.bordaControle}`,
-    "&:hover": {
-      backgroundColor: tema.vars.palette.grey[100],
-      borderColor: tema.vars.palette.grey[400],
-    },
-    "&:focus-visible": {
-      outline: `${TOKENS_LAYOUT.campo.foco}px solid ${tema.vars.palette.primary.main}`,
-      outlineOffset: 2,
-    },
-    ...tema.applyStyles("dark", {
-      backgroundColor: tema.vars.palette.background.paper,
-      borderColor: tema.vars.palette.bordaControle,
-      "&:hover": {
-        backgroundColor: tema.vars.palette.action.hover,
-        borderColor: tema.vars.palette.grey[600],
-      },
-    }),
-  };
-}
-
 function iniciaisDe(nome: string): string {
   return nome
     .trim()
@@ -174,8 +138,6 @@ function iniciaisDe(nome: string): string {
     .toUpperCase();
 }
 
-const ESTILO_ACAO = (tema: Theme) => estiloAcaoBase(tema);
-
 const ESTILO_COLUNA_ALUNO = {
   position: "sticky",
   left: 0,
@@ -183,22 +145,10 @@ const ESTILO_COLUNA_ALUNO = {
   bgcolor: "background.paper",
 } as const;
 
-/** Setas da data: 36 px no desktop, como na referência, e o alvo de toque no celular. */
-const ESTILO_ACAO_ICONE = (tema: Theme) => ({
-  ...estiloAcaoBase(tema),
-  minHeight: 0,
-  width: { xs: 48, lg: 36 },
-  height: { xs: 48, lg: 36 },
-});
-
 const ESTILO_SELO = {
-  maxWidth: "100%",
-  height: "auto",
   "& .MuiChip-label": {
     display: "-webkit-box",
     overflow: "hidden",
-    whiteSpace: "normal",
-    overflowWrap: "anywhere",
     WebkitBoxOrient: "vertical",
     WebkitLineClamp: 2,
   },
@@ -765,7 +715,6 @@ export default function VistaFrequenciaParcial({
           icone={
             registro ? <Simbolo nome="edit" tamanho={16} /> : <Simbolo nome="add" tamanho={16} />
           }
-          sx={ESTILO_ACAO}
         >
           {registro ? "Editar" : "Registrar"}
         </Botao>
@@ -856,42 +805,16 @@ export default function VistaFrequenciaParcial({
       data-layout={tabela ? "tabela" : "cartoes"}
       sx={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}
     >
-      <Box
-        component="header"
-        sx={{
-          display: "flex",
-          flexDirection: { xs: "column", sm: "row" },
-          alignItems: { sm: "center" },
-          justifyContent: "space-between",
-          gap: 1.5,
-        }}
+      <Botao
+        type="button"
+        variante="principal"
+        onClick={() => setEnvioAberto(true)}
+        disabled={!estadoPlanilha?.podeEnviar || ocupado || sujo}
+        icone={<Simbolo nome="download" />}
+        sx={{ alignSelf: { sm: "flex-end" } }}
       >
-        <Box>
-          <Typography component="h1" sx={{ ...tipo.mancheteGrande, color: cor.naSuperficie }}>
-            Chamada parcial
-          </Typography>
-          <Typography
-            variant="body2"
-            sx={{ display: { xs: "none", sm: "block" }, color: cor.naSuperficieVariante }}
-          >
-            Registros parciais da coordenação e conferência de envio na Seduc.
-          </Typography>
-        </Box>
-        <Botao
-          type="button"
-          variante="principal"
-          onClick={() => setEnvioAberto(true)}
-          disabled={!estadoPlanilha?.podeEnviar || ocupado || sujo}
-          icone={<Simbolo nome="download" />}
-          sx={{
-            minHeight: TOKENS_LAYOUT.alvoToque,
-            width: { xs: "100%", sm: "auto" },
-            whiteSpace: "normal",
-          }}
-        >
-          Enviar para a planilha
-        </Botao>
-      </Box>
+        Enviar para a planilha
+      </Botao>
 
       <Paper
         component="section"
@@ -903,15 +826,12 @@ export default function VistaFrequenciaParcial({
           bgcolor: cor.fundoCartao,
           borderColor: cor.contornoVariante,
           ...sombraSoNoClaro,
-          "& .MuiFormControl-root > .MuiStack-root": { mb: "4px" },
-          "& .MuiFormLabel-root": { ...tipo.rotuloMedio, color: cor.naSuperficie },
-          "& .MuiOutlinedInput-input, & .MuiSelect-select.MuiSelect-select": { py: "9px" },
         }}
       >
         <Box
           sx={{
             display: "grid",
-            gap: { xs: 1, sm: 2 },
+            gap: { xs: 1.5, sm: 2 },
             alignItems: "end",
             gridTemplateColumns:
               largura >= LARGURA_PAINEL_COMPLETO && !nav.semana
@@ -931,70 +851,17 @@ export default function VistaFrequenciaParcial({
               quebrarRotuloSelecionado
             />
           </Campo>
-          <Campo
-            id="dia-chamada-parcial"
-            rotulo="Data"
-            acao={
-              nav.mostrarVoltar ? (
-                <ButtonBase
-                  type="button"
-                  disabled={ocupado || editorAberto || sujo}
-                  onClick={() => nav.voltarParaHoje()}
-                  sx={{
-                    display: { xs: "none", lg: "inline-flex" },
-                    flexShrink: 0,
-                    ...tipo.rotuloPequeno,
-                    color: cor.primaria,
-                    borderRadius: raio.sm,
-                    "@media (hover: hover)": { "&:hover": { textDecoration: "underline" } },
-                    "&.Mui-disabled": { color: cor.naSuperficieVariante, opacity: 0.6 },
-                  }}
-                >
-                  Voltar para hoje
-                </ButtonBase>
-              ) : undefined
-            }
-          >
-            <Stack direction="row" spacing={1} sx={{ alignItems: "center", minWidth: 0 }}>
-              <BotaoIcone
-                rotulo="Dia anterior da chamada parcial"
-                variante="contorno"
-                icone={<Simbolo nome="chevron_left" />}
-                onClick={() => nav.anterior()}
-                disabled={ocupado || editorAberto}
-                sx={ESTILO_ACAO_ICONE}
-              />
-              <Box sx={{ minWidth: 0, flex: 1 }}>
-                <SeletorPeriodo
-                  id="dia-chamada-parcial"
-                  alturaDesktop={36}
-                  modo="dia"
-                  valor={nav.resumo ? (nav.domingo ?? "") : dia}
-                  max={limite}
-                  atual={diaInicial}
-                  calendarioSemanal
-                  mostrarSelo={!nav.resumo}
-                  rotulo={
-                    nav.resumo ? (nav.rotuloResumo ?? "") : dia.split("-").reverse().join("/")
-                  }
-                  detalhe={nav.resumo ? "semana" : rotuloDiaSemana(dia).replace("-feira", "")}
-                  rotuloAcessivel={nav.resumo ? "Resumo da semana" : "Data da chamada parcial"}
-                  onValor={(proximo) => nav.escolherDia(proximo)}
-                  aoHoje={() => nav.voltarParaHoje()}
-                  hojeAtivo={nav.hojeAtivo}
-                  onAbertoChange={setCalendarioAberto}
-                  disabled={ocupado || editorAberto}
-                />
-              </Box>
-              <BotaoIcone
-                rotulo="Dia seguinte da chamada parcial"
-                variante="contorno"
-                icone={<Simbolo nome="chevron_right" />}
-                onClick={() => nav.seguinte()}
-                disabled={ocupado || editorAberto || nav.seguinteDesabilitado}
-                sx={ESTILO_ACAO_ICONE}
-              />
-            </Stack>
+          <Campo id="dia-chamada-parcial" rotulo="Data">
+            <NavegacaoDia
+              id="dia-chamada-parcial"
+              nav={nav}
+              max={limite}
+              atual={diaInicial}
+              rotuloAcessivel="Data da chamada parcial"
+              complemento=" da chamada parcial"
+              disabled={ocupado || editorAberto}
+              onAbertoChange={setCalendarioAberto}
+            />
           </Campo>
           {!nav.semana && (
             <>
@@ -1004,17 +871,6 @@ export default function VistaFrequenciaParcial({
                   valor={busca}
                   onValor={setBusca}
                   placeholder="Buscar aluno"
-                  // Na linha de filtros, a busca acompanha a altura dos seletores vizinhos.
-                  sx={{
-                    "& .MuiOutlinedInput-root": {
-                      height: TOKENS_LAYOUT.campo.medio,
-                      minHeight: TOKENS_LAYOUT.campo.medio,
-                      "@media (pointer: coarse)": {
-                        height: TOKENS_LAYOUT.alvoToque,
-                        minHeight: TOKENS_LAYOUT.alvoToque,
-                      },
-                    },
-                  }}
                 />
               </Campo>
               <Campo id="parcial-filtro" rotulo="Status Seduc">
@@ -1034,34 +890,6 @@ export default function VistaFrequenciaParcial({
             </>
           )}
         </Box>
-        {(!nav.semana || nav.mostrarVoltar) && (
-          <Stack
-            direction="row"
-            spacing={1}
-            useFlexGap
-            sx={{
-              display: { xs: "flex", lg: "none" },
-              mt: 1,
-              flexWrap: "wrap",
-              alignItems: "center",
-            }}
-          >
-            {!nav.semana && (
-              <AtualizadoDaVisao fuso={fuso} sx={{ display: { xs: "inline-flex", lg: "none" } }} />
-            )}
-            {nav.mostrarVoltar ? (
-              <Botao
-                type="button"
-                variante="texto"
-                disabled={ocupado || editorAberto || sujo}
-                onClick={() => nav.voltarParaHoje()}
-                sx={{ px: 0 }}
-              >
-                Voltar para hoje
-              </Botao>
-            ) : null}
-          </Stack>
-        )}
       </Paper>
 
       {!nav.semana && feriado ? (
@@ -1147,12 +975,11 @@ export default function VistaFrequenciaParcial({
                 <Botao
                   type="button"
                   variante="texto"
-                  tamanho="pequeno"
                   onClick={() => {
                     setFiltro("todos");
                     setBusca("");
                   }}
-                  sx={{ px: 1, minHeight: TOKENS_LAYOUT.alvoToque }}
+                  sx={{ px: 1 }}
                 >
                   Ver todos
                 </Botao>
@@ -1171,20 +998,8 @@ export default function VistaFrequenciaParcial({
               }}
             />
           ) : carregando ? (
-            <Paper
-              variant="outlined"
-              role="status"
-              sx={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 1,
-                py: 4,
-                color: "text.secondary",
-              }}
-            >
-              <CircularProgress size={18} aria-hidden="true" />
-              <TextoDeCarregamento>Carregando chamada parcial...</TextoDeCarregamento>
+            <Paper variant="outlined">
+              <EsperaDoConteudo texto="Carregando chamada parcial..." />
             </Paper>
           ) : alunosFiltrados.length === 0 ? (
             <Paper variant="outlined" sx={{ px: 3, py: 4, textAlign: "center" }}>
@@ -1427,22 +1242,24 @@ export default function VistaFrequenciaParcial({
         aberto={ativa && registroRemover !== null}
         titulo="Remover a frequência parcial?"
         descricao={
-          <>
-            O registro de {registroRemover?.alunoNome} em {dataAberta} será removido.{" "}
-            {registroRemover?.tipo === "JUSTIFICADA"
-              ? "Justificativas já aplicadas na Chamada serão preservadas. Para corrigir essas faltas, altere também a Chamada do dia."
-              : "A base da Chamada, quando disponível, voltará a aparecer com Registro na SEDUC pendente."}{" "}
-            Confira também os lançamentos na Seduc e na planilha.
-          </>
+          registroRemover
+            ? [
+                `O registro de ${registroRemover.alunoNome} em ${dataAberta} será removido.`,
+                registroRemover.tipo === "JUSTIFICADA"
+                  ? "Justificativas já aplicadas na Chamada serão preservadas. Para corrigir essas faltas, altere também a Chamada do dia."
+                  : "A base da Chamada, quando disponível, voltará a aparecer com Registro na SEDUC pendente.",
+                "Confira também os lançamentos na Seduc e na planilha.",
+              ].join(" ")
+            : ""
         }
         rotuloConfirmar="Remover"
         destrutivo
-        operacaoEmAndamento={removendo}
+        ocupado={removendo}
         onCancelar={() => {
           if (!removendo) setRegistroRemover(null);
         }}
         onConfirmar={() => void remover()}
-        aposFechar={() => {
+        onFechado={() => {
           // Quando a recarga desmonta o gatilho, a região da lista permanece disponível.
           if (ativa && document.activeElement === document.body) {
             regiaoAlunosRef.current?.focus({ preventScroll: true });

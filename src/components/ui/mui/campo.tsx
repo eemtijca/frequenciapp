@@ -44,21 +44,10 @@ export interface CampoProps {
   descricao?: string;
   erro?: string;
   contador?: string;
-  /** Ação curta na linha do rótulo, como o "Voltar para hoje" da referência. */
-  acao?: ReactNode;
   disabled?: boolean;
 }
 
-export function Campo({
-  id,
-  rotulo,
-  children,
-  descricao,
-  erro,
-  contador,
-  acao,
-  disabled,
-}: CampoProps) {
+export function Campo({ id, rotulo, children, descricao, erro, contador, disabled }: CampoProps) {
   const idRotulo = `${id}-rotulo`;
   const idDescricao = descricao ? `${id}-descricao` : undefined;
   const idErro = erro ? `${id}-erro` : undefined;
@@ -86,9 +75,9 @@ export function Campo({
         <Stack
           direction="row"
           spacing={1}
-          sx={{ alignItems: "baseline", justifyContent: "space-between", mb: 1 }}
+          sx={{ alignItems: "baseline", justifyContent: "space-between" }}
         >
-          <FormLabel id={idRotulo} htmlFor={id} sx={{ mb: 0 }}>
+          <FormLabel id={idRotulo} htmlFor={id}>
             {rotulo}
           </FormLabel>
           {contador ? (
@@ -103,7 +92,6 @@ export function Campo({
               {contador}
             </Typography>
           ) : null}
-          {acao ?? null}
         </Stack>
         {filhos}
         {descricao ? (

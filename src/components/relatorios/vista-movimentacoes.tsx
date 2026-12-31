@@ -3,7 +3,6 @@
 // Relatório conjunto de saídas e entradas, por turma ou por aluno, com período próprio.
 import { useEffect, useMemo, useState } from "react";
 import Box from "@mui/material/Box";
-import CircularProgress from "@mui/material/CircularProgress";
 import Grid from "@mui/material/Grid";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
@@ -29,14 +28,16 @@ import { pedir } from "@/lib/api-cliente";
 import { mensagemAmigavel } from "@/lib/avisos";
 import { estadoDeErro } from "@/lib/estado-http";
 import { AlertaCompacto, type VarianteEstado } from "@/components/ui/mui/tela-estado";
-import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
+import { Botao } from "@/components/ui/mui/botao";
 import { Cartao } from "@/components/ui/mui/cartao";
 import { CaixasDeInfo } from "@/components/ui/mui/caixas-de-info";
 import { Selecionar } from "@/components/ui/mui/selecionar";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
-import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
+import { EsperaDoConteudo } from "@/components/ui/mui/texto-de-carregamento";
 import { Selo } from "@/components/ui/mui/selo";
 import { Simbolo } from "../ui/mui/simbolo";
+import { EntreSetas } from "@/components/ui/navegacao-periodo";
+import { Campo } from "@/components/ui/mui/campo";
 
 type Modo = "dia" | "semana" | "periodo";
 type Agrupamento = "turma" | "aluno";
@@ -264,10 +265,6 @@ export default function VistaMovimentacoes({
       aria-busy={carregando}
       sx={{ display: "flex", flexDirection: "column", gap: 1.5, minWidth: 0 }}
     >
-      <Typography component="h2" variant="h6">
-        Saídas e Entradas
-      </Typography>
-
       <Box
         sx={{
           display: "flex",
@@ -293,13 +290,6 @@ export default function VistaMovimentacoes({
                 variante="contorno"
                 aria-pressed={selecionado}
                 onClick={() => setModo(item.valor)}
-                sx={{
-                  fontWeight: selecionado ? 600 : undefined,
-                  bgcolor: selecionado ? "action.selected" : undefined,
-                  // No escuro, o fundo selecionado quase não se distingue; o contorno
-                  // primário marca a opção ativa, como no ranking e na Grade.
-                  borderColor: selecionado ? "primary.main" : undefined,
-                }}
               >
                 {item.rotulo}
               </Botao>
@@ -322,13 +312,6 @@ export default function VistaMovimentacoes({
                 variante="contorno"
                 aria-pressed={selecionado}
                 onClick={() => setAgrupamento(item.valor)}
-                sx={{
-                  fontWeight: selecionado ? 600 : undefined,
-                  bgcolor: selecionado ? "action.selected" : undefined,
-                  // No escuro, o fundo selecionado quase não se distingue; o contorno
-                  // primário marca a opção ativa, como no ranking e na Grade.
-                  borderColor: selecionado ? "primary.main" : undefined,
-                }}
               >
                 {item.rotulo}
               </Botao>
@@ -342,10 +325,7 @@ export default function VistaMovimentacoes({
           {modo === "periodo" ? (
             <>
               <Grid size={{ xs: 12, sm: 6, lg: 4 }}>
-                <Stack spacing={1} sx={{ minWidth: 0 }}>
-                  <Typography component="label" htmlFor="movimentacoes-de" variant="caption">
-                    Data inicial
-                  </Typography>
+                <Campo id="movimentacoes-de" rotulo="Data inicial">
                   <SeletorPeriodo
                     id="movimentacoes-de"
                     modo="dia"
@@ -355,13 +335,10 @@ export default function VistaMovimentacoes({
                     rotulo={rotuloData(inicio)}
                     onValor={setInicio}
                   />
-                </Stack>
+                </Campo>
               </Grid>
               <Grid size={{ xs: 12, sm: 6, lg: 4 }}>
-                <Stack spacing={1} sx={{ minWidth: 0 }}>
-                  <Typography component="label" htmlFor="movimentacoes-ate" variant="caption">
-                    Data final
-                  </Typography>
+                <Campo id="movimentacoes-ate" rotulo="Data final">
                   <SeletorPeriodo
                     id="movimentacoes-ate"
                     modo="dia"
@@ -371,55 +348,39 @@ export default function VistaMovimentacoes({
                     rotulo={rotuloData(fim)}
                     onValor={setFim}
                   />
-                </Stack>
+                </Campo>
               </Grid>
             </>
           ) : (
             <Grid size={{ xs: 12, sm: 8, lg: 5 }}>
-              <Stack spacing={1} sx={{ minWidth: 0 }}>
-                <Typography component="label" htmlFor="movimentacoes-dia" variant="caption">
-                  {modo === "semana" ? "Semana da data" : "Data"}
-                </Typography>
-                <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-                  <BotaoIcone
-                    rotulo={`${nomePeriodo} anterior do relatório`}
-                    variante="contorno"
-                    icone={<Simbolo nome="chevron_left" />}
-                    onClick={() => setDia(diaSeguinte(dia, -passo))}
-                    sx={{ width: 48, height: 48 }}
+              <Campo id="movimentacoes-dia" rotulo={modo === "semana" ? "Semana da data" : "Data"}>
+                <EntreSetas
+                  anterior={{
+                    rotulo: `${nomePeriodo} anterior do relatório`,
+                    onClick: () => setDia(diaSeguinte(dia, -passo)),
+                  }}
+                  seguinte={{
+                    rotulo: `${nomePeriodo === "Semana" ? "Próxima semana" : "Próximo dia"} do relatório`,
+                    disabled: proximoInicio > hoje,
+                    onClick: () =>
+                      setDia(diaSeguinte(dia, passo) > hoje ? hoje : diaSeguinte(dia, passo)),
+                  }}
+                >
+                  <SeletorPeriodo
+                    id="movimentacoes-dia"
+                    modo="dia"
+                    valor={dia}
+                    max={hoje}
+                    rotuloAcessivel="Data do relatório"
+                    rotulo={rotuloData(dia)}
+                    onValor={setDia}
                   />
-                  <Box sx={{ minWidth: 0, flex: 1 }}>
-                    <SeletorPeriodo
-                      id="movimentacoes-dia"
-                      modo="dia"
-                      valor={dia}
-                      max={hoje}
-                      rotuloAcessivel="Data do relatório"
-                      rotulo={rotuloData(dia)}
-                      onValor={setDia}
-                    />
-                  </Box>
-                  <BotaoIcone
-                    rotulo={`${
-                      nomePeriodo === "Semana" ? "Próxima semana" : "Próximo dia"
-                    } do relatório`}
-                    variante="contorno"
-                    icone={<Simbolo nome="chevron_right" />}
-                    disabled={proximoInicio > hoje}
-                    onClick={() =>
-                      setDia(diaSeguinte(dia, passo) > hoje ? hoje : diaSeguinte(dia, passo))
-                    }
-                    sx={{ width: 48, height: 48 }}
-                  />
-                </Stack>
-              </Stack>
+                </EntreSetas>
+              </Campo>
             </Grid>
           )}
           <Grid size={{ xs: 12, sm: 4, lg: 3 }}>
-            <Stack spacing={1} sx={{ minWidth: 0 }}>
-              <Typography component="label" htmlFor="movimentacoes-turma" variant="caption">
-                Turma
-              </Typography>
+            <Campo id="movimentacoes-turma" rotulo="Turma">
               <Selecionar
                 id="movimentacoes-turma"
                 ariaLabel="Turma do relatório de movimentações"
@@ -430,15 +391,12 @@ export default function VistaMovimentacoes({
                   ...turmas.map((turma) => ({ valor: turma.id, rotulo: turma.rotulo })),
                 ]}
               />
-            </Stack>
+            </Campo>
           </Grid>
           {agrupamento === "aluno" ? (
             <>
               <Grid size={{ xs: 12, sm: 6, lg: 4 }}>
-                <Stack spacing={1} sx={{ minWidth: 0 }}>
-                  <Typography component="label" htmlFor="movimentacoes-aluno" variant="caption">
-                    Aluno
-                  </Typography>
+                <Campo id="movimentacoes-aluno" rotulo="Aluno">
                   <Selecionar
                     id="movimentacoes-aluno"
                     ariaLabel="Aluno do relatório de movimentações"
@@ -447,13 +405,10 @@ export default function VistaMovimentacoes({
                     buscavel
                     opcoes={[{ valor: TODOS_OS_ALUNOS, rotulo: "Todos os alunos" }, ...opcoesAluno]}
                   />
-                </Stack>
+                </Campo>
               </Grid>
               <Grid size={{ xs: 12, sm: 6, lg: 4 }}>
-                <Stack spacing={1} sx={{ minWidth: 0 }}>
-                  <Typography component="label" htmlFor="movimentacoes-filtro" variant="caption">
-                    Mostrar
-                  </Typography>
+                <Campo id="movimentacoes-filtro" rotulo="Mostrar">
                   <Selecionar
                     id="movimentacoes-filtro"
                     ariaLabel="Filtro de alunos do relatório"
@@ -466,7 +421,7 @@ export default function VistaMovimentacoes({
                       { valor: "repetidas", rotulo: "Duas ou mais no período" },
                     ]}
                   />
-                </Stack>
+                </Campo>
               </Grid>
             </>
           ) : null}
@@ -483,15 +438,7 @@ export default function VistaMovimentacoes({
           {erroPeriodo}
         </Typography>
       ) : carregando ? (
-        <Stack
-          role="status"
-          direction="row"
-          spacing={1}
-          sx={{ alignItems: "center", justifyContent: "center", py: 4 }}
-        >
-          <CircularProgress size={18} aria-hidden="true" />
-          <TextoDeCarregamento>Carregando saídas e entradas...</TextoDeCarregamento>
-        </Stack>
+        <EsperaDoConteudo texto="Carregando saídas e entradas..." />
       ) : atual?.erro ? (
         <AlertaCompacto
           variante={atual.variante}
@@ -564,6 +511,7 @@ export default function VistaMovimentacoes({
                     <Stack
                       direction="row"
                       spacing={2}
+                      useFlexGap
                       sx={{
                         alignItems: "center",
                         justifyContent: "space-between",
@@ -576,7 +524,7 @@ export default function VistaMovimentacoes({
                     >
                       <Box sx={{ minWidth: 0 }}>
                         <Typography
-                          component="h3"
+                          component="h2"
                           variant="subtitle2"
                           sx={{ overflowWrap: "anywhere" }}
                         >
@@ -615,6 +563,7 @@ export default function VistaMovimentacoes({
                   <Stack
                     direction="row"
                     spacing={2}
+                    useFlexGap
                     sx={{
                       alignItems: "center",
                       justifyContent: "space-between",
@@ -626,7 +575,7 @@ export default function VistaMovimentacoes({
                     }}
                   >
                     <Typography
-                      component="h3"
+                      component="h2"
                       variant="subtitle2"
                       sx={{ overflowWrap: "anywhere" }}
                     >

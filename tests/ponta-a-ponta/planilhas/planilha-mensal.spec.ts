@@ -175,9 +175,9 @@ test("prepara duas turmas uma vez, reutiliza o mês e conserva o histórico anti
   await expect(
     dialogo.getByText(/Retira Turma atual, domingos e sábados sem chamada/),
   ).toBeVisible();
-  await expect(dialogo.getByRole("button", { name: /Mês das novas abas/ })).toContainText(
-    rotuloMes(mes),
-  );
+  await expect(
+    dialogo.getByRole("button", { name: `Mês das novas abas: ${rotuloMes(mes)}` }),
+  ).toBeVisible();
   await dialogo.screenshot({ path: testInfo.outputPath("planilha-mensal-confirmacao.png") });
   const escritasAntes = google.chamadas().filter((acao) => acao === "gravar").length;
   await dialogo.getByRole("button", { name: "Cancelar", exact: true }).click();
@@ -337,9 +337,11 @@ test("interrompe a autorização recusada e recupera o mês após reconectar sem
     });
   await expect(page.getByText("Conta Google reconectada.", { exact: true })).toBeVisible();
   await selecionarAcaoPlanilha(cartao, "Enviar");
-  await expect(cartao.getByRole("button", { name: /Mês do envio para a planilha/ })).toContainText(
-    rotuloMes(mesAnterior),
-  );
+  await expect(
+    cartao.getByRole("button", {
+      name: `Mês do envio para a planilha: ${rotuloMes(mesAnterior)}`,
+    }),
+  ).toBeVisible();
   await expect(dialogo).toHaveCount(0);
   expect(reconexoes).toEqual([{ finalidade: "FREQUENCIA", reconectar: true, mes: mesAnterior }]);
   expect(preparos).toHaveLength(1);
@@ -348,9 +350,9 @@ test("interrompe a autorização recusada e recupera o mês após reconectar sem
 
   await selecionarAcaoPlanilha(cartao, "Organizar");
   await cartao.getByRole("button", { name: "Preparar mês", exact: true }).click();
-  await expect(dialogo.getByRole("button", { name: /Mês das novas abas/ })).toContainText(
-    rotuloMes(mesAnterior),
-  );
+  await expect(
+    dialogo.getByRole("button", { name: `Mês das novas abas: ${rotuloMes(mesAnterior)}` }),
+  ).toBeVisible();
   await dialogo.getByRole("button", { name: "Preparar 2 turmas", exact: true }).click();
   await expect(dialogo.getByText(/2 de 2 turmas prontas/)).toBeVisible();
   await expect(dialogo.getByRole("button", { name: "Fechar", exact: true }).last()).toBeEnabled();

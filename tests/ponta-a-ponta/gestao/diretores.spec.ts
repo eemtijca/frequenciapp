@@ -6,6 +6,7 @@ import {
   selecionarCadastroGestao,
 } from "../../helpers/categorias-configuracoes";
 import { expect, test, type Locator } from "@playwright/test";
+import { rotuloData } from "@/domain/frequencia";
 import { diaCorrente, diaDeChamada } from "../helpers/dia";
 import {
   comBanco,
@@ -46,7 +47,7 @@ test.describe("diretores de turma na Gestão", () => {
       .click();
     const formulario = page.getByRole("dialog");
     const gatilho = formulario.getByRole("button", {
-      name: /Data de início do acompanhamento: .*, Hoje/,
+      name: `Data de início do acompanhamento: ${rotuloData(diaCorrente())}`,
     });
     await expect(gatilho).toBeVisible();
     await gatilho.click();
@@ -59,7 +60,7 @@ test.describe("diretores de turma na Gestão", () => {
     await painel.getByRole("button", { name: /^10 de / }).click();
     await expect(
       formulario.getByRole("button", {
-        name: /Data de início do acompanhamento: 10\/\d{2}\/\d{4}/,
+        name: /^Data de início do acompanhamento: 10\/\d{2}\/\d{4}/,
       }),
     ).toBeVisible();
     await expect(formulario.getByRole("button", { name: "Cadastrar" })).toBeVisible();
@@ -270,9 +271,8 @@ test.describe("diretores de turma na Gestão", () => {
     await expect(tabela.getByRole("columnheader", { name: "Justificadas" })).toHaveCount(0);
 
     // A marca de atualização só avança depois da leitura bem-sucedida.
-    const marca = diretor.locator('header span[title^="Atualizado em"]');
-    await expect(marca).toBeVisible();
-    const anterior = await marca.textContent();
+    const marca = diretor.getByRole("banner").getByText(/^Atualizado /);
+    const lida = new RegExp(`${/às \d{2}:\d{2}$/.exec(await marca.innerText())?.[0] ?? "às"}$`);
     await diretor.clock.setFixedTime(new Date("2035-01-02T15:30:00.000Z"));
     let liberarFalha: () => void = () => {};
     let solicitada = false;
@@ -286,14 +286,14 @@ test.describe("diretores de turma na Gestão", () => {
     });
     await diretor.getByRole("button", { name: "Atualizar tela" }).click();
     await expect.poll(() => solicitada).toBe(true);
-    await expect(marca).toHaveText(anterior ?? "");
+    await expect(marca).toHaveText(lida);
     liberarFalha();
     await expect(diretor.getByText("Falha sintética.")).toBeVisible();
-    await expect(marca).toHaveText(anterior ?? "");
+    await expect(marca).toHaveText(lida);
     await diretor.unroute("**/api/diretor/estatisticas?*");
     await diretor.clock.setFixedTime(new Date("2035-01-02T15:31:00.000Z"));
     await diretor.getByRole("button", { name: "Atualizar tela" }).click();
-    await expect(marca).toContainText("Atualizado em 02/01/2035 às 12:31");
+    await expect(marca).toHaveText("Atualizado às 12:31");
 
     // Nada de navegação da equipe nem de edição.
     await expect(diretor.getByRole("navigation", { name: "Seções do aplicativo" })).toHaveCount(0);

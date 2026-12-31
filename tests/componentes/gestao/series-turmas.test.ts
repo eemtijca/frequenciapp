@@ -2,6 +2,7 @@
 import { chromium, expect, type Browser, type Locator } from "@playwright/test";
 import { afterAll, beforeAll, it } from "vitest";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { medirAreaToque } from "../../apoio/area-toque";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 import { nomeTurma, rotuloTurma, serieA, serieB } from "./series-turmas-dados";
 
@@ -289,9 +290,10 @@ for (const aba of ["series", "turmas"] as const) {
           for (const alvo of acoes.acoes) {
             expect(alvo.left).toBeGreaterThanOrEqual(acoes.esquerda - 1);
             expect(alvo.right).toBeLessThanOrEqual(acoes.direita + 1);
-            expect(alvo.width).toBeGreaterThanOrEqual(48);
-            expect(alvo.height).toBeGreaterThanOrEqual(48);
           }
+          const toque = await medirAreaToque(gatilho);
+          expect(toque.width).toBeGreaterThanOrEqual(48);
+          expect(toque.height).toBeGreaterThanOrEqual(48);
           await busca.focus();
           await page.keyboard.press("Tab");
           await expect(gatilho).toBeFocused();

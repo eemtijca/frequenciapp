@@ -32,24 +32,24 @@ async function conferirEnquadramento(page: Page, autenticado: boolean): Promise<
   }
 }
 
-async function conferirFonte(page: Page, elementos: Locator[]): Promise<void> {
-  const fonte = await page.evaluate(async () => {
+/** A família foi baixada e é a primeira opção de cada elemento, sem cair na reserva. */
+async function conferirFonte(
+  page: Page,
+  familia: "Instrument Sans" | "Wix Madefor Display",
+  elementos: Locator[],
+): Promise<void> {
+  const carregada = await page.evaluate(async (nome) => {
     await document.fonts.ready;
-    return {
-      corpo: getComputedStyle(document.body).fontFamily,
-      carregada: Array.from(document.fonts).some(
-        (face) =>
-          /instrument/i.test(face.family) &&
-          !/fallback/i.test(face.family) &&
-          face.status === "loaded",
-      ),
-    };
-  });
-  expect(fonte.corpo).toMatch(/instrument/i);
-  expect(fonte.carregada).toBe(true);
+    return Array.from(document.fonts).some(
+      (face) => face.family.replaceAll('"', "") === nome && face.status === "loaded",
+    );
+  }, familia);
+  expect(carregada, familia).toBe(true);
   for (const elemento of elementos) {
     await expect(elemento).toBeVisible();
-    expect(await elemento.evaluate((no) => getComputedStyle(no).fontFamily)).toBe(fonte.corpo);
+    expect(await elemento.evaluate((no) => getComputedStyle(no).fontFamily)).toMatch(
+      new RegExp(`^"?${familia}`),
+    );
   }
 }
 
@@ -162,7 +162,8 @@ test.describe("interface compartilhada", () => {
           const chamada = page.getByRole("region", { name: "Fazer chamada", exact: true });
           await escolherTurmaNaChamada(chamada, /^E2E Ano A$/);
           await expect(chamada.getByText("E2E Aluno Um", { exact: true })).toBeVisible();
-          await conferirFonte(page, [
+          await conferirFonte(page, "Instrument Sans", [
+            page.locator("body"),
             chamada.getByRole("button", { name: "Turma da chamada: E2E Ano A", exact: true }),
           ]);
           const data = chamada
@@ -200,8 +201,10 @@ test.describe("interface compartilhada", () => {
       await selecionarCadastroGestao(page, "Séries");
       await page.getByRole("button", { name: "Nova série", exact: true }).click();
       const dialogo = page.getByRole("dialog", { name: "Nova série", exact: true });
-      await conferirFonte(page, [
+      await conferirFonte(page, "Wix Madefor Display", [
         dialogo.getByRole("heading", { name: "Nova série", exact: true }),
+      ]);
+      await conferirFonte(page, "Instrument Sans", [
         dialogo.getByLabel("Nome", { exact: true }),
         dialogo.getByRole("button", { name: "Cancelar", exact: true }),
       ]);
@@ -212,7 +215,7 @@ test.describe("interface compartilhada", () => {
       await page.context().clearCookies();
       await page.goto("/");
       await aguardarHidratacao(page, "form button");
-      await conferirFonte(page, [
+      await conferirFonte(page, "Instrument Sans", [
         page.getByLabel("E-mail ou identificador"),
         page.getByRole("button", { name: "Entrar no sistema", exact: true }),
       ]);
@@ -252,13 +255,13 @@ test.describe("interface compartilhada", () => {
     await conferirSuperficieSolida(dialogo);
     const nome = dialogo.getByLabel("Nome", { exact: true });
     await expect(nome).toBeFocused();
-    expect(await nome.evaluate((elemento) => getComputedStyle(elemento).outlineStyle)).toBe("none");
     await page.keyboard.press("Shift+Tab");
     await expect(nome).not.toBeFocused();
     await page.keyboard.press("Tab");
     await expect(nome).toBeFocused();
+    // O anel fica em volta do campo inteiro, não só do texto.
     const foco = await nome.evaluate((elemento) => {
-      const css = getComputedStyle(elemento);
+      const css = getComputedStyle(elemento.closest(".MuiInputBase-root") ?? elemento);
       return { largura: Number.parseFloat(css.outlineWidth), estilo: css.outlineStyle };
     });
     expect(foco.largura).toBeGreaterThanOrEqual(2);

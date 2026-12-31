@@ -2,6 +2,7 @@
 import { chromium, expect, type Browser, type Locator } from "@playwright/test";
 import { afterAll, beforeAll, it } from "vitest";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { medirAreaToque } from "../../apoio/area-toque";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 import { escolherAcaoAluno, gatilhoAcoesAluno } from "../../helpers/acoes-aluno";
 import { nomeLongo, rotuloA, rotuloB, rotuloC } from "./alunos-dados";
@@ -45,7 +46,11 @@ it.each(["light", "dark"])(
     try {
       await page.goto(`${servidor.url}?tema=${tema}`);
       await expect(page.locator("html")).toHaveAttribute("data-mui-color-scheme", tema);
-      await expect(page.getByRole("heading", { name: "Alunos", exact: true })).toBeVisible();
+      await expect(
+        page.getByRole("region", { name: "Lista de alunos", exact: true }),
+      ).toBeVisible();
+      // O nome da tela fica só na barra do topo.
+      await expect(page.getByRole("heading", { name: "Alunos", exact: true })).toHaveCount(0);
       await expect(page.getByText("4 no total · 3 ativos")).toBeVisible();
       const nome = page.getByText(nomeLongo, { exact: true });
       await expect(nome).toBeVisible();
@@ -207,7 +212,7 @@ it.each([
       await ultimaAcao.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest" }));
       await expect(ultimaAcao).toBeInViewport({ ratio: 1 });
       await expect(fim.getByRole("button")).toHaveCount(1);
-      expect(await ultimaAcao.boundingBox()).toMatchObject({ width: 48, height: 48 });
+      expect(await medirAreaToque(ultimaAcao)).toMatchObject({ width: 48, height: 48 });
       await escolherAcaoAluno(page, "Álvaro Teste", "Excluir");
       const confirmacaoFinal = page.getByRole("alertdialog", { name: "Excluir Álvaro Teste?" });
       await confirmacaoFinal.getByRole("button", { name: "Cancelar", exact: true }).click();
@@ -489,8 +494,6 @@ it.each([
       expect.soft(vao, "vão entre colunas").toBeCloseTo(8, 0);
       expect.soft(definir.y - importar.base, "vão entre linhas").toBeCloseTo(vao, 0);
       expect.soft(importar.y - principal.base, "vão abaixo de Novo aluno").toBeCloseTo(vao, 0);
-      expect(importar.height).toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque);
-      expect(principal.height).toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque);
       expect(campo.topo).toBeGreaterThan(definir.base);
       const capturas = process.env.FIXTURE_CAPTURAS;
       if (capturas) {
@@ -500,6 +503,9 @@ it.each([
         });
       }
       for (const botao of [novo, ...(await botoes.all())]) {
+        const toque = await medirAreaToque(botao);
+        expect(toque.width).toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque);
+        expect(toque.height).toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque);
         expect(await textoCabe(botao), "rótulo inteiro dentro do botão").toBe(true);
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(largura);
@@ -533,7 +539,7 @@ it.each([
       await expect(tabela.getByRole("button", { name: /^Ações de / })).toHaveCount(4);
       for (const nome of [nomeLongo, "Bia Teste", "Rui Teste", "Álvaro Teste"]) {
         const gatilho = gatilhoAcoesAluno(page, nome);
-        expect(await gatilho.boundingBox()).toMatchObject({ width: 48, height: 48 });
+        expect(await medirAreaToque(gatilho)).toMatchObject({ width: 48, height: 48 });
         expect(
           await gatilho.evaluate((el) => getComputedStyle(el).backgroundColor),
           "gatilho sem fundo em repouso",

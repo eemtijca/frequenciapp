@@ -13,6 +13,7 @@ import {
 import { afterAll, beforeAll, expect, it } from "vitest";
 import type PorAluno from "@/components/relatorios/por-aluno";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { medirAreaToque } from "../../apoio/area-toque";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 
 const mes = "2026-11";
@@ -202,7 +203,7 @@ async function comRelatorio(
     await pagina.goto(servidor.url);
     const relatorio = pagina.getByRole("region", { name: "Relatório por aluno", exact: true });
     try {
-      await esperar(relatorio.getByRole("heading", { name: "Por aluno" })).toBeVisible();
+      await esperar(relatorio).toBeVisible();
     } catch (erro) {
       throw new Error(`A fixture não montou: ${erros.join("; ")}`, { cause: erro });
     }
@@ -355,9 +356,10 @@ it("põe mês e busca lado a lado só quando cabem e separa os comandos da lista
       comandos.getByRole("button").first(),
       comandos.getByRole("button").last(),
     ]) {
-      const alvo = await controle.boundingBox();
-      expect(alvo?.height).toBeGreaterThanOrEqual(48);
-      expect(alvo?.width).toBeGreaterThanOrEqual(48);
+      const toque = await medirAreaToque(controle);
+      expect(toque.height).toBeGreaterThanOrEqual(48);
+      expect(toque.width).toBeGreaterThanOrEqual(48);
+      expect(toque.recebeToque).toBe(true);
     }
   });
 });
@@ -511,7 +513,7 @@ it.each(["light", "dark"] as const)(
         });
         expect(anel.foco).toEqual({
           visivel: true,
-          largura: `${TOKENS_LAYOUT.campo.foco}px`,
+          largura: `${TOKENS_LAYOUT.controle.foco}px`,
           interno: true,
           estilo: "solid",
         });
@@ -627,11 +629,11 @@ it.runIf(process.env.FIXTURE_WEBKIT !== "1").each(["none", "active"] as const)(
           });
           if (coresForcadas === "active") {
             // O indicador do sistema nunca fica mais fino que o anel do tema.
-            expect(anel.espessura).toBeGreaterThanOrEqual(TOKENS_LAYOUT.campo.foco);
+            expect(anel.espessura).toBeGreaterThanOrEqual(TOKENS_LAYOUT.controle.foco);
             expect(anel.ajusteDeCor).toBe("auto");
             expect(anel.cor).toBe(anel.corDoSistema);
           } else {
-            expect(anel.espessura).toBe(TOKENS_LAYOUT.campo.foco);
+            expect(anel.espessura).toBe(TOKENS_LAYOUT.controle.foco);
             expect(anel.deslocamento).toBe(-5);
           }
         }

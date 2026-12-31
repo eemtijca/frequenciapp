@@ -9,7 +9,6 @@ import CircularProgress from "@mui/material/CircularProgress";
 import Fade from "@mui/material/Fade";
 import Stack from "@mui/material/Stack";
 import { useLeituraDaVisao } from "@/components/layout/quadro-das-visoes";
-import { ESPACO_COMPOSICAO } from "@/theme/layout";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
 import TableHead from "@mui/material/TableHead";
@@ -30,12 +29,9 @@ import {
   classificarDiaDoAluno,
   diasDoMes,
   diasDoPeriodo,
-  mesSeguinte,
   montarGrade,
   normalizar,
   rotuloData,
-  rotuloDiaSemana,
-  rotuloMes,
 } from "@/domain/frequencia";
 import {
   type OcorrenciaGrade,
@@ -68,12 +64,13 @@ import { AlertaCompacto, type VarianteEstado } from "@/components/ui/mui/tela-es
 import { BarraBusca } from "@/components/ui/mui/barra-busca";
 import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
 import { EstadoVazio } from "@/components/layout/estado-vazio";
-import { Rotulo } from "@/components/ui/mui/rotulo";
 import { Selecionar } from "@/components/ui/mui/selecionar";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { TabelaPadrao } from "@/components/layout/tabela-padrao";
 import { Simbolo } from "../ui/mui/simbolo";
+import { NavegacaoMes } from "@/components/ui/navegacao-periodo";
+import { Campo } from "@/components/ui/mui/campo";
 
 interface Props {
   alunos: Aluno[];
@@ -508,14 +505,9 @@ export default function VistaGrade({
         spacing={2}
         sx={{ alignItems: { xs: "stretch", sm: "center" }, justifyContent: "space-between" }}
       >
-        <Stack spacing={ESPACO_COMPOSICAO.tituloDescricao} useFlexGap>
-          <Typography component="h2" variant="h4">
-            Grade
-          </Typography>
-          <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            Frequência por turma de origem.
-          </Typography>
-        </Stack>
+        <Typography variant="body2" sx={{ color: "text.secondary" }}>
+          Frequência por turma de origem.
+        </Typography>
         <Stack
           direction="row"
           spacing={1}
@@ -542,7 +534,6 @@ export default function VistaGrade({
             title="Emitir relatório detalhado em A4 retrato"
             onClick={() => abrirPdf("detalhado")}
             disabled={grade.linhas.length === 0 || carregandoPeriodo}
-            sx={{ minHeight: 48 }}
           >
             <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
               Relatório detalhado
@@ -555,7 +546,6 @@ export default function VistaGrade({
             title="Emitir folha de frequência em A4 paisagem"
             onClick={() => abrirPdf("folha")}
             disabled={grade.linhas.length === 0 || carregandoPeriodo}
-            sx={{ minHeight: 48 }}
           >
             <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
               Folha de frequência
@@ -563,12 +553,11 @@ export default function VistaGrade({
           </Botao>
           <BotaoIcone
             rotulo="Baixar planilha (CSV)"
-            variante="secundario"
+            variante="principal"
             icone={<Simbolo nome="download" />}
             title="Baixar planilha (CSV) da turma de origem"
             onClick={() => setDownloadAberto(true)}
             disabled={grade.linhas.length === 0 || carregandoPeriodo}
-            sx={{ width: 48, height: 48 }}
           />
         </Stack>
       </Stack>
@@ -603,11 +592,6 @@ export default function VistaGrade({
               variante="contorno"
               aria-pressed={ativo}
               onClick={() => setTurmaId(turma.id)}
-              sx={{
-                minHeight: 48,
-                bgcolor: ativo ? "action.selected" : undefined,
-                borderColor: ativo ? "primary.main" : undefined,
-              }}
             >
               <Box component="span">{turma.rotulo}</Box>
               <Box
@@ -638,44 +622,23 @@ export default function VistaGrade({
         </Box>
 
         {modo === "mes" ? (
-          <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-            <BotaoIcone
-              rotulo="Mês anterior"
-              variante="contorno"
-              icone={<Simbolo nome="chevron_left" />}
-              onClick={() => onMes(mesSeguinte(mes, -1))}
-              sx={{ width: 48, height: 48 }}
-            />
-            <Box sx={{ minWidth: 0, flex: 1 }}>
-              <SeletorPeriodo
-                id="mes-grade"
-                modo="mes"
-                valor={mes}
-                max={mesCorrente}
-                rotuloAcessivel="Mês da consulta"
-                rotulo={rotuloMes(mes)}
-                onValor={onMes}
-              />
-            </Box>
-            <BotaoIcone
-              rotulo="Mês seguinte"
-              variante="contorno"
-              icone={<Simbolo nome="chevron_right" />}
-              disabled={mes >= mesCorrente}
-              onClick={() => onMes(mesSeguinte(mes, 1))}
-              sx={{ width: 48, height: 48 }}
-            />
-          </Stack>
+          <NavegacaoMes
+            id="mes-grade"
+            valor={mes}
+            max={mesCorrente}
+            rotuloAcessivel="Mês da consulta"
+            onValor={onMes}
+          />
         ) : (
           <Stack
             direction={{ xs: "column", sm: "row" }}
             spacing={2}
             sx={{ alignItems: { xs: "stretch", sm: "flex-end" } }}
           >
-            <Stack spacing={1} sx={{ minWidth: 0, flex: { sm: 1 } }}>
-              <Rotulo htmlFor="grade-dia" sx={{ mb: 0, typography: "caption", fontWeight: 500 }}>
-                {modo === "periodo" ? "De" : modo === "semana" ? "Data da semana" : "Data"}
-              </Rotulo>
+            <Campo
+              id="grade-dia"
+              rotulo={modo === "periodo" ? "De" : modo === "semana" ? "Data da semana" : "Data"}
+            >
               <SeletorPeriodo
                 id="grade-dia"
                 modo="dia"
@@ -683,18 +646,11 @@ export default function VistaGrade({
                 max={hoje}
                 rotuloAcessivel="Data inicial da consulta"
                 rotulo={dataCurta(diaBase)}
-                detalhe={rotuloDiaSemana(diaBase)}
                 onValor={setDiaBase}
               />
-            </Stack>
+            </Campo>
             {modo === "periodo" ? (
-              <Stack spacing={1} sx={{ minWidth: 0, flex: { sm: 1 } }}>
-                <Rotulo
-                  htmlFor="grade-dia-fim"
-                  sx={{ mb: 0, typography: "caption", fontWeight: 500 }}
-                >
-                  Até
-                </Rotulo>
+              <Campo id="grade-dia-fim" rotulo="Até">
                 <SeletorPeriodo
                   id="grade-dia-fim"
                   modo="dia"
@@ -702,10 +658,9 @@ export default function VistaGrade({
                   max={hoje}
                   rotuloAcessivel="Data final da consulta"
                   rotulo={dataCurta(diaFim)}
-                  detalhe={rotuloDiaSemana(diaFim)}
                   onValor={setDiaFim}
                 />
-              </Stack>
+              </Campo>
             ) : null}
             {modo === "semana" ? (
               <Typography variant="caption" sx={{ color: "text.secondary", pb: 1 }}>
@@ -714,18 +669,6 @@ export default function VistaGrade({
             ) : null}
           </Stack>
         )}
-
-        {modo === "mes" && mes !== mesCorrente ? (
-          <Box sx={{ display: "flex" }}>
-            <Botao
-              variante="secundario"
-              icone={<Simbolo nome="replay" />}
-              onClick={() => onMes(mesCorrente)}
-            >
-              Voltar para este mês
-            </Botao>
-          </Box>
-        ) : null}
       </Stack>
 
       {erro ? <AlertaCompacto variante={erroVariante} descricao={erro} tamanho="linha" /> : null}

@@ -43,41 +43,20 @@ import DialogoAulas from "@/components/gestao/cadastros/dialogo-aulas";
 import { EditorAula, type RascunhoAula } from "@/components/horarios/editor-aula";
 import CartaoProvasBimestrais from "@/components/horarios/cartao-provas-bimestrais";
 import { Abas, type ItemAba } from "@/components/ui/mui/abas";
-import { AtualizadoDaVisao } from "@/components/ui/mui/atualizado-em";
-import { Botao } from "@/components/ui/mui/botao";
+import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
 import { Cartao } from "@/components/ui/mui/cartao";
 import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
+import { ListaDados } from "@/components/ui/mui/lista-dados";
 import { MenuAcoesLinha } from "@/components/ui/mui/menu-acoes-linha";
 import { Selecionar } from "@/components/ui/mui/selecionar";
 import { AlertaCompacto, type VarianteEstado } from "@/components/ui/mui/tela-estado";
-import { CabecalhoPagina } from "@/components/layout/cabecalho-pagina";
 import { TabelaPadrao } from "@/components/layout/tabela-padrao";
-import { TOKENS_LAYOUT } from "@/theme/layout";
 import { cinza } from "@/theme/paleta";
 import { Simbolo, iconeSimbolo } from "../ui/mui/simbolo";
+import { somenteLeitor } from "@/theme/sistema";
 
 type Turno = "manha" | "tarde";
-
-const TEXTO_INVISIVEL = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0, 0, 0, 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;
-
-const ESTILO_BOTAO_ICONE = {
-  minWidth: TOKENS_LAYOUT.alvoToque,
-  width: TOKENS_LAYOUT.alvoToque,
-  height: TOKENS_LAYOUT.alvoToque,
-  padding: 0,
-  "& .MuiButton-startIcon": { margin: 0 },
-} as const;
 
 const ESTILO_CABECALHO_CARTAO = {
   display: "flex",
@@ -93,7 +72,6 @@ const ESTILO_CABECALHO_CARTAO = {
 interface Props {
   turmas: Turma[];
   diaCorrente: string;
-  fuso: string;
   /** Falso na consulta (aba Horários); verdadeiro na edição, em Gestão, Configurações. */
   editavel: boolean;
   onMudanca: () => Promise<void> | void;
@@ -229,14 +207,14 @@ function OrdemAlmocoDoDiaCartao({ dias, dia, turmas, turmaSelecionada }: PropsOr
                 <Box component="span" aria-hidden="true">
                   {item.posicao}º
                 </Box>
-                <Box component="span" sx={TEXTO_INVISIVEL}>
+                <Box component="span" sx={somenteLeitor}>
                   {item.posicao}º lugar
                 </Box>
               </Box>
               <Typography variant="body2" sx={{ flex: 1, minWidth: 0, fontWeight: 500 }}>
                 {rotuloDe.get(item.turmaId) ?? "Turma"}
                 {selecionada ? (
-                  <Box component="span" sx={TEXTO_INVISIVEL}>
+                  <Box component="span" sx={somenteLeitor}>
                     , turma consultada
                   </Box>
                 ) : null}
@@ -359,7 +337,7 @@ function AulasDoDia({
                 <Box component="span" aria-hidden="true">
                   {aula.ordem}ª
                 </Box>
-                <Box component="span" sx={TEXTO_INVISIVEL}>
+                <Box component="span" sx={somenteLeitor}>
                   {aula.ordem}ª aula
                 </Box>
               </Box>
@@ -389,15 +367,13 @@ function AulasDoDia({
                 </Stack>
               </Box>
               {editavel ? (
-                <Botao
+                <BotaoIcone
                   variante="texto"
-                  type="button"
-                  aria-label={`Editar ${aula.ordem}ª aula de ${rotuloDia(dia)}`}
+                  rotulo={`Editar ${aula.ordem}ª aula de ${rotuloDia(dia)}`}
                   aria-expanded={aulaEmEdicao === aula.id}
                   disabled={bloqueado}
                   icone={<Simbolo nome="edit" />}
                   onClick={() => onEditar(aula, dia)}
-                  sx={ESTILO_BOTAO_ICONE}
                 />
               ) : null}
             </Stack>
@@ -511,7 +487,6 @@ function TurnosDoDia({
 export default function VistaHorarios({
   turmas,
   diaCorrente,
-  fuso,
   editavel,
   onMudanca,
   onPendencia,
@@ -771,7 +746,7 @@ export default function VistaHorarios({
     >
       {editavel ? (
         <>
-          <Box component="h2" sx={TEXTO_INVISIVEL}>
+          <Box component="h2" sx={somenteLeitor}>
             Horários das turmas
           </Box>
           <Grid container spacing={2}>
@@ -780,34 +755,31 @@ export default function VistaHorarios({
           </Grid>
         </>
       ) : (
-        <>
-          <CabecalhoPagina titulo="Horários" compacto acoes={<AtualizadoDaVisao fuso={fuso} />} />
-          <Stack
-            role="group"
-            aria-label="Filtros de horários"
-            direction={{ xs: "column", sm: "row" }}
-            spacing={2}
-            useFlexGap
-            sx={{ alignItems: { sm: "flex-start" } }}
+        <Stack
+          role="group"
+          aria-label="Filtros de horários"
+          direction={{ xs: "column", sm: "row" }}
+          spacing={2}
+          useFlexGap
+          sx={{ alignItems: { sm: "flex-start" } }}
+        >
+          <Box
+            sx={(tema) => ({
+              flex: { sm: 2 },
+              minWidth: 0,
+              // A especificidade extra supera o padding do Select outlined do MUI.
+              "&& .MuiSelect-select.MuiSelect-select": {
+                display: "block",
+                paddingInlineEnd: tema.spacing(6),
+                whiteSpace: "normal",
+                overflowWrap: "anywhere",
+              },
+            })}
           >
-            <Box
-              sx={(tema) => ({
-                flex: { sm: 2 },
-                minWidth: 0,
-                // A especificidade extra supera o padding do Select outlined do MUI.
-                "&& .MuiSelect-select.MuiSelect-select": {
-                  display: "block",
-                  paddingInlineEnd: tema.spacing(6),
-                  whiteSpace: "normal",
-                  overflowWrap: "anywhere",
-                },
-              })}
-            >
-              {campoTurma}
-            </Box>
-            <Box sx={{ flex: { sm: 1 }, minWidth: 0 }}>{campoDia}</Box>
-          </Stack>
-        </>
+            {campoTurma}
+          </Box>
+          <Box sx={{ flex: { sm: 1 }, minWidth: 0 }}>{campoDia}</Box>
+        </Stack>
       )}
 
       {!editavel ? (
@@ -916,7 +888,7 @@ export default function VistaHorarios({
                       sx={{ fontWeight: 500, backgroundColor: "action.hover" }}
                     >
                       {item.abreviacao}
-                      <Box component="span" sx={TEXTO_INVISIVEL}>
+                      <Box component="span" sx={somenteLeitor}>
                         : {rotuloDia(item.valor)}
                       </Box>
                     </TableCell>
@@ -1023,7 +995,7 @@ export default function VistaHorarios({
                                   {nomeDisciplina(aula, item.valor)}
                                 </Typography>
                               ) : (
-                                <Box component="span" sx={TEXTO_INVISIVEL}>
+                                <Box component="span" sx={somenteLeitor}>
                                   Sem aula
                                 </Box>
                               )}
@@ -1116,73 +1088,46 @@ export default function VistaHorarios({
             aberto={confirmando}
             titulo="Confirmar alterações na aula"
             descricao={
-              <Box component="div" sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-                <Typography variant="body2">
-                  {rascunho?.turmaRotulo} · {rascunho?.ordem}ª aula
-                  {rascunho?.dia ? ` · ${rotuloDia(rascunho.dia)}` : ""}
-                </Typography>
-                {rascunho ? (
-                  <Box component="dl" sx={{ m: 0 }}>
-                    {disciplinaAlterada ? (
-                      <Stack direction="row" spacing={1.5} sx={{ alignItems: "baseline" }}>
-                        <Typography component="dt" variant="body2" sx={{ color: "text.secondary" }}>
-                          Disciplina
-                        </Typography>
-                        <Typography
-                          component="dd"
-                          variant="body2"
-                          sx={{ m: 0, overflowWrap: "anywhere" }}
-                        >
-                          {rascunho.disciplinaInicial || "Sem disciplina"} para{" "}
-                          {rascunho.disciplina.trim() || "Sem disciplina"}
-                        </Typography>
-                      </Stack>
-                    ) : null}
-                    {inicioAlterado ? (
-                      <Stack direction="row" spacing={1.5} sx={{ alignItems: "baseline" }}>
-                        <Typography component="dt" variant="body2" sx={{ color: "text.secondary" }}>
-                          Início
-                        </Typography>
-                        <Typography
-                          component="dd"
-                          variant="body2"
-                          sx={{ m: 0, fontVariantNumeric: "tabular-nums" }}
-                        >
-                          {rascunho.inicioInicial} para {rascunho.inicio}
-                        </Typography>
-                      </Stack>
-                    ) : null}
-                    {fimAlterado ? (
-                      <Stack direction="row" spacing={1.5} sx={{ alignItems: "baseline" }}>
-                        <Typography component="dt" variant="body2" sx={{ color: "text.secondary" }}>
-                          Fim
-                        </Typography>
-                        <Typography
-                          component="dd"
-                          variant="body2"
-                          sx={{ m: 0, fontVariantNumeric: "tabular-nums" }}
-                        >
-                          {rascunho.fimInicial} para {rascunho.fim}
-                        </Typography>
-                      </Stack>
-                    ) : null}
-                  </Box>
-                ) : null}
-                {inicioAlterado || fimAlterado ? (
-                  <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                    O horário vale para todos os dias desta aula.
-                  </Typography>
-                ) : null}
-              </Box>
+              rascunho
+                ? [
+                    `${rascunho.turmaRotulo}, ${rascunho.ordem}ª aula`,
+                    rascunho.dia && rotuloDia(rascunho.dia),
+                  ]
+                    .filter(Boolean)
+                    .join(", ")
+                : ""
             }
             rotuloConfirmar="Confirmar alterações"
             rotuloCancelar="Voltar à edição"
-            operacaoEmAndamento={enviando}
+            ocupado={enviando}
             onCancelar={() => {
               if (!enviando) setConfirmando(false);
             }}
             onConfirmar={() => void salvar()}
-          />
+          >
+            {rascunho && (
+              <ListaDados
+                itens={[
+                  [
+                    "Disciplina",
+                    disciplinaAlterada
+                      ? `${rascunho.disciplinaInicial || "Sem disciplina"} para ${rascunho.disciplina.trim() || "Sem disciplina"}`
+                      : "",
+                  ],
+                  [
+                    "Início",
+                    inicioAlterado ? `${rascunho.inicioInicial} para ${rascunho.inicio}` : "",
+                  ],
+                  ["Fim", fimAlterado ? `${rascunho.fimInicial} para ${rascunho.fim}` : ""],
+                ]}
+              />
+            )}
+            {(inicioAlterado || fimAlterado) && (
+              <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                O horário vale para todos os dias desta aula.
+              </Typography>
+            )}
+          </DialogoConfirmacao>
           <DialogoConfirmacao
             aberto={descartando}
             titulo="Descartar alterações?"
@@ -1195,7 +1140,7 @@ export default function VistaHorarios({
               descartarPendente.current = true;
               setDescartando(false);
             }}
-            aposFechar={() => {
+            onFechado={() => {
               if (!descartarPendente.current) return;
               descartarPendente.current = false;
               setRascunho(null);

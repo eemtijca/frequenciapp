@@ -6,8 +6,7 @@ import CircularProgress from "@mui/material/CircularProgress";
 import LinearProgress from "@mui/material/LinearProgress";
 import Drawer from "@mui/material/Drawer";
 import Skeleton from "@mui/material/Skeleton";
-import { CarrosselCartoes } from "@/components/ui/mui/carrossel-cartoes";
-import { SeletorAnimacoes } from "@/components/conta/seletor-animacoes";
+import { SeletorAparencia } from "@/components/conta/seletor-aparencia";
 import { SeletorTurmaChamada } from "@/components/chamada/seletor-turma-chamada";
 import { MenuConta } from "@/components/conta/menu-conta";
 import { Acordeao } from "@/components/ui/mui/acordeao";
@@ -32,9 +31,9 @@ function Aplicacao() {
   const [confirmacao, setConfirmacao] = useState(false);
   const [selecao, setSelecao] = useState("a");
   const [repeticoes, setRepeticoes] = useState(0);
+  const [confirmadas, setConfirmadas] = useState(0);
   const [aberto, setAberto] = useState(false);
   const [gaveta, setGaveta] = useState(false);
-  const [cartao, setCartao] = useState("primeiro");
   return (
     <Box sx={{ p: 2 }}>
       <Botao type="button" onClick={() => setModal(true)}>
@@ -68,10 +67,14 @@ function Aplicacao() {
           Mostrar aviso
         </button>
         <output>Repetições: {repeticoes}</output>
+        <output>Confirmadas: {confirmadas}</output>
         <DialogoConfirmacao
           aberto={confirmacao}
           titulo="Confirmação interna"
-          onConfirmar={() => setConfirmacao(false)}
+          onConfirmar={() => {
+            setConfirmadas((total) => total + 1);
+            setConfirmacao(false);
+          }}
           onCancelar={() => setConfirmacao(false)}
         />
       </Dialogo>
@@ -103,7 +106,7 @@ function Aplicacao() {
         saindo={false}
         onAcao={() => undefined}
       />
-      <SeletorAnimacoes />
+      <SeletorAparencia />
       <button type="button" onClick={() => setGaveta(true)}>
         Abrir gaveta
       </button>
@@ -127,16 +130,6 @@ function Aplicacao() {
         semPrevisao={false}
         disabled={false}
         onEscolher={() => undefined}
-      />
-      <CarrosselCartoes
-        rotuloAcessivel="Gráficos de teste"
-        itens={[
-          { id: "primeiro", rotulo: "Primeiro", render: () => <p>Primeiro gráfico</p> },
-          { id: "segundo", rotulo: "Segundo", render: () => <p>Segundo gráfico</p> },
-        ]}
-        visitados={["primeiro", "segundo"]}
-        valor={cartao}
-        onValor={setCartao}
       />
     </Box>
   );

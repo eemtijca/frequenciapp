@@ -7,28 +7,17 @@ import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import GraficoSobDemanda from "./grafico-sob-demanda";
+import { somenteLeitor } from "@/theme/sistema";
 
 const Rosca = lazy(() => import("@/components/painel/grafico-rosca"));
 const Alunos = lazy(() => import("@/components/diretor/grafico-alunos"));
 const Semanas = lazy(() => import("@/components/diretor/grafico-semanas"));
 const Evolucao = lazy(() => import("@/components/relatorios/grafico-evolucao"));
 
-const TEXTO_OCULTO = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0 0 0 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;
-
 function Espera({ altura }: { altura: number }) {
   return (
     <Box role="status" aria-live="polite" sx={{ width: "100%" }}>
-      <Box component="span" sx={TEXTO_OCULTO}>
+      <Box component="span" sx={somenteLeitor}>
         Carregando gráfico
       </Box>
       <Skeleton variant="rounded" height={altura} sx={{ width: "100%" }} />
@@ -68,7 +57,7 @@ export function GraficoRosca(props: ComponentProps<typeof Rosca>) {
       spacing={2.5}
       sx={{ alignItems: "center", width: "100%" }}
     >
-      <Box component="span" sx={TEXTO_OCULTO}>
+      <Box component="span" sx={somenteLeitor}>
         Carregando gráfico
       </Box>
       <Skeleton variant="circular" width={176} height={176} sx={{ flexShrink: 0 }} />

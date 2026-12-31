@@ -35,6 +35,7 @@ import { Campo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
 import { Dialogo } from "@/components/ui/mui/dialogo";
 import { GrupoOpcoes } from "@/components/ui/mui/grupo-opcoes";
+import { ListaDados } from "@/components/ui/mui/lista-dados";
 import { Selecionar } from "@/components/ui/mui/selecionar";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 
@@ -99,29 +100,6 @@ interface Props {
 
 function dataCurta(dia: string): string {
   return dia.split("-").reverse().join("/");
-}
-
-function ItemResumo({ rotulo, valor }: { rotulo: string; valor: string }) {
-  return (
-    <Box
-      sx={{
-        display: "grid",
-        gridTemplateColumns: "minmax(0, 7rem) minmax(0, 1fr)",
-        gap: 2,
-      }}
-    >
-      <Typography component="dt" variant="body2" sx={{ color: "text.secondary" }}>
-        {rotulo}
-      </Typography>
-      <Typography
-        component="dd"
-        variant="body2"
-        sx={{ m: 0, minWidth: 0, overflowWrap: "anywhere" }}
-      >
-        {valor}
-      </Typography>
-    </Box>
-  );
 }
 
 export function DialogoFrequenciaParcial({
@@ -243,7 +221,7 @@ export function DialogoFrequenciaParcial({
     <>
       <Botao
         type="button"
-        variante="contorno"
+        variante="suave"
         onClick={() => setConfirmando(false)}
         disabled={salvando}
       >
@@ -251,7 +229,7 @@ export function DialogoFrequenciaParcial({
       </Botao>
       <Botao
         type="button"
-        variante="secundario"
+        variante="principal"
         onClick={onSalvar}
         disabled={!podeSalvar}
         carregando={salvando}
@@ -261,13 +239,13 @@ export function DialogoFrequenciaParcial({
     </>
   ) : (
     <>
-      <Botao type="button" variante="contorno" onClick={fechar} disabled={salvando}>
+      <Botao type="button" variante="suave" onClick={fechar} disabled={salvando}>
         Cancelar
       </Botao>
       <Botao
         type="submit"
         form="form-frequencia-parcial"
-        variante="secundario"
+        variante="principal"
         disabled={!podeSalvar}
         carregando={salvando}
       >
@@ -283,38 +261,26 @@ export function DialogoFrequenciaParcial({
       titulo={titulo}
       descricao={turma ? `${turma.rotulo} · ${dataCurta(dia)}` : dataCurta(dia)}
       acoes={acoes}
-      tamanho="grande"
+      telaCheiaNoCelular
     >
       {confirmando ? (
         <Stack spacing={2}>
           <Typography variant="body2" sx={{ color: "text.secondary" }}>
             Confira os dados antes de salvar. A alteração passa a valer imediatamente.
           </Typography>
-          <Box component="dl" sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-            <ItemResumo rotulo="Aluno" valor={alunoSelecionado?.nome ?? ""} />
-            <ItemResumo rotulo="Turma" valor={turma?.rotulo ?? ""} />
-            <ItemResumo rotulo="Dia" valor={dataCurta(dia)} />
-            {justificando ? (
-              <>
-                <ItemResumo
-                  rotulo="Período"
-                  valor={`${dataCurta(edicao.de)} a ${dataCurta(edicao.ate)}`}
-                />
-                <ItemResumo rotulo="Justificativa" valor={justificativaSelecionada} />
-              </>
-            ) : (
-              <>
-                <ItemResumo rotulo="Tipo" valor={tipoRotulo} />
-                {edicao.tipo === "TURNO" ? <ItemResumo rotulo="Turno" valor={turnoRotulo} /> : null}
-                {edicao.tipo === "AULAS" ? (
-                  <ItemResumo rotulo="Aulas" valor={edicao.aulas.join(", ")} />
-                ) : null}
-              </>
-            )}
-            {edicao.observacao.trim() ? (
-              <ItemResumo rotulo="Observação" valor={edicao.observacao.trim()} />
-            ) : null}
-          </Box>
+          <ListaDados
+            itens={[
+              ["Aluno", alunoSelecionado?.nome],
+              ["Turma", turma?.rotulo],
+              ["Dia", dataCurta(dia)],
+              ["Período", justificando && `${dataCurta(edicao.de)} a ${dataCurta(edicao.ate)}`],
+              ["Justificativa", justificando && justificativaSelecionada],
+              ["Tipo", !justificando && tipoRotulo],
+              ["Turno", edicao.tipo === "TURNO" && turnoRotulo],
+              ["Aulas", edicao.tipo === "AULAS" && edicao.aulas.join(", ")],
+              ["Observação", edicao.observacao.trim()],
+            ]}
+          />
           {registro?.registradoSeduc && sujo ? (
             <AlertaCompacto
               variante="conflito"
@@ -397,7 +363,6 @@ export function DialogoFrequenciaParcial({
                     max={limite}
                     atual={hoje}
                     semDomingo
-                    mostrarSelo={false}
                     rotulo={dataCurta(edicao.de || dia)}
                     rotuloAcessivel="Data inicial da justificativa"
                     onValor={(de) =>
@@ -414,7 +379,6 @@ export function DialogoFrequenciaParcial({
                     max={limite}
                     atual={hoje}
                     semDomingo
-                    mostrarSelo={false}
                     rotulo={dataCurta(edicao.ate || dia)}
                     rotuloAcessivel="Data final da justificativa"
                     onValor={(ate) => onEdicao({ ...edicao, ate })}

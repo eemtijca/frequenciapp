@@ -1,27 +1,35 @@
-// Área clicável dos destinos de Gestão e Relatórios, com e sem selo.
+// Área clicável dos destinos do menu lateral, em cada tipo de opção.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ThemeProvider } from "@mui/material/styles";
 import { expect, it } from "vitest";
-import { OpcaoGaveta, VoltarGaveta } from "@/components/gestao/navegacao-gestao";
+import { OpcaoMenu } from "@/components/layout/menu-lateral";
 import { tema } from "@/theme/tema";
 
 const acao = () => {};
 
 it.each([
-  ["Gestão sem pendências", createElement(OpcaoGaveta, { rotulo: "Gestão", onEscolher: acao })],
+  ["destino", { rotulo: "Painel", icone: "dashboard", abre: { destino: { visao: "painel" } } }],
+  ["nível", { rotulo: "Gestão", icone: "settings", abre: { nivel: "gestao" } }],
   [
-    "Relatórios com contador",
-    createElement(OpcaoGaveta, { rotulo: "Relatórios", contador: 3, onEscolher: acao }),
+    "destino com rascunho",
+    {
+      rotulo: "Horários",
+      icone: "calendar_month",
+      pendente: true,
+      abre: { destino: { visao: "horarios" } },
+    },
   ],
-  [
-    "Configurações com indicador de rascunho",
-    createElement(OpcaoGaveta, { rotulo: "Configurações", pendente: true, onEscolher: acao }),
-  ],
-  ["Voltar", createElement(VoltarGaveta, { rotulo: "Voltar", onVoltar: acao })],
-] as const)("oferece 48 px no botão: %s", (_nome, controle) => {
-  const html = renderToStaticMarkup(createElement(ThemeProvider, { theme: tema }, controle));
-  const classe = html.match(/<button[^>]+class="[^"]*\b(css-[\w-]+)"/)?.[1];
+  ["nova aba", { rotulo: "FrequenciBI", icone: "trending_up", abre: { href: "/bi" } }],
+] as const)("oferece 48 px na opção de menu: %s", (_nome, opcao) => {
+  const html = renderToStaticMarkup(
+    createElement(
+      ThemeProvider,
+      { theme: tema },
+      createElement(OpcaoMenu, { opcao, onNivel: acao, onEscolher: acao }),
+    ),
+  );
+  const classe = html.match(/<(?:button|a)[^>]+class="[^"]*\b(css-[\w-]+)"/)?.[1];
   expect(classe).toBeDefined();
   const estilo = html.split(`.${classe}{`)[1]?.split("}")[0];
   expect(estilo).toMatch(/min-height:48px/);

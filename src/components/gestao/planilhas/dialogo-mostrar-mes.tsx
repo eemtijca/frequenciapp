@@ -253,7 +253,6 @@ export function DialogoMostrarMes({
         variante="contorno"
         disabled={disabled || ocupado}
         icone={<Simbolo nome="calendar_month" />}
-        sx={{ minWidth: 0, whiteSpace: "normal" }}
         onClick={() => void executar("abrir")}
       >
         Meses da frequência
@@ -268,7 +267,7 @@ export function DialogoMostrarMes({
         }}
         titulo="Meses da frequência"
         descricao="Escolha o mês e abra a turma no Google Planilhas."
-        tamanho="grande"
+        telaCheiaNoCelular
       >
         <Stack spacing={2}>
           {!catalogo && ocupado ? (
@@ -455,7 +454,12 @@ export function DialogoMostrarMes({
                                   }
                                 >
                                   <Stack spacing={1}>
-                                    <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
+                                    <Stack
+                                      direction="row"
+                                      spacing={1}
+                                      useFlexGap
+                                      sx={{ flexWrap: "wrap" }}
+                                    >
                                       {item.previa.complementos.amostras.map((celula) => (
                                         <Link
                                           key={`${celula.celula}:${celula.tipo}`}

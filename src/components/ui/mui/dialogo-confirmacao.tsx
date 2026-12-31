@@ -1,98 +1,52 @@
 "use client";
 
-// Confirmação modal com alertdialog, ação principal, cancelamento e bloqueio durante a operação.
-import { useId, type ReactNode } from "react";
-import DialogActions from "@mui/material/DialogActions";
-import DialogContent from "@mui/material/DialogContent";
-import DialogContentText from "@mui/material/DialogContentText";
-import DialogTitle from "@mui/material/DialogTitle";
-import { TOKENS_LAYOUT } from "@/theme/layout";
+// Confirmação: a janela do sistema com cancelar e confirmar, e o foco inicial em cancelar.
 import { Botao } from "./botao";
-import { SuperficieModal } from "./superficie-modal";
+import { Dialogo, type DialogoProps } from "./dialogo";
 
-interface DialogoConfirmacaoProps {
-  aberto: boolean;
-  titulo: string;
-  quebrarTitulo?: boolean;
-  descricao?: ReactNode;
+interface Props extends Pick<
+  DialogoProps,
+  "aberto" | "titulo" | "descricao" | "children" | "ocupado" | "onFechado" | "devolverFoco"
+> {
   onConfirmar: () => void;
   onCancelar: () => void;
-  aposFechar?: () => void;
   rotuloConfirmar?: string;
   rotuloCancelar?: string;
   destrutivo?: boolean;
-  operacaoEmAndamento?: boolean;
-  fecharNoVeu?: boolean;
-  devolverFoco?: boolean;
 }
 
 export function DialogoConfirmacao({
-  aberto,
-  titulo,
-  quebrarTitulo = false,
-  descricao,
   onConfirmar,
   onCancelar,
-  aposFechar,
   rotuloConfirmar = "Confirmar",
   rotuloCancelar = "Cancelar",
   destrutivo = false,
-  operacaoEmAndamento = false,
-  fecharNoVeu = false,
-  devolverFoco = true,
-}: DialogoConfirmacaoProps) {
-  const tituloId = useId();
-  const descricaoId = useId();
-  const padding = `${TOKENS_LAYOUT.dialogo.padding}px`;
-
+  ocupado = false,
+  ...janela
+}: Props) {
   return (
-    <SuperficieModal
-      aberto={aberto}
-      onFechar={() => {
-        if (!operacaoEmAndamento) onCancelar();
-      }}
-      onFechado={aposFechar}
-      devolverFoco={devolverFoco}
-      alerta
-      ocupado={operacaoEmAndamento}
-      fecharNoVeu={fecharNoVeu}
-      rotuloId={tituloId}
-      descricaoId={descricao ? descricaoId : undefined}
-      focoInicial={(dialogo) =>
-        dialogo.querySelector<HTMLElement>("[data-cancelar]:not(:disabled)")
+    <Dialogo
+      {...janela}
+      papel="alertdialog"
+      semFechar
+      fecharNoVeu={false}
+      ocupado={ocupado}
+      onFechar={onCancelar}
+      acoes={
+        <>
+          <Botao data-autofocus variante="suave" disabled={ocupado} onClick={onCancelar}>
+            {rotuloCancelar}
+          </Botao>
+          <Botao
+            variante={destrutivo ? "destrutivo" : "principal"}
+            disabled={ocupado}
+            aria-busy={ocupado}
+            onClick={onConfirmar}
+          >
+            {rotuloConfirmar}
+          </Botao>
+        </>
       }
-    >
-      <DialogTitle
-        id={tituloId}
-        sx={{ padding, paddingBottom: 0, ...(quebrarTitulo && { overflowWrap: "anywhere" }) }}
-      >
-        {titulo}
-      </DialogTitle>
-      <DialogContent sx={{ padding }}>
-        {descricao ? (
-          <DialogContentText id={descricaoId} component="div">
-            {descricao}
-          </DialogContentText>
-        ) : null}
-      </DialogContent>
-      <DialogActions sx={{ padding, paddingTop: 0 }}>
-        <Botao
-          data-cancelar=""
-          variante="contorno"
-          onClick={onCancelar}
-          disabled={operacaoEmAndamento}
-        >
-          {rotuloCancelar}
-        </Botao>
-        <Botao
-          variante={destrutivo ? "destrutivo" : "principal"}
-          onClick={onConfirmar}
-          disabled={operacaoEmAndamento}
-          aria-busy={operacaoEmAndamento}
-        >
-          {rotuloConfirmar}
-        </Botao>
-      </DialogActions>
-    </SuperficieModal>
+    />
   );
 }

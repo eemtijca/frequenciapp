@@ -33,11 +33,9 @@ import { corpoAlteracao, pedir } from "@/lib/api-cliente";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { useAcaoUnicaComChave } from "@/lib/use-acao-unica";
 import { useAtualizacaoTela } from "@/components/atualizacao/contexto-atualizacao";
-import { AtualizadoDaVisao } from "@/components/ui/mui/atualizado-em";
 import { BarraBusca } from "@/components/ui/mui/barra-busca";
 import { ESTILO_ALVO_TOQUE } from "@/components/ui/mui/alvo-toque";
 import { Botao } from "@/components/ui/mui/botao";
-import { ESTILO_TEXTO_OCULTO } from "@/components/ui/mui/texto-de-carregamento";
 import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
 import { Selo } from "@/components/ui/mui/selo";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
@@ -52,12 +50,12 @@ import { ListaAlunosDaProva } from "@/components/provas/lista-alunos-prova";
 import { VistaRota } from "@/components/provas/vista-rota";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { Simbolo } from "../ui/mui/simbolo";
+import { somenteLeitor } from "@/theme/sistema";
 
 interface Props {
   alunos: Aluno[];
   turmas: Turma[];
   diaCorrente: string;
-  fuso: string;
   /** operar edita a prova; acompanhar usa a rota; consultar só lê. */
   modo?: "operar" | "consultar" | "acompanhar";
 }
@@ -104,7 +102,7 @@ function ResumoDaProva({
   );
 }
 
-export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = "operar" }: Props) {
+export default function VistaProvas({ alunos, turmas, diaCorrente, modo = "operar" }: Props) {
   const gerir = modo === "operar";
   const gravar = modo !== "consultar";
   const { avisarErro, avisarSucesso } = useAvisosDaSessao();
@@ -437,7 +435,7 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
         rotuloConfirmar="Remover prova"
         rotuloCancelar="Cancelar"
         destrutivo
-        operacaoEmAndamento={removendo}
+        ocupado={removendo}
         onCancelar={() => {
           if (!removendo) setDialogo(null);
         }}
@@ -459,7 +457,7 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
           variante="texto"
           icone={<Simbolo nome="arrow_back" />}
           onClick={voltarParaLista}
-          sx={{ alignSelf: "flex-start", minHeight: TOKENS_LAYOUT.alvoToque }}
+          sx={{ alignSelf: "flex-start" }}
         >
           Todas as provas
         </Botao>
@@ -467,6 +465,7 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
           <>
             <CabecalhoPagina
               compacto
+              nivel={modo === "acompanhar" ? 1 : 2}
               titulo={prova.nome}
               descricao={`${rotuloDoDia(prova.dia)}${prova.local ? ` · ${prova.local}` : ""}`}
               acoes={
@@ -476,7 +475,6 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
                       variante="contorno"
                       icone={<Simbolo nome="edit" />}
                       onClick={() => abrirDialogo("editar")}
-                      sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
                     >
                       Editar
                     </Botao>
@@ -484,7 +482,7 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
                       variante="contorno"
                       icone={<Simbolo nome="delete" />}
                       onClick={() => abrirDialogo("remover")}
-                      sx={{ minHeight: TOKENS_LAYOUT.alvoToque, color: "falta.texto" }}
+                      sx={{ color: "falta.texto" }}
                     >
                       Remover
                     </Botao>
@@ -511,7 +509,7 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
                   sx={ESTILO_ALVO_TOQUE}
                 >
                   Abrir no OpenStreetMap
-                  <Box component="span" sx={ESTILO_TEXTO_OCULTO}>
+                  <Box component="span" sx={somenteLeitor}>
                     {" "}
                     (abre em nova aba)
                   </Box>
@@ -520,20 +518,10 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
             ) : null}
             <ResumoDaProva prova={prova} completo />
             <Stack role="group" aria-label="Painel da prova" direction="row" spacing={1} useFlexGap>
-              <Botao
-                variante={painel === "frequencia" ? "principal" : "contorno"}
-                aria-pressed={painel === "frequencia"}
-                onClick={() => setPainel("frequencia")}
-                sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
-              >
+              <Botao aria-pressed={painel === "frequencia"} onClick={() => setPainel("frequencia")}>
                 Frequência
               </Botao>
-              <Botao
-                variante={painel === "rota" ? "principal" : "contorno"}
-                aria-pressed={painel === "rota"}
-                onClick={() => setPainel("rota")}
-                sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
-              >
+              <Botao aria-pressed={painel === "rota"} onClick={() => setPainel("rota")}>
                 Rota
               </Botao>
             </Stack>
@@ -556,7 +544,6 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
                     variante="principal"
                     icone={<Simbolo nome="group_add" />}
                     onClick={() => abrirDialogo("alunos")}
-                    sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
                   >
                     {prova.total === 0 ? "Adicionar alunos" : "Alterar alunos"}
                   </Botao>
@@ -566,7 +553,6 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
                     variante="contorno"
                     disabled={chaveAtiva !== null}
                     onClick={() => void marcarPendentesComoPresentes()}
-                    sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
                   >
                     Marcar sem registro como presentes
                   </Botao>
@@ -577,7 +563,6 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
                     icone={<Simbolo nome="content_paste" />}
                     disabled={chaveAtiva !== null}
                     onClick={() => abrirDialogo("colar")}
-                    sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
                   >
                     Colar locais
                   </Botao>
@@ -588,7 +573,6 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
                     icone={<Simbolo nome="location_on" />}
                     disabled={chaveAtiva !== null}
                     onClick={() => abrirDialogo("locais")}
-                    sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
                   >
                     {selecionados.length === 1
                       ? "Definir local do selecionado"
@@ -697,26 +681,17 @@ export default function VistaProvas({ alunos, turmas, diaCorrente, fuso, modo = 
       aria-label="Lista de provas"
       sx={{ display: "flex", flexDirection: "column", gap: 2, pb: 3, minWidth: 0 }}
     >
-      <CabecalhoPagina
-        compacto
-        titulo="Provas"
-        descricao="Frequência em provas como Enem e vestibulares."
-        acoes={
-          <>
-            <AtualizadoDaVisao fuso={fuso} sx={{ whiteSpace: "normal" }} />
-            {gerir ? (
-              <Botao
-                variante="principal"
-                icone={<Simbolo nome="add" />}
-                onClick={() => abrirDialogo("nova")}
-                sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
-              >
-                Nova prova
-              </Botao>
-            ) : null}
-          </>
-        }
-      />
+      {modo === "acompanhar" ? <CabecalhoPagina compacto titulo="Provas" /> : null}
+      {gerir ? (
+        <Botao
+          variante="principal"
+          icone={<Simbolo nome="add" />}
+          onClick={() => abrirDialogo("nova")}
+          sx={{ alignSelf: { sm: "flex-end" } }}
+        >
+          Nova prova
+        </Botao>
+      ) : null}
       {erroLeitura ? (
         <AlertaCompacto variante="erro_interno" titulo={erroLeitura} tamanho="linha" />
       ) : null}

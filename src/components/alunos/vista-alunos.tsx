@@ -7,14 +7,12 @@ import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
-import { TOKENS_LAYOUT } from "@/theme/layout";
 import Typography from "@mui/material/Typography";
 import type { Aluno, Turma } from "@/domain/frequencia";
 import { normalizar } from "@/domain/frequencia";
+import { compararNaChamada } from "@/domain/ordenacao-alunos";
 import { BarraBusca } from "@/components/ui/mui/barra-busca";
-import { AtualizadoDaVisao } from "@/components/ui/mui/atualizado-em";
 import { Botao } from "@/components/ui/mui/botao";
-import { CabecalhoPagina } from "@/components/layout/cabecalho-pagina";
 import { EstadoVazio } from "@/components/layout/estado-vazio";
 import { Selo } from "@/components/ui/mui/selo";
 import { useAtualizacaoTela } from "@/components/atualizacao/contexto-atualizacao";
@@ -23,7 +21,6 @@ import { Simbolo } from "../ui/mui/simbolo";
 interface Props {
   alunos: Aluno[];
   turmas: Turma[];
-  fuso: string;
   onAtualizar: () => Promise<void>;
 }
 
@@ -115,7 +112,7 @@ const GrupoAlunos = memo(function GrupoAlunos({ turma, lista, agrupamento, rotul
   );
 });
 
-export default function VistaAlunos({ alunos, turmas, fuso, onAtualizar }: Props) {
+export default function VistaAlunos({ alunos, turmas, onAtualizar }: Props) {
   const [agrupamento, setAgrupamento] = useState<Agrupamento>("atual");
   const [busca, setBusca] = useState("");
   const buscaAplicada = useDeferredValue(busca);
@@ -145,9 +142,7 @@ export default function VistaAlunos({ alunos, turmas, fuso, onAtualizar }: Props
         const lista = item.alunos
           .slice()
           .sort((a, b) =>
-            porTurma
-              ? a.ordem - b.ordem || a.nome.localeCompare(b.nome, "pt-BR")
-              : a.nome.localeCompare(b.nome, "pt-BR"),
+            porTurma ? compararNaChamada(a, b) : a.nome.localeCompare(b.nome, "pt-BR"),
           );
         return [id, item.turma, lista] as const;
       });
@@ -181,12 +176,9 @@ export default function VistaAlunos({ alunos, turmas, fuso, onAtualizar }: Props
       aria-busy={busca !== buscaAplicada}
       sx={{ display: "flex", flexDirection: "column", gap: 2, pb: 3, minWidth: 0 }}
     >
-      <CabecalhoPagina
-        compacto
-        titulo="Alunos"
-        descricao={`${alunos.length} no total · ${ativos} ativos`}
-        acoes={<AtualizadoDaVisao fuso={fuso} sx={{ whiteSpace: "normal" }} />}
-      />
+      <Typography variant="body2">
+        {alunos.length} no total · {ativos} ativos
+      </Typography>
 
       <Typography variant="caption" sx={{ color: "text.secondary" }}>
         Cadastros, transferências e desligamentos são feitos pelo administrador em Gestão.
@@ -208,11 +200,6 @@ export default function VistaAlunos({ alunos, turmas, fuso, onAtualizar }: Props
               variante="contorno"
               aria-pressed={selecionado}
               onClick={() => setAgrupamento(opcao.valor)}
-              sx={{
-                minHeight: TOKENS_LAYOUT.alvoToque,
-                bgcolor: selecionado ? "action.selected" : "transparent",
-                borderColor: selecionado ? "primary.main" : "divider",
-              }}
             >
               {opcao.rotulo}
             </Botao>

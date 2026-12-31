@@ -16,7 +16,6 @@ import {
 import { createPortal } from "react-dom";
 import Alert, { alertClasses } from "@mui/material/Alert";
 import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
 import Typography from "@mui/material/Typography";
 import "react-toastify/dist/ReactToastify.css";
@@ -27,6 +26,7 @@ import { TOKENS_LAYOUT } from "@/theme/layout";
 import { useAnimacoesDaInterface } from "@/theme/animacoes-da-interface";
 import { movimento } from "@/theme/sistema";
 import { publicarAltura } from "@/lib/publicar-altura";
+import { Botao } from "./botao";
 import { Simbolo } from "./simbolo";
 
 export type SeveridadeAviso = "success" | "info" | "error";
@@ -253,19 +253,13 @@ export function AvisoFlutuante({
     >
       <Box sx={{ gridArea: "1 / 2", overflowWrap: "anywhere" }}>{children}</Box>
       {acao && (
-        <Button
-          color="inherit"
-          size="small"
+        <Botao
+          variante="texto"
           onClick={acao.executar}
-          sx={{
-            gridArea: "2 / 2 / 3 / 4",
-            justifySelf: "start",
-            minWidth: TOKENS_LAYOUT.alvoToque,
-            minHeight: TOKENS_LAYOUT.alvoToque,
-          }}
+          sx={{ gridArea: "2 / 2 / 3 / 4", justifySelf: "start", color: "inherit" }}
         >
           {acao.rotulo}
-        </Button>
+        </Botao>
       )}
     </Alert>
   );
@@ -340,25 +334,16 @@ function ConteudoAviso({
         )}
       </Box>
       {tentarDeNovo && (
-        <Button
-          variant="text"
-          size="small"
+        <Botao
+          variante="texto"
           onClick={() => {
             tentarDeNovo();
             fechar();
           }}
-          sx={{
-            gridArea: "2 / 2",
-            justifySelf: "start",
-            mt: 0.5,
-            ml: -1,
-            px: 1,
-            minHeight: TOKENS_LAYOUT.alvoToque,
-            color: "primary.main",
-          }}
+          sx={{ gridArea: "2 / 2", justifySelf: "start", mt: 0.5 }}
         >
           Tentar novamente
-        </Button>
+        </Botao>
       )}
       {fecharProprio && (
         <IconButton

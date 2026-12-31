@@ -36,6 +36,7 @@ import {
 import { useResumoSemanal } from "@/components/resumo-semanal/use-resumo-semanal";
 import { GraficoRosca } from "@/components/graficos/graficos-sob-demanda";
 import { Simbolo, iconeSimbolo } from "../ui/mui/simbolo";
+import { somenteLeitor } from "@/theme/sistema";
 
 interface Props {
   turma: Turma | null;
@@ -59,18 +60,6 @@ interface DadosParciais {
 
 const LIMITE_ALUNOS = 5;
 
-const VISUALMENTE_OCULTO = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0, 0, 0, 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;
-
 function RankingParcial({ resumo }: { resumo: ResumoSemanaParcial }) {
   const [completa, setCompleta] = useState(false);
   if (resumo.alunos.length === 0) return <ResumoVazio texto="Nenhum ajuste nesta semana." />;
@@ -78,7 +67,7 @@ function RankingParcial({ resumo }: { resumo: ResumoSemanaParcial }) {
   return (
     <Stack spacing={1.5}>
       <Table size="small" sx={{ tableLayout: "fixed" }}>
-        <Typography component="caption" sx={VISUALMENTE_OCULTO}>
+        <Typography component="caption" sx={somenteLeitor}>
           Alunos com ajustes na Chamada Parcial
         </Typography>
         <TableHead>
@@ -145,7 +134,7 @@ function RankingParcial({ resumo }: { resumo: ResumoSemanaParcial }) {
           tamanho="pequeno"
           aria-expanded={completa}
           onClick={() => setCompleta((valor) => !valor)}
-          sx={{ alignSelf: "flex-start", px: 0 }}
+          sx={{ alignSelf: "flex-start" }}
         >
           {completa ? "Mostrar menos" : "Ver a lista completa"}
         </Botao>
@@ -270,7 +259,7 @@ export function VistaResumoParcial({
         descricao="Registros efetivos da Chamada Parcial da turma selecionada."
       />
       <CorpoResumo>
-        <Typography component="p" role="status" aria-live="polite" sx={VISUALMENTE_OCULTO}>
+        <Typography component="p" role="status" aria-live="polite" sx={somenteLeitor}>
           {!carga.dados && !carga.erro ? "Carregando resumo da semana..." : carga.anuncio}
         </Typography>
         {carga.erro && carga.dados ? (
@@ -320,7 +309,6 @@ export function VistaResumoParcial({
               <Selo
                 component="span"
                 tom={resumo.totais.pendentes === 0 ? "sucesso" : "atencao"}
-                tamanho="pequeno"
                 rotulo={
                   <Box
                     component="span"

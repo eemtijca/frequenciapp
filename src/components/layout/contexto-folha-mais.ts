@@ -22,8 +22,14 @@ import {
   type Feriado,
   type PeriodoLetivo,
 } from "@/domain/calendario-letivo";
-import { alunoDesistenteNoDia, type Aluno, type Frequencia, type Turma } from "@/domain/frequencia";
-import { coberturaDoDia } from "@/domain/relatorios";
+import {
+  alunoDesistenteNoDia,
+  horaNoFuso,
+  type Aluno,
+  type Frequencia,
+  type Turma,
+} from "@/domain/frequencia";
+import { coberturaDoDia, proximaTurmaPendente } from "@/domain/relatorios";
 import {
   ehPapelDaEquipe,
   ehSomenteConsulta,
@@ -31,6 +37,7 @@ import {
   temCapacidade,
   type Identidade,
 } from "@/domain/usuarios";
+import { comMaiuscula } from "@/domain/texto";
 
 export type DestinoFolhaMais =
   | { visao: Visao }
@@ -135,18 +142,12 @@ function rotuloDaData(dia: string): string {
     day: "numeric",
     month: "long",
   }).format(data);
-  return bruto.charAt(0).toUpperCase() + bruto.slice(1);
+  return comMaiuscula(bruto);
 }
 
 function rotuloDeAtualizacao(carregadoEm: string, fuso: string): string {
-  const instante = new Date(carregadoEm);
-  if (Number.isNaN(instante.getTime())) return "";
-  const hora = new Intl.DateTimeFormat("pt-BR", {
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: fuso,
-  }).format(instante);
-  return `Atualizado às ${hora}`;
+  const hora = horaNoFuso(carregadoEm, fuso);
+  return hora && `Atualizado às ${hora}`;
 }
 
 export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): ContextoFolhaMais {
@@ -334,7 +335,7 @@ export function construirContextoFolhaMais(entrada: EntradaContextoFolhaMais): C
       entrada.alunos.filter((aluno) => !alunoDesistenteNoDia(aluno, dia)),
       entrada.frequencias.filter((frequencia) => frequencia.dia === dia),
     );
-    const [faltante] = cobertura.turmasPendentes;
+    const faltante = proximaTurmaPendente(cobertura);
     if (faltante) {
       const total = cobertura.turmas.length;
       const feitas = total - cobertura.turmasPendentes.length;

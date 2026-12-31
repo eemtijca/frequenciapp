@@ -43,9 +43,7 @@ test("revela Dados ao entrar e Escola ao voltar, sem rolar o documento", async (
   expect(await posicaoDoDocumento()).toEqual(antes);
 });
 
-test("desabilita Salvar enquanto Planilhas torna o conteúdo inerte e retoma a revisão", async ({
-  page,
-}) => {
+test("tira Salvar do alcance enquanto Planilhas carrega e retoma a revisão", async ({ page }) => {
   const liberarLeitura = Promise.withResolvers<void>();
   await page.route("**/api/planilha", async (rota) => {
     await liberarLeitura.promise;
@@ -60,7 +58,7 @@ test("desabilita Salvar enquanto Planilhas torna o conteúdo inerte e retoma a r
     await abrirGestao(page);
     await selecionarCategoriaConfiguracoes(page, "Escola", "Geral");
     const salvar = acaoSalvarConfiguracoes(page);
-    await expect(salvar).toBeDisabled();
+    await expect(salvar).toHaveCount(0);
     await page.getByRole("switch", { name: "Saídas e Entradas", exact: true }).tap();
     await expect(salvar).toBeEnabled();
 
@@ -68,8 +66,9 @@ test("desabilita Salvar enquanto Planilhas torna o conteúdo inerte e retoma a r
     await menu.getByRole("button", { name: "Configurações: Planilhas", exact: true }).tap();
     await expect(menuMovel(page)).toBeHidden();
     const painel = page.locator('[data-pager="principal"]');
+    // A barra faz parte do conteúdo: inerte, ela sai do alcance do toque e do leitor de tela.
     await expect(painel).toHaveAttribute("inert", "");
-    await expect(salvar).toBeDisabled();
+    await expect(salvar).toHaveCount(0);
 
     liberarLeitura.resolve();
     await expect(painel).not.toHaveAttribute("inert", "");

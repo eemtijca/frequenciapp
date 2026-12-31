@@ -107,10 +107,9 @@ export default function DialogoRestaurarOrigens({
     <>
       <Botao
         variante="contorno"
-        icone={<Simbolo nome="undo" tamanho={18} />}
+        icone={<Simbolo nome="undo" />}
         disabled={series.length === 0 || executando}
         title={series.length === 0 ? "Todos os alunos já estão nas turmas de origem." : undefined}
-        sx={{ whiteSpace: "nowrap" }}
         onClick={() => setAberto(true)}
       >
         Restaurar origens
@@ -123,14 +122,14 @@ export default function DialogoRestaurarOrigens({
         titulo="Restaurar as turmas de origem?"
         papel="alertdialog"
         descricao="Os alunos remanejados dentro da série, ativos e inativos, voltam para a turma de origem. Quem mudou de série não é alterado."
-        tamanho="grande"
+        telaCheiaNoCelular
         acoes={
           <>
-            <Botao variante="texto" disabled={executando} onClick={() => setAberto(false)}>
+            <Botao variante="suave" disabled={executando} onClick={() => setAberto(false)}>
               Cancelar
             </Botao>
             <Botao
-              variante="secundario"
+              variante="principal"
               carregando={executando}
               disabled={!serie}
               onClick={() => void executar()}

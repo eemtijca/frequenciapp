@@ -57,7 +57,7 @@ export function DialogoOrdenarTurmas({
         titulo="Reorganizar todas as turmas?"
         descricao="Ordena os alunos ativos pelo nome e renumera a chamada de cada turma a partir de 1. Os inativos ficam depois dos ativos. Vínculos e registros de frequência são preservados. As planilhas já existentes mantêm a ordem das linhas."
         rotuloConfirmar="Reorganizar todas"
-        operacaoEmAndamento={executando}
+        ocupado={executando}
         onConfirmar={() => void executar()}
         onCancelar={() => setAberto(false)}
       />

@@ -165,7 +165,7 @@ export default function SecaoBeneficiosFrequencia({
         >
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
             <Botao
-              variante="primario"
+              variante="contorno"
               type="button"
               icone={<Simbolo nome="add" />}
               onClick={() => abrirFormulario(null)}
@@ -297,11 +297,35 @@ export default function SecaoBeneficiosFrequencia({
         onFechar={() => setFormulario(null)}
         titulo={formulario?.id ? "Editar benefício" : "Novo benefício"}
         descricao="Defina o mínimo de frequência e as faltas consideradas."
-        tamanho="medio"
+        acoes={
+          <>
+            <Botao
+              variante="suave"
+              icone={<Simbolo nome="close" />}
+              onClick={() => setFormulario(null)}
+            >
+              Cancelar
+            </Botao>
+            <Botao
+              type="submit"
+              form="form-beneficio"
+              variante="principal"
+              icone={<Simbolo nome="check" />}
+              disabled={
+                !formulario ||
+                formulario.nome.trim().length < 2 ||
+                formulario.percentual.trim() === ""
+              }
+            >
+              Aplicar ao rascunho
+            </Botao>
+          </>
+        }
       >
         {formulario ? (
           <Box
             component="form"
+            id="form-beneficio"
             noValidate
             onSubmit={(evento) => {
               evento.preventDefault();
@@ -362,28 +386,6 @@ export default function SecaoBeneficiosFrequencia({
                 tamanho="linha"
               />
             ) : null}
-            <Stack
-              direction="row"
-              spacing={2}
-              sx={{ justifyContent: "flex-end", flexWrap: "wrap" }}
-            >
-              <Botao
-                type="button"
-                variante="contorno"
-                icone={<Simbolo nome="close" />}
-                onClick={() => setFormulario(null)}
-              >
-                Cancelar
-              </Botao>
-              <Botao
-                type="submit"
-                variante="secundario"
-                icone={<Simbolo nome="check" />}
-                disabled={formulario.nome.trim().length < 2 || formulario.percentual.trim() === ""}
-              >
-                Aplicar ao rascunho
-              </Botao>
-            </Stack>
           </Box>
         ) : null}
       </Dialogo>

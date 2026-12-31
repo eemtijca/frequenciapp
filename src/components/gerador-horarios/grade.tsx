@@ -129,8 +129,7 @@ export function Grade({ plano, turmas, onEditar, onCargas }: Props) {
             <Botao
               key={dia.valor}
               tamanho="pequeno"
-              variante={dia === selecionado ? "principal" : "contorno"}
-              sx={{ minWidth: 0, px: 0 }}
+              sx={{ px: 0 }}
               onClick={() => setDiaEscolhido(dia.valor)}
               aria-pressed={dia === selecionado}
             >

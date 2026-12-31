@@ -11,6 +11,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { medirAreaToque } from "../../apoio/area-toque";
 import { conferirRegistrosEmpilhados } from "../../apoio/linhas-cadastros";
 
 const requireVitest = createRequire(import.meta.url);
@@ -633,9 +634,11 @@ it("5C: a 320 px o vínculo e a situação ficam legíveis antes das ações", a
       }),
     ).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    const toque = await medirAreaToque(gatilho);
+    expect(toque.width).toBeGreaterThanOrEqual(48);
+    expect(toque.height).toBeGreaterThanOrEqual(48);
+    expect(toque.recebeToque).toBe(true);
     const caixa = await gatilho.boundingBox();
-    expect(caixa?.width).toBeGreaterThanOrEqual(48);
-    expect(caixa?.height).toBeGreaterThanOrEqual(48);
     expect(caixa && caixa.x >= 0 && caixa.x + caixa.width <= 320).toBe(true);
     await gatilho.focus();
     await page.keyboard.press("Enter");

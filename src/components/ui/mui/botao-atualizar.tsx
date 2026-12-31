@@ -5,7 +5,8 @@ import Box from "@mui/material/Box";
 import Tooltip from "@mui/material/Tooltip";
 import type { SxProps, Theme } from "@mui/material/styles";
 import { useContextoAtualizacao } from "@/components/atualizacao/contexto-atualizacao";
-import { BotaoIcone, type TamanhoBotao, type VarianteBotao } from "./botao";
+import { rotuloDaLeitura } from "@/lib/rotulo-leitura";
+import { BotaoIcone, type VarianteBotao } from "./botao";
 import { Simbolo } from "./simbolo";
 
 export interface BotaoAtualizarProps {
@@ -13,8 +14,9 @@ export interface BotaoAtualizarProps {
   ocupado?: boolean;
   disponivel?: boolean;
   rotulo?: string;
+  /** Com o fuso da escola, a ajuda informa a hora da última leitura da visão ativa. */
+  fuso?: string;
   variante?: VarianteBotao;
-  tamanho?: TamanhoBotao;
   sx?: SxProps<Theme>;
 }
 
@@ -24,8 +26,8 @@ export function BotaoAtualizar({
   ocupado,
   disponivel,
   rotulo = "Atualizar tela",
+  fuso,
   variante = "contorno",
-  tamanho = "medio",
   sx,
 }: BotaoAtualizarProps) {
   const contexto = useContextoAtualizacao();
@@ -34,18 +36,19 @@ export function BotaoAtualizar({
   const ativo = disponivel ?? (onAtualizar !== undefined || contexto?.disponivel === true);
   const ajuda = carregando
     ? "Atualizando os dados da tela"
-    : ativo
-      ? rotulo
-      : "Atualização indisponível nesta tela";
+    : !ativo
+      ? "Atualização indisponível nesta tela"
+      : fuso
+        ? `${rotulo}. ${rotuloDaLeitura(contexto?.atualizadoEm, fuso)}`
+        : rotulo;
 
   return (
     <Tooltip title={ajuda} describeChild>
       <Box component="span" sx={{ display: "inline-flex", flexShrink: 0 }}>
         <BotaoIcone
           rotulo={rotulo}
-          icone={<Simbolo nome="refresh" tamanho={18} peso={600} />}
+          icone={<Simbolo nome="refresh" />}
           variante={variante}
-          tamanho={tamanho}
           carregando={carregando}
           disabled={!ativo || carregando}
           onClick={() => void executar?.()}

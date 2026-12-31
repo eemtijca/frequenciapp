@@ -3,7 +3,6 @@
 // Aba de equipe: contas da coordenação, da secretaria e da administração, com
 // papel, senha e situação. Sem atribuições de turma.
 import { useEffect, useMemo, useState } from "react";
-import CircularProgress from "@mui/material/CircularProgress";
 import Stack from "@mui/material/Stack";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
@@ -28,8 +27,7 @@ import { useAvisosDaSessao } from "@/lib/avisos";
 import { estadoDeErro } from "@/lib/estado-http";
 import { useAcaoUnica, useAcoesPorChave } from "@/lib/use-acao-unica";
 import { pedir, corpoJson, corpoAlteracao, ErroApi } from "@/lib/api-cliente";
-import { TOKENS_LAYOUT } from "@/theme/layout";
-import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
+import { EsperaDoConteudo } from "@/components/ui/mui/texto-de-carregamento";
 import { TabelaCadastrosAdministrativos } from "./tabela-cadastros-administrativos";
 import { Simbolo } from "../../ui/mui/simbolo";
 
@@ -47,11 +45,6 @@ interface Formulario {
 }
 
 const VAZIO: Formulario = { nome: "", email: "", senha: "", papel: "COORDENACAO" };
-
-const ALVO_ACAO = {
-  width: TOKENS_LAYOUT.alvoToque,
-  height: TOKENS_LAYOUT.alvoToque,
-} as const;
 
 export default function AbaEquipe({ usuarioId, onMudanca, atualizacao = 0 }: Props) {
   const { avisarErro, avisarSucesso } = useAvisosDaSessao();
@@ -202,19 +195,7 @@ export default function AbaEquipe({ usuarioId, onMudanca, atualizacao = 0 }: Pro
       </Stack>
 
       {carregando && usuarios === null ? (
-        <Stack
-          direction="row"
-          spacing={1}
-          sx={{
-            alignItems: "center",
-            justifyContent: "center",
-            minHeight: 128,
-            color: "text.secondary",
-          }}
-        >
-          <CircularProgress size={20} aria-hidden="true" />
-          <TextoDeCarregamento>Carregando contas...</TextoDeCarregamento>
-        </Stack>
+        <EsperaDoConteudo texto="Carregando contas..." />
       ) : (usuarios ?? []).length === 0 ? (
         <EstadoVazio
           icone={<Simbolo nome="person_add" />}
@@ -285,9 +266,8 @@ export default function AbaEquipe({ usuarioId, onMudanca, atualizacao = 0 }: Pro
                         {propria ? (
                           <BotaoIcone
                             rotulo={`Editar conta de ${usuario.nome}`}
-                            icone={<Simbolo nome="edit" tamanho={18} />}
+                            icone={<Simbolo nome="edit" />}
                             variante="texto"
-                            sx={ALVO_ACAO}
                             onClick={() => abrirEdicao(usuario)}
                           />
                         ) : (
@@ -334,14 +314,13 @@ export default function AbaEquipe({ usuarioId, onMudanca, atualizacao = 0 }: Pro
         aberto={dialogoAberto}
         onFechar={() => setDialogoAberto(false)}
         titulo={emEdicao ? `Editar ${emEdicao.nome}` : "Nova conta"}
-        quebrarTitulo
-        tamanho="grande"
+        telaCheiaNoCelular
         acoes={
           <>
-            <Botao variante="texto" onClick={() => setDialogoAberto(false)}>
+            <Botao variante="suave" onClick={() => setDialogoAberto(false)}>
               Cancelar
             </Botao>
-            <Botao variante="secundario" carregando={enviando} onClick={() => void submeter()}>
+            <Botao variante="principal" carregando={enviando} onClick={() => void submeter()}>
               {emEdicao ? "Salvar" : "Criar"}
             </Botao>
           </>
@@ -437,11 +416,10 @@ export default function AbaEquipe({ usuarioId, onMudanca, atualizacao = 0 }: Pro
       <DialogoConfirmacao
         aberto={excluirAlvo !== null}
         titulo={`Excluir a conta de ${excluirAlvo?.nome ?? ""}?`}
-        quebrarTitulo
         descricao="A exclusão remove o acesso. As frequências da escola são preservadas, sem a autoria desta conta."
         rotuloConfirmar="Excluir"
         destrutivo
-        operacaoEmAndamento={excluirAlvo !== null && chaveAtiva === excluirAlvo.id}
+        ocupado={excluirAlvo !== null && chaveAtiva === excluirAlvo.id}
         onConfirmar={() => {
           const alvo = excluirAlvo;
           setExcluirAlvo(null);

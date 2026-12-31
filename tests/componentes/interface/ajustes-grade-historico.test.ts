@@ -9,6 +9,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { medirAreaToque } from "../../apoio/area-toque";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 import { frequencias } from "./ajustes-grade-historico-dados";
 import { carregarFontesDaInterface } from "./fontes-horarios-grade";
@@ -395,13 +396,18 @@ for (const tema of ["light", "dark"] as const) {
             sombra: grupo.boxShadow,
             fundo: grupo.backgroundColor,
             contorno: botao.borderTopWidth,
-            altura: area.height,
             quebra: ultimo.getBoundingClientRect().top > area.top,
             excessoPagina: document.documentElement.scrollWidth - window.innerWidth,
             amostra: [Math.round(margem.right - 10), Math.round(margem.bottom + 3)],
           };
         });
         await captura(pagina, `historico-${largura}-${tema}`, medidas);
+        for (const opcao of [todas, primeira, segunda]) {
+          const toque = await medirAreaToque(opcao);
+          expect(toque.height).toBeGreaterThanOrEqual(48);
+          expect(toque.width).toBeGreaterThanOrEqual(48);
+          expect(toque.recebeToque).toBe(true);
+        }
         await segunda.click();
         await esperar(segunda).toHaveAttribute("aria-checked", "true");
         await esperar(pagina.getByRole("listitem")).toHaveCount(1);
@@ -415,7 +421,6 @@ for (const tema of ["light", "dark"] as const) {
           excessoPagina: 0,
           quebra: largura === 390,
         });
-        expect(medidas.altura).toBeGreaterThanOrEqual(48);
         expect(medidas.sombra, "faixa pintada atrás das séries").toBe("none");
       });
     });

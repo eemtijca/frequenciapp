@@ -85,7 +85,7 @@ export function MenuAcoesLinha({
           emProcessamento ? (
             <CircularProgress size={16} color="inherit" aria-hidden="true" />
           ) : (
-            <Simbolo nome="more_vert" tamanho={20} />
+            <Simbolo nome="more_vert" />
           )
         }
         aria-busy={emProcessamento || undefined}
@@ -94,7 +94,6 @@ export function MenuAcoesLinha({
         aria-haspopup="menu"
         aria-expanded={aberto}
         aria-controls={aberto ? idMenu : undefined}
-        sx={{ width: TOKENS_LAYOUT.alvoToque, height: TOKENS_LAYOUT.alvoToque }}
         onClick={() => {
           if (estado === "fechado") abrirMenu();
         }}

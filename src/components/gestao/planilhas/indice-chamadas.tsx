@@ -9,10 +9,10 @@ import Typography from "@mui/material/Typography";
 import { corpoJson, pedir } from "@/lib/api-cliente";
 import { mensagemAmigavel } from "@/lib/avisos";
 import { useAcaoUnica } from "@/lib/use-acao-unica";
+import { ESTILO_ALVO_TOQUE } from "@/components/ui/mui/alvo-toque";
 import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
 import { CampoTexto } from "@/components/ui/mui/text-field";
-import { TOKENS_LAYOUT } from "@/theme/layout";
 import { Simbolo } from "../../ui/mui/simbolo";
 
 interface EstadoIndice {
@@ -88,14 +88,14 @@ export function IndiceChamadas({ disabled }: { disabled?: boolean }) {
       <Typography variant="caption" sx={{ color: "text.secondary" }}>
         Google Docs com links por mês e turma.
       </Typography>
-      <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", alignItems: "center" }}>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>
         {estado?.url ? (
           <Link
             href={estado.url}
             target="_blank"
             rel="noopener noreferrer"
             underline="hover"
-            sx={{ display: "inline-flex", alignItems: "center", gap: 1, minHeight: 48 }}
+            sx={{ display: "inline-flex", alignItems: "center", gap: 1, ...ESTILO_ALVO_TOQUE }}
           >
             <Simbolo nome="open_in_new" tamanho={18} />
             Abrir índice
@@ -128,7 +128,7 @@ export function IndiceChamadas({ disabled }: { disabled?: boolean }) {
               </Typography>
               <Botao
                 type="button"
-                variante="secundario"
+                variante="principal"
                 disabled={ocupado}
                 onClick={() => void executar()}
                 sx={{ alignSelf: "flex-start" }}
@@ -173,7 +173,7 @@ export function IndiceChamadas({ disabled }: { disabled?: boolean }) {
                 variante="texto"
                 disabled={ocupado}
                 onClick={() => setConfirmarCriacao(true)}
-                sx={{ alignSelf: "flex-start", minHeight: TOKENS_LAYOUT.alvoToque }}
+                sx={{ alignSelf: "flex-start" }}
               >
                 Não encontrei o documento
               </Botao>

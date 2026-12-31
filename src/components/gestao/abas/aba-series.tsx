@@ -119,7 +119,7 @@ export default function AbaSeries({ series, onMudanca }: Props) {
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
           {series.length} {series.length === 1 ? "série" : "séries"}
         </Typography>
-        <Botao variante="secundario" icone={<Simbolo nome="add" />} onClick={abrirNovo}>
+        <Botao variante="principal" icone={<Simbolo nome="add" />} onClick={abrirNovo}>
           Nova série
         </Botao>
       </Stack>
@@ -212,10 +212,10 @@ export default function AbaSeries({ series, onMudanca }: Props) {
         titulo={emEdicao ? "Editar série" : "Nova série"}
         acoes={
           <>
-            <Botao variante="texto" onClick={() => setDialogoAberto(false)}>
+            <Botao variante="suave" onClick={() => setDialogoAberto(false)}>
               Cancelar
             </Botao>
-            <Botao variante="secundario" carregando={enviando} onClick={() => void submeter()}>
+            <Botao variante="principal" carregando={enviando} onClick={() => void submeter()}>
               {emEdicao ? "Salvar" : "Criar"}
             </Botao>
           </>
@@ -263,11 +263,10 @@ export default function AbaSeries({ series, onMudanca }: Props) {
       <DialogoConfirmacao
         aberto={excluirAlvo !== null}
         titulo={`Excluir a série ${excluirAlvo?.nome ?? ""}?`}
-        quebrarTitulo
         descricao="A exclusão só é possível quando a série não tem turmas."
         rotuloConfirmar="Excluir"
         destrutivo
-        operacaoEmAndamento={excluirAlvo !== null && chaveAtiva === excluirAlvo.id}
+        ocupado={excluirAlvo !== null && chaveAtiva === excluirAlvo.id}
         onConfirmar={() => {
           const alvo = excluirAlvo;
           setExcluirAlvo(null);

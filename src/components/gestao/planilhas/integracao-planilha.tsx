@@ -420,13 +420,12 @@ export default function IntegracaoPlanilha({
               valor={mesEnvio}
               max={diaCorrente.slice(0, 7)}
               rotuloAcessivel="Mês do envio para a planilha"
-              rotulo={rotuloMes(mesEnvio)}
               onValor={setMesEnvio}
             />
           </Box>
           <Botao
             type="button"
-            variante="primario"
+            variante="contorno"
             disabled={!estruturaSalva || !podeEnviar}
             title={estruturaSalva ? undefined : "Salve a estrutura antes de enviar."}
             onClick={() => setEnvioAberto(true)}
@@ -514,7 +513,7 @@ export default function IntegracaoPlanilha({
       <Typography component="h3" variant="subtitle2">
         Meses da chamada
       </Typography>
-      <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: "1fr 1fr" }}>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
         <DialogoPrepararMes
           turmas={turmas}
           mes={mesEnvio}
@@ -528,7 +527,7 @@ export default function IntegracaoPlanilha({
           disabled={!podeEnviar || lendo || salvando || acoesOrganizacao.chaveAtiva !== null}
           onAtualizar={carregar}
         />
-      </Box>
+      </Stack>
       {!podeEnviar ? (
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
           Conecte e ative a planilha em Configurar.
@@ -553,7 +552,12 @@ export default function IntegracaoPlanilha({
               ]}
             />
           </Campo>
-          <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", alignItems: "center" }}>
+          <Stack
+            direction="row"
+            spacing={1}
+            useFlexGap
+            sx={{ flexWrap: "wrap", alignItems: "flex-end" }}
+          >
             <OrganizarPlanilha
               rota="/api/planilha/organizar"
               aba={abaOrganizar}
@@ -707,6 +711,7 @@ export default function IntegracaoPlanilha({
                       key={item.aba}
                       direction="row"
                       spacing={1}
+                      useFlexGap
                       sx={{
                         alignItems: "center",
                         justifyContent: "space-between",
@@ -809,7 +814,7 @@ export default function IntegracaoPlanilha({
                   })}
                   <Botao
                     type="button"
-                    variante="secundario"
+                    variante="principal"
                     onClick={() => void salvarMapa()}
                     disabled={
                       salvando ||
@@ -851,7 +856,7 @@ export default function IntegracaoPlanilha({
                       </Typography>
                       <Botao
                         type="button"
-                        variante="secundario"
+                        variante="principal"
                         tamanho="pequeno"
                         onClick={() => void criarAba(turma.rotulo)}
                         disabled={chaveAtiva === `criar-aba-${turma.rotulo}`}
@@ -974,7 +979,6 @@ export default function IntegracaoPlanilha({
             ativo={painelAtivo}
             onChange={setAcao}
             rotuloAcessivel="Ações da planilha de frequência"
-            variant="scrollable"
           />
           {erro ? (
             <AlertaCompacto variante={erroVariante} descricao={erro} tamanho="linha" />

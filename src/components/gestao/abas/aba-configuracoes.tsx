@@ -3,13 +3,11 @@
 // Configurações da escola em um único rascunho: recursos, catálogos, avisos,
 // acesso, almoço, calendário e chaves do BI são revisados e gravados em lote.
 import { rotuloData } from "@/domain/frequencia";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
 import Divider from "@mui/material/Divider";
 import FormControlLabel from "@mui/material/FormControlLabel";
-import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Switch from "@mui/material/Switch";
 import Typography from "@mui/material/Typography";
@@ -34,6 +32,8 @@ import { PAPEIS_DA_EQUIPE, rotuloDePapel } from "@/domain/usuarios";
 import { DIAS_ORDEM_ALMOCO } from "@/domain/ordem-almoco";
 import { corpoJson, ErroApi, pedir } from "@/lib/api-cliente";
 import { PaineisVisitados } from "@/components/gestao/paineis-visitados";
+import { BarraSalvamento } from "@/components/layout/barra-salvamento";
+import { LayoutConteudo } from "@/components/layout/layout-conteudo";
 import { EsperaDaVisao } from "@/components/layout/quadro-das-visoes";
 import { Acordeao } from "@/components/ui/mui/acordeao";
 import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
@@ -63,8 +63,8 @@ import SecaoInfrequencia from "@/components/gestao/configuracoes/secao-infrequen
 import VistaHorarios from "@/components/horarios/vista-horarios";
 import SecaoProvasBimestrais from "@/components/horarios/secao-provas-bimestrais";
 import SecaoOrdemAlmoco from "@/components/gestao/configuracoes/secao-ordem-almoco";
-import { ESPACO_COMPOSICAO, TOKENS_LAYOUT } from "@/theme/layout";
-import { cor, espaco, raio, sombraSoNoClaro, tipo } from "@/theme/sistema";
+import { ESPACO_COMPOSICAO } from "@/theme/layout";
+import { cor, espaco, raio, sombraSoNoClaro, somenteLeitor, tipo } from "@/theme/sistema";
 import {
   ProvedorRascunhoConfiguracoes,
   useRascunhoConfiguracoes,
@@ -73,7 +73,6 @@ import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
   destino: DestinoConfiguracoes;
-  alvoSalvar: HTMLElement | null;
   planilhaInicial?: "FREQUENCIA" | "SAIDAS" | "PARCIAL";
   configuracoes: Configuracoes;
   justificativas: JustificativaConfigurada[];
@@ -81,7 +80,6 @@ interface Props {
   series: Serie[];
   turmas: Turma[];
   diaCorrente: string;
-  fuso: string;
   /** Incrementado pelo botão global de atualização. */
   atualizacao?: number;
   onMudanca: (configuracoes: Configuracoes) => void;
@@ -137,12 +135,10 @@ export default function AbaConfiguracoes(props: Props) {
 
 function ConteudoConfiguracoes({
   destino,
-  alvoSalvar,
   planilhaInicial,
   series,
   turmas,
   diaCorrente,
-  fuso,
   atualizacao = 0,
   onMudanca,
   onJustificativasMudaram,
@@ -193,84 +189,10 @@ function ConteudoConfiguracoes({
   const [erroCopia, setErroCopia] = useState("");
   const [resultado, setResultado] = useState<ResultadoImportacao | null>(null);
   const arquivoRef = useRef<HTMLInputElement | null>(null);
-  const rodapeRef = useRef<HTMLDivElement>(null);
-  const paineisRef = useRef<HTMLDivElement>(null);
-  const temPaineis = Boolean(rascunhoCarregado && baseCarregada);
-  const [paineisInertes, setPaineisInertes] = useState(true);
-
-  useLayoutEffect(() => {
-    const paineis = paineisRef.current;
-    if (!temPaineis || !paineis) return;
-
-    // O cabeçalho recebe a ação por portal, fora da árvore inerte durante a troca.
-    const atualizar = () => setPaineisInertes(paineis.closest("[inert]") !== null);
-    const observador = new MutationObserver(atualizar);
-    for (let no: HTMLElement | null = paineis; no; no = no.parentElement) {
-      observador.observe(no, { attributeFilter: ["inert"] });
-    }
-    atualizar();
-    return () => observador.disconnect();
-  }, [temPaineis]);
-
-  function desobstruirFoco(controle: HTMLElement, barra: HTMLElement) {
-    if (controle.closest('[role="dialog"], [role="alertdialog"]')) return;
-    const rodape = barra.getBoundingClientRect();
-    const alvo = controle.getBoundingClientRect();
-    if (
-      rodape.height > 0 &&
-      alvo.bottom + 5 > rodape.top &&
-      alvo.top - 5 < rodape.bottom &&
-      alvo.right > rodape.left &&
-      alvo.left < rodape.right
-    ) {
-      const rolagem = controle.closest<HTMLElement>('[data-pager="principal"] > section');
-      if (!rolagem) {
-        controle.scrollIntoView({ block: "center", inline: "nearest" });
-        return;
-      }
-      const limiteSuperior = rolagem.getBoundingClientRect().top;
-      const deslocamento = Math.min(alvo.bottom + 5 - rodape.top, alvo.top - limiteSuperior);
-      const zoom = Number(getComputedStyle(rolagem).zoom) || 1;
-      if (deslocamento > 0) rolagem.scrollTop += deslocamento / zoom;
-    }
-  }
-
-  useLayoutEffect(() => {
-    if (!alterado || !rodapeRef.current) return;
-    const barra = rodapeRef.current;
-    const alturaRodape = "--altura-rodape-configuracoes";
-    const rodapeVisivel = "data-rodape-configuracoes-visivel";
-    function atualizarRodape() {
-      // Os avisos ficam no body. Um painel oculto não deve reservar espaço.
-      const retangulo = barra.getBoundingClientRect();
-      const altura = retangulo.height > 0 ? Math.max(0, window.innerHeight - retangulo.top) : 0;
-      document.body.toggleAttribute(rodapeVisivel, altura > 0);
-      if (altura > 0) {
-        document.body.style.setProperty(alturaRodape, `${Math.ceil(altura)}px`);
-      } else {
-        document.body.style.removeProperty(alturaRodape);
-      }
-      const foco = document.activeElement;
-      if (foco instanceof HTMLElement && paineisRef.current?.contains(foco)) {
-        desobstruirFoco(foco, barra);
-      }
-    }
-    // O primeiro rascunho pode criar a barra sem que o controle perca o foco.
-    atualizarRodape();
-    const observador = new ResizeObserver(atualizarRodape);
-    observador.observe(barra, { box: "border-box" });
-    return () => {
-      observador.disconnect();
-      document.body.style.removeProperty(alturaRodape);
-      document.body.removeAttribute(rodapeVisivel);
-    };
-  }, [alterado]);
 
   function focarCategoriaSemRascunho() {
-    if (!rodapeRef.current && document.activeElement === document.body) {
-      paineisRef.current
-        ?.querySelector<HTMLElement>(`#config-grupo-${categoria.valor}-titulo`)
-        ?.focus();
+    if (!alterado && document.activeElement === document.body) {
+      document.getElementById(`config-grupo-${categoria.valor}-titulo`)?.focus();
     }
   }
 
@@ -310,28 +232,14 @@ function ConteudoConfiguracoes({
   if (!rascunhoCarregado || !baseCarregada) {
     if (carregando) return <EsperaDaVisao rotulo="Carregando configurações..." />;
     return (
-      <Box
-        sx={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 2,
-          minHeight: 160,
-          padding: 3,
-          textAlign: "center",
-          border: 1,
-          borderColor: "divider",
-          borderRadius: 2,
-        }}
-      >
-        <Typography role="alert" variant="body2">
-          {erro || "Não foi possível carregar as configurações."}
-        </Typography>
-        <Botao type="button" variante="contorno" onClick={() => void recarregar()}>
-          Tentar novamente
-        </Botao>
-      </Box>
+      <LayoutConteudo largura="leitura" sobBarra>
+        <AlertaCompacto
+          variante={varianteDoErro(erroStatus)}
+          titulo="Não foi possível carregar as configurações."
+          descricao={erro}
+          acao={{ rotulo: "Tentar novamente", onClick: () => void recarregar() }}
+        />
+      </LayoutConteudo>
     );
   }
 
@@ -853,7 +761,7 @@ function ConteudoConfiguracoes({
               >
                 {abertoTurmasOrigem ? (
                   <Box component="fieldset" sx={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-                    <Typography component="legend" sx={ESTILO_SOMENTE_LEITOR}>
+                    <Typography component="legend" sx={somenteLeitor}>
                       Turmas específicas
                     </Typography>
                     <Box sx={{ display: "flex", flexDirection: "column" }}>
@@ -982,7 +890,7 @@ function ConteudoConfiguracoes({
             </Box>
             <Botao
               type="button"
-              variante="neutro"
+              variante="contorno"
               icone={<Simbolo nome="add" />}
               onClick={criarJustificativa}
               disabled={novaCodigo.trim() === "" || novaRotulo.trim() === ""}
@@ -1053,14 +961,14 @@ function ConteudoConfiguracoes({
                   </Box>
                   <BotaoIcone
                     rotulo={`Aplicar rótulo de ${item.codigo} ao rascunho`}
-                    variante="secundario"
+                    variante="principal"
                     icone={<Simbolo nome="check" />}
                     onClick={() => salvarRotulo(item.codigo)}
                     disabled={rotuloEdicao.trim().length < 2}
                   />
                   <BotaoIcone
                     rotulo={`Cancelar edição de ${item.codigo}`}
-                    variante="secundario"
+                    variante="principal"
                     icone={<Simbolo nome="close" />}
                     onClick={() => {
                       setEditando(null);
@@ -1169,7 +1077,7 @@ function ConteudoConfiguracoes({
             </Box>
             <Botao
               type="button"
-              variante="neutro"
+              variante="contorno"
               icone={<Simbolo nome="add" />}
               onClick={criarLiberador}
               disabled={novaCodigoLiberador.trim() === "" || novaRotuloLiberador.trim() === ""}
@@ -1242,14 +1150,14 @@ function ConteudoConfiguracoes({
                   </Box>
                   <BotaoIcone
                     rotulo={`Aplicar rótulo de ${item.codigo} ao rascunho`}
-                    variante="secundario"
+                    variante="principal"
                     icone={<Simbolo nome="check" />}
                     onClick={() => salvarRotuloLiberador(item.codigo)}
                     disabled={rotuloEdicaoLiberador.trim().length < 2}
                   />
                   <BotaoIcone
                     rotulo={`Cancelar edição de ${item.codigo}`}
-                    variante="secundario"
+                    variante="principal"
                     icone={<Simbolo nome="close" />}
                     onClick={() => {
                       setEditandoLiberador(null);
@@ -1369,7 +1277,6 @@ function ConteudoConfiguracoes({
                 icone={icone}
                 onClick={executar}
                 disabled={importando}
-                sx={{ flexShrink: 0, minHeight: TOKENS_LAYOUT.alvoToque }}
               >
                 {rotulo}
               </Botao>
@@ -1499,7 +1406,6 @@ function ConteudoConfiguracoes({
         <VistaHorarios
           turmas={turmas}
           diaCorrente={diaCorrente}
-          fuso={fuso}
           editavel
           onMudanca={onHorariosMudaram}
           onPendencia={onPendenciaHorarios}
@@ -1554,185 +1460,11 @@ function ConteudoConfiguracoes({
   ] satisfies { valor: DestinoConfiguracoes; conteudo: React.ReactNode }[];
 
   return (
-    <Stack spacing={2} sx={{ minWidth: 0 }}>
-      {alvoSalvar
-        ? createPortal(
-            <Botao
-              type="button"
-              variante="principal"
-              disabled={!alterado || salvando || carregando || paineisInertes}
-              onClick={() => {
-                // Cobre também o intervalo até a notificação do observador.
-                if (!paineisRef.current || paineisRef.current.closest("[inert]")) return;
-                setSenhaBi("");
-                setConfirmarSalvar(true);
-              }}
-              sx={{
-                flexShrink: 0,
-                whiteSpace: "nowrap",
-                px: { xs: espaco.md, lg: espaco.lg },
-                minWidth: 88,
-                minHeight: { xs: 44, lg: TOKENS_LAYOUT.botao.medio },
-                fontSize: { xs: "13px", lg: tipo.rotuloMedio.fontSize },
-                borderRadius: raio.md,
-              }}
-            >
-              <Box component="span" sx={{ display: { xs: "inline", lg: "none" } }}>
-                Salvar
-              </Box>
-              <Box
-                component="span"
-                sx={{
-                  display: { xs: "none", lg: "inline-flex" },
-                  alignItems: "center",
-                  gap: espaco.sm,
-                }}
-              >
-                <Simbolo nome="save" tamanho={18} />
-                Salvar alterações
-              </Box>
-            </Botao>,
-            alvoSalvar,
-          )
-        : null}
-      {erro && !confirmarSalvar ? (
-        <Box>
-          <AlertaCompacto
-            variante={varianteDoErro(erroStatus)}
-            titulo={tituloErro}
-            descricao={erro}
-            tamanho="linha"
-            acao={
-              erroStatus === 409
-                ? {
-                    rotulo: "Recarregar tudo e descartar",
-                    onClick: () => void recarregar(),
-                  }
-                : undefined
-            }
-          />
-        </Box>
-      ) : null}
-
-      <Box
-        sx={{ minWidth: 0 }}
-        onFocusCapture={(evento) => {
-          // Só o foco de teclado rola a tela: o foco de um toque chega no pointerdown, e
-          // mover o controle antes do pointerup faria o toque se perder.
-          if (rodapeRef.current && evento.target.matches(":focus-visible")) {
-            desobstruirFoco(evento.target, rodapeRef.current);
-          }
-        }}
-        ref={paineisRef}
-      >
-        <Stack
-          component="section"
-          id={`config-grupo-${categoria.valor}`}
-          aria-labelledby={`config-grupo-${categoria.valor}-titulo`}
-          spacing={2}
-          sx={{ minWidth: 0 }}
-        >
-          <Box>
-            <Typography
-              component="h2"
-              sx={{
-                ...tipo.mancheteGrande,
-                fontSize: { xs: "22px", lg: "28px" },
-                lineHeight: { xs: "28px", lg: "34px" },
-              }}
-              id={`config-grupo-${categoria.valor}-titulo`}
-              tabIndex={-1}
-              data-titulo-configuracoes=""
-            >
-              {destino === "geral" ? "Recursos da escola" : categoria.rotulo}
-            </Typography>
-            {destino === "geral" ? (
-              <Typography sx={{ ...tipo.corpoMedio, color: cor.naSuperficieVariante, mt: 0 }}>
-                Ative ou desative os módulos disponíveis para professores e coordenação.
-              </Typography>
-            ) : null}
-          </Box>
-          <PaineisVisitados ativo={destino} itens={paineis} />
-        </Stack>
-      </Box>
-
-      {alterado ? (
-        <Paper
-          ref={rodapeRef}
-          role="region"
-          aria-label="Rascunho de configurações"
-          data-rodape-configuracoes=""
-          variant="outlined"
-          sx={{
-            position: "sticky",
-            bottom: {
-              xs: `calc((${TOKENS_LAYOUT.barra.inferior}px + max(8px, env(safe-area-inset-bottom))) / var(--zoom-tela, 1))`,
-              lg: "calc(max(8px, env(safe-area-inset-bottom)) / var(--zoom-tela, 1))",
-            },
-            zIndex: 20,
-            minWidth: 0,
-            px: { xs: 1, sm: 2 },
-            py: 1,
-          }}
-        >
-          <Stack
-            direction={{ xs: "column", sm: "row" }}
-            spacing={1}
-            sx={{ justifyContent: "space-between", alignItems: { sm: "center" } }}
-          >
-            <Typography variant="body2" aria-live="polite" sx={{ fontWeight: 600 }}>
-              {`Alterações em ${contagem(secoesAlteradas.length, "seção", "seções")}`}
-            </Typography>
-            <Botao
-              type="button"
-              variante="texto"
-              onClick={() => setConfirmarDescartar(true)}
-              disabled={salvando}
-              sx={{ minHeight: TOKENS_LAYOUT.alvoToque, alignSelf: "flex-end" }}
-            >
-              Descartar
-            </Botao>
-          </Stack>
-        </Paper>
-      ) : null}
-
-      <DialogoConfirmacao
-        aberto={confirmarSalvar}
-        titulo="Salvar configurações?"
-        descricao={
-          <Box sx={{ display: "flex", flexDirection: "column", gap: 2 }}>
-            <Typography variant="body2">
-              As alterações valem para toda a escola e são gravadas de uma vez. Se outra pessoa
-              tiver mudado alguma seção, nada é gravado.
-            </Typography>
-            <Box
-              component="ul"
-              sx={{ display: "flex", flexDirection: "column", gap: 1, margin: 0 }}
-            >
-              {secoesAlteradas.map((secao) => (
-                <Box component="li" key={secao.chave}>
-                  <Typography variant="subtitle2">{secao.rotulo}</Typography>
-                  <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                    {resumoDaSecao(secao.chave)}
-                  </Typography>
-                </Box>
-              ))}
-            </Box>
-            {precisaSenhaBi ? (
-              <Campo
-                id="config-senha-bi"
-                rotulo="Senha do administrador"
-                descricao="A senha confirma a criação, a substituição ou a revogação das chaves do BI."
-              >
-                <CampoSenha
-                  id="config-senha-bi"
-                  autoComplete="current-password"
-                  valor={senhaBi}
-                  onValor={setSenhaBi}
-                />
-              </Campo>
-            ) : null}
-            {erro ? (
+    <>
+      <LayoutConteudo largura="leitura" sobBarra>
+        <Stack spacing={2} sx={{ minWidth: 0, pb: "var(--altura-avisos, 0px)" }}>
+          {erro && !confirmarSalvar ? (
+            <Box>
               <AlertaCompacto
                 variante={varianteDoErro(erroStatus)}
                 titulo={tituloErro}
@@ -1742,24 +1474,128 @@ function ConteudoConfiguracoes({
                   erroStatus === 409
                     ? {
                         rotulo: "Recarregar tudo e descartar",
-                        onClick: () => {
-                          setConfirmarSalvar(false);
-                          void recarregar();
-                        },
+                        onClick: () => void recarregar(),
                       }
                     : undefined
                 }
               />
-            ) : null}
-          </Box>
-        }
+            </Box>
+          ) : null}
+
+          <Stack
+            component="section"
+            id={`config-grupo-${categoria.valor}`}
+            aria-labelledby={`config-grupo-${categoria.valor}-titulo`}
+            spacing={2}
+            sx={{ minWidth: 0 }}
+          >
+            <Box>
+              <Typography
+                component="h2"
+                sx={{
+                  ...tipo.mancheteGrande,
+                  fontSize: { xs: "22px", lg: "28px" },
+                  lineHeight: { xs: "28px", lg: "34px" },
+                }}
+                id={`config-grupo-${categoria.valor}-titulo`}
+                tabIndex={-1}
+                data-titulo-configuracoes=""
+              >
+                {destino === "geral" ? "Recursos da escola" : categoria.rotulo}
+              </Typography>
+              {destino === "geral" ? (
+                <Typography sx={{ ...tipo.corpoMedio, color: cor.naSuperficieVariante, mt: 0 }}>
+                  Ative ou desative os módulos disponíveis para professores e coordenação.
+                </Typography>
+              ) : null}
+            </Box>
+            <PaineisVisitados ativo={destino} itens={paineis} />
+          </Stack>
+        </Stack>
+      </LayoutConteudo>
+
+      {alterado ? (
+        <BarraSalvamento
+          rotulo="Rascunho de configurações"
+          largura="leitura"
+          situacao={`Alterações em ${contagem(secoesAlteradas.length, "seção", "seções")}`}
+        >
+          <BotaoIcone
+            rotulo="Descartar"
+            variante="suave"
+            icone={<Simbolo nome="restart_alt" />}
+            onClick={() => setConfirmarDescartar(true)}
+            disabled={salvando}
+          />
+          <Botao
+            type="button"
+            variante="principal"
+            disabled={salvando || carregando}
+            onClick={() => {
+              setSenhaBi("");
+              setConfirmarSalvar(true);
+            }}
+          >
+            Salvar
+          </Botao>
+        </BarraSalvamento>
+      ) : null}
+
+      <DialogoConfirmacao
+        aberto={confirmarSalvar}
+        titulo="Salvar configurações?"
+        descricao="Valem para toda a escola e são gravadas de uma vez. Se outra pessoa tiver mudado alguma seção, nada é gravado."
         rotuloCancelar="Continuar revisando"
         rotuloConfirmar="Salvar configurações"
-        operacaoEmAndamento={salvando}
-        aposFechar={focarCategoriaSemRascunho}
+        ocupado={salvando}
+        onFechado={focarCategoriaSemRascunho}
         onConfirmar={() => void concluirSalvamento()}
         onCancelar={() => setConfirmarSalvar(false)}
-      />
+      >
+        <Stack component="ul" spacing={1} sx={{ listStyle: "none", m: 0, p: 0 }}>
+          {secoesAlteradas.map((secao) => (
+            <Box component="li" key={secao.chave}>
+              <Typography variant="subtitle2">{secao.rotulo}</Typography>
+              <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                {resumoDaSecao(secao.chave)}
+              </Typography>
+            </Box>
+          ))}
+        </Stack>
+        {precisaSenhaBi ? (
+          <Campo
+            id="config-senha-bi"
+            rotulo="Senha do administrador"
+            descricao="A senha confirma a criação, a substituição ou a revogação das chaves do BI."
+          >
+            <CampoSenha
+              id="config-senha-bi"
+              autoComplete="current-password"
+              valor={senhaBi}
+              onValor={setSenhaBi}
+            />
+          </Campo>
+        ) : null}
+        {erro ? (
+          <AlertaCompacto
+            variante={varianteDoErro(erroStatus)}
+            titulo={tituloErro}
+            descricao={erro}
+            tamanho="linha"
+            acao={
+              erroStatus === 409
+                ? {
+                    rotulo: "Recarregar tudo e descartar",
+                    onClick: () => {
+                      setConfirmarSalvar(false);
+                      void recarregar();
+                    },
+                  }
+                : undefined
+            }
+          />
+        ) : null}
+      </DialogoConfirmacao>
 
       <DialogoConfirmacao
         aberto={confirmarDescartar}
@@ -1767,7 +1603,7 @@ function ConteudoConfiguracoes({
         descricao="Todas as seções voltam ao estado salvo, inclusive catálogos, calendário e chaves."
         rotuloCancelar="Continuar editando"
         rotuloConfirmar="Descartar"
-        aposFechar={focarCategoriaSemRascunho}
+        onFechado={focarCategoriaSemRascunho}
         destrutivo
         onConfirmar={() => {
           descartar();
@@ -1793,6 +1629,11 @@ function ConteudoConfiguracoes({
         onFechar={() => setSegredosBi([])}
         titulo="Guarde as chaves do BI"
         descricao="Elas aparecem apenas agora e dão acesso a dados pessoais. Não as inclua em links."
+        acoes={
+          <Botao variante="principal" onClick={() => setSegredosBi([])}>
+            Já guardei
+          </Botao>
+        }
       >
         <Stack spacing={2}>
           {segredosBi.map((item) => (
@@ -1828,11 +1669,6 @@ function ConteudoConfiguracoes({
               </Botao>
             </Box>
           ))}
-          <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
-            <Botao variante="secundario" onClick={() => setSegredosBi([])}>
-              Já guardei
-            </Botao>
-          </Box>
         </Stack>
       </Dialogo>
 
@@ -1848,18 +1684,6 @@ function ConteudoConfiguracoes({
           )
         }
       />
-    </Stack>
+    </>
   );
 }
-
-const ESTILO_SOMENTE_LEITOR = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0, 0, 0, 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;

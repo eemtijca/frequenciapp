@@ -29,8 +29,8 @@ function renderizar(destinoDia?: { dia: string }) {
 }
 
 it("exibe o dia passado do atalho sem mudar a referência de hoje", () => {
-  expect(renderizar()).toContain(">16/12/2026<");
+  expect(renderizar()).toContain(">Hoje, 16 dez<");
   const parcialHistorica = renderizar({ dia: "2026-11-20" });
-  expect(parcialHistorica).toContain(">20/11/2026<");
-  expect(parcialHistorica).toContain(">Voltar para hoje<");
+  expect(parcialHistorica).toContain(">Sex, 20 nov<");
+  expect(parcialHistorica).toContain('aria-label="Dia seguinte');
 });

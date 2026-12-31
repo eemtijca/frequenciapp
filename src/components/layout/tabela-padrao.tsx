@@ -7,6 +7,7 @@ import Paper from "@mui/material/Paper";
 import Table from "@mui/material/Table";
 import TableContainer from "@mui/material/TableContainer";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { somenteLeitor } from "@/theme/sistema";
 
 interface TabelaPadraoProps {
   caption?: string;
@@ -153,7 +154,7 @@ export function TabelaPadrao({
         }),
         ...(rotuloRolagem && {
           "&:focus-visible": {
-            outline: `${TOKENS_LAYOUT.campo.foco}px solid ${tema.vars.palette.primary.main}`,
+            outline: `${TOKENS_LAYOUT.controle.foco}px solid ${tema.vars.palette.primary.main}`,
             outlineOffset: 2,
           },
         }),
@@ -197,17 +198,7 @@ export function TabelaPadrao({
             component="caption"
             sx={
               legendaOculta
-                ? {
-                    position: "absolute",
-                    width: "1px",
-                    height: "1px",
-                    p: 0,
-                    m: "-1px",
-                    overflow: "hidden",
-                    clip: "rect(0 0 0 0)",
-                    whiteSpace: "nowrap",
-                    border: 0,
-                  }
+                ? somenteLeitor
                 : {
                     captionSide: "bottom",
                     p: compacta ? 0.5 : 2,

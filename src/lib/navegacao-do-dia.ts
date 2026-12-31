@@ -58,13 +58,9 @@ export function useNavegacaoDoDia({
     ? resumo && domingo === diaCorrente
     : !resumo && dia === diaCorrente;
 
-  function abrirDomingo(proximo: string) {
-    setDomingo(proximo);
-  }
-
   function escolherDia(proximo: string) {
     if (domingoComoResumo && ehDomingo(proximo) && proximo <= resumoMax) {
-      abrirDomingo(proximo);
+      setDomingo(proximo);
       return;
     }
     setDomingo(null);
@@ -77,7 +73,7 @@ export function useNavegacaoDoDia({
 
   function voltarParaHoje() {
     if (ehDomingo(diaCorrente)) {
-      abrirDomingo(diaCorrente);
+      setDomingo(diaCorrente);
       return;
     }
     setDomingo(null);
@@ -87,7 +83,7 @@ export function useNavegacaoDoDia({
   function irPara(proximo: string, direcao: 1 | -1) {
     if (domingoComoResumo && ehDomingo(proximo)) {
       if (proximo <= resumoMax) {
-        abrirDomingo(proximo);
+        setDomingo(proximo);
         return;
       }
       setDomingo(null);
@@ -138,6 +134,7 @@ export function useNavegacaoDoDia({
     seguinte,
     seguinteDesabilitado: proximo > max,
     hojeAtivo,
-    mostrarVoltar: !hojeAtivo,
   };
 }
+
+export type NavegacaoDoDia = ReturnType<typeof useNavegacaoDoDia>;

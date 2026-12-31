@@ -131,9 +131,7 @@ export function SeletorFiltrosBi({
             <Botao
               key={periodo}
               variante="contorno"
-              tamanho="pequeno"
               type="button"
-              sx={{ height: 48 }}
               onClick={() => {
                 const datas = periodoRapidoBi(periodo, new Date(), fuso);
                 setAno(datas.inicio.slice(0, 4));
@@ -174,7 +172,6 @@ export function SeletorFiltrosBi({
                 <SeletorPeriodo
                   id={`${id}-inicio`}
                   modo="dia"
-                  alturaDesktop={40}
                   valor={inicio}
                   max={fim || `${ano}-12-31`}
                   rotulo={dataBr(inicio)}
@@ -189,7 +186,6 @@ export function SeletorFiltrosBi({
                 <SeletorPeriodo
                   id={`${id}-fim`}
                   modo="dia"
-                  alturaDesktop={40}
                   valor={fim}
                   min={inicio}
                   max={`${ano}-12-31`}
@@ -214,20 +210,12 @@ export function SeletorFiltrosBi({
             )}
           </Grid>
           <Stack direction="row" useFlexGap spacing={1} sx={{ mt: 2, flexWrap: "wrap" }}>
-            <Botao
-              type="submit"
-              variante="secundario"
-              tamanho="pequeno"
-              sx={{ height: 48 }}
-              disabled={!inicio || !fim || inicio > fim}
-            >
+            <Botao type="submit" variante="principal" disabled={!inicio || !fim || inicio > fim}>
               Aplicar período
             </Botao>
             <Botao
               type="button"
               variante="contorno"
-              tamanho="pequeno"
-              sx={{ height: 48 }}
               disabled={!temRecorte}
               onClick={() =>
                 onAlterar({

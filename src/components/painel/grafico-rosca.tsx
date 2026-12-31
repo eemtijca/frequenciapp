@@ -16,7 +16,7 @@ import { CirculoValor, type TomCirculo } from "@/components/ui/mui/circulo-conta
 import { ItemLegendaGrafico } from "@/components/ui/mui/item-legenda-grafico";
 import { CORES_CATEGORIAS, coresGrafico } from "@/theme/paleta";
 import { numeraisTabulares } from "@/theme/tipografia";
-import { cor, espaco, tipo } from "@/theme/sistema";
+import { cor, espaco, somenteLeitor, tipo } from "@/theme/sistema";
 
 export interface FatiaGrafico {
   /** Identidade da série ou turma, independente do rótulo e da seleção. */
@@ -38,18 +38,6 @@ const percentual = new Intl.NumberFormat("pt-BR", {
   style: "percent",
   maximumFractionDigits: 1,
 });
-
-const TEXTO_OCULTO = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0 0 0 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;
 
 function variaveisCategorias(modo: "claro" | "escuro") {
   return Object.fromEntries(
@@ -377,7 +365,7 @@ export default function GraficoRosca({
           </Typography>
         )}
       </Box>
-      <Typography id={descricaoId} sx={TEXTO_OCULTO}>
+      <Typography id={descricaoId} sx={somenteLeitor}>
         {descricao}
       </Typography>
       {porCategoria ? (

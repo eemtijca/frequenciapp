@@ -40,7 +40,7 @@ export function AvisoBeneficioFrequencia({ nome, alertas }: Props) {
         tamanho="pequeno"
         aria-haspopup="dialog"
         aria-expanded={aberto}
-        icone={<Simbolo nome="warning" tamanho={18} sx={{ color: "inherit" }} />}
+        icone={<Simbolo nome="warning" sx={{ color: "inherit" }} />}
         onClick={(evento) => setAncora(evento.currentTarget)}
         sx={(theme) => ({
           position: "relative",

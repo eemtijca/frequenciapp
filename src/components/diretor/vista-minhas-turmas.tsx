@@ -4,14 +4,13 @@
 // por mês, com números em destaque, gráficos e a mesma informação em tabela.
 import { useEffect, useState } from "react";
 import Box from "@mui/material/Box";
-import CircularProgress from "@mui/material/CircularProgress";
 import Stack from "@mui/material/Stack";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
-import { diasDoMes, mesSeguinte, rotuloDataCurta, rotuloMes } from "@/domain/frequencia";
+import { diasDoMes, rotuloDataCurta } from "@/domain/frequencia";
 import type {
   ContextoDiretor,
   EstatisticasDoDiretor,
@@ -25,14 +24,15 @@ import { GradeCartoes } from "@/components/layout/grade-cartoes";
 import { SecaoConteudo } from "@/components/layout/secao-conteudo";
 import { TabelaPadrao } from "@/components/layout/tabela-padrao";
 import { AlertaCompacto, type VarianteEstado } from "@/components/ui/mui/tela-estado";
-import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
+import { Botao } from "@/components/ui/mui/botao";
 import { Cartao } from "@/components/ui/mui/cartao";
 import { Selo } from "@/components/ui/mui/selo";
-import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { GraficoAlunos, GraficoSemanas } from "@/components/graficos/graficos-sob-demanda";
-import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
+import { EsperaDoConteudo } from "@/components/ui/mui/texto-de-carregamento";
+import { cor } from "@/theme/sistema";
 import { numeraisTabulares } from "@/theme/tipografia";
 import { Simbolo } from "../ui/mui/simbolo";
+import { NavegacaoMes } from "@/components/ui/navegacao-periodo";
 
 interface Props {
   contexto: ContextoDiretor;
@@ -60,17 +60,10 @@ const percentual = new Intl.NumberFormat("pt-BR", {
   maximumFractionDigits: 1,
 });
 
-const ALVO_ACAO = { minHeight: 48 } as const;
-const OPCAO_SELECIONAVEL = {
-  ...ALVO_ACAO,
-  "&&": { borderColor: "text.secondary" },
-  "&&[aria-pressed='true']": {
-    bgcolor: "action.selected",
-    borderColor: "primary.main",
-    borderWidth: 2,
-    fontWeight: 700,
-    "@media (forced-colors: active)": { borderColor: "Highlight" },
-  },
+/** Sem depender da cor: contorno legível nas duas opções e mais grosso na ligada. */
+const OPCAO = {
+  borderColor: cor.contorno,
+  "&&[aria-pressed='true']": { borderWidth: 2 },
 } as const;
 
 function dataPorExtenso(dia: string): string {
@@ -330,7 +323,7 @@ export default function VistaMinhasTurmas({ contexto, atualizacao = 0, onAtualiz
                 variante="contorno"
                 aria-pressed={ativo}
                 onClick={() => selecionarTurma(item.turmaId)}
-                sx={OPCAO_SELECIONAVEL}
+                sx={OPCAO}
               >
                 {item.turma}
               </Botao>
@@ -339,50 +332,20 @@ export default function VistaMinhasTurmas({ contexto, atualizacao = 0, onAtualiz
         </Stack>
       ) : null}
 
-      <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-        <BotaoIcone
-          rotulo="Mês anterior"
-          variante="contorno"
-          icone={<Simbolo nome="chevron_left" />}
-          onClick={() => selecionarMes((atual) => mesSeguinte(atual, -1))}
-          sx={{ width: 48, height: 48, flexShrink: 0 }}
-        />
-        <Box sx={{ minWidth: 0, flex: 1 }}>
-          <SeletorPeriodo
-            id="mes-diretor"
-            modo="mes"
-            valor={mes}
-            max={mesCorrente}
-            rotuloAcessivel="Mês das estatísticas"
-            rotulo={rotuloMes(mes)}
-            onValor={(valor) => selecionarMes(() => valor)}
-          />
-        </Box>
-        <BotaoIcone
-          rotulo="Mês seguinte"
-          variante="contorno"
-          icone={<Simbolo nome="chevron_right" />}
-          disabled={mes >= mesCorrente}
-          onClick={() => selecionarMes((atual) => mesSeguinte(atual, 1))}
-          sx={{ width: 48, height: 48, flexShrink: 0 }}
-        />
-      </Stack>
+      <NavegacaoMes
+        id="mes-diretor"
+        valor={mes}
+        max={mesCorrente}
+        rotuloAcessivel="Mês das estatísticas"
+        onValor={(valor) => selecionarMes(() => valor)}
+      />
 
       {erro ? (
         <AlertaCompacto variante={erro.variante} descricao={erro.mensagem} tamanho="linha" />
       ) : null}
 
       {carregando && !estatisticas ? (
-        <Stack
-          role="status"
-          aria-live="polite"
-          direction="row"
-          spacing={1}
-          sx={{ alignItems: "center", justifyContent: "center", minHeight: 160 }}
-        >
-          <CircularProgress size={18} aria-hidden="true" />
-          <TextoDeCarregamento>Carregando estatísticas</TextoDeCarregamento>
-        </Stack>
+        <EsperaDoConteudo texto="Carregando estatísticas" />
       ) : dados && dados.turmaId === turmaId && !periodo ? (
         <EstadoVazio
           icone={<Simbolo nome="event_busy" />}
@@ -420,21 +383,19 @@ export default function VistaMinhasTurmas({ contexto, atualizacao = 0, onAtualiz
                 <Stack role="group" aria-label="Forma de exibição" direction="row" spacing={1}>
                   <Botao
                     variante="contorno"
-                    tamanho="pequeno"
                     aria-pressed={exibicao === "grafico"}
-                    icone={<Simbolo nome="bar_chart" tamanho={18} />}
+                    icone={<Simbolo nome="bar_chart" />}
                     onClick={() => setExibicao("grafico")}
-                    sx={OPCAO_SELECIONAVEL}
+                    sx={OPCAO}
                   >
                     Gráficos
                   </Botao>
                   <Botao
                     variante="contorno"
-                    tamanho="pequeno"
                     aria-pressed={exibicao === "tabela"}
-                    icone={<Simbolo nome="table_view" tamanho={18} />}
+                    icone={<Simbolo nome="table_view" />}
                     onClick={() => setExibicao("tabela")}
-                    sx={OPCAO_SELECIONAVEL}
+                    sx={OPCAO}
                   >
                     Tabela
                   </Botao>

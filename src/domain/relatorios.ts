@@ -11,6 +11,7 @@ import {
   type Serie,
   type Turma,
 } from "@/domain/frequencia";
+import { contar } from "@/domain/texto";
 
 /** Contagem de um conjunto de marcas do dia. */
 export interface ContagemDia {
@@ -404,6 +405,22 @@ export function evolucaoDoPeriodo(
       taxa: contagem.registrados > 0 ? infrequencia(contagem) : null,
     };
   });
+}
+
+/** Siglas do mês de um aluno, como "No mês: 2 F, 1 FJ". Vazio quando não há o que contar. */
+export function resumoDoMes({
+  faltas = 0,
+  justificadas = 0,
+  parciais = 0,
+  saidas = 0,
+}: Partial<ResumoAlunoPeriodo>): string {
+  const partes = [
+    faltas > 0 && `${faltas} F`,
+    justificadas > 0 && `${justificadas} FJ`,
+    parciais > 0 && `${parciais} S`,
+    saidas > 0 && contar(saidas, "saída"),
+  ].filter(Boolean);
+  return partes.length > 0 ? `No mês: ${partes.join(", ")}` : "";
 }
 
 /** Resumo de um aluno em um período. */

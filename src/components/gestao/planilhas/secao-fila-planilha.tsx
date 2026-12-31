@@ -202,7 +202,7 @@ export default function SecaoFilaPlanilha() {
           {erro ? (
             <AlertaCompacto variante="indisponivel" descricao={erro} tamanho="linha" />
           ) : null}
-          <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
             <Botao
               type="button"
               variante="contorno"
@@ -306,7 +306,7 @@ export default function SecaoFilaPlanilha() {
                       ))}
                     </Typography>
                   </Box>
-                  <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
+                  <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
                     {item.podeResolver ? (
                       <Botao
                         type="button"

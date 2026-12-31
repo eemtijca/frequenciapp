@@ -4,8 +4,10 @@ import { criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import {
   selecionarRelatorio,
   abrirFolhaMais,
+  abrirMenuConta,
   abrirNavegacao,
   aguardarHidratacao,
+  fecharMenuConta,
   trocarVisao,
 } from "../helpers/pagina";
 
@@ -53,52 +55,23 @@ test.describe("navegação", () => {
     await expect(page.getByRole("region", { name: "Fazer chamada", exact: true })).toBeVisible();
   });
 
-  test("alterna o tema pelo menu de três opções", async ({ page, isMobile }, info) => {
+  test("alterna o tema pelo menu da conta", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
-    await aguardarHidratacao(
-      page,
-      isMobile ? 'button[aria-label="Mais"]' : 'button[aria-label*="tema" i]',
-    );
-    await expect(
-      page.getByRole("heading", { name: /^(?:Painel|Resumo da escola)$/, level: 1 }),
-    ).toBeVisible();
-    const inicioEscuro = await page
-      .locator("html")
-      .evaluate((el) => el.getAttribute("data-mui-color-scheme") === "dark");
-    const alvo = inicioEscuro ? "Claro" : "Escuro";
-    if (isMobile) {
-      const folha = await abrirFolhaMais(page);
-      await folha.getByRole("button", { name: /^Conta de / }).tap();
-      const perfil = page.getByRole("dialog", { name: "Menu do perfil", exact: true });
-      const conta = perfil.getByRole("menu", { name: "Conta", exact: true });
-      const temas = conta.getByRole("group", { name: "Tema", exact: true });
-      await expect(temas.getByRole("menuitemradio")).toHaveText(["Sistema", "Claro", "Escuro"]);
-      const opcao = temas.getByRole("menuitemradio", { name: alvo, exact: true });
-      await opcao.tap();
-      await expect(opcao).toHaveAttribute("aria-checked", "true");
-      await perfil.getByRole("button", { name: "Fechar menu", exact: true }).tap();
-      await expect(perfil).not.toBeAttached();
-      await folha.getByRole("button", { name: "Fechar menu", exact: true }).tap();
-      await expect(folha).not.toBeAttached();
-    } else {
-      await page
-        .getByRole("banner")
-        .getByRole("button", { name: /Alterar tema$/ })
-        .click();
-      const temas = page.getByRole("radiogroup", { name: "Tema do aplicativo", exact: true });
-      await expect(temas.getByRole("radio")).toHaveCount(3);
-      await temas.getByRole("radio", { name: alvo, exact: true }).click();
-      await expect(temas).toBeHidden();
-    }
-    await expect(page.locator("html")).toHaveAttribute(
-      "data-mui-color-scheme",
-      inicioEscuro ? "light" : "dark",
-    );
-    await info.attach(`menu-tema-${alvo.toLocaleLowerCase("pt-BR")}`, {
-      body: await page.screenshot({ animations: "disabled" }),
-      contentType: "image/png",
+    await aguardarHidratacao(page);
+    const raiz = page.locator("html");
+    const escuro = (await raiz.getAttribute("data-mui-color-scheme")) === "dark";
+    const conta = await abrirMenuConta(page);
+    const temas = conta.getByRole("group", { name: "Tema", exact: true });
+    await expect(temas.getByRole("menuitemradio")).toHaveText(["Sistema", "Claro", "Escuro"]);
+    const opcao = temas.getByRole("menuitemradio", {
+      name: escuro ? "Claro" : "Escuro",
+      exact: true,
     });
+    await opcao.click();
+    await expect(opcao).toBeChecked();
+    await expect(raiz).toHaveAttribute("data-mui-color-scheme", escuro ? "light" : "dark");
+    await fecharMenuConta(page);
   });
 
   test("o menu marca a visão ativa e fecha após a seleção no celular", async ({ page }) => {

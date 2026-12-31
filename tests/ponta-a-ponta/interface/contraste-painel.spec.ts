@@ -1,60 +1,43 @@
-// Verifica a disposição dos indicadores e o contraste dos controles do Painel.
+// Disposição dos indicadores, contraste, foco de teclado e área de toque dos controles do Painel.
 import { expect, test, type Locator } from "@playwright/test";
+import { TOKENS_LAYOUT } from "@/theme/layout";
+import { medirAreaToque } from "../../apoio/area-toque";
 import { contraste, type Rgb } from "../../helpers/cor";
-import { aguardarHidratacao } from "../helpers/pagina";
+import { abrirDiaSeResumo, aguardarHidratacao } from "../helpers/pagina";
 
-async function cores(elemento: Locator) {
-  return elemento.evaluate((no) => {
-    const tela = document.createElement("canvas");
-    tela.width = tela.height = 1;
-    const desenho = tela.getContext("2d");
-    if (!desenho) throw new Error("Não foi possível analisar as cores.");
-    const cor = (valor: string) => {
-      desenho.clearRect(0, 0, 1, 1);
-      desenho.fillStyle = valor;
+/** Cores do controle e da superfície atrás dele, com as transparências já compostas. */
+async function medirCores(controle: Locator) {
+  const medida = await controle.evaluate((no) => {
+    const desenho = document.createElement("canvas").getContext("2d");
+    if (!desenho) throw new Error("Canvas indisponível.");
+    const pintar = (...cores: string[]) => {
+      desenho.fillStyle = "white";
       desenho.fillRect(0, 0, 1, 1);
-      return Array.from(desenho.getImageData(0, 0, 1, 1).data);
+      for (const cor of cores) {
+        desenho.fillStyle = cor;
+        desenho.fillRect(0, 0, 1, 1);
+      }
+      return Array.from(desenho.getImageData(0, 0, 1, 1).data.slice(0, 3));
     };
-    const compor = (valor: string, base: string) => {
-      desenho.clearRect(0, 0, 1, 1);
-      desenho.fillStyle = base;
-      desenho.fillRect(0, 0, 1, 1);
-      desenho.fillStyle = valor;
-      desenho.fillRect(0, 0, 1, 1);
-      return Array.from(desenho.getImageData(0, 0, 1, 1).data);
-    };
-    const estilo = getComputedStyle(no);
     const camadas: string[] = [];
-    for (let pai = no.parentElement; pai; pai = pai.parentElement) {
-      const fundo = getComputedStyle(pai).backgroundColor;
-      camadas.push(fundo);
-      if (cor(fundo)[3] === 255) break;
-    }
-    desenho.clearRect(0, 0, 1, 1);
-    for (const fundo of camadas.reverse()) {
-      desenho.fillStyle = fundo;
-      desenho.fillRect(0, 0, 1, 1);
-    }
-    const [r, g, b, a] = desenho.getImageData(0, 0, 1, 1).data;
-    if (a !== 255) throw new Error("A superfície sob o controle precisa ser opaca.");
-    const superficie = `rgb(${r}, ${g}, ${b})`;
+    for (let pai = no.parentElement; pai; pai = pai.parentElement)
+      camadas.unshift(getComputedStyle(pai).backgroundColor);
+    const estilo = getComputedStyle(no);
     return {
-      fundo: compor(estilo.backgroundColor, superficie),
-      fundoBruto: cor(estilo.backgroundColor),
-      borda: compor(estilo.borderTopColor, superficie),
-      larguraBorda: estilo.borderTopWidth,
-      texto: cor(estilo.color),
-      superficie: cor(superficie),
+      atras: pintar(...camadas),
+      fundo: pintar(...camadas, estilo.backgroundColor),
+      fio: pintar(...camadas, estilo.backgroundColor, estilo.borderTopColor),
+      texto: pintar(...camadas, estilo.backgroundColor, estilo.color),
     };
   });
+  const rgb = (canais: number[]) => canais.map((canal) => canal / 255) as Rgb;
+  return {
+    atras: rgb(medida.atras),
+    fundo: rgb(medida.fundo),
+    fio: rgb(medida.fio),
+    texto: rgb(medida.texto),
+  };
 }
-
-function rgb(cor: number[]): Rgb {
-  return [(cor[0] ?? 0) / 255, (cor[1] ?? 0) / 255, (cor[2] ?? 0) / 255];
-}
-
-// Na referência, setas e período do Painel são controles de cartão sobre o fundo da página.
-const FUNDO_CARTAO = { light: [255, 255, 255, 255], dark: [24, 29, 25, 255] } as const;
 
 test("os cartões de indicadores empilham no celular e ficam lado a lado com respiro", async ({
   page,
@@ -94,90 +77,44 @@ test("os cartões de indicadores empilham no celular e ficam lado a lado com res
   }
 });
 
-test("as setas de data do painel usam a superfície de cartão e contorno legível", async ({
-  page,
-}, info) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-  await page.addInitScript(() => localStorage.setItem("theme", "system"));
-  await page.goto("/");
-  await aguardarHidratacao(page);
-  const anterior = page.getByRole("button", { name: "Dia anterior", exact: true });
-  await expect(anterior).toBeVisible();
-  await page.mouse.move(389, 843);
-  const medida = await cores(anterior);
-  const fundo = rgb(medida.fundo);
-  const texto = rgb(medida.texto);
-  await page.screenshot({ path: info.outputPath("painel-claro.png"), animations: "disabled" });
-  await info.attach("medidas", {
-    body: JSON.stringify({
-      medida,
-      textoFundo: contraste(texto, fundo),
-    }),
-    contentType: "application/json",
-  });
-  expect(medida.fundoBruto).toEqual(FUNDO_CARTAO.light);
-  expect(medida.larguraBorda).toBe("1px");
-  expect(contraste(rgb(medida.borda), rgb(medida.superficie))).toBeGreaterThanOrEqual(3);
-  expect(contraste(texto, fundo)).toBeGreaterThanOrEqual(4.5);
-  await anterior.click();
-  await expect(page.getByRole("button", { name: "Dia seguinte", exact: true })).toBeEnabled();
-});
-
 for (const tema of ["light", "dark"] as const) {
-  test(`setas preservam interação e controles vizinhos em ${tema}`, async ({ page }, info) => {
+  test(`os controles do Painel são legíveis e alcançáveis em ${tema}`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: tema, reducedMotion: "reduce" });
     await page.addInitScript(() => localStorage.setItem("theme", "system"));
     await page.goto("/");
     await aguardarHidratacao(page);
     await expect(page.locator("html")).toHaveAttribute("data-mui-color-scheme", tema);
-    await page.mouse.move(389, 843);
+    await abrirDiaSeResumo(page);
     const anterior = page.getByRole("button", { name: "Dia anterior", exact: true });
     const seguinte = page.getByRole("button", { name: "Dia seguinte", exact: true });
-    const periodo = page.getByRole("button", { name: /^(Dia do painel|Resumo da semana):/ });
-    await expect(anterior).toBeEnabled();
-    await expect(seguinte).toBeDisabled();
-    const seta = await cores(anterior);
-    // O resumo semanal não tem navegação de gráficos; o seletor de período
-    // continua presente tanto no domingo quanto nos demais dias.
-    const controle = await cores(periodo);
-    expect(seta.fundoBruto).toEqual(FUNDO_CARTAO[tema]);
-    expect(controle.fundoBruto).toEqual(FUNDO_CARTAO[tema]);
-    expect(seta.larguraBorda).toBe("1px");
-    expect(controle.larguraBorda).toBe("1px");
-    expect(contraste(rgb(seta.borda), rgb(seta.superficie))).toBeGreaterThanOrEqual(3);
-    expect(contraste(rgb(controle.borda), rgb(controle.superficie))).toBeGreaterThanOrEqual(3);
-    expect(contraste(rgb(controle.texto), rgb(controle.fundo))).toBeGreaterThanOrEqual(4.5);
-    const caixa = await anterior.boundingBox();
-    expect(caixa?.width).toBeGreaterThanOrEqual(44);
-    expect(caixa?.height).toBeGreaterThanOrEqual(44);
+    const resumo = page.getByRole("button", { name: /^Resumo da semana:/ });
+    // Um dia atrás, as duas setas respondem. Na segunda-feira, esse dia é o domingo do resumo.
+    await anterior.click();
+    await expect(seguinte).toBeEnabled();
+    if (await resumo.isVisible()) await anterior.click();
+    await page.mouse.move(389, 843);
+
+    const datas = [anterior, page.getByRole("button", { name: /^Dia do painel:/ }), seguinte];
+    for (const controle of [
+      ...datas,
+      page.getByRole("button", { name: "Próximo gráfico", exact: true }),
+    ]) {
+      const cores = await medirCores(controle);
+      expect(contraste(cores.texto, cores.fundo)).toBeGreaterThanOrEqual(4.5);
+      await controle.scrollIntoViewIfNeeded();
+      const area = await medirAreaToque(controle);
+      expect(Math.min(area.width, area.height)).toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque);
+    }
+
+    // O Tab marca a entrada por teclado, e o contorno aparece de um controle ao seguinte.
     await page.keyboard.press("Tab");
     await anterior.focus();
-    await expect(anterior).toBeFocused();
-    expect(await anterior.evaluate((no) => no.matches(":focus-visible"))).toBe(true);
-    const foco = await anterior.evaluate((no) => ({
-      sombra: getComputedStyle(no).boxShadow,
-      contorno: getComputedStyle(no).outlineStyle,
-    }));
-    expect(foco.sombra !== "none" || foco.contorno !== "none").toBe(true);
-    await page.keyboard.press("Enter");
-    await expect(seguinte).toBeEnabled();
-    await seguinte.click();
-    await expect(seguinte).toBeDisabled();
-    await page.screenshot({ path: info.outputPath(`painel-${tema}.png`), animations: "disabled" });
-
-    // Verifica também o controle de gráficos da vista diária, inclusive aos domingos.
-    if ((await periodo.getAttribute("aria-label"))?.startsWith("Resumo da semana")) {
-      await anterior.click();
+    for (const controle of datas) {
+      await expect(controle).toBeFocused();
+      await expect(controle).toHaveCSS("outline-style", "solid");
+      await expect(controle).toHaveCSS("outline-width", `${TOKENS_LAYOUT.controle.foco}px`);
+      await page.keyboard.press("Tab");
     }
-    await expect(periodo).toHaveAttribute("aria-label", /^Dia do painel:/);
-    const grafico = page.getByRole("button", { name: "Próximo gráfico", exact: true });
-    const coresGrafico = await cores(grafico);
-    expect(coresGrafico.fundoBruto[3]).toBe(0);
-    expect(coresGrafico.larguraBorda).toBe("1px");
-    expect(contraste(rgb(coresGrafico.borda), rgb(coresGrafico.superficie))).toBeGreaterThanOrEqual(
-      3,
-    );
   });
 }

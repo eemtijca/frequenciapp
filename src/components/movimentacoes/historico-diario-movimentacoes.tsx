@@ -12,18 +12,7 @@ import { CaixasDeInfo } from "@/components/ui/mui/caixas-de-info";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import type { FalhaDeLeitura } from "./use-historico-movimentacoes";
 import { Simbolo } from "../ui/mui/simbolo";
-
-const ESTILO_LEITOR = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0, 0, 0, 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;
+import { somenteLeitor } from "@/theme/sistema";
 
 interface Linha {
   id: string;
@@ -84,7 +73,7 @@ export function HistoricoDiarioMovimentacoes({
           role="status"
           aria-live="polite"
           aria-atomic="true"
-          sx={ESTILO_LEITOR}
+          sx={somenteLeitor}
         >
           {carregando ? textoCarregando : leituraConcluida ? `${titulo}: ${rotuloTotal}.` : ""}
         </Typography>

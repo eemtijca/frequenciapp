@@ -5,7 +5,7 @@ import type { ComponentProps } from "react";
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import { TOKENS_LAYOUT } from "@/theme/layout";
-import { cor, espaco, raio, tipo, transicaoCores } from "@/theme/sistema";
+import { cor, espaco, sombraCurta, tipo, transicaoCores } from "@/theme/sistema";
 import { ESTILO_ALVO_TOQUE } from "./alvo-toque";
 import { Simbolo } from "./simbolo";
 
@@ -21,18 +21,20 @@ export function GatilhoCampo({
         ...ESTILO_ALVO_TOQUE,
         display: "flex",
         width: "100%",
-        minHeight: 44,
-        gap: "2px",
-        px: espaco.md,
-        py: "6px",
-        border: `1px solid ${tema.vars.palette.bordaControle}`,
-        borderRadius: raio.padrao,
-        bgcolor: cor.fundoCartao,
+        minHeight: TOKENS_LAYOUT.controle.medio,
+        gap: espaco.xs,
+        pl: `${TOKENS_LAYOUT.controle.recuo - 1}px`,
+        pr: "13px",
+        py: "5px",
+        border: `1px solid ${cor.contorno}`,
+        borderRadius: `${TOKENS_LAYOUT.controle.raio}px`,
+        bgcolor: cor.fundoControle,
         color: cor.naSuperficie,
+        boxShadow: sombraCurta,
         ...transicaoCores,
         "@media (hover: hover)": { "&:hover": { bgcolor: cor.fundoRealce } },
         "&.Mui-focusVisible": {
-          outline: `${TOKENS_LAYOUT.campo.foco}px solid ${cor.primaria}`,
+          outline: `${TOKENS_LAYOUT.controle.foco}px solid ${cor.primaria}`,
           outlineOffset: 2,
         },
         "&.Mui-disabled": { color: tema.vars.palette.text.disabled },
@@ -51,7 +53,11 @@ export function GatilhoCampo({
       >
         {children}
       </Box>
-      <Simbolo nome="unfold_more" tamanho={18} sx={{ flexShrink: 0 }} />
+      <Simbolo
+        nome="unfold_more"
+        tamanho={TOKENS_LAYOUT.icone}
+        sx={{ flexShrink: 0, color: cor.naSuperficieVariante }}
+      />
     </ButtonBase>
   );
 }

@@ -104,9 +104,9 @@ describe("diálogo", () => {
         createElement("p", null, "Formulário"),
       ),
     );
-    expect(TOKENS_LAYOUT.dialogo).toEqual({ larguraMaxima: 560, padding: 24, raio: 24 });
+    expect(TOKENS_LAYOUT.dialogo).toEqual({ larguraMaxima: 560, padding: 20, raio: 24 });
     expect(html).toContain("max-width:560px");
-    expect(html).toContain("padding:24px");
+    expect(html).toContain("padding:16px 16px 8px 20px");
     expect(html).toContain("border-radius:24px");
   });
 });
@@ -133,7 +133,7 @@ describe("diálogo de confirmação", () => {
         descricao: "Revise antes de confirmar",
         onConfirmar: () => {},
         onCancelar: () => {},
-        operacaoEmAndamento: true,
+        ocupado: true,
         destrutivo: true,
       }),
     );

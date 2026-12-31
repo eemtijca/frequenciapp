@@ -5,13 +5,14 @@ import { useState } from "react";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import { diasDoMes, rotuloMes } from "@/domain/frequencia";
+import { diasDoMes } from "@/domain/frequencia";
 import { Acordeao } from "@/components/ui/mui/acordeao";
 import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
 import { Selecionar } from "@/components/ui/mui/selecionar";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import DialogoEnvio, { type ObjetivoEdicaoPlanilha } from "@/components/grade/dialogo-envio";
+import { raio } from "@/theme/sistema";
 import { Simbolo, iconeSimbolo, type ComponenteSimbolo } from "../../ui/mui/simbolo";
 
 const ACOES: readonly {
@@ -89,7 +90,6 @@ export function EditorPlanilhaChamada({
             valor={mes}
             max={diaCorrente.slice(0, 7)}
             rotuloAcessivel="Mês da planilha para editar"
-            rotulo={rotuloMes(mes)}
             onValor={setMes}
           />
         </Campo>
@@ -125,7 +125,7 @@ export function EditorPlanilhaChamada({
               sx={{
                 position: "relative",
                 minHeight: 112,
-                height: "auto",
+                borderRadius: raio.lg,
                 flexDirection: "column",
                 gap: 1,
                 paddingX: 1,

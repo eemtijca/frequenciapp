@@ -1,7 +1,7 @@
 "use client";
 
-// Abas MUI como trilho de pílulas: todas visíveis no celular, troca por toque,
-// teclado e painéis visitados preservados, com vínculo ARIA completo.
+// Abas em um trilho de pílulas, todas visíveis no celular: troca por toque e teclado,
+// painéis visitados preservados e vínculo ARIA completo.
 import {
   useRef,
   useState,
@@ -13,11 +13,8 @@ import {
 import Box from "@mui/material/Box";
 import ButtonBase from "@mui/material/ButtonBase";
 import Stack from "@mui/material/Stack";
-import { alpha, type Theme } from "@mui/material/styles";
 import { ESPACO_COMPOSICAO, TOKENS_LAYOUT } from "@/theme/layout";
-import { brand } from "@/theme/paleta";
-
-export type VarianteAbas = "scrollable" | "standard" | "fullWidth";
+import { ESTILO_TRILHO, estiloOpcaoDoTrilho } from "./trilho";
 
 export interface ItemAba<T extends string = string> {
   valor: T;
@@ -35,8 +32,6 @@ export interface AbasProps<T extends string> {
   ativo: T;
   onChange: (valor: T) => void;
   rotuloAcessivel: string;
-  /** Mantido para compatibilidade; o trilho usa a mesma grade em qualquer largura. */
-  variant?: VarianteAbas;
   dataPager?: string;
   /** Permite uma apresentação de página sem desmontar os painéis visitados. */
   ocultarTrilho?: boolean;
@@ -44,55 +39,8 @@ export interface AbasProps<T extends string> {
   acaoNoTrilho?: ReactNode;
 }
 
-const RECUO_TRILHO = 4;
-const RAIO_ABA = 18;
-
-function estiloAba(tema: Theme, ativo: boolean) {
-  return {
-    display: "flex",
-    minWidth: 0,
-    minHeight: 48,
-    alignItems: "center",
-    justifyContent: "center",
-    flexDirection: { xs: "column", sm: "row" },
-    gap: { xs: 0.25, sm: 0.75 },
-    px: { xs: 0.5, sm: 1 },
-    borderRadius: `${RAIO_ABA}px`,
-    color: ativo ? tema.vars.palette.text.primary : tema.vars.palette.text.secondary,
-    backgroundColor: ativo ? alpha(brand[500], 0.14) : "transparent",
-    // O marcador distingue a seleção mesmo quando o preenchimento tonal quase se funde
-    // ao trilho. Não ocupa espaço nem substitui o anel externo de foco.
-    ...(ativo && {
-      "&::after": {
-        content: '""',
-        position: "absolute",
-        inset: 0,
-        borderRadius: "inherit",
-        border: `2px solid ${tema.vars.palette.primary.main}`,
-        pointerEvents: "none",
-        "@media (forced-colors: active)": {
-          borderColor: "Highlight",
-          forcedColorAdjust: "none",
-        },
-      },
-    }),
-    fontSize: { xs: "0.6875rem", sm: "0.75rem" },
-    fontWeight: 600,
-    lineHeight: 1.2,
-    transition: tema.transitions.create(["background-color", "color"], { duration: 100 }),
-    "&:hover": {
-      backgroundColor: ativo ? alpha(brand[500], 0.2) : tema.vars.palette.action.hover,
-    },
-    "&:focus-visible": {
-      outline: `${TOKENS_LAYOUT.campo.foco}px solid ${tema.vars.palette.primary.main}`,
-      outlineOffset: 2,
-    },
-    "&.Mui-disabled": {
-      color: tema.vars.palette.text.disabled,
-      backgroundColor: "transparent",
-    },
-  };
-}
+/** No computador, o trilho não se estica pela tela inteira. */
+const LARGURA_TRILHO = 480;
 
 export function Abas<T extends string>({
   itens,
@@ -151,17 +99,13 @@ export function Abas<T extends string>({
       aria-label={rotuloAcessivel}
       hidden={ocultarTrilho}
       onKeyDown={aoTeclar}
-      sx={(tema) => ({
-        display: ocultarTrilho ? "none" : "grid",
+      sx={{
+        ...ESTILO_TRILHO,
+        display: ocultarTrilho ? "none" : "flex",
         flex: 1,
         minWidth: 0,
-        gridTemplateColumns: `repeat(${itens.length}, minmax(0, 1fr))`,
-        gap: 0.5,
-        p: `${RECUO_TRILHO}px`,
-        // O raio externo acompanha a curva da aba a uma distância igual ao recuo.
-        borderRadius: `${RAIO_ABA + RECUO_TRILHO}px`,
-        backgroundColor: tema.vars.palette.action.hover,
-      })}
+        maxWidth: { md: LARGURA_TRILHO },
+      }}
     >
       {itens.map((item, indice) => {
         const selecionado = item.valor === ativo;
@@ -182,30 +126,32 @@ export function Abas<T extends string>({
             tabIndex={selecionado ? 0 : -1}
             disabled={item.desabilitado}
             onClick={() => trocar(item.valor)}
-            sx={(tema) => estiloAba(tema, selecionado)}
+            sx={(tema) => ({
+              ...estiloOpcaoDoTrilho(selecionado),
+              "&.Mui-disabled": { color: tema.vars.palette.text.disabled },
+            })}
           >
             {item.icone ? (
-              <Box component="span" aria-hidden="true" sx={{ display: "flex", flexShrink: 0 }}>
+              <Box
+                component="span"
+                aria-hidden="true"
+                sx={{ display: { xs: "none", sm: "flex" }, flexShrink: 0 }}
+              >
                 {item.icone}
               </Box>
             ) : null}
-            <Box
-              component="span"
-              sx={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}
-            >
-              {item.rotuloCurto ? (
-                <>
-                  <Box component="span" sx={{ display: { xs: "inline", sm: "none" } }}>
-                    {item.rotuloCurto}
-                  </Box>
-                  <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
-                    {item.rotulo}
-                  </Box>
-                </>
-              ) : (
-                item.rotulo
-              )}
-            </Box>
+            {item.rotuloCurto ? (
+              <>
+                <Box component="span" sx={{ display: { xs: "inline", sm: "none" } }}>
+                  {item.rotuloCurto}
+                </Box>
+                <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
+                  {item.rotulo}
+                </Box>
+              </>
+            ) : (
+              item.rotulo
+            )}
           </ButtonBase>
         );
       })}
@@ -214,7 +160,12 @@ export function Abas<T extends string>({
 
   return (
     <Box sx={{ minWidth: 0 }}>
-      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center" }}>
+      <Stack
+        direction="row"
+        spacing={1}
+        useFlexGap
+        sx={{ alignItems: "center", justifyContent: "space-between" }}
+      >
         {trilho}
         {!ocultarTrilho && acaoNoTrilho}
       </Stack>
@@ -238,7 +189,7 @@ export function Abas<T extends string>({
               sx={(tema) => ({
                 minWidth: 0,
                 "&:focus-visible": {
-                  outline: `${TOKENS_LAYOUT.campo.foco}px solid ${tema.vars.palette.primary.main}`,
+                  outline: `${TOKENS_LAYOUT.controle.foco}px solid ${tema.vars.palette.primary.main}`,
                   outlineOffset: 2,
                 },
               })}

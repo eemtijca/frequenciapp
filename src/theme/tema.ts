@@ -20,7 +20,7 @@ export const tema = createTheme({
   colorSchemes,
   typography: tipografia,
   shape: {
-    borderRadius: RAIOS.controle,
+    borderRadius: RAIOS.caixa,
   },
   shadows: sombras,
   breakpoints: {

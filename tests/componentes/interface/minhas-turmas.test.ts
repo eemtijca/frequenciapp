@@ -14,6 +14,7 @@ import { barClasses } from "@mui/x-charts/BarChart";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import type { EstatisticasDoDiretor } from "@/domain/estatisticas-diretor";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { medirAreaToque } from "../../apoio/area-toque";
 import { criarServidorFixture, type ServidorFixture } from "../../apoio/vite";
 
 const rotaEstatisticas = "/api/diretor/estatisticas";
@@ -235,9 +236,7 @@ async function medirCabecalho(pagina: Page) {
   const topo = cabecalho(pagina);
   const altura = (await caixa(topo)).height;
   const identidade = await caixa(topo.getByText("FrequenciApp", { exact: true }));
-  const atualizacao = await caixa(
-    topo.getByText("Atualizado em 23/11/2026 às 21:11", { exact: true }),
-  );
+  const atualizacao = await caixa(topo.getByText("Atualizado às 21:11", { exact: true }));
   const acoes = await Promise.all(
     nomesDasAcoes.map((name) => caixa(topo.getByRole("button", { name }))),
   );
@@ -461,24 +460,14 @@ it("em 320 px preserva os alvos do cabeçalho, Tab e a leitura do resumo", async
       for (const name of nomesDasAcoes) {
         const botao = cabecalho(pagina).getByRole("button", { name });
         await esperar(botao).toHaveCount(1);
-        const alvo = await botao.evaluate((el) => {
-          const r = el.getBoundingClientRect();
-          const xs = [r.left + 1, r.right - 1],
-            ys = [r.top + 1, r.bottom - 1];
-          return {
-            largura: r.width,
-            altura: r.height,
-            clicavel: xs.every((x) =>
-              ys.every((y) => el.contains(document.elementFromPoint(x, y))),
-            ),
-          };
-        });
-        alvos.push(alvo);
+        alvos.push(await medirAreaToque(botao));
         await pagina.keyboard.press("Tab");
         await esperar(botao).toBeFocused();
         expect(await botao.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
       }
-      expect(alvos).toEqual(nomesDasAcoes.map(() => ({ largura: 48, altura: 48, clicavel: true })));
+      expect(alvos).toEqual(
+        nomesDasAcoes.map(() => ({ width: 48, height: 48, recebeToque: true })),
+      );
       expect(await pagina.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
       const resumo = painel(pagina).getByRole("group", { name: "Resumo do período" });
       const medidas = [];
@@ -506,7 +495,7 @@ it("preserva a atualização, os menus e os diálogos ao mudar a largura", async
     const atualizar = topo.getByRole("button", { name: "Atualizar tela" });
     await pagina.clock.setFixedTime(new Date(`${dia}T21:12:00-03:00`));
     await atualizar.tap();
-    await esperar(topo.getByText("Atualizado em 23/11/2026 às 21:12")).toBeVisible();
+    await esperar(topo.getByText("Atualizado às 21:12", { exact: true })).toBeVisible();
     expect(pedidos.filter((r) => r.caminho === rotaEstatisticas)).toHaveLength(2);
     // O mesmo gatilho e seu foco são preservados quando o layout muda com menu aberto.
     await pagina.keyboard.press("Tab");
@@ -1188,10 +1177,13 @@ it("acomoda nome longo no cabeçalho ao cruzar de 639 para 640 px", async () => 
         const medidas = await medirCabecalho(pagina);
         expect(await pagina.evaluate(() => document.documentElement.scrollWidth)).toBe(largura);
         for (const alvo of medidas.acoes) {
-          expect(alvo.width).toBeGreaterThanOrEqual(48);
-          expect(alvo.height).toBeGreaterThanOrEqual(48);
           expect(alvo.x).toBeGreaterThanOrEqual(0);
           expect(alvo.x + alvo.width).toBeLessThanOrEqual(largura);
+        }
+        for (const name of nomesDasAcoes) {
+          const toque = await medirAreaToque(topo.getByRole("button", { name }));
+          expect(toque.width).toBeGreaterThanOrEqual(48);
+          expect(toque.height).toBeGreaterThanOrEqual(48);
         }
         const papel = await identidade.evaluate((el) => el.scrollWidth <= el.clientWidth);
         expect(papel).toBe(true);

@@ -25,6 +25,7 @@ import { CaixasDeInfo } from "@/components/ui/mui/caixas-de-info";
 import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
 import { Dialogo } from "@/components/ui/mui/dialogo";
 import { Simbolo } from "../ui/mui/simbolo";
+import { somenteLeitor } from "@/theme/sistema";
 
 interface PlanoResumo {
   turmaOriginalId: string;
@@ -362,14 +363,14 @@ export default function DialogoEnvio({
       aberto={aberto}
       onFechar={() => onAbrir(false)}
       titulo={`${objetivo ? "Editar planilha de " : "Enviar "}${rotulo}`}
-      tamanho="grande"
+      telaCheiaNoCelular
       acoes={
         <>
           <Botao variante="contorno" onClick={() => onAbrir(false)} disabled={enviando}>
             {enviou ? "Fechar" : "Cancelar"}
           </Botao>
           <Botao
-            variante="secundario"
+            variante="principal"
             carregando={enviando}
             icone={<Simbolo nome="send" />}
             onClick={() => void (enviou ? simular() : enviar())}
@@ -416,16 +417,7 @@ export default function DialogoEnvio({
 
         {!objetivo ? (
           <FormControl component="fieldset" disabled={enviando || carregando} sx={{ minWidth: 0 }}>
-            <FormLabel
-              component="legend"
-              sx={{
-                position: "absolute",
-                width: "1px",
-                height: "1px",
-                overflow: "hidden",
-                clip: "rect(0 0 0 0)",
-              }}
-            >
+            <FormLabel component="legend" sx={somenteLeitor}>
               O que enviar
             </FormLabel>
             <RadioGroup
@@ -519,6 +511,7 @@ export default function DialogoEnvio({
                   <Stack
                     direction="row"
                     spacing={1}
+                    useFlexGap
                     sx={{ alignItems: "baseline", flexWrap: "wrap" }}
                   >
                     <Typography component="span" variant="caption" sx={{ fontWeight: 600 }}>

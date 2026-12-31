@@ -198,7 +198,7 @@ export default function VistaPeriodo({ diaCorrente, series, turmas, alunos }: Pr
             </Grid>
           </Grid>
           <Box sx={{ mt: 2 }}>
-            <Botao type="submit" variante="secundario" carregando={executando}>
+            <Botao type="submit" variante="principal" carregando={executando}>
               Gerar gráfico
             </Botao>
           </Box>

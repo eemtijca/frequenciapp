@@ -122,7 +122,7 @@ export function BlocoModoCompletoPlanilha({
             </Typography>
           </Box>
         </Stack>
-        <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
+        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
           <Botao
             type="button"
             variante="contorno"
@@ -150,7 +150,21 @@ export function BlocoModoCompletoPlanilha({
         aberto={destrave}
         onFechar={() => setDestrave(false)}
         titulo="Liberar modo completo"
-        tamanho="medio"
+        acoes={
+          <>
+            <Botao variante="suave" onClick={() => setDestrave(false)}>
+              Cancelar
+            </Botao>
+            <Botao
+              variante="principal"
+              onClick={() => void destravar()}
+              disabled={frase.trim().toUpperCase() !== FRASE_MODO_COMPLETO || senha === ""}
+              carregando={destravando}
+            >
+              Liberar
+            </Botao>
+          </>
+        }
       >
         <Stack spacing={2}>
           <AlertaCompacto
@@ -188,20 +202,6 @@ export function BlocoModoCompletoPlanilha({
               autoComplete="current-password"
             />
           </Campo>
-          <Stack direction="row" spacing={2} sx={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
-            <Botao type="button" variante="contorno" onClick={() => setDestrave(false)}>
-              Cancelar
-            </Botao>
-            <Botao
-              type="button"
-              variante="secundario"
-              onClick={() => void destravar()}
-              disabled={frase.trim().toUpperCase() !== FRASE_MODO_COMPLETO || senha === ""}
-              carregando={destravando}
-            >
-              Liberar
-            </Botao>
-          </Stack>
         </Stack>
       </Dialogo>
     </>
@@ -319,6 +319,7 @@ export function BlocoRiscoPlanilha({
           <Stack
             direction="row"
             spacing={1}
+            useFlexGap
             sx={{ flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}
           >
             <Typography variant="body2" sx={{ fontWeight: 600 }}>
@@ -425,6 +426,7 @@ export function BlocoRiscoPlanilha({
           <Stack
             direction="row"
             spacing={1}
+            useFlexGap
             sx={{
               flexWrap: "wrap",
               alignItems: "center",
@@ -455,7 +457,25 @@ export function BlocoRiscoPlanilha({
         aberto={restaurar !== null}
         onFechar={() => setRestaurar(null)}
         titulo="Restaurar cópia"
-        tamanho="medio"
+        acoes={
+          <>
+            <Botao variante="suave" onClick={() => setRestaurar(null)}>
+              Cancelar
+            </Botao>
+            <Botao
+              variante="principal"
+              onClick={() => void confirmarRestaurar()}
+              disabled={
+                frase.trim().toUpperCase() !== FRASE_MODO_COMPLETO ||
+                senha === "" ||
+                chaveAtiva === "restaurar"
+              }
+              carregando={chaveAtiva === "restaurar"}
+            >
+              Restaurar
+            </Botao>
+          </>
+        }
       >
         <Stack spacing={2}>
           <AlertaCompacto
@@ -479,24 +499,6 @@ export function BlocoRiscoPlanilha({
               autoComplete="current-password"
             />
           </Campo>
-          <Stack direction="row" spacing={2} sx={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
-            <Botao type="button" variante="contorno" onClick={() => setRestaurar(null)}>
-              Cancelar
-            </Botao>
-            <Botao
-              type="button"
-              variante="secundario"
-              onClick={() => void confirmarRestaurar()}
-              disabled={
-                frase.trim().toUpperCase() !== FRASE_MODO_COMPLETO ||
-                senha === "" ||
-                chaveAtiva === "restaurar"
-              }
-              carregando={chaveAtiva === "restaurar"}
-            >
-              Restaurar
-            </Botao>
-          </Stack>
         </Stack>
       </Dialogo>
 
@@ -504,7 +506,25 @@ export function BlocoRiscoPlanilha({
         aberto={abaRemover !== null}
         onFechar={() => setAbaRemover(null)}
         titulo="Remover aba"
-        tamanho="medio"
+        acoes={
+          <>
+            <Botao variante="suave" onClick={() => setAbaRemover(null)}>
+              Cancelar
+            </Botao>
+            <Botao
+              variante="destrutivo"
+              onClick={() => void confirmarRemocaoAba()}
+              disabled={
+                frase.trim().toUpperCase() !== FRASE_MODO_COMPLETO ||
+                senha === "" ||
+                chaveAtiva === `remover-aba-${abaRemover}`
+              }
+              carregando={chaveAtiva === `remover-aba-${abaRemover}`}
+            >
+              Remover aba
+            </Botao>
+          </>
+        }
       >
         <Stack spacing={2}>
           <AlertaCompacto
@@ -528,24 +548,6 @@ export function BlocoRiscoPlanilha({
               autoComplete="current-password"
             />
           </Campo>
-          <Stack direction="row" spacing={2} sx={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
-            <Botao type="button" variante="contorno" onClick={() => setAbaRemover(null)}>
-              Cancelar
-            </Botao>
-            <Botao
-              type="button"
-              variante="destrutivo"
-              onClick={() => void confirmarRemocaoAba()}
-              disabled={
-                frase.trim().toUpperCase() !== FRASE_MODO_COMPLETO ||
-                senha === "" ||
-                chaveAtiva === `remover-aba-${abaRemover}`
-              }
-              carregando={chaveAtiva === `remover-aba-${abaRemover}`}
-            >
-              Remover aba
-            </Botao>
-          </Stack>
         </Stack>
       </Dialogo>
 
@@ -555,7 +557,7 @@ export function BlocoRiscoPlanilha({
         descricao="A conexão e a configuração serão removidas do app. O arquivo no Google será mantido."
         rotuloConfirmar="Desconectar"
         destrutivo
-        operacaoEmAndamento={chaveAtiva === "desconectar"}
+        ocupado={chaveAtiva === "desconectar"}
         onConfirmar={() => {
           setConfirmarDesconexao(false);
           void desconectar();

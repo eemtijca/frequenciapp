@@ -2,6 +2,8 @@
 // ou de banco: tudo aqui é testável de forma isolada.
 import type { Feriado, PeriodoLetivo } from "@/domain/calendario-letivo";
 import { clonarBarraInferiorPadrao, type ConfiguracaoBarraInferior } from "@/domain/barra-inferior";
+import { compararNaChamada } from "@/domain/ordenacao-alunos";
+import { comMaiuscula } from "@/domain/texto";
 import type { PapelDaEquipe } from "@/domain/usuarios";
 
 /** Marca de frequência de um aluno em um dia. */
@@ -401,6 +403,12 @@ export function rotuloDeTurma(serieNome: string, turmaNome: string): string {
   return `${serieNome.trim()} ${turmaNome.trim()}`.trim();
 }
 
+/** Nome curto da turma, como "1º A". Sem número na série, vale o rótulo inteiro. */
+export function nomeCurtoDaTurma(turma: Pick<Turma, "serieNome" | "nome" | "rotulo">): string {
+  const ordinal = /^\d+[ºª°]/.exec(turma.serieNome)?.[0];
+  return ordinal ? `${ordinal} ${turma.nome}` : turma.rotulo;
+}
+
 /** A seleção de série inclui todas as suas turmas; turmas avulsas se somam. */
 export function exibirOrigemNaChamada(
   configuracoes: Configuracoes,
@@ -524,10 +532,15 @@ export function diasEntre(de: string, ate: string): string[] {
   return dias;
 }
 
+/** Segunda a sábado da semana de um dia; no domingo, a que acabou de terminar. */
+export function semanaDeChamada(dia: string): string[] {
+  const segunda = diaSeguinte(dia, 1 - diaDaSemanaIso(dia));
+  return [0, 1, 2, 3, 4, 5].map((deslocamento) => diaSeguinte(segunda, deslocamento));
+}
+
 /** Segunda a sexta da semana de um dia. */
 export function semanaDeAula(dia: string): string[] {
-  const segunda = diaSeguinte(dia, -(diaDaSemanaIso(dia) - 1));
-  return [0, 1, 2, 3, 4].map((deslocamento) => diaSeguinte(segunda, deslocamento));
+  return semanaDeChamada(dia).slice(0, 5);
 }
 
 /** Modos de período da grade e dos relatórios. */
@@ -571,7 +584,7 @@ const NOMES_DOS_MESES = [
 export function nomeDoMes(mes: string): string {
   const numero = Number(mes.split("-")[1] ?? "0");
   const nome = NOMES_DOS_MESES[numero - 1] ?? "";
-  return nome === "" ? "" : `${nome.charAt(0).toUpperCase()}${nome.slice(1)}`;
+  return comMaiuscula(nome);
 }
 
 /** Mês por extenso com ano, para rótulos amigáveis. */
@@ -643,11 +656,14 @@ export function rotuloDiaSemana(dia: string): string {
   return NOMES_DOS_DIAS[data.getUTCDay()] ?? "";
 }
 
+/** Dia da semana em três letras, como "Seg" e "Sáb". */
+export function siglaDoDia(dia: string): string {
+  return comMaiuscula(rotuloDiaSemana(dia).slice(0, 3));
+}
+
 /** Data de um campo, como "Hoje, 11 nov". O ano só aparece quando não é o corrente. */
 export function rotuloDiaCurto(dia: string, diaCorrente: string): string {
-  const semana = rotuloDiaSemana(dia).slice(0, 3);
-  const quando =
-    dia === diaCorrente ? "Hoje" : `${semana.charAt(0).toUpperCase()}${semana.slice(1)}`;
+  const quando = dia === diaCorrente ? "Hoje" : siglaDoDia(dia);
   const [ano = "", mes = "", numero = ""] = dia.split("-");
   const data = `${Number(numero)} ${(NOMES_DOS_MESES[Number(mes) - 1] ?? "").slice(0, 3)}`;
   return `${quando}, ${data}${ano === diaCorrente.slice(0, 4) ? "" : ` ${ano}`}`;
@@ -658,6 +674,12 @@ export function rotuloDiaPorExtenso(dia: string): string {
   const [, mes = "", numero = ""] = dia.split("-");
   const semana = rotuloDiaSemana(dia).replace("-feira", "");
   return `${semana}, ${Number(numero)} de ${NOMES_DOS_MESES[Number(mes) - 1] ?? ""}`;
+}
+
+/** Data por extenso, como "11 de novembro de 2026". */
+export function rotuloDataPorExtenso(dia: string): string {
+  const [ano = "", mes = "", numero = ""] = dia.split("-");
+  return `${Number(numero)} de ${NOMES_DOS_MESES[Number(mes) - 1] ?? ""} de ${ano}`;
 }
 
 /** Data curta DD/MM, para rótulos densos. */
@@ -986,7 +1008,7 @@ export function montarGrade(
   }
   const linhas = alunosDaTurma
     .slice()
-    .sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome, "pt-BR"))
+    .sort(compararNaChamada)
     .map((aluno) => {
       const marcas: Record<string, Marca | undefined> = {};
       let faltas = 0;

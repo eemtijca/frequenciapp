@@ -22,13 +22,13 @@ afterAll(async () => {
 const TIPOS = ["Texto", "Pequeno", "Seletor", "Buscável", "Busca"] as const;
 type Tipo = (typeof TIPOS)[number];
 
-// O campo médio tem 40 px; o pequeno, 36 px; a busca usa o alvo de toque de 48 px.
+// O campo médio, a busca incluída, tem 44 px; o pequeno, 36 px.
 const ALTURAS: Record<Tipo, number> = {
-  Texto: TOKENS_LAYOUT.campo.medio,
-  Pequeno: TOKENS_LAYOUT.campo.pequeno,
-  Seletor: TOKENS_LAYOUT.campo.medio,
-  Buscável: TOKENS_LAYOUT.campo.medio,
-  Busca: TOKENS_LAYOUT.alvoToque,
+  Texto: TOKENS_LAYOUT.controle.medio,
+  Pequeno: TOKENS_LAYOUT.controle.pequeno,
+  Seletor: TOKENS_LAYOUT.controle.medio,
+  Buscável: TOKENS_LAYOUT.controle.medio,
+  Busca: TOKENS_LAYOUT.controle.medio,
 };
 
 interface Medida {
@@ -154,7 +154,7 @@ for (const tema of ["light", "dark"] as const) {
         for (const tipo of TIPOS) {
           const medida = await medir(page, `${tipo} ${superficie}`);
           expect(Math.round(medida.altura), `${tipo}: altura`).toBe(ALTURAS[tipo]);
-          expect(medida.raio, `${tipo}: raio`).toBe(`${TOKENS_LAYOUT.campo.raio}px`);
+          expect(medida.raio, `${tipo}: raio`).toBe(`${TOKENS_LAYOUT.controle.raio}px`);
           expect(medida.bordaPx, `${tipo}: borda`).toBe("1px");
           expect(
             contraste(medida.texto, medida.preenchimento),
@@ -196,7 +196,7 @@ for (const tema of ["light", "dark"] as const) {
         expect(foco.focoVisivel).toBe(true);
         expect(foco.bordaPx).toBe("1px");
         expect(foco.contorno).toBe("solid");
-        expect(foco.larguraContorno).toBe(`${TOKENS_LAYOUT.campo.foco}px`);
+        expect(foco.larguraContorno).toBe(`${TOKENS_LAYOUT.controle.foco}px`);
         expect(
           contraste(foco.bordaFoco, normal.preenchimento),
           "borda de foco: contraste",

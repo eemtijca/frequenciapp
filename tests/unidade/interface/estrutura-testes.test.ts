@@ -15,6 +15,11 @@ function ler(arquivo: string): string {
   return readFileSync(arquivo, "utf8");
 }
 
+/** Fora das primitivas, a interface compartilha só o calendário e a navegação entre períodos. */
+function permitidoNaInterface(caminho: string): boolean {
+  return caminho.includes("/mui/") || /\/(?:seletor|navegacao)-periodo$/.test(caminho);
+}
+
 function importa(texto: string, modulo: string): boolean {
   const escapado = modulo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(
@@ -79,8 +84,7 @@ describe("estrutura dos testes de interface", () => {
       expect(texto, arquivo).not.toContain("@/lib/utils");
       for (const achado of texto.matchAll(/from\s*["'](@\/components\/ui\/[^"']+)["']/g)) {
         const caminho = achado[1] ?? "";
-        const permitido = caminho.includes("/mui/") || caminho.endsWith("/seletor-periodo");
-        expect(permitido, `${arquivo} importa ${caminho}`).toBe(true);
+        expect(permitidoNaInterface(caminho), `${arquivo} importa ${caminho}`).toBe(true);
       }
     }
   });
@@ -96,8 +100,7 @@ describe("estrutura dos testes de interface", () => {
       }
       for (const achado of texto.matchAll(/from\s*["']([^"']*components\/ui\/[^"']+)["']/g)) {
         const caminho = achado[1] ?? "";
-        const permitido = caminho.includes("/mui/") || caminho.endsWith("/seletor-periodo");
-        expect(permitido, `${arquivo} importa ${caminho}`).toBe(true);
+        expect(permitidoNaInterface(caminho), `${arquivo} importa ${caminho}`).toBe(true);
       }
     }
   });
@@ -126,7 +129,7 @@ describe("estrutura dos testes de interface", () => {
     const entradas = readdirSync("src/components/ui", { withFileTypes: true }).map((entrada) =>
       entrada.isDirectory() ? `${entrada.name}/` : entrada.name,
     );
-    expect(entradas.sort()).toEqual(["mui/", "seletor-periodo.tsx"]);
+    expect(entradas.sort()).toEqual(["mui/", "navegacao-periodo.tsx", "seletor-periodo.tsx"]);
   });
 
   it("não usa os artefatos visuais removidos", () => {

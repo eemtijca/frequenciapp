@@ -3,19 +3,17 @@
 // Chamada diária: a lista numerada começa com todos presentes e a barra fixa traz o próximo passo.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Box from "@mui/material/Box";
-import { BarraSalvamento } from "@/components/chamada/barra-salvamento";
+import { BarraSalvamento } from "@/components/layout/barra-salvamento";
 import { DialogoSalvarChamada } from "@/components/chamada/dialogo-salvar-chamada";
 import { ListaAlunos, type AlunoDaChamada } from "@/components/chamada/lista-alunos";
 import { VistaResumoSemana } from "@/components/chamada/resumo-semana";
 import { ID_CAMPO_TURMA, SeletorTurmaChamada } from "@/components/chamada/seletor-turma-chamada";
-import { LayoutConteudo } from "@/components/layout/layout-conteudo";
+import { COLUNA_DA_TELA, LayoutConteudo } from "@/components/layout/layout-conteudo";
 import { useLeituraDaVisao } from "@/components/layout/quadro-das-visoes";
 import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
 import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
 import { Simbolo } from "@/components/ui/mui/simbolo";
 import { AlertaCompacto, TelaEstado } from "@/components/ui/mui/tela-estado";
-import { ESTILO_TEXTO_OCULTO } from "@/components/ui/mui/texto-de-carregamento";
-import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
 import { bloqueioDoPeriodo, feriadoNaData } from "@/domain/calendario-letivo";
 import {
   alunoDesistenteNoDia,
@@ -25,10 +23,9 @@ import {
   horaNoFuso,
   horariosDaChamada,
   horarioVigente,
+  nomeCurtoDaTurma,
   nomeNaChamada,
-  rotuloDiaCurto,
   rotuloDiaPorExtenso,
-  rotuloDiaSemana,
   rotuloJustificativa,
   ultimoDiaDeChamada,
   type Aluno,
@@ -37,14 +34,15 @@ import {
   type Turma,
 } from "@/domain/frequencia";
 import { numerarAlunos } from "@/domain/numeracao-alunos";
+import { compararNaChamada } from "@/domain/ordenacao-alunos";
 import { coberturaDoDia, proximaTurmaPendente } from "@/domain/relatorios";
 import { temCapacidade, type Identidade } from "@/domain/usuarios";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { useNavegacaoDoDia } from "@/lib/navegacao-do-dia";
 import { useChamadaDoDia } from "@/lib/use-chamada-do-dia";
 import { useDiasSalvos, useMesDaChamada } from "@/lib/use-mes-da-chamada";
-import { TOKENS_LAYOUT } from "@/theme/layout";
-import { cor, espaco, tipo } from "@/theme/sistema";
+import { cor, espaco, somenteLeitor, tipo } from "@/theme/sistema";
+import { SeletorDoDia } from "@/components/ui/navegacao-periodo";
 
 interface Props {
   usuario: Identidade;
@@ -72,12 +70,6 @@ interface Janela {
 }
 
 const JANELA_FECHADA: Janela = { tipo: "salvar", aberta: false, historica: false, lista: null };
-
-/** Nome curto para o botão, como "1º A". A série sem número mantém o rótulo inteiro. */
-function nomeCurto(turma: Turma): string {
-  const ordinal = /^\d+[ºª°]/.exec(turma.serieNome)?.[0];
-  return ordinal ? `${ordinal} ${turma.nome}` : turma.rotulo;
-}
 
 export default function VistaFrequencia({
   usuario,
@@ -163,7 +155,7 @@ export default function VistaFrequencia({
           naLista?.has(aluno.id) ||
           ((!naLista || dia === diaCorrente) && aluno.ativo && aluno.turmaId === turma.id),
       )
-      .sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome, "pt-BR"));
+      .sort(compararNaChamada);
     const numeros = numerarAlunos(lista.map((aluno) => aluno.id));
     const mostrarOrigem = exibirOrigemNaChamada(configuracoes, turma);
     return lista.map((aluno) => {
@@ -214,18 +206,12 @@ export default function VistaFrequencia({
     [turmas, alunos, dia, leitura],
   );
 
-  const titulo = (
-    <Box component="h1" tabIndex={-1} sx={ESTILO_TEXTO_OCULTO}>
-      Chamada
-    </Box>
-  );
   const administra = temCapacidade(usuario.papel, "administrar");
 
   if (!turma) {
     return (
-      <LayoutConteudo largura="leitura">
+      <LayoutConteudo largura="leitura" sobBarra>
         <Box component="section" aria-label="Fazer chamada">
-          {titulo}
           <TelaEstado
             incorporado
             variante="indisponivel"
@@ -329,7 +315,7 @@ export default function VistaFrequencia({
     if (salva && !liberada) {
       if (!proxima || sujo) return { rotulo: "Editar", acao: () => abrir("desbloquear") };
       return {
-        rotulo: `Ir para a ${nomeCurto(proxima)}`,
+        rotulo: `Ir para a ${nomeCurtoDaTurma(proxima)}`,
         acao: () => {
           setTurmaEscolhida(proxima.id);
           // O foco no campo leva a tela ao começo da lista e anuncia a turma nova.
@@ -346,7 +332,6 @@ export default function VistaFrequencia({
   }
   const principal = acaoPrincipal();
 
-  const textoDoDia = rotuloDiaCurto(dia, diaCorrente);
   const diaPorExtenso = rotuloDiaPorExtenso(dia);
   const confirmacoes = {
     desbloquear: {
@@ -384,21 +369,8 @@ export default function VistaFrequencia({
           : !leitura && "Não foi possível conferir as chamadas."));
 
   return (
-    <Box
-      component="section"
-      aria-label="Fazer chamada"
-      sx={{
-        display: "flex",
-        flexDirection: "column",
-        // Com poucos alunos, a barra continua no fim da tela.
-        minHeight: {
-          xs: `calc(100% - ${TOKENS_LAYOUT.barra.inferior}px / var(--zoom-tela, 1))`,
-          lg: "100%",
-        },
-      }}
-    >
-      {titulo}
-      <LayoutConteudo largura="gestao">
+    <Box component="section" aria-label="Fazer chamada" sx={COLUNA_DA_TELA}>
+      <LayoutConteudo largura="gestao" sobBarra>
         <Box sx={{ display: "grid", gap: espaco.md, pb: "var(--altura-avisos, 0px)" }}>
           <Box
             onClickCapture={(evento) => {
@@ -423,7 +395,7 @@ export default function VistaFrequencia({
               component="h2"
               sx={
                 turmas.length > 1
-                  ? ESTILO_TEXTO_OCULTO
+                  ? somenteLeitor
                   : { m: 0, alignSelf: "center", ...tipo.mancheteMedia }
               }
             >
@@ -448,23 +420,18 @@ export default function VistaFrequencia({
                 onEscolher={setTurmaEscolhida}
               />
             )}
-            <SeletorPeriodo
+            <SeletorDoDia
               id="dia-frequencia"
-              modo="dia"
-              valor={nav.resumo ? (nav.domingo ?? "") : dia}
+              nav={nav}
               max={diaCorrente}
-              calendarioSemanal
               disabled={envio === "salvando"}
-              rotuloAcessivel={nav.resumo ? "Resumo da semana" : "Data da chamada"}
-              rotulo={nav.resumo ? (nav.rotuloResumo ?? "") : dia.split("-").reverse().join("/")}
-              texto={nav.resumo ? (nav.rotuloResumo ?? "") : textoDoDia}
-              detalhe={nav.resumo ? undefined : rotuloDiaSemana(dia)}
-              aoHoje={nav.voltarParaHoje}
-              hojeAtivo={nav.hojeAtivo}
+              rotuloAcessivel="Data da chamada"
               onAbertoChange={setCalendarioAberto}
               onMesVisivel={onMesVisivel}
-              salvos={{ dias: diasSalvos, legenda: `Chamada de ${nomeCurto(turma)} salva` }}
-              onValor={nav.escolherDia}
+              salvos={{
+                dias: diasSalvos,
+                legenda: `Chamada de ${nomeCurtoDaTurma(turma)} salva`,
+              }}
             />
           </Box>
 
@@ -529,12 +496,12 @@ export default function VistaFrequencia({
       </LayoutConteudo>
 
       {!nav.resumo && (
-        <BarraSalvamento situacao={descreverSituacao()}>
+        <BarraSalvamento largura="gestao" situacao={descreverSituacao()}>
           {(sujo || corrigindo) && !problema?.conflito && (
             <BotaoIcone
               rotulo={sujo ? "Descartar" : "Cancelar a correção"}
               title={sujo ? "Descartar alterações" : "Cancelar a correção"}
-              variante="texto"
+              variante="suave"
               icone={<Simbolo nome={sujo ? "restart_alt" : "close"} />}
               // A resposta da verificação abre a revisão: até lá, nenhuma outra decisão começa.
               disabled={envio !== null}
@@ -547,7 +514,7 @@ export default function VistaFrequencia({
             />
           )}
           {proxima && !liberada && !sujo && (
-            <Botao variante="contorno" tamanho="grande" onClick={() => abrir("desbloquear")}>
+            <Botao variante="suave" onClick={() => abrir("desbloquear")}>
               Editar
             </Botao>
           )}
@@ -555,7 +522,6 @@ export default function VistaFrequencia({
             <Botao
               ref={botaoPrincipal}
               variante="principal"
-              tamanho="grande"
               carregando={envio !== null}
               aria-disabled={principal.indisponivel}
               onClick={principal.acao}
@@ -585,7 +551,7 @@ export default function VistaFrequencia({
           fechar();
           onConfirmar();
         }}
-        aposFechar={() => {
+        onFechado={() => {
           // Quem abriu a janela pode ter saído da barra: Editar e Descartar somem ao confirmar.
           if (document.activeElement === document.body) botaoPrincipal.current?.focus();
         }}

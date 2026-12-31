@@ -89,7 +89,7 @@ export const espaco = {
   margem: "24px",
 } as const;
 
-/** Raios: 6, 8 (padrão de botões e campos), 12, 16 (cartões), 24 e pílula. */
+/** Raios: 6, 8 (menus e caixas), 12, 16 (cartões), 24 e a pílula dos controles. */
 export const raio = {
   sm: "6px",
   padrao: "8px",
@@ -99,17 +99,13 @@ export const raio = {
   pilula: "9999px",
 } as const;
 
-/** Sombras: discreta dos cartões, curta dos controles e ambiente das barras flutuantes. */
-export const sombra = {
-  discreta: "0 1px 2px 0 rgb(0 0 0 / 0.05)",
-  curta: "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)",
-  ambiente: "0 1px 3px rgba(24, 29, 25, 0.05), 0 8px 24px rgba(24, 29, 25, 0.04)",
-} as const;
-
 /** Seletor aninhado do esquema escuro, para ajustes que não são só de cor. */
 export const noEscuro = `[data-mui-color-scheme="dark"] &`;
 
-/** Sombra discreta só no esquema claro; no escuro, os cartões ficam sem sombra. */
+/** Sombra de botões e seletores (ADR-113): curta no claro e nenhuma no escuro. */
+export const sombraCurta = `var(--${PREFIXO_VARIAVEIS}-palette-sombraCurta)`;
+
+/** Sombra discreta dos cartões, só no esquema claro. */
 export const sombraSoNoClaro = {
   boxShadow: "0 1px 2px 0 rgb(0 0 0 / 0.05)",
   [noEscuro]: { boxShadow: "none" },
@@ -133,6 +129,19 @@ export const transicaoCores = {
 
 /** Numerais tabulares para datas, contagens e percentuais. */
 export const tabular = { fontVariantNumeric: "tabular-nums" } as const;
+
+/** Texto que só o leitor de tela anuncia, sem ocupar espaço na tela. */
+export const somenteLeitor = {
+  position: "absolute",
+  width: "1px",
+  height: "1px",
+  padding: 0,
+  margin: "-1px",
+  overflow: "hidden",
+  clipPath: "inset(50%)",
+  whiteSpace: "nowrap",
+  border: 0,
+} as const;
 
 /** Uma linha com reticências no fim, para nomes e rótulos longos. */
 export const truncar = {

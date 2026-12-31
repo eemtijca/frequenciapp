@@ -146,7 +146,7 @@ export function EditorAula({
           Cancelar
         </Botao>
         <Botao
-          variante="secundario"
+          variante="principal"
           type="submit"
           carregando={ocupado}
           disabled={somenteLeitura || !alterado}

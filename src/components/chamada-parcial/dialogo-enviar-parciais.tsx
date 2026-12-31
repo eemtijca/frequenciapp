@@ -23,20 +23,9 @@ import { Dialogo } from "@/components/ui/mui/dialogo";
 import { Interruptor } from "@/components/ui/mui/interruptor";
 import { Selecionar } from "@/components/ui/mui/selecionar";
 import { SeletorPeriodo } from "@/components/ui/seletor-periodo";
+import { somenteLeitor } from "@/theme/sistema";
 
 type Previa = ReturnType<typeof planejarParciais> & { novas: number; atualizacoes: number };
-
-const TEXTO_OCULTO = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  padding: 0,
-  margin: "-1px",
-  overflow: "hidden",
-  clip: "rect(0, 0, 0, 0)",
-  whiteSpace: "nowrap",
-  border: 0,
-} as const;
 
 function valorDaLinha(
   linha: { celulas: { coluna: number; valor: string }[]; anteriores: string[] },
@@ -137,13 +126,13 @@ export function DialogoEnviarParciais({
 
   const acoes = (
     <>
-      <Botao type="button" variante="contorno" onClick={fechar} disabled={ocupado}>
+      <Botao type="button" variante="suave" onClick={fechar} disabled={ocupado}>
         Cancelar
       </Botao>
       {previa ? (
         <Botao
           type="button"
-          variante="secundario"
+          variante="principal"
           onClick={() => void enviar()}
           disabled={
             ocupado ||
@@ -158,7 +147,7 @@ export function DialogoEnviarParciais({
       ) : (
         <Botao
           type="button"
-          variante="secundario"
+          variante="principal"
           onClick={() => void conferir()}
           disabled={ocupado || de > ate}
           carregando={conferindo}
@@ -176,7 +165,7 @@ export function DialogoEnviarParciais({
       titulo="Enviar chamada parcial"
       descricao={`${planilhaNome ?? "Planilha Google"} · aba Chamada Parcial`}
       acoes={acoes}
-      tamanho="grande"
+      telaCheiaNoCelular
     >
       <Box
         sx={{
@@ -303,7 +292,7 @@ export function DialogoEnviarParciais({
               }}
             >
               <Table size="small">
-                <Typography component="caption" sx={TEXTO_OCULTO}>
+                <Typography component="caption" sx={somenteLeitor}>
                   Alterações da chamada parcial
                 </Typography>
                 <TableHead>
@@ -335,7 +324,7 @@ export function DialogoEnviarParciais({
                       <TableRow>
                         <TableCell colSpan={4} sx={{ p: 0 }}>
                           <Table size="small" sx={{ tableLayout: "fixed" }}>
-                            <Typography component="caption" sx={TEXTO_OCULTO}>
+                            <Typography component="caption" sx={somenteLeitor}>
                               {linha.acao === "Novo"
                                 ? "Valores do novo registro"
                                 : "Campos alterados"}{" "}

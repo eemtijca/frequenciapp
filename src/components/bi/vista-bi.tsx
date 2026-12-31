@@ -599,9 +599,8 @@ function ConteudoBi({ fuso }: { fuso: string }) {
         prepararImpressao={prepararImpressao}
         acoes={
           <Botao
-            variante="secundario"
-            tamanho="pequeno"
-            sx={{ height: 48, "@media print": { display: "none" } }}
+            variante="principal"
+            sx={{ "@media print": { display: "none" } }}
             aria-label={`Personalizar ${g.titulo}`}
             icone={<Simbolo nome="edit" />}
             onClick={() => {
@@ -660,7 +659,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
         <LayoutConteudo largura="larga">
           {apresentacao && (
             <Botao
-              variante="secundario"
+              variante="principal"
               onClick={() => setApresentacao(false)}
               sx={{
                 position: "fixed",
@@ -692,8 +691,6 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                     <Botao
                       href="/"
                       variante="texto"
-                      tamanho="pequeno"
-                      sx={{ height: 48 }}
                       icone={<Simbolo nome="arrow_back" />}
                       aria-label="Voltar ao FrequenciApp"
                     >
@@ -708,8 +705,6 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                       {acesso && (
                         <Botao
                           variante="texto"
-                          tamanho="pequeno"
-                          sx={{ height: 48 }}
                           onClick={() => {
                             setChave("");
                             void esquecer();
@@ -724,7 +719,6 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                         rotulo="Mais ações do FrequenciBI"
                         icone={<Simbolo nome="more_horiz" />}
                         variante="texto"
-                        sx={{ width: 48, height: 48 }}
                         onClick={(evento) => setAncoraCabecalho(evento.currentTarget)}
                       />
                     </Box>
@@ -753,7 +747,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
               {acesso && (
                 <Botao
                   variante="texto"
-                  sx={{ height: 48, justifyContent: "flex-start" }}
+                  sx={{ justifyContent: "flex-start" }}
                   onClick={() => {
                     setChave("");
                     void esquecer();
@@ -839,8 +833,6 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                           ocupado={carregando || fonte.ocupado}
                           disponivel
                           rotulo="Atualizar dados"
-                          variante="contorno"
-                          tamanho="pequeno"
                         />
                         <AtualizadoEm instante={ultimaData} fuso={fuso} />
                       </Stack>
@@ -852,8 +844,6 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                       >
                         <Botao
                           variante="texto"
-                          tamanho="pequeno"
-                          sx={{ height: 48 }}
                           icone={<Simbolo nome="link" />}
                           onClick={() => void compartilhar()}
                         >
@@ -861,8 +851,6 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                         </Botao>
                         <Botao
                           variante="texto"
-                          tamanho="pequeno"
-                          sx={{ height: 48 }}
                           icone={
                             apresentacao ? (
                               <Simbolo nome="fullscreen_exit" />
@@ -876,8 +864,6 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                         </Botao>
                         <Botao
                           variante="texto"
-                          tamanho="pequeno"
-                          sx={{ height: 48 }}
                           disabled={carregando || imprimindo}
                           icone={<Simbolo nome="print" />}
                           onClick={() => void imprimir()}
@@ -890,7 +876,6 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                           rotulo="Mais ações da análise"
                           icone={<Simbolo nome="more_horiz" />}
                           variante="texto"
-                          sx={{ width: 48, height: 48 }}
                           onClick={(evento) => setAncoraAcoes(evento.currentTarget)}
                         />
                       </Box>
@@ -905,7 +890,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                       <Stack spacing={1} sx={{ minWidth: 220 }}>
                         <Botao
                           variante="texto"
-                          sx={{ height: 48, justifyContent: "flex-start" }}
+                          sx={{ justifyContent: "flex-start" }}
                           icone={<Simbolo nome="link" />}
                           onClick={() => {
                             setAncoraAcoes(null);
@@ -916,7 +901,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                         </Botao>
                         <Botao
                           variante="texto"
-                          sx={{ height: 48, justifyContent: "flex-start" }}
+                          sx={{ justifyContent: "flex-start" }}
                           icone={<Simbolo nome="fullscreen" />}
                           onClick={() => {
                             setAncoraAcoes(null);
@@ -927,7 +912,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                         </Botao>
                         <Botao
                           variante="texto"
-                          sx={{ height: 48, justifyContent: "flex-start" }}
+                          sx={{ justifyContent: "flex-start" }}
                           disabled={carregando || imprimindo}
                           icone={<Simbolo nome="print" />}
                           onClick={() => {
@@ -948,7 +933,6 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                         onClick={() => setFiltrosGeraisAbertos((abertos) => !abertos)}
                         sx={{
                           display: { xs: "inline-flex", sm: "none" },
-                          minHeight: 48,
                           width: "100%",
                           justifyContent: "space-between",
                         }}
@@ -1121,8 +1105,6 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                         >
                           <Botao
                             variante="contorno"
-                            tamanho="pequeno"
-                            sx={{ height: 48 }}
                             icone={<Simbolo nome="edit" />}
                             onClick={personalizarModelo}
                           >
@@ -1164,12 +1146,12 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                             sx={{ width: { xs: "100%", sm: 280 } }}
                           />
                           {visaoAtual && (
-                            <Botao variante="secundario" onClick={() => guardarVisao(true)}>
+                            <Botao variante="principal" onClick={() => guardarVisao(true)}>
                               Atualizar visão
                             </Botao>
                           )}
                           <Botao
-                            variante={visaoAtual ? "contorno" : "secundario"}
+                            variante={visaoAtual ? "contorno" : "principal"}
                             onClick={() => guardarVisao()}
                           >
                             {visaoAtual ? "Salvar como nova" : "Salvar visão"}
@@ -1234,16 +1216,13 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                                 }}
                               >
                                 <Botao
-                                  variante={config.id === v.id ? "secundario" : "texto"}
-                                  tamanho="pequeno"
+                                  variante={config.id === v.id ? "principal" : "texto"}
                                   aria-pressed={config.id === v.id}
                                   onClick={() => {
                                     setConfig(v);
                                     setNomeVisao("");
                                   }}
                                   sx={{
-                                    height: "auto",
-                                    minHeight: 44,
                                     minWidth: 0,
                                     whiteSpace: "normal",
                                     overflowWrap: "anywhere",
@@ -1297,7 +1276,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                                 sx={{ width: { xs: "100%", sm: 280 } }}
                               />
                               <Botao
-                                variante="secundario"
+                                variante="principal"
                                 onClick={criarPainel}
                                 disabled={!nomePainel.trim() || personalizacao.paineis.length >= 50}
                               >
@@ -1323,8 +1302,6 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                                   </Box>
                                   <Botao
                                     variante="contorno"
-                                    tamanho="pequeno"
-                                    sx={{ height: 48 }}
                                     icone={<Simbolo nome="edit" />}
                                     onClick={() => trocarAba("explorador")}
                                   >
@@ -1332,8 +1309,6 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                                   </Botao>
                                   <Botao
                                     variante="texto"
-                                    tamanho="pequeno"
-                                    sx={{ height: 48 }}
                                     disabled={personalizacao.paineis.length >= 50}
                                     icone={<Simbolo nome="content_copy" />}
                                     onClick={() => {
@@ -1360,8 +1335,6 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                                   </Botao>
                                   <Botao
                                     variante="destrutivo"
-                                    tamanho="pequeno"
-                                    sx={{ height: 48 }}
                                     icone={<Simbolo nome="delete" />}
                                     onClick={() =>
                                       confirmarLocal(
@@ -1475,8 +1448,6 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                     <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: "wrap" }}>
                       <Botao
                         variante="contorno"
-                        tamanho="pequeno"
-                        sx={{ height: 48 }}
                         icone={<Simbolo nome="download" />}
                         onClick={() =>
                           confirmarExportacao(() =>
@@ -1502,8 +1473,6 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                       </Botao>
                       <Botao
                         variante="contorno"
-                        tamanho="pequeno"
-                        sx={{ height: 48 }}
                         icone={<Simbolo nome="upload" />}
                         onClick={() => arquivo.current?.click()}
                       >
@@ -1523,8 +1492,6 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                       />
                       <Botao
                         variante="texto"
-                        tamanho="pequeno"
-                        sx={{ height: 48 }}
                         disabled={ocupacaoLocal}
                         onClick={() =>
                           confirmarLocal(
@@ -1547,8 +1514,6 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                       </Botao>
                       <Botao
                         variante="texto"
-                        tamanho="pequeno"
-                        sx={{ height: 48 }}
                         disabled={ocupacaoLocal}
                         onClick={() =>
                           confirmarLocal(
@@ -1578,8 +1543,6 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                       </Botao>
                       <Botao
                         variante="texto"
-                        tamanho="pequeno"
-                        sx={{ height: 48 }}
                         disabled={fonte.ocupado}
                         onClick={() => void entrar(acesso.chave, acesso.persistir)}
                       >
@@ -1624,7 +1587,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
           if (!confirmando) setConfirmacao(null);
         }}
         rotuloConfirmar={confirmando ? "Preparando..." : "Confirmar"}
-        operacaoEmAndamento={confirmando}
+        ocupado={confirmando}
       />
       <Dialogo
         aberto={Boolean(editando)}
@@ -1633,7 +1596,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
         descricao="Alterações ficam neste navegador."
         acoes={
           <Botao
-            variante="secundario"
+            variante="principal"
             onClick={() => {
               const valido = esquemaGraficoBi.safeParse(editando);
               if (valido.success && painel) {
