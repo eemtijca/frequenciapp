@@ -1,33 +1,11 @@
 "use client";
 
-// Selo contextual da barra superior: a visão ativa pode trocar o selo padrão
-// de última atualização por um estado próprio, como o salvamento da chamada.
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
-import { createPortal } from "react-dom";
+// Selos da barra superior, como o da última atualização, e a altura dela para os avisos.
+import type { ReactNode } from "react";
 import Box from "@mui/material/Box";
 import { dataNoFuso, horaNoFuso } from "@/domain/frequencia";
 import { useAtualizadoEm } from "@/components/atualizacao/contexto-atualizacao";
 import { cor, espaco, raio, tabular, tipo, truncar } from "@/theme/sistema";
-
-type Variante = "amplo" | "compacto";
-
-interface ContextoCabecalho {
-  alvos: Readonly<Record<Variante, HTMLElement | null>>;
-  definirAlvo: (variante: Variante, alvo: HTMLElement | null) => void;
-  visaoAtiva: string;
-  registradas: ReadonlyMap<string, number>;
-  registrar: (visao: string) => () => void;
-}
-
-const Contexto = createContext<ContextoCabecalho | null>(null);
 
 /** Informa o fim do cabeçalho aos avisos, incluindo a área segura e linhas extras. */
 export function medirCabecalhoParaAvisos(cabecalho: HTMLElement | null) {
@@ -44,99 +22,6 @@ export function medirCabecalhoParaAvisos(cabecalho: HTMLElement | null) {
     observador.disconnect();
     raiz.style.removeProperty(propriedade);
   };
-}
-
-/** Provedor do selo da barra: guarda os destinos do portal e as visões com selo próprio. */
-export function ProvedorCabecalho({
-  visaoAtiva,
-  children,
-}: {
-  visaoAtiva: string;
-  children: ReactNode;
-}) {
-  const [alvos, setAlvos] = useState<Readonly<Record<Variante, HTMLElement | null>>>({
-    amplo: null,
-    compacto: null,
-  });
-  const definirAlvo = useCallback((variante: Variante, alvo: HTMLElement | null) => {
-    setAlvos((atual) => (atual[variante] === alvo ? atual : { ...atual, [variante]: alvo }));
-  }, []);
-  const [registradas, setRegistradas] = useState<ReadonlyMap<string, number>>(() => new Map());
-  const registrar = useCallback((visao: string) => {
-    setRegistradas((atual) => {
-      const proximo = new Map(atual);
-      proximo.set(visao, (proximo.get(visao) ?? 0) + 1);
-      return proximo;
-    });
-    return () =>
-      setRegistradas((atual) => {
-        const proximo = new Map(atual);
-        const restante = (proximo.get(visao) ?? 1) - 1;
-        if (restante > 0) proximo.set(visao, restante);
-        else proximo.delete(visao);
-        return proximo;
-      });
-  }, []);
-  const valor = useMemo(
-    () => ({ alvos, definirAlvo, visaoAtiva, registradas, registrar }),
-    [alvos, definirAlvo, visaoAtiva, registradas, registrar],
-  );
-  return <Contexto.Provider value={valor}>{children}</Contexto.Provider>;
-}
-
-/**
- * Lugar do selo na barra: junto ao título no desktop (amplo) ou ao lado dos
- * botões no celular (compacto). Sem selo próprio da visão, mostra o padrão.
- */
-export function LugarSeloCabecalho({
-  variante,
-  padrao = null,
-}: {
-  variante: Variante;
-  padrao?: ReactNode;
-}) {
-  const contexto = useContext(Contexto);
-  const definirAlvo = contexto?.definirAlvo;
-  const ref = useCallback(
-    (elemento: HTMLElement | null) => definirAlvo?.(variante, elemento),
-    [definirAlvo, variante],
-  );
-  const proprio = contexto ? contexto.registradas.has(contexto.visaoAtiva) : false;
-  return (
-    <>
-      <Box component="span" ref={ref} sx={{ display: "contents" }} />
-      {proprio ? null : padrao}
-    </>
-  );
-}
-
-/**
- * Selo próprio da visão na barra superior. Só aparece enquanto a visão está
- * ativa; nas demais, a barra mostra o selo padrão de última atualização.
- * `compacto` é a versão curta do celular; sem ela, o selo amplo se repete.
- */
-export function SeloDoCabecalho({
-  visao,
-  children,
-  compacto,
-}: {
-  visao: string;
-  children: ReactNode;
-  compacto?: ReactNode;
-}) {
-  const contexto = useContext(Contexto);
-  const registrar = contexto?.registrar;
-  useEffect(() => registrar?.(visao), [registrar, visao]);
-  if (!contexto || contexto.visaoAtiva !== visao) return null;
-  const { amplo, compacto: alvoCompacto } = contexto.alvos;
-  return (
-    <>
-      {amplo ? createPortal(children, amplo) : null}
-      {alvoCompacto
-        ? createPortal(compacto === undefined ? children : compacto, alvoCompacto)
-        : null}
-    </>
-  );
 }
 
 export type TomSeloCabecalho = "neutro" | "presente" | "aviso" | "falta" | "justificada";

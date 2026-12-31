@@ -61,6 +61,7 @@ export const TOKENS_LAYOUT = {
   botao: {
     pequeno: 36,
     medio: 40,
+    grande: 44,
   },
   icone: 18,
   alvoToque: 48,

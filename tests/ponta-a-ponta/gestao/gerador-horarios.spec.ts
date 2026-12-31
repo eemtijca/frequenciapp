@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { abrirConfiguracoesDaGestao } from "../../helpers/categorias-configuracoes";
 import { comBanco } from "../helpers/banco";
 import { salvarConfiguracoes } from "../helpers/configuracoes";
-import { abrirFolhaMais, aguardarHidratacao, trocarVisao } from "../helpers/pagina";
+import { abrirFolhaMais, abrirNavegacao, aguardarHidratacao, trocarVisao } from "../helpers/pagina";
 import type { RascunhoSemanal } from "../../../src/domain/gerador-horarios/plano";
 
 const nome = "E2E Gerador";
@@ -375,6 +375,13 @@ test.describe("alteração da disponibilidade por formulário", () => {
     await conferir.click();
     await aplicar.click();
     await revisaoDaGrade.getByRole("button", { name: "Aplicar alteração" }).click();
+    await (await abrirNavegacao(page)).getByRole("button", { name: "Painel", exact: true }).click();
+    const aviso = page.getByRole("alertdialog", {
+      name: "Há alterações não salvas no Gerador de horários",
+      exact: true,
+    });
+    await aviso.getByRole("button", { name: "Continuar aqui", exact: true }).click();
+    await expect(aviso).toBeHidden();
     await salvar.click();
     await expect(salvar).toBeHidden();
     const salvo = (await (await page.request.get(rota)).json()) as RascunhoSemanal;

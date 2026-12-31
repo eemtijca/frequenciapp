@@ -2,6 +2,7 @@
 
 - Status: aceita
 - Data: 2026-11-26
+- Substituído em parte pelo [ADR-114](114-telas-com-menos-passos.md): o detalhamento do aluno abre em uma janela, e o horário das aulas fica só no PDF.
 
 ## Contexto
 

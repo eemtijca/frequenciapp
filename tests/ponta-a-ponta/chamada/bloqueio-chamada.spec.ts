@@ -1,15 +1,15 @@
-// Bloqueio da Chamada após salvar: correção explícita por turma e dia,
-// sem editar nem reenviar uma frequência por toque acidental.
+// Bloqueio da Chamada depois de salvar: a correção é um pedido explícito, vale só para a turma
+// aberta, e nenhum toque acidental edita ou reenvia a frequência.
 import { expect, test } from "@playwright/test";
 import { comBanco } from "../helpers/banco";
 import { diaDeChamada } from "../helpers/dia";
 import {
-  aguardarHidratacao,
+  abrirChamada,
   desbloquearChamada,
   escolherTurmaNaChamada,
   liberarSabadoSeNecessario,
   salvarChamada,
-  trocarVisao,
+  situacaoDaChamada,
 } from "../helpers/pagina";
 
 async function limparMassa(): Promise<void> {
@@ -58,7 +58,7 @@ test.afterAll(async () => {
   await limparMassa();
 });
 
-test("salva, bloqueia, libera correção e bloqueia novamente", async ({ page }, testInfo) => {
+test("salva, bloqueia, libera a correção e bloqueia de novo", async ({ page }) => {
   let salvamentos = 0;
   page.on("request", (requisicao) => {
     if (
@@ -68,123 +68,63 @@ test("salva, bloqueia, libera correção e bloqueia novamente", async ({ page },
       salvamentos += 1;
     }
   });
-  await page.goto("/");
-  await aguardarHidratacao(page);
-  await trocarVisao(page, "Chamada", "chamada");
-  const secao = page.locator('section[aria-label="Fazer chamada"]');
-  await escolherTurmaNaChamada(secao, /^E2E Bloqueio A$/);
-  await liberarSabadoSeNecessario(secao);
+  const secao = await abrirChamada(page, /^E2E Bloqueio A$/);
+  const situacao = situacaoDaChamada(secao);
+  const turma = secao.locator("#turma-chamada");
   const aluno = secao.getByRole("button", { name: /^E2E Bloqueio Um:/ });
-  await expect(aluno).toBeEnabled();
-  await expect(secao.getByRole("button", { name: /bloquear chamada de/i })).toHaveCount(0);
-
+  const editar = secao.getByRole("button", { name: "Editar", exact: true });
   await aluno.click();
   await salvarChamada(secao);
-  const barra = secao.getByLabel("Barra de salvamento");
-  const instanteSalvo = await comBanco(async (cliente) => {
-    const resultado = await cliente.query<{ atualizado_em: Date }>(
-      "select f.atualizado_em from frequencias f join turmas t on t.id = f.turma_id join series s on s.id = t.serie_id where s.nome = 'E2E Bloqueio' and t.nome = 'A' order by f.atualizado_em desc limit 1",
-    );
-    return resultado.rows[0]?.atualizado_em;
-  });
-  expect(instanteSalvo).toBeDefined();
-  if (!instanteSalvo) throw new Error("Chamada não encontrada no banco de teste.");
-  const data = new Intl.DateTimeFormat("pt-BR", {
-    timeZone: "America/Fortaleza",
-    dateStyle: "short",
-  }).format(instanteSalvo);
-  const hora = new Intl.DateTimeFormat("pt-BR", {
-    timeZone: "America/Fortaleza",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(instanteSalvo);
-  for (const largura of [320, 360, 1280]) {
-    await page.setViewportSize({ width: largura, height: 800 });
-    const estado = barra.locator("p[aria-live]");
-    await expect(estado).toHaveText(`Salva em ${data} às ${hora}`);
-    expect(
-      await estado.evaluate((elemento) => elemento.scrollWidth <= elemento.clientWidth + 1),
-    ).toBe(true);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-      true,
-    );
-    if (largura === 320 || largura === 1280) {
-      await testInfo.attach(`barra-${largura}`, {
-        body: await page.screenshot(),
-        contentType: "image/png",
-      });
-    }
-  }
-  await page.setViewportSize({ width: 1280, height: 720 });
-  await expect(secao.getByRole("button", { name: /^Desbloquear chamada de/ })).toBeVisible();
-  expect(salvamentos).toBe(1);
+  await expect(situacao).toHaveText(/^Salva às \d{2}:\d{2}$/);
   await expect(aluno).toBeDisabled();
-  await expect(secao.getByRole("button", { name: "Salvar" })).toBeDisabled();
+  await expect(secao.getByRole("button", { name: "Salvar chamada" })).toHaveCount(0);
 
-  // No desktop, Editar fica no rodapé do resumo da turma, abaixo do botão Salvar.
-  const resumo = secao.getByRole("button", { name: /^Resumo d/ });
-  const botaoBloqueio = barra.getByRole("button", { name: /^Desbloquear chamada de/ });
-  const [caixaResumo, caixaSalvar, caixaBloqueio] = await Promise.all([
-    resumo.boundingBox(),
-    barra.getByRole("button", { name: "Salvar", exact: true }).boundingBox(),
-    botaoBloqueio.boundingBox(),
-  ]);
-  if (!caixaResumo || !caixaSalvar || !caixaBloqueio) {
-    throw new Error("Resumo, Salvar ou Editar fora do painel de Chamada.");
-  }
-  expect(caixaSalvar.y).toBeGreaterThanOrEqual(caixaResumo.y + caixaResumo.height);
-  expect(caixaBloqueio.y).toBeGreaterThanOrEqual(caixaSalvar.y + caixaSalvar.height);
-  expect(caixaBloqueio.x).toBeCloseTo(caixaSalvar.x, 0);
-  expect(caixaBloqueio.width).toBeCloseTo(caixaSalvar.width, 0);
-  await expect(secao.getByText("Desbloqueie para corrigir a frequência.")).toHaveCount(0);
-  await page.setViewportSize({ width: 360, height: 780 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.setViewportSize({ width: 1280, height: 720 });
+  // O calendário passa a marcar o dia salvo.
+  await secao.locator("#dia-frequencia").click();
+  await expect(
+    page.locator(`[data-seletor-periodo-painel] [data-dia="${diaDeChamada()}"]`),
+  ).toHaveAccessibleName(/, chamada salva/);
+  await page.keyboard.press("Escape");
 
-  await escolherTurmaNaChamada(secao, /^E2E Bloqueio B$/);
+  // A chamada salva oferece a próxima turma pendente, e o foco vai para o campo da turma.
+  await secao.getByRole("button", { name: "Ir para a E2E Bloqueio B", exact: true }).click();
+  await expect(turma).toHaveText("E2E Bloqueio B");
+  await expect(turma).toBeFocused();
   await liberarSabadoSeNecessario(secao);
   await expect(secao.getByRole("button", { name: /^E2E Bloqueio Dois:/ })).toBeEnabled();
   await escolherTurmaNaChamada(secao, /^E2E Bloqueio A$/);
+  await expect(editar).toBeVisible();
   await expect(aluno).toBeDisabled();
 
-  await botaoBloqueio.click();
-  const confirmacao = page.getByRole("alertdialog", { name: "Desbloquear chamada?" });
-  await expect(confirmacao).toBeVisible();
-  await expect(confirmacao.locator('input[type="password"]')).toHaveCount(0);
-  await confirmacao.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await editar.click();
+  await page
+    .getByRole("alertdialog", { name: "Desbloquear a chamada?", exact: true })
+    .getByRole("button", { name: "Cancelar", exact: true })
+    .click();
   await expect(aluno).toBeDisabled();
-  await botaoBloqueio.click();
-  await confirmacao.getByRole("button", { name: "Desbloquear", exact: true }).click();
+  await desbloquearChamada(secao);
   await expect(aluno).toBeEnabled();
-  await secao.getByRole("button", { name: /Bloquear chamada de E2E Bloqueio A/ }).click();
+  await expect(situacao).toHaveText("Correção liberada");
+  await secao.getByRole("button", { name: "Cancelar a correção", exact: true }).click();
   await expect(aluno).toBeDisabled();
   expect(salvamentos).toBe(1);
 
   await desbloquearChamada(secao);
-  await aluno.click();
-  await expect(
-    secao.getByRole("button", { name: /Bloquear chamada de E2E Bloqueio A/ }),
-  ).toBeDisabled();
+  await secao.getByRole("button", { name: "Presente: E2E Bloqueio Um", exact: true }).click();
+  await expect(situacao).toHaveText("Alterações não salvas");
   await salvarChamada(secao);
+  await expect(aluno).toHaveAccessibleName(/^E2E Bloqueio Um: presente\./);
   await expect(aluno).toBeDisabled();
-  await expect(secao.getByRole("button", { name: /^Desbloquear chamada de/ })).toBeVisible();
   expect(salvamentos).toBe(2);
 
-  await page.reload();
-  await aguardarHidratacao(page);
-  await trocarVisao(page, "Chamada", "chamada");
-  await escolherTurmaNaChamada(secao, /^E2E Bloqueio A$/);
-  await expect(aluno).toBeDisabled();
-  await comBanco(async (cliente) => {
-    await cliente.query(
+  // A recarga mantém o bloqueio, e a barra diz o dia de uma gravação antiga no fuso da escola.
+  await comBanco((cliente) =>
+    cliente.query(
       "update frequencias set atualizado_em = $1 where turma_id in (select t.id from turmas t join series s on s.id = t.serie_id where s.nome = 'E2E Bloqueio' and t.nome = 'A')",
       ["2026-01-01T01:30:00.000Z"],
-    );
-  });
-  await page.reload();
-  await aguardarHidratacao(page);
-  await trocarVisao(page, "Chamada", "chamada");
-  await escolherTurmaNaChamada(secao, /^E2E Bloqueio A$/);
-  await expect(barra.locator("p[aria-live]")).toHaveText("Salva em 31/12/2025 às 22:30");
+    ),
+  );
+  await abrirChamada(page, /^E2E Bloqueio A$/);
+  await expect(situacao).toHaveText("Salva em 31/12/2025 às 22:30");
+  await expect(aluno).toBeDisabled();
 });

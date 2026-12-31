@@ -18,6 +18,15 @@ import { Selecionar } from "@/components/ui/mui/selecionar";
 import { Dialogo } from "@/components/ui/mui/dialogo";
 import { ProvedorTema } from "@/theme/provedor-tema";
 
+const turmaQa = {
+  id: "turma-qa",
+  serieId: "serie-qa",
+  nome: "QA",
+  rotulo: "1ª série QA",
+  serieNome: "1º ano",
+  horarios: [],
+};
+
 function Aplicacao() {
   const [modal, setModal] = useState(false);
   const [confirmacao, setConfirmacao] = useState(false);
@@ -111,24 +120,12 @@ function Aplicacao() {
       <LinearProgress aria-label="Carregamento linear" />
       <Skeleton animation="wave" data-testid="esqueleto" />
       <SeletorTurmaChamada
-        turmas={[
-          {
-            id: "turma-qa",
-            serieId: "serie-qa",
-            nome: "QA",
-            rotulo: "1ª série QA",
-            serieNome: "1º ano",
-            horarios: [],
-          },
-        ]}
-        alunos={[]}
-        turmaId="turma-qa"
-        dia="2026-11-20"
-        frequencias={[]}
-        coberturaDisponivel
-        carregando={false}
-        temAlteracoes={false}
-        travado={false}
+        turmas={[turmaQa]}
+        turma={turmaQa}
+        descricao="Hoje, 20 nov"
+        cobertura={null}
+        semPrevisao={false}
+        disabled={false}
         onEscolher={() => undefined}
       />
       <CarrosselCartoes

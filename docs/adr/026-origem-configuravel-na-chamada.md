@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceita. Complementa a exibição definida na [ADR-022](022-lista-da-chamada-e-turma-reorganizada.md).
+Aceita. Complementa a exibição definida na [ADR-022](022-lista-da-chamada-e-turma-reorganizada.md). Alterada em parte pela [ADR-114](114-telas-com-menos-passos.md): a turma de origem aparece por extenso na segunda linha do aluno, e o Painel a mostra em uma linha por série.
 
 ## Contexto
 

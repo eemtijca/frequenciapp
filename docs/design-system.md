@@ -135,7 +135,7 @@ Regras:
 - Nas primitivas compartilhadas, use `principal` ou `neutro` para explicitar a função. Os nomes `primario` e `secundario` mantêm a compatibilidade dos chamadores que ainda serão revisados.
 - Altura pequena de 36 px e altura média de 40 px.
 - O alvo de toque é de 48 px, mesmo quando a caixa visível é menor.
-- No celular, Salvar na Chamada e em Configurações tem altura visível de 44 px, raio de 12 px, rótulo de 13 px e alvo de toque de 48 px.
+- No celular, Salvar em Configurações tem altura visível de 44 px, raio de 12 px, rótulo de 13 px e alvo de toque de 48 px.
 - O foco visível tem 2 px com a cor primária; em cores forçadas, use um indicador do sistema independente do fundo.
 - Não há sombra em repouso.
 - `textTransform` é `none`.
@@ -181,6 +181,7 @@ Regras:
 ## Diálogos e sobreposições
 
 - `SuperficieModal` usa `<dialog>` com `showModal()`. `Dialogo` e `DialogoConfirmacao` compartilham a superfície; `DialogoPadrao` mantém o contrato dos formulários que já o usam. O diálogo central tem largura máxima de 560 px, raio de 24 px e altura definida pelo conteúdo, limitada à janela. Formulários grandes podem ocupar a tela no celular.
+- A janela ignora o ponteiro nos primeiros 300 ms e qualquer acionamento ao sair: no toque duplo, o segundo toque não confirma o que acabou de abrir nem repete a ação. O foco fica nela até a saída terminar. A lista de opções dos seletores tem a mesma espera ao abrir, porque pode cobrir o próprio campo.
 - Nome por `aria-labelledby` ou `aria-label` e descrição quando houver. Confirmações bloqueantes usam `alertdialog` e focam a ação segura. Cancele com Escape, com o botão de fechamento e, quando permitido, com clique no véu. Operações em andamento não fecham acidentalmente.
 - A camada superior torna o fundo inerte. O conteúdo tem rolagem própria e contém a propagação, sem alterar `overflow` da página. Ao sair, o foco volta ao controle de origem ou ao destino da navegação.
 - Menus, seletores e calendários dentro do diálogo montam seus portais na própria superfície ativa. O seletor de data e hora do MUI X usa o mesmo diálogo no modo móvel. Painéis que não são modais continuam ancorados, sem tornar o entorno inerte.
@@ -260,14 +261,15 @@ Regras de composição:
 
 ### Chamada
 
-- A partir de 1024 px, lista à esquerda em 8 colunas e painel lateral à direita em 4 colunas, com turma, data, resumo e salvamento. Abaixo disso, os controles ficam acima da lista e o salvamento fica junto ao rodapé.
-- No celular, o seletor fica acima da lista.
-- Linhas de aluno de 52 a 64 px, com P, F, FJ e D e `aria-pressed`.
-- A linha inteira é o alvo de toque. O alvo mínimo é 48 dp.
-- Barra de salvamento como rodapé fixo dentro do conteúdo, com safe area e estados Não iniciada, Em andamento, Alterações não salvas, Salvando, Falha e Conflito.
-- Diálogos de confirmação, desbloqueio e sábado letivo usam `DialogoPadrao`.
-- Resumo semanal em cartões e seções recolhíveis.
-- Nenhuma barra flutuante fora do fluxo e nenhum cartão aninhado.
+- Uma linha com turma e data, a lista de alunos e a barra de salvar. Nada mais vem antes da lista.
+- Turma abre uma janela com as turmas agrupadas por série, cada uma com a situação do dia. Data abre o calendário, com um ponto nos dias salvos. Não há setas de dia.
+- O topo da lista fica preso na rolagem, com a contagem, a barra de proporção e o botão Resumo, que abre os filtros.
+- Linhas de 52 px com número, nome, P e F. A partir de 768 px, os alunos ficam em duas colunas, com a numeração descendo a primeira.
+- A marca usa `aria-pressed`. O alvo mínimo é 48 dp. O desistente aparece por extenso, sem marcação.
+- O cartão da justificativa abre abaixo do aluno. A lista de motivos só abre por um toque nela.
+- A barra de salvar traz uma ação por vez: Salvar chamada, Editar, Ir para a próxima turma pendente, Desbloquear sábado letivo, Recarregar versão salva ou Tentar novamente.
+- A confirmação de salvar lista quem está com falta e a justificativa.
+- No domingo, a lista dá lugar ao resumo semanal, com a mesma largura.
 
 ### Chamada Parcial
 

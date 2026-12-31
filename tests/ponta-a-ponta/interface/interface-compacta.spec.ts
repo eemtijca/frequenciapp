@@ -1,20 +1,26 @@
-// Barra de salvamento e foco da Chamada, além da atualização global da tela ativa.
-import { abrirConfiguracoesDaGestao } from "../../helpers/categorias-configuracoes";
+// Chamada em cada tamanho de tela: alunos à vista, teclado, barra de salvar e aviso de falha.
+// Também confere a atualização da tela ativa, com rascunho e sem conexão.
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { TOKENS_LAYOUT } from "@/theme/layout";
+import { medirAreaToque } from "../../apoio/area-toque";
+import { abrirConfiguracoesDaGestao } from "../../helpers/categorias-configuracoes";
 import { comBanco, criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import { diaDeChamada } from "../helpers/dia";
 import {
-  abrirDiaSeResumo,
+  abrirChamada,
   abrirMenuConta,
   aguardarHidratacao,
-  escolherTurmaNaChamada,
+  barraDaChamada,
+  confirmarSalvarChamada,
   fecharMenuConta,
-  liberarSabadoSeNecessario,
+  situacaoDaChamada,
   trocarVisao,
 } from "../helpers/pagina";
 
 test.use({ serviceWorkers: "block" });
+
+const TURMA = /^E2E Ano A$/;
+const TOTAL = 24;
 
 test.beforeAll(async () => {
   await criarMassaE2E();
@@ -23,185 +29,121 @@ test.beforeAll(async () => {
       `insert into alunos (nome, turma_id, turma_original_id, ordem, ativo, criado_em)
        select 'E2E Aluno da Lista ' || linha, t.id, t.id, linha, true, $1
        from turmas t join series s on s.id = t.serie_id
-       cross join generate_series(3, 24) as linhas(linha)
+       cross join generate_series(3, $2::int) as linhas(linha)
        where s.nome = 'E2E Ano' and t.nome = 'A'`,
-      [`${diaDeChamada()}T12:00:00Z`],
+      [`${diaDeChamada()}T12:00:00Z`, TOTAL],
     );
   });
 });
 test.afterAll(limparMassaE2E);
 
-async function abrirChamadaDoDia(page: Page) {
-  await page.goto("/?visao=chamada");
-  await aguardarHidratacao(page);
-  await abrirDiaSeResumo(page);
-  const chamada = page.getByRole("region", { name: "Fazer chamada", exact: true });
-  const turmas = chamada.getByRole("group", { name: "Turma atual", exact: true });
-  if (await turmas.count()) {
-    await escolherTurmaNaChamada(chamada, /E2E Ano A/);
-    const seletor = turmas.getByRole("button", { name: "Turmas", exact: true });
-    if ((await seletor.getAttribute("aria-expanded")) === "true") await seletor.click();
-  }
-  await liberarSabadoSeNecessario(chamada);
-  return chamada;
+type Caixa = NonNullable<Awaited<ReturnType<Locator["boundingBox"]>>>;
+
+const linhasDaChamada = (chamada: Locator) =>
+  chamada.getByRole("list", { name: "Alunos da chamada", exact: true }).getByRole("listitem");
+const botaoDaLinha = (linha: Locator) => linha.locator("button[data-marcar-falta]");
+
+async function caixaDe(alvo: Locator): Promise<Caixa> {
+  const caixa = await alvo.boundingBox();
+  if (!caixa) throw new Error(`Sem posição na tela: ${alvo.toString()}.`);
+  return caixa;
 }
 
-for (const [nome, largura, altura] of [
-  ["desktop", 1440, 900],
-  ["logo antes das duas colunas", TOKENS_LAYOUT.breakpoints.lg - 1, 900],
-  ["tablet", 905, 900],
-  ["tablet estreito", 768, 900],
-  ["celular", 390, 844],
-  ["celular estreito", 320, 844],
-] as const) {
-  test(`rodapé de salvamento no ${nome}`, async ({ page }) => {
+function sobrepoe(a: Caixa, b: Caixa) {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+/** Anda com Tab, ou Shift+Tab, até o botão da linha. */
+async function andarAte(page: Page, linha: Locator, tecla: "Tab" | "Shift+Tab"): Promise<void> {
+  const alvo = botaoDaLinha(linha);
+  for (let passo = 0; passo < 12; passo += 1) {
+    await page.keyboard.press(tecla);
+    if (await alvo.evaluate((elemento) => elemento === document.activeElement)) break;
+  }
+  await expect(alvo).toBeFocused();
+}
+
+/** O botão em foco fica inteiro entre o topo preso da lista e a barra de salvar. */
+async function conferirFocoLivre(chamada: Locator, linha: Locator): Promise<void> {
+  const topo = chamada.getByRole("button", { name: "Resumo", exact: true }).locator("..");
+  await expect
+    .poll(
+      async () => {
+        const preso = await caixaDe(topo);
+        const foco = await caixaDe(botaoDaLinha(linha));
+        const barra = await caixaDe(barraDaChamada(chamada));
+        return {
+          sobOTopo: Math.max(0, Math.round(preso.y + preso.height - foco.y)),
+          sobABarra: Math.max(0, Math.round(foco.y + foco.height - barra.y)),
+        };
+      },
+      { message: "Pixels cobertos do botão em foco.", timeout: 5_000 },
+    )
+    .toEqual({ sobOTopo: 0, sobABarra: 0 });
+}
+
+for (const { largura, altura, alunos } of [
+  { largura: 1440, altura: 900, alunos: 22 },
+  { largura: TOKENS_LAYOUT.breakpoints.lg - 1, altura: 900, alunos: 22 },
+  { largura: 390, altura: 844, alunos: 9 },
+  { largura: 320, altura: 844, alunos: 8 },
+]) {
+  test(`a chamada mostra ${alunos} alunos e segue o teclado em ${largura} por ${altura}`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: largura, height: altura });
     await page.emulateMedia({ reducedMotion: "reduce" });
-    const chamada = await abrirChamadaDoDia(page);
-
-    const lista = chamada.getByRole("list", { name: "Alunos da chamada" });
-    const linhas = lista.getByRole("listitem");
-    await expect(linhas).toHaveCount(24);
-    const aluno = lista.getByRole("button", { name: /^E2E Aluno Um\b/ });
-    const salvar = chamada.getByRole("button", { name: "Salvar", exact: true });
-    await expect(salvar).toBeEnabled();
-    const iniciar = chamada
-      .getByRole("region", { name: "Situação da chamada", exact: true })
-      .getByRole("button", { name: "Iniciar", exact: true });
-    await expect(iniciar).toBeEnabled();
-    expect((await iniciar.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(48);
+    const chamada = await abrirChamada(page, TURMA);
+    const linhas = linhasDaChamada(chamada);
+    const barra = barraDaChamada(chamada);
+    await expect(linhas).toHaveCount(TOTAL);
+    await expect(situacaoDaChamada(chamada)).toHaveText("Chamada não iniciada");
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
-    await chamada.evaluate((elemento) => elemento.closest('section[role="group"]')?.scrollTo(0, 0));
-    const barra = chamada.locator('footer[aria-label="Barra de salvamento"]');
-    await expect(barra).toHaveCount(1);
-    await expect(barra).toBeVisible();
-    // No celular a barra fica ancorada à tela; nas duas colunas, é o rodapé do
-    // cartão Resumo da turma, como na referência.
-    const duasColunas = largura >= TOKENS_LAYOUT.breakpoints.lg;
-    await expect(barra).toHaveCSS("border-radius", "0px");
-    const caixaInicial = await barra.boundingBox();
-    const primeira = await linhas.first().boundingBox();
-    const referencia = await linhas.nth(largura <= 320 ? 2 : 5).boundingBox();
-    if (!caixaInicial || !primeira || !referencia)
-      throw new Error("A barra ou a lista não apareceu.");
-    expect(primeira.height).toBeGreaterThanOrEqual(48);
-    // Linha da referência: 72 px no desktop (avatar ao lado de nome e subtítulo) e
-    // 64 px no celular; a 320 px o nome pode quebrar.
-    expect(primeira.height).toBeLessThanOrEqual(largura <= 320 ? 80 : duasColunas ? 72 : 64);
-    expect(primeira.y).toBeLessThan(altura / 2 + 64);
-    if (duasColunas) {
-      const cartao = chamada.getByRole("region", { name: "Resumo da turma", exact: true });
-      await expect(cartao.locator('footer[aria-label="Barra de salvamento"]')).toHaveCount(1);
-      const caixaCartao = await cartao.boundingBox();
-      const alunos = await lista.boundingBox();
-      if (!caixaCartao || !alunos) throw new Error("O contexto da Chamada não apareceu.");
-      expect(caixaInicial.x).toBeGreaterThan(alunos.x + alunos.width);
-      expect(caixaInicial.x).toBeGreaterThan(caixaCartao.x);
-      expect(caixaInicial.y + caixaInicial.height).toBeLessThanOrEqual(
-        caixaCartao.y + caixaCartao.height,
-      );
-      expect(referencia.y + referencia.height).toBeLessThanOrEqual(altura);
-    } else {
-      // No sábado o botão de liberação ocupa uma linha sobre a lista; a
-      // referência desce na mesma medida sem ficar sob a barra de salvamento.
-      const sabado = chamada.getByRole("button", {
-        name: /^Desbloquear sábado letivo$|^Sábado letivo$/,
-      });
-      const alturaSabado = (await sabado.isVisible().catch(() => false))
-        ? ((await sabado.boundingBox())?.height ?? 0) + 8
-        : 0;
-      expect(referencia.y + referencia.height).toBeLessThanOrEqual(caixaInicial.y + alturaSabado);
-    }
-    // No desktop o rodapé reúne a situação e o Salvar em largura total.
-    expect(caixaInicial.height).toBeLessThan(duasColunas ? 136 : 84);
-    // Com uma só turma não há seletor: o nome da turma aparece no título da lista.
-    await expect(
-      chamada.getByRole("heading", { level: 2, name: "E2E Ano A", exact: true }),
-    ).toBeVisible();
-    await expect(chamada.getByRole("button", { name: /^Data da chamada:/ })).toBeVisible();
-
-    await expect(aluno).toBeEnabled();
-    await aluno.click();
-    await expect(aluno).toHaveAttribute("aria-pressed", "true");
-    const descartar = barra.getByRole("button", { name: "Descartar" });
-    await expect(descartar).toBeVisible();
-
-    if (largura === 1440) {
-      const lateral = chamada.locator('[data-coluna="painel"] footer');
-      await salvar.focus();
-      await page.setViewportSize({ width: TOKENS_LAYOUT.breakpoints.lg - 1, height: altura });
-      await expect(lateral).toHaveCount(0);
-      await expect(salvar).toBeFocused();
-      await page.keyboard.press("Enter");
-      const revisao = page.getByRole("alertdialog", { name: "Salvar chamada?", exact: true });
-      await expect(revisao).toBeVisible();
-      await page.setViewportSize({ width: largura, height: altura });
-      // O fundo do diálogo fica fora da árvore de acessibilidade enquanto ele está aberto.
-      await expect(page.locator('[data-coluna="painel"] footer')).toHaveCount(1);
-      await revisao.getByRole("button", { name: "Continuar revisando" }).click();
-      await expect(salvar).toBeFocused();
-      await expect(aluno).toHaveAttribute("aria-pressed", "true");
-    }
-
-    const ultima = linhas.last();
-    const ultimoAluno = ultima.locator("button[data-marcar-falta]");
-    await linhas.nth(22).locator("button[data-marcar-falta]").focus();
-    for (let i = 0; i < 6; i++) {
-      await page.keyboard.press("Tab");
-      if (await ultimoAluno.evaluate((el) => el === document.activeElement)) break;
-    }
-    await expect(ultimoAluno).toBeFocused();
-    await expect
-      .poll(async () => {
-        const linha = await ultima.boundingBox();
-        const rodape = await barra.boundingBox();
-        return Boolean(
-          linha &&
-          rodape &&
-          linha.y >= 0 &&
-          linha.y + linha.height <= altura &&
-          (largura >= 1200 ? !sobrepoe(linha, rodape) : linha.y + linha.height <= rodape.y),
-        );
-      })
-      .toBe(true);
-    const rodape = await barra.boundingBox();
-    const secao = await chamada.boundingBox();
-    if (!rodape || !secao) throw new Error("A barra saiu da área da chamada.");
-    if (!duasColunas) {
-      // Abaixo de 1024 px a barra sangra até as bordas da tela, como na referência móvel.
-      expect(Math.abs(rodape.x)).toBeLessThan(2);
-      expect(Math.abs(rodape.width - largura)).toBeLessThan(2);
-      expect(rodape.x + 2).toBeLessThan(secao.x);
-    }
-    expect(rodape.x).toBeGreaterThanOrEqual(0);
-    expect(rodape.x + rodape.width).toBeLessThanOrEqual(largura);
-    expect(rodape.y + rodape.height).toBeLessThanOrEqual(altura);
-    await page.keyboard.press("Space");
-    await expect(ultima.locator("button[data-marcar-falta]")).toHaveAttribute(
-      "aria-pressed",
-      "true",
+    const { y: topoDaBarra } = await caixaDe(barra);
+    const inteiras = await linhas.evaluateAll(
+      (itens, limite) =>
+        itens.filter((item) => item.getBoundingClientRect().bottom <= limite).length,
+      topoDaBarra,
     );
+    expect(inteiras).toBeGreaterThanOrEqual(alunos);
 
-    await salvar.click();
-    const confirmacao = page.getByRole("alertdialog", { name: "Salvar chamada?", exact: true });
-    await confirmacao.getByRole("button", { name: "Continuar revisando" }).click();
-    await expect(confirmacao).toBeHidden();
-    await descartar.click();
-    const dialogo = page.getByRole("alertdialog", { name: "Descartar alterações?" });
-    await dialogo.getByRole("button", { name: "Descartar", exact: true }).click();
-    await expect(descartar).toHaveCount(0);
+    // Tab leva até o último aluno, e a volta não o esconde sob a contagem presa no topo.
+    const ultima = linhas.last();
+    await botaoDaLinha(linhas.nth(TOTAL - 2)).focus();
+    await andarAte(page, ultima, "Tab");
+    await conferirFocoLivre(chamada, ultima);
+    await page.keyboard.press("Space");
+    await expect(botaoDaLinha(ultima)).toHaveAttribute("aria-pressed", "true");
+    await botaoDaLinha(linhas.nth(2)).focus();
+    await andarAte(page, linhas.nth(1), "Shift+Tab");
+    await conferirFocoLivre(chamada, linhas.nth(1));
+
+    // A barra vai de lado a lado da área da tela, com as ações inteiras e largas para o toque.
+    const secao = await caixaDe(chamada);
+    const rodape = await caixaDe(barra);
+    expect(rodape.x).toBeCloseTo(secao.x, 0);
+    expect(rodape.width).toBeCloseTo(secao.width, 0);
+    expect(rodape.x + rodape.width).toBeLessThanOrEqual(largura);
+    for (const acao of ["Descartar", "Salvar chamada"]) {
+      const area = await medirAreaToque(barra.getByRole("button", { name: acao, exact: true }));
+      expect(Math.min(area.width, area.height)).toBeGreaterThanOrEqual(TOKENS_LAYOUT.alvoToque);
+      expect(area.recebeToque).toBe(true);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      largura,
+    );
   });
 }
 
-/** Distância vertical entre a barra de salvar e a navegação inferior; zero é encostada. */
-async function vaoAteNavegacao(page: Page): Promise<number> {
-  const barra = await page.locator('footer[aria-label="Barra de salvamento"]').boundingBox();
-  const navegacao = await page
-    .locator('nav[aria-label="Navegação principal"]')
-    .last()
-    .boundingBox();
-  if (!barra || !navegacao) throw new Error("Barra de salvar ou navegação sem posição.");
-  return Math.round(navegacao.y - (barra.y + barra.height));
+/** Na tela ampliada, o arredondamento deixa menos de um pixel entre a barra e a navegação. */
+async function conferirBarraEncostada(page: Page): Promise<void> {
+  await expect
+    .poll(async () => {
+      const barra = await caixaDe(page.locator('footer[aria-label="Barra de salvamento"]'));
+      const navegacao = await caixaDe(page.locator('nav[aria-label="Navegação principal"]').last());
+      return Math.abs(navegacao.y - (barra.y + barra.height));
+    })
+    .toBeLessThan(1);
 }
 
 for (const [largura, areaSegura, zoom] of [
@@ -221,48 +163,36 @@ for (const [largura, areaSegura, zoom] of [
       const cdp = await page.context().newCDPSession(page);
       await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: areaSegura } });
     }
-    const chamada = await abrirChamadaDoDia(page);
+    const chamada = await abrirChamada(page, TURMA);
     if (zoom !== 100) {
       const conta = await abrirMenuConta(page);
       await conta.getByRole("menuitemradio", { name: `${zoom}%` }).click();
       await fecharMenuConta(page);
     }
-    const linhas = chamada.getByRole("list", { name: "Alunos da chamada" }).getByRole("listitem");
-    await expect(linhas).toHaveCount(24);
-    const rolagem = page.locator('[data-pager="principal"] > section:not([hidden])');
+    const linhas = linhasDaChamada(chamada);
+    await expect(linhas).toHaveCount(TOTAL);
     if (areaSegura > 0) {
-      const navegacao = page.locator('nav[aria-label="Navegação principal"]').last();
-      expect((await navegacao.boundingBox())?.height).toBe(
-        TOKENS_LAYOUT.barra.inferior + areaSegura,
-      );
+      const navegacao = await caixaDe(page.locator('nav[aria-label="Navegação principal"]').last());
+      expect(navegacao.height).toBe(TOKENS_LAYOUT.barra.inferior + areaSegura);
     }
+    const rolagem = page.locator('[data-pager="principal"] > section:not([hidden])');
     for (const fracao of [0, 0.5, 1]) {
       await rolagem.evaluate((alvo, parte) => {
         alvo.scrollTop = (alvo.scrollHeight - alvo.clientHeight) * parte;
       }, fracao);
-      await expect.poll(() => vaoAteNavegacao(page)).toBe(0);
+      await conferirBarraEncostada(page);
     }
-    const ultima = await linhas.last().boundingBox();
-    const barra = await chamada.locator('footer[aria-label="Barra de salvamento"]').boundingBox();
-    if (!ultima || !barra) throw new Error("Última linha ou barra sem posição.");
-    expect(ultima.y + ultima.height).toBeLessThanOrEqual(barra.y);
+    const ultima = await caixaDe(linhas.last());
+    expect(ultima.y + ultima.height).toBeLessThanOrEqual(
+      (await caixaDe(barraDaChamada(chamada))).y,
+    );
 
-    // Lista curta: um aluno com falta e o filtro Faltas.
-    await linhas.first().locator("button[data-marcar-falta]").click();
-    await chamada.getByRole("button", { name: /^Resumo (de hoje|do dia)$/ }).click();
-    await chamada
-      .getByRole("group", { name: "Filtrar alunos" })
-      .getByRole("button", { name: /Faltas/ })
-      .click();
+    // Lista curta: só um aluno com falta.
+    await botaoDaLinha(linhas.first()).click();
+    await chamada.getByRole("button", { name: "Resumo", exact: true }).click();
     await expect(linhas).toHaveCount(1);
-    await expect.poll(() => vaoAteNavegacao(page)).toBe(0);
+    await conferirBarraEncostada(page);
   });
-}
-
-type Caixa = NonNullable<Awaited<ReturnType<Locator["boundingBox"]>>>;
-
-function sobrepoe(a: Caixa, b: Caixa) {
-  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
 for (const [largura, altura, tema, faltasFiltradas] of [
@@ -278,96 +208,52 @@ for (const [largura, altura, tema, faltasFiltradas] of [
     await page.setViewportSize({ width: largura, height: altura });
     await page.emulateMedia({ colorScheme: tema, reducedMotion: "reduce" });
     const mensagem = "Falha simulada na gravação da chamada.";
-    let enviosSimulados = 0;
+    let envios = 0;
     await page.route("**/api/frequencias", async (rota) => {
       if (rota.request().method() !== "POST") return rota.continue();
-      enviosSimulados += 1;
+      envios += 1;
       await rota.fulfill({ status: 503, json: { error: mensagem } });
     });
 
-    const chamada = await abrirChamadaDoDia(page);
-    const lista = chamada.getByRole("list", { name: "Alunos da chamada" });
-    const linhas = lista.getByRole("listitem");
-    await expect(linhas).toHaveCount(24);
-    await lista.getByRole("button", { name: /^E2E Aluno Um\b/ }).click();
+    const chamada = await abrirChamada(page, TURMA);
+    const linhas = linhasDaChamada(chamada);
+    await expect(linhas).toHaveCount(TOTAL);
+    for (let indice = 0; indice < Math.max(1, faltasFiltradas); indice += 1) {
+      await botaoDaLinha(linhas.nth(indice)).click();
+    }
     if (faltasFiltradas) {
-      for (let i = 1; i < faltasFiltradas; i++) {
-        await linhas.nth(i).locator("button[data-marcar-falta]").click();
-      }
-      const resumo = chamada.getByRole("button", { name: /^Resumo (de hoje|do dia)$/ });
-      await resumo.click();
-      await chamada
-        .getByRole("region", { name: /^Resumo (de hoje|do dia)$/ })
-        .getByRole("button", { name: /Faltas\b/ })
-        .click();
-      await resumo.click();
+      await chamada.getByRole("button", { name: "Resumo", exact: true }).click();
       await expect(linhas).toHaveCount(faltasFiltradas);
     }
-    await chamada.getByRole("button", { name: "Salvar", exact: true }).click();
-    const confirmar = page.getByRole("alertdialog", { name: "Salvar chamada?", exact: true });
-    await confirmar.getByRole("button", { name: "Salvar", exact: true }).click();
+    await confirmarSalvarChamada(chamada);
     const aviso = page.getByRole("alert").filter({
       hasText: mensagem,
       has: page.getByRole("button", { name: "Fechar aviso", exact: true }),
     });
     await expect(aviso).toBeVisible();
-    expect(enviosSimulados).toBe(1);
+    await expect(situacaoDaChamada(chamada)).toHaveText("Falha ao salvar");
+    expect(envios).toBe(1);
+    // A tela reserva o espaço do aviso no quadro seguinte ao da entrada dele.
+    await expect(page.locator("html")).toHaveAttribute("style", /--altura-avisos/);
 
     const ultima = linhas.last();
-    const ultimoAluno = ultima.locator("button[data-marcar-falta]");
-    await linhas
-      .nth((await linhas.count()) - 2)
-      .locator("button[data-marcar-falta]")
-      .focus();
-    for (let i = 0; i < 12; i++) {
-      await page.keyboard.press("Tab");
-      if (await ultimoAluno.evaluate((elemento) => elemento === document.activeElement)) break;
-    }
-    await expect(ultimoAluno).toBeFocused();
-    const barra = chamada.locator('footer[aria-label="Barra de salvamento"]');
-    await expect
-      .poll(
-        async () => {
-          const [linha, alerta, rodape] = await Promise.all([
-            ultima.boundingBox(),
-            aviso.boundingBox(),
-            barra.boundingBox(),
-          ]);
-          return Boolean(
-            linha &&
-            alerta &&
-            rodape &&
-            linha.y >= (largura >= 905 ? 64 : 56) &&
-            linha.y + linha.height <= altura &&
-            (largura >= 1200 ? !sobrepoe(linha, rodape) : linha.y + linha.height <= rodape.y) &&
-            !sobrepoe(linha, alerta) &&
-            !sobrepoe(rodape, alerta),
-          );
-        },
-        { timeout: 2_000, message: "A linha focada e o rodapé ficam livres com o aviso visível." },
-      )
-      .toBe(true);
+    await botaoDaLinha(linhas.nth((await linhas.count()) - 2)).focus();
+    await andarAte(page, ultima, "Tab");
+    await conferirFocoLivre(chamada, ultima);
+    const alerta = await caixaDe(aviso);
+    const rodape = await caixaDe(barraDaChamada(chamada));
+    expect(sobrepoe(await caixaDe(ultima), alerta)).toBe(false);
+    expect(sobrepoe(rodape, alerta)).toBe(false);
     if (largura < TOKENS_LAYOUT.breakpoints.lg) {
       // O aviso fica acima da barra de salvar, que continua encostada na navegação.
-      expect(await vaoAteNavegacao(page)).toBe(0);
-      const [alerta, rodape] = await Promise.all([aviso.boundingBox(), barra.boundingBox()]);
-      if (!alerta || !rodape) throw new Error("Aviso ou barra sem posição.");
+      await conferirBarraEncostada(page);
       expect(alerta.y + alerta.height).toBeLessThanOrEqual(rodape.y);
     }
-    if (process.env.CAPTURAS_AVISO)
-      await page.screenshot({
-        path: `${process.env.CAPTURAS_AVISO}/aviso-${largura}-${faltasFiltradas}.png`,
-      });
-    await expect(ultimoAluno).toBeFocused();
+    // A lista segue em uso: o toque marca a falta ou fecha a justificativa aberta na última.
     await page.keyboard.press("Space");
-    if (faltasFiltradas) {
-      await expect(linhas).toHaveCount(faltasFiltradas - 1);
-    } else {
-      await expect(ultima.locator("button[data-marcar-falta]")).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      );
-    }
+    if (faltasFiltradas)
+      await expect(botaoDaLinha(ultima)).toHaveAttribute("aria-expanded", "false");
+    else await expect(botaoDaLinha(ultima)).toHaveAttribute("aria-pressed", "true");
   });
 }
 

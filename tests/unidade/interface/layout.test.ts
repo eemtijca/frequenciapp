@@ -35,7 +35,7 @@ describe("tokens de layout", () => {
 
   it("fixa as medidas de campos, botões, ícones e alvos de toque", () => {
     expect(TOKENS_LAYOUT.campo).toEqual({ medio: 40, pequeno: 36, raio: 8, foco: 2 });
-    expect(TOKENS_LAYOUT.botao).toEqual({ pequeno: 36, medio: 40 });
+    expect(TOKENS_LAYOUT.botao).toEqual({ pequeno: 36, medio: 40, grande: 44 });
     expect(TOKENS_LAYOUT.icone).toBe(18);
     expect(TOKENS_LAYOUT.alvoToque).toBe(48);
   });

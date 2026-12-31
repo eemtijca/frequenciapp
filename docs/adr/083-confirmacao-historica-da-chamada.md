@@ -3,6 +3,7 @@
 - Status: aceita
 - Data: 2026-11-25
 - Atualiza a consulta e o motivo do [ADR-066](066-politica-retroativa.md). Não altera Saídas nem a política de composição histórica.
+- Substituído em parte pelo [ADR-114](114-telas-com-menos-passos.md): a revisão e a confirmação histórica ficam na mesma janela, antes da gravação.
 
 ## Contexto
 

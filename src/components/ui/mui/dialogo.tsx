@@ -75,7 +75,7 @@ export function Dialogo({
       descricaoId={descricao ? descricaoId : undefined}
       focoInicial={(dialogo) =>
         dialogo.querySelector<HTMLElement>(
-          "[data-autofocus] input:not(:disabled), input[data-autofocus]:not(:disabled)",
+          "[data-autofocus] input:not(:disabled), input[data-autofocus]:not(:disabled), button[data-autofocus]",
         )
       }
     >

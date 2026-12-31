@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceita. Complementa a [ADR-105](105-folha-de-frequencia-paisagem.md).
+Aceita. Complementa a [ADR-105](105-folha-de-frequencia-paisagem.md). Alterada em parte pela [ADR-114](114-telas-com-menos-passos.md): a folha é uma das opções da janela Exportar.
 
 ## Contexto
 

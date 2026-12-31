@@ -3,7 +3,6 @@
 import { selecionarCadastroGestao } from "../../helpers/categorias-configuracoes";
 import { expect, test } from "@playwright/test";
 import { comBanco } from "../helpers/banco";
-import { tituloResumoDoDia } from "../helpers/dia";
 import {
   aguardarHidratacao,
   escolherTurmaNaChamada,
@@ -122,30 +121,28 @@ test.describe("consulta por origem (coordenação)", () => {
     const secao = page.locator('section[aria-label="Fazer chamada"]');
     await escolherTurmaNaChamada(secao, /E2E Origem A/);
     await expect(secao.getByRole("searchbox")).toHaveCount(0);
-    await expect(secao.getByText("E2E Origem Um")).toBeVisible();
-    await expect(secao.getByText("E2E Origem Dois")).toBeVisible();
-    // A origem não ocupa espaço ao lado do nome: o asterisco marca quem veio de outra turma.
-    await expect(secao.getByRole("img", { name: /Turma original/ })).toHaveCount(0);
-    await expect(secao.getByText("E2E Origem Um*", { exact: true })).toBeVisible();
+    // Só quem veio de outra turma leva a segunda linha com a origem.
+    const movido = secao.getByRole("listitem").filter({ hasText: "E2E Origem Um" });
+    const daTurma = secao.getByRole("listitem").filter({ hasText: "E2E Origem Dois" });
+    await expect(movido.getByText("E2E Origem Um", { exact: true })).toBeVisible();
+    await expect(movido.getByText("De 3º ano E2E Origem B")).toBeVisible();
+    await expect(daTurma.getByText("E2E Origem Dois", { exact: true })).toBeVisible();
+    await expect(daTurma).not.toContainText("De 3º ano");
   });
 
-  test("anuncia a turma original no nome acessível de toda a turma reorganizada", async ({
-    page,
-  }) => {
+  test("anuncia a turma original no nome acessível de quem veio de outra", async ({ page }) => {
     await page.goto("/");
     await aguardarHidratacao(page);
     await trocarVisao(page, "Chamada", "chamada");
     const secao = page.locator('section[aria-label="Fazer chamada"]');
     await escolherTurmaNaChamada(secao, /E2E Origem A/);
     await expect(
-      secao.getByRole("button", { name: /^E2E Origem Um\*, turma original 3º ano E2E Origem B:/ }),
+      secao.getByRole("button", { name: /^E2E Origem Um, turma original 3º ano E2E Origem B:/ }),
     ).toBeVisible();
-    await expect(
-      secao.getByRole("button", { name: /^E2E Origem Dois, turma original 3º ano E2E Origem A:/ }),
-    ).toBeVisible();
+    await expect(secao.getByRole("button", { name: /^E2E Origem Dois:/ })).toBeVisible();
   });
 
-  test("oculta a origem e o asterisco de aluno movido na segunda série", async ({ page }) => {
+  test("oculta a origem de aluno movido na segunda série", async ({ page }) => {
     await page.goto("/");
     await aguardarHidratacao(page);
     await trocarVisao(page, "Chamada", "chamada");
@@ -155,10 +152,9 @@ test.describe("consulta por origem (coordenação)", () => {
     const linha = secao.getByRole("button", { name: /^E2E Movimento Um:/ });
     await expect(linha).toBeVisible();
     await expect(linha.getByText("E2E Movimento Um", { exact: true })).toBeVisible();
-    await expect(linha.getByRole("img", { name: /Turma original/ })).toHaveCount(0);
     await linha.click();
-    await secao.getByRole("button", { name: tituloResumoDoDia() }).click();
-    await expect(secao.getByText("Origem 2º ano E2E Movimento A")).toHaveCount(0);
+    await expect(linha).toHaveAttribute("aria-pressed", "true");
+    await expect(secao).not.toContainText("2º ano E2E Movimento A");
   });
 });
 

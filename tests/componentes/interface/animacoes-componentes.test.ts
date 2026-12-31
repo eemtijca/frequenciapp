@@ -308,18 +308,14 @@ it("sem armazenamento, a escolha funciona até recarregar e preserva a gaveta e 
     await esperar(gaveta).toBeHidden();
     await esperar(abrirGaveta).toBeFocused();
 
-    const chamada = pagina.getByRole("group", { name: "Turma atual" });
-    const turmas = chamada.getByRole("button", { name: "Turmas", exact: true });
-    await turmas.press("Enter");
-    await esperar(turmas).toHaveAttribute("aria-expanded", "true");
-    const series = chamada.getByRole("group", { name: "Séries", exact: true });
-    await esperar(series).toBeVisible();
-    expect(
-      maiorDuracao((await estiloDaTransicao(chamada.locator(".MuiCollapse-root").first())).duracao),
-    ).toBe(0);
-    await turmas.press("Escape");
-    await esperar(series).toBeHidden();
-    await esperar(turmas).toBeFocused();
+    const turma = pagina.getByRole("button", { name: /^Turma da chamada:/ });
+    await turma.press("Enter");
+    const turmas = pagina.getByRole("dialog", { name: "Escolher a turma" });
+    await esperar(turmas).toBeVisible();
+    expect(maiorDuracao((await estiloDaTransicao(turmas)).duracao)).toBe(0);
+    await pagina.keyboard.press("Escape");
+    await esperar(turmas).toBeHidden();
+    await esperar(turma).toBeFocused();
 
     const carrossel = pagina.getByRole("group", { name: "Gráficos de teste" });
     await carrossel.press("End");

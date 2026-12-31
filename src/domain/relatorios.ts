@@ -170,6 +170,13 @@ export function coberturaDoDia(
   };
 }
 
+/** Próxima turma sem chamada depois da atual, na ordem da escola; do fim, volta ao começo. */
+export function proximaTurmaPendente(cobertura: CoberturaDia, turmaAtual = ""): Turma | null {
+  const atual = cobertura.turmas.findIndex((item) => item.turma.id === turmaAtual);
+  const seguinte = cobertura.turmas.slice(atual + 1).find((item) => !item.concluida)?.turma;
+  return seguinte ?? cobertura.turmasPendentes.find((turma) => turma.id !== turmaAtual) ?? null;
+}
+
 /** Desistências vigentes no dia, agrupadas pela turma atual. */
 export function desistenciasNoDia(series: Serie[], turmas: Turma[], alunos: Aluno[], dia: string) {
   const desistentes = alunos.filter((aluno) => aluno.ativo && alunoDesistenteNoDia(aluno, dia));

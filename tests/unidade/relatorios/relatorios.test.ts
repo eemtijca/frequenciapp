@@ -14,6 +14,7 @@ import {
   limiaresDoPainel,
   marcasDoDia,
   nivelInfrequencia,
+  proximaTurmaPendente,
   resumoDoDia,
   resumoPorAluno,
 } from "@/domain/relatorios";
@@ -242,6 +243,32 @@ describe("coberturaDoDia", () => {
       turmasPendentes: [],
       turmas: [],
     });
+  });
+});
+
+describe("proximaTurmaPendente", () => {
+  const turmas = ["a", "b", "c"].map((nome) => turma({ id: nome, nome }));
+  const alunos = turmas.map(({ id }) => aluno({ id: `aluno-${id}`, turmaId: id }));
+  const proxima = (salvas: string[], atual?: string) =>
+    proximaTurmaPendente(
+      coberturaDoDia(
+        turmas,
+        alunos,
+        salvas.map((turmaId) => frequencia({ turmaId })),
+      ),
+      atual,
+    )?.id;
+
+  it("segue a ordem da escola a partir da turma atual e volta ao começo", () => {
+    expect(proxima(["a"], "a")).toBe("b");
+    expect(proxima(["a", "b"], "a")).toBe("c");
+    expect(proxima(["b", "c"], "c")).toBe("a");
+    expect(proxima([])).toBe("a");
+  });
+
+  it("não indica a própria turma nem inventa pendência", () => {
+    expect(proxima(["a", "b"], "c")).toBeUndefined();
+    expect(proxima(["a", "b", "c"], "a")).toBeUndefined();
   });
 });
 

@@ -575,6 +575,8 @@ it.each(cenarios)("$id: Notificações sem corte e com contexto individual", asy
     await cdp.detach();
     const conteudo = dialogo.locator(".MuiDialogContent-root");
     await verificar(conteudo).toBeVisible();
+    // A janela ignora o ponteiro no instante em que abre, para um toque duplo não a atravessar.
+    await verificar(conteudo).not.toHaveCSS("pointer-events", "none");
     await page.mouse.move(0, 0);
 
     registro.etapa = "RODA";

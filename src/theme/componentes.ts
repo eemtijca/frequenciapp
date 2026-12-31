@@ -862,9 +862,12 @@ const feedback: Components<Theme> = {
     },
   },
   MuiDialogActions: {
+    defaultProps: { disableSpacing: true },
     styleOverrides: {
       root: {
         padding: `0 ${TOKENS_LAYOUT.dialogo.padding}px ${TOKENS_LAYOUT.dialogo.padding}px`,
+        // Os botões que não cabem lado a lado descem para a linha seguinte.
+        flexWrap: "wrap",
         gap: 8,
       },
     },

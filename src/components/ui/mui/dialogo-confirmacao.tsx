@@ -20,7 +20,6 @@ interface DialogoConfirmacaoProps {
   aposFechar?: () => void;
   rotuloConfirmar?: string;
   rotuloCancelar?: string;
-  acoesEmUmaLinhaQuandoCouberem?: boolean;
   destrutivo?: boolean;
   operacaoEmAndamento?: boolean;
   fecharNoVeu?: boolean;
@@ -37,7 +36,6 @@ export function DialogoConfirmacao({
   aposFechar,
   rotuloConfirmar = "Confirmar",
   rotuloCancelar = "Cancelar",
-  acoesEmUmaLinhaQuandoCouberem = false,
   destrutivo = false,
   operacaoEmAndamento = false,
   fecharNoVeu = false,
@@ -77,20 +75,12 @@ export function DialogoConfirmacao({
           </DialogContentText>
         ) : null}
       </DialogContent>
-      <DialogActions
-        disableSpacing={acoesEmUmaLinhaQuandoCouberem}
-        sx={{
-          padding,
-          paddingTop: 0,
-          ...(acoesEmUmaLinhaQuandoCouberem && { flexWrap: "wrap", gap: 1 }),
-        }}
-      >
+      <DialogActions sx={{ padding, paddingTop: 0 }}>
         <Botao
           data-cancelar=""
           variante="contorno"
           onClick={onCancelar}
           disabled={operacaoEmAndamento}
-          sx={acoesEmUmaLinhaQuandoCouberem ? { whiteSpace: "nowrap" } : undefined}
         >
           {rotuloCancelar}
         </Botao>

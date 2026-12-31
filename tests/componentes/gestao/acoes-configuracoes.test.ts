@@ -424,9 +424,9 @@ it("o atalho do Histórico espera a Chamada da data e da turma escolhidas", asyn
     await page.evaluate(() => window.dispatchEvent(new Event("liberar-chamada-teste")));
     await verificarTela(espera).not.toBeAttached();
     await verificarTela(chamada.getByRole("heading", { name: "Chamada", level: 1 })).toBeFocused();
-    await verificarTela(chamada.getByRole("button", { name: /Data da chamada/ })).toContainText(
-      "09/03/2026",
-    );
+    await verificarTela(
+      chamada.getByRole("button", { name: /^Data da chamada: .*09\/03\/2026/ }),
+    ).toBeVisible();
     await verificarTela(chamada.getByText("1º ano B", { exact: true }).first()).toBeVisible();
     expect(diasConsultados).toEqual(["2026-03-09"]);
   } finally {

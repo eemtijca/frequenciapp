@@ -2,6 +2,7 @@
 
 - Status: aceita
 - Complementa o [ADR-081](081-material-ui-e-tema-dos-templates.md).
+- Substituído em parte pelo [ADR-113](113-forma-dos-controles-e-barra-do-topo.md): os níveis do menu saem de um componente só, montado pelo catálogo de destinos.
 
 ## Contexto
 

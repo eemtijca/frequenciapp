@@ -1,11 +1,12 @@
 "use client";
 
 // Superfície modal nativa, com espaço independente para conteúdo e portais.
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import Box from "@mui/material/Box";
 import type { SxProps, Theme } from "@mui/material/styles";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { cor, movimento, noEscuro, raio, sombraSoNoClaro } from "@/theme/sistema";
+import { useAceitaToque } from "./aceita-toque";
 import { useDialogoNativo, type OpcoesDialogoNativo } from "./dialogo-nativo";
 
 interface Props extends OpcoesDialogoNativo {
@@ -39,6 +40,7 @@ export function SuperficieModal({
   const { ref, montado, visivel, animado, aoTeclar } = useDialogoNativo(opcoes);
   const inicioFora = useRef(false);
   const aberto = opcoes.aberto;
+  const aceitaToque = useAceitaToque(aberto);
   useLayoutEffect(() => {
     const dialogo = ref.current;
     if (!aberto || !posicionar || !dialogo) return;
@@ -95,6 +97,7 @@ export function SuperficieModal({
           bgcolor: cor.fundoCartao,
           color: cor.naSuperficie,
           opacity: visivel ? 1 : 0,
+          pointerEvents: aceitaToque ? undefined : "none",
           overflow: "visible",
           transition: `opacity ${duracao} ${fase.curva}`,
           ...sombraSoNoClaro,
@@ -118,6 +121,12 @@ export function SuperficieModal({
       ]}
     >
       <Box
+        // Enquanto sai, a janela segura o foco: a tecla repetida não aciona de novo o botão.
+        onClickCapture={(evento: MouseEvent) => {
+          if (aberto) return;
+          evento.preventDefault();
+          evento.stopPropagation();
+        }}
         sx={{
           display: "flex",
           flexDirection: "column",

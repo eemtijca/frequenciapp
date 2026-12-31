@@ -107,50 +107,22 @@ it.each([
     await aguardarTema(page, tema);
     const seletor = page.locator("#dia-frequencia");
     await seletor.waitFor();
-    const anterior = page.getByRole("button", { name: "Dia anterior" });
-    const seguinte = page.getByRole("button", { name: "Dia seguinte" });
-    const rotulo = await seletor.getAttribute("aria-label");
-    expect(rotulo).toMatch(/Data da chamada:.*02\/11\/2026/i);
-    expect(rotulo).toMatch(/hoje/i);
-    const caixas = await Promise.all(
-      [anterior, seletor, seguinte].map((item) => item.boundingBox()),
+    // O nome acessível começa pelo texto do campo e completa a data.
+    expect(await seletor.getAttribute("aria-label")).toBe(
+      "Data da chamada: Hoje, 2 nov, 02/11/2026, segunda-feira",
     );
-    const [antes, meio, depois] = caixas;
-    if (!antes || !meio || !depois) throw new Error("Controle invisível");
-    // A referência usa 36 px com mouse no desktop e 48 px no celular.
-    const minimo = largura >= 1024 ? 35.95 : 47.95;
-    for (const caixa of [antes, meio, depois]) {
-      expect(caixa.width).toBeGreaterThanOrEqual(minimo);
-      expect(caixa.height).toBeGreaterThanOrEqual(minimo);
-      expect(Math.abs(caixa.y + caixa.height / 2 - (meio.y + meio.height / 2))).toBeLessThan(1);
-    }
-    expect(antes.x + antes.width).toBeLessThanOrEqual(meio.x + 0.05);
-    expect(meio.x + meio.width).toBeLessThanOrEqual(depois.x + 0.05);
-    expect(antes.x).toBeGreaterThanOrEqual(0);
-    expect(depois.x + depois.width).toBeLessThanOrEqual(largura + 0.05);
-    const dataVisivel = await seletor
-      .locator(":scope > span.numerais-tabulares")
-      .evaluate((el) => ({
-        texto: (el as HTMLElement).innerText,
-        largura: el.clientWidth,
-        total: el.scrollWidth,
-        borda: el.getBoundingClientRect().toJSON(),
-      }));
-    expect(dataVisivel.texto).toBe("02/11/2026");
-    expect(dataVisivel.total).toBeLessThanOrEqual(dataVisivel.largura);
-    expect(dataVisivel.borda.left).toBeGreaterThanOrEqual(meio.x);
-    expect(dataVisivel.borda.right).toBeLessThanOrEqual(meio.x + meio.width);
-    if (largura < 1280) {
-      const detalhe = seletor.locator(':scope > [data-detalhe="true"]');
-      const medida = await detalhe.evaluate((el) => ({
-        texto: (el as HTMLElement).innerText,
-        largura: el.clientWidth,
-        total: el.scrollWidth,
-      }));
-      expect(medida.texto).toMatch(/^(seg\.|segunda(?:-feira)?)$/i);
-      expect(medida.total, JSON.stringify(medida)).toBeLessThanOrEqual(medida.largura);
-    }
-    expect(rotulo).toMatch(/segunda-feira/i);
+    const caixa = await seletor.boundingBox();
+    if (!caixa) throw new Error("Controle invisível");
+    expect(caixa.height).toBeGreaterThanOrEqual(43.95);
+    expect(caixa.x).toBeGreaterThanOrEqual(0);
+    expect(caixa.x + caixa.width).toBeLessThanOrEqual(largura + 0.05);
+    const data = await seletor.getByText("Hoje, 2 nov", { exact: true }).evaluate((el) => ({
+      largura: el.clientWidth,
+      total: el.scrollWidth,
+      altura: el.getBoundingClientRect().height,
+    }));
+    expect(data.total).toBeLessThanOrEqual(data.largura);
+    expect(data.altura, "uma linha").toBeLessThanOrEqual(24);
     await page.keyboard.press("Tab");
     await seletor.focus();
     expect(await seletor.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
@@ -168,14 +140,7 @@ it.each([
   }
 });
 
-// A data muda pelo calendário real; cobre as demais abreviações da chamada.
-it.each([
-  ["2026-10-27", "terça-feira", "ter."],
-  ["2026-10-28", "quarta-feira", "qua."],
-  ["2026-10-29", "quinta-feira", "qui."],
-  ["2026-10-30", "sexta-feira", "sex."],
-  ["2026-10-31", "sábado", "sáb."],
-])("abrevia %s sem cortar ao selecionar pelo calendário", async (dia, nome, curto) => {
+it("troca o dia pelo calendário e mostra a data curta em uma linha", async () => {
   const page = await browser.newPage({
     viewport: { width: 320, height: 900 },
     colorScheme: "dark",
@@ -187,15 +152,14 @@ it.each([
     await seletor.click();
     const dialogo = page.getByRole("dialog", { name: "Data da chamada" });
     await dialogo.getByRole("button", { name: "Mês anterior" }).click();
-    await dialogo.locator(`[data-dia="${dia}"]`).click();
-    await expect.poll(() => seletor.getAttribute("aria-label")).toContain(nome);
-    const medida = await seletor.locator(':scope > [data-detalhe="true"]').evaluate((el) => ({
-      texto: (el as HTMLElement).innerText,
-      largura: el.clientWidth,
-      total: el.scrollWidth,
-    }));
-    expect(medida.texto).toBe(curto);
-    expect(medida.total).toBeLessThanOrEqual(medida.largura);
+    await dialogo.locator('[data-dia="2026-10-31"]').click();
+    await expect
+      .poll(() => seletor.getAttribute("aria-label"))
+      .toBe("Data da chamada: Sáb, 31 out, 31/10/2026, sábado");
+    const altura = await seletor
+      .getByText("Sáb, 31 out", { exact: true })
+      .evaluate((el) => el.getBoundingClientRect().height);
+    expect(altura).toBeLessThanOrEqual(24);
   } finally {
     await page.close();
   }

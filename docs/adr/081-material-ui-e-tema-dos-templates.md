@@ -4,6 +4,7 @@
 - Data: 2026-11-20
 - Substitui em parte os ADRs 061 e 062.
 - Issue: [#532](https://github.com/eemtijca/frequenciapp/issues/532)
+- Substituído em parte pelo [ADR-113](113-forma-dos-controles-e-barra-do-topo.md) quanto à forma, à altura e à sombra de botões, campos e seletores.
 
 ## Contexto
 

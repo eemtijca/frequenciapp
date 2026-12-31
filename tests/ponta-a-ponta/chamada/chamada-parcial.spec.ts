@@ -3,13 +3,13 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { comBanco } from "../helpers/banco";
 import { diaCorrente, diaDeChamada } from "../helpers/dia";
 import {
+  abrirChamada,
   aguardarHidratacao,
   trocarVisao,
-  escolherTurmaNaChamada,
-  liberarSabadoSeNecessario,
   salvarChamada,
   salvarFrequenciaParcial,
   salvarJustificativaParcial,
+  situacaoDaChamada,
 } from "../helpers/pagina";
 import {
   diaDeChamadaVizinho,
@@ -97,6 +97,7 @@ interface ChamadaDaApi {
   frequencia: {
     alunos: string[];
     aulas: string[];
+    faltas: { alunoId: string; horarios: string[] }[];
     confirmacoesSeduc: { alunoId: string }[];
   } | null;
   feriado: unknown;
@@ -111,6 +112,9 @@ function normalizarChamada(dados: ChamadaDaApi): ChamadaDaApi {
       ...dados.frequencia,
       alunos: [...dados.frequencia.alunos].sort(),
       aulas: [...dados.frequencia.aulas].sort(),
+      faltas: dados.frequencia.faltas
+        .map((falta) => ({ ...falta, horarios: [...falta.horarios].sort() }))
+        .sort((a, b) => a.alunoId.localeCompare(b.alunoId)),
       confirmacoesSeduc: [...dados.frequencia.confirmacoesSeduc].sort((a, b) =>
         a.alunoId.localeCompare(b.alunoId),
       ),
@@ -195,9 +199,6 @@ test("mostra a turma na ordem da chamada antes de salvar e registra diretamente 
   const painel = secao.getByRole("region", { name: "Filtros da chamada parcial" });
   const filtro = painel.getByRole("combobox", { name: /^Status Seduc\b/ });
   await expect(filtro).toBeVisible();
-  await expect(
-    painel.getByText(/^Atualizado em \d{2}\/\d{2}\/\d{4} às \d{2}:\d{2}$/),
-  ).toBeVisible();
   const linhas = secao.getByRole("listitem");
   await expect(linhas).toHaveCount(3);
   await expect(linhas.nth(0).getByRole("heading")).toHaveText("E2E Parcial Um");
@@ -781,12 +782,11 @@ test("preenche a primeira Chamada com o motivo agendado e mantém datas futuras 
     },
   });
   expect(salva.ok()).toBe(true);
-  await page.goto("/");
-  await aguardarHidratacao(page);
-  await trocarVisao(page, "Chamada", "chamada");
-  const chamada = page.getByRole("region", { name: "Fazer chamada", exact: true });
-  await escolherTurmaNaChamada(chamada, /E2E Parcial A/);
-  await liberarSabadoSeNecessario(chamada);
+  const chamada = await abrirChamada(page, /^E2E Parcial A$/);
+  const aluno = chamada.getByRole("button", { name: /^E2E Parcial Um:/ });
+  await expect(situacaoDaChamada(chamada)).toHaveText("Chamada não iniciada");
+  await expect(aluno).toContainText("Outros: E2E Justificativa antecipada");
+  await aluno.click();
   await expect(chamada.locator(`#justificativa-${alunoId}`)).toContainText("Outros");
   await expect(
     chamada.getByRole("textbox", { name: "Observação da falta de E2E Parcial Um", exact: true }),
@@ -814,7 +814,6 @@ test("preenche a primeira Chamada com o motivo agendado e mantém datas futuras 
   }
   await calendario.getByRole("button", { name: "Fechar", exact: true }).click();
   await salvarChamada(chamada);
-  await expect(chamada.getByRole("button", { name: /^Desbloquear chamada de/ })).toBeVisible();
   const depois = await page.request.get(`/api/frequencias?dia=${dia}&turmaId=${turmaId}`);
   expect((await depois.json()).frequencia.faltas).toEqual([
     expect.objectContaining({

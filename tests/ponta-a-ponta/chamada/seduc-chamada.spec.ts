@@ -4,9 +4,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { diaDeChamada } from "../helpers/dia";
 import { comBanco } from "../helpers/banco";
 import {
+  abrirChamada,
   aguardarHidratacao,
-  escolherTurmaNaChamada,
-  liberarSabadoSeNecessario,
   salvarChamada,
   salvarFrequenciaParcial,
   trocarVisao,
@@ -72,18 +71,6 @@ test.beforeEach(async () => {
   });
 });
 test.afterAll(limpar);
-async function abrirChamada(page: Page) {
-  await page.goto("/");
-  await aguardarHidratacao(page);
-  await trocarVisao(page, "Chamada", "chamada");
-  const secao = page.getByRole("region", { name: "Fazer chamada", exact: true });
-  if (await secao.getByRole("group", { name: "Turma atual", exact: true }).isVisible())
-    await escolherTurmaNaChamada(secao, /E2E Seduc Normal A/);
-  await liberarSabadoSeNecessario(secao);
-  await expect(secao.getByText(`${prefixo} Um`, { exact: true })).toBeVisible();
-  return secao;
-}
-
 async function abrirParcial(page: Page) {
   await page.goto("/");
   await aguardarHidratacao(page);
@@ -168,10 +155,9 @@ test("retira RS da Chamada e confirma a frequência diária na Parcial, preserva
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 800 });
-  const chamada = await abrirChamada(page);
+  const chamada = await abrirChamada(page, /^E2E Seduc Normal A$/);
   await expect(chamada.getByRole("switch")).toHaveCount(0);
   await salvarChamada(chamada);
-  await expect(chamada.getByRole("button", { name: /^Desbloquear chamada de/ })).toBeVisible();
   await expect(chamada.getByRole("switch")).toHaveCount(0);
 
   await salvarJustificadas(page);
@@ -240,9 +226,8 @@ test("retira RS da Chamada e confirma a frequência diária na Parcial, preserva
 test("recusa na Parcial uma confirmação desatualizada da Chamada e recarrega a versão salva", async ({
   page,
 }) => {
-  const chamada = await abrirChamada(page);
+  const chamada = await abrirChamada(page, /^E2E Seduc Normal A$/);
   await salvarChamada(chamada);
-  await expect(chamada.getByRole("button", { name: /^Desbloquear chamada de/ })).toBeVisible();
   await salvarJustificadas(page);
   const secao = await abrirParcial(page);
   const primeiro = secao.getByRole("switch", {
@@ -283,9 +268,8 @@ test("recusa na Parcial uma confirmação desatualizada da Chamada e recarrega a
 test("confirma presença por turno na Seduc e preserva a chamada justificada da coordenação", async ({
   page,
 }) => {
-  const chamada = await abrirChamada(page);
+  const chamada = await abrirChamada(page, /^E2E Seduc Normal A$/);
   await salvarChamada(chamada);
-  await expect(chamada.getByRole("button", { name: /^Desbloquear chamada de/ })).toBeVisible();
   await salvarJustificadas(page);
   const secao = await abrirParcial(page);
   const linha = secao.getByTestId(`parcial-aluno-${alunoId}`);
@@ -352,11 +336,11 @@ test("confirma presença por turno na Seduc e preserva a chamada justificada da 
   await confirmacao.click();
   await expect(confirmacao).toBeChecked();
   expect(await chamadaSalva(page)).toEqual(antes);
-  await abrirChamada(page);
+  await abrirChamada(page, /^E2E Seduc Normal A$/);
   await expect(chamada.getByRole("switch")).toHaveCount(0);
   await expect(
     chamada.getByRole("button", {
-      name: new RegExp(`${prefixo} Um: falta justificada, Outros em`),
+      name: new RegExp(`^${prefixo} Um: falta justificada, Outros: E2E Justificativa inicial\\.`),
     }),
   ).toBeVisible();
 });

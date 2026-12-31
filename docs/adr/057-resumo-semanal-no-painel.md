@@ -2,6 +2,7 @@
 
 - Status: aceita
 - Data: 2026-10-25
+- Substituído em parte pelo [ADR-114](114-telas-com-menos-passos.md) quanto às setas de dia no Painel e na Chamada, que saíram, e à semana em andamento, que o Painel passou a mostrar.
 
 ## Contexto
 

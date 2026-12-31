@@ -28,6 +28,8 @@ export async function aguardarHidratacao(page: Page, seletor = "nav button"): Pr
     };
     const hidratado = (alvo: Element): boolean =>
       visivel(alvo) && Object.keys(alvo).some((chave) => chave.startsWith("__reactProps"));
+    // Até o React encaixar o conteúdo transmitido, a página guarda duas cópias dele.
+    if (document.querySelector('[hidden][id^="S:"]')) return false;
     const preferidos = [...document.querySelectorAll(alvoTexto)];
     // Com o menu na tela, o clique só vale depois que esse controle hidrata.
     // Na entrada não há menu: qualquer botão visível, como Entrar, serve.
@@ -56,59 +58,25 @@ export async function abrirNavegacao(page: Page): Promise<Locator> {
 
 const VISOES_COM_RESUMO = new Set(["painel", "chamada", "chamada-parcial", "saidas"]);
 
+const CAMPOS_DO_DIA =
+  "#dia-painel, #dia-frequencia, #dia-chamada-parcial, #dia-saidas, #entrada-dia";
+
 /**
  * No domingo a Chamada, o Painel e a Chamada Parcial abrem no resumo da semana.
- * Quem precisa da chamada do dia segue para o sábado com a seta anterior.
+ * Quem precisa da chamada do dia escolhe o sábado no calendário.
  */
 export async function abrirDiaSeResumo(page: Page): Promise<void> {
   if (!hojeEDomingo()) return;
-  const visao = await page.locator("main").first().getAttribute("data-visao");
-  const seletores: Record<string, string[]> = {
-    painel: ["#dia-painel"],
-    chamada: ["#dia-frequencia"],
-    "chamada-parcial": ["#dia-chamada-parcial"],
-    saidas: ["#dia-saidas", "#entrada-dia"],
-  };
-  const lista = seletores[visao ?? ""] ?? [];
-  if (lista.length === 0) return;
-  const gatilho = page.locator(lista.map((seletor) => `${seletor}:visible`).join(", ")).first();
+  const campo = page.locator(CAMPOS_DO_DIA).locator("visible=true").first();
   const vazio = page.getByText("Nenhuma turma cadastrada", { exact: true }).locator("visible=true");
-  await expect
-    .poll(
-      async () => {
-        const rotulo = (await gatilho.count())
-          ? ((await gatilho.getAttribute("aria-label")) ?? "")
-          : "";
-        if (
-          /^(Resumo da semana:|Data da chamada|Dia do painel|Data da chamada parcial|Data da saída|Data da entrada)/.test(
-            rotulo,
-          )
-        )
-          return "dia";
-        if (
-          await vazio
-            .first()
-            .isVisible()
-            .catch(() => false)
-        )
-          return "vazio";
-        return "";
-      },
-      { timeout: 15000 },
-    )
-    .not.toBe("");
-  if (!(await gatilho.count())) return;
-  const rotulo = (await gatilho.getAttribute("aria-label")) ?? "";
+  await expect(campo.or(vazio).first()).toBeVisible({ timeout: 15_000 });
+  if (!(await campo.isVisible())) return;
+  const rotulo = (await campo.getAttribute("aria-label")) ?? "";
   if (!rotulo.startsWith("Resumo da semana")) return;
-  await page
-    .getByRole("button", { name: /^Dia anterior/ })
-    .locator("visible=true")
-    .first()
-    .click();
+  await escolherDataNoPeriodo(page, "Resumo da semana", diaDeChamada());
   await expect(page.getByRole("region", { name: "Resumo da semana", exact: true })).toBeHidden();
 }
 
-/** Troca de visão pelo mesmo menu no desktop e no celular. */
 /** O rail pode remontar ao trocar de nível; aguarda a detecção estabilizar antes do ramo móvel. */
 async function detectarDesktop(page: Page): Promise<Locator> {
   const desktop = page
@@ -121,6 +89,7 @@ async function detectarDesktop(page: Page): Promise<Locator> {
   return desktop;
 }
 
+/** Troca de visão pelo mesmo menu no desktop e no celular. */
 export async function trocarVisao(
   page: Page,
   rotulo: string,
@@ -241,12 +210,12 @@ export async function selecionarRelatorio(page: Page, rotulo: Relatorio): Promis
   return painel;
 }
 
-/** Clica em Salvar e confirma o resumo, sem esperar o resultado da gravação. */
+/** Clica em Salvar chamada e confirma a revisão, sem esperar o resultado da gravação. */
 export async function confirmarSalvarChamada(secao: Locator): Promise<void> {
-  await secao.getByRole("button", { name: "Salvar", exact: true }).click();
+  await secao.getByRole("button", { name: "Salvar chamada", exact: true }).click();
   const dialogo = secao
     .page()
-    .getByRole("alertdialog", { name: /^Salvar (chamada|correção da chamada)\?$/ });
+    .getByRole("alertdialog", { name: /^Salvar a (?:chamada|correção)\?$/ });
   await expect(dialogo).toBeVisible();
   await dialogo.getByRole("button", { name: "Salvar", exact: true }).click();
   await expect(dialogo).toBeHidden();
@@ -255,7 +224,7 @@ export async function confirmarSalvarChamada(secao: Locator): Promise<void> {
 /** Salva a chamada e aguarda a confirmação de que ela voltou a ficar bloqueada. */
 export async function salvarChamada(secao: Locator): Promise<void> {
   await confirmarSalvarChamada(secao);
-  await expect(secao.getByRole("button", { name: /^Desbloquear chamada de/ })).toBeVisible({
+  await expect(secao.getByRole("button", { name: "Editar", exact: true })).toBeVisible({
     timeout: 15_000,
   });
 }
@@ -340,101 +309,46 @@ export async function salvarJustificativaParcial(dialogo: Locator): Promise<void
   await expect(confirmacao).toBeHidden({ timeout: 15_000 });
 }
 
-/** Desbloqueia a chamada salva após confirmação. */
+/** Libera a correção da chamada salva, após a confirmação. */
 export async function desbloquearChamada(secao: Locator): Promise<void> {
-  await secao.getByRole("button", { name: /^Desbloquear chamada de/ }).click();
-  const dialogo = secao
-    .page()
-    .getByRole("alertdialog", { name: "Desbloquear chamada?", exact: true });
+  await secao.getByRole("button", { name: "Editar", exact: true }).click();
+  await confirmarDesbloqueio(secao, "Desbloquear a chamada?");
+}
+
+async function confirmarDesbloqueio(secao: Locator, titulo: string): Promise<void> {
+  const dialogo = secao.page().getByRole("alertdialog", { name: titulo, exact: true });
   await expect(dialogo).toBeVisible();
   await expect(dialogo.locator('input[type="password"]')).toHaveCount(0);
   await dialogo.getByRole("button", { name: "Desbloquear", exact: true }).click();
   await expect(dialogo).toBeHidden();
 }
 
+/** A barra de salvar da Chamada, com a situação do dia e as ações do momento. */
+export const barraDaChamada = (secao: Locator) =>
+  secao.getByRole("region", { name: "Barra de salvamento", exact: true });
+
+/** Texto da barra que anuncia a situação do dia, como "Chamada não iniciada". */
+export const situacaoDaChamada = (secao: Locator) => barraDaChamada(secao).locator("p[aria-live]");
+
 /**
  * Aos sábados a chamada começa bloqueada, mesmo com aula na grade: libera o
  * sábado letivo da turma aberta. Nos demais dias o botão não existe e nada muda.
  */
 export async function liberarSabadoSeNecessario(secao: Locator): Promise<void> {
-  const liberar = secao.getByRole("button", { name: "Desbloquear sábado letivo", exact: true });
-  // Durante a leitura da turma o botão ainda não existe e a lista pode
-  // aparecer antes dele; desistir nesse intervalo deixa o sábado bloqueado.
-  // A sondagem lê o estado numa única passagem pelo DOM para que a lista e
-  // o rodapé não sejam observados em commits diferentes: ela termina quando
-  // o botão aparece ou quando a chamada pronta dispensa o botão (dia comum
-  // com o rodapé fora do carregamento, estado vazio ou resumo da semana).
-  let estado = "";
-  await expect
-    .poll(
-      async () => {
-        estado = await secao.evaluate((el) => {
-          const visivel = (alvo: Element | null): boolean => {
-            if (!alvo) return false;
-            const estilo = getComputedStyle(alvo);
-            return (
-              estilo.display !== "none" &&
-              estilo.visibility !== "hidden" &&
-              alvo.getClientRects().length > 0
-            );
-          };
-          const texto = (alvo: Element): string =>
-            (alvo.textContent ?? "").replace(/\s+/g, " ").trim();
-          const nomeDoBotao = (botao: Element): string => {
-            const rotulo = botao.getAttribute("aria-label");
-            if (rotulo) return rotulo.trim();
-            // O glifo da fonte de símbolos tem texto próprio e sai do nome acessível.
-            const copia = botao.cloneNode(true) as Element;
-            copia.querySelectorAll("[data-simbolo]").forEach((icone) => icone.remove());
-            return texto(copia);
-          };
-          const botoes = [...el.querySelectorAll("button")];
-          if (botoes.some((botao) => visivel(botao) && nomeDoBotao(botao) === "Sábado letivo"))
-            return "liberado";
-          if (
-            botoes.some(
-              (botao) => visivel(botao) && nomeDoBotao(botao) === "Desbloquear sábado letivo",
-            )
-          )
-            return "liberar";
-          const rodape = el.querySelector('footer[aria-label="Barra de salvamento"]');
-          const textoRodape = rodape ? texto(rodape) : "";
-          if (textoRodape.includes("Carregando...") || textoRodape.includes("Sábado bloqueado"))
-            return "";
-          if (textoRodape.includes("Falha ao carregar")) return "comum";
-          if (visivel(el.querySelector('[aria-label="Resumo da semana"]'))) return "comum";
-          if (visivel(el.querySelector('ul[aria-label="Alunos da chamada"]'))) return "comum";
-          const vazio = [...el.querySelectorAll("*")].some(
-            (alvo) =>
-              alvo.children.length === 0 &&
-              visivel(alvo) &&
-              (texto(alvo) === "Nenhum aluno ativo nesta turma" ||
-                texto(alvo) === "Nenhuma turma cadastrada"),
-          );
-          return vazio ? "comum" : "";
-        });
-        return estado;
-      },
-      { timeout: 15_000 },
-    )
-    .not.toBe("");
-  if (estado !== "liberar") return;
-  // O botão pode aparecer desabilitado enquanto a leitura não termina.
-  await expect
-    .poll(async () => ((await liberar.isEnabled().catch(() => false)) ? "liberar" : "aguardando"))
-    .not.toBe("aguardando");
+  const barra = barraDaChamada(secao);
+  // O resumo da semana e a escola sem turma não têm barra.
+  const semBarra = secao
+    .getByRole("region", { name: "Resumo da semana", exact: true })
+    .or(secao.getByText("Nenhuma turma cadastrada", { exact: true }));
+  await expect(barra.or(semBarra).first()).toBeVisible({ timeout: 15_000 });
+  if (!(await barra.isVisible())) return;
+  // Só depois da leitura do dia a barra diz se o sábado está bloqueado.
+  await expect(barra).not.toContainText("Carregando...", { timeout: 15_000 });
+  const liberar = barra.getByRole("button", { name: "Desbloquear sábado letivo", exact: true });
+  if (!(await liberar.isVisible())) return;
   await liberar.click();
-  const dialogo = secao
-    .page()
-    .getByRole("alertdialog", { name: "Desbloquear sábado letivo?", exact: true });
-  await expect(dialogo).toBeVisible();
-  await expect(dialogo.locator('input[type="password"]')).toHaveCount(0);
-  await dialogo.getByRole("button", { name: "Desbloquear", exact: true }).click();
-  await expect(dialogo).toBeHidden();
-  await expect(secao.getByRole("button", { name: "Sábado letivo", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await confirmarDesbloqueio(secao, "Desbloquear sábado letivo?");
+  await expect(liberar).toBeHidden();
 }
 
 /** Escolhe um horário "HH:MM" pelo popover próprio, como a pessoa faria com o mouse. */
@@ -507,47 +421,61 @@ export async function escolherDataNoPeriodo(
   await expect(painel).toHaveCount(0);
 }
 
-/** Escolhe a turma dentro da série, abrindo o painel Turmas quando necessário. */
+/** Escolhe a turma na janela da Chamada; `nome` confere só o rótulo, sem a situação do dia. */
 export async function escolherTurmaNaChamada(secao: Locator, nome: RegExp): Promise<void> {
-  const grupo = secao.getByRole("group", { name: "Turma atual", exact: true });
-  const gatilho = grupo.getByRole("button", { name: "Turmas", exact: true });
-  if ((await gatilho.getAttribute("aria-expanded")) !== "true") await gatilho.click();
-  const turma = grupo.getByRole("button", { name: nome }).first();
-  const visivel = async () => turma.isVisible().catch(() => false);
-  if (!(await visivel())) {
-    // As turmas recolhidas seguem montadas: abre direto a série que contém a turma,
-    // sem passar por outras séries, cujo toque troca a turma e dispara leituras.
-    const dona = grupo
-      .locator("[data-selecionada]")
-      .filter({ has: secao.page().getByRole("button", { name: nome, includeHidden: true }) })
-      .locator("button[aria-expanded][aria-pressed]");
-    if ((await dona.count()) === 1) {
-      if ((await dona.getAttribute("aria-expanded")) !== "true") await dona.click();
-      await expect.poll(visivel, { timeout: 10_000 }).toBe(true);
-    }
-  }
-  if (!(await visivel())) {
-    // Clicar numa série seleciona a primeira turma dela e dispara a leitura
-    // da chamada, que trava as demais séries por instantes; a nova rodada
-    // cobre o clique perdido nesse intervalo.
-    for (let rodada = 0; rodada < 2 && !(await visivel()); rodada++) {
-      const series = grupo.locator("button[aria-expanded][aria-pressed]");
-      const total = await series.count();
-      for (let indice = 0; indice < total; indice++) {
-        const serie = series.nth(indice);
-        if ((await serie.getAttribute("aria-expanded")) !== "true") await serie.click();
-        try {
-          await expect.poll(visivel, { timeout: 10_000 }).toBe(true);
-        } catch {
-          // A turma segue oculta: a rodada continua para a próxima série.
-        }
-        if (await visivel()) break;
-      }
-    }
-  }
-  await turma.click();
-  // A escolha vale só quando a turma fica marcada; um toque perdido falha aqui.
-  await expect(turma).toHaveAttribute("aria-pressed", "true");
+  const campo = secao.getByRole("button", { name: /^Turma da chamada: / });
+  // Com uma só turma cadastrada, a Chamada mostra o nome dela no lugar do campo.
+  const unica = secao.getByRole("heading", { level: 2, name: nome });
+  await expect(campo.or(unica).first()).toBeVisible({ timeout: 15_000 });
+  if (!(await campo.isVisible())) return;
+  const atual = async () =>
+    ((await campo.getAttribute("aria-label")) ?? "").replace("Turma da chamada: ", "");
+  if (nome.test(await atual())) return;
+  await campo.click();
+  const janela = secao.page().getByRole("dialog", { name: "Escolher a turma", exact: true });
+  await expect(janela).toBeVisible();
+  const opcoes = janela.locator("button[aria-pressed]");
+  const rotulos = await opcoes.evaluateAll((botoes) =>
+    botoes.map((botao) =>
+      (botao.getAttribute("aria-label") ?? "").replace(/: (?:Salva|Pendente|Sem alunos)$/, ""),
+    ),
+  );
+  const indice = rotulos.findIndex((rotulo) => nome.test(rotulo));
+  expect(indice, `Turma fora da janela: ${nome}`).toBeGreaterThanOrEqual(0);
+  await opcoes.nth(indice).click();
+  await expect(janela).toBeHidden();
+  await expect.poll(atual).toMatch(nome);
+}
+
+/** Abre a Chamada na turma pedida, sem liberar o sábado. */
+export async function abrirTurmaNaChamada(page: Page, turma: RegExp): Promise<Locator> {
+  await page.goto("/");
+  await aguardarHidratacao(page);
+  await trocarVisao(page, "Chamada", "chamada");
+  const secao = page.getByRole("region", { name: "Fazer chamada", exact: true });
+  await escolherTurmaNaChamada(secao, turma);
+  return secao;
+}
+
+/** Abre a Chamada pronta para marcar: aos sábados, libera o dia letivo da turma. */
+export async function abrirChamada(page: Page, turma: RegExp): Promise<Locator> {
+  const secao = await abrirTurmaNaChamada(page, turma);
+  await liberarSabadoSeNecessario(secao);
+  return secao;
+}
+
+/** Texto do rascunho da Chamada guardado nesta aba, ou nulo quando não há. */
+export async function rascunhoGravado(
+  page: Page,
+  dia: string,
+  turmaId: string,
+): Promise<string | null> {
+  return page.evaluate((fim) => {
+    const chave = Object.keys(sessionStorage).find(
+      (item) => item.startsWith("frequencia:rascunho:") && item.endsWith(fim),
+    );
+    return chave ? sessionStorage.getItem(chave) : null;
+  }, `:${dia}:${turmaId}`);
 }
 
 /** Abre o menu flutuante da conta a partir do botão de perfil visível. */

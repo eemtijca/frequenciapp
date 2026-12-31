@@ -2,7 +2,14 @@
 
 // Botões do sistema de design: principal, contornado, de texto e destrutivo, em três
 // tamanhos, com estado de carregamento e área de toque de 48 dp sem mudar o desenho.
-import type { ButtonHTMLAttributes, CSSProperties, MouseEventHandler, ReactNode, Ref } from "react";
+import type {
+  ButtonHTMLAttributes,
+  CSSProperties,
+  MouseEvent,
+  MouseEventHandler,
+  ReactNode,
+  Ref,
+} from "react";
 import NextLink from "next/link";
 import Box from "@mui/material/Box";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -38,10 +45,13 @@ const VISUAL: Record<VarianteBotao, Visual> = {
 
 const TAMANHO: Record<TamanhoBotao, { px: string; py: string; gap: string; tipo: CSSProperties }> =
   {
-    grande: { px: espaco.xl, py: espaco.md, gap: espaco.sm, tipo: tipo.rotuloGrande },
+    grande: { px: "20px", py: espaco.sm, gap: espaco.sm, tipo: tipo.rotuloGrande },
     medio: { px: espaco.lg, py: espaco.sm, gap: espaco.sm, tipo: tipo.rotuloMedio },
     pequeno: { px: espaco.md, py: espaco.xs, gap: espaco.xs, tipo: tipo.rotuloPequeno },
   };
+
+/** Sob o ponteiro, só o botão que responde muda de cor. */
+const REALCE = "&:hover:not(:disabled, [aria-disabled='true'])";
 
 function estiloVisual(visual: Visual) {
   switch (visual) {
@@ -51,7 +61,7 @@ function estiloVisual(visual: Visual) {
         color: cor.naPrimaria,
         border: 0,
         "@media (hover: hover)": {
-          "&:hover:not(:disabled)": {
+          [REALCE]: {
             bgcolor: cor.primariaContainer,
             color: cor.naPrimariaContainer,
           },
@@ -63,7 +73,7 @@ function estiloVisual(visual: Visual) {
         color: cor.naFalta,
         border: 0,
         "@media (hover: hover)": {
-          "&:hover:not(:disabled)": { bgcolor: cor.erro, color: cor.naErro },
+          [REALCE]: { bgcolor: cor.erro, color: cor.naErro },
         },
       };
     case "perigo":
@@ -72,7 +82,7 @@ function estiloVisual(visual: Visual) {
         color: cor.erro,
         border: 0,
         "@media (hover: hover)": {
-          "&:hover:not(:disabled)": { bgcolor: cor.erroContainer },
+          [REALCE]: { bgcolor: cor.erroContainer },
         },
       };
     case "texto":
@@ -83,7 +93,7 @@ function estiloVisual(visual: Visual) {
         px: 0,
         py: 0,
         "@media (hover: hover)": {
-          "&:hover:not(:disabled)": { textDecoration: "underline" },
+          [REALCE]: { textDecoration: "underline" },
         },
       };
     case "contornado":
@@ -93,7 +103,7 @@ function estiloVisual(visual: Visual) {
         color: cor.naSuperficie,
         border: `1px solid ${cor.contornoVariante}`,
         "@media (hover: hover)": {
-          "&:hover:not(:disabled)": { bgcolor: cor.fundoControleRealce },
+          [REALCE]: { bgcolor: cor.fundoControleRealce },
         },
       };
   }
@@ -176,6 +186,7 @@ export function Botao({
   href,
   onClick,
   disabled,
+  "aria-disabled": indisponivel,
   type = "button",
   sx,
   children,
@@ -183,8 +194,9 @@ export function Botao({
   ...props
 }: BotaoProps) {
   const larguraTotal = larguraPedida || fullWidth;
-  const desabilitado = disabled === true || carregando;
-  const usaLink = href !== undefined && !desabilitado;
+  // Ocupado ou indisponível, o botão ignora o toque sem perder o foco de quem o usou.
+  const inerte = carregando || indisponivel === true;
+  const usaLink = href !== undefined && !disabled && !inerte;
   const visual = VISUAL[variante];
   const medida = TAMANHO[tamanho];
   const tamanhoIcone = tamanho === "pequeno" ? 14 : 15;
@@ -195,15 +207,18 @@ export function Botao({
       ref={ref}
       href={usaLink ? href : undefined}
       type={usaLink ? undefined : type}
-      onClick={usaLink ? undefined : onClick}
-      disabled={usaLink ? undefined : desabilitado}
+      onClick={
+        usaLink ? undefined : inerte ? (evento: MouseEvent) => evento.preventDefault() : onClick
+      }
+      disabled={usaLink ? undefined : disabled}
+      aria-disabled={inerte || undefined}
       aria-busy={carregando || undefined}
       sx={[
         {
           display: larguraTotal ? "flex" : "inline-flex",
           boxSizing: "border-box",
           width: larguraTotal ? "100%" : undefined,
-          minHeight: tamanho === "grande" ? undefined : TOKENS_LAYOUT.botao[tamanho],
+          minHeight: TOKENS_LAYOUT.botao[tamanho],
           alignItems: "center",
           justifyContent: "center",
           gap: medida.gap,
@@ -264,7 +279,7 @@ function estiloIcone(variante: VarianteBotao, sobreCartao: boolean) {
         color: cor.naSuperficieVariante,
         border: 0,
         "@media (hover: hover)": {
-          "&:hover:not(:disabled)": { bgcolor: cor.fundoRealce, color: cor.naSuperficie },
+          [REALCE]: { bgcolor: cor.fundoRealce, color: cor.naSuperficie },
         },
       };
     case "neutro":
@@ -274,7 +289,7 @@ function estiloIcone(variante: VarianteBotao, sobreCartao: boolean) {
         color: cor.naSuperficie,
         border: 0,
         "@media (hover: hover)": {
-          "&:hover:not(:disabled)": { bgcolor: cor.fundoControleRealce },
+          [REALCE]: { bgcolor: cor.fundoControleRealce },
         },
       };
     case "contorno":
@@ -284,7 +299,7 @@ function estiloIcone(variante: VarianteBotao, sobreCartao: boolean) {
         color: cor.naSuperficie,
         border: `1px solid ${cor.contornoVariante}`,
         "@media (hover: hover)": {
-          "&:hover:not(:disabled)": { bgcolor: cor.fundoControleRealce },
+          [REALCE]: { bgcolor: cor.fundoControleRealce },
         },
       };
   }
