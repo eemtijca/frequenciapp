@@ -77,6 +77,243 @@ func decidirAtualizacaoAutomatica(cfg *config, plano *planoAtualizacao) (prepara
 	return false, true, nil, nil
 }
 
+func respostaRetencaoAutomatica(cfg *config, plano *planoAtualizacao, motivo, mensagem string) (resposta, error) {
+	if err := registrarRetencaoDetalhada(cfg, plano, motivo, "", mensagem, nil); err != nil {
+		return resposta{}, err
+	}
+	return respostaMotivo("atualizar automatico", codigoSucesso, motivo, mensagem, map[string]any{"atualizacao": plano}), nil
+}
+
+func respostaEstadoIncertoAutomatico(cfg *config) resposta {
+	return respostaMotivo("atualizar automatico", codigoSucesso, "estado_incerto", "Há uma atualização bloqueada; nenhuma nova tentativa foi iniciada.", map[string]any{"estadoBloqueado": true, "registro": caminhoEstadoAtualizacao(cfg)})
+}
+
+func erroLedgerIncompativelAtualizacao() error {
+	return falhaComDica(codigoRecusa, "ledger_incompativel", "O histórico de migrações do banco não corresponde à revisão instalada.", "Confira o histórico do banco antes de aplicar.")
+}
+
+func erroAlvoAdmiteFetch(err error) bool {
+	f, ok := err.(*falha)
+	return ok && f.motivo == "ancestralidade_inconclusiva"
+}
+
+func retencaoEsperaCompativel(cfg *config, plano *planoAtualizacao, retencao *retencaoAtualizacao) bool {
+	if retencao == nil || retencao.Motivo != "aguardando_aplicacao" ||
+		retencao.Automacao != "completa" || cfg.Atualizacao.Automacao != "completa" {
+		return false
+	}
+	if plano == nil || plano.PlanoHash == nil || retencao.PlanoHash != *plano.PlanoHash {
+		return false
+	}
+	if retencao.Canal != plano.Canal || retencao.Revisao != plano.Alvo.Revisao ||
+		retencao.RevisaoInstalada != plano.Atual.Revisao {
+		return false
+	}
+	if retencao.ImagemIdentidade != plano.Alvo.Imagem.Identidade ||
+		retencao.ImagemBackupIdentidade != plano.Alvo.ImagemBackup.Identidade {
+		return false
+	}
+	if retencao.ConfiguracaoSha256 == "" || retencao.ConfiguracaoSha256 != hashConfiguracaoAtualizacao(cfg) {
+		return false
+	}
+	if retencao.EvidenciaSha256 == "" || retencao.EvidenciaSha256 != plano.Qualificacao.EvidenciaSha256 {
+		return false
+	}
+	return plano.Qualificacao.Estado == "aprovada"
+}
+
+func registrarEsperaAplicacao(cfg *config, contexto *contextoAtualizacao, caminhoEvidencia string) (resposta, error) {
+	plano := contexto.plano
+	if plano.PlanoHash == nil {
+		return resposta{}, falhaComDica(codigoRecusa, "plano_desatualizado", "O plano qualificado não possui hash para aguardar a aplicação.", "Execute atualizar plano e repita.")
+	}
+	mensagem := "Migrações qualificadas em banco descartável; a aplicação ocorre na próxima invocação."
+	err := registrarRetencaoDetalhada(cfg, &plano, "aguardando_aplicacao", "qualificacao", mensagem, func(retencao *retencaoAtualizacao) {
+		retencao.RevisaoInstalada = contexto.atual.Revisao
+		retencao.ImagemIdentidade = contexto.alvo.Imagem.Identidade
+		retencao.ImagemBackupIdentidade = contexto.alvo.ImagemBackup.Identidade
+		retencao.PlanoHash = *plano.PlanoHash
+		retencao.ConfiguracaoSha256 = hashConfiguracaoAtualizacao(cfg)
+		retencao.EvidenciaSha256 = plano.Qualificacao.EvidenciaSha256
+	})
+	if err != nil {
+		return resposta{}, err
+	}
+	return respostaMotivo("atualizar automatico", codigoSucesso, "aguardando_aplicacao", mensagem, map[string]any{
+		"atualizacao":      plano,
+		"caminhoEvidencia": caminhoEvidencia,
+	}), nil
+}
+
+func revalidarEAgirAutomatico(ctx context.Context, ex Executor, cfg *config, montado *diretorioBackupMontado, local *estadoLocalAtualizacao, alvo alvoAtualizacao, plano *planoAtualizacao, permitirMigracoes bool, erros io.Writer) (resposta, error) {
+	if gate := validarGatesAplicacao(plano, permitirMigracoes); gate != nil {
+		return resposta{}, gate
+	}
+	if plano.PlanoHash == nil || !validarSha256(*plano.PlanoHash) {
+		return resposta{}, falhaComDica(codigoRecusa, "plano_desatualizado", "O plano não fechou o hash com as duas identidades preparadas.", "Replaneje e prepare a candidata antes de aplicar.")
+	}
+	localAtual, err := descobrirEstadoLocalAtualizacao(ctx, ex, cfg)
+	if err != nil {
+		return resposta{}, err
+	}
+	if !localAtual.ledgerVivoCompativel {
+		return resposta{}, erroLedgerIncompativelAtualizacao()
+	}
+	contextoAtual, err := montarContextoAtualizacao(ctx, ex, cfg, localAtual, alvo, false)
+	if err != nil {
+		return resposta{}, err
+	}
+	if contextoAtual.plano.PlanoHash == nil || *contextoAtual.plano.PlanoHash != *plano.PlanoHash {
+		return resposta{}, falhaComDica(codigoRecusa, "plano_desatualizado", "O plano da atualização mudou antes da aplicação.", "Replaneje a atualização antes de aplicar.")
+	}
+	if gate := validarGatesAplicacao(&contextoAtual.plano, permitirMigracoes); gate != nil {
+		return resposta{}, gate
+	}
+	resp, err := executarAplicacaoComTrava(ctx, ex, cfg, montado, &contextoAtual.plano, contextoAtual, permitirMigracoes, erros, "automatico")
+	if err == nil {
+		limparRetencaoAtualizacao(cfg)
+	}
+	return resp, err
+}
+
+func executarAutomaticoManual(ctx context.Context, ex Executor, cfg *config, montado *diretorioBackupMontado, local *estadoLocalAtualizacao, alvo alvoAtualizacao, contexto *contextoAtualizacao, erros io.Writer) (resposta, error) {
+	preparou := false
+	for {
+		plano := contexto.plano
+		if plano.SemMudanca {
+			limparRetencaoAtualizacao(cfg)
+			return respostaMotivo("atualizar automatico", codigoSucesso, "sem_mudanca", "A instalação já está na revisão candidata.", map[string]any{"atualizacao": plano}), nil
+		}
+		if !plano.LedgerVivoCompativel {
+			return resposta{}, erroLedgerIncompativelAtualizacao()
+		}
+		if plano.MigracoesDesconhecidas {
+			return respostaRetencaoAutomatica(cfg, &plano, "migracoes_retidas", "As migrações do intervalo ainda não estão comprovadas nos objetos locais; a aplicação fica retida.")
+		}
+		if plano.ManutencaoDesatualizada {
+			return respostaRetencaoAutomatica(cfg, &plano, "manutencao_desatualizada", "A candidata exige uma versão nova do executor de manutenção; a aplicação fica retida.")
+		}
+		permitir := cfg.Atualizacao.PermitirMigracoes
+		exigeQualificacao := len(plano.MigracoesNovas) > 0 || plano.Qualificacao.Exigida
+		if exigeQualificacao {
+			if !permitir {
+				return respostaRetencaoAutomatica(cfg, &plano, "migracoes_retidas", "A candidata contém migrações novas e a autorização automática não está ligada.")
+			}
+			if plano.Qualificacao.Estado != "aprovada" || plano.PreparacaoNecessaria {
+				return respostaRetencaoAutomatica(cfg, &plano, "migracoes_sem_qualificacao", "A candidata contém migrações novas sem evidência de qualificação vigente.")
+			}
+			return revalidarEAgirAutomatico(ctx, ex, cfg, montado, local, alvo, &plano, permitir, erros)
+		}
+		if plano.PreparacaoNecessaria {
+			if preparou {
+				return resposta{}, falhaComDica(codigoRecusa, "preparacao_necessaria", "A imagem candidata efetiva ainda precisa ser preparada antes de aplicar.", "Execute atualizar preparar e replaneje.")
+			}
+			if gate := validarGatesPolitica(&plano, cfg.Atualizacao.PermitirMigracoes); gate != nil {
+				return resposta{}, gate
+			}
+			if err := cfg.conferirBackupParaEfeito(ctx, ex, montado); err != nil {
+				return resposta{}, err
+			}
+			if _, err := executarPreparoAtualizacao(ctx, ex, cfg, &plano); err != nil {
+				return resposta{}, err
+			}
+			preparou = true
+			var err error
+			contexto, err = montarContextoAtualizacao(ctx, ex, cfg, local, alvo, false)
+			if err != nil {
+				return resposta{}, err
+			}
+			continue
+		}
+		return revalidarEAgirAutomatico(ctx, ex, cfg, montado, local, alvo, &plano, permitir, erros)
+	}
+}
+
+func executarAutomacaoNaoManual(ctx context.Context, ex Executor, cfg *config, montado *diretorioBackupMontado, local *estadoLocalAtualizacao, alvo alvoAtualizacao, contexto *contextoAtualizacao, erros io.Writer) (resposta, error) {
+	plano := contexto.plano
+	if plano.SemMudanca {
+		limparRetencaoAtualizacao(cfg)
+		return respostaMotivo("atualizar automatico", codigoSucesso, "sem_mudanca", "A instalação já está na revisão candidata.", map[string]any{"atualizacao": plano}), nil
+	}
+	if plano.MigracoesDesconhecidas {
+		return respostaRetencaoAutomatica(cfg, &plano, "migracoes_retidas", "As migrações do intervalo ainda não estão comprovadas nos objetos locais; a aplicação fica retida.")
+	}
+	if plano.ManutencaoDesatualizada {
+		return respostaRetencaoAutomatica(cfg, &plano, "manutencao_desatualizada", "A candidata exige uma versão nova do executor de manutenção; a aplicação fica retida.")
+	}
+	if gate := validarGatesPreparo(&plano); gate != nil {
+		return resposta{}, gate
+	}
+	if plano.PreparacaoNecessaria {
+		if err := cfg.conferirBackupParaEfeito(ctx, ex, montado); err != nil {
+			return resposta{}, err
+		}
+		if _, err := executarPreparoAtualizacao(ctx, ex, cfg, &plano); err != nil {
+			return resposta{}, err
+		}
+		var err error
+		contexto, err = montarContextoAtualizacao(ctx, ex, cfg, local, alvo, false)
+		if err != nil {
+			return resposta{}, err
+		}
+		plano = contexto.plano
+		if plano.SemMudanca {
+			limparRetencaoAtualizacao(cfg)
+			return respostaMotivo("atualizar automatico", codigoSucesso, "sem_mudanca", "A instalação já está na revisão candidata.", map[string]any{"atualizacao": plano}), nil
+		}
+		if plano.PreparacaoNecessaria {
+			return resposta{}, falhaComDica(codigoRecusa, "preparacao_necessaria", "A imagem candidata efetiva ainda precisa ser preparada antes de aplicar.", "Execute atualizar preparar e replaneje.")
+		}
+		if plano.MigracoesDesconhecidas {
+			return respostaRetencaoAutomatica(cfg, &plano, "migracoes_retidas", "As migrações do intervalo ainda não estão comprovadas nos objetos locais; a aplicação fica retida.")
+		}
+		if plano.ManutencaoDesatualizada {
+			return respostaRetencaoAutomatica(cfg, &plano, "manutencao_desatualizada", "A candidata exige uma versão nova do executor de manutenção; a aplicação fica retida.")
+		}
+		if gate := validarGatesPreparo(&plano); gate != nil {
+			return resposta{}, gate
+		}
+	}
+	permitir := cfg.Atualizacao.PermitirMigracoes
+	exigeQualificacao := len(plano.MigracoesNovas) > 0 || plano.Qualificacao.Exigida
+	if exigeQualificacao {
+		if !permitir {
+			return respostaRetencaoAutomatica(cfg, &plano, "migracoes_retidas", "A candidata contém migrações novas e a autorização automática não está ligada.")
+		}
+		if plano.Qualificacao.Estado != "aprovada" {
+			if cfg.Atualizacao.Automacao == "preparo" {
+				return respostaRetencaoAutomatica(cfg, &plano, "migracoes_sem_qualificacao", "A candidata contém migrações novas sem evidência de qualificação vigente.")
+			}
+			if plano.PreparacaoNecessaria || !plano.Alvo.Imagem.Preparada || contexto.preparado == nil || !regexDigestImagem.MatchString(plano.Alvo.Imagem.Identidade) {
+				return resposta{}, falhaComDica(codigoRecusa, "preparacao_necessaria", "A imagem candidata precisa estar preparada antes da qualificação.", "Execute atualizar preparar e repita.")
+			}
+			caminhoEvidencia, evidencia, err := executarFluxoQualificacao(ctx, ex, cfg, contexto, true)
+			if err != nil {
+				if evidencia != nil && evidencia.Estado == "reprovada" {
+					mensagem := "A qualificação das migrações foi reprovada no banco descartável."
+					if falhaErro := comoFalha(err); falhaErro != nil && falhaErro.mensagem != "" {
+						mensagem = falhaErro.mensagem
+					}
+					return respostaRetencaoAutomatica(cfg, &plano, "qualificacao_reprovada", mensagem)
+				}
+				return resposta{}, err
+			}
+			if evidencia == nil || evidencia.Estado != "aprovada" {
+				return resposta{}, falhaComDica(codigoOperacional, "qualificacao_reprovada", "A qualificação não devolveu uma evidência aprovada.", "Confira o ensaio de qualificação antes de repetir.")
+			}
+			contextoQualificado, err := montarContextoAtualizacao(ctx, ex, cfg, local, alvo, false)
+			if err != nil {
+				return resposta{}, err
+			}
+			if contextoQualificado.plano.Qualificacao.Estado != "aprovada" {
+				return resposta{}, falhaComDica(codigoRecusa, "qualificacao_reprovada", "A evidência de qualificação não foi reconhecida depois de gravada.", "Confira o estado do par e da evidência.")
+			}
+			return registrarEsperaAplicacao(cfg, contextoQualificado, caminhoEvidencia)
+		}
+	}
+	return revalidarEAgirAutomatico(ctx, ex, cfg, montado, local, alvo, &plano, permitir, erros)
+}
+
 func comandoAtualizarAutomatico(ctx context.Context, ex Executor, op *opcoes, erros io.Writer) (resposta, error) {
 	caminho, err := op.caminhoConfig()
 	if err != nil {
@@ -92,7 +329,7 @@ func comandoAtualizarAutomatico(ctx context.Context, ex Executor, op *opcoes, er
 	if _, _, ativo, falhaBloqueio := registroAtivo(cfg); falhaBloqueio != nil {
 		return resposta{}, falhaBloqueio
 	} else if ativo {
-		return respostaMotivo("atualizar automatico", codigoSucesso, "estado_incerto", "Há uma atualização bloqueada; nenhuma nova tentativa foi iniciada.", map[string]any{"estadoBloqueado": true, "registro": caminhoEstadoAtualizacao(cfg)}), nil
+		return respostaEstadoIncertoAutomatico(cfg), nil
 	}
 	montado, err := cfg.abrirBackupParaEfeito(ctx, ex)
 	if err != nil {
@@ -107,65 +344,80 @@ func comandoAtualizarAutomatico(ctx context.Context, ex Executor, op *opcoes, er
 	if _, _, ativo, falhaBloqueio := registroAtivo(cfg); falhaBloqueio != nil {
 		return resposta{}, falhaBloqueio
 	} else if ativo {
-		return respostaMotivo("atualizar automatico", codigoSucesso, "estado_incerto", "Há uma atualização bloqueada; nenhuma nova tentativa foi iniciada.", map[string]any{"estadoBloqueado": true, "registro": caminhoEstadoAtualizacao(cfg)}), nil
+		return respostaEstadoIncertoAutomatico(cfg), nil
 	}
-	if err := cfg.validarCompose(ctx, ex); err != nil {
-		return resposta{}, err
-	}
-	contexto, err := descobrirContextoAtualizacao(ctx, ex, cfg)
+	local, err := descobrirEstadoLocalAtualizacao(ctx, ex, cfg)
 	if err != nil {
 		return resposta{}, err
 	}
-	preparou := false
-	for {
-		plano := contexto.plano
-		preparar, aplicar, retida, err := decidirAtualizacaoAutomatica(cfg, &plano)
+	if cfg.Atualizacao.Automacao != "manual" && local.baseConhecida && !local.ledgerVivoCompativel {
+		return resposta{}, erroLedgerIncompativelAtualizacao()
+	}
+	if err := cfg.conferirBackupParaEfeito(ctx, ex, montado); err != nil {
+		return resposta{}, err
+	}
+	atualizarLocalAposFetch := func() error {
+		local, err = descobrirEstadoLocalAtualizacao(ctx, ex, cfg)
+		if err != nil {
+			return err
+		}
+		if cfg.Atualizacao.Automacao != "manual" && local.baseConhecida && !local.ledgerVivoCompativel {
+			return erroLedgerIncompativelAtualizacao()
+		}
+		return nil
+	}
+	alvo, err := resolverAlvoAtualizacao(ctx, ex, cfg)
+	buscou := false
+	if err != nil {
+		if cfg.Atualizacao.Automacao != "manual" && erroAlvoAdmiteFetch(err) && !buscou {
+			if _, erroFetch := executarFetchReferencias(ctx, cfg); erroFetch != nil {
+				return resposta{}, erroFetch
+			}
+			buscou = true
+			if err := atualizarLocalAposFetch(); err != nil {
+				return resposta{}, err
+			}
+			alvo, err = resolverAlvoAtualizacao(ctx, ex, cfg)
+		}
 		if err != nil {
 			return resposta{}, err
 		}
-		if retida != nil {
-			return *retida, nil
+	}
+	contexto, err := montarContextoAtualizacao(ctx, ex, cfg, local, alvo, false)
+	if err != nil {
+		return resposta{}, err
+	}
+	if cfg.Atualizacao.Automacao != "manual" && contexto.plano.MigracoesDesconhecidas && !buscou {
+		if _, erroFetch := executarFetchReferencias(ctx, cfg); erroFetch != nil {
+			return resposta{}, erroFetch
 		}
-		if preparar {
-			if preparou {
-				return resposta{}, falhaComDica(codigoRecusa, "preparacao_necessaria", "A imagem candidata efetiva ainda precisa ser preparada antes de aplicar.", "Execute atualizar preparar e replaneje.")
-			}
-			if gate := validarGatesPolitica(&plano, cfg.Atualizacao.PermitirMigracoes); gate != nil {
-				return resposta{}, gate
-			}
-			if err := cfg.conferirBackupParaEfeito(ctx, ex, montado); err != nil {
-				return resposta{}, err
-			}
-			if _, err := executarPreparoAtualizacao(ctx, ex, cfg, &plano); err != nil {
-				return resposta{}, err
-			}
-			preparou = true
-			contexto, err = descobrirContextoAtualizacao(ctx, ex, cfg)
+		buscou = true
+		if err := atualizarLocalAposFetch(); err != nil {
+			return resposta{}, err
+		}
+		alvo, err = resolverAlvoAtualizacao(ctx, ex, cfg)
+		if err != nil {
+			return resposta{}, err
+		}
+		contexto, err = montarContextoAtualizacao(ctx, ex, cfg, local, alvo, false)
+		if err != nil {
+			return resposta{}, err
+		}
+	}
+	if cfg.Atualizacao.Automacao == "completa" {
+		retencao := lerRetencaoAtualizacao(cfg)
+		if retencao != nil && retencao.Motivo == "aguardando_aplicacao" && !retencaoEsperaCompativel(cfg, &contexto.plano, retencao) {
+			limparRetencaoAtualizacao(cfg)
+			contexto, err = montarContextoAtualizacao(ctx, ex, cfg, local, alvo, true)
 			if err != nil {
 				return resposta{}, err
 			}
-			continue
 		}
-		if !aplicar {
-			return resposta{}, falhaComDica(codigoRecusa, "preparacao_necessaria", "A candidata ainda não está pronta para aplicar.", "Replaneje a atualização.")
-		}
-		permitir := cfg.Atualizacao.PermitirMigracoes
-		if gate := validarGatesAplicacao(&plano, permitir); gate != nil {
-			return resposta{}, gate
-		}
-		resp, err := executarAplicacaoComTrava(ctx, ex, cfg, montado, &plano, contexto, permitir, erros, "automatico")
-		if err == nil {
-			limparRetencaoAtualizacao(cfg)
-		}
-		return resp, err
 	}
-}
-
-func respostaRetencaoAutomatica(cfg *config, plano *planoAtualizacao, motivo, mensagem string) (resposta, error) {
-	if err := registrarRetencaoAtualizacao(cfg, plano, motivo, mensagem); err != nil {
-		return resposta{}, err
+	if cfg.Atualizacao.Automacao == "manual" {
+		return executarAutomaticoManual(ctx, ex, cfg, montado, local, alvo, contexto, erros)
 	}
-	return respostaMotivo("atualizar automatico", codigoSucesso, motivo, mensagem, map[string]any{"atualizacao": plano}), nil
+	return executarAutomacaoNaoManual(ctx, ex, cfg, montado, local, alvo, contexto, erros)
 }
 
 func faseAdmiteInicioMigrador(fase string) bool {

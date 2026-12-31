@@ -160,10 +160,19 @@ sem recibo não resolve um `up` sem desfecho. A prova fica no journal como
 `subida_encerrada`. Falha antes do início faz rollback comprovado de imagem,
 saúde, ledger e configuração persistente; falha depois do início bloqueia com
 `estado_incerto` sem rollback e preserva backup e journal.
-`atualizar automatico` é o comando do cron, respeita `habilitada`,
-`permitirMigracoes`, qualificação, manutenção desatualizada e bloqueio, nunca
-qualifica sozinho e retém ancestralidade ou intervalo não comprovado antes de
-qualquer `fetch`, sem preparar outra ponta. `atualizar conciliar` exige
+`atualizar automatico` é o comando do cron e respeita `habilitada`,
+`automacao`, `permitirMigracoes`, qualificação, manutenção desatualizada e
+bloqueio. Em `manual`, não busca nem qualifica e mantém o contrato anterior.
+Em `preparo`, faz um `fetch` único com timeout quando o alvo ainda não está
+provado nos objetos locais, prepara a candidata e pode aplicar sem migração;
+com migração nova, prepara mas não qualifica nem aplica. Em `completa`, além
+disso, quando `permitirMigracoes=true`, qualifica em banco descartável, grava
+`aguardando_aplicacao` e espera a invocação seguinte para revalidar e aplicar;
+qualificação reprovada registra `qualificacao_reprovada`. Antes de rede são
+conferidos backup, Compose, ledger e estado incerto, e falha de `fetch`
+retorna código `1` sem alterar estado. O agente não altera `automacao` nem
+reconcilia a agenda por conta própria: isso pertence ao instalador e exige
+ordem humana. `atualizar conciliar` exige
 `MIGRAR_NA_PARTIDA=false` no Compose efetivo e só libera depois de demonstrar
 ausência de tarefa ou migração em andamento, ledger concluído, banco
 quiescente, backup íntegro, configuração persistente coerente e classificação

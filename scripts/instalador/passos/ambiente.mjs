@@ -18,6 +18,7 @@ import { contemSegredo } from "../redigir.mjs";
 import { resolverProxy } from "../configuracao-proxy.mjs";
 import { resolverProxyDoAmbiente } from "../../servidor/proxy-compose.mjs";
 import { estagioCronDeclarado } from "./agendador.mjs";
+import { validarModoAutomacao } from "../manutencao-executor.mjs";
 import { CHAVE_MIGRACOES_AUTO, politicaMigracoesAuto } from "../../servidor/ambiente-seguro.mjs";
 
 export const id = "ambiente";
@@ -247,6 +248,19 @@ export function executar(ctx) {
   const migracoesAuto = politicaMigracoesAuto(appExistente, opsExistente);
   const appAtual = lerEnv(appExistente).mapa;
   const opsAtual = lerEnv(opsExistente).mapa;
+  const origemAutomacao = ctx.opcoes?.origem?.get?.("--automacao");
+  const automacaoExplicita = origemAutomacao === "flag" || origemAutomacao === "config";
+  let automacao;
+  if (automacaoExplicita) {
+    automacao = validarModoAutomacao(configuracao.automacao, "A automação da atualização");
+  } else if (opsAtual.has("ATUALIZAR_AUTOMACAO")) {
+    automacao = validarModoAutomacao(
+      opsAtual.get("ATUALIZAR_AUTOMACAO"),
+      "ATUALIZAR_AUTOMACAO em ops.env",
+    );
+  } else {
+    automacao = "manual";
+  }
   const rotinas = rotinasPrevistas(ctx);
   const acoes = [];
   const avisos = [];
@@ -380,6 +394,7 @@ export function executar(ctx) {
     ["ATUALIZAR_MODO", "auto"],
     ["ATUALIZAR_REF", "origin/main"],
     ["ATUALIZAR_PERMITIR_MIGRACOES", "false"],
+    ["ATUALIZAR_AUTOMACAO", automacao],
     [CHAVE_MIGRACOES_AUTO, String(migracoesAuto)],
     ["AGENDA_HABILITADA", String(rotinas.agenda)],
     ["AGENDA_NOTIFICACOES", String(rotinas.notificacoes)],
@@ -485,6 +500,7 @@ export function executar(ctx) {
     "habilitarAtualizacoes",
     "canalAtualizacao",
     "refAtualizacao",
+    "automacao",
     "firewall",
     "portaSsh",
     "portaHttp",

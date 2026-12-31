@@ -446,33 +446,80 @@ func (c *config) restaurarEstadoLauncher(anterior []byte, existia bool) error {
 }
 
 type retencaoAtualizacao struct {
-	Motivo       string `json:"motivo"`
-	Mensagem     string `json:"mensagem"`
-	AtualizadoEm string `json:"atualizadoEm"`
-	Canal        string `json:"canal,omitempty"`
-	Revisao      string `json:"revisao,omitempty"`
+	Motivo                 string `json:"motivo"`
+	Mensagem               string `json:"mensagem"`
+	AtualizadoEm           string `json:"atualizadoEm"`
+	Canal                  string `json:"canal,omitempty"`
+	Revisao                string `json:"revisao,omitempty"`
+	Automacao              string `json:"automacao,omitempty"`
+	Etapa                  string `json:"etapa,omitempty"`
+	RevisaoInstalada       string `json:"revisaoInstalada,omitempty"`
+	ImagemIdentidade       string `json:"imagemIdentidade,omitempty"`
+	ImagemBackupIdentidade string `json:"imagemBackupIdentidade,omitempty"`
+	PlanoHash              string `json:"planoHash,omitempty"`
+	ConfiguracaoSha256     string `json:"configuracaoSha256,omitempty"`
+	EvidenciaSha256        string `json:"evidenciaSha256,omitempty"`
 }
 
 func caminhoRetencaoAtualizacao(cfg *config) string {
 	return filepath.Join(cfg.DiretorioEstado, "atualizacao-retencao.json")
 }
 
-func registrarRetencaoAtualizacao(cfg *config, plano *planoAtualizacao, motivo, mensagem string) error {
+func etapaRetencaoPadrao(motivo string) string {
+	switch motivo {
+	case "qualificacao_reprovada", "aguardando_aplicacao", "migracoes_sem_qualificacao":
+		return "qualificacao"
+	case "migracoes_retidas":
+		return "politica"
+	case "preparacao_necessaria":
+		return "preparo"
+	default:
+		return "politica"
+	}
+}
+
+func registrarRetencaoDetalhada(cfg *config, plano *planoAtualizacao, motivo, etapa, mensagem string, preencher func(*retencaoAtualizacao)) error {
 	if err := prepararDiretorioEstado(cfg); err != nil {
 		return err
 	}
+	if etapa == "" {
+		etapa = etapaRetencaoPadrao(motivo)
+	}
+	automacao := cfg.Atualizacao.Automacao
+	if automacao == "" {
+		automacao = "manual"
+	}
 	retencao := retencaoAtualizacao{
 		Motivo: motivo, Mensagem: mensagem, AtualizadoEm: agoraUTC(),
+		Automacao: automacao, Etapa: etapa,
 	}
 	if plano != nil {
 		retencao.Canal = plano.Canal
 		retencao.Revisao = plano.Alvo.Revisao
+	}
+	if preencher != nil {
+		preencher(&retencao)
 	}
 	dados, err := json.MarshalIndent(retencao, "", "  ")
 	if err != nil {
 		return novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível serializar a pendência da atualização.")
 	}
 	return escreverArquivoAtomico(caminhoRetencaoAtualizacao(cfg), append(dados, '\n'), 0o600, true)
+}
+
+func registrarRetencaoAtualizacao(cfg *config, plano *planoAtualizacao, motivo, mensagem string) error {
+	return registrarRetencaoDetalhada(cfg, plano, motivo, "", mensagem, nil)
+}
+
+func hashConfiguracaoAtualizacao(cfg *config) string {
+	if cfg == nil {
+		return ""
+	}
+	dados, err := json.Marshal(cfg)
+	if err != nil {
+		return ""
+	}
+	return hashBytes(dados)
 }
 
 func limparRetencaoAtualizacao(cfg *config) {

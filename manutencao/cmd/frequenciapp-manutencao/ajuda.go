@@ -89,7 +89,8 @@ Uso:
 O plano é somente leitura: não busca referências Git, não constrói nem baixa imagens e não escreve estado. Sem a imagem candidata preparada, devolve preparacaoNecessaria e planoHash nulo.
 Preparar materializa a imagem exata no daemon, e qualificar executa o intervalo de migrações em PostgreSQL 17 descartável e grava a evidência local ligada ao resumo da imagem e ao histórico do banco.
 Aplicar cria backup prévio verificado, grava o journal antes de qualquer troca, usa migrador avulso destacado quando há migrações e sobe com --no-build --pull never. Em modo máquina exige --plano-hash e --confirmar; em terminal pede SIM.
-Automatico sai sem efeito com desativado, sem_mudanca, migracoes_retidas, migracoes_sem_qualificacao, manutencao_desatualizada ou estado_incerto, e só prepara candidatas sem migrações novas.
+A política em automacao define o comportamento do automatico: manual mantém o contrato atual, sem busca nem qualificação automática; preparo busca a ponta remota e prepara a candidata, mas não qualifica migrações; completa faz o mesmo e, com permitirMigracoes, qualifica em banco descartável e termina em aguardando_aplicacao para a invocação seguinte aplicar.
+Automatico sai sem efeito com desativado, sem_mudanca, migracoes_retidas, migracoes_sem_qualificacao, qualificacao_reprovada, aguardando_aplicacao, manutencao_desatualizada ou estado_incerto.
 Conciliar só libera um estado bloqueado depois de demonstrar quiescência e classificar o estado real entre os extremos seguros, inclusive o desfecho recuperado.
 `
 	default:

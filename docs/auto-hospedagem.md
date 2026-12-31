@@ -595,10 +595,12 @@ O fluxo cobre:
 - `atualizar preparar`: materializa a imagem candidata no daemon local;
 - `atualizar qualificar`: ensaia as migrações novas em PostgreSQL 17 descartável e grava a evidência vinculada à imagem e ao histórico do banco;
 - `atualizar aplicar`: cria backup verificado, grava o journal, executa o migrador avulso quando necessário, sobe a candidata com `--no-build --pull never` e confere imagem, saúde, worker e ledger;
-- `atualizar automatico`: respeita a política do par, a qualificação e o bloqueio, sem aprovar migrações sem qualificação;
+- `atualizar automatico`: respeita `automacao` (`manual`, `preparo` ou `completa`), a autorização de migrações, a qualificação e o bloqueio;
 - `atualizar conciliar`: libera uma transação bloqueada somente depois de comprovar o término dos efeitos.
 
-O canal `release` usa a tag estável `vX.Y.Z`; o canal `main` exige autorização explícita e é instável. A configuração de atualização pertence ao `manutencao.json`, não a um script Bash do host. A linha de cron `atualizar automatico` é instalada pelo estágio final do agendador, como `root`, com `umask 077` e log próprio; `ATUALIZAR_HABILITADO`, `ATUALIZAR_MODO`, `ATUALIZAR_REF`, `ATUALIZAR_PERMITIR_MIGRACOES` e `ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE` são lidos pelo instalador ao gerar ou migrar o par. A atualização automática começa desligada em instalações novas.
+O canal `release` usa a tag estável `vX.Y.Z`; o canal `main` exige autorização explícita e é instável. A configuração de atualização pertence ao `manutencao.json`, não a um script Bash do host. O campo `automacao` define o comportamento do cron: `manual` mantém o contrato anterior, sem busca nem qualificação automática; `preparo` busca uma vez a ponta configurada quando os objetos ainda não estão locais, prepara a imagem candidata e aplica candidatas sem migração; `completa` faz o mesmo e, com `permitirMigracoes`, qualifica migrações em banco descartável e grava `aguardando_aplicacao` para a invocação seguinte aplicar. Par antigo sem o campo equivale a `manual`. `ATUALIZAR_AUTOMACAO=manual|preparo|completa` é a semente em `ops.env` lida pelo instalador ao gerar ou migrar o par; o executor não lê a variável em tempo de execução. `ATUALIZAR_HABILITADO`, `ATUALIZAR_MODO`, `ATUALIZAR_REF` e `ATUALIZAR_PERMITIR_MIGRACOES` continuam sendo lidos pelo instalador, e `ATUALIZAR_APROVAR_MIGRACOES_AUTOMATICAMENTE` pertence ao modelo legado de aprovação de migrações, sem relação com `automacao`. A atualização automática começa desligada em instalações novas.
+
+No modo `completa`, o estágio final do agendador instala uma segunda chamada de `atualizar automatico` cerca de 40 minutos depois da chamada principal, no mesmo log privado e com `root` e `umask 077`, para que a aplicação ocorra na mesma janela noturna sem qualificar e aplicar no mesmo processo. A segunda linha só é gerada para `ATUALIZAR_HORARIO` diário representável, como `30 4 * * *`; a linha é removida quando o par volta a `manual` ou `preparo`. Como o `instalar.sh executor` não altera o cron, depois de `--somente-config --automacao` reconcilie a agenda pelo `agendador` ou pelo estágio `agendador` de `aplicar`; o comando avisa quando o modo muda. O `fetch` automático é único, restrito ao remoto e ramo de `atualizacao.referenciaMain`, ocorre sob a trava e antes de qualquer rede são conferidos backup, Compose, ledger e estado incerto. `manutencao/**` alterado continua exigindo um par novo pelo instalador, e o executor nunca se autoatualiza.
 
 Antes de habilitar a atualização automática, observe um disparo real, confira a saúde e o ledger e ensaie a restauração do conjunto gerado em banco descartável. Um rollback de imagem não desfaz migração aplicada; em estado incerto, preserve o journal e use `atualizar conciliar`.
 
@@ -624,7 +626,7 @@ As rotinas podem ser:
 - backup do banco (`frequenciapp-manutencao backup`) pelo binário do par ativo;
 - backup das planilhas (`scripts/servidor/backup-planilhas.sh`), quando habilitado;
 - renovação de certificado do Nginx com TLS ACME (`scripts/servidor/renovar-certificado.sh`);
-- atualização automática (`frequenciapp-manutencao atualizar automatico`), no estágio final.
+- atualização automática (`frequenciapp-manutencao atualizar automatico`), no estágio final, com uma segunda chamada no modo `completa`.
 
 Horários configuráveis:
 

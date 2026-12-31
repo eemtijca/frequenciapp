@@ -29,8 +29,8 @@ decide o fluxo, nunca o texto de `mensagem`.
 
 | Código | Significado | Exemplos de motivo |
 | --- | --- | --- |
-| `0` | sucesso ou sem efeito intencional | `ok`, `sem_mudanca`, `desativado`, `migracoes_retidas`, `migracoes_sem_qualificacao`, `manutencao_desatualizada` |
-| `1` | falha operacional | `sem_release`, `ref_nao_resolvida`, `ancestralidade_inconclusiva`, `checkout_nao_git`, `falha_git`, `falha_registro`, `falha_imagem`, `falha_banco`, `falha_dump`, `falha_cifra`, `falha_envio`, `falha_subida`, `falha_migrador`, `qualificacao_reprovada` |
+| `0` | sucesso ou sem efeito intencional | `ok`, `sem_mudanca`, `desativado`, `migracoes_retidas`, `migracoes_sem_qualificacao`, `qualificacao_reprovada` (no `atualizar automatico`), `aguardando_aplicacao`, `manutencao_desatualizada` |
+| `1` | falha operacional | `sem_release`, `ref_nao_resolvida`, `ancestralidade_inconclusiva`, `checkout_nao_git`, `falha_git`, `falha_registro`, `falha_imagem`, `falha_banco`, `falha_dump`, `falha_cifra`, `falha_envio`, `falha_subida`, `falha_migrador`, `qualificacao_reprovada` (no `atualizar qualificar`) |
 | `2` | uso, configuração ou confirmação ausente | `uso_invalido`, `configuracao_invalida`, `confirmacao_ausente`, `instalacao_ausente`, `instalacao_incompativel`, `servico_ausente` |
 | `3` | trava ocupada | `trava_ocupada` |
 | `4` | recusa de política ou segurança | `preparacao_necessaria`, `ledger_incompativel`, `migracoes_desconhecidas`, `migracoes_nao_permitidas`, `migracoes_sem_qualificacao`, `manutencao_desatualizada`, `migracao_na_partida_nao_desativada`, `destino_migracao_divergente`, `plano_desatualizado`, `estado_incerto`, `migracao_em_andamento`, `escritores_ativos`, `banco_nao_quiescente`, `transacao_divergente`, `divergencia_hash`, `destino_nao_vazio`, `conjunto_nao_encontrado`, `formato_invalido`, `origem_nao_comprovada` |
@@ -183,15 +183,23 @@ frequenciapp-manutencao atualizar automatico --config CAMINHO --json
 ```
 
 Uso exclusivo do cron. Com `habilitada: false`, sai com código `0`, motivo
-`desativado`, sem rede, trava de longa duração ou efeito. Com a automação
-ligada, devolve `0` com `sem_mudanca`, `migracoes_retidas`,
-`migracoes_sem_qualificacao`, `manutencao_desatualizada` ou `estado_incerto`
-quando já bloqueado. Para candidatas sem migrações novas pode preparar a
-imagem sob a política habilitada e aplicar com backup; nunca qualifica nem
-ignora autorização, evidência, manutenção desatualizada ou bloqueio.
-Ancestralidade inconclusiva ou intervalo não comprovado são retidos sem
-`fetch`, build ou pull, e as guardas são reavaliadas na candidata efetiva antes
-do preparo.
+`desativado`, sem rede, trava de longa duração ou efeito. O campo
+`automacao` do par escolhe `manual`, `preparo` ou `completa` (par antigo sem o
+campo equivale a `manual`). Em `preparo`, faz no máximo um `fetch` com timeout
+quando o alvo ainda não está provado nos objetos locais, prepara a imagem
+candidata e aplica sem migração; com migração nova, prepara mas não qualifica
+nem aplica. Em `completa`, com `permitirMigracoes=true`, qualifica em
+PostgreSQL 17 descartável, grava `aguardando_aplicacao` e encerra sem aplicar;
+a invocação seguinte revalida candidata, imagem, plano, configuração e
+evidência e aplica. Qualificação reprovada gera `qualificacao_reprovada` com a
+evidência preservada. Mudança de configuração, candidata, imagem ou plano
+invalida o reuso. Retenções possíveis incluem `sem_mudanca`, `migracoes_retidas`,
+`migracoes_sem_qualificacao`, `qualificacao_reprovada`, `aguardando_aplicacao`,
+`manutencao_desatualizada` e `estado_incerto`. Antes de qualquer rede confere
+trava, backup, Compose, ledger e estado incerto; falha de `fetch` retorna
+código `1` sem alterar estado. A automação nunca passa `--permitir-migracoes`
+por conta própria e cada invocação faz no máximo uma busca, um preparo, uma
+qualificação e uma aplicação.
 
 ### Conciliar e recuperar
 
@@ -252,9 +260,9 @@ normais recusam sob bloqueio.
   bloqueio, só `--recuperacao --transacao ID` é aceito após drenar escritores.
   A promoção manual do banco restaurado ao banco vivo segue o
   [runbook de restauração em produção](../../../../manutencao/README.md#restaurar-em-produção-manual).
-- `situacao`: lê inventário local, confirmações, configuração, o último
-  candidato preparado, bloqueio e pendência de retenção, sem rede e sem
-  escrever estado.
+- `situacao`: lê inventário local, confirmações, configuração (inclusive o
+  modo efetivo de `automacao`), o último candidato preparado, bloqueio e
+  pendência de retenção, sem rede e sem escrever estado.
 - `validar-config`: valida configuração, estado local, Compose efetivo e
   instalação em execução sem consultar o banco.
 - `versao`: mostra versão, revisão, esquema, comandos e subcomandos.
