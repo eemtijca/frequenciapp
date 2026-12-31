@@ -129,3 +129,7 @@ O acesso ao BI é independente do cookie e exclusivamente de leitura. Chaves de 
 Distribua chaves apenas à equipe autorizada, com rótulo por pessoa ou dispositivo, escopo mínimo e validade quando aplicável. Ao desligamento ou perda de dispositivo, revogue a chave; em incidente abrangente, revogue todas. Dados já baixados e exportados não são apagados remotamente. O segredo não pode aparecer em links, logs, auditoria ou configuração exportada. A cópia escolar não exporta nem restaura chaves; após restauração, confira as chaves existentes e gere novas quando necessário.
 
 A casca pública de `/bi` pode ser cacheada pelo service worker para reabertura offline; nenhuma sessão ou dado escolar é renderizado no HTML. GET `/api/bi` permanece fora de CacheStorage, com `no-store` e credenciais de sessão omitidas pelo cliente. Recusa de chave e mudança de escopo eliminam os retratos associados no dispositivo online. CSV neutraliza fórmulas e exportações pessoais exigem confirmação local. Importação de configurações é estrita e não aceita campos de segredo.
+
+## Logs correlacionados opcionais
+
+O fluxo pesquisável de logs da API registra somente identificador de requisição, método, rota estática, status, duração e diagnóstico de catálogo fechado, sem corpo, cabeçalhos sensíveis, IP, SQL ou stack. O `stdout` com stack traces não é coletado. A ativação, o isolamento de redes e a retenção estão em [logs-correlacionados.md](logs-correlacionados.md).

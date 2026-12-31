@@ -10,6 +10,8 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 
 ### Adicionado
 
+- Logs correlacionados opcionais da API com `X-Request-ID`, Grafana Alloy, Loki e Grafana Explore, por perfil Compose desligado por padrão. Caddy e Nginx normalizam rotas antes de gravar, a aplicação valida o identificador e os eventos mínimos não carregam corpos, cabeçalhos sensíveis, IPs, SQL ou stack traces. Inclui retenção configurável de sete dias, limites de ingestão, rotação das fontes, diagnóstico de descarte e roteiro de ativação, proxy externo e reversão. O volume da aplicação nasce gravável pelo usuário `node` e o Nginx usa IP fixo do Alloy para iniciar e recarregar mesmo com o coletor parado. A decisão está na [ADR-115](docs/adr/115-logs-correlacionados-com-grafana-loki-alloy.md).
+
 - A folha de frequência do modo Mês segue o modelo mensal da escola, só com os dias de chamada, e pode ser baixada de uma turma ou de todas, em um ZIP. Inclui quem foi desativado depois de estar em alguma chamada do mês, avisa dia letivo sem chamada e pede confirmação para mês aberto. A decisão está na [ADR-109](docs/adr/109-folha-mensal-sob-demanda.md).
 
 - O menu da conta ganha Tamanho do conteúdo, com quatro escalas e preferência guardada no navegador, e reúne também tema e animações. No celular ele abre como janela. Em Minhas turmas, essas opções ficam no menu Aparência.
