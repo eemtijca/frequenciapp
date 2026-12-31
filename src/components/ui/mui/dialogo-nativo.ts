@@ -76,6 +76,7 @@ export function useDialogoNativo({
   const origemRef = useRef<HTMLElement | null>(null);
   // Fechar por ponteiro não deve herdar, na origem, o anel de foco aberto pelo teclado.
   const porPonteiroRef = useRef(false);
+  const saindoRef = useRef(false);
   const onFecharRef = useRef(onFechar);
   const onFechadoRef = useRef(onFechado);
   const focoInicialRef = useRef(focoInicial);
@@ -135,21 +136,27 @@ export function useDialogoNativo({
     const dialogo = ref.current;
     if (!dialogo || !montado) return;
     if (aberto) {
-      if (!dialogo.open) {
+      const abriu = !dialogo.open;
+      if (abriu) {
         origemRef.current =
           document.activeElement instanceof HTMLElement ? document.activeElement : null;
         porPonteiroRef.current = false;
         dialogo.showModal();
-        const alvo = focoInicialRef.current?.(dialogo);
-        alvo?.focus({ preventScroll: true });
       }
+      // Reaberta durante a saída, a janela pode trazer outra decisão: o foco recomeça.
+      if (abriu || saindoRef.current) {
+        focoInicialRef.current?.(dialogo)?.focus({ preventScroll: true });
+      }
+      saindoRef.current = false;
       registrarModal(dialogo);
       let quadro = requestAnimationFrame(() => {
         quadro = requestAnimationFrame(() => setVisivel(true));
       });
       return () => cancelAnimationFrame(quadro);
     }
+    saindoRef.current = true;
     const terminar = () => {
+      saindoRef.current = false;
       const focoDentro = dialogo.contains(document.activeElement);
       // O Chromium repassa o :focus-visible do elemento ativo ao foco programático seguinte.
       if (focoDentro && porPonteiroRef.current && document.activeElement instanceof HTMLElement) {

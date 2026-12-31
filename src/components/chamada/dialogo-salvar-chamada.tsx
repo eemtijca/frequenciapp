@@ -38,6 +38,15 @@ export function DialogoSalvarChamada({
 }: Props) {
   const [motivo, setMotivo] = useState("");
   const [erro, setErro] = useState("");
+  // Cada confirmação começa em branco: o motivo de uma tentativa cancelada não segue na próxima.
+  const [abertoAntes, setAbertoAntes] = useState(aberto);
+  if (aberto !== abertoAntes) {
+    setAbertoAntes(aberto);
+    if (aberto) {
+      setMotivo("");
+      setErro("");
+    }
+  }
 
   function salvar() {
     const texto = motivo.trim();

@@ -88,6 +88,9 @@ for (const motivo of ["Chamada do diário de papel", ""]) {
       "E2E Retroativa Aluna",
     );
     expect(pedidos).toEqual(["GET"]);
+    await historica.getByLabel("Motivo (opcional)").fill("x");
+    await historica.getByRole("button", { name: "Confirmar e salvar", exact: true }).click();
+    await expect(historica).toContainText("O motivo deve ter pelo menos 3 caracteres.");
     await historica.getByRole("button", { name: "Continuar revisando", exact: true }).click();
     await expect(historica).toBeHidden();
     await expect(salvar).toBeFocused();
@@ -97,6 +100,9 @@ for (const motivo of ["Chamada do diário de papel", ""]) {
     expect(antes.rowCount).toBe(0);
 
     await salvar.click();
+    // A tentativa cancelada não deixa motivo nem erro para a próxima.
+    await expect(historica.getByLabel("Motivo (opcional)")).toHaveValue("");
+    await expect(historica).not.toContainText("O motivo deve ter pelo menos 3 caracteres.");
     await historica.getByLabel("Motivo (opcional)").fill(motivo);
     expect(pedidos).toEqual(["GET", "GET"]);
     const envio = page.waitForRequest(
@@ -120,3 +126,37 @@ for (const motivo of ["Chamada do diário de papel", ""]) {
     ]);
   });
 }
+
+test("a verificação segura o descarte, e a confirmação pedida pelo servidor recomeça o foco", async ({
+  page,
+}) => {
+  let responder = () => {};
+  const espera = new Promise<void>((resolver) => {
+    responder = resolver;
+  });
+  await page.route("**/api/frequencias?*verificarHistorico=true*", async (rota) => {
+    await espera;
+    await rota.fulfill({ json: { requerConfirmacaoHistorica: false } });
+  });
+  const secao = await abrirTurmaNaChamada(page, new RegExp(`^${SERIE} A$`));
+  await escolherDataNoPeriodo(page, "Data da chamada", dia);
+  await secao.getByRole("button", { name: /^E2E Retroativa Aluna:/ }).click();
+  const descartar = secao.getByRole("button", { name: "Descartar", exact: true });
+  await expect(descartar).toBeEnabled();
+  await secao.getByRole("button", { name: "Salvar chamada", exact: true }).click();
+  await expect(descartar).toBeDisabled();
+  responder();
+
+  // Sem o aviso prévio, a recusa do servidor chega enquanto a primeira janela ainda sai.
+  const revisao = page.getByRole("alertdialog", { name: "Salvar a chamada?", exact: true });
+  await revisao.getByRole("button", { name: "Salvar", exact: true }).click();
+  const historica = page.getByRole("alertdialog", {
+    name: "Confirmar chamada histórica?",
+    exact: true,
+  });
+  await expect(historica).toBeVisible();
+  await expect(
+    historica.getByRole("button", { name: "Continuar revisando", exact: true }),
+  ).toBeFocused();
+  await expect(historica.getByLabel("Motivo (opcional)")).toHaveValue("");
+});
