@@ -1760,7 +1760,9 @@ export default function Aplicacao({
               ? configuracaoPendente
                 ? "Há configurações não salvas"
                 : "Há alterações não salvas nos Horários"
-              : "Há alterações não salvas na Chamada Parcial"
+              : visao === "gerador-horarios"
+                ? "Há alterações não salvas no Gerador de horários"
+                : "Há alterações não salvas na Chamada Parcial"
           }
           descricao="As alterações continuam pendentes. Ao voltar, será possível salvá-las."
           rotuloConfirmar="Mudar de tela"

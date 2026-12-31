@@ -232,6 +232,7 @@ Enquanto a primeira versão pública não é lançada, a versão do projeto perm
 ### Corrigido
 
 - Uma resposta que não veio do aplicativo, como a página de entrada de uma rede sem fio, conta como falta de conexão e deixa de abrir a tela vazia.
+- Sair do Gerador de horários com alterações não salvas mostra no aviso o nome dele, e não o da Chamada Parcial.
 - No toque duplo, o segundo toque não aciona mais o botão da janela nem a opção da lista que surgiu no mesmo lugar, e não repete a ação enquanto a janela fecha.
 - O Painel indica Fora do período letivo quando a série filtrada não tem chamada salva nessa data, em vez de Sem alunos.
 - Na lista da prova, o presente marcado deixa de sumir no tema escuro. A marca usa os tokens do tema, nos dois esquemas.
