@@ -29,8 +29,8 @@ decide o fluxo, nunca o texto de `mensagem`.
 
 | Código | Significado | Exemplos de motivo |
 | --- | --- | --- |
-| `0` | sucesso ou sem efeito intencional | `ok`, `sem_mudanca`, `desativado`, `migracoes_retidas`, `migracoes_sem_qualificacao`, `qualificacao_reprovada`, `aguardando_aplicacao`, `manutencao_desatualizada` |
-| `1` | falha operacional | `sem_release`, `ref_nao_resolvida`, `ancestralidade_inconclusiva`, `checkout_nao_git`, `falha_git`, `falha_registro`, `falha_imagem`, `falha_banco`, `falha_dump`, `falha_cifra`, `falha_envio`, `falha_subida`, `falha_migrador` |
+| `0` | sucesso ou sem efeito intencional | `ok`, `sem_mudanca`, `desativado`, `migracoes_retidas`, `migracoes_sem_qualificacao`, `qualificacao_reprovada` (no `atualizar automatico`), `aguardando_aplicacao`, `manutencao_desatualizada` |
+| `1` | falha operacional | `sem_release`, `ref_nao_resolvida`, `ancestralidade_inconclusiva`, `checkout_nao_git`, `falha_git`, `falha_registro`, `falha_imagem`, `falha_banco`, `falha_dump`, `falha_cifra`, `falha_envio`, `falha_subida`, `falha_migrador`, `qualificacao_reprovada` (no `atualizar qualificar`) |
 | `2` | uso, configuração ou confirmação ausente | `uso_invalido`, `configuracao_invalida`, `confirmacao_ausente`, `instalacao_ausente`, `instalacao_incompativel`, `servico_ausente` |
 | `3` | trava ocupada | `trava_ocupada` |
 | `4` | recusa de política ou segurança | `preparacao_necessaria`, `ledger_incompativel`, `migracoes_desconhecidas`, `migracoes_nao_permitidas`, `migracoes_sem_qualificacao`, `manutencao_desatualizada`, `migracao_na_partida_nao_desativada`, `destino_migracao_divergente`, `plano_desatualizado`, `estado_incerto`, `migracao_em_andamento`, `escritores_ativos`, `banco_nao_quiescente`, `transacao_divergente`, `divergencia_hash`, `destino_nao_vazio`, `conjunto_nao_encontrado`, `formato_invalido`, `origem_nao_comprovada` |
