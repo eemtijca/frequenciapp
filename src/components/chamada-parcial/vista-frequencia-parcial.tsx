@@ -37,6 +37,7 @@ import {
   type FrequenciaDaChamada,
   type FrequenciaDaSaida,
 } from "@/domain/frequencia-personalizada";
+import { contar } from "@/domain/texto";
 import { VistaResumoParcial } from "@/components/chamada-parcial/resumo-semana-parcial";
 import { corpoJson, ErroApi, pedir } from "@/lib/api-cliente";
 import { useNavegacaoDoDia } from "@/lib/navegacao-do-dia";
@@ -539,7 +540,7 @@ export default function VistaFrequenciaParcial({
         nav.escolherDia(dados.registro.dia);
         setRecarregar((v) => v + 1);
         avisarSucesso(
-          `${dados.registros?.length ?? 1} ${(dados.registros?.length ?? 1) === 1 ? "dia justificado" : "dias justificados"}.`,
+          `${contar(dados.registros?.length ?? 1, "dia justificado", "dias justificados")}.`,
         );
         void onFrequenciasMudaram?.().catch((excecao) =>
           avisarErro(excecao, {
@@ -969,7 +970,7 @@ export default function VistaFrequenciaParcial({
                 role="status"
                 sx={{ color: "text.secondary", fontVariantNumeric: "tabular-nums" }}
               >
-                {alunosFiltrados.length} {alunosFiltrados.length === 1 ? "aluno" : "alunos"}
+                {contar(alunosFiltrados.length, "aluno")}
               </Typography>
               {filtro !== "todos" || busca !== "" ? (
                 <Botao

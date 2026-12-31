@@ -19,7 +19,8 @@ import { deDiaCivil, paraDiaCivil } from "@/lib/data-civil";
 import { rotuloData } from "@/domain/frequencia";
 import type { RascunhoSemanal } from "@/domain/gerador-horarios/plano";
 import type { PreviaPublicacao } from "@/domain/gerador-horarios/publicacao";
-import { diasDoPlano, quantidade } from "./elementos";
+import { contar } from "@/domain/texto";
+import { diasDoPlano } from "./elementos";
 
 interface Props {
   rascunho: RascunhoSemanal;
@@ -136,9 +137,8 @@ export function DialogoPublicacao({ rascunho, diaCorrente, onFechar, onPublicar,
                 <Box key={i} sx={{ borderTop: 1, borderColor: "divider", py: 1 }}>
                   <Typography variant="subtitle2">{item.turma}</Typography>
                   <Typography variant="body2" color="text.secondary">
-                    {quantidade(item.planejadas, "aula do plano", "aulas do plano")} ·{" "}
-                    {quantidade(item.retiradas, "retirada", "retiradas")} ·{" "}
-                    {quantidade(item.mantidas, "mantida", "mantidas")}
+                    {contar(item.planejadas, "aula do plano", "aulas do plano")} ·{" "}
+                    {contar(item.retiradas, "retirada")} · {contar(item.mantidas, "mantida")}
                   </Typography>
                 </Box>
               ))}

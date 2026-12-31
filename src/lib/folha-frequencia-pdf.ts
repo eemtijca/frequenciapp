@@ -11,6 +11,7 @@ import {
   type RelatorioGrade,
   type RetratoGrade,
 } from "@/domain/relatorio-grade";
+import { contar } from "@/domain/texto";
 
 const PONTO_POR_MM = 72 / 25.4;
 const MARGEM_X = 8 * PONTO_POR_MM;
@@ -117,10 +118,6 @@ function tamanhoQueCabe(
     decimos -= 1;
   }
   return decimos / 10;
-}
-
-function quantidade(valor: number, singular: string, plural: string): string {
-  return `${valor} ${valor === 1 ? singular : plural}`;
 }
 
 function rotuloDoDia(dia: string): string {
@@ -309,8 +306,8 @@ function desenharCabecalho(
   const ativos = relatorio.alunos.length - desistentes;
   const parte = total > 1 ? `  ·  Parte ${pagina} de ${total}` : "";
   const metas = [
-    `${quantidade(relatorio.alunos.length, "aluno", "alunos")}  ·  ${quantidade(ativos, "ativo", "ativos")}`,
-    `${quantidade(desistentes, "desistente", "desistentes")}  ·  ${quantidade(relatorio.dias.length, "dia letivo", "dias letivos")}${mensal ? parte : ""}`,
+    `${contar(relatorio.alunos.length, "aluno")}  ·  ${contar(ativos, "ativo")}`,
+    `${contar(desistentes, "desistente")}  ·  ${contar(relatorio.dias.length, "dia letivo", "dias letivos")}${mensal ? parte : ""}`,
     ...(mensal ? [] : [`${retrato.emTexto}  ·  ${retrato.hash.slice(0, 12)}${parte}`]),
   ];
   doc.setFont("helvetica", "normal");

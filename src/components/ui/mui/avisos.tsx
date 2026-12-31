@@ -271,30 +271,21 @@ function publicarAlturaDaPilha(conteudo: HTMLElement | null) {
   return pilha ? publicarAltura(pilha, "--altura-avisos") : undefined;
 }
 
-function ConteudoAviso({
-  aviso,
-  fechar,
-  fecharProprio = false,
-  comPapel = true,
-  fechando = false,
-}: {
-  aviso: Aviso;
-  fechar: () => void;
-  fecharProprio?: boolean;
-  comPapel?: boolean;
-  fechando?: boolean;
-}) {
-  const tentarDeNovo = aviso.tentarDeNovo;
+const ContextoDoToast = createContext<{ aviso: Aviso; fechando: boolean } | null>(null);
+
+function ConteudoDoToast({ fechar }: { fechar: () => void }) {
+  const atual = useContext(ContextoDoToast);
+  if (!atual) return null;
+  const { aviso, fechando } = atual;
+  const { tentarDeNovo } = aviso;
   return (
     <Box
       ref={publicarAlturaDaPilha}
       inert={fechando}
-      role={comPapel ? PAPEIS[aviso.severidade] : undefined}
-      aria-live={comPapel ? LEITURAS[aviso.severidade] : undefined}
       aria-atomic="true"
       sx={{
         display: "grid",
-        gridTemplateColumns: fecharProprio ? "36px minmax(0, 1fr) auto" : "36px minmax(0, 1fr)",
+        gridTemplateColumns: "36px minmax(0, 1fr) auto",
         columnGap: 1.5,
         alignItems: "center",
         width: "100%",
@@ -345,26 +336,19 @@ function ConteudoAviso({
           Tentar novamente
         </Botao>
       )}
-      {fecharProprio && (
-        <IconButton
-          aria-label="Fechar aviso"
-          onClick={fechar}
-          sx={{
-            width: TOKENS_LAYOUT.alvoToque,
-            height: TOKENS_LAYOUT.alvoToque,
-            mr: -1,
-          }}
-        >
-          <Simbolo nome="close" tamanho={18} />
-        </IconButton>
-      )}
+      <IconButton
+        aria-label="Fechar aviso"
+        onClick={fechar}
+        sx={{
+          width: TOKENS_LAYOUT.alvoToque,
+          height: TOKENS_LAYOUT.alvoToque,
+          mr: -1,
+        }}
+      >
+        <Simbolo nome="close" tamanho={18} />
+      </IconButton>
     </Box>
   );
-}
-
-/** Um alerta da fila, com título, descrição, fechamento e ação de repetir. */
-export function AvisoAlerta({ aviso, aoFechar }: { aviso: Aviso; aoFechar: () => void }) {
-  return <ConteudoAviso aviso={aviso} fechar={aoFechar} fecharProprio />;
 }
 
 /** Mantém a árvore React no mesmo portal, acima da página ou do diálogo ativo. */
@@ -423,14 +407,6 @@ export function AvisoPersistente({ children }: { children: ReactNode }) {
       </Box>
     </CamadaAvisos>
   );
-}
-
-const ContextoDoToast = createContext<{ aviso: Aviso; fechando: boolean } | null>(null);
-
-function ConteudoDoToast({ fechar }: { fechar: () => void }) {
-  const atual = useContext(ContextoDoToast);
-  if (!atual) return null;
-  return <ConteudoAviso {...atual} comPapel={false} fecharProprio fechar={fechar} />;
 }
 
 /** A fila do aplicativo é a autoridade até para toasts em transição. */

@@ -19,6 +19,7 @@ import {
   type JustificativaAntecipada,
   type RevisaoJustificativaAntecipada,
 } from "@/domain/justificativas-antecipadas";
+import { contar } from "@/domain/texto";
 import { corpoJson, ErroApi, pedir } from "@/lib/api-cliente";
 import { mensagemAmigavel, useAvisosDaSessao } from "@/lib/avisos";
 import { estadoDeErro } from "@/lib/estado-http";
@@ -367,13 +368,11 @@ export function useChamadaDoDia({ usuarioId, ativo, dia, turma, nomeDoFeriado }:
       }
       const total = frequencia.faltas.length;
       const justificadas = frequencia.faltas.filter((falta) => falta.justificativa).length;
-      const detalhe = justificadas
-        ? ` (${justificadas} ${justificadas === 1 ? "justificada" : "justificadas"})`
-        : "";
+      const detalhe = justificadas ? ` (${contar(justificadas, "justificada")})` : "";
       avisarSucesso(
         total === 0
           ? "Chamada salva. Todos presentes."
-          : `Chamada salva com ${total} ${total === 1 ? "falta" : "faltas"}${detalhe}.`,
+          : `Chamada salva com ${contar(total, "falta")}${detalhe}.`,
       );
       return "salva";
     } catch (excecao) {

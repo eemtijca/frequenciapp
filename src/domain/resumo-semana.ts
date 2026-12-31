@@ -9,7 +9,7 @@ import {
   alunoDesistenteNoDia,
   ehDomingo,
   horariosDoDia,
-  MOMENTOS_SAIDA,
+  rotuloMomento,
   semanaDeChamada,
   type Aluno,
   type Frequencia,
@@ -60,10 +60,6 @@ export interface ResumoSemanaTurma {
   alunos: AlunoNoResumoSemana[];
   saidas: SaidaNoResumoSemana[];
   totais: { faltas: number; justificadas: number; presentes: number };
-}
-
-function rotuloMomento(codigo: string): string {
-  return MOMENTOS_SAIDA.find((momento) => momento.codigo === codigo)?.rotulo ?? codigo;
 }
 
 /**

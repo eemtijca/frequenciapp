@@ -1,7 +1,7 @@
-// Dia civil: ida e volta por componentes locais, meio-dia local e formatação
-// em pt-BR, sem conversão UTC que desloca a data.
+// Dia civil: ida e volta por componentes locais ao meio-dia, sem conversão UTC
+// que desloca a data.
 import { describe, expect, it } from "vitest";
-import { deDiaCivil, formatarDiaCivil, formatarMesCivil, paraDiaCivil } from "@/lib/data-civil";
+import { deDiaCivil, paraDiaCivil } from "@/lib/data-civil";
 
 describe("dia civil", () => {
   it("converte datas locais em AAAA-MM-DD sem passar por UTC", () => {
@@ -40,13 +40,5 @@ describe("dia civil", () => {
     expect(deDiaCivil("2026-00-10")).toBeNull();
     expect(deDiaCivil("2026-9-1")).toBeNull();
     expect(deDiaCivil("")).toBeNull();
-  });
-
-  it("formata dia e mês civis em pt-BR", () => {
-    expect(formatarDiaCivil("2026-09-01")).toBe("01/09/2026");
-    expect(formatarDiaCivil("2026-02-29")).toBe("");
-    expect(formatarMesCivil("2026-09")).toBe("09/2026");
-    expect(formatarMesCivil("2026-13")).toBe("");
-    expect(formatarMesCivil("2026-9")).toBe("");
   });
 });

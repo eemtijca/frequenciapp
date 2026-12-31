@@ -13,6 +13,7 @@ import {
   type OrdemAlmocoDoDia,
 } from "@/domain/ordem-almoco";
 import { DIAS_DA_SEMANA } from "@/domain/horarios-semanais";
+import { contar } from "@/domain/texto";
 
 export const esquemaOrdemAlmoco = z.object({
   itens: z
@@ -83,7 +84,7 @@ export async function definirOrdemAlmoco(
       tx,
       admin.id,
       "ordem-almoco.definir",
-      `${rotulo} (${itens.length} ${itens.length === 1 ? "turma" : "turmas"})`,
+      `${rotulo} (${contar(itens.length, "turma")})`,
     );
     return {
       diaSemana,

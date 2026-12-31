@@ -30,6 +30,7 @@ import type {
 } from "@/domain/configuracoes";
 import { PAPEIS_DA_EQUIPE, rotuloDePapel } from "@/domain/usuarios";
 import { DIAS_ORDEM_ALMOCO } from "@/domain/ordem-almoco";
+import { contar } from "@/domain/texto";
 import { corpoJson, ErroApi, pedir } from "@/lib/api-cliente";
 import { PaineisVisitados } from "@/components/gestao/paineis-visitados";
 import { BarraSalvamento } from "@/components/layout/barra-salvamento";
@@ -117,10 +118,6 @@ function varianteDoErro(status: number | undefined): VarianteEstado {
   if (status === 413 || status === 429) return "limite";
   if (status !== undefined && status >= 500) return "indisponivel";
   return "dados_invalidos";
-}
-
-function contagem(n: number, singular: string, plural: string): string {
-  return `${n} ${n === 1 ? singular : plural}`;
 }
 
 const ESTILO_CAMPO_CODIGO = { minWidth: 0, width: { xs: "100%", sm: 128 } } as const;
@@ -489,9 +486,7 @@ function ConteudoConfiguracoes({
           configuracoesAtuais.origemNaChamadaSerieIds,
         )
       ) {
-        mudancas.push(
-          contagem(configuracoesAtuais.origemNaChamadaSerieIds.length, "série", "séries"),
-        );
+        mudancas.push(contar(configuracoesAtuais.origemNaChamadaSerieIds.length, "série"));
       }
       if (
         !listasIguais(
@@ -499,9 +494,7 @@ function ConteudoConfiguracoes({
           configuracoesAtuais.origemNaChamadaTurmaIds,
         )
       ) {
-        mudancas.push(
-          contagem(configuracoesAtuais.origemNaChamadaTurmaIds.length, "turma", "turmas"),
-        );
+        mudancas.push(contar(configuracoesAtuais.origemNaChamadaTurmaIds.length, "turma"));
       }
       const classesBarraAlteradas = PAPEIS_DA_EQUIPE.filter(
         (papel) =>
@@ -525,7 +518,7 @@ function ConteudoConfiguracoes({
         const anteriorDoDia = anterior.ordemAlmoco.find((item) => item.diaSemana === dia.diaSemana);
         return JSON.stringify(anteriorDoDia?.itens ?? []) !== JSON.stringify(dia.itens);
       }).length;
-      return contagem(diasMudados, "dia alterado", "dias alterados");
+      return contar(diasMudados, "dia alterado", "dias alterados");
     }
     if (chave === "beneficios") {
       const novos = atual.beneficios.filter((item) => item.id.startsWith("novo-")).length;
@@ -533,10 +526,7 @@ function ConteudoConfiguracoes({
         (item) => !atual.beneficios.some((atual) => atual.id === item.id),
       ).length;
       return (
-        [
-          novos ? contagem(novos, "novo", "novos") : "",
-          removidos ? `${removidos} removido${removidos === 1 ? "" : "s"}` : "",
-        ]
+        [novos ? contar(novos, "novo") : "", removidos ? contar(removidos, "removido") : ""]
           .filter(Boolean)
           .join(", ") || "Regras ajustadas."
       );
@@ -551,10 +541,7 @@ function ConteudoConfiguracoes({
         (item) => !listaAtual.some((atual) => atual.codigo === item.codigo),
       ).length;
       return (
-        [
-          novos ? contagem(novos, "novo", "novos") : "",
-          removidos ? `${removidos} removido${removidos === 1 ? "" : "s"}` : "",
-        ]
+        [novos ? contar(novos, "novo") : "", removidos ? contar(removidos, "removido") : ""]
           .filter(Boolean)
           .join(", ") || "Itens ajustados."
       );
@@ -567,10 +554,7 @@ function ConteudoConfiguracoes({
         (item) => !atual.feriados.some((atual) => atual.dia === item.dia),
       ).length;
       return (
-        [
-          novos ? contagem(novos, "novo", "novos") : "",
-          removidos ? `${removidos} removido${removidos === 1 ? "" : "s"}` : "",
-        ]
+        [novos ? contar(novos, "novo") : "", removidos ? contar(removidos, "removido") : ""]
           .filter(Boolean)
           .join(", ") || "Calendário ajustado."
       );
@@ -594,10 +578,10 @@ function ConteudoConfiguracoes({
       ).length;
       return (
         [
-          novas ? contagem(novas, "nova", "novas") : "",
-          rotacionadas ? `${rotacionadas} substituída${rotacionadas === 1 ? "" : "s"}` : "",
-          revogadas ? `${revogadas} revogada${revogadas === 1 ? "" : "s"}` : "",
-          removidas ? `${removidas} removida${removidas === 1 ? "" : "s"} do histórico` : "",
+          novas ? contar(novas, "nova") : "",
+          rotacionadas ? contar(rotacionadas, "substituída") : "",
+          revogadas ? contar(revogadas, "revogada") : "",
+          removidas ? `${contar(removidas, "removida")} do histórico` : "",
         ]
           .filter(Boolean)
           .join(", ") || "Chaves ajustadas."
@@ -849,11 +833,7 @@ function ConteudoConfiguracoes({
       <SecaoCatalogo
         id="config-justificativas"
         titulo="Justificativas"
-        resumo={contagem(
-          atual.justificativas.filter((item) => item.ativo).length,
-          "ativa",
-          "ativas",
-        )}
+        resumo={contar(atual.justificativas.filter((item) => item.ativo).length, "ativa", "ativas")}
         acao="Adicionar justificativa"
         editor={
           <Box
@@ -1040,7 +1020,7 @@ function ConteudoConfiguracoes({
       <SecaoCatalogo
         id="config-liberadores"
         titulo="Quem libera as saídas"
-        resumo={contagem(atual.liberadores.filter((item) => item.ativo).length, "ativo", "ativos")}
+        resumo={contar(atual.liberadores.filter((item) => item.ativo).length, "ativo", "ativos")}
         acao="Adicionar responsável"
         editor={
           <Box
@@ -1325,11 +1305,9 @@ function ConteudoConfiguracoes({
             })}
           >
             <Typography variant="body2">
-              {resultado.adicionadas}{" "}
-              {resultado.adicionadas === 1 ? "registro adicionado" : "registros adicionados"},{" "}
-              {resultado.identicas} {resultado.identicas === 1 ? "já era igual" : "já eram iguais"}{" "}
-              e {resultado.conflitos}{" "}
-              {resultado.conflitos === 1 ? "conflito mantido" : "conflitos mantidos"}.
+              {contar(resultado.adicionadas, "registro adicionado", "registros adicionados")},{" "}
+              {contar(resultado.identicas, "já era igual", "já eram iguais")} e{" "}
+              {contar(resultado.conflitos, "conflito mantido", "conflitos mantidos")}.
             </Typography>
             <Typography variant="caption" sx={{ display: "block", marginTop: 1 }}>
               Chaves do FrequenciBI não são restauradas. Gere novas chaves na Gestão quando
@@ -1518,7 +1496,7 @@ function ConteudoConfiguracoes({
         <BarraSalvamento
           rotulo="Rascunho de configurações"
           largura="leitura"
-          situacao={`Alterações em ${contagem(secoesAlteradas.length, "seção", "seções")}`}
+          situacao={`Alterações em ${contar(secoesAlteradas.length, "seção", "seções")}`}
         >
           <BotaoIcone
             rotulo="Descartar"

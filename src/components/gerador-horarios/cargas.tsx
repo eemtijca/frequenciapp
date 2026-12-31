@@ -10,6 +10,7 @@ import Typography from "@mui/material/Typography";
 import { normalizar, type Turma } from "@/domain/frequencia";
 import { proximoId } from "@/domain/gerador-horarios/edicao";
 import { totalDeAulas, type Carga } from "@/domain/gerador-horarios/plano";
+import { contar } from "@/domain/texto";
 import { Alerta } from "@/components/ui/mui/alerta";
 import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
@@ -21,7 +22,6 @@ import {
   AcoesEdicao,
   CampoQuantidade,
   LinhaDeCadastro,
-  quantidade,
   TituloEtapa,
   type EditorPlano,
 } from "./elementos";
@@ -191,8 +191,7 @@ function EditarCarga({
             aria-live="polite"
             color={total > limite ? "error" : "text.secondary"}
           >
-            {professor.nome} · {total} de{" "}
-            {quantidade(limite, "aula disponível", "aulas disponíveis")}.
+            {professor.nome} · {total} de {contar(limite, "aula disponível", "aulas disponíveis")}.
             {total > limite ? " Ajuste a carga ou a disponibilidade antes de gerar." : ""}
           </Typography>
         )}
@@ -261,7 +260,7 @@ export function Cargas({
           <LinhaDeCadastro
             key={carga.id}
             nome={`${carga.turma} · ${carga.disciplina}`}
-            descricao={`${carga.nome} · ${quantidade(carga.aulasSemanais, "aula", "aulas")} por semana`}
+            descricao={`${carga.nome} · ${contar(carga.aulasSemanais, "aula")} por semana`}
             onEditar={() => setEdicao(carga)}
             onRemover={() =>
               onAjustar(

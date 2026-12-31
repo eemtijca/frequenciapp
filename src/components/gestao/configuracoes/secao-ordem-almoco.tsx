@@ -7,7 +7,7 @@ import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { Turma } from "@/domain/frequencia";
-import { DIAS_DA_SEMANA } from "@/domain/horarios-semanais";
+import { rotuloDiaDaSemana } from "@/domain/horarios-semanais";
 import {
   DIAS_ORDEM_ALMOCO,
   ordemDoDia,
@@ -15,6 +15,7 @@ import {
   type ItemOrdemAlmoco,
   type OrdemAlmocoDoDia,
 } from "@/domain/ordem-almoco";
+import { contar } from "@/domain/texto";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { Acordeao } from "@/components/ui/mui/acordeao";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
@@ -31,11 +32,6 @@ interface ItemRascunho {
   turmaId: string;
   /** "HH:MM" ou vazio, quando a turma só tem posição. */
   inicio: string;
-}
-
-function rotuloDia(valor: number): string {
-  const rotulo = DIAS_DA_SEMANA.find((dia) => dia.valor === valor)?.rotulo ?? "dia";
-  return rotulo.charAt(0).toUpperCase() + rotulo.slice(1);
 }
 
 function paraRascunho(dias: OrdemAlmocoDoDia[], dia: number): ItemRascunho[] {
@@ -110,9 +106,7 @@ export default function SecaoOrdemAlmoco({
     <Box data-secao="config-ordem-almoco">
       <Acordeao
         titulo="Ordem do almoço"
-        resumo={
-          <Selo>{`${diasDefinidos} ${diasDefinidos === 1 ? "dia definido" : "dias definidos"}`}</Selo>
-        }
+        resumo={<Selo>{contar(diasDefinidos, "dia definido", "dias definidos")}</Selo>}
         aberto={aberto}
         onChange={setAberto}
       >
@@ -135,7 +129,7 @@ export default function SecaoOrdemAlmoco({
                   onValor={trocarDia}
                   opcoes={DIAS_ORDEM_ALMOCO.map((valor) => ({
                     valor: String(valor),
-                    rotulo: rotuloDia(valor),
+                    rotulo: rotuloDiaDaSemana(valor),
                   }))}
                 />
               </Campo>
@@ -211,12 +205,12 @@ export default function SecaoOrdemAlmoco({
 
           {rascunho.length === 0 ? (
             <Typography variant="body2" sx={{ color: "text.secondary" }}>
-              Nenhuma turma na ordem de {rotuloDia(dia)}.
+              Nenhuma turma na ordem de {rotuloDiaDaSemana(dia)}.
             </Typography>
           ) : (
             <Box
               component="ol"
-              aria-label={`Ordem do almoço de ${rotuloDia(dia)}`}
+              aria-label={`Ordem do almoço de ${rotuloDiaDaSemana(dia)}`}
               sx={{
                 display: "flex",
                 flexDirection: "column",
@@ -352,7 +346,7 @@ export default function SecaoOrdemAlmoco({
       <DialogoConfirmacao
         aberto={copiando}
         titulo="Copiar a ordem para os outros dias?"
-        descricao={`A ordem e os horários de ${rotuloDia(dia)} substituem os de todos os outros dias, de segunda a sábado, no rascunho.`}
+        descricao={`A ordem e os horários de ${rotuloDiaDaSemana(dia)} substituem os de todos os outros dias, de segunda a sábado, no rascunho.`}
         rotuloConfirmar="Copiar"
         onConfirmar={() => {
           onCopiarParaTodos(dia, paraItens(rascunho));

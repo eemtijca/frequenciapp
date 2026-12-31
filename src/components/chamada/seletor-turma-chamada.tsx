@@ -9,6 +9,7 @@ import { GatilhoCampo } from "@/components/ui/mui/gatilho-campo";
 import { Simbolo } from "@/components/ui/mui/simbolo";
 import type { Turma } from "@/domain/frequencia";
 import type { CoberturaDia } from "@/domain/relatorios";
+import { contar } from "@/domain/texto";
 import { TOKENS_LAYOUT } from "@/theme/layout";
 import { cor, espaco, raio, tabular, tipo, transicaoCores } from "@/theme/sistema";
 
@@ -102,7 +103,7 @@ export function SeletorTurmaChamada({
                     component="span"
                     sx={{ ...tipo.corpoPequeno, ...tabular, color: cor.naSuperficieVariante }}
                   >
-                    {salvas} de {previstas.length} {previstas.length === 1 ? "salva" : "salvas"}
+                    {salvas} de {contar(previstas.length, "salva")}
                   </Box>
                 )}
               </Box>

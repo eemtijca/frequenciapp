@@ -7,6 +7,7 @@ import { comTransacao } from "@/infra/transacoes";
 import { auditar } from "@/infra/auditoria";
 import { ErroHttp, ehDuplicidade } from "@/infra/erros";
 import { ordenarPorRotulo, type JustificativaConfigurada } from "@/domain/frequencia";
+import { contar } from "@/domain/texto";
 
 const codigoJustificativa = z
   .string()
@@ -142,7 +143,7 @@ export async function removerJustificativa(admin: { id: string }, codigo: string
     const total = faltas + saidas + parciais;
     if (total > 0) {
       throw new ErroHttp(
-        `Esta justificativa está em uso em ${total} ${total === 1 ? "registro" : "registros"}. Desative em vez de excluir para preservar o histórico.`,
+        `Esta justificativa está em uso em ${contar(total, "registro")}. Desative em vez de excluir para preservar o histórico.`,
         409,
         "JUSTIFICATIVA_EM_USO",
       );

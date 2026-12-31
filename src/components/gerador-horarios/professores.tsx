@@ -15,6 +15,7 @@ import {
   type Professor,
 } from "@/domain/gerador-horarios/plano";
 import { proximoId } from "@/domain/gerador-horarios/edicao";
+import { contar } from "@/domain/texto";
 import { Alerta } from "@/components/ui/mui/alerta";
 import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
@@ -27,7 +28,6 @@ import {
   CampoQuantidade,
   diasDoPlano,
   LinhaDeCadastro,
-  quantidade,
   TituloEtapa,
   type EditorPlano,
 } from "./elementos";
@@ -199,8 +199,8 @@ function EditarProfessor({ inicial, onFechar, plano, onAjustar }: PropsEdicao) {
           sx={{ alignItems: "center", justifyContent: "space-between", gap: 1, flexWrap: "wrap" }}
         >
           <Typography variant="body2" aria-live="polite">
-            {quantidade(livres, "tempo livre", "tempos livres")} ·{" "}
-            {quantidade(indisponiveis.length, "bloqueio", "bloqueios")}
+            {contar(livres, "tempo livre", "tempos livres")} ·{" "}
+            {contar(indisponiveis.length, "bloqueio")}
           </Typography>
           <Botao
             variante="texto"
@@ -286,12 +286,11 @@ export function Professores({ onContinuar, ehAdmin, onFalha, ...editor }: PropsP
             <LinhaDeCadastro
               key={professor.id}
               nome={professor.nome}
-              descricao={`${aulas} de ${quantidade(limite, "aula possível", "aulas possíveis")} · ${quantidade(professor.indisponiveis.length, "bloqueio", "bloqueios")}`}
+              descricao={`${aulas} de ${contar(limite, "aula possível", "aulas possíveis")} · ${contar(professor.indisponiveis.length, "bloqueio")}`}
               detalhe={
                 aulas > limite && (
                   <Typography variant="body2" color="error">
-                    A carga excede a disponibilidade em{" "}
-                    {quantidade(aulas - limite, "aula", "aulas")}.
+                    A carga excede a disponibilidade em {contar(aulas - limite, "aula")}.
                   </Typography>
                 )
               }

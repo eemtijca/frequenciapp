@@ -1,13 +1,8 @@
-// Avisos MUI: fila curta, substituição por id, expiração, remoção e leitura acessível.
+// Avisos MUI: fila curta, substituição por id, expiração e remoção.
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { createElement, type ReactElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { ThemeProvider } from "@mui/material/styles";
 import { beforeEach, describe, expect, it } from "vitest";
-import { tema } from "@/theme/tema";
 import {
-  AvisoAlerta,
   DURACOES_AVISO,
   LIMITE_AVISOS,
   limparAvisos,
@@ -15,25 +10,7 @@ import {
   publicarAviso,
   publicarAvisoPublico,
   removerAviso,
-  type Aviso,
 } from "@/components/ui/mui/avisos";
-
-function renderizar(elemento: ReactElement): string {
-  return renderToStaticMarkup(createElement(ThemeProvider, { theme: tema }, elemento));
-}
-
-function criarAviso(sobrescreve: Partial<Aviso> = {}): Aviso {
-  return {
-    id: "aviso-teste",
-    chave: 1,
-    severidade: "error",
-    titulo: "Não foi possível salvar.",
-    descricao: "A chamada continua na tela.",
-    duracao: DURACOES_AVISO.error,
-    expiraEm: Date.now() + DURACOES_AVISO.error,
-    ...sobrescreve,
-  };
-}
 
 describe("fila de avisos", () => {
   beforeEach(() => {
@@ -91,38 +68,6 @@ describe("fila de avisos", () => {
     publicarAvisoPublico({ severidade: "success", titulo: "Primeiro" });
     limparAvisos();
     expect(obterAvisos()).toEqual([]);
-  });
-});
-
-describe("AvisoAlerta", () => {
-  it("usa papel de alerta e leitura assertiva no erro, com repetição", () => {
-    const html = renderizar(
-      createElement(AvisoAlerta, {
-        aviso: criarAviso({ tentarDeNovo: () => undefined }),
-        aoFechar: () => undefined,
-      }),
-    );
-    expect(html).toContain('role="alert"');
-    expect(html).toContain('aria-live="assertive"');
-    expect(html).toContain('aria-atomic="true"');
-    expect(html).toContain("Não foi possível salvar.");
-    expect(html).toContain("A chamada continua na tela.");
-    expect(html).toContain("Tentar novamente");
-    expect(html).toContain('aria-label="Fechar aviso"');
-  });
-
-  it("usa papel de status e leitura educada no sucesso e na informação", () => {
-    for (const severidade of ["success", "info"] as const) {
-      const html = renderizar(
-        createElement(AvisoAlerta, {
-          aviso: criarAviso({ severidade, titulo: "Tudo certo.", descricao: undefined }),
-          aoFechar: () => undefined,
-        }),
-      );
-      expect(html).toContain('role="status"');
-      expect(html).toContain('aria-live="polite"');
-      expect(html).not.toContain("Tentar novamente");
-    }
   });
 });
 

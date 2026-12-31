@@ -32,6 +32,7 @@ import {
   provasPorDia,
   type ProvaBimestral,
 } from "@/domain/provas-bimestrais";
+import { comMaiuscula, contar } from "@/domain/texto";
 import { corpoAlteracao, corpoJson, pedir } from "@/lib/api-cliente";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { deDiaCivil, paraDiaCivil } from "@/lib/data-civil";
@@ -84,12 +85,7 @@ function agruparPorProva(provas: readonly ProvaBimestral[]): GrupoDeProva[] {
 }
 
 function rotuloDoDia(dia: string): string {
-  const nome = rotuloDiaSemana(dia);
-  return `${nome.charAt(0).toUpperCase()}${nome.slice(1)}, ${rotuloDataCurta(dia)}`;
-}
-
-function contarTurmas(quantidade: number): string {
-  return quantidade === 1 ? "1 turma" : `${quantidade} turmas`;
+  return `${comMaiuscula(rotuloDiaSemana(dia))}, ${rotuloDataCurta(dia)}`;
 }
 
 function comoDia(dia: string): Dayjs | null {
@@ -231,7 +227,7 @@ export default function SecaoProvasBimestrais({ turmas, diaCorrente, rascunhoPen
       );
       avisarSucesso(
         "Prova adicionada.",
-        `${disciplina.trim()} em ${rotuloData(dia)} para ${contarTurmas(criadas.length)}.`,
+        `${disciplina.trim()} em ${rotuloData(dia)} para ${contar(criadas.length, "turma")}.`,
       );
       // Data e turmas ficam para a próxima prova do mesmo dia.
       setDisciplina("");
@@ -265,7 +261,7 @@ export default function SecaoProvasBimestrais({ turmas, diaCorrente, rascunhoPen
       );
       avisarSucesso(
         "Período de provas encerrado.",
-        removidas === 1 ? "1 prova apagada." : `${removidas} provas apagadas.`,
+        contar(removidas, "prova apagada.", "provas apagadas."),
       );
       setEncerrando(false);
       mudou();
@@ -418,7 +414,7 @@ export default function SecaoProvasBimestrais({ turmas, diaCorrente, rascunhoPen
           sx={{ alignSelf: "flex-start" }}
         >
           {turmaIds.length > 1
-            ? `Adicionar prova para ${contarTurmas(turmaIds.length)}`
+            ? `Adicionar prova para ${contar(turmaIds.length, "turma")}`
             : "Adicionar prova"}
         </Botao>
       </Box>
@@ -526,7 +522,7 @@ export default function SecaoProvasBimestrais({ turmas, diaCorrente, rascunhoPen
         titulo="Remover a prova?"
         descricao={
           removendo
-            ? `${removendo.grupo.disciplina} em ${rotuloData(removendo.dia)}, das ${removendo.grupo.inicio} às ${removendo.grupo.fim}, sai do horário de ${contarTurmas(removendo.grupo.provas.length)}.`
+            ? `${removendo.grupo.disciplina} em ${rotuloData(removendo.dia)}, das ${removendo.grupo.inicio} às ${removendo.grupo.fim}, sai do horário de ${contar(removendo.grupo.provas.length, "turma")}.`
             : ""
         }
         rotuloConfirmar="Remover prova"

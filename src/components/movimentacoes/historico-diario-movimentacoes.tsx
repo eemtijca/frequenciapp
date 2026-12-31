@@ -13,6 +13,7 @@ import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import type { FalhaDeLeitura } from "./use-historico-movimentacoes";
 import { Simbolo } from "../ui/mui/simbolo";
 import { somenteLeitor } from "@/theme/sistema";
+import { contar } from "@/domain/texto";
 
 interface Linha {
   id: string;
@@ -47,7 +48,7 @@ export function HistoricoDiarioMovimentacoes({
 }: Props) {
   const leituraConcluida = !carregando && !falha;
   const total = registros.length;
-  const rotuloTotal = total === 1 ? "1 registro" : `${total} registros`;
+  const rotuloTotal = contar(total, "registro");
   return (
     <SecaoConteudo
       rotuloAcessivel={rotuloRegiao}

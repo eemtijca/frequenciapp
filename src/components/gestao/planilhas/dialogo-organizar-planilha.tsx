@@ -13,6 +13,7 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { ApresentacaoAba } from "@/domain/planilha-apresentacao";
 import { CORES_PLANILHA } from "@/domain/planilha-apresentacao";
+import { contar } from "@/domain/texto";
 import { pedir, corpoJson } from "@/lib/api-cliente";
 import { mensagemAmigavel, useAvisosDaSessao } from "@/lib/avisos";
 import { useAcoesPorChave } from "@/lib/use-acao-unica";
@@ -174,7 +175,7 @@ export function OrganizarPlanilha({
     if (ajustarCabecalho) {
       const linhas = previa?.ajusteCabecalho?.linhasRemover ?? 0;
       const datas = previa?.ajusteCabecalho?.datas.length ?? 0;
-      return `Retira ${linhas} ${linhas === 1 ? "linha" : "linhas"} de título, legenda ou espaço acima da tabela e corrige ${datas} ${datas === 1 ? "data" : "datas"} para dia/mês/ano. O cabeçalho Aluno e os dias ficam na primeira linha. As chamadas e as fórmulas da tabela são preservadas, sem cópia automática.`;
+      return `Retira ${contar(linhas, "linha")} de título, legenda ou espaço acima da tabela e corrige ${contar(datas, "data")} para dia/mês/ano. O cabeçalho Aluno e os dias ficam na primeira linha. As chamadas e as fórmulas da tabela são preservadas, sem cópia automática.`;
     }
     return `Cabeçalho verde com texto branco, linhas alternadas, colunas ajustadas e quebra de texto. O cabeçalho da linha ${previa?.cabecalhoLinha} fica fixo durante a rolagem. A aparência anterior dessas colunas é substituída; valores, fórmulas e rótulos são preservados.`;
   }

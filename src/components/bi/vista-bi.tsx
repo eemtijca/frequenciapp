@@ -66,6 +66,7 @@ import { graficoBi, painelCuradoBi } from "@/domain/bi-painel";
 import { CAMPOS_LINK_BI, receberFiltrosBi } from "@/domain/bi-compartilhamento";
 import { exigeListaBi, resolverRecorteBi, type RecorteBi } from "@/domain/bi-recortes";
 import { ROTULOS_RECURSOS_BI, type RecursoBi } from "@/domain/bi";
+import { rotuloData } from "@/domain/frequencia";
 import { CartaoGrafico, type ConfirmarExportacaoBi } from "./cartao-grafico";
 import { EditorGraficoBi } from "./editor-grafico";
 import { EntradaBi } from "./entrada-bi";
@@ -99,10 +100,6 @@ interface RetratoVista {
 }
 /** Tema no cabeçalho do FrequenciBI: ação auxiliar sem fundo nem borda, como as demais. */
 const ESTILO_TEMA_DISCRETO = { bgcolor: "transparent", borderColor: "transparent" } as const;
-function dataBr(valor: string): string {
-  const [ano, mes, dia] = valor.split("-");
-  return dia && mes && ano ? `${dia}/${mes}/${ano}` : valor;
-}
 
 export default function VistaBi({ fuso }: { fuso: string }) {
   return (
@@ -678,7 +675,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                 titulo="FrequenciBI"
                 descricao={
                   acesso
-                    ? `${nomeAba} | ${dataBr(filtros.inicio)} a ${dataBr(filtros.fim)}`
+                    ? `${nomeAba} | ${rotuloData(filtros.inicio)} a ${rotuloData(filtros.fim)}`
                     : undefined
                 }
                 acoes={

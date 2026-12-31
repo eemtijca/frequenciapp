@@ -1,6 +1,7 @@
 // Lê a grade semanal do Google Forms e compara cada resposta com os bloqueios do rascunho.
 import { normalizar } from "@/domain/frequencia";
 import { DIAS_DA_SEMANA } from "@/domain/horarios-semanais";
+import { comMaiuscula } from "@/domain/texto";
 import {
   emailProfessorValido,
   mesmaPosicao,
@@ -33,8 +34,8 @@ export interface PreviaProfessor {
 
 export function modeloFormulario(semana: Semana) {
   return {
-    titulos: DIAS_DA_SEMANA.filter(({ valor }) => semana.dias.includes(valor)).map(
-      ({ rotulo }) => rotulo.charAt(0).toUpperCase() + rotulo.slice(1),
+    titulos: DIAS_DA_SEMANA.filter(({ valor }) => semana.dias.includes(valor)).map(({ rotulo }) =>
+      comMaiuscula(rotulo),
     ),
     linhas: temposEmOrdem(semana.tempos).map(({ inicio, fim }) => `${inicio} - ${fim}`),
     opcoes: ["Disponível", "Indisponível"],

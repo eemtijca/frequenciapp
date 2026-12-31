@@ -26,6 +26,7 @@ import {
   type ItemDoPlano,
   type PlanoDeImportacao,
 } from "@/domain/importacao-alunos";
+import { contar } from "@/domain/texto";
 import { Simbolo } from "../../ui/mui/simbolo";
 
 interface Props {
@@ -41,10 +42,6 @@ interface Resposta {
 }
 
 const ERROS_VISIVEIS = 8;
-
-function plural(valor: number, singular: string, varios: string): string {
-  return `${valor} ${valor === 1 ? singular : varios}`;
-}
 
 /** Lista de problemas em destaque, com as primeiras linhas e o total restante. */
 function ListaDeProblemas({ titulo, itens }: { titulo: string; itens: string[] }) {
@@ -62,7 +59,7 @@ function ListaDeProblemas({ titulo, itens }: { titulo: string; itens: string[] }
       </Box>
       {itens.length > visiveis.length ? (
         <Typography variant="body2" sx={{ mt: 0.5 }}>
-          E mais {plural(itens.length - visiveis.length, "problema", "problemas")}.
+          E mais {contar(itens.length - visiveis.length, "problema")}.
         </Typography>
       ) : null}
     </Alerta>
@@ -132,7 +129,7 @@ export default function DialogoImportarRelacao({ aberto, onAbrir, turmas, onImpo
       avisarSucesso(
         "Relação importada.",
         feito
-          ? `${plural(feito.criados, "novo", "novos")}, ${plural(feito.atualizados, "atualizado", "atualizados")} e ${plural(feito.desativados, "desativado", "desativados")}. A Chamada já segue a relação.`
+          ? `${contar(feito.criados, "novo")}, ${contar(feito.atualizados, "atualizado")} e ${contar(feito.desativados, "desativado")}. A Chamada já segue a relação.`
           : undefined,
       );
       onAbrir(false);
@@ -286,9 +283,8 @@ export default function DialogoImportarRelacao({ aberto, onAbrir, turmas, onImpo
                 <Simbolo nome="check_circle" tamanho={18} sx={{ color: "primary.main" }} />
                 <Typography variant="body2" color="primary">
                   {arquivo ? `${arquivo}: ` : ""}
-                  {plural(alunosLidos, "aluno", "alunos")} em{" "}
-                  {plural(leitura.relacoes.length, "turma", "turmas")}, no padrão. Toque em
-                  Conferir.
+                  {contar(alunosLidos, "aluno")} em {contar(leitura.relacoes.length, "turma")}, no
+                  padrão. Toque em Conferir.
                 </Typography>
               </Stack>
             ) : null}
@@ -342,7 +338,7 @@ export default function DialogoImportarRelacao({ aberto, onAbrir, turmas, onImpo
                     variant="caption"
                     sx={{ color: "text.secondary", fontVariantNumeric: "tabular-nums" }}
                   >
-                    {plural(turma.alunos, "aluno", "alunos")}
+                    {contar(turma.alunos, "aluno")}
                   </Typography>
                 </Box>
               ))}

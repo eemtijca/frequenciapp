@@ -7,6 +7,7 @@ import { comTransacao } from "@/infra/transacoes";
 import { auditar } from "@/infra/auditoria";
 import { ErroHttp, ehDuplicidade } from "@/infra/erros";
 import { ordenarPorRotulo, type LiberadorConfigurado } from "@/domain/frequencia";
+import { contar } from "@/domain/texto";
 
 const codigoLiberador = z
   .string()
@@ -135,7 +136,7 @@ export async function removerLiberador(admin: { id: string }, codigo: string): P
   });
   if (total > 0) {
     throw new ErroHttp(
-      `Este responsável está em uso em ${total} ${total === 1 ? "saída" : "saídas"}. Desative em vez de excluir para preservar o histórico.`,
+      `Este responsável está em uso em ${contar(total, "saída")}. Desative em vez de excluir para preservar o histórico.`,
       409,
       "LIBERADOR_EM_USO",
     );

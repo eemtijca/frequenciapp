@@ -1,4 +1,5 @@
 // Disciplinas por dia e turnos de consulta, separados das regras da frequência.
+import { comMaiuscula } from "@/domain/texto";
 
 export const INTERVALO_ALMOCO = { inicio: "11:50", fim: "13:00" } as const;
 export const INTERVALO_MANHA = { inicio: "09:00", fim: "09:20" } as const;
@@ -62,6 +63,11 @@ export const DIAS_DA_SEMANA = [
   { valor: 6, rotulo: "sábado", abreviacao: "Sáb" },
   { valor: 7, rotulo: "domingo", abreviacao: "Dom" },
 ] as const;
+
+/** Dia da semana (1 a 7) com inicial maiúscula, como "Segunda-feira". */
+export function rotuloDiaDaSemana(valor: number): string {
+  return comMaiuscula(DIAS_DA_SEMANA.find((dia) => dia.valor === valor)?.rotulo ?? "dia");
+}
 
 /** Lê o mapa de disciplinas sem propagar valores inválidos do armazenamento. */
 export function disciplinasDoHorario(valor: unknown): Record<string, string> {

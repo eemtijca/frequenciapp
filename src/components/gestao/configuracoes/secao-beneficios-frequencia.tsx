@@ -12,6 +12,7 @@ import {
   PERCENTUAL_MINIMO_MENOR,
   type RegraFrequenciaBeneficio,
 } from "@/domain/beneficios-frequencia";
+import { contar } from "@/domain/texto";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { Acordeao } from "@/components/ui/mui/acordeao";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
@@ -154,7 +155,7 @@ export default function SecaoBeneficiosFrequencia({
     <Box data-secao="config-beneficios">
       <Acordeao
         titulo="Benefícios e frequência mínima"
-        resumo={<Selo>{`${ativos} ${ativos === 1 ? "ativo" : "ativos"}`}</Selo>}
+        resumo={<Selo>{contar(ativos, "ativo")}</Selo>}
         aberto={aberto}
         onChange={setAberto}
       >

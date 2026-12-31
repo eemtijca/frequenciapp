@@ -24,8 +24,9 @@ import {
   type Carga,
   type PlanoSemanal,
 } from "@/domain/gerador-horarios/plano";
+import { contar } from "@/domain/texto";
 import { DialogoAula, type Celula } from "./dialogo-aula";
-import { diasDoPlano, quantidade } from "./elementos";
+import { diasDoPlano } from "./elementos";
 
 type Modo = "turma" | "professor";
 
@@ -106,8 +107,8 @@ export function Grade({ plano, turmas, onEditar, onCargas }: Props) {
       </Stack>
       <Box>
         <Typography component="h2" variant="subtitle1" sx={{ overflowWrap: "anywhere" }}>
-          {atual.rotulo} · {aulas.length} de {quantidade(totalDeAulas(cargas), "aula", "aulas")} ·{" "}
-          {quantidade(fixas, "fixa", "fixas")}
+          {atual.rotulo} · {aulas.length} de {contar(totalDeAulas(cargas), "aula")} ·{" "}
+          {contar(fixas, "fixa")}
         </Typography>
         <Typography variant="body2" color="text.secondary">
           {pendentes.length

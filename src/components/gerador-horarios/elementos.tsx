@@ -22,10 +22,6 @@ export function diasDoPlano(plano: PlanoSemanal) {
   return DIAS_DA_SEMANA.filter((d) => plano.dias.includes(d.valor));
 }
 
-export function quantidade(valor: number, singular: string, plural: string) {
-  return `${valor} ${valor === 1 ? singular : plural}`;
-}
-
 export function TituloEtapa({
   titulo,
   descricao,

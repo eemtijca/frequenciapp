@@ -26,6 +26,7 @@ import type { Aluno, Turma } from "@/domain/frequencia";
 import { normalizar } from "@/domain/frequencia";
 import { relacaoParaCsv } from "@/domain/importacao-alunos";
 import { compararNaChamada } from "@/domain/ordenacao-alunos";
+import { contar } from "@/domain/texto";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { estadoDeErro } from "@/lib/estado-http";
 import { useAcaoUnica, useAcoesPorChave } from "@/lib/use-acao-unica";
@@ -462,9 +463,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
       >
         <Typography variant="body2" sx={{ color: "text.secondary", whiteSpace: "nowrap" }}>
           {modoSelecao
-            ? `${selecionados.size} ${
-                selecionados.size === 1 ? "aluno selecionado" : "alunos selecionados"
-              }`
+            ? `${contar(selecionados.size, "aluno selecionado", "alunos selecionados")}`
             : `${alunos.length} no total · ${ativos} ativos`}
         </Typography>
         {modoSelecao ? (
@@ -779,9 +778,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
       <DialogoConfirmacao
         aberto={confirmarOrigem}
         titulo="Aplicar origem em massa?"
-        descricao={`A origem de ${selecionados.size} ${
-          selecionados.size === 1 ? "aluno selecionado" : "alunos selecionados"
-        } passa a ser ${rotulo(origemEmMassa)}. A turma atual não muda; a Grade e a planilha usam a nova origem.`}
+        descricao={`A origem de ${contar(selecionados.size, "aluno selecionado", "alunos selecionados")} passa a ser ${rotulo(origemEmMassa)}. A turma atual não muda; a Grade e a planilha usam a nova origem.`}
         rotuloConfirmar="Aplicar origem"
         ocupado={aplicando}
         onConfirmar={() => {

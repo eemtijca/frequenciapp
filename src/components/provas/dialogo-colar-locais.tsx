@@ -11,6 +11,7 @@ import {
   LIMITE_TEXTO_LOCAIS_COLADOS,
   type CasamentoDeLocais,
 } from "@/domain/provas-especificas";
+import { contar } from "@/domain/texto";
 import { useAcaoUnica } from "@/lib/use-acao-unica";
 import { Botao } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
@@ -26,10 +27,6 @@ interface Props {
 }
 
 const LINHAS_VISIVEIS = 8;
-
-function contar(quantidade: number, singular: string, plural: string): string {
-  return `${quantidade} ${quantidade === 1 ? singular : plural}`;
-}
 
 export function DialogoColarLocais({ aberto, alunos, onFechar, onAplicar }: Props) {
   const base = useId();
@@ -119,7 +116,7 @@ export function DialogoColarLocais({ aberto, alunos, onFechar, onAplicar }: Prop
             ) : null}
             {casados.length > casadosVisiveis.length ? (
               <Typography variant="body2" color="text.secondary">
-                E mais {contar(casados.length - casadosVisiveis.length, "aluno", "alunos")}.
+                E mais {contar(casados.length - casadosVisiveis.length, "aluno")}.
               </Typography>
             ) : null}
             {recusados.length > 0 ? (
@@ -140,7 +137,7 @@ export function DialogoColarLocais({ aberto, alunos, onFechar, onAplicar }: Prop
                 </Box>
                 {recusados.length > recusadosVisiveis.length ? (
                   <Typography variant="body2" sx={{ mt: 0.5 }}>
-                    E mais {contar(recusados.length - recusadosVisiveis.length, "linha", "linhas")}.
+                    E mais {contar(recusados.length - recusadosVisiveis.length, "linha")}.
                   </Typography>
                 ) : null}
               </Alerta>

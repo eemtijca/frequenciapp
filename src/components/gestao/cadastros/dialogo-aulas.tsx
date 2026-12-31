@@ -16,6 +16,7 @@ import { estadoDeErro } from "@/lib/estado-http";
 import { useAcaoUnica, useAcoesPorChave } from "@/lib/use-acao-unica";
 import type { Horario, Turma } from "@/domain/frequencia";
 import { DIAS_DA_SEMANA } from "@/domain/horarios-semanais";
+import { comMaiuscula, contar } from "@/domain/texto";
 import { corpoAlteracao, corpoJson, ErroApi, pedir } from "@/lib/api-cliente";
 import { Botao, BotaoIcone } from "@/components/ui/mui/botao";
 import { Campo } from "@/components/ui/mui/campo";
@@ -166,7 +167,7 @@ function CopiarGrade({ destino, turmas, disabled, onOcupado, onMudanca }: Copiar
         ) : (
           <Stack spacing={1}>
             <Typography variant="body2" sx={{ fontWeight: 500 }}>
-              {aulas.length} {aulas.length === 1 ? "aula" : "aulas"} de {origem.rotulo}
+              {contar(aulas.length, "aula")} de {origem.rotulo}
             </Typography>
             <List
               aria-label="Prévia da grade"
@@ -229,7 +230,7 @@ function CopiarGrade({ destino, turmas, disabled, onOcupado, onMudanca }: Copiar
         titulo="Copiar grade?"
         descricao={
           origem
-            ? `Copia ${aulas.length} ${aulas.length === 1 ? "aula" : "aulas"} de ${origem.rotulo} para ${destino.rotulo}, incluindo ordem, horários, dias, disciplinas e estado de ativação. Aulas existentes e faltas são preservadas. Ordens repetidas impedem a cópia inteira.`
+            ? `Copia ${contar(aulas.length, "aula")} de ${origem.rotulo} para ${destino.rotulo}, incluindo ordem, horários, dias, disciplinas e estado de ativação. Aulas existentes e faltas são preservadas. Ordens repetidas impedem a cópia inteira.`
             : ""
         }
         rotuloConfirmar="Confirmar cópia"
@@ -638,10 +639,7 @@ function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Pro
                   {DIAS_DA_SEMANA.filter((dia) => formulario.diasSemana.includes(dia.valor)).map(
                     (dia) => (
                       <Grid key={dia.valor} size={{ xs: 12, sm: 6 }}>
-                        <Campo
-                          id={`disciplina-dia-${dia.valor}`}
-                          rotulo={dia.rotulo.charAt(0).toUpperCase() + dia.rotulo.slice(1)}
-                        >
+                        <Campo id={`disciplina-dia-${dia.valor}`} rotulo={comMaiuscula(dia.rotulo)}>
                           <CampoTexto
                             valor={formulario.disciplinas[String(dia.valor)] ?? ""}
                             onValor={(valor) =>

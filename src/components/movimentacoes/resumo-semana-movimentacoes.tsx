@@ -6,7 +6,6 @@ import Accordion from "@mui/material/Accordion";
 import AccordionDetails from "@mui/material/AccordionDetails";
 import AccordionSummary from "@mui/material/AccordionSummary";
 import Box from "@mui/material/Box";
-import CircularProgress from "@mui/material/CircularProgress";
 import Divider from "@mui/material/Divider";
 import Grid from "@mui/material/Grid";
 import Paper from "@mui/material/Paper";
@@ -23,13 +22,13 @@ import type { EntradaAtrasada } from "@/domain/entradas";
 import type { Aluno, SaidaAntecipada, Turma } from "@/domain/frequencia";
 import { rotuloData, rotuloDataCurta, rotuloDiaSemana } from "@/domain/frequencia";
 import { resumirMovimentacoes } from "@/domain/resumo-semana-movimentacoes";
+import { contar } from "@/domain/texto";
 import { pedir } from "@/lib/api-cliente";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
 import { AtualizadoEm } from "@/components/ui/mui/atualizado-em";
 import { Botao } from "@/components/ui/mui/botao";
 import { Selo } from "@/components/ui/mui/selo";
-import { TextoDeCarregamento } from "@/components/ui/mui/texto-de-carregamento";
-import { rotuloContagem } from "@/components/resumo-semanal/base";
+import { EsperaDoConteudo } from "@/components/ui/mui/texto-de-carregamento";
 import { useResumoSemanal } from "@/components/resumo-semanal/use-resumo-semanal";
 import { Simbolo } from "../ui/mui/simbolo";
 import { somenteLeitor } from "@/theme/sistema";
@@ -429,15 +428,7 @@ export function VistaResumoMovimentacoes({
             />
           ) : null}
           {!carga.dados && !carga.erro ? (
-            <Stack
-              direction="row"
-              spacing={1}
-              role="status"
-              sx={{ alignItems: "center", justifyContent: "center", py: 4 }}
-            >
-              <CircularProgress size={18} aria-hidden="true" />
-              <TextoDeCarregamento>Carregando resumo da semana...</TextoDeCarregamento>
-            </Stack>
+            <EsperaDoConteudo texto="Carregando resumo da semana..." />
           ) : null}
           {!carga.dados && carga.erro ? (
             <AlertaCompacto
@@ -680,7 +671,7 @@ export function VistaResumoMovimentacoes({
                 icone={<Simbolo nome="group" tamanho={18} />}
                 aberto={aberta("alunos")}
                 onAbertoChange={(valor) => alternar("alunos", valor)}
-                resumo={<Selo rotulo={rotuloContagem(resumo.alunos.length, "aluno", "alunos")} />}
+                resumo={<Selo rotulo={contar(resumo.alunos.length, "aluno")} />}
               >
                 {resumo.alunos.length === 0 ? (
                   <Typography variant="body2" sx={{ color: "text.secondary" }}>

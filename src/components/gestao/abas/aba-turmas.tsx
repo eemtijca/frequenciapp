@@ -23,6 +23,7 @@ import { DialogoConfirmacao } from "@/components/ui/mui/dialogo-confirmacao";
 import { AlertaCompacto, type VarianteEstado } from "@/components/ui/mui/tela-estado";
 import type { Serie, Turma } from "@/domain/frequencia";
 import { normalizar } from "@/domain/frequencia";
+import { contar } from "@/domain/texto";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { estadoDeErro } from "@/lib/estado-http";
 import { useAcoesPorChave } from "@/lib/use-acao-unica";
@@ -151,7 +152,7 @@ export default function AbaTurmas({ series, turmas, onMudanca, onOrdenacao }: Pr
         sx={{ alignItems: { xs: "stretch", sm: "center" }, justifyContent: "space-between" }}
       >
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
-          {turmas.length} {turmas.length === 1 ? "turma" : "turmas"}
+          {contar(turmas.length, "turma")}
         </Typography>
         <Stack direction={{ xs: "column", sm: "row" }} spacing={1} useFlexGap>
           <DialogoOrdenarTurmas
@@ -222,7 +223,7 @@ export default function AbaTurmas({ series, turmas, onMudanca, onOrdenacao }: Pr
                     {grupo.serie?.nome ?? "Série"}
                   </Typography>
                   <Typography variant="caption" sx={{ color: "text.secondary", flexShrink: 0 }}>
-                    {grupo.turmas.length} {grupo.turmas.length === 1 ? "turma" : "turmas"}
+                    {contar(grupo.turmas.length, "turma")}
                   </Typography>
                 </Stack>
                 <TabelaPadrao caption={`Turmas de ${grupo.serie?.nome ?? "série"}.`}>
@@ -255,7 +256,7 @@ export default function AbaTurmas({ series, turmas, onMudanca, onOrdenacao }: Pr
                           </TableCell>
                           <TableCell sx={{ whiteSpace: aulasAtivas ? "nowrap" : { sm: "nowrap" } }}>
                             {aulasAtivas ? (
-                              `${aulasAtivas} ${aulasAtivas === 1 ? "aula" : "aulas"}`
+                              contar(aulasAtivas, "aula")
                             ) : (
                               <>
                                 sem{" "}

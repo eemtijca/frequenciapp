@@ -7,6 +7,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import Box from "@mui/material/Box";
 import { rotuloDaContagem, type PontoGeografico } from "@/domain/provas-especificas";
+import { contar } from "@/domain/texto";
 
 interface Props {
   /** Local atual; nulo mostra o mapa sem marcador. */
@@ -43,7 +44,7 @@ function iconeDoPino(contagem: number): L.DivIcon {
 
 function tituloDoPino(contagem: number): string {
   if (contagem === 0) return "Local da prova";
-  return `Local da prova: ${contagem === 1 ? "1 aluno" : `${contagem} alunos`}`;
+  return `Local da prova: ${contar(contagem, "aluno")}`;
 }
 
 /** Tolerância de dois milionésimos de grau: o texto do diálogo arredonda em seis casas. */

@@ -18,8 +18,9 @@ import {
 } from "@/domain/gerador-horarios/formulario";
 import { totalDeAulas, type PlanoSemanal, type Posicao } from "@/domain/gerador-horarios/plano";
 import { DIAS_DA_SEMANA } from "@/domain/horarios-semanais";
+import { contar } from "@/domain/texto";
 import { CampoTexto } from "@/components/ui/mui/text-field";
-import { quantidade, type EditorPlano } from "./elementos";
+import type { EditorPlano } from "./elementos";
 
 const situacoes = {
   alterada: "Alterada",
@@ -64,8 +65,7 @@ function Detalhes({ item, plano }: { item: PreviaProfessor; plano: PlanoSemanal 
           )}
           {aulas > livres && (
             <Box component="span" sx={{ display: "block", color: "error.main" }}>
-              {quantidade(aulas, "aula", "aulas")} para{" "}
-              {quantidade(livres, "tempo livre", "tempos livres")}.
+              {contar(aulas, "aula")} para {contar(livres, "tempo livre", "tempos livres")}.
             </Box>
           )}
         </>
@@ -158,9 +158,9 @@ export function DialogoRespostas({
               {origem.arquivo} · {origem.aba}
             </Typography>
             <Typography variant="body2" color="text.secondary">
-              {quantidade(respostas.length, "resposta", "respostas")} ·{" "}
-              {quantidade(alterados.length, "alteração", "alterações")} ·{" "}
-              {quantidade(
+              {contar(respostas.length, "resposta")} ·{" "}
+              {contar(alterados.length, "alteração", "alterações")} ·{" "}
+              {contar(
                 professores.filter((p) => p.situacao === "pendente").length,
                 "pendente",
                 "pendentes",
@@ -195,7 +195,7 @@ export function DialogoRespostas({
               }}
             >
               <Typography variant="subtitle2" aria-live="polite">
-                {quantidade(selecionados.size, "selecionado", "selecionados")} de {alterados.length}
+                {contar(selecionados.size, "selecionado")} de {alterados.length}
               </Typography>
               <Botao
                 variante="texto"

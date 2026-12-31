@@ -8,6 +8,7 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { ehAnoLetivoValido, type Feriado, type PeriodoLetivo } from "@/domain/calendario-letivo";
 import { ehDiaValido, rotuloData } from "@/domain/frequencia";
+import { contar } from "@/domain/texto";
 import { useAvisosDaSessao } from "@/lib/avisos";
 import { Acordeao } from "@/components/ui/mui/acordeao";
 import { AlertaCompacto } from "@/components/ui/mui/tela-estado";
@@ -106,11 +107,7 @@ export default function SecaoCalendarioLetivo({
         titulo="Calendário letivo"
         resumo={
           <Selo>
-            {anoValido
-              ? `${ano} · ${feriadosDoAno.length} ${
-                  feriadosDoAno.length === 1 ? "feriado" : "feriados"
-                }`
-              : "Selecione o ano"}
+            {anoValido ? `${ano} · ${contar(feriadosDoAno.length, "feriado")}` : "Selecione o ano"}
           </Selo>
         }
         aberto={aberto}

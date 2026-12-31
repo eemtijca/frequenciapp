@@ -7,6 +7,7 @@ import { auditar } from "@/infra/auditoria";
 import { ErroHttp } from "@/infra/erros";
 import { rotuloDeTurma } from "@/domain/frequencia";
 import type { Turma } from "@/domain/frequencia";
+import { contar } from "@/domain/texto";
 import { paraHorario, type LinhaHorario } from "@/application/horario-do-banco";
 
 const nomeTurma = z
@@ -165,9 +166,8 @@ export async function removerTurma(admin: { id: string }, id: string): Promise<v
   const { alunos, frequencias } = existente._count;
   if (alunos > 0 || frequencias > 0) {
     const partes: string[] = [];
-    if (alunos > 0) partes.push(`${alunos} ${alunos === 1 ? "aluno" : "alunos"}`);
-    if (frequencias > 0)
-      partes.push(`${frequencias} ${frequencias === 1 ? "frequência" : "frequências"}`);
+    if (alunos > 0) partes.push(contar(alunos, "aluno"));
+    if (frequencias > 0) partes.push(contar(frequencias, "frequência"));
     throw new ErroHttp(
       `Esta turma ainda tem ${partes.join(" e ")}. Mova ou exclua antes de apagar a turma.`,
       409,
