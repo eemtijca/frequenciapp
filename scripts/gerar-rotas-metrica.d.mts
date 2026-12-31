@@ -10,6 +10,10 @@ export function listarRotas(opcoes?: { diretorioApi?: string }): Promise<RotaGer
 
 export function gerarConteudo(opcoes?: { diretorioApi?: string }): Promise<string>;
 
+export function gerarConteudoCaddy(opcoes?: { diretorioApi?: string }): Promise<string>;
+
+export function gerarConteudoNginx(opcoes?: { diretorioApi?: string }): Promise<string>;
+
 export function gerarArquivo(opcoes?: {
   destino?: string;
   diretorioApi?: string;

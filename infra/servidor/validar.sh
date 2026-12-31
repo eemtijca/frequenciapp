@@ -21,6 +21,8 @@ trap 'rm -rf "$tmp"' EXIT
 export AUTH_SECRET="segredo-dummy-de-32-bytes-para-validacao"
 export METRICAS_TOKEN="token-dummy-de-validacao-com-32-caracteres"
 export PROMETHEUS_PORTA=9090
+export GRAFANA_PORTA=3901
+export PROXY_HOST_PORTA=3000
 export POSTGRES_USER="frequencia"
 export POSTGRES_PASSWORD="frequencia"
 export POSTGRES_DB="frequencia"
@@ -32,7 +34,13 @@ export APP_ENV_FILE="$tmp/app.env"
 export OPS_ENV_FILE="$REPO/infra/servidor/servidor.env.example"
 export SERVIDOR_CONFIG_DIR="$tmp/config"
 export BACKUP_HOST_DIR="$tmp/backups"
-mkdir -p "$SERVIDOR_CONFIG_DIR" "$BACKUP_HOST_DIR"
+mkdir -p "$SERVIDOR_CONFIG_DIR" "$BACKUP_HOST_DIR" "$tmp/proxy-externo"
+printf 'senha-sintetica-de-validacao' >"$tmp/grafana-admin"
+printf 'chave-sintetica-de-validacao-com-32-caracteres' >"$tmp/grafana-key"
+chmod 600 "$tmp/grafana-admin" "$tmp/grafana-key"
+export GRAFANA_ADMIN_SENHA_ARQUIVO="$tmp/grafana-admin"
+export GRAFANA_SECRET_KEY_ARQUIVO="$tmp/grafana-key"
+export LOGS_PROXY_EXTERNO_DIR="$tmp/proxy-externo"
 
 cat >"$APP_ENV_FILE" <<EOF
 AUTH_SECRET=$AUTH_SECRET
@@ -74,6 +82,12 @@ docker run --rm \
   -v "$REPO:/mnt" \
   -w /mnt \
   koalaman/shellcheck:stable@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d \
+  -x infra/servidor/nginx/docker-entrypoint.d/50-frequenciapp.sh
+
+docker run --rm \
+  -v "$REPO:/mnt" \
+  -w /mnt \
+  koalaman/shellcheck:stable@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d \
   -x infra/observabilidade/blackbox/entrypoint.sh
 
 docker run --rm \
@@ -94,6 +108,33 @@ docker compose \
   -f "$REPO/compose.servidor.yml" \
   -f "$REPO/compose.servidor-nginx.yml" \
   -f "$REPO/compose.observabilidade.yml" \
+  config --quiet
+
+docker compose \
+  --profile logs \
+  -f "$REPO/compose.yml" \
+  -f "$REPO/compose.servidor.yml" \
+  -f "$REPO/compose.servidor-caddy.yml" \
+  -f "$REPO/compose.logs.yml" \
+  -f "$REPO/compose.logs-caddy.yml" \
+  config --quiet
+
+docker compose \
+  --profile logs \
+  -f "$REPO/compose.yml" \
+  -f "$REPO/compose.servidor.yml" \
+  -f "$REPO/compose.servidor-nginx.yml" \
+  -f "$REPO/compose.logs.yml" \
+  -f "$REPO/compose.logs-nginx.yml" \
+  config --quiet
+
+docker compose \
+  --profile logs \
+  -f "$REPO/compose.yml" \
+  -f "$REPO/compose.servidor.yml" \
+  -f "$REPO/compose.servidor-proxy-host.yml" \
+  -f "$REPO/compose.logs.yml" \
+  -f "$REPO/compose.logs-proxy-host.yml" \
   config --quiet
 
 docker compose \
@@ -334,6 +375,14 @@ setpriv --no-new-privs node "$REPO/tests/servidor/proxy-externo.mjs"
 docker build -t frequenciapp-nginx:validar "$REPO/infra/servidor/nginx"
 
 docker run --rm --add-host app:127.0.0.1 \
+  frequenciapp-nginx:validar nginx -t
+
+# A configuração de logs usa o IP fixo do Alloy e precisa carregar sem o coletor.
+docker run --rm --network none \
+  -e LOGS_API_HABILITADOS=true \
+  -e LOGS_ALLOY_IP=10.240.0.2 \
+  -v "$REPO/infra/observabilidade/logs/nginx/logs-api.conf:/etc/nginx/templates/00-logs-api.conf.template:ro" \
+  -v "$REPO/infra/observabilidade/logs/rotas.nginx:/etc/nginx/rotas.nginx:ro" \
   frequenciapp-nginx:validar nginx -t
 
 mkdir -p "$tmp/certificados/live/frequenciapp"
