@@ -468,7 +468,7 @@ export function OrganizarPlanilha({
             {!resultados ? (
               <Botao
                 type="button"
-                variante="secundario"
+                variante="principal"
                 disabled={executando || quantidadeProntas === 0}
                 carregando={executando}
                 onClick={() => void aplicar()}

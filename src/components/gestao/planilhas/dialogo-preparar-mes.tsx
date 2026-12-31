@@ -279,7 +279,7 @@ export function DialogoPrepararMes({
             {resultados === null || concluidas < turmas.length ? (
               <Botao
                 type="button"
-                variante="secundario"
+                variante="principal"
                 disabled={disabled || ocupada || turmas.length === 0}
                 carregando={executando}
                 icone={<Simbolo nome="restart_alt" />}

@@ -210,7 +210,7 @@ export function SeletorAnimacoes({ sx }: { sx?: SxProps<Theme> }) {
         rotulo={`${ROTULO}: ${atual}`}
         title={ROTULO}
         icone={<Simbolo nome="animation" tamanho={18} peso={600} />}
-        variante="neutro"
+        variante="texto"
         tamanho="pequeno"
         onClick={(evento) => setAncora(evento.currentTarget)}
         aria-haspopup="menu"

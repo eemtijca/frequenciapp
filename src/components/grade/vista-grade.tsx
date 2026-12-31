@@ -563,7 +563,7 @@ export default function VistaGrade({
           </Botao>
           <BotaoIcone
             rotulo="Baixar planilha (CSV)"
-            variante="secundario"
+            variante="principal"
             icone={<Simbolo nome="download" />}
             title="Baixar planilha (CSV) da turma de origem"
             onClick={() => setDownloadAberto(true)}
@@ -718,7 +718,7 @@ export default function VistaGrade({
         {modo === "mes" && mes !== mesCorrente ? (
           <Box sx={{ display: "flex" }}>
             <Botao
-              variante="secundario"
+              variante="principal"
               icone={<Simbolo nome="replay" />}
               onClick={() => onMes(mesCorrente)}
             >

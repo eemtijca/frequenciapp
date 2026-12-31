@@ -228,7 +228,7 @@ export default function ControleSincronizarFeriados({
         <Botao
           id={idBotao}
           type="button"
-          variante="primario"
+          variante="contorno"
           disabled={!podeSincronizar}
           carregando={executando || (anoValido && carregando)}
           icone={<Simbolo nome="cloud_download" />}
@@ -333,7 +333,7 @@ export default function ControleSincronizarFeriados({
             </Botao>
             <Botao
               type="submit"
-              variante="secundario"
+              variante="principal"
               carregando={desbloqueio.executando}
               disabled={!senha.trim()}
             >

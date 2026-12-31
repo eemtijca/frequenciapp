@@ -492,7 +492,7 @@ export default function TelaLogin({ urlIndiceAgentes }: Props) {
               variante="principal"
               tamanho="grande"
               carregando={enviando}
-              fullWidth
+              larguraTotal
               sx={{ minHeight: { xs: 44, lg: 42 }, height: { xs: 44, lg: 42 } }}
             >
               Entrar no sistema <Simbolo nome="arrow_forward" tamanho={18} />

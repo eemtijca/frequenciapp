@@ -159,7 +159,7 @@ export default function AbaTurmas({ series, turmas, onMudanca, onOrdenacao }: Pr
             onMudanca={onOrdenacao}
           />
           <Botao
-            variante="secundario"
+            variante="principal"
             icone={<Simbolo nome="add" />}
             onClick={abrirNovo}
             disabled={series.length === 0}
@@ -316,7 +316,7 @@ export default function AbaTurmas({ series, turmas, onMudanca, onOrdenacao }: Pr
             <Botao variante="texto" onClick={() => setDialogoAberto(false)}>
               Cancelar
             </Botao>
-            <Botao variante="secundario" carregando={enviando} onClick={() => void submeter()}>
+            <Botao variante="principal" carregando={enviando} onClick={() => void submeter()}>
               {emEdicao ? "Salvar" : "Criar"}
             </Botao>
           </>

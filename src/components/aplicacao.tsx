@@ -1505,7 +1505,7 @@ export default function Aplicacao({
                     <BotaoIcone
                       rotulo="Voltar para Mais"
                       icone={<Simbolo nome="arrow_back" tamanho={22} />}
-                      variante="neutro"
+                      variante="texto"
                       tamanho="pequeno"
                       onClick={(evento) => abrirFolhaMais(evento.currentTarget)}
                       sx={{
@@ -1568,7 +1568,7 @@ export default function Aplicacao({
                   flexShrink: 0,
                 }}
               >
-                <BotaoAtualizar variante="neutro" tamanho="pequeno" sx={ESTILO_ICONE_CABECALHO} />
+                <BotaoAtualizar variante="texto" tamanho="pequeno" sx={ESTILO_ICONE_CABECALHO} />
                 <Box sx={{ display: { xs: "none", lg: "inline-flex" } }}>
                   <SeletorTema sx={ESTILO_ICONE_CABECALHO} />
                 </Box>
@@ -1576,7 +1576,7 @@ export default function Aplicacao({
                   <BotaoIcone
                     rotulo="Configurar notificações"
                     icone={<Simbolo nome="notifications" tamanho={18} peso={600} />}
-                    variante="neutro"
+                    variante="texto"
                     tamanho="pequeno"
                     onClick={(evento) => {
                       origemDialogoRef.current = evento.currentTarget;

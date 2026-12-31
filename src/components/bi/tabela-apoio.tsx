@@ -192,7 +192,7 @@ export function TabelaApoioBi({
           }}
         >
           <Botao
-            variante="secundario"
+            variante="principal"
             tamanho="pequeno"
             sx={{ height: 48 }}
             disabled={!atual}
@@ -205,7 +205,7 @@ export function TabelaApoioBi({
             {Math.max(1, Math.ceil(filtradas.length / 50))}
           </Typography>
           <Botao
-            variante="secundario"
+            variante="principal"
             tamanho="pequeno"
             sx={{ height: 48 }}
             disabled={(atual + 1) * 50 >= filtradas.length}

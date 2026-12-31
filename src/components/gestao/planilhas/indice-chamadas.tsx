@@ -128,7 +128,7 @@ export function IndiceChamadas({ disabled }: { disabled?: boolean }) {
               </Typography>
               <Botao
                 type="button"
-                variante="secundario"
+                variante="principal"
                 disabled={ocupado}
                 onClick={() => void executar()}
                 sx={{ alignSelf: "flex-start" }}

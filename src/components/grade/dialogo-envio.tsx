@@ -369,7 +369,7 @@ export default function DialogoEnvio({
             {enviou ? "Fechar" : "Cancelar"}
           </Botao>
           <Botao
-            variante="secundario"
+            variante="principal"
             carregando={enviando}
             icone={<Simbolo nome="send" />}
             onClick={() => void (enviou ? simular() : enviar())}

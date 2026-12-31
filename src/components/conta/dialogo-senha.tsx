@@ -202,7 +202,7 @@ export default function DialogoSenha({
               Cancelar
             </Botao>
           ) : null}
-          <Botao type="submit" variante="secundario" carregando={enviando}>
+          <Botao type="submit" variante="principal" carregando={enviando}>
             {obrigatoria ? "Salvar e continuar" : `Trocar ${termo}`}
           </Botao>
         </DialogActions>

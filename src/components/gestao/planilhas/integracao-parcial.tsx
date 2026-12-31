@@ -124,7 +124,7 @@ export default function IntegracaoParcial({
   const atalhoParcial = onAbrirParcial ? (
     <Botao
       type="button"
-      variante="primario"
+      variante="contorno"
       onClick={onAbrirParcial}
       icone={<Simbolo nome="assignment" />}
       sx={{ alignSelf: "flex-start" }}
@@ -285,7 +285,7 @@ export default function IntegracaoParcial({
           </Botao>
           <Botao
             type="button"
-            variante="secundario"
+            variante="principal"
             disabled={ocupado}
             carregando={ocupado}
             onClick={() => void preparar()}

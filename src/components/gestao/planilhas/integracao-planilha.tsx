@@ -426,7 +426,7 @@ export default function IntegracaoPlanilha({
           </Box>
           <Botao
             type="button"
-            variante="primario"
+            variante="contorno"
             disabled={!estruturaSalva || !podeEnviar}
             title={estruturaSalva ? undefined : "Salve a estrutura antes de enviar."}
             onClick={() => setEnvioAberto(true)}
@@ -809,7 +809,7 @@ export default function IntegracaoPlanilha({
                   })}
                   <Botao
                     type="button"
-                    variante="secundario"
+                    variante="principal"
                     onClick={() => void salvarMapa()}
                     disabled={
                       salvando ||
@@ -851,7 +851,7 @@ export default function IntegracaoPlanilha({
                       </Typography>
                       <Botao
                         type="button"
-                        variante="secundario"
+                        variante="principal"
                         tamanho="pequeno"
                         onClick={() => void criarAba(turma.rotulo)}
                         disabled={chaveAtiva === `criar-aba-${turma.rotulo}`}

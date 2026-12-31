@@ -235,7 +235,7 @@ export function GradePaineisBi({
                   }}
                 />
                 <Botao
-                  variante="secundario"
+                  variante="principal"
                   tamanho="pequeno"
                   sx={{ height: 48 }}
                   onClick={() => onEditar(g)}

@@ -230,7 +230,7 @@ function CopiarGrade({ destino, turmas, disabled, onOcupado, onMudanca }: Copiar
           Cancelar cópia
         </Botao>
         <Botao
-          variante="secundario"
+          variante="principal"
           type="button"
           disabled={!origem || aulas.length === 0 || disabled || executando}
           onClick={() => setConfirmando(true)}
@@ -557,7 +557,7 @@ function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Pro
           <Stack spacing={2}>
             <Botao
               ref={novaAula}
-              variante="secundario"
+              variante="principal"
               type="button"
               onClick={abrirNova}
               disabled={aulas.length >= 99 || ocupado}
@@ -732,7 +732,7 @@ function ConteudoDialogoAulas({ turma, turmas, aberto, onAbrir, onMudanca }: Pro
               >
                 Cancelar
               </Botao>
-              <Botao variante="secundario" type="submit" carregando={enviando} disabled={ocupado}>
+              <Botao variante="principal" type="submit" carregando={enviando} disabled={ocupado}>
                 {formulario.id ? "Salvar" : "Criar"}
               </Botao>
             </Stack>

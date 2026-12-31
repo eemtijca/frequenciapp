@@ -216,7 +216,7 @@ export function SeletorFiltrosBi({
           <Stack direction="row" useFlexGap spacing={1} sx={{ mt: 2, flexWrap: "wrap" }}>
             <Botao
               type="submit"
-              variante="secundario"
+              variante="principal"
               tamanho="pequeno"
               sx={{ height: 48 }}
               disabled={!inicio || !fim || inicio > fim}

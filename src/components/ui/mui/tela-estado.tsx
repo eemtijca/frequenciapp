@@ -114,20 +114,8 @@ export interface AcaoEstado {
   href?: string;
 }
 
-function BotaoAcao({ acao, secundaria }: { acao: AcaoEstado; secundaria?: boolean }) {
-  const variante = secundaria ? "contorno" : "primario";
-  if (acao.href) {
-    return (
-      <Botao variante={variante} href={acao.href}>
-        {acao.rotulo}
-      </Botao>
-    );
-  }
-  return (
-    <Botao variante={variante} onClick={acao.onClick}>
-      {acao.rotulo}
-    </Botao>
-  );
+function BotaoAcao({ acao: { rotulo, href, onClick } }: { acao: AcaoEstado }) {
+  return <Botao {...(href === undefined ? { onClick } : { href })}>{rotulo}</Botao>;
 }
 
 export interface TelaEstadoProps {
@@ -263,7 +251,7 @@ export function TelaEstado({
               }}
             >
               {acao ? <BotaoAcao acao={acao} /> : null}
-              {acaoSecundaria ? <BotaoAcao acao={acaoSecundaria} secundaria /> : null}
+              {acaoSecundaria ? <BotaoAcao acao={acaoSecundaria} /> : null}
             </Stack>
           ) : null}
         </Stack>
@@ -355,7 +343,7 @@ export function AlertaCompacto({
         ) : null}
         {acao ? (
           <Box sx={{ paddingTop: 1 }}>
-            <BotaoAcao acao={acao} secundaria />
+            <BotaoAcao acao={acao} />
           </Box>
         ) : null}
       </Stack>

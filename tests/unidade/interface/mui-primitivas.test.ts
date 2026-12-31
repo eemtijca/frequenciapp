@@ -73,13 +73,9 @@ describe("Botao", () => {
   it("mapeia as variantes para as cores semânticas e diferencia os tamanhos", () => {
     const casos = [
       ["principal", "primaria", "naPrimaria"],
-      ["neutro", "fundoControle", "naSuperficie"],
-      ["primario", "fundoControle", "naSuperficie"],
-      ["secundario", "primaria", "naPrimaria"],
       ["contorno", "fundoControle", "naSuperficie"],
       ["texto", null, "primaria"],
       ["destrutivo", "falta", "naFalta"],
-      ["perigo", null, "erro"],
     ] as const;
 
     for (const [variante, fundo, cor] of casos) {
@@ -97,7 +93,7 @@ describe("Botao", () => {
     }
 
     const medio = renderizar(
-      createElement(Botao, { variante: "primario", tamanho: "medio" }, "Salvar"),
+      createElement(Botao, { variante: "contorno", tamanho: "medio" }, "Salvar"),
     );
     expect(medio.split('<style data-emotion="css-global')[0]).toContain("font-size:12px");
   });

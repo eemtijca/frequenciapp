@@ -145,7 +145,7 @@ export function SeletorPlanilhaGoogle({
         {conectado ? (
           <Botao
             type="button"
-            variante="primario"
+            variante="contorno"
             onClick={() => void escolher()}
             disabled={ocupado}
             carregando={ocupado}
@@ -156,7 +156,7 @@ export function SeletorPlanilhaGoogle({
         ) : (
           <Botao
             type="button"
-            variante="primario"
+            variante="contorno"
             onClick={() => void conectar()}
             disabled={ocupado}
             carregando={ocupado}

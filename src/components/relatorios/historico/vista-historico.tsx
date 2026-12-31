@@ -130,7 +130,7 @@ export default function VistaHistorico({
       {mes !== mesCorrente ? (
         <Box sx={{ display: "flex" }}>
           <Botao
-            variante="secundario"
+            variante="principal"
             icone={<Simbolo nome="replay" />}
             onClick={() => onMes(mesCorrente)}
           >

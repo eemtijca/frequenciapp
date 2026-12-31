@@ -165,7 +165,7 @@ export default function SecaoBeneficiosFrequencia({
         >
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
             <Botao
-              variante="primario"
+              variante="contorno"
               type="button"
               icone={<Simbolo nome="add" />}
               onClick={() => abrirFormulario(null)}
@@ -377,7 +377,7 @@ export default function SecaoBeneficiosFrequencia({
               </Botao>
               <Botao
                 type="submit"
-                variante="secundario"
+                variante="principal"
                 icone={<Simbolo nome="check" />}
                 disabled={formulario.nome.trim().length < 2 || formulario.percentual.trim() === ""}
               >

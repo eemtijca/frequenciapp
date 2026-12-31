@@ -553,7 +553,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
               </Campo>
             </Box>
             <Botao
-              variante="secundario"
+              variante="principal"
               icone={<Simbolo nome="check" />}
               carregando={aplicando}
               disabled={selecionados.size === 0 || origemEmMassa === ""}
@@ -664,7 +664,7 @@ export default function AbaAlunos({ turmas, alunos, onMudanca }: Props) {
             <Botao variante="texto" onClick={() => setDialogoAberto(false)}>
               Cancelar
             </Botao>
-            <Botao variante="secundario" carregando={enviando} onClick={() => void submeter()}>
+            <Botao variante="principal" carregando={enviando} onClick={() => void submeter()}>
               {emEdicao ? "Salvar" : "Cadastrar"}
             </Botao>
           </>

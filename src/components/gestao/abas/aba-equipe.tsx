@@ -341,7 +341,7 @@ export default function AbaEquipe({ usuarioId, onMudanca, atualizacao = 0 }: Pro
             <Botao variante="texto" onClick={() => setDialogoAberto(false)}>
               Cancelar
             </Botao>
-            <Botao variante="secundario" carregando={enviando} onClick={() => void submeter()}>
+            <Botao variante="principal" carregando={enviando} onClick={() => void submeter()}>
               {emEdicao ? "Salvar" : "Criar"}
             </Botao>
           </>

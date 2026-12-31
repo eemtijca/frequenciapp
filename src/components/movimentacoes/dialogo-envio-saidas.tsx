@@ -282,7 +282,7 @@ export default function DialogoEnvioSaidas({
           </Botao>
           <Botao
             type="button"
-            variante="secundario"
+            variante="principal"
             onClick={() => void enviar()}
             disabled={carregando || (!podeSaidas && !podeEntradas) || !online}
             carregando={enviando}

@@ -18,30 +18,8 @@ import { TOKENS_LAYOUT } from "@/theme/layout";
 import { cor, espaco, raio, tipo, transicaoCores } from "@/theme/sistema";
 import { ESTILO_ALVO_TOQUE } from "./alvo-toque";
 
-export type VarianteBotao =
-  | "principal"
-  | "neutro"
-  | "primario"
-  | "secundario"
-  | "contorno"
-  | "texto"
-  | "destrutivo"
-  | "perigo";
+export type VarianteBotao = "principal" | "contorno" | "texto" | "destrutivo";
 export type TamanhoBotao = "pequeno" | "medio" | "grande";
-
-/** Variantes visuais: as legadas convergem para o contornado do sistema. */
-type Visual = "principal" | "contornado" | "texto" | "destrutivo" | "perigo";
-
-const VISUAL: Record<VarianteBotao, Visual> = {
-  principal: "principal",
-  secundario: "principal",
-  neutro: "contornado",
-  primario: "contornado",
-  contorno: "contornado",
-  texto: "texto",
-  destrutivo: "destrutivo",
-  perigo: "perigo",
-};
 
 const TAMANHO: Record<TamanhoBotao, { px: string; py: string; gap: string; tipo: CSSProperties }> =
   {
@@ -53,8 +31,8 @@ const TAMANHO: Record<TamanhoBotao, { px: string; py: string; gap: string; tipo:
 /** Sob o ponteiro, só o botão que responde muda de cor. */
 const REALCE = "&:hover:not(:disabled, [aria-disabled='true'])";
 
-function estiloVisual(visual: Visual) {
-  switch (visual) {
+function estiloVariante(variante: VarianteBotao) {
+  switch (variante) {
     case "principal":
       return {
         bgcolor: cor.primaria,
@@ -76,15 +54,6 @@ function estiloVisual(visual: Visual) {
           [REALCE]: { bgcolor: cor.erro, color: cor.naErro },
         },
       };
-    case "perigo":
-      return {
-        bgcolor: "transparent",
-        color: cor.erro,
-        border: 0,
-        "@media (hover: hover)": {
-          [REALCE]: { bgcolor: cor.erroContainer },
-        },
-      };
     case "texto":
       return {
         bgcolor: "transparent",
@@ -96,8 +65,7 @@ function estiloVisual(visual: Visual) {
           [REALCE]: { textDecoration: "underline" },
         },
       };
-    case "contornado":
-    default:
+    case "contorno":
       return {
         bgcolor: cor.fundoControle,
         color: cor.naSuperficie,
@@ -140,7 +108,7 @@ const ESTILO_FOCO = {
 } as const;
 
 type Acao =
-  | { href: string; onClick?: never }
+  | { href: string; target?: "_blank"; rel?: string; onClick?: never }
   | { href?: undefined; onClick?: MouseEventHandler<HTMLButtonElement> };
 
 /** Atributos nativos de botão aceitos pelos dois componentes, além de sx e ref. */
@@ -164,8 +132,6 @@ export type BotaoProps = PropsComuns &
     iconeFim?: ReactNode;
     /** Ocupa a largura do contêiner. */
     larguraTotal?: boolean;
-    /** Sinônimo de `larguraTotal`, mantido para as chamadas existentes. */
-    fullWidth?: boolean;
     children?: ReactNode;
   };
 
@@ -174,15 +140,14 @@ function Progresso({ tamanho }: { tamanho: number }) {
   return <CircularProgress size={tamanho} thickness={5} color="inherit" aria-hidden="true" />;
 }
 
-/** Botão do sistema: principal, contornado, de texto, destrutivo tonal ou de perigo. */
+/** Botão do sistema: principal, contornado, de texto ou destrutivo tonal. */
 export function Botao({
-  variante = "neutro",
+  variante = "contorno",
   tamanho = "medio",
   carregando = false,
   icone,
   iconeFim,
-  larguraTotal: larguraPedida = false,
-  fullWidth = false,
+  larguraTotal = false,
   href,
   onClick,
   disabled,
@@ -193,11 +158,9 @@ export function Botao({
   ref,
   ...props
 }: BotaoProps) {
-  const larguraTotal = larguraPedida || fullWidth;
   // Ocupado ou indisponível, o botão ignora o toque sem perder o foco de quem o usou.
   const inerte = carregando || indisponivel === true;
   const usaLink = href !== undefined && !disabled && !inerte;
-  const visual = VISUAL[variante];
   const medida = TAMANHO[tamanho];
   const tamanhoIcone = tamanho === "pequeno" ? 14 : 15;
 
@@ -233,7 +196,7 @@ export function Botao({
           flexShrink: 0,
           ...transicaoCores,
           ...ESTILO_ALVO_TOQUE,
-          ...estiloVisual(visual),
+          ...estiloVariante(variante),
           ...ESTILO_DESABILITADO,
           ...ESTILO_FOCO,
         },
@@ -255,55 +218,20 @@ export type BotaoIconeProps = PropsComuns &
     variante?: VarianteBotao;
     tamanho?: TamanhoBotao;
     carregando?: boolean;
-    /** Sobre cartão, o fundo do contornado acompanha o controle do cartão no escuro. */
-    sobreCartao?: boolean;
-    /** Ponto de aviso no canto superior direito, como o das notificações. */
-    ponto?: boolean;
     /** Encosta o botão na borda do campo ou da barra, compensando o recuo. */
     edge?: "start" | "end" | false;
     children?: ReactNode;
   };
 
-function estiloIcone(variante: VarianteBotao, sobreCartao: boolean) {
-  switch (variante) {
-    case "principal":
-    case "secundario":
-      return estiloVisual("principal");
-    case "destrutivo":
-      return estiloVisual("destrutivo");
-    case "perigo":
-      return estiloVisual("perigo");
-    case "texto":
-      return {
-        bgcolor: "transparent",
-        color: cor.naSuperficieVariante,
-        border: 0,
-        "@media (hover: hover)": {
-          [REALCE]: { bgcolor: cor.fundoRealce, color: cor.naSuperficie },
-        },
-      };
-    case "neutro":
-    case "primario":
-      return {
-        bgcolor: cor.fundoControle,
-        color: cor.naSuperficie,
-        border: 0,
-        "@media (hover: hover)": {
-          [REALCE]: { bgcolor: cor.fundoControleRealce },
-        },
-      };
-    case "contorno":
-    default:
-      return {
-        bgcolor: sobreCartao ? cor.fundoControle : cor.fundoCartao,
-        color: cor.naSuperficie,
-        border: `1px solid ${cor.contornoVariante}`,
-        "@media (hover: hover)": {
-          [REALCE]: { bgcolor: cor.fundoControleRealce },
-        },
-      };
-  }
-}
+/** No botão de ícone, a variante de texto usa a cor do glifo e um fundo sob o ponteiro. */
+const ESTILO_ICONE_TEXTO = {
+  bgcolor: "transparent",
+  color: cor.naSuperficieVariante,
+  border: 0,
+  "@media (hover: hover)": {
+    [REALCE]: { bgcolor: cor.fundoRealce, color: cor.naSuperficie },
+  },
+} as const;
 
 /** Botão só com ícone: 36 ou 40 px, raio de 8, rótulo acessível e área de toque de 48 dp. */
 export function BotaoIcone({
@@ -312,8 +240,6 @@ export function BotaoIcone({
   variante = "contorno",
   tamanho = "medio",
   carregando = false,
-  sobreCartao = false,
-  ponto = false,
   edge = false,
   href,
   onClick,
@@ -352,7 +278,7 @@ export function BotaoIcone({
           cursor: "pointer",
           ...transicaoCores,
           ...ESTILO_ALVO_TOQUE,
-          ...estiloIcone(variante, sobreCartao),
+          ...(variante === "texto" ? ESTILO_ICONE_TEXTO : estiloVariante(variante)),
           ...(edge === "start" ? { ml: `-${espaco.xs}` } : {}),
           ...(edge === "end" ? { mr: `-${espaco.xs}` } : {}),
           ...ESTILO_DESABILITADO_ICONE,
@@ -363,21 +289,6 @@ export function BotaoIcone({
       {...props}
     >
       {carregando ? <Progresso tamanho={16} /> : icone}
-      {ponto ? (
-        <Box
-          component="span"
-          aria-hidden="true"
-          sx={{
-            position: "absolute",
-            top: "6px",
-            right: "6px",
-            width: 8,
-            height: 8,
-            borderRadius: raio.pilula,
-            bgcolor: cor.primaria,
-          }}
-        />
-      ) : null}
       {children}
     </Box>
   );

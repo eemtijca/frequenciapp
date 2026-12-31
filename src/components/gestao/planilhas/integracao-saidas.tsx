@@ -322,7 +322,7 @@ export default function IntegracaoSaidas({
         {onAbrirSaidas ? (
           <Botao
             type="button"
-            variante="primario"
+            variante="contorno"
             disabled={!estruturaSalva}
             title={estruturaSalva ? undefined : "Salve a estrutura antes de enviar."}
             onClick={onAbrirSaidas}
@@ -532,7 +532,7 @@ export default function IntegracaoSaidas({
                 ) : null}
                 <Botao
                   type="button"
-                  variante="secundario"
+                  variante="principal"
                   onClick={() => void salvarMapa()}
                   disabled={salvando || !abaEscolhida || Boolean(abaEscolhida.bloqueio)}
                   carregando={salvando}

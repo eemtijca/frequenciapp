@@ -450,7 +450,7 @@ export default function AbaDiretores({ turmas, diaCorrente, atualizacao = 0 }: P
               Cancelar
             </Botao>
             <Botao
-              variante="secundario"
+              variante="principal"
               carregando={enviando}
               disabled={problemaIdentificador !== null}
               onClick={() => void submeter()}
@@ -605,7 +605,7 @@ export default function AbaDiretores({ turmas, diaCorrente, atualizacao = 0 }: P
             >
               Copiar
             </Botao>
-            <Botao variante="secundario" onClick={() => setPalavraEmitida(null)}>
+            <Botao variante="principal" onClick={() => setPalavraEmitida(null)}>
               Já entreguei
             </Botao>
           </>

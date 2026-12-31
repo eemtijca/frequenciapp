@@ -116,7 +116,7 @@ export default function FormularioPeriodoLetivo({ ano, periodo, desabilitado, on
           </Botao>
         ) : null}
         <Botao
-          variante="primario"
+          variante="contorno"
           disabled={desabilitado}
           icone={<Simbolo nome="event_available" />}
           onClick={definir}

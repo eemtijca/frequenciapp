@@ -176,7 +176,7 @@ export default function SecaoOrdemAlmoco({
               <Box sx={{ display: "grid", gap: 1, gridTemplateColumns: "1fr 1fr" }}>
                 <Botao
                   type="button"
-                  variante="primario"
+                  variante="contorno"
                   aria-label="Adicionar à ordem"
                   icone={<Simbolo nome="add" />}
                   disabled={!paraAdicionar}

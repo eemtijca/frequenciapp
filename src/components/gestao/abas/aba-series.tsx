@@ -119,7 +119,7 @@ export default function AbaSeries({ series, onMudanca }: Props) {
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
           {series.length} {series.length === 1 ? "série" : "séries"}
         </Typography>
-        <Botao variante="secundario" icone={<Simbolo nome="add" />} onClick={abrirNovo}>
+        <Botao variante="principal" icone={<Simbolo nome="add" />} onClick={abrirNovo}>
           Nova série
         </Botao>
       </Stack>
@@ -215,7 +215,7 @@ export default function AbaSeries({ series, onMudanca }: Props) {
             <Botao variante="texto" onClick={() => setDialogoAberto(false)}>
               Cancelar
             </Botao>
-            <Botao variante="secundario" carregando={enviando} onClick={() => void submeter()}>
+            <Botao variante="principal" carregando={enviando} onClick={() => void submeter()}>
               {emEdicao ? "Salvar" : "Criar"}
             </Botao>
           </>

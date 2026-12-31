@@ -110,7 +110,7 @@ export function DialogoConfigurarPlanilha({
           />
           <Botao
             type="button"
-            variante="primario"
+            variante="contorno"
             disabled={executando}
             carregando={executando}
             icone={<Simbolo nome="find_in_page" />}

@@ -130,7 +130,7 @@ export default function DialogoRestaurarOrigens({
               Cancelar
             </Botao>
             <Botao
-              variante="secundario"
+              variante="principal"
               carregando={executando}
               disabled={!serie}
               onClick={() => void executar()}

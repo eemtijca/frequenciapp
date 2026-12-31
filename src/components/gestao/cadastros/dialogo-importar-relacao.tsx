@@ -187,7 +187,7 @@ export default function DialogoImportarRelacao({ aberto, onAbrir, turmas, onImpo
             Conferir
           </Botao>
           <Botao
-            variante="secundario"
+            variante="principal"
             carregando={aplicando}
             disabled={!podeAplicar}
             onClick={() => void aplicar()}

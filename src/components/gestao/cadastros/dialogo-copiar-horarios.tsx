@@ -194,7 +194,7 @@ export function DialogoCopiarHorarios({ destino, turmas, disabled, onOcupado, on
           Cancelar cópia
         </Botao>
         <Botao
-          variante="secundario"
+          variante="principal"
           disabled={!origem || aulas.length === 0 || disabled}
           onClick={() => setConfirmando(true)}
         >

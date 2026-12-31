@@ -393,7 +393,7 @@ export default function DialogoNotificacoes({ aberto, onAbrir, onDevolverFoco }:
             {suportado && estado?.configurada ? (
               <Stack spacing={1}>
                 <Botao
-                  variante={estado.ativa ? "contorno" : "secundario"}
+                  variante={estado.ativa ? "contorno" : "principal"}
                   disabled={executando || (!estado.ativa && permissao === "denied")}
                   carregando={executando}
                   onClick={() => executarAcao(estado.ativa ? "desativar" : "ativar")}

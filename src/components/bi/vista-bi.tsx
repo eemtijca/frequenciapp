@@ -599,7 +599,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
         prepararImpressao={prepararImpressao}
         acoes={
           <Botao
-            variante="secundario"
+            variante="principal"
             tamanho="pequeno"
             sx={{ height: 48, "@media print": { display: "none" } }}
             aria-label={`Personalizar ${g.titulo}`}
@@ -660,7 +660,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
         <LayoutConteudo largura="larga">
           {apresentacao && (
             <Botao
-              variante="secundario"
+              variante="principal"
               onClick={() => setApresentacao(false)}
               sx={{
                 position: "fixed",
@@ -1164,12 +1164,12 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                             sx={{ width: { xs: "100%", sm: 280 } }}
                           />
                           {visaoAtual && (
-                            <Botao variante="secundario" onClick={() => guardarVisao(true)}>
+                            <Botao variante="principal" onClick={() => guardarVisao(true)}>
                               Atualizar visão
                             </Botao>
                           )}
                           <Botao
-                            variante={visaoAtual ? "contorno" : "secundario"}
+                            variante={visaoAtual ? "contorno" : "principal"}
                             onClick={() => guardarVisao()}
                           >
                             {visaoAtual ? "Salvar como nova" : "Salvar visão"}
@@ -1234,7 +1234,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                                 }}
                               >
                                 <Botao
-                                  variante={config.id === v.id ? "secundario" : "texto"}
+                                  variante={config.id === v.id ? "principal" : "texto"}
                                   tamanho="pequeno"
                                   aria-pressed={config.id === v.id}
                                   onClick={() => {
@@ -1297,7 +1297,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
                                 sx={{ width: { xs: "100%", sm: 280 } }}
                               />
                               <Botao
-                                variante="secundario"
+                                variante="principal"
                                 onClick={criarPainel}
                                 disabled={!nomePainel.trim() || personalizacao.paineis.length >= 50}
                               >
@@ -1633,7 +1633,7 @@ function ConteudoBi({ fuso }: { fuso: string }) {
         descricao="Alterações ficam neste navegador."
         acoes={
           <Botao
-            variante="secundario"
+            variante="principal"
             onClick={() => {
               const valido = esquemaGraficoBi.safeParse(editando);
               if (valido.success && painel) {

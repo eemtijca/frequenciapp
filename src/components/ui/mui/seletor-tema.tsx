@@ -58,7 +58,7 @@ export function SeletorTema({ sx }: { sx?: SxProps<Theme> }) {
         id={idGatilho}
         rotulo={montado ? `Tema: ${atual.rotulo}. Alterar tema` : "Alterar tema"}
         icone={<IconeAtual fontSize={18} />}
-        variante="neutro"
+        variante="texto"
         tamanho="pequeno"
         aria-haspopup="menu"
         aria-expanded={aberto}

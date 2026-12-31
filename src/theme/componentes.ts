@@ -60,145 +60,16 @@ const inputs: Components<Theme> = {
       }),
     },
   },
+  // As telas usam o Botao do sistema; aqui ficam só as ações dos seletores de data e hora.
   MuiButton: {
     styleOverrides: {
       root: ({ theme }) => ({
-        boxShadow: "none",
+        minHeight: TOKENS_LAYOUT.botao.medio,
+        padding: "8px 16px",
         borderRadius: theme.shape.borderRadius,
-        textTransform: "none",
-        fontWeight: theme.typography.fontWeightMedium,
-        variants: [
-          {
-            props: { size: "small" },
-            style: { height: TOKENS_LAYOUT.botao.pequeno, padding: "8px 12px" },
-          },
-          {
-            props: { size: "medium" },
-            style: { height: TOKENS_LAYOUT.botao.medio, padding: "8px 16px" },
-          },
-          {
-            props: { color: "inherit", variant: "contained" },
-            style: {
-              color: cinza[800],
-              backgroundColor: cinza[100],
-              border: `1px solid ${theme.vars.palette.bordaControle}`,
-              "&:hover": { backgroundColor: cinza[200], boxShadow: "none" },
-              "&:active": { backgroundColor: cinza[300] },
-              ...theme.applyStyles("dark", {
-                color: cinza[50],
-                backgroundColor: cinza[800],
-                "&:hover": { backgroundColor: cinza[700] },
-                "&:active": { backgroundColor: cinza[600] },
-              }),
-              "&.Mui-disabled": {
-                background: `${theme.vars.palette.action.disabledBackground} !important`,
-                border: `1px solid ${theme.vars.palette.action.disabledBackground} !important`,
-                color: theme.vars.palette.text.disabled,
-                boxShadow: "none",
-              },
-            },
-          },
-          {
-            props: ({ color, variant }) =>
-              variant === "contained" && (color === "primary" || color === "secondary"),
-            style: {
-              color: brand[50],
-              backgroundColor: brand[700],
-              backgroundImage: "none",
-              border: `1px solid ${brand[600]}`,
-              boxShadow: "none",
-              "&:hover": { backgroundColor: brand[800], boxShadow: "none" },
-              "&:active": { backgroundColor: brand[900] },
-            },
-          },
-          {
-            props: { color: "error", variant: "contained" },
-            style: {
-              color: vermelho[50],
-              backgroundColor: vermelho[400],
-              border: `1px solid ${vermelho[400]}`,
-              "&:hover": { backgroundColor: vermelho[500], boxShadow: "none" },
-              "&:active": { backgroundColor: vermelho[600] },
-              ...theme.applyStyles("dark", {
-                backgroundColor: vermelho[500],
-                borderColor: vermelho[500],
-                "&:hover": { backgroundColor: vermelho[600] },
-                "&:active": { backgroundColor: vermelho[700] },
-              }),
-            },
-          },
-          {
-            props: { variant: "outlined" },
-            style: {
-              color: theme.vars.palette.text.primary,
-              border: `1px solid ${theme.vars.palette.bordaControle}`,
-              backgroundColor: alpha(cinza[50], 0.3),
-              "&:hover": {
-                backgroundColor: cinza[100],
-                borderColor: cinza[300],
-              },
-              "&:active": { backgroundColor: cinza[200] },
-              ...theme.applyStyles("dark", {
-                backgroundColor: cinza[800],
-                borderColor: cinza[700],
-                "&:hover": {
-                  backgroundColor: cinza[900],
-                  borderColor: cinza[600],
-                },
-                "&:active": { backgroundColor: cinza[900] },
-              }),
-            },
-          },
-          {
-            props: { color: "secondary", variant: "outlined" },
-            style: {
-              color: brand[700],
-              border: `1px solid ${brand[200]}`,
-              backgroundColor: brand[50],
-              "&:hover": {
-                backgroundColor: brand[100],
-                borderColor: brand[400],
-              },
-              "&:active": { backgroundColor: alpha(brand[200], 0.7) },
-              ...theme.applyStyles("dark", {
-                color: brand[50],
-                borderColor: brand[900],
-                backgroundColor: alpha(brand[900], 0.3),
-                "&:hover": {
-                  borderColor: brand[700],
-                  backgroundColor: alpha(brand[900], 0.6),
-                },
-                "&:active": { backgroundColor: alpha(brand[900], 0.5) },
-              }),
-            },
-          },
-          {
-            props: { variant: "text" },
-            style: {
-              color: cinza[600],
-              "&:hover": { backgroundColor: cinza[100] },
-              "&:active": { backgroundColor: cinza[200] },
-              ...theme.applyStyles("dark", {
-                color: cinza[50],
-                "&:hover": { backgroundColor: cinza[700] },
-                "&:active": { backgroundColor: alpha(cinza[700], 0.7) },
-              }),
-            },
-          },
-          {
-            props: { color: "secondary", variant: "text" },
-            style: {
-              color: brand[700],
-              "&:hover": { backgroundColor: alpha(brand[100], 0.5) },
-              "&:active": { backgroundColor: alpha(brand[200], 0.7) },
-              ...theme.applyStyles("dark", {
-                color: brand[100],
-                "&:hover": { backgroundColor: alpha(brand[900], 0.5) },
-                "&:active": { backgroundColor: alpha(brand[900], 0.3) },
-              }),
-            },
-          },
-        ],
+        color: theme.vars.palette.primary.main,
+        fontWeight: 600,
+        "&:hover": { backgroundColor: theme.vars.palette.action.hover },
       }),
     },
   },

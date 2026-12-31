@@ -251,7 +251,7 @@ export function DialogoFrequenciaParcial({
       </Botao>
       <Botao
         type="button"
-        variante="secundario"
+        variante="principal"
         onClick={onSalvar}
         disabled={!podeSalvar}
         carregando={salvando}
@@ -267,7 +267,7 @@ export function DialogoFrequenciaParcial({
       <Botao
         type="submit"
         form="form-frequencia-parcial"
-        variante="secundario"
+        variante="principal"
         disabled={!podeSalvar}
         carregando={salvando}
       >

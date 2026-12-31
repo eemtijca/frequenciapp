@@ -982,7 +982,7 @@ function ConteudoConfiguracoes({
             </Box>
             <Botao
               type="button"
-              variante="neutro"
+              variante="contorno"
               icone={<Simbolo nome="add" />}
               onClick={criarJustificativa}
               disabled={novaCodigo.trim() === "" || novaRotulo.trim() === ""}
@@ -1053,14 +1053,14 @@ function ConteudoConfiguracoes({
                   </Box>
                   <BotaoIcone
                     rotulo={`Aplicar rótulo de ${item.codigo} ao rascunho`}
-                    variante="secundario"
+                    variante="principal"
                     icone={<Simbolo nome="check" />}
                     onClick={() => salvarRotulo(item.codigo)}
                     disabled={rotuloEdicao.trim().length < 2}
                   />
                   <BotaoIcone
                     rotulo={`Cancelar edição de ${item.codigo}`}
-                    variante="secundario"
+                    variante="principal"
                     icone={<Simbolo nome="close" />}
                     onClick={() => {
                       setEditando(null);
@@ -1169,7 +1169,7 @@ function ConteudoConfiguracoes({
             </Box>
             <Botao
               type="button"
-              variante="neutro"
+              variante="contorno"
               icone={<Simbolo nome="add" />}
               onClick={criarLiberador}
               disabled={novaCodigoLiberador.trim() === "" || novaRotuloLiberador.trim() === ""}
@@ -1242,14 +1242,14 @@ function ConteudoConfiguracoes({
                   </Box>
                   <BotaoIcone
                     rotulo={`Aplicar rótulo de ${item.codigo} ao rascunho`}
-                    variante="secundario"
+                    variante="principal"
                     icone={<Simbolo nome="check" />}
                     onClick={() => salvarRotuloLiberador(item.codigo)}
                     disabled={rotuloEdicaoLiberador.trim().length < 2}
                   />
                   <BotaoIcone
                     rotulo={`Cancelar edição de ${item.codigo}`}
-                    variante="secundario"
+                    variante="principal"
                     icone={<Simbolo nome="close" />}
                     onClick={() => {
                       setEditandoLiberador(null);
@@ -1829,7 +1829,7 @@ function ConteudoConfiguracoes({
             </Box>
           ))}
           <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
-            <Botao variante="secundario" onClick={() => setSegredosBi([])}>
+            <Botao variante="principal" onClick={() => setSegredosBi([])}>
               Já guardei
             </Botao>
           </Box>

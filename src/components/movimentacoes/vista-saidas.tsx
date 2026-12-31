@@ -648,7 +648,7 @@ export default function VistaSaidas({
                 acoes={
                   <Botao
                     type="submit"
-                    variante="secundario"
+                    variante="principal"
                     carregando={enviando}
                     disabled={opcoesLiberador.length === 0}
                     sx={{ width: { xs: "100%", sm: "auto" } }}

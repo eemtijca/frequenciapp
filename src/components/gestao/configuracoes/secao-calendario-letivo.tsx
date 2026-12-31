@@ -205,7 +205,7 @@ export default function SecaoCalendarioLetivo({
             </Campo>
             <Botao
               type="submit"
-              variante="primario"
+              variante="contorno"
               disabled={bloqueado || !anoValido || !nome.trim()}
               icone={<Simbolo nome="add" />}
               sx={{ gridColumn: { sm: "1 / -1" }, justifySelf: { sm: "end" } }}

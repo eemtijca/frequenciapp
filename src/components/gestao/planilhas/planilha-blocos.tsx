@@ -194,7 +194,7 @@ export function BlocoModoCompletoPlanilha({
             </Botao>
             <Botao
               type="button"
-              variante="secundario"
+              variante="principal"
               onClick={() => void destravar()}
               disabled={frase.trim().toUpperCase() !== FRASE_MODO_COMPLETO || senha === ""}
               carregando={destravando}
@@ -485,7 +485,7 @@ export function BlocoRiscoPlanilha({
             </Botao>
             <Botao
               type="button"
-              variante="secundario"
+              variante="principal"
               onClick={() => void confirmarRestaurar()}
               disabled={
                 frase.trim().toUpperCase() !== FRASE_MODO_COMPLETO ||

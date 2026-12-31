@@ -352,7 +352,7 @@ export function CartaoGrafico({
               sx={{ flexWrap: "wrap", "@media print": { display: "none" } }}
             >
               <Botao
-                variante="secundario"
+                variante="principal"
                 tamanho="pequeno"
                 sx={{ height: 48 }}
                 icone={<Simbolo nome="keyboard_arrow_down" />}
@@ -363,7 +363,7 @@ export function CartaoGrafico({
               </Botao>
               {onAprofundar && ["serie", "turma"].includes(config.dimensao) && (
                 <Botao
-                  variante="secundario"
+                  variante="principal"
                   tamanho="pequeno"
                   sx={{ height: 48 }}
                   onClick={() => onAprofundar(config)}
@@ -372,7 +372,7 @@ export function CartaoGrafico({
                 </Botao>
               )}
               <Botao
-                variante="secundario"
+                variante="principal"
                 tamanho="pequeno"
                 sx={{ height: 48 }}
                 aria-label={`Exportar CSV de ${config.titulo}`}
@@ -389,7 +389,7 @@ export function CartaoGrafico({
                 CSV
               </Botao>
               <Botao
-                variante="secundario"
+                variante="principal"
                 tamanho="pequeno"
                 sx={{ height: 48 }}
                 aria-label={`Exportar PNG de ${config.titulo}`}
@@ -605,7 +605,7 @@ export function CartaoGrafico({
                   }}
                 >
                   <Botao
-                    variante="secundario"
+                    variante="principal"
                     tamanho="pequeno"
                     sx={{ height: 48 }}
                     disabled={!atual}
@@ -618,7 +618,7 @@ export function CartaoGrafico({
                     {Math.max(1, Math.ceil(linhasTabela.length / 50))}
                   </Typography>
                   <Botao
-                    variante="secundario"
+                    variante="principal"
                     tamanho="pequeno"
                     sx={{ height: 48 }}
                     disabled={(atual + 1) * 50 >= linhasTabela.length}

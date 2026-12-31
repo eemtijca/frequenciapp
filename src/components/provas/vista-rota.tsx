@@ -3,7 +3,6 @@
 // Modo Rota de uma prova: origem livre, melhor ordem das paradas e acompanhamento no aparelho.
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -523,28 +522,18 @@ export function VistaRota({
           {acompanhando ? "Parar acompanhamento" : "Acompanhar no ônibus"}
         </Botao>
         {links ? (
-          <Button
-            component="a"
-            href={links.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            variant="outlined"
-            sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
-          >
+          <Botao href={links.url} target="_blank" rel="noopener noreferrer">
             {links.truncada ? "Abrir o começo no Google Maps" : "Abrir no Google Maps"}
-          </Button>
+          </Botao>
         ) : null}
         {proxima ? (
-          <Button
-            component="a"
+          <Botao
             href={urlNoWaze({ latitude: proxima.latitude, longitude: proxima.longitude })}
             target="_blank"
             rel="noopener noreferrer"
-            variant="outlined"
-            sx={{ minHeight: TOKENS_LAYOUT.alvoToque }}
           >
             Próxima parada no Waze
-          </Button>
+          </Botao>
         ) : null}
       </Stack>
       {acompanhando ? (

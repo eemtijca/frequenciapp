@@ -143,7 +143,7 @@ export function DialogoEnviarParciais({
       {previa ? (
         <Botao
           type="button"
-          variante="secundario"
+          variante="principal"
           onClick={() => void enviar()}
           disabled={
             ocupado ||
@@ -158,7 +158,7 @@ export function DialogoEnviarParciais({
       ) : (
         <Botao
           type="button"
-          variante="secundario"
+          variante="principal"
           onClick={() => void conferir()}
           disabled={ocupado || de > ate}
           carregando={conferindo}

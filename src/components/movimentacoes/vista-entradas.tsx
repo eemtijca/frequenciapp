@@ -462,7 +462,7 @@ export default function VistaEntradas({
                 colunas={1}
                 acoes={
                   <Botao
-                    variante="secundario"
+                    variante="principal"
                     type="submit"
                     disabled={
                       !alunoId ||

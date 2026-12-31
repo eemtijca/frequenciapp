@@ -231,7 +231,7 @@ export default function SecaoChavesBi({
           }}
         >
           <Botao
-            variante="primario"
+            variante="contorno"
             icone={<Simbolo nome="key" />}
             onClick={() => preparar("criar")}
           >
@@ -713,7 +713,7 @@ export default function SecaoChavesBi({
             >
               Cancelar
             </Botao>
-            <Botao type="submit" variante="secundario" icone={<Simbolo nome="check" />}>
+            <Botao type="submit" variante="principal" icone={<Simbolo nome="check" />}>
               Aplicar ao rascunho
             </Botao>
           </Stack>
