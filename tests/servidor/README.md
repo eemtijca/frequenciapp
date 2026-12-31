@@ -13,6 +13,7 @@ bash tests/servidor/locks-operador.sh
 bash tests/servidor/nginx-acme.sh
 bash tests/servidor/privilegios-preview.sh
 bash tests/servidor/backup-planilhas-imagem.sh
+node tests/servidor/logs-correlacionados.mjs
 bash tests/servidor/executar.sh
 ```
 

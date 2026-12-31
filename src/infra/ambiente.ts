@@ -83,6 +83,15 @@ const esquema = z.object({
       )
       .optional(),
   ),
+  // Arquivo dos eventos de acesso da API. Vazio mantém o recurso desligado.
+  LOGS_API_ARQUIVO: z.preprocess(
+    ausenteSeVazio,
+    z
+      .string()
+      .max(300, "LOGS_API_ARQUIVO deve ter no máximo 300 caracteres.")
+      .startsWith("/", "LOGS_API_ARQUIVO deve ser um caminho absoluto.")
+      .optional(),
+  ),
   GOOGLE_CLIENT_ID: z.preprocess(ausenteSeVazio, z.string().optional()),
   GOOGLE_CLIENT_SECRET: z.preprocess(ausenteSeVazio, z.string().optional()),
   GOOGLE_REDIRECT_URI: z.preprocess(ausenteSeVazio, z.url().optional()),
@@ -297,6 +306,9 @@ export const ambiente = {
   authSecret: resultado.data.AUTH_SECRET,
   poolMaxConexoes: resultado.data.POOL_MAX_CONEXOES,
   metricasToken: resultado.data.METRICAS_TOKEN,
+  logs: {
+    apiArquivo: resultado.data.LOGS_API_ARQUIVO,
+  },
   push: {
     ...configuracaoPushDe({
       segredo: resultado.data.AUTH_SECRET,

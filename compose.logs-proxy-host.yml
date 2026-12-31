@@ -1,0 +1,21 @@
+# Habilita a aplicação e lê arquivos do proxy executado fora do Compose.
+services:
+  app:
+    environment:
+      LOGS_API_ARQUIVO: /var/log/frequenciapp/api/eventos.jsonl
+      LOGS_API_TAMANHO_MAX_BYTES: ${LOGS_FONTE_TAMANHO_BYTES:-16777216}
+      LOGS_API_ARQUIVOS_MAXIMOS: ${LOGS_FONTE_ARQUIVOS:-4}
+      LOGS_API_FILA_MAXIMA: ${LOGS_API_FILA_MAXIMA:-500}
+    volumes:
+      - type: volume
+        source: logs_app
+        target: /var/log/frequenciapp/api
+
+  alloy:
+    volumes:
+      - type: bind
+        source: ${LOGS_PROXY_EXTERNO_DIR:?Defina LOGS_PROXY_EXTERNO_DIR}
+        target: /logs/externos
+        read_only: true
+        bind:
+          create_host_path: false

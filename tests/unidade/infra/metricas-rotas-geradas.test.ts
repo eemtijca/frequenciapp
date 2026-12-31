@@ -6,11 +6,18 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { ROTAS_DE_METRICA } from "@/infra/metricas-rotas";
 import { rotaDeMetrica } from "@/infra/metricas-rota";
-import { gerarConteudo, listarRotas } from "../../../scripts/gerar-rotas-metrica.mjs";
+import {
+  gerarConteudo,
+  gerarConteudoCaddy,
+  gerarConteudoNginx,
+  listarRotas,
+} from "../../../scripts/gerar-rotas-metrica.mjs";
 
 const RAIZ = path.resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 const API = path.join(RAIZ, "src/app/api");
 const GERADO = path.join(RAIZ, "src/infra/metricas-rotas.ts");
+const GERADO_CADDY = path.join(RAIZ, "infra/observabilidade/logs/rotas.caddy");
+const GERADO_NGINX = path.join(RAIZ, "infra/observabilidade/logs/rotas.nginx");
 const AMOSTRAS: Record<string, string> = {
   codigo: "DOENCA",
   dia: "2026-02-10",
@@ -65,6 +72,20 @@ describe("registro gerado de rotas de métricas", () => {
       atual,
       "O registro está desatualizado. Rode pnpm run rotas:gerar e versione src/infra/metricas-rotas.ts.",
     ).toBe(esperado);
+  });
+
+  it("mantém os mapas das bordas iguais ao catálogo", async () => {
+    expect(await readFile(GERADO_CADDY, "utf8")).toBe(await gerarConteudoCaddy());
+    expect(await readFile(GERADO_NGINX, "utf8")).toBe(await gerarConteudoNginx());
+
+    const caddy = await gerarConteudoCaddy();
+    const nginx = await gerarConteudoNginx();
+    for (const rota of ROTAS_DE_METRICA) {
+      expect(caddy).toContain(rota.rotulo);
+      expect(nginx).toContain(rota.rotulo);
+    }
+    expect(caddy).toContain('default "desconhecida"');
+    expect(nginx).toContain('default "desconhecida";');
   });
 
   it("é determinístico", async () => {

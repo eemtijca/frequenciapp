@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -118,6 +118,9 @@ function criar(papel, imagem, comando, redesDoRecurso, env = []) {
     "max-file=1",
     "--mount",
     `type=bind,src=${pasta},dst=/fixture,readonly`,
+    ...(imagem === imagemCaddy
+      ? ["--mount", `type=bind,src=${join(pasta, "logs")},dst=/logs-api`]
+      : []),
     ...tmpfs.flatMap((destino) => [
       "--tmpfs",
       `${destino}:rw,noexec,nosuid,nodev,size=16777216,mode=700,uid=${process.getuid()},gid=${process.getgid()}`,
@@ -200,8 +203,15 @@ try {
   docker("network", "create", "--label", `${label}=${rodada}`, redePublica);
   redes.push(redePublica);
 
+  mkdirSync(join(pasta, "logs"));
   for (const nome of ["Caddyfile", "blackbox.yml", "app-sintetica.mjs", "cliente-sintetico.mjs"]) {
     copyFileSync(join(fixture, nome), join(pasta, nome));
+  }
+  for (const origem of [
+    "infra/observabilidade/logs/caddy/log-api.caddy",
+    "infra/observabilidade/logs/rotas.caddy",
+  ]) {
+    copyFileSync(join(repo, origem), join(pasta, origem.split("/").pop()));
   }
   salvar(
     "extensoes.cnf",
@@ -265,6 +275,7 @@ try {
     imagemCaddy,
     ["run", "--config", "/fixture/Caddyfile", "--adapter", "caddyfile"],
     [redePublica],
+    ["LOGS_CADDY_ARQUIVO=/logs-api/eventos.jsonl"],
   );
   criar(
     "blackbox",

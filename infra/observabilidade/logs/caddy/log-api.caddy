@@ -1,0 +1,53 @@
+# Snippet de acesso: ID opaco, evento mínimo e arquivo rotacionado do Caddy.
+(acesso_api_log) {
+	map {http.request.method} {metodo_api_log} {
+		"GET" "GET"
+		"POST" "POST"
+		"PUT" "PUT"
+		"PATCH" "PATCH"
+		"DELETE" "DELETE"
+		"HEAD" "HEAD"
+		"OPTIONS" "OPTIONS"
+		default "OUTRO"
+	}
+
+	@api_log path /api/*
+	@fora_api not path /api/*
+
+	header @api_log X-Request-ID {http.request.uuid}
+	request_header @api_log X-Request-ID {http.request.uuid}
+
+	log_skip @fora_api
+	log_append @api_log origem "proxy"
+	log_append @api_log request_id {http.request.uuid}
+	log_append @api_log metodo {metodo_api_log}
+	log_append @api_log rota {rota_api_log}
+
+	log {
+		output file {$LOGS_CADDY_ARQUIVO:/var/log/frequenciapp/caddy/eventos.jsonl} {
+			mode 0644
+			roll_size {$LOGS_CADDY_TAMANHO:16MiB}
+			roll_keep {$LOGS_CADDY_ARQUIVOS:4}
+			roll_keep_for 24h
+			roll_uncompressed
+		}
+		format filter {
+			wrap json {
+				time_format rfc3339
+				duration_format seconds
+			}
+			fields {
+				request delete
+				resp_headers delete
+				user_id delete
+				size delete
+				bytes_read delete
+				duration rename duracao_s
+				uuid delete
+				level delete
+				logger delete
+				msg delete
+			}
+		}
+	}
+}
