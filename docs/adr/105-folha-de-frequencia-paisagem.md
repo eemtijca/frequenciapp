@@ -2,6 +2,7 @@
 
 - Status: aceita
 - Data: 2026-12-02
+- Substituído em parte pelo [ADR-114](114-telas-com-menos-passos.md): as saídas da Grade ficam na janela Exportar.
 
 ## Contexto
 

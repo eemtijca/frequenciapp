@@ -1,5 +1,9 @@
 # ADR-104: diálogos nativos e navegação responsiva
 
+## Estado
+
+Aceita. Alterada em parte pela [ADR-113](113-forma-dos-controles-e-barra-do-topo.md) quanto à posição das janelas no celular, ao conteúdo da barra superior e ao contorno das abas.
+
 ## Contexto
 
 O trilho de 240 px, os formulários e as listas de chamada disputavam espaço nas larguras intermediárias. Diálogos baseados na sobreposição do Material UI também precisavam coordenar portais, foco, rolagem e avisos por código da aplicação.
