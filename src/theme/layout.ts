@@ -85,5 +85,3 @@ export const RAIOS = {
   dialogo: TOKENS_LAYOUT.dialogo.raio,
   pilula: 9999,
 } as const;
-
-export type TokensLayout = typeof TOKENS_LAYOUT;

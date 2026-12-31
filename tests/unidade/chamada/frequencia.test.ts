@@ -17,7 +17,6 @@ import {
   ehDiaValido,
   ehDomingo,
   ehHoraValida,
-  ehJustificativaValida,
   ehLiberadorValido,
   ehMesValido,
   ehMomentoDeAula,
@@ -734,13 +733,6 @@ describe("normalizar", () => {
 });
 
 describe("justificativas", () => {
-  it("reconhece os códigos do catálogo", () => {
-    expect(ehJustificativaValida("D")).toBe(true);
-    expect(ehJustificativaValida("Dat")).toBe(true);
-    expect(ehJustificativaValida("LM")).toBe(true);
-    expect(ehJustificativaValida("X")).toBe(false);
-    expect(ehJustificativaValida("")).toBe(false);
-  });
   it("resolve os rótulos", () => {
     expect(rotuloJustificativa("CM")).toBe("Consulta Médica");
     expect(rotuloJustificativa("Lt")).toBe("Luto");

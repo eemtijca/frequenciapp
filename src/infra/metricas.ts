@@ -9,7 +9,6 @@ const globalComMetricas = globalThis as unknown as {
 };
 
 export type ResultadoDeFrequencia = "salvo" | "conflito";
-export type ResultadoDaFila = "concluido" | "falha";
 export type ResultadoDeNotificacao = "enviada" | "expirada" | "falha" | "ignorada";
 
 /** Totais devolvidos pela agenda de notificações. */

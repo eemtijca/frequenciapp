@@ -1,7 +1,6 @@
 // Catálogo de justificativas: ordenação, rótulos e validação por catálogo.
 import { describe, expect, it } from "vitest";
 import {
-  ehJustificativaValida,
   JUSTIFICATIVAS_PADRAO,
   ordenarPorRotulo,
   rotuloJustificativa,
@@ -28,15 +27,12 @@ describe("ordenarPorRotulo", () => {
 });
 
 describe("catálogo configurável", () => {
-  it("resolve rótulo e validação no catálogo informado", () => {
+  it("resolve o rótulo no catálogo informado", () => {
     expect(rotuloJustificativa("A", catalogoCustom)).toBe("Água");
     expect(rotuloJustificativa("X", catalogoCustom)).toBe("");
-    expect(ehJustificativaValida("Z", catalogoCustom)).toBe(true);
-    expect(ehJustificativaValida("D", [])).toBe(false);
   });
   it("usa o catálogo padrão quando nenhum é informado", () => {
     expect(rotuloJustificativa("Dat")).toBe("Doente com atestado");
-    expect(ehJustificativaValida("LM")).toBe(true);
     expect(JUSTIFICATIVAS_PADRAO).toHaveLength(12);
   });
 });

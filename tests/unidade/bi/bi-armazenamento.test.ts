@@ -5,7 +5,6 @@ import {
   cacheBi,
   consumirSegredoBiExpirado,
   esquecerSegredoBi,
-  expurgarBiNoLogout,
   guardarSegredoBi,
   identificadorCacheBi,
   lerSegredoBi,
@@ -133,7 +132,7 @@ describe("armazenamento privado do BI", () => {
       `${idB}:acesso`,
       "outro:acesso",
     ]);
-    await expurgarBiNoLogout();
+    await prepararExpurgoBiNoLogout()();
     expect(copias.has("frequencibi:chave")).toBe(false);
     expect([...restantes]).toEqual([`${idB}:acesso`, "outro:acesso"]);
   });
@@ -144,7 +143,7 @@ describe("armazenamento privado do BI", () => {
       "frequencibi:chave": JSON.stringify({ chave: "chave-a", guardadoEm: Date.now() }),
     });
     const restantes = simularIndexedDb([`${idA}:acesso`, `${idB}:acesso`]);
-    const expurgo = expurgarBiNoLogout();
+    const expurgo = prepararExpurgoBiNoLogout()();
     copias.set(
       "frequencibi:chave",
       JSON.stringify({ chave: "chave-b", guardadoEm: Date.now() + 1 }),

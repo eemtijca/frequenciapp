@@ -6,7 +6,6 @@ import {
   desfechoDoTrabalho,
   destinoDaReservaVencida,
   esperaDaTentativa,
-  estadoAberto,
   filasAtivas,
   janelaDeCincoMinutos,
   podeCancelar,
@@ -145,21 +144,6 @@ describe("desfecho do trabalho", () => {
 });
 
 describe("ações por estado", () => {
-  it("mantém abertos apenas os estados que ainda podem executar", () => {
-    expect(
-      ["PENDENTE", "DISPONIVEL", "EM_EXECUCAO", "AGUARDANDO", "CONFERENCIA"].map((estado) =>
-        estadoAberto(
-          estado as "PENDENTE" | "DISPONIVEL" | "EM_EXECUCAO" | "AGUARDANDO" | "CONFERENCIA",
-        ),
-      ),
-    ).toEqual([true, true, true, true, true]);
-    expect(
-      ["CONCLUIDO", "FALHOU", "CANCELADO"].map((estado) =>
-        estadoAberto(estado as "CONCLUIDO" | "FALHOU" | "CANCELADO"),
-      ),
-    ).toEqual([false, false, false]);
-  });
-
   it("permite cancelar apenas o que ainda não terminou", () => {
     expect(
       ["PENDENTE", "DISPONIVEL", "AGUARDANDO"].map((estado) => podeCancelar(estado as never)),
