@@ -93,23 +93,7 @@ func comandoAtualizarQualificar(ctx context.Context, ex Executor, op *opcoes) (r
 	if !contexto.migracoesConhecidas {
 		return resposta{}, falhaComDica(codigoRecusa, "migracoes_desconhecidas", "As migrações do intervalo não puderam ser conferidas nos objetos Git locais.", "Atualize os objetos Git da revisão candidata e repita.")
 	}
-	if err := prepararDiretorioEstado(cfg); err != nil {
-		return resposta{}, err
-	}
-	if err := prepararDiretorioQualificacoes(cfg); err != nil {
-		return resposta{}, err
-	}
-	caminhoEvidencia := caminhoEvidenciaQualificacao(cfg, contexto.atual.Revisao, contexto.alvo.Imagem.Identidade)
-	evidencia, err := executarQualificacao(ctx, ex, cfg, contexto)
-	if evidencia != nil {
-		dados, erroSerializacao := json.MarshalIndent(evidencia, "", "  ")
-		if erroSerializacao != nil {
-			return resposta{}, novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível serializar a evidência de qualificação.")
-		}
-		if erroEscrita := escreverArquivoAtomico(caminhoEvidencia, append(dados, '\n'), 0o600, true); erroEscrita != nil {
-			return resposta{}, erroEscrita
-		}
-	}
+	caminhoEvidencia, evidencia, err := executarFluxoQualificacao(ctx, ex, cfg, contexto, false)
 	if err != nil {
 		return resposta{}, err
 	}
@@ -117,6 +101,30 @@ func comandoAtualizarQualificar(ctx context.Context, ex Executor, op *opcoes) (r
 		"qualificacao": evidencia,
 		"caminho":      caminhoEvidencia,
 	}), nil
+}
+
+func executarFluxoQualificacao(ctx context.Context, ex Executor, cfg *config, contexto *contextoAtualizacao, vincularConfiguracao bool) (string, *evidenciaQualificacao, error) {
+	if err := prepararDiretorioEstado(cfg); err != nil {
+		return "", nil, err
+	}
+	if err := prepararDiretorioQualificacoes(cfg); err != nil {
+		return "", nil, err
+	}
+	caminhoEvidencia := caminhoEvidenciaQualificacao(cfg, contexto.atual.Revisao, contexto.alvo.Imagem.Identidade)
+	evidencia, err := executarQualificacao(ctx, ex, cfg, contexto)
+	if evidencia != nil && vincularConfiguracao {
+		evidencia.ConfiguracaoSha256 = hashConfiguracaoAtualizacao(cfg)
+	}
+	if evidencia != nil {
+		dados, erroSerializacao := json.MarshalIndent(evidencia, "", "  ")
+		if erroSerializacao != nil {
+			return "", nil, novaFalha(codigoOperacional, "falha_arquivo", "Não foi possível serializar a evidência de qualificação.")
+		}
+		if erroEscrita := escreverArquivoAtomico(caminhoEvidencia, append(dados, '\n'), 0o600, true); erroEscrita != nil {
+			return "", nil, erroEscrita
+		}
+	}
+	return caminhoEvidencia, evidencia, err
 }
 
 func ambienteQualificacao(extras ...string) []string {

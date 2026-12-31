@@ -555,7 +555,7 @@ func (c *config) validarCompose(ctx context.Context, ex Executor) error {
 		return novaFalha(codigoUso, "instalacao_incompativel", "Há mais de um contêiner em execução para o serviço configurado.")
 	}
 	var inspectBuf, inspectErr bytes.Buffer
-	formato := `{{index .Config.Labels "com.docker.compose.config-hash"}}|{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.service"}}|{{.Id}}|{{.State.Running}}`
+	formato := `{{if .Config}}{{if .Config.Labels}}{{index .Config.Labels "com.docker.compose.config-hash"}}|{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.service"}}{{end}}{{end}}|{{.Id}}|{{.State.Running}}`
 	if err := ex.Executar(ctx, Comando{
 		Nome:        "docker",
 		Args:        []string{"inspect", "--format", formato, ids[0]},
