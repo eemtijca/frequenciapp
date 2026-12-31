@@ -149,12 +149,15 @@ export default function PorAluno({
                     ? "Nenhum aluno encontrado"
                     : contar(linhas.length, "aluno encontrado", "alunos encontrados")
               }
-              detalhe={resumoDoMes({
-                faltas: somar("faltas"),
-                justificadas: somar("justificadas"),
-                parciais: somar("parciais"),
-                saidas: somar("saidas"),
-              })}
+              detalhe={
+                frequencias &&
+                resumoDoMes({
+                  faltas: somar("faltas"),
+                  justificadas: somar("justificadas"),
+                  parciais: somar("parciais"),
+                  saidas: somar("saidas"),
+                })
+              }
             >
               <Box sx={{ flex: "none", minWidth: 136 }}>
                 <SeletorPeriodo
@@ -229,7 +232,8 @@ export default function PorAluno({
       )}
 
       <DialogoAluno
-        escolhido={escolhido}
+        // Sem a leitura do mês não há o que mostrar do aluno.
+        escolhido={frequencias && escolhido}
         dias={dias}
         mes={mes}
         frequencias={frequencias ?? []}

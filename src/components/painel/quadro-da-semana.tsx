@@ -70,7 +70,8 @@ export function QuadroDaSemana({ dias, turmas, diaCorrente, limiares }: Props) {
     if (coluna.semChamada) return [null, coluna.semChamada];
     if (coluna.futuro) return [null, "ainda sem chamada"];
     const item = coluna.porTurma.get(turma.id);
-    if (!item) return [null, "sem alunos"];
+    // Sem aluno ou fora do período letivo, a turma não era esperada nesse dia.
+    if (!item) return [null, "sem chamada prevista"];
     if (!item.salva) return [<Box key="falta" component="span" sx={SEM_CHAMADA} />, "sem chamada"];
     const faltas = ausencias(item.contagem);
     const acima = nivelInfrequencia(infrequencia(item.contagem), limiares) !== "baixa";

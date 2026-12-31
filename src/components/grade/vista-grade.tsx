@@ -150,12 +150,13 @@ export default function VistaGrade({
     consultas: [`de=${dias[0]}&ate=${dias.at(-1)}`],
     versao: versao + atualizacao,
   });
-  const doPeriodo = noMes ? frequencias : leitura.frequencias;
   const falha = noMes
     ? !frequencias && erro
       ? { variante: "erro_interno" as const, mensagem: erro }
       : null
     : leitura.falha;
+  // A releitura que falha esconde os números antigos: eles não saem na tela nem no arquivo.
+  const doPeriodo = falha ? null : noMes ? frequencias : leitura.frequencias;
   const carregando = doPeriodo === null && !falha;
   useLeituraDaVisao(aberto && carregando);
 
@@ -376,7 +377,7 @@ export default function VistaGrade({
       )}
 
       <DialogoAluno
-        escolhido={escolhido}
+        escolhido={doPeriodo && escolhido}
         dias={dias}
         mes={noMes ? mes : undefined}
         frequencias={doPeriodo ?? []}

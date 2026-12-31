@@ -1,5 +1,9 @@
 // Leitura do dia no Painel: motivos sem chamada, situação das turmas e resumo por série.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ThemeProvider } from "@mui/material/styles";
 import { describe, expect, it } from "vitest";
+import { QuadroDaSemana } from "@/components/painel/quadro-da-semana";
 import {
   CONFIGURACOES_PADRAO,
   type Aluno,
@@ -10,6 +14,8 @@ import {
   type Turma,
 } from "@/domain/frequencia";
 import { lerDiaDoPainel, type EscolaDoPainel } from "@/domain/painel";
+import { limiaresDoPainel } from "@/domain/relatorios";
+import { tema } from "@/theme/tema";
 
 const QUARTA = "2026-09-09";
 const SABADO = "2026-09-12";
@@ -216,4 +222,28 @@ describe("dias sem chamada", () => {
       "b",
     ]);
   });
+});
+
+it("na semana, a turma fora do período aparece sem chamada prevista, e não sem alunos", () => {
+  const dados = escola(
+    { alunos: [...alunos("a", 1), ...alunos("b", 1)] },
+    { periodosLetivos: [{ ano: 2026, inicio: "2026-02-02", fim: "2026-06-30" }] },
+  );
+  const html = renderToStaticMarkup(
+    createElement(
+      ThemeProvider,
+      { theme: tema },
+      createElement(QuadroDaSemana, {
+        dias: [
+          lerDiaDoPainel(dados, "2026-06-30", []),
+          lerDiaDoPainel(dados, "2026-07-01", [chamada("a", "2026-07-01")]),
+        ],
+        turmas: dados.turmas,
+        diaCorrente: QUARTA,
+        limiares: limiaresDoPainel(dados.configuracoes),
+      }),
+    ),
+  );
+  expect(html.match(/sem chamada prevista/g)).toHaveLength(1);
+  expect(html).not.toContain("sem alunos");
 });

@@ -4,7 +4,12 @@ import { mesSeguinte, type Aluno, type Frequencia } from "@/domain/frequencia";
 import { criarMassaE2E, limparMassaE2E } from "../helpers/banco";
 import { escolherMesNoPeriodo } from "../helpers/calendario";
 import { diaCorrente } from "../helpers/dia";
-import { aguardarHidratacao, escolherTurmaNaGrade, selecionarRelatorio } from "../helpers/pagina";
+import {
+  aguardarHidratacao,
+  escolherTurmaNaGrade,
+  selecionarRelatorio,
+  trocarVisao,
+} from "../helpers/pagina";
 
 const mesAtual = diaCorrente().slice(0, 7);
 const mesPassado = mesSeguinte(mesAtual, -1);
@@ -269,6 +274,63 @@ test("enquanto o mês não chega ou falha, nenhum relatório mostra as chamadas 
   } finally {
     responder();
   }
+});
+
+test("a releitura que falha tira da tela os números antigos do mês", async ({ page }) => {
+  const { chamada } = await abrir(page);
+  let falhar = false;
+  await page.route(/\/api\/frequencias\?(mes|de)=/, (rota) =>
+    falhar
+      ? rota.fulfill({ status: 503, json: { error: "Falha de teste ao reler o mês." } })
+      : rota.fulfill({ json: { frequencias: [{ ...chamada, dia: `${mesAtual}-01` }] } }),
+  );
+  const atualizar = page.getByRole("button", { name: "Atualizar tela", exact: true }).first();
+  await atualizar.click();
+  const historico = await selecionarRelatorio(page, "Histórico");
+  await expect(historico.getByText("1 frequência salva", { exact: true })).toBeVisible();
+
+  falhar = true;
+  await atualizar.click();
+  await expect(historico.getByRole("alert")).toBeVisible();
+  await expect(historico.getByText("1 frequência salva", { exact: true })).toHaveCount(0);
+  const porAluno = await selecionarRelatorio(page, "Por aluno");
+  await expect(porAluno.getByRole("alert")).toBeVisible();
+  await expect(porAluno.getByRole("listitem")).toHaveCount(0);
+  const grade = await selecionarRelatorio(page, "Grade");
+  await expect(grade.getByRole("alert")).toBeVisible();
+  await expect(grade.getByRole("table")).toHaveCount(0);
+  await expect(grade.getByRole("button", { name: "Exportar", exact: true })).toHaveCount(0);
+
+  falhar = false;
+  await atualizar.click();
+  await escolherTurmaNaGrade(page, /E2E Ano A/);
+  await expect(grade.getByRole("alert")).toHaveCount(0);
+  await expect(grade.getByRole("table")).toBeVisible();
+});
+
+test("o Painel relê também o mês passado que ficou aberto nos Relatórios", async ({ page }) => {
+  const { chamada } = await abrir(page);
+  let quantidade = 1;
+  const meses: string[] = [];
+  await page.route("**/api/frequencias?mes=**", async (rota) => {
+    const mes = new URL(rota.request().url()).searchParams.get("mes") ?? "";
+    meses.push(mes);
+    const dias = ["01", "02"].slice(0, quantidade);
+    await rota.fulfill({
+      json: { frequencias: dias.map((dia) => ({ ...chamada, dia: `${mes}-${dia}` })) },
+    });
+  });
+  const historico = await selecionarRelatorio(page, "Histórico");
+  await escolherMesNoPeriodo(page, historico, "Mês do histórico", mesPassado);
+  await expect(historico.getByText("1 frequência salva", { exact: true })).toBeVisible();
+
+  await trocarVisao(page, "Painel", "painel");
+  quantidade = 2;
+  meses.length = 0;
+  await page.getByRole("button", { name: "Atualizar tela", exact: true }).first().click();
+  await expect.poll(() => [...new Set(meses)].sort()).toEqual([mesPassado, mesAtual]);
+  await selecionarRelatorio(page, "Histórico");
+  await expect(historico.getByText("2 frequências salvas", { exact: true })).toBeVisible();
 });
 
 test("descarta a resposta atrasada de um mês anterior", async ({ page }) => {

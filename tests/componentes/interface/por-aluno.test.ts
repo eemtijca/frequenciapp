@@ -96,6 +96,20 @@ const massa = {
       liberadoPorNome: "Equipe sintética",
       criadoEm: `${mes}-06T15:00:00Z`,
     },
+    {
+      id: "s1",
+      alunoId: "c0",
+      dia: `${mes}-09`,
+      momento: "aula_1",
+      horario: null,
+      justificativa: null,
+      observacao: null,
+      texto: "Consulta sintética",
+      liberadoPorId: null,
+      liberadoPorCodigo: null,
+      liberadoPorNome: null,
+      criadoEm: `${mes}-09T15:00:00Z`,
+    },
   ],
   resumo: {
     primeiroDia: "2026-10-02",
@@ -354,7 +368,19 @@ it("a janela do aluno separa o mês, as faltas, as saídas e o histórico", asyn
     const janela = pagina.getByRole("dialog", { name: nomeA, exact: true });
     await esperar(janela).toHaveAccessibleDescription(`${rotuloA}, número 1, origem ${rotuloB}`);
     await esperar(janela.getByRole("definition")).toHaveText(["2", "1", "50,0%"]);
-    const calendario = janela.getByRole("table", { name: "Novembro", exact: true });
+    const calendario = janela.getByRole("table", { name: "Novembro de 2026", exact: true });
+    await esperar(calendario.getByRole("columnheader")).toHaveText([
+      "DDomingo",
+      "SSegunda-feira",
+      "TTerça-feira",
+      "QQuarta-feira",
+      "QQuinta-feira",
+      "SSexta-feira",
+      "SSábado",
+    ]);
+    await esperar(
+      calendario.getByRole("columnheader", { name: "Terça-feira", exact: true }),
+    ).toHaveCount(1);
     for (const dia of [
       "3 , falta em parte das aulas",
       "4 , falta justificada",
@@ -384,6 +410,18 @@ it("a janela do aluno separa o mês, as faltas, as saídas e o histórico", asyn
     await esperar(semChamada).toContainText("Nenhum registro no mês.");
     await esperar(semChamada.getByRole("table")).toHaveCount(0);
     await esperar(semChamada).toContainText("Desde 02/10/2026: 0 faltas em 24 dias letivos.");
+    await semChamada.getByRole("button", { name: "Fechar" }).tap();
+
+    // A saída sem chamada também é registro do mês: o calendário aparece, sem os totais.
+    await escolherTurma(pagina, relatorio, rotuloC);
+    await linha(relatorio, "Davi Sintético").tap();
+    const soSaida = pagina.getByRole("dialog", { name: "Davi Sintético", exact: true });
+    await esperar(soSaida.getByRole("table", { name: "Novembro de 2026" })).toBeVisible();
+    await esperar(soSaida.getByRole("list", { name: "Saídas antecipadas" })).toContainText(
+      "Consulta sintética",
+    );
+    await esperar(soSaida).not.toContainText("Nenhum registro no mês.");
+    await esperar(soSaida.getByRole("definition")).toHaveCount(0);
   });
 });
 

@@ -53,7 +53,8 @@ interface Props {
   frequencias: Frequencia[] | null;
   configuracoes: Configuracoes;
   podeOperar: boolean;
-  onRecarregar: (mes: string) => Promise<void>;
+  /** Relê os meses que os Relatórios e a folha Mais mostram. */
+  onRecarregar: () => Promise<void>;
   onRecarregarConfiguracoes: () => Promise<void>;
   onAbrirChamada?: (dia: string, turmaId: string) => void;
   onAbrirPendencias?: (dia: string) => void;
@@ -97,16 +98,12 @@ export default function VistaPainel({
     if (emAtualizacao.current) return;
     emAtualizacao.current = true;
     try {
-      await Promise.allSettled([
-        onRecarregarConfiguracoes(),
-        // Os Relatórios e a folha Mais usam o mesmo mês.
-        ...(diaCorrente.startsWith(mes) ? [onRecarregar(mes)] : []),
-      ]);
+      await Promise.allSettled([onRecarregarConfiguracoes(), onRecarregar()]);
     } finally {
       setVersao((valor) => valor + 1);
       emAtualizacao.current = false;
     }
-  }, [diaCorrente, mes, onRecarregar, onRecarregarConfiguracoes]);
+  }, [onRecarregar, onRecarregarConfiguracoes]);
   const marcarLeitura = useAtualizacaoTela("painel", atualizar);
 
   useEffect(() => {

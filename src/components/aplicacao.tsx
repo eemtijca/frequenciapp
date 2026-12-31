@@ -254,7 +254,9 @@ export default function Aplicacao({
   const [alunos, setAlunos] = useState<Aluno[]>(alunosIniciais);
   const mesCorrente = diaCorrente.slice(0, 7);
   // Cada mês guarda a própria leitura: nenhuma tela mostra as chamadas de um mês no lugar de outro.
-  const [frequenciasPorMes, setFrequenciasPorMes] = useState<Record<string, Frequencia[]>>({
+  const [frequenciasPorMes, setFrequenciasPorMes] = useState<
+    Record<string, Frequencia[] | undefined>
+  >({
     [mesCorrente]: frequenciasIniciais,
   });
   const [carregandoFrequencias, setCarregandoFrequencias] = useState(false);
@@ -512,19 +514,31 @@ export default function Aplicacao({
     setConfiguracoes(dados.configuracoes);
   }, []);
 
+  /** Só a última leitura de cada mês vale. A que falha retira os números antigos dele. */
+  const lerMes = useCallback(async (alvo: string) => {
+    const pedido = (ultimoPedidoDoMes.current[alvo] ?? 0) + 1;
+    ultimoPedidoDoMes.current[alvo] = pedido;
+    const guardar = (lidas: Frequencia[] | undefined) => {
+      if (pedido !== ultimoPedidoDoMes.current[alvo]) return;
+      setFrequenciasPorMes((anteriores) => ({ ...anteriores, [alvo]: lidas }));
+    };
+    try {
+      const dados = await pedir<{ frequencias: Frequencia[] }>(`/api/frequencias?mes=${alvo}`);
+      guardar(dados.frequencias);
+    } catch (excecao) {
+      guardar(undefined);
+      throw excecao;
+    }
+  }, []);
+
   const recarregarFrequencias = useCallback(
     async (novoMes: string) => {
       const pedido = ++pedidoFrequencias.current;
-      ultimoPedidoDoMes.current[novoMes] = pedido;
       setMes(novoMes);
       setCarregandoFrequencias(true);
       setErroFrequencias("");
       try {
-        const dados = await pedir<{ frequencias: Frequencia[] }>(`/api/frequencias?mes=${novoMes}`);
-        // Uma consulta a outro mês não invalida a última leitura deste, mesmo se chegar antes.
-        if (pedido === ultimoPedidoDoMes.current[novoMes]) {
-          setFrequenciasPorMes((lidas) => ({ ...lidas, [novoMes]: dados.frequencias }));
-        }
+        await lerMes(novoMes);
         if (pedido !== pedidoFrequencias.current) return;
         setVersaoFrequencias((valor) => valor + 1);
         try {
@@ -540,13 +554,12 @@ export default function Aplicacao({
         setErroFrequencias("Não foi possível carregar as frequências deste mês.");
         avisarErro(excecao, {
           contexto: "Não foi possível atualizar as frequências.",
-          descricao: "As informações na tela podem estar desatualizadas.",
         });
       } finally {
         if (pedido === pedidoFrequencias.current) setCarregandoFrequencias(false);
       }
     },
-    [diaCorrente, avisarErro],
+    [diaCorrente, avisarErro, lerMes],
   );
 
   // Troca de mês nos relatórios recarrega frequências e saídas juntas.
@@ -560,6 +573,11 @@ export default function Aplicacao({
     },
     [recarregarFrequencias, recarregarSaidas, avisarErro],
   );
+
+  // Relê o mês dos Relatórios e, se for outro, também o corrente, que a folha Mais resume.
+  const recarregarPeloPainel = useCallback(async () => {
+    await Promise.allSettled([recarregarMes(mes), mes !== mesCorrente && lerMes(mesCorrente)]);
+  }, [mes, mesCorrente, recarregarMes, lerMes]);
 
   const recarregarJustificativas = useCallback(async () => {
     const dados = await pedir<{ justificativas: JustificativaConfigurada[] }>(
@@ -810,7 +828,7 @@ export default function Aplicacao({
             frequencias={frequencias}
             configuracoes={configuracoes}
             podeOperar={podeOperar}
-            onRecarregar={recarregarMes}
+            onRecarregar={recarregarPeloPainel}
             onRecarregarConfiguracoes={recarregarConfiguracoes}
             onAbrirChamada={podeOperar ? abrirFrequencia : undefined}
             onAbrirPendencias={podeOperar ? abrirPendencias : undefined}

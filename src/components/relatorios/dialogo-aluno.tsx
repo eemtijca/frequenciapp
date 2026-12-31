@@ -9,11 +9,11 @@ import { Selo, type TomSelo } from "@/components/ui/mui/selo";
 import {
   celulasDoMes,
   montarGrade,
-  nomeDoMes,
   partesJustificativaSaida,
   rotuloData,
   rotuloDataCurta,
   rotuloDiaSemana,
+  rotuloMes,
   rotuloMomento,
   type Aluno,
   type Frequencia,
@@ -131,14 +131,21 @@ function CalendarioDoAluno({ mes, marcas }: { mes: string; marcas: LinhaGrade["m
         "& [data-marca=S]": CORES_DAS_MARCAS.S,
       }}
     >
-      <caption>{nomeDoMes(mes)}</caption>
+      <caption>{rotuloMes(mes)}</caption>
       <thead>
         <tr>
-          {["D", "S", "T", "Q", "Q", "S", "S"].map((letra, indice) => (
-            <th key={indice} scope="col">
-              {letra}
-            </th>
-          ))}
+          {/* A segunda semana está sempre completa e dá nome às sete colunas. */}
+          {semanas[1]?.map((dia, coluna) => {
+            const nome = dia ? comMaiuscula(rotuloDiaSemana(dia)) : "";
+            return (
+              <th key={coluna} scope="col">
+                <span aria-hidden="true">{nome[0]}</span>
+                <Box component="span" sx={somenteLeitor}>
+                  {nome}
+                </Box>
+              </th>
+            );
+          })}
         </tr>
       </thead>
       <tbody>
@@ -284,15 +291,18 @@ function Janela({
   const justificadas = acumulado?.faltasJustificadas ?? 0;
   const total = (acumulado?.faltas ?? 0) + justificadas;
 
+  const temChamada = linha !== undefined && linha.frequencias > 0;
+
   let corpo: ReactNode = (
     <Box component="p" sx={{ m: 0, ...tipo.corpoMedio, color: cor.naSuperficieVariante }}>
       Nenhum registro no {mes ? "mês" : "período"}.
     </Box>
   );
-  if (linha && linha.frequencias > 0) {
+  // A saída registrada antes da chamada também é um registro do mês.
+  if (temChamada || doAluno.length > 0) {
     corpo = (
       <>
-        <Numeros {...linha} />
+        {temChamada && <Numeros {...linha} />}
         {mes && <CalendarioDoAluno mes={mes} marcas={marcas} />}
         {faltas.length > 0 && (
           <Lista
